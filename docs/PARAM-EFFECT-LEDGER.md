@@ -1,0 +1,43 @@
+# 参数「填了不生效」台账
+
+> 只记一件事：**参数表里对用户可见、但内核根本不读的那几个键**。
+> 判据是 `crates/postprocess` 里有没有消费点（`ir/types.rs` 的声明不算）。
+> 新接上一个就把它从这里划掉；新发现一个就补一行。
+
+## 1. 已接上（本轮）
+
+| 键 | 之前 | 现在 |
+|---|---|---|
+| `wiping.tower_extrude_ratio`（擦料塔挤出倍率） | 声明了没人读，每片被 `slice_h / 0.2` 顶掉 | `extrude_ratio = (片高 / 0.2) × 用户倍率`；模板走线、斜肋、外鞘三条出料路径一起乘（`pass2::tower_extrude_ratio`、`tower/rib.rs`、`tower/sheath.rs`） |
+| `wiping.tower_custom_layer_height`（塔层高策略） | 声明了没人读，`fast` 档也按逐层跟随 | `min` = 逐层跟随；`max` / `auto` = 与 `fast` 同（0.7×喷嘴 粗打 + 临近涂胶层收口，见 `tower::plan::plan_converge`） |
+
+## 2. 明确不接（文案已自己说清）
+
+| 键 | 为什么不动 |
+|---|---|
+| `wiping.tower_pen_wipe_mode`（擦笔模式） | 注册表描述里写着「预留参数，当前版本不产生动作」 |
+| `wiping.tower_pen_wipe_interval`（擦笔间隔层数） | 同上 |
+| `wiping.sheath_wall_width`（护套壁宽） | `deprecated = true`，参数页按弃用规则只读；生成函数里是 `let _ =` |
+
+## 3. 用户碰不到（注册表没登记，只在 TOML 里）
+
+`gcode.wait_for_drying_command`、`safety.l803_leak_prevent`、`safety.unsafe_close`、
+`safety.allow_proceed` —— 没有 registry 条目，界面不显示，只在手写配置里出现。
+
+## 4. 曾经误判的一条（别再当死参数报）
+
+`toolhead.prime_length`（「润笔路径长度」）**是活的**：
+`crates/preset/src/build.rs` 把它拷进 `prime.length`，`postproc/pass1/glue_block.rs`
+在读那个字段。它只是在 `postproc` 里不直接出现，别按字段名 grep 下结论。
+
+## 5. 怎么重扫
+
+按 IR 结构逐字段数消费点，排除 `ir/types.rs`（声明）与 `ir/defaults.rs`（兜底）：
+
+```text
+grep -o 'pub [a-z_]*:' crates/postprocess/src/ir/types.rs   # 字段清单
+grep -rn '\.<字段>' crates/postprocess/src | grep -v ir/types.rs
+```
+
+零命中的进本台账；同时要确认 `crates/preset/src/build.rs` 没有把它拷进另一个
+**有人读** 的字段（第 4 条就是这么误判的）。

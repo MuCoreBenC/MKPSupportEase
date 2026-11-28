@@ -2203,6 +2203,7 @@ export const ja: Record<StringKey, string> = {
   'params.row.hold': '現状維持',
   'params.row.revertTitle': '保存済みの {saved} に戻す',
   'params.row.deprecatedBadge': '非推奨',
+  'params.row.modeLockHint': 'クリックでカスタムに切替',
   'params.row.auto': '自動',
   'params.row.autoWith': '自動 {value}',
   'params.row.auto.tip': 'リトラクト長から自動計算。空欄にすると自動に戻ります',

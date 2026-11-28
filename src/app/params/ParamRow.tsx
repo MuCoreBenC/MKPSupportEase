@@ -39,6 +39,7 @@
  */
 
 import { useCallback, useState } from 'react'
+import type { PointerEvent as ReactPointerEvent } from 'react'
 import type { ParamSyncEntry } from '../../api'
 import { t, useT, type StringKey } from '../../i18n'
 import FieldControl from '../../components/field/FieldControl'
@@ -90,6 +91,14 @@ interface Props {
   syncBusy?: boolean
   /** 被条件参数关掉：看得见、改不动 */
   blockedBy?: BlockedBy | null
+  /**
+   * **档位隐含值**：这一行现在由某个模式档位决定，看得见、但点不动。
+   *
+   * 与 `blockedBy` 的区别：blocked 是「换个条件就能用」，用户得先去改别人；
+   * 这里是「你一点它，我就把这个档位改成自定义」——所以控件不是 disabled，
+   * 而是外层接住第一次按下：先切档、再吃掉这次点击，行随即变成可编辑。
+   */
+  modeLocked?: { hint: string; onUnlock: () => void }
   /**
    * 收拢支里的行**不画**「需先让…」副标题（2026-10-21）：收拢的支本来就收进 0fr，
    * 但收起动画那 240ms 里行还看得见 —— 那一刻副标题会瞬间多一行闪出来（作者截图）。
@@ -174,6 +183,7 @@ export default function ParamRow({
   onUseMyValue,
   syncBusy = false,
   blockedBy = null,
+  modeLocked,
   suppressNote = false,
   sep = false,
   expanded = false,
@@ -187,6 +197,22 @@ export default function ParamRow({
   /* 这一行的话术入口：语言一变整行重渲染（`t` 那个模块级出口不订阅语言） */
   const tr = useT()
   const blocked = blockedBy !== null
+  /* 档位隐含值：不是 blocked，只是"先切档才改得动" */
+  const modeOff = modeLocked !== undefined && !readonly
+  /*
+   * 档位隐含值：控件**不 disabled**，而是外层接住第一次按下 —— 先切档、再吃掉这次点击。
+   * 这样「看得见、改不动」不会变成死路：点一下就能改。
+   */
+  const lockAttrs = modeOff
+    ? {
+        'data-tip': modeLocked?.hint,
+        onPointerDownCapture: (e: ReactPointerEvent<HTMLSpanElement>) => {
+          e.preventDefault()
+          e.stopPropagation()
+          modeLocked?.onUnlock()
+        },
+      }
+    : {}
   /* 已弃用：第三档，不并进 blocked —— 见文件头。判据只有这一处（定义通道带的原词） */
   const dep = def.deprecated
   /* 改不动：条件关着，或已弃用 —— 两者控件都是 disabled，但文案与长相分开 */
@@ -285,7 +311,7 @@ export default function ParamRow({
       data-open={expanded || undefined}
       /* 分隔线 + 改不动的压淡；弃用划线走 data-dep（画法见 module.css） */
       data-sep={sep || undefined}
-      data-off={blocked || undefined}
+      data-off={blocked || modeOff || undefined}
       data-dep={dep || undefined}
     >
       <div className={s.row}>
@@ -474,7 +500,7 @@ export default function ParamRow({
              *   （共用 NumberField 的既有开关，行内那一档开着，默认关）。
              * 其余控件类型不包：它们有自己的稳定宽度行为。
              */
-            <span className={s.edNum}>
+            <span className={modeOff ? `${s.edNum} ${s.modeLock}` : s.edNum} {...lockAttrs}>
               <FieldControl
                 field={def.field}
                 raw={value}
@@ -490,15 +516,17 @@ export default function ParamRow({
               />
             </span>
           ) : (
-            <FieldControl
-              field={def.field}
-              raw={value}
-              form="row"
-              disabled={locked}
-              onInvalidTyping={onInvalidTyping}
-              resetSignal={resetNonce}
-              onChange={(next) => onEdit(def.key, next)}
-            />
+            <span className={modeOff ? s.modeLock : undefined} {...lockAttrs}>
+              <FieldControl
+                field={def.field}
+                raw={value}
+                form="row"
+                disabled={locked}
+                onInvalidTyping={onInvalidTyping}
+                resetSignal={resetNonce}
+                onChange={(next) => onEdit(def.key, next)}
+              />
+            </span>
           )}
         </span>
       </div>

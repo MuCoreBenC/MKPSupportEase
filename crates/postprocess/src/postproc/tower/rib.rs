@@ -31,6 +31,9 @@ pub fn generate_rib_gcode(
     safe_z_offset: f64,
     bbox_min_x: f64,
     bbox_min_y: f64,
+    // 用户填的「擦料塔挤出倍率」：斜肋自己算 E，不走 `OffsetMode::Tower`，
+    // 不在这里乘就等于白填（「越大塔越硬」只硬一半）。
+    user_extrude_ratio: f64,
 ) -> Option<Vec<String>> {
     let _ = rib_bottom_fill_style; // 签名携带但生成路径未消费（逐字保持）
     if rib_width <= 0.0 || tower_height <= 0.0 {
@@ -85,6 +88,7 @@ pub fn generate_rib_gcode(
         bed_center_y,
         next_model_z,
         safe_z_offset,
+        user_extrude_ratio,
     )
 }
 
@@ -128,6 +132,7 @@ fn generate_rib_paths(
     bed_center_y: f64,
     next_model_z: f64,
     safe_z_offset: f64,
+    user_extrude_ratio: f64,
 ) -> Option<Vec<String>> {
     let mut spacing = line_width - lh * (1.0 - std::f64::consts::PI / 4.0);
     if spacing < 0.1 {
@@ -223,7 +228,7 @@ fn generate_rib_paths(
         current_z_height.max(next_model_z) + safe_z_offset
     ));
 
-    let extrusion_per_mm = lh * spacing / filament_area * flow_multiplier;
+    let extrusion_per_mm = lh * spacing / filament_area * flow_multiplier * user_extrude_ratio;
 
     let start_pt = loops[0][0];
     let machine_x = start_pt.x + offset_x;

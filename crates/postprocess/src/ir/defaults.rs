@@ -45,6 +45,12 @@ pub fn fill_defaults(ir: &mut Ir) {
     if ir.machine.tree_support && ir.wiping.support_extrusion_multiplier != 1.27 {
         ir.wiping.support_extrusion_multiplier = 1.27;
     }
+    /* 擦料塔挤出倍率是本轮接上的（此前声明了没人读）。它乘在层高折算之上，
+    所以 0 会把整座塔的料乘成 0 —— 0 在这里只有「没配」一种含义，按 1.0 处理。
+    注册表下界是 0.1，真正想调小写 0.1 就行。 */
+    if ir.wiping.tower_extrude_ratio <= 0.0 {
+        ir.wiping.tower_extrude_ratio = 1.0;
+    }
     /* 回抽 / 回填的两格（2026-11-13）：0 = 没配，用默认 25 mm/s（原来那句硬编码 F1500）。
      * 位置空串同理按 `model` 处理；认不出的值由 `build` 在更早一步报错，这里不兜底。 */
     if ir.gcode.mkp_retract_speed <= 0.0 {
@@ -113,6 +119,20 @@ mod tests {
         assert_eq!(ir.machine.typical_layer_height, 0.2);
         assert_eq!(ir.machine.retract_length, 0.4);
         assert_eq!(ir.machine.wall_print_speed, 60.0);
+    }
+
+    /// 擦料塔挤出倍率：0 只可能是「没配」，按 1.0 处理 —— 它乘在层高折算之上，
+    /// 留在 0 会把整座塔的料乘成 0。
+    #[test]
+    fn zero_tower_extrude_ratio_falls_back_to_one() {
+        let mut ir = Ir::default();
+        fill_defaults(&mut ir);
+        assert_eq!(ir.wiping.tower_extrude_ratio, 1.0);
+
+        let mut ir = Ir::default();
+        ir.wiping.tower_extrude_ratio = 0.9;
+        fill_defaults(&mut ir);
+        assert_eq!(ir.wiping.tower_extrude_ratio, 0.9, "非零值不许被冲掉");
     }
 
     /// 反向：非零值必须原样保留（证明上面那条不是「无条件写死」）。

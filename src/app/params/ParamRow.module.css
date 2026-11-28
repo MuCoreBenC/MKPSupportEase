@@ -115,6 +115,19 @@
   color: var(--text-3);
 }
 
+/*
+ * 档位隐含值（快速档下的那四行）：看得见、压暗、点一下即切自定义。
+ * 只压控件那一段，行名照常 —— 与 blocked 的置灰观感一致，但不 disabled。
+ */
+.modeLock {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.modeLock:hover {
+  opacity: 0.7;
+}
+
 /* 弃用徽章：永远横着，控件左边那一枚 */
 .depBadge {
   display: inline-flex;

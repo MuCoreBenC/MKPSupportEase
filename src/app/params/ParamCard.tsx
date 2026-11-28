@@ -65,6 +65,18 @@ interface Props {
    * 口径与 `useParams.findBlocked` 同一跳，由页面喂进来。
    */
   condOn: (cond: { key: string; op: 'eq' | 'neq' | 'gt'; value: string }) => boolean
+  /**
+   * **这几个条件分支永远摊开**，哪怕条件当前不成立（默认空）。
+   *
+   * 唯一的用户是「塔层高与擦嘴」：选快速档时那四个子参数照常摆出来（压暗只读），
+   * 看不见的后果是用户以为这些参数根本不存在，然后去别处找。
+   */
+  alwaysOpenCondKeys?: ReadonlySet<string>
+  /**
+   * 某一行现在是**档位隐含值**（看得出、点一下就转档）。不传就是普通行。
+   * 见 `ParamRow` 的 `modeLocked`。
+   */
+  modeLockedOf?: (key: string) => { hint: string; onUnlock: () => void } | undefined
   expandedKey?: string | null
   onToggleExpand?: (key: string) => void
   onEdit: (key: string, next: string) => void
@@ -216,6 +228,8 @@ export default function ParamCard({
   dirtyOf,
   blockedByOf,
   condOn,
+  alwaysOpenCondKeys,
+  modeLockedOf,
   expandedKey = null,
   onToggleExpand,
   onEdit,
@@ -314,6 +328,7 @@ export default function ParamCard({
             onUseMyValue={onUseMyValue}
             syncBusy={syncBusy}
             blockedBy={blockedByOf(node.def.key)}
+            modeLocked={modeLockedOf?.(node.def.key)}
             suppressNote={suppressNote}
             sep={i > 0}
             expanded={expandedKey === node.def.key}
@@ -337,7 +352,8 @@ export default function ParamCard({
        *   .accBody grid-rows 壳：参数行在头下面 0fr ↔ 1fr，240ms 收旧摊新。
        * 搜索态全支摊开、卡头照画但点不动。
        */
-      const open = mode === 'search' || node.on
+      const open =
+        mode === 'search' || node.on || alwaysOpenCondKeys?.has(node.cond.key) === true
       const tagText = condTagOf(node.cond)
       const condDef = defByKey.get(node.cond.key)
       const valueLabel =

@@ -117,6 +117,14 @@
 
 组摘要：`38 层 · 6.46 mm`。
 
+两个数的口径：
+
+- `towerLayers` 是**塔片数**，不是模型层数。快速档会把没有涂胶的几层合成一片
+  （`tower::plan::plan_converge`），所以它通常小于「模型层数」；`follow` 档才一层一片。
+- `towerExtrudeRatio` 是**层高折算 × 用户倍率**：`(片高 / 0.2) × wiping.tower_extrude_ratio`。
+  0.4 这个数跟 0.4 喷嘴无关，它是 `0.08 / 0.2`。用户填的倍率在
+  `snapshot.params["wiping.tower_extrude_ratio"]`，两者并排就能看出各自是多少。
+
 ### 2.3 切片工艺（组名「切片工艺」）
 
 | 键 | 类型 | 样本值 | 前端标签 | 显示格式 |

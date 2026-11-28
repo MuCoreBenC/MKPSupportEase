@@ -2210,6 +2210,7 @@ export const en: Record<StringKey, string> = {
   'params.row.hold': 'Keep as is',
   'params.row.revertTitle': 'Restore the saved {saved}',
   'params.row.deprecatedBadge': 'Deprecated',
+  'params.row.modeLockHint': 'Click to switch to Custom',
   'params.row.auto': 'Auto',
   'params.row.autoWith': 'Auto {value}',
   'params.row.auto.tip': 'Auto follows the retract length; clear the box to go back',

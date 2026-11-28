@@ -2276,6 +2276,7 @@ export const zhCN = {
   'params.row.hold': '保持原样',
   'params.row.revertTitle': '还原为已保存的 {saved}',
   'params.row.deprecatedBadge': '已弃用',
+  'params.row.modeLockHint': '点一下改用自定义',
   'params.row.auto': '自动',
   'params.row.autoWith': '自动 {value}',
   'params.row.auto.tip': '自动按回抽长度算，清空即回到自动',

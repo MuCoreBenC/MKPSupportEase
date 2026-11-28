@@ -69,6 +69,9 @@ pub fn generate_sheath_gcode(
     safe_z_offset: f64,
     bbox_min_x: f64,
     bbox_min_y: f64,
+    // 用户填的「擦料塔挤出倍率」：护套自己算 E，不走 `OffsetMode::Tower`，
+    // 不在这里乘就等于白填（「越大塔越硬」只硬一半）。
+    user_extrude_ratio: f64,
 ) -> Option<Vec<String>> {
     let _ = sheath_wall_width; // 签名携带但生成路径未消费（逐字保持）
     let expansion = calculate_sheath_expansion(
@@ -168,7 +171,9 @@ pub fn generate_sheath_gcode(
         };
         for _ in 0..max_rings {
             let mut seg_length = right - left;
-            let mut seg_e = (seg_length * lh * spacing) / filament_area * first_layer_flow_ratio;
+            let mut seg_e = (seg_length * lh * spacing) / filament_area
+                * first_layer_flow_ratio
+                * user_extrude_ratio;
             last_x = right;
             lines.push(format!(
                 "G1 X{:.3} Y{:.3} E{seg_e:.5}",
@@ -180,7 +185,9 @@ pub fn generate_sheath_gcode(
 
             last_y = new_bottom;
             seg_length = top - new_bottom;
-            seg_e = (seg_length * lh * spacing) / filament_area * first_layer_flow_ratio;
+            seg_e = (seg_length * lh * spacing) / filament_area
+                * first_layer_flow_ratio
+                * user_extrude_ratio;
             lines.push(format!(
                 "G1 X{:.3} Y{:.3} E{seg_e:.5}",
                 last_x + x_off,
@@ -192,7 +199,9 @@ pub fn generate_sheath_gcode(
 
             last_x = new_right;
             seg_length = new_right - left;
-            seg_e = (seg_length * lh * spacing) / filament_area * first_layer_flow_ratio;
+            seg_e = (seg_length * lh * spacing) / filament_area
+                * first_layer_flow_ratio
+                * user_extrude_ratio;
             lines.push(format!(
                 "G1 X{:.3} Y{:.3} E{seg_e:.5}",
                 left + x_off,
@@ -204,7 +213,9 @@ pub fn generate_sheath_gcode(
 
             last_y = new_top;
             seg_length = new_top - new_bottom;
-            seg_e = (seg_length * lh * spacing) / filament_area * first_layer_flow_ratio;
+            seg_e = (seg_length * lh * spacing) / filament_area
+                * first_layer_flow_ratio
+                * user_extrude_ratio;
             lines.push(format!(
                 "G1 X{:.3} Y{:.3} E{seg_e:.5}",
                 last_x + x_off,
@@ -251,8 +262,8 @@ pub fn generate_sheath_gcode(
 
         let width = sheath_max_x - sheath_min_x;
         let height = sheath_max_y - sheath_min_y;
-        let width_e = (width * lh * spacing) / filament_area;
-        let height_e = (height * lh * spacing) / filament_area;
+        let width_e = (width * lh * spacing) / filament_area * user_extrude_ratio;
+        let height_e = (height * lh * spacing) / filament_area * user_extrude_ratio;
 
         last_x = sheath_max_x;
         lines.push(format!(

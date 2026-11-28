@@ -1,19 +1,19 @@
-//! 擦料塔的 Z 连续性：**从首层底盘到最后一次涂胶层，每层一片、片与片之间不许留空**。
+//! 擦料塔的 Z 连续性：**片与片首尾相接、不超过一片的上限、涂胶层必须齐平**。
 //!
-//! 判据的来历：塔片原来按「名义层高」（fast 档 0.28）自己往上记账，模型层高只有 0.2，
-//! 于是大约每 1.4 层才出一片；而塔片又打在模型层顶上、给料按名义层高算 —— 相邻两片
-//! 之间就留下 0.1~0.26mm 的空气缝（实测一份 323 层的样件：141 对里有 31 对悬空、
-//! 整根塔累计 5.38mm 空隙）。预览里看就是一摞互不相连的薄环。
+//! 三条判据各自的来历：
 //!
-//! 这里钉四件事：
-//! 1. 模型层除了首层（首层是底盘）到最后一次涂胶层，层**层**都有塔片；
-//! 2. 塔片的 Z 就是本层模型层的 Z（容差与 `marks::check_tower_prints_at_layer_z` 同源）；
-//! 3. 每片声明的层高 = 它与上一片的 Z 差 —— 不是名义值；
-//! 4. 最后一次涂胶层之后不再出片（塔只服务涂胶与换笔，那一片就是收笔后打的那片）。
+//! 1. **片高 = 与上一片的真实 Z 差**。旧实现按「名义层高」自己往上记账，Z 却打在
+//!    模型层顶上，于是相邻两片之间留下 0.1~0.26mm 的空气缝（实测一份 323 层的样件：
+//!    141 对里有 31 对悬空、整根塔累计 5.38mm 空隙），预览里看就是一摞互不相连的薄环。
+//! 2. **单片不超过 0.7×喷嘴**。超过就不是「一片」了，打出来是虚的、层间会裂。
+//! 3. **涂胶层必须齐平**。塔只服务「落笔 → 涂胶 → 收笔 → 打塔」这一串，喷嘴得在
+//!    同一个高度上把这一串走完；差一点就多一次 Z 往返，料也抹在塔的侧壁上。
 //!
-//! 反空转：抽掉中间一整层（模型从 1.1 直接跳到 1.5），那一片就比上限厚，
-//! 内核必须报出「塔片比上限还厚」那条警告。没有它的话，上面几条在"压根没出片"的
-//! 输入上也会绿。
+//! 不再要求「每一层都有一片」：快速档会把没有涂胶的几层合成一片（`plan_converge`），
+//! 中间那些片的 Z 本来就落在两层之间 —— 拿「预览层表多几行」换「塔片更粗、收口更准」。
+//!
+//! 反空转：抽掉中间一整层（模型 Z 一次跳 0.4），台阶必须被拆开、不许一整片打满，
+//! 也不许报塔层高告警。没有它的话，上面几条在「压根没出片」的输入上也会绿。
 
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -34,7 +34,7 @@ fn config_a1() -> PathBuf {
     repo_root().join("tests/fixtures/config/A1.toml")
 }
 
-/// 跑一次 `run`，返回（产物文本，stdout）。
+/// 跑一次 `run`，返回（产物文本，stdout+stderr）。
 fn run(input: &std::path::Path, tag: &str) -> (String, String) {
     let out_path = std::env::temp_dir().join(format!("mkpse-pp-tower-{tag}.gcode"));
     let _ = std::fs::remove_file(&out_path);
@@ -130,9 +130,9 @@ fn layer_zs(gcode: &str) -> Vec<f64> {
 /// 塔片层高上限：0.7 × 喷嘴。fixture 是 A1（0.4 喷嘴）⇒ 0.28。
 const MAX_LH: f64 = 0.28;
 
-/// 最后一次涂胶所在层的层顶（`;MKP_BEGIN paint … z=<层顶>` 的最大值）。
-fn last_glue_z(gcode: &str) -> f64 {
-    gcode
+/// 全部涂胶层的层顶（`;MKP_BEGIN paint … z=<层顶>`，升序去重）。
+fn glue_tops(gcode: &str) -> Vec<f64> {
+    let mut v: Vec<f64> = gcode
         .lines()
         .filter_map(|l| {
             let rest = l.trim().strip_prefix(";MKP_BEGIN paint ")?;
@@ -140,54 +140,30 @@ fn last_glue_z(gcode: &str) -> f64 {
                 .find_map(|tok| tok.strip_prefix("z="))
                 .and_then(|v| v.parse::<f64>().ok())
         })
-        .fold(0.0_f64, f64::max)
+        .collect();
+    v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    v.dedup_by(|a, b| (*a - *b).abs() <= 1e-3);
+    v
+}
+
+/// 最后一次涂胶所在层的层顶。
+fn last_glue_z(gcode: &str) -> f64 {
+    glue_tops(gcode).last().copied().unwrap_or(0.0)
 }
 
 #[test]
-fn every_layer_gets_one_slice_and_slices_touch() {
+fn slices_touch_and_glue_layers_land_on_top() {
     let (gcode, stdout) = run(&golden_input(), "same");
     let layers = layer_zs(&gcode);
     let slices = tower_slices(&gcode);
     let glue_top = last_glue_z(&gcode);
+    let glues = glue_tops(&gcode);
 
     assert!(layers.len() > 10, "样本层数太少，判据没有意义");
     assert!(glue_top > 0.0, "样本里应当有涂胶事件");
-    // 首层是底盘（`Trapezoidal Sheath`）；到最后一次涂胶层为止每层一片，之后停。
-    let covered: Vec<f64> = layers
-        .iter()
-        .copied()
-        .filter(|z| *z <= glue_top + 1e-3)
-        .collect();
-    assert_eq!(
-        slices.len(),
-        covered.len() - 1,
-        "除首层底盘外、到最后一次涂胶层（{glue_top}）每层都该有塔片（层 {} / 片 {}）",
-        covered.len(),
-        slices.len()
-    );
+    assert!(!slices.is_empty(), "样本里应当出塔片");
 
-    for (i, s) in slices.iter().enumerate() {
-        assert!(
-            (s.tower_z - s.layer_z).abs() <= 0.01,
-            "第 {} 片落在 Z={}，而本层是 {}",
-            i + 2,
-            s.tower_z,
-            s.layer_z
-        );
-        assert!(
-            s.layer_z <= glue_top + 1e-3,
-            "最后涂胶层 {glue_top} 之后不该再有塔片，却在层 {} 出了一片",
-            s.layer_z
-        );
-    }
-    // 最后一片就是最后涂胶层顶（收笔后打的那片塔）。
-    let last = slices.last().expect("至少要有塔片");
-    assert!(
-        (last.tower_z - glue_top).abs() <= 1e-3,
-        "塔顶应停在最后涂胶层顶 {glue_top}，实际 {}",
-        last.tower_z
-    );
-
+    // ① 片高 = 与上一片的真实 Z 差，且不超过一片的上限。
     for pair in slices.windows(2) {
         let dz = pair[1].tower_z - pair[0].tower_z;
         assert!(
@@ -209,50 +185,89 @@ fn every_layer_gets_one_slice_and_slices_touch() {
         );
     }
 
+    // ② 塔片不越过本层层顶。
+    for s in &slices {
+        assert!(
+            s.tower_z <= s.layer_z + 0.01,
+            "塔片打在 Z={}，高过本层层顶 {}",
+            s.tower_z,
+            s.layer_z
+        );
+    }
+
+    // ③ 每个涂胶层的最后一片必须正好落在那层顶。
+    for g in &glues {
+        let in_layer: Vec<&Slice> = slices
+            .iter()
+            .filter(|s| (s.layer_z - g).abs() <= 1e-3)
+            .collect();
+        if in_layer.is_empty() {
+            // 首层底盘那一层不出 `;Tower_Layer_Gcode`，允许没有。
+            continue;
+        }
+        let last = in_layer.last().expect("非空");
+        assert!(
+            (last.tower_z - g).abs() <= 1e-3,
+            "涂胶层顶 {g} 的塔最后一片落在 {}，没有齐平",
+            last.tower_z
+        );
+    }
+
+    // ④ 塔停到最后涂胶层为止，最后一片就是那一层顶。
+    for s in &slices {
+        assert!(
+            s.layer_z <= glue_top + 1e-3,
+            "最后涂胶层 {glue_top} 之后不该再有塔片，却在层 {} 出了一片",
+            s.layer_z
+        );
+    }
+    let last = slices.last().expect("至少要有塔片");
+    assert!(
+        (last.tower_z - glue_top).abs() <= 1e-3,
+        "塔顶应停在最后涂胶层顶 {glue_top}，实际 {}",
+        last.tower_z
+    );
+
+    // ⑤ 合片真的生效：塔片数明显少于覆盖到的层数。
+    let covered = layers.iter().filter(|z| **z <= glue_top + 1e-3).count();
+    assert!(
+        slices.len() < covered,
+        "快速档应当合片：覆盖 {covered} 层却出了 {} 片",
+        slices.len()
+    );
+
     assert!(
         stdout.contains("警告 0 条"),
         "这一份不该有警告；stdout:\n{stdout}"
     );
 }
 
-/// 抽掉中间几层造出台阶（可变层高/多模型合并后就是这种不规则 Z 差）。
+/// 抽掉中间几层造出台阶（可变层高 / 多模型合并后就是这种不规则 Z 差）。
 ///
-/// 期望：塔**在层内补片**把台阶填平 —— 不是一片打满（那会把塔片拉虚、层间留缝），
-/// 也不是报一条告警了事。补出来的中间片不对应任何模型层，这是允许的：
-/// 预览层表会因此多出"补片数"那么多层，但每层收尾仍然落在层顶。
+/// 期望：台阶被**拆开**，不许一整片打满（那会把塔片拉虚、层间留缝），也不许报
+/// 塔层高告警；拆出来的片仍然首尾相接、不越过层顶。
 #[test]
 #[allow(clippy::disallowed_methods)] // 写一份改过的输入到临时目录：判据只跑一次，不碰仓库
 fn a_thick_gap_is_bridged_by_extra_slices() {
-    // (抽掉哪几层, 台阶, 应当补成几片)：0.28 上限下 0.4 → 2 片、0.6 → 3 片。
-    let cases: [(&[&str], f64, usize); 2] = [
-        (&["; Z_HEIGHT: 1.3"], 0.4, 2),
-        (&["; Z_HEIGHT: 1.3", "; Z_HEIGHT: 1.5"], 0.6, 3),
+    let cases: [(&[&str], f64); 2] = [
+        (&["; Z_HEIGHT: 1.3"], 0.4),
+        (&["; Z_HEIGHT: 1.3", "; Z_HEIGHT: 1.5"], 0.6),
     ];
-    for (removed, gap, want) in cases {
+    for (removed, gap) in cases {
         let (gcode, stdout) =
             run_on_layers_removed(removed, &format!("gap{}", (gap * 10.0) as i32));
         assert!(
             stdout.contains("警告 0 条"),
-            "{gap} 的台阶应当靠补片解决，不该报塔层高告警；stdout:\n{stdout}"
+            "{gap} 的台阶应当靠拆片解决，不该报塔层高告警；stdout:\n{stdout}"
         );
 
         let slices = tower_slices(&gcode);
-        let from = 1.1;
-        let to = 1.1 + gap;
-        let bridged: Vec<&Slice> = slices
-            .iter()
-            .filter(|s| s.tower_z > from + 1e-6 && s.tower_z <= to + 1e-6)
-            .collect();
-        assert_eq!(
-            bridged.len(),
-            want,
-            "{gap} 的台阶（上限 {MAX_LH}）应当补成 {want} 片：{bridged:?}"
-        );
-        for pair in bridged.windows(2) {
+        for pair in slices.windows(2) {
             let dz = pair[1].tower_z - pair[0].tower_z;
+            assert!(dz > 0.0, "{gap} 台阶里塔片 Z 没往前走");
             assert!(
-                dz > 0.0 && dz <= MAX_LH + 1e-6,
-                "{gap} 台阶里两片之间是 {dz}mm"
+                dz <= MAX_LH + 1e-6,
+                "{gap} 台阶里两片之间是 {dz}mm，超上限 {MAX_LH}"
             );
             assert!(
                 (pair[1].declared_lh - dz).abs() <= 1e-3,
@@ -261,11 +276,12 @@ fn a_thick_gap_is_bridged_by_extra_slices() {
                 pair[1].declared_lh
             );
         }
-        let last = bridged.last().expect("台阶里必须有塔片");
+        // 台阶跨过去之后塔还得继续往上长（不是卡在台阶那里）。
+        let to = 1.1 + gap;
         assert!(
-            (last.tower_z - to).abs() <= 1e-3,
-            "台阶收尾必须落回层顶 {to}，实际 {}",
-            last.tower_z
+            slices.last().is_some_and(|s| s.tower_z >= to - 1e-6),
+            "{gap} 台阶之后塔没有再长：最高只到 {:?}",
+            slices.last().map(|s| s.tower_z)
         );
     }
 }

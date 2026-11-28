@@ -225,6 +225,19 @@ function splitDualColumns(cards: ShownCard[]): [ShownCard[], ShownCard[]] {
   return [left, right]
 }
 
+/**
+ * 快速档"塔层高与擦嘴"那四行：塔体打印速度 / 涂胶面层速度 / 塔层高策略 / 塔上空驶擦嘴策略。
+ *
+ * 它们在注册表里挂在 `wiping.fast_tower_mode = custom` 之下；选快速档时照常摊开显示
+ * （压暗只读），点一下就切自定义 —— 这条表只决定"哪几行算档位隐含值"。
+ */
+const TOWER_MODE_IMPLICIT_KEYS: ReadonlySet<string> = new Set([
+  'wiping.tower_print_speed',
+  'wiping.tower_glue_layer_speed',
+  'wiping.tower_custom_layer_height',
+  'wiping.tower_wipe_mode',
+])
+
 const MAX_CONFIRM_ITEMS = 8
 const DUAL_MIN_WIDTH = 1180
 
@@ -931,6 +944,48 @@ export default function PageParams({
       ? undefined
       : { [tower.xKey]: String(towerDrag.x), [tower.yKey]: String(towerDrag.y) }
 
+  /*
+   * 塔层高与擦嘴：快速档下的那四行是**档位隐含值**。
+   *
+   * 快速档并不是"没有这四项"，而是"这四项由档位定死"：塔层高按 0.7×喷嘴 合片、
+   * 擦嘴只在换笔那一片做。以前的画法是条件分支一收，用户以为参数不存在；
+   * 现在照常摆出来、压暗只读，点一下就把档位切成自定义（这一下不吃值）。
+   */
+  const towerModeFast = u.valueOf('wiping.fast_tower_mode') === 'fast'
+  const towerModeImplicitTexts = useMemo(
+    () =>
+      towerModeFast
+        ? /* 档位口径，不是注册表默认值（默认是 auto / off） */
+          { 'wiping.tower_custom_layer_height': 'max', 'wiping.tower_wipe_mode': 'auto' }
+        : undefined,
+    [towerModeFast],
+  )
+  const towerModeOpenKeys = useMemo(
+    () => (towerModeFast ? new Set(['wiping.fast_tower_mode']) : undefined),
+    [towerModeFast],
+  )
+  /** 切自定义：一并把两个隐含值落进草稿，免得"只改了模式却顺带改了别的" */
+  const unlockTowerMode = useCallback(() => {
+    const label = u.defOf('wiping.fast_tower_mode')?.label ?? ''
+    u.apply(tr('params.act.change', { label }), [
+      { key: 'wiping.fast_tower_mode', value: 'custom' },
+      { key: 'wiping.tower_custom_layer_height', value: 'max' },
+      { key: 'wiping.tower_wipe_mode', value: 'auto' },
+    ])
+  }, [u, tr])
+  const towerModeLockedOf = useCallback(
+    (key: string) => {
+      if (!towerModeFast || ro) return undefined
+      if (!TOWER_MODE_IMPLICIT_KEYS.has(key)) return undefined
+      return { hint: tr('params.row.modeLockHint'), onUnlock: unlockTowerMode }
+    },
+    [towerModeFast, ro, tr, unlockTowerMode],
+  )
+  const cardValueOverrides =
+    towerModeImplicitTexts === undefined && towerDragTexts === undefined
+      ? undefined
+      : { ...towerModeImplicitTexts, ...towerDragTexts }
+
   const renderCards = (cards: ShownCard[]) => {
     const list = cards.map(({ id, title, subtitle, fields }) => (
       <ParamCard
@@ -950,8 +1005,11 @@ export default function PageParams({
         condOn={u.condOn}
         /* 擦料塔地图槽位：坐标两字段都在这张卡时才生效（见 ParamCard） */
         tower={tower}
-        /* 拖动擦料塔时 X/Y 两格显示的临时值（只喂显示，草稿不动 —— 见 Props.valueOverrides） */
-        valueOverrides={towerDragTexts}
+        /* 只喂显示：拖动塔时的临时坐标 + 快速档那两个隐含值（草稿一个字都不改） */
+        valueOverrides={cardValueOverrides}
+        /* 快速档：那四行常开（条件不成立也摊开），压暗只读，点一下转自定义 */
+        alwaysOpenCondKeys={towerModeOpenKeys}
+        modeLockedOf={towerModeLockedOf}
         expandedKey={expandedDetailKey}
         onToggleExpand={(key) => setExpandedDetailKey((prev) => (prev === key ? null : key))}
         onEdit={u.edit}

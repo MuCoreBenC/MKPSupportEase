@@ -71,6 +71,7 @@
 | [`A07-PORT-LEDGER.md`](A07-PORT-LEDGER.md) | 2026-10-14 | a07 全量搬运台账 + **术语改造（官方/我的 → 云端/本地）施工单**（源 = frontend-lab a07 + lab/term-rename-local-cloud.md） | 两刀都已完成：界面同步 `b7ebafb` + 术语改造全量（2026-10-14，含 Rust/契约/`presets-local/`）；**剩作者走一遍验收**（§5） |
 | [`A43-PARAMS-PORT-LEDGER.md`](A43-PARAMS-PORT-LEDGER.md) | 2026-10-02 | A43 参数页 → A 真实数据的移植账（搬 UI 增量 + 接 A 的真数据链，`useParams` 不搬） | 记录（早于 a05 / a06 / a07 那一族） |
 | [`REPORT-DETAIL-FIELDS.md`](REPORT-DETAIL-FIELDS.md) | 2026-10-11 | 报告页字段清单（照搬 frontend-lab spec + 本仓口径两条） | 现行（本分支新增） |
+| [`PARAM-EFFECT-LEDGER.md`](PARAM-EFFECT-LEDGER.md) | 2026-11-28 | **参数「填了不生效」台账**：用户可见但内核不读的那几个键、已接上的、明确不接的、以及重扫方法 | 现行（2026-11-28 新建；本轮接上擦料塔挤出倍率与塔层高策略） |
 | [`PRESET-ASSET-LIBRARY.md`](PRESET-ASSET-LIBRARY.md) | 2026-10-08 | 预设资产库（一张表 · 来源降为轻标记） | 10-08 第三次改判（同日三次里的最后一次） |
 | [`PRESET-WORKING-COPY-2026-10-08.md`](PRESET-WORKING-COPY-2026-10-08.md) | 2026-10-08 | 下载即得工作副本 | **已被同日第三次改判退役**（"下载不再自动产生副本"，见 `PRESET-PRODUCT-RULES.md` ⚠️ 三条） |
 | [`PRESET-MULTI-VERSION.md`](PRESET-MULTI-VERSION.md) | 2026-10-08 | 多版本「我的预设」+ 参数对比台 | **已被取代**（文首自标：被 `PRESET-ASSET-LIBRARY.md` 改判） |

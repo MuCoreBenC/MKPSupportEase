@@ -2242,6 +2242,7 @@ export const zhTW: Record<StringKey, string> = {
   'params.row.hold': '保持原樣',
   'params.row.revertTitle': '還原為已儲存的 {saved}',
   'params.row.deprecatedBadge': '已棄用',
+  'params.row.modeLockHint': '點一下改用自訂',
   'params.row.auto': '自動',
   'params.row.autoWith': '自動 {value}',
   'params.row.auto.tip': '自動按回抽長度算，清空即回到自動',

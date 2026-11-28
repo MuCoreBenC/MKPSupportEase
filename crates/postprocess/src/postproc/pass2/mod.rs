@@ -34,9 +34,24 @@ use crate::postproc::{marks, tower};
 
 pub(crate) const TOWER_SUGGESTED_LAYER_COEFF: f64 = 0.7;
 pub(crate) const TOWER_MIN_LAYER_COEFF: f64 = 0.2;
+/// 换笔后的「多给一点」只对已经长过这个高度的塔片生效。
+///
+/// 比较的是 `current_layer_height` —— 那是 `; Z_HEIGHT:` 的**层顶绝对 Z**，不是层厚
+/// （层厚在 `local_thickness`）。所以判据是「塔已经高过 0.4mm」，不是「这一层厚不厚」；
+/// 层越薄，被它挡掉的片越多（0.08 层高时前两片都够不着）。
 pub(crate) const TOWER_HEIGHT_THRESHOLD: f64 = 0.4;
 pub(crate) const TOWER_FIRST_LAYER_REF: f64 = 0.2;
 pub(crate) const TOWER_RETRACT_DIFF: f64 = 0.31;
+/// 离塔后紧跟的那条 `M204` 的加速度下限。
+///
+/// 切片器在每层开头写 `M204 S250`，那是按「收尾点离模型只有 9mm」配的；塔把这段
+/// 拉到几十毫米之后，250mm/s² 会把一次横跨拖成近一秒（峰值只有 119mm/s）。
+/// 这里只抬高紧跟离塔的那一条，而且只抬「明显偏低」的那些 ——
+/// 2000 / 3000 / 6000 是切片器给正常特征配的，不动。
+pub(crate) const TOWER_TRAVEL_ACCEL_FLOOR: f64 = 10000.0;
+
+/// 低于这个值的加速度才算「按短跳配的」。切片器的低加速档是 250 / 500。
+pub(crate) const TOWER_TRAVEL_ACCEL_RAISE_BELOW: f64 = 1000.0;
 pub const TOWER_COLLISION_KEEP_LAYERS: i64 = 5;
 pub const TOWER_COLLISION_MAX_KEEP_LAYERS: i64 = 20;
 pub(crate) const TOWER_COLLISION_TARGET_Z_RANGE: f64 = 0.8;
@@ -61,6 +76,37 @@ pub(crate) fn tower_slice_bounds(nozzle_diameter: f64) -> tower::Bounds {
     tower::Bounds {
         min: tower_min_layer_height(nozzle_diameter),
         max: tower_max_layer_height(nozzle_diameter),
+    }
+}
+
+/// 一片塔的挤出比例：模板按 0.2 层高写死，先折成实际片高，再乘用户填的倍率。
+///
+/// 两段各管一件事，混在一起就会互相冒充：层高折算说明「这一片多厚」，
+/// 用户倍率说明「塔要多硬」。报告里的 `towerExtrudeRatio` 是这两者乘完的结果。
+pub(crate) fn tower_extrude_ratio(slice_h: f64, user_ratio: f64) -> f64 {
+    math_round(
+        math_round(slice_h / TOWER_FIRST_LAYER_REF, 3) * user_ratio,
+        3,
+    )
+}
+
+/// 这一趟走不走「收敛式合片」（[`tower::plan_converge`]）。
+///
+/// 塔只在换笔那一串里出场，所以没有涂胶的区间可以把塔打粗；但每个涂胶层都得
+/// 与层顶齐平。两件事合起来就是合片 + 收口，见 `tower::plan::plan_converge`。
+///
+/// - `fast`（出厂档）：合片 + 收口。
+/// - `custom`：按「塔层高策略」——`min` 是逐层跟随，其余（`max` / `auto`）合片。
+/// - `follow`：跟着模型一层一片，`plan_layer` 的老语义。
+///
+/// `fast` 与 `min` 之外的档位都当合片处理：IR 里的 `fast_mode` 在 build 阶段
+/// 已经被归一成 fast / follow / custom 三选一（`normalize_fast_tower_mode`），
+/// 认不出的值只可能是手改过的文件。
+pub(crate) fn tower_uses_converge(fast_mode: &str, custom_layer_height: &str) -> bool {
+    match fast_mode {
+        "follow" => false,
+        "custom" => custom_layer_height != "min",
+        _ => true,
     }
 }
 
@@ -334,6 +380,13 @@ struct Ctx<'a> {
     switch_tower_type: i64,
     pen_change_flag: bool,
     more_extrude_flag: bool,
+    /// 刚换过笔：这一片的降速与外鞘都看它。
+    ///
+    /// 不能用 `switch_tower_type == 1` 代替 —— 那个计数器初值 0、每出一片自增一次，
+    /// 打完第一片自然就是 1，第 2 片会被误判成「刚换过笔」。
+    after_swap: bool,
+    /// 刚写完离塔行：下一条 `M204 S…` 要抬到 [`TOWER_TRAVEL_ACCEL_FLOOR`]。
+    accel_floor_pending: bool,
     corner_extra_flow_active: bool,
     append_support_flag: bool,
     add_collision_line_flag: bool,
@@ -446,6 +499,7 @@ impl<'a> Ctx<'a> {
     fn handle_prepare_next_tower(&mut self) -> Result<(), PostprocError> {
         self.remove_g3_flag = true;
         self.more_extrude_flag = true;
+        self.after_swap = true;
         self.switch_tower_type = 1;
 
         if !self.collision_walls.is_empty() {
@@ -683,10 +737,13 @@ pub fn second_pass(
         ir_data.machine.first_layer_height,
     );
 
-    // 预扫描：涂胶事件标记 + 最后一次涂胶的层顶 + 按层收集未来碰撞墙体
+    // 预扫描：涂胶事件标记 + 全部涂胶层顶 + 按层收集未来碰撞墙体
     let mut has_glue_event = false;
     // 最后一次涂胶所在层的层顶：塔只长到这一片（见 `tower::plan::prints_at_layer`）。
     let mut last_glue_z: Option<f64> = None;
+    /* 全部涂胶层的层顶（升序、去重）：合片要看「离下一次涂胶还有多远」，
+    只有最后一个是判不出收口距离的（见 `tower::plan::plan_converge`）。 */
+    let mut glue_tops: Vec<f64> = Vec::new();
     let mut future_collision_layers: Vec<FutureCollisionLayer> = Vec::new();
     /* 每层「切片器自己写过的那个 Z 字面量」：塔块要原样复用它，不许自己算一个
     （差 0.001 就会被 Bambu 数成多一层，见 `format_layer_z`）。 */
@@ -704,6 +761,7 @@ pub fn second_pass(
             // 不会成为「最后一次」；只认主涂胶事件即可。
             if let Some(z) = marks::paint_z(text.trim()) {
                 last_glue_z = Some(last_glue_z.map_or(z, |m| m.max(z)));
+                glue_tops.push(z);
             }
             let trimmed = text.trim();
             if match_slicer_comment(trimmed, "Z_HEIGHT: ") {
@@ -747,6 +805,11 @@ pub fn second_pass(
         }
     }
 
+    // 涂胶层顶：升序去重。合片靠它算「离下一次涂胶还有多远」，
+    // 也靠它判断本层是不是收口层（塔顶必须与层顶齐平）。
+    glue_tops.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    glue_tops.dedup_by(|a, b| (*a - *b).abs() <= tower::plan::GLUE_STOP_EPS);
+
     let cached_layer_lines = precompute_tower_layer(ir_data, final_tower_height)?;
 
     let mut last_key = 0.0f64;
@@ -780,6 +843,8 @@ pub fn second_pass(
         switch_tower_type: 0,
         pen_change_flag: false,
         more_extrude_flag: false,
+        after_swap: false,
+        accel_floor_pending: false,
         corner_extra_flow_active: false,
         append_support_flag: false,
         add_collision_line_flag: false,
@@ -1068,9 +1133,10 @@ pub fn second_pass(
             && has_glue_event
         {
             ctx.first_layer_tower_flag = false;
-            ctx.ir_data.tower.extrude_ratio = math_round(
-                ctx.ir_data.machine.first_layer_height / TOWER_FIRST_LAYER_REF,
-                3,
+            // 首层底盘与后面各片同一套口径：层高折算 × 用户倍率。
+            ctx.ir_data.tower.extrude_ratio = tower_extrude_ratio(
+                ctx.ir_data.machine.first_layer_height,
+                ctx.ir_data.wiping.tower_extrude_ratio,
             );
             let sheath_lines = tower::generate_sheath_gcode(
                 0,
@@ -1094,6 +1160,7 @@ pub fn second_pass(
                 ctx.ir_data.tower.safe_z_offset,
                 ctx.tower_bbox.min_x,
                 ctx.tower_bbox.min_y,
+                ctx.ir_data.wiping.tower_extrude_ratio,
             );
             if let Some(lines) = sheath_lines.filter(|l| !l.is_empty()) {
                 ctx.write_lines(&lines);
@@ -1127,6 +1194,7 @@ pub fn second_pass(
                     ctx.ir_data.tower.safe_z_offset,
                     ctx.tower_bbox.min_x,
                     ctx.tower_bbox.min_y,
+                    ctx.ir_data.wiping.tower_extrude_ratio,
                 );
                 if let Some(lines) = rib_lines.filter(|l| !l.is_empty()) {
                     ctx.write_lines(&lines);
@@ -1168,18 +1236,37 @@ pub fn second_pass(
             // 最后一层差得再少也要打（塔跟到件顶）；塔停的那一层同样要补满到层顶。
             let must_reach = ctx.layer_seq + 1 >= ctx.layer_z_literals.len()
                 || tower::plan::must_reach_at(last_glue_z, layer_top_z);
+            // 本层就是某个涂胶层的层顶：塔顶必须与它齐平，喷嘴要在同一个高度上
+            // 落笔 / 涂胶 / 收笔 / 打塔。
+            let is_glue_layer = glue_tops
+                .iter()
+                .any(|g| (g - layer_top_z).abs() <= tower::plan::GLUE_STOP_EPS);
+            // 塔顶之后最近的那个涂胶层顶：合片靠它算「离收口还有多远」。
+            let next_glue = glue_tops
+                .iter()
+                .copied()
+                .find(|&g| g > ctx.last_tower_z + tower::plan::SLICE_EPS);
+            let reach_top = is_glue_layer || must_reach;
             // 塔自己决定这一层怎么长：细层并到下一层，超上限的层拆成几片
             // （见 `tower::plan`）。模型只负责报层顶，不负责说这一片多厚。
-            let slices = tower::plan_layer(ctx.last_tower_z, layer_top_z, bounds, must_reach);
+            let slices = if tower_uses_converge(
+                ctx.ir_data.tower.fast_mode.as_str(),
+                ctx.ir_data.tower.custom_layer_height.as_str(),
+            ) {
+                tower::plan_converge(ctx.last_tower_z, layer_top_z, next_glue, reach_top, bounds)
+            } else {
+                tower::plan_layer(ctx.last_tower_z, layer_top_z, bounds, must_reach)
+            };
             if !slices.is_empty() {
                 // 判据读「本层开始时的值」：`switch_tower_type` 每出一片自增一次，
                 // 自增之后它就不再是 1 了。
                 let switch_tower_type = ctx.switch_tower_type;
+                // 层高折算（模板是按 0.2 层高写的）× 用户填的「擦料塔挤出倍率」。
+                let user_ratio = ctx.ir_data.wiping.tower_extrude_ratio;
                 for slice in &slices {
                     let slice_z = slice.z;
                     let slice_h = slice.height;
-                    ctx.ir_data.tower.extrude_ratio =
-                        math_round(slice_h / TOWER_FIRST_LAYER_REF, 3);
+                    ctx.ir_data.tower.extrude_ratio = tower_extrude_ratio(slice_h, user_ratio);
                     let ratio = ctx.ir_data.tower.extrude_ratio;
                     let safe_z = slice_z + ctx.ir_data.tower.safe_z_offset;
                     let processed = process_gcode_offset(
@@ -1210,9 +1297,9 @@ pub fn second_pass(
                     for cl in &ctx.cached_layer_lines.clone() {
                         if cl.is_g1_f9600 {
                             let need_speed_limit = match ctx.ir_data.tower.fast_mode.as_str() {
-                                "fast" => switch_tower_type == 1,
+                                "fast" => ctx.after_swap,
                                 "follow" => switch_tower_type <= 3,
-                                "custom" => switch_tower_type == 1,
+                                "custom" => ctx.after_swap,
                                 _ => false,
                             };
                             if need_speed_limit {
@@ -1238,9 +1325,9 @@ pub fn second_pass(
                             let mut corner_speed = ctx.ir_data.wiping.tower_print_speed
                                 * tower::TOWER_CORNER_SPEED_RATIO;
                             let need_speed_limit = match ctx.ir_data.tower.fast_mode.as_str() {
-                                "fast" => switch_tower_type == 1,
+                                "fast" => ctx.after_swap,
                                 "follow" => switch_tower_type <= 3,
-                                "custom" => switch_tower_type == 1,
+                                "custom" => ctx.after_swap,
                                 _ => false,
                             };
                             if need_speed_limit {
@@ -1288,6 +1375,8 @@ pub fn second_pass(
                         } else if cl.is_g92_e0 {
                             ctx.write_line("G92 E0");
                         } else if cl.is_g1_with_e {
+                            // `current_layer_height` 是层顶绝对 Z（见常量注释），
+                            // 0.4 说的是「塔已经长过 0.4mm」。
                             if ctx.more_extrude_flag
                                 && ctx.current_layer_height >= TOWER_HEIGHT_THRESHOLD
                             {
@@ -1383,16 +1472,21 @@ pub fn second_pass(
                         "G1 F{}",
                         format_speed(ctx.ir_data.machine.travel_speed * MM_PER_MINUTE)
                     ));
+                    /* 这里决定的只是「外鞘那一圈」要不要出，**不是擦嘴有没有发生**。
+                    擦嘴动作是塔块里每片都有的那几段（`; WIPE_START` / `; WIPE_END`
+                    与塔内跨段空驶），换笔那一片和普通片都有；外鞘只是额外刷一圈。
+                    斜肋结构下外鞘本来也只在第 0 层生成（见 `calculate_sheath_expansion`），
+                    所以「有没有外鞘」不能拿来判断擦没擦。 */
                     let mut should_gen_sheath = true;
                     let should_gen_rib = ctx.ir_data.wiping.outer_structure == "rib";
                     match ctx.ir_data.tower.fast_mode.as_str() {
-                        "fast" => should_gen_sheath = switch_tower_type == 1,
+                        "fast" => should_gen_sheath = ctx.after_swap,
                         "follow" => should_gen_sheath = true,
                         "custom" => match ctx.ir_data.tower.wipe_mode.as_str() {
                             "on" => should_gen_sheath = true,
                             "off" => should_gen_sheath = false,
-                            "auto" => should_gen_sheath = switch_tower_type == 1,
-                            _ => should_gen_sheath = switch_tower_type == 1,
+                            "auto" => should_gen_sheath = ctx.after_swap,
+                            _ => should_gen_sheath = ctx.after_swap,
                         },
                         _ => {}
                     }
@@ -1419,6 +1513,7 @@ pub fn second_pass(
                             ctx.ir_data.tower.safe_z_offset,
                             ctx.tower_bbox.min_x,
                             ctx.tower_bbox.min_y,
+                            ctx.ir_data.wiping.tower_extrude_ratio,
                         );
                         if let Some(lines) = sheath_lines.filter(|l| !l.is_empty()) {
                             ctx.write_lines(&lines);
@@ -1453,6 +1548,7 @@ pub fn second_pass(
                             ctx.ir_data.tower.safe_z_offset,
                             ctx.tower_bbox.min_x,
                             ctx.tower_bbox.min_y,
+                            ctx.ir_data.wiping.tower_extrude_ratio,
                         );
                         if let Some(lines) = rib_lines.filter(|l| !l.is_empty()) {
                             ctx.write_lines(&lines);
@@ -1462,15 +1558,19 @@ pub fn second_pass(
                     ctx.last_tower_z = slice_z;
                     ctx.nominal_tower_height = slice_z;
                 }
-                // 一整层出完（可能拆了几片）才更新记账高度：层内补片不算新的一层。
-                ctx.last_tower_z = layer_top_z;
-                ctx.nominal_tower_height = layer_top_z;
+                // 塔顶只认最后一片打到的那个 Z。合片后一层可能不出片（余量顺延），
+                // 这时候写成层顶就会把塔顶虚报高一截 —— `;Prepare for next tower` 的
+                // `G1 Z`、`;Lower pentip`、`;Shielding Nozzle` 都读它。
                 // 「换料后第几层」：一层推一次。
                 if ctx.switch_tower_type <= 3 {
                     ctx.switch_tower_type += 1;
                 }
                 if ctx.more_extrude_flag {
                     ctx.more_extrude_flag = false;
+                }
+                // 「刚换过笔」只对紧跟的那一片有效。
+                if ctx.after_swap {
+                    ctx.after_swap = false;
                 }
                 let safe_z = layer_top_z + ctx.ir_data.tower.safe_z_offset;
                 let leaving = process_gcode_offset(
@@ -1494,6 +1594,9 @@ pub fn second_pass(
                     "; LAYER_HEIGHT: {}",
                     format_python_float(ctx.local_thickness)
                 ));
+                // 下一步要横跨回模型：切片器给这一条配的加速度是按「收尾点离模型 9mm」
+                // 定的，塔把它拉长了几十倍，必须抬回来（见 `TOWER_TRAVEL_ACCEL_FLOOR`）。
+                ctx.accel_floor_pending = true;
                 ctx.remove_g3_flag = true;
 
                 // 把 feature 上下文还给切片器。
@@ -1654,6 +1757,12 @@ pub fn second_pass(
         };
         let h_prepare_next_tower = trimmed.contains(crate::gcode::MARKER_PREPARE_NEXT_TOWER);
         let h_adjust_cooling = trimmed.contains(crate::gcode::MARKER_ADJUST_COOLING);
+        // 加速度下限那一处要在 `line` 被移动之后用，值先取出来。
+        let m204_value = if trimmed.starts_with("M204 S") {
+            num_strip(trimmed).first().copied()
+        } else {
+            None
+        };
         // 记住切片器当前那一档 feature（只认原文里的 `; FEATURE:` 行；
         // MKP 塔块自己写的那条走 `write_line`，不经过这里，不会污染这一格）。
         // 塔块结束时靠它把上下文还回去 —— 见「把 feature 上下文还给切片器」。
@@ -1665,6 +1774,16 @@ pub fn second_pass(
         let out_line = adjusted.unwrap_or(line);
 
         if ctx.allow_print_flag {
+            // 离塔后的第一条加速度：低于下限就抬回来。只动这一条，别处的 M204 原样保留。
+            if let Some(current) = m204_value
+                && ctx.accel_floor_pending
+            {
+                ctx.accel_floor_pending = false;
+                if current < TOWER_TRAVEL_ACCEL_RAISE_BELOW {
+                    ctx.write_line(&format!("M204 S{}", TOWER_TRAVEL_ACCEL_FLOOR as i64));
+                    continue;
+                }
+            }
             // Go 的 m630Inserted 是每轮循环内新建的局部量，检查处恒为 false —— 逐字保持
             if ctx.ir_data.safety.disable_front_cover_alarm
                 && ctx.toml_machine == "P1S"
@@ -1819,7 +1938,7 @@ pub fn second_pass(
 
 #[cfg(test)]
 mod spread_extrude_tests {
-    use super::spread_extrude;
+    use super::{spread_extrude, tower_extrude_ratio};
 
     /// 分摊：每条挂一段 E，合计精确等于总量 —— 相对 E，差一点就是欠料或多料。
     #[test]
@@ -1865,6 +1984,15 @@ mod spread_extrude_tests {
     }
 
     /// 除不尽时余数全给最后一条：前几条同额，最后一条收尾，合计仍然一分不差。
+    /// 比例 = 层高折算 × 用户倍率。0.4 与喷嘴直径无关，它是 `0.08 / 0.2`。
+    #[test]
+    fn tower_extrude_ratio_is_layer_height_times_user() {
+        assert_eq!(tower_extrude_ratio(0.2, 1.0), 1.0);
+        assert_eq!(tower_extrude_ratio(0.08, 1.0), 0.4);
+        assert_eq!(tower_extrude_ratio(0.08, 1.2), 0.48);
+        assert_eq!(tower_extrude_ratio(0.28, 1.0), 1.4);
+    }
+
     #[test]
     fn spread_extrude_gives_the_remainder_to_the_last_move() {
         let mut moves: Vec<String> = (0..3).map(|i| format!("G1 X{i} Y{i}")).collect();
