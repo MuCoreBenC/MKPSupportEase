@@ -1,6 +1,6 @@
 # machine: A1_MINI
 # variant: fast260326
-# generated_at: 2026-11-17T20:22:40+08:00
+# generated_at: 2026-11-29T00:49:49+08:00
 
 [toolhead]
 # 落笔 G-code
@@ -99,6 +99,7 @@ tower_custom_layer_height = "auto" # 塔层高策略
 tower_extrude_ratio = 1 # 支撑体挤出倍率
 tower_first_layer_flow = 1.2 # 擦料塔首层流量 范围:0.5~2
 tower_glue_layer_speed = 35 # 涂胶面层速度
+tower_leave_wipe_speed = 80 # 离塔回抽速度(mm/s)
 tower_pen_wipe_interval = 5 # 擦笔间隔层数 范围:1~50
 tower_pen_wipe_mode = "off" # 擦笔模式(off/auto/custom)
 tower_rib_speed = "follow" # 斜肋打印速度模式

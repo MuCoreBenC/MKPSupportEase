@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "6fa1d32a9278c1a9",
+  "revision": "08db040c5b1b7f0d",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -5488,6 +5488,51 @@
         "serialization": null
       },
       {
+        "key": "wiping.tower_leave_wipe_speed",
+        "configKey": "TowerLeaveWipeSpeed",
+        "tomlKey": "tower_leave_wipe_speed",
+        "jsonKey": "tower_leave_wipe_speed",
+        "label": "离塔回抽速度",
+        "labelEn": "Leave retract speed",
+        "labelJa": "離脱時の引き戻し速度",
+        "labelTw": "離塔回抽速度",
+        "desc": "离开塔前回抽的速度，5–200 mm/s。越小越不容易拖丝。",
+        "descEn": "Retract speed before leaving the tower, 5–200 mm/s. Slower drags less.",
+        "descJa": "タワーを離れる前の引き戻し速度、5〜200 mm/s。遅いほど糸を引きにくい。",
+        "descTw": "離開塔前回抽的速度，5–200 mm/s。越小越不容易拖絲。",
+        "tomlComment": "离塔回抽速度(mm/s)",
+        "valueType": "float",
+        "uiComponent": "number",
+        "defaultValue": 80.0,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 37.0,
+          "sectionId": "safety_advanced"
+        },
+        "min": 5.0,
+        "max": 200.0,
+        "step": 5.0,
+        "unit": "mm/s",
+        "parentKey": "wiping.have_wiping_components",
+        "showWhen": {
+          "key": "wiping.have_wiping_components",
+          "op": "eq",
+          "value": "tower"
+        },
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "serialization": null
+      },
+      {
         "key": "wiping.tower_travel_speed",
         "configKey": "TowerTravelSpeed",
         "tomlKey": "tower_travel_speed",
@@ -6388,6 +6433,10 @@
               {
                 "id": "item_wiping_tower_safe_z_offset",
                 "paramKey": "wiping.tower_safe_z_offset"
+              },
+              {
+                "id": "item_wiping_tower_leave_wipe_speed",
+                "paramKey": "wiping.tower_leave_wipe_speed"
               }
             ],
             "component": null,

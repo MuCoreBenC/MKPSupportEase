@@ -3385,6 +3385,39 @@ machineMaxVariants = {  }
 pinned = false
 
 [[params]]
+key = "wiping.tower_leave_wipe_speed"
+configKey = "TowerLeaveWipeSpeed"
+tomlKey = "tower_leave_wipe_speed"
+jsonKey = "tower_leave_wipe_speed"
+label = "离塔回抽速度"
+labelEn = "Leave retract speed"
+labelJa = "離脱時の引き戻し速度"
+labelTw = "離塔回抽速度"
+desc = "离开塔前回抽的速度，5–200 mm/s。越小越不容易拖丝。"
+descEn = "Retract speed before leaving the tower, 5–200 mm/s. Slower drags less."
+descJa = "タワーを離れる前の引き戻し速度、5〜200 mm/s。遅いほど糸を引きにくい。"
+descTw = "離開塔前回抽的速度，5–200 mm/s。越小越不容易拖絲。"
+tomlComment = "离塔回抽速度(mm/s)"
+valueType = "float"
+uiComponent = "number"
+defaultValue = 80.0
+scope = "universal"
+section = "wiping"
+layout = { "order" = 37.0, "sectionId" = "safety_advanced" }
+min = 5.0
+max = 200.0
+step = 5.0
+unit = "mm/s"
+parentKey = "wiping.have_wiping_components"
+showWhen = { "key" = "wiping.have_wiping_components", "op" = "eq", "value" = "tower" }
+choices = []
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+
+
+[[params]]
 key = "wiping.tower_travel_speed"
 configKey = "TowerTravelSpeed"
 tomlKey = "tower_travel_speed"

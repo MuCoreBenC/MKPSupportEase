@@ -134,6 +134,10 @@ pub fn build(
 
     // ---- Tower ----
     ir.tower.extrude_ratio = cfg.wiping.tower_extrude_ratio;
+    ir.tower.leave_wipe_speed = cfg.wiping.tower_leave_wipe_speed;
+    if ir.tower.leave_wipe_speed == 0.0 {
+        ir.tower.leave_wipe_speed = reg_float(&defaults, "TowerLeaveWipeSpeed", 80.0);
+    }
     ir.tower.safe_z_offset = cfg.wiping.tower_safe_z_offset;
     if ir.tower.safe_z_offset == 0.0 {
         ir.tower.safe_z_offset = reg_float(&defaults, "TowerSafeZOffset", 0.7);
@@ -858,6 +862,13 @@ fn validate_ranges(ir: &Ir, registry: Option<&Registry>) -> Result<(), PostprocE
             config_key: "",
             hard_min: 0.0,
             hard_max: 200.0 * 60.0,
+        },
+        FloatCheck {
+            name: "TowerLeaveWipeSpeed",
+            val: ir.tower.leave_wipe_speed,
+            config_key: "TowerLeaveWipeSpeed",
+            hard_min: 5.0,
+            hard_max: 200.0,
         },
         FloatCheck {
             name: "TowerSafeZOffset",

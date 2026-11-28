@@ -51,6 +51,10 @@ pub fn fill_defaults(ir: &mut Ir) {
     if ir.wiping.tower_extrude_ratio <= 0.0 {
         ir.wiping.tower_extrude_ratio = 1.0;
     }
+    /* 离塔回抽速度：0 = 没配，按 80mm/s（= 原来的 F4800）处理。 */
+    if ir.tower.leave_wipe_speed <= 0.0 {
+        ir.tower.leave_wipe_speed = 80.0;
+    }
     /* 回抽 / 回填的两格（2026-11-13）：0 = 没配，用默认 25 mm/s（原来那句硬编码 F1500）。
      * 位置空串同理按 `model` 处理；认不出的值由 `build` 在更早一步报错，这里不兜底。 */
     if ir.gcode.mkp_retract_speed <= 0.0 {

@@ -691,6 +691,7 @@ fn prime_tower_glue_path(ir: &Ir) -> Vec<String> {
         // 这里只要首层的**轨迹**（XY 拿去当涂胶路径），E 会被剥掉；
         // 倍率照传，免得将来有人拿 E 时少乘一层。
         ir.wiping.tower_extrude_ratio,
+        ir.tower.leave_wipe_speed * 60.0,
     ) else {
         return Vec::new();
     };

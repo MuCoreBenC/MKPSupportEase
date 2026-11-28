@@ -1174,6 +1174,7 @@ pub fn second_pass(
                 ctx.tower_bbox.min_x,
                 ctx.tower_bbox.min_y,
                 ctx.ir_data.wiping.tower_extrude_ratio,
+                ctx.ir_data.tower.leave_wipe_speed * MM_PER_MINUTE,
             );
             if let Some(lines) = sheath_lines.filter(|l| !l.is_empty()) {
                 ctx.write_lines(&lines);
@@ -1209,6 +1210,7 @@ pub fn second_pass(
                     ctx.tower_bbox.min_y,
                     ctx.ir_data.wiping.tower_extrude_ratio,
                     0, // 首块底盘没有倒角
+                    ctx.ir_data.tower.leave_wipe_speed * MM_PER_MINUTE,
                 );
                 if let Some(lines) = rib_lines.filter(|l| !l.is_empty()) {
                     ctx.write_lines(&lines);
@@ -1528,6 +1530,7 @@ pub fn second_pass(
                             ctx.tower_bbox.min_x,
                             ctx.tower_bbox.min_y,
                             ctx.ir_data.wiping.tower_extrude_ratio,
+                            ctx.ir_data.tower.leave_wipe_speed * MM_PER_MINUTE,
                         );
                         if let Some(lines) = sheath_lines.filter(|l| !l.is_empty()) {
                             ctx.write_lines(&lines);
@@ -1564,6 +1567,7 @@ pub fn second_pass(
                             ctx.tower_bbox.min_y,
                             ctx.ir_data.wiping.tower_extrude_ratio,
                             tower_chamfer_steps(&ctx.ir_data, slice_z),
+                            ctx.ir_data.tower.leave_wipe_speed * MM_PER_MINUTE,
                         );
                         if let Some(lines) = rib_lines.filter(|l| !l.is_empty()) {
                             ctx.write_lines(&lines);

@@ -76,6 +76,7 @@
   "wiping.tower_extrude_ratio": 1.0,
   "wiping.tower_first_layer_flow": 1.2,
   "wiping.tower_glue_layer_speed": 35.0,
+  "wiping.tower_leave_wipe_speed": 80.0,
   "wiping.tower_pen_wipe_interval": 5,
   "wiping.tower_pen_wipe_mode": "off",
   "wiping.tower_rib_speed": "follow",

@@ -37,6 +37,8 @@ pub fn generate_rib_gcode(
     // 底部倒角已经爬过几个「典型层」。按高度算而不是按片序号算 ——
     // 合片之后一片可能 0.28，按片序号递减会让底部那段实心突然高三倍。
     chamfer_steps: i64,
+    // 离塔前 wipe 段的进给（mm/min）。这一段同时回抽，越慢熔池越有时间泄压。
+    wipe_speed: f64,
 ) -> Option<Vec<String>> {
     let _ = rib_bottom_fill_style; // 签名携带但生成路径未消费（逐字保持）
     if rib_width <= 0.0 || tower_height <= 0.0 {
@@ -88,6 +90,7 @@ pub fn generate_rib_gcode(
         is_first_layer,
         layer_count,
         chamfer_steps,
+        wipe_speed,
         bed_center_x,
         bed_center_y,
         next_model_z,
@@ -133,6 +136,7 @@ fn generate_rib_paths(
     is_first_layer: bool,
     layer_count: i64,
     chamfer_steps: i64,
+    wipe_speed: f64,
     bed_center_x: f64,
     bed_center_y: f64,
     next_model_z: f64,
@@ -286,7 +290,7 @@ fn generate_rib_paths(
     let wipe_pts = polygon_walk(last_loop, 0, TOWER_WIPE_DISTANCE);
     if !wipe_pts.is_empty() {
         lines.push("; WIPE_START".to_string());
-        lines.push(format!("G1 F{TOWER_WIPE_SPEED}"));
+        lines.push(format!("G1 F{wipe_speed}"));
         lines.push(format!("M204 S{TOWER_WIPE_ACCEL}"));
         let mut total_wipe_len = 0.0;
         let mut prev_pt = last_pt;

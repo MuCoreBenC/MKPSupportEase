@@ -190,6 +190,7 @@ pub fn config_value(cfg: &TomlConfig, config_key: &str) -> Option<ConfigVal> {
         "TowerCustomLayerHeight" => ConfigVal::Str(w.tower_custom_layer_height.clone()),
         "TowerWipeMode" => ConfigVal::Str(w.tower_wipe_mode.clone()),
         "TowerSafeZOffset" => ConfigVal::F64(w.tower_safe_z_offset),
+        "TowerLeaveWipeSpeed" => ConfigVal::F64(w.tower_leave_wipe_speed),
         "TowerTravelSpeed" => ConfigVal::F64(w.tower_travel_speed),
         // ADR-007：0 视为未设置，进校验面的值是 registry 默认 1.0（Go 在 map 构造时替换）
         "TowerFirstLayerFlow" => ConfigVal::F64(if w.tower_first_layer_flow == 0.0 {

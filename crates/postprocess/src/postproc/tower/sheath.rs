@@ -72,6 +72,8 @@ pub fn generate_sheath_gcode(
     // 用户填的「擦料塔挤出倍率」：护套自己算 E，不走 `OffsetMode::Tower`，
     // 不在这里乘就等于白填（「越大塔越硬」只硬一半）。
     user_extrude_ratio: f64,
+    // 离塔前 wipe 段的进给（mm/min），与斜肋同一口径。
+    wipe_speed: f64,
 ) -> Option<Vec<String>> {
     let _ = sheath_wall_width; // 签名携带但生成路径未消费（逐字保持）
     let expansion = calculate_sheath_expansion(
@@ -314,7 +316,7 @@ pub fn generate_sheath_gcode(
     let wipe_pts = polygon_walk(&outer_poly, start_idx, TOWER_WIPE_DISTANCE);
     if !wipe_pts.is_empty() {
         lines.push("; WIPE_START".to_string());
-        lines.push(format!("G1 F{TOWER_WIPE_SPEED}"));
+        lines.push(format!("G1 F{wipe_speed}"));
         lines.push(format!("M204 S{TOWER_WIPE_ACCEL}"));
         let mut total_wipe_len = 0.0;
         let mut prev_pt = Point::new(last_x, last_y);

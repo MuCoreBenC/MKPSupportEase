@@ -171,6 +171,7 @@ pub const EDITABLE_KEYS: &[(&str, &str)] = &[
     ("wiping", "tower_custom_layer_height"),
     ("wiping", "tower_wipe_mode"),
     ("wiping", "tower_safe_z_offset"),
+    ("wiping", "tower_leave_wipe_speed"),
     ("wiping", "tower_travel_speed"),
     ("wiping", "tower_first_layer_flow"),
 ];

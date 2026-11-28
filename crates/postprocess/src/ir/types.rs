@@ -134,6 +134,9 @@ pub struct TowerIr {
     pub rib_speed_mode: String,
     pub rib_speed_value: f64,
     pub custom_layer_height: String,
+    /// 离塔前 wipe 段的速度（mm/s）。这一段同时承担回抽，太快的话熔池来不及泄压，
+    /// 喷嘴抬走时会把最后一点料拖成一根丝。
+    pub leave_wipe_speed: f64,
     pub wipe_mode: String,
     pub first_layer_flow: f64,
     pub layer_count: i64,

@@ -271,6 +271,8 @@ pub struct WipingConfig {
     #[serde(default)]
     pub tower_safe_z_offset: f64,
     #[serde(default)]
+    pub tower_leave_wipe_speed: f64,
+    #[serde(default)]
     pub tower_travel_speed: f64,
     #[serde(default)]
     pub tower_first_layer_flow: f64,

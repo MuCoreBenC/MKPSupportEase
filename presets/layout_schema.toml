@@ -89,6 +89,10 @@ paramKey = 'wiping.tower_wipe_mode'
 id = 'item_wiping_tower_safe_z_offset'
 paramKey = 'wiping.tower_safe_z_offset'
 
+[[tabs.sections.items]]
+id = 'item_wiping_tower_leave_wipe_speed'
+paramKey = 'wiping.tower_leave_wipe_speed'
+
 [[tabs.sections]]
 id = 'tower_structure'
 

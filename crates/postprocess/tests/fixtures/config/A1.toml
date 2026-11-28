@@ -188,6 +188,7 @@ FastMode = "fast"
 FirstLayerFlow = 1.0
 GlueLayerSpeed = 35.0
 LayerCount = 0
+LeaveWipeSpeed = 80.0
 RibSpeedMode = "follow"
 RibSpeedValue = 40.0
 SafeZOffset = 0.7
