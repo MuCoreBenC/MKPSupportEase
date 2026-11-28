@@ -30,7 +30,8 @@ pub const LINE_WIDTH_MULTIPLIER: f64 = 1.25;
 pub const RETRACT_SPEED: i64 = 5400;
 pub const WIPE_EXIT_OFFSET: f64 = 3.0;
 pub const TOWER_WIPE_DISTANCE: f64 = 1.0;
-pub const TOWER_WIPE_SPEED: i64 = 4800;
+// 离塔前 wipe 段的进给不再是常量：它由 `Tower.LeaveWipeSpeed` 决定（默认 80 mm/s
+// = 原来的 F4800），见 `ir/defaults.rs`。
 pub const TOWER_WIPE_ACCEL: i64 = 6000;
 pub const TOWER_FINAL_RETRACT: f64 = 0.02;
 pub const TOWER_FINAL_RETRACT_SPEED: i64 = 1800;
