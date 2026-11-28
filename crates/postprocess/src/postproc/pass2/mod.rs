@@ -79,6 +79,19 @@ pub(crate) fn tower_slice_bounds(nozzle_diameter: f64) -> tower::Bounds {
     }
 }
 
+/// 底部倒角已经爬过几个「典型层」—— 斜肋的 brim/chamfer 圈数按它递减。
+///
+/// 这个数**不按片序号算**：合片之后一片可能 0.24 / 0.28，按片序号递减会让底部那段
+/// 实心突然高两三倍（0.08 层高时两者完全等价：`h/0.08 - 1` 就是片序号）。
+fn tower_chamfer_steps(ir: &crate::ir::Ir, slice_z: f64) -> i64 {
+    let typical = ir.machine.typical_layer_height.max(1e-6);
+    let climb = slice_z - ir.machine.first_layer_height;
+    if climb <= 0.0 {
+        return 0;
+    }
+    ((climb / typical).round() as i64 - 1).max(0)
+}
+
 /// 一片塔的挤出比例：模板按 0.2 层高写死，先折成实际片高，再乘用户填的倍率。
 ///
 /// 两段各管一件事，混在一起就会互相冒充：层高折算说明「这一片多厚」，
@@ -1195,6 +1208,7 @@ pub fn second_pass(
                     ctx.tower_bbox.min_x,
                     ctx.tower_bbox.min_y,
                     ctx.ir_data.wiping.tower_extrude_ratio,
+                    0, // 首块底盘没有倒角
                 );
                 if let Some(lines) = rib_lines.filter(|l| !l.is_empty()) {
                     ctx.write_lines(&lines);
@@ -1549,6 +1563,7 @@ pub fn second_pass(
                             ctx.tower_bbox.min_x,
                             ctx.tower_bbox.min_y,
                             ctx.ir_data.wiping.tower_extrude_ratio,
+                            tower_chamfer_steps(&ctx.ir_data, slice_z),
                         );
                         if let Some(lines) = rib_lines.filter(|l| !l.is_empty()) {
                             ctx.write_lines(&lines);
@@ -1984,6 +1999,27 @@ mod spread_extrude_tests {
     }
 
     /// 除不尽时余数全给最后一条：前几条同额，最后一条收尾，合计仍然一分不差。
+    /// 底部倒角按爬升高度记步，不按片序号：0.08 层高时两者等价，
+    /// 合片之后（一片 0.24/0.28）倒角高度才不会跟着翻三倍。
+    #[test]
+    fn tower_chamfer_steps_follow_height_not_slice_index() {
+        let mut ir = crate::ir::Ir::default();
+        ir.machine.first_layer_height = 0.2;
+        ir.machine.typical_layer_height = 0.08;
+        // 0.08 一致：第 k 片（Z = 0.2 + 0.08*(k+1)）算出 k。
+        for k in 0..5 {
+            let z = 0.2 + 0.08 * (k + 1) as f64;
+            assert_eq!(super::tower_chamfer_steps(&ir, z), k, "0.08 第 {k} 片");
+        }
+        // 合片：0.24 一片也要按高度算 —— 第二片就爬了 0.48。
+        assert_eq!(super::tower_chamfer_steps(&ir, 0.44), 2);
+        assert_eq!(super::tower_chamfer_steps(&ir, 0.68), 5);
+        // 0.2 层高同理。
+        ir.machine.typical_layer_height = 0.2;
+        assert_eq!(super::tower_chamfer_steps(&ir, 0.4), 0);
+        assert_eq!(super::tower_chamfer_steps(&ir, 0.8), 2);
+    }
+
     /// 比例 = 层高折算 × 用户倍率。0.4 与喷嘴直径无关，它是 `0.08 / 0.2`。
     #[test]
     fn tower_extrude_ratio_is_layer_height_times_user() {

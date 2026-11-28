@@ -34,6 +34,9 @@ pub fn generate_rib_gcode(
     // 用户填的「擦料塔挤出倍率」：斜肋自己算 E，不走 `OffsetMode::Tower`，
     // 不在这里乘就等于白填（「越大塔越硬」只硬一半）。
     user_extrude_ratio: f64,
+    // 底部倒角已经爬过几个「典型层」。按高度算而不是按片序号算 ——
+    // 合片之后一片可能 0.28，按片序号递减会让底部那段实心突然高三倍。
+    chamfer_steps: i64,
 ) -> Option<Vec<String>> {
     let _ = rib_bottom_fill_style; // 签名携带但生成路径未消费（逐字保持）
     if rib_width <= 0.0 || tower_height <= 0.0 {
@@ -84,6 +87,7 @@ pub fn generate_rib_gcode(
         first_layer_flow_ratio,
         is_first_layer,
         layer_count,
+        chamfer_steps,
         bed_center_x,
         bed_center_y,
         next_model_z,
@@ -128,6 +132,7 @@ fn generate_rib_paths(
     first_layer_flow_ratio: f64,
     is_first_layer: bool,
     layer_count: i64,
+    chamfer_steps: i64,
     bed_center_x: f64,
     bed_center_y: f64,
     next_model_z: f64,
@@ -144,7 +149,7 @@ fn generate_rib_paths(
         flow_multiplier = first_layer_flow_ratio;
     }
 
-    let brim_loops = calc_brim_loops(spacing, is_first_layer, layer_count);
+    let brim_loops = calc_brim_loops(spacing, is_first_layer, chamfer_steps);
     let num_loops = 1 + brim_loops as usize;
 
     let diag = (width * width + depth * depth).sqrt();
