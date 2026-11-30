@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "08db040c5b1b7f0d",
+  "revision": "51abb09dc23ea704",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -759,22 +759,57 @@
     {
       "id": "guide-open-with-light",
       "type": "guide",
-      "name": "「改 .3mf 默认打开方式」引导图（浅色）",
+      "name": "打开方式引导 · 浅色",
       "path": "guides/open-with-light.rendered.webp",
       "delivery": "bundled"
     },
     {
       "id": "guide-open-with-dark",
       "type": "guide",
-      "name": "「改 .3mf 默认打开方式」引导图（深色）",
+      "name": "打开方式引导 · 深色",
       "path": "guides/open-with-dark.rendered.webp",
+      "delivery": "bundled"
+    },
+    {
+      "id": "guide-bambu-advanced",
+      "type": "guide",
+      "name": "打开高级模式",
+      "path": "guides/bambu-advanced.rendered.webp",
+      "delivery": "bundled"
+    },
+    {
+      "id": "guide-bambu-other",
+      "type": "guide",
+      "name": "切到「其他」",
+      "path": "guides/bambu-other-tab.rendered.webp",
+      "delivery": "bundled"
+    },
+    {
+      "id": "guide-bambu-script",
+      "type": "guide",
+      "name": "后处理脚本框",
+      "path": "guides/bambu-script-box.rendered.webp",
+      "delivery": "bundled"
+    },
+    {
+      "id": "guide-bambu-devmode",
+      "type": "guide",
+      "name": "打开开发者模式",
+      "path": "guides/bambu-devmode.rendered.webp",
+      "delivery": "bundled"
+    },
+    {
+      "id": "guide-bambu-menu",
+      "type": "guide",
+      "name": "设置菜单",
+      "path": "guides/bambu-menu.rendered.webp",
       "delivery": "bundled"
     }
   ],
   "groups": [
     {
       "id": "open-with",
-      "name": "「改 .3mf 默认打开方式」引导图",
+      "name": "打开方式引导",
       "members": [
         {
           "asset": "guide-open-with-light",
