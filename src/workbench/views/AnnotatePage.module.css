@@ -49,9 +49,28 @@
   color: var(--w-t2);
 }
 
-.sel {
-  max-width: 340px;
-  font-size: var(--w-fs-base);
+/*
+ * 选图那颗（2026-11-30）：**定宽 + 单行省略**。
+ *
+ * 原来是下拉，名字一长（「「改 .3mf 默认打开方式」引导图 / …」）就把后面的按钮整个盖住
+ * ——作者截图里那一行都糊了。现在宽度封顶，长名字只在这颗按钮里面省略，
+ * 完整名字走 `title`；点开是带缩略图的模态框（见 `.picker` 那一组）。
+ */
+.pickBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  min-width: 140px;
+}
+
+.pickName {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
 }
 
 /* 本地文件那颗用的是真 `<input type="file">`，但它不该占位置 —— 按钮在外面点它 */
@@ -94,6 +113,108 @@
   font-size: var(--w-fs-base);
   color: var(--w-t3);
   text-align: right;
+}
+
+/* ---------- 选图模态框（带缩略图，按组摆） ---------- */
+
+.picker {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 2px 0 6px;
+}
+
+.pickerNote {
+  margin: 0;
+  font-size: var(--w-fs-base);
+  color: var(--w-t2);
+}
+
+.pickGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pickGroupName {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: var(--w-fs-md);
+  font-weight: 600;
+  color: var(--w-t1);
+}
+
+.pickGroupCount {
+  font-size: var(--w-fs-base);
+  font-weight: 400;
+  color: var(--w-t3);
+}
+
+.pickGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px;
+}
+
+/* 一张图一张卡：缩略图在上、名字在下；当前那张带蓝框与「当前」角标 */
+.pickCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--w-line);
+  border-radius: var(--w-r-btn);
+  background: var(--w-card);
+  text-align: left;
+  cursor: pointer;
+}
+
+.pickCard:hover {
+  border-color: var(--w-line-strong);
+  background: var(--w-hover);
+}
+
+.pickCard[data-on='yes'] {
+  border-color: var(--w-primary);
+  box-shadow: 0 0 0 1px var(--w-primary);
+}
+
+.pickThumb {
+  display: block;
+  aspect-ratio: 16 / 10;
+  border-radius: var(--w-r-input);
+  background: var(--w-card-inner);
+  overflow: hidden;
+}
+
+.pickThumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.pickCardName {
+  font-size: var(--w-fs-base);
+  color: var(--w-t1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pickNow {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--w-primary);
+  color: #fff;
+  font-size: var(--w-fs-xs);
+  line-height: 1.5;
 }
 
 /* ---------- 左边：画布 ---------- */

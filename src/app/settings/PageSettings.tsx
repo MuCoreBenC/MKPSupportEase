@@ -140,6 +140,10 @@ import { openWithGuideFigure } from '../guide/openWithGuide'
 /* 「保存后的重切引导」那个共用开关（与提示里的「不再显示」写同一个键）：
    这一页是它**唯一能重新打开**的地方，见 `guide/guidesPref` */
 import { useGuidesPref } from '../guide/guidesPref'
+/* 「操作引导」总开关（贴目标按钮的悬浮提示 + 首页左上角教程入口）与"这一趟走完没有" */
+import { useOnboardPref, useTourMap } from '../onboard/onboardPref'
+import { progressIn } from '../onboard/engine'
+import { TOURS } from '../onboard/tours'
 /* 引导图那两张**住资产台账**（`presets/assets.toml` 的 `type = 'guide'`）——
    按 id 取 URL 要靠当前这份 catalog（与首页机型图同一条路） */
 import { useCatalog } from '../home/useCatalog'
@@ -551,9 +555,15 @@ const ADDR_HISTORY_MAX = 6
  */
 export default function PageSettings({
   target,
+  onReplayGuide,
 }: {
   /** 外壳给的落点：切到这一页来时滚到它、并铺绿底。`null` = 正常进页面 */
   target?: SettingsTarget | null
+  /**
+   * 「重看引导」的出口（2026-11-30）：清进度 + 换到首页 + 落到校准那一步，
+   * 三件事都由外壳做（页面不改页签）。设置页只负责那一颗按钮。
+   */
+  onReplayGuide?: () => void
 } = {}) {
   const [source, setSource] = useState<PresetSource | null>(null)
   const [loadErr, setLoadErr] = useState<string | null>(null)
@@ -684,6 +694,22 @@ export default function PageSettings({
    * 自动清理那几格同一条口径），`useGuidesPref` 会广播一声，已开着的那几处一起变。
    */
   const [showGuides, setShowGuides] = useGuidesPref()
+
+  /*
+   * 「操作引导」（2026-11-30）：另一件事 —— 页面上贴目标按钮的悬浮提示与首页左上角
+   * 那枚教程入口。关掉后两样都不出现；关掉再打开会从头再走一遍（见 `onboard/onboardPref`）。
+   * 出厂值是 `presets/client-defaults.toml` 的 `[Client] OnboardShow`。
+   */
+  const [showOnboard, setShowOnboard] = useOnboardPref()
+  /*
+   * 「重看引导」只在**这一趟已经走完（或跳过）**时摆出来。
+   *
+   * 作者 2026-11-30：「它出现的情况，就比如说我把那个引导跳过了，或者点了之后它才出现」
+   * —— 还没走完的时候引导本来就会自己出现，再摆一颗"重看"只会让人以为它坏了。
+   * 点完之后 done 变回 false，这颗链接自己消失、人已经被带回首页第三步。
+   */
+  const tourMap = useTourMap()
+  const guideDone = TOURS.some((t) => progressIn(tourMap, t.id, t.steps.length).done)
 
   /*
    * 执行记录（「执行记录」那一块）：`null` = 还没读到（控件先禁用，
@@ -1962,6 +1988,32 @@ export default function PageSettings({
             checked={showGuides}
             ariaLabel={tr('settings.guides.label')}
             onChange={setShowGuides}
+          />
+        </div>
+
+        {/*
+         * 操作引导（2026-11-30）：与上面那格**两件事** —— 那一格管"保存后回切片器重切"
+         * 那一屏，这一格管页面上贴目标按钮的悬浮提示与首页左上角那枚教程入口。
+         *
+         * ★ 关掉再打开 = 从头再走一遍（`useOnboardPref` 里那条），所以「重看引导」
+         *   只在开着的时候摆 —— 关着的时候开关本身就能重来，不必两处入口。
+         */}
+        <div className={`${s.field} ${s.fieldRow}`}>
+          <div className={s.fieldText}>
+            <div className={s.fieldTitle}>
+              {tr('settings.onboard.label')}
+              <Tip text={tr('settings.onboard.note')} />
+              {showOnboard && guideDone && onReplayGuide !== undefined && (
+                <button type="button" className={s.inlineLink} onClick={onReplayGuide}>
+                  {tr('settings.onboard.replay')}
+                </button>
+              )}
+            </div>
+          </div>
+          <Switch
+            checked={showOnboard}
+            ariaLabel={tr('settings.onboard.label')}
+            onChange={setShowOnboard}
           />
         </div>
 

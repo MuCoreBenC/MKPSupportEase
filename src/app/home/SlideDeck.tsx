@@ -41,6 +41,11 @@ interface SlideDeckProps {
    * 拦下的一方自己决定何时用 ref 的 jumpTo 再跳。不传就是从不拦。
    */
   canLeave?: (from: number, to: number) => boolean
+  /**
+   * 当前停在第几页（0 起）。给"只在某几页出现"的页面级东西用 ——
+   * 首页那枚悬浮教程入口就要等走到校准那几页才露头（见 `GuideEntry`）。
+   */
+  onIndex?: (index: number) => void
 }
 
 /** 外部（如首页的"切换机型"按钮）用来直接推入某一页 */
@@ -99,7 +104,7 @@ const peekFor = (w: number) =>
 const RERASTERIZE_AT_MS = 500
 
 const SlideDeck = forwardRef<DeckHandle, SlideDeckProps>(function SlideDeck(
-  { sheets, density, canLeave },
+  { sheets, density, canLeave, onIndex },
   ref,
 ) {
   /* 翻页按钮的可访问名 / 页序（2026-10-26 起走字典） */
@@ -212,6 +217,11 @@ const SlideDeck = forwardRef<DeckHandle, SlideDeckProps>(function SlideDeck(
     if (flashTimer.current !== null) window.clearTimeout(flashTimer.current)
     flashTimer.current = window.setTimeout(() => setRailFlash(false), RAIL_FLASH_MS)
   }, [index])
+
+  /* 把"现在第几页"递给页面（首页那枚悬浮入口只在校准那几页露头） */
+  useEffect(() => {
+    onIndex?.(index)
+  }, [index, onIndex])
 
   useEffect(
     () => () => {
@@ -409,6 +419,12 @@ const SlideDeck = forwardRef<DeckHandle, SlideDeckProps>(function SlideDeck(
       /* 面板与探针从这两个属性读「现在第几页」（零耦合，见 dev/panelScope） */
       data-deck-index={index}
       data-deck-total={sheets.length}
+      /*
+       * 正在翻页（推入 / 退回 / 跨页淡入）—— 引导层据此**先把手收回来**：
+       * 这期间台上的卡片在动、锚点位置每帧都在变，指着它只会看到提示追着尾巴跑
+       * （作者 2026-11-30：「换页的时候它还是在呀，你需要让它暂时消失」）。
+       */
+      data-busy={phase !== 'idle' || entering ? 'true' : undefined}
       /* 这一个数把「露多少」贯穿到全部几何：卡的平移、卡面的缩放、右侧热区宽、
          以及 CardFrame 的让位量（--chrome-peek）。四处只有这一个来源 */
       style={{ '--glide-ms': `${glideMs}ms`, '--peek-ratio': peek } as CSSProperties}

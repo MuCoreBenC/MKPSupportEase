@@ -1,0 +1,104 @@
+/*
+ * 左上角那枚悬浮「教程」入口（`GuideEntry`）。
+ *
+ * ★ **不参与布局**：`position: absolute` + 只有 left / top，父层的 flex 一个像素都不动。
+ * ★ **不随窗口重排**：宽度由文字定（`white-space: nowrap` + 不设 max-width），
+ *   上边距按内容区高度成比例（`clamp` 兜住极小 / 极大窗）。
+ * ★ **不描边**（作者 2026-11-30：「这个框框的描边不是很喜欢」）：实心绿 + 白字，
+ *   靠投影从卡片上浮起来。浅色取深一档的绿（白字读得清），深色取标准绿。
+ * ★ **落在空位**（同一天：「位置不是很好……偏右一点，再往上一点点」）：
+ *   眉标题那一行之下、左侧内容之上的那片留白里，右移一档、上提一档。
+ * ★ **换页淡出淡入**：只有 `data-on="true"` 那一页显形；其余页 `visibility: hidden`
+ *   且不吃鼠标 —— 直接卸载会"啪"地跳一下（作者：「我切换页的时候，消失再出现」）。
+ */
+
+.entry {
+  position: absolute;
+  /* 离窗口左缘一小段固定边距（与卡片自己的 `--chrome-x` 无关：它是浮层，不是内容） */
+  left: 32px;
+  /* 眉标题那一行之下、左侧内容之上的那片空位；比例随窗高走，clamp 兜住两端 */
+  top: clamp(78px, 16.5%, 138px);
+  /* 压在页面内容之上、模态遮罩（40）之下：开框时它自己会被遮住 */
+  z-index: 30;
+
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  box-sizing: border-box;
+  padding: 0 12px 0 10px;
+  border: 0;
+  border-radius: 15px;
+  background: var(--accent-deep);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  /* 能拖（`GuideEntry` 里那段按住拖）：光标说"能抓"，拖动中换成"抓着" */
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  /* 中性投影，不用绿影：绿色影会和引导那圈裙边糊在一起，看着像描歪了 */
+  box-shadow: 0 3px 10px rgb(16 24 32 / 18%);
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 160ms ease,
+    background 140ms ease,
+    box-shadow 140ms ease,
+    visibility 0s linear 0s;
+}
+
+/* 不在这一页：淡出之后才藏（藏起来时不吃鼠标，引导层也当它不在） */
+.entry[data-on='false'] {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 140ms ease,
+    background 140ms ease,
+    box-shadow 140ms ease,
+    visibility 0s linear 140ms;
+}
+
+.entry:hover {
+  background: var(--accent);
+  box-shadow: 0 5px 14px rgb(16 24 32 / 24%);
+}
+
+.entry:active {
+  transform: scale(0.98);
+}
+
+/*
+ * 拖动中：位置要跟手，不能有过渡；也不能缩一下（`.entry:active` 那条会让锚点矩形
+ * 每帧缩小 2%，裙边跟着抖）。零过渡 + 不缩放 + 抓着的光标。
+ */
+.entry[data-drag='true'],
+.entry[data-drag='true']:active {
+  cursor: grabbing;
+  transform: none;
+  transition: none;
+}
+
+/* 深色：标准绿实底（与 `ui.module.css` 的 `.btnAccent` 深色那一档同一条口径） */
+[data-theme='dark'] .entry {
+  background: var(--accent);
+}
+
+[data-theme='dark'] .entry:hover {
+  background: var(--accent-deep);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .entry,
+  .entry[data-on='false'] {
+    transition: none;
+  }
+
+  .entry:active {
+    transform: none;
+  }
+}

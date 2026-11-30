@@ -93,6 +93,12 @@ const EDITABLE: &[Spec] = &[
         label: "保存参数后的重新切片提示",
         kind: Kind::Bool,
     },
+    Spec {
+        section: Section::Client,
+        key: "OnboardShow",
+        label: "操作引导",
+        kind: Kind::Bool,
+    },
     /* ---- 后处理：通知与显示 ---- */
     Spec {
         section: Section::Client,

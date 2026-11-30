@@ -385,6 +385,10 @@ export const en: Record<StringKey, string> = {
   'settings.guides.on': 'Show',
   'settings.guides.off': 'Don’t show',
 
+  'settings.onboard.label': 'Operation guides',
+  'settings.onboard.note': 'Off hides them. Turning it back on starts over.',
+  'settings.onboard.replay': 'Replay guides',
+
   'settings.history.title': 'Run records',
   'settings.history.label': 'Clean up run records automatically',
   'settings.history.note': 'When on, keeps the last 20 runs and clears older ones.',
@@ -1777,6 +1781,29 @@ export const en: Record<StringKey, string> = {
   'guide.card.lead': 'Parameters changed. Re-slice to apply.',
   'guide.card.leadTitle':
     'Slice validity = PartPlate::m_slice_result_valid (in the slicer’s memory, not on disk)',
+
+  'onboard.skip': 'Skip',
+  'onboard.skipTip': 'End this guide',
+  'onboard.calib.open': 'Click here to open the calibration model',
+  'onboard.calib.cloud': 'Not downloaded yet. Click here to fetch it',
+  'onboard.calib.cloudCached':
+    'A cached copy exists. Fetch a fresh one so local edits don’t get mixed in',
+  'onboard.calib.guide': 'The model is open in the slicer. See post-processing and tests here',
+
+  'home.guideEntry': 'Guide',
+  'home.guideEntry.tip': 'Shows how to fill in the post-processing script',
+
+  'postproc.guide.title': 'How to fill in the post-processing script',
+  'postproc.guide.lead': 'The slicer won’t run post-processing by itself. This box needs the command once.',
+  'postproc.guide.s1': 'Back in this app, click “Copy script”',
+  'postproc.guide.s2': 'In the slicer, open “Process” and turn on “Advanced”',
+  'postproc.guide.s2note': 'Advanced mode is where this panel appears',
+  'postproc.guide.s3': 'Scroll the parameter list to the bottom, switch to “Others”',
+  'postproc.guide.s4': 'Find “Post-processing scripts” and paste the command',
+  'postproc.guide.dev': 'Developer mode in Preferences also shows it',
+  'postproc.guide.prev': 'Previous',
+  'postproc.guide.next': 'Next',
+  'postproc.guide.pageAria': 'Page {n} of {m}',
 
 
   // ---- 参数页（字段控件） ----

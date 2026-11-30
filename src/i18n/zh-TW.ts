@@ -399,6 +399,11 @@ export const zhTW: Record<StringKey, string> = {
   'settings.guides.on': '顯示',
   'settings.guides.off': '不顯示',
 
+  /* 設定頁：操作引導（2026-11-30） */
+  'settings.onboard.label': '操作引導',
+  'settings.onboard.note': '關掉後不再出現，重新開啟會從頭走一遍',
+  'settings.onboard.replay': '重看引導',
+
   /* 設定頁：執行記錄 */
   'settings.history.title': '執行記錄',
   'settings.history.label': '自動清理執行記錄',
@@ -1800,6 +1805,29 @@ export const zhTW: Record<StringKey, string> = {
   'guide.card.lead': '參數已修改，重新切片後生效',
   'guide.card.leadTitle':
     '切片結果的有效性 = PartPlate::m_slice_result_valid（切片器進程記憶體裡的狀態，不在盤上）',
+
+  /* 應用內操作引導（2026-11-30） */
+  'onboard.skip': '跳過',
+  'onboard.skipTip': '結束這一趟引導',
+  'onboard.calib.open': '點這裡開啟校準模型',
+  'onboard.calib.cloud': '還沒下載，點這裡從雲端取',
+  'onboard.calib.cloudCached': '已有快取。從雲端取一份新的，免得和本機改動混在一起',
+  'onboard.calib.guide': '模型已在切片軟體裡開啟，從這裡看後處理和測試',
+
+  'home.guideEntry': '教學',
+  'home.guideEntry.tip': '點了看後處理腳本怎麼填',
+
+  'postproc.guide.title': '後處理腳本怎麼填',
+  'postproc.guide.lead': '切片軟體不會自己跑後處理，要在這個框裡填一次指令。',
+  'postproc.guide.s1': '回本軟體點「複製腳本」',
+  'postproc.guide.s2': '切片軟體裡切到「工藝」，點「高級」',
+  'postproc.guide.s2note': '普通模式看不到這一項',
+  'postproc.guide.s3': '參數列表拉到底，切到「其他」',
+  'postproc.guide.s4': '找到「後處理腳本」，把指令貼進去',
+  'postproc.guide.dev': '也可以在偏好設定裡開啟「開發者模式」',
+  'postproc.guide.prev': '上一頁',
+  'postproc.guide.next': '下一頁',
+  'postproc.guide.pageAria': '第 {n} 頁，共 {m} 頁',
 
   /* 字段共用件（數字 / 文本輸入）（2026-10-26） */
 

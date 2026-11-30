@@ -63,7 +63,7 @@ const GROUPS: EditGroup[] = [
     id: 'slicer',
     title: '切片与引导',
     desc: '打开模型用哪个应用',
-    sections: [{ note: '', keys: ['Slicer', 'GuideShow'] }],
+    sections: [{ note: '', keys: ['Slicer', 'GuideShow', 'OnboardShow'] }],
   },
   {
     id: 'postproc',

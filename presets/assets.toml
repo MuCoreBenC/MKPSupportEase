@@ -405,15 +405,59 @@ profile = 'process'
 [[assets]]
 id = 'guide-open-with-light'
 type = 'guide'
-name = '「改 .3mf 默认打开方式」引导图（浅色）'
+name = '打开方式引导 · 浅色'
 path = 'guides/open-with-light.rendered.webp'
 delivery = 'bundled'
 
 [[assets]]
 id = 'guide-open-with-dark'
 type = 'guide'
-name = '「改 .3mf 默认打开方式」引导图（深色）'
+name = '打开方式引导 · 深色'
 path = 'guides/open-with-dark.rendered.webp'
+delivery = 'bundled'
+
+# ---- Bambu Studio 后处理教程（2026-11-30，mac 截图；Windows 待补） ----
+#
+# 「在切片软件里怎么填后处理」那段教程的分页截图（作者自己截的 mac 版）。
+# **一张一页、各自一份标注** —— 它们不是浅 / 深一对，所以**不进组**（每页各拖各的框）。
+# 名字按内容叫，不按截图顺序：高级 / 其他 / 脚本框 / 开发者模式 / 设置菜单。
+#
+# `path` 指成品图（`.rendered.webp`），原图在 `guides/source/<同名>.png` —— 与上面那对
+# 同一条规矩：标注台读原图、保存时把框烧进成品图。
+
+[[assets]]
+id = 'guide-bambu-advanced'
+type = 'guide'
+name = '打开高级模式'
+path = 'guides/bambu-advanced.rendered.webp'
+delivery = 'bundled'
+
+[[assets]]
+id = 'guide-bambu-other'
+type = 'guide'
+name = '切到「其他」'
+path = 'guides/bambu-other-tab.rendered.webp'
+delivery = 'bundled'
+
+[[assets]]
+id = 'guide-bambu-script'
+type = 'guide'
+name = '后处理脚本框'
+path = 'guides/bambu-script-box.rendered.webp'
+delivery = 'bundled'
+
+[[assets]]
+id = 'guide-bambu-devmode'
+type = 'guide'
+name = '打开开发者模式'
+path = 'guides/bambu-devmode.rendered.webp'
+delivery = 'bundled'
+
+[[assets]]
+id = 'guide-bambu-menu'
+type = 'guide'
+name = '设置菜单'
+path = 'guides/bambu-menu.rendered.webp'
 delivery = 'bundled'
 
 # ==================== 分组（`[[groups]]` · 2026-10-16） ====================
@@ -437,7 +481,7 @@ delivery = 'bundled'
 
 [[groups]]
 id = 'open-with'
-name = '「改 .3mf 默认打开方式」引导图'
+name = '打开方式引导'
 
 [[groups.members]]
 asset = 'guide-open-with-light'

@@ -386,6 +386,11 @@ export const ja: Record<StringKey, string> = {
   'settings.guides.on': '表示する',
   'settings.guides.off': '表示しない',
 
+  /* 設定ページ：操作ガイド（2026-11-30） */
+  'settings.onboard.label': '操作ガイド',
+  'settings.onboard.note': 'オフにすると表示しません。オンにし直すと最初からやり直します。',
+  'settings.onboard.replay': 'ガイドをもう一度',
+
   'settings.history.title': '実行記録',
   'settings.history.label': '実行記録の自動クリーンアップ',
   'settings.history.note': 'オンにすると直近 20 件のみ残し、それ以前は自動削除します。',
@@ -1770,6 +1775,30 @@ export const ja: Record<StringKey, string> = {
   'guide.zoomAria': '拡大表示：{alt}',
   'guide.card.lead': 'パラメータを変更しました。再スライスで反映されます。',
   'guide.card.leadTitle': 'スライス結果の有効性 = PartPlate::m_slice_result_valid（スライサープロセス内のメモリ上の状態で、ディスク上にはありません）',
+
+  /* アプリ内操作ガイド（2026-11-30） */
+  'onboard.skip': 'スキップ',
+  'onboard.skipTip': 'このガイドを終了',
+  'onboard.calib.open': 'ここをクリックしてキャリブレーションモデルを開く',
+  'onboard.calib.cloud': '未ダウンロードです。ここからクラウド取得',
+  'onboard.calib.cloudCached':
+    'キャッシュがあります。ローカルの変更と混ざらないよう、クラウドから新しいものを取得',
+  'onboard.calib.guide': 'モデルはスライサーで開いています。ここで後処理とテストを確認',
+
+  'home.guideEntry': 'ガイド',
+  'home.guideEntry.tip': '後処理スクリプトの記入方法を見る',
+
+  'postproc.guide.title': '後処理スクリプトの記入方法',
+  'postproc.guide.lead': 'スライサーは後処理を自動では実行しません。この欄にコマンドを一度入れます。',
+  'postproc.guide.s1': 'このアプリに戻って「スクリプトをコピー」をクリック',
+  'postproc.guide.s2': 'スライサーで「プロセス」を選び、「詳細」をオン',
+  'postproc.guide.s2note': '通常モードではこの項目は表示されません',
+  'postproc.guide.s3': 'パラメータ一覧を一番下までスクロールし、「その他」に切り替え',
+  'postproc.guide.s4': '「後処理スクリプト」を見つけてコマンドを貼り付け',
+  'postproc.guide.dev': '環境設定の「開発者モード」でも表示されます',
+  'postproc.guide.prev': '前へ',
+  'postproc.guide.next': '次へ',
+  'postproc.guide.pageAria': '{m} ページ中 {n} ページ',
 
 
   // ---- 参数页（字段控件） ----

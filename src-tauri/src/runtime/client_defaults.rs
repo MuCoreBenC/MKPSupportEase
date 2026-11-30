@@ -54,6 +54,8 @@ pub struct ClientDefaults {
     pub locale: LocalePref,
     pub slicer: SlicerDefault,
     pub guide_show: bool,
+    /// 应用内操作引导（悬浮提示 + 左上角教程入口）要不要出现
+    pub onboard_show: bool,
     pub notify_on_finish: bool,
     pub ui_mode: PostprocUiMode,
     pub auto_top_on_ask: bool,
@@ -75,6 +77,7 @@ impl ClientDefaults {
         "Locale",
         "Slicer",
         "GuideShow",
+        "OnboardShow",
         "NotifyOnFinish",
         "UiMode",
         "AutoTopOnAsk",
@@ -94,6 +97,7 @@ impl ClientDefaults {
             "Locale" => Value::String(self.locale.wire().to_owned()),
             "Slicer" => Value::String(self.slicer.wire().to_owned()),
             "GuideShow" => Value::Bool(self.guide_show),
+            "OnboardShow" => Value::Bool(self.onboard_show),
             "NotifyOnFinish" => Value::Bool(self.notify_on_finish),
             "UiMode" => Value::String(self.ui_mode.wire().to_owned()),
             "AutoTopOnAsk" => Value::Bool(self.auto_top_on_ask),
@@ -140,7 +144,7 @@ mod tests {
         }
         assert_eq!(
             ClientDefaults::KEYS.len(),
-            14,
+            15,
             "加了键要同时加进 KEYS（工作台那一页照它画）"
         );
         assert!(d.value_of("Theme2").is_none(), "不认识的键不该有值");
@@ -154,6 +158,7 @@ mod tests {
         assert!(matches!(d.locale, LocalePref::System));
         assert_eq!(d.slicer.wire(), "system");
         assert!(d.guide_show, "没设过 = 显示（老口径）");
+        assert!(d.onboard_show, "操作引导：新装默认开");
         assert!(d.notify_on_finish);
         assert!(matches!(d.ui_mode, PostprocUiMode::Gui));
         assert!(d.auto_top_on_ask);
@@ -183,7 +188,8 @@ mod tests {
         );
         /* 枚举值认不出同样是错 */
         let bad = "[Client]\nTheme = \"dim\"\nLocale = \"system\"\nSlicer = \"system\"\nGuideShow = true\n\
-                   NotifyOnFinish = true\nUiMode = \"gui\"\nAutoTopOnAsk = true\nForceCalibrationMode = false\n\
+                   OnboardShow = true\nNotifyOnFinish = true\nUiMode = \"gui\"\n\
+                   AutoTopOnAsk = true\nForceCalibrationMode = false\n\
                    CopiesFollowCloud = false\nAutoCopyScript = true\nAutoUseAfterDownload = true\n\
                    AutoCleanHistory = true\nAutoCheckUpdate = true\n";
         assert!(

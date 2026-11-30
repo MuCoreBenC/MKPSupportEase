@@ -3353,11 +3353,11 @@ export const mockApi: MkpApi = {
   },
 
   /*
-   * 前端那两格偏好的出厂档（2026-11-18）：浏览器里没有二进制，回的就是出厂那一档 ——
+   * 前端那几格偏好的出厂档（2026-11-18）：浏览器里没有二进制，回的就是出厂那一档 ——
    * 与 `presets/client-defaults.toml` 的 `[Client]` 段同一个值（真机由壳递过来）。
    */
   async getClientDefaults() {
-    return { slicer: 'system', guideShow: true }
+    return { slicer: 'system', guideShow: true, onboardShow: true }
   },
 
   /*

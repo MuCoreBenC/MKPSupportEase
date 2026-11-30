@@ -409,6 +409,11 @@ export const zhCN = {
   'settings.guides.on': '显示',
   'settings.guides.off': '不显示',
 
+  /* 设置页：操作引导（2026-11-30） */
+  'settings.onboard.label': '操作引导',
+  'settings.onboard.note': '关掉后不再出现，重新打开会从头走一遍',
+  'settings.onboard.replay': '重看引导',
+
   /* 设置页：执行记录 */
   'settings.history.title': '执行记录',
   'settings.history.label': '自动清理执行记录',
@@ -1833,6 +1838,29 @@ export const zhCN = {
   'guide.card.lead': '参数已修改，重新切片后生效',
   'guide.card.leadTitle':
     '切片结果的有效性 = PartPlate::m_slice_result_valid（切片器进程内存里的状态，不在盘上）',
+
+  /* 应用内操作引导（2026-11-30）：贴目标按钮的悬浮提示 + 左上角教程入口 */
+  'onboard.skip': '跳过',
+  'onboard.skipTip': '结束这一趟引导',
+  'onboard.calib.open': '点这里打开校准模型',
+  'onboard.calib.cloud': '还没下载，点这里从云端取',
+  'onboard.calib.cloudCached': '已有缓存。从云端取一份新的，免得和本地改动混在一起',
+  'onboard.calib.guide': '模型已在切片软件里打开，从这里看后处理和测试',
+
+  'home.guideEntry': '教程',
+  'home.guideEntry.tip': '点了看后处理脚本怎么填',
+
+  'postproc.guide.title': '后处理脚本怎么填',
+  'postproc.guide.lead': '切片软件不会自己跑后处理，要在这个框里填一次命令。',
+  'postproc.guide.s1': '回本软件点「复制脚本」',
+  'postproc.guide.s2': '切片软件里切到「工艺」，点「高级」',
+  'postproc.guide.s2note': '普通模式看不到这一项',
+  'postproc.guide.s3': '参数列表拉到底，切到「其他」',
+  'postproc.guide.s4': '找到「后处理脚本」，把命令粘进去',
+  'postproc.guide.dev': '也可以在首选项里打开「开发者模式」',
+  'postproc.guide.prev': '上一页',
+  'postproc.guide.next': '下一页',
+  'postproc.guide.pageAria': '第 {n} 页，共 {m} 页',
 
   /* 字段共用件（数字 / 文本输入）（2026-10-26） */
 

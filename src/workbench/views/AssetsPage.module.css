@@ -1,0 +1,92 @@
+/*
+ * 资产库左栏的**卡片网格**（2026-11-30）。
+ *
+ * 作者原话：「它不能全都这种横向的放啊，后续很多根本就没有位置放，你自己看看情况怎么改」
+ * —— 一行一条只能放下五六个，资产一多就是几百像素的滚动。改成网格：一行三四张、
+ * 带缩略图，长名字两行截断（名字本身也在台账里改短了）。
+ *
+ * 变量沿用 c14 那一套（`--surface-solid` / `--line` / `--text-*` / `--fs-label`），
+ * 与同页的按钮、标签是同一套配色。
+ */
+
+/*
+ * 容器：复用 c14 的 `.list`（边框、底色、滚动都在它身上），只把排列改成网格。
+ * ★ 双类名是**故意的**：`.grid` 单类与 `.list` 同性（0,1,0），谁赢取决于打包顺序；
+ *   写成 `.grid.grid`（0,2,0）才稳定压过 `.list` 的 `display:flex`。
+ */
+.grid.grid {
+  display: grid;
+  /*
+   * 下限 126：左栏默认 300px（`SplitRail` 的 `SPLIT_DFLT`）扣掉内衬与缝正好摆两列；
+   * 把分隔条拖宽到 560 时自己变成四列 —— 列数跟着宽度走，不写死。
+   */
+  grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
+  gap: 10px;
+  align-content: start;
+  padding: 8px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-solid);
+  text-align: left;
+  cursor: pointer;
+}
+
+.card:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-sunken);
+}
+
+.card[data-on='yes'] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+/* 缩略图：固定比例，`contain` 不裁内容（截图是 16:9 与 5:4 混着的） */
+.thumb {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--r-sm);
+  background: var(--surface-sunken);
+  overflow: hidden;
+}
+
+.thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* 没有预览的那几类（模型 / 切片器 / MKP 预设）：一块灰底 + 类型名 */
+.glyph {
+  font-size: var(--fs-label);
+  color: var(--text-3);
+  font-weight: 500;
+}
+
+/* 名字：**最多两行**，多了截断 —— 台账里的 `name` 已经改短，剩下靠这里兜 */
+.name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: var(--fs-label);
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}

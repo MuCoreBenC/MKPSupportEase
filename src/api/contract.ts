@@ -2579,7 +2579,7 @@ export type LocalePref = 'system' | 'zh-CN' | 'zh-TW' | 'ja' | 'en'
 /**
  * [`MkpApi.getClientDefaults`] 的形状 —— 与 Rust `ipc::prefs::ClientDefaultsDto` 一一对应。
  *
- * 只有**前端自己拿着**的那两格（切片器 / 重新切片提示）需要它：其余偏好的出厂档都在
+ * 只有**前端自己拿着**的那几格（切片器 / 重新切片提示 / 操作引导）需要它：其余偏好的出厂档都在
  * 后端解（`None` 直接落成出厂值），界面拿到的就是最终值。
  */
 export interface ClientDefaultsDto {
@@ -2587,6 +2587,8 @@ export interface ClientDefaultsDto {
   slicer: SlicerId
   /** 保存参数后要不要弹「回切片器重新切片」那一屏 */
   guideShow: boolean
+  /** 应用内操作引导（悬浮提示 + 左上角教程入口）要不要出现 */
+  onboardShow: boolean
 }
 
 /* ---------- 主窗怎么摆（2026-10-17） ---------- */

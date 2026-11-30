@@ -123,6 +123,37 @@ export const STORAGE = {
   clientShowGuides: 'mkp.A40.guide.show',
 
   /**
+   * **应用内操作引导要不要出现**（布尔，2026-11-30）。纯前端偏好。
+   *
+   * 管的是两样一起：页面上贴目标按钮的**悬浮提示**（`app/onboard/TourLayer`），
+   * 与首页左上角那枚**悬浮教程入口**（`app/home/GuideEntry`）。关掉后两样都不出现；
+   * 再打开会从头再走一遍（见 `app/onboard/onboardPref`）。
+   *
+   * **没设过 = 显示**（出厂值取 `presets/client-defaults.toml` 的 `[Client] OnboardShow`）。
+   * 与上面那格「保存后的重新切片提示」是**两个开关**：一个管提示，一个管这套引导。
+   */
+  clientOnboard: 'mkp.A40.onboard.show',
+
+  /**
+   * 每一趟操作引导走到哪儿了（`{ [tourId]: { step, done } }`，JSON）。
+   *
+   * 纯前端偏好：它只决定"这一趟下次还提不提示"。读坏 / 越界一律当"还没开始"
+   * （`app/onboard/engine.ts` 的 `normalizeProgress`）—— 不许一个坏值把引导永久关掉。
+   * 设置页「重看引导」与开关的"关掉再打开"都清这一格。
+   */
+  clientOnboardTours: 'mkp.A40.onboard.tours',
+
+  /**
+   * **悬浮「教程」入口拖到哪儿了**（`{ left, top }`，像素，相对页面容器左上角；
+   * 2026-11-30）。纯前端偏好。
+   *
+   * 没设过 = 跟着 CSS 的默认位（左 32px、上边距按内容区高度成比例）。
+   * 拖过之后用像素记住；容器变小会被夹回可见范围。
+   * **引导"从头再来"时清掉**（`resetOnboard`）—— 关掉再打开 / 重看引导，位置也回默认。
+   */
+  clientOnboardPos: 'mkp.A40.onboard.pos',
+
+  /**
    * 用户点过「忽略」的那一版软件更新（版本号字符串，JSON）。纯前端偏好，不是底账：
    * 它只压标题栏那枚「可更新」胶囊和那条自动通知，不影响设置页的检查结果，
    * 也不拦手动下载。云端发了新版（版本号不同）就自动恢复提示。

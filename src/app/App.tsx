@@ -25,6 +25,10 @@ import { useUnsavedDraft } from './state/useUnsavedDraft'
 import { installUiTracking, setUiPage, track } from './log/track'
 /* 提示气泡（2026-10-30）：全站唯一一份，挂在根上认 `data-tip` */
 import { TipLayer } from '../components/tooltip'
+/* 应用内操作引导（2026-11-30）：贴着目标按钮的悬浮提示，自己 portal 到 body */
+import TourLayer from './onboard/TourLayer'
+/* 「重看引导」要清掉的进度与入口位置：入口在设置页，落地在首页第三步 */
+import { resetOnboard } from './onboard/onboardPref'
 /* 切页要先把还开着的放大预览收掉（登记表在那边） */
 import { closeAllZoomPreviews } from '../components/zoom/zoomPreview'
 import TopTabs from './components/TopTabs'
@@ -347,6 +351,21 @@ export default function App() {
   }, [switchTab])
 
   /*
+   * 「重看引导」（设置页那一颗）：清掉走完的进度 → 换到首页 → 落到校准那一步。
+   *
+   * 与 `openBbs` / `openPresetsForSlicer` 同一条规矩：**跨页跳转的出口由外壳给**，
+   * 页面只把"我要重看"交出去。到首页那一步由 `PageHome` 的 `pending` 接（nonce 让
+   * 连点两下也能再跳一次）。不这么做的话，人在设置页点完什么都看不见 —— 用户
+   * 2026-11-30 原话：「点了要有一些效果才对」。
+   */
+  const [pendingGuide, setPendingGuide] = useState<{ nonce: number } | null>(null)
+  const replayGuide = useCallback(() => {
+    resetOnboard()
+    switchTab('machine')
+    setPendingGuide((prev) => ({ nonce: (prev?.nonce ?? 0) + 1 }))
+  }, [switchTab])
+
+  /*
    * 预设页那句「此预设需要更新版 SupportEase」的「去更新」出口：切到设置页。
    *
    * ★ 它与 `openBbs` 同类 —— **跨页跳转的出口由外壳给**，页面只负责把"我要去"交出去。
@@ -543,7 +562,7 @@ export default function App() {
 
             <main className={s.body}>
               <PageSlot hidden={tab !== 'machine'}>
-                <PageHome density={density} />
+                <PageHome density={density} pendingGuide={pendingGuide} />
               </PageSlot>
               <PageSlot hidden={tab !== 'preset'} page="presets" layout="list">
                 <PagePresets
@@ -569,7 +588,7 @@ export default function App() {
               </PageSlot>
               <PageSlot hidden={tab !== 'settings'} page="settings" layout="form">
                 {/* 落点：从报告页的「去设置」跳进来时滚到「智能塔位置」那一行并闪一下 */}
-                <PageSettings target={settingsTarget} />
+                <PageSettings target={settingsTarget} onReplayGuide={replayGuide} />
               </PageSlot>
             </main>
             {/* 设置页上「完成」那一幕由上面那条 effect 折成胶囊；跑着 / 问句照常弹。
@@ -591,6 +610,10 @@ export default function App() {
       {/* 通知停泊区（右上角）。**挂在根部一次**就够 —— 它自己 portal 到 body，
           与这里的 DOM 层级无关（见 `notify/NotifyHost.tsx` 头注释） */}
       <NotifyHost />
+
+      {/* 操作引导的提示层：同样自己 portal 到 body（它要量视口坐标，
+          不能落在带 transform 的外壳里）。没有引导可走时它什么都不画 */}
+      <TourLayer />
 
       {/* 提示气泡：全站唯一的那个（2026-10-30）。
           认 `data-tip` 元素（`Btn` 已把 `title` 转成它），位置与避让都在它里面算。

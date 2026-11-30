@@ -842,12 +842,13 @@ pub async fn set_postproc_prefs(
     })
 }
 
-/* ---------- 前端那两格偏好的出厂档（2026-11-18） ---------- */
+/* ---------- 前端那几格偏好的出厂档（2026-11-18） ---------- */
 
-/// 前端自己拿着的两格偏好（切片器 / 保存后的重新切片提示）在"没设过"时用什么。
+/// 前端自己拿着的几格偏好（切片器 / 重新切片提示 / 操作引导）在"没设过"时用什么。
 ///
-/// ★ 这两格住在 webview 的 localStorage（`mkp.A40.slicer` / `mkp.A40.guide.show`），
-///   壳读不到它们，所以出厂值只能**从这里递过去**：前端启动时问一次，之后按它兜底。
+/// ★ 这几格住在 webview 的 localStorage（`mkp.A40.slicer` / `mkp.A40.guide.show` /
+///   `mkp.A40.onboard.show`），壳读不到它们，所以出厂值只能**从这里递过去**：
+///   前端启动时问一次，之后按它兜底。
 ///   判据仍是 `presets/client-defaults.toml` 的 `[Client]` 段，前端不另写一份。
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -856,6 +857,8 @@ pub struct ClientDefaultsDto {
     pub slicer: String,
     /// 保存参数后要不要弹「回切片器重新切片」那一屏
     pub guide_show: bool,
+    /// 应用内操作引导（悬浮提示 + 教程入口）要不要出现
+    pub onboard_show: bool,
 }
 
 #[tauri::command]
@@ -865,6 +868,7 @@ pub async fn get_client_defaults() -> Result<ClientDefaultsDto, AppError> {
         Ok(ClientDefaultsDto {
             slicer: d.slicer.wire().to_owned(),
             guide_show: d.guide_show,
+            onboard_show: d.onboard_show,
         })
     })
 }

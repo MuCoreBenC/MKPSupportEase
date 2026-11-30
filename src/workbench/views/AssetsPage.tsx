@@ -30,7 +30,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { isAppError, wb } from '../api'
+import { assetUrl, isAppError, wb } from '../api'
 import { useScope } from '../scopeState'
 import type { AssetInspectView, AssetList, AssetRenameInput, AssetView, Words } from '../api'
 import { assetsBus } from '../assetsBus'
@@ -47,6 +47,8 @@ import { useSplitRail } from '../c14/SplitRail'
 import { toasts } from '../c14/toast'
 import type { GotoFocus } from '../c14/types'
 import s from '../c14.module.css'
+/* 左栏的卡片网格（2026-11-30）：一行一条放不下几张，改成带缩略图的网格 */
+import v from './AssetsPage.module.css'
 
 interface Props {
   words: Words
@@ -641,52 +643,56 @@ export default function AssetsPage({
             </span>
           </div>
         )}
-        <div className={s.list}>
-          {listeds.map((a) => (
-            <button
-              key={a.id}
-              type="button"
-              /* 「去处理」定位的锚点（locateAnchor 按它滚 + 闪） */
-              id={`t-asset-${a.id}`}
-              className={`${s.row} ${sel === a.id ? s.rowOn : ''}`}
-              onClick={() => setSel(a.id)}
-              {...aMenu.triggerProps(a.id)}
-            >
-              <span className={`${s.rowName} ${s.mono}`}>{a.display}</span>
-              <span className={s.tag}>{KIND_LABEL[a.kind]}</span>
-              {/* 同名版本会撞（三台机型都有「标准版」）—— 行上补一个机型小签 */}
-              {a.machineId && a.kind === 'mkPreset' && (
-                <span className={`${s.tag} ${s.tagGhost}`}>{a.machineId}</span>
-              )}
-              {a.buildState !== null && (
-                /* 生成状态（作者 2026-10-03）：没生成过 = 待生成；参数改了没重新生成 = 待更新。
-                   词与判据都取生成页那一套 —— 这里只是把同一件事显示在资产库里 */
-                <span
-                  className={s.tag}
-                  data-tip={words.build[a.buildState]?.explain ?? '这一版的产物还没生成'}
-                >
-                  {words.build[a.buildState]?.label ?? a.buildState}
-                </span>
-              )}
-              {/* 交付身份四态一行一个词（进套餐 / 可选 / 随包 / 仅归档）——
-                  不再「已分配/可选/仅归档 + 随包」两套轴各说各的 */}
-              <span
-                className={s.tag}
-                data-tip={words.identity[a.identity].explain ?? undefined}
+        {/*
+         * 卡片网格（2026-11-30 作者：「不能全都这种横向的放啊，后续很多根本就没有位置放」）。
+         * 一行三四张、带缩略图；名字最多两行。标签只留**做决定要用的**三个
+         * （类型 / 生成状态 / 交付身份）—— 分组与机型号进 tooltip 与右侧详情，
+         * 不在这里堆成一堵小字墙。
+         */}
+        <div className={`${s.list} ${v.grid}`}>
+          {listeds.map((a) => {
+            /* 图片类才有缩略图；模型 / 切片器 / MKP 预设那几类给一块灰底写类型名 */
+            const thumb =
+              (a.kind === 'image' || a.kind === 'icon' || a.kind === 'guide') && a.present
+            const tip =
+              `分组 ${a.groupName ?? '未分组'}` +
+              (a.machineId === null ? '' : ` · ${a.machineId}`) +
+              (a.buildState === null
+                ? ''
+                : ` · ${words.build[a.buildState]?.label ?? a.buildState}`)
+            return (
+              <button
+                key={a.id}
+                type="button"
+                /* 「去处理」定位的锚点（locateAnchor 按它滚 + 闪） */
+                id={`t-asset-${a.id}`}
+                className={v.card}
+                data-on={sel === a.id ? 'yes' : 'no'}
+                data-tip={tip}
+                onClick={() => setSel(a.id)}
+                {...aMenu.triggerProps(a.id)}
               >
-                {words.identity[a.identity].label}
-              </span>
-              {/* 它属于哪一组（2026-10-16）：一份标注这几张共用 —— 行上就看得见谁跟谁一伙 */}
-              {a.groupName !== null && (
-                <span
-                  className={`${s.tag} ${s.tagGhost}`}
-                  data-tip={`分组 ${a.groupId}${a.role === null ? '' : ` · 角色 ${a.role}`}`}
-                >
-                  {a.groupName}
+                <span className={v.thumb}>
+                  {thumb ? (
+                    <img src={assetUrl(a.url)} alt="" loading="lazy" draggable={false} />
+                  ) : (
+                    <b className={v.glyph}>{KIND_LABEL[a.kind]}</b>
+                  )}
                 </span>
-              )}
-            </button>
-          ))}
+                <span className={v.name}>{a.display}</span>
+                <span className={v.meta}>
+                  <span className={s.tag}>{KIND_LABEL[a.kind]}</span>
+                  {a.buildState !== null && (
+                    /* 生成状态：没生成过 = 待生成；参数改了没重新生成 = 待更新 */
+                    <span className={s.tag}>
+                      {words.build[a.buildState]?.label ?? a.buildState}
+                    </span>
+                  )}
+                  <span className={s.tag}>{words.identity[a.identity].label}</span>
+                </span>
+              </button>
+            )
+          })}
         </div>
         <div className={s.sum}>
           {listeds.length} / {list.total} 个条目 · 可选 {list.optionalCount} · 仅归档{' '}

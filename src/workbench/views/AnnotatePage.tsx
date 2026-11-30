@@ -57,8 +57,8 @@ import { usePageActions } from '../pageActions'
    工作台不再自己排「▸」字形 —— 字形转 90° 会被字体度量拉一下 */
 import Icon from '../../app/shell/icons'
 import ui from '../../app/ui/ui.module.css'
+import ModalC14 from '../c14/ModalC14'
 import s from './AnnotatePage.module.css'
-import { SelectField } from '../components/field'
 
 /** 网格步长：作者量坐标时用的就是「每 50px 一条线」 */
 const GRID = 50
@@ -303,6 +303,19 @@ function groupPathsOf(src: Source, assets: AssetView[]): string[] {
   return mem.includes(src.path) ? mem : [...mem, src.path]
 }
 
+/** 台账的一条图 → 这一页认的那份 `Source`（换图的两条入口共用：首屏 / 选择框） */
+const sourceOf = (a: AssetView): Source => ({
+  key: a.id,
+  groupId: a.groupId,
+  groupName: a.groupName,
+  label: a.display,
+  path: a.path,
+  url: assetUrl(a.url),
+  renderedUrl: assetUrl(a.url),
+  w: 0,
+  h: 0,
+})
+
 /** 界面态 → 一份源稿（`updatedAt` 留空：真值由后端盖章，前端不造时间） */
 const docOf = (marks: Mark[], src: Source, assets: AssetView[]): AnnoDoc => ({
   annoSchema: 1,
@@ -507,6 +520,8 @@ export default function AnnotatePage() {
   const [future, setFuture] = useState<Mark[][]>([])
   const [importOpen, setImportOpen] = useState(false)
   const [importText, setImportText] = useState('')
+  /** 选图那一扇（带缩略图，按组摆） */
+  const [pickerOpen, setPickerOpen] = useState(false)
   /** 「导出／导入（给开发用）」那一行展不展开（默认收起 —— 作者「我不理解，我不知道怎么用」） */
   const [ioOpen, setIoOpen] = useState(false)
 
@@ -1403,49 +1418,22 @@ export default function AnnotatePage() {
   return (
     <div className={s.wrap} tabIndex={-1} ref={wrapRef} onKeyDown={onKey}>
       <div className={s.bar}>
-        <span className={s.lbl}>图</span>
-        {/* 2026-11-12：原生 `<select>` 换成共用件 `SelectField`（工作台也照客户端那条规矩，
-            一个原生下拉不留）。原来的 `<optgroup>` 分组改写成 `组名 / 图名` 前缀，
-            组信息没丢；「一组 = 共用一份标注」那句挂在选项右侧的 `note` 上。 */}
-        <span
-          className={s.sel}
-          title="同一组共用一份标注，切过去框还在。"
+        {/*
+         * 选图（2026-11-30 作者：「这个图我都点不开，而且这个名字也太长了，都覆盖到后面的了
+         * ……我希望这个图点开不只是名字，还可以预览，你甚至可以用模态框去选择，而不是下拉菜单」）。
+         *
+         * ⇒ 下拉整个退场，换成一颗**定宽**的按钮：名字单行省略（不会再顶到后面的按钮上），
+         *   点开是带缩略图的模态框 ——「一组 = 一套图」在那里看得出哪几张共用一份标注。
+         */}
+        <button
+          type="button"
+          className={`${c.btn} ${c.btnSm} ${s.pickBtn}`}
+          onClick={() => setPickerOpen(true)}
+          title="换一张图。同一组共用一份标注，切过去框还在。"
         >
-          <SelectField
-            label="图"
-            size="sm"
-            value={src?.key ?? ''}
-            options={[
-              ...(src !== null && !imgAssets.some((a) => a.id === src.key)
-                ? [{ value: src.key, label: src.label }]
-                : []),
-              ...groups.flatMap((g) =>
-                g.items.map((a) => ({
-                  value: a.id,
-                  label: g.items.length === 1 ? a.display : `${g.name} / ${a.display}`,
-                  ...(g.items.length === 1
-                    ? {}
-                    : { note: `一组 ${g.items.length} 张 · 共用一份标注` }),
-                })),
-              ),
-            ]}
-            onChange={(id) => {
-              const a = imgAssets.find((x) => x.id === id)
-              if (a === undefined) return
-              pick({
-                key: a.id,
-                groupId: a.groupId,
-                groupName: a.groupName,
-                label: a.display,
-                path: a.path,
-                url: assetUrl(a.url),
-                renderedUrl: assetUrl(a.url),
-                w: 0,
-                h: 0,
-              })
-            }}
-          />
-        </span>
+          <span className={s.pickName}>{src === null ? '选一张图' : src.label}</span>
+          <Icon name="chevronDown" size={12} />
+        </button>
         <button type="button" className={`${c.btn} ${c.btnSm}`} onClick={() => fileRef.current?.click()}>
           本地文件…
         </button>
@@ -2114,6 +2102,54 @@ export default function AnnotatePage() {
           </div>
         </aside>
       </div>
+
+      {/*
+       * 选图模态框：**带缩略图**（作者 2026-11-30：「不只是名字，还可以预览」），按台账的
+       * 分组摆 —— 一组就是一套图，同一份标注会画到这几张上。点一张就切过去。
+       */}
+      <ModalC14
+        open={pickerOpen}
+        title="选一张图"
+        subtitle="同一组共用一份标注，切过去框还在。"
+        size="lg"
+        onClose={() => setPickerOpen(false)}
+      >
+        <div className={s.picker}>
+          {src !== null && src.key.startsWith('file:') && (
+            <p className={s.pickerNote}>当前看的是本地文件：{src.label}（仅本次有效）</p>
+          )}
+          {groups.map((g) => (
+            <section key={g.key} className={s.pickGroup}>
+              <h3 className={s.pickGroupName}>
+                {g.name}
+                <span className={s.pickGroupCount}>
+                  {g.items.length} 张 · 共用一份标注
+                </span>
+              </h3>
+              <div className={s.pickGrid}>
+                {g.items.map((a) => (
+                  <button
+                    key={a.id}
+                    type="button"
+                    className={s.pickCard}
+                    data-on={a.id === src?.key ? 'yes' : 'no'}
+                    onClick={() => {
+                      pick(sourceOf(a))
+                      setPickerOpen(false)
+                    }}
+                  >
+                    <span className={s.pickThumb}>
+                      <img src={assetUrl(a.url)} alt="" loading="lazy" draggable={false} />
+                    </span>
+                    <span className={s.pickCardName}>{a.display}</span>
+                    {a.id === src?.key && <span className={s.pickNow}>当前</span>}
+                  </button>
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+      </ModalC14>
     </div>
   )
 }

@@ -23,6 +23,8 @@ import {
   type CSSProperties,
 } from 'react'
 import SlideDeck, { type DeckHandle, type Sheet } from './SlideDeck'
+/* 左上角悬浮的「教程」入口：只在"校准那几页"出现（见下面 `sheetIndex` 那段） */
+import GuideEntry from './GuideEntry'
 import MachinePicker, { type Option, type Selection } from './MachinePicker'
 import { api, errorText, uiErrorOf } from '../../api'
 import type { CalibModel, PostProcessCommand, UiError } from '../../api'
@@ -154,9 +156,15 @@ function Rows({ items }: { items: [string, string][] }) {
 
 interface PageHomeProps {
   density: Density
+  /**
+   * 「重看引导」要落地的落点（2026-11-30）：设置页点了那颗，外壳换到这里并带一个
+   * `nonce`；本页收到就跳到校准那一步 —— 引导第一站正好在那儿。
+   * `nonce` 让"连点两下"也能再跳一次（值没变时 effect 不会重跑）。
+   */
+  pendingGuide?: { nonce: number } | null
 }
 
-export default function PageHome({ density }: PageHomeProps) {
+export default function PageHome({ density, pendingGuide }: PageHomeProps) {
   /* 这一页所有用户能读到的字都走字典（2026-10-26） */
   const tr = useT()
   const say = useText()
@@ -168,6 +176,14 @@ export default function PageHome({ density }: PageHomeProps) {
      useMemo 的依赖稳定 —— 直接调的话每渲染一个新对象，卡片面就会跟着重算 */
   const pile = useMemo(() => heroPileSource(isDark), [isDark])
   const deckRef = useRef<DeckHandle>(null)
+  /* 现在停在第几页：悬浮教程入口只在校准那几页露头（机型页 / 配置页不出现） */
+  const [sheetIndex, setSheetIndex] = useState(0)
+
+  /* 「重看引导」跳过来：落到校准第一步（打开模型那颗就在那张卡上） */
+  useEffect(() => {
+    if (pendingGuide === undefined || pendingGuide === null) return
+    deckRef.current?.jumpTo(CALIB_Z_INDEX)
+  }, [pendingGuide])
 
   /* 分级揭示的淡入时长：面板里调（产品仓里是常量 FADE_MS） */
   const { fadeMs } = useDevDefaults()
@@ -1397,6 +1413,9 @@ export default function PageHome({ density }: PageHomeProps) {
             topAction={{
               label: tr('home.calib.openModel'),
               accent: true,
+              /* 操作引导第一站（`onboard/tours.ts`）：Z / XY 两张卡同一把钥匙 ——
+                 同一时刻只有一张在台上（SlideDeck 只渲当前页），所以不会两处同时冒提示 */
+              tour: 'calib-open-model',
               onClick: () =>
                 setOpenModel({
                   id: DEFAULT_VERSION_ID,
@@ -1497,6 +1516,7 @@ export default function PageHome({ density }: PageHomeProps) {
             topAction={{
               label: tr('home.calib.openModel'),
               accent: true,
+              tour: 'calib-open-model',
               onClick: () =>
                 setOpenModel({
                   id: DEFAULT_VERSION_ID,
@@ -1718,7 +1738,20 @@ export default function PageHome({ density }: PageHomeProps) {
 
   return (
     <div className={p.page} data-density={density}>
-      <SlideDeck ref={deckRef} sheets={sheets} density={density} canLeave={canLeave} />
+      <SlideDeck
+        ref={deckRef}
+        sheets={sheets}
+        density={density}
+        canLeave={canLeave}
+        onIndex={setSheetIndex}
+      />
+
+      {/*
+       * 悬浮教程入口（2026-11-30 作者：「到第三页的校准时候才出现」）——
+       * 机型页 / 配置页没有"打开模型"这一步，教程也跟着没必要露头；
+       * 从 Z 校准那一页起（Z / XY / 测试模型）一直在。
+       */}
+      <GuideEntry visible={sheetIndex >= CALIB_Z_INDEX} />
 
       {/* 预设抽屉：从左缘出（右边常驻露出卡，没地方）。有草稿时先问一句（`presetAsk` 那个确认框），
           确认后才换；抽屉挂在 .page（container 的布局包含块）上 */}
@@ -1769,9 +1802,20 @@ export default function PageHome({ density }: PageHomeProps) {
               <Btn disabled={modelBusy || !modelInfo?.ready} onClick={openCachedModel}>
                 {tr('home.openModel.cached')}
               </Btn>
-              <Btn variant="primary" disabled={modelBusy || modelInfo === null} onClick={fetchAndOpenModel}>
-                {tr('home.openModel.cloud')}
-              </Btn>
+              {/* 操作引导第二站：`Btn` 不收任意 data-*，所以外面包一层当锚点
+                  （框一关它就不在 DOM 里 ⇒ 提示自己收起来，步骤不退）。
+                  `data-tour-variant` 让提示跟着"本机有没有缓存"换一句 ——
+                  已经有缓存时还说"还没下载"就是撒谎（见 `tours.ts` 的 `variants`）。 */}
+              <span
+                /* 本机有没有缓存还没查回来（按钮也还是灰的）就先不当锚点 ——
+                   这时候说什么都可能是错的，等查回来再指 */
+                data-tour={modelInfo === null ? undefined : 'open-model-cloud'}
+                data-tour-variant={modelInfo?.ready === true ? 'cached' : 'missing'}
+              >
+                <Btn variant="primary" disabled={modelBusy || modelInfo === null} onClick={fetchAndOpenModel}>
+                  {tr('home.openModel.cloud')}
+                </Btn>
+              </span>
             </>
           }
         >
