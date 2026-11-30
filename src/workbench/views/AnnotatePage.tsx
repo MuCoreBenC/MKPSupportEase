@@ -49,6 +49,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { CSSProperties } from 'react'
 
 import { assetUrl, isAppError, wb, type AnnoDoc, type AnnoStyle, type AssetView } from '../api'
+import { annotateBus } from '../annotateBus'
 import { assetsBus } from '../assetsBus'
 import { toasts } from '../c14/toast'
 import c from '../c14.module.css'
@@ -130,6 +131,13 @@ interface Source {
    * 只有切到客户视角才看成品。`null` = 这条没有成品（还没渲过 / 不是引导图）。
    */
   renderedUrl: string | null
+  /**
+   * 这一条读的是哪份**原图**（`guides/source/x.png`，后端 `annoRead` 算的落点）。
+   *
+   * 面板顶上要把它写出来（2026-11-30 作者：「也知道哪个图的原图」）。
+   * `undefined` = 还没读 / 本地文件（没有台账同伙）。
+   */
+  sourcePath?: string
   /** 原生尺寸；图还没 load 出来时是 0 */
   w: number
   h: number
@@ -480,6 +488,14 @@ const onNumFocus = (e: React.FocusEvent<HTMLInputElement>) => {
 }
 
 export default function AnnotatePage() {
+  /**
+   * 资产库「去标注台」那一跳（2026-11-30）。
+   *
+   * ★ 走总线而不是 props：外壳把每页节点**缓存住**，切回来的常驻页拿的还是第一次
+   *   那副 props（实测：点了没换图）。`nonce` 变了才重新落地 —— 同一条连点两次也要
+   *   能切回来；页面**不重挂**（手里的框、缩放都还在）。
+   */
+  const jump = useSyncExternalStore(annotateBus.subscribe, annotateBus.get)
   const [assets, setAssets] = useState<AssetView[] | null>(null)
   const [src, setSrc] = useState<Source | null>(null)
   const [marks, setMarks] = useState<Mark[]>([])
@@ -831,7 +847,12 @@ export default function AnnotatePage() {
            */
           setSrc((cur) =>
             cur !== null && cur.key === next.key
-              ? { ...cur, url: assetUrl(`/assets/${v.sourceImage}`) }
+              ? {
+                  ...cur,
+                  url: assetUrl(`/assets/${v.sourceImage}`),
+                  /* 面板顶上要写出来：这一条读的是哪份原图 */
+                  sourcePath: v.sourceImage,
+                }
               : cur,
           )
           if (v.doc !== null) {
@@ -863,24 +884,37 @@ export default function AnnotatePage() {
     [applySaved],
   )
 
-  /* 首屏落在引导图（浅色那张）—— 这一页就是为它做的 */
+  /** 已经落地过的跳转（nonce）—— 目录重取不该把作者手里那张换掉 */
+  const jumped = useRef(0)
+
+  /**
+   * 资产库「去标注台」：把那一条打开（2026-11-30）。
+   *
+   * 等资产清单读过再落地；**同一条再点一次**带着新 nonce 来，照样能切回去。
+   * 那条不在清单里（刚删掉 / 目录还没换新）就先不动，免得把人手里的图顶掉。
+   */
   useEffect(() => {
-    if (src !== null || imgAssets.length === 0) return
+    if (jump === null || jump.nonce === jumped.current || imgAssets.length === 0) return
+    const hit = imgAssets.find((a) => a.id === jump.id)
+    if (hit === undefined) return
+    jumped.current = jump.nonce
+    pick(sourceOf(hit))
+  }, [jump, imgAssets, pick])
+
+  /*
+   * 首屏落在引导图（浅色那张）—— 这一页就是为它做的。
+   *
+   * ★ 跳转消费过就**不再插手**：两个 effect 在同一次提交里跑，跳转那一条先把
+   *   `jumped` 记下并 `pick` 了（state 还没落地），这一条若只看 `src === null`
+   *   会把刚选好的那张又顶回默认引导图（实测：从资产库点进来还是老图）。
+   */
+  useEffect(() => {
+    if (src !== null || imgAssets.length === 0 || jumped.current !== 0) return
     const first =
       imgAssets.find((a) => a.kind === 'guide' && /light/i.test(a.id)) ??
       imgAssets.find((a) => a.kind === 'guide') ??
       imgAssets[0]
-    pick({
-      key: first.id,
-      groupId: first.groupId,
-      groupName: first.groupName,
-      label: first.display,
-      path: first.path,
-      url: assetUrl(first.url),
-      renderedUrl: assetUrl(first.url),
-      w: 0,
-      h: 0,
-    })
+    pick(sourceOf(first))
   }, [imgAssets, pick, src])
 
   /* 编辑时随手存一份**本机暂存**（掉电不丢）—— 进仓库靠「写入仓库」那一颗 */
@@ -1837,6 +1871,7 @@ export default function AnnotatePage() {
               <>
                 {src.path}
                 {src.w > 0 && ` · ${src.w} × ${src.h}`}
+                {src.sourcePath !== undefined && ` · 原图 ${src.sourcePath}`}
                 {sibling !== null && ` · 同组：${sibling.path}，共用标注。`}
                 {clientView
                   ? previewUrl !== null

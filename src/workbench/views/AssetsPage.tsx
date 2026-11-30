@@ -707,6 +707,21 @@ export default function AssetsPage({
                   : KIND_LABEL[cur.kind]}
               </span>
               {/*
+               * 「去标注台」（2026-11-30 作者：「加一条直通资产库和标注台的」）——
+               * 只给图片类（标注台那份清单也按图片后缀收，判据同一条）；文件不在就去不了，
+               * 这一颗干脆不摆（而不是摆一颗点了必失败的）。
+               */}
+              {cur.present && /\.(png|jpe?g|webp|gif|svg)$/i.test(cur.path) && (
+                <button
+                  type="button"
+                  className={`${s.btn} ${s.btnSm}`}
+                  onClick={() => onGoto('annotate', { machineId: null, uid: null, key: cur.id })}
+                  data-tip="在原图上画框，保存后重烧成品图。"
+                >
+                  去标注台
+                </button>
+              )}
+              {/*
                * 「在访达中显示」（第四刀）：**前端只传资产 id**，路径由后端算
                * （参照客户端 `reveal_in_folder` 的纪律：只读、只开窗口、不碰状态）。
                * 文件不在时不给一个必被拒的按钮 —— 灰掉并把原因写在 title 里

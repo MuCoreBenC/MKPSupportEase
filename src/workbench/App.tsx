@@ -37,6 +37,7 @@ import PageSkeleton from './components/Skeleton'
 import { modalShortcutGate } from './components/modal'
 import { editQueue, settleAll } from './editQueue'
 /* 撤销的作用域：当前这一屏认哪几份（2026-11-14，见那个文件的头注） */
+import { annotateBus } from './annotateBus'
 import { scopeOf } from './scopeState'
 import { useDensity } from './useDensity'
 import {
@@ -880,6 +881,10 @@ export function WorkbenchApp() {
         setAssetAssign(foc.key === 'optional' ? 'optional' : null)
         setAssetSel(foc.key === 'optional' ? null : (foc.key ?? null))
         setFocusGen((g) => g + 1)
+      } else if (next === 'annotate' && foc.key) {
+        /* 资产库「去标注台」：key = 资产 id。标注台是常驻页（节点被缓存），
+           新 props 进不去 ⇒ 走总线让它自己换图（见 `annotateBus.ts`） */
+        annotateBus.open(foc.key)
       }
     }
     setPage(next)
