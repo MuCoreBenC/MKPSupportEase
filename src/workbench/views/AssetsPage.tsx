@@ -42,6 +42,7 @@ import { ContextMenu } from '../components/menu'
 import type { ContextMenuEntry } from '../components/menu/types'
 import { useContextMenu } from '../components/menu/useContextMenu'
 import ModalC14 from '../c14/ModalC14'
+import SelectField from '../c14/field/SelectField'
 import { locateAnchor } from '../c14/locate'
 import { useSplitRail } from '../c14/SplitRail'
 import { toasts } from '../c14/toast'
@@ -161,12 +162,12 @@ export default function AssetsPage({
   /* 撤销作用域：资产那一页认 assets.toml（2026-11-14） */
   useScope(['assets'])
   /**
-   * 「校准身份」那一栏的选择框展开与否（2026-10-19）。
+   * 「校准身份」选择框开着没（2026-11-30）。
    *
-   * 与「交付身份」那种按钮不同：身份有四个值，摆四个按钮太挤；所以缺标记时
-   * 先给一个「补标记」按钮，点了再展开四个身份让人选。
+   * 四个身份是**一次决定**，不是四个并列开关 —— 摆进详情卡会把卡撑长一截，
+   * 所以收进模态框：点「补标记 / 改写」进去选一个，选中就写、写完关。
    */
-  const [calibPick, setCalibPick] = useState(false)
+  const [calibOpen, setCalibOpen] = useState(false)
   const [kind, setKind] = useState<Kind>('all')
   const [assign, setAssign] = useState<Assign>((initialAssign as Assign) ?? 'all')
   /** 切片器的三根轴（C14 第二十八轮）：只在 kind = 切片器时生效，换走后留着不丢（粘性） */
@@ -343,7 +344,7 @@ export default function AssetsPage({
           /* 详情卡重取失败不影响已经成功的那次写：清单会如实说结果 */
         }
       }
-      setCalibPick(false)
+      setCalibOpen(false)
       toasts.push(
         value == null
           ? `已移除 ${id} 的校准身份标记`
@@ -457,6 +458,31 @@ export default function AssetsPage({
 
   const listeds = list.assets
 
+  /** 分组管理器要的是**全量**清单（不受这一页的筛选影响），开框那一刻取一次 */
+  const openManager = () => {
+    setMgrOpen(true)
+    void wb
+      .assets(null, null, null, null, null, null, null, null)
+      .then((l) => setMgrAssets(l.assets))
+      .catch(() => undefined)
+  }
+
+  const clearFilters = () => {
+    setQ('')
+    setKind('all')
+    setAssign('all')
+    setSlicer('')
+    setNozzle('')
+    setLayer('')
+    setGroup('')
+  }
+
+  /**
+   * 有没有筛着什么 —— 只决定「清空筛选」露不露头；判据就是下拉的现值。
+   * 切片器那三根细分轴不用单列：它们露头时 `kind` 已经不是 `all`。
+   */
+  const filtering = q !== '' || kind !== 'all' || assign !== 'all' || group !== ''
+
   return (
     <div className={s.split} ref={bodyRef} style={rail.style}>
       <div>
@@ -479,170 +505,127 @@ export default function AssetsPage({
           </button>
         </div>
         {/*
-         * 筛选行**显式分两排**（C14 第二十八轮，作者：「右边的全部身份要放到下面」）——
-         * 上排 = 我在看哪类文件；下排 = 交付身份。选中「切片器」再亮出三根轴。
+         * **筛选区（2026-11-30）** 作者：「不要再这样子展示了，你就用那种下拉菜单的」——
+         * 类型 / 身份 / 分组是同一个问题的三个面，摆成一片两列的下拉；选中的值写在
+         * 触发器上，所以不再另摆一排「当前筛选」。分组是真值（台账 `[[groups]]`），
+         * 建组 / 拉成员在模态框里做，入口就在分组那一行。
+         *
+         * 切片器那三根细分轴只在选中「切片器」时补进来 —— 它们跟着类型走，
+         * 换走后留着不丢（粘性，与原来一致）。
          */}
-        <div className={s.bar}>
-          {(
-            [
-              ['all', '全部'],
-              ['image', '机型图'],
-              ['icon', '图标'],
-              ['guide', '引导图'],
-              ['model', '模型'],
-              ['slicerProfile', '切片器'],
-              ['mkPreset', 'MKP 预设'],
-            ] as const
-          ).map(([k, label]) => (
-            <button
-              key={k}
-              type="button"
-              className={`${s.btn} ${s.btnSm} ${kind === k ? s.btnOn : ''}`}
-              onClick={() => setKind(k)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <div className={s.bar}>
-          {(
-            [
-              ['all', '全部身份'],
-              ['inBundle', words.identity.inBundle.label],
-              ['optional', words.identity.optional.label],
-              ['bundled', words.identity.bundled.label],
-              ['archiveOnly', words.identity.archiveOnly.label],
-            ] as const
-          ).map(([k, label]) => (
-            <button
-              key={k}
-              type="button"
-              className={`${s.btn} ${s.btnSm} ${assign === k ? s.btnOn : ''}`}
-              onClick={() => setAssign(k)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        {/*
-          * **分组轴**（2026-10-16 作者：「我如果能自己分一下组，就更方便了」）——
-          * 组是真值（台账 `[[groups]]`），不是按文件名算的。右边那颗进管理器。
-          */}
-        <div className={s.bar}>
-          <span className={s.axisGroup}>
-            <span className={s.barLabel}>分组</span>
-            <button
-              type="button"
-              className={`${s.btn} ${s.btnSm} ${group === '' ? s.btnOn : ''}`}
-              onClick={() => setGroup('')}
-            >
-              全部
-            </button>
-            <button
-              type="button"
-              className={`${s.btn} ${s.btnSm} ${group === UNGROUPED ? s.btnOn : ''}`}
-              onClick={() => setGroup(UNGROUPED)}
-              title="未分组的文件。"
-            >
-              未分组
-            </button>
-            {(list?.groups ?? []).map((g) => (
-              <button
-                key={g.id}
-                type="button"
-                className={`${s.btn} ${s.btnSm} ${group === g.id ? s.btnOn : ''}`}
-                onClick={() => setGroup(g.id)}
-                data-tip={`${g.id} · ${g.members.length} 张共用一份标注`}
-              >
-                {g.name}
-              </button>
-            ))}
-          </span>
-          <span className={s.axisGroup}>
-            <button
-              type="button"
-              className={`${s.btn} ${s.btnSm}`}
-              onClick={() => {
-                setMgrOpen(true)
-                /* 挑成员要的是**全量**清单（不受这一页的筛选影响） */
-                void wb
-                  .assets(null, null, null, null, null, null, null, null)
-                  .then((l) => setMgrAssets(l.assets))
-                  .catch(() => undefined)
-              }}
-              title="建组、改名、拉图进出、删组。"
-            >
-              管理分组…
-            </button>
-          </span>
-        </div>
-        {kind === 'slicerProfile' && (
-          <div className={s.bar}>
-            {/*
-             * 每根轴是一个**不可拆的组**（inline-flex）：左栏窄，折行只许发生在
-             * 组与组之间，「喷嘴」仨字不能和自己的选项被拆到两行。
-             */}
-            <span className={s.axisGroup}>
-              <span className={s.barLabel}>切片器</span>
-              {(
-                [
-                  ['', '全部'],
-                  ['bbs', 'BBS'],
-                  ['orca', 'Orca'],
-                ] as const
-              ).map(([v, label]) => (
-                <button
-                  key={v || 'all'}
-                  type="button"
-                  className={`${s.btn} ${s.btnSm} ${slicer === v ? s.btnOn : ''}`}
-                  onClick={() => setSlicer(v)}
-                >
-                  {label}
-                </button>
-              ))}
-            </span>
-            <span className={s.axisGroup}>
-              <span className={s.barLabel}>喷嘴</span>
-              <button
-                type="button"
-                className={`${s.btn} ${s.btnSm} ${nozzle === '' ? s.btnOn : ''}`}
-                onClick={() => setNozzle('')}
-              >
-                全部
-              </button>
-              {list.nozzles.map((v) => (
-                <button
-                  key={v}
-                  type="button"
-                  className={`${s.btn} ${s.btnSm} ${nozzle === v ? s.btnOn : ''}`}
-                  onClick={() => setNozzle(v)}
-                >
-                  {v}
-                </button>
-              ))}
-            </span>
-            <span className={s.axisGroup}>
-              <span className={s.barLabel}>层高</span>
-              <button
-                type="button"
-                className={`${s.btn} ${s.btnSm} ${layer === '' ? s.btnOn : ''}`}
-                onClick={() => setLayer('')}
-              >
-                全部
-              </button>
-              {list.layers.map((v) => (
-                <button
-                  key={v}
-                  type="button"
-                  className={`${s.btn} ${s.btnSm} ${layer === v ? s.btnOn : ''}`}
-                  onClick={() => setLayer(v)}
-                >
-                  {v}
-                </button>
-              ))}
-            </span>
+        <div className={v.filters}>
+          <div className={v.field}>
+            <span className={v.fieldLabel}>类型</span>
+            <SelectField
+              label="类型"
+              size="sm"
+              value={kind}
+              onChange={(k) => setKind(k as Kind)}
+              options={[
+                { value: 'all', label: '全部类型' },
+                { value: 'image', label: '机型图' },
+                { value: 'icon', label: '图标' },
+                { value: 'guide', label: '引导图' },
+                { value: 'model', label: '模型' },
+                { value: 'slicerProfile', label: '切片器' },
+                { value: 'mkPreset', label: 'MKP 预设' },
+              ]}
+            />
           </div>
-        )}
+          <div className={v.field}>
+            <span className={v.fieldLabel}>身份</span>
+            <SelectField
+              label="交付身份"
+              size="sm"
+              value={assign}
+              onChange={(a) => setAssign(a as Assign)}
+              options={[
+                { value: 'all', label: '全部身份' },
+                { value: 'inBundle', label: words.identity.inBundle.label },
+                { value: 'optional', label: words.identity.optional.label },
+                { value: 'bundled', label: words.identity.bundled.label },
+                { value: 'archiveOnly', label: words.identity.archiveOnly.label },
+              ]}
+            />
+          </div>
+          <div className={v.field}>
+            <span className={v.fieldLabel}>分组</span>
+            <SelectField
+              label="分组"
+              size="sm"
+              value={group}
+              onChange={setGroup}
+              options={[
+                { value: '', label: '全部分组' },
+                { value: UNGROUPED, label: '未分组' },
+                ...list.groups.map((g) => ({
+                  value: g.id,
+                  label: g.name,
+                  note: `${g.members.length} 张`,
+                })),
+              ]}
+            />
+          </div>
+          <button
+            type="button"
+            className={`${s.btn} ${s.btnSm} ${v.manageBtn}`}
+            onClick={openManager}
+            title="建组、改名、拉图进出、删组。"
+          >
+            管理分组…
+          </button>
+          {kind === 'slicerProfile' && (
+            <>
+              <div className={v.field}>
+                <span className={v.fieldLabel}>切片器</span>
+                <SelectField
+                  label="切片器"
+                  size="sm"
+                  value={slicer}
+                  onChange={(x) => setSlicer(x as '' | 'bbs' | 'orca')}
+                  options={[
+                    { value: '', label: '全部' },
+                    { value: 'bbs', label: 'BBS' },
+                    { value: 'orca', label: 'Orca' },
+                  ]}
+                />
+              </div>
+              <div className={v.field}>
+                <span className={v.fieldLabel}>喷嘴</span>
+                <SelectField
+                  label="喷嘴"
+                  size="sm"
+                  value={nozzle}
+                  onChange={setNozzle}
+                  options={[
+                    { value: '', label: '全部' },
+                    ...list.nozzles.map((x) => ({ value: x, label: x })),
+                  ]}
+                />
+              </div>
+              <div className={v.field}>
+                <span className={v.fieldLabel}>层高</span>
+                <SelectField
+                  label="层高"
+                  size="sm"
+                  value={layer}
+                  onChange={setLayer}
+                  options={[
+                    { value: '', label: '全部' },
+                    ...list.layers.map((x) => ({ value: x, label: x })),
+                  ]}
+                />
+              </div>
+            </>
+          )}
+          {filtering && (
+            <div className={v.clearRow}>
+              <button type="button" className={v.clear} onClick={clearFilters}>
+                清空筛选
+              </button>
+            </div>
+          )}
+        </div>
         {/*
          * 卡片网格（2026-11-30 作者：「不能全都这种横向的放啊，后续很多根本就没有位置放」）。
          * 一行三四张、带缩略图；名字最多两行。标签只留**做决定要用的**三个
@@ -701,19 +684,7 @@ export default function AssetsPage({
         {!listeds.length && (
           <div className={s.sum}>
             没有匹配的文件{' '}
-            <button
-              type="button"
-              className={`${s.btn} ${s.btnSm}`}
-              onClick={() => {
-                setQ('')
-                setKind('all')
-                setAssign('all')
-                setSlicer('')
-                setNozzle('')
-                setLayer('')
-                setGroup('')
-              }}
-            >
+            <button type="button" className={`${s.btn} ${s.btnSm}`} onClick={clearFilters}>
               清空筛选
             </button>
           </div>
@@ -1048,55 +1019,26 @@ export default function AssetsPage({
                     </div>
                   </div>
                   <div className={s.bar}>
-                    {calibPick ? (
-                      <>
-                        {CALIB_MODES.map((m) => (
-                          <button
-                            key={m.id}
-                            type="button"
-                            className={`${s.btn} ${s.btnSm} ${
-                              cur.calibration?.actual === m.id ? s.btnOn : ''
-                            }`}
-                            onClick={() => void setCalib(cur.id, m.id)}
-                          >
-                            {m.label}
-                          </button>
-                        ))}
-                        <button
-                          type="button"
-                          className={`${s.btn} ${s.btnSm}`}
-                          onClick={() => setCalibPick(false)}
-                        >
-                          取消
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          className={`${s.btn} ${s.btnSm}`}
-                          onClick={() => setCalibPick(true)}
-                          disabled={!cur.present}
-                          data-tip={cur.present ? undefined : '文件不在，先放回去。'}
-                        >
-                          {cur.calibration.actual == null ? '补标记' : '改写'}
-                        </button>
-                        {cur.calibration.actual != null && (
-                          <button
-                            type="button"
-                            className={`${s.btn} ${s.btnSm}`}
-                            onClick={() => void setCalib(cur.id, null)}
-                            disabled={!cur.present}
-                          >
-                            移除
-                          </button>
-                        )}
-                      </>
+                    <button
+                      type="button"
+                      className={`${s.btn} ${s.btnSm}`}
+                      onClick={() => setCalibOpen(true)}
+                      disabled={!cur.present}
+                      data-tip={cur.present ? undefined : '文件不在，先放回去。'}
+                    >
+                      {cur.calibration.actual == null ? '补标记' : '改写'}
+                    </button>
+                    {cur.calibration.actual != null && (
+                      <button
+                        type="button"
+                        className={`${s.btn} ${s.btnSm}`}
+                        onClick={() => void setCalib(cur.id, null)}
+                        disabled={!cur.present}
+                      >
+                        移除
+                      </button>
                     )}
                   </div>
-                  <p className={s.note}>
-                    写的是盘上 3MF（改前留 `.bak`）；后处理只认这份标记。
-                  </p>
                 </div>
               )}
               <div className={s.group}>
@@ -1224,6 +1166,41 @@ export default function AssetsPage({
         onClose={() => setRename(null)}
         onApply={doRename}
       />
+
+      {/* **校准身份**（2026-11-30）：四个身份是一次决定，摆四个并列按钮会把详情卡撑长，
+          收进模态框；点一个就写、写完关（写的是盘上 3MF，见 `setCalib`） */}
+      <ModalC14
+        open={calibOpen && cur !== undefined}
+        title="校准身份"
+        subtitle="写进盘上 3MF；后处理只认这份标记。"
+        size="sm"
+        onClose={() => setCalibOpen(false)}
+        footer={
+          <>
+            <span className={s.grow} />
+            <button type="button" className={s.btn} onClick={() => setCalibOpen(false)}>
+              取消
+            </button>
+          </>
+        }
+      >
+        <div className={v.modes}>
+          {CALIB_MODES.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              className={v.mode}
+              data-on={cur?.calibration?.actual === m.id ? 'yes' : 'no'}
+              onClick={() => {
+                if (cur) void setCalib(cur.id, m.id)
+              }}
+            >
+              <span className={v.modeName}>{m.label}</span>
+              <span className={v.modeId}>{m.id}</span>
+            </button>
+          ))}
+        </div>
+      </ModalC14>
 
       {/* 反查没回来之前不亮「删除」—— 旧结果不能拿来说话；回来之后：
           有引用时它是拦截页（说清楚谁在用、去哪解除），没引用才是确认框 */}

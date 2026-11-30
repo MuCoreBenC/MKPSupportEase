@@ -90,3 +90,103 @@
   flex-wrap: wrap;
   gap: 4px;
 }
+
+/*
+ * 筛选区（2026-11-30）：类型 / 身份 / 分组三根轴摆成两列下拉，切片器那三根细分轴
+ * 选中类型时补在下面。左栏默认 300px，一列放「标签 + 下拉」正好；拖宽也只是列变宽，
+ * 不会长成一条长龙。
+ */
+.filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+  margin-bottom: 8px;
+}
+
+.field {
+  display: grid;
+  grid-template-columns: 3em minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fieldLabel {
+  font-size: var(--fs-label);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+/* `SelectField` 的根是 inline-flex：这格里撑满，长组名靠它自己的省略号收 */
+.field > :last-child {
+  min-width: 0;
+}
+
+/* 与下拉同高、同宽（grid 单元默认 stretch），看起来是这一行的第二个控件 */
+.manageBtn {
+  align-self: center;
+}
+
+.clearRow {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* 清空是退路，不是主按钮：一行字，不加框 */
+.clear {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--fs-label);
+  color: var(--accent-deep);
+  cursor: pointer;
+}
+
+.clear:hover {
+  text-decoration: underline;
+}
+
+/* 校准身份那四档（模态框里）：一行一个，右边写 3MF 里的原值 */
+.modes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mode {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface-solid);
+  font: inherit;
+  font-size: var(--fs-label);
+  color: var(--text-1);
+  text-align: left;
+  cursor: pointer;
+}
+
+.mode:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-sunken);
+}
+
+.mode[data-on='yes'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.modeName {
+  font-weight: 600;
+}
+
+.modeId {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: calc(var(--fs-label) - 1px);
+  color: var(--text-3);
+}
