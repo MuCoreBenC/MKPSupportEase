@@ -94,12 +94,19 @@ type Edge = '' | 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
 interface Mark {
   /** 界面用的一次性 id（不进源稿 —— 源稿靠 `step` 认） */
   id: string
+  /**
+   * 框上那颗编号（1..99，同一份源稿里不许重）。
+   *
+   * 2026-11-30 起**不再按列表顺序推**：一页图上的框不一定从 1 开始（教程第三页的框
+   * 就该写 3），同页也可能只圈第 2 步 ⇒ 序号是**填的**，不是数出来的。
+   */
+  step: number
   at: { left: number; top: number; width: number; height: number }
   /** 给自己看的名字：**只进导出的注释**，不进契约 */
   note: string
   /** 图层里关掉的那一格：不画在图上，但留着 */
   off: boolean
-  /** 画出来什么样（缺省 = 站点缺省：圆角 8 / 线宽 2 / 编号 18）；**随源稿一起存** */
+  /** 画出来什么样（缺省 = 站点缺省：圆角 8 / 线宽 2 / 编号圆点 18）；**随源稿一起存** */
   style?: AnnoStyle
 }
 
@@ -261,20 +268,44 @@ function clearStore(key: string) {
 /** 源稿里的一条 → 界面上的一个框（补上界面用的一次性 id 与"显不显示"） */
 const markOf = (m: AnnoDoc['marks'][number]): Mark => ({
   id: uid(),
+  step: m.step,
   at: { ...m.at },
   note: m.note ?? '',
   off: false,
   ...(m.style === undefined ? {} : { style: { ...m.style } }),
 })
 
-/** 界面上的框 → 源稿的一条（`step` 按当前次序重排：①②③ 就是列表里的顺序） */
-const annoMarkOf = (m: Mark, i: number): AnnoDoc['marks'][number] => {
+/** 1..99 里第一个没被占的序号（用满了就顶在 99 —— 后端也会拒） */
+const nextStep = (marks: Mark[]): number => {
+  const used = new Set(marks.map((m) => m.step))
+  for (let s = 1; s <= 99; s++) if (!used.has(s)) return s
+  return 99
+}
+
+/**
+ * 老草稿补序号（2026-11-30 之前 `step` 是按列表顺序推的，暂存里没这一格）。
+ * 缺的 / 越界的 / 重号的都换成第一个空位；合法的一个不碰。
+ */
+const withSteps = (marks: Mark[]): Mark[] => {
+  const used = new Set<number>()
+  const out: Mark[] = []
+  for (const m of marks) {
+    let step = Number.isFinite(m.step) ? Math.round(m.step) : 0
+    if (step < 1 || step > 99 || used.has(step)) step = nextStep(out)
+    used.add(step)
+    out.push(step === m.step ? m : { ...m, step })
+  }
+  return out
+}
+
+/** 界面上的框 → 源稿的一条（`step` 就是框上那颗编号，不再按次序重排） */
+const annoMarkOf = (m: Mark): AnnoDoc['marks'][number] => {
   const style = m.style
   const hasStyle =
     style !== undefined &&
     (style.radius !== undefined || style.stroke !== undefined || style.badge !== undefined)
   return {
-    step: i + 1,
+    step: m.step,
     at: {
       left: round1(m.at.left),
       top: round1(m.at.top),
@@ -335,8 +366,8 @@ const jsonOf = (marks: Mark[]) => JSON.stringify(marks.map(annoMarkOf), null, 2)
 const tsOf = (marks: Mark[]) =>
   [
     'marks: [',
-    ...marks.map((m, i) => {
-      const row = annoMarkOf(m, i)
+    ...marks.map((m) => {
+      const row = annoMarkOf(m)
       const note = row.note === undefined ? '' : ` ${row.note}`
       const style =
         row.style === undefined
@@ -345,7 +376,7 @@ const tsOf = (marks: Mark[]) =>
               .map(([k, v]) => `${k}: ${String(v)}`)
               .join(', ')} }`
       return (
-        `  /* ${CIRCLED[i] ?? `#${i + 1}`}${note} */\n` +
+        `  /* ${CIRCLED[row.step - 1] ?? `#${row.step}`}${note} */\n` +
         `  { step: ${row.step}, at: { left: ${row.at.left}, top: ${row.at.top}, ` +
         `width: ${row.at.width}, height: ${row.at.height} }${style} },`
       )
@@ -357,7 +388,7 @@ const tsOf = (marks: Mark[]) =>
 function parseMarks(text: string): Mark[] {
   const raw: unknown = JSON.parse(text)
   if (!Array.isArray(raw)) throw new Error('要一个数组（导出的那份 JSON 就行）')
-  return raw.map((row, i) => {
+  const out = raw.map((row, i) => {
     const o = (row ?? {}) as Record<string, unknown>
     const at = (typeof o.at === 'object' && o.at !== null ? o.at : o) as Record<string, unknown>
     const num = (v: unknown): number => {
@@ -372,14 +403,19 @@ function parseMarks(text: string): Mark[] {
       const v = raw[k]
       if (typeof v === 'number' && Number.isFinite(v)) style[k] = v
     }
+    /* 序号照贴进来的那份；没有这一格（老 JSON / 手写数组）就按次序补 */
+    const step =
+      typeof o.step === 'number' && Number.isFinite(o.step) ? Math.round(o.step) : i + 1
     return {
       id: uid(),
+      step,
       at: { left: num(at.left), top: num(at.top), width: num(at.width), height: num(at.height) },
       note: typeof o.note === 'string' ? o.note : '',
       off: false,
       ...(Object.keys(style).length === 0 ? {} : { style }),
     }
   })
+  return withSteps(out)
 }
 
 /** 写剪贴板走 Rust（`wb.copyText` → `ipc::copy_text`）：webview 那套要看用户手势 */
@@ -406,7 +442,7 @@ const K_KEYS = ['left', 'top', 'width', 'height'] as const
 const STYLE_KEYS = [
   { key: 'radius', label: '圆角', def: 8 },
   { key: 'stroke', label: '线宽', def: 2 },
-  { key: 'badge', label: '编号', def: 18 },
+  { key: 'badge', label: '编号大小', def: 18 },
 ] as const
 
 /** 一个框的样式 → 三个 CSS 变量（缺省的就不写，交给 CSS 里的 `var(…, 默认)`） */
@@ -448,6 +484,8 @@ export default function AnnotatePage() {
   const [src, setSrc] = useState<Source | null>(null)
   const [marks, setMarks] = useState<Mark[]>([])
   const [sel, setSel] = useState<string | null>(null)
+  /** 序号填重了 / 越界时把它 +1 —— 输入框的 key 跟着变，打回去显示真值（见 `setStep`） */
+  const [stepBump, setStepBump] = useState(0)
   const [zoom, setZoom] = useState<Zoom>('fit')
   const [grid, setGrid] = useState(true)
   const [snap, setSnap] = useState(false)
@@ -727,7 +765,8 @@ export default function AnnotatePage() {
 
   /** 把一份暂存铺进这一页（本机那份 / 冲突时点"用本机那份"都走它） */
   const applySaved = useCallback((saved: Saved | null) => {
-    setMarks(saved?.marks ?? [])
+    /* 老草稿没有 `step`：补一遍序号再铺进来（见 `withSteps`） */
+    setMarks(withSteps(saved?.marks ?? []))
     setZoom(saved?.zoom ?? 'fit')
     setGrid(saved?.grid ?? true)
     setSnap(saved?.snap ?? false)
@@ -1153,7 +1192,13 @@ export default function AnnotatePage() {
     setSel(null)
     const x = clamp(snapPx(p.x), 0, src.w - MIN_SIDE)
     const y = clamp(snapPx(p.y), 0, src.h - MIN_SIDE)
-    const fresh: Mark = { id: uid(), at: atOf(x, y, 1, 1, src.w, src.h), note: '', off: false }
+    const fresh: Mark = {
+      id: uid(),
+      step: nextStep(marks),
+      at: atOf(x, y, 1, 1, src.w, src.h),
+      note: '',
+      off: false,
+    }
     /* ★ `created: false` ⇒ 这会儿还**没进 `marks`**；拖过阈值才落笔 */
     dragRef.current = {
       mode: 'new',
@@ -1234,6 +1279,8 @@ export default function AnnotatePage() {
     const n = marks.length
     const fresh: Mark = {
       id: uid(),
+      /* 新框取第一个空号（删掉的号会先补上）—— 不是"第几个" */
+      step: nextStep(marks),
       at: { left: 30 + (n % 5) * 4, top: 45 + (n % 5) * 6, width: 40, height: 8 },
       note: '',
       off: false,
@@ -1313,6 +1360,28 @@ export default function AnnotatePage() {
         return next
       }),
     )
+  }
+
+  /**
+   * 改选中框的序号（2026-11-30 作者：「不一定是 1 开头，有可能是 2，有可能是任意的」）。
+   *
+   * 1..99 与"同一份源稿里不重号"是后端 `check` 的硬规矩；这里先拦一道，
+   * 填重了 / 越界就把输入框打回原值（不静默改数，也不让保存时才红）。
+   */
+  const setStep = (id: string, raw: string) => {
+    const text = raw.trim()
+    const v = Number(text)
+    const filled = text !== '' && Number.isFinite(v)
+    const step = filled ? Math.min(99, Math.max(1, Math.round(v))) : 0
+    const dup = step > 0 && marks.some((m) => m.id !== id && m.step === step)
+    if (step === 0 || dup) {
+      toasts.push(step === 0 ? '序号要填 1 到 99。' : `序号 ${step} 已经被别的框用了。`)
+      setStepBump((x) => x + 1)
+      return
+    }
+    if (marks.find((m) => m.id === id)?.step === step) return
+    commit(marks)
+    setMarks(marks.map((m) => (m.id === id ? { ...m, step } : m)))
   }
 
   const onKey = (e: React.KeyboardEvent) => {
@@ -1661,7 +1730,7 @@ export default function AnnotatePage() {
                  */}
                 {showMarks &&
                   src.w > 0 &&
-                  marks.map((m, i) => {
+                  marks.map((m) => {
                     if (m.off) return null
                     const p = pxOf(m, src.w, src.h)
                     const on = m.id === sel
@@ -1680,7 +1749,7 @@ export default function AnnotatePage() {
                         }}
                         onPointerDown={(e) => startDrag(e, m, 'move')}
                       >
-                        <span className={s.badge}>{i + 1}</span>
+                        <span className={s.badge}>{m.step}</span>
                         {/* 手柄只在「编辑」档露出来（看效果/客户视角/全不叠都是"只看"） */}
                         {view === 'edit' &&
                           (['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const).map((edge) => (
@@ -1884,7 +1953,7 @@ export default function AnnotatePage() {
                       }
                     }}
                   >
-                    <span className={s.rowBadge}>{i + 1}</span>
+                    <span className={s.rowBadge}>{m.step}</span>
                     <span className={s.rowName} data-tip={m.note}>
                       {m.note.trim() === '' ? <em className={s.dim}>未命名</em> : m.note}
                     </span>
@@ -1894,7 +1963,7 @@ export default function AnnotatePage() {
                     <button
                       type="button"
                       className={s.iconBtn}
-                      title="上移一位，编号跟着变。"
+                      title="上移一位。"
                       disabled={i === 0}
                       onClick={(e) => {
                         e.stopPropagation()
@@ -1906,7 +1975,7 @@ export default function AnnotatePage() {
                     <button
                       type="button"
                       className={s.iconBtn}
-                      title="下移一位，编号跟着变。"
+                      title="下移一位。"
                       disabled={i === marks.length - 1}
                       onClick={(e) => {
                         e.stopPropagation()
@@ -1949,7 +2018,7 @@ export default function AnnotatePage() {
             ) : (
               <>
                 <div className={s.editHead}>
-                  <span>框 {marks.findIndex((m) => m.id === selMark.id) + 1}</span>
+                  <span>框 {selMark.step}</span>
                   <span className={s.dim}>
                     {round1(selMark.at.left)}, {round1(selMark.at.top)} · {round1(selMark.at.width)} ×{' '}
                     {round1(selMark.at.height)} %
@@ -1976,6 +2045,23 @@ export default function AnnotatePage() {
                     </label>
                   ))}
                 </div>
+                {/* 序号：框上那颗编号，自己填（不必从 1 起，也不必连续） */}
+                <label className={s.noteRow}>
+                  <span className={s.numLbl}>序号</span>
+                  <input
+                    /* 打回原值时 key 变一次 —— 受控会把打字打回去，这里与数字格同一套写法 */
+                    key={`${selMark.id}-step-${stepBump}`}
+                    className={`${c.inp} ${c.tnum} ${s.stepInp}`}
+                    type="number"
+                    min={1}
+                    max={99}
+                    defaultValue={selMark.step}
+                    title="框上那颗编号，1 到 99；同一份源稿里不许重号。"
+                    onKeyDown={onNumKeyDown}
+                    onFocus={onNumFocus}
+                    onBlur={(e) => setStep(selMark.id, e.target.value)}
+                  />
+                </label>
                 <label className={s.noteRow}>
                   <span className={s.numLbl}>备注</span>
                   <input

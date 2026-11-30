@@ -717,6 +717,11 @@
   text-align: left;
 }
 
+/* 序号就两位数字：别跟备注一样铺满一行 */
+.stepInp {
+  flex: 0 0 64px;
+}
+
 .noteRow {
   display: flex;
   gap: 6px;
