@@ -420,7 +420,7 @@ delivery = 'bundled'
 #
 # 「在切片软件里怎么填后处理」那段教程的分页截图（作者自己截的 mac 版）。
 # **一张一页、各自一份标注** —— 它们不是浅 / 深一对，所以**不进组**（每页各拖各的框）。
-# 名字按内容叫，不按截图顺序：高级 / 其他 / 脚本框 / 开发者模式 / 设置菜单。
+# 四页按教程的走法排：高级开关 / 后处理脚本框 / 设置菜单 / 开发者模式。
 #
 # `path` 指成品图（`.rendered.webp`），原图在 `guides/source/<同名>.png` —— 与上面那对
 # 同一条规矩：标注台读原图、保存时把框烧进成品图。
@@ -430,13 +430,6 @@ id = 'guide-bambu-advanced'
 type = 'guide'
 name = '打开高级模式'
 path = 'guides/bambu-advanced.rendered.webp'
-delivery = 'bundled'
-
-[[assets]]
-id = 'guide-bambu-other'
-type = 'guide'
-name = '切到「其他」'
-path = 'guides/bambu-other-tab.rendered.webp'
 delivery = 'bundled'
 
 [[assets]]

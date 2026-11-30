@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "51abb09dc23ea704",
+  "revision": "24a4b9b708f350f0",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -775,13 +775,6 @@
       "type": "guide",
       "name": "打开高级模式",
       "path": "guides/bambu-advanced.rendered.webp",
-      "delivery": "bundled"
-    },
-    {
-      "id": "guide-bambu-other",
-      "type": "guide",
-      "name": "切到「其他」",
-      "path": "guides/bambu-other-tab.rendered.webp",
       "delivery": "bundled"
     },
     {

@@ -37,6 +37,8 @@ import Icon from '../../components/Icon'
 import { useT } from '../../i18n'
 import TutorialModal from '../guide/TutorialModal'
 import { POSTPROC_TUTORIAL, postprocTutorialFigures } from '../guide/postprocTutorial'
+/* 教程那几页图住资产台账（按 id 从 catalog 算 URL）—— 与引导图同一条路 */
+import { useCatalog } from './useCatalog'
 import {
   useEntryPos,
   useOnboardPref,
@@ -65,6 +67,8 @@ export default function GuideEntry({ visible }: { visible: boolean }) {
   const tr = useT()
   const [enabled] = useOnboardPref()
   const [open, setOpen] = useState(false)
+  /* 与首页同一条缓存：切页回来不重新拉一遍目录 */
+  const catalog = useCatalog()
 
   /* 拖过的位置（`null` = 跟着 CSS 的默认位）。外部复位时这个值会变回 null */
   const saved = useEntryPos()
@@ -180,7 +184,7 @@ export default function GuideEntry({ visible }: { visible: boolean }) {
       <TutorialModal
         open={open}
         tutorial={POSTPROC_TUTORIAL}
-        figures={postprocTutorialFigures()}
+        figures={postprocTutorialFigures(catalog.assets)}
         onClose={() => setOpen(false)}
       />
     </>
