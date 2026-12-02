@@ -1,0 +1,269 @@
+/* 加投影（2026-12-02）：左预览、右参数。颜色走工作台 token，但**浅色预览底是纯白**。 */
+
+.wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(240px, 1fr);
+  gap: 20px;
+}
+
+@media (max-width: 720px) {
+  .wrap {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 对照台：上面一条底色切换，下面"原图 / 加投影后"两块并排 */
+.compare {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.previews {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  min-width: 0;
+}
+
+.slot {
+  margin: 0;
+  border-radius: 8px;
+  padding: 16px;
+  border: 1px solid var(--w-line);
+  min-width: 0;
+}
+
+/* 白就是白：作者要的是"明亮模式下的观感"，不是设计 token 里的灰面 */
+.light {
+  background: #ffffff;
+}
+
+.dark {
+  background: #1c1d1f;
+}
+
+/* 预览本身是个按钮（点开看大图），所以要把按钮的默认长相全部抹掉 */
+.canvas {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 180px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+}
+
+.img {
+  max-width: 100%;
+  max-height: 42vh;
+  display: block;
+}
+
+.loading {
+  font-size: var(--w-fs-sm);
+  color: var(--w-t3);
+}
+
+.dark .loading {
+  color: #9aa0a6;
+}
+
+.cap {
+  margin-top: 8px;
+  text-align: center;
+  font-size: var(--w-fs-sm);
+  color: var(--w-t3);
+}
+
+.dark .cap {
+  color: #9aa0a6;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.lead {
+  margin: 0;
+  font-size: var(--w-fs-sm);
+  line-height: 1.7;
+  color: var(--w-t2);
+}
+
+.params {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* 三个分组：形状 / 接触阴影 / 环境光 */
+.groups {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px dashed var(--w-line);
+  padding-top: 10px;
+}
+
+.group:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.groupHead {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.groupTitle {
+  margin: 0;
+  font-size: var(--w-fs-sm);
+  font-weight: 600;
+  color: var(--w-t1);
+}
+
+.groupHint {
+  font-size: 11px;
+  color: var(--w-t3);
+}
+
+.param {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: var(--w-fs-sm);
+}
+
+.paramLabel {
+  color: var(--w-t2);
+  white-space: nowrap;
+}
+
+.inputWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--w-line);
+  border-radius: 8px;
+  padding: 0 8px;
+  height: 28px;
+  background: var(--w-surface);
+}
+
+/* 输入框自己那一圈全部抹掉，边框由 .inputWrap 画 */
+.input {
+  width: 64px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--w-t1);
+  font-size: var(--w-fs-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.unit {
+  font-size: var(--w-fs-sm);
+  color: var(--w-t3);
+  min-width: 12px;
+}
+
+.plateRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: var(--w-fs-sm);
+}
+
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--w-line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.segBtn {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  background: var(--w-surface);
+  color: var(--w-t2);
+  font-size: var(--w-fs-sm);
+  cursor: pointer;
+}
+
+.segBtn + .segBtn {
+  border-left: 1px solid var(--w-line);
+}
+
+.segBtn[data-on='yes'] {
+  background: #2f6bff;
+  color: #fff;
+}
+
+.note {
+  margin: 0;
+  font-size: var(--w-fs-sm);
+  line-height: 1.7;
+  color: var(--w-t3);
+  word-break: break-all;
+}
+
+.note code {
+  font-family: var(--w-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 0.95em;
+}
+
+.dirty {
+  margin-right: auto;
+  font-size: var(--w-fs-sm);
+  color: var(--w-t3);
+}
+
+.btn,
+.btnPrimary {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-size: var(--w-fs-sm);
+  cursor: pointer;
+  border: 1px solid var(--w-line);
+  background: var(--w-surface);
+  color: var(--w-t1);
+}
+
+.btn:hover:not(:disabled) {
+  border-color: var(--w-t3);
+}
+
+.btnPrimary {
+  background: #2f6bff;
+  border-color: #2f6bff;
+  color: #fff;
+}
+
+.btnPrimary:hover:not(:disabled) {
+  background: #1f55d6;
+}
+
+.btn:disabled,
+.btnPrimary:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}

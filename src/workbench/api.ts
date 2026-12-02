@@ -2392,6 +2392,45 @@ export interface VersionAssetRef {
  */
 export type AssetKind = 'image' | 'icon' | 'model' | 'slicerProfile' | 'mkPreset' | 'guide'
 
+/**
+ * **加投影的五个旋钮**（`frame.rs` 的 `FrameParams`）。
+ *
+ * 后端会再夹一次范围 —— 这里给的范围只是"输得进去"，安全边界在后端。
+ */
+export interface FrameParams {
+  /** 左右留白比例，0~0.45 */
+  insetX: number
+  /** 上下留白比例，0~0.45 */
+  insetY: number
+  /** 内容圆角（像素） */
+  radius: number
+  /** 阴影模糊半径（像素） */
+  blur: number
+  /** 阴影向下偏移（像素，可为负） */
+  offsetY: number
+  /** 阴影浓度 0~1（接触阴影那一层） */
+  alpha: number
+  /** 环境光（大而淡的那一层）：模糊半径 */
+  blurAmbient: number
+  /** 环境光：向下偏移 */
+  offsetAmbientY: number
+  /** 环境光：浓度 0~1 */
+  alphaAmbient: number
+}
+
+/** 出厂那套观感（与 `FrameParams::default()` 同一个数） */
+export const FRAME_PARAMS_DEFAULT: FrameParams = {
+  insetX: 0.06,
+  insetY: 0.06,
+  radius: 12,
+  blur: 10,
+  offsetY: 8,
+  alpha: 0.28,
+  blurAmbient: 30,
+  offsetAmbientY: 20,
+  alphaAmbient: 0.126,
+}
+
 /** `assets::AssetView` —— 资产域①层的一条定义（`presets/assets.toml`） */
 export interface AssetView {
   id: string
@@ -2443,6 +2482,12 @@ export interface AssetView {
   groupName: string | null
   /** 它在这个组里演什么（`light` / `dark` / …）。没进组或没写角色 ⇒ null */
   role: string | null
+  /**
+   * **同族的其它版本**（2026-12-02）：加投影 / 标注派生出来的那几张，相对资产根。
+   *
+   * `path` 是**当前选用的那张**；这里只留档，切换只是把两者对调，不动任何文件。
+   */
+  variants: string[]
   /**
    * **校准身份状态**（2026-10-19）。只有模型类、且台账声明了预期或文件里真带标记时才有；
    * 图 / 图标 / 切片器预设一律 `null`。
@@ -3167,6 +3212,25 @@ export const wb = {
 
   setAssetDelivery: (assetId: string, delivery: 'download' | 'bundled') =>
     invoke<AssetList>('wb_set_asset_delivery', { assetId, delivery }),
+
+  /**
+   * **加投影的预览**：后端算出带圆角 / 留白 / 阴影的那张图，回 base64。
+   * 一个盘都不写 —— 与标注台「拍照不存相册」同一档。
+   */
+  framePreview: (assetId: string, params: FrameParams) =>
+    invoke<string>('wb_frame_preview', { assetId, params }),
+
+  /** **任意字节的预览**（调参台用）：`data` 是 base64 原图字节 */
+  framePreviewBytes: (data: string, params: FrameParams) =>
+    invoke<string>('wb_frame_preview_bytes', { data, params }),
+
+  /** **加投影并采用**：写 `<干名>.frame.webp`，旧图进同族，`path` 指向新图 */
+  frameApply: (assetId: string, params: FrameParams) =>
+    invoke<AssetList>('wb_frame_apply', { assetId, params }),
+
+  /** **切换同族里当前选用的那张**：只改台账那一格，文件一个都不动 */
+  setAssetVariant: (assetId: string, rel: string) =>
+    invoke<AssetList>('wb_set_asset_variant', { assetId, rel }),
 
   /**
    * **新建或改写一个分组**（2026-10-16）。走草稿（保存后写入），回一份新清单。

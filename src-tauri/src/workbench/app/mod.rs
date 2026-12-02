@@ -115,6 +115,9 @@ pub mod release_history;
 /// ★ **与交付预设那本分开** —— 两条链不混
 /// **发布对账**（git tag × 回执 × 开发号）—— 只读
 pub mod release_ledger;
+/// **加投影**：把一张图缩进留白、切圆角、垫一层柔和阴影，产出**新图**（画布尺寸不变）。
+/// 与 `render` 同一路子 —— 纯栅格操作，客户端只读图片
+pub mod frame;
 /// **成品图渲染**（2026-10-16，方案 A）：把标注**烧进图片**，产出交付给客户端的
 /// `<图干>.rendered.webp`（无损 webp，纯 Rust 编码）—— 客户端 `<img>` 直接显示，
 /// 不再"读原图 + 前端现画框"。原图与源稿照旧留存（像 PSD）可再编辑
@@ -941,6 +944,8 @@ const COMMAND_LABELS: &[(&str, &str)] = &[
     ("wb_remove_asset", "删除资产"),
     ("wb_rename_assets", "资产改名"),
     ("wb_set_asset_delivery", "改资产交付档"),
+    ("wb_frame_apply", "加投影并采用"),
+    ("wb_set_asset_variant", "切换资产变体"),
     ("wb_set_calibration_identity", "改校准身份"),
     ("wb_set_group", "改资产分组"),
     ("wb_remove_group", "删除资产分组"),

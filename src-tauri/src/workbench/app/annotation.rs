@@ -169,14 +169,13 @@ fn source_image_rel_of(asset_rel: &str, doc: Option<&AnnoDoc>) -> String {
             .file_name()
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let stripped = base
-            .strip_suffix(super::render::RENDER_EXT)
-            .unwrap_or(&base)
-            .to_owned();
-        std::path::Path::new(&stripped)
+        /* 去扩展名 → 抹派生后缀（`.rendered` / `.frame`）—— 与台账 `anno_stem_of`
+           用同一个函数，两边算出来的干名必须一样，否则源稿会去找另一个名字 */
+        let stem = std::path::Path::new(&base)
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        crate::presetdata::assets::base_stem(&stem).to_owned()
     };
     let is_rendered = |rel: &str| rel.ends_with(super::render::RENDER_EXT);
     let want = stem_of(asset_rel);
@@ -456,7 +455,7 @@ pub struct RenderedShot {
 }
 
 /// 极简 base64（只给预览回传用；不引依赖）
-fn b64(data: &[u8]) -> String {
+pub(super) fn b64(data: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {

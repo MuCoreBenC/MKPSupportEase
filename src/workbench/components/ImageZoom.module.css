@@ -47,3 +47,15 @@
   padding: 3px 10px;
   pointer-events: none;
 }
+
+/*
+ * 衬底（2026-12-02）：加投影的放大要看得见"白底 / 深底"下的观感。
+ * 只改图自己那一块的底色，缩放与平移逻辑一概不碰。
+ */
+.plateLight {
+  background: #ffffff;
+}
+
+.plateDark {
+  background: #1c1d1f;
+}

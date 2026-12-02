@@ -1,0 +1,360 @@
+/* 调参台（2026-12-02）：两张图并排 + 右侧参数与预设。颜色走工作台 token。 */
+
+.wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(260px, 1fr);
+  gap: 20px;
+}
+
+@media (max-width: 920px) {
+  .wrap {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.previews {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  min-width: 0;
+}
+
+.slot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  border: 1px solid var(--w-line);
+  border-radius: 8px;
+  padding: 12px;
+  /* 槽本身走普通面板底色；只有看图那块是中灰（阴影在两端都会失真） */
+  background: var(--w-surface);
+}
+
+.slotHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* 选图按钮：显示当前选中那张的名字，点开是缩略图网格 */
+.pickBtn {
+  max-width: 60%;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--w-line);
+  border-radius: 8px;
+  background: var(--w-surface);
+  color: var(--w-t1);
+  font-size: var(--w-fs-sm);
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pickBtn:hover,
+.pickBtn[data-on='yes'] {
+  border-color: #2f6bff;
+  color: #2f6bff;
+}
+
+/* 缩略图网格：挑图时看得到长什么样 */
+.picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--w-line);
+  border-radius: 8px;
+  padding: 8px;
+  background: var(--w-panel, var(--w-surface));
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.thumb {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--w-line);
+  border-radius: 6px;
+  background: var(--w-surface);
+  cursor: pointer;
+  min-width: 0;
+}
+
+.thumb img {
+  width: 100%;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 4px;
+  background: #f2f3f5;
+  display: block;
+}
+
+.thumb[data-on='yes'] {
+  border-color: #2f6bff;
+  box-shadow: 0 0 0 1px #2f6bff inset;
+}
+
+.thumbName {
+  font-size: 11px;
+  color: var(--w-t2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 看图那块：中灰底，阴影在纯白与纯黑上都会失真；本身是个按钮（点开看大图） */
+.canvas {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 200px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: #f2f3f5;
+  border-radius: 6px;
+  cursor: zoom-in;
+}
+
+/* 渲染中的细进度条：后端已挪出主线程，这条只是"它在动" */
+.progress {
+  position: relative;
+  height: 2px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--w-line);
+}
+
+.progress span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 35%;
+  background: #2f6bff;
+  border-radius: 2px;
+  animation: slide 0.9s ease-in-out infinite;
+}
+
+@keyframes slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(320%);
+  }
+}
+
+.presetHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dirtyState {
+  font-size: 11px;
+  color: var(--w-t3);
+}
+
+.dirtyState[data-saved='yes'] {
+  color: #1f9d55;
+}
+
+.slotTitle {
+  margin: 0;
+  font-size: var(--w-fs-sm);
+  color: var(--w-t2);
+  font-weight: 500;
+}
+
+.srcRow {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.select {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  border: 1px solid var(--w-line);
+  border-radius: 8px;
+  background: var(--w-surface);
+  color: var(--w-t1);
+  font-size: var(--w-fs-sm);
+  padding: 0 6px;
+}
+
+.fileBtn {
+  flex: 0 0 auto;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 10px;
+  border: 1px solid var(--w-line);
+  border-radius: 8px;
+  background: var(--w-surface);
+  color: var(--w-t1);
+  font-size: var(--w-fs-sm);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.fileBtn:hover {
+  border-color: var(--w-t3);
+}
+
+/* 原生 file input 藏在按钮里 */
+.fileInput {
+  display: none;
+}
+
+.img {
+  max-width: 100%;
+  max-height: 46vh;
+  display: block;
+}
+
+.hint {
+  font-size: var(--w-fs-sm);
+  color: var(--w-t3);
+  margin: 0;
+}
+
+.filename {
+  font-size: var(--w-fs-sm);
+  color: var(--w-t3);
+  word-break: break-all;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.presets {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-top: 1px dashed var(--w-line);
+  padding-top: 12px;
+}
+
+.saveRow {
+  display: flex;
+  gap: 8px;
+}
+
+.nameInput {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  border: 1px solid var(--w-line);
+  border-radius: 8px;
+  background: var(--w-surface);
+  color: var(--w-t1);
+  font-size: var(--w-fs-sm);
+  padding: 0 8px;
+  outline: none;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 180px;
+  overflow: auto;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.itemName {
+  flex: 1 1 auto;
+  text-align: left;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--w-line);
+  border-radius: 6px;
+  background: var(--w-surface);
+  color: var(--w-t1);
+  font-size: var(--w-fs-sm);
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.itemName:hover {
+  border-color: var(--w-t3);
+}
+
+.itemDel {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 26px;
+  border: 1px solid var(--w-line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--w-t3);
+  cursor: pointer;
+  line-height: 1;
+}
+
+.itemDel:hover {
+  color: #d93a3a;
+  border-color: #d93a3a;
+}
+
+.groupTitle {
+  margin: 0;
+  font-size: var(--w-fs-sm);
+  color: var(--w-t2);
+  font-weight: 500;
+}
+
+.btn,
+.btnPrimary {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-size: var(--w-fs-sm);
+  cursor: pointer;
+  border: 1px solid var(--w-line);
+  background: var(--w-surface);
+  color: var(--w-t1);
+}
+
+.btn:disabled,
+.btnPrimary:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.btnPrimary {
+  background: #2f6bff;
+  border-color: #2f6bff;
+  color: #fff;
+}
+
+.btnPrimary:hover {
+  background: #1f55d6;
+}

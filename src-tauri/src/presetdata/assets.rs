@@ -173,6 +173,14 @@ pub struct Asset {
     /// `postprocess::calibration_asset::validate_identity`）。
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub calibration: String,
+    /// **这一族里的其它文件**（2026-12-02）：加投影 / 标注 会让同一张图派生出好几个
+    /// 版本（原图、圆角版、标注版、标注+圆角版）。`path` 是**当前选用的那一张**，
+    /// 其余同族成员按相对资产根的路径记在这里 —— 只留档与可切换，不进交付。
+    ///
+    /// 切换变体 = 把 `path` 与这里对应的一项**对调**，一个文件都不搬、不覆盖，
+    /// 所以随时能切回去。旧台账没有这一格 ⇒ 反序列化成空，序列化时也不写出来。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variants: Vec<String>,
 }
 
 /// [`Asset::delivery`] —— 这份资产**怎么到客户端手里**
@@ -225,6 +233,36 @@ pub struct Group {
     /// 先建组、再往里拉图是正常的整理顺序（空组没有目录，也就不独占任何源稿）
     #[serde(default)]
     pub members: Vec<GroupMember>,
+}
+
+/// **抹掉派生后缀**：成品图 `.rendered`、加投影 `.frame` / `.frame.N`。
+///
+/// 变体必须与源图**共用同一个干名**：标注台是按干名去找 `source/<干名>.png` 与
+/// `<干名>.anno.json` 的 —— 干名一变，它就找不到原图（画布全黑），标注也会另起一份，
+/// 于是"加了投影之后标注台就不对了"。
+pub fn base_stem(stem: &str) -> &str {
+    let mut s = stem;
+    loop {
+        let next = if let Some(r) = s.strip_suffix(".frame") {
+            Some(r)
+        } else if let Some(r) = s.strip_suffix(".rendered") {
+            Some(r)
+        } else if let Some((head, tail)) = s.rsplit_once(".frame.") {
+            /* `.frame.2` 这种重名派生的也抹掉 */
+            if !tail.is_empty() && tail.bytes().all(|b| b.is_ascii_digit()) {
+                Some(head)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        match next {
+            Some(r) => s = r,
+            None => break,
+        }
+    }
+    s
 }
 
 /// 旧口径的"一对图"共同干名：`open-with-light` / `open-with-dark` ⇒ `open-with`。
@@ -435,6 +473,7 @@ impl Assets {
     /// ② 留着是为了"给一张图单独标一下"这种小事不用先建组 —— 代价是那份源稿的落点
     /// 仍受文件名影响（改名会让它挪窝）。真在意稳定的话，给它建个组。
     pub fn anno_stem_of(&self, asset_id: &str) -> Option<String> {
+        // 干名要抹掉派生后缀（`.rendered` / `.frame`）—— 见 [`base_stem`]
         if let Some(g) = self.group_of(asset_id) {
             return Some(g.id.clone());
         }
@@ -442,7 +481,7 @@ impl Assets {
         let stem = Path::new(a.path.trim())
             .file_stem()
             .and_then(|s| s.to_str())?;
-        Some(pair_stem(stem).to_owned())
+        Some(pair_stem(base_stem(stem)).to_owned())
     }
 
     /// 一个条目的**真实路径**：载荷根 + `path`，走 [`resolve_in`] 的三道闸。
@@ -691,6 +730,59 @@ impl Assets {
     ///
     /// **`mkPreset` 不许设成 bundled**：它的文件是生成产物、落点在交付根
     /// `mkp/presets/`，没有「随包复制」这条路径（构建期复制脚本只搬有 `path` 的）
+    /// 把某个资产的 `path` 换成新图，旧图推进 `variants`（加投影 / 标注派生的那一步）。
+    ///
+    /// **只改台账，不搬文件** —— 新图由调用方先写好。旧图留在原地、记进 `variants`，
+    /// 于是"切回去"永远有效。
+    pub fn adopt_path(&mut self, id: &str, new_rel: &str) -> Result<(), AppError> {
+        let want = id.trim().to_lowercase();
+        let asset = self
+            .items
+            .iter_mut()
+            .find(|a| a.id.to_lowercase() == want)
+            .ok_or_else(|| {
+                AppError::not_found(messages::text("ui.presetdata.assets.176", &[("id", id)]))
+            })?;
+        let new_rel = new_rel.trim();
+        if new_rel.is_empty() {
+            return Err(AppError::invalid_argument("新图的相对路径不能为空"));
+        }
+        let old = asset.path.trim().to_string();
+        if old == new_rel {
+            return Ok(());
+        }
+        if !old.is_empty() {
+            asset.variants.retain(|v| v != &old && v != new_rel);
+            asset.variants.insert(0, old);
+        }
+        asset.path = new_rel.to_string();
+        Ok(())
+    }
+
+    /// 把一个同族文件切成「当前选用」：与 `path` 对调，文件一个都不动。
+    pub fn switch_variant(&mut self, id: &str, rel: &str) -> Result<(), AppError> {
+        let want = id.trim().to_lowercase();
+        let asset = self
+            .items
+            .iter_mut()
+            .find(|a| a.id.to_lowercase() == want)
+            .ok_or_else(|| {
+                AppError::not_found(messages::text("ui.presetdata.assets.176", &[("id", id)]))
+            })?;
+        let target = rel.trim().to_string();
+        let idx = asset
+            .variants
+            .iter()
+            .position(|v| v == &target)
+            .ok_or_else(|| {
+                AppError::invalid_argument(format!("这条资产的同族里没有这个文件：{target}"))
+            })?;
+        let current = asset.path.clone();
+        asset.variants[idx] = current;
+        asset.path = target;
+        Ok(())
+    }
+
     pub fn set_delivery(
         &mut self,
         id: &str,
@@ -1230,6 +1322,17 @@ impl Assets {
 mod tests {
     use super::*;
 
+    /// 派生后缀一律折回同一个干名 —— 标注台按干名找 `source/<干名>.png`，
+    /// 干名一变它就找不到原图（画布全黑），标注也会另起一份。
+    #[test]
+    fn derived_suffixes_fold_to_the_same_stem() {
+        assert_eq!(super::base_stem("bambu-menu"), "bambu-menu");
+        assert_eq!(super::base_stem("bambu-menu.rendered"), "bambu-menu");
+        assert_eq!(super::base_stem("bambu-menu.rendered.frame"), "bambu-menu");
+        assert_eq!(super::base_stem("bambu-menu.rendered.frame.2"), "bambu-menu");
+        assert_eq!(super::base_stem("open-with-light.rendered"), "open-with-light");
+    }
+
     /// 写一份探针定义。**走仓库那条唯一写盘出口** —— 连测试也不破例，
     /// `clippy.toml` 的 `disallowed-methods` 对本 crate 全量生效
     fn put(dir: &Path, text: impl AsRef<[u8]>) {
@@ -1384,6 +1487,7 @@ mod tests {
             profile: None,
             delivery: Delivery::Download,
             calibration: String::new(),
+            variants: Vec::new(),
         })
         .expect("加一条");
         let after = a.to_toml();
@@ -1406,6 +1510,7 @@ mod tests {
             profile: None,
             delivery: Delivery::Bundled,
             calibration: String::new(),
+            variants: Vec::new(),
         })
         .expect_err("同 id 再插一条必须被拦");
 
@@ -1422,6 +1527,7 @@ mod tests {
             profile: None,
             delivery: Delivery::Download,
             calibration: String::new(),
+            variants: Vec::new(),
         })
         .expect_err("越界 path 必须被拦");
         assert_eq!(a.items().len(), 2, "被拦下的两条都不该进内存");

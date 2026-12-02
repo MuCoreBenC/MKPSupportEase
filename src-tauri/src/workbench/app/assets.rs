@@ -105,6 +105,9 @@ pub struct AssetView {
     pub group_name: Option<String>,
     /// 它在这个组里演什么（`light` / `dark` / …）。没进组或没写角色 ⇒ `null`
     pub role: Option<String>,
+    /// **同族的其它版本**（2026-12-02）：加投影 / 标注派生出来的那几张，
+    /// 相对资产根。`path` 是当前选用的那张；切换只是对调，不动文件。
+    pub variants: Vec<String>,
     /// **校准身份状态**（2026-10-19）。只有 `type = 'model'` 且有 `calibration` 预期、
     /// 或文件里确实带标记时才有；其余资产（图 / 图标 / 切片器预设…）恒 `null`。
     ///
@@ -532,6 +535,7 @@ fn list_of(
                     })
                     .map(|m| m.role.clone())
                     .filter(|r| !r.trim().is_empty()),
+                variants: a.variants.clone(),
                 calibration: calibration_status_of(presets, a),
             }
         })
@@ -827,6 +831,135 @@ pub fn wb_set_asset_delivery(asset_id: String, delivery: String) -> Result<Asset
             |_| vec!["assets.toml".to_owned()],
             |ctx| {
                 ctx.presets.set_asset_delivery(&asset_id, &delivery)?;
+                list_now(ctx)
+            },
+        )
+    })
+}
+
+/// **加投影的预览**：算出带圆角 / 留白 / 阴影的那张图，只回字节，一个盘都不写。
+///
+/// 与 `wb_anno_render`（"拍照不存相册"）同一档：前端拿去做 `blob:` 预览，
+/// 确认了再走 [`wb_frame_apply`]。
+#[tauri::command(async)]
+pub fn wb_frame_preview(
+    asset_id: String,
+    params: super::frame::FrameParams,
+) -> Result<String, AppError> {
+    traced("wb_frame_preview", |_| {
+        with_ctx(|ctx| {
+            let root = ctx
+                .presets
+                .assets
+                .asset_root()
+                .ok_or_else(|| AppError::io("这一侧没有资产载荷根，读不到图"))?
+                .to_path_buf();
+            let rel = {
+                let asset = ctx.presets.assets.get(&asset_id).ok_or_else(|| {
+                    AppError::not_found(format!("台账里没有这条资产：{asset_id}"))
+                })?;
+                asset.path.trim().to_string()
+            };
+            if rel.is_empty() {
+                return Err(AppError::invalid_argument("这条资产没有文件，加不了投影"));
+            }
+            let src = std::fs::read(root.join(&rel))
+                .map_err(|e| AppError::io("原图读不到").with_detail(e.to_string()))?;
+            let img = image::load_from_memory(&src)
+                .map_err(|e| {
+                    AppError::invalid_argument("原图解不出来（只认 PNG / WebP 这类）")
+                        .with_detail(e.to_string())
+                })?
+                .to_rgba8();
+            let bytes =
+                super::frame::encode_webp(&super::frame::frame_image_with(&img, &params))?;
+            Ok(crate::workbench::app::annotation::b64(&bytes))
+        })
+    })
+}
+
+/// **加投影预览（任意字节）**：调参台用 —— 图不必是台账里的资产，
+/// 可以是从本地挑的一张。`data` 是 base64 的原图字节。
+#[tauri::command(async)]
+pub fn wb_frame_preview_bytes(
+    data: String,
+    params: super::frame::FrameParams,
+) -> Result<String, AppError> {
+    traced("wb_frame_preview_bytes", |_| {
+        let raw = super::frame::b64_decode(&data)?;
+        let img = image::load_from_memory(&raw)
+            .map_err(|e| {
+                AppError::invalid_argument("这个文件解不出图（只认 PNG / JPEG / WebP）")
+                    .with_detail(e.to_string())
+            })?
+            .to_rgba8();
+        let bytes = super::frame::encode_webp(&super::frame::frame_image_with(&img, &params))?;
+        Ok(crate::workbench::app::annotation::b64(&bytes))
+    })
+}
+
+/// **加投影并采用**：写 `<干名>.frame.webp`，把旧 `path` 推进同族，`path` 指向新图。
+///
+/// 原图一个字节都不动；切换回原图只是把台账那一格对调（[`wb_set_asset_variant`]）。
+#[tauri::command(async)]
+pub fn wb_frame_apply(
+    asset_id: String,
+    params: super::frame::FrameParams,
+) -> Result<AssetList, AppError> {
+    traced("wb_frame_apply", |_| {
+        with_struct_ctx(
+            "frame",
+            |_| vec!["assets.toml".to_owned()],
+            |ctx| {
+                let root = ctx
+                    .presets
+                    .assets
+                    .asset_root()
+                    .ok_or_else(|| AppError::io("这一侧没有资产载荷根，写不了图"))?
+                    .to_path_buf();
+                let rel = {
+                    let asset = ctx.presets.assets.get(&asset_id).ok_or_else(|| {
+                        AppError::not_found(format!("台账里没有这条资产：{asset_id}"))
+                    })?;
+                    asset.path.trim().to_string()
+                };
+                if rel.is_empty() {
+                    return Err(AppError::invalid_argument("这条资产没有文件，加不了投影"));
+                }
+                let src = std::fs::read(root.join(&rel))
+                    .map_err(|e| AppError::io("原图读不到").with_detail(e.to_string()))?;
+                let img = image::load_from_memory(&src)
+                    .map_err(|e| {
+                        AppError::invalid_argument("原图解不出来（只认 PNG / WebP 这类）")
+                            .with_detail(e.to_string())
+                    })?
+                    .to_rgba8();
+                let bytes =
+                    super::frame::encode_webp(&super::frame::frame_image_with(&img, &params))?;
+                let new_rel = super::frame::frame_rel_path(&rel);
+                let dst = root.join(&new_rel);
+                if let Some(dir) = dst.parent() {
+                    std::fs::create_dir_all(dir)
+                        .map_err(|e| AppError::io("新建目录失败").with_detail(e.to_string()))?;
+                }
+                std::fs::write(&dst, &bytes)
+                    .map_err(|e| AppError::io("新图写不进去").with_detail(e.to_string()))?;
+                ctx.presets.adopt_asset_path(&asset_id, &new_rel)?;
+                list_now(ctx)
+            },
+        )
+    })
+}
+
+/// **切换同族里当前选用的那张**：只把 `path` 与同族里的对应项对调，文件一个都不动。
+#[tauri::command]
+pub fn wb_set_asset_variant(asset_id: String, rel: String) -> Result<AssetList, AppError> {
+    traced("wb_set_asset_variant", |_| {
+        with_struct_ctx(
+            "variant",
+            |_| vec!["assets.toml".to_owned()],
+            |ctx| {
+                ctx.presets.switch_asset_variant(&asset_id, &rel)?;
                 list_now(ctx)
             },
         )

@@ -1470,6 +1470,7 @@ mod tests {
                 profile: None,
                 delivery,
                 calibration: String::new(),
+                variants: Vec::new(),
             }
         }
 

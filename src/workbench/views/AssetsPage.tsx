@@ -35,6 +35,7 @@ import { useScope } from '../scopeState'
 import type { AssetInspectView, AssetList, AssetRenameInput, AssetView, Words } from '../api'
 import { assetsBus } from '../assetsBus'
 import AssetRenameModal from './AssetRenameModal'
+import FrameModal from './FrameModal'
 import { KIND_LABEL } from './assetKindLabel'
 import GroupManagerModal from './GroupManagerModal'
 import ImageZoom from '../components/ImageZoom'
@@ -194,6 +195,21 @@ export default function AssetsPage({
    * 空数组 = 批量那一档，进去自己勾。落下去是一笔结构编辑（一条撤销，保存才落盘）。
    */
   const [rename, setRename] = useState<{ ids: string[]; single: boolean } | null>(null)
+  /* 加投影：开着时是"当前要处理的那一条"（null = 关着） */
+  const [frameOf, setFrameOf] = useState<AssetView | null>(null)
+
+  /** 切换同族里当前选用的那张（只改台账那一格，文件一个都不动） */
+  const switchVariant = useCallback(
+    async (id: string, rel: string) => {
+      try {
+        setList(await wb.setAssetVariant(id, rel))
+        toasts.push(`已切换到 ${rel}`)
+      } catch (e) {
+        toasts.push(isAppError(e) ? e.message : String(e))
+      }
+    },
+    [],
+  )
   const [pageErr, setPageErr] = useState<string | null>(null)
   /** 点开看大的那条（2026-10-16）：`null` = 没开。只看图，不动数据 */
   const [zoom, setZoom] = useState<AssetView | null>(null)
@@ -721,6 +737,17 @@ export default function AssetsPage({
                   去标注台
                 </button>
               )}
+              {/* 加投影：只给图片类、且文件在的那条（没文件就没有像素可处理） */}
+              {cur.present && /\.(png|jpe?g|webp|gif|svg)$/i.test(cur.path) && (
+                <button
+                  type="button"
+                  className={`${s.btn} ${s.btnSm}`}
+                  onClick={() => setFrameOf(cur)}
+                  data-tip="缩进留白 + 圆角 + 柔和阴影，产出新图；原图不动。"
+                >
+                  加投影…
+                </button>
+              )}
               {/*
                * 「在访达中显示」（第四刀）：**前端只传资产 id**，路径由后端算
                * （参照客户端 `reveal_in_folder` 的纪律：只读、只开窗口、不碰状态）。
@@ -797,6 +824,34 @@ export default function AssetsPage({
                 <span className={`${s.kvVal} ${s.mono}`}>
                   {cur.path || <span className={s.kvDim}>（生成产物，看下面「产物路径」）</span>}
                 </span>
+                {/*
+                 * 同族（2026-12-02）：加投影 / 标注派生出来的那几张都留着。
+                 * 当前选用那张写「当前」，点别的就切过去 —— 只改台账，不搬文件。
+                 */}
+                {cur.variants.length > 0 && (
+                  <>
+                    <span className={s.kvKey}>同族</span>
+                    <span className={s.kvVal}>
+                      {[cur.path, ...cur.variants].map((rel) =>
+                        rel === cur.path ? (
+                          <span key={rel} className={s.mono}>
+                            {rel}（当前）
+                          </span>
+                        ) : (
+                          <button
+                            key={rel}
+                            type="button"
+                            className={`${s.btn} ${s.btnSm} ${s.mono}`}
+                            onClick={() => void switchVariant(cur.id, rel)}
+                            data-tip="切到这一张（只改台账指向，文件都在）"
+                          >
+                            {rel}
+                          </button>
+                        ),
+                      )}
+                    </span>
+                  </>
+                )}
                 <span className={s.kvKey}>适用机型</span>
                 <span className={s.kvVal}>
                   {cur.machineId ? (
@@ -1173,6 +1228,22 @@ export default function AssetsPage({
 
       {/* **改名**（2026-11-19）：单条 = 一个输入框；批量 = 这一屏筛出来的那批里勾选 +
           查找替换。判据（层高被改掉 / 重名 / 只差大小写 / MKP 预设）全在后端预览里 */}
+      <FrameModal
+        open={frameOf !== null}
+        asset={frameOf}
+        onClose={() => setFrameOf(null)}
+        onApplied={() => {
+          void load()
+          toasts.push('已生成新图片并切换')
+        }}
+        onError={(t) => toasts.push(t)}
+        assets={list.assets}
+        onRevert={(rel) => {
+          if (frameOf !== null) void switchVariant(frameOf.id, rel)
+          setFrameOf(null)
+        }}
+      />
+
       <AssetRenameModal
         open={rename !== null}
         assets={list.assets}

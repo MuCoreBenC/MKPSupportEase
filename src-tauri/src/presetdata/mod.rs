@@ -1163,6 +1163,7 @@ impl Presets {
                 profile: None,
                 delivery: Default::default(),
                 calibration: String::new(),
+                variants: Vec::new(),
             })?;
             Some(new_asset_id)
         };
@@ -1288,6 +1289,20 @@ impl Presets {
 
     /// 改一条资产的**交付档位**（`download` ↔ `bundled`），落盘。
     /// 守卫在 [`Assets::set_delivery`]（mkPreset 不许随包）
+    /// 把某条资产的 `path` 换成新图（旧图进同族），并落盘台账。
+    pub fn adopt_asset_path(&mut self, id: &str, new_rel: &str) -> Result<(), AppError> {
+        self.assets.adopt_path(id, new_rel)?;
+        self.assets.write()?;
+        Ok(())
+    }
+
+    /// 切换同族里"当前选用"的那张，并落盘台账。
+    pub fn switch_asset_variant(&mut self, id: &str, rel: &str) -> Result<(), AppError> {
+        self.assets.switch_variant(id, rel)?;
+        self.assets.write()?;
+        Ok(())
+    }
+
     pub fn set_asset_delivery(&mut self, id: &str, delivery: &str) -> Result<(), AppError> {
         let d = match delivery.trim() {
             "download" => crate::presetdata::assets::Delivery::Download,
@@ -1918,6 +1933,7 @@ mod tests {
                 profile: None,
                 delivery: Default::default(),
                 calibration: String::new(),
+                variants: Vec::new(),
             })
             .expect("mkPreset 登记");
         p.bundles

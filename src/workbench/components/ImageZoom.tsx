@@ -37,12 +37,19 @@ interface Props {
   alt: string
   /** 关闭 */
   onClose: () => void
+  /**
+   * 图底下衬一块什么（2026-12-02）。缺省 `none` = 现在的样子（只有遮罩）。
+   *
+   * 给"加投影"的放大用：阴影是烧进像素的，白底 / 深底 / 无底三种观感不一样，
+   * 得在放大的时候也能换着看。
+   */
+  plate?: 'none' | 'light' | 'dark'
 }
 
 const MIN = 0.5
 const MAX = 8
 
-export default function ImageZoom({ open, src, alt, onClose }: Props) {
+export default function ImageZoom({ open, src, alt, onClose, plate = 'none' }: Props) {
   const [k, setK] = useState(1)
   /* 平移（以指针为不动点缩放时产生）；只写内联 transform，不进 React 状态之外的地方 */
   const [off, setOff] = useState({ x: 0, y: 0 })
@@ -143,7 +150,7 @@ export default function ImageZoom({ open, src, alt, onClose }: Props) {
         schedule()
       }}>
         <img
-          className={s.img}
+          className={`${s.img} ${plate === 'none' ? '' : plate === 'light' ? s.plateLight : s.plateDark}`}
           ref={imgRef}
           src={src}
           alt={alt}
