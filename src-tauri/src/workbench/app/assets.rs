@@ -871,8 +871,7 @@ pub fn wb_frame_preview(
                         .with_detail(e.to_string())
                 })?
                 .to_rgba8();
-            let bytes =
-                super::frame::encode_webp(&super::frame::frame_image_with(&img, &params))?;
+            let bytes = super::frame::encode_webp(&super::frame::frame_image_with(&img, &params))?;
             Ok(crate::workbench::app::annotation::b64(&bytes))
         })
     })
@@ -942,7 +941,7 @@ pub fn wb_frame_apply(
                     std::fs::create_dir_all(dir)
                         .map_err(|e| AppError::io("新建目录失败").with_detail(e.to_string()))?;
                 }
-                std::fs::write(&dst, &bytes)
+                crate::fsx::atomic::atomic_write(&dst, &bytes)
                     .map_err(|e| AppError::io("新图写不进去").with_detail(e.to_string()))?;
                 ctx.presets.adopt_asset_path(&asset_id, &new_rel)?;
                 list_now(ctx)

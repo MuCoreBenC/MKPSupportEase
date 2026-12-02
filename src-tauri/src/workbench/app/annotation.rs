@@ -170,7 +170,7 @@ fn source_image_rel_of(asset_rel: &str, doc: Option<&AnnoDoc>) -> String {
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_default();
         /* 去扩展名 → 抹派生后缀（`.rendered` / `.frame`）—— 与台账 `anno_stem_of`
-           用同一个函数，两边算出来的干名必须一样，否则源稿会去找另一个名字 */
+        用同一个函数，两边算出来的干名必须一样，否则源稿会去找另一个名字 */
         let stem = std::path::Path::new(&base)
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())

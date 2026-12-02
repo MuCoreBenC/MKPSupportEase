@@ -60,8 +60,8 @@ impl Default for FrameParams {
     fn default() -> Self {
         Self {
             /* 圆角 12px、阴影 8px/α28%：对着 macOS 窗口截图的常见近似值
-               （Big Sur 窗口圆角 10~12px；阴影约 0 8px 30px rgba(0,0,0,.3)。
-               第二层"环境光"由这里按倍数推出来，见 `frame_image_with`） */
+            （Big Sur 窗口圆角 10~12px；阴影约 0 8px 30px rgba(0,0,0,.3)。
+            第二层"环境光"由这里按倍数推出来，见 `frame_image_with`） */
             inset_x: 0.06,
             inset_y: 0.06,
             radius: 12.0,
@@ -69,8 +69,8 @@ impl Default for FrameParams {
             offset_y: 8,
             alpha: 0.28,
             /* 环境光默认是接触阴影的 ×3 / ×2.5 / ×0.45 —— 两层叠起来接近
-               macOS 窗口截图那圈「0 8px 30px rgba(0,0,0,.3)」的层次。
-               三个数都能单独改（`frame_image_with` 直接用它们）。 */
+            macOS 窗口截图那圈「0 8px 30px rgba(0,0,0,.3)」的层次。
+            三个数都能单独改（`frame_image_with` 直接用它们）。 */
             blur_ambient: 30,
             offset_ambient_y: 20,
             alpha_ambient: 0.126,
@@ -154,8 +154,16 @@ pub fn frame_image_with(src: &RgbaImage, params: &FrameParams) -> RgbaImage {
         alpha: p.alpha_ambient,
         ..p
     };
-    let hard = shadow_layer(w, h, &mask, cw, ch, ix, iy, &p);
-    let soft = shadow_layer(w, h, &mask, cw, ch, ix, iy, &ambient);
+    let at = Placement {
+        w,
+        h,
+        cw,
+        ch,
+        ix,
+        iy,
+    };
+    let hard = shadow_layer(&mask, &at, &p);
+    let soft = shadow_layer(&mask, &at, &ambient);
 
     /* 合成：先环境光、再接触阴影、最后内容，逐像素 src-over */
     for y in 0..h {
@@ -307,16 +315,18 @@ fn rounded_mask(w: u32, h: u32, radius: f64) -> Vec<u8> {
 }
 
 /// 把内容蒙版铺到整张画布上（下移 [`OFFSET_Y`]），模糊后乘上浓度。
-fn shadow_layer(
+/// 内容在画布上的位置与尺寸（`shadow_layer` 需要的那几个数）
+struct Placement {
     w: u32,
     h: u32,
-    mask: &[u8],
     cw: u32,
     ch: u32,
     ix: i64,
     iy: i64,
-    p: &FrameParams,
-) -> Vec<u8> {
+}
+
+fn shadow_layer(mask: &[u8], at: &Placement, p: &FrameParams) -> Vec<u8> {
+    let (w, h, cw, ch, ix, iy) = (at.w, at.h, at.cw, at.ch, at.ix, at.iy);
     let mut buf = vec![0u8; (w * h) as usize];
     for y in 0..ch {
         for x in 0..cw {
@@ -362,7 +372,7 @@ fn box_blur(buf: &mut [u8], w: u32, h: u32, r: i32) {
                 sum += buf[row + sx as usize] as u32;
                 n += 1;
             }
-            tmp[row + x as usize] = if n == 0 { 0 } else { (sum / n) as u8 };
+            tmp[row + x as usize] = sum.checked_div(n).unwrap_or(0) as u8;
         }
     }
     /* 纵 */
@@ -375,10 +385,10 @@ fn box_blur(buf: &mut [u8], w: u32, h: u32, r: i32) {
                 if sy < 0 || sy >= hi {
                     continue;
                 }
-                sum += tmp[(sy * wi + x as i32) as usize] as u32;
+                sum += tmp[(sy * wi + x) as usize] as u32;
                 n += 1;
             }
-            buf[(y * wi + x as i32) as usize] = if n == 0 { 0 } else { (sum / n) as u8 };
+            buf[(y * wi + x) as usize] = sum.checked_div(n).unwrap_or(0) as u8;
         }
     }
 }
@@ -406,7 +416,11 @@ mod tests {
         for (x, y) in [(0, 0), (199, 0), (0, 299), (199, 299)] {
             let p = out.get_pixel(x, y);
             /* 环境光会糊到角上，所以判据是"很淡"而不是"必须为 0" */
-            assert!(p[3] < 40, "角上不该有不透明的东西：({x},{y}) alpha={}", p[3]);
+            assert!(
+                p[3] < 40,
+                "角上不该有不透明的东西：({x},{y}) alpha={}",
+                p[3]
+            );
             if p[3] > 0 {
                 assert!(
                     p[0] < 24 && p[1] < 24 && p[2] < 24,

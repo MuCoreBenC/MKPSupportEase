@@ -1329,8 +1329,14 @@ mod tests {
         assert_eq!(super::base_stem("bambu-menu"), "bambu-menu");
         assert_eq!(super::base_stem("bambu-menu.rendered"), "bambu-menu");
         assert_eq!(super::base_stem("bambu-menu.rendered.frame"), "bambu-menu");
-        assert_eq!(super::base_stem("bambu-menu.rendered.frame.2"), "bambu-menu");
-        assert_eq!(super::base_stem("open-with-light.rendered"), "open-with-light");
+        assert_eq!(
+            super::base_stem("bambu-menu.rendered.frame.2"),
+            "bambu-menu"
+        );
+        assert_eq!(
+            super::base_stem("open-with-light.rendered"),
+            "open-with-light"
+        );
     }
 
     /// 写一份探针定义。**走仓库那条唯一写盘出口** —— 连测试也不破例，
