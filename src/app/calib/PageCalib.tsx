@@ -28,6 +28,7 @@ import { isStaleCatalogError } from '../shared/staleCatalog'
 import { STORAGE } from '../../api/storageKeys'
 import { Btn } from '../ui/Controls'
 import ModelVersionRow from '../shared/ModelVersionRow'
+import ModelCacheRow from '../shared/ModelCacheRow'
 import { XY_VERSIONS, Z_VERSIONS } from '../shared/calibVersions'
 /* 模态框**只有一套**（2026-10-10 作者：两套"不行……强制去统一只能用一种"）——
    稿内那套 `ui/Modal` 退场，一律用通用居中框 */
@@ -59,7 +60,7 @@ import CalibReadings from './CalibReadings'
    与首页第五步用的是同一张，取图那一步（浅 / 深两张）收在 `heroPileSource` 里 */
 import { heroPileSource } from '../assets/hero/heroPile'
 import { useIsDark } from '../state/appState'
-import { slicerArgsOf, useSlicerAppPref, useSlicerPick, useSlicerPref } from '../shared/slicer'
+import { slicerArgsOf, useSlicerAppPref, useSlicerPref } from '../shared/slicer'
 import { SlicerPickView } from '../shared/SlicerPickView'
 /* 药丸宽度那套"弹簧 + 果冻"（2026-11-11 搬到共用，预设页刷新按钮也用同一套） */
 import { islandWidth, MIN_DELTA } from '../shared/springWidth'
@@ -270,11 +271,10 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
   const pillFileName = calibActive?.fileName ?? null
 
   const [opening, setOpening] = useState<OpeningModel | null>(null)
-  /* 打开模型用哪个切片软件：默认在设置页那格；模态框里可临时换（勾「仅这一次」就不写回） */
+  /* 打开模型用哪个切片软件：就是设置页那一格的默认值 —— 框里选了立即写回（见 slicerArgsOf） */
   const [defaultSlicer, setDefaultSlicer] = useSlicerPref()
   /* 设置页「其他应用…」指定的那个 —— 选着它时随 openModel 把路径带给壳（见 slicerArgsOf） */
   const [slicerApp] = useSlicerAppPref()
-  const slicerPick = useSlicerPick(defaultSlicer, opening !== null)
   const [pending, setPending] = useState<Step | null>(null)
   /** 待确认"要不要丢掉草稿再换"的那一行（null = 没在问） */
   const [presetAsk, setPresetAsk] = useState<PresetPickerRow | null>(null)
@@ -316,28 +316,35 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
     }
   }, [opening])
 
+  /* 模态框的副标题：这一扇框开的是哪一份模型。版本在框里那一格下拉显示，标题这边不重复 */
+  const openingSubtitle = opening === null ? undefined : tr(opening.name)
+
   /*
-   * 模态框里那句文案用的名字：多版时带上当前选中的那一版（「Z 偏移校准板 · 加长版」），
-   * 单版就只是标题本身。选版本 = 改 `opening.id`，上面那个 effect 会跟着重查缓存。
+   * 本机缓存的现状（一行）：正在查 / 已有缓存（大小） / 没有缓存。
+   * 与「从缓存打开」「在访达中显示」同一个判据（`modelInfo.ready` 来自盘），
+   * 三者说的是同一件事，所以只有这一句。
    */
-  const openingVersion =
-    opening !== null && opening.versions.length > 1
-      ? opening.versions.find((v) => v.id === opening.id)
-      : undefined
-  const openingLabel =
-    opening === null
-      ? ''
-      : openingVersion === undefined
-        ? tr(opening.name)
-        /* ★ `label` 是字典键，**必须过 `tr`**：不过就是屏幕上那一串
-         * `calib.board.combined`（2026-11-12 作者截图里那行就是这么来的）。 */
-        : tr(opening.name) + tr('calib.opening', { version: tr(openingVersion.label) })
+  const cacheText = modelBusy
+    ? tr('openModel.cache.busy')
+    : modelInfo === null
+      ? tr('openModel.cache.checking')
+      : modelInfo.ready
+        ? tr('openModel.cache.ready', {
+          size: modelInfo.size ?? tr('openModel.cache.sizeUnknown'),
+        })
+        : tr('openModel.cache.none')
+
+  /** 重查一次"本机有没有这份"（取回 / 清理之后那行状态要跟着变） */
+  const reloadModelInfo = async (id: string) => {
+    const list = await api.getCalibModels()
+    setModelInfo(list.find((m) => m.id === id) ?? null)
+  }
 
   /** 打开盘上那份（下载区或旧缓存）。没有缓存时按钮是灰的 —— 不给点了必报错的按钮 */
   const openCachedModel = () => {
     if (opening === null) return
     setModelBusy(true)
-    api.openModel(opening.id, slicerArgsOf(slicerPick, setDefaultSlicer, slicerApp)).then(
+    api.openModel(opening.id, slicerArgsOf(defaultSlicer, slicerApp)).then(
       () => {
         setModelBusy(false)
         setOpening(null)
@@ -349,22 +356,75 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
     )
   }
 
+  /**
+   * 打开这份模型**所在的文件夹**并在里面选中它。
+   *
+   * 落点由壳自己算（与 `openModel` 同一个判据：下载区优先、退旧缓存），前端只给模型 id
+   * —— 界面上是"已有缓存"，这里就一定开得出东西。开不出来照实进标题右边那格。
+   */
+  const revealModel = () => {
+    if (opening === null) return
+    api.revealModelFile(opening.id).catch((e: unknown) => setModelErr(uiErrorOf(e)))
+  }
+
   /** 取回（走交付下载管道）再打开。两步都可能失败，失败就在弹窗里照实说，不吞 */
   const fetchAndOpenModel = () => {
     if (opening === null || modelInfo === null) return
     setModelBusy(true)
     setModelErr(null)
-    /* 参数在点击这一刻就定下（含"写回默认"那一步）—— 与下面下载那一步的成败无关 */
-    const slicerArgs = slicerArgsOf(slicerPick, setDefaultSlicer, slicerApp)
+    const id = opening.id
+    const slicerArgs = slicerArgsOf(defaultSlicer, slicerApp)
     void (async () => {
       try {
         await api.downloadCatalogFile(modelInfo.fileName)
-        await api.openModel(opening.id, slicerArgs)
+        await api.openModel(id, slicerArgs)
         setModelBusy(false)
         setOpening(null)
       } catch (e) {
         setModelBusy(false)
         setModelErr(uiErrorOf(e))
+      }
+    })()
+  }
+
+  /**
+   * 还没有缓存时的同一颗按钮：先取回，再在文件夹里显示它。
+   *
+   * 顺序是死的 —— 盘上没有那份文件的时候打开文件夹只会点开一个空目录
+   * （所以文案也变成「下载并在访达中显示」）。
+   */
+  const downloadAndRevealModel = () => {
+    if (opening === null || modelInfo === null) return
+    setModelBusy(true)
+    setModelErr(null)
+    const id = opening.id
+    void (async () => {
+      try {
+        await api.downloadCatalogFile(modelInfo.fileName)
+        await api.revealModelFile(id)
+        await reloadModelInfo(id)
+      } catch (e) {
+        setModelErr(uiErrorOf(e))
+      } finally {
+        setModelBusy(false)
+      }
+    })()
+  }
+
+  /** 清掉本机这一份（下载区 / 旧缓存都清），回到「没有缓存」，随时能重新取回 */
+  const clearModelCache = () => {
+    if (opening === null) return
+    setModelBusy(true)
+    setModelErr(null)
+    const id = opening.id
+    void (async () => {
+      try {
+        await api.clearModelCache(id)
+        await reloadModelInfo(id)
+      } catch (e) {
+        setModelErr(uiErrorOf(e))
+      } finally {
+        setModelBusy(false)
       }
     })()
   }
@@ -825,6 +885,7 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
           open
           size="sm"
           title={tr('calib.openModel')}
+          subtitle={openingSubtitle}
           onClose={() => setOpening(null)}
           footer={
             <>
@@ -843,13 +904,8 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
             value={opening.id}
             onChange={(next) => setOpening({ ...opening, id: next })}
           />
-          {/* 用哪个打开（默认在设置页「切片」那格；勾「仅这一次」就不写回） */}
-          <SlicerPickView
-            value={slicerPick.value}
-            once={slicerPick.once}
-            onChange={slicerPick.setValue}
-            onOnceChange={slicerPick.setOnce}
-          />
+          {/* 用哪个打开：与设置页同一份下拉，这里选了立即生效（也能当场从磁盘挑一个） */}
+          <SlicerPickView value={defaultSlicer} onChange={setDefaultSlicer} />
           {/*
            * ★ 2026-10-19：错误搬进**标题右边那一格**（`HeadNote`，与后处理 / 导出 /
            *   重切提示同一个件）。原来它和"本机有没有缓存"共用这行 `.note` 挤在框身里：
@@ -859,21 +915,16 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
            *   字数不影响框的任何尺寸。
            */}
           {modelErr !== null && <HeadNote text={modelErr.text} tone="error" />}
-          <p className={s.note}>
-            {modelBusy
-              ? tr('calib.cache.busy', { label: openingLabel })
-              : modelInfo === null
-                ? tr('calib.cache.checking', { label: openingLabel })
-                : modelInfo.ready
-                  ? tr('calib.cache.ready', {
-                    label: openingLabel,
-                    size: modelInfo.size ?? tr('calib.cache.sizeUnknown'),
-                  })
-                  : tr('calib.cache.none', {
-                    label: openingLabel,
-                    fetch: tr('calib.fetchCloud'),
-                  })}
-          </p>
+          {/* 本机有没有这份 + 清理 / 去文件夹里看一眼（那颗按钮的说法跟着缓存走） */}
+          <ModelCacheRow
+            text={cacheText}
+            known={modelInfo !== null}
+            ready={modelInfo?.ready === true}
+            busy={modelBusy}
+            onReveal={revealModel}
+            onDownloadReveal={downloadAndRevealModel}
+            onClear={clearModelCache}
+          />
           {/* ★ 2026-10-19（作者）：**内容区要给"怎么办"** —— 标题格只说"出了什么事"，
               下一步做什么住在这里。只在真能靠重启解决时才出现（判据是那个码，不是文案） */}
           {isStaleCatalogError(modelErr) && <StaleCatalogHelp />}

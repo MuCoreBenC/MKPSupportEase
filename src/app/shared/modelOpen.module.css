@@ -1,0 +1,123 @@
+/*
+ * 「打开模型」那扇框的公共骨架（首页 / 校准页各一扇，里面这几行必须对得齐 ——
+ * 与 `ModelVersionRow` 抽出来是同一个理由）。
+ *
+ * # 布局
+ *
+ * 两行（模型版本 / 用哪个打开）是**标签列 + 控件**：标签列定宽，控件吃掉剩下的宽度。
+ * 于是两个下拉的左缘、右缘各落在同一条线上，而不是各自按内容撑开。
+ * 挂在控件下面的小字**跟着控件左缘走**（`margin-left` = 标签列 + 间缝），
+ * 一眼看出它属于上面那一格，而不是另一个左对齐的条目。
+ */
+
+/* 标签列宽 72px、列与控件之间 10px：本文件里成对出现，改一处要一起改 */
+.fieldRow {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 10px;
+}
+
+.fieldLabel {
+  flex: 0 0 72px;
+  color: var(--text-3);
+  font-size: calc(var(--fs-label) + 1px);
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+/* 控件那一格：`> span` 是下拉自己的外壳（`SelectField` 的 `.wrap`），拉满整格宽度 */
+.fieldControl {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.fieldControl > span {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* 「跟随系统默认」指谁：一行小字，与下拉左缘对齐 */
+.fieldNote {
+  margin: 0 0 8px calc(72px + 10px);
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+/* 挑应用失败那一句：与上面同一处落点，颜色说"这里出事了" */
+.fieldError {
+  margin: 0 0 8px calc(72px + 10px);
+  color: var(--danger);
+  font-size: 12px;
+}
+
+/*
+ * 最后一组：本机缓存的现状 + 两件事（清理 / 去文件夹里看一眼）。
+ * 上面那条细线分隔的是「选什么」与「这台机器上有什么」两件事，不是装饰。
+ */
+.cacheRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.cacheText {
+  /* 吃掉中间那段空白：右边两颗动作一起贴右缘（清理与"去文件夹"是同一族的动作） */
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--fs-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
+ * 两颗小字按钮，一灰一绿：
+ *   清理缓存      —— 次级、破坏性动作，平时灰，悬停变红（删了要重新下载）；
+ *   在访达中显示  —— 把人送到系统窗口里，用主色 + ↗（与预设详情卡那颗同一个长相）。
+ */
+.clear,
+.reveal {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--fs-label);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.clear {
+  color: var(--text-3);
+}
+
+.clear:hover {
+  color: var(--danger);
+}
+
+.reveal {
+  /* 与前面那颗次级动作隔开一档：一灰一绿，别读成一句话 */
+  margin-left: 8px;
+  color: var(--accent);
+}
+
+.reveal:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.clear:disabled,
+.reveal:disabled {
+  opacity: 0.5;
+  cursor: default;
+  text-decoration: none;
+}

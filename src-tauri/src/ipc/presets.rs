@@ -950,7 +950,7 @@ pub fn reveal_delivered_file(app: AppHandle, file_name: String) -> Result<(), Ap
                 &[("file_name", &file_name.to_string())],
             )));
         }
-        reveal_in_explorer(&app, &target)
+        super::reveal::reveal_file(&app, &target)
     })
 }
 
@@ -1023,25 +1023,10 @@ pub fn reveal_slicer_file(
         };
         let target = dir.join(&file.file_name);
         if target.is_file() {
-            return reveal_in_explorer(&app, &target);
+            return super::reveal::reveal_file(&app, &target);
         }
         /* 这一行还没放入：打开那个账号目录本身（框里那颗「打开文件夹」在这个状态也点得动） */
-        use tauri_plugin_opener::OpenerExt as _;
-        app.opener()
-            .open_path(dir.display().to_string(), None::<&str>)
-            .map_err(|e| {
-                AppError::io(messages::text("ui.ipc.presets.124", &[])).with_detail(e.to_string())
-            })
-    })
-}
-
-/// 打开系统文件管理器并选中这一份（两条 reveal 共用）。
-///
-/// 打开的是**系统**的文件管理器，不是我们的界面 —— 之后复制 / 压缩 / 发人随用户。
-fn reveal_in_explorer(app: &AppHandle, target: &std::path::Path) -> Result<(), AppError> {
-    use tauri_plugin_opener::OpenerExt as _;
-    app.opener().reveal_item_in_dir(target).map_err(|e| {
-        AppError::io(messages::text("ui.ipc.presets.124", &[])).with_detail(e.to_string())
+        super::reveal::open_dir(&app, &dir)
     })
 }
 

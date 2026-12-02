@@ -3600,6 +3600,22 @@ export interface MkpApi {
   openModel(modelId: string, opts?: { slicer?: SlicerId; slicerApp?: string }): Promise<void>
 
   /**
+   * 打开这份模型**所在的文件夹**并在里面选中它（「在访达中显示」）。
+   *
+   * 与 [`openModel`] 同一个落点判据（下载区优先、退旧缓存）：界面说"已有缓存"的那个
+   * 状态与这颗按钮是同一件事。本机还没有 → 照实报错，不打开一个空文件夹。
+   */
+  revealModelFile(modelId: string): Promise<void>
+
+  /**
+   * 清掉这份模型在本机的那一份（下载区 / 旧缓存）—— 回到「没有缓存」。
+   *
+   * 与 [`revealModelFile`] 同一个落点判据，所以三件事永远一致：状态说"没有缓存"、
+   * 「从缓存打开」是灰的、这颗按钮不在。删了随时能从云端重新取回（字节有 SHA 锚定）。
+   */
+  clearModelCache(modelId: string): Promise<void>
+
+  /**
    * **从磁盘挑一个切片软件**（设置页「切片」那格选「其他应用…」时走它，2026-10-13 第二刀）。
    *
    * 作者原话：「也可以打开软件去指定呀…就像比如说 macOS 打开那个文件管理器的时候，

@@ -667,6 +667,16 @@ import {
  */
 const calibModels: CalibModel[] = [
   {
+    /* `combined` 是「模型版本」下拉的默认档（`DEFAULT_VERSION_ID`）—— 少了它，
+     * 浏览器预览里那个框永远查不到缓存，只能停在「正在检查缓存…」 */
+    id: 'combined',
+    name: 'Z / XY 校准（二合一）',
+    desc: '一块文件覆盖两种校准：Z 盘与 XY 盘各一块',
+    fileName: 'Calibration_Combined.3mf',
+    size: '328 KB',
+    ready: true,
+  },
+  {
     id: 'z',
     name: 'Z 轴校准',
     desc: '校准喷嘴高度与第一层，先打这个',
@@ -1989,6 +1999,16 @@ export const mockApi: MkpApi = {
       'slicerApp =',
       opts?.slicerApp ?? '',
     )
+  },
+
+  async revealModelFile(modelId) {
+    /* 假后端没有文件系统：照实说一声，不假装开了一个窗 */
+    console.info('[mock] revealModelFile', modelId)
+  },
+
+  async clearModelCache(modelId) {
+    /* 假后端没有文件系统：只把动作记下来，状态不会真的变 */
+    console.info('[mock] clearModelCache', modelId)
   },
 
   /*

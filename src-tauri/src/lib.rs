@@ -510,6 +510,9 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
     b.invoke_handler(tauri::generate_handler![
         ipc::get_calib_models,
         ipc::open_model,
+        // 打开这份模型所在的文件夹（在访达 / 资源管理器里选中它）/ 清掉本机这一份
+        ipc::reveal_model_file,
+        ipc::clear_model_cache,
         // 「跟随系统默认」到底是哪个应用：去问系统（macOS LaunchServices / Windows 注册表）
         ipc::get_system_slicer_app,
         // 「去系统里改默认应用」：我们不替用户改，只把他送到系统那一处
@@ -741,6 +744,8 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
     b.invoke_handler(tauri::generate_handler![
         ipc::get_calib_models,
         ipc::open_model,
+        ipc::reveal_model_file,
+        ipc::clear_model_cache,
         // 「跟随系统默认」到底是哪个应用：去问系统（macOS LaunchServices / Windows 注册表）
         ipc::get_system_slicer_app,
         // 「去系统里改默认应用」：我们不替用户改，只把他送到系统那一处

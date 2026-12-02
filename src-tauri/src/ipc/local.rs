@@ -25,7 +25,6 @@ use postprocess::diag::messages;
 
 use serde::Serialize;
 use tauri::AppHandle;
-use tauri_plugin_opener::OpenerExt;
 
 use crate::error::AppError;
 use crate::fsx::paths::internal_root;
@@ -1794,9 +1793,7 @@ pub async fn reveal_in_folder(app: AppHandle, path: String) -> Result<(), AppErr
     traced("revealInFolder", |_| {
         let user_root = crate::fsx::paths::user_root(&app)?;
         let target = runtime::local::reveal_target(&user_root, &path)?;
-        app.opener().reveal_item_in_dir(&target).map_err(|e| {
-            AppError::io(messages::text("ui.ipc.local.097", &[])).with_detail(e.to_string())
-        })
+        super::reveal::reveal_file(&app, &target)
     })
 }
 

@@ -63,6 +63,9 @@ pub mod recovery;
 /// **报告页**：后处理执行报告与历史（读 `gcode_history/*_meta.json`）+
 /// 「导出执行报告」那个**唯一的写口**（复制三件套到用户点名的目录）
 pub mod report;
+/// **打开系统文件管理器**：全仓唯一出口（选中一份 / 打开一个目录两件事），
+/// 各命令只负责算出"要开哪个"。
+pub mod reveal;
 /// **「用哪个切片软件打开模型」那一格的落地**（2026-10-13）：三档 id（`system` /
 /// `bambu` / `orca`）的解析，与那两个应用在本机的落脚。
 pub mod slicer;
@@ -484,6 +487,84 @@ pub fn open_model(
             slicer = kind.id(),
             "模型已交出去打开"
         );
+        Ok(())
+    })
+}
+
+/// 打开这份模型**所在的文件夹**，并在里面选中它（「打开模型」框里那颗）。
+///
+/// 与 [`open_model`] 同一个落点判据（[`locate_model_file`]：下载区优先、退旧缓存），
+/// 所以界面上"已有缓存"与"能打开文件夹"永远是同一件事 —— 不会出现状态说有、
+/// 按钮点开是一个空目录。盘上没有这份 → `NOT_FOUND` 原话，不打开空文件夹。
+///
+/// 只开窗、不读不写：模型文件的内容一个字节都不碰。
+#[tauri::command]
+pub fn reveal_model_file(app: AppHandle, model_id: String) -> Result<(), AppError> {
+    traced("revealModelFile", |_| {
+        let id = model_id.trim();
+        let Some((_, _, _, file_name)) = MODEL_DEFS.iter().find(|(mid, ..)| *mid == id) else {
+            return Err(AppError::invalid_argument(
+                ::postprocess::diag::messages::text(
+                    "ui.ipc.mod.106",
+                    &[("model_id", &model_id.to_string())],
+                ),
+            ));
+        };
+        let Some(path) = locate_model_file(&app, file_name)? else {
+            return Err(AppError::not_found(::postprocess::diag::messages::text(
+                "ui.ipc.mod.107",
+                &[("file_name", file_name)],
+            )));
+        };
+        reveal::reveal_file(&app, &path)
+    })
+}
+
+/// 清掉这份模型**在本机的那一份**（下载区那份 + 旧口径缓存那份），回到「没有缓存」。
+///
+/// 与 [`reveal_model_file`] 同一个落点判据，所以清完的状态与界面上那三件事永远一致：
+/// 「从缓存打开」变灰、状态说「没有缓存」、右边那颗变成「下载并在访达中显示」。
+///
+/// 删的是**可再取回的交付文件**（字节有目录 SHA 锚定），不是用户数据 ——
+/// 走与「删除已下载的交付预设」同一条管道（[`crate::runtime::delivery::delete_downloaded`]，
+/// 幂等：本来就不在也算成功）。
+#[tauri::command]
+pub fn clear_model_cache(app: AppHandle, model_id: String) -> Result<(), AppError> {
+    traced("clearModelCache", |_| {
+        let id = model_id.trim();
+        let Some((_, _, _, file_name)) = MODEL_DEFS.iter().find(|(mid, ..)| *mid == id) else {
+            return Err(AppError::invalid_argument(
+                ::postprocess::diag::messages::text(
+                    "ui.ipc.mod.106",
+                    &[("model_id", &model_id.to_string())],
+                ),
+            ));
+        };
+        let internal = crate::fsx::paths::internal_root(&app)?;
+        /* 下载区那份：目录里登记过才归那条管道删（没登记 = 本机本来就没下过它） */
+        if let Ok(catalog) = crate::runtime::load_released_catalog(&internal) {
+            if catalog
+                .files
+                .iter()
+                .any(|f| f.kind == "model" && f.file_name == *file_name)
+            {
+                crate::runtime::delivery::delete_downloaded(&internal, &catalog, file_name)?;
+            }
+        }
+        /* 旧口径缓存（`<MKPSupportSSR>/models/`）—— 老用户机器上那三个就在这儿 */
+        if let Some(root) = crate::legacy::data_root(&app) {
+            let stale = crate::legacy::models_dir(&root).join(file_name);
+            if stale.is_file() {
+                std::fs::remove_file(&stale).map_err(|e| {
+                    AppError::io(::postprocess::diag::messages::text(
+                        "ui.ipc.mod.108",
+                        &[("file_name", file_name)],
+                    ))
+                    .with_detail(e.to_string())
+                })?;
+            }
+        }
+        tracing::info!(model_id = id, file_name, "模型缓存已清掉");
         Ok(())
     })
 }

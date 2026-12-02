@@ -1,24 +1,22 @@
 /*
- * 「用哪个打开」那一行 + 「仅这一次」勾选（摆进打开模型的模态框正文里）。
- * 纯展示件 —— 状态与"写不写回默认"的口径在 `shared/slicer.ts`（useSlicerPick /
- * settleSlicerPick），单独拆一个文件是为了 react-refresh（一个文件只许出一个组件）。
+ * 「用哪个打开」那一行（摆进打开模型的模态框正文里）。
  *
- * 选项 = `slicerOptionsOf`（内置档 + 已指定的自定义应用）—— 与设置页「切片」
- * 那格**同一份**；框里不摆「其他应用…」（从磁盘挑在设置页做，见 slicer.ts 头注释）。
+ * 选项与设置页「切片」那格**同一份**（`slicerOptionsOf` + 最后那条动作项「其他应用…」）：
+ * 在框里就能挑一台新机器上的切片软件，不用先绕去设置页挑完再回来。
  *
- * ★ 2026-10-13 第三刀：这只原生 `<select>` 与设置页那格一起换成共用件 `SelectField`
- * （`size="sm"` —— 框里是小字档）。原来那层 `<label>` 跟着退成 `<div>`：
- * 触发器是 `<button>`，塞在 label 里点"仅这一次"那行的字会连带触发它。
+ * ★ 2026-12-02（作者）：去掉「仅这一次」勾选 —— 「这上面都可以选择」，勾不勾没差别。
+ *   于是这里选中的**就是默认**（写 `STORAGE.clientSlicer`），紧挨着传给这一次的打开；
+ *   状态口径见 `shared/slicer.ts` 头注释。
  *
- * ★ 2026-10-16：「跟随系统默认」那一档下面多一行小字 —— 那档名字里没有应用名，
- * 得把**它在这台机器上指谁**说出来（`useSystemSlicerApp` 问壳要，见 `slicer.ts`）。
+ * ★ 拆成单独文件是为了 react-refresh（一个文件只许出一个组件）。
  */
 
+import { useState } from 'react'
+import { api, errorText } from '../../api'
 import { SelectField } from '../../components/field'
 import { useT } from '../../i18n'
-/* 勾选共用件（2026-10-17「统一全站的勾和框」）：那只原生绿勾换成全站同一套墨色 */
-import { Check } from '../../components/check'
 import {
+  SLICER_CHOOSE,
   slicerOptionsOf,
   systemSlicerLine,
   useSlicerAppPref,
@@ -26,49 +24,88 @@ import {
   type SlicerId,
 } from './slicer'
 import s from './slicer.module.css'
+import o from './modelOpen.module.css'
 
 export function SlicerPickView({
   value,
-  once,
   onChange,
-  onOnceChange,
 }: {
   value: SlicerId
-  once: boolean
   onChange: (id: SlicerId) => void
-  onOnceChange: (v: boolean) => void
 }) {
-  const [app] = useSlicerAppPref()
   const tr = useT()
+  /* 从磁盘指定的那个（挑中就地写回，与设置页同一个格） */
+  const [app, setApp] = useSlicerAppPref()
   /* 「跟随系统默认」到底指谁（作者 2026-10-16）：问壳要一次，问到就摆出来 */
   const systemApp = useSystemSlicerApp()
+  /*
+   * 挑应用要开系统对话框：挑的过程中下拉先禁用，挑失败照实说一句。
+   * `err` 只存**技术细节**（`errorText` 那份原文），那句话在渲染时现翻 ——
+   * 存 `tr()` 的结果会让切语言不跟着变（字典闸会拦）。
+   */
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
   /* 'custom' 但记录不在（清过缓存）：按跟随系统显示 —— 值不在选项里时触发器显示原值，更难懂 */
   const shown = value === 'custom' && app === null ? 'system' : value
+
+  /*
+   * 选中一条：值项直接生效；「其他应用…」是**动作项**（`SLICER_CHOOSE`，不是真的档位）——
+   * 走系统对话框挑一个，挑中 = 存下并切到它。取消（`null`）什么都不写：
+   * 值没动过，弹层自己关，不需要"恢复"代码。
+   */
+  const pick = (raw: string) => {
+    if (raw !== SLICER_CHOOSE) {
+      onChange(raw as SlicerId)
+      return
+    }
+    if (busy) return
+    setBusy(true)
+    setErr(null)
+    void (async () => {
+      try {
+        const picked = await api.pickSlicerApp()
+        if (picked === null) return
+        setApp(picked)
+        onChange('custom')
+      } catch (e) {
+        setErr(errorText(e))
+      } finally {
+        setBusy(false)
+      }
+    })()
+  }
+
   return (
     <div className={s.wrap} aria-label={tr('slicer.pickLabel')}>
-      <div className={s.row}>
-        <span className={s.label}>{tr('slicer.pickLabel')}</span>
-        <SelectField
-          label={tr('slicer.pickLabel')}
-          size="sm"
-          options={slicerOptionsOf(tr, app, systemApp)}
-          value={shown}
-          onChange={(v) => onChange(v as SlicerId)}
-        />
+      <div className={o.fieldRow}>
+        <span className={o.fieldLabel}>{tr('slicer.pickLabel')}</span>
+        <div className={o.fieldControl}>
+          <SelectField
+            label={tr('slicer.pickLabel')}
+            size="sm"
+            disabled={busy}
+            value={shown}
+            options={[
+              ...slicerOptionsOf(tr, app, systemApp),
+              {
+                value: SLICER_CHOOSE,
+                label: tr('settings.slicer.other'),
+                note: tr('settings.slicer.otherNote'),
+              },
+            ]}
+            onChange={pick}
+          />
+        </div>
       </div>
       {/*
        * 选着「跟随系统默认」时，把它**在这台机器上指谁**摆在下拉下面：
-       * 下拉合着的时候只看得到那四个字，光看名字认不出是哪个软件（作者原话：
-       * 「我不知道它默认的是哪一个」）。问不出来就回落那句原话（`systemSlicerLine`
-       * 里说清了），**不编一个名字**。
-       *
-       * ★ 「去系统里改…」那颗只在设置页有（那里才是"设默认"的地方）—— 这个框是
-       *   "这一次用哪个打开"，不摆设置动作。
+       * 下拉合着的时候只看得到那四个字，光看名字认不出是哪个软件。
+       * 问不出来就回落那档自己的说明（`systemSlicerLine`），**不编一个名字**。
        */}
-      {shown === 'system' && <p className={s.sysNote}>{systemSlicerLine(tr, systemApp)}</p>}
-      <Check className={s.check} checked={once} onChange={onOnceChange}>
-        {tr('slicer.onceNote')}
-      </Check>
+      {shown === 'system' && <p className={o.fieldNote}>{systemSlicerLine(tr, systemApp)}</p>}
+      {err !== null && (
+        <p className={o.fieldError}>{tr('settings.slicer.pickFailed', { detail: err })}</p>
+      )}
     </div>
   )
 }

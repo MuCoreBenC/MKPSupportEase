@@ -146,6 +146,10 @@ export const bridgeApi: MkpApi = {
       /* 「从磁盘指定的那个」：只在这一档给路径（壳读不到 webview 的 localStorage） */
       slicerApp: opts?.slicerApp ?? null,
     }),
+  /* 打开这份模型所在的文件夹（选中它）—— 与「从缓存打开」同一个落点判据 */
+  revealModelFile: (modelId) => call('revealModelFile', 'reveal_model_file', { modelId }),
+  /* 清掉本机这一份（下载区 + 旧缓存），回到「没有缓存」 */
+  clearModelCache: (modelId) => call('clearModelCache', 'clear_model_cache', { modelId }),
   /*
    * 「其他应用…」—— 从磁盘挑一个切片软件（2026-10-13 第二刀）。
    *

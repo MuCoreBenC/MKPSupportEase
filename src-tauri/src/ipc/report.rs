@@ -1018,7 +1018,6 @@ pub async fn reveal_report_export(app: AppHandle, id: String, dir: String) -> Re
         let (_day_dir, meta_path) = record_paths(&root, &id)?;
         let base = export_base(&id, model_name_of(&meta_path).as_deref());
         let target = export_target(&parent, &base)?;
-        let opener = tauri_plugin_opener::OpenerExt::opener(&app);
         /*
          * 两种落点两种开法（2026-11-03，加了压缩那一条）：
          *   · 散着导出去 ⇒ 落点是一个**目录**，"去那儿看看"就是把文件夹打开；
@@ -1027,16 +1026,9 @@ pub async fn reveal_report_export(app: AppHandle, id: String, dir: String) -> Re
          *     解压成一个新目录，那是另一个意思）。
          */
         if target.is_dir() {
-            opener
-                .open_path(target.to_string_lossy().into_owned(), None::<&str>)
-                .map_err(|e| {
-                    AppError::io(messages::text("ui.ipc.report.144", &[]))
-                        .with_detail(e.to_string())
-                })
+            super::reveal::open_dir(&app, &target)
         } else {
-            opener.reveal_item_in_dir(&target).map_err(|e| {
-                AppError::io(messages::text("ui.ipc.report.144", &[])).with_detail(e.to_string())
-            })
+            super::reveal::reveal_file(&app, &target)
         }
     })
 }
@@ -1100,11 +1092,7 @@ pub async fn reveal_report_source(
                 &[("path", &target.display().to_string())],
             )));
         }
-        tauri_plugin_opener::OpenerExt::opener(&app)
-            .reveal_item_in_dir(&target)
-            .map_err(|e| {
-                AppError::io(messages::text("ui.ipc.report.144", &[])).with_detail(e.to_string())
-            })
+        super::reveal::reveal_file(&app, &target)
     })
 }
 

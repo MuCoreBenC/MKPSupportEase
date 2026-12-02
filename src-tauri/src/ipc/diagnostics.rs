@@ -345,10 +345,7 @@ pub async fn reveal_log_export(app: AppHandle, path: String) -> Result<(), AppEr
                 &[("v1", &at.display().to_string())],
             )));
         }
-        let opener = tauri_plugin_opener::OpenerExt::opener(&app);
-        opener.reveal_item_in_dir(&at).map_err(|e| {
-            AppError::io(messages::text("ui.ipc.log.006", &[])).with_detail(e.to_string())
-        })
+        crate::ipc::reveal::reveal_file(&app, &at)
     })
 }
 

@@ -41,7 +41,7 @@ use super::traced;
 pub async fn open_preset_folder(app: AppHandle) -> Result<String, AppError> {
     traced("openPresetFolder", |_| {
         let dir = preset_folder(&app)?;
-        reveal_dir(&app, &dir)?;
+        super::reveal::open_dir(&app, &dir)?;
         Ok(dir.display().to_string())
     })
 }
@@ -57,14 +57,6 @@ fn preset_folder(app: &AppHandle) -> Result<PathBuf, AppError> {
         })?;
     }
     Ok(dir)
-}
-
-/// 在文件管理器里**打开这个目录**（不是"在里面选中某个文件"）。
-fn reveal_dir(app: &AppHandle, dir: &Path) -> Result<(), AppError> {
-    use tauri_plugin_opener::OpenerExt as _;
-    app.opener()
-        .open_path(dir.display().to_string(), None::<&str>)
-        .map_err(|e| AppError::io(messages::text("ui.ipc.app.031", &[])).with_detail(e.to_string()))
 }
 
 /// **清理数据**（2026-11-01，作者：「还有一个清理数据的，就是只清理不卸载」）：

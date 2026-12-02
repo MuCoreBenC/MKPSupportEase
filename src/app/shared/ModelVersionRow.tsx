@@ -14,12 +14,15 @@
  *
  * 名字保持短（`原版` / `改版` / `二合一`），说明走选项右侧的 `note`：
  * 触发器里是 `nowrap + ellipsis`，把「名字 — 长描述」拼进去会被截断且看不见全文。
+ *
+ * 骨架（标签列 + 控件）走 `modelOpen.module.css` —— 与下面「用哪个打开」那一行同源，
+ * 两个下拉的左缘 / 右缘才对得齐。
  */
 
 import { SelectField } from '../../components/field'
 import { useT } from '../../i18n'
 import type { CalibVersion } from './calibVersions'
-import s from './ModelVersionRow.module.css'
+import o from './modelOpen.module.css'
 
 export default function ModelVersionRow({
   versions,
@@ -35,18 +38,20 @@ export default function ModelVersionRow({
   /* 单版 / 没有版本清单都不出这一行 */
   if (versions === undefined || versions.length < 2) return null
   return (
-    <div className={s.row}>
-      <span className={s.label}>{tr('calib.board.modelVersion')}</span>
-      <SelectField
-        label={tr('calib.board.modelVersion')}
-        value={value}
-        options={versions.map((v) => ({
-          value: v.id,
-          label: tr(v.label),
-          ...(v.note === undefined ? {} : { note: tr(v.note) }),
-        }))}
-        onChange={onChange}
-      />
+    <div className={o.fieldRow}>
+      <span className={o.fieldLabel}>{tr('calib.board.modelVersion')}</span>
+      <div className={o.fieldControl}>
+        <SelectField
+          label={tr('calib.board.modelVersion')}
+          value={value}
+          options={versions.map((v) => ({
+            value: v.id,
+            label: tr(v.label),
+            ...(v.note === undefined ? {} : { note: tr(v.note) }),
+          }))}
+          onChange={onChange}
+        />
+      </div>
     </div>
   )
 }

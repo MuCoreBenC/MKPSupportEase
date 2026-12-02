@@ -8,11 +8,10 @@
  *
  * # 打开模型的模态框
  *
- * 「打开模型」确认框里摆一个「用哪个打开」下拉 + 「仅这一次用选定的」勾选：
- * - 不勾：确认时**把选择写回默认**（下次设置页里看到的就是它）；
- * - 勾了：只用这一次，默认不动。
- * 状态住在页面里（两个页面各一份，弹窗开着才有意义），`useSlicerPick` 负责弹窗
- * 每次打开时把选择重置回当前默认 —— 上一次的「仅这一次」不该渗到下一次。
+ * 「打开模型」框里也摆「用哪个打开」这一格，与设置页**同一份控件、同一份选项**：
+ * 选上就立即生效（也就是成为默认），还能当场从磁盘挑一个新应用 —— 不用先绕去设置页。
+ * 原来那颗「仅这一次」勾选已经去掉（作者 2026-12-02：「没什么意义，因为这上面都可以选择」），
+ * 于是框里没有"临时选择"这种状态：值就是默认值。
  */
 
 import { useEffect, useState } from 'react'
@@ -157,41 +156,18 @@ function isSlicerApp(v: unknown): v is SlicerApp | null {
   return typeof o.name === 'string' && typeof o.path === 'string'
 }
 
-/** 模态框里的瞬时选择：每次打开重置为当前默认、「仅这一次」清掉 */
-export function useSlicerPick(defaultSlicer: SlicerId, open: boolean) {
-  const [value, setValue] = useState<SlicerId>(defaultSlicer)
-  const [once, setOnce] = useState(false)
-  useEffect(() => {
-    if (open) {
-      setValue(defaultSlicer)
-      setOnce(false)
-    }
-  }, [open, defaultSlicer])
-  return { value, setValue, once, setOnce }
-}
-
-/** 确认打开时的两件事：不勾「仅这一次」就把选择写成新默认；返回真正要用的那一份 */
-export function settleSlicerPick(
-  pick: { value: SlicerId; once: boolean },
-  setDefault: (id: SlicerId) => void,
-): SlicerId {
-  if (!pick.once) setDefault(pick.value)
-  return pick.value
-}
-
 /**
- * 递给壳的那份「用哪个打开」（`api.openModel` 的 opts）—— 四个调用点都走这里：
- * 1. `settleSlicerPick` 照旧（不勾「仅这一次」就把选择写回默认）；
- * 2. 定的是 `'custom'` 时把**路径**一起带上（壳读不到 webview 的 localStorage）；
- *    记录不在（清过缓存）就回落跟随系统 —— 不递一个壳解析不了的值。
+ * 递给壳的那份「用哪个打开」（`api.openModel` 的 opts）—— 四个调用点都走这里。
+ *
+ * 值就是默认值本身（框里选的当下已经写回去了，见文件头），所以这里只做一件事：
+ * 定的是 `'custom'` 时把**路径**一起带上（壳读不到 webview 的 localStorage）；
+ * 记录不在（清过缓存）就回落跟随系统 —— 不递一个壳解析不了的值。
  */
 export function slicerArgsOf(
-  pick: { value: SlicerId; once: boolean },
-  setDefault: (id: SlicerId) => void,
+  value: SlicerId,
   app: SlicerApp | null,
 ): { slicer: SlicerId; slicerApp?: string } {
-  const picked = settleSlicerPick(pick, setDefault)
-  if (picked !== 'custom') return { slicer: picked }
+  if (value !== 'custom') return { slicer: value }
   if (app === null) return { slicer: 'system' }
   return { slicer: 'custom', slicerApp: app.path }
 }
