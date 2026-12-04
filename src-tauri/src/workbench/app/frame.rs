@@ -185,11 +185,11 @@ impl Default for FrameParams {
     fn default() -> Self {
         Self {
             /* 2026-12-03 按 mac 窗口截图重排过一遍（920×600 的真图对过三版）：
-             - 左右 7%：环境光模糊 40px 的半影（约 60px）正好落在留白里，两侧不被切；
-             - 上 4% / 下 13%：**下多上少**是原生观感的一半。阴影往下沉，顶部那圈
-               只有二十来像素，底部要走完 18px 偏移 + 40px 模糊才自然淡出；
-             - 圆角 12px（Big Sur 窗口约 10~12）、接触层 12/4/34%、
-               环境层 40/18/20%：对着 `screencapture -w` 出来的图反复比过。 */
+            - 左右 7%：环境光模糊 40px 的半影（约 60px）正好落在留白里，两侧不被切；
+            - 上 4% / 下 13%：**下多上少**是原生观感的一半。阴影往下沉，顶部那圈
+              只有二十来像素，底部要走完 18px 偏移 + 40px 模糊才自然淡出；
+            - 圆角 12px（Big Sur 窗口约 10~12）、接触层 12/4/34%、
+              环境层 40/18/20%：对着 `screencapture -w` 出来的图反复比过。 */
             inset_x: 0.07,
             inset_right: 0.07,
             inset_top: 0.04,
@@ -683,8 +683,7 @@ pub fn measure_insets(src: &RgbaImage) -> FrameMeasure {
         if by_alpha {
             p[3] >= MEASURE_OPAQUE
         } else {
-            p[3] >= 128
-                && (0..3).any(|c| (p[c] as i32 - bg[c] as i32).abs() >= MEASURE_CONTRAST)
+            p[3] >= 128 && (0..3).any(|c| (p[c] as i32 - bg[c] as i32).abs() >= MEASURE_CONTRAST)
         }
     };
 
@@ -851,7 +850,10 @@ impl StepTable {
                 box_blur_f64(&mut buf, r);
             }
         }
-        StepTable { data: buf, zero: pad }
+        StepTable {
+            data: buf,
+            zero: pad,
+        }
     }
 
     /// 距边 `d`（正 = 外面，负 = 内容里面）
@@ -887,11 +889,7 @@ fn box_blur_f64(buf: &mut [f64], r: usize) {
 ///
 /// `bbox` 是内容框在整图里的四边像素（`measure_insets` 已经量好）。
 /// 留白太小（< 6px）那条边就跳过；四条边都量不到就回 [`FrameShadow::NONE`]。
-fn measure_shadow(
-    src: &RgbaImage,
-    by_alpha: bool,
-    bbox: (u32, u32, u32, u32),
-) -> FrameShadow {
+fn measure_shadow(src: &RgbaImage, by_alpha: bool, bbox: (u32, u32, u32, u32)) -> FrameShadow {
     let (l, t, r, b) = bbox;
     let (w, h) = (src.width(), src.height());
     let mut profiles: Vec<ShadowProfile> = Vec::new();
@@ -1078,7 +1076,10 @@ fn fit_shadow(profiles: &[ShadowProfile]) -> FrameShadow {
                         0 => cand.blur = (cand.blur + dir * step * 4.0).clamp(0.0, 160.0),
                         1 => cand.offset_y = (cand.offset_y + dir * step).clamp(-40.0, 160.0),
                         2 => cand.alpha = (cand.alpha + dir * step * 0.02).clamp(0.0, 0.95),
-                        3 => cand.blur_ambient = (cand.blur_ambient + dir * step * 4.0).clamp(0.0, 200.0),
+                        3 => {
+                            cand.blur_ambient =
+                                (cand.blur_ambient + dir * step * 4.0).clamp(0.0, 200.0)
+                        }
                         4 => {
                             cand.offset_ambient_y =
                                 (cand.offset_ambient_y + dir * step).clamp(-40.0, 200.0)
@@ -1244,13 +1245,7 @@ fn rounded_mask(w: u32, h: u32, radius: f64, smooth: f64) -> Vec<u8> {
 ///
 /// 返回**0~1 的 alpha**（不量化成 u8）：浓度是乘在模糊后的值上的，
 /// 先存成 8bit 再乘 0.16 会掉到只剩个位数，边缘出现明显色阶。
-fn shadow_layer(
-    mask: &[u8],
-    at: &Layout,
-    blur: i32,
-    offset_y: i32,
-    alpha: f64,
-) -> Vec<f32> {
+fn shadow_layer(mask: &[u8], at: &Layout, blur: i32, offset_y: i32, alpha: f64) -> Vec<f32> {
     let (w, h) = (at.canvas_w, at.canvas_h);
     let mut buf = vec![0u8; (w * h) as usize];
     for y in 0..at.ch {
@@ -1366,7 +1361,11 @@ mod tests {
     #[test]
     fn keeps_the_canvas_size_when_locked() {
         let out = frame_image_with(&sample(), &constrained());
-        assert_eq!((out.width(), out.height()), (200, 300), "锁定画布时尺寸必须不变");
+        assert_eq!(
+            (out.width(), out.height()),
+            (200, 300),
+            "锁定画布时尺寸必须不变"
+        );
     }
 
     /// **自由画布：画布往外长，内容一像素不动**（默认就是这条）。
@@ -1432,7 +1431,10 @@ mod tests {
             "平滑越大角越鼓（削掉的越少）：n2={circle} n4={apple} n6={round}"
         );
         /* 差得够开才算真的换了一条曲线，不能只是取整噪声 */
-        assert!(apple - circle > 50 && round - apple > 50, "三档太接近：{circle}/{apple}/{round}");
+        assert!(
+            apple - circle > 50 && round - apple > 50,
+            "三档太接近：{circle}/{apple}/{round}"
+        );
     }
 
     /// 四角不许出现**内容色**：要么全透明，要么是那层阴影（很淡、且是黑的）。
@@ -1647,11 +1649,14 @@ mod tests {
         let big = RgbaImage::from_pixel(800, 1200, Rgba([80, 120, 200, 255]));
         let (out, meta) = frame_image_preview(&big, &FrameParams::default(), 600, &mut |_, _| {});
         assert_eq!(out.height(), 600, "长边应当正好压到上限");
-        assert_eq!((meta.src_width, meta.src_height), (800, 1200), "原图尺寸照实报");
+        assert_eq!(
+            (meta.src_width, meta.src_height),
+            (800, 1200),
+            "原图尺寸照实报"
+        );
         assert!(meta.height > 1200, "自由画布下画布比原图高");
         assert!(
-            (out.width() as f64 / out.height() as f64
-                - meta.width as f64 / meta.height as f64)
+            (out.width() as f64 / out.height() as f64 - meta.width as f64 / meta.height as f64)
                 .abs()
                 < 0.01,
             "预览不该改变画布宽高比：{}×{} vs {}×{}",
@@ -1792,7 +1797,11 @@ mod tests {
         let m = measure_insets(&img);
         assert_eq!((m.left, m.top, m.right, m.bottom), (20, 10, 20, 40));
         assert_eq!(m.basis, "alpha");
-        assert!((m.inset_x - 0.2).abs() < 1e-9, "左右取两边平均：{}", m.inset_x);
+        assert!(
+            (m.inset_x - 0.2).abs() < 1e-9,
+            "左右取两边平均：{}",
+            m.inset_x
+        );
         assert!((m.inset_top - 0.1).abs() < 1e-9);
         assert!((m.inset_bottom - 0.4).abs() < 1e-9);
     }
@@ -1854,9 +1863,16 @@ mod tests {
             ..FrameParams::default()
         }
         .sanitized();
-        let img = frame_image_with(&RgbaImage::from_pixel(400, 300, Rgba([40, 44, 52, 255])), &p);
+        let img = frame_image_with(
+            &RgbaImage::from_pixel(400, 300, Rgba([40, 44, 52, 255])),
+            &p,
+        );
         let m = measure_insets(&img);
-        assert!(m.shadow.alpha > 0.1, "量到的接触层浓度太小：{}", m.shadow.alpha);
+        assert!(
+            m.shadow.alpha > 0.1,
+            "量到的接触层浓度太小：{}",
+            m.shadow.alpha
+        );
         assert!(
             (m.shadow.blur - 12.0).abs() <= 5.0,
             "接触层模糊 {} ≠ 12",
@@ -1878,11 +1894,7 @@ mod tests {
             (peak - want).abs() <= 0.08,
             "合成浓度 {peak:.3} ≠ {want:.3}"
         );
-        assert!(
-            m.shadow.dev <= 0.06,
-            "自洽拟合的残差太大：{}",
-            m.shadow.dev
-        );
+        assert!(m.shadow.dev <= 0.06, "自洽拟合的残差太大：{}", m.shadow.dev);
     }
 
     /// 一张"仿 macOS"的图：白底上三**层高斯**阴影（不是本仓的两次盒式），
@@ -2005,7 +2017,10 @@ mod tests {
             ..FrameParams::default()
         }
         .sanitized();
-        let img = frame_image_with(&RgbaImage::from_pixel(400, 300, Rgba([40, 44, 52, 255])), &p);
+        let img = frame_image_with(
+            &RgbaImage::from_pixel(400, 300, Rgba([40, 44, 52, 255])),
+            &p,
+        );
         let m = measure_insets(&img);
         assert_eq!(m.shadow.alpha, 0.0);
         assert_eq!(m.shadow.alpha_ambient, 0.0);

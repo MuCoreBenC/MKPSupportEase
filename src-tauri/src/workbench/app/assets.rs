@@ -34,8 +34,8 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::error::AppError;
 use crate::ipc::traced;
-use crate::workbench::domain::Visibility;
 use crate::workbench::domain::wording::{AssetIdentity, BuildState};
+use crate::workbench::domain::Visibility;
 use crate::workbench::load_session_presets;
 use crate::workbench::paths;
 use crate::workbench::presets::{AssetKind, Presets};
@@ -889,8 +889,7 @@ pub fn wb_frame_preview(
             })?
             .to_rgba8();
         report("decode", 0.10);
-        let (out, layout) =
-            super::frame::frame_image_preview(&img, &params, cap, &mut report);
+        let (out, layout) = super::frame::frame_image_preview(&img, &params, cap, &mut report);
         report("encode", 0.96);
         let bytes = super::frame::encode_webp(&out)?;
         report("done", 1.0);
@@ -1977,12 +1976,10 @@ mod tests {
             vec!["0.2".to_owned(), "0.4".to_owned()],
             "选项表不随筛选变 —— 选中一个值不能让别的选项消失"
         );
-        assert!(
-            filtered
-                .assets
-                .iter()
-                .all(|a| a.nozzle.as_deref() == Some("0.4"))
-        );
+        assert!(filtered
+            .assets
+            .iter()
+            .all(|a| a.nozzle.as_deref() == Some("0.4")));
     }
 
     /// **类型轴每档都筛得干净**：选中一档就只出那一档。
@@ -2088,12 +2085,10 @@ mod tests {
             None,
         )
         .expect("按随包筛");
-        assert!(
-            filtered
-                .assets
-                .iter()
-                .all(|a| a.identity == AssetIdentity::Bundled)
-        );
+        assert!(filtered
+            .assets
+            .iter()
+            .all(|a| a.identity == AssetIdentity::Bundled));
         assert_eq!(
             filtered.assets.len(),
             bundled.len(),
@@ -2122,10 +2117,9 @@ mod tests {
         assert!(bytes > 0, "大小 {bytes}");
         let sha = v.sha256.as_deref().expect("哈希读得出");
         assert_eq!(sha.len(), 64, "SHA-256 是 64 位小写 hex：{sha}");
-        assert!(
-            sha.bytes()
-                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-        );
+        assert!(sha
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
         assert!(
             v.width.is_some_and(|w| w > 0) && v.height.is_some_and(|h| h > 0),
             "webp 尺寸读得出：{:?} × {:?}",
