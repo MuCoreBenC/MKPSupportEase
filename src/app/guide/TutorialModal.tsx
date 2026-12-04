@@ -24,6 +24,26 @@ import type { TutorialDef } from './postprocTutorial'
 import g from './GuideImage.module.css'
 import s from './TutorialModal.module.css'
 
+/**
+ * 翻页箭头**画出来**，不用字体的 `‹` / `›`。
+ *
+ * 字形的侧边距与基线让它在圆里永远差半格（左箭头偏左、两个都偏下）；
+ * 与 `PageToggle` 那颗 i 同一条：圈里的记号一律 SVG。
+ */
+function Chevron({ dir }: { dir: 'left' | 'right' }) {
+  return (
+    <svg viewBox="0 0 12 12" width="12" height="12" fill="none" aria-hidden="true">
+      <path
+        d={dir === 'left' ? 'M7.6 2.6 4.4 6l3.2 3.4' : 'M4.4 2.6 7.6 6l-3.2 3.4'}
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
 export default function TutorialModal({
   open,
   tutorial,
@@ -95,7 +115,7 @@ export default function TutorialModal({
                 disabled={at === 0}
                 onClick={() => setPage(at - 1)}
               >
-                ‹
+                <Chevron dir="left" />
               </button>
               <span className={s.page}>{tr('postproc.guide.pageAria', { n: at + 1, m: figures.length })}</span>
               <button
@@ -105,7 +125,7 @@ export default function TutorialModal({
                 disabled={at === last}
                 onClick={() => setPage(at + 1)}
               >
-                ›
+                <Chevron dir="right" />
               </button>
             </span>
           )}

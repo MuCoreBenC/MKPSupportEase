@@ -12,7 +12,10 @@
   gap: 6px;
 }
 
-/* 翻页那两颗：小一号的幽灵钮，与主按钮（32px）明确分档 */
+/*
+ * 翻页那两颗：小一号的幽灵钮，与主按钮（32px）明确分档。
+ * 里面的箭头是 SVG（见 `Chevron`）—— 没有字形的基线，`place-items` 居中就是视觉居中。
+ */
 .arrow {
   display: grid;
   place-items: center;
@@ -23,9 +26,6 @@
   border-radius: 50%;
   background: none;
   color: var(--text-2);
-  font: inherit;
-  font-size: 14px;
-  line-height: 1;
   cursor: pointer;
 }
 
