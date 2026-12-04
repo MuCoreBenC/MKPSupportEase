@@ -102,11 +102,21 @@ tempfile = "3"
 # `CARGO_PROFILE_DEV_DEBUG=2 cargo build` 覆盖即可，不必改这一行。
 [profile.dev]
 debug = "line-tables-only"
+# **轻优化**（2026-12-03）：`tauri dev` 平时跑的就是这一档，而图像那几条链
+# （加投影的缩放/模糊/编码、标注台烧框）在 0 优化下慢一个数量级 ——
+# 作者的原话是「这个渲染的太慢了」。`opt-level = 1` 让本 crate 的内层循环
+# 快 3~5 倍，增量编译只多一点（真正贵的依赖在下面单独拉满）。
+opt-level = 1
 
 # 依赖（tauri / wry / 那几百个 crate）**不带**调试信息：
 # 它们不参与我们的断点，但每次链接都被迫搬一遍它们的 DWARF。
+#
+# `opt-level = 2` 同上一条：`image` 的缩放与 WebP 编码是纯计算，
+# 不加优化时一张 754×904 的图光编码就要上百毫秒。依赖是**一次编好、长期复用**的，
+# 这笔钱只在第一次 `cargo build` 时付。
 [profile.dev.package."*"]
 debug = false
+opt-level = 2
 
 # 发布产物去掉符号表（2026-11-20）。
 # 之前根上只有 [profile.dev]，release 走 cargo 默认 —— exe 里带着完整符号表：

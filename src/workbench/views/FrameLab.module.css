@@ -6,10 +6,18 @@
   gap: 20px;
 }
 
-@media (max-width: 920px) {
+@media (width <= 920px) {
   .wrap {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* 左栏：两张预览 + 下面那块可折叠的"尺寸与路径" */
+.previewCol {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
 }
 
 .previews {
@@ -17,6 +25,101 @@
   grid-template-columns: 1fr 1fr;
   gap: 12px;
   min-width: 0;
+}
+
+/* 折叠区：闭合时就是一行，展开才占地方（作者：「下面不是空着吗」） */
+.info {
+  border: 1px solid var(--w-line);
+  border-radius: 8px;
+  background: var(--w-surface);
+  padding: 0 12px;
+}
+
+.infoSummary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  cursor: pointer;
+  list-style: none;
+  font-size: var(--w-fs-sm);
+  user-select: none;
+}
+
+.infoSummary::-webkit-details-marker {
+  display: none;
+}
+
+.infoSummary::before {
+  content: '▸';
+  color: var(--w-t3);
+  transition: transform 0.15s;
+}
+
+.info[open] .infoSummary::before {
+  transform: rotate(90deg);
+}
+
+.infoTitle {
+  flex: 1 1 auto;
+  color: var(--w-t2);
+}
+
+.infoBrief {
+  flex: 0 0 auto;
+  color: var(--w-t3);
+  font-variant-numeric: tabular-nums;
+}
+
+.infoBody {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 0 12px;
+}
+
+.infoTable {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 4px 10px;
+  font-size: var(--w-fs-sm);
+}
+
+.infoTable dt {
+  color: var(--w-t3);
+}
+
+.infoTable dd {
+  margin: 0;
+  color: var(--w-t1);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 一句后果：下留白装不下环境光，底部那圈阴影就被画布边缘切掉 */
+.warn {
+  margin: 0;
+  font-size: 11px;
+  color: #c2410c;
+}
+
+.infoPath {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--w-card, #f2f3f5);
+  font-family: var(--w-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+  color: var(--w-t2);
+  word-break: break-all;
+  max-height: 54px;
+  overflow: auto;
+}
+
+.infoBtns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .slot {
@@ -127,11 +230,434 @@
   cursor: zoom-in;
 }
 
-/* 渲染中的细进度条：后端已挪出主线程，这条只是"它在动" */
+/*
+ * 衬底三选：图比槽矮时上下露出来的那一条就是它，
+ * 别看着像图里的白边（作者：「我这都改成了 0，为什么上面还有白色」）。
+ * 棋盘格是默认：一眼分出"图里的像素"和"透明/衬底"。
+ */
+.canvas[data-plate='light'] {
+  background: #fff;
+}
+
+.canvas[data-plate='dark'] {
+  background: #1c1d1f;
+}
+
+.canvas[data-plate='grid'] {
+  background-color: #f7f8fa;
+  background-image:
+    linear-gradient(45deg, #e6e8ec 25%, transparent 25%, transparent 75%, #e6e8ec 75%),
+    linear-gradient(45deg, #e6e8ec 25%, transparent 25%, transparent 75%, #e6e8ec 75%);
+  background-size: 14px 14px;
+  background-position: 0 0, 7px 7px;
+}
+
+/* 图本身：它的四边就是画布边界 */
+.shot {
+  position: relative;
+  display: inline-block;
+  line-height: 0;
+  max-width: 100%;
+}
+
+.shot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid transparent;
+  pointer-events: none;
+}
+
+.canvas[data-guides='on'] .shot::after {
+  border-color: #2f6bff;
+}
+
+/*
+ * 内容框轮廓：一条 SVG 路径（超椭圆圆角），不是 div 的直角框。
+ *
+ * `vector-effect="non-scaling-stroke"` 让线宽不跟着放大层缩放 ——
+ * 800% 时仍是 1.5px，而不是 12px。
+ */
+.guideSvg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.guidePath {
+  fill: none;
+  stroke: #2f6bff;
+  stroke-width: 1.5;
+}
+
+/* 直边走虚线：一眼区分"边界"与图里的像素 */
+.guideEdge {
+  stroke-dasharray: 5 4;
+}
+
+/* 四个角走实线：角本来就短，切成虚线就认不出那是圆角了 */
+.guideCorner {
+  stroke-dasharray: none;
+}
+
+/*
+ * 所有贴在参考线上的字都按 `--guide-fix`（= 1/缩放）**算字号**，不是再套一层 transform。
+ *
+ * 早先用 `transform: scale(1/k)` 反向缩放，放大到 300% 之后字是"先按 10px 栅格化、
+ * 再缩小"的，边缘发糊（作者：「图放大之后文字就看不清了」）。改成字号本身就按 1/k 算，
+ * 文字在最终尺寸上直接排版、一次栅格化 —— 放大多少都清。
+ */
+.guideNum,
+.guideR,
+.guideSize,
+.guideInput {
+  padding: 0 calc(3px * var(--guide-fix, 1));
+  border-radius: calc(3px * var(--guide-fix, 1));
+  font-size: calc(11px * var(--guide-fix, 1));
+  line-height: calc(16px * var(--guide-fix, 1));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 圆角读数：贴在内容框右上角内侧，和留白数字同一套样式，换一档色区分 */
+.guideR {
+  position: absolute;
+  background: rgba(47, 107, 255, 0.92);
+  color: #fff;
+  pointer-events: none;
+  transform: translate(calc(-3px * var(--guide-fix, 1)), calc(3px * var(--guide-fix, 1)));
+}
+
+/* 留白数字：落在留白带的**中间**（Figma 那种贴边）：点一下变输入框 */
+.guideNum {
+  position: absolute;
+  background: rgba(17, 20, 24, 0.72);
+  color: #fff;
+  pointer-events: none;
+}
+
+.guideNum[data-edit='yes'],
+.guideR[data-edit='yes'] {
+  cursor: text;
+  pointer-events: auto;
+}
+
+.guideNum[data-edit='yes']:hover,
+.guideR[data-edit='yes']:hover {
+  background: #2f6bff;
+}
+
+/* 点开之后就是它：宽度按内容给，字号跟着反向缩放 */
+.guideInput {
+  position: absolute;
+  width: calc(56px * var(--guide-fix, 1));
+  padding: 0 calc(3px * var(--guide-fix, 1));
+  border: 1px solid #2f6bff;
+  background: #fff;
+  color: #101318;
+  font-family: inherit;
+  text-align: center;
+  outline: none;
+}
+
+/*
+ * ---- 放大层的悬浮读数（屏幕空间）----
+ *
+ * 这一层不参与缩放：字号固定 12px，放到 672% 也清楚；位置由 ImageZoom 给的
+ * `map()` 换算成视口坐标，所以它照样贴在参考线的位置上。
+ */
+.floatRoot {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.floatChip {
+  position: absolute;
+  display: inline-flex;
+  align-items: baseline;
+  gap: calc(4px * var(--chip-scale, 1));
+  margin: 0;
+  padding: 0 calc(7px * var(--chip-scale, 1));
+  border: 0;
+  border-radius: 5px;
+  background: rgba(17, 20, 24, 0.88);
+  box-shadow: 0 1px 8px rgba(0, 0, 0, 0.4);
+  color: #fff;
+  font-family: inherit;
+  font-size: calc(12px * var(--chip-scale, 1));
+  line-height: calc(20px * var(--chip-scale, 1));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.floatChip[data-blue='yes'] {
+  background: rgba(47, 107, 255, 0.94);
+}
+
+.floatChip[data-edit='yes'] {
+  pointer-events: auto;
+  cursor: text;
+}
+
+.floatChip[data-edit='yes']:hover {
+  background: #2f6bff;
+}
+
+.floatPct {
+  font-style: normal;
+  font-size: calc(10px * var(--chip-scale, 1));
+  opacity: 0.62;
+}
+
+.floatInput {
+  position: absolute;
+  height: 20px;
+  padding: 0 calc(7px * var(--chip-scale, 1));
+  border: 1px solid #2f6bff;
+  border-radius: 5px;
+  background: #fff;
+  color: #101318;
+  font-family: inherit;
+  font-size: calc(12px * var(--chip-scale, 1));
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  outline: none;
+}
+
+/* 被挪开的读数：一条细虚线指回它的锚点 */
+.floatLeads {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.floatLeads line {
+  stroke: rgba(47, 107, 255, 0.55);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+
+/* 比例：跟在像素后面的小字，别抢主数 */
+.guidePct {
+  margin-left: calc(3px * var(--guide-fix, 1));
+  font-style: normal;
+  font-size: calc(10px * var(--guide-fix, 1));
+  opacity: 0.62;
+}
+
+/* 两条宽高：画布那条在画布框下沿外，内容那条在内容框下沿内 */
+.guideSize {
+  position: absolute;
+  left: 50%;
+  background: rgba(47, 107, 255, 0.92);
+  color: #fff;
+  pointer-events: none;
+}
+
+.guideSize[data-at='canvas'] {
+  top: 100%;
+  transform: translate(-50%, calc(4px * var(--guide-fix, 1)));
+}
+
+/* 内容那条放在内容框左上角内侧：底边那块要让给"下留白"的数字 */
+.guideSize[data-at='content'] {
+  left: auto;
+  transform: translate(
+    calc(2px * var(--guide-fix, 1)),
+    calc(2px * var(--guide-fix, 1))
+  );
+}
+
+/*
+ * 拖动手柄：命中区按 `--guide-fix` 算，屏幕上永远是 12px 左右 ——
+ * 放大 800% 时不会变成 96px，缩小到 50% 也不会小到抓不住。
+ * 视觉上是中间一条 2px 的蓝线，不喧宾夺主。
+ */
+.handle {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+  outline: none;
+}
+
+.handle[data-edge='left'],
+.handle[data-edge='right'] {
+  width: calc(12px * var(--guide-fix, 1));
+  cursor: ew-resize;
+}
+
+.handle[data-edge='top'],
+.handle[data-edge='bottom'] {
+  height: calc(12px * var(--guide-fix, 1));
+  cursor: ns-resize;
+}
+
+.handle[data-edge='left'] {
+  margin-left: calc(-6px * var(--guide-fix, 1));
+}
+
+.handle[data-edge='right'] {
+  margin-right: calc(-6px * var(--guide-fix, 1));
+}
+
+.handle[data-edge='top'] {
+  margin-top: calc(-6px * var(--guide-fix, 1));
+}
+
+.handle[data-edge='bottom'] {
+  margin-bottom: calc(-6px * var(--guide-fix, 1));
+}
+
+.handle[data-edge='left']::after,
+.handle[data-edge='right']::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(5px * var(--guide-fix, 1));
+  width: calc(2px * var(--guide-fix, 1));
+  border-radius: calc(1px * var(--guide-fix, 1));
+  background: #2f6bff;
+}
+
+.handle[data-edge='top']::after,
+.handle[data-edge='bottom']::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(5px * var(--guide-fix, 1));
+  height: calc(2px * var(--guide-fix, 1));
+  border-radius: calc(1px * var(--guide-fix, 1));
+  background: #2f6bff;
+}
+
+.handle[data-edge='corner'] {
+  width: calc(16px * var(--guide-fix, 1));
+  height: calc(16px * var(--guide-fix, 1));
+  /* 四个角都用同一个锚点规则：以那个点为圆心（left/top 与 right/bottom 都适用） */
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  cursor: nwse-resize;
+  background: rgba(47, 107, 255, 0.18);
+  border: calc(2px * var(--guide-fix, 1)) solid #2f6bff;
+}
+
+.handle:focus-visible,
+.handle:hover {
+  background: rgba(47, 107, 255, 0.16);
+}
+
+/* 九宫格 + 中心十字：只画在内容框里，比参考线淡一档 */
+.gridBox {
+  position: absolute;
+  pointer-events: none;
+}
+
+.gridBox i {
+  position: absolute;
+  display: block;
+  background: rgba(47, 107, 255, 0.32);
+}
+
+.gridV {
+  top: 0;
+  bottom: 0;
+  width: calc(1px * var(--guide-fix, 1));
+}
+
+.gridH {
+  left: 0;
+  right: 0;
+  height: calc(1px * var(--guide-fix, 1));
+}
+
+.gridCenterV {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: calc(1px * var(--guide-fix, 1));
+  background: rgba(47, 107, 255, 0.55);
+}
+
+.gridCenterH {
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: calc(1px * var(--guide-fix, 1));
+  background: rgba(47, 107, 255, 0.55);
+}
+
+.guideNum[data-at='top'],
+.guideNum[data-at='bottom'] {
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.guideNum[data-at='left'],
+.guideNum[data-at='right'] {
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+
+/* 预览上方那一行：量留白 / 导出 / 衬底（左）+ 网格 / 参考线（右） */
+.guideRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  /* 工具行只在两行之间折，控件自己绝不折 */
+  flex-wrap: wrap;
+}
+
+.guideRow > * {
+  white-space: nowrap;
+}
+
+.guideToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--w-fs-sm);
+  color: var(--w-t2);
+  cursor: pointer;
+  user-select: none;
+}
+
+/* 导出成功：按钮变绿、旁边补一句"复制了什么、多大" */
+.exportNote {
+  font-size: 11px;
+  color: #2f9e6b;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 第一个开关吃下所有剩余空间 ⇒ 两个开关一起靠右 */
+.guideToggle:first-of-type {
+  margin-left: auto;
+}
+
+.guideToggle input {
+  margin: 0;
+  accent-color: #2f6bff;
+}
+
+/*
+ * 渲染进度：**两种态**
+ *  - `data-on="set"`：后端按阶段报了百分比，条按真值长（宽度走内联 style）
+ *  - `data-on="move"`：第一帧还没回来，先来回走一条，别让人以为卡死
+ */
 .progress {
   position: relative;
-  height: 2px;
-  border-radius: 2px;
+  height: 3px;
+  border-radius: 3px;
   overflow: hidden;
   background: var(--w-line);
 }
@@ -139,9 +665,15 @@
 .progress span {
   position: absolute;
   inset: 0 auto 0 0;
-  width: 35%;
+  width: 0;
   background: #2f6bff;
-  border-radius: 2px;
+  border-radius: 3px;
+  transition: width 0.14s linear;
+}
+
+.progress[data-on='move'] span {
+  width: 35%;
+  transition: none;
   animation: slide 0.9s ease-in-out infinite;
 }
 
@@ -154,24 +686,26 @@
   }
 }
 
-.presetHead {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.dirtyState {
+/* 进度旁边那句：`42% · 铺阴影` —— 等的时候知道现在卡在哪一步 */
+.progressText {
   font-size: 11px;
   color: var(--w-t3);
+  font-variant-numeric: tabular-nums;
 }
 
-.dirtyState[data-saved='yes'] {
-  color: #1f9d55;
-}
-
+/*
+ * 卡片标题：**单行、不许换行**。
+ *
+ * 「左图（原图，不渲染）」这种一换行，左卡片就比右卡片高一截，
+ * 作者第一反应是"两边长得不一样"（2026-12-04 截图）。
+ */
 .slotTitle {
+  flex: 0 1 auto;
+  min-width: 0;
   margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: var(--w-fs-sm);
   color: var(--w-t2);
   font-weight: 500;
@@ -244,93 +778,6 @@
   min-width: 0;
 }
 
-.presets {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  border-top: 1px dashed var(--w-line);
-  padding-top: 12px;
-}
-
-.saveRow {
-  display: flex;
-  gap: 8px;
-}
-
-.nameInput {
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 28px;
-  border: 1px solid var(--w-line);
-  border-radius: 8px;
-  background: var(--w-surface);
-  color: var(--w-t1);
-  font-size: var(--w-fs-sm);
-  padding: 0 8px;
-  outline: none;
-}
-
-.list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  max-height: 180px;
-  overflow: auto;
-}
-
-.item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.itemName {
-  flex: 1 1 auto;
-  text-align: left;
-  height: 26px;
-  padding: 0 8px;
-  border: 1px solid var(--w-line);
-  border-radius: 6px;
-  background: var(--w-surface);
-  color: var(--w-t1);
-  font-size: var(--w-fs-sm);
-  cursor: pointer;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.itemName:hover {
-  border-color: var(--w-t3);
-}
-
-.itemDel {
-  flex: 0 0 auto;
-  width: 24px;
-  height: 26px;
-  border: 1px solid var(--w-line);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--w-t3);
-  cursor: pointer;
-  line-height: 1;
-}
-
-.itemDel:hover {
-  color: #d93a3a;
-  border-color: #d93a3a;
-}
-
-.groupTitle {
-  margin: 0;
-  font-size: var(--w-fs-sm);
-  color: var(--w-t2);
-  font-weight: 500;
-}
-
 .btn,
 .btnPrimary {
   height: 30px;
@@ -357,4 +804,145 @@
 
 .btnPrimary:hover {
   background: #1f55d6;
+}
+
+/*
+ * 批量量留白：一条工具行 + 一张表。
+ * 表里的"组"是重点 —— 同来源不同尺寸的图应当落进同一组，一眼能看出有没有例外。
+ */
+.batchBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.batchGroups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.batchGroup {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 5px;
+  background: rgba(47, 107, 255, 0.14);
+  color: #7ea6ff;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.batchGroup em {
+  font-style: normal;
+  opacity: 0.7;
+}
+
+.batchList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  max-height: 260px;
+  overflow: auto;
+  list-style: none;
+}
+
+.batchRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px;
+  border-radius: 5px;
+  font-size: 11px;
+}
+
+.batchRow:nth-child(odd) {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.batchName {
+  flex: 0 1 220px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--w-t2);
+}
+
+.batchNum {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--w-t2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.batchNum[data-bad='yes'] {
+  color: #c2410c;
+}
+
+.batchDel {
+  flex: 0 0 auto;
+  padding: 1px 8px;
+  border: 1px solid var(--w-line);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--w-t3);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.batchDel:hover {
+  border-color: #c2410c;
+  color: #c2410c;
+}
+
+/* 批量表里的缩略图：36×28，点开就是带参考线的大图 */
+.batchPeek {
+  flex: 0 0 auto;
+  display: block;
+  width: 36px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--w-line);
+  border-radius: 4px;
+  background-color: #f7f8fa;
+  background-image:
+    linear-gradient(45deg, #e6e8ec 25%, transparent 25%, transparent 75%, #e6e8ec 75%),
+    linear-gradient(45deg, #e6e8ec 25%, transparent 25%, transparent 75%, #e6e8ec 75%);
+  background-size: 8px 8px;
+  background-position: 0 0, 4px 4px;
+  overflow: hidden;
+  cursor: zoom-in;
+}
+
+.batchPeek img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.batchPeek:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.batchPeek:hover:not(:disabled) {
+  border-color: #2f6bff;
+}
+
+/* 导出之后就地给一句：顶栏那颗按钮常常已经滚出视野 */
+.batchNote {
+  font-size: 11px;
+  color: #2f9e6b;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }

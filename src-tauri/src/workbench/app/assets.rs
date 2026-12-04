@@ -34,8 +34,8 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::error::AppError;
 use crate::ipc::traced;
-use crate::workbench::domain::wording::{AssetIdentity, BuildState};
 use crate::workbench::domain::Visibility;
+use crate::workbench::domain::wording::{AssetIdentity, BuildState};
 use crate::workbench::load_session_presets;
 use crate::workbench::paths;
 use crate::workbench::presets::{AssetKind, Presets};
@@ -843,11 +843,25 @@ pub fn wb_set_asset_delivery(asset_id: String, delivery: String) -> Result<Asset
 /// 确认了再走 [`wb_frame_apply`]。
 #[tauri::command(async)]
 pub fn wb_frame_preview(
+    app: tauri::AppHandle,
     asset_id: String,
     params: super::frame::FrameParams,
-) -> Result<String, AppError> {
+    max_dim: Option<u32>,
+) -> Result<super::frame::FramePreview, AppError> {
+    use tauri::Emitter as _;
+    let cap = max_dim
+        .unwrap_or(super::frame::PREVIEW_MAX_DIM)
+        .clamp(200, 4096);
+    let mut report = |step: &'static str, fraction: f32| {
+        let _ = app.emit(
+            super::frame::FRAME_PROGRESS_EVENT,
+            super::frame::FrameProgress { step, fraction },
+        );
+    };
     traced("wb_frame_preview", |_| {
-        with_ctx(|ctx| {
+        /* 台账那一段只借一下（读完就放锁）—— 渲染要几百毫秒，攥着全局锁会把
+        界面上那些 800ms 一次的轮询一起堵住，看着就像"点了没反应" */
+        let (root, rel) = with_ctx(|ctx| {
             let root = ctx
                 .presets
                 .assets
@@ -860,31 +874,82 @@ pub fn wb_frame_preview(
                 })?;
                 asset.path.trim().to_string()
             };
-            if rel.is_empty() {
-                return Err(AppError::invalid_argument("这条资产没有文件，加不了投影"));
-            }
-            let src = std::fs::read(root.join(&rel))
-                .map_err(|e| AppError::io("原图读不到").with_detail(e.to_string()))?;
-            let img = image::load_from_memory(&src)
-                .map_err(|e| {
-                    AppError::invalid_argument("原图解不出来（只认 PNG / WebP 这类）")
-                        .with_detail(e.to_string())
-                })?
-                .to_rgba8();
-            let bytes = super::frame::encode_webp(&super::frame::frame_image_with(&img, &params))?;
-            Ok(crate::workbench::app::annotation::b64(&bytes))
+            Ok((root, rel))
+        })?;
+        if rel.is_empty() {
+            return Err(AppError::invalid_argument("这条资产没有文件，加不了投影"));
+        }
+        let src = std::fs::read(root.join(&rel))
+            .map_err(|e| AppError::io("原图读不到").with_detail(e.to_string()))?;
+        report("decode", 0.06);
+        let img = image::load_from_memory(&src)
+            .map_err(|e| {
+                AppError::invalid_argument("原图解不出来（只认 PNG / WebP 这类）")
+                    .with_detail(e.to_string())
+            })?
+            .to_rgba8();
+        report("decode", 0.10);
+        let (out, layout) =
+            super::frame::frame_image_preview(&img, &params, cap, &mut report);
+        report("encode", 0.96);
+        let bytes = super::frame::encode_webp(&out)?;
+        report("done", 1.0);
+        Ok(super::frame::FramePreview {
+            image: crate::workbench::app::annotation::b64(&bytes),
+            layout,
         })
     })
 }
 
 /// **加投影预览（任意字节）**：调参台用 —— 图不必是台账里的资产，
 /// 可以是从本地挑的一张。`data` 是 base64 的原图字节。
+///
+/// `max_dim` 是给调参台"拖动时实时"用的（`None` = 1400）：拖滑块时 720 的长边
+/// 一张图少一半像素，往返才跟得上手；松手后弹窗那边仍是 1400。
 #[tauri::command(async)]
 pub fn wb_frame_preview_bytes(
+    app: tauri::AppHandle,
     data: String,
     params: super::frame::FrameParams,
-) -> Result<String, AppError> {
+    max_dim: Option<u32>,
+) -> Result<super::frame::FramePreview, AppError> {
+    let cap = max_dim
+        .unwrap_or(super::frame::PREVIEW_MAX_DIM)
+        .clamp(200, 4096);
+    use tauri::Emitter as _;
+    let mut report = |step: &'static str, fraction: f32| {
+        let _ = app.emit(
+            super::frame::FRAME_PROGRESS_EVENT,
+            super::frame::FrameProgress { step, fraction },
+        );
+    };
     traced("wb_frame_preview_bytes", |_| {
+        let raw = super::frame::b64_decode(&data)?;
+        report("decode", 0.06);
+        let img = image::load_from_memory(&raw)
+            .map_err(|e| {
+                AppError::invalid_argument("这个文件解不出图（只认 PNG / JPEG / WebP）")
+                    .with_detail(e.to_string())
+            })?
+            .to_rgba8();
+        report("decode", 0.10);
+        let (out, layout) = super::frame::frame_image_preview(&img, &params, cap, &mut report);
+        report("encode", 0.96);
+        let bytes = super::frame::encode_webp(&out)?;
+        report("done", 1.0);
+        Ok(super::frame::FramePreview {
+            image: crate::workbench::app::annotation::b64(&bytes),
+            layout,
+        })
+    })
+}
+
+/// **量留白（任意字节）**：调参台用 —— 从一张已经带好留白的图反推四边边距。
+///
+/// 只量，不写盘、不改参数：四个像素 + 三个比例交回前端，由界面决定要不要套用。
+#[tauri::command(async)]
+pub fn wb_frame_measure_bytes(data: String) -> Result<super::frame::FrameMeasure, AppError> {
+    traced("wb_frame_measure_bytes", |_| {
         let raw = super::frame::b64_decode(&data)?;
         let img = image::load_from_memory(&raw)
             .map_err(|e| {
@@ -892,8 +957,42 @@ pub fn wb_frame_preview_bytes(
                     .with_detail(e.to_string())
             })?
             .to_rgba8();
-        let bytes = super::frame::encode_webp(&super::frame::frame_image_with(&img, &params))?;
-        Ok(crate::workbench::app::annotation::b64(&bytes))
+        Ok(super::frame::measure_insets(&img))
+    })
+}
+
+/// **量留白（台账里的资产）**：与 [`wb_frame_measure_bytes`] 同一把尺子，
+/// 只是图从台账的资产根读。
+#[tauri::command(async)]
+pub fn wb_frame_measure(asset_id: String) -> Result<super::frame::FrameMeasure, AppError> {
+    traced("wb_frame_measure", |_| {
+        let (root, rel) = with_ctx(|ctx| {
+            let root = ctx
+                .presets
+                .assets
+                .asset_root()
+                .ok_or_else(|| AppError::io("这一侧没有资产载荷根，读不到图"))?
+                .to_path_buf();
+            let rel = {
+                let asset = ctx.presets.assets.get(&asset_id).ok_or_else(|| {
+                    AppError::not_found(format!("台账里没有这条资产：{asset_id}"))
+                })?;
+                asset.path.trim().to_string()
+            };
+            Ok((root, rel))
+        })?;
+        if rel.is_empty() {
+            return Err(AppError::invalid_argument("这条资产没有文件，量不了留白"));
+        }
+        let src = std::fs::read(root.join(&rel))
+            .map_err(|e| AppError::io("原图读不到").with_detail(e.to_string()))?;
+        let img = image::load_from_memory(&src)
+            .map_err(|e| {
+                AppError::invalid_argument("原图解不出来（只认 PNG / WebP 这类）")
+                    .with_detail(e.to_string())
+            })?
+            .to_rgba8();
+        Ok(super::frame::measure_insets(&img))
     })
 }
 
@@ -902,9 +1001,17 @@ pub fn wb_frame_preview_bytes(
 /// 原图一个字节都不动；切换回原图只是把台账那一格对调（[`wb_set_asset_variant`]）。
 #[tauri::command(async)]
 pub fn wb_frame_apply(
+    app: tauri::AppHandle,
     asset_id: String,
     params: super::frame::FrameParams,
 ) -> Result<AssetList, AppError> {
+    use tauri::Emitter as _;
+    let report = |step: &'static str, fraction: f32| {
+        let _ = app.emit(
+            super::frame::FRAME_PROGRESS_EVENT,
+            super::frame::FrameProgress { step, fraction },
+        );
+    };
     traced("wb_frame_apply", |_| {
         with_struct_ctx(
             "frame",
@@ -927,14 +1034,22 @@ pub fn wb_frame_apply(
                 }
                 let src = std::fs::read(root.join(&rel))
                     .map_err(|e| AppError::io("原图读不到").with_detail(e.to_string()))?;
+                report("decode", 0.06);
                 let img = image::load_from_memory(&src)
                     .map_err(|e| {
                         AppError::invalid_argument("原图解不出来（只认 PNG / WebP 这类）")
                             .with_detail(e.to_string())
                     })?
                     .to_rgba8();
-                let bytes =
-                    super::frame::encode_webp(&super::frame::frame_image_with(&img, &params))?;
+                report("decode", 0.10);
+                /* 成品是**全尺寸**（预览限了最长边，落盘这一份不能限） */
+                let out = super::frame::frame_image_with_progress(
+                    &img,
+                    &params,
+                    &mut |step, fraction| report(step, fraction),
+                );
+                report("encode", 0.96);
+                let bytes = super::frame::encode_webp(&out)?;
                 let new_rel = super::frame::frame_rel_path(&rel);
                 let dst = root.join(&new_rel);
                 if let Some(dir) = dst.parent() {
@@ -944,6 +1059,7 @@ pub fn wb_frame_apply(
                 crate::fsx::atomic::atomic_write(&dst, &bytes)
                     .map_err(|e| AppError::io("新图写不进去").with_detail(e.to_string()))?;
                 ctx.presets.adopt_asset_path(&asset_id, &new_rel)?;
+                report("done", 1.0);
                 list_now(ctx)
             },
         )
@@ -1316,7 +1432,7 @@ fn move_asset_file(ctx: &super::Ctx, row: &RenameRowView) -> Result<(), AppError
             Err(e) => {
                 return Err(
                     AppError::io(format!("旧文件「{old_rel}」删不掉")).with_detail(e.to_string())
-                )
+                );
             }
         }
     }
@@ -1724,6 +1840,24 @@ pub fn wb_reveal_asset(app: tauri::AppHandle, asset_id: String) -> Result<(), Ap
     })
 }
 
+/// 「这条资产的绝对路径」（2026-12-03）：「复制路径」用 —— 相对路径复制出去
+/// 粘到终端里还得自己拼源根，那不叫复制路径。
+///
+/// 与 [`wb_reveal_asset`] 同一条纪律：**前端只传 id**，路径由后端算。
+/// 与它唯一的区别是文件不在也照常返回（复制一个路径不该因为文件被挪走就失败）。
+#[tauri::command(async)]
+pub fn wb_asset_abs_path(asset_id: String) -> Result<String, AppError> {
+    traced("wb_asset_abs_path", |_| {
+        let presets = load_session_presets()?;
+        let asset = presets
+            .assets
+            .get(&asset_id)
+            .ok_or_else(|| AppError::not_found(format!("没有资产「{asset_id}」")))?;
+        let (_, target, _) = target_of(&presets, asset)?;
+        Ok(target.display().to_string())
+    })
+}
+
 fn parse_kind(s: &str) -> Option<AssetKind> {
     [
         AssetKind::Image,
@@ -1843,10 +1977,12 @@ mod tests {
             vec!["0.2".to_owned(), "0.4".to_owned()],
             "选项表不随筛选变 —— 选中一个值不能让别的选项消失"
         );
-        assert!(filtered
-            .assets
-            .iter()
-            .all(|a| a.nozzle.as_deref() == Some("0.4")));
+        assert!(
+            filtered
+                .assets
+                .iter()
+                .all(|a| a.nozzle.as_deref() == Some("0.4"))
+        );
     }
 
     /// **类型轴每档都筛得干净**：选中一档就只出那一档。
@@ -1952,10 +2088,12 @@ mod tests {
             None,
         )
         .expect("按随包筛");
-        assert!(filtered
-            .assets
-            .iter()
-            .all(|a| a.identity == AssetIdentity::Bundled));
+        assert!(
+            filtered
+                .assets
+                .iter()
+                .all(|a| a.identity == AssetIdentity::Bundled)
+        );
         assert_eq!(
             filtered.assets.len(),
             bundled.len(),
@@ -1984,9 +2122,10 @@ mod tests {
         assert!(bytes > 0, "大小 {bytes}");
         let sha = v.sha256.as_deref().expect("哈希读得出");
         assert_eq!(sha.len(), 64, "SHA-256 是 64 位小写 hex：{sha}");
-        assert!(sha
-            .bytes()
-            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
+        assert!(
+            sha.bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        );
         assert!(
             v.width.is_some_and(|w| w > 0) && v.height.is_some_and(|h| h > 0),
             "webp 尺寸读得出：{:?} × {:?}",

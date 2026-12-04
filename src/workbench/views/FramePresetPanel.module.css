@@ -1,0 +1,207 @@
+/* 预设区块（见 FramePresetPanel.tsx）：三页签 + 常驻列表 + 保存行，全部走 --w-* token */
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--w-line);
+  border-radius: 10px;
+  background: var(--w-surface);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--w-fs-sm);
+  font-weight: 600;
+  color: var(--w-t1);
+}
+
+.tabs {
+  display: inline-flex;
+  border: 1px solid var(--w-line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.tab {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--w-t2);
+  font-size: var(--w-fs-sm);
+  cursor: pointer;
+}
+
+.tab + .tab {
+  border-left: 1px solid var(--w-line);
+}
+
+.tab[data-on='yes'] {
+  background: #2f6bff;
+  color: #fff;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.group {
+  padding: 6px 2px 2px;
+  font-size: 11px;
+  color: var(--w-t3);
+}
+
+.empty {
+  padding: 4px 2px;
+  font-size: 11px;
+  color: var(--w-t3);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 7px;
+}
+
+.row[data-on='yes'] {
+  background: rgba(47, 107, 255, 0.16);
+}
+
+.pick {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 14px minmax(0, auto) minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--w-t2);
+  font-size: var(--w-fs-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.pick:hover:not(:disabled) {
+  background: rgba(47, 107, 255, 0.1);
+}
+
+.pick:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.check {
+  width: 14px;
+  color: #2f6bff;
+  font-size: 12px;
+  text-align: center;
+}
+
+.rowName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--w-t1);
+}
+
+.rowSub {
+  justify-self: end;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--w-t3);
+  font-variant-numeric: tabular-nums;
+}
+
+.del {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 22px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--w-t3);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.del:hover {
+  color: #e5484d;
+  background: rgba(229, 72, 77, 0.12);
+}
+
+.state {
+  margin: 0;
+  font-size: 11px;
+  color: #c2410c;
+}
+
+.saveRow {
+  display: flex;
+  gap: 6px;
+}
+
+.nameInput {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--w-line);
+  border-radius: 8px;
+  background: var(--w-surface);
+  color: var(--w-t1);
+  font-size: var(--w-fs-sm);
+  outline: none;
+}
+
+.nameInput:focus {
+  border-color: #2f6bff;
+}
+
+.nameInput::placeholder {
+  color: var(--w-t3);
+}
+
+.save {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--w-line);
+  border-radius: 8px;
+  background: var(--w-surface);
+  color: var(--w-t1);
+  font-size: var(--w-fs-sm);
+  cursor: pointer;
+}
+
+.save:hover:not(:disabled) {
+  border-color: #2f6bff;
+}
+
+.save:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

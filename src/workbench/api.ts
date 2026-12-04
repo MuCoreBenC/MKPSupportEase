@@ -2393,17 +2393,34 @@ export interface VersionAssetRef {
 export type AssetKind = 'image' | 'icon' | 'model' | 'slicerProfile' | 'mkPreset' | 'guide'
 
 /**
- * **加投影的五个旋钮**（`frame.rs` 的 `FrameParams`）。
+ * **加投影的旋钮**（`frame.rs` 的 `FrameParams`）。
+ *
+ * 四边留白各占一格：**左右各自独立**、上下各自独立（早先左右共用一个 `insetX`，
+ * 拖动时必然联动）。上下两格在"锁定画布"那条路里只表示"余量怎么分"的比值。
  *
  * 后端会再夹一次范围 —— 这里给的范围只是"输得进去"，安全边界在后端。
  */
 export interface FrameParams {
-  /** 左右留白比例，0~0.45 */
+  /** **左**留白比例，0~0.45（占画布宽） */
   insetX: number
-  /** 上下留白比例，0~0.45 */
-  insetY: number
+  /** **右**留白比例，0~0.45（占画布宽） */
+  insetRight: number
+  /** 上留白比例，0~0.45（一般比 `insetBottom` 小） */
+  insetTop: number
+  /** 下留白比例，0~0.45（阴影落在这边） */
+  insetBottom: number
   /** 内容圆角（像素） */
   radius: number
+  /**
+   * 圆角平滑度 0~1：`n = 2 + 4*smooth`。
+   * 0 = 纯圆弧（Figma 普通圆角），0.5 = 苹果那种连续曲率，1 更鼓
+   */
+  smooth: number
+  /**
+   * **自由画布**：画布 = 内容 + 四边留白（内容 1:1 不缩放，输出比例不跟原图绑）。
+   * 关掉则画布锁成原图尺寸，四边只能"钉住一边、另一边吃余量"。
+   */
+  freeCanvas: boolean
   /** 阴影模糊半径（像素） */
   blur: number
   /** 阴影向下偏移（像素，可为负） */
@@ -2420,15 +2437,147 @@ export interface FrameParams {
 
 /** 出厂那套观感（与 `FrameParams::default()` 同一个数） */
 export const FRAME_PARAMS_DEFAULT: FrameParams = {
-  insetX: 0.06,
-  insetY: 0.06,
+  insetX: 0.07,
+  insetRight: 0.07,
+  insetTop: 0.04,
+  insetBottom: 0.13,
   radius: 12,
-  blur: 10,
-  offsetY: 8,
-  alpha: 0.28,
-  blurAmbient: 30,
-  offsetAmbientY: 20,
-  alphaAmbient: 0.126,
+  smooth: 0.5,
+  freeCanvas: true,
+  blur: 12,
+  offsetY: 4,
+  alpha: 0.34,
+  blurAmbient: 40,
+  offsetAmbientY: 18,
+  alphaAmbient: 0.2,
+}
+
+/**
+ * 把一份**可能来自旧版**的参数补齐成当前形状。
+ *
+ * 调参台那套预设存在 `localStorage`，字段可能是旧版写下的（只有 `insetY`、
+ * 或者左右共用一个 `insetX`、没有 `smooth` / `freeCanvas`）。
+ * 后端 `deny_unknown_fields`，多一个少一个都拒 —— 所以在界面上就归一，
+ * 别让"点一条旧预设"变成一次报错。
+ *
+ * - 旧 `insetY` → 上下两格（老观感就是均分）
+ * - 旧 `insetX`（左右共用）→ 右边跟着左边，原来是对称的
+ * - 没有 `smooth` → 0.5（n=4，与旧渲染逐像素一致）
+ * - 没有 `freeCanvas` → 打开（这是现在的默认观感）
+ */
+export function normalizeFrameParams(raw: unknown): FrameParams {
+  const src = (raw ?? {}) as Record<string, unknown>
+  const num = (v: unknown, fallback: number): number =>
+    typeof v === 'number' && Number.isFinite(v) ? v : fallback
+  const legacyY = num(src.insetY, Number.NaN)
+  const insetX = num(src.insetX, FRAME_PARAMS_DEFAULT.insetX)
+  return {
+    insetX,
+    insetRight: num(src.insetRight, insetX),
+    insetTop: num(src.insetTop, Number.isFinite(legacyY) ? legacyY : FRAME_PARAMS_DEFAULT.insetTop),
+    insetBottom: num(
+      src.insetBottom,
+      Number.isFinite(legacyY) ? legacyY : FRAME_PARAMS_DEFAULT.insetBottom,
+    ),
+    radius: num(src.radius, FRAME_PARAMS_DEFAULT.radius),
+    smooth: num(src.smooth, FRAME_PARAMS_DEFAULT.smooth),
+    freeCanvas: src.freeCanvas === false ? false : FRAME_PARAMS_DEFAULT.freeCanvas,
+    blur: num(src.blur, FRAME_PARAMS_DEFAULT.blur),
+    offsetY: num(src.offsetY, FRAME_PARAMS_DEFAULT.offsetY),
+    alpha: num(src.alpha, FRAME_PARAMS_DEFAULT.alpha),
+    blurAmbient: num(src.blurAmbient, FRAME_PARAMS_DEFAULT.blurAmbient),
+    offsetAmbientY: num(src.offsetAmbientY, FRAME_PARAMS_DEFAULT.offsetAmbientY),
+    alphaAmbient: num(src.alphaAmbient, FRAME_PARAMS_DEFAULT.alphaAmbient),
+  }
+}
+
+/** 加投影那条链的进度事件名（`frame.rs` 的 `FRAME_PROGRESS_EVENT`） */
+export const FRAME_PROGRESS_EVENT = 'frame-progress'
+
+/** 一条加投影进度：`fraction` 已经是 0~1 的全局值 */
+export interface FrameProgress {
+  /** `decode` / `resize` / `mask` / `shadow` / `compose` / `encode` / `done` */
+  step: string
+  fraction: number
+}
+
+/**
+ * 这次渲染的**几何**（`frame.rs` 的 `FrameLayout`）。
+ *
+ * 四边留白是**实际值**（像素），不是参数里那四个百分比 —— 取整与余量都在后端落定。
+ * `width/height` 是**画布**：自由画布时它比原图大（`srcWidth/srcHeight` 才是原图），
+ * 锁定时两者相等。
+ */
+export interface FrameLayout {
+  /** 画布像素 */
+  width: number
+  height: number
+  /** 原图像素（自由画布时画布比它大） */
+  srcWidth: number
+  srcHeight: number
+  contentWidth: number
+  contentHeight: number
+  left: number
+  right: number
+  top: number
+  bottom: number
+  /** 内容相对原图的缩放（自由画布恒为 1） */
+  scale: number
+  /** 画到内容框上的圆角（内容坐标，已乘 scale）与平滑度 —— 参考线照着它画 */
+  radius: number
+  smooth: number
+}
+
+/** 预览的返回：图 + 几何 */
+export interface FramePreview {
+  /** base64 无损 WebP（不带 `data:` 前缀） */
+  image: string
+  layout: FrameLayout
+}
+
+/**
+ * **量留白**的返回（`frame.rs` 的 `FrameMeasure`）：从一张已经带好留白的图
+ * 反推四边边距与圆角。四个 `inset*` 是**占画布**的比例，可直接套进 `FrameParams`。
+ *
+ * 只量留白与圆角，不推阴影 —— 两层模糊 + 偏移 + 浓度从一张成品图反解是欠定的。
+ */
+export interface FrameMeasure {
+  width: number
+  height: number
+  left: number
+  top: number
+  right: number
+  bottom: number
+  insetX: number
+  insetRight: number
+  insetTop: number
+  insetBottom: number
+  /** 圆角像素 */
+  radiusPx: number
+  /** 圆角占**内容短边**的比例（跨尺寸套用要用它） */
+  radiusRatio: number
+  /** 平滑度 0~1 */
+  smooth: number
+  /** 四角拟合的半径分歧（像素）；大了说明量不准 */
+  cornerDev: number
+  /**
+   * **反推出来的阴影**（两层：接触 + 环境）。
+   *
+   * 只在我们这套两层高斯模型内最像 —— macOS 原生窗口阴影是系统多层合成，
+   * 所以一定要看 `dev`（残差），大了就是"不像，别全信"。
+   */
+  shadow: {
+    blur: number
+    offsetY: number
+    alpha: number
+    blurAmbient: number
+    offsetAmbientY: number
+    alphaAmbient: number
+    /** 拟合残差（阴影不透明度尺度上的 RMSE）；> 0.05 就该标"不像" */
+    dev: number
+  }
+  /** 内容按什么认出来的：`alpha`（透明边）/ `color`（同色底） */
+  basis: 'alpha' | 'color'
 }
 
 /** `assets::AssetView` —— 资产域①层的一条定义（`presets/assets.toml`） */
@@ -3214,15 +3363,22 @@ export const wb = {
     invoke<AssetList>('wb_set_asset_delivery', { assetId, delivery }),
 
   /**
-   * **加投影的预览**：后端算出带圆角 / 留白 / 阴影的那张图，回 base64。
+   * **加投影的预览**：后端算出带圆角 / 留白 / 阴影的那张图，回 base64 + 几何。
    * 一个盘都不写 —— 与标注台「拍照不存相册」同一档。
    */
-  framePreview: (assetId: string, params: FrameParams) =>
-    invoke<string>('wb_frame_preview', { assetId, params }),
+  framePreview: (assetId: string, params: FrameParams, maxDim?: number) =>
+    invoke<FramePreview>('wb_frame_preview', { assetId, params, maxDim }),
 
   /** **任意字节的预览**（调参台用）：`data` 是 base64 原图字节 */
-  framePreviewBytes: (data: string, params: FrameParams) =>
-    invoke<string>('wb_frame_preview_bytes', { data, params }),
+  framePreviewBytes: (data: string, params: FrameParams, maxDim?: number) =>
+    invoke<FramePreview>('wb_frame_preview_bytes', { data, params, maxDim }),
+
+  /** **量留白**（台账里那条资产）：回四边像素与三个比例，不写盘 */
+  frameMeasure: (assetId: string) => invoke<FrameMeasure>('wb_frame_measure', { assetId }),
+
+  /** **量留白**（任意字节，调参台用） */
+  frameMeasureBytes: (data: string) =>
+    invoke<FrameMeasure>('wb_frame_measure_bytes', { data }),
 
   /** **加投影并采用**：写 `<干名>.frame.webp`，旧图进同族，`path` 指向新图 */
   frameApply: (assetId: string, params: FrameParams) =>
@@ -3327,6 +3483,9 @@ export const wb = {
    * 只读、只开窗口、不碰任何状态。文件不在时后端如实拒绝（附期望路径）
    */
   revealAsset: (assetId: string) => invoke<void>('wb_reveal_asset', { assetId }),
+
+  /** 「复制路径」：这一条资产的**绝对路径**（文件不在也照给） */
+  assetAbsPath: (assetId: string) => invoke<string>('wb_asset_abs_path', { assetId }),
 
   /**
    * 加一台机型 = **新建一个 `presets/machines/{ID}.toml`**。

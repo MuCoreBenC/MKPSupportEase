@@ -8,7 +8,15 @@
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  background: var(--scrim);
+  /*
+   * 画布**之外**的背景：跟图自己的衬底是两件事，各有一颗按钮。
+   * 一律**实色**（作者：「透明的时候背景不要这种透明」）——
+   * 半透明的底会把背后的界面透出来，边界就又糊了。
+   */
+  background: #14161a;
+  /* 放大层里不做文本选择：拖图、拖手柄时不该顺带选中一片字 */
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .wrap {
@@ -19,12 +27,16 @@
   max-height: 86vh;
 }
 
-.img {
-  display: block;
+/*
+ * 变换的载体：**图 + 参考线**一起缩放（2026-12-03，作者：「点击放大了就看不到」）。
+ * 早先 transform 挂在 img 自己身上，叠在它上面的一层不会跟着动，框线就脱开了。
+ */
+.frame {
+  position: relative;
+  display: inline-block;
+  line-height: 0;
   max-width: 92vw;
   max-height: 86vh;
-  /* 图自带窗口投影 + 透明边；这里只给一点点圆角，不另加影子（与全站"一像素装饰都不加"一致） */
-  border-radius: 2px;
   /*
    * ★ **不许挂 `transition`**（2026-10-16，作者：「滚动滚轮这一个感觉好迟钝，还会闪」）。
    *   缩放逐帧由 rAF 写内联 `transform`；再叠一层 CSS 过渡 = 每个滚轮事件都从头播一遍
@@ -32,6 +44,93 @@
    */
   will-change: transform;
   transform-origin: center center;
+}
+
+.img[data-ring='no'] {
+  box-shadow: none;
+}
+
+.scrim[data-page='white'] {
+  background: #fff;
+}
+
+.scrim[data-page='light'] {
+  background: #f2f3f5;
+}
+
+.scrim[data-page='grid'] {
+  background-color: #f7f8fa;
+  background-image:
+    linear-gradient(45deg, #e6e8ec 25%, transparent 25%, transparent 75%, #e6e8ec 75%),
+    linear-gradient(45deg, #e6e8ec 25%, transparent 25%, transparent 75%, #e6e8ec 75%);
+  background-size: 14px 14px;
+  background-position: 0 0, 7px 7px;
+}
+
+.img {
+  display: block;
+  max-width: 92vw;
+  max-height: 86vh;
+  /* 画布边界：1px（按反向缩放算，放大 800% 也还是 1px），看阴影时可关掉 */
+  box-shadow: 0 0 0 calc(1px * var(--guide-fix, 1)) rgba(127, 131, 138, 0.55);
+  /* 图自带窗口投影 + 透明边；这里只给一点点圆角，不另加影子（与全站"一像素装饰都不加"一致） */
+  border-radius: 2px;
+  /* 按住能拖（2026-12-03）：放大之后看图找细节，光靠滚轮挪不动 */
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.img[data-drag='yes'] {
+  cursor: grabbing;
+}
+
+/*
+ * 悬浮读数层：**不参与缩放**。
+ * 它挂的是"图那块屏幕矩形"的坐标，所以缩放/平移时自己跟着走，
+ * 字号永远是屏幕上的字号（这是"放大到 672% 字还糊"的正解）。
+ */
+.screenLayer {
+  position: fixed;
+  inset: 0;
+  z-index: 81;
+  pointer-events: none;
+}
+
+/*
+ * 顶部那排按钮：边框 / 背景 / 衬底 / 关闭。
+ *
+ * 一颗一颗按 `right` 排会随文案宽度错位，干脆用一个 flex 条 —— 加按钮不用改定位。
+ */
+.topBar {
+  position: fixed;
+  top: 18px;
+  right: 22px;
+  z-index: 82;
+  display: flex;
+  gap: 8px;
+}
+
+.topBtn {
+  height: 30px;
+  padding: 0 13px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-solid);
+  color: var(--text-1);
+  font-size: var(--fs-label);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.topBtn:hover {
+  border-color: var(--primary, #2f6bff);
+}
+
+/* 边框开关：开着时按钮自己也有个标记，免得忘了它在管什么 */
+.topBtn[data-on='yes'] {
+  border-color: var(--primary, #2f6bff);
+  color: var(--primary, #2f6bff);
 }
 
 .hint {
@@ -58,4 +157,14 @@
 
 .plateDark {
   background: #1c1d1f;
+}
+
+/* 棋盘格：一眼分出"图里的像素"和"透明/衬底" */
+.plateGrid {
+  background-color: #f7f8fa;
+  background-image:
+    linear-gradient(45deg, #e6e8ec 25%, transparent 25%, transparent 75%, #e6e8ec 75%),
+    linear-gradient(45deg, #e6e8ec 25%, transparent 25%, transparent 75%, #e6e8ec 75%);
+  background-size: 14px 14px;
+  background-position: 0 0, 7px 7px;
 }

@@ -997,6 +997,8 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         app::assets::wb_asset_inspect,
         // 「在访达中显示」：前端只传资产 id，路径由后端算（只读、只开窗口、不碰状态）
         app::assets::wb_reveal_asset,
+        // 「复制路径」的绝对路径：同上，只传 id；文件不在也照给
+        app::assets::wb_asset_abs_path,
         app::assets::wb_remove_asset,
         // 改名（2026-11-19）：一条命令 = 一条撤销 = 保存才落盘。预览只算不写，
         // 与落盘共用 `plan_renames`（预览说能改，落盘就不会被同一件事拒）
@@ -1005,6 +1007,8 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         app::assets::wb_set_asset_delivery,
         app::assets::wb_frame_preview,
         app::assets::wb_frame_preview_bytes,
+        app::assets::wb_frame_measure,
+        app::assets::wb_frame_measure_bytes,
         app::assets::wb_frame_apply,
         app::assets::wb_set_asset_variant,
         app::assets::wb_set_calibration_identity,

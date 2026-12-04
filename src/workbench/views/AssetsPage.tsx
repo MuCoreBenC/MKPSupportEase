@@ -1233,7 +1233,7 @@ export default function AssetsPage({
         asset={frameOf}
         onClose={() => setFrameOf(null)}
         onApplied={() => {
-          void load()
+          void load(kind, assign, slicer, nozzle, layer, q, group)
           toasts.push('已生成新图片并切换')
         }}
         onError={(t) => toasts.push(t)}

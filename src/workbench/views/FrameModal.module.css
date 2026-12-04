@@ -6,7 +6,7 @@
   gap: 20px;
 }
 
-@media (max-width: 720px) {
+@media (width <= 720px) {
   .wrap {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -37,11 +37,21 @@
 
 /* 白就是白：作者要的是"明亮模式下的观感"，不是设计 token 里的灰面 */
 .light {
-  background: #ffffff;
+  background: #fff;
 }
 
 .dark {
   background: #1c1d1f;
+}
+
+/* 棋盘格：放大看"阴影有没有被画布裁掉"时，边界一眼可见 */
+.grid {
+  background-color: #f7f8fa;
+  background-image:
+    linear-gradient(45deg, #e6e8ec 25%, transparent 25%, transparent 75%, #e6e8ec 75%),
+    linear-gradient(45deg, #e6e8ec 25%, transparent 25%, transparent 75%, #e6e8ec 75%);
+  background-size: 14px 14px;
+  background-position: 0 0, 7px 7px;
 }
 
 /* 预览本身是个按钮（点开看大图），所以要把按钮的默认长相全部抹掉 */
@@ -79,6 +89,53 @@
   color: var(--w-t3);
 }
 
+/* 进度：`set` 按真值长，`move` 在第一帧回来之前来回走 */
+.progressRow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 10px;
+}
+
+.progress {
+  position: relative;
+  height: 3px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--w-line);
+}
+
+.progress span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0;
+  border-radius: 3px;
+  background: #2f6bff;
+  transition: width 0.14s linear;
+}
+
+.progress[data-on='move'] span {
+  width: 35%;
+  transition: none;
+  animation: frame-slide 0.9s ease-in-out infinite;
+}
+
+@keyframes frame-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(320%);
+  }
+}
+
+.progressText {
+  text-align: center;
+  font-size: 11px;
+  color: var(--w-t3);
+  font-variant-numeric: tabular-nums;
+}
+
 .dark .cap {
   color: #9aa0a6;
 }
@@ -88,13 +145,6 @@
   flex-direction: column;
   gap: 12px;
   min-width: 0;
-}
-
-.lead {
-  margin: 0;
-  font-size: var(--w-fs-sm);
-  line-height: 1.7;
-  color: var(--w-t2);
 }
 
 .params {
@@ -149,6 +199,64 @@
   font-size: var(--w-fs-sm);
 }
 
+/*
+ * 一行旋钮：标签 | 滑块 | 数字。
+ * 滑块是主控（拖着手感好），数字是准数（填 12 就是 12）。
+ */
+.paramRow {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr) 84px;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--w-fs-sm);
+}
+
+/* 形状组里那颗开关：自由画布（画布跟不跟内容一起长） */
+.checkRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--w-fs-sm);
+  color: var(--w-t2);
+  cursor: pointer;
+  user-select: none;
+}
+
+.checkRow input {
+  margin: 0;
+  accent-color: #2f6bff;
+}
+
+.slider {
+  width: 100%;
+  height: 18px;
+  margin: 0;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.slider::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--w-line);
+}
+
+.slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4.5px;
+  border-radius: 50%;
+  border: 0;
+  background: #2f6bff;
+}
+
+.slider:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .paramLabel {
   color: var(--w-t2);
   white-space: nowrap;
@@ -167,7 +275,7 @@
 
 /* 输入框自己那一圈全部抹掉，边框由 .inputWrap 画 */
 .input {
-  width: 64px;
+  width: 52px;
   border: 0;
   outline: none;
   background: transparent;

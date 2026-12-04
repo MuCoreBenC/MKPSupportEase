@@ -25,8 +25,22 @@
  * ★ 每次打开都复位成默认大小（与客户端"下次点开又是默认大小"同一条）。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 
 import s from './ImageZoom.module.css'
+
+/**
+ * 画布内的百分比 → 视口坐标。
+ *
+ * 拿到的是**变换之后**的那块屏幕矩形，所以调用方不用复刻 `k` 与偏移：
+ * 直接传 `left / geo.width` 这样的比值就行，缩放、平移自动跟着走。
+ */
+export type ScreenMapper = (fx: number, fy: number) => {
+  left: number
+  top: number
+  /** 当前缩放倍数：悬浮读数的字号按它**缓慢变大**，不然放到 600% 就显得很小 */
+  k: number
+}
 
 interface Props {
   /** 打不打开 */
@@ -43,35 +57,108 @@ interface Props {
    * 给"加投影"的放大用：阴影是烧进像素的，白底 / 深底 / 无底三种观感不一样，
    * 得在放大的时候也能换着看。
    */
-  plate?: 'none' | 'light' | 'dark'
+  plate?: 'none' | 'light' | 'dark' | 'grid'
+  /**
+   * 就地切衬底（可选）。给了就在角落多一颗按钮 ——
+   * 放大看阴影有没有被画布裁掉，得能一键换成棋盘格。
+   */
+  onPlate?: () => void
+  /** 那颗按钮上写什么（当前衬底） */
+  plateText?: string
+
+  /**
+   * **跟着图一起缩放**的一层：调参台的框线与手柄要在这里 ——
+   * 线画在图里，放大之后照样贴在内容框上。
+   */
+  overlay?: ReactNode
+  /**
+   * **不跟着缩放**的一层（2026-12-04）：读数放这儿。
+   *
+   * 挂在缩放层里的字会先按 1/k 排版再被放大，"又小又糊"；搬到这里之后
+   * 字号就是屏幕上的字号，放到 672% 也是 12px、边缘清晰、点开能直接输数字。
+   */
+  screenOverlay?: (map: ScreenMapper) => ReactNode
 }
 
 const MIN = 0.5
 const MAX = 8
 
-export default function ImageZoom({ open, src, alt, onClose, plate = 'none' }: Props) {
+export default function ImageZoom({
+  open,
+  src,
+  alt,
+  onClose,
+  plate = 'none',
+  overlay,
+  screenOverlay,
+  onPlate,
+  plateText,
+}: Props) {
   const [k, setK] = useState(1)
   /* 平移（以指针为不动点缩放时产生）；只写内联 transform，不进 React 状态之外的地方 */
   const [off, setOff] = useState({ x: 0, y: 0 })
+  /* 按住拖动（2026-12-03 作者：「这个图片我点击了，它放大拖动不了」） */
+  const [dragging, setDragging] = useState(false)
+  const drag = useRef<{ px: number; py: number; ox: number; oy: number } | null>(null)
   const boxRef = useRef<HTMLDivElement>(null)
-  const imgRef = useRef<HTMLImageElement>(null)
+  /** 变换挂在**包着图的那一层**上（不是 img 自己）：参考线要跟图一起缩 */
+  const frameRef = useRef<HTMLSpanElement>(null)
   /** 未落地的目标值（事件只改它；rAF 每帧把它 apply 一次） */
   const pending = useRef<{ k: number; x: number; y: number } | null>(null)
   const raf = useRef(0)
+  /** 图那块在视口里的矩形（已含缩放/平移）—— 悬浮读数靠它定位 */
+  /**
+   * **画布之外**的背景：跟图的衬底是两件事，但**默认跟它同档** ——
+   * 小窗口只有一层底色，放大后要是另一种白，人立刻看出"和刚才不一样"。
+   * 想单独调，右上角那颗「背景」随你切。
+   */
+  const [page, setPage] = useState<'white' | 'light' | 'dark' | 'grid'>(() =>
+    plate === 'light' ? 'white' : plate === 'grid' ? 'grid' : 'dark',
+  )
+  /** 画布边界那圈 1px 线：看阴影时它会干扰判断，所以给一颗开关 */
+  const [ring, setRing] = useState(true)
+  useEffect(() => {
+    setPage(plate === 'light' ? 'white' : plate === 'grid' ? 'grid' : 'dark')
+  }, [plate])
+  const [screen, setScreen] = useState<{
+    left: number
+    top: number
+    width: number
+    height: number
+  } | null>(null)
+
+  /** 量一次屏幕矩形；没变就不 setState（每帧都调，避免无谓重渲） */
+  const measureBox = useCallback(() => {
+    const frame = frameRef.current
+    if (frame === null) return
+    const r = frame.getBoundingClientRect()
+    if (r.width <= 0 || r.height <= 0) return
+    setScreen((cur) =>
+      cur !== null &&
+      Math.abs(cur.left - r.left) < 0.5 &&
+      Math.abs(cur.top - r.top) < 0.5 &&
+      Math.abs(cur.width - r.width) < 0.5 &&
+      Math.abs(cur.height - r.height) < 0.5
+        ? cur
+        : { left: r.left, top: r.top, width: r.width, height: r.height },
+    )
+  }, [])
 
   const apply = useCallback(() => {
     raf.current = 0
     const p = pending.current
     if (p === null) return
-    const img = imgRef.current
-    if (img !== null) {
+    const frame = frameRef.current
+    if (frame !== null) {
       /* 直接写内联 transform —— 逐帧、走合成器，中间不经过 React */
-      img.style.transform = `translate(${p.x}px, ${p.y}px) scale(${p.k})`
+      frame.style.transform = `translate(${p.x}px, ${p.y}px) scale(${p.k})`
     }
+    /* 读数是按"这块的屏幕矩形"摆的，所以每帧量一次 */
+    measureBox()
     /* React 那一份只在"这一帧"同步一次（给百分比读数与复位用） */
     setK(p.k)
     setOff({ x: p.x, y: p.y })
-  }, [])
+  }, [measureBox])
 
   const schedule = useCallback(() => {
     if (raf.current === 0) raf.current = requestAnimationFrame(apply)
@@ -85,9 +172,18 @@ export default function ImageZoom({ open, src, alt, onClose, plate = 'none' }: P
     pending.current = { k: 1, x: 0, y: 0 }
     setK(1)
     setOff({ x: 0, y: 0 })
-    const img = imgRef.current
-    if (img !== null) img.style.transform = 'translate(0px, 0px) scale(1)'
-  }, [open])
+    const frame = frameRef.current
+    if (frame !== null) frame.style.transform = 'translate(0px, 0px) scale(1)'
+    measureBox()
+  }, [open, measureBox])
+
+  /* 窗口变了、图刚加载出来，都要重新量一次 */
+  useEffect(() => {
+    if (!open) return
+    const onResize = () => measureBox()
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [open, measureBox])
 
   /* 滚轮 / 触控板捏合 —— 挂在**整层**上（不是只挂图那一块：指针在遮罩上滚动也该缩放） */
   useEffect(() => {
@@ -95,6 +191,9 @@ export default function ImageZoom({ open, src, alt, onClose, plate = 'none' }: P
     const box = boxRef.current
     if (box === null) return
     const onWheel = (e: WheelEvent) => {
+      /* 指针在输入框里时不缩放（滚轮该用来调数字，不是把大图推走） */
+      const t = e.target
+      if (t instanceof HTMLElement && t.closest('input, textarea') !== null) return
       e.preventDefault()
       const cur = pending.current ?? { k, x: off.x, y: off.y }
       /*
@@ -134,32 +233,180 @@ export default function ImageZoom({ open, src, alt, onClose, plate = 'none' }: P
     return () => window.removeEventListener('keydown', onKey)
   }, [open, onClose])
 
+  /*
+   * 按住拖动：指针按下那一刻记下"当前偏移 + 指针位置"，之后每次 move 算**绝对位移**。
+   * 不用增量累加 —— rAF 丢帧时增量会漂。走的是和滚轮同一条 rAF 通道，
+   * 所以拖的时候不会每帧都过一遍 React。
+   */
+  const onPointerDown = (e: ReactPointerEvent<HTMLImageElement>) => {
+    /*
+     * 左键、中键、**右键**都能拖：右键拖的时候系统菜单会被 `onContextMenu` 挡掉，
+     * 中键顺手也能推（`preventDefault` 顺手挡掉自动滚动）。
+     */
+    if (e.button !== 0 && e.button !== 1 && e.button !== 2) return
+    e.preventDefault()
+    e.stopPropagation()
+    e.currentTarget.setPointerCapture(e.pointerId)
+    const cur = pending.current ?? { k, x: off.x, y: off.y }
+    drag.current = { px: e.clientX, py: e.clientY, ox: cur.x, oy: cur.y }
+    setDragging(true)
+  }
+
+  const onPointerMove = (e: ReactPointerEvent<HTMLImageElement>) => {
+    const d = drag.current
+    if (d === null) return
+    const cur = pending.current ?? { k, x: off.x, y: off.y }
+    pending.current = {
+      k: cur.k,
+      x: d.ox + (e.clientX - d.px),
+      y: d.oy + (e.clientY - d.py),
+    }
+    schedule()
+  }
+
+  const endDrag = (e: ReactPointerEvent<HTMLImageElement>) => {
+    if (drag.current === null) return
+    drag.current = null
+    setDragging(false)
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId)
+    }
+  }
+
   if (!open) return null
 
   return (
     <div
       className={s.scrim}
+      /*
+       * **两层底色**（作者：「不只是图片的成品的背景，还需要一个额外的你的」）：
+       * 这一层是画布**之外**的页面底色，跟图自己的衬底（白/深/格）区分开 ——
+       * 于是画布边界永远看得见，阴影有没有贴到边上一眼就分得出来。
+       */
+      data-page={page}
       role="dialog"
       aria-label={alt}
       ref={boxRef}
-      /* 点空白关；点图本身不关（看图时手一抖别把整层关掉） */
-      onClick={onClose}
+      /*
+       * 只有点**遮罩本身**才关：判 `target === currentTarget`。
+       * 早先直接写 `onClick={onClose}`，结果是点图、点手柄、拖完松手那一下的
+       * click 冒泡上来就把整层关掉了 —— 手柄根本拖不动（作者：「点击图片就退出放大预览」）。
+       */
+      /* 点遮罩**不关**：看图时手一滑就没了，跟工作台的模态框一个口径 —— 只认右上角那颗「关闭」与 Esc */
+      onClick={(e) => e.stopPropagation()}
+      /*
+       * 右键菜单一律不出（2026-12-04，作者：「这个地方去掉系统右键」）：
+       * 在放大层里右键是**拖动**，弹一串"在新窗口打开图片 / 存储图片"只会碍事。
+       */
+      onContextMenu={(e) => e.preventDefault()}
     >
       <div className={s.wrap} onDoubleClick={() => {
         pending.current = { k: 1, x: 0, y: 0 }
         schedule()
       }}>
-        <img
-          className={`${s.img} ${plate === 'none' ? '' : plate === 'light' ? s.plateLight : s.plateDark}`}
-          ref={imgRef}
-          src={src}
-          alt={alt}
-          draggable={false}
-          style={{ transform: `translate(${off.x}px, ${off.y}px) scale(${k})` }}
-          onClick={(e) => e.stopPropagation()}
-        />
+        <span
+          className={s.frame}
+          ref={frameRef}
+          /* 参考线的手柄要按这一层的实际屏幕尺寸把指针换算回源图像素 */
+          data-zoom-frame="yes"
+          /*
+           * `--guide-fix` 是给参考线用的**反向缩放**（字号/线宽/命中区都乘它）：
+           * 图放到 800% 时它们不该跟着变成 80px。
+           * 参考线自己的位置仍在缩放后的坐标系里，所以线还是贴着内容框。
+           */
+          style={
+            {
+              transform: `translate(${off.x}px, ${off.y}px) scale(${k})`,
+              '--guide-fix': `${Math.round((1 / Math.pow(k, 0.65)) * 1000) / 1000}`,
+            } as CSSProperties
+          }
+        >
+          <img
+            data-ring={ring ? 'yes' : 'no'}
+            className={`${s.img} ${
+              plate === 'none'
+                ? ''
+                : plate === 'grid'
+                  ? s.plateGrid
+                  : plate === 'light'
+                    ? s.plateLight
+                    : s.plateDark
+            }`}
+            src={src}
+            alt={alt}
+            draggable={false}
+            data-drag={dragging ? 'yes' : 'no'}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={endDrag}
+            onPointerCancel={endDrag}
+            onClick={(e) => e.stopPropagation()}
+            onLoad={measureBox}
+          />
+          {overlay}
+        </span>
       </div>
-      <span className={s.hint}>滚轮 / 双指缩放 · 双击复位 · {Math.round(k * 100)}%</span>
+      {screenOverlay !== undefined && screen !== null && (
+        <div className={s.screenLayer}>
+          {screenOverlay((fx, fy) => ({
+            left: screen.left + fx * screen.width,
+            top: screen.top + fy * screen.height,
+            k,
+          }))}
+        </div>
+      )}
+
+      <div className={s.topBar}>
+        <button
+          type="button"
+          className={s.topBtn}
+          data-on={ring ? 'yes' : 'no'}
+          onClick={() => setRing((v) => !v)}
+          title="显示或隐藏画布边界那圈线"
+        >
+          边框
+        </button>
+        <button
+          type="button"
+          className={s.topBtn}
+          onClick={() =>
+            setPage(
+              page === 'white'
+                ? 'light'
+                : page === 'light'
+                  ? 'dark'
+                  : page === 'dark'
+                    ? 'grid'
+                    : 'white',
+            )
+          }
+          title="切画布之外的背景：白色 / 浅色 / 深色 / 棋盘格"
+        >
+          {page === 'white'
+            ? '白色'
+            : page === 'light'
+              ? '浅色'
+              : page === 'dark'
+                ? '深色'
+                : '棋盘格'}
+        </button>
+        {onPlate !== undefined && (
+          <button
+            type="button"
+            className={s.topBtn}
+            onClick={onPlate}
+            title="切图片自身的衬底：白底 / 深底 / 棋盘格"
+          >
+            {plateText ?? '衬底'}
+          </button>
+        )}
+        <button type="button" className={s.topBtn} onClick={onClose} title="关闭（Esc）">
+          关闭
+        </button>
+      </div>
+      <span className={s.hint}>
+        滚轮 / 双指缩放 · 左右键都能拖 · 双击复位 · {Math.round(k * 100)}%
+      </span>
     </div>
   )
 }

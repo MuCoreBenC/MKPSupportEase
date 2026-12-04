@@ -23,13 +23,24 @@
  * 放大层里还能选「无底」（棋盘格）—— 阴影是烧进像素的，三种底各看一次才知道浓度够不够。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { listen } from '@tauri-apps/api/event'
 
-import { FRAME_PARAMS_DEFAULT, assetUrl, isAppError, wb } from '../api'
-import type { AssetView, FrameParams } from '../api'
+import {
+  FRAME_PARAMS_DEFAULT,
+  FRAME_PROGRESS_EVENT,
+  assetUrl,
+  isAppError,
+  wb,
+} from '../api'
+import type { AssetView, FrameLayout, FrameParams, FrameProgress } from '../api'
 import ImageZoom from '../components/ImageZoom'
 import ModalC14 from '../c14/ModalC14'
 import FrameLab from './FrameLab'
 import FrameParamsPanel from './FrameParamsPanel'
+import FramePresetPanel from './FramePresetPanel'
+import { DEFAULT_FAMILY_ID, familyById, paramsFromFamily } from '../frameFamilies'
+import type { FrameShadow, FrameShape } from '../framePresets'
+import { frameProgressText } from './frameStage'
 import s from './FrameModal.module.css'
 
 interface Props {
@@ -46,7 +57,7 @@ interface Props {
   onRevert: (rel: string) => void
 }
 
-type Plate = 'light' | 'dark' | 'none'
+type Plate = 'light' | 'dark' | 'grid' | 'none'
 
 export default function FrameModal({
   open,
@@ -61,52 +72,120 @@ export default function FrameModal({
   /** 上一次真正渲出来用的那套参数 —— 「应用」认它，保证"看到的就是落盘的" */
   const [shown, setShown] = useState<FrameParams | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
+  /** 后端回来的几何（实际留白像素，不是参数里那两个百分比） */
+  const [layout, setLayout] = useState<FrameLayout | null>(null)
   const [busy, setBusy] = useState(false)
+  /** 后端推来的进度；`null` = 第一条还没到 */
+  const [prog, setProg] = useState<FrameProgress | null>(null)
   const [plate, setPlate] = useState<Plate>('light')
   /** 放大的是哪一张：`null` = 关着 */
   const [zoom, setZoom] = useState<'original' | 'frame' | null>(null)
   /** 调参台（红框那颗「调试」）开着没有 */
   const [lab, setLab] = useState(false)
-
+  /**
+   * 这张图已经按默认族自动套过一次。
+   *
+   * 只在新图第一次出结果时套，而且**只套一次** —— 之后改参数、套预设都不许再被
+   * 默认族盖回去（否则「改了一下参数，它又变回去了」）。
+   */
+  const autoApplied = useRef('')
   /* 回调进 ref：父组件每次重渲染都会给一个新的箭头函数，进依赖就会无限渲 */
   const errRef = useRef(onError)
   errRef.current = onError
 
   const assetId = asset?.id ?? ''
+
   const dirty = shown !== null && JSON.stringify(shown) !== JSON.stringify(params)
 
   const render = useCallback(
     (id: string, p: FrameParams) => {
       if (id === '') return
       setBusy(true)
+      setProg(null)
       void (async () => {
         try {
-          const b64 = await wb.framePreview(id, p)
-          setPreview(`data:image/webp;base64,${b64}`)
+          const out = await wb.framePreview(id, p)
+          setPreview(`data:image/webp;base64,${out.image}`)
+          setLayout(out.layout)
           setShown(p)
+          /*
+           * 这张图第一次出结果：按族把四边/圆角换成它该有的数，再渲一版。
+           * 直接用第一次回来的原图尺寸算，省一次"先渲错、再渲对"的等待。
+           */
+          if (autoApplied.current !== id) {
+            autoApplied.current = id
+            const f = familyById(DEFAULT_FAMILY_ID)
+            if (f !== undefined) {
+              const auto = {
+                ...p,
+                ...paramsFromFamily(f, out.layout.srcWidth, out.layout.srcHeight, p.freeCanvas),
+              }
+              const again = await wb.framePreview(id, auto)
+              setPreview(`data:image/webp;base64,${again.image}`)
+              setLayout(again.layout)
+              setShown(auto)
+              setParams(auto)
+            }
+          }
         } catch (e) {
           errRef.current(isAppError(e) ? e.message : String(e))
         } finally {
           setBusy(false)
+          setProg(null)
         }
       })()
     },
     [],
   )
 
+  /* 进度订阅：只在这个弹窗开着时听 */
+  useEffect(() => {
+    if (!open) return
+    let alive = true
+    let off: (() => void) | undefined
+    void listen<FrameProgress>(FRAME_PROGRESS_EVENT, (e) => {
+      if (alive) setProg(e.payload)
+    }).then((fn) => {
+      if (alive) off = fn
+      else fn()
+    })
+    return () => {
+      alive = false
+      off?.()
+    }
+  }, [open])
+
   /* 打开（或换了一条资产）⇒ 参数复位 + 渲一次。**只有这两个依赖** */
   useEffect(() => {
     if (!open || assetId === '') return
     setParams(FRAME_PARAMS_DEFAULT)
     setPreview(null)
+    setLayout(null)
     setShown(null)
     setPlate('light')
     render(assetId, FRAME_PARAMS_DEFAULT)
   }, [open, assetId, render])
 
+  /*
+   * 套一组预设值：先把「这张图已自动套过」钉住，再立刻渲一版。
+   * 这个弹窗只在打开 / 预览 / 套用时渲（见文件头），所以套预设要自己点名渲。
+   */
+  const applyPart = (part: Partial<FrameParams>) => {
+    const next = { ...params, ...part }
+    autoApplied.current = assetId
+    setParams(next)
+    render(assetId, next)
+  }
+
+  const applyShape = (shape: FrameShape) => applyPart(shape)
+  const applyShadow = (shadow: FrameShadow) => applyPart(shadow)
+  const applyCombo = (shape: FrameShape, shadow: FrameShadow) =>
+    applyPart({ ...shape, ...shadow })
+
   const apply = () => {
     if (assetId === '' || busy || shown === null) return
     setBusy(true)
+    setProg(null)
     void (async () => {
       try {
         await wb.frameApply(assetId, shown)
@@ -116,6 +195,7 @@ export default function FrameModal({
         errRef.current(isAppError(e) ? e.message : String(e))
       } finally {
         setBusy(false)
+        setProg(null)
       }
     })()
   }
@@ -182,7 +262,7 @@ export default function FrameModal({
           <div className={s.plateRow}>
             <span className={s.paramLabel}>对照底色</span>
             <div className={s.seg}>
-              {(['light', 'dark'] as const).map((p) => (
+              {(['light', 'dark', 'grid'] as const).map((p) => (
                 <button
                   key={p}
                   type="button"
@@ -190,13 +270,13 @@ export default function FrameModal({
                   data-on={plate === p ? 'yes' : 'no'}
                   onClick={() => setPlate(p)}
                 >
-                  {p === 'light' ? '白' : '深'}
+                  {p === 'light' ? '白' : p === 'dark' ? '深' : '格'}
                 </button>
               ))}
             </div>
           </div>
           <div className={s.previews}>
-            <figure className={`${s.slot} ${plate === 'dark' ? s.dark : s.light}`}>
+            <figure className={`${s.slot} ${plate === 'dark' ? s.dark : plate === 'grid' ? s.grid : s.light}`}>
               <button type="button" className={s.canvas} onClick={() => setZoom('original')} title="点开看大图">
                 {asset !== null ? (
                   <img src={assetUrl(asset.url)} alt="原图" className={s.img} />
@@ -206,7 +286,7 @@ export default function FrameModal({
               </button>
               <figcaption className={s.cap}>原图（截图像素，未处理）</figcaption>
             </figure>
-            <figure className={`${s.slot} ${plate === 'dark' ? s.dark : s.light}`}>
+            <figure className={`${s.slot} ${plate === 'dark' ? s.dark : plate === 'grid' ? s.grid : s.light}`}>
               <button type="button" className={s.canvas} onClick={() => setZoom('frame')} title="点开看大图">
                 {preview !== null ? (
                   <img src={preview} alt="加投影预览" className={s.img} />
@@ -214,18 +294,37 @@ export default function FrameModal({
                   <span className={s.loading}>正在生成预览…</span>
                 )}
               </button>
+              {busy && (
+                <div className={s.progressRow}>
+                  <div className={s.progress} data-on={prog === null ? 'move' : 'set'}>
+                    <span
+                      style={
+                        prog === null ? undefined : { width: `${Math.round(prog.fraction * 100)}%` }
+                      }
+                    />
+                  </div>
+                  <span className={s.progressText}>{frameProgressText(prog)}</span>
+                </div>
+              )}
               <figcaption className={s.cap}>
-                加投影后（{Math.round(params.insetX * 100)}×{Math.round(params.insetY * 100)}% 留白）
+                {layout === null
+                  ? '加投影后'
+                  : `加投影后（内容 ${layout.contentWidth}×${layout.contentHeight} · 留白 左${layout.left} 上${layout.top} 右${layout.right} 下${layout.bottom}）`}
               </figcaption>
             </figure>
           </div>
         </div>
 
         <div className={s.side}>
-          <p className={s.lead}>
-            内容缩小居中、四角切圆角、底下一层柔和阴影；<b>画布尺寸与原图一致</b>，
-            客户端拿到的宽高比不变。
-          </p>
+          <FramePresetPanel
+            params={params}
+            targetW={layout === null ? 0 : layout.srcWidth}
+            targetH={layout === null ? 0 : layout.srcHeight}
+            onApplyShape={applyShape}
+            onApplyShadow={applyShadow}
+            onApplyCombo={applyCombo}
+            onError={(t) => errRef.current(t)}
+          />
 
           <FrameParamsPanel value={params} onChange={setParams} />
 
@@ -245,6 +344,8 @@ export default function FrameModal({
           onUse={(p) => {
             setParams(p)
             setLab(false)
+            /* 带着这套参数立刻出一张 —— 否则回到弹窗还停在旧图上，等于白调 */
+            render(assetId, p)
           }}
           onError={(t) => errRef.current(t)}
         />
@@ -255,6 +356,8 @@ export default function FrameModal({
         src={zoom === 'original' ? (asset === null ? '' : assetUrl(asset.url)) : (preview ?? '')}
         alt={zoom === 'original' ? '原图' : '加投影预览'}
         plate={plate}
+        onPlate={() => setPlate(plate === 'light' ? 'dark' : plate === 'dark' ? 'grid' : 'light')}
+        plateText={plate === 'light' ? '白底' : plate === 'dark' ? '深底' : '棋盘格'}
         onClose={() => setZoom(null)}
       />
     </ModalC14>

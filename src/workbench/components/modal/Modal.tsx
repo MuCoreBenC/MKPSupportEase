@@ -97,7 +97,7 @@ export default function Modal({
   headerExtra,
   size = 'md',
   bodyScroll = true,
-  closeOnScrim = true,
+  closeOnScrim = false,
   host = null,
   footLead,
   closeTitle,
