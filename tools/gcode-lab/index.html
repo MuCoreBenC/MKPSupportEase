@@ -72,8 +72,9 @@
             <button type="button" data-mode="group">分组</button>
           </div>
           <div class="seg" id="lrule">
+            <button type="button" data-rule="annotation" class="on" title="按产物里的 GlueGroup 注释显示内核真实分组">注释</button>
             <button type="button" data-rule="surface" title="按模型这一层的支撑面归属：同一片面的段不管隔多远都算一组">面</button>
-            <button type="button" data-rule="global" class="on" title="按包围盒间隙聚类，不依赖模型数据">全局</button>
+            <button type="button" data-rule="global" title="按包围盒间隙聚类，不依赖模型数据">全局</button>
             <button type="button" data-rule="kernel" title="内核的顺序合并：每段只跟当前组比">内核</button>
           </div>
           <label id="lgapwrap" class="ctl hidden" title="全局聚类的包围盒间隙阈值：调大能把隔得远的段并成一片">

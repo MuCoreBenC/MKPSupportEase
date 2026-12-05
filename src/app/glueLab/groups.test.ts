@@ -283,6 +283,7 @@ describe('segmentInfos', () => {
       liftMm: 0,
       bbox: { minX: 0, minY: 0, maxX: 30, maxY: 15 },
       note: null,
+      groupMarks: [],
     }
 
     const infos = segmentInfos(block)
@@ -315,6 +316,7 @@ describe('segmentInfos', () => {
       liftMm: 0,
       bbox: { minX: 0, minY: 0, maxX: 12, maxY: 10 },
       note: null,
+      groupMarks: [],
     }
     const infos = segmentInfos(block)
     /* 10 + 10；中间那 2mm 是空走 */

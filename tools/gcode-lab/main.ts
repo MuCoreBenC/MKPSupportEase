@@ -18,6 +18,7 @@ import {
   groupOfSegments,
   groupSegments,
   groupSegmentsBySurface,
+  groupSegmentsFromMarks,
   groupSegmentsGlobal,
   segmentInfos,
 } from '../../src/app/glueLab/groups'
@@ -103,7 +104,7 @@ const state = {
   /** 层视图可见的模型类别（与 3D 的「显示」面板共用同一份） */
   visibleKinds: new Set<PrintKind>(['outer', 'inner', 'fill', 'support', 'supportFace', 'ironing']),
   /** 分组规则：按支撑面归属（默认）/ 全局聚类 / 内核的顺序合并 */
-  groupRule: 'global' as 'surface' | 'global' | 'kernel',
+  groupRule: 'annotation' as 'annotation' | 'surface' | 'global' | 'kernel',
   /** 全局聚类的 bbox 间隙阈值（mm） */
   groupGap: 1,
   /** 每块的段，按 `LabBlock.index` 缓存 */
@@ -1424,9 +1425,11 @@ function layerCacheOf(block: LabBlock): { segs: SegInfo[]; groups: SegGroup[]; g
   }
   /* 面归属看的是「这一层」，缓存键要把层带进来 */
   const key =
-    state.groupRule === 'surface'
-      ? `${block.index}|surface|${state.layerIndex}`
-      : `${block.index}|${state.groupRule}|${state.groupGap}`
+    state.groupRule === 'annotation'
+      ? `${block.index}|annotation|${block.groupMarks.length}`
+      : state.groupRule === 'surface'
+        ? `${block.index}|surface|${state.layerIndex}`
+        : `${block.index}|${state.groupRule}|${state.groupGap}`
   const hit = state.groupCache.get(key)
   if (hit !== undefined) return { segs, ...hit }
   /*
@@ -1434,8 +1437,12 @@ function layerCacheOf(block: LabBlock): { segs: SegInfo[]; groups: SegGroup[]; g
    * 退回全局聚类 —— 不许拿对不齐的坐标硬判「面外」。
    */
   const surfaces = state.groupRule === 'surface' && state.hasMeta ? surfaceBoxes(state.layerIndex) : []
+  const annotated =
+    state.groupRule === 'annotation' ? groupSegmentsFromMarks(segs, block.groupMarks) : []
   let groups: SegGroup[]
-  if (state.groupRule === 'surface' && surfaces.length > 0) {
+  if (state.groupRule === 'annotation' && annotated.length > 0) {
+    groups = annotated
+  } else if (state.groupRule === 'surface' && surfaces.length > 0) {
     groups = groupSegmentsBySurface(segs, surfaces)
   } else if (state.groupRule === 'kernel') {
     groups = groupSegments(segs, { gapMm: state.groupGap })
@@ -1513,7 +1520,12 @@ function renderGroups(): void {
   const pick = state.layerPick
   /* 块上的 z 是「涂胶写在层开头」的层高，跟当前显示层的 z 差一层，写出来免得对不上 */
   const blockZ = block === null || block.layerZ === null ? '—' : block.layerZ.toFixed(2)
-  el.groupsSum.textContent = `块 Z${blockZ} · ${entry.segs.length} 段 · ${entry.groups.length} 组 · ${total.toFixed(2)} mm`
+  /* 选的是「注释」但这块没有组标记：说清楚现在是按全局聚类顶上的 */
+  const fallbackNote =
+    state.groupRule === 'annotation' && (block?.groupMarks.length ?? 0) === 0
+      ? ' · 无组注释，按全局聚类'
+      : ''
+  el.groupsSum.textContent = `块 Z${blockZ} · ${entry.segs.length} 段 · ${entry.groups.length} 组 · ${total.toFixed(2)} mm${fallbackNote}`
 
   for (const group of entry.groups) {
     const header = document.createElement('button')
@@ -1559,7 +1571,9 @@ function renderGroups(): void {
               ? '同面'
               : reason.kind === 'outside'
                 ? '面外'
-                : `间隙 ${reason.mm.toFixed(2)}mm`
+                : reason.kind === 'gap'
+                  ? `间隙 ${reason.mm.toFixed(2)}mm`
+                  : '同组'
 
       const row = document.createElement('button')
       row.type = 'button'
@@ -1730,7 +1744,13 @@ el.lrule.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-rule]')
   if (btn === null) return
   const rule =
-    btn.dataset.rule === 'kernel' ? 'kernel' : btn.dataset.rule === 'global' ? 'global' : 'surface'
+    btn.dataset.rule === 'kernel'
+      ? 'kernel'
+      : btn.dataset.rule === 'global'
+        ? 'global'
+        : btn.dataset.rule === 'surface'
+          ? 'surface'
+          : 'annotation'
   if (rule === state.groupRule) return
   state.groupRule = rule
   el.lrule.querySelectorAll('button').forEach((b) => {

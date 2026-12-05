@@ -21,7 +21,7 @@
  * 都不受平移影响，所以可以直接拿产物坐标分组。
  */
 
-import type { BBox, LabBlock } from './parse'
+import type { BBox, GroupMark, LabBlock } from './parse'
 import type { Point } from './parse'
 
 /** 一个连续落笔段：`LabBlock.segments` 里的一段，配上几何与长度 */
@@ -48,6 +48,8 @@ export type JoinReason =
   | { kind: 'surface' }
   /** 不落在任何支撑面上（涂到模型外/悬空） */
   | { kind: 'outside' }
+  /** 按产物里的组注释归到同一组 */
+  | { kind: 'annotation' }
 
 export interface SegGroup {
   /** 从 0 开始的组号，与绘制颜色一一对应 */
@@ -447,6 +449,58 @@ export function groupSegmentsBySurface(
     if (group.members.length > 0) group.reasons[0] = { kind: 'first' }
   }
   return groups
+}
+
+/**
+ * 按产物里的 `;MKP_STAGE: GlueGroup` 标记分组。
+ *
+ * 段的切法比内核细（段内跳转也会切成几段），所以一组里可能落着好几段——这正是要看的东西：
+ * 内核把它们当成同一张面。`marks` 为空（旧产物）时返回空数组，调用方回退到聚类。
+ */
+export function groupSegmentsFromMarks(
+  segs: readonly SegInfo[],
+  marks: readonly GroupMark[],
+): SegGroup[] {
+  const begins = marks
+    .filter((m) => m.kind === 'begin')
+    .slice()
+    .sort((a, b) => a.index - b.index)
+  if (begins.length === 0) return []
+
+  const groups: SegGroup[] = begins.map((_, i) => ({
+    index: i,
+    members: [],
+    reasons: [],
+    bbox: {
+      minX: Number.POSITIVE_INFINITY,
+      minY: Number.POSITIVE_INFINITY,
+      maxX: Number.NEGATIVE_INFINITY,
+      maxY: Number.NEGATIVE_INFINITY,
+    },
+    lengthMm: 0,
+  }))
+  const byMark = new Map<number, SegGroup>()
+  begins.forEach((mark, i) => {
+    const group = groups[i]
+    if (group !== undefined) byMark.set(mark.index, group)
+  })
+
+  for (const seg of segs) {
+    let picked = begins[0]
+    for (const mark of begins) {
+      if (mark.line <= seg.firstLine) picked = mark
+      else break
+    }
+    if (picked === undefined) continue
+    const group = byMark.get(picked.index)
+    if (group === undefined) continue
+    group.members.push(seg.index)
+    group.reasons.push(group.members.length === 1 ? { kind: 'first' } : { kind: 'annotation' })
+    group.bbox = mergeBBox(group.bbox, seg.bbox)
+    group.lengthMm += seg.lengthMm
+  }
+
+  return groups.filter((group) => group.members.length > 0)
 }
 
 /** 段 → 组号（`-1` = 不在任何组，只在空输入时出现） */

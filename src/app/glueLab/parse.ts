@@ -67,6 +67,19 @@ export interface LabBlock {
   liftMm: number
   bbox: BBox | null
   note: string | null
+  /** 产物里内核写的组标记（`;MKP_STAGE: GlueGroup`）；旧产物没有就是空数组 */
+  groupMarks: GroupMark[]
+}
+
+/** 内核在产物里打的组标记 */
+export interface GroupMark {
+  /** 0 基行号 */
+  line: number
+  kind: 'begin' | 'end'
+  /** 组序号（1 基）；end 记 0 */
+  index: number
+  /** 组总长（mm）；end 记 0 */
+  lengthMm: number
 }
 
 const BLOCK_BEGIN = ';MKP_BEGIN paint'
@@ -124,6 +137,8 @@ export function parseBlocksFromLines(lines: readonly string[]): LabBlock[] {
   let layerZ: number | null = null
   /* 产物用加速度切换标出「这段是空走」：S10000 = 空走，S6000 = 涂胶 */
   let travelMode = false
+  /* 当前 paint 块内的组标记（内核 `;MKP_STAGE: GlueGroup`） */
+  let groupMarks: GroupMark[] = []
 
   for (let i = 0; i < lines.length; i += 1) {
     const t = lines[i].trim()
@@ -132,11 +147,30 @@ export function parseBlocksFromLines(lines: readonly string[]): LabBlock[] {
       const m = /\bz=(-?(?:\d+(?:\.\d*)?|\.\d+))/.exec(t)
       layerZ = m ? Number(m[1]) : null
       raws = []
+      groupMarks = []
       continue
     }
     if (t.startsWith(BLOCK_END)) {
-      if (raws) blocks.push(finishBlock(blocks.length, beginLine, i, layerZ, raws))
+      if (raws) {
+        blocks.push(finishBlock(blocks.length, beginLine, i, layerZ, raws, groupMarks))
+      }
       raws = null
+      continue
+    }
+    /* 组标记：`;MKP_STAGE: GlueGroup ; 涂胶组开始 1/1 段1-1 长度20.59` */
+    if (raws && t.startsWith(';MKP_STAGE: GlueGroupEnd')) {
+      groupMarks.push({ line: i, kind: 'end', index: 0, lengthMm: 0 })
+      continue
+    }
+    if (raws && t.startsWith(';MKP_STAGE: GlueGroup ;')) {
+      const head = /涂胶组开始 (\d+)\/(\d+)/.exec(t)
+      const len = /长度([\d.]+)/.exec(t)
+      groupMarks.push({
+        line: i,
+        kind: 'begin',
+        index: head ? Number(head[1]) : 0,
+        lengthMm: len ? Number(len[1]) : 0,
+      })
       continue
     }
     if (t.startsWith('M204 S10000')) {
@@ -173,6 +207,7 @@ function finishBlock(
   endLine: number,
   layerZ: number | null,
   raws: RawMove[],
+  groupMarks: GroupMark[],
 ): LabBlock {
   const levels = [...new Set(raws.map((m) => m.z))].sort((a, b) => a - b)
   const normalZ = levels.length > 0 ? levels[0] : null
@@ -222,6 +257,7 @@ function finishBlock(
     liftMm: raisedZ !== null && normalZ !== null ? raisedZ - normalZ : 0,
     bbox: landedBBox(moves),
     note,
+    groupMarks,
   }
 }
 
