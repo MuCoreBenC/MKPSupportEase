@@ -393,6 +393,14 @@ id = 'item_wiping_glue_pass_count'
 paramKey = 'wiping.glue_pass_count'
 
 [[tabs.sections.items]]
+id = 'item_wiping_glue_group_mode'
+paramKey = 'wiping.glue_group_mode'
+
+[[tabs.sections.items]]
+id = 'item_wiping_glue_group_gap'
+paramKey = 'wiping.glue_group_gap'
+
+[[tabs.sections.items]]
 id = 'item_wiping_bed_glue_speed_mode'
 paramKey = 'wiping.bed_glue_speed_mode'
 

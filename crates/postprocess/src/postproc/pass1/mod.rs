@@ -19,6 +19,7 @@ mod classifier;
 mod delete_wipe;
 mod edge_band;
 mod glue_block;
+mod glue_group;
 mod ironing_facts;
 mod metadata;
 mod model_iface;

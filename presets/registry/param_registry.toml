@@ -1640,6 +1640,63 @@ machineMaxVariants = {  }
 pinned = false
 
 [[params]]
+key = "wiping.glue_group_mode"
+configKey = "GlueGroupMode"
+tomlKey = "glue_group_mode"
+jsonKey = "glue_group_mode"
+label = "涂胶分组"
+labelEn = "Glue grouping"
+labelJa = "塗布のグループ化"
+labelTw = "塗膠分組"
+desc = "按包围盒间隙把涂胶段并组，后处理按组读标记。"
+descEn = "Groups glue segments by bounding-box gap; post-processing reads the group marks."
+descJa = "塗布区間を境界ボックスの間隔でまとめ、後処理がグループ標記を読みます。"
+descTw = "依邊界框間隙把塗膠段併組，後處理依組別讀取標記。"
+tomlComment = "涂胶分组(global/kernel)"
+valueType = "string"
+uiComponent = "select"
+defaultValue = "global"
+scope = "universal"
+section = "wiping"
+layout = { "order" = 2.5, "sectionId" = "glue_params" }
+choices = [ { "label" = "全局聚类", "labelEn" = "Global", "labelJa" = "グローバル", "labelTw" = "全域", "value" = "global", "deprecated" = false }, { "label" = "顺序合并", "labelEn" = "Sequential", "labelJa" = "順次", "labelTw" = "順序", "value" = "kernel", "deprecated" = false } ]
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+
+[[params]]
+key = "wiping.glue_group_gap"
+configKey = "GlueGroupGap"
+tomlKey = "glue_group_gap"
+jsonKey = "glue_group_gap"
+label = "分组间隙"
+labelEn = "Group gap"
+labelJa = "グループ間隔"
+labelTw = "分組間隙"
+desc = "两段涂胶之间小于这个间隙就并成一组，单位毫米。"
+descEn = "Segments closer than this gap join the same group, in millimetres."
+descJa = "塗布区間の間隔がこれより小さいと同じグループになります。"
+descTw = "兩段塗膠之間小於這個間隙就併成一組，單位毫米。"
+tomlComment = "分组间隙(mm) 范围:0.5~10"
+valueType = "float"
+uiComponent = "number"
+defaultValue = 1.0
+scope = "universal"
+section = "wiping"
+layout = { "order" = 2.6, "sectionId" = "glue_params" }
+min = 0.5
+max = 10.0
+step = 0.5
+unit = "mm"
+choices = []
+showWhen = { "key" = "wiping.glue_group_mode", "op" = "neq", "value" = "kernel" }
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+
+[[params]]
 key = "wiping.glue_sparse_ratio"
 configKey = "GlueSparseRatio"
 tomlKey = "glue_sparse_ratio"

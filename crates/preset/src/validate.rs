@@ -145,6 +145,8 @@ pub fn config_value(cfg: &TomlConfig, config_key: &str) -> Option<ConfigVal> {
         "DiskStaggerMaxAngle" => ConfigVal::F64(w.disk_stagger_max_angle),
         "DiskStaggerSwingMode" => ConfigVal::Str(w.disk_stagger_swing_mode.clone()),
         "GluePassCount" => ConfigVal::I64(w.glue_pass_count),
+        "GlueGroupMode" => ConfigVal::Str(w.glue_group_mode.clone()),
+        "GlueGroupGap" => ConfigVal::F64(w.glue_group_gap),
         "GlueZLiftHeight" => ConfigVal::F64(w.glue_z_lift_height),
         "GlueZLiftHeightFirstLayers" => ConfigVal::F64(w.glue_z_lift_height_first_layers),
         "BedGlueSpeedMode" => ConfigVal::Str(w.bed_glue_speed_mode.clone()),

@@ -1794,6 +1794,7 @@ G1 Z6.7
 ;Glueing Started
 ;MKP_STAGE: GlueStart ; 涂胶开始
 ;MKP_BEGIN paint ev=1 z=0.7
+;MKP_STAGE: GlueGroup ; 涂胶组开始 1/1 段1-1 长度99.00
 G1 F42000.0
 G1 X86.953 Y87.448
 M204 S6000
@@ -1844,6 +1845,7 @@ G1 X92.877 Y92.189
 G1 X92.877 Y92.722
 G1 X92.552 Y93.047
 M204 S10000
+;MKP_STAGE: GlueGroupEnd ; 涂胶组结束 1
 ;Glueing Finished
 ;MKP_STAGE: GlueEnd ; 涂胶结束
 G1 F42000.0
@@ -2519,6 +2521,7 @@ G1 Z6.9
 ;Glueing Started
 ;MKP_STAGE: GlueStart ; 涂胶开始
 ;MKP_BEGIN paint ev=2 z=0.9
+;MKP_STAGE: GlueGroup ; 涂胶组开始 1/2 段1-1 长度59.38
 G1 F42000.0
 G1 X91.32 Y86.953 
 M204 S6000
@@ -2586,6 +2589,8 @@ G1 X92.451 Y87.123
 G1 X92.828 Y87.123
 G1 X92.828 Y93.047
 M204 S10000
+;MKP_STAGE: GlueGroupEnd ; 涂胶组结束 1
+;MKP_STAGE: GlueGroup ; 涂胶组开始 2/2 段2-2 长度12.43
 G1 F42000.0
 G1 Z2.9
 G1 X87.926 Y93.047
@@ -2598,6 +2603,7 @@ G1 X87.549 Y92.877
 G1 X87.172 Y92.877
 G1 X87.172 Y86.953
 M204 S10000
+;MKP_STAGE: GlueGroupEnd ; 涂胶组结束 2
 ;Glueing Finished
 ;MKP_STAGE: GlueEnd ; 涂胶结束
 G1 F42000.0
@@ -3191,6 +3197,7 @@ G1 Z7.1
 ;Glueing Started
 ;MKP_STAGE: GlueStart ; 涂胶开始
 ;MKP_BEGIN paint ev=3 z=1.1
+;MKP_STAGE: GlueGroup ; 涂胶组开始 1/2 段1-1 长度167.09
 G1 F42000.0
 G1 X93.047 Y84.533
 M204 S6000
@@ -3277,6 +3284,8 @@ G1 X87.921 Y87.926
 G1 X88.139 Y87.711
 G1 X88.381 Y87.549
 G1 X84.076 Y87.549
+;MKP_STAGE: GlueGroupEnd ; 涂胶组结束 1
+;MKP_STAGE: GlueGroup ; 涂胶组开始 2/2 段2-2 长度36.96
 G1 F42000.0
 G1 Z3.1
 G1 X86.953 Y95.468 
@@ -3297,6 +3306,7 @@ G1 X87.123 Y93.582
 G1 X87.123 Y93.205
 G1 X93.047 Y93.205
 M204 S10000
+;MKP_STAGE: GlueGroupEnd ; 涂胶组结束 2
 ;Glueing Finished
 ;MKP_STAGE: GlueEnd ; 涂胶结束
 G1 F42000.0
@@ -3979,6 +3989,7 @@ G1 Z7.3
 ;Glueing Started
 ;MKP_STAGE: GlueStart ; 涂胶开始
 ;MKP_BEGIN paint ev=4 z=1.3
+;MKP_STAGE: GlueGroup ; 涂胶组开始 1/2 段1-1 长度24.69
 G1 F42000.0
 G1 X86.041 Y93.047
 M204 S6000
@@ -3994,6 +4005,8 @@ G1 X84.91 Y92.877
 G1 X84.532 Y92.877
 G1 X84.532 Y86.953
 M204 S10000
+;MKP_STAGE: GlueGroupEnd ; 涂胶组结束 1
+;MKP_STAGE: GlueGroup ; 涂胶组开始 2/2 段2-2 长度139.47
 G1 F42000.0
 G1 Z3.3
 G1 X93.205 Y86.953 
@@ -4089,6 +4102,7 @@ G1 X95.09 Y92.877
 G1 X95.09 Y87.123
 G1 X95.467 Y87.123
 G1 X95.467 Y93.047
+;MKP_STAGE: GlueGroupEnd ; 涂胶组结束 2
 ;Glueing Finished
 ;MKP_STAGE: GlueEnd ; 涂胶结束
 G1 F42000.0
@@ -4712,6 +4726,7 @@ G1 Z7.5
 ;Glueing Started
 ;MKP_STAGE: GlueStart ; 涂胶开始
 ;MKP_BEGIN paint ev=5 z=1.5
+;MKP_STAGE: GlueGroup ; 涂胶组开始 1/2 段1-1 长度155.39
 G1 F42000.0
 G1 X95.924 Y84.533 
 M204 S6000
@@ -4818,6 +4833,8 @@ G1 X87.284 Y86.418
 G1 X87.507 Y86.259
 G1 X87.868 Y86.041
 G1 X84.076 Y86.041
+;MKP_STAGE: GlueGroupEnd ; 涂胶组结束 1
+;MKP_STAGE: GlueGroup ; 涂胶组开始 2/2 段2-2 长度23.94
 G1 F42000.0
 G1 Z3.5
 G1 X84.076 Y95.468
@@ -4829,6 +4846,7 @@ G1 X95.754 Y95.09
 G1 X84.246 Y95.09
 G1 X84.246 Y94.713
 G1 X95.924 Y94.713
+;MKP_STAGE: GlueGroupEnd ; 涂胶组结束 2
 ;Glueing Finished
 ;MKP_STAGE: GlueEnd ; 涂胶结束
 G1 F42000.0
@@ -5684,6 +5702,7 @@ G1 Z7.7
 ;Glueing Started
 ;MKP_STAGE: GlueStart ; 涂胶开始
 ;MKP_BEGIN paint ev=6 z=1.7
+;MKP_STAGE: GlueGroup ; 涂胶组开始 1/2 段1-1 长度134.54
 G1 F42000.0
 G1 X95.467 Y95.924
 M204 S6000
@@ -5802,6 +5821,8 @@ G1 X94.336 Y87.406
 G1 X94.565 Y87.834
 G1 X94.713 Y88.183
 G1 X94.713 Y84.076
+;MKP_STAGE: GlueGroupEnd ; 涂胶组结束 1
+;MKP_STAGE: GlueGroup ; 涂胶组开始 2/2 段2-2 长度0.00
 G1 F42000.0
 G1 Z3.7
 G1 X84.532 Y84.076
@@ -5809,6 +5830,7 @@ M204 S6000
 G1 Z1.5
 G1 F12000.0
 G1 X84.532 Y95.924
+;MKP_STAGE: GlueGroupEnd ; 涂胶组结束 2
 ;Glueing Finished
 ;MKP_STAGE: GlueEnd ; 涂胶结束
 G1 F42000.0
@@ -6743,6 +6765,7 @@ G1 Z7.9
 ;Glueing Started
 ;MKP_STAGE: GlueStart ; 涂胶开始
 ;MKP_BEGIN paint ev=7 z=1.9
+;MKP_STAGE: GlueGroup ; 涂胶组开始 1/1 段1-1 长度105.54
 G1 F42000.0
 G1 X95.924 Y84.533 
 M204 S6000
@@ -6867,6 +6890,7 @@ G1 X92.919 Y85.287
 G1 X92.609 Y85.107
 G1 X92.197 Y84.91
 G1 X95.924 Y84.91
+;MKP_STAGE: GlueGroupEnd ; 涂胶组结束 1
 ;Glueing Finished
 ;MKP_STAGE: GlueEnd ; 涂胶结束
 G1 F42000.0
@@ -7792,6 +7816,7 @@ G1 Z8.1
 ;Glueing Started
 ;MKP_STAGE: GlueStart ; 涂胶开始
 ;MKP_BEGIN paint ev=8 z=2.1
+;MKP_STAGE: GlueGroup ; 涂胶组开始 1/1 段1-2 长度268.72
 G1 F42000.0
 G1 X95.467 Y88.002
 M204 S6000
@@ -7963,6 +7988,7 @@ G1 X81.893 Y92.877
 G1 X81.893 Y87.123
 G1 X81.516 Y87.123
 G1 X81.516 Y93.047
+;MKP_STAGE: GlueGroupEnd ; 涂胶组结束 1
 ;Glueing Finished
 ;MKP_STAGE: GlueEnd ; 涂胶结束
 G1 F42000.0
@@ -8828,6 +8854,7 @@ G1 Z8.3
 ;Glueing Started
 ;MKP_STAGE: GlueStart ; 涂胶开始
 ;MKP_BEGIN paint ev=9 z=2.3
+;MKP_STAGE: GlueGroup ; 涂胶组开始 1/2 段1-1 长度199.41
 G1 F42000.0
 G1 X93.047 Y81.516
 M204 S6000
@@ -8989,6 +9016,8 @@ G1 X93.005 Y84.365
 G1 X92.57 Y84.155
 G1 X95.924 Y84.155
 M204 S10000
+;MKP_STAGE: GlueGroupEnd ; 涂胶组结束 1
+;MKP_STAGE: GlueGroup ; 涂胶组开始 2/2 段2-2 长度30.82
 G1 F42000.0
 G1 Z4.3
 G1 X93.047 Y98.484 
@@ -9007,6 +9036,7 @@ G1 X87.123 Y96.976
 G1 X87.123 Y96.599
 G1 X93.047 Y96.599
 M204 S10000
+;MKP_STAGE: GlueGroupEnd ; 涂胶组结束 2
 ;Glueing Finished
 ;MKP_STAGE: GlueEnd ; 涂胶结束
 G1 F42000.0
@@ -9790,6 +9820,7 @@ G1 Z8.5
 ;Glueing Started
 ;MKP_STAGE: GlueStart ; 涂胶开始
 ;MKP_BEGIN paint ev=10 z=2.5
+;MKP_STAGE: GlueGroup ; 涂胶组开始 1/1 段1-1 长度349.23
 G1 F42000.0
 G1 X98.484 Y95.924
 M204 S6000
@@ -9973,6 +10004,7 @@ G1 X82.647 Y84.246
 G1 X83.024 Y84.246
 G1 X83.024 Y95.924
 M204 S10000
+;MKP_STAGE: GlueGroupEnd ; 涂胶组结束 1
 ;Glueing Finished
 ;MKP_STAGE: GlueEnd ; 涂胶结束
 G1 F42000.0

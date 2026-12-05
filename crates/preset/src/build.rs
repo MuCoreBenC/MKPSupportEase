@@ -272,6 +272,16 @@ pub fn build(
     if ir.glue.pass_count == 0 {
         ir.glue.pass_count = reg_int(&defaults, "GluePassCount", 1);
     }
+    /* 空串按 global：老预设没有这个键时行为与 lab 的默认档一致 */
+    ir.glue.group_mode = if cfg.wiping.glue_group_mode.is_empty() {
+        "global".to_string()
+    } else {
+        cfg.wiping.glue_group_mode.clone()
+    };
+    ir.glue.group_gap = cfg.wiping.glue_group_gap;
+    if ir.glue.group_gap <= 0.0 {
+        ir.glue.group_gap = reg_float(&defaults, "GlueGroupGap", 1.0);
+    }
     ir.glue.z_lift_height = cfg.wiping.glue_z_lift_height;
     ir.glue.z_lift_height_first_layers = cfg.wiping.glue_z_lift_height_first_layers;
     if ir.glue.z_lift_height_first_layers == 0.0 {

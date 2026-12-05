@@ -47,43 +47,70 @@
         <span id="file" class="file">未打开文件</span>
       </div>
       <div class="bar-mid">
-        <label class="ctl">
+        <label class="ctl" data-hide-in-layer>
           <span class="ctl-label">外几条</span>
           <input id="lines" type="range" min="0" max="6" step="1" value="2" />
           <span id="lines-val" class="ctl-val">2</span>
         </label>
-        <span class="ctl ctl-static">
+        <span class="ctl ctl-static" data-hide-in-layer>
           <span class="ctl-label">线距</span>
           <span id="pitch" class="ctl-val">—</span>
         </span>
-        <span class="ctl ctl-static">
+        <span class="ctl ctl-static" data-hide-in-layer>
           <span class="ctl-label">抬起</span>
           <span id="lift" class="ctl-val">—</span>
         </span>
-        <label class="ctl">
+        <label class="ctl" data-hide-in-layer>
           <span class="ctl-label">下方余量</span>
           <input id="under" type="range" min="0" max="200" step="5" value="50" />
           <span id="under-val" class="ctl-val">0.50</span>
         </label>
-        <button id="trust" type="button" class="btn" aria-pressed="false" title="采信下方余量：余量够的涂胶段建议不必抬">采信</button>
+        <button id="trust" type="button" class="btn" aria-pressed="false" data-hide-in-layer title="采信下方余量：余量够的涂胶段建议不必抬">采信</button>
+        <div class="ctl-group hidden" id="layerctl">
+          <div class="seg" id="lmode">
+            <button type="button" data-mode="raw" class="on">原始块</button>
+            <button type="button" data-mode="group">分组</button>
+          </div>
+          <div class="seg" id="lrule">
+            <button type="button" data-rule="surface" title="按模型这一层的支撑面归属：同一片面的段不管隔多远都算一组">面</button>
+            <button type="button" data-rule="global" class="on" title="按包围盒间隙聚类，不依赖模型数据">全局</button>
+            <button type="button" data-rule="kernel" title="内核的顺序合并：每段只跟当前组比">内核</button>
+          </div>
+          <label id="lgapwrap" class="ctl hidden" title="全局聚类的包围盒间隙阈值：调大能把隔得远的段并成一片">
+            <span class="ctl-label">间隙</span>
+            <input id="lgap" type="range" min="0" max="20" step="1" value="1" />
+            <span id="lgap-val" class="ctl-val">1mm</span>
+          </label>
+          <button id="lprev" type="button" class="btn" title="上一层">上一</button>
+          <label class="ctl">
+            <span class="ctl-label">层</span>
+            <input id="llayer" type="range" min="0" max="0" step="1" value="0" />
+            <span id="llayer-val" class="ctl-val">—</span>
+          </label>
+          <button id="lnext" type="button" class="btn" title="下一层">下一</button>
+          <button id="lglue" type="button" class="btn" aria-pressed="false" title="只在有涂胶的层之间跳">只看涂胶</button>
+        </div>
       </div>
       <div class="bar-right">
         <div class="seg" id="view">
           <button data-view="2d" class="on">2D</button>
           <button data-view="3d">3D</button>
+          <button data-view="layer">层</button>
         </div>
-        <label class="ctl ctl-3d">
+        <!-- 偏移卡开关：层视图下强制收起，切回 2D/3D 按这个状态显示 -->
+        <button id="offtoggle" type="button" class="btn" aria-pressed="true" title="显示或收起涂胶偏移卡">偏移</button>
+        <label class="ctl ctl-3d" data-hide-in-layer>
           <span class="ctl-label">Z ×</span>
           <input id="exag" type="range" min="1" max="50" step="1" value="20" />
           <span id="exag-val" class="ctl-val">20</span>
         </label>
         <select id="object" class="btn" title="只看其中一个模型"></select>
-        <button id="layermode" type="button" class="btn" title="走线视图：只看当前层 / 看到当前层为止">全部层</button>
-        <button id="ortho" type="button" class="btn" title="透视 / 正交切换">透视</button>
-        <button id="refit" type="button" class="btn" title="只把模型摆回画面，不动当前朝向">居中</button>
-        <button id="real" type="button" class="btn" title="Z 倍数回到 1:1，抬多少就是多少毫米">真实</button>
-        <button id="explode" type="button" class="btn" aria-pressed="false" title="每层沿 Z 炸开，镜头跟着拉远抬高">爆炸</button>
-        <button id="reset" type="button" class="btn" title="回到默认视角（朝向与位置都复位）">视角</button>
+        <button id="layermode" type="button" class="btn" data-hide-in-layer title="走线视图：只看当前层 / 看到当前层为止">全部层</button>
+        <button id="ortho" type="button" class="btn" data-hide-in-layer title="透视 / 正交切换">透视</button>
+        <button id="refit" type="button" class="btn" data-hide-in-layer title="只把模型摆回画面，不动当前朝向">居中</button>
+        <button id="real" type="button" class="btn" data-hide-in-layer title="Z 倍数回到 1:1，抬多少就是多少毫米">真实</button>
+        <button id="explode" type="button" class="btn" aria-pressed="false" data-hide-in-layer title="每层沿 Z 炸开，镜头跟着拉远抬高">爆炸</button>
+        <button id="reset" type="button" class="btn" data-hide-in-layer title="回到默认视角（朝向与位置都复位）">视角</button>
       </div>
     </header>
 
@@ -98,6 +125,7 @@
 
       <section class="stage">
         <canvas id="c2d" class="layer"></canvas>
+        <canvas id="clayer" class="layer hidden"></canvas>
         <canvas id="c3d" class="layer hidden"></canvas>
         <div id="scale" class="scale">—</div>
         <div id="badge" class="badge hidden"></div>
@@ -163,10 +191,14 @@
         <div id="faces" class="faces"></div>
         <div id="detail" class="detail"></div>
         <section id="code" class="code"></section>
+        <div id="groups" class="groups hidden">
+          <div id="groups-sum" class="groups-sum">—</div>
+          <div id="groups-list" class="groups-list"></div>
+        </div>
       </aside>
     </main>
 
-    <footer class="strip">
+    <footer class="strip" id="strip">
       <div class="strip-head">
         <span id="strip-title">落笔档（按移动顺序）</span>
         <span class="legend">

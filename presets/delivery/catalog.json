@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "7460a7b40a7fef6f",
+  "revision": "75281c67d71bb734",
   "publishedAt": "2026-11-30T13:36:51Z",
   "brands": [
     {
@@ -2741,6 +2741,109 @@
         "unit": "次",
         "parentKey": null,
         "showWhen": null,
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "serialization": null
+      },
+      {
+        "key": "wiping.glue_group_mode",
+        "configKey": "GlueGroupMode",
+        "tomlKey": "glue_group_mode",
+        "jsonKey": "glue_group_mode",
+        "label": "涂胶分组",
+        "labelEn": "Glue grouping",
+        "labelJa": "塗布のグループ化",
+        "labelTw": "塗膠分組",
+        "desc": "按包围盒间隙把涂胶段并组，后处理按组读标记。",
+        "descEn": "Groups glue segments by bounding-box gap; post-processing reads the group marks.",
+        "descJa": "塗布区間を境界ボックスの間隔でまとめ、後処理がグループ標記を読みます。",
+        "descTw": "依邊界框間隙把塗膠段併組，後處理依組別讀取標記。",
+        "tomlComment": "涂胶分组(global/kernel)",
+        "valueType": "string",
+        "uiComponent": "select",
+        "defaultValue": "global",
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 2.5,
+          "sectionId": "glue_params"
+        },
+        "min": null,
+        "max": null,
+        "step": null,
+        "unit": null,
+        "parentKey": null,
+        "showWhen": null,
+        "choices": [
+          {
+            "label": "全局聚类",
+            "labelEn": "Global",
+            "labelJa": "グローバル",
+            "labelTw": "全域",
+            "value": "global",
+            "deprecated": false
+          },
+          {
+            "label": "顺序合并",
+            "labelEn": "Sequential",
+            "labelJa": "順次",
+            "labelTw": "順序",
+            "value": "kernel",
+            "deprecated": false
+          }
+        ],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "serialization": null
+      },
+      {
+        "key": "wiping.glue_group_gap",
+        "configKey": "GlueGroupGap",
+        "tomlKey": "glue_group_gap",
+        "jsonKey": "glue_group_gap",
+        "label": "分组间隙",
+        "labelEn": "Group gap",
+        "labelJa": "グループ間隔",
+        "labelTw": "分組間隙",
+        "desc": "两段涂胶之间小于这个间隙就并成一组，单位毫米。",
+        "descEn": "Segments closer than this gap join the same group, in millimetres.",
+        "descJa": "塗布区間の間隔がこれより小さいと同じグループになります。",
+        "descTw": "兩段塗膠之間小於這個間隙就併成一組，單位毫米。",
+        "tomlComment": "分组间隙(mm) 范围:0.5~10",
+        "valueType": "float",
+        "uiComponent": "number",
+        "defaultValue": 1.0,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 2.6,
+          "sectionId": "glue_params"
+        },
+        "min": 0.5,
+        "max": 10.0,
+        "step": 0.5,
+        "unit": "mm",
+        "parentKey": null,
+        "showWhen": {
+          "key": "wiping.glue_group_mode",
+          "op": "neq",
+          "value": "kernel"
+        },
         "choices": [],
         "variantMode": null,
         "machineFilter": [],
@@ -6849,6 +6952,14 @@
                 "paramKey": "wiping.glue_pass_count"
               },
               {
+                "id": "item_wiping_glue_group_mode",
+                "paramKey": "wiping.glue_group_mode"
+              },
+              {
+                "id": "item_wiping_glue_group_gap",
+                "paramKey": "wiping.glue_group_gap"
+              },
+              {
                 "id": "item_wiping_bed_glue_speed_mode",
                 "paramKey": "wiping.bed_glue_speed_mode"
               },
@@ -6998,8 +7109,8 @@
       "path": "delivery/mkp/presets/A1-standard.toml",
       "machineId": "A1",
       "versionId": "STANDARD",
-      "sha256": "26d9af42401801efe956b2855b47919c9c19c023226e8fad9ac46e0c0cd6e166",
-      "size": 5408
+      "sha256": "deeafaa9083c7d9c608ca39be1a97b210b36aeeba38776b42738f3366d7b1d44",
+      "size": 5517
     },
     {
       "kind": "mkp_preset",
@@ -7007,8 +7118,8 @@
       "path": "delivery/mkp/presets/A1-fast260326.toml",
       "machineId": "A1",
       "versionId": "FAST260326",
-      "sha256": "bf6dc2e3b290620bd31c4026bafb1558b4a7def253d287c91169b0307022c292",
-      "size": 5413
+      "sha256": "e6417d7465db8f9f812a942cc29519f0893906ed8939c11464fcb721cd647187",
+      "size": 5522
     },
     {
       "kind": "mkp_preset",
@@ -7016,8 +7127,8 @@
       "path": "delivery/mkp/presets/A1-fast261111.toml",
       "machineId": "A1",
       "versionId": "FAST261111",
-      "sha256": "60446b31575371a9e57fb0afb6cbb087ab2de4bf64faffd2aa9016182cea18f9",
-      "size": 5415
+      "sha256": "ff9137167321c6b077c7936f80b95e9bba7ad6731fabcfd1d2a0f088c0a15ef7",
+      "size": 5524
     },
     {
       "kind": "mkp_preset",
@@ -7025,8 +7136,8 @@
       "path": "delivery/mkp/presets/A1_MINI-standard.toml",
       "machineId": "A1_MINI",
       "versionId": "STANDARD",
-      "sha256": "d720a8fcfacab9a84a8584111ddccf7a56185d4f80c47a1f0944f729b4cba2e9",
-      "size": 5416
+      "sha256": "bcb89023fa676b8484c9a434c86a685263aecb0f5ce4db2d9fdc9ff182ae8bd3",
+      "size": 5525
     },
     {
       "kind": "mkp_preset",
@@ -7034,8 +7145,8 @@
       "path": "delivery/mkp/presets/A1_MINI-fast260326.toml",
       "machineId": "A1_MINI",
       "versionId": "FAST260326",
-      "sha256": "fae43f2455775ecb8884c92b325cc4b990b23b0ae9c85b349644fb0bc2a3d036",
-      "size": 5416
+      "sha256": "3c827752d0c904d7693387daa310bdb7a9c35a73e8c54fd728169cf58e417ae6",
+      "size": 5525
     },
     {
       "kind": "mkp_preset",
@@ -7043,8 +7154,8 @@
       "path": "delivery/mkp/presets/A1_MINI-fast261111.toml",
       "machineId": "A1_MINI",
       "versionId": "FAST261111",
-      "sha256": "8a82f8bb51f976bcf07bed7b24a817df01e155a4e7b8e87f752a09ef92c4d047",
-      "size": 5418
+      "sha256": "99d5aa5e04d5382c21b30a8c1b2df85b837c5cf3a7347b4aab270fa3ce491e8c",
+      "size": 5527
     },
     {
       "kind": "mkp_preset",
@@ -7052,8 +7163,8 @@
       "path": "delivery/mkp/presets/P1S-lite.toml",
       "machineId": "P1S",
       "versionId": "LITE",
-      "sha256": "b466e3a76d3be0470f4c27e90c0365a7444e2b7b74466d22389c0652d31d6ee0",
-      "size": 5557
+      "sha256": "aba713ce8b63bf5c8f1413b245bfdc9e11142dabfc3be3c9084fbcbee2aec19b",
+      "size": 5666
     },
     {
       "kind": "mkp_preset",
@@ -7061,8 +7172,8 @@
       "path": "delivery/mkp/presets/X1C-lite.toml",
       "machineId": "X1C",
       "versionId": "LITE",
-      "sha256": "8d623d4aeec67700061badd2dc1651435e897de33c0bcfbbf39ae5a9da904a19",
-      "size": 5557
+      "sha256": "5b2332f13b75f59b2bffe8c93406ebd269bbe6ec21ba66871b99c00a2e1eea3b",
+      "size": 5666
     },
     {
       "kind": "icon",

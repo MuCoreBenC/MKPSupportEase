@@ -21,6 +21,7 @@ use crate::ir::{Ir, num_strip};
 use crate::postproc::marks;
 
 use super::LineSink;
+use super::glue_group::group_segments;
 use super::model_iface::{IfaceBbox, split_iface_by_model, total_path_length};
 use super::scan::{find_seg_start_cmd, parse_xy_from_g1, strip_z_and_e};
 use super::stages::{MkpStage, stage_comment_line};
@@ -1075,15 +1076,49 @@ pub(crate) fn emit_glue_block(
         stats.glue_total_length += total_path_length(seg) * ir_data.glue.pass_count as f64;
     }
 
-    for (seg_idx, seg) in segments.iter().enumerate() {
-        // 原口径此处先累计 segESum，但该值从未被消费（死存储），未移植。
+    /*
+     * 段的分组：`glue.group_mode` 选 global（默认）/ kernel，间隙 `glue.group_gap`。
+     * 组只用来插标记与后续配速/等待，**段顺序与发射结构一个字节不动**。
+     */
+    let active: Vec<usize> = (0..segments.len())
+        .filter(|&i| segments[i].iter().any(|l| l.contains(" E")))
+        .collect();
+    let active_segments: Vec<Vec<String>> = active.iter().map(|&i| segments[i].clone()).collect();
+    let active_lengths: Vec<f64> = active_segments.iter().map(|s| total_path_length(s)).collect();
+    let groups = group_segments(
+        &active_segments,
+        &active_lengths,
+        &ir_data.glue.group_mode,
+        ir_data.glue.group_gap,
+    );
+    let mut group_of_active: Vec<usize> = vec![0; active.len()];
+    for (group_idx, group) in groups.iter().enumerate() {
+        for &member in &group.members {
+            if let Some(slot) = group_of_active.get_mut(member) {
+                *slot = group_idx;
+            }
+        }
+    }
 
-        /*
-         * 整段没有一条挤出移动 ⇒ 它只是段尾剩下的空走（切段时被 `;ZJUMP_START` 分出来的）。
-         * 发出去就是「涂完了还空驶一段」（作者 2026-11-04 截图 310078）。
-         */
-        if !seg.iter().any(|l| l.contains(" E")) {
-            continue;
+    for (active_idx, &seg_idx) in active.iter().enumerate() {
+        let seg = &segments[seg_idx];
+        let group_idx = group_of_active.get(active_idx).copied().unwrap_or(0);
+
+        /* 换组了：先报这一组的身份，后处理按 `;MKP_STAGE: GlueGroup` 找 */
+        if active_idx == 0 || group_of_active.get(active_idx - 1).copied() != Some(group_idx) {
+            if let Some(group) = groups.get(group_idx) {
+                let first = group.members.first().map(|m| m + 1).unwrap_or(active_idx + 1);
+                let last = group.members.last().map(|m| m + 1).unwrap_or(active_idx + 1);
+                let extra = format!(
+                    "{}/{} 段{}-{} 长度{:.2}",
+                    group_idx + 1,
+                    groups.len(),
+                    first,
+                    last,
+                    group.length_mm
+                );
+                sink.push_str(&stage_comment_line(MkpStage::GlueGroup, &extra));
+            }
         }
 
         // 段首若是「先飞到特征前、再飞到起点」的两段空走，回位直接取后者（见 leading_travel_run）
@@ -1104,7 +1139,7 @@ pub(crate) fn emit_glue_block(
              * 保持抬着交给 `write_glue_lines`，由它在真正的涂胶行之前落。
              */
             let starts_with_jump = is_travel_line(seg_start_cmd.trim());
-            if seg_idx == 0 {
+            if active_idx == 0 {
                 sink.push_str(&format!(
                     "G1 F{}",
                     format_speed(ir_data.machine.travel_speed * super::MM_PER_MINUTE)
@@ -1471,6 +1506,15 @@ pub(crate) fn emit_glue_block(
 
         if !ir_data.prime.per_model {
             ir_data.state.this_layer_revitalization = false;
+        }
+
+        /* 这一组发完了：跟下一段不是同一组（或已是最后一段）就收口 */
+        let next_group = group_of_active.get(active_idx + 1).copied();
+        if next_group != Some(group_idx) {
+            sink.push_str(&stage_comment_line(
+                MkpStage::GlueGroupEnd,
+                &format!("{}", group_idx + 1),
+            ));
         }
     }
 

@@ -165,6 +165,12 @@ pub struct WipingConfig {
     pub disk_stagger_swing_mode: String,
     #[serde(default)]
     pub glue_pass_count: i64,
+    /// 涂胶段分组模式（`global` / `kernel`）；空串按 `global`。
+    #[serde(default)]
+    pub glue_group_mode: String,
+    /// 全局聚类的 bbox 间隙阈值（mm）；`0` 取注册表默认 1.0。
+    #[serde(default)]
+    pub glue_group_gap: f64,
     #[serde(default)]
     pub min_hop_distance: f64,
     #[serde(default)]

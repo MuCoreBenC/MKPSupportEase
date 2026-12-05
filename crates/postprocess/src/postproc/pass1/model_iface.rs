@@ -58,7 +58,7 @@ pub(crate) fn bbox_of_lines(lines: &[String]) -> IfaceBbox {
 }
 
 /// `calcBBoxIoU`（model_z_map.go:60）。
-fn calc_bbox_iou(a: IfaceBbox, b: IfaceBbox) -> f64 {
+pub(crate) fn calc_bbox_iou(a: IfaceBbox, b: IfaceBbox) -> f64 {
     if a.min_x > a.max_x || b.min_x > b.max_x {
         return 0.0;
     }
@@ -105,7 +105,7 @@ fn expand_bbox_by_centroid(b: IfaceBbox, radius: f64) -> IfaceBbox {
     }
 }
 
-fn bbox_distance(a: IfaceBbox, b: IfaceBbox) -> f64 {
+pub(crate) fn bbox_distance(a: IfaceBbox, b: IfaceBbox) -> f64 {
     let mut gap_x = (a.min_x - b.max_x).max(b.min_x - a.max_x);
     let mut gap_y = (a.min_y - b.max_y).max(b.min_y - a.max_y);
     gap_x = gap_x.max(0.0);
@@ -120,7 +120,7 @@ fn bbox_overlaps(a: IfaceBbox, b: IfaceBbox) -> bool {
     a.min_x <= b.max_x && a.max_x >= b.min_x && a.min_y <= b.max_y && a.max_y >= b.min_y
 }
 
-fn merge_bbox(a: IfaceBbox, b: IfaceBbox) -> IfaceBbox {
+pub(crate) fn merge_bbox(a: IfaceBbox, b: IfaceBbox) -> IfaceBbox {
     IfaceBbox {
         min_x: a.min_x.min(b.min_x),
         min_y: a.min_y.min(b.min_y),

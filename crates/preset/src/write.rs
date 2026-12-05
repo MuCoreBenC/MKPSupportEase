@@ -124,6 +124,8 @@ pub const EDITABLE_KEYS: &[(&str, &str)] = &[
     ("wiping", "disk_stagger_max_angle"),
     ("wiping", "disk_stagger_swing_mode"),
     ("wiping", "glue_pass_count"),
+    ("wiping", "glue_group_mode"),
+    ("wiping", "glue_group_gap"),
     ("wiping", "min_hop_distance"),
     ("wiping", "prime_min_path_length"),
     ("wiping", "prime_per_model"),

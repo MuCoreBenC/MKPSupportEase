@@ -198,6 +198,12 @@ pub struct GlueIr {
     pub edge_lift: f64,
     pub sparse_ratio: f64,
     pub pass_count: i64,
+    /// 涂胶段分组模式：`global`（默认，组 bbox 迭代）/ `kernel`（顺序合并）。
+    #[serde(default)]
+    pub group_mode: String,
+    /// 全局聚类的 bbox 间隙阈值（mm）；`0` 在 `build` 里已折回注册表默认。
+    #[serde(default)]
+    pub group_gap: f64,
     pub z_lift_height: f64,
     pub z_lift_height_first_layers: f64,
     pub inter_model_lift_height: f64,

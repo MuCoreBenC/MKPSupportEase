@@ -36,6 +36,11 @@ export interface LabMove {
   /** 出发时 G-code 里的 Z */
   z: number
   level: PenLevel
+  /**
+   * 这一条是空走（`M204 S10000` 之后、`M204 S6000` 之前的移动）。
+   * 段内短跳转也是空走，但它不抬 Z，光看 `level` 分不出来。
+   */
+  travel: boolean
 }
 
 export interface LabSegment {
@@ -93,6 +98,7 @@ interface RawMove {
   from: Point
   to: Point
   z: number
+  travel: boolean
 }
 
 /** 产物全文 → 涂胶块（没有 `;MKP_BEGIN paint` 时返回空数组） */
@@ -116,6 +122,8 @@ export function parseBlocksFromLines(lines: readonly string[]): LabBlock[] {
   let z = 0
   let hasPos = false
   let layerZ: number | null = null
+  /* 产物用加速度切换标出「这段是空走」：S10000 = 空走，S6000 = 涂胶 */
+  let travelMode = false
 
   for (let i = 0; i < lines.length; i += 1) {
     const t = lines[i].trim()
@@ -129,6 +137,14 @@ export function parseBlocksFromLines(lines: readonly string[]): LabBlock[] {
     if (t.startsWith(BLOCK_END)) {
       if (raws) blocks.push(finishBlock(blocks.length, beginLine, i, layerZ, raws))
       raws = null
+      continue
+    }
+    if (t.startsWith('M204 S10000')) {
+      travelMode = true
+      continue
+    }
+    if (t.startsWith('M204 S6000')) {
+      travelMode = false
       continue
     }
     const isMoveCmd =
@@ -146,7 +162,7 @@ export function parseBlocksFromLines(lines: readonly string[]): LabBlock[] {
     if (nx !== null) x = nx
     if (ny !== null) y = ny
     hasPos = true
-    if (raws) raws.push({ line: i, from, to: { x, y }, z })
+    if (raws) raws.push({ line: i, from, to: { x, y }, z, travel: travelMode })
   }
   return blocks
 }
@@ -183,6 +199,7 @@ function finishBlock(
         : raisedZ !== null && Math.abs(m.z - raisedZ) < 1e-9
           ? 'raised'
           : 'up',
+    travel: m.travel,
   }))
 
   const segments: LabSegment[] = []

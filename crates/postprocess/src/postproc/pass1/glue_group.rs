@@ -1,0 +1,187 @@
+//! 涂胶段的组（内核口径）。
+//!
+//! 两个档：
+//!   · `global`  —— 与试验台 `groupSegmentsGlobal` 同一套：并查集 + **组 bbox 迭代**，
+//!     反复扫到不再合并。段的 G-code 顺序不是空间顺序，靠它能跨顺序回头并组。
+//!   · `kernel`  —— 现状的顺序合并：每段只跟当前组的累积 bbox 比，开新组后不回头。
+//!
+//! 粒度是 `split_iface_by_model` 的段。`emit_glue_block` 按组边界插
+//! `;MKP_STAGE: GlueGroup` 注释，后处理按这个标记找组、算组总长。
+
+use super::model_iface::{IfaceBbox, bbox_distance, bbox_of_lines, calc_bbox_iou, merge_bbox};
+
+const EPS: f64 = 1e-9;
+
+/// 一组涂胶段：成员按段号升序，bbox 是并集，长度是各段单遍长度之和。
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct GlueGroup {
+    pub(crate) members: Vec<usize>,
+    pub(crate) bbox: IfaceBbox,
+    pub(crate) length_mm: f64,
+}
+
+/// 按 `mode` 分组；未知模式按 `global` 处理，避免空串把行为退回旧口径。
+pub(crate) fn group_segments(
+    segments: &[Vec<String>],
+    lengths: &[f64],
+    mode: &str,
+    gap_mm: f64,
+) -> Vec<GlueGroup> {
+    if segments.is_empty() {
+        return Vec::new();
+    }
+    let boxes: Vec<IfaceBbox> = segments.iter().map(|s| bbox_of_lines(s)).collect();
+    if mode == "kernel" {
+        return group_kernel(&boxes, lengths, gap_mm);
+    }
+    group_global(&boxes, lengths, gap_mm)
+}
+
+/// 顺序合并（与 `group_consecutive_segments` 同判据），保留作对照档。
+fn group_kernel(boxes: &[IfaceBbox], lengths: &[f64], gap_mm: f64) -> Vec<GlueGroup> {
+    let mut groups: Vec<GlueGroup> = Vec::new();
+    for (i, b) in boxes.iter().enumerate() {
+        if let Some(g) = groups.last_mut() {
+            if calc_bbox_iou(*b, g.bbox) > 0.0 || bbox_distance(*b, g.bbox) < gap_mm - EPS {
+                g.members.push(i);
+                g.bbox = merge_bbox(g.bbox, *b);
+                g.length_mm += lengths.get(i).copied().unwrap_or(0.0);
+                continue;
+            }
+        }
+        groups.push(GlueGroup {
+            members: vec![i],
+            bbox: *b,
+            length_mm: lengths.get(i).copied().unwrap_or(0.0),
+        });
+    }
+    groups
+}
+
+/// 全局聚类：任意两组 bbox 重叠或间隙小于阈值就合并；组 bbox 变大后再扫，直到稳定。
+fn group_global(boxes: &[IfaceBbox], lengths: &[f64], gap_mm: f64) -> Vec<GlueGroup> {
+    let n = boxes.len();
+    let mut parent: Vec<usize> = (0..n).collect();
+    let mut merged_box: Vec<IfaceBbox> = boxes.to_vec();
+
+    fn find(parent: &mut [usize], x: usize) -> usize {
+        let mut root = x;
+        while parent[root] != root {
+            root = parent[root];
+        }
+        let mut cur = x;
+        while parent[cur] != root {
+            let next = parent[cur];
+            parent[cur] = root;
+            cur = next;
+        }
+        root
+    }
+
+    let mut merged = true;
+    while merged {
+        merged = false;
+        for i in 0..n {
+            for j in (i + 1)..n {
+                let ri = find(&mut parent, i);
+                let rj = find(&mut parent, j);
+                if ri == rj {
+                    continue;
+                }
+                if calc_bbox_iou(merged_box[ri], merged_box[rj]) > 0.0
+                    || bbox_distance(merged_box[ri], merged_box[rj]) < gap_mm - EPS
+                {
+                    parent[rj] = ri;
+                    merged_box[ri] = merge_bbox(merged_box[ri], merged_box[rj]);
+                    merged = true;
+                }
+            }
+        }
+    }
+
+    let mut buckets: std::collections::BTreeMap<usize, Vec<usize>> = std::collections::BTreeMap::new();
+    for i in 0..n {
+        let root = find(&mut parent, i);
+        buckets.entry(root).or_default().push(i);
+    }
+
+    let mut groups: Vec<GlueGroup> = buckets
+        .into_values()
+        .map(|mut members| {
+            members.sort_unstable();
+            let mut bbox = boxes[members[0]];
+            let mut length_mm = 0.0;
+            for &m in &members {
+                bbox = merge_bbox(bbox, boxes[m]);
+                length_mm += lengths.get(m).copied().unwrap_or(0.0);
+            }
+            GlueGroup {
+                members,
+                bbox,
+                length_mm,
+            }
+        })
+        .collect();
+    /* 组号按首段排：颜色与 lab 的「组 N」对得上 */
+    groups.sort_by_key(|g| g.members.first().copied().unwrap_or(0));
+    groups
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn seg(x1: f64, y1: f64, x2: f64, y2: f64) -> Vec<String> {
+        vec![format!("G1 X{x1} Y{y1}"), format!("G1 X{x2} Y{y2}")]
+    }
+
+    #[test]
+    fn empty_gives_empty() {
+        assert!(group_segments(&[], &[], "global", 1.0).is_empty());
+    }
+
+    #[test]
+    fn global_joins_across_order() {
+        /* A 在左、B 在右、C 回到 A 身边：顺序合并 3 组，全局 2 组 */
+        let segs = vec![seg(0.0, 0.0, 10.0, 10.0), seg(30.0, 0.0, 40.0, 10.0), seg(5.0, 5.0, 15.0, 15.0)];
+        let lens = vec![1.0; 3];
+        let global = group_segments(&segs, &lens, "global", 1.0);
+        assert_eq!(global.len(), 2);
+        assert_eq!(global[0].members, vec![0, 2]);
+        assert_eq!(global[1].members, vec![1]);
+
+        let kernel = group_segments(&segs, &lens, "kernel", 1.0);
+        assert_eq!(kernel.len(), 3);
+    }
+
+    #[test]
+    fn gap_is_strictly_less_than_threshold() {
+        let half = vec![seg(0.0, 0.0, 10.0, 10.0), seg(11.0, 0.0, 20.0, 10.0)];
+        assert_eq!(group_segments(&half, &[1.0, 1.0], "global", 1.0).len(), 2);
+        let near = vec![seg(0.0, 0.0, 10.0, 10.0), seg(10.999, 0.0, 20.0, 10.0)];
+        assert_eq!(group_segments(&near, &[1.0, 1.0], "global", 1.0).len(), 1);
+    }
+
+    #[test]
+    fn group_bbox_grows_then_swallows_neighbour() {
+        /* 组 bbox 长成 (0,0,22,5) 之后，段 1 落在里面，跟顺序合并的差别就在这 */
+        let segs = vec![
+            seg(0.0, 0.0, 10.0, 1.0),
+            seg(12.0, 0.0, 22.0, 1.0),
+            seg(0.0, 2.0, 10.0, 3.0),
+            seg(0.0, 4.0, 22.0, 5.0),
+        ];
+        let lens = vec![1.0; 4];
+        let groups = group_segments(&segs, &lens, "global", 2.0);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].members, vec![0, 1, 2, 3]);
+        assert_eq!(groups[0].length_mm, 4.0);
+    }
+
+    #[test]
+    fn unknown_mode_falls_back_to_global() {
+        let segs = vec![seg(0.0, 0.0, 10.0, 10.0), seg(5.0, 5.0, 15.0, 15.0)];
+        let groups = group_segments(&segs, &[1.0, 1.0], "", 1.0);
+        assert_eq!(groups.len(), 1);
+    }
+}
