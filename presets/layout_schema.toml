@@ -401,6 +401,46 @@ id = 'item_wiping_glue_group_gap'
 paramKey = 'wiping.glue_group_gap'
 
 [[tabs.sections.items]]
+id = 'item_wiping_glue_group_speed_mode'
+paramKey = 'wiping.glue_group_speed_mode'
+
+[[tabs.sections.items]]
+id = 'item_wiping_glue_group_speed_threshold'
+paramKey = 'wiping.glue_group_speed_threshold'
+
+[[tabs.sections.items]]
+id = 'item_wiping_glue_group_speed_linear_end'
+paramKey = 'wiping.glue_group_speed_linear_end'
+
+[[tabs.sections.items]]
+id = 'item_wiping_glue_group_speed_long'
+paramKey = 'wiping.glue_group_speed_long'
+
+[[tabs.sections.items]]
+id = 'item_wiping_glue_group_wait_mode'
+paramKey = 'wiping.glue_group_wait_mode'
+
+[[tabs.sections.items]]
+id = 'item_wiping_glue_group_wait_seconds'
+paramKey = 'wiping.glue_group_wait_seconds'
+
+[[tabs.sections.items]]
+id = 'item_wiping_glue_group_wait_by_length_mode'
+paramKey = 'wiping.glue_group_wait_by_length_mode'
+
+[[tabs.sections.items]]
+id = 'item_wiping_glue_group_wait_threshold'
+paramKey = 'wiping.glue_group_wait_threshold'
+
+[[tabs.sections.items]]
+id = 'item_wiping_glue_group_wait_linear_end'
+paramKey = 'wiping.glue_group_wait_linear_end'
+
+[[tabs.sections.items]]
+id = 'item_wiping_glue_group_wait_long_seconds'
+paramKey = 'wiping.glue_group_wait_long_seconds'
+
+[[tabs.sections.items]]
 id = 'item_wiping_bed_glue_speed_mode'
 paramKey = 'wiping.bed_glue_speed_mode'
 

@@ -204,6 +204,36 @@ pub struct GlueIr {
     /// 全局聚类的 bbox 间隙阈值（mm）；`0` 在 `build` 里已折回注册表默认。
     #[serde(default)]
     pub group_gap: f64,
+    /// 组速度模式：`off` / `threshold` / `linear`。
+    #[serde(default)]
+    pub group_speed_mode: String,
+    /// 组速度的两档阈值与线性起点（mm）。
+    #[serde(default)]
+    pub group_speed_threshold: f64,
+    /// 线性满速长度（mm）。
+    #[serde(default)]
+    pub group_speed_linear_end: f64,
+    /// 长组速度（mm/s），允许高于基础涂胶速度。
+    #[serde(default)]
+    pub group_speed_long: f64,
+    /// 组等待模式：`off` / `on` / `auto`。
+    #[serde(default)]
+    pub group_wait_mode: String,
+    /// `on` 档的固定秒数。
+    #[serde(default)]
+    pub group_wait_seconds: f64,
+    /// `auto` 档的算法：`threshold` / `linear`。
+    #[serde(default)]
+    pub group_wait_by_length_mode: String,
+    /// 等待阈值与线性起点（mm）。
+    #[serde(default)]
+    pub group_wait_threshold: f64,
+    /// 线性满等待长度（mm）。
+    #[serde(default)]
+    pub group_wait_linear_end: f64,
+    /// 长组等待与线性最大值（s）。
+    #[serde(default)]
+    pub group_wait_long_seconds: f64,
     pub z_lift_height: f64,
     pub z_lift_height_first_layers: f64,
     pub inter_model_lift_height: f64,

@@ -282,6 +282,45 @@ pub fn build(
     if ir.glue.group_gap <= 0.0 {
         ir.glue.group_gap = reg_float(&defaults, "GlueGroupGap", 1.0);
     }
+    /* 组速度：空串按 off，显式 0 秒保持 0；阈值类 0 才折回注册表默认 */
+    ir.glue.group_speed_mode = if cfg.wiping.glue_group_speed_mode.is_empty() {
+        "off".to_string()
+    } else {
+        cfg.wiping.glue_group_speed_mode.clone()
+    };
+    ir.glue.group_speed_threshold = cfg.wiping.glue_group_speed_threshold;
+    if ir.glue.group_speed_threshold <= 0.0 {
+        ir.glue.group_speed_threshold = reg_float(&defaults, "GlueGroupSpeedThreshold", 50.0);
+    }
+    ir.glue.group_speed_linear_end = cfg.wiping.glue_group_speed_linear_end;
+    if ir.glue.group_speed_linear_end <= 0.0 {
+        ir.glue.group_speed_linear_end = reg_float(&defaults, "GlueGroupSpeedLinearEnd", 200.0);
+    }
+    ir.glue.group_speed_long = cfg.wiping.glue_group_speed_long;
+    if ir.glue.group_speed_long <= 0.0 {
+        ir.glue.group_speed_long = reg_float(&defaults, "GlueGroupSpeedLong", 90.0);
+    }
+    /* 组等待：空串按 off / threshold */
+    ir.glue.group_wait_mode = if cfg.wiping.glue_group_wait_mode.is_empty() {
+        "off".to_string()
+    } else {
+        cfg.wiping.glue_group_wait_mode.clone()
+    };
+    ir.glue.group_wait_seconds = cfg.wiping.glue_group_wait_seconds.max(0.0);
+    ir.glue.group_wait_by_length_mode = if cfg.wiping.glue_group_wait_by_length_mode.is_empty() {
+        "threshold".to_string()
+    } else {
+        cfg.wiping.glue_group_wait_by_length_mode.clone()
+    };
+    ir.glue.group_wait_threshold = cfg.wiping.glue_group_wait_threshold;
+    if ir.glue.group_wait_threshold <= 0.0 {
+        ir.glue.group_wait_threshold = reg_float(&defaults, "GlueGroupWaitThreshold", 100.0);
+    }
+    ir.glue.group_wait_linear_end = cfg.wiping.glue_group_wait_linear_end;
+    if ir.glue.group_wait_linear_end <= 0.0 {
+        ir.glue.group_wait_linear_end = reg_float(&defaults, "GlueGroupWaitLinearEnd", 250.0);
+    }
+    ir.glue.group_wait_long_seconds = cfg.wiping.glue_group_wait_long_seconds.max(0.0);
     ir.glue.z_lift_height = cfg.wiping.glue_z_lift_height;
     ir.glue.z_lift_height_first_layers = cfg.wiping.glue_z_lift_height_first_layers;
     if ir.glue.z_lift_height_first_layers == 0.0 {

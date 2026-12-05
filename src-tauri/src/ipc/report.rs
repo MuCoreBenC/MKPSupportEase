@@ -1653,14 +1653,21 @@ mod tests {
 
         for bad in ["", "  ", "MKP-导出报告", "relative/dir"] {
             let err = save_dir_target(bad).unwrap_err();
-            assert_eq!(err.code, crate::error::ErrorCode::InvalidArgument, "{bad:?}");
+            assert_eq!(
+                err.code,
+                crate::error::ErrorCode::InvalidArgument,
+                "{bad:?}"
+            );
         }
 
         let file = out.path().join("not-a-dir.txt");
         std::fs::write(&file, "x").unwrap();
         let err = save_dir_target(&file.display().to_string()).unwrap_err();
         assert_eq!(err.code, crate::error::ErrorCode::NotFound);
-        assert!(err.detail.as_deref().is_some_and(|d| d.contains("期望路径")));
+        assert!(err
+            .detail
+            .as_deref()
+            .is_some_and(|d| d.contains("期望路径")));
     }
 
     /// 压缩导出：**一个** `<基名>.zip`，里面就是那三份（名字与散着导出去的一样），

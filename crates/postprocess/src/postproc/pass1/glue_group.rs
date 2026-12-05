@@ -99,7 +99,8 @@ fn group_global(boxes: &[IfaceBbox], lengths: &[f64], gap_mm: f64) -> Vec<GlueGr
         }
     }
 
-    let mut buckets: std::collections::BTreeMap<usize, Vec<usize>> = std::collections::BTreeMap::new();
+    let mut buckets: std::collections::BTreeMap<usize, Vec<usize>> =
+        std::collections::BTreeMap::new();
     for i in 0..n {
         let root = find(&mut parent, i);
         buckets.entry(root).or_default().push(i);
@@ -143,7 +144,11 @@ mod tests {
     #[test]
     fn global_joins_across_order() {
         /* A 在左、B 在右、C 回到 A 身边：顺序合并 3 组，全局 2 组 */
-        let segs = vec![seg(0.0, 0.0, 10.0, 10.0), seg(30.0, 0.0, 40.0, 10.0), seg(5.0, 5.0, 15.0, 15.0)];
+        let segs = vec![
+            seg(0.0, 0.0, 10.0, 10.0),
+            seg(30.0, 0.0, 40.0, 10.0),
+            seg(5.0, 5.0, 15.0, 15.0),
+        ];
         let lens = vec![1.0; 3];
         let global = group_segments(&segs, &lens, "global", 1.0);
         assert_eq!(global.len(), 2);

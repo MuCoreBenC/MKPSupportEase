@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "75281c67d71bb734",
+  "revision": "aa4fd6b1438b25ae",
   "publishedAt": "2026-11-30T13:36:51Z",
   "brands": [
     {
@@ -2838,11 +2838,520 @@
         "max": 10.0,
         "step": 0.5,
         "unit": "mm",
-        "parentKey": null,
+        "parentKey": "wiping.glue_group_mode",
         "showWhen": {
           "key": "wiping.glue_group_mode",
           "op": "neq",
           "value": "kernel"
+        },
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "serialization": null
+      },
+      {
+        "key": "wiping.glue_group_speed_mode",
+        "configKey": "GlueGroupSpeedMode",
+        "tomlKey": "glue_group_speed_mode",
+        "jsonKey": "glue_group_speed_mode",
+        "label": "组速度",
+        "labelEn": "Group speed",
+        "labelJa": "グループ速度",
+        "labelTw": "組速度",
+        "desc": "按每组涂胶总长决定走笔快慢。",
+        "descEn": "Sets the glue speed from each group total length.",
+        "descJa": "塗布グループの合計長さで速度を変えます。",
+        "descTw": "依每組塗膠總長決定走筆快慢。",
+        "tomlComment": "组速度(off/threshold/linear)",
+        "valueType": "string",
+        "uiComponent": "select",
+        "defaultValue": "off",
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 2.7,
+          "sectionId": "glue_params"
+        },
+        "min": null,
+        "max": null,
+        "step": null,
+        "unit": null,
+        "parentKey": null,
+        "showWhen": null,
+        "choices": [
+          {
+            "label": "关闭",
+            "labelEn": "Off",
+            "labelJa": "オフ",
+            "labelTw": "關閉",
+            "value": "off",
+            "deprecated": false
+          },
+          {
+            "label": "两档",
+            "labelEn": "Two steps",
+            "labelJa": "2段階",
+            "labelTw": "兩檔",
+            "value": "threshold",
+            "deprecated": false
+          },
+          {
+            "label": "线性",
+            "labelEn": "Linear",
+            "labelJa": "リニア",
+            "labelTw": "線性",
+            "value": "linear",
+            "deprecated": false
+          }
+        ],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "serialization": null
+      },
+      {
+        "key": "wiping.glue_group_speed_threshold",
+        "configKey": "GlueGroupSpeedThreshold",
+        "tomlKey": "glue_group_speed_threshold",
+        "jsonKey": "glue_group_speed_threshold",
+        "label": "变速长度",
+        "labelEn": "Speed length",
+        "labelJa": "変速長さ",
+        "labelTw": "變速長度",
+        "desc": "组总长超过这个值才换长组速度，单位毫米。",
+        "descEn": "Groups longer than this switch to the long-group speed, in millimetres.",
+        "descJa": "グループ長さがこれを超えると長い組の速度になります。",
+        "descTw": "組總長超過這個值才換長組速度，單位毫米。",
+        "tomlComment": "变速长度(mm) 范围:5~2000",
+        "valueType": "float",
+        "uiComponent": "number",
+        "defaultValue": 50,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 2.71,
+          "sectionId": "glue_params"
+        },
+        "min": 5.0,
+        "max": 2000.0,
+        "step": 5.0,
+        "unit": "mm",
+        "parentKey": "wiping.glue_group_speed_mode",
+        "showWhen": {
+          "key": "wiping.glue_group_speed_mode",
+          "op": "neq",
+          "value": "off"
+        },
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "serialization": null
+      },
+      {
+        "key": "wiping.glue_group_speed_linear_end",
+        "configKey": "GlueGroupSpeedLinearEnd",
+        "tomlKey": "glue_group_speed_linear_end",
+        "jsonKey": "glue_group_speed_linear_end",
+        "label": "满速长度",
+        "labelEn": "Full speed at",
+        "labelJa": "最高速度長さ",
+        "labelTw": "滿速長度",
+        "desc": "组总长到这里达到长组速度，单位毫米。",
+        "descEn": "Groups this long reach the long-group speed, in millimetres.",
+        "descJa": "グループ長さがここに達すると長い組の速度になります。",
+        "descTw": "組總長到這裡達到長組速度，單位毫米。",
+        "tomlComment": "满速长度(mm) 范围:5~3000",
+        "valueType": "float",
+        "uiComponent": "number",
+        "defaultValue": 200,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 2.72,
+          "sectionId": "glue_params"
+        },
+        "min": 5.0,
+        "max": 3000.0,
+        "step": 10.0,
+        "unit": "mm",
+        "parentKey": "wiping.glue_group_speed_mode",
+        "showWhen": {
+          "key": "wiping.glue_group_speed_mode",
+          "op": "eq",
+          "value": "linear"
+        },
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "serialization": null
+      },
+      {
+        "key": "wiping.glue_group_speed_long",
+        "configKey": "GlueGroupSpeedLong",
+        "tomlKey": "glue_group_speed_long",
+        "jsonKey": "glue_group_speed_long",
+        "label": "长组速度",
+        "labelEn": "Long group speed",
+        "labelJa": "長い組の速度",
+        "labelTw": "長組速度",
+        "desc": "大片涂胶用的走笔速度，可以高于基础速度，单位毫米每秒。",
+        "descEn": "Speed for long groups; may exceed the base glue speed, in mm per second.",
+        "descJa": "大きい塗布に使う速度。基本速度より速くできます。",
+        "descTw": "大片塗膠用的走筆速度，可高於基礎速度，單位毫米每秒。",
+        "tomlComment": "长组速度(mm/s) 范围:10~300",
+        "valueType": "float",
+        "uiComponent": "number",
+        "defaultValue": 90,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 2.73,
+          "sectionId": "glue_params"
+        },
+        "min": 10.0,
+        "max": 300.0,
+        "step": 5.0,
+        "unit": "mm/s",
+        "parentKey": "wiping.glue_group_speed_mode",
+        "showWhen": {
+          "key": "wiping.glue_group_speed_mode",
+          "op": "neq",
+          "value": "off"
+        },
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "serialization": null
+      },
+      {
+        "key": "wiping.glue_group_wait_mode",
+        "configKey": "GlueGroupWaitMode",
+        "tomlKey": "glue_group_wait_mode",
+        "jsonKey": "glue_group_wait_mode",
+        "label": "组末等待",
+        "labelEn": "Group pause",
+        "labelJa": "グループ待機",
+        "labelTw": "組末等待",
+        "desc": "每组涂完抬笔后停多久，让胶贴住。",
+        "descEn": "How long the pen pauses after each group, letting the glue settle.",
+        "descJa": "各グループを塗り終えてから待つ時間です。",
+        "descTw": "每組塗完抬筆後停多久，讓膠貼住。",
+        "tomlComment": "组末等待(off/on/auto)",
+        "valueType": "string",
+        "uiComponent": "select",
+        "defaultValue": "off",
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 2.8,
+          "sectionId": "glue_params"
+        },
+        "min": null,
+        "max": null,
+        "step": null,
+        "unit": null,
+        "parentKey": null,
+        "showWhen": null,
+        "choices": [
+          {
+            "label": "关闭",
+            "labelEn": "Off",
+            "labelJa": "オフ",
+            "labelTw": "關閉",
+            "value": "off",
+            "deprecated": false
+          },
+          {
+            "label": "开启",
+            "labelEn": "On",
+            "labelJa": "オン",
+            "labelTw": "開啟",
+            "value": "on",
+            "deprecated": false
+          },
+          {
+            "label": "自动",
+            "labelEn": "Auto",
+            "labelJa": "自動",
+            "labelTw": "自動",
+            "value": "auto",
+            "deprecated": false
+          }
+        ],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "serialization": null
+      },
+      {
+        "key": "wiping.glue_group_wait_seconds",
+        "configKey": "GlueGroupWaitSeconds",
+        "tomlKey": "glue_group_wait_seconds",
+        "jsonKey": "glue_group_wait_seconds",
+        "label": "等待秒数",
+        "labelEn": "Pause seconds",
+        "labelJa": "待機秒数",
+        "labelTw": "等待秒數",
+        "desc": "每组涂完停这么久，单位秒。",
+        "descEn": "Pause after each group, in seconds.",
+        "descJa": "各グループを塗り終えてから待つ秒数です。",
+        "descTw": "每組塗完停這麼久，單位秒。",
+        "tomlComment": "等待秒数(s) 范围:0~300",
+        "valueType": "float",
+        "uiComponent": "number",
+        "defaultValue": 2,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 2.81,
+          "sectionId": "glue_params"
+        },
+        "min": 0.0,
+        "max": 300.0,
+        "step": 0.5,
+        "unit": "s",
+        "parentKey": "wiping.glue_group_wait_mode",
+        "showWhen": {
+          "key": "wiping.glue_group_wait_mode",
+          "op": "eq",
+          "value": "on"
+        },
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "serialization": null
+      },
+      {
+        "key": "wiping.glue_group_wait_by_length_mode",
+        "configKey": "GlueGroupWaitByLengthMode",
+        "tomlKey": "glue_group_wait_by_length_mode",
+        "jsonKey": "glue_group_wait_by_length_mode",
+        "label": "等待算法",
+        "labelEn": "Pause rule",
+        "labelJa": "待機の決め方",
+        "labelTw": "等待演算法",
+        "desc": "自动档按总长分两档还是连续变化。",
+        "descEn": "Auto pause: two steps or continuous by group length.",
+        "descJa": "自動待機を2段階にするか連続にするか。",
+        "descTw": "自動檔按總長分兩檔還是連續變化。",
+        "tomlComment": "等待算法(threshold/linear)",
+        "valueType": "string",
+        "uiComponent": "select",
+        "defaultValue": "threshold",
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 2.82,
+          "sectionId": "glue_params"
+        },
+        "min": null,
+        "max": null,
+        "step": null,
+        "unit": null,
+        "parentKey": "wiping.glue_group_wait_mode",
+        "showWhen": {
+          "key": "wiping.glue_group_wait_mode",
+          "op": "eq",
+          "value": "auto"
+        },
+        "choices": [
+          {
+            "label": "两档",
+            "labelEn": "Two steps",
+            "labelJa": "2段階",
+            "labelTw": "兩檔",
+            "value": "threshold",
+            "deprecated": false
+          },
+          {
+            "label": "线性",
+            "labelEn": "Linear",
+            "labelJa": "リニア",
+            "labelTw": "線性",
+            "value": "linear",
+            "deprecated": false
+          }
+        ],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "serialization": null
+      },
+      {
+        "key": "wiping.glue_group_wait_threshold",
+        "configKey": "GlueGroupWaitThreshold",
+        "tomlKey": "glue_group_wait_threshold",
+        "jsonKey": "glue_group_wait_threshold",
+        "label": "等待长度",
+        "labelEn": "Pause length",
+        "labelJa": "待機長さ",
+        "labelTw": "等待長度",
+        "desc": "组总长超过这个值才开始等，单位毫米。",
+        "descEn": "Groups longer than this start to pause, in millimetres.",
+        "descJa": "グループ長さがこれを超えると待機します。",
+        "descTw": "組總長超過這個值才開始等，單位毫米。",
+        "tomlComment": "等待长度(mm) 范围:5~2000",
+        "valueType": "float",
+        "uiComponent": "number",
+        "defaultValue": 100,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 2.83,
+          "sectionId": "glue_params"
+        },
+        "min": 5.0,
+        "max": 2000.0,
+        "step": 5.0,
+        "unit": "mm",
+        "parentKey": "wiping.glue_group_wait_mode",
+        "showWhen": {
+          "key": "wiping.glue_group_wait_mode",
+          "op": "eq",
+          "value": "auto"
+        },
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "serialization": null
+      },
+      {
+        "key": "wiping.glue_group_wait_linear_end",
+        "configKey": "GlueGroupWaitLinearEnd",
+        "tomlKey": "glue_group_wait_linear_end",
+        "jsonKey": "glue_group_wait_linear_end",
+        "label": "满等长度",
+        "labelEn": "Full pause at",
+        "labelJa": "最大待機長さ",
+        "labelTw": "滿等長度",
+        "desc": "组总长到这里等到最长秒数，单位毫米。",
+        "descEn": "Groups this long reach the longest pause, in millimetres.",
+        "descJa": "グループ長さがここに達すると最長の待機になります。",
+        "descTw": "組總長到這裡等到最長秒數，單位毫米。",
+        "tomlComment": "满等长度(mm) 范围:5~3000",
+        "valueType": "float",
+        "uiComponent": "number",
+        "defaultValue": 250,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 2.84,
+          "sectionId": "glue_params"
+        },
+        "min": 5.0,
+        "max": 3000.0,
+        "step": 10.0,
+        "unit": "mm",
+        "parentKey": "wiping.glue_group_wait_by_length_mode",
+        "showWhen": {
+          "key": "wiping.glue_group_wait_by_length_mode",
+          "op": "eq",
+          "value": "linear"
+        },
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "serialization": null
+      },
+      {
+        "key": "wiping.glue_group_wait_long_seconds",
+        "configKey": "GlueGroupWaitLongSeconds",
+        "tomlKey": "glue_group_wait_long_seconds",
+        "jsonKey": "glue_group_wait_long_seconds",
+        "label": "长组等待",
+        "labelEn": "Long group pause",
+        "labelJa": "長い組の待機",
+        "labelTw": "長組等待",
+        "desc": "大片涂胶等这么久，也是线性档的最大值，单位秒。",
+        "descEn": "Pause for long groups and the maximum of the linear rule, in seconds.",
+        "descJa": "大きい塗布の待機秒数。リニアの最大値でもあります。",
+        "descTw": "大片塗膠等這麼久，也是線性檔的最大值，單位秒。",
+        "tomlComment": "长组等待(s) 范围:0~300",
+        "valueType": "float",
+        "uiComponent": "number",
+        "defaultValue": 5,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 2.85,
+          "sectionId": "glue_params"
+        },
+        "min": 0.0,
+        "max": 300.0,
+        "step": 0.5,
+        "unit": "s",
+        "parentKey": "wiping.glue_group_wait_mode",
+        "showWhen": {
+          "key": "wiping.glue_group_wait_mode",
+          "op": "eq",
+          "value": "auto"
         },
         "choices": [],
         "variantMode": null,
@@ -6960,6 +7469,46 @@
                 "paramKey": "wiping.glue_group_gap"
               },
               {
+                "id": "item_wiping_glue_group_speed_mode",
+                "paramKey": "wiping.glue_group_speed_mode"
+              },
+              {
+                "id": "item_wiping_glue_group_speed_threshold",
+                "paramKey": "wiping.glue_group_speed_threshold"
+              },
+              {
+                "id": "item_wiping_glue_group_speed_linear_end",
+                "paramKey": "wiping.glue_group_speed_linear_end"
+              },
+              {
+                "id": "item_wiping_glue_group_speed_long",
+                "paramKey": "wiping.glue_group_speed_long"
+              },
+              {
+                "id": "item_wiping_glue_group_wait_mode",
+                "paramKey": "wiping.glue_group_wait_mode"
+              },
+              {
+                "id": "item_wiping_glue_group_wait_seconds",
+                "paramKey": "wiping.glue_group_wait_seconds"
+              },
+              {
+                "id": "item_wiping_glue_group_wait_by_length_mode",
+                "paramKey": "wiping.glue_group_wait_by_length_mode"
+              },
+              {
+                "id": "item_wiping_glue_group_wait_threshold",
+                "paramKey": "wiping.glue_group_wait_threshold"
+              },
+              {
+                "id": "item_wiping_glue_group_wait_linear_end",
+                "paramKey": "wiping.glue_group_wait_linear_end"
+              },
+              {
+                "id": "item_wiping_glue_group_wait_long_seconds",
+                "paramKey": "wiping.glue_group_wait_long_seconds"
+              },
+              {
                 "id": "item_wiping_bed_glue_speed_mode",
                 "paramKey": "wiping.bed_glue_speed_mode"
               },
@@ -7109,8 +7658,8 @@
       "path": "delivery/mkp/presets/A1-standard.toml",
       "machineId": "A1",
       "versionId": "STANDARD",
-      "sha256": "deeafaa9083c7d9c608ca39be1a97b210b36aeeba38776b42738f3366d7b1d44",
-      "size": 5517
+      "sha256": "f957a05ba19c27cc13ee6a77d5a0bc38ceb7a1a38bfa978268f00de14dfea7a3",
+      "size": 6164
     },
     {
       "kind": "mkp_preset",
@@ -7118,8 +7667,8 @@
       "path": "delivery/mkp/presets/A1-fast260326.toml",
       "machineId": "A1",
       "versionId": "FAST260326",
-      "sha256": "e6417d7465db8f9f812a942cc29519f0893906ed8939c11464fcb721cd647187",
-      "size": 5522
+      "sha256": "faab5a8d9239f35b247fdcdfd62a31079c82fb6678c99d60193d905d49ee5e19",
+      "size": 6169
     },
     {
       "kind": "mkp_preset",
@@ -7127,8 +7676,8 @@
       "path": "delivery/mkp/presets/A1-fast261111.toml",
       "machineId": "A1",
       "versionId": "FAST261111",
-      "sha256": "ff9137167321c6b077c7936f80b95e9bba7ad6731fabcfd1d2a0f088c0a15ef7",
-      "size": 5524
+      "sha256": "1a45ee8e09ab88ba610999dfc358619ae88531890a0d9bdd96485354e5b961f5",
+      "size": 6171
     },
     {
       "kind": "mkp_preset",
@@ -7136,8 +7685,8 @@
       "path": "delivery/mkp/presets/A1_MINI-standard.toml",
       "machineId": "A1_MINI",
       "versionId": "STANDARD",
-      "sha256": "bcb89023fa676b8484c9a434c86a685263aecb0f5ce4db2d9fdc9ff182ae8bd3",
-      "size": 5525
+      "sha256": "f10ce5cbe6d03011e8c717522b545b248b87f471501d05e16a988987b4336c57",
+      "size": 6172
     },
     {
       "kind": "mkp_preset",
@@ -7145,8 +7694,8 @@
       "path": "delivery/mkp/presets/A1_MINI-fast260326.toml",
       "machineId": "A1_MINI",
       "versionId": "FAST260326",
-      "sha256": "3c827752d0c904d7693387daa310bdb7a9c35a73e8c54fd728169cf58e417ae6",
-      "size": 5525
+      "sha256": "2cd670198c67faa007d9b75b09208c83e99fa8a94d301a25f9344d8c3a9c27e5",
+      "size": 6172
     },
     {
       "kind": "mkp_preset",
@@ -7154,8 +7703,8 @@
       "path": "delivery/mkp/presets/A1_MINI-fast261111.toml",
       "machineId": "A1_MINI",
       "versionId": "FAST261111",
-      "sha256": "99d5aa5e04d5382c21b30a8c1b2df85b837c5cf3a7347b4aab270fa3ce491e8c",
-      "size": 5527
+      "sha256": "79bed9669858f49858dcd1a304cfba90e2a876d31d095ca7aa525f7fdd14bb8c",
+      "size": 6174
     },
     {
       "kind": "mkp_preset",
@@ -7163,8 +7712,8 @@
       "path": "delivery/mkp/presets/P1S-lite.toml",
       "machineId": "P1S",
       "versionId": "LITE",
-      "sha256": "aba713ce8b63bf5c8f1413b245bfdc9e11142dabfc3be3c9084fbcbee2aec19b",
-      "size": 5666
+      "sha256": "a86fe68370bbff7499cd927d83298470c4a20c1c612cc38b0a85969f9bcd7dee",
+      "size": 6313
     },
     {
       "kind": "mkp_preset",
@@ -7172,8 +7721,8 @@
       "path": "delivery/mkp/presets/X1C-lite.toml",
       "machineId": "X1C",
       "versionId": "LITE",
-      "sha256": "5b2332f13b75f59b2bffe8c93406ebd269bbe6ec21ba66871b99c00a2e1eea3b",
-      "size": 5666
+      "sha256": "0f7cb683447651380dc53927b86fd93ed3941d83b12f39c52369504b3e8eba84",
+      "size": 6313
     },
     {
       "kind": "icon",

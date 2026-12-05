@@ -22,6 +22,7 @@ use crate::postproc::marks;
 
 use super::LineSink;
 use super::glue_group::group_segments;
+use super::glue_pacing::{group_feed_mm_min, group_wait_ms};
 use super::model_iface::{IfaceBbox, split_iface_by_model, total_path_length};
 use super::scan::{find_seg_start_cmd, parse_xy_from_g1, strip_z_and_e};
 use super::stages::{MkpStage, stage_comment_line};
@@ -1084,7 +1085,10 @@ pub(crate) fn emit_glue_block(
         .filter(|&i| segments[i].iter().any(|l| l.contains(" E")))
         .collect();
     let active_segments: Vec<Vec<String>> = active.iter().map(|&i| segments[i].clone()).collect();
-    let active_lengths: Vec<f64> = active_segments.iter().map(|s| total_path_length(s)).collect();
+    let active_lengths: Vec<f64> = active_segments
+        .iter()
+        .map(|s| total_path_length(s))
+        .collect();
     let groups = group_segments(
         &active_segments,
         &active_lengths,
@@ -1100,15 +1104,66 @@ pub(crate) fn emit_glue_block(
         }
     }
 
+    /*
+     * 组速度与组等待：`feed` 是 mm/min（与 `F` 同口径），`wait_ms` 为 0 时不写 G4。
+     * 段循环里临时改 `max_speed`，组内所有涂胶 F 就都跟着这一组的数走；循环结束恢复。
+     */
+    let base_feed = ir_data.toolhead.max_speed * ir_data.wiping.small_feature_factor;
+    let feed_by_group: Vec<f64> = groups
+        .iter()
+        .map(|group| {
+            group_feed_mm_min(
+                group.length_mm,
+                &ir_data.glue.group_speed_mode,
+                ir_data.glue.group_speed_threshold,
+                ir_data.glue.group_speed_linear_end,
+                ir_data.glue.group_speed_long,
+                base_feed,
+            )
+        })
+        .collect();
+    let wait_by_group: Vec<i64> = groups
+        .iter()
+        .map(|group| {
+            group_wait_ms(
+                group.length_mm,
+                &ir_data.glue.group_wait_mode,
+                &ir_data.glue.group_wait_by_length_mode,
+                ir_data.glue.group_wait_seconds,
+                ir_data.glue.group_wait_threshold,
+                ir_data.glue.group_wait_linear_end,
+                ir_data.glue.group_wait_long_seconds,
+            )
+        })
+        .collect();
+    let saved_max_speed = ir_data.toolhead.max_speed;
+
     for (active_idx, &seg_idx) in active.iter().enumerate() {
         let seg = &segments[seg_idx];
         let group_idx = group_of_active.get(active_idx).copied().unwrap_or(0);
 
+        /* 这一组的涂胶速度：组内每一段、每一遍、润笔共用同一个 F */
+        let group_feed = feed_by_group.get(group_idx).copied().unwrap_or(base_feed);
+        let factor = ir_data.wiping.small_feature_factor;
+        ir_data.toolhead.max_speed = if factor > 1e-9 {
+            group_feed / factor
+        } else {
+            saved_max_speed
+        };
+
         /* 换组了：先报这一组的身份，后处理按 `;MKP_STAGE: GlueGroup` 找 */
         if active_idx == 0 || group_of_active.get(active_idx - 1).copied() != Some(group_idx) {
             if let Some(group) = groups.get(group_idx) {
-                let first = group.members.first().map(|m| m + 1).unwrap_or(active_idx + 1);
-                let last = group.members.last().map(|m| m + 1).unwrap_or(active_idx + 1);
+                let first = group
+                    .members
+                    .first()
+                    .map(|m| m + 1)
+                    .unwrap_or(active_idx + 1);
+                let last = group
+                    .members
+                    .last()
+                    .map(|m| m + 1)
+                    .unwrap_or(active_idx + 1);
                 let extra = format!(
                     "{}/{} 段{}-{} 长度{:.2}",
                     group_idx + 1,
@@ -1511,12 +1566,32 @@ pub(crate) fn emit_glue_block(
         /* 这一组发完了：跟下一段不是同一组（或已是最后一段）就收口 */
         let next_group = group_of_active.get(active_idx + 1).copied();
         if next_group != Some(group_idx) {
+            let wait_ms = wait_by_group.get(group_idx).copied().unwrap_or(0);
+            if wait_ms > 0 {
+                /* 先抬到组间高度再等：笔留在面上会继续积胶 */
+                sink.push_str(&format!(
+                    "G1 F{}",
+                    format_speed(ir_data.machine.travel_speed * super::MM_PER_MINUTE)
+                ));
+                sink.push_str(&format!(
+                    "G1 Z{}",
+                    format_z(glue_nozzle_z(ir_data, current_layer_height, PenZ::Hop))
+                ));
+                sink.push_str(&format!(
+                    "G4 P{} ; 涂胶组静置 {:.1}s",
+                    wait_ms,
+                    wait_ms as f64 / 1000.0
+                ));
+            }
             sink.push_str(&stage_comment_line(
                 MkpStage::GlueGroupEnd,
                 &format!("{}", group_idx + 1),
             ));
         }
     }
+
+    /* 恢复进入前的涂胶速度，后面的层与其它逻辑还按原值走 */
+    ir_data.toolhead.max_speed = saved_max_speed;
 
     sink.push_str(";Glueing Finished");
     sink.push_str(&stage_comment_line(MkpStage::GlueEnd, ""));
@@ -1881,6 +1956,84 @@ mod continuity_tests {
         ir.toolhead.custom_mount_gcode = ["G92 E0", "L801"].iter().map(|s| s.to_string()).collect();
         ir.gcode.mkp_retract = 0.0;
         assert!(swap_retract(&ir).is_none(), "回抽填 0 就一行都不发");
+    }
+
+    /// 组速度与组等待：短组走基础速度、长组走长组速度，等待在组末抬笔后各一次。
+    #[test]
+    fn group_speed_and_wait_follow_group_length() {
+        let mut ir = swap_ir();
+        ir.toolhead.max_speed = 70.0 * 60.0;
+        ir.wiping.small_feature_factor = 1.0;
+        ir.glue.group_gap = 1.0;
+        ir.glue.group_mode = "global".to_string();
+        ir.glue.group_speed_mode = "threshold".to_string();
+        ir.glue.group_speed_threshold = 10.0;
+        ir.glue.group_speed_linear_end = 200.0;
+        ir.glue.group_speed_long = 90.0;
+        ir.glue.group_wait_mode = "on".to_string();
+        ir.glue.group_wait_seconds = 2.0;
+
+        /* 短面 5mm + 长面 20mm，中间用 ZJUMP_START 切开 */
+        let iface: Vec<String> = [
+            "G1 X10 Y50 E.001",
+            "G1 X15 Y50 E.001",
+            ";ZJUMP_START",
+            "G1 X100 Y50 E.001",
+            "G1 X120 Y50 E.001",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+
+        let mut sink = LineSink { lines: Vec::new() };
+        let mut stats = crate::postproc::pass1::ProcessStats::default();
+        let features = HashMap::new();
+        emit_glue_block(
+            &mut sink,
+            &iface,
+            &mut ir,
+            LAYER_Z,
+            LAST_LAYER_Z,
+            "A1",
+            &features,
+            &mut stats,
+        )
+        .expect("emit_glue_block 失败");
+
+        let out = sink.lines;
+        assert!(
+            out.iter().any(|l| l.starts_with("G1 F4200")),
+            "短组应走基础速度 G1 F4200，输出：\n{}",
+            out.join("\n")
+        );
+        assert!(
+            out.iter().any(|l| l.starts_with("G1 F5400")),
+            "长组应走长组速度 G1 F5400，输出：\n{}",
+            out.join("\n")
+        );
+
+        let g4: Vec<usize> = out
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.starts_with("G4 P"))
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(g4.len(), 2, "两组各等一次，实际 {} 次：{g4:?}", g4.len());
+        assert!(
+            out[g4[0]].starts_with("G4 P2000"),
+            "等待秒数应换算成毫秒：{}",
+            out[g4[0]]
+        );
+        assert!(
+            out[g4[0] - 1].starts_with("G1 Z"),
+            "G4 之前应先把笔抬起来：{}",
+            out[g4[0] - 1]
+        );
+        assert!(
+            out[g4[0] + 1].contains("GlueGroupEnd"),
+            "G4 之后应跟组结束标记：{}",
+            out[g4[0] + 1]
+        );
     }
 
     /// 默认那一档：一笔 `G1 E..` 落在小螺旋之前，挂载段里干净。

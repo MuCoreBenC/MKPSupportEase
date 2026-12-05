@@ -20,6 +20,7 @@ mod delete_wipe;
 mod edge_band;
 mod glue_block;
 mod glue_group;
+mod glue_pacing;
 mod ironing_facts;
 mod metadata;
 mod model_iface;

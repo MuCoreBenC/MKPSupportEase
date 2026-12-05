@@ -1690,7 +1690,312 @@ max = 10.0
 step = 0.5
 unit = "mm"
 choices = []
+parentKey = "wiping.glue_group_mode"
 showWhen = { "key" = "wiping.glue_group_mode", "op" = "neq", "value" = "kernel" }
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+
+[[params]]
+key = "wiping.glue_group_speed_mode"
+configKey = "GlueGroupSpeedMode"
+tomlKey = "glue_group_speed_mode"
+jsonKey = "glue_group_speed_mode"
+label = "组速度"
+labelEn = "Group speed"
+labelJa = "グループ速度"
+labelTw = "組速度"
+desc = "按每组涂胶总长决定走笔快慢。"
+descEn = "Sets the glue speed from each group total length."
+descJa = "塗布グループの合計長さで速度を変えます。"
+descTw = "依每組塗膠總長決定走筆快慢。"
+tomlComment = "组速度(off/threshold/linear)"
+valueType = "string"
+uiComponent = "select"
+defaultValue = "off"
+scope = "universal"
+section = "wiping"
+layout = { "order" = 2.7, "sectionId" = "glue_params" }
+choices = [ { "label" = "关闭", "labelEn" = "Off", "labelJa" = "オフ", "labelTw" = "關閉", "value" = "off", "deprecated" = false }, { "label" = "两档", "labelEn" = "Two steps", "labelJa" = "2段階", "labelTw" = "兩檔", "value" = "threshold", "deprecated" = false }, { "label" = "线性", "labelEn" = "Linear", "labelJa" = "リニア", "labelTw" = "線性", "value" = "linear", "deprecated" = false } ]
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+
+[[params]]
+key = "wiping.glue_group_speed_threshold"
+configKey = "GlueGroupSpeedThreshold"
+tomlKey = "glue_group_speed_threshold"
+jsonKey = "glue_group_speed_threshold"
+label = "变速长度"
+labelEn = "Speed length"
+labelJa = "変速長さ"
+labelTw = "變速長度"
+desc = "组总长超过这个值才换长组速度，单位毫米。"
+descEn = "Groups longer than this switch to the long-group speed, in millimetres."
+descJa = "グループ長さがこれを超えると長い組の速度になります。"
+descTw = "組總長超過這個值才換長組速度，單位毫米。"
+tomlComment = "变速长度(mm) 范围:5~2000"
+valueType = "float"
+uiComponent = "number"
+defaultValue = 50
+scope = "universal"
+section = "wiping"
+layout = { "order" = 2.71, "sectionId" = "glue_params" }
+min = 5
+max = 2000
+step = 5
+unit = "mm"
+choices = []
+parentKey = "wiping.glue_group_speed_mode"
+showWhen = { "key" = "wiping.glue_group_speed_mode", "op" = "neq", "value" = "off" }
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+
+[[params]]
+key = "wiping.glue_group_speed_linear_end"
+configKey = "GlueGroupSpeedLinearEnd"
+tomlKey = "glue_group_speed_linear_end"
+jsonKey = "glue_group_speed_linear_end"
+label = "满速长度"
+labelEn = "Full speed at"
+labelJa = "最高速度長さ"
+labelTw = "滿速長度"
+desc = "组总长到这里达到长组速度，单位毫米。"
+descEn = "Groups this long reach the long-group speed, in millimetres."
+descJa = "グループ長さがここに達すると長い組の速度になります。"
+descTw = "組總長到這裡達到長組速度，單位毫米。"
+tomlComment = "满速长度(mm) 范围:5~3000"
+valueType = "float"
+uiComponent = "number"
+defaultValue = 200
+scope = "universal"
+section = "wiping"
+layout = { "order" = 2.72, "sectionId" = "glue_params" }
+min = 5
+max = 3000
+step = 10
+unit = "mm"
+choices = []
+parentKey = "wiping.glue_group_speed_mode"
+showWhen = { "key" = "wiping.glue_group_speed_mode", "op" = "eq", "value" = "linear" }
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+
+[[params]]
+key = "wiping.glue_group_speed_long"
+configKey = "GlueGroupSpeedLong"
+tomlKey = "glue_group_speed_long"
+jsonKey = "glue_group_speed_long"
+label = "长组速度"
+labelEn = "Long group speed"
+labelJa = "長い組の速度"
+labelTw = "長組速度"
+desc = "大片涂胶用的走笔速度，可以高于基础速度，单位毫米每秒。"
+descEn = "Speed for long groups; may exceed the base glue speed, in mm per second."
+descJa = "大きい塗布に使う速度。基本速度より速くできます。"
+descTw = "大片塗膠用的走筆速度，可高於基礎速度，單位毫米每秒。"
+tomlComment = "长组速度(mm/s) 范围:10~300"
+valueType = "float"
+uiComponent = "number"
+defaultValue = 90
+scope = "universal"
+section = "wiping"
+layout = { "order" = 2.73, "sectionId" = "glue_params" }
+min = 10
+max = 300
+step = 5
+unit = "mm/s"
+choices = []
+parentKey = "wiping.glue_group_speed_mode"
+showWhen = { "key" = "wiping.glue_group_speed_mode", "op" = "neq", "value" = "off" }
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+
+[[params]]
+key = "wiping.glue_group_wait_mode"
+configKey = "GlueGroupWaitMode"
+tomlKey = "glue_group_wait_mode"
+jsonKey = "glue_group_wait_mode"
+label = "组末等待"
+labelEn = "Group pause"
+labelJa = "グループ待機"
+labelTw = "組末等待"
+desc = "每组涂完抬笔后停多久，让胶贴住。"
+descEn = "How long the pen pauses after each group, letting the glue settle."
+descJa = "各グループを塗り終えてから待つ時間です。"
+descTw = "每組塗完抬筆後停多久，讓膠貼住。"
+tomlComment = "组末等待(off/on/auto)"
+valueType = "string"
+uiComponent = "select"
+defaultValue = "off"
+scope = "universal"
+section = "wiping"
+layout = { "order" = 2.8, "sectionId" = "glue_params" }
+choices = [ { "label" = "关闭", "labelEn" = "Off", "labelJa" = "オフ", "labelTw" = "關閉", "value" = "off", "deprecated" = false }, { "label" = "开启", "labelEn" = "On", "labelJa" = "オン", "labelTw" = "開啟", "value" = "on", "deprecated" = false }, { "label" = "自动", "labelEn" = "Auto", "labelJa" = "自動", "labelTw" = "自動", "value" = "auto", "deprecated" = false } ]
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+
+[[params]]
+key = "wiping.glue_group_wait_seconds"
+configKey = "GlueGroupWaitSeconds"
+tomlKey = "glue_group_wait_seconds"
+jsonKey = "glue_group_wait_seconds"
+label = "等待秒数"
+labelEn = "Pause seconds"
+labelJa = "待機秒数"
+labelTw = "等待秒數"
+desc = "每组涂完停这么久，单位秒。"
+descEn = "Pause after each group, in seconds."
+descJa = "各グループを塗り終えてから待つ秒数です。"
+descTw = "每組塗完停這麼久，單位秒。"
+tomlComment = "等待秒数(s) 范围:0~300"
+valueType = "float"
+uiComponent = "number"
+defaultValue = 2
+scope = "universal"
+section = "wiping"
+layout = { "order" = 2.81, "sectionId" = "glue_params" }
+min = 0
+max = 300
+step = 0.5
+unit = "s"
+choices = []
+parentKey = "wiping.glue_group_wait_mode"
+showWhen = { "key" = "wiping.glue_group_wait_mode", "op" = "eq", "value" = "on" }
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+
+[[params]]
+key = "wiping.glue_group_wait_by_length_mode"
+configKey = "GlueGroupWaitByLengthMode"
+tomlKey = "glue_group_wait_by_length_mode"
+jsonKey = "glue_group_wait_by_length_mode"
+label = "等待算法"
+labelEn = "Pause rule"
+labelJa = "待機の決め方"
+labelTw = "等待演算法"
+desc = "自动档按总长分两档还是连续变化。"
+descEn = "Auto pause: two steps or continuous by group length."
+descJa = "自動待機を2段階にするか連続にするか。"
+descTw = "自動檔按總長分兩檔還是連續變化。"
+tomlComment = "等待算法(threshold/linear)"
+valueType = "string"
+uiComponent = "select"
+defaultValue = "threshold"
+scope = "universal"
+section = "wiping"
+layout = { "order" = 2.82, "sectionId" = "glue_params" }
+choices = [ { "label" = "两档", "labelEn" = "Two steps", "labelJa" = "2段階", "labelTw" = "兩檔", "value" = "threshold", "deprecated" = false }, { "label" = "线性", "labelEn" = "Linear", "labelJa" = "リニア", "labelTw" = "線性", "value" = "linear", "deprecated" = false } ]
+parentKey = "wiping.glue_group_wait_mode"
+showWhen = { "key" = "wiping.glue_group_wait_mode", "op" = "eq", "value" = "auto" }
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+
+[[params]]
+key = "wiping.glue_group_wait_threshold"
+configKey = "GlueGroupWaitThreshold"
+tomlKey = "glue_group_wait_threshold"
+jsonKey = "glue_group_wait_threshold"
+label = "等待长度"
+labelEn = "Pause length"
+labelJa = "待機長さ"
+labelTw = "等待長度"
+desc = "组总长超过这个值才开始等，单位毫米。"
+descEn = "Groups longer than this start to pause, in millimetres."
+descJa = "グループ長さがこれを超えると待機します。"
+descTw = "組總長超過這個值才開始等，單位毫米。"
+tomlComment = "等待长度(mm) 范围:5~2000"
+valueType = "float"
+uiComponent = "number"
+defaultValue = 100
+scope = "universal"
+section = "wiping"
+layout = { "order" = 2.83, "sectionId" = "glue_params" }
+min = 5
+max = 2000
+step = 5
+unit = "mm"
+choices = []
+parentKey = "wiping.glue_group_wait_mode"
+showWhen = { "key" = "wiping.glue_group_wait_mode", "op" = "eq", "value" = "auto" }
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+
+[[params]]
+key = "wiping.glue_group_wait_linear_end"
+configKey = "GlueGroupWaitLinearEnd"
+tomlKey = "glue_group_wait_linear_end"
+jsonKey = "glue_group_wait_linear_end"
+label = "满等长度"
+labelEn = "Full pause at"
+labelJa = "最大待機長さ"
+labelTw = "滿等長度"
+desc = "组总长到这里等到最长秒数，单位毫米。"
+descEn = "Groups this long reach the longest pause, in millimetres."
+descJa = "グループ長さがここに達すると最長の待機になります。"
+descTw = "組總長到這裡等到最長秒數，單位毫米。"
+tomlComment = "满等长度(mm) 范围:5~3000"
+valueType = "float"
+uiComponent = "number"
+defaultValue = 250
+scope = "universal"
+section = "wiping"
+layout = { "order" = 2.84, "sectionId" = "glue_params" }
+min = 5
+max = 3000
+step = 10
+unit = "mm"
+choices = []
+parentKey = "wiping.glue_group_wait_by_length_mode"
+showWhen = { "key" = "wiping.glue_group_wait_by_length_mode", "op" = "eq", "value" = "linear" }
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+
+[[params]]
+key = "wiping.glue_group_wait_long_seconds"
+configKey = "GlueGroupWaitLongSeconds"
+tomlKey = "glue_group_wait_long_seconds"
+jsonKey = "glue_group_wait_long_seconds"
+label = "长组等待"
+labelEn = "Long group pause"
+labelJa = "長い組の待機"
+labelTw = "長組等待"
+desc = "大片涂胶等这么久，也是线性档的最大值，单位秒。"
+descEn = "Pause for long groups and the maximum of the linear rule, in seconds."
+descJa = "大きい塗布の待機秒数。リニアの最大値でもあります。"
+descTw = "大片塗膠等這麼久，也是線性檔的最大值，單位秒。"
+tomlComment = "长组等待(s) 范围:0~300"
+valueType = "float"
+uiComponent = "number"
+defaultValue = 5
+scope = "universal"
+section = "wiping"
+layout = { "order" = 2.85, "sectionId" = "glue_params" }
+min = 0
+max = 300
+step = 0.5
+unit = "s"
+choices = []
+parentKey = "wiping.glue_group_wait_mode"
+showWhen = { "key" = "wiping.glue_group_wait_mode", "op" = "eq", "value" = "auto" }
 deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
