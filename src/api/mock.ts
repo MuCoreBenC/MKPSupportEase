@@ -3111,6 +3111,14 @@ export const mockApi: MkpApi = {
   },
 
   /**
+   * 导出**之前**那颗「打开位置」：开的是保存目录本身（落点那层还没建出来）。
+   * 同上：假后端没有文件系统，照实说它在真机上会停在哪儿。
+   */
+  async revealReportExportDir(dir) {
+    throw new Error(t('mock.reveal.folder', { dir }))
+  },
+
+  /**
    * 信息页那颗「定位」（归档里那一份）。同上：假后端没有文件系统，
    * **照实说它在真机上会选中哪一份** —— 不假装打开了文件管理器。
    */

@@ -525,6 +525,9 @@ export const bridgeApi: MkpApi = {
     call('exportReportArchive', 'export_report_archive', { id, dir, compress, overwrite }),
   revealReportExport: (id, dir) =>
     call('revealReportExport', 'reveal_report_export', { id, dir }),
+  /* 导出**之前**那颗「打开位置」：落点那层目录还没建出来，开的是保存目录本身 */
+  revealReportExportDir: (dir) =>
+    call('revealReportExportDir', 'reveal_report_export_dir', { dir }),
   revealReportSource: (id, kind) =>
     call('revealReportSource', 'reveal_report_source', { id, kind }),
   /*

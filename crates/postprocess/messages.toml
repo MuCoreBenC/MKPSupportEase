@@ -1680,6 +1680,13 @@ text_zh_tw = "歸檔裡沒有這一份：{name}"
 text_ja = "アーカイブにこのファイルがありません：{name}"
 params = ["name"]
 
+["ui.ipc.report.148"]
+text = "找不到这个保存位置：{dir}"
+text_en = "This save location cannot be found: {dir}"
+text_zh_tw = "找不到這個儲存位置：{dir}"
+text_ja = "この保存先が見つかりません：{dir}"
+params = ["dir"]
+
 ["ui.ipc.slicer.146"]
 text = "不认识的切片软件：{other}（只有 system / bambu / orca / custom 四档）"
 text_en = "Unknown slicer: {other} (only the four options system / bambu / orca / custom)"

@@ -647,6 +647,8 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::report::export_report_archive,
         // 导出之后那颗「打开位置」：打开系统文件管理器，落在**后端自己算出来的**那个目录
         ipc::report::reveal_report_export,
+        // 导出**之前**那颗「打开位置」：落点那层目录还没建出来，开的是保存目录本身
+        ipc::report::reveal_report_export_dir,
         // 导出框信息页那颗「定位」：不导出也能在文件管理器里选中归档里的那一份
         ipc::report::reveal_report_source,
         ipc::catalog::get_active_preset,
@@ -877,6 +879,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::report::get_report_export_plan,
         ipc::report::export_report_archive,
         ipc::report::reveal_report_export,
+        ipc::report::reveal_report_export_dir,
         ipc::report::reveal_report_source,
         ipc::catalog::get_active_preset,
         ipc::catalog::apply_active_preset,

@@ -1033,6 +1033,54 @@ pub async fn reveal_report_export(app: AppHandle, id: String, dir: String) -> Re
     })
 }
 
+/// **打开保存位置本身**（导出框胶囊上那颗「打开位置」，2026-12-05 作者点的）。
+///
+/// 胶囊上写的是**落点**（`<保存位置>/<基名>/` 或 `…/<基名>.zip`），而落点那一层
+/// 要等「确认导出」才建出来 —— 在那之前点「打开位置」不该回一句"找不到"：
+/// 它开的是**上一级**，也就是用户自己选的那个保存目录。作者的原话：
+///
+/// > 他打开的不是这一个，因为这个我们还没创建，所以它打开的是上一级，
+/// > 所以说它其实就是查看父位置的感觉
+///
+/// 闸门（与 [`reveal_report_export`] 同一条）：
+///
+/// - `dir` 必须是**绝对路径**；
+/// - 它必须**真是一个目录**（见 [`save_dir_target`]）—— `open_path` 拿到一个文件是
+///   会**启动**它的（`.exe` 尤其），那不是用户点「打开位置」的意思；
+/// - 只读、只开系统文件管理器、一个应用状态都不碰。
+#[tauri::command]
+pub async fn reveal_report_export_dir(app: AppHandle, dir: String) -> Result<(), AppError> {
+    traced("revealReportExportDir", |_| {
+        let save = save_dir_target(&dir)?;
+        super::reveal::open_dir(&app, &save)
+    })
+}
+
+/// 保存位置能不能开：**绝对路径 + 真是一个目录**。
+///
+/// 不在就照实说找不到并附上期望路径（同 [`export_target`] 的口径：不去猜、
+/// 也不往上退到某一级"大概在的地方"——那样用户会以为东西还在）。
+fn save_dir_target(dir: &str) -> Result<PathBuf, AppError> {
+    let at = PathBuf::from(dir);
+    if dir.trim().is_empty() || !at.is_absolute() {
+        return Err(AppError::invalid_argument(messages::text(
+            "ui.ipc.report.143",
+            &[],
+        )));
+    }
+    if !at.is_dir() {
+        return Err(AppError::not_found(messages::text(
+            "ui.ipc.report.148",
+            &[("dir", &at.display().to_string())],
+        ))
+        .with_detail(::postprocess::diag::messages::text(
+            "ui.ipc.report.why_expected_path",
+            &[("path", &at.display().to_string())],
+        )));
+    }
+    Ok(at)
+}
+
 /// 这次导出的落点：`<父目录>/<基名>`（目录）或 `<父目录>/<基名>.zip`（压缩），
 /// 而且**必须真的在**才给。
 ///
@@ -1591,6 +1639,28 @@ mod tests {
 
         std::fs::write(out.path().join("帕姆.exe"), "x").unwrap();
         assert!(export_target(out.path(), "帕姆.exe").is_err(), "文件不给");
+    }
+
+    /// 保存位置那颗「打开位置」（2026-12-05）：只认**绝对路径 + 真是一个目录**的文件系统落点。
+    ///
+    /// 相对路径不认（会落到进程自己的当前目录）；同名的是一个**文件**也不认 ——
+    /// `open_path` 拿到文件是**启动**它。目录在就原样给回来，不往上退、不猜。
+    #[test]
+    fn the_save_dir_only_opens_a_real_directory() {
+        let out = tempfile::tempdir().unwrap();
+        let dir = out.path().display().to_string();
+        assert_eq!(save_dir_target(&dir).unwrap(), out.path());
+
+        for bad in ["", "  ", "MKP-导出报告", "relative/dir"] {
+            let err = save_dir_target(bad).unwrap_err();
+            assert_eq!(err.code, crate::error::ErrorCode::InvalidArgument, "{bad:?}");
+        }
+
+        let file = out.path().join("not-a-dir.txt");
+        std::fs::write(&file, "x").unwrap();
+        let err = save_dir_target(&file.display().to_string()).unwrap_err();
+        assert_eq!(err.code, crate::error::ErrorCode::NotFound);
+        assert!(err.detail.as_deref().is_some_and(|d| d.contains("期望路径")));
     }
 
     /// 压缩导出：**一个** `<基名>.zip`，里面就是那三份（名字与散着导出去的一样），

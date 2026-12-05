@@ -81,6 +81,17 @@
  *   一条记录的导出框，都从用户最后翻到的那一页起；软件关掉再开回到「文件」。
  *   落点是模块级变量（`sessionTab`），**不写 localStorage、不写 app-state** ——
  *   它和旁边那颗压缩开关不是一回事：那一格是跨重启的偏好，这一格是临时习惯。
+ *
+ * # 「打开位置」在导出之前就能点（2026-12-05 作者点的）
+ *
+ * 胶囊上写的是**落点**（`<保存位置>/<基名>/`），而落点那一层要等「确认导出」才建出来：
+ *
+ * > 他打开的不是这一个，因为这个我们还没创建，所以它打开的是上一级，
+ * > 所以说它其实就是查看父位置的感觉
+ *
+ * ⇒ 没导出过时胶囊是**两颗**：「打开位置」（开保存目录本身，后端 `revealReportExportDir`）
+ *   +「更改位置」；导完之后回到原来那颗 —— 落点建出来了，开的就是它，配色换强调色。
+ *   多这一颗不改变框身高度（胶囊由按钮撑着，按钮高度不变）。
  */
 
 import { useEffect, useRef, useState } from 'react'
@@ -495,6 +506,20 @@ export default function ExportModal({ open, id, preload, onClose }: ExportModalP
   const openExisting = revealTarget
 
   /**
+   * 「打开位置」（**导出之前**那一颗）：开的是保存目录本身。
+   *
+   * 落点那层目录（`<保存位置>/<基名>/`）要等「确认导出」才建出来 —— 所以这一刻
+   * 能开的就是上一级，也就是用户自己选的那个保存目录（见文件头那一节）。
+   */
+  const openSaveDir = () => {
+    if (dir === '') return
+    setFail(null)
+    api.revealReportExportDir(dir).catch((e: unknown) => {
+      setFail({ what: 'open', text: errorText(e) })
+    })
+  }
+
+  /**
    * 信息页那颗「复制路径」：复制的是**归档里那一份的绝对路径**。
    *
    * 剪贴板写不进去**不弹错**：路径正文本身就能拖选，那才是兜底；
@@ -642,8 +667,12 @@ export default function ExportModal({ open, id, preload, onClose }: ExportModalP
 
         {path !== null && (
           /*
-           * 整条是**显示**不是按钮：只有右边那颗改位置 / 开位置（作者 2026-10-11）。
+           * 整条是**显示**不是按钮：能点的只有右边那一两颗（作者 2026-10-11）。
            * 形状与日志导出那扇框共用同一件（`app/shared/PathPill`）。
+           *
+           * ★ 2026-12-05：没导出过时落点那层目录还没建出来 ⇒ 主按钮左边多一颗
+           * 「打开位置」，它开的是上一级（保存目录本身）；导完之后这颗不画 ——
+           * 那时落点真的在，主按钮自己就翻成「打开位置」。
            */
           <PathPill
             path={shownPath}
@@ -651,6 +680,9 @@ export default function ExportModal({ open, id, preload, onClose }: ExportModalP
             opened={exported}
             action={exported ? tr('report.export.open') : tr('report.export.change')}
             onAction={exported ? openFolder : changeDir}
+            openUp={
+              exported ? undefined : { label: tr('report.export.open'), onOpen: openSaveDir }
+            }
           />
         )}
       </div>
