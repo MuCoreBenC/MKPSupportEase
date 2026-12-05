@@ -80,6 +80,10 @@ export interface GroupMark {
   index: number
   /** 组总长（mm）；end 记 0 */
   lengthMm: number
+  /** 这一组最后一条 `G1 F`（mm/min，涂胶速度）；旧产物没有就是 null */
+  feedMmMin: number | null
+  /** 组末 `G4 P` 的毫秒数；不等就是 0 */
+  waitMs: number
 }
 
 const BLOCK_BEGIN = ';MKP_BEGIN paint'
@@ -139,6 +143,10 @@ export function parseBlocksFromLines(lines: readonly string[]): LabBlock[] {
   let travelMode = false
   /* 当前 paint 块内的组标记（内核 `;MKP_STAGE: GlueGroup`） */
   let groupMarks: GroupMark[] = []
+  /* 正在累积的那一组：组末把它定稿 */
+  let currentGroup: GroupMark | null = null
+  /* 组内出现过的所有 `G1 F`：涂胶速度取众数，落笔/抬笔/回位那些会夹杂进来 */
+  let currentFeeds: number[] = []
 
   for (let i = 0; i < lines.length; i += 1) {
     const t = lines[i].trim()
@@ -159,18 +167,36 @@ export function parseBlocksFromLines(lines: readonly string[]): LabBlock[] {
     }
     /* 组标记：`;MKP_STAGE: GlueGroup ; 涂胶组开始 1/1 段1-1 长度20.59` */
     if (raws && t.startsWith(';MKP_STAGE: GlueGroupEnd')) {
-      groupMarks.push({ line: i, kind: 'end', index: 0, lengthMm: 0 })
+      if (currentGroup !== null) currentGroup.feedMmMin = minOf(currentFeeds)
+      currentGroup = null
+      currentFeeds = []
+      groupMarks.push({ line: i, kind: 'end', index: 0, lengthMm: 0, feedMmMin: null, waitMs: 0 })
       continue
     }
     if (raws && t.startsWith(';MKP_STAGE: GlueGroup ;')) {
       const head = /涂胶组开始 (\d+)\/(\d+)/.exec(t)
       const len = /长度([\d.]+)/.exec(t)
-      groupMarks.push({
+      currentGroup = {
         line: i,
         kind: 'begin',
         index: head ? Number(head[1]) : 0,
         lengthMm: len ? Number(len[1]) : 0,
-      })
+        feedMmMin: null,
+        waitMs: 0,
+      }
+      currentFeeds = []
+      groupMarks.push(currentGroup)
+      continue
+    }
+    /* 组内所有 `G1 F`：涂胶那条出现次数最多，回位/抬笔只在首尾各一条 */
+    if (raws && currentGroup !== null && t.startsWith('G1 F')) {
+      const m = /^G1 F([\d.]+)/.exec(t)
+      if (m) currentFeeds.push(Number(m[1]))
+      continue
+    }
+    if (raws && currentGroup !== null && t.startsWith('G4 P')) {
+      const m = /^G4 P(\d+)/.exec(t)
+      if (m) currentGroup.waitMs = Number(m[1])
       continue
     }
     if (t.startsWith('M204 S10000')) {
@@ -199,6 +225,12 @@ export function parseBlocksFromLines(lines: readonly string[]): LabBlock[] {
     if (raws) raws.push({ line: i, from, to: { x, y }, z, travel: travelMode })
   }
   return blocks
+}
+
+/** 一组里最小的 `G1 F`：涂胶速度必然低于回位/抬笔的 travel 速度 */
+function minOf(values: readonly number[]): number | null {
+  if (values.length === 0) return null
+  return Math.min(...values)
 }
 
 function finishBlock(

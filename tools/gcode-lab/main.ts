@@ -1546,6 +1546,20 @@ function renderGroups(): void {
     meta.className = 'grp-meta'
     meta.textContent = `${group.members.length} 块 · ${group.lengthMm.toFixed(2)} mm`
     header.append(swatch, name, meta)
+    /* 注释档才有速度和停留；速度和组末 G4 都从产物里读 */
+    const pace: string[] = []
+    if (group.feedMmMin !== undefined && group.feedMmMin !== null) {
+      pace.push(`${Math.round(group.feedMmMin / 60)} mm/s`)
+    }
+    if (group.waitMs !== undefined && group.waitMs > 0) {
+      pace.push(`停 ${(group.waitMs / 1000).toFixed(1)}s`)
+    }
+    if (pace.length > 0) {
+      const paceNode = document.createElement('span')
+      paceNode.className = 'grp-pace'
+      paceNode.textContent = pace.join(' · ')
+      header.append(paceNode)
+    }
     if (state.layerPickGroup === group.index) header.classList.add('on')
     header.addEventListener('click', () => {
       /* 点组头：整组一起亮，不挑代表块 */

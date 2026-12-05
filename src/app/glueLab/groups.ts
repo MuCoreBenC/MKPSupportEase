@@ -64,6 +64,9 @@ export interface SegGroup {
   lengthMm: number
   /** 这一组没有落在任何支撑面上（涂到模型外/悬空） */
   outside?: boolean
+  /** 注释档：这一组的涂胶速度（mm/min）与组末等待（ms） */
+  feedMmMin?: number | null
+  waitMs?: number
 }
 
 /** 该层一片支撑面的范围（按模型对象取） */
@@ -467,10 +470,12 @@ export function groupSegmentsFromMarks(
     .sort((a, b) => a.index - b.index)
   if (begins.length === 0) return []
 
-  const groups: SegGroup[] = begins.map((_, i) => ({
+  const groups: SegGroup[] = begins.map((mark, i) => ({
     index: i,
     members: [],
     reasons: [],
+    feedMmMin: mark.feedMmMin ?? null,
+    waitMs: mark.waitMs ?? 0,
     bbox: {
       minX: Number.POSITIVE_INFINITY,
       minY: Number.POSITIVE_INFINITY,
@@ -500,7 +505,12 @@ export function groupSegmentsFromMarks(
     group.lengthMm += seg.lengthMm
   }
 
-  return groups.filter((group) => group.members.length > 0)
+  /* 空组不画，但组号要重排成连续的 —— 否则列表会从「组 2」开始 */
+  const kept = groups.filter((group) => group.members.length > 0)
+  kept.forEach((group, i) => {
+    group.index = i
+  })
+  return kept
 }
 
 /** 段 → 组号（`-1` = 不在任何组，只在空输入时出现） */

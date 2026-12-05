@@ -8,7 +8,8 @@
 //! 粒度是 `split_iface_by_model` 的段。`emit_glue_block` 按组边界插
 //! `;MKP_STAGE: GlueGroup` 注释，后处理按这个标记找组、算组总长。
 
-use super::model_iface::{IfaceBbox, bbox_distance, bbox_of_lines, calc_bbox_iou, merge_bbox};
+use super::model_iface::{IfaceBbox, bbox_distance, calc_bbox_iou, merge_bbox};
+use crate::gcode::coord::extract_coord;
 
 const EPS: f64 = 1e-9;
 
@@ -30,11 +31,52 @@ pub(crate) fn group_segments(
     if segments.is_empty() {
         return Vec::new();
     }
-    let boxes: Vec<IfaceBbox> = segments.iter().map(|s| bbox_of_lines(s)).collect();
+    let boxes: Vec<IfaceBbox> = segments.iter().map(|s| bbox_of_glue_lines(s)).collect();
     if mode == "kernel" {
         return group_kernel(&boxes, lengths, gap_mm);
     }
     group_global(&boxes, lengths, gap_mm)
+}
+
+/// 只算**带 E 的 G1 移动**的 bbox（不含段首回位空走）。
+///
+/// 与 `model_iface::bbox_of_lines` 的差别就在这：那边把空走也算进来，段首回位
+/// 飞得远时会把 bbox 撑到隔壁面，分组时把两张面误并成一张。涂胶组的"面"只由
+/// 真正落笔的移动决定。
+fn bbox_of_glue_lines(lines: &[String]) -> IfaceBbox {
+    let mut b = IfaceBbox {
+        min_x: f64::MAX,
+        min_y: f64::MAX,
+        max_x: f64::MIN,
+        max_y: f64::MIN,
+    };
+    let mut found = false;
+    for line in lines {
+        let t = line.trim();
+        if !t.starts_with("G1 ") || !t.contains(" E") {
+            continue;
+        }
+        if let Some(x) = extract_coord(t.as_bytes(), b'X') {
+            b.min_x = b.min_x.min(x);
+            b.max_x = b.max_x.max(x);
+            found = true;
+        }
+        if let Some(y) = extract_coord(t.as_bytes(), b'Y') {
+            b.min_y = b.min_y.min(y);
+            b.max_y = b.max_y.max(y);
+            found = true;
+        }
+    }
+    if found {
+        b
+    } else {
+        IfaceBbox {
+            min_x: 1.0,
+            min_y: 1.0,
+            max_x: -1.0,
+            max_y: -1.0,
+        }
+    }
 }
 
 /// 顺序合并（与 `group_consecutive_segments` 同判据），保留作对照档。
@@ -133,7 +175,10 @@ mod tests {
     use super::*;
 
     fn seg(x1: f64, y1: f64, x2: f64, y2: f64) -> Vec<String> {
-        vec![format!("G1 X{x1} Y{y1}"), format!("G1 X{x2} Y{y2}")]
+        vec![
+            format!("G1 X{x1} Y{y1} E.001"),
+            format!("G1 X{x2} Y{y2} E.001"),
+        ]
     }
 
     #[test]

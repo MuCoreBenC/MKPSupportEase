@@ -1146,6 +1146,7 @@ input.vslider:disabled {
 .grp {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   width: 100%;
   padding: 5px 6px;
@@ -1182,6 +1183,15 @@ input.vslider:disabled {
 .grp-meta {
   margin-left: auto;
   color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 速度与停留：第二行，小字 */
+.grp-pace {
+  flex-basis: 100%;
+  padding-left: 14px;
+  color: var(--dim);
+  font-size: 10px;
   font-variant-numeric: tabular-nums;
 }
 
