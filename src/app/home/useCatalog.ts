@@ -55,6 +55,7 @@ import type {
   Machine,
   PresetFileInfo,
   RuntimeCatalogBrand,
+  RuntimeCatalogFile,
 } from '../../api/contract'
 
 export interface Catalog {
@@ -62,6 +63,8 @@ export interface Catalog {
   machines: Machine[]
   /** MKP 预设清单（catalog `files[]` 里 `kind === 'mkp_preset'` 的那些；倒查 = 它自己的 machineId/versionId） */
   presets: PresetFileInfo[]
+  /** 目录的**全量**文件表（引导图按资产路径在这里查 SHA；`presets` 只留 MKP 那一档） */
+  catalogFiles: RuntimeCatalogFile[]
   /**
    * 资产登记（`assets[]`）。机型图按 id 在这里查 `path`。
    *
@@ -77,6 +80,8 @@ export interface Catalog {
    * 拉不到就是空数组 ⇒ 那一处引导不出图（缺图一路往下落，不白屏）。
    */
   groups: CatalogGroup[]
+  /** 引导图的模糊占位（资产 id → data URL）。老目录没有就是空字典 */
+  assetLqip: Record<string, string>
   /**
    * **机型目录读完了吗**（2026-10-31）—— 成功 / 失败 / 超时都算"读完"。
    *
@@ -124,9 +129,11 @@ type CatalogState = Omit<Catalog, 'reload'>
 let catalogCache: CatalogState = {
   machines: [],
   presets: [],
+  catalogFiles: [],
   assets: [],
   brands: [],
   groups: [],
+  assetLqip: {},
   attempted: false,
   failed: false,
 }
@@ -184,6 +191,7 @@ export function useCatalog(): Catalog {
         console.error('[catalog] 机型目录拉取失败', m.reason)
       }
       if (w.status === 'fulfilled') {
+        patch.catalogFiles = w.value.files
         patch.presets = w.value.files
           .filter((f) => f.kind === 'mkp_preset')
           .map(
@@ -202,6 +210,7 @@ export function useCatalog(): Catalog {
         patch.assets = w.value.assets ?? []
         patch.brands = w.value.brands ?? []
         patch.groups = w.value.groups ?? []
+        patch.assetLqip = w.value.assetLqip ?? {}
       } else {
         /* 这一趟拉不到照旧空着：三级选择不显形（不摆假选项），大图回落内置字标。 */
         console.error('[catalog] 运行时目录拉取失败', w.reason)

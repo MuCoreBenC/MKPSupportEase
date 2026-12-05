@@ -55,14 +55,36 @@
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
-/* 路径可能很长（`registry/param_registry.toml`）—— 省略号，完整路径在悬停说明里 */
+/* 文件名 / 页面名 / 各自几处：一行放得下的事，不铺三行 */
+.itemTop {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+/* 主标题只写文件名（`registry/param_registry.toml` → `param_registry.toml`），
+   整条路径放悬停说明；这一份改了几格另起一格显示 */
 .itemName {
+  min-width: 0;
   overflow: hidden;
   font-family: var(--w-mono, ui-monospace, Menlo, monospace);
   font-size: 12px;
   color: var(--w-t1);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.itemCount {
+  flex: none;
+  font-size: 11px;
+  color: var(--w-t2);
+  font-variant-numeric: tabular-nums;
+}
+
+.detailPage {
+  font-size: var(--w-fs-sm);
+  color: var(--w-t3);
 }
 
 .itemMeta {
@@ -178,14 +200,6 @@
  * 「撤销这一笔（N 处）」+ 一句口径：一次手势改的所有格子在一条里，
  * 不再逐行各给一颗（作者 2026-11-09 —— 逐行那颗看着像"只撤这一格"）。
  */
-.fieldTools {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--w-line);
-}
-
 /*
  * **三列表格**（2026-11-03 作者定稿：平铺 + 标签）：归属 / 字段变化 / 来源。
  *
@@ -198,7 +212,7 @@
  */
 .field {
   display: grid;
-  grid-template-columns: minmax(96px, 0fr) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(96px, 0fr) minmax(0, 1fr) auto auto;
   gap: 12px;
   align-items: baseline;
   padding: 7px 14px;
@@ -213,7 +227,7 @@
 /* 表头：与数据行同一套列宽，只是字更小更淡 —— 两处改一处就会错列 */
 .fieldHead {
   display: grid;
-  grid-template-columns: minmax(96px, 0fr) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(96px, 0fr) minmax(0, 1fr) auto auto;
   gap: 12px;
   padding: 6px 14px;
   border-bottom: 1px solid var(--w-line-strong);
@@ -283,6 +297,13 @@
 }
 
 /* ③ 来源：一行里既有标签又有撤销按钮，右对齐 */
+/* 第四列：行内「撤销」，只退这一格 */
+.fieldOp {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 52px;
+}
+
 .fieldWhyCol {
   display: flex;
   gap: 8px;

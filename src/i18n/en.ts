@@ -1772,6 +1772,10 @@ export const en: Record<StringKey, string> = {
   'guide.zoomClose': 'Close zoomed image',
   'guide.ok': 'Got it',
   'guide.zoomAria': 'Zoom in: {alt}',
+  'guide.asset.loading': 'Loading image',
+  'guide.asset.failed': 'Image unavailable',
+  'guide.asset.stale': 'Showing previous image',
+  'guide.asset.retry': 'Retry',
   'guide.card.lead': 'Parameters changed. Re-slice to apply.',
   'guide.card.leadTitle':
     'Slice validity = PartPlate::m_slice_result_valid (in the slicer’s memory, not on disk)',

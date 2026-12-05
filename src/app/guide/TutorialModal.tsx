@@ -59,7 +59,6 @@ export default function TutorialModal({
   const tr = useT()
   const [page, setPage] = useState(0)
   const [zoom, setZoom] = useState(false)
-  const [broken, setBroken] = useState(false)
   const fromRef = useRef<DOMRect | null>(null)
   const figBtnRef = useRef<HTMLButtonElement>(null)
 
@@ -73,17 +72,7 @@ export default function TutorialModal({
     }
   }, [open])
 
-  /* 换页 / 换这一段 ⇒ 复位"图坏了"（上一张坏了不该把这一张也藏了） */
-  useEffect(() => {
-    setBroken(false)
-  }, [at, open])
-
-  const figure = figures[at] ?? null
-  const usable = figure !== null && !broken ? figure : null
-
-  useEffect(() => {
-    if (broken) setZoom(false)
-  }, [broken])
+  const usable = figures[at] ?? null
 
   return (
     <Modal
@@ -99,23 +88,23 @@ export default function TutorialModal({
             onGone={() => setZoom(false)}
             label={tr('guide.zoomClose')}
           >
-            <GuideFigure figure={usable} big onBroken={() => setBroken(true)} />
+            <GuideFigure figure={usable} big />
           </ZoomLayer>
         ) : undefined
       }
       footer={
         <>
           {/*
-           * 翻页**居中**：页脚是「左占位 / 分页 / 右占位」三栏 —— 只靠
-           * `margin-right:auto` 会把它顶到最左，右边再多一颗按钮就全长歪。
+           * 翻页**靠左**（作者 2026-12-05）：页脚是右对齐的一行，`.footBar` 吃掉左边余量，
+           * 分页摆它的开头；「知道了」仍在最右。
            */}
           {figures.length > 1 ? (
             <span className={s.footBar}>
-              <span className={s.footSide} />
               <span className={s.pager}>
                 <button
                   type="button"
                   className={s.arrow}
+                  data-dir="left"
                   aria-label={tr('postproc.guide.prev')}
                   disabled={at === 0}
                   onClick={() => setPage(at - 1)}
@@ -128,6 +117,7 @@ export default function TutorialModal({
                 <button
                   type="button"
                   className={s.arrow}
+                  data-dir="right"
                   aria-label={tr('postproc.guide.next')}
                   disabled={at === last}
                   onClick={() => setPage(at + 1)}
@@ -135,7 +125,6 @@ export default function TutorialModal({
                   <Chevron dir="right" />
                 </button>
               </span>
-              <span className={s.footSide} />
             </span>
           ) : (
             <span className={s.footLead} />
@@ -159,7 +148,7 @@ export default function TutorialModal({
             }}
             aria-label={tr('guide.zoomAria', { alt: usable.alt })}
           >
-            <GuideFigure figure={usable} onBroken={() => setBroken(true)} />
+            <GuideFigure figure={usable} />
           </button>
         )}
         <div className={g.side}>

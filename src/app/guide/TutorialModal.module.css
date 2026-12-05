@@ -4,17 +4,13 @@
  * 两扇框摆在一起才像同一个东西）。
  */
 
-/* 页脚是右对齐的一行 —— 这一组靠 `margin-right: auto` 顶到最左（与 PageToggle 同一条口径） */
-/* 页脚三栏：左占位 / 居中分页 / 右占位（右边那颗「知道了」在栏外） */
+/* 页脚是右对齐的一行：这一块吃掉左边余量，分页贴这块的最左边（作者 2026-12-05） */
 .footBar {
   flex: 1 1 auto;
   display: flex;
+  justify-content: flex-start;
   align-items: center;
   min-width: 0;
-}
-
-.footSide {
-  flex: 1 1 0;
 }
 
 .pager {
@@ -33,7 +29,8 @@
 
 /*
  * 翻页那两颗：小一号的幽灵钮，与主按钮（32px）明确分档。
- * 里面的箭头是 SVG（见 `Chevron`）—— 没有字形的基线，`place-items` 居中就是视觉居中。
+ * 箭头是 SVG（见 `Chevron`），几何已经居中；但人眼看的是两个笔画的"重心"，
+ * 它总偏向开口那一侧 —— 左箭头看着偏右、右箭头看着偏左。各往外挪 0.6px 才像在圈心。
  */
 .arrow {
   display: grid;
@@ -46,6 +43,15 @@
   background: none;
   color: var(--text-2);
   cursor: pointer;
+}
+
+/* 光学居中：各自的笔画重心往外挪一点（见上） */
+.arrow[data-dir='left'] svg {
+  transform: translateX(-0.6px);
+}
+
+.arrow[data-dir='right'] svg {
+  transform: translateX(0.6px);
 }
 
 .arrow:hover:not(:disabled) {

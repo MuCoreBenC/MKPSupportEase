@@ -396,7 +396,9 @@ export function WorkbenchApp() {
     /* 拖到最窄：容器查询已经把它画成图标列了 —— 不论哪一档，把手都得跟着翻 */
     navW <= NAVW.min + 24
   const [historyOpen, setHistoryOpen] = useState(false)
-  /** 后端把关窗拦下来了，正等着人回答「保存 / 放弃 / 取消」（见 `workbench::guard_close`） */
+  /** 关窗框点「保存」后借「未保存改动」框做确认；确认保存完就退 */
+  const [closeThroughHistory, setCloseThroughHistory] = useState(false)
+  /** 后端把关窗拦下来了，正等着人回答（见 `workbench::guard_close`） */
   const [closeAsk, setCloseAsk] = useState(false)
 
   /** 模态框遮罩宿主（`.shellBody`）与当前页滚动区（页头按钮靠它对齐 `--sbw`） */
@@ -770,6 +772,40 @@ export function WorkbenchApp() {
     }
   }, [applyTxn, fail, refreshBook, refreshReport])
 
+  /**
+   * 「改了什么」每行右侧那颗「撤销」：只把这一格写回旧值。
+   *
+   * 走的不是栈 —— 后端按 `(level, owner, key)` 找这一格的反向值写回去，
+   * 同笔里别的格子不受影响、也不需要按撤销栈的顺序来。外壳这边照旧排空在飞的写、
+   * 重取整本并重画参数台那一屏，否则状态栏的数和界面会说两套话。
+   */
+  const revertField = useCallback(
+    async (level: string | null, owner: string, key: string): Promise<boolean> => {
+      if (txnFlight.current) return false
+      txnFlight.current = true
+      await settleAll()
+      await sheetWrites.settle().catch(() => undefined)
+      editQueue.clear()
+      setBusy(true)
+      try {
+        const out = await wb.revertField(level, owner, key)
+        applyTxn(out.state)
+        sheetWrites.drop()
+        await refreshBook()
+        setTick((n) => n + 1)
+        refreshReport()
+        return true
+      } catch (e) {
+        fail(e)
+        return false
+      } finally {
+        setBusy(false)
+        txnFlight.current = false
+      }
+    },
+    [applyTxn, fail, refreshBook, refreshReport],
+  )
+
   const redo = useCallback(async (): Promise<boolean> => {
     if (txnFlight.current) return false
     txnFlight.current = true
@@ -871,30 +907,16 @@ export function WorkbenchApp() {
   }, [applyTxn, busy, fail, refreshReport])
 
   /**
-   * 关窗确认的**第二半**：保存 / 放弃之后真的退。
-   *
-   * ★ 还有草稿就不退（保存失败、写盘冲突）：留下来，人还能重试 ——
-   *   "关掉 = 改动没了"是不可逆那一步，不在失败之后替人做决定。
-   * ★ `save` / `discard` 自己管 `busy`，这里别先 setBusy（那会让 `save` 一进门就早退）。
+   * 关窗框的「强制关闭」：先走 `discard()` 把草稿丢掉（下次打开没有记录），
+   * 但**不再等 `fresh.dirty` 变干净** —— 磁盘外部改动认出来的脏会一直挂着，
+   * 让它卡在关窗框里没有意义。草稿不跨重启，关掉就是真没了。
    */
-  const finishClose = useCallback(
-    async (what: 'save' | 'discard') => {
-      try {
-        if (what === 'save') await save()
-        else await discard()
-        const fresh = await wb.txnState()
-        applyTxn(fresh)
-        setCloseAsk(false)
-        if (fresh.dirty) return
-        /* 退出时这一条 IPC 常常收不到回执（进程先没了）—— 那不是错，别弹错框 */
-        await wb.closeNow().catch(() => undefined)
-      } catch (e) {
-        fail(e)
-        setCloseAsk(false)
-      }
-    },
-    [applyTxn, discard, fail, save],
-  )
+  const forceClose = useCallback(async () => {
+    setCloseAsk(false)
+    await discard()
+    /* 退出时这一条 IPC 常常收不到回执（进程先没了）—— 那不是错 */
+    await wb.closeNow().catch(() => undefined)
+  }, [discard])
 
   /** 跨页定位（C14 语义）：跳过去并落上主选中；那一页重挂一次去读它 */
   const goto = useCallback((view: string, foc?: GotoFocus) => {
@@ -1731,13 +1753,15 @@ export function WorkbenchApp() {
             </div>
 
             {/*
-              框里给「放弃改动 / 保存」：这两颗调的就是外壳这条 `save()` / `discard()`，
-              落盘边界仍然只有一处。保存成功后把框关掉（改完了、也没什么可看的了）；
-              放弃同理 —— 留在框里只会显示一堆已经不存在的变化。
+              框里给「放弃改动 / 保存」：落盘边界仍然只有外壳这一处。
+              关窗框点过「保存」时，这里保存成功后顺手退；中途关掉 / 放弃就只复位。
             */}
             <HistoryModal
               open={historyOpen}
-              onClose={() => setHistoryOpen(false)}
+              onClose={() => {
+                setHistoryOpen(false)
+                setCloseThroughHistory(false)
+              }}
               canSave={saveOn}
               canDiscard={dirty && !busy}
               busy={busy}
@@ -1745,11 +1769,16 @@ export function WorkbenchApp() {
               dirtyCount={book?.dirtyCount ?? 0}
               onDiscard={() => {
                 setHistoryOpen(false)
+                setCloseThroughHistory(false)
                 void discard()
               }}
               onSave={() => {
                 void save().then((ok) => {
-                  if (ok) setHistoryOpen(false)
+                  if (!ok) return
+                  setHistoryOpen(false)
+                  if (!closeThroughHistory) return
+                  setCloseThroughHistory(false)
+                  void wb.closeNow().catch(() => undefined)
                 })
               }}
               /* 撤销/重做走外壳这一条 —— 框里发完还要让外壳重取整本，状态栏才不会说谎 */
@@ -1757,14 +1786,15 @@ export function WorkbenchApp() {
               canRedo={txn?.canRedo === true}
               onUndo={undo}
               onRedo={redo}
+              onRevertField={revertField}
               /* 撤销栈顶那一条：字段表那颗「撤销这一笔（N 处）」与 undo 弹的是同一条 */
               topOp={txn?.topOp ?? null}
             />
 
             {/*
               关窗 / Cmd+Q 被后端拦下时问这一句（`workbench::guard_close`）。
-              草稿不跨重启 ⇒ 关掉就是真没了，所以三颗按钮都摆出来，默认不替人做决定：
-              取消 = 停在原处；放弃 = 丢掉草稿再退；保存 = 走页头同一条 `save()` 再退。
+              取消 = 停在原处；强制关闭 = 丢草稿直接退（外部改动认出的脏也不卡）；
+              保存 = 先去「未保存改动」框看清楚，确认后才写盘并退。
             */}
             <ModalC14
               open={closeAsk}
@@ -1788,17 +1818,21 @@ export function WorkbenchApp() {
                     type="button"
                     className={s.btn}
                     disabled={busy}
-                    onClick={() => void finishClose('discard')}
+                    onClick={() => void forceClose()}
                   >
-                    放弃
+                    强制关闭
                   </button>
                   <button
                     type="button"
                     className={`${s.btn} ${s.btnPrimary}`}
                     disabled={busy}
-                    onClick={() => void finishClose('save')}
+                    onClick={() => {
+                      setCloseAsk(false)
+                      setCloseThroughHistory(true)
+                      setHistoryOpen(true)
+                    }}
                   >
-                    {busy ? '保存中…' : '保存'}
+                    保存
                   </button>
                 </>
               }

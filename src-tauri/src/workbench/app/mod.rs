@@ -2531,6 +2531,10 @@ pub fn wb_diff_draft() -> Result<Vec<DiffLine>, AppError> {
 /// 「改了什么」那一栏要按文件过滤，没有这个字段时只能拿文件名去猜归属
 /// （`machines/A1.toml` → `A1`），而 `param_registry` 猜不出任何 owner ⇒ 永远显示 0 格。
 const VALUE_FILE: &str = "registry/param_registry.toml";
+/// 资产台账（切当前选用 / 采用派生件这一类结构编辑落在它上面）
+const ASSETS_FILE: &str = "assets.toml";
+/// 套餐清单
+const BUNDLES_FILE: &str = "bundles.toml";
 
 /// 「A1 · 标准版」/「A1 · 机型基底」—— 撤销栈上那句人话的**目标**部分。
 ///
@@ -2877,11 +2881,15 @@ fn level_of(raw: &Option<String>) -> Option<Level> {
     }
 }
 
-/// 版本归属的人话：`A1:STANDARD` → 「A1 · 标准版」
+/// 版本归属的人话：`A1:STANDARD` → 「A1 · 标准版」。
+///
+/// 两种写法都认：字段账里存的是 `机器:版本`，而 patch / uid 那一侧写的是
+/// `机器/版本` —— 界面上该看到的都是同一句人话（2026-12-05 顺手补齐斜线那种）。
 fn target_of_version(ctx: &Ctx, owner: &str) -> String {
-    let mut parts = owner.splitn(2, ':');
-    let machine_id = parts.next().unwrap_or(owner);
-    let version_id = parts.next().unwrap_or_default();
+    let (machine_id, version_id) = owner
+        .split_once(':')
+        .or_else(|| owner.split_once('/'))
+        .unwrap_or((owner, ""));
     match ctx
         .presets
         .catalog
@@ -2914,10 +2922,18 @@ fn file_of(ctx: &Ctx, why: &str, owner: &str, key: &str) -> String {
     if why != "structural" {
         return VALUE_FILE.to_owned();
     }
-    /* 结构编辑的 `owner` 是"谁被改了"：注册表里有这个参数 key ⇒ 注册表那一份
-    （改说明 / 改范围 / 改出厂默认）；否则是机型 ⇒ 那台机型的文件。 */
+    /* 结构编辑的 `owner` 是"谁被改了"，三个 id 空间互不相交，按同一种形状判：
+    注册表里有这个参数 key ⇒ 注册表那一份（改说明 / 改范围 / 改出厂默认）；
+    台账里有这条资产 ⇒ `assets.toml`（切当前选用 / 采用派生件）；
+    台账里有这个套餐 ⇒ `bundles.toml`；都不沾 ⇒ 当成机型 id。 */
     if ctx.presets.registry.param(owner).is_some() {
         return VALUE_FILE.to_owned();
+    }
+    if ctx.presets.assets.get(owner).is_some() {
+        return ASSETS_FILE.to_owned();
+    }
+    if ctx.presets.bundles.get(owner).is_some() {
+        return BUNDLES_FILE.to_owned();
     }
     let _ = key;
     format!("machines/{owner}.toml")
@@ -2982,145 +2998,250 @@ pub fn wb_apply_draft(
     refresh: Option<Refresh>,
 ) -> Result<ApplyResult, AppError> {
     traced("wb_apply_draft", |_| {
-        with_ctx_mut(|ctx| {
-            /* **先声明这一笔改的是哪一格**，`run_ctx` 记事务时取走它做合并判定。
-            一次调用只带一格（参数台的写入口按格发），带多格的（批量）不合并 ——
-            那种"一次改十行"本来就该是一条，不需要靠窗口去并。 */
-            ctx.edit_key = match patches.as_slice() {
-                [Patch::SetValue {
-                    level, owner, key, ..
-                }] => Some(txn::EditKey {
-                    level: *level,
-                    owner: owner.clone(),
-                    key: key.clone(),
-                }),
-                _ => None,
-            };
-            /* **撤销栈上那句人话在这里定**（2026-11-02）：前端给的是
-            「A1 · 标准版 · 涂胶速度限制」，那是"给谁看的一句话"；而栈里的标签
-            更应该像事件日志那样说清**改了什么**（`A1 · 标准版 · 改值`）。
-            作者翻日志时看的正是这一条标题 —— 它一秒重复十几次，就说明没合并。 */
-            let what_of = |key: &str| {
-                ctx.presets
-                    .registry
-                    .param(key)
-                    .map(|p| p.label.clone())
-                    .unwrap_or_else(|| key.to_owned())
-            };
-            let label = match patches.as_slice() {
-                [Patch::SetValue {
-                    level, owner, key, ..
-                }] => format!("{} · {}", value_target(ctx, *level, owner), what_of(key)),
-                _ => label,
-            };
-            /* 校验看**编辑态**清单：本会话里新建 / 改过 id 的版本也要写得进去
-            （`ctx.committed` 还停在开会话那一刻，见 `live_committed` 的注） */
-            let live = live_committed(&ctx.presets, &ctx.committed);
-            let out = apply_patches(&mut ctx.draft, &live, &ctx.presets.registry, &patches)?;
-            /*
-             * ★★ **2026-11-03：值编辑只落内存，一个字节都不写文件**。
-             *
-             * 以前这里是 `storage::apply_draft_now_traced(&mut ctx.presets, …)` ——
-             * 算完立刻 `apply_values` **并**写影子树，于是每敲一下都是一次
-             * 「快照整树 ×2 → 序列化整份 param_registry.toml → atomic_write → 记文件字节」。
-             * 作者报的「我只是改个数字，怎么这么重」就是这条。见
-             * `docs/WORKBENCH-EDITOR-MODEL.md` §6。
-             *
-             * 现在的顺序（**算 → 记命令 → 写内存**）：
-             *
-             * ① `stage_value_edits` 只**算**：把这一笔要写的每一行（含归并连带、
-             *    跟随状态、`changes` 日志）算出来，不碰文档；
-             * ② `history.record` 把这一笔收成**一条命令**（带逆命令），合并判据是时间；
-             * ③ `stage_into` 把这些行写进**内存里的 `Presets`**。
-             *
-             * ②必须夹在①③之间：撤销要知道"这一笔改了什么"，而③之后就问不到了
-             * （值已经是新的）。合并时反向沿用最早那条（见 `history::History::record`）。
-             */
-            let staged = storage::stage_value_edits(&ctx.presets, &live, &ctx.draft);
-            let fields = value_field_entries(ctx, &staged.changes);
-            /*
-             * 一次调用 = **一条命令**：单 patch 用它自己的 `EditKey`（允许按时间合并）；
-             * 批量（多 patch 一次发）用 `None`（永不合并 —— 它们不是"同一件事的延续"）。
-             * 逆命令由 `apply_patches` 现算（`out.inverse`，已倒序），`record` 只记账。
-             */
-            let merge_key = match patches.as_slice() {
-                [one] => edit_history::merge_key_of(one),
-                _ => None,
-            };
-            let recorded = ctx.history.record(
-                label.clone(),
-                merge_key,
-                patches[0].clone(),
-                out.inverse.clone(),
-                fields.clone(),
-            );
-            let (written, changes) = storage::stage_into(&mut ctx.presets, &staged)?;
-            /* 值已经落进**内存文档**（`ctx.presets`），草稿层随之清空 ——
-            真正的"待保存差异"现在住在 `ctx.history` 里（字段账也在那儿）。 */
-            ctx.pending_fields = fields;
-            ctx.draft = Draft::default();
-            ctx.touch();
-            let notices = ctx.notices_now();
-            tracing::info!(
-                req = %current_req().unwrap_or_default(),
-                label = %label,
-                patches = patches.len(),
-                written,
-                merged = recorded.merged,
-                undo_depth = ctx.history.undo_depth(),
-                changes = %logging::render_changes(&changes),
-                "值已应用（内存，未写文件）"
-            );
+        with_ctx_mut(|ctx| apply_draft_in(ctx, label, patches, refresh))
+    })
+}
 
-            /* 一次派生，两份结果：整本视图 + 调用方要的那一页。
-            ★ **必须走 `book_of`（带 `with_rest`）**：这一句就是参数台每次改值
-            都会经过的那条路。漏了它 = 返回去的 `rest` 是**刚写进去的新值**，
-            前端一比"值 == 保存值"就判不脏 ⇒ **徽章亮一帧就灭**（2026-11-02 作者报的
-            「这次的时间更短」，比 `wb_matrix` 那处更短是因为它连下一次重取都不用等）。 */
-            let book = book_of(ctx);
-            let (desk, matrix) = match &refresh {
-                None => (None, None),
-                Some(Refresh::Desk {
-                    machine_id,
-                    uid,
-                    tab,
-                    query,
-                }) => (
-                    Some(book.desk(
-                        machine_id,
-                        uid.as_deref(),
-                        tab.as_deref(),
-                        query.as_deref().unwrap_or_default(),
-                    )),
-                    None,
-                ),
-                Some(Refresh::Matrix { cols, tab, query }) => (
-                    None,
-                    Some(book.matrix(
-                        cols,
-                        tab.as_deref(),
-                        query.as_deref().unwrap_or_default(),
-                        None,
-                    )),
-                ),
-            };
-            /* 用 `view_of` 而不是直接 `book.book_view()`：**未保存改动数 = 值草稿 +
-            事务条数**，那一步的加法只住在 `view_of` 里。之前这里直接取 `book_view()`，
-            而值已经搬进影子树、草稿层清空 ⇒ 返回的 `dirtyCount` 恒为 0，
-            界面上就是"改完立刻显示未保存（0）"，只有 `wb_reload`（重开软件 /
-            手动刷新）走 `view_of` 才对得上（2026-11-02 作者报的正是这一条）。 */
-            let mut view = view_of(ctx, &ctx.committed, &Draft::default(), notices.clone());
-            /* 状态灯要的是**存草稿之后**的状态，不是存之前那份 */
-            view.snapshot = ctx.snapshot();
+/// [`wb_apply_draft`] 的本体（**抽出来是为了能复用**）。
+///
+/// 「把某一行退回旧值」（[`wb_revert_field`]）走的也是这一条：它本质就是
+/// "再写一次这一格，只是值等于旧值"，合并逻辑会把这一格判成"改回原样"。
+pub(super) fn apply_draft_in(
+    ctx: &mut Ctx,
+    label: String,
+    patches: Vec<Patch>,
+    refresh: Option<Refresh>,
+) -> Result<ApplyResult, AppError> {
+    /* **先声明这一笔改的是哪一格**，`run_ctx` 记事务时取走它做合并判定。
+    一次调用只带一格（参数台的写入口按格发），带多格的（批量）不合并 ——
+    那种"一次改十行"本来就该是一条，不需要靠窗口去并。 */
+    ctx.edit_key = match patches.as_slice() {
+        [Patch::SetValue {
+            level, owner, key, ..
+        }] => Some(txn::EditKey {
+            level: *level,
+            owner: owner.clone(),
+            key: key.clone(),
+        }),
+        _ => None,
+    };
+    /* **撤销栈上那句人话在这里定**（2026-11-02）：前端给的是
+    「A1 · 标准版 · 涂胶速度限制」，那是"给谁看的一句话"；而栈里的标签
+    更应该像事件日志那样说清**改了什么**（`A1 · 标准版 · 改值`）。
+    作者翻日志时看的正是这一条标题 —— 它一秒重复十几次，就说明没合并。 */
+    let what_of = |key: &str| {
+        ctx.presets
+            .registry
+            .param(key)
+            .map(|p| p.label.clone())
+            .unwrap_or_else(|| key.to_owned())
+    };
+    let label = match patches.as_slice() {
+        [Patch::SetValue {
+            level, owner, key, ..
+        }] => format!("{} · {}", value_target(ctx, *level, owner), what_of(key)),
+        _ => label,
+    };
+    /* 校验看**编辑态**清单：本会话里新建 / 改过 id 的版本也要写得进去
+    （`ctx.committed` 还停在开会话那一刻，见 `live_committed` 的注） */
+    let live = live_committed(&ctx.presets, &ctx.committed);
+    let out = apply_patches(&mut ctx.draft, &live, &ctx.presets.registry, &patches)?;
+    /*
+     * ★★ **2026-11-03：值编辑只落内存，一个字节都不写文件**。
+     *
+     * 以前这里是 `storage::apply_draft_now_traced(&mut ctx.presets, …)` ——
+     * 算完立刻 `apply_values` **并**写影子树，于是每敲一下都是一次
+     * 「快照整树 ×2 → 序列化整份 param_registry.toml → atomic_write → 记文件字节」。
+     * 作者报的「我只是改个数字，怎么这么重」就是这条。见
+     * `docs/WORKBENCH-EDITOR-MODEL.md` §6。
+     *
+     * 现在的顺序（**算 → 记命令 → 写内存**）：
+     *
+     * ① `stage_value_edits` 只**算**：把这一笔要写的每一行（含归并连带、
+     *    跟随状态、`changes` 日志）算出来，不碰文档；
+     * ② `history.record` 把这一笔收成**一条命令**（带逆命令），合并判据是时间；
+     * ③ `stage_into` 把这些行写进**内存里的 `Presets`**。
+     *
+     * ②必须夹在①③之间：撤销要知道"这一笔改了什么"，而③之后就问不到了
+     * （值已经是新的）。合并时反向沿用最早那条（见 `history::History::record`）。
+     */
+    let staged = storage::stage_value_edits(&ctx.presets, &live, &ctx.draft);
+    let fields = value_field_entries(ctx, &staged.changes);
+    /*
+     * 一次调用 = **一条命令**：单 patch 用它自己的 `EditKey`（允许按时间合并）；
+     * 批量（多 patch 一次发）用 `None`（永不合并 —— 它们不是"同一件事的延续"）。
+     * 逆命令由 `apply_patches` 现算（`out.inverse`，已倒序），`record` 只记账。
+     */
+    let merge_key = match patches.as_slice() {
+        [one] => edit_history::merge_key_of(one),
+        _ => None,
+    };
+    let recorded = ctx.history.record(
+        label.clone(),
+        merge_key,
+        patches[0].clone(),
+        out.inverse.clone(),
+        fields.clone(),
+    );
+    let (written, changes) = storage::stage_into(&mut ctx.presets, &staged)?;
+    /* 值已经落进**内存文档**（`ctx.presets`），草稿层随之清空 ——
+    真正的"待保存差异"现在住在 `ctx.history` 里（字段账也在那儿）。 */
+    ctx.pending_fields = fields;
+    ctx.draft = Draft::default();
+    ctx.touch();
+    let notices = ctx.notices_now();
+    tracing::info!(
+        req = %current_req().unwrap_or_default(),
+        label = %label,
+        patches = patches.len(),
+        written,
+        merged = recorded.merged,
+        undo_depth = ctx.history.undo_depth(),
+        changes = %logging::render_changes(&changes),
+        "值已应用（内存，未写文件）"
+    );
 
-            Ok(ApplyResult {
-                view,
-                inverse: out.inverse,
-                notices,
-                desk,
-                matrix,
-            })
-        })
+    /* 一次派生，两份结果：整本视图 + 调用方要的那一页。
+    ★ **必须走 `book_of`（带 `with_rest`）**：这一句就是参数台每次改值
+    都会经过的那条路。漏了它 = 返回去的 `rest` 是**刚写进去的新值**，
+    前端一比"值 == 保存值"就判不脏 ⇒ **徽章亮一帧就灭**（2026-11-02 作者报的
+    「这次的时间更短」，比 `wb_matrix` 那处更短是因为它连下一次重取都不用等）。 */
+    let book = book_of(ctx);
+    let (desk, matrix) = match &refresh {
+        None => (None, None),
+        Some(Refresh::Desk {
+            machine_id,
+            uid,
+            tab,
+            query,
+        }) => (
+            Some(book.desk(
+                machine_id,
+                uid.as_deref(),
+                tab.as_deref(),
+                query.as_deref().unwrap_or_default(),
+            )),
+            None,
+        ),
+        Some(Refresh::Matrix { cols, tab, query }) => (
+            None,
+            Some(book.matrix(
+                cols,
+                tab.as_deref(),
+                query.as_deref().unwrap_or_default(),
+                None,
+            )),
+        ),
+    };
+    /* 用 `view_of` 而不是直接 `book.book_view()`：**未保存改动数 = 值草稿 +
+    事务条数**，那一步的加法只住在 `view_of` 里。之前这里直接取 `book_view()`，
+    而值已经搬进影子树、草稿层清空 ⇒ 返回的 `dirtyCount` 恒为 0，
+    界面上就是"改完立刻显示未保存（0）"，只有 `wb_reload`（重开软件 /
+    手动刷新）走 `view_of` 才对得上（2026-11-02 作者报的正是这一条）。 */
+    let mut view = view_of(ctx, &ctx.committed, &Draft::default(), notices.clone());
+    /* 状态灯要的是**存草稿之后**的状态，不是存之前那份 */
+    view.snapshot = ctx.snapshot();
+
+    Ok(ApplyResult {
+        view,
+        inverse: out.inverse,
+        notices,
+        desk,
+        matrix,
+    })
+}
+
+/// **把某一行退回它改之前的那个值**（2026-12-05 作者：「一行一个撤销按钮，
+/// 我点了就把这一行的撤掉」）。
+///
+/// 「改了什么」里每一行就是一个 `(层, 归属, 键)` 的旧值 → 新值，行与行之间没有耦合、
+/// 也没有先后顺序。所以这里**不弹栈**：
+///
+/// - 值编辑：从最新的历史里找到这一格的反向 patch，**只应用它那一条**
+///   （走 [`apply_draft_in`]，与手工改一次是同一条路）。合并账会把这一格判成"改回原样"
+///   并从「未保存 N」里剔除 —— 同一笔里别的格子一个都不动。
+/// - 结构编辑（台账 `assets.toml` 这类没有 `setValue` 地址的）：它一笔就一格，
+///   退这一笔就等于退这一行；只有它不是最近一笔时才要求人先撤最近那一笔。
+#[tauri::command]
+pub fn wb_revert_field(
+    level: Option<String>,
+    owner: String,
+    key: String,
+) -> Result<UndoOutcome, AppError> {
+    traced("wb_revert_field", |_| {
+        with_ctx_mut(|ctx| revert_field_in(ctx, level.as_deref(), &owner, &key))
+    })
+}
+
+/// [`wb_revert_field`] 的本体（抽出来便于测试）。
+pub(super) fn revert_field_in(
+    ctx: &mut Ctx,
+    level: Option<&str>,
+    owner: &str,
+    key: &str,
+) -> Result<UndoOutcome, AppError> {
+    let same =
+        |f: &txn::FieldEntry| f.owner == owner && f.key == key && f.level.as_deref() == level;
+    /* 历史里的 `level` 是字符串，patch 里是枚举 —— 与 `diff_draft` 的出门那一侧
+    共用同一个换算（`level_of`），别在撤销这条路上写第二套 */
+    let want_level = level_of(&level.map(str::to_owned));
+    /* 「改了什么」里版本归属写 `A1:STANDARD`，patch 里写 uid `A1/STANDARD` ——
+    同一件事两种写法，找反向 patch 时先把冒号折成斜线 */
+    let patch_owner = |o: &str| {
+        if level == Some("Version") {
+            o.replace(':', "/")
+        } else {
+            o.to_owned()
+        }
+    };
+    let want_owner = patch_owner(owner);
+    let entries: Vec<edit_history::Entry> = ctx.history.entries().cloned().collect();
+    let hit = entries
+        .iter()
+        .enumerate()
+        .rev()
+        .find(|(_, e)| e.fields.iter().any(&same));
+
+    let Some((idx, entry)) = hit else {
+        return Err(AppError::not_found("这一行已经不在未保存改动里了"));
+    };
+
+    match &entry.action {
+        edit_history::Action::Value { inverse, .. } => {
+            let patch = inverse
+                .iter()
+                .find(|p| match p {
+                    Patch::SetValue {
+                        level: l,
+                        owner: o,
+                        key: k,
+                        ..
+                    } => Some(*l) == want_level && patch_owner(o) == want_owner && k == key,
+                    _ => false,
+                })
+                .cloned()
+                .ok_or_else(|| AppError::not_found("这一行的旧值找不到了 —— 这一笔已经被改过"))?;
+            apply_draft_in(ctx, "退回这一行".to_owned(), vec![patch], None)?;
+            tracing::info!(owner, key, "行内撤销：只退这一格");
+        }
+        edit_history::Action::Struct(_) => {
+            if idx + 1 != entries.len() {
+                return Err(AppError::invalid_argument(
+                    "这一行属于更早的一笔改动，请先撤掉最近那一笔",
+                ));
+            }
+            undo_in(ctx, None)?;
+            tracing::info!(owner, key, "行内撤销：结构编辑那笔只有这一格，整笔退回");
+        }
+    }
+    Ok(UndoOutcome {
+        state: ctx.txn_state(),
+        done: Some(TopOp {
+            label: "退回这一行".to_owned(),
+            fields: 1,
+            owners: vec![owner.to_owned()],
+        }),
+        refused: None,
     })
 }
 
@@ -4598,6 +4719,9 @@ mod tests {
             &ctx.committed,
             &ctx.presets.registry,
             &[
+                /* 这一条按本测试头注说的口径发：**基线（机型层）**写新值 ——
+                版本层只发「跟随」。原来两条都发在版本层，等于"改了这一版的值
+                又点跟随"，那一格被抵消成净零，基线当然写不进去（2026-12-05）。 */
                 Patch::SetValue {
                     level: Level::Machine,
                     owner: "A1".to_owned(),
@@ -4848,6 +4972,80 @@ mod tests {
             "保存之后真仓库要跟着变，实测：{saved}"
         );
         assert_eq!(ctx.txn_state().dirty_count, 0, "保存之后事务清零");
+        drop(fx_dir);
+    }
+
+    /// **切当前选用要出现在「改了什么」里**（2026-12-05 作者：「这个改了什么没显示啊」）。
+    /// 一次切换只记一格（用户口径：页头 +1），落在 `assets.toml` 这份文件上。
+    #[test]
+    fn switching_a_variant_adds_one_row_to_the_field_list() {
+        let (fx_dir, presets) = Fixture::load().into_parts();
+        let real = presets.root().to_path_buf();
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().join("workbench"));
+        let mut ctx = Ctx::open_at(store, real).unwrap();
+
+        run_struct(
+            &mut ctx,
+            "切换同族",
+            "variant",
+            |_| vec!["assets.toml".to_owned()],
+            |ctx| super::assets::set_asset_variant_in(ctx, "a1-image", "printers/a1.rendered.webp"),
+        )
+        .expect("切变体");
+
+        let rows = diff_draft(&ctx);
+        let hit = rows
+            .iter()
+            .find(|r| r.owner == "a1-image" && r.key.as_deref() == Some("path"))
+            .expect("这一格必须出现在字段账里");
+        assert_eq!(hit.label, "当前选用");
+        assert_eq!(hit.file, "assets.toml", "要能按文件精确匹配到左清单那一份");
+        assert_eq!(hit.before, "printers/a1.webp");
+        assert_eq!(hit.after, "printers/a1.rendered.webp");
+        assert_eq!(rows.len(), 1, "一次「用」只算 1 处");
+        drop(fx_dir);
+    }
+
+    /// **行内撤销只退这一格**：两格互不耦合、也没有先后顺序，退掉 X 不许碰 Y。
+    #[test]
+    fn reverting_one_row_leaves_the_other_alone() {
+        let (fx_dir, presets) = Fixture::load().into_parts();
+        let real = presets.root().to_path_buf();
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().join("workbench"));
+        let mut ctx = Ctx::open_at(store, real).unwrap();
+
+        for (key, value) in [("toolhead.offset.x", 1.2), ("toolhead.offset.y", 2.3)] {
+            apply_draft_in(
+                &mut ctx,
+                "改值".to_owned(),
+                vec![Patch::SetValue {
+                    level: Level::Version,
+                    owner: "A1/STANDARD".to_owned(),
+                    key: key.to_owned(),
+                    value: Some(serde_json::json!(value)),
+                }],
+                None,
+            )
+            .expect("写下这一格");
+        }
+        assert_eq!(diff_draft(&ctx).len(), 2, "开场两格");
+
+        revert_field_in(
+            &mut ctx,
+            Some("Version"),
+            "A1:STANDARD",
+            "toolhead.offset.x",
+        )
+        .expect("只退 X 这一行");
+
+        let left: Vec<_> = diff_draft(&ctx)
+            .into_iter()
+            .map(|r| r.key.unwrap_or_default())
+            .collect();
+        assert_eq!(left, vec!["toolhead.offset.y".to_owned()], "X 走了，Y 还在");
+        assert_eq!(ctx.dirty_count(), 1, "页头那个数跟着少 1");
         drop(fx_dir);
     }
 
@@ -6591,8 +6789,8 @@ mod tests {
                 &ctx.committed,
                 &ctx.presets.registry,
                 &[Patch::SetValue {
-                    level: Level::Machine,
-                    owner: "A1".to_owned(),
+                    level: Level::Version,
+                    owner: "A1/STANDARD".to_owned(),
                     key: "wiping.child".to_owned(),
                     value: Some(serde_json::json!(n + 1)),
                 }],
@@ -6809,7 +7007,7 @@ mod tests {
                     },
                     txn::FieldEntry {
                         level: Some("Version".to_owned()),
-                        owner: "A1:STANDARD".to_owned(),
+                        owner: "A1/STANDARD".to_owned(),
                         key: "toolhead.offset.x".to_owned(),
                         label: "X 轴偏移".to_owned(),
                         before: Some("-1".to_owned()),
@@ -6855,6 +7053,9 @@ mod tests {
             vec![patch],
             vec![txn::FieldEntry {
                 level: Some("Version".to_owned()),
+                /* 字段账（以及「改了什么」里的 `DiffLine.owner`）一律用 `机器:版本`，
+                `机器/版本` 只在 Patch 的 uid 那一侧用。这里原先写成斜线，
+                于是界面上的归属和断言都对不上（2026-12-05）。 */
                 owner: "A1:STANDARD".to_owned(),
                 key: "wiping.tower_first_layer_flow".to_owned(),
                 label: "填料塔首层流量".to_owned(),

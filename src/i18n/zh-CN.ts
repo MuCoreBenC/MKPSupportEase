@@ -1829,6 +1829,10 @@ export const zhCN = {
   'guide.zoomClose': '收起放大图',
   'guide.ok': '知道了',
   'guide.zoomAria': '放大查看：{alt}',
+  'guide.asset.loading': '正在取图',
+  'guide.asset.failed': '图没取到',
+  'guide.asset.stale': '显示上一张',
+  'guide.asset.retry': '重试',
   'guide.card.lead': '参数已修改，重新切片后生效',
   'guide.card.leadTitle':
     '切片结果的有效性 = PartPlate::m_slice_result_valid（切片器进程内存里的状态，不在盘上）',

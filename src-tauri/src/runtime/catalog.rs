@@ -41,6 +41,7 @@
 
 use postprocess::diag::messages;
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -80,6 +81,12 @@ pub struct Catalog {
     /// 与 `assets` 同一类东西：进 catalog = 云端可消费 ⇒ 改组不用重编客户端。
     #[serde(default)]
     pub groups: Vec<crate::presetdata::Group>,
+    /// 引导图的极小占位图：资产 id → `data:image/webp;base64,…`。
+    ///
+    /// 由生成时按资产真字节生成，随目录下发；客户端只拿它铺底，不拿它当成品图。
+    /// 老目录没有这一格 ⇒ 空字典（缺图时照旧往下落，不白屏）。
+    #[serde(default)]
+    pub asset_lqip: BTreeMap<String, String>,
     /// 套餐定义（一版一套：MKP 与配套 BBS 的成套配发关系）
     #[serde(default)]
     pub bundles: Vec<Bundle>,
@@ -236,6 +243,8 @@ pub mod kind {
     pub const MODEL: &str = "model";
     /// 机型图标
     pub const ICON: &str = "icon";
+    /// 引导图成品图（按资产 id + SHA 缓存，不进预设下载列表）
+    pub const GUIDE: &str = "guide";
 }
 
 /// 资产台账里的类型 → 目录里的 kind。
@@ -244,9 +253,8 @@ pub mod kind {
 ///
 /// - `Image`：图片**不进下载面**（整机图 / 品牌图都走 `bundled` 档随包，
 ///   客户端靠构建期装配拿它们，不按 URL 取）；
-/// - `Guide`（2026-10-16）：引导图同上 —— 今天 `bundled` 随包、走
-///   `/assets/<path>` 取；**将来要按需下载时，这一行才给目录**
-///   （见 `presetdata::AssetKind::Guide` 那段）；
+/// - `Guide`（2026-12-05）：引导图走云端交付，成品图按资产 id + SHA 取；
+///   只有 `bundled` 档仍会在这里被 `dest_of_asset` 拦掉；
 /// - `MkPreset`：MKP 预设的产物文件**已经**作为 `files` 条目进来了（B 类，
 ///   生成侧算的，落点 `delivery/mkp/presets/…`）—— 台账这一条只登记「哪一版叫什么、归谁」，
 ///   再登记一份文件条目就是同一个文件两条真相（作者 2026-10-03）。
@@ -259,7 +267,7 @@ fn kind_of_asset(asset_kind: crate::presetdata::AssetKind) -> Option<&'static st
         crate::presetdata::AssetKind::Model => Some(kind::MODEL),
         crate::presetdata::AssetKind::Icon => Some(kind::ICON),
         crate::presetdata::AssetKind::Image => None,
-        crate::presetdata::AssetKind::Guide => None,
+        crate::presetdata::AssetKind::Guide => Some(kind::GUIDE),
         crate::presetdata::AssetKind::MkPreset => None,
     }
 }
@@ -445,6 +453,18 @@ impl Catalog {
             out.assets.push(asset.clone());
         }
         /*
+         * 占位图也只补空位：老目录认得这张资产、却没有 LQIP 时，随包那份可以提供；
+         * 目录里根本没有这条资产就不补 —— 不能凭空造一张"这版还没有的图"。
+         */
+        for (id, url) in &embedded.asset_lqip {
+            if out.asset_lqip.contains_key(id) {
+                continue;
+            }
+            if out.assets.iter().any(|a| a.id.eq_ignore_ascii_case(id)) {
+                out.asset_lqip.insert(id.clone(), url.clone());
+            }
+        }
+        /*
          * **分组也要兜底**（2026-10-16）：客户端靠 `catalog.groups` 挑图（不认文件名），
          * ② 若比程序旧（还没有这一组），那套引导图就会"两张图都在、却不知道哪张是浅色"
          * —— 与资产那条同一个病。补法同样保守：**id 不在 out 里**、且**成员在补完后的
@@ -596,6 +616,7 @@ impl Catalog {
         let mut machines = Vec::new();
         let mut files = Vec::new();
         let mut missing = Vec::new();
+        let mut asset_lqip = BTreeMap::new();
 
         for m in presets.catalog.machines() {
             /*
@@ -680,10 +701,19 @@ impl Catalog {
                 ));
                 continue;
             };
-            let (sha256, size) = match hashes {
-                // 发布侧：对载荷真字节算期望值
-                FileHashes::FromArtifacts => match std::fs::read(&full) {
-                    Ok(bytes) => (Some(hex(&Sha256::digest(&bytes))), Some(bytes.len() as u64)),
+            /*
+             * 引导图是图片缓存的身份来源：哪怕这一侧是随包 bootstrap 目录，也要按真字节
+             * 算出 SHA（图本体在仓库里，与发布侧是同一份字节）。预设文件的期望值仍只归
+             * 发布目录，所以那条老口径一点不动。
+             */
+            let (sha256, size) = if asset.kind == crate::presetdata::AssetKind::Guide {
+                match std::fs::read(&full) {
+                    Ok(bytes) => {
+                        if let Some(url) = lqip_data_url(&bytes) {
+                            asset_lqip.insert(asset.id.clone(), url);
+                        }
+                        (Some(hex(&Sha256::digest(&bytes))), Some(bytes.len() as u64))
+                    }
                     Err(_) => {
                         missing.push(::postprocess::diag::messages::text(
                             "ui.runtime.catalog.asset_payload_missing",
@@ -691,9 +721,23 @@ impl Catalog {
                         ));
                         continue;
                     }
-                },
-                // 随包侧：不算 —— 期望值归 OTA 目录（见 [`CatalogFile`]）
-                FileHashes::None => (None, None),
+                }
+            } else {
+                match hashes {
+                    // 发布侧：对载荷真字节算期望值
+                    FileHashes::FromArtifacts => match std::fs::read(&full) {
+                        Ok(bytes) => (Some(hex(&Sha256::digest(&bytes))), Some(bytes.len() as u64)),
+                        Err(_) => {
+                            missing.push(::postprocess::diag::messages::text(
+                                "ui.runtime.catalog.asset_payload_missing",
+                                &[("id", &asset.id), ("path", &asset.path)],
+                            ));
+                            continue;
+                        }
+                    },
+                    // 随包侧：不算 —— 期望值归 OTA 目录（见 [`CatalogFile`]）
+                    FileHashes::None => (None, None),
+                }
             };
             files.push(CatalogFile {
                 kind: kind.to_owned(),
@@ -718,6 +762,7 @@ impl Catalog {
                 一起退出（作者口径 2026-11-07）。源文件照留，只是不进目录。 */
                 assets: presets.delivery_assets().into_iter().cloned().collect(),
                 groups: presets.assets.groups().to_vec(),
+                asset_lqip,
                 bundles: presets.delivery_bundles().into_iter().cloned().collect(),
                 registry: CatalogRegistry {
                     params: presets.registry.params().to_vec(),
@@ -852,6 +897,7 @@ fn revision_of(catalog: &Catalog) -> String {
         /// ★ 分组也在指纹里：改组（换成员）必须是"检查更新看得见"的一次变化 ——
         /// 不然云端换了组，客户端比 `revision` 说"已是最新"，那套图就一直是旧的
         groups: &'a [crate::presetdata::Group],
+        asset_lqip: &'a BTreeMap<String, String>,
         bundles: &'a [Bundle],
         registry: &'a CatalogRegistry,
         plates: &'a [crate::presetdata::Plate],
@@ -862,6 +908,7 @@ fn revision_of(catalog: &Catalog) -> String {
         machines: &catalog.machines,
         assets: &catalog.assets,
         groups: &catalog.groups,
+        asset_lqip: &catalog.asset_lqip,
         bundles: &catalog.bundles,
         registry: &catalog.registry,
         plates: &catalog.plates,
@@ -874,6 +921,68 @@ fn revision_of(catalog: &Catalog) -> String {
 /// SHA256 摘要的 hex 字符串。构建器算指纹、delivery 校验落盘字节，共用这一条实现
 pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// 从成品图生成一张 24px 级的 WebP 占位图（data URL）。
+///
+/// 这一步只在构建期跑：图本体来自 `presets/assets/`，随机性为零，同一批字节必得同一串。
+/// 失败就当没有占位图 —— 客户端那条路本来就允许缺 LQIP。
+fn lqip_data_url(bytes: &[u8]) -> Option<String> {
+    use image::{GenericImageView, ImageEncoder};
+
+    let img = image::load_from_memory(bytes).ok()?;
+    let (w, h) = img.dimensions();
+    let longest = w.max(h).max(1);
+    const MAX: u32 = 24;
+    let scale = MAX as f32 / longest as f32;
+    let nw = ((w as f32 * scale).round() as u32).max(1);
+    let nh = ((h as f32 * scale).round() as u32).max(1);
+    let small = img
+        .resize_exact(nw, nh, image::imageops::FilterType::Lanczos3)
+        .blur(0.6);
+
+    let mut out = Vec::new();
+    image::codecs::webp::WebPEncoder::new_lossless(&mut out)
+        .write_image(
+            small.to_rgba8().as_raw(),
+            small.width(),
+            small.height(),
+            image::ExtendedColorType::Rgba8,
+        )
+        .ok()?;
+    Some(format!("data:image/webp;base64,{}", base64_encode(&out)))
+}
+
+/// 不带依赖的 base64 编码（LQIP 生成与图片缓存的 data URL 共用）。
+pub(crate) fn base64_encode(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    let mut i = 0;
+    while i + 3 <= bytes.len() {
+        let n = ((bytes[i] as u32) << 16) | ((bytes[i + 1] as u32) << 8) | bytes[i + 2] as u32;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        out.push(TABLE[((n >> 6) & 63) as usize] as char);
+        out.push(TABLE[(n & 63) as usize] as char);
+        i += 3;
+    }
+    match bytes.len() - i {
+        1 => {
+            let n = (bytes[i] as u32) << 16;
+            out.push(TABLE[((n >> 18) & 63) as usize] as char);
+            out.push(TABLE[((n >> 12) & 63) as usize] as char);
+            out.push_str("==");
+        }
+        2 => {
+            let n = ((bytes[i] as u32) << 16) | ((bytes[i + 1] as u32) << 8);
+            out.push(TABLE[((n >> 18) & 63) as usize] as char);
+            out.push(TABLE[((n >> 12) & 63) as usize] as char);
+            out.push(TABLE[((n >> 6) & 63) as usize] as char);
+            out.push('=');
+        }
+        _ => {}
+    }
+    out
 }
 
 /// 交付文件的期望值（`sha256` / `size`）这一侧该不该算。
@@ -917,6 +1026,41 @@ mod tests {
             .parent()
             .unwrap()
             .to_path_buf()
+    }
+
+    /// 引导图是可缓存的云端资产：目录里要有真 SHA 与 LQIP；整机图仍只随包。
+    #[test]
+    fn guide_assets_are_delivered_with_hashes_and_placeholders() {
+        let catalog = Catalog::build_from_repo(&repo_root()).expect("真目录构建不出来");
+        let guides: Vec<&CatalogFile> = catalog
+            .files
+            .iter()
+            .filter(|f| f.kind == kind::GUIDE)
+            .collect();
+        assert!(guides.len() >= 4, "教程图与打开方式图都要进交付面");
+        for f in &guides {
+            assert!(f.sha256.as_ref().is_some_and(|s| s.len() == 64));
+            assert!(f.size.unwrap_or(0) > 0, "{} 该有真字节数", f.file_name);
+            assert!(f.path.starts_with("assets/guides/"));
+        }
+        for a in catalog
+            .assets
+            .iter()
+            .filter(|a| a.kind == crate::presetdata::AssetKind::Guide)
+        {
+            let lqip = catalog
+                .asset_lqip
+                .get(&a.id)
+                .unwrap_or_else(|| panic!("引导图 {} 缺占位图", a.id));
+            assert!(lqip.starts_with("data:image/webp;base64,"));
+        }
+        assert!(
+            catalog
+                .asset_lqip
+                .keys()
+                .all(|id| catalog.asset(id).is_some()),
+            "不许给台账里没有的资产造占位图"
+        );
     }
 
     #[test]
@@ -1180,9 +1324,11 @@ mod tests {
     ///
     /// 于是这条改成钉**去 SHA 之后仍成立的三件事**：
     ///   ① 每一份交付文件都有条目（去 SHA ≠ 去条目）；
-    ///   ② 条目上 `size`/`sha256` 一律 `None`（随包侧不许编期望值）；
+    ///   ② 预设 / 资产条目的 `size`/`sha256` 一律 `None`；
     ///   ③ 条目的载荷**在盘上真的存在**（`crates/preset/assets/…`）——
     ///      这条仍有价值：它防"目录列了一份没有的产物"，与 SHA 无关。
+    ///
+    /// ★ 引导图是唯一的例外：它按 SHA 缓存，字节就在随包目录里，SHA 随目录一起发。
     #[test]
     fn bundled_catalog_lists_files_without_expecting_their_bytes() {
         let catalog = Catalog::build_from_repo(&repo_root()).expect("构建不该失败");
@@ -1190,7 +1336,11 @@ mod tests {
 
         let source =
             crate::presetdata::Presets::load_from(&repo.join("presets")).expect("源读得出来");
-        for f in catalog.files.iter().filter(|f| f.kind != kind::PRESET) {
+        for f in catalog
+            .files
+            .iter()
+            .filter(|f| f.kind != kind::PRESET && f.kind != kind::GUIDE)
+        {
             assert!(
                 f.expected_sha().is_none() && f.expected_size().is_none(),
                 "随包侧不许登记期望值：{}",

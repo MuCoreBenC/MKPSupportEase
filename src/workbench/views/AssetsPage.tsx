@@ -1224,7 +1224,16 @@ export default function AssetsPage({
           查找替换。判据（层高被改掉 / 重名 / 只差大小写 / MKP 预设）全在后端预览里 */}
       <AssetFamilyModal
         open={familyOf !== null}
-        asset={familyOf}
+        /*
+         * ★ 按 id 从**当前清单**取，不把打开那一瞬的快照传下去 ——
+         * 弹窗里点「用」之后不关框了（作者要接着删别的），台账回写后
+         * 这里的 `path` 得跟着变，「当前」标签才挪得过去。
+         */
+        asset={
+          familyOf === null
+            ? null
+            : (list?.assets.find((a) => a.id === familyOf.id) ?? familyOf)
+        }
         onClose={() => setFamilyOf(null)}
         onChanged={(next) => {
           setList(next)

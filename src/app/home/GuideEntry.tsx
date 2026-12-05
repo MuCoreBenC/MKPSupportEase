@@ -184,7 +184,7 @@ export default function GuideEntry({ visible }: { visible: boolean }) {
       <TutorialModal
         open={open}
         tutorial={POSTPROC_TUTORIAL}
-        figures={postprocTutorialFigures(catalog.assets)}
+        figures={postprocTutorialFigures(catalog.assets, catalog.catalogFiles, catalog.assetLqip)}
         onClose={() => setOpen(false)}
       />
     </>

@@ -1832,6 +1832,23 @@ export interface RuntimeCatalogFile {
   size: number
 }
 
+/**
+ * 一张引导图此刻能显示什么。
+ *
+ * `dataUrl` 是当前 SHA 的本机缓存；`staleDataUrl` 是上一次成功的图（新图取不到时兜底）。
+ * 两者都没有时界面用 `lqip` 铺底。前端不拼 URL —— 远端地址只在 Rust 的 resolver 里。
+ */
+export interface AssetState {
+  assetId: string
+  fileName: string
+  sha256: string | null
+  dataUrl: string | null
+  lqip: string | null
+  staleSha: string | null
+  staleDataUrl: string | null
+  bundledUrl: string | null
+}
+
 /** 品牌（`presets/brands.toml` 那一行）。`logo` 是**资产 id**，不是文件名 */
 export interface RuntimeCatalogBrand {
   /** `'Bambu Lab'` —— 稳定 id */
@@ -2180,6 +2197,11 @@ export interface RuntimeCatalog {
    * 缺了就是「不知道哪张是哪张」⇒ 那一处引导不出图（缺图一路往下落，不白屏）。
    */
   groups?: CatalogGroup[]
+  /**
+   * 引导图的极小占位图：资产 id → `data:image/webp;base64,…`。
+   * 老目录没有这一格 ⇒ 空（缺图时照旧往下落，不白屏）。
+   */
+  assetLqip?: Record<string, string>
   registry: CatalogRegistry
   /** 打印板（2026-10-02）：机型持引用（`Machine.plateIds`），几何住这里，按 id 查 */
   plates: Plate[]
@@ -4297,6 +4319,20 @@ export interface MkpApi {
    * 零网络 —— 与 getMachines（旧世界解析 TOML 树）并存，收口后由它接班。
    */
   getRuntimeCatalog(): Promise<RuntimeCatalog>
+
+  /**
+   * 一张引导图的本机状态（零网络）：缓存命中给字节，没命中给 LQIP。
+   */
+  getAssetState(assetId: string): Promise<AssetState>
+
+  /**
+   * 取一张引导图：缓存命中直接回，未命中才按目录 SHA 下载并校验。
+   * 失败时界面保留 LQIP / 旧图并给重试入口，不白屏。
+   */
+  loadGuideAsset(
+    assetId: string,
+    onTick?: (tick: DownloadTick) => void,
+  ): Promise<AssetState>
 
   /**
    * 新数据世界的下载管道：把 catalog 里登记的一份从数据源拉进下载区 `mkp/`。

@@ -573,6 +573,7 @@ import type {
   ActiveOrigin,
   ActivePreset,
   ArchivedFile,
+  AssetState,
   Axes,
   BasedOnFacts,
   CalibModel,
@@ -1968,6 +1969,35 @@ async function mockDeliver(
   }
 }
 
+/** 浏览器演示里的引导图：真 id + 真 path，字节由构建期装配进 dist（不模拟真下载）。 */
+const MOCK_GUIDE_ASSETS = [
+  { id: 'guide-open-with-light', path: 'guides/open-with-light.rendered.webp' },
+  { id: 'guide-open-with-dark', path: 'guides/open-with-dark.rendered.webp' },
+  { id: 'guide-bambu-advanced', path: 'guides/bambu-advanced.compressed.webp' },
+  { id: 'guide-bambu-script', path: 'guides/bambu-script-box.rendered.webp' },
+  { id: 'guide-bambu-menu', path: 'guides/bambu-menu.rendered.frame.webp' },
+  { id: 'guide-bambu-devmode', path: 'guides/bambu-devmode.rendered.webp' },
+] as const
+
+const MOCK_LQIP =
+  'data:image/svg+xml;base64,' +
+  'PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCI+PHJlY3Qgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiBmaWxsPSIjZTVlYmYzIi8+PC9zdmc+'
+
+function mockAssetState(assetId: string): AssetState {
+  const a = MOCK_GUIDE_ASSETS.find((x) => x.id === assetId)
+  const local = a === undefined ? null : `/assets/${a.path}`
+  return {
+    assetId,
+    fileName: a?.path.split('/').at(-1) ?? '',
+    sha256: a === undefined ? null : 'mock',
+    dataUrl: local,
+    lqip: a === undefined ? null : MOCK_LQIP,
+    staleSha: null,
+    staleDataUrl: null,
+    bundledUrl: null,
+  }
+}
+
 export const mockApi: MkpApi = {
   /*
    * 校准值写进「我的那一份」（2026-10-08 作者改判：不再是独立的 offsets.json）。
@@ -3191,27 +3221,18 @@ export const mockApi: MkpApi = {
           delivery: 'bundled',
         },
         /*
-         * 引导图（2026-10-16）：与上面那几张同一条路 —— **真 id + 真 path**，
-         * 文件也被装配进 dist（`delivery = 'bundled'`），所以浏览器演示里
-         * 「去系统里改…」那张图片引导是**真取到图**的，不是画个占位。
+         * 引导图（2026-12-05）：真机走云端 + SHA 缓存；浏览器演示没有数据根，
+         * 用同一批 id / path 指向 dist 装配出来的本地图，逻辑仍走云端描述符。
          */
-        {
-          id: 'guide-open-with-light',
+        ...MOCK_GUIDE_ASSETS.map((a) => ({
+          id: a.id,
           type: 'guide',
-          name: '「改 .3mf 默认打开方式」引导图（浅色）',
-          /* ★ 2026-10-16 方案 A：交付的是**成品图**（框已烧进像素），原图留在仓库
-             `guides/source/` 下自己留存（客户端只读这一条） */
-          path: 'guides/open-with-light.rendered.webp',
-          delivery: 'bundled',
-        },
-        {
-          id: 'guide-open-with-dark',
-          type: 'guide',
-          name: '「改 .3mf 默认打开方式」引导图（深色）',
-          path: 'guides/open-with-dark.rendered.webp',
-          delivery: 'bundled',
-        },
+          name: a.id,
+          path: a.path,
+          delivery: 'download' as const,
+        })),
       ],
+      assetLqip: Object.fromEntries(MOCK_GUIDE_ASSETS.map((a) => [a.id, MOCK_LQIP])),
       registry: catalogRegistry(),
       /* 品牌（含品牌图的资产 id）—— 客户端在机型与版本都没图时回落到它 */
       brands: [{ id: 'Bambu Lab', name: '拓竹 (Bambu Lab)', logo: 'bambu-lab-logo' }],
@@ -3232,6 +3253,14 @@ export const mockApi: MkpApi = {
       ],
       plates: allPlates(),
     }
+  },
+
+  async getAssetState(assetId) {
+    return mockAssetState(assetId)
+  },
+
+  async loadGuideAsset(assetId) {
+    return mockAssetState(assetId)
   },
 
   /*

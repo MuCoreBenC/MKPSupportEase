@@ -5686,3 +5686,48 @@ text_zh_tw = "連網功能關著，這一步不會連網"
 text_ja = "オンライン機能がオフのため、この操作では通信しません"
 params = []
 note = "设置页关掉「联网功能」后，任何要联网的命令都回这一句"
+
+["ui.ipc.assets.not_registered"]
+code = "E_ASSET_NOT_REGISTERED_001"
+text = "目录里没有这张图：{asset_id}"
+text_en = "The catalog has no image named {asset_id}"
+text_zh_tw = "目錄裡沒有這張圖：{asset_id}"
+text_ja = "カタログに {asset_id} がありません"
+params = ["asset_id"]
+note = "按资产 id 查不到引导图"
+
+["ui.ipc.assets.not_guide"]
+code = "E_ASSET_NOT_GUIDE_001"
+text = "这一条不是引导图"
+text_en = "This entry is not a guide image"
+text_zh_tw = "這一條不是引導圖"
+text_ja = "この項目はガイド画像ではありません"
+params = []
+note = "图片命令只处理 guide 类资产"
+
+["ui.ipc.assets.no_hash"]
+code = "E_ASSET_NO_PAYLOAD_001"
+text = "这张图还没有可取的版本"
+text_en = "This image has no downloadable version yet"
+text_zh_tw = "這張圖還沒有可取得版本"
+text_ja = "この画像には取得できる版がありません"
+params = []
+note = "目录里没有这条引导图的交付条目或 SHA"
+
+["ui.ipc.assets.busy"]
+code = "E_ASSET_LOAD_BUSY_001"
+text = "这张图正在取，请稍候"
+text_en = "This image is loading; please wait"
+text_zh_tw = "這張圖正在取，請稍候"
+text_ja = "この画像を取得中です。お待ちください"
+params = []
+note = "同一张图并发取时只跑一次"
+
+["ui.ipc.assets.fetch_failed"]
+code = "E_ASSET_FETCH_001"
+text = "图没取到，点重试再来一次"
+text_en = "The image could not be loaded. Select retry to try again"
+text_zh_tw = "圖沒取到，點重試再來一次"
+text_ja = "画像を取得できませんでした。再試行してください"
+params = []
+note = "引导图下载失败的统一提示"

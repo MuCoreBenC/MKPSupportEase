@@ -47,6 +47,7 @@ import { settleAll } from '../editQueue'
 import { isAppError } from '../api'
 import ModalC14 from './ModalC14'
 import { DiffLines, DiffRuler } from '../views/DiffView'
+import { fileNameOf, pageOf } from '../views/filePage'
 import { measureRulerMarks } from '../views/diffRuler'
 import type { RulerMark } from '../views/diffRuler'
 import { locateIntoView } from '../../components/scroll/locate'
@@ -92,6 +93,11 @@ interface Props {
    */
   onUndo?: () => Promise<boolean>
   onRedo?: () => Promise<boolean>
+  /**
+   * 行内「撤销」：**只退这一格**（`level/owner/key` 就是 `DiffLine` 上那三个），
+   * 与同笔里别的行无关、也不按栈序。返回 false = 没退成（错误由外壳报）。
+   */
+  onRevertField?: (level: string | null, owner: string, key: string) => Promise<boolean>
   canUndo?: boolean
   canRedo?: boolean
   /**
@@ -123,6 +129,7 @@ export default function HistoryModal({
   dirtyCount = 0,
   onUndo,
   onRedo,
+  onRevertField,
   canUndo = false,
   canRedo = false,
   topOp = null,
@@ -248,10 +255,27 @@ export default function HistoryModal({
     }
   }
 
+  /** 行内撤销：只退这一格，逐行记 pending，行与行互不阻塞 */
+  const revertRow = async (l: DiffLine) => {
+    if (onRevertField === undefined || pendingKey !== null) return
+    const mark = `${l.owner}:${l.key ?? ''}`
+    setPendingKey(mark)
+    try {
+      const ok = await onRevertField(l.level, l.owner, l.key ?? '')
+      if (ok) reload()
+    } finally {
+      setPendingKey(null)
+    }
+  }
+
   const changeCount = useMemo(
     () => files.reduce((n, f) => n + (f.state === 'added' ? f.lines.length : f.added), 0),
     [files],
   )
+
+  /** 这一份文件里**字段账**的条数（与代码行数分开显示，各自说自己那份） */
+  const fieldCountOf = (rel: string) =>
+    lines === null ? 0 : lines.filter((l) => l.file === rel).length
 
   /*
    * 文件 → 它里面改的那几格。
@@ -325,17 +349,27 @@ export default function HistoryModal({
         setFocusKeys(keysOfFile(f.rel))
       }}
     >
-      <span className={d.itemName}>{f.rel}</span>
+      <span className={d.itemTop}>
+        <span className={d.itemName} data-tip={f.rel}>
+          {fileNameOf(f.rel)}
+        </span>
+        <span className={d.itemCount}>
+          {fieldCountOf(f.rel) > 0 ? `${fieldCountOf(f.rel)} 处` : '—'}
+        </span>
+      </span>
       <span className={d.itemMeta}>
+        <span>{pageOf(f.rel) ?? '预设文件'}</span>
         <span className={d[`state_${f.state}`]}>{STATE_TEXT[f.state]}</span>
-        {f.binary ? (
-          <span className={d.binary}>二进制（只显示换没换）</span>
-        ) : (
-          <span className={d.counts}>
-            <span className={d.add}>+{f.added}</span>
-            {f.removed > 0 && <span className={d.del}>−{f.removed}</span>}
-          </span>
-        )}
+        <span className={d.counts}>
+          {f.binary ? (
+            <span className={d.binary}>二进制</span>
+          ) : (
+            <>
+              <span className={d.add}>+{f.added}</span>
+              {f.removed > 0 && <span className={d.del}>−{f.removed}</span>}
+            </>
+          )}
+        </span>
       </span>
     </button>
   )
@@ -451,10 +485,13 @@ export default function HistoryModal({
                   ? '只在内存里的改动'
                   : current === null
                     ? '—'
-                    : view === 'code'
-                      ? current.rel
-                      : (current.rel ?? '')}
+                    : fileNameOf(current.rel)}
               </span>
+              {current !== null && !fieldsOnly && (
+                <span className={d.detailPage}>
+                  {pageOf(current.rel) ?? '预设文件'}
+                </span>
+              )}
               <span className={d.detailMeta}>
                 {view === 'code' && !fieldsOnly && current !== null ? (
                   <>
@@ -516,48 +553,17 @@ export default function HistoryModal({
             ) : (
               <div className={d.fields}>
                 {/*
-                 * **一次手势 = 一笔**（作者 2026-11-09）。
+                 * **四列表格**：归属 / 字段变化 / 来源 / 操作。
                  *
-                 * 原来每一行挂一颗「撤销」，但撤的都是栈顶那一笔 —— 批量 14 行点哪颗
-                 * 都一样，看着却像"只撤这一格"。现在整页一颗，数就是这一笔改了几处
-                 * （`topOp.fields`，与 `onUndo` 真会弹掉的是同一条）。
-                 */}
-                {onUndo !== undefined && (
-                  <div className={d.fieldTools}>
-                    <button
-                      type="button"
-                      className={s.btn}
-                      disabled={!canUndo || pendingKey !== null}
-                      data-tip={
-                        canUndo
-                          ? `撤销「${topOp?.label ?? '最近一笔'}」（这一笔的所有格子一起退回）`
-                          : '没有可撤销的改动'
-                      }
-                      onClick={() => void run('undo', '__undo')}
-                    >
-                      {pendingKey === '__undo'
-                        ? '撤销中…'
-                        : topOp !== null
-                          ? `撤销这一笔（${topOp.fields} 处）`
-                          : '撤销这一笔'}
-                    </button>
-                    <span className={d.fieldHint}>
-                      一次手势改的所有格子在一条里 —— 点一次整笔退回，不是只撤这一行。
-                    </span>
-                  </div>
-                )}
-                {/*
-                 * **三列表格**（2026-11-03 作者定稿：平铺 + 标签）。
-                 *
-                 * 为什么不像以前那样"一条一句人话"：一次改 `A1` 的 Z 会**归并连带**
-                 * 写出 `A1:STANDARD` / `A1:FAST` / `A1:FASTV3.3` 三格 —— 四条都要
-                 * 平铺出来（作者：「都显示出来噢」，页头那个数就是这四条的条数）。
-                 * 表格让人一眼扫出"哪几处、各自什么来源"。
+                 * 每一格就是「初始值 → 最终值」，行与行之间没有耦合、也没有顺序，
+                 * 所以右边那颗「撤销」只退这一行（作者 2026-12-05）；
+                 * 整笔撤销与重做降级到表尾（按栈序，走外壳那条）。
                  */}
                 <div className={d.fieldHead}>
                   <span>归属</span>
                   <span>字段变化</span>
                   <span>来源</span>
+                  <span className={d.fieldOp}>操作</span>
                 </div>
                 {shownLines.map((l, i) => {
                   const mark = `${l.owner}:${l.key ?? ''}`
@@ -594,23 +600,58 @@ export default function HistoryModal({
                           {whyLabel}
                         </span>
                       </span>
+                      {/* ④ 操作：只退这一格，不弹栈，别的行不受影响 */}
+                      <span className={d.fieldOp}>
+                        {onRevertField !== undefined && (
+                          <button
+                            type="button"
+                            className={s.btnSm}
+                            disabled={pendingKey !== null}
+                            data-tip="只把这一行写回改之前的那个值，其它行不动。"
+                            onClick={() => void revertRow(l)}
+                          >
+                            {pendingKey === mark ? '退回中…' : '撤销'}
+                          </button>
+                        )}
+                      </span>
                     </div>
                   )
                 })}
-                {onRedo !== undefined && (
+                {(onUndo !== undefined || onRedo !== undefined) && (
                   <div className={d.fieldFoot}>
                     <span className={d.fieldHint}>
-                      撤销走的是外壳那条栈（与状态栏的「撤销」同一个）。重做按栈的顺序来，不按这一行的位置。
+                      行上的「撤销」只退那一行；下面这条按栈序退整笔（与状态栏的撤销同一个）。
                     </span>
-                    <button
-                      type="button"
-                      className={s.btn}
-                      disabled={!canRedo || pendingKey !== null}
-                      data-tip={canRedo ? '重做上一条撤销' : '没有可重做的改动'}
-                      onClick={() => void run('redo', '__redo')}
-                    >
-                      重做
-                    </button>
+                    {onUndo !== undefined && (
+                      <button
+                        type="button"
+                        className={s.btn}
+                        disabled={!canUndo || pendingKey !== null}
+                        data-tip={
+                          canUndo
+                            ? `撤销「${topOp?.label ?? '最近一笔'}」（这一笔的所有格子一起退回）`
+                            : '没有可撤销的改动'
+                        }
+                        onClick={() => void run('undo', '__undo')}
+                      >
+                        {pendingKey === '__undo'
+                          ? '撤销中…'
+                          : topOp !== null
+                            ? `撤销这一笔（${topOp.fields} 处）`
+                            : '撤销这一笔'}
+                      </button>
+                    )}
+                    {onRedo !== undefined && (
+                      <button
+                        type="button"
+                        className={s.btn}
+                        disabled={!canRedo || pendingKey !== null}
+                        data-tip={canRedo ? '重做上一条撤销' : '没有可重做的改动'}
+                        onClick={() => void run('redo', '__redo')}
+                      >
+                        重做
+                      </button>
+                    )}
                   </div>
                 )}
               </div>

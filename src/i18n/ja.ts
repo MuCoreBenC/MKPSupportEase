@@ -1767,6 +1767,10 @@ export const ja: Record<StringKey, string> = {
   'guide.zoomClose': '拡大表示を閉じる',
   'guide.ok': '了解',
   'guide.zoomAria': '拡大表示：{alt}',
+  'guide.asset.loading': '画像を取得中',
+  'guide.asset.failed': '画像を取得できませんでした',
+  'guide.asset.stale': '前の画像を表示中',
+  'guide.asset.retry': '再試行',
   'guide.card.lead': 'パラメータを変更しました。再スライスで反映されます。',
   'guide.card.leadTitle': 'スライス結果の有効性 = PartPlate::m_slice_result_valid（スライサープロセス内のメモリ上の状態で、ディスク上にはありません）',
 

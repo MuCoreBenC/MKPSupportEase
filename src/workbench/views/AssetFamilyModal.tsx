@@ -262,7 +262,12 @@ export default function AssetFamilyModal({
     void (async () => {
       try {
         changedRef.current(await wb.setAssetVariant(assetId, rel))
-        onClose()
+        /*
+         * ★ **不关框**（作者 2026-12-05）：切完还可能接着删别的派生件，
+         * 关了就得重开。重拉族员表让「当前」标签挪到刚选中那张，
+         * 左边选中的那一行保持不动 —— 右边的大图还是刚看的这一张。
+         */
+        setFamily(await wb.assetFamily(assetId))
       } catch (e) {
         errRef.current(isAppError(e) ? e.message : String(e))
       } finally {

@@ -20,19 +20,19 @@
  * 那边返回空数组，`TutorialModal` **整块图区不画、只显示文字**（不留灰块、不留裂图、
  * 不写一个字解释"图还没来"）。
  *
- * 图住**资产台账**（`presets/assets.toml` 的 `type = 'guide'`，`bundled` 档），按资产 id
- * 从 catalog 算 URL（与 `openWithGuide` 同一条路）。换图 / 补 Windows 那几张都只是数据
- * 与资产的事，渲染层一行不用改。
+ * 图住**资产台账**（`presets/assets.toml` 的 `type = 'guide'`），按资产 id 拿目录里的
+ * SHA 描述符（与 `openWithGuide` 同一条路）。换图 / 补 Windows 那几张都只是数据与资产
+ * 的事，渲染层一行不用改。
  *
  * 以后还要往这一屏里加**测试教程**与**视频链接**（作者 2026-11-30 说的）：
  * 前者是同一份 `TutorialDef` 再加几段，后者给 `TutorialDef` 补一个链接表即可。
  */
 
-import type { CatalogAsset } from '../../api/contract'
+import type { CatalogAsset, RuntimeCatalogFile } from '../../api/contract'
 import { t } from '../../i18n'
 import type { StringKey } from '../../i18n'
 import { PLATFORM } from '../../hooks/usePlatform'
-import { assetUrlOf } from '../home/heroArt'
+import { buildGuideIndex, guideImageSourceOf } from '../assets/guideAsset'
 import type { GuideFigureSpec } from './GuideImage'
 
 /** 一步：正文 + 可选的一句小字（"普通模式看不到这一项"这种） */
@@ -85,18 +85,23 @@ const PAGES: readonly { id: string; alt: StringKey }[] = [
  * 取不到的页**直接跳过**（catalog 还没换新 / 少了那条资产）—— 返回空数组不是"忘了写"：
  * 渲染层据此整块不画图区，只留文字。
  */
-export function postprocTutorialFigures(assets: CatalogAsset[]): readonly GuideFigureSpec[] {
+export function postprocTutorialFigures(
+  assets: CatalogAsset[],
+  files: RuntimeCatalogFile[],
+  lqip: Record<string, string>,
+): readonly GuideFigureSpec[] {
   if (PLATFORM !== 'macos') return NO_FIGURES
+  const index = buildGuideIndex(assets, files, lqip)
   const pages: GuideFigureSpec[] = []
   for (const page of PAGES) {
-    const url = assetUrlOf(assets, page.id)
-    if (url === null) continue
+    const image = guideImageSourceOf(index, page.id)
+    if (image === null) continue
     pages.push({
-      light: url,
-      dark: url,
+      light: image,
+      dark: image,
       alt: t(page.alt),
       marks: [],
-      /* 台账那条 `path` 是成品图（`.rendered.webp`）：框已经在像素里（或本来就没有），不叠画 */
+      /* 台账那条 `path` 是成品图：框已经在像素里，不叠画 */
       rendered: true,
     })
   }

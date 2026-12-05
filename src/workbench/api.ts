@@ -3709,6 +3709,14 @@ export const wb = {
    */
   txnUndo: (scope?: string[]) => invoke<UndoOutcome>('wb_txn_undo', { scope: scope ?? null }),
   txnRedo: (scope?: string[]) => invoke<UndoOutcome>('wb_txn_redo', { scope: scope ?? null }),
+  /**
+   * **只退一行**（「改了什么」表格里那颗行内撤销）。
+   *
+   * 传的是那一行的 `level` / `owner` / `key`（`DiffLine` 上现成的三个字段）——
+   * 后端按这一格找到旧值写回去，同笔里别的格子一个都不动、也不按撤销栈顺序。
+   */
+  revertField: (level: string | null, owner: string, key: string) =>
+    invoke<UndoOutcome>('wb_revert_field', { level, owner, key }),
 
   preflight: () => invoke<IssueReport>('wb_preflight'),
   /**

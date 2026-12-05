@@ -34,6 +34,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::error::AppError;
 use crate::ipc::traced;
+use crate::workbench::app::Ctx;
 use crate::workbench::domain::wording::{AssetIdentity, BuildState};
 use crate::workbench::domain::Visibility;
 use crate::workbench::load_session_presets;
@@ -1673,12 +1674,45 @@ pub fn wb_set_asset_variant(asset_id: String, rel: String) -> Result<AssetList, 
         with_struct_ctx(
             "variant",
             |_| vec!["assets.toml".to_owned()],
-            |ctx| {
-                ctx.presets.switch_asset_variant(&asset_id, &rel)?;
-                list_now(ctx)
-            },
+            |ctx| set_asset_variant_in(ctx, &asset_id, &rel),
         )
     })
+}
+
+/// [`wb_set_asset_variant`] 的命令体（抽出来便于测试跑同一条账）。
+pub(super) fn set_asset_variant_in(
+    ctx: &mut Ctx,
+    asset_id: &str,
+    rel: &str,
+) -> Result<AssetList, AppError> {
+    /* ★ 改之前那一格先抄下来：`switch_variant` 是就地改，改完就拿不到旧值了。
+    结构编辑也要进字段账 —— 否则「改了什么」里这一份永远是 0 处
+    （2026-12-05 作者：「这个改了什么没显示啊」）。 */
+    let before = ctx
+        .presets
+        .assets
+        .get(asset_id)
+        .map(|a| a.path.trim().to_owned())
+        .unwrap_or_default();
+    ctx.presets.switch_asset_variant(asset_id, rel)?;
+    let after = ctx
+        .presets
+        .assets
+        .get(asset_id)
+        .map(|a| a.path.trim().to_owned())
+        .unwrap_or_default();
+    if before != after {
+        /* **一次切换只记一格**（作者口径：页头那个数 +1 就够）——
+        `variants` 那半截在「代码对比」里看得到，不必占两行 */
+        ctx.pending_fields = vec![super::one_field(
+            asset_id.to_owned(),
+            "path",
+            "当前选用".to_owned(),
+            Some(before).filter(|s| !s.is_empty()),
+            Some(after),
+        )];
+    }
+    list_now(ctx)
 }
 
 /// 删一条资产。**反查守卫在数据层**：有人引用（机型 image/icon、套餐 assetRefs）

@@ -1796,6 +1796,10 @@ export const zhTW: Record<StringKey, string> = {
   'guide.zoomClose': '收起放大圖',
   'guide.ok': '知道了',
   'guide.zoomAria': '放大檢視：{alt}',
+  'guide.asset.loading': '正在取圖',
+  'guide.asset.failed': '圖沒取到',
+  'guide.asset.stale': '顯示上一張',
+  'guide.asset.retry': '重試',
   'guide.card.lead': '參數已修改，重新切片後生效',
   'guide.card.leadTitle':
     '切片結果的有效性 = PartPlate::m_slice_result_valid（切片器進程記憶體裡的狀態，不在盤上）',

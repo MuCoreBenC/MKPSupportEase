@@ -343,6 +343,9 @@ export const bridgeApi: MkpApi = {
 
   /* ——— 新数据世界（第一圈）：运行时 catalog + 下载管道，走真 command ——— */
   getRuntimeCatalog: () => call('getRuntimeCatalog', 'get_runtime_catalog'),
+  getAssetState: (assetId) => call('getAssetState', 'get_asset_state', { assetId }),
+  loadGuideAsset: (assetId, onTick) =>
+    call('loadGuideAsset', 'load_guide_asset', withTick({ assetId }, onTick)),
   getDownloadedFiles: () => call('getDownloadedFiles', 'get_downloaded_files'),
   getStaleFiles: () => call('getStaleFiles', 'get_stale_files'),
   /* 第 6 层：盘上这几份认得出是哪一版吗（旧版本 / 查不出它是哪一版）—— 只列有事的 */

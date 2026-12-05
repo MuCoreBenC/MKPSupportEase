@@ -45,9 +45,11 @@
  * 交互定式（FLIP + WAAPI / wheel 三分流 / Esc 先收这层）全住在那边，别在这再写一份。
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode, Ref } from 'react'
 
+import { api } from '../../api'
+import type { GuideImageSource } from '../assets/guideAsset'
 import { useT } from '../../i18n'
 import { useIsDark } from '../state/appState'
 import { Btn } from '../ui/Controls'
@@ -94,10 +96,10 @@ function markVars(style: GuideMarkStyle | undefined): CSSProperties {
 
 /** 一处图片引导的图（浅 / 深两张同裁切）＋ 标注 */
 export interface GuideFigureSpec {
-  /** 浅色模式那张 */
-  light: string
+  /** 浅色模式那张（字符串 = 随包直链；对象 = 云端按 SHA 缓存） */
+  light: GuideImageSource
   /** 深色模式那张（**与浅色那张同尺寸同裁切**，否则标注会飘） */
-  dark: string
+  dark: GuideImageSource
   /** 这张图在说什么（无障碍那句，也是图没加载出来时能读到的） */
   alt: string
   marks: GuideMark[]
@@ -119,6 +121,80 @@ export interface GuideStep {
   note?: string
 }
 
+type GuidePhase = 'loading' | 'ready' | 'failed' | 'stale'
+
+interface GuideDisplay {
+  phase: GuidePhase
+  /** 当前真正画出来的图（成品 / 旧缓存）。`null` 时只铺 LQIP。 */
+  src: string | null
+  lqip: string | null
+}
+
+function sourceKeyOf(source: GuideImageSource): string {
+  return typeof source === 'string'
+    ? `url:${source}`
+    : `cloud:${source.assetId}:${source.sha256}`
+}
+
+function initialDisplay(source: GuideImageSource): GuideDisplay {
+  return typeof source === 'string'
+    ? { phase: 'ready', src: source, lqip: null }
+    : { phase: 'loading', src: null, lqip: source.lqip }
+}
+
+/** 云端图的状态机：查缓存 → 取图 → 成功淡入 / 失败留旧图或红色占位。 */
+function useGuideImage(source: GuideImageSource) {
+  const [attempt, setAttempt] = useState(0)
+  const [display, setDisplay] = useState<GuideDisplay>(() => initialDisplay(source))
+  const key = sourceKeyOf(source)
+  const sourceRef = useRef(source)
+  sourceRef.current = source
+
+  useEffect(() => {
+    let alive = true
+    const current = sourceRef.current
+    setDisplay(initialDisplay(current))
+    if (typeof current === 'string') return () => { alive = false }
+
+    const id = current.assetId
+    const lqip = current.lqip
+    void api
+      .loadGuideAsset(id)
+      .then((state) => {
+        if (!alive) return
+        if (state.dataUrl !== null) {
+          setDisplay({ phase: 'ready', src: state.dataUrl, lqip: state.lqip ?? lqip })
+        } else if (state.staleDataUrl !== null) {
+          setDisplay({ phase: 'stale', src: state.staleDataUrl, lqip: state.lqip ?? lqip })
+        } else {
+          setDisplay({ phase: 'failed', src: state.bundledUrl, lqip: state.lqip ?? lqip })
+        }
+      })
+      .catch(() => {
+        if (!alive) return
+        void api
+          .getAssetState(id)
+          .then((state) => {
+            if (!alive) return
+            if (state.staleDataUrl !== null) {
+              setDisplay({ phase: 'stale', src: state.staleDataUrl, lqip: state.lqip ?? lqip })
+            } else {
+              setDisplay({ phase: 'failed', src: null, lqip: state.lqip ?? lqip })
+            }
+          })
+          .catch(() => {
+            if (alive) setDisplay({ phase: 'failed', src: null, lqip })
+          })
+      })
+    return () => {
+      alive = false
+    }
+  }, [key, attempt])
+
+  const retry = useCallback(() => setAttempt((n) => n + 1), [])
+  return { display, retry }
+}
+
 /**
  * 图 + 框。**只画图与标注**，文案由下面的模态框摆 —— 图也可以单独用在别处。
  *
@@ -126,9 +202,7 @@ export interface GuideStep {
  * 同一个组件、同一份标注，只是换了两条边界的最大值 —— 大图上的框与小图上的框
  * 是同一套百分比画出来的，所以对得上。
  *
- * `onBroken`：**字节取不到**（地址在、404；云端失效那种）时报给上层。
- * 上层据此把这一处当成"没有图"——**整块不画**，而不是留一个裂图框（作者 2026-10-16：
- * 「如果云端失效的时候，这个图片显示不出来是怎么样子的……要不然就留空吧」）。
+ * 云端图取不到时**不白屏、不留裂图**：铺 LQIP，摆一句短状态；有旧图继续显示旧图并给重试。
  */
 export function GuideFigure({
   figure,
@@ -140,25 +214,57 @@ export function GuideFigure({
   big?: boolean
   /** 放大那一层拿它做 FLIP（量"原来在哪 / 现在在哪"）—— 别处不用给 */
   innerRef?: Ref<HTMLDivElement>
-  /** 图取不到时喊一声（不重试、不写 console —— 失败就是失败，留空） */
+  /** 图真的画不出来时知会一声；状态仍留在图块里，不再整块隐藏 */
   onBroken?: () => void
 }) {
   const isDark = useIsDark()
+  const tr = useT()
+  const source = isDark ? figure.dark : figure.light
+  const { display, retry } = useGuideImage(source)
+  const warning = display.phase === 'failed' || display.phase === 'stale'
+
   return (
-    <div className={s.frame} ref={innerRef}>
-      <img
-        className={big ? `${s.shot} ${s.zoomShot}` : s.shot}
-        src={isDark ? figure.dark : figure.light}
-        alt={figure.alt}
-        onError={onBroken}
-        /* ★ 禁掉原生拖图（2026-10-17）：放大层里按住一拖，WebKit 起的是"拖走这张图"，
-           pointer 序列当场断掉 ⇒ 平移就废了（与工作台标注台同一条病） */
-        draggable={false}
-      />
+    <div
+      className={`${s.frame} ${display.phase === 'failed' ? s.frameFailed : ''}`}
+      ref={innerRef}
+      data-phase={display.phase}
+    >
+      {display.lqip !== null && (
+        <img
+          className={`${s.lqip} ${display.phase === 'ready' ? s.lqipGone : ''}`}
+          src={display.lqip}
+          alt=""
+          aria-hidden
+          draggable={false}
+        />
+      )}
+      {display.src !== null && (
+        <img
+          className={`${big ? `${s.shot} ${s.zoomShot}` : s.shot} ${s.shotIn}`}
+          src={display.src}
+          alt={figure.alt}
+          onError={onBroken}
+          /* ★ 禁掉原生拖图：放大层里按住一拖会断掉 pointer 序列 */
+          draggable={false}
+        />
+      )}
+      {display.src === null && <div className={s.placeholder} aria-hidden />}
+      {display.phase !== 'ready' && (
+        <span className={`${s.stateTag} ${warning ? s.stateWarn : ''}`}>
+          {display.phase === 'loading'
+            ? tr('guide.asset.loading')
+            : display.phase === 'stale'
+              ? tr('guide.asset.stale')
+              : tr('guide.asset.failed')}
+          {warning && (
+            <button type="button" className={s.retry} onClick={retry}>
+              {tr('guide.asset.retry')}
+            </button>
+          )}
+        </span>
+      )}
       {/*
-       * ★ **成品图不再叠画框**（2026-10-16 方案 A）：`figure.rendered` 为真时，
-       * 框早就烧进像素里了 —— 再画一层就是双份（百分比取整还会差一点点，像重影）。
-       * 原图（没重渲过的成员资产）时照旧按 `marks` 现画。
+       * ★ **成品图不再叠画框**：`figure.rendered` 为真时框早烧进像素，再画一层就是重影。
        */}
       {!figure.rendered &&
         figure.marks.map((m) => (
@@ -170,7 +276,6 @@ export function GuideFigure({
               top: `${m.at.top}%`,
               width: `${m.at.width}%`,
               height: `${m.at.height}%`,
-              /* 样式随标注走（每条可以不一样）；不写 = CSS 里的缺省值 */
               ...markVars(m.style),
             }}
           >
@@ -217,22 +322,8 @@ export default function GuideImageModal({
   const fromRef = useRef<DOMRect | null>(null)
   const figBtnRef = useRef<HTMLButtonElement>(null)
 
-  /**
-   * **图取不到**（台账里查不到那条资产 ⇒ `figure === null`；地址在、字节 404 ⇒ 这里）。
-   * 两条路落到同一处：**整块图不画**，右列文字自己占满整幅宽
-   * （作者 2026-10-16：「要不然就留空吧，不要让它显示」——不留裂图、不留灰块、不写一个字）。
-   */
-  const [imgBroken, setImgBroken] = useState(false)
-  /* 换一处引导 / 切深浅（换了一张 URL）都要复位 —— 否则上一张坏了会把这一张也藏起来 */
-  useEffect(() => {
-    setImgBroken(false)
-  }, [figure?.light, figure?.dark, open])
-  /* 放大那一层里才坏掉的话，也把它收掉（回到"无图"那一态，文字照常） */
-  useEffect(() => {
-    if (imgBroken) setZoom(false)
-  }, [imgBroken])
-
-  const usable = figure !== null && !imgBroken ? figure : null
+  /* 台账里根本没有这条资产时 `figure === null`，那一处只剩文字；有资产就把状态留在图块里 */
+  const usable = figure
 
   /* 模态框一关，放大那一层也跟着收（不然下次打开还是放大的） */
   useEffect(() => {
@@ -253,7 +344,7 @@ export default function GuideImageModal({
             onGone={() => setZoom(false)}
             label={tr('guide.zoomClose')}
           >
-            <GuideFigure figure={usable} big onBroken={() => setImgBroken(true)} />
+            <GuideFigure figure={usable} big />
           </ZoomLayer>
         ) : undefined
       }
@@ -284,7 +375,7 @@ export default function GuideImageModal({
             }}
             aria-label={tr('guide.zoomAria', { alt: usable.alt })}
           >
-            <GuideFigure figure={usable} onBroken={() => setImgBroken(true)} />
+            <GuideFigure figure={usable} />
           </button>
         )}
         <div className={s.side}>

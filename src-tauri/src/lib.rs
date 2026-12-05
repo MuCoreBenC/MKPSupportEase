@@ -632,6 +632,8 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::presets::remove_slicer_copies,
         // 新数据世界（第一圈）：运行时 catalog，读 `<appDataDir>/catalog.json`
         ipc::catalog::get_runtime_catalog,
+        ipc::assets::get_asset_state,
+        ipc::assets::load_guide_asset,
         ipc::catalog::get_downloaded_files,
         ipc::catalog::download_runtime_file,
         ipc::catalog::download_runtime_files,
@@ -861,6 +863,8 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::presets::remove_slicer_copies,
         // 新数据世界（第一圈）：与上面那份清单保持一字不差
         ipc::catalog::get_runtime_catalog,
+        ipc::assets::get_asset_state,
+        ipc::assets::load_guide_asset,
         ipc::catalog::get_downloaded_files,
         ipc::catalog::download_runtime_file,
         ipc::catalog::download_runtime_files,
@@ -1093,6 +1097,8 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         app::wb_close_now,
         app::wb_txn_undo,
         app::wb_txn_redo,
+        // 「改了什么」里每行右侧那颗：只退这一格，不弹栈
+        app::wb_revert_field,
         // 生成 / 校验 / 恢复 / 发布。**恢复走 wb_revert_preview 只算不写** ——
         // 算出来的 patch 交给 wb_apply_draft，于是恢复也是一条撤销、也进同一份差异清单
         app::build::wb_preflight,

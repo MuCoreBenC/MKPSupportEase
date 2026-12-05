@@ -30,6 +30,8 @@ pub mod app_state;
 use postprocess::diag::messages;
 /// **应用事务**：已存在的本地资源 → 当前使用（校验不过不落指针）
 pub mod apply;
+/// 引导图的哈希缓存（不进预设下载体系，只读成品图字节）。
+pub mod asset_cache;
 /// **备份与恢复**（2026-10-17）：一个 zip = 这台机器的全部家当（设置 / catalog /
 /// toml / 修改历史 / 基准 / 执行归档）；**恢复 = 全量覆盖**（理由见模块头）
 pub mod backup;
@@ -375,37 +377,41 @@ mod tests {
         );
     }
 
-    /// **随包那份只兜底**（2026-10-16，作者「编译进去的，就只当兜底」）——
-    /// 界面读的那份 = ② + ② 里缺的 `bundled` 条目。
+    /// **随包那份只兜底**（2026-12-05 起只兜 `bundled`）——
+    /// 界面读的那份 = ② + ② 里缺的 `bundled` 条目；云端引导图不在这一档里。
     ///
-    /// 摆一次事故现场：盘上那份目录是"加引导图之前"的（`assets` 空），
-    /// 界面仍要能从**随包那份**里找到那两张引导图（作者：「诶图片不见了」就是这儿丢的）；
-    /// 而要按需下载的条目一件都不许兜上来（补了就是个下不到的条目）。
+    /// 事故现场还是那一个：② 是加图之前的旧版（`assets` 空）。**整机图**字节随包走，
+    /// 能从随包那份兜上来；**引导图**字节在云端，补一条没有 `files[]` / SHA 的登记
+    /// 只会让界面拿到一张永远下不到的图 —— 所以一条都不许补。
     #[test]
-    fn ui_catalog_backfills_bundled_assets_that_the_released_one_lacks() {
+    fn ui_catalog_backfills_only_bundled_assets_that_the_released_one_lacks() {
         use crate::fsx::atomic::atomic_write;
         use crate::presetdata::assets::Delivery;
         use crate::presetdata::AssetKind;
 
         let d = tempfile::tempdir().unwrap();
-        let released = r#"{ "catalogSchema": 1, "revision": "加引导图之前那一版", "machines": [], "files": [], "assets": [] }"#;
+        let released = r#"{ "catalogSchema": 1, "revision": "加图之前那一版", "machines": [], "files": [], "assets": [] }"#;
         atomic_write(&paths::catalog_file(d.path()), released.as_bytes()).unwrap();
 
         let ui = catalog_for_ui(d.path()).expect("盘上那份读得出来");
 
-        let guides: Vec<&str> = ui
+        let images: Vec<&str> = ui
             .assets
             .iter()
-            .filter(|a| a.kind == AssetKind::Guide)
+            .filter(|a| a.kind == AssetKind::Image)
             .map(|a| a.id.as_str())
             .collect();
         assert!(
-            guides.contains(&"guide-open-with-light") && guides.contains(&"guide-open-with-dark"),
-            "两张引导图都得从随包那份兜上来，读到的是 {guides:?}"
+            images.contains(&"a1-image"),
+            "随包整机图要从随包那份兜上来，读到的是 {images:?}"
         );
         assert!(
             ui.assets.iter().all(|a| a.delivery == Delivery::Bundled),
             "只有随包条目能被兜上来 —— 下载面的一条都不许进"
+        );
+        assert!(
+            !ui.assets.iter().any(|a| a.kind == AssetKind::Guide),
+            "引导图走云端：旧目录里没有，就让它缺图，不许凭空补一条"
         );
         assert!(
             ui.files.is_empty(),

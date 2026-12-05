@@ -388,11 +388,10 @@ profile = 'process'
 # 而引导图是**产品资产**：会加、会换、会变大，得在工作台的资产库里看得见、选得着、
 # 能对照落点 —— 那就只有一条路：住资产根 + 进台账（客户端按 **id** 取，不认识文件名）。
 #
-# ★ `delivery = 'bundled'`（今天）：图不大，先随包 —— 客户端那条 `/assets/<path>` 现在
-#   就能取到（**dev 与打包后都取得到**，见 `tools/assets/plugin.mjs` 头注）。
-#   作者定的方向是**按需下载**：那时候把这一行删掉（不写 `delivery` = 进交付集合 = 按需），
-#   再给客户端补一条"读下载区图片"的口子（今天没有：下载区的东西只有文本走 IPC）。
-#   ★ 换图不用改 TS：台账 `path` 不变、字节变 ⇒ 同步器按 SHA 覆盖 ✓。
+# ★ 这一档现在走**云端交付**（不写 `delivery` = 进交付集合 = 按需下载）：成品图随目录
+#   登记 SHA 下发，客户端按资产 id 查表、按 SHA 缓存。源台账仍只写 id / name / path，
+#   不手写 SHA —— SHA 由生成时按真字节算。
+#   ★ 换图不用改 TS：台账 `path` 不变、字节变 ⇒ 目录 SHA 变，客户端重新取图 ✓。
 #
 # ★ 两张**必须同尺寸同裁切** —— 标注（百分比坐标）只写一份，两张共用。
 #
@@ -407,14 +406,12 @@ id = 'guide-open-with-light'
 type = 'guide'
 name = '打开方式引导 · 浅色'
 path = 'guides/open-with-light.rendered.webp'
-delivery = 'bundled'
 
 [[assets]]
 id = 'guide-open-with-dark'
 type = 'guide'
 name = '打开方式引导 · 深色'
 path = 'guides/open-with-dark.rendered.webp'
-delivery = 'bundled'
 
 # ---- Bambu Studio 后处理教程（2026-11-30，mac 截图；Windows 待补） ----
 #
@@ -422,36 +419,33 @@ delivery = 'bundled'
 # **一张一页、各自一份标注** —— 它们不是浅 / 深一对，所以**不进组**（每页各拖各的框）。
 # 四页按教程的走法排：高级开关 / 后处理脚本框 / 设置菜单 / 开发者模式。
 #
-# `path` 指成品图（`.rendered.webp`），原图在 `guides/source/<同名>.png` —— 与上面那对
-# 同一条规矩：标注台读原图、保存时把框烧进成品图。
+# `path` 指成品图（`.rendered.webp` / `.compressed.webp`），原图在 `guides/source/` ——
+# 与上面那对同一条规矩：标注台读原图、保存时把框烧进成品图。
 
 [[assets]]
 id = 'guide-bambu-advanced'
 type = 'guide'
 name = '打开高级模式'
-path = 'guides/bambu-advanced.rendered.webp'
-delivery = 'bundled'
+path = 'guides/bambu-advanced.compressed.webp'
 
 [[assets]]
 id = 'guide-bambu-script'
 type = 'guide'
 name = '后处理脚本框'
 path = 'guides/bambu-script-box.rendered.webp'
-delivery = 'bundled'
 
 [[assets]]
 id = 'guide-bambu-devmode'
 type = 'guide'
 name = '打开开发者模式'
 path = 'guides/bambu-devmode.rendered.webp'
-delivery = 'bundled'
 
 [[assets]]
 id = 'guide-bambu-menu'
 type = 'guide'
 name = '设置菜单'
-path = 'guides/bambu-menu.rendered.webp'
-delivery = 'bundled'
+path = 'guides/bambu-menu.rendered.frame.webp'
+variants = ['guides/bambu-menu.rendered.webp']
 
 # ==================== 分组（`[[groups]]` · 2026-10-16） ====================
 #

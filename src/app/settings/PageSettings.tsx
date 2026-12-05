@@ -2300,7 +2300,12 @@ export default function PageSettings({
         open={guide !== null}
         title={tr('settings.guide.title')}
         status={guide ?? ''}
-        figure={openWithGuideFigure(catalog.assets, catalog.groups)}
+        figure={openWithGuideFigure(
+          catalog.assets,
+          catalog.catalogFiles,
+          catalog.assetLqip,
+          catalog.groups,
+        )}
         statusExtra={
           guideAskGrant ? (
             <p className={s.guideGrant}>
