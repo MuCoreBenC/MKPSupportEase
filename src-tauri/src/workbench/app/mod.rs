@@ -505,13 +505,16 @@ fn settle_shadow(workbench_root: &Path, real_root: &Path) -> Result<bool, AppErr
     } else {
         /* ★ **草稿不跨重启**（2026-11-02 作者裁定）。
         以前这里把工作区原样留着、界面按「一条未保存改动」呈现，靠 `Txn::recovered()`
-        撑住那条合成 op。新口径是：**关掉工作台 = 草稿没了**，下次打开以磁盘为准。
-        判定照旧跑（认得清"上次有草稿 / 有冲突"），只是动作从"留着"改成"以真源为准"。
+        撑住那条合成 op。现在的口径是：**草稿只活在这一趟**，下次打开以磁盘为准。
+
+        正常关窗与 Cmd+Q 走的是 [`super::guard_close`]：有改动先问「保存 / 放弃 / 取消」，
+        所以"悄无声息地丢"只发生在**崩溃、强杀、关机**这些拦不住的场合 —— 也就是这里
+        遇到的那一份。判定照旧跑（认得清"上次有草稿 / 有冲突"），动作仍是以真源为准。
         */
         tracing::warn!(
             drafts = ?verdict.drafts,
             conflicts = ?verdict.conflicts,
-            "上次会话有未保存的改动 —— 按新口径丢弃，以磁盘那一份为准"
+            "上次会话没走正常关闭，留下未保存的改动 —— 以磁盘那一份为准"
         );
         txn::mirror(real_root, &shadow_root)?;
         txn::mirror(real_root, &base_root)?;
@@ -1400,6 +1403,30 @@ pub(super) fn flush_now() {
     if let Some(ctx) = guard.as_mut() {
         ctx.flush();
     }
+}
+
+/// **关窗确认之后真正退出去**（前端问完 保存 / 放弃 之后调这一条）。
+///
+/// 与 [`super::close_confirmed`] 是同一条：先立"已确认"的牌子再 `app.exit` ——
+/// `app.exit(0)` 会再发一次 `ExitRequested`，凭那块牌子放行，不会再弹一遍。
+#[tauri::command]
+pub fn wb_close_now(app: tauri::AppHandle) {
+    super::close_confirmed(&app);
+}
+
+/// 会话里**还有没有没保存的改动** —— 关窗 / 退出前问那一句的判据。
+///
+/// 判据就一条，与页头那颗「查看改动 · N 处」同源（[`Ctx::txn_state`]）：历史里还有字段 /
+/// 草稿里挂着没落的格 / 结构编辑有字节差 —— 任一非空就算脏。
+///
+/// ★ **不许在持有 `session()` 锁时调它**（它会自己拿锁）。关窗那条路是
+/// `flush_now()` 之后再单独问一次，别嵌套。
+/// ★ 会话还没开（dev 首编译、前端还没起来）⇒ 算不脏：那种时候窗口必须关得掉。
+pub(super) fn session_dirty() -> bool {
+    let Ok(guard) = session().lock() else {
+        return false;
+    };
+    guard.as_ref().is_some_and(|ctx| ctx.txn_state().dirty)
 }
 
 /// 丢掉会话，下一次调用会重读。**先落盘** —— 否则重读会把未保存的改动吃掉
@@ -4763,6 +4790,64 @@ mod tests {
             "保存才落真仓库"
         );
         assert_eq!(ctx.txn.dirty_count(), 0, "保存之后事务清零");
+        drop(fx_dir);
+    }
+
+    /// **点「用」之后必须真的"脏"**（2026-12-05 那个病）。
+    ///
+    /// 变体切换只改内存里的资产条目时，落盘序列化出来还是旧字节 ⇒
+    /// `atomic_write` 判"内容没变"跳过、`record_struct` 判"前后一样"不入栈 ⇒
+    /// 页头永远不亮、保存也没东西可存，重启就回滚。这条钉整条链：
+    /// 影子变了 + 真仓库没动 + `txn_state().dirty` 为真 + 保存后真仓库跟着变。
+    #[test]
+    fn switching_a_variant_marks_the_session_dirty_and_saves() {
+        let (fx_dir, presets) = Fixture::load().into_parts();
+        let real = presets.root().to_path_buf();
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().join("workbench"));
+        let mut ctx = Ctx::open_at(store, real.clone()).unwrap();
+
+        let rel = "assets.toml";
+        let real_before = std::fs::read(real.join(rel)).unwrap();
+
+        run_struct(
+            &mut ctx,
+            "切换同族",
+            "variant",
+            |_| vec![rel.to_owned()],
+            |ctx| {
+                ctx.presets
+                    .switch_asset_variant("a1-image", "printers/a1.rendered.webp")
+            },
+        )
+        .expect("切变体");
+
+        assert!(
+            ctx.txn_state().dirty,
+            "切完必须算「有改动没保存」—— 否则页头那颗入口永远不亮"
+        );
+        assert_eq!(
+            std::fs::read(real.join(rel)).unwrap(),
+            real_before,
+            "未保存前真仓库一个字节都不许动"
+        );
+        let shadow = std::fs::read_to_string(ctx.shadow_root.join(rel)).unwrap();
+        assert!(
+            shadow.contains("path = 'printers/a1.rendered.webp'"),
+            "影子里要能看到新选的那张，实测：{shadow}"
+        );
+        assert!(
+            shadow.contains("variants = ['printers/a1.webp']"),
+            "原来那张要进留档，实测：{shadow}"
+        );
+
+        save_in(&mut ctx).expect("保存");
+        let saved = std::fs::read_to_string(real.join(rel)).unwrap();
+        assert!(
+            saved.contains("path = 'printers/a1.rendered.webp'"),
+            "保存之后真仓库要跟着变，实测：{saved}"
+        );
+        assert_eq!(ctx.txn_state().dirty_count, 0, "保存之后事务清零");
         drop(fx_dir);
     }
 

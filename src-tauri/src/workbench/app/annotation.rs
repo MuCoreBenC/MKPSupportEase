@@ -144,6 +144,13 @@ pub struct AnnoView {
     /// 判据（唯一一处，见 [`source_image_rel_of`]）：原图在**同层 `source/` 子目录**里、
     /// 同名同后缀；找不到就回落台账那条（老数据没挪过 source/ 时仍能标）。
     pub source_image: String,
+    /// **客户视角该看的那张**（相对资产根）—— 这份标注烧出来的成品落点
+    /// （`guides/source/x.png` ⇒ `guides/x.rendered.webp`，唯一实现
+    /// [`super::render::rendered_rel_of`]）。
+    ///
+    /// 与台账那条 `path` **不是一回事**：台账可能指着原图（同族里切到了原图），
+    /// 那一条客户端拿到的就是**没有框**的原图。客户视角要说的是"保存会写出什么"。
+    pub rendered_image: String,
 }
 
 /// 标注台该显示的那张**原图**（相对资产根）。
@@ -314,8 +321,10 @@ pub fn wb_anno_read(asset_id: String) -> Result<AnnoView, AppError> {
             );
 
             if !file.exists() {
+                let source_image = source_image_rel_of(&asset.path, None);
                 return Ok(AnnoView {
-                    source_image: source_image_rel_of(&asset.path, None),
+                    rendered_image: super::render::rendered_rel_of(&source_image),
+                    source_image,
                     doc: None,
                     path: rel,
                 });
@@ -326,8 +335,10 @@ pub fn wb_anno_read(asset_id: String) -> Result<AnnoView, AppError> {
             let doc: AnnoDoc = serde_json::from_slice(&bytes).map_err(|e| {
                 AppError::corrupted(format!("源稿 {rel} 读不出来")).with_detail(e.to_string())
             })?;
+            let source_image = source_image_rel_of(&asset.path, Some(&doc));
             Ok(AnnoView {
-                source_image: source_image_rel_of(&asset.path, Some(&doc)),
+                rendered_image: super::render::rendered_rel_of(&source_image),
+                source_image,
                 doc: Some(doc),
                 path: rel,
             })
@@ -558,8 +569,10 @@ pub fn wb_anno_write(
                 eprintln!("[anno] 这一侧没有资产载荷根，跳过渲成品图");
             }
 
+            let source_image = source_image_rel_of(&asset.path, Some(&doc));
             Ok(AnnoView {
-                source_image: source_image_rel_of(&asset.path, Some(&doc)),
+                rendered_image: super::render::rendered_rel_of(&source_image),
+                source_image,
                 doc: Some(doc),
                 path: rel,
             })

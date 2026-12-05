@@ -37,6 +37,12 @@
   background: var(--surface-solid);
   text-align: left;
   cursor: pointer;
+  /*
+   * 视口外的卡片**不参与排版与绘制**（与参数台 `.pRow` 同一条，理由与量过的数见
+   * `c14.module.css` 那条）。44 张卡的网格，拖窗口 / 拖分隔条时只有眼前这几张要重排。
+   */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 170px;
 }
 
 .card:hover {

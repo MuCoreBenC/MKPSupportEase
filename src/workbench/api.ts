@@ -2580,6 +2580,48 @@ export interface FrameMeasure {
   basis: 'alpha' | 'color'
 }
 
+/** `assets::CompressOptions` —— 预览与落盘共用同一套 */
+export interface CompressOptions {
+  /** `png` / `webp`（有损）/ `webp-lossless` / `jpg` */
+  format: string
+  /** `keep` 不动尺寸 · `scale` 按长边 · `exact` 指定宽高 */
+  mode: string
+  maxSide: number | null
+  width: number | null
+  height: number | null
+  lockRatio: boolean
+  /** 有损编码的质量 1~100（jpg / 有损 webp）；无损格式传 null */
+  quality: number | null
+  /** **目标最大体积（KB）**；null = 不限 */
+  targetKb: number | null
+  /** **压到源文件的百分之几**（1~100）；与 `targetKb` 同时给时取更严的那个 */
+  targetPercent: number | null
+}
+
+/** `assets::CompressPreview` —— 预览那张图 + 它压完的真实像素与体积 */
+export interface CompressPreview {
+  /** base64（前端拼 `data:` 用） */
+  data: string
+  width: number
+  height: number
+  bytes: number
+}
+
+/** `assets::FamilyEntry` —— 同族里的一张（带尺寸 / 体积 / 格式 / 时间） */
+export interface FamilyEntry {
+  rel: string
+  url: string
+  /** `原图` / `当前` / `派生` */
+  tag: string
+  width: number
+  height: number
+  bytes: number
+  /** `png` / `webp` / `jpg` / `gif` */
+  format: string
+  /** 落盘时间（Unix 毫秒） */
+  modified: number
+}
+
 /** `assets::AssetView` —— 资产域①层的一条定义（`presets/assets.toml`） */
 export interface AssetView {
   id: string
@@ -2767,6 +2809,9 @@ export interface AnnoView {
   /** **标注台该显示的那张图**（相对资产根）= **原图**，不是台账那条成品图。
    *  台账 `path` 指成品 `.rendered.webp`（框已烧进像素），在它上面再画框就是"框上叠框" */
   sourceImage: string
+  /** **客户视角该看的那张**（相对资产根）—— 这份标注烧出来的成品落点。
+   *  与台账那条不是一回事：台账可能指着原图，那条客户端拿到的是没框的原图 */
+  renderedImage: string
 }
 
 /** `annotation::RenderedShot` —— 「生成预览」烘出来的一张（**没落盘**，只回字节） */
@@ -3164,8 +3209,23 @@ export interface BaselineDiffEntry {
   baselineSha: string | null
 }
 
+/**
+ * 关窗 / 退出时的确认请求（后端 `workbench::CLOSE_REQUEST_EVENT`，同一串）。
+ *
+ * 有没保存的改动时，红叉与 Cmd+Q 都会被后端拦下并发这一条 —— 前端弹一次
+ * 「还有 N 处没保存」，问完再走 [`wb.closeNow`]。
+ */
+export const WB_CLOSE_EVENT = 'wb://close-requested'
+
 export const wb = {
   open: () => invoke<void>('wb_open'),
+  /**
+   * 「关窗那件事问完了」——保存或放弃之后由它收尾。
+   *
+   * 必须先立牌再退：`app.exit(0)` 会再触发一次 `ExitRequested`，后端凭这块牌子放行，
+   * 不会再问一遍。
+   */
+  closeNow: () => invoke<void>('wb_close_now'),
   boot: () => invoke<Boot>('wb_boot'),
   /**
    * 盘上的 `presets/` 跟这个会话手里那一份对不上了吗（外部改过 / 别处写过）。
@@ -3368,6 +3428,21 @@ export const wb = {
    */
   framePreview: (assetId: string, params: FrameParams, maxDim?: number) =>
     invoke<FramePreview>('wb_frame_preview', { assetId, params, maxDim }),
+
+  /** **这一族里有哪几张、各多大**（族员按文件名约定现算，不写台账） */
+  assetFamily: (assetId: string) => invoke<FamilyEntry[]>('wb_asset_family', { assetId }),
+
+  /** **压缩/换格式**：`srcRel` 为空表示用当前那张；`useAfter` 为真才把台账指过去 */
+  assetCompress: (assetId: string, srcRel: string, opts: CompressOptions, useAfter: boolean) =>
+    invoke<AssetList>('wb_asset_compress', { assetId, srcRel, opts, useAfter }),
+
+  /** **不落盘的预览**：只在内存里出图，关掉弹窗丢掉即可 */
+  assetCompressPreview: (assetId: string, srcRel: string, opts: CompressOptions) =>
+    invoke<CompressPreview>('wb_asset_compress_preview', { assetId, srcRel, opts }),
+
+  /** **删一个派生件**（原图与当前那张后端会拒） */
+  variantDelete: (assetId: string, rel: string) =>
+    invoke<AssetList>('wb_asset_variant_delete', { assetId, rel }),
 
   /** **任意字节的预览**（调参台用）：`data` 是 base64 原图字节 */
   framePreviewBytes: (data: string, params: FrameParams, maxDim?: number) =>

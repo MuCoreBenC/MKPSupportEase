@@ -1296,6 +1296,20 @@ impl Presets {
         Ok(())
     }
 
+    /// 把一个新产出的派生件记进同族留档（不改当前选用）。
+    pub fn add_asset_variant(&mut self, id: &str, rel: &str) -> Result<(), AppError> {
+        self.assets.add_variant(id, rel)?;
+        self.assets.write()?;
+        Ok(())
+    }
+
+    /// 从留档里抹掉一项。
+    pub fn drop_asset_variant(&mut self, id: &str, rel: &str) -> Result<(), AppError> {
+        self.assets.remove_variant(id, rel)?;
+        self.assets.write()?;
+        Ok(())
+    }
+
     /// 切换同族里"当前选用"的那张，并落盘台账。
     pub fn switch_asset_variant(&mut self, id: &str, rel: &str) -> Result<(), AppError> {
         self.assets.switch_variant(id, rel)?;

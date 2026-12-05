@@ -79,6 +79,14 @@ interface Props {
   label: string
   /** 宿主上的类名 —— 决定这条线**画在哪**（三条线在三个不同的容器里） */
   className: string
+  /**
+   * 拖动中要不要**实时改宽**（默认要）。
+   *
+   * `false` = 只把分隔条跟着指针挪（一个 `transform`），松手才落宽。卡片网格那种
+   * 「一列几十张图、宽度一变全重排」的页面拖起来就是这个卡 —— 参数台那种行式列表
+   * 实时改宽不贵，仍用 `true`。
+   */
+  live?: boolean
 }
 
 export default function SplitterC14({
@@ -93,6 +101,7 @@ export default function SplitterC14({
   onCommit,
   label,
   className,
+  live = true,
 }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const chipRef = useRef<HTMLSpanElement>(null)
@@ -189,7 +198,9 @@ export default function SplitterC14({
     }
     const rect = hostRef.current?.getBoundingClientRect()
     if (rect) box.current = { top: rect.top, h: rect.height }
-    paint(width)
+    /* 上一次的位移先清掉：`left` 只认已提交的宽度 */
+    if (live) paint(width)
+    else if (hostRef.current) hostRef.current.style.transform = ''
     hostRef.current?.setAttribute('data-on', '1')
     setNum(width)
     placeChip(e.clientY)
@@ -216,7 +227,9 @@ export default function SplitterC14({
       d.armed = true
     }
     d.w = w
-    paint(w)
+    if (live) paint(w)
+    /* 不实时改宽时只挪这条线：一个 transform，不触发任何重排 */
+    else if (hostRef.current) hostRef.current.style.transform = `translateX(${w - width}px)`
     /* 读数牌与「默认」提示直接写 DOM：拖动一帧都不进 React（规矩 3） */
     setNum(w)
     placeChip(e.clientY)
@@ -234,6 +247,8 @@ export default function SplitterC14({
     setDragging(false)
     hostRef.current?.removeAttribute('data-on')
     hostRef.current?.removeAttribute('data-snap')
+    /* 位移归零与落宽在同一拍完成（React 在这条事件里同步刷）—— 中间不会闪回旧宽度 */
+    if (hostRef.current) hostRef.current.style.transform = ''
     /* 落盘只在松手时做一次：拖动中宽度已经写进变量了，这里只是把它变成 state */
     onCommit(d.w)
   }

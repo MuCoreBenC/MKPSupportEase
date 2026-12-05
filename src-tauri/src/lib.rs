@@ -492,8 +492,19 @@ pub fn run(_boot: boot::Runtime) {
 
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("Tauri 启动失败");
+        /*
+         * 用显式回调跑 run 循环（而不是 `.run(ctx)` 的简写）：**macOS 的 Cmd+Q / Dock 退出
+         * 走 `ExitRequested`，它不经过窗口的 `CloseRequested`** —— 不在这儿接一把，
+         * 那条路就把没保存的草稿静默丢了（与关窗那条同一道闸，见 `workbench::guard_close`）。
+         *
+         * 客户端那一档（没有 `workbench` feature）回调是空的：行为与以前逐字一样。
+         */
+        .build(tauri::generate_context!())
+        .expect("Tauri 启动失败")
+        .run(|_app, _event| {
+            #[cfg(feature = "workbench")]
+            workbench::on_run_event(_app, &_event);
+        });
 }
 
 /* ---------- 命令清单 ----------
@@ -1010,6 +1021,10 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         app::assets::wb_frame_measure,
         app::assets::wb_frame_measure_bytes,
         app::assets::wb_frame_apply,
+        app::assets::wb_asset_compress,
+        app::assets::wb_asset_variant_delete,
+        app::assets::wb_asset_family,
+        app::assets::wb_asset_compress_preview,
         app::assets::wb_set_asset_variant,
         app::assets::wb_set_calibration_identity,
         // 「分组」（2026-10-16）：哪几张图共用同一份标注源稿 —— 登记在台账 `[[groups]]`，
@@ -1073,6 +1088,9 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         app::wb_save,
         app::wb_discard,
         app::wb_txn_state,
+        // 「关窗前的最后一步」：前端问完（保存 / 放弃 / 取消）之后由它收尾。
+        // 立牌再退，紧跟着的那次 `ExitRequested` 才不会又问一遍
+        app::wb_close_now,
         app::wb_txn_undo,
         app::wb_txn_redo,
         // 生成 / 校验 / 恢复 / 发布。**恢复走 wb_revert_preview 只算不写** ——

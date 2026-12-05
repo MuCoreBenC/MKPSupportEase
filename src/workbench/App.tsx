@@ -32,6 +32,7 @@ import type { CSSProperties, ReactNode } from 'react'
 
 /* 气泡层：全站唯一一份（客户端 `src/app/App.tsx` 早就挂了，工作台一直漏着） */
 import { TipLayer } from '../components/tooltip'
+import { listen } from '@tauri-apps/api/event'
 import { FieldLayer } from './components/field'
 import PageSkeleton from './components/Skeleton'
 import { modalShortcutGate } from './components/modal'
@@ -42,6 +43,7 @@ import { scopeOf } from './scopeState'
 import { useDensity } from './useDensity'
 import {
   isAppError,
+  WB_CLOSE_EVENT,
   wb,
   type BookView,
   type Boot,
@@ -54,6 +56,7 @@ import {
   type Words,
 } from './api'
 import { toasts } from './c14/toast'
+import ModalC14 from './c14/ModalC14'
 import { OverlayHostCtx } from './c14/overlayHost'
 import type { GotoFocus, PageId } from './c14/types'
 import HistoryModal from './c14/HistoryModal'
@@ -221,6 +224,7 @@ type NavId = NavItem['id']
 const DRAFT_PAGES: ReadonlySet<NavId> = new Set<NavId>([
   'machines',
   'params',
+  'bundles',
   'assets',
   'build',
   /* 默认配置：改的是 `presets/client-defaults.toml`，写入走 `with_struct_ctx`
@@ -392,6 +396,8 @@ export function WorkbenchApp() {
     /* 拖到最窄：容器查询已经把它画成图标列了 —— 不论哪一档，把手都得跟着翻 */
     navW <= NAVW.min + 24
   const [historyOpen, setHistoryOpen] = useState(false)
+  /** 后端把关窗拦下来了，正等着人回答「保存 / 放弃 / 取消」（见 `workbench::guard_close`） */
+  const [closeAsk, setCloseAsk] = useState(false)
 
   /** 模态框遮罩宿主（`.shellBody`）与当前页滚动区（页头按钮靠它对齐 `--sbw`） */
   const [overlayEl, setOverlayEl] = useState<HTMLDivElement | null>(null)
@@ -864,6 +870,32 @@ export function WorkbenchApp() {
     }
   }, [applyTxn, busy, fail, refreshReport])
 
+  /**
+   * 关窗确认的**第二半**：保存 / 放弃之后真的退。
+   *
+   * ★ 还有草稿就不退（保存失败、写盘冲突）：留下来，人还能重试 ——
+   *   "关掉 = 改动没了"是不可逆那一步，不在失败之后替人做决定。
+   * ★ `save` / `discard` 自己管 `busy`，这里别先 setBusy（那会让 `save` 一进门就早退）。
+   */
+  const finishClose = useCallback(
+    async (what: 'save' | 'discard') => {
+      try {
+        if (what === 'save') await save()
+        else await discard()
+        const fresh = await wb.txnState()
+        applyTxn(fresh)
+        setCloseAsk(false)
+        if (fresh.dirty) return
+        /* 退出时这一条 IPC 常常收不到回执（进程先没了）—— 那不是错，别弹错框 */
+        await wb.closeNow().catch(() => undefined)
+      } catch (e) {
+        fail(e)
+        setCloseAsk(false)
+      }
+    },
+    [applyTxn, discard, fail, save],
+  )
+
   /** 跨页定位（C14 语义）：跳过去并落上主选中；那一页重挂一次去读它 */
   const goto = useCallback((view: string, foc?: GotoFocus) => {
     const next = view as NavId
@@ -976,6 +1008,34 @@ export function WorkbenchApp() {
     window.addEventListener('beforeunload', guard)
     return () => window.removeEventListener('beforeunload', guard)
   }, [dirty])
+
+  /*
+   * 关窗 / Cmd+Q 被后端拦下时会发这一条（`workbench::guard_close`）——
+   * 弹一次「还有 N 处没保存」。**N 现取一次**：拦下的那一刻草稿可能刚变过，
+   * 状态栏那个数还是上一轮的。
+   *
+   * 浏览器里没有 Tauri（探针 / 试验场）⇒ `listen` 会拒，静默咽掉即可。
+   */
+  useEffect(() => {
+    let alive = true
+    let off: (() => void) | undefined
+    void listen(WB_CLOSE_EVENT, () => {
+      setCloseAsk(true)
+      void wb
+        .txnState()
+        .then((fresh) => applyTxn(fresh))
+        .catch(() => undefined)
+    })
+      .then((fn) => {
+        if (alive) off = fn
+        else fn()
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+      off?.()
+    }
+  }, [applyTxn])
 
   /* 页头按钮与页面内容的右缘对齐：滚动条占的宽度量一次写进变量，不让页头去猜 */
   useEffect(() => {
@@ -1640,7 +1700,10 @@ export function WorkbenchApp() {
                   title="看每一格从什么值改成什么值。"
                   onClick={() => setHistoryOpen(true)}
                 >
-                  未保存改动（{book?.dirtyCount ?? 0}）
+                  {/* 数的是「改了几格字段」：切同族变体这类结构编辑没有字段可数，
+                      这时别写「（0）」—— 它明明有改动，写 0 只会让人以为没生效 */}
+                  未保存改动
+                  {(book?.dirtyCount ?? 0) > 0 ? `（${book?.dirtyCount ?? 0}）` : ''}
                 </button>
               </span>
               {/*
@@ -1697,6 +1760,53 @@ export function WorkbenchApp() {
               /* 撤销栈顶那一条：字段表那颗「撤销这一笔（N 处）」与 undo 弹的是同一条 */
               topOp={txn?.topOp ?? null}
             />
+
+            {/*
+              关窗 / Cmd+Q 被后端拦下时问这一句（`workbench::guard_close`）。
+              草稿不跨重启 ⇒ 关掉就是真没了，所以三颗按钮都摆出来，默认不替人做决定：
+              取消 = 停在原处；放弃 = 丢掉草稿再退；保存 = 走页头同一条 `save()` 再退。
+            */}
+            <ModalC14
+              open={closeAsk}
+              size="sm"
+              title={`还有 ${Math.max(book?.dirtyCount ?? 0, 1)} 处没保存`}
+              onClose={() => {
+                if (!busy) setCloseAsk(false)
+              }}
+              footer={
+                <>
+                  <span className={s.grow} />
+                  <button
+                    type="button"
+                    className={s.btn}
+                    disabled={busy}
+                    onClick={() => setCloseAsk(false)}
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    className={s.btn}
+                    disabled={busy}
+                    onClick={() => void finishClose('discard')}
+                  >
+                    放弃
+                  </button>
+                  <button
+                    type="button"
+                    className={`${s.btn} ${s.btnPrimary}`}
+                    disabled={busy}
+                    onClick={() => void finishClose('save')}
+                  >
+                    {busy ? '保存中…' : '保存'}
+                  </button>
+                </>
+              }
+            >
+              <p className={s.cardNote} style={{ margin: 0 }}>
+                关掉工作台，这些改动就没了。
+              </p>
+            </ModalC14>
 
             {/* Toast：右下角，压在模态遮罩之上（遮罩开着时「已撤销」这类提示还得看得见） */}
             <div

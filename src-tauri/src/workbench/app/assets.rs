@@ -1065,6 +1065,607 @@ pub fn wb_frame_apply(
     })
 }
 
+/// **压缩/换格式的参数**（前端一份，预览与落盘共用同一套，保证"看到的就是写下去的"）
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CompressOptions {
+    /// `png` / `webp` / `jpg`（gif 不做：截图转 256 色会掉色）
+    pub format: String,
+    /// `keep` 不动尺寸 · `scale` 按长边 · `exact` 指定宽高
+    pub mode: String,
+    /// `scale` 档：长边上限
+    pub max_side: Option<u32>,
+    /// `exact` 档：目标宽高
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    /// `exact` 档：只给了宽或高时，按原图比例补另一个
+    pub lock_ratio: bool,
+    /// 有损编码的质量 1~100（jpg / webp）；无损格式不用
+    pub quality: Option<u8>,
+    /// **目标最大体积（KB）**；`None` = 不限
+    pub target_kb: Option<u32>,
+    /// **压到源文件的百分之几**（1~100）；与 `target_kb` 同时给时取更严的那个
+    pub target_percent: Option<u8>,
+}
+
+impl CompressOptions {
+    /// 落到 (宽, 高)。**`keep` 原样返回** —— "不动尺寸只换格式"就是这一档
+    fn target_size(&self, w: u32, h: u32) -> (u32, u32) {
+        match self.mode.as_str() {
+            "scale" => {
+                let side = self.max_side.unwrap_or(0).clamp(16, 8192);
+                let long = w.max(h);
+                if long == 0 || side == 0 || long <= side {
+                    (w, h)
+                } else {
+                    let k = side as f64 / long as f64;
+                    (
+                        ((w as f64 * k).round() as u32).max(1),
+                        ((h as f64 * k).round() as u32).max(1),
+                    )
+                }
+            }
+            "exact" => {
+                let tw = self.width.unwrap_or(0);
+                let th = self.height.unwrap_or(0);
+                if self.lock_ratio {
+                    /* 只填一边时按原比例补 */
+                    if tw > 0 && th == 0 && w > 0 {
+                        return (
+                            tw,
+                            ((h as f64 * tw as f64 / w as f64).round() as u32).max(1),
+                        );
+                    }
+                    if th > 0 && tw == 0 && h > 0 {
+                        return (
+                            ((w as f64 * th as f64 / h as f64).round() as u32).max(1),
+                            th,
+                        );
+                    }
+                }
+                (
+                    if tw == 0 { w } else { tw.clamp(16, 8192) },
+                    if th == 0 { h } else { th.clamp(16, 8192) },
+                )
+            }
+            _ => (w, h),
+        }
+    }
+}
+
+/// 按目标格式编码。**只认 png / webp / webp-lossless / jpg**（gif 不做）
+///
+/// `webp` = 有损（`quality` 生效，走 libwebp）；`webp-lossless` = 无损；
+/// 无损格式的 `quality` 不用。
+fn encode_as(img: &image::RgbaImage, format: &str, quality: u8) -> Result<Vec<u8>, AppError> {
+    use image::ImageEncoder;
+    let mut out = Vec::new();
+    match format {
+        "jpg" | "jpeg" => {
+            /* jpg 没有透明通道：先按 alpha 合成到白底，否则透明区会变黑 */
+            let (w, h) = (img.width(), img.height());
+            let mut rgb = image::RgbImage::from_pixel(w, h, image::Rgb([255, 255, 255]));
+            for (x, y, p) in img.enumerate_pixels() {
+                let a = p[3] as f64 / 255.0;
+                let mix = |c: u8| -> u8 { (c as f64 * a + 255.0 * (1.0 - a)).round() as u8 };
+                rgb.put_pixel(x, y, image::Rgb([mix(p[0]), mix(p[1]), mix(p[2])]));
+            }
+            let enc =
+                image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality.clamp(1, 100));
+            enc.write_image(rgb.as_raw(), w, h, image::ExtendedColorType::Rgb8)
+                .map_err(|e| AppError::io("jpg 编不出来").with_detail(e.to_string()))?;
+        }
+        "webp" => {
+            let enc = webp::Encoder::from_rgba(img.as_raw(), img.width(), img.height());
+            out = enc.encode(quality.clamp(1, 100) as f32).to_vec();
+        }
+        "webp-lossless" => {
+            let enc = webp::Encoder::from_rgba(img.as_raw(), img.width(), img.height());
+            out = enc.encode_lossless().to_vec();
+        }
+        _ => {
+            let enc = image::codecs::png::PngEncoder::new(&mut out);
+            enc.write_image(
+                img.as_raw(),
+                img.width(),
+                img.height(),
+                image::ExtendedColorType::Rgba8,
+            )
+            .map_err(|e| AppError::io("png 编不出来").with_detail(e.to_string()))?;
+        }
+    }
+    Ok(out)
+}
+
+/// 这一档能不能靠**质量**换体积（只有有损编码有这个旋钮）
+fn is_lossy(format: &str) -> bool {
+    matches!(format, "jpg" | "jpeg" | "webp")
+}
+
+/// 编完的一张图：实际字节 + 实际像素（界面上"压完多大"就说这一份，不靠前端猜）
+struct Encoded {
+    bytes: Vec<u8>,
+    width: u32,
+    height: u32,
+}
+
+/// 缩到指定像素（同尺寸就不重采）
+fn fit(img: &image::RgbaImage, w: u32, h: u32) -> image::RgbaImage {
+    if (w, h) == (img.width(), img.height()) {
+        img.clone()
+    } else {
+        image::imageops::resize(img, w, h, image::imageops::FilterType::Lanczos3)
+    }
+}
+
+/// 质量能退到多低还看得清。**再往下就宁可缩尺寸** ——
+/// 截图上的文字在 q40 以下会糊成一团，1200px 的糊图比 800px 的清楚更难用
+const QUALITY_FLOOR: u8 = 60;
+
+/// 按选项出图；给了目标体积就**就地搜一档能塞进去的**。
+///
+/// 1. 有损格式（jpg / 有损 webp）先二分质量，能塞进去就**尺寸不动**；
+/// 2. 质量退到 [`QUALITY_FLOOR`] 还不够（以及 png / 无损 webp 根本没有质量档）：
+///    二分长边缩尺寸，每一档都从**原图**重采，不从上一档继续缩（累积重采会糊）。
+///
+/// `src_len` 是源文件字节数 —— 「原体积的百分之几」按它算。
+/// 缩到 16px 还超标就交这一张：界面如实显示"压完多大"，不假装达标。
+fn encode_with_target(
+    img: &image::RgbaImage,
+    opts: &CompressOptions,
+    src_len: u64,
+) -> Result<Encoded, AppError> {
+    let quality = opts.quality.unwrap_or(85).clamp(1, 100);
+    let (w, h) = (img.width(), img.height());
+    let (nw, nh) = opts.target_size(w, h);
+    let base = fit(img, nw, nh);
+    let first = encode_as(&base, &opts.format, quality)?;
+
+    let by_kb = opts
+        .target_kb
+        .filter(|kb| *kb > 0)
+        .map(|kb| kb as u64 * 1024);
+    let by_pct = opts
+        .target_percent
+        .filter(|p| *p > 0)
+        .map(|p| src_len * u64::from(p.min(100)) / 100);
+    let limit = match (by_kb, by_pct) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
+    .unwrap_or(u64::MAX);
+
+    if first.len() as u64 <= limit {
+        return Ok(Encoded {
+            bytes: first,
+            width: nw,
+            height: nh,
+        });
+    }
+
+    if is_lossy(&opts.format) {
+        let (mut lo, mut hi) = (QUALITY_FLOOR.min(quality), quality);
+        let mut best: Option<Encoded> = None;
+        while lo <= hi {
+            let mid = lo + (hi - lo) / 2;
+            let bytes = encode_as(&base, &opts.format, mid)?;
+            if bytes.len() as u64 <= limit {
+                best = Some(Encoded {
+                    bytes,
+                    width: nw,
+                    height: nh,
+                });
+                if mid == hi {
+                    break;
+                }
+                lo = mid + 1;
+            } else if mid == lo {
+                break;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        if let Some(hit) = best {
+            return Ok(hit);
+        }
+    }
+
+    let long = nw.max(nh);
+    let (mut lo, mut hi) = (16u32, long.saturating_sub(1));
+    let mut best: Option<Encoded> = None;
+    let mut floor: Option<Encoded> = None;
+    let mut rounds = 0u8;
+    while lo <= hi && rounds < 14 {
+        rounds += 1;
+        let mid = lo + (hi - lo) / 2;
+        let k = mid as f64 / long as f64;
+        let tw = ((nw as f64 * k).round() as u32).max(16);
+        let th = ((nh as f64 * k).round() as u32).max(16);
+        let bytes = encode_as(&fit(img, tw, th), &opts.format, quality)?;
+        if bytes.len() as u64 <= limit {
+            best = Some(Encoded {
+                bytes,
+                width: tw,
+                height: th,
+            });
+            lo = mid.saturating_add(1);
+        } else {
+            floor = Some(Encoded {
+                bytes,
+                width: tw,
+                height: th,
+            });
+            if mid == 16 {
+                break;
+            }
+            hi = mid - 1;
+        }
+    }
+    Ok(best.or(floor).unwrap_or(Encoded {
+        bytes: first,
+        width: nw,
+        height: nh,
+    }))
+}
+
+/// 这一族里要压的那张：给了 `src_rel` 就用它；空的时候 `source/<干名>.png` 优先，
+/// 退回当前那张（预览与落盘走同一处，免得"看到的"和"写下去的"不是同一张）
+fn resolve_source(root: &std::path::Path, cur_rel: &str, src_rel: &str) -> std::path::PathBuf {
+    let pick = src_rel.trim();
+    if !pick.is_empty() {
+        return root.join(pick);
+    }
+    let p = std::path::Path::new(cur_rel);
+    let stem = p
+        .file_stem()
+        .map(|x| x.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let stem = crate::presetdata::assets::base_stem(&stem).to_owned();
+    let dir = p.parent().map(|d| d.to_path_buf()).unwrap_or_default();
+    let original = root.join(&dir).join("source").join(format!("{stem}.png"));
+    if original.is_file() {
+        original
+    } else {
+        root.join(cur_rel)
+    }
+}
+
+/// 压缩预览的结果：图 + 实际像素 + 实际体积（前端拿它显示"压完多大"）
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompressPreview {
+    /// base64 的图（前端拼 `data:` 用）
+    pub data: String,
+    pub width: u32,
+    pub height: u32,
+    pub bytes: u64,
+}
+
+/// **压缩预览**：调参时只出内存里的一份图，**一个字节都不写盘**。
+///
+/// 前端拿它做 `data:` 预览，关掉弹窗丢掉即可 —— 没有临时文件要回收。
+#[tauri::command(async)]
+pub fn wb_asset_compress_preview(
+    asset_id: String,
+    src_rel: String,
+    opts: CompressOptions,
+) -> Result<CompressPreview, AppError> {
+    traced("wb_asset_compress_preview", |_| {
+        with_ctx(|ctx| {
+            let root = ctx
+                .presets
+                .assets
+                .asset_root()
+                .ok_or_else(|| AppError::io("这一侧没有资产载荷根"))?
+                .to_path_buf();
+            let cur_rel = {
+                let a = ctx.presets.assets.get(&asset_id).ok_or_else(|| {
+                    AppError::not_found(format!("台账里没有这条资产：{asset_id}"))
+                })?;
+                a.path.trim().to_string()
+            };
+            let raw = std::fs::read(resolve_source(&root, &cur_rel, &src_rel))
+                .map_err(|e| AppError::io("源图读不到").with_detail(e.to_string()))?;
+            let img = image::load_from_memory(&raw)
+                .map_err(|e| AppError::invalid_argument("源图解不出来").with_detail(e.to_string()))?
+                .to_rgba8();
+            let out = encode_with_target(&img, &opts, raw.len() as u64)?;
+            Ok(CompressPreview {
+                data: crate::workbench::app::annotation::b64(&out.bytes),
+                width: out.width,
+                height: out.height,
+                bytes: out.bytes.len() as u64,
+            })
+        })
+    })
+}
+
+/// 一张图在磁盘上的客观事实（族员表与压缩前后对比都用它）
+#[derive(serde::Serialize)]
+pub struct FrameMeasure {
+    pub width: u32,
+    pub height: u32,
+    pub bytes: u64,
+    /// `png` / `webp` / `jpg` / `gif` / 其它扩展名
+    pub format: String,
+    /// 落盘时间（Unix 毫秒）—— 族员表按时间排序、看"这张是什么时候生成的"用
+    pub modified: u64,
+}
+
+/// 读文件头拿尺寸、拿体积。读不出来就报错（族员表里宁可少一行，也不要瞎猜）
+fn measure_file(path: &std::path::Path) -> Result<FrameMeasure, AppError> {
+    let meta = std::fs::metadata(path)
+        .map_err(|e| AppError::io("文件读不到").with_detail(e.to_string()))?;
+    let bytes = meta.len();
+    let modified = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let img = image::open(path)
+        .map_err(|e| AppError::invalid_argument("文件解不出图").with_detail(e.to_string()))?;
+    let format = path
+        .extension()
+        .map(|x| x.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    Ok(FrameMeasure {
+        width: img.width(),
+        height: img.height(),
+        bytes,
+        format,
+        modified,
+    })
+}
+
+/// 族员表里的一行
+#[derive(serde::Serialize)]
+pub struct FamilyEntry {
+    /// 相对资产根的路径
+    pub rel: String,
+    /// 相对资产根的 URL（前端自己 encode）
+    pub url: String,
+    /// `原图` / `当前` / `派生`
+    pub tag: String,
+    #[serde(flatten)]
+    pub measure: FrameMeasure,
+}
+
+/// **这一族里有哪几张、各多大**。族员按文件名约定现算，不写台账。
+#[tauri::command(async)]
+pub fn wb_asset_family(asset_id: String) -> Result<Vec<FamilyEntry>, AppError> {
+    traced("wb_asset_family", |_| {
+        with_ctx(|ctx| {
+            let root = ctx
+                .presets
+                .assets
+                .asset_root()
+                .ok_or_else(|| AppError::io("这一侧没有资产载荷根"))?
+                .to_path_buf();
+            let (rel, variants) = {
+                let a = ctx.presets.assets.get(&asset_id).ok_or_else(|| {
+                    AppError::not_found(format!("台账里没有这条资产：{asset_id}"))
+                })?;
+                (a.path.trim().to_string(), a.variants.clone())
+            };
+            if rel.is_empty() {
+                return Ok(Vec::new());
+            }
+            let stem = {
+                let file_stem = std::path::Path::new(&rel)
+                    .file_stem()
+                    .map(|x| x.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                crate::presetdata::assets::base_stem(&file_stem).to_owned()
+            };
+            let dir = std::path::Path::new(&rel)
+                .parent()
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_default();
+            let original = if dir.is_empty() {
+                format!("source/{stem}.png")
+            } else {
+                format!("{dir}/source/{stem}.png")
+            };
+
+            /* 原图 + 当前 + 已知留档；同族里其它的（比如手放的 .jpg）按目录再扫一遍 */
+            let mut list: Vec<String> = vec![original.clone(), rel.clone()];
+            list.extend(variants);
+            let abs_dir = if dir.is_empty() {
+                root.clone()
+            } else {
+                root.join(&dir)
+            };
+            if let Ok(rd) = std::fs::read_dir(&abs_dir) {
+                for e in rd.flatten() {
+                    let name = e.file_name().to_string_lossy().into_owned();
+                    let p = e.path();
+                    if p.is_dir() {
+                        continue;
+                    }
+                    let ext = p
+                        .extension()
+                        .map(|x| x.to_string_lossy().to_lowercase())
+                        .unwrap_or_default();
+                    if !matches!(ext.as_str(), "png" | "webp" | "jpg" | "jpeg" | "gif") {
+                        continue;
+                    }
+                    let fstem = name.rsplit_once('.').map(|(a, _)| a).unwrap_or(&name);
+                    if crate::presetdata::assets::base_stem(fstem) != stem {
+                        continue;
+                    }
+                    let cand = if dir.is_empty() {
+                        name.clone()
+                    } else {
+                        format!("{dir}/{name}")
+                    };
+                    if !list.contains(&cand) {
+                        list.push(cand);
+                    }
+                }
+            }
+
+            let mut out: Vec<FamilyEntry> = Vec::new();
+            let mut seen: Vec<String> = Vec::new();
+            for r in list {
+                let p = root.join(&r);
+                if !p.is_file() {
+                    continue;
+                }
+                let Ok(m) = measure_file(&p) else { continue };
+                /* 同一个相对路径只出一行：`variants` 与目录扫描可能给出同一条 */
+                let key = r.to_lowercase();
+                if seen.contains(&key) {
+                    continue;
+                }
+                seen.push(key);
+                let tag = if r == rel {
+                    "当前"
+                } else if r == original {
+                    "原图"
+                } else {
+                    "派生"
+                };
+                out.push(FamilyEntry {
+                    url: format!("/assets/{r}"),
+                    rel: r,
+                    tag: tag.to_owned(),
+                    measure: m,
+                });
+            }
+            /* 原图排头，当前其次，其余按体积降序 */
+            out.sort_by_key(|e| match e.tag.as_str() {
+                "原图" => 0,
+                "当前" => 1,
+                _ => 2,
+            });
+            Ok(out)
+        })
+    })
+}
+
+/// **压缩 / 换格式并落盘**。`src_rel` 为空时用当前 `path`（`source/` 原图优先）。
+///
+/// `use_after` 为真才把台账指过去；否则文件写进同族留档，等人挑。
+#[tauri::command(async)]
+pub fn wb_asset_compress(
+    asset_id: String,
+    src_rel: String,
+    opts: CompressOptions,
+    use_after: bool,
+) -> Result<AssetList, AppError> {
+    traced("wb_asset_compress", |_| {
+        with_struct_ctx(
+            "compress",
+            |_| vec!["assets.toml".to_owned()],
+            |ctx| {
+                let root = ctx
+                    .presets
+                    .assets
+                    .asset_root()
+                    .ok_or_else(|| AppError::io("这一侧没有资产载荷根，写不了图"))?
+                    .to_path_buf();
+                let (rel, stem) = {
+                    let a = ctx.presets.assets.get(&asset_id).ok_or_else(|| {
+                        AppError::not_found(format!("台账里没有这条资产：{asset_id}"))
+                    })?;
+                    let file_stem = std::path::Path::new(a.path.trim())
+                        .file_stem()
+                        .map(|x| x.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    (
+                        a.path.trim().to_string(),
+                        crate::presetdata::assets::base_stem(&file_stem).to_owned(),
+                    )
+                };
+                if rel.is_empty() {
+                    return Err(AppError::invalid_argument("这条资产没有文件，压不了"));
+                }
+                let dir = std::path::Path::new(&rel)
+                    .parent()
+                    .map(|p| p.to_path_buf())
+                    .unwrap_or_default();
+                let src = resolve_source(&root, &rel, &src_rel);
+                let raw = std::fs::read(&src)
+                    .map_err(|e| AppError::io("源图读不到").with_detail(e.to_string()))?;
+                let img = image::load_from_memory(&raw)
+                    .map_err(|e| {
+                        AppError::invalid_argument("源图解不出来").with_detail(e.to_string())
+                    })?
+                    .to_rgba8();
+                let bytes = encode_with_target(&img, &opts, raw.len() as u64)?.bytes;
+
+                let ext = match opts.format.as_str() {
+                    "jpg" | "jpeg" => "jpg",
+                    "png" => "png",
+                    _ => "webp",
+                };
+                /* 同一干名下：换后缀就够，别再叠一层 .compressed（`base_stem` 也能折叠，
+                但文件名越短越好认） */
+                let name = format!("{stem}.compressed.{ext}");
+                let new_rel = if dir.as_os_str().is_empty() {
+                    name
+                } else {
+                    format!("{}/{name}", dir.to_string_lossy())
+                };
+                let dst = root.join(&new_rel);
+                if let Some(d) = dst.parent() {
+                    std::fs::create_dir_all(d)
+                        .map_err(|e| AppError::io("新建目录失败").with_detail(e.to_string()))?;
+                }
+                crate::fsx::atomic::atomic_write(&dst, &bytes)
+                    .map_err(|e| AppError::io("压缩图写不进去").with_detail(e.to_string()))?;
+                if use_after {
+                    ctx.presets.adopt_asset_path(&asset_id, &new_rel)?;
+                } else {
+                    ctx.presets.add_asset_variant(&asset_id, &new_rel)?;
+                }
+                list_now(ctx)
+            },
+        )
+    })
+}
+
+/// **删一个派生件**：原图与当前选用那张不给删。
+///
+/// 只删文件与留档里那一项，台账 `path` 不变 —— 所以不可能把正在用的那张删掉。
+#[tauri::command(async)]
+pub fn wb_asset_variant_delete(asset_id: String, rel: String) -> Result<AssetList, AppError> {
+    traced("wb_asset_variant_delete", |_| {
+        with_struct_ctx(
+            "variant_delete",
+            |_| vec!["assets.toml".to_owned()],
+            |ctx| {
+                let root = ctx
+                    .presets
+                    .assets
+                    .asset_root()
+                    .ok_or_else(|| AppError::io("这一侧没有资产载荷根"))?
+                    .to_path_buf();
+                let target = rel.trim().to_string();
+                {
+                    let a = ctx.presets.assets.get(&asset_id).ok_or_else(|| {
+                        AppError::not_found(format!("台账里没有这条资产：{asset_id}"))
+                    })?;
+                    if a.path.trim() == target {
+                        return Err(AppError::invalid_argument("这一张正在用，先切到别的再删"));
+                    }
+                    if target.contains("/source/") || target.starts_with("source/") {
+                        return Err(AppError::invalid_argument("原图不让删"));
+                    }
+                }
+                let p = root.join(&target);
+                if p.is_file() {
+                    std::fs::remove_file(&p)
+                        .map_err(|e| AppError::io("文件删不掉").with_detail(e.to_string()))?;
+                }
+                ctx.presets.drop_asset_variant(&asset_id, &target)?;
+                list_now(ctx)
+            },
+        )
+    })
+}
+
 /// **切换同族里当前选用的那张**：只把 `path` 与同族里的对应项对调，文件一个都不动。
 #[tauri::command]
 pub fn wb_set_asset_variant(asset_id: String, rel: String) -> Result<AssetList, AppError> {
@@ -2620,6 +3221,134 @@ mod tests {
         assert_eq!(
             rewrite_preset_name("新名", Some("bbs"), bare).unwrap(),
             bare
+        );
+    }
+
+    /* ---- 压缩：目标体积 ---- */
+
+    /// 造一张"截图那么难压"的图：满屏确定性的噪点（无损 webp 会很大）
+    fn noisy(w: u32, h: u32) -> image::RgbaImage {
+        let mut img = image::RgbaImage::new(w, h);
+        let mut seed = 0x2545_f491_u32;
+        for (_, _, p) in img.enumerate_pixels_mut() {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let b = (seed >> 24) as u8;
+            *p = image::Rgba([b, (b ^ 0x5a), b.wrapping_add(96), 255]);
+        }
+        img
+    }
+
+    fn opts(format: &str, target_kb: Option<u32>) -> CompressOptions {
+        CompressOptions {
+            format: format.to_owned(),
+            mode: "keep".to_owned(),
+            max_side: None,
+            width: None,
+            height: None,
+            lock_ratio: true,
+            quality: None,
+            target_kb,
+            target_percent: None,
+        }
+    }
+
+    /// 无损格式只有缩尺寸一条路：目标体积给了，就得真的落在目标以内、尺寸跟着变小
+    #[test]
+    fn target_size_shrinks_lossless_until_it_fits() {
+        let img = noisy(800, 600);
+        let plain = encode_with_target(&img, &opts("webp-lossless", None), 0).unwrap();
+        assert_eq!((plain.width, plain.height), (800, 600), "不限体积就原尺寸");
+
+        let fit = encode_with_target(&img, &opts("webp-lossless", Some(40)), 0).unwrap();
+        assert!(
+            fit.bytes.len() as u64 <= 40 * 1024,
+            "目标 40 KB，实际 {} KB",
+            fit.bytes.len() / 1024
+        );
+        assert!(fit.width < 800, "无损格式靠缩尺寸达标，宽应当变小");
+        assert!(fit.width >= 16 && fit.height >= 16, "缩到底也不出 0 尺寸");
+    }
+
+    /// jpg 先降质量：能靠质量塞进去时**不动尺寸**
+    #[test]
+    fn target_size_drops_jpeg_quality_before_pixels() {
+        /* 四块平色：低质量档足够小，用不着缩 */
+        let mut img = image::RgbaImage::from_pixel(600, 400, image::Rgba([250, 250, 250, 255]));
+        for (x, y, p) in img.enumerate_pixels_mut() {
+            if (x < 300) == (y < 200) {
+                *p = image::Rgba([20, 40, 160, 255]);
+            }
+        }
+        let mut o = opts("jpg", Some(12));
+        o.quality = Some(99);
+        let out = encode_with_target(&img, &o, 0).unwrap();
+        assert_eq!(
+            (out.width, out.height),
+            (600, 400),
+            "质量档里能解决就不缩尺寸"
+        );
+        assert!(
+            out.bytes.len() as u64 <= 12 * 1024,
+            "目标 12 KB，实际 {} KB",
+            out.bytes.len() / 1024
+        );
+    }
+
+    /// 造一张"截图那样"的图：大块平色 + 细线 + 一小片渐变（有损压得动、无损也不小）
+    fn screenshotish(w: u32, h: u32) -> image::RgbaImage {
+        let mut img = image::RgbaImage::from_pixel(w, h, image::Rgba([245, 246, 248, 255]));
+        let put = |img: &mut image::RgbaImage, x: u32, y: u32, c: [u8; 4]| {
+            if x < img.width() && y < img.height() {
+                img.put_pixel(x, y, image::Rgba(c));
+            }
+        };
+        /* 左栏深色 + 右侧白面板 */
+        for y in 0..h {
+            for x in 0..w / 4 {
+                put(&mut img, x, y, [38, 40, 46, 255]);
+            }
+            for x in w / 4..w {
+                put(&mut img, x, y, [255, 255, 255, 255]);
+            }
+        }
+        /* 面板上的"文字行"：每 24px 一条 2px 灰线，长度交错 */
+        for i in 0..(h / 24) {
+            let y = 12 + i * 24;
+            let long = if i % 3 == 0 { w * 2 / 3 } else { w / 2 };
+            for x in w / 4 + 16..(w / 4 + 16 + long).min(w) {
+                put(&mut img, x, y, [120, 126, 138, 255]);
+                put(&mut img, x, y + 1, [150, 155, 165, 255]);
+            }
+        }
+        /* 一小片渐变（无损最难压的那类） */
+        for y in h / 2..h {
+            for x in w / 2..w {
+                let t = ((x - w / 2) * 255 / (w / 2).max(1)) as u8;
+                put(&mut img, x, y, [t / 2, 120, 255 - t / 2, 255]);
+            }
+        }
+        img
+    }
+
+    /// **有损 webp：只变体积不动尺寸** —— 「原图百分之五十的大小」就是这条
+    #[test]
+    fn target_percent_keeps_dimensions_with_lossy_webp() {
+        /* 源就是工作台里那种 PNG 截图 */
+        let img = screenshotish(800, 600);
+        let src = encode_as(&img, "png", 85).unwrap().len() as u64;
+        let mut o = opts("webp", None);
+        o.target_percent = Some(50);
+        let out = encode_with_target(&img, &o, src).unwrap();
+        assert_eq!(
+            (out.width, out.height),
+            (800, 600),
+            "有损格式靠质量达标，尺寸一个像素都不动"
+        );
+        assert!(
+            out.bytes.len() as u64 <= src / 2,
+            "目标 50%（{} KB），实际 {} KB",
+            src / 2048,
+            out.bytes.len() / 1024
         );
     }
 }

@@ -71,7 +71,7 @@
   display: block;
   max-width: 92vw;
   max-height: 86vh;
-  /* 画布边界：1px（按反向缩放算，放大 800% 也还是 1px），看阴影时可关掉 */
+  /* 画布边界：1px（按反向缩放算，放大 800% 也还是 1px）。默认不画，点右上角「边框」才有 */
   box-shadow: 0 0 0 calc(1px * var(--guide-fix, 1)) rgba(127, 131, 138, 0.55);
   /* 图自带窗口投影 + 透明边；这里只给一点点圆角，不另加影子（与全站"一像素装饰都不加"一致） */
   border-radius: 2px;
@@ -152,7 +152,9 @@
  * 只改图自己那一块的底色，缩放与平移逻辑一概不碰。
  */
 .plateLight {
-  background: #ffffff;
+  background: #fff;
+  /* 白底图放大后和背景糊成一片，给一圈细边定位 */
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.18);
 }
 
 .plateDark {

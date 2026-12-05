@@ -5,6 +5,25 @@
  */
 
 /* 页脚是右对齐的一行 —— 这一组靠 `margin-right: auto` 顶到最左（与 PageToggle 同一条口径） */
+/* 页脚三栏：左占位 / 居中分页 / 右占位（右边那颗「知道了」在栏外） */
+.footBar {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.footSide {
+  flex: 1 1 0;
+}
+
+.pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
 .footLead {
   margin-right: auto;
   display: inline-flex;

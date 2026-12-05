@@ -606,6 +606,19 @@ function mockSourceImageOf(assetPath: string): string {
   return `${dir}source/${stem}.png`
 }
 
+/**
+ * 成品图落在哪（与后端 `render::rendered_rel_of` 同一条：`source/` 那一层要掀掉）。
+ * `guides/source/x.png` ⇒ `guides/x.rendered.webp`
+ */
+function mockRenderedOf(assetPath: string): string {
+  const at = assetPath.lastIndexOf('/')
+  const dir = at < 0 ? '' : assetPath.slice(0, at + 1)
+  const base = at < 0 ? assetPath : assetPath.slice(at + 1)
+  const stem = base.replace(/\.rendered\.webp$/i, '').replace(/\.[^.]+$/, '')
+  const outer = dir.endsWith('/source/') ? dir.slice(0, -'source/'.length) : dir
+  return `${outer}${stem}.rendered.webp`
+}
+
 /** 写之前过一遍（与后端 `annotation::check` 同一条口径：坏值拒绝，不写下去） */
 function mockAnnoCheck(doc: MockAnnoDoc | undefined): string | null {
   if (!doc) return '源稿是空的'
@@ -2595,6 +2608,7 @@ export function installMockBackend() {
           doc: MOCK_ANNO.get(rel) ?? null,
           path: rel,
           sourceImage: mockSourceImageOf(a.path),
+          renderedImage: mockRenderedOf(a.path),
         })
       }
       case 'wb_anno_write': {
@@ -2607,7 +2621,12 @@ export function installMockBackend() {
         if (bad !== null) return Promise.reject({ code: 'INVALID', message: bad, traceId: 'mock' })
         const saved: MockAnnoDoc = { ...doc, updatedAt: new Date().toISOString().replace(/\.\d+Z$/, 'Z') }
         MOCK_ANNO.set(rel, saved)
-        return Promise.resolve({ doc: saved, path: rel, sourceImage: mockSourceImageOf(a.path) })
+        return Promise.resolve({
+          doc: saved,
+          path: rel,
+          sourceImage: mockSourceImageOf(a.path),
+          renderedImage: mockRenderedOf(a.path),
+        })
       }
       /* 「生成预览」= 拍一张不存相册（2026-10-16）。桩里给一张**占位 webp**（真内容在真机上由
          `render.rs` 烧）—— 探针只验"有没有回一张能显示的图 + 落点对不对"。 */

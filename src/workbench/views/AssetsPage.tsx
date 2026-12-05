@@ -35,6 +35,7 @@ import { useScope } from '../scopeState'
 import type { AssetInspectView, AssetList, AssetRenameInput, AssetView, Words } from '../api'
 import { assetsBus } from '../assetsBus'
 import AssetRenameModal from './AssetRenameModal'
+import AssetFamilyModal from './AssetFamilyModal'
 import FrameModal from './FrameModal'
 import { KIND_LABEL } from './assetKindLabel'
 import GroupManagerModal from './GroupManagerModal'
@@ -197,6 +198,8 @@ export default function AssetsPage({
   const [rename, setRename] = useState<{ ids: string[]; single: boolean } | null>(null)
   /* 加投影：开着时是"当前要处理的那一条"（null = 关着） */
   const [frameOf, setFrameOf] = useState<AssetView | null>(null)
+  /* 同族 · 压缩（已合并成一个弹窗） */
+  const [familyOf, setFamilyOf] = useState<AssetView | null>(null)
 
   /** 切换同族里当前选用的那张（只改台账那一格，文件一个都不动） */
   const switchVariant = useCallback(
@@ -722,6 +725,9 @@ export default function AssetsPage({
                   ? `切片器 · ${(cur.slicer ?? 'bbs') === 'orca' ? 'Orca' : 'BBS'}${cur.profile ? ` · ${cur.profile}` : ''}`
                   : KIND_LABEL[cur.kind]}
               </span>
+            </div>
+            {/* 六颗动作自己一条，窄栏里换行 —— 跟标题挤同一行时标题会被压成竖排 */}
+            <div className={s.cardActions}>
               {/*
                * 「去标注台」（2026-11-30 作者：「加一条直通资产库和标注台的」）——
                * 只给图片类（标注台那份清单也按图片后缀收，判据同一条）；文件不在就去不了，
@@ -747,6 +753,18 @@ export default function AssetsPage({
                 >
                   加投影…
                 </button>
+              )}
+              {cur.present && /\.(png|jpe?g|webp|gif|svg)$/i.test(cur.path) && (
+                <>
+                  <button
+                    type="button"
+                    className={`${s.btn} ${s.btnSm}`}
+                    onClick={() => setFamilyOf(cur)}
+                    data-tip="这一族的原图与各个派生件，点一张就切过去。"
+                  >
+                    同族 · 压缩
+                  </button>
+                </>
               )}
               {/*
                * 「在访达中显示」（第四刀）：**前端只传资产 id**，路径由后端算
@@ -828,30 +846,6 @@ export default function AssetsPage({
                  * 同族（2026-12-02）：加投影 / 标注派生出来的那几张都留着。
                  * 当前选用那张写「当前」，点别的就切过去 —— 只改台账，不搬文件。
                  */}
-                {cur.variants.length > 0 && (
-                  <>
-                    <span className={s.kvKey}>同族</span>
-                    <span className={s.kvVal}>
-                      {[cur.path, ...cur.variants].map((rel) =>
-                        rel === cur.path ? (
-                          <span key={rel} className={s.mono}>
-                            {rel}（当前）
-                          </span>
-                        ) : (
-                          <button
-                            key={rel}
-                            type="button"
-                            className={`${s.btn} ${s.btnSm} ${s.mono}`}
-                            onClick={() => void switchVariant(cur.id, rel)}
-                            data-tip="切到这一张（只改台账指向，文件都在）"
-                          >
-                            {rel}
-                          </button>
-                        ),
-                      )}
-                    </span>
-                  </>
-                )}
                 <span className={s.kvKey}>适用机型</span>
                 <span className={s.kvVal}>
                   {cur.machineId ? (
@@ -1228,6 +1222,20 @@ export default function AssetsPage({
 
       {/* **改名**（2026-11-19）：单条 = 一个输入框；批量 = 这一屏筛出来的那批里勾选 +
           查找替换。判据（层高被改掉 / 重名 / 只差大小写 / MKP 预设）全在后端预览里 */}
+      <AssetFamilyModal
+        open={familyOf !== null}
+        asset={familyOf}
+        onClose={() => setFamilyOf(null)}
+        onChanged={(next) => {
+          setList(next)
+          /* 图上换的是同一路径的文件（生成并采用 = 写进 compressed 那一条），
+             清单里的 URL 没变 ⇒ 让别处按 `assetsBus` 重取 */
+          assetsBus.bump()
+        }}
+        onError={(t) => toasts.push(t)}
+      />
+
+
       <FrameModal
         open={frameOf !== null}
         asset={frameOf}

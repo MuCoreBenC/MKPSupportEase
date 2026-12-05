@@ -27,6 +27,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 
+import { modalStack } from './modal/shortcutGate'
 import s from './ImageZoom.module.css'
 
 /**
@@ -115,8 +116,11 @@ export default function ImageZoom({
   const [page, setPage] = useState<'white' | 'light' | 'dark' | 'grid'>(() =>
     plate === 'light' ? 'white' : plate === 'grid' ? 'grid' : 'dark',
   )
-  /** 画布边界那圈 1px 线：看阴影时它会干扰判断，所以给一颗开关 */
-  const [ring, setRing] = useState(true)
+  /**
+   * 画布边界那圈 1px 线。**默认不画**（作者：「很多图片点开放大还是有边框，默认帮我关掉」）——
+   * 机型图那种本来就带白底的照片，圈一道线看着像被裁过。要看就点右上角「边框」。
+   */
+  const [ring, setRing] = useState(false)
   useEffect(() => {
     setPage(plate === 'light' ? 'white' : plate === 'grid' ? 'grid' : 'dark')
   }, [plate])
@@ -223,11 +227,31 @@ export default function ImageZoom({
     return () => box.removeEventListener('wheel', onWheel)
   }, [open, k, off.x, off.y, schedule])
 
-  /* Esc 关 */
+  /*
+   * Esc **只关最上面那层**。
+   *
+   * 放大层是叠在模态框上面的（压缩台、加投影里点图），两处都听 `keydown` ⇒
+   * 一次 Esc 会把放大层和底下的模态框一起关掉（作者：「按 ESC 直接把我整个模态框关了」）。
+   * 所以它跟模态框登记在**同一本层账**上（`modalStack`）：谁后开谁是顶，
+   * 底下的那层看见自己不是顶就不动手。
+   */
+  const layer = useRef(0)
+  useEffect(() => {
+    if (!open) return
+    const token = modalStack.push()
+    layer.current = token
+    return () => {
+      modalStack.pop(token)
+      layer.current = 0
+    }
+  }, [open])
+
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key !== 'Escape') return
+      if (!modalStack.isTop(layer.current)) return
+      onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

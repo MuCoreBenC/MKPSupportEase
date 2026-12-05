@@ -1160,9 +1160,29 @@
   border-bottom: 1px solid var(--line);
 }
 
+/*
+ * 标题永远一行。以前 `flex: 1` 没有 `min-width: 0`，窄栏里挤到只剩一个字宽，
+ * 「打开高级模式」被拆成竖排四行（作者截图）—— 那一行是 40px 高的卡头，本来就只装一行字
+ */
 .cardHead h2 {
   flex: 1;
+  min-width: 0;
   font-size: var(--fs-body);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/*
+ * 卡头的动作条：按钮多到一行放不下时**整条换行**，不跟标题抢那一行
+ * （资产库详情六颗按钮，窄栏里以前把标题压成竖排）。
+ */
+.cardActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
 }
 
 .cardNote {

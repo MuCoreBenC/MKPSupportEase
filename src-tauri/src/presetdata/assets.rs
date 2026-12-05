@@ -235,7 +235,7 @@ pub struct Group {
     pub members: Vec<GroupMember>,
 }
 
-/// **抹掉派生后缀**：成品图 `.rendered`、加投影 `.frame` / `.frame.N`。
+/// **抹掉派生后缀**：成品图 `.rendered`、加投影 `.frame` / `.frame.N`、压缩版 `.compressed`。
 ///
 /// 变体必须与源图**共用同一个干名**：标注台是按干名去找 `source/<干名>.png` 与
 /// `<干名>.anno.json` 的 —— 干名一变，它就找不到原图（画布全黑），标注也会另起一份，
@@ -246,6 +246,8 @@ pub fn base_stem(stem: &str) -> &str {
         let next = if let Some(r) = s.strip_suffix(".frame") {
             Some(r)
         } else if let Some(r) = s.strip_suffix(".rendered") {
+            Some(r)
+        } else if let Some(r) = s.strip_suffix(".compressed") {
             Some(r)
         } else if let Some((head, tail)) = s.rsplit_once(".frame.") {
             /* `.frame.2` 这种重名派生的也抹掉 */
@@ -363,6 +365,16 @@ struct AssetsFile {
 ///
 /// 与 [`super::Catalog`] 同一套路：**留着原文文档**（`DocumentMut`），所以
 /// "读进来不改再写出去"在构造上就是逐字节相同的，不靠谁记得别动格式。
+///
+/// # 改 `items` 必须同步 `doc`（唯一的坑）
+///
+/// 落盘序列化的是 `doc`（[`Self::to_toml`]），不是 `items`。只改内存的话：
+/// 写出去仍是旧字节 ⇒ [`crate::fsx::atomic::atomic_write`] 判"内容没变"直接跳过
+/// ⇒ 事务也判"前后一样"不记账 ⇒ 界面上点了没反应、重启回到原样。
+///
+/// 所以每个改 `items` 的方法都要同时改文档面（`rename` / `set_delivery` /
+/// `rename_version_owner` / `write_variant_row` 都是这么落的）；改完用
+/// `to_toml()` 断言一下文本真的变了 —— 那正是"有没有东西可存"的判据。
 #[derive(Debug)]
 pub struct Assets {
     items: Vec<Asset>,
@@ -723,6 +735,75 @@ impl Assets {
         Ok(self.items[pos].clone())
     }
 
+    /// 把**内存里这一条**的 `path` 与 `variants` 同步进文档面（`[[assets]]` 那张表）。
+    ///
+    /// ★ 改 `items` 必须调它。落盘序列化的是 `self.doc`（[`Self::to_toml`]），
+    /// 文档面不动的话写出去的字节与原来逐字节相同 —— [`crate::fsx::atomic::atomic_write`]
+    /// 会因"内容没变"直接跳过，事务也因"前后一样"不记账，界面上就是**点了没反应**。
+    /// 同一条纪律在 [`Self::rename`] / [`Self::set_delivery`] /
+    /// [`Self::rename_version_owner`] 里也是这么落的。
+    ///
+    /// 只碰这两格：别的键（含注释、缩进、字段顺序）一个字节都不动。
+    fn write_variant_row(&mut self, id: &str) -> Result<(), AppError> {
+        let want = id.trim().to_lowercase();
+        let (kind, path, variants) = {
+            let row = self
+                .items
+                .iter()
+                .find(|a| a.id.to_lowercase() == want)
+                .ok_or_else(|| {
+                    AppError::not_found(messages::text("ui.presetdata.assets.176", &[("id", id)]))
+                })?;
+            (row.kind, row.path.trim().to_owned(), row.variants.clone())
+        };
+
+        let file = self.file.display().to_string();
+        let arr = self
+            .doc
+            .get_mut("assets")
+            .and_then(|i| i.as_array_of_tables_mut())
+            .ok_or_else(|| {
+                AppError::corrupted(messages::text("ui.presetdata.assets.174", &[("v1", &file)]))
+            })?;
+        let table = arr
+            .iter_mut()
+            .find(|t| {
+                t.get("id")
+                    .and_then(|i| i.as_str())
+                    .is_some_and(|s| s.eq_ignore_ascii_case(&want))
+            })
+            .ok_or_else(|| {
+                AppError::corrupted(messages::text("ui.presetdata.assets.175", &[("v1", id)]))
+            })?;
+
+        /* `mkPreset` 的路径由命名规则现算，台账里**没有** `path` 这一格 ——
+        造出来 `check_one` 会判「mkPreset 不许有 path」。这一类根本没有"同族"可选，
+        走到这儿就是调用方错了，报出来而不是留下内存与文档各说一套 */
+        if kind == AssetKind::MkPreset {
+            return Err(AppError::invalid_argument(format!(
+                "「{id}」的路径来自版本命名规则，台账里没有可切换的那一格"
+            )));
+        }
+        table["path"] = super::literal_str(&path);
+
+        /* 与 `skip_serializing_if = "Vec::is_empty"` 对齐：空就不要这个键，
+        免得文件里多出一行 `variants = []` */
+        if variants.is_empty() {
+            let _ = table.remove("variants");
+        } else {
+            let mut list = toml_edit::Array::new();
+            for v in &variants {
+                let item = super::literal_str(v);
+                if let Some(val) = item.as_value() {
+                    /* 克隆保住单引号那种写法（与台账其它地方一致） */
+                    list.push(val.clone());
+                }
+            }
+            table["variants"] = toml_edit::Item::Value(toml_edit::Value::Array(list));
+        }
+        Ok(())
+    }
+
     /// 改一条资产的**交付档位**（`download` ↔ `bundled`）。
     ///
     /// 内存与文档面一起改（同 [`Self::remove`] 的纪律 —— 只改内存的话下一次
@@ -756,6 +837,43 @@ impl Assets {
             asset.variants.insert(0, old);
         }
         asset.path = new_rel.to_string();
+        self.write_variant_row(id)?;
+        Ok(())
+    }
+
+    /// 把一个新产出的文件记进同族留档（**不改**当前选用）
+    pub fn add_variant(&mut self, id: &str, rel: &str) -> Result<(), AppError> {
+        let want = id.trim().to_lowercase();
+        let asset = self
+            .items
+            .iter_mut()
+            .find(|a| a.id.to_lowercase() == want)
+            .ok_or_else(|| {
+                AppError::not_found(messages::text("ui.presetdata.assets.176", &[("id", id)]))
+            })?;
+        let rel = rel.trim();
+        if rel.is_empty() || asset.path.trim() == rel {
+            return Ok(());
+        }
+        if !asset.variants.iter().any(|v| v == rel) {
+            asset.variants.push(rel.to_string());
+        }
+        self.write_variant_row(id)?;
+        Ok(())
+    }
+
+    /// 从留档里抹掉一项（文件由命令层删）
+    pub fn remove_variant(&mut self, id: &str, rel: &str) -> Result<(), AppError> {
+        let want = id.trim().to_lowercase();
+        let asset = self
+            .items
+            .iter_mut()
+            .find(|a| a.id.to_lowercase() == want)
+            .ok_or_else(|| {
+                AppError::not_found(messages::text("ui.presetdata.assets.176", &[("id", id)]))
+            })?;
+        asset.variants.retain(|v| v != rel.trim());
+        self.write_variant_row(id)?;
         Ok(())
     }
 
@@ -770,16 +888,28 @@ impl Assets {
                 AppError::not_found(messages::text("ui.presetdata.assets.176", &[("id", id)]))
             })?;
         let target = rel.trim().to_string();
-        let idx = asset
-            .variants
-            .iter()
-            .position(|v| v == &target)
-            .ok_or_else(|| {
-                AppError::invalid_argument(format!("这条资产的同族里没有这个文件：{target}"))
-            })?;
-        let current = asset.path.clone();
-        asset.variants[idx] = current;
-        asset.path = target;
+        if target.is_empty() || asset.path.trim() == target {
+            return Ok(());
+        }
+        match asset.variants.iter().position(|v| v == &target) {
+            /* 在留档里：与当前那张对调 */
+            Some(i) => {
+                let current = asset.path.clone();
+                asset.variants[i] = current;
+                asset.path = target;
+            }
+            /* 不在留档里（`source/` 下的原图从来不在里面）：当前那张退进留档，
+            目标直接采用。族员是按文件名约定算的，不能因为"没登记过"就拒掉。 */
+            None => {
+                let current = asset.path.trim().to_string();
+                if !current.is_empty() {
+                    asset.variants.retain(|v| v != &current && v != &target);
+                    asset.variants.insert(0, current);
+                }
+                asset.path = target;
+            }
+        }
+        self.write_variant_row(id)?;
         Ok(())
     }
 
@@ -1732,5 +1862,89 @@ mod tests {
             Some("later"),
             "未分组的图不该被空组收走"
         );
+    }
+
+    /* ---------- 同族变体：必须真写进台账 ---------- */
+
+    /// 一条只有路径的探针（`one()` 那种形状，`path` 由参数给）
+    fn path_only(id: &str, path: &str) -> String {
+        format!("[[assets]]\nid = '{id}'\ntype = 'guide'\nname = 'n'\npath = '{path}'\n")
+    }
+
+    /// **切变体要真写进文档面**：只改内存的话落盘序列化的是旧字节，
+    /// `atomic_write` 会因"内容没变"跳过 —— 界面上就是点了没反应（2026-12-05 那个病）。
+    #[test]
+    fn switching_a_variant_rewrites_the_ledger_row() {
+        let before = path_only("g1", "p.webp");
+        let (dir, mut a) = fixture(&before);
+        a.switch_variant("g1", "q.webp").expect("切到同族另一张");
+
+        assert_eq!(a.get("g1").expect("还在").path, "q.webp");
+        let after = a.to_toml();
+        assert_ne!(after, before, "文本必须变 —— 这是「有没有东西可存」的判据");
+        assert!(after.contains("path = 'q.webp'"), "实测：{after}");
+        assert!(
+            after.contains("variants = ['p.webp']"),
+            "原来那张要进留档，实测：{after}"
+        );
+
+        // 落到盘上再读回来：重启之后仍是新的那张
+        a.write().expect("写");
+        let again = Assets::load_from(dir.path()).expect("重读");
+        let row = again.get("g1").expect("还在");
+        assert_eq!(row.path, "q.webp");
+        assert_eq!(row.variants, vec!["p.webp".to_owned()]);
+
+        // 再切回去：两张对调，谁都不丢
+        let mut again = again;
+        again.switch_variant("g1", "p.webp").expect("切回");
+        assert_eq!(again.get("g1").expect("还在").path, "p.webp");
+        assert_eq!(
+            again.get("g1").expect("还在").variants,
+            vec!["q.webp".to_owned()],
+            "切回之后留档里是刚让位的那张"
+        );
+    }
+
+    /// **采用新图**（压缩 / 加投影 / 标注成品）：`path` 换新，旧的那张进 `variants` 首位
+    #[test]
+    fn adopting_a_product_moves_the_old_one_into_variants() {
+        let (_d, mut a) = fixture(&path_only("g1", "p.webp"));
+        a.adopt_path("g1", "g1.rendered.webp").expect("采用");
+        let out = a.to_toml();
+        assert!(out.contains("path = 'g1.rendered.webp'"), "实测：{out}");
+        assert!(out.contains("variants = ['p.webp']"), "实测：{out}");
+    }
+
+    /// **留档的增删**也要过文档面；删空了就不留 `variants` 这个键
+    #[test]
+    fn adding_and_dropping_a_variant_stays_in_the_document() {
+        let (_d, mut a) = fixture(&path_only("g1", "p.webp"));
+        a.add_variant("g1", "q.webp").expect("记一张派生件");
+        let out = a.to_toml();
+        assert!(out.contains("path = 'p.webp'"), "当前那张不动：{out}");
+        assert!(out.contains("variants = ['q.webp']"), "实测：{out}");
+
+        a.remove_variant("g1", "q.webp").expect("删掉");
+        let out = a.to_toml();
+        assert!(
+            !out.contains("variants"),
+            "空了就该连键一起去掉（与 `skip_serializing_if` 对齐）：{out}"
+        );
+        assert!(out.contains("path = 'p.webp'"), "实测：{out}");
+    }
+
+    /// **mkPreset 没有可切换的那一格**：报出来，不留下"内存有、文档没有"的两套账
+    #[test]
+    fn a_mk_preset_row_refuses_to_switch_variants() {
+        let text = "[[assets]]\nid = 'm1'\ntype = 'mkPreset'\nname = 'n'\nmachineId = 'A1'\nversionId = 'V1'\n";
+        let (_d, mut a) = fixture(text);
+        let err = a.switch_variant("m1", "x.webp").expect_err("必须拒");
+        assert!(
+            err.message.contains("版本命名规则"),
+            "错误要说清为什么改不了，实测：{}",
+            err.message
+        );
+        assert_eq!(a.to_toml(), text, "拒了就不许动文档面");
     }
 }

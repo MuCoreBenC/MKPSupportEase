@@ -98,7 +98,9 @@ serde_json.workspace = true
 # （一个 exe 两种角色，见 `src/args.rs` / `src/hook.rs`），那两个 crate 因此成了必需依赖。
 [features]
 default = []
-workbench = ["dep:sysinfo"]
+# `dep:webp` 挂在这一档：只有工作台要编 libwebp（有损 webp），
+# 给用户的二进制不碰 C 工具链，与 `src/workbench/**` 同一条闸
+workbench = ["dep:sysinfo", "dep:webp"]
 
 [dependencies]
 tauri = { version = "2.9.1", features = ["macos-private-api"] }
@@ -188,10 +190,19 @@ ureq = { version = "3", default-features = false, features = ["rustls", "multipa
 # **为什么 `default-features = false` + 只开 png/webp**：默认那套会拖进 jpeg/gif/tiff/avif…
 # 与一大堆解码器；这里要的只有「读 PNG（原图）+ 写 WebP（成品）」两件事。
 #
-# ★ 编码走 `image-webp`（**纯 Rust**，不绑 libwebp）—— 代价是**只能无损**。
-#   实测（`cwebp` 对真图量的）：原 PNG 309.5 KB → 无损 webp **77.9 KB**（小 75%），
-#   而有损 q90 只再省 ~7 KB ⇒ 不值得为这点体积引一套 C 工具链（三平台 CI 都要能编）。
-image = { version = "0.25", default-features = false, features = ["png", "webp"] }
+# ★ 读图走 `image-webp`（**纯 Rust**）；**写有损 webp 走 `webp`**（下一条）。
+image = { version = "0.25", default-features = false, features = ["png", "webp", "jpeg"] }
+
+# 有损 webp 编码（2026-12-05 作者拍板：「引入 libwebp 做有损 webp」）。
+#
+# 为什么必须它：`image-webp` 只有 VP8L **无损**编码 —— 无损 webp 的旋钮只有分辨率，
+# 要做到「只变体积、不动尺寸」就只能走有损。`webp` 这层薄绑定把 libwebp 的 C 源码
+# 一起编进来（`libwebp-sys`），所以**三平台都要有 C 工具链**（macOS clang / Windows MSVC /
+# Linux gcc），这正是当初不引它的理由；现在作者要"原图百分之五十的大小"，值这一套。
+#
+# 标注台烧框那条（`workbench/app/render.rs`）仍走无损：框边与编号是硬边，
+# 有损会在框线上起毛刺。
+webp = { version = "0.3", optional = true }
 
 # 编号里那个数字（`workbench/app/render.rs` 的 `draw_number`）。
 #

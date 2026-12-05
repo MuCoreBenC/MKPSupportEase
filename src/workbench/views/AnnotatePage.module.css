@@ -85,16 +85,24 @@
   background: var(--w-line);
 }
 
-.readout {
-  /*
-   * ★ 坐标那条**贴在它所在那一行的右端**（2026-10-17 作者：「这个坐标固定在第二行的右侧吧」）。
-   *   它是工具栏最后一项 + `margin-left:auto` ⇒ 前面的撑开格吃掉所有空位，它自然靠右；
-   *   窄窗口挤成两行时，它落在第二行、也还是贴着那一行的右端。
-   */
-  margin-left: auto;
+/*
+ * 坐标读数浮在画布左下角（2026-12-05 作者：「它一出现就把上面那一行顶高，图跟着一缩一缩」）。
+ *
+ * 位置绝对、`pointer-events: none`：既不占工具栏一行，也不吃画布上的拖拽。
+ * 宽度随文字变，但它不在任何流的旁边 —— 变多少都不影响别人的排版。
+ */
+.readoutFloat {
+  position: absolute;
+  left: 14px;
+  bottom: 12px;
+  z-index: 3;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--w-card) 78%, transparent);
   font-size: var(--w-fs-base);
   color: var(--w-t2);
   white-space: nowrap;
+  pointer-events: none;
 }
 
 /*
@@ -225,6 +233,8 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;
   gap: 10px;
+  /* 坐标读数浮在画布左下角（见 `.readoutFloat`） */
+  position: relative;
 }
 
 .stage {

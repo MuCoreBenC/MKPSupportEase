@@ -126,8 +126,10 @@ pub mod store;
 #[cfg(test)]
 mod provenance_parity;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use serde::Serialize;
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
 use crate::error::AppError;
 
@@ -195,6 +197,62 @@ fn window_title() -> String {
     "SupportEase 工作台".to_owned()
 }
 
+/// 「有改动没保存，要不要先存一份」的请求事件 —— 关窗与 Cmd+Q 都发它。
+///
+/// ★ 这一串只在两处出现：这里与前端 `src/workbench/api.ts` 的 `WB_CLOSE_EVENT`。
+pub const CLOSE_REQUEST_EVENT: &str = "wb://close-requested";
+
+/// 前端已经把这件事问完了（保存了 / 放弃 / 用户还是要关）—— 再来的关闭请求直接放行。
+///
+/// 进程级的：一扇窗只有一个工作台，问过就是问过了。
+static CLOSE_OK: AtomicBool = AtomicBool::new(false);
+
+/// 关窗 / 退出前那一道闸：有没保存的改动就**拦住**，让前端弹一次确认。
+///
+/// 返回 `true` = 已经拦下（前端会收到 [`CLOSE_REQUEST_EVENT`]）；
+/// `false` = 放行（没改动，或者前端已经确认过）。
+///
+/// 判据在后端算一处（[`app::session_dirty`]）：这一刻前端可能正在被关，
+/// 再要一次状态就是跟一扇关着的窗说话。
+fn guard_close(app: &AppHandle) -> bool {
+    /* 崩溃快照先落，再问脏不脏（这一步自己拿锁，顺序不能反） */
+    app::flush_now();
+    /* 前端已经问过了 / 本来就没有改动 ⇒ 放行 */
+    if CLOSE_OK.load(Ordering::SeqCst) || !app::session_dirty() {
+        return false;
+    }
+    /* 先拦后发：反过来的话前端可能先关掉，我们这边还在 prevent，窗就"关不掉"了。
+     * **发不出去就别拦** —— 界面那边问不到人时，把窗锁死比丢一份草稿更糟。 */
+    match app.emit(CLOSE_REQUEST_EVENT, ()) {
+        Ok(()) => {
+            tracing::info!("有未保存的改动：这次关闭先拦下，等界面回答");
+            true
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "关闭确认发不出去，按放行处理");
+            false
+        }
+    }
+}
+
+/// run 循环里那一条：macOS 的 `Cmd+Q` / Dock 退出走 `ExitRequested`，
+/// **不经过窗口的 `CloseRequested`** —— 两条路都要问一次。
+pub fn on_run_event(app: &AppHandle, event: &tauri::RunEvent) {
+    if let tauri::RunEvent::ExitRequested { api, .. } = event {
+        if guard_close(app) {
+            api.prevent_exit();
+        }
+    }
+}
+
+/// 前端问完之后的收尾：**先立牌再退**，这样紧跟着的一次 `ExitRequested` 不会再问一遍。
+///
+/// 命令本体在 [`app::wb_close_now`]（`wb_*` 一律住在 `app` 那一支）。
+pub fn close_confirmed(app: &AppHandle) {
+    CLOSE_OK.store(true, Ordering::SeqCst);
+    app.exit(0);
+}
+
 /// 开工作台窗口。已经开着就聚焦，不重复开第二个。
 ///
 /// 刻意**不带** transparent / titleBarStyle=Overlay 这些客户端的窗口花活：
@@ -247,10 +305,16 @@ pub fn open_window(app: &AppHandle) -> Result<(), AppError> {
 
     /* 草稿在内存里，磁盘上只有崩溃快照。落盘三个时机里的两个挂在窗口事件上：
     失焦（去别的窗口了，这会儿写不碍事）与关闭前（最后一次机会）。
-    第三个是「空闲 2 秒」，由下面那个计时器管。 */
-    win.on_window_event(|e| match e {
-        tauri::WindowEvent::Focused(false) | tauri::WindowEvent::CloseRequested { .. } => {
-            app::flush_now();
+    第三个是「空闲 2 秒」，由下面那个计时器管。
+
+    ★ **关闭这一支还要拦一道**（2026-12-05）：草稿不跨重启，所以「关掉 = 改动没了」。
+    有没保存的改动就先 `prevent_close()` 并让前端弹「保存 / 放弃 / 取消」，别静默丢。 */
+    let close_handle = app.clone();
+    win.on_window_event(move |e| match e {
+        tauri::WindowEvent::Focused(false) => app::flush_now(),
+        /* 有没保存的改动 ⇒ 拦住，让前端问一句（没有就落空到 `_`，照常关） */
+        tauri::WindowEvent::CloseRequested { api, .. } if guard_close(&close_handle) => {
+            api.prevent_close();
         }
         _ => {}
     });

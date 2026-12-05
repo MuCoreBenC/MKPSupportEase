@@ -105,29 +105,40 @@ export default function TutorialModal({
       }
       footer={
         <>
-          {/* 翻页住在页脚左下角（外面的页脚是右对齐的，靠这里把它顶到最左） */}
-          {figures.length > 1 && (
-            <span className={s.footLead}>
-              <button
-                type="button"
-                className={s.arrow}
-                aria-label={tr('postproc.guide.prev')}
-                disabled={at === 0}
-                onClick={() => setPage(at - 1)}
-              >
-                <Chevron dir="left" />
-              </button>
-              <span className={s.page}>{tr('postproc.guide.pageAria', { n: at + 1, m: figures.length })}</span>
-              <button
-                type="button"
-                className={s.arrow}
-                aria-label={tr('postproc.guide.next')}
-                disabled={at === last}
-                onClick={() => setPage(at + 1)}
-              >
-                <Chevron dir="right" />
-              </button>
+          {/*
+           * 翻页**居中**：页脚是「左占位 / 分页 / 右占位」三栏 —— 只靠
+           * `margin-right:auto` 会把它顶到最左，右边再多一颗按钮就全长歪。
+           */}
+          {figures.length > 1 ? (
+            <span className={s.footBar}>
+              <span className={s.footSide} />
+              <span className={s.pager}>
+                <button
+                  type="button"
+                  className={s.arrow}
+                  aria-label={tr('postproc.guide.prev')}
+                  disabled={at === 0}
+                  onClick={() => setPage(at - 1)}
+                >
+                  <Chevron dir="left" />
+                </button>
+                <span className={s.page}>
+                  {tr('postproc.guide.pageAria', { n: at + 1, m: figures.length })}
+                </span>
+                <button
+                  type="button"
+                  className={s.arrow}
+                  aria-label={tr('postproc.guide.next')}
+                  disabled={at === last}
+                  onClick={() => setPage(at + 1)}
+                >
+                  <Chevron dir="right" />
+                </button>
+              </span>
+              <span className={s.footSide} />
             </span>
+          ) : (
+            <span className={s.footLead} />
           )}
           <Btn variant="primary" onClick={onClose}>
             {tr('guide.ok')}

@@ -852,6 +852,9 @@ export default function AnnotatePage() {
                   url: assetUrl(`/assets/${v.sourceImage}`),
                   /* 面板顶上要写出来：这一条读的是哪份原图 */
                   sourcePath: v.sourceImage,
+                  /* ★ 客户视角看**这份标注的成品**，不看台账那条 ——
+                     台账可能指着原图（同族里切到了原图），那条客户端拿到的是没框的图 */
+                  renderedUrl: assetUrl(`/assets/${v.renderedImage}`),
                 }
               : cur,
           )
@@ -964,6 +967,15 @@ export default function AnnotatePage() {
       .annoWrite(src.key, docOf(marks, src, assets ?? []), refScale(src.w))
       .then((v) => {
         setRepo({ path: v.path, doc: v.doc })
+        /*
+         * ★ 客户视角立刻指向**刚写出去的那张成品图**：保存前它可能还指着台账那条
+         * （同族里切到过原图，或清单是进页时读的旧一份），那条没有框。
+         */
+        setSrc((cur) =>
+          cur !== null && cur.key === src.key
+            ? { ...cur, renderedUrl: assetUrl(`/assets/${v.renderedImage}`) }
+            : cur,
+        )
         setConflict(null)
         clearStore(groupKeyOf(src))
         /*
@@ -1629,15 +1641,9 @@ export default function AnnotatePage() {
         </button>
         <span className={`${s.zoom} ${c.tnum}`}>{Math.round(scale * 100)}%</span>
         {/*
-         * ★★ **坐标那条压在行尾**（2026-10-17 作者：「这个坐标固定在第二行的右侧吧」）——
-         *   它放在这一行的**最后一项**、`.readout` 自带 `margin-left:auto` ⇒ 无论前面挤成
-         *   几行，它都贴在**它所在那一行的右端**（宽窗口时就是第一行行尾）。
+         * ★ 坐标读数**不在工具栏里**（作者：「它一出现就把这一行顶高，图跟着一缩一缩」）——
+         *   它挂在画布左下角（见下面 `.readoutFloat`），悬不悬停都不动别处的排版。
          */}
-        <span className={`${s.readout} ${c.tnum}`}>
-          {cursor === null || src === null
-            ? '悬停看坐标。'
-            : `x ${Math.round(cursor.x)} · y ${Math.round(cursor.y)} (${pct(cursor.x, src.w)}, ${pct(cursor.y, src.h)})`}
-        </span>
       </div>
 
       <div className={s.body}>
@@ -1847,6 +1853,15 @@ export default function AnnotatePage() {
             </div>
           )}
         </div>
+
+        {/* 坐标读数：画布左下角浮着（不占工具栏那一行，悬停不再把画布顶得忽大忽小） */}
+        {src !== null && (
+          <span className={`${s.readoutFloat} ${c.tnum}`}>
+            {cursor === null
+              ? '悬停看坐标。'
+              : `x ${Math.round(cursor.x)} · y ${Math.round(cursor.y)} (${pct(cursor.x, src.w)}, ${pct(cursor.y, src.h)})`}
+          </span>
+        )}
 
         <aside
           className={s.panel}
