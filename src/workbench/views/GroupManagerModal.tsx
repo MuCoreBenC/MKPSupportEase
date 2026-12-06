@@ -282,7 +282,7 @@ export default function GroupManagerModal({
       open={open}
       title="管理分组"
       subtitle="一组 = 归在一起的那几张图；登记在台账 `[[groups]]`，跟着仓库走"
-      size="lg"
+      size="xl"
       onClose={onClose}
       footer={
         <>
@@ -341,9 +341,7 @@ export default function GroupManagerModal({
                   }}
                 >
                   <span className={s.rowName}>{grp.name}</span>
-                  <span className={s.rowMeta}>
-                    {grp.members.length} 张 · {grp.id}
-                  </span>
+                  <span className={s.rowMeta}>{grp.members.length} 张</span>
                 </button>
                 <button
                   type="button"
@@ -429,35 +427,33 @@ export default function GroupManagerModal({
                   {addQuery.trim() === '' ? '没有能加的了（都在别的组里了）' : '没有匹配的图'}
                 </div>
               )}
-              <div className={g.wall}>
-                {candidates.map((a) => (
-                  <div key={a.id} className={g.tile}>
-                    <button
-                      type="button"
-                      className={g.tileShot}
-                      title={onPreview === undefined ? a.path : '点击放大'}
-                      onClick={() => onPreview?.(a)}
-                    >
-                      <img src={assetUrl(a.url)} alt="" loading="lazy" draggable={false} />
-                    </button>
-                    <span className={g.tileName} title={a.path}>
-                      {a.display}
-                    </span>
-                    <button
-                      type="button"
-                      className={`${s.btn} ${s.btnSm}`}
-                      onClick={() => {
-                        setDraftMembers((ms) => [
-                          ...ms,
-                          { asset: a.id, display: a.display, role: '' },
-                        ])
-                      }}
-                    >
-                      加入
-                    </button>
-                  </div>
-                ))}
-              </div>
+              {candidates.map((a) => (
+                <div key={a.id} className={g.listRow}>
+                  <button
+                    type="button"
+                    className={g.rowShot}
+                    title={onPreview === undefined ? a.path : '点击放大'}
+                    onClick={() => onPreview?.(a)}
+                  >
+                    <img src={assetUrl(a.url)} alt="" loading="lazy" draggable={false} />
+                  </button>
+                  <span className={g.rowName} title={a.path}>
+                    {a.display}
+                  </span>
+                  <button
+                    type="button"
+                    className={`${s.btn} ${s.btnSm}`}
+                    onClick={() =>
+                      setDraftMembers((ms) => [
+                        ...ms,
+                        { asset: a.id, display: a.display, role: '' },
+                      ])
+                    }
+                  >
+                    加入
+                  </button>
+                </div>
+              ))}
             </div>
           )}
 
@@ -474,79 +470,71 @@ export default function GroupManagerModal({
                       <span className={g.bucketName}>{b.label}</span>
                       <span className={s.rowMeta}>{b.items.length} 张</span>
                     </div>
-                    <div className={g.wall}>
-                      {b.items.map(({ m, i }, k) => (
-                        <div key={m.asset} className={g.tile}>
-                          <button
-                            type="button"
-                            className={g.tileShot}
-                            title={onPreview === undefined ? m.display : '点击放大'}
-                            onClick={() => {
-                              const a = byId.get(m.asset)
-                              if (a !== undefined) onPreview?.(a)
-                            }}
-                          >
-                            <img
-                              src={assetUrl(byId.get(m.asset)?.url ?? '')}
-                              alt=""
-                              loading="lazy"
-                              draggable={false}
-                            />
-                          </button>
-                          {/* 序号 = 「平台 + 深浅」这一格里的位次 */}
-                          <span className={g.tileMeta}>
-                            <span className={`${g.memIdx} ${s.tnum}`}>{k + 1}</span>
-                            <span className={g.tileName} title={m.display}>
-                              {m.display}
-                            </span>
-                          </span>
-                          <input
-                            className={`${s.inp} ${g.role}`}
-                            value={m.role}
-                            list="grp-roles"
-                            placeholder="light-mac"
-                            title="平台 + 深浅：浅色写 light、深色写 dark，mac / win 接在后面（例 light-mac）"
-                            onChange={(e) =>
-                              setDraftMembers((ms) =>
-                                ms.map((x, j) => (j === i ? { ...x, role: e.target.value } : x)),
-                              )
-                            }
+                    {b.items.map(({ m, i }, k) => (
+                      <div key={m.asset} className={g.listRow}>
+                        <button
+                          type="button"
+                          className={g.rowShot}
+                          title={onPreview === undefined ? m.display : '点击放大'}
+                          onClick={() => {
+                            const a = byId.get(m.asset)
+                            if (a !== undefined) onPreview?.(a)
+                          }}
+                        >
+                          <img
+                            src={assetUrl(byId.get(m.asset)?.url ?? '')}
+                            alt=""
+                            loading="lazy"
+                            draggable={false}
                           />
-                          <span className={g.tileOps}>
-                            <button
-                              type="button"
-                              className={g.grpMove}
-                              aria-label="这张前移一位"
-                              title="这一格里往前挪一位"
-                              disabled={k === 0}
-                              onClick={() => moveMember(i, -1)}
-                            >
-                              ↑
-                            </button>
-                            <button
-                              type="button"
-                              className={g.grpMove}
-                              aria-label="这张后移一位"
-                              title="这一格里往后挪一位"
-                              disabled={k === b.items.length - 1}
-                              onClick={() => moveMember(i, 1)}
-                            >
-                              ↓
-                            </button>
-                            <button
-                              type="button"
-                              className={`${s.btn} ${s.btnSm}`}
-                              title="从这一组移出去（它不会删，只是变回未分组）"
-                              onClick={() =>
-                                setDraftMembers((ms) => ms.filter((_, j) => j !== i))
-                              }
-                            >
-                              移出
-                            </button>
-                          </span>
-                        </div>
-                      ))}
-                    </div>
+                        </button>
+                        {/* 序号 = 「平台 + 深浅」这一格里的位次，那四张就是 1、2、3、4 */}
+                        <span className={`${g.rowNo} ${s.tnum}`}>{k + 1}</span>
+                        <span className={g.rowName} title={m.display}>
+                          {m.display}
+                        </span>
+                        <input
+                          className={`${s.inp} ${g.role}`}
+                          value={m.role}
+                          list="grp-roles"
+                          placeholder="light-mac"
+                          title="平台 + 深浅：浅色写 light、深色写 dark，mac / win 接在后面（例 light-mac）"
+                          onChange={(e) =>
+                            setDraftMembers((ms) =>
+                              ms.map((x, j) => (j === i ? { ...x, role: e.target.value } : x)),
+                            )
+                          }
+                        />
+                        <button
+                          type="button"
+                          className={g.grpMove}
+                          aria-label="这张前移一位"
+                          title="这一格里往前挪一位"
+                          disabled={k === 0}
+                          onClick={() => moveMember(i, -1)}
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          className={g.grpMove}
+                          aria-label="这张后移一位"
+                          title="这一格里往后挪一位"
+                          disabled={k === b.items.length - 1}
+                          onClick={() => moveMember(i, 1)}
+                        >
+                          ↓
+                        </button>
+                        <button
+                          type="button"
+                          className={`${s.btn} ${s.btnSm}`}
+                          title="从这一组移出去（它不会删，只是变回未分组）"
+                          onClick={() => setDraftMembers((ms) => ms.filter((_, j) => j !== i))}
+                        >
+                          移出
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 ))}
               </div>
