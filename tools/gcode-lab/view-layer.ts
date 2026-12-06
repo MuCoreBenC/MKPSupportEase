@@ -16,6 +16,8 @@
 import type { BBox, PrintKind, PrintModel } from '../../src/app/glueLab/parse'
 import type { SegGroup, SegInfo } from '../../src/app/glueLab/groups'
 import { PRINT_KINDS } from '../../src/app/glueLab/parse'
+import { HIGHLIGHT_CHANNELS, highlightColor, isAbsoluteSegment } from './highlight'
+import type { HighlightGroups } from './highlight'
 import { palette } from './theme'
 import type { Palette } from './theme'
 
@@ -109,8 +111,10 @@ export class ViewLayer {
   private selected: number | null = null
   /** 选中整组时，组内每段都亮（与 `selected` 互斥） */
   private selectedGroup: number | null = null
-  /** 内核事件命中的段（只读高亮） */
-  private eventSegs: number[] = []
+  /** 分通道的段高亮（只读） */
+  private highlights: HighlightGroups = {}
+  /** 全文 G-code move 的独立高亮层，换层不清 */
+  private absoluteHighlights: HighlightGroups = {}
   private scale = 3
   private cx = 0
   private cy = 0
@@ -163,6 +167,7 @@ export class ViewLayer {
       /* 段号与组号都是「这一层里的」，换层就作废 */
       this.selected = null
       this.selectedGroup = null
+      this.highlights = {}
     } else if (this.selected !== null && this.selected >= data.segs.length) {
       this.selected = null
       this.selectedGroup = null
@@ -192,16 +197,32 @@ export class ViewLayer {
     return this.selectedGroup
   }
 
-  /** 内核事件命中的段：仍按原有段色画，只把线宽抬起来 */
+  /** 旧调用只给事件通道；新调用可以一次给多层 */
   setEventHighlight(segs: readonly number[] | null): void {
-    this.eventSegs = segs === null ? [] : [...segs]
+    this.setHighlights({ event: segs ?? [] })
+  }
+
+  setHighlights(groups: HighlightGroups): void {
+    this.highlights = groups
     this.draw()
+  }
+
+  /** 全文 G-code move 的独立高亮层，不依赖当前层的 segment 下标 */
+  setAbsoluteHighlights(groups: HighlightGroups): void {
+    this.absoluteHighlights = groups
+    this.draw()
+  }
+
+  /** 按目标 Bounds 取景，不框整层 */
+  frameBounds(bbox: BBox, ratio = 0.72): void {
+    this.applyFit(bbox, ratio)
   }
 
   clear(emptyText = '把产物 G-code 拖进窗口'): void {
     this.data = null
     this.selected = null
     this.selectedGroup = null
+    this.highlights = {}
     this.emptyText = emptyText
     this.draw()
   }
@@ -345,6 +366,7 @@ export class ViewLayer {
     this.drawGrid(p.grid)
     this.drawModels(d, p)
     this.drawSegments(d)
+    this.drawHighlights(d)
     this.drawLabels(d)
     this.drawHud(d, p.dim, p.text)
     if (!d.hasBlock) this.drawCenterText('这一层没有涂胶面', p.dim)
@@ -450,9 +472,44 @@ export class ViewLayer {
 
   /** 这一条要不要亮：选了整组就按组，选了单段就按段 */
   private isHighlighted(index: number, d: LayerViewData): boolean {
-    if (this.eventSegs.length > 0) return this.eventSegs.includes(index)
     if (this.selectedGroup !== null) return (d.groupOf[index] ?? -1) === this.selectedGroup
     return index === this.selected
+  }
+
+  private drawHighlights(d: LayerViewData): void {
+    const { ctx } = this
+    const byIndex = new Map(d.segs.map((seg) => [seg.index, seg]))
+    const p = palette()
+    ctx.save()
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    ctx.lineWidth = 5.4
+    ctx.globalAlpha = 0.92
+    ctx.setLineDash([])
+    for (const channel of HIGHLIGHT_CHANNELS) {
+      const values = [
+        ...(this.highlights[channel] ?? []),
+        ...(this.absoluteHighlights[channel] ?? []),
+      ]
+      if (values.length === 0) continue
+      ctx.strokeStyle = highlightColor(channel, p)
+      for (const value of values) {
+        if (isAbsoluteSegment(value)) {
+          const [ax, ay] = this.toScreen(value.from.x, value.from.y)
+          const [bx, by] = this.toScreen(value.to.x, value.to.y)
+          ctx.beginPath()
+          ctx.moveTo(ax, ay)
+          ctx.lineTo(bx, by)
+          ctx.stroke()
+          continue
+        }
+        const seg = byIndex.get(value)
+        if (seg === undefined) continue
+        this.traceSegment(seg)
+        ctx.stroke()
+      }
+    }
+    ctx.restore()
   }
 
   /** 段色 / 组的虚线由这里统一决定 */

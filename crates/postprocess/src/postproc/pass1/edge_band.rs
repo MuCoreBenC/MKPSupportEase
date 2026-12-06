@@ -69,6 +69,28 @@ struct Move {
     e: f64,
 }
 
+/// 边缘带的一条命中的移动。id 保持层内口径，ref 另带坐标供工作台反查真实路径。
+#[derive(Clone, Debug, PartialEq)]
+struct EdgeFeature {
+    id: String,
+    from: (f64, f64),
+    to: (f64, f64),
+}
+
+impl EdgeFeature {
+    fn ref_id(&self) -> String {
+        let clean = |v: f64| if v == 0.0 { 0.0 } else { v };
+        format!(
+            "{}@{:.3},{:.3},{:.3},{:.3}",
+            self.id,
+            clean(self.from.0),
+            clean(self.from.1),
+            clean(self.to.0),
+            clean(self.to.1)
+        )
+    }
+}
+
 /// 这一层涂胶点的格子图 + 距离场。
 struct EdgeGrid {
     x0: f64,
@@ -537,7 +559,7 @@ pub(crate) fn apply(
     let mut out: Vec<String> = Vec::with_capacity(iface.len());
     /* 当前发射端的落笔档：`false` = 正常，`true` = 抬高。只在切换处插标记 */
     let mut raised = false;
-    let mut edge_features: Vec<String> = Vec::new();
+    let mut edge_features: Vec<EdgeFeature> = Vec::new();
 
     for (idx, line) in iface.iter().enumerate() {
         /*
@@ -565,7 +587,11 @@ pub(crate) fn apply(
             /* 下方支撑余量够 ⇒ 这一小段不抬（只在「本来要抬」时才有意义） */
             let edge = p.edge && !under.is_some_and(|(grid, mm)| grid.covers(m, p.t0, p.t1, mm));
             if edge {
-                edge_features.push(format!("edge:{}", m.line));
+                edge_features.push(EdgeFeature {
+                    id: format!("edge:{}", m.line),
+                    from: m.from,
+                    to: m.to,
+                });
             }
             if edge != raised {
                 out.push(if edge {
@@ -592,13 +618,17 @@ pub(crate) fn apply(
         .iter()
         .filter(|l| l.as_str() == MARKER_EDGE_RAISE)
         .count();
-    edge_features.sort_unstable();
-    edge_features.dedup();
+    edge_features.sort_by(|a, b| a.id.cmp(&b.id));
+    edge_features.dedup_by(|a, b| a.id == b.id);
+    let feature_ids = edge_features
+        .iter()
+        .map(|f| f.id.clone())
+        .collect::<Vec<_>>();
     let geometry_refs = edge_features
         .iter()
-        .map(|id| GeometryRef {
+        .map(|f| GeometryRef {
             kind: "edge_move".to_string(),
-            id: id.clone(),
+            id: f.ref_id(),
         })
         .collect();
     trace::event_ex(
@@ -615,7 +645,7 @@ pub(crate) fn apply(
             pass: Some(1),
             stage: Some("edge_band".to_string()),
             layer_indices: Vec::new(),
-            feature_ids: edge_features.clone(),
+            feature_ids,
             annotation_ids: vec![
                 MARKER_EDGE_RAISE.to_string(),
                 MARKER_EDGE_NORMAL.to_string(),
@@ -904,6 +934,16 @@ mod tests {
 
     fn lines(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn edge_ref_id_carries_coordinates() {
+        let feature = EdgeFeature {
+            id: "edge:14".to_string(),
+            from: (1.0, 2.0),
+            to: (3.0, 4.0),
+        };
+        assert_eq!(feature.ref_id(), "edge:14@1.000,2.000,3.000,4.000");
     }
 
     /// 一张 `size × size` 的蛇形涂胶面（线距 0.4mm，与真机一个量级）。

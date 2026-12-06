@@ -28,10 +28,25 @@ describe('buildWorkbenchModel', () => {
     expect(eventsOfPass(model, 2).map((e) => e.id)).toEqual(['pass2/insert_bottom_glue'])
     expect(model.features).toEqual([expect.objectContaining({ id: 'F-1', status: 'identified' })])
     expect(model.annotations).toEqual([
-      expect.objectContaining({ id: 'A-1', createdBy: 'edge_band/edge', consumedBy: ['pass2/insert_bottom_glue'] }),
+      expect.objectContaining({ id: 'A-1', createdBy: '0:edge_band/edge', consumedBy: ['1:pass2/insert_bottom_glue'] }),
     ])
     expect(model.byFeature.get('F-1')).toHaveLength(1)
     expect(model.byAnnotation.get('A-1')).toHaveLength(2)
+    expect(model.byInstance.get('0:edge_band/edge')?.order).toBe(0)
+  })
+
+  it('同名事件按 order 保留全部实例', () => {
+    const twice = DOC + '\n' + JSON.stringify({
+      kind: 'record', id: 'edge_band/edge', name: '边缘带', order: 2,
+      before_lines: 10, after_lines: 12, added: 0, removed: 0, hunks: [], layers: [], meta: {},
+      pass: 1, stage: 'edge_band', feature_ids: ['F-2'], geometry_refs: [],
+    })
+    const doc = parseTrace(twice)
+    const model = buildWorkbenchModel(doc)
+
+    expect(model.events.filter((e) => e.id === 'edge_band/edge')).toHaveLength(2)
+    expect(model.byInstance.has('0:edge_band/edge')).toBe(true)
+    expect(model.byInstance.has('2:edge_band/edge')).toBe(true)
   })
 
   it('旧 trace 没有新字段时模型为空但不报错', () => {

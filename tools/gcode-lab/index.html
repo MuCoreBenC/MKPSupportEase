@@ -170,23 +170,6 @@
             </div>
           </div>
         </div>
-        <div id="workbench" class="workbench hidden">
-          <div class="wb-bar">
-            <button type="button" data-wb-mode="pipeline" class="on">管线</button>
-            <button type="button" data-wb-mode="spatial">空间</button>
-            <button type="button" data-wb-mode="trace">追踪</button>
-            <span id="wb-status" class="wb-status">—</span>
-          </div>
-          <div class="wb-body">
-            <aside id="wb-left" class="wb-left"></aside>
-            <section class="wb-center">
-              <div id="wb-pipeline" class="wb-pipeline"></div>
-              <canvas id="wb-canvas" class="wb-canvas"></canvas>
-            </section>
-            <aside id="wb-right" class="wb-right"></aside>
-          </div>
-          <div id="wb-timeline" class="wb-timeline"></div>
-        </div>
         <div id="scale" class="scale">—</div>
         <div id="badge" class="badge hidden"></div>
         <div id="layers" class="layers hidden">
@@ -247,6 +230,21 @@
         <div class="panel-head">
           <span id="detail-title">逐条诊断</span>
           <span id="detail-sub" class="muted"></span>
+        </div>
+        <div id="workbench" class="workbench hidden">
+          <div class="wb-bar">
+            <button type="button" data-wb-mode="pipeline" class="on">管线</button>
+            <button type="button" data-wb-mode="spatial">空间</button>
+            <button type="button" data-wb-mode="trace">追踪</button>
+            <span id="wb-status" class="wb-status">—</span>
+            <button id="wb-close" type="button" class="wb-close" title="关闭内核面板" aria-label="关闭内核面板">×</button>
+          </div>
+          <div class="wb-body">
+            <div id="wb-pipeline" class="wb-pipeline"></div>
+            <aside id="wb-left" class="wb-left"></aside>
+            <aside id="wb-right" class="wb-right"></aside>
+          </div>
+          <div id="wb-timeline" class="wb-timeline"></div>
         </div>
         <div id="faces" class="faces"></div>
         <div id="detail" class="detail"></div>

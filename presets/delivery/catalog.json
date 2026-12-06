@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "d77a1a084778956a",
+  "revision": "b5be3fe290d1fbc0",
   "publishedAt": "2026-11-30T13:36:51Z",
   "brands": [
     {
@@ -824,19 +824,19 @@
       "members": [
         {
           "asset": "guide-bambu-advanced",
-          "role": "light-mac"
+          "role": "dark-mac"
         },
         {
           "asset": "guide-bambu-script",
-          "role": "light-mac"
+          "role": "dark-mac"
         },
         {
           "asset": "guide-bambu-menu",
-          "role": "light-mac"
+          "role": "dark-mac"
         },
         {
           "asset": "guide-bambu-devmode",
-          "role": "light-mac"
+          "role": "dark-mac"
         }
       ]
     }

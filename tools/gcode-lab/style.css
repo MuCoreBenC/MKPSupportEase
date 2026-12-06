@@ -1557,25 +1557,24 @@ input.vslider:disabled {
 /* ---------------- 内核可观测工作台 ---------------- */
 
 .workbench {
-  position: absolute;
-  inset: 0;
   display: flex;
+  flex: 1;
   flex-direction: column;
-  background: var(--bg);
+  min-height: 0;
+  background: var(--bg-1);
   color: var(--text);
-  z-index: 6;
 }
 
 .wb-bar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 7px 10px;
+  gap: 4px;
+  padding: 6px 8px;
   border-bottom: 1px solid var(--line);
 }
 
 .wb-bar button {
-  padding: 4px 10px;
+  padding: 4px 7px;
   border: 1px solid var(--line);
   border-radius: 5px;
   background: transparent;
@@ -1590,6 +1589,12 @@ input.vslider:disabled {
   color: var(--teal);
 }
 
+.wb-close {
+  flex: none;
+  font-size: 15px !important;
+  line-height: 1;
+}
+
 .wb-status {
   margin-left: auto;
   color: var(--dim);
@@ -1598,8 +1603,8 @@ input.vslider:disabled {
 }
 
 .wb-body {
-  display: grid;
-  grid-template-columns: 220px minmax(0, 1fr) 280px;
+  display: flex;
+  flex-direction: column;
   min-height: 0;
   flex: 1;
 }
@@ -1609,14 +1614,16 @@ input.vslider:disabled {
   overflow: auto;
   padding: 8px;
   font-size: 11px;
+  min-height: 0;
 }
 
 .wb-left {
-  border-right: 1px solid var(--line);
+  flex: 4 1 0;
+  border-bottom: 1px solid var(--line);
 }
 
 .wb-right {
-  border-left: 1px solid var(--line);
+  flex: 6 1 0;
 }
 
 .wb-side-title {
@@ -1628,7 +1635,8 @@ input.vslider:disabled {
 
 .wb-event,
 .wb-feature,
-.wb-annotation {
+.wb-annotation,
+.wb-geo {
   display: block;
   width: 100%;
   margin-bottom: 3px;
@@ -1646,9 +1654,21 @@ input.vslider:disabled {
 .wb-event:hover,
 .wb-event.on,
 .wb-feature:hover,
-.wb-annotation:hover {
+.wb-annotation:hover,
+.wb-geo:hover {
   background: var(--bg-2);
   color: var(--text);
+}
+
+.wb-geo {
+  border-left-color: var(--violet);
+  font-family: var(--mono);
+}
+
+.wb-geo.unresolved {
+  border-left-color: var(--line);
+  color: var(--dim);
+  cursor: default;
 }
 
 .wb-feature.identified { border-left-color: #7bc8a0; }
@@ -1657,26 +1677,21 @@ input.vslider:disabled {
 .wb-feature.marker { border-left-color: #b48cdD; }
 .wb-annotation { border-left-color: #4fd1c5; }
 
-.wb-center {
-  position: relative;
-  min-width: 0;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-}
-
 .wb-pipeline {
   display: flex;
-  gap: 6px;
-  padding: 10px;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 5px 6px;
   border-bottom: 1px solid var(--line);
+  flex: none;
 }
 
 .wb-pipeline.hidden { display: none; }
 
 .pipe-node {
-  flex: 1;
+  flex: 1 1 120px;
   min-width: 0;
-  padding: 10px 8px;
+  padding: 6px 7px;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--bg-1);
@@ -1699,11 +1714,6 @@ input.vslider:disabled {
   margin-top: 3px;
   color: var(--dim);
   font-size: 10px;
-}
-
-.wb-canvas {
-  width: 100%;
-  height: 100%;
 }
 
 .wb-detail-head {

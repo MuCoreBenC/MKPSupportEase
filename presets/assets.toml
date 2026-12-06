@@ -448,22 +448,6 @@ name = '设置菜单'
 path = 'guides/bambu-menu.rendered.frame.webp'
 variants = ['guides/bambu-menu.rendered.webp']
 
-# ==================== 分组（`[[groups]]` · 2026-10-16，2026-12-06 改口径） ====================
-#
-# **一组 = 归在一起的那几张图**：组只决定"怎么摆、谁先谁后"（作者：「两个以上的图片就可以
-# 分组」）。**标注不归组** —— 一份标注住在自己的池子里（`presets/assets/annotations/`），
-# 一张图用池子里哪一份记在标注那一侧的 `assetIds` 上。
-#
-# 组的顺序 = `[[groups]]` 的数组位置（界面上那个 1、2、3）；组内按成员的 `role` 分
-# **平台 → 深浅 → 序号**（`light-mac` / `dark-win`，没写平台的归「通用」）。
-#
-# 三条硬规矩（加载期就拦，见 `presetdata::assets::check_groups`）：
-#   ① 成员必须指着真资产、同一组里不重复（空组合法：先建组、再拉图）；
-#   ② 一张资产**至多属于一个组** —— 归类只能有一个答案；
-#   ③ `id` 只是登记用的标识（客户端按它认组），**建好之后不再改**。
-#
-# ★ 客户端**不认文件名**：它读 catalog 里的这张组表挑图（`open-with` 按 `role` 认浅深）。
-
 [[groups]]
 id = 'open-with'
 name = '打开方式引导'
@@ -476,26 +460,23 @@ role = 'light'
 asset = 'guide-open-with-dark'
 role = 'dark'
 
-# 后处理教程四页：同一组（归类 + 顺序），每页各自一份标注。
-# `role` = 平台 + 深浅（现在四页都是 mac 截图、浅色界面）；将来补 Windows / 深色就加
-# `light-win` / `dark-mac` 这类，组里自动分成 macOS / Windows 两排、各自从 1 数起。
 [[groups]]
 id = 'postproc'
 name = '后处理脚本'
 
 [[groups.members]]
 asset = 'guide-bambu-advanced'
-role = 'light-mac'
+role = 'dark-mac'
 
 [[groups.members]]
 asset = 'guide-bambu-script'
-role = 'light-mac'
+role = 'dark-mac'
 
 [[groups.members]]
 asset = 'guide-bambu-menu'
-role = 'light-mac'
+role = 'dark-mac'
 
 [[groups.members]]
 asset = 'guide-bambu-devmode'
-role = 'light-mac'
+role = 'dark-mac'
 

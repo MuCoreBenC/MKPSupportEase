@@ -1985,6 +1985,8 @@ export default function PostProcessModal({
       /* 这一屏从标题栏胶囊长出来 / 缩回去；量不到胶囊时 morph 自己会退化为直落 */
       morph={hasChipRect()}
       boxTestId="postprocess-dialog"
+      /* 结果那几扇点背景收起（跑着的时候不许 —— 那一刻只有「后台运行」这一条明路） */
+      closeOnScrim={!running}
       /* Esc 也一样收进那条口径：跑着的时候"收起来"只有「后台运行」这一条明路 */
       closeOnEsc={!running}
       onClose={finishForGood}

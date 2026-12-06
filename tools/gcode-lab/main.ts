@@ -36,6 +36,11 @@ import type { LineAlignment } from '../../src/app/glueLab/diff'
 import { indexLines, splitLines } from '../../src/app/glueLab/lines'
 import { buildImportCandidates } from '../../src/app/glueLab/importFiles'
 import type { ImportCandidate, ImportRole } from '../../src/app/glueLab/importFiles'
+import { boundsOfGlobalMoves, buildGlobalMoveIndex } from '../../src/app/glueLab/gcodeGeometry'
+import type { GlobalMoveIndex } from '../../src/app/glueLab/gcodeGeometry'
+import { resolveGeometryRefs } from '../../src/app/glueLab/geometryRefs'
+import type { GeometryRefsResolution } from '../../src/app/glueLab/geometryRefs'
+import type { GeometrySegment, HighlightGroups } from './highlight'
 import { buildWorkbenchModel } from '../../src/app/glueLab/pipelineEvents'
 import type { WorkbenchMode } from '../../src/app/glueLab/pipelineEvents'
 import { parseTrace } from '../../src/app/glueLab/trace'
@@ -76,7 +81,15 @@ const state = {
   blocks: [] as LabBlock[],
   index: 0,
   lines: 2,
-  view: '2d' as '2d' | '3d' | 'layer' | 'flow' | 'workbench',
+  view: '2d' as '2d' | '3d' | 'layer' | 'flow',
+  /** 右栏内核工作台开没开；中间舞台永远由 `view` 决定 */
+  workbenchOpen: false,
+  /** 当前事件里几何引用的解析结果 */
+  wbResolution: null as GeometryRefsResolution | null,
+  /** 当前聚焦的几何引用下标；切视口后要重新取景 */
+  wbFocusIndex: -1,
+  /** 产物全文的 G-code move 索引；不塞进涂胶块 */
+  globalGeometry: null as GlobalMoveIndex | null,
   selected: null as number | null,
   field: null as EdgeField | null,
   pitch: { mm: 0.4, samples: 0, fallback: true } as PitchEstimate,
@@ -230,7 +243,7 @@ const el = {
   wbTimeline: $('wb-timeline'),
   wbStatus: $('wb-status'),
   wbPipeline: $('wb-pipeline'),
-  wbCanvas: $<HTMLCanvasElement>('wb-canvas'),
+  wbClose: $<HTMLButtonElement>('wb-close'),
   llayer: $<HTMLInputElement>('llayer'),
   llayerVal: $('llayer-val'),
   lprev: $('lprev'),
@@ -268,7 +281,7 @@ const viewLayer = new ViewLayer(
 const flowView = new FlowView(el.flowCanvas)
 const pipelineView = new PipelineView(el.wbPipeline, (pass) => {
   const first = buildWorkbenchModel(state.trace).events.find((event) => event.pass === pass)
-  if (first !== undefined) selectWorkbenchEvent(first.id)
+  if (first !== undefined) selectWorkbenchEvent(first.instanceKey)
 })
 let workbenchView: WorkbenchView
 
@@ -295,10 +308,70 @@ function segsOfMoves(moves: readonly number[]): number[] {
   })
 }
 
-function applyEventHighlight(moves: number[]): void {
-  view2d.setEventHighlight(moves)
-  view3d.setEventHighlight(moves)
-  viewLayer.setEventHighlight(segsOfMoves(moves))
+function currentWorkbenchEvent() {
+  const model = buildWorkbenchModel(state.trace)
+  return model.byInstance.get(workbenchView.currentEventKey) ?? model.events[0] ?? null
+}
+
+/** 几何引用优先；全局 move 走绝对段，块内引用仍走原有下标 */
+function applyGeometryHighlight(focusIndex = -1): void {
+  const resolution = state.wbResolution
+  const localFeature: number[] = []
+  const localEdge: number[] = []
+  const absoluteFeature: GeometrySegment[] = []
+  const absoluteEdge: GeometrySegment[] = []
+  for (const hit of resolution?.resolved ?? []) {
+    const segment: GeometrySegment = hit.global === undefined
+      ? { from: { ...hit.from, z: 0 }, to: { ...hit.to, z: 0 } }
+      : { from: hit.global.from, to: hit.global.to }
+    if (hit.global !== undefined) {
+      absoluteFeature.push(segment)
+      if (hit.index === focusIndex) absoluteEdge.push(segment)
+    } else if (hit.blockIndex === state.index) {
+      localFeature.push(hit.moveIndex)
+      if (hit.index === focusIndex) localEdge.push(hit.moveIndex)
+    }
+  }
+
+  const event = currentWorkbenchEvent()
+  if (localFeature.length === 0 && absoluteFeature.length === 0 && event?.outputRange !== undefined) {
+    localFeature.push(...movesInRange(event.outputRange))
+  }
+
+  const local: HighlightGroups = {
+    feature: localFeature,
+    ...(localEdge.length === 0 ? {} : { edge: localEdge }),
+  }
+  const absolute: HighlightGroups = {
+    feature: absoluteFeature,
+    ...(absoluteEdge.length === 0 ? {} : { edge: absoluteEdge }),
+  }
+  view2d.setHighlights(local)
+  view3d.setHighlights(local)
+  viewLayer.setHighlights({
+    feature: segsOfMoves(localFeature),
+    ...(localEdge.length === 0 ? {} : { edge: segsOfMoves(localEdge) }),
+  })
+  view2d.setAbsoluteHighlights(absolute)
+  view3d.setAbsoluteHighlights(absolute)
+  viewLayer.setAbsoluteHighlights(absolute)
+}
+
+function resolveCurrentEvent(focusIndex = -1): GeometryRefsResolution | null {
+  const event = currentWorkbenchEvent()
+  const resolution = event === null
+    ? null
+    : resolveGeometryRefs(
+        event.geometryRefs,
+        event.featureIds,
+        state.blocks,
+        state.lineIndex,
+        state.globalGeometry,
+      )
+  state.wbResolution = resolution
+  workbenchView.setResolution(resolution)
+  applyGeometryHighlight(focusIndex)
+  return resolution
 }
 
 function syncWorkbenchFromLine(line: number): void {
@@ -306,21 +379,59 @@ function syncWorkbenchFromLine(line: number): void {
     const range = event.outputRange
     return range !== undefined && line + 1 >= range.start && line + 1 <= range.end
   })
-  if (hit !== undefined && hit.id !== workbenchView.currentEventId) workbenchView.setEvent(hit.id)
+  if (hit !== undefined && hit.instanceKey !== workbenchView.currentEventKey) {
+    workbenchView.setEvent(hit.instanceKey)
+    resolveCurrentEvent()
+  }
 }
 
-function selectWorkbenchEvent(id: string): void {
-  workbenchView.setEvent(id)
-  const event = buildWorkbenchModel(state.trace).byId.get(id)
-  const moves = event?.outputRange === undefined ? [] : movesInRange(event.outputRange)
-  applyEventHighlight(moves)
-  if (moves.length > 0) selectMove(moves[0] as number, { center: true })
+function selectWorkbenchEvent(eventKey: string): void {
+  workbenchView.setEvent(eventKey)
+  const resolution = resolveCurrentEvent()
+  const hit = resolution?.resolved[0]
+  if (hit?.global !== undefined) {
+    focusGeometryRef(hit.index)
+    return
+  }
+  if (hit !== undefined && hit.blockIndex !== state.index) loadBlock(hit.blockIndex)
+  else applyGeometryHighlight()
+  if (hit !== undefined) selectMove(hit.moveIndex, { center: true })
+}
+
+/** Resolve → Navigate → Frame → Highlight → Inspect；全局 move 不借 blocks 承载 */
+function focusGeometryRef(index: number): void {
+  const hit = state.wbResolution?.resolved.find((r) => r.index === index)
+  if (hit === undefined) return
+  state.wbFocusIndex = index
+
+  if (hit.global !== undefined) {
+    if (hit.layerIndex !== undefined && hit.layerIndex >= 0 && hit.layerIndex !== state.layerIndex) {
+      setLayer(hit.layerIndex)
+    }
+    if (hit.objectId !== undefined && hit.objectId > 0) {
+      el.object.value = String(hit.objectId)
+      view3d.setObjectFilter(hit.objectId)
+    }
+    const bounds = boundsOfGlobalMoves([hit.global])
+    if (bounds !== null) {
+      view2d.frameBounds(bounds)
+      view3d.frameBounds(bounds, hit.global.from.z)
+      viewLayer.frameBounds(bounds)
+    }
+    applyGeometryHighlight(index)
+    return
+  }
+
+  if (hit.blockIndex !== state.index) loadBlock(hit.blockIndex)
+  applyGeometryHighlight(index)
+  selectMove(hit.moveIndex, { center: true })
 }
 
 function refreshWorkbench(): void {
   const model = buildWorkbenchModel(state.trace)
   pipelineView.setModel(model)
   workbenchView.setModel(model, state.trace)
+  resolveCurrentEvent()
 }
 
 function setWorkbenchMode(mode: WorkbenchMode): void {
@@ -328,6 +439,38 @@ function setWorkbenchMode(mode: WorkbenchMode): void {
     b.classList.toggle('on', b.dataset.wbMode === mode)
   })
   workbenchView.setMode(mode)
+}
+
+function syncViewButtons(): void {
+  el.view.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
+    const on = b.dataset.view === 'workbench' ? state.workbenchOpen : b.dataset.view === state.view
+    b.classList.toggle('on', on)
+    b.setAttribute('aria-pressed', String(on))
+  })
+}
+
+function syncRightPanel(): void {
+  const wb = state.workbenchOpen
+  const stageOnly = state.view === 'layer' || state.view === 'flow'
+  el.faces.classList.toggle('hidden', wb || stageOnly)
+  el.detail.classList.toggle('hidden', wb || stageOnly)
+  el.code.classList.toggle('hidden', wb || stageOnly)
+  el.groups.classList.toggle('hidden', wb || state.view !== 'layer')
+  el.detailTitle.textContent = wb ? '内核工作台' : state.view === 'layer' ? '层分组' : '逐条诊断'
+  if (wb) el.detailSub.textContent = ''
+}
+
+/** 内核面板只占右栏；中间舞台的 2D/3D/层视图不受影响 */
+function toggleWorkbench(open: boolean): void {
+  if (open && state.view === 'flow') applyView('2d')
+  state.workbenchOpen = open
+  el.workbench.classList.toggle('hidden', !open)
+  syncViewButtons()
+  syncRightPanel()
+  if (open) {
+    refreshWorkbench()
+    requestAnimationFrame(() => workbenchView.render())
+  }
 }
 
 workbenchView = new WorkbenchView(
@@ -338,17 +481,14 @@ workbenchView = new WorkbenchView(
     timeline: el.wbTimeline,
     status: el.wbStatus,
     pipeline: el.wbPipeline,
-    canvas: el.wbCanvas,
   },
   {
-    onMode: (mode) => {
-      el.workbench.querySelectorAll<HTMLElement>('[data-wb-mode]').forEach((b) => {
-        b.classList.toggle('on', b.dataset.wbMode === mode)
-      })
-      workbenchView.setMode(mode)
+    onMode: (mode) => setWorkbenchMode(mode),
+    onEvent: (eventKey) => selectWorkbenchEvent(eventKey),
+    onGeometryRef: (eventKey, index) => {
+      if (workbenchView.currentEventKey !== eventKey) selectWorkbenchEvent(eventKey)
+      focusGeometryRef(index)
     },
-    onEvent: (id) => selectWorkbenchEvent(id),
-    onFocusRange: () => {},
   },
 )
 el.workbench.addEventListener('click', (e) => {
@@ -356,6 +496,7 @@ el.workbench.addEventListener('click', (e) => {
   const mode = btn?.dataset.wbMode
   if (mode === 'pipeline' || mode === 'spatial' || mode === 'trace') setWorkbenchMode(mode)
 })
+el.wbClose.addEventListener('click', () => toggleWorkbench(false))
 const viewCube = new ViewCube(el.cube)
 viewCube.onPick = (dir) => view3d.setDirection(dir)
 const code = new CodePanel(el.code)
@@ -445,6 +586,7 @@ function loadTextSync(
   traceText?: string,
 ): void {
   state.textLines = splitLines(text)
+  state.globalGeometry = buildGlobalMoveIndex(state.textLines)
   const carriedTrace =
     traceText ??
     (pendingTrace !== null && pairsWithTrace(name, pendingTrace.name) ? pendingTrace.text : undefined)
@@ -534,7 +676,6 @@ function loadTextSync(
   el.llayer.value = String(top)
   setLayer(top)
   if (state.view === 'layer') refreshLayerView(true)
-  applyEventHighlight([])
   refreshWorkbench()
   scanNarrow()
 }
@@ -566,6 +707,7 @@ function loadBlock(index: number, opts: { refit?: boolean; fromLayer?: boolean }
   void el.c2d.offsetWidth
   el.c2d.classList.add('fade-in')
   renderBlocks()
+  refreshWorkbench()
 }
 
 /** 笔尖位置的块：产物坐标减掉这次实际生效的 XY 偏移 —— 判下方支撑只认这一份 */
@@ -904,8 +1046,8 @@ function renderFaces(): void {
 }
 
 function renderDetail(): void {
-  /* 层视图的右栏是组清单，逐条诊断那套不往这里写 */
-  if (state.view === 'layer') return
+  /* 层视图是组清单；内核面板开着时右栏归工作台，逐条诊断不抢标题 */
+  if (state.view === 'layer' || state.workbenchOpen) return
   const block = state.blocks[state.index]
   if (!block) {
     el.detailTitle.textContent = '逐条诊断'
@@ -1211,31 +1353,23 @@ function applyOffsetVisibility(): void {
   el.offtoggle.setAttribute('aria-pressed', String(shown))
 }
 
-function applyView(next: '2d' | '3d' | 'layer' | 'flow' | 'workbench'): void {
+function applyView(next: '2d' | '3d' | 'layer' | 'flow'): void {
   state.view = next
   document.body.dataset.view = next
-  el.view.querySelectorAll('button').forEach((b) => {
-    b.classList.toggle('on', b.dataset.view === next)
-  })
+  syncViewButtons()
   el.c2d.classList.toggle('hidden', next !== '2d')
   el.clayer.classList.toggle('hidden', next !== 'layer')
   el.flow.classList.toggle('hidden', next !== 'flow')
-  el.workbench.classList.toggle('hidden', next !== 'workbench')
   el.scale.classList.toggle('hidden', next !== '2d')
   /* 「显示」眼睛（模型类别）在 3D 与层视图都用 */
   el.layers.classList.toggle('hidden', next !== '3d' && next !== 'layer')
   el.cube.classList.toggle('hidden', next !== '3d')
   el.layerctl.classList.toggle('hidden', next !== 'layer')
   el.lgapWrap.classList.toggle('hidden', state.groupRule !== 'global')
-  el.side.classList.toggle('hidden', next === 'layer' || next === 'flow' || next === 'workbench')
+  el.side.classList.toggle('hidden', next === 'layer' || next === 'flow')
   applyOffsetVisibility()
-  el.strip.classList.toggle('hidden', next === 'layer' || next === 'flow' || next === 'workbench')
-  el.faces.classList.toggle('hidden', next === 'layer' || next === 'flow' || next === 'workbench')
-  el.detail.classList.toggle('hidden', next === 'layer' || next === 'flow' || next === 'workbench')
-  el.code.classList.toggle('hidden', next === 'layer' || next === 'flow' || next === 'workbench')
-  el.groups.classList.toggle('hidden', next !== 'layer')
-  el.detailTitle.textContent = next === 'layer' ? '层分组' : '逐条诊断'
-  if (next === 'layer') el.detailSub.textContent = ''
+  el.strip.classList.toggle('hidden', next === 'layer' || next === 'flow')
+  syncRightPanel()
   for (const node of document.querySelectorAll<HTMLElement>('[data-hide-in-layer]')) {
     node.classList.toggle('hidden', next === 'layer')
   }
@@ -1244,15 +1378,10 @@ function applyView(next: '2d' | '3d' | 'layer' | 'flow' | 'workbench'): void {
   view3d.setVisible(next === '3d')
   if (next === '2d') view2d.resize()
   /* 从层视图回来：右栏与色带被跳过了，重新写一遍 */
-  if (next !== 'layer' && next !== 'flow' && next !== 'workbench') {
+  if (next !== 'layer' && next !== 'flow') {
     renderFaces()
     renderDetail()
     renderStrip()
-  }
-  if (next === 'workbench') {
-    view3d.setVisible(false)
-    refreshWorkbench()
-    return
   }
   if (next === 'flow') {
     view3d.setVisible(false)
@@ -1272,6 +1401,12 @@ function applyView(next: '2d' | '3d' | 'layer' | 'flow' | 'workbench'): void {
       if (below >= 0 && below !== state.layerIndex) setLayer(below)
     }
     refreshLayerView(true)
+    /* setData 会重新铺满整层：全局目标要再框一次，不能停在层 bbox */
+    const active = state.wbResolution?.resolved.find((r) => r.index === state.wbFocusIndex)
+    if (active?.global !== undefined) {
+      const bounds = boundsOfGlobalMoves([active.global])
+      if (bounds !== null) viewLayer.frameBounds(bounds)
+    }
   }
   layoutOverlays()
   syncZoomReadout()
@@ -1364,13 +1499,17 @@ el.flowLayer.addEventListener('input', () => {
 
 window.addEventListener('resize', () => {
   if (state.view === 'flow') flowView.resize()
-  if (state.view === 'workbench') workbenchView.render()
+  if (state.workbenchOpen) workbenchView.render()
 })
 
 
 el.view.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest('button')
   if (!btn) return
+  if (btn.dataset.view === 'workbench') {
+    toggleWorkbench(!state.workbenchOpen)
+    return
+  }
   const next =
     btn.dataset.view === '3d'
       ? '3d'
@@ -1378,12 +1517,10 @@ el.view.addEventListener('click', (e) => {
         ? 'layer'
         : btn.dataset.view === 'flow'
           ? 'flow'
-          : btn.dataset.view === 'workbench'
-            ? 'workbench'
-            : '2d'
+          : '2d'
   if (next === state.view) return
   /* 进出层视图直接换；不做 3D 伪顶视那套过渡 */
-  if (next === 'layer' || next === 'flow' || next === 'workbench' || state.view === 'layer' || state.view === 'flow' || state.view === 'workbench') {
+  if (next === 'layer' || next === 'flow' || state.view === 'layer' || state.view === 'flow') {
     applyView(next)
     return
   }
@@ -1972,6 +2109,8 @@ function refreshLayerView(refit = false): void {
   if (state.layerPickGroup !== null) viewLayer.selectGroup(state.layerPickGroup)
   else viewLayer.select(state.layerPick)
   renderGroups()
+  /* setData 换层会清高亮：同一事件的引用要立刻铺回这一层 */
+  applyGeometryHighlight()
 }
 
 /** 流程回放：阶段列表 + 行级 hunk，点一步就停在这一步 */
@@ -2633,6 +2772,8 @@ if (preset) {
     })
 }
 
+syncViewButtons()
+syncRightPanel()
 view2d.resize()
 viewLayer.resize()
 renderStrip()
@@ -2646,6 +2787,10 @@ Object.assign(window, {
     view3d,
     code,
     applyView,
+    toggleWorkbench,
+    selectWorkbenchEvent,
+    focusGeometryRef,
+    resolveCurrentEvent,
     blockAtLayer,
     layerCacheOf,
     refreshLayerView,

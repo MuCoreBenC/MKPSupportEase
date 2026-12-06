@@ -11,7 +11,10 @@ export type WorkbenchMode = 'pipeline' | 'spatial' | 'trace'
 export type FeatureStatus = 'identified' | 'candidate' | 'excluded' | 'marker'
 
 export interface WorkbenchEvent {
+  /** 事件类型；同一类型会在每一层重复出现 */
   id: string
+  /** 事件实例身份：同一 trace 里唯一 */
+  instanceKey: string
   order: number
   name: string
   pass?: 1 | 2
@@ -48,6 +51,7 @@ export interface WorkbenchModel {
   features: WorkbenchFeature[]
   annotations: WorkbenchAnnotation[]
   byId: Map<string, WorkbenchEvent>
+  byInstance: Map<string, WorkbenchEvent>
   byFeature: Map<string, WorkbenchEvent[]>
   byAnnotation: Map<string, WorkbenchEvent[]>
 }
@@ -77,10 +81,15 @@ function hasDetails(record: TraceRecord): boolean {
   )
 }
 
+export function eventInstanceKey(order: number, id: string): string {
+  return `${order}:${id}`
+}
+
 /** 把 trace 记录摊成工作台事件；没有的字段保持空，不推断几何。 */
 export function buildWorkbenchModel(doc: TraceDocument | null): WorkbenchModel {
   const events: WorkbenchEvent[] = (doc?.records ?? []).map((record) => ({
     id: record.id,
+    instanceKey: eventInstanceKey(record.order, record.id),
     order: record.order,
     name: record.name,
     ...(record.pass === undefined ? {} : { pass: record.pass }),
@@ -95,7 +104,11 @@ export function buildWorkbenchModel(doc: TraceDocument | null): WorkbenchModel {
     ...(record.reason === undefined ? {} : { reason: record.reason }),
     hasDetails: hasDetails(record),
   }))
-  const byId = new Map(events.map((event) => [event.id, event]))
+  const byId = new Map<string, WorkbenchEvent>()
+  const byInstance = new Map(events.map((event) => [event.instanceKey, event]))
+  for (const event of events) {
+    if (!byId.has(event.id)) byId.set(event.id, event)
+  }
   const byFeature = new Map<string, WorkbenchEvent[]>()
   const byAnnotation = new Map<string, WorkbenchEvent[]>()
 
@@ -121,7 +134,7 @@ export function buildWorkbenchModel(doc: TraceDocument | null): WorkbenchModel {
       seen.add(id)
       features.push({
         id,
-        eventId: event.id,
+        eventId: event.instanceKey,
         status,
         label: `${event.name} · ${id}`,
         layerIndices: [...event.layerIndices],
@@ -133,12 +146,12 @@ export function buildWorkbenchModel(doc: TraceDocument | null): WorkbenchModel {
   const annotationIds = new Set(events.flatMap((event) => event.annotationIds))
   const annotations: WorkbenchAnnotation[] = [...annotationIds].map((id) => ({
     id,
-    createdBy: byAnnotation.get(id)?.[0]?.id ?? '',
-    consumedBy: (byAnnotation.get(id) ?? []).slice(1).map((event) => event.id),
+    createdBy: byAnnotation.get(id)?.[0]?.instanceKey ?? '',
+    consumedBy: (byAnnotation.get(id) ?? []).slice(1).map((event) => event.instanceKey),
     featureIds: byAnnotation.get(id)?.[0]?.featureIds ?? [],
   }))
 
-  return { events, features, annotations, byId, byFeature, byAnnotation }
+  return { events, features, annotations, byId, byInstance, byFeature, byAnnotation }
 }
 
 export function eventsOfPass(model: WorkbenchModel, pass: 1 | 2): WorkbenchEvent[] {

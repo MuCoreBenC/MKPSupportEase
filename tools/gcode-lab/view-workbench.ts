@@ -1,3 +1,4 @@
+import type { GeometryRefsResolution } from '../../src/app/glueLab/geometryRefs'
 import type { WorkbenchModel, WorkbenchMode } from '../../src/app/glueLab/pipelineEvents'
 import type { LineRange, TraceDocument } from '../../src/app/glueLab/trace'
 
@@ -8,13 +9,12 @@ export interface WorkbenchDom {
   timeline: HTMLElement
   status: HTMLElement
   pipeline: HTMLElement
-  canvas: HTMLCanvasElement
 }
 
 export interface WorkbenchCallbacks {
   onMode: (mode: WorkbenchMode) => void
-  onEvent: (id: string) => void
-  onFocusRange: (range: LineRange) => void
+  onEvent: (eventKey: string) => void
+  onGeometryRef: (eventKey: string, index: number) => void
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -29,8 +29,9 @@ export class WorkbenchView {
   private cb: WorkbenchCallbacks
   private model: WorkbenchModel | null = null
   private trace: TraceDocument | null = null
+  private resolution: GeometryRefsResolution | null = null
   private mode: WorkbenchMode = 'pipeline'
-  private eventId = ''
+  private eventKey = ''
 
   constructor(dom: WorkbenchDom, cb: WorkbenchCallbacks) {
     this.dom = dom
@@ -41,9 +42,9 @@ export class WorkbenchView {
     this.model = model
     this.trace = trace
     if (model === null || model.events.length === 0) {
-      this.eventId = ''
-    } else if (model.byId.get(this.eventId) === undefined) {
-      this.eventId = model.events[0]?.id ?? ''
+      this.eventKey = ''
+    } else if (model.byInstance.get(this.eventKey) === undefined) {
+      this.eventKey = model.events[0]?.instanceKey ?? ''
     }
     this.render()
   }
@@ -53,14 +54,19 @@ export class WorkbenchView {
     this.render()
   }
 
-  setEvent(id: string): void {
-    if (this.eventId === id) return
-    this.eventId = id
+  setEvent(eventKey: string): void {
+    if (this.eventKey === eventKey) return
+    this.eventKey = eventKey
     this.render()
   }
 
-  get currentEventId(): string {
-    return this.eventId
+  setResolution(resolution: GeometryRefsResolution | null): void {
+    this.resolution = resolution
+    this.renderRight()
+  }
+
+  get currentEventKey(): string {
+    return this.eventKey
   }
 
   render(): void {
@@ -73,7 +79,6 @@ export class WorkbenchView {
     this.renderLeft()
     this.renderRight()
     this.renderTimeline()
-    this.drawCenter()
   }
 
   private renderPipeline(): void {
@@ -133,10 +138,10 @@ export class WorkbenchView {
       for (const event of model.events.filter((e) => e.pass === pass)) {
         const button = document.createElement('button')
         button.type = 'button'
-        button.className = 'wb-event' + (event.id === this.eventId ? ' on' : '')
-        button.textContent = event.name
-        button.title = event.id
-        button.addEventListener('click', () => this.cb.onEvent(event.id))
+        button.className = 'wb-event' + (event.instanceKey === this.eventKey ? ' on' : '')
+        button.textContent = `${event.order} · ${event.name}`
+        button.title = `${event.instanceKey} · ${event.id}`
+        button.addEventListener('click', () => this.cb.onEvent(event.instanceKey))
         root.appendChild(button)
       }
     }
@@ -146,7 +151,7 @@ export class WorkbenchView {
     const root = this.dom.right
     root.innerHTML = ''
     const model = this.model
-    const event = model?.byId.get(this.eventId)
+    const event = model?.byInstance.get(this.eventKey)
     if (event === undefined) {
       this.appendEmpty(root, '选一个事件看细节')
       return
@@ -157,6 +162,7 @@ export class WorkbenchView {
     root.appendChild(head)
 
     const rows: [string, string][] = [
+      ['实例', String(event.order)],
       ['事件 ID', event.id],
       ['Pass', event.pass === undefined ? '未记' : `Pass ${event.pass}`],
       ['阶段', event.stage ?? '未记'],
@@ -179,6 +185,34 @@ export class WorkbenchView {
       root.appendChild(row)
     }
 
+    if (event.geometryRefs.length > 0) {
+      const title = document.createElement('div')
+      title.className = 'wb-side-title'
+      title.textContent = `几何引用 · ${event.geometryRefs.length}`
+      root.appendChild(title)
+      const resolved = new Map(this.resolution?.resolved.map((r) => [r.index, r]) ?? [])
+      const unresolved = new Map(this.resolution?.unresolved.map((r) => [r.index, r]) ?? [])
+      event.geometryRefs.forEach((ref, index) => {
+        const hit = resolved.get(index)
+        const miss = unresolved.get(index)
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.className = `wb-geo${hit === undefined ? ' unresolved' : ''}`
+        const label = event.featureIds[index] ?? ref.id
+        button.textContent = hit === undefined
+          ? `${label} · ${miss?.reason ?? '未解析'}`
+          : hit.global === undefined
+            ? `${label} · 第 ${hit.blockIndex + 1} 块 · 移动 ${hit.moveIndex + 1}`
+            : `${label} · 行 ${hit.line + 1} · 层 ${hit.layerIndex ?? '—'}`
+        button.title = hit === undefined
+          ? miss?.reason ?? '没有坐标，不能定位'
+          : `第 ${hit.line + 1} 行 · 对象 ${hit.objectId ?? '—'} · ${hit.printKind ?? hit.kind}`
+        button.disabled = hit === undefined
+        button.addEventListener('click', () => this.cb.onGeometryRef(event.instanceKey, index))
+        root.appendChild(button)
+      })
+    }
+
     const record = this.trace?.records.find((r) => r.id === event.id)
     const hunk = record?.hunks[0]
     if (hunk !== undefined) {
@@ -194,7 +228,7 @@ export class WorkbenchView {
     root.innerHTML = ''
     const model = this.model
     if (model === null || model.events.length === 0) return
-    const idx = Math.max(0, model.events.findIndex((e) => e.id === this.eventId))
+    const idx = Math.max(0, model.events.findIndex((e) => e.instanceKey === this.eventKey))
     const label = document.createElement('span')
     label.className = 'wb-timeline-label'
     label.textContent = `${idx + 1} / ${model.events.length}`
@@ -204,38 +238,14 @@ export class WorkbenchView {
     prev.className = 'btn'
     prev.textContent = '上一步'
     prev.disabled = idx <= 0
-    prev.addEventListener('click', () => this.cb.onEvent(model.events[idx - 1]?.id ?? ''))
+    prev.addEventListener('click', () => this.cb.onEvent(model.events[idx - 1]?.instanceKey ?? ''))
     const next = document.createElement('button')
     next.type = 'button'
     next.className = 'btn'
     next.textContent = '下一步'
     next.disabled = idx >= model.events.length - 1
-    next.addEventListener('click', () => this.cb.onEvent(model.events[idx + 1]?.id ?? ''))
+    next.addEventListener('click', () => this.cb.onEvent(model.events[idx + 1]?.instanceKey ?? ''))
     root.append(prev, next)
-  }
-
-  private drawCenter(): void {
-    const canvas = this.dom.canvas
-    const ctx = canvas.getContext('2d')
-    if (ctx === null) return
-    const rect = canvas.getBoundingClientRect()
-    const dpr = window.devicePixelRatio || 1
-    canvas.width = Math.max(1, Math.round(rect.width * dpr))
-    canvas.height = Math.max(1, Math.round(rect.height * dpr))
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-    ctx.clearRect(0, 0, rect.width, rect.height)
-    const event = this.model?.byId.get(this.eventId)
-    const text = event === undefined
-      ? '没有选中事件'
-      : event.geometryRefs.length === 0
-        ? '这一事件没有几何坐标，只显示行区间'
-        : `${event.geometryRefs.length} 个几何引用 · ${event.name}`
-    ctx.fillStyle = '#8b949e'
-    ctx.font = '12px ui-monospace, monospace'
-    ctx.fillText(text, 16, 24)
-    if (event?.outputRange !== undefined) {
-      ctx.fillText(`输出行 ${event.outputRange.start}–${event.outputRange.end}`, 16, 44)
-    }
   }
 
   private appendEmpty(root: HTMLElement, text: string): void {

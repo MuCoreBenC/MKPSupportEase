@@ -33,7 +33,9 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 
 import type { EdgeField } from '../../src/app/glueLab/band'
-import type { LabBlock, PrintKind, PrintModel } from '../../src/app/glueLab/parse'
+import type { BBox, LabBlock, PrintKind, PrintModel } from '../../src/app/glueLab/parse'
+import { HIGHLIGHT_CHANNELS, highlightColor, isAbsoluteSegment } from './highlight'
+import type { HighlightChannel, HighlightGroups } from './highlight'
 import { hex, palette } from './theme'
 
 /** Shift 档的速度倍率：与 machine-motion 同一档（滚轮一格约 0.9% 视距） */
@@ -99,8 +101,10 @@ export class View3d {
   private curLayer: THREE.LineSegments | null = null
   /** 悬停那一条单独描的一道线（代码面板 / 色带指过来时用） */
   private hoverLayer: THREE.Line | null = null
-  /** 内核事件命中的移动集合；单独一层，不与悬停互相覆盖 */
-  private eventLayer: THREE.LineSegments | null = null
+  /** 分通道的移动高亮；各占一层，不与悬停互相覆盖 */
+  private readonly highlightLayers = new Map<HighlightChannel, THREE.LineSegments>()
+  private readonly absoluteHighlightLayers = new Map<HighlightChannel, THREE.LineSegments>()
+  private highlights: HighlightGroups = {}
   private print: PrintModel | null = null
   /** `${对象 id}:${类别}` → 那一块线段；对象过滤只改可见性，不重建几何 */
   private readonly printLayers = new Map<
@@ -285,6 +289,7 @@ export class View3d {
     this.index = index
     this.press = null
     this.clearHoverNow()
+    this.rebuildHighlights()
     if (this.curLayer) {
       this.group.remove(this.curLayer)
       this.curLayer.geometry.dispose()
@@ -783,43 +788,113 @@ export class View3d {
     this.hoverLayer.visible = true
   }
 
-  /** 内核事件命中的移动：青色线段覆盖层，不改当前块高亮 */
+  /** 旧调用只给事件通道；新调用可以一次给多层 */
   setEventHighlight(moves: readonly number[] | null): void {
-    const block = this.blocks[this.index]
-    if (block === undefined || moves === null || moves.length === 0) {
-      if (this.eventLayer !== null) this.eventLayer.visible = false
-      return
+    this.setHighlights({ event: moves ?? [] })
+  }
+
+  setHighlights(groups: HighlightGroups): void {
+    this.highlights = groups
+    this.rebuildHighlights()
+  }
+
+  /** 全文 G-code move 的独立高亮层：不依赖当前块，换块也不清 */
+  setAbsoluteHighlights(groups: HighlightGroups): void {
+    for (const layer of this.absoluteHighlightLayers.values()) {
+      this.group.remove(layer)
+      layer.geometry.dispose()
+      ;(layer.material as THREE.Material).dispose()
     }
+    this.absoluteHighlightLayers.clear()
+
+    const p = palette()
+    for (const channel of HIGHLIGHT_CHANNELS) {
+      const pos: number[] = []
+      for (const value of groups[channel] ?? []) {
+        if (!isAbsoluteSegment(value)) continue
+        pos.push(
+          value.from.x, value.from.y, value.from.z,
+          value.to.x, value.to.y, value.to.z,
+        )
+      }
+      if (pos.length === 0) continue
+      const geo = new THREE.BufferGeometry()
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+      geo.computeBoundingSphere()
+      const mat = new THREE.LineBasicMaterial({
+        color: hex(highlightColor(channel, p), 0xf0c674),
+        transparent: true,
+        opacity: 1,
+        depthTest: false,
+      })
+      const line = new THREE.LineSegments(geo, mat)
+      line.renderOrder = 5
+      this.absoluteHighlightLayers.set(channel, line)
+      this.group.add(line)
+    }
+  }
+
+  /** 按目标几何 Bounds 聚焦：朝向复位到默认机位，距离按目标尺寸算 */
+  frameBounds(bbox: BBox, z: number): void {
+    const center = new THREE.Vector3(
+      (bbox.minX + bbox.maxX) / 2,
+      (bbox.minY + bbox.maxY) / 2,
+      z * this.exaggeration,
+    )
+    const radius = Math.max(
+      1,
+      Math.hypot(bbox.maxX - bbox.minX, bbox.maxY - bbox.minY) / 2,
+      2,
+    )
+    this.camP.up.set(0, 0, 1)
+    this.camO.up.set(0, 0, 1)
+    this.controls.target.copy(center)
+    this.cam.position.copy(center).addScaledVector(DEFAULT_DIR, this.fitDistance(radius))
+    this.applyOrthoZoom()
+    this.controls.update()
+    this.framed = true
+  }
+
+  /** 高亮层跟着当前块重建：换块后旧坐标不能留在新画面上 */
+  private rebuildHighlights(): void {
+    for (const layer of this.highlightLayers.values()) {
+      this.group.remove(layer)
+      layer.geometry.dispose()
+      ;(layer.material as THREE.Material).dispose()
+    }
+    this.highlightLayers.clear()
+
+    const block = this.blocks[this.index]
+    if (block === undefined) return
     const anchor = blockLayerZ(block)
     const base = block.normalZ ?? anchor
-    const pos: number[] = []
-    for (const move of moves) {
-      const m = block.moves[move]
-      if (!m) continue
-      const z = anchor + (m.z - base) + this.glueZShift + GLUE_LIFT_MM
-      pos.push(m.from.x, m.from.y, z, m.to.x, m.to.y, z)
-    }
-    if (pos.length === 0) {
-      if (this.eventLayer !== null) this.eventLayer.visible = false
-      return
-    }
-    if (this.eventLayer === null) {
+    const p = palette()
+    for (const channel of HIGHLIGHT_CHANNELS) {
+      const moves = this.highlights[channel]
+      if (moves === undefined || moves.length === 0) continue
+      const pos: number[] = []
+      for (const move of moves) {
+        if (typeof move !== 'number') continue
+        const m = block.moves[move]
+        if (!m) continue
+        const z = anchor + (m.z - base) + this.glueZShift + GLUE_LIFT_MM
+        pos.push(m.from.x, m.from.y, z, m.to.x, m.to.y, z)
+      }
+      if (pos.length === 0) continue
       const geo = new THREE.BufferGeometry()
-      geo.setAttribute('position', new THREE.Float32BufferAttribute([], 3))
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+      geo.computeBoundingSphere()
       const mat = new THREE.LineBasicMaterial({
-        color: hex(palette().teal, 0x2bb6a8),
+        color: hex(highlightColor(channel, p), 0x2bb6a8),
         transparent: true,
         opacity: 0.9,
         depthTest: false,
       })
       const line = new THREE.LineSegments(geo, mat)
       line.renderOrder = 4
-      this.eventLayer = line
+      this.highlightLayers.set(channel, line)
       this.group.add(line)
     }
-    this.eventLayer.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
-    this.eventLayer.geometry.computeBoundingSphere()
-    this.eventLayer.visible = true
   }
 
   /* ---- 指到 / 点中 ---- */
