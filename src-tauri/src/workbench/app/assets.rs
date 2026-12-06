@@ -741,13 +741,24 @@ fn group_change_fields(
         )),
         Some(b) => {
             if b.name != a.name {
-                out.push(field("name", "组名".to_owned(), Some(b.name.clone()), Some(a.name.clone())));
+                out.push(field(
+                    "name",
+                    "组名".to_owned(),
+                    Some(b.name.clone()),
+                    Some(a.name.clone()),
+                ));
             }
             let (was, now) = (seq(b), seq(a));
             if was != now {
                 out.push(field("members", "成员".to_owned(), Some(was), Some(now)));
             }
-            let show_role = |r: &str| if r.trim().is_empty() { "—".to_owned() } else { r.to_owned() };
+            let show_role = |r: &str| {
+                if r.trim().is_empty() {
+                    "—".to_owned()
+                } else {
+                    r.to_owned()
+                }
+            };
             for m in &a.members {
                 let was = b
                     .members
@@ -3513,7 +3524,14 @@ mod group_change_tests {
             ..before.clone()
         };
 
-        let rows = group_change_fields(&presets, "postproc", Some(&before), Some(1), Some(&after), Some(1));
+        let rows = group_change_fields(
+            &presets,
+            "postproc",
+            Some(&before),
+            Some(1),
+            Some(&after),
+            Some(1),
+        );
         let labels: Vec<&str> = rows.iter().map(|r| r.label.as_str()).collect();
         assert!(labels.contains(&"成员"), "换了位次要有一条：{labels:?}");
         assert!(
@@ -3524,9 +3542,22 @@ mod group_change_tests {
         assert!(order.is_none(), "位次没变就不该出现序号那一条");
 
         /* 挪了位次要报「序号 2 → 1」 */
-        let moved = group_change_fields(&presets, "postproc", Some(&before), Some(1), Some(&before), Some(0));
-        let order = moved.iter().find(|r| r.key == "order").expect("挪位次要报序号");
-        assert_eq!((order.before.as_deref(), order.after.as_deref()), (Some("2"), Some("1")));
+        let moved = group_change_fields(
+            &presets,
+            "postproc",
+            Some(&before),
+            Some(1),
+            Some(&before),
+            Some(0),
+        );
+        let order = moved
+            .iter()
+            .find(|r| r.key == "order")
+            .expect("挪位次要报序号");
+        assert_eq!(
+            (order.before.as_deref(), order.after.as_deref()),
+            (Some("2"), Some("1"))
+        );
 
         /* 新建：一条「新建分组」，before 为空 */
         let fresh = group_change_fields(&presets, "postproc", None, None, Some(&after), Some(0));

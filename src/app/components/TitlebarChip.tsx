@@ -37,6 +37,8 @@ interface TitlebarChipProps {
   tone?: 'accent' | 'muted' | 'danger'
   /** 探针认它 */
   testId?: string
+  /** morph 替身用：留在无障碍树外，别让它抢焦点 */
+  tabIndex?: number
 }
 
 export default function TitlebarChip({
@@ -48,6 +50,7 @@ export default function TitlebarChip({
   disabled,
   tone = 'accent',
   testId,
+  tabIndex,
 }: TitlebarChipProps) {
   return (
     <button
@@ -59,6 +62,7 @@ export default function TitlebarChip({
       aria-label={ariaLabel}
       onClick={onClick}
       disabled={disabled}
+      tabIndex={tabIndex}
     >
       <span className={s.icon} aria-hidden="true">
         {icon}

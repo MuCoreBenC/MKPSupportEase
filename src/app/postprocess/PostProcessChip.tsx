@@ -85,6 +85,11 @@ function Dots() {
 export default function PostProcessChip({ view }: { view: PostProcessRunView }) {
   const tr = useT()
   const { run, dismissed, reopen, quietUntil, parked } = view
+  /* 两种胶囊都从同一处 reopen：点下去先把 rect 留给它自己卸载后的 morph */
+  const reopenFromChip = () => {
+    rememberChip(document.querySelector<HTMLElement>('[data-testid="postprocess-chip"]'))
+    reopen()
+  }
   /*
    * 「这枚胶囊在不在」—— **两档同一套逻辑**（2026-10-17 作者：
    * 「静默的他们的逻辑都一样复用的，一分钟自动消失，除非遇到下一个又刷新一分钟的，
@@ -127,11 +132,7 @@ export default function PostProcessChip({ view }: { view: PostProcessRunView }) 
         label={`${pct}%`}
         title={tr('postproc.chip.runningTitle', { phase, pct })}
         ariaLabel={tr('postproc.chip.runningAria', { phase, pct })}
-        onClick={() => {
-          /* 胶囊点开那一刻就要量：reopen 一 setState 它自己就没了 */
-          rememberChip(document.querySelector<HTMLElement>('[data-testid="postprocess-chip"]'))
-          reopen()
-        }}
+        onClick={reopenFromChip}
       />
     )
   }
@@ -150,7 +151,7 @@ export default function PostProcessChip({ view }: { view: PostProcessRunView }) 
       ariaLabel={tr(ok ? 'postproc.chip.okAria' : 'postproc.chip.notOkAria', {
         message: run.finished.message,
       })}
-      onClick={reopen}
+      onClick={reopenFromChip}
     />
   )
 }
@@ -181,7 +182,7 @@ function useRunExpiry(run: PostProcessRunView['run'], quietUntil: number | null)
 }
 
 /** 结论那一枚小图标：成功是对勾、失败是感叹号（与 `tone` 同一套语义） */
-function OutcomeGlyph({ ok }: { ok: boolean }) {
+export function OutcomeGlyph({ ok }: { ok: boolean }) {
   return ok ? (
     <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
       <path

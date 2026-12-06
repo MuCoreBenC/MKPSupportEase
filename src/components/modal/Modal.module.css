@@ -34,6 +34,15 @@
    * 现在：浅色 = 墨色淡灰（--scrim），深色 = 中性黑（--scrim）。两套各自定值，
    * 判据只有一个 —— **它得让背后的界面"更暗"，不许改变它的色相**。
    */
+  /* 背景拆到 .scrimBg：morph 期间只淡那一层，scrim 本身要一直撑着外壳 */
+  background: transparent;
+}
+
+.scrimBg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
   background: var(--scrim);
 }
 
@@ -50,6 +59,44 @@
   position: absolute;
   inset: 0;
   z-index: 1;
+}
+
+/*
+ * morph 外壳：body portal 里的 fixed 层。
+ * 起手前 `visibility:hidden` + `width:max-content`，让 layout 阶段量得到框的自然尺寸；
+ * 量完由控制器写 left/top/width/height 并置 visible。
+ *
+ * ★ 必须 `pointer-events: none` —— 它盖在整扇窗之上，不关掉的话点空白命中的是它，
+ *   `onMouseDown` 里 `e.target === e.currentTarget` 永远不成立，点背景就收不起来。
+ *   框自己把指针事件收回来（按钮 / 文本选择照旧）。
+ */
+.morphFrame {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 100000;
+  visibility: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: max-content;
+  height: max-content;
+  pointer-events: none;
+}
+.morphFrame > .box {
+  pointer-events: auto;
+}
+
+/* 收起末段浮出来的胶囊替身，铺满外壳并居中 */
+.morphCap {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .box {

@@ -1018,7 +1018,10 @@ fn generated_at_of(presets_root: &Path, file_name: &str) -> Option<String> {
         .map(|p| p.join("crates/preset/assets/presets").join(file_name));
     /* 工作台影子根不在仓库下：走唯一的入库产物目录解析（只在 workbench 档编进来）。 */
     #[cfg(feature = "workbench")]
-    let candidates = vec![repo_path, Some(preset::generate::assets_dir().join(file_name))];
+    let candidates = vec![
+        repo_path,
+        Some(preset::generate::assets_dir().join(file_name)),
+    ];
     #[cfg(not(feature = "workbench"))]
     let candidates = vec![repo_path];
     for path in candidates.into_iter().flatten() {

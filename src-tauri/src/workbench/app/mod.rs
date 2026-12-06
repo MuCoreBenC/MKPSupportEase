@@ -979,7 +979,12 @@ const COMMAND_LABELS: &[(&str, &str)] = &[
 /// `wb_anno_write` 暂留：它一趟写**源稿 JSON + 一批成品图**（`render_group`），
 /// 文件清单要从渲染结果里拿，等标注台一起搬。**留着不冲突** ——
 /// `undo_in` / `redo_in` 按"谁后发生"选栈（`undo_last_at`）。
-const TXN_EDIT_COMMANDS: &[&str] = &["wb_anno_write", "wb_anno_use", "wb_anno_rename", "wb_anno_remove"];
+const TXN_EDIT_COMMANDS: &[&str] = &[
+    "wb_anno_write",
+    "wb_anno_use",
+    "wb_anno_rename",
+    "wb_anno_remove",
+];
 
 thread_local! {
     /// 当前正在跑的命令名。`traced` 设置、跑完还原（支持嵌套）

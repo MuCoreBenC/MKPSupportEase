@@ -51,13 +51,16 @@ import type {
 import BoundaryPlate from '../report/BoundaryPlate'
 import { boundaryNumbering, moveDistanceMm } from '../report/boundaryNumbering'
 import { Btn } from '../ui/Controls'
+import TitlebarChip from '../components/TitlebarChip'
 import { HeadNote, Modal, NoticeHero, PageToggle } from '../../components/modal'
+import { runMorph } from '../../components/modal/morph'
 import { questionUiState } from './questionUi'
 import { estimatedPrintTimeSeconds } from './facts'
 import { FAIL_FIX_TARGETS, SETTINGS_TARGET_TOWER } from '../settings/targets'
 import type { SettingsTargetId } from '../settings/targets'
 import { percentOf, stepName } from './steps'
-import { hasChipRect, morphBox } from './morph'
+import { forgetChip, getChipRect, hasChipRect } from './morph'
+import { OutcomeGlyph } from './PostProcessChip'
 import { SETTLE_MS, useSmoothPercent } from './useSmoothPercent'
 import type { PostProcessRunView } from './usePostProcessRun'
 import { RelocateMaps, RelocateNote } from './RelocatePanel'
@@ -1091,18 +1094,37 @@ export default function PostProcessModal({
    * 回放 / 预览是手写的 view 字面量（没有这套状态机），那时退回原来的 `dismiss`。
    */
   /**
-   * 关闭先播「缩回胶囊」那段过场，播完再真的收场。
-   * 量不到胶囊（比如钩子自己弹出来的那一趟）就直落，动画永远不许挡住关闭。
+   * 收起过场：把已经挂在 body 的那套 frame/box 交给通用控制器。
+   * 量不到胶囊 / 节点不在了就直落 —— 动画永远不许挡住关闭。
    */
-  const dialogBox = () => document.querySelector<HTMLElement>('[data-testid="postprocess-dialog"]')
-  const closeRaw = view.close ?? dismiss
-  const finishForGood = () => {
-    if (!hasChipRect()) {
-      closeRaw()
+  const closeWithMorph = (next: () => void) => {
+    const chip = getChipRect()
+    const frame = document.querySelector<HTMLElement>('[data-testid="postprocess-morph-frame"]')
+    const box = document.querySelector<HTMLElement>('[data-testid="postprocess-dialog"]')
+    if (chip === null || frame === null || box === null) {
+      forgetChip()
+      next()
       return
     }
-    morphBox(dialogBox(), 'close', closeRaw)
+    const from = frame.getBoundingClientRect()
+    runMorph({
+      frame,
+      box,
+      scrimBg: document.querySelector<HTMLElement>('[data-testid="postprocess-scrim-bg"]'),
+      cap: document.querySelector<HTMLElement>('[data-testid="postprocess-morph-cap"]'),
+      from: { x: from.left, y: from.top, w: from.width, h: from.height },
+      to: chip,
+      dir: 'close',
+      onDone: () => {
+        forgetChip()
+        next()
+      },
+    })
   }
+
+  /** 页脚「关闭」/「查看报告」= 真收场：播完过场再撤胶囊 */
+  const closeRaw = view.close ?? dismiss
+  const finishForGood = () => closeWithMorph(closeRaw)
   /**
    * 点空白 / Esc 收成标题栏胶囊。
    *
@@ -1112,11 +1134,7 @@ export default function PostProcessModal({
    */
   const backgroundRun = () => {
     const parkAway = run !== null && run.finished !== null ? (view.park ?? dismiss) : dismiss
-    if (!hasChipRect()) {
-      parkAway()
-      return
-    }
-    morphBox(dialogBox(), 'close', parkAway)
+    closeWithMorph(parkAway)
   }
   /*
    * 「去设置」= 跳到「智能塔位置」那一行 **+ 把本屏停驻成后台胶囊**。
@@ -1991,6 +2009,20 @@ export default function PostProcessModal({
       hideClose
       /* 这一屏从标题栏胶囊长出来 / 缩回去；量不到胶囊时 morph 自己会退化为直落 */
       morph={hasChipRect()}
+      morphFrom={getChipRect()}
+      /* 替身直接复用真胶囊的组件与样式，避免另写一套像素漂移 */
+      morphCap={
+        run.finished === null ? undefined : (
+          <TitlebarChip
+            icon={<OutcomeGlyph ok={run.finished.ok} />}
+            label={tr(run.finished.ok ? 'postproc.chip.done' : 'postproc.chip.notDone')}
+            tone={run.finished.ok ? 'accent' : 'danger'}
+            title=""
+            ariaLabel=""
+            tabIndex={-1}
+          />
+        )
+      }
       boxTestId="postprocess-dialog"
       /* 结果那几扇点背景收起（跑着的时候不许 —— 那一刻只有「后台运行」这一条明路） */
       closeOnScrim={!running}

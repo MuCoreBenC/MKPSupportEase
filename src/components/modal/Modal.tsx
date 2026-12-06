@@ -38,7 +38,7 @@ import { createPortal } from 'react-dom'
 import Icon from '../Icon'
 import { useT } from '../../i18n'
 import { track } from '../../app/log/track'
-import { morphBox } from '../../app/postprocess/morph'
+import { runMorph, type MorphHandle, type MorphRect } from './morph'
 import {
   InsideModalContext,
   ModalHeadNoteSlotContext,
@@ -131,6 +131,10 @@ export interface ModalProps {
    * 只加几何过场：内容、焦点、Esc、Tab 锁全照旧；量不到胶囊就直接落位，不挡打开。
    */
   morph?: boolean
+  /** morph 起点（视口坐标）：标题栏胶囊；不给就不播展开过场 */
+  morphFrom?: MorphRect | null
+  /** morph 末段浮出来的胶囊替身（只有后处理那一屏给） */
+  morphCap?: ReactNode
   /** 给外层拿框的 DOM 用（收起过场要量它） */
   boxTestId?: string
   onClose: () => void
@@ -152,12 +156,20 @@ export default function Modal({
   closeOnEsc = true,
   overlay,
   morph = false,
+  morphFrom = null,
+  morphCap,
   boxTestId,
   onClose,
   children,
 }: ModalProps) {
   const tr = useT()
   const boxRef = useRef<HTMLDivElement>(null)
+  /** morph 那一套：外壳挂 body，遮罩背景留在宿主层 —— 两者互不遮挡 */
+  const morphFrameRef = useRef<HTMLDivElement>(null)
+  const scrimRef = useRef<HTMLDivElement>(null)
+  const scrimBgRef = useRef<HTMLDivElement>(null)
+  const capRef = useRef<HTMLDivElement>(null)
+  const morphRef = useRef<MorphHandle | null>(null)
   /*
    * 标题栏那颗**动作槽**的落点（`<span>` 元素）。框里的内容可以 portal 到这儿 ——
    * 见 `modalHeadSlot.ts`（「修改历史」就是这么搬到 × 旁边的）。
@@ -184,11 +196,59 @@ export default function Modal({
     closeRef.current()
   }
 
-  /* 展开过场在 layout 阶段起手，免得先画一帧「凭空出现的框」再跳回胶囊 */
+  /*
+   * 展开过场在 layout 阶段起手，免得先画一帧「凭空出现的框」再跳回胶囊。
+   * StrictMode 双跑 / HMR 重入都靠 morphedRef + cancel 兜住。
+   */
+  const morphedRef = useRef(false)
   useLayoutEffect(() => {
-    if (!open || !morph) return
-    morphBox(boxRef.current, 'open', () => {})
-  }, [open, morph])
+    if (!open || !morph || morphFrom === null || morphedRef.current) return
+    const frame = morphFrameRef.current
+    const box = boxRef.current
+    const scrim = scrimRef.current
+    if (frame === null || box === null || scrim === null) return
+    morphedRef.current = true
+
+    /*
+     * 自然几何来自**真实框**（刚挂载、还没被变形），不是外壳 ——
+     * 外壳是 flex 容器，拿它当卡片会把框撑满整屏。
+     */
+    const sr = scrim.getBoundingClientRect()
+    /* 框的几何量真实框，但位置按遮罩居中算 —— 外壳此刻还在 body 的 portal 里，
+       box.getBoundingClientRect() 给的是 portal 落点，不是最终卡片位置 */
+    const natural: MorphRect = {
+      x: sr.left + (sr.width - box.offsetWidth) / 2,
+      y: sr.top + (sr.height - box.offsetHeight) / 2,
+      w: box.offsetWidth,
+      h: box.offsetHeight,
+    }
+    /* 先摆好终态：外壳固定在卡片自然矩形上，里面 box 贴左上、尺寸锁死 */
+    frame.style.left = natural.x + 'px'
+    frame.style.top = natural.y + 'px'
+    frame.style.width = natural.w + 'px'
+    frame.style.height = natural.h + 'px'
+    frame.style.borderRadius = '14px'
+    frame.style.visibility = 'visible'
+
+    morphRef.current = runMorph({
+      frame,
+      box,
+      scrimBg: scrimBgRef.current,
+      cap: capRef.current,
+      from: morphFrom,
+      to: natural,
+      dir: 'open',
+      onDone: () => {},
+    })
+  }, [open, morph, morphFrom])
+
+  useEffect(
+    () => () => {
+      morphRef.current?.cancel()
+      morphRef.current = null
+    },
+    [],
+  )
 
   /* 这一层在 Esc 栈里的身份（见文件头 `openLayers`）：一个实例一个，重渲染不换 */
   const layerId = useRef(Symbol('modal-layer'))
@@ -266,9 +326,98 @@ export default function Modal({
     }
   }
 
+  /* 真实对话框：morph 时挂 body 外壳，平时留在遮罩里 —— 只生成一次，不搬 DOM */
+  const box = (
+    <div
+      ref={boxRef}
+      className={boxClass === undefined ? s.box : `${s.box} ${boxClass}`}
+      data-size={size}
+      data-testid={boxTestId}
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      tabIndex={-1}
+      onKeyDown={onKeyDown}
+    >
+      {/* `data-solo` = 这一扇**没有副标题**：头部只放一行，高度可以矮一档
+          （作者 2026-10-30：「没有副标题的高度都可以低一点」） */}
+      <header className={s.head} data-solo={subtitle === undefined ? '' : undefined}>
+        <span className={s.headText}>
+          {/*
+           * 标题那一行 = 标题 + **回执槽**（框里 portal 进来的那一句状态）。
+           *
+           * ★ 2026-10-17 晚：回执从「副标题右边」搬到**标题右边**（作者：
+           *   「要不然利用起来标题旁边的空间」「文字长的话会导致换行」）。
+           *   原因很实在：副标题那一行已经被文件名占着，回执一长就顶着文件名与
+           *   右侧动作簇，窄窗里直接换行 / 压到按钮底下。标题右边那一整片本来是空的。
+           *
+           * 回执本身永远是**一行 + 省略号**（`white-space: nowrap` 在页面的 `.note` 上），
+           * 这里只负责给它一块**能收缩**的地方：`flex: 1 1 auto` + `min-width: 0`。
+           */}
+          <span className={s.titleRow}>
+            <strong className={s.title}>{title}</strong>
+            <span ref={setHeadNoteSlot} className={s.headNote} />
+          </span>
+          {/* 副标题恒是「文件名 / 预览 · 文件名」这类可长可短的动态文本：省略号截了就
+              悬停看全（2026-11-08 作者：「会被截断的长文本都用 data-tip」） */}
+          {subtitle !== undefined && (
+            <span className={s.sub} data-tip={subtitle}>
+              {subtitle}
+            </span>
+          )}
+        </span>
+        {/* 标题栏右边：**动作槽**（框里想往头上塞按钮就往这儿 portal）+ 关闭 */}
+        <span className={s.headActs}>
+          <span ref={setHeadSlot} className={s.headSlot} />
+          {/* `hideClose`：这一屏没有"关掉"这回事（要收起来走明路，见那个 prop） */}
+          {!hideClose && (
+            <button
+              type="button"
+              className={s.close}
+              data-tip={closeTitle ?? tr('common.close')}
+              aria-label={tr('common.close')}
+              onClick={() => requestCloseRef.current()}
+            >
+              <Icon name="close" size={16} />
+            </button>
+          )}
+        </span>
+      </header>
+
+      <div className={bodyFill ? `${s.body} ${s.bodyFill}` : s.body}>{children}</div>
+
+      {footer !== undefined && <footer className={s.foot}>{footer}</footer>}
+    </div>
+  )
+
+  /*
+   * morph 外壳挂 body（fixed），不和遮罩互相嵌套：
+   * 遮罩 z-index 40 归内容区；外壳要盖到标题栏那枚胶囊的位置，z-index 单独给。
+   * 外壳 pointer-events:none，点空白仍落在 scrim 上；框自己 pointer-events:auto。
+   */
+  const framePortal = morph
+    ? createPortal(
+        <div
+          ref={morphFrameRef}
+          className={s.morphFrame}
+          data-testid="postprocess-morph-frame"
+        >
+          {box}
+          {/* 收起末段浮出来的胶囊字：React 渲染的替身，控制器只改 opacity */}
+          {morphCap !== undefined && (
+            <div ref={capRef} className={s.morphCap} data-testid="postprocess-morph-cap" aria-hidden="true">
+              {morphCap}
+            </div>
+          )}
+        </div>,
+        document.body,
+      )
+    : null
+
   /** 遮罩那一块。`host` 给了就 portal 过去 —— 其余行为（焦点、Esc、Tab 锁）照旧 */
   const scrim = (
     <div
+      ref={scrimRef}
       className={s.scrim}
       data-size={size}
       role="presentation"
@@ -277,79 +426,24 @@ export default function Modal({
         if (closeOnScrim && e.target === e.currentTarget) requestCloseRef.current()
       }}
     >
-      <div
-        ref={boxRef}
-        className={boxClass === undefined ? s.box : `${s.box} ${boxClass}`}
-        data-size={size}
-        data-testid={boxTestId}
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        tabIndex={-1}
-        onKeyDown={onKeyDown}
-      >
-        {/* `data-solo` = 这一扇**没有副标题**：头部只放一行，高度可以矮一档
-            （作者 2026-10-30：「没有副标题的高度都可以低一点」） */}
-        <header className={s.head} data-solo={subtitle === undefined ? '' : undefined}>
-          <span className={s.headText}>
-            {/*
-             * 标题那一行 = 标题 + **回执槽**（框里 portal 进来的那一句状态）。
-             *
-             * ★ 2026-10-17 晚：回执从「副标题右边」搬到**标题右边**（作者：
-             *   「要不然利用起来标题旁边的空间」「文字长的话会导致换行」）。
-             *   原因很实在：副标题那一行已经被文件名占着，回执一长就顶着文件名与
-             *   右侧动作簇，窄窗里直接换行 / 压到按钮底下。标题右边那一整片本来是空的。
-             *
-             * 回执本身永远是**一行 + 省略号**（`white-space: nowrap` 在页面的 `.note` 上），
-             * 这里只负责给它一块**能收缩**的地方：`flex: 1 1 auto` + `min-width: 0`。
-             */}
-            <span className={s.titleRow}>
-              <strong className={s.title}>{title}</strong>
-              <span ref={setHeadNoteSlot} className={s.headNote} />
-            </span>
-            {/* 副标题恒是「文件名 / 预览 · 文件名」这类可长可短的动态文本：省略号截了就
-                悬停看全（2026-11-08 作者：「会被截断的长文本都用 data-tip」） */}
-            {subtitle !== undefined && (
-              <span className={s.sub} data-tip={subtitle}>
-                {subtitle}
-              </span>
-            )}
-          </span>
-          {/* 标题栏右边：**动作槽**（框里想往头上塞按钮就往这儿 portal）+ 关闭 */}
-          <span className={s.headActs}>
-            <span ref={setHeadSlot} className={s.headSlot} />
-            {/* `hideClose`：这一屏没有"关掉"这回事（要收起来走明路，见那个 prop） */}
-            {!hideClose && (
-              <button
-                type="button"
-                className={s.close}
-                data-tip={closeTitle ?? tr('common.close')}
-                aria-label={tr('common.close')}
-                onClick={() => requestCloseRef.current()}
-              >
-                <Icon name="close" size={16} />
-              </button>
-            )}
-          </span>
-        </header>
+      {/* 背景单独一层：控制器只淡它；scrim 本身永远撑着命中区 */}
+      <div ref={scrimBgRef} className={s.scrimBg} data-testid="postprocess-scrim-bg" aria-hidden="true" />
 
-        <div className={bodyFill ? `${s.body} ${s.bodyFill}` : s.body}>{children}</div>
-
-        {footer !== undefined && <footer className={s.foot}>{footer}</footer>}
-      </div>
+      {!morph && box}
 
       {/* 框上面那一层（`overlay`）—— 见 props 里那段：同一个遮罩、压在框之上 */}
       {overlay !== undefined && <div className={s.overlayLayer}>{overlay}</div>}
     </div>
   )
 
-  /* 两个槽的 context 要罩住**框里的内容**（`children` 就在 `scrim` 里），才找得到落点；
+  /* 两个槽的 context 要罩住**框里的内容**（`children` 就在 `box` 里），才找得到落点；
      `InsideModalContext` 一起罩住 —— 框里点开的放大层要据此盖过这扇框 */
   const tree = (
     <InsideModalContext.Provider value={true}>
       <ModalHeadSlotContext.Provider value={headSlot}>
         <ModalHeadNoteSlotContext.Provider value={headNoteSlot}>
           {scrim}
+          {framePortal}
         </ModalHeadNoteSlotContext.Provider>
       </ModalHeadSlotContext.Provider>
     </InsideModalContext.Provider>

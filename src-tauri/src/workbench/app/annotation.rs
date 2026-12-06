@@ -244,12 +244,16 @@ fn read_pool(root: &Path) -> Result<Vec<AnnoDoc>, AppError> {
         if path.extension().and_then(|s| s.to_str()) != Some("json") {
             continue;
         }
-        let name = path.file_name().and_then(|s| s.to_str()).unwrap_or_default();
+        let name = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default();
         if !name.ends_with(ANNO_EXT) {
             continue;
         }
-        let bytes = std::fs::read(&path)
-            .map_err(|e| AppError::io(format!("读不了标注 {}", path.display())).with_detail(e.to_string()))?;
+        let bytes = std::fs::read(&path).map_err(|e| {
+            AppError::io(format!("读不了标注 {}", path.display())).with_detail(e.to_string())
+        })?;
         let doc: AnnoDoc = serde_json::from_slice(&bytes).map_err(|e| {
             AppError::corrupted(format!("标注 {name} 读不出来")).with_detail(e.to_string())
         })?;
@@ -261,7 +265,7 @@ fn read_pool(root: &Path) -> Result<Vec<AnnoDoc>, AppError> {
         }
         out.push(doc);
     }
-    out.sort_by(|a, b| a.id.to_lowercase().cmp(&b.id.to_lowercase()));
+    out.sort_by_key(|a| a.id.to_lowercase());
     Ok(out)
 }
 
@@ -284,7 +288,11 @@ fn fresh_id(docs: &[AnnoDoc], want: &str) -> String {
         .chars()
         .take(60)
         .collect();
-    let base = if base.is_empty() { "anno".to_owned() } else { base };
+    let base = if base.is_empty() {
+        "anno".to_owned()
+    } else {
+        base
+    };
     let taken = |id: &str| docs.iter().any(|d| d.id.eq_ignore_ascii_case(id));
     if !taken(&base) {
         return base;
@@ -302,8 +310,9 @@ fn fresh_id(docs: &[AnnoDoc], want: &str) -> String {
 fn write_doc(root: &Path, doc: &AnnoDoc) -> Result<(), AppError> {
     let file = pool_file(root, &doc.id);
     if let Some(dir) = file.parent() {
-        std::fs::create_dir_all(dir)
-            .map_err(|e| AppError::io(format!("建不了目录 {}", dir.display())).with_detail(e.to_string()))?;
+        std::fs::create_dir_all(dir).map_err(|e| {
+            AppError::io(format!("建不了目录 {}", dir.display())).with_detail(e.to_string())
+        })?;
     }
     atomic_write_json(&file, doc)
 }
@@ -385,11 +394,10 @@ fn check(doc: &AnnoDoc) -> Result<(), AppError> {
 pub fn wb_anno_read(asset_id: String) -> Result<AnnoView, AppError> {
     traced("wb_anno_read", |_| {
         with_ctx(|ctx| {
-            let asset = ctx
-                .presets
-                .assets
-                .get(&asset_id)
-                .ok_or_else(|| AppError::not_found(format!("台账里没有这条资产：{asset_id}")))?;
+            let asset =
+                ctx.presets.assets.get(&asset_id).ok_or_else(|| {
+                    AppError::not_found(format!("台账里没有这条资产：{asset_id}"))
+                })?;
             let root = ctx
                 .presets
                 .assets
@@ -549,11 +557,10 @@ pub fn wb_anno_write(
 ) -> Result<AnnoView, AppError> {
     traced("wb_anno_write", |_| {
         with_ctx(|ctx| {
-            let asset = ctx
-                .presets
-                .assets
-                .get(&asset_id)
-                .ok_or_else(|| AppError::not_found(format!("台账里没有这条资产：{asset_id}")))?;
+            let asset =
+                ctx.presets.assets.get(&asset_id).ok_or_else(|| {
+                    AppError::not_found(format!("台账里没有这条资产：{asset_id}"))
+                })?;
             let root = ctx
                 .presets
                 .assets
@@ -696,11 +703,10 @@ pub fn wb_anno_use(
 ) -> Result<AnnoView, AppError> {
     traced("wb_anno_use", |_| {
         with_ctx(|ctx| {
-            let asset = ctx
-                .presets
-                .assets
-                .get(&asset_id)
-                .ok_or_else(|| AppError::not_found(format!("台账里没有这条资产：{asset_id}")))?;
+            let asset =
+                ctx.presets.assets.get(&asset_id).ok_or_else(|| {
+                    AppError::not_found(format!("台账里没有这条资产：{asset_id}"))
+                })?;
             let root = ctx
                 .presets
                 .assets
@@ -816,8 +822,9 @@ pub fn wb_anno_remove(anno_id: String) -> Result<(), AppError> {
                 .with_detail("先把那些图换成别的标注，或者删掉那些图".to_owned()));
             }
             let file = pool_file(&root, &doc.id);
-            std::fs::remove_file(&file)
-                .map_err(|e| AppError::io(format!("删不掉 {}", file.display())).with_detail(e.to_string()))
+            std::fs::remove_file(&file).map_err(|e| {
+                AppError::io(format!("删不掉 {}", file.display())).with_detail(e.to_string())
+            })
         })
     })
 }
@@ -841,7 +848,12 @@ mod tests {
     fn mark(step: u32, left: f64, top: f64, w: f64, h: f64) -> AnnoMark {
         AnnoMark {
             step,
-            at: AnnoBox { left, top, width: w, height: h },
+            at: AnnoBox {
+                left,
+                top,
+                width: w,
+                height: h,
+            },
             note: String::new(),
             style: None,
         }
@@ -870,7 +882,10 @@ mod tests {
     #[test]
     fn the_pool_finds_the_document_that_names_this_asset() {
         let mut a = doc_of(vec![]);
-        a.asset_ids = vec!["guide-open-with-light".into(), "guide-open-with-dark".into()];
+        a.asset_ids = vec![
+            "guide-open-with-light".into(),
+            "guide-open-with-dark".into(),
+        ];
         let mut b = doc_of(vec![]);
         b.asset_ids = vec!["guide-bambu-menu".into()];
         let docs = vec![a, b];
@@ -920,7 +935,10 @@ mod tests {
         outside.marks[0].at.left = 90.0;
         assert!(check(&outside).is_err(), "框跑出画布要拒");
 
-        let mut dup = doc_of(vec![mark(1, 10.0, 10.0, 5.0, 5.0), mark(1, 20.0, 20.0, 5.0, 5.0)]);
+        let mut dup = doc_of(vec![
+            mark(1, 10.0, 10.0, 5.0, 5.0),
+            mark(1, 20.0, 20.0, 5.0, 5.0),
+        ]);
         dup.marks[1].step = 1;
         assert!(check(&dup).is_err(), "编号不许重");
     }
@@ -991,7 +1009,10 @@ mod tests {
                 .asset_ids
                 .iter()
                 .any(|x| x.contains("open-with-light"))
-                && shared.asset_ids.iter().any(|x| x.contains("open-with-dark")),
+                && shared
+                    .asset_ids
+                    .iter()
+                    .any(|x| x.contains("open-with-dark")),
             "共用那份该是浅 / 深一对：{:?}",
             shared.asset_ids
         );

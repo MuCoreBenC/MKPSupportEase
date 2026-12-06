@@ -81,6 +81,13 @@ const ALLOWED: &[(&str, &str)] = &[
          同一个模式。崩在半路坏掉的是那个 `.mkpse-tmp` 临时文件（下次改会覆盖它），\
          用户的 3MF 仍是原样可打开的。`fs::remove_file` 只删这个自己的临时文件",
     ),
+    (
+        "postprocess/src/bin/gen-trace-types.rs",
+        "生成 TS 类型声明的开发工具：`create_dir_all` 只建目标目录；`File::create_new`\
+         写同目录 `.tmp` → sync_all → rename，目标声明在 rename 之前一个字节都没被碰过。\
+         崩在半路坏掉的只是那个 `.tmp`（下次生成会先删它重写），声明文件仍是上一份完整的；\
+         `fs::remove_file` 也只删这个自己的临时文件",
+    ),
 ];
 
 fn crates_root() -> PathBuf {

@@ -1231,9 +1231,7 @@ impl Assets {
                             ("id", id),
                         ],
                     ))
-                    .with_detail(
-                        "一张图只能归在一个组里（同一个组里重复列两次也算）".to_owned(),
-                    ));
+                    .with_detail("一张图只能归在一个组里（同一个组里重复列两次也算）".to_owned()));
                 }
             }
         }
@@ -1737,14 +1735,19 @@ mod tests {
         /* 给位次 = 挪到那儿 */
         a.upsert_group_at(mk("a", "c"), Some(0)).expect("挪到最前");
         assert_eq!(ids(&a), vec!["a", "z", "m"]);
-        a.upsert_group_at(mk("a", "c"), Some(99)).expect("越界按末尾");
+        a.upsert_group_at(mk("a", "c"), Some(99))
+            .expect("越界按末尾");
         assert_eq!(ids(&a), vec!["z", "m", "a"]);
 
         /* 落盘之后重读还是这个次序（界面读的是文件，不是内存） */
         a.write().expect("写");
         let again = Assets::load_from(a.file().parent().expect("有父目录")).expect("重读");
         assert_eq!(
-            again.groups().iter().map(|g| g.id.clone()).collect::<Vec<_>>(),
+            again
+                .groups()
+                .iter()
+                .map(|g| g.id.clone())
+                .collect::<Vec<_>>(),
             vec!["z", "m", "a"]
         );
     }
