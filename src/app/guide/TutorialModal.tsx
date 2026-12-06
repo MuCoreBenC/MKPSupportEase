@@ -20,6 +20,7 @@ import ZoomLayer from '../../components/zoom/ZoomLayer'
 import { useT } from '../../i18n'
 import { Btn } from '../ui/Controls'
 import { GuideFigure, type GuideFigureSpec } from './GuideImage'
+import { prefetchGuideImages } from './guideImageStore'
 import type { TutorialDef } from './postprocTutorial'
 import g from './GuideImage.module.css'
 import s from './TutorialModal.module.css'
@@ -71,6 +72,15 @@ export default function TutorialModal({
       setZoom(false)
     }
   }, [open])
+
+  /*
+   * 一打开就把**这一段的每一页**取回来：翻到下一页时图已经在内存里，
+   * 不必每翻一页先看一次等待位。取过的只是查表（`prefetchGuideImages` 自己认），
+   * 所以这个 effect 跟着渲染重跑一趟也没有代价。
+   */
+  useEffect(() => {
+    if (open) prefetchGuideImages(figures.flatMap((f) => [f.light, f.dark]))
+  }, [open, figures])
 
   const usable = figures[at] ?? null
 

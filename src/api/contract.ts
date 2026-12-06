@@ -1863,7 +1863,8 @@ export interface RuntimeCatalogFile {
  * 一张引导图此刻能显示什么。
  *
  * `dataUrl` 是当前 SHA 的本机缓存；`staleDataUrl` 是上一次成功的图（新图取不到时兜底）。
- * 两者都没有时界面用 `lqip` 铺底。前端不拼 URL —— 远端地址只在 Rust 的 resolver 里。
+ * 两者都没有时界面只摆一枚小转圈（`lqip` 仍随状态回来，界面不拿它铺底）。
+ * 前端不拼 URL —— 远端地址只在 Rust 的 resolver 里。
  */
 export interface AssetState {
   assetId: string

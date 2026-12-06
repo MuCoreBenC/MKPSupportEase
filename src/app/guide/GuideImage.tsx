@@ -50,6 +50,7 @@ import type { CSSProperties, ReactNode, Ref } from 'react'
 
 import { api } from '../../api'
 import type { GuideImageSource } from '../assets/guideAsset'
+import { displayFor, hasLoaded, loadGuideImage, sourceKeyOf } from './guideImageStore'
 import { useT } from '../../i18n'
 import { useIsDark } from '../state/appState'
 import { Btn } from '../ui/Controls'
@@ -121,69 +122,56 @@ export interface GuideStep {
   note?: string
 }
 
-type GuidePhase = 'loading' | 'ready' | 'failed' | 'stale'
-
-interface GuideDisplay {
-  phase: GuidePhase
-  /** 当前真正画出来的图（成品 / 旧缓存）。`null` 时只铺 LQIP。 */
-  src: string | null
-  lqip: string | null
-}
-
-function sourceKeyOf(source: GuideImageSource): string {
-  return typeof source === 'string'
-    ? `url:${source}`
-    : `cloud:${source.assetId}:${source.sha256}`
-}
-
-function initialDisplay(source: GuideImageSource): GuideDisplay {
-  return typeof source === 'string'
-    ? { phase: 'ready', src: source, lqip: null }
-    : { phase: 'loading', src: null, lqip: source.lqip }
-}
-
-/** 云端图的状态机：查缓存 → 取图 → 成功淡入 / 失败留旧图或红色占位。 */
+/** 云端图的状态机：内存缓存 → 取图 → 成功淡入 / 失败留旧图或等待位重试。 */
 function useGuideImage(source: GuideImageSource) {
-  const [attempt, setAttempt] = useState(0)
-  const [display, setDisplay] = useState<GuideDisplay>(() => initialDisplay(source))
   const key = sourceKeyOf(source)
+  const [attempt, setAttempt] = useState(0)
+  /*
+   * 画面上的这一张是谁：**换图（翻页）在这一帧就换掉**，不等 effect ——
+   * 否则会先画一帧上一页的图，看着又是一次闪。
+   */
+  const [shown, setShown] = useState(() => ({ key, display: displayFor(source) }))
+  if (shown.key !== key) setShown({ key, display: displayFor(source) })
+  const display = shown.display
+
   const sourceRef = useRef(source)
   sourceRef.current = source
 
   useEffect(() => {
     let alive = true
     const current = sourceRef.current
-    setDisplay(initialDisplay(current))
     if (typeof current === 'string') return () => { alive = false }
 
-    const id = current.assetId
-    const lqip = current.lqip
-    void api
-      .loadGuideAsset(id)
-      .then((state) => {
-        if (!alive) return
-        if (state.dataUrl !== null) {
-          setDisplay({ phase: 'ready', src: state.dataUrl, lqip: state.lqip ?? lqip })
-        } else if (state.staleDataUrl !== null) {
-          setDisplay({ phase: 'stale', src: state.staleDataUrl, lqip: state.lqip ?? lqip })
-        } else {
-          setDisplay({ phase: 'failed', src: state.bundledUrl, lqip: state.lqip ?? lqip })
-        }
+    /* 内存里已经有这一张（渲染期就是从它开始画的）⇒ 不用再问后端 */
+    if (attempt === 0 && hasLoaded(current)) return () => { alive = false }
+
+    setShown((prev) =>
+      prev.key === key && prev.display.phase === 'loading'
+        ? prev
+        : { key, display: { phase: 'loading', src: null, fresh: false } },
+    )
+
+    void loadGuideImage(current)
+      .then((next) => {
+        if (alive) setShown({ key, display: next })
       })
       .catch(() => {
         if (!alive) return
+        /* 取不到时先问一句"本机还有什么"：有上一张就显示上一张，没有才是失败 */
         void api
-          .getAssetState(id)
+          .getAssetState(current.assetId)
           .then((state) => {
             if (!alive) return
-            if (state.staleDataUrl !== null) {
-              setDisplay({ phase: 'stale', src: state.staleDataUrl, lqip: state.lqip ?? lqip })
-            } else {
-              setDisplay({ phase: 'failed', src: null, lqip: state.lqip ?? lqip })
-            }
+            setShown({
+              key,
+              display:
+                state.staleDataUrl !== null
+                  ? { phase: 'stale', src: state.staleDataUrl, fresh: true }
+                  : { phase: 'failed', src: null, fresh: false },
+            })
           })
           .catch(() => {
-            if (alive) setDisplay({ phase: 'failed', src: null, lqip })
+            if (alive) setShown({ key, display: { phase: 'failed', src: null, fresh: false } })
           })
       })
     return () => {
@@ -202,7 +190,8 @@ function useGuideImage(source: GuideImageSource) {
  * 同一个组件、同一份标注，只是换了两条边界的最大值 —— 大图上的框与小图上的框
  * 是同一套百分比画出来的，所以对得上。
  *
- * 云端图取不到时**不白屏、不留裂图**：铺 LQIP，摆一句短状态；有旧图继续显示旧图并给重试。
+ * 云端图还没到时不占地方：透明底 + 一枚居中的小转圈（不铺色块、不铺模糊底）；
+ * 取不到才换成一句短状态 + 重试，有旧图就继续显示旧图。
  */
 export function GuideFigure({
   figure,
@@ -224,23 +213,10 @@ export function GuideFigure({
   const warning = display.phase === 'failed' || display.phase === 'stale'
 
   return (
-    <div
-      className={`${s.frame} ${display.phase === 'failed' ? s.frameFailed : ''}`}
-      ref={innerRef}
-      data-phase={display.phase}
-    >
-      {display.lqip !== null && (
-        <img
-          className={`${s.lqip} ${display.phase === 'ready' ? s.lqipGone : ''}`}
-          src={display.lqip}
-          alt=""
-          aria-hidden
-          draggable={false}
-        />
-      )}
+    <div className={s.frame} ref={innerRef} data-phase={display.phase}>
       {display.src !== null && (
         <img
-          className={`${big ? `${s.shot} ${s.zoomShot}` : s.shot} ${s.shotIn}`}
+          className={`${big ? `${s.shot} ${s.zoomShot}` : s.shot} ${display.fresh ? s.shotIn : ''}`}
           src={display.src}
           alt={figure.alt}
           onError={onBroken}
@@ -248,14 +224,25 @@ export function GuideFigure({
           draggable={false}
         />
       )}
-      {display.src === null && <div className={s.placeholder} aria-hidden />}
-      {display.phase !== 'ready' && (
+      {/* 还没图可画：透明底，只摆一枚转圈（取不到时才换成一句短状态 + 重试） */}
+      {display.src === null && (
+        <div className={s.stage}>
+          {display.phase === 'loading' ? (
+            <span className={s.spinner} role="status" aria-label={tr('guide.asset.loading')} />
+          ) : (
+            <span className={s.stageNote}>
+              {tr('guide.asset.failed')}
+              <button type="button" className={s.retry} onClick={retry}>
+                {tr('guide.asset.retry')}
+              </button>
+            </span>
+          )}
+        </div>
+      )}
+      {/* 有图可画、但不是这一版（上次那张 / 随包老图）：状态压在图上，不挡图 */}
+      {display.src !== null && display.phase !== 'ready' && (
         <span className={`${s.stateTag} ${warning ? s.stateWarn : ''}`}>
-          {display.phase === 'loading'
-            ? tr('guide.asset.loading')
-            : display.phase === 'stale'
-              ? tr('guide.asset.stale')
-              : tr('guide.asset.failed')}
+          {display.phase === 'stale' ? tr('guide.asset.stale') : tr('guide.asset.failed')}
           {warning && (
             <button type="button" className={s.retry} onClick={retry}>
               {tr('guide.asset.retry')}

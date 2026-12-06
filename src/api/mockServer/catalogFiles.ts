@@ -20,14 +20,19 @@ import type { RuntimeCatalogFile } from '../contract'
  * 9 条只差「文件名 / 落点目录 / 机型 / 字节数」这四列，写成一个函数 —— 手抄九遍
  * 抄错一格比少一条难查得多（那四列就是真机那份 catalog 里的原值）。
  */
+/** 假 sha：由名字推出来的（同一份恒定、不同份不同）—— 演示数据也要自洽 */
+function fakeSha(seed: string): string {
+  let h = 0
+  for (const ch of seed) h = (h * 31 + ch.charCodeAt(0)) >>> 0
+  return h.toString(16).padStart(8, '0').repeat(8)
+}
+
 function bbsConfig(
   fileName: string,
   dir: string,
   machineId: string,
   size: number,
 ): RuntimeCatalogFile[] {
-  let h = 0
-  for (const ch of fileName) h = (h * 31 + ch.charCodeAt(0)) >>> 0
   return [
     {
       kind: 'bbs_config',
@@ -35,11 +40,30 @@ function bbsConfig(
       path: `${dir}${fileName}`,
       machineId,
       versionId: '',
-      /* 假 sha：由文件名推出来的（同一份恒定、不同份不同）—— 演示数据也要自洽 */
-      sha256: h.toString(16).padStart(8, '0').repeat(8),
+      sha256: fakeSha(fileName),
       size,
     },
   ]
+}
+
+/**
+ * 浏览器演示里的引导图（真 id + 真 path；字节在构建期装配进 dist）。
+ *
+ * ★ 目录里**必须**有对应的 `kind = 'guide'` 条目：前端按 `assets/<path>` 去目录查 SHA，
+ *   查不到就当作"这一处还没有图"⇒ 引导与教程**整块不出图**（只显示文字）。
+ */
+export const MOCK_GUIDE_ASSETS = [
+  { id: 'guide-open-with-light', path: 'guides/open-with-light.rendered.webp' },
+  { id: 'guide-open-with-dark', path: 'guides/open-with-dark.rendered.webp' },
+  { id: 'guide-bambu-advanced', path: 'guides/bambu-advanced.compressed.webp' },
+  { id: 'guide-bambu-script', path: 'guides/bambu-script-box.rendered.webp' },
+  { id: 'guide-bambu-menu', path: 'guides/bambu-menu.rendered.frame.webp' },
+  { id: 'guide-bambu-devmode', path: 'guides/bambu-devmode.rendered.webp' },
+] as const
+
+/** 一张引导图在演示数据里的"版本"（`AssetState.sha256` 与目录条目共用这一个） */
+export function mockGuideSha(assetId: string): string {
+  return fakeSha(`guide:${assetId}`)
 }
 
 export function mockCatalogFiles(): RuntimeCatalogFile[] {
@@ -120,5 +144,15 @@ export function mockCatalogFiles(): RuntimeCatalogFile[] {
       sha256: '4'.repeat(64),
       size: 2400,
     },
+    /* 引导图：登记了才能按 `assets/<path>` 查到 SHA（见 `MOCK_GUIDE_ASSETS` 那段） */
+    ...MOCK_GUIDE_ASSETS.map((a) => ({
+      kind: 'guide',
+      fileName: a.path.split('/').at(-1) ?? '',
+      path: `assets/${a.path}`,
+      machineId: '',
+      versionId: '',
+      sha256: mockGuideSha(a.id),
+      size: 0,
+    })),
   ]
 }

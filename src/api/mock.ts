@@ -619,7 +619,9 @@ import {
   copyToSlicerIn,
   localFileIds,
   menuEntries,
+  MOCK_GUIDE_ASSETS,
   mockCatalogFiles,
+  mockGuideSha,
   paramMeta,
   reportDetail,
   reportExportPaths,
@@ -1969,16 +1971,6 @@ async function mockDeliver(
   }
 }
 
-/** 浏览器演示里的引导图：真 id + 真 path，字节由构建期装配进 dist（不模拟真下载）。 */
-const MOCK_GUIDE_ASSETS = [
-  { id: 'guide-open-with-light', path: 'guides/open-with-light.rendered.webp' },
-  { id: 'guide-open-with-dark', path: 'guides/open-with-dark.rendered.webp' },
-  { id: 'guide-bambu-advanced', path: 'guides/bambu-advanced.compressed.webp' },
-  { id: 'guide-bambu-script', path: 'guides/bambu-script-box.rendered.webp' },
-  { id: 'guide-bambu-menu', path: 'guides/bambu-menu.rendered.frame.webp' },
-  { id: 'guide-bambu-devmode', path: 'guides/bambu-devmode.rendered.webp' },
-] as const
-
 const MOCK_LQIP =
   'data:image/svg+xml;base64,' +
   'PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCI+PHJlY3Qgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiBmaWxsPSIjZTVlYmYzIi8+PC9zdmc+'
@@ -1989,7 +1981,7 @@ function mockAssetState(assetId: string): AssetState {
   return {
     assetId,
     fileName: a?.path.split('/').at(-1) ?? '',
-    sha256: a === undefined ? null : 'mock',
+    sha256: a === undefined ? null : mockGuideSha(a.id),
     dataUrl: local,
     lqip: a === undefined ? null : MOCK_LQIP,
     staleSha: null,
