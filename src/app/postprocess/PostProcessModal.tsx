@@ -57,6 +57,7 @@ import { estimatedPrintTimeSeconds } from './facts'
 import { FAIL_FIX_TARGETS, SETTINGS_TARGET_TOWER } from '../settings/targets'
 import type { SettingsTargetId } from '../settings/targets'
 import { percentOf, stepName } from './steps'
+import { hasChipRect, morphBox } from './morph'
 import { SETTLE_MS, useSmoothPercent } from './useSmoothPercent'
 import type { PostProcessRunView } from './usePostProcessRun'
 import { RelocateMaps, RelocateNote } from './RelocatePanel'
@@ -1089,7 +1090,27 @@ export default function PostProcessModal({
    * 「关闭」= 真的收场（2026-11-04）：模态框与右上角那枚停驻胶囊一起撤。
    * 回放 / 预览是手写的 view 字面量（没有这套状态机），那时退回原来的 `dismiss`。
    */
-  const finishForGood = view.close ?? dismiss
+  /**
+   * 关闭先播「缩回胶囊」那段过场，播完再真的收场。
+   * 量不到胶囊（比如钩子自己弹出来的那一趟）就直落，动画永远不许挡住关闭。
+   */
+  const dialogBox = () => document.querySelector<HTMLElement>('[data-testid="postprocess-dialog"]')
+  const closeRaw = view.close ?? dismiss
+  const finishForGood = () => {
+    if (!hasChipRect()) {
+      closeRaw()
+      return
+    }
+    morphBox(dialogBox(), 'close', closeRaw)
+  }
+  /** 「后台运行」也是收起，只是收完胶囊还在 —— 同一段过场，不同的终点动作 */
+  const backgroundRun = () => {
+    if (!hasChipRect()) {
+      dismiss()
+      return
+    }
+    morphBox(dialogBox(), 'close', dismiss)
+  }
   /*
    * 「去设置」= 跳到「智能塔位置」那一行 **+ 把本屏停驻成后台胶囊**。
    *
@@ -1961,6 +1982,9 @@ export default function PostProcessModal({
       /* 跑着的时候连 × 都不摆 —— 那一刻没有"关掉"这个动作。
          结果那几扇也不摆（第 16~17 轮定的）：收窗走页脚「关闭」那一条明路 */
       hideClose
+      /* 这一屏从标题栏胶囊长出来 / 缩回去；量不到胶囊时 morph 自己会退化为直落 */
+      morph={hasChipRect()}
+      boxTestId="postprocess-dialog"
       /* Esc 也一样收进那条口径：跑着的时候"收起来"只有「后台运行」这一条明路 */
       closeOnEsc={!running}
       onClose={finishForGood}
@@ -2097,7 +2121,7 @@ export default function PostProcessModal({
               <Btn disabled={busy} onClick={() => act(() => api.cancelPostProcess())}>
                 {tr('postproc.stop')}
               </Btn>
-              <Btn variant="accent" onClick={dismiss}>
+              <Btn variant="accent" onClick={backgroundRun}>
                 {tr('postproc.background')}
               </Btn>
             </>

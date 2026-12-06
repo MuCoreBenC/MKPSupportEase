@@ -36,6 +36,7 @@ import { useT } from '../../i18n'
 import { showsPostProcessChip } from './facts'
 import { percentOf, stepName } from './steps'
 import type { PostProcessRunView } from './usePostProcessRun'
+import { rememberChip } from './morph'
 import s from './PostProcessChip.module.css'
 
 /** 一颗点起伏一次的时长（毫秒）与相邻两颗的错峰 */
@@ -126,7 +127,11 @@ export default function PostProcessChip({ view }: { view: PostProcessRunView }) 
         label={`${pct}%`}
         title={tr('postproc.chip.runningTitle', { phase, pct })}
         ariaLabel={tr('postproc.chip.runningAria', { phase, pct })}
-        onClick={reopen}
+        onClick={() => {
+          /* 胶囊点开那一刻就要量：reopen 一 setState 它自己就没了 */
+          rememberChip(document.querySelector<HTMLElement>('[data-testid="postprocess-chip"]'))
+          reopen()
+        }}
       />
     )
   }

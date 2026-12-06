@@ -32,12 +32,13 @@
  * 判据是「关掉之后还要不要回来」，不是「内容多不多」。
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from '../Icon'
 import { useT } from '../../i18n'
 import { track } from '../../app/log/track'
+import { morphBox } from '../../app/postprocess/morph'
 import {
   InsideModalContext,
   ModalHeadNoteSlotContext,
@@ -125,6 +126,13 @@ export interface ModalProps {
    * 这一层里怎么摆由调用方定（背景、留白、点击收起）。
    */
   overlay?: ReactNode
+  /**
+   * 从标题栏那枚胶囊 morph 出来 / 收回去（只有后处理那一屏用）。
+   * 只加几何过场：内容、焦点、Esc、Tab 锁全照旧；量不到胶囊就直接落位，不挡打开。
+   */
+  morph?: boolean
+  /** 给外层拿框的 DOM 用（收起过场要量它） */
+  boxTestId?: string
   onClose: () => void
   children: ReactNode
 }
@@ -143,6 +151,8 @@ export default function Modal({
   hideClose = false,
   closeOnEsc = true,
   overlay,
+  morph = false,
+  boxTestId,
   onClose,
   children,
 }: ModalProps) {
@@ -163,6 +173,22 @@ export default function Modal({
 
   const closeRef = useRef(onClose)
   closeRef.current = onClose
+
+  /*
+   * 关闭统一走这里：有 morph 时先播收起过场，播完（或动画不可用）才真的 onClose。
+   * 用 ref 承接是为了不把 requestClose 塞进 Esc 的 effect 依赖里重复订阅。
+   */
+  const requestCloseRef = useRef<() => void>(() => {})
+  /* 收起过场由调用方在 onClose 里统一播（页脚按钮、Esc、× 都得走同一条），这里只负责转交 */
+  requestCloseRef.current = () => {
+    closeRef.current()
+  }
+
+  /* 展开过场在 layout 阶段起手，免得先画一帧「凭空出现的框」再跳回胶囊 */
+  useLayoutEffect(() => {
+    if (!open || !morph) return
+    morphBox(boxRef.current, 'open', () => {})
+  }, [open, morph])
 
   /* 这一层在 Esc 栈里的身份（见文件头 `openLayers`）：一个实例一个，重渲染不换 */
   const layerId = useRef(Symbol('modal-layer'))
@@ -203,7 +229,7 @@ export default function Modal({
       /* 不是最上面那一层：让给上面那层（它关掉之后自己出栈，下一次才轮到这里） */
       if (openLayers[openLayers.length - 1] !== id) return
       if (!closeOnEsc) return
-      closeRef.current()
+      requestCloseRef.current()
     }
     document.addEventListener('keydown', onKey)
     return () => {
@@ -248,13 +274,14 @@ export default function Modal({
       role="presentation"
       onMouseDown={(e) => {
         /* 只认落在遮罩自己身上的那一下 —— 从框里开始拖到外面松手不算 */
-        if (closeOnScrim && e.target === e.currentTarget) onClose()
+        if (closeOnScrim && e.target === e.currentTarget) requestCloseRef.current()
       }}
     >
       <div
         ref={boxRef}
         className={boxClass === undefined ? s.box : `${s.box} ${boxClass}`}
         data-size={size}
+        data-testid={boxTestId}
         role="dialog"
         aria-modal="true"
         aria-label={title}
@@ -298,7 +325,7 @@ export default function Modal({
                 className={s.close}
                 data-tip={closeTitle ?? tr('common.close')}
                 aria-label={tr('common.close')}
-                onClick={onClose}
+                onClick={() => requestCloseRef.current()}
               >
                 <Icon name="close" size={16} />
               </button>
