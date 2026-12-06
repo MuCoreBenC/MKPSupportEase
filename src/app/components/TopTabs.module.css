@@ -8,6 +8,12 @@
   min-width: 0;
 
   /*
+   * 页签文字 / 图标互切的那条缓动（全站折叠、下划线同一族）。时长由 TSX 给
+   * `--tab-morph-ms`（`tabMotion.ts` 的 `TAB_MORPH_MS`），这里只管曲线。
+   */
+  --tab-ease: cubic-bezier(0.32, 0.72, 0.24, 1);
+
+  /*
    * 底边那条分隔（2026-10-15 作者：「拐角有个很明显的分割的那个不同的颜色」）。
    *
    * 原来写的是 `border-bottom: 1px solid var(--hover-1)` + `box-shadow: 0 1px 0
@@ -245,21 +251,57 @@ body[data-window-dragging='true'] .logo[data-clickable='true']:active {
   height: 100%;
 }
 
-/* 扁平选中态：只有文字色 + 2px 下划线 */
+/*
+ * 扁平选中态：只有文字色 + 2px 下划线。
+ *
+ * `overflow: hidden` 是切档动画的底座：标签收起 / 图标展开时，内容被裁在按钮自己的
+ * 宽度里，不会先溢出、再被上层裁掉。
+ */
 .tab {
   position: relative;
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 0;
   height: 100%;
   padding: 0 12px;
+  overflow: hidden;
   font-size: 13px;
   font-weight: 500;
   color: var(--text-3);
   white-space: nowrap;
   transition: color 0.14s ease;
+}
+
+/*
+ * 图标槽：**常驻**，文字档里宽 0、透明；图标档里宽 15px、不透明。
+ * 宽度用显式 px（不是 auto）—— 只有显式值才过渡得动。
+ */
+.tabIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 0;
+  opacity: 0;
+  overflow: hidden;
+  transition:
+    width var(--tab-morph-ms, 240ms) var(--tab-ease),
+    opacity var(--tab-morph-ms, 240ms) var(--tab-ease);
+}
+
+/*
+ * 标签：文字档 `width: auto`（按内容走），图标档收到 0。
+ * 收起 / 展开那一段的宽度由 TSX 的 WAAPI 从**量到的真宽**过渡到 0 / 自然宽 ——
+ * 这里不挂 `max-width`，也就不需要在拖窗口时每帧重写变量。
+ */
+.tabLabel {
+  display: inline-block;
+  width: auto;
+  overflow: hidden;
+  white-space: nowrap;
+  transition: opacity var(--tab-morph-ms, 240ms) var(--tab-ease);
 }
 
 /*
@@ -277,9 +319,21 @@ body[data-window-dragging='true'] .logo[data-clickable='true']:active {
   pointer-events: none;
 }
 
-/* 图标档：字收起来，只剩图标（名字在 `data-tip` 里，悬停 / 读屏都有） */
+/* 图标档：标签收到 0（仍留在 DOM 里，读屏与过渡都还要它） */
 .tabs[data-icon='true'] .tabLabel {
-  display: none;
+  width: 0;
+  opacity: 0;
+}
+
+/* 没有图标映射的页签：图标档里仍显示文字，不许变成空白按钮 */
+.tabs[data-icon='true'] .tabLabel[data-text] {
+  width: auto;
+  opacity: 1;
+}
+
+.tabs[data-icon='true'] .tabIcon {
+  width: 15px;
+  opacity: 1;
 }
 
 .tab:hover {
@@ -300,16 +354,62 @@ body[data-window-dragging='true'] .logo[data-clickable='true']:active {
  * bottom: -1px 与旧 ::after 同几何，该被 .tabs 的 overflow 裁掉的部分照样裁，
  * 落点和原来完全一致。
  */
+/*
+ * 下划线是一条 **1px 宽的条，用 scaleX 拉成实际宽度**（`transform-origin` 在左端）。
+ *
+ * 不写 `width` 是为了拖窗口时省掉一次布局：每帧改宽度会让浏览器重新排一次
+ * （哪怕只是绝对定位的一小条，也可能带出一次全文档 layout pass）；`transform`
+ * 只走合成，40 多个节点里最常动的这一条不再碰布局。
+ * 高度 2px 不受 scaleX 影响，还是原来的粗细。
+ */
 .indicator {
   position: absolute;
   bottom: -1px;
   left: 0;
+  width: 1px;
   height: 2px;
   background: var(--accent);
   pointer-events: none;
-  transition:
-    transform 170ms cubic-bezier(0.32, 0.72, 0.24, 1),
-    width 170ms cubic-bezier(0.32, 0.72, 0.24, 1);
+  transform-origin: 0 50%;
+  transition: transform 170ms var(--tab-ease);
+}
+
+/*
+ * 切档那一段（`morph`）：页签宽度正在连续变化，下划线**不走过渡**，由
+ * `ResizeObserver` 每帧量活动按钮的真实矩形直接写上来 —— 长度 / 位置就是
+ * 「起始 → 终止」的连续插值。走过渡的话，每帧新目标都会把 170ms 重新起步，
+ * 看起来就是先变长、再变短、再变长。
+ */
+.indicator[data-morph='true'] {
+  transition: none;
+}
+
+/*
+ * 拖窗口（连续 resize）期间：下划线也**不走过渡**。
+ *
+ * 它的位置是每帧量出来的，但 170ms 的过渡会让它一直追着新位置跑 —— 拖动时看起来
+ * 总是慢半拍、和上面的字错开。`data-resizing` 由 TSX 在 resize 事件里挂 160ms
+ * （防抖），松手后恢复；换页签的滑动不受影响。
+ */
+.tabs[data-resizing='true'] .indicator {
+  transition: none;
+}
+
+/* 首帧不播：挂载时的量测在 paint 之前，这一帧把过渡关掉，不许页签自己演一段 */
+.tabs[data-motion='off'] .tab,
+.tabs[data-motion='off'] .tabIcon,
+.tabs[data-motion='off'] .tabLabel {
+  transition: none;
+}
+
+/* 系统说别动：切档与换页都一步到位 */
+@media (prefers-reduced-motion: reduce) {
+  .tab,
+  .tabIcon,
+  .tabLabel,
+  .indicator {
+    transition: none;
+  }
 }
 
 .bar[data-density='compact'] .tab {
@@ -348,11 +448,10 @@ body[data-window-dragging='true'] .logo[data-clickable='true']:active {
   }
 }
 
-/* 图标档：只有一个图标，不需要文字两侧那圈内衬，也没有字与图标之间那道缝 */
-.tabs[data-icon='true'] .tab {
-  gap: 0;
-  padding: 0 10px;
-}
+/*
+ * 图标档与文字档用**同一套内衬**：切档时按钮宽度只由「标签收起 + 图标展开」决定，
+ * 内衬不变 ⇒ 宽度单调变化，下划线不会先鼓一下再缩。
+ */
 
 
 /* 全屏子视图（报告）的标题：替代整条页签条 */

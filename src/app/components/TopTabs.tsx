@@ -1,4 +1,5 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { CSSProperties } from 'react'
 
 import Icon, { type IconName } from '../../components/Icon'
 import { useT } from '../../i18n'
@@ -15,6 +16,8 @@ import { useTitlebarDrag } from '../useTitlebarDrag'
 import { winClose, winMinimize, winToggleMaximize } from '../window'
 import type { Density } from '../../hooks/useDensity'
 import type { Platform } from '../../hooks/usePlatform'
+import { changedEnough, indicatorBox } from './indicatorGeometry'
+import { nextIconMode, TAB_MORPH_MS } from './tabMotion'
 import s from './TopTabs.module.css'
 
 interface TopTabsProps {
@@ -153,21 +156,68 @@ export default function TopTabs({
    */
   const navRef = useRef<HTMLElement | null>(null)
   const tabEls = useRef(new Map<string, HTMLButtonElement>())
-  const [ind, setInd] = useState<{ x: number; w: number } | null>(null)
+  const indicatorRef = useRef<HTMLSpanElement | null>(null)
+  const lastBox = useRef<{ x: number; w: number } | null>(null)
   const latest = useRef<() => void>(() => {})
 
-  /* 图标档（文字放不下时的退路）：判据是"尺子"量出来的宽度，见 `TAB_ICONS` 上面那段 */
+  /*
+   * 图标档（文字放不下时的退路）：判据是"尺子"量出来的宽度，见 `TAB_ICONS` 上面那段。
+   *
+   * `iconModeRef` 是同一档的即时值（RO 回调里读，不等下一次渲染）；`morph` 只在切档那
+   * 一小段为真 —— 叫停下划线的 CSS 过渡，让它逐帧跟住正在变宽的页签。
+   */
   const [iconOnly, setIconOnly] = useState(false)
+  const iconModeRef = useRef(false)
   const rulerRef = useRef<HTMLSpanElement | null>(null)
+  const [morph, setMorph] = useState(false)
+  const morphTimer = useRef<number | null>(null)
+  /* 切档那一刻每个标签的宽度（WAAPI 的起点）；`labelAnims` 是同一批动画的句柄 */
+  const labelMorphFrom = useRef<Map<string, number> | null>(null)
+  const labelAnims = useRef(new Map<string, Animation>())
+  /*
+   * 首帧不播：挂载时的量测发生在 paint 之前，这时把过渡关掉（`data-motion='off'`），
+   * 免得启动那一帧页签自己演一遍。`ref` 给 RO 回调读（回调只装一次，不能闭包旧 state）。
+   */
+  const [motionReady, setMotionReady] = useState(false)
+  const motionReadyRef = useRef(false)
+  motionReadyRef.current = motionReady
+  useEffect(() => {
+    setMotionReady(true)
+    return () => {
+      if (morphTimer.current !== null) window.clearTimeout(morphTimer.current)
+    }
+  }, [])
 
+  /*
+   * **命令式写下划线**（拖窗口/切档时每帧都会走到这里）：
+   * 不再 setState —— 一次 React 提交换不来任何信息，只会多一遍样式失效与布局。
+   * 半像素以内不写（`changedEnough`），拖窗口时那些零点几像素的抖动就落不了地。
+   */
   const syncIndicator = () => {
     const nav = navRef.current
     const el = tabEls.current.get(active)
-    if (!nav || !el) return
+    const ind = indicatorRef.current
+    if (!nav || !el || !ind) return
+    const first = el.firstElementChild
+    const last = el.lastElementChild
+    if (!(first instanceof HTMLElement) || !(last instanceof HTMLElement)) return
+
+    /* 内容左右缘（图标 + 标签相邻）：不再读 `getComputedStyle` 反推内衬 */
     const navLeft = nav.getBoundingClientRect().left
-    const rect = el.getBoundingClientRect()
-    const padX = parseFloat(getComputedStyle(el).paddingLeft) || 0
-    setInd({ x: rect.left - navLeft + padX, w: rect.width - padX * 2 })
+    const a = first.getBoundingClientRect()
+    const b = last.getBoundingClientRect()
+    const box = indicatorBox(navLeft, a.left, b.right)
+    const prev = lastBox.current
+    if (
+      prev !== null &&
+      !changedEnough(prev.x, box.x) &&
+      !changedEnough(prev.w, box.w)
+    ) {
+      return
+    }
+    lastBox.current = box
+    /* 只写 transform（x + scaleX 宽度）：不碰 width，拖窗口时不多一次布局 */
+    ind.style.transform = `translateX(${box.x}px) scaleX(${box.w})`
   }
 
   useLayoutEffect(() => {
@@ -188,16 +238,71 @@ export default function TopTabs({
   }, [])
 
   /*
+   * **拖窗口时下划线立刻跟住**：`resize` 期间给页签条挂 `data-resizing`，
+   * 关掉下划线自己的 170ms 过渡（见 CSS）。不关的话，每帧写进去的新位置都会
+   * 被过渡重新追一遍 —— 拖的时候它总比上面的字慢半拍。
+   * 160ms 防抖：松手后才恢复，接着换页签仍是原来那一下滑动。
+   */
+  useEffect(() => {
+    const nav = navRef.current
+    if (nav === null) return
+    let timer = 0
+    let on = false
+    const mark = () => {
+      if (!on) {
+        on = true
+        nav.dataset.resizing = 'true'
+      }
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        on = false
+        delete nav.dataset.resizing
+      }, 160)
+    }
+    window.addEventListener('resize', mark, { passive: true })
+    return () => {
+      window.removeEventListener('resize', mark)
+      window.clearTimeout(timer)
+      delete nav.dataset.resizing
+    }
+  }, [title])
+
+  /*
    * 文字放不下 ⇒ 图标档。尺子是 `position:absolute` 的一排文字，与页签同字号同内衬；
    * 页签条本身 `flex: 1`，两种档的可用宽度一样 ⇒ 切档不会把判据自己改掉（不来回跳）。
    * 语言、密度、窗口宽度任何一个变了都会走到这里（尺子 / 页签条各一个 RO）。
+   *
+   * ★ 这里**不写任何样式**：只判档位。拖窗口时 RO 每帧都会走到，写 `--label-w` 那种
+   *   每帧失效一次样式/布局的活已经挪到切档那一刻（见下面的 WAAPI 那段）。
    */
   useLayoutEffect(() => {
     const nav = navRef.current
     const ruler = rulerRef.current
     if (!nav || !ruler) return
     const measure = () => {
-      setIconOnly(ruler.getBoundingClientRect().width > nav.clientWidth + 1)
+      const next = nextIconMode(
+        ruler.getBoundingClientRect().width,
+        nav.clientWidth,
+        iconModeRef.current,
+      )
+      if (next === iconModeRef.current) return
+
+      /* 切档前量下每个标签此刻的宽（文字档是自然宽，图标档是 0）—— WAAPI 的起点 */
+      const from = new Map<string, number>()
+      tabs.forEach((t) => {
+        const btn = tabEls.current.get(t.id)
+        const label = btn?.lastElementChild
+        if (label instanceof HTMLElement) from.set(t.id, label.getBoundingClientRect().width)
+      })
+      labelMorphFrom.current = from
+
+      iconModeRef.current = next
+      setIconOnly(next)
+      /* 首帧只落档位、不演动画；之后的切档才叫停下划线过渡，让它逐帧跟随 */
+      if (!motionReadyRef.current) return
+      setMorph(true)
+      if (morphTimer.current !== null) window.clearTimeout(morphTimer.current)
+      morphTimer.current = window.setTimeout(() => setMorph(false), TAB_MORPH_MS + 60)
     }
     measure()
     const ro = new ResizeObserver(measure)
@@ -206,11 +311,58 @@ export default function TopTabs({
     return () => ro.disconnect()
   }, [tabs, tr, title])
 
+  /*
+   * **标签宽度的切档动画**（WAAPI）：从切档前量到的宽过渡到目标宽（图标档 0 /
+   * 文字档自然宽）。用 WAAPI 而不是 CSS `max-width` 过渡，是为了不再维护一个每帧
+   * 都要重写的 `--label-w` —— 拖窗口时那串写入正是标题栏样式反复失效的来源。
+   *
+   * 结束就 `cancel()` 掉：文字档回到 `width: auto`（自然宽），图标档由 class 收到 0，
+   * 两者与动画终值重合，不会跳。首帧 / 减弱动效直接跳过（class 一步到位）。
+   */
+  useLayoutEffect(() => {
+    const from = labelMorphFrom.current
+    if (from === null) return
+    labelMorphFrom.current = null
+    if (!motionReadyRef.current) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+
+    tabs.forEach((t) => {
+      const btn = tabEls.current.get(t.id)
+      const label = btn?.lastElementChild
+      if (!(label instanceof HTMLElement) || label.hasAttribute('data-text')) return
+      const start = from.get(t.id)
+      if (start === undefined) return
+
+      const prev = labelAnims.current.get(t.id)
+      prev?.cancel()
+      const anim = label.animate(
+        [{ width: `${start}px` }, { width: `${iconOnly ? 0 : label.scrollWidth}px` }],
+        {
+          duration: TAB_MORPH_MS,
+          easing: 'cubic-bezier(0.32, 0.72, 0.24, 1)',
+          fill: 'both',
+        },
+      )
+      labelAnims.current.set(t.id, anim)
+      anim.finished
+        .then(() => {
+          if (labelAnims.current.get(t.id) === anim) {
+            anim.cancel()
+            labelAnims.current.delete(t.id)
+          }
+        })
+        .catch(() => {})
+    })
+  }, [iconOnly, tabs])
+
   const wideStrip = (
     <nav
       ref={navRef}
       className={s.tabs}
       data-icon={iconOnly ? 'true' : undefined}
+      data-motion={motionReady ? undefined : 'off'}
+      /* 过渡时长与 TS 那边同一个数（`tabMotion.ts` 的 `TAB_MORPH_MS`），只此一处 */
+      style={{ '--tab-morph-ms': `${TAB_MORPH_MS}ms` } as CSSProperties}
       aria-label={tr('tabs.aria')}
     >
       {tabs.map((t) => {
@@ -234,18 +386,32 @@ export default function TopTabs({
               else tabEls.current.delete(t.id)
             }}
           >
-            {iconOnly && icon !== undefined && <Icon name={icon} size={15} strokeWidth={1.7} />}
-            <span className={s.tabLabel}>{label}</span>
+            {/*
+              图标与标签**都常驻**：切档时标签收起、图标展开（CSS 过渡），不是换一棵树。
+              没有图标映射的页签挂 `data-text`，图标档里仍显示文字（不会变成空白按钮）。
+            */}
+            {icon !== undefined && (
+              <span className={s.tabIcon} aria-hidden="true">
+                <Icon name={icon} size={15} strokeWidth={1.7} />
+              </span>
+            )}
+            <span className={s.tabLabel} data-text={icon === undefined ? '' : undefined}>
+              {label}
+            </span>
           </button>
         )
       })}
-      {ind && (
-        <span
-          aria-hidden="true"
-          className={s.indicator}
-          style={{ width: ind.w, transform: `translateX(${ind.x}px)` }}
-        />
-      )}
+      {/*
+        下划线常驻，位置 / 宽度由 `syncIndicator` **直接写 DOM**（见那段注释）：
+        不挂在 React 状态上，拖窗口时不会因为它把整条标题栏重渲染一遍。
+        切档那一段加 `data-morph` 去掉自身过渡，让 RO 每帧量到的真值直接生效。
+      */}
+      <span
+        ref={indicatorRef}
+        aria-hidden="true"
+        className={s.indicator}
+        data-morph={morph ? 'true' : undefined}
+      />
     </nav>
   )
 

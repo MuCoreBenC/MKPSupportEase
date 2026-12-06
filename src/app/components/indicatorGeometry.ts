@@ -1,0 +1,31 @@
+/*
+ * 标题栏下划线（活动页签那条 2px 指示条）的几何与「变了没有」的判据。
+ *
+ * 几何直接取活动页签**内容**的左右缘（图标 + 标签，两者相邻），不再读
+ * `getComputedStyle` 反推内衬 —— 拖窗口时每帧少一次样式解析，结果还更贴肉眼看到的字/图标。
+ */
+
+export interface IndicatorBox {
+  /** 指示条左缘相对页签条左缘的像素 */
+  x: number
+  /** 指示条宽度（内容宽：文字档是标签宽，图标档是图标宽，切档时是两者之和） */
+  w: number
+}
+
+/** 活动页签内容左右缘 + 页签条左缘 → 下划线该在的位置 */
+export function indicatorBox(navLeft: number, contentLeft: number, contentRight: number): IndicatorBox {
+  return {
+    x: contentLeft - navLeft,
+    w: Math.max(0, contentRight - contentLeft),
+  }
+}
+
+/**
+ * 数值变了才算变（默认半像素容差）。
+ *
+ * 拖窗口时页签宽每帧都可能动零点几像素，写进去看不出差别、却会让样式/布局失效 ——
+ * 这条闸就是给那种写入用的。`prev` 不是有限数（还没量过）时一律算变。
+ */
+export function changedEnough(prev: number, next: number, eps = 0.5): boolean {
+  return !Number.isFinite(prev) || Math.abs(next - prev) > eps
+}
