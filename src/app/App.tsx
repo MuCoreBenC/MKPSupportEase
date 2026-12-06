@@ -301,6 +301,34 @@ export default function App() {
   }, [tab])
 
   /*
+   * **把拖窗口当成一件单独的事管**（2026-12-06 作者：「做成一个窗口拖动缩放的事物去
+   * 管理，尽最少可能地让它避免重渲染」）：
+   *
+   * 拖动期间只给 `.shell` 挂一个 `data-resizing`，CSS 里把过渡 / 动画全停 ——
+   * 此时唯一该发生的是布局本身。松手 160ms 后才摘掉，恢复动效。
+   *
+   * 只写 DOM 属性，不走 state：拖一次窗口不应该让 App 重渲染。
+   */
+  useEffect(() => {
+    const el = rootRef.current
+    if (el === null) return
+    let timer = 0
+    const mark = () => {
+      if (el.dataset.resizing !== 'true') el.dataset.resizing = 'true'
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        delete el.dataset.resizing
+      }, 160)
+    }
+    window.addEventListener('resize', mark, { passive: true })
+    return () => {
+      window.removeEventListener('resize', mark)
+      window.clearTimeout(timer)
+      delete el.dataset.resizing
+    }
+  }, [])
+
+  /*
    * **关窗 / 刷新前拦一下**（2026-10-31）：只有**参数草稿**会拦。
    *
    * 改名 / 删除 / 复制 / 备注 / 归属是立即执行的，它们不会留下"未保存"状态，
@@ -556,7 +584,6 @@ export default function App() {
             onChange={onTopTab}
             density={density}
             platform={PLATFORM}
-            fluid
             /* 后台跑着的那一趟：喂给标题栏那枚小胶囊（**不再是页签下面一条横条**，
                那条一出现就把整页往下推 —— 作者 2026-10-17 否了它的位置）。
                ★ 设置页也给（作者 2026-11-13：「也留胶囊」「还可以在设置页点开胶囊」）：

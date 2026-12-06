@@ -255,10 +255,8 @@ const HISTORY_KEY = STORAGE.clientParamsSearchHistory
  * 实测扫描 400→1100 每 20px：分类条**一次都没有横滚**，就是靠这三个数兜住的。
  */
 const BAR_NEED: Record<Density, number> = {
-  ultra: 775,
   wide: 775,
-  compact: 558,
-  mini: 468,
+  compact: 468,
 }
 
 export default function PageParams({
@@ -429,7 +427,7 @@ export default function PageParams({
   }, [categoryId, u.tabs])
 
   const searching = query.trim() !== ''
-  const canPin = density === 'ultra' || density === 'wide'
+  const canPin = density === 'wide'
   const pinned = historyOpen && historyMode === 'pinned' && canPin
   /*
    * 悬浮抽屉的宽度状态：拖左缘改宽、三态吸附回 380、双击/Home 复位、
@@ -542,14 +540,14 @@ export default function PageParams({
    * （`searchCollapsed`），点了才铺开 —— 于是头部不外借任何东西，
    * `[data-row='head']` 那一套在 mini 档不再出现。
    */
-  const searchInHead = density !== 'mini' && bodyWidth < BAR_NEED[density]
+  const searchInHead = density === 'wide' && bodyWidth < BAR_NEED[density]
 
   /**
    * mini 档搜索**是否收起**（作者：「这个搜索框还是不要这样子，它多占了位置」）——
    * 这一档它常驻就是整整一行（上面还带着头部内衬），收起之后只剩一颗放大镜图标
    * （28px），点开才在分类条那一行铺开输入框。
    */
-  const searchCollapsed = density === 'mini' && !searchOpen
+  const searchCollapsed = density === 'compact' && !searchOpen
 
   /*
    * mini 档点开那颗放大镜之后，焦点直接进输入框 —— 展开与聚焦是同一个动作的两半，
@@ -709,14 +707,14 @@ export default function PageParams({
    */
   const stateText =
     u.dirtyCount === 0 && u.syncDirty === 0
-      ? density === 'mini'
+      ? density === 'compact'
         ? tr('params.noChange')
         : tr('params.noUnsaved')
       : u.dirtyCount === 0
-        ? density === 'mini'
+        ? density === 'compact'
           ? tr('params.syncDirty', { count: u.syncDirty })
           : tr('params.syncDirtyCloud', { count: u.syncDirty })
-        : density === 'mini'
+        : density === 'compact'
           ? tr('params.dirty', { count: u.dirtyCount })
           : savingToLocal
             ? tr('params.dirtyWriteBack', { count: u.dirtyCount, file: fileLabel })
@@ -1100,7 +1098,7 @@ export default function PageParams({
    */
   const onSearchCommit = (term: string) => {
     rememberSearch(term)
-    if (density === 'mini') setSearchOpen(false)
+    if (density === 'compact') setSearchOpen(false)
   }
 
   /*

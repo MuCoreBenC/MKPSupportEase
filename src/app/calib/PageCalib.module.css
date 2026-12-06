@@ -230,7 +230,7 @@
   margin: 0;
   text-align: center;
   /* 跟板宽等比（cqw of .hudBoard）：正常 ~13px，窄窗收到 11px */
-  font-size: clamp(11px, 1.05cqw, 14px);
+  font-size: 11px;
   letter-spacing: 0.04em;
   color: var(--text-3);
 }
@@ -239,7 +239,7 @@
   margin: 0;
   text-align: center;
   /* 同上；窄窗一行放得下，不再折行盖过板子 */
-  font-size: clamp(12px, 1.12cqw, 14.5px);
+  font-size: 12px;
   line-height: 1.5;
   color: var(--text-2);
 }
@@ -393,7 +393,7 @@
 .hudBottom .actions button {
   height: clamp(26px, 12px + 2.2cqw, 30px);
   padding: 0 clamp(10px, 4px + 1.4cqw, 15px);
-  font-size: clamp(11.5px, 9.5px + 0.4cqw, 12.5px);
+  font-size: 12.5px;
   /* 胶囊（2026-10-10 作者：「按钮可以再加大一点点圆角」）—— 全站 999px 的例外归队 */
   border-radius: 999px;
 }
@@ -758,4 +758,10 @@
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   box-shadow: 0 0 0 0.5px var(--surface-sunken);
+}
+
+
+/* 2026-12-06：校准页那颗胶囊按两档定格 */
+[data-density='compact'] [class*='presetPill'] {
+  font-size: 11.5px;
 }

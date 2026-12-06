@@ -1113,7 +1113,7 @@
 
 .heroTitle {
   margin: 0;
-  font-size: clamp(22px, 3vw, 40px);
+  font-size: 25.5px;
   font-weight: 600;
   letter-spacing: -0.01em;
   line-height: 1.25;
@@ -1160,7 +1160,7 @@
    用 vw 时它跟的是真实视口，模拟窗里字号根本不变（实测三档都是 40px） */
 @supports (width: 1cqw) {
   .heroTitle {
-    font-size: clamp(20px, 3.2cqw, 40px);
+    font-size: 25.5px;
   }
 
   .welcomeTop {
@@ -1224,49 +1224,30 @@
  * 欢迎页那格插图仍然收掉：它是另一个东西（`HomeGuide` 的插图在窄窗里自身高度
  * 就是 0，留着只会白占宽），照旧由下面 `.welcomeArt` 那条管。
  */
-@container home (max-width: 620px) {
+/*
+ * compact 档（600~1079）整套用这一版：欢迎图收起、文案占满、读数让开。
+ *
+ * 2026-12-06：原来这里是 `@container home (max-width: 620px)` —— 容器跨过 620 时
+ * 首页欢迎区会动一次（作者：「620 这个宽度，它还是会去动一下我的布局」）。
+ * 档内不允许再变，所以改成按密度档整档生效：600 和 1000 看到的是同一套。
+ */
+[data-density='compact'] .welcomeArt {
+  display: none;
+}
 
-  /*
-   * 欢迎页同一件事（第三十二轮）。
-   *
-   * HomeGuideA44 里那条同值断点已经把插图本体（`.stage`）收掉了，但**插图那一格
-   * 没跟着收** —— `.welcomeArt` 还按 `flex: 1 1 320px` 占着 250px 宽的空位，
-   * 于是欢迎文案被挤成 147px 的一小条贴在左上角（实测 456×420：welcome 409 /
-   * copy 147 / art 250 且高 0）。作者：「它为什么现在靠到左上角了」。
-   *
-   * 整格去掉，文案列占满并居中 —— 与上面 `.info` 同一套。
-   */
-  .welcomeArt {
-    display: none;
-  }
+[data-density='compact'] .welcomeCopy {
+  width: 100%;
+  max-width: 560px;
+  margin-inline: auto;
+}
 
-  .welcomeCopy {
-    width: 100%;
-    max-width: 560px;
-    margin-inline: auto;
-  }
+[data-density='compact'] .axes {
+  max-width: 100%;
+  gap: clamp(6px, 1.2cqh, 16px) clamp(8px, 1.6cqw, 44px);
+}
 
-  /* 三轴读数：480px 的上限在这一档比列宽还大，最右那一列的「mm」会顶出卡片被切。
-     放开上限、横向 gap 一起压 —— 三个数各自留够 nowrap 的宽度 */
-  .axes {
-    max-width: 100%;
-    gap: clamp(6px, 1.2cqh, 16px) clamp(8px, 1.6cqw, 44px);
-  }
-
-  /*
-   * 第四页在这一档不回退成上下排。
-   *
-   * 原来这里把它收回单列（读数回到板上方），实测就是那一级台阶：容器宽跨过 620
-   * （模拟窗约 625）的一瞬间，读数 x 从 289 跳到 387、框宽从 556 跳到 260 —— 屏幕上
-   * 就是"读数忽然换了个位置又窄一次"。两列在这一档明明放得下：左列有
-   * minmax(min(100%, …), …) 兜底、右列按内容宽，窄下去两边一起让，不需要换版式。
-   */
-
-  /* 这一档没有露出卡（density mini 不渲染它），缝里那份预设块就不存在了。
-     选择机型页把它内联到列尾，否则"选完之后看不到选中了哪一份预设" */
-  .pickerPreset {
-    display: block;
-  }
+[data-density='compact'] .pickerPreset {
+  display: block;
 }
 
 /*
@@ -1280,7 +1261,8 @@
  * 断点取 519 而不是 455：读数横排自己也要放得下（三列实测约 300px），留一段余量；
  * 也与 620 / 640 两档拉开距离，缩窗时不会连着跳两次。
  */
-@container home (max-width: 519px) {
+/* 2026-12-06：窄版常驻（全站固定一套） */
+@container home (max-width: 99999px) {
   /*
    * 单列，并且同时把板子的固定扣减量抬上来。
    *
@@ -1449,7 +1431,7 @@
  */
 .name {
   margin: 0;
-  font-size: clamp(26px, 3.6vw, 48px);
+  font-size: 27.5px;
   font-weight: 300;
   letter-spacing: -0.02em;
   line-height: 1;
@@ -1458,7 +1440,7 @@
 
 @supports (width: 1cqw) {
   .name {
-    font-size: clamp(26px, 3.6cqw, 48px);
+    font-size: 27.5px;
   }
 }
 
@@ -1615,3 +1597,13 @@
 
 /* （`.cta`（首页唯一那颗强按钮）原来也有一条"深色里换中性亮面"的补丁 —— 已删：
    它现在自己就是**反色配对**（`--text-1` 底 + `--bg-1` 字），深浅一条规则全成立。） */
+
+
+/* 2026-12-06：首页这两条大标题也按两档定格（原先随容器宽 cqw 连续缩） */
+[data-density='compact'] .heroTitle {
+  font-size: 20px;
+}
+
+[data-density='compact'] .name {
+  font-size: 26px;
+}

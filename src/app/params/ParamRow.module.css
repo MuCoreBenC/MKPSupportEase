@@ -504,23 +504,23 @@
   word-break: break-all;
 }
 
-[data-density='mini'] .row {
+[data-density='compact'] .row {
   min-height: 52px;
   padding: 8px 12px;
   gap: 10px;
 }
 
-[data-density='mini'] .detail {
+[data-density='compact'] .detail {
   grid-template-columns: 56px 1fr;
   padding: 2px 12px 12px;
 }
 
 /* mini 档窄：右栏收一档，别把左边那七格挤成一条缝 */
-[data-density='mini'] .detailWrap {
+[data-density='compact'] .detailWrap {
   gap: 12px;
 }
 
-[data-density='mini'] .cloudPane {
+[data-density='compact'] .cloudPane {
   flex-basis: 188px;
   margin: 2px 12px 12px 0;
   padding-left: 12px;

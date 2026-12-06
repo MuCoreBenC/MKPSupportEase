@@ -73,10 +73,8 @@ interface Props {
 
 /** placeholder 随宽度换文案：compact 档的框只有 132px，写全必然切在半个字上 */
 const PLACEHOLDER: Record<Density, StringKey> = {
-  ultra: 'params.search.ultra',
   wide: 'params.search.wide',
   compact: 'params.search.compact',
-  mini: 'params.search.mini',
 }
 
 export default function SearchField({

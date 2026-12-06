@@ -181,7 +181,8 @@
 }
 
 /* 窄卡（单列 / mini）：画布挪到上面居中，参数行列到整行下面 */
-@container (max-width: 500px) {
+/* 2026-12-06：窄版常驻（全站固定一套） */
+@container (max-width: 99999px) {
   .group {
     flex-direction: column;
     gap: 14px;

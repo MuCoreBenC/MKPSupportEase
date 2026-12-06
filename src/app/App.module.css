@@ -42,10 +42,6 @@
    *     （否则拖窗带压在关闭键上，后处理期间窗口关不掉，见 `PostProcessModal.module.css`）。
    * 密度由外壳分档（那边 `data-density` 与本变量的两个值同一套）。
    */
-  --winctrl-w: 46px;
-}
-
-.shell[data-density='mini'] {
   --winctrl-w: 40px;
 }
 
@@ -77,9 +73,14 @@
   inset: 0;
   z-index: 60;
   pointer-events: none;
+  /*
+   * 2026-12-06：这圈窗内阴影**两档同一个值**。
+   * 原来 compact 24px / wide 60px —— 窗口跨过 1080 时四边突然多出一圈很重的阴影，
+   * 正好和作者看到的"闪一下、四边加阴影"对上。固定成一档之后跨档不再变。
+   */
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 90%),
-    inset 0 0 60px rgb(20 32 45 / 4%);
+    inset 0 0 28px rgb(20 32 45 / 2.5%);
   /*
    * ★★ **整窗的装饰必须待在自己那一层里**（2026-11-01，作者报「滚起来帧率很低、
    *   到处悬停都不跟手」）。
@@ -94,12 +95,6 @@
    * 装饰只栅格化一次，之后滚动/悬停由合成器把这一层贴上去。像素一点没变。
    */
   transform: translateZ(0);
-}
-
-.shell[data-density='mini']::after {
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 90%),
-    inset 0 0 24px rgb(20 32 45 / 2%);
 }
 
 /*
@@ -123,13 +118,7 @@
 [data-theme='dark'] .shell::after {
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 6%),
-    inset 0 0 60px rgb(0 0 0 / 26%);
-}
-
-[data-theme='dark'] .shell[data-density='mini']::after {
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 6%),
-    inset 0 0 24px rgb(0 0 0 / 16%);
+    inset 0 0 28px rgb(0 0 0 / 18%);
 }
 
 /*
@@ -367,3 +356,23 @@
   }
 }
 
+
+/*
+ * **拖窗口期间：动效全停**（2026-12-06）。
+ *
+ * 作者要的是「窗口缩放这件事单独管理」：拖动时只让布局跟着变，不要再演过渡 /
+ * 入场动画 —— 它们会让每一帧多出一层合成与重绘，在 WKWebView 里就是掉帧。
+ * 松手 160ms 后 App 摘掉这个属性，动效恢复。
+ *
+ * 用通配是为了不漏掉各页自己的过渡；这段时间很短，不会影响正常交互的观感。
+ */
+/*
+ * ★ 只停**过渡**，不停 `animation`：页签槽的 `page-in` 是常驻的入场动画，
+ *   拖动时把它 `none` 掉、松手再恢复，浏览器会**从头重播** —— 那一下就是作者
+ *   看到的「拖完最后闪一下」。动画本来就只在切页时跑，拖窗口时不必管它。
+ */
+.shell[data-resizing='true'] *,
+.shell[data-resizing='true'] *::before,
+.shell[data-resizing='true'] *::after {
+  transition: none !important;
+}

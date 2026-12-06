@@ -219,7 +219,8 @@
  * 纯 G-code 对卡（「切换」分类的装载 / 卸载胶箱）：宽卡并排、窄卡竖排。
  * 卡宽 ≥ 880 时两只编辑器各分一半，分隔线从横的转成竖的；窄卡自动留在竖排。
  */
-@container (min-width: 880px) {
+/* 2026-12-06：宽档退役（全站固定 compact 一套） */
+@container (min-width: 99999px) {
   .card[data-gcode-pair='true'] .body {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -248,15 +249,15 @@
 }
 
 /* mini 档的支窄一档：边距 16 → 12，卡头的内衬跟着收 */
-[data-density='mini'] .branch {
+[data-density='compact'] .branch {
   margin: 4px 12px 12px;
 }
 
-[data-density='mini'] .fold {
+[data-density='compact'] .fold {
   padding: 8px 14px;
 }
 
 /* mini 的缝是 8px（同一个补偿口径：8 + 4 = 12，行不动）；底也跟着收 16 → 12 */
-[data-density='mini'] .tree[data-seam='true'] {
+[data-density='compact'] .tree[data-seam='true'] {
   padding: 0 8px 12px;
 }

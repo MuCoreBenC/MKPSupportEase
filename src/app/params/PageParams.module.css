@@ -275,7 +275,8 @@
   width: clamp(132px, 9.8px + 19.09vw, 216px);
 }
 
-@media (width >= 1080px) {
+/* 2026-12-06：宽档退役（全站固定 compact 一套），条件置不可达 */
+@media (width >= 99999px) {
   .searchSlot[data-row='bar'] {
     width: clamp(216px, 124.6px + 8.46vw, 260px);
   }
@@ -931,7 +932,7 @@
  * 分类条自己会横向收缩（.group 有 overflow-x: auto），搜索框吃剩下的空间，
  * 宽度随窗口连续变，不是固定值。缝从 12 收到 8，把空间留给搜索框。
  */
-[data-density='mini'] .bar {
+[data-density='compact'] .bar {
   gap: 8px;
 }
 
@@ -947,17 +948,17 @@
  * 状态文案变长（「N 处未保存 · 保存后会覆盖 xxx.toml」）挤不下了，整组右栏换到
  * 第二行、靠 `margin-left: auto` 贴右 —— 和一行时是同一个位置，不跳到左边去。
  */
-[data-density='mini'] .foot {
+[data-density='compact'] .foot {
   flex-wrap: nowrap;
   gap: 8px;
 }
 
-[data-density='mini'] .footLeft {
+[data-density='compact'] .footLeft {
   flex: 0 0 auto;
   justify-content: flex-start;
 }
 
-[data-density='mini'] .footRight {
+[data-density='compact'] .footRight {
   flex: 1 1 auto;
   min-width: 0;
   margin-left: auto;
@@ -969,14 +970,14 @@
  * 高度跳。`min-width: 0` 才允许它缩到内容宽以下，缩不过去就省略号 ——
  * 配合上面那句 `nowrap`，底栏高度在 mini 档恒定。
  */
-[data-density='mini'] .state {
+[data-density='compact'] .state {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 /* 主按钮宽度就是它的字（+ 内衬），不拉满 */
-[data-density='mini'] .primary {
+[data-density='compact'] .primary {
   flex: 0 0 auto;
   text-align: center;
 }

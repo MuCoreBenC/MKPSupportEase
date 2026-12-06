@@ -159,7 +159,7 @@ const STAT_CELLS: [string, StringKey, string][] = [
 ]
 
 /** 列表滑盖的临界宽度：与 CSS 里 `@container (width < 880px)` 同一个数 */
-const NARROW_W = 880
+const NARROW_W = Number.POSITIVE_INFINITY
 /**
  * 打印时间还在补算（`printTimeStatus === 'computing'`）时再看一眼的间隔 / 上限。
  *

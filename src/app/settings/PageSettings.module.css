@@ -90,7 +90,8 @@
   /* 高亮块（`.navGlow`）以这条目录为坐标原点 */
   position: relative;
   flex: 0 0 216px;
-  display: flex;
+  /* 2026-12-06：固定 compact 一套后，左目录不再随窗口变宽冒出来 */
+  display: none;
   flex-direction: column;
   gap: 1px;
   padding: 2px 12px 16px;
@@ -1436,70 +1437,46 @@
 /* ---- 窄窗：左目录**整块不显示**（作者 2026-10-30：「窄的时候直接不显示就算了」，
  *  「不希望左边的那个侧边的变成上面的那一条」）。定位改由章节标题接管。 ---- */
 
-@container settings (width <= 900px) {
-  .side {
-    display: none;
-  }
-
-  /*
-   * 左目录一没，标题与卡片就直接贴着窗沿了。左右内衬不再对半开：
-   * 左边多留 30px，正文看着才不是"贴在最左边"（作者 2026-11-10：
-   * 「小尺寸窗口这些可以适当往右」）。
-   */
-  .head {
-    padding: 14px 18px 12px 30px;
-  }
-
-  .main {
-    padding: 12px 18px 34px 30px;
-  }
+/*
+ * 2026-12-06：原来这里是 `@container settings (width <= 620px)` —— 设置页的正文
+ * 容器跨过 620（窗口约 700~800）时会收紧一次内衬/间距，作者看到的就是"620 还有变化"。
+ * 档内不允许再变：把这些收紧值直接挂到 compact 档，600 和 1000 看到的是同一套。
+ * 内容仍按容器宽自然伸缩，只是不再有第二个断点。
+ */
+[data-density='compact'] .modeGrid {
+  grid-template-columns: 1fr;
 }
 
-/* 620 以下**只收紧、不翻行**（作者：「它就差几十个像素，你却帮我把它变成了这种换行」） */
-@container settings (width <= 620px) {
-  .modeGrid {
-    grid-template-columns: 1fr;
-  }
+[data-density='compact'] .fieldRow {
+  gap: 12px;
+  padding: 9px 8px;
+}
 
-  .fieldRow {
-    gap: 12px;
-    padding: 9px 8px;
-  }
+[data-density='compact'] .secTitle {
+  padding: 0 8px;
+}
 
-  /* 数字框**不再跟着缩**：它内部有最小宽（见 `.numBox` 上面那段），
-     96px 会把步进箭头切掉。窄窗要省的宽度从内衬和间距里出。 */
+[data-density='compact'] .updHero {
+  gap: 12px;
+}
 
-  .secTitle {
-    padding: 0 8px;
-  }
+[data-density='compact'] .updArt {
+  width: 102px;
+  height: 102px;
+  top: -16px;
+}
 
-  /*
-   * 最窄这一档也**留着**插画，缩到 112（作者 2026-11-11：「小尺寸窗口的放大」）。
-   * 再大就会把「检查更新」挤下去，再小箭头就糊了。
-   */
-  .updHero {
-    gap: 12px;
-  }
+[data-density='compact'] .updAside {
+  margin-right: 2px;
+  margin-bottom: -32px;
+}
 
-  .updArt {
-    width: 102px;
-    height: 102px;
-    top: -16px;
-  }
+[data-density='compact'] .head {
+  padding: 12px 14px 10px 24px;
+}
 
-  .updAside {
-    margin-right: 2px;
-    margin-bottom: -32px;
-  }
-
-  /* 更窄的这一档左边仍留 24px（见上面那条 900 断点的说明） */
-  .head {
-    padding: 12px 14px 10px 24px;
-  }
-
-  .main {
-    padding: 10px 14px 28px 24px;
-  }
+[data-density='compact'] .main {
+  padding: 10px 14px 28px 24px;
 }
 
 /* 440 以下才认输：控件落到下一行（这一档产品窗口到不了，留着只为不撑破） */

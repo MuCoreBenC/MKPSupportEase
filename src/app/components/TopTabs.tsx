@@ -27,7 +27,6 @@ interface TopTabsProps {
   density: Density
   platform: Platform
   /** 开启后页签间距/字号按容器宽度连续缩放，不再随密度档位跳变 */
-  fluid?: boolean
   /** 传了就只显示这一行标题，页签条整个不渲染 —— 报告这类全屏子视图用 */
   title?: string
   /**
@@ -95,7 +94,6 @@ export default function TopTabs({
   onChange,
   density,
   platform,
-  fluid,
   title,
   postProcess,
   onOpenUpdate,
@@ -149,8 +147,8 @@ export default function TopTabs({
   /*
    * 滑动下划线（2026-10-05）：原来 active 页签的 ::after 直接出现/消失，快速换
    * 页签时下划线在两处「眨」。现在是一条常驻指示条，换页签时从旧位滑到新位。
-   * 几何全部量 DOM：左右内衬直接读页签自己的 padding（compact / mini / fluid
-   * 三档差异就在那儿，量出来自动跟随），页签条任何尺寸变化（拉窗、换密度、
+   * 几何全部量 DOM：左右内衬直接读页签自己的 padding（compact / wide
+   * 两档差异就在那儿，量出来自动跟随），页签条任何尺寸变化（拉窗、换密度、
    * 字体就绪、active 加粗引起的 1px 重排）都由 ResizeObserver 重测。
    * `latest` 让 RO 与换页签两条路都调到最新一次渲染的测量函数，不用重订 RO。
    */
@@ -425,7 +423,6 @@ export default function TopTabs({
       onDoubleClick={drag.onDoubleClick}
       data-density={density}
       data-platform={platform}
-      data-fluid={fluid ? 'true' : undefined}
     >
 
       {/* 系统交通灯的地盘：只占位，不画东西 —— 画的那三颗在系统那一层 */}

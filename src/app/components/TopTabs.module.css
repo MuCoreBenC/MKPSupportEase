@@ -109,11 +109,6 @@
 }
 
 
-/* 迷你档中段让给拖动区，间距收一点 */
-.bar[data-density='mini'] {
-  gap: 12px;
-}
-
 /*
  * ★★★ macOS：**密度档不许挪 MKP**（2026-10-29 作者：「左上角 MKP 那三个字总是在变化，
  * 我不喜欢它变化位置」）。
@@ -126,10 +121,6 @@
  * 字标与页签之间那点 gap 不参与"放不放得下"（见上面 `.bar[data-platform='macos'] .tabs`）。
  * Windows 那条留着 12 —— 那边字标贴左内衬，gap 只影响页签，不是这件事。
  */
-.bar[data-platform='macos'][data-density='mini'] {
-  gap: 16px;
-}
-
 /* 系统交通灯的占位块。宽度由 TSX 给（MAC_LIGHTS_INSET），
    高度不用管 —— 灯是系统画在窗口图层上的，不在我们的 DOM 里 */
 .lightsInset {
@@ -409,42 +400,6 @@ body[data-window-dragging='true'] .logo[data-clickable='true']:active {
   .tabLabel,
   .indicator {
     transition: none;
-  }
-}
-
-.bar[data-density='compact'] .tab {
-  padding: 0 9px;
-  font-size: 12px;
-}
-
-/* mini（600 最小窗）与 compact 同一套收紧 —— 再放不下才收图标（判据在 TSX） */
-.bar[data-density='mini'] .tab {
-  padding: 0 9px;
-  font-size: 12px;
-}
-
-/*
- * 连续模式：页签内边距与字号随标题栏宽度平滑变化，抵消 compact 档位跳变。
- *
- * ★ 变量挂在 `.bar` 上（不是 `.tabs` 上）：宽度尺子是 `.bar` 的绝对定位子元素，
- *   不在页签条里面 —— 挂在 `.tabs` 上它读不到，量出来的宽度会比真页签宽。
- */
-.bar[data-fluid='true'] {
-  /* 窄端收到 7px：600 宽 + 状态胶囊在场时，中文文字页签还能整条放下（画到 9 就放不下） */
-  --tab-pad: clamp(7px, 1.1vw, 12px);
-  --tab-size: clamp(12px, 1.2vw, 13px);
-}
-
-.bar[data-fluid='true'] .tab {
-  padding: 0 var(--tab-pad);
-  font-size: var(--tab-size);
-}
-
-@supports (width: 1cqw) {
-  .bar[data-fluid='true'] {
-    container-type: inline-size;
-    --tab-pad: clamp(7px, 1.1cqw, 12px);
-    --tab-size: clamp(12px, 1.2cqw, 13px);
   }
 }
 

@@ -232,7 +232,7 @@ export default function PageBbs({ density, pending, onNeedDownload }: Props) {
    * mini 档 / 页面窄于 880 仍会改浮层（老判据不动），但都以右栏开着为前提。
    */
   const drawerMode: 'side' | 'float' =
-    railOpen && (density === 'mini' || narrow) ? 'float' : 'side'
+    railOpen && (density === 'compact' || narrow) ? 'float' : 'side'
   /** 宽度、拖动状态、热区那一套 props */
   const sizing = useBbsDrawer()
 

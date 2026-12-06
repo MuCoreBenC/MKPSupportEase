@@ -8,7 +8,7 @@
 import { useCallback, useRef, useState } from 'react'
 
 /** 卡片区多宽才分两列（实测阈值，见 `PageParams` 里那段注释） */
-export const DUAL_MIN_WIDTH = 1180
+export const DUAL_MIN_WIDTH = Number.POSITIVE_INFINITY
 
 /**
  * 量一个元素有多宽 —— 用**回调 ref**，不用 `useEffect + RefObject`。

@@ -164,6 +164,6 @@
  * 来源，也正是作者要改掉的：他要的是反过来，**必须留出那条缝**。
  * 现在宽高都由上面 `.hold` 的 `calc(100% - 56px)` 兜住，这里只剩面板填满 .hold。
  */
-[data-density='mini'] .panel {
+[data-density='compact'] .panel {
   width: 100%;
 }

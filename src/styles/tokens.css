@@ -267,13 +267,21 @@
    *   360 宽的框、标题离左缘只有 10px，比离顶还近，看着就是"标题太靠左、没对齐"。
    *   下限抬到 16 之后左右与标题栏的上下同档；<=1025 的窗口一律 16，之后仍连续长到 20。
    */
-  --box-pad: clamp(16px, 1.56vw, 20px);
+  /*
+   * ★ 2026-12-06：这一组**不再随窗口连续缩放**。
+   *   两档固定（见文件底部 `[data-density]`）：
+   *     wide    ≥1080：按 1080 的实际值定格
+   *     compact <1080：按 600（最小窗）的实际值定格
+   *   档内字号 / 间距一个像素都不变，跨 1080 才整页换一次 —— 拖窗口时文字不再
+   *   每帧重排（实测这部分占布局开销的六到八成）。
+   */
+  --box-pad: 16px;
   --scrollbar-w: 0px;
   --box-inset: calc(var(--box-pad) + var(--scrollbar-w));
-  --fs-metric: clamp(19px, 15px + 0.78vw, 30px);
-  --fs-label: clamp(10px, 9.5px + 0.16vw, 12.5px);
-  --fs-body: clamp(12px, 11px + 0.16vw, 14px);
-  --icon: clamp(16px, 14.5px + 0.23vw, 19px);
+  --fs-metric: 19.7px;
+  --fs-label: 10.5px;
+  --fs-body: 12px;
+  --icon: 16px;
   /*
    * 纯文字按钮 / 胶囊的字族：第一支 `MKP Label` 把**驱动行盒的那支字族**换成
    * 度量归一化过的一支（升 88% / 降 12%），flex 居中在 Windows / macOS 落在
@@ -300,24 +308,19 @@
    * 拿去排一整页 TOML 就小了一档（作者 2026-10-21：「这个注释啊，这些字啊，看不清」）。
    * 单独给一档 12~14px：比 `--fs-body` 略小（代码本来就该紧一点），但不再往 10px 掉。
    */
-  --fs-code: clamp(12px, 11px + 0.26vw, 14px);
+  --fs-code: 12.6px;
 
   /* 结构性的两样仍按档位给：导航宽（试验场在用）与卡片圆角 */
   --nav-w: 216px;
   --card-r: var(--r-lg);
 }
 
-[data-density='ultra'] {
-  --nav-w: 236px;
-}
-
+/*
+ * compact（600~1079）：按 600 的实际值定格。原 mini 的收紧值并进这一档 ——
+ * 窗口最小宽就是 600，档内必须在这个宽度下放得下（不允许横滚 / 裁切）。
+ */
 [data-density='compact'] {
   --nav-w: 64px;
-  --card-r: var(--r-md);
-}
-
-[data-density='mini'] {
-  --nav-w: 0px;
   --card-r: var(--r-md);
 }
 

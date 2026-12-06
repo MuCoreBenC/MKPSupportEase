@@ -1437,7 +1437,8 @@
  * 用 `@media` 而不是 `@container` —— 这一屏的卡宽本来就跟着窗口走，
  * 而容器查询的区间语法在这版 WKWebView 上有过"浏览器对、真机不生效"的前科。
  */
-@media (width <= 720px) {
+/* 2026-12-06：窄版常驻（全站固定一套） */
+@media (width <= 99999px) {
   .dCells {
     grid-template-columns: minmax(0, 1fr);
   }
