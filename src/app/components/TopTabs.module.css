@@ -324,6 +324,23 @@ body[data-window-dragging='true'] .logo[data-clickable='true']:active {
  * **宽度尺子**：与页签同字号 / 同内衬的一排文字，绝对定位、不可见、不参与布局。
  * 宽度 = 文字页签放得下时至少要多少（判据见 TSX 的 `TAB_ICONS` 那段）。
  */
+/* 胶囊原位的常驻测量锚：给后处理 morph 当收起终点，本身不画、不占位 */
+.chipSlot {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.chipAnchor {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 71px;
+  height: 24px;
+  transform: translateY(-50%);
+  visibility: hidden;
+  pointer-events: none;
+}
+
 .ruler {
   position: absolute;
   left: 0;

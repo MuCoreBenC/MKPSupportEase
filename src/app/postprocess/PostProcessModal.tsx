@@ -1103,13 +1103,20 @@ export default function PostProcessModal({
     }
     morphBox(dialogBox(), 'close', closeRaw)
   }
-  /** 「后台运行」也是收起，只是收完胶囊还在 —— 同一段过场，不同的终点动作 */
+  /**
+   * 点空白 / Esc 收成标题栏胶囊。
+   *
+   * ★ 结果态不能用 `dismiss`：它不设 `quietUntil`，跑完那一趟再 dismiss 胶囊就不会出现
+   * （框直接没了）。`park` 才是「停驻成一枚能再点开的胶囊、不过期」—— 正是这里要的。
+   * 跑着那一趟没有 `park` 语义，退回 `dismiss`。
+   */
   const backgroundRun = () => {
+    const parkAway = run !== null && run.finished !== null ? (view.park ?? dismiss) : dismiss
     if (!hasChipRect()) {
-      dismiss()
+      parkAway()
       return
     }
-    morphBox(dialogBox(), 'close', dismiss)
+    morphBox(dialogBox(), 'close', parkAway)
   }
   /*
    * 「去设置」= 跳到「智能塔位置」那一行 **+ 把本屏停驻成后台胶囊**。
@@ -1989,7 +1996,8 @@ export default function PostProcessModal({
       closeOnScrim={!running}
       /* Esc 也一样收进那条口径：跑着的时候"收起来"只有「后台运行」这一条明路 */
       closeOnEsc={!running}
-      onClose={finishForGood}
+      /* 点空白 / Esc = 收进标题栏胶囊（后台运行）；真收场走页脚「关闭」 */
+      onClose={backgroundRun}
       footer={
         /*
          * 页脚 = **[靠左那一排] + [靠右的动作按钮]**（2026-11-04）。

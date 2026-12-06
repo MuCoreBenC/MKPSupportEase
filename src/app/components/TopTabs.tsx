@@ -465,7 +465,14 @@ export default function TopTabs({
           出现 / 消失，**页签一个像素都不动**（作者 2026-12-06：「我不想这些按钮会
           左右移动变化」）。右边只剩更新指示器与窗口键。
       */}
-      {postProcess && <PostProcessChip view={postProcess} />}
+      {/*
+        胶囊的**常驻测量锚**：自动弹出的那一趟标题栏本来没有胶囊，但收起动画仍要知道
+        「缩回哪儿」。锚点绝对定位在胶囊原位，不占布局、不可见、不吃点击。
+      */}
+      <span className={s.chipSlot}>
+        <span data-testid="postprocess-anchor" className={s.chipAnchor} aria-hidden="true" />
+        {postProcess && <PostProcessChip view={postProcess} />}
+      </span>
 
       {tabStrip}
 

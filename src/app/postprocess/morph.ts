@@ -29,13 +29,25 @@ export function rememberChip(el: HTMLElement | null): void {
   chipRect = { x: r.left, y: r.top, w: r.width, h: r.height }
 }
 
+/**
+ * 胶囊 rect 有没有得量：点过胶囊就用当时的真值；自动弹出的那一趟没有胶囊，
+ * 就用标题栏里那枚常驻测量锚（`data-testid="postprocess-anchor"`）当终点。
+ */
 export function hasChipRect(): boolean {
-  return chipRect !== null
+  return chipRect !== null || document.querySelector('[data-testid="postprocess-anchor"]') !== null
 }
 
 /** 这一趟结束（或下一趟开场）后清掉，免得旧胶囊位置被拿去用 */
 export function forgetChip(): void {
   chipRect = null
+}
+
+/** 自动弹出那一趟没有胶囊可量：用标题栏里的常驻锚点当「胶囊该在的位置」 */
+function anchorRect(): Rect | null {
+  const el = document.querySelector<HTMLElement>('[data-testid="postprocess-anchor"]')
+  if (el === null) return null
+  const r = el.getBoundingClientRect()
+  return { x: r.left, y: r.top, w: r.width, h: r.height }
 }
 
 /** 三次贝塞尔（与 CSS cubic-bezier 同一条），逐帧取值用 */
@@ -77,7 +89,7 @@ const CLOSE_MS = 340
  * `done` 在动画结束**或动画不可用时**都会被调用，调用方只管收尾。
  */
 export function morphBox(box: HTMLElement | null, dir: 'open' | 'close', done: () => void): void {
-  const from = chipRect
+  const from = chipRect ?? anchorRect()
   if (box === null || from === null || typeof box.animate !== 'function') {
     forgetChip()
     done()
