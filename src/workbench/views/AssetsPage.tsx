@@ -477,6 +477,36 @@ export default function AssetsPage({
 
   const listeds = list.assets
 
+  /*
+   * **按分组分区摆**（2026-12-06 作者：「我以为是直接在外面就能看出来分组了」）。
+   *
+   * 分区的顺序 = 台账 `[[groups]]` 的数组位置（管理分组里排的 1、2、3），
+   * 组名与序号都来自那里；没进组的收在最后一块「未分组」。
+   * 卡片本身照旧（缩略图 / 名字 / 三个标签），一眼看得出这几张是一套。
+   */
+  const sections = (() => {
+    const byGroup = new Map<string, typeof listeds>()
+    const loose: typeof listeds = []
+    for (const a of listeds) {
+      if (a.groupId === null) {
+        loose.push(a)
+        continue
+      }
+      const at = byGroup.get(a.groupId)
+      if (at === undefined) byGroup.set(a.groupId, [a])
+      else at.push(a)
+    }
+    const out: { key: string; name: string; no: number | null; items: typeof listeds }[] = []
+    list.groups.forEach((grp, i) => {
+      const items = byGroup.get(grp.id)
+      if (items !== undefined && items.length > 0) {
+        out.push({ key: grp.id, name: grp.name, no: i + 1, items })
+      }
+    })
+    if (loose.length > 0) out.push({ key: '', name: '未分组', no: null, items: loose })
+    return out
+  })()
+
   /** 分组管理器要的是**全量**清单（不受这一页的筛选影响），开框那一刻取一次 */
   const openManager = () => {
     setMgrOpen(true)
@@ -648,53 +678,68 @@ export default function AssetsPage({
         {/*
          * 卡片网格（2026-11-30 作者：「不能全都这种横向的放啊，后续很多根本就没有位置放」）。
          * 一行三四张、带缩略图；名字最多两行。标签只留**做决定要用的**三个
-         * （类型 / 生成状态 / 交付身份）—— 分组与机型号进 tooltip 与右侧详情，
-         * 不在这里堆成一堵小字墙。
+         * （类型 / 生成状态 / 交付身份）—— 机型号进 tooltip 与右侧详情。
+         *
+         * ★ 2026-12-06：**按分组分区**摆（作者：「我以为是直接在外面就能看出来分组了」）——
+         *   分区头写台账里的组名与序号，一眼看得出哪几张是一套；未分组收在最后一块。
          */}
-        <div className={`${s.list} ${v.grid}`}>
-          {listeds.map((a) => {
-            /* 图片类才有缩略图；模型 / 切片器 / MKP 预设那几类给一块灰底写类型名 */
-            const thumb =
-              (a.kind === 'image' || a.kind === 'icon' || a.kind === 'guide') && a.present
-            const tip =
-              `分组 ${a.groupName ?? '未分组'}` +
-              (a.machineId === null ? '' : ` · ${a.machineId}`) +
-              (a.buildState === null
-                ? ''
-                : ` · ${words.build[a.buildState]?.label ?? a.buildState}`)
-            return (
-              <button
-                key={a.id}
-                type="button"
-                /* 「去处理」定位的锚点（locateAnchor 按它滚 + 闪） */
-                id={`t-asset-${a.id}`}
-                className={v.card}
-                data-on={sel === a.id ? 'yes' : 'no'}
-                data-tip={tip}
-                onClick={() => setSel(a.id)}
-                {...aMenu.triggerProps(a.id)}
-              >
-                <span className={v.thumb}>
-                  {thumb ? (
-                    <img src={assetUrl(a.url)} alt="" loading="lazy" draggable={false} />
-                  ) : (
-                    <b className={v.glyph}>{KIND_LABEL[a.kind]}</b>
-                  )}
-                </span>
-                <span className={v.name}>{a.display}</span>
-                <span className={v.meta}>
-                  <span className={s.tag}>{KIND_LABEL[a.kind]}</span>
-                  {a.buildState !== null && (
-                    /* 生成状态：没生成过 = 待生成；参数改了没重新生成 = 待更新 */
-                    <span className={s.tag}>
-                      {words.build[a.buildState]?.label ?? a.buildState}
-                    </span>
-                  )}
-                  <span className={s.tag}>{words.identity[a.identity].label}</span>
-                </span>
-              </button>
-            )
-          })}
+        <div className={`${s.list} ${v.sections}`}>
+          {sections.map((sec) => (
+            <section key={sec.key || 'none'} className={v.section}>
+              <h3 className={v.sectionHead}>
+                {sec.no !== null && (
+                  <span className={`${v.sectionNo} ${s.tnum}`}>{sec.no}</span>
+                )}
+                {sec.name}
+                <span className={v.sectionCount}>{sec.items.length} 张</span>
+              </h3>
+              <div className={v.gridInner}>
+                {sec.items.map((a) => {
+                  /* 图片类才有缩略图；模型 / 切片器 / MKP 预设那几类给一块灰底写类型名 */
+                  const thumb =
+                    (a.kind === 'image' || a.kind === 'icon' || a.kind === 'guide') && a.present
+                  const tip =
+                    `分组 ${a.groupName ?? '未分组'}` +
+                    (a.machineId === null ? '' : ` · ${a.machineId}`) +
+                    (a.buildState === null
+                      ? ''
+                      : ` · ${words.build[a.buildState]?.label ?? a.buildState}`)
+                  return (
+                    <button
+                      key={a.id}
+                      type="button"
+                      /* 「去处理」定位的锚点（locateAnchor 按它滚 + 闪） */
+                      id={`t-asset-${a.id}`}
+                      className={v.card}
+                      data-on={sel === a.id ? 'yes' : 'no'}
+                      data-tip={tip}
+                      onClick={() => setSel(a.id)}
+                      {...aMenu.triggerProps(a.id)}
+                    >
+                      <span className={v.thumb}>
+                        {thumb ? (
+                          <img src={assetUrl(a.url)} alt="" loading="lazy" draggable={false} />
+                        ) : (
+                          <b className={v.glyph}>{KIND_LABEL[a.kind]}</b>
+                        )}
+                      </span>
+                      <span className={v.name}>{a.display}</span>
+                      <span className={v.meta}>
+                        <span className={s.tag}>{KIND_LABEL[a.kind]}</span>
+                        {a.buildState !== null && (
+                          /* 生成状态：没生成过 = 待生成；参数改了没重新生成 = 待更新 */
+                          <span className={s.tag}>
+                            {words.build[a.buildState]?.label ?? a.buildState}
+                          </span>
+                        )}
+                        <span className={s.tag}>{words.identity[a.identity].label}</span>
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </section>
+          ))}
         </div>
         <div className={s.sum}>
           {listeds.length} / {list.total} 个条目 · 可选 {list.optionalCount} · 仅归档{' '}

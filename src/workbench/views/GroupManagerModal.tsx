@@ -27,7 +27,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 
-import type { AssetView, GroupView } from '../api'
+import { assetUrl, type AssetView, type GroupView } from '../api'
 import { TIERS, tierLabel, tierOf, tierRank } from '../guideTier'
 import ModalC14 from '../c14/ModalC14'
 import s from '../c14.module.css'
@@ -134,6 +134,9 @@ export default function GroupManagerModal({ open, groups, assets, onClose, onSav
     }
     wasOpen.current = open
   }, [open, groups])
+
+  /** id → 资产（成员行要显示缩略图；组列表那行也用它） */
+  const byId = useMemo(() => new Map(assets.map((a) => [a.id, a])), [assets])
 
   /** 已经属于**别的**组的资产 id（小写）—— 规矩 2，不许拉进来 */
   const takenElsewhere = useMemo(() => {
@@ -282,6 +285,15 @@ export default function GroupManagerModal({ open, groups, assets, onClose, onSav
               >
                 {/* 序号 = 它在 `[[groups]]` 里的位置，也就是选图里这几套图的先后 */}
                 <span className={`${g.grpIdx} ${s.tnum}`}>{i + 1}</span>
+                {grp.members[0] !== undefined && (
+                  <img
+                    className={g.grpThumb}
+                    src={assetUrl(byId.get(grp.members[0].asset)?.url ?? '')}
+                    alt=""
+                    loading="lazy"
+                    draggable={false}
+                  />
+                )}
                 <button
                   type="button"
                   className={g.grpPick}
@@ -388,6 +400,7 @@ export default function GroupManagerModal({ open, groups, assets, onClose, onSav
                   }}
                   data-tip={a.path}
                 >
+                  <img className={g.thumb} src={assetUrl(a.url)} alt="" loading="lazy" draggable={false} />
                   <span className={s.rowName}>{a.display}</span>
                   <span className={s.rowMeta}>{KIND_TEXT(a.kind)}</span>
                 </button>
@@ -407,6 +420,13 @@ export default function GroupManagerModal({ open, groups, assets, onClose, onSav
                 </div>
                 {b.items.map(({ m, i }, k) => (
                   <div key={m.asset} className={g.memRow}>
+                    <img
+                      className={g.thumb}
+                      src={assetUrl(byId.get(m.asset)?.url ?? '')}
+                      alt=""
+                      loading="lazy"
+                      draggable={false}
+                    />
                     {/* 序号 = 这一档里的位次：深浅各数各的，不会混成 1、2、3、4 */}
                     <span className={`${g.memIdx} ${s.tnum}`}>{k + 1}</span>
                     <span className={s.mono}>{m.display}</span>

@@ -92,9 +92,31 @@
  */
 .memRow {
   display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) 110px 22px 22px auto;
+  /* 缩略图 / 序号 / 名字 / 角色 / ↑ ↓ / 移出 */
+  grid-template-columns: 44px 18px minmax(0, 1fr) 110px 22px 22px auto;
   gap: 6px;
   align-items: center;
+}
+
+/* 成员 / 候选 / 组列表那一行的小图：认得出是哪张，不用猜名字 */
+.thumb {
+  flex: none;
+  width: 44px;
+  height: 30px;
+  object-fit: contain;
+  border: 1px solid var(--w-line);
+  border-radius: 4px;
+  background: var(--w-card-inner);
+}
+
+.grpThumb {
+  flex: none;
+  width: 30px;
+  height: 22px;
+  object-fit: contain;
+  border: 1px solid var(--w-line);
+  border-radius: 4px;
+  background: var(--w-card-inner);
 }
 
 /* 左列的一行：序号 + 可点的名字区 + ↑↓ */

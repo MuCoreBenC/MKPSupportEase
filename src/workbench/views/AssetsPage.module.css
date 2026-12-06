@@ -196,3 +196,59 @@
   font-size: calc(var(--fs-label) - 1px);
   color: var(--text-3);
 }
+
+/* ---------- 按分组分区摆（2026-12-06） ---------- */
+
+/*
+ * 外层容器复用 c14 的 `.list`（边框 / 底色 / 滚动），这里只把排列改成"一块一块"。
+ * ★ 双类名与 `.grid.grid` 同一条理由：`.list` 也写着 `padding/gap`，
+ *   单类名谁赢取决于打包顺序。
+ */
+.sections.sections {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 8px;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sectionHead {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  margin: 0;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-label);
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+/* 组序号 = 台账 `[[groups]]` 里的位置（管理分组里排的 1、2、3） */
+.sectionNo {
+  flex: none;
+  min-width: 14px;
+  text-align: right;
+  color: var(--text-3);
+  font-weight: 600;
+}
+
+.sectionCount {
+  margin-left: auto;
+  font-weight: 400;
+  font-size: var(--fs-label);
+  color: var(--text-3);
+}
+
+/* 区内网格：列宽与旧 `.grid` 同一条（下限 126，跟着宽度伸缩），只是不再带内衬 */
+.gridInner {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
+  gap: 10px;
+  align-content: start;
+}
