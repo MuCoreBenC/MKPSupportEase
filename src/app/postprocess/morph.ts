@@ -5,10 +5,10 @@
  * 试验台在 `.scratch/island-morph.html` 里逐帧定过，这里是同一组曲线和时序的落地。
  *
  * 三条硬约束：
- *   1. **rAF 逐帧写静态 style，不走 WAAPI keyframes**：这台机器的 WKWebView 上 CSS
- *      animation 不播（见 `HANDOVER.md` §4），而 WAAPI 对 `clip-path` 关键帧也不插值
- *      （真机截图：框移动了，内容却一点没裁）。rAF 写的是每帧现算的完整声明，
- *      不用浏览器插值。
+ *   1. **rAF 逐帧写 transform，不走 WAAPI keyframes / clip-path**：这台机器的 WKWebView
+ *      上 CSS animation 不播（见 `HANDOVER.md` §4），`clip-path: inset(... round ...)` 更是
+ *      完全不画（关键帧和 rAF 静态值都试过，真机截图里内容始终完整）。几何变化只能靠
+ *      translate + scale —— 代价是内容会跟着缩放，但拉伸与回弹是真看得见的。
  *   2. **只画几何**：胶囊那枚按钮点开的瞬间就消失，rect 必须在点下去的那一刻记下来
  *      （`rememberChip`），等模态框挂载了再来量就晚了。
  *   3. **失败就直落**：量不到 rect / 元素不在了，直接执行回调用户照旧看到框 —— 动画
@@ -111,16 +111,19 @@ export function morphBox(box: HTMLElement | null, dir: 'open' | 'close', done: (
   const duration = dir === 'open' ? OPEN_MS : CLOSE_MS
 
   /*
-   * ★ 不走 WAAPI 的 keyframes 插值：这台机器的 WKWebView 上 `clip-path` 那几帧不会被插值，
-   *   只剩 transform 在跳（真机截图：框移动了，内容却一点没裁）。改成 rAF 每帧**直接写
-   *   静态值** —— 和试验台同一条路，clip-path 是每一帧现算的完整声明，不需要浏览器插值。
+   * ★ 真机能力缺口：这台机器的 WKWebView 对 `clip-path: inset(... round ...)` 完全不画
+   *   （WAAPI 关键帧试过、rAF 每帧写静态声明也试过 —— 真机截图里内容始终完整，
+   *   只有 transform 在动）。所以改用 translate + scale：内容会跟着一起缩放，
+   *   但「从胶囊被拉成卡片、撞过头再弹回」这件事是真看得见的。
+   *   等哪天 WKWebView 支持 clip-path 了，把这一节换回裁切即可（试验台里是那版）。
    */
+  box.style.transformOrigin = '0 0'
   let settled = false
   const finish = () => {
     if (settled) return
     settled = true
     box.style.transform = ''
-    box.style.clipPath = ''
+    box.style.transformOrigin = ''
     /* 收起那一趟还要用这枚胶囊的旧位置当终点，展开结束不能清 */
     if (dir === 'close') forgetChip()
     done()
@@ -138,12 +141,11 @@ export function morphBox(box: HTMLElement | null, dir: 'open' | 'close', done: (
     const h = a.h + (b.h - a.h) * e
     const x = a.x + (b.x - a.x) * e - to.left
     const y = a.y + (b.y - a.y) * e - to.top
-    const r = Math.max(1, Math.min(14, w / 2, h / 2))
+    const sx = (w / to.width).toFixed(5)
+    const sy = (h / to.height).toFixed(5)
 
-    box.style.transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)`
-    box.style.clipPath =
-      `inset(0px ${Math.max(0, to.width - w).toFixed(2)}px ` +
-      `${Math.max(0, to.height - h).toFixed(2)}px 0px round ${r.toFixed(2)}px)`
+    box.style.transform =
+      `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px) scale(${sx}, ${sy})`
 
     if (raw < 1) requestAnimationFrame(step)
     else {
