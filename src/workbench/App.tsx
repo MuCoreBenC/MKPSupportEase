@@ -1850,7 +1850,9 @@ export function WorkbenchApp() {
                 position: 'absolute',
                 right: 14,
                 bottom: 42,
-                zIndex: 50,
+                /* 60 = 模态遮罩那一层（`Modal.module.css`）—— 提示要压在它上面，
+                   否则框开着的时候「已保存 / 已撤销」全被遮罩吃掉（2026-12-07 作者报的就是这个） */
+                zIndex: 80,
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 8,

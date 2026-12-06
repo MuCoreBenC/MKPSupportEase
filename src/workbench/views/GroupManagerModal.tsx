@@ -83,12 +83,13 @@ interface Props {
    *
    * `order` = 这一组排第几位（0 起）：`[[groups]]` 的数组位置就是序号，界面上的 ↑ ↓ 也是它。
    */
+  /** 落一次盘。**交回成功没有**：失败了不许显示"已写进草稿" */
   onSave: (
     id: string,
     name: string,
     members: { asset: string; role: string }[],
     order?: number,
-  ) => Promise<void>
+  ) => Promise<boolean>
   /** 删一个组。成员原地变回"未分组" */
   onRemove: (id: string) => Promise<void>
   /** 点缩略图放大看（调用方自己有放大层；不给就不弹） */
@@ -138,6 +139,8 @@ export default function GroupManagerModal({
   const [addQuery, setAddQuery] = useState('')
   const [confirmDel, setConfirmDel] = useState(false)
   const [busy, setBusy] = useState(false)
+  /** 行内回执（写进草稿那一刻）—— 框开着时 toast 会被遮罩压住，这里就近说一声 */
+  const [flash, setFlash] = useState<string | null>(null)
   const isNew = selId === null
 
   /* 换选中（或外面数据变了）就把草稿重新铺一遍 —— 草稿是这一组的镜像，不是另一份真相 */
@@ -266,13 +269,21 @@ export default function GroupManagerModal({
       )
       .map((x) => ({ asset: x.m.asset, role: cleanRole(x.m.role) }))
 
+  /* 行内回执 4 秒后自己收走 */
+  useEffect(() => {
+    if (flash === null) return
+    const t = window.setTimeout(() => setFlash(null), 4000)
+    return () => window.clearTimeout(t)
+  }, [flash])
+
   const save = async () => {
     const id = isNew ? draftId.trim() : selId
     if (id === null || id === '') return
     setBusy(true)
     try {
-      await onSave(id, draftName, orderedMembers())
-      if (isNew) setSelId(id)
+      const ok = await onSave(id, draftName, orderedMembers())
+      if (isNew && ok) setSelId(id)
+      if (ok) setFlash('已写进草稿 · 要保存才进仓库')
     } finally {
       setBusy(false)
     }
@@ -538,20 +549,20 @@ export default function GroupManagerModal({
                             const options =
                               axis === 'theme'
                                 ? [
-                                    { value: 'light', label: '浅色' },
-                                    { value: 'dark', label: '深色' },
+                                    { value: 'light', label: 'light' },
+                                    { value: 'dark', label: 'dark' },
                                   ]
                                 : axis === 'platform'
                                   ? [
-                                      { value: 'mac', label: 'macOS' },
-                                      { value: 'win', label: 'Windows' },
+                                      { value: 'mac', label: 'mac' },
+                                      { value: 'win', label: 'win' },
                                     ]
                                   : /* 新加的一段还没认出来：两套预设都给，挑或者自己打 */
                                     [
-                                      { value: 'light', label: '浅色' },
-                                      { value: 'dark', label: '深色' },
-                                      { value: 'mac', label: 'macOS' },
-                                      { value: 'win', label: 'Windows' },
+                                      { value: 'light', label: 'light' },
+                                      { value: 'dark', label: 'dark' },
+                                      { value: 'mac', label: 'mac' },
+                                      { value: 'win', label: 'win' },
                                     ]
                             return (
                               <span key={ti} className={g.roleCell}>
@@ -633,8 +644,9 @@ export default function GroupManagerModal({
               disabled={busy || draftName.trim() === '' || draftId.trim() === ''}
               onClick={() => void save()}
             >
-              {isNew ? '建立这一组（写进台账）' : '保存这一组（写进台账）'}
+              {busy ? '正在写…' : isNew ? '建立这一组' : '保存这一组'}
             </button>
+            {flash !== null && <span className={g.flash}>{flash}</span>}
             {!isNew && (
               <>
                 <span className={s.grow} />

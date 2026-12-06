@@ -303,3 +303,9 @@
   opacity: 0.4;
   cursor: default;
 }
+
+/* 保存后的行内回执：框开着时 toast 在遮罩下面，就近说一句才看得见 */
+.flash {
+  font-size: var(--w-fs-sm);
+  color: var(--w-primary);
+}

@@ -759,15 +759,12 @@ function mockGroupCheck(
 ): string | null {
   const gid = id.trim()
   if (gid === '') return '分组 id 不能为空'
-  if (gid.includes('/') || gid.includes('\\') || gid.includes('..')) {
-    return `分组 id 不能当文件名用：${gid}`
-  }
   if (name.trim() === '') return `分组 ${gid} 没有 name`
   if (members.length === 0) return `分组 ${gid} 一个成员都没有`
   if (GROUPS.some((g) => g.id.toLowerCase() === gid.toLowerCase() && g.id !== selfId)) {
     return `分组 id 撞了：${gid}`
   }
-  const dirs = new Set<string>()
+  /* 2026-12-06 起：组只管归类 ⇒ 可以跨目录，id 也不再是源稿文件名（不再校验这两条） */
   const seen = new Set<string>()
   for (const m of members) {
     const a = ASSETS.find((x) => x.id.toLowerCase() === m.asset.trim().toLowerCase())
@@ -778,9 +775,7 @@ function mockGroupCheck(
     if (owner && owner.id.toLowerCase() !== gid.toLowerCase()) {
       return `资产 ${a.id} 同时属于两个组：${owner.id} 与 ${gid}`
     }
-    dirs.add(a.path.split('/').slice(0, -1).join('/').toLowerCase())
   }
-  if (dirs.size > 1) return `分组 ${gid} 的成员不在同一个目录`
   return null
 }
 
@@ -2573,7 +2568,8 @@ export function installMockBackend() {
         const id = (args?.id as string) ?? ''
         const name = (args?.name as string) ?? ''
         const members = (args?.members as { asset: string; role: string }[]) ?? []
-        const bad = mockGroupCheck(id, name, members, null)
+        /* 编辑已有的组时，撞上的那条就是它自己 —— 把自己排除掉再判 */
+        const bad = mockGroupCheck(id, name, members, id.trim())
         if (bad !== null) return Promise.reject({ code: 'INVALID', message: bad, traceId: 'mock' })
         const next: MockGroup = { id: id.trim(), name: name.trim(), members: members.map((m) => ({ asset: m.asset.trim(), role: (m.role ?? '').trim() })) }
         const at = GROUPS.findIndex((g) => g.id.toLowerCase() === id.trim().toLowerCase())

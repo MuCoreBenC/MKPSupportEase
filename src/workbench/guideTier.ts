@@ -27,9 +27,15 @@ export const tierOf = (role: string): Tier => {
 /** 排序用：深色 0 / 浅色 1 / 其他 2 */
 export const tierRank = (role: string): number => TIERS.indexOf(tierOf(role))
 
-/** 块头上那个词 */
+/**
+ * 块头上那个词：**用原始的英文（`dark` / `light` / `mac` / `win`）**。
+ *
+ * 作者 2026-12-07：「还是用原本的英文显示属性吧，避免误会」—— 台账里存的是 `light-mac`，
+ * 界面再译成「浅色」「macOS」，两边一对不上就以为改错了。`其他` / `通用` 是"没写"，
+ * 没有原始 token 可显示，仍旧用中文。
+ */
 export const tierLabel = (tier: Tier): string =>
-  tier === 'dark' ? '深色' : tier === 'light' ? '浅色' : '其他'
+  tier === 'dark' ? 'dark' : tier === 'light' ? 'light' : '其他'
 
 /** 卡片角上那个字：深 / 浅；其他档不写字（只剩数字） */
 export const tierTag = (role: string): string => {
@@ -59,4 +65,4 @@ export const platformRank = (role: string): number => PLATFORMS.indexOf(platform
 
 /** 平台块头上那个词 */
 export const platformLabel = (p: Platform): string =>
-  p === 'mac' ? 'macOS' : p === 'win' ? 'Windows' : '通用'
+  p === 'mac' ? 'mac' : p === 'win' ? 'win' : '通用'

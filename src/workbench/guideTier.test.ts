@@ -34,7 +34,7 @@ describe('引导图分档', () => {
     expect(sorted.slice(0, 2).every((r) => tierOf(r) === 'dark')).toBe(true)
     expect(sorted.slice(2, 4).every((r) => tierOf(r) === 'light')).toBe(true)
     expect(tierOf(sorted[4])).toBe('other')
-    expect(TIERS.map(tierLabel)).toEqual(['深色', '浅色', '其他'])
+    expect(TIERS.map(tierLabel)).toEqual(['dark', 'light', '其他'])
   })
 
   it('角标只写深 / 浅', () => {
@@ -57,6 +57,6 @@ describe('平台分层', () => {
     const roles = ['light', 'dark-win', 'light-mac']
     const sorted = [...roles].sort((a, b) => platformRank(a) - platformRank(b))
     expect(sorted).toEqual(['light-mac', 'dark-win', 'light'])
-    expect(PLATFORMS.map(platformLabel)).toEqual(['macOS', 'Windows', '通用'])
+    expect(PLATFORMS.map(platformLabel)).toEqual(['mac', 'win', '通用'])
   })
 })

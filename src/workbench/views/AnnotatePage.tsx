@@ -918,8 +918,10 @@ export default function AnnotatePage() {
       setGroupList(next.groups)
       assetsBus.bump()
       toasts.push(`分组「${name}」已记进草稿，保存后才写进仓库。`)
+      return true
     } catch (e) {
       toasts.push(isAppError(e) ? e.message : String(e))
+      return false
     }
   }
 
