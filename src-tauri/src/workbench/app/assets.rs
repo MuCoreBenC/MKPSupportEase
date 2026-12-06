@@ -650,9 +650,21 @@ pub fn wb_set_group(
             "group",
             |_| vec!["assets.toml".to_owned()],
             |ctx| {
+                /*
+                 * ★ 记「改了什么」：改前那一份要**在写之前**读走（写完之后锁的是新的）。
+                 *   没有这一笔，界面那扇「改了什么」永远是"没有字段级改动"——
+                 *   作者 2026-12-07 的截图就是这句。
+                 */
+                let before = ctx.presets.assets.group_by_id(&id).cloned();
+                let before_at = ctx
+                    .presets
+                    .assets
+                    .groups()
+                    .iter()
+                    .position(|g| g.id.eq_ignore_ascii_case(id.trim()));
                 ctx.presets.set_group(
                     crate::presetdata::Group {
-                        id,
+                        id: id.clone(),
                         name,
                         members: members
                             .into_iter()
@@ -664,10 +676,106 @@ pub fn wb_set_group(
                     },
                     order,
                 )?;
+                let after = ctx.presets.assets.group_by_id(&id).cloned();
+                let after_at = ctx
+                    .presets
+                    .assets
+                    .groups()
+                    .iter()
+                    .position(|g| g.id.eq_ignore_ascii_case(id.trim()));
+                ctx.pending_fields = group_change_fields(
+                    &ctx.presets,
+                    id.trim(),
+                    before.as_ref(),
+                    before_at,
+                    after.as_ref(),
+                    after_at,
+                );
                 list_now(ctx)
             },
         )
     })
+}
+
+/// 分组这一步改了什么（给外壳那扇「改了什么」）。
+///
+/// 分组改动是**结构编辑**（没有"层"）：所以一条一条按人话记 —— 新建 / 组名 / 序号 /
+/// 成员（含增删与换位）/ 每张图的角色。`before` 为 `None` = 这一组是刚建的。
+fn group_change_fields(
+    presets: &crate::presetdata::Presets,
+    id: &str,
+    before: Option<&crate::presetdata::Group>,
+    before_at: Option<usize>,
+    after: Option<&crate::presetdata::Group>,
+    after_at: Option<usize>,
+) -> Vec<crate::workbench::domain::txn::FieldEntry> {
+    use crate::workbench::domain::txn::FieldEntry;
+    let mut out: Vec<FieldEntry> = Vec::new();
+    let Some(a) = after else {
+        return out;
+    };
+    let name_of = |aid: &str| {
+        presets
+            .assets
+            .get(aid)
+            .map(|x| display_name(presets, x))
+            .unwrap_or_else(|| aid.to_owned())
+    };
+    let field = |key: &str, label: String, b: Option<String>, aft: Option<String>| {
+        super::one_field(id.to_owned(), key, label, b, aft)
+    };
+    let seq = |g: &crate::presetdata::Group| {
+        g.members
+            .iter()
+            .map(|m| name_of(&m.asset))
+            .collect::<Vec<_>>()
+            .join(" → ")
+    };
+
+    match before {
+        None => out.push(field(
+            "new",
+            "新建分组".to_owned(),
+            None,
+            Some(format!("{} 张", a.members.len())),
+        )),
+        Some(b) => {
+            if b.name != a.name {
+                out.push(field("name", "组名".to_owned(), Some(b.name.clone()), Some(a.name.clone())));
+            }
+            let (was, now) = (seq(b), seq(a));
+            if was != now {
+                out.push(field("members", "成员".to_owned(), Some(was), Some(now)));
+            }
+            let show_role = |r: &str| if r.trim().is_empty() { "—".to_owned() } else { r.to_owned() };
+            for m in &a.members {
+                let was = b
+                    .members
+                    .iter()
+                    .find(|x| x.asset.eq_ignore_ascii_case(&m.asset))
+                    .map(|x| x.role.clone());
+                if was.as_deref().map(show_role) != Some(show_role(&m.role)) {
+                    out.push(field(
+                        &format!("role:{}", m.asset),
+                        format!("角色 · {}", name_of(&m.asset)),
+                        was.map(|r| show_role(&r)),
+                        Some(show_role(&m.role)),
+                    ));
+                }
+            }
+        }
+    }
+    if let (Some(x), Some(y)) = (before_at, after_at) {
+        if x != y {
+            out.push(field(
+                "order",
+                "序号".to_owned(),
+                Some((x + 1).to_string()),
+                Some((y + 1).to_string()),
+            ));
+        }
+    }
+    out
 }
 
 /// 删掉一个分组。**成员原地变回"未分组"** —— 资产一条不动
@@ -678,7 +786,17 @@ pub fn wb_remove_group(id: String) -> Result<AssetList, AppError> {
             "",
             |_| vec!["assets.toml".to_owned()],
             |ctx| {
+                let before = ctx.presets.assets.group_by_id(&id).cloned();
                 ctx.presets.remove_group(&id)?;
+                if let Some(b) = before {
+                    ctx.pending_fields = vec![super::one_field(
+                        b.id.clone(),
+                        "removed",
+                        "删除分组".to_owned(),
+                        Some(format!("{} · {} 张", b.name, b.members.len())),
+                        None,
+                    )];
+                }
                 list_now(ctx)
             },
         )
@@ -3354,5 +3472,68 @@ mod tests {
             src / 2048,
             out.bytes.len() / 1024
         );
+    }
+}
+
+#[cfg(test)]
+mod group_change_tests {
+    use super::*;
+    use crate::presetdata::{Group, GroupMember};
+    use crate::workbench::load_presets;
+
+    fn member(asset: &str, role: &str) -> GroupMember {
+        GroupMember {
+            asset: asset.into(),
+            role: role.into(),
+        }
+    }
+
+    /// 分组改动要能在「改了什么」里说清：新建 / 成员 / 角色 / 序号。
+    #[test]
+    fn a_group_edit_reports_what_changed() {
+        let presets = load_presets().expect("真 presets 读得通");
+
+        /* 合成一个"改前"，再换成"改后"：成员顺序换了、一张加了平台 */
+        let before = Group {
+            id: "postproc".into(),
+            name: "后处理脚本".into(),
+            members: vec![
+                member("guide-bambu-advanced", "light-mac"),
+                member("guide-bambu-script", "light-mac"),
+                member("guide-bambu-menu", "light-mac"),
+            ],
+        };
+        let after = Group {
+            name: "后处理脚本".into(),
+            members: vec![
+                member("guide-bambu-script", "light-mac"),
+                member("guide-bambu-advanced", "dark-mac"),
+                member("guide-bambu-menu", "light-mac"),
+            ],
+            ..before.clone()
+        };
+
+        let rows = group_change_fields(&presets, "postproc", Some(&before), Some(1), Some(&after), Some(1));
+        let labels: Vec<&str> = rows.iter().map(|r| r.label.as_str()).collect();
+        assert!(labels.contains(&"成员"), "换了位次要有一条：{labels:?}");
+        assert!(
+            labels.iter().any(|l| l.starts_with("角色 · ")),
+            "角色改了要有一条：{labels:?}"
+        );
+        let order = rows.iter().find(|r| r.key == "order");
+        assert!(order.is_none(), "位次没变就不该出现序号那一条");
+
+        /* 挪了位次要报「序号 2 → 1」 */
+        let moved = group_change_fields(&presets, "postproc", Some(&before), Some(1), Some(&before), Some(0));
+        let order = moved.iter().find(|r| r.key == "order").expect("挪位次要报序号");
+        assert_eq!((order.before.as_deref(), order.after.as_deref()), (Some("2"), Some("1")));
+
+        /* 新建：一条「新建分组」，before 为空 */
+        let fresh = group_change_fields(&presets, "postproc", None, None, Some(&after), Some(0));
+        assert_eq!(fresh.len(), 1);
+        assert_eq!(fresh[0].label, "新建分组");
+        assert_eq!(fresh[0].before, None);
+        assert_eq!(fresh[0].after.as_deref(), Some("3 张"));
+        assert_eq!(fresh[0].why, "structural");
     }
 }

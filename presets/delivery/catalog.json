@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "735a2f0a20356200",
+  "revision": "d77a1a084778956a",
   "publishedAt": "2026-11-30T13:36:51Z",
   "brands": [
     {
@@ -815,6 +815,28 @@
         {
           "asset": "guide-open-with-dark",
           "role": "dark"
+        }
+      ]
+    },
+    {
+      "id": "postproc",
+      "name": "后处理脚本",
+      "members": [
+        {
+          "asset": "guide-bambu-advanced",
+          "role": "light-mac"
+        },
+        {
+          "asset": "guide-bambu-script",
+          "role": "light-mac"
+        },
+        {
+          "asset": "guide-bambu-menu",
+          "role": "light-mac"
+        },
+        {
+          "asset": "guide-bambu-devmode",
+          "role": "light-mac"
         }
       ]
     }

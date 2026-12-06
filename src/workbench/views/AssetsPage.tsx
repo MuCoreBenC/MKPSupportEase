@@ -1259,7 +1259,7 @@ export default function AssetsPage({
             assetsBus.bump()
             /* 落盘回的是**全量**清单 —— 把这一页自己的筛选条件再套回去（不然筛好的视图会被冲掉） */
             load(kind, assign, slicer, nozzle, layer, q, group)
-            toasts.push(`已写进台账：分组「${name}」（${members.length} 张）`)
+            toasts.push(`分组「${name}」已记进草稿，保存后才写进仓库。`)
           } catch (e) {
             toasts.push(isAppError(e) ? e.message : String(e))
           }

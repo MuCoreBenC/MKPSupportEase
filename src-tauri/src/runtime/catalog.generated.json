@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "82f73e4ae904f87a",
+  "revision": "9aef9c4173b99305",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -814,6 +814,28 @@
         {
           "asset": "guide-open-with-dark",
           "role": "dark"
+        }
+      ]
+    },
+    {
+      "id": "postproc",
+      "name": "后处理脚本",
+      "members": [
+        {
+          "asset": "guide-bambu-advanced",
+          "role": "light-mac"
+        },
+        {
+          "asset": "guide-bambu-script",
+          "role": "light-mac"
+        },
+        {
+          "asset": "guide-bambu-menu",
+          "role": "light-mac"
+        },
+        {
+          "asset": "guide-bambu-devmode",
+          "role": "light-mac"
         }
       ]
     }

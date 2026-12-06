@@ -859,6 +859,8 @@ export function WorkbenchApp() {
     applyTxn(fresh)
     const cur = bookRef.current
     if (!fresh.dirty && (cur?.dirtyCount ?? 0) === 0) return false
+    /** 这一次落盘带走了几处改动（回执里说清，不然"点了没反应"） */
+    const was = cur?.dirtyCount ?? 0
     /* 保存 = 提交点：本地草稿层整层丢掉，显示交回写进仓库的那份 */
     editQueue.clear()
     setBusy(true)
@@ -870,7 +872,7 @@ export function WorkbenchApp() {
       applyTxn(await wb.txnState())
       setTick((n) => n + 1)
       refreshReport()
-      toasts.push('已保存到仓库。')
+      toasts.push(was > 0 ? `已保存到仓库（${was} 处改动）。` : '已保存到仓库。')
       return true
     } catch (e) {
       fail(e)

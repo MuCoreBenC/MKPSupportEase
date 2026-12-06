@@ -2856,7 +2856,11 @@ fn diff_draft(ctx: &Ctx) -> Vec<DiffLine> {
             let target = match e.level.as_deref() {
                 Some("Version") => target_of_version(ctx, &e.owner),
                 Some("Machine") => format!("{} · {}", e.owner, w::level_label(Level::Machine)),
-                _ => e.owner.clone(),
+                /* 结构编辑的 owner 是"谁被改了"：分组那几条显示成「分组「名字」」 */
+                _ => match ctx.presets.assets.group_by_id(&e.owner) {
+                    Some(g) if e.why == "structural" => format!("分组「{}」", g.name),
+                    _ => e.owner.clone(),
+                },
             };
             let file = file_of(ctx, e.why, &e.owner, &e.key);
             DiffLine {
@@ -2931,6 +2935,10 @@ fn file_of(ctx: &Ctx, why: &str, owner: &str, key: &str) -> String {
     台账里有这个套餐 ⇒ `bundles.toml`；都不沾 ⇒ 当成机型 id。 */
     if ctx.presets.registry.param(owner).is_some() {
         return VALUE_FILE.to_owned();
+    }
+    /* 分组也是台账里的登记（`[[groups]]`）⇒ 改分组落在 assets.toml */
+    if ctx.presets.assets.group_by_id(owner).is_some() {
+        return ASSETS_FILE.to_owned();
     }
     if ctx.presets.assets.get(owner).is_some() {
         return ASSETS_FILE.to_owned();

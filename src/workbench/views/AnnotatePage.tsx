@@ -917,7 +917,7 @@ export default function AnnotatePage() {
       setAssets(next.assets)
       setGroupList(next.groups)
       assetsBus.bump()
-      toasts.push(`已写进台账：分组「${name}」`)
+      toasts.push(`分组「${name}」已记进草稿，保存后才写进仓库。`)
     } catch (e) {
       toasts.push(isAppError(e) ? e.message : String(e))
     }
