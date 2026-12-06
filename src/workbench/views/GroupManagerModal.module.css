@@ -91,6 +91,38 @@
  *
  * 行高按 44 走，缩略图 64×44 —— 认得出是哪张，又不占版面；点它弹大图。
  */
+/* 表头：与行同一套宽度，让人知道那两格下拉分别是什么 */
+.listHead {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 2px 4px 4px;
+  border-bottom: 1px solid var(--w-line);
+  font-size: var(--w-fs-sm);
+  color: var(--w-t3);
+}
+
+.headShot {
+  flex: none;
+  width: 64px;
+}
+
+.headNo {
+  flex: none;
+  width: 16px;
+  text-align: right;
+}
+
+.headCell {
+  flex: none;
+  width: 260px;
+}
+
+.headOps {
+  flex: none;
+  width: 118px;
+}
+
 .listRow {
   display: flex;
   gap: 8px;
@@ -183,8 +215,19 @@
   color: var(--w-t2);
 }
 
-.role {
-  min-width: 0;
+/* 行里的属性段（深浅 / 平台 / 更多）：可输入下拉，宽度固定、段数不限、多了自己换行 */
+.attrs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 118px;
+}
+
+.roleCell {
+  flex: none;
+  width: 118px;
 }
 
 .ops {

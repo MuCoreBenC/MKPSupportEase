@@ -31,17 +31,45 @@ import { assetUrl, type AssetView, type GroupView } from '../api'
 import { TIERS, tierLabel, tierOf, tierRank } from '../guideTier'
 import { PLATFORMS, platformLabel, platformOf, platformRank } from '../guideTier'
 import ModalC14 from '../c14/ModalC14'
+import PickOrType from '../c14/PickOrType'
 import s from '../c14.module.css'
 import g from './GroupManagerModal.module.css'
-
-/** 角色给几个常用的当提示（`light` / `dark`），但**允许随便写** —— 将来 macOS / Windows 同组要别的名 */
-const ROLE_HINTS = ['light', 'dark']
 
 /** 草稿里的一名成员（`display` 只为界面画得好看，落盘只交 `asset` + `role`） */
 interface DraftMember {
   asset: string
   display: string
   role: string
+}
+
+/* ---------- role 是「一段一段」拼的（2026-12-07 作者：以后可能三个四个属性，也要支持） ---------- */
+
+/**
+ * `role` = 用 `-` 连起来的若干段：`light-mac` = 深浅 light + 平台 mac，
+ * 以后再加什么（尺寸 / 语言 / 版本）就再往后接一段，**判据不用改数据结构**。
+ *
+ * 已知的两段各有预设（深浅：浅色 / 深色；平台：macOS / Windows / 通用），
+ * 认不出来的段照样能输入 —— 段数不限，空段在保存时丢掉。
+ */
+const tokensOf = (role: string) => (role.trim() === '' ? [''] : role.split('-').map((t) => t.trim()))
+
+/** 草稿里的拼法**保留空段**（不然刚点出来的格子一打字就没了）；保存前才清 */
+const joinTokens = (tokens: string[]) => tokens.map((t) => t.trim()).join('-')
+
+/** 落盘那一份：空段丢掉、首尾分隔符不留 */
+const cleanRole = (role: string) =>
+  role
+    .split('-')
+    .map((t) => t.trim())
+    .filter((t) => t !== '')
+    .join('-')
+
+/** 这一段演什么：认得出就是已知轴，认不出就是自定义属性 */
+const axisOf = (token: string): 'theme' | 'platform' | 'other' => {
+  if (token.trim() === '') return 'other'
+  if (tierOf(token) !== 'other') return 'theme'
+  if (platformOf(token) !== 'other') return 'platform'
+  return 'other'
 }
 
 interface Props {
@@ -236,7 +264,7 @@ export default function GroupManagerModal({
           tierRank(x.m.role) - tierRank(y.m.role) ||
           x.i - y.i,
       )
-      .map((x) => ({ asset: x.m.asset, role: x.m.role }))
+      .map((x) => ({ asset: x.m.asset, role: cleanRole(x.m.role) }))
 
   const save = async () => {
     const id = isNew ? draftId.trim() : selId
@@ -461,6 +489,16 @@ export default function GroupManagerModal({
             {draftMembers.length === 0 && (
               <div className={s.emptyHint}>这一组还没有成员，点上面「添加资产…」拉几张进来</div>
             )}
+            {/* 表头：两格下拉没标签会看不懂（左边那格是深浅、右边那格是平台） */}
+            {draftMembers.length > 0 && (
+              <div className={g.listHead}>
+                <span className={g.headShot} />
+                <span className={g.headNo}>#</span>
+                <span className={g.rowName}>图</span>
+                <span className={g.headCell}>属性</span>
+                <span className={g.headOps} />
+              </div>
+            )}
             {walls.map((w) => (
               <div key={w.platform} className={g.plat}>
                 <div className={g.platHead}>{w.label}</div>
@@ -493,18 +531,65 @@ export default function GroupManagerModal({
                         <span className={g.rowName} title={m.display}>
                           {m.display}
                         </span>
-                        <input
-                          className={`${s.inp} ${g.role}`}
-                          value={m.role}
-                          list="grp-roles"
-                          placeholder="light-mac"
-                          title="平台 + 深浅：浅色写 light、深色写 dark，mac / win 接在后面（例 light-mac）"
-                          onChange={(e) =>
-                            setDraftMembers((ms) =>
-                              ms.map((x, j) => (j === i ? { ...x, role: e.target.value } : x)),
+                        {/* 属性段：深浅 / 平台 / 以后加的任何一段，都在这排里编 */}
+                        <span className={g.attrs}>
+                          {tokensOf(m.role).map((tok, ti) => {
+                            const axis = axisOf(tok)
+                            const options =
+                              axis === 'theme'
+                                ? [
+                                    { value: 'light', label: '浅色' },
+                                    { value: 'dark', label: '深色' },
+                                  ]
+                                : axis === 'platform'
+                                  ? [
+                                      { value: 'mac', label: 'macOS' },
+                                      { value: 'win', label: 'Windows' },
+                                    ]
+                                  : /* 新加的一段还没认出来：两套预设都给，挑或者自己打 */
+                                    [
+                                      { value: 'light', label: '浅色' },
+                                      { value: 'dark', label: '深色' },
+                                      { value: 'mac', label: 'macOS' },
+                                      { value: 'win', label: 'Windows' },
+                                    ]
+                            return (
+                              <span key={ti} className={g.roleCell}>
+                                <PickOrType
+                                  label={axis === 'theme' ? '深浅' : axis === 'platform' ? '平台' : '属性'}
+                                  value={tok}
+                                  options={options}
+                                  emptyLabel={axis === 'theme' ? '未设' : '属性'}
+                                  onChange={(next) =>
+                                    setDraftMembers((ms) =>
+                                      ms.map((x, j) => {
+                                        if (j !== i) return x
+                                        const toks = tokensOf(x.role)
+                                        toks[ti] = next
+                                        return { ...x, role: joinTokens(toks) }
+                                      }),
+                                    )
+                                  }
+                                />
+                              </span>
                             )
-                          }
-                        />
+                          })}
+                          <button
+                            type="button"
+                            className={g.grpMove}
+                            aria-label="再加一段属性"
+                            title="再加一段属性（按 `-` 接在后面）"
+                            onClick={() =>
+                              setDraftMembers((ms) =>
+                                ms.map((x, j) =>
+                                  j === i ? { ...x, role: `${joinTokens(tokensOf(x.role))}-` } : x,
+                                ),
+                              )
+                            }
+                          >
+                            ＋
+                          </button>
+                        </span>
                         <button
                           type="button"
                           className={g.grpMove}
@@ -539,11 +624,6 @@ export default function GroupManagerModal({
                 ))}
               </div>
             ))}
-            <datalist id="grp-roles">
-              {ROLE_HINTS.map((r) => (
-                <option key={r} value={r} />
-              ))}
-            </datalist>
           </div>
 
           <div className={g.ops}>
