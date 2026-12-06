@@ -1355,8 +1355,12 @@ impl Presets {
     ///
     /// 守卫全在 [`Assets::upsert_group`]（成员必须在同一目录 / 一张资产至多属一组 /
     /// id 得能当文件名）—— 这里只管"改完就写"。
-    pub fn set_group(&mut self, group: crate::presetdata::Group) -> Result<(), AppError> {
-        self.assets.upsert_group(group)?;
+    pub fn set_group(
+        &mut self,
+        group: crate::presetdata::Group,
+        order: Option<usize>,
+    ) -> Result<(), AppError> {
+        self.assets.upsert_group_at(group, order)?;
         self.assets.write()?;
         Ok(())
     }

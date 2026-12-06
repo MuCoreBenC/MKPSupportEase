@@ -564,29 +564,34 @@ type FixtureRef = {
   calibration?: string
 }
 
-/* ---------- 「标注台」源稿（2026-10-16）：演示后端的内存版 ----------
-   真机上它落在 `presets/assets/<同类目录>/<对>.anno.json`（随仓库走、不进交付目录）。
-   浏览器里没有文件系统 ⇒ 存这张内存表；**口径照抄后端**：落点从资产路径派生、
-   浅深两张共用一份（抹掉浅深后缀）、坏值拒绝、`updatedAt` 由"后端"盖。 */
+/* ---------- 「标注池」（2026-12-06）：演示后端的内存版 ----------
+   真机上它落在 `presets/assets/annotations/<id>.anno.json`（随仓库走、不进交付目录）。
+   浏览器里没有文件系统 ⇒ 存这张内存表；**口径照抄后端**：一份标注自己记"谁在用"、
+   被多张共用时保存**另存一份新的**、坏值拒绝、`updatedAt` 由"后端"盖。 */
 type MockAnnoStyle = { radius?: number; stroke?: number; badge?: number }
 type MockAnnoMark = { step: number; at: { left: number; top: number; width: number; height: number }; note?: string; style?: MockAnnoStyle }
 type MockAnnoDoc = {
   annoSchema: number
-  /* 一组图（同一份标注画上去的那些）—— 2026-10-16 由 `{light,dark}` 泛化成列表 */
-  source: { images: string[]; size: { w: number; h: number } }
+  id: string
+  name: string
+  /** 谁在用（资产 id） */
+  assetIds: string[]
+  size: { w: number; h: number }
   marks: MockAnnoMark[]
   updatedAt: string
 }
 
+/** id → 一份标注（池子） */
 const MOCK_ANNO = new Map<string, MockAnnoDoc>()
 
-/** 源稿的落点：同目录 + 抹掉浅深后缀 + `.anno.json`（与后端 `pair_stem` 同一条口径） */
-function mockAnnoRel(assetId: string, assetPath: string): string {
-  const at = assetPath.lastIndexOf('/')
-  const dir = at < 0 ? '' : assetPath.slice(0, at + 1)
-  /* 干名由 `annoStemOf` 给（有组 → 组 id；没组 → 旧口径抹浅深后缀）——
-     与后端 `annotation::doc_rel_of` + `Assets::anno_stem_of` 是同一条判据 */
-  return `${dir}${annoStemOf(assetId, assetPath)}.anno.json`
+const mockPoolRel = (id: string) => `annotations/${id}.anno.json`
+
+/** 这张图当前用的那份 */
+function mockAnnoFor(assetId: string): MockAnnoDoc | undefined {
+  for (const d of MOCK_ANNO.values()) {
+    if (d.assetIds.some((x) => x.toLowerCase() === assetId.toLowerCase())) return d
+  }
+  return undefined
 }
 
 /**
@@ -621,11 +626,13 @@ function mockRenderedOf(assetPath: string): string {
 
 /** 写之前过一遍（与后端 `annotation::check` 同一条口径：坏值拒绝，不写下去） */
 function mockAnnoCheck(doc: MockAnnoDoc | undefined): string | null {
-  if (!doc) return '源稿是空的'
-  if (doc.annoSchema !== 1) return `源稿格式代次不认：${doc.annoSchema}`
-  if (!doc.source?.size?.w || !doc.source?.size?.h) return '源稿没记图的尺寸'
-  if (!Array.isArray(doc.source.images) || doc.source.images.length === 0) return '源稿没记它画在哪几张图上'
-  if (doc.source.images.some((p) => typeof p !== 'string' || p.trim() === '')) return '源稿里有一张图没写路径'
+  if (!doc) return '标注是空的'
+  if (doc.annoSchema !== 2) return `标注格式代次不认：${doc.annoSchema}`
+  if (!doc.id?.trim() || !doc.name?.trim()) return '标注没写 id 或名字'
+  if (!doc.size?.w || !doc.size?.h) return '标注没记图的尺寸'
+  if (!Array.isArray(doc.assetIds) || doc.assetIds.some((p) => typeof p !== 'string' || p.trim() === '')) {
+    return '标注里有一条引用没写资产 id'
+  }
   const seen: number[] = []
   for (const [i, m] of (doc.marks ?? []).entries()) {
     if (m.step < 1 || m.step > 99) return `第 ${i + 1} 个框的编号不在 1..99`
@@ -743,15 +750,6 @@ function mockMachineIdOf(assetId: string): string {
       : 'A1'
 }
 
-/** 旧口径那条兜底（抹掉浅 / 深后缀）—— 与后端 `pair_stem` 同一套 */
-function pairStem(stem: string): string {
-  for (const suf of ['-light', '-dark', '_light', '_dark']) {
-    if (stem.toLowerCase().endsWith(suf)) return stem.slice(0, -suf.length)
-  }
-  return stem
-}
-
-/** 一份源稿的干名：**有组 → 组 id；没组 → 旧口径兜底**（与后端 `anno_stem_of` 同一条） */
 /** 分组那几条守卫（与后端 `Assets::check_groups` 同口径，简版） */
 function mockGroupCheck(
   id: string,
@@ -784,13 +782,6 @@ function mockGroupCheck(
   }
   if (dirs.size > 1) return `分组 ${gid} 的成员不在同一个目录`
   return null
-}
-
-function annoStemOf(assetId: string, assetPath: string): string {
-  const g = groupOf(assetId)
-  if (g) return g.id
-  const file = assetPath.split('/').pop() ?? assetPath
-  return pairStem(file.replace(/\.[^.]+$/, ''))
 }
 
 /** 显示名（与后端 `display_name` 同一口径）：MKP 预设 = 版本名、切片器 = 文件名、其余 = 台账名 */
@@ -2603,10 +2594,10 @@ export function installMockBackend() {
         const assetId = args?.assetId as string
         const a = ASSETS.find((x) => x.id === assetId)
         if (!a) return Promise.reject({ code: 'NOT_FOUND', message: `没有资产 ${assetId}`, traceId: 'mock' })
-        const rel = mockAnnoRel(a.id, a.path)
+        const doc = mockAnnoFor(a.id) ?? null
         return Promise.resolve({
-          doc: MOCK_ANNO.get(rel) ?? null,
-          path: rel,
+          doc,
+          path: doc === null ? '' : mockPoolRel(doc.id),
           sourceImage: mockSourceImageOf(a.path),
           renderedImage: mockRenderedOf(a.path),
         })
@@ -2616,17 +2607,91 @@ export function installMockBackend() {
         const a = ASSETS.find((x) => x.id === assetId)
         if (!a) return Promise.reject({ code: 'NOT_FOUND', message: `没有资产 ${assetId}`, traceId: 'mock' })
         const doc = args?.doc as MockAnnoDoc
-        const rel = mockAnnoRel(a.id, a.path)
-        const bad = mockAnnoCheck(doc)
+        const cur = mockAnnoFor(a.id)
+        const next: MockAnnoDoc = {
+          ...doc,
+          assetIds: [a.id],
+          updatedAt: new Date().toISOString().replace(/\.\d+Z$/, 'Z'),
+        }
+        if (cur === undefined) {
+          next.id = doc.id?.trim() !== '' && doc.id !== undefined ? doc.id : `anno-${MOCK_ANNO.size + 1}`
+          next.name = doc.name?.trim() !== '' ? doc.name : a.name
+        } else if (cur.assetIds.length > 1) {
+          /* 共用 ⇒ 另存一份新的（只挂这张图），原来那份划掉这张 */
+          next.id = `${cur.id}-${a.id}`
+          next.name = doc.name?.trim() !== '' && doc.name !== cur.name ? doc.name : `${cur.name} · ${a.name}`
+          MOCK_ANNO.set(cur.id, { ...cur, assetIds: cur.assetIds.filter((x) => x !== a.id) })
+        } else {
+          next.id = cur.id
+          next.name = doc.name?.trim() !== '' ? doc.name : cur.name
+        }
+        const bad = mockAnnoCheck(next)
         if (bad !== null) return Promise.reject({ code: 'INVALID', message: bad, traceId: 'mock' })
-        const saved: MockAnnoDoc = { ...doc, updatedAt: new Date().toISOString().replace(/\.\d+Z$/, 'Z') }
-        MOCK_ANNO.set(rel, saved)
+        MOCK_ANNO.set(next.id, next)
         return Promise.resolve({
-          doc: saved,
-          path: rel,
+          doc: next,
+          path: mockPoolRel(next.id),
           sourceImage: mockSourceImageOf(a.path),
           renderedImage: mockRenderedOf(a.path),
         })
+      }
+      case 'wb_anno_pool': {
+        const rows = [...MOCK_ANNO.values()].map((d) => {
+          const assets = d.assetIds
+            .map((id) => ASSETS.find((x) => x.id === id))
+            .filter((x) => x !== undefined)
+            .map((x) => ({ id: x.id, display: x.name }))
+          return {
+            id: d.id,
+            name: d.name,
+            size: d.size,
+            markCount: d.marks.length,
+            updatedAt: d.updatedAt,
+            assets,
+            missing: d.assetIds.length - assets.length,
+            orphan: assets.length === 0,
+          }
+        })
+        return Promise.resolve(rows)
+      }
+      case 'wb_anno_use': {
+        const assetId = args?.assetId as string
+        const annoId = args?.annoId as string
+        const a = ASSETS.find((x) => x.id === assetId)
+        const target = MOCK_ANNO.get(annoId)
+        if (!a || target === undefined) {
+          return Promise.reject({ code: 'NOT_FOUND', message: '没有这张图或这份标注', traceId: 'mock' })
+        }
+        const old = mockAnnoFor(a.id)
+        if (old !== undefined && old.id !== target.id) {
+          MOCK_ANNO.set(old.id, { ...old, assetIds: old.assetIds.filter((x) => x !== a.id) })
+        }
+        if (!target.assetIds.includes(a.id)) target.assetIds.push(a.id)
+        MOCK_ANNO.set(target.id, target)
+        return Promise.resolve({
+          doc: target,
+          path: mockPoolRel(target.id),
+          sourceImage: mockSourceImageOf(a.path),
+          renderedImage: mockRenderedOf(a.path),
+        })
+      }
+      case 'wb_anno_rename': {
+        const d = MOCK_ANNO.get(args?.annoId as string)
+        if (d === undefined) return Promise.reject({ code: 'NOT_FOUND', message: '没有这份标注', traceId: 'mock' })
+        d.name = String(args?.name ?? '').trim()
+        MOCK_ANNO.set(d.id, d)
+        return Promise.resolve(null)
+      }
+      case 'wb_anno_remove': {
+        const id = args?.annoId as string
+        const d = MOCK_ANNO.get(id)
+        if (d === undefined) return Promise.reject({ code: 'NOT_FOUND', message: '没有这份标注', traceId: 'mock' })
+        const alive = d.assetIds.filter((x) => ASSETS.some((a) => a.id === x)).length
+        if (alive > 0) {
+          return Promise.reject({ code: 'INVALID', message: `这份标注还有 ${alive} 张图在用，不能删`, traceId: 'mock' })
+        }
+        MOCK_ANNO.delete(id)
+        return Promise.resolve(null)
       }
       /* 「生成预览」= 拍一张不存相册（2026-10-16）。桩里给一张**占位 webp**（真内容在真机上由
          `render.rs` 烧）—— 探针只验"有没有回一张能显示的图 + 落点对不对"。 */

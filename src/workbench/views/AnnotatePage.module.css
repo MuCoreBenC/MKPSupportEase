@@ -160,6 +160,33 @@
   color: var(--w-t3);
 }
 
+/* 组的序号 = 它在台账 `[[groups]]` 里的位置（管理分组里排的 1、2、3） */
+.pickGroupNo {
+  flex: none;
+  min-width: 18px;
+  font-size: var(--w-fs-base);
+  font-weight: 600;
+  color: var(--w-t3);
+  text-align: right;
+}
+
+/*
+ * 图卡左上角那个「浅 1 / 深 1」：档内序号。
+ * 深浅各数各的 —— 一组四张时看到的是 深1 深2 浅1 浅2，不是 1 2 3 4。
+ */
+.pickNo {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--w-card);
+  color: var(--w-t2);
+  border: 1px solid var(--w-line);
+  font-size: var(--w-fs-xs);
+  line-height: 1.5;
+}
+
 .pickGrid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
@@ -191,6 +218,8 @@
 }
 
 .pickThumb {
+  /* 角上那个序号徽标定位用（`.pickNo`） */
+  position: relative;
   display: block;
   aspect-ratio: 16 / 10;
   border-radius: var(--w-r-input);

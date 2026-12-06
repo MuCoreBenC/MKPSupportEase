@@ -2779,32 +2779,56 @@ export interface AnnoMark {
 }
 
 /**
- * 这份标注画在**哪几张图上**（路径 = **资产根**里的相对路径）＋ 当时的图尺寸。
+ * **池子里的一份标注**（2026-12-06 作者：「有一个池子放所有标注」）。
  *
- * ★ 2026-10-16 泛化：原来是 `light` / `dark` 两个字段（浅 / 深一对），改成**一个路径列表** ——
- * 一份源稿＝一组，`images` 就是这一组的全部成员；浅 / 深那一对只是"现在恰好两个成员"的特例。
- * 将来一组三张以上（macOS + Windows 同一套引导）不用再动 schema。
+ * 标注不隶属某张图：**谁在用**记在 `assetIds` 里（资产 id，不是路径）。
+ * 一张图当前用的就是"`assetIds` 里有它的那一份"；同一份可被多张引用（跨组也行）。
+ *
+ * ★ **改动即新份**：被多张共用的这份一被编辑，保存时后端会另存一份新的（只挂当前这张），
+ * 原来那份照旧给其它图用 —— 见 `wb_anno_write`。
  */
-export interface AnnoSource {
-  /** 这一组图（同一份标注画上去的那些）—— 顺序就是"组内次序" */
-  images: string[]
-  size: { w: number; h: number }
-}
-
-/** 一份标注**源稿**（入库的那一份，`presets/assets/…/<对>.anno.json`） */
 export interface AnnoDoc {
   annoSchema: number
-  source: AnnoSource
+  /** 池子里的主键，同时是文件名（`annotations/<id>.anno.json`） */
+  id: string
+  /** 给人看的名字；可重命名（不动 id、不动文件名） */
+  name: string
+  /** **谁在用**（资产 id；空 = 没人用，可清理） */
+  assetIds: string[]
+  /** 量这份标注时图的原生尺寸 —— 换图 / 重裁之后对一下就知道"框会飘" */
+  size: { w: number; h: number }
   marks: AnnoMark[]
   /** 后端盖的时间（前端不造时间） */
   updatedAt: string
+}
+
+/** `annotation::AnnoPoolEntry` —— 标注池里的一条（界面列的） */
+export interface AnnoPoolEntry {
+  id: string
+  name: string
+  /** 这份标注量在多大的图上 —— 复用到别的图之前先对一下（不一样框会飘） */
+  size: { w: number; h: number }
+  markCount: number
+  updatedAt: string
+  /** 引用它的资产（只列台账里**还在**的） */
+  assets: AnnoUse[]
+  /** 台账里**不在了**的引用条数（删图片留下的痕迹） */
+  missing: number
+  /** **没人用**：没有任何还活着的资产引用它 —— 可以清理 */
+  orphan: boolean
+}
+
+/** 谁在用：一张引用某份标注的图 */
+export interface AnnoUse {
+  id: string
+  display: string
 }
 
 /** `annotation::AnnoView` —— 读回来的样子：源稿 + 它在资产根里的落点 */
 export interface AnnoView {
   /** **没有源稿是合法状态**（还没拖过）⇒ `null` */
   doc: AnnoDoc | null
-  /** 相对资产根的落点，例如 `guides/open-with.anno.json` */
+  /** 相对资产根的落点，例如 `annotations/open-with.anno.json`（没有标注时为空串） */
   path: string
   /** **标注台该显示的那张图**（相对资产根）= **原图**，不是台账那条成品图。
    *  台账 `path` 指成品 `.rendered.webp`（框已烧进像素），在它上面再画框就是"框上叠框" */
@@ -3466,12 +3490,19 @@ export const wb = {
   /**
    * **新建或改写一个分组**（2026-10-16）。走草稿（保存后写入），回一份新清单。
    *
-   * 分组 = "哪几张图共用同一份标注源稿"，登记在台账 `[[groups]]` 里 ——
+   * 分组 = "哪几张图归在一起"（各自一份标注），登记在台账 `[[groups]]` 里 ——
    * 跟资产一起入库、跟仓库走、编进 catalog（客户端按 `role` 挑图，不认文件名）。
    * 坏值（跨目录 / 一图两组 / id 不能当文件名）后端整次拒绝。
+   *
+   * `order` = 这一组在列表里排第几位（0 起）：**`[[groups]]` 的数组位置就是界面上的序号**。
+   * 不给就是"改写留在原位、新建接末尾"。
    */
-  setGroup: (id: string, name: string, members: { asset: string; role: string }[]) =>
-    invoke<AssetList>('wb_set_group', { id, name, members }),
+  setGroup: (
+    id: string,
+    name: string,
+    members: { asset: string; role: string }[],
+    order?: number,
+  ) => invoke<AssetList>('wb_set_group', { id, name, members, order: order ?? null }),
 
   /** 删掉一个分组。**成员原地变回"未分组"** —— 资产一条不动 */
   removeGroup: (id: string) => invoke<AssetList>('wb_remove_group', { id }),
@@ -3494,6 +3525,22 @@ export const wb = {
    * `314 / 图宽` —— 标注台的 `refScale`）—— 与标注台当前缩放**无关**：
    * 同一份标注换视角 / 换窗口保存，烧出来一模一样。
    */
+  /**
+   * **标注池**：所有标注 + 谁在用。`orphan` = 没人用（删过图片留下的那些），可清理。
+   */
+  annoPool: () => invoke<AnnoPoolEntry[]>('wb_anno_pool'),
+
+  /** **换一份标注**：这张图从旧那份里划掉、挂到 `annoId` 那份上，并重烘它的成品图 */
+  annoUse: (assetId: string, annoId: string, displayScale: number) =>
+    invoke<AnnoView>('wb_anno_use', { assetId, annoId, displayScale }),
+
+  /** 给一份标注改名（id 与文件名不动） */
+  annoRename: (annoId: string, name: string) =>
+    invoke<void>('wb_anno_rename', { annoId, name }),
+
+  /** 删掉一份**没人用**的标注（还有人用后端会拒） */
+  annoRemove: (annoId: string) => invoke<void>('wb_anno_remove', { annoId }),
+
   annoWrite: (assetId: string, doc: AnnoDoc, displayScale: number) =>
     invoke<AnnoView>('wb_anno_write', { assetId, doc, displayScale }),
 

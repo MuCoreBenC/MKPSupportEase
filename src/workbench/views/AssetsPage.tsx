@@ -1193,15 +1193,15 @@ export default function AssetsPage({
         groups={list.groups}
         assets={mgrAssets.length > 0 ? mgrAssets : list.assets}
         onClose={() => setMgrOpen(false)}
-        onSave={async (id, name, members) => {
+        onSave={async (id, name, members, order) => {
           try {
-            const next = await wb.setGroup(id, name, members)
+            const next = await wb.setGroup(id, name, members, order)
             setList(next)
             setMgrAssets(next.assets)
             assetsBus.bump()
             /* 落盘回的是**全量**清单 —— 把这一页自己的筛选条件再套回去（不然筛好的视图会被冲掉） */
             load(kind, assign, slicer, nozzle, layer, q, group)
-            toasts.push(`已写进台账：分组「${name}」（${members.length} 张共用一份标注）`)
+            toasts.push(`已写进台账：分组「${name}」（${members.length} 张）`)
           } catch (e) {
             toasts.push(isAppError(e) ? e.message : String(e))
           }

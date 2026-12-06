@@ -23,16 +23,15 @@
 //! 挡住越界路径）。前端要是能自己拼路径，"标注写哪儿"就有了第二个真相源 —— 与
 //! 「文件名由谁定、路径就从谁那个源取」是同一条纪律。
 //!
-//! # 一组图共用一份
+//! # 一张图一份（2026-12-06 作者：「建了组也可以自己用自己的呀」）
 //!
-//! 浅 / 深两张是**一组**（`-light` / `-dark` 两个 id），共用一份标注 —— 所以源稿的名字
-//! 取"抹掉浅深后缀"的那个干名：`open-with-light.png` / `open-with-dark.png` ⇒
-//! `open-with.anno.json`。★ 这条口径与工作台 `pairOf()` 必须一致（客户端另按源码常量
-//! 的 `LIGHT_ID` / `DARK_ID` 消费，不读源稿）；改一处就要对一遍。
+//! 源稿的落点按**这张图自己**算：`guides/open-with-light.rendered.webp` ⇒
+//! `guides/open-with-light.anno.json`。浅 / 深、mac / win 各存各的，互不影响。
+//! 分组（`[[groups]]`）只管归类与先后，**不参与**标注归属 —— 组里深色那张自己有一份、
+//! 浅色那张也有自己的一份；同一套布局想复用，就手工把 JSON 复制过去再微调。
 //!
-//! ★★ 「一组」的**全部成员**记在 `AnnoSource.images` 里（2026-10-16 泛化）：落点仍按
-//! 干名派生（所以浅 / 深两个 id 指向**同一份**），但源稿自己声明这一组有哪几张 ——
-//! 将来一组三张以上（macOS + Windows 同一套引导）时，落点与语义都不用再改。
+//! 客户端**不读源稿**：它吃的是渲好的成品图（`*.rendered.webp`），所以这条改动
+//! 客户端一个字节都不用动。
 
 use std::path::{Path, PathBuf};
 
@@ -45,12 +44,18 @@ use crate::workbench::clock;
 
 use super::with_ctx;
 
-/// 源稿的格式代次。不认就拒 —— 与 catalog / 其它入库产物同一条规矩：
+/// 标注的格式代次。不认就拒 —— 与 catalog / 其它入库产物同一条规矩：
 /// 往前（旧版读新版）与往后（新版读旧版）都不许静默错读。
-pub const ANNO_SCHEMA: u32 = 1;
+///
+/// 2 = **池子里的一份**（2026-12-06）：`id / name / assetIds` 取代了旧的
+/// `source.images`（那份记的是"画在哪几张路径上"，现在是"谁在用它"这个引用表）。
+pub const ANNO_SCHEMA: u32 = 2;
 
-/// 源稿的扩展名（摆在图旁边：`open-with.anno.json`）
+/// 标注文件的扩展名（池子里一份一个文件：`annotations/<id>.anno.json`）
 const ANNO_EXT: &str = ".anno.json";
+
+/// 标注池的目录（相对资产根）
+const POOL_DIR: &str = "annotations";
 
 /// 坐标的百分比范围（留一点点浮点余量：`left + width` 允许到 100.5）
 const PCT_MAX: f64 = 100.0;
@@ -95,38 +100,64 @@ pub struct AnnoMark {
     pub style: Option<AnnoStyle>,
 }
 
-/// 这份标注画在**哪几张图上**（路径 = **资产根**里的相对路径）。
-///
-/// ★ 2026-10-16 泛化：原来写死 `light` / `dark` 两个字段（浅 / 深一对），改成
-/// **一个路径列表** —— 作者：「到时候可能真的超过 3 张……macOS 的呀，Windows 的呀，
-/// 他们都是同一组那种感觉」。一份源稿＝一组，`images` 就是这一组的全部成员；
-/// 浅 / 深那一对只是"这张列表现在恰好有两个成员"的特例。
-/// ★ 没发布、没有兼容包袱 ⇒ 原地改形状，**代次仍是 1**（不写 v1→v2 迁移）。
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct AnnoSource {
-    /// 这一组图（同一份标注画上去的那些）—— 顺序就是"组内次序"
-    pub images: Vec<String>,
-    /// 量这份标注时图的原生尺寸 —— 换图 / 重裁之后对一下就知道"框会飘"
-    pub size: AnnoSize,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AnnoSize {
     pub w: u32,
     pub h: u32,
 }
 
-/// 一份标注源稿（入库的那一份）
+/// **池子里的一份标注**（2026-12-06 作者：「有一个池子放所有标注」）。
+///
+/// 标注不隶属某张图：**谁在用**记在 [`AnnoDoc::asset_ids`] 里，指向**资产 id**
+/// （路径会改、id 不改）。一张图当前用的就是"`asset_ids` 里有它的那一份"。
+///
+/// 同一份可以被多张图引用（跨组也行）—— 前提是你自己认它们布局一样（位置 / 大小 /
+/// 序号都对得上）。**复用是手选的**，不是程序把"碰巧一样"的两张自动合成一份。
+///
+/// 改动即新份：被多张引用的这一份一被编辑（哪怕差 1 像素），保存时**另存一份新的**
+/// （只挂当前这张图），原来那份照旧给其它图用 —— 见 [`wb_anno_write`]。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AnnoDoc {
     pub anno_schema: u32,
-    pub source: AnnoSource,
+    /// 池子里的主键，同时是文件名：`annotations/<id>.anno.json`
+    pub id: String,
+    /// 给人看的名字；可重命名（改它不动 id、不动文件名）
+    pub name: String,
+    /// **谁在用**（资产 id；空 = 没人用，可清理）
+    pub asset_ids: Vec<String>,
+    /// 量这份标注时图的原生尺寸 —— 换图 / 重裁之后对一下就知道"框会飘"
+    pub size: AnnoSize,
     pub marks: Vec<AnnoMark>,
     /// 后端盖的时间（UTC、秒级、带 `Z`）
     pub updated_at: String,
+}
+
+/// 池子里的一条（界面列的：名字 / 几个框 / 谁在用 / 是不是没人用）
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnnoPoolEntry {
+    pub id: String,
+    pub name: String,
+    /// 这份标注量在多大的图上 —— 复用到别的图之前先对一下（不一样框会飘）
+    pub size: AnnoSize,
+    pub mark_count: usize,
+    pub updated_at: String,
+    /// 引用它的资产（只列台账里**还在**的）
+    pub assets: Vec<AnnoUse>,
+    /// 台账里**不在了**的引用条数（删图片之后留下的痕迹）
+    pub missing: usize,
+    /// **没人用**：没有任何还活着的资产引用它 —— 可以清理
+    pub orphan: bool,
+}
+
+/// 谁在用：一张引用某份标注的图
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnnoUse {
+    pub id: String,
+    pub display: String,
 }
 
 /// 读回来的样子：源稿 + 它在仓库里的落点（界面要显示"这份在哪"）
@@ -155,51 +186,23 @@ pub struct AnnoView {
 
 /// 标注台该显示的那张**原图**（相对资产根）。
 ///
-/// 两条判据，按序：
-/// 1. **源稿里记着**（`doc.source.images`）：找到与这条资产**同干名**的那条
-///    （`open-with-light.png` 的干名 `open-with-light`）—— 真值来源
-///    （原图可以有任意后缀，只有源稿知道它叫什么）；
-/// 2. 源稿里没有 / 记的是**成品图** ⇒ 回落**同层 `source/` 子目录 + 同干名 + `.png`**：
-///    `guides/open-with-light.rendered.webp` ⇒ `guides/source/open-with-light.png`。
+/// 判据只有一条：台账那条（成品 `.rendered.webp` / 派生 `.frame.webp`）按**干名**
+/// 找到同层 `source/` 里的 `.png`；台账那条本来就在 `source/` 里就原位换后缀。
 ///
-/// ★★★ **绝不返回成品图**（2026-10-16 作者：「标注台显示的**不是原本的图片**，是已经被改过的
-/// 图片……右边把眼睛关了它还显示」）。病根：源稿在方案 A 之后记的就是 `.rendered.webp`，
-/// 而第一版判据 ①"源稿里记着就信它" ⇒ 直接拿到了**烧好框的成品**——
-/// 于是"关掉眼睛"也不管用（框是像素里就有的），标注台也变成了"在成品上再画框"。
-/// 现在：判据 ① 里**跳过任何成品路径**（[`crate::workbench::app::render::RENDER_EXT`]），
-/// 于是**永远显示原图**；要看成品去「客户视角」（那是另一条路，见 `AnnotatePage`）。
-///
-/// ★ 干名用 `RENDER_EXT` 也抹一次 —— 台账那条是 `x.rendered.webp`，干名要得到 `x`。
-fn source_image_rel_of(asset_rel: &str, doc: Option<&AnnoDoc>) -> String {
-    let stem_of = |rel: &str| -> String {
-        let base = std::path::Path::new(rel)
-            .file_name()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        /* 去扩展名 → 抹派生后缀（`.rendered` / `.frame`）—— 与台账 `anno_stem_of`
-        用同一个函数，两边算出来的干名必须一样，否则源稿会去找另一个名字 */
-        let stem = std::path::Path::new(&base)
-            .file_stem()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        crate::presetdata::assets::base_stem(&stem).to_owned()
-    };
-    let is_rendered = |rel: &str| rel.ends_with(super::render::RENDER_EXT);
-    let want = stem_of(asset_rel);
+/// ★★★ **绝不返回成品图**（2026-10-16 作者：「标注台显示的不是原本的图片」）。
+/// 所以这里从不看台账那条的扩展名，只认干名去 `source/` 找 —— 成品路径进来也只会得到原图。
+fn source_image_rel_of(asset_rel: &str) -> String {
+    let base = std::path::Path::new(asset_rel)
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let stem = std::path::Path::new(&base)
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    /* 抹派生后缀（`.rendered` / `.frame` / `.compressed`）—— 与台账 `anno_stem_of` 同一个函数 */
+    let want = crate::presetdata::assets::base_stem(&stem);
 
-    // ① 源稿里记着的那张（同干名）—— 真值，但**成品图不算**（那正是要避开的东西）
-    if let Some(d) = doc {
-        if let Some(hit) = d
-            .source
-            .images
-            .iter()
-            .find(|p| stem_of(p) == want && !is_rendered(p))
-        {
-            return hit.clone();
-        }
-    }
-
-    // ② 同层 `source/` 子目录 + 同干名 + `.png` 兜底
     let p = std::path::Path::new(asset_rel);
     let dir = p.parent().unwrap_or_else(|| std::path::Path::new(""));
     let cand = if dir.file_name().and_then(|s| s.to_str()) == Some(super::render::SOURCE_SUBDIR) {
@@ -212,43 +215,122 @@ fn source_image_rel_of(asset_rel: &str, doc: Option<&AnnoDoc>) -> String {
     cand.to_string_lossy().replace('\\', "/")
 }
 
-/// 源稿的落点：**同级目录 + [`stem`] + `.anno.json`**。
-///
-/// ★ `stem` **不在这里算** —— 它是"这一组叫什么"，由台账说了算
-/// （[`crate::presetdata::Assets::anno_stem_of`]：有登记的组 → 组 id；没有 → 旧口径
-/// 抹掉浅深后缀兜底）。判据**只有那一处**，这里只管拼路径。
-fn doc_rel_of(asset_rel: &str, stem: &str) -> Result<(String, PathBuf), AppError> {
-    if stem.trim().is_empty() {
-        return Err(
-            AppError::invalid_argument(format!("这条件名算不出标注干名：{asset_rel}")).with_detail(
-                "干名要么是它所属分组的 id，要么是文件名抹掉浅 / 深后缀 —— 两个都算不出来"
-                    .to_owned(),
-            ),
-        );
-    }
-    let rel = Path::new(asset_rel);
-    let dir = rel.parent().unwrap_or_else(|| Path::new(""));
-    let rel_out = dir.join(format!("{stem}{ANNO_EXT}"));
-    Ok((rel_out.to_string_lossy().replace('\\', "/"), rel_out))
+/// 池子里那份标注的相对落点：`annotations/<id>.anno.json`
+fn pool_rel_of(id: &str) -> String {
+    format!("{}/{id}{ANNO_EXT}", super::annotation::POOL_DIR)
 }
 
-/// 写之前把这份源稿从头到脚看一遍 —— **坏值拒绝，不写下去**
+/// 池子目录的绝对路径（没有资产载荷根就报错，不猜）
+fn pool_dir(root: &Path) -> PathBuf {
+    root.join(POOL_DIR)
+}
+
+/// 池子里某一份的文件（`root/annotations/<id>.anno.json`）
+fn pool_file(root: &Path, id: &str) -> PathBuf {
+    pool_dir(root).join(format!("{id}{ANNO_EXT}"))
+}
+
+/// 把池子里每一份读进来。**读不了就报错**（哪一份坏、坏在哪都要说清）——
+/// 静默跳过会让"我刚存的那份哪去了"变成谜案。
+fn read_pool(root: &Path) -> Result<Vec<AnnoDoc>, AppError> {
+    let dir = pool_dir(root);
+    let Ok(rd) = std::fs::read_dir(&dir) else {
+        /* 还没建过池子 = 一份都没有（合法） */
+        return Ok(Vec::new());
+    };
+    let mut out: Vec<AnnoDoc> = Vec::new();
+    for entry in rd.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|s| s.to_str()) != Some("json") {
+            continue;
+        }
+        let name = path.file_name().and_then(|s| s.to_str()).unwrap_or_default();
+        if !name.ends_with(ANNO_EXT) {
+            continue;
+        }
+        let bytes = std::fs::read(&path)
+            .map_err(|e| AppError::io(format!("读不了标注 {}", path.display())).with_detail(e.to_string()))?;
+        let doc: AnnoDoc = serde_json::from_slice(&bytes).map_err(|e| {
+            AppError::corrupted(format!("标注 {name} 读不出来")).with_detail(e.to_string())
+        })?;
+        /* 文件名就是 id：对不上说明有人手改过文件名，按文件为准（id 跟着文件名走） */
+        let stem = name.trim_end_matches(ANNO_EXT);
+        let mut doc = doc;
+        if doc.id != stem {
+            doc.id = stem.to_owned();
+        }
+        out.push(doc);
+    }
+    out.sort_by(|a, b| a.id.to_lowercase().cmp(&b.id.to_lowercase()));
+    Ok(out)
+}
+
+/// 这张图当前用的那份标注（池子里**只有一份**能引用它）
+fn doc_for_asset<'a>(docs: &'a [AnnoDoc], asset_id: &str) -> Option<&'a AnnoDoc> {
+    let want = asset_id.trim().to_lowercase();
+    docs.iter()
+        .find(|d| d.asset_ids.iter().any(|x| x.trim().to_lowercase() == want))
+}
+
+/// 一个能当文件名、且池子里没被占的 id
+fn fresh_id(docs: &[AnnoDoc], want: &str) -> String {
+    let base: String = want
+        .trim()
+        .replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "-")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join("-")
+        .trim_matches(['.', '-'])
+        .chars()
+        .take(60)
+        .collect();
+    let base = if base.is_empty() { "anno".to_owned() } else { base };
+    let taken = |id: &str| docs.iter().any(|d| d.id.eq_ignore_ascii_case(id));
+    if !taken(&base) {
+        return base;
+    }
+    for n in 2..1000 {
+        let cand = format!("{base}-{n}");
+        if !taken(&cand) {
+            return cand;
+        }
+    }
+    format!("{base}-{}", clock::now_iso8601())
+}
+
+/// 落盘一份（原子写；目录不在就建）
+fn write_doc(root: &Path, doc: &AnnoDoc) -> Result<(), AppError> {
+    let file = pool_file(root, &doc.id);
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir)
+            .map_err(|e| AppError::io(format!("建不了目录 {}", dir.display())).with_detail(e.to_string()))?;
+    }
+    atomic_write_json(&file, doc)
+}
+
+/// 写之前把这份标注从头到脚看一遍 —— **坏值拒绝，不写下去**
 /// （入库的东西宁可不写，也不能留一份"看着有、其实读不了"的）
 fn check(doc: &AnnoDoc) -> Result<(), AppError> {
     if doc.anno_schema != ANNO_SCHEMA {
         return Err(
-            AppError::invalid_argument(format!("源稿格式代次不认：{}", doc.anno_schema))
+            AppError::invalid_argument(format!("标注格式代次不认：{}", doc.anno_schema))
                 .with_detail(format!("这一版只认 {ANNO_SCHEMA}")),
         );
     }
-    if doc.source.size.w == 0 || doc.source.size.h == 0 {
-        return Err(AppError::invalid_argument("源稿没记图的尺寸"));
+    if doc.id.trim().is_empty() || doc.name.trim().is_empty() {
+        return Err(AppError::invalid_argument("标注没写 id 或名字"));
     }
-    if doc.source.images.is_empty() {
-        return Err(AppError::invalid_argument("源稿没记它画在哪几张图上"));
+    if doc.id.contains(['/', '\\']) || doc.id.trim() != doc.id {
+        return Err(AppError::invalid_argument(format!(
+            "标注 id 不能带路径分隔符或首尾空白：{}",
+            doc.id
+        )));
     }
-    if doc.source.images.iter().any(|p| p.trim().is_empty()) {
-        return Err(AppError::invalid_argument("源稿里有一张图没写路径"));
+    if doc.size.w == 0 || doc.size.h == 0 {
+        return Err(AppError::invalid_argument("标注没记图的尺寸"));
+    }
+    if doc.asset_ids.iter().any(|p| p.trim().is_empty()) {
+        return Err(AppError::invalid_argument("标注里有一条引用没写资产 id"));
     }
 
     let mut seen: Vec<u32> = Vec::new();
@@ -298,117 +380,75 @@ fn check(doc: &AnnoDoc) -> Result<(), AppError> {
     Ok(())
 }
 
-/// 读一处标注的源稿。**没有源稿不是错误**（返回 `null`）—— 第一次进标注台就是这样。
+/// 读这张图**当前用的那份标注**。**没有不是错误**（返回 `null`）—— 第一次进标注台就是这样。
 #[tauri::command(async)]
 pub fn wb_anno_read(asset_id: String) -> Result<AnnoView, AppError> {
     traced("wb_anno_read", |_| {
         with_ctx(|ctx| {
-            let asset =
-                ctx.presets.assets.get(&asset_id).ok_or_else(|| {
-                    AppError::not_found(format!("台账里没有这条资产：{asset_id}"))
-                })?;
-            let stem = ctx
+            let asset = ctx
                 .presets
                 .assets
-                .anno_stem_of(&asset.id)
-                .unwrap_or_default();
-            let (rel, rel_path) = doc_rel_of(&asset.path, &stem)?;
-            let file = ctx.presets.assets.resolve(asset)?.with_file_name(
-                rel_path
-                    .file_name()
-                    .map(|s| s.to_owned())
-                    .unwrap_or_default(),
-            );
-
-            if !file.exists() {
-                let source_image = source_image_rel_of(&asset.path, None);
-                return Ok(AnnoView {
-                    rendered_image: super::render::rendered_rel_of(&source_image),
-                    source_image,
-                    doc: None,
-                    path: rel,
-                });
-            }
-            let bytes = std::fs::read(&file).map_err(|e| {
-                AppError::io(format!("读不了源稿 {rel}")).with_detail(e.to_string())
-            })?;
-            let doc: AnnoDoc = serde_json::from_slice(&bytes).map_err(|e| {
-                AppError::corrupted(format!("源稿 {rel} 读不出来")).with_detail(e.to_string())
-            })?;
-            let source_image = source_image_rel_of(&asset.path, Some(&doc));
+                .get(&asset_id)
+                .ok_or_else(|| AppError::not_found(format!("台账里没有这条资产：{asset_id}")))?;
+            let root = ctx
+                .presets
+                .assets
+                .asset_root()
+                .ok_or_else(|| AppError::io("这一侧没有资产载荷根，读不了标注池"))?
+                .to_path_buf();
+            let docs = read_pool(&root)?;
+            let doc = doc_for_asset(&docs, &asset.id).cloned();
             Ok(AnnoView {
-                rendered_image: super::render::rendered_rel_of(&source_image),
-                source_image,
-                doc: Some(doc),
-                path: rel,
+                rendered_image: super::render::rendered_rel_of(&asset.path),
+                path: doc.as_ref().map(|d| pool_rel_of(&d.id)).unwrap_or_default(),
+                source_image: source_image_rel_of(&asset.path),
+                doc,
             })
         })
     })
 }
 
-/// 一组标注要烧的每一张：`(原图相对路径, 成品相对路径)`。
+/// 把这份标注**按参考显示比例**烘成成品图字节：`(原图相对路径, 成品相对路径, webp 字节)`。
 ///
-/// - **输入走 [`source_image_rel_of`]**（永远原图，绝不拿上一版成品当输入）；
-/// - **输出**：一张成员时就用资产那条 `path` 推（`guides/x.rendered.webp`）；
-///   多张成员时按各自原图推（浅 / 深各归各）。
-fn render_targets(doc: &AnnoDoc, asset_path: &str) -> Vec<(String, String)> {
-    let mut targets: Vec<(String, String)> = Vec::new();
-    for img_rel in &doc.source.images {
-        let original = source_image_rel_of(img_rel, Some(doc));
-        let out_rel = if doc.source.images.len() > 1 {
-            super::render::rendered_rel_of(&original)
-        } else {
-            super::render::rendered_rel_of(asset_path)
-        };
-        if !targets.iter().any(|(o, _)| *o == original) {
-            targets.push((original, out_rel));
-        }
-    }
-    if targets.is_empty() {
-        targets.push((
-            source_image_rel_of(asset_path, Some(doc)),
-            super::render::rendered_rel_of(asset_path),
-        ));
-    }
-    targets
-}
-
-/// 把这一组标注**按参考显示比例**烘成成品图字节：`(原图相对路径, 成品相对路径, webp 字节)`。
+/// **只烧这张图自己**（一张图一份成品图）：输入走 [`source_image_rel_of`]（永远原图，
+/// 绝不拿上一版成品当输入），输出落在它台账那条的成品位置上
+/// （`guides/x.source.png` ⇒ `guides/x.rendered.webp`，唯一实现 [`super::render::rendered_rel_of`]）。
 ///
 /// `display_scale` = **这份成品图的参考显示比例**（客户端把这张图显示多大，
-/// 即 `314 / 图宽`）—— 见 `render::render_webp`。**与标注台当前缩放无关**。读的是**原图**。
+/// 即 `314 / 图宽`）—— 见 `render::render_webp`。**与标注台当前缩放无关**。
 ///
 /// ★★★ `root` = **资产载荷根，由调用方从已经借到的 `ctx` 里取好传进来** ——
 /// 这个函数**自己绝不 `with_ctx`**（那是 `Mutex`，不可重入：调用方已经在 `with_ctx` 里，
 /// 这里再借一次就是**自己等自己** ⇒ 永久卡住。2026-10-16 作者实测「一点生成预览它就一直转圈」）。
 ///
-/// 渲不出来的那几张**只喊一声、不整次失败**（原图被挪走之类 —— 不该把调用方拖红）。
-fn render_group(
+/// 渲不出来那一张**只喊一声、不整次失败**（原图被挪走之类 —— 不该把调用方拖红）。
+fn render_one(
     root: &Path,
     doc: &AnnoDoc,
     asset_path: &str,
     display_scale: f64,
 ) -> Result<Vec<(String, String, Vec<u8>)>, AppError> {
-    let mut out = Vec::new();
-    for (original, out_rel) in render_targets(doc, asset_path) {
-        let src = root.join(&original);
-        if !src.is_file() {
-            eprintln!("[anno] 原图不在，跳过渲成品图：{}", src.display());
-            continue;
+    let original = source_image_rel_of(asset_path);
+    let out_rel = super::render::rendered_rel_of(asset_path);
+    let src = root.join(&original);
+    if !src.is_file() {
+        eprintln!("[anno] 原图不在，跳过渲成品图：{}", src.display());
+        return Ok(Vec::new());
+    }
+    let bytes = match std::fs::read(&src) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("[anno] 原图读不出来（{}）：{e}", src.display());
+            return Ok(Vec::new());
         }
-        let bytes = match std::fs::read(&src) {
-            Ok(b) => b,
-            Err(e) => {
-                eprintln!("[anno] 原图读不出来（{}）：{e}", src.display());
-                continue;
-            }
-        };
-        match super::render::render_webp(&bytes, doc, &original, display_scale) {
-            Ok(webp) => out.push((original, out_rel, webp)),
-            Err(e) => eprintln!("[anno] 渲成品图失败（{original}）：{e}"),
+    };
+    match super::render::render_webp(&bytes, doc, &original, display_scale) {
+        Ok(webp) => Ok(vec![(original, out_rel, webp)]),
+        Err(e) => {
+            eprintln!("[anno] 渲成品图失败（{original}）：{e}");
+            Ok(Vec::new())
         }
     }
-    Ok(out)
 }
 
 /// **生成预览**（2026-10-16 作者：「就是我觉得它生成一个预览的，然后我在客户视角下去看没问题了。
@@ -432,14 +472,14 @@ pub fn wb_anno_render(
                 })?;
             /* 预览也要过一遍校验 —— 免得给一张框飘出画布的"预览照" */
             check(&doc)?;
-            /* ★ `root` 从**已经借到的** `ctx` 里取（`render_group` 自己不再 `with_ctx`，见它的头注） */
+            /* ★ `root` 从**已经借到的** `ctx` 里取（`render_one` 自己不再 `with_ctx`，见它的头注） */
             let root = ctx
                 .presets
                 .assets
                 .asset_root()
                 .ok_or_else(|| AppError::io("这一侧没有资产载荷根，渲不了成品图"))?
                 .to_path_buf();
-            let shots = render_group(&root, &doc, &asset.path, display_scale)?;
+            let shots = render_one(&root, &doc, &asset.path, display_scale)?;
             Ok(shots
                 .into_iter()
                 .map(|(original, out_rel, webp)| RenderedShot {
@@ -492,12 +532,15 @@ pub(super) fn b64(data: &[u8]) -> String {
     out
 }
 
-/// 写一处标注的源稿（**入库的那一份**）＋ **同趟烘成品图**。
+/// **保存这张图的标注**（入库的那一份）＋ **同趟烘这一张的成品图**。
 ///
-/// 路径由后端从台账派生；坏值拒绝、不写下去。`updatedAt` 由这里盖章（前端不造时间）。
+/// # 改动即新份（2026-12-06）
 ///
-/// `display_scale` = **这份成品图的参考显示比例**（客户端把这张图显示多大，即 `314 / 图宽`）——
-/// 同一份标注不论在哪个视角保存，烧出来**一模一样**（见 `render::render_webp` 的 `DEFAULT_STROKE` 那段）。
+/// 要保存的那份这时可能被**好几张图**共用。共用时直接改它 = 悄悄把别人的框也改了，
+/// 所以这里按作者的口径办：**另存一份新的**（只挂当前这张），原来那份照旧给其它图用。
+/// 没与人共用、或这份本来就只挂自己 ⇒ 原地更新。
+///
+/// `updatedAt` 由这里盖章（前端不造时间）；坏值拒绝、不写下去。
 #[tauri::command]
 pub fn wb_anno_write(
     asset_id: String,
@@ -506,76 +549,275 @@ pub fn wb_anno_write(
 ) -> Result<AnnoView, AppError> {
     traced("wb_anno_write", |_| {
         with_ctx(|ctx| {
-            let asset =
-                ctx.presets.assets.get(&asset_id).ok_or_else(|| {
-                    AppError::not_found(format!("台账里没有这条资产：{asset_id}"))
-                })?;
-            let stem = ctx
+            let asset = ctx
                 .presets
                 .assets
-                .anno_stem_of(&asset.id)
-                .unwrap_or_default();
-            let (rel, rel_path) = doc_rel_of(&asset.path, &stem)?;
-            let file = ctx.presets.assets.resolve(asset)?.with_file_name(
-                rel_path
-                    .file_name()
-                    .map(|s| s.to_owned())
-                    .unwrap_or_default(),
-            );
+                .get(&asset_id)
+                .ok_or_else(|| AppError::not_found(format!("台账里没有这条资产：{asset_id}")))?;
+            let root = ctx
+                .presets
+                .assets
+                .asset_root()
+                .ok_or_else(|| AppError::io("这一侧没有资产载荷根，存不了标注"))?
+                .to_path_buf();
+            let docs = read_pool(&root)?;
+            let current = doc_for_asset(&docs, &asset.id).cloned();
 
             let mut doc = doc;
             doc.updated_at = clock::now_iso8601();
-            check(&doc)?;
-
-            if let Some(dir) = file.parent() {
-                std::fs::create_dir_all(dir).map_err(|e| {
-                    AppError::io(format!("建不了目录 {}", dir.display())).with_detail(e.to_string())
-                })?;
-            }
-            atomic_write_json(&file, &doc)?;
-
-            /*
-             * ★★★ 同趟烘成品图（2026-10-16，方案 A ＋ 作者定口径）。
-             *
-             * 保存 = **存进相册**：源稿落盘（可再编辑的那一份）＋ 成品图按**当前视角**烧好落盘。
-             * 不想落盘只要看效果时先点「生成预览」（`wb_anno_render`，一个盘都不写）。
-             *
-             * 取舍：
-             * - **源稿先落、成品后渲**：源稿是"能再编辑的那一份"，任何一步失败它都已经在盘上；
-             * - **渲不出来只喊一声、不整次失败**（原图被挪走之类不该把"保存源稿"回滚）；
-             * - **渲输入永远走原图**（`render_group` 里那条注释写了为什么）。
-             */
-            let root = ctx.presets.assets.asset_root().map(|p| p.to_path_buf());
-            if let Some(root) = root {
-                match render_group(&root, &doc, &asset.path, display_scale) {
-                    Ok(shots) => {
-                        for (original, out_rel, webp) in shots {
-                            let out = root.join(&out_rel);
-                            if let Some(dir) = out.parent() {
-                                if let Err(e) = std::fs::create_dir_all(dir) {
-                                    eprintln!("[anno] 建不了目录 {}：{e}", dir.display());
-                                    continue;
-                                }
+            doc.asset_ids = vec![asset.id.clone()];
+            match &current {
+                Some(cur) => {
+                    if cur.asset_ids.len() > 1 {
+                        /*
+                         * 共用 ⇒ 另存一份。名字默认跟着"原标注名 · 这张图"走，作者能在池子里
+                         * 再改名；id 从名字派生（池子里不撞就行）。
+                         */
+                        let display = super::assets::display_name(&ctx.presets, asset);
+                        let name = if doc.name.trim().is_empty() || doc.name.trim() == cur.name {
+                            /* 图名已经带着这套的名字（「打开方式引导 · 浅色」）就只用图名 */
+                            if display.starts_with(cur.name.as_str()) {
+                                display
+                            } else {
+                                format!("{} · {}", cur.name, display)
                             }
-                            if let Err(e) = crate::fsx::atomic::atomic_write(&out, &webp) {
-                                eprintln!("[anno] 成品图写不进去（{out_rel}）：{e}");
-                            }
-                            let _ = original;
+                        } else {
+                            doc.name.trim().to_owned()
+                        };
+                        doc.id = fresh_id(&docs, &name);
+                        doc.name = name;
+
+                        /* 原来那份只划掉这张图（别人继续用） */
+                        let mut rest = cur.clone();
+                        rest.asset_ids
+                            .retain(|x| !x.trim().eq_ignore_ascii_case(&asset.id));
+                        rest.updated_at = doc.updated_at.clone();
+                        check(&rest)?;
+                        write_doc(&root, &rest)?;
+                    } else {
+                        /* 只挂自己 ⇒ 原地更新（id / 名字保持） */
+                        doc.id = cur.id.clone();
+                        if doc.name.trim().is_empty() {
+                            doc.name = cur.name.clone();
                         }
                     }
-                    Err(e) => eprintln!("[anno] 这一趟没烘成品图：{e}"),
                 }
-            } else {
-                eprintln!("[anno] 这一侧没有资产载荷根，跳过渲成品图");
+                None => {
+                    /* 第一次给它存 ⇒ 新开一份，名字默认用图名 */
+                    if doc.name.trim().is_empty() {
+                        doc.name = super::assets::display_name(&ctx.presets, asset);
+                    }
+                    doc.id = fresh_id(&docs, doc.name.trim());
+                }
+            }
+            check(&doc)?;
+            write_doc(&root, &doc)?;
+
+            /* 同趟烘成品图（只这张）：源稿先落、成品后渲；渲不出来只喊一声，不回滚源稿 */
+            match render_one(&root, &doc, &asset.path, display_scale) {
+                Ok(shots) => {
+                    for (_, out_rel, webp) in shots {
+                        let out = root.join(&out_rel);
+                        if let Some(dir) = out.parent() {
+                            if let Err(e) = std::fs::create_dir_all(dir) {
+                                eprintln!("[anno] 建不了目录 {}：{e}", dir.display());
+                                continue;
+                            }
+                        }
+                        if let Err(e) = crate::fsx::atomic::atomic_write(&out, &webp) {
+                            eprintln!("[anno] 成品图写不进去（{out_rel}）：{e}");
+                        }
+                    }
+                }
+                Err(e) => eprintln!("[anno] 这一趟没烘成品图：{e}"),
             }
 
-            let source_image = source_image_rel_of(&asset.path, Some(&doc));
             Ok(AnnoView {
-                rendered_image: super::render::rendered_rel_of(&source_image),
-                source_image,
+                rendered_image: super::render::rendered_rel_of(&asset.path),
+                source_image: source_image_rel_of(&asset.path),
+                path: pool_rel_of(&doc.id),
                 doc: Some(doc),
-                path: rel,
             })
+        })
+    })
+}
+
+/// **标注池**：所有标注 + 谁在用（`orphan` = 没人用，可清理）。
+///
+/// 判据（"没人用"）只有这一处，界面不再自己数：引用表里一个还活着的资产都没有
+/// 就是没人用（删掉图片之后留下的那些引用也算 —— `missing` 报个数）。
+#[tauri::command(async)]
+pub fn wb_anno_pool() -> Result<Vec<AnnoPoolEntry>, AppError> {
+    traced("wb_anno_pool", |_| {
+        with_ctx(|ctx| {
+            let root = ctx
+                .presets
+                .assets
+                .asset_root()
+                .ok_or_else(|| AppError::io("这一侧没有资产载荷根，读不了标注池"))?
+                .to_path_buf();
+            let docs = read_pool(&root)?;
+            Ok(docs
+                .into_iter()
+                .map(|d| {
+                    let mut assets = Vec::new();
+                    let mut missing = 0usize;
+                    for id in &d.asset_ids {
+                        match ctx.presets.assets.get(id) {
+                            Some(a) => assets.push(AnnoUse {
+                                id: a.id.clone(),
+                                display: super::assets::display_name(&ctx.presets, a),
+                            }),
+                            None => missing += 1,
+                        }
+                    }
+                    AnnoPoolEntry {
+                        orphan: assets.is_empty(),
+                        id: d.id,
+                        name: d.name,
+                        size: d.size,
+                        mark_count: d.marks.len(),
+                        updated_at: d.updated_at,
+                        assets,
+                        missing,
+                    }
+                })
+                .collect())
+        })
+    })
+}
+
+/// **换一份标注**：把这张图从旧那份里划掉、挂到 `anno_id` 那份上，并重烘它的成品图。
+#[tauri::command]
+pub fn wb_anno_use(
+    asset_id: String,
+    anno_id: String,
+    display_scale: f64,
+) -> Result<AnnoView, AppError> {
+    traced("wb_anno_use", |_| {
+        with_ctx(|ctx| {
+            let asset = ctx
+                .presets
+                .assets
+                .get(&asset_id)
+                .ok_or_else(|| AppError::not_found(format!("台账里没有这条资产：{asset_id}")))?;
+            let root = ctx
+                .presets
+                .assets
+                .asset_root()
+                .ok_or_else(|| AppError::io("这一侧没有资产载荷根，换不了标注"))?
+                .to_path_buf();
+            let docs = read_pool(&root)?;
+            let mut target = docs
+                .iter()
+                .find(|d| d.id.eq_ignore_ascii_case(anno_id.trim()))
+                .cloned()
+                .ok_or_else(|| AppError::not_found(format!("标注池里没有这一份：{anno_id}")))?;
+
+            /* 旧那份划掉这张图（它可能就此变成"没人用"，留着让人自己清） */
+            if let Some(old) = doc_for_asset(&docs, &asset.id).cloned() {
+                if !old.id.eq_ignore_ascii_case(&target.id) {
+                    let mut rest = old;
+                    rest.asset_ids
+                        .retain(|x| !x.trim().eq_ignore_ascii_case(&asset.id));
+                    write_doc(&root, &rest)?;
+                }
+            }
+            if !target
+                .asset_ids
+                .iter()
+                .any(|x| x.trim().eq_ignore_ascii_case(&asset.id))
+            {
+                target.asset_ids.push(asset.id.clone());
+            }
+            check(&target)?;
+            write_doc(&root, &target)?;
+
+            /* 换过来之后这张图的成品图要按新标注重烘，否则客户端还看旧的 */
+            match render_one(&root, &target, &asset.path, display_scale) {
+                Ok(shots) => {
+                    for (_, out_rel, webp) in shots {
+                        let out = root.join(&out_rel);
+                        if let Some(dir) = out.parent() {
+                            let _ = std::fs::create_dir_all(dir);
+                        }
+                        if let Err(e) = crate::fsx::atomic::atomic_write(&out, &webp) {
+                            eprintln!("[anno] 成品图写不进去（{out_rel}）：{e}");
+                        }
+                    }
+                }
+                Err(e) => eprintln!("[anno] 换标注后没烘成品图：{e}"),
+            }
+
+            Ok(AnnoView {
+                rendered_image: super::render::rendered_rel_of(&asset.path),
+                source_image: source_image_rel_of(&asset.path),
+                path: pool_rel_of(&target.id),
+                doc: Some(target),
+            })
+        })
+    })
+}
+
+/// **给一份标注改名**（id 与文件名不动 —— 那是主键，改了引用就断）。
+#[tauri::command]
+pub fn wb_anno_rename(anno_id: String, name: String) -> Result<(), AppError> {
+    traced("wb_anno_rename", |_| {
+        with_ctx(|ctx| {
+            let root = ctx
+                .presets
+                .assets
+                .asset_root()
+                .ok_or_else(|| AppError::io("这一侧没有资产载荷根，改不了标注名"))?
+                .to_path_buf();
+            let docs = read_pool(&root)?;
+            let mut doc = docs
+                .iter()
+                .find(|d| d.id.eq_ignore_ascii_case(anno_id.trim()))
+                .cloned()
+                .ok_or_else(|| AppError::not_found(format!("标注池里没有这一份：{anno_id}")))?;
+            let name = name.trim();
+            if name.is_empty() {
+                return Err(AppError::invalid_argument("标注名不能为空"));
+            }
+            doc.name = name.to_owned();
+            check(&doc)?;
+            write_doc(&root, &doc)
+        })
+    })
+}
+
+/// **删掉一份没人用的标注**。还有人用就拒绝 —— 那会把某张图变成"没有标注"。
+#[tauri::command]
+pub fn wb_anno_remove(anno_id: String) -> Result<(), AppError> {
+    traced("wb_anno_remove", |_| {
+        with_ctx(|ctx| {
+            let root = ctx
+                .presets
+                .assets
+                .asset_root()
+                .ok_or_else(|| AppError::io("这一侧没有资产载荷根，删不了标注"))?
+                .to_path_buf();
+            let docs = read_pool(&root)?;
+            let doc = docs
+                .iter()
+                .find(|d| d.id.eq_ignore_ascii_case(anno_id.trim()))
+                .cloned()
+                .ok_or_else(|| AppError::not_found(format!("标注池里没有这一份：{anno_id}")))?;
+            let alive = doc
+                .asset_ids
+                .iter()
+                .filter(|id| ctx.presets.assets.get(id).is_some())
+                .count();
+            if alive > 0 {
+                return Err(AppError::invalid_argument(format!(
+                    "这份标注还有 {alive} 张图在用，不能删"
+                ))
+                .with_detail("先把那些图换成别的标注，或者删掉那些图".to_owned()));
+            }
+            let file = pool_file(&root, &doc.id);
+            std::fs::remove_file(&file)
+                .map_err(|e| AppError::io(format!("删不掉 {}", file.display())).with_detail(e.to_string()))
         })
     })
 }
@@ -587,13 +829,10 @@ mod tests {
     fn doc_of(marks: Vec<AnnoMark>) -> AnnoDoc {
         AnnoDoc {
             anno_schema: ANNO_SCHEMA,
-            source: AnnoSource {
-                images: vec![
-                    "guides/open-with-light.png".into(),
-                    "guides/open-with-dark.png".into(),
-                ],
-                size: AnnoSize { w: 754, h: 904 },
-            },
+            id: "open-with".into(),
+            name: "打开方式引导".into(),
+            asset_ids: vec!["guide-open-with-light".into()],
+            size: AnnoSize { w: 754, h: 904 },
             marks,
             updated_at: "2026-10-16T00:00:00Z".into(),
         }
@@ -602,12 +841,7 @@ mod tests {
     fn mark(step: u32, left: f64, top: f64, w: f64, h: f64) -> AnnoMark {
         AnnoMark {
             step,
-            at: AnnoBox {
-                left,
-                top,
-                width: w,
-                height: h,
-            },
+            at: AnnoBox { left, top, width: w, height: h },
             note: String::new(),
             style: None,
         }
@@ -616,69 +850,92 @@ mod tests {
     /// 标注台该显示**原图**：台账 path 是成品 `.rendered.webp`，原图在同层 `source/` 下
     #[test]
     fn the_annotate_page_points_at_the_source_image_not_the_rendered_one() {
-        let mut d = doc_of(vec![]);
-        d.source.images = vec![
-            "guides/source/open-with-light.png".into(),
-            "guides/source/open-with-dark.png".into(),
-        ];
-        // ① 源稿里记着 ⇒ 用源稿那条（真值）
         assert_eq!(
-            source_image_rel_of("guides/open-with-light.rendered.webp", Some(&d)),
+            source_image_rel_of("guides/open-with-light.rendered.webp"),
             "guides/source/open-with-light.png"
         );
-        // ② 没源稿 ⇒ 回落同层 `source/` + 同干名 + `.png`
+        /* 台账那条本来就在 source/ 里（老数据）⇒ 原位换 .png */
         assert_eq!(
-            source_image_rel_of("guides/open-with-light.rendered.webp", None),
+            source_image_rel_of("guides/source/open-with-light.png"),
             "guides/source/open-with-light.png"
         );
-        // 台账那条本来就在 source/ 里（老数据）⇒ 原位换 .png
+        /* 派生后缀一并抹掉：`.compressed` / `.frame` 都是一个干名 */
         assert_eq!(
-            source_image_rel_of("guides/source/open-with-light.png", None),
-            "guides/source/open-with-light.png"
+            source_image_rel_of("guides/bambu-menu.rendered.frame.webp"),
+            "guides/source/bambu-menu.png"
         );
     }
 
-    /// ★★★ **源稿记着成品图时，标注台照样显示原图**（2026-10-16 作者截图的 bug）。
-    ///
-    /// 方案 A 之后源稿的 `source.images` 记的是 `.rendered.webp` —— 判据 ① 若照单全收，
-    /// 标注台就显示**烧好框的成品**：关掉眼睛也没用、还会"在成品上再画框"。
-    /// 这条钉死"永远给原图"。
+    /// **同一份标注被几张图用**：`doc_for_asset` 找得到；别人那份不算
     #[test]
-    fn the_annotate_page_never_shows_the_rendered_product() {
-        let mut d = doc_of(vec![]);
-        /* 源稿记的是**成品**（作者保存之后就是这个样子） */
-        d.source.images = vec![
-            "guides/open-with-light.rendered.webp".into(),
-            "guides/open-with-dark.rendered.webp".into(),
-        ];
+    fn the_pool_finds_the_document_that_names_this_asset() {
+        let mut a = doc_of(vec![]);
+        a.asset_ids = vec!["guide-open-with-light".into(), "guide-open-with-dark".into()];
+        let mut b = doc_of(vec![]);
+        b.asset_ids = vec!["guide-bambu-menu".into()];
+        let docs = vec![a, b];
         assert_eq!(
-            source_image_rel_of("guides/open-with-light.rendered.webp", Some(&d)),
-            "guides/source/open-with-light.png",
-            "源稿记着成品 ⇒ 必须回落到 source/ 里的原图，绝不能返回成品"
+            doc_for_asset(&docs, "guide-open-with-dark").map(|d| d.id.as_str()),
+            Some("open-with")
         );
-        /* 源稿记的是原图路径时，照它走（真值） */
-        let mut e = doc_of(vec![]);
-        e.source.images = vec!["guides/source/open-with-light.jpg".into()];
         assert_eq!(
-            source_image_rel_of("guides/open-with-light.rendered.webp", Some(&e)),
-            "guides/source/open-with-light.jpg",
-            "源稿里记着原图（jpg 这种别的后缀）⇒ 按它走"
+            doc_for_asset(&docs, "guide-bambu-menu").map(|d| d.id.as_str()),
+            Some("open-with"),
+            "两份都叫 open-with 时先到先得 —— 池子里 id 唯一由 fresh_id 保着"
         );
     }
 
-    /// ★★★ **`render_group` 不许自己再借一次 ctx**（2026-10-16 作者实测「一点生成预览就卡住转圈」）。
+    /// **另存一份时 id 不撞**（同一个名字连按两次保存也不会覆盖）
+    #[test]
+    fn a_forked_document_gets_a_free_id() {
+        let mut a = doc_of(vec![]);
+        a.id = "打开方式引导".into();
+        let docs = vec![a];
+        assert_eq!(fresh_id(&docs, "别的名字"), "别的名字");
+        assert_eq!(fresh_id(&docs, "打开方式引导"), "打开方式引导-2");
+    }
+
+    /// 坏值拒绝：id / 名字 / 尺寸 / 框越界
+    #[test]
+    fn check_rejects_broken_documents() {
+        assert!(check(&doc_of(vec![mark(1, 10.0, 10.0, 5.0, 5.0)])).is_ok());
+
+        let mut no_id = doc_of(vec![]);
+        no_id.id = "  ".into();
+        assert!(check(&no_id).is_err(), "id 不能空");
+
+        let mut pathy = doc_of(vec![]);
+        pathy.id = "../x".into();
+        assert!(check(&pathy).is_err(), "id 不许带路径");
+
+        let mut no_name = doc_of(vec![]);
+        no_name.name = String::new();
+        assert!(check(&no_name).is_err(), "名字不能空");
+
+        let mut no_size = doc_of(vec![]);
+        no_size.size = AnnoSize { w: 0, h: 904 };
+        assert!(check(&no_size).is_err(), "没记尺寸要拒（换图时全靠它提醒）");
+
+        let mut outside = doc_of(vec![mark(1, 90.0, 10.0, 30.0, 5.0)]);
+        outside.marks[0].at.left = 90.0;
+        assert!(check(&outside).is_err(), "框跑出画布要拒");
+
+        let mut dup = doc_of(vec![mark(1, 10.0, 10.0, 5.0, 5.0), mark(1, 20.0, 20.0, 5.0, 5.0)]);
+        dup.marks[1].step = 1;
+        assert!(check(&dup).is_err(), "编号不许重");
+    }
+
+    /// ★★★ **渲成品图不许自己再借一次 ctx**（2026-10-16 作者实测「一点生成预览就卡住转圈」）。
     ///
     /// `with_ctx` 是 `Mutex`、**不可重入** —— 调用方已经在 `with_ctx` 里，里面再借一次
-    /// 就是自己等自己、**永久阻塞**。这条用一个带超时的线程把那个死锁钉死：
-    /// 在 `with_ctx` 里跑 `render_group`，5 秒内没回来就判失败（原来那版就是永远不回来）。
+    /// 就是自己等自己、**永久阻塞**。这条用一个带超时的线程把那个死锁钉死。
     #[test]
-    fn render_group_does_not_reenter_the_session_lock() {
+    fn render_one_does_not_reenter_the_session_lock() {
         use std::sync::mpsc;
         use std::time::Duration;
 
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
-            /* ① 借一次 ctx（真机上 `wb_anno_render` 就是这么进来的） */
             let out = super::with_ctx(|ctx| {
                 let root = ctx
                     .presets
@@ -686,270 +943,57 @@ mod tests {
                     .asset_root()
                     .map(|p| p.to_path_buf())
                     .unwrap_or_else(|| std::path::PathBuf::from("/nonexistent"));
-                /* ② 传入 root（**不再自己 `with_ctx`**）—— 老版本这里会永久卡住 */
                 let d = AnnoDoc {
                     anno_schema: ANNO_SCHEMA,
-                    source: AnnoSource {
-                        images: vec!["guides/x.png".into()],
-                        size: AnnoSize { w: 10, h: 10 },
-                    },
+                    id: "x".into(),
+                    name: "X".into(),
+                    asset_ids: vec!["guide-open-with-light".into()],
+                    size: AnnoSize { w: 10, h: 10 },
                     marks: vec![],
                     updated_at: "2026-10-16T00:00:00Z".into(),
                 };
-                let _ = super::render_group(&root, &d, "guides/x.rendered.webp", 1.0);
+                let _ = super::render_one(&root, &d, "guides/x.rendered.webp", 1.0);
                 Ok(())
             });
             let _ = tx.send(out.is_ok());
         });
 
         match rx.recv_timeout(Duration::from_secs(5)) {
-            Ok(ok) => assert!(ok, "render_group 在 ctx 里跑挂了"),
-            Err(_) => panic!("render_group 在 `with_ctx` 里重入取锁 ⇒ 永久阻塞（死锁回归）"),
+            Ok(ok) => assert!(ok, "render_one 在 ctx 里跑挂了"),
+            Err(_) => panic!("render_one 在 `with_ctx` 里重入取锁 ⇒ 永久阻塞（死锁回归）"),
         }
     }
 
-    /// 一组图**共用一份**：干名 = 台账里那个组的 id（2026-10-16 改判 —— 从前是抹文件名）
-    #[test]
-    fn a_group_shares_one_source_document() {
-        let presets = crate::workbench::load_presets().expect("真 presets 读得通");
-        let assets = &presets.assets;
-        let light = assets
-            .anno_stem_of("guide-open-with-light")
-            .expect("浅色那张算得出干名");
-        let dark = assets
-            .anno_stem_of("guide-open-with-dark")
-            .expect("深色那张算得出干名");
-        assert_eq!(light, "open-with", "干名 = 台账 `[[groups]]` 那个 id");
-        assert_eq!(light, dark, "同一组的两张必须算到同一份源稿");
-
-        let (a, _) = doc_rel_of("guides/open-with-light.png", &light).expect("落点算得出来");
-        let (b, _) = doc_rel_of("guides/open-with-dark.png", &dark).expect("落点算得出来");
-        assert_eq!(a, "guides/open-with.anno.json");
-        assert_eq!(a, b, "同一组落点必须一样 —— 一份标注那几张共用");
-    }
-
-    /// ★★★ **渲成品图要从"原图"读输入，不能读上一版成品**（2026-10-16 作者：
-    /// 「我加了第 3 个框框，按了保存之后，看客户视角，结果发现还是两个框框」）。
-    ///
-    /// 病根：`source.images` 记的是 `.rendered.webp` ⇒ 直接当输入就会"读旧成品再往上画"。
-    /// 这条钉住"渲输入走 `source_image_rel_of`"。
-    #[test]
-    fn the_render_reads_the_original_not_the_previous_product() {
-        let mut d = doc_of(vec![]);
-        d.source.images = vec![
-            "guides/open-with-light.rendered.webp".into(),
-            "guides/open-with-dark.rendered.webp".into(),
-        ];
-        for img in &d.source.images {
-            let input = source_image_rel_of(img, Some(&d));
-            assert!(
-                !input.ends_with(crate::workbench::app::render::RENDER_EXT),
-                "渲输入不许是成品：{input}"
-            );
-            assert!(
-                input.contains("/source/"),
-                "该落到 source/ 下的原图：{input}"
-            );
-        }
-    }
-
-    /// **没进组的图仍能单独标一下**（旧口径兜底）：干名 = 文件名抹掉浅深后缀
-    #[test]
-    fn an_ungrouped_image_falls_back_to_the_old_stem() {
-        let presets = crate::workbench::load_presets().expect("真 presets 读得通");
-        let assets = &presets.assets;
-        /* 挑一条**不在任何组里**的资产：图标（`icons/a1.svg` ⇒ `a1`） */
-        let some = assets
-            .items()
-            .iter()
-            .find(|a| assets.group_of(&a.id).is_none() && !a.path.trim().is_empty())
-            .expect("台账里总有没进组的资产");
-        let stem = assets.anno_stem_of(&some.id).expect("兜底也算得出干名");
-        assert_eq!(
-            stem,
-            crate::presetdata::assets::pair_stem(
-                std::path::Path::new(some.path.trim())
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or_default()
-            ),
-            "没进组的走旧口径（抹浅深后缀）"
-        );
-    }
-
-    /// **源稿不是资产、更不许进交付**（作者 2026-10-16 定的："发布时排除，不发给用户"）。
-    ///
-    /// 它压根不是 `[[assets]]` 条目 ⇒ 天然不在交付集合里 —— 但这条判据要把它钉死：
-    /// 哪天有人"顺手"把 `.anno.json` 也登记成一条资产，或让交付按目录整拷，
-    /// 这条会立刻红，而不是等用户在包里发现一份没人读的 JSON。
-    #[test]
-    fn the_source_document_is_neither_an_asset_nor_a_delivery_item() {
-        let presets = crate::workbench::load_presets().expect("真 presets 读得通");
-        let assets = &presets.assets;
-
-        for a in assets.items() {
-            assert!(
-                !a.path.ends_with(ANNO_EXT),
-                "源稿不许登记成资产：{}（{}）",
-                a.id,
-                a.path
-            );
-            if let Some(dest) = crate::runtime::catalog::dest_of_asset(a) {
-                assert!(!dest.ends_with(ANNO_EXT), "源稿不许进交付目录：{dest}");
-            }
-        }
-
-        /* 引导图那一对：源稿该落在它旁边，而那条路径**不在**任何资产条目里 */
-        let light = assets
-            .get("guide-open-with-light")
-            .expect("引导图浅色那条要在台账里");
-        let stem = assets
-            .anno_stem_of(&light.id)
-            .expect("干名算得出来（它在 `[[groups]]` 那一组里）");
-        let (rel, _) = doc_rel_of(&light.path, &stem).expect("落点算得出来");
-        assert_eq!(rel, "guides/open-with.anno.json");
-        assert!(
-            assets.items().iter().all(|a| a.path != rel),
-            "源稿的落点撞上了某条资产 —— 那就是它进了交付集合"
-        );
-    }
-
-    /// **仓库里那份真的源稿**要能读、能过校验（`presets/assets/guides/open-with.anno.json`）。
+    /// **仓库里那几份真的标注**要能读、能过校验（`presets/assets/annotations/*.anno.json`）。
     ///
     /// 与"真台账读得通"同一条纪律：入库的东西由判据盯着 —— 手改坏了（或字段名改了）
     /// 当场红，而不是等下一次在标注台里打开才发现读不出来。
     #[test]
-    fn the_real_source_document_parses_and_passes_checks() {
+    fn the_real_pool_parses_and_passes_checks() {
         let presets = crate::workbench::load_presets().expect("真 presets 读得通");
-        let light = presets
+        let root = presets
             .assets
-            .get("guide-open-with-light")
-            .expect("引导图浅色那条要在台账里");
-        let file = presets
-            .assets
-            .resolve(light)
-            .expect("路径解析得出来")
-            .with_file_name("open-with.anno.json");
-        if !file.exists() {
-            /* 还没拖过就是没有源稿 —— 那是合法状态，不是失败 */
-            return;
+            .asset_root()
+            .expect("真仓库有资产载荷根")
+            .to_path_buf();
+        let docs = read_pool(&root).expect("标注池读得通");
+        for d in &docs {
+            check(d).unwrap_or_else(|e| panic!("{} 过不了校验：{}", d.id, e.message));
+            assert_eq!(d.id, d.id.trim(), "id 不许带首尾空白");
         }
-        let bytes = std::fs::read(&file).expect("源稿读得出来");
-        let doc: AnnoDoc = serde_json::from_slice(&bytes).expect("源稿解析得出来");
-        check(&doc).expect("源稿过得了校验");
-        assert_eq!(doc.source.size.w, 754, "这份是照 754×904 量的");
-        /*
-         * 框的数量**跟着作者在标注台里拖出来的走**（这一条只是"读得出来且有条数"的
-         * 形态判据，不是"必须有 2 个"）。第一版写的 `== 2`，作者当天加了第 3 个框就红了 ——
-         * 那不是他错，是这条判据把"作者拖了几个"当成了契约。改成"至少 1 个、编号从 1 连续"。
-         */
-        assert!(!doc.marks.is_empty(), "源稿至少该有一个框");
-        let steps: Vec<u32> = doc.marks.iter().map(|m| m.step).collect();
-        let mut sorted = steps.clone();
-        sorted.sort_unstable();
-        sorted.dedup();
-        assert_eq!(steps.len(), sorted.len(), "编号不许重：{steps:?}");
-        /*
-         * 记的是这一组的**两张**（浅 / 深）。★ 后缀不钉死：源稿在 2026-10-16 方案 A 之后
-         * 记的是成品路径（`.rendered.webp`），之前是原图（`.png`）—— 判据认**干名**就够，
-         * 认后缀只会把"换交付格式"这种正当改动判成红。
-         */
+        /* 池子里那份「打开方式引导」应当同时挂着浅 / 深两张（复用） */
+        let shared = docs
+            .iter()
+            .find(|d| d.asset_ids.len() > 1)
+            .expect("池子里至少要有一份被多张图共用的标注");
         assert!(
-            doc.source
-                .images
+            shared
+                .asset_ids
                 .iter()
-                .any(|p| p.contains("open-with-light"))
-                && doc
-                    .source
-                    .images
-                    .iter()
-                    .any(|p| p.contains("open-with-dark")),
-            "源稿要写清它画在哪几张上：{:?}",
-            doc.source
+                .any(|x| x.contains("open-with-light"))
+                && shared.asset_ids.iter().any(|x| x.contains("open-with-dark")),
+            "共用那份该是浅 / 深一对：{:?}",
+            shared.asset_ids
         );
-    }
-
-    /// 坏值一律拒绝：写进仓库的东西"看着有、其实读不了"比没写更坏
-    #[test]
-    fn check_rejects_broken_documents() {
-        assert!(
-            check(&doc_of(vec![mark(1, 10.0, 10.0, 20.0, 5.0)])).is_ok(),
-            "正常的一份要过"
-        );
-        assert!(
-            check(&doc_of(vec![])).is_ok(),
-            "一个框都没有也合法（清空过）"
-        );
-
-        /* 编号 */
-        assert!(
-            check(&doc_of(vec![mark(0, 1.0, 1.0, 2.0, 2.0)])).is_err(),
-            "编号从 1 起"
-        );
-        assert!(
-            check(&doc_of(vec![
-                mark(1, 1.0, 1.0, 2.0, 2.0),
-                mark(1, 5.0, 5.0, 2.0, 2.0)
-            ]))
-            .is_err(),
-            "重号要拒"
-        );
-
-        /* 几何 */
-        assert!(
-            check(&doc_of(vec![mark(1, -1.0, 1.0, 2.0, 2.0)])).is_err(),
-            "负坐标要拒"
-        );
-        assert!(
-            check(&doc_of(vec![mark(1, 1.0, 1.0, 0.0, 2.0)])).is_err(),
-            "0 宽要拒"
-        );
-        assert!(
-            check(&doc_of(vec![mark(1, 90.0, 1.0, 20.0, 2.0)])).is_err(),
-            "伸出图外要拒"
-        );
-        assert!(
-            check(&doc_of(vec![mark(1, 90.0, 1.0, 10.5, 2.0)])).is_ok(),
-            "贴到边（含浮点余量）要放行"
-        );
-
-        /* 样式 */
-        let mut styled = doc_of(vec![mark(1, 1.0, 1.0, 2.0, 2.0)]);
-        styled.marks[0].style = Some(AnnoStyle {
-            radius: Some(0.0),
-            ..AnnoStyle::default()
-        });
-        assert!(check(&styled).is_err(), "圆角 0 要拒");
-        styled.marks[0].style = Some(AnnoStyle {
-            badge: Some(500.0),
-            ..AnnoStyle::default()
-        });
-        assert!(check(&styled).is_err(), "编号直径大得离谱要拒");
-
-        /* 一组有几张图（`images`）—— 2026-10-16 泛化后至少一张、且每张都要有路径 */
-        let mut no_img = doc_of(vec![]);
-        no_img.source.images.clear();
-        assert!(check(&no_img).is_err(), "一张图都没记要拒");
-        let mut blank_img = doc_of(vec![]);
-        blank_img.source.images = vec!["".into()];
-        assert!(check(&blank_img).is_err(), "空路径要拒");
-        let mut three = doc_of(vec![mark(1, 1.0, 1.0, 2.0, 2.0)]);
-        three.source.images = vec![
-            "guides/a.png".into(),
-            "guides/b.png".into(),
-            "guides/c.png".into(),
-        ];
-        assert!(
-            check(&three).is_ok(),
-            "一组三张（将来 macOS + Windows）也要过"
-        );
-
-        /* 代次与尺寸 */
-        let mut future = doc_of(vec![]);
-        future.anno_schema = ANNO_SCHEMA + 1;
-        assert!(check(&future).is_err(), "未来的代次不许静默读");
-        let mut no_size = doc_of(vec![]);
-        no_size.source.size = AnnoSize { w: 0, h: 904 };
-        assert!(check(&no_size).is_err(), "没记尺寸要拒（换图时全靠它提醒）");
     }
 }

@@ -642,23 +642,28 @@ pub fn wb_set_group(
     id: String,
     name: String,
     members: Vec<GroupMemberInput>,
+    /* 这一组排第几位（0 起）。不给 = 改写留在原位、新建接末尾 */
+    order: Option<usize>,
 ) -> Result<AssetList, AppError> {
     traced("wb_set_group", |_| {
         with_struct_ctx(
             "group",
             |_| vec!["assets.toml".to_owned()],
             |ctx| {
-                ctx.presets.set_group(crate::presetdata::Group {
-                    id,
-                    name,
-                    members: members
-                        .into_iter()
-                        .map(|m| crate::presetdata::GroupMember {
-                            asset: m.asset,
-                            role: m.role,
-                        })
-                        .collect(),
-                })?;
+                ctx.presets.set_group(
+                    crate::presetdata::Group {
+                        id,
+                        name,
+                        members: members
+                            .into_iter()
+                            .map(|m| crate::presetdata::GroupMember {
+                                asset: m.asset,
+                                role: m.role,
+                            })
+                            .collect(),
+                    },
+                    order,
+                )?;
                 list_now(ctx)
             },
         )
@@ -1781,37 +1786,6 @@ pub struct RenamePlanView {
     pub ok: bool,
 }
 
-/// 新名字会不会撞上**同一目录里某个分组 id**（`Assets::check_groups` 第 6 条）。
-///
-/// 未分组资产的干名就是它那份标注源稿的文件名；组 id 也是 ⇒ 撞上就是两份源稿抢
-/// 同一个文件。加载期与写盘前都拦，预览也得拦 —— 不然预览说"能改"、落盘才报。
-fn rename_hits_group_id(presets: &Presets, id: &str, new_path: &str) -> bool {
-    let assets = &presets.assets;
-    /* 进了组的资产按组 id 落源稿，不吃自己的干名 */
-    if assets.group_of(id).is_some() {
-        return false;
-    }
-    let dir_of = |p: &str| {
-        p.rsplit_once('/')
-            .map(|(d, _)| d.to_owned())
-            .unwrap_or_default()
-    };
-    let stem = slicer_stem(new_path);
-    let derived = crate::presetdata::assets::pair_stem(&stem);
-    if derived.trim().is_empty() {
-        return false;
-    }
-    let want_dir = dir_of(new_path);
-    assets.groups().iter().any(|g| {
-        g.id.eq_ignore_ascii_case(derived)
-            && g.members.iter().any(|m| {
-                assets
-                    .get(&m.asset)
-                    .is_some_and(|a| dir_of(&a.path) == want_dir)
-            })
-    })
-}
-
 /// 这一条的文件在不在（真仓库 / 影子树各看一次）—— 改名前要有一份可读的字节。
 fn rename_source_present(presets: &Presets, shadow: &std::path::Path, rel: &str) -> bool {
     if presets
@@ -1917,10 +1891,6 @@ fn plan_renames(
                                 row.problem = Some(format!("台账里已经有一条登记在 {new_path}。"));
                             } else if rename_target_taken(presets, shadow, &new_path) {
                                 row.problem = Some("资产目录里已经有这个文件名。".to_owned());
-                            } else if rename_hits_group_id(presets, &a.id, &new_path) {
-                                row.problem = Some(
-                                    "与同一目录的分组 id 撞了，两份标注会抢同一个文件。".to_owned(),
-                                );
                             } else {
                                 row.changed = true;
                             }

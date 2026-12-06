@@ -85,11 +85,101 @@
   border-radius: var(--w-r-input);
 }
 
+/*
+ * 成员行：序号 / 名字 / 角色 / ↑ ↓ / 移出。
+ * 序号与 ↑↓ 是 2026-12-06 作者要的「档内 1、2、3，能自己改」——
+ * 深浅各数各的，所以它跟的是**档**，不是整张成员表。
+ */
 .memRow {
   display: grid;
-  grid-template-columns: 1fr 110px auto;
+  grid-template-columns: 18px minmax(0, 1fr) 110px 22px 22px auto;
   gap: 6px;
   align-items: center;
+}
+
+/* 左列的一行：序号 + 可点的名字区 + ↑↓ */
+.grpRow {
+  gap: 4px;
+  padding-left: 4px;
+}
+
+.grpIdx {
+  flex: none;
+  width: 14px;
+  text-align: right;
+  font-size: var(--w-fs-sm);
+  color: var(--w-t3);
+}
+
+/* 名字区自己是一颗按钮（行里还有 ↑↓，不能再套一层 button） */
+.grpPick {
+  flex: 1 1 auto;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.grpMove {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--w-line);
+  border-radius: var(--w-r-input);
+  background: var(--w-card);
+  color: var(--w-t2);
+  font-size: var(--w-fs-sm);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.grpMove:hover:not(:disabled) {
+  background: var(--w-hover-1);
+}
+
+.grpMove:disabled {
+  color: var(--w-t3);
+  opacity: 0.4;
+  cursor: default;
+}
+
+.memIdx {
+  font-size: var(--w-fs-sm);
+  color: var(--w-t3);
+  text-align: right;
+}
+
+/* 一档一块：深色 / 浅色 / 其他，块头写档名与张数 */
+.bucket {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bucket + .bucket {
+  margin-top: 6px;
+}
+
+.bucketHead {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  padding: 2px 0;
+  border-bottom: 1px solid var(--w-line);
+}
+
+.bucketName {
+  font-size: var(--w-fs-sm);
+  font-weight: 600;
+  color: var(--w-t2);
 }
 
 .role {

@@ -1109,7 +1109,7 @@ export function WorkbenchApp() {
       case 'assets':
         return '文件登记、被谁引用；改动先进草稿。'
       case 'annotate':
-        return '在图上拖框，浅深两张共用一份标注。'
+        return '在图上拖框，每张图各存一份标注。'
       case 'defaults':
         return '改新装默认值；重新构建客户端后才生效。'
       case 'settings':

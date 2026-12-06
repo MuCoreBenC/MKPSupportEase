@@ -6,15 +6,19 @@
  *
  * # 它管的是什么
  *
- * **一组图 = 共用同一份标注源稿的那几张**。登记在台账 `presets/assets.toml` 的 `[[groups]]`
+ * **一组 = 归在一起的那几张图**。登记在台账 `presets/assets.toml` 的 `[[groups]]`
  * 里（跟资产一起入库、跟仓库走、编进 catalog），这里就是那份登记的管理界面。
+ *
+ * 组的顺序就是序号（`[[groups]]` 的数组位置），组里按 `role` 分深浅档、档内再排 1、2、3。
  *
  * # 三条硬规矩（与后端 `Assets::check_groups` 一模一样，界面上先说清）
  *
- * 1. **同一组的成员必须在同一个目录** —— 源稿落点 = `<成员所在目录>/<组 id>.anno.json`；
- * 2. **一张资产至多属于一个组** —— 否则"它跟谁共用一份标注"有两种答案；
- * 3. **`id` 同时就是那份源稿的文件名** —— 所以它只在**新建时可填**（改它 = 那份标注要挪窝，
- *    旧文件会成孤儿；真需要就删了重建）。
+ * 1. 成员必须指着真资产、同一组里不重复（**空组合法**：先建组、再拉图）；
+ * 2. **一张资产至多属于一个组** —— 归类只能有一个答案；
+ * 3. `id` 只是登记用的标识（客户端按它认组）：**建好之后不再改**，要换就删了重建。
+ *
+ * ★ 标注是**一张图一份**（2026-12-06）：组不再决定"哪几张共用一份框"，
+ *   所以组可以跨目录、可以十几张，每张各画各的。
  *
  * # 为什么编辑是"改完点保存"而不是"点一下存一次"
  *
@@ -24,6 +28,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import type { AssetView, GroupView } from '../api'
+import { TIERS, tierLabel, tierOf, tierRank } from '../guideTier'
 import ModalC14 from '../c14/ModalC14'
 import s from '../c14.module.css'
 import g from './GroupManagerModal.module.css'
@@ -44,11 +49,27 @@ interface Props {
   /** 全量资产（挑成员用） */
   assets: AssetView[]
   onClose: () => void
-  /** 落一次盘（新建或改写）。失败就把话抛出来（调用方转通知） */
-  onSave: (id: string, name: string, members: { asset: string; role: string }[]) => Promise<void>
+  /**
+   * 落一次盘（新建或改写）。失败就把话抛出来（调用方转通知）。
+   *
+   * `order` = 这一组排第几位（0 起）：`[[groups]]` 的数组位置就是序号，界面上的 ↑ ↓ 也是它。
+   */
+  onSave: (
+    id: string,
+    name: string,
+    members: { asset: string; role: string }[],
+    order?: number,
+  ) => Promise<void>
   /** 删一个组。成员原地变回"未分组" */
   onRemove: (id: string) => Promise<void>
 }
+
+/*
+ * **档位**：组里按深色 / 浅色分档，档内再按序号排（2026-12-06 作者：
+ * 「你要按照深色，浅色，序号分，这样就不会把深色浅色拍成 1234 这种」）。
+ *
+ * 判据在 `guideTier` 那一处 —— 选图那边分档走的是同一条（`role` 带平台后缀也认）。
+ */
 
 /**
  * 组名 → 建议的 id。
@@ -66,9 +87,6 @@ function suggestId(name: string): string {
     .replace(/[.-]+$/, '')
     .slice(0, 60)
 }
-
-/** 这张图在哪个目录（与后端判"同一目录"同一把尺） */
-const dirOf = (path: string) => path.split('/').slice(0, -1).join('/')
 
 export default function GroupManagerModal({ open, groups, assets, onClose, onSave, onRemove }: Props) {
   /** 正在编辑哪一组；`null` = 新建 */
@@ -129,34 +147,91 @@ export default function GroupManagerModal({ open, groups, assets, onClose, onSav
     return out
   }, [groups, selId, draftMembers])
 
-  /**
-   * 能拉进来的候选。**先按"同一个目录"收窄**（规矩 1）：
-   * 组里已经有成员就只列那个目录的；还是空的就全列（第一条自己定目录）。
-   */
-  const candidates = useMemo(() => {
-    const wantDir = draftMembers.length > 0 ? dirOf(assets.find((a) => a.id === draftMembers[0].asset)?.path ?? '') : null
-    return assets
-      .filter((a) => !takenElsewhere.has(a.id.toLowerCase()))
-      .filter((a) => wantDir === null || dirOf(a.path) === wantDir)
-      .sort((x, y) => x.display.localeCompare(y.display))
-  }, [assets, draftMembers, takenElsewhere])
+  /** 能拉进来的候选：凡是还没进别的组的都能进（组可以跨目录，标注各算各的） */
+  const candidates = useMemo(
+    () =>
+      assets
+        .filter((a) => !takenElsewhere.has(a.id.toLowerCase()))
+        .sort((x, y) => x.display.localeCompare(y.display)),
+    [assets, takenElsewhere],
+  )
 
-  const dirHint =
-    draftMembers.length > 0
-      ? `这一组在 ${dirOf(assets.find((a) => a.id === draftMembers[0].asset)?.path ?? '') || '（根目录）'}/`
-      : '还没有成员，加一张就定下目录'
+  /** 成员按档摆（深色 → 浅色 → 其他），档内保持草稿里的先后。序号 = 档内位次 */
+  const buckets = useMemo(
+    () =>
+      TIERS.map((tier) => ({
+        tier,
+        label: tierLabel(tier),
+        items: draftMembers
+          .map((m, i) => ({ m, i }))
+          .filter((x) => tierOf(x.m.role) === tier),
+      })).filter((b) => b.items.length > 0),
+    [draftMembers],
+  )
+
+  /**
+   * 档内上下移。**只跟同档的邻居换位** —— 深浅是内容属性（客户端靠它挑图），
+   * 换个位次不该顺手把一张图的档也改了；要换档就改 `role` 那一格。
+   */
+  const moveMember = (at: number, dir: -1 | 1) => {
+    const tier = tierOf(draftMembers[at].role)
+    const same = draftMembers
+      .map((m, j) => ({ m, j }))
+      .filter((x) => tierOf(x.m.role) === tier)
+      .map((x) => x.j)
+    const p = same.indexOf(at)
+    const q = p + dir
+    if (q < 0 || q >= same.length) return
+    setDraftMembers((ms) => {
+      const out = [...ms]
+      const a = same[p]
+      const b = same[q]
+      ;[out[a], out[b]] = [out[b], out[a]]
+      return out
+    })
+  }
+
+  /** 交给后端的那一份：**先按档聚类**，序号的先后才落得下来（数组位置就是序号） */
+  const orderedMembers = () =>
+    draftMembers
+      .map((m, i) => ({ m, i }))
+      .sort((x, y) => tierRank(x.m.role) - tierRank(y.m.role) || x.i - y.i)
+      .map((x) => ({ asset: x.m.asset, role: x.m.role }))
 
   const save = async () => {
     const id = isNew ? draftId.trim() : selId
     if (id === null || id === '') return
     setBusy(true)
     try {
-      await onSave(
-        id,
-        draftName,
-        draftMembers.map((m) => ({ asset: m.asset, role: m.role })),
-      )
+      await onSave(id, draftName, orderedMembers())
       if (isNew) setSelId(id)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /**
+   * 组列表的 ↑ / ↓：**挪位置当场落盘**（与删组同一类 —— 一个独立决定，不做草稿）。
+   *
+   * 挪的是正在编辑的那一组时，交出去的是**草稿**（名字 / 成员一起带上）——
+   * 否则"我正在改名，顺手挪一位"会把改动冲掉。
+   */
+  const moveGroup = async (grp: GroupView, dir: -1 | 1) => {
+    const from = groups.findIndex((x) => x.id === grp.id)
+    const to = from + dir
+    if (from < 0 || to < 0 || to >= groups.length) return
+    setBusy(true)
+    try {
+      if (selId === grp.id) {
+        await onSave(grp.id, draftName, orderedMembers(), to)
+      } else {
+        await onSave(
+          grp.id,
+          grp.name,
+          grp.members.map((m) => ({ asset: m.asset, role: m.role })),
+          to,
+        )
+      }
     } finally {
       setBusy(false)
     }
@@ -166,7 +241,7 @@ export default function GroupManagerModal({ open, groups, assets, onClose, onSav
     <ModalC14
       open={open}
       title="管理分组"
-      subtitle="一组 = 共用同一份标注的那几张图；登记在台账 `[[groups]]`，跟着仓库走"
+      subtitle="一组 = 归在一起的那几张图；登记在台账 `[[groups]]`，跟着仓库走"
       size="lg"
       onClose={onClose}
       footer={
@@ -200,20 +275,48 @@ export default function GroupManagerModal({ open, groups, assets, onClose, onSav
           </div>
           <div className={g.leftList}>
             {groups.length === 0 && <div className={s.emptyHint}>还没有分组</div>}
-            {groups.map((grp) => (
-              <button
+            {groups.map((grp, i) => (
+              <div
                 key={grp.id}
-                type="button"
-                className={`${s.row} ${selId === grp.id ? s.rowOn : ''}`}
-                onClick={() => {
-                  setSelId(grp.id)
-                  setAdding(false)
-                  setConfirmDel(false)
-                }}
+                className={`${s.row} ${g.grpRow} ${selId === grp.id ? s.rowOn : ''}`}
               >
-                <span className={s.rowName}>{grp.name}</span>
-                <span className={s.rowMeta}>{grp.members.length} 张 · {grp.id}</span>
-              </button>
+                {/* 序号 = 它在 `[[groups]]` 里的位置，也就是选图里这几套图的先后 */}
+                <span className={`${g.grpIdx} ${s.tnum}`}>{i + 1}</span>
+                <button
+                  type="button"
+                  className={g.grpPick}
+                  onClick={() => {
+                    setSelId(grp.id)
+                    setAdding(false)
+                    setConfirmDel(false)
+                  }}
+                >
+                  <span className={s.rowName}>{grp.name}</span>
+                  <span className={s.rowMeta}>
+                    {grp.members.length} 张 · {grp.id}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className={g.grpMove}
+                  aria-label="这一组上移"
+                  title="序号往前挪一位"
+                  disabled={busy || i === 0}
+                  onClick={() => void moveGroup(grp, -1)}
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  className={g.grpMove}
+                  aria-label="这一组下移"
+                  title="序号往后挪一位"
+                  disabled={busy || i === groups.length - 1}
+                  onClick={() => void moveGroup(grp, 1)}
+                >
+                  ↓
+                </button>
+              </div>
             ))}
           </div>
         </div>
@@ -234,7 +337,7 @@ export default function GroupManagerModal({ open, groups, assets, onClose, onSav
           </label>
           <label className={g.field}>
             <span className={g.fieldLabel}>
-              组 id（**就是那份标注源稿的文件名**：{draftId || '…'}.anno.json）
+              组 id（客户端按它认组：{draftId || '…'}）
             </span>
             <input
               className={s.inp}
@@ -245,14 +348,14 @@ export default function GroupManagerModal({ open, groups, assets, onClose, onSav
             />
             <span className={s.dimSrc}>
               {isNew
-                ? '文件名里不能有的字符会自动折成 `-`，中文可以。建好之后不再改 —— 改它等于让那份标注挪窝'
-                : '建好之后不再改（改它等于让那份标注挪窝，旧文件会成孤儿）'}
+                ? '空白会自动折成 `-`，中文可以。建好之后不再改'
+                : '建好之后不再改（改它等于让客户端认不出这一组）'}
             </span>
           </label>
 
           <div className={g.memHead}>
             <span className={s.dimSrc}>
-              成员 · {draftMembers.length} 张 · {dirHint}
+              成员 · {draftMembers.length} 张
             </span>
             <button
               type="button"
@@ -268,7 +371,7 @@ export default function GroupManagerModal({ open, groups, assets, onClose, onSav
             <div className={g.addBox}>
               {candidates.length === 0 && (
                 <div className={s.emptyHint}>
-                  没有能加的了（同目录、且还没进别的组的都在这儿了）
+                  没有能加的了（都在别的组里了）
                 </div>
               )}
               {candidates.map((a) => (
@@ -296,29 +399,59 @@ export default function GroupManagerModal({ open, groups, assets, onClose, onSav
             {draftMembers.length === 0 && (
               <div className={s.emptyHint}>这一组还没有成员，点上面「添加资产…」拉几张进来</div>
             )}
-            {draftMembers.map((m, i) => (
-              <div key={m.asset} className={g.memRow}>
-                <span className={s.mono}>{m.display}</span>
-                <input
-                  className={`${s.inp} ${g.role}`}
-                  value={m.role}
-                  list="grp-roles"
-                  placeholder="角色（可空）"
-                  title="这张在这一组里演什么 —— 客户端按它挑图（浅色用 light、深色用 dark）"
-                  onChange={(e) =>
-                    setDraftMembers((ms) =>
-                      ms.map((x, j) => (j === i ? { ...x, role: e.target.value } : x)),
-                    )
-                  }
-                />
-                <button
-                  type="button"
-                  className={`${s.btn} ${s.btnSm}`}
-                  title="从这一组移出去（它不会删，只是变回未分组）"
-                  onClick={() => setDraftMembers((ms) => ms.filter((_, j) => j !== i))}
-                >
-                  移出
-                </button>
+            {buckets.map((b) => (
+              <div key={b.tier} className={g.bucket}>
+                <div className={g.bucketHead}>
+                  <span className={g.bucketName}>{b.label}</span>
+                  <span className={s.rowMeta}>{b.items.length} 张</span>
+                </div>
+                {b.items.map(({ m, i }, k) => (
+                  <div key={m.asset} className={g.memRow}>
+                    {/* 序号 = 这一档里的位次：深浅各数各的，不会混成 1、2、3、4 */}
+                    <span className={`${g.memIdx} ${s.tnum}`}>{k + 1}</span>
+                    <span className={s.mono}>{m.display}</span>
+                    <input
+                      className={`${s.inp} ${g.role}`}
+                      value={m.role}
+                      list="grp-roles"
+                      placeholder="角色（可空）"
+                      title="这张在这一组里演什么 —— 客户端按它挑图（浅色用 light、深色用 dark）"
+                      onChange={(e) =>
+                        setDraftMembers((ms) =>
+                          ms.map((x, j) => (j === i ? { ...x, role: e.target.value } : x)),
+                        )
+                      }
+                    />
+                    <button
+                      type="button"
+                      className={g.grpMove}
+                      aria-label="这张前移一位"
+                      title="这一档里往前挪一位"
+                      disabled={k === 0}
+                      onClick={() => moveMember(i, -1)}
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      className={g.grpMove}
+                      aria-label="这张后移一位"
+                      title="这一档里往后挪一位"
+                      disabled={k === b.items.length - 1}
+                      onClick={() => moveMember(i, 1)}
+                    >
+                      ↓
+                    </button>
+                    <button
+                      type="button"
+                      className={`${s.btn} ${s.btnSm}`}
+                      title="从这一组移出去（它不会删，只是变回未分组）"
+                      onClick={() => setDraftMembers((ms) => ms.filter((_, j) => j !== i))}
+                    >
+                      移出
+                    </button>
+                  </div>
+                ))}
               </div>
             ))}
             <datalist id="grp-roles">

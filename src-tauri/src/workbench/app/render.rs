@@ -187,10 +187,10 @@ pub fn render_webp(
         .to_rgba8();
 
     let (w, h) = (img.width(), img.height());
-    if w != doc.source.size.w || h != doc.source.size.h {
+    if w != doc.size.w || h != doc.size.h {
         return Err(AppError::invalid_argument(format!(
             "图是 {w}×{h}，标注量在 {}×{} 上 —— 框会飘，先重量一次",
-            doc.source.size.w, doc.source.size.h
+            doc.size.w, doc.size.h
         )));
     }
 
@@ -501,15 +501,15 @@ pub fn defaults_of(_style: Option<&AnnoStyle>) -> (f64, f64, f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::workbench::app::annotation::{AnnoBox, AnnoDoc, AnnoMark, AnnoSize, AnnoSource};
+    use crate::workbench::app::annotation::{AnnoBox, AnnoDoc, AnnoMark, AnnoSize};
 
     fn doc(w: u32, h: u32, marks: Vec<AnnoMark>) -> AnnoDoc {
         AnnoDoc {
-            anno_schema: 1,
-            source: AnnoSource {
-                images: vec!["guides/x.png".into()],
-                size: AnnoSize { w, h },
-            },
+            anno_schema: 2,
+            id: "x".into(),
+            name: "X".into(),
+            asset_ids: vec!["guide-x".into()],
+            size: AnnoSize { w, h },
             marks,
             updated_at: "2026-10-16T00:00:00Z".into(),
         }

@@ -1,14 +1,14 @@
 {
-  "annoSchema": 1,
-  "source": {
-    "images": [
-      "guides/open-with-light.rendered.webp",
-      "guides/source/open-with-dark.png"
-    ],
-    "size": {
-      "w": 754,
-      "h": 904
-    }
+  "annoSchema": 2,
+  "id": "open-with",
+  "name": "打开方式引导",
+  "assetIds": [
+    "guide-open-with-light",
+    "guide-open-with-dark"
+  ],
+  "size": {
+    "w": 754,
+    "h": 904
   },
   "marks": [
     {

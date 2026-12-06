@@ -962,6 +962,9 @@ const COMMAND_LABELS: &[(&str, &str)] = &[
     ("wb_set_section_meta", "改分组名与位置"),
     ("wb_remove_section", "删除分组"),
     ("wb_anno_write", "保存标注"),
+    ("wb_anno_use", "换用标注"),
+    ("wb_anno_rename", "标注改名"),
+    ("wb_anno_remove", "删除标注"),
     ("wb_defaults_apply", "改默认配置"),
 ];
 
@@ -976,7 +979,7 @@ const COMMAND_LABELS: &[(&str, &str)] = &[
 /// `wb_anno_write` 暂留：它一趟写**源稿 JSON + 一批成品图**（`render_group`），
 /// 文件清单要从渲染结果里拿，等标注台一起搬。**留着不冲突** ——
 /// `undo_in` / `redo_in` 按"谁后发生"选栈（`undo_last_at`）。
-const TXN_EDIT_COMMANDS: &[&str] = &["wb_anno_write"];
+const TXN_EDIT_COMMANDS: &[&str] = &["wb_anno_write", "wb_anno_use", "wb_anno_rename", "wb_anno_remove"];
 
 thread_local! {
     /// 当前正在跑的命令名。`traced` 设置、跑完还原（支持嵌套）
@@ -7384,8 +7387,14 @@ mod tests {
     /// 按写调用扫会漏掉一半命令。
     #[test]
     fn every_editing_command_goes_through_the_edit_ledger() {
-        // 走 `txn` 那一套栈（`TXN_EDIT_COMMANDS` 的唯一一条），不是 `ctx.history`
-        const EXEMPT: &[&str] = &["wb_anno_write"];
+        // 走 `txn` 那一套栈（见 `TXN_EDIT_COMMANDS`），不是 `ctx.history`：
+        // 标注那几条都是"源稿 JSON + 成品 webp"一趟写，文件清单从渲染结果里拿
+        const EXEMPT: &[&str] = &[
+            "wb_anno_write",
+            "wb_anno_use",
+            "wb_anno_rename",
+            "wb_anno_remove",
+        ];
 
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/workbench/app");
         let mut all = String::new();

@@ -48,9 +48,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties } from 'react'
 
-import { assetUrl, isAppError, wb, type AnnoDoc, type AnnoStyle, type AssetView } from '../api'
+import {
+  assetUrl,
+  isAppError,
+  wb,
+  type AnnoDoc,
+  type AnnoStyle,
+  type AnnoPoolEntry,
+  type AssetView,
+  type GroupView,
+} from '../api'
 import { annotateBus } from '../annotateBus'
 import { assetsBus } from '../assetsBus'
+import { tierRank, tierTag } from '../guideTier'
 import { toasts } from '../c14/toast'
 import c from '../c14.module.css'
 import { usePageActions } from '../pageActions'
@@ -59,6 +69,8 @@ import { usePageActions } from '../pageActions'
 import Icon from '../../app/shell/icons'
 import ui from '../../app/ui/ui.module.css'
 import ModalC14 from '../c14/ModalC14'
+import GroupManagerModal from './GroupManagerModal'
+import AnnoPoolModal from './AnnoPoolModal'
 import s from './AnnotatePage.module.css'
 
 /** 网格步长：作者量坐标时用的就是「每 50px 一条线」 */
@@ -115,8 +127,8 @@ interface Source {
   /** 存 localStorage 的键（资产 id / `file:<名字>`） */
   key: string
   /**
-   * 它属于哪个分组（**台账 `[[groups]]` 的组 id**，后端算好发过来）。
-   * `null` = 没进组 ⇒ 它自己一份源稿（走旧口径兜底）。见 [`groupKeyOf`]
+   * 它归在哪个分组（**台账 `[[groups]]` 的组 id**，后端算好发过来）。
+   * 只用于选图里怎么摆 —— 标注与草稿都按图自己算，与它无关
    */
   groupId: string | null
   /** 组名（界面显示"套装"用）；没进组 = null */
@@ -181,23 +193,12 @@ interface Drag {
 }
 
 /**
- * **一组**图共用一份草稿 —— 这一页的整套前提就是「一份标注、这一组图共用」。
+ * **一张图一份草稿** —— 2026-12-06 作者：「建了组也可以自己用自己的呀」。
  *
- * ★ 2026-10-16 起"谁跟谁一组"**读台账的 `[[groups]]`**（`AssetView.groupId` 由后端算好），
- * 不再靠抹文件名。见 [`groupKeyOf`]。
- * ★ 一组可以是 **N 张**（将来 macOS + Windows 同一套引导），浅 / 深只是 N=2 的特例；
- * 源稿的 `source.images` 记的就是这一组的全部成员。
- * 尺寸不一样时另给一句提醒（见 `size` 那格）—— 尺寸不同、百分比就落不到同一处。
+ * 所以这一页的一切按**这张图**走：`src.key` 是本机暂存的键、后端按它算源稿落点
+ * （`<图所在目录>/<它自己的干名>.anno.json`）、渲成品图也只渲它自己。
+ * 台账里的 `[[groups]]` 只决定选图里怎么摆、谁先谁后，不参与标注归属。
  */
-
-/**
- * **这一张属于哪一组**（本机暂存的键、以及"是不是同一组"的判据）：
- * 有登记的分组 → 组 id；没进组 → 用**它自己**（各自一份源稿）。
- *
- * 与后端 `Assets::anno_stem_of` 同一个意思（那边还多一层"旧口径抹浅深后缀"的兜底）
- * —— 前端只需要一个稳定的键，落点由后端给。
- */
-const groupKeyOf = (src: Source) => src.groupId ?? src.key
 
 /**
  * 旧口径的兜底：把 id 里 `light` / `dark`（或「浅色」「深色」）抹成通配。
@@ -206,6 +207,13 @@ const groupKeyOf = (src: Source) => src.groupId ?? src.key
  * 不走这条了）。留着是为了"没建组的图也能按老习惯配上对"。
  */
 const pairOf = (key: string) => key.replace(/(light|dark|浅色|深色)/gi, '·')
+
+/*
+ * **档位**：一组里按深色 / 浅色分档，档内再数序号（2026-12-06 作者：
+ * 「你要按照深色，浅色，序号分，这样就不会把深色浅色拍成 1234 这种」）。
+ *
+ * 判据在 `guideTier` 那一处 —— 管理分组里的分档走的是同一条（`role` 带平台后缀也认）。
+ */
 
 const uid = () => `m${Math.random().toString(36).slice(2, 8)}`
 
@@ -325,23 +333,6 @@ const annoMarkOf = (m: Mark): AnnoDoc['marks'][number] => {
   }
 }
 
-/**
- * 这一组图的**全部成员路径**（2026-10-16：成员由**台账的组**说了算）。
- *
- * ① 进了登记的组 ⇒ 组里那些成员（N 张，浅 / 深是 N=2 的特例，将来 macOS + Windows 同组也走它）；
- * ② 没进组 ⇒ 旧口径兜底（`pairOf` 相同的那些，也就是"按老习惯配上对的那几张"）。
- *
- * 台账里查不到伙伴时（本地文件、台账漏了那张）兜一个"就它自己" —— 源稿仍然成立，
- * 只是这一组暂时只有一张。
- */
-function groupPathsOf(src: Source, assets: AssetView[]): string[] {
-  const bucket = groupKeyOf(src)
-  const same = (a: AssetView) => (a.groupId ?? pairOf(a.id)) === bucket
-  const mem = assets.filter(same).map((a) => a.path)
-  /* 当前这张一定要在里面（本机文件 / 台账里没有它时） */
-  return mem.includes(src.path) ? mem : [...mem, src.path]
-}
-
 /** 台账的一条图 → 这一页认的那份 `Source`（换图的两条入口共用：首屏 / 选择框） */
 const sourceOf = (a: AssetView): Source => ({
   key: a.id,
@@ -355,10 +346,19 @@ const sourceOf = (a: AssetView): Source => ({
   h: 0,
 })
 
-/** 界面态 → 一份源稿（`updatedAt` 留空：真值由后端盖章，前端不造时间） */
-const docOf = (marks: Mark[], src: Source, assets: AssetView[]): AnnoDoc => ({
-  annoSchema: 1,
-  source: { images: groupPathsOf(src, assets), size: { w: src.w, h: src.h } },
+/**
+ * 界面态 → 一份标注（`updatedAt` 留空：真值由后端盖章，前端不造时间）。
+ *
+ * `assetIds` **只有这一张**：保存永远只挂当前这张图；被多张共用的那份由后端
+ * **另存一份新的**（改动即新份），原来那份不动。`id` / `name` 交给后端裁决
+ * （有当前那份就跟它、没有就开一份新的）。
+ */
+const docOf = (marks: Mark[], src: Source, cur: AnnoDoc | null): AnnoDoc => ({
+  annoSchema: 2,
+  id: cur?.id ?? '',
+  name: cur?.name ?? '',
+  assetIds: [src.key],
+  size: { w: src.w, h: src.h },
   marks: marks.map(annoMarkOf),
   updatedAt: '',
 })
@@ -497,6 +497,8 @@ export default function AnnotatePage() {
    */
   const jump = useSyncExternalStore(annotateBus.subscribe, annotateBus.get)
   const [assets, setAssets] = useState<AssetView[] | null>(null)
+  /** 台账里的分组登记（顺序就是序号 —— 选图按这个顺序摆） */
+  const [groupList, setGroupList] = useState<GroupView[]>([])
   const [src, setSrc] = useState<Source | null>(null)
   const [marks, setMarks] = useState<Mark[]>([])
   const [sel, setSel] = useState<string | null>(null)
@@ -576,6 +578,12 @@ export default function AnnotatePage() {
   const [importText, setImportText] = useState('')
   /** 选图那一扇（带缩略图，按组摆） */
   const [pickerOpen, setPickerOpen] = useState(false)
+  /** 从选图里直接开「管理分组」—— 一页里就能建组 / 拉图 / 排序号，不必先去资产库 */
+  const [mgrOpen, setMgrOpen] = useState(false)
+  /** 标注池（2026-12-06）：一份标注可以给多张图用，改了这张就另存一份 */
+  const [poolOpen, setPoolOpen] = useState(false)
+  const [pool, setPool] = useState<AnnoPoolEntry[]>([])
+  const [poolBusy, setPoolBusy] = useState(false)
   /** 「导出／导入（给开发用）」那一行展不展开（默认收起 —— 作者「我不理解，我不知道怎么用」） */
   const [ioOpen, setIoOpen] = useState(false)
 
@@ -616,6 +624,20 @@ export default function AnnotatePage() {
   const viewSchedule = useCallback(() => {
     if (viewRaf.current === 0) viewRaf.current = requestAnimationFrame(viewApply)
   }, [viewApply])
+
+  /**
+   * **把画面拉回中间**（2026-12-06 作者：「不小心把它拖出去了，就回不来了」）。
+   *
+   * 平移是独立的 `x/y`，缩放档（适应 / 100%）只管**布局尺寸**，两者互不相干 ——
+   * 所以只改缩放档不会把人从画布外救回来。这颗按钮要两件事一起做：
+   * 平移清零 + 清掉拖到一半的那一趟，再按 rAF 落笔（与滚轮 / 中键同一条账）。
+   */
+  const viewReset = useCallback(() => {
+    viewRef.current = { k: 1, x: 0, y: 0 }
+    viewPanRef.current = null
+    setViewPan(false)
+    viewSchedule()
+  }, [viewSchedule])
 
   useEffect(() => () => cancelAnimationFrame(viewRaf.current), [])
 
@@ -728,7 +750,10 @@ export default function AnnotatePage() {
   useEffect(() => {
     void wb
       .assets(null, null, null, null, null, null, null, null)
-      .then((l) => setAssets(l.assets))
+      .then((l) => {
+        setAssets(l.assets)
+        setGroupList(l.groups)
+      })
       .catch((e: unknown) => toasts.push(`资产清单没读出来：${errText(e)}`))
   }, [assetsRev])
 
@@ -749,28 +774,163 @@ export default function AnnotatePage() {
    *   「（浅色）/（深色）」抹掉当组名 —— 那条只是显示用的兜底。
    */
   const groups = useMemo(() => {
-    const byKey = new Map<string, AssetView[]>()
-    for (const a of imgAssets) {
-      const k = a.groupId ?? pairOf(a.id)
-      byKey.set(k, [...(byKey.get(k) ?? []), a])
-    }
-    return [...byKey.entries()].map(([key, items]) => ({
-      key,
-      items,
-      name:
-        items.find((a) => a.groupName !== null)?.groupName ??
-        (items[0]?.display ?? key).replace(/[（(]\s*(浅色|深色)\s*[）)]\s*$/, '').trim(),
-    }))
-  }, [imgAssets])
+    /** 一张卡：它是哪张图、哪一档、这一档里第几号（深浅各数各的，混不成 1、2、3、4） */
+    type Card = { a: AssetView; role: string; no: number }
+    const byId = new Map(imgAssets.map((a) => [a.id, a]))
+    const used = new Set<string>()
+    const out: { key: string; name: string; items: Card[] }[] = []
 
-  /** 当前这张的**同组伙伴**—— 切过去框原样在，因为它们共用一份源稿 */
-  const sibling = useMemo(
-    () =>
-      src === null
-        ? null
-        : imgAssets.find((a) => a.id !== src.key && (a.groupId ?? pairOf(a.id)) === groupKeyOf(src)) ?? null,
-    [imgAssets, src],
-  )
+    /* ① 台账里的分组：**顺序就是序号**（管理分组里排的 1、2、3），成员按深浅分档 */
+    for (const g of groupList) {
+      const members = g.members
+        .map((m, i) => ({ a: byId.get(m.asset), role: m.role, i }))
+        .filter((x): x is { a: AssetView; role: string; i: number } => x.a !== undefined)
+        .sort((x, y) => tierRank(x.role) - tierRank(y.role) || x.i - y.i)
+      if (members.length === 0) continue
+      const seen = new Map<number, number>()
+      const items = members.map((x) => {
+        const rank = tierRank(x.role)
+        const no = (seen.get(rank) ?? 0) + 1
+        seen.set(rank, no)
+        used.add(x.a.id)
+        return { a: x.a, role: x.role, no }
+      })
+      out.push({ key: g.id, name: g.name, items })
+    }
+
+    /* ② 剩下的没进组：仍按老口径把浅 / 深配上对，接在台账那几组后面 */
+    const rest = new Map<string, AssetView[]>()
+    for (const a of imgAssets) {
+      if (used.has(a.id)) continue
+      const k = pairOf(a.id)
+      rest.set(k, [...(rest.get(k) ?? []), a])
+    }
+    for (const [key, items] of rest) {
+      const name =
+        items.find((a) => a.groupName !== null)?.groupName ??
+        (items[0]?.display ?? key).replace(/[（(]\s*(浅色|深色)\s*[）)]\s*$/, '').trim()
+      out.push({
+        key,
+        name,
+        items: items.map((a, i) => ({ a, role: a.role ?? '', no: i + 1 })),
+      })
+    }
+    return out
+  }, [imgAssets, groupList])
+
+  /** 重新读一遍标注池（改名 / 删除之后要看到盘上的结果，不猜） */
+  const reloadPool = useCallback(async (): Promise<AnnoPoolEntry[] | null> => {
+    try {
+      return await wb.annoPool()
+    } catch (e) {
+      toasts.push(`标注池没读出来：${errText(e)}`)
+      return null
+    }
+  }, [])
+
+  const openPool = () => {
+    void reloadPool().then((list) => {
+      if (list === null) return
+      setPool(list)
+      setPoolOpen(true)
+    })
+  }
+
+  /** 这张图**换一份标注**：框换成新那份的；成品图后端同趟重烘 */
+  const useAnno = (entry: AnnoPoolEntry) => {
+    if (src === null || src.key.startsWith('file:') || src.w === 0) return
+    if (dirtyRef.current) {
+      toasts.push('这一张还有改动没保存，先保存或放弃。')
+      return
+    }
+    /* 复用的前提是"大小一样"（位置 / 序号由人判断）：尺寸不同就是框会飘 */
+    if (entry.size.w !== src.w || entry.size.h !== src.h) {
+      toasts.push(`「${entry.name}」量在 ${entry.size.w}×${entry.size.h}，这张是 ${src.w}×${src.h}，框会飘。`)
+      return
+    }
+    setPoolBusy(true)
+    void wb
+      .annoUse(src.key, entry.id, refScale(src.w))
+      .then((v) => {
+        setRepo({ path: v.path, doc: v.doc })
+        setMarks(withSteps(v.doc?.marks.map(markOf) ?? []))
+        setSel(null)
+        setPast([])
+        setFuture([])
+        setConflict(null)
+        clearStore(src.key)
+        setRenderStamp((n) => n + 1)
+        setPoolOpen(false)
+        toasts.push(`已换成「${entry.name}」`)
+      })
+      .catch((e: unknown) => toasts.push(`换不了：${errText(e)}`))
+      .finally(() => setPoolBusy(false))
+  }
+
+  const renameAnno = (entry: AnnoPoolEntry, name: string) => {
+    const next = name.trim()
+    if (next === '' || next === entry.name) return
+    setPoolBusy(true)
+    void wb
+      .annoRename(entry.id, next)
+      .then(async () => {
+        setRepo((cur) =>
+          cur.doc !== null && cur.doc.id === entry.id
+            ? { path: cur.path, doc: { ...cur.doc, name: next } }
+            : cur,
+        )
+        const list = await reloadPool()
+        if (list !== null) setPool(list)
+      })
+      .catch((e: unknown) => toasts.push(`改不了名：${errText(e)}`))
+      .finally(() => setPoolBusy(false))
+  }
+
+  const removeAnno = (entry: AnnoPoolEntry) => {
+    setPoolBusy(true)
+    void wb
+      .annoRemove(entry.id)
+      .then(async () => {
+        const list = await reloadPool()
+        if (list !== null) setPool(list)
+        toasts.push(`已删掉「${entry.name}」`)
+      })
+      .catch((e: unknown) => toasts.push(`删不掉：${errText(e)}`))
+      .finally(() => setPoolBusy(false))
+  }
+
+  /**
+   * 选图这一扇里直接管分组：写的还是同一个命令（`wb_set_group`），落盘后回的是
+   * **全量清单** —— 拿它换掉手里的这一份，选图与"当前这张属于哪组"立刻跟着变。
+   */
+  const saveGroup = async (
+    id: string,
+    name: string,
+    members: { asset: string; role: string }[],
+    order?: number,
+  ) => {
+    try {
+      const next = await wb.setGroup(id, name, members, order)
+      setAssets(next.assets)
+      setGroupList(next.groups)
+      assetsBus.bump()
+      toasts.push(`已写进台账：分组「${name}」`)
+    } catch (e) {
+      toasts.push(isAppError(e) ? e.message : String(e))
+    }
+  }
+
+  const removeGroup = async (id: string) => {
+    try {
+      const next = await wb.removeGroup(id)
+      setAssets(next.assets)
+      setGroupList(next.groups)
+      assetsBus.bump()
+      toasts.push(`已删除分组 ${id}，成员变回未分组`)
+    } catch (e) {
+      toasts.push(isAppError(e) ? e.message : String(e))
+    }
+  }
 
   const [repo, setRepo] = useState<RepoStamp>({ path: '', doc: null })
   /** 本机那份暂存比仓库那份新（或仓库还没有）时挂着它，面板上挑明让作者选 */
@@ -800,13 +960,13 @@ export default function AnnotatePage() {
     (next: Source) => {
       /*
        * 换到**别的组**、而当前这组还有改动没写进仓库 ⇒ 说一声（作者：「这个有改动没写进仓库，
-       * 这一些，我觉得这个完全没做好」）。同一组内浅⇄深切换不算（共用一份源稿、框没动）。
+       * 这一些，我觉得这个完全没做好」）。**每张图各一份标注**，所以只要换了图就算。
        * ★ 只提醒、不拦 —— 本机暂存已经把改动留住了（`writeStore`），切回来还在。
        */
       if (
         dirtyRef.current &&
         srcRef.current !== null &&
-        groupKeyOf(next) !== groupKeyOf(srcRef.current)
+        next.key !== srcRef.current.key
       ) {
         toasts.push('上一组还有改动没保存。')
       }
@@ -824,7 +984,7 @@ export default function AnnotatePage() {
       setRepo({ path: '', doc: null })
       setConflict(null)
 
-      const local = readStore()[groupKeyOf(next)] ?? null
+      const local = readStore()[next.key] ?? null
       /* 视图态（缩放 / 网格 / 吸附）是本机的，与源稿无关 */
       setZoom(local?.zoom ?? 'fit')
       setGrid(local?.grid ?? true)
@@ -923,7 +1083,7 @@ export default function AnnotatePage() {
   /* 编辑时随手存一份**本机暂存**（掉电不丢）—— 进仓库靠「写入仓库」那一颗 */
   useEffect(() => {
     if (src === null) return
-    writeStore(groupKeyOf(src), {
+    writeStore(src.key, {
       marks,
       zoom,
       grid,
@@ -964,8 +1124,9 @@ export default function AnnotatePage() {
        * ★★★ **按参考显示比例烧，不按当前缩放**（见 `refScale` 的头注）：成品图从此**固定** ——
        * 换视角、换窗口大小都不再影响它。想改框的粗细就改「框的样子」里那三格。
        */
-      .annoWrite(src.key, docOf(marks, src, assets ?? []), refScale(src.w))
+      .annoWrite(src.key, docOf(marks, src, repo.doc), refScale(src.w))
       .then((v) => {
+        const wasId = repo.doc?.id ?? null
         setRepo({ path: v.path, doc: v.doc })
         /*
          * ★ 客户视角立刻指向**刚写出去的那张成品图**：保存前它可能还指着台账那条
@@ -977,7 +1138,7 @@ export default function AnnotatePage() {
             : cur,
         )
         setConflict(null)
-        clearStore(groupKeyOf(src))
+        clearStore(src.key)
         /*
          * ★★★ **保存不清撤销栈**（作者：「甚至保存了也能撤销」）——
          * 这里只换 `repo`/清暂存，`past`/`future` 原样留着；保存之后 ⌘Z / 撤销键照样能
@@ -993,11 +1154,16 @@ export default function AnnotatePage() {
           previewUrlRef.current = null
         }
         setPreviewUrl(null)
-        toasts.push(`已写进仓库：${v.path}`)
+        /* 被多张共用的那份：后端已经另存了一份新的（只挂这张图）—— 得让作者知道 */
+        if (wasId !== null && v.doc !== null && v.doc.id !== wasId) {
+          toasts.push(`改动即新份：另存了「${v.doc.name}」`)
+        } else {
+          toasts.push(`已写进仓库：${v.path}`)
+        }
       })
       .catch((e: unknown) => toasts.push(`写不进仓库：${errText(e)}`))
       .finally(() => setSaving(false))
-  }, [assets, marks, src])
+  }, [marks, repo.doc, src])
 
   /**
    * **生成预览**（"拍一张照、不存相册"）：按**参考显示比例**（[`refScale`]，与当前缩放无关）
@@ -1008,7 +1174,7 @@ export default function AnnotatePage() {
     if (src === null || src.key.startsWith('file:') || src.w === 0) return
     setRendering(true)
     void wb
-      .annoRender(src.key, docOf(marks, src, assets ?? []), refScale(src.w))
+      .annoRender(src.key, docOf(marks, src, repo.doc), refScale(src.w))
       .then((shots) => {
         const mine = shots.find((s) => s.out.endsWith(renderedNameOf(src.path))) ?? shots[0]
         if (mine === undefined) {
@@ -1025,7 +1191,7 @@ export default function AnnotatePage() {
       })
       .catch((e: unknown) => toasts.push(`预览没生成：${errText(e)}`))
       .finally(() => setRendering(false))
-  }, [assets, marks, src])
+  }, [marks, repo.doc, src])
 
   /* 离开这一页时把 blob URL 撤掉（不然这一趟攒的图一直占着内存） */
   useEffect(
@@ -1039,11 +1205,10 @@ export default function AnnotatePage() {
   const sizeWarned = useRef(new Set<string>())
   useEffect(() => {
     if (src === null || src.w === 0) return
-    const saved = readStore()[groupKeyOf(src)]?.size ?? repo.doc?.source.size
+    const saved = readStore()[src.key]?.size ?? repo.doc?.size
     if (saved === undefined || (saved.w === src.w && saved.h === src.h)) return
-    const key = groupKeyOf(src)
-    if (sizeWarned.current.has(key)) return
-    sizeWarned.current.add(key)
+    if (sizeWarned.current.has(src.key)) return
+    sizeWarned.current.add(src.key)
     toasts.push('尺寸与原图不同，框会偏，需要重新量。')
   }, [src, repo.doc])
 
@@ -1130,7 +1295,7 @@ export default function AnnotatePage() {
     commit(marks)
     setMarks(base)
     setSel(null)
-    clearStore(groupKeyOf(src))
+    clearStore(src.key)
     toasts.push('已放弃，⌘Z 可撤回。')
   }, [commit, dirty, marks, repo.doc, src])
 
@@ -1538,13 +1703,13 @@ export default function AnnotatePage() {
          * ……我希望这个图点开不只是名字，还可以预览，你甚至可以用模态框去选择，而不是下拉菜单」）。
          *
          * ⇒ 下拉整个退场，换成一颗**定宽**的按钮：名字单行省略（不会再顶到后面的按钮上），
-         *   点开是带缩略图的模态框 ——「一组 = 一套图」在那里看得出哪几张共用一份标注。
+         *   点开是带缩略图的模态框 —— 一组几张、各自一份标注，在那里一眼看得出。
          */}
         <button
           type="button"
           className={`${c.btn} ${c.btnSm} ${s.pickBtn}`}
           onClick={() => setPickerOpen(true)}
-          title="换一张图。同一组共用一份标注，切过去框还在。"
+          title="换一张图。每张各有一份标注。"
         >
           <span className={s.pickName}>{src === null ? '选一张图' : src.label}</span>
           <Icon name="chevronDown" size={12} />
@@ -1553,6 +1718,22 @@ export default function AnnotatePage() {
           本地文件…
         </button>
         <input ref={fileRef} type="file" accept="image/*" className={s.file} onChange={onFile} />
+
+        <span className={s.sep} />
+        {/* 这张图当前用哪份标注 —— 点开是池子：换一份、改名、清理没人用的 */}
+        <button
+          type="button"
+          className={`${c.btn} ${c.btnSm} ${s.pickBtn}`}
+          disabled={src === null || src.key.startsWith('file:')}
+          onClick={openPool}
+          title="这一张用的标注；点开可以换一份、改名、清理没人用的。"
+        >
+          <span className={s.pickName}>
+            {repo.doc === null ? '标注 · 未命名' : `标注 · ${repo.doc.name}`}
+            {repo.doc !== null && repo.doc.assetIds.length > 1 && ` · ${repo.doc.assetIds.length} 张共用`}
+          </span>
+          <Icon name="chevronDown" size={12} />
+        </button>
 
         <span className={s.sep} />
         <button
@@ -1607,20 +1788,27 @@ export default function AnnotatePage() {
         {/*
           * ★★ 「适应」也要有**选中态**（2026-10-16 作者：「给那个适应加一个选中的那个背景呀，
           * 这样你就知道我有没有点适应了」）—— 判据是 `zoom === 'fit'`（它本身就是这一页的默认档）。
+          * ★ 这两颗都顺带 `viewReset()`：图上被拖出去之后，只改缩放档是回不来的（平移是另一本账）。
           */}
         <button
           type="button"
           className={`${c.btn} ${c.btnSm} ${zoom === 'fit' ? c.btnOn : ''}`}
-          onClick={() => setZoom('fit')}
-          title="缩放到适应窗口。"
+          onClick={() => {
+            setZoom('fit')
+            viewReset()
+          }}
+          title="缩放到适应窗口，回到画布中间。"
         >
           适应
         </button>
         <button
           type="button"
           className={`${c.btn} ${c.btnSm} ${zoom === 1 ? c.btnOn : ''}`}
-          onClick={() => setZoom(1)}
-          title="按原始像素显示。"
+          onClick={() => {
+            setZoom(1)
+            viewReset()
+          }}
+          title="按原始像素显示，回到画布中间。"
         >
           100%
         </button>
@@ -1887,7 +2075,7 @@ export default function AnnotatePage() {
                 {src.path}
                 {src.w > 0 && ` · ${src.w} × ${src.h}`}
                 {src.sourcePath !== undefined && ` · 原图 ${src.sourcePath}`}
-                {sibling !== null && ` · 同组：${sibling.path}，共用标注。`}
+
                 {clientView
                   ? previewUrl !== null
                     ? ' · 客户视角 · 临时预览；捏合缩放、双击复位。'
@@ -1952,7 +2140,7 @@ export default function AnnotatePage() {
                   type="button"
                   className={`${c.btn} ${c.btnSm}`}
                   onClick={() => {
-                    if (src !== null) clearStore(groupKeyOf(src))
+                    if (src !== null) clearStore(src.key)
                     setConflict(null)
                     setDiffOpen(false)
                     toasts.push('本机那份已丢掉')
@@ -2230,7 +2418,7 @@ export default function AnnotatePage() {
                 <div className={s.tips}>
                   <b>复制 TS</b> = 把这份标注贴回客户端源码 <code>openWithGuide.ts</code> 里的{' '}
                   <code>marks</code>；<b>复制 JSON</b> 是它的原始数据、
-                  <b>导入…</b> 把 JSON 贴回来接着编。坐标是<b>百分比</b>、浅 / 深两张图共用一份；
+                  <b>导入…</b> 把 JSON 贴回来接着编。坐标是<b>百分比</b>，换尺寸才会飘；
                   换图或重裁之后要重量（框跟的是图上的位置，图变了就飘）。
                 </div>
               </>
@@ -2246,24 +2434,37 @@ export default function AnnotatePage() {
       <ModalC14
         open={pickerOpen}
         title="选一张图"
-        subtitle="同一组共用一份标注，切过去框还在。"
+        subtitle="同一组的图按深色 / 浅色分档排，每张各有一份标注。"
         size="lg"
         onClose={() => setPickerOpen(false)}
+        headerExtra={
+          <button
+            type="button"
+            className={`${c.btn} ${c.btnSm}`}
+            onClick={() => {
+              setPickerOpen(false)
+              setMgrOpen(true)
+            }}
+          >
+            管理分组…
+          </button>
+        }
       >
         <div className={s.picker}>
           {src !== null && src.key.startsWith('file:') && (
             <p className={s.pickerNote}>当前看的是本地文件：{src.label}（仅本次有效）</p>
           )}
-          {groups.map((g) => (
+          {groups.map((g, gi) => (
             <section key={g.key} className={s.pickGroup}>
               <h3 className={s.pickGroupName}>
+                <span className={`${s.pickGroupNo} ${c.tnum}`}>{gi + 1}</span>
                 {g.name}
                 <span className={s.pickGroupCount}>
-                  {g.items.length} 张 · 共用一份标注
+                  {g.items.length} 张 · 各自一份标注
                 </span>
               </h3>
               <div className={s.pickGrid}>
-                {g.items.map((a) => (
+                {g.items.map(({ a, role, no }) => (
                   <button
                     key={a.id}
                     type="button"
@@ -2276,6 +2477,13 @@ export default function AnnotatePage() {
                   >
                     <span className={s.pickThumb}>
                       <img src={assetUrl(a.url)} alt="" loading="lazy" draggable={false} />
+                      {/* 档内序号：深色一排 1、2、3，浅色另数一排 —— 不混着数 */}
+                      {g.items.length > 1 && (
+                        <span className={`${s.pickNo} ${c.tnum}`}>
+                          {tierTag(role)}
+                          {no}
+                        </span>
+                      )}
                     </span>
                     <span className={s.pickCardName}>{a.display}</span>
                     {a.id === src?.key && <span className={s.pickNow}>当前</span>}
@@ -2286,6 +2494,28 @@ export default function AnnotatePage() {
           ))}
         </div>
       </ModalC14>
+
+      {/* 同一扇管理分组：建组 / 拉图 / 排序号都在这一框里，回来自动重取选图 */}
+      <GroupManagerModal
+        open={mgrOpen}
+        groups={groupList}
+        assets={assets ?? []}
+        onClose={() => setMgrOpen(false)}
+        onSave={saveGroup}
+        onRemove={removeGroup}
+      />
+
+      {/* 标注池：一份标注给多张图用；改了这张就另存一份；没人用的在这里清 */}
+      <AnnoPoolModal
+        open={poolOpen}
+        entries={pool}
+        currentId={repo.doc?.id ?? null}
+        busy={poolBusy}
+        onClose={() => setPoolOpen(false)}
+        onUse={useAnno}
+        onRename={renameAnno}
+        onRemove={removeAnno}
+      />
     </div>
   )
 }

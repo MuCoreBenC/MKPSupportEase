@@ -1045,6 +1045,11 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         // 前端只给资产 id，落点由后端从台账派生（读不到 = 还没拖过，合法，不是错误）
         app::annotation::wb_anno_read,
         app::annotation::wb_anno_write,
+        // 「标注池」（2026-12-06）：标注不隶属某张图，一份可被多张引用；改动即新份。
+        app::annotation::wb_anno_pool,
+        app::annotation::wb_anno_use,
+        app::annotation::wb_anno_rename,
+        app::annotation::wb_anno_remove,
         // 「生成预览」：按**当前视角**烘一张成品图**只回字节、一个盘都不写** ——
         // 相当于"拍一张照不存相册"（作者 2026-10-16）。确认满意了再 `wb_anno_write` 存进去。
         app::annotation::wb_anno_render,
