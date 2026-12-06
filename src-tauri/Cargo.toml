@@ -15,7 +15,16 @@ default-run = "mkp-support-ease"
 [lib]
 # 名字里的下划线是 crate 名规范；main.rs 按这个名字调 run()
 name = "mkp_support_ease_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# **只出 rlib**（2026-12-07）：`staticlib` / `cdylib` 是 Tauri 移动端模板留下的，桌面端
+# 一颗可执行物都不用它们（`src-tauri/src/main.rs` 走 `mkp_support_ease_lib::run`）。
+#
+# 留着的代价实测过：
+# - rustc 对 `staticlib` / `cdylib` **不加 metadata 哈希后缀**，三份产物固定叫
+#   `libmkp_support_ease_lib.{rlib,a,dylib}`；两套 feature 组合落进同一个 target 就互相覆盖，
+#   而 cargo 判"新不新"只看 mtime 与指纹 json（`checksum:false`，不校验内容）—— 覆盖了它不知道。
+# - 每改一次 Rust 要多写 229~289 MB 的静态库（1733 个成员）并多一次 dylib 链接，
+#   dev 循环里这一笔谁也拿不到。
+crate-type = ["rlib"]
 
 # 「发布软件版本」的命令行入口（发布内核 2.0 起叫 `ship`）。
 #

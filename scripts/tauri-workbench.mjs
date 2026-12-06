@@ -30,9 +30,10 @@ import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { join, resolve } from 'node:path'
 import { announceBuild } from './build-stamp.mjs'
+import { WORKBENCH_TARGET } from './target-dirs.mjs'
 
 const REPO_ROOT = resolve(fileURLToPath(new URL('../', import.meta.url)))
-const TARGET_DIR = join(REPO_ROOT, 'target-workbench')
+const TARGET_DIR = WORKBENCH_TARGET
 
 const action = process.argv[2]
 if (action !== 'dev' && action !== 'build') {

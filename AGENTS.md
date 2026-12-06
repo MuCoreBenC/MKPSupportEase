@@ -120,6 +120,12 @@ presets/…（源）→ crates/preset/assets/presets/*（include_str! 进客户�
 
 - 工作台那份配置的产物叫 `mkp-workbench`（`mainBinaryName`），客户端叫 `mkp-support-ease`。
   两档 cargo 产物目录分开：客户端 `target/`，工作台 `target-workbench/`。
+- **目录由 feature 决定，不由心情决定**：任何 `--features workbench` 的 cargo 命令——
+  包括手敲的 `cargo test … --features workbench`、IDE 里点单条测试——产物一律进
+  `target-workbench/`（走 `npm run presets` / `preview:*` / `ship`，或设 `CARGO_TARGET_DIR`）。
+  唯一出处是 `scripts/target-dirs.mjs`；`cargo-workbench.mjs` 是它的 cargo 入口。
+- 判据：跑完工作台档命令，`target/debug/deps/libmkp_support_ease_lib-*.rlib` 的 mtime 不变。
+  变了说明有人绕过了上面那条，理由与现场见 `docs/ARCHITECTURE.md` §11。
 - 不许绕过 `npm run tauri:workbench:build` 手敲
   `tauri build --config src-tauri/tauri.workbench.conf.json`：工作台配置的 `app.windows`
   是空数组，那颗二进制装上去进程起得来、没有窗。

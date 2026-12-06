@@ -22,6 +22,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { join, resolve } from 'node:path'
 import { announceBuild } from './build-stamp.mjs'
+import { CLIENT_TARGET } from './target-dirs.mjs'
 
 const REPO_ROOT = resolve(fileURLToPath(new URL('../', import.meta.url)))
 
@@ -42,7 +43,7 @@ const REPO_ROOT = resolve(fileURLToPath(new URL('../', import.meta.url)))
  * 显式给同一个目录，cargo 与 tauri 才看同一份产物（工作台那档一直是对的，
  * 因为它本来就设了 `CARGO_TARGET_DIR=target-workbench`）。
  */
-const TARGET_DIR = join(REPO_ROOT, 'target')
+const TARGET_DIR = CLIENT_TARGET
 
 const args = process.argv.slice(2)
 if (args.length === 0) {

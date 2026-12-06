@@ -29,6 +29,7 @@ import { execFileSync } from 'node:child_process'
 import { argv, exit } from 'node:process'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { WORKBENCH_TARGET } from './target-dirs.mjs'
 
 const REPO = resolve(fileURLToPath(new URL('.', import.meta.url)), '..')
 
@@ -66,12 +67,22 @@ const check = args.includes('--check') || args.includes('--inspect')
 const dryRun = args.includes('--dry-run')
 const confirmed = args.includes('--confirm')
 
-/* 内核那条路：cargo run --bin ship */
+/* 内核那条路：cargo run --bin ship
+ *
+ * `CARGO_TARGET_DIR` 必须在这里钉住：内核带 `--features workbench`，落在 `target/` 会把
+ * 客户端那三份无哈希后缀的 lib 产物覆盖掉（见 scripts/target-dirs.mjs）。
+ * 下面 `npm run tauri -- build` 与 `npm run presets` 各自都会重新指定目录，
+ * 这里只影响内核这一颗进程。 */
 function kernel(passArgs) {
   const out = execFileSync(
     'cargo',
     ['run', '--quiet', '--bin', 'ship', '--features', 'workbench', '--', ...passArgs],
-    { cwd: REPO, encoding: 'utf8', stdio: ['inherit', 'pipe', 'inherit'] },
+    {
+      cwd: REPO,
+      encoding: 'utf8',
+      stdio: ['inherit', 'pipe', 'inherit'],
+      env: { ...process.env, CARGO_TARGET_DIR: WORKBENCH_TARGET },
+    },
   )
   const line = out.trim().split('\n').filter(Boolean).pop()
   if (!line) return null

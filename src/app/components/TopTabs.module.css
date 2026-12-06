@@ -150,10 +150,11 @@ html[data-booting='1'] .bar {
  * 作者要的观感是「感觉那种可以按压的感觉」，且**不要引导层**（「没必要出提示那种太繁琐了，
  * 就很简单，让用户自己摸索到就算了。可能一开始它会发光，或者闪一下」）。
  *
- * ⇒ 三条一起给，够了就收手：
- *   ① 悬停：底色浮一层 + 字色提一档（**不换字号/字重**，否则会挤动右边那排页签）；
+ * ⇒ 四条一起给，够了就收手：
+ *   ① 悬停：底色浮一层 + 指针换成手型（它是按钮，不是标题栏上的装饰字）；
  *   ② 按压：`transform: scale(0.96)` —— 这是"可按压"最直接的信号，比换色更本能；
- *   ③ 入场：首屏轻轻"亮一下"（一次就完，不循环 —— 循环会变成干扰源）。
+ *   ③ 入场：首屏轻轻"亮一下"（一次就完，不循环 —— 循环会变成干扰源）；
+ *   ④ 拖窗期间：上面 ①② 全部撤掉（见文件末尾 `body[data-window-dragging]` 那段）。
  *
  * ★★★ 绝不能改 `font-size` / `letter-spacing` / `padding` 的任何状态值：
  * 它是 `.bar` 里参与 flex 的一项，宽度一动，**右边那排页签和那条滑动下划线**全跟着跳
@@ -178,7 +179,9 @@ html[data-booting='1'] .bar {
   /* ↑ `padding` 是**唯一**会影响盒模型的属性，但它是**常量**（不随状态变），
      所以宽度稳定；它只是让"可点区域"比字本身大一圈，好点。 */
 
-  cursor: default; /* 标题栏里几乎所有东西都是 default，突然冒个手型反而突兀 */
+  /* 指针语言由 `[data-clickable='true']` 那条给（手型）：字标是按钮。
+     底色这份仍是箭头 —— 将来若它不再可点，别处悬停不该冒出"能按"的暗示。 */
+  cursor: default;
   transition:
     background-color 0.14s ease,
     color 0.14s ease,
@@ -190,6 +193,7 @@ html[data-booting='1'] .bar {
    想再"提一档"只能加字重/描边，那会改宽度 ⇒ 挤动右边页签（见上面那段账）。 */
 .logo[data-clickable='true']:hover {
   background: var(--hover-1);
+  cursor: pointer;
 }
 
 .logo[data-clickable='true']:active {
@@ -220,9 +224,13 @@ body[data-window-dragging='true'] .logo[data-clickable='true']:active {
   background: transparent;
 }
 
-/* 入场"亮一下"：一次，不循环。`forwards` 把终态按在"完全不着色"上，
-   不留残影（这是全站那条"fill:forwards 会把元素永久按在透明"的相反用法 ——
-   这里终态恰恰就是透明，所以安全）。 */
+/* 入场"亮一下"：一次，不循环。
+ *
+ * ★★★ **不能带 `both` / `forwards`**：动画跑着的那些值优先级高于普通声明，
+ *   带着 fill 就是"这一条 `background` 永远由动画说了算" —— 于是 `:hover` 那层底色
+ *   **一次都出不来**（作者报的"悬停没有背景"就是这个）。
+ *   不带 fill 时：起播前用基础值（`transparent`）、跑完回到基础值（同一个 `transparent`），
+ *   像素与原来的终态一模一样，只是把悬停那层让出来了。 */
 @keyframes logo-nudge {
   0% {
     background: transparent;
@@ -236,7 +244,7 @@ body[data-window-dragging='true'] .logo[data-clickable='true']:active {
 }
 
 .logo[data-clickable='true'] {
-  animation: logo-nudge 1.1s ease-out 0.55s 1 both;
+  animation: logo-nudge 1.1s ease-out 0.55s 1;
 }
 
 /*

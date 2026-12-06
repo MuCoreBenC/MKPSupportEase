@@ -425,3 +425,63 @@ B 只作为一次性迁移输入：旧名到新身份的映射表在旧 spec 的
 两条判据各堵一半，缺一条都留口子：源码扫描证明**没有别的调用点**，
 运行时那条证明**真跑起来确实没动**（「没有调用」这件事本身没有运行时表现）。
 
+## 11. 构建产物：两档共用一个 target 会互相覆盖
+
+### 11.1 现场（2026-12-07 实测）
+
+| 观察 | 数值 |
+| --- | --- |
+| `target/debug/deps/libmkp_support_ease_lib.{rlib,a,dylib}` | **没有 metadata 后缀**；`.a` 229 MB / 1733 个成员 |
+| 同 workspace 的 `libpostprocess-9ed33d1d21f317e3.rlib` / `libpreset-4166fb9092fab961.rlib` | **有**后缀，同一个 target 里可以有多份 |
+| `cargo build -p mkp-support-ease`（默认 feature） | `…-<hex>.rlib` 141,319,496 B |
+| `cargo build -p mkp-support-ease --no-default-features`（**`tauri dev` 自己加的那个参数**） | `…-<另一个 hex>.rlib` 141,321,600 B —— 与上一行**不是同一个 unit** |
+| 同一 target 里再跑 `cargo build -p mkp-support-ease --features workbench` | `…-<第三个 hex>.rlib` 210,281,816 B |
+
+后缀是 `crate-type` 决定的：`[lib]` 里带 `staticlib` / `cdylib` 时 rustc 对**这个 crate 的
+rlib 也不加 metadata 后缀**（那两种产物本来就要固定名字给外部链接器用）。
+`staticlib` / `cdylib` 是 Tauri 移动端模板留下的，桌面端一颗可执行物都不用它们
+（`src-tauri/src/main.rs` 走 `mkp_support_ease_lib::run`，全仓没有 `.a` / `.dylib` 的消费方）。
+
+### 11.2 为什么只有 `cargo clean -p` 能好
+
+cargo 判「产物新不新」只看两样：dep-info 里的 **mtime**，与 `.fingerprint/*.json` 里那几个哈希
+（本仓实测 `"checksum": false` —— **不校验内容**）。于是：
+
+1. 第二个 cargo 用同一个文件名写出另一套产物。同一个 `target/` 里至少有三条线会写这个路径：
+   `tauri dev`（`--no-default-features`）、裸 `cargo build` / `cargo test`（不带这个参数）、
+   以及任何带 `--features workbench` 的（`npm run presets`、`preview:*`、`ship`、`check:rust`
+   的两条、**IDE 里点一条 `cargo test … --features workbench`**）—— 三者的 metadata 各不相同；
+2. 两个 unit 的指纹分住在各自目录里，都认为自己是新的；
+3. 下游拿到的可能是另一档的 rlib，内容与它自己的指纹无关，**cargo 不会发现**；
+4. `cargo clean -p mkp-support-ease -p mkpse-postprocess` 把这些文件和它们的指纹一起删掉，
+   强制一次一致的重建 —— 它「有效」的原因只有这一条，不是增量编译坏了。
+
+### 11.3 判定表（下次链接失败先对这张表）
+
+| `ld` 报告 | 归因 | 对策 |
+| --- | --- | --- |
+| `Undefined symbols` / `symbol(s) not found` | 链到了另一档的 rlib（本轮修掉的那种） | 看 `target/debug/deps` 里同名产物有几份、mtime 谁新 |
+| `duplicate symbol` | 同一份 C 静态库被两条线各带一份（`ring` / `objc2-exception-helper` / `libwebp`） | `ls target/debug/build/<crate>-*/out/*.a` 数份数 |
+| `file too small` / `archive has no index` / `not a mach-o file` | 链接被打断留下的截断产物（`tauri dev` 重启会杀自己的 cargo） | 记录被打断的那一步；cargo 写指纹在产物之后，正常情况会自愈 |
+| `library not found for -lX` | 某个 `-sys` 的 `build/<crate>-<hash>/out` 没了而 rlib 还在 | 查是谁清了 build 目录 |
+| 只有 `linking with cc failed` 一句 | **证据不足**，别改配置 | 重跑一次并把 `= note:` 之后整段存进 `.scratch/` |
+
+### 11.4 两条规矩
+
+- **`crate-type` 只留 `rlib`**（`src-tauri/Cargo.toml`）：产物带哈希后缀，两档在同一 target 里也不会
+  互相覆盖；顺带每次改 Rust 少写 229~289 MB 静态库、少一次 dylib 链接。
+- **feature 决定 target 目录**：客户端档 → `target/`，工作台档（任何 `--features workbench`）→
+  `target-workbench/`。唯一出处 `scripts/target-dirs.mjs`；`scripts/cargo-workbench.mjs` 是
+  `npm run presets` / `preview:*` 的 cargo 入口（`package.json` 里不写 `VAR=x cargo`，
+  Windows 的 cmd 不认那套前缀）。
+  判据：跑完工作台档命令，`target/debug/deps/libmkp_support_ease_lib-*.rlib` 的 mtime 不变。
+
+### 11.5 不做的事
+
+- 不关增量编译、不在启动前自动 `cargo clean`、不改 `scripts/clean-target.sh`。
+- `gen-trace-types.mjs` / `check-calibration-assets.mjs` 只编 `mkpse-postprocess`，产物带哈希，
+  不参与上面那条冲突 —— 别顺手把它们也搬进 `target-workbench`。
+- `check/run.mjs` 的两条 workbench step 留在 `target/`：clippy 只出元数据（`.rmeta` 本来就带哈希），
+  `cargo test --features workbench` 现在写成另一个哈希文件、不再覆盖客户端那份；
+  搬进 `target-workbench` 会让 CI 白编一整套依赖。
+
