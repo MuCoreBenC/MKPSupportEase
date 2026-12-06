@@ -108,6 +108,7 @@ function installerSteps() {
 const JOBS = {
   web: [
     { cmd: npm, args: ['run', 'version:check'] },
+    { cmd: npm, args: ['run', 'check:trace-contract'] },
     { cmd: npm, args: ['run', 'lint'] },
     { cmd: npx, args: ['tsc', '-b'] },
     { cmd: npm, args: ['run', 'build'] },

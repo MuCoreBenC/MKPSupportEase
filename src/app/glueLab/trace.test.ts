@@ -71,4 +71,43 @@ describe('trace 文件配对与解析', () => {
     const doc = parseTrace('{oops\n' + DOC)
     expect(doc.issues.some((x) => x.includes('不是 JSON'))).toBe(true)
   })
+
+  it('旧 trace 缺新字段时给空集合，不臆造', () => {
+    const rec = parseTrace(DOC).records[0]
+    expect(rec?.pass).toBeUndefined()
+    expect(rec?.stage).toBeUndefined()
+    expect(rec?.inputRange).toBeUndefined()
+    expect(rec?.layerIndices).toEqual([])
+    expect(rec?.operations).toEqual([])
+  })
+
+  it('解析 additive 事件字段并过滤未知操作', () => {
+    const doc = [
+      JSON.stringify({ kind: 'header', schema_version: 1, input_name: 'a.gcode', input_sha256: 'x', input_lines: 10 }),
+      JSON.stringify({
+        kind: 'record', id: 'edge_band/edge', name: '边缘带', order: 0,
+        before_lines: 10, after_lines: 12, added: 0, removed: 0, hunks: [], layers: [], meta: {},
+        pass: 1, stage: 'edge_band',
+        input_range: { start: 3, end: 5 }, output_range: { start: 4, end: 6 },
+        layer_indices: [2], feature_ids: ['F-1'], annotation_ids: ['A-128'],
+        operations: [
+          { type: 'insert', source_range: { start: 3, end: 5 }, output_range: { start: 4, end: 6 } },
+          { type: 'bogus' },
+        ],
+        geometry_refs: [{ kind: 'feature', id: 'F-1' }], reason: 'edge distance',
+      }),
+      JSON.stringify({ kind: 'summary', schema_version: 1, output_name: 'a.gcode', output_sha256: 'y', output_lines: 12, records: 1 }),
+    ].join('\n')
+    const rec = parseTrace(doc).records[0]
+    expect(rec?.pass).toBe(1)
+    expect(rec?.stage).toBe('edge_band')
+    expect(rec?.inputRange).toEqual({ start: 3, end: 5 })
+    expect(rec?.outputRange).toEqual({ start: 4, end: 6 })
+    expect(rec?.layerIndices).toEqual([2])
+    expect(rec?.featureIds).toEqual(['F-1'])
+    expect(rec?.annotationIds).toEqual(['A-128'])
+    expect(rec?.geometryRefs).toEqual([{ kind: 'feature', id: 'F-1' }])
+    expect(rec?.reason).toBe('edge distance')
+    expect(rec?.operations).toEqual([{ type: 'insert', sourceRange: { start: 3, end: 5 }, outputRange: { start: 4, end: 6 } }])
+  })
 })

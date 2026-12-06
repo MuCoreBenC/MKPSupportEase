@@ -39,7 +39,7 @@ use crate::gcode::{
     MARKER_EDGE_NORMAL, MARKER_EDGE_RAISE, MARKER_ZJUMP_INTERNAL, MARKER_ZJUMP_START,
     extract_coord, format_float,
 };
-use crate::pipeline::trace;
+use crate::pipeline::trace::{self, GeometryRef, TraceEventExtras, TraceOperation};
 
 /// 格子的边长（mm）。涂胶线间距约一个喷嘴宽（0.4mm），这个粒度足够把并排的线连成一片。
 const CELL_MM: f64 = 0.25;
@@ -537,6 +537,7 @@ pub(crate) fn apply(
     let mut out: Vec<String> = Vec::with_capacity(iface.len());
     /* 当前发射端的落笔档：`false` = 正常，`true` = 抬高。只在切换处插标记 */
     let mut raised = false;
+    let mut edge_features: Vec<String> = Vec::new();
 
     for (idx, line) in iface.iter().enumerate() {
         /*
@@ -563,6 +564,9 @@ pub(crate) fn apply(
         for p in pieces {
             /* 下方支撑余量够 ⇒ 这一小段不抬（只在「本来要抬」时才有意义） */
             let edge = p.edge && !under.is_some_and(|(grid, mm)| grid.covers(m, p.t0, p.t1, mm));
+            if edge {
+                edge_features.push(format!("edge:{}", m.line));
+            }
             if edge != raised {
                 out.push(if edge {
                     MARKER_EDGE_RAISE.to_string()
@@ -588,8 +592,17 @@ pub(crate) fn apply(
         .iter()
         .filter(|l| l.as_str() == MARKER_EDGE_RAISE)
         .count();
-    trace::event(
-        "edge",
+    edge_features.sort_unstable();
+    edge_features.dedup();
+    let geometry_refs = edge_features
+        .iter()
+        .map(|id| GeometryRef {
+            kind: "edge_move".to_string(),
+            id: id.clone(),
+        })
+        .collect();
+    trace::event_ex(
+        "edge_band/edge",
         "边缘带标记",
         iface.len(),
         out.len(),
@@ -598,6 +611,26 @@ pub(crate) fn apply(
             ("lift", serde_json::json!(lift)),
             ("raiseMarks", serde_json::json!(raise)),
         ]),
+        TraceEventExtras {
+            pass: Some(1),
+            stage: Some("edge_band".to_string()),
+            layer_indices: Vec::new(),
+            feature_ids: edge_features.clone(),
+            annotation_ids: vec![
+                MARKER_EDGE_RAISE.to_string(),
+                MARKER_EDGE_NORMAL.to_string(),
+            ],
+            operations: vec![TraceOperation {
+                op_type: "insert".to_string(),
+                source_range: None,
+                output_range: None,
+            }],
+            geometry_refs,
+            reason: Some(format!(
+                "按真实距离场判定：外 {lines} 条 × 实测线距，抬升 {lift}mm；下方支撑覆盖的段不抬"
+            )),
+            ..TraceEventExtras::default()
+        },
     );
     out
 }

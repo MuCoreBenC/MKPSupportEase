@@ -36,6 +36,8 @@ import type { LineAlignment } from '../../src/app/glueLab/diff'
 import { indexLines, splitLines } from '../../src/app/glueLab/lines'
 import { buildImportCandidates } from '../../src/app/glueLab/importFiles'
 import type { ImportCandidate, ImportRole } from '../../src/app/glueLab/importFiles'
+import { buildWorkbenchModel } from '../../src/app/glueLab/pipelineEvents'
+import type { WorkbenchMode } from '../../src/app/glueLab/pipelineEvents'
 import { parseTrace } from '../../src/app/glueLab/trace'
 import type { TraceDocument, TraceRecord } from '../../src/app/glueLab/trace'
 import type { LineIndex } from '../../src/app/glueLab/lines'
@@ -58,6 +60,8 @@ import { View2d } from './view2d'
 import { ViewCube } from './viewcube'
 import { View3d } from './view3d'
 import { FlowView } from './view-flow'
+import { PipelineView } from './view-pipeline'
+import { WorkbenchView } from './view-workbench'
 import { GROUP_COLORS, ViewLayer } from './view-layer'
 import type { LayerColorMode } from './view-layer'
 
@@ -72,7 +76,7 @@ const state = {
   blocks: [] as LabBlock[],
   index: 0,
   lines: 2,
-  view: '2d' as '2d' | '3d' | 'layer' | 'flow',
+  view: '2d' as '2d' | '3d' | 'layer' | 'flow' | 'workbench',
   selected: null as number | null,
   field: null as EdgeField | null,
   pitch: { mm: 0.4, samples: 0, fallback: true } as PitchEstimate,
@@ -220,6 +224,13 @@ const el = {
   flowHunks: $('flow-hunks'),
   flowCanvas: $<HTMLCanvasElement>('flow-canvas'),
   flowOverview: $('flow-overview'),
+  workbench: $('workbench'),
+  wbLeft: $('wb-left'),
+  wbRight: $('wb-right'),
+  wbTimeline: $('wb-timeline'),
+  wbStatus: $('wb-status'),
+  wbPipeline: $('wb-pipeline'),
+  wbCanvas: $<HTMLCanvasElement>('wb-canvas'),
   llayer: $<HTMLInputElement>('llayer'),
   llayerVal: $('llayer-val'),
   lprev: $('lprev'),
@@ -255,6 +266,96 @@ const viewLayer = new ViewLayer(
   },
 )
 const flowView = new FlowView(el.flowCanvas)
+const pipelineView = new PipelineView(el.wbPipeline, (pass) => {
+  const first = buildWorkbenchModel(state.trace).events.find((event) => event.pass === pass)
+  if (first !== undefined) selectWorkbenchEvent(first.id)
+})
+let workbenchView: WorkbenchView
+
+function movesInRange(range: { start: number; end: number }): number[] {
+  const index = state.lineIndex
+  if (index === null) return []
+  const out: number[] = []
+  for (let line = range.start - 1; line <= range.end - 1 && out.length < 5000; line += 1) {
+    if (line < 0 || line >= index.moveOfLine.length) continue
+    if (index.blockOfLine[line] !== state.index) continue
+    const move = index.moveOfLine[line]
+    if (move >= 0) out.push(move)
+  }
+  return out
+}
+
+function segsOfMoves(moves: readonly number[]): number[] {
+  const block = state.blocks[state.index]
+  if (block === undefined) return []
+  const set = new Set(moves)
+  return block.segments.flatMap((seg, i) => {
+    for (let move = seg.first; move <= seg.last; move += 1) if (set.has(move)) return [i]
+    return []
+  })
+}
+
+function applyEventHighlight(moves: number[]): void {
+  view2d.setEventHighlight(moves)
+  view3d.setEventHighlight(moves)
+  viewLayer.setEventHighlight(segsOfMoves(moves))
+}
+
+function syncWorkbenchFromLine(line: number): void {
+  const hit = buildWorkbenchModel(state.trace).events.find((event) => {
+    const range = event.outputRange
+    return range !== undefined && line + 1 >= range.start && line + 1 <= range.end
+  })
+  if (hit !== undefined && hit.id !== workbenchView.currentEventId) workbenchView.setEvent(hit.id)
+}
+
+function selectWorkbenchEvent(id: string): void {
+  workbenchView.setEvent(id)
+  const event = buildWorkbenchModel(state.trace).byId.get(id)
+  const moves = event?.outputRange === undefined ? [] : movesInRange(event.outputRange)
+  applyEventHighlight(moves)
+  if (moves.length > 0) selectMove(moves[0] as number, { center: true })
+}
+
+function refreshWorkbench(): void {
+  const model = buildWorkbenchModel(state.trace)
+  pipelineView.setModel(model)
+  workbenchView.setModel(model, state.trace)
+}
+
+function setWorkbenchMode(mode: WorkbenchMode): void {
+  el.workbench.querySelectorAll<HTMLElement>('[data-wb-mode]').forEach((b) => {
+    b.classList.toggle('on', b.dataset.wbMode === mode)
+  })
+  workbenchView.setMode(mode)
+}
+
+workbenchView = new WorkbenchView(
+  {
+    root: el.workbench,
+    left: el.wbLeft,
+    right: el.wbRight,
+    timeline: el.wbTimeline,
+    status: el.wbStatus,
+    pipeline: el.wbPipeline,
+    canvas: el.wbCanvas,
+  },
+  {
+    onMode: (mode) => {
+      el.workbench.querySelectorAll<HTMLElement>('[data-wb-mode]').forEach((b) => {
+        b.classList.toggle('on', b.dataset.wbMode === mode)
+      })
+      workbenchView.setMode(mode)
+    },
+    onEvent: (id) => selectWorkbenchEvent(id),
+    onFocusRange: () => {},
+  },
+)
+el.workbench.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-wb-mode]')
+  const mode = btn?.dataset.wbMode
+  if (mode === 'pipeline' || mode === 'spatial' || mode === 'trace') setWorkbenchMode(mode)
+})
 const viewCube = new ViewCube(el.cube)
 viewCube.onPick = (dir) => view3d.setDirection(dir)
 const code = new CodePanel(el.code)
@@ -433,6 +534,8 @@ function loadTextSync(
   el.llayer.value = String(top)
   setLayer(top)
   if (state.view === 'layer') refreshLayerView(true)
+  applyEventHighlight([])
+  refreshWorkbench()
   scanNarrow()
 }
 
@@ -580,6 +683,7 @@ function attachTrace(name: string, text: string): void {
   state.flowStage = 0
   state.flowLayer = -1
   stopFlowPlayback()
+  refreshWorkbench()
   if (state.view === 'flow') renderFlow()
 }
 
@@ -622,6 +726,8 @@ function selectMove(index: number | null, opts: { center?: boolean; at?: 'from' 
   renderDetail()
   renderStrip()
   code.setMove(index)
+  const pickedLine = state.blocks[state.index]?.moves[index ?? -1]?.line
+  if (pickedLine !== undefined) syncWorkbenchFromLine(pickedLine)
   if (index === null || opts.center !== true) return
   const block = state.blocks[state.index]
   const m = block?.moves[index]
@@ -643,6 +749,7 @@ function selectLine(line: number): void {
     selectMove(move, { center: true })
     return
   }
+  syncWorkbenchFromLine(line)
   code.showLine(line)
 }
 
@@ -1104,7 +1211,7 @@ function applyOffsetVisibility(): void {
   el.offtoggle.setAttribute('aria-pressed', String(shown))
 }
 
-function applyView(next: '2d' | '3d' | 'layer' | 'flow'): void {
+function applyView(next: '2d' | '3d' | 'layer' | 'flow' | 'workbench'): void {
   state.view = next
   document.body.dataset.view = next
   el.view.querySelectorAll('button').forEach((b) => {
@@ -1113,18 +1220,19 @@ function applyView(next: '2d' | '3d' | 'layer' | 'flow'): void {
   el.c2d.classList.toggle('hidden', next !== '2d')
   el.clayer.classList.toggle('hidden', next !== 'layer')
   el.flow.classList.toggle('hidden', next !== 'flow')
+  el.workbench.classList.toggle('hidden', next !== 'workbench')
   el.scale.classList.toggle('hidden', next !== '2d')
   /* 「显示」眼睛（模型类别）在 3D 与层视图都用 */
   el.layers.classList.toggle('hidden', next !== '3d' && next !== 'layer')
   el.cube.classList.toggle('hidden', next !== '3d')
   el.layerctl.classList.toggle('hidden', next !== 'layer')
   el.lgapWrap.classList.toggle('hidden', state.groupRule !== 'global')
-  el.side.classList.toggle('hidden', next === 'layer' || next === 'flow')
+  el.side.classList.toggle('hidden', next === 'layer' || next === 'flow' || next === 'workbench')
   applyOffsetVisibility()
-  el.strip.classList.toggle('hidden', next === 'layer' || next === 'flow')
-  el.faces.classList.toggle('hidden', next === 'layer' || next === 'flow')
-  el.detail.classList.toggle('hidden', next === 'layer' || next === 'flow')
-  el.code.classList.toggle('hidden', next === 'layer' || next === 'flow')
+  el.strip.classList.toggle('hidden', next === 'layer' || next === 'flow' || next === 'workbench')
+  el.faces.classList.toggle('hidden', next === 'layer' || next === 'flow' || next === 'workbench')
+  el.detail.classList.toggle('hidden', next === 'layer' || next === 'flow' || next === 'workbench')
+  el.code.classList.toggle('hidden', next === 'layer' || next === 'flow' || next === 'workbench')
   el.groups.classList.toggle('hidden', next !== 'layer')
   el.detailTitle.textContent = next === 'layer' ? '层分组' : '逐条诊断'
   if (next === 'layer') el.detailSub.textContent = ''
@@ -1136,10 +1244,15 @@ function applyView(next: '2d' | '3d' | 'layer' | 'flow'): void {
   view3d.setVisible(next === '3d')
   if (next === '2d') view2d.resize()
   /* 从层视图回来：右栏与色带被跳过了，重新写一遍 */
-  if (next !== 'layer' && next !== 'flow') {
+  if (next !== 'layer' && next !== 'flow' && next !== 'workbench') {
     renderFaces()
     renderDetail()
     renderStrip()
+  }
+  if (next === 'workbench') {
+    view3d.setVisible(false)
+    refreshWorkbench()
+    return
   }
   if (next === 'flow') {
     view3d.setVisible(false)
@@ -1251,6 +1364,7 @@ el.flowLayer.addEventListener('input', () => {
 
 window.addEventListener('resize', () => {
   if (state.view === 'flow') flowView.resize()
+  if (state.view === 'workbench') workbenchView.render()
 })
 
 
@@ -1264,10 +1378,12 @@ el.view.addEventListener('click', (e) => {
         ? 'layer'
         : btn.dataset.view === 'flow'
           ? 'flow'
-          : '2d'
+          : btn.dataset.view === 'workbench'
+            ? 'workbench'
+            : '2d'
   if (next === state.view) return
   /* 进出层视图直接换；不做 3D 伪顶视那套过渡 */
-  if (next === 'layer' || next === 'flow' || state.view === 'layer' || state.view === 'flow') {
+  if (next === 'layer' || next === 'flow' || next === 'workbench' || state.view === 'layer' || state.view === 'flow' || state.view === 'workbench') {
     applyView(next)
     return
   }

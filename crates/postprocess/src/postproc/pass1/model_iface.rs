@@ -4,7 +4,7 @@
 #![allow(clippy::needless_range_loop)]
 
 use crate::gcode::{MARKER_ZJUMP_INTERNAL, MARKER_ZJUMP_START, extract_coord};
-use crate::pipeline::trace;
+use crate::pipeline::trace::{self, TraceEventExtras, TraceOperation};
 
 use super::ironing_facts::MergeStats;
 
@@ -420,12 +420,25 @@ pub(crate) fn build_per_model_iface(
         result.extend(i_grp);
     }
 
-    trace::event(
-        "merge",
+    trace::event_ex(
+        "model_iface/merge",
         "熨烫与支撑面合并",
         iface_ironing.len() + iface_moisture.len(),
         result.len(),
         trace::meta_pairs([("minCoverage", serde_json::json!(min_coverage))]),
+        TraceEventExtras {
+            pass: Some(1),
+            stage: Some("model_iface".to_string()),
+            operations: vec![TraceOperation {
+                op_type: "keep".to_string(),
+                source_range: None,
+                output_range: None,
+            }],
+            reason: Some(format!(
+                "按覆盖率 {min_coverage:?} 合并熨烫与支撑面路径；只记计数，不记全局行范围"
+            )),
+            ..TraceEventExtras::default()
+        },
     );
     (result, MergeStats { min_coverage })
 }

@@ -117,6 +117,7 @@
           <button data-view="3d">3D</button>
           <button data-view="layer">层</button>
           <button data-view="flow">流程</button>
+          <button data-view="workbench">内核</button>
         </div>
         <!-- 偏移卡开关：层视图下强制收起，切回 2D/3D 按这个状态显示 -->
         <button id="offtoggle" type="button" class="btn" aria-pressed="true" title="显示或收起涂胶偏移卡">偏移</button>
@@ -168,6 +169,23 @@
               <div id="flow-hunks" class="flow-hunks"></div>
             </div>
           </div>
+        </div>
+        <div id="workbench" class="workbench hidden">
+          <div class="wb-bar">
+            <button type="button" data-wb-mode="pipeline" class="on">管线</button>
+            <button type="button" data-wb-mode="spatial">空间</button>
+            <button type="button" data-wb-mode="trace">追踪</button>
+            <span id="wb-status" class="wb-status">—</span>
+          </div>
+          <div class="wb-body">
+            <aside id="wb-left" class="wb-left"></aside>
+            <section class="wb-center">
+              <div id="wb-pipeline" class="wb-pipeline"></div>
+              <canvas id="wb-canvas" class="wb-canvas"></canvas>
+            </section>
+            <aside id="wb-right" class="wb-right"></aside>
+          </div>
+          <div id="wb-timeline" class="wb-timeline"></div>
         </div>
         <div id="scale" class="scale">—</div>
         <div id="badge" class="badge hidden"></div>

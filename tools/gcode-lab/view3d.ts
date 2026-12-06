@@ -99,6 +99,8 @@ export class View3d {
   private curLayer: THREE.LineSegments | null = null
   /** 悬停那一条单独描的一道线（代码面板 / 色带指过来时用） */
   private hoverLayer: THREE.Line | null = null
+  /** 内核事件命中的移动集合；单独一层，不与悬停互相覆盖 */
+  private eventLayer: THREE.LineSegments | null = null
   private print: PrintModel | null = null
   /** `${对象 id}:${类别}` → 那一块线段；对象过滤只改可见性，不重建几何 */
   private readonly printLayers = new Map<
@@ -779,6 +781,45 @@ export class View3d {
     )
     this.hoverLayer.geometry.computeBoundingSphere()
     this.hoverLayer.visible = true
+  }
+
+  /** 内核事件命中的移动：青色线段覆盖层，不改当前块高亮 */
+  setEventHighlight(moves: readonly number[] | null): void {
+    const block = this.blocks[this.index]
+    if (block === undefined || moves === null || moves.length === 0) {
+      if (this.eventLayer !== null) this.eventLayer.visible = false
+      return
+    }
+    const anchor = blockLayerZ(block)
+    const base = block.normalZ ?? anchor
+    const pos: number[] = []
+    for (const move of moves) {
+      const m = block.moves[move]
+      if (!m) continue
+      const z = anchor + (m.z - base) + this.glueZShift + GLUE_LIFT_MM
+      pos.push(m.from.x, m.from.y, z, m.to.x, m.to.y, z)
+    }
+    if (pos.length === 0) {
+      if (this.eventLayer !== null) this.eventLayer.visible = false
+      return
+    }
+    if (this.eventLayer === null) {
+      const geo = new THREE.BufferGeometry()
+      geo.setAttribute('position', new THREE.Float32BufferAttribute([], 3))
+      const mat = new THREE.LineBasicMaterial({
+        color: hex(palette().teal, 0x2bb6a8),
+        transparent: true,
+        opacity: 0.9,
+        depthTest: false,
+      })
+      const line = new THREE.LineSegments(geo, mat)
+      line.renderOrder = 4
+      this.eventLayer = line
+      this.group.add(line)
+    }
+    this.eventLayer.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    this.eventLayer.geometry.computeBoundingSphere()
+    this.eventLayer.visible = true
   }
 
   /* ---- 指到 / 点中 ---- */

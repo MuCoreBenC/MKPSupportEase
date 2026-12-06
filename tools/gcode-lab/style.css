@@ -1553,3 +1553,206 @@ input.vslider:disabled {
   color: var(--dim);
   padding: 20px;
 }
+
+/* ---------------- 内核可观测工作台 ---------------- */
+
+.workbench {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+  z-index: 6;
+}
+
+.wb-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.wb-bar button {
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dim);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.wb-bar button.on {
+  border-color: var(--teal);
+  color: var(--teal);
+}
+
+.wb-status {
+  margin-left: auto;
+  color: var(--dim);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-body {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr) 280px;
+  min-height: 0;
+  flex: 1;
+}
+
+.wb-left,
+.wb-right {
+  overflow: auto;
+  padding: 8px;
+  font-size: 11px;
+}
+
+.wb-left {
+  border-right: 1px solid var(--line);
+}
+
+.wb-right {
+  border-left: 1px solid var(--line);
+}
+
+.wb-side-title {
+  margin: 6px 4px;
+  color: var(--dim);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+}
+
+.wb-event,
+.wb-feature,
+.wb-annotation {
+  display: block;
+  width: 100%;
+  margin-bottom: 3px;
+  padding: 6px 8px;
+  border: 0;
+  border-left: 2px solid var(--line);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--dim);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wb-event:hover,
+.wb-event.on,
+.wb-feature:hover,
+.wb-annotation:hover {
+  background: var(--bg-2);
+  color: var(--text);
+}
+
+.wb-feature.identified { border-left-color: #7bc8a0; }
+.wb-feature.candidate { border-left-color: #e0a458; }
+.wb-feature.excluded { border-left-color: #d98080; }
+.wb-feature.marker { border-left-color: #b48cdD; }
+.wb-annotation { border-left-color: #4fd1c5; }
+
+.wb-center {
+  position: relative;
+  min-width: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.wb-pipeline {
+  display: flex;
+  gap: 6px;
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.wb-pipeline.hidden { display: none; }
+
+.pipe-node {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg-1);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pipe-node:hover { border-color: var(--teal); }
+
+.pipe-node-label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.pipe-node-hint {
+  display: block;
+  margin-top: 3px;
+  color: var(--dim);
+  font-size: 10px;
+}
+
+.wb-canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.wb-detail-head {
+  margin-bottom: 8px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.wb-detail-row {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: 6px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.wb-detail-row span:first-child { color: var(--dim); }
+.wb-detail-row span:last-child { word-break: break-all; }
+
+.wb-code {
+  margin-top: 10px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--bg-1);
+  color: var(--dim);
+  font: 10px/1.5 ui-monospace, monospace;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.wb-timeline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-top: 1px solid var(--line);
+}
+
+.wb-timeline-label {
+  margin-right: auto;
+  color: var(--dim);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-empty {
+  padding: 16px 8px;
+  color: var(--dim);
+  font-size: 11px;
+}

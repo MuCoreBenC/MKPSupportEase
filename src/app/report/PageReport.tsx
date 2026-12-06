@@ -100,6 +100,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { api, errorText, listen } from '../../api'
 import { STORAGE } from '../../api/storageKeys'
+import { STEP_NAME_KEYS } from '../postprocess/steps'
 import { msg, useLocale, useT, type StringKey, type Tr } from '../../i18n'
 import type {
   PostProcessFacts,
@@ -232,30 +233,6 @@ function writeStarred(ids: ReadonlySet<string>): void {
 const FILE_SHORT_MAX = 22
 /** 拆的时候尾段留几个字（`.gcode` 与它前面的几个字）—— 名字再长这两样也得看得见 */
 const FILE_TAIL_LEN = 12
-
-/**
- * 管线 12 步的中文显示名。
- *
- * `pipeline[].id` 是**机器名**（`machine-detect` 这种），直接摆出来不好认。
- * 名字取自管线自己那 12 条 `timer.begin` 的文案（`crates/postprocess/src/pipeline/mod.rs`），
- * 去掉「正在…」与省略号 —— 内核那边写着「中文显示名仍只许住 UI 一处」，
- * 这张表就是那一处。认不出来的 id 原样摆（新步骤忘了登记也不会显示成空白）。
- */
-const STEP_NAMES: Record<string, StringKey> = {
-  input: 'postproc.steps.input',
-  config: 'postproc.steps.config',
-  'machine-detect': 'postproc.steps.machineDetect',
-  parse: 'postproc.steps.parse',
-  support: 'postproc.steps.support',
-  collision: 'postproc.steps.collision',
-  'calib-check': 'postproc.steps.calibCheck',
-  pass1: 'postproc.steps.pass1',
-  pass2: 'postproc.steps.pass2',
-  calibration: 'postproc.steps.calibration',
-  write: 'postproc.steps.write',
-  printtime: 'postproc.steps.printtime',
-}
-
 
 /**
  * 把一份归档记录摊成「当时那一趟」（2026-10-27 作者：报告页要一颗回放按钮）。
@@ -596,7 +573,7 @@ function rowMeta(row: ReportSummary): string {
 /** 管线一步的名字：认得出来的换中文，认不出来原样摆（没有 id 就按序号） */
 function stepName(tr: Tr, id: string | undefined, i: number): string {
   if (id === undefined || id === '') return tr('report.step.nth', { n: i + 1 })
-  const key = STEP_NAMES[id]
+  const key = STEP_NAME_KEYS[id]
   return key === undefined ? id : tr(key)
 }
 

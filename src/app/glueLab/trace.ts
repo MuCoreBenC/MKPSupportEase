@@ -6,6 +6,11 @@
  * 显示出来，而不是让整个页面白屏。
  */
 
+import { TRACE_OPERATION_TYPES, TRACE_SCHEMA_VERSION } from './traceTypes.generated'
+import type { TraceOperationType } from './traceTypes.generated'
+
+export { TRACE_SCHEMA_VERSION }
+
 export interface TraceHunk {
   beforeStart: number
   beforeEnd: number
@@ -22,6 +27,22 @@ export interface TraceLayer {
   afterEnd: number
 }
 
+export interface LineRange {
+  start: number
+  end: number
+}
+
+export interface TraceOperation {
+  type: TraceOperationType
+  sourceRange?: LineRange
+  outputRange?: LineRange
+}
+
+export interface GeometryRef {
+  kind: string
+  id: string
+}
+
 export interface TraceRecord {
   kind: 'record'
   id: string
@@ -34,6 +55,16 @@ export interface TraceRecord {
   hunks: TraceHunk[]
   layers: TraceLayer[]
   meta: Record<string, unknown>
+  pass?: 1 | 2
+  stage?: string
+  inputRange?: LineRange
+  outputRange?: LineRange
+  layerIndices: number[]
+  featureIds: string[]
+  annotationIds: string[]
+  operations: TraceOperation[]
+  geometryRefs: GeometryRef[]
+  reason?: string
 }
 
 export interface TraceHeader {
@@ -57,8 +88,6 @@ export interface TraceDocument {
   issues: string[]
 }
 
-export const TRACE_SCHEMA_VERSION = 1
-
 type Json = Record<string, unknown>
 
 function isObject(value: unknown): value is Json {
@@ -76,6 +105,42 @@ function num(value: unknown, fallback = 0): number {
 function arr<T>(value: unknown, map: (item: Json) => T): T[] {
   if (!Array.isArray(value)) return []
   return value.filter(isObject).map(map)
+}
+
+function rangeOf(value: unknown): LineRange | undefined {
+  if (!isObject(value)) return undefined
+  const start = num(value.start)
+  const end = num(value.end)
+  return start > 0 && end >= start ? { start, end } : undefined
+}
+
+function stringsOf(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((x): x is string => typeof x === 'string' && x !== '') : []
+}
+
+function numbersOf(value: unknown): number[] {
+  return Array.isArray(value)
+    ? value.filter((x): x is number => typeof x === 'number' && Number.isFinite(x) && x >= 0)
+    : []
+}
+
+function operationTypeOf(value: unknown): TraceOperationType | undefined {
+  const op = str(value)
+  return (TRACE_OPERATION_TYPES as readonly string[]).includes(op) ? (op as TraceOperationType) : undefined
+}
+
+function operationsOf(value: unknown): TraceOperation[] {
+  return arr(value, (op) => {
+    const type = operationTypeOf(op.type)
+    if (type === undefined) return null
+    const sourceRange = rangeOf(op.source_range)
+    const outputRange = rangeOf(op.output_range)
+    return {
+      type,
+      ...(sourceRange === undefined ? {} : { sourceRange }),
+      ...(outputRange === undefined ? {} : { outputRange }),
+    }
+  }).filter((op): op is TraceOperation => op !== null)
 }
 
 export function traceNameOf(gcodeName: string): string {
@@ -147,6 +212,25 @@ export function parseTrace(text: string): TraceDocument {
           afterEnd: num(l.after_end),
         })),
         meta: isObject(value.meta) ? value.meta : {},
+        ...(value.pass === 1 || value.pass === 2 ? { pass: value.pass } : {}),
+        ...(str(value.stage) === '' ? {} : { stage: str(value.stage) }),
+        ...(() => {
+          const inputRange = rangeOf(value.input_range)
+          return inputRange === undefined ? {} : { inputRange }
+        })(),
+        ...(() => {
+          const outputRange = rangeOf(value.output_range)
+          return outputRange === undefined ? {} : { outputRange }
+        })(),
+        layerIndices: numbersOf(value.layer_indices),
+        featureIds: stringsOf(value.feature_ids),
+        annotationIds: stringsOf(value.annotation_ids),
+        operations: operationsOf(value.operations),
+        geometryRefs: arr(value.geometry_refs, (g) => ({
+          kind: str(g.kind),
+          id: str(g.id),
+        })),
+        ...(str(value.reason) === '' ? {} : { reason: str(value.reason) }),
       })
     } else if (kind === 'summary') {
       summary = {

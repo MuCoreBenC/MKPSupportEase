@@ -39,6 +39,8 @@
     "check:release-source": "node scripts/check-release-source.mjs",
     "check:calibration-assets": "node scripts/check-calibration-assets.mjs",
     "check:artifacts": "node scripts/check-artifact-boundary.mjs",
+    "gen:trace-types": "node scripts/gen-trace-types.mjs",
+    "check:trace-contract": "node scripts/gen-trace-types.mjs --check",
     "check:web": "node scripts/check/run.mjs web",
     "check:rust": "node scripts/check/run.mjs rust",
     "check:rust-windows": "node scripts/check/run.mjs rust-windows",

@@ -38,6 +38,11 @@ export const STEPS: StepView[] = [
   { id: 'printtime', name: 'postproc.steps.printtime', weight: 1 },
 ]
 
+/** 报告页与工作台共用；真值仍是 `STEPS`，不再各写一张 id→文案表。 */
+export const STEP_NAME_KEYS: Record<string, StringKey> = Object.fromEntries(
+  STEPS.map((step) => [step.id, step.name]),
+)
+
 /**
  * 阶段 id → 这一步的名字。**认不出的 id 照原样显示** —— 内核加了新步骤时，
  * 界面宁可显示一个英文 id，也不装作认识它（那会显示成错的阶段名）。

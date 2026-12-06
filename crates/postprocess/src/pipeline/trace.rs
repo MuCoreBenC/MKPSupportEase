@@ -20,6 +20,82 @@ const HUNK_LIMIT: usize = 48;
 const SEARCH_WINDOW: usize = 160;
 const CONTEXT: usize = 3;
 
+/// additive 事件字段的 wire 名；TS 生成物从这里来，不许另写一份。
+pub const EVENT_EXTRA_FIELDS: &[&str] = &[
+    "pass",
+    "stage",
+    "input_range",
+    "output_range",
+    "layer_indices",
+    "feature_ids",
+    "annotation_ids",
+    "operations",
+    "geometry_refs",
+    "reason",
+];
+
+/// Pass 2 操作类型的 wire 值；TS 侧的类型从这份常量生成。
+pub const OPERATION_TYPES: &[&str] = &["keep", "delete", "insert", "replace"];
+
+/// lab / 报告共用的稳定事件 ID（不含步骤 ID；步骤 ID 从 `progress::STEPS` 取）。
+pub const TRACE_EVENT_IDS: &[&str] = &[
+    "delete_wipe/wipe",
+    "delete_wipe/marks",
+    "edge_band/edge",
+    "glue_block/groups",
+    "glue_block/emit",
+    "model_iface/merge",
+    "pass2/insert_bottom_glue",
+    "pass2/insert_disk_wipe",
+];
+
+/// 1 基、闭区间。
+#[derive(Debug, Clone, Serialize)]
+pub struct LineRange {
+    pub start: usize,
+    pub end: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TraceOperation {
+    #[serde(rename = "type")]
+    pub op_type: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_range: Option<LineRange>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output_range: Option<LineRange>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct GeometryRef {
+    pub kind: String,
+    pub id: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct TraceEventExtras {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pass: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stage: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input_range: Option<LineRange>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output_range: Option<LineRange>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub layer_indices: Vec<usize>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub feature_ids: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub annotation_ids: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub operations: Vec<TraceOperation>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub geometry_refs: Vec<GeometryRef>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct TraceHeader {
     pub kind: &'static str,
@@ -63,6 +139,8 @@ pub struct TraceRecord {
     pub hunks: Vec<TraceHunk>,
     pub layers: Vec<TraceLayer>,
     pub meta: BTreeMap<String, Value>,
+    #[serde(flatten)]
+    pub extras: TraceEventExtras,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -97,9 +175,20 @@ pub fn stage(
     after: &[String],
     meta: BTreeMap<String, Value>,
 ) {
+    stage_ex(id, name, before, after, meta, TraceEventExtras::default());
+}
+
+pub fn stage_ex(
+    id: &str,
+    name: &str,
+    before: &[String],
+    after: &[String],
+    meta: BTreeMap<String, Value>,
+    extras: TraceEventExtras,
+) {
     ACTIVE.with(|slot| {
         if let Some(recorder) = slot.borrow_mut().as_mut() {
-            recorder.stage(id, name, before, after, meta);
+            recorder.stage_ex(id, name, before, after, meta, extras);
         }
     });
 }
@@ -111,9 +200,27 @@ pub fn event(
     after_lines: usize,
     meta: BTreeMap<String, Value>,
 ) {
+    event_ex(
+        id,
+        name,
+        before_lines,
+        after_lines,
+        meta,
+        TraceEventExtras::default(),
+    );
+}
+
+pub fn event_ex(
+    id: &str,
+    name: &str,
+    before_lines: usize,
+    after_lines: usize,
+    meta: BTreeMap<String, Value>,
+    extras: TraceEventExtras,
+) {
     ACTIVE.with(|slot| {
         if let Some(recorder) = slot.borrow_mut().as_mut() {
-            recorder.event(id, name, before_lines, after_lines, meta);
+            recorder.event_ex(id, name, before_lines, after_lines, meta, extras);
         }
     });
 }
@@ -176,6 +283,18 @@ impl TraceRecorder {
         after: &[String],
         meta: BTreeMap<String, Value>,
     ) {
+        self.stage_ex(id, name, before, after, meta, TraceEventExtras::default());
+    }
+
+    pub fn stage_ex(
+        &mut self,
+        id: &str,
+        name: &str,
+        before: &[String],
+        after: &[String],
+        meta: BTreeMap<String, Value>,
+        extras: TraceEventExtras,
+    ) {
         let hunks = hunks_of(before, after);
         let layers = hunks
             .iter()
@@ -202,6 +321,7 @@ impl TraceRecorder {
             hunks,
             layers,
             meta,
+            extras,
         });
     }
 
@@ -213,6 +333,25 @@ impl TraceRecorder {
         before_lines: usize,
         after_lines: usize,
         meta: BTreeMap<String, Value>,
+    ) {
+        self.event_ex(
+            id,
+            name,
+            before_lines,
+            after_lines,
+            meta,
+            TraceEventExtras::default(),
+        );
+    }
+
+    pub fn event_ex(
+        &mut self,
+        id: &str,
+        name: &str,
+        before_lines: usize,
+        after_lines: usize,
+        meta: BTreeMap<String, Value>,
+        extras: TraceEventExtras,
     ) {
         self.push(TraceRecord {
             kind: "record",
@@ -226,6 +365,7 @@ impl TraceRecorder {
             hunks: Vec::new(),
             layers: Vec::new(),
             meta,
+            extras,
         });
     }
 
@@ -437,5 +577,52 @@ mod tests {
         assert_eq!(text.lines().count(), 3);
         assert!(text.contains("\"schema_version\":1"));
         assert!(text.contains("\"id\":\"scan\""));
+    }
+
+    #[test]
+    fn old_event_does_not_emit_extra_fields() {
+        let mut rec = TraceRecorder::new("in.gcode", "abc", 3);
+        rec.event("wipe", "擦料段删除", 3, 2, BTreeMap::new());
+        let value = serde_json::to_value(&rec.records[0]).expect("记录可序列化");
+        for field in EVENT_EXTRA_FIELDS {
+            assert!(value.get(*field).is_none(), "旧事件不应写出 {field}");
+        }
+    }
+
+    #[test]
+    fn event_ex_serializes_additive_fields() {
+        let mut rec = TraceRecorder::new("in.gcode", "abc", 3);
+        rec.event_ex(
+            "edge_band/edge",
+            "边缘带",
+            10,
+            12,
+            BTreeMap::new(),
+            TraceEventExtras {
+                pass: Some(1),
+                stage: Some("edge_band".to_string()),
+                input_range: Some(LineRange { start: 3, end: 5 }),
+                output_range: Some(LineRange { start: 4, end: 6 }),
+                layer_indices: vec![2],
+                feature_ids: vec!["F-1".to_string()],
+                annotation_ids: vec!["A-128".to_string()],
+                operations: vec![TraceOperation {
+                    op_type: "insert".to_string(),
+                    source_range: Some(LineRange { start: 3, end: 5 }),
+                    output_range: Some(LineRange { start: 4, end: 6 }),
+                }],
+                geometry_refs: vec![GeometryRef {
+                    kind: "feature".to_string(),
+                    id: "F-1".to_string(),
+                }],
+                reason: Some("edge distance".to_string()),
+            },
+        );
+        let value = serde_json::to_value(&rec.records[0]).expect("记录可序列化");
+        assert_eq!(value["pass"], 1);
+        assert_eq!(value["stage"], "edge_band");
+        assert_eq!(value["input_range"]["start"], 3);
+        assert_eq!(value["operations"][0]["type"], "insert");
+        assert_eq!(value["geometry_refs"][0]["id"], "F-1");
     }
 }

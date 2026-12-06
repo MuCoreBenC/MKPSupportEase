@@ -58,6 +58,8 @@ export class View2d {
   private selected: number | null = null
   /** 代码面板 / 色带指过来的那条移动：只加粗，不改选中 */
   private hover: number | null = null
+  /** 内核事件命中的移动集合（只读高亮，不与悬停/选中互相覆盖） */
+  private eventMoves: number[] = []
   private hoverRaf = 0
   private hoverAt = { x: 0, y: 0 }
   /* 鼠标单键拖动；触屏一律不用单指移动 —— 一指只点选 */
@@ -154,6 +156,12 @@ export class View2d {
   setHover(index: number | null): void {
     if (this.hover === index) return
     this.hover = index
+    this.draw()
+  }
+
+  /** 内核事件命中的移动：青色覆盖层，不改选中 */
+  setEventHighlight(moves: readonly number[] | null): void {
+    this.eventMoves = moves === null ? [] : [...moves]
     this.draw()
   }
 
@@ -380,6 +388,7 @@ export class View2d {
     this.drawUnder()
     this.drawMask()
     this.drawMoves()
+    this.drawEventHighlight()
     this.drawUnderLow()
     this.drawFaces()
     this.drawHover()
@@ -605,6 +614,26 @@ export class View2d {
       }
     }
     return Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null
+  }
+
+  private drawEventHighlight(): void {
+    const { data, ctx } = this
+    if (!data || this.eventMoves.length === 0) return
+    ctx.save()
+    ctx.strokeStyle = palette().teal
+    ctx.lineWidth = 4
+    ctx.globalAlpha = 0.9
+    for (const index of this.eventMoves) {
+      const m = data.block.moves[index]
+      if (!m) continue
+      const [ax, ay] = this.toScreen(m.from.x, m.from.y)
+      const [bx, by] = this.toScreen(m.to.x, m.to.y)
+      ctx.beginPath()
+      ctx.moveTo(ax, ay)
+      ctx.lineTo(bx, by)
+      ctx.stroke()
+    }
+    ctx.restore()
   }
 
   /** 悬停：比选中细一档、用蓝色，不动选中那条的白色描边 */

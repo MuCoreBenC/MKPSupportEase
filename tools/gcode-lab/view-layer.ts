@@ -109,6 +109,8 @@ export class ViewLayer {
   private selected: number | null = null
   /** 选中整组时，组内每段都亮（与 `selected` 互斥） */
   private selectedGroup: number | null = null
+  /** 内核事件命中的段（只读高亮） */
+  private eventSegs: number[] = []
   private scale = 3
   private cx = 0
   private cy = 0
@@ -188,6 +190,12 @@ export class ViewLayer {
 
   selectedGroupOf(): number | null {
     return this.selectedGroup
+  }
+
+  /** 内核事件命中的段：仍按原有段色画，只把线宽抬起来 */
+  setEventHighlight(segs: readonly number[] | null): void {
+    this.eventSegs = segs === null ? [] : [...segs]
+    this.draw()
   }
 
   clear(emptyText = '把产物 G-code 拖进窗口'): void {
@@ -442,6 +450,7 @@ export class ViewLayer {
 
   /** 这一条要不要亮：选了整组就按组，选了单段就按段 */
   private isHighlighted(index: number, d: LayerViewData): boolean {
+    if (this.eventSegs.length > 0) return this.eventSegs.includes(index)
     if (this.selectedGroup !== null) return (d.groupOf[index] ?? -1) === this.selectedGroup
     return index === this.selected
   }
