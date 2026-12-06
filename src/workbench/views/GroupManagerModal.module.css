@@ -192,3 +192,71 @@
   gap: 6px;
   align-items: center;
 }
+
+/*
+ * 左列那一行（2026-12-06）：序号 / 首张缩略图 / 可点的名字区 / ↑↓。
+ * ★ 这些规则上一轮换图墙时被整段替换掉了 —— 结果组列表整列只剩一张原尺寸的大图，
+ *   行被顶出可视区（作者截图里左列"空"了）。列表化之后又把它们补回来。
+ */
+.grpRow {
+  gap: 4px;
+  padding-left: 4px;
+}
+
+.grpIdx {
+  flex: none;
+  width: 14px;
+  text-align: right;
+  font-size: var(--w-fs-sm);
+  color: var(--w-t3);
+}
+
+.grpThumb {
+  flex: none;
+  width: 30px;
+  height: 22px;
+  object-fit: contain;
+  border: 1px solid var(--w-line);
+  border-radius: 4px;
+  background: var(--w-card-inner);
+}
+
+/* 名字区自己是一颗按钮（行里还有 ↑↓，不能再套一层 button） */
+.grpPick {
+  flex: 1 1 auto;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.grpMove {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--w-line);
+  border-radius: var(--w-r-input);
+  background: var(--w-card);
+  color: var(--w-t2);
+  font-size: var(--w-fs-sm);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.grpMove:hover:not(:disabled) {
+  background: var(--w-hover-1);
+}
+
+.grpMove:disabled {
+  color: var(--w-t3);
+  opacity: 0.4;
+  cursor: default;
+}
