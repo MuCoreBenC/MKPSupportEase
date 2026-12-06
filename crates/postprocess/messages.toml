@@ -1680,6 +1680,20 @@ text_zh_tw = "歸檔裡沒有這一份：{name}"
 text_ja = "アーカイブにこのファイルがありません：{name}"
 params = ["name"]
 
+["ui.ipc.report.path_role"]
+text = "不认识的位置项：{role}"
+text_en = "Unknown file role: {role}"
+text_zh_tw = "不認識的位置項目：{role}"
+text_ja = "不明なファイルの種別：{role}"
+params = ["role"]
+
+["ui.ipc.report.path_missing"]
+text = "找不到这一份：{name}"
+text_en = "This file cannot be found: {name}"
+text_zh_tw = "找不到這一份：{name}"
+text_ja = "このファイルが見つかりません：{name}"
+params = ["name"]
+
 ["ui.ipc.report.148"]
 text = "找不到这个保存位置：{dir}"
 text_en = "This save location cannot be found: {dir}"

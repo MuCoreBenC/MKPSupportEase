@@ -26,7 +26,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useT } from '../../i18n'
-import SkeletonA44 from '../home/Skeleton'
+import SkeletonA44 from '../shared/Skeleton'
 import type { AxisLimits } from '../../api/contract'
 import { AXIS_ROWS, type Axes, type Axis, type AxisView } from './calibAxes'
 import s from './CalibReadings.module.css'

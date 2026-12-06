@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 
-import Icon from '../../components/Icon'
+import Icon, { type IconName } from '../../components/Icon'
 import { useT } from '../../i18n'
 import type { Tab } from '../constants/tabs'
 import UpdateIndicator from './UpdateIndicator'
@@ -70,11 +70,21 @@ interface TopTabsProps {
 const MAC_LIGHTS_INSET = 66
 
 /*
- * **mini 档不再收图标**（作者 2026-10-04：600 宽下七个文字页签放得下，「不用变成
- * 图标」）—— 曾经 mini 档整条换成图标页签（TAB_ICONS 表 + `icon` 口子，给试验稿
- * 换图标用），把中段宽度还给拖动区；文字版实测只差几十像素，图标版退役，
- * 任何档都是文字页签。真不够宽时 `.tabs` 自己横向滑（样式里留着的兜底）。
+ * **文字放不下时的图标档**（2026-12-06）。
+ *
+ * 不是按密度档切：同一条窗口宽度，中文放得下、日文放不下（「キャリブレーション」
+ * 一条就 126px），而标题栏左侧还有一枚状态胶囊。所以判据是**量的** ——
+ * 用一条不可见的"尺子"按页签同样的字号与内衬排一遍文字，宽过页签条就收成图标。
+ * 图标仍带悬停名（`data-tip-always`），不装无声图标。正常宽度下永远是文字页签。
  */
+const TAB_ICONS: Record<string, IconName> = {
+  machine: 'home',
+  preset: 'presets',
+  calib: 'crosshair',
+  bbs: 'box',
+  report: 'doc',
+  settings: 'gear',
+}
 
 export default function TopTabs({
   tabs,
@@ -146,6 +156,10 @@ export default function TopTabs({
   const [ind, setInd] = useState<{ x: number; w: number } | null>(null)
   const latest = useRef<() => void>(() => {})
 
+  /* 图标档（文字放不下时的退路）：判据是"尺子"量出来的宽度，见 `TAB_ICONS` 上面那段 */
+  const [iconOnly, setIconOnly] = useState(false)
+  const rulerRef = useRef<HTMLSpanElement | null>(null)
+
   const syncIndicator = () => {
     const nav = navRef.current
     const el = tabEls.current.get(active)
@@ -173,10 +187,36 @@ export default function TopTabs({
     return () => ro.disconnect()
   }, [])
 
+  /*
+   * 文字放不下 ⇒ 图标档。尺子是 `position:absolute` 的一排文字，与页签同字号同内衬；
+   * 页签条本身 `flex: 1`，两种档的可用宽度一样 ⇒ 切档不会把判据自己改掉（不来回跳）。
+   * 语言、密度、窗口宽度任何一个变了都会走到这里（尺子 / 页签条各一个 RO）。
+   */
+  useLayoutEffect(() => {
+    const nav = navRef.current
+    const ruler = rulerRef.current
+    if (!nav || !ruler) return
+    const measure = () => {
+      setIconOnly(ruler.getBoundingClientRect().width > nav.clientWidth + 1)
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(nav)
+    ro.observe(ruler)
+    return () => ro.disconnect()
+  }, [tabs, tr, title])
+
   const wideStrip = (
-    <nav ref={navRef} className={s.tabs} aria-label={tr('tabs.aria')}>
+    <nav
+      ref={navRef}
+      className={s.tabs}
+      data-icon={iconOnly ? 'true' : undefined}
+      aria-label={tr('tabs.aria')}
+    >
       {tabs.map((t) => {
         const on = t.id === active
+        const label = tr(t.label)
+        const icon = TAB_ICONS[t.id]
         return (
           <button
             key={t.id}
@@ -184,13 +224,18 @@ export default function TopTabs({
             className={s.tab}
             data-on={on}
             aria-current={on ? 'page' : undefined}
+            /* 图标档屏幕上没有字：名字只能靠气泡（`data-tip-always` 才弹），兼读屏名 */
+            data-tip={iconOnly ? label : undefined}
+            data-tip-always={iconOnly ? '' : undefined}
+            aria-label={iconOnly ? label : undefined}
             onClick={() => onChange(t.id)}
             ref={(el) => {
               if (el) tabEls.current.set(t.id, el)
               else tabEls.current.delete(t.id)
             }}
           >
-            {tr(t.label)}
+            {iconOnly && icon !== undefined && <Icon name={icon} size={15} strokeWidth={1.7} />}
+            <span className={s.tabLabel}>{label}</span>
           </button>
         )
       })}
@@ -240,15 +285,32 @@ export default function TopTabs({
         MKP
       </button>
 
-      {tabStrip}
+      {/*
+        **文字页签的宽度尺子**（不可见）：按页签同样的字号 / 内衬排一遍文字，
+        宽过页签条就切图标档（见 `TAB_ICONS` 上面那段）。绝对定位，不参与布局。
+      */}
+      {!title && (
+        <span ref={rulerRef} className={s.ruler} aria-hidden="true">
+          {tabs.map((t) => (
+            <span key={t.id} className={s.tab}>
+              {tr(t.label)}
+            </span>
+          ))}
+        </span>
+      )}
 
       {/*
         后处理在后台跑的那枚小胶囊（2026-10-17）：与更新指示器**同一种身子、不同图标**。
         它只在「用户把那一屏收起来了、而那一趟还在跑」时出现；
         `run = null` / 已经出结论时什么都不渲染（结论会把那一屏自己叫回来）。
-        ★ 它不是流程里的一条、不占内容流 —— 出现与消失都不推任何一页。
+
+        ★ 住在**页签左边**（紧挨 MKP），不是右边：页签条靠右钉着，胶囊从左边的空档
+          出现 / 消失，**页签一个像素都不动**（作者 2026-12-06：「我不想这些按钮会
+          左右移动变化」）。右边只剩更新指示器与窗口键。
       */}
       {postProcess && <PostProcessChip view={postProcess} />}
+
+      {tabStrip}
 
       {/*
         下载指示器（2026-10-05 第五刀）：**在页签与窗口键之间**，任何页面都看得见。

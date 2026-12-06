@@ -3128,6 +3128,21 @@ export const mockApi: MkpApi = {
   },
 
   /**
+   * 「文件与校验」三行那颗「打开位置」。同上：假后端没有文件系统，**照实说它在
+   * 真机上会选中哪一份**（输入 / 输出 / 预设三种角色的路径来自同一份夹具）。
+   */
+  async revealReportPath(id, role) {
+    const d = reportDetail(id)
+    const path =
+      role === 'input'
+        ? (d.inputFile?.path ?? '')
+        : role === 'output'
+          ? (d.outputFile?.path ?? '')
+          : (d.presetPath ?? '')
+    throw new Error(t('mock.reveal.finder', { path }))
+  },
+
+  /**
    * 「更改位置」那一格。浏览器里没有 `tauri-plugin-dialog` 那套系统选择器：
    * Chromium 有 File System Access API 就真弹一个，没有就退回一个"演示位置" ——
    * 与 [`pickImportFiles`] 同一路数（假后端不装文件系统，只把流程走通）。

@@ -31,6 +31,27 @@
 }
 
 /*
+ * 展开行的绿底（`.wrapOpen`）与条件树的绿缝（`.tree[data-seam]`）都是**通长**的
+ * —— 铺到卡沿。卡身是圆角，贴到卡角的那一块必须自己把角收圆，否则方角把卡沿
+ * 四个角盖成直角（展开一行就看得出来）。
+ *
+ * 只认真正贴边的位置：卡身的第一 / 最后一个块。支体里的行有 16px 边距、由
+ * `.accBody > div` 的圆角管（见下），塔块与 G-code 块自带内衬，都不在此列。
+ */
+/* 行容器的类在 `ParamRow.module.css`（跨 module 选不到），所以认它挂的 `data-open` 钩子 */
+.body > [data-open]:first-child,
+.body > .tree:first-child {
+  border-top-left-radius: calc(var(--card-r) - 1px);
+  border-top-right-radius: calc(var(--card-r) - 1px);
+}
+
+.body > [data-open]:last-child,
+.body > .tree:last-child {
+  border-bottom-left-radius: calc(var(--card-r) - 1px);
+  border-bottom-right-radius: calc(var(--card-r) - 1px);
+}
+
+/*
  * 受控参数树（A43 · 装订子卡）。
  *
  *   .tree   每支一个的容器：只管承载「叶子 + 子卡 + 折叠条」与展开态的绿缝；
@@ -178,6 +199,11 @@
 /* overflow hidden 让 grid 项的自动最小尺寸归零 —— 0fr 才收得拢 */
 .accBody > div {
   overflow: hidden;
+  /*
+   * 支体是支卡的**最后一块**（卡头恒在上面）：底角跟着支卡的 6px 收一档（6 − 1px 边）。
+   * 不收的话，支体最后一行展开时那片绿底会把支卡的下圆角盖成直角。
+   */
+  border-radius: 0 0 5px 5px;
 }
 
 /* 整块控件（G-code 编辑器）自己带边距 */

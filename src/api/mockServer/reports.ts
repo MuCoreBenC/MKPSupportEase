@@ -390,6 +390,12 @@ function firstDetail(summary: ReportSummary, r: FixtureRow): ReportDetail {
 
   return {
     summary,
+    /* 内核三格（2026-12-06）：写记录那一刻定格 —— 报告页标题下那一行读它 */
+    kernel: {
+      version: '0.0.19-preview.2',
+      commit: '3f9a1c2',
+      builtAt: '2026-10-10 09:58:12 +08:00',
+    },
     inputFile: {
       path: inputPath,
       sizeBytes: Math.round(27.3 * 1024 * 1024),
@@ -567,6 +573,11 @@ function genericDetail(summary: ReportSummary, r: FixtureRow): ReportDetail {
 
   return {
     summary,
+    kernel: {
+      version: '0.0.19-preview.2',
+      commit: '3f9a1c2',
+      builtAt: '2026-10-10 09:58:12 +08:00',
+    },
     inputFile: {
       path: inputPath,
       sizeBytes: Math.round(inputMb * 1024 * 1024),

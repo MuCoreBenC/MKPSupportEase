@@ -530,6 +530,9 @@ export const bridgeApi: MkpApi = {
     call('revealReportExportDir', 'reveal_report_export_dir', { dir }),
   revealReportSource: (id, kind) =>
     call('revealReportSource', 'reveal_report_source', { id, kind }),
+  /* 「文件与校验」三行那颗「打开位置」：只给 id + role，路径由后端从记录里读 */
+  revealReportPath: (id, role) =>
+    call('revealReportPath', 'reveal_report_path', { id, role }),
   /*
    * 导出框那颗「更改位置」：与 `pickImportFiles` 同一半权限（`dialog:allow-open` ——
    * 选目录与选文件在插件里是同一个 `open`，这里只是多个 `directory`）。

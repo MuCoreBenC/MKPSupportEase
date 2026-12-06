@@ -102,11 +102,6 @@
   padding-right: 0;
 }
 
-.bar[data-platform='macos'] .tabs {
-  flex: 0 1 auto;
-  margin-left: auto;
-  justify-content: flex-end;
-}
 
 /* 迷你档中段让给拖动区，间距收一点 */
 .bar[data-density='mini'] {
@@ -230,11 +225,20 @@ body[data-window-dragging='true'] .logo[data-clickable='true']:active {
   animation: logo-nudge 1.1s ease-out 0.55s 1 both;
 }
 
+/*
+ * 页签条**靠右钉着**（两平台同一套）。
+ *
+ * ★ 2026-12-06：后处理胶囊挪到了左边（MKP 旁边）。页签条自己 `flex: 1` 吃满剩下的
+ *   宽度、内容右对齐，于是左边那枚胶囊出现 / 消失只改变这条可用宽度，
+ *   **页签按钮的位置一个像素都不动**（作者：「我不想这些按钮会左右移动变化」）。
+ *   左边多出来的空档照旧是拖动区（点击事件由按钮吃，空白处交给 `useTitlebarDrag`）。
+ */
 .tabs {
   flex: 1;
   position: relative;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 2px;
   min-width: 0;
   overflow: hidden;
@@ -245,6 +249,10 @@ body[data-window-dragging='true'] .logo[data-clickable='true']:active {
 .tab {
   position: relative;
   flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   height: 100%;
   padding: 0 12px;
   font-size: 13px;
@@ -252,6 +260,26 @@ body[data-window-dragging='true'] .logo[data-clickable='true']:active {
   color: var(--text-3);
   white-space: nowrap;
   transition: color 0.14s ease;
+}
+
+/*
+ * **宽度尺子**：与页签同字号 / 同内衬的一排文字，绝对定位、不可见、不参与布局。
+ * 宽度 = 文字页签放得下时至少要多少（判据见 TSX 的 `TAB_ICONS` 那段）。
+ */
+.ruler {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  gap: 2px;
+  width: max-content;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* 图标档：字收起来，只剩图标（名字在 `data-tip` 里，悬停 / 读屏都有） */
+.tabs[data-icon='true'] .tabLabel {
+  display: none;
 }
 
 .tab:hover {
@@ -289,16 +317,21 @@ body[data-window-dragging='true'] .logo[data-clickable='true']:active {
   font-size: 12px;
 }
 
-/* mini（600 最小窗）与 compact 同一套收紧 —— 文字页签在窄窗也放得下
-   （mini 曾整条换成图标页签，2026-10-04 退役：文字版放得下，不再收图标） */
+/* mini（600 最小窗）与 compact 同一套收紧 —— 再放不下才收图标（判据在 TSX） */
 .bar[data-density='mini'] .tab {
   padding: 0 9px;
   font-size: 12px;
 }
 
-/* 连续模式：页签内边距与字号随标题栏宽度平滑变化，抵消 compact 档位跳变 */
-.bar[data-fluid='true'] .tabs {
-  --tab-pad: clamp(9px, 1.1vw, 12px);
+/*
+ * 连续模式：页签内边距与字号随标题栏宽度平滑变化，抵消 compact 档位跳变。
+ *
+ * ★ 变量挂在 `.bar` 上（不是 `.tabs` 上）：宽度尺子是 `.bar` 的绝对定位子元素，
+ *   不在页签条里面 —— 挂在 `.tabs` 上它读不到，量出来的宽度会比真页签宽。
+ */
+.bar[data-fluid='true'] {
+  /* 窄端收到 7px：600 宽 + 状态胶囊在场时，中文文字页签还能整条放下（画到 9 就放不下） */
+  --tab-pad: clamp(7px, 1.1vw, 12px);
   --tab-size: clamp(12px, 1.2vw, 13px);
 }
 
@@ -310,12 +343,15 @@ body[data-window-dragging='true'] .logo[data-clickable='true']:active {
 @supports (width: 1cqw) {
   .bar[data-fluid='true'] {
     container-type: inline-size;
-  }
-
-  .bar[data-fluid='true'] .tabs {
-    --tab-pad: clamp(9px, 1.1cqw, 12px);
+    --tab-pad: clamp(7px, 1.1cqw, 12px);
     --tab-size: clamp(12px, 1.2cqw, 13px);
   }
+}
+
+/* 图标档：只有一个图标，不需要文字两侧那圈内衬，也没有字与图标之间那道缝 */
+.tabs[data-icon='true'] .tab {
+  gap: 0;
+  padding: 0 10px;
 }
 
 

@@ -102,8 +102,8 @@ import { api, errorText, listen } from '../../api'
 import { STORAGE } from '../../api/storageKeys'
 import { msg, useLocale, useT, type StringKey, type Tr } from '../../i18n'
 import type {
-  CatalogParamDef,
   PostProcessFacts,
+  ReportFilePathRole,
   PostProcessPrintTime,
   ReportDetail,
   PostProcessRun,
@@ -123,13 +123,16 @@ import type {
   ReportSummary,
 } from '../../api'
 import { POSTPROCESS_FINISHED, POSTPROCESS_PRINT_TIME } from '../postprocess/events'
-import { useSourceRevision } from '../state/deliveryState'
 import NoteBar from '../shared/NoteBar'
 import type { Note } from '../shared/note'
+import Skeleton from '../shared/Skeleton'
 import { Btn } from '../ui/Controls'
 import WriteBackPresetModal from './WriteBackPresetModal'
+import SnapshotParamsModal from './SnapshotParamsModal'
 import Icon from '../shell/icons'
-import ui from '../ui/ui.module.css'
+/* ↗（动作发生在系统窗口里）—— 「文件与校验」三行那颗「打开位置」用 */
+import UiIcon from '../../components/Icon'
+import { REVEAL_LABEL_KEY } from '../../hooks/usePlatform'
 import ExportModal from './ExportModal'
 import PostProcessModal from '../postprocess/PostProcessModal'
 import CollisionMap from './CollisionMap'
@@ -622,6 +625,31 @@ interface Group {
    *   渲染那一层只负责摆 —— 文案与"有没有这一句"的判据都留在同一个函数里。
    */
   hint?: { text: string; action?: { label: string; run: () => void } }
+  /**
+   * **某一行右端那颗「打开位置」**（2026-12-06）。
+   *
+   * 现在只有「文件与校验」那三行挂（输入 / 输出 / 预设）；下标是 `cells` 的顺序
+   * （那一组没有 `sections`）。返回 `undefined` 的行不画按钮。
+   */
+  rowAction?: (index: number) => { tip: string; run: () => void } | undefined
+}
+
+/**
+ * **处理这一盘的内核**那一行（2026-12-06）：版本 + 编译时刻，写记录那一刻定格。
+ *
+ * 三格都可能缺：新记录有版本；11 月以来的旧记录只有 `build` 拆出来的提交与时刻
+ * （`version` 缺）；再早的两样都没有 ⇒ `null`，那一行整块不摆。
+ * `builtAt` 尾部的 `+08:00` 在这里去掉（这一行只是给人看"哪次编译"）。
+ */
+function kernelTextOf(tr: Tr, kernel: ReportDetail['kernel']): string | null {
+  if (kernel == null) return null
+  const version = kernel.version?.trim() ?? ''
+  const raw = kernel.builtAt?.trim() ?? ''
+  const time = raw === '' || raw === 'unknown' ? '' : raw.replace(/\s*\+\d{2}:\d{2}$/, '')
+  if (version !== '' && time !== '') return tr('report.detail.kernel', { version, time })
+  if (version !== '') return tr('report.detail.kernelVersion', { version })
+  if (time !== '') return tr('report.detail.kernelTime', { time })
+  return null
 }
 
 function elapsedText(tr: Tr, ms: number | null): string {
@@ -1115,6 +1143,7 @@ function buildGroups(
   detail: ReportDetail,
   onOpenSettings?: (target: SettingsTargetId) => void,
   onWriteDebug?: (d: ReportDebugFacts) => void,
+  onRevealPath?: (role: ReportFilePathRole) => void,
 ): Group[] {
   const st = detail.summary
   const stats = detail.stats ?? {}
@@ -1506,12 +1535,33 @@ function buildGroups(
       }`,
     ])
   }
-  groups.push({
+  const filesGroup: Group = {
     id: 'files',
     title: tr('report.g.files'),
     sum: diff === null ? '' : tr('report.files.sumChanged', { diff }),
     cells: fileCells,
-  })
+  }
+  /*
+   * 三行各挂一颗「打开位置」：路径由后端从这条记录里读（前端只给 id + role）。
+   * 那一格**根本没有路径**（旧记录 / 失败那趟没有输出）就不挂 —— 点开一个猜出来的
+   * 地方比没有按钮更糟。
+   */
+  if (onRevealPath !== undefined) {
+    const roles: (ReportFilePathRole | null)[] = ['input', 'output', 'preset']
+    const hasPath = [
+      /* 与那一格显示的口径同一条：输入可以是 `inputFile.path`，也可以是 `gcodePath` */
+      (detail.inputFile?.path ?? detail.gcodePath) != null &&
+        (detail.inputFile?.path ?? detail.gcodePath) !== '',
+      detail.outputFile?.path != null && detail.outputFile.path !== '',
+      detail.presetPath != null && detail.presetPath !== '',
+    ]
+    filesGroup.rowAction = (i) => {
+      const role = roles[i] ?? null
+      if (role === null || hasPath[i] !== true) return undefined
+      return { tip: tr(REVEAL_LABEL_KEY), run: () => onRevealPath(role) }
+    }
+  }
+  groups.push(filesGroup)
 
   /*
    * **参数快照**（2026-10-21）：切片那一刻的两份原文 —— 预设 TOML 读到的全量参数
@@ -1543,157 +1593,61 @@ function numOf(v: unknown): number | null {
   return typeof v === 'number' && Number.isFinite(v) ? v : null
 }
 
-/** 参数快照里的一行 */
-interface SnapRow {
-  key: string
-  label: string
-  value: string
-}
-
 /**
- * **参数快照**（2026-10-21，作者：「按修改参数里的那些参数尽量都能显示出来，
- * 只是不展开；我要看的时候可以展开看」）。
+ * **参数快照**那一段（2026-12-06 改版）：只留一个「查看参数」入口 + 原始 JSON。
  *
- * 两级折叠：
- *   · 按 TOML 节（`toolhead` / `wiping` …）收成折叠条，**默认全部收起** ——
- *     70 多项一次铺开会把这一屏顶到几屏高，而平时只要"当时是这一份、这些值在"；
- *   · 顶部一个搜索框（中文名 / key / 值都能命中），有搜索时**自动展开命中分区**。
- *
- * 中文名从 catalog 的字段定义来（`getParamMeta`），**不在这里手抄**：
- * 注册表改名这里跟着变。摘不到（浏览器没 mock / 老版本）就退回显示 key。
+ * 作者：「复用修改参数的模态框显示，只是不能切换编辑模式，只能看」——
+ * 卡片那一套搬进 `SnapshotParamsModal`，这里不再铺内联列表。缺项红字照旧摆在
+ * 外面：它是"这一盘有几项退回了默认值"的警告，一眼就要看到，不能藏进框里。
  */
-function ParamSnapshotPanel({ snap }: { snap: ReportSnapshot }) {
-  /* 字段定义（中文名 + 数据域分区）从 catalog 来 —— 与参数页同一份，不手抄 */
+function SnapshotSection({ snap, onOpen }: { snap: ReportSnapshot; onOpen: () => void }) {
   const tr = useT()
-  const [defList, setDefList] = useState<CatalogParamDef[] | null>(null)
-  const [query, setQuery] = useState('')
-  const [open, setOpen] = useState<Record<string, boolean>>({})
-
-  /* 换过数据源 ⇒ 字段中文名按新目录重读（这条读的是内部根那份 catalog） */
-  const sourceRevision = useSourceRevision()
-  useEffect(() => {
-    /* 换源代次只当"该重读"的开关 —— 值本身不参与这一趟计算 */
-    void sourceRevision
-    void api.getRuntimeCatalog().then(
-      (cat) => setDefList(cat.registry.params),
-      () => setDefList([]),
-    )
-  }, [sourceRevision])
-
-  const defs = new Map((defList ?? []).map((m) => [m.key, m]))
-  const all: SnapRow[] = Object.entries(snap.params).map(([key, value]) => {
-    const def = defs.get(key)
-    return { key, label: def?.label ?? key, value }
-  })
-
-  const q = query.trim().toLowerCase()
-  const rows =
-    q === ''
-      ? all
-      : all.filter(
-          (r) =>
-            r.label.toLowerCase().includes(q) ||
-            r.key.toLowerCase().includes(q) ||
-            r.value.toLowerCase().includes(q),
-        )
-
-  /* 分区：按 TOML 节（字段定义里有就用它的 `section`，没有就取 key 的第一段） */
-  const sections: { id: string; rows: SnapRow[] }[] = []
-  for (const row of rows) {
-    const id = defs.get(row.key)?.section ?? row.key.split('.')[0]
-    const hit = sections.find((x) => x.id === id)
-    if (hit === undefined) sections.push({ id, rows: [row] })
-    else hit.rows.push(row)
-  }
-
-  const searching = q !== ''
-  const allOpen = sections.length > 0 && sections.every((sec) => open[sec.id] === true)
-
+  const hasParams = Object.keys(snap.params).length > 0
   return (
     <div className={s.snap}>
-      {/*
-       * **这一盘有设置没读到**（2026-10-21 作者：「报告页面能看到这些对应的错误」）：
-       * 缺项不报错、切片照跑，但那一项会退回默认值 —— 结果不是用户想的那样，
-       * 所以摆在最上面、用红字，而不是埋在几十行参数里让他自己发现。
-       */}
       {snap.missing !== undefined && snap.missing.length > 0 && (
         <p className={s.snapBad} role="alert">
           {tr('report.snapshot.missing', { n: snap.missing.length })}
           {snap.missing.join('、')}
         </p>
       )}
-      <div className={s.snapTools}>
-        <input
-          className={s.snapSearch}
-          type="text"
-          value={query}
-          placeholder={tr('report.snapshot.searchPh')}
-          aria-label={tr('report.snapshot.searchAria')}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        <span className={s.snapCount}>
-          {rows.length === all.length
-            ? tr('report.snapshot.countAll', { n: all.length })
-            : tr('report.snapshot.countSome', { shown: rows.length, all: all.length })}
-        </span>
-        <button
-          type="button"
-          className={s.snapToggle}
-          onClick={() => {
-            /* 搜索时"展开"没有意义（命中的本来就铺开），这颗只管清空后的全展开 */
-            if (allOpen) setOpen({})
-            else setOpen(Object.fromEntries(sections.map((sec) => [sec.id, true])))
-          }}
-        >
-          {tr(allOpen ? 'report.snapshot.collapseAll' : 'report.snapshot.expandAll')}
+      {hasParams && (
+        <button type="button" className={s.snapOpen} onClick={onOpen}>
+          {tr('report.snapshot.open')}
         </button>
-      </div>
-
-      {sections.length === 0 && (
-        <p className={s.snapEmpty}>{tr('report.snapshot.noHit', { q: query })}</p>
       )}
-
-      {sections.map((sec) => {
-        const shown = searching || open[sec.id] === true
-        return (
-          <div className={s.snapSec} key={sec.id}>
-            <button
-              type="button"
-              className={s.snapSecHead}
-              aria-expanded={shown}
-              onClick={() => setOpen((cur) => ({ ...cur, [sec.id]: !shown }))}
-            >
-              {/* 展开箭头用**形状**不用字形（2026-10-27 作者：「点了之后会变形，不是原地转的」
-                  —— `▸` 是字体字形，旋转时墨迹跟着字体度量走，看着像被拉了一下）。
-                  SVG 绕自己中心转 90°，闭着朝右、开着朝下，原地转。 */}
-              <Icon
-                name="chevronDown"
-                size={12}
-                className={ui.disclosureCaret}
-                data-on={shown}
-              />
-              <b>{sec.id}</b>
-              <span className={s.snapSecCount}>{sec.rows.length}</span>
-            </button>
-            {shown && (
-              <dl className={s.snapRows}>
-                {sec.rows.map((row) => (
-                  <div className={s.snapRow} key={row.key}>
-                    <dt data-tip={row.key}>{row.label}</dt>
-                    <dd>{row.value === '' ? tr('report.snapshot.empty') : row.value}</dd>
-                  </div>
-                ))}
-              </dl>
-            )}
-          </div>
-        )
-      })}
-
-      {/* IR 终态原文：排查"程序到底认成了什么"的最后一份材料（折叠，不倒一堆 JSON） */}
       <details className={s.snapIr}>
         <summary>{tr('report.snapshot.irTitle')}</summary>
         <pre className={s.snapJson}>{JSON.stringify(snap.ir, null, 2)}</pre>
       </details>
+    </div>
+  )
+}
+
+/**
+ * **读详情那一瞬的骨架**（2026-12-06，作者：「正在读取换一种骨架」）。
+ *
+ * 不写"正在读取"这句话，按详情页的骨架摆几条呼吸条：标题 / 时间 / 几行键值。
+ * 条子的呼吸动画与首页、校准页是同一份（`shared/Skeleton`），快慢永远一致。
+ */
+function DetailSkeleton() {
+  const tr = useT()
+  return (
+    <div className={s.skDetail} role="status" aria-label={tr('common.loading')}>
+      <div className={s.skTitle}>
+        <Skeleton width="38%" />
+      </div>
+      <div className={s.skMeta}>
+        <Skeleton width="24%" />
+      </div>
+      <div className={s.skRows}>
+        {['62%', '78%', '54%', '70%', '45%'].map((w) => (
+          <div className={s.skRow} key={w}>
+            <Skeleton width="84px" />
+            <Skeleton width={w} />
+          </div>
+        ))}
+      </div>
     </div>
   )
 }
@@ -2298,11 +2252,39 @@ export default function PageReport({
     facts: ReportDebugFacts
   } | null>(null)
 
+  /* 「当时的参数」那一扇（2026-12-06）：参数快照那一段的「查看参数」能开 */
+  const [snapshotOpen, setSnapshotOpen] = useState(false)
+  /* 换一条记录 / 数据重读 ⇒ 那扇窗跟着关（框里摆的是上一条的参数，留着就是错的） */
+  useEffect(() => {
+    setSnapshotOpen(false)
+  }, [selId])
+
+  /*
+   * 「文件与校验」三行那颗「打开位置」（2026-12-06）：只给 `id + role`，路径由后端
+   * 从这条记录里读。失败走页面那条提示条（与刷新 / 导出同一处），不弹窗 ——
+   * 这只是"去看看文件"，不是一次会产生现场的业务动作。
+   */
+  const onRevealPath = useCallback(
+    (role: ReportFilePathRole) => {
+      if (selId === null) return
+      void api.revealReportPath(selId, role).catch((e: unknown) => {
+        setNote({ text: msg('report.reveal.failed', { detail: errorText(e) }), bad: true })
+      })
+    },
+    [selId],
+  )
+
   const groups = detail === null
     ? []
-    : buildGroups(tr, detail, onOpenSettings, (d) =>
-        setWriteBack({ machine: detail.summary.machineType, facts: d }),
+    : buildGroups(
+        tr,
+        detail,
+        onOpenSettings,
+        (d) => setWriteBack({ machine: detail.summary.machineType, facts: d }),
+        onRevealPath,
       )
+  /* 内核那一行（标题下）：写记录那一刻定格，缺格就少说一格，全缺不摆 */
+  const kernelText = detail === null ? null : kernelTextOf(tr, detail.kernel)
   const activeTab = groups.some((g) => g.id === tab) ? tab : TAB_ALL
   const sel = (rows ?? []).find((r) => r.id === selId) ?? null
   /** 右栏这一条标了星没有 —— 页头那颗开关与左栏行首那颗读同一份表 */
@@ -2668,6 +2650,9 @@ export default function PageReport({
                     <span className={s.mainWhen}>
                       {sel.startedAt ?? sel.day} · {elapsedText(tr, sel.elapsedMs)}
                     </span>
+                    {kernelText !== null && (
+                      <span className={s.mainKernel}>{kernelText}</span>
+                    )}
                   </div>
 
                   {detail !== null && (
@@ -2768,9 +2753,12 @@ export default function PageReport({
                                 />
                               ) : null
                             ) : g.id === 'snapshot' ? (
-                              /* 参数快照（2026-10-21）：分区默认收起，点开才铺；下面附 IR 原文 */
+                              /* 参数快照（2026-12-06）：只留「查看参数」入口，卡片那套在只读弹框里 */
                               detail.snapshot != null ? (
-                                <ParamSnapshotPanel snap={detail.snapshot} />
+                                <SnapshotSection
+                                  snap={detail.snapshot}
+                                  onOpen={() => setSnapshotOpen(true)}
+                                />
                               ) : null
                             ) : g.id === 'collision' ? (
                               /*
@@ -2815,21 +2803,40 @@ export default function PageReport({
                                               {sec.title}
                                             </div>,
                                           ]),
-                                      ...sec.cells.map(([k, v], i) => (
-                                        <div className={s.kvRow} key={`${si}-${k}-${i}`}>
-                                          <dt>{k}</dt>
-                                          <dd
-                                            className={
-                                              k === tr('report.cell.invoke') ||
-                                              k === tr('report.cell.code')
-                                                ? s.mono
-                                                : undefined
-                                            }
-                                          >
-                                            {v}
-                                          </dd>
-                                        </div>
-                                      )),
+                                      ...sec.cells.map(([k, v], i) => {
+                                        /* 行内动作只挂在"这一组自己的行"上（小节里没有） */
+                                        const act =
+                                          sec.title === '' ? g.rowAction?.(i) : undefined
+                                        return (
+                                          <div className={s.kvRow} key={`${si}-${k}-${i}`}>
+                                            <dt>{k}</dt>
+                                            <dd
+                                              className={
+                                                k === tr('report.cell.invoke') ||
+                                                k === tr('report.cell.code')
+                                                  ? s.mono
+                                                  : undefined
+                                              }
+                                            >
+                                              {v}
+                                              {act !== undefined && (
+                                                <button
+                                                  type="button"
+                                                  className={s.rowReveal}
+                                                  /* `data-tip-always`：图标名不在屏幕上，气泡就是它的字
+                                                     （TipLayer 默认只给"被截断的值 / 禁用原因"弹） */
+                                                  data-tip={act.tip}
+                                                  data-tip-always=""
+                                                  aria-label={act.tip}
+                                                  onClick={act.run}
+                                                >
+                                                  <UiIcon name="external" size={12} />
+                                                </button>
+                                              )}
+                                            </dd>
+                                          </div>
+                                        )
+                                      }),
                                     ],
                                   )}
                                 </dl>
@@ -2917,9 +2924,7 @@ export default function PageReport({
                       {tr('report.detail.err', { err: detailErr })}
                     </p>
                   )}
-                  {detail === null && detailErr === null && (
-                    <p className={s.empty}>{tr('report.detail.loading')}</p>
-                  )}
+                  {detail === null && detailErr === null && <DetailSkeleton />}
                 </>
               )}
             </section>
@@ -2969,6 +2974,16 @@ export default function PageReport({
           machine={writeBack.machine}
           facts={writeBack.facts}
           onDone={() => {}}
+        />
+      )}
+      {/* 「当时的参数」那扇窗：参数快照那一段的「查看参数」能开它（只读，没有编辑模式） */}
+      {snapshotOpen && detail?.snapshot != null && pageEl !== null && (
+        <SnapshotParamsModal
+          host={pageEl}
+          open
+          snap={detail.snapshot}
+          presetName={baseName(detail.presetPath) ?? detail.summary.presetName ?? null}
+          onClose={() => setSnapshotOpen(false)}
         />
       )}
     </section>

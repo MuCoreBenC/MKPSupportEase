@@ -643,6 +643,35 @@ pub struct RelocationRecord {
     pub before: Option<postprocess::postproc::disk::collision::CollisionFacts>,
 }
 
+/// **写这一份记录的内核**：哪一版、哪个提交、哪次编译 —— 写盘那一刻定格。
+///
+/// 后处理内核与客户端是**同一次编译**（`crates/postprocess` 静态链进同一个 exe），
+/// 所以"内核版本"就是 `APP_VERSION`、"编译时刻"就是主程序 exe 的 mtime。
+///
+/// ★ **必须写进记录，不许读的时候现算**：用户装了新版之后，当前 exe 的 mtime
+///   会冒充旧记录的内核时刻 —— 那是在撒谎。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KernelStamp {
+    /// `Cargo.toml` 的版本号（唯一真值，`0.0.19-preview.2` 这种）
+    pub version: String,
+    /// 构建时那个提交（带 `-dirty` = 编的时候工作区有未提交改动）
+    pub commit: String,
+    /// 主程序 exe 的 mtime（`YYYY-MM-DD HH:MM:SS +08:00`；读不到是 `unknown`）
+    pub built_at: String,
+}
+
+impl KernelStamp {
+    /// 这一刻跑着的那个内核。
+    pub fn current() -> Self {
+        Self {
+            version: crate::runtime::structure::APP_VERSION.to_owned(),
+            commit: crate::GIT_COMMIT.to_owned(),
+            built_at: crate::exe_modified_local(),
+        }
+    }
+}
+
 /// 一份执行记录（`_meta.json`）。
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -680,6 +709,12 @@ pub struct Meta {
     ///
     /// **只加不改**：旧记录没有这个键 ⇒ 读到 `null`。
     pub build: Option<String>,
+    /// **写这一份记录的内核**（[`KernelStamp`]，2026-12-06）：版本 / 提交 / 编译时刻。
+    ///
+    /// 与上一格 `build` 同一次编译、两种说法：`build` 是与启动日志同一串的调试指纹
+    /// （带档位），这一格是给人看的三格结构化事实；报告页标题下显示的是它。
+    /// **只加不改**：旧记录没有这个键 ⇒ 读口退回从 `build` 拆出提交与编译时刻。
+    pub kernel: Option<KernelStamp>,
     pub invocation: Invocation,
     /// 写记录**那一刻**渲好的句子（这一趟的语言）。
     ///
@@ -1975,6 +2010,11 @@ mod tests {
             model_name: Some("帕姆".into()),
             slicer_pid: Some(4242),
             build: Some("client · abc1234 · 编译于 2026-11-08 11:10:23 +08:00".into()),
+            kernel: Some(KernelStamp {
+                version: "0.0.19-preview.2".into(),
+                commit: "abc1234".into(),
+                built_at: "2026-11-08 11:10:23 +08:00".into(),
+            }),
             invocation: Invocation {
                 exe: "SupportEase.exe".into(),
                 args: vec!["--Gcode".into()],
@@ -2054,6 +2094,7 @@ mod tests {
             "gcodePath",
             "modelName",
             "build",
+            "kernel",
             "invocation",
             "warnings",
             "warningRefs",
@@ -2068,6 +2109,12 @@ mod tests {
             v["build"], "client · abc1234 · 编译于 2026-11-08 11:10:23 +08:00",
             "构建指纹原样进记录（\"明明修了还在\"时看这一格）"
         );
+        assert_eq!(
+            v["kernel"]["version"], "0.0.19-preview.2",
+            "内核版本进记录（报告页标题下那一行读它）"
+        );
+        assert_eq!(v["kernel"]["commit"], "abc1234");
+        assert_eq!(v["kernel"]["builtAt"], "2026-11-08 11:10:23 +08:00");
         assert_eq!(v["pipeline"][0]["id"], "input");
         assert_eq!(v["pipeline"][0]["elapsedMs"], 96);
         assert_eq!(v["pipeline"][0]["status"], "complete");
@@ -2083,6 +2130,30 @@ mod tests {
         );
         assert!(v["detail"]["tower"]["towerLayers"].is_number());
         assert!(v["detail"]["slicer"]["nozzleDiameter"].is_number());
+    }
+
+    /// **内核三格是这一刻跑着的那一个**：版本取 `Cargo.toml` 唯一真值，
+    /// 编译时刻取主程序 exe 的 mtime（不是 build.rs 那一刻），提交取构建期刻的。
+    ///
+    /// 这条拦的是"把版本手抄一份"与"读不到时间就编一个"两种退化。
+    #[test]
+    fn the_kernel_stamp_is_this_build_not_a_guess() {
+        let k = KernelStamp::current();
+        assert_eq!(
+            k.version,
+            crate::runtime::structure::APP_VERSION,
+            "内核版本必须与 CARGO_PKG_VERSION 同源"
+        );
+        assert_eq!(k.commit, crate::GIT_COMMIT);
+        assert_ne!(
+            k.built_at, "unknown",
+            "读不到 exe mtime：检查 fingerprint 换算"
+        );
+        assert!(
+            k.built_at.ends_with("+08:00"),
+            "编译时刻是带偏移的中国时间，实际 `{}`",
+            k.built_at
+        );
     }
 
     /// 熨烫组按**契约键名**落盘 —— 前端 `ReportIroningFacts` 读的就是这几个名字。
@@ -2149,6 +2220,8 @@ mod tests {
             slicer_pid: Some(99),
             // 旧记录没有这一格 ⇒ 落 null（报告页读口按同一把尺子取它）
             build: None,
+            // 同上：旧记录没有内核三格，读口退回从 `build` 拆
+            kernel: None,
             invocation: invocation(),
             warnings: Vec::new(),
             /* 旧记录那一档：没有指代这一格 ⇒ 落 `null`（读口退回按原文反查键） */

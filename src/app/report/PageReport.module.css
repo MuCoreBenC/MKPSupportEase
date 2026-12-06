@@ -740,6 +740,21 @@
 }
 
 /*
+ * 内核：时间下面第三行 —— 这条记录是哪一个内核处理的（版本 + 编译时刻）。
+ * 比时间再淡一档：它是"追查用"的事实，不是一眼要看的结论；没有就整行不占位。
+ */
+.mainKernel {
+  order: 4;
+  flex-basis: 100%;
+  flex-shrink: 0;
+  margin-top: -2px;
+  font-size: var(--fs-label);
+  color: var(--text-3);
+  opacity: 0.85;
+  font-variant-numeric: tabular-nums;
+}
+
+/*
  * 页签是**控件**，不跟着正文一起可选中：点一下就是切页，拖出一块蓝只会碍事
  * （文本光标也从 `.main` 那儿收回来，按在页签上还是手型）。
  */
@@ -1003,6 +1018,33 @@
 }
 
 /*
+ * 行尾那颗「打开位置」（2026-12-06，文件与校验那三行）：
+ * 只换颜色不画外圈 —— 与全站焦点/选中同一条；路径本身不截断，按钮跟在它后面。
+ */
+.rowReveal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-left: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+  vertical-align: -3px;
+}
+
+.rowReveal:hover,
+.rowReveal:focus-visible {
+  color: var(--accent);
+  background: none;
+  outline: none;
+}
+
+/*
  * 警告组：组名那一行与正文整块都是琥珀。面 / 墨 / 描边走 --warn-*，深浅两套自动
  * 都对；只挂在 data-tone='warn' 这一组上，别的组一个字不动。
  */
@@ -1198,6 +1240,40 @@
   font-size: var(--fs-body);
   color: var(--text-2);
   line-height: 1.7;
+}
+
+/*
+ * 读详情那一瞬的骨架（2026-12-06）：不写「正在读取」，按详情页的骨架摆几条呼吸条。
+ * 条子本身由 `shared/Skeleton` 画（高度跟着这里的字号），这一层只管排版。
+ */
+.skDetail {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 8px 2px 28px;
+}
+
+/* 标题那条比正文粗一档 —— 骨架也得让人认出"这里是详情标题" */
+.skTitle {
+  font-size: 19px;
+}
+
+.skMeta {
+  font-size: var(--fs-label);
+}
+
+.skRows {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 6px;
+}
+
+.skRow {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  column-gap: 22px;
+  align-items: center;
 }
 
 .err {
@@ -1572,77 +1648,45 @@
   }
 }
 
-/* ============ 参数快照（2026-10-21） ============ */
+/* ============ 参数快照（2026-12-06） ============ */
 
 /*
- * 参数快照那一组：顶部一条工具栏（搜索 + 计数 + 全展开），下面按 TOML 节折叠。
- * 默认全收起 —— 70 多项一次铺开会把这一屏顶到几屏高（作者要的是"不展开、能展开"）。
+ * 那一段现在只留三件东西：缺项红字（有才摆）、一颗「查看参数」、原始 JSON 折叠。
+ * 卡片那一套搬进了只读弹框（`SnapshotParamsModal`）—— 这里不再铺折叠列表。
  */
 .snap {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 8px;
 }
 
-.snapTools {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding-bottom: 8px;
-}
-
-.snapSearch {
-  flex: 1;
-  min-width: 0;
+/* 「查看参数」：与全站次要动作同一张皮（1px 边、悬停只换色） */
+.snapOpen {
+  align-self: flex-start;
   height: 30px;
-  padding: 0 10px;
+  padding: 0 14px;
   border: 1px solid var(--line-strong);
   border-radius: var(--r-md);
   background: transparent;
   color: var(--text-1);
-  font-size: var(--fs-label);
-}
-
-/* 聚焦 = 那道 1px 边变绿（全站口径：不画外圈、不加粗） */
-.snapSearch:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-
-.snapCount {
-  flex: 0 0 auto;
-  font-size: var(--fs-label);
-  color: var(--text-3);
-  font-variant-numeric: tabular-nums;
-}
-
-.snapToggle {
-  flex: 0 0 auto;
-  height: 30px;
-  padding: 0 12px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-md);
-  background: transparent;
-  color: var(--text-2);
+  font: inherit;
   font-size: var(--fs-label);
   cursor: pointer;
 }
 
-.snapToggle:hover {
-  color: var(--text-1);
-  border-color: var(--text-3);
+.snapOpen:hover {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
-.snapEmpty {
-  margin: 0;
-  padding: 10px 2px;
-  font-size: var(--fs-label);
-  color: var(--text-3);
+.snapOpen:focus-visible {
+  outline: none;
+  border-color: var(--accent);
 }
 
 /* 这一盘有设置没读到（用了默认值）：红字，摆在参数快照最上面 */
 .snapBad {
-  margin: 0 0 8px;
+  margin: 0;
   padding: 8px 10px;
   border: 1px solid var(--danger);
   border-radius: var(--r-md);
@@ -1650,62 +1694,6 @@
   color: var(--text-1);
   font-size: var(--fs-label);
   line-height: 1.65;
-}
-
-.snapSec {
-  border-top: 1px solid var(--line);
-}
-
-.snapSecHead {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 8px 2px;
-  border: 0;
-  background: transparent;
-  color: var(--text-1);
-  font-size: var(--fs-body);
-  text-align: left;
-  cursor: pointer;
-}
-
-.snapSecCount {
-  margin-left: auto;
-  font-size: var(--fs-label);
-  color: var(--text-3);
-  font-variant-numeric: tabular-nums;
-}
-
-.snapRows {
-  display: grid;
-  grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
-  column-gap: 18px;
-  row-gap: 5px;
-  margin: 0;
-  padding: 0 2px 10px 20px;
-}
-
-.snapRow {
-  display: contents;
-}
-
-.snapRow dt {
-  font-size: var(--fs-label);
-  color: var(--text-3);
-  overflow-wrap: anywhere;
-}
-
-.snapRow dd {
-  margin: 0;
-  font-size: var(--fs-label);
-  color: var(--text-1);
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-
-.snapIr {
-  margin-top: 12px;
 }
 
 .snapIr summary {

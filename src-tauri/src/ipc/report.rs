@@ -140,6 +140,12 @@ pub struct ReportDetail {
     pub slicer: Option<serde_json::Value>,
     /// 管线各步计时（`pipeline`：id / elapsedMs / message / status）
     pub pipeline: Vec<serde_json::Value>,
+    /// **处理这一盘的内核**（`_meta.json` 顶层 `kernel`，2026-12-06）：版本 / 提交 /
+    /// 编译时刻，写记录那一刻定格 —— 用户装了新版之后它也不会跟着变。
+    ///
+    /// 旧记录没有 `kernel` 这一格 ⇒ 从 `build` 指纹拆出 `commit` 与 `builtAt`
+    /// （`version` 缺）：那一串从 11 月起就在写，能答"哪次编译"。
+    pub kernel: Option<serde_json::Value>,
     /// **碰撞那一趟的事实**（`_meta.json` 顶层 `collision`，2026-10-18）——
     /// 只有 `E_GCODE_COLLISION_001` 会写：撞在哪、建议往哪挪多少、画俯视图的几何。
     /// 别的记录一律 `null`（原样透传，不在这一层挑字段）。
@@ -462,6 +468,27 @@ fn find_meta(dir: &std::path::Path, id: &str) -> Option<(std::path::PathBuf, Str
     None
 }
 
+/// **内核三格**（[`ReportDetail::kernel`]）：新记录直接读 `kernel`；
+/// 旧记录从 `build` 指纹（`档位 · 提交 · 编译于 YYYY-MM-DD HH:MM:SS +08:00`）拆。
+///
+/// 拆的是**我们自己写死的格式**（`crate::build_fingerprint`），不是界面文案 ——
+/// 它不随语言变。两样都没有（更早的记录）⇒ `None`，那一行整块不摆。
+fn kernel_fact_in(meta: &serde_json::Value) -> Option<serde_json::Value> {
+    if let Some(kernel) = meta.get("kernel").filter(|v| !v.is_null()) {
+        return Some(kernel.clone());
+    }
+    let build = meta.get("build").and_then(|v| v.as_str())?;
+    let mut parts = build.split(" · ");
+    let _tier = parts.next()?;
+    let commit = parts.next()?.trim();
+    let rest = parts.next()?.trim();
+    if commit.is_empty() {
+        return None;
+    }
+    let built_at = rest.strip_prefix("编译于 ").unwrap_or(rest);
+    Some(serde_json::json!({ "commit": commit, "builtAt": built_at }))
+}
+
 fn detail_of(summary: ReportSummary, meta: &serde_json::Value) -> ReportDetail {
     let detail = meta.get("detail");
     let str_at = |key: &str| {
@@ -497,6 +524,7 @@ fn detail_of(summary: ReportSummary, meta: &serde_json::Value) -> ReportDetail {
             .and_then(|v| v.as_array())
             .cloned()
             .unwrap_or_default(),
+        kernel: kernel_fact_in(meta),
         warnings: localized_warnings_in(messages::current(), meta),
         collision: meta.get("collision").cloned(),
         model_map: meta.get("modelMap").cloned(),
@@ -1150,6 +1178,100 @@ fn export_suffix(kind: &str) -> Option<&'static str> {
         .iter()
         .find(|(_, k)| *k == kind)
         .map(|(suffix, _)| *suffix)
+}
+
+/// **「文件与校验」三行那颗「打开位置」**（2026-12-06）。
+///
+/// 三行各自定位一份文件：
+///
+/// - `input`：先定位记录里那个切片器临时文件（`detail.inputFile.path`，可能已被清掉），
+///   缺了退到归档里的原件副本 `<id>_original.gcode`；
+/// - `output`：记录里的输出（`detail.outputFile.path`），缺了退归档 `<id>.gcode`；
+/// - `preset`：记录里的预设（顶层 `presetPath`）—— 它不在归档里，缺了照实报找不到。
+///
+/// 闸门与 [`reveal_report_source`] 同一条：**前端只给 `id + role`**，路径由后端从
+/// `_meta.json` 读；落点必须真的是一个文件；只开系统文件管理器、一个状态都不碰。
+#[tauri::command]
+pub async fn reveal_report_path(app: AppHandle, id: String, role: String) -> Result<(), AppError> {
+    traced("revealReportPath", |_| {
+        check_id(&id)?;
+        let root = history_root(&app)?;
+        let (day_dir, meta_path) = record_paths(&root, &id)?;
+        let text = std::fs::read_to_string(&meta_path).map_err(|e| {
+            AppError::io(messages::text("ui.ipc.report.132", &[])).with_detail(e.to_string())
+        })?;
+        let meta: serde_json::Value = serde_json::from_str(&text).map_err(|e| {
+            AppError::corrupted(messages::text("ui.ipc.report.133", &[])).with_detail(e.to_string())
+        })?;
+        let target = reveal_path_in(&meta, &day_dir, &id, &role)?;
+        super::reveal::reveal_file(&app, &target)
+    })
+}
+
+/// 记录里那一格路径，**盘上真是文件**才给（空的 / 不在的 / 不是字符串的都算没有）。
+fn recorded_file_at(meta: &serde_json::Value, path: &[&str]) -> Option<PathBuf> {
+    let mut at = meta;
+    for key in path {
+        at = at.get(key)?;
+    }
+    let text = at.as_str()?.trim();
+    if text.is_empty() {
+        return None;
+    }
+    let target = PathBuf::from(text);
+    target.is_file().then_some(target)
+}
+
+/// `role` → 盘上那一份（[`reveal_report_path`] 的判据核，纯函数便于单测）。
+fn reveal_path_in(
+    meta: &serde_json::Value,
+    day_dir: &Path,
+    id: &str,
+    role: &str,
+) -> Result<PathBuf, AppError> {
+    let archive = |suffix: &str| day_dir.join(format!("{id}{suffix}"));
+    let existing = |at: PathBuf| at.is_file().then_some(at);
+    let (found, expected) = match role {
+        "input" => (
+            recorded_file_at(meta, &["detail", "inputFile", "path"])
+                .or_else(|| recorded_file_at(meta, &["gcodePath"]))
+                .or_else(|| existing(archive("_original.gcode"))),
+            archive("_original.gcode"),
+        ),
+        "output" => (
+            recorded_file_at(meta, &["detail", "outputFile", "path"])
+                .or_else(|| existing(archive(".gcode"))),
+            archive(".gcode"),
+        ),
+        "preset" => {
+            let recorded = meta
+                .get("presetPath")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from);
+            (
+                recorded.clone().and_then(existing),
+                recorded.unwrap_or_default(),
+            )
+        }
+        other => {
+            return Err(AppError::invalid_argument(messages::text(
+                "ui.ipc.report.path_role",
+                &[("role", other)],
+            )))
+        }
+    };
+    found.ok_or_else(|| {
+        AppError::not_found(messages::text(
+            "ui.ipc.report.path_missing",
+            &[("name", &expected.display().to_string())],
+        ))
+        .with_detail(::postprocess::diag::messages::text(
+            "ui.ipc.report.why_expected_path",
+            &[("path", &expected.display().to_string())],
+        ))
+    })
 }
 
 #[cfg(test)]
@@ -1845,5 +1967,104 @@ mod tests {
             localized_warnings_in(messages::Lang::Ja, &meta),
             vec!["那一刻的原文".to_owned()]
         );
+    }
+
+    /// **内核三格**：新记录原样给（版本 / 提交 / 编译时刻）；旧记录从 `build` 指纹拆出
+    /// 后两格（那一串从 11 月起就在写）；两样都没有 ⇒ `null`（标题那行不摆）。
+    #[test]
+    fn kernel_falls_back_to_the_build_fingerprint_on_old_records() {
+        let fresh = serde_json::json!({
+            "kernel": {
+                "version": "0.0.19-preview.2",
+                "commit": "abc1234",
+                "builtAt": "2026-12-06 02:28:34 +08:00",
+            },
+        });
+        let k = kernel_fact_in(&fresh).unwrap();
+        assert_eq!(k["version"], "0.0.19-preview.2");
+        assert_eq!(k["builtAt"], "2026-12-06 02:28:34 +08:00");
+
+        let old = serde_json::json!({
+            "build": "client · 9f1c2ab-dirty · 编译于 2026-11-08 11:10:23 +08:00",
+        });
+        let k = kernel_fact_in(&old).unwrap();
+        assert_eq!(k["commit"], "9f1c2ab-dirty");
+        assert_eq!(k["builtAt"], "2026-11-08 11:10:23 +08:00");
+        assert!(
+            k.get("version").is_none(),
+            "旧记录没有版本号 —— 不许拿当前版本冒充"
+        );
+
+        assert!(kernel_fact_in(&serde_json::json!({})).is_none());
+        assert!(
+            kernel_fact_in(&serde_json::json!({ "build": "认不出的形状" })).is_none(),
+            "拆不动就不摆，不猜"
+        );
+    }
+
+    /// **「文件与校验」三行的打开位置**：路径全部从记录里读，不在就如实拒绝。
+    ///
+    /// - 输入：记录里的临时文件优先，缺了退归档原件副本（作者定的两步走）；
+    /// - 输出：记录里的输出优先，缺了退归档 `<id>.gcode`；
+    /// - 预设：只认记录里那条绝对路径（它不在归档里），不在了照实报找不到；
+    /// - 认不出的 role ⇒ 参数错。
+    #[test]
+    fn the_file_rows_reveal_the_recorded_file_or_the_archived_copy() {
+        let root = tempfile::tempdir().unwrap();
+        let day = root.path().join("2026-12-06");
+        std::fs::create_dir_all(&day).unwrap();
+        let id = "99462.0_20261206_012553";
+        let original = day.join(format!("{id}_original.gcode"));
+        let processed = day.join(format!("{id}.gcode"));
+        std::fs::write(&original, "原件").unwrap();
+        std::fs::write(&processed, "处理后").unwrap();
+
+        /* 切片器临时文件还在 ⇒ 输入定位它 */
+        let temp = root.path().join("bamboo_model/.99462.0.gcode");
+        std::fs::create_dir_all(temp.parent().unwrap()).unwrap();
+        std::fs::write(&temp, "临时").unwrap();
+        let mut meta = serde_json::json!({
+            "presetPath": "",
+            "detail": {
+                "inputFile": { "path": temp.display().to_string() },
+                "outputFile": { "path": processed.display().to_string() },
+            },
+        });
+        assert_eq!(
+            reveal_path_in(&meta, &day, id, "input").unwrap(),
+            temp,
+            "临时文件在就优先它"
+        );
+
+        /* 临时文件被清掉 ⇒ 退归档里的原件副本，不报找不到 */
+        std::fs::remove_file(&temp).unwrap();
+        assert_eq!(reveal_path_in(&meta, &day, id, "input").unwrap(), original);
+
+        /* 输出那一格坏掉 / 被挪走 ⇒ 退归档里那一份 */
+        meta["detail"]["outputFile"]["path"] = serde_json::json!(root.path().join("挪走了.gcode"));
+        assert_eq!(
+            reveal_path_in(&meta, &day, id, "output").unwrap(),
+            processed
+        );
+
+        /* 预设不在归档里：记录里那条不在就照实报找不到，并附期望路径 */
+        let preset = root.path().join("presets-local/A1_MINI-fast.toml");
+        std::fs::create_dir_all(preset.parent().unwrap()).unwrap();
+        std::fs::write(&preset, "[toolhead]\n").unwrap();
+        meta["presetPath"] = serde_json::json!(preset.display().to_string());
+        assert_eq!(reveal_path_in(&meta, &day, id, "preset").unwrap(), preset);
+        std::fs::remove_file(&preset).unwrap();
+        let err = reveal_path_in(&meta, &day, id, "preset").unwrap_err();
+        assert_eq!(err.code, crate::error::ErrorCode::NotFound);
+        assert!(
+            err.detail
+                .as_deref()
+                .is_some_and(|d| d.contains("A1_MINI-fast.toml")),
+            "期望路径要附上：{:?}",
+            err.detail
+        );
+
+        let err = reveal_path_in(&meta, &day, id, "shell").unwrap_err();
+        assert_eq!(err.code, crate::error::ErrorCode::InvalidArgument);
     }
 }

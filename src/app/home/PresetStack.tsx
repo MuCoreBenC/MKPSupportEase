@@ -22,7 +22,7 @@ import { useT } from '../../i18n'
 import type { StringKey } from '../../i18n'
 import type { PresetState } from '../calib/usePreset'
 import TraceTag from '../components/TraceTag'
-import Skeleton from './Skeleton'
+import Skeleton from '../shared/Skeleton'
 import s from './PresetStack.module.css'
 
 /** 这一版下「我的副本」：一份本地副本 */

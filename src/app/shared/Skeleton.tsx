@@ -1,5 +1,5 @@
 /*
- * 首页与校准页共用的那一条占位。
+ * 全站共用的那一条占位（首页 / 校准页 / 报告详情）。
  */
 
 import type { CSSProperties } from 'react'
@@ -15,7 +15,7 @@ interface SkeletonProps {
 /**
  * 一条「正在取，还没有」的占位条。
  *
- * 只有这一份：三轴读数和预设文件名都用它，呼吸的节奏必须一致 ——
+ * 只有这一份：三轴读数、预设文件名与报告读详情时的骨架都用它，呼吸的节奏必须一致 ——
  * 两处各写一份动画，快慢差一点就会看出是两个东西在闪。
  */
 export default function Skeleton({ width = '3.4em', label }: SkeletonProps) {

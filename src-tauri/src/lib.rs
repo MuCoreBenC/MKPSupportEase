@@ -189,7 +189,7 @@ pub fn build_fingerprint() -> String {
 /// 现在用已在依赖里的 `time` 做 epoch → 固定 `+08:00` 的换算：**只有一套钟**
 /// （`UNIX_EPOCH` + 恒定 8 小时），没有历法表、不依赖宿主有没有 `date`，
 /// 三个平台同一串字节。
-fn exe_modified_local() -> String {
+pub(crate) fn exe_modified_local() -> String {
     let Ok(exe) = std::env::current_exe() else {
         return "unknown".to_owned();
     };
@@ -651,6 +651,8 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::report::reveal_report_export_dir,
         // 导出框信息页那颗「定位」：不导出也能在文件管理器里选中归档里的那一份
         ipc::report::reveal_report_source,
+        // 「文件与校验」三行那颗「打开位置」：输入 / 输出 / 预设，路径由后端从记录里读
+        ipc::report::reveal_report_path,
         ipc::catalog::get_active_preset,
         ipc::catalog::apply_active_preset,
         // 资源库那一条路（2026-10-08 改判）：交付预设「使用」= 按需取回 + 写成当前使用
@@ -881,6 +883,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::report::reveal_report_export,
         ipc::report::reveal_report_export_dir,
         ipc::report::reveal_report_source,
+        ipc::report::reveal_report_path,
         ipc::catalog::get_active_preset,
         ipc::catalog::apply_active_preset,
         // 资源库那一条路（2026-10-08 改判）：交付预设「使用」= 按需取回 + 写成当前使用

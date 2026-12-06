@@ -578,8 +578,28 @@ export interface ReportPostprocActions {
   xyCalibrationDwellSec: number | null
 }
 
+/**
+ * **处理这一盘的内核**（`_meta.json` 顶层 `kernel`，2026-12-06）。
+ *
+ * 写记录那一刻定格 —— 用户装了新版之后，当前 exe 的 mtime 会变，但这条记录
+ * 说的仍是"当时那个内核"。三格可缺：旧记录没有这一格时后端从 `build` 指纹
+ * 拆出 `commit` / `builtAt`（`version` 缺），再早的两样都没有 ⇒ 不摆那一行。
+ */
+export interface ReportKernelFact {
+  /** `Cargo.toml` 的版本号（`0.0.19-preview.2`）—— 旧记录缺 */
+  version?: string | null
+  /** 构建时那个提交（带 `-dirty` = 编的时候工作区有未提交改动） */
+  commit?: string | null
+  /** 主程序 exe 的 mtime（`YYYY-MM-DD HH:MM:SS +08:00`；读不到是 `unknown`） */
+  builtAt?: string | null
+}
+
 export interface ReportDetail {
   summary: ReportSummary
+  /**
+   * **处理这一盘的内核**（版本 / 提交 / 编译时刻）。没有这一格（更早的记录）⇒ 不摆。
+   */
+  kernel?: ReportKernelFact | null
   inputFile: ReportFileFact | null
   outputFile: ReportFileFact | null
   /** 刮出来的切片器头部事实（机型 / 工艺预设名、熨平开关、3mf 名） */
@@ -690,6 +710,13 @@ export interface ReportDetail {
  * 与 `ErrorCode` 那条纪律同一条。
  */
 export type ReportExportKind = 'original' | 'processed' | 'meta'
+
+/**
+ * 「文件与校验」三行里**哪一行**（[`MkpApi.revealReportPath`] 的 `role`）。
+ *
+ * 与导出三件套是两套说法：这里说的是记录里那三格路径（输入 / 输出 / 预设）。
+ */
+export type ReportFilePathRole = 'input' | 'output' | 'preset'
 
 /** 导出计划里的一份文件（要落到用户目录里的那一份） */
 export interface ReportExportFile {
@@ -4322,6 +4349,20 @@ export interface MkpApi {
    * 那一份不在（失败那一次没有「处理后的文件」）就照实拒绝并附期望路径。
    */
   revealReportSource(id: string, kind: ReportExportKind): Promise<void>
+
+  /**
+   * **「文件与校验」三行那颗「打开位置」**（2026-12-06）。
+   *
+   * 前端只给 `id + role`，路径由后端从这条记录的 `_meta.json` 里读：
+   *
+   * - `input`：先定位记录里那个切片器临时文件，**缺了退归档里的原件副本**
+   *   （`<日>/<id>_original.gcode`）；
+   * - `output`：记录里的输出，缺了退归档 `<id>.gcode`；
+   * - `preset`：记录里那份预设（它不在归档里）—— 不在了照实报找不到。
+   *
+   * 一个都不在 ⇒ `NOT_FOUND` + 期望路径；只开系统文件管理器，不改任何状态。
+   */
+  revealReportPath(id: string, role: ReportFilePathRole): Promise<void>
 
   /**
    * 选一个目录（导出框那颗「更改位置」）。走系统目录选择器，`current` 是打开时停在的

@@ -1806,6 +1806,8 @@ fn archive_success(
         slicer_pid: crate::parent::pid(),
         // 这份产物是哪一次编译写的（与启动日志同一串）："明明修了还在"时先看这一格
         build: Some(crate::build_fingerprint()),
+        // 同一件事的结构化三格：报告页标题下显示「内核 v… · 编译于 …」
+        kernel: Some(crate::archive::KernelStamp::current()),
         invocation: crate::archive::invocation(),
         /* 句子与指代都写：`warnings` 是这一刻的语言（人肉排查 / 老读者），
         `warningRefs` 才是真值 —— 报告页按**打开时**的语言重说（见 `ipc::report`） */
@@ -1997,6 +1999,8 @@ fn archive_failure(
         slicer_pid: crate::parent::pid(),
         // 这份产物是哪一次编译写的（与启动日志同一串）："明明修了还在"时先看这一格
         build: Some(crate::build_fingerprint()),
+        // 同一件事的结构化三格：报告页标题下显示「内核 v… · 编译于 …」
+        kernel: Some(crate::archive::KernelStamp::current()),
         invocation: crate::archive::invocation(),
         /* 失败 / 取消那几条出口没有内核警告；空数组 = "这一格是新的、确实没有"，
         与"旧记录没这一格"（`null`）分得开 */

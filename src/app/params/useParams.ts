@@ -79,10 +79,10 @@ import type {
   PresetParamSync,
   RecipeParam,
   LocalPresetFile,
-  RuntimeCatalog,
 } from '../../api'
 import type { FieldSchema } from '../../components/field'
 import { isDirtyValue } from './dirtyValue'
+import { normalizeRaw, tabsOf, testCondition } from './paramRegistry'
 /* 数字显示的唯一出口（修浮点尾巴、按 step 收精度）—— 与 `FieldControl` / `NumberField` 同一套 */
 import { formatNum } from '../../components/field/value'
 /* 关掉模态框再进来的会话缓存（草稿层 + 撤销重做 + 修改历史），见它头注 */
@@ -372,81 +372,6 @@ const OP_KEYS: Record<'eq' | 'neq' | 'gt', StringKey> = {
 }
 
 /* ---------- catalog → 这一页要的形状（唯一数据源 = catalog，总纲判据 4） ---------- */
-
-/**
- * catalog 的 definition → 页签与分组（名字、顺序、条数全部来自 catalog，客户端不排一遍）。
- *
- * 只留**装参数**的 section：registry 里 27 个 section 有 11 个是设置页的 `component`
- * 占位（一个参数都没有），按 27 个建分类会多出 12 个永远为空的页签 ——
- * 与 Rust 侧 `ParamRegistry::param_tabs` 同一条过滤。参数归属按 **layout** 摊
- * （`layout_schema` 的 items 是权威：哪个参数落在哪个 section），中文名取 `[[tabs]]`。
- */
-function tabsOf(registry: RuntimeCatalog['registry']): ParamTab[] {
-  const paramKeys = new Set(registry.params.map((p) => p.key))
-  const itemsBySection = new Map<string, number>()
-  for (const tab of registry.layout) {
-    for (const sec of tab.sections) {
-      itemsBySection.set(
-        sec.id,
-        (itemsBySection.get(sec.id) ?? 0) + sec.items.filter((i) => paramKeys.has(i.paramKey)).length,
-      )
-    }
-  }
-
-  const out: { tab: ParamTab; order: number }[] = []
-  for (const meta of registry.tabs) {
-    const sections: ParamSection[] = meta.sections
-      .map((s) => ({
-        id: s.id,
-        label: s.label,
-        labelEn: s.labelEn,
-        labelJa: s.labelJa,
-        labelTw: s.labelTw,
-        desc: s.description,
-        descEn: s.descriptionEn,
-        descJa: s.descriptionJa,
-        descTw: s.descriptionTw,
-        count: itemsBySection.get(s.id) ?? 0,
-      }))
-      .filter((s) => s.count > 0)
-    if (sections.length === 0) continue
-    out.push({
-      tab: {
-        id: meta.id,
-        label: meta.label,
-        labelEn: meta.labelEn,
-        labelJa: meta.labelJa,
-        labelTw: meta.labelTw,
-        count: sections.reduce((n, s) => n + s.count, 0),
-        sections,
-      },
-      order: meta.order,
-    })
-  }
-  /* 页签先后以 [[tabs]] 的 order 为准；没声明 order 的排最后 */
-  return out.sort((a, b) => a.order - b.order).map((x) => x.tab)
-}
-
-function testCondition(op: 'eq' | 'neq' | 'gt', actual: string, expected: string): boolean {
-  if (op === 'eq') return actual === expected
-  if (op === 'neq') return actual !== expected
-  return Number(actual) > Number(expected)
-}
-
-/**
- * 布尔的写法归一。
- *
- * 假后端的 `toText()` 把 JSON 的 true/false 转成了 `'on'` / `'off'`（对齐旧程序的两段文案），
- * 而共用件的 `boolOf` 只认 `'true'` —— TOML 里那一行写的也是 `true`。
- * 所以在这里、也只在这里归一。不在共用件里多认一种写法：那等于默许数据层长出第二种形态。
- */
-function normalizeRaw(raw: string | undefined, valueType: ParamMeta['valueType'] | undefined): string {
-  if (raw === undefined) return ''
-  if (valueType !== 'bool') return raw
-  if (raw === 'on' || raw === 'true') return 'true'
-  if (raw === 'off' || raw === 'false') return 'false'
-  return raw
-}
 
 /**
  * 五种 uiComponent → 控件类型。

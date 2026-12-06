@@ -34,7 +34,7 @@ import { closeAllZoomPreviews } from '../components/zoom/zoomPreview'
 import TopTabs from './components/TopTabs'
 import { tabs } from './constants/tabs'
 import PageHome from './home/PageHome'
-import Skeleton from './home/Skeleton'
+import Skeleton from './shared/Skeleton'
 
 /*
  * ★★ **首屏只装首页，其余五页在第一次点开时才取**（2026-10-19，Windows 白屏那一刀）。
@@ -110,7 +110,7 @@ const PLATFORM = detectPlatform()
 /**
  * 懒加载页那一瞬的占位（见文件头 `PagePresets` 那几条 `lazy`）。
  *
- * 与 `home/Skeleton` 同一条规矩：**灰条就是灰条，不预先填字**。它只在"第一次点开
+ * 与 `shared/Skeleton` 同一条规矩：**灰条就是灰条，不预先填字**。它只在"第一次点开
  * 某一页、那一页的模块还在下载/编译"时出现；模块到了整棵换成真页面。
  */
 type PageLayout = 'list' | 'wizard' | 'split' | 'form'
@@ -490,9 +490,31 @@ export default function App() {
   const scene = postProcessScene(postProcess.run)
   /* 「完成」那一幕是不是成功那趟；不是完成幕时恒 false（宽限只给成功） */
   const succeeded = postProcess.run?.finished?.ok === true
+  const parkPostProcess = postProcess.park ?? postProcess.dismiss
+  /*
+   * **顶栏页签那一下 = 收起后处理那一屏**（2026-12-06 作者：「点击任意的都收起，
+   * 比如就在报告页面，我还点击报告，也收起」）。
+   *
+   * 落点与「去设置」同一条：停驻进右上角胶囊（`park`），不是 `close` —— 收起之后
+   * 还得点得回来。正在等回答的那一问不收（`screenDismissed` 本来也会把它顶回来，
+   * 见 `facts.ts`）。只挂顶栏这一处：`openBbs` / `openPresetsForSlicer` 是程序
+   * 自己换页，不该顺手关掉人正看着的框。
+   *
+   * ★ **只在那一屏真在屏上时才收**（`!dismissed`）：已经点过「关闭」/「后台运行」的，
+   *   `park` 会把那枚停驻胶囊重新叫出来 —— 用户明明关掉了，切个页签又冒出一枚
+   *   「已完成」，像没关干净。
+   */
+  const onTopTab = useCallback(
+    (next: string) => {
+      if (postProcess.run !== null && !postProcess.dismissed) {
+        if (postProcess.run.question == null) parkPostProcess()
+      }
+      switchTab(next)
+    },
+    [parkPostProcess, postProcess.dismissed, postProcess.run, switchTab],
+  )
   const prevOnSettings = useRef(tab === 'settings')
   const prevScene = useRef(scene)
-  const parkPostProcess = postProcess.park ?? postProcess.dismiss
   useLayoutEffect(() => {
     const fold = postProcessSettingsFold({
       scene,
@@ -531,7 +553,7 @@ export default function App() {
           <TopTabs
             tabs={tabs}
             active={tab}
-            onChange={switchTab}
+            onChange={onTopTab}
             density={density}
             platform={PLATFORM}
             fluid
