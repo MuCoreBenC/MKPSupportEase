@@ -12,6 +12,17 @@
     <script>
       if (new URLSearchParams(location.search).get('guide') === '1') {
         document.documentElement.dataset.guide = '1'
+      } else {
+        /*
+         * 骨架在屏上这段时间，**真标题栏也让位**（2026-12-06 作者：「我希望它标题栏和
+         * 内容是同时的，要不然就一起慢，要不然就一起快」）。
+         *
+         * 真标题栏比首页内容先挂上来；不藏的话，骨架还没收，顶栏已经换成真的了 ——
+         * 看起来就是"上面快、下面慢"。判据放在这里（先于样式表），
+         * 收起骨架的同一刻由 `src/app/bootSkeleton.ts` 摘掉：两边同进同退。
+         * 样式在 `TopTabs.module.css` 的 `html[data-booting] .bar`（那里有为什么不写 display）。
+         */
+        document.documentElement.dataset.booting = '1'
       }
       /*
        * 目标平台：这具骨架要按平台决定「右边画不画窗口键」（见下面样式里那段）。

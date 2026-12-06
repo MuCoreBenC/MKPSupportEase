@@ -338,7 +338,10 @@ export function PresetMkpFilter({
   const sourceOptions: FilterOption[] = [
     {
       value: 'current',
-      label: tr('presets.source.current'),
+      label:
+        source.current === null
+          ? tr('presets.source.current')
+          : `${tr('presets.source.current')} · ${sourceLabelOf(source.current) ?? source.current}`,
       meta: String(source.currentCount),
       title: source.current === null ? undefined : (sourceLabelOf(source.current) ?? source.current),
     },
@@ -524,6 +527,7 @@ export function PresetMkpFilter({
                     onPick={(next) => source.onPick(next as SourceFilter)}
                   />
                 </div>
+                <div className={s.sourceNote}>{tr('presets.source.switchInfo')}</div>
               </div>
             </div>
             <div ref={machineMenuRef} className={s.menu}>

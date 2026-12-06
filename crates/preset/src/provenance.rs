@@ -193,6 +193,7 @@ fn render_ref(out: &mut String, r: &SourceRef, nl: &str, with_origin_fields: boo
     push(out, nl, "repo", r.repo.as_deref());
     push(out, nl, "branch", r.branch.as_deref());
     push(out, nl, "at", r.at.as_deref());
+    push(out, nl, "generated_at", r.generated_at.as_deref());
     push(out, nl, "sha256", r.sha256.as_deref());
     push(out, nl, "catalog", r.catalog.as_deref());
     if let Some(serial) = r.serial {

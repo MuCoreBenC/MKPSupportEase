@@ -746,7 +746,13 @@ pub async fn fetch_cloud_preset(
              * 这一代目录自报的发布身份（`catalogId` + `publishSerial`）。老目录没有 ⇒
              * `None` ⇒ 来源记录不写那两行 ⇒ 判定走 `Unverified`。**不猜**成官方线。
              */
-            let line = runtime::local::CatalogLine::of(&catalog);
+            let mut line = runtime::local::CatalogLine::of(&catalog);
+            if let (Some(line), Some(at)) = (
+                line.as_mut(),
+                catalog.generated_at_by_file.get(&file.file_name),
+            ) {
+                line.generated_at = Some(at.clone());
+            }
             /*
              * 「这份是从哪下载的」：这次操作选的源就是答案 —— 字节是刚刚从它取的。
              * 目录四格（id / 序号 / revision / 发布时间）与云端原文 SHA 一起定格：
@@ -777,8 +783,8 @@ pub async fn fetch_cloud_preset(
                 catalog_revision: catalog.revision.clone(),
             };
             /*
-             * 落哪个文件夹：显式下载只跟**当前分支**有关（分支隔离）。
-             * 自建源没有 ref ⇒ `None` ⇒ 保持平铺布局。
+             * 落哪个文件夹：按当前源身份分目录。有 ref 用分支名，自建源没有 ref
+             * 就用主机 + 路径；只有没配上源才是 `None`（平铺）。旧平铺文件不搬。
              */
             let branch_dir = identity
                 .as_ref()

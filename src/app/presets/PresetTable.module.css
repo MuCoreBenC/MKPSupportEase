@@ -217,21 +217,12 @@
   width: clamp(40px, 4.4vw, 64px);
 }
 
-/* 时间只是「月-日」：60px 恒够，任何窗口完整不省略 */
-.thTime {
-  width: 60px;
-}
-
 /*
- * 云端档的时间列表头（2026-10-30）：云端表这一列说的事是「目录发布」，
- * 英文 "Catalog published" 在 60px 里被截成 "Catalog p"（作者截图）。
- * 定宽按**最长的那个**留是这一页的老规矩（`.dKey` 92→104 同一个坑）：
- * 14px 顶格字号量出来 ≈121px + 两侧内衬 ≈ 20 ⇒ 上限 144；
- * 下限按窄窗 12px 字号 + 内衬 ≈ 120 保底，中间随窗连续（a03 的 clamp 纪律）。
- * 本地档的「时间 / Time」照旧 60 —— 那一格只有「月-日」。
+ * 时间列两档共用同一宽度：表头 4 字 + 排序箭头要放得下，换本地/云端不左右跳。
+ * 格子里只有「月-日」；宽度按表头留足。
  */
-.thTimeCloud {
-  width: clamp(120px, 12vw, 144px);
+.thTime {
+  width: clamp(88px, 8.5vw, 104px);
 }
 
 /* 操作：两颗两字胶囊（使用 / 在用）；列宽含右侧 page-x 对称边距 */
@@ -276,12 +267,10 @@
 .head th.thVersion,
 /*
  * 数字列与时间列：表头与格子**同一个对齐**（`.stat` 是居中的）。
- * 云端档用的是另一档列宽（`.thTimeCloud`），漏了它就会出现"表头靠左、日期居中"
- * 那种错位 —— 只改宽度不改对齐，必然对不上。
+ * 时间列两档共用同一个类，换档不会只改宽度不改对齐。
  */
 .head th.thNum,
-.head th.thTime,
-.head th.thTimeCloud {
+.head th.thTime {
   text-align: center;
 }
 
@@ -617,6 +606,18 @@
   color: var(--warn);
   font-size: var(--fs-label);
   line-height: 18px;
+  white-space: nowrap;
+}
+
+/* 同名两份：中性灰，不抢「未保存」的警告色 */
+.sameNameTag {
+  flex-shrink: 0;
+  padding: 0 6px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  color: var(--text-3);
+  font-size: var(--fs-label);
+  line-height: 16px;
   white-space: nowrap;
 }
 
@@ -1547,6 +1548,7 @@
   line-height: 1.6;
   color: var(--text-2);
 }
+
 
 /* 来源那一格后面的小字解释（未知 / 分支未记录） */
 .dWhyInline {

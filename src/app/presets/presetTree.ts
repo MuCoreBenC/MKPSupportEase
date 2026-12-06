@@ -313,11 +313,11 @@ export function originCellOf(tr: Tr, row: PresetTableRow): OriginCell {
       }
     }
 
-    /* 云端下载：来源就是那个源 + 分支；完整身份留给「更多」 */
+    /* 云端下载：正文只说“怎么来的”；地址与分支在详情另起两行 */
     if (kind === 'download') {
       const branch = identityRefOf(full)
       return {
-        text: cloudOriginText(tr, full),
+        text: tr('presets.tree.origin.downloaded'),
         ref,
         title:
           branch === null
@@ -332,7 +332,7 @@ export function originCellOf(tr: Tr, row: PresetTableRow): OriginCell {
             }
           : undefined,
         full,
-        why: branch === null ? tr('presets.tree.origin.cloudNoRefTitle') : null,
+        why: null,
       }
     }
 
@@ -1817,6 +1817,10 @@ export interface PresetRowBase {
   fileName: string
   /** 相对预设仓库根。表格第二行的小字与「在文件夹中显示」都用它 */
   path: string
+  /** 这张表在哪一侧：时间列两档读不同字段（云端=发布时间，本地=修改时间） */
+  scope?: 'local' | 'cloud'
+  /** 本地表里同名的另一份也在（旧平铺 + 新来源目录）：行上挂一枚「同名」 */
+  duplicateName?: boolean
   /**
    * 本机学习账里这一份的钥匙（`local:<相对用户根>` / `cloud:<相对内部根>`，见
    * `runtime::usage`）—— 详情面板那一格「后处理 N 次」读它。
@@ -1932,6 +1936,16 @@ export interface PresetRowBase {
    * null = 目录没盖戳（随包 / 旧版发布），照实「未知」。
    */
   publishedAt?: string | null
+  /**
+   * 列表的「发布时间」：这一份**对应的那一代目录**发布的时刻（ISO）。
+   * 云端行取目录 `publishedAt`；本地行取来源账里那一代的时刻。缺 ⇒ `undefined`。
+   */
+  publishedText?: string
+  /**
+   * 列表的「生成时间」：文件头 `# generated_at:` 记的这份字节写出来的时刻（ISO）。
+   * 只有本地预设文件有；缺 ⇒ `undefined`，不拿 mtime / 发布时间顶。
+   */
+  generatedText?: string
   /**
    * 这份字节是怎么**到位**的（2026-10-06 事件时间模型）：`downloaded` = 下载进来
    * （`DeliveryDownloaded`）、`replaced` = 替换上去（`DeliveryReplaced`）、null = 没有事件
@@ -2150,6 +2164,8 @@ export interface PresetRowsInput {
    * （图标 / 模型不进这个数组）；空数组 = 目录里没有登记预设页的文件。
    */
   deliveryPresets: DeliveryPresetSource[]
+  /** 目录 `generatedAtByFile`：文件名 → 这一份产物写出来的时刻；老目录没有 ⇒ 空表 */
+  generatedAtByFile: Record<string, string>
   /**
    * **云端版本账**（`api.getCloudVersions()`，2026-10-08）：交付预设登记过哪几版、
    * 哪几版这一机已经下过。云端表 MKP 档按它把每个预设摊成**多行版本**。
@@ -2515,7 +2531,13 @@ export function filterCountsOf(
  */
 
 /** 能拿來排的列。★ 与表头那几格一一对应，加一列要同时改两处 */
-export type PresetSortKey = 'name' | 'machine' | 'version' | 'nozzle' | 'layer' | 'time'
+export type PresetSortKey =
+  | 'name'
+  | 'machine'
+  | 'version'
+  | 'nozzle'
+  | 'layer'
+  | 'displayTime'
 
 /**
  * 名称列那三档；别的列只在 `asc` / `desc` 之间换 —— 它们拿到 `family` 时按 `asc` 处理
@@ -2532,12 +2554,10 @@ export interface PresetSort {
  * 取某一列的排序值。`null` = 这一行没有这一格（切片器档没有版本、MKP 档没有喷嘴层高、
  * 时间认不出来）—— **空值恒排最后**，不该因为点了降序就跳到最前面。
  *
- * ★ `time` 就用**这一列显示的那串**（`modifiedText`）：
- *   本地行 / 交付行是 `toISOString()`、云端行是 RFC3339 —— ISO 串的字典序**就是**时间序，
- *   不用再解析一遍。★ 切片器档那格的 `modifiedText` 直接来自契约，契约允许
- *   「`09-14` / ISO」两种（那一档本来就是演示值，`statFrom:'demo'`）⇒ 那一档退化为
- *   **按文本排**（同一年内是对的，跨年不行）。要它准，得让契约把真值给出来 ——
- *   那是改契约，本轮不做。
+ * ★ `displayTime` 按行所在的一侧读不同的格子：云端 = 发布时间（`publishedText`），
+ *   本地 = 修改时间（`localModifiedText`，没有就退回 `modifiedText`）。
+ *   ISO 串的字典序**就是**时间序，不用再解析一遍。切片器档的 `modifiedText` 来自契约，
+ *   契约允许「`09-14` / ISO」两种 ⇒ 那一档退化为**按文本排**（同一年内是对的，跨年不行）。
  */
 function sortValueOf(row: PresetRowBase, key: PresetSortKey): string | null {
   switch (key) {
@@ -2554,8 +2574,10 @@ function sortValueOf(row: PresetRowBase, key: PresetSortKey): string | null {
       return row.nozzle ?? null
     case 'layer':
       return row.layerHeight ?? null
-    case 'time':
-      return row.modifiedText ?? null
+    case 'displayTime':
+      return row.scope === 'cloud'
+        ? (row.publishedText ?? null)
+        : (row.localModifiedText ?? row.modifiedText ?? null)
   }
 }
 
@@ -2576,7 +2598,7 @@ function byNumber(key: PresetSortKey): boolean {
  *
  * ★ 同一族（`A1-fast.toml` 与它的 `copy` / `copy 2`）**原件在最前**，见 `copyRankOf`。
  */
-function sortRows<R extends PresetRowBase>(rows: R[], sort: PresetSort): R[] {
+export function sortRows<R extends PresetRowBase>(rows: R[], sort: PresetSort): R[] {
   /*
    * 名称列三档（2026-10-20）：`family` 与 `asc` 都当升序，只有 `desc` 翻面 ——
    * `family` 若落到别的列（它们只有两态）上，也是升序，不用分叉。
@@ -2913,6 +2935,7 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
     active,
     pinned,
     remarks,
+    generatedAtByFile,
   } = input
   const names = machineNames(machines)
   const versionName = versionNameLookup(machines)
@@ -2924,6 +2947,11 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
    */
   const remarkOr = (key: string | null, fallback: string): string =>
     key !== null && remarks[key] !== undefined ? remarks[key] : fallback
+  /* 同名两份（旧平铺 + 新来源目录）各自要能看出“还有一份同名的” */
+  const nameCounts = new Map<string, number>()
+  for (const f of localPresetFiles) {
+    nameCounts.set(f.fileName, (nameCounts.get(f.fileName) ?? 0) + 1)
+  }
   return localPresetFiles
     .filter((f) => f.kind === null || matchesKind(kind, f.kind))
     .map((f): PresetLocalRow => {
@@ -2956,6 +2984,7 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
         pinKey: f.path,
         fileName: f.fileName,
         path: f.path,
+        duplicateName: (nameCounts.get(f.fileName) ?? 1) > 1,
         /* 我自己的文件落在用户根里 ⇒ `local:`（认不出是哪一类的 `.json` 不进这本账） */
         usageKey: canApply ? `local:${f.path}` : undefined,
         /* 副标题 = 备注覆盖账里的 → 归属那一版的备注 → 空着（路径在 title 里，不丢） */
@@ -2977,6 +3006,12 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
         sizeText: sizeTextOf(f.size),
         modifiedText:
           f.modifiedUnix === null ? undefined : new Date(f.modifiedUnix * 1000).toISOString(),
+        /* 两列时间各有各的真值：发布来自来源账，生成先读文件头，再按来源文件名查目录 */
+        publishedText: f.versionPublishedAt ?? undefined,
+        generatedText:
+          f.generatedAt ??
+          generatedAtByFile[f.cloudFile ?? f.basedOnLabel?.split('/').at(-1) ?? ''] ??
+          undefined,
         statFrom: 'file',
         applied: live,
         pinned: pinned.includes(f.path),
@@ -3211,6 +3246,8 @@ export function localRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
               ? ('replaced' as const)
               : null,
         ownPublishedAt: p.deliveryPublishedAt,
+        /* 这一代目录的发布时刻；交付行的原文头没有生成时间可读 ⇒ 未知 */
+        publishedText: p.deliveryPublishedAt ?? undefined,
         applied: live,
         pinned: pinned.includes(`preset:${p.fileName}`),
         pinOrder: pinned.indexOf(`preset:${p.fileName}`),
@@ -3339,6 +3376,7 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
     pinned,
     sort,
     deliveryPresets,
+    generatedAtByFile,
     cloudVersions,
     presetVersion,
     releaseAt,
@@ -3563,6 +3601,9 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
          * （「未知」+ `PRESET_TIME_WHY.cloudMissing` 那句话）。
          */
         modifiedText: releaseAt ?? undefined,
+        /* 云端行这一列就是目录发布时刻；生成时间随目录按文件名下发 */
+        publishedText: releaseAt ?? undefined,
+        generatedText: generatedAtByFile[p.fileName] ?? undefined,
         /* 本机那份自己的 mtime 与 SHA（没下载过就是「未知」，界面照实说） */
         localModifiedText:
           p.localModifiedUnix === null

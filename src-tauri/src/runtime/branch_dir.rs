@@ -12,8 +12,10 @@
 //!
 //! # 没有分支的源
 //!
-//! 自建目录源（ref = `-`）没有分支概念：返回 `None`，调用方保持原来的平铺布局。
+//! 自建目录源（ref = `-`）没有分支概念，但**按身份里的主机与路径**分目录
+//! （`custom#127.0.0.1:8787/delivery@-` → `127.0.0.1-8787-delivery`）。
 //! 不编一个 `main` 出来 —— 那会让两个不同的目录源看起来是同一支。
+//! `None` 只表示调用方没有源身份，比如还没配上源。
 //!
 //! # 没有来源的文件
 //!
@@ -48,18 +50,21 @@ struct Dirs {
     by_key: BTreeMap<String, String>,
 }
 
-/// 当前身份该落哪个文件夹。`None` = 这个源没有分支概念，保持平铺。
+/// 当前身份该落哪个文件夹。`None` 只在没有身份时出现（调用方自己传 `None`）。
 pub fn folder_for(root: &Path, identity: &SourceIdentity) -> Result<Option<String>, AppError> {
-    if identity.git_ref.is_empty() || identity.git_ref == NO_REF {
-        return Ok(None);
-    }
     let key = identity.key();
     let mut dirs = load(root);
     if let Some(dir) = dirs.by_key.get(&key) {
         return Ok(Some(dir.clone()));
     }
     let used: BTreeSet<&str> = dirs.by_key.values().map(String::as_str).collect();
-    let dir = pick(clean(&identity.git_ref), &used);
+    let base = if identity.git_ref.is_empty() || identity.git_ref == NO_REF {
+        /* 没有 ref：按主机 + 路径分，两个不同的目录源不共用一格 */
+        clean(&identity.repo)
+    } else {
+        clean(&identity.git_ref)
+    };
+    let dir = pick(base, &used);
     dirs.by_key.insert(key, dir.clone());
     save(root, &dirs)?;
     Ok(Some(dir))
@@ -195,13 +200,24 @@ mod tests {
         assert_eq!(two.as_deref(), Some("main-2"));
     }
 
-    /// 没有 ref 的源不铺文件夹：保持原来的布局
+    /// 没有 ref 的源按主机 + 路径分目录；只有调用方没有身份才是 `None`
     #[test]
-    fn a_source_without_a_branch_stays_flat() {
+    fn a_source_without_a_branch_gets_a_host_folder() {
         let t = tmp();
         assert_eq!(
-            folder_for(t.path(), &id("custom", "127.0.0.1:8787", NO_REF)).unwrap(),
-            None
+            folder_for(t.path(), &id("custom", "127.0.0.1:8787/delivery", NO_REF)).unwrap(),
+            Some("127.0.0.1-8787-delivery".to_owned())
+        );
+        assert_eq!(
+            folder_for(t.path(), &id("custom", "127.0.0.1:8788/delivery", NO_REF)).unwrap(),
+            Some("127.0.0.1-8788-delivery".to_owned()),
+            "不同地址 / 端口不共用文件夹"
+        );
+        let again = folder_for(t.path(), &id("custom", "127.0.0.1:8787/delivery", NO_REF)).unwrap();
+        assert_eq!(
+            again,
+            Some("127.0.0.1-8787-delivery".to_owned()),
+            "同一个身份重开还是那一个文件夹"
         );
     }
 

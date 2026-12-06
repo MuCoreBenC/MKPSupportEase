@@ -83,6 +83,9 @@ pub struct LocalPresetFileDto {
     /// **盘上这份自己的指纹**（整份字节的 SHA-256）—— 详情「本机指纹」那一格读它。
     /// 与来源记录里那两格（来源那一版 / 下载那一刻）不是一回事。读不出来 ⇒ `null`
     pub sha256: Option<String>,
+    /// 文件头 `# generated_at:`：**这份字节什么时候写出来**。
+    /// 不是发布时间、不是 mtime；缺行 ⇒ `null` → 界面写「未知」，不拿别的时刻顶。
+    pub generated_at: Option<String>,
     /// 认得出是哪一类就给；**认不出是 `null`**（见 [`runtime::local::kind_of`]）。
     /// 界面上认不出的那一档**在任何类型档下都列** —— 不藏，也不替用户猜
     pub kind: Option<String>,
@@ -241,6 +244,12 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
                     size: f.size,
                     modified_unix: f.modified_unix,
                     sha256: f.sha256,
+                    generated_at: f.generated_at.or_else(|| {
+                        f.source
+                            .as_ref()
+                            .and_then(|p| p.latest_version())
+                            .and_then(|v| v.generated_at.clone())
+                    }),
                     kind: f.kind.map(str::to_owned),
                     state: f.state.map(|s| s.as_str().to_owned()),
                     state_detail: f.state_detail,
@@ -1270,8 +1279,8 @@ pub async fn commit_preset_draft(app: AppHandle) -> Result<CommittedDraftDto, Ap
                     .unwrap_or_else(|| draft.source_file_name.clone());
 
                 /*
-                 * 这一份是从**当前源**派生的 ⇒ 落进当前分支的文件夹。
-                 * 自建源没有 ref ⇒ `None` ⇒ 保持平铺。
+                 * 这一份是从**当前源**派生的 ⇒ 落进当前源的文件夹。
+                 * 有 ref 用分支名，自建源用主机 + 路径；没配上源才平铺。
                  */
                 let identity = runtime::source::current_identity(&root)?;
                 let branch_dir = identity

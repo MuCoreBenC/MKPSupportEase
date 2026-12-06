@@ -168,8 +168,10 @@ import {
   USAGE_HINT,
   USAGE_KEY,
   usageCellText,
+  identityRefOf,
   isDetachedCopy,
   originCellOf,
+  sourceLabelOf,
   updateStateOf,
   updateStatusOf,
   UNKNOWN,
@@ -412,6 +414,8 @@ interface Props {
   rows: PresetTableRow[]
   /** 筛前条数 —— 空态要分清「被搜索词筛掉了」与「本来就没有」 */
   total: number
+  /** 当前来源档下没有、但别的来源还有的行数：空态要指出它们在哪 */
+  sourceElsewhere?: number
   query: string
   /**
    * 这张表自己的加载失败。
@@ -573,6 +577,7 @@ export default function PresetTable({
   kind,
   rows,
   total,
+  sourceElsewhere,
   query,
   failure,
   triggerProps,
@@ -858,6 +863,12 @@ export default function PresetTable({
   const emptyText = (): string => {
     if (failure !== null) return tr('presets.table.empty.failed', { detail: failure })
     if (total === 0) {
+      /* 当前来源为空、但别的来源还有：告诉用户去哪找，别让他以为文件没了 */
+      if (scope === 'local' && (sourceElsewhere ?? 0) > 0) {
+        return tr('presets.table.empty.sourceElsewhere', {
+          count: String(sourceElsewhere),
+        })
+      }
       /* MKP 那一档是一对表（本地 / 云端），空表按表说 —— 本地是你自己那份，云端是云端 */
       if (mkp) {
         return scope === 'local'
@@ -873,15 +884,12 @@ export default function PresetTable({
 
   /* a03：statWhyOf（时间格悬停 title）已随「去悬停提示」移除。 */
 
-  /** 行上那一格：只写月-日 —— `shortStatText` 统一三种来源的写法；没有不渲染「未知」 */
-  const statCell = (row: PresetTableRow) => {
-    const text = shortStatText(row.modifiedText)
-    return (
-      <td className={s.stat}>
-        {text !== undefined && <span>{text}</span>}
-      </td>
-    )
-  }
+  /** 两列时间各写月-日；缺值照实写「未知」，不拿 mtime 或发布时间顶 */
+  const timeCell = (raw: string | undefined) => (
+    <td className={s.stat}>
+      <span>{shortStatText(raw) ?? tr(UNKNOWN)}</span>
+    </td>
+  )
 
   return (
     <div className={s.hold}>
@@ -917,7 +925,7 @@ export default function PresetTable({
               <col className={s.thNum} />
             </>
           )}
-          <col className={scope === 'cloud' ? s.thTimeCloud : s.thTime} />
+          <col className={s.thTime} />
           <col className={s.thAct} />
         </colgroup>
           <thead className={s.head}>
@@ -967,19 +975,17 @@ export default function PresetTable({
               )}
 
               {/*
-               * 「时间」这一格的表头随表分语义：云端表是**云端更新**（发布侧盖的戳），
-               * 本地表是**时间**（云端行是仓库记的更新时间、交付行是下载时间、本地是修改时间
-               * —— 一列三种真来源，格上的 tooltip 说清各自是哪一个，见 `statWhyOf`）。
-               *
-               * ★ **MKP 档 2026-10-09 又把这一列接回来了**：位置那一轴回来之后，
-               * 云端表说的就是"云端这次发布是什么时候发的"（目录只盖了一个戳），
-               * 本地表说的是"我这份什么时候改的" —— 两句话又各有主语了。
+               * 两档同一个列宽、同一个排序键（换档不左右跳）：
+               * 云端说“发布时间”，本地说“修改时间”，值也各读各的。
                */}
               <SortTh
-                label={scope === 'cloud' ? tr('presets.table.col.cloudTime') : tr('presets.table.col.time')}
-                colKey="time"
-                /* 云端档表头文案长（EN "Catalog published"），列宽单独一档 —— 见 CSS 那段 */
-                cls={scope === 'cloud' ? s.thTimeCloud : s.thTime}
+                label={tr(
+                  scope === 'cloud'
+                    ? 'presets.table.col.publishedTime'
+                    : 'presets.table.col.modifiedTime',
+                )}
+                colKey="displayTime"
+                cls={s.thTime}
                 sort={sort}
                 onSort={onSort}
               />
@@ -1019,7 +1025,7 @@ export default function PresetTable({
               <col className={s.thNum} />
             </>
           )}
-          <col className={scope === 'cloud' ? s.thTimeCloud : s.thTime} />
+          <col className={s.thTime} />
           <col className={s.thAct} />
         </colgroup>
 
@@ -1317,6 +1323,14 @@ export default function PresetTable({
                           {tr('presets.table.unsaved.label')}
                         </span>
                       )}
+                      {row.duplicateName === true && (
+                        <span
+                          className={s.sameNameTag}
+                          data-tip={tr('presets.table.sameName.tip')}
+                        >
+                          {tr('presets.table.sameName.label')}
+                        </span>
+                      )}
                       {/*
                         云端表：**下过几代旧版**（2026-10-08）。
                         这一行现在只代表"云上这一个条目"（一个目录条目一行 —— 见
@@ -1447,7 +1461,11 @@ export default function PresetTable({
                     </>
                   )}
 
-                  {statCell(row)}
+                  {timeCell(
+                    scope === 'cloud'
+                      ? row.publishedText
+                      : (row.localModifiedText ?? row.modifiedText),
+                  )}
 
                   {/*
                    * 操作列常驻。三种画法，**已经生效 / 已经下载的那一种是灰字不是按钮**：
@@ -1675,8 +1693,8 @@ export default function PresetTable({
                 {rowHot && (
                   <tr className={s.expandRow} data-detail-rowkey={row.rowKey}>
                     {/*
-                     * colSpan 必须**跟着上面的表头列数走**：MKP 5 列（名称 / 机型 / 版本 / 时间 /
-                     * 操作）、切片器 6 列（名称 / 机型 / 喷嘴 / 层高 / 时间 / 操作）。
+                     * colSpan 必须**跟着上面的表头列数走**：MKP 5 列（名称 / 机型 / 版本 /
+                     * 发布时间 / 操作）、切片器 6 列（再加喷嘴 / 层高）。
                      * 比表头多出的那一跨会撑出一个匿名列，吃掉表格右侧的全部余量 ——
                      * 改列数时这里要一起改。
                      */}
@@ -1841,6 +1859,35 @@ export default function PresetTable({
                                 </span>
                               </div>
 
+                              {/*
+                                来源拆两行：正文只说“怎么来的”，地址与分支各占一格。
+                                自建源没有分支概念，照实写「无」，不编一个 main。
+                              */}
+                              {row.origin === 'local' &&
+                                origin.full !== null &&
+                                row.provenanceKind !== 'copy' &&
+                                row.provenanceKind !== 'import' && (
+                                  <>
+                                    <div className={s.dRow}>
+                                      <span className={s.dKey}>
+                                        {tr('presets.table.detail.key.sourceAddress')}
+                                      </span>
+                                      <span className={`${s.dVal} ${s.dMono}`}>
+                                        {sourceLabelOf(origin.full) ?? origin.full}
+                                      </span>
+                                    </div>
+                                    <div className={s.dRow}>
+                                      <span className={s.dKey}>
+                                        {tr('presets.table.detail.key.branch')}
+                                      </span>
+                                      <span className={s.dVal}>
+                                        {identityRefOf(origin.full) ??
+                                          tr('presets.table.detail.branch.none')}
+                                      </span>
+                                    </div>
+                                  </>
+                                )}
+
                               {/* 来源预设：来源记录指向的云端那一份（只在本机那份上有意义） */}
                               {row.origin === 'local' && origin.ref !== null && (
                                 <div className={s.dRow}>
@@ -1952,10 +1999,9 @@ export default function PresetTable({
                             的发布一个字节都没改，写成「内容更新时间」就会编出假话。
                             缺记录写「未知」，不许拿 mtime 顶。
 
-                            ★ **「生成时间」不再显示**（2026-10-30 作者：「配方版本时间改叫生成
-                              时间，而且不用显示出来」）—— 那是文件头 `# generated_at`，只说明
-                              这份字节何时写出来，与"云端有没有新版"无关。
-                              真正的「来源版本时间」在技术详情的「溯源记录」里
+                            ★ 「生成时间」是文件头 `# generated_at`，只说明这份字节何时写出来，
+                              与"云端有没有新版"无关 —— 它和发布时间并列在表格上，详情里不再
+                              重复一遍。真正的「来源版本时间」在技术详情的「溯源记录」里
                               （来自文件尾部 `[mkp_source]` 的履历末条）。
                           */}
                           <section className={s.dSec}>
@@ -2035,6 +2081,23 @@ export default function PresetTable({
                               )}
 
                               {/*
+                                生成时间放在「来源版本」下方：它归**云端这一版文件**，
+                                不是用户本机那份文件的时间。数值是生成时刻，不保证早于发布时间。
+                              */}
+                              {row.origin === 'local' &&
+                                row.kind === 'mkp_preset' &&
+                                row.generatedText != null && (
+                                  <div className={s.dRow}>
+                                    <span className={s.dKey}>
+                                      {tr('presets.table.detail.more.generated')}
+                                    </span>
+                                    <span className={s.dVal}>
+                                      {longStatText(row.generatedText) ?? tr(UNKNOWN)}
+                                    </span>
+                                  </div>
+                                )}
+
+                              {/*
                                 三档三件事（2026-11-17 方案 A）：
                                   · 云端表「云端发布」   = 这一代目录的发布身份（第 N 版 · 时刻）
                                   · 本地表「这一版属于」 = 本机这份是哪一代（只有切片器需要；
@@ -2064,6 +2127,16 @@ export default function PresetTable({
                                     </span>
                                   </div>
                                 )}
+                              {row.scope === 'cloud' && row.generatedText != null && (
+                                <div className={s.dRow}>
+                                  <span className={s.dKey}>
+                                    {tr('presets.table.detail.more.generated')}
+                                  </span>
+                                  <span className={s.dVal}>
+                                    {longStatText(row.generatedText) ?? tr(UNKNOWN)}
+                                  </span>
+                                </div>
+                              )}
                               {row.scope === 'local' &&
                                 row.kind !== 'mkp_preset' &&
                                 row.ownPublishedAt != null && (

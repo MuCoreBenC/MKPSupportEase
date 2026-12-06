@@ -872,6 +872,7 @@ const mockLocal: LocalPresetFile[] = [
     size: 2048,
     modifiedUnix: 1780000000,
     sha256: 'demo0000000000000000000000000000000000000000000000000000000000ff',
+    generatedAt: '2026-10-15T05:46:00Z',
     kind: 'mkp_preset',
     state: 'ok',
     stateDetail: null,
@@ -897,6 +898,7 @@ const mockLocal: LocalPresetFile[] = [
     size: 2048,
     modifiedUnix: 1780900000,
     sha256: 'demo0000000000000000000000000000000000000000000000000000000000ff',
+    generatedAt: '2026-10-15T05:46:00Z',
     kind: 'mkp_preset',
     state: 'ok',
     stateDetail: null,
@@ -925,6 +927,7 @@ const mockLocal: LocalPresetFile[] = [
     size: 2048,
     modifiedUnix: 1780500000,
     sha256: 'demo0000000000000000000000000000000000000000000000000000000000ff',
+    generatedAt: '2026-10-15T05:46:00Z',
     kind: 'mkp_preset',
     state: 'ok',
     stateDetail: null,
@@ -950,6 +953,7 @@ const mockLocal: LocalPresetFile[] = [
     size: 1024,
     modifiedUnix: 1780003600,
     sha256: 'demo0000000000000000000000000000000000000000000000000000000000ff',
+    generatedAt: null,
     kind: null,
     state: null,
     stateDetail: null,
@@ -979,6 +983,7 @@ const mockLocal: LocalPresetFile[] = [
     size: 1536,
     modifiedUnix: 1780007200,
     sha256: 'demo0000000000000000000000000000000000000000000000000000000000ff',
+    generatedAt: '2026-10-15T05:46:00Z',
     kind: 'mkp_preset',
     state: 'unreadable',
     stateDetail: t('mock.err.tomlLine'),
@@ -2464,6 +2469,7 @@ export const mockApi: MkpApi = {
       size,
       modifiedUnix: nowSec(),
       sha256: 'demo0000000000000000000000000000000000000000000000000000000000ff',
+      generatedAt: '2026-10-15T05:46:00Z',
       kind: 'mkp_preset',
       /* 刚存出来的那份：假后端不解析 TOML，按演示口径记"能读"（真机上是后端算的） */
       state: 'ok',
@@ -2850,6 +2856,7 @@ export const mockApi: MkpApi = {
         size: MOCK_IMPORTED_TEXT.length,
         modifiedUnix: nowSec(),
         sha256: 'demo0000000000000000000000000000000000000000000000000000000000ff',
+        generatedAt: '2026-10-15T05:46:00Z',
         kind: 'mkp_preset',
         state: 'ok',
         stateDetail: null,
@@ -3187,6 +3194,12 @@ export const mockApi: MkpApi = {
       ],
       /* 目录登记的**唯一一份**演示数据：另一支消费者是「这个 combo 的套餐」（见该文件头） */
       files: mockCatalogFiles(),
+      /* 生成时间：演示也给真形状（交付产物不带这行，真机从内核产物继承） */
+      generatedAtByFile: Object.fromEntries(
+        mockCatalogFiles()
+          .filter((f) => f.kind === 'mkp_preset')
+          .map((f) => [f.fileName, '2026-12-06T00:20:39+08:00']),
+      ),
       /*
        * 资产登记（真机那份来自 `presets/assets.toml`）。**图片这一档用真 id + 真 path**：
        * 首页大图按 id 查 path 再拼 `/assets/<path>`（2026-10-03 第二刀），
@@ -4034,6 +4047,7 @@ export const mockApi: MkpApi = {
         size: text.length,
         modifiedUnix: nowSec(),
         sha256: 'demo0000000000000000000000000000000000000000000000000000000000ff',
+        generatedAt: '2026-10-15T05:46:00Z',
         kind: 'mkp_preset',
         state: 'ok',
         stateDetail: null,
@@ -4083,6 +4097,7 @@ export const mockApi: MkpApi = {
         size: text.length,
         modifiedUnix: nowSec(),
         sha256: 'demo0000000000000000000000000000000000000000000000000000000000ff',
+        generatedAt: '2026-10-15T05:46:00Z',
         kind: 'mkp_preset',
         state: 'ok',
         stateDetail: null,

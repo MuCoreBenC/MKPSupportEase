@@ -475,6 +475,8 @@ export interface PresetFeed {
    * 未知」那次误导的根源。改名之后它与目录里那一格同名，读的人不会认错来源。
    */
   publishedAt: string | null
+  /** 文件名 → 这一份产物写出来的时刻（目录 `generatedAtByFile`）；老目录没有 ⇒ 空表 */
+  generatedAtByFile: Record<string, string>
   /** 目录里登记的交付文件（**预设页认的那两类**：MKP + 切片器；源头已按 kind 分好类别） */
   presets: DeliveryPresetSource[]
   /** 下载区（`mkp/`）里已有、**且与目录登记一致**的（`PresetFileState = ok`） */
@@ -498,6 +500,7 @@ export interface PresetFeed {
 const EMPTY_PRESET_FEED: PresetFeed = {
   version: null,
   publishedAt: null,
+  generatedAtByFile: {},
   /* 还没读到目录 ⇒ 发布身份也不知道（不是"没有身份"，是"还没问"） */
   catalogLine: null,
   catalogSerial: null,
@@ -794,6 +797,7 @@ export function usePresetData(importRevision = 0): PresetData {
       version: catalog.revision,
       /* 发布时刻跟着目录走：随包 / 旧版目录没有这一格 → null（界面照实说未知） */
       publishedAt: catalog.publishedAt ?? null,
+      generatedAtByFile: catalog.generatedAtByFile ?? {},
       /*
        * **发布身份两格一组**（2026-10-28）：后端保证同生同死，这里不再各自兜底 ——
        * 只有一格就当没有（那种目录本来就过不了解析）。
@@ -1877,11 +1881,19 @@ export function usePresetPage(data: PresetData): PresetPage {
     key: 'name',
     dir: 'family',
   })
+  /* 旧会话里存的是 `time` / `publishedTime`；表头已换成 `displayTime`，归一一次 */
+  useEffect(() => {
+    if ((sort.key as string) === 'time' || (sort.key as string) === 'publishedTime') {
+      setSort({ ...sort, key: 'displayTime' })
+    }
+  }, [sort, setSort])
   /* ★ `useSessionState` 的 setter 只收值（不收 updater），所以这里读当前 `sort` 现算 */
   const toggleSort = useCallback(
     (key: PresetSortKey) => {
       const next = ((): PresetSortDir => {
-        if (sort.key !== key) return key === 'time' ? 'desc' : 'asc'
+        if (sort.key !== key) {
+          return key === 'displayTime' ? 'desc' : 'asc'
+        }
         /* 同一列再点：名称列走三循环，别的列只在升 / 降之间换 */
         if (key !== 'name') return sort.dir === 'asc' ? 'desc' : 'asc'
         if (sort.dir === 'family') return 'asc'
@@ -1974,6 +1986,7 @@ export function usePresetPage(data: PresetData): PresetPage {
       pinned,
       sort,
       deliveryPresets: data.delivery.presets,
+      generatedAtByFile: data.delivery.generatedAtByFile,
       cloudVersions: data.cloudVersions,
       localPresets: data.delivery.localPresets,
       stalePresets: data.delivery.stale,

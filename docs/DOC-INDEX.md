@@ -30,6 +30,7 @@
 | [`docs/PRESET-WORKFLOW.md`](PRESET-WORKFLOW.md) | **预设怎么做**：命令 / 状态顺序 / 失败恢复 / 验收五项（`AGENTS.md` 的"怎么做"那一半） | 现行 |
 | [`docs/DATA-ARCHITECTURE.md`](DATA-ARCHITECTURE.md) | **根规则**：四层世界 + 四铁律 + 十问 + 准入问句 | 现行 |
 | [`docs/PRESET-PRODUCT-RULES.md`](PRESET-PRODUCT-RULES.md) | 产品规则：本地 / 云端 / 下载 / 更新 / 修改 / SHA / 归档 | 现行（正文已就地吸收 2026-10-08 三次改判，含三条 ⚠️ 注记） |
+| [`docs/PRESET-LIST-FRAMEWORK.md`](PRESET-LIST-FRAMEWORK.md) | **预设列表的用户视角框架**：列表回答的三件事、切源的真实行为、来源分目录、双时间列、更新判据的人话解释、状态话术 | 现行（2026-12-06 新建；判据仍以 `PRESET-UPDATE-SPEC.md` 为准） |
 | [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) | 工程约束：目录、两层数据根、IPC、trace、原子写、权限 | 现行 |
 | [`docs/GIT-WORKFLOW.md`](GIT-WORKFLOW.md) | git 纪律：本地八道闸 + 服务端 ruleset + 发版 | 现行（其中的合并动作由作者执行，AI 只提交+推送） |
 | [`docs/PUBLISH-ARCHITECTURE.md`](PUBLISH-ARCHITECTURE.md) | **发布链根规则**：唯一源 → 发布根 → 客户端消费 | 现行（其替代的旧件 `PRESET-DELIVERY-CONTRACT` 已于 2026-10-11 删除） |

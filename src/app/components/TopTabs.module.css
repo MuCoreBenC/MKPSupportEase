@@ -74,6 +74,23 @@
   -webkit-user-select: none;
 }
 
+/*
+ * **骨架还在屏上时，真标题栏让位**（2026-12-06 作者：「我希望它标题栏和内容是同时的，
+ * 要不然就一起慢，要不然就一起快」）。
+ *
+ * 真标题栏挂得比首页内容早；不藏的话就是「顶栏已经换成真的、下面还是骨架」。
+ * `index.html` 在样式表之前给 `<html>` 挂 `data-booting`，`bootSkeleton.ts` 收起骨架的
+ * **同一次同步写入**里摘掉它 —— 真标题栏与真内容同一帧出现，骨架那条假顶栏也在同一帧
+ * 退场。屏幕上任何一帧都只有一套标题栏。
+ *
+ * 用 `visibility` 而不是 `display`：标题栏那一格的高度属于外壳的 flex 布局，藏一下
+ * 不能让它退出布局（否则下面整片会往上跳）。代价是加载那几百毫秒拖不了窗 ——
+ * 这段时间屏幕上本来就是骨架，拖窗没有去处。
+ */
+html[data-booting='1'] .bar {
+  visibility: hidden;
+}
+
 /* 底边那条渐隐分隔线（见上面 .bar 的注释：为什么不用 mask） */
 .bar::after {
   content: '';
@@ -360,6 +377,19 @@ body[data-window-dragging='true'] .logo[data-clickable='true']:active {
   pointer-events: none;
   transform-origin: 0 50%;
   transition: transform 170ms var(--tab-ease);
+}
+
+/*
+ * 首帧不播（与 `.tabs[data-motion='off']` 同一件事，2026-12-06 作者：
+ * 「这个会突然从左边出现」）。
+ *
+ * 指示条锚在**标题栏**的 `left: 0`（不是页签条），量测写进 `transform` 之前它就是
+ * 左端那 1px 一点 —— 挂载这一帧带着 170ms 过渡写下去，看到的就是一条绿线
+ * **从窗口左端飞到当前页签底下**。所以第一次量测（`motionReady` 还是 false）
+ * 关掉过渡，直接在终位出现。
+ */
+.indicator[data-motion='off'] {
+  transition: none;
 }
 
 /*

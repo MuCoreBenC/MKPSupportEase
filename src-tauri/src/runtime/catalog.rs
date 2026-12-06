@@ -100,6 +100,11 @@ pub struct Catalog {
     /// 一份交付文件。`path` 是相对**内部根**的落点 —— 下载它就该落到那（铁律 3：
     /// 没下载就没有；下载了才出现在 `mkp/`）
     pub files: Vec<CatalogFile>,
+    /// 文件名 → 这一份产物**写出来**的时刻（内核产物头 `# generated_at`）。
+    /// 交付产物是确定性字节、不带那一行，所以生成时从内核产物读出来随目录下发；
+    /// 不是发布时间、不是下载时间，缺的那一份不进这张表，界面照实写「未知」。
+    #[serde(default)]
+    pub generated_at_by_file: BTreeMap<String, String>,
     /// **结构代次签名**（`runtime::structure`）——「这批数据是什么结构」的机器真值。
     ///
     /// 客户端拿它跟自己的 `SUPPORTED_SIGNATURES` 对：命中就说明"这个构建有读懂它的
@@ -615,6 +620,7 @@ impl Catalog {
 
         let mut machines = Vec::new();
         let mut files = Vec::new();
+        let mut generated_at_by_file = BTreeMap::new();
         let mut missing = Vec::new();
         let mut asset_lqip = BTreeMap::new();
 
@@ -665,6 +671,9 @@ impl Catalog {
                         continue;
                     }
                 };
+                if let Some(at) = generated_at_of(presets.root(), &file_name) {
+                    generated_at_by_file.insert(file_name.clone(), at);
+                }
                 files.push(CatalogFile {
                     kind: kind::PRESET.to_owned(),
                     path: format!("{PRESET_DEST_DIR}/{file_name}"),
@@ -771,6 +780,7 @@ impl Catalog {
                 },
                 plates: presets.catalog.plates().cloned().collect(),
                 files,
+                generated_at_by_file,
                 // 两格都由 `finalize` 收口（签名从自己算；最低版本由发布侧查规则表填）
                 structure_signature: String::new(),
                 min_client_version: None,
@@ -902,6 +912,9 @@ fn revision_of(catalog: &Catalog) -> String {
         registry: &'a CatalogRegistry,
         plates: &'a [crate::presetdata::Plate],
         files: &'a [CatalogFile],
+        /// 生成时间也是目录描述的一份事实：老目录没有这一格、新目录有，
+        /// 不纳入指纹的话客户端刷新会判「已是最新」，永远拿不到它。
+        generated_at_by_file: &'a BTreeMap<String, String>,
     }
     let bytes = serde_json::to_vec(&Payload {
         brands: &catalog.brands,
@@ -913,6 +926,7 @@ fn revision_of(catalog: &Catalog) -> String {
         registry: &catalog.registry,
         plates: &catalog.plates,
         files: &catalog.files,
+        generated_at_by_file: &catalog.generated_at_by_file,
     })
     .unwrap_or_default();
     hex(&Sha256::digest(&bytes))[..16].to_owned()
@@ -996,6 +1010,27 @@ enum FileHashes {
     None,
 }
 
+/// 一份产物的生成时刻。交付产物是确定性字节、不带 `# generated_at`，
+/// 所以从同一版本的内核产物头读；读不到就 `None`，不拿发布时间或 mtime 顶。
+fn generated_at_of(presets_root: &Path, file_name: &str) -> Option<String> {
+    let repo_path = presets_root
+        .parent()
+        .map(|p| p.join("crates/preset/assets/presets").join(file_name));
+    /* 工作台影子根不在仓库下：走唯一的入库产物目录解析（只在 workbench 档编进来）。 */
+    #[cfg(feature = "workbench")]
+    let candidates = vec![repo_path, Some(preset::generate::assets_dir().join(file_name))];
+    #[cfg(not(feature = "workbench"))]
+    let candidates = vec![repo_path];
+    for path in candidates.into_iter().flatten() {
+        if let Ok(text) = std::fs::read_to_string(path) {
+            if let Some(at) = preset::read::parse_generated_at_from_content(&text) {
+                return Some(at);
+            }
+        }
+    }
+    None
+}
+
 /// 一份入库产物的 `(sha256, size)`：**算不算**由 [`FileHashes`] 定，
 /// **在不在**两种情况都要查（"版本在、文件没有"是静默的坑，两种目录都不许出现）。
 fn file_read(
@@ -1026,6 +1061,17 @@ mod tests {
             .parent()
             .unwrap()
             .to_path_buf()
+    }
+
+    /// 生成时间从内核产物头继承，随目录下发；交付产物本身仍是确定性字节。
+    #[test]
+    fn generated_at_travels_with_the_catalog() {
+        let catalog = Catalog::build_from_repo(&repo_root()).expect("真目录构建不出来");
+        let at = catalog
+            .generated_at_by_file
+            .get("A1_MINI-fast260326.toml")
+            .expect("这份内核产物有 generated_at");
+        assert!(at.starts_with("2026-"), "真值应该是生成时刻：{at}");
     }
 
     /// 引导图是可缓存的云端资产：目录里要有真 SHA 与 LQIP；整机图仍只随包。

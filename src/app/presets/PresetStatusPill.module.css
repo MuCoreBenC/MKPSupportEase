@@ -427,6 +427,14 @@
   width: 100%;
 }
 
+/* 切源只换指向：这一句放在做决定的地方，不在标题和行身各来一遍 */
+.sourceNote {
+  padding: 6px 8px 2px;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 /* a03：菜单内项与容器边缘留白（padding 8）、项与项之间留缝（gap 4） */
 .menu {
   min-width: 200px;

@@ -4543,6 +4543,9 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
                 kind={page.kind}
                 rows={table.rows}
                 total={table.total}
+                sourceElsewhere={
+                  page.sourceFilter === 'current' ? page.hiddenSourceCount : 0
+                }
                 query={page.query}
                 /* 整页三态在上面就拦住了，这里传的永远是 null —— 组件不假设调用方一定先拦 */
                 failure={data.error}

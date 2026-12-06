@@ -340,6 +340,9 @@ pub struct SourceRef {
     pub at: Option<String>,
     /// 这一版云端原文的 sha256（判「云端后来变了没有」）。
     pub sha256: Option<String>,
+    /// 这一版产物**写出来**的时刻（内核产物头 `# generated_at`，随目录下发）。
+    /// 与 `at`（发布时刻）是两件事，不互相顶替。
+    pub generated_at: Option<String>,
     /// 发布线（`catalogId`）。
     pub catalog: Option<String>,
     /// 发布序号（`publishSerial`，判「发布有没有往前走」）。

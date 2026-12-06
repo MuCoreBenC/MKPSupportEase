@@ -481,6 +481,9 @@ export default function TopTabs({
           ref={indicatorRef}
           aria-hidden="true"
           className={s.indicator}
+          /* 首帧不播（见 CSS）：它锚在标题栏 left: 0，量测写进 transform 之前是左端 1px 那一点，
+             带过渡写下去就是一条绿线从左边飞过来 */
+          data-motion={motionReady ? undefined : 'off'}
           data-morph={morph ? 'true' : undefined}
         />
       )}

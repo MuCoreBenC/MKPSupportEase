@@ -32,6 +32,10 @@
 >   显式下载永远联网校验，不再因为盘上有同 SHA 就复用。
 > - 实现：`runtime/source_ledger.rs`（`publishedAt` 定格）、`runtime/local.rs::based_on`、
 >   `src/app/presets/presetTree.ts::updateStatusOf`。
+> - **2026-12-06 补**：云端表显示「发布时间」，本地表显示「修改时间」；「云端文件生成」放在展开详情的「更新信息」组、紧挨「来源版本」（不一定等于版本发布时间）；缺值写「未知」，不拿 mtime 顶；
+>   mtime 与下载事件只在详情「文件信息」组出现。交付产物是确定性字节、不带 `# generated_at`，
+>   生成时从内核产物头读出来写进目录 `generatedAtByFile`，下载时定格进 `[mkp_source].generated_at`；
+>   云端行读目录，本地行先读文件头再按来源文件名查目录。用户口径见 `PRESET-LIST-FRAMEWORK.md` §3。
 
 - 日期：2026-10-06
 - 性质：**梳理稿 —— 应作者要求写清"软件里到底有什么时间、各自记录的是什么、应该怎么记"，不含任何代码改动。**

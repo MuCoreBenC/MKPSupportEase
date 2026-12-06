@@ -1388,6 +1388,11 @@ export interface LocalPresetFile {
    */
   sha256: string | null
   /**
+   * 文件头 `# generated_at:`：**这份字节什么时候写出来**。
+   * 不是发布时间、不是 mtime；缺行 ⇒ `null` → 界面写「未知」，不拿别的时刻顶。
+   */
+  generatedAt: string | null
+  /**
    * 认得出是哪一类就给；**认不出是 `null`**。
    *
    * 后端只认 `.toml`（MKP 预设）—— 切片器那两类都是 `.json`，光看扩展名分不出
@@ -2207,6 +2212,12 @@ export interface RuntimeCatalog {
    */
   brands?: RuntimeCatalogBrand[]
   files: RuntimeCatalogFile[]
+  /**
+   * 文件名 → 这一份产物写出来的时刻（`# generated_at`，生成时从内核产物读出来）。
+   * 交付产物是确定性字节、不带那一行，所以只能在目录这一侧带上它。
+   * 老目录没有这一栏 ⇒ 界面写「未知」，不拿发布时间或 mtime 顶。
+   */
+  generatedAtByFile?: Record<string, string>
   /**
    * 资产登记：界面按 id 查 path（见 [`CatalogAsset`]）。
    *

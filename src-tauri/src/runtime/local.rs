@@ -115,6 +115,9 @@ pub struct LocalFile {
     /// 这个是**我手上这份**的 —— 用户下载后改过、另存过，它就与云端那个不同。
     /// 读不出来（不是 UTF-8）⇒ `None`，界面照实不给。
     pub sha256: Option<String>,
+    /// 文件头 `# generated_at:` 记的**这份字节被写出来**的时刻（原样字符串）。
+    /// 不是发布时刻、不是 mtime；缺失 / 非预设候选 ⇒ `None`，界面写「未知」。
+    pub generated_at: Option<String>,
 }
 
 /// 这份用户文件**基于的云端版本**现在怎么样了。
@@ -620,6 +623,16 @@ pub fn kind_of(file_name: &str) -> Option<&'static str> {
         .then_some("mkp_preset")
 }
 
+/// 系统 / Finder 自己写出来的文件：**不进用户预设列表**。
+///
+/// 只认这四个具体名字，用户自己放的非 toml 文件照旧可见（见 [`kind_of`]）。
+pub fn is_system_noise(file_name: &str) -> bool {
+    file_name.eq_ignore_ascii_case(".DS_Store")
+        || file_name.eq_ignore_ascii_case("Thumbs.db")
+        || file_name.eq_ignore_ascii_case("desktop.ini")
+        || file_name.starts_with("._")
+}
+
 /// 从源身份串（`平台#仓库@ref`，见 [`SourceIdentity::key`]）里取出 **ref**。
 ///
 /// 判定"能不能比较"时只看这一段的理由见 [`based_on`] 里 ①½ 那一段：
@@ -711,6 +724,9 @@ pub fn local_files(user_root: &Path) -> Vec<LocalFile> {
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
+            if is_system_noise(&file_name) {
+                continue;
+            }
             let rel = path
                 .strip_prefix(user_root)
                 .unwrap_or(&path)
@@ -752,12 +768,19 @@ pub fn local_files(user_root: &Path) -> Vec<LocalFile> {
             let variant = head
                 .as_deref()
                 .and_then(source_record::parse_variant_from_content);
+            let generated_at = if kind == Some(PRESET) {
+                head.as_deref()
+                    .and_then(preset::read::parse_generated_at_from_content)
+            } else {
+                None
+            };
             out.push(LocalFile {
                 path: rel,
                 kind,
                 source,
                 machine,
                 variant,
+                generated_at,
                 state,
                 state_detail,
                 file_name,
@@ -1456,6 +1479,7 @@ pub fn save_cloud_as_new_in(
         repo: identity.as_ref().map(|i| i.repo.clone()),
         branch: identity.as_ref().map(|i| i.git_ref.clone()),
         at: line.and_then(|l| l.published_at.clone()),
+        generated_at: line.and_then(|l| l.generated_at.clone()),
         sha256: Some(source_record::sha256_hex(cloud_text)),
         catalog: line.map(|l| l.catalog_id.clone()),
         serial: line.and_then(|l| l.serial),
@@ -1517,6 +1541,8 @@ pub struct CatalogLine {
     pub serial: Option<u64>,
     /// 这一代目录的**发布时刻**（来源版本时间的唯一合法来源之一：下载那一刻定格）。
     pub published_at: Option<String>,
+    /// 这一份产物**写出来**的时刻（目录按文件名下发，不是发布时刻）。
+    pub generated_at: Option<String>,
 }
 
 impl CatalogLine {
@@ -1526,6 +1552,7 @@ impl CatalogLine {
             catalog_id: catalog.catalog_id.clone()?,
             serial: catalog.publish_serial,
             published_at: catalog.published_at.clone(),
+            generated_at: None,
         })
     }
 }
@@ -1761,6 +1788,46 @@ mod tests {
         assert_eq!(got[0].state_detail, None);
         assert_eq!(got[1].kind, None, ".json 认不出是哪一类");
         assert_eq!(got[1].state, None, "认不出的没有\"能不能当预设用\"这一档");
+    }
+
+    /// 系统自己写的文件不进列表；用户放的非 toml 文件照旧在
+    #[test]
+    fn local_files_skips_only_system_noise() {
+        let root = tempfile::tempdir().unwrap();
+        write(root.path(), "presets-local/A1.toml", VALID_TOML);
+        write(root.path(), "presets-local/我的备注.json", "{}");
+        for noise in [".DS_Store", "._A1.toml", "Thumbs.db", "desktop.ini"] {
+            write(root.path(), &format!("presets-local/{noise}"), "noise");
+        }
+
+        let got = local_files(root.path());
+        let names: Vec<&str> = got.iter().map(|f| f.file_name.as_str()).collect();
+        assert_eq!(names, vec!["A1.toml", "我的备注.json"]);
+    }
+
+    /// 生成时间只从预设候选的文件头读；缺行 / 非预设候选都是 `None`
+    #[test]
+    fn local_files_reads_generated_at_from_header() {
+        let root = tempfile::tempdir().unwrap();
+        write(
+            root.path(),
+            "presets-local/a-with.toml",
+            "# generated_at: 2026-12-06T10:00:00+08:00\n[toolhead]\noffset_x = 1.0\n",
+        );
+        write(root.path(), "presets-local/b-without.toml", VALID_TOML);
+        write(
+            root.path(),
+            "presets-local/c-other.json",
+            "# generated_at: 2026-12-06T10:00:00+08:00\n{}",
+        );
+
+        let got = local_files(root.path());
+        assert_eq!(
+            got[0].generated_at.as_deref(),
+            Some("2026-12-06T10:00:00+08:00")
+        );
+        assert_eq!(got[1].generated_at, None);
+        assert_eq!(got[2].generated_at, None, "非预设候选不冒充预设时间");
     }
 
     /// **认不出就不认**：`.json` 可能是 bbs 也可能是 orca，光看扩展名分不出

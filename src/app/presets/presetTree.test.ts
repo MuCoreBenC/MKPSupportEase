@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { LocalPresetFile } from '../../api/contract'
+import type { PresetRowBase } from './presetTree'
 import {
   familyLayoutOf,
   filterCountsOf,
@@ -12,6 +13,7 @@ import {
   sourceLabelOf,
   sourceMatches,
   sourceValueOf,
+  sortRows,
   updateStatusOf,
 } from './presetTree'
 
@@ -216,6 +218,22 @@ describe('主份与副本', () => {
   it('没有来路账的老文件当主份（否则云端会显示"未下载"）', () => {
     expect(isMainCopy({ provenanceKind: null })).toBe(true)
     expect(isMainCopy({})).toBe(true)
+  })
+})
+
+describe('时间列排序', () => {
+  const cloudRow = (fileName: string, publishedText: string | undefined) =>
+    ({ fileName, publishedText, scope: 'cloud', pinOrder: -1 }) as PresetRowBase
+  const rows = [
+    cloudRow('a-new.toml', undefined),
+    cloudRow('b-old.toml', '2026-10-15T05:46:00Z'),
+    cloudRow('c-unknown.toml', undefined),
+  ]
+
+  it('云端按发布时间排，空值恒排最后', () => {
+    expect(
+      sortRows(rows, { key: 'displayTime', dir: 'asc' }).map((r) => r.fileName),
+    ).toEqual(['b-old.toml', 'a-new.toml', 'c-unknown.toml'])
   })
 })
 
