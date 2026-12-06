@@ -82,6 +82,32 @@ pub fn end(kind: &str) -> String {
     format!("{END_PREFIX}{kind}")
 }
 
+/// `;MKP_GROUP_BEGIN v=1 id=<id> occ=<n> of=<total> run=<a>-<b> len=<mm> feed=<mm/min> wait_ms=<n>`。
+///
+/// 这是**涂胶组事务协议 v1**，与 `;MKP_STAGE: GlueGroup` 并存：后者给人读，
+/// 这行给后处理读。`id` 是逻辑组号，`occ` 是这一组在发射顺序里的第几次出现 ——
+/// 同一个组可能被别的组插开，于是同一个 `id` 会有多个 `occ` 区间。
+#[allow(clippy::too_many_arguments)]
+pub fn group_begin(
+    id: usize,
+    occ: usize,
+    total: usize,
+    run_start: usize,
+    run_end: usize,
+    length_mm: f64,
+    feed_mm_min: f64,
+    wait_ms: i64,
+) -> String {
+    format!(
+        ";MKP_GROUP_BEGIN v=1 id={id} occ={occ} of={total} run={run_start}-{run_end} len={length_mm:.3} feed={feed_mm_min:.3} wait_ms={wait_ms}"
+    )
+}
+
+/// `;MKP_GROUP_END v=1 id=<id> occ=<n>`。
+pub fn group_end(id: usize, occ: usize) -> String {
+    format!(";MKP_GROUP_END v=1 id={id} occ={occ}")
+}
+
 /// 落盘前的收尾。**必须是最后一道行变换** —— STATS 数的就是落盘的那份，
 /// `STATS_MATCH` 靠这个保证。
 ///

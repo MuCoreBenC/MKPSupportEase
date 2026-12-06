@@ -1105,6 +1105,39 @@ pub(crate) fn emit_glue_block(
     }
 
     /*
+     * 事务区间：一个逻辑组可能被别的组插开，发射顺序里就出现多个 run。
+     * `;MKP_GROUP_BEGIN/END` 用 `occ` 区分这些 run，后处理再按 `id` 归并回逻辑组。
+     */
+    #[derive(Clone, Copy)]
+    struct GroupRun {
+        occ: usize,
+        start: usize,
+        end: usize,
+    }
+    let mut occurrence_count: Vec<usize> = vec![0; groups.len()];
+    let mut runs: Vec<GroupRun> = Vec::new();
+    let mut run_of_active: Vec<usize> = vec![0; active.len()];
+    let mut cursor = 0;
+    while cursor < active.len() {
+        let group_idx = group_of_active[cursor] as usize;
+        occurrence_count[group_idx] += 1;
+        let start = cursor;
+        while cursor + 1 < active.len() && group_of_active[cursor + 1] == group_idx {
+            cursor += 1;
+        }
+        let run_idx = runs.len();
+        for slot in run_of_active.iter_mut().take(cursor + 1).skip(start) {
+            *slot = run_idx;
+        }
+        runs.push(GroupRun {
+            occ: occurrence_count[group_idx],
+            start,
+            end: cursor,
+        });
+        cursor += 1;
+    }
+
+    /*
      * 组速度与组等待：`feed` 是 mm/min（与 `F` 同口径），`wait_ms` 为 0 时不写 G4。
      * 段循环里临时改 `max_speed`，组内所有涂胶 F 就都跟着这一组的数走；循环结束恢复。
      */
@@ -1141,6 +1174,8 @@ pub(crate) fn emit_glue_block(
     for (active_idx, &seg_idx) in active.iter().enumerate() {
         let seg = &segments[seg_idx];
         let group_idx = group_of_active.get(active_idx).copied().unwrap_or(0);
+        let run_idx = run_of_active.get(active_idx).copied().unwrap_or(0);
+        let run = runs.get(run_idx).copied();
 
         /* 这一组的涂胶速度：组内每一段、每一遍、润笔共用同一个 F */
         let group_feed = feed_by_group.get(group_idx).copied().unwrap_or(base_feed);
@@ -1151,9 +1186,9 @@ pub(crate) fn emit_glue_block(
             saved_max_speed
         };
 
-        /* 换组了：先报这一组的身份，后处理按 `;MKP_STAGE: GlueGroup` 找 */
-        if active_idx == 0 || group_of_active.get(active_idx - 1).copied() != Some(group_idx) {
-            if let Some(group) = groups.get(group_idx) {
+        /* 换 run 了：先报这一组的身份，后处理按 `;MKP_GROUP_BEGIN` 找 */
+        if run.is_some_and(|r| r.start == active_idx) {
+            if let (Some(group), Some(r)) = (groups.get(group_idx), run) {
                 let first = group
                     .members
                     .first()
@@ -1173,6 +1208,16 @@ pub(crate) fn emit_glue_block(
                     group.length_mm
                 );
                 sink.push_str(&stage_comment_line(MkpStage::GlueGroup, &extra));
+                sink.push_str(&marks::group_begin(
+                    group_idx + 1,
+                    r.occ,
+                    groups.len(),
+                    r.start + 1,
+                    r.end + 1,
+                    group.length_mm,
+                    group_feed,
+                    wait_by_group.get(group_idx).copied().unwrap_or(0),
+                ));
             }
         }
 
@@ -1564,8 +1609,7 @@ pub(crate) fn emit_glue_block(
         }
 
         /* 这一组发完了：跟下一段不是同一组（或已是最后一段）就收口 */
-        let next_group = group_of_active.get(active_idx + 1).copied();
-        if next_group != Some(group_idx) {
+        if run.is_some_and(|r| r.end == active_idx) {
             let wait_ms = wait_by_group.get(group_idx).copied().unwrap_or(0);
             if wait_ms > 0 {
                 /* 先抬到组间高度再等：笔留在面上会继续积胶 */
@@ -1587,6 +1631,9 @@ pub(crate) fn emit_glue_block(
                 MkpStage::GlueGroupEnd,
                 &format!("{}", group_idx + 1),
             ));
+            if let Some(r) = run {
+                sink.push_str(&marks::group_end(group_idx + 1, r.occ));
+            }
         }
     }
 
@@ -2033,6 +2080,69 @@ mod continuity_tests {
             out[g4[0] + 1].contains("GlueGroupEnd"),
             "G4 之后应跟组结束标记：{}",
             out[g4[0] + 1]
+        );
+    }
+
+    /// 组事务协议：同一个逻辑组被别的组插开时，用 `occ` 记成两个 run。
+    #[test]
+    fn group_marks_are_transactional_with_occurrences() {
+        let mut ir = swap_ir();
+        ir.toolhead.max_speed = 70.0 * 60.0;
+        ir.wiping.small_feature_factor = 1.0;
+        ir.glue.group_gap = 1.0;
+        ir.glue.group_mode = "global".to_string();
+        ir.glue.group_speed_mode = "threshold".to_string();
+        ir.glue.group_speed_threshold = 10.0;
+        ir.glue.group_speed_linear_end = 200.0;
+        ir.glue.group_speed_long = 90.0;
+        ir.glue.group_wait_mode = "on".to_string();
+        ir.glue.group_wait_seconds = 2.0;
+
+        /* A 左、B 远、C 又回到 A 旁边：逻辑组 1 在发射顺序里出现两次 */
+        let iface: Vec<String> = [
+            "G1 X10 Y50 E.001",
+            "G1 X14 Y50 E.001",
+            ";ZJUMP_START",
+            "G1 X100 Y50 E.001",
+            "G1 X120 Y50 E.001",
+            ";ZJUMP_START",
+            "G1 X14.5 Y50 E.001",
+            "G1 X18.5 Y50 E.001",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+
+        let mut sink = LineSink { lines: Vec::new() };
+        let mut stats = crate::postproc::pass1::ProcessStats::default();
+        let features = HashMap::new();
+        emit_glue_block(
+            &mut sink,
+            &iface,
+            &mut ir,
+            LAYER_Z,
+            LAST_LAYER_Z,
+            "A1",
+            &features,
+            &mut stats,
+        )
+        .expect("emit_glue_block 失败");
+
+        let marks: Vec<&String> = sink
+            .lines
+            .iter()
+            .filter(|l| l.starts_with(";MKP_GROUP_BEGIN") || l.starts_with(";MKP_GROUP_END"))
+            .collect();
+        assert_eq!(
+            marks,
+            vec![
+                ";MKP_GROUP_BEGIN v=1 id=1 occ=1 of=2 run=1-1 len=8.000 feed=4200.000 wait_ms=2000",
+                ";MKP_GROUP_END v=1 id=1 occ=1",
+                ";MKP_GROUP_BEGIN v=1 id=2 occ=1 of=2 run=2-2 len=20.000 feed=5400.000 wait_ms=2000",
+                ";MKP_GROUP_END v=1 id=2 occ=1",
+                ";MKP_GROUP_BEGIN v=1 id=1 occ=2 of=2 run=3-3 len=8.000 feed=4200.000 wait_ms=2000",
+                ";MKP_GROUP_END v=1 id=1 occ=2",
+            ]
         );
     }
 

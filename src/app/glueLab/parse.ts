@@ -84,6 +84,14 @@ export interface GroupMark {
   feedMmMin: number | null
   /** 组末 `G4 P` 的毫秒数；不等就是 0 */
   waitMs: number
+  /** 来自机器可读的 `;MKP_GROUP_BEGIN/END`，不是旧的人读 `;MKP_STAGE` */
+  protocol: boolean
+  /** 这一组在发射顺序里的第几次出现（同一个 id 可能被插开多次） */
+  occ: number
+  /** 本层逻辑组总数；旧标记记 0 */
+  of: number
+  /** 本次 run 覆盖的内核段区间，例如 `3-5`；旧标记记 null */
+  run: string | null
 }
 
 const BLOCK_BEGIN = ';MKP_BEGIN paint'
@@ -141,11 +149,13 @@ export function parseBlocksFromLines(lines: readonly string[]): LabBlock[] {
   let layerZ: number | null = null
   /* 产物用加速度切换标出「这段是空走」：S10000 = 空走，S6000 = 涂胶 */
   let travelMode = false
-  /* 当前 paint 块内的组标记（内核 `;MKP_STAGE: GlueGroup`） */
-  let groupMarks: GroupMark[] = []
-  /* 正在累积的那一组：组末把它定稿 */
+  /* 旧的人读标记：只有 `;MKP_STAGE: GlueGroup` 的产物用 */
+  let humanMarks: GroupMark[] = []
+  /* 机器可读的事务协议：有它就优先，完全忽略人读标记 */
+  let protocolMarks: GroupMark[] = []
+  /* 正在累积的那一组：组末把它定稿（只用于旧人读标记） */
   let currentGroup: GroupMark | null = null
-  /* 组内出现过的所有 `G1 F`：涂胶速度取众数，落笔/抬笔/回位那些会夹杂进来 */
+  /* 组内出现过的所有 `G1 F`：涂胶速度取最小值，travel 速度比涂胶快 */
   let currentFeeds: number[] = []
 
   for (let i = 0; i < lines.length; i += 1) {
@@ -155,22 +165,74 @@ export function parseBlocksFromLines(lines: readonly string[]): LabBlock[] {
       const m = /\bz=(-?(?:\d+(?:\.\d*)?|\.\d+))/.exec(t)
       layerZ = m ? Number(m[1]) : null
       raws = []
-      groupMarks = []
+      humanMarks = []
+      protocolMarks = []
       continue
     }
     if (t.startsWith(BLOCK_END)) {
       if (raws) {
-        blocks.push(finishBlock(blocks.length, beginLine, i, layerZ, raws, groupMarks))
+        const marks = protocolMarks.length > 0 ? protocolMarks : humanMarks
+        blocks.push(finishBlock(blocks.length, beginLine, i, layerZ, raws, marks))
       }
       raws = null
       continue
     }
-    /* 组标记：`;MKP_STAGE: GlueGroup ; 涂胶组开始 1/1 段1-1 长度20.59` */
+    /* 机器可读事务协议：`;MKP_GROUP_BEGIN v=1 id=3 occ=1 of=4 …` */
+    if (raws && t.startsWith(';MKP_GROUP_BEGIN ')) {
+      const id = /id=(\d+)/.exec(t)
+      const occ = /occ=(\d+)/.exec(t)
+      const of = /of=(\d+)/.exec(t)
+      const len = /len=([\d.]+)/.exec(t)
+      const feed = /feed=([\d.]+)/.exec(t)
+      const wait = /wait_ms=(\d+)/.exec(t)
+      protocolMarks.push({
+        line: i,
+        kind: 'begin',
+        index: id ? Number(id[1]) : 0,
+        lengthMm: len ? Number(len[1]) : 0,
+        feedMmMin: feed ? Number(feed[1]) : null,
+        waitMs: wait ? Number(wait[1]) : 0,
+        protocol: true,
+        occ: occ ? Number(occ[1]) : 1,
+        of: of ? Number(of[1]) : 0,
+        run: /run=(\d+-\d+)/.exec(t)?.[1] ?? null,
+      })
+      continue
+    }
+    if (raws && t.startsWith(';MKP_GROUP_END ')) {
+      const id = /id=(\d+)/.exec(t)
+      const occ = /occ=(\d+)/.exec(t)
+      protocolMarks.push({
+        line: i,
+        kind: 'end',
+        index: id ? Number(id[1]) : 0,
+        lengthMm: 0,
+        feedMmMin: null,
+        waitMs: 0,
+        protocol: true,
+        occ: occ ? Number(occ[1]) : 1,
+        of: 0,
+        run: null,
+      })
+      continue
+    }
+    /* 旧的人读标记：`;MKP_STAGE: GlueGroup ; 涂胶组开始 1/1 段1-1 长度20.59` */
     if (raws && t.startsWith(';MKP_STAGE: GlueGroupEnd')) {
       if (currentGroup !== null) currentGroup.feedMmMin = minOf(currentFeeds)
       currentGroup = null
       currentFeeds = []
-      groupMarks.push({ line: i, kind: 'end', index: 0, lengthMm: 0, feedMmMin: null, waitMs: 0 })
+      humanMarks.push({
+        line: i,
+        kind: 'end',
+        index: 0,
+        lengthMm: 0,
+        feedMmMin: null,
+        waitMs: 0,
+        protocol: false,
+        occ: 1,
+        of: 0,
+        run: null,
+      })
       continue
     }
     if (raws && t.startsWith(';MKP_STAGE: GlueGroup ;')) {
@@ -183,9 +245,13 @@ export function parseBlocksFromLines(lines: readonly string[]): LabBlock[] {
         lengthMm: len ? Number(len[1]) : 0,
         feedMmMin: null,
         waitMs: 0,
+        protocol: false,
+        occ: 1,
+        of: head ? Number(head[2]) : 0,
+        run: null,
       }
       currentFeeds = []
-      groupMarks.push(currentGroup)
+      humanMarks.push(currentGroup)
       continue
     }
     /* 组内所有 `G1 F`：涂胶那条出现次数最多，回位/抬笔只在首尾各一条 */

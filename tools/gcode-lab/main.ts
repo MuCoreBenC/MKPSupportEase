@@ -18,11 +18,11 @@ import {
   groupOfSegments,
   groupSegments,
   groupSegmentsBySurface,
-  groupSegmentsFromMarks,
   groupSegmentsGlobal,
+  parseGroupMarks,
   segmentInfos,
 } from '../../src/app/glueLab/groups'
-import type { SegGroup, SegInfo, SurfaceBox } from '../../src/app/glueLab/groups'
+import type { GroupParseIssue, SegGroup, SegInfo, SurfaceBox } from '../../src/app/glueLab/groups'
 import { alignLines } from '../../src/app/glueLab/diff'
 import type { LineAlignment } from '../../src/app/glueLab/diff'
 import { indexLines, splitLines } from '../../src/app/glueLab/lines'
@@ -110,7 +110,7 @@ const state = {
   /** 每块的段，按 `LabBlock.index` 缓存 */
   segCache: new Map<number, SegInfo[]>(),
   /** 每块按「规则 + 间隙」缓存的组与段→组 */
-  groupCache: new Map<string, { groups: SegGroup[]; groupOf: Int32Array }>(),
+  groupCache: new Map<string, { groups: SegGroup[]; groupOf: Int32Array; issues: GroupParseIssue[] }>(),
   /** 涂胶偏移卡开着没有（层视图强制收起，不看这一位） */
   offsetOpen: true,
   /** 正拖着缩放滑杆：这期间别让视图把值写回来 */
@@ -1417,7 +1417,12 @@ function shiftSegToModel(seg: SegInfo): SegInfo {
 }
 
 /** 一块的段 / 组 / 段→组；切层不重算，换规则或换文件才重算 */
-function layerCacheOf(block: LabBlock): { segs: SegInfo[]; groups: SegGroup[]; groupOf: Int32Array } {
+function layerCacheOf(block: LabBlock): {
+  segs: SegInfo[]
+  groups: SegGroup[]
+  groupOf: Int32Array
+  issues: GroupParseIssue[]
+} {
   let segs = state.segCache.get(block.index)
   if (segs === undefined) {
     segs = segmentInfos(block)
@@ -1437,11 +1442,13 @@ function layerCacheOf(block: LabBlock): { segs: SegInfo[]; groups: SegGroup[]; g
    * 退回全局聚类 —— 不许拿对不齐的坐标硬判「面外」。
    */
   const surfaces = state.groupRule === 'surface' && state.hasMeta ? surfaceBoxes(state.layerIndex) : []
-  const annotated =
-    state.groupRule === 'annotation' ? groupSegmentsFromMarks(segs, block.groupMarks) : []
+  const parsed =
+    state.groupRule === 'annotation'
+      ? parseGroupMarks(segs, block.groupMarks)
+      : { groups: [] as SegGroup[], issues: [] as GroupParseIssue[] }
   let groups: SegGroup[]
-  if (state.groupRule === 'annotation' && annotated.length > 0) {
-    groups = annotated
+  if (state.groupRule === 'annotation' && parsed.groups.length > 0) {
+    groups = parsed.groups
   } else if (state.groupRule === 'surface' && surfaces.length > 0) {
     groups = groupSegmentsBySurface(segs, surfaces)
   } else if (state.groupRule === 'kernel') {
@@ -1450,7 +1457,7 @@ function layerCacheOf(block: LabBlock): { segs: SegInfo[]; groups: SegGroup[]; g
     groups = groupSegmentsGlobal(segs, { gapMm: state.groupGap })
   }
   const groupOf = groupOfSegments(groups, segs.length)
-  const entry = { groups, groupOf }
+  const entry = { groups, groupOf, issues: parsed.issues }
   state.groupCache.set(key, entry)
   return { segs, ...entry }
 }
@@ -1525,7 +1532,15 @@ function renderGroups(): void {
     state.groupRule === 'annotation' && (block?.groupMarks.length ?? 0) === 0
       ? ' · 无组注释，按全局聚类'
       : ''
-  el.groupsSum.textContent = `块 Z${blockZ} · ${entry.segs.length} 段 · ${entry.groups.length} 组 · ${total.toFixed(2)} mm${fallbackNote}`
+  const issueNote =
+    state.groupRule === 'annotation' && entry.issues.length > 0
+      ? ` · 注释异常 ${entry.issues.length}`
+      : ''
+  el.groupsSum.textContent = `块 Z${blockZ} · ${entry.segs.length} 段 · ${entry.groups.length} 组 · ${total.toFixed(2)} mm${fallbackNote}${issueNote}`
+  el.groupsSum.title =
+    state.groupRule === 'annotation' && entry.issues.length > 0
+      ? entry.issues.slice(0, 8).map((x) => `${x.code}: ${x.message}`).join('\n')
+      : ''
 
   for (const group of entry.groups) {
     const header = document.createElement('button')

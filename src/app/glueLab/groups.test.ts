@@ -14,10 +14,12 @@ import {
   groupSegments,
   groupSegmentsBySurface,
   groupSegmentsGlobal,
+  parseGroupMarks,
   polylineLength,
   segmentInfos,
 } from './groups'
 import type { SegInfo } from './groups'
+import type { GroupMark } from './parse'
 import type { LabBlock } from './parse'
 
 const seg = (
@@ -118,6 +120,85 @@ describe('groupSegments', () => {
   it('组号与段号的映射一一对应', () => {
     const groups = groupSegments([seg(0, 0, 0, 10, 10), seg(1, 20, 0, 30, 10), seg(2, 21, 0, 31, 10)])
     expect(groupOfSegments(groups, 3)).toEqual(Int32Array.from([0, 1, 1]))
+  })
+})
+
+const mark = (
+  line: number,
+  kind: 'begin' | 'end',
+  index: number,
+  occ = 1,
+  extra: Partial<GroupMark> = {},
+): GroupMark => ({
+  line,
+  kind,
+  index,
+  lengthMm: 0,
+  feedMmMin: null,
+  waitMs: 0,
+  protocol: true,
+  occ,
+  of: 2,
+  run: null,
+  ...extra,
+})
+
+describe('parseGroupMarks', () => {
+  it('按行号读事务：同一 id 的重复 occ 归并成一个逻辑组', () => {
+    const segs = [
+      { ...seg(0, 0, 0, 1, 1, 3), firstLine: 15 },
+      { ...seg(1, 10, 0, 11, 1, 5), firstLine: 35 },
+      { ...seg(2, 0, 2, 1, 3, 4), firstLine: 55 },
+    ]
+    const marks = [
+      mark(10, 'begin', 1, 1, { lengthMm: 7, feedMmMin: 4200, waitMs: 0 }),
+      mark(20, 'end', 1, 1),
+      mark(30, 'begin', 2, 1, { lengthMm: 5, feedMmMin: 5400, waitMs: 2000 }),
+      mark(40, 'end', 2, 1),
+      mark(50, 'begin', 1, 2),
+      mark(60, 'end', 1, 2),
+    ]
+    const result = parseGroupMarks(segs, marks)
+    expect(result.issues).toEqual([])
+    expect(result.groups.map((g) => g.members)).toEqual([[0, 2], [1]])
+    expect(result.groups[0]?.lengthMm).toBe(7)
+    expect(result.groups[0]?.feedMmMin).toBe(4200)
+    expect(result.groups[1]?.feedMmMin).toBe(5400)
+    expect(result.groups[1]?.waitMs).toBe(2000)
+  })
+
+  it('发现 BEGIN 未闭合与无主 END', () => {
+    const result = parseGroupMarks(
+      [],
+      [mark(5, 'end', 2, 1, { of: 1 }), mark(10, 'begin', 1, 1, { of: 1 })],
+    )
+    expect(result.issues.map((x) => x.code)).toEqual(['end-without-begin', 'begin-without-end'])
+  })
+
+  it('发现重复 occ 与 id 缺口', () => {
+    const result = parseGroupMarks(
+      [],
+      [
+        mark(10, 'begin', 1, 1),
+        mark(20, 'end', 1, 1),
+        mark(30, 'begin', 1, 1),
+        mark(40, 'end', 1, 1),
+        mark(50, 'begin', 3, 1),
+        mark(60, 'end', 3, 1),
+      ],
+    )
+    expect(result.issues.map((x) => x.code)).toContain('duplicate-occ')
+    expect(result.issues.map((x) => x.code)).toContain('id-gap')
+  })
+
+  it('发现注释长度与 lab 实算不一致', () => {
+    const segs = [{ ...seg(0, 0, 0, 1, 1, 10), firstLine: 15 }]
+    const marks = [
+      mark(10, 'begin', 1, 1, { lengthMm: 14, of: 1 }),
+      mark(20, 'end', 1, 1),
+    ]
+    const result = parseGroupMarks(segs, marks)
+    expect(result.issues.map((x) => x.code)).toContain('length-mismatch')
   })
 })
 

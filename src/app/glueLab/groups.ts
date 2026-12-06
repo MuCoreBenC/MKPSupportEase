@@ -460,57 +460,205 @@ export function groupSegmentsBySurface(
  * 段的切法比内核细（段内跳转也会切成几段），所以一组里可能落着好几段——这正是要看的东西：
  * 内核把它们当成同一张面。`marks` 为空（旧产物）时返回空数组，调用方回退到聚类。
  */
+export interface GroupParseIssue {
+  code:
+    | 'begin-without-end'
+    | 'end-without-begin'
+    | 'mismatched-end'
+    | 'duplicate-occ'
+    | 'id-gap'
+    | 'of-mismatch'
+    | 'length-mismatch'
+    | 'segment-outside-marks'
+  /** 0 基行号；没有具体行时记 -1 */
+  line: number
+  message: string
+}
+
+export interface GroupParseResult {
+  groups: SegGroup[]
+  issues: GroupParseIssue[]
+}
+
+interface MarkInterval {
+  id: number
+  occ: number
+  beginLine: number
+  endLine: number
+  protocol: boolean
+  lengthMm: number
+  feedMmMin: number | null
+  waitMs: number
+}
+
+/**
+ * 按产物里的 `;MKP_GROUP_BEGIN/END` 注释分组。
+ *
+ * 事务按**行号顺序**读：BEGIN 开区间、END 闭区间；同一个 `id` 可能被别的组插开，
+ * 于是有多个 `occ` 区间，最后按 `id` 归并回一个逻辑组。旧产物的 `;MKP_STAGE`
+ * 也能读，但没有 occ，重复 id 仍按行号归并。
+ */
+export function parseGroupMarks(
+  segs: readonly SegInfo[],
+  marks: readonly GroupMark[],
+): GroupParseResult {
+  const issues: GroupParseIssue[] = []
+  const ordered = marks.slice().sort((a, b) => a.line - b.line)
+  const intervals: MarkInterval[] = []
+  let open: GroupMark | null = null
+  let humanOcc = 0
+  const seenOcc = new Set<string>()
+
+  const close = (begin: GroupMark, endLine: number, occ: number): void => {
+    if (!begin.protocol) humanOcc += 1
+    intervals.push({
+      id: begin.index,
+      occ: begin.protocol ? begin.occ : occ,
+      beginLine: begin.line,
+      endLine,
+      protocol: begin.protocol,
+      lengthMm: begin.lengthMm,
+      feedMmMin: begin.feedMmMin,
+      waitMs: begin.waitMs,
+    })
+  }
+
+  for (const mark of ordered) {
+    if (mark.kind === 'begin') {
+      if (mark.protocol) {
+        const key = `${mark.index}:${mark.occ}`
+        if (seenOcc.has(key)) {
+          issues.push({
+            code: 'duplicate-occ',
+            line: mark.line,
+            message: `组 ${mark.index} 的 occ=${mark.occ} 重复`,
+          })
+        }
+        seenOcc.add(key)
+      }
+      if (open !== null) {
+        issues.push({
+          code: 'begin-without-end',
+          line: open.line,
+          message: `组 ${open.index} 的 BEGIN 没有 END 就遇到下一个 BEGIN`,
+        })
+        close(open, mark.line - 1, humanOcc + 1)
+      }
+      open = mark
+      continue
+    }
+
+    if (open === null) {
+      issues.push({ code: 'end-without-begin', line: mark.line, message: 'END 没有对应的 BEGIN' })
+      continue
+    }
+    if (open.index !== mark.index || (open.protocol && open.occ !== mark.occ)) {
+      issues.push({
+        code: 'mismatched-end',
+        line: mark.line,
+        message: `END id=${mark.index} occ=${mark.occ} 与 BEGIN id=${open.index} occ=${open.occ} 不匹配`,
+      })
+    }
+    close(open, mark.line, humanOcc + 1)
+    open = null
+  }
+  if (open !== null) {
+    issues.push({
+      code: 'begin-without-end',
+      line: open.line,
+      message: `组 ${open.index} 的 BEGIN 到块尾都没有 END`,
+    })
+    close(open, Number.MAX_SAFE_INTEGER, humanOcc + 1)
+  }
+
+  const groups: SegGroup[] = []
+  const byId = new Map<number, SegGroup>()
+  const assigned = new Set<number>()
+  for (const interval of intervals) {
+    let group = byId.get(interval.id)
+    if (group === undefined) {
+      group = {
+        index: 0,
+        members: [],
+        reasons: [],
+        bbox: {
+          minX: Number.POSITIVE_INFINITY,
+          minY: Number.POSITIVE_INFINITY,
+          maxX: Number.NEGATIVE_INFINITY,
+          maxY: Number.NEGATIVE_INFINITY,
+        },
+        lengthMm: 0,
+        feedMmMin: interval.feedMmMin,
+        waitMs: interval.waitMs,
+      }
+      byId.set(interval.id, group)
+      groups.push(group)
+    }
+    for (const seg of segs) {
+      if (seg.firstLine < interval.beginLine || seg.firstLine > interval.endLine) continue
+      if (assigned.has(seg.index)) continue
+      assigned.add(seg.index)
+      group.members.push(seg.index)
+      group.reasons.push(group.members.length === 1 ? { kind: 'first' } : { kind: 'annotation' })
+      group.bbox = mergeBBox(group.bbox, seg.bbox)
+      group.lengthMm += seg.lengthMm
+    }
+  }
+
+  for (const seg of segs) {
+    if (assigned.has(seg.index)) continue
+    issues.push({
+      code: 'segment-outside-marks',
+      line: seg.firstLine,
+      message: `段 ${seg.index + 1} 不落在任何组事务区间里`,
+    })
+  }
+
+  const ranked = Array.from(byId.entries())
+    .sort(([a], [b]) => a - b)
+    .map(([, group]) => group)
+  const kept = ranked.filter((group) => group.members.length > 0)
+  kept.forEach((group, i) => {
+    group.index = i
+  })
+
+  const ids = new Set(intervals.filter((x) => x.protocol).map((x) => x.id))
+  for (let id = 1; id <= Math.max(0, ...ids); id += 1) {
+    if (!ids.has(id)) issues.push({ code: 'id-gap', line: -1, message: `组号 ${id} 缺失` })
+  }
+  for (const interval of intervals) {
+    const begin = ordered.find((m) => m.line === interval.beginLine && m.kind === 'begin')
+    if (begin?.protocol && begin.of > 0 && begin.of !== ids.size) {
+      issues.push({
+        code: 'of-mismatch',
+        line: begin.line,
+        message: `BEGIN of=${begin.of} 与实到组数 ${ids.size} 不一致`,
+      })
+    }
+    const group = byId.get(interval.id)
+    if (
+      interval.protocol &&
+      interval.lengthMm > 0 &&
+      group !== undefined &&
+      Math.abs(group.lengthMm - interval.lengthMm) > 0.5
+    ) {
+      issues.push({
+        code: 'length-mismatch',
+        line: interval.beginLine,
+        message: `组 ${interval.id} 注释长度 ${interval.lengthMm.toFixed(2)}mm，lab 实算 ${group.lengthMm.toFixed(2)}mm`,
+      })
+    }
+  }
+
+  return { groups: kept, issues }
+}
+
+/** 只取组的旧入口；要诊断请用 [`parseGroupMarks`] */
 export function groupSegmentsFromMarks(
   segs: readonly SegInfo[],
   marks: readonly GroupMark[],
 ): SegGroup[] {
-  const begins = marks
-    .filter((m) => m.kind === 'begin')
-    .slice()
-    .sort((a, b) => a.index - b.index)
-  if (begins.length === 0) return []
-
-  const groups: SegGroup[] = begins.map((mark, i) => ({
-    index: i,
-    members: [],
-    reasons: [],
-    feedMmMin: mark.feedMmMin ?? null,
-    waitMs: mark.waitMs ?? 0,
-    bbox: {
-      minX: Number.POSITIVE_INFINITY,
-      minY: Number.POSITIVE_INFINITY,
-      maxX: Number.NEGATIVE_INFINITY,
-      maxY: Number.NEGATIVE_INFINITY,
-    },
-    lengthMm: 0,
-  }))
-  const byMark = new Map<number, SegGroup>()
-  begins.forEach((mark, i) => {
-    const group = groups[i]
-    if (group !== undefined) byMark.set(mark.index, group)
-  })
-
-  for (const seg of segs) {
-    let picked = begins[0]
-    for (const mark of begins) {
-      if (mark.line <= seg.firstLine) picked = mark
-      else break
-    }
-    if (picked === undefined) continue
-    const group = byMark.get(picked.index)
-    if (group === undefined) continue
-    group.members.push(seg.index)
-    group.reasons.push(group.members.length === 1 ? { kind: 'first' } : { kind: 'annotation' })
-    group.bbox = mergeBBox(group.bbox, seg.bbox)
-    group.lengthMm += seg.lengthMm
-  }
-
-  /* 空组不画，但组号要重排成连续的 —— 否则列表会从「组 2」开始 */
-  const kept = groups.filter((group) => group.members.length > 0)
-  kept.forEach((group, i) => {
-    group.index = i
-  })
-  return kept
+  return parseGroupMarks(segs, marks).groups
 }
 
 /** 段 → 组号（`-1` = 不在任何组，只在空输入时出现） */
