@@ -29,6 +29,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { assetUrl, type AssetView, type GroupView } from '../api'
 import { TIERS, tierLabel, tierOf, tierRank } from '../guideTier'
+import { PLATFORMS, platformLabel, platformOf, platformRank } from '../guideTier'
 import ModalC14 from '../c14/ModalC14'
 import s from '../c14.module.css'
 import g from './GroupManagerModal.module.css'
@@ -62,6 +63,8 @@ interface Props {
   ) => Promise<void>
   /** 删一个组。成员原地变回"未分组" */
   onRemove: (id: string) => Promise<void>
+  /** 点缩略图放大看（调用方自己有放大层；不给就不弹） */
+  onPreview?: (asset: AssetView) => void
 }
 
 /*
@@ -88,13 +91,23 @@ function suggestId(name: string): string {
     .slice(0, 60)
 }
 
-export default function GroupManagerModal({ open, groups, assets, onClose, onSave, onRemove }: Props) {
+export default function GroupManagerModal({
+  open,
+  groups,
+  assets,
+  onClose,
+  onSave,
+  onRemove,
+  onPreview,
+}: Props) {
   /** 正在编辑哪一组；`null` = 新建 */
   const [selId, setSelId] = useState<string | null>(groups[0]?.id ?? null)
   const [draftId, setDraftId] = useState('')
   const [draftName, setDraftName] = useState('')
   const [draftMembers, setDraftMembers] = useState<DraftMember[]>([])
   const [adding, setAdding] = useState(false)
+  /** 「添加资产」那扇里的搜索词 */
+  const [addQuery, setAddQuery] = useState('')
   const [confirmDel, setConfirmDel] = useState(false)
   const [busy, setBusy] = useState(false)
   const isNew = selId === null
@@ -150,25 +163,43 @@ export default function GroupManagerModal({ open, groups, assets, onClose, onSav
     return out
   }, [groups, selId, draftMembers])
 
-  /** 能拉进来的候选：凡是还没进别的组的都能进（组可以跨目录，标注各算各的） */
-  const candidates = useMemo(
-    () =>
-      assets
-        .filter((a) => !takenElsewhere.has(a.id.toLowerCase()))
-        .sort((x, y) => x.display.localeCompare(y.display)),
-    [assets, takenElsewhere],
-  )
+  /**
+   * 能拉进来的候选：**只列图**（image / icon / guide）、且还没进别的组。
+   * 模型 / 切片器 / MKP 预设那些进组没有意义，混在列表里只是噪音（2026-12-06 作者截图）。
+   */
+  const candidates = useMemo(() => {
+    const want = addQuery.trim().toLowerCase()
+    return assets
+      .filter((a) => a.kind === 'image' || a.kind === 'icon' || a.kind === 'guide')
+      .filter((a) => !takenElsewhere.has(a.id.toLowerCase()))
+      .filter(
+        (a) =>
+          want === '' ||
+          a.display.toLowerCase().includes(want) ||
+          a.id.toLowerCase().includes(want),
+      )
+      .sort((x, y) => x.display.localeCompare(y.display))
+  }, [assets, takenElsewhere, addQuery])
 
-  /** 成员按档摆（深色 → 浅色 → 其他），档内保持草稿里的先后。序号 = 档内位次 */
-  const buckets = useMemo(
+  /**
+   * 成员按 **平台 → 深浅** 两层摆（2026-12-06 作者：「一组里面再分 mac，win，深浅，排序」）。
+   *
+   * 序号 = 「平台 + 深浅」这一格里第几张：macOS 浅色 1、2、3；Windows 浅色另数 1、2、3。
+   * 平台与深浅都写在成员那一格 `role` 上（`light-mac` / `dark-win`），不另开字段。
+   */
+  const walls = useMemo(
     () =>
-      TIERS.map((tier) => ({
-        tier,
-        label: tierLabel(tier),
-        items: draftMembers
-          .map((m, i) => ({ m, i }))
-          .filter((x) => tierOf(x.m.role) === tier),
-      })).filter((b) => b.items.length > 0),
+      PLATFORMS.map((pl) => ({
+        platform: pl,
+        label: platformLabel(pl),
+        tiers: TIERS.map((tier) => ({
+          tier,
+          label: tierLabel(tier),
+          items: draftMembers
+            .map((m, i) => ({ m, i }))
+            .filter((x) => platformOf(x.m.role) === pl && tierOf(x.m.role) === tier),
+        })).filter((b) => b.items.length > 0),
+      })).filter((w) => w.tiers.length > 0),
     [draftMembers],
   )
 
@@ -177,10 +208,11 @@ export default function GroupManagerModal({ open, groups, assets, onClose, onSav
    * 换个位次不该顺手把一张图的档也改了；要换档就改 `role` 那一格。
    */
   const moveMember = (at: number, dir: -1 | 1) => {
+    const pl = platformOf(draftMembers[at].role)
     const tier = tierOf(draftMembers[at].role)
     const same = draftMembers
       .map((m, j) => ({ m, j }))
-      .filter((x) => tierOf(x.m.role) === tier)
+      .filter((x) => platformOf(x.m.role) === pl && tierOf(x.m.role) === tier)
       .map((x) => x.j)
     const p = same.indexOf(at)
     const q = p + dir
@@ -194,11 +226,16 @@ export default function GroupManagerModal({ open, groups, assets, onClose, onSav
     })
   }
 
-  /** 交给后端的那一份：**先按档聚类**，序号的先后才落得下来（数组位置就是序号） */
+  /** 交给后端的那一份：**先按平台、再按深浅聚类**，序号的先后才落得下来（数组位置就是序号） */
   const orderedMembers = () =>
     draftMembers
       .map((m, i) => ({ m, i }))
-      .sort((x, y) => tierRank(x.m.role) - tierRank(y.m.role) || x.i - y.i)
+      .sort(
+        (x, y) =>
+          platformRank(x.m.role) - platformRank(y.m.role) ||
+          tierRank(x.m.role) - tierRank(y.m.role) ||
+          x.i - y.i,
+      )
       .map((x) => ({ asset: x.m.asset, role: x.m.role }))
 
   const save = async () => {
@@ -381,30 +418,46 @@ export default function GroupManagerModal({ open, groups, assets, onClose, onSav
 
           {adding && (
             <div className={g.addBox}>
+              <input
+                className={s.inp}
+                placeholder="搜名字或 id…"
+                value={addQuery}
+                onChange={(e) => setAddQuery(e.target.value)}
+              />
               {candidates.length === 0 && (
                 <div className={s.emptyHint}>
-                  没有能加的了（都在别的组里了）
+                  {addQuery.trim() === '' ? '没有能加的了（都在别的组里了）' : '没有匹配的图'}
                 </div>
               )}
-              {candidates.map((a) => (
-                <button
-                  key={a.id}
-                  type="button"
-                  className={s.row}
-                  onClick={() => {
-                    setDraftMembers((ms) => [
-                      ...ms,
-                      { asset: a.id, display: a.display, role: '' },
-                    ])
-                    setAdding(false)
-                  }}
-                  data-tip={a.path}
-                >
-                  <img className={g.thumb} src={assetUrl(a.url)} alt="" loading="lazy" draggable={false} />
-                  <span className={s.rowName}>{a.display}</span>
-                  <span className={s.rowMeta}>{KIND_TEXT(a.kind)}</span>
-                </button>
-              ))}
+              <div className={g.wall}>
+                {candidates.map((a) => (
+                  <div key={a.id} className={g.tile}>
+                    <button
+                      type="button"
+                      className={g.tileShot}
+                      title={onPreview === undefined ? a.path : '点击放大'}
+                      onClick={() => onPreview?.(a)}
+                    >
+                      <img src={assetUrl(a.url)} alt="" loading="lazy" draggable={false} />
+                    </button>
+                    <span className={g.tileName} title={a.path}>
+                      {a.display}
+                    </span>
+                    <button
+                      type="button"
+                      className={`${s.btn} ${s.btnSm}`}
+                      onClick={() => {
+                        setDraftMembers((ms) => [
+                          ...ms,
+                          { asset: a.id, display: a.display, role: '' },
+                        ])
+                      }}
+                    >
+                      加入
+                    </button>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
@@ -412,64 +465,88 @@ export default function GroupManagerModal({ open, groups, assets, onClose, onSav
             {draftMembers.length === 0 && (
               <div className={s.emptyHint}>这一组还没有成员，点上面「添加资产…」拉几张进来</div>
             )}
-            {buckets.map((b) => (
-              <div key={b.tier} className={g.bucket}>
-                <div className={g.bucketHead}>
-                  <span className={g.bucketName}>{b.label}</span>
-                  <span className={s.rowMeta}>{b.items.length} 张</span>
-                </div>
-                {b.items.map(({ m, i }, k) => (
-                  <div key={m.asset} className={g.memRow}>
-                    <img
-                      className={g.thumb}
-                      src={assetUrl(byId.get(m.asset)?.url ?? '')}
-                      alt=""
-                      loading="lazy"
-                      draggable={false}
-                    />
-                    {/* 序号 = 这一档里的位次：深浅各数各的，不会混成 1、2、3、4 */}
-                    <span className={`${g.memIdx} ${s.tnum}`}>{k + 1}</span>
-                    <span className={s.mono}>{m.display}</span>
-                    <input
-                      className={`${s.inp} ${g.role}`}
-                      value={m.role}
-                      list="grp-roles"
-                      placeholder="角色（可空）"
-                      title="这张在这一组里演什么 —— 客户端按它挑图（浅色用 light、深色用 dark）"
-                      onChange={(e) =>
-                        setDraftMembers((ms) =>
-                          ms.map((x, j) => (j === i ? { ...x, role: e.target.value } : x)),
-                        )
-                      }
-                    />
-                    <button
-                      type="button"
-                      className={g.grpMove}
-                      aria-label="这张前移一位"
-                      title="这一档里往前挪一位"
-                      disabled={k === 0}
-                      onClick={() => moveMember(i, -1)}
-                    >
-                      ↑
-                    </button>
-                    <button
-                      type="button"
-                      className={g.grpMove}
-                      aria-label="这张后移一位"
-                      title="这一档里往后挪一位"
-                      disabled={k === b.items.length - 1}
-                      onClick={() => moveMember(i, 1)}
-                    >
-                      ↓
-                    </button>
-                    <button
-                      type="button"
-                      className={`${s.btn} ${s.btnSm}`}
-                      title="从这一组移出去（它不会删，只是变回未分组）"
-                      onClick={() => setDraftMembers((ms) => ms.filter((_, j) => j !== i))}
-                    >
-                      移出
-                    </button>
+            {walls.map((w) => (
+              <div key={w.platform} className={g.plat}>
+                <div className={g.platHead}>{w.label}</div>
+                {w.tiers.map((b) => (
+                  <div key={b.tier} className={g.bucket}>
+                    <div className={g.bucketHead}>
+                      <span className={g.bucketName}>{b.label}</span>
+                      <span className={s.rowMeta}>{b.items.length} 张</span>
+                    </div>
+                    <div className={g.wall}>
+                      {b.items.map(({ m, i }, k) => (
+                        <div key={m.asset} className={g.tile}>
+                          <button
+                            type="button"
+                            className={g.tileShot}
+                            title={onPreview === undefined ? m.display : '点击放大'}
+                            onClick={() => {
+                              const a = byId.get(m.asset)
+                              if (a !== undefined) onPreview?.(a)
+                            }}
+                          >
+                            <img
+                              src={assetUrl(byId.get(m.asset)?.url ?? '')}
+                              alt=""
+                              loading="lazy"
+                              draggable={false}
+                            />
+                          </button>
+                          {/* 序号 = 「平台 + 深浅」这一格里的位次 */}
+                          <span className={g.tileMeta}>
+                            <span className={`${g.memIdx} ${s.tnum}`}>{k + 1}</span>
+                            <span className={g.tileName} title={m.display}>
+                              {m.display}
+                            </span>
+                          </span>
+                          <input
+                            className={`${s.inp} ${g.role}`}
+                            value={m.role}
+                            list="grp-roles"
+                            placeholder="light-mac"
+                            title="平台 + 深浅：浅色写 light、深色写 dark，mac / win 接在后面（例 light-mac）"
+                            onChange={(e) =>
+                              setDraftMembers((ms) =>
+                                ms.map((x, j) => (j === i ? { ...x, role: e.target.value } : x)),
+                              )
+                            }
+                          />
+                          <span className={g.tileOps}>
+                            <button
+                              type="button"
+                              className={g.grpMove}
+                              aria-label="这张前移一位"
+                              title="这一格里往前挪一位"
+                              disabled={k === 0}
+                              onClick={() => moveMember(i, -1)}
+                            >
+                              ↑
+                            </button>
+                            <button
+                              type="button"
+                              className={g.grpMove}
+                              aria-label="这张后移一位"
+                              title="这一格里往后挪一位"
+                              disabled={k === b.items.length - 1}
+                              onClick={() => moveMember(i, 1)}
+                            >
+                              ↓
+                            </button>
+                            <button
+                              type="button"
+                              className={`${s.btn} ${s.btnSm}`}
+                              title="从这一组移出去（它不会删，只是变回未分组）"
+                              onClick={() =>
+                                setDraftMembers((ms) => ms.filter((_, j) => j !== i))
+                              }
+                            >
+                              移出
+                            </button>
+                          </span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -538,24 +615,4 @@ export default function GroupManagerModal({ open, groups, assets, onClose, onSav
       </div>
     </ModalC14>
   )
-}
-
-/** 类型给人看的词（与资产库那一排筛选按钮同一套口径） */
-function KIND_TEXT(kind: AssetView['kind']): string {
-  switch (kind) {
-    case 'image':
-      return '机型图'
-    case 'icon':
-      return '图标'
-    case 'guide':
-      return '引导图'
-    case 'model':
-      return '模型'
-    case 'slicerProfile':
-      return '切片器'
-    case 'mkPreset':
-      return 'MKP 预设'
-    default:
-      return kind
-  }
 }

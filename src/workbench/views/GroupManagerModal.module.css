@@ -62,11 +62,11 @@
 
 /* 加成员那一格：自己一块高度、超出自己滚 */
 .addBox {
-  max-height: 160px;
+  max-height: 340px;
   overflow: auto;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 6px;
   padding: 4px;
   border: 1px solid var(--w-line);
   border-radius: var(--w-r-input);
@@ -86,27 +86,66 @@
 }
 
 /*
- * 成员行：序号 / 名字 / 角色 / ↑ ↓ / 移出。
- * 序号与 ↑↓ 是 2026-12-06 作者要的「档内 1、2、3，能自己改」——
- * 深浅各数各的，所以它跟的是**档**，不是整张成员表。
+ * 成员墙（2026-12-06 重做）：一张一格，缩略图 / 序号 + 名字 / 角色 / ↑ ↓ 移出。
+ *
+ * 作者：「这些需要点击放大预览」⇒ 缩略图本身就是放大入口（`onPreview`）；
+ * 「一组里面再分 mac，win，深浅，排序」⇒ 外层先按平台分块，块里再按深浅分格。
  */
-.memRow {
+.wall {
   display: grid;
-  /* 缩略图 / 序号 / 名字 / 角色 / ↑ ↓ / 移出 */
-  grid-template-columns: 44px 18px minmax(0, 1fr) 110px 22px 22px auto;
-  gap: 6px;
-  align-items: center;
+  grid-template-columns: repeat(auto-fill, minmax(152px, 1fr));
+  gap: 8px;
 }
 
-/* 成员 / 候选 / 组列表那一行的小图：认得出是哪张，不用猜名字 */
-.thumb {
-  flex: none;
-  width: 44px;
-  height: 30px;
-  object-fit: contain;
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
   border: 1px solid var(--w-line);
-  border-radius: 4px;
+  border-radius: var(--w-r-btn);
+  background: var(--w-card);
+}
+
+.tileShot {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--w-r-input);
   background: var(--w-card-inner);
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  cursor: zoom-in;
+}
+
+.tileShot img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.tileMeta {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.tileName {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--w-fs-sm);
+  color: var(--w-t2);
+}
+
+.tileOps {
+  display: flex;
+  gap: 4px;
+  align-items: center;
 }
 
 .grpThumb {
@@ -177,6 +216,23 @@
   font-size: var(--w-fs-sm);
   color: var(--w-t3);
   text-align: right;
+}
+
+/* 平台块（macOS / Windows / 通用）；块里再按深浅分格 */
+.plat {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.plat + .plat {
+  margin-top: 10px;
+}
+
+.platHead {
+  font-size: var(--w-fs-md);
+  font-weight: 600;
+  color: var(--w-t1);
 }
 
 /* 一档一块：深色 / 浅色 / 其他，块头写档名与张数 */

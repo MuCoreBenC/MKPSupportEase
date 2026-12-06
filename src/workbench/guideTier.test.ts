@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest'
 
-import { TIERS, tierLabel, tierOf, tierRank, tierTag } from './guideTier'
+import {
+  PLATFORMS,
+  TIERS,
+  platformLabel,
+  platformOf,
+  platformRank,
+  tierLabel,
+  tierOf,
+  tierRank,
+  tierTag,
+} from './guideTier'
 
 describe('引导图分档', () => {
   it('深浅各归各档，带平台后缀也认', () => {
@@ -31,5 +41,22 @@ describe('引导图分档', () => {
     expect(tierTag('dark-mac')).toBe('深')
     expect(tierTag('light')).toBe('浅')
     expect(tierTag('')).toBe('')
+  })
+})
+
+describe('平台分层', () => {
+  it('role 里带平台就认出来，没写就是通用', () => {
+    expect(platformOf('light-mac')).toBe('mac')
+    expect(platformOf('dark-win')).toBe('win')
+    expect(platformOf('macbook')).toBe('mac')
+    expect(platformOf('light')).toBe('other')
+    expect(platformOf('')).toBe('other')
+  })
+
+  it('排面是 macOS → Windows → 通用', () => {
+    const roles = ['light', 'dark-win', 'light-mac']
+    const sorted = [...roles].sort((a, b) => platformRank(a) - platformRank(b))
+    expect(sorted).toEqual(['light-mac', 'dark-win', 'light'])
+    expect(PLATFORMS.map(platformLabel)).toEqual(['macOS', 'Windows', '通用'])
   })
 })

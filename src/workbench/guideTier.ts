@@ -36,3 +36,27 @@ export const tierTag = (role: string): string => {
   const t = tierOf(role)
   return t === 'dark' ? '深' : t === 'light' ? '浅' : ''
 }
+
+/*
+ * **平台**：同一组里可能 mac / win 各一套（作者 2026-12-06：「一组里面再分 mac，win，深浅，排序」）。
+ *
+ * 平台也只写在 `role` 上（`light-mac` / `dark-win`），与深浅同一格 —— 不另开字段：
+ * 台账 `Asset` 带 `deny_unknown_fields`，加字段老客户端读不了新目录。
+ */
+export type Platform = 'mac' | 'win' | 'other'
+
+/** 平台的面：macOS → Windows → 通用（没写平台的） */
+export const PLATFORMS: readonly Platform[] = ['mac', 'win', 'other']
+
+export const platformOf = (role: string): Platform => {
+  const r = role.trim().toLowerCase()
+  if (r.includes('mac') || r.includes('darwin') || r.includes('osx')) return 'mac'
+  if (r.includes('win')) return 'win'
+  return 'other'
+}
+
+export const platformRank = (role: string): number => PLATFORMS.indexOf(platformOf(role))
+
+/** 平台块头上那个词 */
+export const platformLabel = (p: Platform): string =>
+  p === 'mac' ? 'macOS' : p === 'win' ? 'Windows' : '通用'

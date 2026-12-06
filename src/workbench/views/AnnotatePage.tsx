@@ -71,6 +71,7 @@ import ui from '../../app/ui/ui.module.css'
 import ModalC14 from '../c14/ModalC14'
 import GroupManagerModal from './GroupManagerModal'
 import AnnoPoolModal from './AnnoPoolModal'
+import ImageZoom from '../components/ImageZoom'
 import s from './AnnotatePage.module.css'
 
 /** 网格步长：作者量坐标时用的就是「每 50px 一条线」 */
@@ -580,6 +581,8 @@ export default function AnnotatePage() {
   const [pickerOpen, setPickerOpen] = useState(false)
   /** 从选图里直接开「管理分组」—— 一页里就能建组 / 拉图 / 排序号，不必先去资产库 */
   const [mgrOpen, setMgrOpen] = useState(false)
+  /** 「管理分组」里点缩略图放大看的那一层 */
+  const [zoomShot, setZoomShot] = useState<AssetView | null>(null)
   /** 标注池（2026-12-06）：一份标注可以给多张图用，改了这张就另存一份 */
   const [poolOpen, setPoolOpen] = useState(false)
   const [pool, setPool] = useState<AnnoPoolEntry[]>([])
@@ -2501,8 +2504,16 @@ export default function AnnotatePage() {
         groups={groupList}
         assets={assets ?? []}
         onClose={() => setMgrOpen(false)}
+        onPreview={(a) => setZoomShot(a)}
         onSave={saveGroup}
         onRemove={removeGroup}
+      />
+
+      <ImageZoom
+        open={zoomShot !== null}
+        src={zoomShot === null ? '' : encodeURI(zoomShot.url)}
+        alt={zoomShot?.display ?? ''}
+        onClose={() => setZoomShot(null)}
       />
 
       {/* 标注池：一份标注给多张图用；改了这张就另存一份；没人用的在这里清 */}

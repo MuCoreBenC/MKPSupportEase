@@ -716,7 +716,19 @@ export default function AssetsPage({
                       onClick={() => setSel(a.id)}
                       {...aMenu.triggerProps(a.id)}
                     >
-                      <span className={v.thumb}>
+                      {/* 缩略图点一下就放大（作者 2026-12-06：「这些需要点击放大预览」） */}
+                      <span
+                        className={v.thumb}
+                        title={thumb ? '点击放大' : undefined}
+                        onClick={
+                          thumb
+                            ? (e) => {
+                                e.stopPropagation()
+                                setZoom(a)
+                              }
+                            : undefined
+                        }
+                      >
                         {thumb ? (
                           <img src={assetUrl(a.url)} alt="" loading="lazy" draggable={false} />
                         ) : (
@@ -1238,6 +1250,7 @@ export default function AssetsPage({
         groups={list.groups}
         assets={mgrAssets.length > 0 ? mgrAssets : list.assets}
         onClose={() => setMgrOpen(false)}
+        onPreview={(a) => setZoom(a)}
         onSave={async (id, name, members, order) => {
           try {
             const next = await wb.setGroup(id, name, members, order)

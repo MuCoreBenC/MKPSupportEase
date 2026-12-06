@@ -416,7 +416,8 @@ path = 'guides/open-with-dark.rendered.webp'
 # ---- Bambu Studio 后处理教程（2026-11-30，mac 截图；Windows 待补） ----
 #
 # 「在切片软件里怎么填后处理」那段教程的分页截图（作者自己截的 mac 版）。
-# **一张一页、各自一份标注** —— 它们不是浅 / 深一对，所以**不进组**（每页各拖各的框）。
+# **一张一页、各自一份标注**；它们归在同一组「后处理脚本」里，组只负责摆顺序
+# （组内按 平台 → 深浅 → 序号 数，四页现在都是「macOS · 浅色」）。
 # 四页按教程的走法排：高级开关 / 后处理脚本框 / 设置菜单 / 开发者模式。
 #
 # `path` 指成品图（`.rendered.webp` / `.compressed.webp`），原图在 `guides/source/` ——
@@ -447,24 +448,21 @@ name = '设置菜单'
 path = 'guides/bambu-menu.rendered.frame.webp'
 variants = ['guides/bambu-menu.rendered.webp']
 
-# ==================== 分组（`[[groups]]` · 2026-10-16） ====================
+# ==================== 分组（`[[groups]]` · 2026-10-16，2026-12-06 改口径） ====================
 #
-# **一组图** = 共用同一份标注源稿的那几张（作者：「用同样的框的就是一组」，要"套装的感觉"）。
+# **一组 = 归在一起的那几张图**：组只决定"怎么摆、谁先谁后"（作者：「两个以上的图片就可以
+# 分组」）。**标注不归组** —— 一份标注住在自己的池子里（`presets/assets/annotations/`），
+# 一张图用池子里哪一份记在标注那一侧的 `assetIds` 上。
 #
-# 从前"哪几张是一组"是**从文件名算**的（抹掉 `-light` / `-dark` 后缀）。现在它是一条登记：
-# 跟资产一样入库、跟仓库走、编进 catalog —— 由工作台「资产库」页的分组管理器维护
-# （作者：「不能只用文件名去实现，必须有一个去管理它，像那个 catalog 那种的」）。
+# 组的顺序 = `[[groups]]` 的数组位置（界面上那个 1、2、3）；组内按成员的 `role` 分
+# **平台 → 深浅 → 序号**（`light-mac` / `dark-win`，没写平台的归「通用」）。
 #
 # 三条硬规矩（加载期就拦，见 `presetdata::assets::check_groups`）：
-#   ① 同一组的成员必须**在同一个目录** —— 源稿落点 = `<成员所在目录>/<组 id>.anno.json`；
-#   ② 一张资产**至多属于一个组** —— 否则"它跟谁共用一份标注"有两种答案；
-#   ③ `id` 同时就是那份源稿的**文件名**，所以得是个安全的名字（无 `/`、无 `..`）。
+#   ① 成员必须指着真资产、同一组里不重复（空组合法：先建组、再拉图）；
+#   ② 一张资产**至多属于一个组** —— 归类只能有一个答案；
+#   ③ `id` 只是登记用的标识（客户端按它认组），**建好之后不再改**。
 #
-# 没登记的图不受影响：它仍按旧口径（抹掉浅深后缀）单独成一份源稿 —— 只是那份的落点
-# 会跟着文件名走。真在意稳定，就给它建个组。
-#
-# `role` 是"这张在这个组里演什么"（客户端按主题挑 `light` / `dark`）。**可以空**。
-# ★ 客户端**不认文件名**：它读 catalog 里的这张组表，按 `role` 挑图。
+# ★ 客户端**不认文件名**：它读 catalog 里的这张组表挑图（`open-with` 按 `role` 认浅深）。
 
 [[groups]]
 id = 'open-with'
@@ -477,4 +475,27 @@ role = 'light'
 [[groups.members]]
 asset = 'guide-open-with-dark'
 role = 'dark'
+
+# 后处理教程四页：同一组（归类 + 顺序），每页各自一份标注。
+# `role` = 平台 + 深浅（现在四页都是 mac 截图、浅色界面）；将来补 Windows / 深色就加
+# `light-win` / `dark-mac` 这类，组里自动分成 macOS / Windows 两排、各自从 1 数起。
+[[groups]]
+id = 'postproc'
+name = '后处理脚本'
+
+[[groups.members]]
+asset = 'guide-bambu-advanced'
+role = 'light-mac'
+
+[[groups.members]]
+asset = 'guide-bambu-script'
+role = 'light-mac'
+
+[[groups.members]]
+asset = 'guide-bambu-menu'
+role = 'light-mac'
+
+[[groups.members]]
+asset = 'guide-bambu-devmode'
+role = 'light-mac'
 
