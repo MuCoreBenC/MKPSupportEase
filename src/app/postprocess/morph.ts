@@ -5,8 +5,10 @@
  * 试验台在 `.scratch/island-morph.html` 里逐帧定过，这里是同一组曲线和时序的落地。
  *
  * 三条硬约束：
- *   1. **只走 WAAPI**（`element.animate()`）—— 这台机器的 WKWebView 上 CSS animation 不播
- *      （见 `HANDOVER.md` §4），CSS transition 那条全站降级也会把过场吃掉。
+ *   1. **rAF 逐帧写静态 style，不走 WAAPI keyframes**：这台机器的 WKWebView 上 CSS
+ *      animation 不播（见 `HANDOVER.md` §4），而 WAAPI 对 `clip-path` 关键帧也不插值
+ *      （真机截图：框移动了，内容却一点没裁）。rAF 写的是每帧现算的完整声明，
+ *      不用浏览器插值。
  *   2. **只画几何**：胶囊那枚按钮点开的瞬间就消失，rect 必须在点下去的那一刻记下来
  *      （`rememberChip`），等模态框挂载了再来量就晚了。
  *   3. **失败就直落**：量不到 rect / 元素不在了，直接执行回调用户照旧看到框 —— 动画
@@ -90,7 +92,7 @@ const CLOSE_MS = 340
  */
 export function morphBox(box: HTMLElement | null, dir: 'open' | 'close', done: () => void): void {
   const from = chipRect ?? anchorRect()
-  if (box === null || from === null || typeof box.animate !== 'function') {
+  if (box === null || from === null) {
     forgetChip()
     done()
     return
@@ -108,43 +110,46 @@ export function morphBox(box: HTMLElement | null, dir: 'open' | 'close', done: (
   const curve = dir === 'open' ? OPEN_CURVE : CLOSE_CURVE
   const duration = dir === 'open' ? OPEN_MS : CLOSE_MS
 
-  const frames: Keyframe[] = []
-  const STEPS = 24
-  for (let i = 0; i <= STEPS; i++) {
-    const t = i / STEPS
-    const e = curve(t)
-    const w = a.w + (b.w - a.w) * e
-    const h = a.h + (b.h - a.h) * e
-    const x = a.x + (b.x - a.x) * e - to.left
-    const y = a.y + (b.y - a.y) * e - to.top
-    const r = Math.max(1, Math.min(14, w / 2, h / 2))
-    frames.push({
-      offset: t,
-      transform: `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)`,
-      clipPath:
-        `inset(0px ${Math.max(0, to.width - w).toFixed(2)}px ` +
-        `${Math.max(0, to.height - h).toFixed(2)}px 0px round ${r.toFixed(2)}px)`,
-    })
-  }
-  /* 首尾必须严格落在自然位置 / 胶囊位置：贝塞尔迭代有浮点尾数，写死才不会飘 */
-  frames[0].transform = `translate(${(a.x - to.left).toFixed(2)}px, ${(a.y - to.top).toFixed(2)}px)`
-  frames[STEPS].transform = `translate(${(b.x - to.left).toFixed(2)}px, ${(b.y - to.top).toFixed(2)}px)`
-
+  /*
+   * ★ 不走 WAAPI 的 keyframes 插值：这台机器的 WKWebView 上 `clip-path` 那几帧不会被插值，
+   *   只剩 transform 在跳（真机截图：框移动了，内容却一点没裁）。改成 rAF 每帧**直接写
+   *   静态值** —— 和试验台同一条路，clip-path 是每一帧现算的完整声明，不需要浏览器插值。
+   */
   let settled = false
   const finish = () => {
     if (settled) return
     settled = true
+    box.style.transform = ''
+    box.style.clipPath = ''
     /* 收起那一趟还要用这枚胶囊的旧位置当终点，展开结束不能清 */
     if (dir === 'close') forgetChip()
     done()
   }
 
-  try {
-    const anim = box.animate(frames, { duration, easing: 'linear', fill: 'forwards' })
-    /* 安全阀：动画万一被系统打断（窗口失焦 / 降级），到点也必须把回调交出去 */
-    window.setTimeout(finish, duration + 80)
-    anim.finished.then(finish).catch(finish)
-  } catch {
-    finish()
+  /* 安全阀：动画被系统打断（失焦 / 页面切走）也必须把回调交出去 */
+  const guard = window.setTimeout(finish, duration + 120)
+
+  const started = performance.now()
+  const step = (now: number) => {
+    if (settled) return
+    const raw = Math.min(1, (now - started) / duration)
+    const e = curve(raw)
+    const w = a.w + (b.w - a.w) * e
+    const h = a.h + (b.h - a.h) * e
+    const x = a.x + (b.x - a.x) * e - to.left
+    const y = a.y + (b.y - a.y) * e - to.top
+    const r = Math.max(1, Math.min(14, w / 2, h / 2))
+
+    box.style.transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)`
+    box.style.clipPath =
+      `inset(0px ${Math.max(0, to.width - w).toFixed(2)}px ` +
+      `${Math.max(0, to.height - h).toFixed(2)}px 0px round ${r.toFixed(2)}px)`
+
+    if (raw < 1) requestAnimationFrame(step)
+    else {
+      window.clearTimeout(guard)
+      finish()
+    }
   }
+  requestAnimationFrame(step)
 }
