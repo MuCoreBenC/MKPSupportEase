@@ -1,24 +1,9 @@
 /*
  * 涂胶段的分组（试验台口径）。
  *
- * 内核里有两档（`crates/postprocess/src/postproc/pass1/glue_group.rs`）：
- *   · `global` —— [`groupSegmentsGlobal`]，组 bbox 迭代聚类，产物的默认档；
- *   · `kernel` —— [`groupSegments`]，逐条复刻 `group_consecutive_segments`。
- * 下面两段必须与 Rust 那边同判据：改一处就要同时改另一处。
- *
- * 内核那边（`crates/postprocess/src/postproc/pass1/model_iface.rs`）是：
- *   按 `;ZJUMP_START` 切段 → **顺序**扫一遍，每段只跟「当前组累积 bbox」比：
- *     · bbox IoU > 0            → 并入
- *     · 否则 bbox 间隙 < 2mm    → 并入
- *     · 否则                    → 开新组
- *
- * 三个不能改的口径：
- *   · 顺序合并，不是全局聚类 —— 新段只跟当前组的并集 bbox 比，不看后面；
- *   · 间隙是 `max(gapX, gapY)`（切比雪夫），不是欧氏距离；
- *   · `< 2.0` 与 `> 0.0` 都是严格比较，退化 bbox 的 IoU 记 0。
- *
- * 产物坐标是笔尖偏移之后的喷嘴坐标，与内核 iface 只差一个平移；IoU 与间隙
- * 都不受平移影响，所以可以直接拿产物坐标分组。
+ * 真实内核的分组只从产物里的 `;MKP_GROUP_BEGIN/END` 注释读，不在这里重算。
+ * 这里保留 `global` / `surface` 作为试验台辅助视图，用来看聚类与模型面归属；
+ * 它们不是内核结论，别拿这里的数值当内核输出。
  */
 
 import type { BBox, GroupMark, LabBlock } from './parse'
@@ -176,67 +161,10 @@ function mergeBBox(a: BBox, b: BBox): BBox {
 }
 
 /**
- * 逐段分组，返回的组顺序与 G-code 顺序一致。
- *
- * 只跟**当前组的并集 bbox** 比 —— 这是内核的顺序合并，不是全局聚类。
- */
-export function groupSegments(segs: readonly SegInfo[], options: GroupOptions = {}): SegGroup[] {
-  const gapMm = options.gapMm ?? 2.0
-  const groups: SegGroup[] = []
-
-  for (let i = 0; i < segs.length; i += 1) {
-    const seg = segs[i]
-    if (seg === undefined) continue
-
-    if (groups.length === 0) {
-      groups.push({
-        index: 0,
-        members: [i],
-        reasons: [{ kind: 'first' }],
-        bbox: { ...seg.bbox },
-        lengthMm: seg.lengthMm,
-      })
-      continue
-    }
-
-    const group = groups[groups.length - 1]
-    if (group === undefined) continue
-
-    const iou = bboxIoU(seg.bbox, group.bbox)
-    let reason: JoinReason | null = null
-    if (iou > 0) {
-      reason = { kind: 'iou' }
-    } else {
-      const gap = bboxGap(seg.bbox, group.bbox)
-      if (gap < gapMm - EPS) reason = { kind: 'gap', mm: gap }
-    }
-
-    if (reason === null) {
-      groups.push({
-        index: groups.length,
-        members: [i],
-        reasons: [{ kind: 'first' }],
-        bbox: { ...seg.bbox },
-        lengthMm: seg.lengthMm,
-      })
-      continue
-    }
-
-    group.members.push(i)
-    group.reasons.push(reason)
-    group.bbox = mergeBBox(group.bbox, seg.bbox)
-    group.lengthMm += seg.lengthMm
-  }
-
-  return groups
-}
-
-/**
  * 全局聚类：**任意两段**满足「bbox 重叠或间隙 < 阈值」就属于同一组。
  *
- * 与 [`groupSegments`] 的差别只在比较对象：内核是顺序合并（新段只跟当前组比，
- * 一旦开新组就不再回头），而 G-code 里段的顺序不是空间顺序，同一片面会被切开。
- * 这里用并查集把整张连通图求出来，再把每组成员按段号升序排好。
+ * G-code 里段的顺序不是空间顺序，同一片面会被切开；这里用并查集把整张连通图
+ * 求出来，再把每组成员按段号升序排好。
  *
  * `reasons` 仍是「这一段并进组的依据」，按 BFS 从首段往外记，保证与成员一一对应。
  */

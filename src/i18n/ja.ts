@@ -1090,7 +1090,6 @@ export const ja: Record<StringKey, string> = {
   'report.replay.needDetail': '記録の読み込み後に再生できます',
   'report.action.export': '書き出し',
   'report.action.refresh': '再読み込み',
-  'report.note.reading': '再読み込み中…',
   'report.note.devExport': '3 件を {path} に書き出しました',
   'report.err.list': '読み込めません：{err}',
   'report.empty.loading': '記録を読み込み中…',

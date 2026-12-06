@@ -1090,6 +1090,182 @@ input.vslider:disabled {
   font-size: 11px;
 }
 
+/* ---------------- 多文件导入 ---------------- */
+
+.import-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 22;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(3px);
+}
+
+.import-card {
+  display: flex;
+  flex-direction: column;
+  width: min(760px, calc(100vw - 48px));
+  max-height: min(560px, calc(100vh - 48px));
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-1);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.4);
+}
+
+.import-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.import-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.import-sub {
+  margin-top: 4px;
+  color: var(--dim);
+  font-size: 11px;
+}
+
+.import-head .btn {
+  padding: 2px 8px;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.import-cols {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 70px 150px 72px;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  color: var(--dim);
+  font-size: 11px;
+}
+
+.import-list {
+  flex: 1;
+  overflow: auto;
+  padding: 6px 8px;
+}
+
+.import-group + .import-group {
+  margin-top: 10px;
+}
+
+.import-group-head {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 8px;
+  border-bottom: 1px solid var(--line-soft);
+  cursor: pointer;
+}
+
+.import-group-head:hover {
+  background: var(--bg-2);
+}
+
+.import-group-head input {
+  margin: 0;
+  accent-color: var(--teal);
+}
+
+.import-group-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.import-group-meta {
+  color: var(--dim);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.import-group .import-row {
+  padding-left: 20px;
+}
+
+.import-row {
+  padding: 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.import-row:hover {
+  background: var(--bg-2);
+}
+
+.import-row input {
+  margin: 0;
+  accent-color: var(--teal);
+}
+
+.import-cell {
+  min-width: 0;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 70px 150px 72px;
+  gap: 10px;
+  align-items: center;
+}
+
+.import-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.import-note {
+  margin-left: 6px;
+  color: var(--dim);
+  font-size: 10px;
+}
+
+.import-role {
+  color: var(--teal);
+  font-size: 11px;
+}
+
+.import-time,
+.import-size {
+  color: var(--dim);
+  font-size: 11px;
+}
+
+.import-foot {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+}
+
+.import-count {
+  margin-right: auto;
+  color: var(--dim);
+  font-size: 11px;
+}
+
+.import-confirm {
+  border-color: var(--teal);
+  color: var(--teal);
+}
+
 .fade-in {
   animation: fade 120ms ease;
 }
@@ -1213,4 +1389,167 @@ input.vslider:disabled {
 .grp-row.on {
   background: var(--bg-2);
   color: var(--text);
+}
+
+/* ---------------- 后处理过程回放 ---------------- */
+.flow {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+  z-index: 5;
+}
+
+.flow-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.flow-status {
+  margin-right: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.flow-body {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  min-height: 0;
+  flex: 1;
+}
+
+.flow-stages {
+  overflow: auto;
+  border-right: 1px solid var(--line);
+  padding: 6px;
+}
+
+.flow-stage {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  gap: 1px 5px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dim);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.flow-stage-num {
+  grid-row: 1 / 3;
+  color: var(--dim);
+}
+
+.flow-stage-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flow-stage-lines {
+  color: var(--dim);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.flow-stage:hover,
+.flow-stage.on {
+  background: var(--bg-2);
+  color: var(--text);
+}
+
+.flow-main {
+  min-width: 0;
+  display: grid;
+  grid-template-rows: auto 42% minmax(0, 1fr);
+}
+
+.flow-overview {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.flow-overview-title {
+  margin-bottom: 6px;
+  font-size: 11px;
+}
+
+.flow-overview-track {
+  display: flex;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--line);
+}
+
+.flow-overview-track i {
+  display: block;
+  height: 100%;
+}
+
+.flow-overview-track .kept {
+  background: var(--teal);
+}
+
+.flow-overview-track .removed {
+  background: #d98080;
+}
+
+.flow-overview-track .added {
+  background: #7bc8a0;
+}
+
+.flow-overview-note {
+  margin-top: 6px;
+  color: var(--dim);
+  font-size: 10px;
+}
+
+.flow-canvas {
+  width: 100%;
+  height: 100%;
+  border-bottom: 1px solid var(--line);
+}
+
+.flow-hunks {
+  overflow: auto;
+  padding: 8px 10px;
+  font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.flow-hunk {
+  margin-bottom: 10px;
+  border-left: 2px solid var(--line);
+  padding-left: 8px;
+}
+
+.flow-hunk-head {
+  color: var(--dim);
+  margin-bottom: 3px;
+}
+
+.flow-line {
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.flow-line.before {
+  color: #d98080;
+}
+
+.flow-line.after {
+  color: #7bc8a0;
+}
+
+.flow-empty {
+  color: var(--dim);
+  padding: 20px;
 }

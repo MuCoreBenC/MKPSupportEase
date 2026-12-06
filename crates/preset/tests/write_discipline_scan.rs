@@ -60,6 +60,11 @@ const ALLOWED: &[(&str, &str)] = &[
          本身就是禁列想要的那个模式",
     ),
     (
+        "postprocess/src/pipeline/trace.rs",
+        "过程 trace 是诊断 sidecar：崩在半路坏掉的只是这份 trace，不影响产物；\
+         下一次后处理会整份重写。它不是用户源文件或产物",
+    ),
+    (
         "postprocess/src/main.rs",
         "CLI 的 `init` 子命令：先判 exists 再写，已存在就报错退出；写的是用户在命令行指定的路径",
     ),

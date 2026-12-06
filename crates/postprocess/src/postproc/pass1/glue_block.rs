@@ -20,6 +20,8 @@ use crate::gcode::{
 use crate::ir::{Ir, num_strip};
 use crate::postproc::marks;
 
+use crate::pipeline::trace;
+
 use super::LineSink;
 use super::glue_group::group_segments;
 use super::glue_pacing::{group_feed_mm_min, group_wait_ms};
@@ -1170,6 +1172,17 @@ pub(crate) fn emit_glue_block(
         })
         .collect();
     let saved_max_speed = ir_data.toolhead.max_speed;
+    trace::event(
+        "groups",
+        "涂胶段分组",
+        active_segments.len(),
+        groups.len(),
+        trace::meta_pairs([
+            ("gap", serde_json::json!(ir_data.glue.group_gap)),
+            ("mode", serde_json::json!(ir_data.glue.group_mode.clone())),
+        ]),
+    );
+    let sink_before = sink.lines.len();
 
     for (active_idx, &seg_idx) in active.iter().enumerate() {
         let seg = &segments[seg_idx];
@@ -1639,6 +1652,17 @@ pub(crate) fn emit_glue_block(
 
     /* 恢复进入前的涂胶速度，后面的层与其它逻辑还按原值走 */
     ir_data.toolhead.max_speed = saved_max_speed;
+    trace::event(
+        "emit",
+        "涂胶块发射",
+        sink_before,
+        sink.lines.len(),
+        trace::meta_pairs([
+            ("z", serde_json::json!(current_layer_height)),
+            ("segments", serde_json::json!(active.len())),
+            ("groups", serde_json::json!(groups.len())),
+        ]),
+    );
 
     sink.push_str(";Glueing Finished");
     sink.push_str(&stage_comment_line(MkpStage::GlueEnd, ""));

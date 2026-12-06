@@ -118,6 +118,50 @@
   flex-direction: column;
 }
 
+/*
+ * 刷新过场（2026-12-06 第三版）：整块内容先淡出、再淡入一遍。
+ *
+ * 作者要的是「做一个虚假的动画，让这个页面真的看起来是刷新过一遍」——
+ * 本机读盘一两帧就回来，按钮变色 / 提示条都表达不出"刷过"这件事，只有内容自己走一遍。
+ * 旧出 120ms（`DETAIL_OUT_MS`）→ 新入 220ms（`REFRESH_IN_MS`），与换记录同一套节奏。
+ * 由 `PageReport` 的 `refreshFx` 推着走；`'in'` 结束后停在最后一帧（opacity 1）。
+ * ★ 两个时长与 tsx 里那两个常量一一对应，改一处要同时改另一处。
+ */
+.content[data-refresh='out'] {
+  animation: refresh-out 120ms ease-out both;
+}
+
+.content[data-refresh='in'] {
+  animation: refresh-in 220ms ease-out both;
+}
+
+@keyframes refresh-out {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes refresh-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .content[data-refresh='out'],
+  .content[data-refresh='in'] {
+    animation: none;
+  }
+}
+
 /* ============ 左：悬浮面板（搜索 + 筛选 + 日期分组 + 两层行） ============ */
 
 /*
@@ -455,6 +499,10 @@
 /*
  * 一行 = 两块（标星按钮 + 内容按钮）。底色 / 悬停 / 选中的色带挂在**这一层**，
  * 两块各自透明 —— 色带才是通长的那一条，不会在按钮接缝处断开。
+ *
+ * ★ 这一层自己也接点击（2026-12-06）：两圈内衬（上下 10 / 左右 18）与两钮之间的
+ *   11px 缝不属于任何按钮，原来悬停会亮、点下去却没反应（作者：「整一个列表那一行
+ *   都能点到」）。`cursor` 一并给上，让这圈空白读起来也是这一行的一部分。
  */
 .sideItem {
   display: flex;
@@ -462,6 +510,7 @@
   gap: 11px;
   padding: 10px 18px;
   border-bottom: 1px solid var(--hairline);
+  cursor: pointer;
 }
 
 .sideItem:hover {
@@ -680,6 +729,62 @@
    * 放大层走 portal（`ZoomLayer` 挂在 body），不受这条裁剪影响。
    */
   contain: layout paint;
+}
+
+/*
+ * 详情正文（页签 + 面板）换一条时怎么走（2026-12-06）。
+ *
+ * 本地读一份 `_meta.json` 只隔一两帧，骨架立不住、只会闪一下（作者：
+ * 「它闪这么快都不像骨架了」）。所以换一条记录**不塌成骨架 / 空态**：
+ *
+ *   ① 旧内容带 `data-stale` 先**淡出**（120ms，`DETAIL_OUT_MS` 那个数）；
+ *   ② 新的等它落到底才挂上来，再**淡入**（220ms）。
+ *
+ * 第一版只做了②、旧的同一帧被摘掉，看着还是「闪一下」（作者 2026-12-06 第二次点它：
+ * 「不是那种非常淡淡的消失，淡淡的出现」）。两段都走，中间没有硬换的那一帧。
+ *
+ * ★ 旧层的 `DETAIL_OUT_MS` 与 `PageReport.tsx` 里那个常量是同一个数，改一处要同时改另一处。
+ * ★ 淡出层 `pointer-events: none`：正在退场的内容不该再吃点击。
+ * ★ `key` 按记录 id 换（见 PageReport）；同一条的补读（打印时间回填 / 刷新）不重放。
+ */
+.detailBody {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  animation: detail-in 220ms ease-out both;
+}
+
+.detailBody[data-stale='true'] {
+  animation: detail-out 120ms ease-out both;
+  pointer-events: none;
+}
+
+@keyframes detail-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes detail-out {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .detailBody,
+  .detailBody[data-stale='true'] {
+    animation: none;
+  }
 }
 
 .mainHead {
@@ -1240,40 +1345,6 @@
   font-size: var(--fs-body);
   color: var(--text-2);
   line-height: 1.7;
-}
-
-/*
- * 读详情那一瞬的骨架（2026-12-06）：不写「正在读取」，按详情页的骨架摆几条呼吸条。
- * 条子本身由 `shared/Skeleton` 画（高度跟着这里的字号），这一层只管排版。
- */
-.skDetail {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 8px 2px 28px;
-}
-
-/* 标题那条比正文粗一档 —— 骨架也得让人认出"这里是详情标题" */
-.skTitle {
-  font-size: 19px;
-}
-
-.skMeta {
-  font-size: var(--fs-label);
-}
-
-.skRows {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  margin-top: 6px;
-}
-
-.skRow {
-  display: grid;
-  grid-template-columns: 84px minmax(0, 1fr);
-  column-gap: 22px;
-  align-items: center;
 }
 
 .err {

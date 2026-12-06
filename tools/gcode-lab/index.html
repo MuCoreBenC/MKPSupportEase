@@ -36,8 +36,28 @@
     </div>
     <div id="drop" class="drop">
       <div class="drop-card">
-        <div class="drop-title">把产物 G-code 拖进来</div>
-        <div class="drop-hint">从「历史」目录拿一份 <code>.gcode</code>，整份拖到窗口里</div>
+        <div class="drop-title">把文件拖进来</div>
+        <div class="drop-hint">可一次拖入产物、原件、meta 和 trace；会先列出再导入</div>
+      </div>
+    </div>
+    <div id="file-import" class="import-modal hidden">
+      <div class="import-card">
+        <div class="import-head">
+          <div>
+            <div class="import-title">选择要导入的文件</div>
+            <div id="file-import-summary" class="import-sub">按记录分组 · 按时间倒序 · 可整组勾选</div>
+          </div>
+          <button id="file-import-close" type="button" class="btn" aria-label="关闭">×</button>
+        </div>
+        <div class="import-cols">
+          <span></span><span>文件</span><span>角色</span><span>修改时间</span><span>大小</span>
+        </div>
+        <div id="file-import-list" class="import-list"></div>
+        <div class="import-foot">
+          <span id="file-import-count" class="import-count">已选 0 个</span>
+          <button id="file-import-cancel" type="button" class="btn">取消</button>
+          <button id="file-import-confirm" type="button" class="btn import-confirm">导入</button>
+        </div>
       </div>
     </div>
 
@@ -75,7 +95,6 @@
             <button type="button" data-rule="annotation" class="on" title="按产物里的 GlueGroup 注释显示内核真实分组">注释</button>
             <button type="button" data-rule="surface" title="按模型这一层的支撑面归属：同一片面的段不管隔多远都算一组">面</button>
             <button type="button" data-rule="global" title="按包围盒间隙聚类，不依赖模型数据">全局</button>
-            <button type="button" data-rule="kernel" title="内核的顺序合并：每段只跟当前组比">内核</button>
           </div>
           <label id="lgapwrap" class="ctl hidden" title="全局聚类的包围盒间隙阈值：调大能把隔得远的段并成一片">
             <span class="ctl-label">间隙</span>
@@ -97,6 +116,7 @@
           <button data-view="2d" class="on">2D</button>
           <button data-view="3d">3D</button>
           <button data-view="layer">层</button>
+          <button data-view="flow">流程</button>
         </div>
         <!-- 偏移卡开关：层视图下强制收起，切回 2D/3D 按这个状态显示 -->
         <button id="offtoggle" type="button" class="btn" aria-pressed="true" title="显示或收起涂胶偏移卡">偏移</button>
@@ -128,6 +148,27 @@
         <canvas id="c2d" class="layer"></canvas>
         <canvas id="clayer" class="layer hidden"></canvas>
         <canvas id="c3d" class="layer hidden"></canvas>
+        <div id="flow" class="flow hidden">
+          <div class="flow-bar">
+            <span id="flow-status" class="flow-status">—</span>
+            <button id="flow-prev" type="button" class="btn">上一步</button>
+            <button id="flow-play" type="button" class="btn" aria-pressed="false">播放</button>
+            <button id="flow-next" type="button" class="btn">下一步</button>
+            <label class="ctl">
+              <span class="ctl-label">层</span>
+              <input id="flow-layer" type="range" min="-1" max="-1" step="1" value="-1" />
+              <span id="flow-layer-val" class="ctl-val">全部</span>
+            </label>
+          </div>
+          <div class="flow-body">
+            <div id="flow-stages" class="flow-stages"></div>
+            <div class="flow-main">
+              <div id="flow-overview" class="flow-overview"></div>
+              <canvas id="flow-canvas" class="flow-canvas"></canvas>
+              <div id="flow-hunks" class="flow-hunks"></div>
+            </div>
+          </div>
+        </div>
         <div id="scale" class="scale">—</div>
         <div id="badge" class="badge hidden"></div>
         <div id="layers" class="layers hidden">

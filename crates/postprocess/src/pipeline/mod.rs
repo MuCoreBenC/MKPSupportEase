@@ -37,6 +37,7 @@ pub mod bed_glue;
 pub mod debug;
 pub mod hooks;
 pub mod progress;
+pub mod trace;
 
 pub use progress::{NoProgress, ProgressEvent, ProgressSink, STEPS, Step, StepTiming};
 
@@ -190,6 +191,8 @@ pub struct ProcessResult {
     /// 调试那一趟的参数；普通那趟是 `None`。归档要写它，所以随结果带出来。
     pub debug: Option<crate::ir::types::DebugIr>,
     pub detail_facts: DetailFacts,
+    /// 过程 trace 的落点（与产物同目录的 `<stem>_trace.jsonl`）。
+    pub trace_path: Option<PathBuf>,
     /// 本次后处理的 10 条动作事实（报告「本次后处理」分组专用）。
     pub actions: PostprocActions,
     /// 输入 G-code 头部刮出来的 5 个事实（机型预设名 / 工艺预设名 / 熨平开关 / 3mf 名 /
@@ -570,10 +573,19 @@ fn run(
         source: e,
     })?;
     let input_sha256 = sha256_hex(raw.as_bytes());
+    let trace_path = trace::trace_path_for(output_path.as_ref().unwrap_or(&gcode_path));
     let content: Vec<String> = raw
         .lines()
         .map(|l| l.trim_end_matches('\r').to_string())
         .collect();
+    trace::begin(
+        gcode_path
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        input_sha256.clone(),
+        content.len(),
+    );
 
     // ---- step 2: config —— 读 TOML（结构 = Ir）+ 覆盖项 + 机型归一 ----
     // 与来源的唯一结构性差异：这里**没有**预设读取、两层校验与 1,130 行映射。
@@ -857,6 +869,7 @@ fn run(
         cancel_check_interval,
     )?;
     let tower_height = p2.tower_height;
+    let pass2_lines_for_final = p2.lines.clone();
     let mut out_lines = p2.lines;
 
     /* 塔片比喷嘴允许的层高还厚：塔片按本层 Z 增量打，正常切片不会出现
@@ -952,6 +965,14 @@ fn run(
     executed.push(Step::Write);
     /* 这三处以前各读一个 `DEFAULT_*` 常量 —— 也就是"设置页那几档从来没被读过"。
     现在全部走 `ir.prefs`（`runtime::postproc_prefs::apply_to_ir` 是唯一写入点）。 */
+    trace::stage(
+        "insert",
+        "第二遍插入与标记收尾",
+        &pass2_lines_for_final,
+        &out_lines,
+        trace::meta_pairs([("pendingLines", serde_json::json!(out_lines.len()))]),
+    );
+
     /* 调试产物自带归零与动作，这三个钩子一律不跑：
      * 再插一次收笔块 / 涂胶 / 跳过震动，都会往调试产物里塞它不需要的东西。 */
     if ir.debug.is_none() {
@@ -1017,6 +1038,13 @@ fn run(
     // **一次 join，两处共用**（写盘 + printtime）：旧实现写盘 join 一次、
     // printtime 又 `out_lines.join("\n")` 一次 —— 26MB 的拼接做了两遍。
     // 先 join 再放掉行序列，峰值内存也低一档。
+    trace::stage(
+        "final",
+        "收尾与落盘",
+        &pass2_lines_for_final,
+        &out_lines,
+        trace::meta_pairs([("lines", serde_json::json!(out_lines.len()))]),
+    );
     let mut out_text = out_lines.join("\n");
     out_text.push('\n');
     drop(out_lines);
@@ -1047,6 +1075,19 @@ fn run(
         write_text_atomic(&final_output_path, &out_text)?;
         None
     };
+
+    let output_sha256 = sha256_hex(out_text.as_bytes());
+    if let Err(e) = trace::finish(
+        &trace_path,
+        final_output_path
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        output_sha256,
+        out_text.lines().count(),
+    ) {
+        tracing::warn!(path = %trace_path.display(), error = %e, "过程 trace 写盘失败（不影响产物）");
+    }
 
     let step_timings = timer.finish();
     /* 10 条动作事实：只记「本次生效的设置 + 条件」，不另开通道统计行数。
@@ -1088,6 +1129,7 @@ fn run(
         executed_steps: executed,
         step_timings,
         input_sha256,
+        trace_path: Some(trace_path),
         detail_facts: DetailFacts {
             ir,
             support_fallback: wiping_applied.support_fallback,

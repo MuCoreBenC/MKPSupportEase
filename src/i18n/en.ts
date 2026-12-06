@@ -1089,7 +1089,6 @@ export const en: Record<StringKey, string> = {
   'report.replay.needDetail': 'Available after the run loads',
   'report.action.export': 'Export',
   'report.action.refresh': 'Refresh',
-  'report.note.reading': 'Reloading…',
   'report.note.devExport': 'Exported 3 files to {path}',
   'report.err.list': 'Couldn’t load: {err}',
   'report.empty.loading': 'Loading runs…',

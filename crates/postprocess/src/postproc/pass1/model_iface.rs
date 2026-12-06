@@ -4,6 +4,7 @@
 #![allow(clippy::needless_range_loop)]
 
 use crate::gcode::{MARKER_ZJUMP_INTERNAL, MARKER_ZJUMP_START, extract_coord};
+use crate::pipeline::trace;
 
 use super::ironing_facts::MergeStats;
 
@@ -419,6 +420,13 @@ pub(crate) fn build_per_model_iface(
         result.extend(i_grp);
     }
 
+    trace::event(
+        "merge",
+        "熨烫与支撑面合并",
+        iface_ironing.len() + iface_moisture.len(),
+        result.len(),
+        trace::meta_pairs([("minCoverage", serde_json::json!(min_coverage))]),
+    );
     (result, MergeStats { min_coverage })
 }
 

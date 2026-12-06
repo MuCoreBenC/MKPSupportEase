@@ -1126,7 +1126,6 @@ export const zhCN = {
   'report.replay.needDetail': '记录读取后才能回放',
   'report.action.export': '导出',
   'report.action.refresh': '刷新',
-  'report.note.reading': '正在重新读取…',
   'report.note.devExport': '已导出 3 份文件到 {path}',
   'report.err.list': '读不出来：{err}',
   'report.empty.loading': '正在读取记录…',

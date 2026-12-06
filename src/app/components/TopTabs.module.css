@@ -337,13 +337,10 @@ body[data-window-dragging='true'] .logo[data-clickable='true']:active {
 }
 
 /*
- * 滑动下划线（2026-10-05）：一条常驻指示条，替代原来 active 页签的 ::after ——
- * 那样换页签是「那边消失、这边出现」，快速连点看着在眨；现在 transform 从旧位
- * 滑到新位。位置 / 宽度由 TSX 量出来（内衬读页签自己的 padding，compact / mini /
- * fluid 三档自动跟随），这里只管皮。transition 常开：换页签是那一下滑动，拉窗、
- * 换密度是柔顺跟随；首次挂载带着终值出现，没有从 0 滑出来的动画。
- * bottom: -1px 与旧 ::after 同几何，该被 .tabs 的 overflow 裁掉的部分照样裁，
- * 落点和原来完全一致。
+ * 滑动下划线：一条常驻指示条，挂在**标题栏**上而不是页签条里 —— 左边胶囊出现 /
+ * 收起只改页签条左缘，页签按钮钉在右边没动；挂在页签条里会让 transform 白改一次，
+ * 被自己的过渡演成横向滑动。位置 / 宽度由 TSX 量 DOM 直接写上来。
+ * 首帧带着终值出现，没有从 0 滑出来的动画。
  */
 /*
  * 下划线是一条 **1px 宽的条，用 scaleX 拉成实际宽度**（`transform-origin` 在左端）。
@@ -351,14 +348,14 @@ body[data-window-dragging='true'] .logo[data-clickable='true']:active {
  * 不写 `width` 是为了拖窗口时省掉一次布局：每帧改宽度会让浏览器重新排一次
  * （哪怕只是绝对定位的一小条，也可能带出一次全文档 layout pass）；`transform`
  * 只走合成，40 多个节点里最常动的这一条不再碰布局。
- * 高度 2px 不受 scaleX 影响，还是原来的粗细。
+ * 高度 1px 不受 scaleX 影响，还是原来的粗细。
  */
 .indicator {
   position: absolute;
-  bottom: -1px;
+  bottom: 0;
   left: 0;
   width: 1px;
-  height: 2px;
+  height: 1px;
   background: var(--accent);
   pointer-events: none;
   transform-origin: 0 50%;
@@ -382,7 +379,7 @@ body[data-window-dragging='true'] .logo[data-clickable='true']:active {
  * 总是慢半拍、和上面的字错开。`data-resizing` 由 TSX 在 resize 事件里挂 160ms
  * （防抖），松手后恢复；换页签的滑动不受影响。
  */
-.tabs[data-resizing='true'] .indicator {
+.bar[data-resizing='true'] .indicator {
   transition: none;
 }
 

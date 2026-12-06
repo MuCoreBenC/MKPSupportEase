@@ -9,14 +9,22 @@
 
 import { unzipSync } from 'fflate'
 
-import { findMetaName, findOriginalName, isOriginalName, pairsWith, pairsWithOriginal } from '../../src/app/glueLab/files'
+import {
+  findMetaName,
+  findOriginalName,
+  findTraceName,
+  isOriginalName,
+  pairsWith,
+  pairsWithOriginal,
+  pairsWithTrace,
+  traceNameOf,
+} from '../../src/app/glueLab/files'
 import { EdgeField } from '../../src/app/glueLab/band'
 import type { EdgeRule } from '../../src/app/glueLab/band'
 import { PRINT_KINDS, countLevels, landedMoves, parseBlocksFromLines, parsePrintFromLines, shiftBlocks } from '../../src/app/glueLab/parse'
 import type { BBox, LabBlock, LabMove, PrintKind, PrintModel } from '../../src/app/glueLab/parse'
 import {
   groupOfSegments,
-  groupSegments,
   groupSegmentsBySurface,
   groupSegmentsGlobal,
   parseGroupMarks,
@@ -26,6 +34,10 @@ import type { GroupParseIssue, SegGroup, SegInfo, SurfaceBox } from '../../src/a
 import { alignLines } from '../../src/app/glueLab/diff'
 import type { LineAlignment } from '../../src/app/glueLab/diff'
 import { indexLines, splitLines } from '../../src/app/glueLab/lines'
+import { buildImportCandidates } from '../../src/app/glueLab/importFiles'
+import type { ImportCandidate, ImportRole } from '../../src/app/glueLab/importFiles'
+import { parseTrace } from '../../src/app/glueLab/trace'
+import type { TraceDocument, TraceRecord } from '../../src/app/glueLab/trace'
 import type { LineIndex } from '../../src/app/glueLab/lines'
 import {
   ZERO_OFFSETS,
@@ -45,6 +57,7 @@ import { onThemeChange, palette } from './theme'
 import { View2d } from './view2d'
 import { ViewCube } from './viewcube'
 import { View3d } from './view3d'
+import { FlowView } from './view-flow'
 import { GROUP_COLORS, ViewLayer } from './view-layer'
 import type { LayerColorMode } from './view-layer'
 
@@ -59,7 +72,7 @@ const state = {
   blocks: [] as LabBlock[],
   index: 0,
   lines: 2,
-  view: '2d' as '2d' | '3d' | 'layer',
+  view: '2d' as '2d' | '3d' | 'layer' | 'flow',
   selected: null as number | null,
   field: null as EdgeField | null,
   pitch: { mm: 0.4, samples: 0, fallback: true } as PitchEstimate,
@@ -103,8 +116,8 @@ const state = {
   layerPickGroup: null as number | null,
   /** 层视图可见的模型类别（与 3D 的「显示」面板共用同一份） */
   visibleKinds: new Set<PrintKind>(['outer', 'inner', 'fill', 'support', 'supportFace', 'ironing']),
-  /** 分组规则：按支撑面归属（默认）/ 全局聚类 / 内核的顺序合并 */
-  groupRule: 'annotation' as 'annotation' | 'surface' | 'global' | 'kernel',
+  /** 分组规则：产物注释（默认）/ 按支撑面归属 / 全局聚类 */
+  groupRule: 'annotation' as 'annotation' | 'surface' | 'global',
   /** 全局聚类的 bbox 间隙阈值（mm） */
   groupGap: 1,
   /** 每块的段，按 `LabBlock.index` 缓存 */
@@ -120,6 +133,12 @@ const state = {
   lineIndex: null as LineIndex | null,
   /** 后处理原件（`_original.gcode`）：没有就是空 */
   originalName: '',
+  /** 过程 trace（`*_trace.jsonl`） */
+  trace: null as TraceDocument | null,
+  traceName: '',
+  flowStage: 0,
+  flowLayer: -1,
+  flowTimer: null as number | null,
   originalLines: null as string[] | null,
   originalIndex: null as LineIndex | null,
   diff: null as LineAlignment | null,
@@ -128,6 +147,12 @@ const state = {
 const el = {
   drop: $('drop'),
   file: $('file'),
+  fileImport: $('file-import'),
+  fileImportList: $('file-import-list'),
+  fileImportCount: $('file-import-count'),
+  fileImportConfirm: $<HTMLButtonElement>('file-import-confirm'),
+  fileImportCancel: $<HTMLButtonElement>('file-import-cancel'),
+  fileImportClose: $<HTMLButtonElement>('file-import-close'),
   lines: $<HTMLInputElement>('lines'),
   linesVal: $('lines-val'),
   pitch: $('pitch'),
@@ -184,6 +209,17 @@ const el = {
   lgap: $<HTMLInputElement>('lgap'),
   lgapWrap: $('lgapwrap'),
   lgapVal: $('lgap-val'),
+  flow: $('flow'),
+  flowStatus: $('flow-status'),
+  flowPrev: $<HTMLButtonElement>('flow-prev'),
+  flowPlay: $<HTMLButtonElement>('flow-play'),
+  flowNext: $<HTMLButtonElement>('flow-next'),
+  flowLayer: $<HTMLInputElement>('flow-layer'),
+  flowLayerVal: $('flow-layer-val'),
+  flowStages: $('flow-stages'),
+  flowHunks: $('flow-hunks'),
+  flowCanvas: $<HTMLCanvasElement>('flow-canvas'),
+  flowOverview: $('flow-overview'),
   llayer: $<HTMLInputElement>('llayer'),
   llayerVal: $('llayer-val'),
   lprev: $('lprev'),
@@ -218,6 +254,7 @@ const viewLayer = new ViewLayer(
     renderGroups()
   },
 )
+const flowView = new FlowView(el.flowCanvas)
 const viewCube = new ViewCube(el.cube)
 viewCube.onPick = (dir) => view3d.setDirection(dir)
 const code = new CodePanel(el.code)
@@ -253,6 +290,10 @@ const STRIP_GAP = 4
 /** 先拖进来的 meta / 原件：等同名 gcode；分两次拖时靠它配对 */
 let pendingMeta: { name: string; data: unknown } | null = null
 let pendingOriginal: { name: string; text: string } | null = null
+let pendingTrace: { name: string; text: string } | null = null
+let importCandidates: ImportCandidate<File>[] = []
+let groupChecks = new Map<string, HTMLInputElement>()
+let rowChecks: HTMLInputElement[] = []
 
 /** 一份后处理原件（分两次拖、zip 里、`?gcode=` 旁边取回来，都是这一形状） */
 interface OriginalPiece {
@@ -277,13 +318,14 @@ async function loadText(
   text: string,
   meta?: unknown,
   original?: OriginalPiece,
+  traceText?: string,
 ): Promise<void> {
   const began = performance.now()
   el.busyText.textContent = '解析中…'
   el.busy.classList.remove('hidden')
   await nextPaint()
   try {
-    loadTextSync(name, text, meta, original)
+    loadTextSync(name, text, meta, original, traceText)
   } finally {
     el.busyText.textContent = '完成'
     await nextPaint()
@@ -294,8 +336,23 @@ async function loadText(
   }
 }
 
-function loadTextSync(name: string, text: string, meta?: unknown, original?: OriginalPiece): void {
+function loadTextSync(
+  name: string,
+  text: string,
+  meta?: unknown,
+  original?: OriginalPiece,
+  traceText?: string,
+): void {
   state.textLines = splitLines(text)
+  const carriedTrace =
+    traceText ??
+    (pendingTrace !== null && pairsWithTrace(name, pendingTrace.name) ? pendingTrace.text : undefined)
+  if (carriedTrace !== undefined && traceText === undefined) pendingTrace = null
+  state.trace = carriedTrace === undefined ? null : parseTrace(carriedTrace)
+  state.traceName = state.trace === null ? '' : traceNameOf(name)
+  state.flowStage = 0
+  state.flowLayer = -1
+  stopFlowPlayback()
   state.rawBlocks = parseBlocksFromLines(state.textLines)
   state.lineIndex = indexLines(state.textLines, state.rawBlocks)
   state.hasMeta = meta !== undefined
@@ -513,6 +570,17 @@ function attachOriginal(piece: OriginalPiece): void {
   setOriginal(piece.name, piece.text)
   refreshFileLabel()
   renderCode()
+}
+
+/** 后到的 trace：只补流程视图，不重开产物 */
+function attachTrace(name: string, text: string): void {
+  if (state.textLines.length === 0) return
+  state.trace = parseTrace(text)
+  state.traceName = name
+  state.flowStage = 0
+  state.flowLayer = -1
+  stopFlowPlayback()
+  if (state.view === 'flow') renderFlow()
 }
 
 function refreshFileLabel(): void {
@@ -1036,7 +1104,7 @@ function applyOffsetVisibility(): void {
   el.offtoggle.setAttribute('aria-pressed', String(shown))
 }
 
-function applyView(next: '2d' | '3d' | 'layer'): void {
+function applyView(next: '2d' | '3d' | 'layer' | 'flow'): void {
   state.view = next
   document.body.dataset.view = next
   el.view.querySelectorAll('button').forEach((b) => {
@@ -1044,18 +1112,19 @@ function applyView(next: '2d' | '3d' | 'layer'): void {
   })
   el.c2d.classList.toggle('hidden', next !== '2d')
   el.clayer.classList.toggle('hidden', next !== 'layer')
+  el.flow.classList.toggle('hidden', next !== 'flow')
   el.scale.classList.toggle('hidden', next !== '2d')
   /* 「显示」眼睛（模型类别）在 3D 与层视图都用 */
   el.layers.classList.toggle('hidden', next !== '3d' && next !== 'layer')
   el.cube.classList.toggle('hidden', next !== '3d')
   el.layerctl.classList.toggle('hidden', next !== 'layer')
   el.lgapWrap.classList.toggle('hidden', state.groupRule !== 'global')
-  el.side.classList.toggle('hidden', next === 'layer')
+  el.side.classList.toggle('hidden', next === 'layer' || next === 'flow')
   applyOffsetVisibility()
-  el.strip.classList.toggle('hidden', next === 'layer')
-  el.faces.classList.toggle('hidden', next === 'layer')
-  el.detail.classList.toggle('hidden', next === 'layer')
-  el.code.classList.toggle('hidden', next === 'layer')
+  el.strip.classList.toggle('hidden', next === 'layer' || next === 'flow')
+  el.faces.classList.toggle('hidden', next === 'layer' || next === 'flow')
+  el.detail.classList.toggle('hidden', next === 'layer' || next === 'flow')
+  el.code.classList.toggle('hidden', next === 'layer' || next === 'flow')
   el.groups.classList.toggle('hidden', next !== 'layer')
   el.detailTitle.textContent = next === 'layer' ? '层分组' : '逐条诊断'
   if (next === 'layer') el.detailSub.textContent = ''
@@ -1067,10 +1136,16 @@ function applyView(next: '2d' | '3d' | 'layer'): void {
   view3d.setVisible(next === '3d')
   if (next === '2d') view2d.resize()
   /* 从层视图回来：右栏与色带被跳过了，重新写一遍 */
-  if (next !== 'layer') {
+  if (next !== 'layer' && next !== 'flow') {
     renderFaces()
     renderDetail()
     renderStrip()
+  }
+  if (next === 'flow') {
+    view3d.setVisible(false)
+    renderFlow()
+    flowView.resize()
+    return
   }
   if (next === 'layer') {
     viewLayer.resize()
@@ -1137,13 +1212,62 @@ el.offtoggle.addEventListener('click', () => {
   layoutOverlays()
 })
 
+el.flowPrev.addEventListener('click', () => {
+  stopFlowPlayback()
+  state.flowStage = Math.max(0, state.flowStage - 1)
+  renderFlow()
+})
+
+el.flowNext.addEventListener('click', () => {
+  stopFlowPlayback()
+  const count = state.trace?.records.length ?? 0
+  state.flowStage = Math.min(Math.max(0, count - 1), state.flowStage + 1)
+  renderFlow()
+})
+
+el.flowPlay.addEventListener('click', () => {
+  if (state.flowTimer !== null) {
+    stopFlowPlayback()
+    return
+  }
+  if ((state.trace?.records.length ?? 0) === 0) return
+  el.flowPlay.setAttribute('aria-pressed', 'true')
+  el.flowPlay.textContent = '暂停'
+  state.flowTimer = window.setInterval(() => {
+    const count = state.trace?.records.length ?? 0
+    if (state.flowStage >= count - 1) {
+      state.flowStage = 0
+    } else {
+      state.flowStage += 1
+    }
+    renderFlow()
+  }, 900)
+})
+
+el.flowLayer.addEventListener('input', () => {
+  state.flowLayer = Number(el.flowLayer.value)
+  renderFlow()
+})
+
+window.addEventListener('resize', () => {
+  if (state.view === 'flow') flowView.resize()
+})
+
+
 el.view.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest('button')
   if (!btn) return
-  const next = btn.dataset.view === '3d' ? '3d' : btn.dataset.view === 'layer' ? 'layer' : '2d'
+  const next =
+    btn.dataset.view === '3d'
+      ? '3d'
+      : btn.dataset.view === 'layer'
+        ? 'layer'
+        : btn.dataset.view === 'flow'
+          ? 'flow'
+          : '2d'
   if (next === state.view) return
   /* 进出层视图直接换；不做 3D 伪顶视那套过渡 */
-  if (next === 'layer' || state.view === 'layer') {
+  if (next === 'layer' || next === 'flow' || state.view === 'layer' || state.view === 'flow') {
     applyView(next)
     return
   }
@@ -1289,7 +1413,13 @@ function applyMeta(name: string, meta: unknown): void {
 /** 从 zip 里读 gcode 与配对的 meta / 原件；没有 gcode 就返回 null */
 async function readZip(
   file: File,
-): Promise<{ name: string; text: string; meta?: unknown; original?: OriginalPiece } | null> {
+): Promise<{
+  name: string
+  text: string
+  meta?: unknown
+  original?: OriginalPiece
+  traceText?: string
+} | null> {
   const entries = unzipSync(new Uint8Array(await file.arrayBuffer()))
   const names = Object.keys(entries).filter((n) => !n.endsWith('/'))
   const gcodeName = names.find((n) => /\.gcode$/i.test(n) && !isOriginalName(n))
@@ -1310,7 +1440,10 @@ async function readZip(
     originalName === null
       ? undefined
       : { name: originalName.split(/[\\/]/).pop() ?? originalName, text: decoder.decode(entries[originalName]) }
-  return { name: gcodeName.split(/[\\/]/).pop() ?? gcodeName, text, meta, original }
+  const traceName = findTraceName(gcodeName, names)
+  let traceText: string | undefined
+  if (traceName !== null) traceText = decoder.decode(entries[traceName])
+  return { name: gcodeName.split(/[\\/]/).pop() ?? gcodeName, text, meta, original, traceText }
 }
 
 async function readMeta(file: File): Promise<unknown> {
@@ -1320,6 +1453,222 @@ async function readMeta(file: File): Promise<unknown> {
     return undefined
   }
 }
+
+const ROLE_LABEL: Record<ImportRole, string> = {
+  product: '产物',
+  original: '原始',
+  meta: '元数据',
+  trace: '过程记录',
+  zip: '压缩包',
+  other: '其他',
+}
+
+function importSizeText(bytes = 0): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+
+function importTimeText(ms = 0): string {
+  if (ms <= 0) return '—'
+  return new Date(ms).toLocaleString('zh-CN', { hour12: false })
+}
+
+function syncImportChecks(): void {
+  importCandidates.forEach((c, i) => {
+    const check = rowChecks[i]
+    if (check !== undefined) check.checked = c.checked
+  })
+  const groups = new Map<string, ImportCandidate<File>[]>()
+  for (const c of importCandidates) {
+    const list = groups.get(c.group) ?? []
+    list.push(c)
+    groups.set(c.group, list)
+  }
+  for (const [group, list] of groups) {
+    const check = groupChecks.get(group)
+    if (check === undefined) continue
+    const n = list.filter((c) => c.checked).length
+    check.checked = n === list.length
+    check.indeterminate = n > 0 && n < list.length
+  }
+}
+
+function updateImportCount(): void {
+  const n = importCandidates.filter((c) => c.checked).length
+  el.fileImportCount.textContent = `已选 ${n} / ${importCandidates.length}`
+  el.fileImportConfirm.textContent = n === 0 ? '导入' : `导入 ${n} 个`
+  el.fileImportConfirm.disabled = n === 0
+  syncImportChecks()
+}
+
+function closeImportModal(): void {
+  el.fileImport.classList.add('hidden')
+  if (state.blocks.length === 0) el.drop.classList.remove('off')
+}
+
+function openImportModal(files: File[]): void {
+  importCandidates = buildImportCandidates(files, state.fileName)
+  el.fileImportList.innerHTML = ''
+  groupChecks = new Map()
+  rowChecks = []
+
+  const groups = new Map<string, ImportCandidate<File>[]>()
+  for (const candidate of importCandidates) {
+    const list = groups.get(candidate.group) ?? []
+    list.push(candidate)
+    groups.set(candidate.group, list)
+  }
+
+  for (const [group, list] of groups) {
+    const section = document.createElement('section')
+    section.className = 'import-group'
+
+    const head = document.createElement('label')
+    head.className = 'import-group-head'
+    const headCheck = document.createElement('input')
+    headCheck.type = 'checkbox'
+    headCheck.checked = list.every((c) => c.checked)
+    headCheck.addEventListener('change', () => {
+      for (const c of list) c.checked = headCheck.checked
+      updateImportCount()
+    })
+    groupChecks.set(group, headCheck)
+    const title = document.createElement('span')
+    title.className = 'import-group-name'
+    title.textContent = group
+    title.title = group
+    const meta = document.createElement('span')
+    meta.className = 'import-group-meta'
+    meta.textContent = `${list.length} 个文件 · ${importTimeText(list[0]?.groupTime ?? 0)}`
+    head.append(headCheck, title, meta)
+    section.appendChild(head)
+
+    for (const candidate of list) {
+      const row = document.createElement('div')
+      row.className = 'import-row'
+      const cell = document.createElement('div')
+      cell.className = 'import-cell'
+
+      const check = document.createElement('input')
+      check.type = 'checkbox'
+      check.checked = candidate.checked
+      rowChecks.push(check)
+      check.addEventListener('change', () => {
+        candidate.checked = check.checked
+        updateImportCount()
+      })
+
+      const name = document.createElement('span')
+      name.className = 'import-name'
+      name.textContent = candidate.name
+      name.title = candidate.note === '' ? candidate.name : `${candidate.name} · ${candidate.note}`
+      if (candidate.note !== '') {
+        const note = document.createElement('span')
+        note.className = 'import-note'
+        note.textContent = candidate.note
+        name.appendChild(note)
+      }
+
+      const role = document.createElement('span')
+      role.className = 'import-role'
+      role.textContent = ROLE_LABEL[candidate.role]
+      const time = document.createElement('span')
+      time.className = 'import-time'
+      time.textContent = importTimeText(candidate.file.lastModified)
+      const size = document.createElement('span')
+      size.className = 'import-size'
+      size.textContent = importSizeText(candidate.file.size)
+
+      cell.append(check, name, role, time, size)
+      row.appendChild(cell)
+      section.appendChild(row)
+    }
+    el.fileImportList.appendChild(section)
+  }
+  updateImportCount()
+  el.drop.classList.add('off')
+  el.fileImport.classList.remove('hidden')
+}
+
+async function confirmImport(): Promise<void> {
+  const picked = importCandidates.filter((c) => c.checked)
+  if (picked.length === 0) return
+  closeImportModal()
+
+  const zip = picked.find((c) => c.role === 'zip')
+  if (zip !== undefined) {
+    const inside = await readZip(zip.file)
+    if (inside === null) {
+      el.offNote.textContent = 'zip 里没有 gcode'
+      return
+    }
+    await loadText(inside.name, inside.text, inside.meta, inside.original, inside.traceText)
+    return
+  }
+
+  const product = picked.find((c) => c.role === 'product')
+  if (product !== undefined) {
+    const metaFile =
+      picked.find((c) => c.role === 'meta' && pairsWith(product.name, c.name)) ??
+      picked.find((c) => c.role === 'meta')
+    const originalFile =
+      picked.find((c) => c.role === 'original' && pairsWithOriginal(product.name, c.name)) ??
+      picked.find((c) => c.role === 'original')
+    const traceFile =
+      picked.find((c) => c.role === 'trace' && pairsWithTrace(product.name, c.name)) ??
+      picked.find((c) => c.role === 'trace')
+
+    let meta: unknown
+    if (metaFile !== undefined) {
+      meta = await readMeta(metaFile.file)
+      pendingMeta = null
+    } else if (pendingMeta !== null && pairsWith(product.name, pendingMeta.name)) {
+      meta = pendingMeta.data
+      pendingMeta = null
+    }
+    const original =
+      originalFile === undefined ? undefined : { name: originalFile.name, text: await originalFile.file.text() }
+    const traceText = traceFile === undefined ? undefined : await traceFile.file.text()
+    if (traceFile !== undefined) pendingTrace = null
+    await loadText(product.name, await product.file.text(), meta, original, traceText)
+    return
+  }
+
+  /* 没有产物：逐项补到当前打开的那一份，或暂存等同名产物 */
+  for (const c of picked) {
+    if (c.role === 'trace') {
+      const text = await c.file.text()
+      if (state.textLines.length > 0) attachTrace(c.name, text)
+      else {
+        pendingTrace = { name: c.name, text }
+        el.flowStatus.textContent = `已收 trace · 再打开同名产物（${c.name}）`
+      }
+    } else if (c.role === 'original') {
+      const text = await c.file.text()
+      if (state.textLines.length > 0 && pairsWithOriginal(state.fileName, c.name)) {
+        attachOriginal({ name: c.name, text })
+      } else {
+        pendingOriginal = { name: c.name, text }
+        el.file.textContent = `${c.name} · 等同名产物`
+      }
+    } else if (c.role === 'meta' || /\.json$/i.test(c.name)) {
+      const meta = await readMeta(c.file)
+      if (state.textLines.length > 0 && pairsWith(state.fileName, c.name)) applyMeta(c.name, meta)
+      else {
+        pendingMeta = { name: c.name, data: meta }
+        el.offNote.textContent = '已收 meta · 再拖同名 gcode'
+      }
+    }
+  }
+}
+
+el.fileImportConfirm.addEventListener('click', () => { void confirmImport() })
+el.fileImportCancel.addEventListener('click', closeImportModal)
+el.fileImportClose.addEventListener('click', closeImportModal)
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !el.fileImport.classList.contains('hidden')) closeImportModal()
+})
 
 /* ---- 层滑块 ---- */
 
@@ -1451,8 +1800,6 @@ function layerCacheOf(block: LabBlock): {
     groups = parsed.groups
   } else if (state.groupRule === 'surface' && surfaces.length > 0) {
     groups = groupSegmentsBySurface(segs, surfaces)
-  } else if (state.groupRule === 'kernel') {
-    groups = groupSegments(segs, { gapMm: state.groupGap })
   } else {
     groups = groupSegmentsGlobal(segs, { gapMm: state.groupGap })
   }
@@ -1509,6 +1856,154 @@ function refreshLayerView(refit = false): void {
   if (state.layerPickGroup !== null) viewLayer.selectGroup(state.layerPickGroup)
   else viewLayer.select(state.layerPick)
   renderGroups()
+}
+
+/** 流程回放：阶段列表 + 行级 hunk，点一步就停在这一步 */
+function stopFlowPlayback(): void {
+  if (state.flowTimer !== null) {
+    window.clearInterval(state.flowTimer)
+    state.flowTimer = null
+  }
+  el.flowPlay.setAttribute('aria-pressed', 'false')
+  el.flowPlay.textContent = '播放'
+}
+
+function renderFlowOverview(record: TraceRecord, trace: TraceDocument): void {
+  const before = record.beforeLines
+  const after = record.afterLines
+  const kept = Math.min(before, after)
+  const removed = Math.max(0, before - after)
+  const added = Math.max(0, after - before)
+  const max = Math.max(trace.header.inputLines, before, after, 1)
+  const widthOf = (n: number) => `${((n / max) * 100).toFixed(2)}%`
+
+  el.flowOverview.innerHTML = ''
+  const title = document.createElement('div')
+  title.className = 'flow-overview-title'
+  title.textContent = `行段：1–${before} → 1–${after} · ${record.name}`
+  el.flowOverview.appendChild(title)
+
+  const track = document.createElement('div')
+  track.className = 'flow-overview-track'
+  for (const [cls, n] of [['kept', kept], ['removed', removed], ['added', added]] as const) {
+    if (n <= 0) continue
+    const part = document.createElement('i')
+    part.className = cls
+    part.style.width = widthOf(n)
+    track.appendChild(part)
+  }
+  el.flowOverview.appendChild(track)
+
+  const layerIds = [...new Set(record.layers.map((l) => l.layerIndex))]
+    .filter((n) => n >= 0)
+    .sort((a, b) => a - b)
+  const note = document.createElement('div')
+  note.className = 'flow-overview-note'
+  note.textContent = `保留 ${kept} 行 · 删除 ${removed} 行 · 新增 ${added} 行 · ${
+    layerIds.length === 0 ? '这一阶段未记层号' : `层：${layerIds.map((n) => `第 ${n + 1} 层`).join(' · ')}`
+  }`
+  el.flowOverview.appendChild(note)
+}
+
+function renderFlow(): void {
+  el.flowStages.innerHTML = ''
+  el.flowHunks.innerHTML = ''
+  el.flowOverview.innerHTML = ''
+  const trace = state.trace
+  if (trace === null || trace.records.length === 0) {
+    el.flowStatus.textContent = trace === null ? '没有 process trace' : 'trace 里没有阶段记录'
+    const empty = document.createElement('div')
+    empty.className = 'flow-empty'
+    empty.textContent =
+      trace === null
+        ? '拖入同名 *_trace.jsonl，或打开新内核跑出来的产物（归档里已有第四件套）。'
+        : trace.issues.join('；')
+    el.flowHunks.appendChild(empty)
+    flowView.setHunk(null)
+    return
+  }
+
+  if (state.flowStage >= trace.records.length) state.flowStage = trace.records.length - 1
+  const layers = [...new Set(trace.records.flatMap((r) => r.layers.map((l) => l.layerIndex)))]
+    .filter((n) => n >= 0)
+    .sort((a, b) => a - b)
+  const oldMax = el.flowLayer.max
+  const oldVal = el.flowLayer.value
+  el.flowLayer.min = '-1'
+  el.flowLayer.max = String(Math.max(-1, layers.length - 1))
+  if (oldMax !== el.flowLayer.max) el.flowLayer.value = '-1'
+  else el.flowLayer.value = oldVal
+  state.flowLayer = Math.min(Number(el.flowLayer.value), layers.length - 1)
+  if (state.flowLayer < 0) state.flowLayer = -1
+  updateFlowLayerLabel(layers)
+
+  const selectedLayer = state.flowLayer >= 0 ? layers[state.flowLayer] : undefined
+  trace.records.forEach((record, i) => {
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = 'flow-stage' + (i === state.flowStage ? ' on' : '')
+    const num = document.createElement('span')
+    num.className = 'flow-stage-num'
+    num.textContent = String(i + 1)
+    const name = document.createElement('span')
+    name.className = 'flow-stage-name'
+    name.textContent = record.name
+    const lines = document.createElement('span')
+    lines.className = 'flow-stage-lines'
+    lines.textContent = `1–${record.beforeLines} → 1–${record.afterLines}`
+    btn.append(num, name, lines)
+    btn.title = `${record.id} · 行 1–${record.beforeLines} → 1–${record.afterLines}`
+    btn.addEventListener('click', () => {
+      stopFlowPlayback()
+      state.flowStage = i
+      renderFlow()
+    })
+    el.flowStages.appendChild(btn)
+  })
+
+  const record = trace.records[state.flowStage]
+  if (record === undefined) return
+  renderFlowOverview(record, trace)
+  const hunks = selectedLayer === undefined
+    ? record.hunks
+    : record.hunks.filter((h) => record.layers.some((l) => l.layerIndex === selectedLayer && l.afterStart <= h.afterStart && l.afterEnd >= h.afterEnd))
+  el.flowStatus.textContent = `第 ${state.flowStage + 1}/${trace.records.length} 步 · ${record.name} · ${hunks.length} 处变更`
+  if (hunks.length === 0) {
+    const meta = document.createElement('div')
+    meta.className = 'flow-hunk'
+    const pairs = Object.entries(record.meta)
+    const counts = pairs.length === 0 ? '' : ` · ${pairs.map(([k, v]) => `${k}: ${String(v)}`).join(' · ')}`
+    meta.textContent = `行 1–${record.beforeLines} → 1–${record.afterLines} · 这一阶段只记了计数${counts}`
+    el.flowHunks.appendChild(meta)
+  }
+  for (const hunk of hunks) {
+    const box = document.createElement('div')
+    box.className = 'flow-hunk'
+    const head = document.createElement('div')
+    head.className = 'flow-hunk-head'
+    head.textContent = `行 ${hunk.beforeStart}–${hunk.beforeEnd} → 行 ${hunk.afterStart}–${hunk.afterEnd}${hunk.truncated ? ' · 截断' : ''}`
+    box.appendChild(head)
+    for (const line of hunk.before) {
+      const node = document.createElement('div')
+      node.className = 'flow-line before'
+      node.textContent = `- ${line}`
+      box.appendChild(node)
+    }
+    for (const line of hunk.after) {
+      const node = document.createElement('div')
+      node.className = 'flow-line after'
+      node.textContent = `+ ${line}`
+      box.appendChild(node)
+    }
+    box.addEventListener('click', () => flowView.setHunk(hunk))
+    el.flowHunks.appendChild(box)
+  }
+  flowView.setHunk(hunks[0] ?? null)
+}
+
+function updateFlowLayerLabel(layers: number[]): void {
+  const idx = state.flowLayer
+  el.flowLayerVal.textContent = idx >= 0 ? `第 ${layers[idx] ?? idx} 层` : '全部'
 }
 
 /** 右栏：当前层的组清单（组 → 块），点组或点块都会在画布上选中 */
@@ -1772,14 +2267,8 @@ el.lmode.addEventListener('click', (e) => {
 el.lrule.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-rule]')
   if (btn === null) return
-  const rule =
-    btn.dataset.rule === 'kernel'
-      ? 'kernel'
-      : btn.dataset.rule === 'global'
-        ? 'global'
-        : btn.dataset.rule === 'surface'
-          ? 'surface'
-          : 'annotation'
+  const rule = btn.dataset.rule
+  if (rule !== 'annotation' && rule !== 'surface' && rule !== 'global') return
   if (rule === state.groupRule) return
   state.groupRule = rule
   el.lrule.querySelectorAll('button').forEach((b) => {
@@ -1954,64 +2443,19 @@ window.addEventListener('drop', async (e) => {
   const files = [...(e.dataTransfer?.files ?? [])]
   if (files.length === 0) return
 
-  /* zip：gcode + meta + 原件打在一个包里 */
-  const zip = files.find((f) => /\.zip$/i.test(f.name))
-  if (zip) {
-    const inside = await readZip(zip)
+  /* 单个 zip 保持原样直接开；多份一律先弹列表，不再悄悄只吃第一份 */
+  const first = files[0]
+  if (files.length === 1 && first !== undefined && /\.zip$/i.test(first.name)) {
+    const inside = await readZip(first)
     if (inside === null) {
       el.offNote.textContent = 'zip 里没有 gcode'
       return
     }
-    await loadText(inside.name, inside.text, inside.meta, inside.original)
+    await loadText(inside.name, inside.text, inside.meta, inside.original, inside.traceText)
     return
   }
 
-  /* 产物必须排除 `_original.gcode`：两者都以 .gcode 结尾，抓错就整份看错 */
-  const gcode = files.find((f) => /\.gcode$/i.test(f.name) && !isOriginalName(f.name))
-  const originalFile =
-    gcode === undefined
-      ? files.find((f) => isOriginalName(f.name))
-      : files.find((f) => pairsWithOriginal(gcode.name, f.name))
-  const metaFile = files.find((f) => /_meta\.json$/i.test(f.name))
-
-  /* 产物（三份一起拖、或只带 meta）：按同名配对，别把别的记录的文件拿过来 */
-  if (gcode) {
-    let meta: unknown
-    if (metaFile !== undefined && pairsWith(gcode.name, metaFile.name)) {
-      meta = await readMeta(metaFile)
-      pendingMeta = null
-    } else if (pendingMeta !== null && pairsWith(gcode.name, pendingMeta.name)) {
-      meta = pendingMeta.data
-      pendingMeta = null
-    }
-    const original =
-      originalFile === undefined ? undefined : { name: originalFile.name, text: await originalFile.text() }
-    await loadText(gcode.name, await gcode.text(), meta, original)
-    return
-  }
-
-  /* 先拖原件：产物已经开着就立刻补对比，否则等下一份同名产物 */
-  if (originalFile) {
-    const text = await originalFile.text()
-    if (state.fileName !== '' && pairsWithOriginal(state.fileName, originalFile.name)) {
-      attachOriginal({ name: originalFile.name, text })
-      return
-    }
-    pendingOriginal = { name: originalFile.name, text }
-    el.file.textContent = `${originalFile.name} · 等同名产物`
-    return
-  }
-
-  /* 先拖 meta：如果 gcode 已经开着就立刻补上，否则等下一份 gcode */
-  if (metaFile) {
-    const meta = await readMeta(metaFile)
-    if (state.fileName !== '' && pairsWith(state.fileName, metaFile.name)) {
-      applyMeta(metaFile.name, meta)
-      return
-    }
-    pendingMeta = { name: metaFile.name, data: meta }
-    el.offNote.textContent = '已收 meta · 再拖同名 gcode'
-  }
+  openImportModal(files)
 })
 
 /* 拖进来之后遮罩要能再藏回去 */
@@ -2029,6 +2473,19 @@ async function fetchMeta(path: string): Promise<unknown> {
     const r = await fetch(path)
     if (!r.ok) return undefined
     return (await r.json()) as unknown
+  } catch {
+    return undefined
+  }
+}
+
+/** 同目录下的过程 trace；没有就当没读到（404 不算错） */
+async function fetchTrace(path: string): Promise<string | undefined> {
+  const name = traceNameOf(path.split('/').pop() ?? path)
+  const url = path.replace(/[^/]*$/, name)
+  try {
+    const r = await fetch(url)
+    if (!r.ok) return undefined
+    return await r.text()
   } catch {
     return undefined
   }
@@ -2052,7 +2509,8 @@ if (preset) {
     .then(async (text) => {
       const meta = await fetchMeta(metaPathOf(preset))
       const original = await fetchOriginal(originalPathOf(preset))
-      await loadText(preset.split('/').pop() ?? preset, text, meta, original)
+      const traceText = await fetchTrace(preset)
+      await loadText(preset.split('/').pop() ?? preset, text, meta, original, traceText)
     })
     .catch((err: unknown) => {
       el.file.textContent = `读不到 ${preset}：${String(err)}`

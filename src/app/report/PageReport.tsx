@@ -125,7 +125,6 @@ import type {
 import { POSTPROCESS_FINISHED, POSTPROCESS_PRINT_TIME } from '../postprocess/events'
 import NoteBar from '../shared/NoteBar'
 import type { Note } from '../shared/note'
-import Skeleton from '../shared/Skeleton'
 import { Btn } from '../ui/Controls'
 import WriteBackPresetModal from './WriteBackPresetModal'
 import SnapshotParamsModal from './SnapshotParamsModal'
@@ -170,10 +169,20 @@ const NARROW_W = 880
 const PRINT_TIME_POLL_MS = 800
 const PRINT_TIME_POLL_MAX_MS = 30_000
 
-/** 「正在重读…」那条提示的键；读完（成或败）按**这一条**收掉，不误伤别的提示 */
-const READING_NOTE: StringKey = 'report.note.reading'
-/** 同一个常量对象：存进提示条、事后按身份比对（存键的话不能拿字符串比） */
-const READING_MSG = msg(READING_NOTE)
+/*
+ * 换一条记录时内容怎么走（2026-12-06 第二版，作者：「要淡淡的消失、淡淡的出现」）。
+ *
+ * 旧内容先淡出，**落到底之后**新的才挂上来再淡入 —— 两段都播，不在中间硬换。
+ * `DETAIL_OUT_MS` 与 CSS `.detailBody[data-stale]` 那条动画的时长是同一个数；
+ * 改一处必须同时改另一处（那边有注释指回来）。
+ */
+const DETAIL_OUT_MS = 120
+
+/**
+ * 刷新的过场：整块内容先淡出 `DETAIL_OUT_MS`，再淡入 `REFRESH_IN_MS`。
+ * 与 CSS `.content[data-refresh]` 那两条动画的时长一一对应。
+ */
+const REFRESH_IN_MS = 220
 
 const TAB_ALL = 'all'
 
@@ -1625,34 +1634,6 @@ function SnapshotSection({ snap, onOpen }: { snap: ReportSnapshot; onOpen: () =>
 }
 
 /**
- * **读详情那一瞬的骨架**（2026-12-06，作者：「正在读取换一种骨架」）。
- *
- * 不写"正在读取"这句话，按详情页的骨架摆几条呼吸条：标题 / 时间 / 几行键值。
- * 条子的呼吸动画与首页、校准页是同一份（`shared/Skeleton`），快慢永远一致。
- */
-function DetailSkeleton() {
-  const tr = useT()
-  return (
-    <div className={s.skDetail} role="status" aria-label={tr('common.loading')}>
-      <div className={s.skTitle}>
-        <Skeleton width="38%" />
-      </div>
-      <div className={s.skMeta}>
-        <Skeleton width="24%" />
-      </div>
-      <div className={s.skRows}>
-        {['62%', '78%', '54%', '70%', '45%'].map((w) => (
-          <div className={s.skRow} key={w}>
-            <Skeleton width="84px" />
-            <Skeleton width={w} />
-          </div>
-        ))}
-      </div>
-    </div>
-  )
-}
-
-/**
  * **擦料塔俯视图**：同一块 `CollisionMap`，与「塔位变化」那两幅同一块板
  * （真板轮廓 + 网格）、同一个塔长相、同一个放大层（点图看大、Esc 收起）。
  *
@@ -1876,6 +1857,23 @@ export default function PageReport({
       })
     }
   }, [devNote.on, tr])
+  /*
+   * 刷新的过场（2026-12-06 第三版）：让**整块内容自己淡出、淡入一遍**，
+   * 看起来像真的重读过一遍（作者：「做一个虚假的动画，让这个页面真的看起来是刷新过一遍」）。
+   *
+   * 数据在同一时刻真重读（列表 + 右栏详情）；`data-refresh` 只负责把"换过一遍"演出来。
+   * `'in'` 之后不回 `'idle'` —— 动画停在最后一帧（opacity 1），下一次从 `'out'` 重新开始。
+   * 过场进行中再点刷新直接忽略：从头再来会把已经淡到一半的内容**弹回全亮**，反而闪。
+   */
+  const [refreshFx, setRefreshFx] = useState<'idle' | 'out' | 'in'>('idle')
+  const refreshFxTimer = useRef<number | null>(null)
+  const refreshFxBusyUntil = useRef(0)
+  useEffect(
+    () => () => {
+      if (refreshFxTimer.current !== null) window.clearTimeout(refreshFxTimer.current)
+    },
+    [],
+  )
   const [selId, setSelId] = useState<string | null>(null)
   const [detail, setDetail] = useState<ReportDetail | null>(null)
   const [detailErr, setDetailErr] = useState<string | null>(null)
@@ -1967,9 +1965,12 @@ export default function PageReport({
      * 原来第一句是 `setRows(null)`：刷新 / 换语言 / 后处理跑完每一趟，整块双栏都会
      * 先塌成一句「正在读取…」，数据回来再重新铺一遍 —— 列表、选中的行、滚动位置
      * 全跟着闪一下（作者 2026-10-31：「打开的时候左侧的抽屉列表是空白的，像闪烁」）。
-     * 「正在读」这件事已经由 `READING_MSG` 那条提示说了，列表本身不该退场：
      * 旧数据比一句 loading 有用，读到再原地换。
-     * 首次进来 `rows` 本来就是 `null`，所以这一句删掉不影响 loading 态。
+     *
+     * ★ 刷新也**不再挂提示条**（2026-12-06）：读的是本机盘，一两帧就回来；多出一条
+     *   横幅会把下面整块内容顶下去（作者：「这会改变我内容的高度的像素」）。
+     *   刷新有没有发生，由 `.content` 那次淡出淡入（`refreshFx`）回答。
+     *   首次进来 `rows` 本来就是 `null`，所以这一句删掉不影响 loading 态。
      */
     api.getReportList().then(
       (list) => {
@@ -1981,17 +1982,10 @@ export default function PageReport({
           /* 默认选中最新那条：进页面就有内容看，不用先点一下 */
           setSelId((cur) => cur ?? list[0]?.id ?? null)
         }
-        /*
-         * 读到了就收掉那条「正在重读…」——不收回就是挂着的谎：
-         * 页面早就不在读了，提示还赖在那儿，用户只会当它坏了（提示条本来
-         * 就"手动关、不自动消失"，那**读完了**这件事就必须由代码自己说）。
-         */
-        setNote((cur) => (cur?.text === READING_MSG ? null : cur))
       },
       (e: unknown) => {
         setRows([])
         setErr(errorText(e))
-        setNote((cur) => (cur?.text === READING_MSG ? null : cur))
       },
     )
   }, [])
@@ -1999,6 +1993,22 @@ export default function PageReport({
   useEffect(() => {
     read()
   }, [read])
+
+  /**
+   * 刷新：**真重读 + 演一遍淡出淡入**（2026-12-06 第三版）。
+   *
+   * 数据重读与过场同时开始；列表 / 详情的值在一两帧内就换好，过场只负责让人看见
+   * "刷过一遍"。过场进行中再点直接忽略 —— 从头再演会把淡到一半的内容弹回全亮。
+   */
+  const runRefresh = useCallback(() => {
+    if (Date.now() < refreshFxBusyUntil.current) return
+    refreshFxBusyUntil.current = Date.now() + DETAIL_OUT_MS + REFRESH_IN_MS
+    setRefreshFx('out')
+    if (refreshFxTimer.current !== null) window.clearTimeout(refreshFxTimer.current)
+    refreshFxTimer.current = window.setTimeout(() => setRefreshFx('in'), DETAIL_OUT_MS)
+    read()
+    reloadDetail()
+  }, [read, reloadDetail])
 
   /*
    * 后处理一跑完就**自己重读一遍**（作者 2026-10-11：「这个报告需要自己更新一下」）。
@@ -2080,28 +2090,60 @@ export default function PageReport({
       return
     }
     /*
-     * 换一条才清空右栏（先摆"正在读这一条的详情…"）；同一条的补读（打印时间刚补上 /
-     * 按了刷新）**静默换值** —— 清一下再长回来，看着就是整页闪了一下。
+     * 换一条 = **旧内容先淡出，新的才挂上来淡入**（2026-12-06 第二版）。
+     *
+     * 第一版只做了"新的淡入"：旧的在同一帧被摘掉、新层从 0 开始，作者看到的仍是
+     * 「闪一下」—— 他说「不是那种非常淡淡的消失、淡淡的出现」。所以现在分两拍：
+     *
+     *   ① 点下去的那一帧，旧内容（此刻 `detail` 还是上一条）带 `data-stale`
+     *      开始淡出（`DETAIL_OUT_MS`，CSS 里那条）；
+     *   ② 新的等它走完再 `setDetail`，挂上来时播淡入。
+     *
+     * 只有**读失败**才即时清空（旧内容已经不是"这一条"的了，没什么可淡的）。
+     * 同一条的补读（打印时间刚补上 / 按了刷新）不换键、也不等 —— 静默换值。
      */
-    const first = detailFor.current !== selId
+    const prevId = detailFor.current
+    const first = prevId !== selId
     if (first) {
       detailFor.current = selId
-      setDetail(null)
       setDetailErr(null)
     }
+    /* 首读没有旧内容，不用等；`outStart` 是旧内容开始淡出的时刻（本 effect 紧随那次渲染） */
+    const outStart = Date.now()
+    const holdMs = first && prevId !== null ? DETAIL_OUT_MS : 0
     let alive = true
+    let timer: number | null = null
+    /** 到点再落地：早换、晚换都不行，必须等旧的走完 */
+    const settle = (apply: () => void) => {
+      const left = outStart + holdMs - Date.now()
+      if (left <= 0) {
+        apply()
+        return
+      }
+      timer = window.setTimeout(() => {
+        if (alive) apply()
+      }, left)
+    }
     api.getReportDetail(selId).then(
       (got) => {
-        if (alive) setDetail(got)
+        if (!alive) return
+        settle(() => setDetail(got))
       },
       (e: unknown) => {
         if (!alive) return
         /* 补读失败时已经摆着的那份不动（旧值比一句红字有用）；换记录后读不到才报 */
-        if (first) setDetailErr(errorText(e))
+        if (first) {
+          detailFor.current = null
+          settle(() => {
+            setDetail(null)
+            setDetailErr(errorText(e))
+          })
+        }
       },
     )
     return () => {
       alive = false
+      if (timer !== null) window.clearTimeout(timer)
     }
   }, [selId, detailNonce, locale])
 
@@ -2289,6 +2331,11 @@ export default function PageReport({
   const sel = (rows ?? []).find((r) => r.id === selId) ?? null
   /** 右栏这一条标了星没有 —— 页头那颗开关与左栏行首那颗读同一份表 */
   const selStarred = selId !== null && starred.has(selId)
+  /*
+   * 右栏摆着的还是上一条（新的在路上）—— 这一帧起它按"旧内容"淡出
+   * （CSS `.detailBody[data-stale]`）。新的到了会换键重挂、播淡入。
+   */
+  const bodyStale = detail !== null && detail.summary.id !== selId
 
   /*
    * 左栏 = **一个面板**（2026-10-27 作者第三次改口径：「不要有两个的感觉，就感觉是
@@ -2424,7 +2471,22 @@ export default function PageReport({
                     {(byDay.get(day) ?? []).map((row) => {
                       const on = starred.has(row.id)
                       return (
-                        <li key={row.id} className={s.sideItem} data-on={row.id === selId}>
+                        <li
+                          key={row.id}
+                          className={s.sideItem}
+                          data-on={row.id === selId}
+                          /*
+                           * 整行都能点（2026-12-06）：行高由内衬撑出来，两颗按钮只占
+                           * 里面一块，上下 / 右侧那圈空白原来点了没反应（作者：
+                           * 「整一个列表那一行都能点到」）。落在这圈空白上算选中；
+                           * 落在按钮上的一律交给按钮自己（星标 / 选行各走各的）。
+                           */
+                          onClick={(e) => {
+                            const el = e.target as HTMLElement
+                            if (el.closest('button') !== null) return
+                            pick(row)
+                          }}
+                        >
                           {/*
                             左边那枚 = **标星**（作者 2026-11-18）：平时是文件图标，
                             鼠标落到这一行 / 键盘停上来时换成空心星，点一下标上；
@@ -2580,15 +2642,7 @@ export default function PageReport({
           >
             {tr('report.action.replay')}
           </Btn>
-          <Btn
-            size="sm"
-            onClick={() => {
-              read()
-              /* 列表重读之外，右栏那条也重读 —— 打印时间可能刚从 `computing` 变成 `ready` */
-              reloadDetail()
-              setNote({ text: READING_MSG, bad: false })
-            }}
-          >
+          <Btn size="sm" onClick={runRefresh}>
             {tr('report.action.refresh')}
           </Btn>
         </div>
@@ -2598,7 +2652,7 @@ export default function PageReport({
         <NoteBar note={note} onClose={() => setNote(null)} />
       </div>
 
-      <div className={s.content}>
+      <div className={s.content} data-refresh={refreshFx === 'idle' ? undefined : refreshFx}>
         {err !== null ? (
           <p className={s.err} role="alert">
             {tr('report.err.list', { err })}
@@ -2656,7 +2710,16 @@ export default function PageReport({
                   </div>
 
                   {detail !== null && (
-                    <>
+                    /*
+                     * 正文（页签 + 面板）按记录 id 换键。换一条的完整过程：
+                     * 旧层先带 `data-stale` 淡出（这一帧就是），新的等它走完才挂上来
+                     * 淡入 —— 两段都在 `.detailBody` 那两条动画里，不摆骨架、不摆空态。
+                     */
+                    <div
+                      className={s.detailBody}
+                      key={detail.summary.id}
+                      data-stale={bodyStale || undefined}
+                    >
                       <div className={s.tabs} role="tablist">
                         <button
                           type="button"
@@ -2916,7 +2979,7 @@ export default function PageReport({
                           </div>
                         ))}
                       </div>
-                    </>
+                    </div>
                   )}
 
                   {detailErr !== null && (
@@ -2924,7 +2987,6 @@ export default function PageReport({
                       {tr('report.detail.err', { err: detailErr })}
                     </p>
                   )}
-                  {detail === null && detailErr === null && <DetailSkeleton />}
                 </>
               )}
             </section>

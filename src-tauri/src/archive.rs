@@ -38,7 +38,7 @@ use time::OffsetDateTime;
 
 use crate::error::AppError;
 
-/// 一次归档的三件套落点。
+/// 一次归档的四件套落点（原件 / 产物 / 执行记录 / 过程 trace）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArchivePaths {
     /// 处理前的原文件副本（[`begin`] 写）。
@@ -47,6 +47,8 @@ pub struct ArchivePaths {
     pub output: PathBuf,
     /// 执行记录（[`write_meta`] 写）。
     pub meta: PathBuf,
+    /// 过程 trace（[`archive_trace`] 写）。
+    pub trace: PathBuf,
 }
 
 /// 归档根：`<用户根>/gcode_history`。`None` = 这台机器上没有数据根
@@ -106,6 +108,8 @@ pub const ORIGINAL_SUFFIX: &str = "_original.gcode";
 pub const OUTPUT_SUFFIX: &str = ".gcode";
 /// 见 [`ORIGINAL_SUFFIX`]。
 pub const META_SUFFIX: &str = "_meta.json";
+/// 见 [`META_SUFFIX`]。
+pub const TRACE_SUFFIX: &str = "_trace.jsonl";
 
 /// 三件套里任意一个文件名 → 这条记录的公共前缀（基名）。不是三件套的名字 ⇒ `None`。
 ///
@@ -116,6 +120,9 @@ pub fn record_base(file_name: &str) -> Option<&str> {
         return Some(base);
     }
     if let Some(base) = file_name.strip_suffix(META_SUFFIX) {
+        return Some(base);
+    }
+    if let Some(base) = file_name.strip_suffix(TRACE_SUFFIX) {
         return Some(base);
     }
     file_name.strip_suffix(OUTPUT_SUFFIX)
@@ -136,6 +143,7 @@ pub fn begin(
         original: with_suffix(&base, ORIGINAL_SUFFIX),
         output: with_suffix(&base, OUTPUT_SUFFIX),
         meta: with_suffix(&base, META_SUFFIX),
+        trace: with_suffix(&base, TRACE_SUFFIX),
     };
     if let Some(dir) = paths.original.parent() {
         std::fs::create_dir_all(dir).map_err(|e| {
@@ -160,6 +168,18 @@ pub fn archive_output(paths: &ArchivePaths, output: &Path) -> Result<(), AppErro
         AppError::io(messages::text(
             "ui.archive.002",
             &[("v1", &paths.output.display().to_string())],
+        ))
+        .with_detail(e.to_string())
+    })?;
+    Ok(())
+}
+
+/// 过程 trace 复制进归档。它只是诊断，缺失不算失败。
+pub fn archive_trace(paths: &ArchivePaths, trace: &Path) -> Result<(), AppError> {
+    std::fs::copy(trace, &paths.trace).map_err(|e| {
+        AppError::io(messages::text(
+            "ui.archive.002",
+            &[("v1", &paths.trace.display().to_string())],
         ))
         .with_detail(e.to_string())
     })?;
@@ -1588,6 +1608,10 @@ mod tests {
             Some("x_original_20261009_220851")
         );
         /* 不是三件套的东西（临时文件 / 用户塞进来的）不认 —— 清理一个都不碰 */
+        assert_eq!(
+            record_base("x_20261009_220851_trace.jsonl"),
+            Some("x_20261009_220851")
+        );
         assert_eq!(record_base("notes.txt"), None);
         assert_eq!(record_base("readme"), None);
         assert_eq!(record_base(""), None);

@@ -39,6 +39,7 @@ use crate::gcode::{
     MARKER_EDGE_NORMAL, MARKER_EDGE_RAISE, MARKER_ZJUMP_INTERNAL, MARKER_ZJUMP_START,
     extract_coord, format_float,
 };
+use crate::pipeline::trace;
 
 /// 格子的边长（mm）。涂胶线间距约一个喷嘴宽（0.4mm），这个粒度足够把并排的线连成一片。
 const CELL_MM: f64 = 0.25;
@@ -583,6 +584,21 @@ pub(crate) fn apply(
     if let Some(dir) = debug_dir {
         write_debug_dump(&dir, iface, &moves, &grid, lines, &out);
     }
+    let raise = out
+        .iter()
+        .filter(|l| l.as_str() == MARKER_EDGE_RAISE)
+        .count();
+    trace::event(
+        "edge",
+        "边缘带标记",
+        iface.len(),
+        out.len(),
+        trace::meta_pairs([
+            ("lines", serde_json::json!(lines)),
+            ("lift", serde_json::json!(lift)),
+            ("raiseMarks", serde_json::json!(raise)),
+        ]),
+    );
     out
 }
 
@@ -790,7 +806,10 @@ fn lerp(a: (f64, f64), b: (f64, f64), t: f64) -> (f64, f64) {
     (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)
 }
 
-/// 取 `iface` 里所有带坐标的 `G1`（跳过跳转标记与注释行）。
+/// 取 `iface` 里所有**带 E 的** `G1` 涂胶移动（跳过跳转标记、注释行和空走）。
+///
+/// 无 E 的空走只更新笔的当前点，不进边缘带：它不是涂胶路径，不能被切成小段、
+/// 插 `EDGE_RAISE/NORMAL` 或补出极小 E —— 那会让发射端在落笔高度附近飞过模型。
 fn collect_moves(iface: &[String]) -> Vec<Move> {
     let mut moves = Vec::new();
     let mut cur: Option<(f64, f64)> = None;
@@ -813,6 +832,11 @@ fn collect_moves(iface: &[String]) -> Vec<Move> {
             None => (x.unwrap_or(0.0), y.unwrap_or(0.0)),
         };
         let to = (x.unwrap_or(from.0), y.unwrap_or(from.1));
+        /* 空走：更新当前点，但不参与边缘带 */
+        if extract_e(trimmed).is_none() {
+            cur = Some(to);
+            continue;
+        }
         moves.push(Move {
             line: idx,
             from,
@@ -835,9 +859,9 @@ fn extract_e(line: &str) -> Option<f64> {
     num.parse().ok()
 }
 
-/// 生成一条涂胶移动。E 最低留一个非零值，让发射端认得出这是涂胶移动。
+/// 生成一条涂胶移动。`collect_moves` 已经只收带 E 的行，这里不再补极小 E ——
+/// 补 E 会把空走变成发射端眼里的涂胶行（2026-12-06 的 192660 现场）。
 fn g1_move(p: (f64, f64), e: f64) -> String {
-    let e = if e.abs() < 1e-6 { 1e-5 } else { e };
     format!("G1 X{} Y{} E{:.5}", format_float(p.0), format_float(p.1), e)
 }
 
@@ -1299,6 +1323,47 @@ mod tests {
         support.extend(hatch(7.0, 3.0, 10.0, 7.0));
         let grid = UnderGrid::build(&support, &support).expect("铺得出网格");
         assert_eq!(grid.grid.edge_distance((5.0, 5.0)), 0.0, "真空气孔不许填平");
+    }
+
+    /// 无 E 的空走不进边缘带，也不能被补成极小 E 的涂胶移动。
+    #[test]
+    fn no_e_travel_is_not_turned_into_glue() {
+        let input: Vec<String> = [
+            "G1 X0 Y0 E.01",
+            "G1 X10 Y0 E.01",
+            ";ZJUMP_START",
+            "G1 X101.409 Y40.034 Z10.2 F42000",
+            "G1 X107.652 Y28.464 Z10.2",
+            "M204 S6000",
+            "G1 X107.281 Y29.103 E.00373",
+            "G1 X106.589 Y28.684 E.00409",
+        ]
+        .iter()
+        .map(|l| l.to_string())
+        .collect();
+
+        let out = apply(&input, 2, 0.5, None);
+        assert!(
+            out.iter()
+                .any(|l| l.trim() == "G1 X101.409 Y40.034 Z10.2 F42000"),
+            "空走原行要保留：\n{}",
+            out.join("\n")
+        );
+        assert!(
+            out.iter().any(|l| l.trim() == "G1 X107.652 Y28.464 Z10.2"),
+            "连续空走第二段要保留：\n{}",
+            out.join("\n")
+        );
+        assert!(
+            !out.iter().any(|l| l.contains("X101.409 Y40.034 E")),
+            "无 E 空走不能被补成极小 E 涂胶：\n{}",
+            out.join("\n")
+        );
+        assert!(
+            !out.iter().any(|l| l.contains("X107.652 Y28.464 E")),
+            "无 E 空走不能被切成涂胶小段：\n{}",
+            out.join("\n")
+        );
     }
 
     /// 与外界连通的缺口不填：那才是真正的边。

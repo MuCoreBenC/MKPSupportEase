@@ -1110,7 +1110,6 @@ export const zhTW: Record<StringKey, string> = {
   'report.replay.needDetail': '記錄讀取後才能回放',
   'report.action.export': '匯出',
   'report.action.refresh': '刷新',
-  'report.note.reading': '正在重新讀取…',
   'report.note.devExport': '已匯出 3 份檔案到 {path}',
   'report.err.list': '讀不出來：{err}',
   'report.empty.loading': '正在讀取記錄…',

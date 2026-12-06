@@ -152,6 +152,7 @@ export default function TopTabs({
    * 字体就绪、active 加粗引起的 1px 重排）都由 ResizeObserver 重测。
    * `latest` 让 RO 与换页签两条路都调到最新一次渲染的测量函数，不用重订 RO。
    */
+  const barRef = useRef<HTMLElement | null>(null)
   const navRef = useRef<HTMLElement | null>(null)
   const tabEls = useRef(new Map<string, HTMLButtonElement>())
   const indicatorRef = useRef<HTMLSpanElement | null>(null)
@@ -192,19 +193,22 @@ export default function TopTabs({
    * 半像素以内不写（`changedEnough`），拖窗口时那些零点几像素的抖动就落不了地。
    */
   const syncIndicator = () => {
-    const nav = navRef.current
+    const bar = barRef.current
     const el = tabEls.current.get(active)
     const ind = indicatorRef.current
-    if (!nav || !el || !ind) return
+    if (!bar || !el || !ind) return
     const first = el.firstElementChild
     const last = el.lastElementChild
     if (!(first instanceof HTMLElement) || !(last instanceof HTMLElement)) return
 
-    /* 内容左右缘（图标 + 标签相邻）：不再读 `getComputedStyle` 反推内衬 */
-    const navLeft = nav.getBoundingClientRect().left
+    /* 内容左右缘（图标 + 标签相邻）：不再读 `getComputedStyle` 反推内衬。
+       基准取标题栏（`bar`）而不是页签条：左边那枚胶囊出现 / 收起会改页签条的左缘，
+       但页签按钮钉在右边没动 —— 用页签条当基准就会让下划线的 transform 白改一次，
+       170ms 过渡把它演成一段横向滑动。 */
+    const barLeft = bar.getBoundingClientRect().left
     const a = first.getBoundingClientRect()
     const b = last.getBoundingClientRect()
-    const box = indicatorBox(navLeft, a.left, b.right)
+    const box = indicatorBox(barLeft, a.left, b.right)
     const prev = lastBox.current
     if (
       prev !== null &&
@@ -236,32 +240,32 @@ export default function TopTabs({
   }, [])
 
   /*
-   * **拖窗口时下划线立刻跟住**：`resize` 期间给页签条挂 `data-resizing`，
+   * **拖窗口时下划线立刻跟住**：`resize` 期间给标题栏挂 `data-resizing`，
    * 关掉下划线自己的 170ms 过渡（见 CSS）。不关的话，每帧写进去的新位置都会
    * 被过渡重新追一遍 —— 拖的时候它总比上面的字慢半拍。
    * 160ms 防抖：松手后才恢复，接着换页签仍是原来那一下滑动。
    */
   useEffect(() => {
-    const nav = navRef.current
-    if (nav === null) return
+    const bar = barRef.current
+    if (bar === null) return
     let timer = 0
     let on = false
     const mark = () => {
       if (!on) {
         on = true
-        nav.dataset.resizing = 'true'
+        bar.dataset.resizing = 'true'
       }
       window.clearTimeout(timer)
       timer = window.setTimeout(() => {
         on = false
-        delete nav.dataset.resizing
+        delete bar.dataset.resizing
       }, 160)
     }
     window.addEventListener('resize', mark, { passive: true })
     return () => {
       window.removeEventListener('resize', mark)
       window.clearTimeout(timer)
-      delete nav.dataset.resizing
+      delete bar.dataset.resizing
     }
   }, [title])
 
@@ -399,17 +403,6 @@ export default function TopTabs({
           </button>
         )
       })}
-      {/*
-        下划线常驻，位置 / 宽度由 `syncIndicator` **直接写 DOM**（见那段注释）：
-        不挂在 React 状态上，拖窗口时不会因为它把整条标题栏重渲染一遍。
-        切档那一段加 `data-morph` 去掉自身过渡，让 RO 每帧量到的真值直接生效。
-      */}
-      <span
-        ref={indicatorRef}
-        aria-hidden="true"
-        className={s.indicator}
-        data-morph={morph ? 'true' : undefined}
-      />
     </nav>
   )
 
@@ -418,6 +411,7 @@ export default function TopTabs({
 
   return (
     <header
+      ref={barRef}
       className={s.bar}
       onMouseDown={drag.onMouseDown}
       onDoubleClick={drag.onDoubleClick}
@@ -474,6 +468,22 @@ export default function TopTabs({
       {postProcess && <PostProcessChip view={postProcess} />}
 
       {tabStrip}
+
+      {/*
+        下划线常驻，位置 / 宽度由 `syncIndicator` **直接写 DOM**（见那段注释）：
+        不挂在 React 状态上，拖窗口时不会因为它把整条标题栏重渲染一遍。
+        切档那一段加 `data-morph` 去掉自身过渡，让 RO 每帧量到的真值直接生效。
+        ★ 挂在标题栏而不是页签条上：左边胶囊出现 / 收起只改页签条左缘，页签按钮
+          钉在右边没动；挂在页签条里会让 transform 白改一次，被自己的过渡演成横滑。
+      */}
+      {!title && (
+        <span
+          ref={indicatorRef}
+          aria-hidden="true"
+          className={s.indicator}
+          data-morph={morph ? 'true' : undefined}
+        />
+      )}
 
       {/*
         下载指示器（2026-10-05 第五刀）：**在页签与窗口键之间**，任何页面都看得见。

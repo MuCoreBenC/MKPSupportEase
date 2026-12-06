@@ -11,6 +11,7 @@ use crate::gcode::{
     MARKER_MICRO_LIFT, MARKER_ZJUMP_INTERNAL, MARKER_ZJUMP_START, has_slicer_comment_prefix,
     is_glue_continuous_feature, match_slicer_comment,
 };
+use crate::pipeline::trace;
 
 /// `isTransferLine`（delete_wipe.go:8）。
 fn is_transfer_line(trimmed: &str) -> bool {
@@ -93,6 +94,7 @@ pub(crate) fn strip_skippable_blocks(lines: &[String]) -> Vec<String> {
 /// `DeleteWipe`（delete_wipe.go:38）。
 pub(crate) fn delete_wipe(iface: &[String]) -> Vec<String> {
     let iface = strip_skippable_blocks(iface);
+    let source_lines = iface.len();
 
     let mut result: Vec<String> = Vec::new();
     let mut wipe_active = false;
@@ -199,6 +201,19 @@ pub(crate) fn delete_wipe(iface: &[String]) -> Vec<String> {
         _ => iface.push(MARKER_ZJUMP_START.to_string()),
     }
 
+    trace::event(
+        "wipe",
+        "擦料段删除",
+        source_lines,
+        iface.len(),
+        trace::meta_pairs([
+            (
+                "removed",
+                serde_json::json!(source_lines.saturating_sub(iface.len())),
+            ),
+            ("mode", serde_json::json!("discrete")),
+        ]),
+    );
     iface
 }
 
@@ -206,6 +221,7 @@ pub(crate) fn delete_wipe(iface: &[String]) -> Vec<String> {
 /// 插入 MICRO_LIFT 标记的连续变体。
 pub(crate) fn delete_wipe_continuous(iface: &[String]) -> Vec<String> {
     let iface = strip_skippable_blocks(iface);
+    let source_lines = iface.len();
 
     let mut result: Vec<String> = Vec::new();
     let mut wipe_active = false;
@@ -316,6 +332,19 @@ pub(crate) fn delete_wipe_continuous(iface: &[String]) -> Vec<String> {
         _ => iface.push(MARKER_ZJUMP_START.to_string()),
     }
 
+    trace::event(
+        "wipe",
+        "擦料段删除（连续）",
+        source_lines,
+        iface.len(),
+        trace::meta_pairs([
+            (
+                "removed",
+                serde_json::json!(source_lines.saturating_sub(iface.len())),
+            ),
+            ("mode", serde_json::json!("continuous")),
+        ]),
+    );
     iface
 }
 
@@ -454,6 +483,7 @@ fn insert_feature_transition_jumps(lines: Vec<String>) -> Vec<String> {
 /// `insertMicroLiftMarkers`（delete_wipe_continuous.go:112）：M204 S10000 之后
 /// 若下一条加速度是 S6000（且中间无挤出移动），插入 MICRO_LIFT 标记。
 fn insert_micro_lift_markers(iface: Vec<String>) -> Vec<String> {
+    let source_lines = iface.len();
     let mut result: Vec<String> = Vec::new();
     for i in 0..iface.len() {
         let trimmed = iface[i].trim().to_string();
@@ -481,6 +511,16 @@ fn insert_micro_lift_markers(iface: Vec<String>) -> Vec<String> {
             }
         }
     }
+    trace::event(
+        "marks",
+        "微抬标记插入",
+        source_lines,
+        result.len(),
+        trace::meta_pairs([(
+            "inserted",
+            serde_json::json!(result.len().saturating_sub(source_lines)),
+        )]),
+    );
     result
 }
 

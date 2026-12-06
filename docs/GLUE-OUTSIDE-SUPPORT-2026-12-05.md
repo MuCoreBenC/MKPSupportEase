@@ -51,7 +51,22 @@ G1 X101.37 Y61.439
   「这条线是否落在支撑面上」的几何校验。
 - `delete_wipe` / `strip_skippable_blocks` 只处理擦料与可跳过块，不做支撑面裁剪。
 
-## 3. 待查（按顺序）
+## 3. 根因（2026-12-06 已确认）
+
+不是第一遍漏了特征或注释：原件里的 `M1031`、`FEATURE: Support ironing`、
+`M204 S10000/S6000` 都在，`delete_wipe` 也正确保留了空走并插了跳转标记。
+
+问题在第二遍的 `edge_band`：
+
+- `collect_moves` 收了所有带 X/Y 的 `G1`，**没有看有没有 E**；
+- `g1_move` 又对零 E 小段强制写 `E1e-5`，注释说“让发射端认得出这是涂胶移动”；
+- 于是无 E 空走被切成假涂胶、插 `EDGE_RAISE/NORMAL`，发射端按落笔高度交替输出；
+- `ZJUMP_START` 的整段抬笔逻辑因此失效，笔贴着模型穿过去。
+
+修复：`edge_band` 只收带 E 的涂胶移动，无 E 空走只更新当前点、不进边缘带；
+`g1_move` 不再补极小 E。回归见 `edge_band::tests::no_e_travel_is_not_turned_into_glue`。
+
+## 3b. 原先的待查链（保留作排查路径）
 
 1. 原始 G-code 该行附近的 `; FEATURE:` 与 `M1031`：确认这段属于
    `Support ironing` 还是 `Support interface`，以及它在切片器预览里是否可见。
