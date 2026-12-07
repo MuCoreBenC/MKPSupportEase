@@ -291,6 +291,16 @@ export function smoothstep(a: number, b: number, x: number): number {
   return t * t * (3 - 2 * t)
 }
 
+const DEFAULT_RADIUS_PX = 14
+
+/** 圆角唯一出处是 CSS token；SSR / 老 WebView 读不到时退回 14px */
+function readModalRadiusPx(): number {
+  if (typeof document === 'undefined') return DEFAULT_RADIUS_PX
+  const raw = getComputedStyle(document.documentElement).getPropertyValue('--modal-radius').trim()
+  const value = Number.parseFloat(raw)
+  return Number.isFinite(value) ? value : DEFAULT_RADIUS_PX
+}
+
 /** 三次贝塞尔（与 CSS cubic-bezier 同一条），逐帧取值用；y 越过 1 就是回弹过冲 */
 export function bezier(x1: number, y1: number, x2: number, y2: number): (x: number) => number {
   const cx = 3 * x1
@@ -377,6 +387,7 @@ export function sampleMorph(
   raw: number,
   from: MorphRect,
   to: MorphRect,
+  radiusCap = DEFAULT_RADIUS_PX,
 ): MorphSample {
   const t = Math.max(0, Math.min(1, raw))
   const duration = dir === 'open' ? OPEN_MS : CLOSE_MS
@@ -411,7 +422,7 @@ export function sampleMorph(
       h: Math.max(1, Math.min(lerp(from.h, to.h), to.h)),
     }
   }
-  const radius = Math.max(1, Math.min(14, rect.w / 2, rect.h / 2))
+  const radius = Math.max(1, Math.min(radiusCap, rect.w / 2, rect.h / 2))
 
   /* 高度是进度的尺：展开 24→425 递增，收起 425→24 递减 */
   const denom = Math.max(1, Math.abs(to.h - from.h))
@@ -514,6 +525,7 @@ export function runMorph(o: MorphOptions): MorphHandle {
   if (scrimBg !== null) scrimBg.style.background = 'rgba(0,0,0,0.42)'
 
   const shadow = readShadowPalette()
+  const radiusCap = readModalRadiusPx()
 
   let raf = 0
   let guard = 0
@@ -530,7 +542,7 @@ export function runMorph(o: MorphOptions): MorphHandle {
   const writeTerminal = () => {
     const end: MorphSample = {
       rect: to,
-      radius: Math.max(1, Math.min(14, to.w / 2, to.h / 2)),
+      radius: Math.max(1, Math.min(radiusCap, to.w / 2, to.h / 2)),
       cardP: dir === 'open' ? 1 : 0,
       capP: dir === 'open' ? 0 : 1,
       scrimP: dir === 'open' ? 1 : 0,
@@ -599,7 +611,7 @@ export function runMorph(o: MorphOptions): MorphHandle {
   }
 
   /* 起点先写死：rAF 第一次回调可能在下一帧才到，不能让框先闪一下自然位置 */
-  apply(sampleMorph(dir, 0, from, to), o, shadow)
+  apply(sampleMorph(dir, 0, from, to, radiusCap), o, shadow)
   box.style.position = 'absolute'
   box.style.left = '0'
   box.style.top = '0'
@@ -637,7 +649,7 @@ export function runMorph(o: MorphOptions): MorphHandle {
   const step = (now: number) => {
     if (settled || canceled) return
     const raw = Math.min(1, (now - started) / duration)
-    const sample = sampleMorph(dir, raw, from, to)
+    const sample = sampleMorph(dir, raw, from, to, radiusCap)
     const applyStart = PERF_ENABLED ? performance.now() : 0
     apply(sample, o, shadow)
     if (PERF_ENABLED && morphPerf !== null) recordPerfFrame(morphPerf, now, performance.now() - applyStart)

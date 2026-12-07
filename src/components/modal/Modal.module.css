@@ -151,7 +151,7 @@
   flex-direction: column;
   /* 圆角 + 裁住里面那层深色（不裁的话深色会从圆角处漏出去） */
   overflow: hidden;
-  border-radius: 14px;
+  border-radius: var(--modal-radius);
   background: var(--surface-solid);
   /* 框的影也走主题 token：深色下原来那支蓝黑影子压在灰底上发脏（见 tokens.css） */
   box-shadow: var(--modal-shadow);

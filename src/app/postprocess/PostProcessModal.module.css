@@ -75,15 +75,22 @@
  */
 .scrollBody.scrollBody {
   overflow-y: auto;
+  /* 正文底部与左右内衬同宽，不再多留一档 */
+  padding-bottom: var(--box-pad);
 }
 
 /*
- * 后处理 15 屏统一高度：当前各屏自然高度实测都是 445px，
- * 写死以后换文案 / 换页不会让整扇框跳高，超出的部分在 `.scrollBody` 里滚。
- * `max-height: 100%` 来自通用 `.box`，矮窗口仍会整体让位。
+ * 后处理 15 屏统一高度 430px：写死以后换文案 / 换页不会让整扇框跳高，
+ * 超出的部分在 `.scrollBody` 里滚。`max-height: 100%` 来自通用 `.box`，矮窗口仍会整体让位。
  */
 .fixedBox.fixedBox {
   height: var(--postproc-modal-height);
+}
+
+/* 按钮贴下沿一档：取消页脚的垂直居中，按钮真正落到底边内衬上 */
+.fixedBox.fixedBox > footer {
+  align-items: flex-end;
+  padding-bottom: var(--postproc-foot-bottom-pad);
 }
 
 /*

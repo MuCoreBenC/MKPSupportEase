@@ -4,7 +4,7 @@
  * 这一组不测组件渲染（Vitest 是 node 环境），而是把已经定稿、靠肉眼很难守住的
  * 几个数字读源码锁住：
  *
- *   · 15 扇后处理框统一 445px，正文自己滚，页脚不被顶掉；
+ *   · 15 扇后处理框统一 430px，正文自己滚，页脚不被顶掉；
  *   · 跨文件复用的 z-index 只能写在 tokens.css 的 --z-* 里；
  *   · 页面图片放大层 91 < 后处理层 92 < 框内图片放大层 95 < 标题栏 99999；
  *   · morph 飞行层 100000 只在过场期间生效，落位后由 data-morph-phase 降回 92。
@@ -58,13 +58,21 @@ function zIndexVar(css: string, selector: string): string {
   return value.slice(4, -1)
 }
 
+const radiusPx = () => Number.parseFloat(token('--modal-radius'))
+
 describe('后处理框样式契约', () => {
   it('15 扇框共用固定高度，正文超高时内部滚动', () => {
     expect(declaration(PP_CSS, '.fixedBox.fixedBox', 'height')).toBe(
       'var(--postproc-modal-height)',
     )
-    expect(token('--postproc-modal-height')).toBe('445px')
+    expect(token('--postproc-modal-height')).toBe('430px')
     expect(declaration(PP_CSS, '.scrollBody.scrollBody', 'overflow-y')).toBe('auto')
+    expect(declaration(PP_CSS, '.scrollBody.scrollBody', 'padding-bottom')).toBe('var(--box-pad)')
+    expect(declaration(PP_CSS, '.fixedBox.fixedBox > footer', 'padding-bottom')).toBe(
+      'var(--postproc-foot-bottom-pad)',
+    )
+    expect(token('--postproc-foot-bottom-pad')).toBe('8px')
+    expect(declaration(PP_CSS, '.fixedBox.fixedBox > footer', 'align-items')).toBe('flex-end')
 
     expect(PP_TSX).toContain('boxClass={s.fixedBox}')
     expect(PP_TSX).toContain('bodyClass={s.scrollBody}')
@@ -92,6 +100,14 @@ describe('后处理框样式契约', () => {
     expect(postprocess).toBeLessThan(elevatedZoom)
     expect(elevatedZoom).toBeLessThan(titlebar)
     expect(morphFrame).toBeGreaterThan(postprocess)
+  })
+
+  it('模态框圆角由 CSS token 统一控制，morph 也读同一个值', () => {
+    expect(declaration(MODAL_CSS, '.box', 'border-radius')).toBe('var(--modal-radius)')
+    expect(token('--modal-radius')).toBe('22px')
+    expect(radiusPx()).toBe(22)
+    expect(MORPH_TS).toContain("getPropertyValue('--modal-radius')")
+    expect(MORPH_TS).toContain('sampleMorph(dir, raw, from, to, radiusCap)')
   })
 
   it('morph 落位后降回后处理层，不再写 z-index 数字', () => {

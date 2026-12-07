@@ -29,7 +29,12 @@
   --z-morph-frame: 100000;
 
   /* 后处理 15 扇框的统一高度 */
-  --postproc-modal-height: 445px;
+  --postproc-modal-height: 430px;
+  /* 页脚按钮到底边：贴下沿但留一点呼吸，不再被居中对齐抵消 */
+  --postproc-foot-bottom-pad: 8px;
+
+  /* 模态框圆角：CSS 与 morph 共用，改这里即可 */
+  --modal-radius: 22px;
 
   /* 底色 / 表面 */
   --bg-1: #f7f9fa;
