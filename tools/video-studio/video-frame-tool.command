@@ -2,7 +2,7 @@
 set -e
 
 HERE=${0:A:h}
-cd "$HERE/.."
+cd "$HERE/../.."
 
 read -r "VIDEO?视频路径（把视频拖进来后回车）: "
 read -r "START?起点秒数（例如 1.0）: "
@@ -17,7 +17,7 @@ if [[ -n "$CROP" ]]; then
   ARGS+=(--crop "$CROP")
 fi
 
-python3 "$HERE/video-studio/video-frame-tool.py" "$VIDEO" \
+python3 "$HERE/video-frame-tool.py" "$VIDEO" \
   --start "$START" \
   --duration "$DUR" \
   --fps 60 \
