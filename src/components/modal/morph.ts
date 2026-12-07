@@ -29,6 +29,8 @@ export type MorphDir = 'open' | 'close'
 export interface MorphOptions {
   frame: HTMLElement
   box: HTMLElement
+  /** 卡片底色层：和 box 分开，收起末段能单独化掉，不留下胶囊壳 */
+  cardBg: HTMLElement | null
   scrimBg: HTMLElement | null
   cap: HTMLElement | null
   /** 起点（视口坐标）：展开 = 胶囊，收起 = 卡片自然位置 */
@@ -49,8 +51,36 @@ export interface MorphHandle {
 /** 同一个 frame 上只跑一段过场：新一段起手先 cancel 旧段（双跑 / 快速连点） */
 const activeMorphs = new WeakMap<HTMLElement, MorphHandle>()
 
-/** 验收前先留着；验收后改成 `?morphDebug=1` 一类显式开关 */
-export const MORPH_DEBUG = true
+/**
+ * 诊断开关：`?morphDebug=1` 才打日志。
+ * 之前默认开着，rAF 里还读 offsetWidth —— 每几帧强制同步布局一次，DK/WKWebView 上
+ * 直接表现成「像掉帧」。默认关掉，要诊断时用 URL 参数打开。
+ */
+export const MORPH_DEBUG =
+  typeof location !== 'undefined' && new URLSearchParams(location.search).has('morphDebug')
+
+/*
+ * 自动采集：只在 `?capture=1` 时向本地切片台打 marker。
+ * 不进业务状态、不 await、不抛错；小工具没开时就当没这回事。
+ */
+const CAPTURE_ENABLED =
+  typeof location !== 'undefined' && new URLSearchParams(location.search).has('capture')
+
+export type CaptureEvent =
+  | 'expand.click' | 'expand.start' | 'expand.end'
+  | 'collapse.click' | 'collapse.start' | 'collapse.end'
+
+export function captureMark(event: CaptureEvent): void {
+  if (!CAPTURE_ENABLED) return
+  const params = new URLSearchParams(location.search)
+  const port = params.get('capturePort') || '8765'
+  const label = params.get('label') || '真代码 · 当前实现'
+  void fetch(`http://127.0.0.1:${port}/api/marker`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ event, label, clientWall: Date.now() / 1000, perf: performance.now() }),
+  }).catch(() => {})
+}
 
 export function smoothstep(a: number, b: number, x: number): number {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)))
@@ -79,14 +109,43 @@ export function bezier(x1: number, y1: number, x2: number, y2: number): (x: numb
   }
 }
 
-const OPEN_CURVE = bezier(0.2, 1.35, 0.35, 1)
-const CLOSE_CURVE = bezier(0.2, 1.22, 0.35, 1)
+/*
+ * 展开定稿：前段要爽快（50ms 已过半、150ms 接近到位），末段还保留约 3% 过冲。
+ * 上一版 (0.2,1.35,0.35,1) 在 50/100ms 只到 0.31/0.55 —— 中段拖长了，看着像卡。
+ */
+const OPEN_CURVE = bezier(0.08, 1.3, 0.22, 1)
 
 export const OPEN_MS = 380
-export const CLOSE_MS = 340
+/* 试验台收起总时长：x/y 那两根慢弹簧要 500ms 多才落定，340ms 会把它硬切掉 */
+export const CLOSE_MS = 540
 
-/** 收起按轴分时：高度先压扁、宽度后收、位置最后落位（试验台弹簧的 ωn 之比） */
-export const CLOSE_AXIS_RATIO = { w: 0.56, h: 0.34, xy: 0.72 } as const
+/** 试验台定稿的收起弹簧：h 先压扁、w 后收、x/y 最后落位，ζ=0.76 给一丁点过冲 */
+const CLOSE_K = { x: 196, y: 196, w: 300, h: 820 } as const
+const CLOSE_ZETA = 0.76
+
+/** 与试验台相同的半隐式积分；sampleMorph 是纯函数，所以每次从起点重算到当前时刻 */
+function springAt(
+  from: number,
+  to: number,
+  k: number,
+  zeta: number,
+  elapsedMs: number,
+): number {
+  if (elapsedMs <= 0) return from
+  let x = from
+  let v = 0
+  const c = 2 * zeta * Math.sqrt(k)
+  const steps = Math.max(2, Math.ceil((elapsedMs / 1000) * 240))
+  const dt = elapsedMs / 1000 / steps
+  for (let i = 0; i < steps; i++) {
+    const a = -k * (x - to) - c * v
+    v += a * dt
+    x += v * dt
+  }
+  /* 试验台的收尾吸附：差不到 0.8px、速度慢下来就直接落位，去掉那段肉眼可见的磨叽 */
+  if (Math.abs(x - to) < 0.8 && Math.abs(v) < 100) return to
+  return x
+}
 
 export interface MorphSample {
   rect: MorphRect
@@ -97,6 +156,8 @@ export interface MorphSample {
   capP: number
   /** 背景遮罩透明度 */
   scrimP: number
+  /** 卡片底色：收起时和卡片内容一起退，末段只剩胶囊字（不留下一个空胶囊壳） */
+  bgP: number
   shadow: number
 }
 
@@ -112,19 +173,30 @@ export function sampleMorph(
 ): MorphSample {
   const t = Math.max(0, Math.min(1, raw))
   const duration = dir === 'open' ? OPEN_MS : CLOSE_MS
-  const curve = dir === 'open' ? OPEN_CURVE : CLOSE_CURVE
-  const at = (ms: number) => curve(Math.min(1, (t * duration) / ms))
+  const elapsed = t * duration
 
-  const eW = dir === 'close' ? at(duration * CLOSE_AXIS_RATIO.w) : at(duration)
-  const eH = dir === 'close' ? at(duration * CLOSE_AXIS_RATIO.h) : at(duration)
-  const eXY = dir === 'close' ? at(duration * CLOSE_AXIS_RATIO.xy) : at(duration)
-
-  const lerp = (a: number, b: number, e: number) => a + (b - a) * e
-  const rect: MorphRect = {
-    x: lerp(from.x, to.x, eXY),
-    y: lerp(from.y, to.y, eXY),
-    w: Math.max(1, lerp(from.w, to.w, eW)),
-    h: Math.max(1, lerp(from.h, to.h, eH)),
+  let rect: MorphRect
+  if (dir === 'close') {
+    /* 收起走四根独立弹簧 —— 和试验台同一套积分、同一套刚度/阻尼 */
+    rect = {
+      x: springAt(from.x, to.x, CLOSE_K.x, CLOSE_ZETA, elapsed),
+      y: springAt(from.y, to.y, CLOSE_K.y, CLOSE_ZETA, elapsed),
+      w: Math.max(1, springAt(from.w, to.w, CLOSE_K.w, CLOSE_ZETA, elapsed)),
+      h: Math.max(1, springAt(from.h, to.h, CLOSE_K.h, CLOSE_ZETA, elapsed)),
+    }
+  } else {
+    /*
+     * 展开必须四轴同步：同一条 back-out 曲线让整块一起冲过头再回来，
+     * 读起来才是「整块撞了一下」。按轴分开会让撞击散成两截，反而突兀。
+     */
+    const e = OPEN_CURVE(t)
+    const lerp = (a: number, b: number) => a + (b - a) * e
+    rect = {
+      x: lerp(from.x, to.x),
+      y: lerp(from.y, to.y),
+      w: Math.max(1, lerp(from.w, to.w)),
+      h: Math.max(1, lerp(from.h, to.h)),
+    }
   }
   const radius = Math.max(1, Math.min(14, rect.w / 2, rect.h / 2))
 
@@ -136,8 +208,18 @@ export function sampleMorph(
     rect,
     radius,
     cardP: smoothstep(0.14, 0.26, progress),
-    capP: 1 - smoothstep(0, 0.22, progress),
-    scrimP: smoothstep(0.05, 0.55, progress),
+    capP: 1 - smoothstep(0, 0.12, progress),
+    /*
+     * 遮罩不要跟高度走：收起的高度弹簧很快，按 progress 算会在前 1/5 就归零，
+     * 背景「唰」地亮起来 —— 那就是那一闪。改成按时间晚淡出：
+     * 展开 5%~55% 进来，收起 58%~92% 才走，和你看 HTML 的感觉一致。
+     */
+    scrimP:
+      dir === 'open'
+        ? smoothstep(0.05, 0.55, t)
+        : 1 - smoothstep(0.58, 0.92, t),
+    /* 底色跟着卡片内容退；HTML 里 p<0.03 就全没了 —— 末段只剩一行字 */
+    bgP: Math.max(0, Math.min(1, (progress - 0.03) * 22)),
     shadow: Math.pow(progress, 1.3),
   }
 }
@@ -145,7 +227,7 @@ export function sampleMorph(
 const px = (v: number) => `${v.toFixed(2)}px`
 
 function apply(sample: MorphSample, o: MorphOptions): void {
-  const { frame, box, scrimBg, cap } = o
+  const { frame, box, cardBg, scrimBg, cap } = o
   const r = sample.rect
 
   frame.style.left = px(r.x)
@@ -159,8 +241,23 @@ function apply(sample: MorphSample, o: MorphOptions): void {
 
   /* 内容固定自然尺寸、贴外壳左上：只被外壳裁切，不重排、不缩放 */
   box.style.opacity = sample.cardP.toFixed(3)
+  /* 试验台同一记文字弹入：只位移 9px，不缩放字 */
+  box.style.transform = `translateY(${((1 - sample.cardP) * 9).toFixed(2)}px)`
+  /* 底色单独一层：和卡片字一起退干净，末段只剩胶囊字 */
+  if (cardBg !== null) cardBg.style.opacity = sample.bgP.toFixed(3)
+  /*
+   * 胶囊替身：整层不缩放。末段那点「挤压感」是外壳宽度过冲到 66px（小于自然 71px）时
+   * 由 flex 布局自然把图标挤窄，回到 71px 又恢复 —— 和试验台逐帧量到的一模一样。
+   */
   if (cap !== null) cap.style.opacity = sample.capP.toFixed(3)
-  if (scrimBg !== null) scrimBg.style.opacity = sample.scrimP.toFixed(3)
+  /*
+   * 展开的满档遮罩压到 0.7：深色 --scrim 是 0.6，×0.7 ≈ 0.42，正好是试验台的
+   * rgba(0,0,0,.42)。收起不动，仍用满档 —— 用户已认可，冻结。
+   */
+  if (scrimBg !== null) {
+    const factor = o.dir === 'open' ? 0.7 : 1
+    scrimBg.style.opacity = (sample.scrimP * factor).toFixed(3)
+  }
 }
 
 /**
@@ -171,10 +268,11 @@ function apply(sample: MorphSample, o: MorphOptions): void {
  * 这样卸载前那一帧永远是胶囊，不会闪出完整框。
  */
 export function runMorph(o: MorphOptions): MorphHandle {
-  const { frame, box, scrimBg, cap, from, to, dir, onDone } = o
+  const { frame, box, cardBg, scrimBg, cap, from, to, dir, onDone } = o
   const debug = o.debug ?? MORPH_DEBUG
 
   activeMorphs.get(frame)?.cancel()
+  captureMark(dir === 'open' ? 'expand.start' : 'collapse.start')
 
   let raf = 0
   let guard = 0
@@ -195,11 +293,14 @@ export function runMorph(o: MorphOptions): MorphHandle {
       cardP: dir === 'open' ? 1 : 0,
       capP: dir === 'open' ? 0 : 1,
       scrimP: dir === 'open' ? 1 : 0,
+      bgP: dir === 'open' ? 1 : 0,
       shadow: dir === 'open' ? 1 : 0,
     }
     apply(end, o)
     frame.style.boxShadow = dir === 'open' ? 'var(--modal-shadow)' : 'none'
     box.style.transform = ''
+    /* 影只由外壳画；真框自己的影在 morph 期间一直是 none，别等结束又冒出来 */
+    box.style.boxShadow = 'none'
   }
 
   const finish = () => {
@@ -207,6 +308,7 @@ export function runMorph(o: MorphOptions): MorphHandle {
     settled = true
     stop()
     writeTerminal()
+    captureMark(dir === 'open' ? 'expand.end' : 'collapse.end')
 
     if (dir === 'close') {
       /* ★ 顺序：先交棒，再清理；卸载前那一帧保持胶囊态 */
@@ -214,6 +316,7 @@ export function runMorph(o: MorphOptions): MorphHandle {
       requestAnimationFrame(() => {
         box.style.opacity = ''
         box.style.transform = ''
+        if (cardBg !== null) cardBg.style.opacity = ''
         if (cap !== null) cap.style.opacity = ''
         if (scrimBg !== null) scrimBg.style.opacity = '0'
       })
@@ -234,6 +337,13 @@ export function runMorph(o: MorphOptions): MorphHandle {
   box.style.width = px(Math.max(from.w, to.w))
   box.style.height = px(Math.max(from.h, to.h))
   box.style.pointerEvents = 'auto'
+  /*
+   * 只留外壳一层：真框自己的影、底色、圆角全抹掉，由 frame + cardBg 统一画。
+   * 不这么做的话，小胶囊态能看到真框的 14px 内圆角嵌在外壳的圆角里 —— 就是「两层」。
+   */
+  box.style.boxShadow = 'none'
+  box.style.background = 'transparent'
+  box.style.borderRadius = '0'
 
   frame.style.position = 'fixed'
   frame.style.left = '0'
@@ -242,7 +352,7 @@ export function runMorph(o: MorphOptions): MorphHandle {
   frame.style.overflow = 'hidden'
   frame.style.margin = '0'
   frame.style.padding = '0'
-  frame.style.background = 'var(--surface-solid)'
+  frame.style.background = 'transparent'
   frame.style.pointerEvents = 'none'
 
   guard = window.setTimeout(() => {
@@ -255,16 +365,19 @@ export function runMorph(o: MorphOptions): MorphHandle {
   const step = (now: number) => {
     if (settled || canceled) return
     const raw = Math.min(1, (now - started) / duration)
-    apply(sampleMorph(dir, raw, from, to), o)
+    const sample = sampleMorph(dir, raw, from, to)
+    apply(sample, o)
 
+    /* 诊断也只读纯函数结果，绝不读 offsetWidth —— 那会强制同步布局 */
     if (debug && Math.round(raw * 20) % 4 === 0) {
-      const r = sampleMorph(dir, raw, from, to).rect
+      const r = sample.rect
       console.debug(
         '[morph] frame', dir,
         't=', raw.toFixed(2),
         'frame=', r.x.toFixed(0), r.y.toFixed(0), r.w.toFixed(0), r.h.toFixed(0),
-        'box=', box.offsetWidth, box.offsetHeight,
-        'off=', box.offsetLeft, box.offsetTop,
+        'scrim=', sample.scrimP.toFixed(3),
+        'card=', sample.cardP.toFixed(3),
+        'cap=', sample.capP.toFixed(3),
       )
     }
 

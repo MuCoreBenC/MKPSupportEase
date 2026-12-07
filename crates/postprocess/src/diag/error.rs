@@ -124,6 +124,12 @@ pub enum PostprocError {
         /// 已拼好的从句串（表里 `["E_GCODE_BOUNDARY_00x"]` 的 `{sides}`）。
         sides: String,
     },
+
+    /// 调试驻点超出可打印区，`E_CFG_DEBUG_ANCHOR_001`。
+    ///
+    /// 与 [`Self::Boundary`] 分开：那一支说的是模型路径越界，这一支是用户在设置页
+    /// 填的驻点。`min` / `max` 是**已经留过边距**的范围，用户照着改就行。
+    DebugAnchor { x: f64, min: f64, max: f64 },
 }
 
 impl PostprocError {
@@ -151,6 +157,7 @@ impl PostprocError {
             Self::Write { .. } => "E_FILE_READ_001",
             Self::Cancelled { .. } => "E_SYS_CANCELLED_001",
             Self::Boundary { code, .. } => code,
+            Self::DebugAnchor { .. } => "E_CFG_DEBUG_ANCHOR_001",
         }
     }
 
@@ -181,6 +188,11 @@ impl PostprocError {
             }
             Self::Cancelled { message } => vec![("detail", message.clone())],
             Self::Boundary { sides, .. } => vec![("sides", sides.clone())],
+            Self::DebugAnchor { x, min, max } => vec![
+                ("x", format!("{x:.1}")),
+                ("min", format!("{min:.1}")),
+                ("max", format!("{max:.1}")),
+            ],
         }
     }
 
@@ -280,6 +292,11 @@ mod tests {
             PostprocError::Boundary {
                 code: "E_GCODE_BOUNDARY_002",
                 sides: "当前X：10.0mm，允许范围：≥20.0mm".into(),
+            },
+            PostprocError::DebugAnchor {
+                x: 180.0,
+                min: 10.0,
+                max: 170.0,
             },
         ]
     }

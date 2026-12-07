@@ -188,6 +188,15 @@ text_ja = "モデルが接着剤の範囲を超えています、{sides}"
 slicer = "模型超出涂胶范围，{sides} —— 回切片器挪一下模型再切"
 params = ["sides"]
 
+["E_CFG_DEBUG_ANCHOR_001"]
+text = "调试驻点 X 是 {x}mm，超出允许范围 {min}~{max}mm"
+text_en = "The debug parking X is {x}mm, outside the allowed {min}-{max}mm"
+text_zh_tw = "調試駐點 X 是 {x}mm，超出允許範圍 {min}~{max}mm"
+text_ja = "デバッグ待機点 X が {x}mm で、許容範囲 {min}~{max}mm を外れています"
+slicer = "调试驻点 X 超出允许范围，改到 {min}~{max}mm 之间再切片"
+params = ["x", "min", "max"]
+note = "范围是**已留边距**的（可打印区两端各留 10mm）：虚拟挤出落在驻点外 0.1mm，驻点贴着边缘时那一小段会落到床外，整盘又被切片器判「路径在床外」"
+
 # ---------------------------------------------------------------- 内核警告（W_*：跑完了，但有件事用户必须知道）
 #
 # 不是故障：这一趟成功了，句子进 `ir.warnings`，由钩子原样摆到模态框、执行记录、

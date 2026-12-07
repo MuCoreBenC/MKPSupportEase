@@ -38,7 +38,7 @@ import { createPortal } from 'react-dom'
 import Icon from '../Icon'
 import { useT } from '../../i18n'
 import { track } from '../../app/log/track'
-import { runMorph, type MorphHandle, type MorphRect } from './morph'
+import { MORPH_DEBUG, runMorph, type MorphHandle, type MorphRect } from './morph'
 import {
   InsideModalContext,
   ModalHeadNoteSlotContext,
@@ -169,7 +169,19 @@ export default function Modal({
   const scrimRef = useRef<HTMLDivElement>(null)
   const scrimBgRef = useRef<HTMLDivElement>(null)
   const capRef = useRef<HTMLDivElement>(null)
+  const cardBgRef = useRef<HTMLDivElement>(null)
   const morphRef = useRef<MorphHandle | null>(null)
+
+  /*
+   * 展开那 380ms 里把内容冻成起手那一刻的快照：后处理屏每秒都在 setState，
+   * 放任它重渲染会让 rAF 的几何写入和 React 的 DOM diff 抢同一帧。
+   * 只在展开期间冻结，动画结束立刻解冻回到实时内容。
+   */
+  const [frozen, setFrozen] = useState<{ children: ReactNode; footer: ReactNode } | null>(null)
+  const childrenRef = useRef(children)
+  const footerRef = useRef(footer)
+  childrenRef.current = children
+  footerRef.current = footer
   /*
    * 标题栏那颗**动作槽**的落点（`<span>` 元素）。框里的内容可以 portal 到这儿 ——
    * 见 `modalHeadSlot.ts`（「修改历史」就是这么搬到 × 旁边的）。
@@ -198,11 +210,25 @@ export default function Modal({
 
   /*
    * 展开过场在 layout 阶段起手，免得先画一帧「凭空出现的框」再跳回胶囊。
-   * StrictMode 双跑 / HMR 重入都靠 morphedRef + cancel 兜住。
+   *
+   * ★ StrictMode 会把这个 effect 跑两遍。早先的写法：第一遍 runMorph 起手，
+   *   另一处 cleanup 把它 cancel，第二遍被 `morphedRef` 挡住不再起手 ——
+   *   外壳就停在起点 from（胶囊），box opacity=0、胶囊替身 opacity=1，
+   *   屏幕上只剩左上角一枚「已完成」，框永远出不来。
+   *   现在改成：effect 自己返回 cleanup，cancel 时把 morphedRef 一起复位，
+   *   第二遍能重新起手；真卸载时同样只 cancel 一次。
    */
   const morphedRef = useRef(false)
+  /* getChipRect() 每次返回新对象；依赖四个数值，别让后处理每秒 tick 重启过场 */
+  const fromX = morphFrom?.x ?? null
+  const fromY = morphFrom?.y ?? null
+  const fromW = morphFrom?.w ?? null
+  const fromH = morphFrom?.h ?? null
+  const morphFromRef = useRef(morphFrom)
+  morphFromRef.current = morphFrom
   useLayoutEffect(() => {
-    if (!open || !morph || morphFrom === null || morphedRef.current) return
+    const from = morphFromRef.current
+    if (!open || !morph || from === null || morphedRef.current) return
     const frame = morphFrameRef.current
     const box = boxRef.current
     const scrim = scrimRef.current
@@ -229,26 +255,35 @@ export default function Modal({
     frame.style.height = natural.h + 'px'
     frame.style.borderRadius = '14px'
     frame.style.visibility = 'visible'
+    setFrozen({ children: childrenRef.current, footer: footerRef.current })
 
-    morphRef.current = runMorph({
+    if (MORPH_DEBUG) {
+      console.debug('[morph] enter open',
+        'from=', JSON.stringify(from),
+        'natural=', JSON.stringify(natural))
+    }
+
+    const handle = runMorph({
       frame,
       box,
+      cardBg: cardBgRef.current,
       scrimBg: scrimBgRef.current,
       cap: capRef.current,
-      from: morphFrom,
+      from,
       to: natural,
       dir: 'open',
-      onDone: () => {},
+      onDone: () => setFrozen(null),
     })
-  }, [open, morph, morphFrom])
+    morphRef.current = handle
 
-  useEffect(
-    () => () => {
-      morphRef.current?.cancel()
-      morphRef.current = null
-    },
-    [],
-  )
+    /* cleanup 必须和起手绑在同一支 effect 上：StrictMode 第二遍才不会被挡住 */
+    return () => {
+      handle.cancel()
+      if (morphRef.current === handle) morphRef.current = null
+      morphedRef.current = false
+      setFrozen(null)
+    }
+  }, [open, morph, fromX, fromY, fromW, fromH])
 
   /* 这一层在 Esc 栈里的身份（见文件头 `openLayers`）：一个实例一个，重渲染不换 */
   const layerId = useRef(Symbol('modal-layer'))
@@ -384,9 +419,11 @@ export default function Modal({
         </span>
       </header>
 
-      <div className={bodyFill ? `${s.body} ${s.bodyFill}` : s.body}>{children}</div>
+      <div className={bodyFill ? `${s.body} ${s.bodyFill}` : s.body}>{frozen?.children ?? children}</div>
 
-      {footer !== undefined && <footer className={s.foot}>{footer}</footer>}
+      {(frozen?.footer ?? footer) !== undefined && (
+        <footer className={s.foot}>{frozen?.footer ?? footer}</footer>
+      )}
     </div>
   )
 
@@ -402,11 +439,13 @@ export default function Modal({
           className={s.morphFrame}
           data-testid="postprocess-morph-frame"
         >
+          {/* 唯一的卡片底色层：和 box 分开，收起末段能单独化掉 */}
+          <div ref={cardBgRef} className={s.morphCardBg} data-testid="postprocess-morph-bg" aria-hidden="true" />
           {box}
           {/* 收起末段浮出来的胶囊字：React 渲染的替身，控制器只改 opacity */}
           {morphCap !== undefined && (
             <div ref={capRef} className={s.morphCap} data-testid="postprocess-morph-cap" aria-hidden="true">
-              {morphCap}
+              <span className={s.morphCapInner}>{morphCap}</span>
             </div>
           )}
         </div>,

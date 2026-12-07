@@ -126,6 +126,9 @@ presets/…（源）→ crates/preset/assets/presets/*（include_str! 进客户�
   唯一出处是 `scripts/target-dirs.mjs`；`cargo-workbench.mjs` 是它的 cargo 入口。
 - 判据：跑完工作台档命令，`target/debug/deps/libmkp_support_ease_lib-*.rlib` 的 mtime 不变。
   变了说明有人绕过了上面那条，理由与现场见 `docs/ARCHITECTURE.md` §11。
+- **`[profile.dev] incremental = false` 不许开回来**：开着会让某个刚改过的 crate 留下自相矛盾的
+  目标文件，报 `ld: symbol(s) not found` + 缺 `_anon.*.llvm.<id>`，只有 `cargo clean -p` 能解。
+  机理与判据见 `docs/ARCHITECTURE.md` §11.2。
 - 不许绕过 `npm run tauri:workbench:build` 手敲
   `tauri build --config src-tauri/tauri.workbench.conf.json`：工作台配置的 `app.windows`
   是空数组，那颗二进制装上去进程起得来、没有窗。

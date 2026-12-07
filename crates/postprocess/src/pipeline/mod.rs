@@ -940,6 +940,9 @@ fn run(
      * 直接替换 `out_lines`；写盘、MKP 标记收尾、sha 与正常那一趟共用同一条路。
      * 代价是白跑了一遍后处理 —— 换来的是零分叉，不会出现两套写盘逻辑。 */
     if let Some(dbg) = ir.debug.clone() {
+        /* 驻点必须落在可打印区里（两端各留 10 mm）：那条虚拟挤出在它外面 0.1 mm，
+         * 贴着边缘就会落到床外，整盘又被切片器判「路径在床外」。 */
+        debug::check_anchor(&content, &ir, &dbg)?;
         tracing::info!(
             machine = machine_type.as_str(),
             wait = dbg.wait_x,

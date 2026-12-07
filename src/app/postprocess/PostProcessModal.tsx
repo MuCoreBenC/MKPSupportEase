@@ -53,7 +53,7 @@ import { boundaryNumbering, moveDistanceMm } from '../report/boundaryNumbering'
 import { Btn } from '../ui/Controls'
 import TitlebarChip from '../components/TitlebarChip'
 import { HeadNote, Modal, NoticeHero, PageToggle } from '../../components/modal'
-import { runMorph } from '../../components/modal/morph'
+import { captureMark, runMorph } from '../../components/modal/morph'
 import { questionUiState } from './questionUi'
 import { estimatedPrintTimeSeconds } from './facts'
 import { FAIL_FIX_TARGETS, SETTINGS_TARGET_TOWER } from '../settings/targets'
@@ -1098,6 +1098,8 @@ export default function PostProcessModal({
    * 量不到胶囊 / 节点不在了就直落 —— 动画永远不许挡住关闭。
    */
   const closeWithMorph = (next: () => void) => {
+    /* 采集起点落在用户动作这一刻，不是等 runMorph 起手 */
+    captureMark('collapse.click')
     const chip = getChipRect()
     const frame = document.querySelector<HTMLElement>('[data-testid="postprocess-morph-frame"]')
     const box = document.querySelector<HTMLElement>('[data-testid="postprocess-dialog"]')
@@ -1110,6 +1112,7 @@ export default function PostProcessModal({
     runMorph({
       frame,
       box,
+      cardBg: document.querySelector<HTMLElement>('[data-testid="postprocess-morph-bg"]'),
       scrimBg: document.querySelector<HTMLElement>('[data-testid="postprocess-scrim-bg"]'),
       cap: document.querySelector<HTMLElement>('[data-testid="postprocess-morph-cap"]'),
       from: { x: from.left, y: from.top, w: from.width, h: from.height },

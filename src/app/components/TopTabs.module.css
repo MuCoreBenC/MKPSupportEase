@@ -329,6 +329,8 @@ body[data-window-dragging='true'] .logo[data-clickable='true']:active {
   position: relative;
   display: flex;
   align-items: center;
+  /* 胶囊往 MKP 靠一点：真胶囊和 morph 终点锚一起左移 */
+  margin-left: -8px;
 }
 .chipAnchor {
   position: absolute;

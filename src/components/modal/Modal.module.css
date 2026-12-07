@@ -41,9 +41,10 @@
 .scrimBg {
   position: absolute;
   inset: 0;
-  z-index: 0;
+  z-index: -1; /* 垫在框下面：不 morph 的模态框也不能被灰罩盖一层 */
   pointer-events: none;
   background: var(--scrim);
+  will-change: opacity;
 }
 
 /*
@@ -82,9 +83,23 @@
   width: max-content;
   height: max-content;
   pointer-events: none;
+  /* 过场里只让合成器跟这几个属性，别每次都重算整棵内容树 */
+  will-change: left, top, width, height, border-radius, box-shadow;
 }
 .morphFrame > .box {
   pointer-events: auto;
+  will-change: opacity, transform;
+}
+
+/* 唯一的卡片底色：和 box 分开，末段能淡到 0，只剩胶囊字 */
+.morphCardBg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  background: var(--surface-solid);
+  pointer-events: none;
+  will-change: opacity;
 }
 
 /* 收起末段浮出来的胶囊替身，铺满外壳并居中 */
@@ -97,6 +112,32 @@
   justify-content: center;
   opacity: 0;
   pointer-events: none;
+  will-change: opacity;
+}
+/*
+ * 末段「挤压感」的载体：外壳宽度过冲到 66px（小于自然 71px）时，
+ * 这个 flex 条目会被压窄，里面的图标/svg 跟着缩；回到 71px 又恢复。
+ * 试验台逐帧量到的是 svg 14 → 11 → 14，不是整枚胶囊 scale。
+ */
+.morphCapInner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  min-width: 0;
+}
+.morphCapInner > button {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 100%;
+}
+/* 标题栏真胶囊的图标槽是 16，但里面的 SVG 在试验台里是 14 —— 替身照试验台 */
+.morphCapInner svg {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 100%;
+  width: 14px;
+  height: 14px;
 }
 
 .box {

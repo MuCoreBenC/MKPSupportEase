@@ -101,11 +101,33 @@ tempfile = "3"
 # 那部分：体积大约减半，链接明显变快。如果哪天真要单步看变量，临时用
 # `CARGO_PROFILE_DEV_DEBUG=2 cargo build` 覆盖即可，不必改这一行。
 [profile.dev]
+# **dev 档关掉增量编译**（2026-12-07 现场定位，别往回开）。
+#
+# 症状：`error: linking with cc failed: exit status: 1`，往下翻唯一一句实质报错是
+# `ld: symbol(s) not found for architecture arm64`，缺的符号长这样：
+#
+# ```text
+# "_anon.d0a475c333e0873a502a20f6683a28b0.43.llvm.13598750668637238624", referenced from:
+#     ...driftsort_main... in libpostprocess-<hash>.rlib[70](postprocess-….rcgu.o)
+# ```
+#
+# 机理：`_anon.*.llvm.<id>` 是 LLVM 匿名常量，`<id>` 是**上一次增量会话的 CGU 编号**。
+# 增量编译复用上一会话里"没变"的 CGU 目标文件；这次改一行导致 CGU 划分变了以后，
+# 被复用的那份仍按旧编号引用常量，而定义它的那份已按新编号重编 —— 同一个 rlib 内部
+# 自相矛盾，链接器找不到定义。`cargo clean -p` 之所以"灵"，是因为它顺手删了这份缓存，
+# 不是它修好了别的什么。
+#
+# 判据：开回增量，改 `crates/postprocess` 任意一行再 `cargo build -p mkp-support-ease`，
+# 报 `_anon.*` 就是它；同样的构建加 `CARGO_INCREMENTAL=0` 立刻通过（实测 1m01s）。
+#
+# 代价在本仓量不出来：`opt-level = 1` 加三次链接本来就占满这一段，
+# 增量开关前后都是 36s ~ 1m44s 这一档。
+incremental = false
 debug = "line-tables-only"
 # **轻优化**（2026-12-03）：`tauri dev` 平时跑的就是这一档，而图像那几条链
 # （加投影的缩放/模糊/编码、标注台烧框）在 0 优化下慢一个数量级 ——
 # 作者的原话是「这个渲染的太慢了」。`opt-level = 1` 让本 crate 的内层循环
-# 快 3~5 倍，增量编译只多一点（真正贵的依赖在下面单独拉满）。
+# 快 3~5 倍（真正贵的依赖在下面单独拉满）。
 opt-level = 1
 
 # 依赖（tauri / wry / 那几百个 crate）**不带**调试信息：

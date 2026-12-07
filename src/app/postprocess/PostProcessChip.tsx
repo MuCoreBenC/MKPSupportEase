@@ -36,6 +36,7 @@ import { useT } from '../../i18n'
 import { showsPostProcessChip } from './facts'
 import { percentOf, stepName } from './steps'
 import type { PostProcessRunView } from './usePostProcessRun'
+import { captureMark } from '../../components/modal/morph'
 import { rememberChip } from './morph'
 import s from './PostProcessChip.module.css'
 
@@ -87,6 +88,8 @@ export default function PostProcessChip({ view }: { view: PostProcessRunView }) 
   const { run, dismissed, reopen, quietUntil, parked } = view
   /* 两种胶囊都从同一处 reopen：点下去先把 rect 留给它自己卸载后的 morph */
   const reopenFromChip = () => {
+    /* 采集起点要落在「点按钮」这一刻，不是等 runMorph 起手 */
+    captureMark('expand.click')
     rememberChip(document.querySelector<HTMLElement>('[data-testid="postprocess-chip"]'))
     reopen()
   }
