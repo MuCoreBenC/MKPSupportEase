@@ -122,6 +122,16 @@ export function postProcessScene(run: PostProcessRun | null): PostProcessScene |
 }
 
 /**
+ * 这一屏能不能被"点空白 / Esc / 顶栏页签"收成胶囊。
+ *
+ * 跑着与结果态都能收；**问句 / 需要选择的警告态不收** —— 那类屏还在等人拍板，
+ * 顺手收走就等于把选择藏起来（作者 2026-12-07 口径）。
+ */
+export function canCollapsePostProcess(run: PostProcessRun | null): boolean {
+  return run !== null && postProcessScene(run) !== 'question'
+}
+
+/**
  * **这一屏正在等用户回答吗** —— 「等回答时置顶窗口」那一条的判据（2026-11-17）。
  *
  * 那一屏是切片器拉起来问一句的：用户切回切片器看图 / 摆模型时它会被盖住，

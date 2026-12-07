@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest'
 import {
   SETTINGS_FOLD_MS,
   asksForAnswer,
+  canCollapsePostProcess,
   estimatedPrintTimeSeconds,
   postProcessScene,
   postProcessSettingsFold,
@@ -169,6 +170,18 @@ describe('设置页上的后处理那一屏', () => {
       postProcessScene(run({ finished: { ok: true } as PostProcessFinished })),
     ).toBe('finished')
     expect(postProcessScene(null)).toBeNull()
+  })
+
+  it('可收起判据：跑着与结果能收，问句不收', () => {
+    const run = (over: Partial<PostProcessRun>): PostProcessRun =>
+      ({ finished: null, question: null, ...over }) as PostProcessRun
+    const q = { questionKind: 'machine-mismatch' } as PostProcessQuestion
+    expect(canCollapsePostProcess(run({}))).toBe(true)
+    expect(
+      canCollapsePostProcess(run({ finished: { ok: true } as PostProcessFinished })),
+    ).toBe(true)
+    expect(canCollapsePostProcess(run({ question: q }))).toBe(false)
+    expect(canCollapsePostProcess(null)).toBe(false)
   })
 })
 

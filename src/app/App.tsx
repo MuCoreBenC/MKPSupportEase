@@ -69,9 +69,11 @@ import type { SettingsTarget, SettingsTargetId } from './settings/targets'
    ★ 那一趟的状态**在 App 这一层读一次**（`usePostProcessRun`），同时喂给两处：
      那一屏模态框 + 标题栏那枚小胶囊（「后台运行」收起来之后总得有个入口回得去）。 */
 import PostProcessModal from './postprocess/PostProcessModal'
+import type { PostProcessCollapse } from './postprocess/PostProcessModal'
 import {
   SETTINGS_FOLD_MS,
   asksForAnswer,
+  canCollapsePostProcess,
   postProcessScene,
   postProcessSettingsFold,
 } from './postprocess/facts'
@@ -83,6 +85,9 @@ import s from './App.module.css'
 
 /* 平台只影响标题栏把窗口按钮画在左边还是右边，一次探测就够，不必进 state */
 const PLATFORM = detectPlatform()
+
+/* 页签指示条过渡 170ms；收起从切页中段起步，先让新页接手再让结果框退场 */
+const TAB_SWITCH_COLLAPSE_MS = 90
 
 /**
  * 应用根组件。
@@ -520,6 +525,36 @@ export default function App() {
   const succeeded = postProcess.run?.finished?.ok === true
   const parkPostProcess = postProcess.park ?? postProcess.dismiss
   /*
+   * 后处理那一屏把统一收起入口挂到这里。
+   * 页签 / 设置页折叠不再直接改业务状态 —— 那样会跳过 morph，看起来就是"直接消失"。
+   */
+  const postProcessCollapseRef = useRef<PostProcessCollapse | null>(null)
+  const tabSwitchCollapseTimerRef = useRef<number | null>(null)
+  const cancelTabSwitchCollapse = useCallback(() => {
+    if (tabSwitchCollapseTimerRef.current === null) return
+    window.clearTimeout(tabSwitchCollapseTimerRef.current)
+    tabSwitchCollapseTimerRef.current = null
+  }, [])
+  const registerPostProcessCollapse = useCallback((collapse: PostProcessCollapse | null) => {
+    postProcessCollapseRef.current = collapse
+  }, [])
+  const collapsePostProcess = useCallback(() => {
+    cancelTabSwitchCollapse()
+    const collapse = postProcessCollapseRef.current
+    if (collapse !== null) collapse()
+    else parkPostProcess()
+  }, [cancelTabSwitchCollapse, parkPostProcess])
+  /* 切页错峰：页签切换和设置页折叠都把它排在切页中段 */
+  const scheduleTabSwitchCollapse = useCallback(() => {
+    cancelTabSwitchCollapse()
+    tabSwitchCollapseTimerRef.current = window.setTimeout(() => {
+      tabSwitchCollapseTimerRef.current = null
+      const collapse = postProcessCollapseRef.current
+      if (collapse !== null) collapse()
+      else parkPostProcess()
+    }, TAB_SWITCH_COLLAPSE_MS)
+  }, [cancelTabSwitchCollapse, parkPostProcess])
+  /*
    * **顶栏页签那一下 = 收起后处理那一屏**（2026-12-06 作者：「点击任意的都收起，
    * 比如就在报告页面，我还点击报告，也收起」）。
    *
@@ -534,12 +569,23 @@ export default function App() {
    */
   const onTopTab = useCallback(
     (next: string) => {
-      if (postProcess.run !== null && !postProcess.dismissed) {
-        if (postProcess.run.question == null) parkPostProcess()
+      if (
+        postProcess.run !== null &&
+        !postProcess.dismissed &&
+        canCollapsePostProcess(postProcess.run)
+      ) {
+        /*
+         * 先切页：点下去立刻换页，让新页先接管这一帧。
+         * 收起放在页签过渡中段（约 90ms），不再等整个 morph 结束才响应页签。
+         */
+        switchTab(next)
+        scheduleTabSwitchCollapse()
+        return
       }
+      cancelTabSwitchCollapse()
       switchTab(next)
     },
-    [parkPostProcess, postProcess.dismissed, postProcess.run, switchTab],
+    [cancelTabSwitchCollapse, postProcess.dismissed, postProcess.run, scheduleTabSwitchCollapse, switchTab],
   )
   const prevOnSettings = useRef(tab === 'settings')
   const prevScene = useRef(scene)
@@ -556,13 +602,14 @@ export default function App() {
     prevScene.current = scene
 
     if (fold === 'now') {
-      parkPostProcess()
+      /* 切到设置页也排在切页中段，别和页面切换同帧抢 */
+      scheduleTabSwitchCollapse()
       return
     }
     if (fold !== 'grace') return
-    const id = window.setTimeout(parkPostProcess, SETTINGS_FOLD_MS)
+    const id = window.setTimeout(collapsePostProcess, SETTINGS_FOLD_MS)
     return () => window.clearTimeout(id)
-  }, [tab, scene, succeeded, postProcess.dismissed, parkPostProcess])
+  }, [tab, scene, succeeded, postProcess.dismissed, collapsePostProcess, scheduleTabSwitchCollapse])
 
   return (
     <div ref={rootRef} className={s.shell} data-density={density} data-tab={tab}>
@@ -646,6 +693,8 @@ export default function App() {
               view={postProcess}
               onOpenReport={openReport}
               onOpenSettings={openSettings}
+              onRegisterCollapse={registerPostProcessCollapse}
+              onCollapseStart={cancelTabSwitchCollapse}
             />
           </div>
         </FieldLayer>

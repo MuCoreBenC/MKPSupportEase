@@ -32,6 +32,8 @@ import mimetypes
 import re
 import shutil
 import subprocess
+import threading
+from concurrent.futures import ThreadPoolExecutor
 import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -288,6 +290,11 @@ CAPTURE: dict = {
     "startWall": 0.0,
     "markers": [],
     "config": {},
+    "building": False,
+    "progress": 0.0,
+    "progressText": "",
+    "result": None,
+    "error": None,
 }
 
 
@@ -315,7 +322,7 @@ def build_frames_from_manifest(
     pre: float = 0.0,
     post: float = 0.0,
 ) -> dict:
-    """HTML 模式：从 CDP screencast 帧里按 marker 时间切一段，重排成 f-0000.png。"""
+    """HTML 模式：从 ffmpeg 原始像素帧里按 mtime 墙钟切一段，重排成 f-0000.png。"""
     try:
         from PIL import Image
     except Exception as e:
@@ -348,41 +355,70 @@ def build_frames_from_manifest(
     return {"count": len(files), "frames": frames, "sheet": sheet is not None}
 
 
-def stamp_timecodes(out: Path, segment_start_wall: float, fps: float, click_wall: float) -> Path:
-    """给这一段的每帧烧时间码，并写 sidecar；marker 对帧不用再靠肉眼猜。"""
-    try:
-        from PIL import Image, ImageDraw
-    except Exception:
-        return out / "timecodes.jsonl"
+def write_timecode_sidecar(out: Path, segment_start_wall: float, fps: float, click_wall: float) -> Path:
+    """
+    只写 sidecar，不改图片像素。
 
+    页面/HUD 已经显示时间码；工具不在帧上烧任何东西，避免二次渲染和污染原始画面。
+    sidecar 仅用于逐帧查看器显示 index / wall / delta。
+    """
+    files = sorted(out.glob("f-*.png"))
     rows = []
-    for i, f in enumerate(sorted(out.glob("f-*.png"))):
+    for i, _f in enumerate(files):
         wall = segment_start_wall + i / fps
         sec = int(wall)
         us = int(round((wall - sec) * 1_000_000))
         ms = us // 1000
         delta_ms = round((wall - click_wall) * 1000, 3)
-        row = {
+        rows.append({
             "index": i,
             "wall": wall,
             "time": time.strftime("%H:%M:%S", time.localtime(wall)) + f".{ms:03d}.{us % 1000:03d}",
             "deltaFromClickMs": delta_ms,
-        }
-        rows.append(row)
-        with Image.open(f) as im:
-            rgb = im.convert("RGB")
-        draw = ImageDraw.Draw(rgb)
-        text = f"#{i:04d}  {row['time']}  {delta_ms:+.1f}ms"
-        draw.rectangle((6, 6, 380, 28), fill=(0, 0, 0))
-        draw.text((12, 10), text, fill=(255, 235, 90))
-        rgb.save(f)
-
+        })
     path = out / "timecodes.jsonl"
     path.write_text(
         "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows),
         encoding="utf-8",
     )
     return path
+
+
+def attach_timecodes(out: Path, frames: list[dict]) -> None:
+    """把 sidecar 的 wall/delta 挂回帧列表，页面逐帧查看时能显示。"""
+    path = out / "timecodes.jsonl"
+    if not path.is_file():
+        return
+    rows = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            rows.append(json.loads(line))
+        except Exception:
+            continue
+    for frame, row in zip(frames, rows):
+        frame.update({"wall": row.get("wall"), "stamp": row.get("time"), "delta": row.get("deltaFromClickMs")})
+
+
+def make_preview_video(video: Path, out_dir: Path, fps: float) -> str | None:
+    """源录像 ffv1 浏览器播不了；停止后生成一份可拖播放头的 H.264 预览。"""
+    if not video.is_file():
+        return None
+    preview = out_dir / "preview.mp4"
+    if preview.is_file():
+        return str(preview)
+    cmd = [
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+        "-i", str(video),
+        "-c:v", "libx264", "-crf", "18", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+        "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+        "-movflags", "+faststart",
+        str(preview),
+    ]
+    try:
+        subprocess.run(cmd, check=True)
+    except Exception:
+        return None
+    return str(preview)
 
 
 def make_clip_video(out: Path, fps: float, job: str, subdir: str) -> str | None:
@@ -407,7 +443,8 @@ def make_clip_video(out: Path, fps: float, job: str, subdir: str) -> str | None:
 
 def find_marker_pairs(markers: list[dict], label: str, action: str) -> list[tuple[dict, dict]]:
     """按时间顺序配对：click 优先做起点，没有 click 才退回 start。"""
-    ordered = sorted(markers, key=lambda m: float(m.get("serverWall", 0)))
+    # 页面 clientWall 和抓帧 ts 同为浏览器/系统墙钟；fetch 到达的 serverWall 会抖，只做兜底。
+    ordered = sorted(markers, key=lambda m: float(m.get("clientWall") or m.get("serverWall") or 0))
     pairs: list[tuple[dict, dict]] = []
     pending: dict | None = None
     for m in ordered:
@@ -421,7 +458,8 @@ def find_marker_pairs(markers: list[dict], label: str, action: str) -> list[tupl
             if pending is None or pending.get("event") != f"{action}.click":
                 pending = m
         elif event == f"{action}.end" and pending is not None:
-            if float(m.get("serverWall", 0)) > float(pending.get("serverWall", 0)):
+            marker_time = lambda x: float(x.get("clientWall") or x.get("serverWall") or 0)
+            if marker_time(m) > marker_time(pending):
                 pairs.append((pending, m))
             pending = None
     return pairs
@@ -618,14 +656,26 @@ def start_capture_process(cfg: dict) -> dict:
         if url.startswith("/"):
             url = str(cfg.get("serverUrl") or "http://127.0.0.1:8765").rstrip("/") + url
         label = str(cfg.get("labelA") or "HTML · 试验台")
+        server_url = str(cfg.get("serverUrl") or "http://127.0.0.1:8765")
+        server_port = urlparse(server_url).port or 8765
         url += ("&" if "?" in url else "?") + "label=" + quote(label, safe="")
+        url += "&capturePort=" + str(server_port)
+        screen = str(cfg.get("screen") or avfoundation_screen_index())
         cmd = [
             "node", str(ROOT / "tools" / "video-studio" / "capture-html.mjs"),
-            url, str(out), str(width), str(height), str(int(fps)), str(scale),
+            url, str(out), str(width), str(height), str(int(fps)), str(scale), screen,
         ]
         proc = subprocess.Popen(cmd, cwd=str(ROOT))
-        manifest = out / "manifest.jsonl"
-        video = None
+        manifest = None
+        video = out / "capture.mkv"
+        deadline = time.time() + 15
+        while not (out / "ready").is_file():
+            if proc.poll() is not None:
+                raise RuntimeError("HTML 采集进程提前退出；看 capture-ffmpeg.log")
+            if time.time() > deadline:
+                stop_capture_process()
+                raise RuntimeError("HTML 采集启动超时")
+            time.sleep(0.05)
     elif mode == "app":
         # 先置顶 App、改到指定尺寸，再按真实窗口 bounds 算录屏区域
         window = prepare_app_window(cfg, width, height)
@@ -697,11 +747,22 @@ def start_capture_process(cfg: dict) -> dict:
                 raise RuntimeError("HTML 采集启动超时")
             time.sleep(0.05)
 
+    capture_start = time.time()
+    if mode == "html":
+        start_file = out / "video-start.json"
+        if start_file.is_file():
+            try:
+                capture_start = float(json.loads(start_file.read_text(encoding="utf-8"))["ts"])
+            except Exception:
+                pass
+
     CAPTURE.update({
         "active": True, "job": job, "dir": out, "mode": mode,
         "proc": proc, "manifest": str(manifest) if manifest else None,
         "video": str(video) if video else None,
-        "startWall": time.time(), "markers": [], "config": dict(cfg),
+        "startWall": capture_start, "markers": [], "config": dict(cfg),
+        "building": False, "progress": 0.0, "progressText": "",
+        "result": None, "error": None,
     })
     return {
         "ok": True,
@@ -714,13 +775,48 @@ def start_capture_process(cfg: dict) -> dict:
     }
 
 
+def set_build_progress(value: float, text: str) -> None:
+    CAPTURE["progress"] = max(0.0, min(1.0, value))
+    CAPTURE["progressText"] = text
+
+
 def stop_capture() -> dict:
+    if CAPTURE.get("building"):
+        return {"ok": True, "job": CAPTURE.get("job"), "building": True}
     if not CAPTURE.get("active"):
         raise RuntimeError("没有正在进行的采集")
+
     stop_capture_process()
-    result = build_auto_compare()
-    CAPTURE.update({"active": False, "proc": None})
-    return result
+    CAPTURE.update({
+        "active": False,
+        "proc": None,
+        "building": True,
+        "progress": 0.01,
+        "progressText": "正在整理 marker…",
+        "result": None,
+        "error": None,
+    })
+
+    def worker() -> None:
+        try:
+            set_build_progress(0.04, "正在切段、写索引、生成视频…")
+            result = build_auto_compare()
+            CAPTURE.update({
+                "building": False,
+                "progress": 1.0,
+                "progressText": "完成",
+                "result": result,
+            })
+        except Exception as e:
+            CAPTURE.update({
+                "building": False,
+                "progress": 1.0,
+                "progressText": "失败",
+                "error": str(e),
+            })
+
+    threading.Thread(target=worker, daemon=True).start()
+    return {"ok": True, "job": CAPTURE.get("job"), "building": True}
 
 
 def build_auto_compare() -> dict:
@@ -747,13 +843,21 @@ def build_auto_compare() -> dict:
             pairs[f"{key}-{action}"] = find_marker_pairs(markers, label, action)
             take_count = max(take_count, len(pairs[f"{key}-{action}"]))
 
-    takes: list[dict] = []
+    work_total = max(1, take_count * len(labels) * 2 * 3)
+    work_done = 0
+
+    progress_lock = threading.Lock()
+
+    def work(text: str) -> None:
+        nonlocal work_done
+        with progress_lock:
+            work_done += 1
+            set_build_progress(0.04 + 0.94 * work_done / work_total, text)
+
+    # 先把所有 (组 × 路 × 动作) 摊平，再并行处理；不再一段一段串行等 ffmpeg。
+    segments: list[dict] = []
     for take_index in range(take_count):
         take_no = take_index + 1
-        results: dict[str, dict] = {}
-        rows_by_action: dict[str, list[dict]] = {"expand": [], "collapse": []}
-        videos: dict[str, str] = {}
-
         for label_index, label in enumerate(labels):
             key = "A" if label_index == 0 else "B"
             for action in ("expand", "collapse"):
@@ -761,80 +865,136 @@ def build_auto_compare() -> dict:
                 out = STUDIO / job / subdir
                 pair_list = pairs[f"{key}-{action}"]
                 if take_index >= len(pair_list):
-                    results[subdir] = {"count": 0, "frames": [], "error": "这一组缺 marker"}
-                    rows_by_action[action].append({
-                        "label": f"{key} {label} · {action}", "note": "这一组缺 marker", "dir": out, "frames": [],
+                    segments.append({
+                        "take_no": take_no, "key": key, "label": label, "action": action,
+                        "subdir": subdir, "out": out, "missing": "这一组缺 marker",
                     })
                     continue
-
                 sm, em = pair_list[take_index]
-                start_wall = float(sm.get("serverWall", 0))
-                end_wall = float(em.get("serverWall", 0))
+                start_wall = float(sm.get("clientWall") or sm.get("serverWall") or 0)
+                end_wall = float(em.get("clientWall") or em.get("serverWall") or 0)
                 if end_wall <= start_wall:
-                    results[subdir] = {"count": 0, "frames": [], "error": "marker 时间错误"}
+                    segments.append({
+                        "take_no": take_no, "key": key, "label": label, "action": action,
+                        "subdir": subdir, "out": out, "missing": "marker 时间错误",
+                    })
                     continue
-
-                out.mkdir(parents=True, exist_ok=True)
-                if mode == "app" and CAPTURE.get("video") is not None:
-                    res = extract(
-                        {
-                            "path": str(CAPTURE["video"]),
-                            "start": start_wall - float(CAPTURE["startWall"]) - pre_s,
-                            "duration": end_wall - start_wall + pre_s + post_s,
-                            "fps": fps,
-                        },
-                        job=job,
-                        subdir=subdir,
-                    )
-                else:
-                    res = build_frames_from_manifest(
-                        Path(CAPTURE["manifest"]) if CAPTURE.get("manifest") else STUDIO / job / "manifest.jsonl",
-                        STUDIO / job / "frames",
-                        start_wall,
-                        end_wall,
-                        out,
-                        fps,
-                        pre_s,
-                        post_s,
-                    )
-                    res["job"] = job
-                    res["subdir"] = subdir
-                    res["sheet"] = f"/frames/{job}/{subdir}/contact-sheet.png" if res.get("sheet") else None
-
-                stamp_timecodes(out, start_wall - pre_s, fps, start_wall)
-                clip = make_clip_video(out, fps, job, subdir)
-                if clip is not None:
-                    res["video"] = clip
-                    videos[f"{key}-{action}"] = clip
-                res.update({"key": key, "label": label, "start": start_wall, "end": end_wall})
-                results[subdir] = res
-                rows_by_action[action].append({
-                    "label": f"{key} {label} · {action}",
-                    "note": f"#{take_no} · {end_wall - start_wall:.3f}s · +{pre_frames}/-{post_frames}帧",
-                    "dir": out,
-                    "frames": res.get("frames") or [],
+                segments.append({
+                    "take_no": take_no, "key": key, "label": label, "action": action,
+                    "subdir": subdir, "out": out, "start_wall": start_wall, "end_wall": end_wall,
                 })
 
+    def process_segment(seg: dict) -> dict:
+        take_no, key, action = seg["take_no"], seg["key"], seg["action"]
+        out, subdir = seg["out"], seg["subdir"]
+        start_wall, end_wall = seg["start_wall"], seg["end_wall"]
+        try:
+            out.mkdir(parents=True, exist_ok=True)
+            work(f"第 {take_no} 组：{key} {action} 抽帧")
+            if CAPTURE.get("video") is not None:
+                # HTML / App 都是连续视频；按 marker 相对首帧墙钟裁，停止后再切帧。
+                res = extract(
+                    {
+                        "path": str(CAPTURE["video"]),
+                        "start": start_wall - float(CAPTURE["startWall"]) - pre_s,
+                        "duration": end_wall - start_wall + pre_s + post_s,
+                        "fps": fps,
+                    },
+                    job=job,
+                    subdir=subdir,
+                )
+            else:
+                res = build_frames_from_manifest(
+                    Path(CAPTURE["manifest"]) if CAPTURE.get("manifest") else STUDIO / job / "manifest.jsonl",
+                    STUDIO / job / "frames",
+                    start_wall,
+                    end_wall,
+                    out,
+                    fps,
+                    pre_s,
+                    post_s,
+                )
+                res["job"] = job
+                res["subdir"] = subdir
+                res["sheet"] = f"/frames/{job}/{subdir}/contact-sheet.png" if res.get("sheet") else None
+
+            work(f"第 {take_no} 组：{key} {action} 写时间码索引")
+            write_timecode_sidecar(out, start_wall - pre_s, fps, start_wall)
+            attach_timecodes(out, res.get("frames") or [])
+            work(f"第 {take_no} 组：{key} {action} 生成视频")
+            clip = make_clip_video(out, fps, job, subdir)
+            if clip is not None:
+                res["video"] = clip
+                res["clipPath"] = str(out / "clip.mp4")
+            res.update({"key": key, "label": seg["label"], "start": start_wall, "end": end_wall})
+            return {"ok": True, "res": res, "clip": clip}
+        except Exception as e:
+            return {"ok": False, "error": str(e), "res": {"count": 0, "frames": [], "error": str(e)}}
+
+    valid = [s for s in segments if "missing" not in s]
+    completed: dict[int, dict] = {}
+    if valid:
+        with ThreadPoolExecutor(max_workers=min(6, max(2, len(valid)))) as pool:
+            futures = {pool.submit(process_segment, s): i for i, s in enumerate(segments) if "missing" not in s}
+            for fut, idx in futures.items():
+                completed[idx] = fut.result()
+
+    take_data = {
+        n: {"results": {}, "rows": {"expand": [], "collapse": []}, "videos": {}}
+        for n in range(1, take_count + 1)
+    }
+    for idx, seg in enumerate(segments):
+        slot = take_data[seg["take_no"]]
+        subdir = seg["subdir"]
+        if "missing" in seg:
+            note = seg["missing"]
+            res = {"count": 0, "frames": [], "error": note}
+            slot["results"][subdir] = res
+            slot["rows"][seg["action"]].append({
+                "label": f"{seg['key']} {seg['label']} · {seg['action']}",
+                "note": note, "dir": seg["out"], "frames": [],
+            })
+            continue
+
+        done = completed.get(idx) or {"ok": False, "res": {"count": 0, "frames": [], "error": "未处理"}, "clip": None}
+        res = done["res"]
+        slot["results"][subdir] = res
+        if done.get("clip") is not None:
+            slot["videos"][f"{seg['key']}-{seg['action']}"] = done["clip"]
+        note = done.get("error") or (
+            f"#{seg['take_no']} · {seg['end_wall'] - seg['start_wall']:.3f}s · +{pre_frames}/-{post_frames}帧"
+        )
+        slot["rows"][seg["action"]].append({
+            "label": f"{seg['key']} {seg['label']} · {seg['action']}",
+            "note": note, "dir": seg["out"], "frames": res.get("frames") or [],
+        })
+
+    takes: list[dict] = []
+    for take_no in range(1, take_count + 1):
+        slot = take_data[take_no]
         sheets: dict[str, str | None] = {}
         for action in ("expand", "collapse"):
-            sheet = make_compare_sheet(job, f"{action}-take{take_no:02d}", rows_by_action[action])
+            sheet = make_compare_sheet(job, f"{action}-take{take_no:02d}", slot["rows"][action])
             sheets[action] = f"/frames/{job}/compare-{action}-take{take_no:02d}.png" if sheet is not None else None
-
         takes.append({
             "index": take_no,
             "label": f"第 {take_no} 组",
-            "results": results,
+            "results": slot["results"],
             "sheets": sheets,
-            "videos": videos,
+            "videos": slot["videos"],
         })
 
     first = takes[0] if takes else {"index": 0, "label": "无", "results": {}, "sheets": {}, "videos": {}}
+    source_video = CAPTURE.get("video")
+    preview_video = make_preview_video(Path(source_video), STUDIO / job, fps) if source_video else None
     manifest = {
         "job": job,
         "mode": mode,
         "fps": fps,
         "config": cfg,
         "markers": markers,
+        "captureStartWall": float(CAPTURE.get("startWall") or 0),
+        "sourceVideo": preview_video or source_video,
         "takes": takes,
         "results": first["results"],
         "sheets": first["sheets"],
@@ -879,7 +1039,27 @@ label{color:var(--dim)}
 #log{white-space:pre-wrap;color:#ffb4b4;min-height:18px}
 #resultImgs,#resultVideos{display:grid;grid-template-columns:1fr;gap:10px}
 #resultImgs img,#resultVideos video{width:100%;border:1px solid var(--line);border-radius:8px}
+.timeline{border:1px solid var(--line);border-radius:8px;padding:8px;margin:8px 0;background:#191919}
+.timeline-row{display:grid;grid-template-columns:150px 1fr 90px;gap:8px;align-items:center;margin:5px 0}
+.timeline-track{position:relative;height:22px;border-radius:5px;background:#101010;border:1px solid #333;overflow:hidden}
+.timeline-bar{position:absolute;top:2px;bottom:2px;border-radius:4px;background:var(--ok);cursor:pointer;min-width:3px}
+.timeline-bar.b{background:#66a3ff}
+.timeline-bar:hover{filter:brightness(1.25)}
 .hint{color:var(--dim);font-size:12px}
+.segment{border:1px solid var(--line);border-radius:8px;padding:8px;margin:8px 0;background:#191919}
+.segment-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
+.segment-head b{color:var(--warn)}
+.segment video{width:100%;max-height:320px;margin-top:8px;border:1px solid var(--line);border-radius:6px;background:#000}
+.frame-strip{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:5px;max-height:230px;overflow:auto}
+.frame-strip img{width:100%;display:block;border:1px solid #333;border-radius:4px;cursor:zoom-in}
+.frame-strip img.active{border-color:var(--ok)}
+#frameViewer{position:fixed;inset:0;z-index:200000;background:rgba(0,0,0,.94);display:none;padding:14px}
+#frameViewer .fv-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+#frameViewer .fv-stage{display:flex;gap:10px;height:calc(100vh - 150px)}
+#frameViewer .fv-stage > img{flex:1;min-width:0;height:100%;object-fit:contain;background:#000;border:1px solid var(--line)}
+#frameViewer .fv-strip{width:150px;overflow:auto;display:grid;grid-template-columns:1fr;gap:4px;align-content:start}
+#frameViewer .fv-strip img{width:100%;display:block;border:1px solid #333;border-radius:3px;cursor:pointer}
+#frameViewer .fv-strip img.active{border-color:var(--ok)}
 </style>
 </head>
 <body>
@@ -921,7 +1101,10 @@ label{color:var(--dim)}
     <button id="captureStartBtn" class="primary">开始自动采集</button>
     <button id="captureStopBtn">停止并对照</button>
   </div>
-  <div id="captureStatus" class="meta">持续录制模式：点开始后一直录，marker 负责对齐；点停止再切组。每帧带时间码水印。</div>
+  <div id="captureStatus" class="meta">持续录制模式：录制时只录连续视频；页面 HUD 自带时间显示。点停止后再切组、生成视频，不往帧上烧水印。</div>
+  <div style="height:4px;background:#111;border-radius:3px;overflow:hidden;margin-top:6px">
+    <div id="captureBar" style="height:100%;width:0;background:var(--ok);transition:width .2s"></div>
+  </div>
 </div>
 
 <div id="slots"></div>
@@ -931,8 +1114,24 @@ label{color:var(--dim)}
     <div id="resultMeta">尚未抽帧</div>
     <label id="takeRow" style="display:none">选择组 <select id="takeSelect"></select></label>
   </div>
+  <div id="resultTimeline"></div>
   <div id="resultVideos"></div>
   <div id="resultImgs"></div>
+</div>
+
+<div id="frameViewer">
+  <div class="fv-bar">
+    <b id="fvTitle">逐帧查看</b>
+    <button id="fvPrev">← 上一帧</button>
+    <button id="fvNext">下一帧 →</button>
+    <button id="fvPlay">播放</button>
+    <span id="fvInfo" class="hint"></span>
+    <button id="fvClose" style="margin-left:auto">关闭 Esc</button>
+  </div>
+  <div class="fv-stage">
+    <img id="fvImage" src="">
+    <div id="fvStrip" class="fv-strip"></div>
+  </div>
 </div>
 
 <script>
@@ -1079,6 +1278,132 @@ function toggleB(){
   if(panel) panel.style.display=$('useB').checked?'':'none';
 }
 
+const frameView = {frames:[], index:0, title:'', timer:null};
+function renderSegment(k,action,res,host){
+  const frames=res&&res.frames?res.frames:[];
+  const count=frames.length;
+  const wrap=document.createElement('div'); wrap.className='segment';
+  const label=(res&&res.label)||(k==='A'?'HTML':'真代码');
+  const actionName=action==='expand'?'展开':'收起';
+  const sendDisabled=!(res&&res.clipPath)?'disabled title="这一段没有 clipPath"':'';
+  const error=(res&&res.error)?`<span class="hint" style="color:#ffb4b4">${res.error}</span>`:'';
+  wrap.innerHTML=`<div class="segment-head">
+    <b>${k} · ${actionName}</b>
+    <span class="hint">${label} · ${count} 帧${res&&res.delta!==undefined?` · Δ${res.delta}ms`:''}</span>
+    ${error}
+    <button data-view="${k}-${action}">逐帧查看</button>
+    <button data-load="${k}-${action}" ${sendDisabled}>送回 ${k} 裁剪区</button>
+  </div>`;
+  if(res&&res.video){
+    const v=document.createElement('video'); v.src=res.video; v.controls=true; v.preload='metadata';
+    wrap.appendChild(v);
+  }
+  const strip=document.createElement('div'); strip.className='frame-strip';
+  frames.forEach((f,i)=>{
+    const img=document.createElement('img'); img.src=f.url; img.loading='lazy'; img.title=`#${i} ${f.time||''}s ${f.stamp||''}`;
+    img.onclick=()=>openFrameView(`${k} · ${actionName} · ${label}`,frames,i);
+    strip.appendChild(img);
+  });
+  wrap.appendChild(strip); host.appendChild(wrap);
+  wrap.querySelector('[data-view]').onclick=()=>openFrameView(`${k} · ${actionName} · ${label}`,frames,0);
+  const loadBtn=wrap.querySelector('[data-load]');
+  if(loadBtn) loadBtn.onclick=()=>loadSegmentToSlot(k,action,res);
+}
+async function loadSegmentToSlot(k,action,res){
+  if(k==='B'&&!$('useB').checked){ $('useB').checked=true; toggleB(); }
+  if(!res||!res.clipPath) return err('这一段没有可用的 clipPath');
+  setv(`${k}_path`,res.clipPath);
+  await probe(k);
+  setv(`${k}_${action}_start`,'0');
+  setv(`${k}_${action}_end`,((res.count||0)/(fps())).toFixed(3));
+  ['cx','cy','cw','ch'].forEach(x=>setv(`${k}_${action}_${x}`,''));
+  syncTimeToFrame(k,action);
+  const panel=$(`${k}_path`).closest('.panel'); if(panel) panel.scrollIntoView({behavior:'smooth',block:'center'});
+}
+function openFrameView(title,frames,index=0){
+  if(!frames||!frames.length) return err('这一段没有帧');
+  frameView.title=title; frameView.frames=frames;
+  $('frameViewer').style.display='block';
+  $('fvTitle').textContent=title;
+  const strip=$('fvStrip'); strip.innerHTML='';
+  frames.forEach((f,i)=>{
+    const img=document.createElement('img'); img.src=f.url; img.loading='lazy'; img.title=`#${i}`;
+    img.onclick=()=>setFrame(i); strip.appendChild(img);
+  });
+  setFrame(index);
+}
+function closeFrameView(){
+  if(frameView.timer){ clearInterval(frameView.timer); frameView.timer=null; }
+  $('fvPlay').textContent='播放';
+  $('frameViewer').style.display='none';
+}
+function setFrame(i){
+  const n=frameView.frames.length; if(!n) return;
+  frameView.index=(i+n)%n;
+  const f=frameView.frames[frameView.index];
+  $('fvImage').src=f.url;
+  const bits=[`#${String(frameView.index).padStart(4,'0')}/${n-1}`, `${f.time||0}s`];
+  if(f.stamp) bits.push(f.stamp);
+  if(f.delta!==undefined) bits.push(`Δ${f.delta}ms`);
+  $('fvInfo').textContent=bits.join(' · ');
+  [...$('fvStrip').children].forEach((el,j)=>el.classList.toggle('active',j===frameView.index));
+  const active=$('fvStrip').children[frameView.index]; if(active) active.scrollIntoView({block:'nearest'});
+}
+function stepFrame(n){ setFrame(frameView.index+n); }
+function toggleFramePlay(){
+  if(frameView.timer){ clearInterval(frameView.timer); frameView.timer=null; $('fvPlay').textContent='播放'; return; }
+  $('fvPlay').textContent='暂停';
+  frameView.timer=setInterval(()=>setFrame(frameView.index+1),100);
+}
+$('fvPrev').onclick=()=>stepFrame(-1);
+$('fvNext').onclick=()=>stepFrame(1);
+$('fvPlay').onclick=toggleFramePlay;
+$('fvClose').onclick=closeFrameView;
+document.addEventListener('keydown',e=>{
+  if($('frameViewer').style.display!=='block') return;
+  if(e.key==='ArrowLeft'){ e.preventDefault(); stepFrame(-1); }
+  else if(e.key==='ArrowRight'){ e.preventDefault(); stepFrame(1); }
+  else if(e.key==='Escape'){ e.preventDefault(); closeFrameView(); }
+  else if(e.key===' '){ e.preventDefault(); toggleFramePlay(); }
+});
+
+function renderTimeline(j,take){
+  const host=$('resultTimeline'); host.innerHTML='';
+  const base=j.captureStartWall||0;
+  const all=(j.takes||[]).flatMap(t=>Object.values(t.results||{})).filter(r=>r&&r.start&&r.end);
+  if(!all.length) return;
+  let lo=Math.min(...all.map(r=>r.start-base))-0.2;
+  let hi=Math.max(...all.map(r=>r.end-base))+0.2;
+  if(hi<=lo) hi=lo+1;
+  const rows=[];
+  ['expand','collapse'].forEach(action=>{
+    ['A','B'].forEach(k=>{
+      const resKey=Object.keys(take.results||{}).find(x=>x.startsWith(`${k}-${action}`));
+      const res=resKey?take.results[resKey]:null;
+      if(!res||!res.start||!res.end) return;
+      rows.push({key:k,action,res,left:(res.start-base-lo)/(hi-lo)*100,width:Math.max(0.5,(res.end-res.start)/(hi-lo)*100)});
+    });
+  });
+  if(!rows.length) return;
+  const wrap=document.createElement('div'); wrap.className='timeline';
+  const title=document.createElement('div'); title.className='hint';
+  title.textContent=`分段时间轴：${take.label||''} · 起点 ${lo.toFixed(2)}s → ${hi.toFixed(2)}s（相对录像起点）`;
+  wrap.appendChild(title);
+  rows.forEach(r=>{
+    const row=document.createElement('div'); row.className='timeline-row';
+    const name=document.createElement('div'); name.textContent=`${r.key} ${r.action==='expand'?'展开':'收起'}`;
+    const track=document.createElement('div'); track.className='timeline-track';
+    const bar=document.createElement('div'); bar.className='timeline-bar'+(r.key==='B'?' b':'');
+    bar.style.left=r.left+'%'; bar.style.width=r.width+'%';
+    bar.title=`${r.res.label||r.key} · ${(r.res.start-base).toFixed(3)}s → ${(r.res.end-base).toFixed(3)}s · ${r.res.count||0} 帧`;
+    bar.onclick=()=>openFrameView(name.textContent,r.res.frames||[],0);
+    track.appendChild(bar);
+    const range=document.createElement('div'); range.className='hint';
+    range.textContent=`${(r.res.start-base).toFixed(2)}–${(r.res.end-base).toFixed(2)}s`;
+    row.append(name,track,range); wrap.appendChild(row);
+  });
+  host.appendChild(wrap);
+}
 function showResult(j,prefix){
   $('resultMeta').textContent=prefix + (j.job?` · ${j.job}`:'');
   const takes=j.takes||[];
@@ -1087,19 +1412,65 @@ function showResult(j,prefix){
   takes.forEach((t,i)=>{
     const o=document.createElement('option'); o.value=i; o.textContent=t.label||`第 ${i+1} 组`; sel.appendChild(o);
   });
-  sel.onchange=()=>renderTake(j,takes[parseInt(sel.value||0)]||null);
-  renderTake(j,takes[0]||{sheets:j.sheets||{},videos:j.videos||{},results:j.results||{}});
+  sel.onchange=()=>{
+    const t=takes[parseInt(sel.value||0)]||null;
+    renderTake(j,t); renderTimeline(j,t||{}); autoLoadTakeToSlots(j,t);
+  };
+  const first=takes[0]||{sheets:j.sheets||{},videos:j.videos||{},results:j.results||{}};
+  renderTake(j,first); renderTimeline(j,first); autoLoadTakeToSlots(j,first);
+}
+async function autoLoadTakeToSlots(j,take){
+  if(!j.sourceVideo||!take) return;
+  const base=j.captureStartWall||0;
+  const loaded=[];
+  ['A','B'].forEach(k=>{
+    const actions={};
+    ['expand','collapse'].forEach(action=>{
+      const key=Object.keys(take.results||{}).find(x=>x.startsWith(`${k}-${action}`));
+      const res=key?take.results[key]:null;
+      if(res&&res.start&&res.end){
+        actions[action]={start:(res.start-base).toFixed(3),end:(res.end-base).toFixed(3),label:res.label||''};
+      }
+    });
+    if(Object.keys(actions).length) loaded.push({key:k,actions});
+  });
+  for(const slot of loaded){
+    const k=slot.key;
+    if(k==='B'&&!$('useB').checked){ $('useB').checked=true; toggleB(); }
+    setv(`${k}_path`,j.sourceVideo);
+    if(slot.actions.expand.label) setv(`${k}_label`,slot.actions.expand.label);
+    else if(slot.actions.collapse.label) setv(`${k}_label`,slot.actions.collapse.label);
+    setv(`${k}_note`,`自动采集 ${j.job||''}`);
+    if(j.fps) setv('fps',String(Math.round(j.fps)));
+    await probe(k);
+    ['expand','collapse'].forEach(action=>{
+      const a=slot.actions[action]; if(!a) return;
+      setv(`${k}_${action}_start`,a.start);
+      setv(`${k}_${action}_end`,a.end);
+      ['cx','cy','cw','ch'].forEach(x=>setv(`${k}_${action}_${x}`,''));
+      syncTimeToFrame(k,action);
+    });
+  }
+  if(loaded.length) $('log').textContent=`已把 ${loaded.map(x=>x.key).join('/')} 路原始录像和 ${Object.values(loaded[0].actions).length} 段起止自动装入裁剪区。`;
 }
 function renderTake(j,take){
-  const sheets=(take&&take.sheets)||{}, videos=(take&&take.videos)||{};
+  const sheets=(take&&take.sheets)||{};
+  const results=(take&&take.results)||{};
   const vhost=$('resultVideos'); vhost.innerHTML='';
-  [['A-expand','A 展开视频'],['B-expand','B 展开视频'],['A-collapse','A 收起视频'],['B-collapse','B 收起视频']].forEach(([key,title])=>{
-    if(!videos[key]) return;
-    const wrap=document.createElement('div');
-    wrap.innerHTML=`<div class="hint">${title}</div>`;
-    const v=document.createElement('video'); v.src=videos[key]; v.controls=true; wrap.appendChild(v);
-    vhost.appendChild(wrap);
+  const vhead=document.createElement('div'); vhead.className='hint'; vhead.textContent='逐段逐帧编辑：点缩略帧放大，方向键 ←/→ 连续走帧；也可把这一段送回裁剪区。';
+  vhost.appendChild(vhead);
+  [['A','expand'],['B','expand'],['A','collapse'],['B','collapse']].forEach(([k,action])=>{
+    const prefix=`${k}-${action}`;
+    const resKey=Object.keys(results).find(x=>x===prefix||x.startsWith(prefix+'-take')||x.startsWith(prefix+'-'));
+    const res=resKey?results[resKey]:null;
+    if(res && res.count>0) renderSegment(k,action,res,vhost);
   });
+  const emptyB=Object.entries(results).filter(([key,res])=>key.startsWith('B-') && !(res&&res.count>0));
+  if(emptyB.length){
+    const hint=document.createElement('div'); hint.className='hint';
+    hint.textContent='B 路这一组没有收到 marker；若只采了一路，请取消勾选「启用 B 路对照」。';
+    vhost.appendChild(hint);
+  }
   const host=$('resultImgs'); host.innerHTML='';
   [['expand','展开对照'],['collapse','收起对照']].forEach(([key,title])=>{
     const wrap=document.createElement('div');
@@ -1159,18 +1530,44 @@ async function pollCaptureGroups(target){
   }catch(e){}
   autoStopTimer=setTimeout(()=>pollCaptureGroups(target),1000);
 }
+let buildTimer=null;
+async function pollBuild(){
+  if(buildTimer){ clearTimeout(buildTimer); buildTimer=null; }
+  try{
+    const r=await fetch('/api/capture/status'); const j=await r.json();
+    if(j.error){
+      $('captureStatus').textContent='生成失败：'+j.error;
+      return;
+    }
+    const pct=Math.round((j.progress||0)*100);
+    $('captureBar').style.width=pct+'%';
+    $('captureStatus').textContent=`正在生成对照 ${pct}% · ${j.progressText||''}`;
+    if(j.building){
+      buildTimer=setTimeout(pollBuild,300);
+      return;
+    }
+    if(j.resultReady){
+      const rr=await fetch('/api/capture/result'); const done=await rr.json();
+      if(!done.ok) throw new Error(done.error||'没有结果');
+      const takes=(done.takes||[]).length;
+      const counts=(done.takes&&done.takes[0]&&done.takes[0].results)||done.results||{};
+      const parts=Object.entries(counts).map(([k,v])=>`${k}:${v.count||0}`).join(' · ');
+      $('captureStatus').textContent=`完成：${done.job} · ${takes} 组 · ${parts}`;
+      showResult(done,'自动采集完成');
+      return;
+    }
+    buildTimer=setTimeout(pollBuild,300);
+  }catch(e){ err(String(e.message||e)); $('captureStatus').textContent='生成失败'; }
+}
 async function stopCapture(){
   if(autoStopTimer){ clearTimeout(autoStopTimer); autoStopTimer=null; }
-  err(''); $('captureStatus').textContent='正在停止并生成对照…';
+  if(buildTimer){ clearTimeout(buildTimer); buildTimer=null; }
+  err(''); $('captureBar').style.width='0%'; $('captureStatus').textContent='正在停止并生成对照…';
   try{
     const r=await fetch('/api/capture/stop',{method:'POST'});
     const j=await r.json();
     if(!j.ok) throw new Error(j.error||'停止失败');
-    const takes=(j.takes||[]).length;
-    const counts=(j.takes&&j.takes[0]&&j.takes[0].results)||j.results||{};
-    const parts=Object.entries(counts).map(([k,v])=>`${k}:${v.count||0}`).join(' · ');
-    $('captureStatus').textContent=`完成：${j.job} · ${takes} 组 · ${parts}`;
-    showResult(j,'自动采集完成');
+    pollBuild();
   }catch(e){ err(String(e.message||e)); $('captureStatus').textContent='停止失败'; }
 }
 
@@ -1323,7 +1720,7 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if path == "/island-morph.html":
-            target = ROOT / ".scratch" / "island-morph.html"
+            target = ROOT / "tools" / "video-studio" / "island-morph.html"
             if not target.is_file():
                 return self.send_error_text("not found", 404)
             return self.stream_file(target)
@@ -1374,8 +1771,19 @@ class Handler(BaseHTTPRequestHandler):
                 "targetGroups": int(cfg.get("targetGroups", 0) or 0),
                 "counts": counts,
                 "markerCount": len(markers),
+                "building": CAPTURE.get("building", False),
+                "progress": CAPTURE.get("progress", 0.0),
+                "progressText": CAPTURE.get("progressText", ""),
+                "error": CAPTURE.get("error"),
+                "resultReady": CAPTURE.get("result") is not None,
             })
             return
+
+        if path == "/api/capture/result":
+            result = CAPTURE.get("result")
+            if result is None:
+                return self.send_json({"ok": False, "error": CAPTURE.get("error") or "还没有结果"})
+            return self.send_json({"ok": True, **result})
 
         if path == "/api/open-folder":
             try:
@@ -1398,7 +1806,27 @@ class Handler(BaseHTTPRequestHandler):
             if post_path == "/api/marker":
                 row = dict(params)
                 row["serverWall"] = time.time()
-                CAPTURE.setdefault("markers", []).append(row)
+                markers_now = CAPTURE.setdefault("markers", [])
+                event_now = str(row.get("event") or "")
+                label_now = row.get("label")
+                action_now = event_now.split(".")[0]
+                # 服务端也兜一层：同一事件 150ms 内重复、click 后 1s 内的 start 都丢掉
+                duplicate = any(
+                    m.get("label") == label_now
+                    and m.get("event") == event_now
+                    and row["serverWall"] - float(m.get("serverWall", 0)) < 0.15
+                    for m in reversed(markers_now[-8:])
+                )
+                start_after_click = event_now.endswith(".start") and any(
+                    m.get("label") == label_now
+                    and m.get("event") == f"{action_now}.click"
+                    and 0 <= row["serverWall"] - float(m.get("serverWall", 0)) < 1
+                    for m in reversed(markers_now[-8:])
+                )
+                if duplicate or start_after_click:
+                    self.send_json({"ok": True, "duplicate": True, "event": event_now, "label": label_now})
+                    return
+                markers_now.append(row)
                 if CAPTURE.get("dir") is not None:
                     with (Path(CAPTURE["dir"]) / "markers.jsonl").open("a", encoding="utf-8") as fh:
                         fh.write(json.dumps(row, ensure_ascii=False) + "\n")

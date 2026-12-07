@@ -2998,6 +2998,8 @@ export default function PageReport({
             sinceMs: null,
             dismiss: () => setReplay(null),
             reopen: () => {},
+            park: () => setReplay(null),
+            close: () => setReplay(null),
             silent: false,
             quietUntil: null,
           }}

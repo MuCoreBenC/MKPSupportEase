@@ -85,7 +85,7 @@ function Dots() {
 
 export default function PostProcessChip({ view }: { view: PostProcessRunView }) {
   const tr = useT()
-  const { run, dismissed, reopen, quietUntil, parked } = view
+  const { run, chipVisible: chipOn = view.dismissed, reopen, quietUntil, parked } = view
   /* 两种胶囊都从同一处 reopen：点下去先把 rect 留给它自己卸载后的 morph */
   const reopenFromChip = () => {
     /* 采集起点要落在「点按钮」这一刻，不是等 runMorph 起手 */
@@ -118,7 +118,7 @@ export default function PostProcessChip({ view }: { view: PostProcessRunView }) 
    * 免得点胶囊把模态框翻回来时两处同框。
    */
   if (run === null) return null
-  if (!showsPostProcessChip({ run, dismissed, quietUntil, expired, parked })) return null
+  if (!showsPostProcessChip({ run, dismissed: chipOn, quietUntil, expired, parked })) return null
 
   /* ---- 跑着：三颗点 + 百分比 ---- */
   if (run.finished === null) {

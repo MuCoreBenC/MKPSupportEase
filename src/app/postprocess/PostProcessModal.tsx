@@ -55,7 +55,8 @@ import TitlebarChip from '../components/TitlebarChip'
 import { HeadNote, Modal, NoticeHero, PageToggle } from '../../components/modal'
 import { captureMark, runMorph } from '../../components/modal/morph'
 import { questionUiState } from './questionUi'
-import { estimatedPrintTimeSeconds } from './facts'
+import { canCollapsePostProcess, estimatedPrintTimeSeconds } from './facts'
+import type { CollapseTarget } from './displayState'
 import { FAIL_FIX_TARGETS, SETTINGS_TARGET_TOWER } from '../settings/targets'
 import type { SettingsTargetId } from '../settings/targets'
 import { percentOf, stepName } from './steps'
@@ -85,11 +86,18 @@ const SETTLE_MAX_MS = 8000
  */
 const LEAD_FADE_MS = 160
 
+/** 统一收起入口 */
+export type PostProcessCollapse = () => void
+
 export interface PostProcessModalProps {
   /** 那一趟的现况（`usePostProcessRun` 给的那一份；App 拿着它，后台那条窄条也要） */
   view: PostProcessRunView
   /** 「查看详情」：跨页跳转的出口由外壳给（页面 / 浮层不该伸手改页签） */
   onOpenReport: () => void
+  /** 外壳注册统一收起入口：页签 / 设置折叠都走这一条 morph */
+  onRegisterCollapse?: (collapse: PostProcessCollapse | null) => void
+  /** 任何一条收起路径起手时通知外壳，取消页签错峰定时器 */
+  onCollapseStart?: () => void
   /**
    * 「去设置里打开智能塔位置」的出口（2026-11-04）：碰撞失败那一页给用户一条明路。
    * 同样由外壳给 —— 这一屏不伸手改页签；不给就不摆那颗钮（只剩句子）。
@@ -1086,9 +1094,12 @@ export default function PostProcessModal({
   view,
   onOpenReport,
   onOpenSettings,
+  onRegisterCollapse,
+  onCollapseStart,
 }: PostProcessModalProps) {
   const tr = useT()
   const { run, dismiss } = view
+  const collapsingRef = useRef(false)
   /*
    * 「关闭」= 真的收场（2026-11-04）：模态框与右上角那枚停驻胶囊一起撤。
    * 回放 / 预览是手写的 view 字面量（没有这套状态机），那时退回原来的 `dismiss`。
@@ -1097,15 +1108,27 @@ export default function PostProcessModal({
    * 收起过场：把已经挂在 body 的那套 frame/box 交给通用控制器。
    * 量不到胶囊 / 节点不在了就直落 —— 动画永远不许挡住关闭。
    */
-  const closeWithMorph = (next: () => void) => {
+  const closeWithMorph = (target: CollapseTarget, fallback: () => void) => {
+    /* 页签切换会和设置页折叠同一帧打到这儿；同一趟只允许起手一次 */
+    if (collapsingRef.current) return
+    collapsingRef.current = true
+    onCollapseStart?.()
+    /*
+     * ★ 起手就把业务状态推进 collapsing：胶囊立刻出现，morph 只负责画面。
+     * 等 onDone 才写 dismiss/park 是旧口径 —— 结果事件若落在这 540ms 里，
+     * 旧 ref 还以为屏在前台，胶囊就会被丢掉。
+     */
+    view.beginCollapse?.(target)
     /* 采集起点落在用户动作这一刻，不是等 runMorph 起手 */
     captureMark('collapse.click')
     const chip = getChipRect()
     const frame = document.querySelector<HTMLElement>('[data-testid="postprocess-morph-frame"]')
     const box = document.querySelector<HTMLElement>('[data-testid="postprocess-dialog"]')
     if (chip === null || frame === null || box === null) {
+      collapsingRef.current = false
       forgetChip()
-      next()
+      if (view.settleCollapse !== undefined) view.settleCollapse()
+      else fallback()
       return
     }
     const from = frame.getBoundingClientRect()
@@ -1119,15 +1142,17 @@ export default function PostProcessModal({
       to: chip,
       dir: 'close',
       onDone: () => {
+        collapsingRef.current = false
         forgetChip()
-        next()
+        if (view.settleCollapse !== undefined) view.settleCollapse()
+        else fallback()
       },
     })
   }
 
   /** 页脚「关闭」/「查看报告」= 真收场：播完过场再撤胶囊 */
   const closeRaw = view.close ?? dismiss
-  const finishForGood = () => closeWithMorph(closeRaw)
+  const finishForGood = () => closeWithMorph('closed', closeRaw)
   /**
    * 点空白 / Esc 收成标题栏胶囊。
    *
@@ -1135,10 +1160,22 @@ export default function PostProcessModal({
    * （框直接没了）。`park` 才是「停驻成一枚能再点开的胶囊、不过期」—— 正是这里要的。
    * 跑着那一趟没有 `park` 语义，退回 `dismiss`。
    */
-  const backgroundRun = () => {
-    const parkAway = run !== null && run.finished !== null ? (view.park ?? dismiss) : dismiss
-    closeWithMorph(parkAway)
+  const backgroundRun: PostProcessCollapse = () => {
+    if (!canCollapsePostProcess(run)) return
+    const target: CollapseTarget = run !== null && run.finished !== null ? 'parked' : 'background'
+    const fallback = run !== null && run.finished !== null ? (view.park ?? dismiss) : dismiss
+    closeWithMorph(target, fallback)
   }
+  /*
+   * 统一收起入口：点空白 / Esc / 顶栏页签 / 设置页自动折叠都叫这一支。
+   * ref 包一层是为了让 App 只注册一次，不会因每次渲染换函数。
+   */
+  const collapseRef = useRef(backgroundRun)
+  collapseRef.current = backgroundRun
+  useEffect(() => {
+    onRegisterCollapse?.(() => collapseRef.current())
+    return () => onRegisterCollapse?.(null)
+  }, [onRegisterCollapse])
   /*
    * 「去设置」= 跳到「智能塔位置」那一行 **+ 把本屏停驻成后台胶囊**。
    *
@@ -1149,8 +1186,7 @@ export default function PostProcessModal({
    */
   const goTowerSettings = () => {
     if (onOpenSettings === undefined) return
-    const parkAway = view.park ?? dismiss
-    parkAway()
+    backgroundRun()
     onOpenSettings(SETTINGS_TARGET_TOWER)
   }
   const [busy, setBusy] = useState(false)
@@ -2027,10 +2063,10 @@ export default function PostProcessModal({
         )
       }
       boxTestId="postprocess-dialog"
-      /* 结果那几扇点背景收起（跑着的时候不许 —— 那一刻只有「后台运行」这一条明路） */
-      closeOnScrim={!running}
-      /* Esc 也一样收进那条口径：跑着的时候"收起来"只有「后台运行」这一条明路 */
-      closeOnEsc={!running}
+      /* 跑着 / 结果都能点空白收成胶囊；问句 / 需要选择的不收 */
+      closeOnScrim={canCollapsePostProcess(run)}
+      /* Esc 与空白同一条口径 */
+      closeOnEsc={canCollapsePostProcess(run)}
       /* 点空白 / Esc = 收进标题栏胶囊（后台运行）；真收场走页脚「关闭」 */
       onClose={backgroundRun}
       footer={

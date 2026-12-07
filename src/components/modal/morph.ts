@@ -46,10 +46,17 @@ export interface MorphOptions {
 
 export interface MorphHandle {
   cancel: () => void
+  /** resize 重排前要确认过场已经落位，不能跟 rAF 抢同一帧 */
+  isActive: () => boolean
 }
 
 /** 同一个 frame 上只跑一段过场：新一段起手先 cancel 旧段（双跑 / 快速连点） */
 const activeMorphs = new WeakMap<HTMLElement, MorphHandle>()
+
+/** resize 重排前问一声：这段 frame 上还有没有正在跑的 morph */
+export function isMorphActive(frame: HTMLElement | null): boolean {
+  return frame !== null && (activeMorphs.get(frame)?.isActive() ?? false)
+}
 
 /**
  * 诊断开关：`?morphDebug=1` 才打日志。
@@ -66,19 +73,216 @@ export const MORPH_DEBUG =
 const CAPTURE_ENABLED =
   typeof location !== 'undefined' && new URLSearchParams(location.search).has('capture')
 
+/**
+ * 渲染性能探针：`?perf=1` 才启用。
+ * 只记录 rAF 间隔、首帧延迟、apply() 耗时和 Long Task，不改变动画行为。
+ */
+const PERF_ENABLED =
+  typeof location !== 'undefined' && new URLSearchParams(location.search).has('perf')
+
+export interface MorphPerfReport {
+  label: string
+  sampleCount: number
+  firstFrameDelay: number
+  medianDelta: number
+  p95Delta: number
+  maxDelta: number
+  over1_5x: number
+  over2x: number
+  applyP95: number
+  applyMax: number
+  longTasks: number
+  longTaskMs: number
+  deltas: number[]
+  applyCosts: number[]
+}
+
+interface MorphPerfState {
+  active: boolean
+  label: string
+  startedAt: number
+  clickAt: number
+  previous: number
+  firstFrame: number | null
+  deltas: number[]
+  applyCosts: number[]
+  longTasks: number
+  longTaskMs: number
+  observer: PerformanceObserver | null
+}
+
+let perf: MorphPerfState | null = null
+let perfLast: MorphPerfReport | null = null
+let perfClickAt = 0
+
+function percentile(values: number[], p: number): number {
+  if (values.length === 0) return 0
+  const sorted = [...values].sort((a, b) => a - b)
+  return sorted[Math.max(0, Math.min(sorted.length - 1, Math.ceil(p * sorted.length) - 1))] ?? 0
+}
+
+function maxValue(values: number[]): number {
+  return values.length === 0 ? 0 : Math.max(...values)
+}
+
+function stopPerfObserver(target: MorphPerfState): void {
+  target.observer?.disconnect()
+  target.observer = null
+}
+
+function startPerfProbe(label: string, clickAt = 0): void {
+  if (!PERF_ENABLED || typeof window === 'undefined') return
+  if (perf?.active) stopPerfProbe()
+  const startedAt = performance.now()
+  perf = {
+    active: true,
+    label,
+    startedAt,
+    clickAt: clickAt > 0 ? clickAt : startedAt,
+    previous: 0,
+    firstFrame: null,
+    deltas: [],
+    applyCosts: [],
+    longTasks: 0,
+    longTaskMs: 0,
+    observer: null,
+  }
+  if ('PerformanceObserver' in window) {
+    try {
+      const observer = new PerformanceObserver(list => {
+        for (const entry of list.getEntries()) {
+          if (perf === null || !perf.active) continue
+          perf.longTasks += 1
+          perf.longTaskMs += entry.duration
+        }
+      })
+      observer.observe({ entryTypes: ['longtask'] })
+      perf.observer = observer
+    } catch {
+      /* 不支持 longtask 就只记 rAF */
+    }
+  }
+}
+
+function recordPerfFrame(target: MorphPerfState, now: number, applyCost = 0): void {
+  if (!target.active) return
+  if (target.firstFrame === null) target.firstFrame = now
+  if (target.previous > 0) target.deltas.push(now - target.previous)
+  target.previous = now
+  target.applyCosts.push(applyCost)
+}
+
+function stopPerfProbe(target: MorphPerfState | null = perf): MorphPerfReport | null {
+  if (target === null || !target.active) return perfLast
+  target.active = false
+  stopPerfObserver(target)
+  const deltas = target.deltas
+  const baseline = percentile(deltas, 0.5)
+  const report: MorphPerfReport = {
+    label: target.label,
+    sampleCount: deltas.length,
+    firstFrameDelay: Math.max(0, (target.firstFrame ?? target.startedAt) - target.clickAt),
+    medianDelta: baseline,
+    p95Delta: percentile(deltas, 0.95),
+    maxDelta: maxValue(deltas),
+    over1_5x: deltas.filter(x => x > baseline * 1.5).length,
+    over2x: deltas.filter(x => x > baseline * 2).length,
+    applyP95: percentile(target.applyCosts, 0.95),
+    applyMax: maxValue(target.applyCosts),
+    longTasks: target.longTasks,
+    longTaskMs: target.longTaskMs,
+    deltas,
+    applyCosts: target.applyCosts,
+  }
+  perfLast = report
+  console.table({
+    label: report.label,
+    sampleCount: report.sampleCount,
+    firstFrameDelay: report.firstFrameDelay,
+    medianDelta: report.medianDelta,
+    p95Delta: report.p95Delta,
+    maxDelta: report.maxDelta,
+    over1_5x: report.over1_5x,
+    over2x: report.over2x,
+    applyP95: report.applyP95,
+    applyMax: report.applyMax,
+    longTasks: report.longTasks,
+    longTaskMs: report.longTaskMs,
+  })
+  return report
+}
+
+declare global {
+  interface Window {
+    __morphPerf?: {
+      start: (durationMs?: number, label?: string) => void
+      stop: () => MorphPerfReport | null
+      last: () => MorphPerfReport | null
+    }
+  }
+}
+
+if (typeof window !== 'undefined') {
+  if (!PERF_ENABLED) {
+    window.__morphPerf = {
+      start: () => console.warn('[perf] 未启用：URL 加 ?perf=1'),
+      stop: () => null,
+      last: () => null,
+    }
+  } else {
+    window.__morphPerf = {
+      start: (durationMs = 5000, label = 'idle') => {
+        startPerfProbe(label)
+        const probe = perf
+        const started = performance.now()
+        const tick = (now: number) => {
+          if (probe === null || !probe.active) return
+          recordPerfFrame(probe, now, 0)
+          if (now - started < durationMs) requestAnimationFrame(tick)
+          else stopPerfProbe(probe)
+        }
+        requestAnimationFrame(tick)
+        window.setTimeout(() => stopPerfProbe(probe), durationMs + 300)
+      },
+      stop: stopPerfProbe,
+      last: () => perfLast,
+    }
+  }
+}
+
 export type CaptureEvent =
   | 'expand.click' | 'expand.start' | 'expand.end'
   | 'collapse.click' | 'collapse.start' | 'collapse.end'
 
+function highResWall(): number {
+  const ms = Date.now()
+  const us = Math.floor((performance.now() % 1) * 1000)
+  return ms / 1000 + us / 1_000_000
+}
+
+let lastCaptureEvent = ''
+let lastCaptureWall = 0
+
 export function captureMark(event: CaptureEvent): void {
+  if (PERF_ENABLED && event.endsWith('.click')) perfClickAt = performance.now()
   if (!CAPTURE_ENABLED) return
+  const now = highResWall()
+  /* 一次点击只记 click；紧跟的 start（含 StrictMode 双跑）丢掉，避免日志叠两层 */
+  const action = event.split('.')[0]
+  const duplicate = event === lastCaptureEvent && now - lastCaptureWall < 0.2
+  const startAfterClick =
+    event.endsWith('.start') && lastCaptureEvent === `${action}.click` && now - lastCaptureWall < 1
+  if (duplicate || startAfterClick) return
+  lastCaptureEvent = event
+  lastCaptureWall = now
+
   const params = new URLSearchParams(location.search)
   const port = params.get('capturePort') || '8765'
   const label = params.get('label') || '真代码 · 当前实现'
   void fetch(`http://127.0.0.1:${port}/api/marker`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ event, label, clientWall: Date.now() / 1000, perf: performance.now() }),
+    body: JSON.stringify({ event, label, clientWall: now, perf: performance.now() }),
   }).catch(() => {})
 }
 
@@ -110,10 +314,10 @@ export function bezier(x1: number, y1: number, x2: number, y2: number): (x: numb
 }
 
 /*
- * 展开定稿：前段要爽快（50ms 已过半、150ms 接近到位），末段还保留约 3% 过冲。
- * 上一版 (0.2,1.35,0.35,1) 在 50/100ms 只到 0.31/0.55 —— 中段拖长了，看着像卡。
+ * 展开定稿：和 HTML 试验台同一条 CURVE_HIT。
+ * 四轴同步从胶囊走到卡片，整块撞一下再回来；比四根独立弹簧的回弹更软、更整。
  */
-const OPEN_CURVE = bezier(0.08, 1.3, 0.22, 1)
+const OPEN_CURVE = bezier(0.2, 1.35, 0.35, 1)
 
 export const OPEN_MS = 380
 /* 试验台收起总时长：x/y 那两根慢弹簧要 500ms 多才落定，340ms 会把它硬切掉 */
@@ -130,10 +334,12 @@ function springAt(
   k: number,
   zeta: number,
   elapsedMs: number,
+  push = 0,
 ): number {
   if (elapsedMs <= 0) return from
   let x = from
-  let v = 0
+  /* 试验台 pushOff：起手速度按行程和刚度顶上去，第一帧就在动 */
+  let v = push > 0 ? (to - from) * Math.sqrt(k) * push : 0
   const c = 2 * zeta * Math.sqrt(k)
   const steps = Math.max(2, Math.ceil((elapsedMs / 1000) * 240))
   const dt = elapsedMs / 1000 / steps
@@ -186,16 +392,22 @@ export function sampleMorph(
     }
   } else {
     /*
-     * 展开必须四轴同步：同一条 back-out 曲线让整块一起冲过头再回来，
-     * 读起来才是「整块撞了一下」。按轴分开会让撞击散成两截，反而突兀。
+     * 展开走试验台同款 CURVE_HIT：四轴同步，从胶囊位置一路到卡片位置。
+     * 过冲是一整块同步回弹，不是 h/w 两根弹簧各自撞一下，所以没那么生硬。
      */
     const e = OPEN_CURVE(t)
     const lerp = (a: number, b: number) => a + (b - a) * e
     rect = {
       x: lerp(from.x, to.x),
       y: lerp(from.y, to.y),
-      w: Math.max(1, lerp(from.w, to.w)),
-      h: Math.max(1, lerp(from.h, to.h)),
+      /*
+       * 宽高必须夹在最终内容尺寸以内：
+       * CURVE_HIT 的 4% 过冲如果落在外壳上，外壳会比固定内容大一圈，
+       * 那一圈只有 cardBg，看起来就是「下面又多一层 / 残影」。
+       * 过冲只留给 x/y 的位置，保留撞一下的感觉，但不再制造空壳边。
+       */
+      w: Math.max(1, Math.min(lerp(from.w, to.w), to.w)),
+      h: Math.max(1, Math.min(lerp(from.h, to.h), to.h)),
     }
   }
   const radius = Math.max(1, Math.min(14, rect.w / 2, rect.h / 2))
@@ -210,14 +422,11 @@ export function sampleMorph(
     cardP: smoothstep(0.14, 0.26, progress),
     capP: 1 - smoothstep(0, 0.12, progress),
     /*
-     * 遮罩不要跟高度走：收起的高度弹簧很快，按 progress 算会在前 1/5 就归零，
-     * 背景「唰」地亮起来 —— 那就是那一闪。改成按时间晚淡出：
-     * 展开 5%~55% 进来，收起 58%~92% 才走，和你看 HTML 的感觉一致。
+     * 遮罩跟高度进度走，和 HTML 试验台同一条曲线：
+     * 展开时随着外壳长大渐入；收起时随着外壳压扁渐出。
+     * 之前收起走时间曲线 58%~92%，几何早收完了遮罩还满着，看起来很闷。
      */
-    scrimP:
-      dir === 'open'
-        ? smoothstep(0.05, 0.55, t)
-        : 1 - smoothstep(0.58, 0.92, t),
+    scrimP: smoothstep(0.05, 0.55, progress),
     /* 底色跟着卡片内容退；HTML 里 p<0.03 就全没了 —— 末段只剩一行字 */
     bgP: Math.max(0, Math.min(1, (progress - 0.03) * 22)),
     shadow: Math.pow(progress, 1.3),
@@ -226,7 +435,35 @@ export function sampleMorph(
 
 const px = (v: number) => `${v.toFixed(2)}px`
 
-function apply(sample: MorphSample, o: MorphOptions): void {
+/** 阴影色跟主题 token 同源：浅色蓝黑、深色中性黑；只在起手读一次，不在 rAF 里读 DOM。 */
+interface MorphShadow {
+  rgb: string
+  a1: number
+  a2: number
+}
+
+function readShadowPalette(): MorphShadow {
+  const dark =
+    typeof document !== 'undefined' &&
+    document.documentElement.dataset.theme === 'dark'
+  return dark ? { rgb: '0,0,0', a1: 0.55, a2: 0.35 } : { rgb: '16,24,32', a1: 0.26, a2: 0.14 }
+}
+
+/**
+ * 和 tokens.css 的 --modal-shadow 同一形状：
+ * 0 24px 64px / 0 4px 16px，只把偏移、模糊和 alpha 按过场进度缩放。
+ * 满档 = var(--modal-shadow)，所以落位切回 .box 时不会跳一下。
+ */
+function shadowCss(palette: MorphShadow, progress: number): string {
+  const k = Math.max(0, Math.min(1, progress))
+  const { rgb, a1, a2 } = palette
+  return (
+    `0 ${(24 * k).toFixed(1)}px ${(64 * k).toFixed(1)}px rgba(${rgb},${(a1 * k).toFixed(3)}),` +
+    ` 0 ${(4 * k).toFixed(1)}px ${(16 * k).toFixed(1)}px rgba(${rgb},${(a2 * k).toFixed(3)})`
+  )
+}
+
+function apply(sample: MorphSample, o: MorphOptions, shadow: MorphShadow): void {
   const { frame, box, cardBg, scrimBg, cap } = o
   const r = sample.rect
 
@@ -235,9 +472,7 @@ function apply(sample: MorphSample, o: MorphOptions): void {
   frame.style.width = px(r.w)
   frame.style.height = px(r.h)
   frame.style.borderRadius = px(sample.radius)
-  frame.style.boxShadow =
-    `0 ${(4 + sample.shadow * 44).toFixed(1)}px ` +
-    `${(10 + sample.shadow * 110).toFixed(1)}px rgba(0,0,0,${(0.55 * sample.shadow).toFixed(3)})`
+  frame.style.boxShadow = shadowCss(shadow, sample.shadow)
 
   /* 内容固定自然尺寸、贴外壳左上：只被外壳裁切，不重排、不缩放 */
   box.style.opacity = sample.cardP.toFixed(3)
@@ -251,13 +486,10 @@ function apply(sample: MorphSample, o: MorphOptions): void {
    */
   if (cap !== null) cap.style.opacity = sample.capP.toFixed(3)
   /*
-   * 展开的满档遮罩压到 0.7：深色 --scrim 是 0.6，×0.7 ≈ 0.42，正好是试验台的
-   * rgba(0,0,0,.42)。收起不动，仍用满档 —— 用户已认可，冻结。
+   * 遮罩和 HTML 试验台同一口径：中性黑 rgba(0,0,0,.42)，透明度直接用 scrimP。
+   * 背景色在 runMorph 起手时设一次，这里只写 opacity，避免每帧重复写同一个颜色。
    */
-  if (scrimBg !== null) {
-    const factor = o.dir === 'open' ? 0.7 : 1
-    scrimBg.style.opacity = (sample.scrimP * factor).toFixed(3)
-  }
+  if (scrimBg !== null) scrimBg.style.opacity = sample.scrimP.toFixed(3)
 }
 
 /**
@@ -273,6 +505,14 @@ export function runMorph(o: MorphOptions): MorphHandle {
 
   activeMorphs.get(frame)?.cancel()
   captureMark(dir === 'open' ? 'expand.start' : 'collapse.start')
+  startPerfProbe(dir, perfClickAt)
+  const morphPerf = perf
+  perfClickAt = 0
+
+  /* morph 专用遮罩色：和 HTML 试验台一致的中性黑 .42，不跟着主题 token 漂 */
+  if (scrimBg !== null) scrimBg.style.background = 'rgba(0,0,0,0.42)'
+
+  const shadow = readShadowPalette()
 
   let raf = 0
   let guard = 0
@@ -296,7 +536,7 @@ export function runMorph(o: MorphOptions): MorphHandle {
       bgP: dir === 'open' ? 1 : 0,
       shadow: dir === 'open' ? 1 : 0,
     }
-    apply(end, o)
+    apply(end, o, shadow)
     frame.style.boxShadow = dir === 'open' ? 'var(--modal-shadow)' : 'none'
     box.style.transform = ''
     /* 影只由外壳画；真框自己的影在 morph 期间一直是 none，别等结束又冒出来 */
@@ -318,16 +558,46 @@ export function runMorph(o: MorphOptions): MorphHandle {
         box.style.transform = ''
         if (cardBg !== null) cardBg.style.opacity = ''
         if (cap !== null) cap.style.opacity = ''
-        if (scrimBg !== null) scrimBg.style.opacity = '0'
+        if (scrimBg !== null) {
+          scrimBg.style.opacity = '0'
+          scrimBg.style.background = ''
+        }
       })
       return
     }
 
     onDone()
+    /*
+     * 展开结束后归位：动画期间用 frame + cardBg 画壳和底色，
+     * 落位后把 box 恢复成普通 .box 自己画底色和影子，避免两层层叠。
+     * frame 仍保留最终几何与 visible，遮罩保持 HTML 同款满档中性黑。
+     */
+    requestAnimationFrame(() => {
+      if (canceled) return
+      frame.style.overflow = 'visible'
+      frame.style.boxShadow = 'none'
+      box.style.position = ''
+      box.style.left = ''
+      box.style.top = ''
+      box.style.margin = ''
+      box.style.maxWidth = ''
+      box.style.maxHeight = ''
+      box.style.width = ''
+      box.style.height = ''
+      box.style.pointerEvents = ''
+      box.style.opacity = ''
+      box.style.transform = ''
+      box.style.background = ''
+      box.style.borderRadius = ''
+      box.style.boxShadow = ''
+      if (cardBg !== null) cardBg.style.opacity = '0'
+      if (cap !== null) cap.style.opacity = '0'
+      if (scrimBg !== null) scrimBg.style.opacity = '1'
+    })
   }
 
   /* 起点先写死：rAF 第一次回调可能在下一帧才到，不能让框先闪一下自然位置 */
-  apply(sampleMorph(dir, 0, from, to), o)
+  apply(sampleMorph(dir, 0, from, to), o, shadow)
   box.style.position = 'absolute'
   box.style.left = '0'
   box.style.top = '0'
@@ -366,7 +636,9 @@ export function runMorph(o: MorphOptions): MorphHandle {
     if (settled || canceled) return
     const raw = Math.min(1, (now - started) / duration)
     const sample = sampleMorph(dir, raw, from, to)
-    apply(sample, o)
+    const applyStart = PERF_ENABLED ? performance.now() : 0
+    apply(sample, o, shadow)
+    if (PERF_ENABLED && morphPerf !== null) recordPerfFrame(morphPerf, now, performance.now() - applyStart)
 
     /* 诊断也只读纯函数结果，绝不读 offsetWidth —— 那会强制同步布局 */
     if (debug && Math.round(raw * 20) % 4 === 0) {
@@ -384,14 +656,17 @@ export function runMorph(o: MorphOptions): MorphHandle {
     if (raw < 1) raf = requestAnimationFrame(step)
     else finish()
   }
+  if (PERF_ENABLED) window.setTimeout(() => stopPerfProbe(morphPerf), duration + 250)
   raf = requestAnimationFrame(step)
 
   const handle: MorphHandle = {
     cancel: () => {
       canceled = true
       stop()
+      stopPerfProbe()
       if (activeMorphs.get(frame) === handle) activeMorphs.delete(frame)
     },
+    isActive: () => !settled && !canceled,
   }
   activeMorphs.set(frame, handle)
   return handle

@@ -32,13 +32,19 @@
  * 判据是「关掉之后还要不要回来」，不是「内容多不多」。
  */
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from '../Icon'
 import { useT } from '../../i18n'
 import { track } from '../../app/log/track'
-import { MORPH_DEBUG, runMorph, type MorphHandle, type MorphRect } from './morph'
+import {
+  MORPH_DEBUG,
+  isMorphActive,
+  runMorph,
+  type MorphHandle,
+  type MorphRect,
+} from './morph'
 import {
   InsideModalContext,
   ModalHeadNoteSlotContext,
@@ -173,6 +179,42 @@ export default function Modal({
   const morphRef = useRef<MorphHandle | null>(null)
 
   /*
+   * morph 外壳落位后 left/top/width/height 是 inline 固定值；窗口尺寸一变，
+   * 遮罩已经重新居中，但 body portal 里的外壳还停在旧坐标。
+   * 这里按当前遮罩 + 框的自然尺寸重排；过场进行中直接跳过，不抢 rAF。
+   */
+  const relayoutMorphFrame = useCallback(() => {
+    if (!open || !morph) return
+    const frame = morphFrameRef.current
+    const box = boxRef.current
+    const scrim = scrimRef.current
+    if (frame === null || box === null || scrim === null) return
+    if (isMorphActive(frame)) return
+
+    const sr = scrim.getBoundingClientRect()
+    const w = box.offsetWidth
+    const h = box.offsetHeight
+    frame.style.left = `${sr.left + (sr.width - w) / 2}px`
+    frame.style.top = `${sr.top + (sr.height - h) / 2}px`
+    frame.style.width = `${w}px`
+    frame.style.height = `${h}px`
+  }, [morph, open])
+
+  useEffect(() => {
+    if (!open || !morph) return
+    const scrim = scrimRef.current
+    const box = boxRef.current
+    if (scrim === null || box === null) return
+
+    relayoutMorphFrame()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => relayoutMorphFrame())
+    observer.observe(scrim)
+    observer.observe(box)
+    return () => observer.disconnect()
+  }, [morph, open, relayoutMorphFrame])
+
+  /*
    * 展开那 380ms 里把内容冻成起手那一刻的快照：后处理屏每秒都在 setState，
    * 放任它重渲染会让 rAF 的几何写入和 React 的 DOM diff 抢同一帧。
    * 只在展开期间冻结，动画结束立刻解冻回到实时内容。
@@ -272,7 +314,10 @@ export default function Modal({
       from,
       to: natural,
       dir: 'open',
-      onDone: () => setFrozen(null),
+      onDone: () => {
+        setFrozen(null)
+        requestAnimationFrame(relayoutMorphFrame)
+      },
     })
     morphRef.current = handle
 
@@ -283,7 +328,7 @@ export default function Modal({
       morphedRef.current = false
       setFrozen(null)
     }
-  }, [open, morph, fromX, fromY, fromW, fromH])
+  }, [open, morph, fromX, fromY, fromW, fromH, relayoutMorphFrame])
 
   /* 这一层在 Esc 栈里的身份（见文件头 `openLayers`）：一个实例一个，重渲染不换 */
   const layerId = useRef(Symbol('modal-layer'))
