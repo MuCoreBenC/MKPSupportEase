@@ -320,6 +320,7 @@ export function bezier(x1: number, y1: number, x2: number, y2: number): (x: numb
 const OPEN_CURVE = bezier(0.2, 1.35, 0.35, 1)
 
 export const OPEN_MS = 380
+
 /* 试验台收起总时长：x/y 那两根慢弹簧要 500ms 多才落定，340ms 会把它硬切掉 */
 export const CLOSE_MS = 540
 
@@ -575,6 +576,7 @@ export function runMorph(o: MorphOptions): MorphHandle {
     requestAnimationFrame(() => {
       if (canceled) return
       frame.style.overflow = 'visible'
+      frame.dataset.morphPhase = 'settled'
       frame.style.boxShadow = 'none'
       box.style.position = ''
       box.style.left = ''
@@ -618,7 +620,7 @@ export function runMorph(o: MorphOptions): MorphHandle {
   frame.style.position = 'fixed'
   frame.style.left = '0'
   frame.style.top = '0'
-  frame.style.zIndex = '100000'
+  frame.dataset.morphPhase = 'flying'
   frame.style.overflow = 'hidden'
   frame.style.margin = '0'
   frame.style.padding = '0'

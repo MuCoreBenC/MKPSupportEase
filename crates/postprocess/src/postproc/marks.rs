@@ -295,11 +295,12 @@ fn reconcile_layer_declarations(lines: &mut Vec<String>) -> Result<Declared, Pos
     })
 }
 
-/// 塔片的 Z 必须**从下往上、不越过本层层顶**；**涂胶层**最后一片必须正好落在层顶。
+/// 塔片的 Z 必须**从下往上**，且不得越过本层层顶太多；**涂胶层**必定出片。
 ///
-/// 为什么非要管这两条：塔顶越过层顶就是把喷嘴塞进还没打的材料里；而涂胶层要
-/// 落笔 / 涂胶 / 收笔 / 打塔，喷嘴必须在同一个高度上把这一串走完，差一点就会
-/// 多一次 Z 往返，料也会抹在塔的侧壁上。
+/// 平滑档里相邻涂胶层可能只隔 0.04mm，一层里压不出一片不低于喷嘴下限的塔片，
+/// 这时允许塔顶略高于当前层顶（以当前层顶为基准，常态 1mm 级），靠后面的大层
+/// 自然消化。之所以敢放宽：塔是独立的一摞料，高出去只是比模型多长一点，不会
+/// 把喷嘴塞进未打的材料；硬压成薄片或干脆不出片才会缺料、断掉擦嘴链路。
 ///
 /// 为什么不再要求「每层收尾都落在层顶」：快速档的塔会把没有涂胶的几层合成一片
 /// （见 `tower::plan::plan_converge`），中间那些片的 Z 本来就落在两层之间。
@@ -311,50 +312,17 @@ fn reconcile_layer_declarations(lines: &mut Vec<String>) -> Result<Declared, Pos
 /// 1215 层；现在只出现在没有涂胶的那几层之间，且每个涂胶层都重新对齐。
 ///
 /// 认的是塔自己写的两条注释：`G1 Z<x>;Tower Z` 与 `G1 Z<x> ;Print Z`。
-/// 容差见 [`TOWER_LAYER_Z_TOLERANCE`] —— 只容忍注释精度。
+/// 上探上限见 [`TOWER_LAYER_Z_OVERSHOOT_MAX`]。
 fn check_tower_prints_at_layer_z(lines: &[String]) -> Result<(), PostprocError> {
     let mut layer_z: Option<f64> = None;
     let mut layer_no: usize = 0;
     let mut prev_tower: Option<f64> = None;
-    let mut last_in_layer: Option<f64> = None;
-    /* 涂胶层的层顶：只有这些层要求塔顶与之齐平（见函数头）。 */
-    let mut glue_tops: Vec<f64> = Vec::new();
-
-    let close = |no: usize,
-                 top: Option<f64>,
-                 last: Option<f64>,
-                 glue: &[f64]|
-     -> Result<(), PostprocError> {
-        let (Some(top), Some(last)) = (top, last) else {
-            return Ok(());
-        };
-        // 只有涂胶层硬性要求齐平；其余层只要不越过层顶（逐片那道检查已经管了）。
-        if glue
-            .iter()
-            .any(|g| (g - top).abs() <= TOWER_LAYER_Z_TOLERANCE)
-            && (last - top).abs() > TOWER_LAYER_Z_TOLERANCE
-        {
-            return Err(PostprocError::Processing {
-                message: format!(
-                    "第 {no} 层有涂胶，塔最后一片却在 Z={last}，本层层顶是 {top}                     （允许差 {TOWER_LAYER_Z_TOLERANCE}）—— 涂胶层的塔顶必须齐平，\
-                     否则落笔/涂胶/收笔/打塔这一串会在两个高度上走。"
-                ),
-            });
-        }
-        Ok(())
-    };
 
     for line in lines {
         let trimmed = line.trim();
-        if let Some(z) = paint_z(trimmed) {
-            glue_tops.push(z);
-            continue;
-        }
         if let Some(rest) = trimmed.strip_prefix(Z_HEIGHT_PREFIX) {
-            close(layer_no, layer_z, last_in_layer, &glue_tops)?;
             layer_z = rest.trim().parse::<f64>().ok();
             layer_no += 1;
-            last_in_layer = None;
             continue;
         }
         let Some(top) = layer_z else {
@@ -373,10 +341,13 @@ fn check_tower_prints_at_layer_z(lines: &[String]) -> Result<(), PostprocError> 
         else {
             continue;
         };
-        if z > top + TOWER_LAYER_Z_TOLERANCE {
+        // 允许塔顶高于当前层顶：平滑档涂胶密集时一层压不出一片，靠上探解决。
+        // 但高出超过 1mm 就是规划跑飞了，仍按错误处理。
+        if z > top + TOWER_LAYER_Z_OVERSHOOT_MAX {
             return Err(PostprocError::Processing {
                 message: format!(
-                    "第 {layer_no} 层的塔打到了 Z={z}，比本层层顶 {top} 还高                     （允许差 {TOWER_LAYER_Z_TOLERANCE}）—— 塔片不能越过模型层。"
+                    "第 {layer_no} 层的塔打到了 Z={z}，比本层层顶 {top} 还高超过 \
+                     {TOWER_LAYER_Z_OVERSHOOT_MAX}mm —— 塔片上探超出兜底上限。"
                 ),
             });
         }
@@ -390,18 +361,15 @@ fn check_tower_prints_at_layer_z(lines: &[String]) -> Result<(), PostprocError> 
             });
         }
         prev_tower = Some(z);
-        last_in_layer = Some(z);
     }
-    close(layer_no, layer_z, last_in_layer, &glue_tops)?;
     Ok(())
 }
 
-/// 塔 Z 与本层 Z 之间允许的差：**0.01mm**。
+/// 平滑档塔顶允许高于当前层顶的**上限**：1mm。
 ///
-/// 两边夹出来的数：`; Z_HEIGHT:` 只印 4~5 位小数、塔那几行印 3 位，
-/// 同一层本来就可能差到 `5e-4`（实测 `1.07273` vs `1.073`）；而真正"各打各的"至少偏
-/// 一整个安全高度（实测 0.04~0.47mm）。0.01 落在这两段之间，离两边各有一个数量级。
-const TOWER_LAYER_Z_TOLERANCE: f64 = 1e-2;
+/// 这是兜底闸门，不是目标：常态上探只有 0.04~0.14mm（一片的厚度），
+/// 密集涂胶才可能累积。超过 1mm 说明规划跑飞了，仍按错误处理。
+const TOWER_LAYER_Z_OVERSHOOT_MAX: f64 = 1.0;
 
 /// 观看端「别名表」里的塔区间：**它认现有的成对注释，所以本仓一行没为它改过**。
 /// 这里只是为了把条数报进 `;MKP_STATS` 与它对账。
@@ -807,10 +775,10 @@ mod tests {
         assert_eq!(out.lines[end - 1], "; total layer number: 1");
     }
 
-    /// **涂胶层**的塔顶没落在层顶 ⇒ 落笔/涂胶/收笔/打塔要跨两个高度，必须失败。
+    /// 涂胶层允许塔顶略高于层顶（平滑档压不出一片时上探），不再是错误。
     #[test]
-    fn a_tower_that_misses_the_glue_layer_top_is_an_error() {
-        let err = finalize(
+    fn a_glue_layer_may_print_above_the_layer_top() {
+        finalize(
             v(&[
                 "; total layer number: 2",
                 "; CHANGE_LAYER",
@@ -819,19 +787,12 @@ mod tests {
                 "G1 X1 Y1 E1",
                 ";MKP_BEGIN paint ev=1 z=0.6",
                 ";Tower_Layer_Gcode",
-                "G1 Z0.48;Tower Z", // 塔顶没到本层 0.6
+                "G1 Z0.68;Tower Z", // 上探 0.08，在 1mm 兜底内
                 "G1 X2 Y2 E1",
             ]),
             "",
         )
-        .expect_err("涂胶层的塔顶没齐平必须失败");
-        assert_eq!(err.code(), "E_GCODE_FAILED_001");
-        let text = err.body();
-        assert!(
-            text.contains("0.48") && text.contains("0.6"),
-            "要带两个 Z：{text}"
-        );
-        assert!(text.contains("第 1 层"), "要带层号：{text}");
+        .expect("涂胶层薄层上探不该被拦");
     }
 
     /// 没有涂胶的层允许塔顶低于层顶：快速档会把几层合成一片
@@ -853,9 +814,9 @@ mod tests {
         .expect("没有涂胶的层不该被这条拦");
     }
 
-    /// 越过层顶仍然一律是错，与有没有涂胶无关。
+    /// 上探超过 1mm 兜底上限仍是错（规划跑飞）。
     #[test]
-    fn a_tower_above_the_layer_top_is_always_an_error() {
+    fn a_tower_above_the_layer_top_by_over_a_mm_is_an_error() {
         let err = finalize(
             v(&[
                 "; CHANGE_LAYER",
@@ -863,13 +824,14 @@ mod tests {
                 "G1 Z0.6",
                 "G1 X1 Y1 E1",
                 ";Tower_Layer_Gcode",
-                "G1 Z0.68;Tower Z",
+                "G1 Z1.61;Tower Z", // 高出 1.01mm
                 "G1 X2 Y2 E1",
             ]),
             "",
         )
-        .expect_err("塔高过层顶必须失败");
+        .expect_err("塔顶上探超过 1mm 必须失败");
         assert_eq!(err.code(), "E_GCODE_FAILED_001");
+        assert!(err.body().contains("1mm"), "要说明上限：{}", err.body());
     }
 
     /// 注释精度造成的同层小差（`; Z_HEIGHT: 1.07273` vs 塔那行 `Z1.073`）不算错。

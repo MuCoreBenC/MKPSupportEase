@@ -3,7 +3,6 @@ import {
   Suspense,
   useCallback,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -70,13 +69,7 @@ import type { SettingsTarget, SettingsTargetId } from './settings/targets'
      那一屏模态框 + 标题栏那枚小胶囊（「后台运行」收起来之后总得有个入口回得去）。 */
 import PostProcessModal from './postprocess/PostProcessModal'
 import type { PostProcessCollapse } from './postprocess/PostProcessModal'
-import {
-  SETTINGS_FOLD_MS,
-  asksForAnswer,
-  canCollapsePostProcess,
-  postProcessScene,
-  postProcessSettingsFold,
-} from './postprocess/facts'
+import { asksForAnswer, canCollapsePostProcess } from './postprocess/facts'
 import { usePostProcessRun } from './postprocess/usePostProcessRun'
 import { usePinPref } from './state/appState'
 import { usePostprocPrefs } from './state/usePostprocPrefs'
@@ -509,20 +502,12 @@ export default function App() {
   }, [pin, tab, askTop])
 
   /*
-   * **设置页上的「完成」：成功摆 10 秒再折成胶囊**（作者 2026-11-13）。
-   *
-   * 三条口径（判据住在 `postprocess/facts.ts` 的 `postProcessSettingsFold`）：
-   *   · 人本来就停在设置页、成功刚出来 ⇒ 先摆 10 秒（得看得见成没成），到点折；
-   *     失败 / 取消当场折（作者：「只想给成功」）；
-   *   · 从别的页切进设置页 ⇒ 立刻折（他已经看过那一屏，来这儿是要改开关）；
-   *   · 折了之后点胶囊 ⇒ 就开着，不再计时（上一帧已经是 `finished`）。
-   * 跑着 / 机型不匹配 / 点位测试不归这条管：优先级最高，照常盖在设置页上。
-   *
-   * ★ 用 `useLayoutEffect`：切页签那一帧要在上屏之前折好，不能让结论屏闪一下。
+   * 收起口径只有三条，不再给设置页单开一套：
+   *   · 点空白 / Esc；
+   *   · 点任意顶栏页签（包括设置页）；
+   *   · 用户自己点「后台运行」/「关闭」。
+   * 结果到了就一直摆在屏上，直到用户做上面这些动作。
    */
-  const scene = postProcessScene(postProcess.run)
-  /* 「完成」那一幕是不是成功那趟；不是完成幕时恒 false（宽限只给成功） */
-  const succeeded = postProcess.run?.finished?.ok === true
   const parkPostProcess = postProcess.park ?? postProcess.dismiss
   /*
    * 后处理那一屏把统一收起入口挂到这里。
@@ -538,13 +523,7 @@ export default function App() {
   const registerPostProcessCollapse = useCallback((collapse: PostProcessCollapse | null) => {
     postProcessCollapseRef.current = collapse
   }, [])
-  const collapsePostProcess = useCallback(() => {
-    cancelTabSwitchCollapse()
-    const collapse = postProcessCollapseRef.current
-    if (collapse !== null) collapse()
-    else parkPostProcess()
-  }, [cancelTabSwitchCollapse, parkPostProcess])
-  /* 切页错峰：页签切换和设置页折叠都把它排在切页中段 */
+  /* 切页错峰：页签切换排在切页中段 */
   const scheduleTabSwitchCollapse = useCallback(() => {
     cancelTabSwitchCollapse()
     tabSwitchCollapseTimerRef.current = window.setTimeout(() => {
@@ -587,30 +566,6 @@ export default function App() {
     },
     [cancelTabSwitchCollapse, postProcess.dismissed, postProcess.run, scheduleTabSwitchCollapse, switchTab],
   )
-  const prevOnSettings = useRef(tab === 'settings')
-  const prevScene = useRef(scene)
-  useLayoutEffect(() => {
-    const fold = postProcessSettingsFold({
-      scene,
-      dismissed: postProcess.dismissed,
-      succeeded,
-      onSettings: tab === 'settings',
-      prevOnSettings: prevOnSettings.current,
-      prevScene: prevScene.current,
-    })
-    prevOnSettings.current = tab === 'settings'
-    prevScene.current = scene
-
-    if (fold === 'now') {
-      /* 切到设置页也排在切页中段，别和页面切换同帧抢 */
-      scheduleTabSwitchCollapse()
-      return
-    }
-    if (fold !== 'grace') return
-    const id = window.setTimeout(collapsePostProcess, SETTINGS_FOLD_MS)
-    return () => window.clearTimeout(id)
-  }, [tab, scene, succeeded, postProcess.dismissed, collapsePostProcess, scheduleTabSwitchCollapse])
-
   return (
     <div ref={rootRef} className={s.shell} data-density={density} data-tab={tab}>
       {/* 浅色窗底那层微风：**只有设置页要它**（作者 2026-11-18：切页时它跟到别的页面上，

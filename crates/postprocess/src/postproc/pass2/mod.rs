@@ -1339,8 +1339,8 @@ pub fn second_pass(
             // 最后一层差得再少也要打（塔跟到件顶）；塔停的那一层同样要补满到层顶。
             let must_reach = ctx.layer_seq + 1 >= ctx.layer_z_literals.len()
                 || tower::plan::must_reach_at(last_glue_z, layer_top_z);
-            // 本层就是某个涂胶层的层顶：塔顶必须与它齐平，喷嘴要在同一个高度上
-            // 落笔 / 涂胶 / 收笔 / 打塔。
+            // 本层就是某个涂胶层的层顶：这一层必定出塔片。平滑档片高不薄于下限、
+            // 相邻片高逐档过渡，压不下时塔顶略高于层顶。
             let is_glue_layer = glue_tops
                 .iter()
                 .any(|g| (g - layer_top_z).abs() <= tower::plan::GLUE_STOP_EPS);
@@ -1350,13 +1350,6 @@ pub fn second_pass(
                 .copied()
                 .find(|&g| g > ctx.last_tower_z + tower::plan::SLICE_EPS);
             let reach_top = is_glue_layer || must_reach;
-            // 已经过去的涂胶顶不再当截止点：细层并到下一层后若还留着它，
-            // 后面每层都会被判成「离截止点不足一片」，塔就再也不出片了。
-            let future_glue_tops: Vec<f64> = glue_tops
-                .iter()
-                .copied()
-                .filter(|&g| g > layer_top_z + tower::plan::SLICE_EPS)
-                .collect();
             // 塔自己决定这一层怎么长：细层并到下一层，超上限的层拆成几片
             // （见 `tower::plan`）。模型只负责报层顶，不负责说这一片多厚。
             //
@@ -1371,7 +1364,7 @@ pub fn second_pass(
                         ctx.last_tower_z,
                         layer_top_z,
                         ctx.last_tower_h,
-                        &future_glue_tops,
+                        &glue_tops,
                         reach_top,
                         bounds,
                         tower_smooth_max_step(ctx.ir_data.machine.nozzle_diameter),

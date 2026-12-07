@@ -71,7 +71,7 @@
   content: '';
   position: absolute;
   inset: 0;
-  z-index: 60;
+  z-index: var(--z-shell-inner-shadow);
   pointer-events: none;
   /*
    * 2026-12-06：这圈窗内阴影**两档同一个值**。

@@ -2062,6 +2062,8 @@ export default function PostProcessModal({
           />
         )
       }
+      bodyClass={s.scrollBody}
+      boxClass={s.fixedBox}
       boxTestId="postprocess-dialog"
       /* 跑着 / 结果都能点空白收成胶囊；问句 / 需要选择的不收 */
       closeOnScrim={canCollapsePostProcess(run)}

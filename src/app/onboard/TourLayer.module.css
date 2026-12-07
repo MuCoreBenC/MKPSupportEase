@@ -10,7 +10,7 @@
   position: fixed;
   inset: 0;
   /* 全站层表里那一档 97：压过模态框（40）与框里的放大层（95），仍低于标题栏 */
-  z-index: 97;
+  z-index: var(--z-tour);
   pointer-events: none;
 }
 

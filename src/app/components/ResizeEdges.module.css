@@ -8,7 +8,7 @@
    标题栏那三颗窗口键是 94（在标题栏内部），比这里高，不会被命中条抢掉点击。 */
 .edge {
   position: absolute;
-  z-index: 93;
+  z-index: var(--z-resize-edges);
 }
 
 .n {

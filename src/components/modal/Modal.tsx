@@ -141,6 +141,8 @@ export interface ModalProps {
   morphFrom?: MorphRect | null
   /** morph 末段浮出来的胶囊替身（只有后处理那一屏给） */
   morphCap?: ReactNode
+  /** 框身的额外 class（后处理页内容会超高，单独给它内部滚动） */
+  bodyClass?: string
   /** 给外层拿框的 DOM 用（收起过场要量它） */
   boxTestId?: string
   onClose: () => void
@@ -157,6 +159,7 @@ export default function Modal({
   closeOnScrim = false,
   host = null,
   boxClass,
+  bodyClass,
   closeTitle,
   hideClose = false,
   closeOnEsc = true,
@@ -464,7 +467,9 @@ export default function Modal({
         </span>
       </header>
 
-      <div className={bodyFill ? `${s.body} ${s.bodyFill}` : s.body}>{frozen?.children ?? children}</div>
+      <div className={[s.body, bodyClass, bodyFill ? s.bodyFill : ''].filter(Boolean).join(' ')}>
+        {frozen?.children ?? children}
+      </div>
 
       {(frozen?.footer ?? footer) !== undefined && (
         <footer className={s.foot}>{frozen?.footer ?? footer}</footer>

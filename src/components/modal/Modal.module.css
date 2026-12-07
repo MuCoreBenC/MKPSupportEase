@@ -13,7 +13,7 @@
 .scrim {
   position: absolute;
   inset: 0;
-  z-index: 40;
+  z-index: var(--z-modal-scrim);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -75,7 +75,7 @@
   position: fixed;
   left: 0;
   top: 0;
-  z-index: 100000;
+  z-index: var(--z-morph-frame);
   visibility: hidden;
   display: flex;
   align-items: center;
@@ -85,6 +85,10 @@
   pointer-events: none;
   /* 过场里只让合成器跟这几个属性，别每次都重算整棵内容树 */
   will-change: left, top, width, height, border-radius, box-shadow;
+}
+/* 展开落位后降回后处理层，框内点开的图片放大层（95）才盖得住它 */
+.morphFrame[data-morph-phase='settled'] {
+  z-index: var(--z-postprocess);
 }
 .morphFrame > .box {
   pointer-events: auto;

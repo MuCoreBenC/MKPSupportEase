@@ -34,7 +34,7 @@
 .layer {
   position: absolute;
   inset: 0;
-  z-index: 92;
+  z-index: var(--z-postprocess);
   pointer-events: none;
 }
 
@@ -65,6 +65,25 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+/*
+ * 失败 / 警告页里说明板 + 长句会超过 md 框的可用高度。
+ * 通用 Modal 为了"短框不冒滚动条"默认 `.body { overflow: visible }`，
+ * 内容超高时就从页脚下面漏出去（作者截图：按钮压住「1 号模型…」那几行）。
+ * 这里只让后处理这一屏的框身内部滚动，页脚仍钉在下面；滚动条是全站那条零宽幽灵条。
+ */
+.scrollBody.scrollBody {
+  overflow-y: auto;
+}
+
+/*
+ * 后处理 15 屏统一高度：当前各屏自然高度实测都是 445px，
+ * 写死以后换文案 / 换页不会让整扇框跳高，超出的部分在 `.scrollBody` 里滚。
+ * `max-height: 100%` 来自通用 `.box`，矮窗口仍会整体让位。
+ */
+.fixedBox.fixedBox {
+  height: var(--postproc-modal-height);
 }
 
 /*

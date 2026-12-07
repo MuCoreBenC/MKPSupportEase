@@ -59,7 +59,7 @@
    *   · 普通模态框（40，portal 到内容区）本来就盖不到标题栏 —— 口径统一。
    * 层表见 `App.module.css` 头注释。
    */
-  z-index: 99999;
+  z-index: var(--z-titlebar);
 
   /*
    * ★ 顶栏整条**不可选**（2026-10-14 作者：「这些不要可以拖选，其他地方的拖选也不能
@@ -494,7 +494,7 @@ body[data-window-dragging='true'] .logo[data-clickable='true']:active {
      优先于命中条（贴窗口最上沿那一块是"点关闭"而不是"改大小"）。
      它们住在标题栏（99999）里，随标题栏一起在所有内容层之上。 */
      position: relative;
-     z-index: 94;
+     z-index: var(--z-window-controls);
 
   /* 下边同理：.bar 的 1px border-bottom 吃掉了内容盒最后一行，
      stretch 只能填到 37px。负外边距把 margin box 撑回 38px，

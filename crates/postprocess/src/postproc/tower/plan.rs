@@ -111,8 +111,8 @@ pub fn plan_sequence(layer_zs: &[f64], start_z: f64, bounds: Bounds) -> Vec<Towe
 ///   `0.08` 的断层，也不会在收口时挤出一片 0.02 的薄纸。
 /// - 本层就是涂胶层：补满到层顶，一次落齐（差值超上限时才按上限拆）。
 ///
-/// 出片前要求「本层推进量 ≥ 片高」，所以 `slice.z <= to_z` 恒成立：
-/// **塔顶永远不会高于当前模型层顶**，喷嘴不会在高于模型的 Z 上打塔。
+/// 收敛档的片落在本层层顶以内。平滑档另有口径：涂胶密集到压不出一片时，
+/// 允许塔顶略高于当前层顶（以层顶为基准，常态在 1mm 级），不把塔片压到下限以下。
 ///
 /// 片高与实际 Z 差同源（见 [`plan_layer`] 那段红线），这里给出 `height`
 /// 就是 `z - 上一片 z`，调用方不许再按名义层高另算一遍。
@@ -186,8 +186,9 @@ pub const SMOOTH_STEP_COEFF: f64 = 0.15;
 ///   —— 两个涂胶层只隔 `0.08` 时，前一片得提前压到 `0.08` 附近，所以越往回收口、
 ///   余量就拆得越细（见 [`ramp_slices`]）。
 ///
-/// `reach_top`（涂胶层 / 最后一层）仍然精确落在层顶：拆几片由 [`land_slices`] 定，
-/// 末片必须与层顶齐平 —— 见 [`plan_layer`]。
+/// `reach_top`（涂胶层 / 最后一层）必定出片：片高从上一片逐档过渡，不薄于
+/// [`Bounds::min`]。差值不足一片时让塔顶上探到层顶之上，以当前层顶为基准、
+/// 常态在 1mm 级 —— 宁可塔高出去，也不把这一层压成薄纸或干脆不出片。
 ///
 /// 步长为 0 或为负（配置坏了）时按上限走，退化成 [`plan_converge`] 的老口径。
 pub fn plan_smooth(
@@ -200,27 +201,20 @@ pub fn plan_smooth(
     max_step: f64,
 ) -> Vec<TowerSlice> {
     let bounds = bounds.sanitized();
-    let grow = to_z - from_z;
-    if grow <= SLICE_EPS {
-        return Vec::new();
-    }
     let max_step = if max_step.is_finite() && max_step > SLICE_EPS {
         max_step
     } else {
         bounds.max
     };
     let prev_h = prev_h.clamp(bounds.min, bounds.max);
+    let grow = to_z - from_z;
     if reach_top {
-        // 涂胶层 / 末层也不许挤薄片：差值不到下限就先不出片，留给下一层补满。
-        // 塔比模型矮一层是常态 —— 塔片只服务换笔，不跟着模型的细层走。
-        if grow + SLICE_EPS < bounds.min {
-            return Vec::new();
-        }
-        let arrival = arrival_height(glue_tops, to_z, bounds);
-        let n = land_slices(grow, prev_h, arrival, bounds, max_step);
-        // 收口时的多次均分可能把一片压到下限以下；夹到「按最多能打几片」内。
-        let n = n.min((grow / bounds.min).floor().max(1.0));
-        return even_split(from_z, to_z, n);
+        // 涂胶层就是擦嘴层，必须出片。先按到层顶的差值拆，拆不出一片下限以上的
+        // 就往上探：塔顶落在层顶之上，片高仍然守上下限、逐档过渡。
+        return landing_slices(grow, prev_h, bounds, max_step, to_z);
+    }
+    if grow <= SLICE_EPS {
+        return Vec::new();
     }
     let Some(step) = smooth_step(from_z, prev_h, glue_tops, bounds, max_step) else {
         return Vec::new();
@@ -233,6 +227,50 @@ pub fn plan_smooth(
     while to_z - z + SLICE_EPS >= step && out.len() < MAX_SLICES_PER_LAYER as usize {
         z += step;
         out.push(TowerSlice { z, height: step });
+    }
+    out
+}
+
+/// 落顶层（涂胶 / 末层）的塔片：必定出片，片高守上下限、相邻只走一档。
+///
+/// `grow` 是到层顶的差值。取最小的片数 `n`，使均分片高落在 `[min, max]`
+/// 且与上一片相差不超过一档；末片精确落在层顶。压不出这样的片（剩余不足
+/// 下限）时，出一片一档之内、不低于下限的片，让塔顶略高于层顶。
+/// 上探以当前层顶为基准，不设硬闸门 —— 密集涂胶时靠后续大层自然消化。
+fn landing_slices(
+    grow: f64,
+    prev_h: f64,
+    bounds: Bounds,
+    max_step: f64,
+    layer_top: f64,
+) -> Vec<TowerSlice> {
+    let fits = |n: usize| {
+        let avg = grow / n as f64;
+        avg + SLICE_EPS >= bounds.min
+            && avg <= bounds.max + SLICE_EPS
+            && (avg - prev_h).abs() <= max_step + SLICE_EPS
+    };
+    let n = (1..=MAX_SLICES_PER_LAYER as usize).find(|&n| fits(n));
+    let Some(n) = n else {
+        // 差值太小、一档之内又压不到下限：出一片一档内的厚度，塔顶上探。
+        let lo = (prev_h - max_step).max(bounds.min);
+        let hi = (prev_h + max_step).min(bounds.max);
+        let h = bounds.min.clamp(lo, hi.max(lo));
+        let from_z = layer_top - grow;
+        return vec![TowerSlice {
+            z: from_z + h,
+            height: h,
+        }];
+    };
+    let avg = grow / n as f64;
+    let mut out = Vec::with_capacity(n);
+    let mut z = layer_top - grow;
+    let mut used = 0.0f64;
+    for k in 1..=n {
+        let h = if k == n { grow - used } else { avg };
+        z += h;
+        used += h;
+        out.push(TowerSlice { z, height: h });
     }
     out
 }
@@ -294,37 +332,6 @@ fn ramp_slices(room: f64, arrival: f64, bounds: Bounds, max_step: f64) -> f64 {
         n += 1.0;
     }
     n
-}
-
-/// 截止点那一片要一次落齐：拆成几片才既不薄于上一片、又能正好落在层顶。
-///
-/// `floor(余量 / 上一片)` 保证每片不比上一片薄（上一片 0.2 时不会被拆成两片 0.1），
-/// 再按「压不到离到达目标一档以内就继续拆」收口。
-fn land_slices(grow: f64, prev_h: f64, arrival: f64, bounds: Bounds, max_step: f64) -> f64 {
-    let mut n = (grow / bounds.max)
-        .ceil()
-        .max((grow / prev_h.max(SLICE_EPS)).floor())
-        .max(1.0);
-    while n < MAX_SLICES_PER_LAYER as f64 && grow / n > arrival + max_step + SLICE_EPS {
-        n += 1.0;
-    }
-    n
-}
-
-/// 把 `[from_z, to_z]` 均分成 `n` 片：末片精确落在 `to_z`。
-fn even_split(from_z: f64, to_z: f64, n: f64) -> Vec<TowerSlice> {
-    let n = n.clamp(1.0, MAX_SLICES_PER_LAYER as f64) as i64;
-    let height = (to_z - from_z) / n as f64;
-    (1..=n)
-        .map(|k| TowerSlice {
-            z: if k == n {
-                to_z
-            } else {
-                from_z + height * k as f64
-            },
-            height,
-        })
-        .collect()
 }
 
 /// 这一层还出不出塔片。
@@ -731,13 +738,7 @@ mod tests {
         let mut prev_h = start_h;
         for &top in layer_zs {
             let reach = glue_zs.iter().any(|g| (g - top).abs() <= 1e-3);
-            // 与 pass2 的调用口径一致：已经过去的涂胶顶不再当截止点。
-            let future: Vec<f64> = glue_zs
-                .iter()
-                .copied()
-                .filter(|&g| g > top + SLICE_EPS)
-                .collect();
-            for s in plan_smooth(z, top, prev_h, &future, reach, B, STEP) {
+            for s in plan_smooth(z, top, prev_h, glue_zs, reach, B, STEP) {
                 out.push((s.z, s.height));
                 z = s.z;
                 prev_h = s.height;
@@ -816,9 +817,10 @@ mod tests {
     }
 
     /// 真机 `24657.4_20261207_230715.gcode`：模型 7.8 → 7.84 只走 0.04，
-    /// 7.84 又是涂胶层 —— 改之前塔在这里打出一片 0.04，低于喷嘴下限。
+    /// 7.84 又是涂胶层 —— 塔在这里仍要出片，且不低于喷嘴下限；塔顶可以
+    /// 略高于 7.84，靠后面的大层自然消化。
     #[test]
-    fn smooth_never_prints_a_sub_minimum_glue_slice() {
+    fn smooth_glue_layer_emits_a_slice_above_the_minimum() {
         let layers = [7.84, 8.0, 8.12];
         let glue = [7.84];
         let got = smooth_run(&layers, 7.8, 0.12, &glue);
@@ -827,14 +829,15 @@ mod tests {
             "出现亚下限塔片：{:?}",
             smooth_heights(&got)
         );
-        assert!(
-            got.iter().all(|(z, _)| (z - 7.84).abs() > 1e-9),
-            "0.04 那一片不该落塔：{got:?}"
-        );
+        // 涂胶层照常出片：塔顶在 7.84 之上（上探），不是跳过、也不是 0.04 薄片。
         assert!(
             got.iter()
-                .any(|(z, h)| (z - 7.98).abs() < 1e-9 && (h - 0.18).abs() < 1e-9),
-            "薄层跳过之后塔要接着长，不能被旧截止点卡死：{got:?}"
+                .any(|(z, h)| (z - 7.84).abs() <= 0.2 && *h >= B.min - 1e-9),
+            "涂胶层没有出片：{got:?}"
+        );
+        assert!(
+            got.iter().any(|(z, _)| *z > 7.84 + 1e-9),
+            "差值不足一片时塔顶应该上探：{got:?}"
         );
     }
 
@@ -846,9 +849,42 @@ mod tests {
         assert!((slices[0].height - 0.15).abs() < 1e-9);
     }
 
-    /// 不变量：塔顶不越层顶、片高在上下限内、片片首尾相接、Z 严格递增。
+    /// 真机用户圈出的那一圈：片高从 0.2 直接掉到 0.1。落顶分片从上一片
+    /// 逐档过渡，相邻落差不超过一档；压不出一档内的片时才上探。
     #[test]
-    fn smooth_never_overshoots_the_layer_top() {
+    fn smooth_landing_never_drops_more_than_one_step() {
+        for (grow, prev_h) in [(0.1_f64, 0.2_f64), (0.08, 0.2), (0.031, 0.2), (0.04, 0.12)] {
+            let slices = plan_smooth(0.0, grow, prev_h, &[grow], true, B, STEP);
+            assert!(!slices.is_empty(), "涂胶层必须出片：grow={grow}");
+            let mut h = prev_h;
+            for s in &slices {
+                assert!(
+                    (s.height - h).abs() <= STEP + 1e-6,
+                    "落差跨档：{h} → {}（grow={grow}, prev_h={prev_h}）",
+                    s.height
+                );
+                assert!(
+                    s.height >= B.min - 1e-9 && s.height <= B.max + 1e-9,
+                    "片高越界：{}",
+                    s.height
+                );
+                h = s.height;
+            }
+        }
+    }
+
+    /// 塔已经高过涂胶层顶时，仍要出一片（擦嘴那一层不能空着）。
+    #[test]
+    fn smooth_glue_slice_emits_even_when_tower_is_above_the_layer() {
+        let slices = plan_smooth(8.0, 7.84, 0.14, &[7.84], true, B, STEP);
+        assert_eq!(slices.len(), 1);
+        assert!(slices[0].height >= B.min - 1e-9);
+        assert!(slices[0].z > 8.0, "塔继续往上走：{:?}", slices[0]);
+    }
+
+    /// 不变量：片高在上下限内、片片首尾相接、Z 严格递增；涂胶层允许有限上探。
+    #[test]
+    fn smooth_keeps_slices_in_bounds() {
         let layers: Vec<f64> = (1..=40).map(|i| 0.2 + 0.08 * i as f64).collect();
         let glue = [1.0, 2.0, 2.08, 3.0];
         let mut z = 0.2;
@@ -865,7 +901,8 @@ mod tests {
                 );
                 assert!(s.height <= B.max + 1e-9, "片高超过上限：{}", s.height);
                 assert!(s.height >= B.min - 1e-9, "片高低于下限：{}", s.height);
-                assert!(s.z <= top + 1e-6, "塔顶 {} 高过层顶 {top}", s.z);
+                // 涂胶层上探以当前层顶为基准，常态 1mm 级。
+                assert!(s.z <= top + 1.0 + 1e-6, "塔顶 {} 高过层顶太多 {top}", s.z);
                 z = s.z;
                 prev_h = s.height;
             }

@@ -20,7 +20,7 @@
 .layer {
   position: fixed;
   inset: var(--titlebar-h) 0 0 0;
-  z-index: 91;
+  z-index: var(--z-zoom-page);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -39,7 +39,7 @@
 
 /* 模态框里点开的放大层：盖过那扇框（后处理那一屏是 92），通知 / 气泡仍在它上面 */
 .layer[data-elevated='true'] {
-  z-index: 95;
+  z-index: var(--z-zoom-elevated);
 }
 
 /*

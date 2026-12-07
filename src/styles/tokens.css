@@ -8,6 +8,29 @@
  */
 :root,
 [data-theme='light'] {
+  /*
+   * 全站层表（与 `app/App.module.css` 头注释同一份口径）。
+   * 只允许**跨文件复用**的层级进这里；组件内部 0/1/2/3 这种局部叠放不算。
+   */
+  --z-content: 0;
+  --z-modal-scrim: 40;
+  --z-shell-inner-shadow: 60;
+  --z-params-modal: 70;
+  --z-field-layer: 90;
+  --z-zoom-page: 91;
+  --z-postprocess: 92;
+  --z-resize-edges: 93;
+  --z-window-controls: 94;
+  --z-zoom-elevated: 95;
+  --z-notification: 96;
+  --z-tour: 97;
+  --z-titlebar: 99999;
+  /* morph 飞行期间压过标题栏；落位后由 data-morph-phase 降回 --z-postprocess */
+  --z-morph-frame: 100000;
+
+  /* 后处理 15 扇框的统一高度 */
+  --postproc-modal-height: 445px;
+
   /* 底色 / 表面 */
   --bg-1: #f7f9fa;
   --bg-2: #eceff1;

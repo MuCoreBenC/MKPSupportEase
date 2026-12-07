@@ -21,7 +21,7 @@
    * （那是窗口把手，本来就不该被浮层盖）。全站层表见 `app/App.module.css` 头注释。
    * 气泡是纯展示、`pointer-events: none`，盖住谁都不影响点击。
    */
-  z-index: 96;
+  z-index: var(--z-notification);
 
   /*
    * ★ 宽度必须 `max-content`：气泡是绝对/固定定位，只写 `max-width` 会按包含块收缩

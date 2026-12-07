@@ -447,7 +447,7 @@
 .paramsLayer {
   position: absolute;
   inset: 0;
-  z-index: 70;
+  z-index: var(--z-params-modal);
   pointer-events: none;
 }
 
