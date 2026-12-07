@@ -184,6 +184,7 @@ pub fn build(
     }
     ir.tower.custom_layer_height =
         normalize_tower_custom_layer_height(&cfg.wiping.tower_custom_layer_height).to_string();
+    ir.tower.smooth_transition = cfg.wiping.tower_smooth_transition;
     let mut tower_wipe_mode = cfg.wiping.tower_wipe_mode.clone();
     if tower_wipe_mode.is_empty() {
         tower_wipe_mode = reg_string(&defaults, "TowerWipeMode", "auto");
@@ -551,6 +552,9 @@ fn new_default_ir() -> Ir {
             fast_mode: FAST_TOWER_MODE_FAST.to_string(),
             rib_speed_mode: TOWER_RIB_SPEED_FOLLOW.to_string(),
             custom_layer_height: TOWER_CUSTOM_LAYER_HEIGHT_AUTO.to_string(),
+            // 默认开：预设里缺这一行时 `Wiping` 的字段默认也读 true，两处同源；
+            // 新生成的预设会把这个值原样写进 TOML。
+            smooth_transition: true,
             wipe_mode: TOWER_WIPE_MODE_OFF.to_string(),
             first_layer_flow: 1.0,
             ..Default::default()

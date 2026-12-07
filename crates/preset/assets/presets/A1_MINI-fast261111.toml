@@ -1,6 +1,6 @@
 # machine: A1_MINI
 # variant: fast261111
-# generated_at: 2026-12-06T00:20:39+08:00
+# generated_at: 2026-12-07T21:45:31+08:00
 
 [toolhead]
 # 落笔 G-code
@@ -117,6 +117,7 @@ tower_pen_wipe_mode = "off" # 擦笔模式(off/auto/custom)
 tower_rib_speed = "follow" # 斜肋打印速度模式
 tower_rib_speed_value = 40 # 斜肋自定义打印速度
 tower_safe_z_offset = 0.7 # 塔安全Z偏移(0.3~5.0mm)
+tower_smooth_transition = true # 塔片层高平滑过渡
 tower_travel_speed = 200 # 塔刮擦速度(50~500mm/s)
 tower_wipe_mode = "auto" # 擦嘴策略
 use_ironing_path = true # 使用熨烫路径作为涂胶路径

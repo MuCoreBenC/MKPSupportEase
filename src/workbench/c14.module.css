@@ -997,6 +997,26 @@
   background: var(--danger-soft);
 }
 
+/*
+ * 页头那行序号（开发中 / Gitee / GitHub / 本机）：四格都是 `.tag`，
+ * 这里只补「标签压灰、数字加粗等宽」。整格压灰（`.tagGhost`）时数字跟着转灰 ——
+ * 那一档写的是「读不到 / 未配置 / 未下载」，不该比真数字还显眼。
+ */
+.serialKey {
+  color: var(--text-3);
+}
+
+.serialNum {
+  color: var(--text-1);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.tagGhost .serialNum,
+.tagGhost .serialKey {
+  color: var(--text-3);
+}
+
 /* 「阻断」徽章：实心红底 + 白字。底同样取 `--w-danger-fill`（深色里 `--danger`
    是"字"的红，白字压上去读不清） */
 .tagSevBlock {

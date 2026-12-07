@@ -282,7 +282,7 @@ fn f9_a_regenerated_catalog_at_the_same_serial_is_pending_not_stale() {
     write_catalog(dir.path(), Some(8), "rev-new");
     write_book(dir.path(), 8, "rev-old", b"{}");
 
-    let plan = super::audit::identity_plan(dir.path());
+    let plan = super::audit::identity_plan(dir.path(), None);
     assert!(plan.pending_publish, "同号 + 内容变了 ⇒ 待发布");
     assert!(!plan.ledger_out_of_step, "它不是错代");
     assert_eq!(plan.next_serial, 9, "发一次就往前走一号");
@@ -295,7 +295,7 @@ fn f10_a_catalog_that_outran_the_book_is_out_of_step() {
     write_catalog(dir.path(), Some(43), "rev-43");
     write_book(dir.path(), 42, "rev-42", b"{}");
 
-    let plan = super::audit::identity_plan(dir.path());
+    let plan = super::audit::identity_plan(dir.path(), None);
     assert!(plan.ledger_out_of_step, "目录露到 43、账本还停在 42");
     assert!(!plan.pending_publish, "号都对不上就不叫待发布");
 }

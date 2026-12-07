@@ -47,11 +47,12 @@ import {
   wb,
   type BookView,
   type Boot,
+  type CloudSerialView,
   type IssueReport,
   type MetaApplied,
   type Patch,
-  type PublishSerialView,
   type Refresh,
+  type SerialStripView,
   type TxnState,
   type Words,
 } from './api'
@@ -260,6 +261,89 @@ const shortRoot = (p: string): string => {
   return parts.length >= 2 ? `${parts[parts.length - 2]}/${parts[parts.length - 1]}` : p
 }
 
+/** 页头那行序号的云端两格（数组次序就是显示次序） */
+const CLOUD_PLATFORMS = ['gitee', 'github'] as const
+type CloudPlatform = (typeof CLOUD_PLATFORMS)[number]
+type CloudSerials = Record<CloudPlatform, CloudSerialView | null>
+const NO_CLOUD_SERIALS: CloudSerials = { gitee: null, github: null }
+
+const CLOUD_LABEL: Record<CloudPlatform, string> = { gitee: 'Gitee', github: 'GitHub' }
+
+/**
+ * 页头那行序号：**开发中 / Gitee / GitHub / 本机**。
+ *
+ * 四格各读各的：读不到的那一格写「读不到」并把自己的原因放进 tooltip，
+ * 另外三格照常出数 —— 一格连不上不许把整行变成问号。
+ * 号是 `null` 时写「未发布 / 未下载」，**不写 0**：0 是个合法的号，
+ * 摆上去等于说"发过第 0 号"。
+ */
+function SerialStrip({
+  strip,
+  error,
+  cloud,
+}: {
+  strip: SerialStripView | null
+  error: string | null
+  cloud: CloudSerials
+}) {
+  const digits = `${s.tnum} ${s.serialNum}`
+  if (error !== null) {
+    return (
+      <span className={`${s.tag} ${s.tagGhost}`} data-tip={error}>
+        序号读不到
+      </span>
+    )
+  }
+  if (strip === null) {
+    return <span className={`${s.tag} ${s.tagGhost}`}>序号…</span>
+  }
+  return (
+    <>
+      <span
+        className={s.tag}
+        data-tip={
+          strip.devSerial === null
+            ? '这条线还没发过；第一次是第 1 号。'
+            : '正式发布才推进这个号。'
+        }
+      >
+        <span className={s.serialKey}>开发中</span>
+        <span className={digits}>{strip.devSerial ?? '未发布'}</span>
+      </span>
+      {CLOUD_PLATFORMS.map((p) => {
+        const cell = cloud[p]
+        const state = cell?.state ?? null
+        return (
+          <span
+            key={p}
+            className={`${s.tag} ${state === 'ok' ? '' : s.tagGhost}`}
+            data-tip={state === 'unreachable' ? (cell?.detail ?? undefined) : undefined}
+          >
+            <span className={s.serialKey}>{CLOUD_LABEL[p]}</span>
+            <span className={digits}>
+              {state === null ? '…' : null}
+              {state === 'ok' ? (cell?.serial ?? '无号') : null}
+              {state === 'unconfigured' ? '未配置' : null}
+              {state === 'unreachable' ? '读不到' : null}
+            </span>
+          </span>
+        )
+      })}
+      <span
+        className={`${s.tag} ${strip.localSerial === null ? s.tagGhost : ''}`}
+        data-tip={
+          strip.localSerial === null
+            ? '本机还没有下载过带来源记录的预设。'
+            : `本机下载记录里最新的一版是第 ${strip.localSerial} 号（${strip.localFiles} 份）。`
+        }
+      >
+        <span className={s.serialKey}>本机</span>
+        <span className={digits}>{strip.localSerial ?? '未下载'}</span>
+      </span>
+    </>
+  )
+}
+
 export function WorkbenchApp() {
   const rootRef = useRef<HTMLDivElement>(null)
   const density = useDensity(rootRef)
@@ -409,25 +493,49 @@ export function WorkbenchApp() {
   const [tick, setTick] = useState(0)
 
   /**
-   * **页头那枚「第几号」**：进生成页就摆出来，不用点进发布闸才看得到。
+   * **页头那行序号**：开发中 / Gitee / GitHub / 本机（见 [`SerialStrip`]）。
    *
-   * 只在生成页取（其它页不亮这枚 chip），每次 `tick` 与进页各取一次；只读命令，
-   * 不写盘、不分配号。读不出来就照实说读不出来 —— 不摆一个 0 冒充第零号。
+   * 只在生成页取，每次 `tick` 与进页各取一次：
+   * - 盘上与本机那两格读盘，进页就有；
+   * - 云端两格现拉远端目录 —— 慢，回来一格填一格，读不到只脏自己那一格。
+   * 全是只读命令：不写盘、不分配号。
    */
-  const [publishSerial, setPublishSerial] = useState<PublishSerialView | null>(null)
-  const [publishSerialError, setPublishSerialError] = useState<string | null>(null)
+  const [serialStrip, setSerialStrip] = useState<SerialStripView | null>(null)
+  const [serialStripError, setSerialStripError] = useState<string | null>(null)
+  const [cloudSerials, setCloudSerials] = useState<CloudSerials>(NO_CLOUD_SERIALS)
   useEffect(() => {
     if (page !== 'build') return
     let alive = true
-    wb.publishSerial()
+    /* 换过页再回来先清空：别拿上一轮的云端号冒充这一次的 */
+    setCloudSerials(NO_CLOUD_SERIALS)
+    wb.serialStrip()
       .then((v) => {
         if (!alive) return
-        setPublishSerial(v)
-        setPublishSerialError(null)
+        setSerialStrip(v)
+        setSerialStripError(null)
       })
       .catch((e: unknown) => {
-        if (alive) setPublishSerialError(isAppError(e) ? e.message : String(e))
+        if (alive) setSerialStripError(isAppError(e) ? e.message : String(e))
       })
+    for (const platform of CLOUD_PLATFORMS) {
+      wb.cloudSerial(platform)
+        .then((v) => {
+          if (alive) setCloudSerials((prev) => ({ ...prev, [platform]: v }))
+        })
+        .catch((e: unknown) => {
+          if (!alive) return
+          setCloudSerials((prev) => ({
+            ...prev,
+            [platform]: {
+              platform,
+              state: 'unreachable',
+              serial: null,
+              publishedAt: null,
+              detail: isAppError(e) ? e.message : String(e),
+            },
+          }))
+        })
+    }
     return () => {
       alive = false
     }
@@ -1496,26 +1604,12 @@ export function WorkbenchApp() {
                         账本与目录不同代时补「待核对」（不弹窗 —— 它只是"这一页看到的号
                         可能与下一代接不上"，点进发布闸才谈得上处理）。
                       */}
-                      {page === 'build' && publishSerialError !== null && (
-                        <span className={`${s.tag} ${s.tagGhost}`} data-tip={publishSerialError}>
-                          序号读不到
-                        </span>
-                      )}
-                      {page === 'build' && publishSerial !== null && (
-                        <span
-                          className={s.tag}
-                          data-tip={
-                            publishSerial.serial === null
-                              ? '还没发布过，第一次是第 1 号。'
-                              : '正式发布才推进这个号。'
-                          }
-                        >
-                          {publishSerial.serial === null
-                            ? `${publishSerial.catalogId} · 还没发过`
-                            : `${publishSerial.catalogId} · 第 ${publishSerial.serial} 号${
-                                publishSerial.inSync ? '' : ' · 待核对'
-                              }`}
-                        </span>
+                      {page === 'build' && (
+                        <SerialStrip
+                          strip={serialStrip}
+                          error={serialStripError}
+                          cloud={cloudSerials}
+                        />
                       )}
                       {pageSlot !== null ? (
                         <>

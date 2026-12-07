@@ -82,6 +82,10 @@ id = 'item_wiping_tower_custom_layer_height'
 paramKey = 'wiping.tower_custom_layer_height'
 
 [[tabs.sections.items]]
+id = 'item_wiping_tower_smooth_transition'
+paramKey = 'wiping.tower_smooth_transition'
+
+[[tabs.sections.items]]
 id = 'item_wiping_tower_wipe_mode'
 paramKey = 'wiping.tower_wipe_mode'
 

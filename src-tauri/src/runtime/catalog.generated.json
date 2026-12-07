@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "adb7514420a11986",
+  "revision": "3c7795207c6a1184",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -5799,6 +5799,51 @@
         "serialization": null
       },
       {
+        "key": "wiping.tower_smooth_transition",
+        "configKey": "TowerSmoothTransition",
+        "tomlKey": "tower_smooth_transition",
+        "jsonKey": "tower_smooth_transition",
+        "label": "塔片平滑过渡",
+        "labelEn": "Smooth tower layers",
+        "labelJa": "タワー層のなめらか遷移",
+        "labelTw": "塔片平滑過渡",
+        "desc": "相邻塔片层高逐级变化，不再骤变。",
+        "descEn": "Adjacent tower slices change by one step at a time.",
+        "descJa": "隣り合うタワー層の高さを一段ずつ変えます。",
+        "descTw": "相鄰塔片層高逐級變化，不再驟變。",
+        "tomlComment": "塔片层高平滑过渡",
+        "valueType": "bool",
+        "uiComponent": "switch",
+        "defaultValue": true,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 34.5,
+          "sectionId": "safety_advanced"
+        },
+        "min": null,
+        "max": null,
+        "step": null,
+        "unit": null,
+        "parentKey": "wiping.fast_tower_mode",
+        "showWhen": {
+          "key": "wiping.fast_tower_mode",
+          "op": "neq",
+          "value": "follow"
+        },
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "serialization": null
+      },
+      {
         "key": "wiping.tower_extrude_ratio",
         "configKey": "TowerExtrudeRatio",
         "tomlKey": "tower_extrude_ratio",
@@ -7100,6 +7145,10 @@
                 "paramKey": "wiping.tower_custom_layer_height"
               },
               {
+                "id": "item_wiping_tower_smooth_transition",
+                "paramKey": "wiping.tower_smooth_transition"
+              },
+              {
                 "id": "item_wiping_tower_wipe_mode",
                 "paramKey": "wiping.tower_wipe_mode"
               },
@@ -7904,14 +7953,14 @@
     }
   ],
   "generatedAtByFile": {
-    "A1-fast260326.toml": "2026-12-06T00:20:39+08:00",
-    "A1-fast261111.toml": "2026-12-06T00:20:39+08:00",
-    "A1-standard.toml": "2026-12-06T00:20:39+08:00",
-    "A1_MINI-fast260326.toml": "2026-12-06T00:20:39+08:00",
-    "A1_MINI-fast261111.toml": "2026-12-06T00:20:39+08:00",
-    "A1_MINI-standard.toml": "2026-12-06T00:20:39+08:00",
-    "P1S-lite.toml": "2026-12-06T00:20:39+08:00",
-    "X1C-lite.toml": "2026-12-06T00:20:39+08:00"
+    "A1-fast260326.toml": "2026-12-07T21:45:31+08:00",
+    "A1-fast261111.toml": "2026-12-07T21:45:31+08:00",
+    "A1-standard.toml": "2026-12-07T21:45:31+08:00",
+    "A1_MINI-fast260326.toml": "2026-12-07T21:45:31+08:00",
+    "A1_MINI-fast261111.toml": "2026-12-07T21:45:31+08:00",
+    "A1_MINI-standard.toml": "2026-12-07T21:45:31+08:00",
+    "P1S-lite.toml": "2026-12-07T21:45:31+08:00",
+    "X1C-lite.toml": "2026-12-07T21:45:31+08:00"
   },
   "structureSignature": "2242174c52e8a9b6",
   "minClientVersion": "0.0.6"

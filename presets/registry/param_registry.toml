@@ -3497,6 +3497,34 @@ machineMaxVariants = {  }
 pinned = false
 
 [[params]]
+key = "wiping.tower_smooth_transition"
+configKey = "TowerSmoothTransition"
+tomlKey = "tower_smooth_transition"
+jsonKey = "tower_smooth_transition"
+label = "塔片平滑过渡"
+labelEn = "Smooth tower layers"
+labelJa = "タワー層のなめらか遷移"
+labelTw = "塔片平滑過渡"
+desc = "相邻塔片层高逐级变化，不再骤变。"
+descEn = "Adjacent tower slices change by one step at a time."
+descJa = "隣り合うタワー層の高さを一段ずつ変えます。"
+descTw = "相鄰塔片層高逐級變化，不再驟變。"
+tomlComment = "塔片层高平滑过渡"
+valueType = "bool"
+uiComponent = "switch"
+defaultValue = true
+scope = "universal"
+section = "wiping"
+layout = { "order" = 34.5, "sectionId" = "safety_advanced" }
+parentKey = "wiping.fast_tower_mode"
+showWhen = { "key" = "wiping.fast_tower_mode", "op" = "neq", "value" = "follow" }
+choices = []
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+
+[[params]]
 key = "wiping.tower_extrude_ratio"
 configKey = "TowerExtrudeRatio"
 tomlKey = "tower_extrude_ratio"

@@ -182,12 +182,31 @@ impl PublishAudit {
 
 /* ---------- 入口 ---------- */
 
-/// **跑一遍发布闸**。纯读：不写盘、不动 git、不发网络请求。
+/// **跑一遍发布闸**。纯读：不写盘、不 fetch、不发网络请求。
 ///
 /// 与 `wb_publish` 共用同一个会话上下文（`with_ctx`），所以「闸里看到的」与
 /// 「发布时会写出去的」是同一份数据 —— 不存在"检查的是一个状态、发布的是另一个"。
+///
+/// 定号基准读 `origin/<main>` 这个**远端跟踪引用**（`git show`，本地就有，不联网）；
+/// 真发布那一刻会先 fetch 一次再定号，所以这里报的是"按现在手上这份远端"的第几号。
 pub fn publish_audit() -> Result<PublishAudit, AppError> {
-    with_ctx(audit_with)
+    with_ctx(|ctx| {
+        let main = main_serial_now();
+        audit_with(ctx, main)
+    })
+}
+
+/// 远端主分支上那一号（读不到就是 `None`）—— 发布闸与事务共用这一处。
+///
+/// 失败**不外抛**：闸本来就是"能算就算"，读不到就退回本机账本那一档
+/// （`Book::next_after`），不因为 git 不在就把整页闸打红。
+pub(super) fn main_serial_now() -> Option<u64> {
+    super::publish_book::main_line_serial(
+        &super::git::Git::at_repo_root(),
+        super::publish_book::MAIN_REF,
+    )
+    .ok()
+    .flatten()
 }
 
 /// 十五项的**锁无关内核**：给一份会话就算，自己不取锁。
@@ -196,7 +215,10 @@ pub fn publish_audit() -> Result<PublishAudit, AppError> {
 /// 事务跑在 `with_ctx` 里，而 `with_ctx` 的锁**不可重入** —— 回头调那个"会自己取锁"的
 /// 入口就是自锁，表现是**主线程挂死**（不是报错；2026-10-04 真机上就是这么卡死的）。
 /// 与 `build::preview_with` / `generate_with` 同一条纪律，`publish_tx` 的源码扫描判据钉住它。
-pub(super) fn audit_with(ctx: &super::Ctx) -> Result<PublishAudit, AppError> {
+pub(super) fn audit_with(
+    ctx: &super::Ctx,
+    main_serial: Option<u64>,
+) -> Result<PublishAudit, AppError> {
     let (c, d, _) = state(ctx)?;
     // 装渲染器：审计里的"产物是否跟上"用的就是 `build_state`（2026-11-01）
     let probe = super::build::renderer_for(ctx);
@@ -298,10 +320,10 @@ pub(super) fn audit_with(ctx: &super::Ctx) -> Result<PublishAudit, AppError> {
      * 一回事：工作区干净时它恒为 0，可目录身份 / 账本 / manifest 定稿照样要变。
      * 所以另给一组**真的在描述本次发布**的数：谁、第几号、账本是新建还是沿用。
      *
-     * 只读：`inspect` 读账本与 catalog，`next_after` 是纯算术 —— 预演与真发走同一处分配，
-     * 所以这里说"第 1 号"，真发就一定是第 1 号。
+     * 只读：`inspect` 读账本与 catalog，`next_with_main` 是纯算术 —— 预演与真发走同一处
+     * 分配，所以这里说"第 1 号"，真发就一定是第 1 号。
      */
-    let plan = identity_plan(&delivery_root);
+    let plan = identity_plan(&delivery_root, main_serial);
     let (catalog_id, publish_serial, ledger_exists, nothing_to_publish) = (
         plan.catalog_id,
         plan.next_serial,
@@ -332,7 +354,9 @@ pub(super) fn audit_with(ctx: &super::Ctx) -> Result<PublishAudit, AppError> {
 
 /// 「下一次正式发布会写成第几号」—— 发布闸与交付定稿检查**同一处算法**。
 ///
-/// 纯读：`inspect` 读账本与 catalog，`next_after` 是纯算术。**不分配、不落盘**。
+/// 纯读：`inspect` 读账本与 catalog，`next_with_main` 是纯算术。**不分配、不落盘**。
+///
+/// `main_serial` = 远端主分支上那一号（`None` = 读不到，退回本机账本口径）。
 pub(super) struct IdentityPlan {
     pub catalog_id: String,
     pub next_serial: u64,
@@ -347,7 +371,10 @@ pub(super) struct IdentityPlan {
     pub pending_publish: bool,
 }
 
-pub(super) fn identity_plan(delivery_root: &std::path::Path) -> IdentityPlan {
+pub(super) fn identity_plan(
+    delivery_root: &std::path::Path,
+    main_serial: Option<u64>,
+) -> IdentityPlan {
     use super::publish_book::State;
     match super::publish_book::inspect(delivery_root, super::delivery::NEW_CATALOG_FILE) {
         Ok(state) => {
@@ -356,7 +383,8 @@ pub(super) fn identity_plan(delivery_root: &std::path::Path) -> IdentityPlan {
             match state {
                 State::NoBook => IdentityPlan {
                     catalog_id: super::publish_book::DEFAULT_LINE.to_owned(),
-                    next_serial: 1,
+                    /* 本机没发过，但主分支可能已经发到第几号了 —— 号对着主分支数 */
+                    next_serial: main_serial.map_or(1, |m| m + 1),
                     ledger_exists: false,
                     nothing_to_publish: false,
                     ledger_out_of_step: false,
@@ -364,7 +392,7 @@ pub(super) fn identity_plan(delivery_root: &std::path::Path) -> IdentityPlan {
                 },
                 State::InSync(b) => IdentityPlan {
                     catalog_id: b.catalog_id.clone(),
-                    next_serial: b.next_after(on_disk),
+                    next_serial: b.next_with_main(on_disk, main_serial),
                     ledger_exists: true,
                     nothing_to_publish: identity.catalog_id.is_some() && on_disk.is_some(),
                     ledger_out_of_step: false,
@@ -376,7 +404,7 @@ pub(super) fn identity_plan(delivery_root: &std::path::Path) -> IdentityPlan {
                     let same_serial = on_disk == Some(b.serial);
                     IdentityPlan {
                         catalog_id: b.catalog_id.clone(),
-                        next_serial: b.next_after(on_disk),
+                        next_serial: b.next_with_main(on_disk, main_serial),
                         ledger_exists: true,
                         nothing_to_publish: false,
                         ledger_out_of_step: !same_serial,

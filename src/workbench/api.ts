@@ -1152,6 +1152,32 @@ export interface PublishSerialView {
   inSync: boolean
 }
 
+/**
+ * `serial_strip::SerialStripView` —— 页头那行里不用联网的两格。
+ *
+ * **没有「下次几号」**：那个数对着远端主分支数，由发布事务 fetch 完再定
+ * （`publish_book::next_with_main`），页头不猜。
+ */
+export interface SerialStripView {
+  /** 盘上这条线记着的号；`null` = 还没发布过 */
+  devSerial: number | null
+  /** 本机下载记录里最大的号；`null` = 一份带来源记录的下载都没有 */
+  localSerial: number | null
+  /** 认出来几份带来源记录的下载 */
+  localFiles: number
+}
+
+/** `serial_strip::CloudSerialView` —— 云端一格 */
+export interface CloudSerialView {
+  platform: string
+  /** `ok` / `unconfigured` / `unreachable` */
+  state: 'ok' | 'unconfigured' | 'unreachable'
+  serial: number | null
+  publishedAt: string | null
+  /** 读不到时的原因（只做 tooltip） */
+  detail: string | null
+}
+
 /** `build::GenerateReport` */
 export interface GenerateReport {
   stamp: string
@@ -3785,6 +3811,17 @@ export const wb = {
    * 取账本与 `catalog.json` 的最大值；不写盘、不分配号。
    */
   publishSerial: () => invoke<PublishSerialView>('wb_publish_serial'),
+  /**
+   * 页头那行序号的**盘上 + 本机**两格（只读盘，不联网）。
+   * 本机那格读的是客户端那棵树里 `[mkp_source]` 记的号。
+   */
+  serialStrip: () => invoke<SerialStripView>('wb_serial_strip'),
+  /**
+   * 页头那行序号的**云端**一格：现拉远端 `presets/delivery/catalog.json`。
+   * 没配 / 拉不到都回 `state`，不抛错 —— 一格读数不该让整页弹框。
+   */
+  cloudSerial: (platform: 'github' | 'gitee') =>
+    invoke<CloudSerialView>('wb_cloud_serial', { platform }),
   revertPreview: (uid: string) => invoke<RevertPreview>('wb_revert_preview', { uid }),
   /**
    * **发布闸**（第二刀）：十五项逐项结果。

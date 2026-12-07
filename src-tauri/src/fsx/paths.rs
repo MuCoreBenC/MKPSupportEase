@@ -87,7 +87,7 @@ const USER_DIRS: [&str; 4] = [EXPORTS_DIR, "reports", LOCAL_DIR, GCODE_HISTORY_D
 ///
 /// ★ 它与内部根**并排**，不在内部根里再套一层 `user/…` 之外的东西 ——
 /// 两个根都是 `appDataDir` 的一级子树，谁也不会误把对方的文件当自己的。
-const USER_ROOT_DIR: &str = "user";
+pub const USER_ROOT_DIR: &str = "user";
 
 /// 应用标识符 —— **与 `tauri.conf.json` 里那个 `identifier` 必须一字不差**
 /// （判据 `the_identifier_matches_tauri_conf` 钉着；改配置不改这里，那条判据立刻红）。

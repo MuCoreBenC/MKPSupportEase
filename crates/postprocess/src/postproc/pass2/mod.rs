@@ -35,6 +35,8 @@ use crate::postproc::{marks, tower};
 
 pub(crate) const TOWER_SUGGESTED_LAYER_COEFF: f64 = 0.7;
 pub(crate) const TOWER_MIN_LAYER_COEFF: f64 = 0.2;
+/// 塔片最小层高的绝对下限：0.2 喷嘴按系数只有 0.04，按喷嘴口径仍太薄。
+pub(crate) const TOWER_MIN_LAYER_HEIGHT_FLOOR: f64 = 0.06;
 /// 换笔后的「多给一点」只对已经长过这个高度的塔片生效。
 ///
 /// 比较的是 `current_layer_height` —— 那是 `; Z_HEIGHT:` 的**层顶绝对 Z**，不是层厚
@@ -65,11 +67,21 @@ pub(crate) fn tower_max_layer_height(nozzle_diameter: f64) -> f64 {
     (TOWER_SUGGESTED_LAYER_COEFF * nozzle_diameter * 1000.0).round() / 1000.0
 }
 
-/// 塔片层高下限：0.2 × 喷嘴（0.4 → 0.08、0.2 → 0.04）。
+/// 塔片层高下限：0.2 × 喷嘴，但不低于 0.06（0.4 → 0.08、0.2 → 0.06）。
 ///
 /// 比它还薄的一段并到下一层去 —— 可变层高里的细层不该把塔打成一片片薄纸。
 pub(crate) fn tower_min_layer_height(nozzle_diameter: f64) -> f64 {
-    (TOWER_MIN_LAYER_COEFF * nozzle_diameter * 1000.0).round() / 1000.0
+    let by_nozzle = (TOWER_MIN_LAYER_COEFF * nozzle_diameter * 1000.0).round() / 1000.0;
+    by_nozzle.max(TOWER_MIN_LAYER_HEIGHT_FLOOR)
+}
+
+/// 塔片层高每片最多变多少：0.15 × 喷嘴（0.4 → 0.06、0.2 → 0.03）。
+///
+/// 这是「平滑过渡」（`wiping.tower_smooth_transition`）的唯一口径：片高可以变，
+/// 但一次只走一档 —— 0.08 之后按 0.14 / 0.20 / 0.26 逐级回到上限，不再一口气
+/// 跳回 0.28（见 `tower::plan::plan_smooth`）。
+pub(crate) fn tower_smooth_max_step(nozzle_diameter: f64) -> f64 {
+    (tower::plan::SMOOTH_STEP_COEFF * nozzle_diameter * 1000.0).round() / 1000.0
 }
 
 /// 这一趟的塔片上下限（两个口径都在这一处算，别处不要再乘一遍系数）。
@@ -379,6 +391,9 @@ struct Ctx<'a> {
     nominal_tower_height: f64,
     /// 上一片塔打到的模型层顶（算这一层要长多少、每片多厚用）。
     last_tower_z: f64,
+    /// 上一片塔的**实际厚度**：平滑过渡按它限速，一片只走一档
+    /// （见 `tower::plan::plan_smooth`）。首层底盘的厚度就是它的起点。
+    last_tower_h: f64,
     /// 每层**切片器自己写过的**那个 Z 字面量（见 [`collect_layer_z_literals`]）。
     layer_z_literals: Vec<Option<String>>,
     /// 现在走到第几层（`; Z_HEIGHT:` 的序号，从 0 起）。
@@ -874,6 +889,7 @@ pub fn second_pass(
         last_layer_height: 0.0,
         nominal_tower_height: 0.0, // 占位，下方按首层高度设置
         last_tower_z: 0.0,
+        last_tower_h: 0.0, // 占位，下方按首层高度设置
         first_layer_tower_flag: true,
         first_layer_flag: true,
         remove_g3_flag: false,
@@ -1286,6 +1302,9 @@ pub fn second_pass(
             }
             ctx.ir_data.tower.layer_count += 1;
             ctx.last_tower_z = ctx.layer_z();
+            // 首层底盘整块就是一片：从 0 打到本层层顶，厚度就是这个 Z。
+            // （`first_layer_height` 在部分输入里是 0，不能拿它当厚度。）
+            ctx.last_tower_h = ctx.layer_z();
             ctx.nominal_tower_height = ctx.layer_z();
         }
 
@@ -1331,13 +1350,41 @@ pub fn second_pass(
                 .copied()
                 .find(|&g| g > ctx.last_tower_z + tower::plan::SLICE_EPS);
             let reach_top = is_glue_layer || must_reach;
+            // 已经过去的涂胶顶不再当截止点：细层并到下一层后若还留着它，
+            // 后面每层都会被判成「离截止点不足一片」，塔就再也不出片了。
+            let future_glue_tops: Vec<f64> = glue_tops
+                .iter()
+                .copied()
+                .filter(|&g| g > layer_top_z + tower::plan::SLICE_EPS)
+                .collect();
             // 塔自己决定这一层怎么长：细层并到下一层，超上限的层拆成几片
             // （见 `tower::plan`）。模型只负责报层顶，不负责说这一片多厚。
+            //
+            // 三选一：平滑过渡（片高逐级走，见 `tower::plan::plan_smooth`）只在合片档
+            // 里生效；跟随模型 / 自定义·最小层高照旧一层一片。
             let slices = if tower_uses_converge(
                 ctx.ir_data.tower.fast_mode.as_str(),
                 ctx.ir_data.tower.custom_layer_height.as_str(),
             ) {
-                tower::plan_converge(ctx.last_tower_z, layer_top_z, next_glue, reach_top, bounds)
+                if ctx.ir_data.tower.smooth_transition {
+                    tower::plan_smooth(
+                        ctx.last_tower_z,
+                        layer_top_z,
+                        ctx.last_tower_h,
+                        &future_glue_tops,
+                        reach_top,
+                        bounds,
+                        tower_smooth_max_step(ctx.ir_data.machine.nozzle_diameter),
+                    )
+                } else {
+                    tower::plan_converge(
+                        ctx.last_tower_z,
+                        layer_top_z,
+                        next_glue,
+                        reach_top,
+                        bounds,
+                    )
+                }
             } else {
                 tower::plan_layer(ctx.last_tower_z, layer_top_z, bounds, must_reach)
             };
@@ -1643,6 +1690,7 @@ pub fn second_pass(
                     }
                     ctx.ir_data.tower.layer_count += 1;
                     ctx.last_tower_z = slice_z;
+                    ctx.last_tower_h = slice_h;
                     ctx.nominal_tower_height = slice_z;
                 }
                 // 塔顶只认最后一片打到的那个 Z。合片后一层可能不出片（余量顺延），
@@ -2108,5 +2156,24 @@ mod spread_extrude_tests {
         assert_eq!(moves[0], "G1 X0 Y0 E1.83333");
         assert_eq!(moves[1], "G1 X1 Y1 E1.83333");
         assert_eq!(moves[2], "G1 X2 Y2 E1.83334", "余数收在最后一条");
+    }
+
+    /// 塔片最小层高：0.4 喷嘴 0.08，0.2 喷嘴 0.06（不是 0.04）。
+    #[test]
+    fn min_layer_height_follows_the_nozzle_with_a_floor() {
+        assert!((super::tower_min_layer_height(0.4) - 0.08).abs() < 1e-9);
+        assert!((super::tower_min_layer_height(0.2) - 0.06).abs() < 1e-9);
+        assert!((super::tower_min_layer_height(0.6) - 0.12).abs() < 1e-9);
+    }
+
+    /// 平滑过渡的步长 = 0.15 × 喷嘴，按 0.001 取整：0.4 → 0.06、0.2 → 0.03。
+    #[test]
+    fn smooth_step_follows_the_nozzle() {
+        assert!((super::tower_smooth_max_step(0.4) - 0.06).abs() < 1e-9);
+        assert!((super::tower_smooth_max_step(0.2) - 0.03).abs() < 1e-9);
+        // 永远小于一片的上限：步长不该比能打的一片还厚。
+        for d in [0.2, 0.4, 0.6, 0.8] {
+            assert!(super::tower_smooth_max_step(d) < super::tower_max_layer_height(d));
+        }
     }
 }

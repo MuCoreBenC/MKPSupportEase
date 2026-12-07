@@ -193,6 +193,7 @@ RibSpeedMode = "follow"
 RibSpeedValue = 40.0
 SafeZOffset = 0.7
 SheathSpeed = 40.0
+SmoothTransition = false
 TravelSpeed = 200.0
 UseTowers = false
 WipeMode = "auto"

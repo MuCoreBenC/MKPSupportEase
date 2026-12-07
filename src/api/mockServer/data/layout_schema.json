@@ -98,6 +98,10 @@
               "paramKey": "wiping.tower_custom_layer_height"
             },
             {
+              "id": "item_1_2_4b",
+              "paramKey": "wiping.tower_smooth_transition"
+            },
+            {
               "id": "item_1_2_5",
               "paramKey": "wiping.tower_wipe_mode"
             },

@@ -42,6 +42,9 @@ pub const API_TIMEOUT: Duration = Duration::from_secs(30);
 /// 连接建立的上限。比总时短 —— 连不上是最常见的一类故障，不该让人等满 30 秒
 pub const API_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// 只读取一份文件（远端目录那种）的总时长上限。
+pub const READ_TIMEOUT: Duration = Duration::from_secs(12);
+
 /// 平台 API 专用的 `ureq` Agent（带超时）。GitHub / Gitee **共用这一处** ——
 /// 超时口径只写一遍，将来调也只调这里。
 pub(super) fn agent() -> ureq::Agent {
@@ -51,6 +54,14 @@ pub(super) fn agent() -> ureq::Agent {
 /// 上传专用的 `ureq` Agent（总时长 [`UPLOAD_TIMEOUT`]，连接仍是 [`API_CONNECT_TIMEOUT`]）。
 pub(super) fn upload_agent() -> ureq::Agent {
     agent_with(UPLOAD_TIMEOUT)
+}
+
+/// **只读文件**的 Agent（页头那行序号去拉远端目录用的）。
+///
+/// 比 API 那档短：那是界面上一格读数，不值得让人对着"读取中"等半分钟；
+/// 连不上按直连一律算失败，界面上写"读不到"即可。
+pub(super) fn read_agent() -> ureq::Agent {
+    agent_with(READ_TIMEOUT)
 }
 
 /// 带超时 **+ 系统代理** 的 Agent。**两个出口共用这一处**（与客户端 `runtime/net.rs`

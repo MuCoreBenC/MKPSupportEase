@@ -100,6 +100,9 @@ pub mod preview_tx;
 /// **发布账本**：`presets/delivery/publish-serial.json` —— 发布线身份 + 单调序号。
 /// 只有正式发布事务能推进它；生成 / 预演只沿用（见该文件头）
 pub mod publish_book;
+/// 「生成与发布」页头那行序号：开发中 / Gitee / GitHub / 本机。四格各读各的，
+/// 云端两格现拉远端目录，读不到就说读不到（见该文件头）
+pub mod serial_strip;
 /// **发布快照**：把 `target/local-release/` 当成可快照的状态 —— 拍一份 / 临时写新版 /
 /// 还原。只动覆盖层，不碰 `presets/delivery/`、不打 tag、不滚版本。
 pub mod publish_snapshot;
@@ -147,7 +150,9 @@ pub use self::publish_tx::{PublishStage, PublishTarget, TxOptions};
 
 /// 跑发布闸（只读，不写盘）。工作台按钮与 CLI `check` 走的是同一个函数。
 pub fn audit_check(ctx: &Ctx) -> Result<PublishAudit, AppError> {
-    self::audit::audit_with(ctx)
+    /* 定号基准与工作台同一处取（`origin/main` 的远端跟踪引用，不联网）：
+     * 两个入口报的"第几号"必须一样，否则 `presets publish --dry-run` 与闸会各说一套。 */
+    self::audit::audit_with(ctx, self::audit::main_serial_now())
 }
 
 /// 跑生成器（`Scope::Stale` / `All`）。**不推进发布序号**（序号在 `publish_into`）。

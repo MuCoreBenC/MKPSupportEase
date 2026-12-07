@@ -2242,6 +2242,38 @@
       "descTw": "自訂模式下的擦拭塔層高策略"
     },
     {
+      "configKey": "TowerSmoothTransition",
+      "defaultValue": true,
+      "desc": "相邻塔片层高逐级变化，不再骤变。",
+      "jsonKey": "tower_smooth_transition",
+      "key": "wiping.tower_smooth_transition",
+      "label": "塔片平滑过渡",
+      "layout": {
+        "order": 34.5,
+        "sectionId": "safety_advanced"
+      },
+      "mergeable": true,
+      "parentKey": "wiping.fast_tower_mode",
+      "scope": "universal",
+      "section": "wiping",
+      "selectable": true,
+      "showWhen": {
+        "key": "wiping.fast_tower_mode",
+        "op": "neq",
+        "value": "follow"
+      },
+      "tomlComment": "塔片层高平滑过渡",
+      "tomlKey": "tower_smooth_transition",
+      "uiComponent": "switch",
+      "valueType": "bool",
+      "labelEn": "Smooth tower layers",
+      "descEn": "Adjacent tower slices change by one step at a time.",
+      "labelJa": "タワー層のなめらか遷移",
+      "labelTw": "塔片平滑過渡",
+      "descJa": "隣り合うタワー層の高さを一段ずつ変えます。",
+      "descTw": "相鄰塔片層高逐級變化，不再驟變。"
+    },
+    {
       "configKey": "TowerExtrudeRatio",
       "defaultValue": 1,
       "desc": "擦料塔出胶量比例，值越大出胶越多。会被处理器动态计算覆盖",

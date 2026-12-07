@@ -140,6 +140,9 @@ pub struct TowerIr {
     pub wipe_mode: String,
     pub first_layer_flow: f64,
     pub layer_count: i64,
+    /// 塔片层高逐级过渡（`wiping.tower_smooth_transition`）：相邻两片只差一档，
+    /// 见 `tower::plan::plan_smooth`。只在合片档（快速 / 自定义·自适应或最大）里生效。
+    pub smooth_transition: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]

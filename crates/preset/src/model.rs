@@ -302,6 +302,10 @@ pub struct WipingConfig {
     pub tower_rib_speed_value: f64,
     #[serde(default)]
     pub tower_custom_layer_height: String,
+    /// 塔片层高逐级过渡。**缺这一行（老预设）= 开** —— 它在注册表里的默认值就是
+    /// 打开，参数页也是这么显示的；预设没写就只能按默认读，两处才说同一句话。
+    #[serde(default = "default_tower_smooth_transition")]
+    pub tower_smooth_transition: bool,
     #[serde(default)]
     pub tower_wipe_mode: String,
     #[serde(default)]
@@ -499,4 +503,12 @@ pub struct TomlConfig {
 /// 字段级默认值让「缺键」与「填 0」分开：只有缺键才回落到这里。
 fn default_ironing_e_sum_limit() -> f64 {
     7.9
+}
+
+/// `tower_smooth_transition` 缺键时的取值：**开**（与注册表 `defaultValue` 同源）。
+///
+/// 老预设里没有这一行，按默认读成「开」——参数页显示的也是注册表默认值，
+/// 两边必须是同一个数，否则开关写着开、内核按关跑。
+fn default_tower_smooth_transition() -> bool {
+    true
 }

@@ -93,6 +93,7 @@
   "wiping.tower_rib_speed": "follow",
   "wiping.tower_rib_speed_value": 40.0,
   "wiping.tower_safe_z_offset": 0.7,
+  "wiping.tower_smooth_transition": true,
   "wiping.tower_travel_speed": 200.0,
   "wiping.tower_wipe_mode": "auto",
   "wiping.use_ironing_path": true,

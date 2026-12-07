@@ -190,7 +190,9 @@ pub fn wb_publish_serial() -> Result<PublishSerialView, AppError> {
 }
 
 /// [`wb_publish_serial`] 的判据本体（只读，取一个交付根 —— 命令与单测走同一条路）。
-fn publish_serial_at(root: &std::path::Path) -> Result<PublishSerialView, AppError> {
+///
+/// 页头那行序号的「开发中」格也读它（[`super::serial_strip`]），两处不许各算一遍。
+pub(super) fn publish_serial_at(root: &std::path::Path) -> Result<PublishSerialView, AppError> {
     let on_disk = super::delivery::PublishIdentity::inherit_from(root);
     let state = super::publish_book::inspect(root, super::delivery::NEW_CATALOG_FILE)?;
     let (catalog_id, serial, in_sync) = match &state {
@@ -2242,7 +2244,7 @@ pub(super) fn finalize_preview_with(ctx: &super::Ctx) -> Result<FinalizePreview,
     let identity_failed = checks
         .iter()
         .any(|i| i.status == super::audit::AuditStatus::Fail);
-    let plan = super::audit::identity_plan(&delivery);
+    let plan = super::audit::identity_plan(&delivery, None);
     /* 三件事分开说：身份坏了 / 凭据落后 / 只是还没发布。凭据落后比"待发布"更该先说 ——
     它有一颗粒按钮能当场修。 */
     let state_word = if identity_failed {

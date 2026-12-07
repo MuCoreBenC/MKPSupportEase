@@ -254,6 +254,18 @@ impl Git {
         Ok(out.lines().any(|l| l.trim() == path))
     }
 
+    /// **某个引用里那份文件的内容**（`git show <rev>:<path>`，只读、不联网）。
+    ///
+    /// 远端主分支上那份目录只有这条路能读到：`origin/<分支>` 是**上次 fetch 到的**
+    /// 那个提交，与工作树里这一份是两回事 —— 发布定号的基准就是它
+    /// （见 `publish_book::main_line_serial`）。
+    ///
+    /// 引用还在、路径不存在（老一代目录里没这份文件），或者引用本身还没拉下来，
+    /// 都回 `None`：调用方据此退回本机账本，不猜一个号。
+    pub fn file_at(&self, rev: &str, path: &str) -> Result<Option<String>, AppError> {
+        self.try_run(&["show", &format!("{rev}:{path}")])
+    }
+
     /// **最近一次动过这个路径的提交**（`git log -1 --format=%H -- <path>`），没有就 `None`。
     ///
     /// 发布账本那一格 `commit_sha` 用它回填：它答的是"这一代目录是在哪一笔提交里落库的"，

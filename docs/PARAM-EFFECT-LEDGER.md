@@ -10,6 +10,7 @@
 |---|---|---|
 | `wiping.tower_extrude_ratio`（擦料塔挤出倍率） | 声明了没人读，每片被 `slice_h / 0.2` 顶掉 | `extrude_ratio = (片高 / 0.2) × 用户倍率`；模板走线、斜肋、外鞘三条出料路径一起乘（`pass2::tower_extrude_ratio`、`tower/rib.rs`、`tower/sheath.rs`） |
 | `wiping.tower_custom_layer_height`（塔层高策略） | 声明了没人读，`fast` 档也按逐层跟随 | `min` = 逐层跟随；`max` / `auto` = 与 `fast` 同（0.7×喷嘴 粗打 + 临近涂胶层收口，见 `tower::plan::plan_converge`） |
+| `wiping.tower_smooth_transition`（塔片平滑过渡，默认开） | —— | 打开且是合片档时走 `tower::plan::plan_smooth`：片高每片最多变 `0.15×喷嘴`（0.4 → 0.06），薄片前后都铺斜坡；关闭 = `plan_converge` 的老输出。**缺这一行（老预设）= 开**，与参数页显示的注册表默认同源 |
 
 ## 2. 明确不接（文案已自己说清）
 

@@ -138,7 +138,24 @@ impl Book {
         }
     }
 
-    /// **下一次发布该用几号**：账本与盘上 catalog 两者的最大值 + 1。
+    /// **下一条要发的号**：主分支上那一号 + 1。
+    ///
+    /// 作者 2026-12-07 定的口径：「发布的时候比主分支的多一个」。
+    ///
+    /// 为什么基准是主分支而不是本机账本：账本是**这一棵工作树**的记录 —— 一次只在
+    /// 某个分支上做完的发布会把它推到主分支前面去（那次发布没合进来），于是
+    /// 「账本 +1」算出来会比主分支多两个。客户端只认主分支那条线，号也该对着它数。
+    ///
+    /// `main` = 远端主分支那份目录的号（[`main_line_serial`] 读的）。读不到才退回
+    /// [`Self::next_after`] —— 那是**降级**，不是等价（回执里要说明）。
+    pub fn next_with_main(&self, on_disk: Option<u64>, main: Option<u64>) -> u64 {
+        match main {
+            Some(serial) => serial + 1,
+            None => self.next_after(on_disk),
+        }
+    }
+
+    /// **降级口径**：账本与盘上 catalog 两者的最大值 + 1（读不到远端主分支时用）。
     ///
     /// 为什么取 max 而不是账本 +1（作者 2026-10-28 的恢复规则）：
     /// 上次可能写到 catalog 就断了（账本还是旧的），那一号**已经发出去了**
@@ -242,6 +259,39 @@ pub fn inspect(delivery_root: &Path, catalog_file: &str) -> Result<State, AppErr
     })
 }
 
+/// 定号基准看的那条分支（发布合并的目标分支）。
+pub const MAIN_REF: &str = "main";
+
+/// 主分支上那份目录在仓库里的相对路径（`git show origin/main:<这一条>`）。
+pub const MAIN_CATALOG_REL: &str = "presets/delivery/catalog.json";
+
+/// **远端主分支上的号**：`origin/<分支>:presets/delivery/catalog.json` 的 `publishSerial`。
+///
+/// 读的是**远端跟踪引用**（上次 fetch 到的样子），不联网；真发布前 `publish_tx` 会先
+/// fetch 一次把它拉到最新。读不到（引用还没拉下来 / 那一代没有这份文件）= `None`，
+/// 调用方据此降级到本机账本。
+pub fn main_line_serial(
+    git: &super::git::Git,
+    branch: &str,
+) -> Result<Option<u64>, AppError> {
+    let Some(text) = git.file_at(&format!("origin/{branch}"), MAIN_CATALOG_REL)? else {
+        return Ok(None);
+    };
+    serial_of_catalog(&text)
+}
+
+/// 目录文里的 `publishSerial`（从 [`main_line_serial`] 拆出来：解析与 git 无关，好单测）。
+///
+/// 缺这一格 ⇒ `None`（那一代目录没有身份，不是 0 号）。
+pub fn serial_of_catalog(text: &str) -> Result<Option<u64>, AppError> {
+    let value: serde_json::Value = serde_json::from_str(text).map_err(|e| {
+        AppError::corrupted("主分支那份 catalog.json 不是合法 JSON").with_detail(e.to_string())
+    })?;
+    Ok(value
+        .get("publishSerial")
+        .and_then(serde_json::Value::as_u64))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -291,6 +341,49 @@ mod tests {
             book.next_after(Some(10)),
             43,
             "盘上更旧 ⇒ 以账本为准（不倒退）"
+        );
+    }
+
+    /// **定号基准是主分支**：本机账本超前（那次发布只在某个分支上）时，号仍对着主分支数。
+    ///
+    /// 作者 2026-12-07：「发布的时候比主分支的多一个」。
+    #[test]
+    fn the_next_serial_follows_the_main_branch_not_the_local_book() {
+        let mut book = Book::new_line("support-ease");
+        book.serial = 23; // 本机这条线记着 23 —— 但主分支只到 22
+
+        assert_eq!(
+            book.next_with_main(Some(23), Some(22)),
+            23,
+            "主分支 22 ⇒ 这次发 23，不因为本机账本超前就跳号"
+        );
+        assert_eq!(
+            book.next_with_main(Some(23), None),
+            24,
+            "读不到主分支才降级回本机账本那口径"
+        );
+        assert_eq!(
+            book.next_with_main(Some(10), Some(12)),
+            13,
+            "主分支比本机还新（别人发过）也照样跟它"
+        );
+    }
+
+    /// 主分支那份目录里的号：缺 `publishSerial` 不算 0 号，坏 JSON 如实报。
+    #[test]
+    fn the_main_serial_comes_from_the_catalog_text() {
+        assert_eq!(
+            serial_of_catalog(r#"{ "publishSerial": 22 }"#).unwrap(),
+            Some(22)
+        );
+        assert_eq!(
+            serial_of_catalog(r#"{ "catalogId": "support-ease" }"#).unwrap(),
+            None,
+            "没有号就是没有，别拿 0 顶"
+        );
+        assert_eq!(
+            serial_of_catalog("not json").unwrap_err().code,
+            crate::error::ErrorCode::Corrupted
         );
     }
 

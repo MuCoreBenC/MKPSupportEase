@@ -261,6 +261,15 @@ fn push_once(
 /// 内存里那份 `Book`。`plan_publish` 用 ==**生成前**== 的 delivery 算一遍 ——
 /// 所以它给出的差异是"和现在盘上相比"，与真发布前的样子一致；不 generate，
 /// 也就不存在"预演顺手把产物刷新了"。
+/// 定号基准：远端主分支上那一号，以及读它时出的错（读不到才降级到本机账本）。
+///
+/// 打包成一个结构，是为了让预演与真发拿到的是**同一份**判断，
+/// 也免得 [`plan_only`] 的参数表长到看不清哪个是哪个。
+struct MainBasis<'a> {
+    serial: Option<u64>,
+    error: Option<&'a str>,
+}
+
 fn plan_only(
     ctx: &mut Ctx,
     root: &std::path::Path,
@@ -268,7 +277,10 @@ fn plan_only(
     passed: usize,
     failed: usize,
     opts: &TxOptions,
+    main: &MainBasis<'_>,
 ) -> Result<PublishTxReport, AppError> {
+    let main_serial = main.serial;
+    let main_error = main.error;
     let (c, d, _) = state(ctx)?;
     // 装渲染器：发布要判"产物是否跟上源"，走的是 `build_state`（2026-11-01）
     let probe = super::build::renderer_for(ctx);
@@ -278,12 +290,15 @@ fn plan_only(
         .map(|p| p.join("assets"))
         .unwrap_or_else(|| root.to_path_buf());
 
-    // **不分配新号**：预演只报"下一次会拿几号"
+    // **不分配新号**：预演只报"下一次会拿几号"（与真发同一处口径：主分支 + 1）
     let (line, next_serial) = match &book_state {
-        super::publish_book::State::NoBook => (super::publish_book::DEFAULT_LINE.to_owned(), 1u64),
+        super::publish_book::State::NoBook => (
+            super::publish_book::DEFAULT_LINE.to_owned(),
+            main_serial.map_or(1, |m| m + 1),
+        ),
         super::publish_book::State::InSync(b) | super::publish_book::State::Stale(b) => {
             let on_disk = super::delivery::PublishIdentity::inherit_from(root).serial;
-            (b.catalog_id.clone(), b.next_after(on_disk))
+            (b.catalog_id.clone(), b.next_with_main(on_disk, main_serial))
         }
     };
 
@@ -379,6 +394,11 @@ fn plan_only(
             ));
             if bytes_same && !first {
                 s.push_str("。字节没变 —— 这次要发的是目录身份 / 发布戳 / 账本的更新");
+            }
+            if let Some(err) = main_error {
+                s.push_str(&format!(
+                    "。读不到远端主分支（{err}），这个号是按本机账本算的 —— 主分支可能已经更靠前"
+                ));
             }
             s.push_str("。（演练：未写入任何文件）");
             s
@@ -555,10 +575,35 @@ fn run_inner(
         );
     }
 
+    /*
+     * ⓪½ **定号基准**：远端主分支上那一号（作者 2026-12-07：「发布的时候比主分支的
+     * 多一个」）。这里先 fetch 一次 —— 不 fetch 的 `origin/main` 是上次拉到的样子，
+     * 拿它定号会定小一个号。
+     *
+     * 拉不到就**降级**到本机账本（`Book::next_after`），并在回执里把那句话说出去；
+     * 不因为一次网络抖动把整次发布挡在门口（后面的 push 会自己再报一次）。
+     *
+     * ★ **预演不 fetch**（`--dry-run` 的承诺是零写入，fetch 也会动 `.git/refs`）：
+     * 它读的是上次 fetch 到的 `origin/main`，与真发那一刻可能差一次推送；
+     * 真发自己会先 fetch，所以"预演说第几号、真发就第几号"这条只在同一网络状态下成立。
+     */
+    let git = super::git::Git::at_repo_root();
+    let fetched = if opts.dry_run {
+        Ok(())
+    } else {
+        git.fetch("origin")
+    };
+    let (main_serial, main_error) = match fetched.and_then(|()| {
+        super::publish_book::main_line_serial(&git, super::publish_book::MAIN_REF)
+    }) {
+        Ok(v) => (v, None),
+        Err(e) => (None, Some(e.to_string())),
+    };
+
     // ① 审计：唯一入口判定器（与工作台界面的闸、cargo test 判据同一个函数）。
     //    ★ 调**锁无关内核** `audit_with`，不是 `publish_audit` —— 事务跑在 `with_ctx_mut` 里，
     //    那个入口会再取一次（不可重入的）锁 = 自锁挂死（2026-10-04 真机卡死的根因）。
-    let audit = super::audit::audit_with(ctx)?;
+    let audit = super::audit::audit_with(ctx, main_serial)?;
     let passed = audit
         .items
         .iter()
@@ -628,7 +673,18 @@ fn run_inner(
      * 盘上一个字节都不动（判据见 `fault_tests::f9`）。
      */
     if opts.dry_run {
-        return plan_only(ctx, &root, book_state, passed, failed, opts);
+        return plan_only(
+            ctx,
+            &root,
+            book_state,
+            passed,
+            failed,
+            opts,
+            &MainBasis {
+                serial: main_serial,
+                error: main_error.as_deref(),
+            },
+        );
     }
 
     let before = catalog_fingerprints(&root.join(super::delivery::NEW_CATALOG_FILE));
@@ -691,20 +747,25 @@ fn run_inner(
     /*
      * ★ **分配这一代的发布序号**（唯一分配点，`publish_book` 文件头有完整规则）。
      *
-     * - 账本在 = 这条线发过；下一号 = `max(账本, 盘上 catalog) + 1`
+     * - 基准是**远端主分支上那一号 + 1**（`main_serial`，上面 fetch 完读的）；
+     * - 读不到主分支才降级：`max(本机账本, 盘上 catalog) + 1`
      *   （盘上更大说明上次写到 catalog 就断了，那一号已经露出去了，绝不复用）；
-     * - 账本不在 = 这条线第一次发布，`1` 号。
+     * - 账本不在、主分支也读不到 = 这条线第一次发布，`1` 号。
      *
      * ★ 生成**不走到这里**（`generate_with` 沿用盘上身份，见 `delivery::write_catalog_json`），
      * 所以"改了 TOML 又生成一遍"不会白白吃掉一个号。
      */
     let identity = match &book_state {
-        super::publish_book::State::NoBook => {
-            super::delivery::PublishIdentity::new_line(super::publish_book::DEFAULT_LINE, 1)
-        }
+        super::publish_book::State::NoBook => super::delivery::PublishIdentity::new_line(
+            super::publish_book::DEFAULT_LINE,
+            main_serial.map_or(1, |m| m + 1),
+        ),
         super::publish_book::State::InSync(b) | super::publish_book::State::Stale(b) => {
             let on_disk = super::delivery::PublishIdentity::inherit_from(&root).serial;
-            super::delivery::PublishIdentity::new_line(b.catalog_id.clone(), b.next_after(on_disk))
+            super::delivery::PublishIdentity::new_line(
+                b.catalog_id.clone(),
+                b.next_with_main(on_disk, main_serial),
+            )
         }
     };
 
