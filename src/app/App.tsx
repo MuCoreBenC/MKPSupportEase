@@ -70,6 +70,7 @@ import type { SettingsTarget, SettingsTargetId } from './settings/targets'
 import PostProcessModal from './postprocess/PostProcessModal'
 import type { PostProcessCollapse } from './postprocess/PostProcessModal'
 import { asksForAnswer, canCollapsePostProcess } from './postprocess/facts'
+import { closePageModals, ModalOwnerContext } from '../components/modal/modalSession'
 import { usePostProcessRun } from './postprocess/usePostProcessRun'
 import { usePinPref } from './state/appState'
 import { usePostprocPrefs } from './state/usePostprocPrefs'
@@ -246,10 +247,13 @@ function PageLoading({ layout }: { layout: PageLayout }) {
 function PageSlot({
   hidden,
   page,
+  owner,
   layout = 'list',
   children,
 }: {
   hidden: boolean
+  /** owner 是页签 id（与 tab 同值）；这一页里开的 Modal 都归它 */
+  owner: string
   /**
    * a02：非首页槽带 `data-page` —— 共享 UI 原语（ui.module.css）的圆润化
    * 只作用在带标记的槽里，首页槽（含它的弹窗）保持原样。
@@ -260,10 +264,12 @@ function PageSlot({
   children: ReactNode
 }) {
   return (
-    <div className={s.pageSlot} data-hidden={hidden || undefined} data-page={page}>
-      {/* 懒加载页第一次挂载时会 suspend —— 这一层兜住那一瞬（见 `PageLoading`） */}
-      <Suspense fallback={<PageLoading layout={layout} />}>{children}</Suspense>
-    </div>
+    <ModalOwnerContext.Provider value={owner}>
+      <div className={s.pageSlot} data-hidden={hidden || undefined} data-page={page}>
+        {/* 懒加载页第一次挂载时会 suspend —— 这一层兜住那一瞬（见 `PageLoading`） */}
+        <Suspense fallback={<PageLoading layout={layout} />}>{children}</Suspense>
+      </div>
+    </ModalOwnerContext.Provider>
   )
 }
 
@@ -281,6 +287,8 @@ export default function App() {
    */
   const switchTab = useCallback((next: string) => {
     closeAllZoomPreviews()
+    /* 页面常驻挂载，Modal 必须按 owner 主动收；全局框（后处理 / 导入）不动 */
+    closePageModals(next)
     setTab(next)
   }, [])
 
@@ -612,10 +620,10 @@ export default function App() {
             <ImportBanner />
 
             <main className={s.body}>
-              <PageSlot hidden={tab !== 'machine'}>
+              <PageSlot hidden={tab !== 'machine'} owner="machine">
                 <PageHome density={density} pendingGuide={pendingGuide} />
               </PageSlot>
-              <PageSlot hidden={tab !== 'preset'} page="presets" layout="list">
+              <PageSlot hidden={tab !== 'preset'} page="presets" owner="preset" layout="list">
                 <PagePresets
                   density={density}
                   onOpenBbs={openBbs}
@@ -623,21 +631,21 @@ export default function App() {
                   pending={pendingPresets}
                 />
               </PageSlot>
-              <PageSlot hidden={tab !== 'calib'} page="calib" layout="wizard">
+              <PageSlot hidden={tab !== 'calib'} page="calib" owner="calib" layout="wizard">
                 <PageCalib />
               </PageSlot>
-              <PageSlot hidden={tab !== 'bbs'} page="bbs" layout="split">
+              <PageSlot hidden={tab !== 'bbs'} page="bbs" owner="bbs" layout="split">
                 <PageBbs
                   density={density}
                   pending={pendingBbs}
                   onNeedDownload={openPresetsForSlicer}
                 />
               </PageSlot>
-              <PageSlot hidden={tab !== 'report'} page="report" layout="list">
+              <PageSlot hidden={tab !== 'report'} page="report" owner="report" layout="list">
                 {/* 碰撞那一趟会多一句"去设置里打开智能塔位置"—— 出口由外壳给，与预设页同一条规矩 */}
                 <PageReport onOpenSettings={openSettings} />
               </PageSlot>
-              <PageSlot hidden={tab !== 'settings'} page="settings" layout="form">
+              <PageSlot hidden={tab !== 'settings'} page="settings" owner="settings" layout="form">
                 {/* 落点：从报告页的「去设置」跳进来时滚到「智能塔位置」那一行并闪一下 */}
                 <PageSettings target={settingsTarget} onReplayGuide={replayGuide} />
               </PageSlot>

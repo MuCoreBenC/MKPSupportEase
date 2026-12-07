@@ -32,7 +32,7 @@
  * 判据是「关掉之后还要不要回来」，不是「内容多不多」。
  */
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from '../Icon'
@@ -45,6 +45,10 @@ import {
   type MorphHandle,
   type MorphRect,
 } from './morph'
+import {
+  ModalOwnerContext,
+  useModalSession,
+} from './modalSession'
 import {
   InsideModalContext,
   ModalHeadNoteSlotContext,
@@ -145,6 +149,10 @@ export interface ModalProps {
   bodyClass?: string
   /** 给外层拿框的 DOM 用（收起过场要量它） */
   boxTestId?: string
+  /** 这一扇当前是否拥有遮罩；后处理收起起手会关掉，让下面的页面框立刻拿到幕 */
+  scrimActive?: boolean
+  /** 遮罩归属优先级；后处理层高于普通页面框 */
+  modalPriority?: number
   onClose: () => void
   children: ReactNode
 }
@@ -161,6 +169,8 @@ export default function Modal({
   boxClass,
   bodyClass,
   closeTitle,
+  scrimActive = true,
+  modalPriority = 0,
   hideClose = false,
   closeOnEsc = true,
   overlay,
@@ -242,6 +252,7 @@ export default function Modal({
 
   const closeRef = useRef(onClose)
   closeRef.current = onClose
+  const owner = useContext(ModalOwnerContext)
 
   /*
    * 关闭统一走这里：有 morph 时先播收起过场，播完（或动画不可用）才真的 onClose。
@@ -252,6 +263,19 @@ export default function Modal({
   requestCloseRef.current = () => {
     closeRef.current()
   }
+
+  /*
+   * 只有最上面那一扇画遮罩。页面框各画一层不是问题，问题是后处理框收起时
+   * 其 scrimBg 还在淡出，上面那层旧幕会把下面的页面框一起压暗 —— 收起起手
+   * PostProcessModal 把 scrimActive 关掉，这一刻页面框就接手遮罩。
+   */
+  const ownsScrim = useModalSession({
+    open,
+    owner,
+    close: () => requestCloseRef.current(),
+    scrimActive,
+    priority: modalPriority,
+  })
 
   /*
    * 展开过场在 layout 阶段起手，免得先画一帧「凭空出现的框」再跳回胶囊。
@@ -510,13 +534,22 @@ export default function Modal({
       className={s.scrim}
       data-size={size}
       role="presentation"
+      data-scrim-owner={ownsScrim ? 'true' : 'false'}
       onMouseDown={(e) => {
         /* 只认落在遮罩自己身上的那一下 —— 从框里开始拖到外面松手不算 */
-        if (closeOnScrim && e.target === e.currentTarget) requestCloseRef.current()
+        if (closeOnScrim && ownsScrim && e.target === e.currentTarget) requestCloseRef.current()
       }}
     >
-      {/* 背景单独一层：控制器只淡它；scrim 本身永远撑着命中区 */}
-      <div ref={scrimBgRef} className={s.scrimBg} data-testid="postprocess-scrim-bg" aria-hidden="true" />
+      {/* 背景单独一层：控制器只淡它；scrim 本身永远撑着命中区。
+          节点常驻（morph 起手要拿它），非归属层只靠 CSS 藏起来。 */}
+      <div
+        ref={scrimBgRef}
+        className={s.scrimBg}
+        data-testid="postprocess-scrim-bg"
+        data-active={ownsScrim ? 'true' : 'false'}
+        data-owner={owner ?? 'global'}
+        aria-hidden="true"
+      />
 
       {!morph && box}
 

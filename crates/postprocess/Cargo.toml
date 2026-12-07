@@ -31,10 +31,6 @@ path = "src/lib.rs"
 name = "mkpse-pp"
 path = "src/main.rs"
 
-[[bin]]
-name = "gen-trace-types"
-path = "src/bin/gen-trace-types.rs"
-
 [dependencies]
 # `thiserror` 2026-10-11 退役：唯一的用处是给 `PostprocError` 派生 Display，
 # 而它的文案已经搬进 `messages.toml`（表渲染），Display 改成手写一份。

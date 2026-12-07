@@ -10,7 +10,11 @@ import { findGlobalMovesBySegment } from './gcodeGeometry'
 import type { GlobalMove, GlobalMoveIndex } from './gcodeGeometry'
 import type { LineIndex } from './lines'
 import type { LabBlock, Point, PrintKind } from './parse'
-import type { GeometryRef } from './trace'
+
+export interface GeometryRef {
+  kind: string
+  id: string
+}
 
 const COORD_REF = /^edge:(\d+)@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/
 const LOCAL_REF = /^edge:(\d+)$/

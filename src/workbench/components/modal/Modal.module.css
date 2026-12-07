@@ -51,6 +51,14 @@
   overflow: hidden;
   overscroll-behavior: contain;
 }
+/* 同一页叠开多扇框时，只有最上面那扇画幕；下面的框留着但不压暗 */
+.scrim[data-scrim-owner='false'] {
+  background: transparent;
+  pointer-events: none;
+}
+.scrim[data-scrim-owner='false'] > .box {
+  pointer-events: auto;
+}
 
 .box {
   display: flex;

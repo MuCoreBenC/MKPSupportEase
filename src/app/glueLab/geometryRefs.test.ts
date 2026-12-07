@@ -6,9 +6,9 @@ import { describe, expect, it } from 'vitest'
 
 import { buildGlobalMoveIndex } from './gcodeGeometry'
 import { parseGeometryRefId, resolveGeometryRefs } from './geometryRefs'
+import type { GeometryRef } from './geometryRefs'
 import { indexLines, splitLines } from './lines'
 import { parseBlocks } from './parse'
-import type { GeometryRef } from './trace'
 
 const LINES = [
   ';MKP_BEGIN paint ev=1 z=0.2',

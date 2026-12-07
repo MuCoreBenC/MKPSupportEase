@@ -49,43 +49,6 @@ export function pairsWith(gcodeName: string, metaName: string): boolean {
   return got === want
 }
 
-/* ---------------- 过程 trace ---------------- */
-
-/** `xxx.gcode` → `xxx_trace.jsonl`（内核 sidecar 的配对名） */
-export function traceNameOf(gcodeName: string): string {
-  const base = gcodeName.split(/[\\/]/).pop() ?? gcodeName
-  const stem = base.replace(/\.gcode$/i, '')
-  return `${stem}_trace.jsonl`
-}
-
-/** `xxx_trace.jsonl` → `xxx.gcode` */
-export function gcodeNameOfTrace(traceName: string): string | null {
-  const base = (traceName.split(/[\\/]/).pop() ?? traceName).toLowerCase()
-  if (!base.endsWith('_trace.jsonl')) return null
-  return `${base.slice(0, -'_trace.jsonl'.length)}.gcode`
-}
-
-/** 在一堆名字里找与这个 gcode 配对的 trace */
-export function findTraceName(gcodeName: string, names: Iterable<string>): string | null {
-  const want = traceNameOf(gcodeName).toLowerCase()
-  let loose: string | null = null
-  for (const name of names) {
-    const base = name.split(/[\\/]/).pop() ?? name
-    if (base.toLowerCase() === want) return name
-    if (loose === null && base.toLowerCase().endsWith('_trace.jsonl')) loose = name
-  }
-  return names instanceof Array && names.filter((n) => /_trace\.jsonl$/i.test(n)).length === 1
-    ? loose
-    : null
-}
-
-/** 分两次拖时判断配对 */
-export function pairsWithTrace(gcodeName: string, traceName: string): boolean {
-  const want = traceNameOf(gcodeName).toLowerCase()
-  const got = (traceName.split(/[\\/]/).pop() ?? traceName).toLowerCase()
-  return got === want
-}
-
 /* ---------------- 后处理原件 ---------------- */
 
 /** 后缀长度的字面量只此一处（判据顺序：`_original.gcode` 也以 `.gcode` 结尾） */

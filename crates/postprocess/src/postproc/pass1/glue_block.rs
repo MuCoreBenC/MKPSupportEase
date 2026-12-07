@@ -20,8 +20,6 @@ use crate::gcode::{
 use crate::ir::{Ir, num_strip};
 use crate::postproc::marks;
 
-use crate::pipeline::trace::{self, LineRange, TraceEventExtras, TraceOperation};
-
 use super::LineSink;
 use super::glue_group::group_segments;
 use super::glue_pacing::{group_feed_mm_min, group_wait_ms};
@@ -1172,31 +1170,6 @@ pub(crate) fn emit_glue_block(
         })
         .collect();
     let saved_max_speed = ir_data.toolhead.max_speed;
-    let group_ids: Vec<String> = (1..=groups.len()).map(|i| format!("group-{i}")).collect();
-    trace::event_ex(
-        "glue_block/groups",
-        "涂胶段分组",
-        active_segments.len(),
-        groups.len(),
-        trace::meta_pairs([
-            ("gap", serde_json::json!(ir_data.glue.group_gap)),
-            ("mode", serde_json::json!(ir_data.glue.group_mode.clone())),
-            ("segmentCount", serde_json::json!(active_segments.len())),
-            ("groupCount", serde_json::json!(groups.len())),
-        ]),
-        TraceEventExtras {
-            pass: Some(1),
-            stage: Some("glue_block".to_string()),
-            feature_ids: group_ids.clone(),
-            annotation_ids: group_ids,
-            reason: Some(format!(
-                "按 {} 档、间隙 {}mm 把落笔段归组；此处 before/after 是段数/组数，不是 G-code 行数",
-                ir_data.glue.group_mode, ir_data.glue.group_gap
-            )),
-            ..TraceEventExtras::default()
-        },
-    );
-    let sink_before = sink.lines.len();
 
     for (active_idx, &seg_idx) in active.iter().enumerate() {
         let seg = &segments[seg_idx];
@@ -1666,42 +1639,6 @@ pub(crate) fn emit_glue_block(
 
     /* 恢复进入前的涂胶速度，后面的层与其它逻辑还按原值走 */
     ir_data.toolhead.max_speed = saved_max_speed;
-    let group_ids: Vec<String> = (1..=groups.len()).map(|i| format!("group-{i}")).collect();
-    let output_range = if sink.lines.len() > sink_before {
-        Some(LineRange {
-            start: sink_before + 1,
-            end: sink.lines.len(),
-        })
-    } else {
-        None
-    };
-    trace::event_ex(
-        "glue_block/emit",
-        "涂胶块发射",
-        sink_before,
-        sink.lines.len(),
-        trace::meta_pairs([
-            ("z", serde_json::json!(current_layer_height)),
-            ("segments", serde_json::json!(active.len())),
-            ("groups", serde_json::json!(groups.len())),
-        ]),
-        TraceEventExtras {
-            pass: Some(1),
-            stage: Some("glue_block".to_string()),
-            output_range: output_range.clone(),
-            feature_ids: group_ids.clone(),
-            annotation_ids: group_ids,
-            operations: vec![TraceOperation {
-                op_type: "insert".to_string(),
-                source_range: None,
-                output_range,
-            }],
-            reason: Some(format!(
-                "按第一遍分组结果发射这一层涂胶块；层高 {current_layer_height}mm"
-            )),
-            ..TraceEventExtras::default()
-        },
-    );
 
     sink.push_str(";Glueing Finished");
     sink.push_str(&stage_comment_line(MkpStage::GlueEnd, ""));

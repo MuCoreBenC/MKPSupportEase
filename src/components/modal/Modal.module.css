@@ -46,6 +46,17 @@
   background: var(--scrim);
   will-change: opacity;
 }
+/* 遮罩只归最上面那一扇；后处理收起起手就让位给下面的页面框 */
+.scrimBg[data-active='false'] {
+  visibility: hidden;
+}
+.scrim[data-scrim-owner='false'] {
+  pointer-events: none;
+}
+.scrim[data-scrim-owner='false'] > .box,
+.scrim[data-scrim-owner='false'] > .overlayLayer {
+  pointer-events: auto;
+}
 
 /*
  * 框上面那一层（`overlay` prop）：与遮罩同尺寸、压在框之上。

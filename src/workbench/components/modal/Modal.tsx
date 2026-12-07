@@ -29,12 +29,13 @@
  * 判据是「关掉之后还要不要回来」，不是「内容多不多」。
  */
 
-import { useEffect, useRef } from 'react'
+import { useContext, useEffect, useRef } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { modalShortcutGate, modalStack } from './shortcutGate'
 import s from './Modal.module.css'
 import { track } from '../../../app/log/track'
+import { ModalOwnerContext, useModalSession } from '../../../components/modal/modalSession'
 
 export interface ModalProps {
   open: boolean
@@ -113,6 +114,12 @@ export default function Modal({
 
   const closeRef = useRef(onClose)
   closeRef.current = onClose
+  const owner = useContext(ModalOwnerContext)
+  const ownsScrim = useModalSession({
+    open,
+    owner,
+    close: () => closeRef.current(),
+  })
 
   /* 与客户端同一处收口：开哪扇框、关哪扇框进 ui.log */
   const titleRef = useRef(title)
@@ -195,9 +202,10 @@ export default function Modal({
     <div
       className={s.scrim}
       role="presentation"
+      data-scrim-owner={ownsScrim ? 'true' : 'false'}
       onMouseDown={(e) => {
         /* 只认落在遮罩自己身上的那一下 —— 从框里开始拖到外面松手不算 */
-        if (closeOnScrim && e.target === e.currentTarget) onClose()
+        if (closeOnScrim && ownsScrim && e.target === e.currentTarget) onClose()
       }}
     >
       <div

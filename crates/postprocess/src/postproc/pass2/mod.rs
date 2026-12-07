@@ -23,7 +23,6 @@ use crate::gcode::{
     has_slicer_comment_prefix, match_slicer_comment, math_round,
 };
 use crate::ir::{Ir, num_strip};
-use crate::pipeline::trace::{self, LineRange, TraceEventExtras, TraceOperation};
 
 use crate::postproc::disk::wipe::{
     CollisionLayer, DiskPosition, DiskWipeRequest, default_disk_wipe_options,
@@ -680,38 +679,8 @@ impl<'a> Ctx<'a> {
 
         // Phase 4：tower wiping + 恢复挤出后写入圆盘绘制段与退出段
         if !self.pending_paint_lines.is_empty() {
-            let sink_before = self.sink.lines.len();
             let paint = std::mem::take(&mut self.pending_paint_lines);
             self.write_lines(&paint);
-            let sink_after = self.sink.lines.len();
-            let output_range = if sink_after > sink_before {
-                Some(LineRange {
-                    start: sink_before + 1,
-                    end: sink_after,
-                })
-            } else {
-                None
-            };
-            trace::event_ex(
-                "pass2/insert_disk_wipe",
-                "圆盘擦拭段插入",
-                sink_before,
-                sink_after,
-                trace::meta_pairs([("lines", serde_json::json!(sink_after - sink_before))]),
-                TraceEventExtras {
-                    pass: Some(2),
-                    stage: Some("pass2".to_string()),
-                    output_range: output_range.clone(),
-                    annotation_ids: vec!["disk-wipe-paint".to_string()],
-                    operations: vec![TraceOperation {
-                        op_type: "insert".to_string(),
-                        source_range: None,
-                        output_range,
-                    }],
-                    reason: Some("Phase 4 把圆盘擦拭绘制段写入最终 G-code".to_string()),
-                    ..TraceEventExtras::default()
-                },
-            );
         }
         if !self.pending_finish_lines.is_empty() {
             let finish = std::mem::take(&mut self.pending_finish_lines);
@@ -1166,7 +1135,6 @@ pub fn second_pass(
                     }
                 }
                 if let Some((idx, lines)) = hit {
-                    let sink_before = ctx.sink.lines.len();
                     for glue_line in lines {
                         if glue_line.is_empty() {
                             continue;
@@ -1180,42 +1148,6 @@ pub fn second_pass(
                             ctx.write_line(&glue_line);
                         }
                     }
-                    let sink_after = ctx.sink.lines.len();
-                    let output_range = if sink_after > sink_before {
-                        Some(LineRange {
-                            start: sink_before + 1,
-                            end: sink_after,
-                        })
-                    } else {
-                        None
-                    };
-                    trace::event_ex(
-                        "pass2/insert_bottom_glue",
-                        "底面涂胶块插入",
-                        sink_before,
-                        sink_after,
-                        trace::meta_pairs([
-                            ("entry", serde_json::json!(idx + 1)),
-                            ("targetZ", serde_json::json!(ctx.current_layer_height)),
-                        ]),
-                        TraceEventExtras {
-                            pass: Some(2),
-                            stage: Some("pass2".to_string()),
-                            output_range: output_range.clone(),
-                            annotation_ids: vec![format!("bottom-glue-{}", idx + 1)],
-                            operations: vec![TraceOperation {
-                                op_type: "insert".to_string(),
-                                source_range: None,
-                                output_range,
-                            }],
-                            reason: Some(format!(
-                                "消费第 {} 条 pass1 底面涂胶条目：target_z == 当前层高 {}mm",
-                                idx + 1,
-                                ctx.current_layer_height
-                            )),
-                            ..TraceEventExtras::default()
-                        },
-                    );
                     ctx.ir_data.state.bottom_glue_entries[idx].target_z = -1.0; // 标记已消费
                     ctx.bottom_glue_inserted_this_layer = true;
                 }

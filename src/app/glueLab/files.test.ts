@@ -8,18 +8,14 @@ import { describe, expect, it } from 'vitest'
 import {
   findMetaName,
   findOriginalName,
-  findTraceName,
   gcodeNameOfMeta,
   gcodeNameOfOriginal,
-  gcodeNameOfTrace,
   isOriginalName,
   metaNameOf,
   originalNameOf,
   pairsWith,
   pairsWithOriginal,
-  pairsWithTrace,
   stemOf,
-  traceNameOf,
 } from './files'
 
 describe('文件名配对', () => {
@@ -68,19 +64,5 @@ describe('后处理原件', () => {
 
     expect(pairsWithOriginal('x.gcode', 'x_original.gcode')).toBe(true)
     expect(pairsWithOriginal('x.gcode', 'y_original.gcode')).toBe(false)
-  })
-})
-
-describe('过程 trace 配对', () => {
-  it('产物名对应同名 _trace.jsonl', () => {
-    expect(traceNameOf('a/b.gcode')).toBe('b_trace.jsonl')
-    expect(pairsWithTrace('b.gcode', 'b_trace.jsonl')).toBe(true)
-    expect(gcodeNameOfTrace('b_trace.jsonl')).toBe('b.gcode')
-  })
-
-  it('在一堆名字里认出唯一 trace', () => {
-    expect(findTraceName('b.gcode', ['b_meta.json', 'b_trace.jsonl'])).toBe('b_trace.jsonl')
-    expect(findTraceName('b.gcode', ['other_trace.jsonl', 'b_trace.jsonl'])).toBe('b_trace.jsonl')
-    expect(findTraceName('b.gcode', ['other_trace.jsonl'])).toBe('other_trace.jsonl')
   })
 })

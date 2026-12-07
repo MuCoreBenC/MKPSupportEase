@@ -54,6 +54,10 @@ import { Btn } from '../ui/Controls'
 import TitlebarChip from '../components/TitlebarChip'
 import { HeadNote, Modal, NoticeHero, PageToggle } from '../../components/modal'
 import { captureMark, runMorph } from '../../components/modal/morph'
+import {
+  hasPageModalOpen,
+  MODAL_PRIORITY_POSTPROCESS,
+} from '../../components/modal/modalSession'
 import { questionUiState } from './questionUi'
 import { canCollapsePostProcess, estimatedPrintTimeSeconds } from './facts'
 import type { CollapseTarget } from './displayState'
@@ -1100,6 +1104,12 @@ export default function PostProcessModal({
   const tr = useT()
   const { run, dismiss } = view
   const collapsingRef = useRef(false)
+  /* 收起起手就交出遮罩，让底下还开着的页面框立刻拿回自己的幕 */
+  const [scrimActive, setScrimActive] = useState(true)
+  useEffect(() => {
+    /* 收起交出去之后，下一次真展开要把幕拿回来；settle 后这一屏已卸载，state 自然归真 */
+    if (!collapsingRef.current && run !== null && !view.dismissed) setScrimActive(true)
+  }, [run, view.dismissed])
   /*
    * 「关闭」= 真的收场（2026-11-04）：模态框与右上角那枚停驻胶囊一起撤。
    * 回放 / 预览是手写的 view 字面量（没有这套状态机），那时退回原来的 `dismiss`。
@@ -1112,6 +1122,8 @@ export default function PostProcessModal({
     /* 页签切换会和设置页折叠同一帧打到这儿；同一趟只允许起手一次 */
     if (collapsingRef.current) return
     collapsingRef.current = true
+    /* 底下有页面框才让幕；单独收起仍由 morph 渐出，保持原来的自然感 */
+    if (hasPageModalOpen()) setScrimActive(false)
     onCollapseStart?.()
     /*
      * ★ 起手就把业务状态推进 collapsing：胶囊立刻出现，morph 只负责画面。
@@ -2065,6 +2077,8 @@ export default function PostProcessModal({
       bodyClass={s.scrollBody}
       boxClass={s.fixedBox}
       boxTestId="postprocess-dialog"
+      scrimActive={scrimActive}
+      modalPriority={MODAL_PRIORITY_POSTPROCESS}
       /* 跑着 / 结果都能点空白收成胶囊；问句 / 需要选择的不收 */
       closeOnScrim={canCollapsePostProcess(run)}
       /* Esc 与空白同一条口径 */

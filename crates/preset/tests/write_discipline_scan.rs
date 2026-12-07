@@ -60,11 +60,6 @@ const ALLOWED: &[(&str, &str)] = &[
          本身就是禁列想要的那个模式",
     ),
     (
-        "postprocess/src/pipeline/trace.rs",
-        "过程 trace 是诊断 sidecar：崩在半路坏掉的只是这份 trace，不影响产物；\
-         下一次后处理会整份重写。它不是用户源文件或产物",
-    ),
-    (
         "postprocess/src/main.rs",
         "CLI 的 `init` 子命令：先判 exists 再写，已存在就报错退出；写的是用户在命令行指定的路径",
     ),
@@ -80,13 +75,6 @@ const ALLOWED: &[(&str, &str)] = &[
          目标 3MF 在 rename 那一刻之前一个字节都没被碰过 —— 与 `pipeline/mod.rs` 的 `.part`\
          同一个模式。崩在半路坏掉的是那个 `.mkpse-tmp` 临时文件（下次改会覆盖它），\
          用户的 3MF 仍是原样可打开的。`fs::remove_file` 只删这个自己的临时文件",
-    ),
-    (
-        "postprocess/src/bin/gen-trace-types.rs",
-        "生成 TS 类型声明的开发工具：`create_dir_all` 只建目标目录；`File::create_new`\
-         写同目录 `.tmp` → sync_all → rename，目标声明在 rename 之前一个字节都没被碰过。\
-         崩在半路坏掉的只是那个 `.tmp`（下次生成会先删它重写），声明文件仍是上一份完整的；\
-         `fs::remove_file` 也只删这个自己的临时文件",
     ),
 ];
 

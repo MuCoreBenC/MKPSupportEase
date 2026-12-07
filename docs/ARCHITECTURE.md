@@ -506,8 +506,8 @@ cargo 判「产物新不新」只看两样：dep-info 里的 **mtime**，与 `.f
 ### 11.6 不做的事
 
 - 不在启动前自动 `cargo clean`、不改 `scripts/clean-target.sh`。
-- `gen-trace-types.mjs` / `check-calibration-assets.mjs` 只编 `mkpse-postprocess`，产物带哈希，
-  不参与上面那条冲突 —— 别顺手把它们也搬进 `target-workbench`。
+- `check-calibration-assets.mjs` 只编 `mkpse-postprocess`，产物带哈希，
+  不参与上面那条冲突 —— 别顺手把它也搬进 `target-workbench`。
 - `check/run.mjs` 的两条 workbench step 留在 `target/`：clippy 只出元数据（`.rmeta` 本来就带哈希），
   `cargo test --features workbench` 现在写成另一个哈希文件、不再覆盖客户端那份；
   搬进 `target-workbench` 会让 CI 白编一整套依赖。

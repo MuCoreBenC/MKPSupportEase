@@ -36,6 +36,10 @@ import { listen } from '@tauri-apps/api/event'
 import { FieldLayer } from './components/field'
 import PageSkeleton from './components/Skeleton'
 import { modalShortcutGate } from './components/modal'
+import {
+  closePageModals,
+  ModalOwnerContext,
+} from '../components/modal/modalSession'
 import { editQueue, settleAll } from './editQueue'
 /* 撤销的作用域：当前这一屏认哪几份（2026-11-14，见那个文件的头注） */
 import { annotateBus } from './annotateBus'
@@ -411,7 +415,15 @@ export function WorkbenchApp() {
   const [fatal, setFatal] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
-  const [page, setPage] = useState<NavId>('machines')
+  const [page, setPageRaw] = useState<NavId>('machines')
+  /*
+   * 页面常驻挂载，页内 Modal 不会自己卸；切页统一先叫它们收。
+   * 全局框（关窗确认 / 历史）owner=null，不受影响。
+   */
+  const setPage = useCallback((next: NavId) => {
+    closePageModals(next)
+    setPageRaw(next)
+  }, [])
   /*
    * **切页先让焦点离开输入框**（2026-11-14）。
    *
@@ -1052,7 +1064,7 @@ export function WorkbenchApp() {
       }
     }
     setPage(next)
-  }, [])
+  }, [setPage])
 
   /* 撤销 / 重做 / 保存的键盘入口装在外壳上 —— 撤销不是某几个页面的小功能。
      模态框开着（且没让路）就不穿透：框里的事框里自己管（G-code 框让路），
@@ -1749,14 +1761,15 @@ export function WorkbenchApp() {
                   {visited.map((id) => {
                     const active = id === page
                     return (
-                      <div
-                        key={id}
-                        className={s.pageSlot}
-                        hidden={!active}
-                        ref={active ? setSlotEl : undefined}
-                      >
-                        {active ? nowNode : held.current[id]}
-                      </div>
+                      <ModalOwnerContext.Provider key={id} value={id}>
+                        <div
+                          className={s.pageSlot}
+                          hidden={!active}
+                          ref={active ? setSlotEl : undefined}
+                        >
+                          {active ? nowNode : held.current[id]}
+                        </div>
+                      </ModalOwnerContext.Provider>
                     )
                   })}
                 </div>

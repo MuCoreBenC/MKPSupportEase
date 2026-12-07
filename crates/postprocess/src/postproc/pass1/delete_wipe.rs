@@ -11,7 +11,6 @@ use crate::gcode::{
     MARKER_MICRO_LIFT, MARKER_ZJUMP_INTERNAL, MARKER_ZJUMP_START, has_slicer_comment_prefix,
     is_glue_continuous_feature, match_slicer_comment,
 };
-use crate::pipeline::trace::{self, LineRange, TraceEventExtras, TraceOperation};
 
 /// `isTransferLine`（delete_wipe.go:8）。
 fn is_transfer_line(trimmed: &str) -> bool {
@@ -94,7 +93,6 @@ pub(crate) fn strip_skippable_blocks(lines: &[String]) -> Vec<String> {
 /// `DeleteWipe`（delete_wipe.go:38）。
 pub(crate) fn delete_wipe(iface: &[String]) -> Vec<String> {
     let iface = strip_skippable_blocks(iface);
-    let source_lines = iface.len();
 
     let mut result: Vec<String> = Vec::new();
     let mut wipe_active = false;
@@ -201,33 +199,6 @@ pub(crate) fn delete_wipe(iface: &[String]) -> Vec<String> {
         _ => iface.push(MARKER_ZJUMP_START.to_string()),
     }
 
-    trace::event_ex(
-        "delete_wipe/wipe",
-        "擦料段删除",
-        source_lines,
-        iface.len(),
-        trace::meta_pairs([
-            (
-                "removed",
-                serde_json::json!(source_lines.saturating_sub(iface.len())),
-            ),
-            ("mode", serde_json::json!("discrete")),
-        ]),
-        TraceEventExtras {
-            pass: Some(1),
-            stage: Some("delete_wipe".to_string()),
-            operations: vec![TraceOperation {
-                op_type: "delete".to_string(),
-                source_range: None,
-                output_range: None,
-            }],
-            reason: Some(
-                "按 WIPE_START/WIPE_END 与转移移动判据删除；pass1 局部行号未固定，只记计数"
-                    .to_string(),
-            ),
-            ..TraceEventExtras::default()
-        },
-    );
     iface
 }
 
@@ -235,7 +206,6 @@ pub(crate) fn delete_wipe(iface: &[String]) -> Vec<String> {
 /// 插入 MICRO_LIFT 标记的连续变体。
 pub(crate) fn delete_wipe_continuous(iface: &[String]) -> Vec<String> {
     let iface = strip_skippable_blocks(iface);
-    let source_lines = iface.len();
 
     let mut result: Vec<String> = Vec::new();
     let mut wipe_active = false;
@@ -346,32 +316,6 @@ pub(crate) fn delete_wipe_continuous(iface: &[String]) -> Vec<String> {
         _ => iface.push(MARKER_ZJUMP_START.to_string()),
     }
 
-    trace::event_ex(
-        "delete_wipe/wipe",
-        "擦料段删除（连续）",
-        source_lines,
-        iface.len(),
-        trace::meta_pairs([
-            (
-                "removed",
-                serde_json::json!(source_lines.saturating_sub(iface.len())),
-            ),
-            ("mode", serde_json::json!("continuous")),
-        ]),
-        TraceEventExtras {
-            pass: Some(1),
-            stage: Some("delete_wipe".to_string()),
-            operations: vec![TraceOperation {
-                op_type: "delete".to_string(),
-                source_range: None,
-                output_range: None,
-            }],
-            reason: Some(
-                "连续涂胶模式按转移移动判据删除；pass1 局部行号未固定，只记计数".to_string(),
-            ),
-            ..TraceEventExtras::default()
-        },
-    );
     iface
 }
 
@@ -510,9 +454,7 @@ fn insert_feature_transition_jumps(lines: Vec<String>) -> Vec<String> {
 /// `insertMicroLiftMarkers`（delete_wipe_continuous.go:112）：M204 S10000 之后
 /// 若下一条加速度是 S6000（且中间无挤出移动），插入 MICRO_LIFT 标记。
 fn insert_micro_lift_markers(iface: Vec<String>) -> Vec<String> {
-    let source_lines = iface.len();
     let mut result: Vec<String> = Vec::new();
-    let mut insert_positions: Vec<usize> = Vec::new();
     for i in 0..iface.len() {
         let trimmed = iface[i].trim().to_string();
         result.push(iface[i].clone());
@@ -535,50 +477,10 @@ fn insert_micro_lift_markers(iface: Vec<String>) -> Vec<String> {
                 }
             }
             if has_next_s6000 {
-                insert_positions.push(result.len() + 1);
                 result.push(MARKER_MICRO_LIFT.to_string());
             }
         }
     }
-    let operations: Vec<TraceOperation> = insert_positions
-        .iter()
-        .map(|at| TraceOperation {
-            op_type: "insert".to_string(),
-            source_range: None,
-            output_range: Some(LineRange {
-                start: *at,
-                end: *at,
-            }),
-        })
-        .collect();
-    let output_range = match (insert_positions.first(), insert_positions.last()) {
-        (Some(first), Some(last)) => Some(LineRange {
-            start: *first,
-            end: *last,
-        }),
-        _ => None,
-    };
-    trace::event_ex(
-        "delete_wipe/marks",
-        "微抬标记插入",
-        source_lines,
-        result.len(),
-        trace::meta_pairs([(
-            "inserted",
-            serde_json::json!(result.len().saturating_sub(source_lines)),
-        )]),
-        TraceEventExtras {
-            pass: Some(1),
-            stage: Some("delete_wipe".to_string()),
-            output_range,
-            annotation_ids: vec![MARKER_MICRO_LIFT.to_string()],
-            operations,
-            reason: Some(
-                "M204 S10000 到下一条 S6000 之间没有挤出移动，插入 MICRO_LIFT".to_string(),
-            ),
-            ..TraceEventExtras::default()
-        },
-    );
     result
 }
 

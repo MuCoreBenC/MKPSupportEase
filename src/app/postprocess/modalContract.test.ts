@@ -22,8 +22,12 @@ const read = (file: string): string => readFileSync(resolve(ROOT, file), 'utf8')
 const TOKENS_CSS = read('src/styles/tokens.css')
 const PP_CSS = read('src/app/postprocess/PostProcessModal.module.css')
 const PP_TSX = read('src/app/postprocess/PostProcessModal.tsx')
+const APP_TSX = read('src/app/App.tsx')
 const MODAL_CSS = read('src/components/modal/Modal.module.css')
 const MODAL_TSX = read('src/components/modal/Modal.tsx')
+const WB_MODAL_CSS = read('src/workbench/components/modal/Modal.module.css')
+const WB_MODAL_TSX = read('src/workbench/components/modal/Modal.tsx')
+const WB_APP_TSX = read('src/workbench/App.tsx')
 const MORPH_TS = read('src/components/modal/morph.ts')
 const ZOOM_CSS = read('src/components/zoom/ZoomLayer.module.css')
 const TOPTABS_CSS = read('src/app/components/TopTabs.module.css')
@@ -117,6 +121,26 @@ describe('后处理框样式契约', () => {
     expect(MORPH_TS).toContain("frame.dataset.morphPhase = 'flying'")
     expect(MORPH_TS).toContain("frame.dataset.morphPhase = 'settled'")
     expect(MORPH_TS).not.toContain('frame.style.zIndex')
+  })
+
+  it('模态框按页签归属，切页只收页面框；遮罩只归顶层', () => {
+    expect(MODAL_TSX).toContain('useModalSession')
+    expect(MODAL_TSX).toContain('data-scrim-owner')
+    expect(MODAL_CSS).toContain(".scrimBg[data-active='false']")
+
+    expect(PP_TSX).toContain('if (hasPageModalOpen()) setScrimActive(false)')
+    expect(PP_TSX).toContain('modalPriority={MODAL_PRIORITY_POSTPROCESS}')
+
+    expect(APP_TSX).toContain('closePageModals(next)')
+    expect(APP_TSX).toContain('ModalOwnerContext.Provider')
+    for (const owner of ['machine', 'preset', 'calib', 'bbs', 'report', 'settings']) {
+      expect(APP_TSX).toContain(`owner="${owner}"`)
+    }
+
+    expect(WB_MODAL_TSX).toContain('useModalSession')
+    expect(WB_MODAL_CSS).toContain(".scrim[data-scrim-owner='false']")
+    expect(WB_APP_TSX).toContain('closePageModals(next)')
+    expect(WB_APP_TSX).toContain('ModalOwnerContext.Provider')
   })
 
   it('morph 外壳不吞空白点击，只有框自己恢复命中', () => {

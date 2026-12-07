@@ -9,16 +9,7 @@
 
 import { unzipSync } from 'fflate'
 
-import {
-  findMetaName,
-  findOriginalName,
-  findTraceName,
-  isOriginalName,
-  pairsWith,
-  pairsWithOriginal,
-  pairsWithTrace,
-  traceNameOf,
-} from '../../src/app/glueLab/files'
+import { findMetaName, findOriginalName, isOriginalName, pairsWith, pairsWithOriginal } from '../../src/app/glueLab/files'
 import { EdgeField } from '../../src/app/glueLab/band'
 import type { EdgeRule } from '../../src/app/glueLab/band'
 import { PRINT_KINDS, countLevels, landedMoves, parseBlocksFromLines, parsePrintFromLines, shiftBlocks } from '../../src/app/glueLab/parse'
@@ -34,17 +25,6 @@ import type { GroupParseIssue, SegGroup, SegInfo, SurfaceBox } from '../../src/a
 import { alignLines } from '../../src/app/glueLab/diff'
 import type { LineAlignment } from '../../src/app/glueLab/diff'
 import { indexLines, splitLines } from '../../src/app/glueLab/lines'
-import { buildImportCandidates } from '../../src/app/glueLab/importFiles'
-import type { ImportCandidate, ImportRole } from '../../src/app/glueLab/importFiles'
-import { boundsOfGlobalMoves, buildGlobalMoveIndex } from '../../src/app/glueLab/gcodeGeometry'
-import type { GlobalMoveIndex } from '../../src/app/glueLab/gcodeGeometry'
-import { resolveGeometryRefs } from '../../src/app/glueLab/geometryRefs'
-import type { GeometryRefsResolution } from '../../src/app/glueLab/geometryRefs'
-import type { GeometrySegment, HighlightGroups } from './highlight'
-import { buildWorkbenchModel } from '../../src/app/glueLab/pipelineEvents'
-import type { WorkbenchMode } from '../../src/app/glueLab/pipelineEvents'
-import { parseTrace } from '../../src/app/glueLab/trace'
-import type { TraceDocument, TraceRecord } from '../../src/app/glueLab/trace'
 import type { LineIndex } from '../../src/app/glueLab/lines'
 import {
   ZERO_OFFSETS,
@@ -64,9 +44,6 @@ import { onThemeChange, palette } from './theme'
 import { View2d } from './view2d'
 import { ViewCube } from './viewcube'
 import { View3d } from './view3d'
-import { FlowView } from './view-flow'
-import { PipelineView } from './view-pipeline'
-import { WorkbenchView } from './view-workbench'
 import { GROUP_COLORS, ViewLayer } from './view-layer'
 import type { LayerColorMode } from './view-layer'
 
@@ -81,15 +58,7 @@ const state = {
   blocks: [] as LabBlock[],
   index: 0,
   lines: 2,
-  view: '2d' as '2d' | '3d' | 'layer' | 'flow',
-  /** 右栏内核工作台开没开；中间舞台永远由 `view` 决定 */
-  workbenchOpen: false,
-  /** 当前事件里几何引用的解析结果 */
-  wbResolution: null as GeometryRefsResolution | null,
-  /** 当前聚焦的几何引用下标；切视口后要重新取景 */
-  wbFocusIndex: -1,
-  /** 产物全文的 G-code move 索引；不塞进涂胶块 */
-  globalGeometry: null as GlobalMoveIndex | null,
+  view: '2d' as '2d' | '3d' | 'layer',
   selected: null as number | null,
   field: null as EdgeField | null,
   pitch: { mm: 0.4, samples: 0, fallback: true } as PitchEstimate,
@@ -150,12 +119,6 @@ const state = {
   lineIndex: null as LineIndex | null,
   /** 后处理原件（`_original.gcode`）：没有就是空 */
   originalName: '',
-  /** 过程 trace（`*_trace.jsonl`） */
-  trace: null as TraceDocument | null,
-  traceName: '',
-  flowStage: 0,
-  flowLayer: -1,
-  flowTimer: null as number | null,
   originalLines: null as string[] | null,
   originalIndex: null as LineIndex | null,
   diff: null as LineAlignment | null,
@@ -164,12 +127,6 @@ const state = {
 const el = {
   drop: $('drop'),
   file: $('file'),
-  fileImport: $('file-import'),
-  fileImportList: $('file-import-list'),
-  fileImportCount: $('file-import-count'),
-  fileImportConfirm: $<HTMLButtonElement>('file-import-confirm'),
-  fileImportCancel: $<HTMLButtonElement>('file-import-cancel'),
-  fileImportClose: $<HTMLButtonElement>('file-import-close'),
   lines: $<HTMLInputElement>('lines'),
   linesVal: $('lines-val'),
   pitch: $('pitch'),
@@ -226,24 +183,6 @@ const el = {
   lgap: $<HTMLInputElement>('lgap'),
   lgapWrap: $('lgapwrap'),
   lgapVal: $('lgap-val'),
-  flow: $('flow'),
-  flowStatus: $('flow-status'),
-  flowPrev: $<HTMLButtonElement>('flow-prev'),
-  flowPlay: $<HTMLButtonElement>('flow-play'),
-  flowNext: $<HTMLButtonElement>('flow-next'),
-  flowLayer: $<HTMLInputElement>('flow-layer'),
-  flowLayerVal: $('flow-layer-val'),
-  flowStages: $('flow-stages'),
-  flowHunks: $('flow-hunks'),
-  flowCanvas: $<HTMLCanvasElement>('flow-canvas'),
-  flowOverview: $('flow-overview'),
-  workbench: $('workbench'),
-  wbLeft: $('wb-left'),
-  wbRight: $('wb-right'),
-  wbTimeline: $('wb-timeline'),
-  wbStatus: $('wb-status'),
-  wbPipeline: $('wb-pipeline'),
-  wbClose: $<HTMLButtonElement>('wb-close'),
   llayer: $<HTMLInputElement>('llayer'),
   llayerVal: $('llayer-val'),
   lprev: $('lprev'),
@@ -278,225 +217,23 @@ const viewLayer = new ViewLayer(
     renderGroups()
   },
 )
-const flowView = new FlowView(el.flowCanvas)
-const pipelineView = new PipelineView(el.wbPipeline, (pass) => {
-  const first = buildWorkbenchModel(state.trace).events.find((event) => event.pass === pass)
-  if (first !== undefined) selectWorkbenchEvent(first.instanceKey)
-})
-let workbenchView: WorkbenchView
-
-function movesInRange(range: { start: number; end: number }): number[] {
-  const index = state.lineIndex
-  if (index === null) return []
-  const out: number[] = []
-  for (let line = range.start - 1; line <= range.end - 1 && out.length < 5000; line += 1) {
-    if (line < 0 || line >= index.moveOfLine.length) continue
-    if (index.blockOfLine[line] !== state.index) continue
-    const move = index.moveOfLine[line]
-    if (move >= 0) out.push(move)
-  }
-  return out
-}
-
-function segsOfMoves(moves: readonly number[]): number[] {
-  const block = state.blocks[state.index]
-  if (block === undefined) return []
-  const set = new Set(moves)
-  return block.segments.flatMap((seg, i) => {
-    for (let move = seg.first; move <= seg.last; move += 1) if (set.has(move)) return [i]
-    return []
-  })
-}
-
-function currentWorkbenchEvent() {
-  const model = buildWorkbenchModel(state.trace)
-  return model.byInstance.get(workbenchView.currentEventKey) ?? model.events[0] ?? null
-}
-
-/** 几何引用优先；全局 move 走绝对段，块内引用仍走原有下标 */
-function applyGeometryHighlight(focusIndex = -1): void {
-  const resolution = state.wbResolution
-  const localFeature: number[] = []
-  const localEdge: number[] = []
-  const absoluteFeature: GeometrySegment[] = []
-  const absoluteEdge: GeometrySegment[] = []
-  for (const hit of resolution?.resolved ?? []) {
-    const segment: GeometrySegment = hit.global === undefined
-      ? { from: { ...hit.from, z: 0 }, to: { ...hit.to, z: 0 } }
-      : { from: hit.global.from, to: hit.global.to }
-    if (hit.global !== undefined) {
-      absoluteFeature.push(segment)
-      if (hit.index === focusIndex) absoluteEdge.push(segment)
-    } else if (hit.blockIndex === state.index) {
-      localFeature.push(hit.moveIndex)
-      if (hit.index === focusIndex) localEdge.push(hit.moveIndex)
-    }
-  }
-
-  const event = currentWorkbenchEvent()
-  if (localFeature.length === 0 && absoluteFeature.length === 0 && event?.outputRange !== undefined) {
-    localFeature.push(...movesInRange(event.outputRange))
-  }
-
-  const local: HighlightGroups = {
-    feature: localFeature,
-    ...(localEdge.length === 0 ? {} : { edge: localEdge }),
-  }
-  const absolute: HighlightGroups = {
-    feature: absoluteFeature,
-    ...(absoluteEdge.length === 0 ? {} : { edge: absoluteEdge }),
-  }
-  view2d.setHighlights(local)
-  view3d.setHighlights(local)
-  viewLayer.setHighlights({
-    feature: segsOfMoves(localFeature),
-    ...(localEdge.length === 0 ? {} : { edge: segsOfMoves(localEdge) }),
-  })
-  view2d.setAbsoluteHighlights(absolute)
-  view3d.setAbsoluteHighlights(absolute)
-  viewLayer.setAbsoluteHighlights(absolute)
-}
-
-function resolveCurrentEvent(focusIndex = -1): GeometryRefsResolution | null {
-  const event = currentWorkbenchEvent()
-  const resolution = event === null
-    ? null
-    : resolveGeometryRefs(
-        event.geometryRefs,
-        event.featureIds,
-        state.blocks,
-        state.lineIndex,
-        state.globalGeometry,
-      )
-  state.wbResolution = resolution
-  workbenchView.setResolution(resolution)
-  applyGeometryHighlight(focusIndex)
-  return resolution
-}
-
-function syncWorkbenchFromLine(line: number): void {
-  const hit = buildWorkbenchModel(state.trace).events.find((event) => {
-    const range = event.outputRange
-    return range !== undefined && line + 1 >= range.start && line + 1 <= range.end
-  })
-  if (hit !== undefined && hit.instanceKey !== workbenchView.currentEventKey) {
-    workbenchView.setEvent(hit.instanceKey)
-    resolveCurrentEvent()
-  }
-}
-
-function selectWorkbenchEvent(eventKey: string): void {
-  workbenchView.setEvent(eventKey)
-  const resolution = resolveCurrentEvent()
-  const hit = resolution?.resolved[0]
-  if (hit?.global !== undefined) {
-    focusGeometryRef(hit.index)
-    return
-  }
-  if (hit !== undefined && hit.blockIndex !== state.index) loadBlock(hit.blockIndex)
-  else applyGeometryHighlight()
-  if (hit !== undefined) selectMove(hit.moveIndex, { center: true })
-}
-
-/** Resolve → Navigate → Frame → Highlight → Inspect；全局 move 不借 blocks 承载 */
-function focusGeometryRef(index: number): void {
-  const hit = state.wbResolution?.resolved.find((r) => r.index === index)
-  if (hit === undefined) return
-  state.wbFocusIndex = index
-
-  if (hit.global !== undefined) {
-    if (hit.layerIndex !== undefined && hit.layerIndex >= 0 && hit.layerIndex !== state.layerIndex) {
-      setLayer(hit.layerIndex)
-    }
-    if (hit.objectId !== undefined && hit.objectId > 0) {
-      el.object.value = String(hit.objectId)
-      view3d.setObjectFilter(hit.objectId)
-    }
-    const bounds = boundsOfGlobalMoves([hit.global])
-    if (bounds !== null) {
-      view2d.frameBounds(bounds)
-      view3d.frameBounds(bounds, hit.global.from.z)
-      viewLayer.frameBounds(bounds)
-    }
-    applyGeometryHighlight(index)
-    return
-  }
-
-  if (hit.blockIndex !== state.index) loadBlock(hit.blockIndex)
-  applyGeometryHighlight(index)
-  selectMove(hit.moveIndex, { center: true })
-}
-
-function refreshWorkbench(): void {
-  const model = buildWorkbenchModel(state.trace)
-  pipelineView.setModel(model)
-  workbenchView.setModel(model, state.trace)
-  resolveCurrentEvent()
-}
-
-function setWorkbenchMode(mode: WorkbenchMode): void {
-  el.workbench.querySelectorAll<HTMLElement>('[data-wb-mode]').forEach((b) => {
-    b.classList.toggle('on', b.dataset.wbMode === mode)
-  })
-  workbenchView.setMode(mode)
-}
-
 function syncViewButtons(): void {
   el.view.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
-    const on = b.dataset.view === 'workbench' ? state.workbenchOpen : b.dataset.view === state.view
+    const on = b.dataset.view === state.view
     b.classList.toggle('on', on)
     b.setAttribute('aria-pressed', String(on))
   })
 }
 
 function syncRightPanel(): void {
-  const wb = state.workbenchOpen
-  const stageOnly = state.view === 'layer' || state.view === 'flow'
-  el.faces.classList.toggle('hidden', wb || stageOnly)
-  el.detail.classList.toggle('hidden', wb || stageOnly)
-  el.code.classList.toggle('hidden', wb || stageOnly)
-  el.groups.classList.toggle('hidden', wb || state.view !== 'layer')
-  el.detailTitle.textContent = wb ? '内核工作台' : state.view === 'layer' ? '层分组' : '逐条诊断'
-  if (wb) el.detailSub.textContent = ''
+  const stageOnly = state.view === 'layer'
+  el.faces.classList.toggle('hidden', stageOnly)
+  el.detail.classList.toggle('hidden', stageOnly)
+  el.code.classList.toggle('hidden', stageOnly)
+  el.groups.classList.toggle('hidden', state.view !== 'layer')
+  el.detailTitle.textContent = state.view === 'layer' ? '层分组' : '逐条诊断'
 }
 
-/** 内核面板只占右栏；中间舞台的 2D/3D/层视图不受影响 */
-function toggleWorkbench(open: boolean): void {
-  if (open && state.view === 'flow') applyView('2d')
-  state.workbenchOpen = open
-  el.workbench.classList.toggle('hidden', !open)
-  syncViewButtons()
-  syncRightPanel()
-  if (open) {
-    refreshWorkbench()
-    requestAnimationFrame(() => workbenchView.render())
-  }
-}
-
-workbenchView = new WorkbenchView(
-  {
-    root: el.workbench,
-    left: el.wbLeft,
-    right: el.wbRight,
-    timeline: el.wbTimeline,
-    status: el.wbStatus,
-    pipeline: el.wbPipeline,
-  },
-  {
-    onMode: (mode) => setWorkbenchMode(mode),
-    onEvent: (eventKey) => selectWorkbenchEvent(eventKey),
-    onGeometryRef: (eventKey, index) => {
-      if (workbenchView.currentEventKey !== eventKey) selectWorkbenchEvent(eventKey)
-      focusGeometryRef(index)
-    },
-  },
-)
-el.workbench.addEventListener('click', (e) => {
-  const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-wb-mode]')
-  const mode = btn?.dataset.wbMode
-  if (mode === 'pipeline' || mode === 'spatial' || mode === 'trace') setWorkbenchMode(mode)
-})
-el.wbClose.addEventListener('click', () => toggleWorkbench(false))
 const viewCube = new ViewCube(el.cube)
 viewCube.onPick = (dir) => view3d.setDirection(dir)
 const code = new CodePanel(el.code)
@@ -532,10 +269,6 @@ const STRIP_GAP = 4
 /** 先拖进来的 meta / 原件：等同名 gcode；分两次拖时靠它配对 */
 let pendingMeta: { name: string; data: unknown } | null = null
 let pendingOriginal: { name: string; text: string } | null = null
-let pendingTrace: { name: string; text: string } | null = null
-let importCandidates: ImportCandidate<File>[] = []
-let groupChecks = new Map<string, HTMLInputElement>()
-let rowChecks: HTMLInputElement[] = []
 
 /** 一份后处理原件（分两次拖、zip 里、`?gcode=` 旁边取回来，都是这一形状） */
 interface OriginalPiece {
@@ -555,19 +288,13 @@ function nextPaint(): Promise<void> {
  * 直接同步 parse 的话，浏览器一帧都拿不到 —— 转圈根本来不及画出来。
  * 让一帧再干活，至少用户看得见"在忙"；结束再让一帧，免得模态与结果同帧闪一下。
  */
-async function loadText(
-  name: string,
-  text: string,
-  meta?: unknown,
-  original?: OriginalPiece,
-  traceText?: string,
-): Promise<void> {
+async function loadText(name: string, text: string, meta?: unknown, original?: OriginalPiece): Promise<void> {
   const began = performance.now()
   el.busyText.textContent = '解析中…'
   el.busy.classList.remove('hidden')
   await nextPaint()
   try {
-    loadTextSync(name, text, meta, original, traceText)
+    loadTextSync(name, text, meta, original)
   } finally {
     el.busyText.textContent = '完成'
     await nextPaint()
@@ -578,24 +305,8 @@ async function loadText(
   }
 }
 
-function loadTextSync(
-  name: string,
-  text: string,
-  meta?: unknown,
-  original?: OriginalPiece,
-  traceText?: string,
-): void {
+function loadTextSync(name: string, text: string, meta?: unknown, original?: OriginalPiece): void {
   state.textLines = splitLines(text)
-  state.globalGeometry = buildGlobalMoveIndex(state.textLines)
-  const carriedTrace =
-    traceText ??
-    (pendingTrace !== null && pairsWithTrace(name, pendingTrace.name) ? pendingTrace.text : undefined)
-  if (carriedTrace !== undefined && traceText === undefined) pendingTrace = null
-  state.trace = carriedTrace === undefined ? null : parseTrace(carriedTrace)
-  state.traceName = state.trace === null ? '' : traceNameOf(name)
-  state.flowStage = 0
-  state.flowLayer = -1
-  stopFlowPlayback()
   state.rawBlocks = parseBlocksFromLines(state.textLines)
   state.lineIndex = indexLines(state.textLines, state.rawBlocks)
   state.hasMeta = meta !== undefined
@@ -676,7 +387,6 @@ function loadTextSync(
   el.llayer.value = String(top)
   setLayer(top)
   if (state.view === 'layer') refreshLayerView(true)
-  refreshWorkbench()
   scanNarrow()
 }
 
@@ -707,7 +417,6 @@ function loadBlock(index: number, opts: { refit?: boolean; fromLayer?: boolean }
   void el.c2d.offsetWidth
   el.c2d.classList.add('fade-in')
   renderBlocks()
-  refreshWorkbench()
 }
 
 /** 笔尖位置的块：产物坐标减掉这次实际生效的 XY 偏移 —— 判下方支撑只认这一份 */
@@ -817,18 +526,6 @@ function attachOriginal(piece: OriginalPiece): void {
   renderCode()
 }
 
-/** 后到的 trace：只补流程视图，不重开产物 */
-function attachTrace(name: string, text: string): void {
-  if (state.textLines.length === 0) return
-  state.trace = parseTrace(text)
-  state.traceName = name
-  state.flowStage = 0
-  state.flowLayer = -1
-  stopFlowPlayback()
-  refreshWorkbench()
-  if (state.view === 'flow') renderFlow()
-}
-
 function refreshFileLabel(): void {
   /* 头栏只有一行：差异条数塞进 tooltip，面板上「产物 / 原始」两个页签已经说明对上了 */
   el.file.textContent = `${state.fileName} · ${state.blocks.length} 块`
@@ -868,8 +565,6 @@ function selectMove(index: number | null, opts: { center?: boolean; at?: 'from' 
   renderDetail()
   renderStrip()
   code.setMove(index)
-  const pickedLine = state.blocks[state.index]?.moves[index ?? -1]?.line
-  if (pickedLine !== undefined) syncWorkbenchFromLine(pickedLine)
   if (index === null || opts.center !== true) return
   const block = state.blocks[state.index]
   const m = block?.moves[index]
@@ -891,7 +586,6 @@ function selectLine(line: number): void {
     selectMove(move, { center: true })
     return
   }
-  syncWorkbenchFromLine(line)
   code.showLine(line)
 }
 
@@ -1046,8 +740,8 @@ function renderFaces(): void {
 }
 
 function renderDetail(): void {
-  /* 层视图是组清单；内核面板开着时右栏归工作台，逐条诊断不抢标题 */
-  if (state.view === 'layer' || state.workbenchOpen) return
+  /* 层视图的右栏归组清单 */
+  if (state.view === 'layer') return
   const block = state.blocks[state.index]
   if (!block) {
     el.detailTitle.textContent = '逐条诊断'
@@ -1353,22 +1047,21 @@ function applyOffsetVisibility(): void {
   el.offtoggle.setAttribute('aria-pressed', String(shown))
 }
 
-function applyView(next: '2d' | '3d' | 'layer' | 'flow'): void {
+function applyView(next: '2d' | '3d' | 'layer'): void {
   state.view = next
   document.body.dataset.view = next
   syncViewButtons()
   el.c2d.classList.toggle('hidden', next !== '2d')
   el.clayer.classList.toggle('hidden', next !== 'layer')
-  el.flow.classList.toggle('hidden', next !== 'flow')
   el.scale.classList.toggle('hidden', next !== '2d')
   /* 「显示」眼睛（模型类别）在 3D 与层视图都用 */
   el.layers.classList.toggle('hidden', next !== '3d' && next !== 'layer')
   el.cube.classList.toggle('hidden', next !== '3d')
   el.layerctl.classList.toggle('hidden', next !== 'layer')
   el.lgapWrap.classList.toggle('hidden', state.groupRule !== 'global')
-  el.side.classList.toggle('hidden', next === 'layer' || next === 'flow')
+  el.side.classList.toggle('hidden', next === 'layer')
   applyOffsetVisibility()
-  el.strip.classList.toggle('hidden', next === 'layer' || next === 'flow')
+  el.strip.classList.toggle('hidden', next === 'layer')
   syncRightPanel()
   for (const node of document.querySelectorAll<HTMLElement>('[data-hide-in-layer]')) {
     node.classList.toggle('hidden', next === 'layer')
@@ -1378,16 +1071,10 @@ function applyView(next: '2d' | '3d' | 'layer' | 'flow'): void {
   view3d.setVisible(next === '3d')
   if (next === '2d') view2d.resize()
   /* 从层视图回来：右栏与色带被跳过了，重新写一遍 */
-  if (next !== 'layer' && next !== 'flow') {
+  if (next !== 'layer') {
     renderFaces()
     renderDetail()
     renderStrip()
-  }
-  if (next === 'flow') {
-    view3d.setVisible(false)
-    renderFlow()
-    flowView.resize()
-    return
   }
   if (next === 'layer') {
     viewLayer.resize()
@@ -1401,12 +1088,6 @@ function applyView(next: '2d' | '3d' | 'layer' | 'flow'): void {
       if (below >= 0 && below !== state.layerIndex) setLayer(below)
     }
     refreshLayerView(true)
-    /* setData 会重新铺满整层：全局目标要再框一次，不能停在层 bbox */
-    const active = state.wbResolution?.resolved.find((r) => r.index === state.wbFocusIndex)
-    if (active?.global !== undefined) {
-      const bounds = boundsOfGlobalMoves([active.global])
-      if (bounds !== null) viewLayer.frameBounds(bounds)
-    }
   }
   layoutOverlays()
   syncZoomReadout()
@@ -1460,67 +1141,13 @@ el.offtoggle.addEventListener('click', () => {
   layoutOverlays()
 })
 
-el.flowPrev.addEventListener('click', () => {
-  stopFlowPlayback()
-  state.flowStage = Math.max(0, state.flowStage - 1)
-  renderFlow()
-})
-
-el.flowNext.addEventListener('click', () => {
-  stopFlowPlayback()
-  const count = state.trace?.records.length ?? 0
-  state.flowStage = Math.min(Math.max(0, count - 1), state.flowStage + 1)
-  renderFlow()
-})
-
-el.flowPlay.addEventListener('click', () => {
-  if (state.flowTimer !== null) {
-    stopFlowPlayback()
-    return
-  }
-  if ((state.trace?.records.length ?? 0) === 0) return
-  el.flowPlay.setAttribute('aria-pressed', 'true')
-  el.flowPlay.textContent = '暂停'
-  state.flowTimer = window.setInterval(() => {
-    const count = state.trace?.records.length ?? 0
-    if (state.flowStage >= count - 1) {
-      state.flowStage = 0
-    } else {
-      state.flowStage += 1
-    }
-    renderFlow()
-  }, 900)
-})
-
-el.flowLayer.addEventListener('input', () => {
-  state.flowLayer = Number(el.flowLayer.value)
-  renderFlow()
-})
-
-window.addEventListener('resize', () => {
-  if (state.view === 'flow') flowView.resize()
-  if (state.workbenchOpen) workbenchView.render()
-})
-
-
 el.view.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest('button')
   if (!btn) return
-  if (btn.dataset.view === 'workbench') {
-    toggleWorkbench(!state.workbenchOpen)
-    return
-  }
-  const next =
-    btn.dataset.view === '3d'
-      ? '3d'
-      : btn.dataset.view === 'layer'
-        ? 'layer'
-        : btn.dataset.view === 'flow'
-          ? 'flow'
-          : '2d'
+  const next = btn.dataset.view === '3d' ? '3d' : btn.dataset.view === 'layer' ? 'layer' : '2d'
   if (next === state.view) return
   /* 进出层视图直接换；不做 3D 伪顶视那套过渡 */
-  if (next === 'layer' || next === 'flow' || state.view === 'layer' || state.view === 'flow') {
+  if (next === 'layer' || state.view === 'layer') {
     applyView(next)
     return
   }
@@ -1671,7 +1298,6 @@ async function readZip(
   text: string
   meta?: unknown
   original?: OriginalPiece
-  traceText?: string
 } | null> {
   const entries = unzipSync(new Uint8Array(await file.arrayBuffer()))
   const names = Object.keys(entries).filter((n) => !n.endsWith('/'))
@@ -1693,10 +1319,7 @@ async function readZip(
     originalName === null
       ? undefined
       : { name: originalName.split(/[\\/]/).pop() ?? originalName, text: decoder.decode(entries[originalName]) }
-  const traceName = findTraceName(gcodeName, names)
-  let traceText: string | undefined
-  if (traceName !== null) traceText = decoder.decode(entries[traceName])
-  return { name: gcodeName.split(/[\\/]/).pop() ?? gcodeName, text, meta, original, traceText }
+  return { name: gcodeName.split(/[\\/]/).pop() ?? gcodeName, text, meta, original }
 }
 
 async function readMeta(file: File): Promise<unknown> {
@@ -1706,222 +1329,6 @@ async function readMeta(file: File): Promise<unknown> {
     return undefined
   }
 }
-
-const ROLE_LABEL: Record<ImportRole, string> = {
-  product: '产物',
-  original: '原始',
-  meta: '元数据',
-  trace: '过程记录',
-  zip: '压缩包',
-  other: '其他',
-}
-
-function importSizeText(bytes = 0): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
-}
-
-function importTimeText(ms = 0): string {
-  if (ms <= 0) return '—'
-  return new Date(ms).toLocaleString('zh-CN', { hour12: false })
-}
-
-function syncImportChecks(): void {
-  importCandidates.forEach((c, i) => {
-    const check = rowChecks[i]
-    if (check !== undefined) check.checked = c.checked
-  })
-  const groups = new Map<string, ImportCandidate<File>[]>()
-  for (const c of importCandidates) {
-    const list = groups.get(c.group) ?? []
-    list.push(c)
-    groups.set(c.group, list)
-  }
-  for (const [group, list] of groups) {
-    const check = groupChecks.get(group)
-    if (check === undefined) continue
-    const n = list.filter((c) => c.checked).length
-    check.checked = n === list.length
-    check.indeterminate = n > 0 && n < list.length
-  }
-}
-
-function updateImportCount(): void {
-  const n = importCandidates.filter((c) => c.checked).length
-  el.fileImportCount.textContent = `已选 ${n} / ${importCandidates.length}`
-  el.fileImportConfirm.textContent = n === 0 ? '导入' : `导入 ${n} 个`
-  el.fileImportConfirm.disabled = n === 0
-  syncImportChecks()
-}
-
-function closeImportModal(): void {
-  el.fileImport.classList.add('hidden')
-  if (state.blocks.length === 0) el.drop.classList.remove('off')
-}
-
-function openImportModal(files: File[]): void {
-  importCandidates = buildImportCandidates(files, state.fileName)
-  el.fileImportList.innerHTML = ''
-  groupChecks = new Map()
-  rowChecks = []
-
-  const groups = new Map<string, ImportCandidate<File>[]>()
-  for (const candidate of importCandidates) {
-    const list = groups.get(candidate.group) ?? []
-    list.push(candidate)
-    groups.set(candidate.group, list)
-  }
-
-  for (const [group, list] of groups) {
-    const section = document.createElement('section')
-    section.className = 'import-group'
-
-    const head = document.createElement('label')
-    head.className = 'import-group-head'
-    const headCheck = document.createElement('input')
-    headCheck.type = 'checkbox'
-    headCheck.checked = list.every((c) => c.checked)
-    headCheck.addEventListener('change', () => {
-      for (const c of list) c.checked = headCheck.checked
-      updateImportCount()
-    })
-    groupChecks.set(group, headCheck)
-    const title = document.createElement('span')
-    title.className = 'import-group-name'
-    title.textContent = group
-    title.title = group
-    const meta = document.createElement('span')
-    meta.className = 'import-group-meta'
-    meta.textContent = `${list.length} 个文件 · ${importTimeText(list[0]?.groupTime ?? 0)}`
-    head.append(headCheck, title, meta)
-    section.appendChild(head)
-
-    for (const candidate of list) {
-      const row = document.createElement('div')
-      row.className = 'import-row'
-      const cell = document.createElement('div')
-      cell.className = 'import-cell'
-
-      const check = document.createElement('input')
-      check.type = 'checkbox'
-      check.checked = candidate.checked
-      rowChecks.push(check)
-      check.addEventListener('change', () => {
-        candidate.checked = check.checked
-        updateImportCount()
-      })
-
-      const name = document.createElement('span')
-      name.className = 'import-name'
-      name.textContent = candidate.name
-      name.title = candidate.note === '' ? candidate.name : `${candidate.name} · ${candidate.note}`
-      if (candidate.note !== '') {
-        const note = document.createElement('span')
-        note.className = 'import-note'
-        note.textContent = candidate.note
-        name.appendChild(note)
-      }
-
-      const role = document.createElement('span')
-      role.className = 'import-role'
-      role.textContent = ROLE_LABEL[candidate.role]
-      const time = document.createElement('span')
-      time.className = 'import-time'
-      time.textContent = importTimeText(candidate.file.lastModified)
-      const size = document.createElement('span')
-      size.className = 'import-size'
-      size.textContent = importSizeText(candidate.file.size)
-
-      cell.append(check, name, role, time, size)
-      row.appendChild(cell)
-      section.appendChild(row)
-    }
-    el.fileImportList.appendChild(section)
-  }
-  updateImportCount()
-  el.drop.classList.add('off')
-  el.fileImport.classList.remove('hidden')
-}
-
-async function confirmImport(): Promise<void> {
-  const picked = importCandidates.filter((c) => c.checked)
-  if (picked.length === 0) return
-  closeImportModal()
-
-  const zip = picked.find((c) => c.role === 'zip')
-  if (zip !== undefined) {
-    const inside = await readZip(zip.file)
-    if (inside === null) {
-      el.offNote.textContent = 'zip 里没有 gcode'
-      return
-    }
-    await loadText(inside.name, inside.text, inside.meta, inside.original, inside.traceText)
-    return
-  }
-
-  const product = picked.find((c) => c.role === 'product')
-  if (product !== undefined) {
-    const metaFile =
-      picked.find((c) => c.role === 'meta' && pairsWith(product.name, c.name)) ??
-      picked.find((c) => c.role === 'meta')
-    const originalFile =
-      picked.find((c) => c.role === 'original' && pairsWithOriginal(product.name, c.name)) ??
-      picked.find((c) => c.role === 'original')
-    const traceFile =
-      picked.find((c) => c.role === 'trace' && pairsWithTrace(product.name, c.name)) ??
-      picked.find((c) => c.role === 'trace')
-
-    let meta: unknown
-    if (metaFile !== undefined) {
-      meta = await readMeta(metaFile.file)
-      pendingMeta = null
-    } else if (pendingMeta !== null && pairsWith(product.name, pendingMeta.name)) {
-      meta = pendingMeta.data
-      pendingMeta = null
-    }
-    const original =
-      originalFile === undefined ? undefined : { name: originalFile.name, text: await originalFile.file.text() }
-    const traceText = traceFile === undefined ? undefined : await traceFile.file.text()
-    if (traceFile !== undefined) pendingTrace = null
-    await loadText(product.name, await product.file.text(), meta, original, traceText)
-    return
-  }
-
-  /* 没有产物：逐项补到当前打开的那一份，或暂存等同名产物 */
-  for (const c of picked) {
-    if (c.role === 'trace') {
-      const text = await c.file.text()
-      if (state.textLines.length > 0) attachTrace(c.name, text)
-      else {
-        pendingTrace = { name: c.name, text }
-        el.flowStatus.textContent = `已收 trace · 再打开同名产物（${c.name}）`
-      }
-    } else if (c.role === 'original') {
-      const text = await c.file.text()
-      if (state.textLines.length > 0 && pairsWithOriginal(state.fileName, c.name)) {
-        attachOriginal({ name: c.name, text })
-      } else {
-        pendingOriginal = { name: c.name, text }
-        el.file.textContent = `${c.name} · 等同名产物`
-      }
-    } else if (c.role === 'meta' || /\.json$/i.test(c.name)) {
-      const meta = await readMeta(c.file)
-      if (state.textLines.length > 0 && pairsWith(state.fileName, c.name)) applyMeta(c.name, meta)
-      else {
-        pendingMeta = { name: c.name, data: meta }
-        el.offNote.textContent = '已收 meta · 再拖同名 gcode'
-      }
-    }
-  }
-}
-
-el.fileImportConfirm.addEventListener('click', () => { void confirmImport() })
-el.fileImportCancel.addEventListener('click', closeImportModal)
-el.fileImportClose.addEventListener('click', closeImportModal)
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !el.fileImport.classList.contains('hidden')) closeImportModal()
-})
 
 /* ---- 层滑块 ---- */
 
@@ -2109,156 +1516,6 @@ function refreshLayerView(refit = false): void {
   if (state.layerPickGroup !== null) viewLayer.selectGroup(state.layerPickGroup)
   else viewLayer.select(state.layerPick)
   renderGroups()
-  /* setData 换层会清高亮：同一事件的引用要立刻铺回这一层 */
-  applyGeometryHighlight()
-}
-
-/** 流程回放：阶段列表 + 行级 hunk，点一步就停在这一步 */
-function stopFlowPlayback(): void {
-  if (state.flowTimer !== null) {
-    window.clearInterval(state.flowTimer)
-    state.flowTimer = null
-  }
-  el.flowPlay.setAttribute('aria-pressed', 'false')
-  el.flowPlay.textContent = '播放'
-}
-
-function renderFlowOverview(record: TraceRecord, trace: TraceDocument): void {
-  const before = record.beforeLines
-  const after = record.afterLines
-  const kept = Math.min(before, after)
-  const removed = Math.max(0, before - after)
-  const added = Math.max(0, after - before)
-  const max = Math.max(trace.header.inputLines, before, after, 1)
-  const widthOf = (n: number) => `${((n / max) * 100).toFixed(2)}%`
-
-  el.flowOverview.innerHTML = ''
-  const title = document.createElement('div')
-  title.className = 'flow-overview-title'
-  title.textContent = `行段：1–${before} → 1–${after} · ${record.name}`
-  el.flowOverview.appendChild(title)
-
-  const track = document.createElement('div')
-  track.className = 'flow-overview-track'
-  for (const [cls, n] of [['kept', kept], ['removed', removed], ['added', added]] as const) {
-    if (n <= 0) continue
-    const part = document.createElement('i')
-    part.className = cls
-    part.style.width = widthOf(n)
-    track.appendChild(part)
-  }
-  el.flowOverview.appendChild(track)
-
-  const layerIds = [...new Set(record.layers.map((l) => l.layerIndex))]
-    .filter((n) => n >= 0)
-    .sort((a, b) => a - b)
-  const note = document.createElement('div')
-  note.className = 'flow-overview-note'
-  note.textContent = `保留 ${kept} 行 · 删除 ${removed} 行 · 新增 ${added} 行 · ${
-    layerIds.length === 0 ? '这一阶段未记层号' : `层：${layerIds.map((n) => `第 ${n + 1} 层`).join(' · ')}`
-  }`
-  el.flowOverview.appendChild(note)
-}
-
-function renderFlow(): void {
-  el.flowStages.innerHTML = ''
-  el.flowHunks.innerHTML = ''
-  el.flowOverview.innerHTML = ''
-  const trace = state.trace
-  if (trace === null || trace.records.length === 0) {
-    el.flowStatus.textContent = trace === null ? '没有 process trace' : 'trace 里没有阶段记录'
-    const empty = document.createElement('div')
-    empty.className = 'flow-empty'
-    empty.textContent =
-      trace === null
-        ? '拖入同名 *_trace.jsonl，或打开新内核跑出来的产物（归档里已有第四件套）。'
-        : trace.issues.join('；')
-    el.flowHunks.appendChild(empty)
-    flowView.setHunk(null)
-    return
-  }
-
-  if (state.flowStage >= trace.records.length) state.flowStage = trace.records.length - 1
-  const layers = [...new Set(trace.records.flatMap((r) => r.layers.map((l) => l.layerIndex)))]
-    .filter((n) => n >= 0)
-    .sort((a, b) => a - b)
-  const oldMax = el.flowLayer.max
-  const oldVal = el.flowLayer.value
-  el.flowLayer.min = '-1'
-  el.flowLayer.max = String(Math.max(-1, layers.length - 1))
-  if (oldMax !== el.flowLayer.max) el.flowLayer.value = '-1'
-  else el.flowLayer.value = oldVal
-  state.flowLayer = Math.min(Number(el.flowLayer.value), layers.length - 1)
-  if (state.flowLayer < 0) state.flowLayer = -1
-  updateFlowLayerLabel(layers)
-
-  const selectedLayer = state.flowLayer >= 0 ? layers[state.flowLayer] : undefined
-  trace.records.forEach((record, i) => {
-    const btn = document.createElement('button')
-    btn.type = 'button'
-    btn.className = 'flow-stage' + (i === state.flowStage ? ' on' : '')
-    const num = document.createElement('span')
-    num.className = 'flow-stage-num'
-    num.textContent = String(i + 1)
-    const name = document.createElement('span')
-    name.className = 'flow-stage-name'
-    name.textContent = record.name
-    const lines = document.createElement('span')
-    lines.className = 'flow-stage-lines'
-    lines.textContent = `1–${record.beforeLines} → 1–${record.afterLines}`
-    btn.append(num, name, lines)
-    btn.title = `${record.id} · 行 1–${record.beforeLines} → 1–${record.afterLines}`
-    btn.addEventListener('click', () => {
-      stopFlowPlayback()
-      state.flowStage = i
-      renderFlow()
-    })
-    el.flowStages.appendChild(btn)
-  })
-
-  const record = trace.records[state.flowStage]
-  if (record === undefined) return
-  renderFlowOverview(record, trace)
-  const hunks = selectedLayer === undefined
-    ? record.hunks
-    : record.hunks.filter((h) => record.layers.some((l) => l.layerIndex === selectedLayer && l.afterStart <= h.afterStart && l.afterEnd >= h.afterEnd))
-  el.flowStatus.textContent = `第 ${state.flowStage + 1}/${trace.records.length} 步 · ${record.name} · ${hunks.length} 处变更`
-  if (hunks.length === 0) {
-    const meta = document.createElement('div')
-    meta.className = 'flow-hunk'
-    const pairs = Object.entries(record.meta)
-    const counts = pairs.length === 0 ? '' : ` · ${pairs.map(([k, v]) => `${k}: ${String(v)}`).join(' · ')}`
-    meta.textContent = `行 1–${record.beforeLines} → 1–${record.afterLines} · 这一阶段只记了计数${counts}`
-    el.flowHunks.appendChild(meta)
-  }
-  for (const hunk of hunks) {
-    const box = document.createElement('div')
-    box.className = 'flow-hunk'
-    const head = document.createElement('div')
-    head.className = 'flow-hunk-head'
-    head.textContent = `行 ${hunk.beforeStart}–${hunk.beforeEnd} → 行 ${hunk.afterStart}–${hunk.afterEnd}${hunk.truncated ? ' · 截断' : ''}`
-    box.appendChild(head)
-    for (const line of hunk.before) {
-      const node = document.createElement('div')
-      node.className = 'flow-line before'
-      node.textContent = `- ${line}`
-      box.appendChild(node)
-    }
-    for (const line of hunk.after) {
-      const node = document.createElement('div')
-      node.className = 'flow-line after'
-      node.textContent = `+ ${line}`
-      box.appendChild(node)
-    }
-    box.addEventListener('click', () => flowView.setHunk(hunk))
-    el.flowHunks.appendChild(box)
-  }
-  flowView.setHunk(hunks[0] ?? null)
-}
-
-function updateFlowLayerLabel(layers: number[]): void {
-  const idx = state.flowLayer
-  el.flowLayerVal.textContent = idx >= 0 ? `第 ${layers[idx] ?? idx} 层` : '全部'
 }
 
 /** 右栏：当前层的组清单（组 → 块），点组或点块都会在画布上选中 */
@@ -2698,19 +1955,60 @@ window.addEventListener('drop', async (e) => {
   const files = [...(e.dataTransfer?.files ?? [])]
   if (files.length === 0) return
 
-  /* 单个 zip 保持原样直接开；多份一律先弹列表，不再悄悄只吃第一份 */
-  const first = files[0]
-  if (files.length === 1 && first !== undefined && /\.zip$/i.test(first.name)) {
-    const inside = await readZip(first)
+  const zip = files.find((f) => /\.zip$/i.test(f.name))
+  if (zip) {
+    const inside = await readZip(zip)
     if (inside === null) {
       el.offNote.textContent = 'zip 里没有 gcode'
       return
     }
-    await loadText(inside.name, inside.text, inside.meta, inside.original, inside.traceText)
+    await loadText(inside.name, inside.text, inside.meta, inside.original)
     return
   }
 
-  openImportModal(files)
+  /* 产物必须排除 `_original.gcode`：两者都以 .gcode 结尾，抓错就整份看错 */
+  const gcode = files.find((f) => /\.gcode$/i.test(f.name) && !isOriginalName(f.name))
+  const originalFile =
+    gcode === undefined
+      ? files.find((f) => isOriginalName(f.name))
+      : files.find((f) => pairsWithOriginal(gcode.name, f.name))
+  const metaFile = files.find((f) => /_meta\.json$/i.test(f.name))
+
+  if (gcode) {
+    let meta: unknown
+    if (metaFile !== undefined && pairsWith(gcode.name, metaFile.name)) {
+      meta = await readMeta(metaFile)
+      pendingMeta = null
+    } else if (pendingMeta !== null && pairsWith(gcode.name, pendingMeta.name)) {
+      meta = pendingMeta.data
+      pendingMeta = null
+    }
+    const original =
+      originalFile === undefined ? undefined : { name: originalFile.name, text: await originalFile.text() }
+    await loadText(gcode.name, await gcode.text(), meta, original)
+    return
+  }
+
+  if (originalFile) {
+    const text = await originalFile.text()
+    if (state.fileName !== '' && pairsWithOriginal(state.fileName, originalFile.name)) {
+      attachOriginal({ name: originalFile.name, text })
+      return
+    }
+    pendingOriginal = { name: originalFile.name, text }
+    el.file.textContent = `${originalFile.name} · 等同名产物`
+    return
+  }
+
+  if (metaFile) {
+    const meta = await readMeta(metaFile)
+    if (state.fileName !== '' && pairsWith(state.fileName, metaFile.name)) {
+      applyMeta(metaFile.name, meta)
+      return
+    }
+    pendingMeta = { name: metaFile.name, data: meta }
+    el.offNote.textContent = '已收 meta · 再拖同名 gcode'
+  }
 })
 
 /* 拖进来之后遮罩要能再藏回去 */
@@ -2728,19 +2026,6 @@ async function fetchMeta(path: string): Promise<unknown> {
     const r = await fetch(path)
     if (!r.ok) return undefined
     return (await r.json()) as unknown
-  } catch {
-    return undefined
-  }
-}
-
-/** 同目录下的过程 trace；没有就当没读到（404 不算错） */
-async function fetchTrace(path: string): Promise<string | undefined> {
-  const name = traceNameOf(path.split('/').pop() ?? path)
-  const url = path.replace(/[^/]*$/, name)
-  try {
-    const r = await fetch(url)
-    if (!r.ok) return undefined
-    return await r.text()
   } catch {
     return undefined
   }
@@ -2764,8 +2049,7 @@ if (preset) {
     .then(async (text) => {
       const meta = await fetchMeta(metaPathOf(preset))
       const original = await fetchOriginal(originalPathOf(preset))
-      const traceText = await fetchTrace(preset)
-      await loadText(preset.split('/').pop() ?? preset, text, meta, original, traceText)
+      await loadText(preset.split('/').pop() ?? preset, text, meta, original)
     })
     .catch((err: unknown) => {
       el.file.textContent = `读不到 ${preset}：${String(err)}`
@@ -2787,10 +2071,6 @@ Object.assign(window, {
     view3d,
     code,
     applyView,
-    toggleWorkbench,
-    selectWorkbenchEvent,
-    focusGeometryRef,
-    resolveCurrentEvent,
     blockAtLayer,
     layerCacheOf,
     refreshLayerView,

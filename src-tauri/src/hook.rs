@@ -1627,16 +1627,6 @@ fn archive_success(
     // 强制校准模式是宿主偏好、内核 IR 里没有，归档这一层补进报告事实
     force_calibration_mode: bool,
 ) {
-    /* trace 是诊断小文件，不走延后：延后只把 26MB 输出交给界面进程。 */
-    if let Some(trace) = &done.trace_path {
-        if let Err(e) = crate::archive::archive_trace(paths, trace) {
-            warnings.push(messages::MessageRef::new(
-                keys::ARCHIVE_FACT_FAILED,
-                &[("detail", &e.to_string())],
-            ));
-        }
-    }
-
     // 延后模式下：输出的复制与 sha 都交给界面进程 —— 这条路上只写记录，不碰那 26MB。
     let deferred = done.print_time.is_none();
     let output_file = if deferred {
@@ -3640,10 +3630,7 @@ mod tests {
             .flatten()
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .filter(|n| {
-                n != "ref.gcode"
-                    && n != "A1_MINI-fast.toml"
-                    /* 过程 trace 是新的第四件套，不是中间残留 */
-                    && n != "ref_trace.jsonl"
+                n != "ref.gcode" && n != "A1_MINI-fast.toml"
             })
             .collect();
         assert!(leftovers.is_empty(), "中间文件残留：{leftovers:?}");
@@ -3834,7 +3821,6 @@ mod tests {
             original: dir.path().join("a_original.gcode"),
             output: dir.path().join("a_out.gcode"),
             meta: dir.path().join("a_meta.json"),
-            trace: dir.path().join("a_trace.jsonl"),
         };
         let err = HookError::stopped(
             Reason::new(keys::MISMATCH_STOPPED)
@@ -3900,7 +3886,6 @@ mod tests {
             original: dir.path().join("a_original.gcode"),
             output: dir.path().join("a_out.gcode"),
             meta: dir.path().join("a_meta.json"),
-            trace: dir.path().join("a_trace.jsonl"),
         };
 
         let mut ir = postprocess::ir::Ir::default();
