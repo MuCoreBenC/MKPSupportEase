@@ -1424,6 +1424,7 @@ export const zhTW: Record<StringKey, string> = {
   'presets.page.update.gone': '{name} 已不在本機，清單可能剛變過',
   'presets.page.update.running': '正在更新 {name}…',
   'presets.page.update.failed': '更新失敗：{detail}',
+  'presets.page.update.notAllowed': '{name} 現在不能更新，清單可能剛變過',
   'presets.page.update.nothingToDo': '{name} 這一版沒有需要更新的',
   'presets.page.import.takenDone': '已匯入 {name}，原檔案保留',
   'presets.page.import.failed': '匯入失敗：{detail}',

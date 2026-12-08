@@ -50,9 +50,9 @@ export function useUnsavedDraft(): UnsavedDraft {
     void api.getPresetDraftSummary().then(
       (s: import('../../api').PresetDraftSummary | null) => {
         if (!alive) return
-        /* `null` = 压根没有草稿；`dirty: false` = 打开过但一个字没改 —— 两种都不算未保存 */
+        /* 改没改只认后端那格 `state`：打开过但值一个没改的 `clean` 草稿不算未保存 */
         setState(
-          s !== null && s.dirty
+          s !== null && (s.state === 'changed' || s.state === 'unverifiable')
             ? { dirty: true, fileName: s.sourceFileName ?? null, path: s.path ?? null }
             : EMPTY,
         )

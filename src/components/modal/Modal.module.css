@@ -46,6 +46,11 @@
   background: var(--scrim);
   will-change: opacity;
 }
+/* owner 页切走时整棵框树还在，只是隐藏；回来时原样恢复（草稿 / 步骤不丢） */
+.scrim[data-modal-active='false'],
+.morphFrame[data-modal-active='false'] {
+  display: none;
+}
 /* 遮罩只归最上面那一扇；后处理收起起手就让位给下面的页面框 */
 .scrimBg[data-active='false'] {
   visibility: hidden;

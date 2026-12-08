@@ -2551,6 +2551,8 @@ export const mockApi: MkpApi = {
       /* 比不出来（演示里读不到这一份）时保守算脏 */
       dirty: !clean,
       changed: clean ? 0 : Math.max(1, changed),
+      /* 统一口径：值改了才算改过（与真机 `draft_edit_state` 同一档位） */
+      state: changed > 0 ? ('changed' as const) : ('clean' as const),
       updatedUnix: mockDraft.updatedUnix,
     }
   },

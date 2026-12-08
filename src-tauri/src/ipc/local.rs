@@ -554,6 +554,9 @@ pub struct PresetDraftSummaryDto {
     /// 草稿还是旧正文」也算成脏；`changed > 0` 才是"用户真的改了参数还没保存"。
     /// 来源读不出来时保守记 `1`（有草稿在，别瞒）。
     pub changed: usize,
+    /// **改没改的唯一口径**：`absent / clean / changed / unverifiable`。
+    /// 界面底栏与云端更新守卫都读它，不再各比一套字节 / 参数值。
+    pub state: runtime::state::DraftEditState,
     pub updated_unix: u64,
 }
 
@@ -1054,11 +1057,10 @@ pub async fn get_preset_draft_summary(
         };
         let catalog = runtime::load_released_catalog(&root)?;
         /*
-         * ★ 列表行上那枚「未保存」只看 `changed`（2026-11-04）：
-         * `dirty` 是"与来源字节不同"，文件被应用 / 同步改过、草稿还是旧正文时它也会真，
-         * 但用户一个字都没改。`changed` 是参数级差异（值不同才算），才是"改了没保存"。
+         * ★ 改没改只认参数值（统一状态机 `DraftEditState`）：文件被别处换过、草稿正文
+         * 陈旧时 `dirty` 也会真，但用户一个字没改 —— 那一档是 `Clean`，更新时跟随重写。
          */
-        let changed = draft_changes(&root, &user_root, &catalog, &draft).map_or(1, |m| m.len());
+        let (state, changed) = draft_edit_state(&root, &user_root, &catalog, &draft);
 
         let dirty = match draft.origin {
             runtime::state::ActiveOrigin::Preset => {
@@ -1091,6 +1093,7 @@ pub async fn get_preset_draft_summary(
             path: draft.path,
             dirty,
             changed,
+            state,
             updated_unix: draft.updated_unix,
         }))
     })
@@ -1241,6 +1244,26 @@ fn draft_changes(
         }
     };
     crate::presetdata::params::diff_param_values(&base, &draft.text, &catalog.registry.params)
+}
+
+/// 草稿的编辑状态 + 参数级改动处数（**唯一口径**）。
+///
+/// 列表摘要与云端更新守卫都走这里：值没改 ⇒ `Clean`（字节脏只是正文陈旧，跟随重写），
+/// 值真改了 ⇒ `Changed`（拦更新），读不出来源 ⇒ `Unverifiable` 并保守记 1 处。
+pub(crate) fn draft_edit_state(
+    root: &std::path::Path,
+    user_root: &std::path::Path,
+    catalog: &runtime::catalog::Catalog,
+    draft: &runtime::state::PresetDraft,
+) -> (runtime::state::DraftEditState, usize) {
+    match draft_changes(root, user_root, catalog, draft)
+        .ok()
+        .map(|m| m.len())
+    {
+        None => (runtime::state::DraftEditState::Unverifiable, 1),
+        Some(0) => (runtime::state::DraftEditState::Clean, 0),
+        Some(n) => (runtime::state::DraftEditState::Changed, n),
+    }
 }
 
 /// **把这一份存进用户根**，然后丢掉草稿。存到哪由**这份草稿改的是哪一份**决定：

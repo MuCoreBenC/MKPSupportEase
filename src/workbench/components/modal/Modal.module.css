@@ -51,6 +51,10 @@
   overflow: hidden;
   overscroll-behavior: contain;
 }
+/* owner 页切走时框树还在，只隐藏；回来时草稿和步骤原样恢复 */
+.hostLayer[data-modal-active='false'] {
+  display: none;
+}
 /* 同一页叠开多扇框时，只有最上面那扇画幕；下面的框留着但不压暗 */
 .scrim[data-scrim-owner='false'] {
   background: transparent;

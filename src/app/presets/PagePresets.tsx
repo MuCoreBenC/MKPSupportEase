@@ -190,7 +190,11 @@ import { usePresetUsage } from '../state/usePresetUsage'
 import { useAutoUseAfterDownload, useCopiesFollowCloud } from '../state/deliveryState'
 import { useActionGuard } from './useActionGuard'
 /* 「正文草稿被别处作废」那一嗓子（参数页保存时发）：编辑器还开着就按新内容重开 */
-import { lastTextDraftDroppedPath, useTextDraftDrop } from '../state/draftState'
+import {
+  draftMutated,
+  lastTextDraftDroppedPath,
+  useTextDraftDrop,
+} from '../state/draftState'
 import { FieldLayer } from '../../components/field'
 import { Switch } from '../../components/switch'
 import { ContextMenu, useContextMenu } from '../../components/menu'
@@ -1789,6 +1793,16 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
    *
    * ★ 定义写在两个调用方**前面**（`const` 有暂时性死区：写在后面调用方拿不到）。
    */
+  /**
+   * 更新失败要当场自愈：重读本地列表 + 草稿摘要再说话。拒绝理由可能是上一帧的
+   * 草稿状态（文件被别处换过、草稿正文陈旧），刷新完用户立刻能放弃再点，不必重启。
+   */
+  const reportUpdateFailure = (e: unknown) => {
+    draftMutated()
+    void data.refreshLocal().catch(() => {})
+    setNote({ text: msg('presets.page.update.failed', { detail: errorText(e) }), bad: true })
+  }
+
   const applyCloudUpdate = async (
     behind: LocalPresetFile,
     fileName: string,
@@ -1884,17 +1898,19 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
    */
   const runUpdateLocal = (row: PresetLocalRow) => {
     /*
-     * ★ **只有 `outdated` 才走这一条**（2026-10-28 三问题模型）。
-     *
-     * `elsewhere` 曾经也走这里（那时它表示"源不同但内容更新"）；现在它表示
-     * **另一条发布线**，按参数并进来会把两条线的值混成一份谁也说不清的中间态 ——
-     * 那正是这一轮要根治的误认。其余各档同理：
-     *
-     *   unchanged    ⇒ 这份没变，没有可并的东西
-     *   unverified   ⇒ 说不清基于哪一版，不许"顺手认成最新"
-     *   inconsistent ⇒ 目录自相矛盾，覆盖等于把错的东西写进用户文件
+     * 按钮显示条件是 `updateStatusOf().action === 'update'`：本地行上 `outdated` 与
+     * `unchanged` 都给更新（后者用于补齐注册表新键）。handler 原来只认 `outdated`，
+     * 于是同一行在「本地」点了没反应、到「云端」点才有用 —— 这里对齐同一判据。
+     * `elsewhere` / `unverified` / `inconsistent` 等档位不许并（会把两条发布线
+     * 或说不清的东西混成一份），但要给回话，不静默早退。
      */
-    if (row.basedOn !== 'outdated') return
+    if (row.basedOn !== 'outdated' && row.basedOn !== 'unchanged') {
+      setNote({
+        text: msg('presets.page.update.notAllowed', { name: row.fileName }),
+        bad: true,
+      })
+      return
+    }
     const local = data.local.find((f) => f.path === row.path)
     if (local === undefined) {
       setNote({ text: msg('presets.page.update.gone', { name: row.fileName }), bad: true })
@@ -1905,9 +1921,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     const cloudName = row.basedOnCloud ?? row.fileName
     setNote({ text: msg('presets.page.update.running', { name: row.fileName }), bad: false })
     void applyCloudUpdate(local, cloudName)
-      .catch((e: unknown) => {
-        setNote({ text: msg('presets.page.update.failed', { detail: errorText(e) }), bad: true })
-      })
+      .catch(reportUpdateFailure)
       .finally(() => leave('update', row.rowKey))
   }
 
@@ -1958,9 +1972,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
       }
       await applyCloudUpdate(behind, fileName)
     })()
-      .catch((e: unknown) => {
-        setNote({ text: msg('presets.page.update.failed', { detail: errorText(e) }), bad: true })
-      })
+      .catch(reportUpdateFailure)
       .finally(() => leave('update', row.rowKey))
   }
 

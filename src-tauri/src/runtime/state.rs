@@ -173,6 +173,39 @@ pub fn active_matches_disk(
 /// 草稿格式的代次
 pub const DRAFT_SCHEMA: u32 = 1;
 
+/// 「这份草稿改没改」的唯一口径 —— 界面底栏与更新守卫都读它。
+///
+/// 只认**参数值差异**：字节差异（文件被别处换过、草稿正文陈旧）不算改过，
+/// 更新时自动跟随重写。读不出来源时保守按改过处理（有草稿在，不瞒）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DraftEditState {
+    /// 没有草稿
+    Absent,
+    /// 有草稿，参数值一个没改
+    Clean,
+    /// 参数值真改了
+    Changed,
+    /// 来源读不出来，保守当作改过
+    Unverifiable,
+}
+
+impl DraftEditState {
+    /// 参数级改动处数 → 状态。读不出来（`None`）时不拿 0 充数。
+    pub fn from_changed(changed: Option<usize>) -> Self {
+        match changed {
+            None => Self::Unverifiable,
+            Some(0) => Self::Clean,
+            Some(_) => Self::Changed,
+        }
+    }
+
+    /// 这一档要不要拦住云端更新。
+    pub fn blocks_update(self) -> bool {
+        matches!(self, Self::Changed | Self::Unverifiable)
+    }
+}
+
 /// 迁移前的旧档（`run/draft-preset.json`）。首次写成功后由 [`super::app_state`] 退役
 pub(super) const DRAFT_FILE: &str = "run/draft-preset.json";
 
@@ -331,6 +364,16 @@ mod tests {
     use super::*;
     use crate::fsx::atomic::atomic_write;
     use crate::runtime::catalog::CatalogFile;
+
+    #[test]
+    fn draft_edit_state_only_counts_parameter_changes() {
+        assert_eq!(DraftEditState::from_changed(Some(0)), DraftEditState::Clean);
+        assert_eq!(DraftEditState::from_changed(Some(2)), DraftEditState::Changed);
+        assert_eq!(DraftEditState::from_changed(None), DraftEditState::Unverifiable);
+        assert!(!DraftEditState::Clean.blocks_update());
+        assert!(DraftEditState::Changed.blocks_update());
+        assert!(DraftEditState::Unverifiable.blocks_update());
+    }
 
     fn entry(name: &str, content: &[u8]) -> CatalogFile {
         CatalogFile {

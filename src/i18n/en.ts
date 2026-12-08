@@ -1399,6 +1399,7 @@ export const en: Record<StringKey, string> = {
   'presets.page.update.gone': '{name} is no longer here. The list may have changed.',
   'presets.page.update.running': 'Updating {name}…',
   'presets.page.update.failed': 'Update failed: {detail}',
+  'presets.page.update.notAllowed': '{name} cannot be updated right now. The list may have changed.',
   'presets.page.update.nothingToDo': 'Nothing to update for this version of {name}',
   'presets.page.import.takenDone': 'Imported {name}; the original is kept.',
   'presets.page.import.failed': 'Import failed: {detail}',

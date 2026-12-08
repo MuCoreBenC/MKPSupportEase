@@ -540,6 +540,38 @@ fn remaining_after(
         .count()
 }
 
+/// 草稿跟随提交的载荷：档位在写盘前判定完，这里只带"提交时写哪份草稿"。
+struct DraftFollow {
+    subject: runtime::state::DraftSubject,
+    source_sha256: String,
+}
+
+/// 写盘前的草稿判定：只有 `Clean` 才给跟随载荷；没草稿 / 改的是别份 ⇒ `None`。
+/// `Changed` / `Unverifiable` ⇒ 零写入、如实拒绝。
+fn draft_follow_for(
+    root: &std::path::Path,
+    user: &std::path::Path,
+    catalog: &runtime::catalog::Catalog,
+    path: &str,
+    draft: Option<&runtime::state::PresetDraft>,
+) -> Result<Option<DraftFollow>, AppError> {
+    let Some(d) = draft else { return Ok(None) };
+    if d.origin != runtime::state::ActiveOrigin::Local || d.path.as_deref() != Some(path) {
+        return Ok(None);
+    }
+    let (state, _) = super::local::draft_edit_state(root, user, catalog, d);
+    if state.blocks_update() {
+        return Err(AppError::invalid_argument(messages::text(
+            "ui.ipc.param_sync.113",
+            &[],
+        )));
+    }
+    Ok(Some(DraftFollow {
+        subject: d.subject(),
+        source_sha256: d.source_sha256.clone(),
+    }))
+}
+
 fn apply_at(
     root: &std::path::Path,
     user: &std::path::Path,
@@ -716,39 +748,12 @@ fn apply_at(
     };
 
     /*
-     * **参数草稿层要跟着这一趟走**（2026-10-20 实测出来的那条）。
-     *
-     * 打开过「修改参数」就会留一份草稿（正文 = 打开时盘上那份，哪怕一个字没改）。
-     * 这一趟重写了文件（注释 / 时间戳 / 来源记录，采用时还有值），草稿若原样不动，
-     * 它跟新文件就只差注释 —— 列表上亮一枚「未保存」的橙点，点进参数页却写着
-     * "没有未保存的改动"；更糟的是再点保存会把云端带进来的注释改回去。
-     *
-     * 所以分两档：
-     *   · 草稿**没改过**（仍是打开时那份正文）⇒ 换成新正文，橙点自然灭；
-     *   · 草稿**真改过** ⇒ 不许从它脚下换文件 —— 如实拒绝，先去参数页保存 / 放弃。
-     *     （悄悄换掉会把用户的字与云端新版揉成一份谁也说不清的中间态。）
+     * **草稿事务的判定半边**（写盘前，纯读）：改没改只认参数值
+     * （[`runtime::state::DraftEditState`]，与界面底栏同一口径）。
+     * 文件被别处换过、草稿正文陈旧但值没改 ⇒ `Clean`，写盘后跟随换成新正文；
+     * 值真改了 / 读不出来源 ⇒ 零写入、如实拒绝，先去参数页保存 / 放弃。
      */
-    let draft_before = runtime::app_state::draft(root)?;
-    let clean_draft = match &draft_before {
-        Some(d)
-            if d.origin == runtime::state::ActiveOrigin::Local
-                && d.path.as_deref() == Some(path) =>
-        {
-            d.text == runtime::provenance::strip_for_compare(&local_text)
-        }
-        _ => false,
-    };
-    if let Some(d) = &draft_before {
-        if d.origin == runtime::state::ActiveOrigin::Local
-            && d.path.as_deref() == Some(path)
-            && !clean_draft
-        {
-            return Err(AppError::invalid_argument(messages::text(
-                "ui.ipc.param_sync.113",
-                &[],
-            )));
-        }
-    }
+    let draft_follow = draft_follow_for(root, user, &catalog, path, runtime::app_state::draft(root)?.as_ref())?;
 
     /*
      * 算出来与原文一样就**不写盘**：一次空操作不该刷新 mtime
@@ -756,6 +761,21 @@ fn apply_at(
      */
     if next != local_text {
         runtime::local::write_text(user, path, &next)?;
+        /*
+         * 事务提交第二半：草稿跟随换成新正文。失败就把这一份文件退回写之前的正文 ——
+         * 不许留下"文件是新的、草稿还是旧的"这种半笔状态（界面又要靠重启才能自洽）。
+         */
+        if let Some(follow) = draft_follow {
+            if let Err(e) = runtime::app_state::set_draft(
+                root,
+                &follow.subject,
+                &follow.source_sha256,
+                &runtime::provenance::strip_for_compare(&next),
+            ) {
+                let _ = runtime::local::write_text(user, path, &local_text);
+                return Err(e);
+            }
+        }
         /*
          * ★ 原文镜像：只有"这次合并的结果与云端当前版逐字节一致"（逐项全部采用）
          *   才刷新。保留了任何自定义值的混合体**不是**默认 —— 恢复默认值仍回到
@@ -794,17 +814,6 @@ fn apply_at(
                 &stamp,
                 Some(&current_sha),
             );
-        }
-    }
-
-    if clean_draft {
-        if let Some(d) = draft_before {
-            runtime::app_state::set_draft(
-                root,
-                &d.subject(),
-                &d.source_sha256,
-                &runtime::provenance::strip_for_compare(&next),
-            )?;
         }
     }
 
@@ -1845,12 +1854,22 @@ mod tests {
         let subject = runtime::state::DraftSubject::local("本地 A1.toml", LOCAL);
         runtime::app_state::set_draft(&w.root, &subject, "旧水位", &clean).unwrap();
 
-        /* 「应用 0 项」：值一个不动，但骨架与来源记录换成云端当前版 */
-        apply_at(&w.root, &w.user, LOCAL, &[]).unwrap();
+        /* 真采用一项才写盘 —— 0 项且不推进来源时文件一个字节不动，谈不上"跟随" */
+        apply_at(
+            &w.root,
+            &w.user,
+            LOCAL,
+            &[ParamDecisionDto {
+                param_key: KEY.to_owned(),
+                kind: "adopt".to_owned(),
+            }],
+        )
+        .unwrap();
 
         let after = runtime::app_state::draft(&w.root)
             .unwrap()
             .expect("草稿该还在");
+        assert_ne!(after.text, clean, "草稿正文要跟着新文件走");
         assert_eq!(
             after.text,
             runtime::provenance::strip_for_compare(&w.local_text()),
@@ -1919,24 +1938,59 @@ mod tests {
         );
     }
 
-    /// **真改过的草稿不许被踩**：这一趟如实拒绝，文件一个字节不动 ——
+    /// **真改过值的草稿不许被踩**：这一趟如实拒绝，文件一个字节不动 ——
     /// 悄悄换掉就成了"用户的字 + 云端新版"揉出来的中间态。
     #[test]
-    fn a_dirty_draft_blocks_the_rewrite() {
+    fn a_changed_draft_blocks_the_rewrite() {
         let w = World::new();
         let before = w.local_text();
-        let mut dirty = runtime::provenance::strip_for_compare(&before);
-        dirty.push_str("\n# 用户自己敲的一行\n");
+        let clean = runtime::provenance::strip_for_compare(&before);
+        let changed =
+            param_alg::apply_param_edits(&clean, &defs(), &[FieldEdit::new(KEY, "-9")]).unwrap();
         let subject = runtime::state::DraftSubject::local("本地 A1.toml", LOCAL);
-        runtime::app_state::set_draft(&w.root, &subject, "旧水位", &dirty).unwrap();
+        runtime::app_state::set_draft(&w.root, &subject, "旧水位", &changed).unwrap();
 
         let err = apply_at(&w.root, &w.user, LOCAL, &[]).unwrap_err();
         assert_eq!(err.code, crate::error::ErrorCode::InvalidArgument);
         assert_eq!(w.local_text(), before, "文件不许被换掉");
         assert_eq!(
             runtime::app_state::draft(&w.root).unwrap().unwrap().text,
-            dirty,
+            changed,
             "草稿也不许被动"
+        );
+    }
+
+    /// **只差注释 / 字节的草稿不算改过** —— 这正是"弹窗说没有改动、却被拦住更新"的形状。
+    /// 这一档要跟随重写，不能拿字节差异当未保存。
+    #[test]
+    fn a_byte_stale_draft_follows_the_rewrite() {
+        let w = World::new();
+        let before_file = w.local_text();
+        let mut stale = runtime::provenance::strip_for_compare(&before_file);
+        stale.push_str("\n# 用户自己敲的一行注释\n");
+        let subject = runtime::state::DraftSubject::local("本地 A1.toml", LOCAL);
+        runtime::app_state::set_draft(&w.root, &subject, "旧水位", &stale).unwrap();
+
+        /* 真采用一项：这一趟会写盘，草稿才谈得上"跟随" */
+        apply_at(
+            &w.root,
+            &w.user,
+            LOCAL,
+            &[ParamDecisionDto {
+                param_key: KEY.to_owned(),
+                kind: "adopt".to_owned(),
+            }],
+        )
+        .unwrap();
+        assert_ne!(w.local_text(), before_file, "这一趟该真写盘");
+
+        let after = runtime::app_state::draft(&w.root)
+            .unwrap()
+            .expect("草稿该还在");
+        assert_eq!(
+            after.text,
+            runtime::provenance::strip_for_compare(&w.local_text()),
+            "值没改的草稿要跟随新正文，不再拦更新"
         );
     }
 }

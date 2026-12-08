@@ -1721,6 +1721,12 @@ export interface PresetTextCheck {
   changed: PresetTextChanged[]
 }
 
+/**
+ * 「草稿改没改」的唯一口径（后端 `runtime::state::DraftEditState` 原样出）。
+ * 只认参数值：字节陈旧不算改过，更新时跟随重写。
+ */
+export type DraftEditState = 'absent' | 'clean' | 'changed' | 'unverifiable'
+
 /*
  * 参数草稿的**摘要** —— 预设列表行上的「未保存」标记、浮动提示、"要不要重开"三处erground。
  * 只摘要不正文：`null` = 现在没有参数草稿（保存了 / 作废了 / 从没打开过）。
@@ -1740,6 +1746,8 @@ export interface PresetDraftSummary {
    * 也算脏，`changed > 0` 才是"用户真的改了参数还没保存"。
    */
   changed: number
+  /** **改没改的唯一口径**：界面底栏与云端更新守卫都读它 */
+  state: DraftEditState
   /** 最后改动时刻（UTC epoch 秒） */
   updatedUnix: number
 }

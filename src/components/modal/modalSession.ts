@@ -1,18 +1,24 @@
 /*
  * 模态框会话状态（2026-12-08）。
  *
- * 两个老问题都出在"每扇框各管各的"：
- *   · 页面框各画一层 scrim，后处理框（layer 92）收起时它的 scrim 还盖着页面框；
- *   · PageSlot / 工作台 pageSlot 常驻不卸载，切页后页面自己的框还挂在屏幕上。
+ * 页面框跟随自己的页签，而不是跟随屏幕事件：
+ *   · 切到其他页 → 隐藏，不画遮罩、不抢 Esc、不抢焦点；
+ *   · 切回来     → 原样恢复（React 树一直没卸，框里的草稿和步骤都还在）；
+ *   · 全局框（后处理 / 导入结果 / 工作台关窗确认）owner=null，一直在。
  *
- * 这里只做一件事：把"谁开着、归哪一页、谁有权画遮罩"收成一份状态。
- * 组件不直接读全局数组 —— React 用 `useSyncExternalStore` 订阅版本号，
- * 任一框开合 / 释放遮罩后，所有 `Modal` 同帧重算自己的 `ownsScrim`。
+ * 遮罩所有权也收在这里：同一时刻只有最上面那一扇**可见**框画幕。
+ * 后处理框收起时若底下有可见页面框，立刻把幕让出去。
  */
 import { createContext, useEffect, useRef, useSyncExternalStore } from 'react'
 
-/** null = 全局框（后处理、导入结果、工作台关窗确认），切页不动 */
-export const ModalOwnerContext = createContext<string | null>(null)
+export interface ModalOwnerState {
+  /** null = 全局框，切页不动 */
+  owner: string | null
+  /** owner 页签此刻是否在前台；页面框隐藏时仍留在 React 树里 */
+  active: boolean
+}
+
+export const ModalOwnerContext = createContext<ModalOwnerState>({ owner: null, active: true })
 
 /** 与层级表对应：数字越大，越有资格独自画遮罩 */
 export const MODAL_PRIORITY_PAGE = 0
@@ -21,6 +27,7 @@ export const MODAL_PRIORITY_POSTPROCESS = 92
 export interface ModalRecord {
   id: symbol
   owner: string | null
+  active: boolean
   close: () => void
   scrimActive: boolean
   priority: number
@@ -44,36 +51,30 @@ export function getModalSessionVersion(): number {
   return version
 }
 
-/** 切页时页面框该不该收：全局框（owner=null）永远留着 */
-export function shouldCloseOnTabLeave(owner: string | null, nextTab: string): boolean {
-  return owner !== null && owner !== nextTab
+/** 隐藏的页面框不算"在场"：不画幕、不接 Esc、不算下面的页面框 */
+export function isModalVisible(record: ModalRecord): boolean {
+  return record.active
 }
 
-/** 遮罩只归一份：同级取最后开的，高优先级永远压过页面框 */
+/** 遮罩只归一份：可见 + 有资格，同级取后开的，高优先级压过页面框 */
 export function topScrimRecord(list: readonly ModalRecord[] = records): ModalRecord | null {
   let top: ModalRecord | null = null
   for (const record of list) {
-    if (!record.scrimActive) continue
+    if (!isModalVisible(record) || !record.scrimActive) continue
     if (top === null || record.priority >= top.priority) top = record
   }
   return top
 }
 
-/** 外壳切页调用：只关 owner 已变的页面框，不动全局框 */
-export function closePageModals(nextTab: string): void {
-  for (const record of [...records]) {
-    if (shouldCloseOnTabLeave(record.owner, nextTab)) record.close()
-  }
-}
-
-/** 还有没有页面框开着；后处理单独收起时靠它决定是否保留自己的渐出 */
+/** 当前页有没有可见的页面框；后处理单独收起时靠它决定是否保留自己的渐出 */
 export function hasPageModalOpen(): boolean {
-  return records.some((record) => record.owner !== null)
+  return records.some((record) => record.owner !== null && isModalVisible(record))
 }
 
 export interface ModalSessionOptions {
   open: boolean
   owner: string | null
+  active: boolean
   close: () => void
   scrimActive?: boolean
   priority?: number
@@ -81,11 +82,12 @@ export interface ModalSessionOptions {
 
 /**
  * `Modal` 用它登记 / 注销，并拿到"这一刻我是否拥有遮罩"。
- * 收起起手把 `scrimActive` 传 false，遮罩立刻让给下面的页面框，不等 morph 播完。
+ * 切页时 `active` 变化只改可见性、不卸载，回到原页时状态原样恢复。
  */
 export function useModalSession({
   open,
   owner,
+  active,
   close,
   scrimActive = true,
   priority = MODAL_PRIORITY_PAGE,
@@ -104,6 +106,7 @@ export function useModalSession({
     const record: ModalRecord = {
       id,
       owner,
+      active,
       close: () => closeRef.current(),
       scrimActive,
       priority,
@@ -114,7 +117,7 @@ export function useModalSession({
       records = records.filter((item) => item.id !== id)
       emit()
     }
-  }, [id, open, owner, scrimActive, priority])
+  }, [id, open, owner, active, scrimActive, priority])
 
-  return open && scrimActive && topScrimRecord()?.id === id
+  return open && active && scrimActive && topScrimRecord()?.id === id
 }

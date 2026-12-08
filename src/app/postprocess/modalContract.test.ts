@@ -123,24 +123,34 @@ describe('后处理框样式契约', () => {
     expect(MORPH_TS).not.toContain('frame.style.zIndex')
   })
 
-  it('模态框按页签归属，切页只收页面框；遮罩只归顶层', () => {
+  it('模态框按页签隐藏而非关闭；遮罩只归顶层可见框', () => {
     expect(MODAL_TSX).toContain('useModalSession')
-    expect(MODAL_TSX).toContain('data-scrim-owner')
-    expect(MODAL_CSS).toContain(".scrimBg[data-active='false']")
+    expect(MODAL_TSX).toContain('data-modal-active')
+    expect(MODAL_CSS).toContain(".scrim[data-modal-active='false']")
 
     expect(PP_TSX).toContain('if (hasPageModalOpen()) setScrimActive(false)')
     expect(PP_TSX).toContain('modalPriority={MODAL_PRIORITY_POSTPROCESS}')
+    /* scrim 按实例取；morph 节点在 body portal，必须从 frame 里取 */
+    expect(PP_TSX).toContain('data-testid="postprocess-layer"')
+    expect(PP_TSX).toContain('layerRef.current?.querySelector<HTMLElement>')
+    expect(PP_TSX).toContain(
+      'frame?.querySelector<HTMLElement>(\'[data-testid="postprocess-dialog"]\')',
+    )
+    expect(MODAL_TSX).toContain("scrimTestId = 'modal-scrim-bg'")
+    expect(PP_TSX).toContain('scrimTestId="postprocess-scrim-bg"')
 
-    expect(APP_TSX).toContain('closePageModals(next)')
+    expect(APP_TSX).not.toContain('closePageModals')
     expect(APP_TSX).toContain('ModalOwnerContext.Provider')
+    expect(APP_TSX).toContain('value={{ owner, active: !hidden }}')
     for (const owner of ['machine', 'preset', 'calib', 'bbs', 'report', 'settings']) {
       expect(APP_TSX).toContain(`owner="${owner}"`)
     }
 
     expect(WB_MODAL_TSX).toContain('useModalSession')
-    expect(WB_MODAL_CSS).toContain(".scrim[data-scrim-owner='false']")
-    expect(WB_APP_TSX).toContain('closePageModals(next)')
-    expect(WB_APP_TSX).toContain('ModalOwnerContext.Provider')
+    expect(WB_MODAL_TSX).toContain('data-modal-active')
+    expect(WB_MODAL_CSS).toContain(".hostLayer[data-modal-active='false']")
+    expect(WB_APP_TSX).not.toContain('closePageModals')
+    expect(WB_APP_TSX).toContain('value={{ owner: id, active }}')
   })
 
   it('morph 外壳不吞空白点击，只有框自己恢复命中', () => {

@@ -2480,9 +2480,8 @@ export function useParams(opts: UseParamsOptions = {}): Params {
           broadcastDraftSoon()
           /*
            * **重开要不要直接进编辑模式**：`beginPresetEdit` 的 DTO 只有 `reused`，
-           * "脏不脏"在**摘要**那条路（`get_preset_draft_summary` 的 `dirty`）——
-           * 与兄弟链 `PagePresets` 的 `unsaved = draft.reused && draft.dirty` 同一口径
-           * （作者 2026-10-16：「下次打开这个模态框，它里面还是显示编辑模式……」）。
+           * "改没改"在摘要那条路读统一状态 `state` —— 与参数页底栏、列表橙点、
+           * 云端更新守卫同一口径。只打开过、值一个没改的 `clean` 草稿不进编辑模式。
            */
           void api.getPresetDraftSummary().then(
             (s) => {
@@ -2490,7 +2489,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
               setDraftOnDisk(
                 d.reused === true &&
                   s !== null &&
-                  s.dirty &&
+                  (s.state === 'changed' || s.state === 'unverifiable') &&
                   s.origin === d.origin &&
                   (d.origin === 'local'
                     ? s.path === d.path

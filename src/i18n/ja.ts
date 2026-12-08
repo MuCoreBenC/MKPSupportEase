@@ -1398,6 +1398,7 @@ export const ja: Record<StringKey, string> = {
   'presets.page.update.gone': '{name} はこの端末にありません。一覧が更新された可能性があります',
   'presets.page.update.running': '{name} を更新中…',
   'presets.page.update.failed': '更新に失敗しました：{detail}',
+  'presets.page.update.notAllowed': '{name} は現在更新できません。一覧が更新された可能性があります',
   'presets.page.update.nothingToDo': '{name} のこの版に更新はありません',
   'presets.page.import.takenDone': '{name} をインポートしました。元のファイルは残ります',
   'presets.page.import.failed': 'インポートできませんでした：{detail}',

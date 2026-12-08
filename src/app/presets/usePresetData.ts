@@ -70,6 +70,7 @@ import type {
   CopyToSlicerOutcome,
   ArchivedFile,
   CommittedDraft,
+  DraftEditState,
   DownloadOutcome,
   DownloadReceipt,
   DownloadTick,
@@ -212,6 +213,11 @@ export interface PresetData {
    * 来源是 `api.getPresetDraftSummary()`；参数页那边一动值就广播（`draftState`）。
    */
   draftPath: string | null
+  /**
+   * **草稿改没改的统一状态**（后端 `DraftEditState`）—— 更新守卫读它，
+   * 与参数页底栏同一口径；只有 `changed` / `unverifiable` 才拦更新。
+   */
+  draftState: DraftEditState
   /**
    * **备注覆盖账**（`api.getPresetRemarks()`，键 = 文件身份）：用户改过的副标题。
    * **只有本地表读它**（云端表只读工作台那句 —— 本地改动不许影响云端显示）：
@@ -670,6 +676,7 @@ export function usePresetData(importRevision = 0): PresetData {
    * 不做这件事的话，用户在参数页改完切回来，标记还停在旧样子上。
    */
   const [draftPath, setDraftPath] = useState<string | null>(null)
+  const [draftState, setDraftState] = useState<DraftEditState>('absent')
   /*
    * **身份账本**（a04）：哪几份本地文件跟云端有关系（只有"从云端下载"建条目）。
    * 云端行那三态（未获取 / 本地已有 / 有新版）与「更新」找要更新的是哪一份，
@@ -917,8 +924,11 @@ export function usePresetData(importRevision = 0): PresetData {
       setLocalIndex(index)
       setRemarks(marks)
       setDraftPath(
-        draft !== null && draft.dirty && draft.changed > 0 ? (draft.path ?? null) : null,
+        draft !== null && (draft.state === 'changed' || draft.state === 'unverifiable')
+          ? (draft.path ?? null)
+          : null,
       )
+      setDraftState(draft?.state ?? 'absent')
 
       if (!alive) return
       await applyTree(treeRead)
@@ -1087,12 +1097,16 @@ export function usePresetData(importRevision = 0): PresetData {
     if (!ready) return
     void api
       .getPresetDraftSummary()
-      /* `dirty` 这一道**必须**在（2026-10-19）：`begin_preset_edit` 一打开就写出草稿文件，
-         "只打开过、一个字没改"也会有一份摘要 —— 不看不脏，那枚橙点会当场误亮。
-         契约与头注的口径都是"**真改过才算**"（`PresetDraftSummary.dirty`）。 */
-      .then((d) =>
-        setDraftPath(d !== null && d.dirty && d.changed > 0 ? (d.path ?? null) : null),
-      )
+      /* 改没改只认后端那格 `state`：`begin_preset_edit` 一打开就写出草稿文件，
+         "只打开过、一个字没改"是 `clean` —— 那枚橙点不会误亮。 */
+      .then((d) => {
+        setDraftPath(
+          d !== null && (d.state === 'changed' || d.state === 'unverifiable')
+            ? (d.path ?? null)
+            : null,
+        )
+        setDraftState(d?.state ?? 'absent')
+      })
       .catch(() => {
         /* 读不到就保持上一眼看到的 —— 一个标记不值得把列表带崩 */
       })
@@ -1556,6 +1570,7 @@ export function usePresetData(importRevision = 0): PresetData {
     local: localPresets,
     localIndex,
     draftPath,
+    draftState,
     active,
     slicerCopied,
     refreshLocal,

@@ -149,6 +149,8 @@ export interface ModalProps {
   bodyClass?: string
   /** 给外层拿框的 DOM 用（收起过场要量它） */
   boxTestId?: string
+  /** 遮罩背景 testid；默认通用名，后处理单独用自己的名字避免被全局查询抓错 */
+  scrimTestId?: string
   /** 这一扇当前是否拥有遮罩；后处理收起起手会关掉，让下面的页面框立刻拿到幕 */
   scrimActive?: boolean
   /** 遮罩归属优先级；后处理层高于普通页面框 */
@@ -178,6 +180,7 @@ export default function Modal({
   morphFrom = null,
   morphCap,
   boxTestId,
+  scrimTestId = 'modal-scrim-bg',
   onClose,
   children,
 }: ModalProps) {
@@ -252,7 +255,7 @@ export default function Modal({
 
   const closeRef = useRef(onClose)
   closeRef.current = onClose
-  const owner = useContext(ModalOwnerContext)
+  const { owner, active: ownerActive } = useContext(ModalOwnerContext)
 
   /*
    * 关闭统一走这里：有 morph 时先播收起过场，播完（或动画不可用）才真的 onClose。
@@ -272,6 +275,7 @@ export default function Modal({
   const ownsScrim = useModalSession({
     open,
     owner,
+    active: ownerActive,
     close: () => requestCloseRef.current(),
     scrimActive,
     priority: modalPriority,
@@ -380,15 +384,17 @@ export default function Modal({
       if (back !== null && document.body.contains(back)) back.focus()
       return
     }
+    /* 切走的页面框仍开着，但只是藏起来 —— 不许抢走当前页的焦点 */
+    if (!ownerActive) return
     const active = document.activeElement
     returnTo.current = active instanceof HTMLElement ? active : null
     /* 焦点进框里 —— 打开了却还停在外面，Esc 之外的键都打到背后去了 */
     boxRef.current?.focus()
-  }, [open])
+  }, [open, ownerActive])
 
   useEffect(() => {
-    /* 开着就入栈 —— 就算这一层不吃 Esc（`closeOnEsc=false`），它也该**挡住**下面那层 */
-    if (!open) return
+    /* 开着且 owner 页在前台才入栈；藏起来的框不该挡当前页的 Esc */
+    if (!open || !ownerActive) return
     const id = layerId.current
     openLayers.push(id)
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -404,7 +410,7 @@ export default function Modal({
       const at = openLayers.indexOf(id)
       if (at >= 0) openLayers.splice(at, 1)
     }
-  }, [open, closeOnEsc])
+  }, [open, ownerActive, closeOnEsc])
 
   if (!open) return null
 
@@ -512,6 +518,7 @@ export default function Modal({
           ref={morphFrameRef}
           className={s.morphFrame}
           data-testid="postprocess-morph-frame"
+          data-modal-active={ownerActive ? 'true' : 'false'}
         >
           {/* 唯一的卡片底色层：和 box 分开，收起末段能单独化掉 */}
           <div ref={cardBgRef} className={s.morphCardBg} data-testid="postprocess-morph-bg" aria-hidden="true" />
@@ -534,6 +541,7 @@ export default function Modal({
       className={s.scrim}
       data-size={size}
       role="presentation"
+      data-modal-active={ownerActive ? 'true' : 'false'}
       data-scrim-owner={ownsScrim ? 'true' : 'false'}
       onMouseDown={(e) => {
         /* 只认落在遮罩自己身上的那一下 —— 从框里开始拖到外面松手不算 */
@@ -545,7 +553,7 @@ export default function Modal({
       <div
         ref={scrimBgRef}
         className={s.scrimBg}
-        data-testid="postprocess-scrim-bg"
+        data-testid={scrimTestId}
         data-active={ownsScrim ? 'true' : 'false'}
         data-owner={owner ?? 'global'}
         aria-hidden="true"

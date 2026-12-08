@@ -70,7 +70,7 @@ import type { SettingsTarget, SettingsTargetId } from './settings/targets'
 import PostProcessModal from './postprocess/PostProcessModal'
 import type { PostProcessCollapse } from './postprocess/PostProcessModal'
 import { asksForAnswer, canCollapsePostProcess } from './postprocess/facts'
-import { closePageModals, ModalOwnerContext } from '../components/modal/modalSession'
+import { ModalOwnerContext } from '../components/modal/modalSession'
 import { usePostProcessRun } from './postprocess/usePostProcessRun'
 import { usePinPref } from './state/appState'
 import { usePostprocPrefs } from './state/usePostprocPrefs'
@@ -264,7 +264,7 @@ function PageSlot({
   children: ReactNode
 }) {
   return (
-    <ModalOwnerContext.Provider value={owner}>
+    <ModalOwnerContext.Provider value={{ owner, active: !hidden }}>
       <div className={s.pageSlot} data-hidden={hidden || undefined} data-page={page}>
         {/* 懒加载页第一次挂载时会 suspend —— 这一层兜住那一瞬（见 `PageLoading`） */}
         <Suspense fallback={<PageLoading layout={layout} />}>{children}</Suspense>
@@ -287,8 +287,7 @@ export default function App() {
    */
   const switchTab = useCallback((next: string) => {
     closeAllZoomPreviews()
-    /* 页面常驻挂载，Modal 必须按 owner 主动收；全局框（后处理 / 导入）不动 */
-    closePageModals(next)
+    /* 页面框按 owner 隐藏 / 回归，不在这里 close；全局框自然不受影响 */
     setTab(next)
   }, [])
 

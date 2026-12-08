@@ -1104,6 +1104,8 @@ export default function PostProcessModal({
   const tr = useT()
   const { run, dismiss } = view
   const collapsingRef = useRef(false)
+  /* 当前这一实例的层：scrim 在这里面；morph 外壳在 body portal 里 */
+  const layerRef = useRef<HTMLDivElement>(null)
   /* 收起起手就交出遮罩，让底下还开着的页面框立刻拿回自己的幕 */
   const [scrimActive, setScrimActive] = useState(true)
   useEffect(() => {
@@ -1134,8 +1136,13 @@ export default function PostProcessModal({
     /* 采集起点落在用户动作这一刻，不是等 runMorph 起手 */
     captureMark('collapse.click')
     const chip = getChipRect()
+    /*
+     * frame/box/cap 在 body portal 的 morph 外壳里；scrim 留在当前实例的 layer 里。
+     * 两边不能混着找：frame 不在 layer 内，scrim 又不能全局 querySelector
+     * （隐藏的页面框也会留下同名 testid，先前就是抓错幕导致收起没动画）。
+     */
     const frame = document.querySelector<HTMLElement>('[data-testid="postprocess-morph-frame"]')
-    const box = document.querySelector<HTMLElement>('[data-testid="postprocess-dialog"]')
+    const box = frame?.querySelector<HTMLElement>('[data-testid="postprocess-dialog"]') ?? null
     if (chip === null || frame === null || box === null) {
       collapsingRef.current = false
       forgetChip()
@@ -1147,9 +1154,10 @@ export default function PostProcessModal({
     runMorph({
       frame,
       box,
-      cardBg: document.querySelector<HTMLElement>('[data-testid="postprocess-morph-bg"]'),
-      scrimBg: document.querySelector<HTMLElement>('[data-testid="postprocess-scrim-bg"]'),
-      cap: document.querySelector<HTMLElement>('[data-testid="postprocess-morph-cap"]'),
+      cardBg: frame.querySelector<HTMLElement>('[data-testid="postprocess-morph-bg"]'),
+      /* 只在这里按实例取，避免抓到隐藏页面框的同名节点 */
+      scrimBg: layerRef.current?.querySelector<HTMLElement>('[data-testid="postprocess-scrim-bg"]') ?? null,
+      cap: frame.querySelector<HTMLElement>('[data-testid="postprocess-morph-cap"]'),
       from: { x: from.left, y: from.top, w: from.width, h: from.height },
       to: chip,
       dir: 'close',
@@ -2077,6 +2085,7 @@ export default function PostProcessModal({
       bodyClass={s.scrollBody}
       boxClass={s.fixedBox}
       boxTestId="postprocess-dialog"
+      scrimTestId="postprocess-scrim-bg"
       scrimActive={scrimActive}
       modalPriority={MODAL_PRIORITY_POSTPROCESS}
       /* 跑着 / 结果都能点空白收成胶囊；问句 / 需要选择的不收 */
@@ -2351,5 +2360,9 @@ export default function PostProcessModal({
    * 放大层（91）；模态框里点开的放大层（95）压过它，但同样盖不到标题栏。
    * 窗口四边那圈命中条（93）在它之上，跑着的时候窗口大小照旧改得动。
    */
-  return <div className={s.layer}>{screen}</div>
+  return (
+    <div ref={layerRef} className={s.layer} data-testid="postprocess-layer">
+      {screen}
+    </div>
+  )
 }

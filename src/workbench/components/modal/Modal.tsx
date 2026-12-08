@@ -114,10 +114,11 @@ export default function Modal({
 
   const closeRef = useRef(onClose)
   closeRef.current = onClose
-  const owner = useContext(ModalOwnerContext)
+  const { owner, active: ownerActive } = useContext(ModalOwnerContext)
   const ownsScrim = useModalSession({
     open,
     owner,
+    active: ownerActive,
     close: () => closeRef.current(),
   })
 
@@ -132,7 +133,7 @@ export default function Modal({
 
   /* 快捷键闸 + 栈序号：开一票、关一票 —— 外壳的 Cmd+Z / Cmd+S 在 blocking() 时装没听见 */
   useEffect(() => {
-    if (!open) return
+    if (!open || !ownerActive) return
     modalShortcutGate.enter(shellShortcuts)
     const token = modalStack.push()
     stackToken.current = token
@@ -141,7 +142,7 @@ export default function Modal({
       modalStack.pop(token)
       stackToken.current = null
     }
-  }, [open, shellShortcuts])
+  }, [open, ownerActive, shellShortcuts])
 
   useEffect(() => {
     if (!open) {
@@ -151,14 +152,15 @@ export default function Modal({
       if (back !== null && document.body.contains(back)) back.focus()
       return
     }
+    if (!ownerActive) return
     const active = document.activeElement
     returnTo.current = active instanceof HTMLElement ? active : null
     /* 焦点进框里 —— 打开了却还停在外面，Esc 之外的键都打到背后去了 */
     boxRef.current?.focus()
-  }, [open])
+  }, [open, ownerActive])
 
   useEffect(() => {
-    if (!open) return
+    if (!open || !ownerActive) return
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key !== 'Escape') return
       /* 嵌套框只关最上面那层 —— 底下的框连着人家正在改的东西 */
@@ -168,7 +170,7 @@ export default function Modal({
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [open])
+  }, [open, ownerActive])
 
   if (!open) return null
 
@@ -261,7 +263,7 @@ export default function Modal({
    * 抽屉在它下面（20），其余浮层（90 那层里的兄弟）不受影响 —— 这一层只装模态框。
    */
   const mounted = (
-    <div className={s.hostLayer}>
+    <div className={s.hostLayer} data-modal-active={ownerActive ? 'true' : 'false'}>
       {scrim}
     </div>
   )

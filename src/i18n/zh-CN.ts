@@ -1456,6 +1456,7 @@ export const zhCN = {
   'presets.page.update.gone': '{name} 已不在本机，列表可能刚变过',
   'presets.page.update.running': '正在更新 {name}…',
   'presets.page.update.failed': '更新失败：{detail}',
+  'presets.page.update.notAllowed': '{name} 现在不能更新，列表可能刚变过',
   'presets.page.update.nothingToDo': '{name} 这一版没有需要更新的',
   'presets.page.import.takenDone': '已导入 {name}，原文件保留',
   'presets.page.import.failed': '导入失败：{detail}',
