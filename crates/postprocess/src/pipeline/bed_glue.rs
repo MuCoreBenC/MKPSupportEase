@@ -723,7 +723,11 @@ fn prime_tower_glue_path(ir: &Ir) -> Vec<String> {
         let fact = classify_path(
             &stripped,
             PathOrigin::BedGlue,
-            if before_descent { PathHint::Travel } else { PathHint::Stroke },
+            if before_descent {
+                PathHint::Travel
+            } else {
+                PathHint::Stroke
+            },
         );
         if let Ok(p) = process_gcode_offset(
             &stripped,
@@ -812,7 +816,11 @@ fn all_models_glue_path(ir: &Ir, content: &[String]) -> Vec<String> {
             let fact = classify_path(
                 &stripped,
                 PathOrigin::BedGlue,
-                if has_e_param(line) { PathHint::Stroke } else { PathHint::Travel },
+                if has_e_param(line) {
+                    PathHint::Stroke
+                } else {
+                    PathHint::Travel
+                },
             );
             if let Ok(p) = process_gcode_offset(
                 &stripped,

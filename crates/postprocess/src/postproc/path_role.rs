@@ -117,9 +117,7 @@ impl PathFact {
 pub fn classify_path(line: &str, origin: PathOrigin, hint: PathHint) -> PathFact {
     let role = match (origin, hint) {
         (PathOrigin::MachineBlock, _) | (_, PathHint::Machine) => LineRole::MachineMove,
-        (PathOrigin::Source, PathHint::Stroke)
-            if crate::gcode::has_e_param(line) =>
-        {
+        (PathOrigin::Source, PathHint::Stroke) if crate::gcode::has_e_param(line) => {
             LineRole::ModelStroke
         }
         (PathOrigin::Source, _) => LineRole::ModelTravel,
@@ -165,9 +163,8 @@ mod tests {
                 LineRole::GlueStroke,
                 "{origin:?} 的无 E 落笔必须是笔画"
             );
-            assert_eq!(
+            assert!(
                 classify_path("G1 X10 Y10", origin, PathHint::Travel).role != LineRole::GlueStroke,
-                true,
                 "{origin:?} 的空走不能当笔画"
             );
         }
@@ -192,7 +189,12 @@ mod tests {
 
     #[test]
     fn boundary_and_subject_come_from_the_same_fact() {
-        for mode in [OffsetMode::Normal, OffsetMode::Calibration, OffsetMode::Tower, OffsetMode::Ironing] {
+        for mode in [
+            OffsetMode::Normal,
+            OffsetMode::Calibration,
+            OffsetMode::Tower,
+            OffsetMode::Ironing,
+        ] {
             for role in [
                 LineRole::ModelStroke,
                 LineRole::ModelTravel,

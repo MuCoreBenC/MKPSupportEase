@@ -332,16 +332,33 @@ fn tower_extrude_ratio_scales_only_the_e_values() {
     common::install_tables();
     use postprocess::gcode::OffsetMode;
     use postprocess::postproc::offset::process_gcode_offset;
+    use postprocess::postproc::path_role::PathFact;
 
     let mut ir = preset::load_ir(&live_preset(), None).expect("预设 → IR");
     let line = "G1 X10 Y10 E2";
 
     ir.tower.extrude_ratio = 1.0;
-    let full =
-        process_gcode_offset(line, 0.0, 0.0, 0.0, OffsetMode::Tower, &ir).expect("偏移必须成功");
+    let full = process_gcode_offset(
+        line,
+        PathFact::tower_move(),
+        0.0,
+        0.0,
+        0.0,
+        OffsetMode::Tower,
+        &ir,
+    )
+    .expect("偏移必须成功");
     ir.tower.extrude_ratio = 0.5;
-    let half =
-        process_gcode_offset(line, 0.0, 0.0, 0.0, OffsetMode::Tower, &ir).expect("偏移必须成功");
+    let half = process_gcode_offset(
+        line,
+        PathFact::tower_move(),
+        0.0,
+        0.0,
+        0.0,
+        OffsetMode::Tower,
+        &ir,
+    )
+    .expect("偏移必须成功");
 
     let e_of = |s: &str| -> f64 {
         s.split_whitespace()

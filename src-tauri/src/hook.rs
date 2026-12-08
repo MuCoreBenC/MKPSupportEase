@@ -454,7 +454,10 @@ impl From<PostprocError> for HookError {
                     _ => None,
                 };
                 let boundary_point = match &other {
-                    PostprocError::Boundary { point: Some((x, y)), .. } => Some([*x, *y]),
+                    PostprocError::Boundary {
+                        point: Some((x, y)),
+                        ..
+                    } => Some([*x, *y]),
                     _ => None,
                 };
                 let key = other.code();
@@ -546,7 +549,7 @@ fn boundary_record(
         err.boundary_point.map(|[x, y]| (x, y)),
     );
     /* 塔的位置也是内核事实：按碰撞口径的保守框算（tower_height=0）。
-       即使这一趟没用塔，预设里的落笔位也要画出来 —— 报告页那一栏本来就这么显示。 */
+    即使这一趟没用塔，预设里的落笔位也要画出来 —— 报告页那一栏本来就这么显示。 */
     let local = postprocess::postproc::tower::calculate_tower_bbox(
         &ir.wiping.outer_structure,
         ir.sheath.base_expand,
@@ -3755,7 +3758,8 @@ mod tests {
         assert_eq!(rec.pieces.len(), 2, "两块模型各自一条");
         assert_eq!(rec.pen, None, "没有涂胶路径就不画笔尖那一层");
         assert!(
-            rec.tower_bbox.is_some_and(|b| b.x_min == 160.0 && b.y_min == 20.0),
+            rec.tower_bbox
+                .is_some_and(|b| b.x_min == 160.0 && b.y_min == 20.0),
             "有塔就把塔的位置带出来"
         );
 

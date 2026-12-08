@@ -1454,12 +1454,12 @@ pub fn model_pieces_beyond(
                     }
                 }
             }
-            if let Some((nx, ny)) = offender_nozzle {
-                if bbox.contains(nx, ny, 0.5) {
-                    let s = shift_of_point(nx, ny);
-                    if s != [0.0, 0.0] && !out_shifts.contains(&s) {
-                        out_shifts.push(s);
-                    }
+            if let Some((nx, ny)) = offender_nozzle
+                && bbox.contains(nx, ny, 0.5)
+            {
+                let s = shift_of_point(nx, ny);
+                if s != [0.0, 0.0] && !out_shifts.contains(&s) {
+                    out_shifts.push(s);
                 }
             }
             let further = |a: f64, b: f64| if a.abs() >= b.abs() { a } else { b };
@@ -1472,9 +1472,7 @@ pub fn model_pieces_beyond(
             } else {
                 [0.0, 0.0]
             };
-            let has_glue = glue_points
-                .iter()
-                .any(|[x, y]| bbox.contains(*x, *y, 0.5))
+            let has_glue = glue_points.iter().any(|[x, y]| bbox.contains(*x, *y, 0.5))
                 || offender_nozzle.is_some_and(|(x, y)| bbox.contains(x, y, 0.5));
             BoundaryPiece {
                 polygon: poly.clone(),
@@ -2737,7 +2735,13 @@ mod tests {
             y_max: 180.0,
         };
         /* offender 是笔尖坐标；第二块喷嘴 (150,196) + pen (0,2) */
-        let pieces = model_pieces_beyond(&content, &ir, &limit, Some((0.0, 2.0)), Some((150.0, 198.0)));
+        let pieces = model_pieces_beyond(
+            &content,
+            &ir,
+            &limit,
+            Some((0.0, 2.0)),
+            Some((150.0, 198.0)),
+        );
         assert_eq!(pieces.len(), 2);
         let shifted: Vec<_> = pieces.iter().filter(|p| p.shift != [0.0, 0.0]).collect();
         assert_eq!(shifted.len(), 1, "只有越界那一块给位移");

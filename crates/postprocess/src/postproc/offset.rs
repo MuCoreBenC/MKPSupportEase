@@ -3,14 +3,14 @@
 //! 纯字节操作来自 mkp-gcode（format_xyze_string / parse_xyze / replace_axis_value /
 //! format_float）；本函数承载依赖 ir 的领域语义：挤出比例、边界与涂胶范围校验。
 
-use crate::diag::{BoundaryLimit, PostprocError};
 use crate::diag::messages;
-use crate::postproc::path_role::PathFact;
+use crate::diag::{BoundaryLimit, PostprocError};
 use crate::gcode::{
     OffsetMode, XyzeValues, format_float, format_xyze_string, parse_xyze, replace_axis_value,
 };
 use crate::ir::Ir;
 use crate::postproc::geom::{MoveDirection, ceil_to_01};
+use crate::postproc::path_role::PathFact;
 
 /// 速度发射点的 mm/s→mm/min 换算常量。
 ///
@@ -167,7 +167,7 @@ pub fn process_gcode_offset(
     }
 
     /* 判不判边界只看角色事实：涂胶块里回位空走不判，真正落笔（含无 E 的
-       校准 / 热床 / 塔上笔尖动作）照判。E 不作为判据，调用前常被剥掉。 */
+    校准 / 热床 / 塔上笔尖动作）照判。E 不作为判据，调用前常被剥掉。 */
     if fact.checks_boundary(mode) {
         let mut boundary_err: Option<BoundaryError> = None;
 
@@ -581,8 +581,13 @@ mod early_boundary_tests {
     fn early_check_reports_the_same_boundary_before_pass1() {
         let ir_data = ir_with_pen_y_offset(2.0);
         let content = lines("G1 X10 Y181.5 F3000\nG1 X20 Y181.5 F3000\n");
-        let err = check_xy_bounds_early(&content, &ir_data, EARLY_BOUNDARY_MARGIN_MM, PathFact::model_stroke())
-            .expect_err("181.5 越过 180（超出 1.0mm 余量）");
+        let err = check_xy_bounds_early(
+            &content,
+            &ir_data,
+            EARLY_BOUNDARY_MARGIN_MM,
+            PathFact::model_stroke(),
+        )
+        .expect_err("181.5 越过 180（超出 1.0mm 余量）");
         match err {
             PostprocError::Boundary { code, sides, .. } => {
                 assert_eq!(code, "E_GCODE_BOUNDARY_001");
@@ -600,7 +605,13 @@ mod early_boundary_tests {
         let ir_data = ir_with_pen_y_offset(2.0);
         let content = lines("G1 X10 Y179.6 F3000\n");
         assert!(
-            check_xy_bounds_early(&content, &ir_data, EARLY_BOUNDARY_MARGIN_MM, PathFact::model_stroke()).is_ok(),
+            check_xy_bounds_early(
+                &content,
+                &ir_data,
+                EARLY_BOUNDARY_MARGIN_MM,
+                PathFact::model_stroke()
+            )
+            .is_ok(),
             "余量内的越界不该由粗检拦下"
         );
     }
@@ -613,17 +624,12 @@ mod early_boundary_tests {
         let ir_data = ir_with_pen_y_offset(23.0);
         let line = "G1 X74.097 Y166.973";
         let mode = crate::gcode::OffsetMode::Normal;
-        let run = |fact| {
-            process_gcode_offset(line, fact, -0.9, 23.0, 0.0, mode, &ir_data)
-        };
+        let run = |fact| process_gcode_offset(line, fact, -0.9, 23.0, 0.0, mode, &ir_data);
         assert!(
             run(PathFact::glue_travel(PathOrigin::Pass1Glue)).is_ok(),
             "现场那句回位空走加笔推算 190 不该拦"
         );
-        assert!(
-            run(PathFact::model_travel()).is_ok(),
-            "原文模型空走不判"
-        );
+        assert!(run(PathFact::model_travel()).is_ok(), "原文模型空走不判");
         assert!(run(PathFact::tower_move()).is_ok(), "塔块动作不判");
         let err = run(PathFact::glue_stroke(PathOrigin::Pass1Glue))
             .expect_err("无 E 的真实涂胶笔画越界必须报");
@@ -672,7 +678,13 @@ mod early_boundary_tests {
             "G1 X149.700 Y164.475\n",
         ));
         assert!(
-            check_xy_bounds_early(&content, &ir_data, EARLY_BOUNDARY_MARGIN_MM, PathFact::model_stroke()).is_ok(),
+            check_xy_bounds_early(
+                &content,
+                &ir_data,
+                EARLY_BOUNDARY_MARGIN_MM,
+                PathFact::model_stroke()
+            )
+            .is_ok(),
             "164.475 + 23 = 187.5 是笔尖推算，不是模型的边界"
         );
     }
@@ -683,8 +695,13 @@ mod early_boundary_tests {
     fn the_boundary_reports_only_how_far_it_spills() {
         let ir_data = ir_with_pen_y_offset(0.0);
         let content = lines("G1 X10.0 Y181.5 F3000\n");
-        let err = check_xy_bounds_early(&content, &ir_data, EARLY_BOUNDARY_MARGIN_MM, PathFact::model_stroke())
-            .expect_err("181.5 越过 180");
+        let err = check_xy_bounds_early(
+            &content,
+            &ir_data,
+            EARLY_BOUNDARY_MARGIN_MM,
+            PathFact::model_stroke(),
+        )
+        .expect_err("181.5 越过 180");
         match err {
             PostprocError::Boundary { sides, .. } => {
                 assert!(sides.contains("1.5"), "超出量要报出来：{sides}");
@@ -702,7 +719,13 @@ mod early_boundary_tests {
         ir_data.debug = Some(crate::ir::types::DebugIr::default());
         let content = lines("G1 X20 Y276 F10000\n");
         assert!(
-            check_xy_bounds_early(&content, &ir_data, EARLY_BOUNDARY_MARGIN_MM, PathFact::model_stroke()).is_ok(),
+            check_xy_bounds_early(
+                &content,
+                &ir_data,
+                EARLY_BOUNDARY_MARGIN_MM,
+                PathFact::model_stroke()
+            )
+            .is_ok(),
             "调试那一趟不许被模型的边界挡住"
         );
     }
@@ -721,7 +744,13 @@ mod early_boundary_tests {
             "G1 X10 Y100 F3000\n",
         ));
         assert!(
-            check_xy_bounds_early(&content, &ir_data, EARLY_BOUNDARY_MARGIN_MM, PathFact::model_stroke()).is_ok(),
+            check_xy_bounds_early(
+                &content,
+                &ir_data,
+                EARLY_BOUNDARY_MARGIN_MM,
+                PathFact::model_stroke()
+            )
+            .is_ok(),
             "机器起手段的擦嘴位不是模型"
         );
     }
@@ -737,7 +766,13 @@ mod early_boundary_tests {
             "; EXECUTABLE_BLOCK_END\n",
         ));
         assert!(
-            check_xy_bounds_early(&content, &ir_data, EARLY_BOUNDARY_MARGIN_MM, PathFact::model_stroke()).is_ok(),
+            check_xy_bounds_early(
+                &content,
+                &ir_data,
+                EARLY_BOUNDARY_MARGIN_MM,
+                PathFact::model_stroke()
+            )
+            .is_ok(),
             "机器结束段不是模型"
         );
     }
@@ -752,8 +787,13 @@ mod early_boundary_tests {
             "; MACHINE_START_GCODE_END\n",
             "G1 Y262.5 F6000\n",
         ));
-        let err = check_xy_bounds_early(&content, &ir_data, EARLY_BOUNDARY_MARGIN_MM, PathFact::model_stroke())
-            .expect_err("起手段之后的 262.5 是模型坐标，仍要报");
+        let err = check_xy_bounds_early(
+            &content,
+            &ir_data,
+            EARLY_BOUNDARY_MARGIN_MM,
+            PathFact::model_stroke(),
+        )
+        .expect_err("起手段之后的 262.5 是模型坐标，仍要报");
         match err {
             PostprocError::Boundary { code, .. } => assert_eq!(code, "E_GCODE_BOUNDARY_001"),
             other => panic!("该报边界错，实际 {other:?}"),
@@ -767,7 +807,13 @@ mod early_boundary_tests {
         ir_data.machine.max_y = 255.0;
         let content = lines(";===== machine: A1 =====\nG1 Y262.5 F6000\n");
         assert!(
-            check_xy_bounds_early(&content, &ir_data, EARLY_BOUNDARY_MARGIN_MM, PathFact::model_stroke()).is_err(),
+            check_xy_bounds_early(
+                &content,
+                &ir_data,
+                EARLY_BOUNDARY_MARGIN_MM,
+                PathFact::model_stroke()
+            )
+            .is_err(),
             "没有收尾标记就照常检查"
         );
     }

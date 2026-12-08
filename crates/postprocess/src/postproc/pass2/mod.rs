@@ -486,7 +486,13 @@ impl<'a> Ctx<'a> {
         mode: crate::gcode::OffsetMode,
     ) -> Result<(), PostprocError> {
         let result = process_gcode_offset(
-            gcommand, fact, x_offset, y_offset, z_offset, mode, self.ir_data,
+            gcommand,
+            fact,
+            x_offset,
+            y_offset,
+            z_offset,
+            mode,
+            self.ir_data,
         )?;
         self.write_line(&result);
         Ok(())
@@ -620,14 +626,49 @@ impl<'a> Ctx<'a> {
              * 分摊关掉时逐字等于以前（先走完擦料移动，再单独挤一笔）。 */
             let mut wipe_moves: Vec<String> = Vec::new();
             if self.ir_data.filament.filament_type == "PLA" {
-                wipe_moves.push(self.offset_line(&variable_wipe_code, PathFact::tower_move(), x_off, y_off)?);
-                wipe_moves.push(self.offset_line(&center_code, PathFact::tower_move(), x_off, y_off)?);
-                wipe_moves.push(self.offset_line(&variable_wipe_code, PathFact::tower_move(), x_off, y_off)?);
-                wipe_moves.push(self.offset_line(&center_code, PathFact::tower_move(), x_off, y_off)?);
+                wipe_moves.push(self.offset_line(
+                    &variable_wipe_code,
+                    PathFact::tower_move(),
+                    x_off,
+                    y_off,
+                )?);
+                wipe_moves.push(self.offset_line(
+                    &center_code,
+                    PathFact::tower_move(),
+                    x_off,
+                    y_off,
+                )?);
+                wipe_moves.push(self.offset_line(
+                    &variable_wipe_code,
+                    PathFact::tower_move(),
+                    x_off,
+                    y_off,
+                )?);
+                wipe_moves.push(self.offset_line(
+                    &center_code,
+                    PathFact::tower_move(),
+                    x_off,
+                    y_off,
+                )?);
             }
-            wipe_moves.push(self.offset_line(&variable_wipe_code, PathFact::tower_move(), x_off, y_off)?);
-            wipe_moves.push(self.offset_line(&center_code, PathFact::tower_move(), x_off, y_off)?);
-            wipe_moves.push(self.offset_line(&variable_wipe_code, PathFact::tower_move(), x_off, y_off)?);
+            wipe_moves.push(self.offset_line(
+                &variable_wipe_code,
+                PathFact::tower_move(),
+                x_off,
+                y_off,
+            )?);
+            wipe_moves.push(self.offset_line(
+                &center_code,
+                PathFact::tower_move(),
+                x_off,
+                y_off,
+            )?);
+            wipe_moves.push(self.offset_line(
+                &variable_wipe_code,
+                PathFact::tower_move(),
+                x_off,
+                y_off,
+            )?);
             wipe_moves.push(self.offset_line(
                 &format!(
                     "G1 X{} Y{}",
