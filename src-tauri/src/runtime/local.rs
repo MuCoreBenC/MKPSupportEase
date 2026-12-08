@@ -611,6 +611,79 @@ pub fn source_file_in<'a>(
         .or_else(|| catalog.files.iter().find(|f| f.file_name == file))
 }
 
+/// 一份用户文件的**归属**：哪台机型 / 哪个版本。
+///
+/// 文件头 `# machine:` / `# variant:` 两行优先。两行都写了就按写下来的认：
+/// 目录里找得到同一对（大小写无关）才换成目录的规范写法（`fast` → `FAST`），
+/// 找不到就原样保留 —— 用户自己写的机型 / 版本同样算归属。
+/// 只有某一行没写时才回落到**来源记录指向的那份云端**的归属（不猜、也不编）。
+///
+/// 预设表、首页底账、本地副本寻址共用这一处口径。
+pub fn owner_of(catalog: &Catalog, f: &LocalFile) -> (Option<String>, Option<String>) {
+    owner_or_source(
+        catalog,
+        f.source.as_ref(),
+        canonical_owner(catalog, f.machine.as_deref(), f.variant.as_deref()),
+    )
+}
+
+/// 按相对路径读一份用户文件的归属（给「当前生效」那条用，不必扫整个目录）。
+pub fn owner_of_path(
+    catalog: &Catalog,
+    user_root: &std::path::Path,
+    rel: &str,
+) -> (Option<String>, Option<String>) {
+    let path = match crate::fsx::paths::resolve_in(user_root, rel) {
+        Ok(p) => p,
+        Err(_) => return (None, None),
+    };
+    let head = head_text(&path);
+    let machine = head
+        .as_deref()
+        .and_then(source_record::parse_machine_from_content);
+    let variant = head
+        .as_deref()
+        .and_then(source_record::parse_variant_from_content);
+    let source = source_of_file(&path);
+    owner_or_source(
+        catalog,
+        source.as_ref(),
+        canonical_owner(catalog, machine.as_deref(), variant.as_deref()),
+    )
+}
+
+fn owner_or_source(
+    catalog: &Catalog,
+    source: Option<&SourceProvenance>,
+    own: Option<(String, String)>,
+) -> (Option<String>, Option<String>) {
+    if let Some((machine, version)) = own {
+        return (Some(machine), Some(version));
+    }
+    let source = source_file_in(catalog, source);
+    (
+        source.map(|f| f.machine_id.clone()),
+        source.map(|f| f.version_id.clone()),
+    )
+}
+
+/// 头注释里的两行 → 归属。目录里有对应项就取规范写法，没有就照原文。
+fn canonical_owner(
+    catalog: &Catalog,
+    machine: Option<&str>,
+    variant: Option<&str>,
+) -> Option<(String, String)> {
+    let machine = machine?;
+    let variant = variant?;
+    let hit = catalog.files.iter().find(|c| {
+        c.machine_id.eq_ignore_ascii_case(machine) && c.version_id.eq_ignore_ascii_case(variant)
+    });
+    Some(match hit {
+        Some(c) => (c.machine_id.clone(), c.version_id.clone()),
+        None => (machine.to_owned(), variant.to_owned()),
+    })
+}
+
 /// 按扩展名认类别。**只认 `.toml`（MKP 预设）**。
 ///
 /// 切片器那两类（`bbs_profile` / `orca_profile`）都是 `.json` ——
@@ -3461,5 +3534,48 @@ mod tests {
         let e = reveal_target(root.path(), "presets-local/不存在.toml").unwrap_err();
         assert_eq!(e.code, crate::error::ErrorCode::NotFound);
         assert!(e.message.contains("找不到"), "{}", e.message);
+    }
+
+    /* ---------- 归属派生：首页底账 / 预设表 / 本地副本共用一个口径 ---------- */
+
+    #[test]
+    fn custom_attribution_is_kept_as_written() {
+        let catalog = catalog_with(vec![entry_bytes("A1-fast.toml", VALID_TOML)]);
+        assert_eq!(
+            canonical_owner(&catalog, Some("A1"), Some("test")),
+            Some(("A1".to_owned(), "test".to_owned()))
+        );
+        assert_eq!(
+            canonical_owner(&catalog, Some("my-machine"), Some("my-version")),
+            Some(("my-machine".to_owned(), "my-version".to_owned()))
+        );
+    }
+
+    #[test]
+    fn known_attribution_uses_catalog_spelling() {
+        let catalog = catalog_with(vec![entry_bytes("A1-fast.toml", VALID_TOML)]);
+        assert_eq!(
+            canonical_owner(&catalog, Some("a1"), Some("standard")),
+            Some(("A1".to_owned(), "STANDARD".to_owned()))
+        );
+    }
+
+    #[test]
+    fn owner_of_path_reads_the_header() {
+        let catalog = catalog_with(vec![entry_bytes("A1-fast.toml", VALID_TOML)]);
+        let root = tempfile::tempdir().unwrap();
+        write(
+            root.path(),
+            "presets-local/mine.toml",
+            "# machine: my-machine\n# variant: test\n[toolhead]\noffset_x = 1.0\n",
+        );
+        assert_eq!(
+            owner_of_path(&catalog, root.path(), "presets-local/mine.toml"),
+            (Some("my-machine".to_owned()), Some("test".to_owned()))
+        );
+        assert_eq!(
+            owner_of_path(&catalog, root.path(), "presets-local/missing.toml"),
+            (None, None)
+        );
     }
 }

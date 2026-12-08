@@ -37,7 +37,13 @@ import {
   Z_VERSIONS,
   type CalibVersion,
 } from '../shared/calibVersions'
-import { activeForSelection, localActiveForSelection, selectionFromActive } from './activeSelection'
+import {
+  activeForSelection,
+  activeIdentityOf,
+  localActiveForSelection,
+  selectionFromActive,
+  withCurrentOption,
+} from './activeSelection'
 import { notify } from '../notify/notify'
 import {
   activateFile,
@@ -239,6 +245,22 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
    * 这里同帧换基准 —— 不需要回页签对账（第一轮的补丁已拆，见 docs/APP-STATE.md）。
    */
   const activeEntry = useActivePreset()
+  /*
+   * 「正在用哪一台 / 哪一版」只在这一处派生：目录里查得到就用目录的显示名，
+   * 用户自己改的归属（如 `test`）就照文件头写下来的显示。三级选择、标题、选项都读它。
+   */
+  const activeIdentity = useMemo(
+    () => activeIdentityOf(catalog.machines, activeEntry),
+    [catalog.machines, activeEntry],
+  )
+  /*
+   * 只对**当前正在看的那一条**自己改过归属的预设特殊处理：它是本机文件，
+   * 不对应目录套餐。底账还指着它、但用户切到别的目录版本时，这里必须回到普通套餐界面。
+   */
+  const selectedCustom =
+    activeIdentity.phase === 'custom' &&
+    sel.model === activeIdentity.machineId &&
+    sel.variant === activeIdentity.versionId
   /*
    * ★★ **首屏闸门**（2026-10-31，作者逐帧截图点的那一下）：
    *   启动 / Reload 时先闪一帧欢迎页（「MKP をかんたんに始める」），数据回来才换成
@@ -534,17 +556,22 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
     for (const m of catalog.machines) {
       if (!out.some((o) => o.id === m.brand)) out.push({ id: m.brand, label: brandLabel(m.brand) })
     }
-    return out
-  }, [catalog.machines, brandLabel])
+    return withCurrentOption(out, activeIdentity.brandId, activeIdentity.brandId)
+  }, [catalog.machines, brandLabel, activeIdentity.brandId])
 
   const modelOptions = useMemo<Option[]>(
-    () => catalog.machines.map((m) => ({ id: m.id, label: m.display })),
-    [catalog.machines],
+    () =>
+      withCurrentOption(
+        catalog.machines.map((m) => ({ id: m.id, label: m.display })),
+        activeIdentity.machineId,
+        activeIdentity.machineName,
+      ),
+    [catalog.machines, activeIdentity.machineId, activeIdentity.machineName],
   )
 
   const variantOptions = useMemo<Option[]>(() => {
     const machine = catalog.machines.find((m) => m.id === sel.model)
-    return (machine?.versions ?? []).map((v) => ({
+    const listed = (machine?.versions ?? []).map((v) => ({
       id: v.id,
       label: v.name,
       /* `catalog.machines` 已按语言摊开（useCatalog），角标直接用；
@@ -553,7 +580,10 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
       badgeTone: TAG_TONE[v.tag ?? ''],
       note: v.description,
     }))
-  }, [catalog.machines, sel.model])
+    return sel.model === activeIdentity.machineId
+      ? withCurrentOption(listed, activeIdentity.versionId, activeIdentity.versionName)
+      : listed
+  }, [catalog.machines, sel.model, activeIdentity.machineId, activeIdentity.versionId, activeIdentity.versionName])
 
 
   /*
@@ -621,8 +651,11 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
 
   const brandName = sel.brand === null ? null : brandLabel(sel.brand)
   const modelNode = catalog.machines.find((m) => m.id === sel.model)
-  const modelName = modelNode?.display ?? null
-  const variantName = modelNode?.versions.find((v) => v.id === sel.variant)?.name ?? null
+  const modelName =
+    modelNode?.display ?? (sel.model === activeIdentity.machineId ? activeIdentity.machineName : null)
+  const variantName =
+    modelNode?.versions.find((v) => v.id === sel.variant)?.name ??
+    (sel.variant === activeIdentity.versionId ? activeIdentity.versionName : null)
   /* 大图：图位分层 品牌 → 机型 → 版本（版本缺则回落机型），URL 全部来自台账 path */
   const art = useMemo(
     () => pickArt(sel, modelNode, catalog.assets, catalog.brands),
@@ -816,6 +849,12 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
    */
   const defaultName =
     sel.model !== null && sel.variant !== null ? fileOf(sel.model, sel.variant) : null
+  /*
+   * 本地那份孪生文件：按**文件名**认，不按 bucket 路径。用户自己改名 / 手动放进来的一份
+   * 与套餐同名时，就是"已经下载过了" —— 不能因为交付区没登记就说未下载。
+   */
+  const localTwin =
+    defaultName === null ? null : (copyList.find((c) => c.fileName === defaultName) ?? null)
 
   /*
    * 「默认」那一行是不是在用：底账指着**云端原件**，或指着 `presets-local/` 里**同名**
@@ -895,31 +934,25 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
   }, [bundle, onDisk])
 
   /*
-   * **「默认」那一份到底齐了没** —— 2026-10-30 作者截图：把 `presets-local/` 里那份删了，
-   * 行上什么状态都没有，主按钮还写「使用」。
+   * **「云端」那一行到底在不在手上** —— 按用户看得见的那份本机文件判：
+   * `presets-local/` 里有同名的那一份就算已下载（改名 / 手动放进来的也算）。
+   * 交付区那一格只用来区分「有更新」：同名本地文件在、交付区那版漂了 ⇒ stale。
    *
-   * 两件事一起看才算「已下载」（两件是这条链的两层，不是两个判据）：
-   *
-   *   1. **交付面**：套餐里那份 MKP 在不在下载区 / 是不是旧字节（`getDownloadedFiles` /
-   *      `getStaleFiles`，与 `bundleState` 同一份账）；
-   *   2. **本机工作副本**：`presets-local/<套餐文件名>.toml` 在不在 —— 校准 / 参数 /
-   *      抽屉读写的就是它。作者删的是它。
-   *
-   * 为什么第 2 条必须进判据：`fetchCloudPreset` 每次都**真联网**取云端当前版
-   * （`deliver_cloud_bytes` 不走"盘上有同 SHA 就复用"那条捷径，见 `AGENTS.md` §1.5），
-   * 所以本机副本不在了，点「使用」实际做的是一次下载 —— 文案不能还叫「使用」。
+   * 2026-12-08 作者改判：两行同名却一个「已下载」一个「未下载」是两套口径打架，
+   * 用户看到的本地文件就是"已经下载了"的证据，不再要求交付区也登记同名条目。
    */
-  const defaultCopyOnDisk =
-    defaultName !== null && localFiles.some((f) => f.path === `presets-local/${defaultName}`)
+  const defaultCopyOnDisk = localTwin !== null
 
   const defaultFileState: BundleCompanion['state'] =
     bundleState.kind === 'unknown'
       ? 'unknown'
-      : bundleState.mkp === 'missing' || !defaultCopyOnDisk
-        ? 'missing'
-        : bundleState.mkp === 'stale'
+      : defaultCopyOnDisk
+        ? bundleState.mkp === 'stale'
           ? 'stale'
           : 'ready'
+        : bundleState.mkp === 'missing'
+          ? 'missing'
+          : 'stale'
 
   /*
    * 主按钮的「缺口」= 整个套餐 + 本机那份工作副本。`bundleState.kind` 只看交付面，
@@ -1064,22 +1097,26 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
    * 与上面那颗按钮的区别只有一句：不下载、不落副本 —— 它本来就在 `presets-local/`
    * 里，直接设成正在使用的那一份（与抽屉里那颗「使用」同一个后端动作）。
    */
-  const applyPickedCopy = useCallback(async () => {
-    if (pickedCopy === null || applying) return
-    setApplying(true)
-    setApplyError(null)
-    try {
-      await api.applyActivePreset(pickedCopy.fileName, 'local', pickedCopy.path)
-      appStateMutated()
-      notify({ kind: 'ok', title: msg('home.note.used') })
-    } catch (e) {
-      const msg = errorText(e)
-      setApplyError(msg)
-      notify({ kind: 'bad', title: msg, ttl: 6000 })
-    } finally {
-      setApplying(false)
-    }
-  }, [applying, pickedCopy])
+  const applyCopy = useCallback(
+    async (copy: { fileName: string; path: string } | null) => {
+      if (copy === null || applying) return
+      setApplying(true)
+      setApplyError(null)
+      try {
+        await api.applyActivePreset(copy.fileName, 'local', copy.path)
+        appStateMutated()
+        notify({ kind: 'ok', title: msg('home.note.used') })
+      } catch (e) {
+        const msg = errorText(e)
+        setApplyError(msg)
+        notify({ kind: 'bad', title: msg, ttl: 6000 })
+      } finally {
+        setApplying(false)
+      }
+    },
+    [applying],
+  )
+  const applyPickedCopy = useCallback(() => applyCopy(pickedCopy), [applyCopy, pickedCopy])
 
   /*
    * 那颗主按钮的**目标**与**文字**（2026-10-17 晚，两改）：
@@ -1090,17 +1127,47 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
    *   显示「正在使用」并把按钮禁掉（作者截图：「默认那个也要可以应用呀」）。
    */
   const targetActive = pickedCopy !== null ? pickedActive : defaultActive
+  /*
+   * 自己那条本地文件已经在使用中 ⇒ 底部只报状态，不再摆一颗点了没变化的「使用」。
+   * 只有选了另一份本地文件时才回到「使用」，让它成为真正的切换动作。
+   */
+  const customInUse =
+    selectedCustom &&
+    activeEntry !== null &&
+    activeEntry.origin === 'local' &&
+    (pickedCopy === null || activeEntry.path === pickedCopy.path)
+  /* 云端行有同名本地副本 ⇒ 直接用它，不必再下载一遍 */
+  const useLocalTwin = localTwin !== null && !selectedCustom
   const actionTextKey: StringKey = applying
     ? 'home.action.applying'
-    : targetActive
-      ? 'home.action.inUse'
-      : pickedCopy !== null
-        ? /* 选中的是副本：不下载、不落副本，直接设成正在使用 */
-          'home.action.use'
-        : gapLabelKey
+    : customInUse
+      ? 'home.action.inUseStatus'
+      : selectedCustom
+        ? 'home.action.use'
+        : targetActive
+          ? 'home.action.inUse'
+          : useLocalTwin || pickedCopy !== null
+            ? /* 本机已有那一份：不下载，直接设成正在使用 */
+              'home.action.use'
+            : gapLabelKey
   const actionText = tr(actionTextKey)
-  const actionOff = applying || targetActive || (pickedCopy === null && bundleGap === 'unknown')
-  const runAction = pickedCopy === null ? applyCurrent : applyPickedCopy
+  /* 已在使用中只是状态；自己那条本地文件没选中时也没有「使用」的目标 */
+  const actionOff = customInUse
+    ? true
+    : selectedCustom
+      ? applying || pickedCopy === null
+      : applying ||
+        targetActive ||
+        (!useLocalTwin && pickedCopy === null && bundleGap === 'unknown')
+  const runAction = useCallback(() => {
+    if (!selectedCustom && localTwin !== null && pickedCopy === null) {
+      void applyCopy(localTwin)
+    } else if (pickedCopy === null) {
+      void applyCurrent()
+    } else {
+      void applyPickedCopy()
+    }
+  }, [selectedCustom, localTwin, pickedCopy, applyCopy, applyCurrent, applyPickedCopy])
 
   /** 已经拿到的那一份预设；还在等 / 失败时为 null —— 不回退到 mock 里的默认那份 */
   const presetInfo = preset.status === 'ready' ? preset.preset : null
@@ -1390,7 +1457,7 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
                  『下一步』这个图标，否则它就容易没点下载应用就下一步了，导致没有参数」）：
                  没应用时右组**只剩这一颗** —— 它是唯一的主行动（绿底），「下一步」不出现在
                  用户眼前；应用完成之后「下一步」才亮起来。 */
-              ...(ready
+              ...(ready || selectedCustom
                 ? [
                     {
                       /* 选中了副本 ⇒ 目标就是那份副本（不下载、不落副本）；否则还是原口径 */
@@ -1435,20 +1502,32 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
                 <div className={p.pickerPreset}>
                   <PresetStack
                     state={presetView}
+                    /* 自定义归属 = 本机文件展示，不走目录套餐那一套选择 */
+                    readOnly={selectedCustom}
                     /* 这一版套餐里那份预设的名字 —— 目录里同步就有，换一版当帧就在（见 prop 注释） */
                     fallbackName={defaultName}
                     inUse={inUseNote}
                     /* 这一版下我自己的副本（按后处理次数排）+ 选中态（见 PresetStack 头注释） */
                     copies={copyList}
+                    /* 云端行与本地行同名 = 同一份文件：共用选中态、互标「同一份」 */
+                    pairedPath={localTwin?.path ?? null}
                     /* 「正在使用」只挂在**这一版**的那份上：底账指着别版时不许在别版列表里乱标 */
                     activePath={
-                      comboApplied && activeEntry !== null && activeEntry.origin === 'local'
+                      !selectedCustom &&
+                      comboApplied &&
+                      activeEntry !== null &&
+                      activeEntry.origin === 'local'
                         ? (activeEntry.path ?? null)
                         : null
                     }
                     /* 第一行（默认那份）在用：底账指着云端原件，或指着本地同名那份 */
                     defaultActive={defaultActive}
-                    pickedPath={pickedCopy?.path ?? null}
+                    /* 自定义那份已在使用中：即使还没点过，也把那一行亮成选中 */
+                    pickedPath={
+                      selectedCustom && customInUse
+                        ? (activeEntry?.path ?? null)
+                        : (pickedCopy?.path ?? null)
+                    }
                     /* 「默认」那份的现状（交付面 + 本机那份工作副本）：与主按钮同一份判据 */
                     defaultState={defaultName === null ? null : defaultFileState}
                     /* 套餐里的配套文件（切片器配置）：主按钮的「下载并使用」缺的就是它 */
@@ -1468,7 +1547,7 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
               {applyError !== null && <p className={p.applyError}>{applyError}</p>}
 
               {/* 套餐本身取不全（后端没这个组合 / 配置没配齐）—— 照实说，不假装"套餐没文件" */}
-              {bundle.problems.length > 0 && (
+              {!selectedCustom && bundle.problems.length > 0 && (
                 <p className={p.applyError}>{bundle.problems.join('；')}</p>
               )}
             </div>
@@ -1729,6 +1808,8 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
       artAlt,
       axisView,
       brandOptions,
+      selectedCustom,
+      customInUse,
       calibActive,
       calibFileName,
       canPick,
@@ -1775,6 +1856,7 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
       defaultActive,
       defaultFileState,
       defaultName,
+      localTwin?.path,
       applyError,
       bundle,
       settle,

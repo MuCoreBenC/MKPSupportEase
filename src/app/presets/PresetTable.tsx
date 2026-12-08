@@ -79,27 +79,21 @@
  * （用户自己那份的大小与时间**是真值**：后端扫盘拿的，`statFrom: 'file'` 那一档。）
  * 时间显示两种形态：行上只写 `MM-DD`、展开面板带年份 —— 见 `shortStatText` / `longStatText`。
  *
- * # 展开详情（2026-10-10 第八轮「两条独立」→ 2026-10-29 第十五轮「分组两列」）
+ * # 展开详情
  *
  * ```
  * ┌ [icon] 本地 A1 mini 涂胶…toml  在用 · 2.0 KB · 修改于 …   [收起] ┐  ← 卡头
- * ├ ① 基本信息（两列）                                                 │
- * │   版本 / 更新状态   来源 / 来源预设   云端发布时刻 / 配方版本时间   │
- * ├ ② 版本判定（两列；本地与云端一致就合并）                           │
- * ├ ③ 文件信息（两列）                                                 │
- * ├ ④ 来源记录记录 · 共 N 项（默认收起，点开看 `[mkp_source]` 原文）          │
- * │ 备注 空着 = 副标题留空                              [编辑]     │
- * │ 归属 机型 A1_MINI · 预设类型 FAST                   [编辑]     │
+ * ├ 左：版本 / 来源 / 来源地址 / 来源预设 / 后处理次数                │
+ * ├ 右：更新信息 / 文件时间                                         │
+ * ├ 文件位置（整行贯穿左右）                     [在访达中显示 ↗]    │
+ * ├ 备注 / 归属                                         [编辑]      │
  * ├──────────────────────────────────────────────────────────────┤  ← 操作带 / 编辑带
  * │                          [归档…] [看正文] [修改参数]           │
  * │ 备注 […………………………]        [恢复默认] [取消] [保存]             │
  * └──────────────────────────────────────────────────────────────┘
  * ```
  *
- * ★ 第十五轮改的是**排列**，不是信息：作者的原话是「不是单纯的『行距太大』，而是所有
- *   信息都按同一种纵向表单排列了……基本信息、版本判定、文件路径、来源记录记录本来重要程度
- *   不同」。所以四组各占一段、组内两列；技术细节一项没删，只是把低频的原始证据
- *   （`# mkp_source` 五行）折进来源记录记录。
+ * 来源证据与 SHA 不在卡片里重复；完整路径在 title 里。
  *
  * 第五轮压高度、第六轮「文件详情」卡头、第七轮「名字回卡上」——都过了。第八轮照作者
  * 在 `lab/preset-edit-gallery.html` 第 11 条挑定的方案（原话：「现在你这个换的结构
@@ -189,17 +183,6 @@ import type {
   PresetTableRow,
 } from './presetTree'
 import s from './PresetTable.module.css'
-
-/**
- * 摘要的短写法：前 12 位 + 省略号（`null` / 空串 ⇒ `null`，由调用方决定写什么）。
- *
- * 完整 64 位永远在 `title` 里（2026-10-29 作者：页面可以继续显示短摘要，
- * 完整值放悬浮提示）。**不在这里算出"未知"** —— 那是文案，归 i18n。
- */
-function shortSha(sha: string | null | undefined): string | null {
-  if (sha === null || sha === undefined || sha === '') return null
-  return sha.length > 12 ? `${sha.slice(0, 12)}…` : sha
-}
 
 /**
  * MKP 云端行操作列那一格（2026-10-09）：三态两种动作，**状态与动作用词都从一处出**
@@ -1104,44 +1087,13 @@ export default function PresetTable({
                       hint: null,
                     }
               const statusText = status.text === null ? null : tr(status.text, status.params)
-              /*
-               * 「来源预设路径」只对**本地行**有意义（来源记录里的 `file`，说明这份是从云端哪一份来的）。
-               *
-               * 曾试图给云端行也填这一格（填 `p.path`），2026-10-29 作者否掉：
-               * 「这个来源预设路径是什么意思？云端的仓库的还是本地的，感觉这个没必要出现」——
-               * 云端行整块就是在说那一份，再写一遍它自己的目录路径纯属绕人；本机路径在下面「文件」组里。
-               */
-              const basedOnLabel = row.origin === 'local' ? row.basedOnSource : null
-              /*
-               * **本机没有这一份**（云端行、且没有任何本地副本认领它）。
-               *
-               * 这时「本地发布线 / 本地 SHA-256 / 判定」不是"记不清"—— 是**还没有**。
-               * 原来三格都写「未知（当时没有记录）」，删掉一份预设再看它就会读成人品问题。
-               */
               /* 云端交付行现在也带这一格（本机那份是哪次下载进来的），不再按 origin 掐掉 */
               const obtainedUnix = row.obtainedUnix ?? null
               /*
-               * 版本判定**不再单独画一格**：结论与右列「更新状态」是同一件事，
-               * 而且老文件常常只说得清"无法确认"，那一格只会让人以为坏了。
-               * 事实（发布线 / SHA）全在折叠区，主区只留时间对照。
+               * 版本判定**不再单独画一格**：结论与右列「更新状态」是同一件事。
+               * 判定事实只用于「这一版属于」那一行的发布序号。
                */
               const verdictFacts = row.basedOnFacts
-              /*
-               * 来源记录记录里记着几项 —— 就是「共 N 项」那个 N。
-               * 数的是**六个格子里非空的那些**（`[mkp_source]` 记录 + 建副本时的源身份），
-               * 空的不算：写「共 0 项」比不写更让人以为记漏了（那种情况整块不渲染）。
-               */
-              const provenanceCount =
-                row.origin === 'local' && verdictFacts !== undefined
-                  ? [
-                      verdictFacts.sourceRef,
-                      basedOnLabel,
-                      verdictFacts.sourceRelease,
-                      verdictFacts.sourceSha256,
-                      verdictFacts.sourceCatalog,
-                      verdictFacts.sourceSerial,
-                    ].filter((item) => item !== null).length
-                  : 0
               /* 云端较旧 ⇒ 一律不给更新（列表上也不显示任何徽章，详情里才说） */
               const cloudIsOlder = row.scope === 'cloud' && row.basedOn === 'newer'
               const needsUpdate = mkpCloudStatus
@@ -1785,17 +1737,8 @@ export default function PresetTable({
                         </div>
 
                         {/*
-                         * —— 主体：纵向分组 × 组内两列（2026-10-29 第十五轮）——
-                         *
-                         * 作者看过真机后改判（原话）：「问题不是单纯的『行距太大』，而是所有
-                         * 信息都按同一种纵向表单排列了。基本信息、版本判定、文件路径、来源记录记录
-                         * 本来重要程度不同，现在却全部从上往下排，导致一份预设占掉几乎整个屏幕。」
-                         *
-                         * 所以「左栏基本信息 + 右栏快捷操作」这套撤了：**整卡宽度交给四组**
-                         * （基本信息 / 版本判定 / 文件信息 / 来源记录记录），组内两列。纪律仍按
-                         * 第六轮那条：组与组之间**只有间距** —— 不加分隔线、不加底纹、不往
-                         * 组里再套一层小卡片（作者三次点名不要那种"很重的容器感"）。
-                         * 快捷操作整块沉到卡底一条带（见 `.dMain` 之后的 `.dFoot`）。
+                         * 主体：左列「这份是什么 / 从哪来」，右列「更新信息 / 文件时间」。
+                         * 两列之间只有一条竖线；文件位置在两列下方单独占满整行。
                          */}
                         <div className={s.dBody}>
                          {/* 双列：左「这份是什么 / 从哪来 / 判成什么」，右「云端与文件的时间线」 */}
@@ -1941,47 +1884,6 @@ export default function PresetTable({
                             </div>
                           </section>
 
-                          {/*
-                            ② 文件位置 —— **路径独立成组**（作者：「文件路径独立成组……
-                            『在文件夹中打开』放在路径右侧或同一行的合理位置」）。
-                            本机没有这一份（云端行）时整组不画：写「未知」等于假装知道。
-                            原文镜像不再与它混排（那是另一条路径），退到「更多详情」。
-                          */}
-                          {row.origin === 'local' && (
-                            <section className={s.dSec}>
-                              {/*
-                                「在文件夹中打开」**挂在组标题那一行的最右**（2026-10-30 作者
-                                圈着「在访达中显示」指到「文件位置」标题：放这儿）——
-                                路径那一行只留路径本身。仍是右键菜单里同一颗
-                                （`presets.page.revealMac` / `revealWindows`），不另起一个词；
-                                程序自己管理的区域打不开 ⇒ 页面层不给这一格（`onReveal` 省略）。
-                              */}
-                              <div className={s.dSecHead}>
-                                <Icon name="folder" size={13} className={s.dSecIcon} />
-                                <span>{tr('presets.table.detail.location')}</span>
-                                {onReveal !== undefined && (
-                                  /*
-                                   * ★ 2026-10-30（作者：「打开文件夹这一个它有点绿色颜色吧，
-                                   *   或者加一个倾斜向上的箭头」）—— 两样都给了：绿色 = 这是个
-                                   *   动作，↗ = 这一下**把人送到系统窗口里**（站内链接不长这样）。
-                                   */
-                                  <button
-                                    type="button"
-                                    className={s.dReveal}
-                                    onClick={() => onReveal(row)}
-                                  >
-                                    {tr(REVEAL_LABEL_KEY)}
-                                    <Icon name="external" size={11} />
-                                  </button>
-                                )}
-                              </div>
-                              <div className={s.dPathRow}>
-                                <span className={`${s.dMono} ${s.dPath}`} data-tip={row.path}>
-                                  {row.path}
-                                </span>
-                              </div>
-                            </section>
-                          )}
                           </div>
 
                           {/* ---- 右列：更新信息 + 文件时间 ---- */}
@@ -2001,8 +1903,7 @@ export default function PresetTable({
 
                             ★ 「生成时间」是文件头 `# generated_at`，只说明这份字节何时写出来，
                               与"云端有没有新版"无关 —— 它和发布时间并列在表格上，详情里不再
-                              重复一遍。真正的「来源版本时间」在技术详情的「溯源记录」里
-                              （来自文件尾部 `[mkp_source]` 的履历末条）。
+                              重复一遍。
                           */}
                           <section className={s.dSec}>
                             <div className={s.dSecHead}>
@@ -2225,170 +2126,27 @@ export default function PresetTable({
                           </div>
                          </div>
 
-                          {/*
-                            ⑤ 溯源记录 —— **默认收起**（作者：「默认显示『溯源记录 · 共 N 项』，
-                            点击后再查看完整内容……这里不是删除信息，而是让用户先看到结论，
-                            需要追查时再展开原始证据」）。
-
-                            展开后是**原始证据**：来源身份、来源那一版的路径与发布时间、
-                            原文摘要、发布线与序号。全部来自**文件尾部** `[mkp_source]` 记录
-                            （2026-11-04：详情只认它，不读 `run/` 的账）。
-                          */}
-                          {row.origin === 'local' &&
-                            verdictFacts !== undefined &&
-                            provenanceCount > 0 && (
-                              <details className={s.dLineage}>
-                                <summary>
-                                  <span>{tr('presets.table.detail.more.provenance')}</span>
-                                  <span>
-                                    {tr('presets.table.detail.provenance.count', {
-                                      count: provenanceCount,
-                                    })}
-                                  </span>
-                                </summary>
-                                <div className={s.dLineageBody}>
-                                  {verdictFacts.sourceRef !== null && (
-                                    <div className={s.dRow}>
-                                      <span className={s.dKey}>
-                                        {tr('presets.table.detail.more.fullOrigin')}
-                                      </span>
-                                      <span className={`${s.dVal} ${s.dMono}`}>
-                                        {verdictFacts.sourceRef}
-                                      </span>
-                                    </div>
-                                  )}
-                                  {basedOnLabel !== null && (
-                                    <div className={s.dRow}>
-                                      <span className={s.dKey}>
-                                        {tr('presets.table.detail.more.sourcePresetPath')}
-                                      </span>
-                                      <span className={`${s.dVal} ${s.dMono}`}>
-                                        {basedOnLabel}
-                                      </span>
-                                    </div>
-                                  )}
-                                    <div className={s.dRow}>
-                                      <span className={s.dKey}>
-                                        {tr('presets.table.detail.more.releaseIdentity')}
-                                      </span>
-                                      <span className={`${s.dVal} ${s.dMono}`}>
-                                        {verdictFacts.sourceCatalog ??
-                                          tr('presets.table.detail.more.none')}
-                                        {verdictFacts.sourceSerial !== null
-                                          ? ` #${verdictFacts.sourceSerial}`
-                                          : ''}
-                                      </span>
-                                    </div>
-                                </div>
-                              </details>
-                            )}
-
-                          {/*
-                            ⑥ 更多详情 —— **技术值也默认收起**（第十六轮）：原文镜像、
-                            发布线、两边 SHA 都是排查时才看的数，摆在主区会把「文件位置」
-                            挤成半宽。与「来源记录记录」是两条**独立**折叠行，各说各的。
-                          */}
-                          {(row.origin === 'local' || verdictFacts !== undefined) && (
-                            <details className={s.dMore2}>
-                              <summary>
-                                <Icon name="menu" size={13} className={s.dSecIcon} />
-                                <span>{tr('presets.table.detail.moreTech')}</span>
-                                <span className={s.dMoreHint}>
-                                  {tr('presets.table.detail.moreTech.hint')}
-                                </span>
-                                <Icon name="chevron" size={12} className={s.dMoreChev} />
-                              </summary>
-                              <div className={s.dMoreGrid}>
-                                {/*
-                                  本机留档（原「原文镜像」）**单独占一行**（第十八轮 2026-10-30
-                                  作者圈图）—— 它是一条长路径，挤在半栏里会被截成两截。
-                                */}
-                                {row.origin === 'local' && (
-                                  <div className={`${s.dRow} ${s.dMoreFull}`}>
-                                    <span className={s.dKey}>
-                                      {tr('presets.table.detail.more.kept')}
-                                    </span>
-                                    <span className={`${s.dVal} ${s.dMono}`}>
-                                      {`baseline-local/${row.path}`}
-                                    </span>
-                                  </div>
-                                )}
-                                {/*
-                                  **与主体同一套双列**（2026-11-17 作者：「也加一个竖线，
-                                  然后右边的和上面对齐」）：左 = 云端侧，右 = 本地侧，
-                                  中缝那条竖线与上面那条同位置、同一色。
-                                  切片器没有"这份基于 / 下载"（那是另存 / 复制的血统），
-                                  右列整个不出现，左列跨满。
-                                */}
-                                {/*
-                                  **只摆 SHA，每个都标明是哪一个版本时刻的**（2026-11-17 作者：
-                                  「不要再说指纹了，还是用 SHA 吧」）：
-                                    来源版本 SHA = 我这份基于的那一版云端原文
-                                    本机 SHA     = 盘上这份自己的字节
-                                  两个相同，就说明下载之后没动过。主区「来源」已经说了从哪个源来，
-                                  这里不再重复源地址。
-                                */}
-                                {row.kind === 'mkp_preset' && (
-                                  <div className={s.dMoreCol}>
-                                    {verdictFacts != null && (
-                                      <div
-                                        className={s.dRow}
-                                        data-tip={verdictFacts.sourceSha256 ?? undefined}
-                                      >
-                                        <span className={s.dKey}>
-                                          {tr('presets.table.detail.more.shaBased')}
-                                        </span>
-                                        <span className={`${s.dVal} ${s.dMono}`}>
-                                          {shortSha(verdictFacts.sourceSha256) ??
-                                            tr('presets.table.detail.more.none')}
-                                        </span>
-                                      </div>
-                                    )}
-                                    {/*
-                                      **只用盘上现算的那一格**（`localSha256`）—— 不能拿
-                                      `downloadSha256` 顶：那是"下载那一刻云端原文"，
-                                      用户下载后改过就对不上了，写在这里会撒谎。
-                                    */}
-                                    {(() => {
-                                      const mine = row.localSha256 ?? null
-                                      if (mine === null) return null
-                                      return (
-                                        <div className={s.dRow} data-tip={mine}>
-                                          <span className={s.dKey}>
-                                            {tr('presets.table.detail.more.shaDownload')}
-                                          </span>
-                                          <span className={`${s.dVal} ${s.dMono}`}>
-                                            {shortSha(mine) ?? tr('presets.table.detail.more.none')}
-                                          </span>
-                                        </div>
-                                      )
-                                    })()}
-                                  </div>
-                                )}
-                                <div
-                                  className={
-                                    row.kind === 'mkp_preset'
-                                      ? s.dMoreColR
-                                      : `${s.dMoreCol} ${s.dMoreFull}`
-                                  }
+                          {/* 文件位置：卡底整行，贯穿左右，完整路径放在 title 里 */}
+                          {row.origin === 'local' && (
+                            <div className={s.dPathFull}>
+                              <Icon name="folder" size={13} className={s.dSecIcon} />
+                              <span className={s.dKey}>
+                                {tr('presets.table.detail.location')}
+                              </span>
+                              <span className={`${s.dMono} ${s.dPath}`} data-tip={row.path}>
+                                {row.path}
+                              </span>
+                              {onReveal !== undefined && (
+                                <button
+                                  type="button"
+                                  className={s.dReveal}
+                                  onClick={() => onReveal(row)}
                                 >
-                                  {verdictFacts != null && (
-                                    <div
-                                      className={s.dRow}
-                                      data-tip={verdictFacts.cloudSha256 ?? undefined}
-                                    >
-                                      <span className={s.dKey}>
-                                        {tr('presets.table.detail.more.shaCloud')}
-                                      </span>
-                                      <span className={`${s.dVal} ${s.dMono}`}>
-                                        {shortSha(verdictFacts.cloudSha256) ??
-                                          tr('presets.table.detail.more.none')}
-                                      </span>
-                                    </div>
-                                  )}
-                                </div>
-                              </div>
-                            </details>
+                                  {tr(REVEAL_LABEL_KEY)}
+                                  <Icon name="external" size={11} />
+                                </button>
+                              )}
+                            </div>
                           )}
                         </div>
 
@@ -2841,7 +2599,8 @@ function ComboField(props: {
         onFocus={() => setOpen(true)}
         onChange={(e) => {
           props.onValue(e.target.value)
-          setOpen(true)
+          /* 自己填值时收起候选：浮层会压住下面的「保存」，自定义值就存不了 */
+          setOpen(false)
         }}
         onKeyDown={(e) => {
           if (e.key === 'Enter') setOpen(false)

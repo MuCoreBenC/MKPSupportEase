@@ -1267,7 +1267,7 @@ pub struct ActivePresetDto {
     /// 用户线的落点（相对用户根）；云端线是 `null`（落点由目录给）
     pub path: Option<String>,
     pub sha256: String,
-    /// 认不出是哪台机型的哪一版时是空串（用户自己那份没有来源记录、或目录里已经没有来源那份）
+    /// 用户线读文件头写的归属（自己写的算数）；认不出才回落来源记录，都没有就是空串
     pub machine_id: String,
     pub version_id: String,
     /// 盘上的文件还是不是应用时刻的那份。
@@ -1297,19 +1297,16 @@ fn active_dto(
         }
         ActiveOrigin::Local => {
             /*
-             * 用户那份**自己说了**它从哪台机型的哪一版派生（来源记录写在文件头），
-             * 这里只把那个来源翻成机型 / 版本。认不出来就留空 —— 不猜一个。
+             * 用户那份的归属由**它自己的文件头**说了算（`# machine:` / `# variant:`）：
+             * 用户改成 `test`，首页就得跟着变 `test`。只有头里没写全才回落来源记录。
+             * 派生与预设表、本地副本寻址共用 `runtime::local::owner_of_path` 一处。
              */
-            let lineage = state
+            let (machine, version) = state
                 .path
                 .as_deref()
-                .and_then(|rel| crate::fsx::paths::resolve_in(user_root, rel).ok())
-                .and_then(|path| runtime::local::source_of_file(&path));
-            let source = runtime::local::source_file_in(catalog, lineage.as_ref());
-            (
-                source.map(|f| f.machine_id.clone()).unwrap_or_default(),
-                source.map(|f| f.version_id.clone()).unwrap_or_default(),
-            )
+                .map(|rel| runtime::local::owner_of_path(catalog, user_root, rel))
+                .unwrap_or((None, None));
+            (machine.unwrap_or_default(), version.unwrap_or_default())
         }
     };
     ActivePresetDto {

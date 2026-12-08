@@ -2478,10 +2478,11 @@ export function filterCountsOf(
   const inScope = files
     .filter((f) => f.kind === null || matchesKind(kind, f.kind))
     .filter((f) => fileMatchesQuery(f, query))
+  const knownMachines = new Set(machineIds)
   const ownMachine = (f: LocalPresetFile): string | null => f.machineId ?? f.basedOnMachineId
   const inMachine = (f: LocalPresetFile, id: string): boolean => {
     const own = ownMachine(f)
-    return id === '' || own === null || own === id
+    return id === '' || own === null || !knownMachines.has(own) || own === id
   }
   const keptBySource = (f: LocalPresetFile, filter: SourceFilter): boolean =>
     sourceKept(
@@ -2938,6 +2939,7 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
     generatedAtByFile,
   } = input
   const names = machineNames(machines)
+  const knownMachines = new Set(machines.map((m) => m.machine.id))
   const versionName = versionNameLookup(machines)
   const versionRemark = versionRemarkLookup(machines)
   /*
@@ -3055,12 +3057,16 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
     })
     /*
      * 机型这一档**真的筛**（2026-10-08 修）：归属说得出属于哪台机的，就只在那一档下出现；
-     * 归属认不出的（`ownMachineId === null`，导入的裸文件）在任何机型档下列 ——
-     * 藏起来等于说他没这份文件。`machineId === ''` 是「全部机型」那一档。
+     * 归属认不出的（`ownMachineId === null`，导入的裸文件）和用户自己写的机型（目录里没有）
+     * 在任何机型档下列 —— 藏起来等于说他没这份文件。`machineId === ''` 是「全部机型」那一档。
      */
     .filter(
       (row) =>
-        row.ownMachineId === null || machineId === '' || row.ownMachineId === machineId,
+        row.ownMachineId === null ||
+        row.ownMachineId === undefined ||
+        !knownMachines.has(row.ownMachineId) ||
+        machineId === '' ||
+        row.ownMachineId === machineId,
     )
 }
 

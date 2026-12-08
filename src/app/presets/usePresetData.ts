@@ -232,7 +232,7 @@ export interface PresetData {
   setRemark: (key: string, remark: string | null) => Promise<void>
   /**
    * **改一份用户预设的归属**（机型 / 版本）：文件头那两行换成新值，
-   * 回来重读本地文件。机型必须目录里登记的；**版本可自定义**（后端校验机型）。
+   * 回来重读本地文件。机型与版本都可自定义；目录里对得上时用规范写法。
    */
   setLocalMachineVersion: (path: string, machineId: string, versionId: string) => Promise<void>
   /**
@@ -1521,7 +1521,7 @@ export function usePresetData(importRevision = 0): PresetData {
   /*
    * **改一份用户预设的归属**（机型 / 版本）：写完重读本地文件 ——
    * 归属是文件头里那两行，重读之后列表的机型 / 版本两列以文件为准。
-   * 机型必须目录里登记的；版本可自定义（不认识的照原文显示）。
+   * 机型与版本都可自定义（不认识的照原文显示）。
    *
    * ★★ 2026-10-14 补 `deliveryMutated()`：改的是**文件头那两行**（真写盘），
    *   而归属正是预设抽屉**分组的依据**（`localPickerRows` 按 `basedOn*`/`machineId` 摊组）
@@ -1532,6 +1532,11 @@ export function usePresetData(importRevision = 0): PresetData {
       await api.setLocalPresetMachineVersion(path, machineId, versionId)
       await readLocalPresets()
       deliveryMutated()
+      /*
+       * 归属就是「当前生效」那条的身份：前端也重读一次底账（桌面端事件与它去重），
+       * 浏览器 mock 没有事件，靠这句让首页 / 抽屉同帧换版本。
+       */
+      appStateMutated()
     },
     [readLocalPresets],
   )

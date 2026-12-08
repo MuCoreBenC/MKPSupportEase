@@ -107,13 +107,12 @@ export function usePreset(sel: Selection): PresetState {
    * （后端只在 `origin == Local` 时按 path 命中），别的 combo 的那份更与本页无关。
    */
   const active = useActivePreset()
-  const activePath =
+  const localHit =
     active !== null &&
     active.origin === 'local' &&
     active.machineId === machine &&
     active.versionId === version
-      ? (active.path ?? '')
-      : ''
+  const activePath = localHit ? (active?.path ?? '') : ''
 
   /*
    * ★★ 状态**跟着"哪一份"走**（2026-10-17 第六轮）。
@@ -153,16 +152,29 @@ export function usePreset(sel: Selection): PresetState {
     }
 
     Promise.all([
-      api.getVersionFiles(machine, version),
-      api.getMachineParams(machine, version),
+      /*
+       * 自定义版本（用户自己写的归属）在目录里没有登记：那两趟查不到也算"知道没有"，
+       * 不当成整次读取失败 —— 本机那份自己就说得出文件与校准值。
+       */
+      api.getVersionFiles(machine, version).catch(() => null),
+      api.getMachineParams(machine, version).catch(() => []),
       /* 「我那一份」在不在（在就用它的校准值 —— 2026-10-08：校准写在「我的预设」上） */
-      api.getLocalCopyFor(machine, version),
+      api.getLocalCopyFor(machine, version).catch(() => null),
     ]).then(
       ([files, params, copy]) => {
         if (!alive) return
 
-        /* 这个版本没有配 MKP 预设文件（如 A2L）：当没选，别拿半份数据糊弄 */
-        const file = files?.files.find((f) => f.kind === 'mkp_preset')
+        /* 目录那份拿不到时，正用着的那份本机文件就是这一份（自定义归属也走这条） */
+        const cloudFile = files?.files.find((f) => f.kind === 'mkp_preset')
+        const file =
+          cloudFile ??
+          (localHit && active !== null
+            ? {
+                fileName: active.fileName,
+                path: active.path ?? '',
+                kind: 'mkp_preset' as const,
+              }
+            : undefined)
         if (file === undefined) {
           presetCache.delete(key)
           setEntry({ key, state: { status: 'idle' } })
@@ -253,7 +265,7 @@ export function usePreset(sel: Selection): PresetState {
      * ★★ 2026-10-20：`key` 的后半截是**在用的那一份**（见 [`usePreset`] 里那段）——
      * 「使用」只动底账、不动投递面，它必须走这条键，光靠 `deliveryRevision` 收不到。
      */
-  }, [complete, machine, version, key, deliveryRevision])
+  }, [complete, machine, version, key, deliveryRevision, localHit, active?.fileName])
 
   /* 直接把 state 交出去。
      身份必须稳定：useCalibration 的「预设换了就作废草稿」那条 effect 依赖的是这个对象本身，

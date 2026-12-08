@@ -20,6 +20,7 @@
 
 .head {
   margin: 0;
+  padding-left: 9px;
   font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.14em;
@@ -130,6 +131,13 @@
   color: var(--accent-deep);
 }
 
+/* 「同一份」：两行是同一文件的两个视角，描边而不填色，避免又多两颗实心绿胶囊 */
+.pickTag[data-kind='same'] {
+  background: transparent;
+  color: var(--accent-deep);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
 /* 用过几次 —— 学习账，只在这张卡里露 */
 .pickCount {
   flex: none;
@@ -139,7 +147,7 @@
   white-space: nowrap;
 }
 
-/* 「我的副本」那一组：一道发丝线把套餐和副本分开 */
+/* 「本地文件」那一组：只靠标题与间距分层，不再画第二道横线 */
 .copies {
   display: flex;
   flex-direction: column;
@@ -147,22 +155,25 @@
   width: 100%;
   min-width: 0;
   margin-top: 6px;
-  padding-top: 8px;
-  border-top: 1px solid var(--hairline);
 }
 
-/* 组标题（「我的副本」/「切片器配置」共用：同一层级的第二组，字比「预设文件」低一档） */
+/* 只有本地文件那一份时，它占「预设文件」同一个槽位，切换不上下跳 */
+.stack[data-readonly='true'] .copies {
+  margin-top: 0;
+}
+
+/* 组标题（「本地文件」/「切片器配置」共用：同一层级的第二组，字比「预设文件」低一档） */
 .groupHead {
   margin: 0 0 2px;
-  padding: 0 8px;
-  font-size: 10px;
+  padding: 0 9px;
+  font-size: 10.5px;
   font-weight: 600;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.14em;
   color: var(--text-3);
 }
 
 /*
- * 套餐里的配套文件（切片器配置，2026-10-30）：与「我的副本」同一道发丝线起一组。
+ * 套餐里的配套文件（切片器配置，2026-10-30）：与「本地文件」同一套左缘。
  * 只读 —— 套餐配的是哪份就是哪份，没有"选哪一份"这回事（所以不是按钮、没有圆点）。
  */
 .companions {
@@ -172,8 +183,6 @@
   width: 100%;
   min-width: 0;
   margin-top: 6px;
-  padding-top: 8px;
-  border-top: 1px solid var(--hairline);
 }
 
 .companionRow {
@@ -183,7 +192,7 @@
   width: 100%;
   min-width: 0;
   margin: 0;
-  padding: 2px 8px;
+  padding: 2px 9px;
   color: var(--text-2);
 }
 

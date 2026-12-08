@@ -25,7 +25,7 @@ import TraceTag from '../components/TraceTag'
 import Skeleton from '../shared/Skeleton'
 import s from './PresetStack.module.css'
 
-/** 这一版下「我的副本」：一份本地副本 */
+/** 这一版下「本地文件」：一份本机预设 */
 export interface PresetCopy {
   fileName: string
   /** 用户根相对路径（动作身份，与抽屉那颗「使用」同形） */
@@ -84,15 +84,19 @@ interface PresetStackProps {
    */
   inUse?: string
   /**
-   * **这一版下我自己的那些副本**（2026-10-17 晚，作者：「现在只显示默认的套餐里面的
-   * 不是很爽…要都显示出来，套餐的始终和其他的分开」「这下面还有显示那些可以选的」）。
+   * **这一版下的本地文件**（2026-10-17 晚，作者：「要都显示出来，套餐的始终和其他的分开」）。
    *
-   * 套餐那一份永远单独一行（带「套餐」标签），副本排在它下面、**按后处理次数降序**
-   * （用得多的在前，就是"学习"的结果）；空数组 = 这一版没有副本，只显示套餐那行。
+   * 套餐那一份永远单独一行（带「云端」标签），本地文件排在它下面、**按后处理次数降序**
+   * （用得多的在前，就是"学习"的结果）；空数组 = 这一版没有本地文件，只显示套餐那行。
    */
   copies?: PresetCopy[]
-  /** 底账正指着的那份（path）—— 「我的副本」的行上标「正在使用」 */
+  /** 底账正指着的那份（path）—— 本地行上标「正在使用」 */
   activePath?: string | null
+  /**
+   * 与云端行同名的那份本地文件：两行是**同一份文件的两个视角**，
+   * 共用一个选中态并互标「同一份」，不再各写一个「正在使用」让人以为有两份。
+   */
+  pairedPath?: string | null
   /**
    * 第一行（默认那份）是不是正在用的那份。
    *
@@ -109,6 +113,11 @@ interface PresetStackProps {
   onPick?: (copy: PresetCopy | null) => void
   /** 套餐里 MKP 之外的配套文件（切片器配置）。空 = 不渲染这一组 */
   companions?: BundleCompanion[]
+  /**
+   * 只读展示本机文件：用户自己改过归属（如 `test`）时没有目录套餐可谈，
+   * 这里只把那一份摆出来 —— 不画「预设文件」那行、不给选择、不报云端组合缺失。
+   */
+  readOnly?: boolean
   /**
    * 「默认」那份的现状：**交付面 + 本机工作副本**一起看（判据在 PageHome 的
    * `defaultFileState`，与主按钮同一份）。`null` / `'unknown'` = 判不了 —— 不摆标签。
@@ -137,20 +146,24 @@ export default function PresetStack({
   inUse,
   copies = [],
   activePath = null,
+  pairedPath = null,
   defaultActive = false,
   pickedPath = null,
   onPick,
   companions = [],
   defaultState = null,
+  readOnly = false,
 }: PresetStackProps) {
   const tr = useT()
   const ready = state.status === 'ready'
-  const name = ready
-    ? state.preset.bundleName
-    : state.status === 'idle'
-      ? null
-      : /* 还没读回来：用目录里那份（同一件事实的同步读法）—— 名字一确定，行数就定了 */
-        fallbackName
+  const name = readOnly
+    ? null
+    : ready
+      ? state.preset.bundleName
+      : state.status === 'idle'
+        ? null
+        : /* 还没读回来：用目录里那份（同一件事实的同步读法）—— 名字一确定，行数就定了 */
+          fallbackName
   const path = ready ? state.preset.bundlePath : undefined
   /* 有名字就能选（副本是本地扫描来的，选中只改这一格，不等 IPC） */
   const selectable = onPick !== undefined && name !== null
@@ -160,7 +173,7 @@ export default function PresetStack({
    * 应用一份套餐之后，真正生效的是 `presets-local/` 里**同名**的那一份 —— 不是云端
    * 目录里那个原件。所以：
    *   · 第一行的标签写「默认」，不是「套餐」（它就是用户手里那份本体）；
-   *   · 「我的副本」里**同名那份不再重复列**（语义与实际都是同一份，列两遍只会让人
+   *   · 「本地文件」里**同名那份不再重复列**（语义与实际都是同一份，列两遍只会让人
    *     以为有两份文件）。
    * 只认**与套餐同名、且就在 `presets-local/` 根下**的那一份；放在子目录里的同名文件
    * 仍算另一份（用户自己分的文件夹）。
@@ -203,16 +216,16 @@ export default function PresetStack({
   }, [waiting])
 
   return (
-    <div className={s.stack} data-status={state.status}>
-      <p className={s.head}>{tr('home.stack.head')}</p>
+    <div className={s.stack} data-status={state.status} data-readonly={readOnly || undefined}>
+      <p className={s.head}>{tr(readOnly ? 'home.stack.copies' : 'home.stack.head')}</p>
 
       {hasContent ? (
         <>
-          {selectable ? (
+          {!readOnly && (selectable ? (
             <button
               type="button"
               className={s.pickRow}
-              data-picked={pickedPath === null}
+              data-picked={pickedPath === null || (pairedPath !== null && pickedPath === pairedPath)}
               data-tip={path}
               onClick={() => onPick?.(null)}
             >
@@ -226,35 +239,51 @@ export default function PresetStack({
                     {tr(COMPANION_STATE_KEY[defaultState])}
                   </span>
                 )}
-                {/* 「默认」而不是「套餐」：这一行就是用户手里那份本体（见上面那段注释） */}
                 <span className={s.pickTag} data-kind="default">
                   {tr('home.stack.default')}
                 </span>
+                {pairedPath !== null && (
+                  <span className={s.pickTag} data-kind="same">
+                    {tr('home.stack.sameFile')}
+                  </span>
+                )}
               </span>
             </button>
           ) : (
             <p className={s.name} data-tip={path}>
               {name === '' ? '—' : name}
             </p>
-          )}
+          ))}
 
-          {selectable && ranked.length > 0 && (
+          {ranked.length > 0 && (
             <div className={s.copies}>
-              <p className={s.groupHead}>{tr('home.stack.copies')}</p>
+              {!readOnly && <p className={s.groupHead}>{tr('home.stack.copies')}</p>}
               {ranked.map((c) => (
                 <button
                   key={c.path}
                   type="button"
                   className={s.pickRow}
-                  data-picked={pickedPath === c.path}
+                  data-picked={
+                    pickedPath === c.path ||
+                    (pairedPath !== null && c.path === pairedPath && pickedPath === null)
+                  }
                   data-tip={c.path}
                   onClick={() => onPick?.(c)}
                 >
                   <span className={s.pickDot} aria-hidden="true" />
                   <span className={s.pickName}>{c.fileName}</span>
                   <span className={s.pickTail}>
-                    {activePath === c.path && (
-                      <span className={s.pickTag}>{tr('home.stack.inUse')}</span>
+                    {activePath === c.path &&
+                      !(pairedPath !== null && c.path === pairedPath && defaultActive) && (
+                        <span className={s.pickTag}>{tr('home.stack.inUse')}</span>
+                      )}
+                    <span className={s.pickTag} data-kind="local">
+                      {tr('home.stack.local')}
+                    </span>
+                    {pairedPath === c.path && (
+                      <span className={s.pickTag} data-kind="same">
+                        {tr('home.stack.sameFile')}
+                      </span>
                     )}
                     {c.count > 0 && (
                       <span className={s.pickCount}>
@@ -270,7 +299,7 @@ export default function PresetStack({
           {/* 套餐里 MKP 之外的那几份（切片器配置）—— 主按钮说"下载并使用"时，
               缺的就是这里标着「未下载」的那一份（见 BundleCompanion 注释）。
               整块只读：它没有"选哪一份"这回事，套餐配的是哪份就是哪份 */}
-          {companions.length > 0 && (
+          {!readOnly && companions.length > 0 && (
             <div className={s.companions}>
               <p className={s.groupHead}>{tr('home.stack.companions')}</p>
               {companions.map((c) => (
@@ -298,7 +327,7 @@ export default function PresetStack({
         ★ 2026-10-17：列表能选的时候**不重复这句** —— 行上已经有「正在使用」标签了
         （截图里两处一起出现，像在说两件事）。
       */}
-      {inUse !== undefined && state.status !== 'waiting' && !selectable && (
+      {!readOnly && inUse !== undefined && state.status !== 'waiting' && !selectable && (
         <p className={s.note}>{inUse}</p>
       )}
 
@@ -310,7 +339,7 @@ export default function PresetStack({
         只报状态，不给「重试」—— 试验场那颗按钮扳的是调试面板的假下载开关，不是真的重取。
         错误本身带着 traceId：产品要求它在错误面上露出来，否则日志里那条查不到人。
       */}
-      {state.status === 'failed' && (
+      {!readOnly && state.status === 'failed' && (
         <p className={s.note}>
           {tr('home.stack.failed')}
           {state.error && <TraceTag traceId={state.error.traceId} />}

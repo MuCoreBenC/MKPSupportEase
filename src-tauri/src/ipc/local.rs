@@ -115,8 +115,8 @@ pub struct LocalPresetFileDto {
     /// 来源那份**现在**对应哪台机型 / 哪个版本（认不出留 `null`，界面不猜）
     pub based_on_machine_id: Option<String>,
     pub based_on_version_id: Option<String>,
-    /// **这一份自己的归属**（文件头 `# machine:` / `# variant:` 两行，对着目录
-    /// 大小写无关地归一化到版本 id）；头里没有 / 认不出就回落到来源那份
+    /// **这一份自己的归属**（文件头 `# machine:` / `# variant:` 两行，目录里
+    /// 对得上才归一化到规范写法）；头里没写全就回落到来源那份
     /// （`based_on_machine_id` / `based_on_version_id`）。列表的机型 / 版本两列读它。
     ///
     /// 「改归属」（[`set_local_preset_machine_version`]）改的就是文件头那两行 ——
@@ -189,7 +189,7 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
             .map(|f| {
                 let source = runtime::local::source_file_in(&catalog, f.source.as_ref());
                 /* 自己的归属（头两行优先、回落来源记录，见 [`owner_of`]） */
-                let (owner_machine, owner_version) = owner_of(&catalog, &f);
+                let (owner_machine, owner_version) = runtime::local::owner_of(&catalog, &f);
                 /* 本地来路账：只用来补"我怎么来的"这一格，不再顶来源版本 / 发布线 */
                 let entry = by_path.get(f.path.as_str()).copied();
                 let verdict = runtime::local::based_on(&judge, f.source.as_ref(), entry);
@@ -257,37 +257,6 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
             })
             .collect())
     })
-}
-
-/// 一份用户文件的**归属**：哪台机型 / 哪个版本（归一化到目录里的规范写法）。
-///
-/// 文件头 `# machine:` / `# variant:` 两行优先 —— variant 在 B 类产物里写的是版本
-/// id 的小写（`fast`），所以对着目录登记**大小写无关**地找同一台机型下的版本，
-/// 取目录里的规范写法（`FAST`），界面拿它查显示名才查得到；头里没有 / 认不出就
-/// 回落到**来源记录指向的那份云端**的归属（不猜、也不编）。
-///
-/// 用户线列表的机型 / 版本两列与校准页"找哪一份"读的都是它 —— 只有这一处口径。
-fn owner_of(
-    catalog: &runtime::Catalog,
-    f: &runtime::local::LocalFile,
-) -> (Option<String>, Option<String>) {
-    let own = f.machine.as_deref().and_then(|mid| {
-        let vid = f.variant.as_deref()?;
-        let canonical = catalog
-            .files
-            .iter()
-            .find(|c| c.machine_id == mid && c.version_id.eq_ignore_ascii_case(vid))
-            .map(|c| c.version_id.clone())?;
-        Some((mid.to_owned(), canonical))
-    });
-    if let Some((machine, version)) = own {
-        return (Some(machine), Some(version));
-    }
-    let source = runtime::local::source_file_in(catalog, f.source.as_ref());
-    (
-        source.map(|s| s.machine_id.clone()),
-        source.map(|s| s.version_id.clone()),
-    )
 }
 
 /// 编辑中的那一份（临时文件）给界面的形状。
@@ -1605,8 +1574,9 @@ pub struct LocalCopyCalibrationDto {
 /// **这台机型 / 这个版本，「本地那份」在哪**（按归属匹配，盘当底账）。
 ///
 /// 找法（有先后）：**底账正用着的那一份**（origin=local 且归属匹配）> 用户目录里
-/// 第一份匹配的。匹配按**归属**（`# machine:` / `# variant:` 归一化后回落来源记录，
-/// 见 [`owner_of`]）；只有能读的 TOML 预设算数（读不出来的那份即便归属对得上也不能用）。
+/// 第一份匹配的。匹配按**归属**（`# machine:` / `# variant:` 写下的值，目录里对得上
+/// 就用规范写法，没写全才回落来源记录，见 [`owner_of`]）；只有能读的 TOML 预设算数
+/// （读不出来的那份即便归属对得上也不能用）。
 ///
 /// 两个消费者**共用这一处口径**：校准页取初值 / 存回（[`get_local_copy_for`]）与
 /// 首页「复制后处理脚本」拼 `--Toml`（[`super::get_post_process_command`]）。
@@ -1625,7 +1595,7 @@ pub(crate) fn local_copy_for(
         .filter(|f| f.kind == Some(runtime::catalog::kind::PRESET))
         .filter(|f| f.state == Some(runtime::local::LocalState::Ok))
         .filter(|f| {
-            let owner = owner_of(catalog, f);
+            let owner = runtime::local::owner_of(catalog, f);
             owner.0.as_deref() == Some(machine_id) && owner.1.as_deref() == Some(version_id)
         })
         .collect();
@@ -1860,11 +1830,12 @@ pub async fn set_preset_remark(
 
 /// **改一份用户预设的归属**（机型 / 版本）：把文件头的 `# machine:` / `# variant:`
 /// 两行换成新值（正文一个字节不动）。复制出来的那份从此在列表的机型 / 版本两列
-/// 显示你选的这台。
+/// 显示你写的这台。
 ///
-/// 机型**必须目录里真有**（机型是目录登记的实体，认不出的机型在界面上什么都
-/// 查不到）；**版本随便写**（2026-10-07 作者：「版本也不一定是选择，加一个自定义」
-/// —— 版本只是头注释里的一行字，界面遇到不认识的就照原文显示，不拦、不猜）。
+/// 两格都由用户说了算：机型、版本都允许自己写（2026-12-08 作者：「用户自己写的
+/// 好像不被接受」）。目录里对得上时才用目录的规范写法，对不上就照原文显示。
+///
+/// 写盘与广播算一笔：落盘成功后立刻通知 AppState，首页 / 抽屉跟着换身份。
 #[tauri::command]
 pub async fn set_local_preset_machine_version(
     app: AppHandle,
@@ -1881,18 +1852,11 @@ pub async fn set_local_preset_machine_version(
                 &[],
             )));
         }
-        let root = internal_root(&app)?;
         let user_root = crate::fsx::paths::user_root(&app)?;
-        let catalog = runtime::load_released_catalog(&root)?;
-        let known = catalog.machines.iter().any(|m| m.id == machine_id);
-        if !known {
-            return Err(AppError::invalid_argument(messages::text(
-                "ui.ipc.local.099",
-                &[("machine_id", machine_id)],
-            )));
-        }
         /* ★ 改归属是手改：**不碰**原文镜像（手改出来的不是默认值） */
-        runtime::local::set_machine_variant(&user_root, &path, machine_id, version_id)
+        runtime::local::set_machine_variant(&user_root, &path, machine_id, version_id)?;
+        super::notify_app_state(&app);
+        Ok(())
     })
 }
 

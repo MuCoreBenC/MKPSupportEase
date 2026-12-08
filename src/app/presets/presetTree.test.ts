@@ -151,6 +151,11 @@ describe('筛选菜单计数', () => {
       filterCountsOf(files, { ...opts, kind: 'slicer', machineId: '' }).source.all,
     ).toBe(1)
   })
+
+  it('用户自己写的机型在每一档机型下都算数', () => {
+    const withCustom = [...files, file('custom.toml', 'my-machine', current)]
+    expect(filterCountsOf(withCustom, opts).machine).toEqual({ 'A1 mini': 5, A1: 3, X1C: 2 })
+  })
 })
 
 /*

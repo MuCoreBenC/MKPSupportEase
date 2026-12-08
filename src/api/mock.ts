@@ -2194,7 +2194,7 @@ export const mockApi: MkpApi = {
 
   /*
    * 改归属：改文件头的 `# machine:` / `# variant:` 两行（与真机同一个闸：
-   * 机型必须目录里真有、**版本可自定义**；正文一个字节不动）。
+   * 机型与版本都允许自己写；正文一个字节不动）。
    */
   async setLocalPresetMachineVersion(path, machineId, versionId) {
     const mid = machineId.trim()
@@ -2204,10 +2204,6 @@ export const mockApi: MkpApi = {
     }
     const hit = mockLocal.find((f) => f.path === path)
     if (hit === undefined) throw new Error(t('mock.err.movedAway', { path }))
-    const known = allMachines().some((m) => m.id === mid)
-    if (!known) {
-      throw new Error(t('mock.attr.notMachine', { machine: mid }))
-    }
     const text = mockLocalText.get(path)
     if (text !== undefined) {
       mockLocalText.set(path, rewriteMockMachineVariant(text, mid, vid))
@@ -3938,7 +3934,15 @@ export const mockApi: MkpApi = {
 
   /* 使用中指针（新数据世界的第一个用户状态）：浏览器里记在内存，刷新即还原 */
   async getActivePreset() {
-    return mockActive
+    if (mockActive === null || mockActive.origin !== 'local') return mockActive
+    /* 真机那一份的身份由文件头派生：用户改过归属就得跟着变，浏览器演示同口径 */
+    const hit = mockLocal.find((f) => f.path === mockActive?.path)
+    if (hit === undefined) return mockActive
+    return {
+      ...mockActive,
+      machineId: hit.machineId ?? hit.basedOnMachineId ?? '',
+      versionId: hit.versionId ?? hit.basedOnVersionId ?? '',
+    }
   },
 
   /*
@@ -3998,8 +4002,8 @@ export const mockApi: MkpApi = {
       path: hit.path,
       /* 指纹是应用那一刻的字节摘要；浏览器里没有真字节，用路径占位（形状不编） */
       sha256: `mock:${hit.path}`,
-      machineId: hit.basedOnMachineId ?? '',
-      versionId: hit.basedOnVersionId ?? '',
+      machineId: hit.machineId ?? hit.basedOnMachineId ?? '',
+      versionId: hit.versionId ?? hit.basedOnVersionId ?? '',
       intact: true,
     }
     return mockActive
