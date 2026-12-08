@@ -4594,7 +4594,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
                  * 展开详情「快捷操作」那颗「修改参数」（2026-10-20）——
                  * 与右键菜单里那一项同一个动作、同一个词（`PARAMS_TEXT`）。
                  */
-                onParams={(tableRow) => openParams(tableRow, false)}
+                onParams={(tableRow, locateUnsaved) => openParams(tableRow, false, locateUnsaved)}
                 usage={usage}
                 onLive={runLive}
                 /* MKP 本地行唯一的按钮（2026-10-09）：这一档只有你自己那份本地文件 */

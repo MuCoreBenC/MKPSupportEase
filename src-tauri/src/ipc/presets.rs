@@ -837,14 +837,18 @@ fn machine_params_dto(
             &[("machine_id", machine_id)],
         ))
     })?;
-    if let Some(v) = version_id {
-        if !machine.versions.iter().any(|x| x.id == v) {
-            return Err(AppError::not_found(messages::text(
-                "ui.ipc.presets.117",
-                &[("machine_id", machine_id), ("v", v)],
-            )));
-        }
-    }
+    /*
+     * 归属是用户文件自己的属性，版本允许他自己写（见 `runtime::local::owner_of`）。
+     * 目录里没有这一版时按机型层取值 —— 自定义版本没有版本层覆盖，但参数表照样要能打开。
+     * 机型认不出才是真错误：那只返回空表等于骗人。
+     */
+    let version = version_id.and_then(|v| {
+        machine
+            .versions
+            .iter()
+            .find(|x| x.id.eq_ignore_ascii_case(v))
+            .map(|x| x.id.as_str())
+    });
 
     // 两张稀疏表：裸键是机型层，`机型:版本` 是版本层（与 `resolve` 的模型同源）
     let mut base = Overrides::new();
@@ -854,7 +858,7 @@ fn machine_params_dto(
             base.insert(p.key.clone(), v.clone());
         }
         if let Some(v) =
-            version_id.and_then(|vid| p.machine_variants.get(&format!("{machine_id}:{vid}")))
+            version.and_then(|vid| p.machine_variants.get(&format!("{machine_id}:{vid}")))
         {
             over.insert(p.key.clone(), v.clone());
         }
@@ -1859,6 +1863,20 @@ mod tests {
             .expect("偏移 X 在配方里");
         assert_eq!(vx.origin, "variant", "{vm}/{vv} 这一版在版本层覆盖了它");
         assert!(!vx.value.is_empty(), "值来自那一层");
+
+        /*
+         * 用户自己写的版本不在目录里 ⇒ 按机型层读，不能拿"读不到参数数据"挡住编辑。
+         * 判据：与同一台机的机型层逐项同值、同来源层。
+         */
+        let custom = machine_params_dto(&catalog, &sample.machine_id, Some("MY-OWN-VERSION"))
+            .expect("自定义版本照样能打开");
+        let base = machine_params_dto(&catalog, &sample.machine_id, None).expect("机型层");
+        assert_eq!(custom.len(), base.len());
+        for (a, b) in custom.iter().zip(base.iter()) {
+            assert_eq!(a.key, b.key);
+            assert_eq!(a.value, b.value, "{} 没有版本层覆盖，取机型值", a.key);
+            assert_eq!(a.origin, b.origin);
+        }
 
         // 机型不存在的报错要说出是谁
         let err = machine_params_dto(&catalog, "NOPE", None).unwrap_err();
