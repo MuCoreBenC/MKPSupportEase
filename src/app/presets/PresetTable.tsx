@@ -477,8 +477,9 @@ interface Props {
    *
    * 打开的是**参数表那一屏**（页面层 `openParams(row, false)`），与右键菜单里
    * 「修改参数」同一个动作 —— 「编辑」（改 TOML 正文）仍留在右键菜单里。
+   * `locateUnsaved` 只从行上那枚「未保存」徽章传来：进去后自己滚到第一条改动项。
    */
-  onParams: (row: PresetTableRow) => void
+  onParams: (row: PresetTableRow, locateUnsaved?: boolean) => void
   /** 本地表那一颗按钮：MKP 是「应用」，切片器是「复制」。两件事一个入口，由 `kind` 分 */
   onLive: (row: PresetLocalRow) => void
   /**
@@ -1263,18 +1264,32 @@ export default function PresetTable({
                         </span>
                       )}
                       {/*
-                        **参数改了还没保存**（2026-10-10）：一枚小圆点，不是徽章 ——
-                        作者：「不想用徽章……徽章太多、太占位置」。全文在 `title` 里。
-                        置顶是另一回事：它没有标记，只有一层很浅的行底（见 CSS）。
+                        **参数改了还没保存**：琥珀徽章点一下直接进这份的参数表，
+                        与卡底「修改参数」同一个动作，省掉先展开再找按钮那一步。
+                        多选时点行是勾选，徽章退回纯标记。
                       */}
-                      {row.unsaved && (
-                        <span
-                          className={s.unsavedTag}
-                          data-tip={tr('presets.table.unsaved.title')}
-                        >
-                          {tr('presets.table.unsaved.label')}
-                        </span>
-                      )}
+                      {row.unsaved &&
+                        (select === null ? (
+                          <button
+                            type="button"
+                            className={s.unsavedTag}
+                            data-tip={tr('presets.table.unsaved.title')}
+                            aria-label={tr('presets.table.unsaved.aria')}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              onParams(row, true)
+                            }}
+                          >
+                            {tr('presets.table.unsaved.label')}
+                          </button>
+                        ) : (
+                          <span
+                            className={s.unsavedTag}
+                            data-tip={tr('presets.table.unsaved.title')}
+                          >
+                            {tr('presets.table.unsaved.label')}
+                          </span>
+                        ))}
                       {row.duplicateName === true && (
                         <span
                           className={s.sameNameTag}
@@ -2286,6 +2301,10 @@ export default function PresetTable({
                                 <button
                                   type="button"
                                   className={s.dPrimary}
+                                  /* 未保存用琥珀、在用用淡绿、其余才是实心绿（与操作列同一套语义） */
+                                  data-tone={
+                                    row.unsaved ? 'unsaved' : inUse ? 'live' : 'idle'
+                                  }
                                   data-tip={tr(PARAMS_TEXT.why)}
                                   onClick={() => onParams(row)}
                                 >

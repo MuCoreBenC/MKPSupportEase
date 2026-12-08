@@ -37,6 +37,7 @@ import { FieldLayer } from '../../components/field'
  * 保存回执（「已写回 xxx.toml」）走同一套机制的**回执槽**。
  */
 import { useModalHeadNoteSlot, useModalHeadSlot } from '../../components/modal'
+import { locateIntoView } from '../../components/scroll/locate'
 import CategoryPills from './CategoryPills'
 import SyncBanner from './SyncBanner'
 import GcodeBlock from './GcodeBlock'
@@ -85,6 +86,8 @@ interface Props {
   target?: { path: string; fileName: string; machineId: string; versionId: string }
   /** 一进来就把「选择要跟随的更新」那一屏打开 */
   openSyncOnStart?: boolean
+  /** 从行上「未保存」徽章进来：打开后滚到第一条未保存的参数 */
+  locateUnsaved?: boolean
   /**
    * **编辑模式闸**（2026-10-16，作者：「不管是对比还是那个修改参数，他们的那个
    * 编辑模式布局几乎都要一样」）：true 时**打开先只读**（控件全体降成纯文本值，
@@ -264,6 +267,7 @@ export default function PageParams({
   embedded = false,
   target,
   openSyncOnStart = false,
+  locateUnsaved = false,
   gateEdit = false,
 }: Props) {
   const tr = useT()
@@ -579,6 +583,58 @@ export default function PageParams({
   }, [u, tr])
   /* 超出取值范围的改动 —— 弹层里列出来、把「确认保存」灰掉（作者 2026-10-20） */
   const invalidEntries = changedEntries.filter((e) => e.bad !== null)
+
+  /*
+   * 从「未保存」徽章进来：自己找到第一条改动项，把分类 / 搜索对齐过去，
+   * 等行渲染出来再滚到它、闪一下。只做一次 —— 之后用户切分类或搜索不再被拽回去。
+   * 行锚是 ParamRow 的 `data-key`；卡片会按分类 / 搜索过滤，所以先对齐再审 DOM。
+   */
+  const unsavedKey = changedEntries[0]?.key
+  const unsavedTabId = useMemo(
+    () => (unsavedKey === undefined ? undefined : u.placeOf(unsavedKey)?.tabId),
+    [unsavedKey, u],
+  )
+  const bodyRef = useRef<HTMLDivElement | null>(null)
+  const attachBodyRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      bodyRef.current = el
+      attachBody(el)
+    },
+    [attachBody],
+  )
+  const locatedUnsaved = useRef(false)
+  useEffect(() => {
+    if (locateUnsaved !== true || locatedUnsaved.current) return
+    if (unsavedKey === undefined || unsavedTabId === undefined) return
+    if (categoryId !== unsavedTabId || query !== '') {
+      setCategoryId(unsavedTabId)
+      setQuery('')
+      return
+    }
+    let raf = 0
+    let tries = 0
+    let stop: (() => void) | undefined
+    const seek = () => {
+      const root = bodyRef.current
+      const row =
+        root === null
+          ? undefined
+          : Array.from(root.querySelectorAll<HTMLElement>('[data-key]')).find(
+              (el) => el.dataset.key === unsavedKey,
+            )
+      if (row !== undefined) {
+        locatedUnsaved.current = true
+        stop = locateIntoView(row, { align: 'center' })
+        return
+      }
+      if (tries++ < 60) raf = window.requestAnimationFrame(seek)
+    }
+    raf = window.requestAnimationFrame(seek)
+    return () => {
+      window.cancelAnimationFrame(raf)
+      stop?.()
+    }
+  }, [locateUnsaved, unsavedKey, unsavedTabId, categoryId, query, attachBody])
 
   /**
    * 恢复确认框要列的变化：只收「当前草稿值 ≠ 那一版值」的项（旧 → 新）。
@@ -1053,10 +1109,13 @@ export default function PageParams({
   if (u.error !== null) {
     return (
       <div className={s.page} data-density={density}>
-        <div className={s.emptyBox}>
+        <div className={s.emptyWrap}>
+          <span className={s.emptyMark}>
+            <Icon name="params" size={26} />
+          </span>
           <h2 className={s.emptyTitle}>{tr('params.noCatalog.title')}</h2>
           <p className={s.emptyText}>{tr('params.noCatalog.body')}</p>
-          <p className={s.emptyText}>{say(u.error)}</p>
+          <p className={s.emptyReason}>{say(u.error)}</p>
         </div>
       </div>
     )
@@ -1408,7 +1467,7 @@ export default function PageParams({
                 · 回调 ref（见 useWidth 的注释）→ 元素在 loading 之后才出现也能接上，
                   这才是「双列一直没开」的真根因（RO 压根没被创建过）
             */}
-            <div className={s.bodyWrap} ref={attachBody}>
+            <div className={s.bodyWrap} ref={attachBodyRef}>
               <div className={dualColumn ? s.dual : s.scroll}>
                 {dualColumn ? (
                   <>

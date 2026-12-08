@@ -37,6 +37,8 @@ interface Props {
    * 传递了"我来处理更新"这个意图。
    */
   openSyncOnStart?: boolean
+  /** 从「未保存」徽章进来：打开后自己滚到第一条未保存的参数 */
+  locateUnsaved?: boolean
   host?: HTMLElement | null
   onClose: () => void
 }
@@ -46,6 +48,7 @@ export default function PresetParamsModal({
   density,
   target,
   openSyncOnStart = false,
+  locateUnsaved = false,
   host = null,
   onClose,
 }: Props) {
@@ -77,6 +80,7 @@ export default function PresetParamsModal({
         embedded
         target={target}
         openSyncOnStart={openSyncOnStart}
+        locateUnsaved={locateUnsaved}
         /*
          * **打开先只读**（2026-10-16）：进编辑模式才动得了 —— 与参数对比台、
          * 编辑文件模态框同一个框架（只读 → 进编辑 → 撤销/重做/退出/保存）。

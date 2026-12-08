@@ -594,19 +594,34 @@
 }
 
 /*
- * **有未保存的参数改动**：文件名后一枚小圆点（2026-10-10）。
- * 不是徽章（作者：「不想用徽章……太占位置」）—— 它不占宽度、不带字，
- * 全文在 `title` 里。琥珀 = 仓库里"要注意但没坏"的那一档色（`.localState` 同色）。
+ * **有未保存的参数改动**：文件名后的琥珀徽章，点它直接进这份的参数表。
+ * 琥珀 = 仓库里"要注意但没坏"的那一档色（`.localState[data-state='stale']` 同色族）。
  */
 .unsavedTag {
   flex-shrink: 0;
   padding: 0 6px;
+  border: 0;
   border-radius: 999px;
   background: var(--warn-soft);
   color: var(--warn);
+  font: inherit;
   font-size: var(--fs-label);
   line-height: 18px;
   white-space: nowrap;
+}
+
+button.unsavedTag {
+  cursor: pointer;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease;
+}
+
+button.unsavedTag:hover,
+button.unsavedTag:focus-visible {
+  outline: none;
+  background: var(--warn-ink);
+  color: var(--bg-1);
 }
 
 /* 同名两份：中性灰，不抢「未保存」的警告色 */
@@ -1955,16 +1970,33 @@
   flex: 1 1 auto;
 }
 
-/* 这一条带上唯一带底色的按钮 */
+/*
+ * 这一条带上唯一带底色的按钮。三态各有语义：
+ *   未保存 → 琥珀（与行上那枚徽章同一档）
+ *   在用   → 淡绿（与操作列「在用」那颗同一档）
+ *   其余   → 实心绿 + 白字（正文动作）
+ */
 .dPrimary {
   padding: 5px 14px;
-  border: 1px solid var(--accent);
+  border: 1px solid transparent;
   border-radius: var(--r-sm, 8px);
   background: var(--accent);
   color: #fff;
   font: inherit;
   font-size: var(--fs-body);
   cursor: pointer;
+}
+
+.dPrimary[data-tone='unsaved'] {
+  border-color: var(--warn-line);
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.dPrimary[data-tone='live'] {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent-deep);
 }
 
 .dPrimary:hover {

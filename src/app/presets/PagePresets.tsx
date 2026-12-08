@@ -970,6 +970,8 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
   const [paramModal, setParamModal] = useState<{
     target: { path: string; fileName: string; machineId: string; versionId: string }
     syncFirst: boolean
+    /** 从行上「未保存」徽章进来：弹窗打开后自己滚到第一条改动项 */
+    locateUnsaved: boolean
   } | null>(null)
   /**
    * 「查看放入情况」那个框（2026-11-10）：记的是**哪一份**，每个账号目录的实况由框自己
@@ -1881,6 +1883,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     setParamModal({
       target: { path: behind.path, fileName: behind.fileName, machineId, versionId },
       syncFirst: true,
+      locateUnsaved: false,
     })
     setNote({
       text: msg('presets.page.update.askPick', { name: behind.fileName, count: pending.length }),
@@ -3428,7 +3431,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
    * 与「改这份」（改正文那个纯文本编辑器）是两件事，两份都在菜单上：
    * 那个改的是 TOML 正文，这个改的是参数表。
    */
-  const openParams = (row: PresetTableRow, syncFirst: boolean) => {
+  const openParams = (row: PresetTableRow, syncFirst: boolean, locateUnsaved = false) => {
     menu.close()
     if (paramsWhyNot(row) !== undefined) return
     if (row.scope !== 'local') return
@@ -3442,6 +3445,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     setParamModal({
       target: { path: row.path, fileName: row.fileName, machineId, versionId },
       syncFirst,
+      locateUnsaved,
     })
   }
 
@@ -5580,6 +5584,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
               paramModal?.target ?? { path: '', fileName: '', machineId: '', versionId: '' }
             }
             openSyncOnStart={paramModal?.syncFirst ?? false}
+            locateUnsaved={paramModal?.locateUnsaved ?? false}
             onClose={() => setParamModal(null)}
           />
         </div>

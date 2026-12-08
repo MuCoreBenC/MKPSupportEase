@@ -120,6 +120,7 @@
   --accent: #20b25a;
   --accent-deep: #17924a;
   --accent-soft: rgba(32, 178, 90, 0.12);
+  --accent-line: #b6e3c6;
 
   /*
    * 语义色：危险 / 警示。
@@ -447,6 +448,7 @@
   --accent: #2f9e5b;
   --accent-deep: #279050;
   --accent-soft: rgba(47, 158, 91, 0.18);
+  --accent-line: rgba(47, 158, 91, 0.45);
 
   /* 语义色：危险提亮（深底上的红不提亮就发闷）、警示同理 */
   --danger: #e2685e;
