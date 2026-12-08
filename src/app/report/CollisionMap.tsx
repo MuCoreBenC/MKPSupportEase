@@ -75,6 +75,11 @@ interface Props {
    * 模型几何，那里不摆塔、不摆判据框，图例里也没有塔这一条。
    */
   noTower?: boolean
+  /**
+   * 越界这一屏：即使 `noTower` 也把后端给的 `towerBbox` 画出来（只画框，不画塔身）。
+   * 老记录没有塔框时照旧不画，整屏不因此消失。
+   */
+  towerOptional?: boolean
   /** **塔的判据框不画**（真实塔走线已经在位图里，框只是旧版的辅助线） */
   hideTowerBox?: boolean
   /**
@@ -108,6 +113,7 @@ interface Props {
   pieces?: ReportBoundaryPiece[] | null
   /**
    * **笔尖相对喷嘴的偏移**（mm）：给了就多画一层"笔尖轮廓"。
+   * `null` = 这一趟没有涂胶路径，那一层不画，允许范围也不按它平移。
    *
    * 与模型层重叠的那一段**不绘制**（裁剪掉）—— 两套虚线交错的话，图就废了。
    */
@@ -184,6 +190,7 @@ export default function CollisionMap({
   height,
   label,
   noTower = false,
+  towerOptional = false,
   hideTowerBox = false,
   allowed = null,
   box = null,
@@ -200,7 +207,7 @@ export default function CollisionMap({
    * 塔框：**只有要画塔时才算**（2026-10-27）。`noTower` 那一档（模型俯视图）本来就没有
    * `towerBbox`，下面"没塔就不画整块"的闸按它放行。
    */
-  const tower = noTower ? null : boxOf(collision.towerBbox)
+  const tower = noTower && !towerOptional ? null : boxOf(collision.towerBbox)
   const model = boxOf(collision.modelBbox)
   /*
    * 画图用的模型框：**一个模型一个**（内核按占用格连通块切好的 `modelBoxes`）。
@@ -275,9 +282,9 @@ export default function CollisionMap({
   ]
 
   /*
-   * **允许范围**（越界那一屏，笔尖坐标）→ 画布矩形：红层按它裁（不画框，见 props 注）。
-   * 模型画的是喷嘴坐标，所以范围要先**减去笔偏移**再映射 —— 这样"红的那部分"
-   * 仍然是"笔尖会越界的那部分模型"，与消息里那个数、箭头长度三者对得上。
+   * **允许范围**（越界那一屏）→ 画布矩形：红层按它裁（不画框，见 props 注）。
+   * `pen` 有值 = 判的是涂胶路径，范围先减笔偏移再映射，红的是"笔尖会出界那截模型"；
+   * `pen` 为 null = 这一趟没有涂胶路径，范围直接映射，红的是模型真正超出的那截。
    */
   const penX = pen?.[0] ?? 0
   const penY = pen?.[1] ?? 0
@@ -360,6 +367,8 @@ export default function CollisionMap({
   const penPolys =
     boundaryPolys.length > 0 && (penX !== 0 || penY !== 0)
       ? (pieces ?? [])
+          /* 后端标出哪几块真的涂了胶；没涂的块不画笔尖轮廓 */
+          .filter((p) => p.hasGlue !== false)
           .map((p) =>
             (p.polygon ?? [])
               .filter((q): q is [number, number] => Array.isArray(q) && q.length === 2)
@@ -404,8 +413,30 @@ export default function CollisionMap({
           return <rect key={`${cls}-r${i}`} className={cls} x={lx} y={ty} width={b.w} height={b.h} />
         })
 
+  /* 红色越界区只画真的涂了胶的块；没涂胶的块不存在笔尖越界这回事。
+     老记录没有 hasGlue 标记 ⇒ 维持原来的画法。 */
+  const glueOverflowShapes =
+    (pieces ?? []).length > 0 && (pieces ?? []).some((p) => p.hasGlue === false)
+      ? (pieces ?? [])
+          .filter((p) => p.hasGlue !== false)
+          .flatMap((p, i) => {
+            const pts = (p.polygon ?? [])
+              .filter((q): q is [number, number] => Array.isArray(q) && q.length === 2)
+              .map(([x, y]) => bedPt(x, y))
+            return pts.length >= 3
+              ? [
+                  <polygon
+                    key={`go-${i}`}
+                    className={s.overflow}
+                    points={pts.map(([x, y]) => `${x},${y}`).join(' ')}
+                  />,
+                ]
+              : []
+          })
+      : modelShapes(s.overflow)
+
   /* `noTower` 时 `tower` 恒为 `null`（上面就这么定的），这一串只给要画塔的那两屏用 */
-  const towerShape = noTower ? null : (collision.tower ?? null)
+  const towerShape = noTower && !towerOptional ? null : (collision.tower ?? null)
   const bodyMm = towerShape?.bodyMm ?? tower?.w ?? 0
   /*
    * 塔图那张 svg 自己带"外围结构往外扩多少"的画布：扩展量取**判据框与塔身之差的一半**
@@ -746,7 +777,7 @@ export default function CollisionMap({
               />
             </clipPath>
           </defs>
-          <g clipPath={`url(#${outsideClipId})`}>{modelShapes(s.overflow)}</g>
+          <g clipPath={`url(#${outsideClipId})`}>{glueOverflowShapes}</g>
         </>
       )}
 

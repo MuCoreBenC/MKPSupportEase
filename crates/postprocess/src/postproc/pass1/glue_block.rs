@@ -19,6 +19,7 @@ use crate::gcode::{
 };
 use crate::ir::{Ir, num_strip};
 use crate::postproc::marks;
+use crate::postproc::path_role::{PathFact, PathOrigin};
 
 use super::LineSink;
 use super::glue_group::group_segments;
@@ -191,6 +192,7 @@ fn emit_jump_run(
         }
         let processed = crate::postproc::offset::process_gcode_offset(
             &jump_cmd,
+            PathFact::glue_travel(PathOrigin::Pass1Glue),
             ir_data.toolhead.x_offset,
             ir_data.toolhead.y_offset,
             ir_data.toolhead.z_offset + lift_height,
@@ -215,6 +217,7 @@ fn emit_jump_run(
         let jump_cmd = strip_z_and_e(lines[from].trim());
         let processed = crate::postproc::offset::process_gcode_offset(
             &jump_cmd,
+            PathFact::glue_travel(PathOrigin::Pass1Glue),
             ir_data.toolhead.x_offset,
             ir_data.toolhead.y_offset,
             ir_data.toolhead.z_offset + lift_height,
@@ -760,6 +763,7 @@ fn write_glue_lines(
                 let comp_z = calc_glue_z(0.0, prev_x, prev_y, ir_data, layer_bbox);
                 let processed = crate::postproc::offset::process_gcode_offset(
                     &glue_line,
+                    PathFact::glue_stroke(PathOrigin::Pass1Glue),
                     ir_data.toolhead.x_offset,
                     ir_data.toolhead.y_offset,
                     ir_data.toolhead.z_offset + ir_data.glue.z_offset + comp_z,
@@ -1246,6 +1250,7 @@ pub(crate) fn emit_glue_block(
                 ));
                 let offset_result = crate::postproc::offset::process_gcode_offset(
                     &repos_cmd,
+                    PathFact::glue_travel(PathOrigin::Pass1Glue),
                     ir_data.toolhead.x_offset,
                     ir_data.toolhead.y_offset,
                     ir_data.toolhead.z_offset,
@@ -1278,6 +1283,7 @@ pub(crate) fn emit_glue_block(
                 ));
                 let offset_result = crate::postproc::offset::process_gcode_offset(
                     &repos_cmd,
+                    PathFact::glue_travel(PathOrigin::Pass1Glue),
                     ir_data.toolhead.x_offset,
                     ir_data.toolhead.y_offset,
                     ir_data.toolhead.z_offset + ir_data.glue.inter_model_lift_height,
@@ -1306,6 +1312,7 @@ pub(crate) fn emit_glue_block(
                 ));
                 let offset_result = crate::postproc::offset::process_gcode_offset(
                     &repos_cmd,
+                    PathFact::glue_travel(PathOrigin::Pass1Glue),
                     ir_data.toolhead.x_offset,
                     ir_data.toolhead.y_offset,
                     ir_data.toolhead.z_offset,
@@ -1457,6 +1464,7 @@ pub(crate) fn emit_glue_block(
                     }
                     let processed = crate::postproc::offset::process_gcode_offset(
                         &revit_line,
+                        PathFact::glue_stroke(PathOrigin::Pass1Glue),
                         ir_data.toolhead.x_offset,
                         ir_data.toolhead.y_offset,
                         ir_data.toolhead.z_offset + ir_data.glue.z_offset,
@@ -1493,6 +1501,7 @@ pub(crate) fn emit_glue_block(
                 ));
                 let offset_result = crate::postproc::offset::process_gcode_offset(
                     &revit_repos_cmd,
+                    PathFact::glue_travel(PathOrigin::Pass1Glue),
                     ir_data.toolhead.x_offset,
                     ir_data.toolhead.y_offset,
                     ir_data.toolhead.z_offset + ir_data.glue.inter_model_lift_height,
@@ -1515,6 +1524,7 @@ pub(crate) fn emit_glue_block(
                 ));
                 let offset_result = crate::postproc::offset::process_gcode_offset(
                     &revit_repos_cmd,
+                    PathFact::glue_travel(PathOrigin::Pass1Glue),
                     ir_data.toolhead.x_offset,
                     ir_data.toolhead.y_offset,
                     ir_data.toolhead.z_offset,
@@ -1558,6 +1568,7 @@ pub(crate) fn emit_glue_block(
                 ));
                 let offset_result = crate::postproc::offset::process_gcode_offset(
                     &inpos_cmd,
+                    PathFact::glue_travel(PathOrigin::Pass1Glue),
                     ir_data.toolhead.x_offset,
                     ir_data.toolhead.y_offset,
                     ir_data.toolhead.z_offset + ir_data.glue.inter_model_lift_height,
@@ -1580,6 +1591,7 @@ pub(crate) fn emit_glue_block(
                 ));
                 let offset_result = crate::postproc::offset::process_gcode_offset(
                     &inpos_cmd,
+                    PathFact::glue_travel(PathOrigin::Pass1Glue),
                     ir_data.toolhead.x_offset,
                     ir_data.toolhead.y_offset,
                     ir_data.toolhead.z_offset,
@@ -1676,6 +1688,7 @@ pub(crate) fn emit_glue_block(
         );
         let offset_result = crate::postproc::offset::process_gcode_offset(
             "G1 X20 Y10.19",
+            PathFact::tower_move(),
             ir_data.wiping.wiper_x - tower_bbox.min_x,
             ir_data.wiping.wiper_y - tower_bbox.min_y,
             current_layer_height + 3.0,

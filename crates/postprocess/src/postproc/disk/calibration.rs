@@ -15,6 +15,7 @@ use crate::postproc::calib_models::{self, ModelProfile, ProfileMatch};
 use crate::postproc::calibration::CalibrationReceipt;
 use crate::postproc::machine_dims::{self, get_machine_dimensions};
 use crate::postproc::offset::{MM_PER_MINUTE, process_gcode_offset};
+use crate::postproc::path_role::{PathFact, PathOrigin};
 
 /// 校准「切笔」安全抬升量的量程（mm）。
 ///
@@ -432,6 +433,7 @@ fn generate_xy_calibration(
         );
         let offset_result = process_gcode_offset(
             &origin_cali_line,
+            PathFact::glue_travel(PathOrigin::Calibration),
             ir_data.toolhead.x_offset,
             ir_data.toolhead.y_offset + cali_accumulate,
             ir_data.toolhead.z_offset + ir_data.glue.z_offset,
@@ -462,6 +464,7 @@ fn generate_xy_calibration(
         );
         let offset_result = process_gcode_offset(
             &draw_line,
+            PathFact::glue_stroke(PathOrigin::Calibration),
             ir_data.toolhead.x_offset,
             ir_data.toolhead.y_offset + cali_accumulate,
             0.0,
@@ -502,6 +505,7 @@ fn generate_xy_calibration(
         );
         let offset_result = process_gcode_offset(
             &origin_cali_line,
+            PathFact::glue_travel(PathOrigin::Calibration),
             ir_data.toolhead.x_offset + cali_accumulate,
             ir_data.toolhead.y_offset,
             ir_data.toolhead.z_offset + ir_data.glue.z_offset,
@@ -532,6 +536,7 @@ fn generate_xy_calibration(
         );
         let offset_result = process_gcode_offset(
             &draw_line,
+            PathFact::glue_stroke(PathOrigin::Calibration),
             ir_data.toolhead.x_offset + cali_accumulate,
             ir_data.toolhead.y_offset,
             0.0,
@@ -607,6 +612,7 @@ fn generate_z_offset_calibration(
         );
         let offset_result = process_gcode_offset(
             &align_point,
+            PathFact::glue_travel(PathOrigin::Calibration),
             ir_data.toolhead.x_offset,
             ir_data.toolhead.y_offset,
             ir_data.toolhead.z_offset + ir_data.glue.z_offset,
@@ -631,6 +637,7 @@ fn generate_z_offset_calibration(
         if sing_lines.len() > 1 {
             let offset_result = process_gcode_offset(
                 sing_lines[1],
+                PathFact::glue_travel(PathOrigin::Calibration),
                 ir_data.toolhead.x_offset + offset_accumulate + fr_calibe_x_start,
                 ir_data.toolhead.y_offset + fr_calibe_y_start,
                 0.0,
@@ -649,6 +656,7 @@ fn generate_z_offset_calibration(
         for sing_line in &sing_lines {
             let offset_result = process_gcode_offset(
                 sing_line,
+                PathFact::glue_stroke(PathOrigin::Calibration),
                 ir_data.toolhead.x_offset + offset_accumulate + fr_calibe_x_start,
                 ir_data.toolhead.y_offset + fr_calibe_y_start,
                 0.0,
@@ -782,6 +790,7 @@ fn generate_repetition_calibration(
             };
             let offset_result = process_gcode_offset(
                 l_line,
+                PathFact::glue_stroke(PathOrigin::Calibration),
                 ir_data.toolhead.x_offset,
                 y_adjust,
                 ir_data.toolhead.z_offset + ir_data.glue.z_offset,
@@ -1007,6 +1016,7 @@ fn generate_xy_calibration_new(
         );
         output.push(process_gcode_offset(
             &origin_cali_line,
+            PathFact::glue_travel(PathOrigin::Calibration),
             ir_data.toolhead.x_offset,
             ir_data.toolhead.y_offset + cali_accumulate,
             ir_data.toolhead.z_offset + ir_data.glue.z_offset,
@@ -1036,6 +1046,7 @@ fn generate_xy_calibration_new(
         );
         output.push(process_gcode_offset(
             &draw_line,
+            PathFact::glue_stroke(PathOrigin::Calibration),
             ir_data.toolhead.x_offset,
             ir_data.toolhead.y_offset + cali_accumulate,
             0.0,
@@ -1072,6 +1083,7 @@ fn generate_xy_calibration_new(
         );
         output.push(process_gcode_offset(
             &origin_cali_line,
+            PathFact::glue_travel(PathOrigin::Calibration),
             ir_data.toolhead.x_offset + cali_accumulate,
             ir_data.toolhead.y_offset,
             ir_data.toolhead.z_offset + ir_data.glue.z_offset,
@@ -1101,6 +1113,7 @@ fn generate_xy_calibration_new(
         );
         output.push(process_gcode_offset(
             &draw_line,
+            PathFact::glue_stroke(PathOrigin::Calibration),
             ir_data.toolhead.x_offset + cali_accumulate,
             ir_data.toolhead.y_offset,
             0.0,
@@ -1201,6 +1214,7 @@ fn generate_z_offset_calibration_new(
         );
         output.push(process_gcode_offset(
             &align_point,
+            PathFact::glue_travel(PathOrigin::Calibration),
             ir_data.toolhead.x_offset,
             ir_data.toolhead.y_offset,
             ir_data.toolhead.z_offset + ir_data.glue.z_offset,
@@ -1224,6 +1238,7 @@ fn generate_z_offset_calibration_new(
         if sing_lines.len() > 1 {
             output.push(process_gcode_offset(
                 sing_lines[1],
+                PathFact::glue_travel(PathOrigin::Calibration),
                 ir_data.toolhead.x_offset + offset_accumulate + fr_calibe_x_start,
                 ir_data.toolhead.y_offset + fr_calibe_y_start,
                 0.0,
@@ -1241,6 +1256,7 @@ fn generate_z_offset_calibration_new(
         for sing_line in &sing_lines {
             output.push(process_gcode_offset(
                 sing_line,
+                PathFact::glue_stroke(PathOrigin::Calibration),
                 ir_data.toolhead.x_offset + offset_accumulate + fr_calibe_x_start,
                 ir_data.toolhead.y_offset + fr_calibe_y_start,
                 0.0,

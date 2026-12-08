@@ -8,6 +8,7 @@ import {
 import { resolvePpScene } from '../dev/ppScenes'
 import { t } from '../i18n'
 import { NotImplementedError } from './errors'
+import type { ReportBoundary } from './contract'
 
 /**
  * 演示环境里"已经落过的导出落点"（2026-11-04）。
@@ -60,6 +61,8 @@ function previewEmit(event: string, payload: unknown): void {
 /** 这一屏现在的样子（`getPostProcessRun` 的答案；答复 / 停止之后换的也是它） */
 let previewRun: PostProcessRun | null = null
 let previewTimer = 0
+/** `ask-error` 那一档：下一次答复要失败，才能看到问句的报错逃生 */
+let previewAnswerFails = false
 
 /** 调试那一趟的动作参数（问句与结果两屏共用一份） */
 const PREVIEW_DEBUG_PLAN: DebugPlan = {
@@ -161,11 +164,14 @@ function previewStop(message: string): void {
   previewEmit(POSTPROCESS_FINISHED, finished)
 }
 
-function devPostProcessRun(): PostProcessRun | null {
+function devPostProcessRun(raw?: string): PostProcessRun | null {
   if (!import.meta.env.DEV) return null
   /* 名字或序号都认（`?pp=relocate` / `?pp=5`），清单住在 `src/dev/ppScenes.ts` */
-  const which = resolvePpScene(new URLSearchParams(window.location.search).get('pp'))
+  const which = resolvePpScene(
+    raw ?? new URLSearchParams(window.location.search).get('pp'),
+  )
   if (which === null) return null
+  previewAnswerFails = which === 'ask-error'
 
   const facts = {
     gcodeMachine: 'A1',
@@ -525,6 +531,140 @@ function devPostProcessRun(): PostProcessRun | null {
     }
   }
 
+  if (which === 'boundary-fail') {
+    const boundary: ReportBoundary = {
+      limit: { xMin: 0, xMax: 180, yMin: 0, yMax: 180 },
+      pen: [-0.4, 0.4],
+      pieces: [
+        {
+          bbox: { xMin: 168, xMax: 186, yMin: 120, yMax: 140 },
+          polygon: [[168, 120], [186, 120], [186, 140], [168, 140]],
+          shift: [-6.8, 0],
+        },
+        {
+          bbox: { xMin: 150, xMax: 170, yMin: 80, yMax: 100 },
+          polygon: [[150, 80], [170, 80], [170, 100], [150, 100]],
+          shift: [0, -11],
+        },
+      ],
+    }
+    return {
+      ...base,
+      question: null,
+      finished: failedFinished(t('mock.pp.boundary'), 'E_GCODE_BOUNDARY_001', { boundary }),
+    }
+  }
+
+  if (which === 'calib-not-model') {
+    return {
+      ...base,
+      finished: null,
+      question: {
+        questionKind: 'calibration-not-a-model',
+        text: t('mock.ask.calibNotModel'),
+        deadlineUnixMs: Date.now() + 110_000,
+        choices: [
+          { id: 'force-print', label: t('mock.choice.forcePrint'), accent: true },
+        ],
+      },
+    }
+  }
+
+  if (which === 'ask-error') {
+    return {
+      ...base,
+      finished: null,
+      question: {
+        questionKind: 'calibration-mode',
+        text: t('mock.ask.calib'),
+        deadlineUnixMs: Date.now() + 110_000,
+        choices: [
+          { id: 'print', label: t('mock.choice.print'), accent: true },
+          { id: 'direct', label: t('mock.choice.direct'), accent: false },
+        ],
+      },
+    }
+  }
+
+  if (which === 'fail-warn') {
+    return {
+      ...base,
+      question: null,
+      finished: failedFinished(t('mock.pp.failWarn'), 'E_GCODE_BOUNDARY_001', {
+        warnings: [t('mock.warn.scarf')],
+      }),
+    }
+  }
+
+  if (which === 'warn-multi') {
+    return {
+      ...base,
+      question: null,
+      finished: okFinished(
+        { penX: -1, penY: 18.6, penZ: 3.8, glueSpeed: 70 },
+        { warnings: [t('mock.warn.scarf'), t('mock.warn.second')] },
+      ),
+    }
+  }
+
+  if (which === 'debug-custom') {
+    const customPlan: DebugPlan = {
+      ...PREVIEW_DEBUG_PLAN,
+      custom_gcode: 'G1 X20 Y0\nG1 Z5\nG1 X267 Y276',
+    }
+    return {
+      ...base,
+      facts: { ...debugFacts, debug: customPlan },
+      question: null,
+      finished: okFinished({
+        penX: -1, penY: 18.6, penZ: 3.8, glueSpeed: 70, debug: customPlan,
+      }),
+    }
+  }
+
+  if (which === 'calib-unknown') {
+    return {
+      ...base,
+      question: null,
+      finished: failedFinished(t('mock.pp.calibUnknown'), 'E_CALIB_UNRECOGNIZED_001'),
+    }
+  }
+
+  if (which === 'relocate-warn') {
+    return {
+      ...base,
+      question: null,
+      finished: okFinished(
+        { penX: -1, penY: 18.6, penZ: 3.8, glueSpeed: 70 },
+        {
+          geo: relocateGeo,
+          relocation: {
+            choice: 'relocate',
+            from: [20, 20],
+            to: [18.2, 50.9],
+            movedMm: 31,
+            beforeConflictCount: 97,
+            afterConflictCount: 0,
+            verified: true,
+            towerHeightMm: 60,
+            before: relocateGeo.collision,
+          },
+          warnings: [t('mock.warn.scarf')],
+        },
+      ),
+    }
+  }
+
+  if (which === 'replay') {
+    return {
+      ...base,
+      preview: false,
+      replay: true,
+      question: null,
+      finished: okFinished({ penX: -1, penY: 18.6, penZ: 3.8, glueSpeed: 70 }),
+    }
+  }
+
   if (which === 'stop') {
     return {
       ...base,
@@ -569,6 +709,29 @@ function devPostProcessRun(): PostProcessRun | null {
     },
   }
 }
+
+/**
+ * 调参台用：不刷新页面换一个预览场景。
+ * 事件按开场的顺序重放一遍，`usePostProcessRun` 会把它当成新的一趟顶掉旧的。
+ */
+export function switchPpScene(raw: string): void {
+  if (!import.meta.env.DEV) return
+  const which = resolvePpScene(raw)
+  if (which === null) return
+  const run = devPostProcessRun(which)
+  if (run === null) return
+  previewRun = run
+  previewEmit(POSTPROCESS_STARTED, {
+    presetName: run.presetName,
+    gcodeName: run.gcodeName,
+    preview: run.preview,
+  })
+  if (run.facts !== null) previewEmit(POSTPROCESS_FACTS, run.facts)
+  if (run.progress !== null) previewEmit(POSTPROCESS_PROGRESS, run.progress)
+  if (run.question !== null) previewEmit(POSTPROCESS_QUESTION, run.question)
+  if (run.finished !== null) previewEmit(POSTPROCESS_FINISHED, run.finished)
+}
+
 import type {
   ActiveOrigin,
   ActivePreset,
@@ -2122,6 +2285,10 @@ export const mockApi: MkpApi = {
   async answerPostProcess(questionKind: string, id: string) {
     if (previewRun === null) {
       throw new NotImplementedError('answerPostProcess', t('mock.preview.noRun'))
+    }
+    if (previewAnswerFails) {
+      previewAnswerFails = false
+      throw new Error(t('mock.pp.answerLate'))
     }
     if (id === 'stop') {
       previewStop(t('mock.report.stopped'))

@@ -33,6 +33,14 @@ impl Box4 {
             y_max: b.y_max,
         }
     }
+
+    /// 点是否落在框内（含 tol 毫米容差，给格网取整留余量）。
+    fn contains(&self, x: f64, y: f64, tol: f64) -> bool {
+        x >= self.x_min - tol
+            && x <= self.x_max + tol
+            && y >= self.y_min - tol
+            && y <= self.y_max + tol
+    }
 }
 
 /// **报告页那张「走线投影」**：板内挤出线按 `cell_mm` 栅格化后编成 PNG（透明底）。
@@ -1299,8 +1307,10 @@ pub struct BoundaryPiece {
     pub polygon: Vec<[f64; 2]>,
     /// 这一块的框（mm，**喷嘴坐标**）
     pub bbox: Box4,
-    /// 建议位移（mm，含符号）：`[0, 0]` = 这块本来就在笔尖允许范围里
+    /// 建议位移（mm，含符号）：`[0, 0]` = 模型与涂胶路径都在允许范围里
     pub shift: [f64; 2],
+    /// 这一块真的有涂胶笔画吗？界面只给有涂胶的块画笔尖轮廓与红色越界区。
+    pub has_glue: bool,
 }
 
 /// 把一块挪进 `limit` 的最小平移；按 0.1mm **向外**取整（与消息里那个数是同一份）。
@@ -1337,17 +1347,31 @@ fn shift_into(b: &Box4, limit: &Box4) -> [f64; 2] {
 /// 板外那截正是报告页要标红的东西。同一批样本、同一套连通块/凸包（[`Occupancy`]），
 /// 只换格网范围：**实测范围 ∪ 允许范围**（`mark` 会丢格网外的点，格网小了越界点就没了）。
 ///
-/// 点是 G-code 原坐标，出来之前统一加笔偏移 —— 与越界判据（`offset.rs`）同一个坐标系，
-/// 于是图上凸出去的那块与消息里那句"超出 X mm"是同一件事。
-pub fn model_pieces_beyond(content: &[String], ir: &Ir, limit: &Box4) -> Vec<BoundaryPiece> {
+/// 轮廓点是 G-code 原坐标（喷嘴坐标）。`pen` 有值代表判据在涂胶路径上（笔尖坐标）。
+///
+/// `offender` 是内核真正判超界的那一点（判据坐标系）：只有它所在的那一块给位移与箭头，
+/// 位移量按这一点算，不按整块包围盒推。早检没有单点时退回按模型包围盒算。
+pub fn model_pieces_beyond(
+    content: &[String],
+    ir: &Ir,
+    limit: &Box4,
+    pen: Option<(f64, f64)>,
+    offender: Option<(f64, f64)>,
+) -> Vec<BoundaryPiece> {
     /* 一、收点：与碰撞检测同一批样本（带 E 的模型移动；切片器自己的擦料塔不算） */
     let mut points: Vec<[f64; 2]> = Vec::new();
+    /* 真正会生成涂胶笔画的 FEATURE（支撑面 / 熨烫）—— 不是所有模型都有涂胶 */
+    let mut glue_points: Vec<[f64; 2]> = Vec::new();
     let mut in_prime_tower = false;
+    let mut in_glue_feature = false;
     for line in content {
         let trimmed = line.trim();
         if crate::gcode::has_slicer_comment_prefix(trimmed, "FEATURE") {
             in_prime_tower =
                 crate::gcode::has_slicer_comment_prefix(trimmed, "FEATURE: Prime tower");
+            in_glue_feature = crate::gcode::markers::GLUE_CONTINUOUS_FEATURES
+                .iter()
+                .any(|name| trimmed.contains(&format!("FEATURE: {name}")));
             continue;
         }
         let Some((x, y)) = is_extrusion_move(line) else {
@@ -1357,6 +1381,9 @@ pub fn model_pieces_beyond(content: &[String], ir: &Ir, limit: &Box4) -> Vec<Bou
             continue;
         }
         points.push([x, y]);
+        if in_glue_feature {
+            glue_points.push([x, y]);
+        }
     }
     if points.is_empty() {
         return Vec::new();
@@ -1385,12 +1412,29 @@ pub fn model_pieces_beyond(content: &[String], ir: &Ir, limit: &Box4) -> Vec<Bou
 
     /* 三、逐块搬出来（boxes 与 polygons 都由同一批连通块生成，顺序一一对应）。
      *
-     * ★ 几何是**喷嘴坐标**（原样，不加笔偏移）：切片器里看到的是什么位置，图上就是什么
-     *   位置 —— 加了笔偏移会整盘推向 +Y（A1 mini 的 Y 偏移 23mm），底部留白凭空变大。
-     *   笔尖那一层由界面用 `BoundaryRecord.pen` 平移出来。
-     *   `shift` 仍按**笔尖坐标**算（bbox + 笔偏移 对 limit）：那是判据的坐标系，
-     *   位移向量与坐标系无关，数值与消息里那句同一个。 */
-    let (dx, dy) = (ir.toolhead.x_offset, ir.toolhead.y_offset);
+     * ★ 几何是**喷嘴坐标**：切片器里看到的是什么位置，图上就是什么位置。
+     * ★ 位移按这一块里**真正出界的涂胶点**算：同一块多个点取各轴需要更大的那一份；
+     *   别的块只要没有涂胶点出界就不给箭头，不拿整块包围盒 + 笔偏移去推。
+     * ★ 早检没有 pen / 涂胶点，才退回按整块模型包围盒算。 */
+    let offender_nozzle = offender.map(|(x, y)| match pen {
+        Some((dx, dy)) => (x - dx, y - dy),
+        None => (x, y),
+    });
+    let shift_of_point = |x: f64, y: f64| {
+        let (px, py) = match pen {
+            Some((dx, dy)) => (x + dx, y + dy),
+            None => (x, y),
+        };
+        shift_into(
+            &Box4 {
+                x_min: px,
+                x_max: px,
+                y_min: py,
+                y_max: py,
+            },
+            limit,
+        )
+    };
     occ.boxes()
         .iter()
         .zip(occ.polygons())
@@ -1401,16 +1445,42 @@ pub fn model_pieces_beyond(content: &[String], ir: &Ir, limit: &Box4) -> Vec<Bou
                 y_min: b.y_min,
                 y_max: b.y_max,
             };
-            let pen_bbox = Box4 {
-                x_min: b.x_min + dx,
-                x_max: b.x_max + dx,
-                y_min: b.y_min + dy,
-                y_max: b.y_max + dy,
+            let mut out_shifts: Vec<[f64; 2]> = Vec::new();
+            for [x, y] in &glue_points {
+                if bbox.contains(*x, *y, 0.5) {
+                    let s = shift_of_point(*x, *y);
+                    if s != [0.0, 0.0] {
+                        out_shifts.push(s);
+                    }
+                }
+            }
+            if let Some((nx, ny)) = offender_nozzle {
+                if bbox.contains(nx, ny, 0.5) {
+                    let s = shift_of_point(nx, ny);
+                    if s != [0.0, 0.0] && !out_shifts.contains(&s) {
+                        out_shifts.push(s);
+                    }
+                }
+            }
+            let further = |a: f64, b: f64| if a.abs() >= b.abs() { a } else { b };
+            let shift = if !out_shifts.is_empty() {
+                out_shifts.iter().fold([0.0, 0.0], |acc, s| {
+                    [further(acc[0], s[0]), further(acc[1], s[1])]
+                })
+            } else if pen.is_none() {
+                shift_into(&bbox, limit)
+            } else {
+                [0.0, 0.0]
             };
+            let has_glue = glue_points
+                .iter()
+                .any(|[x, y]| bbox.contains(*x, *y, 0.5))
+                || offender_nozzle.is_some_and(|(x, y)| bbox.contains(x, y, 0.5));
             BoundaryPiece {
                 polygon: poly.clone(),
+                shift,
                 bbox,
-                shift: shift_into(&pen_bbox, limit),
+                has_glue,
             }
         })
         .collect()
@@ -2501,11 +2571,9 @@ mod tests {
         v.iter().map(|s| s.to_string()).collect()
     }
 
-    /// **越界那一趟的几何画在喷嘴坐标里**（2026-11-19）：切片器看到模型在哪，图上就在哪。
-    ///
-    /// 笔偏移只进 `shift` 的判定（判据是笔尖）：这块模型自己没出板，是**笔尖**出去了。
+    /// **几何是喷嘴坐标，位移仍要兜住涂胶路径**：模型自己没出板，笔尖出去了一样给箭头。
     #[test]
-    fn boundary_pieces_stay_in_nozzle_space_while_the_shift_judges_the_pen() {
+    fn boundary_pieces_keep_nozzle_geometry_but_shift_for_the_pen() {
         let mut ir = Ir::default();
         ir.machine.min_x = 0.0;
         ir.machine.max_x = 256.0;
@@ -2514,18 +2582,25 @@ mod tests {
         /* 笔尖比喷嘴偏 +23mm（A1 mini 那台真机就是这组数） */
         ir.toolhead.y_offset = 23.0;
 
-        /* 模型自己的上沿 170（离板边还有 10mm），笔尖上沿 193 —— 越界 13 */
-        let content = lines(&["G1 X100 Y170 E0.5", "G1 X101 Y170 E0.5"]);
+        /* 模型自己的上沿 170（离板边还有 10mm），笔尖推算 193 —— 要给出往回挪的建议 */
+        let content = lines(&[
+            "; FEATURE: Support interface",
+            "G1 X100 Y170 E0.5",
+            "G1 X101 Y170 E0.5",
+        ]);
         let limit = Box4 {
             x_min: 0.0,
             x_max: 256.0,
             y_min: 0.0,
             y_max: 180.0,
         };
-        let pieces = model_pieces_beyond(&content, &ir, &limit);
-        assert_eq!(pieces.len(), 1, "两块相邻的点是一块模型");
+        let with_pen = model_pieces_beyond(&content, &ir, &limit, Some((0.0, 23.0)), None);
+        let no_pen = model_pieces_beyond(&content, &ir, &limit, None, None);
+        assert_eq!(with_pen.len(), 1, "两块相邻的点是一块模型");
+        assert_eq!(no_pen.len(), 1);
+        assert_eq!(no_pen[0].shift, [0.0, 0.0], "没涂胶的那一趟不给箭头");
 
-        let p = &pieces[0];
+        let p = &with_pen[0];
         assert!(
             p.bbox.y_max <= 180.0,
             "几何必须是喷嘴坐标（模型自己没出板）：{:?}",
@@ -2536,11 +2611,7 @@ mod tests {
             "轮廓也不许带笔偏移：{:?}",
             p.polygon
         );
-        assert!(
-            p.shift[1] < 0.0,
-            "判据是笔尖：这一块要往回挪，shift={:?}",
-            p.shift
-        );
+        assert!(p.shift[1] < 0.0, "笔尖出界要给往回挪的箭头：{:?}", p.shift);
     }
 
     /// 9.6 命中侧：挤出点落进塔包围盒 → has_collision + Model 类型 + 建议位移。
@@ -2560,7 +2631,7 @@ mod tests {
     }
 
     /// **越界几何**（2026-11-19）：板外的点也要算（要画的就是那一截）、逐块分开、
-    /// 轮廓是**喷嘴坐标**（切片器所见），每块给出"把笔尖挪进允许范围"的位移。
+    /// 轮廓是**喷嘴坐标**（切片器所见），每块给出"把模型与涂胶路径都挪进去"的位移。
     #[test]
     fn boundary_pieces_keep_the_overflow_and_carry_per_model_shifts() {
         let mut ir = tower_ir();
@@ -2570,6 +2641,7 @@ mod tests {
             "G1 X10 Y10 E0.4",
             "G1 X12 Y10 E0.4",
             /* 第二块：整块都在板外 —— 按板裁点那一套会把它整个丢掉 */
+            "; FEATURE: Support interface",
             "G1 X150 Y196 E0.4",
             "G1 X152 Y196 E0.4",
         ]);
@@ -2579,7 +2651,7 @@ mod tests {
             y_min: 0.0,
             y_max: 180.0,
         };
-        let pieces = model_pieces_beyond(&content, &ir, &limit);
+        let pieces = model_pieces_beyond(&content, &ir, &limit, Some((0.0, 2.0)), None);
 
         assert_eq!(pieces.len(), 2, "两块模型要分开，越界那块不许被丢掉");
         let inside = pieces
@@ -2594,8 +2666,83 @@ mod tests {
             .expect("越界那块");
         assert!(outside.polygon.len() >= 3, "一块模型一条轮廓");
         assert_eq!(outside.bbox.y_min, 196.0, "轮廓是喷嘴坐标（不加笔偏移）");
-        assert_eq!(outside.shift[1], -20.0, "笔尖比喷嘴高 2：198+2 要挪回 180");
+        assert_eq!(outside.shift[1], -18.0, "出界点笔尖 198 回 180 需挪 18mm");
         assert_eq!(outside.shift[0], 0.0, "X 没越界");
+    }
+
+    /// **后端标出哪块真的涂了胶**：只有支撑面 / 熨烫那块有涂胶，底面那块没有。
+    #[test]
+    fn only_glue_feature_pieces_are_marked_as_glued() {
+        let ir = tower_ir();
+        let content = lines(&[
+            "; FEATURE: Support interface",
+            "G1 X10 Y10 E0.4",
+            "; FEATURE: Bottom surface",
+            "G1 X150 Y150 E0.4",
+        ]);
+        let limit = Box4 {
+            x_min: -10.0,
+            x_max: 180.0,
+            y_min: 0.0,
+            y_max: 180.0,
+        };
+        let pieces = model_pieces_beyond(&content, &ir, &limit, None, None);
+        assert_eq!(pieces.len(), 2);
+        assert!(pieces.iter().any(|p| p.has_glue), "支撑面那块有涂胶");
+        assert!(pieces.iter().any(|p| !p.has_glue), "底面那块没有涂胶");
+    }
+
+    /// **每块涂胶笔画各自出界时都要标**：不是只标内核先撞到的那一笔。
+    #[test]
+    fn every_glued_piece_beyond_the_limit_carries_a_shift() {
+        let mut ir = tower_ir();
+        ir.machine.max_y = 180.0;
+        ir.toolhead.y_offset = 23.0;
+        let content = lines(&[
+            "; FEATURE: Support interface",
+            "G1 X10 Y170 E0.4",
+            "G1 X150 Y170 E0.4",
+        ]);
+        let limit = Box4 {
+            x_min: -10.0,
+            x_max: 180.0,
+            y_min: 0.0,
+            y_max: 180.0,
+        };
+        let pieces = model_pieces_beyond(&content, &ir, &limit, Some((0.0, 23.0)), None);
+        assert_eq!(pieces.len(), 2);
+        assert!(
+            pieces.iter().all(|p| p.shift[1] < 0.0),
+            "两块各有涂胶点出界，都要给箭头：{:?}",
+            pieces.iter().map(|p| p.shift).collect::<Vec<_>>()
+        );
+    }
+
+    /// **只标真正越界那一笔所在的那块**：另一块即使包围盒 + 笔偏移更靠外，也不给箭头。
+    #[test]
+    fn only_the_offending_piece_carries_a_shift() {
+        let mut ir = tower_ir();
+        ir.machine.max_y = 180.0;
+        ir.toolhead.y_offset = 2.0;
+        let content = lines(&[
+            "G1 X10 Y10 E0.4",
+            "G1 X12 Y10 E0.4",
+            "G1 X150 Y196 E0.4",
+            "G1 X152 Y196 E0.4",
+        ]);
+        let limit = Box4 {
+            x_min: -10.0,
+            x_max: 180.0,
+            y_min: 0.0,
+            y_max: 180.0,
+        };
+        /* offender 是笔尖坐标；第二块喷嘴 (150,196) + pen (0,2) */
+        let pieces = model_pieces_beyond(&content, &ir, &limit, Some((0.0, 2.0)), Some((150.0, 198.0)));
+        assert_eq!(pieces.len(), 2);
+        let shifted: Vec<_> = pieces.iter().filter(|p| p.shift != [0.0, 0.0]).collect();
+        assert_eq!(shifted.len(), 1, "只有越界那一块给位移");
+        assert_eq!(shifted[0].bbox.y_min, 196.0, "标的是第二块");
+        assert_eq!(shifted[0].shift[1], -18.0, "位移按越界点算，不按包围盒算");
     }
 
     /// 9.6 不命中侧：模型全部远离塔 → 无冲突；且 UseTowers=false 时整体跳过。

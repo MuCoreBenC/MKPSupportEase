@@ -135,9 +135,8 @@
   will-change: opacity;
 }
 /*
- * 末段「挤压感」的载体：外壳宽度过冲到 66px（小于自然 71px）时，
- * 这个 flex 条目会被压窄，里面的图标/svg 跟着缩；回到 71px 又恢复。
- * 试验台逐帧量到的是 svg 14 → 11 → 14，不是整枚胶囊 scale。
+ * 末段「挤压感」的载体：外壳宽度过冲时这个 flex 条目被压窄，图标跟着缩，
+ * 回到终态又恢复。替身沿用真胶囊的 16px 图标，交棒那一刻不跳尺寸。
  */
 .morphCapInner {
   display: flex;
@@ -151,13 +150,11 @@
   min-width: 0;
   max-width: 100%;
 }
-/* 标题栏真胶囊的图标槽是 16，但里面的 SVG 在试验台里是 14 —— 替身照试验台 */
+/* 尺寸不在这里另写：和真胶囊走同一份 .icon svg，收起交棒时图标不会突然放大。 */
 .morphCapInner svg {
   flex-shrink: 1;
   min-width: 0;
   max-width: 100%;
-  width: 14px;
-  height: 14px;
 }
 
 .box {
@@ -277,8 +274,9 @@
  * 有副标题的（标题 + 文件名/说明两行）保持原样 —— 两行本来就该占那么高。
  */
 .head[data-solo] {
-  padding-top: 10px;
-  padding-bottom: 9px;
+  height: var(--pp-head-h, 46px);
+  padding-top: 0;
+  padding-bottom: 0;
 }
 
 .headText {
@@ -308,7 +306,7 @@
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
 }
 
 .titleRow > .title {
@@ -341,6 +339,22 @@
 }
 
 .sub {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--fs-label);
+  color: var(--text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
+ * 与标题同一行的副标题：回执槽（`flex: 1 1 auto`）吃掉中间空白 ⇒ 文件名落到最右。
+ * 文件名长的时候允许它往左多占一段（标题右边那块空位本来就没别人用），
+ * 真到放不下才收省略号 —— 标题栏始终只占一行。
+ */
+.subInline {
+  flex: 0 1 auto;
+  max-width: 70%;
   min-width: 0;
   overflow: hidden;
   font-size: var(--fs-label);

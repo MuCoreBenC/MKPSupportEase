@@ -211,12 +211,14 @@ export interface ReportBoundaryPiece {
   bbox?: ReportBox4
   /** 建议位移（mm，含符号）：把这块挪进允许范围的最小平移；`[0, 0]` = 没越界 */
   shift?: [number, number]
+  /** 内核判定这一块真的有涂胶笔画；没涂的块不画笔尖轮廓与红色越界区 */
+  hasGlue?: boolean
 }
 
 /**
  * **越界那一趟的几何**（2026-11-19，`_meta.json` 顶层 `boundary`）。
  *
- * `limit` 是判据用的允许范围（`_001` 机型打印范围 / `_002` 涂胶范围），
+ * `limit` 是内核 `BoundaryLimit` 事实给出的允许范围（机型打印范围 / 涂胶范围），
  * `pieces` 是一块模型一条（轮廓 + 建议位移）。图上凸出 `limit` 的那部分标红，
  * 越界的块各一支箭头 —— 用户要的就是"超出范围的地方在哪儿、往哪挪"。
  */
@@ -224,12 +226,24 @@ export interface ReportBoundary {
   /** 判据用的允许范围（mm，**笔尖坐标**；涂胶那一档是涂胶范围） */
   limit?: ReportBox4
   /**
-   * 笔尖相对喷嘴的偏移（mm）：`[x_offset, y_offset]`。
+   * 笔尖相对喷嘴的偏移（mm）：`[x_offset, y_offset]`；没有涂胶路径时是 `null`。
    *
-   * 界面用它把两块事实接起来：模型 `+ pen` = 笔尖轮廓（另画一层虚线）；
-   * 判据范围 `− pen` = 喷嘴坐标下"笔尖会越界"的那条线（红区按它裁）。
+   * 有值才画笔尖轮廓（模型 `+ pen`）并按 `limit − pen` 裁红区；`null` 时两样都不画。
    */
-  pen?: [number, number]
+  pen?: [number, number] | null
+  /** 内核真正判超界的那一点（判据坐标）；界面只标它所在的那一块 */
+  offender?: [number, number] | null
+  /** 擦料塔的判据框（机器坐标）；给了就在越界图里画塔的位置 */
+  towerBbox?: ReportBox4 | null
+  /** 塔的真实形状；前端直接拿它画 `TowerCoreSvg`，不另画红矩形 */
+  towerShape?: {
+    outerStructure?: string
+    bodyMm?: number
+    ribWidth?: number
+    ribExtraLength?: number
+    ribFilletWall?: boolean
+    sheathBaseExpand?: number
+  } | null
   /** 每块模型一条（**喷嘴坐标**）；空 / 旧记录 ⇒ 不摆图 */
   pieces?: ReportBoundaryPiece[]
 }
@@ -3344,7 +3358,7 @@ export interface PostProcessResult {
   penX?: number
   penY?: number
   penZ?: number
-  /** 涂胶速度（mm/s，装出来是 `"70.00 mm/s"`） */
+  /** 涂胶速度（mm/s，界面按整数原样显示，如 `"70 mm/s"`） */
   glueSpeed?: number
   /**
    * 预估打印秒数。**有界面时它是后补的**：钩子必须立刻退出（切片器在等退出码），

@@ -23,6 +23,7 @@ pub mod head_facts;
 pub mod machine_dims;
 pub mod marks;
 pub mod offset;
+pub mod path_role;
 pub mod pass1;
 pub mod pass2;
 pub mod pen_template;

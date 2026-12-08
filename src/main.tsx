@@ -80,6 +80,20 @@ void (async () => {
     hideBootSkeleton()
     return
   }
+  /*
+   * `?pp=<场景>` 的调参台：只在开发构建里挂，和 App 同一个预览快照，但自己的
+   * React root 挂在 body —— 外层 `.window` 带 transform，面板放里面 fixed 会失效。
+   */
+  if (import.meta.env.DEV) {
+    const pp = new URLSearchParams(window.location.search).get('pp')
+    if (pp !== null && pp !== 'list') {
+      void import('./dev/PpTuner').then(({ default: PpTuner }) => {
+        const mount = document.createElement('div')
+        document.body.appendChild(mount)
+        createRoot(mount).render(<PpTuner />)
+      })
+    }
+  }
   if (isGuide) {
     /*
      * ★★ **引导窗口得自己落一次 `data-theme`**（2026-10-15）：这一扇窗**不跑 appState**

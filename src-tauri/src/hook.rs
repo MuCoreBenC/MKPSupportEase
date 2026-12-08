@@ -305,6 +305,12 @@ pub struct HookError {
     /// 与 `collision` / `relocation` 同一档、同一条理由：它是"为什么没成"的一部分，
     /// 失败出口只传这个 `Result`，报告页与弹窗那两处都从它取（不是各算一遍）。
     boundary: Option<Box<crate::archive::BoundaryRecord>>,
+    /// 越界判的是原文模型还是生成的涂胶路径（`PostprocError::Boundary` 带上来的事实）。
+    boundary_subject: Option<postprocess::diag::BoundarySubject>,
+    /// 越界判据用的是哪一份允许范围，内核带出来的事实。
+    boundary_limit: Option<postprocess::diag::BoundaryLimit>,
+    /// 真正越界的那一点（判据坐标系）；界面只标它所在的那一块模型。
+    boundary_point: Option<[f64; 2]>,
 }
 
 impl HookError {
@@ -315,6 +321,9 @@ impl HookError {
             collision: None,
             relocation: None,
             boundary: None,
+            boundary_subject: None,
+            boundary_limit: None,
+            boundary_point: None,
         }
     }
 
@@ -325,6 +334,9 @@ impl HookError {
             collision: None,
             relocation: None,
             boundary: None,
+            boundary_subject: None,
+            boundary_limit: None,
+            boundary_point: None,
         }
     }
 
@@ -338,6 +350,9 @@ impl HookError {
             collision: None,
             relocation: None,
             boundary: None,
+            boundary_subject: None,
+            boundary_limit: None,
+            boundary_point: None,
         }
     }
 
@@ -429,6 +444,19 @@ impl From<PostprocError> for HookError {
             other => {
                 /* 碰撞那一份事实**原样搭过来**（它不在文案里，只能在转换这一层接住） */
                 let collision = other.collision_facts().cloned().map(Box::new);
+                /* 越界判的是模型还是涂胶路径：决定俯视图要不要画笔尖那一层 */
+                let boundary_subject = match &other {
+                    PostprocError::Boundary { subject, .. } => Some(*subject),
+                    _ => None,
+                };
+                let boundary_limit = match &other {
+                    PostprocError::Boundary { limit, .. } => Some(*limit),
+                    _ => None,
+                };
+                let boundary_point = match &other {
+                    PostprocError::Boundary { point: Some((x, y)), .. } => Some([*x, *y]),
+                    _ => None,
+                };
                 let key = other.code();
                 let reason = other
                     .params()
@@ -436,6 +464,9 @@ impl From<PostprocError> for HookError {
                     .fold(Reason::new(key), |r, (name, value)| r.with(name, value));
                 let mut e = HookError::failed(reason);
                 e.collision = collision;
+                e.boundary_subject = boundary_subject;
+                e.boundary_limit = boundary_limit;
+                e.boundary_point = boundary_point;
                 e
             }
         }
@@ -474,9 +505,8 @@ fn model_map_from(
 
 /// 越界失败的几何：**判据用的允许范围** + **每块模型的轮廓与建议位移**。
 ///
-/// 只有两条边界码会带这一格；别的失败一律 `None`（于是"有没有那张图"是数据说了算）。
-/// 允许范围按码分两档，与判据逐字一致：`_001` = 机型打印范围，`_002` = 涂胶范围 ——
-/// 这一档**不许**在这里另立一套（判据改了这里跟着改）。
+/// 只有带 `BoundaryLimit` 事实的失败会带这一格；别的失败一律 `None`。
+/// 允许范围直接消费内核给的事实，不按错误码在这里另立一套。
 fn boundary_record(
     err: &HookError,
     ir: Option<&postprocess::ir::Ir>,
@@ -486,27 +516,67 @@ fn boundary_record(
 
     let ir = ir?;
     let machine = &ir.machine;
-    let limit = match err.reason().code()?.as_str() {
-        "E_GCODE_BOUNDARY_001" => Box4 {
+    use postprocess::diag::BoundaryLimit;
+    let limit = match err.boundary_limit? {
+        BoundaryLimit::Machine => Box4 {
             x_min: machine.min_x,
             x_max: machine.max_x,
             y_min: machine.min_y,
             y_max: machine.max_y,
         },
-        "E_GCODE_BOUNDARY_002" => Box4 {
+        BoundaryLimit::Glue => Box4 {
             x_min: machine.glue_min_x,
             x_max: machine.glue_max_x,
             y_min: machine.glue_min_y,
             y_max: machine.glue_max_y,
         },
-        _ => return None,
+    };
+    /* 只有逐行闸在涂胶路径上判的那一趟才带笔偏移；早检判原文模型时没有涂胶路径 */
+    use postprocess::diag::BoundarySubject;
+    let pen = match err.boundary_subject {
+        Some(BoundarySubject::Glue) => Some((ir.toolhead.x_offset, ir.toolhead.y_offset)),
+        _ => None,
     };
     /* 一块模型一条轮廓 + 一个建议位移（越界那块才挪得动 —— 见内核） */
-    let pieces = postprocess::postproc::disk::model_pieces_beyond(content, ir, &limit);
+    let pieces = postprocess::postproc::disk::model_pieces_beyond(
+        content,
+        ir,
+        &limit,
+        pen,
+        err.boundary_point.map(|[x, y]| (x, y)),
+    );
+    /* 塔的位置也是内核事实：按碰撞口径的保守框算（tower_height=0）。
+       即使这一趟没用塔，预设里的落笔位也要画出来 —— 报告页那一栏本来就这么显示。 */
+    let local = postprocess::postproc::tower::calculate_tower_bbox(
+        &ir.wiping.outer_structure,
+        ir.sheath.base_expand,
+        ir.rib.extra_length,
+        ir.rib.width,
+        0.0,
+        ir.machine.nozzle_diameter,
+        ir.machine.first_layer_height,
+    );
+    let tower_bbox = Some(Box4 {
+        x_min: ir.wiping.wiper_x,
+        x_max: ir.wiping.wiper_x + local.width(),
+        y_min: ir.wiping.wiper_y,
+        y_max: ir.wiping.wiper_y + local.height(),
+    });
     Some(crate::archive::BoundaryRecord {
         limit,
-        /* 笔尖偏移：界面拿它画"笔尖轮廓"那一层、并把判据范围换到喷嘴坐标 */
-        pen: [ir.toolhead.x_offset, ir.toolhead.y_offset],
+        /* `None` ⇒ 界面不画笔尖轮廓，也不按笔偏移裁红区 */
+        pen: pen.map(|(x, y)| [x, y]),
+        /* 真正越界的那一点，界面只标它所在的那一块 */
+        offender: err.boundary_point,
+        tower_bbox,
+        tower_shape: Some(crate::archive::BoundaryTower {
+            outer_structure: ir.wiping.outer_structure.clone(),
+            body_mm: 19.58,
+            rib_width: ir.rib.width,
+            rib_extra_length: ir.rib.extra_length,
+            rib_fillet_wall: ir.rib.fillet_wall,
+            sheath_base_expand: ir.sheath.base_expand,
+        }),
         pieces,
     })
 }
@@ -3649,25 +3719,45 @@ mod tests {
         ir.machine.glue_min_y = 0.0;
         ir.machine.glue_max_y = 170.0;
         ir.toolhead.y_offset = 2.0;
+        ir.tower.use_towers = true;
+        ir.wiping.wiper_x = 160.0;
+        ir.wiping.wiper_y = 20.0;
         /* 带 ` E`：模型点只认挤出移动（与切片器产物一致） */
         let content: Vec<String> = ["G1 X10.0 Y100.0 E0.5", "G1 X20.0 Y179.5 E0.5"]
             .iter()
             .map(|s| (*s).to_owned())
             .collect();
 
-        let boundary = |code: &'static str| {
+        let boundary = |code: &'static str, subject, limit, point| {
             HookError::from(postprocess::diag::PostprocError::Boundary {
                 code,
                 sides: "x".into(),
+                subject,
+                limit,
+                point,
             })
         };
+        use postprocess::diag::BoundarySubject;
 
-        let rec = boundary_record(&boundary("E_GCODE_BOUNDARY_001"), Some(&ir), &content)
-            .expect("打印边界要有几何");
+        /* 早检判原文模型：没有涂胶路径 ⇒ 不带 pen，也不给笔尖推算的箭头 */
+        let rec = boundary_record(
+            &boundary(
+                "E_GCODE_BOUNDARY_001",
+                BoundarySubject::Model,
+                postprocess::diag::BoundaryLimit::Machine,
+                None,
+            ),
+            Some(&ir),
+            &content,
+        )
+        .expect("打印边界要有几何");
         assert_eq!(rec.limit.y_max, 180.0, "允许范围 = 机型打印范围");
         assert_eq!(rec.pieces.len(), 2, "两块模型各自一条");
-        /* 笔偏移原样带出来（界面靠它画笔尖那一层、并把判据范围换到喷嘴坐标） */
-        assert_eq!(rec.pen, [0.0, 2.0], "笔尖相对喷嘴的偏移");
+        assert_eq!(rec.pen, None, "没有涂胶路径就不画笔尖那一层");
+        assert!(
+            rec.tower_bbox.is_some_and(|b| b.x_min == 160.0 && b.y_min == 20.0),
+            "有塔就把塔的位置带出来"
+        );
 
         let high = rec
             .pieces
@@ -3679,25 +3769,47 @@ mod tests {
             "几何是喷嘴坐标（模型自己没出板）：{:?}",
             high.bbox
         );
-        assert!(high.shift[1] < 0.0, "判据是笔尖：这一块要往回挪");
+        assert_eq!(high.shift, [0.0, 0.0], "模型没出板就不给箭头");
         assert_eq!(high.shift[0], 0.0, "X 没越界");
 
         /* 线上 / 盘上那份形状就是界面读的那几个键（`limit` / `pen` / `pieces[].*`） */
         let json = serde_json::to_value(&rec).expect("序列化");
         assert!(json["limit"]["yMax"].is_number(), "{json}");
-        assert_eq!(json["pen"][1], 2.0, "{json}");
+        assert!(json["pen"].is_null(), "{json}");
         assert!(json["pieces"][0]["polygon"].is_array(), "{json}");
         assert!(json["pieces"][0]["bbox"]["xMin"].is_number(), "{json}");
         assert!(json["pieces"][0]["shift"][1].is_number(), "{json}");
 
-        let glue = boundary_record(&boundary("E_GCODE_BOUNDARY_002"), Some(&ir), &content)
-            .expect("涂胶范围也要有");
+        /* 逐行闸在涂胶路径上判：笔尖那一层照旧带出来 */
+        let glue = boundary_record(
+            &boundary(
+                "E_GCODE_BOUNDARY_002",
+                BoundarySubject::Glue,
+                postprocess::diag::BoundaryLimit::Glue,
+                Some((20.0, 181.5)),
+            ),
+            Some(&ir),
+            &content,
+        )
+        .expect("涂胶范围也要有");
         assert_eq!(glue.limit.x_min, 20.0, "允许范围 = 涂胶范围");
+        assert_eq!(glue.pen, Some([0.0, 2.0]), "涂胶路径要画笔尖层");
+        assert_eq!(glue.offender, Some([20.0, 181.5]), "真正越界那点要带出来");
 
         /* 别的失败、没有 IR：都不许编几何 */
         let other = HookError::failed(Reason::new(keys::PRESET_MISSING));
         assert!(boundary_record(&other, Some(&ir), &content).is_none());
-        assert!(boundary_record(&boundary("E_GCODE_BOUNDARY_001"), None, &content).is_none());
+        assert!(boundary_record(
+            &boundary(
+                "E_GCODE_BOUNDARY_001",
+                BoundarySubject::Model,
+                postprocess::diag::BoundaryLimit::Machine,
+                None,
+            ),
+            None,
+            &content
+        )
+        .is_none());
     }
 
     /// 本层用到的每个文案键都**真在表里**（敲错键的表现是用户那边的框里出现
@@ -3724,6 +3836,9 @@ mod tests {
         let err = HookError::from(PostprocError::Boundary {
             code: "E_GCODE_BOUNDARY_001",
             sides: "当前X：185.9mm，允许范围：≤180.0mm".to_owned(),
+            subject: postprocess::diag::BoundarySubject::Model,
+            limit: postprocess::diag::BoundaryLimit::Machine,
+            point: None,
         });
 
         let (reason, code) = err.describe();

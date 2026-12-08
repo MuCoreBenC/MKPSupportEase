@@ -4,7 +4,7 @@
  * 这一组不测组件渲染（Vitest 是 node 环境），而是把已经定稿、靠肉眼很难守住的
  * 几个数字读源码锁住：
  *
- *   · 15 扇后处理框统一 430px，正文自己滚，页脚不被顶掉；
+ *   · 15 扇后处理框固定高度，正文自己滚，页脚不被顶掉；
  *   · 跨文件复用的 z-index 只能写在 tokens.css 的 --z-* 里；
  *   · 页面图片放大层 91 < 后处理层 92 < 框内图片放大层 95 < 标题栏 99999；
  *   · morph 飞行层 100000 只在过场期间生效，落位后由 data-morph-phase 降回 92。
@@ -69,17 +69,37 @@ describe('后处理框样式契约', () => {
     expect(declaration(PP_CSS, '.fixedBox.fixedBox', 'height')).toBe(
       'var(--postproc-modal-height)',
     )
-    expect(token('--postproc-modal-height')).toBe('430px')
-    expect(declaration(PP_CSS, '.scrollBody.scrollBody', 'overflow-y')).toBe('auto')
-    expect(declaration(PP_CSS, '.scrollBody.scrollBody', 'padding-bottom')).toBe('var(--box-pad)')
-    expect(declaration(PP_CSS, '.fixedBox.fixedBox > footer', 'padding-bottom')).toBe(
-      'var(--postproc-foot-bottom-pad)',
+    expect(token('--postproc-modal-height')).toBe('420px')
+    expect(token('--postproc-modal-width')).toBe('500px')
+    expect(declaration(PP_CSS, '.fixedBox.fixedBox.fixedBox', 'width')).toBe(
+      'var(--postproc-modal-width)',
     )
-    expect(token('--postproc-foot-bottom-pad')).toBe('8px')
-    expect(declaration(PP_CSS, '.fixedBox.fixedBox > footer', 'align-items')).toBe('flex-end')
+    expect(declaration(PP_CSS, '.scrollBody.scrollBody', 'overflow-y')).toBe('auto')
+    expect(declaration(PP_CSS, '.scrollBody.scrollBody', 'padding-bottom')).toBe(
+      'var(--pp-body-pad-bottom, 0)',
+    )
+    expect(declaration(PP_CSS, '.body', 'gap')).toBe('var(--pp-body-gap, 26px)')
+    expect(declaration(PP_CSS, ".body[data-boundary='true']", 'gap')).toBe(
+      'var(--pp-boundary-gap, 18px)',
+    )
+    expect(token('--pp-head-h')).toBe('46px')
+    expect(token('--pp-foot-h')).toBe('52px')
+    expect(declaration(MODAL_CSS, '.head[data-solo]', 'height')).toBe('var(--pp-head-h, 46px)')
+    expect(declaration(PP_CSS, '.fixedBox.fixedBox > footer', 'height')).toBe(
+      'var(--pp-foot-h, 52px)',
+    )
+    expect(declaration(PP_CSS, '.fixedBox.fixedBox > footer > button', 'height')).toBe('32px')
+    expect(declaration(PP_CSS, '.fixedBox.fixedBox > footer', 'padding')).toBe(
+      '0 var(--pp-foot-x, 12px)',
+    )
+    expect(declaration(PP_CSS, '.scrollBody.scrollBody', 'flex')).toBe('1')
+    expect(declaration(PP_CSS, '.fixedBox.fixedBox > footer', 'align-items')).toBe('center')
 
     expect(PP_TSX).toContain('boxClass={s.fixedBox}')
     expect(PP_TSX).toContain('bodyClass={s.scrollBody}')
+    expect(PP_TSX).toContain('subtitleInline')
+    expect(PP_TSX).toContain("data-boundary={isBoundaryFail && activeTab === 'note' ? 'true' : undefined}")
+    expect(MODAL_CSS).toContain('.subInline')
     expect(MODAL_TSX).toMatch(/className=\{boxClass === undefined \? s\.box :/)
     expect(MODAL_TSX).toMatch(/className=\{\[s\.body, bodyClass, bodyFill \? s\.bodyFill : ''\]/)
   })

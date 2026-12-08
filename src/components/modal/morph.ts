@@ -334,6 +334,19 @@ export const OPEN_MS = 380
 /* 试验台收起总时长：x/y 那两根慢弹簧要 500ms 多才落定，340ms 会把它硬切掉 */
 export const CLOSE_MS = 540
 
+/**
+ * 过场时长：调参台把值写在 `<html>` 的 inline style 上，这里只认那一份覆写，
+ * 没写就用定稿常量（产品运行时不走这段代码路径的额外开销）。
+ */
+function morphMs(dir: MorphDir): number {
+  const name = dir === 'open' ? '--pp-morph-open-ms' : '--pp-morph-close-ms'
+  const fallback = dir === 'open' ? OPEN_MS : CLOSE_MS
+  if (typeof document === 'undefined') return fallback
+  const raw = document.documentElement.style.getPropertyValue(name).trim()
+  const n = Number.parseFloat(raw)
+  return Number.isFinite(n) && n > 0 ? n : fallback
+}
+
 /** 试验台定稿的收起弹簧：h 先压扁、w 后收、x/y 最后落位，ζ=0.76 给一丁点过冲 */
 const CLOSE_K = { x: 196, y: 196, w: 300, h: 820 } as const
 const CLOSE_ZETA = 0.76
@@ -390,7 +403,7 @@ export function sampleMorph(
   radiusCap = DEFAULT_RADIUS_PX,
 ): MorphSample {
   const t = Math.max(0, Math.min(1, raw))
-  const duration = dir === 'open' ? OPEN_MS : CLOSE_MS
+  const duration = morphMs(dir)
   const elapsed = t * duration
 
   let rect: MorphRect
@@ -493,8 +506,8 @@ function apply(sample: MorphSample, o: MorphOptions, shadow: MorphShadow): void 
   /* 底色单独一层：和卡片字一起退干净，末段只剩胶囊字 */
   if (cardBg !== null) cardBg.style.opacity = sample.bgP.toFixed(3)
   /*
-   * 胶囊替身：整层不缩放。末段那点「挤压感」是外壳宽度过冲到 66px（小于自然 71px）时
-   * 由 flex 布局自然把图标挤窄，回到 71px 又恢复 —— 和试验台逐帧量到的一模一样。
+   * 胶囊替身：整层不缩放。末段那点「挤压感」是外壳宽度过冲时由 flex 布局自然把图标挤窄，
+   * 回到终态又恢复。替身和真胶囊共用 16px 图标，交棒时尺寸不跳。
    */
   if (cap !== null) cap.style.opacity = sample.capP.toFixed(3)
   /*
@@ -642,10 +655,10 @@ export function runMorph(o: MorphOptions): MorphHandle {
   guard = window.setTimeout(() => {
     if (debug) console.debug('[morph] guard fired', dir)
     finish()
-  }, (dir === 'open' ? OPEN_MS : CLOSE_MS) + 120)
+  }, morphMs(dir) + 120)
 
   const started = performance.now()
-  const duration = dir === 'open' ? OPEN_MS : CLOSE_MS
+  const duration = morphMs(dir)
   const step = (now: number) => {
     if (settled || canceled) return
     const raw = Math.min(1, (now - started) / duration)

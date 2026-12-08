@@ -771,20 +771,38 @@ pub struct Meta {
     pub detail: Detail,
 }
 
+/// 越界俯视图里塔的真实形状（与报告页 `TowerCoreSvg` 同一份输入）。
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoundaryTower {
+    pub outer_structure: String,
+    pub body_mm: f64,
+    pub rib_width: f64,
+    pub rib_extra_length: f64,
+    pub rib_fillet_wall: bool,
+    pub sheath_base_expand: f64,
+}
+
 /// 越界那一趟的几何（见 [`Meta::boundary`]）。
 ///
 /// **两套坐标系，别混**：
 /// - `pieces[].polygon / bbox` 是**喷嘴坐标**（切片器里看到的位置）；
-/// - `limit` 是**笔尖坐标**下的允许范围（判据用的那一份）；
-/// - `pen` 是笔尖相对喷嘴的偏移 —— 界面用 `piece + pen` 画笔尖那一层，
-///   用 `limit − pen` 把"笔尖会越界的那部分模型"染红。三处用的是同一份事实。
+/// - `limit` 是判据用的允许范围；
+/// - `pen` 有值才代表这一趟判的是涂胶路径（笔尖坐标）—— 界面用 `piece + pen`
+///   画笔尖那一层、用 `limit − pen` 染红；没有涂胶路径时它是 `null`，两样都不画。
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BoundaryRecord {
-    /// 判据用的允许范围（mm，**笔尖坐标**）：`_001` 是机型打印范围，`_002` 是涂胶范围。
+    /// 判据用的允许范围（mm）：`_001` 是机型打印范围，`_002` 是涂胶范围。
     pub limit: postprocess::postproc::disk::collision::Box4,
-    /// 笔尖相对喷嘴的偏移（mm）：`[x_offset, y_offset]`。
-    pub pen: [f64; 2],
+    /// 笔尖相对喷嘴的偏移（mm）：`[x_offset, y_offset]`；没有涂胶路径时为 `None`。
+    pub pen: Option<[f64; 2]>,
+    /// 内核真正判超界的那一点（判据坐标系）；界面只标它所在的那一块。
+    pub offender: Option<[f64; 2]>,
+    /// 擦料塔的判据框（机器坐标）；有塔就给，界图一起画出来。
+    pub tower_bbox: Option<postprocess::postproc::disk::collision::Box4>,
+    /// 塔的真实形状：前端直接拿它画 `TowerCoreSvg`，不再另画一个红矩形。
+    pub tower_shape: Option<BoundaryTower>,
     /// **每块模型**一条：轮廓（凸包，**喷嘴坐标**）+ 框 + 把这块挪进范围的位移。
     ///
     /// 分块的理由（2026-11-19 作者）：多个模型要各自一个箭头，不是整盘一个框。

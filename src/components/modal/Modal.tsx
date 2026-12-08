@@ -73,6 +73,11 @@ export interface ModalProps {
   title: string
   /** 标题下面那行小字 */
   subtitle?: string
+  /**
+   * 副标题与标题同一行、落到右侧那块空位（后处理那一屏用：文件名不单独占一行）。
+   * 标题右边的回执槽仍在，副标题排在它后面。
+   */
+  subtitleInline?: boolean
   /** 底部一条。没有就不画那一条边 */
   footer?: ReactNode
   /**
@@ -163,6 +168,7 @@ export default function Modal({
   open,
   title,
   subtitle,
+  subtitleInline = false,
   footer,
   size = 'md',
   bodyFill = false,
@@ -208,12 +214,16 @@ export default function Modal({
     if (isMorphActive(frame)) return
 
     const sr = scrim.getBoundingClientRect()
+    /*
+     * 落位后不再锁死外壳宽高：框的尺寸由它自己的 CSS 决定，调参改变量才跟得上。
+     * 飞行中这一支已被 `isMorphActive` 挡掉，清宽高不会干扰动画。
+     */
+    frame.style.width = ''
+    frame.style.height = ''
     const w = box.offsetWidth
     const h = box.offsetHeight
     frame.style.left = `${sr.left + (sr.width - w) / 2}px`
     frame.style.top = `${sr.top + (sr.height - h) / 2}px`
-    frame.style.width = `${w}px`
-    frame.style.height = `${h}px`
   }, [morph, open])
 
   useEffect(() => {
@@ -452,9 +462,9 @@ export default function Modal({
       tabIndex={-1}
       onKeyDown={onKeyDown}
     >
-      {/* `data-solo` = 这一扇**没有副标题**：头部只放一行，高度可以矮一档
-          （作者 2026-10-30：「没有副标题的高度都可以低一点」） */}
-      <header className={s.head} data-solo={subtitle === undefined ? '' : undefined}>
+      {/* `data-solo` = 这一扇标题栏只占一行（没有副标题，或副标题挪到那一行）：
+          高度可以矮一档（作者 2026-10-30：「没有副标题的高度都可以低一点」） */}
+      <header className={s.head} data-solo={subtitle === undefined || subtitleInline ? '' : undefined}>
         <span className={s.headText}>
           {/*
            * 标题那一行 = 标题 + **回执槽**（框里 portal 进来的那一句状态）。
@@ -466,14 +476,21 @@ export default function Modal({
            *
            * 回执本身永远是**一行 + 省略号**（`white-space: nowrap` 在页面的 `.note` 上），
            * 这里只负责给它一块**能收缩**的地方：`flex: 1 1 auto` + `min-width: 0`。
+           * `subtitleInline` 那一档：副标题排在回执后面，回执空着时它落到最右；
+           * 两边都长时先收回执，文件名自己截省略号。
            */}
           <span className={s.titleRow}>
             <strong className={s.title}>{title}</strong>
             <span ref={setHeadNoteSlot} className={s.headNote} />
+            {subtitleInline && subtitle !== undefined && (
+              <span className={s.subInline} data-tip={subtitle}>
+                {subtitle}
+              </span>
+            )}
           </span>
           {/* 副标题恒是「文件名 / 预览 · 文件名」这类可长可短的动态文本：省略号截了就
               悬停看全（2026-11-08 作者：「会被截断的长文本都用 data-tip」） */}
-          {subtitle !== undefined && (
+          {!subtitleInline && subtitle !== undefined && (
             <span className={s.sub} data-tip={subtitle}>
               {subtitle}
             </span>

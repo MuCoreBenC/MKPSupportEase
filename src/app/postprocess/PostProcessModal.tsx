@@ -65,7 +65,7 @@ import { FAIL_FIX_TARGETS, SETTINGS_TARGET_TOWER } from '../settings/targets'
 import type { SettingsTargetId } from '../settings/targets'
 import { percentOf, stepName } from './steps'
 import { forgetChip, getChipRect, hasChipRect } from './morph'
-import { OutcomeGlyph } from './PostProcessChip'
+import { Dots, OutcomeGlyph } from './PostProcessChip'
 import { SETTLE_MS, useSmoothPercent } from './useSmoothPercent'
 import type { PostProcessRunView } from './usePostProcessRun'
 import { RelocateMaps, RelocateNote } from './RelocatePanel'
@@ -260,9 +260,14 @@ function mm2(v: number): string {
   return `${v.toFixed(2)} mm`
 }
 
-/** 涂胶速度（mm/s 两位小数）—— 换算在 Rust 侧做过一次（`archive::glue_speed_of`） */
+/**
+ * 涂胶速度：整数原样，真有小数才留（与报告页 `fmtNum` 同一口径）。
+ *
+ * 参数表里 `toolhead.speed_limit` 的 step=5、`wiping.bed_glue_speed` 的 step=1，
+ * 都没有小数位；参数页对 mm/s 也不补零（`70 mm/s`）—— 这里不另造精度。
+ */
 function speedText(v: number): string {
-  return `${v.toFixed(2)} mm/s`
+  return `${Number.isInteger(v) ? v : Number(v.toFixed(2))} mm/s`
 }
 
 /**
@@ -863,8 +868,11 @@ function BoundaryNote({
   machineType: string | null
 }) {
   const tr = useT()
-  /* 与图上徽标**同一份排序**（`boundaryNumbering`）：1 号对 1 号，不会错位 */
-  const items = boundaryNumbering(boundary.pieces ?? [])
+  /* 与图上徽标**同一份排序**（`boundaryNumbering`）：1 号对 1 号，不会错位。
+     没有位移的块不列 —— 内核只标真正越界那一笔，其余块不该有"移动 0 mm"那行。 */
+  const items = boundaryNumbering(boundary.pieces ?? []).filter(
+    ({ piece }) => moveDistanceMm(piece) > 0,
+  )
   return (
     <div className={s.boundaryNote}>
       <BoundaryPlate
@@ -1170,7 +1178,7 @@ export default function PostProcessModal({
     })
   }
 
-  /** 页脚「关闭」/「查看报告」= 真收场：播完过场再撤胶囊 */
+  /** 页脚「关闭」= 真收场：播完过场再撤胶囊 */
   const closeRaw = view.close ?? dismiss
   const finishForGood = () => closeWithMorph('closed', closeRaw)
   /**
@@ -1928,7 +1936,7 @@ export default function PostProcessModal({
        * **复用同一个 div** —— 于是"旧块滑出"与"新块弹入"作用在**同一个元素**上互相打断
        * （滑一半突然换内容）。key 不同 ⇒ React 强制"卸载旧的、新建新的"，各演各的。
        */
-      <div ref={heroBoxRef} key="heroBox">
+      <div ref={heroBoxRef} key="heroBox" className={s.leadSlot}>
         <ProgressHero
           /* 收尾窗口里目标直接给 100：让条子走完那最后几个点，而不是停在 95% 被切走 */
           percent={running ? shownPercent : 100}
@@ -1961,7 +1969,7 @@ export default function PostProcessModal({
      */
     if (activeTab === 'warn') {
       lead = (
-        <div ref={leadBoxRef} key="leadWarn">
+        <div ref={leadBoxRef} className={s.leadSlot} key="leadWarn">
           <NoticeHero
             tone="warn"
             /* 内核警告**不顶题目**：那几句原话本身就是全部（「警告 · 1」只是重复一遍） */
@@ -1979,7 +1987,7 @@ export default function PostProcessModal({
        *   （它的 `relocation` 同样由结算消息带回），所以两种档位看到的图一模一样。
        */
       lead = showsRelocateMaps ? (
-        <div ref={leadBoxRef} key="relocateLead">
+        <div ref={leadBoxRef} className={s.leadSlot} key="relocateLead">
           <RelocateMaps
             record={movedRelocation}
             question={run.question}
@@ -1990,7 +1998,7 @@ export default function PostProcessModal({
         /* 双击四格 ⇒ 翻回 100% 的 hero（作者：「双击之后显示 100% 那个 hero」）。
            出场（淡入 / 弹上来）由主件那个 effect 用 WAAPI 驱动 —— 同上；
            `key` 与 hero 那一层必须不同（见那边注释） */
-        <div ref={leadBoxRef} key="leadBox">
+        <div ref={leadBoxRef} className={s.leadSlot} key="leadBox">
           <MetricsStrip
             res={finished.result}
             debug={isDebugResult}
@@ -2026,7 +2034,7 @@ export default function PostProcessModal({
        */
       lead =
         activeTab === 'note' && finished.geo != null ? (
-          <div ref={leadBoxRef} key="leadFailMaps">
+          <div ref={leadBoxRef} className={s.leadSlot} key="leadFailMaps">
             <RelocateMaps
               question={null}
               record={movedRelocation}
@@ -2035,7 +2043,7 @@ export default function PostProcessModal({
             />
           </div>
         ) : (
-          <div ref={leadBoxRef} key="leadFail">
+          <div ref={leadBoxRef} className={s.leadSlot} key="leadFail">
             <ResultHero
               cancelled={finished.cancelled}
               title={
@@ -2047,6 +2055,30 @@ export default function PostProcessModal({
         )
     }
   }
+
+  /* 替身和真胶囊同款：跑着是三颗点 + 百分比，跑完是结论。
+     跑着没有替身时，卡片内容淡出后只剩空壳在缩，看着像没有收起动画。 */
+  const morphCapNode =
+    run.finished === null ? (
+      <TitlebarChip
+        icon={<Dots />}
+        label={`${Math.round(
+          run.progress === null ? 0 : percentOf(run.progress.step, run.progress.fractionInStep),
+        )}%`}
+        title=""
+        ariaLabel=""
+        tabIndex={-1}
+      />
+    ) : (
+      <TitlebarChip
+        icon={<OutcomeGlyph ok={run.finished.ok} />}
+        label={tr(run.finished.ok ? 'postproc.chip.done' : 'postproc.chip.notDone')}
+        tone={run.finished.ok ? 'accent' : 'danger'}
+        title=""
+        ariaLabel=""
+        tabIndex={-1}
+      />
+    )
 
   const screen = (
     <Modal
@@ -2062,6 +2094,8 @@ export default function PostProcessModal({
             ? tr('postproc.preview.subtitle', { name: run.gcodeName })
             : run.gcodeName
       }
+      /* 文件名挪到标题那一行右侧，标题栏只占一行 */
+      subtitleInline
       /* 点遮罩不关（全站口径 2026-10-15；跑着的时候更是如此）—— 收起来请按 Esc 或「后台运行」 */
       /* 跑着的时候连 × 都不摆 —— 那一刻没有"关掉"这个动作。
          结果那几扇也不摆（第 16~17 轮定的）：收窗走页脚「关闭」那一条明路 */
@@ -2070,18 +2104,7 @@ export default function PostProcessModal({
       morph={hasChipRect()}
       morphFrom={getChipRect()}
       /* 替身直接复用真胶囊的组件与样式，避免另写一套像素漂移 */
-      morphCap={
-        run.finished === null ? undefined : (
-          <TitlebarChip
-            icon={<OutcomeGlyph ok={run.finished.ok} />}
-            label={tr(run.finished.ok ? 'postproc.chip.done' : 'postproc.chip.notDone')}
-            tone={run.finished.ok ? 'accent' : 'danger'}
-            title=""
-            ariaLabel=""
-            tabIndex={-1}
-          />
-        )
-      }
+      morphCap={morphCapNode}
       bodyClass={s.scrollBody}
       boxClass={s.fixedBox}
       boxTestId="postprocess-dialog"
@@ -2135,9 +2158,6 @@ export default function PostProcessModal({
             ) : null}
             {replay && (
               <span className={s.previewTag}>{tr('postproc.replay.tag')}</span>
-            )}
-            {!replay && preview && (
-              <span className={s.previewTag}>{tr('postproc.preview.tag')}</span>
             )}
             {!replay && !preview && offerStopAndClose && (
               <span className={s.previewTag}>{tr('postproc.mismatch.tag')}</span>
@@ -2237,7 +2257,8 @@ export default function PostProcessModal({
               <Btn
                 variant={canFixSetting ? 'default' : 'accent'}
                 onClick={() => {
-                  finishForGood()
+                  /* 收成左上角那枚「已完成」再跳报告页 —— 这一趟不真关，点胶囊能翻回来 */
+                  backgroundRun()
                   onOpenReport()
                 }}
               >
@@ -2253,7 +2274,11 @@ export default function PostProcessModal({
         </>
       }
     >
-      <div className={s.body}>
+      <div
+        className={s.body}
+        data-fail={finished !== null && !finished.ok ? 'true' : undefined}
+        data-boundary={isBoundaryFail && activeTab === 'note' ? 'true' : undefined}
+      >
         {lead}
         {/*
          * 事实表**从开场就在**（2026-10-14 作者截图：「下面的内容那些字段它可以显示出来呀，

@@ -28,10 +28,28 @@
   /* morph 飞行期间压过标题栏；落位后由 data-morph-phase 降回 --z-postprocess */
   --z-morph-frame: 100000;
 
-  /* 后处理 15 扇框的统一高度 */
-  --postproc-modal-height: 430px;
-  /* 页脚按钮到底边：贴下沿但留一点呼吸，不再被居中对齐抵消 */
-  --postproc-foot-bottom-pad: 8px;
+  /* 后处理 15 扇框的统一高度：固定，不随内容长 */
+  --postproc-modal-height: 420px;
+  /* 后处理这一扇与共用 md 档同宽，四格指标才装得下速度读数 */
+  --postproc-modal-width: 500px;
+
+  /*
+   * 后处理调参台的量（dev-only 面板实时覆写）：
+   * 顶栏 + 正文 + 底栏 = 固定框高，正文自己吃剩下的。
+   */
+  --pp-head-h: 46px;
+  --pp-body-pad-top: 0px;
+  --pp-body-pad-bottom: 0px;
+  --pp-body-gap: 26px;
+  /* 上面那张 hero / 俯视图的占位高度，没内容时下面的事实表也不往上跑 */
+  --pp-lead-h: 104px;
+  /* 越界失败页：红卡与俯视图之间的间距 */
+  --pp-boundary-gap: 18px;
+  --pp-foot-h: 52px;
+  --pp-foot-x: 12px;
+  --pp-foot-gap: 12px;
+  --pp-morph-open-ms: 380;
+  --pp-morph-close-ms: 540;
 
   /* 模态框圆角：CSS 与 morph 共用，改这里即可 */
   --modal-radius: 22px;

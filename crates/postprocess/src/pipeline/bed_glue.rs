@@ -36,6 +36,7 @@ use crate::gcode::postprocess::{get_e_value, has_e_param};
 use crate::ir::Ir;
 use crate::postproc::calibration;
 use crate::postproc::offset::process_gcode_offset;
+use crate::postproc::path_role::{PathHint, PathOrigin, classify_path};
 use crate::postproc::tower::bbox::calculate_tower_bbox;
 use crate::postproc::tower::sheath::generate_sheath_gcode;
 
@@ -719,8 +720,14 @@ fn prime_tower_glue_path(ir: &Ir) -> Vec<String> {
             continue;
         }
         let stripped = strip_z(t);
+        let fact = classify_path(
+            &stripped,
+            PathOrigin::BedGlue,
+            if before_descent { PathHint::Travel } else { PathHint::Stroke },
+        );
         if let Ok(p) = process_gcode_offset(
             &stripped,
+            fact,
             ir.toolhead.x_offset,
             ir.toolhead.y_offset,
             0.0,
@@ -802,8 +809,14 @@ fn all_models_glue_path(ir: &Ir, content: &[String]) -> Vec<String> {
                 continue;
             }
             let stripped = strip_z(line);
+            let fact = classify_path(
+                &stripped,
+                PathOrigin::BedGlue,
+                if has_e_param(line) { PathHint::Stroke } else { PathHint::Travel },
+            );
             if let Ok(p) = process_gcode_offset(
                 &stripped,
+                fact,
                 ir.toolhead.x_offset,
                 ir.toolhead.y_offset,
                 0.0,

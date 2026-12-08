@@ -61,10 +61,25 @@
  * 上下文：`.body` 里那几块（hero / 事实表 / 警告行）都不带自己的高度，
  * 高度由内容决定；真正给框定时的是 `.box` 那一层的 `auto`。
  */
+/*
+ * 正文内容这一层（hero + 事实表）：它才是 gap 的直接父元素。
+ * `.scrollBody` 挂在共用件那一层，只管框高分配与滚动。
+ */
 .body {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--pp-body-gap, 26px);
+  padding-top: var(--pp-body-pad-top, 0);
+}
+
+/* 上面那张 hero / 俯视图的位置先占住；空着也不让下面的事实表往上顶 */
+.leadSlot {
+  min-height: var(--pp-lead-h, 104px);
+}
+
+/* 越界失败那一屏：红卡与俯视图之间的间距单独调，不动别的场景 */
+.body[data-boundary='true'] {
+  gap: var(--pp-boundary-gap, 18px);
 }
 
 /*
@@ -74,23 +89,47 @@
  * 这里只让后处理这一屏的框身内部滚动，页脚仍钉在下面；滚动条是全站那条零宽幽灵条。
  */
 .scrollBody.scrollBody {
+  /* 框高固定：顶栏 + 底栏之外的高度全归正文，超高才在框内滚 */
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   /* 正文底部与左右内衬同宽，不再多留一档 */
-  padding-bottom: var(--box-pad);
+  padding-bottom: var(--pp-body-pad-bottom, 0);
 }
 
 /*
- * 后处理 15 屏统一高度 430px：写死以后换文案 / 换页不会让整扇框跳高，
- * 超出的部分在 `.scrollBody` 里滚。`max-height: 100%` 来自通用 `.box`，矮窗口仍会整体让位。
+ * 后处理 15 屏统一高度：**固定**，不随内容长 —— 想调高只改 tokens.css 的
+ * `--postproc-modal-height`。内容超出时只在 `.scrollBody` 里滚，页脚钉住。
  */
 .fixedBox.fixedBox {
   height: var(--postproc-modal-height);
 }
 
-/* 按钮贴下沿一档：取消页脚的垂直居中，按钮真正落到底边内衬上 */
+/*
+ * 比共用的 md 档窄一档（2026-12-08 作者：「这个膜太宽」）。
+ * 三写类名才压得过 `.box[data-size='md']` 的同权重宽度。
+ */
+.fixedBox.fixedBox.fixedBox {
+  width: var(--postproc-modal-width);
+}
+
+/* 底栏定高：按钮离底与离右同一档，左边信息钮与右边按钮落在同一条水平中线上 */
 .fixedBox.fixedBox > footer {
-  align-items: flex-end;
-  padding-bottom: var(--postproc-foot-bottom-pad);
+  align-items: center;
+  box-sizing: border-box;
+  gap: var(--pp-foot-gap, 12px);
+  height: var(--pp-foot-h, 52px);
+  /* 通用 .foot 有 min-height: 60px，这里定高必须把它盖掉 */
+  min-height: 0;
+  padding: 0 var(--pp-foot-x, 12px);
+}
+
+/* 只管右侧动作按钮；左下角翻页钮在 .footLead 里，保持它自己的小尺寸 */
+.fixedBox.fixedBox > footer > button {
+  height: 32px;
+  min-height: 32px;
+  padding-top: 0;
+  padding-bottom: 0;
 }
 
 /*

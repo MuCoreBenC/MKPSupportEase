@@ -30,6 +30,7 @@ use crate::postproc::disk::wipe::{
 };
 use crate::postproc::offset::process_gcode_offset;
 use crate::postproc::pass1::{LineSink, MM_PER_MINUTE, Pass1Output, ProcessStats};
+use crate::postproc::path_role::PathFact;
 use crate::postproc::{marks, tower};
 
 pub(crate) const TOWER_SUGGESTED_LAYER_COEFF: f64 = 0.7;
@@ -302,6 +303,7 @@ fn precompute_tower_layer(
             cl.is_travel_f30000 = true;
             cl.offset_applied_t = process_gcode_offset(
                 tpl_line,
+                PathFact::tower_move(),
                 x_off,
                 y_off,
                 0.0,
@@ -322,6 +324,7 @@ fn precompute_tower_layer(
             }
             cl.offset_applied = process_gcode_offset(
                 tpl_line,
+                PathFact::tower_move(),
                 x_off,
                 y_off,
                 0.0,
@@ -332,6 +335,7 @@ fn precompute_tower_layer(
             cl.is_g1_no_e = true;
             cl.offset_applied_ne = process_gcode_offset(
                 tpl_line,
+                PathFact::tower_move(),
                 x_off,
                 y_off,
                 0.0,
@@ -475,13 +479,15 @@ impl<'a> Ctx<'a> {
     fn write_line_offset(
         &mut self,
         gcommand: &str,
+        fact: PathFact,
         x_offset: f64,
         y_offset: f64,
         z_offset: f64,
         mode: crate::gcode::OffsetMode,
     ) -> Result<(), PostprocError> {
-        let result =
-            process_gcode_offset(gcommand, x_offset, y_offset, z_offset, mode, self.ir_data)?;
+        let result = process_gcode_offset(
+            gcommand, fact, x_offset, y_offset, z_offset, mode, self.ir_data,
+        )?;
         self.write_line(&result);
         Ok(())
     }
@@ -490,11 +496,13 @@ impl<'a> Ctx<'a> {
     fn offset_line(
         &self,
         gcommand: &str,
+        fact: PathFact,
         x_offset: f64,
         y_offset: f64,
     ) -> Result<String, PostprocError> {
         process_gcode_offset(
             gcommand,
+            fact,
             x_offset,
             y_offset,
             0.0,
@@ -612,25 +620,27 @@ impl<'a> Ctx<'a> {
              * 分摊关掉时逐字等于以前（先走完擦料移动，再单独挤一笔）。 */
             let mut wipe_moves: Vec<String> = Vec::new();
             if self.ir_data.filament.filament_type == "PLA" {
-                wipe_moves.push(self.offset_line(&variable_wipe_code, x_off, y_off)?);
-                wipe_moves.push(self.offset_line(&center_code, x_off, y_off)?);
-                wipe_moves.push(self.offset_line(&variable_wipe_code, x_off, y_off)?);
-                wipe_moves.push(self.offset_line(&center_code, x_off, y_off)?);
+                wipe_moves.push(self.offset_line(&variable_wipe_code, PathFact::tower_move(), x_off, y_off)?);
+                wipe_moves.push(self.offset_line(&center_code, PathFact::tower_move(), x_off, y_off)?);
+                wipe_moves.push(self.offset_line(&variable_wipe_code, PathFact::tower_move(), x_off, y_off)?);
+                wipe_moves.push(self.offset_line(&center_code, PathFact::tower_move(), x_off, y_off)?);
             }
-            wipe_moves.push(self.offset_line(&variable_wipe_code, x_off, y_off)?);
-            wipe_moves.push(self.offset_line(&center_code, x_off, y_off)?);
-            wipe_moves.push(self.offset_line(&variable_wipe_code, x_off, y_off)?);
+            wipe_moves.push(self.offset_line(&variable_wipe_code, PathFact::tower_move(), x_off, y_off)?);
+            wipe_moves.push(self.offset_line(&center_code, PathFact::tower_move(), x_off, y_off)?);
+            wipe_moves.push(self.offset_line(&variable_wipe_code, PathFact::tower_move(), x_off, y_off)?);
             wipe_moves.push(self.offset_line(
                 &format!(
                     "G1 X{} Y{}",
                     crate::gcode::format_float(tower::WIPE_ALT_X),
                     crate::gcode::format_float(tower::WIPE_ALT_Y)
                 ),
+                PathFact::tower_move(),
                 x_off,
                 y_off,
             )?);
             wipe_moves.push(self.offset_line(
                 &format!("G1 X20 Y1{}", crate::gcode::get_pseudo_random()),
+                PathFact::tower_move(),
                 x_off,
                 y_off,
             )?);
@@ -1327,6 +1337,7 @@ pub fn second_pass(
                     let safe_z = slice_z + ctx.ir_data.tower.safe_z_offset;
                     let processed = process_gcode_offset(
                         "G1 X20 Y20",
+                        PathFact::tower_move(),
                         ctx.tower_x_off(),
                         ctx.tower_y_off(),
                         0.0,
@@ -1442,6 +1453,7 @@ pub fn second_pass(
                                             "G1 X20 Y20 E.34 {}",
                                             crate::gcode::MARKER_MORE_EXTRUSION
                                         ),
+                                        PathFact::tower_move(),
                                         ctx.tower_x_off(),
                                         ctx.tower_y_off(),
                                         0.0,
@@ -1456,6 +1468,7 @@ pub fn second_pass(
                                             "G1 X29.81 Y20 E.34 {}",
                                             crate::gcode::MARKER_MORE_EXTRUSION
                                         ),
+                                        PathFact::tower_move(),
                                         ctx.tower_x_off(),
                                         ctx.tower_y_off(),
                                         0.0,
@@ -1470,6 +1483,7 @@ pub fn second_pass(
                                             "G1 X10.19 Y20 E.34 {}",
                                             crate::gcode::MARKER_MORE_EXTRUSION
                                         ),
+                                        PathFact::tower_move(),
                                         ctx.tower_x_off(),
                                         ctx.tower_y_off(),
                                         0.0,
@@ -1639,6 +1653,7 @@ pub fn second_pass(
                         crate::gcode::format_float(tower::LEAVE_TOWER_X),
                         crate::gcode::format_float(tower::LEAVE_TOWER_Y)
                     ),
+                    PathFact::tower_move(),
                     ctx.tower_x_off(),
                     ctx.tower_y_off(),
                     safe_z,
@@ -1871,6 +1886,7 @@ pub fn second_pass(
                     crate::gcode::format_float(tower::WIPE_CENTER_X),
                     crate::gcode::format_float(tower::WIPE_CENTER_Y)
                 ),
+                PathFact::tower_move(),
                 x_off,
                 y_off,
                 0.0,
@@ -1881,6 +1897,7 @@ pub fn second_pass(
             if ctx.ir_data.filament.filament_type == "PLA" {
                 ctx.write_line_offset(
                     &variable_wipe_code,
+                    PathFact::tower_move(),
                     x_off,
                     y_off,
                     0.0,
@@ -1892,6 +1909,7 @@ pub fn second_pass(
                         crate::gcode::format_float(tower::WIPE_CENTER_X),
                         crate::gcode::format_float(tower::WIPE_CENTER_Y)
                     ),
+                    PathFact::tower_move(),
                     x_off,
                     y_off,
                     0.0,
@@ -1899,6 +1917,7 @@ pub fn second_pass(
                 )?;
                 ctx.write_line_offset(
                     &variable_wipe_code,
+                    PathFact::tower_move(),
                     x_off,
                     y_off,
                     0.0,
@@ -1910,6 +1929,7 @@ pub fn second_pass(
                         crate::gcode::format_float(tower::WIPE_CENTER_X),
                         crate::gcode::format_float(tower::WIPE_CENTER_Y)
                     ),
+                    PathFact::tower_move(),
                     x_off,
                     y_off,
                     0.0,
@@ -1918,6 +1938,7 @@ pub fn second_pass(
             }
             ctx.write_line_offset(
                 &variable_wipe_code,
+                PathFact::tower_move(),
                 x_off,
                 y_off,
                 0.0,
@@ -1929,6 +1950,7 @@ pub fn second_pass(
                     crate::gcode::format_float(tower::WIPE_CENTER_X),
                     crate::gcode::format_float(tower::WIPE_CENTER_Y)
                 ),
+                PathFact::tower_move(),
                 x_off,
                 y_off,
                 0.0,
@@ -1936,6 +1958,7 @@ pub fn second_pass(
             )?;
             ctx.write_line_offset(
                 &variable_wipe_code,
+                PathFact::tower_move(),
                 x_off,
                 y_off,
                 0.0,
@@ -1947,6 +1970,7 @@ pub fn second_pass(
                     crate::gcode::format_float(tower::WIPE_ALT_X),
                     crate::gcode::format_float(tower::WIPE_ALT_Y)
                 ),
+                PathFact::tower_move(),
                 x_off,
                 y_off,
                 0.0,
@@ -1954,6 +1978,7 @@ pub fn second_pass(
             )?;
             ctx.write_line_offset(
                 &format!("G1 X20 Y1{}", crate::gcode::get_pseudo_random()),
+                PathFact::tower_move(),
                 x_off,
                 y_off,
                 0.0,

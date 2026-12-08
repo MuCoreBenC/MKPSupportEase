@@ -51,6 +51,7 @@ use crate::gcode::{
     extract_coord, format_e, has_slicer_comment_prefix, match_slicer_comment, math_round,
 };
 use crate::ir::{Ir, num_strip};
+use crate::postproc::path_role::{PathFact, PathOrigin};
 
 use classifier::{LineClass, classify_line};
 use glue_block::emit_glue_block;
@@ -1411,8 +1412,10 @@ pub fn first_pass(
                     });
             }
 
+            /* 原文空走行推算出来的笔尖定位点，角色是 GlueTravel：只算坐标，不判边界 */
             let pre_glue_xy = crate::postproc::offset::process_gcode_offset(
                 &last_xy_command,
+                PathFact::glue_travel(PathOrigin::Pass1Glue),
                 ir_data.toolhead.x_offset,
                 ir_data.toolhead.y_offset,
                 ir_data.toolhead.z_offset + ir_data.glue.z_lift_height,
@@ -1421,6 +1424,7 @@ pub fn first_pass(
             )?;
             let pre_glue_xy_no_offset = crate::postproc::offset::process_gcode_offset(
                 &last_xy_command,
+                PathFact::model_travel(),
                 0.0,
                 0.0,
                 ir_data.toolhead.z_offset + ir_data.glue.z_lift_height,

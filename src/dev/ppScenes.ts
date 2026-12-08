@@ -31,6 +31,15 @@ export const PP_SCENES: PpScene[] = [
   { id: 'fail', name: '处理失败', note: '红卡 + 两栏事实' },
   { id: 'stop', name: '已停止', note: '柔和内影那一版' },
   { id: 'collision', name: '碰撞失败', note: '红卡默认页 + 碰撞说明' },
+  { id: 'boundary-fail', name: '越界失败·说明页', note: '红卡 + 越界俯视图，默认说明页' },
+  { id: 'calib-not-model', name: '校准盘不是校准模型', note: '琥珀问句，按普通模型继续' },
+  { id: 'fail-warn', name: '失败带内核警告', note: '红卡 + 警告页' },
+  { id: 'warn-multi', name: '多条内核警告', note: '一张卡里两段话' },
+  { id: 'debug-custom', name: '调试：自定义动作', note: '说明页只报行数' },
+  { id: 'calib-unknown', name: '未知校准件·去设置', note: '页脚多一颗去设置' },
+  { id: 'relocate-warn', name: '已挪塔又带警告', note: '信息 ↔ 说明 ↔ 警告' },
+  { id: 'ask-error', name: '答晚了·逃生', note: '点答复报错，红字 + 停止并关闭' },
+  { id: 'replay', name: '回放', note: '回放副标题 + 关闭回放' },
 ]
 
 /**

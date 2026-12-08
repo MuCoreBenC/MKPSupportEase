@@ -37,7 +37,7 @@ use std::time::{Duration, Instant};
 
 use crate::hook::HookError;
 use crate::hook_ipc::{FactsPayload, FinishedPayload, FromHook, ProgressPayload, ResultFacts};
-use postprocess::diag::CancelToken;
+use postprocess::diag::{BoundarySubject, CancelToken};
 
 /// **演出脚本**：`(步骤 id, 步内比例, 那一行话)`。
 ///
@@ -518,6 +518,9 @@ fn finish(
         let err = HookError::from(postprocess::diag::PostprocError::Boundary {
             code: "E_GCODE_BOUNDARY_001",
             sides: format!("{clause}{over}"),
+            subject: BoundarySubject::Glue,
+            limit: postprocess::diag::BoundaryLimit::Machine,
+            point: Some((180.0, 181.4)),
         });
         finished_payload(&err, "pass1", elapsed_ms)
     } else {

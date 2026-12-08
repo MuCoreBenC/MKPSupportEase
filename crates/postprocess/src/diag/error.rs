@@ -41,6 +41,25 @@ use std::io;
 use crate::diag::messages;
 use crate::postproc::disk::collision::CollisionFacts;
 
+/// 越界判的是哪条路径。**事实，不是文案**：界面据此决定要不要画笔尖那一层。
+///
+/// - `Model`：早检在原文模型上判的，Pass1 还没跑，没有涂胶路径；
+/// - `Glue`：逐行闸在后处理生成的涂胶 / 塔路径上判的，带笔尖偏移。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BoundarySubject {
+    Model,
+    Glue,
+}
+
+/// 越界时用的允许范围是哪一个。**结构化事实**，上层不许再按错误码猜。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BoundaryLimit {
+    /// 机型打印范围（`min/max x/y`）。
+    Machine,
+    /// 涂胶范围（`glue_min/max x/y`）。
+    Glue,
+}
+
 /// 后处理错误。每个变体都必须能给出 `E_*_NNN` 形式的稳定错误码。
 ///
 /// **变体字段是"事实"，不是"句子"**：`message` / `path` 这些是渲染参数（表里的
@@ -123,6 +142,12 @@ pub enum PostprocError {
         code: &'static str,
         /// 已拼好的从句串（表里 `["E_GCODE_BOUNDARY_00x"]` 的 `{sides}`）。
         sides: String,
+        /// 判的是原文模型还是生成的涂胶路径；上层据此决定 `pen` 要不要带出来。
+        subject: BoundarySubject,
+        /// 这次判用的是哪一份允许范围；上层据此取框，不按错误码猜。
+        limit: BoundaryLimit,
+        /// 真正越界的那一点（判据坐标系）。逐行闸有；早检只有全文极值，给 `None`。
+        point: Option<(f64, f64)>,
     },
 
     /// 调试驻点超出可打印区，`E_CFG_DEBUG_ANCHOR_001`。
@@ -288,10 +313,16 @@ mod tests {
             PostprocError::Boundary {
                 code: "E_GCODE_BOUNDARY_001",
                 sides: "当前Y：181.4mm，允许范围：≤180.0mm".into(),
+                subject: crate::diag::BoundarySubject::Model,
+                limit: crate::diag::BoundaryLimit::Machine,
+                point: None,
             },
             PostprocError::Boundary {
                 code: "E_GCODE_BOUNDARY_002",
                 sides: "当前X：10.0mm，允许范围：≥20.0mm".into(),
+                subject: crate::diag::BoundarySubject::Glue,
+                limit: crate::diag::BoundaryLimit::Glue,
+                point: Some((10.0, 100.0)),
             },
             PostprocError::DebugAnchor {
                 x: 180.0,
@@ -436,6 +467,9 @@ mod tests {
         let boundary = PostprocError::Boundary {
             code: "E_GCODE_BOUNDARY_001",
             sides: "当前X：185.9mm，允许范围：≤180.0mm".into(),
+            subject: BoundarySubject::Model,
+            limit: crate::diag::BoundaryLimit::Machine,
+            point: None,
         };
         assert_eq!(boundary.code(), "E_GCODE_BOUNDARY_001");
         let body = boundary.body();

@@ -44,7 +44,7 @@ import s from './PostProcessChip.module.css'
 const DOT_MS = 900
 const DOT_STAGGER = 140
 
-function Dots() {
+export function Dots() {
   const hostRef = useRef<HTMLSpanElement | null>(null)
 
   useEffect(() => {
@@ -197,10 +197,11 @@ export function OutcomeGlyph({ ok }: { ok: boolean }) {
       />
     </svg>
   ) : (
+    /* 圈的外径与对勾的视觉宽度对齐，两枚胶囊的图标看起来一样大。 */
     <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
-      <circle cx="8" cy="8" r="6.2" stroke="currentColor" strokeWidth="1.4" />
-      <path d="M8 4.8v4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-      <circle cx="8" cy="11.2" r="0.7" fill="currentColor" />
+      <circle cx="8" cy="8" r="5" stroke="currentColor" strokeWidth="1.4" />
+      <path d="M8 5.4v2.8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      <circle cx="8" cy="10.4" r="0.65" fill="currentColor" />
     </svg>
   )
 }

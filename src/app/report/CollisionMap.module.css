@@ -43,9 +43,9 @@
 .wrap[data-layout='row'] > .legend {
   grid-area: 2 / 2 / 3 / 3;
   align-self: end;
-  /* 竖排：图例在右栏一行一条，不挤在图底下 */
-  flex-direction: column;
-  gap: 6px;
+  /* 横排：三项排一行，右栏装不下才折行 */
+  flex-direction: row;
+  gap: 4px 12px;
 }
 
 /* 画布：宽度跟着容器，高度按比例（aspectRatio 由组件按尺寸写到 style 上）

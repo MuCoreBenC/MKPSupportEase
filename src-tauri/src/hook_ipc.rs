@@ -1304,8 +1304,12 @@ mod tests {
                         y_max: 180.0,
                     },
                     /* 笔尖比喷嘴偏 +6mm：界面据此另画一层、并把范围换到喷嘴坐标 */
-                    pen: [0.0, 6.0],
+                    pen: Some([0.0, 6.0]),
+                    offender: Some([0.0, 6.0]),
+                    tower_bbox: None,
+                    tower_shape: None,
                     pieces: vec![postprocess::postproc::disk::collision::BoundaryPiece {
+                        has_glue: true,
                         polygon: vec![[10.0, 10.0], [20.0, 10.0], [20.0, 20.0]],
                         bbox: postprocess::postproc::disk::collision::Box4 {
                             x_min: 10.0,
