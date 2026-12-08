@@ -368,8 +368,14 @@ mod tests {
     #[test]
     fn draft_edit_state_only_counts_parameter_changes() {
         assert_eq!(DraftEditState::from_changed(Some(0)), DraftEditState::Clean);
-        assert_eq!(DraftEditState::from_changed(Some(2)), DraftEditState::Changed);
-        assert_eq!(DraftEditState::from_changed(None), DraftEditState::Unverifiable);
+        assert_eq!(
+            DraftEditState::from_changed(Some(2)),
+            DraftEditState::Changed
+        );
+        assert_eq!(
+            DraftEditState::from_changed(None),
+            DraftEditState::Unverifiable
+        );
         assert!(!DraftEditState::Clean.blocks_update());
         assert!(DraftEditState::Changed.blocks_update());
         assert!(DraftEditState::Unverifiable.blocks_update());

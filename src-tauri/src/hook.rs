@@ -3629,9 +3629,7 @@ mod tests {
             .unwrap()
             .flatten()
             .map(|e| e.file_name().to_string_lossy().into_owned())
-            .filter(|n| {
-                n != "ref.gcode" && n != "A1_MINI-fast.toml"
-            })
+            .filter(|n| n != "ref.gcode" && n != "A1_MINI-fast.toml")
             .collect();
         assert!(leftovers.is_empty(), "中间文件残留：{leftovers:?}");
     }

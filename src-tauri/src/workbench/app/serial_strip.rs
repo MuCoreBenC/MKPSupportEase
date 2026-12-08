@@ -75,7 +75,10 @@ pub fn wb_serial_strip() -> Result<SerialStripView, AppError> {
 /// 账户没配 / 地址解析不出 / 拉不到，都回一个 `state`，**不抛错** ——
 /// 页头那格只是读数，不该让整页弹一次错误框。
 #[tauri::command(async)]
-pub fn wb_cloud_serial(app: tauri::AppHandle, platform: String) -> Result<CloudSerialView, AppError> {
+pub fn wb_cloud_serial(
+    app: tauri::AppHandle,
+    platform: String,
+) -> Result<CloudSerialView, AppError> {
     crate::ipc::traced("wb_cloud_serial", |_| {
         if platform != "github" && platform != "gitee" {
             return Err(AppError::invalid_argument(format!(
@@ -140,7 +143,8 @@ pub fn wb_cloud_serial(app: tauri::AppHandle, platform: String) -> Result<CloudS
 fn catalog_url(repository_url: &str) -> Result<String, AppError> {
     let bootstrap = super::delivery::normalize_bootstrap_url(repository_url)?;
     let base = bootstrap.strip_suffix("source.json").ok_or_else(|| {
-        AppError::invalid_argument("发布账户里的地址没能定位到交付目录").with_detail(bootstrap.clone())
+        AppError::invalid_argument("发布账户里的地址没能定位到交付目录")
+            .with_detail(bootstrap.clone())
     })?;
     Ok(format!("{base}catalog.json"))
 }
@@ -161,7 +165,10 @@ fn fetch_catalog_line(url: &str) -> Result<(Option<u64>, Option<String>), AppErr
         .map_err(|e| AppError::io("远端目录读一半断了").with_detail(e.to_string()))?;
     let value: serde_json::Value = serde_json::from_slice(&body)
         .map_err(|e| AppError::corrupted("远端目录不是合法 JSON").with_detail(e.to_string()))?;
-    let Some(serial) = value.get("publishSerial").and_then(serde_json::Value::as_u64) else {
+    let Some(serial) = value
+        .get("publishSerial")
+        .and_then(serde_json::Value::as_u64)
+    else {
         return Err(AppError::corrupted("远端目录没有 publishSerial").with_detail(url.to_owned()));
     };
     let published_at = value
@@ -187,7 +194,12 @@ fn client_local_serial() -> (Option<u64>, usize) {
 fn local_serial_at(user_root: &Path) -> (Option<u64>, usize) {
     let mut files = 0usize;
     let mut max: Option<u64> = None;
-    collect_serials(&user_root.join(crate::fsx::paths::LOCAL_DIR), 0, &mut files, &mut max);
+    collect_serials(
+        &user_root.join(crate::fsx::paths::LOCAL_DIR),
+        0,
+        &mut files,
+        &mut max,
+    );
     (max, files)
 }
 
@@ -310,5 +322,4 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(local_serial_at(dir.path()), (None, 0));
     }
-
 }

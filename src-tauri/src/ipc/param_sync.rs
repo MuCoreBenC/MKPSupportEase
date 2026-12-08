@@ -753,7 +753,13 @@ fn apply_at(
      * 文件被别处换过、草稿正文陈旧但值没改 ⇒ `Clean`，写盘后跟随换成新正文；
      * 值真改了 / 读不出来源 ⇒ 零写入、如实拒绝，先去参数页保存 / 放弃。
      */
-    let draft_follow = draft_follow_for(root, user, &catalog, path, runtime::app_state::draft(root)?.as_ref())?;
+    let draft_follow = draft_follow_for(
+        root,
+        user,
+        &catalog,
+        path,
+        runtime::app_state::draft(root)?.as_ref(),
+    )?;
 
     /*
      * 算出来与原文一样就**不写盘**：一次空操作不该刷新 mtime

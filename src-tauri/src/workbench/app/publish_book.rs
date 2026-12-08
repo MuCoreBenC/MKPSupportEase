@@ -270,10 +270,7 @@ pub const MAIN_CATALOG_REL: &str = "presets/delivery/catalog.json";
 /// 读的是**远端跟踪引用**（上次 fetch 到的样子），不联网；真发布前 `publish_tx` 会先
 /// fetch 一次把它拉到最新。读不到（引用还没拉下来 / 那一代没有这份文件）= `None`，
 /// 调用方据此降级到本机账本。
-pub fn main_line_serial(
-    git: &super::git::Git,
-    branch: &str,
-) -> Result<Option<u64>, AppError> {
+pub fn main_line_serial(git: &super::git::Git, branch: &str) -> Result<Option<u64>, AppError> {
     let Some(text) = git.file_at(&format!("origin/{branch}"), MAIN_CATALOG_REL)? else {
         return Ok(None);
     };

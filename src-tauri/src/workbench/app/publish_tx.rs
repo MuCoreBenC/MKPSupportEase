@@ -593,9 +593,9 @@ fn run_inner(
     } else {
         git.fetch("origin")
     };
-    let (main_serial, main_error) = match fetched.and_then(|()| {
-        super::publish_book::main_line_serial(&git, super::publish_book::MAIN_REF)
-    }) {
+    let (main_serial, main_error) = match fetched
+        .and_then(|()| super::publish_book::main_line_serial(&git, super::publish_book::MAIN_REF))
+    {
         Ok(v) => (v, None),
         Err(e) => (None, Some(e.to_string())),
     };

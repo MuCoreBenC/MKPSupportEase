@@ -100,9 +100,6 @@ pub mod preview_tx;
 /// **发布账本**：`presets/delivery/publish-serial.json` —— 发布线身份 + 单调序号。
 /// 只有正式发布事务能推进它；生成 / 预演只沿用（见该文件头）
 pub mod publish_book;
-/// 「生成与发布」页头那行序号：开发中 / Gitee / GitHub / 本机。四格各读各的，
-/// 云端两格现拉远端目录，读不到就说读不到（见该文件头）
-pub mod serial_strip;
 /// **发布快照**：把 `target/local-release/` 当成可快照的状态 —— 拍一份 / 临时写新版 /
 /// 还原。只动覆盖层，不碰 `presets/delivery/`、不打 tag、不滚版本。
 pub mod publish_snapshot;
@@ -125,6 +122,9 @@ pub mod release_ledger;
 /// `<图干>.rendered.webp`（无损 webp，纯 Rust 编码）—— 客户端 `<img>` 直接显示，
 /// 不再"读原图 + 前端现画框"。原图与源稿照旧留存（像 PSD）可再编辑
 pub mod render;
+/// 「生成与发布」页头那行序号：开发中 / Gitee / GitHub / 本机。四格各读各的，
+/// 云端两格现拉远端目录，读不到就说读不到（见该文件头）
+pub mod serial_strip;
 /// 参数台 v2 的只读数据面（2026-11-02）。**与旧 `wb_matrix` 并行存在**，
 /// 旧命令一个字节不改；新页只走这一条。见 `docs/WORKBENCH-SHEET-V2-PROTOCOL.md`。
 pub mod sheet;
