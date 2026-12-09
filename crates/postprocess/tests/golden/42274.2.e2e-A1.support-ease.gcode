@@ -626,8 +626,7 @@ G90
 G91
 G380 S2 Z5 F1200
 G90
-G28 X
-G28 Y
+G28 X Y
 G1 X191 F10000
 G1 X20 F10000
 G1 F5000
@@ -29976,6 +29975,15 @@ M17 Z0.4 ; lower z motor current to reduce impact if there is something in the b
 M400 P100
 M17 R ; restore z current
 
+;===== end stage retract ===================
+G90
+G1 Y0 F10000
+G1 X191 F10000
+G1 X20 F10000
+G1 F5000
+M400 ; wait for toolhead retract motion to finish
+G1 X-13 F10000
+;===== end stage retract end ===============
 G90
 G1 X-13 Y180 F3600
 
@@ -30013,13 +30021,6 @@ M1006 A0 B20 L100 C37 D20 M100 E37 F20 N100
 M1006 W
 ;=====printer finish  sound=========
 M400 S1
-;===== end stage retract ===================
-G90
-G1 X191 F10000
-G1 X20 F10000
-G1 F5000
-M400 ; wait for toolhead retract motion to finish
-;===== end stage retract end ===============
 M18 X Y Z
 M73 P100 R0
 ; EXECUTABLE_BLOCK_END
