@@ -32,8 +32,8 @@ export const TOURS: readonly TourDef[] = [
         side: 'top',
         variants: { cached: 'onboard.calib.cloudCached' },
       },
-      /* 左上角悬浮入口：贴在它右边 */
-      { anchor: 'open-postproc-guide', text: 'onboard.calib.guide', advance: 'click', side: 'right' },
+      /* 底部按钮栏里复制脚本右边那颗：提示贴在它上方 */
+      { anchor: 'open-postproc-guide', text: 'onboard.calib.guide', advance: 'click', side: 'top' },
     ],
   },
 ]

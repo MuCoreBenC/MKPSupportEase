@@ -2,7 +2,7 @@
   position: fixed;
   right: 16px;
   top: 64px;
-  z-index: 200000;
+  z-index: var(--z-dev-tuner);
   display: flex;
   width: 300px;
   max-height: calc(100vh - 80px);

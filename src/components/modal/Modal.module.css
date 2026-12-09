@@ -38,6 +38,11 @@
   background: transparent;
 }
 
+/* 从后处理框里再打开的那一层：只抬这一扇，不动通用 40 与后处理 92 */
+.scrim[data-nested='true'] {
+  z-index: var(--z-modal-nested);
+}
+
 .scrimBg {
   position: absolute;
   inset: 0;

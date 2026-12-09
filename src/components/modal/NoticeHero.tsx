@@ -32,7 +32,7 @@ import s from './NoticeHero.module.css'
  *   `warn` 警告橙 —— 出事 / 可能出错
  *   `ask`  中性绿 —— 不是出错，是要你挑一件
  */
-export type NoticeTone = 'warn' | 'ask'
+export type NoticeTone = 'warn' | 'ask' | 'danger'
 
 export interface NoticeHeroProps {
   tone: NoticeTone

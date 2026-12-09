@@ -22,7 +22,7 @@ mod glue_block;
 mod glue_group;
 mod glue_pacing;
 mod ironing_facts;
-mod metadata;
+pub(crate) mod metadata;
 mod model_iface;
 mod scan;
 mod stages;
@@ -55,7 +55,6 @@ use crate::postproc::path_role::{PathFact, PathOrigin};
 
 use classifier::{LineClass, classify_line};
 use glue_block::emit_glue_block;
-use metadata::filament_type_from_line;
 use scan::{
     detect_variable_layer_height, find_prev_position_cmd, layer_height_range, strip_e_from_g1,
     trim_end_idx_before_wipe,
@@ -225,6 +224,13 @@ pub fn first_pass(
     cancel: &crate::diag::CancelToken,
     cancel_check_interval: std::time::Duration,
 ) -> Result<Pass1Output, PostprocError> {
+    /* 材料事实一次解析、整盘生效：内核所有材料分支只读 `effective_material`。
+       缺事实时保留调用方给的 IR 值（老输入 / 直接构造 IR 的测试）。 */
+    let material = crate::postproc::material_facts::read_material_facts_lines(content.iter().map(String::as_str));
+    if !material.effective_material.is_empty() {
+        ir_data.filament.filament_type = material.effective_material;
+    }
+
     let mut layer_height_index: HashMap<ZKey, LayerHeightIndex> = HashMap::new();
     let mut layer_feature_map: HashMap<ZKey, bool> = HashMap::new();
     let mut stats = ProcessStats::default();
@@ -620,21 +626,6 @@ pub fn first_pass(
                 let nums = num_strip(trimmed);
                 if let Some(&n) = nums.first() {
                     ir_data.toolhead.nozzle_switch_temperature = n;
-                }
-                param_count += 1;
-            }
-            let ft = filament_type_from_line(trimmed);
-            if !ft.is_empty() {
-                ir_data.filament.filament_type = ft;
-                param_count += 1;
-            }
-            if ir_data.filament.filament_type.is_empty()
-                && trimmed.contains("; filament_settings_id ")
-            {
-                if trimmed.contains("PETG") || trimmed.contains("petg") {
-                    ir_data.filament.filament_type = "PETG".to_string();
-                } else {
-                    ir_data.filament.filament_type = "PLA".to_string();
                 }
                 param_count += 1;
             }

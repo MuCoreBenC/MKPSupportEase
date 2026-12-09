@@ -22,6 +22,7 @@ pub mod geom;
 pub mod head_facts;
 pub mod machine_dims;
 pub mod marks;
+pub mod material_facts;
 pub mod offset;
 pub mod pass1;
 pub mod pass2;

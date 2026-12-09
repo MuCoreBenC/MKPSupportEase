@@ -204,25 +204,32 @@
   padding: 0 clamp(16px, 2vw, 26px) 16px;
 
   /*
-   * 折/展的时长与曲线（2026-10-29 第三版）。
-   *
-   * 版本沿革，别再往回改：
-   *   ① 首页推卡那条 `(.32,.68,.12,1)`：前 110ms 走完 70%，后 150ms 只挪 30px ——
-   *      "猛一顿再慢慢爬"，作者两次都说卡。
-   *   ② 240ms + `(.4,0,.2,1)`：平稳了，但内容被挤的时间仍然太长（作者还是觉得卡）。
-   *   ③ 现在：180ms + `(.2,0,0,1)`。前段直接给速度、后段迅速收住 —— 侧栏折展
-   *      在真软件里本来就是"一下就到"的动作，拖长只会让它看起来吃力。
+   * 折/展的时长与曲线：两个方向都带一点回弹，收起更轻（脊只有 44，过冲多了会被裁窄）；
+   * 淡入淡出仍走 --fold-ease，免得 opacity 也过冲。
    */
-  --fold-ms: 180ms;
+  --fold-ms: 240ms;
   --fold-ease: cubic-bezier(0.2, 0, 0, 1);
+  --fold-open-ease: cubic-bezier(0.32, 1.2, 0.62, 1);
+  --fold-close-ease: cubic-bezier(0.3, 1.1, 0.6, 1);
   /*
    * `padding-left` 一起过渡：收起时它收到 0，那条 44px 的脊才贴得到窗口左缘 ——
    * 只收宽度、留着 22px 内衬的话，收起后就是页面里一块孤零零的小方块
-   * （2026-10-30 作者圈图：「不像一个整体」）。两者同一条时长曲线 ⇒ 一边收一边贴边。
+   * （2026-10-30 作者圈图：「不像一个整体」）。两者同一条时长 ⇒ 一边收一边贴边；
+   * 展开的曲线在下面那条规则里单独盖成回弹。
    */
   transition:
     --side-w var(--fold-ms) var(--fold-ease),
     padding-left var(--fold-ms) var(--fold-ease);
+}
+
+/*
+ * 展开那一下走回弹：transition 在新状态上计算，折叠时由下面那条换成收起曲线。
+ * 只盖 timing-function，时长 / 延迟 / reduced-motion 仍归基础规则管。
+ */
+.pane:not([data-peek='true']) {
+  transition-timing-function:
+    var(--fold-open-ease),
+    var(--fold-open-ease);
 }
 
 /*
@@ -379,11 +386,16 @@
   color: var(--text-3);
 }
 
-/* 筛选：几颗胶囊各带计数，当前那颗绿浅底。多一只「星标」不掉到栏外 —— 允许折行 */
+/*
+ * 筛选：几颗胶囊各带计数，当前那颗绿浅底；星标那颗也在同一行。
+ * 宽度按展开终态定死（面板 340 − 左右各 18）：折/展时外壳宽度每帧在变，
+ * 这里不跟着量，胶囊才不会在过程中换行、把工具区撑高一截。
+ */
 .filterBar {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
+  width: 304px;
 }
 
 /* 四颗要挤进 304px（面板 340 − 左右各 18）：内衬比从前收窄 1px，字与码不变 */
@@ -1122,6 +1134,11 @@
   overflow-wrap: anywhere;
 }
 
+/* 耗材一行一个槽，保留内核给的那份换行 */
+.materialCell {
+  white-space: pre-line;
+}
+
 /*
  * 行尾那颗「打开位置」（2026-12-06，文件与校验那三行）：
  * 只换颜色不画外圈 —— 与全站焦点/选中同一条；路径本身不截断，按钮跟在它后面。
@@ -1389,6 +1406,10 @@
 .pane[data-peek='true'] {
   --side-w: 44px;
   padding-left: 0;
+  /* 收起也带一点回弹，比展开轻：44 的脊经不起大过冲 */
+  transition-timing-function:
+    var(--fold-close-ease),
+    var(--fold-close-ease);
 }
 
 /*
@@ -1648,6 +1669,11 @@
 
   .side[data-open='true'] {
     width: min(340px, 82%);
+    /* 展开的 width / top 走回弹（与宽档同一条曲线）；第三条保持 box-shadow 的 linear */
+    transition-timing-function:
+      var(--fold-open-ease),
+      var(--fold-open-ease),
+      linear;
   }
 
   /*
@@ -1707,6 +1733,11 @@
    */
   .side:not([data-open='true']) {
     box-shadow: none;
+    /* 收起的 width / top 走轻回弹；第三条对应 box-shadow 的 linear */
+    transition-timing-function:
+      var(--fold-close-ease),
+      var(--fold-close-ease),
+      linear;
   }
 }
 

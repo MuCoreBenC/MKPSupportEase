@@ -43,7 +43,7 @@ interface SlideDeckProps {
   canLeave?: (from: number, to: number) => boolean
   /**
    * 当前停在第几页（0 起）。给"只在某几页出现"的页面级东西用 ——
-   * 首页那枚悬浮教程入口就要等走到校准那几页才露头（见 `GuideEntry`）。
+   * 首页底部那颗教程胶囊就要等走到校准那几页才露头（见 `GuideEntry`）。
    */
   onIndex?: (index: number) => void
 }

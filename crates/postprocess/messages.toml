@@ -350,6 +350,35 @@ text_ja = "停止しました（機種が一致しません：G-code は {gcode}
 slicer = "机型不匹配，按你的选择停下：G-code 是 {gcode}，预设是 {preset}；原文件没有被改动"
 params = ["gcode", "preset"]
 
+["hook.material_question_mixed"]
+code = "Q_MATERIAL_MIXED_001"
+text = "这一盘用了 {count} 个槽：{slots}。筏层要和模型用一样的耗材，继续还是停下？"
+text_en = "This plate uses {count} slots: {slots}. The raft interface should use the same filament as the model. Continue or stop?"
+text_zh_tw = "這一盤用了 {count} 個槽：{slots}。筏層要和模型用一樣的耗材，繼續還是停下？"
+text_ja = "この版は {count} スロットを使用します：{slots}。ラフト界面はモデルと同じ耗材にしてください。続けますか、停止しますか？"
+params = ["count", "slots"]
+
+["hook.material_stopped"]
+code = "W_MATERIAL_STOPPED_001"
+text = "已停下（耗材情形需要确认）—— 原文件没有被改动，详情见这一屏的说明"
+text_en = "Stopped (filament setup needs a check) — the original file was not changed; see the note on this screen"
+text_zh_tw = "已停下（耗材情形需要確認）—— 原檔案沒有被改動，詳情見這一屏的說明"
+text_ja = "停止しました（耗材の確認が必要です）— 元ファイルは変更されていません。詳細はこの画面の説明を参照してください"
+
+["hook.choice_material_stop"]
+code = "Q_MATERIAL_CHOICE_STOP_001"
+text = "停止处理"
+text_en = "Stop"
+text_zh_tw = "停止處理"
+text_ja = "停止"
+
+["hook.choice_material_force"]
+code = "Q_MATERIAL_CHOICE_FORCE_001"
+text = "强制继续"
+text_en = "Continue anyway"
+text_zh_tw = "強制繼續"
+text_ja = "続行"
+
 ["hook.calib_mode_question"]
 code = "Q_CALIB_MODE_001"
 text = "这份 G-code 是{kind}件。保留打印件一起后处理，还是只跑校准？"

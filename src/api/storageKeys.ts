@@ -126,7 +126,7 @@ export const STORAGE = {
    * **应用内操作引导要不要出现**（布尔，2026-11-30）。纯前端偏好。
    *
    * 管的是两样一起：页面上贴目标按钮的**悬浮提示**（`app/onboard/TourLayer`），
-   * 与首页左上角那枚**悬浮教程入口**（`app/home/GuideEntry`）。关掉后两样都不出现；
+   * 与首页底部按钮栏里那颗**教程胶囊**（`app/home/GuideEntry`）。关掉后两样都不出现；
    * 再打开会从头再走一遍（见 `app/onboard/onboardPref`）。
    *
    * **没设过 = 显示**（出厂值取 `presets/client-defaults.toml` 的 `[Client] OnboardShow`）。

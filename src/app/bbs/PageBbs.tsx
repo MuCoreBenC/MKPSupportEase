@@ -51,6 +51,7 @@ import { useBbsDrawer } from './useBbsDrawer'
 import { useBbsRail } from './useBbsRail'
 import { useBbsPreset } from './useBbsPreset'
 import WindowGadgets from './WindowGadgets'
+import MaterialReferencePanel from './MaterialReferencePanel'
 import type { BbsViewMode } from './bbsTypes'
 import s from './PageBbs.module.css'
 
@@ -192,6 +193,9 @@ export default function PageBbs({ density, pending, onNeedDownload }: Props) {
    * 是这一页最常见的用法，每次换预设都被清空会很烦。
    */
   const [paramQuery, setParamQuery] = useSessionState('bbs.paramQuery', '')
+
+  /* 开发构建里的耗材对照开关：只切这一页的主区，不进路由、不写盘 */
+  const [materialsView, setMaterialsView] = useState(false)
 
   /*
    * 抽屉的两种形态：**由密度档 + 页面实际宽度自动决定**（2026-10-13 作者口径）。
@@ -531,6 +535,20 @@ export default function PageBbs({ density, pending, onNeedDownload }: Props) {
         */}
         <WindowGadgets />
 
+        {/* 开发构建才有的耗材对照开关：生产构建里这一段被摇掉 */}
+        {import.meta.env.DEV && (
+          <button
+            type="button"
+            className={s.devToggle}
+            data-on={materialsView}
+            title={tr(materialsView ? 'bbs.material.toggleOff' : 'bbs.material.toggleOn')}
+            aria-label={tr(materialsView ? 'bbs.material.toggleOff' : 'bbs.material.toggleOn')}
+            onClick={() => setMaterialsView((on) => !on)}
+          >
+            {tr('bbs.material.toggle')}
+          </button>
+        )}
+
         {/*
           「导入 JSON」已退役（2026-10-13 作者口径）：这一页只看真源 ——
           本机 BBS 目录（live），以及产品资源区下载来的配置；手工拖文件进来
@@ -542,7 +560,7 @@ export default function PageBbs({ density, pending, onNeedDownload }: Props) {
             （真值在 `useIsDark()`，见上面那条注释；设置页里那三档才是唯一的入口）。 */}
       </div>
 
-      <div className={s.body}>
+      <div className={s.body} data-materials={materialsView ? 'true' : undefined}>
         <BbsPresetDrawer
           presets={data.presets}
           currentKey={preset.currentKey}
@@ -760,6 +778,7 @@ export default function PageBbs({ density, pending, onNeedDownload }: Props) {
             sizing={railSizing}
           />
         )}
+        {import.meta.env.DEV && materialsView && <MaterialReferencePanel />}
       </div>
     </div>
   )

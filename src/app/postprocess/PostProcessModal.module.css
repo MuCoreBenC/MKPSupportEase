@@ -79,7 +79,7 @@
 
 /* 越界失败那一屏：红卡与俯视图之间的间距单独调，不动别的场景 */
 .body[data-boundary='true'] {
-  gap: var(--pp-boundary-gap, 18px);
+  gap: var(--pp-boundary-gap, 12px);
 }
 
 /*
@@ -118,7 +118,7 @@
   align-items: center;
   box-sizing: border-box;
   gap: var(--pp-foot-gap, 12px);
-  height: var(--pp-foot-h, 52px);
+  height: var(--pp-foot-h, 54px);
   /* 通用 .foot 有 min-height: 60px，这里定高必须把它盖掉 */
   min-height: 0;
   padding: 0 var(--pp-foot-x, 12px);

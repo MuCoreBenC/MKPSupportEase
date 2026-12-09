@@ -129,6 +129,11 @@ pub(crate) mod keys {
     pub const CHOICE_CALIB_FORCE_PRINT: &str = "hook.choice_calib_force_print";
     pub const CHOICE_CALIB_FORCE_PRINT_HINT: &str = "hook.choice_calib_force_print_hint";
     pub const CHOICE_CALIB_NOT_MODEL_STOP: &str = "hook.choice_calib_not_model_stop";
+    /* 耗材情形提醒（2026-12-09）：问句两档 + 两颗按钮，全是用户可见文案 */
+    pub const MATERIAL_QUESTION_MIXED: &str = "hook.material_question_mixed";
+    pub const MATERIAL_STOPPED: &str = "hook.material_stopped";
+    pub const CHOICE_MATERIAL_STOP: &str = "hook.choice_material_stop";
+    pub const CHOICE_MATERIAL_FORCE: &str = "hook.choice_material_force";
     /// 板上根本没有不撞的塔位 ⇒ 停下
     pub const TOWER_RELOCATE_UNAVAILABLE: &str = "hook.tower_relocate_unavailable";
     /* 校准件那一趟的两种成功结论（`print` = 打印件保留 / `direct` = 去掉打印件）——
@@ -176,6 +181,10 @@ const ALL_KEYS: &[&str] = &[
     keys::CHOICE_CALIB_FORCE_PRINT,
     keys::CHOICE_CALIB_FORCE_PRINT_HINT,
     keys::CHOICE_CALIB_NOT_MODEL_STOP,
+    keys::MATERIAL_QUESTION_MIXED,
+    keys::MATERIAL_STOPPED,
+    keys::CHOICE_MATERIAL_STOP,
+    keys::CHOICE_MATERIAL_FORCE,
     keys::CALIB_DONE_PRINT,
     keys::CALIB_DONE_DIRECT,
     keys::CANCELLED,
@@ -627,6 +636,13 @@ pub trait Asker {
     /// 返回 `true` = 继续跑，`false` = 不跑。
     fn confirm(&mut self, question: &str) -> bool;
 
+    /// 耗材情形那一问：返回 `false` = 用户停下 / 超时。
+    ///
+    /// 默认实现给没有界面的路径：不替用户决定，按继续处理（那一路本来就没有问句）。
+    fn ask_material(&mut self, _question: &str, _danger: bool) -> bool {
+        true
+    }
+
     /// 校准件那一问：选「先打印，再校准」/「直接校准」。
     ///
     /// 返回被选中的 id（`print` / `direct`）；`None` = 没有界面 / 超时 / 用户按了停止 ——
@@ -739,10 +755,17 @@ fn facts_from(
     取值口径（谁优先）：**这份文件自报的**（头行）> IR（预设里的；真预设的 `[toolhead]`
     段本来就不含这两项，所以通常是 0）> `0`（界面摆 `—`，见 `baseGroup`）。 */
     let head = postprocess::postproc::head_facts::read_head_facts(raw);
+    let material_facts = postprocess::postproc::material_facts::read_material_facts(raw);
+    let filament_type = if material_facts.effective_material.is_empty() {
+        ir.filament.filament_type.clone()
+    } else {
+        material_facts.effective_material.clone()
+    };
     crate::hook_ipc::FactsPayload {
         gcode_machine: ir.machine.gcode_machine_type.clone(),
         preset_machine: ir.machine.machine_type.clone(),
-        filament_type: ir.filament.filament_type.clone(),
+        filament_type,
+        material_facts,
         file_size_bytes,
         nozzle_diameter: head.nozzle_diameter.unwrap_or(ir.machine.nozzle_diameter),
         layer_height: head.layer_height.unwrap_or(ir.machine.typical_layer_height),
@@ -861,7 +884,7 @@ pub fn run(
     job: &HookJob,
     sink: &mut dyn ProgressSink,
     cancel: &CancelToken,
-    mismatch: MismatchPolicy<'_>,
+    mut mismatch: MismatchPolicy<'_>,
     defer_print_time: bool,
     ui: UiLine<'_>,
 ) -> Result<Outcome, HookError> {
@@ -1012,6 +1035,7 @@ pub fn run(
     let opening_slicer = opening.slicer.clone().unwrap_or_default();
     let opening_layer_height = opening.layer_height;
     let opening_nozzle = opening.nozzle_diameter;
+    let opening_material = opening.material_facts.clone();
     say_hello(Some(Box::new(opening)));
 
     /*
@@ -1027,6 +1051,61 @@ pub fn run(
      * "模型带身份、程序却按普通模型跑"。**G-code 里即便还留着旧注释，也一律忽略。**
      */
     let identity_probe = postprocess::gcode::probe_model_identity(&job.gcode);
+
+    /*
+     * 耗材情形那一问（2026-12-09）：多槽就提醒，筏层界面槽与主体不同升红。
+     * 这是选择、不是失败：停下 / 强制继续，120 秒超时默认停下；
+     * 没有界面（CLI / 判据）时不替用户决定，按继续处理。
+     */
+    if opening_material.notice.is_warning() {
+        let slots_text = opening_material
+            .slots
+            .iter()
+            .map(|s| format!("槽 {} {}", s.slot, s.material_type))
+            .collect::<Vec<_>>()
+            .join("、");
+        let danger = opening_material.notice.is_danger();
+        /* 多槽项目里没有唯一"主体槽"：槽 2 / 5 / 7 都可能各有模型在用。
+           问句只报事实（用了哪几槽）+ 要核对的事，不替用户指认哪一槽是主体。 */
+        let question = Reason::new(keys::MATERIAL_QUESTION_MIXED)
+            .with("count", opening_material.slots.len().to_string())
+            .with("slots", slots_text)
+            .text();
+        let keep = match &mut mismatch {
+            MismatchPolicy::Ask(asker) => asker.ask_material(&question, danger),
+            MismatchPolicy::Refuse => true,
+        };
+        if !keep {
+            let err = HookError::stopped(Reason::new(keys::MATERIAL_STOPPED));
+            let ff = FailureFacts::capture(
+                &ir,
+                &content,
+                &raw,
+                job,
+                "",
+                &opening_slicer,
+                opening_layer_height,
+                opening_nozzle,
+            );
+            archive_failure(
+                &archived,
+                job,
+                &ir.machine.machine_type,
+                &err,
+                true,
+                raw.len() as u64,
+                started_at,
+                started,
+                Vec::new(),
+                None,
+                Some(&ff),
+                relocation.as_ref(),
+                model_map_from(&content, Some(&ir)),
+                &identity_probe,
+            );
+            return Err(err);
+        }
+    }
 
     // 机型核对：预设说一台、切片器那份自报另一台 —— 维度与边界全按预设算，
     // 闷头跑出来的是垃圾（原口径那次实测：A1 的图 + A1 mini 的预设，
@@ -1794,6 +1873,9 @@ fn archive_success(
         slicer_version: opening_slicer.to_string(),
         layer_height: opening_layer_height,
         nozzle_diameter: opening_nozzle,
+        material_facts: postprocess::postproc::material_facts::read_material_facts_lines(
+            content.iter().map(String::as_str),
+        ),
         header: &done.header_facts,
         calibration_mode: &done.detail_facts.calibration_mode,
         calibration_receipt: done.calibration_receipt.as_slice(),
@@ -1943,6 +2025,8 @@ struct FailureFacts {
     /// 开场表里那个「头部自报优先」的喷嘴（**不是** `ir.machine.nozzle_diameter`）——
     /// 失败那趟没跑到 pass1，IR 里这一格还是 0，见 `archive::ReportFacts` 的头注。
     nozzle_diameter: f64,
+    /// 失败归档也带耗材事实：报告回放要能显示当时那一盘用的是什么料。
+    material_facts: postprocess::postproc::material_facts::MaterialFacts,
 }
 
 impl FailureFacts {
@@ -1975,6 +2059,9 @@ impl FailureFacts {
             slicer_version: slicer_version.to_string(),
             layer_height,
             nozzle_diameter,
+            material_facts: postprocess::postproc::material_facts::read_material_facts_lines(
+                content.iter().map(String::as_str),
+            ),
         }
     }
 
@@ -1997,6 +2084,7 @@ impl FailureFacts {
             slicer_version: self.slicer_version.clone(),
             layer_height: self.layer_height,
             nozzle_diameter: self.nozzle_diameter,
+            material_facts: self.material_facts.clone(),
             header: &self.header,
             calibration_mode: &self.calibration_mode,
             preset_params: None,
@@ -2644,6 +2732,30 @@ impl Asker for ChannelAsker<'_> {
                 crate::hook_ipc::CHOICE_STOP
             ),
             Some(id) if id == crate::hook_ipc::CHOICE_KEEP
+        )
+    }
+
+    fn ask_material(&mut self, question: &str, _danger: bool) -> bool {
+        use crate::hook_ipc::{
+            QuestionChoice, CHOICE_FORCE_PRINT, CHOICE_STOP, QKIND_MATERIAL_NOTICE,
+        };
+        let choices = vec![
+            QuestionChoice {
+                id: CHOICE_STOP.to_owned(),
+                label: Reason::new(keys::CHOICE_MATERIAL_STOP).text(),
+                hint: None,
+                accent: false,
+            },
+            QuestionChoice {
+                id: CHOICE_FORCE_PRINT.to_owned(),
+                label: Reason::new(keys::CHOICE_MATERIAL_FORCE).text(),
+                hint: None,
+                accent: true,
+            },
+        ];
+        matches!(
+            self.client.ask(QKIND_MATERIAL_NOTICE, question, choices, CHOICE_STOP),
+            Some(id) if id == CHOICE_FORCE_PRINT
         )
     }
 
@@ -3363,6 +3475,17 @@ mod tests {
             crate::hook_ipc::CHOICE_FORCE_PRINT,
             crate::hook_ipc::CHOICE_CALIB_DIRECT
         );
+    }
+
+    /// 耗材情形那一问的种类与答复 id 是前后端约定，不许跟别的问句串台。
+    #[test]
+    fn material_notice_wire_names_are_stable() {
+        assert_eq!(
+            crate::hook_ipc::QKIND_MATERIAL_NOTICE,
+            "material-notice"
+        );
+        assert_eq!(crate::hook_ipc::CHOICE_STOP, "stop");
+        assert_eq!(crate::hook_ipc::CHOICE_FORCE_PRINT, "force-print");
     }
 
     /// 强制模式开启与校准 3MF 里的非校准模型各有自己的码，报告与探针据此分开数。

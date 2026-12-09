@@ -186,5 +186,12 @@ pub fn load_ir(
     }
     // 9
     postprocess::pipeline::fill_machine_facts(&mut ir, gcode_text);
+    /* 耗材与机型同一条链：只从这份 G-code 的事实取，缺事实就留空，不回退到写死的材料。 */
+    if let Some(raw) = gcode_text {
+        let material = postprocess::postproc::material_facts::read_material_facts(raw);
+        if !material.effective_material.is_empty() {
+            ir.filament.filament_type = material.effective_material;
+        }
+    }
     Ok(ir)
 }

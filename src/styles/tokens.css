@@ -19,6 +19,7 @@
   --z-field-layer: 90;
   --z-zoom-page: 91;
   --z-postprocess: 92;
+  --z-modal-nested: 93;
   --z-resize-edges: 93;
   --z-window-controls: 94;
   --z-zoom-elevated: 95;
@@ -27,9 +28,11 @@
   --z-titlebar: 99999;
   /* morph 飞行期间压过标题栏；落位后由 data-morph-phase 降回 --z-postprocess */
   --z-morph-frame: 100000;
+  /* dev-only 调参台：压过窗口把手，正式构建不加载它 */
+  --z-dev-tuner: 200000;
 
   /* 后处理 15 扇框的统一高度：固定，不随内容长 */
-  --postproc-modal-height: 420px;
+  --postproc-modal-height: 412px;
   /* 后处理这一扇与共用 md 档同宽，四格指标才装得下速度读数 */
   --postproc-modal-width: 500px;
 
@@ -44,8 +47,8 @@
   /* 上面那张 hero / 俯视图的占位高度，没内容时下面的事实表也不往上跑 */
   --pp-lead-h: 104px;
   /* 越界失败页：红卡与俯视图之间的间距 */
-  --pp-boundary-gap: 18px;
-  --pp-foot-h: 52px;
+  --pp-boundary-gap: 12px;
+  --pp-foot-h: 54px;
   --pp-foot-x: 12px;
   --pp-foot-gap: 12px;
   --pp-morph-open-ms: 380;

@@ -519,6 +519,16 @@ function firstDetail(summary: ReportSummary, r: FixtureRow): ReportDetail {
       machinePresetName: 'Bambu Lab A1 mini 0.4 nozzle',
       processPresetName: '0.20mm Standard @BBL A1M',
       filamentType: 'PETG',
+      materialFacts: {
+        slots: [
+          { slot: 1, materialType: 'PLA', profileName: 'Bambu PLA Matte @BBL A1M' },
+          { slot: 8, materialType: 'PETG', profileName: 'Bambu PETG Basic @BBL A1M' },
+        ],
+        bodySlot: 1,
+        interfaceSlot: 8,
+        effectiveMaterial: 'PLA',
+        notice: 'RaftMismatch',
+      },
       nozzleDiameter: 0.4,
       slicerIroningEnabled: true,
       ironingMode: 'auto',

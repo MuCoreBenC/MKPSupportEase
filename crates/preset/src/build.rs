@@ -403,7 +403,8 @@ pub fn build(
 
     // ---- Machine / Filament ----
     ir.machine.min_support_interface_enabled = cfg.wiping.min_support_interface_enabled;
-    ir.filament.filament_type = "PETG".to_string();
+    /* 耗材由 G-code 事实在 `load_ir` 里补；这里不写死 PETG。 */
+    ir.filament.filament_type = String::new();
     ir.filament.slicer = "BambuStudio".to_string();
 
     // ---- Safety ----

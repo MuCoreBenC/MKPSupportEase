@@ -160,6 +160,8 @@ export interface ModalProps {
   scrimActive?: boolean
   /** 遮罩归属优先级；后处理层高于普通页面框 */
   modalPriority?: number
+  /** 从另一扇模态框里打开的那一层：遮罩层级抬到后处理之上 */
+  nested?: boolean
   onClose: () => void
   children: ReactNode
 }
@@ -179,6 +181,7 @@ export default function Modal({
   closeTitle,
   scrimActive = true,
   modalPriority = 0,
+  nested = false,
   hideClose = false,
   closeOnEsc = true,
   overlay,
@@ -560,6 +563,7 @@ export default function Modal({
       role="presentation"
       data-modal-active={ownerActive ? 'true' : 'false'}
       data-scrim-owner={ownsScrim ? 'true' : 'false'}
+      data-nested={nested ? 'true' : undefined}
       onMouseDown={(e) => {
         /* 只认落在遮罩自己身上的那一下 —— 从框里开始拖到外面松手不算 */
         if (closeOnScrim && ownsScrim && e.target === e.currentTarget) requestCloseRef.current()

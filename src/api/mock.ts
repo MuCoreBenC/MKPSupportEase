@@ -8,7 +8,7 @@ import {
 import { resolvePpScene } from '../dev/ppScenes'
 import { t } from '../i18n'
 import { NotImplementedError } from './errors'
-import type { ReportBoundary } from './contract'
+import type { MaterialFacts, ReportBoundary } from './contract'
 
 /**
  * 演示环境里"已经落过的导出落点"（2026-11-04）。
@@ -183,6 +183,25 @@ function devPostProcessRun(raw?: string): PostProcessRun | null {
     glueSpeed: 70,
     slicer: 'BambuStudio 02.08.02.60',
     slicerPrintTimeSeconds: 7800,
+  }
+  /** 耗材提醒的两档事实：预览里只造事实，界面不重新判材料 */
+  const mixedSlots = [
+    { slot: 1, materialType: 'PLA', profileName: 'Bambu PLA Matte @BBL A1M' },
+    { slot: 8, materialType: 'PETG', profileName: 'Bambu PETG Basic @BBL A1M' },
+  ]
+  const mixedFacts: MaterialFacts = {
+    slots: mixedSlots,
+    bodySlot: 1,
+    interfaceSlot: 1,
+    effectiveMaterial: 'PLA',
+    notice: 'Mixed',
+  }
+  const raftFacts: MaterialFacts = {
+    slots: mixedSlots,
+    bodySlot: 1,
+    interfaceSlot: 8,
+    effectiveMaterial: 'PLA',
+    notice: 'RaftMismatch',
   }
   /** 点位测试那一趟：开场事实里就带动作参数（下方「说明」页要摆全） */
   const debugFacts = { ...facts, debug: PREVIEW_DEBUG_PLAN }
@@ -441,6 +460,28 @@ function devPostProcessRun(raw?: string): PostProcessRun | null {
         text: t('mock.ask.mismatch'),
         deadlineUnixMs: Date.now() + 110_000,
         choices: [],
+      },
+    }
+  }
+
+  if (which === 'material-mixed' || which === 'material-raft') {
+    const danger = which === 'material-raft'
+    return {
+      ...base,
+      facts: {
+        ...facts,
+        materialFacts: danger ? raftFacts : mixedFacts,
+        filamentType: 'PLA',
+      },
+      finished: null,
+      question: {
+        questionKind: 'material-notice',
+        text: t('postproc.material.noteRule'),
+        deadlineUnixMs: Date.now() + 110_000,
+        choices: [
+          { id: 'stop', label: t('postproc.choice.stop'), accent: false },
+          { id: 'force-print', label: t('postproc.choice.keep'), accent: true },
+        ],
       },
     }
   }

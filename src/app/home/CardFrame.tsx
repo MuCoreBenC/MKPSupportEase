@@ -24,6 +24,8 @@ export interface Capsule {
   title?: string
   /** 固定宽度（作者 2026-10-06：按钮宽度不随文字换态变化） */
   fixed?: boolean
+  /** 操作引导的锚点（`data-tour` 的值，见 `app/onboard/tours.ts`） */
+  tour?: string
 }
 
 interface CardFrameProps {
@@ -74,7 +76,7 @@ interface CardFrameProps {
 /** 点击不让它拿焦点：拿了焦点浏览器会把它滚进可视区，整页就跟着挪。键盘 Tab 不受影响 */
 const noFocus = (e: { preventDefault: () => void }) => e.preventDefault()
 
-function Pill({ label, onClick, primary, arrow, back, on = true, disabled, title, fixed }: Capsule) {
+function Pill({ label, onClick, primary, arrow, back, on = true, disabled, title, fixed, tour }: Capsule) {
   return (
     <button
       type="button"
@@ -83,6 +85,7 @@ function Pill({ label, onClick, primary, arrow, back, on = true, disabled, title
       data-primary={primary && !disabled ? 'true' : undefined}
       data-disabled={disabled ? 'true' : undefined}
       data-fixed={fixed ? 'true' : undefined}
+      data-tour={tour}
       tabIndex={on && !disabled ? 0 : -1}
       disabled={disabled}
       data-tip={title}

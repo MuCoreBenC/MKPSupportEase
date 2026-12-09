@@ -16,6 +16,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import Modal from '../../components/modal/Modal'
+import { MODAL_PRIORITY_NESTED } from '../../components/modal/modalSession'
 import ZoomLayer from '../../components/zoom/ZoomLayer'
 import { useT } from '../../i18n'
 import { Btn } from '../ui/Controls'
@@ -49,12 +50,15 @@ export default function TutorialModal({
   open,
   tutorial,
   figures,
+  host,
   onClose,
 }: {
   open: boolean
   tutorial: TutorialDef
   /** 一页一张；空数组 = 这一段还没有图（只显示文字） */
   figures: readonly GuideFigureSpec[]
+  /** 遮罩宿主；嵌在别的模态框里时交给外层 DOM，避免缩成内层小框 */
+  host?: HTMLElement | null
   onClose: () => void
 }) {
   const tr = useT()
@@ -89,6 +93,9 @@ export default function TutorialModal({
       open={open}
       title={tr(tutorial.title)}
       size="lg"
+      host={host}
+      modalPriority={MODAL_PRIORITY_NESTED}
+      nested
       onClose={onClose}
       overlay={
         zoom && usable !== null ? (

@@ -412,12 +412,33 @@ export interface ReportSlicerTowerBBox {
   maxY?: number
 }
 
+/** 一个实际用到的耗材槽（与内核 `MaterialSlotFact` 对齐） */
+export interface MaterialSlotFact {
+  /** 1 起槽号 */
+  slot: number
+  materialType: string
+  profileName: string
+}
+
+/** 耗材提醒档位：多槽琥珀，筏层界面与主体不同升红 */
+export type MaterialNotice = 'None' | 'Mixed' | 'RaftMismatch'
+
+/** 耗材事实（内核单一真源，开场表 / 报告回放 / 提醒都消费它） */
+export interface MaterialFacts {
+  slots: MaterialSlotFact[]
+  bodySlot: number | null
+  interfaceSlot: number | null
+  effectiveMaterial: string
+  notice: MaterialNotice
+}
+
 /** 切片工艺组（`detail.slicer`） */
 export interface ReportSlicerFacts {
   slicerVersion?: string
   machinePresetName?: string
   processPresetName?: string
   filamentType?: string
+  materialFacts?: MaterialFacts
   nozzleDiameter?: number
   /**
    * 层高（2026-11-04）：原来只在 `snapshot.ir` 里（PascalCase），失败那趟没有快照 ⇒
@@ -3140,8 +3161,10 @@ export interface PostProcessFacts {
   gcodeMachine: string
   /** 预设那份的机型（维度与打印边界按它算） */
   presetMachine: string
-  /** 耗材类型（`PLA` / `PETG` …） */
+  /** 生效耗材类型（实际用槽的那一份） */
   filamentType: string
+  /** 耗材事实；老钩子没有这一格 ⇒ 不摆多材料摘要 */
+  materialFacts?: MaterialFacts
   /** 输入 G-code 的字节数 */
   fileSizeBytes: number
   /** 喷嘴直径（mm） */

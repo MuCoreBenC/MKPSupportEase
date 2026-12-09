@@ -426,6 +426,8 @@ pub struct SlicerFacts {
     pub machine_preset_name: String,
     pub process_preset_name: String,
     pub filament_type: String,
+    /// 耗材事实（每槽材料 / 实际用槽 / 界面槽 / 提醒档位），报告回放与开场表同源。
+    pub material_facts: postprocess::postproc::material_facts::MaterialFacts,
     pub nozzle_diameter: f64,
     /// **层高**（2026-11-04）：原来这一格只在 `snapshot.ir` 里（回放那条链去解
     /// PascalCase 才拿得到），失败那趟没有快照 ⇒ 回放屏一直是「—」。
@@ -853,6 +855,8 @@ pub struct ReportFacts<'a> {
     ///   开场表本来就是"头部自报优先、其次预设 IR"，把它的结果搬过来即可，
     ///   不新造第二条判据。
     pub nozzle_diameter: f64,
+    /// 这一份的耗材事实，成功 / 失败两条归档路径都带（与开场表同一份）。
+    pub material_facts: postprocess::postproc::material_facts::MaterialFacts,
     /// 输入头部刮出来的 5 个事实（内核 `HeaderFacts`）。
     pub header: &'a postprocess::pipeline::HeaderFacts,
     /// 校准模式串（非校准模式是空串）。
@@ -981,6 +985,7 @@ impl ReportFacts<'_> {
             machine_preset_name: self.header.machine_preset_name.clone(),
             process_preset_name: self.header.process_preset_name.clone(),
             filament_type: ir.filament.filament_type.clone(),
+            material_facts: self.material_facts.clone(),
             nozzle_diameter: self.nozzle_diameter,
             layer_height: self.layer_height,
             slicer_ironing_enabled: self.header.slicer_ironing_enabled,
@@ -1638,6 +1643,7 @@ mod tests {
                 layer_height: 0.2,
                 /* 与 hook 那条"头部自报优先"同值：这份夹具的 IR 里是 0.4 */
                 nozzle_diameter: self.ir.machine.nozzle_diameter,
+                material_facts: postprocess::postproc::material_facts::MaterialFacts::default(),
                 header: &self.header,
                 calibration_mode: "",
                 calibration_receipt: &[],

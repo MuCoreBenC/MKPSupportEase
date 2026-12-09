@@ -23,8 +23,8 @@ import {
   type CSSProperties,
 } from 'react'
 import SlideDeck, { type DeckHandle, type Sheet } from './SlideDeck'
-/* 左上角悬浮的「教程」入口：只在"校准那几页"出现（见下面 `sheetIndex` 那段） */
-import GuideEntry from './GuideEntry'
+/* 教程入口：固定在底部「复制脚本」右边，只在"校准那几页"出现 */
+import { useGuideEntry } from './GuideEntry'
 import MachinePicker, { type Option, type Selection } from './MachinePicker'
 import { api, errorText, uiErrorOf } from '../../api'
 import type { CalibModel, PostProcessCommand, UiError } from '../../api'
@@ -1330,6 +1330,11 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
   const artAlt =
     [brandName, modelName].filter(Boolean).join(' ') || tr('home.entry.noMachine')
 
+  /* 教程那颗胶囊进底部按钮栏（复制脚本右边）：Z / XY / 测试模型三页才有 */
+  const { capsule: guideCapsule, modal: guideModal } = useGuideEntry(
+    sheetIndex >= CALIB_Z_INDEX,
+  )
+
   const sheets: Sheet[] = useMemo(
     () => [
       {
@@ -1597,6 +1602,7 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
             navs={[
               { label: tr('home.calib.back'), back: true, onClick: () => deckRef.current?.jumpTo(1) },
               scriptAction,
+              ...(guideCapsule ? [guideCapsule] : []),
             ]}
             actions={[
               { label: tr('home.calib.discard'), on: dirty, onClick: clearAll },
@@ -1701,6 +1707,7 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
                 onClick: () => deckRef.current?.jumpTo(CALIB_Z_INDEX),
               },
               scriptAction,
+              ...(guideCapsule ? [guideCapsule] : []),
             ]}
             actions={[
               { label: tr('home.calib.discard'), on: dirty, onClick: clearAll },
@@ -1777,6 +1784,7 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
                 onClick: () => deckRef.current?.jumpTo(CALIB_XY_INDEX),
               },
               scriptAction,
+              ...(guideCapsule ? [guideCapsule] : []),
             ]}
             actions={[
               { label: tr('home.nav.home'), onClick: () => deckRef.current?.jumpTo(0) },
@@ -1867,6 +1875,7 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
       zSelected,
       /* 语言换了这张表要重算（里面全是 `tr(...)` 的结果） */
       tr,
+      guideCapsule,
     ],
   )
 
@@ -1902,12 +1911,8 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
         onIndex={setSheetIndex}
       />
 
-      {/*
-       * 悬浮教程入口（2026-11-30 作者：「到第三页的校准时候才出现」）——
-       * 机型页 / 配置页没有"打开模型"这一步，教程也跟着没必要露头；
-       * 从 Z 校准那一页起（Z / XY / 测试模型）一直在。
-       */}
-      <GuideEntry visible={sheetIndex >= CALIB_Z_INDEX} />
+      {/* 教程弹窗常驻挂载：换页时胶囊收起，已经开着的框不跟着关 */}
+      {guideModal}
 
       {/* 预设抽屉：从左缘出（右边常驻露出卡，没地方）。有草稿时先问一句（`presetAsk` 那个确认框），
           确认后才换；抽屉挂在 .page（container 的布局包含块）上 */}

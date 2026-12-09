@@ -361,6 +361,8 @@ function replayFactsOf(d: ReportDetail): PostProcessFacts | null {
     gcodeMachine: d.summary.machineType ?? machinePreset,
     presetMachine: d.summary.machineType ?? machinePreset,
     filamentType: sl?.filamentType ?? String(irFilament.filamentType ?? ''),
+    /* 耗材事实直接消费归档里的那一份，回放屏不重新解析 G-code */
+    materialFacts: sl?.materialFacts,
     fileSizeBytes: d.inputFile?.sizeBytes ?? 0,
     /*
      * 喷嘴（2026-11-04）：`0` 是"没有值"的哨兵，不是 0.00 mm。
@@ -1171,6 +1173,22 @@ function buildGroups(
           ? tr('report.calib.verdict3mf')
           : tr('report.calib.verdictAbsent')
     resultCells.push([tr('report.calib.modeLabel'), what])
+  }
+  /* 耗材：报告里也列出这一盘用到的槽，接口槽单独标注，避免只看一个材料名猜错 */
+  const materialSlots = detail.slicer?.materialFacts?.slots ?? []
+  if (materialSlots.length > 0) {
+    const facts = detail.slicer?.materialFacts
+    const interfaceOff = facts?.interfaceSlot == null || facts.interfaceSlot === 0
+    const iface = facts?.slots.find((slot) => slot.slot === facts.interfaceSlot)
+    const interfaceLine = interfaceOff
+      ? tr('postproc.material.interfaceOff')
+      : `${tr('postproc.material.interfaceSlot')} 槽 ${facts?.interfaceSlot} ${
+          iface?.profileName || iface?.materialType || tr('postproc.material.unknown')
+        }`
+    const text = [interfaceLine, ...materialSlots.map((slot) =>
+      `槽 ${slot.slot} ${slot.profileName || slot.materialType}`,
+    )].join('\n')
+    resultCells.push([tr('report.cell.material'), text])
   }
   if (st.error !== null) resultCells.push([tr('report.cell.reason'), st.error])
   groups.push({
@@ -2852,10 +2870,12 @@ export default function PageReport({
                                             <dt>{k}</dt>
                                             <dd
                                               className={
-                                                k === tr('report.cell.invoke') ||
-                                                k === tr('report.cell.code')
-                                                  ? s.mono
-                                                  : undefined
+                                                k === tr('report.cell.material')
+                                                  ? s.materialCell
+                                                  : k === tr('report.cell.invoke') ||
+                                                      k === tr('report.cell.code')
+                                                    ? s.mono
+                                                    : undefined
                                               }
                                             >
                                               {v}

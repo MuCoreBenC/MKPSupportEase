@@ -353,6 +353,7 @@ pub fn drive(sink: &dyn Sink, opts: &Options, cancel: &CancelToken) -> bool {
             gcode_machine: gcode_machine.to_owned(),
             preset_machine: preset_machine.to_owned(),
             filament_type: "PETG".to_owned(),
+            material_facts: Default::default(),
             file_size_bytes: 3_355_443,
             nozzle_diameter: 0.4,
             layer_height: 0.2,

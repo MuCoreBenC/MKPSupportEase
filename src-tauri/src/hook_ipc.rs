@@ -197,6 +197,8 @@ pub const QKIND_CALIBRATION_MODE: &str = "calibration-mode";
 pub const QKIND_CALIBRATION_NOT_A_MODEL: &str = "calibration-not-a-model";
 /// 模型与擦料塔相撞：自动把塔挪到不撞的位置 / 自己去挪模型（2026-10-18）
 pub const QKIND_TOWER_RELOCATION: &str = "tower-relocation";
+/// 耗材情形提醒（2026-12-09）：多槽或筏层界面材料与主体不同，停下 / 强制继续。
+pub const QKIND_MATERIAL_NOTICE: &str = "material-notice";
 /// 调试那一问（2026-11-11）：开跑前选「这一趟测哪些动作」。
 pub const QKIND_DEBUG_PLAN: &str = "debug-plan";
 /// 调试：只测落笔
@@ -251,8 +253,11 @@ pub struct FactsPayload {
     pub gcode_machine: String,
     /// 预设那份的机型（维度与打印边界都按它算）
     pub preset_machine: String,
-    /// 耗材类型（`PLA` / `PETG` …）
+    /// 生效耗材类型（实际用槽的那一份，`PLA` / `PETG` …）
     pub filament_type: String,
+    /// 耗材事实（每槽材料 / 实际用槽 / 界面槽 / 提醒档位），与归档同源。
+    #[serde(default)]
+    pub material_facts: postprocess::postproc::material_facts::MaterialFacts,
     /// 输入 G-code 的字节数
     pub file_size_bytes: u64,
     /// 喷嘴直径（mm）

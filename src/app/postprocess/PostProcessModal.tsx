@@ -42,6 +42,7 @@ import { api, errorText } from '../../api'
 import { t, useT, type StringKey, type Tr } from '../../i18n'
 import type {
   DebugPlan,
+  MaterialFacts,
   PostProcessFacts,
   PostProcessFinished,
   PostProcessResult,
@@ -69,6 +70,7 @@ import { Dots, OutcomeGlyph } from './PostProcessChip'
 import { SETTLE_MS, useSmoothPercent } from './useSmoothPercent'
 import type { PostProcessRunView } from './usePostProcessRun'
 import { RelocateMaps, RelocateNote } from './RelocatePanel'
+import MaterialMismatchNote from './MaterialMismatchNote'
 import s from './PostProcessModal.module.css'
 
 /**
@@ -1602,6 +1604,11 @@ export default function PostProcessModal({
   const shownPercent = answering === null ? percent : Math.max(percent, answering.from)
   const eta = running ? etaText(view.sinceMs, percent) : null
   const facts = run.facts
+  /** 耗材情形那一问 / 那份归档（显示层只消费内核事实） */
+  const materialFacts: MaterialFacts | null = facts?.materialFacts ?? null
+  const isMaterialAsking = run.question?.questionKind === 'material-notice'
+  const hasMaterialNotice =
+    isMaterialAsking || (materialFacts !== null && materialFacts.notice !== 'None')
 
   /**
    * **调试那一屏**（`debug-plan`）：这一趟只走路、不打印模型。
@@ -1730,6 +1737,8 @@ export default function PostProcessModal({
       ? hasNotice ? ['note', 'facts', 'warn'] : ['note', 'facts']
       : showsRelocateMaps
       ? hasNotice ? ['facts', 'note', 'warn'] : ['facts', 'note']
+      : hasMaterialNotice
+        ? hasNotice ? ['facts', 'note', 'warn'] : ['facts', 'note']
       : finished !== null && !finished.ok
         ? hasNotice ? ['facts', 'warn'] : []
         : hasNotice
@@ -1910,7 +1919,14 @@ export default function PostProcessModal({
        */
       <NoticeHero
         /* 只有校准那问用中性绿；调试那一趟是真动笔，绿卡会被读成"正常后处理" */
-        tone={run.question.questionKind === 'calibration-mode' ? 'ask' : 'warn'}
+        tone={
+          run.question.questionKind === 'calibration-mode'
+            ? 'ask'
+            : run.question.questionKind === 'material-notice'
+              ? materialFacts?.notice === 'RaftMismatch' ? 'danger' : 'warn'
+              : 'warn'
+        }
+        role={run.question.questionKind === 'material-notice' && materialFacts?.notice === 'RaftMismatch' ? 'alert' : 'status'}
         title={tr(
           run.question.questionKind === 'debug-plan'
             ? 'postproc.ask.debugTitle'
@@ -1918,13 +1934,18 @@ export default function PostProcessModal({
               ? 'postproc.ask.calibNotModelTitle'
               : run.question.questionKind === 'calibration-mode'
                 ? 'postproc.ask.calibTitle'
-                : 'postproc.ask.machineTitle',
+                : run.question.questionKind === 'material-notice'
+                  ? 'postproc.ask.materialTitle'
+                  : 'postproc.ask.machineTitle',
         )}
         lines={run.question.text.split('\n')}
         hint={countdownText(run.question.deadlineUnixMs) ?? undefined}
         /* 圈里那枚 `✦` 是**画出来的 SVG**：字体符号自带基线偏移，几何坐标不会 */
         glyph={
-          run.question.questionKind === 'machine-mismatch' ? undefined : <SparkMark />
+          run.question.questionKind === 'machine-mismatch' ||
+          run.question.questionKind === 'material-notice'
+            ? undefined
+            : <SparkMark />
         }
       />
     )
@@ -2331,7 +2352,9 @@ export default function PostProcessModal({
                 className={`${s.relocatePage} ${activeTab === 'note' ? '' : s.relocatePageOff}`}
                 aria-hidden={activeTab !== 'note'}
               >
-                {isAskingRelocate && run.question !== null ? (
+                {(isMaterialAsking || hasMaterialNotice) && materialFacts !== null ? (
+                  <MaterialMismatchNote facts={materialFacts} />
+                ) : isAskingRelocate && run.question !== null ? (
                   <RelocateNote
                     question={run.question}
                     countdown={countdownText(run.question.deadlineUnixMs)}

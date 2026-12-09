@@ -18,6 +18,8 @@ export interface PpScene {
 export const PP_SCENES: PpScene[] = [
   { id: 'run', name: '处理中', note: '进度 hero + 两栏事实（还没结果）' },
   { id: 'mismatch', name: '机型不匹配', note: '琥珀警告卡，等回答' },
+  { id: 'material-mixed', name: '多槽耗材', note: '琥珀提醒，说明页列每槽材料' },
+  { id: 'material-raft', name: '筏层用错耗材', note: '红色危险提醒，说明页解释为什么要同材料' },
   { id: 'calib', name: '校准件：选择跑法', note: '绿卡 + 两颗选项按钮' },
   { id: 'debug-ask', name: '收落笔点位测试（确认）', note: '琥珀卡 + 信息两栏，点说明看调试动作' },
   { id: 'relocate', name: '撞塔那一问', note: '两幅俯视图 + 说明页' },

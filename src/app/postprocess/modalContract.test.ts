@@ -69,7 +69,7 @@ describe('后处理框样式契约', () => {
     expect(declaration(PP_CSS, '.fixedBox.fixedBox', 'height')).toBe(
       'var(--postproc-modal-height)',
     )
-    expect(token('--postproc-modal-height')).toBe('420px')
+    expect(token('--postproc-modal-height')).toBe('412px')
     expect(token('--postproc-modal-width')).toBe('500px')
     expect(declaration(PP_CSS, '.fixedBox.fixedBox.fixedBox', 'width')).toBe(
       'var(--postproc-modal-width)',
@@ -80,13 +80,13 @@ describe('后处理框样式契约', () => {
     )
     expect(declaration(PP_CSS, '.body', 'gap')).toBe('var(--pp-body-gap, 26px)')
     expect(declaration(PP_CSS, ".body[data-boundary='true']", 'gap')).toBe(
-      'var(--pp-boundary-gap, 18px)',
+      'var(--pp-boundary-gap, 12px)',
     )
     expect(token('--pp-head-h')).toBe('46px')
-    expect(token('--pp-foot-h')).toBe('52px')
+    expect(token('--pp-foot-h')).toBe('54px')
     expect(declaration(MODAL_CSS, '.head[data-solo]', 'height')).toBe('var(--pp-head-h, 46px)')
     expect(declaration(PP_CSS, '.fixedBox.fixedBox > footer', 'height')).toBe(
-      'var(--pp-foot-h, 52px)',
+      'var(--pp-foot-h, 54px)',
     )
     expect(declaration(PP_CSS, '.fixedBox.fixedBox > footer > button', 'height')).toBe('32px')
     expect(declaration(PP_CSS, '.fixedBox.fixedBox > footer', 'padding')).toBe(

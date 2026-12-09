@@ -63,6 +63,21 @@ export const POSTPROC_TUTORIAL: TutorialDef = {
   note: 'postproc.guide.dev',
 }
 
+/** 耗材情形那一段教程（图先占位，等截图到位后填 `materialTutorialFigures`） */
+export const MATERIAL_TUTORIAL: TutorialDef = {
+  title: 'postproc.material.guide.title',
+  lead: 'postproc.material.guide.lead',
+  steps: [
+    { text: 'postproc.material.guide.s1' },
+    { text: 'postproc.material.guide.s2' },
+  ],
+}
+
+/** 教程图现在还没有：返回空数组，教程框只显示文字，不留灰块 */
+export function materialTutorialFigures(): readonly GuideFigureSpec[] {
+  return []
+}
+
 /** 图还没到（Windows 那一侧）。**同一个数组**：调用方每次渲染都拿它，不必记引用 */
 const NO_FIGURES: readonly GuideFigureSpec[] = []
 

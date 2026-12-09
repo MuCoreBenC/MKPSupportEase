@@ -26,7 +26,7 @@ const GROUPS: ReadonlyArray<{ title: string; items: readonly Knob[] }> = [
     title: '框体',
     items: [
       { key: '--postproc-modal-width', label: '宽度', unit: 'px', min: 320, max: 760, step: 4, fallback: 500 },
-      { key: '--postproc-modal-height', label: '高度', unit: 'px', min: 260, max: 720, step: 4, fallback: 420 },
+      { key: '--postproc-modal-height', label: '高度', unit: 'px', min: 260, max: 720, step: 4, fallback: 412 },
       { key: '--modal-radius', label: '圆角', unit: 'px', min: 0, max: 40, step: 1, fallback: 22 },
       { key: '--pp-lead-h', label: 'Hero 位', unit: 'px', min: 60, max: 220, step: 2, fallback: 104 },
     ],
@@ -43,13 +43,13 @@ const GROUPS: ReadonlyArray<{ title: string; items: readonly Knob[] }> = [
       { key: '--pp-body-pad-top', label: '上内衬', unit: 'px', min: 0, max: 40, step: 1, fallback: 0 },
       { key: '--pp-body-pad-bottom', label: '下内衬', unit: 'px', min: 0, max: 40, step: 1, fallback: 0 },
       { key: '--pp-body-gap', label: '块间距', unit: 'px', min: 0, max: 60, step: 1, fallback: 26 },
-      { key: '--pp-boundary-gap', label: '越界块距', unit: 'px', min: 0, max: 60, step: 1, fallback: 18 },
+      { key: '--pp-boundary-gap', label: '越界块距', unit: 'px', min: 0, max: 60, step: 1, fallback: 12 },
     ],
   },
   {
     title: '底栏',
     items: [
-      { key: '--pp-foot-h', label: '高度', unit: 'px', min: 32, max: 120, step: 1, fallback: 52 },
+      { key: '--pp-foot-h', label: '高度', unit: 'px', min: 32, max: 120, step: 1, fallback: 54 },
       { key: '--pp-foot-x', label: '左右内衬', unit: 'px', min: 0, max: 40, step: 1, fallback: 12 },
       { key: '--pp-foot-gap', label: '按钮间距', unit: 'px', min: 0, max: 32, step: 1, fallback: 12 },
     ],
@@ -89,7 +89,7 @@ function shown(v: number): string {
   return String(Math.round(v * 100) / 100)
 }
 
-export default function PpTuner() {
+export default function PpTuner({ standalone = false }: { standalone?: boolean }) {
   const [values, setValues] = useState<Values>(load)
   const [scene, setScene] = useState(
     () => new URLSearchParams(window.location.search).get('pp') ?? 'result',
@@ -171,22 +171,24 @@ export default function PpTuner() {
       </div>
       {open && (
         <div className={s.scroll}>
-          <section className={s.group}>
-            <h4 className={s.groupTitle}>场景</h4>
-            <div className={s.scenes}>
-              {PP_SCENES.map((item) => (
-                <button
-                  type="button"
-                  key={item.id}
-                  title={item.note}
-                  className={`${s.scene} ${scene === item.id ? s.sceneOn : ''}`}
-                  onClick={() => go(item.id)}
-                >
-                  {item.name}
-                </button>
-              ))}
-            </div>
-          </section>
+          {!standalone && (
+            <section className={s.group}>
+              <h4 className={s.groupTitle}>场景</h4>
+              <div className={s.scenes}>
+                {PP_SCENES.map((item) => (
+                  <button
+                    type="button"
+                    key={item.id}
+                    title={item.note}
+                    className={`${s.scene} ${scene === item.id ? s.sceneOn : ''}`}
+                    onClick={() => go(item.id)}
+                  >
+                    {item.name}
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
           <section className={s.group}>
             <h4 className={s.groupTitle}>查看</h4>
             <div className={s.scenes}>
