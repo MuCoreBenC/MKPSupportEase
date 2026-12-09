@@ -650,6 +650,10 @@ pub struct FetchCloudDto {
 /// 后缀保持原样（后缀决定它是哪一类文件）；名字空间是 `presets-local/`
 /// 内一圈一圈往后找一个没人占的。上限之后照原名返回 —— 那时由写盘那一层的
 /// "落点已存在"闸去说话，不在这一层编故事。
+fn occupied_by_own_attribution(target: &Path) -> bool {
+    runtime::local::source_of_file(target).is_some_and(|p| p.own_attribution)
+}
+
 fn untaken_name(user_root: &Path, subdir: Option<&str>, wanted: &str) -> String {
     let path = std::path::Path::new(wanted);
     let stem = path
@@ -799,6 +803,11 @@ pub async fn fetch_cloud_preset(
             };
             let target = crate::fsx::paths::resolve_in(&user, &rel)?;
             let created = !target.is_file();
+            /*
+             * 目标被「用户改过归属」的那份占着：绝不能覆盖。直接走下面那条
+             * 「撞名另存」分支落一份新的，连问框都不弹 —— 改过的那份是用户自己的文件。
+             */
+            let occupied_by_own = !created && occupied_by_own_attribution(&target);
             let (file_name_here, path_here, taken_by, suggested_name, indexed) = if created {
                 let text = runtime::delivery::cloud_text(&root, file)?;
                 runtime::local::save_cloud_as_new_in(
@@ -824,10 +833,10 @@ pub async fn fetch_cloud_preset(
                 )
                 .is_ok();
                 (file.file_name.clone(), rel, None, None, indexed)
-            } else if rename_if_taken == Some(true) {
+            } else if rename_if_taken == Some(true) || occupied_by_own {
                 /*
-                 * 用户已经点了"导入"：自动改一个**没被占的**名字落一份新的。
-                 * 原来那份一个字节不动 —— 两份同名是不允许的，但两份内容并存是用户要的。
+                 * 用户点了"导入"，或目标被改过归属的那份占着：自动改一个**没被占的**
+                 * 名字落一份新的。原来那份一个字节不动 —— 两份内容并存是用户要的。
                  */
                 let name = untaken_name(&user, branch_dir.as_deref(), &file.file_name);
                 let text = runtime::delivery::cloud_text(&root, file)?;
@@ -1568,6 +1577,25 @@ mod tests {
         assert!(
             enter_download("cloud", "A1.toml").is_some(),
             "释放后可以再进"
+        );
+    }
+
+    #[test]
+    fn a_file_with_own_attribution_forces_a_rename_on_download() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("A1.toml");
+        let body = "# machine: test\n# variant: test\n[toolhead]\noffset_x = -1\n";
+        crate::fsx::atomic::atomic_write(&target, body.as_bytes()).unwrap();
+        assert!(
+            !occupied_by_own_attribution(&target),
+            "没改过归属的同名文件走原来的撞名问框"
+        );
+
+        let marked = preset::provenance::mark_own_attribution(body, Some("A1_MINI"), Some("FAST"));
+        crate::fsx::atomic::atomic_write(&target, marked.as_bytes()).unwrap();
+        assert!(
+            occupied_by_own_attribution(&target),
+            "改过归属的同名文件必须直接走另存，不许覆盖"
         );
     }
 

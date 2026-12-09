@@ -562,11 +562,9 @@ pub fn first_pass(
         }
 
         if stats.slicer_version.is_empty()
-            && (trimmed.contains("; BambuStudio ")
-                || trimmed.contains("; OrcaSlicer ")
-                || trimmed.contains("; PrusaSlicer "))
+            && let Some(version) = crate::postproc::head_facts::parse_slicer_version(trimmed)
         {
-            stats.slicer_version = trimmed.strip_prefix("; ").unwrap_or(trimmed).to_string();
+            stats.slicer_version = version;
         }
 
         if param_count < 9 {

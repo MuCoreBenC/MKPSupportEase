@@ -197,6 +197,15 @@ slicer = "调试驻点 X 超出允许范围，改到 {min}~{max}mm 之间再切�
 params = ["x", "min", "max"]
 note = "范围是**已留边距**的（可打印区两端各留 10mm）：虚拟挤出落在驻点外 0.1mm，驻点贴着边缘时那一小段会落到床外，整盘又被切片器判「路径在床外」"
 
+["E_GCODE_FINAL_DIVE_001"]
+text = "收尾第 {line_no} 行会从 Z{anchor_z} 降到 Z{actual_z}，已停止写入，原文件未改"
+text_en = "Line {line_no} in the tail drops from Z{anchor_z} to Z{actual_z}; writing was stopped and the original file is unchanged"
+text_zh_tw = "收尾第 {line_no} 行會從 Z{anchor_z} 降到 Z{actual_z}，已停止寫入，原檔未改"
+text_ja = "末尾の {line_no} 行目で Z{anchor_z} から Z{actual_z} へ下降するため、書き込みを停止しました。元ファイルは変更されていません"
+slicer = "收尾出现危险下潜 —— 已停止写入，原文件未改"
+params = ["line_no", "anchor_z", "actual_z"]
+note = "写盘前硬闸：锚点之后任何低于切片器抬 Z 的 Z 都拒绝提交；行号是成品里的 1-based 行号"
+
 # ---------------------------------------------------------------- 内核警告（W_*：跑完了，但有件事用户必须知道）
 #
 # 不是故障：这一趟成功了，句子进 `ir.warnings`，由钩子原样摆到模态框、执行记录、
@@ -1439,6 +1448,12 @@ text = "这份预设还有没保存的修改（在「修改参数」里）——
 text_en = "This preset has unsaved edits (in Edit parameters) — save or discard them before handling the cloud update"
 text_zh_tw = "這份預設還有沒儲存的修改（在「修改參數」裡）—— 先儲存或放棄那些修改，再處理雲端更新"
 text_ja = "このプリセットに未保存の変更があります（「パラメーターを変更」内）— 先に保存または破棄してから、クラウド更新を処理してください"
+
+["ui.ipc.param_sync.114"]
+text = "这份预设已改归属，不再与云端比较更新"
+text_en = "This preset has an edited attribution and is no longer compared with the cloud"
+text_zh_tw = "這份預設已改歸屬，不再與雲端比較更新"
+text_ja = "このプリセットは帰属が変更されたため、クラウド更新と比較されません"
 
 ["ui.ipc.prefs.114"]
 text = "认不出的主题：{theme}（只能是 light / dark / system）"

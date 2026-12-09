@@ -134,11 +134,11 @@
 | `processPresetName` | string | `"0.20mm Standard @BBL A1M"` | 工艺预设 | 原样 |
 | `filamentType` | string | `"PETG"` | 耗材 / 喷嘴 | `PETG · 0.4 mm`（与 `nozzleDiameter` 同一行） |
 | `nozzleDiameter` | number | `0.4` | 耗材 / 喷嘴 | 见上 |
-| `slicerIroningEnabled` | bool | `true` | 熨平 | `开 · auto · 阈值 7.9`（与下两条同一行） |
-| `ironingMode` | string | `"auto"` | 熨平 | 见上 |
-| `ironingThreshold` | number | `7.9` | 熨平 | 见上 |
-| `treeSupport` | bool | `false` | 支撑 | `树状 关 · 圆盘擦拭 关`（与 `useDiskWipe` 同一行） |
-| `useDiskWipe` | bool | `false` | 支撑 | 见上 |
+| `slicerIroningEnabled` | bool | `true` | 支撑面熨烫 | `开 · auto · 阈值 7.9`（与下两条同一行） |
+| `ironingMode` | string | `"auto"` | 支撑面熨烫 | 见上 |
+| `ironingThreshold` | number | `7.9` | 支撑面熨烫 | 见上 |
+| `treeSupport` | bool | `false` | 支撑 | `普通` 或 `树状` |
+| `useDiskWipe` | bool | `false` | — | 不展示 |
 
 组摘要：`BambuStudio 02.08.02.60`。
 

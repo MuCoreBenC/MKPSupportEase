@@ -110,8 +110,20 @@ pub fn imported_at(text: &str, at: &str) -> String {
             schema: 1,
             origin: Some(origin),
             history: Vec::new(),
+            ..SourceProvenance::default()
         },
     )
+}
+
+/// 改归属时写入**永久脱离标记**与原始云端归属两格（只改尾部 `[mkp_source]`）。
+///
+/// 头两行的改写走 [`rewrite_machine_variant`]；这一笔只负责"从此不再跟云端比"。
+pub fn mark_own_attribution(
+    text: &str,
+    source_machine: Option<&str>,
+    source_variant: Option<&str>,
+) -> String {
+    preset::provenance::mark_own_attribution(text, source_machine, source_variant)
 }
 
 /// **这一版云端是什么时候发的**（文件头 `# release_time` 的原样值）。
@@ -452,6 +464,41 @@ offset_z = 4 # 笔尖偏移
             "出处没变，摘要不该被重算成编辑后的字节"
         );
         assert!(out.contains("offset_z = 5"));
+    }
+
+    /// 永久脱离标记必须扛住所有会重写 `[mkp_source]` 的路：
+    /// 编辑保存、追加履历、复制；而**新下载 / 新建**的那一份不能凭空继承它。
+    #[test]
+    fn detached_marker_survives_all_rewrites() {
+        let marked = mark_own_attribution(SRC, Some("A1_MINI"), Some("FAST260326"));
+        let prov = parse(&marked).unwrap();
+        assert!(prov.own_attribution);
+        assert_eq!(prov.source_machine.as_deref(), Some("A1_MINI"));
+        assert_eq!(prov.source_variant.as_deref(), Some("FAST260326"));
+
+        for (why, next) in [
+            ("编辑保存", rewrite_keeping_provenance(&marked, Some(&prov))),
+            ("追加履历", record_version(&marked, origin())),
+            ("复制", duplicate_from_local(&marked, "presets-local/A1.toml")),
+        ] {
+            let p = parse(&next).unwrap_or_else(|| panic!("{why} 后记录读不回来"));
+            assert!(p.own_attribution, "{why} 不能丢脱离标记");
+            assert_eq!(p.source_machine.as_deref(), Some("A1_MINI"));
+            assert_eq!(p.source_variant.as_deref(), Some("FAST260326"));
+        }
+
+        assert!(
+            !parse(&commit_text(SRC, "mkp/presets/A1.toml"))
+                .unwrap()
+                .own_attribution,
+            "另存 / 新建出来的没有改过归属，不写标记"
+        );
+        assert!(
+            !parse(&copy_from_cloud(SRC, origin(), origin()))
+                .unwrap()
+                .own_attribution,
+            "新下载的那一份不带标记"
+        );
     }
 
     /// 本来没有记录的：写回**不许编一个出处**。

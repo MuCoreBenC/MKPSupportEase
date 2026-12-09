@@ -365,7 +365,10 @@ impl SourceRef {
 /// 一份预设的**溯源记录**（文件尾部 `[mkp_source]`）。
 ///
 /// - `origin`：我从哪来；
-/// - `history`：只追加的履历，每接受 / 下载一版云端就多一条，**旧条目不改**。
+/// - `history`：只追加的履历，每接受 / 下载一版云端就多一条，**旧条目不改**；
+/// - `own_attribution`：用户改过机型 / 版本后永久脱离云端，**改回原值也不清除**；
+/// - `source_machine` / `source_variant`：原始云端归属（首次认领时定格，之后不改）。
+///   当前归属读文件头 `# machine:` / `# variant:`，不在这里重复存。
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default, rename_all = "snake_case")]
 pub struct SourceProvenance {
@@ -374,12 +377,23 @@ pub struct SourceProvenance {
     pub origin: Option<SourceRef>,
     #[serde(default)]
     pub history: Vec<SourceRef>,
+    #[serde(default)]
+    pub own_attribution: bool,
+    #[serde(default)]
+    pub source_machine: Option<String>,
+    #[serde(default)]
+    pub source_variant: Option<String>,
 }
 
 impl SourceProvenance {
     /// 一条都没有 = 这份文件没有来源记录（手工拖进来 / 老文件）。
+    /// 只有永久脱离标记 / 两格归属时也算有记录 —— 否则那几格会被当成空记录丢掉。
     pub fn is_empty(&self) -> bool {
-        self.origin.is_none() && self.history.is_empty()
+        !self.own_attribution
+            && self.origin.is_none()
+            && self.history.is_empty()
+            && self.source_machine.is_none()
+            && self.source_variant.is_none()
     }
 
     /// **来源版本**：履历最后一条（最新接受的那一版）。

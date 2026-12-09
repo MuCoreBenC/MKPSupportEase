@@ -587,6 +587,7 @@ export const CLOUD_LOCAL_TEXT: Record<CloudLocalState, StringKey> = {
  * [`updateStatusOf`] 决定（那边带"为什么"），两处各司其职。
  */
 export const BASED_ON_TEXT: Record<BasedOn, StringKey> = {
+  own_attribution: 'presets.table.verdict.ownAttribution',
   current: 'presets.table.verdict.current',
   outdated: 'presets.table.verdict.outdated',
   unchanged: 'presets.table.verdict.unchanged',
@@ -667,7 +668,12 @@ export function identityRefOf(key: string | null | undefined): string | null {
  * 更新按钮，但不该把云端行拖成「有新版本」。没账的老文件（`null`）当主份 ——
  * 把它们排除掉会让云端行显示「未下载」。
  */
-export function isMainCopy(f: { provenanceKind?: string | null }): boolean {
+export function isMainCopy(f: {
+  provenanceKind?: string | null
+  ownAttribution?: boolean
+}): boolean {
+  /* 改过归属的那一份不再认领云端行，哪怕它当初是 download 建的主份 */
+  if (f.ownAttribution === true) return false
   const kind = f.provenanceKind
   return kind === undefined || kind === null || kind === 'download'
 }
@@ -846,6 +852,8 @@ export function updateStatusOf(row: {
   basedOnFacts?: BasedOnFacts
   /** 用户自己拷贝出来的独立一份（设置页开关关着）—— 与云端没有更新关系 */
   detached?: boolean
+  /** 用户改过机型 / 版本 ⇒ 永久脱离，压过一切 basedOn 档 */
+  ownAttribution?: boolean
 }): CloudRowState {
   const none = {
     text: null,
@@ -862,6 +870,14 @@ export function updateStatusOf(row: {
       text: CLOUD_LOCAL_TEXT.none,
       action: 'download',
     }
+  }
+
+  /*
+   * 用户改过归属的那一份：永久脱离，连"已是最新"都不说。
+   * 放在 `localState === 'none'` 之后 —— 云端行没被认领时照旧给「下载」。
+   */
+  if (row.ownAttribution) {
+    return { ...none, text: 'presets.tree.cloudLocal.ownAttribution' }
   }
 
   /* 用户自己拷贝出来的那一份：跟云端没有更新关系（开关关着），照实说，不给动作 */
@@ -1118,7 +1134,10 @@ export const PARAMS_TEXT = {
  * 不许各写一遍 —— 写两遍就会漂成"徽章不挂、菜单还让点"那种样子。
  */
 export function isDetachedCopy(row: PresetTableRow, copiesFollow: boolean): boolean {
-  if (copiesFollow || row.scope !== 'local') return false
+  if (row.scope !== 'local') return false
+  /* 永久脱离不受「复制件跟着云端更新」开关影响，改回原值也照样算改过 */
+  if (row.ownAttribution === true) return true
+  if (copiesFollow) return false
   return row.provenanceKind === 'copy' || row.provenanceKind === 'import'
 }
 
@@ -1799,6 +1818,11 @@ export function versionsText(tr: Tr, versions: string[]): { text: string; why: s
 export interface PresetRowBase {
   /** 「版本来源」那几格（云端行只有后两格：源身份 + 目录发布时间） */
   basedOnFacts?: BasedOnFacts
+  /** 用户改过机型 / 版本 ⇒ 永久脱离云端，改回原值也不恢复比较 */
+  ownAttribution?: boolean
+  /** 原始云端归属（首次认领时定格）；当前归属读 `ownMachineId` / `ownVersionId` */
+  sourceMachineId?: string | null
+  sourceVersionId?: string | null
 
   /** 这张表里唯一。带上机型：**一个文件在一台机型下只有一行**（版本收进了 `versions`） */
   rowKey: string
@@ -2060,7 +2084,13 @@ export interface PresetLocalRow extends PresetRowBase {
 export interface PresetCloudRow extends PresetRowBase {
   /** 认领它的那份本地文件的判据（与本地行同一个 BasedOn；没认领 ⇒ undefined） */
   basedOn?: BasedOn
-
+  /**
+   * **认领它的那份本地文件的名字**（可能带 `-2` 另存后缀）—— 云端展开卡要说清
+   * 「我这边那一份到底叫什么」，不能只念云端原名。没有认领者就是 `null`。
+   */
+  localFileName?: string | null
+  /** 点文件名跳到本地表那一行并高亮；没有认领者就是 `null` */
+  localLocate?: LocateTarget | null
 
   scope: 'cloud'
   /**
@@ -2116,6 +2146,11 @@ export interface PresetRowsInput {
    * 「全部机型」就是全部。**按机型汇总，不按版本** —— 版本是行上的一列。
    */
   machines: PresetMachineNode[]
+  /**
+   * **全量机型 id**（不是 `machines` 那一档）—— 只用来分辨"这机型是目录里没有的用户自定义机型"，
+   * 好让它在每一档下都可见。必须给全量：拿当前档的列表去分辨，别的正规机型会被当成自定义机型留下来。
+   */
+  allMachineIds: string[]
   /** 当前机型 id。空串 = 全部机型（用户自己的文件那一半按它筛，空串就不筛） */
   machineId: string
   /**
@@ -2929,6 +2964,7 @@ export function localByCombo(local: LocalPresetFile[]): Map<string, LocalPresetF
 function localHalf(input: PresetRowsInput): PresetLocalRow[] {
   const {
     machines,
+    allMachineIds,
     machineId,
     local: localPresetFiles,
     draftPath,
@@ -2939,7 +2975,8 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
     generatedAtByFile,
   } = input
   const names = machineNames(machines)
-  const knownMachines = new Set(machines.map((m) => m.machine.id))
+  /* 自定义机型的判定必须认**全量**：当前档只含一台时，别的正规机型会被误当成自定义 */
+  const knownMachines = new Set(allMachineIds)
   const versionName = versionNameLookup(machines)
   const versionRemark = versionRemarkLookup(machines)
   /*
@@ -3028,6 +3065,10 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
         /* 来源记录：它当初基于云端哪一版、那一版现在还在不在（第七层） */
         basedOn: f.basedOn,
         basedOnFacts: f.basedOnFacts,
+        /* 用户改过归属 ⇒ 永久脱离；两格追溯只记原始云端归属 */
+        ownAttribution: f.ownAttribution,
+        sourceMachineId: f.sourceMachineId,
+        sourceVersionId: f.sourceVersionId,
         /* 这一份自己的字节摘要（「本机 SHA」那格；与「来源版本 SHA」是两个数） */
         localSha256: f.sha256,
         sourceKey: sourceKeyOf(f.basedOnFacts),
@@ -3429,7 +3470,19 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
    * 而那份本地文件的来源记录头里明明写着 `catalog` / `serial`）。
    * 结论与它的事实必须**同源同份**，否则详情会自相矛盾。
    */
-  const claims = new Map<string, { basedOn: BasedOn; facts: BasedOnFacts }>()
+  const claims = new Map<
+    string,
+    {
+      basedOn: BasedOn
+      facts: BasedOnFacts
+      fileName: string
+      path: string
+      /** 认领者自己的时间 / 指纹 —— 云端卡「本地修改时间」跟着它，不是云端那份 */
+      modifiedUnix: number | null
+      obtainedUnix: number | null
+      sha256: string | null
+    }
+  >()
   if (kind === 'mkp') {
     const indexByPath = new Map(input.localIndex.map((e) => [e.path, e]))
     /* 当前这一支的 ref；没有 ref（自建源）时不做隔离 */
@@ -3461,7 +3514,16 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
        */
       const prev = claims.get(entry.cloudSource)
       if (f.basedOn === 'current' && prev !== undefined) continue
-      claims.set(entry.cloudSource, { basedOn: f.basedOn, facts: f.basedOnFacts })
+      claims.set(entry.cloudSource, {
+        basedOn: f.basedOn,
+        facts: f.basedOnFacts,
+        /* 云端行要知道认领者实际叫什么、落在哪 —— 另存 `-2` 时名字与云端原名不同 */
+        fileName: f.fileName,
+        path: f.path,
+        modifiedUnix: f.modifiedUnix,
+        obtainedUnix: f.obtainedUnix,
+        sha256: f.sha256,
+      })
     }
   }
   /**
@@ -3582,6 +3644,18 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
         rowKey: `preset-cloud:${p.fileName}`,
         pinKey: `preset:${p.fileName}`,
         fileName: p.fileName,
+        /* 这一版在本机那一份实际叫什么（撞名另存后带 `-2`）；没有认领者就是 null */
+        localFileName: claim?.fileName ?? null,
+        localLocate:
+          claim === undefined
+            ? null
+            : {
+                scope: 'local',
+                kind: 'mkp',
+                /* 定位会先切到「全部机型」，行键按那一档算 */
+                rowKey: `local::${claim.path}`,
+                fileName: claim.fileName,
+              },
         /* 这一行的 `path` 是展示文案（下面那行）—— 真正的落点在 `p.path`，钥匙从它来 */
         usageKey: p.kind === 'mkp_preset' ? `cloud:${p.path}` : undefined,
         path: tr('presets.tree.path.cloud', { machine: p.machineId, version: p.versionId }),
@@ -3610,14 +3684,17 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
         /* 云端行这一列就是目录发布时刻；生成时间随目录按文件名下发 */
         publishedText: releaseAt ?? undefined,
         generatedText: generatedAtByFile[p.fileName] ?? undefined,
-        /* 本机那份自己的 mtime 与 SHA（没下载过就是「未知」，界面照实说） */
+        /*
+         * 「本地修改时间 / 下载时间 / 指纹」都跟着**实际认领的那份**（撞名另存的 `-2`），
+         * 不跟着目录按云端文件名查出来的那一份 —— 否则云端卡上的时间说的是旧文件。
+         * 没有认领者就照实没有（界面写「未知」）。
+         */
         localModifiedText:
-          p.localModifiedUnix === null
+          claim?.modifiedUnix == null
             ? undefined
-            : new Date(p.localModifiedUnix * 1000).toISOString(),
-        localSha256: p.localSha256,
-        /* 「下载时间」：本机这一份是哪次下载 / 替换进来的（没下过就是未知） */
-        obtainedUnix: p.downloadedUnix ?? p.replacedUnix,
+            : new Date(claim.modifiedUnix * 1000).toISOString(),
+        localSha256: claim?.sha256 ?? null,
+        obtainedUnix: claim?.obtainedUnix ?? null,
         applied: live,
         pinned: pinned.includes(`preset:${p.fileName}`),
         pinOrder: pinned.indexOf(`preset:${p.fileName}`),

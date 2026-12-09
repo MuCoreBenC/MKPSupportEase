@@ -47,6 +47,7 @@ use sha2::{Digest, Sha256};
 use crate::config;
 use crate::diag::messages::MessageRef;
 use crate::diag::{CancelToken, PostprocError};
+use crate::gcode::postprocess::{is_motion_command, parse_g_code};
 use crate::ir::{Ir, TowerRelocateModeIr};
 use crate::postproc::calibration::Mode;
 use crate::postproc::disk::{TowerAsk, TowerAskOutcome};
@@ -192,7 +193,7 @@ pub struct ProcessResult {
     pub detail_facts: DetailFacts,
     /// 本次后处理的 10 条动作事实（报告「本次后处理」分组专用）。
     pub actions: PostprocActions,
-    /// 输入 G-code 头部刮出来的 5 个事实（机型预设名 / 工艺预设名 / 熨平开关 / 3mf 名 /
+    /// 输入 G-code 头部刮出来的 5 个事实（机型预设名 / 工艺预设名 / 支撑面熨烫开关 / 3mf 名 /
     /// 3MF 模型名）。
     ///
     /// 管线自己不消费它（见 [`HeaderFacts`]），但**执行记录要**：`_meta.json` 的
@@ -984,6 +985,7 @@ fn run(
         out_lines = hooks::apply_ams_end_unload(
             out_lines,
             ir.prefs.suppress_ams_unload || is_direct_calibrate,
+            hooks::retract_machine_type(&ir),
         );
     }
 
@@ -1015,6 +1017,9 @@ fn run(
     // 报告与文件必须说同一个层数：采集侧改过声明，统计也跟着实测值走。
     pass1_stats.total_layer_number = finalized.layers;
     out_lines = finalized.lines;
+
+    // 写盘前硬闸：成品一旦在收尾下潜就整批失败，原文件与 .part 都不碰。
+    check_final_tail_no_dive(&out_lines)?;
 
     let final_output_path = match &output_path {
         Some(p) if p != &gcode_path => p.clone(),
@@ -1209,6 +1214,59 @@ impl ProgressSink for StepTimer<'_> {
     }
 }
 
+/// 写盘前硬闸：收尾锚点之后任何 Z 低于锚点就拒绝整批提交。
+///
+/// 与钩子共用同一处锚点（[`hooks::end_stage_lift_anchor`]），不另判一套。锚点认不出来
+/// 就放行 —— 那种文件没有可判的“收尾抬 Z”，不是这一闸的管辖面。
+/// 相对模式（G91）按当前 Z 累加后再比：`G1 Z-1` 在 Z180 之后仍是 179，不算下潜。
+fn check_final_tail_no_dive(lines: &[String]) -> Result<(), PostprocError> {
+    let Some(anchor) = hooks::end_stage_lift_anchor(lines) else {
+        return Ok(());
+    };
+    let Some(anchor_z) = hooks::pure_z_lift_z(&lines[anchor]) else {
+        return Ok(());
+    };
+
+    let mut absolute = lines[..anchor].iter().fold(true, |mut abs, line| {
+        match parse_g_code(line).0.as_str() {
+            "G90" => abs = true,
+            "G91" => abs = false,
+            _ => {}
+        }
+        abs
+    });
+    let mut current_z = anchor_z;
+    for (offset, line) in lines[anchor + 1..].iter().enumerate() {
+        let (code, params) = parse_g_code(line);
+        match code.as_str() {
+            "G90" => {
+                absolute = true;
+                continue;
+            }
+            "G91" => {
+                absolute = false;
+                continue;
+            }
+            _ => {}
+        }
+        if !is_motion_command(&code) {
+            continue;
+        }
+        let Some(z) = params.get("Z") else {
+            continue;
+        };
+        current_z = if absolute { *z } else { current_z + *z };
+        if current_z < anchor_z - 1e-6 {
+            return Err(PostprocError::FinalDive {
+                anchor_z,
+                actual_z: current_z,
+                line_no: anchor + 2 + offset,
+            });
+        }
+    }
+    Ok(())
+}
+
 /// `<out>.part` → rename 原子替换；rename 失败回退复制。
 ///
 /// 接**成品文本**而不是行序列：`join` 由调用方做一次（write 与 printtime 共用
@@ -1340,5 +1398,50 @@ mod tests {
         assert!(scarf_viewer_is_affected("BambuStudio"));
         /* 两段式版本号：第三段按 0 算 */
         assert!(!scarf_viewer_is_affected("BambuStudio 02.07"));
+    }
+
+    fn tail_lines(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// 成品里锚点之后降到锚点以下 ⇒ 拒绝提交，并报出成品行号。
+    #[test]
+    fn final_dive_is_rejected_with_line_number() {
+        let lines = tail_lines(&[
+            "; MACHINE_END_GCODE_START",
+            "G1 Z141.4 F900 ; lower z a little",
+            "G1 Z14.2 F1200",
+            "G1 X0 Y86 F18000",
+        ]);
+        let err = check_final_tail_no_dive(&lines).expect_err("下潜必须被拦住");
+        assert_eq!(err.code(), "E_GCODE_FINAL_DIVE_001");
+        match err {
+            PostprocError::FinalDive {
+                anchor_z,
+                actual_z,
+                line_no,
+            } => {
+                assert_eq!(anchor_z, 141.4);
+                assert_eq!(actual_z, 14.2);
+                assert_eq!(line_no, 3);
+            }
+            other => panic!("不该走到别的错误支：{other:?}"),
+        }
+    }
+
+    /// 低模型抬到安全高度、末尾相对下降 1mm 都不算下潜。
+    #[test]
+    fn final_tail_lift_and_relative_drop_are_allowed() {
+        let lines = tail_lines(&[
+            "; MACHINE_END_GCODE_START",
+            "G1 Z0.8 F900 ; lower z a little",
+            "G1 Z14.2 F1200",
+            "G1 X0 Y86 F18000",
+            "G1 Z180 F600",
+            "G91",
+            "G1 Z-1 F600",
+            "G90",
+        ]);
+        check_final_tail_no_dive(&lines).expect("低模型抬升与 Z180 之后的 -1 都应放行");
     }
 }

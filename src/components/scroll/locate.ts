@@ -32,7 +32,7 @@
  *
  * # 时长口径（2026-11-04 作者裁定）
  *
- * **固定停 6 秒再淡出**，不依赖点击/滚动等用户动作。淡入 160ms、淡出 620ms。
+ * **固定停 10 秒再淡出**，不依赖点击/滚动等用户动作。淡入 160ms、淡出 620ms。
  * 期间只重绘背景色，下面几行纹丝不动。
  *
  * # PageSlot 是常驻挂着的
@@ -44,8 +44,8 @@
 
 import { glideIntoView, scrollParentOf, type GlideOptions } from './glide'
 
-/** 绿底停留多久（作者：「固定停约 6 秒淡出」） */
-const HOLD_MS = 6000
+/** 绿底停留多久（作者：「亮久一点，停 10 秒再淡出」） */
+const HOLD_MS = 10000
 /** 淡入 / 淡出 */
 const FADE_IN_MS = 160
 const FADE_OUT_MS = 620
@@ -97,8 +97,8 @@ function paint(el: HTMLElement, holdMs: number): () => void {
   const total = FADE_IN_MS + holdMs + FADE_OUT_MS
   /*
    * ★ easing 必须**按段给**、总时长用 linear：WAAPI 的 `easing` 选项是整条时间轴
-   *   的缓动，会把 0.024→0.909 这段"绿底停住"也一起压弯 —— 实测 6 秒那一刻已经
-   *   褪到 3% 透明度了（作者要的是"停满 6 秒再淡出"）。
+   *   的缓动，会把绿底停住那一段也一起压弯 —— 实测旧值下停到点已经褪到 3% 透明度了
+   *   （作者要的是"停满再淡出"）。
    *   逐帧给 easing 只作用于它后面那一段，停留段保持 linear ⇒ 一秒不少。
    */
   const anim = el.animate(
@@ -162,7 +162,7 @@ export interface LocateOptions
   align?: 'center' | 'start'
   /** 对顶时再往上让几 px（设置页左目录 -8 / 深链 -28） */
   offset?: number
-  /** 绿底停留时长，默认 6000ms */
+  /** 绿底停留时长，默认 10000ms */
   holdMs?: number
   /** 只滚不闪（差弹窗里跳到某一行、左目录点章节） */
   flash?: boolean

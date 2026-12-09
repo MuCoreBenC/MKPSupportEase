@@ -118,6 +118,7 @@ pub fn write_origin_only(src_text: &str, origin: SourceRef) -> String {
             schema: 1,
             origin: Some(origin),
             history: Vec::new(),
+            ..SourceProvenance::default()
         },
     )
 }
@@ -132,6 +133,7 @@ pub fn copy_with_provenance(src_text: &str, mut origin: SourceRef, version: Sour
         schema: 1,
         origin: Some(origin),
         history: vec![version],
+        ..SourceProvenance::default()
     };
     write(src_text, &prov)
 }
@@ -151,8 +153,33 @@ pub fn duplicate_from_local(mother_text: &str, mother_path: &str) -> String {
         schema: 1,
         origin: Some(origin),
         history: mother.history,
+        /* 复制出来的那份继承母本的永久脱离身份：它同样是"用户自己的文件" */
+        own_attribution: mother.own_attribution,
+        source_machine: mother.source_machine,
+        source_variant: mother.source_variant,
     };
     write(mother_text, &prov)
+}
+
+/// 用户改过机型 / 版本：写入**永久脱离标记**与原始云端归属两格。
+///
+/// 只改尾部 `[mkp_source]`；正文与文件头由 `rewrite_machine_variant` 负责。
+/// 两格归属**首次定格、之后不改** —— 改回原值也算改过，不能被这一笔抹掉。
+pub fn mark_own_attribution(
+    text: &str,
+    source_machine: Option<&str>,
+    source_variant: Option<&str>,
+) -> String {
+    let mut prov = parse(text).unwrap_or_default();
+    prov.schema = prov.schema.max(1);
+    prov.own_attribution = true;
+    if prov.source_machine.is_none() {
+        prov.source_machine = source_machine.filter(|s| !s.is_empty()).map(str::to_owned);
+    }
+    if prov.source_variant.is_none() {
+        prov.source_variant = source_variant.filter(|s| !s.is_empty()).map(str::to_owned);
+    }
+    write(text, &prov)
 }
 
 /// 渲染一段记录（含结尾换行）。
@@ -163,6 +190,15 @@ pub fn render(prov: &SourceProvenance, nl: &str) -> String {
     out.push_str("[mkp_source]");
     out.push_str(nl);
     out.push_str(&format!("schema = {}{nl}", prov.schema.max(1)));
+    if prov.own_attribution {
+        out.push_str(&format!("own_attribution = true{nl}"));
+    }
+    if let Some(machine) = prov.source_machine.as_deref().filter(|s| !s.is_empty()) {
+        out.push_str(&format!("source_machine = {}{nl}", toml_string(machine)));
+    }
+    if let Some(variant) = prov.source_variant.as_deref().filter(|s| !s.is_empty()) {
+        out.push_str(&format!("source_variant = {}{nl}", toml_string(variant)));
+    }
     if let Some(origin) = &prov.origin {
         out.push_str(nl);
         out.push_str("[mkp_source.origin]");
@@ -438,5 +474,59 @@ offset_z = 4
         let once = copy_with_provenance(SRC, origin(), origin());
         let twice = write(&once, &parse(&once).unwrap());
         assert_eq!(once, twice, "同一份记录写两遍必须逐字节相同");
+    }
+
+    #[test]
+    fn own_attribution_marker_survives_all_rewrites() {
+        let first = copy_with_provenance(SRC, origin(), origin());
+        let marked = mark_own_attribution(&first, Some("A1_MINI"), Some("FAST260326"));
+
+        for (name, text) in [
+            ("parse → write", write(&marked, &parse(&marked).unwrap())),
+            ("append_version", append_version(&marked, origin())),
+            (
+                "duplicate_from_local",
+                duplicate_from_local(&marked, "presets-local/我的 A1.toml"),
+            ),
+        ] {
+            let prov = parse(&text).unwrap_or_else(|| panic!("{name} 之后记录不能丢"));
+            assert!(prov.own_attribution, "{name} 之后永久脱离标记不能丢");
+            assert_eq!(prov.source_machine.as_deref(), Some("A1_MINI"), "{name}");
+            assert_eq!(prov.source_variant.as_deref(), Some("FAST260326"), "{name}");
+            assert_eq!(strip(&text), SRC, "{name} 不能碰正文");
+        }
+    }
+
+    #[test]
+    fn own_attribution_keeps_the_first_cloud_attribution() {
+        let first = copy_with_provenance(SRC, origin(), origin());
+        let marked = mark_own_attribution(&first, Some("A1_MINI"), Some("FAST"));
+        /* 改回原值又再改一次：两格仍是首次认领的那一版，且标记永不清除 */
+        let again = mark_own_attribution(&marked, Some("P1S"), Some("OTHER"));
+        let prov = parse(&again).unwrap();
+        assert!(prov.own_attribution);
+        assert_eq!(prov.source_machine.as_deref(), Some("A1_MINI"));
+        assert_eq!(prov.source_variant.as_deref(), Some("FAST"));
+    }
+
+    #[test]
+    fn a_file_with_only_the_marker_is_not_empty() {
+        let prov = SourceProvenance {
+            schema: 1,
+            own_attribution: true,
+            ..SourceProvenance::default()
+        };
+        assert!(!prov.is_empty(), "只有标记也是一条记录，不能被判空丢掉");
+        let text = write(SRC, &prov);
+        assert!(parse(&text).is_some());
+        assert_eq!(strip(&text), SRC);
+    }
+
+    #[test]
+    fn own_attribution_respects_crlf() {
+        let crlf = SRC.replace('\n', "\r\n");
+        let marked = mark_own_attribution(&crlf, Some("A1_MINI"), Some("FAST"));
+        assert!(marked.contains("own_attribution = true\r\n"));
+        assert_eq!(strip(&marked), crlf);
     }
 }

@@ -76,7 +76,7 @@
  * # 字段面（2026-10-11 补齐）
  *
  * 涂胶（总长 / 换笔 / 速度 / 笔偏移）、擦料塔（层数 / 挤出比 / 安全 Z）、切片工艺
- * （切片器版本 / 预设名 / 熨平）读 `detail.glue / tower / slicer` 三个分包，
+ * （切片器版本 / 预设名 / 支撑面熨烫）读 `detail.glue / tower / slicer` 三个分包，
  * 键名与旧版 `_meta.json` 一致（写侧在 `src-tauri/src/archive.rs`）；
  * 管线每步的多行事实铺在步骤名下面（`pipeline[].detail`）。**没给就不摆**：
  * 旧记录 / 失败记录没有这些键，对应整组消失，不编占位数字。
@@ -817,13 +817,13 @@ function glueGroup(tr: Tr, glue: ReportGlueFacts): Group | null {
 }
 
 /**
- * 熨烫组（键与 `detail.ironing` 同名）—— 判据的**事后事实**。
+ * 支撑面熨烫组（键与 `detail.ironing` 同名）—— 判据的**事后事实**。
  *
- * 这一组回答的是「这一盘熨烫到底判了什么」：按切片器打的小块（`M1031 S1 …`）各判各的，
+ * 这一组回答的是「这一盘支撑面熨烫到底判了什么」：按切片器打的小块（`M1031 S1 …`）各判各的，
  * 一张大面会被切成几十块 —— 所以「面数」与「最大一面」必须并排看，只看其中之一会误判。
  *
  * ★ 上限不另存一份：借切片工艺组已经摊开的 `ironingThreshold`（同一件事只说一处）。
- * ★ 一整盘都没有熨烫、也没走过支撑面 / 支撑体 ⇒ 整组不摆（一排 0 是噪音）。
+ * ★ 一整盘都没有支撑面熨烫、也没走过支撑面 / 支撑体 ⇒ 整组不摆（一排 0 是噪音）。
  */
 function ironingGroup(
   tr: Tr,
@@ -1003,7 +1003,7 @@ function slicerGroup(tr: Tr, slicer: ReportSlicerFacts): Group | null {
       tr('report.slicer.support'),
       slicer.treeSupport === undefined
         ? '—'
-        : tr('report.slicer.tree', { v: onOff(slicer.treeSupport) }),
+        : tr(slicer.treeSupport ? 'report.slicer.tree' : 'report.slicer.normal'),
     ],
   ]
   if (!hasAnyValue(cells)) return null
@@ -1287,7 +1287,7 @@ function buildGroups(
     const g = glueGroup(tr, detail.glue)
     if (g !== null) groups.push(g)
   }
-  /* 熨烫：判据的事后事实（块 / 判掉 / 最大一块 / 路径层数）。上限借切片工艺组那一格 */
+  /* 支撑面熨烫：判据的事后事实（块 / 判掉 / 最大一块 / 路径层数）。上限借切片工艺组那一格 */
   if (detail.ironing !== undefined && detail.ironing !== null) {
     const g = ironingGroup(tr, detail.ironing, detail.slicer?.ironingThreshold)
     if (g !== null) groups.push(g)

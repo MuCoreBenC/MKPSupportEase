@@ -22,6 +22,7 @@
 | 目录自相矛盾 | `basedOn = inconsistent` | 云端数据异常 | — | 同上（同序号、字节却不同） |
 | 说不清版本关系 | `basedOn = unverified` | 原因来自 `unverifiedReason` | — | 同上（缺发布线 / 缺身份 / 缺摘要 / 不在目录里） |
 | 用户自己拷出来的独立一份 | `detached` | 本地副本 | — | `presetTree.ts`（开关关着时不跟云端算账） |
+| 用户改过归属的那份不再认领 | `ownAttribution = true`（原主份已脱离） | 未下载 | **下载** | 主份认领门：`presetTree.ts` `isMainCopy` + `ipc/local.rs` `get_local_preset_index` |
 | 切片器档 · 本机没有 | `presetState = missing`（或没登记） | 不画这一档 | **下载** + 右键「下载不放入」 | `presetTree.ts` `slicerCloudActionOf` |
 | 切片器档 · 有旧版 / 认不出 | `presetState = old / tampered` | 不画这一档 | **更新** + 右键「更新不放入」 | 同上 |
 | 切片器档 · 已是这一版 | `presetState = ok`（或没丢状态时 `downloaded`） | 不画这一档 | —（「已下载」） | 同上 |
@@ -34,8 +35,32 @@
 **主份与副本**：同一份云端可能在本机有多份文件（`… copy 2.toml`）。云端行的
 `localState` **只由下载建的那一份决定**（`provenanceKind = download`，没账的老文件也算）；
 副本不参与聚合、也不被云端行的「更新」波及，各自在本地表里显示自己的状态、点自己的更新。
+**永久脱离的那一份也不参与聚合** —— 它虽是 `download` 来的，但已不再认领那一版；这条与
+`copiesFollowCloud` 开关无关。
 
-## 二、逐项更新（「去选择」这一屏）
+## 二、改归属（永久脱离）
+
+用户保存新的机型 / 版本（只改一样或都改）= 这份文件**语义上另存为本地文件**：仍留在原路径、
+原地改文件头两行，同时写入 `[mkp_source]` 的永久脱离标记。判据只有两个出口：
+后端 `based_on` 出 `OwnAttribution`，前端 `updateStatusOf` 把它压过所有 basedOn 档。
+
+| 动作 / 情形 | 输入信号 | 本地行徽章 / 详情更新状态 | 动作 | 云端行 | 判据出处 |
+| --- | --- | --- | --- | --- | --- |
+| 改机型 / 版本（含只改一样） | `ownAttribution = true` | 已改归属 / 已改归属，不比较 | — | 未下载 / **下载** | `runtime/local.rs::judge_against` 第 0 步；`presetTree.ts::updateStatusOf` 第一支 |
+| 改回原机型 / 原版本 | 标记仍在 | 同上，不复位 | — | 同上 | 标记永久，不按「头 ≠ 来源归属」推断 |
+| 改成目录里另一个版本 / 机型 | 标记仍在 | 同上，按新归属显示 | — | 那一版未下载 / **下载** | 不按新归属找云端比较 |
+| 再下载那一版 | 目标被脱离文件占用 | — | 另存 `… -2.toml` | 新文件是主份，回到「已是最新」 | `ipc/catalog.rs::untaken_name` |
+| 参数页「恢复默认值」 | — | 只还原参数字段 | — | — | `baseline-local/` 不刷新，头与标记不动 |
+| 「编辑文件」里「恢复默认值」 | — | 只恢复正文，保留当前头两行与标记 | — | — | `PagePresets.tsx::doRestore` |
+
+**两格追溯**：原始云端归属（首次下载 / 接受时认领的机型 + 版本，取自来源记录；没有来源写
+「未知」）与当前归属（文件头 `# machine:` / `# variant:`）。详情只翻译这两格，**不记中间改了
+几次**。归档按原始归属筛选，差异由这两格解释。
+
+**写入即广播**：归属写入成功 → 后端 notify + 前端重读；首页、选择设备面板、预设抽屉、
+校准读数、参数页按当前归属显示。使用中按路径不变，底栏显示「使用中」；切片器已放入不撤销。
+
+## 三、逐项更新（「去选择」这一屏）
 
 `pending` = 云端改过、我还没对**当前这一版**表态的项。
 
@@ -55,16 +80,17 @@
   保留了自定义值的混合体不是默认。
 - 保持原值的项留有决定账（`paramDecisions`），详情「更多」里可查。
 
-## 三、对应的测试
+## 四、对应的测试
 
 | 表 | 测试 |
 | --- | --- |
 | 一、云端行的状态 | `src/app/presets/presetTree.test.ts` → `describe('云端行的状态')`（表驱动） |
 | 一、主份与副本 | 同上 → `describe('主份与副本')` |
-| 二、逐项更新 | `src-tauri/src/ipc/param_sync.rs` → `holding_everything_settles_the_update`、`scenario_c_holding_keeps_my_value`、`scenario_d_adopting_writes_the_new_value_and_retires_the_flag` |
-| 二、分支隔离 | `src/app/presets/presetTree.test.ts` → `describe('分支隔离')`（见 `docs/` 的预设页说明） |
+| 二、改归属（永久脱离） | 同上 → `describe('永久脱离')`；`src-tauri/src/runtime/provenance.rs` → `detached_marker_survives_all_rewrites`；`src-tauri/src/ipc/param_sync.rs` → `adopting_keeps_the_origin_and_the_old_history`（加标记断言） |
+| 三、逐项更新 | `src-tauri/src/ipc/param_sync.rs` → `holding_everything_settles_the_update`、`scenario_c_holding_keeps_my_value`、`scenario_d_adopting_writes_the_new_value_and_retires_the_flag` |
+| 三、分支隔离 | `src/app/presets/presetTree.test.ts` → `describe('分支隔离')`（见 `docs/` 的预设页说明） |
 
-## 四、改行为怎么做
+## 五、改行为怎么做
 
 1. 先改这张表（哪一行变了、为什么）。
 2. 改判据 —— 只能在 `based_on` 或 `updateStatusOf` 里改，不许在第三个地方再写一套。

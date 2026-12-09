@@ -141,6 +141,11 @@ pub struct LocalFile {
 /// 不回答"这份用户文件好不好"（它是用户自己的文件，从来不是"坏文件"）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BasedOn {
+    /// 用户自己改过机型 / 版本的那份：**永久脱离云端，不再比较**。
+    ///
+    /// 改回原值也不清除 —— 改过的身份一直在文件尾部 `[mkp_source]` 里。
+    /// 不给「更新」，也不再被云端行认领。
+    OwnAttribution,
     /// 基于目录里**当前**那一版（同一发布线、同一序号、内容也一样）
     Current,
     /// 基于**同一条线的旧版**：云端那份已经换了。**这份用户文件照常能用、能改** ——
@@ -176,6 +181,7 @@ impl BasedOn {
     /// 跨 IPC 的稳定词（与 `LocalState` 同一规矩）。**只有这一处**拼字符串。
     pub fn as_str(self) -> &'static str {
         match self {
+            BasedOn::OwnAttribution => "own_attribution",
             BasedOn::Current => "current",
             BasedOn::Outdated => "outdated",
             BasedOn::Newer => "newer",
@@ -201,6 +207,11 @@ impl BasedOn {
 /// 是两件事，界面各说各的）。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct VerdictFacts {
+    /// 用户改过机型 / 版本 ⇒ 永久脱离，不与云端比较。
+    pub own_attribution: bool,
+    /// 原始云端归属（首次认领时定格）。当前归属不在这里，读文件头。
+    pub source_machine: Option<String>,
+    pub source_variant: Option<String>,
     /// 这份本地文件**怎么来的**（下载 / 用户复制 / 内部拷贝 / 导入）。没有记录 ⇒ `None`
     pub source_kind: Option<OriginKind>,
     /// 这份副本**建的时候**哪个源在生效（[`SourceIdentity::key`]）。
@@ -345,6 +356,9 @@ fn judge_against(
     let version = source.and_then(|p| p.latest_version());
     let origin = source.and_then(|p| p.origin.as_ref());
     let mut facts = VerdictFacts {
+        own_attribution: source.is_some_and(|p| p.own_attribution),
+        source_machine: source.and_then(|p| p.source_machine.clone()),
+        source_variant: source.and_then(|p| p.source_variant.clone()),
         source_kind: ledger
             .map(|p| p.kind)
             .or_else(|| origin.and_then(|o| origin_kind_of(o.kind.as_deref()))),
@@ -391,6 +405,14 @@ fn judge_against(
         ($r:expr $(,)?) => {
             verdict!(BasedOn::Unverified, Some($r))
         };
+    }
+
+    /*
+     * ⓪ **用户改过归属 ⇒ 永久脱离**（2026-12-09）：压过下面所有档位，包括
+     *    `current` / `newer`。标记在文件里，改回原值也不会清掉。
+     */
+    if facts.own_attribution {
+        return verdict!(BasedOn::OwnAttribution, None);
     }
 
     /*
@@ -992,18 +1014,21 @@ pub fn save_back(user_root: &Path, rel: &str, text: &str) -> Result<Committed, A
     })
 }
 
-/// **改一份用户预设的归属**（2026-10-07 作者要的）：把文件头的 `# machine:` /
-/// `# variant:` 两行换成新值 —— 复制出来的那份从此自己说得出它属于哪台机型哪一版。
+/// **改一份用户预设的归属**（2026-12-09 完整事务）：把文件头的 `# machine:` /
+/// `# variant:` 两行换成新值，同时在尾部 `[mkp_source]` 写下**永久脱离标记**与
+/// **原始云端归属两格**。
 ///
-/// 与来源记录同一族文本手术：**只动那两行注释，正文一个字节不动**
-/// （[`super::provenance::rewrite_machine_variant`]），写盘走
-/// [`crate::fsx::atomic::atomic_write`]。
-/// 归属是**文件自己的属性** —— 它随文件走，不记在程序账上。
+/// 语义上等于另存为本地文件：文件仍留原路径，**改回原值也不清除标记**、不再与云端比较。
+/// 正文一个字节不动；头两行的改写走 [`super::provenance::rewrite_machine_variant`]，
+/// 尾部记录的改写走 [`super::provenance::mark_own_attribution`]，两件事在**一次原子写**里落盘。
+/// 原始云端归属首次定格、之后不改（`mark_own_attribution` 自己守这条）。
 pub fn set_machine_variant(
     user_root: &Path,
     rel: &str,
     machine_id: &str,
     version_id: &str,
+    source_machine: Option<&str>,
+    source_variant: Option<&str>,
 ) -> Result<(), AppError> {
     check_local_prefix(rel)?;
     let target = crate::fsx::paths::resolve_in(user_root, rel)?;
@@ -1014,7 +1039,8 @@ pub fn set_machine_variant(
         )));
     }
     let text = read_text(user_root, rel)?;
-    let body = source_record::rewrite_machine_variant(&text, machine_id, version_id);
+    let owned = source_record::rewrite_machine_variant(&text, machine_id, version_id);
+    let body = source_record::mark_own_attribution(&owned, source_machine, source_variant);
     crate::fsx::atomic::atomic_write(&target, body.as_bytes())
 }
 
@@ -2620,7 +2646,89 @@ mod tests {
             schema: 1,
             origin: None,
             history: vec![r.clone()],
+            ..SourceProvenance::default()
         }
+    }
+
+    #[test]
+    fn own_attribution_short_circuits_even_a_current_version() {
+        let mut catalog = catalog_with(vec![entry_bytes("A1-standard.toml", "云端第一版")]);
+        stamp(&mut catalog, 42);
+        let gh = github();
+        let mut source = record_of(&source_at(42, "云端第一版"));
+        assert_eq!(
+            source_verdict(&judge(&catalog, Some(&gh)), Some(&source), Some(&gh)).based_on,
+            BasedOn::Current,
+            "起始状态：这一份就是当前版"
+        );
+
+        source.own_attribution = true;
+        source.source_machine = Some("A1_MINI".to_owned());
+        source.source_variant = Some("FAST260326".to_owned());
+        let v = source_verdict(&judge(&catalog, Some(&gh)), Some(&source), Some(&gh));
+        assert_eq!(v.based_on, BasedOn::OwnAttribution);
+        assert_eq!(v.based_on.as_str(), "own_attribution");
+        assert!(!v.based_on.allows_update(), "改过归属不给更新");
+        assert_eq!(v.facts.source_machine.as_deref(), Some("A1_MINI"));
+        assert_eq!(v.facts.source_variant.as_deref(), Some("FAST260326"));
+    }
+
+    #[test]
+    fn setting_attribution_writes_a_permanent_marker_and_keeps_the_first_cloud_owner() {
+        let user = tempfile::tempdir().unwrap();
+        let rel = "presets-local/A1.toml";
+        write(
+            user.path(),
+            rel,
+            "# machine: A1_MINI\n# variant: FAST260326\n[toolhead]\noffset_x = -1\n",
+        );
+
+        set_machine_variant(
+            user.path(),
+            rel,
+            "test",
+            "test",
+            Some("A1_MINI"),
+            Some("FAST260326"),
+        )
+        .unwrap();
+        let text = read_text(user.path(), rel).unwrap();
+        assert!(text.contains("# machine: test"));
+        assert!(text.contains("# variant: test"));
+        let prov = source_record::parse(&text).unwrap();
+        assert!(prov.own_attribution, "改归属即写永久脱离标记");
+        assert_eq!(prov.source_machine.as_deref(), Some("A1_MINI"));
+        assert_eq!(prov.source_variant.as_deref(), Some("FAST260326"));
+
+        /* 改回原值：标记不清，两格仍是首次认领的那一版 */
+        set_machine_variant(
+            user.path(),
+            rel,
+            "A1_MINI",
+            "FAST260326",
+            Some("P1S"),
+            Some("OTHER"),
+        )
+        .unwrap();
+        let again = source_record::parse(&read_text(user.path(), rel).unwrap()).unwrap();
+        assert!(again.own_attribution, "改回原值也不复位");
+        assert_eq!(again.source_machine.as_deref(), Some("A1_MINI"));
+        assert_eq!(again.source_variant.as_deref(), Some("FAST260326"));
+        assert!(
+            source_record::strip_for_compare(&read_text(user.path(), rel).unwrap())
+                .contains("offset_x = -1"),
+            "正文一个字节不动"
+        );
+
+        /* 再走一次「编辑文件保存」：整份写回也不能把标记弄丢 */
+        save_back(
+            user.path(),
+            rel,
+            "# machine: A1_MINI\n# variant: FAST260326\n[toolhead]\noffset_x = -2\n",
+        )
+        .unwrap();
+        let after_save = source_record::parse(&read_text(user.path(), rel).unwrap()).unwrap();
+        assert!(after_save.own_attribution, "保存正文不能丢脱离标记");
     }
 
     fn source_verdict(

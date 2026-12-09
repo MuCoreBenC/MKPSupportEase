@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
 import type { LocalPresetFile } from '../../api/contract'
-import type { PresetRowBase } from './presetTree'
+import type { Tr } from '../../i18n'
+import type { PresetRowBase, PresetRowsInput } from './presetTree'
 import {
+  cloudRows,
   familyLayoutOf,
   filterCountsOf,
+  localRows,
+  isDetachedCopy,
   isMainCopy,
   keyOfSourceFilter,
   slicerCloudActionOf,
@@ -203,6 +207,11 @@ describe('云端行的状态', () => {
       row: { localState: 'stale', basedOn: 'outdated', detached: true },
       action: 'none',
     },
+    {
+      why: '改过归属的那一份：连「已是最新」都不说',
+      row: { localState: 'has', basedOn: 'current', ownAttribution: true },
+      action: 'none',
+    },
     { why: '切片器档没有这一档判定', row: {}, action: 'none' },
   ]
 
@@ -223,6 +232,53 @@ describe('主份与副本', () => {
   it('没有来路账的老文件当主份（否则云端会显示"未下载"）', () => {
     expect(isMainCopy({ provenanceKind: null })).toBe(true)
     expect(isMainCopy({})).toBe(true)
+  })
+
+  it('改过归属的那一份不再是主份 —— 云端行回到「未下载 / 下载」', () => {
+    expect(isMainCopy({ provenanceKind: 'download', ownAttribution: true })).toBe(false)
+    expect(
+      updateStatusOf({ localState: 'none', ownAttribution: true }).action,
+    ).toBe('download')
+  })
+})
+
+/*
+ * 改机型 / 版本 = 语义上另存：永久脱离云端，改回原值也不复位。
+ * 标记不受副本开关影响；云端行不再被它认领。
+ */
+describe('永久脱离', () => {
+  const row = (ownAttribution: boolean, basedOn: 'current' | 'outdated' = 'outdated') =>
+    ({
+      scope: 'local',
+      origin: 'local',
+      provenanceKind: 'download',
+      ownAttribution,
+      basedOn,
+    }) as PresetRowBase & { origin: 'local'; provenanceKind: 'download' }
+
+  it('本地行说「已改归属，不比较」，不给更新动作', () => {
+    const st = updateStatusOf({
+      localState: 'has',
+      basedOn: 'outdated',
+      ownAttribution: true,
+    })
+    expect(st.text).toBe('presets.tree.cloudLocal.ownAttribution')
+    expect(st.action).toBe('none')
+  })
+
+  it('改回原值也仍然算改过', () => {
+    const st = updateStatusOf({
+      localState: 'has',
+      basedOn: 'current',
+      ownAttribution: true,
+    })
+    expect(st.text).toBe('presets.tree.cloudLocal.ownAttribution')
+  })
+
+  it('副本开关开着也照样脱离', () => {
+    expect(isDetachedCopy(row(true), true)).toBe(true)
+    expect(isDetachedCopy(row(true, 'current'), true)).toBe(true)
+    expect(isDetachedCopy(row(false), false)).toBe(false)
   })
 })
 
@@ -346,5 +402,148 @@ describe('切片器云端行的动作', () => {
   it('没有 presetState 时看 downloaded 那一位', () => {
     expect(slicerCloudActionOf({ downloaded: true }).gotIt).toBe(true)
     expect(slicerCloudActionOf({ downloaded: false }).action).toBe('missing')
+  })
+})
+
+/*
+ * 机型筛选：菜单右侧的数字与表里的行必须同源。
+ * 选了一台机后 `machines` 只剩那一台，但「目录里有没有这个机型」必须认全量表 ——
+ * 否则别的正规机型会被当成用户自定义机型，计数说 1、表里却躺着 3 行。
+ */
+describe('机型筛选与计数同源', () => {
+  const all = ['A1', 'A1 mini', 'P1S', 'X1C']
+  const file = (name: string, machineId: string) =>
+    ({
+      path: `presets-local/${name}`,
+      fileName: name,
+      modifiedUnix: null,
+      machineId,
+      versionId: 'FAST',
+      basedOnMachineId: null,
+      basedOnVersionId: null,
+      kind: 'mkp_preset',
+      basedOn: 'current',
+      basedOnFacts: { sourceRef: null },
+    }) as LocalPresetFile
+
+  it('选 A1 mini 就只留 A1 mini，A1 那两行不算自定义机型', () => {
+    const files = [
+      file('A1_MINI-fast261111.toml', 'A1 mini'),
+      file('A1-fast260326.toml', 'A1'),
+      file('A1-fast261111.toml', 'A1'),
+    ]
+    const input = {
+      machines: [{ machine: { id: 'A1 mini', name: 'A1 mini' }, versions: [] }],
+      allMachineIds: all,
+      machineId: 'A1 mini',
+      local: files,
+      kind: 'mkp',
+      query: '',
+      sourceFilter: 'current',
+      sort: { key: 'name', dir: 'family' },
+      pinned: [],
+      active: null,
+      remarks: {},
+      generatedAtByFile: {},
+      localIds: new Set<string>(),
+      slicerCopiedIds: new Set<string>(),
+      localPresets: [],
+      stalePresets: [],
+      cloudVersions: [],
+      localIndex: [],
+      draftPath: null,
+    } as unknown as PresetRowsInput
+    const rows = localRows(((k: string) => k) as Tr, input)
+    expect(rows.rows.map((r) => r.fileName)).toEqual(['A1_MINI-fast261111.toml'])
+
+    const count = filterCountsOf(files, {
+      machineIds: all,
+      machineId: 'A1 mini',
+      sourceFilter: 'current',
+      currentSource: null,
+      kind: 'mkp',
+      query: '',
+    }).machine['A1 mini']
+    expect(count).toBe(1)
+  })
+})
+
+describe('云端行的本机文件', () => {
+  const file = (name: string, machineId: string) =>
+    ({
+      path: `presets-local/${name}`,
+      fileName: name,
+      modifiedUnix: 1780900000,
+      obtainedUnix: 1780800000,
+      sha256: 'claim-sha',
+      machineId,
+      versionId: 'FAST260326',
+      basedOnMachineId: null,
+      basedOnVersionId: null,
+      kind: 'mkp_preset',
+      basedOn: 'current',
+      basedOnFacts: { sourceRef: null },
+    }) as LocalPresetFile
+
+  it('认领者叫 -2 时，云端行说出这个名字并能跳到本地表那一行', () => {
+    const f = file('A1_MINI-fast260326-2.toml', 'A1 mini')
+    const input = {
+      machines: [{ machine: { id: 'A1 mini', name: 'A1 mini' }, versions: [] }],
+      allMachineIds: ['A1', 'A1 mini', 'P1S', 'X1C'],
+      machineId: 'A1 mini',
+      local: [f],
+      localIndex: [
+        {
+          id: 'claim-1',
+          path: f.path,
+          fileName: f.fileName,
+          cloudSource: 'A1_MINI-fast260326.toml',
+        },
+      ],
+      deliveryPresets: [
+        {
+          uid: 'A1 mini/FAST260326',
+          machineId: 'A1 mini',
+          versionId: 'FAST260326',
+          fileName: 'A1_MINI-fast260326.toml',
+          kind: 'mkp_preset',
+          path: 'delivery/mkp/presets/A1_MINI-fast260326.toml',
+          size: 1024,
+          sha256: 'abc',
+          state: 'ok',
+          localModifiedUnix: null,
+          downloadedUnix: null,
+          replacedUnix: null,
+        },
+      ],
+      kind: 'mkp',
+      query: '',
+      sourceFilter: 'current',
+      sort: { key: 'name', dir: 'family' },
+      pinned: [],
+      active: null,
+      remarks: {},
+      generatedAtByFile: {},
+      localIds: new Set<string>(),
+      slicerCopiedIds: new Set<string>(),
+      localPresets: [],
+      stalePresets: [],
+      cloudVersions: [],
+      draftPath: null,
+    } as unknown as PresetRowsInput
+    const row = cloudRows(((k: string) => k) as Tr, input).rows.find(
+      (r) => r.fileName === 'A1_MINI-fast260326.toml',
+    )
+    expect(row?.localFileName).toBe('A1_MINI-fast260326-2.toml')
+    expect(row?.localLocate).toEqual({
+      scope: 'local',
+      kind: 'mkp',
+      rowKey: `local::${f.path}`,
+      fileName: f.fileName,
+    })
+    /* 时间与指纹跟着实际认领的 -2 那份，不是目录按云端名查出来的旧那份 */
+    expect(row?.localModifiedText).toBe(new Date(1780900000 * 1000).toISOString())
+    expect(row?.obtainedUnix).toBe(1780800000)
+    expect(row?.localSha256).toBe('claim-sha')
   })
 })

@@ -1993,6 +1993,7 @@ export function usePresetPage(data: PresetData): PresetPage {
   const input = useMemo(
     (): PresetRowsInput => ({
       machines,
+      allMachineIds: data.machines.map((m) => m.id),
       machineId: data.machineId,
       local: data.local,
       localIndex: data.localIndex,

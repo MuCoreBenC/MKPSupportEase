@@ -616,7 +616,7 @@ export interface ReportDetail {
   kernel?: ReportKernelFact | null
   inputFile: ReportFileFact | null
   outputFile: ReportFileFact | null
-  /** 刮出来的切片器头部事实（机型 / 工艺预设名、熨平开关、3mf 名） */
+  /** 刮出来的切片器头部事实（机型 / 工艺预设名、支撑面熨烫开关、3mf 名） */
   header: Record<string, unknown> | null
   /** 16 项统计（塔高 / 涂胶层 / 层数……）—— 键与 `_meta.json` 的 `detail.stats` 同名 */
   stats: Record<string, unknown> | null
@@ -1299,6 +1299,8 @@ export interface PresetFileInfo {
  * - `inconsistent`：**目录自相矛盾**（同一条线同一个号，字节却变了）⇒ 报异常，不更新
  */
 export type BasedOn =
+  /** 用户改过机型 / 版本：**永久脱离云端**，改回原值也不恢复比较 */
+  | 'own_attribution'
   | 'current'
   | 'outdated'
   | 'newer'
@@ -1425,6 +1427,14 @@ export interface LocalPresetFile {
   stateDetail: string | null
   /** 它基于的云端那一版在不在（见 [`BasedOn`]）。`outdated` 就是"云端换版了，你这份基于旧版" */
   basedOn: BasedOn
+  /**
+   * 用户改过机型 / 版本 ⇒ **永久脱离云端**：不再比较、改回原值也不复位。
+   * 与「复制出来的也跟着云端更新」开关无关。
+   */
+  ownAttribution: boolean
+  /** 原始云端归属（首次认领时定格）；当前归属读 `machineId` / `versionId` */
+  sourceMachineId: string | null
+  sourceVersionId: string | null
   /**
    * 上面那个结论**摆事实**的那几格（详情面板直接显示，前端不重算）。
    *
@@ -3096,6 +3106,8 @@ export interface PresetParamSync {
   currentReleaseTime: string | null
   /** 云端当前版的字节**在本机可用**（可用就能逐项比） */
   cloudReady: boolean
+  /** 用户改过机型 / 版本 ⇒ 永久脱离：不比较、不给逐项采用入口 */
+  ownAttribution: boolean
   /** 云端换版了：当前版与我这份当初那一版不是同一份 */
   versionAdvanced: boolean
   /** 待处理条数（= `entries` 里 `pending` 的条数） */

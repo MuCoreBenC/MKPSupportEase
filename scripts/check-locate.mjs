@@ -117,8 +117,8 @@ if (locateText === null) {
   if (!/export function locateAnchor\b/.test(locateText)) {
     problems.push(`${LOCATE} 里没有 locateAnchor`)
   }
-  if (!/const HOLD_MS = 6000\b/.test(locateText)) {
-    problems.push(`${LOCATE} 的停留时长不是 6000ms —— 作者裁定「固定停约 6 秒淡出」`)
+  if (!/const HOLD_MS = 10000\b/.test(locateText)) {
+    problems.push(`${LOCATE} 的停留时长不是 10000ms —— 作者裁定「亮久一点，停 10 秒再淡出」`)
   }
   if (!/getPropertyValue\('--accent-soft'\)/.test(locateText)) {
     problems.push(`${LOCATE} 的绿底没有走 --accent-soft（主题 token 是唯一出处）`)
@@ -225,7 +225,7 @@ if (problems.length > 0) {
   console.error(`✗ 滚动定位判据没过（${problems.length} 条）：`)
   for (const p of problems) console.error(`  · ${p}`)
   console.error('')
-  console.error('  一套定位 = components/scroll/locate.ts（滚 / 落位 / 绿底 / 6 秒淡出）+ 一处落点常量。')
+  console.error('  一套定位 = components/scroll/locate.ts（滚 / 落位 / 绿底 / 10 秒淡出）+ 一处落点常量。')
   console.error('  改对了再跑；**不要**把这条判据放宽来"让 CI 过"——那等于把闸门拆了。')
   process.exitCode = 1
 } else {

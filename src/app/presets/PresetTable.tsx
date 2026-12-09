@@ -1059,6 +1059,7 @@ export default function PresetTable({
                       basedOn: row.basedOn,
                       basedOnFacts: row.basedOnFacts,
                       detached,
+                      ownAttribution: row.ownAttribution,
                       /*
                        * 云端行：`localState` 回答"我这儿有没有一份基于它的"；
                        * 本地行：这一份自己就在手上 ⇒ 恒为 `has`（不能让 undefined 把状态吞掉）。
@@ -1124,6 +1125,52 @@ export default function PresetTable({
                * 不跨函数边界），先落一个本地的量。
                */
               const locateTarget = origin.locate ?? null
+              /* 云端行「已下载」那颗跳转按钮的落点（认领者可能叫 `…-2.toml`） */
+              const localLocate = row.localLocate ?? null
+              /*
+               * 文件时间那两格。云端行直接跟在左列「已下载」下面，不另起标题；
+               * 本地行仍在右列「文件时间」那一组里。两处共用同一份行，不写两遍判据。
+               */
+              const fileTimeRows =
+                row.localModifiedText != null || obtainedUnix != null ? (
+                  <div className={s.dKvs}>
+                    <div className={s.dRow}>
+                      <span className={s.dKey}>
+                        {tr('presets.table.detail.more.modified')}
+                      </span>
+                      <span className={s.dVal}>
+                        {longStatText(row.localModifiedText ?? row.modifiedText) ?? tr(UNKNOWN)}
+                      </span>
+                    </div>
+                    <div className={s.dRow}>
+                      <span className={s.dKey}>
+                        {tr(
+                          row.origin === 'local'
+                            ? 'presets.table.detail.more.firstObtained'
+                            : 'arrivalBy' in row && row.arrivalBy === 'replaced'
+                              ? 'presets.table.detail.more.updatedAt'
+                              : 'presets.table.detail.more.obtained',
+                        )}
+                      </span>
+                      <span className={s.dVal}>
+                        {obtainedUnix != null
+                          ? (longStatText(new Date(obtainedUnix * 1000).toISOString()) ??
+                            tr(UNKNOWN))
+                          : tr('presets.table.detail.more.none')}
+                      </span>
+                    </div>
+                  </div>
+                ) : null
+              const fileTimeSection =
+                fileTimeRows === null ? null : (
+                  <section className={s.dSec}>
+                    <div className={s.dSecHead}>
+                      <Icon name="clock" size={13} className={s.dSecIcon} />
+                      <span>{tr('presets.table.detail.fileTime')}</span>
+                    </div>
+                    {fileTimeRows}
+                  </section>
+                )
               /* 与参数页同一套交互：点行展开下方的内容，同一时刻只开一行 */
               const expanded = row.rowKey === expandedKey
               /*
@@ -1330,6 +1377,20 @@ export default function PresetTable({
                           data-tip={tr('presets.table.stale.title')}
                         >
                           {tr('presets.table.stale')}
+                        </span>
+                      )}
+                      {/*
+                        **改过归属的那一份一直挂着这枚标记**（2026-12-09 作者）：
+                        哪怕后来把机型 / 版本改回原样，也仍然算改过 —— 标记在文件里，
+                        不靠「头 ≠ 来源归属」推断，也不受副本开关影响。
+                      */}
+                      {row.scope === 'local' && row.ownAttribution === true && (
+                        <span
+                          className={s.localState}
+                          data-state="own"
+                          data-tip={tr('presets.table.ownAttribution.title')}
+                        >
+                          {tr('presets.table.ownAttribution')}
                         </span>
                       )}
                       {/*
@@ -1766,6 +1827,15 @@ export default function PresetTable({
                               <span>{tr('presets.table.detail.basic')}</span>
                             </div>
                             <div className={s.dKvs}>
+                              {/* 机型是这一份的基本属性；云端行补这一格，和版本并排 */}
+                              {row.scope === 'cloud' && (
+                                <div className={s.dRow}>
+                                  <span className={s.dKey}>
+                                    {tr('presets.table.detail.key.machine')}
+                                  </span>
+                                  <span className={s.dVal}>{row.machineText}</span>
+                                </div>
+                              )}
                               {mkp ? (
                                 row.versions.length > 0 && (
                                   <div className={s.dRow}>
@@ -1790,6 +1860,11 @@ export default function PresetTable({
                                 </>
                               )}
 
+                              {/*
+                                本地行的「来源」留在基本信息；云端行的那一格挪到右列「更新信息」
+                                —— 它与更新状态说的是同一件事：这份从哪来、跟谁比。
+                              */}
+                              {row.scope === 'local' && (
                               <div className={s.dRow}>
                                 {/*
                                   **来源**（2026-10-29 第二代）：只有一句话 ——
@@ -1816,6 +1891,59 @@ export default function PresetTable({
                                   )}
                                 </span>
                               </div>
+                              )}
+
+                              {/*
+                                云端行的「已下载」：告诉用户这一版在他机器上实际叫什么
+                                （撞名另存后是 `…-2.toml`，不是云端原名）；绿色按钮点一下
+                                跳到本地表那一行，与「在访达中显示」同一套显眼样式。
+                              */}
+                              {row.scope === 'cloud' &&
+                                row.localFileName != null &&
+                                localLocate !== null && (
+                                  <div className={s.dRow}>
+                                    <span className={s.dKey}>
+                                      {tr('presets.table.detail.key.localFile')}
+                                    </span>
+                                    <span className={s.dVal}>
+                                      <button
+                                        type="button"
+                                        className={s.dDownloaded}
+                                        data-tip={tr('presets.table.detail.localFile.title')}
+                                        onClick={() => onLocate(localLocate)}
+                                      >
+                                        {row.localFileName}
+                                      </button>
+                                    </span>
+                                  </div>
+                                )}
+
+                              {row.scope === 'cloud' && fileTimeRows}
+
+                              {/*
+                                两格追溯：原始云端归属（首次认领时定格）与当前归属（卡底那两格）。
+                                改回原值也不清 —— 只在改过归属的那一份上出现，不跟来源记录那几行抢位置。
+                              */}
+                              {row.scope === 'local' && row.ownAttribution === true && (
+                                <>
+                                  <div className={s.dRow}>
+                                    <span className={s.dKey}>
+                                      {tr('presets.table.detail.key.sourceMachine')}
+                                    </span>
+                                    <span className={s.dVal}>
+                                      {row.sourceMachineId ?? tr('presets.table.detail.versionUnknown')}
+                                    </span>
+                                  </div>
+                                  <div className={s.dRow}>
+                                    <span className={s.dKey}>
+                                      {tr('presets.table.detail.key.sourceVersion')}
+                                    </span>
+                                    <span className={s.dVal}>
+                                      {row.sourceVersionId ?? tr('presets.table.detail.versionUnknown')}
+                                    </span>
+                                  </div>
+                                </>
+                              )}
 
                               {/*
                                 来源拆两行：正文只说“怎么来的”，地址与分支各占一格。
@@ -1901,7 +2029,7 @@ export default function PresetTable({
 
                           </div>
 
-                          {/* ---- 右列：更新信息 + 文件时间 ---- */}
+                          {/* ---- 右列：更新信息（文件时间在云端行挪到左列） ---- */}
                           <div className={s.dColR}>
                           {/*
                             ③ 更新信息 —— 与左列「基本信息」同层，谈的是**时间与新旧**。
@@ -1936,6 +2064,30 @@ export default function PresetTable({
                               )}
                             </div>
                             <div className={s.dKvs}>
+                              {/* 云端行的「来源」从基本信息搬来：它答的是从哪来、跟谁比 */}
+                              {row.scope === 'cloud' && (
+                                <div className={s.dRow}>
+                                  <span className={s.dKey}>
+                                    {tr('presets.table.detail.key.source')}
+                                  </span>
+                                  <span className={s.dVal}>
+                                    {locateTarget !== null ? (
+                                      <button
+                                        type="button"
+                                        className={s.dLink}
+                                        onClick={() => onLocate(locateTarget)}
+                                      >
+                                        {origin.text}
+                                      </button>
+                                    ) : (
+                                      <span>{origin.text}</span>
+                                    )}
+                                    {origin.why !== null && (
+                                      <span className={s.dWhyInline}>{origin.why}</span>
+                                    )}
+                                  </span>
+                                </div>
+                              )}
                               {status.text !== null && (
                                 <div className={s.dRow}>
                                   <span className={s.dKey}>
@@ -2088,56 +2240,8 @@ export default function PresetTable({
                             </div>
                           </section>
 
-                          {/*
-                            ④ 文件时间 —— 这一份落在盘上之后的两次时间：
-                              · 本地修改时间 = 盘上那份文件的 mtime（真 mtime，不是事件时刻）
-                              · 下载时间     = 这份字节是下载 / 替换进来的那一刻
-                            **有事实就画**（切片器配置、云端交付行都有这两格）；两格都没有整组不画。
-                          */}
-                          {(row.localModifiedText != null || obtainedUnix != null) && (
-                            <section className={s.dSec}>
-                              <div className={s.dSecHead}>
-                                <Icon name="clock" size={13} className={s.dSecIcon} />
-                                <span>{tr('presets.table.detail.fileTime')}</span>
-                              </div>
-                              <div className={s.dKvs}>
-                                <div className={s.dRow}>
-                                  <span className={s.dKey}>
-                                    {tr('presets.table.detail.more.modified')}
-                                  </span>
-                                  <span className={s.dVal}>
-                                    {longStatText(row.localModifiedText ?? row.modifiedText) ??
-                                      tr(UNKNOWN)}
-                                  </span>
-                                </div>
-                                <div className={s.dRow}>
-                                  <span className={s.dKey}>
-                                    {/*
-                                      三档三个词，每档都说实话（2026-11-17 作者：
-                                      「更新了也没变这个时间」）：
-                                        · 本地副本  → **最初下载时间**（更新不重写那一刻）
-                                        · 交付行替换过 → **更新时间**
-                                        · 交付行下过 → **下载时间**
-                                    */}
-                                    {tr(
-                                      row.origin === 'local'
-                                        ? 'presets.table.detail.more.firstObtained'
-                                        : 'arrivalBy' in row && row.arrivalBy === 'replaced'
-                                          ? 'presets.table.detail.more.updatedAt'
-                                          : 'presets.table.detail.more.obtained',
-                                    )}
-                                  </span>
-                                  <span className={s.dVal}>
-                                    {obtainedUnix != null
-                                      ? (longStatText(
-                                          new Date(obtainedUnix * 1000).toISOString(),
-                                        ) ?? tr(UNKNOWN))
-                                      : tr('presets.table.detail.more.none')}
-                                  </span>
-                                </div>
-                              </div>
-                            </section>
-                          )}
+                          {/* 文件时间：云端行已在左列，这里只画本地行 */}
+                          {row.scope !== 'cloud' && fileTimeSection}
                           </div>
                          </div>
 

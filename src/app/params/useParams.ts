@@ -1181,10 +1181,12 @@ export function useParams(opts: UseParamsOptions = {}): Params {
       setLocalPresets(localPresets)
       for (const f of localPresets) {
         /*
-         * 我那份的机型/版本从**来源记录**认（`basedOn*` 指向云端来源那一版）；认不出就跳过 ——
-         * 认不出的那份在预设页照常列，只是不对应任何 combo，所以不进这张表（别硬塞一格）。
+         * 我那份的机型/版本按**当前归属**认（文件头优先，来源记录只兜底）——
+         * 用户改过归属的那一份从此属于新机型/新版本，参数页不许再按旧 combo 找它。
+         * 认不出就跳过：预设页照常列，只是不对应任何 combo，别硬塞一格。
          */
-        const { basedOnMachineId: mid, basedOnVersionId: vid } = f
+        const mid = f.machineId ?? f.basedOnMachineId
+        const vid = f.versionId ?? f.basedOnVersionId
         if (mid !== null && vid !== null && f.kind === 'mkp_preset') {
           editTargetByCombo.set(`${mid}:${vid}`, {
             fileName: f.fileName,
@@ -2814,7 +2816,11 @@ export function useParams(opts: UseParamsOptions = {}): Params {
     sync,
     syncError,
     syncNeedsFetch:
-      sync !== null && sync.versionAdvanced && sync.cloudFileName !== null && !sync.cloudReady,
+      sync !== null &&
+      !sync.ownAttribution &&
+      sync.versionAdvanced &&
+      sync.cloudFileName !== null &&
+      !sync.cloudReady,
     syncBusy,
     syncFetching,
     syncOf,

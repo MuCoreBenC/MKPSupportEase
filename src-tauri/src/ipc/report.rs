@@ -109,7 +109,7 @@ pub struct ReportDetail {
     /// 输入 / 输出两份的事实（大小、行数、SHA）—— `detail.inputFile` / `outputFile`
     pub input_file: Option<serde_json::Value>,
     pub output_file: Option<serde_json::Value>,
-    /// 刮出来的切片器头部事实（机型 / 工艺预设名、熨平开关、3mf 名）
+    /// 刮出来的切片器头部事实（机型 / 工艺预设名、支撑面熨烫开关、3mf 名）
     pub header: Option<serde_json::Value>,
     /// 16 项统计（`detail.stats`）
     pub stats: Option<serde_json::Value>,

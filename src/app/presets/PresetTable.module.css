@@ -330,7 +330,7 @@
  * 「消失得太快了」「大家都用一样的」。
  *
  * 现在由 `components/scroll/locate` 一件负责：滚完给目标 `tr` 演一层 `--accent-soft`
- * 淡绿底（与上面 `[data-selected]` 同一套绿），**停 6 秒**再淡出。用 WAAPI 是因为
+ * 淡绿底（与上面 `[data-selected]` 同一套绿），**停 10 秒**再淡出。用 WAAPI 是因为
  * 动画值在级联里压得过 `:hover` / `[data-selected]` / `[data-pinned]` 这几条行底色规则，
  * 演完自动把底色还给 CSS，不会留一层永远盖着悬停态的绿。
  *
@@ -642,6 +642,11 @@ button.unsavedTag:focus-visible {
 
 .localState[data-state='stale'] {
   color: var(--warn);
+}
+
+/* 改过归属：信息性标记，不是异常 —— 比灰字重一档，但不抢「有新版」的琥珀 */
+.localState[data-state='own'] {
+  color: var(--text-2);
 }
 
 /*
@@ -1530,6 +1535,32 @@ button.unsavedTag:focus-visible {
 
 .dLink:hover {
   text-decoration-color: var(--text-1);
+}
+
+/*
+ * 云端行「已下载」那颗跳到本地表的按钮：与「在访达中显示」同一套绿，
+ * 但它是这一格的值，留在值的位置，不靠右、不画横线。
+ */
+.dDownloaded {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--accent);
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.dDownloaded:hover {
+  text-decoration-color: var(--accent);
 }
 
 /*

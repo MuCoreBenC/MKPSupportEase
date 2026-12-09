@@ -1040,6 +1040,9 @@ const mockLocal: LocalPresetFile[] = [
     state: 'ok',
     stateDetail: null,
     basedOn: 'current',
+    ownAttribution: false,
+    sourceMachineId: null,
+    sourceVersionId: null,
     basedOnFacts: MOCK_DOWNLOAD_FACTS,
     basedOnLabel: 'delivery/mkp/presets/A1-standard.toml',
     basedOnRelease: '2026-10-05 08:00:00',
@@ -1066,6 +1069,9 @@ const mockLocal: LocalPresetFile[] = [
     state: 'ok',
     stateDetail: null,
     basedOn: 'current',
+    ownAttribution: false,
+    sourceMachineId: null,
+    sourceVersionId: null,
     basedOnFacts: MOCK_DOWNLOAD_FACTS,
     basedOnLabel: 'delivery/mkp/presets/A1-fast.toml',
     basedOnRelease: '2026-10-15 09:00:00',
@@ -1095,6 +1101,9 @@ const mockLocal: LocalPresetFile[] = [
     state: 'ok',
     stateDetail: null,
     basedOn: 'outdated',
+    ownAttribution: false,
+    sourceMachineId: null,
+    sourceVersionId: null,
     basedOnFacts: MOCK_DOWNLOAD_FACTS,
     basedOnLabel: 'delivery/mkp/presets/A1-fast.toml',
     basedOnRelease: '2026-05-29 04:26:12',
@@ -1110,6 +1119,38 @@ const mockLocal: LocalPresetFile[] = [
     obtainedUnix: 1780500000,
   },
   {
+    /*
+     * 改过归属的那一份：版本从 `FAST` 改成用户自己写的 `test`，永久脱离云端。
+     * 即使把版本改回 `FAST`，标记也不会清 —— 列表上一直挂「已改归属」。
+     */
+    path: 'presets-local/A1-test.toml',
+    fileName: 'A1-test.toml',
+    size: 2048,
+    modifiedUnix: 1780500100,
+    sha256: 'demo0000000000000000000000000000000000000000000000000000000001',
+    generatedAt: '2026-10-15T05:46:00Z',
+    kind: 'mkp_preset',
+    state: 'ok',
+    stateDetail: null,
+    basedOn: 'own_attribution',
+    ownAttribution: true,
+    sourceMachineId: 'A1',
+    sourceVersionId: 'FAST',
+    basedOnFacts: MOCK_DOWNLOAD_FACTS,
+    basedOnLabel: 'delivery/mkp/presets/A1-fast.toml',
+    basedOnRelease: '2026-10-15 09:00:00',
+    basedOnMachineId: 'A1',
+    basedOnVersionId: 'FAST',
+    machineId: 'A1',
+    versionId: 'test',
+    provenanceKind: 'download',
+    originPath: null,
+    originName: null,
+    cloudFile: null,
+    versionPublishedAt: '2026-10-15T05:46:00Z',
+    obtainedUnix: 1780500100,
+  },
+  {
     /* 手工放进来的、认不出是哪一类的（`kind: null`：合法状态，详情里照实写"认不出"） */
     path: 'presets-local/Process_0.2mm.json',
     fileName: 'Process_0.2mm.json',
@@ -1121,6 +1162,9 @@ const mockLocal: LocalPresetFile[] = [
     state: null,
     stateDetail: null,
     basedOn: 'unverified',
+    ownAttribution: false,
+    sourceMachineId: null,
+    sourceVersionId: null,
     basedOnFacts: MOCK_FACTS,
     basedOnLabel: null,
     basedOnRelease: null,
@@ -1151,6 +1195,9 @@ const mockLocal: LocalPresetFile[] = [
     state: 'unreadable',
     stateDetail: t('mock.err.tomlLine'),
     basedOn: 'unverified',
+    ownAttribution: false,
+    sourceMachineId: null,
+    sourceVersionId: null,
     basedOnFacts: MOCK_FACTS,
     basedOnLabel: null,
     basedOnRelease: null,
@@ -1663,6 +1710,7 @@ function mockSyncOf(path: string): PresetParamSync {
     basedOnReleaseTime: mockSourceField(text, 'at'),
     currentReleaseTime: current === undefined ? null : mockCloudPublishedAt(),
     cloudReady: current !== undefined,
+    ownAttribution: text.includes('own_attribution = true'),
     versionAdvanced: basedSha !== null && current !== undefined && basedSha !== current.sha256,
     pendingCount,
     entries,
@@ -2375,6 +2423,13 @@ export const mockApi: MkpApi = {
     if (text !== undefined) {
       mockLocalText.set(path, rewriteMockMachineVariant(text, mid, vid))
     }
+    /* 语义上另存：原始云端归属首次定格，之后改回原值也不清标记 */
+    if (!hit.ownAttribution) {
+      hit.sourceMachineId = hit.basedOnMachineId ?? hit.machineId
+      hit.sourceVersionId = hit.basedOnVersionId ?? hit.versionId
+    }
+    hit.ownAttribution = true
+    hit.basedOn = 'own_attribution'
     hit.machineId = mid
     hit.versionId = vid
   },
@@ -2639,6 +2694,9 @@ export const mockApi: MkpApi = {
       stateDetail: null,
       /* 刚存出来的这份就是基于**当前**目录那一版（演示里那份恰好对得上目录） */
       basedOn: 'current',
+    ownAttribution: false,
+    sourceMachineId: null,
+    sourceVersionId: null,
       basedOnFacts: MOCK_FACTS,
       basedOnLabel: label,
       basedOnRelease: null,
@@ -3026,6 +3084,9 @@ export const mockApi: MkpApi = {
         state: 'ok',
         stateDetail: null,
         basedOn: 'unverified',
+    ownAttribution: false,
+    sourceMachineId: null,
+    sourceVersionId: null,
         basedOnFacts: MOCK_FACTS,
         basedOnLabel: null,
         basedOnRelease: null,
@@ -4045,6 +4106,9 @@ export const mockApi: MkpApi = {
       mockLocal[at] = {
         ...mockLocal[at]!,
         basedOn: 'current',
+    ownAttribution: false,
+    sourceMachineId: null,
+    sourceVersionId: null,
         basedOnFacts: MOCK_FACTS,
         basedOnLabel:
           before.cloudFileName === null
@@ -4225,6 +4289,9 @@ export const mockApi: MkpApi = {
         state: 'ok',
         stateDetail: null,
         basedOn: 'current',
+    ownAttribution: false,
+    sourceMachineId: null,
+    sourceVersionId: null,
         basedOnFacts: MOCK_FACTS,
         basedOnLabel: label,
         basedOnRelease: '2026-10-06 03:34:17',
@@ -4275,6 +4342,9 @@ export const mockApi: MkpApi = {
         state: 'ok',
         stateDetail: null,
         basedOn: 'current',
+    ownAttribution: false,
+    sourceMachineId: null,
+    sourceVersionId: null,
         basedOnFacts: MOCK_FACTS,
         basedOnLabel: label,
         basedOnRelease: '2026-10-06 03:34:17',

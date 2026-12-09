@@ -106,6 +106,13 @@ pub struct LocalPresetFileDto {
     /// `outdated` 只说"同一个源的云端换版了，你这份是从旧版派生的"，
     /// `elsewhere` 说"这份与当前云端不是同一个源，谈不上新旧"（2026-10-27）。
     pub based_on: String,
+    /// 用户改过机型 / 版本 ⇒ **永久脱离云端**：改回原值也不恢复比较。
+    /// 与 `copiesFollowCloud` 开关无关；云端行不再认领这一份。
+    pub own_attribution: bool,
+    /// 原始云端归属（首次认领时定格）。当前归属读 `machine_id` / `version_id`；
+    /// 没有来源记录就是 `null`（界面写「未知」，不编）。
+    pub source_machine_id: Option<String>,
+    pub source_version_id: Option<String>,
     /// 上面那个结论**摆事实**的那几格（详情面板直接显示，界面不重算）
     pub based_on_facts: LocalBasedOnFactsDto,
     /// 来源记录里记的来源（`delivery/mkp/presets/A1-standard.toml`）。没有来源记录是 `null`
@@ -195,6 +202,9 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
                 let verdict = runtime::local::based_on(&judge, f.source.as_ref(), entry);
                 LocalPresetFileDto {
                     based_on: verdict.based_on.as_str().to_owned(),
+                    own_attribution: verdict.facts.own_attribution,
+                    source_machine_id: verdict.facts.source_machine.clone(),
+                    source_version_id: verdict.facts.source_variant.clone(),
                     based_on_facts: LocalBasedOnFactsDto {
                         source_kind: verdict.facts.source_kind.map(|k| k.as_str().to_owned()),
                         source_ref: verdict.facts.source_ref,
@@ -1106,6 +1116,13 @@ pub async fn get_local_preset_index(
             .filter_map(|f| {
                 let entry = by_path.get(f.path.as_str()).copied();
                 /*
+                 * 用户改过归属的那一份**永久脱离**：不再认领云端行。
+                 * 与 `copiesFollowCloud` 开关无关，改回原值也不恢复。
+                 */
+                if f.source.as_ref().is_some_and(|p| p.own_attribution) {
+                    return None;
+                }
+                /*
                  * 拷贝出来的那一份默认不认领：它是独立的一份，跟云端没关系。
                  * 认的是**账上的 kind**，不按名字猜（名字改了就失效）。
                  */
@@ -1853,8 +1870,34 @@ pub async fn set_local_preset_machine_version(
             )));
         }
         let user_root = crate::fsx::paths::user_root(&app)?;
+        /*
+         * 原始云端归属在**改之前**定格：优先按来源记录反查目录那一份，
+         * 目录已经换过 / 查不到就用文件里以前存下的两格；都没有就留空（界面写「未知」）。
+         */
+        let before = runtime::local::read_text(&user_root, &path)?;
+        let source = runtime::provenance::parse(&before);
+        let cloud_owner = runtime::load_released_catalog(&internal_root(&app)?)
+            .ok()
+            .and_then(|catalog| {
+                runtime::local::source_file_in(&catalog, source.as_ref())
+                    .map(|f| (f.machine_id.clone(), f.version_id.clone()))
+            });
+        let (source_machine, source_variant) = match cloud_owner {
+            Some((m, v)) => (Some(m), Some(v)),
+            None => (
+                source.as_ref().and_then(|p| p.source_machine.clone()),
+                source.as_ref().and_then(|p| p.source_variant.clone()),
+            ),
+        };
         /* ★ 改归属是手改：**不碰**原文镜像（手改出来的不是默认值） */
-        runtime::local::set_machine_variant(&user_root, &path, machine_id, version_id)?;
+        runtime::local::set_machine_variant(
+            &user_root,
+            &path,
+            machine_id,
+            version_id,
+            source_machine.as_deref(),
+            source_variant.as_deref(),
+        )?;
         super::notify_app_state(&app);
         Ok(())
     })

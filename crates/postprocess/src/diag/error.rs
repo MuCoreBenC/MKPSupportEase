@@ -155,6 +155,16 @@ pub enum PostprocError {
     /// 与 [`Self::Boundary`] 分开：那一支说的是模型路径越界，这一支是用户在设置页
     /// 填的驻点。`min` / `max` 是**已经留过边距**的范围，用户照着改就行。
     DebugAnchor { x: f64, min: f64, max: f64 },
+
+    /// 收尾抬 Z 之后又下潜，`E_GCODE_FINAL_DIVE_001`。
+    ///
+    /// 写盘前硬闸命中：成品里切片器抬 Z 锚点之后出现低于锚点的 Z，继续落盘会让
+    /// 喷嘴带着笔扎回已打印的模型。`line_no` 是**成品**里的 1-based 行号。
+    FinalDive {
+        anchor_z: f64,
+        actual_z: f64,
+        line_no: usize,
+    },
 }
 
 impl PostprocError {
@@ -183,6 +193,7 @@ impl PostprocError {
             Self::Cancelled { .. } => "E_SYS_CANCELLED_001",
             Self::Boundary { code, .. } => code,
             Self::DebugAnchor { .. } => "E_CFG_DEBUG_ANCHOR_001",
+            Self::FinalDive { .. } => "E_GCODE_FINAL_DIVE_001",
         }
     }
 
@@ -217,6 +228,15 @@ impl PostprocError {
                 ("x", format!("{x:.1}")),
                 ("min", format!("{min:.1}")),
                 ("max", format!("{max:.1}")),
+            ],
+            Self::FinalDive {
+                anchor_z,
+                actual_z,
+                line_no,
+            } => vec![
+                ("line_no", line_no.to_string()),
+                ("anchor_z", format!("{anchor_z:.3}")),
+                ("actual_z", format!("{actual_z:.3}")),
             ],
         }
     }
@@ -328,6 +348,11 @@ mod tests {
                 x: 180.0,
                 min: 10.0,
                 max: 170.0,
+            },
+            PostprocError::FinalDive {
+                anchor_z: 141.4,
+                actual_z: 14.2,
+                line_no: 430660,
             },
         ]
     }

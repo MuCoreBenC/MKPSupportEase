@@ -601,6 +601,26 @@ function keepHead(cur: string, next: string): string {
 }
 
 /**
+ * 「编辑文件」里的「恢复默认值」：正文回到最初那一版，但**当前归属与脱离标记留着**。
+ *
+ * 头（`# machine:` / `# variant:`）走 [`keepHead`]；尾（`[mkp_source]`）整段从当前文本
+ * 搬回来 —— 那里记着永久脱离标记和原始云端归属，基线镜像里没有这两格。
+ * 只恢复参数字段的那一颗在参数页底栏，两边分工不同。
+ */
+function keepOwnIdentity(cur: string, next: string): string {
+  const withHead = keepHead(cur, next)
+  const tailAt = cur.indexOf('[mkp_source]')
+  if (tailAt < 0) return withHead
+  const bannerAt = cur.lastIndexOf('# ===== 来源记录', tailAt)
+  const tail = cur.slice(bannerAt >= 0 ? bannerAt : tailAt)
+  const nextTailAt = withHead.indexOf('[mkp_source]')
+  const body = nextTailAt >= 0 ? withHead.slice(0, nextTailAt) : withHead
+  const nextBannerAt = body.lastIndexOf('# ===== 来源记录')
+  const bodyOnly = nextBannerAt >= 0 ? body.slice(0, nextBannerAt) : body
+  return `${bodyOnly.trimEnd()}\n\n${tail}`
+}
+
+/**
  * 第 `lines` 行（从 0 数）在文本里的**起始字符下标**；超出末尾就给 `text.length`。
  *
  * 「进编辑模式时光标落在眼下这一屏的第一行」用它（见 `editAreaOpen` 那个 effect）：
@@ -1612,7 +1632,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
    *   那块绿原来是页面根上一块绝对定位的 div，每帧量行的位置再摆过去，浮层与列表
    *   两条独立的运动，滚起来必然差半拍。现在它是行自己的底色，行怎么动它怎么动。
    *
-   * ★ 2026-11-04 收口：滚 / 落位补测 / 绿底 / **停 6 秒淡出**全部交给共用件
+   * ★ 2026-11-04 收口：滚 / 落位补测 / 绿底 / **停 10 秒淡出**全部交给共用件
    *   （`components/scroll/locate`）。这一页不再管时序、不再挂 `data-flash`、
    *   也不再自己 import 底层滚动函数。原先 `data-flash` + `transition` 那套（淡入
    *   160 / 停 1000 / 淡出 620）与工作台那套 `@keyframes` 一并退休 —— 作者：
@@ -2677,7 +2697,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
         ? cur
         : {
             ...cur,
-            text: originText,
+            text: keepOwnIdentity(cur.text, originText),
             problem: null,
             missing: [],
             changed: [],

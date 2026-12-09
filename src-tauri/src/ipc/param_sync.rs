@@ -109,6 +109,8 @@ pub struct PresetParamSyncDto {
     pub current_release_time: Option<String>,
     /// 云端当前版的字节**在本机可用**（读得到就能逐项比）
     pub cloud_ready: bool,
+    /// 用户改过机型 / 版本 ⇒ 永久脱离：不给逐项采用入口，也不比较
+    pub own_attribution: bool,
     /// 云端换版了：当前版与我这份来源记录里那一版不是同一份
     pub version_advanced: bool,
     /// 待处理条数（= `entries` 里 `pending` 的个数）
@@ -203,6 +205,28 @@ fn sync_at(
     let text = runtime::local::read_text(user, path)?;
     let source = runtime::provenance::parse(&text);
     /*
+     * 改过归属的那一份永久脱离云端：这里不取云端字节、不逐项比较，
+     * 只把当前归属照实交给界面（详情右上角自己说「已改归属，不比较」）。
+     */
+    if source.as_ref().is_some_and(|p| p.own_attribution) {
+        let (owner_machine, owner_version) = owner_of(&catalog, &text, source.as_ref());
+        return Ok(PresetParamSyncDto {
+            path: path.to_owned(),
+            file_name: path.rsplit('/').next().unwrap_or(path).to_owned(),
+            machine_id: owner_machine,
+            version_id: owner_version,
+            cloud_file_name: None,
+            current_sha256: None,
+            based_on_release_time: None,
+            current_release_time: None,
+            cloud_ready: false,
+            own_attribution: true,
+            version_advanced: false,
+            pending_count: 0,
+            entries: Vec::new(),
+        });
+    }
+    /*
      * 「我这份当初基于哪一版」的发布时刻 —— **只认文件尾部的来源记录**
      * （2026-11-04 作者裁定：详情页一律以尾部记录为准，不再用 `run/` 的账顶）：
      *   · 记录里履历最后一条的 `at` ⇒ 用它（接受 / 下载那一刻目录的 `publishedAt`）；
@@ -288,6 +312,7 @@ fn sync_at(
         based_on_release_time,
         current_release_time,
         cloud_ready: cloud_text.is_some(),
+        own_attribution: false,
         pending_count,
         entries: entries
             .into_iter()
@@ -582,6 +607,12 @@ fn apply_at(
 
     /* 先读一份总账：采用需要"云端新值"，水位需要"云端当前版是谁" —— 两者都在里面 */
     let before = sync_at(root, user, path, false)?;
+    if before.own_attribution {
+        return Err(AppError::invalid_argument(messages::text(
+            "ui.ipc.param_sync.114",
+            &[],
+        )));
+    }
     let Some(current_sha) = before.current_sha256.clone() else {
         return Err(AppError::invalid_argument(messages::text(
             "ui.ipc.param_sync.108",
@@ -1070,6 +1101,24 @@ mod tests {
         assert_eq!(e.cloud_new.as_deref(), Some(changed.as_str()));
     }
 
+    #[test]
+    fn an_owned_attribution_file_is_not_compared_with_the_cloud() {
+        let w = World::new();
+        let marked =
+            preset::provenance::mark_own_attribution(&w.local_text(), Some("A1"), Some("FAST"));
+        runtime::local::write_text(&w.user, LOCAL, &marked).unwrap();
+
+        let report = w.sync();
+        assert!(report.own_attribution);
+        assert_eq!(report.pending_count, 0);
+        assert!(report.entries.is_empty());
+        assert!(!report.cloud_ready);
+        assert!(
+            apply_at(&w.root, &w.user, LOCAL, &[]).is_err(),
+            "脱离后连直接调「采用」也要拒"
+        );
+    }
+
     /* ---------- 「上次云端值」的滚动（2026-10-31） ---------- */
 
     /// 摆一条只用来测滚动的总账：这一项旧云端 `old`、新云端 `new`、记录 `origin`。
@@ -1084,6 +1133,7 @@ mod tests {
             current_release_time: None,
             current_sha256: Some("sha-b".to_owned()),
             cloud_ready: true,
+            own_attribution: false,
             version_advanced: true,
             pending_count: 1,
             entries: vec![ParamSyncEntryDto {
@@ -1493,6 +1543,10 @@ mod tests {
             after.history.first().map(|v| v.serial),
             before.history.first().map(|v| v.serial),
             "旧条目原样保留"
+        );
+        assert!(
+            !after.own_attribution,
+            "采用云端新版不该凭空给用户改归属的标记"
         );
     }
 

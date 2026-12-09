@@ -2402,7 +2402,7 @@
  * 各有一套，三处时长各不相同。作者：「定位的就是绿色的背景……大家都用一样的」。
  *
  * 现在由 `components/scroll/locate` 一件负责：滚完给目标元素演 `--accent-soft` 淡绿底，
- * 停 6 秒再淡出（WAAPI，WKWebView 上 CSS `@keyframes` 本来就不播）。
+ * 停 10 秒再淡出（WAAPI，WKWebView 上 CSS `@keyframes` 本来就不播）。
  */
 
 /*

@@ -9,6 +9,7 @@
 //! bed_glue.go（607 行生成器）默认关且无任何字节参考 —— 刻意未移植本体，
 //! 钩子点保留为 no-op（登记于 HONEST-BOUNDARIES）。
 
+use crate::gcode::postprocess::{is_motion_command, parse_g_code};
 use crate::gcode::{
     MARKER_FILAMENT_END, MARKER_PULL_BACK_AMS, command_has_s, format_python_float, format_z,
     has_e_param,
@@ -51,11 +52,11 @@ pub fn apply_skip_vibration_calibration(lines: Vec<String>, skip: bool) -> Vec<S
 /// 滴料，在这之前已经把目标温度压到 30 °C，留着它机器会卡在加热等待上 —— 所以
 /// `suppress == true`（出厂档）时整段不写；关掉这一档就按切片器原样退。
 ///
+/// A1 系列保留这一段时，在它前面补一条 `G1 Y0 F10000`：先沿前沿走，再去 X181
+/// 切料位，不从 Y180 斜穿已打印的模型。删段时不留这条空动作。
+///
 /// 起点与终点任一处认不出来就原样返回：只删掉 `M620 S255` 或 `T255` 会把收尾改坏。
-pub fn apply_ams_end_unload(lines: Vec<String>, suppress: bool) -> Vec<String> {
-    if !suppress {
-        return lines;
-    }
+pub fn apply_ams_end_unload(lines: Vec<String>, suppress: bool, machine_type: &str) -> Vec<String> {
     let Some(start) = lines.iter().position(|l| is_ams_unload_start(l)) else {
         return lines;
     };
@@ -66,10 +67,20 @@ pub fn apply_ams_end_unload(lines: Vec<String>, suppress: bool) -> Vec<String> {
     else {
         return lines;
     };
-    let mut out = Vec::with_capacity(lines.len() - (end - start + 1));
-    out.extend(lines[..start].iter().cloned());
-    out.extend(lines[end + 1..].iter().cloned());
-    out
+    if suppress {
+        let mut out = Vec::with_capacity(lines.len() - (end - start + 1));
+        out.extend(lines[..start].iter().cloned());
+        out.extend(lines[end + 1..].iter().cloned());
+        out
+    } else if is_front_edge_retract(machine_type) {
+        let mut out = Vec::with_capacity(lines.len() + 1);
+        out.extend(lines[..start].iter().cloned());
+        out.push("G1 Y0 F10000".to_string());
+        out.extend(lines[start..].iter().cloned());
+        out
+    } else {
+        lines
+    }
 }
 
 /// 收尾兜底：**先把 Z 抬起来**，最后再把笔送回笔架。
@@ -77,10 +88,11 @@ pub fn apply_ams_end_unload(lines: Vec<String>, suppress: bool) -> Vec<String> {
 /// 两件事分开落，因为锚点不同：
 ///
 /// 1. **抬 Z**：切片器收尾只发 `G1 Z{max_layer_z + 0.4}`（0.4 mm 高的校准件就是 Z0.8），
-///    紧接着就横移到左边、再横穿到 X181 切料位。Z0.8 挂着笔走这一段就是贴板面刮，
-///    所以在这句抬 Z 之后立刻补一次到 [`calibration_safe_z`]。
-/// 2. **收笔**：放到 `M18 X Y Z`（关电机）之前 —— 那时打印、退料、校准都做完了，
-///    Z 已经在校准收尾的 Z100 附近，横移去笔架只管 X，不碰 Z。
+///    紧接着就横移到左边、再横穿到 X181 切料位。低矮模型挂着笔走这一段会贴板面刮，
+///    所以**仅当这个 Z 低于 [`calibration_safe_z`]** 时，才在它后面补一次到安全高度。
+///    高模型已经在层顶上方，固定安全高度反而成了下潜，这一句就不写。
+/// 2. **收笔**：放到切片器「回安全位」那句之前 —— 那时打印、退料、校准都做完了，
+///    Z 已经在高处；A1 系列先沿 Y0 到前沿，再去笔架，原版随后回 X-13 Y180。
 ///
 /// 收笔块复用开头那一块的机型表（[`custom_begin_stage_retract_gcode`]），只去掉
 /// **归零**（`G28` / `G29`）、Z 偏置（`M290`）、抬 Z（`G380`）与相对模式切换（`G91`）。
@@ -91,22 +103,33 @@ pub fn apply_end_stage_retract(lines: Vec<String>, ir_data: &Ir, enabled: bool) 
         return lines;
     }
     let machine = retract_machine_type(ir_data);
-    let Some(block) = build_end_stage_retract_block(machine) else {
+    let Some(mut block) = build_end_stage_retract_block(machine) else {
         tracing::warn!(machine, "机型没有收笔位数据，跳过收尾收笔块");
         return lines;
     };
+    /* A1 的收笔块在 Y0 结束，原版下一句是斜着回 X-13 Y180 —— 会横穿模型。
+     * 复用那句的 X，先在 Y0 上走到同一 X，原版就只剩 Y 移动。 */
+    if is_front_edge_retract(machine)
+        && let Some((_, safe_x)) = end_stage_safe_pos(&lines)
+    {
+        let end_marker = block.len() - 1;
+        block.insert(end_marker, format!("G1 X{safe_x} F10000"));
+    }
 
     /* ② 先插收笔（靠后），再插抬 Z（靠前）—— 这样抬 Z 的行号不会被收笔顶走。 */
     let mut out = match end_stage_retract_anchor(&lines) {
         Some(idx) => insert_lines(lines, idx, block),
         None => {
-            tracing::warn!("收尾找不到关电机那一行，跳过收笔块");
+            tracing::warn!("收尾找不到插入锚点，跳过收笔块");
             lines
         }
     };
     if let Some(idx) = end_stage_lift_anchor(&out) {
-        let lift = format!("G1 Z{} F1200", format_z(calibration_safe_z(ir_data)));
-        out = insert_lines(out, idx + 1, vec![lift]);
+        let safe_z = calibration_safe_z(ir_data);
+        if pure_z_lift_z(&out[idx]).is_some_and(|current_z| current_z < safe_z) {
+            let lift = format!("G1 Z{} F1200", format_z(safe_z));
+            out = insert_lines(out, idx + 1, vec![lift]);
+        }
     }
     out
 }
@@ -124,13 +147,18 @@ fn insert_lines(lines: Vec<String>, at: usize, mut block: Vec<String>) -> Vec<St
 
 /// 收笔认机型：G-code 自报的优先（配置写 A1、切出来的是 A1 mini，
 /// 收笔位就得用 A1 mini 那套），认不出来才退回预设机型。
-fn retract_machine_type(ir_data: &Ir) -> &str {
+pub(crate) fn retract_machine_type(ir_data: &Ir) -> &str {
     let gcode = ir_data.machine.gcode_machine_type.as_str();
     if !gcode.is_empty() && gcode != "UNKNOWN" {
         gcode
     } else {
         ir_data.machine.machine_type.as_str()
     }
+}
+
+/// A1 系列收笔位在右端，走前沿 Y0；P1/X1/P2S 那张表是另一套动作，不套这个口径。
+fn is_front_edge_retract(machine_type: &str) -> bool {
+    matches!(machine_type, "A1" | "A1_MINI")
 }
 
 /// 块体：与开头同一张表，剔掉归零、Z 偏置、抬 Z 与相对模式。
@@ -153,18 +181,44 @@ fn build_end_stage_retract_block(machine_type: &str) -> Option<Vec<String>> {
         ";===== end stage retract ===================".to_string(),
         "G90".to_string(),
     ];
+    if is_front_edge_retract(machine_type) {
+        /* 收笔位在右端：先沿前沿 Y0 过去，别在 Y180 上横穿整块床面。 */
+        block.push("G1 Y0 F10000".to_string());
+    }
     block.extend(body);
     block.push("M400 ; wait for toolhead retract motion to finish".to_string());
     block.push(";===== end stage retract end ===============".to_string());
     Some(block)
 }
 
-/// 收笔的锚点：**最后一条** `M18`（关电机）之前 —— 那时打印、退料、校准都做完了。
+/// 收尾「回安全位」那一句（`G1 X… Y180 …`）的行号与 X，X 从原版复用，不写死。
+fn end_stage_safe_pos(lines: &[String]) -> Option<(usize, f64)> {
+    let (idx, line) = lines.iter().enumerate().rfind(|(_, line)| {
+        let (code, params) = parse_g_code(line);
+        is_motion_command(&code)
+            && params.contains_key("X")
+            && params.get("Y").is_some_and(|y| (*y - 180.0).abs() < 1.0)
+    })?;
+    let (_, params) = parse_g_code(line);
+    Some((idx, *params.get("X")?))
+}
+
+/// 收笔的锚点：切片器「回安全位」那一句（`G1 X… Y180 …`）前面的 `G90` 之前。
 ///
-/// 必须取最后一条：A1 的起始段里也有一条 `M18`（让用户能手动挪工具头），
-/// 取第一条会把收笔插到开打之前。
+/// 这样收笔先走完 Y0 → 笔架 → X20 → 沿 Y0 到安全位 X，原版再执行
+/// `G90 / G1 X-13 Y180`（只剩 Y 移动，不斜穿模型）。若插在 `M18` 之前（原口径），
+/// 这一段会先在 Y180 上横穿整块床面。
+/// 认不出安全位时退回**最后一条** `M18`：A1 起始段里也有一条 `M18`，取第一条
+/// 会把收笔插到开打之前。
 fn end_stage_retract_anchor(lines: &[String]) -> Option<usize> {
-    lines.iter().rposition(|l| is_motor_off_line(l))
+    let fallback = || lines.iter().rposition(|l| is_motor_off_line(l));
+    let Some((safe_pos, _)) = end_stage_safe_pos(lines) else {
+        return fallback();
+    };
+    lines[..safe_pos]
+        .iter()
+        .rposition(|line| code_before_comment(line.trim()).eq_ignore_ascii_case("G90"))
+        .or_else(fallback)
 }
 
 /// 关电机那一行（`M18 X Y Z`）。`M17 S` 是**给电机上电**，别认错。
@@ -180,7 +234,7 @@ fn is_motor_off_line(line: &str) -> bool {
 /// 从 `MACHINE_END_GCODE_START`（没有就 `; filament end gcode`）往后找：收尾段一开头
 /// 就是 `G1 Z{max_layer_z + 0.4}`，紧接着就是横移，插在它后面才能保证任何横移都在
 /// 高位上走。只认带 `Z`、不带 `X`/`Y` 的行 —— 带 XY 的那是斜着走。
-fn end_stage_lift_anchor(lines: &[String]) -> Option<usize> {
+pub(crate) fn end_stage_lift_anchor(lines: &[String]) -> Option<usize> {
     let start = lines
         .iter()
         .position(|l| l.contains("MACHINE_END_GCODE_START"))
@@ -211,6 +265,17 @@ fn is_pure_z_lift(line: &str) -> bool {
         }
     }
     has_z
+}
+
+/// 收尾锚点那一句的 Z 值；与 [`end_stage_lift_anchor`] 同一口径。
+pub(crate) fn pure_z_lift_z(line: &str) -> Option<f64> {
+    if !is_pure_z_lift(line) {
+        return None;
+    }
+    crate::gcode::postprocess::parse_g_code(line)
+        .1
+        .get("Z")
+        .copied()
 }
 
 /// 退料段的起点：注释头优先，模板里没有注释头时退回第一条 `M620 S255`。
@@ -258,23 +323,12 @@ const BEGIN_STAGE_RETRACT_P1X1: &[&str] = &[
 /// A1 mini 收笔 G-code：只动 X。`X191` 是右端收笔位（超出 180 行程，
 /// 靠固件对收笔位的豁免），`X20` 退回喷嘴待命位。
 ///
-/// X、Y 都要归零 —— 只归 X 时 Y 位置未知，走到收笔位会撞。
-const BEGIN_STAGE_RETRACT_A1_MINI: &[&str] = &[
-    "G28 X",
-    "G28 Y",
-    "G1 X191 F10000",
-    "G1 X20 F10000",
-    "G1 F5000",
-];
+/// X、Y 一起归零 —— 只归 X 时 Y 位置未知，走到收笔位会撞。
+const BEGIN_STAGE_RETRACT_A1_MINI: &[&str] =
+    &["G28 X Y", "G1 X191 F10000", "G1 X20 F10000", "G1 F5000"];
 
 /// A1 收笔 G-code：同 A1 mini，收笔位在 `X276`（行程 256，`273` 实测差一点碰不到）。
-const BEGIN_STAGE_RETRACT_A1: &[&str] = &[
-    "G28 X",
-    "G28 Y",
-    "G1 X276 F10000",
-    "G1 X20 F10000",
-    "G1 F5000",
-];
+const BEGIN_STAGE_RETRACT_A1: &[&str] = &["G28 X Y", "G1 X276 F10000", "G1 X20 F10000", "G1 F5000"];
 
 fn custom_begin_stage_retract_gcode(machine_type: &str) -> Option<&'static [&'static str]> {
     match machine_type {
@@ -533,6 +587,29 @@ mod tests {
         }
     }
 
+    /// 高模型已经在层顶上方：固定校准安全高度会变成下潜，这一句不许补。
+    #[test]
+    fn end_stage_retract_does_not_lower_a_tall_model() {
+        let ir = ir_of("A1_MINI", "A1_MINI");
+        let mut content = end_fixture();
+        let anchor = content
+            .iter()
+            .position(|l| l.contains("G1 Z0.8 F900"))
+            .expect("低层锚点要在");
+        content[anchor] = "G1 Z141.4 F900 ; lower z a little".to_string();
+        let out = apply_end_stage_retract(content, &ir, true);
+
+        assert!(
+            !out.iter()
+                .any(|l| l.starts_with("G1 Z") && l.ends_with("F1200")),
+            "高模型不该再补固定安全高度的 Z: {out:?}"
+        );
+        assert!(
+            out.iter().any(|l| l.contains("G1 Z141.4 F900")),
+            "切片器自己的抬 Z 必须留着: {out:?}"
+        );
+    }
+
     /// 关掉就一个字节都不动。
     #[test]
     fn end_stage_retract_off_leaves_the_tail_alone() {
@@ -597,6 +674,53 @@ mod tests {
             .rposition(|l| l.trim().starts_with("M18"))
             .expect("没有 M18");
         assert!(block < last_motor, "收笔要在最后一条 M18 之前: {out:?}");
+    }
+
+    /// A1 系列：收笔先沿 Y0 走到前沿，且整块在原版回 X-13 Y180 之前。
+    #[test]
+    fn end_stage_retract_docks_before_returning_to_safe_pos() {
+        let ir = ir_of("A1_MINI", "A1_MINI");
+        let content = lines(&[
+            "; MACHINE_END_GCODE_START",
+            "G1 Z0.8 F900",
+            "G1 X0 Y89.531 F18000",
+            "M621 S255",
+            "M104 S0",
+            "G1 Z180 F600",
+            "M400 P100",
+            "G90",
+            "G1 X-13 Y180 F3600",
+            "G91",
+            "G1 Z-1 F600",
+            "G90",
+            "M18 X Y Z",
+        ]);
+        let out = apply_end_stage_retract(content, &ir, true);
+
+        let block = out
+            .iter()
+            .position(|l| l.contains("end stage retract =="))
+            .expect("没插块");
+        let y0 = out
+            .iter()
+            .position(|l| l == "G1 Y0 F10000")
+            .expect("A1 mini 必须先走前沿");
+        let dock = out
+            .iter()
+            .position(|l| l == "G1 X191 F10000")
+            .expect("没去笔架");
+        let front_x = out
+            .iter()
+            .position(|l| l == "G1 X-13 F10000")
+            .unwrap_or_else(|| panic!("要在 Y0 上先走到原版安全位的 X: {out:?}"));
+        let safe_pos = out
+            .iter()
+            .position(|l| l == "G1 X-13 Y180 F3600")
+            .expect("原版回安全位那句丢了");
+        assert!(y0 < dock, "先 Y0 再去笔架: {out:?}");
+        assert!(dock < front_x, "回到前沿后再复用原版 X: {out:?}");
+        assert!(front_x < safe_pos, "原版那句只剩 Y 移动: {out:?}");
+        assert!(block < safe_pos, "收笔要在原版回安全位之前: {out:?}");
     }
 
     /// 收笔位认 **G-code 机型**：配置写 A1、切出来的是 A1 mini，就必须用 X191。
@@ -672,7 +796,7 @@ mod tests {
             "M104 S0",
         ]);
         assert_eq!(
-            apply_ams_end_unload(content, true),
+            apply_ams_end_unload(content, true, "P1S"),
             lines(&["M140 S0", "M104 S0"])
         );
     }
@@ -686,7 +810,35 @@ mod tests {
             "T255",
             "M621 S255",
         ]);
-        assert_eq!(apply_ams_end_unload(content.clone(), false), content);
+        assert_eq!(apply_ams_end_unload(content.clone(), false, "P1S"), content);
+    }
+
+    /// A1 保留退料段时先走前沿，再去 X181 切料位；删段时不留这条空动作。
+    #[test]
+    fn ams_end_unload_walks_the_front_edge_on_a1() {
+        let content = lines(&[
+            "M140 S0",
+            "; pull back filament to AMS",
+            "M620 S255",
+            "G1 X181 F12000",
+            "M621 S255",
+            "M104 S0",
+        ]);
+        let kept = apply_ams_end_unload(content.clone(), false, "A1_MINI");
+        let y0 = kept
+            .iter()
+            .position(|l| l == "G1 Y0 F10000")
+            .expect("A1 mini 去切料位前要先到前沿");
+        let unload = kept
+            .iter()
+            .position(|l| l.contains("pull back filament to AMS"))
+            .unwrap();
+        assert!(y0 < unload, "Y0 要在退料段之前: {kept:?}");
+        assert_eq!(
+            apply_ams_end_unload(content, true, "A1_MINI"),
+            lines(&["M140 S0", "M104 S0"]),
+            "删段时不该留下孤零零的 Y0"
+        );
     }
 
     /// 认不出终点就不删：宁可留着，也不能只删半段把收尾改坏。
@@ -698,7 +850,7 @@ mod tests {
             "T255",
             "M104 S0",
         ]);
-        assert_eq!(apply_ams_end_unload(content.clone(), true), content);
+        assert_eq!(apply_ams_end_unload(content.clone(), true, "P1S"), content);
     }
 
     /// 文件头那一格 `; machine_end_gcode = …` 里也写着同一句标记，不能当起点。
@@ -708,7 +860,7 @@ mod tests {
             "; machine_end_gcode = ;pull back filament to AMS\\nM620 S255\\nM621 S255",
             "M104 S0",
         ]);
-        assert_eq!(apply_ams_end_unload(content.clone(), true), content);
+        assert_eq!(apply_ams_end_unload(content.clone(), true, "P1S"), content);
     }
 
     /// 块紧跟原版抬 Z 段（`G380 … G90`）之后，不等到预热与放音。
@@ -765,11 +917,10 @@ mod tests {
             );
             assert!(!block.iter().any(|l| l.starts_with("G1 Z")), "{machine}");
             assert!(!block.iter().any(|l| l.starts_with("G28 Z")), "{machine}");
-            assert!(block.iter().any(|l| l == "G28 X"), "{machine}: {block:?}");
-            assert!(block.iter().any(|l| l == "G28 Y"), "{machine}: {block:?}");
+            assert!(block.iter().any(|l| l == "G28 X Y"), "{machine}: {block:?}");
             // 抬升在归零之前
             let lift = block.iter().position(|l| l.starts_with("G380")).unwrap();
-            let home = block.iter().position(|l| l == "G28 X").unwrap();
+            let home = block.iter().position(|l| l == "G28 X Y").unwrap();
             assert!(lift < home, "{machine}");
         }
     }
@@ -790,7 +941,7 @@ mod tests {
         let content = lines(&["; HEADER", "G1 X1"]);
         let out = apply_begin_stage_retract(content, &ir_of("A1_MINI", "A1_MINI"), true, 30);
         assert!(out.iter().any(|l| l == "G1 X191 F10000"), "{out:?}");
-        assert!(out.iter().any(|l| l == "G28 X"));
+        assert!(out.iter().any(|l| l == "G28 X Y"));
     }
 
     #[test]
