@@ -863,6 +863,7 @@ export const zhCN = {
   /* {keys} = 那一串组合键，按平台给（mac ⌘F / Windows Ctrl+F，见 `comboOf`） */
   'params.search.title': '搜索参数（{keys}）',
   'params.search.clear': '清空搜索',
+  'params.search.clearAll': '清空全部',
   'params.search.recent': '最近搜索',
   'params.search.forget': '忘掉「{term}」',
   'params.search.forgetTitle': '忘掉这一条',

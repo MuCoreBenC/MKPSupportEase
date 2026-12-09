@@ -189,7 +189,7 @@ export default function CategoryPills({ tabs, current, dirty, onSelect }: Props)
               onClick={() => onSelect(t.id)}
             >
               <Icon name={iconOf(t.id, t.label)} size={20} className={s.icon} />
-              {/* 条数在最窄的一档会被 CSS 收掉 —— 名字（右边那截）优先级更高，留着 */}
+              {/* 条数在位置不够时会被 CSS 收掉 —— 名字（右边那截）优先级更高，留着 */}
               <span className={s.num}>{t.count}</span>
               {dirty.has(t.id) && (
                 <i className={s.dot} aria-label={tr('params.catDirty')} />

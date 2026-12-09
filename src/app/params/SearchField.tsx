@@ -69,6 +69,8 @@ interface Props {
   onPick?: (term: string) => void
   /** 把某一条从历史里删掉 */
   onForget?: (term: string) => void
+  /** 清空整份历史（下拉标题行那颗「清空全部」） */
+  onClearAll?: () => void
 }
 
 /** placeholder 随宽度换文案：compact 档的框只有 132px，写全必然切在半个字上 */
@@ -86,6 +88,7 @@ export default function SearchField({
   onCommit,
   onPick,
   onForget,
+  onClearAll,
 }: Props) {
   const tr = useT()
   /* 类型里带上 `| null` 才拿到可写的那个 ref 形态（`useRef<T>(null)` 给的是只读的） */
@@ -172,6 +175,12 @@ export default function SearchField({
           type="button"
           className={s.clear}
           aria-label={tr('params.search.clear')}
+          /*
+           * 清空只擦字，不收起搜索框。mousedown 默认会把焦点从输入框挪到按钮上，
+           * 那一 blur 正好触发页面的「离开就折回去」（compact 档收成放大镜）——
+           * 拦掉焦点转移，框就还在，字没了。
+           */
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => {
             onChange('')
             ownRef.current?.focus()
@@ -184,13 +193,34 @@ export default function SearchField({
 
       {/*
         最近搜索。挂在 FieldLayer 的浮层里（`FieldPopover`），所以窄窗那个
-        `max-width: 160px` 的槽裁不到它，位置也不用自己算。
+        `max-width: 160px` 的槽裁不到它，位置也不用自己算。右沿对齐搜索框。
       */}
       {histOpen && hasHistory && (
-        <FieldPopover anchor={fieldRef.current} onClose={() => setHistOpen(false)}>
+        <FieldPopover
+          anchor={fieldRef.current}
+          align="end"
+          onClose={() => setHistOpen(false)}
+        >
           <ul className={s.hist}>
-            <li className={s.histHead} aria-hidden>
-              {tr('params.search.recent')}
+            <li className={s.histHead}>
+              <span>{tr('params.search.recent')}</span>
+              {onClearAll !== undefined && (
+                <button
+                  type="button"
+                  className={s.histClearAll}
+                  /*
+                   * 与「挑一条」同一条理由：按下不能把焦点从输入框挪走，
+                   * 否则 blur 先把正在打的半截词记回历史，清了又添一条。
+                   */
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    onClearAll()
+                    setHistOpen(false)
+                  }}
+                >
+                  {tr('params.search.clearAll')}
+                </button>
+              )}
             </li>
             {history.map((term) => (
               <li key={term} className={s.histRow}>

@@ -847,6 +847,7 @@ export const zhTW: Record<StringKey, string> = {
   /* {keys} = 那一串組合鍵，按平台給（mac ⌘F / Windows Ctrl+F，見 `comboOf`） */
   'params.search.title': '搜尋參數（{keys}）',
   'params.search.clear': '清空搜尋',
+  'params.search.clearAll': '清空全部',
   'params.search.recent': '最近搜尋',
   'params.search.forget': '忘掉「{term}」',
   'params.search.forgetTitle': '忘掉這一條',

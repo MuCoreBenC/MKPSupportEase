@@ -823,6 +823,7 @@ export const ja: Record<StringKey, string> = {
   'params.search.aria': 'パラメーターを検索',
   'params.search.title': 'パラメーターを検索（{keys}）',
   'params.search.clear': '検索をクリア',
+  'params.search.clearAll': 'すべてクリア',
   'params.search.recent': '最近の検索',
   'params.search.forget': '「{term}」を忘れる',
   'params.search.forgetTitle': 'この履歴を削除',

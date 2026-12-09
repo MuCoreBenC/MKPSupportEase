@@ -821,6 +821,7 @@ export const en: Record<StringKey, string> = {
   'params.search.aria': 'Search parameters',
   'params.search.title': 'Search parameters ({keys})',
   'params.search.clear': 'Clear search',
+  'params.search.clearAll': 'Clear all',
   'params.search.recent': 'Recent searches',
   'params.search.forget': 'Forget “{term}”',
   'params.search.forgetTitle': 'Forget this one',

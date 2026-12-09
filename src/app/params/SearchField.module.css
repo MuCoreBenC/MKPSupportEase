@@ -118,9 +118,32 @@
 }
 
 .histHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   padding: 4px 8px 6px;
   font-size: calc(var(--fs-label) - 1px);
   color: var(--text-3);
+}
+
+.histClearAll {
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.histClearAll:hover,
+.histClearAll:focus-visible {
+  color: var(--text-1);
+}
+
+.histClearAll:focus-visible {
+  outline: none;
 }
 
 .histRow {

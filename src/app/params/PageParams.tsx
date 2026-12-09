@@ -315,6 +315,15 @@ export default function PageParams({
 
   const [categoryId, setCategoryId] = useState('')
   const [query, setQuery] = useState('')
+  /*
+   * 筛选用的词比输入框慢一拍（100ms）：打字本身不该被整张参数表的扫描拖住。
+   * 回车 / 离开框 / 从历史挑一条时立刻对齐（见 onSearchCommit / onPick）。
+   */
+  const [searchTerm, setSearchTerm] = useState('')
+  useEffect(() => {
+    const id = window.setTimeout(() => setSearchTerm(query), 100)
+    return () => window.clearTimeout(id)
+  }, [query])
   const [historyOpen, setHistoryOpen] = useState(false)
   const [historyMode, setHistoryMode] = useState<DrawerMode>('float')
   /* 默认「逐项」（一项一行）；另一档「整批」是一次保存一行、一次退整段 */
@@ -423,6 +432,8 @@ export default function PageParams({
     [setSearchHistory],
   )
 
+  const clearAllSearch = useCallback(() => setSearchHistory([]), [setSearchHistory])
+
   /* 当 tabs 到了但 categoryId 还没选（或选的那一项不在 tabs 里），落到第一个 */
   useEffect(() => {
     if (u.tabs.length > 0 && !u.tabs.some((t) => t.id === categoryId)) {
@@ -430,7 +441,7 @@ export default function PageParams({
     }
   }, [categoryId, u.tabs])
 
-  const searching = query.trim() !== ''
+  const searching = searchTerm.trim() !== ''
   const canPin = density === 'wide'
   const pinned = historyOpen && historyMode === 'pinned' && canPin
   /*
@@ -481,17 +492,33 @@ export default function PageParams({
    * （同卡的条件参数「擦料塔速度与质量」+ 它自己），擦料方式那张卡不再跟出来。
    * 上面那几个例子不受影响 —— 它们的条件关系本来就在同一张卡里。
    */
+  const searchTabs = u.tabs
+  const defsOfSection = u.defsOfSection
+  /** 记一份「零命中」的前缀：在它后面再加字只会更不可能命中，直接跳过整轮扫描 */
+  const noMatchRef = useRef<{ source: [unknown, unknown]; term: string } | null>(null)
+
   const shown = useMemo<ShownCard[]>(() => {
-    if (!searching) {
+    const q = searchTerm.trim().toLowerCase()
+    const source: [unknown, unknown] = [searchTabs, defsOfSection]
+    const noMatch = noMatchRef.current
+    if (
+      noMatch !== null &&
+      noMatch.source[0] === source[0] &&
+      noMatch.source[1] === source[1] &&
+      q.startsWith(noMatch.term)
+    ) {
+      return []
+    }
+
+    if (q === '') {
+      noMatchRef.current = null
       if (currentTab === undefined) return []
       return currentTab.sections.map((sec) => ({
         id: `${currentTab.id}-${sec.id}`,
         title: sec.label,
-        fields: u.defsOfSection(sec.id),
+        fields: defsOfSection(sec.id),
       }))
     }
-
-    const q = query.trim().toLowerCase()
     /*
      * 匹配面（补了两个，作者：「可是我搜索圆盘搜不出」）：
      *   参数名 / 字段名 / TOML 键名  ← 原来就有的三样
@@ -507,9 +534,9 @@ export default function PageParams({
       (d.field.choices ?? []).some((c) => c.label.toLowerCase().includes(q))
 
     const cards: ShownCard[] = []
-    for (const tab of u.tabs) {
+    for (const tab of searchTabs) {
       for (const sec of tab.sections) {
-        const defs = u.defsOfSection(sec.id)
+        const defs = defsOfSection(sec.id)
         const hit = new Set(defs.filter(isMatch).map((d) => d.key))
         /*
          * 分组名命中 = 这一整张卡都算命中（他搜的是这张卡的名字）。
@@ -531,8 +558,9 @@ export default function PageParams({
         })
       }
     }
+    noMatchRef.current = cards.length === 0 ? { source, term: q } : null
     return cards
-  }, [currentTab, query, searching, u])
+  }, [currentTab, defsOfSection, searchTabs, searchTerm])
 
   const dualColumn = bodyWidth >= DUAL_MIN_WIDTH && shown.length > 1
 
@@ -551,7 +579,11 @@ export default function PageParams({
    * 这一档它常驻就是整整一行（上面还带着头部内衬），收起之后只剩一颗放大镜图标
    * （28px），点开才在分类条那一行铺开输入框。
    */
-  const searchCollapsed = density === 'compact' && !searchOpen
+  /*
+   * 有词在筛的时候**不折回图标** —— 折的只是「最近搜索」那个下拉，不是搜索框本身。
+   * 框里空了、又离开了，才收成放大镜。
+   */
+  const searchCollapsed = density === 'compact' && !searchOpen && query.trim() === ''
 
   /*
    * mini 档点开那颗放大镜之后，焦点直接进输入框 —— 展开与聚焦是同一个动作的两半，
@@ -911,8 +943,8 @@ export default function PageParams({
         subtitle={subtitle}
         fields={fields}
         mode={searching ? 'search' : 'normal'}
-        /* 高亮只看词：不搜索时是空串，`Highlight` 原样返回 */
-        query={query}
+        /* 高亮跟着筛选用的那份词：不搜索时是空串，`Highlight` 原样返回 */
+        query={searchTerm}
         valueOf={u.valueOf}
         savedValueOf={u.savedValueOf}
         prevSavedOf={u.prevSavedOf}
@@ -1149,15 +1181,13 @@ export default function PageParams({
   )
 
   /*
-   * ★ **离开就折回去**（作者：「我希望它自己折回去，就是我离开了之后，它又继续
-   *   自己变小，不要一直留在这个地方」）—— mini 档那颗放大镜展开出来的输入框一失焦
-   *   （或按回车）就收回成图标：它是**临时借来的位置**，不该常驻。
-   *   `onCommit` 正是「离开框 / 回车」那一下（见 SearchField 的文件头）。
-   *   搜过的字照旧留着（`query` 不变）—— 收回的是位置，不是筛选。
+   * 离开框 / 回车：把筛选词立刻对齐（不等那 100ms 的防抖），记一笔历史。
+   * 只有框里空了才收成放大镜 —— 有词在筛时框保持展开，收起的只是「最近搜索」下拉。
    */
   const onSearchCommit = (term: string) => {
     rememberSearch(term)
-    if (density === 'compact') setSearchOpen(false)
+    setSearchTerm(term)
+    if (density === 'compact' && term.trim() === '') setSearchOpen(false)
   }
 
   /*
@@ -1174,9 +1204,11 @@ export default function PageParams({
       onCommit={onSearchCommit}
       onPick={(term) => {
         setQuery(term)
+        setSearchTerm(term)
         rememberSearch(term)
       }}
       onForget={forgetSearch}
+      onClearAll={clearAllSearch}
     />
   )
 
