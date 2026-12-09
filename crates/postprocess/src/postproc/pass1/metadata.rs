@@ -23,10 +23,19 @@ mod tests {
 
     #[test]
     fn filament_type_formats() {
-        assert_eq!(filament_types_from_line("; filament_type = PLA"), vec!["PLA"]);
+        assert_eq!(
+            filament_types_from_line("; filament_type = PLA"),
+            vec!["PLA"]
+        );
         assert_eq!(filament_types_from_line("; filament_type=PLA"), vec!["PLA"]);
-        assert_eq!(filament_types_from_line("; filament_type = \"PLA\""), vec!["PLA"]);
-        assert_eq!(filament_types_from_line("; filament_type = pla"), vec!["PLA"]);
+        assert_eq!(
+            filament_types_from_line("; filament_type = \"PLA\""),
+            vec!["PLA"]
+        );
+        assert_eq!(
+            filament_types_from_line("; filament_type = pla"),
+            vec!["PLA"]
+        );
         assert!(filament_types_from_line("; other = PLA").is_empty());
         assert!(filament_types_from_line("; filament_type =").is_empty());
     }

@@ -1066,7 +1066,7 @@ pub fn run(
             .join("、");
         let danger = opening_material.notice.is_danger();
         /* 多槽项目里没有唯一"主体槽"：槽 2 / 5 / 7 都可能各有模型在用。
-           问句只报事实（用了哪几槽）+ 要核对的事，不替用户指认哪一槽是主体。 */
+        问句只报事实（用了哪几槽）+ 要核对的事，不替用户指认哪一槽是主体。 */
         let question = Reason::new(keys::MATERIAL_QUESTION_MIXED)
             .with("count", opening_material.slots.len().to_string())
             .with("slots", slots_text)
@@ -3480,10 +3480,7 @@ mod tests {
     /// 耗材情形那一问的种类与答复 id 是前后端约定，不许跟别的问句串台。
     #[test]
     fn material_notice_wire_names_are_stable() {
-        assert_eq!(
-            crate::hook_ipc::QKIND_MATERIAL_NOTICE,
-            "material-notice"
-        );
+        assert_eq!(crate::hook_ipc::QKIND_MATERIAL_NOTICE, "material-notice");
         assert_eq!(crate::hook_ipc::CHOICE_STOP, "stop");
         assert_eq!(crate::hook_ipc::CHOICE_FORCE_PRINT, "force-print");
     }

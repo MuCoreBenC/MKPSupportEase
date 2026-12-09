@@ -225,8 +225,10 @@ pub fn first_pass(
     cancel_check_interval: std::time::Duration,
 ) -> Result<Pass1Output, PostprocError> {
     /* 材料事实一次解析、整盘生效：内核所有材料分支只读 `effective_material`。
-       缺事实时保留调用方给的 IR 值（老输入 / 直接构造 IR 的测试）。 */
-    let material = crate::postproc::material_facts::read_material_facts_lines(content.iter().map(String::as_str));
+    缺事实时保留调用方给的 IR 值（老输入 / 直接构造 IR 的测试）。 */
+    let material = crate::postproc::material_facts::read_material_facts_lines(
+        content.iter().map(String::as_str),
+    );
     if !material.effective_material.is_empty() {
         ir_data.filament.filament_type = material.effective_material;
     }

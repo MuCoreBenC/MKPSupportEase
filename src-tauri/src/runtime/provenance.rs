@@ -479,7 +479,10 @@ offset_z = 4 # 笔尖偏移
         for (why, next) in [
             ("编辑保存", rewrite_keeping_provenance(&marked, Some(&prov))),
             ("追加履历", record_version(&marked, origin())),
-            ("复制", duplicate_from_local(&marked, "presets-local/A1.toml")),
+            (
+                "复制",
+                duplicate_from_local(&marked, "presets-local/A1.toml"),
+            ),
         ] {
             let p = parse(&next).unwrap_or_else(|| panic!("{why} 后记录读不回来"));
             assert!(p.own_attribution, "{why} 不能丢脱离标记");

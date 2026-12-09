@@ -70,7 +70,10 @@ pub fn parse_filament_types(line: &str) -> Vec<String> {
 
 /// 读头部注释里 `; filament: 1,2,6,8` 这类槽号列表。
 fn parse_filament_slots(line: &str) -> Vec<usize> {
-    let Some(rest) = line.strip_prefix("; filament:").or_else(|| line.strip_prefix(";filament:")) else {
+    let Some(rest) = line
+        .strip_prefix("; filament:")
+        .or_else(|| line.strip_prefix(";filament:"))
+    else {
         return Vec::new();
     };
     parse_numbers(rest)
@@ -79,7 +82,7 @@ fn parse_filament_slots(line: &str) -> Vec<usize> {
 /// 读一行里的 `support_interface_filament = N`。
 fn parse_interface_slot(line: &str) -> Option<usize> {
     let rest = line_value_after(line, "support_interface_filament")?;
-    parse_numbers(&rest).into_iter().next().filter(|n| *n > 0)
+    parse_numbers(rest).into_iter().next().filter(|n| *n > 0)
 }
 
 /// 正文 `T0` / `T3` 这类换料指令；只认行首，模板里的 `T[next_extruder]` 不算。
@@ -87,7 +90,9 @@ fn parse_tool_slots<'a>(lines: impl IntoIterator<Item = &'a str>) -> Vec<usize> 
     let mut out = Vec::new();
     for line in lines {
         let s = line.trim();
-        let Some(rest) = s.strip_prefix('T') else { continue };
+        let Some(rest) = s.strip_prefix('T') else {
+            continue;
+        };
         let digits = rest.bytes().take_while(|b| b.is_ascii_digit()).count();
         if digits == 0 {
             continue;
@@ -127,10 +132,10 @@ pub fn read_material_facts_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -
         if types.is_empty() {
             types = parse_filament_types(s);
         }
-        if profiles.is_empty() {
-            if let Some(rest) = line_value_after(s, "filament_settings_id") {
-                profiles = split_header_list(&rest);
-            }
+        if profiles.is_empty()
+            && let Some(rest) = line_value_after(s, "filament_settings_id")
+        {
+            profiles = split_header_list(rest);
         }
         if header_slots.is_empty() {
             header_slots = parse_filament_slots(s);
@@ -163,7 +168,9 @@ pub fn read_material_facts_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -
         .iter()
         .map(|s| s.slot)
         .find(|slot| Some(*slot) != interface_slot);
-    let effective_slot = body_slot.or(interface_slot).or_else(|| slots.first().map(|s| s.slot));
+    let effective_slot = body_slot
+        .or(interface_slot)
+        .or_else(|| slots.first().map(|s| s.slot));
     let effective_material = effective_slot
         .and_then(|slot| slots.iter().find(|s| s.slot == slot))
         .map(|s| s.material_type.clone())
@@ -234,11 +241,14 @@ T7
     fn mixed_slots_keep_every_material() {
         let f = read_material_facts(MIXED);
         assert_eq!(f.slots.len(), 4);
-        assert_eq!(f.slots[0], MaterialSlotFact {
-            slot: 1,
-            material_type: "PLA".into(),
-            profile_name: "Bambu PLA Matte".into(),
-        });
+        assert_eq!(
+            f.slots[0],
+            MaterialSlotFact {
+                slot: 1,
+                material_type: "PLA".into(),
+                profile_name: "Bambu PLA Matte".into(),
+            }
+        );
         assert_eq!(f.slots[3].material_type, "PETG");
         assert_eq!(f.body_slot, Some(1));
         assert_eq!(f.interface_slot, Some(8));
