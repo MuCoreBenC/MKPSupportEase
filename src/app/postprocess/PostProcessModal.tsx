@@ -717,7 +717,7 @@ function SquareMark() {
  *   下面仍是那两栏事实 —— 作者 2026-11-08：「出错的就显示在 HERO 里面……
  *   下面的那些内容不用变，变的是上面的 hero 那一个卡片」
  */
-type PageTab = 'note' | 'fail' | 'facts' | 'warn'
+type PageTab = 'note' | 'materialNote' | 'fail' | 'facts' | 'warn'
 
 /**
  * 每一页在**左下角那颗钮**上怎么写（钮上写的是**点它会去哪一页**）。
@@ -740,6 +740,11 @@ const TAB_META: Record<
     toAria: 'postproc.relocate.toNote',
     toTip: 'postproc.relocate.toNoteTitle',
   },
+  materialNote: {
+    label: 'postproc.material.tab1',
+    toAria: 'postproc.material.tab1Aria',
+    toTip: 'postproc.material.tab1Aria',
+  },
   /* 失败那屏的默认页 = 那两栏事实（红卡不参与翻页）⇒ 词与 `facts` 同一套 */
   fail: {
     label: 'postproc.relocate.facts',
@@ -751,6 +756,16 @@ const TAB_META: Record<
     label: 'postproc.warn.tab',
     toAria: 'postproc.warn.toTab',
     toTip: 'postproc.warn.toTabTitle',
+  },
+}
+
+/** 两张说明同时在场时，原失败说明叫「说明 2」，与耗材说明成对 */
+const TAB_META_TWO_NOTES: Record<PageTab, (typeof TAB_META)[PageTab]> = {
+  ...TAB_META,
+  note: {
+    label: 'postproc.material.tab2',
+    toAria: 'postproc.material.tab2Aria',
+    toTip: 'postproc.material.tab2Aria',
   },
 }
 
@@ -1540,7 +1555,7 @@ export default function PostProcessModal({
    *   `fail`  = 「处理失败」那张红卡 + 两栏事实（碰撞失败那一屏的默认页）
    *   `warn`  = **警告卡** + 两栏事实（在有内核警告或开了热床预涂胶的结果屏有）
    *
-   * 几页**叠在同一格里**（`.relocateSlot`），页高 = 较高那一页 ⇒ 翻页不跳、框不变大。
+   * 页表按顺序轮转，**只挂当前页**（`.relocateSlot`），页数可增，不叠页、不叠字。
    * 左下角那颗小钮切（共用件 `PageToggle`，挂在页脚那块 `footLead` 上）。
    *
    * ★ 2026-11-04 作者：「我点击这个信息，又切换回原本的那一个，然后点击了说明就切换成
@@ -1565,7 +1580,7 @@ export default function PostProcessModal({
   useEffect(() => {
     /* 换一问（或这一问结束）就翻回"说明"那页（问句正文住那儿），
        点位测试那两屏同时回到"信息"页 —— 别把上一轮的翻页状态带过来 */
-    setPageTab('note')
+    setPageTab(questionKind === 'material-notice' ? 'materialNote' : 'note')
     setDebugFactsOpen(true)
   }, [questionKind])
   /*
@@ -1586,6 +1601,19 @@ export default function PostProcessModal({
   useEffect(() => {
     setPageTab(noticeKey === '' ? 'facts' : 'warn')
   }, [noticeKey])
+
+  /* 耗材那一问已答完、却因别的原因失败 ⇒ 默认回到失败说明（说明 2） */
+  const tabFinished = run?.finished ?? null
+  const tabMaterialNotice = run?.facts?.materialFacts?.notice ?? 'None'
+  useEffect(() => {
+    const boundary =
+      tabFinished !== null &&
+      !tabFinished.ok &&
+      !tabFinished.cancelled &&
+      tabFinished.boundary != null &&
+      (tabFinished.boundary.pieces?.length ?? 0) > 0
+    if (tabMaterialNotice !== 'None' && boundary) setPageTab('note')
+  }, [tabFinished, tabMaterialNotice])
 
   if (run === null || view.dismissed) return null
 
@@ -1729,21 +1757,22 @@ export default function PostProcessModal({
    *   红卡仍钉在上面那张 hero，默认落到说明页 = 板子 + 箭头；信息退到第二页由钮翻。
    *   碰撞失败那一屏的顺序不动（作者 2026-11-04 定过：默认就是信息）。
    */
+  /* 耗材说明插在原有说明**前面**：说明 1 = 耗材，说明 2 = 这一趟原本的失败说明 */
+  const materialPages: PageTab[] = hasMaterialNotice ? ['materialNote'] : []
+  const warnPages: PageTab[] = hasNotice ? ['warn'] : []
   const pages: PageTab[] = isBoundaryFail
-    ? hasNotice ? ['note', 'fail', 'warn'] : ['note', 'fail']
+    ? [...materialPages, 'note', 'fail', ...warnPages]
     : isCollisionFail
-      ? hasNotice ? ['fail', 'note', 'warn'] : ['fail', 'note']
+      ? [...materialPages, 'fail', 'note', ...warnPages]
       : isDebugResult
-      ? hasNotice ? ['note', 'facts', 'warn'] : ['note', 'facts']
-      : showsRelocateMaps
-      ? hasNotice ? ['facts', 'note', 'warn'] : ['facts', 'note']
-      : hasMaterialNotice
-        ? hasNotice ? ['facts', 'note', 'warn'] : ['facts', 'note']
-      : finished !== null && !finished.ok
-        ? hasNotice ? ['facts', 'warn'] : []
-        : hasNotice
-          ? ['warn', 'facts']
-          : []
+        ? [...materialPages, 'note', 'facts', ...warnPages]
+        : showsRelocateMaps
+          ? [...materialPages, 'facts', 'note', ...warnPages]
+          : hasMaterialNotice
+            ? ['facts', 'materialNote', ...warnPages]
+            : finished !== null && !finished.ok
+              ? warnPages.length > 0 ? ['facts', ...warnPages] : []
+              : warnPages.length > 0 ? ['warn', 'facts'] : []
 
   /** 当前这一页不在这一屏的页表里（换了屏）⇒ 落回第一页，别停在空白页上 */
   /*
@@ -1760,26 +1789,23 @@ export default function PostProcessModal({
   const activeTab: PageTab = pages.includes(wantTab) ? wantTab : (pages[0] ?? 'facts')
 
   /** 下一颗钮转到哪一页（按 `pages` 轮转） */
+  /** 左下角钮按 `pages` 顺序轮转，几页都接得住 */
   const nextTab: PageTab | null =
     pages.length < 2
       ? null
       : pages[(pages.indexOf(activeTab) + 1) % pages.length] ?? null
 
-  /**
-   * 调试那两屏的左下角那颗钮：**钮面写"点它会去哪"** ——
-   * 信息页上写「说明」，说明页上写「信息」（问句屏与结果屏同一套词）。
-   */
-  const debugToggle: { label: StringKey; aria: StringKey } = debugFactsOpen
-    ? { label: 'postproc.relocate.note', aria: 'postproc.debug.backAria' }
-    : { label: 'postproc.relocate.facts', aria: 'postproc.debug.factsAria' }
+  /** 调试那两屏的左下角钮：钮面写**当前这一页**，点击才翻到另一页 */
+  const debugToggle: { label: StringKey } = debugFactsOpen
+    ? { label: 'postproc.relocate.facts' }
+    : { label: 'postproc.relocate.note' }
 
   /**
-   * 钮上的词（`TAB_META` 一张表）：默认页写「说明」，说明页写「信息」。
-   *
-   * ★ 挪塔那屏与失败那屏的词**一样**了（2026-11-04）：失败页的红卡不参与翻页，
-   *   翻的只是"两栏事实 ↔ 说明"，与挪塔那屏同构 ⇒ 不必再分两张表。
+   * 钮上的词（`TAB_META` 一张表）：写**当前这一页**的名字，点击翻到下一页。
    */
-  const tabMeta = TAB_META
+  const tabMeta = pages.includes('materialNote') && pages.includes('note')
+    ? TAB_META_TWO_NOTES
+    : TAB_META
 
   /**
    * 红卡那两行（原因 + 码/退出码）—— 失败那几页共用一份。
@@ -2101,6 +2127,38 @@ export default function PostProcessModal({
       />
     )
 
+  /* 一页一个正文，页表决定翻页顺序；新增页只在 pageBodies 里加一条 */
+  const failureNote: ReactNode = isAskingRelocate && run.question !== null ? (
+    <RelocateNote
+      question={run.question}
+      countdown={countdownText(run.question.deadlineUnixMs)}
+    />
+  ) : isBoundaryFail && finished != null && finished.boundary != null ? (
+    <BoundaryNote boundary={finished.boundary} machineType={facts?.presetMachine ?? null} />
+  ) : isCollisionFail ? (
+    <CollisionNote
+      relocated={finished?.relocation?.to != null}
+      conflictCount={finished?.geo?.collision?.conflictCount ?? null}
+      towerAt={finished?.geo?.current ?? null}
+      onGoSettings={onOpenSettings !== undefined ? goTowerSettings : undefined}
+    />
+  ) : (
+    <RelocateDoneNote
+      record={finished?.relocation ?? null}
+      ok={finished?.ok === true}
+      onGoSettings={onOpenSettings !== undefined ? goTowerSettings : undefined}
+    />
+  )
+  const factsBody = <FactsGroups groups={factsPageGroups} />
+  const pageBodies: Partial<Record<PageTab, ReactNode>> = {
+    facts: factsBody,
+    fail: factsBody,
+    warn: factsBody,
+    note: failureNote,
+    materialNote: materialFacts !== null ? <MaterialMismatchNote facts={materialFacts} /> : null,
+  }
+  const shownPage: PageTab = activeTab === 'fail' || activeTab === 'warn' ? 'facts' : activeTab
+
   const screen = (
     <Modal
       open
@@ -2160,15 +2218,15 @@ export default function PostProcessModal({
             {isDebug ? (
               <PageToggle
                 label={tr(debugToggle.label)}
-                ariaLabel={tr(debugToggle.aria)}
-                tip={tr(debugToggle.aria)}
+                ariaLabel={tr('postproc.page.current', { page: tr(debugToggle.label) })}
+                tip={tr('postproc.page.current', { page: tr(debugToggle.label) })}
                 onClick={() => setDebugFactsOpen((open) => !open)}
               />
             ) : pages.length > 1 && nextTab !== null && !isAskingRelocate ? (
               <PageToggle
-                label={tr(tabMeta[nextTab].label)}
-                ariaLabel={tr(tabMeta[nextTab].toAria)}
-                tip={tr(tabMeta[nextTab].toTip)}
+                label={tr(tabMeta[activeTab].label)}
+                ariaLabel={tr('postproc.page.current', { page: tr(tabMeta[activeTab].label) })}
+                tip={tr('postproc.page.current', { page: tr(tabMeta[activeTab].label) })}
                 onClick={() => {
                   /* 翻页 = 看这一页的 hero：先把"双击翻回 100%"那一态收掉，
                      否则进度 hero 会压着新页的 hero 不放 */
@@ -2322,72 +2380,12 @@ export default function PostProcessModal({
             <FactsGroups groups={debugPageGroups} />
           ) : null
         ) : pages.length > 1 ? (
-          /*
-           * 下面这块**几页叠在同一格**（见上面 `pages` 那段）。
-           *
-           * ★ **都挂着、叠在同一格里**（2026-10-18 第三次修）：前一版给槽写死一个
-           *   高度，可"四行两栏"的真实高度随主题/字体变 ⇒ 要么底下留一大片空、要么
-           *   撑高框。叠起来之后槽高 = **较高的那一页**（就是两栏事实），于是：
-           *     · 信息页零留空（它就是定高的那一页）；
-           *     · 翻页不跳（藏起来的那页被 `visibility: hidden` 藏住，但**仍占格**）。
-           *
-           * ★ 失败那屏的默认页 = **就是那两栏事实**（红卡不动，仍钉在顶部 hero 槽）——
-           *   翻页只翻"事实 ↔ 说明"，红卡不参与翻页（2026-11-04 作者：失败页不用动）。
-           * ★ 警告页与信息页**共用这两栏事实**：翻到警告只是上面那张 hero 换了
-           *   （2026-11-08 作者：「下面的那些内容不用变」），所以没有第三块内容。
-           */
-          /* ★ 说明页排第一时（越界那一屏，2026-11-19），**槽高要按它撑** ——
-             否则板子被信息页那两栏的高度切掉半块。哪一页在流里由 `data-note-first` 说，
-             见 `.relocateSlot[data-note-first]` 那三条规则。 */
-          <div className={s.relocateSlot} data-note-first={pages[0] === 'note' || undefined}>
-            <div
-              className={`${s.relocatePage} ${activeTab !== 'note' ? '' : s.relocatePageOff}`}
-              aria-hidden={activeTab === 'note'}
-            >
-              <FactsGroups groups={factsPageGroups} />
-            </div>
-            {/* 没有"说明"这一页的屏（只有警告 ↔ 信息）：这一格都不摆，别白占一层 */}
-            {pages.includes('note') && (
-              <div
-                className={`${s.relocatePage} ${activeTab === 'note' ? '' : s.relocatePageOff}`}
-                aria-hidden={activeTab !== 'note'}
-              >
-                {(isMaterialAsking || hasMaterialNotice) && materialFacts !== null ? (
-                  <MaterialMismatchNote facts={materialFacts} />
-                ) : isAskingRelocate && run.question !== null ? (
-                  <RelocateNote
-                    question={run.question}
-                    countdown={countdownText(run.question.deadlineUnixMs)}
-                  />
-                ) : isBoundaryFail && finished != null && finished.boundary != null ? (
-                  /* 越界那一屏：同一张俯视图（报告页那份），越界那块标红 + 每块一支箭头 */
-                  <BoundaryNote
-                    boundary={finished.boundary}
-                    machineType={facts?.presetMachine ?? null}
-                  />
-                ) : isCollisionFail ? (
-                  /* **只有失败那屏**才说"撞了、下次怎么办" —— 2026-11-04 作者截图：
-                     成功那一趟也摆出了这句，因为说明页原来只看"有没有挪过塔" */
-                  <CollisionNote
-                    relocated={finished?.relocation?.to != null}
-                    conflictCount={finished?.geo?.collision?.conflictCount ?? null}
-                    towerAt={finished?.geo?.current ?? null}
-                    onGoSettings={onOpenSettings !== undefined ? goTowerSettings : undefined}
-                  />
-                ) : (
-                  /*           成功且挪过塔：说明页说的是**这一趟挪了塔**，不是"撞了" */
-                  <RelocateDoneNote
-                    record={finished?.relocation ?? null}
-                    ok={finished?.ok === true}
-                    onGoSettings={onOpenSettings !== undefined ? goTowerSettings : undefined}
-                  />
-                )}
-              </div>
-            )}
+          /* 只渲染当前页：几页叠着时隐藏页仍可能被子元素自己的样式翻出来，直接不挂最稳 */
+          <div className={s.relocateSlot} data-page={shownPage}>
+            {pageBodies[shownPage] ?? null}
           </div>
         ) : (
-          /* 只有一页（跑着 / 普通成功）：不摆翻页槽，直接一组事实 */
-          <FactsGroups groups={factsPageGroups} />
+          pageBodies[shownPage] ?? null
         )}
         {/*
          * 内核那几条警告**不在这儿**：它们住在上面那张 hero 卡里（`NoticeHero`，警告页）——

@@ -362,43 +362,9 @@
 }
 
 /*
- * **第二页（说明）不参与撑高**：槽高只由第一页（信息 / 红卡那两栏）决定。
- *
- * 按 grid 叠两页时槽高 = **较高**的那一页 —— 两页内容只要差几个像素（字体 / 缩放下
- * 的亚像素舍入），切页那一刻框就跟着长一点。作者：「不要改变我的高度」。
- * 绝对定位之后这句话是数学上成立的：翻到说明页，框高一个像素都不动；
- * 说明比信息高的话在这一格里自己滚（幽灵滚动条，不占宽）。
+ * 翻页槽只挂当前页。模态框本身定高，内容超高由外层的 `.scrollBody` 滚；
+ * 不再把几页绝对叠在同一格 —— 三页以上时隐藏页会被内部样式翻出来，和当前页叠字。
  */
-.relocatePage:nth-child(2) {
-  position: absolute;
-  inset: 0;
-  overflow-y: auto;
-}
-
-/*
- * **说明页排第一**（越界那一屏，2026-11-19 作者：「优先去显示这一个板子」）：
- * 让它回到流里撑槽高，信息页退成绝对定位那一页（内容多就自己滚）。
- * 两条页在 DOM 里的顺序不变（信息先），只把"谁定高"换过来 —— 用 `order` 顺手把
- * 绘制顺序也对上（说明在上层时不会被下面那页的底色盖住）。
- */
-.relocateSlot[data-note-first] > .relocatePage:nth-child(2) {
-  position: static;
-  overflow: visible;
-  order: 1;
-}
-
-.relocateSlot[data-note-first] > .relocatePage:nth-child(1) {
-  position: absolute;
-  inset: 0;
-  overflow-y: auto;
-  order: 2;
-}
-
-/* 藏起来的那一页仍然占格（高度不被抽走），只是看不见也点不到 */
-.relocatePageOff {
-  visibility: hidden;
-  pointer-events: none;
-}
 
 /*
  * **碰撞失败那一页的说明**（2026-11-04）—— 陈述句，不是问句。
