@@ -22,7 +22,7 @@ export default function MaterialMismatchNote({ facts }: { facts: MaterialFacts }
   const interfaceName = interfaceSlot?.profileName || interfaceSlot?.materialType || tr('postproc.material.unknown')
   const interfaceLine = interfaceOff
     ? tr('postproc.material.interfaceOff')
-    : `${tr('postproc.material.interfaceSlot')} 槽 ${facts.interfaceSlot} ${interfaceName}`
+    : `${tr('postproc.material.interfaceSlot')} ${tr('postproc.material.filament')} ${facts.interfaceSlot} ${interfaceName}`
 
   return (
     <div className={s.note}>
@@ -34,7 +34,7 @@ export default function MaterialMismatchNote({ facts }: { facts: MaterialFacts }
           <>
             <br />
             {facts.slots.map((slot) =>
-              `槽 ${slot.slot} ${slot.profileName || slot.materialType || tr('postproc.material.unknown')}`,
+              `${tr('postproc.material.filament')} ${slot.slot} ${slot.profileName || slot.materialType || tr('postproc.material.unknown')}`,
             ).join('\n')}
           </>
         )}

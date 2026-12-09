@@ -1058,10 +1058,10 @@ pub fn run(
      * 没有界面（CLI / 判据）时不替用户决定，按继续处理。
      */
     if opening_material.notice.is_warning() {
-        let slots_text = opening_material
+        let materials_text = opening_material
             .slots
             .iter()
-            .map(|s| format!("槽 {} {}", s.slot, s.material_type))
+            .map(|s| format!("耗材 {} {}", s.slot, s.material_type))
             .collect::<Vec<_>>()
             .join("、");
         let danger = opening_material.notice.is_danger();
@@ -1069,7 +1069,7 @@ pub fn run(
         问句只报事实（用了哪几槽）+ 要核对的事，不替用户指认哪一槽是主体。 */
         let question = Reason::new(keys::MATERIAL_QUESTION_MIXED)
             .with("count", opening_material.slots.len().to_string())
-            .with("slots", slots_text)
+            .with("materials", materials_text)
             .text();
         let keep = match &mut mismatch {
             MismatchPolicy::Ask(asker) => asker.ask_material(&question, danger),

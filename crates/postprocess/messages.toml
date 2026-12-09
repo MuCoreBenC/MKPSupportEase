@@ -352,11 +352,11 @@ params = ["gcode", "preset"]
 
 ["hook.material_question_mixed"]
 code = "Q_MATERIAL_MIXED_001"
-text = "这一盘用了 {count} 个槽：{slots}。筏层要和模型用一样的耗材，继续还是停下？"
-text_en = "This plate uses {count} slots: {slots}. The raft interface should use the same filament as the model. Continue or stop?"
-text_zh_tw = "這一盤用了 {count} 個槽：{slots}。筏層要和模型用一樣的耗材，繼續還是停下？"
-text_ja = "この版は {count} スロットを使用します：{slots}。ラフト界面はモデルと同じ耗材にしてください。続けますか、停止しますか？"
-params = ["count", "slots"]
+text = "这次切片用了 {count} 盘耗材：{materials}。支撑/筏层界面应当和模型主体使用同一种耗材，继续还是停下？"
+text_en = "This print uses {count} filaments: {materials}. The support/raft interface should use the same filament as the model body. Continue or stop?"
+text_zh_tw = "這次切片用了 {count} 盤耗材：{materials}。支撐/筏層界面應當和模型主體使用同一種耗材，繼續還是停下？"
+text_ja = "今回の印刷では {count} 本の耗材を使用します：{materials}。サポート/ラフト界面はモデル本体と同じ耗材を使用してください。続けますか、停止しますか？"
+params = ["count", "materials"]
 
 ["hook.material_stopped"]
 code = "W_MATERIAL_STOPPED_001"

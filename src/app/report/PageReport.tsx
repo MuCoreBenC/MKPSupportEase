@@ -1182,11 +1182,11 @@ function buildGroups(
     const iface = facts?.slots.find((slot) => slot.slot === facts.interfaceSlot)
     const interfaceLine = interfaceOff
       ? tr('postproc.material.interfaceOff')
-      : `${tr('postproc.material.interfaceSlot')} 槽 ${facts?.interfaceSlot} ${
+      : `${tr('postproc.material.interfaceSlot')} ${tr('postproc.material.filament')} ${facts?.interfaceSlot} ${
           iface?.profileName || iface?.materialType || tr('postproc.material.unknown')
         }`
     const text = [interfaceLine, ...materialSlots.map((slot) =>
-      `槽 ${slot.slot} ${slot.profileName || slot.materialType}`,
+      `${tr('postproc.material.filament')} ${slot.slot} ${slot.profileName || slot.materialType}`,
     )].join('\n')
     resultCells.push([tr('report.cell.material'), text])
   }
