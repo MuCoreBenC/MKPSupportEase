@@ -77,6 +77,21 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     refs/tags/*)
       name=${remote_ref#refs/tags/}
 
+      # 预设 Tag 独立命名空间（preset-v* / slicer-v*）：不参与软件 v* 的名字/凭据校验。
+      # 它标记的是一份不可变预设快照，不是客户端发版；仍要求 annotated 且指向 main 祖先。
+      case "$name" in
+        preset-v*|slicer-v*)
+          if [ "$(git cat-file -t "$name" 2>/dev/null)" != "tag" ]; then
+            tag_bad=1
+            tag_msg="预设 tag '$name' 必须是 annotated（git tag -a）"
+          elif ! git merge-base --is-ancestor "$name^{commit}" main 2>/dev/null; then
+            tag_bad=1
+            tag_msg="预设 tag '$name' 指向的提交不在 main 上"
+          fi
+          continue
+          ;;
+      esac
+
       #
       # **只认发布事务推的 tag**（2026-11-18 作者：「任何文件都拦不住」，要机械的）。
       #
