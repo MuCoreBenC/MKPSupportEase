@@ -76,6 +76,7 @@ fn sheath(
             // wipe 回抽：golden 记的是按路径分摊的旧形态。
             "proportional",
             TM_RETRACT,
+            10000.0,
         ),
     )
 }
@@ -126,6 +127,7 @@ fn rib(
             // wipe 回抽：golden 记的是按路径分摊的旧形态。
             "proportional",
             TM_RETRACT,
+            6000.0,
         ),
     )
 }

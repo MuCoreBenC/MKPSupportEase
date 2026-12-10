@@ -700,6 +700,7 @@ fn prime_tower_glue_path(ir: &Ir) -> Vec<String> {
             * 60.0,
         "proportional",
         ir.machine.retract_length,
+        10000.0,
     ) else {
         return Vec::new();
     };

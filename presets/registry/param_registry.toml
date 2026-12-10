@@ -4118,6 +4118,36 @@ machineMaxVariants = {  }
 pinned = false
 
 [[params]]
+key = "wiping.tower_leave_transfer_speed"
+configKey = "TowerLeaveTransferSpeed"
+tomlKey = "tower_leave_transfer_speed"
+jsonKey = "tower_leave_transfer_speed"
+label = "离塔中转速度"
+labelEn = "Leave transfer speed"
+labelJa = "離脱中継速度"
+labelTw = "離塔中轉速度"
+desc = "螺旋抬升后横跨回模型的进给，mm/s。切片器为 700（F42000）。"
+descEn = "Feed from the spiral to the model, mm/s. Slicer original is 700 (F42000)."
+descJa = "螺旋上昇後にモデルへ移動する送り（mm/s）。標準は 700 (F42000)。"
+descTw = "螺旋抬升後橫跨回模型的進給，mm/s。切片器為 700（F42000）。"
+tomlComment = "离塔中转速度(mm/s)"
+valueType = "float"
+uiComponent = "number"
+defaultValue = 700.0
+scope = "universal"
+section = "wiping"
+layout = { "order" = 97.0, "sectionId" = "leave_tower_dev" }
+min = 0.0
+max = 2000.0
+step = 10.0
+unit = "mm/s"
+choices = []
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+
+[[params]]
 key = "wiping.tower_travel_accel_floor"
 configKey = "TowerTravelAccelFloor"
 tomlKey = "tower_travel_accel_floor"

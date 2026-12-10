@@ -241,9 +241,28 @@ impl TowerIr {
             tower_small_retract: Some(0.21),
             tower_small_restore: Some(0.3),
             more_extrude_e: Some(0.34),
-            wipe_retract_mode: Some(self.wipe_retract_mode.clone()),
-            wipe_retract_amount: Some(self.wipe_retract_amount),
+            wipe_retract_mode: Some(if self.wipe_retract_mode.is_empty() {
+                default_wipe_retract_mode()
+            } else {
+                self.wipe_retract_mode.clone()
+            }),
+            wipe_retract_amount: Some(if self.wipe_retract_amount == 0.0 {
+                default_wipe_retract_amount()
+            } else {
+                self.wipe_retract_amount
+            }),
         };
+        // 老配置（还没有这些字段）反序列化得到 0 / 空串：这里兜到切片器口径，
+        // 不让 0 漏进 G3 的加速度或把回抽按比例算成天文数字。
+        if out.swap_spiral_accel == Some(0.0) {
+            out.swap_spiral_accel = Some(default_swap_spiral_accel());
+        }
+        if out.leave_transfer_speed == Some(0.0) {
+            out.leave_transfer_speed = Some(default_leave_transfer_speed());
+        }
+        if out.spiral_lift_speed == Some(0.0) {
+            out.spiral_lift_speed = Some(default_spiral_lift_speed());
+        }
         for key in [&*exact, &*nozzle_only, "*"] {
             let Some(p) = self.leave_profiles.get(key) else {
                 continue;

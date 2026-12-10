@@ -559,3 +559,7 @@ paramKey = 'wiping.wipe_retract_mode'
 id = 'item_wiping_wipe_retract_amount'
 paramKey = 'wiping.wipe_retract_amount'
 
+[[tabs.sections.items]]
+id = 'item_wiping_leave_transfer_speed'
+paramKey = 'wiping.tower_leave_transfer_speed'
+

@@ -188,6 +188,7 @@ pub const EDITABLE_KEYS: &[(&str, &str)] = &[
     ("wiping", "tower_travel_speed"),
     ("wiping", "tower_first_layer_flow"),
     ("wiping", "tower_spiral_lift_speed"),
+    ("wiping", "tower_leave_transfer_speed"),
     ("wiping", "tower_travel_accel_floor"),
     ("wiping", "swap_spiral_accel"),
     ("wiping", "swap_spiral_i"),

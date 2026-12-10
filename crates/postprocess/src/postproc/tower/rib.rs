@@ -44,6 +44,8 @@ pub fn generate_rib_gcode(
     // 离塔 wipe 回抽：`slicer2` 两段固定比例，`proportional` 按路径分摊。
     wipe_retract_mode: &str,
     wipe_retract_amount: f64,
+    // 螺旋前加速度（mm/s²）。切片器离塔用 10000，不跟塔块的 travel_accel 走。
+    swap_spiral_accel: f64,
 ) -> Option<Vec<String>> {
     let _ = rib_bottom_fill_style; // 签名携带但生成路径未消费（逐字保持）
     if rib_width <= 0.0 || tower_height <= 0.0 {
@@ -104,6 +106,7 @@ pub fn generate_rib_gcode(
         spiral_lift_speed,
         wipe_retract_mode,
         wipe_retract_amount,
+        swap_spiral_accel,
     )
 }
 
@@ -153,6 +156,7 @@ fn generate_rib_paths(
     spiral_lift_speed: f64,
     wipe_retract_mode: &str,
     wipe_retract_amount: f64,
+    swap_spiral_accel: f64,
 ) -> Option<Vec<String>> {
     let mut spacing = line_width - lh * (1.0 - std::f64::consts::PI / 4.0);
     if spacing < 0.1 {
@@ -353,7 +357,7 @@ fn generate_rib_paths(
     lines.push(format!(
         "G1 E-{TOWER_FINAL_RETRACT:.5} F{TOWER_FINAL_RETRACT_SPEED}"
     ));
-    lines.push(format!("M204 S{}", travel_accel as i64));
+    lines.push(format!("M204 S{}", swap_spiral_accel as i64));
     lines.push("G17".to_string());
     lines.push(format!(
         "G3 Z{:.3} I{SPIRAL_LIFT_RADIUS:.3} J0 P1 F{}",

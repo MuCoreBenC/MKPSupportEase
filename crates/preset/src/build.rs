@@ -153,6 +153,10 @@ pub fn build(
     if ir.tower.spiral_lift_speed == 0.0 {
         ir.tower.spiral_lift_speed = reg_float(&defaults, "TowerSpiralLiftSpeed", 90.0);
     }
+    ir.tower.leave_transfer_speed = cfg.wiping.tower_leave_transfer_speed;
+    if ir.tower.leave_transfer_speed == 0.0 {
+        ir.tower.leave_transfer_speed = reg_float(&defaults, "TowerLeaveTransferSpeed", 700.0);
+    }
     ir.tower.travel_accel_floor = cfg.wiping.tower_travel_accel_floor;
     if ir.tower.travel_accel_floor == 0.0 {
         ir.tower.travel_accel_floor = reg_float(&defaults, "TowerTravelAccelFloor", 10000.0);

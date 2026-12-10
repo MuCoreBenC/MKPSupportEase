@@ -79,6 +79,8 @@ pub fn generate_sheath_gcode(
     // 离塔 wipe 回抽：`slicer2` 两段固定比例，`proportional` 按路径分摊。
     wipe_retract_mode: &str,
     wipe_retract_amount: f64,
+    // 螺旋前加速度（mm/s²）。切片器离塔用 10000。
+    swap_spiral_accel: f64,
 ) -> Option<Vec<String>> {
     let _ = sheath_wall_width; // 签名携带但生成路径未消费（逐字保持）
     let expansion = calculate_sheath_expansion(
@@ -376,7 +378,7 @@ pub fn generate_sheath_gcode(
     lines.push(format!(
         "G1 E-{TOWER_FINAL_RETRACT:.5} F{TOWER_FINAL_RETRACT_SPEED}"
     ));
-    lines.push("M204 S10000".to_string());
+    lines.push(format!("M204 S{}", swap_spiral_accel as i64));
     lines.push("G17".to_string());
     lines.push(format!(
         "G3 Z{:.3} I{SPIRAL_LIFT_RADIUS:.3} J0 P1 F{}",

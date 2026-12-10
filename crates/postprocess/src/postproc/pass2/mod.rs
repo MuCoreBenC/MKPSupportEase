@@ -413,6 +413,8 @@ struct Ctx<'a> {
     after_swap: bool,
     /// 刚写完离塔行：下一条 `M204 S…` 要抬到 [`TOWER_TRAVEL_ACCEL_FLOOR`]。
     accel_floor_pending: bool,
+    /// 刚写完离塔行：下一条横跨回模型的 `G1 X…`（原文无 F）要补中转速度。
+    transfer_speed_pending: bool,
     corner_extra_flow_active: bool,
     append_support_flag: bool,
     add_collision_line_flag: bool,
@@ -931,6 +933,7 @@ pub fn second_pass(
         more_extrude_flag: false,
         after_swap: false,
         accel_floor_pending: false,
+        transfer_speed_pending: false,
         corner_extra_flow_active: false,
         append_support_flag: false,
         add_collision_line_flag: false,
@@ -1236,6 +1239,7 @@ pub fn second_pass(
                 ctx.leave().spiral_lift_speed.unwrap() * MM_PER_MINUTE,
                 &ctx.leave().wipe_retract_mode.clone().unwrap_or_default(),
                 ctx.leave().wipe_retract_amount.unwrap_or(0.38),
+                ctx.leave().swap_spiral_accel.unwrap(),
             );
             if let Some(lines) = sheath_lines.filter(|l| !l.is_empty()) {
                 ctx.write_lines(&lines);
@@ -1275,6 +1279,7 @@ pub fn second_pass(
                     ctx.leave().spiral_lift_speed.unwrap() * MM_PER_MINUTE,
                     &ctx.leave().wipe_retract_mode.clone().unwrap_or_default(),
                     ctx.leave().wipe_retract_amount.unwrap_or(0.38),
+                    ctx.leave().swap_spiral_accel.unwrap(),
                 );
                 if let Some(lines) = rib_lines.filter(|l| !l.is_empty()) {
                     ctx.write_lines(&lines);
@@ -1637,6 +1642,7 @@ pub fn second_pass(
                             ctx.leave().spiral_lift_speed.unwrap() * MM_PER_MINUTE,
                             &ctx.leave().wipe_retract_mode.clone().unwrap_or_default(),
                             ctx.leave().wipe_retract_amount.unwrap_or(0.38),
+                            ctx.leave().swap_spiral_accel.unwrap(),
                         );
                         if let Some(lines) = sheath_lines.filter(|l| !l.is_empty()) {
                             ctx.write_lines(&lines);
@@ -1677,6 +1683,7 @@ pub fn second_pass(
                             ctx.leave().spiral_lift_speed.unwrap() * MM_PER_MINUTE,
                             &ctx.leave().wipe_retract_mode.clone().unwrap_or_default(),
                             ctx.leave().wipe_retract_amount.unwrap_or(0.38),
+                            ctx.leave().swap_spiral_accel.unwrap(),
                         );
                         if let Some(lines) = rib_lines.filter(|l| !l.is_empty()) {
                             ctx.write_lines(&lines);
@@ -1728,6 +1735,7 @@ pub fn second_pass(
                 // 下一步要横跨回模型：切片器给这一条配的加速度是按「收尾点离模型 9mm」
                 // 定的，塔把它拉长了几十倍，必须抬回来（见 `TOWER_TRAVEL_ACCEL_FLOOR`）。
                 ctx.accel_floor_pending = true;
+                ctx.transfer_speed_pending = true;
                 ctx.remove_g3_flag = true;
 
                 // 把 feature 上下文还给切片器。
@@ -1908,6 +1916,10 @@ pub fn second_pass(
                 ctx.slicer_feature = Some(feat.to_string());
             }
         }
+        let need_transfer_f = ctx.transfer_speed_pending
+            && trimmed.starts_with("G1 ")
+            && trimmed.contains(" X")
+            && !trimmed.contains('F');
         let out_line = adjusted.unwrap_or(line);
 
         if ctx.allow_print_flag {
@@ -1934,6 +1946,15 @@ pub fn second_pass(
             {
                 ctx.write_line_owned(out_line);
                 ctx.write_line("M630 S0 P0");
+                continue;
+            }
+            if need_transfer_f {
+                ctx.transfer_speed_pending = false;
+                let speed = ctx.leave().leave_transfer_speed.unwrap() * MM_PER_MINUTE;
+                // 原文这条横跨线没写 F，会继承离塔中转的 F12000（慢 3.5 倍）；
+                // 补上切片器口径的 F42000。
+                let with_f = format!("{out_line} F{}", crate::gcode::format_speed_int(speed));
+                ctx.write_line(&with_f);
                 continue;
             }
             ctx.write_line_owned(out_line);

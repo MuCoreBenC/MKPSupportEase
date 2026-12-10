@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "4c16af3e9d7bdd49",
+  "revision": "6f1cb9638de3960f",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -6791,6 +6791,47 @@
         "serialization": null
       },
       {
+        "key": "wiping.tower_leave_transfer_speed",
+        "configKey": "TowerLeaveTransferSpeed",
+        "tomlKey": "tower_leave_transfer_speed",
+        "jsonKey": "tower_leave_transfer_speed",
+        "label": "离塔中转速度",
+        "labelEn": "Leave transfer speed",
+        "labelJa": "離脱中継速度",
+        "labelTw": "離塔中轉速度",
+        "desc": "螺旋抬升后横跨回模型的进给，mm/s。切片器为 700（F42000）。",
+        "descEn": "Feed from the spiral to the model, mm/s. Slicer original is 700 (F42000).",
+        "descJa": "螺旋上昇後にモデルへ移動する送り（mm/s）。標準は 700 (F42000)。",
+        "descTw": "螺旋抬升後橫跨回模型的進給，mm/s。切片器為 700（F42000）。",
+        "tomlComment": "离塔中转速度(mm/s)",
+        "valueType": "float",
+        "uiComponent": "number",
+        "defaultValue": 700.0,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 97.0,
+          "sectionId": "leave_tower_dev"
+        },
+        "min": 0.0,
+        "max": 2000.0,
+        "step": 10.0,
+        "unit": "mm/s",
+        "parentKey": null,
+        "showWhen": null,
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "serialization": null
+      },
+      {
         "key": "wiping.tower_travel_accel_floor",
         "configKey": "TowerTravelAccelFloor",
         "tomlKey": "tower_travel_accel_floor",
@@ -8035,6 +8076,10 @@
               {
                 "id": "item_wiping_wipe_retract_amount",
                 "paramKey": "wiping.wipe_retract_amount"
+              },
+              {
+                "id": "item_wiping_leave_transfer_speed",
+                "paramKey": "wiping.tower_leave_transfer_speed"
               }
             ],
             "component": null,
@@ -8309,14 +8354,14 @@
     }
   ],
   "generatedAtByFile": {
-    "A1-fast260326.toml": "2026-12-10T01:08:14+08:00",
-    "A1-fast261111.toml": "2026-12-10T01:08:14+08:00",
-    "A1-standard.toml": "2026-12-10T01:08:14+08:00",
-    "A1_MINI-fast260326.toml": "2026-12-10T01:08:14+08:00",
-    "A1_MINI-fast261111.toml": "2026-12-10T01:08:14+08:00",
-    "A1_MINI-standard.toml": "2026-12-10T01:08:14+08:00",
-    "P1S-lite.toml": "2026-12-10T01:08:14+08:00",
-    "X1C-lite.toml": "2026-12-10T01:08:14+08:00"
+    "A1-fast260326.toml": "2026-12-10T13:04:21+08:00",
+    "A1-fast261111.toml": "2026-12-10T13:04:21+08:00",
+    "A1-standard.toml": "2026-12-10T13:04:21+08:00",
+    "A1_MINI-fast260326.toml": "2026-12-10T13:04:21+08:00",
+    "A1_MINI-fast261111.toml": "2026-12-10T13:04:21+08:00",
+    "A1_MINI-standard.toml": "2026-12-10T13:04:21+08:00",
+    "P1S-lite.toml": "2026-12-10T13:04:21+08:00",
+    "X1C-lite.toml": "2026-12-10T13:04:21+08:00"
   },
   "structureSignature": "2242174c52e8a9b6",
   "minClientVersion": "0.0.6"

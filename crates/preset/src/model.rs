@@ -319,6 +319,9 @@ pub struct WipingConfig {
     /// 离塔螺旋进给（mm/s）。缺键走 registry 默认 90（切片器原版 F5400）。
     #[serde(default)]
     pub tower_spiral_lift_speed: f64,
+    /// 离塔中转速度（mm/s）。缺键走 registry 默认 700（= F42000）。
+    #[serde(default)]
+    pub tower_leave_transfer_speed: f64,
     /// 离塔后横跨加速度下限（mm/s²）。缺键走 registry 默认 10000。
     #[serde(default)]
     pub tower_travel_accel_floor: f64,
