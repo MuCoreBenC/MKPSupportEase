@@ -2261,6 +2261,16 @@ export interface PresetCompatibilityRule {
   note?: string
 }
 
+/** 统一资产解析结果：单独下载与套餐下载逐字段一致 */
+export interface AssetResolution {
+  assetKind: 'mkp' | 'slicer'
+  assetKey: string
+  version: string | null
+  tag: string | null
+  sha256: string | null
+  compat: string
+}
+
 export interface RuntimeCatalog {
   catalogSchema: number
   /** 目录指纹：源或交付产物变了它就变 —— 将来「该不该同步」看它，不作完整性校验 */
@@ -3911,6 +3921,15 @@ export interface MkpApi {
    * `null` = 后端没有这个组合（不是空），与 `VersionFiles.files` 空数组是两件事。
    */
   getVersionFiles(machineId: string, versionId: string): Promise<VersionFiles | null>
+
+  /**
+   * 统一资产解析（单独下载与套餐下载共用同一入口）。
+   * 前端只传资产身份与自身能力，版本/Tag/兼容性由后端唯一解析器决定。
+   */
+  resolveAssetVersions(
+    requests: Array<{ assetKind: 'mkp' | 'slicer'; assetKey: string }>,
+    client: { supportedSchemaVersions: number[]; capabilities: string[] },
+  ): Promise<AssetResolution[]>
 
   /** 本机预设目录里**已经有的**文件名（云端那一批，固定演示集合） */
   getLocalFiles(): Promise<string[]>

@@ -348,6 +348,10 @@ export interface PresetData {
     onTick?: (tick: DownloadTick) => void,
     place?: boolean,
   ) => Promise<DownloadReceipt>
+  /** 下载前的统一资产解析，与首页套餐共用同一后端命令；索引未发布时返回空结果 */
+  resolveForDownload: (
+    requests: Array<{ assetKind: 'mkp' | 'slicer'; assetKey: string }>,
+  ) => Promise<import('../../api/contract').AssetResolution[]>
   /**
    * **一次处理多份**（批量补齐 / 批量更新）。
    *
@@ -1606,6 +1610,17 @@ export function usePresetData(importRevision = 0): PresetData {
     archived,
     cloudVersions,
     downloadPreset,
+    /**
+     * 下载前的统一资产解析（与首页套餐共用同一后端命令）。
+     * 页面只传资产身份，版本/Tag/兼容性由唯一解析器决定；索引未发布时返回空结果。
+     */
+    resolveForDownload: (
+      requests: Array<{ assetKind: 'mkp' | 'slicer'; assetKey: string }>,
+    ) =>
+      api.resolveAssetVersions(requests, {
+        supportedSchemaVersions: [1, 2, 3],
+        capabilities: [],
+      }),
     downloadPresetBatch,
     beginTextEdit,
     readLocalOriginText,

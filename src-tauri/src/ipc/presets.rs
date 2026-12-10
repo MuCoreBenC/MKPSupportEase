@@ -500,6 +500,87 @@ pub async fn get_version_files(
     })
 }
 
+/// 统一资产解析的跨端结果。单独下载与套餐下载共用这一条命令，
+/// 页面上不再各自比较版本（Spec §5.4）。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetResolutionDto {
+    pub asset_kind: String,
+    pub asset_key: String,
+    /// 选中的版本号；无兼容候选时为 `null`
+    pub version: Option<String>,
+    /// Tag 身份；无候选时为 `null`
+    pub tag: Option<String>,
+    pub sha256: Option<String>,
+    pub compat: String,
+}
+
+/// 解析请求（前端只传资产身份，不传版本）。
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetRequestDto {
+    pub asset_kind: String,
+    pub asset_key: String,
+}
+
+/// 客户端能力声明（构建侧维护，前端只读传入）。
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientCapabilitiesDto {
+    pub supported_schema_versions: Vec<u32>,
+    pub capabilities: Vec<String>,
+}
+
+#[tauri::command]
+pub fn resolve_asset_versions(
+    app: AppHandle,
+    requests: Vec<AssetRequestDto>,
+    client: ClientCapabilitiesDto,
+) -> Result<Vec<AssetResolutionDto>, AppError> {
+    use crate::runtime::asset_resolver::{self, AssetRequest, ClientCapabilities, ResolveInput};
+    use crate::runtime::catalog::AssetKind;
+
+    traced("resolveAssetVersions", |_| {
+        let catalog = load_presets(&app)?;
+        let reqs: Vec<AssetRequest> = requests
+            .into_iter()
+            .filter_map(|r| {
+                let kind = match r.asset_kind.as_str() {
+                    "mkp" => AssetKind::Mkp,
+                    "slicer" => AssetKind::Slicer,
+                    _ => return None,
+                };
+                Some(AssetRequest { asset_kind: kind, asset_key: r.asset_key })
+            })
+            .collect();
+        let caps = ClientCapabilities {
+            supported_schema_versions: client.supported_schema_versions,
+            capabilities: client.capabilities,
+        };
+        let out = asset_resolver::resolve_assets(&ResolveInput {
+            releases: &catalog.asset_releases,
+            rules: &catalog.compatibility_rules,
+            channel: catalog.source_channel.as_deref(),
+            client: &caps,
+            requests: &reqs,
+        });
+        Ok(out
+            .into_iter()
+            .map(|r| AssetResolutionDto {
+                asset_kind: match r.asset_kind {
+                    AssetKind::Mkp => "mkp".to_owned(),
+                    AssetKind::Slicer => "slicer".to_owned(),
+                },
+                asset_key: r.asset_key,
+                version: r.chosen.as_ref().map(|c| c.version.clone()),
+                tag: r.chosen.as_ref().map(|c| c.tag.clone()),
+                sha256: r.chosen.as_ref().map(|c| c.sha256.clone()),
+                compat: format!("{:?}", r.compat),
+            })
+            .collect())
+    })
+}
+
 /* ---------- getPresetFiles / getMenu ---------- */
 
 #[derive(Debug, Clone, Serialize)]

@@ -6,7 +6,7 @@
 //! 兼容判据最终只看 `schema_version` + `required_capabilities`；
 //! `min_client` / 结构签名只做快速筛选（快速筛选拿不到时也不误判为不兼容）。
 
-use super::asset_release::{compare_version, parse_mkp_version};
+use super::asset_release::compare_version;
 use super::catalog::{AssetKind, AssetRelease, CompatibilityRule, ReleaseStatus};
 
 /// 客户端能力声明。构建时由代码维护，不由用户填写。
@@ -181,7 +181,7 @@ fn resolve_one(req: &AssetRequest, input: &ResolveInput<'_>) -> Resolution {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runtime::asset_release::make_release;
+    use crate::runtime::asset_release::{make_release, parse_mkp_version};
     use crate::runtime::catalog::Compatibility;
 
     fn mkp(v: &str, schema: u32) -> AssetRelease {

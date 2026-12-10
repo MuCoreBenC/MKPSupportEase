@@ -2421,6 +2421,18 @@ export const mockApi: MkpApi = {
     return allMachines()
   },
 
+  async resolveAssetVersions(requests) {
+    /* 浏览器 mock 没有后端发布索引：如实返回空结果，不编版本 */
+    return requests.map((r) => ({
+      assetKind: r.assetKind,
+      assetKey: r.assetKey,
+      version: null,
+      tag: null,
+      sha256: null,
+      compat: 'NoCandidate',
+    }))
+  },
+
   async getVersionFiles(machineId, versionId) {
     /* null 的语义是「后端没有这个组合」，不是「这个组合下没文件」 */
     return resolveVersionFiles(machineId, versionId)

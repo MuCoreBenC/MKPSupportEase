@@ -547,6 +547,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         // 预设页（A41）的真后端。读客户端自己的数据根（`appDataDir/presets`）
         ipc::presets::get_machines,
         ipc::presets::get_version_files,
+        ipc::presets::resolve_asset_versions,
         ipc::presets::get_preset_files,
         ipc::presets::get_menu,
         ipc::presets::get_param_meta,
@@ -786,6 +787,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         // 客户端命令：**两份清单一字不差**（漏一份就是「原生机能用、工作台构建不能用」）
         ipc::presets::get_machines,
         ipc::presets::get_version_files,
+        ipc::presets::resolve_asset_versions,
         ipc::presets::get_preset_files,
         ipc::presets::get_menu,
         ipc::presets::get_param_meta,

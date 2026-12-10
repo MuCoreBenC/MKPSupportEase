@@ -34,7 +34,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../../api'
-import type { FileRef, VersionFiles } from '../../api/contract'
+import type { AssetResolution, FileRef, VersionFiles } from '../../api/contract'
 import { t } from '../../i18n'
 import { useSourceRevision } from '../state/deliveryState'
 
@@ -48,17 +48,36 @@ export interface BundleFiles {
   problems: string[]
   /** 套餐里那一份 MKP 预设的文件名 —— **「应用」只认它**；没有就是 `null` */
   presetFileName: string | null
+  /**
+   * 统一解析器对这份套餐资产的解析结果（版本 / Tag / SHA / 兼容性）。
+   * 与预设页单独下载共用同一个后端命令；索引尚未发布时为空数组，下载照旧走 catalog 文件。
+   */
+  resolutions: AssetResolution[]
 }
 
-const UNKNOWN: BundleFiles = { files: null, problems: [], presetFileName: null }
+const UNKNOWN: BundleFiles = {
+  files: null,
+  problems: [],
+  presetFileName: null,
+  resolutions: [],
+}
 
 /** 跨挂载缓存（key = `机型/版本`）。失败的**不写进来**：下次进这一页再试一次 */
 const cache = new Map<string, BundleFiles>()
 
-function toBundle(vf: VersionFiles | null, key: string): BundleFiles {
+function toBundle(
+  vf: VersionFiles | null,
+  key: string,
+  resolutions: AssetResolution[] = [],
+): BundleFiles {
   // `null` 的语义是「后端没有这个组合」，不是「这个组合下没文件」
   if (vf === null) {
-    return { files: null, problems: [t('bundle.missingCombo', { key })], presetFileName: null }
+    return {
+      files: null,
+      problems: [t('bundle.missingCombo', { key })],
+      presetFileName: null,
+      resolutions,
+    }
   }
   const preset = vf.files.find((f) => f.kind === 'mkp_preset')?.fileName ?? null
   /* `incomplete` 只表示"该有的没配齐" —— 缺的那几条原因原样透给界面（后端的话） */
@@ -67,7 +86,7 @@ function toBundle(vf: VersionFiles | null, key: string): BundleFiles {
       ? vf.missing
       : [t('bundle.incomplete', { key })]
     : []
-  return { files: vf.files, problems, presetFileName: preset }
+  return { files: vf.files, problems, presetFileName: preset, resolutions }
 }
 
 export function useBundleFiles(machineId: string | null, versionId: string | null): BundleFiles {
@@ -99,10 +118,22 @@ export function useBundleFiles(machineId: string | null, versionId: string | nul
     if (key === null || cacheKey === null || machineId === null || versionId === null) return
 
     let alive = true
-    void api.getVersionFiles(machineId, versionId).then(
-      (vf) => {
+    /* 套餐资产声明：MKP 那一份按客户端兼容性解析，切片器取最新；与预设页共用同一命令。
+       解析失败/null 时 resolutions 为空，下载照旧走 getVersionFiles 的 catalog 文件。 */
+    const requests = [
+      { assetKind: 'mkp' as const, assetKey: `${machineId}/${versionId}` },
+      { assetKind: 'slicer' as const, assetKey: 'bbs' },
+    ]
+    const resolving = api
+      .resolveAssetVersions(requests, {
+        supportedSchemaVersions: [1, 2, 3],
+        capabilities: [],
+      })
+      .catch(() => [] as AssetResolution[])
+    void Promise.all([api.getVersionFiles(machineId, versionId), resolving]).then(
+      ([vf, resolutions]) => {
         if (!alive) return
-        const next = toBundle(vf, key)
+        const next = toBundle(vf, key, resolutions)
         if (next.problems.length === 0) cache.set(cacheKey, next)
         setEntry({ key: cacheKey, bundle: next })
       },
@@ -116,6 +147,7 @@ export function useBundleFiles(machineId: string | null, versionId: string | nul
             files: null,
             problems: [t('bundle.fetchFailed', { key })],
             presetFileName: null,
+            resolutions: [],
           },
         })
       },
