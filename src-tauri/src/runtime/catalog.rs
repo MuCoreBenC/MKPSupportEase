@@ -157,7 +157,8 @@ pub struct Catalog {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub development_revision: Option<String>,
     /// 发布索引：各资产的可下载正式版本。客户端只读它来发现可用版本，
-    /// 不在运行时枚举 Git Tag。进 [`revision_of`]（索引是目录内容）。
+    /// 不在运行时枚举 Git Tag。**不进 `revision_of`** —— 它是发布元数据
+    /// （与 `publish_serial` 同类），纳入会让每次重算的指纹对不上。
     #[serde(default)]
     pub asset_releases: Vec<AssetRelease>,
     /// 兼容性规则的目录侧副本（从结构规则表派生），随目录下发供客户端判定。
@@ -1022,9 +1023,11 @@ fn revision_of(catalog: &Catalog) -> String {
         /// 生成时间也是目录描述的一份事实：老目录没有这一格、新目录有，
         /// 不纳入指纹的话客户端刷新会判「已是最新」，永远拿不到它。
         generated_at_by_file: &'a BTreeMap<String, String>,
-        /// 发布索引与兼容规则是目录内容：新增/撤回一个资产版本，检查更新必须看得见
-        asset_releases: &'a [AssetRelease],
+        /// 兼容规则是目录内容：规则变了检查更新必须看得见。
         compatibility_rules: &'a [CompatibilityRule],
+        /* 发布索引不进指纹：它是"哪个 Tag 是哪一版"的元数据（与 publish_serial 同类），
+           不是预设内容。纳入会让每次重算因 publishedAt/commitSha 不同而 revision 永远
+           对不上，破坏发布幂等。索引变化随整份 catalog 字节下发，客户端照样读得到。 */
     }
     let bytes = serde_json::to_vec(&Payload {
         brands: &catalog.brands,
@@ -1037,7 +1040,6 @@ fn revision_of(catalog: &Catalog) -> String {
         plates: &catalog.plates,
         files: &catalog.files,
         generated_at_by_file: &catalog.generated_at_by_file,
-        asset_releases: &catalog.asset_releases,
         compatibility_rules: &catalog.compatibility_rules,
     })
     .unwrap_or_default();
