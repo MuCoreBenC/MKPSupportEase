@@ -732,7 +732,7 @@ fn apply_at(
             at: catalog.published_at.clone(),
             sha256: Some(current_sha.clone()),
             catalog: catalog.catalog_id.clone(),
-            serial: catalog.publish_serial,
+            serial: None,
             revision: Some(catalog.revision.clone()),
             ..SourceRef::default()
         };
@@ -750,7 +750,7 @@ fn apply_at(
             .is_some_and(|last| same_version(last, &version));
         if already_accepted {
             tracing::info!(
-                serial = catalog.publish_serial,
+                serial = None::<u64>,
                 "这一版已经接受过：履历不重复记，旧条目原样保留"
             );
             runtime::provenance::rewrite_keeping_provenance(&skeleton, previous.as_ref())
@@ -772,7 +772,7 @@ fn apply_at(
     } else {
         tracing::info!(
             remaining,
-            serial = catalog.publish_serial,
+            serial = None::<u64>,
             "部分更新：来源记录原样保留（序号不前进，仍会显示有新版）"
         );
         runtime::provenance::rewrite_keeping_provenance(&skeleton, previous.as_ref())
@@ -839,7 +839,7 @@ fn apply_at(
         if remaining == 0 {
             let stamp = runtime::source_ledger::CatalogStamp {
                 catalog_id: catalog.catalog_id.as_deref(),
-                serial: catalog.publish_serial,
+                serial: None,
                 revision: &catalog.revision,
                 published_at: catalog.published_at.as_deref(),
             };
@@ -889,7 +889,7 @@ fn apply_at(
         }
         tracing::info!(
             path = %path,
-            serial = catalog.publish_serial,
+            serial = None::<u64>,
             cloud_sha = %current_sha,
             remaining,
             decisions = %joined,

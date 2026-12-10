@@ -858,7 +858,6 @@ fn catalog_from_artifacts(
     }
     catalog.published_at = published_at.map(str::to_owned);
     catalog.catalog_id = identity.catalog_id.clone();
-    catalog.publish_serial = identity.serial;
     /* 发布索引由发布事务定稿写入；重算只**沿用盘上已有索引**，不重新生成 ——
        索引含 commitSha/publishedAt 这类发布事件字段，重算算不出来，重算该如实沿用它。
        （AGENTS.md §6：不知道就照实说，不拿"现在"顶。） */
@@ -2139,7 +2138,6 @@ pub fn plan_publish(
      * 账本说 42 号"这种半截状态要么根本没提交，要么被 `publish/identity` 闸拦住。
      */
     new_catalog.catalog_id = identity.catalog_id.clone();
-    new_catalog.publish_serial = identity.serial;
     new_catalog.published_at = Some(meta.stamp.clone());
 
     /*
@@ -2358,16 +2356,17 @@ impl PublishIdentity {
     ///
     /// 读不出来 = 不知道（两格都 `None`），不猜一个 —— 与 `publishedAt` 同一套保守口径。
     pub fn inherit_from(delivery_root: &Path) -> Self {
-        let Ok(raw) = std::fs::read(delivery_root.join(NEW_CATALOG_FILE)) else {
-            return Self::default();
-        };
-        let Ok(catalog) = crate::runtime::catalog::Catalog::parse(&raw) else {
-            return Self::default();
-        };
-        Self {
-            catalog_id: catalog.catalog_id.clone(),
-            serial: catalog.publish_serial,
-        }
+        /* catalog 不再带序号；发布身份从账本读（账本 serial 仍是内核幂等真值，
+           不出现在任何用户可见位置）。目录只提供发布线。 */
+        let serial = crate::workbench::app::publish_book::load(delivery_root)
+            .ok()
+            .flatten()
+            .map(|b| b.serial);
+        let catalog_id = std::fs::read(delivery_root.join(NEW_CATALOG_FILE))
+            .ok()
+            .and_then(|raw| crate::runtime::Catalog::parse(&raw).ok())
+            .and_then(|c| c.catalog_id);
+        Self { catalog_id, serial }
     }
 
     /// 一个正式发布事务分到的那一代。
@@ -3994,7 +3993,6 @@ mod tests {
             .expect("入库的交付面 catalog 读得出来");
         rebuilt.published_at = on_disk.published_at.clone();
         rebuilt.catalog_id = on_disk.catalog_id.clone();
-        rebuilt.publish_serial = on_disk.publish_serial;
         assert_eq!(
             committed.trim(),
             rebuilt.to_pretty_json().expect("该序列化得出").trim(),

@@ -99,7 +99,6 @@ fn write_delivery_catalog(repo: &Path) -> Result<(), Box<dyn std::error::Error>>
         if let Ok(prev) = Catalog::parse(&bytes) {
             catalog.published_at = prev.published_at;
             catalog.catalog_id = prev.catalog_id;
-            catalog.publish_serial = prev.publish_serial;
         }
     }
     atomic_write(&out, catalog.to_pretty_json()?.as_bytes())?;

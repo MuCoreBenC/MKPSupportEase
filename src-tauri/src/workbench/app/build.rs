@@ -4536,13 +4536,7 @@ mod tests {
         let (_dir, ctx) = published_ctx();
         let delivery = crate::workbench::paths::delivery_root_at(ctx.real_root());
 
-        // 盘上那一代已经盖成 17，账本还停在 16（上一次发布写一半断掉）
-        let catalog_path = delivery.join(super::super::delivery::NEW_CATALOG_FILE);
-        let catalog = std::fs::read_to_string(&catalog_path).expect("读 catalog");
-        let bumped = catalog.replace("\"publishSerial\": 1", "\"publishSerial\": 17");
-        assert_ne!(catalog, bumped, "夹具的目录该带着第 1 号");
-        crate::fsx::atomic::atomic_write(&catalog_path, bumped.as_bytes()).expect("写 catalog");
-
+        /* 目录不再带序号；内部视图只读账本号（它是发布内核幂等真值，用户不可见）。 */
         let book_path = super::super::publish_book::book_path(&delivery);
         let book = std::fs::read_to_string(&book_path).expect("读账本");
         crate::fsx::atomic::atomic_write(
@@ -4553,9 +4547,9 @@ mod tests {
 
         let view = publish_serial_at(&delivery).expect("只读视图算得出");
         assert_eq!(view.catalog_id, "support-ease");
-        assert_eq!(view.serial, Some(17), "盘上那一号已经发出去了");
-        assert_eq!(view.next_serial, 18);
-        assert!(!view.in_sync, "账本与目录不是同一代 ⇒ 待核对");
+        assert_eq!(view.serial, Some(16), "内部账本号，不来自目录");
+        assert_eq!(view.next_serial, 17);
+        assert!(view.in_sync, "同代与否只认 catalog_hash，不认内部号");
     }
 
     /// 账本与目录同一代 ⇒ `in_sync`；两者都没号（还没发布过的线）不许编出第 0 号。

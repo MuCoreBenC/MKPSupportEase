@@ -239,12 +239,10 @@ pub fn sync_for_source(
 
     let generation_changed = index.revision != catalog.revision
         || index.catalog_id != catalog.catalog_id
-        || index.publish_serial != catalog.publish_serial
         || index.published_at != catalog.published_at;
 
     index.revision = catalog.revision.clone();
     index.catalog_id = catalog.catalog_id.clone();
-    index.publish_serial = catalog.publish_serial;
     index.published_at = catalog.published_at.clone();
     /* 认不出源就**别拿 None 盖掉**记着的那条线：那会让下一趟又放开认领 */
     if source.is_some() {

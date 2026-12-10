@@ -137,19 +137,9 @@ pub struct Catalog {
     pub catalog_id: Option<String>,
     /// **单调发布序号**：只有正式发布事务（`workbench::app::delivery::publish_into`）
     /// 才能让它 +1，`gen-catalog` / 生成只沿用上一次发布的值。
-    ///
-    /// 它回答的是 `revision` 回答不了的那个问题：**发布有没有往前走**。
-    /// `revision` 是内容指纹（SHA，不可比较大小）；这里才是顺序。回滚 = 一次新的发布
-    /// （serial 继续 +1，而 `revision` 回到旧值），所以序号只增不减。
-    ///
-    /// 与 [`Catalog::catalog_id`] **同生同死**（只有一个 ⇒ 目录是坏的，见 [`Catalog::parse`]）。
-    ///
-    /// **不进 [`revision_of`]**。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub publish_serial: Option<u64>,
     /// **数据源通道**：`official` / `development`。由数据源显式声明，不靠地址或分支推断。
-    /// 正式/开发同为同号异构时分叉判定（正式→`Inconsistent`，开发→正常更新）。
-    /// **不进 [`revision_of`]**（与 `publish_serial` 同类，是关于发布的元数据）。
+    /// 正式/开发同为同版本异构时分叉判定（正式→`Inconsistent`，开发→正常更新）。
+    /// **不进 [`revision_of`]**（关于发布的元数据）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_channel: Option<String>,
     /// 开发修订标识。开发快照每次生成新值；正式发布目录不带这一格。
@@ -450,6 +440,16 @@ impl CatalogFile {
 }
 
 impl Catalog {
+    /// 这一代目录正式发布的 Tag 集合（排序去重，作身份/换代判据）。
+    /// 空集合 = 还没发布过正式预设（随包目录 / 索引未就绪），照实说，不编。
+    pub fn asset_tags(&self) -> std::collections::BTreeSet<String> {
+        self.asset_releases
+            .iter()
+            .filter(|r| !r.tag.is_empty())
+            .map(|r| r.tag.clone())
+            .collect()
+    }
+
     pub fn parse(bytes: &[u8]) -> Result<Catalog, AppError> {
         let catalog: Catalog = serde_json::from_slice(bytes).map_err(|e| {
             AppError::corrupted(messages::text("ui.runtime.catalog.377", &[]))
@@ -464,44 +464,12 @@ impl Catalog {
                 ],
             )));
         }
-        /*
-         * **发布身份同生同死**（作者 2026-10-28）：只有一半 = 这份目录被谁手工改坏了。
-         *
-         * 不补救（不替它推一个 ID、也不假定 serial）—— 那种"猜一半"正是这次要根治的
-         * 毛病。老的、从来没带过这两格的目录照常读（两格都 `None` = 不知道哪条线）。
-         */
-        if catalog.catalog_id.is_some() != catalog.publish_serial.is_some() {
-            return Err(AppError::corrupted(messages::text(
-                "ui.runtime.catalog.382",
-                &[
-                    (
-                        "id",
-                        &catalog
-                            .catalog_id
-                            .clone()
-                            .unwrap_or_else(|| "catalogId 缺失".to_owned()),
-                    ),
-                    (
-                        "serial",
-                        &catalog
-                            .publish_serial
-                            .map(|n| n.to_string())
-                            .unwrap_or_else(|| "publishSerial 缺失".to_owned()),
-                    ),
-                ],
-            )));
-        }
         Ok(catalog)
     }
 
     /// **这份目录属于哪条发布线**（`None` = 不知道）。
     pub fn line(&self) -> Option<&str> {
         self.catalog_id.as_deref()
-    }
-
-    /// **这份目录是这条线的第几次发布**（`None` = 不知道；随包旧目录就是这种）。
-    pub fn serial(&self) -> Option<u64> {
-        self.publish_serial
     }
 
     /// 产物形态：pretty JSON + 结尾换行（进仓库当判据资产，diff 要能看）
@@ -880,7 +848,6 @@ impl Catalog {
                  * 随包 bootstrap 也走这条路 ⇒ 它要么是发布产物（带身份），要么老实说不知道。
                  */
                 catalog_id: None,
-                publish_serial: None,
                 /* 构建出的目录不带发布身份：通道/开发修订由发布侧或测试服务注入，
                    发布索引与兼容规则由后续阶段从 Tag / 规则表填入。 */
                 source_channel: None,
@@ -1707,39 +1674,26 @@ mod tests {
     ///
     /// 三支一起咬：两格都缺（老目录）照常读、只缺一个就 `CORRUPTED`、两格都在就照读。
     /// 判据只认形状，不认值 —— "哪个 ID 才算官方"是发布账本的事，不在解析层。
+    /// 序号已移除：目录身份只有 `catalogId` + `assetReleases[].tag`，缺就照实说不知道。
     #[test]
-    fn the_release_identity_is_all_or_nothing() {
+    fn the_release_identity_is_read_all_or_nothing() {
         let base = r#""catalogSchema": 1, "revision": "abc", "machines": [], "files": []"#;
 
         let neither = format!("{{ {base} }}");
-        let c = Catalog::parse(neither.as_bytes()).expect("老目录（两格都缺）照常读");
+        let c = Catalog::parse(neither.as_bytes()).expect("老目录（没身份）照常读");
         assert_eq!(c.line(), None, "没写 = 不知道是哪条线，不是默认官方");
-        assert_eq!(c.serial(), None);
+        assert!(c.asset_tags().is_empty());
 
         let id_only = format!(r#"{{ {base}, "catalogId": "support-ease" }}"#);
-        assert_eq!(
-            Catalog::parse(id_only.as_bytes()).unwrap_err().code,
-            crate::error::ErrorCode::Corrupted,
-            "只有 ID 没有序号 —— 不许替它编一个序号"
-        );
-
-        let serial_only = format!(r#"{{ {base}, "publishSerial": 7 }}"#);
-        assert_eq!(
-            Catalog::parse(serial_only.as_bytes()).unwrap_err().code,
-            crate::error::ErrorCode::Corrupted,
-            "只有序号没有 ID —— 那序号说不清属于哪条线"
-        );
-
-        let both = format!(r#"{{ {base}, "catalogId": "support-ease", "publishSerial": 7 }}"#);
-        let c = Catalog::parse(both.as_bytes()).expect("两格齐了照读");
+        let c = Catalog::parse(id_only.as_bytes()).expect("只有线身份也照读（Tag 可以还没发）");
         assert_eq!(c.line(), Some("support-ease"));
-        assert_eq!(c.serial(), Some(7));
+        assert!(c.asset_tags().is_empty(), "没发过预设 ⇒ Tag 集合为空，不编");
     }
 
     /// **发布身份不进内容指纹**：同内容重发（只有序号变）`revision` 必须不变。
     ///
-    /// 反过来咬的是"别拿序号冒充内容"：序号变了而 `revision` 一分没动 = 一次
-    /// 没有内容变化的发布（回执要说"产物无变化"，判定也据此判 `Unchanged`）。
+    /// 反过来咬的是"别拿发布元数据冒充内容"：Tag 集合 / 发布线 / 发布时刻变了而
+    /// `revision` 一分没动 = 一次没有内容变化的发布（判定据此判 `Unchanged`）。
     #[test]
     fn the_release_identity_stays_out_of_the_content_fingerprint() {
         let catalog = Catalog::build_from_repo(&repo_root()).unwrap();
@@ -1747,12 +1701,11 @@ mod tests {
 
         let mut republished = catalog.clone();
         republished.catalog_id = Some("support-ease".to_owned());
-        republished.publish_serial = Some(42);
         republished.published_at = Some("2026-10-28T00:00:00Z".to_owned());
         assert_eq!(
             revision_of(&republished),
             before,
-            "序号 / 发布线 / 发布时刻都不描述内容 —— 指纹一动，OTA 就会以为内容变了"
+            "Tag / 发布线 / 发布时刻都不描述内容 —— 指纹一动，OTA 就会以为内容变了"
         );
 
         /* 内容真的变了才许动指纹（这里改一份的字节） */

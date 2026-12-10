@@ -240,7 +240,6 @@ pub fn verify_delivery(
     })?;
     let catalog = crate::runtime::Catalog::parse(&bytes)?;
     report.files_checked = catalog.files.len();
-    report.serial = catalog.publish_serial;
     report.catalog_id = catalog.catalog_id.clone();
 
     /* ① 目录登记的每一份，在发布根下真有、字节对得上 */
@@ -268,28 +267,20 @@ pub fn verify_delivery(
     /* ② 账本与目录是不是同一代（两个都说得出身份时才比） */
     match publish_book::load(delivery_root)? {
         None => {
-            if catalog.publish_serial.is_some() {
+            if catalog.catalog_id.is_some() {
                 report
                     .problems
-                    .push("目录有发布序号，但交付根里没有发布账本 —— 生成 / 发布不同源".to_owned());
+                    .push("目录有发布身份，但交付根里没有发布账本 —— 生成 / 发布不同源".to_owned());
             }
         }
         Some(book) => {
             if !book.matches_catalog(&bytes) {
-                /* 同一个号、内容变了 = 生成过还没发布（常规中间态）；
-                号都对不上才是两处真的错代。两件事分开说，别都叫"不是同一代" */
-                let same_serial = catalog.publish_serial == Some(book.serial);
-                report.problems.push(if same_serial {
-                    format!(
-                        "第 {} 号已按当前源重算过，但还没发布（账本记的仍是上一代内容）—— 发一次就同一代",
-                        book.serial
-                    )
-                } else {
-                    format!(
-                        "账本说的是第 {} 号（{}），与盘上这份目录不是同一代",
-                        book.serial, book.revision
-                    )
-                });
+                /* 账本只认 catalog 全文摘要：不匹配 = 生成过还没发布（常规中间态）。
+                   序号已移除，不再拿号说事。 */
+                report.problems.push(format!(
+                    "目录已按当前源重算过，但还没发布（账本记的仍是上一代内容 {}）—— 发一次就同一代",
+                    book.revision
+                ));
             }
             if book.catalog_id != catalog.catalog_id.clone().unwrap_or_default() {
                 report

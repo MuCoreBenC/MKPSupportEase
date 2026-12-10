@@ -383,7 +383,7 @@ fn judge_against(
         source_catalog: version.and_then(|v| v.catalog.clone()),
         source_serial: version.and_then(|v| v.serial),
         cloud_catalog: judge.catalog.catalog_id.clone(),
-        cloud_serial: judge.catalog.publish_serial,
+        cloud_serial: None,
         unverified_reason: None,
     };
     /*
@@ -453,14 +453,18 @@ fn judge_against(
     /* 目录里登记的云端原文摘要：给「更多」对照用 */
     facts.cloud_sha256 = file.expected_sha().map(str::to_owned);
 
-    /* ① 来源有没有发布线 / 序号：老副本没有，老目录也没有 */
-    let (Some(source_line), Some(source_serial)) = (&facts.source_catalog, facts.source_serial)
-    else {
+    /* ① 来源有没有发布线 / Tag：老副本没有，老目录也没有 */
+    let Some(source_line) = facts.source_catalog.as_deref() else {
         return unknown!("no_release_line");
     };
-    let (Some(cloud_line), Some(cloud_serial)) = (&facts.cloud_catalog, facts.cloud_serial) else {
+    let Some(cloud_line) = facts.cloud_catalog.as_deref() else {
         return unknown!("catalog_without_identity");
     };
+    /* 身份 = 来源记录的 release_tag；缺就说不清，不拿序号/时间顶 */
+    let source_tag = version
+        .and_then(|v| v.release_tag.as_deref())
+        .or_else(|| origin.and_then(|o| o.release_tag.as_deref()));
+    let cloud_tags = judge.catalog.asset_tags();
 
     /*
      * ①½ **源身份不同 ⇒ 不比较**（2026-10-28 复审补上的一道）。
@@ -497,15 +501,35 @@ fn judge_against(
         }
     }
 
-    /* ② 同不同一条线 —— 不同线时序号毫无可比性（两条线各自数各自的号） */
+    /* ② 同不同一条线 —— 不同线时 Tag 毫无可比性（两条线各发各的） */
     if source_line != cloud_line {
         return verdict!(BasedOn::Elsewhere, None);
     }
 
-    /* ③ 发布顺序 */
-    if cloud_serial < source_serial {
+    /* ③ 发布顺序：按 Tag 身份判，不用序号。
+       来源 Tag 不在云端集合 ⇒ 来源比云端新 ⇒ `Newer`（不把用户往回带）；
+       来源 Tag 在集合、且集合只有它 ⇒ 同代；
+       来源 Tag 在集合、云端还有更新 Tag ⇒ 发布前进。
+       缺 Tag 就说不清，不编。 */
+    let Some(src_tag) = source_tag else {
+        return unknown!("no_release_line");
+    };
+    if cloud_tags.is_empty() {
+        return unknown!("catalog_without_identity");
+    }
+    if !cloud_tags.contains(src_tag) {
         return verdict!(BasedOn::Newer, None);
     }
+    /* 来源 Tag 是不是云端最新的那个：是 ⇒ 同代；不是 ⇒ 云端已经往前发了。
+       Tag 形如 preset-v<base>.<n>，末尾数字即系列序号（同一客户端系列内可比）。 */
+    let tail_num = |t: &str| {
+        t.rsplit('.')
+            .next()
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(0)
+    };
+    let src_num = tail_num(src_tag);
+    let forward = cloud_tags.iter().any(|t| tail_num(t) > src_num);
 
     /*
      * ④ 内容：来源记的是**它当时基于的那一版**的摘要，不是这份文件现在的字节
@@ -520,21 +544,20 @@ fn judge_against(
         _ => return unknown!("no_sha"),
     };
 
-    if cloud_serial == source_serial {
+    if !forward {
         if same_content {
             return verdict!(BasedOn::Current, None);
         }
         /*
-         * 同号异字节：按数据源通道分叉（预设版本体系 Spec §4.4）。
-         * - official：同一代发布目录不再唯一 ⇒ `Inconsistent`（数据坏了，不进更新流程）。
+         * 同一 Tag 异字节：按数据源通道分叉（预设版本体系 Spec §4.4）。
+         * - official：同一 Tag 指向两种内容 ⇒ `Inconsistent`（数据坏了，不进更新流程）。
          * - development：开发快照同修订换了内容 ⇒ 正常 `Outdated`，可更新。
-         *   这正是"云端数据异常"误报的根治点。
          */
         let is_dev = judge.catalog.source_channel.as_deref() == Some("development");
         return verdict!(if is_dev { BasedOn::Outdated } else { BasedOn::Inconsistent }, None);
     }
 
-    /* 云端序号更大：发布确实往前走了。但对**这一份**来说，还可能什么都没变 */
+    /* 云端 Tag 集合前进：发布确实往前走了。但对**这一份**来说，还可能什么都没变 */
     verdict!(
         if same_content {
             BasedOn::Unchanged
@@ -1648,7 +1671,7 @@ impl CatalogLine {
     pub fn of(catalog: &Catalog) -> Option<Self> {
         Some(Self {
             catalog_id: catalog.catalog_id.clone()?,
-            serial: catalog.publish_serial,
+            serial: None,
             published_at: catalog.published_at.clone(),
             generated_at: None,
         })
@@ -2185,19 +2208,36 @@ mod tests {
         );
     }
 
-    /// **给目录盖上发布身份**（`catalogId` + 第 N 号）—— 三问题模型判定的前提。
+    /// **给目录盖上发布身份**（`catalogId` + 一个 Tag）—— 三问题模型判定的前提。
+    /// 参数仍是代次号（测试沿用旧调用形状），内部映射到 `preset-v0.0.<n>`。
     fn stamp(catalog: &mut Catalog, serial: u64) {
         catalog.catalog_id = Some("support-ease".to_owned());
-        catalog.publish_serial = Some(serial);
+        /* 模拟发布历史：目录持有 1..=serial 的所有 Tag。
+           来源 source_at(n) 的 Tag 落在其中 ⇒ 同代或前进，与旧序号语义一致。 */
+        for n in 1..=serial {
+            let tag = format!("preset-v0.0.{n}");
+            catalog.asset_releases.push(crate::runtime::catalog::AssetRelease {
+                asset_kind: crate::runtime::catalog::AssetKind::Mkp,
+                asset_key: "A1".to_owned(),
+                tag: tag.clone(),
+                commit_sha: "c".to_owned(),
+                version: tag.trim_start_matches("preset-v").to_owned(),
+                base_client_version: None,
+                compatibility: None,
+                sha256: catalog.files.first().and_then(|f| f.sha256.clone()).unwrap_or_default(),
+                status: crate::runtime::catalog::ReleaseStatus::Active,
+                published_at: "2026-01-01T00:00:00Z".to_owned(),
+            });
+        }
     }
 
-    /// 一份"基于第 serial 号发布的 `text` 那一版"的来源记录。
+    /// 一份"基于第 serial 代发布的 `text` 那一版"的来源记录（Tag 身份）。
     fn source_at(serial: u64, text: &str) -> SourceRef {
         SourceRef {
             file: Some("delivery/mkp/presets/A1-standard.toml".to_owned()),
             sha256: Some(source_record::sha256_hex(text)),
             catalog: Some("support-ease".to_owned()),
-            serial: Some(serial),
+            release_tag: Some(format!("preset-v0.0.{serial}")),
             ..SourceRef::default()
         }
     }
@@ -2303,7 +2343,6 @@ mod tests {
         let gh = github();
         let mut catalog = catalog_with(vec![entry_bytes("A1-standard.toml", "云端第二版")]);
         catalog.catalog_id = Some("someone-else".to_owned());
-        catalog.publish_serial = Some(99);
         let v = source_verdict(
             &judge(&catalog, Some(&gh)),
             Some(&record_of(&source_at(42, "云端第一版"))),
@@ -2416,9 +2455,9 @@ mod tests {
             "目录没说是哪条线 —— 比不了"
         );
 
-        /* 序号认不出（被手工改成非数字）时，来源记录里那一格是 None ⇒ 同样 Unverified */
+        /* Tag 认不出（老来源记录没写 release_tag）⇒ 同样 Unverified */
         let half = record_of(&SourceRef {
-            serial: None,
+            release_tag: None,
             ..source_at(43, "云端第一版")
         });
         assert_eq!(

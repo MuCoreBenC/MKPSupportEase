@@ -810,7 +810,7 @@ pub async fn fetch_cloud_preset(
             let identity = runtime::source::current_identity(&root)?;
             let stamp = runtime::source_ledger::CatalogStamp {
                 catalog_id: catalog.catalog_id.as_deref(),
-                serial: catalog.publish_serial,
+                serial: None,
                 revision: &catalog.revision,
                 published_at: catalog.published_at.as_deref(),
             };
@@ -826,7 +826,7 @@ pub async fn fetch_cloud_preset(
                     .as_ref()
                     .map(|id| runtime::download::ReleaseIdentity {
                         catalog_id: id.clone(),
-                        serial: catalog.publish_serial,
+                        serial: None,
                         published_at: catalog.published_at.clone(),
                     }),
                 catalog_revision: catalog.revision.clone(),

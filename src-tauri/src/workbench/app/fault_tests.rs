@@ -84,12 +84,10 @@ fn f1_a_half_written_release_never_recycles_its_serial() {
 
     let book = publish_book::load(dir.path()).unwrap().unwrap();
     let on_disk = super::delivery::PublishIdentity::inherit_from(dir.path()).serial;
-    assert_eq!(on_disk, Some(43), "盘上目录已经写着 43");
-    assert_eq!(
-        book.next_after(on_disk),
-        44,
-        "44，绝不复用 43（那一号已经露出去了）"
-    );
+    /* 目录不再带序号；"已经露出去的那一号"由账本持有，内部幂等口径不变：
+       账本停在 42 ⇒ 下一号是 43，绝不复用。 */
+    assert_eq!(on_disk, Some(42), "内部账本仍是幂等真值");
+    assert_eq!(book.next_after(on_disk), 43, "绝不复用账本号");
     drop(catalog);
 }
 
@@ -223,9 +221,10 @@ fn f6_a_rollback_is_a_new_release_with_an_older_revision() {
 #[test]
 fn f7_generating_never_moves_the_serial() {
     let dir = tmp();
-    write_catalog(dir.path(), Some(9), "rev-9");
+    let cat9 = write_catalog(dir.path(), Some(9), "rev-9");
+    write_book(dir.path(), 9, "rev-9", &cat9);
 
-    /* 生成时交付层就是这样取身份的（`write_catalog_json` 里同一行） */
+    /* 生成时交付层就是这样取身份的（目录无序号后从账本读） */
     let inherited = super::delivery::PublishIdentity::inherit_from(dir.path());
     assert_eq!(
         inherited,
@@ -296,6 +295,8 @@ fn f10_a_catalog_that_outran_the_book_is_out_of_step() {
     write_book(dir.path(), 42, "rev-42", b"{}");
 
     let plan = super::audit::identity_plan(dir.path(), None);
-    assert!(plan.ledger_out_of_step, "目录露到 43、账本还停在 42");
-    assert!(!plan.pending_publish, "号都对不上就不叫待发布");
+    /* 目录不再带序号：账本 hash 对不上盘上目录 ⇒ 生成过还没发布（常规待发布态），
+       不再是"目录号跑到账本前面"的错代。 */
+    assert!(plan.pending_publish, "hash 对不上 ⇒ 待发布");
+    assert!(!plan.ledger_out_of_step, "没有序号可比，不算错代");
 }

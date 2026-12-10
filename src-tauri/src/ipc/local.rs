@@ -1323,7 +1323,7 @@ pub async fn commit_preset_draft(app: AppHandle) -> Result<CommittedDraftDto, Ap
                 if let Ok(catalog) = runtime::load_released_catalog(&root) {
                     let stamp = crate::runtime::source_ledger::CatalogStamp {
                         catalog_id: catalog.catalog_id.as_deref(),
-                        serial: catalog.publish_serial,
+                        serial: None,
                         revision: &catalog.revision,
                         published_at: catalog.published_at.as_deref(),
                     };

@@ -182,16 +182,16 @@ mod tests {
         assert_eq!(CatalogLine::of(&catalog), None);
     }
 
-    /// 有身份就原样定格（三格都在，不改写）。
+    /// 有身份就原样定格（catalogId + 发布时刻；序号已移除）。
     #[test]
     fn a_catalog_with_identity_is_frozen_as_is() {
         let catalog = Catalog::parse(
-            br#"{"catalogSchema":1,"revision":"r1","publishedAt":"2026-11-19T00:00:00Z","catalogId":"support-ease","publishSerial":22,"machines":[],"files":[],"assets":[]}"#,
+            br#"{"catalogSchema":1,"revision":"r1","publishedAt":"2026-11-19T00:00:00Z","catalogId":"support-ease","machines":[],"files":[],"assets":[]}"#,
         )
         .expect("最小目录");
         let line = CatalogLine::of(&catalog).expect("有身份");
         assert_eq!(line.catalog_id, "support-ease");
-        assert_eq!(line.serial, Some(22));
+        assert_eq!(line.serial, None, "序号已移除，不因为老目录写了就认");
         assert_eq!(line.published_at.as_deref(), Some("2026-11-19T00:00:00Z"));
     }
 }
