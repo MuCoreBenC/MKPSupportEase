@@ -359,7 +359,7 @@ fn cmd_verify() -> Result<i32, AppError> {
             "ok": problems.is_empty(),
             "changed": false,
             "filesChecked": report.files_checked,
-            "publishSerial": report.serial,
+            "publishTag": report.serial,
             "catalogId": report.catalog_id,
             "problems": problems,
             "summary": if report.problems.is_empty() {
@@ -621,7 +621,7 @@ fn cmd_publish(dry_run: bool, republish: bool, confirmed: bool) -> Result<i32, A
                         | app_pkg::PublishStage::StatusRead
                 ),
             "stage": report.stage,
-            "publishSerial": report.publish_serial,
+            "publishTag": report.publish_serial,
             "catalogId": report.catalog_id,
             "revision": report.revision,
             "commit": report.commit,
