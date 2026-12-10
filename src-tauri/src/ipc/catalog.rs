@@ -56,6 +56,44 @@ impl Drop for DownloadGuard {
     }
 }
 
+/// 下载前的统一兼容闸：三个下载入口共用。索引就绪即严格模式，只放行
+/// 解析器选出的兼容版本；索引未就绪时回退（老目录照常工作）。
+/// 返回该文件的 AssetRelease（含实际版本/Tag），供来源记录追溯。
+fn gate_catalog_file(
+    catalog: &runtime::Catalog,
+    file: &runtime::catalog::CatalogFile,
+) -> Result<Option<runtime::catalog::AssetRelease>, AppError> {
+    let asset_key = if file.version_id.is_empty() {
+        file.machine_id.clone()
+    } else {
+        format!("{}/{}", file.machine_id, file.version_id)
+    };
+    let asset_kind = if file.kind == runtime::catalog::kind::PRESET {
+        runtime::catalog::AssetKind::Mkp
+    } else {
+        runtime::catalog::AssetKind::Slicer
+    };
+    match runtime::asset_resolver::gate_download(catalog, asset_kind, &asset_key) {
+        Ok(release) => {
+            /* 解析器选出的兼容版本必须与请求的文件一致；不一致说明页面拿到了旧目标，
+               拒绝并让前端重拉解析结果（不静默下另一个文件）。 */
+            if release.sha256 != file.sha256.clone().unwrap_or_default() {
+                return Err(AppError::not_supported(messages::text(
+                    "ui.ipc.catalog.incompatible",
+                    &[],
+                ))
+                .with_message_code("E_CATALOG_INCOMPATIBLE_001"));
+            }
+            Ok(Some(release))
+        }
+        Err(runtime::asset_resolver::GateError::IndexNotReady) => Ok(None),
+        Err(runtime::asset_resolver::GateError::NotSupported { .. }) => Err(
+            AppError::not_supported(messages::text("ui.ipc.catalog.incompatible", &[]))
+                .with_message_code("E_CATALOG_INCOMPATIBLE_001"),
+        ),
+    }
+}
+
 pub(super) fn enter_download(action: &str, file_name: &str) -> Option<DownloadGuard> {
     let key = format!("{action}:{file_name}");
     let mut set = downloads_in_flight().lock().ok()?;
@@ -378,6 +416,9 @@ pub async fn download_runtime_file(
                     ))
                 })?;
 
+            /* 统一下载闸：索引就绪即严格模式，只放行解析器选出的兼容版本 */
+            let _release = gate_catalog_file(&catalog, file)?;
+
             // 目录给了期望大小就用它当水位总量；没给（随包 bootstrap 目录）就照实
             // 不报百分比 —— `total: None` 在界面上是"不知道还有多少"，不是 0
             let expected = file.expected_size();
@@ -530,6 +571,8 @@ pub async fn download_runtime_files(
                             &[("name", &name.to_string())],
                         ))
                     })?;
+                /* 统一下载闸：索引就绪即严格模式，任一不兼容整批拒绝（不留半批下载） */
+                gate_catalog_file(&catalog, file)?;
                 wanted.push(file.clone());
             }
 
@@ -738,6 +781,8 @@ pub async fn fetch_cloud_preset(
                         &[("file_name", &file_name.to_string())],
                     ))
                 })?;
+            /* 统一下载闸：索引就绪即严格模式，只放行解析器选出的兼容版本 */
+            let _release = gate_catalog_file(&catalog, file)?;
             /*
              * ★ 显式下载 = **真实联网取当前云端版**（2026-10-29 作者口径）。
              *
@@ -1495,7 +1540,7 @@ pub async fn apply_remote_update(app: AppHandle) -> Result<String, AppError> {
                 remote.min_client_version.as_deref(),
             ) {
                 return Err(
-                    AppError::not_supported(messages::text("ui.ipc.catalog.078", &[])).with_detail(
+                    AppError::not_supported(messages::text("ui.ipc.catalog.incompatible", &[])).with_detail(
                         format!(
                             "远端目录结构签名 {} 本构建读不了（minClient={:?}）",
                             remote.structure_signature, remote.min_client_version

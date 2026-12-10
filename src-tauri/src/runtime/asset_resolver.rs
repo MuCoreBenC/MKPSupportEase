@@ -178,11 +178,84 @@ fn resolve_one(req: &AssetRequest, input: &ResolveInput<'_>) -> Resolution {
     }
 }
 
+/// 本构建支持的结构版本。与前端 `src/api/assetCapabilities.ts` 同一份事实；
+/// 新增一代结构时两处一起改，测试钉死同步。
+pub const SUPPORTED_SCHEMA_VERSIONS: &[u32] = &[1, 2];
+
+/// 下载闸的结果。索引未就绪时回退（`IndexNotReady`），让现有目录级校验照常工作；
+/// 索引已就绪但无兼容候选时拒绝（`NotSupported`），不取字节、不落盘。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GateError {
+    IndexNotReady,
+    NotSupported { asset_key: String, compat: CompatResult },
+}
+
+/// 三个下载入口共用的闸：索引非空即严格模式，只放行解析出的兼容版本。
+/// 返回的 `AssetRelease.tag` 是这次实际使用的版本身份，供下载记录追溯。
+pub fn gate_download(
+    catalog: &super::catalog::Catalog,
+    kind: super::catalog::AssetKind,
+    asset_key: &str,
+) -> Result<super::catalog::AssetRelease, GateError> {
+    if catalog.asset_releases.is_empty() {
+        return Err(GateError::IndexNotReady);
+    }
+    let client = ClientCapabilities {
+        supported_schema_versions: SUPPORTED_SCHEMA_VERSIONS.to_vec(),
+        capabilities: vec![],
+    };
+    let requests = [AssetRequest {
+        asset_kind: kind,
+        asset_key: asset_key.to_owned(),
+    }];
+    let mut out = resolve_assets(&ResolveInput {
+        releases: &catalog.asset_releases,
+        rules: &catalog.compatibility_rules,
+        channel: catalog.source_channel.as_deref(),
+        client: &client,
+        requests: &requests,
+    });
+    let res = out.pop().ok_or(GateError::IndexNotReady)?;
+    match res.chosen {
+        Some(release) => Ok(release),
+        None => Err(GateError::NotSupported {
+            asset_key: asset_key.to_owned(),
+            compat: res.compat,
+        }),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::runtime::asset_release::{make_release, parse_mkp_version};
-    use crate::runtime::catalog::Compatibility;
+    use crate::runtime::catalog::{Catalog, Compatibility};
+
+    #[test]
+    fn gate_falls_back_when_index_not_ready() {
+        let c = Catalog::default();
+        assert_eq!(
+            gate_download(&c, AssetKind::Mkp, "A1/fast"),
+            Err(GateError::IndexNotReady),
+        );
+    }
+
+    #[test]
+    fn gate_allows_compatible_and_rejects_incompatible() {
+        let c = Catalog {
+            asset_releases: vec![mkp("0.19.1.8", 1), mkp("0.21.1.0", 3)],
+            ..Catalog::default()
+        };
+        let ok = gate_download(&c, AssetKind::Mkp, "A1_MINI-fast").unwrap();
+        assert_eq!(ok.version, "0.19.1.8", "旧客户端拿到最后兼容版");
+
+        let mut strict = c;
+        strict.asset_releases = vec![mkp("0.21.1.0", 3)];
+        assert!(matches!(
+            gate_download(&strict, AssetKind::Mkp, "A1_MINI-fast"),
+            Err(GateError::NotSupported { .. }),
+        ));
+    }
 
     fn mkp(v: &str, schema: u32) -> AssetRelease {
         let (base, _) = parse_mkp_version(v).unwrap();
