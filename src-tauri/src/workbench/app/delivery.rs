@@ -2146,6 +2146,14 @@ pub fn plan_publish(
      */
     let rules = crate::runtime::structure::RuleTable::load(publish_root)?;
     new_catalog.apply_min_client(&rules);
+    /* 正式发布索引：在 revision 快照进 PublishPlan 之前填入，索引进 revision_of，
+       写盘的 catalog 与账本记的是同一代。commitSha 用父提交（与账本滞后一代同口径）。 */
+    let releases = crate::runtime::asset_release::build_releases_for_publish(
+        &new_catalog,
+        meta.commit_sha.as_deref().unwrap_or_default(),
+        &meta.stamp,
+    );
+    new_catalog.set_asset_releases(releases);
     let minimum_client = new_catalog.min_client_version.clone().unwrap_or_default();
 
     let manifest = serde_json::json!({

@@ -918,6 +918,13 @@ impl Catalog {
         self.revision = revision_of(self);
     }
 
+    /// 写入正式发布索引并重算指纹。索引是目录内容（进 `revision_of`）——
+    /// 发布定稿在快照 revision 之前调用它，保证写盘的字节与账本记的是同一代。
+    pub fn set_asset_releases(&mut self, releases: Vec<AssetRelease>) {
+        self.asset_releases = releases;
+        self.revision = revision_of(self);
+    }
+
     /* ---------- 消费端的只读访问面（ipc/presets 的九条命令从这里出数） ---------- */
 
     /// 按 ID 找机型。**别名不走这里** —— 别名是外部叫法，不是主键
