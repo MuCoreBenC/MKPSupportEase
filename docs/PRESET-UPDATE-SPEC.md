@@ -15,11 +15,12 @@
 | --- | --- | --- | --- | --- |
 | 本机没有这一份 | `localState = none` | 未下载 | **下载** | `presetTree.ts` `updateStatusOf` 第一支 |
 | 本地基于旧版 | `basedOn = outdated` | 有新版本 | **更新** | 同上 |
+| 开发源同修订换了内容 | `basedOn = outdated`（`sourceChannel = development`） | 有新版本 | **更新** | `runtime/local.rs` `judge_against` ④（开发渠道同号异字节按正常更新，不报异常） |
 | 发布前进了，但这一份字节没变 | `basedOn = unchanged` | 可更新 | **更新** | 同上（允许重新下载补齐字段） |
 | 已是最新 | `basedOn = current` | 已是最新 | — | 同上 |
 | 别的分支下载的那份 | `basedOn = elsewhere` | 不同分支，不比较 | — | `runtime/local.rs` `judge_against` ①½（ref 不同） |
 | 云端比本机旧 | `basedOn = newer` | 云端比本机旧 | — | 同上 ③（`cloud_serial < source_serial`） |
-| 目录自相矛盾 | `basedOn = inconsistent` | 云端数据异常 | — | 同上（同序号、字节却不同） |
+| 正式源目录自相矛盾 | `basedOn = inconsistent`（`sourceChannel = official`） | 云端数据异常 | — | 同上（同序号、字节却不同；仅正式源，开发源不算异常） |
 | 说不清版本关系 | `basedOn = unverified` | 原因来自 `unverifiedReason` | — | 同上（缺发布线 / 缺身份 / 缺摘要 / 不在目录里） |
 | 用户自己拷出来的独立一份 | `detached` | 本地副本 | — | `presetTree.ts`（开关关着时不跟云端算账） |
 | 用户改过归属的那份不再认领 | `ownAttribution = true`（原主份已脱离） | 未下载 | **下载** | 主份认领门：`presetTree.ts` `isMainCopy` + `ipc/local.rs` `get_local_preset_index` |

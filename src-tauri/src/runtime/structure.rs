@@ -474,7 +474,9 @@ impl RuleTable {
     /// 该登记的下一行长什么样（发布闸红的时候直接印给人看）。
     pub fn suggestion(&self, signature: &str) -> String {
         format!(
-            "[[signature]]\nsignature = '{signature}'\nminClient = '?'  # 哪个正式版起读得懂这一代\n\
+            "[[signature]]\nsignature = '{signature}'\nminClient = '?'  # 仅快速筛选，不参与最终兼容判定\n\
+             schemaVersion = ?  # 最终判据：这一代的结构版本\n\
+             requiredCapabilities = []  # 最终判据：读它需要的能力\n\
              note = '这一代改了什么'"
         )
     }

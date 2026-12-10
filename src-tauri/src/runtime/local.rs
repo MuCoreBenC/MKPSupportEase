@@ -521,18 +521,17 @@ fn judge_against(
     };
 
     if cloud_serial == source_serial {
-        return verdict!(
-            if same_content {
-                BasedOn::Current
-            } else {
-                /*
-                 * 同一发布线的同一序号，字节却变了 —— 那一代发布目录不再唯一。
-                 * 不是"有新版"，是**数据坏了**：界面出异常码，不进更新流程。
-                 */
-                BasedOn::Inconsistent
-            },
-            None,
-        );
+        if same_content {
+            return verdict!(BasedOn::Current, None);
+        }
+        /*
+         * 同号异字节：按数据源通道分叉（预设版本体系 Spec §4.4）。
+         * - official：同一代发布目录不再唯一 ⇒ `Inconsistent`（数据坏了，不进更新流程）。
+         * - development：开发快照同修订换了内容 ⇒ 正常 `Outdated`，可更新。
+         *   这正是"云端数据异常"误报的根治点。
+         */
+        let is_dev = judge.catalog.source_channel.as_deref() == Some("development");
+        return verdict!(if is_dev { BasedOn::Outdated } else { BasedOn::Inconsistent }, None);
     }
 
     /* 云端序号更大：发布确实往前走了。但对**这一份**来说，还可能什么都没变 */
@@ -2360,9 +2359,25 @@ mod tests {
         assert_eq!(
             conflict.based_on,
             BasedOn::Inconsistent,
-            "同一条线同一个序号，内容却变了 —— 发布目录不唯一"
+            "正式源同一条线同一个序号，内容却变了 —— 发布目录不唯一"
         );
         assert!(!conflict.based_on.allows_update(), "自相矛盾时不许更新");
+
+        /* 同样的同号异字节，但数据源显式声明 development ⇒ 正常更新，不报异常。 */
+        let mut dev = catalog_with(vec![entry_bytes("A1-standard.toml", "云端第一版")]);
+        stamp(&mut dev, 43);
+        dev.source_channel = Some("development".to_owned());
+        let dev_same_serial = source_verdict(
+            &judge(&dev, Some(&gh)),
+            Some(&record_of(&source_at(43, "另一个字节"))),
+            Some(&gh),
+        );
+        assert_eq!(
+            dev_same_serial.based_on,
+            BasedOn::Outdated,
+            "开发快照同修订换内容 ⇒ 正常 Outdated，不是云端数据异常"
+        );
+        assert!(dev_same_serial.based_on.allows_update());
     }
 
     /// **老副本 / 老目录缺发布身份** ⇒ `Unverified`：不声称有新版、不给更新。

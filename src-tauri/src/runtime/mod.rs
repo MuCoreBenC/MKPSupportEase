@@ -31,6 +31,7 @@ use postprocess::diag::messages;
 /// **应用事务**：已存在的本地资源 → 当前使用（校验不过不落指针）
 pub mod apply;
 pub mod asset_release;
+pub mod asset_resolver;
 /// 引导图的哈希缓存（不进预设下载体系，只读成品图字节）。
 pub mod asset_cache;
 /// **备份与恢复**（2026-10-17）：一个 zip = 这台机器的全部家当（设置 / catalog /
