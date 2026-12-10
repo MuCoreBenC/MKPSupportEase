@@ -1222,15 +1222,18 @@ text_ja = "このプリセットには新版の SupportEase が必要です"
 
 ["ui.ipc.catalog.079"]
 text = "应用远端目录没跑到终局"
+text_en = "Applying the remote catalog did not run to completion"
+text_zh_tw = "應用遠端目錄沒跑到終局"
+text_ja = "リモートカタログの適用が完了しませんでした"
 
 ["ui.ipc.catalog.incompatible"]
+code = "E_CATALOG_INCOMPATIBLE_001"
 text = "这个预设不支持当前客户端，请到设置页检查更新升级"
 text_en = "This preset is not supported by this client. Check for updates in Settings."
 text_zh_tw = "這個預設不支援目前客戶端，請到設定頁檢查更新升級"
 text_ja = "このプリセットは現在のクライアントでは使用できません。設定で更新を確認してください"
-text_en = "Applying the remote catalog did not run to completion"
-text_zh_tw = "應用遠端目錄沒跑到終局"
-text_ja = "リモートカタログの適用が完了しませんでした"
+params = []
+note = "下载的预设不被本客户端支持时，指向设置页检查更新"
 
 ["ui.ipc.catalog.080"]
 text = "检查软件更新没跑到终局"

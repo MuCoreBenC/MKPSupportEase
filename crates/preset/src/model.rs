@@ -376,6 +376,18 @@ pub struct SourceRef {
     pub serial: Option<u64>,
     /// 目录指纹。
     pub revision: Option<String>,
+    /// 数据源通道（`official` / `development`）。与地址/分支无关，由数据源显式声明。
+    pub channel: Option<String>,
+    /// 实际使用的正式 Tag（`preset-v*` / `slicer-v*`）；开发快照留空。
+    pub release_tag: Option<String>,
+    /// 实际使用的资产版本号（`0.19.1.8` / `3`）。
+    pub release_version: Option<String>,
+    /// 资产类型（`mkp` / `slicer`）。
+    pub asset_kind: Option<String>,
+    /// 资产身份（`machine_id/version_id` 或切片器 id）。
+    pub asset_key: Option<String>,
+    /// 本次落盘字节的 SHA-256（与 `sha256` 同源，供套餐逐资产追溯）。
+    pub content_digest: Option<String>,
 }
 
 impl SourceRef {
