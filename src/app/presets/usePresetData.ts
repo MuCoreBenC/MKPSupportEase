@@ -90,6 +90,7 @@ import type {
   PresetAssetRelease,
   PresetCompatibilityRule,
 } from '../../api/contract'
+import { CLIENT_ASSET_CAPABILITIES } from '../../api/assetCapabilities'
 import { isAppError } from '../../api/contract'
 import { useLocale, useT } from '../../i18n'
 import { localizeMachines } from '../shared/dataLabel'
@@ -1616,11 +1617,7 @@ export function usePresetData(importRevision = 0): PresetData {
      */
     resolveForDownload: (
       requests: Array<{ assetKind: 'mkp' | 'slicer'; assetKey: string }>,
-    ) =>
-      api.resolveAssetVersions(requests, {
-        supportedSchemaVersions: [1, 2, 3],
-        capabilities: [],
-      }),
+    ) => api.resolveAssetVersions(requests, CLIENT_ASSET_CAPABILITIES),
     downloadPresetBatch,
     beginTextEdit,
     readLocalOriginText,

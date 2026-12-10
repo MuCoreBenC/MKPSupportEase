@@ -34,6 +34,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../../api'
+import { CLIENT_ASSET_CAPABILITIES } from '../../api/assetCapabilities'
 import type { AssetResolution, FileRef, VersionFiles } from '../../api/contract'
 import { t } from '../../i18n'
 import { useSourceRevision } from '../state/deliveryState'
@@ -125,10 +126,7 @@ export function useBundleFiles(machineId: string | null, versionId: string | nul
       { assetKind: 'slicer' as const, assetKey: 'bbs' },
     ]
     const resolving = api
-      .resolveAssetVersions(requests, {
-        supportedSchemaVersions: [1, 2, 3],
-        capabilities: [],
-      })
+      .resolveAssetVersions(requests, CLIENT_ASSET_CAPABILITIES)
       .catch(() => [] as AssetResolution[])
     void Promise.all([api.getVersionFiles(machineId, versionId), resolving]).then(
       ([vf, resolutions]) => {
