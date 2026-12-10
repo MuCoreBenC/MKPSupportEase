@@ -203,3 +203,32 @@ jobs:
       - name: 检查（rust-windows，与本地同一入口）
         if: steps.scope.outputs.code == '1'
         run: npm run check:rust-windows
+  # 预设发布闸门（M4）：只管"预设正式发布"这一类 PR。
+  # 普通代码 PR 不因为没推进预设版本而卡住 —— 两类 PR 彻底解耦。
+  preset-release-gate:
+    name: preset-release-gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: 变更分类
+        id: scope
+        run: |
+          base="${{ github.event.pull_request.base.sha }}"
+          if [ -z "$base" ]; then echo "is_release=0" >> "$GITHUB_OUTPUT"; exit 0; fi
+          changed=$(git diff --name-only "$base"...HEAD)
+          if printf '%s\n' "$changed" | grep -Eq '^presets/|^src-tauri/src/runtime/asset_|^scripts/preset-test-server/'; then
+            echo "is_release=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_release=0" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 预设发布检查（Tag + SHA）
+        if: steps.scope.outputs.is_release == '1'
+        run: node scripts/check-preset-release.mjs
+
+      - name: 非预设发布（跳过）
+        if: steps.scope.outputs.is_release != '1'
+        run: echo "无 presets/** 变更 —— 不要求预设版本推进，跳过"
