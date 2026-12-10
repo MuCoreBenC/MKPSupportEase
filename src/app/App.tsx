@@ -457,8 +457,14 @@ export default function App() {
   /*
    * 后处理那一屏的「看报告」出口（跨页跳转的出口由外壳给，与 `openBbs` / `openSettings` 同类）。
    * 失败也照样进报告页 —— 那一条执行记录里写着原因与错误码（见 `app/postprocess/`）。
+   *
+   * 报告页常驻挂载，导出框开着切走再跳回来会一直盖着内容；这个 nonce 让报告页收起它。
    */
-  const openReport = useCallback(() => switchTab('report'), [switchTab])
+  const [dismissExportNonce, setDismissExportNonce] = useState<number | null>(null)
+  const openReport = useCallback(() => {
+    switchTab('report')
+    setDismissExportNonce((prev) => (prev ?? 0) + 1)
+  }, [switchTab])
 
   /* 后处理那一趟：读一次，两处用（见 import 处那条注释） */
   /*
@@ -642,7 +648,10 @@ export default function App() {
               </PageSlot>
               <PageSlot hidden={tab !== 'report'} page="report" owner="report" layout="list">
                 {/* 碰撞那一趟会多一句"去设置里打开智能塔位置"—— 出口由外壳给，与预设页同一条规矩 */}
-                <PageReport onOpenSettings={openSettings} />
+                <PageReport
+                  onOpenSettings={openSettings}
+                  dismissExportNonce={dismissExportNonce}
+                />
               </PageSlot>
               <PageSlot hidden={tab !== 'settings'} page="settings" owner="settings" layout="form">
                 {/* 落点：从报告页的「去设置」跳进来时滚到「智能塔位置」那一行并闪一下 */}

@@ -849,6 +849,8 @@ export const zhTW: Record<StringKey, string> = {
   'params.search.clear': '清空搜尋',
   'params.search.clearAll': '清空全部',
   'params.search.recent': '最近搜尋',
+  'params.search.devCommand': '/dev 開發者參數',
+  'params.search.devHint': '顯示僅開發者可改的參數',
   'params.search.forget': '忘掉「{term}」',
   'params.search.forgetTitle': '忘掉這一條',
   'params.cat': '參數分類',

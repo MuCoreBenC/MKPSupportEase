@@ -45,13 +45,6 @@ pub(crate) const TOWER_MIN_LAYER_HEIGHT_FLOOR: f64 = 0.06;
 pub(crate) const TOWER_HEIGHT_THRESHOLD: f64 = 0.4;
 pub(crate) const TOWER_FIRST_LAYER_REF: f64 = 0.2;
 pub(crate) const TOWER_RETRACT_DIFF: f64 = 0.31;
-/// 离塔后紧跟的那条 `M204` 的加速度下限。
-///
-/// 切片器在每层开头写 `M204 S250`，那是按「收尾点离模型只有 9mm」配的；塔把这段
-/// 拉到几十毫米之后，250mm/s² 会把一次横跨拖成近一秒（峰值只有 119mm/s）。
-/// 这里只抬高紧跟离塔的那一条，而且只抬「明显偏低」的那些 ——
-/// 2000 / 3000 / 6000 是切片器给正常特征配的，不动。
-pub(crate) const TOWER_TRAVEL_ACCEL_FLOOR: f64 = 10000.0;
 
 /// 低于这个值的加速度才算「按短跳配的」。切片器的低加速档是 250 / 500。
 pub(crate) const TOWER_TRAVEL_ACCEL_RAISE_BELOW: f64 = 1000.0;
@@ -166,7 +159,8 @@ struct CachedLine {
     is_g1_f9600c: bool,
     is_g92_e0: bool,
     is_g1_e_static: bool,
-    static_e_line: &'static str,
+    /// 塔模板的固定 E 行：`retract` = `G1 E-<小回抽> F5400`，`restore` = `G1 E<补回> F5400`。
+    static_e_kind: &'static str,
     is_travel_f30000: bool,
     offset_applied_t: String,
     raw_line: String,
@@ -293,10 +287,10 @@ fn precompute_tower_layer(
             cl.placeholder_key = "EXTRUDER_RETRACT";
         } else if tpl_line.contains("G1 E-.21 F5400") {
             cl.is_g1_e_static = true;
-            cl.static_e_line = "G1 E-.21 F5400";
+            cl.static_e_kind = "retract";
         } else if tpl_line.contains("G1 E.3 F5400") {
             cl.is_g1_e_static = true;
-            cl.static_e_line = "G1 E.3 F5400";
+            cl.static_e_kind = "restore";
         } else if tpl_line.contains("G92 E0") {
             cl.is_g92_e0 = true;
         } else if tpl_line.contains("G1 ") && tpl_line.contains("F30000") {
@@ -425,8 +419,6 @@ struct Ctx<'a> {
     bottom_glue_inserted_this_layer: bool,
     skip_slicer_wipe: bool,
     first_layer_model_finished_flag: bool,
-    skip_glue_block_mount: bool,
-    skipping_mount_sequence: bool,
     end_gcode_started: bool,
     end_gcode_timelapse_block: bool,
 
@@ -535,6 +527,14 @@ impl<'a> Ctx<'a> {
             .and_then(|l| l.as_deref())
             .and_then(|l| l.parse::<f64>().ok())
             .unwrap_or(self.current_layer_height)
+    }
+
+    /// 当前喷嘴 / 层高对应的离塔参数档。标量已带原版默认值，空表时原样返回。
+    fn leave(&self) -> crate::ir::types::LeaveProfile {
+        self.ir_data.tower.leave(
+            self.ir_data.machine.nozzle_diameter,
+            self.ir_data.machine.typical_layer_height,
+        )
     }
 
     /// `handlePrepareNextTower`（pass2.go:447）。
@@ -710,8 +710,11 @@ impl<'a> Ctx<'a> {
                 self.write_line(";User Dry Time Activated");
                 self.write_line(&format!("G4 P{}", self.ir_data.wiping.user_dry_time * 1000));
             }
+            // 无塔路径的回填由 pass1 在 `;Prepare for next tower` 后写出，
+            // 这里再补一笔就成了双份 E；只有塔路径在这里回填。
             if self.pen_change_flag {
-                if !crate::postproc::pass1::custom_unmount_gcode_has_extrude(self.ir_data)
+                if self.ir_data.tower.use_towers
+                    && !crate::postproc::pass1::custom_unmount_gcode_has_extrude(self.ir_data)
                     && !spread
                 {
                     self.write_line(&format!(
@@ -851,9 +854,12 @@ pub fn second_pass(
                     });
                 }
                 let nums = num_strip(trimmed);
-                if let Some(&n) = nums.first() {
-                    cur_z = n;
-                }
+                let Some(&n) = nums.first() else {
+                    return Err(crate::diag::PostprocError::Processing {
+                        message: format!("`{trimmed}` 缺 Z 数值 —— 预扫描拒绝用旧值冒充"),
+                    });
+                };
+                cur_z = n;
                 cur_walls.clear();
                 add_collision = false;
                 layer_started = true;
@@ -931,8 +937,6 @@ pub fn second_pass(
         bottom_glue_inserted_this_layer: false,
         skip_slicer_wipe: false,
         first_layer_model_finished_flag: true,
-        skip_glue_block_mount: false,
-        skipping_mount_sequence: false,
         end_gcode_started: false,
         end_gcode_timelapse_block: false,
         supports: Vec::new(),
@@ -999,29 +1003,6 @@ pub fn second_pass(
             }
         }
 
-        // 跳过涂胶块 mount 序列（润笔已下笔）
-        if ctx.skipping_mount_sequence {
-            // MKP 标记穿透：这一段整体被丢弃，但标记行必须活着，否则
-            // swap#1 的 BEGIN/END 一起消失、事件只剩 paint→swap（违反 EV_SHAPE）。
-            // 代价是这一次 swap 成为空区间（观看端 SWAP_HAS_MOTION warn）——
-            // 取笔动作确实发生在润笔里，不在这个块里。
-            // 两个判定先算成值（同序），`line` 才能整份移动进 sink。
-            let is_mark = crate::postproc::marks::is_mark_line(trimmed);
-            let mounted = trimmed.contains(";Toolhead Mounted");
-            if is_mark {
-                ctx.write_line_owned(line);
-            }
-            if mounted {
-                ctx.skipping_mount_sequence = false;
-                ctx.skip_glue_block_mount = false;
-            }
-            continue;
-        }
-        if ctx.skip_glue_block_mount && trimmed.contains(";Pre-glue preparation") {
-            ctx.skipping_mount_sequence = true;
-            continue;
-        }
-
         // Phase 4：;Pre-glue preparation 之前写阶梯/连接线，绘制/退出段延后
         if trimmed.contains(crate::gcode::MARKER_PRE_GLUE)
             && !ctx.supports.is_empty()
@@ -1075,9 +1056,12 @@ pub fn second_pass(
 
         if match_slicer_comment(trimmed, "LAYER_HEIGHT:") {
             let nums = num_strip(trimmed);
-            if let Some(&n) = nums.first() {
-                ctx.local_thickness = n;
-            }
+            let Some(&n) = nums.first() else {
+                return Err(crate::diag::PostprocError::Processing {
+                    message: format!("`{trimmed}` 缺层厚数值 —— 拒绝拿上一层的层厚冒充"),
+                });
+            };
+            ctx.local_thickness = n;
             ctx.write_line(&format!(
                 "; Current Layer Thickness:{}",
                 format_python_float(ctx.local_thickness)
@@ -1144,11 +1128,16 @@ pub fn second_pass(
         }
 
         if match_slicer_comment(trimmed, "Z_HEIGHT: ") {
-            ctx.last_layer_height = ctx.current_layer_height;
             let nums = num_strip(trimmed);
-            if let Some(&n) = nums.first() {
-                ctx.current_layer_height = n;
-            }
+            let Some(&n) = nums.first() else {
+                return Err(crate::diag::PostprocError::Processing {
+                    message: format!(
+                        "`{trimmed}` 缺 Z 数值 —— 拒绝拿上一层的 Z 冒充，避免层号错位"
+                    ),
+                });
+            };
+            ctx.last_layer_height = ctx.current_layer_height;
+            ctx.current_layer_height = n;
             ctx.layer_seq = layer_seq;
             layer_seq += 1;
             ctx.bottom_glue_inserted_this_layer = false;
@@ -1164,11 +1153,13 @@ pub fn second_pass(
             }
 
             // 这一层是不是换料层：只看紧跟的几行里有没有「抬喷嘴」那条。
+            // 这里只决定塔片策略（`switch_tower_type`）。回填标志由主循环直接认
+            // `;Rising Nozzle a little` 那一行置位 —— 切片器在层尾多写几行收尾代码
+            // 就会把 marker 推出这个窗口，回填不能跟着行数走。
             let peek = peek_lines(&remaining, 20);
             for pk in &peek {
                 if pk.contains(";Rising Nozzle a little") {
                     ctx.switch_tower_type = 1;
-                    ctx.pen_change_flag = true;
                     break;
                 }
             }
@@ -1242,6 +1233,9 @@ pub fn second_pass(
                 ctx.tower_bbox.min_y,
                 ctx.ir_data.wiping.tower_extrude_ratio,
                 ctx.ir_data.tower.leave_wipe_speed * MM_PER_MINUTE,
+                ctx.leave().spiral_lift_speed.unwrap() * MM_PER_MINUTE,
+                &ctx.leave().wipe_retract_mode.clone().unwrap_or_default(),
+                ctx.leave().wipe_retract_amount.unwrap_or(0.38),
             );
             if let Some(lines) = sheath_lines.filter(|l| !l.is_empty()) {
                 ctx.write_lines(&lines);
@@ -1278,6 +1272,9 @@ pub fn second_pass(
                     ctx.ir_data.wiping.tower_extrude_ratio,
                     0, // 首块底盘没有倒角
                     ctx.ir_data.tower.leave_wipe_speed * MM_PER_MINUTE,
+                    ctx.leave().spiral_lift_speed.unwrap() * MM_PER_MINUTE,
+                    &ctx.leave().wipe_retract_mode.clone().unwrap_or_default(),
+                    ctx.leave().wipe_retract_amount.unwrap_or(0.38),
                 );
                 if let Some(lines) = rib_lines.filter(|l| !l.is_empty()) {
                     ctx.write_lines(&lines);
@@ -1479,7 +1476,15 @@ pub fn second_pass(
                                 _ => {}
                             }
                         } else if cl.is_g1_e_static {
-                            ctx.write_line(cl.static_e_line);
+                            let leave = ctx.leave();
+                            let (sign, value) = if cl.static_e_kind == "retract" {
+                                ("-", leave.tower_small_retract.unwrap_or(0.21))
+                            } else {
+                                ("", leave.tower_small_restore.unwrap_or(0.3))
+                            };
+                            let mag = crate::gcode::format_float(value);
+                            let mag = mag.strip_prefix('0').unwrap_or(&mag);
+                            ctx.write_line(&format!("G1 E{sign}{mag} F5400"));
                         } else if cl.is_g92_e0 {
                             ctx.write_line("G92 E0");
                         } else if cl.is_g1_with_e {
@@ -1489,9 +1494,12 @@ pub fn second_pass(
                                 && ctx.current_layer_height >= TOWER_HEIGHT_THRESHOLD
                             {
                                 if cl.template_line.starts_with("G1 X20 Y20 E") {
+                                    let more_e = ctx.leave().more_extrude_e.unwrap();
+                                    let more_s = crate::gcode::format_float(more_e);
+                                    let more_s = more_s.strip_prefix('0').unwrap_or(&more_s);
                                     let processed = process_gcode_offset(
                                         &format!(
-                                            "G1 X20 Y20 E.34 {}",
+                                            "G1 X20 Y20 E{more_s} {}",
                                             crate::gcode::MARKER_MORE_EXTRUSION
                                         ),
                                         PathFact::tower_move(),
@@ -1626,6 +1634,9 @@ pub fn second_pass(
                             ctx.tower_bbox.min_y,
                             ctx.ir_data.wiping.tower_extrude_ratio,
                             ctx.ir_data.tower.leave_wipe_speed * MM_PER_MINUTE,
+                            ctx.leave().spiral_lift_speed.unwrap() * MM_PER_MINUTE,
+                            &ctx.leave().wipe_retract_mode.clone().unwrap_or_default(),
+                            ctx.leave().wipe_retract_amount.unwrap_or(0.38),
                         );
                         if let Some(lines) = sheath_lines.filter(|l| !l.is_empty()) {
                             ctx.write_lines(&lines);
@@ -1663,6 +1674,9 @@ pub fn second_pass(
                             ctx.ir_data.wiping.tower_extrude_ratio,
                             tower_chamfer_steps(ctx.ir_data, slice_z),
                             ctx.ir_data.tower.leave_wipe_speed * MM_PER_MINUTE,
+                            ctx.leave().spiral_lift_speed.unwrap() * MM_PER_MINUTE,
+                            &ctx.leave().wipe_retract_mode.clone().unwrap_or_default(),
+                            ctx.leave().wipe_retract_amount.unwrap_or(0.38),
                         );
                         if let Some(lines) = rib_lines.filter(|l| !l.is_empty()) {
                             ctx.write_lines(&lines);
@@ -1676,7 +1690,8 @@ pub fn second_pass(
                 // 塔顶只认最后一片打到的那个 Z。合片后一层可能不出片（余量顺延），
                 // 这时候写成层顶就会把塔顶虚报高一截 —— `;Prepare for next tower` 的
                 // `G1 Z`、`;Lower pentip`、`;Shielding Nozzle` 都读它。
-                // 「换料后第几层」：一层推一次。
+                // 「换料后第几层」：一层推一次，与本层有没有出塔片无关。
+                // 塔片可能因合片顺延而不生成，但层数照推。
                 if ctx.switch_tower_type <= 3 {
                     ctx.switch_tower_type += 1;
                 }
@@ -1780,6 +1795,9 @@ pub fn second_pass(
             ctx.allow_print_flag = true;
         }
 
+        // 删除范围只到离塔后第一条带 E 的 G1：切片器那条 F5400 螺旋紧挨离塔行，
+        // MKP 塔块自己会在后面写 F<螺旋速度> 的收笔螺旋，两条都留就抬升两次。
+        // 模型自身的 G3 不在这个范围里，不动。
         if ctx.remove_g3_flag && trimmed.contains("G1 X") && trimmed.contains('E') {
             ctx.remove_g3_flag = false;
         }
@@ -1873,6 +1891,9 @@ pub fn second_pass(
         };
         let h_prepare_next_tower = trimmed.contains(crate::gcode::MARKER_PREPARE_NEXT_TOWER);
         let h_adjust_cooling = trimmed.contains(crate::gcode::MARKER_ADJUST_COOLING);
+        // 回填标志的唯一置位处：pass1 在取笔块里写出这条 marker，主循环逐行遇到它时
+        // 记账。marker 到 `;Prepare for next tower` 的行距由切片器决定，不设窗口。
+        let h_rising_nozzle = trimmed.contains(crate::gcode::MARKER_RISING_NOZZLE);
         // 加速度下限那一处要在 `line` 被移动之后用，值先取出来。
         let m204_value = if trimmed.starts_with("M204 S") {
             num_strip(trimmed).first().copied()
@@ -1890,13 +1911,19 @@ pub fn second_pass(
         let out_line = adjusted.unwrap_or(line);
 
         if ctx.allow_print_flag {
+            // 主涂胶块的取笔 marker 走这里；底面涂胶块由 `:1193` 那一支置同一标志，
+            // 两条路径互斥，不会重复记账。销账在 `handle_prepare_next_tower` 发完回填。
+            if h_rising_nozzle {
+                ctx.pen_change_flag = true;
+            }
             // 离塔后的第一条加速度：低于下限就抬回来。只动这一条，别处的 M204 原样保留。
             if let Some(current) = m204_value
                 && ctx.accel_floor_pending
             {
                 ctx.accel_floor_pending = false;
+                let floor = ctx.leave().travel_accel_floor.unwrap();
                 if current < TOWER_TRAVEL_ACCEL_RAISE_BELOW {
-                    ctx.write_line(&format!("M204 S{}", TOWER_TRAVEL_ACCEL_FLOOR as i64));
+                    ctx.write_line(&format!("M204 S{}", floor as i64));
                     continue;
                 }
             }
@@ -2047,6 +2074,21 @@ pub fn second_pass(
                 ))
             ));
         }
+    }
+
+    // 两个跳段标志靠「下一层的 layer num」/ `M623` 收口。走到 EOF 还开着，
+    // 说明收尾标记缺失，后面的 G-code 已被 continue 吞掉 —— 报错，不静默出缺尾的件。
+    if ctx.skip_slicer_wipe {
+        return Err(crate::diag::PostprocError::Processing {
+            message:
+                "切片器 wipe 跳段到文件末尾仍未收口（缺 `; layer num`）—— 拒绝写出缺尾的 G-code"
+                    .into(),
+        });
+    }
+    if ctx.end_gcode_timelapse_block {
+        return Err(crate::diag::PostprocError::Processing {
+            message: "延时摄影跳段到文件末尾仍未收口（缺 `M623`）—— 拒绝写出缺尾的 G-code".into(),
+        });
     }
 
     progress(99.0, "第二遍扫描: 99%".to_string());

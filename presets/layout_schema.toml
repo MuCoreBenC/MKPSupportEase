@@ -523,5 +523,39 @@ paramKey = 'wiping.disable_timelapse'
 
 [[tabs]]
 id = 'internal'
-sections = []
+
+[[tabs.sections]]
+id = 'leave_tower_dev'
+label = '离塔与螺旋（开发者）'
+labelEn = 'Leave & Spiral (dev)'
+labelJa = '離脱と螺旋（開発者）'
+labelTw = '離塔與螺旋（開發者）'
+
+[[tabs.sections.items]]
+id = 'item_wiping_tower_spiral_lift_speed'
+paramKey = 'wiping.tower_spiral_lift_speed'
+
+[[tabs.sections.items]]
+id = 'item_wiping_tower_travel_accel_floor'
+paramKey = 'wiping.tower_travel_accel_floor'
+
+[[tabs.sections.items]]
+id = 'item_wiping_swap_spiral_accel'
+paramKey = 'wiping.swap_spiral_accel'
+
+[[tabs.sections.items]]
+id = 'item_wiping_swap_spiral_i'
+paramKey = 'wiping.swap_spiral_i'
+
+[[tabs.sections.items]]
+id = 'item_wiping_swap_spiral_j'
+paramKey = 'wiping.swap_spiral_j'
+
+[[tabs.sections.items]]
+id = 'item_wiping_wipe_retract_mode'
+paramKey = 'wiping.wipe_retract_mode'
+
+[[tabs.sections.items]]
+id = 'item_wiping_wipe_retract_amount'
+paramKey = 'wiping.wipe_retract_amount'
 

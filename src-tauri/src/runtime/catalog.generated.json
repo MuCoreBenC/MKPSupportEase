@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "3c7795207c6a1184",
+  "revision": "4c16af3e9d7bdd49",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -6748,6 +6748,310 @@
         "pinned": false,
         "omitWhenUnset": false,
         "serialization": null
+      },
+      {
+        "key": "wiping.tower_spiral_lift_speed",
+        "configKey": "TowerSpiralLiftSpeed",
+        "tomlKey": "tower_spiral_lift_speed",
+        "jsonKey": "tower_spiral_lift_speed",
+        "label": "离塔螺旋速度",
+        "labelEn": "Tower spiral lift speed",
+        "labelJa": "タワー螺旋上昇速度",
+        "labelTw": "離塔螺旋速度",
+        "desc": "离塔螺旋抬升的进给，mm/s。原版切片器为 90。",
+        "descEn": "Feed of the spiral lift when leaving the tower, mm/s. Slicer original is 90.",
+        "descJa": "タワー離脱時の螺旋上昇送り、mm/s。スライサー標準は 90。",
+        "descTw": "離塔螺旋抬升的進給，mm/s。原版切片器為 90。",
+        "tomlComment": "离塔螺旋速度(mm/s)",
+        "valueType": "float",
+        "uiComponent": "number",
+        "defaultValue": 90.0,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 90.0,
+          "sectionId": "leave_tower_dev"
+        },
+        "min": 10.0,
+        "max": 700.0,
+        "step": 10.0,
+        "unit": "mm/s",
+        "parentKey": null,
+        "showWhen": null,
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "serialization": null
+      },
+      {
+        "key": "wiping.tower_travel_accel_floor",
+        "configKey": "TowerTravelAccelFloor",
+        "tomlKey": "tower_travel_accel_floor",
+        "jsonKey": "tower_travel_accel_floor",
+        "label": "离塔横跨加速度下限",
+        "labelEn": "Tower travel accel floor",
+        "labelJa": "タワー横断加速度下限",
+        "labelTw": "離塔橫跨加速度下限",
+        "desc": "离塔后横跨模型的第一条加速度下限，低于它就抬到此值。",
+        "descEn": "Floor for the first acceleration after leaving the tower; lower values are raised.",
+        "descJa": "タワー離脱後の最初の加速度下限。下回りはこの値に引き上げる。",
+        "descTw": "離塔後橫跨模型的第一條加速度下限，低於它就抬至此值。",
+        "tomlComment": "离塔横跨加速度下限(mm/s²)",
+        "valueType": "float",
+        "uiComponent": "number",
+        "defaultValue": 10000.0,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 91.0,
+          "sectionId": "leave_tower_dev"
+        },
+        "min": 500.0,
+        "max": 30000.0,
+        "step": 500.0,
+        "unit": "mm/s²",
+        "parentKey": null,
+        "showWhen": null,
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "serialization": null
+      },
+      {
+        "key": "wiping.swap_spiral_accel",
+        "configKey": "SwapSpiralAccel",
+        "tomlKey": "swap_spiral_accel",
+        "jsonKey": "swap_spiral_accel",
+        "label": "换笔小螺旋加速度",
+        "labelEn": "Pen swap spiral accel",
+        "labelJa": "ペン交換螺旋加速度",
+        "labelTw": "換筆小螺旋加速度",
+        "desc": "换笔脱层小螺旋前的加速度。",
+        "descEn": "Acceleration before the pen swap spiral lift.",
+        "descJa": "ペン交換時の螺旋上昇前の加速度。",
+        "descTw": "換筆脫層小螺旋前的加速度。",
+        "tomlComment": "换笔小螺旋加速度(mm/s²)",
+        "valueType": "float",
+        "uiComponent": "number",
+        "defaultValue": 10000.0,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 92.0,
+          "sectionId": "leave_tower_dev"
+        },
+        "min": 500.0,
+        "max": 30000.0,
+        "step": 500.0,
+        "unit": "mm/s²",
+        "parentKey": null,
+        "showWhen": null,
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "serialization": null
+      },
+      {
+        "key": "wiping.swap_spiral_i",
+        "configKey": "SwapSpiralI",
+        "tomlKey": "swap_spiral_i",
+        "jsonKey": "swap_spiral_i",
+        "label": "换笔螺旋 I",
+        "labelEn": "Pen spiral I",
+        "labelJa": "ペン螺旋 I",
+        "labelTw": "換筆螺旋 I",
+        "desc": "换笔小螺旋的 I 分量，开发者参数。",
+        "descEn": "I component of the pen swap spiral, developer only.",
+        "descJa": "ペン交換螺旋の I 成分、開発者向け。",
+        "descTw": "換筆小螺旋的 I 分量，開發者參數。",
+        "tomlComment": "换笔螺旋I",
+        "valueType": "float",
+        "uiComponent": "number",
+        "defaultValue": 0.706,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 93.0,
+          "sectionId": "leave_tower_dev"
+        },
+        "min": 0.0,
+        "max": 3.0,
+        "step": 0.001,
+        "unit": "",
+        "parentKey": null,
+        "showWhen": null,
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "serialization": null
+      },
+      {
+        "key": "wiping.swap_spiral_j",
+        "configKey": "SwapSpiralJ",
+        "tomlKey": "swap_spiral_j",
+        "jsonKey": "swap_spiral_j",
+        "label": "换笔螺旋 J",
+        "labelEn": "Pen spiral J",
+        "labelJa": "ペン螺旋 J",
+        "labelTw": "換筆螺旋 J",
+        "desc": "换笔小螺旋的 J 分量，开发者参数。",
+        "descEn": "J component of the pen swap spiral, developer only.",
+        "descJa": "ペン交換螺旋の J 成分、開発者向け。",
+        "descTw": "換筆小螺旋的 J 分量，開發者參數。",
+        "tomlComment": "换笔螺旋J",
+        "valueType": "float",
+        "uiComponent": "number",
+        "defaultValue": 0.991,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 94.0,
+          "sectionId": "leave_tower_dev"
+        },
+        "min": 0.0,
+        "max": 3.0,
+        "step": 0.001,
+        "unit": "",
+        "parentKey": null,
+        "showWhen": null,
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "serialization": null
+      },
+      {
+        "key": "wiping.wipe_retract_mode",
+        "configKey": "TowerWipeRetractMode",
+        "tomlKey": "wipe_retract_mode",
+        "jsonKey": "wipe_retract_mode",
+        "label": "离塔回抽形态",
+        "labelEn": "Leave-tower retract mode",
+        "labelJa": "離脱リトラクト形態",
+        "labelTw": "離塔回抽形態",
+        "desc": "slicer2=切片器两段固定值，proportional=按路径长度分摊。",
+        "descEn": "slicer2 = two fixed segments as the slicer; proportional = spread along the wipe path.",
+        "descJa": "slicer2 = スライサー準拠の2段固定、proportional = 経路長按分。",
+        "descTw": "slicer2 = 切片器兩段固定值，proportional = 按路徑長度分攤。",
+        "tomlComment": "离塔回抽形态(slicer2/proportional)",
+        "valueType": "string",
+        "uiComponent": "segmented",
+        "defaultValue": "slicer2",
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 95.0,
+          "sectionId": "leave_tower_dev"
+        },
+        "min": 0.0,
+        "max": 0.0,
+        "step": 0.0,
+        "unit": "",
+        "parentKey": null,
+        "showWhen": null,
+        "choices": [
+          {
+            "label": "切片器两段",
+            "labelEn": "Slicer 2-seg",
+            "labelJa": "スライサー2段",
+            "labelTw": "切片器兩段",
+            "value": "slicer2",
+            "deprecated": false
+          },
+          {
+            "label": "按路径分摊",
+            "labelEn": "Proportional",
+            "labelJa": "経路按分",
+            "labelTw": "按路徑分攤",
+            "value": "proportional",
+            "deprecated": false
+          }
+        ],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "serialization": null
+      },
+      {
+        "key": "wiping.wipe_retract_amount",
+        "configKey": "TowerWipeRetractAmount",
+        "tomlKey": "wipe_retract_amount",
+        "jsonKey": "wipe_retract_amount",
+        "label": "离塔回抽总量",
+        "labelEn": "Leave-tower retract amount",
+        "labelJa": "離脱リトラクト量",
+        "labelTw": "離塔回抽總量",
+        "desc": "slicer2 模式两段合计回抽量，mm。切片器为 0.38。",
+        "descEn": "Total retract of the two slicer-mode segments, mm. Slicer original is 0.38.",
+        "descJa": "スライサー2段の合計リトラクト量（mm）。標準は 0.38。",
+        "descTw": "slicer2 模式兩段合計回抽量，mm。切片器為 0.38。",
+        "tomlComment": "离塔回抽总量(mm)",
+        "valueType": "float",
+        "uiComponent": "number",
+        "defaultValue": 0.38,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 96.0,
+          "sectionId": "leave_tower_dev"
+        },
+        "min": 0.0,
+        "max": 3.0,
+        "step": 0.01,
+        "unit": "mm",
+        "parentKey": null,
+        "showWhen": null,
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "serialization": null
       }
     ],
     "tabs": [
@@ -7029,7 +7333,20 @@
         "labelTw": "內部參數",
         "order": 70.0,
         "icon": "settings",
-        "sections": []
+        "sections": [
+          {
+            "id": "leave_tower_dev",
+            "label": "离塔与螺旋（开发者）",
+            "labelEn": "Leave & Spiral (dev)",
+            "labelJa": "離脱と螺旋（開発者）",
+            "labelTw": "離塔與螺旋（開發者）",
+            "description": "离塔与螺旋的底层动作参数",
+            "descriptionEn": "Low-level leave-tower and spiral motion parameters",
+            "descriptionJa": "タワー離脱と螺旋の低レベル動作パラメータ",
+            "descriptionTw": "離塔與螺旋的底層動作參數",
+            "order": 0.0
+          }
+        ]
       }
     ],
     "layout": [
@@ -7687,7 +8004,46 @@
       },
       {
         "id": "internal",
-        "sections": []
+        "sections": [
+          {
+            "id": "leave_tower_dev",
+            "items": [
+              {
+                "id": "item_wiping_tower_spiral_lift_speed",
+                "paramKey": "wiping.tower_spiral_lift_speed"
+              },
+              {
+                "id": "item_wiping_tower_travel_accel_floor",
+                "paramKey": "wiping.tower_travel_accel_floor"
+              },
+              {
+                "id": "item_wiping_swap_spiral_accel",
+                "paramKey": "wiping.swap_spiral_accel"
+              },
+              {
+                "id": "item_wiping_swap_spiral_i",
+                "paramKey": "wiping.swap_spiral_i"
+              },
+              {
+                "id": "item_wiping_swap_spiral_j",
+                "paramKey": "wiping.swap_spiral_j"
+              },
+              {
+                "id": "item_wiping_wipe_retract_mode",
+                "paramKey": "wiping.wipe_retract_mode"
+              },
+              {
+                "id": "item_wiping_wipe_retract_amount",
+                "paramKey": "wiping.wipe_retract_amount"
+              }
+            ],
+            "component": null,
+            "showWhen": null,
+            "layout": null,
+            "width": null,
+            "visible": null
+          }
+        ]
       }
     ]
   },
@@ -7953,14 +8309,14 @@
     }
   ],
   "generatedAtByFile": {
-    "A1-fast260326.toml": "2026-12-07T21:45:31+08:00",
-    "A1-fast261111.toml": "2026-12-07T21:45:31+08:00",
-    "A1-standard.toml": "2026-12-07T21:45:31+08:00",
-    "A1_MINI-fast260326.toml": "2026-12-07T21:45:31+08:00",
-    "A1_MINI-fast261111.toml": "2026-12-07T21:45:31+08:00",
-    "A1_MINI-standard.toml": "2026-12-07T21:45:31+08:00",
-    "P1S-lite.toml": "2026-12-07T21:45:31+08:00",
-    "X1C-lite.toml": "2026-12-07T21:45:31+08:00"
+    "A1-fast260326.toml": "2026-12-10T01:08:14+08:00",
+    "A1-fast261111.toml": "2026-12-10T01:08:14+08:00",
+    "A1-standard.toml": "2026-12-10T01:08:14+08:00",
+    "A1_MINI-fast260326.toml": "2026-12-10T01:08:14+08:00",
+    "A1_MINI-fast261111.toml": "2026-12-10T01:08:14+08:00",
+    "A1_MINI-standard.toml": "2026-12-10T01:08:14+08:00",
+    "P1S-lite.toml": "2026-12-10T01:08:14+08:00",
+    "X1C-lite.toml": "2026-12-10T01:08:14+08:00"
   },
   "structureSignature": "2242174c52e8a9b6",
   "minClientVersion": "0.0.6"

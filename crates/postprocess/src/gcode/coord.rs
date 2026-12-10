@@ -12,6 +12,11 @@
 /// 注意首个匹配若不可解析是**终止扫描**（返回 false），不是跳过找下一个——
 /// 这是旧实现的真实行为（对照 coord_extract.go:47-50）。
 pub fn extract_coord(line: &[u8], axis: u8) -> Option<f64> {
+    // 只扫指令部分：注释里的字母会被当成轴（如 `G1 X10 ; X999` 的 `X999`）。
+    let line = match line.iter().position(|b| *b == b';') {
+        Some(end) => &line[..end],
+        None => line,
+    };
     let mut i = 0;
     while i < line.len() {
         if line[i] != axis {

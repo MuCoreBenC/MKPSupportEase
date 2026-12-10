@@ -111,6 +111,8 @@ pub fn build(
         },
         "custom_unmount_gcode",
     )?);
+    // 源 G-code 里的 `; nozzle_temperature = …` 由 pass1 刮取覆盖这里；
+    // 预置阶段先置 0 是占位，不是最终温度。
     ir.toolhead.nozzle_switch_temperature = 0.0;
     ir.toolhead.glue_z_offset = cfg.toolhead.glue_z_offset;
     ir.toolhead.prime_length = cfg.toolhead.prime_length;
@@ -145,6 +147,35 @@ pub fn build(
     ir.tower.travel_speed = cfg.wiping.tower_travel_speed;
     if ir.tower.travel_speed == 0.0 {
         ir.tower.travel_speed = reg_float(&defaults, "TowerTravelSpeed", 300.0);
+    }
+    // 离塔动作：源 TOML 缺键时走 registry 默认（= 切片器原版值）。
+    ir.tower.spiral_lift_speed = cfg.wiping.tower_spiral_lift_speed;
+    if ir.tower.spiral_lift_speed == 0.0 {
+        ir.tower.spiral_lift_speed = reg_float(&defaults, "TowerSpiralLiftSpeed", 90.0);
+    }
+    ir.tower.travel_accel_floor = cfg.wiping.tower_travel_accel_floor;
+    if ir.tower.travel_accel_floor == 0.0 {
+        ir.tower.travel_accel_floor = reg_float(&defaults, "TowerTravelAccelFloor", 10000.0);
+    }
+    ir.tower.swap_spiral_accel = cfg.wiping.swap_spiral_accel;
+    if ir.tower.swap_spiral_accel == 0.0 {
+        ir.tower.swap_spiral_accel = reg_float(&defaults, "SwapSpiralAccel", 10000.0);
+    }
+    ir.tower.swap_spiral_i = cfg.wiping.swap_spiral_i;
+    if ir.tower.swap_spiral_i == 0.0 {
+        ir.tower.swap_spiral_i = reg_float(&defaults, "SwapSpiralI", 0.706);
+    }
+    ir.tower.swap_spiral_j = cfg.wiping.swap_spiral_j;
+    if ir.tower.swap_spiral_j == 0.0 {
+        ir.tower.swap_spiral_j = reg_float(&defaults, "SwapSpiralJ", 0.991);
+    }
+    ir.tower.wipe_retract_mode = cfg.wiping.wipe_retract_mode.clone();
+    if ir.tower.wipe_retract_mode.is_empty() {
+        ir.tower.wipe_retract_mode = reg_string(&defaults, "TowerWipeRetractMode", "slicer2");
+    }
+    ir.tower.wipe_retract_amount = cfg.wiping.wipe_retract_amount;
+    if ir.tower.wipe_retract_amount == 0.0 {
+        ir.tower.wipe_retract_amount = reg_float(&defaults, "TowerWipeRetractAmount", 0.38);
     }
     ir.tower.fast_mode = normalize_fast_tower_mode(&cfg.wiping.fast_tower_mode).to_string();
     ir.tower.glue_layer_speed = cfg.wiping.tower_glue_layer_speed;

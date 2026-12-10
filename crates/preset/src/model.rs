@@ -316,6 +316,26 @@ pub struct WipingConfig {
     pub tower_travel_speed: f64,
     #[serde(default)]
     pub tower_first_layer_flow: f64,
+    /// 离塔螺旋进给（mm/s）。缺键走 registry 默认 90（切片器原版 F5400）。
+    #[serde(default)]
+    pub tower_spiral_lift_speed: f64,
+    /// 离塔后横跨加速度下限（mm/s²）。缺键走 registry 默认 10000。
+    #[serde(default)]
+    pub tower_travel_accel_floor: f64,
+    /// 换笔小螺旋加速度（mm/s²）。缺键走 registry 默认 10000。
+    #[serde(default)]
+    pub swap_spiral_accel: f64,
+    /// 换笔小螺旋弧几何 I / J。缺键走 registry 默认 .706 / .991。
+    #[serde(default)]
+    pub swap_spiral_i: f64,
+    #[serde(default)]
+    pub swap_spiral_j: f64,
+    /// 离塔 wipe 回抽形态（slicer2 / proportional）。缺键走 registry 默认 slicer2。
+    #[serde(default)]
+    pub wipe_retract_mode: String,
+    /// slicer2 模式总回抽量。缺键走 registry 默认 0.38。
+    #[serde(default)]
+    pub wipe_retract_amount: f64,
 }
 
 /// **一条来源版本**：某一个云端版本在哪、什么时候发的、内容摘要是什么。

@@ -39,6 +39,11 @@ pub fn generate_rib_gcode(
     chamfer_steps: i64,
     // 离塔前 wipe 段的进给（mm/min）。这一段同时回抽，越慢熔池越有时间泄压。
     wipe_speed: f64,
+    // 离塔螺旋的进给（mm/min）。原版 5400；旧常量 42000。
+    spiral_lift_speed: f64,
+    // 离塔 wipe 回抽：`slicer2` 两段固定比例，`proportional` 按路径分摊。
+    wipe_retract_mode: &str,
+    wipe_retract_amount: f64,
 ) -> Option<Vec<String>> {
     let _ = rib_bottom_fill_style; // 签名携带但生成路径未消费（逐字保持）
     if rib_width <= 0.0 || tower_height <= 0.0 {
@@ -96,6 +101,9 @@ pub fn generate_rib_gcode(
         next_model_z,
         safe_z_offset,
         user_extrude_ratio,
+        spiral_lift_speed,
+        wipe_retract_mode,
+        wipe_retract_amount,
     )
 }
 
@@ -142,6 +150,9 @@ fn generate_rib_paths(
     next_model_z: f64,
     safe_z_offset: f64,
     user_extrude_ratio: f64,
+    spiral_lift_speed: f64,
+    wipe_retract_mode: &str,
+    wipe_retract_amount: f64,
 ) -> Option<Vec<String>> {
     let mut spacing = line_width - lh * (1.0 - std::f64::consts::PI / 4.0);
     if spacing < 0.1 {
@@ -287,7 +298,13 @@ fn generate_rib_paths(
     let mut last_pt = last_loop[0];
     lines.push("; === Diagonal Rib End ===".to_string());
 
-    let wipe_pts = polygon_walk(last_loop, 0, TOWER_WIPE_DISTANCE);
+    let mut wipe_pts = polygon_walk(last_loop, 0, TOWER_WIPE_DISTANCE);
+    if wipe_retract_mode == "slicer2" && wipe_pts.len() == 1 {
+        let s = last_pt;
+        let e = wipe_pts[0];
+        let t = 0.05967 / 0.38;
+        wipe_pts = vec![Point::new(s.x + (e.x - s.x) * t, s.y + (e.y - s.y) * t), e];
+    }
     if !wipe_pts.is_empty() {
         lines.push("; WIPE_START".to_string());
         lines.push(format!("G1 F{wipe_speed}"));
@@ -304,12 +321,23 @@ fn generate_rib_paths(
             let mut cum_len = 0.0;
             let mut prev_pt = last_pt;
             let mut prev_e = 0.0;
-            for p in &wipe_pts {
+            for (idx, p) in wipe_pts.iter().enumerate() {
                 let dx = p.x - prev_pt.x;
                 let dy = p.y - prev_pt.y;
                 let seg_len = dx.hypot(dy);
                 cum_len += seg_len;
-                let cur_e = -retract_length * cum_len / total_wipe_len;
+                let cur_e = if wipe_retract_mode == "slicer2" {
+                    let last = idx + 1 == wipe_pts.len();
+                    if idx == 0 {
+                        -wipe_retract_amount * (0.05967 / 0.38)
+                    } else if last {
+                        -wipe_retract_amount
+                    } else {
+                        prev_e
+                    }
+                } else {
+                    -retract_length * cum_len / total_wipe_len
+                };
                 let seg_e = cur_e - prev_e;
                 let mx = p.x + offset_x;
                 let my = p.y + offset_y;
@@ -328,8 +356,9 @@ fn generate_rib_paths(
     lines.push(format!("M204 S{}", travel_accel as i64));
     lines.push("G17".to_string());
     lines.push(format!(
-        "G3 Z{:.3} I{SPIRAL_LIFT_RADIUS:.3} J0 P1 F{SPIRAL_LIFT_SPEED}",
-        current_z_height + SPIRAL_LIFT_Z_HEIGHT
+        "G3 Z{:.3} I{SPIRAL_LIFT_RADIUS:.3} J0 P1 F{}",
+        current_z_height + SPIRAL_LIFT_Z_HEIGHT,
+        crate::gcode::format_speed_int(spiral_lift_speed)
     ));
 
     let exit_x = last_pt.x + exit_dx * WIPE_EXIT_OFFSET + offset_x;

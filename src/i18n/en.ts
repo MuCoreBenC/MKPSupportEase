@@ -823,6 +823,8 @@ export const en: Record<StringKey, string> = {
   'params.search.clear': 'Clear search',
   'params.search.clearAll': 'Clear all',
   'params.search.recent': 'Recent searches',
+  'params.search.devCommand': '/dev developer params',
+  'params.search.devHint': 'Show parameters for developers only',
   'params.search.forget': 'Forget “{term}”',
   'params.search.forgetTitle': 'Forget this one',
   'params.cat': 'Parameter categories',

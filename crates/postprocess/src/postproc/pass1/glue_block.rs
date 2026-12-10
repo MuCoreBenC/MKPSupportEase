@@ -1034,7 +1034,14 @@ pub(crate) fn emit_glue_block(
     // 1) 小螺旋只做 z-hop：抬到「层顶 + swap_hop_height」脱离层顶（默认 1.0，面板可调）。
     //    尺度与切片器自己的 `G3 Z.8 I.706 J.991 P1` 一致（只脱层 0.2~1.0）；
     //    I/J 分量沿用切片器（`sqrt(.706² + .991²) = 1.217`），不用 `I{半径} J0` 那种写法。
-    sink.push_str("M204 S10000");
+    let leave = ir_data.tower.leave(
+        ir_data.machine.nozzle_diameter,
+        ir_data.machine.typical_layer_height,
+    );
+    sink.push_str(&format!(
+        "M204 S{}",
+        leave.swap_spiral_accel.unwrap() as i64
+    ));
     sink.push_str("G17");
     /* 回抽单独一行，位置由 `MKP_retract_at` 决定（默认就是这里：起飞前）。
      * 小螺旋只做脱层 —— 它那句的 F 是空走速度（700 mm/s），带着 E 就等于按空走速度抽。 */
@@ -1045,8 +1052,12 @@ pub(crate) fn emit_glue_block(
             sink.push_str(&r.line());
         }
     }
+    let si = crate::gcode::format_float(leave.swap_spiral_i.unwrap());
+    let sj = crate::gcode::format_float(leave.swap_spiral_j.unwrap());
+    let si = si.strip_prefix('0').unwrap_or(&si);
+    let sj = sj.strip_prefix('0').unwrap_or(&sj);
     sink.push_str(&format!(
-        "G3 Z{} I.706 J.991 P1 F{}",
+        "G3 Z{} I{si} J{sj} P1 F{}",
         format_z(current_layer_height + ir_data.glue.swap_hop_height),
         format_speed(ir_data.machine.travel_speed * super::MM_PER_MINUTE)
     ));

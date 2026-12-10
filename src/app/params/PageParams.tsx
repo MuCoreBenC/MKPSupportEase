@@ -442,6 +442,15 @@ export default function PageParams({
   }, [categoryId, u.tabs])
 
   const searching = searchTerm.trim() !== ''
+  /** `/dev` 是开发者参数的唯一入口：普通搜索不列 internal 里那几项 */
+  const devMode = searchTerm.trim().toLowerCase() === '/dev'
+  /* 退出开发者模式时，当前分类不能停在已经藏起来的 internal 上 */
+  useEffect(() => {
+    if (!devMode && categoryId === 'internal') {
+      const first = u.tabs.find((t) => t.id !== 'internal')
+      if (first !== undefined) setCategoryId(first.id)
+    }
+  }, [devMode, categoryId, u.tabs])
   const canPin = density === 'wide'
   const pinned = historyOpen && historyMode === 'pinned' && canPin
   /*
@@ -502,6 +511,7 @@ export default function PageParams({
     const source: [unknown, unknown] = [searchTabs, defsOfSection]
     const noMatch = noMatchRef.current
     if (
+      !devMode &&
       noMatch !== null &&
       noMatch.source[0] === source[0] &&
       noMatch.source[1] === source[1] &&
@@ -535,8 +545,19 @@ export default function PageParams({
 
     const cards: ShownCard[] = []
     for (const tab of searchTabs) {
+      /* `/dev` 只看内部参数；普通搜索反过来不列它们（作者：藏起来不让一般用户调整） */
+      if (devMode ? tab.id !== 'internal' : tab.id === 'internal') continue
       for (const sec of tab.sections) {
         const defs = defsOfSection(sec.id)
+        if (devMode) {
+          cards.push({
+            id: `${tab.id}-${sec.id}`,
+            title: sec.label,
+            subtitle: tab.label,
+            fields: defs,
+          })
+          continue
+        }
         const hit = new Set(defs.filter(isMatch).map((d) => d.key))
         /*
          * 分组名命中 = 这一整张卡都算命中（他搜的是这张卡的名字）。
@@ -560,7 +581,7 @@ export default function PageParams({
     }
     noMatchRef.current = cards.length === 0 ? { source, term: q } : null
     return cards
-  }, [currentTab, defsOfSection, searchTabs, searchTerm])
+  }, [currentTab, defsOfSection, searchTabs, searchTerm, devMode])
 
   const dualColumn = bodyWidth >= DUAL_MIN_WIDTH && shown.length > 1
 
@@ -1209,6 +1230,7 @@ export default function PageParams({
       }}
       onForget={forgetSearch}
       onClearAll={clearAllSearch}
+      devCommand
     />
   )
 
@@ -1341,7 +1363,7 @@ export default function PageParams({
 
             <div className={s.bar}>
               <CategoryPills
-                tabs={u.tabs}
+                tabs={devMode ? u.tabs : u.tabs.filter((t) => t.id !== 'internal')}
                 current={categoryId}
                 dirty={u.dirtyTabs}
                 /*

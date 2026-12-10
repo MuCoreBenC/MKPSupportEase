@@ -71,6 +71,11 @@ fn sheath(
             1.0,
             // 离塔回抽速度：老口径的 F4800，参数化之后基线还是它。
             4800.0,
+            // 螺旋速度：golden 记的是旧字节 F42000，这里显式钉住，不跟新默认走。
+            42000.0,
+            // wipe 回抽：golden 记的是按路径分摊的旧形态。
+            "proportional",
+            TM_RETRACT,
         ),
     )
 }
@@ -116,6 +121,11 @@ fn rib(
             layer_count,
             // 离塔回抽速度：老口径的 F4800。
             4800.0,
+            // 螺旋速度：golden 记的是旧字节 F42000。
+            42000.0,
+            // wipe 回抽：golden 记的是按路径分摊的旧形态。
+            "proportional",
+            TM_RETRACT,
         ),
     )
 }

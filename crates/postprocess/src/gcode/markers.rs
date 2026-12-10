@@ -66,6 +66,8 @@ pub fn command_has_s(line: &str, cmd: &str, value: &str) -> bool {
 /// 两次堆分配，per-line 调用点上它是 release 剖面的主导热点）。语义逐字等价：
 /// 「某处出现 `;`+marker 或 `;`+` `+marker」⇔ 扫描每个 `;` 的后继。
 pub fn match_slicer_comment(line: &str, marker: &str) -> bool {
+    // 每个 `;` 的后继都必须**紧接** marker（或 `; ` + marker），
+    // 所以 `; note Z_HEIGHT: 0.2` 不会误命中 —— 这里只认注释开头。
     let trimmed = line.trim();
     let mut at = 0usize;
     while let Some(rel) = trimmed[at..].find(';') {

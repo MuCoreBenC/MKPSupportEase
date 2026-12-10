@@ -173,6 +173,13 @@
   background: var(--surface-sunken);
 }
 
+/* 指令候选右边的说明：比指令名淡一档，不单独占一行 */
+.histHint {
+  margin-left: 8px;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
 .histTerm:focus-visible,
 .histForget:focus-visible {
   outline: 1px solid var(--accent-deep);

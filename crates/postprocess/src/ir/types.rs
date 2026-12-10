@@ -143,6 +143,133 @@ pub struct TowerIr {
     /// 塔片层高逐级过渡（`wiping.tower_smooth_transition`）：相邻两片只差一档，
     /// 见 `tower::plan::plan_smooth`。只在合片档（快速 / 自定义·自适应或最大）里生效。
     pub smooth_transition: bool,
+    /// 离塔螺旋的进给（mm/s）。原版切片器是 90（F5400），本程序旧值 700（F42000）。
+    #[serde(default = "default_spiral_lift_speed")]
+    pub spiral_lift_speed: f64,
+    /// 离塔后横跨回模型的加速度下限（mm/s²）。低于此值抬到本值。
+    #[serde(default = "default_travel_accel_floor")]
+    pub travel_accel_floor: f64,
+    /// 离塔中转速度（mm/s）：螺旋抬升后、横跨模型前的那一段。
+    #[serde(default = "default_leave_transfer_speed")]
+    pub leave_transfer_speed: f64,
+    /// 到模型后的第一笔挤出（mm）。
+    #[serde(default = "default_return_prime")]
+    pub return_prime: f64,
+    /// 换笔 / 塔块小螺旋的加速度（mm/s²）。
+    #[serde(default = "default_swap_spiral_accel")]
+    pub swap_spiral_accel: f64,
+    /// 换笔小螺旋的弧几何（I/J）。只把数值暴露给开发者参数，普通用户不显示。
+    #[serde(default = "default_swap_spiral_i")]
+    pub swap_spiral_i: f64,
+    #[serde(default = "default_swap_spiral_j")]
+    pub swap_spiral_j: f64,
+    /// 离塔 wipe 回抽形态：`slicer2` 两段固定值（切片器口径），`proportional` 按路径长度分摊。
+    #[serde(default = "default_wipe_retract_mode")]
+    pub wipe_retract_mode: String,
+    /// `slicer2` 模式的总回抽量（mm）。切片器是 0.38。
+    #[serde(default = "default_wipe_retract_amount")]
+    pub wipe_retract_amount: f64,
+    /// 喷嘴 / 层高分档预留：键形如 `0.4@0.2`，值覆盖上面几项。查表顺序
+    /// 精确档 → 喷嘴档（`0.4@*`）→ 空档（`*`）→ 标量字段。现在只放空表。
+    #[serde(default)]
+    pub leave_profiles: std::collections::HashMap<String, LeaveProfile>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct LeaveProfile {
+    pub spiral_lift_speed: Option<f64>,
+    pub travel_accel_floor: Option<f64>,
+    pub leave_transfer_speed: Option<f64>,
+    pub return_prime: Option<f64>,
+    pub swap_spiral_accel: Option<f64>,
+    pub swap_spiral_i: Option<f64>,
+    pub swap_spiral_j: Option<f64>,
+    /// 塔模板里两条固定 E（小回抽 / 补回），原样 0.21 / 0.3。
+    pub tower_small_retract: Option<f64>,
+    pub tower_small_restore: Option<f64>,
+    /// 换笔后首片的额外挤出（`;MoreExtrusion`），原样 0.34。
+    pub more_extrude_e: Option<f64>,
+    /// 离塔 wipe 回抽形态与总量，见 `Tower.wipe_retract_mode`。
+    pub wipe_retract_mode: Option<String>,
+    pub wipe_retract_amount: Option<f64>,
+}
+
+/// 切片器原版离塔螺旋是 `F5400` = 90mm/s；离塔横跨后紧接的加速度原版就是 10000。
+fn default_spiral_lift_speed() -> f64 {
+    90.0
+}
+fn default_travel_accel_floor() -> f64 {
+    10000.0
+}
+fn default_leave_transfer_speed() -> f64 {
+    700.0
+}
+fn default_return_prime() -> f64 {
+    0.4
+}
+fn default_swap_spiral_accel() -> f64 {
+    10000.0
+}
+fn default_swap_spiral_i() -> f64 {
+    0.706
+}
+fn default_swap_spiral_j() -> f64 {
+    0.991
+}
+fn default_wipe_retract_mode() -> String {
+    "slicer2".to_string()
+}
+fn default_wipe_retract_amount() -> f64 {
+    0.38
+}
+
+impl TowerIr {
+    /// 按 `(喷嘴直径, 层高)` 取一档离塔参数：精确档 → 喷嘴档 → 空档 → 标量。
+    /// 三档都缺就用标量字段（它们已带原版默认值），不报错也不臆造。
+    pub fn leave(&self, nozzle: f64, layer: f64) -> LeaveProfile {
+        let exact = format!("{nozzle}@{layer}");
+        let nozzle_only = format!("{nozzle}@*");
+        let mut out = LeaveProfile {
+            spiral_lift_speed: Some(self.spiral_lift_speed),
+            travel_accel_floor: Some(self.travel_accel_floor),
+            leave_transfer_speed: Some(self.leave_transfer_speed),
+            return_prime: Some(self.return_prime),
+            swap_spiral_accel: Some(self.swap_spiral_accel),
+            swap_spiral_i: Some(self.swap_spiral_i),
+            swap_spiral_j: Some(self.swap_spiral_j),
+            tower_small_retract: Some(0.21),
+            tower_small_restore: Some(0.3),
+            more_extrude_e: Some(0.34),
+            wipe_retract_mode: Some(self.wipe_retract_mode.clone()),
+            wipe_retract_amount: Some(self.wipe_retract_amount),
+        };
+        for key in [&*exact, &*nozzle_only, "*"] {
+            let Some(p) = self.leave_profiles.get(key) else {
+                continue;
+            };
+            macro_rules! over {
+                ($f:ident) => {
+                    if let Some(v) = &p.$f {
+                        out.$f = Some(v.clone());
+                    }
+                };
+            }
+            over!(spiral_lift_speed);
+            over!(travel_accel_floor);
+            over!(leave_transfer_speed);
+            over!(return_prime);
+            over!(swap_spiral_accel);
+            over!(swap_spiral_i);
+            over!(swap_spiral_j);
+            over!(tower_small_retract);
+            over!(tower_small_restore);
+            over!(more_extrude_e);
+            over!(wipe_retract_mode);
+            over!(wipe_retract_amount);
+        }
+        out
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]

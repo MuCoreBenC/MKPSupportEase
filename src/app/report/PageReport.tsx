@@ -1823,6 +1823,7 @@ function FileName({ name }: { name: string | null }) {
 
 export default function PageReport({
   onOpenSettings,
+  dismissExportNonce,
 }: {
   /**
    * 「去设置里打开智能塔位置」的出口（2026-11-04）。
@@ -1834,6 +1835,11 @@ export default function PageReport({
    * ★ 必填、且只认合法落点：以前弹窗那颗「去设置」漏带参数，只切了页签。
    */
   onOpenSettings?: (target: SettingsTargetId) => void
+  /**
+   * 从后处理结果的「查看详情」跳进来时，外壳递增这个 nonce，收起还开着的导出框。
+   * 页面常驻挂载，框不会随切页自动关；nonce 让连点两下也能再收一次。
+   */
+  dismissExportNonce?: number | null
 } = {}) {
   const tr = useT()
   /* null = 还在读；读失败是另一格（err），不与空列表混 */
@@ -1915,6 +1921,18 @@ export default function PageReport({
   useEffect(() => {
     if (devExport.on && selId !== null) setExportOpen(true)
   }, [devExport.on, selId])
+  /*
+   * 从后处理结果跳进来：收起留在这页的导出框，并把选中切到刚跑完的那条。
+   * 与 `POSTPROCESS_FINISHED` 那条 effect 同一条路径 —— 那一趟不带记录 id，
+   * 列表第一条就是它（失败也落账），详情跟着一起换。选中行自带高亮，不再闪一下。
+   */
+  useEffect(() => {
+    if (dismissExportNonce == null) return
+    if (devExport.on) devExport.close()
+    setExportOpen(false)
+    read(true)
+    reloadDetail()
+  }, [dismissExportNonce])
   /** 选中那条的导出计划（**预取**：开框就是终态高度，见 `ExportModal` 的 `preload`） */
   const [exportPlan, setExportPlan] = useState<{ id: string; plan: ReportExportPlan } | null>(null)
   /*

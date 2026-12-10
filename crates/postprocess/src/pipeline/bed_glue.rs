@@ -693,6 +693,13 @@ fn prime_tower_glue_path(ir: &Ir) -> Vec<String> {
         // 倍率照传，免得将来有人拿 E 时少乘一层。
         ir.wiping.tower_extrude_ratio,
         ir.tower.leave_wipe_speed * 60.0,
+        ir.tower
+            .leave(ir.machine.nozzle_diameter, ir.machine.typical_layer_height)
+            .spiral_lift_speed
+            .unwrap()
+            * 60.0,
+        "proportional",
+        ir.machine.retract_length,
     ) else {
         return Vec::new();
     };

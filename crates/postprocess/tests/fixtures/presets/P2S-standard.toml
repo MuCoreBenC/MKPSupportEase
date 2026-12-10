@@ -1,6 +1,6 @@
 # machine: P2S
 # variant: standard
-# generated_at: 2026-12-07T21:45:31+08:00
+# generated_at: 2026-12-10T01:08:14+08:00
 
 [toolhead]
 # 落笔 G-code
@@ -111,6 +111,9 @@ rib_width = 8 # 斜肋宽度(mm) 范围:0~300
 small_feature_factor = 1 # 小特征因子 范围:0~2
 support_extrusion_multiplier = 0.7 # 支撑体挤出倍率
 swap_hop_height = 1 # 换笔脱层高度(mm) 范围:0.2~3
+swap_spiral_accel = 10000 # 换笔小螺旋加速度(mm/s²)
+swap_spiral_i = 0.706 # 换笔螺旋I
+swap_spiral_j = 0.991 # 换笔螺旋J
 tower_custom_layer_height = "auto" # 塔层高策略
 tower_extrude_ratio = 1 # 支撑体挤出倍率
 tower_first_layer_flow = 1.2 # 擦料塔首层流量 范围:0.5~2
@@ -122,10 +125,14 @@ tower_rib_speed = "follow" # 斜肋打印速度模式
 tower_rib_speed_value = 40 # 斜肋自定义打印速度
 tower_safe_z_offset = 0.7 # 塔安全Z偏移(0.3~5.0mm)
 tower_smooth_transition = true # 塔片层高平滑过渡
+tower_spiral_lift_speed = 90 # 离塔螺旋速度(mm/s)
+tower_travel_accel_floor = 10000 # 离塔横跨加速度下限(mm/s²)
 tower_travel_speed = 200 # 塔刮擦速度(50~500mm/s)
 tower_wipe_mode = "auto" # 擦嘴策略
 use_ironing_path = true # 使用熨烫路径作为涂胶路径
 user_dry_time = 0 # 额外干燥时间
+wipe_retract_amount = 0.38 # 离塔回抽总量(mm)
+wipe_retract_mode = "slicer2" # 离塔回抽形态(slicer2/proportional)
 wiper_x = 20 # 擦嘴塔X坐标(mm)
 wiper_y = 20 # 擦嘴塔Y坐标(mm)
 wipetower_speed = 200 # 擦嘴塔打印速度

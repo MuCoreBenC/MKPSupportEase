@@ -187,6 +187,13 @@ pub const EDITABLE_KEYS: &[(&str, &str)] = &[
     ("wiping", "tower_leave_wipe_speed"),
     ("wiping", "tower_travel_speed"),
     ("wiping", "tower_first_layer_flow"),
+    ("wiping", "tower_spiral_lift_speed"),
+    ("wiping", "tower_travel_accel_floor"),
+    ("wiping", "swap_spiral_accel"),
+    ("wiping", "swap_spiral_i"),
+    ("wiping", "swap_spiral_j"),
+    ("wiping", "wipe_retract_mode"),
+    ("wiping", "wipe_retract_amount"),
 ];
 
 /// 一个键在某份预设文件里的现状。
