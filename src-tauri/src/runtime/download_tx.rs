@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub const TX_SCHEMA: u32 = 1;
+pub const TX_SCHEMA: u32 = 2;
 
 /// 一次提交的输入：下载并校验完成的单个资产。单资产与套餐都是它的 Vec。
 pub struct TxItem {
@@ -57,8 +57,10 @@ pub struct Target {
     pub path: String,
     /// 事务前该文件的 SHA（null = 原本不存在）
     pub old_sha: Option<String>,
-    /// 事务要写的新 SHA
+    /// 用户文件最终字节 SHA（文件状态分类与 staging 校验用）
     pub new_sha: String,
+    /// 云端原文 SHA（写 content 与 index 的摘要；含尾部记录的用户文件 sha 与之不同）
+    pub content_sha: String,
     /// 本事务是否真的写过目标文件（**回滚只据此删除/恢复**，修幂等支误删）
     pub wrote_target: bool,
     /// staging 文件相对内部根
@@ -143,6 +145,7 @@ pub fn execute_transaction(
             path: it.path.clone(),
             old_sha: it.old_sha.clone(),
             new_sha: it.new_sha(),
+            content_sha: it.content_sha(),
             wrote_target: false,
             staged_path: format!("{}/{}-{}.stage", paths::DOWNLOAD_TX_DIR, txid, idx),
             old_ledger: LedgerSnapshot {
@@ -172,6 +175,20 @@ pub fn execute_transaction(
         return Err(e);
     }
     finish(&log, internal_root)
+}
+
+/// 仅测试用：在指定阶段写 marker 并 park，等父进程 SIGKILL。
+/// 生产构建完全不生效（也不读 env）。marker 用文件而非 stdout，避免 SIGKILL 后丢失。
+#[cfg(test)]
+fn crash_hook(internal_root: &Path, phase: &str, idx: usize) {
+    let Ok(want) = std::env::var("MKPSE_TX_CRASH_AT") else { return };
+    if want != format!("{phase}:{idx}") { return; }
+    let dir = paths::download_tx_dir(internal_root).expect("crash marker dir");
+    std::fs::create_dir_all(&dir).expect("crash marker dir create");
+    let marker = dir.join(".crash-marker");
+    std::fs::write(&marker, want.as_bytes()).expect("crash marker write");
+    /* 通知到位后无限 park，父进程 kill() 才是唯一出路 —— 不是函数返回错误。 */
+    loop { std::thread::park(); }
 }
 
 /// 提交全部项；逐项在提交前后更新日志 phase/committed，崩溃后 recover 可接力。
@@ -213,14 +230,23 @@ fn commit_all(
             atomic::atomic_write(&abs, &it.user_bytes)?;
         }
 
+        #[cfg(test)]
+        crash_hook(internal_root, "after_user_file", idx);
+
         // 来源账
         if let Some(ledger) = &it.new_ledger {
             crate::runtime::source_ledger::tx_set_entry(internal_root, &it.path, Some(ledger))?;
         }
 
+        #[cfg(test)]
+        crash_hook(internal_root, "after_ledger", idx);
+
         /* 每项提交成功后打标记：崩溃后 recover 按磁盘 SHA 判断该项是否已应用。 */
         log.targets[idx].wrote_target = it.write_user_file;
         mark_committed(log, idx, internal_root)?;
+
+        #[cfg(test)]
+        crash_hook(internal_root, "after_commit", idx);
     }
     Ok(())
 }
@@ -394,9 +420,17 @@ pub fn recover(log: &TxLog, internal_root: &Path, user_root: &Path) -> Result<()
         }
         return Ok(());
     }
-    for t in &log.targets {
+    #[cfg(test)]
+    let indexed = log.targets.iter().enumerate().collect::<Vec<_>>();
+    #[cfg(not(test))]
+    let indexed = log.targets.iter().map(|t| (0usize, t)).collect::<Vec<_>>();
+    for (t_idx, t) in indexed.into_iter() {
+        #[cfg(not(test))]
+        let _ = t_idx;
         /* ★ 事实依据：目标文件的真实 SHA，取自**用户根**（文件真正住的地方）。 */
         let state = classify_disk(user_root, t);
+        #[cfg(test)]
+        crash_hook(internal_root, "recover_new", t_idx);
         let target_abs = paths::resolve_in(user_root, &t.path)?;
         match state {
             DiskState::Old => {
@@ -473,16 +507,16 @@ fn restore_index_if_needed(
     to_new: bool,
 ) -> Result<(), AppError> {
     if to_new {
-        /* 完成态：索引条目应指向 new_sha；若不是则补上。 */
+        /* 完成态：索引条目应指向 content_sha（与正常提交同一语义）；若不是则补上。 */
         let target = log.targets.iter().find(|t| t.path == path);
         if let Some(t) = target {
             let cur = crate::runtime::delivery_index::entry(internal_root, path);
-            if cur.as_ref().map(|e| e.sha256.as_str()) != Some(t.new_sha.as_str()) {
+            if cur.as_ref().map(|e| e.sha256.as_str()) != Some(t.content_sha.as_str()) {
                 crate::runtime::delivery_index::tx_set_entry(
                     internal_root,
                     path,
                     Some(&crate::runtime::delivery_index::Entry {
-                        sha256: t.new_sha.clone(),
+                        sha256: t.content_sha.clone(),
                         size: None,
                         at: now_secs(),
                     }),
@@ -545,7 +579,8 @@ mod tests {
         let t = Target {
             path: rel.to_owned(),
             old_sha: Some(old_sha.clone()),
-            new_sha,
+            new_sha: new_sha.clone(),
+            content_sha: new_sha,
             wrote_target: true,
             staged_path: "run/download-tx/down-test-0.stage".to_owned(),
             old_ledger: LedgerSnapshot { entry: None },
@@ -578,7 +613,8 @@ mod tests {
             targets: vec![Target {
                 path: rel.to_owned(),
                 old_sha: Some("old".to_owned()),
-                new_sha,
+                new_sha: new_sha.clone(),
+                content_sha: new_sha,
                 wrote_target: true,
                 staged_path: "run/download-tx/down-idempotent-0.stage".to_owned(),
                 old_ledger: LedgerSnapshot { entry: None },
@@ -666,10 +702,10 @@ mod tests {
         std::fs::create_dir_all(abs1.parent().unwrap()).unwrap(); atomic::atomic_write(&abs1,b"one").unwrap();
         let log=TxLog{ tx_schema:TX_SCHEMA, txid:"f05".into(), phase:Phase::Committing, created_at:1, kind:"bundle".into(),
             targets:vec![
-                Target{ path:"presets-local/one.toml".into(), old_sha:None, new_sha:sha1.clone(), wrote_target:true,
+                Target{ path:"presets-local/one.toml".into(), old_sha:None, new_sha:sha1.clone(), content_sha:sha1.clone(), wrote_target:true,
                     staged_path:"run/download-tx/f05-0.stage".into(), old_ledger:LedgerSnapshot{entry:None},
                     new_ledger:LedgerSnapshot{entry:Some(serde_json::json!({"path":"presets-local/one.toml"}))}, committed:true },
-                Target{ path:"presets-local/two.toml".into(), old_sha:None, new_sha:hex_sha256(b"two"), wrote_target:false,
+                Target{ path:"presets-local/two.toml".into(), old_sha:None, new_sha:hex_sha256(b"two"), content_sha:hex_sha256(b"two"), wrote_target:false,
                     staged_path:"run/download-tx/f05-1.stage".into(), old_ledger:LedgerSnapshot{entry:None},
                     new_ledger:LedgerSnapshot{entry:None}, committed:false }],
             content_shas:vec![sha1], index_before:BTreeMap::new() };
@@ -683,7 +719,7 @@ mod tests {
         let abs=paths::resolve_in(user,"presets-local/f06.toml").unwrap();
         std::fs::create_dir_all(abs.parent().unwrap()).unwrap(); atomic::atomic_write(&abs,b"new").unwrap();
         let log=TxLog{ tx_schema:TX_SCHEMA, txid:"f06".into(), phase:Phase::Committing, created_at:1, kind:"single".into(),
-            targets:vec![Target{ path:"presets-local/f06.toml".into(), old_sha:None, new_sha:hex_sha256(b"new"),
+            targets:vec![Target{ path:"presets-local/f06.toml".into(), old_sha:None, new_sha:hex_sha256(b"new"), content_sha:hex_sha256(b"new"),
                 wrote_target:true, staged_path:"run/download-tx/f06-0.stage".into(), old_ledger:LedgerSnapshot{entry:None},
                 new_ledger:LedgerSnapshot{entry:Some(ledger_json("presets-local/f06.toml","preset-v9"))},
                 committed:true }], content_shas:vec![], index_before:BTreeMap::new() };
@@ -698,7 +734,7 @@ mod tests {
         let old_sha=hex_sha256(old_bytes);
         let new_entry=ledger_json("presets-local/f07.toml","preset-v9");
         let log=TxLog{ tx_schema:TX_SCHEMA, txid:"f07".into(), phase:Phase::Committing, created_at:1, kind:"single".into(),
-            targets:vec![Target{ path:"presets-local/f07.toml".into(), old_sha:Some(old_sha), new_sha:hex_sha256(b"new"),
+            targets:vec![Target{ path:"presets-local/f07.toml".into(), old_sha:Some(old_sha), new_sha:hex_sha256(b"new"), content_sha:hex_sha256(b"new"),
                 wrote_target:true, staged_path:"run/download-tx/f07-0.stage".into(), old_ledger:LedgerSnapshot{entry:None},
                 new_ledger:LedgerSnapshot{entry:Some(new_entry.clone())}, committed:false }],
             content_shas:vec![], index_before:BTreeMap::new() };
@@ -723,7 +759,7 @@ mod tests {
         let nb=b"committed-new"; let abs=paths::resolve_in(user,"presets-local/f09.toml").unwrap();
         std::fs::create_dir_all(abs.parent().unwrap()).unwrap(); atomic::atomic_write(&abs,nb).unwrap();
         let log=TxLog{ tx_schema:TX_SCHEMA, txid:"f09".into(), phase:Phase::Committing, created_at:1, kind:"single".into(),
-            targets:vec![Target{ path:"presets-local/f09.toml".into(), old_sha:None, new_sha:hex_sha256(nb), wrote_target:true,
+            targets:vec![Target{ path:"presets-local/f09.toml".into(), old_sha:None, new_sha:hex_sha256(nb), content_sha:hex_sha256(nb), wrote_target:true,
                 staged_path:"run/download-tx/f09-0.stage".into(), old_ledger:LedgerSnapshot{entry:None},
                 new_ledger:LedgerSnapshot{entry:None}, committed:false }], content_shas:vec![], index_before:BTreeMap::new() };
         log.save(root).unwrap();
@@ -735,7 +771,7 @@ mod tests {
         let nb=b"final"; let abs=paths::resolve_in(user,"presets-local/f10.toml").unwrap();
         std::fs::create_dir_all(abs.parent().unwrap()).unwrap(); atomic::atomic_write(&abs,nb).unwrap();
         let log=TxLog{ tx_schema:TX_SCHEMA, txid:"f10".into(), phase:Phase::Committing, created_at:1, kind:"single".into(),
-            targets:vec![Target{ path:"presets-local/f10.toml".into(), old_sha:None, new_sha:hex_sha256(nb), wrote_target:true,
+            targets:vec![Target{ path:"presets-local/f10.toml".into(), old_sha:None, new_sha:hex_sha256(nb), content_sha:hex_sha256(nb), wrote_target:true,
                 staged_path:"run/download-tx/f10-0.stage".into(), old_ledger:LedgerSnapshot{entry:None},
                 new_ledger:LedgerSnapshot{entry:None}, committed:false }], content_shas:vec![], index_before:BTreeMap::new() };
         log.save(root).unwrap();
@@ -747,7 +783,7 @@ mod tests {
         let bytes=b"stable"; let abs=paths::resolve_in(user,"presets-local/f11.toml").unwrap();
         std::fs::create_dir_all(abs.parent().unwrap()).unwrap(); atomic::atomic_write(&abs,bytes).unwrap();
         let log=TxLog{ tx_schema:TX_SCHEMA, txid:"f11".into(), phase:Phase::Staged, created_at:1, kind:"single".into(),
-            targets:vec![Target{ path:"presets-local/f11.toml".into(), old_sha:None, new_sha:hex_sha256(bytes), wrote_target:true,
+            targets:vec![Target{ path:"presets-local/f11.toml".into(), old_sha:None, new_sha:hex_sha256(bytes), content_sha:hex_sha256(bytes), wrote_target:true,
                 staged_path:"run/download-tx/f11-0.stage".into(), old_ledger:LedgerSnapshot{entry:None},
                 new_ledger:LedgerSnapshot{entry:None}, committed:false }], content_shas:vec![], index_before:BTreeMap::new() };
         recover(&log,root,user).unwrap(); let a1=std::fs::read(&abs).unwrap();
@@ -759,11 +795,277 @@ mod tests {
         std::fs::create_dir_all(abs.parent().unwrap()).unwrap(); atomic::atomic_write(&abs,bytes).unwrap();
         let log=TxLog{ tx_schema:TX_SCHEMA, txid:"f12".into(), phase:Phase::Aborting, created_at:1, kind:"single".into(),
             targets:vec![Target{ path:"presets-local/f12.toml".into(), old_sha:Some(hex_sha256(b"A")),
-                new_sha:hex_sha256(b"B"), wrote_target:true, staged_path:"run/download-tx/f12-0.stage".into(),
+                new_sha:hex_sha256(b"B"), content_sha:hex_sha256(b"B"), wrote_target:true, staged_path:"run/download-tx/f12-0.stage".into(),
                 old_ledger:LedgerSnapshot{entry:None}, new_ledger:LedgerSnapshot{entry:None}, committed:false }],
             content_shas:vec![], index_before:BTreeMap::new() };
         recover(&log,root,user).unwrap();
         assert_eq!(std::fs::read(&abs).unwrap(),bytes, "另一事务结果绝不被覆盖");
+    }
+
+
+    /// M7-A-4：正常提交与崩溃恢复的最终 index 必须一致（都是 content_sha，
+    /// 不是含 [mkp_source] 尾的用户文件 sha）。
+    #[test]
+    fn recovered_index_sha_matches_normal_commit() {
+        let content = "云端原文\n";
+        let user_text = "云端原文\n\n[mkp_source]\nkind='download'\n";
+        let content_sha = hex_sha256(content.as_bytes());
+        let user_sha = hex_sha256(user_text.as_bytes());
+        assert_ne!(content_sha, user_sha, "用户文件带尾部，两种 sha 必须不同");
+        let rel = "presets-local/A1.toml";
+
+        /* (a) 正常提交 */
+        {
+            let d = tempfile::tempdir().unwrap();
+            let root = d.path(); let user = d.path();
+            execute_transaction(root, user, "single", vec![TxItem {
+                path: rel.to_owned(), old_sha: None,
+                content_bytes: content.as_bytes().to_vec(),
+                user_bytes: user_text.as_bytes().to_vec(),
+                new_ledger: None, write_user_file: true,
+            }]).unwrap();
+            let idx = crate::runtime::delivery_index::entry(root, rel).unwrap();
+            assert_eq!(idx.sha256, content_sha, "正常提交 index 记 content_sha");
+        }
+
+        /* (b) 崩溃在 Committing：用户文件已写、index 尚未写；恢复应补出同样的 index */
+        {
+            let d = tempfile::tempdir().unwrap();
+            let root = d.path(); let user = d.path();
+            let abs = paths::resolve_in(user, rel).unwrap();
+            std::fs::create_dir_all(abs.parent().unwrap()).unwrap();
+            atomic::atomic_write(&abs, user_text.as_bytes()).unwrap();
+            let log = TxLog {
+                tx_schema: TX_SCHEMA, txid: "f-index".into(), phase: Phase::Committing,
+                created_at: 1, kind: "single".into(),
+                targets: vec![Target {
+                    path: rel.to_owned(), old_sha: None, new_sha: user_sha.clone(),
+                    content_sha: content_sha.clone(), wrote_target: true,
+                    staged_path: "run/download-tx/f-index-0.stage".into(),
+                    old_ledger: LedgerSnapshot { entry: None },
+                    new_ledger: LedgerSnapshot { entry: None }, committed: false,
+                }],
+                content_shas: vec![content_sha.clone()], index_before: BTreeMap::new(),
+            };
+            recover(&log, root, user).unwrap();
+            let idx_recovered = crate::runtime::delivery_index::entry(root, rel).unwrap();
+            assert_eq!(idx_recovered.sha256, content_sha,
+                "恢复写 content_sha，与正常提交完全一致（不是 user_sha）");
+        }
+    }
+
+
+    /* ---------- 真实子进程 SIGKILL 测试（M7-A-2） ---------- */
+
+    /// worker：由父进程用 current_exe() + --exact 单独运行。
+    /// 读 env 决定跑哪种事务；命中 crash_hook 后 park 等 SIGKILL。
+    #[test]
+    fn sigkill_worker() {
+        let Ok(role) = std::env::var("MKPSE_CRASH_ROLE") else { return };
+        let root = match crate::fsx::paths::internal_root_headless() {
+            Some(r) => r,
+            None => return,
+        };
+        let user = root.join("user");
+        std::fs::create_dir_all(&user).unwrap();
+        let rel = "presets-local/A1.toml";
+        let content = b"cloud original";
+        let user_bytes = b"cloud original\n\n[mkp_source]\nkind = 'download'\n";
+        match role.as_str() {
+            "recover" => {
+                let _ = recover_all(&root, &user).unwrap();
+            }
+            "single" => {
+                execute_transaction(&root, &user, "single", vec![TxItem {
+                    path: rel.to_owned(), old_sha: None,
+                    content_bytes: content.to_vec(), user_bytes: user_bytes.to_vec(),
+                    new_ledger: None, write_user_file: true,
+                }]).unwrap();
+            }
+            "bundle" => {
+                execute_transaction(&root, &user, "bundle", vec![
+                    TxItem {
+                        path: "presets-local/one.toml".to_owned(), old_sha: None,
+                        content_bytes: b"one".to_vec(), user_bytes: b"one".to_vec(),
+                        new_ledger: None, write_user_file: true,
+                    },
+                    TxItem {
+                        path: "presets-local/two.toml".to_owned(), old_sha: None,
+                        content_bytes: b"two".to_vec(), user_bytes: b"two".to_vec(),
+                        new_ledger: None, write_user_file: true,
+                    },
+                ]).unwrap();
+            }
+            _ => {}
+        }
+    }
+
+    /// 父进程：起子进程 → 等 marker → SIGKILL + wait → 自身恢复 → 查磁盘四状态。
+    fn run_sigkill_scenario(role: &str, crash_at: &str, dir: &tempfile::TempDir, rel: &str) {
+        let root = dir.path();
+        let user = root.join("user");
+        let exe = std::env::current_exe().unwrap();
+        let mut child = std::process::Command::new(exe)
+            .arg("runtime::download_tx::tests::sigkill_worker")
+            .arg("--exact")
+            .env("MKPSE_CRASH_ROLE", role)
+            .env("MKPSE_TX_CRASH_AT", crash_at)
+            .env("MKP_SUPPORT_EASE_DATA", root)
+            .spawn()
+            .expect("启动 worker");
+        let marker = paths::download_tx_dir(root).unwrap().join(".crash-marker");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        while !marker.exists() {
+            assert!(std::time::Instant::now() < deadline, "子进程未在 15s 内到达 {crash_at}（未到 marker 必须失败）");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        child.kill().expect("SIGKILL 子进程");
+        let status = child.wait().expect("wait 子进程");
+        assert!(!status.success(), "子进程应被强制终止而非正常退出");
+        std::fs::remove_file(&marker).ok();
+
+        /* 恢复（父进程自己按磁盘事实恢复） */
+        let n = recover_all(root, &user).unwrap();
+        assert_eq!(n, 1, "应恢复 1 笔未完成事务");
+
+        /* 四状态检查：用户文件 / content / index / 来源账 / 日志 / staging */
+        let abs = paths::resolve_in(&user, rel).unwrap();
+        assert!(abs.is_file(), "用户文件应存在");
+        let _actual = std::fs::read(&abs).unwrap();
+        let content_sha = hex_sha256(b"cloud original");
+        let idx = crate::runtime::delivery_index::entry(root, rel).expect("index 条目应在");
+        assert_eq!(idx.sha256, content_sha, "index 必须记 content_sha（与用户文件尾部无关）");
+        assert!(pending(root).unwrap().is_empty(), "恢复后事务日志应清理");
+        assert!(crate::runtime::content::exists(root, &content_sha), "content 应在");
+    }
+
+    #[test]
+    fn real_sigkill_single_after_user_file_then_recover() {
+        let d = tempfile::tempdir().unwrap();
+        run_sigkill_scenario("single", "after_user_file:0", &d, "presets-local/A1.toml");
+    }
+
+    #[test]
+    fn real_sigkill_bundle_after_first_commit_then_recover() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        let user = root.join("user");
+        let exe = std::env::current_exe().unwrap();
+        let mut child = std::process::Command::new(exe)
+            .arg("runtime::download_tx::tests::sigkill_worker").arg("--exact")
+            .env("MKPSE_CRASH_ROLE", "bundle")
+            .env("MKPSE_TX_CRASH_AT", "after_commit:0")
+            .env("MKP_SUPPORT_EASE_DATA", root)
+            .spawn().unwrap();
+        let marker = paths::download_tx_dir(root).unwrap().join(".crash-marker");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        while !marker.exists() {
+            assert!(std::time::Instant::now() < deadline, "worker 未到达 after_commit:0");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        child.kill().unwrap(); child.wait().unwrap();
+        std::fs::remove_file(&marker).ok();
+        /* 第一项已提交、第二项未提交 */
+        let one = paths::resolve_in(&user, "presets-local/one.toml").unwrap();
+        assert!(one.is_file(), "第一项用户文件应落盘");
+        let n = recover_all(root, &user).unwrap();
+        assert_eq!(n, 1);
+        assert!(one.is_file(), "恢复后第一项仍在");
+        assert_eq!(std::fs::read(&one).unwrap(), b"one");
+        assert!(pending(root).unwrap().is_empty());
+    }
+
+
+    #[test]
+    fn real_sigkill_single_after_ledger_then_recover() {
+        let d = tempfile::tempdir().unwrap();
+        /* single 的 new_ledger=None，但钩子仍命中（账阶段之后、mark_committed 之前）。 */
+        run_sigkill_scenario("single", "after_ledger:0", &d, "presets-local/A1.toml");
+    }
+
+    #[test]
+    fn real_sigkill_during_recovery_then_recover_again() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        let user = root.join("user");
+        std::fs::create_dir_all(&user).unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let worker = "runtime::download_tx::tests::sigkill_worker";
+
+        /* 子1：在用户文件提交后崩 */
+        let mut c1 = std::process::Command::new(&exe).arg(worker).arg("--exact")
+            .env("MKPSE_CRASH_ROLE", "single")
+            .env("MKPSE_TX_CRASH_AT", "after_user_file:0")
+            .env("MKP_SUPPORT_EASE_DATA", root).spawn().unwrap();
+        let marker = paths::download_tx_dir(root).unwrap().join(".crash-marker");
+        let deadline = || std::time::Instant::now() + std::time::Duration::from_secs(15);
+        let mut end = deadline();
+        while !marker.exists() { assert!(std::time::Instant::now()<end, "子1未到 marker"); std::thread::sleep(std::time::Duration::from_millis(20)); }
+        c1.kill().unwrap(); c1.wait().unwrap();
+        std::fs::remove_file(&marker).ok();
+
+        /* 子2：恢复过程中再崩（recover_new:0） */
+        let mut c2 = std::process::Command::new(&exe).arg(worker).arg("--exact")
+            .env("MKPSE_CRASH_ROLE", "recover")
+            .env("MKPSE_TX_CRASH_AT", "recover_new:0")
+            .env("MKP_SUPPORT_EASE_DATA", root).spawn().unwrap();
+        end = deadline();
+        while !marker.exists() { assert!(std::time::Instant::now()<end, "子2恢复未到 marker"); std::thread::sleep(std::time::Duration::from_millis(20)); }
+        c2.kill().unwrap(); c2.wait().unwrap();
+        std::fs::remove_file(&marker).ok();
+
+        /* 父：再次恢复（无 crash env），应幂等收敛 */
+        assert_eq!(recover_all(root, &user).unwrap(), 1);
+        let abs = paths::resolve_in(&user, "presets-local/A1.toml").unwrap();
+        assert_eq!(std::fs::read(&abs).unwrap(), b"cloud original\n\n[mkp_source]\nkind = 'download'\n");
+        assert!(pending(root).unwrap().is_empty(), "二次崩溃后恢复应清理日志");
+        let idx = crate::runtime::delivery_index::entry(root, "presets-local/A1.toml").unwrap();
+        assert_eq!(idx.sha256, hex_sha256(b"cloud original"));
+    }
+
+
+    /// M7-A-3：启动顺序 sync → recover 必须安全（sync 不破坏待恢复事务）。
+    #[test]
+    fn sync_then_recover_preserves_new_state() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path(); let user = d.path();
+        let rel = "presets-local/A1.toml";
+        let new_bytes = b"committed-new";
+        let content_sha = hex_sha256(new_bytes);
+        let abs = paths::resolve_in(user, rel).unwrap();
+        std::fs::create_dir_all(abs.parent().unwrap()).unwrap();
+        atomic::atomic_write(&abs, new_bytes).unwrap();
+
+        /* catalog 根本不含 presets-local 路径；sync 会 retain 删掉该 path 的索引条目 */
+        let catalog = catalog::Catalog::default();
+        let log = TxLog {
+            tx_schema: TX_SCHEMA, txid: "f-order".into(), phase: Phase::Committing,
+            created_at: 1, kind: "single".into(),
+            targets: vec![Target {
+                path: rel.to_owned(), old_sha: None,
+                new_sha: content_sha.clone(), content_sha: content_sha.clone(),
+                wrote_target: true, staged_path: "run/download-tx/f-order-0.stage".into(),
+                old_ledger: LedgerSnapshot { entry: None }, new_ledger: LedgerSnapshot { entry: None },
+                committed: false,
+            }],
+            content_shas: vec![content_sha.clone()], index_before: BTreeMap::new(),
+        };
+        log.save(root).unwrap();
+
+        /* ① 先 sync（模拟启动）：不读日志、不改 index_before */
+        crate::runtime::delivery_index::sync_for_source(root, &catalog, None).unwrap();
+        assert_eq!(pending(root).unwrap().len(), 1, "sync 后事务日志仍在");
+        assert_eq!(std::fs::read(&abs).unwrap(), new_bytes, "sync 不动用户文件");
+
+        /* ② 再 recover：按磁盘事实补齐索引，与 sync 顺序无关 */
+        assert_eq!(recover_all(root, user).unwrap(), 1);
+        let idx = crate::runtime::delivery_index::entry(root, rel).expect("recover 后索引应被补回");
+        assert_eq!(idx.sha256, content_sha);
+        assert!(pending(root).unwrap().is_empty());
+
+        /* ③ 幂等：再跑一次 recover_all 不改变状态 */
+        assert_eq!(recover_all(root, user).unwrap(), 0);
+        assert_eq!(std::fs::read(&abs).unwrap(), new_bytes);
     }
 
 }

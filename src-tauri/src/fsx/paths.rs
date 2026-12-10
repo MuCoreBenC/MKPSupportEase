@@ -367,6 +367,32 @@ pub fn check_relative(rel: &str) -> Result<(), AppError> {
     Ok(())
 }
 
+/// 下载锁用的**实际物理落点 key**（M7-A）。
+///
+/// 先走 resolve_in 三道安全闸，再把"已存在祖先 canonicalize + 剩余分量"拼成物理路径：
+/// 两个不同 root 经符号链接指向同一真实目录时，canonicalize 后落到同一路径 ⇒ 同一把锁。
+/// 分隔符统一为 `/`；仅在 Windows 折叠大小写（Unix 大小写敏感，绝不折叠）。
+pub fn physical_lock_key(root: &Path, rel: &str) -> Result<String, AppError> {
+    let joined = resolve_in(root, rel)?;
+    let anchor = deepest_existing(&joined);
+    let real = anchor.canonicalize().map_err(|e| {
+        AppError::io(messages::text("ui.fsx.paths.023", &[])).with_detail(e.to_string())
+    })?;
+    /* 剩余分量 = joined 中 anchor 之后的部分 */
+    let suffix: Vec<_> = joined
+        .strip_prefix(&anchor)
+        .map(|p| p.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect())
+        .unwrap_or_default();
+    let mut key = real.to_string_lossy().replace('\\', "/");
+    for part in suffix {
+        key.push('/');
+        key.push_str(&part);
+    }
+    #[cfg(windows)]
+    let key = key.to_ascii_lowercase();
+    Ok(key)
+}
+
 /// 从 path 往上找第一个真实存在的祖先
 fn deepest_existing(path: &Path) -> PathBuf {
     let mut cur = path;

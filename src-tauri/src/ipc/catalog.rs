@@ -33,9 +33,10 @@ use crate::runtime::delivery::Source;
 use super::traced;
 
 /*
- * 下载命令的进程级在途账。同一份文件（同一类下载动作）同时只跑一次：
- * 界面守卫挡住连点，这一层挡住绕过界面的重复请求（第二个 IPC 调用）。
- * 键是 `动作:文件名` —— 下载到下载区与取回到 presets-local 是两件事，互不挡。
+ * 下载命令的进程级在途账（M7-A）：键是**实际物理落点**
+ * （`physical_lock_key`：canonicalize + 分隔符统一 + 仅 Windows 折叠大小写）。
+ * 同一物理落点同时只跑一笔事务，不论从哪个入口进来；不同落点可并发。
+ * 多目标事务一次性占全部锁（排序防死锁，RAII 全有全无）。
  */
 static DOWNLOADS_IN_FLIGHT: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 
@@ -191,14 +192,28 @@ mod m7_fault_tests {
     }
 }
 
-pub(super) fn enter_download(action: &str, file_name: &str) -> Option<DownloadGuard> {
-    let key = format!("{action}:{file_name}");
+/// 一次性占用多个**实际物理落点**的锁（M7-A）。
+///
+/// 键由 `paths::physical_lock_key(root, rel)` 生成：跨 root 的符号链接同落点 ⇒ 同键。
+/// 先算全部 key → 排序去重 → 在同一把锁内检查并占用；任一失败返回 None，
+/// 已占的 guard 由 Drop 自动释放（全有全无）。排序保证不同顺序的请求不死锁。
+pub(super) fn enter_path_guards(targets: &[(&std::path::Path, &str)]) -> Option<Vec<DownloadGuard>> {
+    let mut keys: Vec<String> = targets
+        .iter()
+        .map(|(root, rel)| crate::fsx::paths::physical_lock_key(root, rel).ok())
+        .collect::<Option<Vec<_>>>()?;
+    keys.sort();
+    keys.dedup();
     let mut set = downloads_in_flight().lock().ok()?;
-    if !set.insert(key.clone()) {
+    /* 先整体检查，再整体插入 —— 不在中途释放锁，避免另一线程插队。 */
+    if keys.iter().any(|k| set.contains(k)) {
         return None;
     }
+    for k in &keys {
+        set.insert(k.clone());
+    }
     drop(set);
-    Some(DownloadGuard { key })
+    Some(keys.into_iter().map(|key| DownloadGuard { key }).collect())
 }
 
 /// 界面读的那份目录：② 为准 + **随包那份只兜底**（补 ② 里没有的 bundled 资产条目）。
@@ -483,14 +498,6 @@ pub async fn download_runtime_file(
     on_tick: Channel<DownloadTick>,
     place: Option<bool>,
 ) -> Result<runtime::download::DownloadReceipt, AppError> {
-    /* 同一份文件的下载同时只跑一次；占不到就报在途冲突，不动盘 */
-    let _guard = enter_download("runtime", &file_name).ok_or_else(|| {
-        AppError::invalid_argument(messages::text(
-            "ui.ipc.catalog.081",
-            &[("file_name", &file_name.to_string())],
-        ))
-        .with_message_code("E_CATALOG_DOWNLOAD_BUSY_001")
-    })?;
     /* `place: false` = 这一次只要文件，别往切片器目录里塞（界面「下载不放入」）。
     缺省 / None = 老口径：切片器配置下完就放进每个账号目录。 */
     let place = place.unwrap_or(true);
@@ -515,6 +522,15 @@ pub async fn download_runtime_file(
 
             /* 统一下载闸：索引就绪即严格模式，只放行解析器选出的兼容版本 */
             let _release = gate_catalog_file(&catalog, file)?;
+
+            /* 实际物理落点锁：与套餐/云端取回共用同一把管理器（M7-A）。 */
+            let _guards = enter_path_guards(&[(&root, file.path.as_str())]).ok_or_else(|| {
+                AppError::invalid_argument(messages::text(
+                    "ui.ipc.catalog.081",
+                    &[("file_name", &file_name.to_string())],
+                ))
+                .with_message_code("E_CATALOG_DOWNLOAD_BUSY_001")
+            })?;
 
             // 目录给了期望大小就用它当水位总量；没给（随包 bootstrap 目录）就照实
             // 不报百分比 —— `total: None` 在界面上是"不知道还有多少"，不是 0
@@ -685,6 +701,18 @@ pub async fn download_runtime_files(
                 gate_catalog_file(&catalog, file)?;
                 wanted.push(file.clone());
             }
+            /* 批量一次性占用全部物理落点（排序在 enter_path_guards 内，防死锁）。 */
+            let targets: Vec<(&std::path::Path, &str)> = wanted
+                .iter()
+                .map(|f| (root.as_path(), f.path.as_str()))
+                .collect();
+            let _guards = enter_path_guards(&targets).ok_or_else(|| {
+                AppError::invalid_argument(messages::text(
+                    "ui.ipc.catalog.081",
+                    &[("file_name", &format!("批量 {} 份", wanted.len()))],
+                ))
+                .with_message_code("E_CATALOG_DOWNLOAD_BUSY_001")
+            })?;
 
             let forward = |tick: &runtime::net::Tick| {
                 send_tick(
@@ -881,14 +909,6 @@ pub async fn fetch_cloud_preset(
     file_name: String,
     rename_if_taken: Option<bool>,
 ) -> Result<FetchCloudDto, AppError> {
-    /* 同一份文件的取回同时只跑一次；占不到就报在途冲突，不动盘 */
-    let _guard = enter_download("cloud", &file_name).ok_or_else(|| {
-        AppError::invalid_argument(messages::text(
-            "ui.ipc.catalog.082",
-            &[("file_name", &file_name.to_string())],
-        ))
-        .with_message_code("E_CATALOG_FETCH_BUSY_001")
-    })?;
     /* 句柄先留一份给自己：广播在任务之外发（阻塞任务里那把会被 move 进去） */
     let app_handle = app.clone();
     let task = tauri::async_runtime::spawn_blocking(move || {
@@ -914,6 +934,35 @@ pub async fn fetch_cloud_preset(
                 })?;
             /* 统一下载闸：索引就绪即严格模式，只放行解析器选出的兼容版本 */
             let release = gate_catalog_file(&catalog, file)?;
+
+            /* 提前算出所有可能落点，在第一次写盘前一次性占锁（M7-A）。
+               identity 计算无副作用，可安全提前；后面复用这三格，不重复算。 */
+            let identity = runtime::source::current_identity(&root)?;
+            let branch_dir = identity
+                .as_ref()
+                .map(|id| runtime::branch_dir::folder_for(&root, id))
+                .transpose()?
+                .flatten();
+            let rel = match &branch_dir {
+                Some(dir) => format!("{}/{dir}/{}", crate::fsx::paths::LOCAL_DIR, file.file_name),
+                None => format!("{}/{}", crate::fsx::paths::LOCAL_DIR, file.file_name),
+            };
+            let rename_rel = match &branch_dir {
+                Some(dir) => format!("{}/{dir}/{}", crate::fsx::paths::LOCAL_DIR, untaken_name(&user, branch_dir.as_deref(), &file.file_name)),
+                None => format!("{}/{}", crate::fsx::paths::LOCAL_DIR, untaken_name(&user, None, &file.file_name)),
+            };
+            let _guards = enter_path_guards(&[
+                (&root, file.path.as_str()),
+                (&user, rel.as_str()),
+                (&user, rename_rel.as_str()),
+            ]).ok_or_else(|| {
+                AppError::invalid_argument(messages::text(
+                    "ui.ipc.catalog.082",
+                    &[("file_name", &file_name.to_string())],
+                ))
+                .with_message_code("E_CATALOG_FETCH_BUSY_001")
+            })?;
+
             /*
              * ★ 显式下载 = **真实联网取当前云端版**（2026-10-29 作者口径）。
              *
@@ -938,7 +987,7 @@ pub async fn fetch_cloud_preset(
              * 目录四格（id / 序号 / revision / 发布时间）与云端原文 SHA 一起定格：
              * 云端后来换代，这一格一个字都不改（= 界面的「本地版本时间」）。
              */
-            let identity = runtime::source::current_identity(&root)?;
+            /* identity 已在占锁前算好，这里直接复用 */
             let stamp = runtime::source_ledger::CatalogStamp {
                 catalog_id: catalog.catalog_id.as_deref(),
                 release_tag: release.as_ref().map(|r| r.tag.as_str()),
@@ -963,21 +1012,7 @@ pub async fn fetch_cloud_preset(
                     }),
                 catalog_revision: catalog.revision.clone(),
             };
-            /*
-             * 落哪个文件夹：按当前源身份分目录。有 ref 用分支名，自建源没有 ref
-             * 就用主机 + 路径；只有没配上源才是 `None`（平铺）。旧平铺文件不搬。
-             */
-            let branch_dir = identity
-                .as_ref()
-                .map(|id| runtime::branch_dir::folder_for(&root, id))
-                .transpose()?
-                .flatten();
-
-            /* 云端原件是**内部**数据：它只用来落"本地那份"，绝不进用户世界 */
-            let rel = match &branch_dir {
-                Some(dir) => format!("{}/{dir}/{}", crate::fsx::paths::LOCAL_DIR, file.file_name),
-                None => format!("{}/{}", crate::fsx::paths::LOCAL_DIR, file.file_name),
-            };
+            /* branch_dir / rel 已在占锁前算好，这里直接复用 */
             let target = crate::fsx::paths::resolve_in(&user, &rel)?;
             let created = !target.is_file();
             /*
@@ -1758,20 +1793,71 @@ mod tests {
     use super::*;
 
     #[test]
-    fn same_download_key_is_exclusive_until_the_guard_drops() {
-        let first = enter_download("cloud", "A1.toml").expect("第一次占位成功");
-        assert!(
-            enter_download("cloud", "A1.toml").is_none(),
-            "同键在途必须挡住"
-        );
-        /* 不同动作 / 不同目标互不挡 */
-        assert!(enter_download("runtime", "A1.toml").is_some());
-        assert!(enter_download("cloud", "B1.toml").is_some());
+    fn physical_lock_key_is_exclusive_by_actual_destination() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        /* 同一物理落点：不同"入口语义"也必须互斥（锁键只看落点） */
+        let first = enter_path_guards(&[(root, "delivery/A1.toml")]).expect("第一次占位成功");
+        assert!(enter_path_guards(&[(root, "delivery/A1.toml")]).is_none(), "同落点在途必须挡住");
+        /* 不同物理落点可并发 */
+        assert!(enter_path_guards(&[(root, "delivery/B1.toml")]).is_some());
+        /* `.` 规范化后是同一落点 ⇒ 同一把锁 */
+        assert!(enter_path_guards(&[(root, "delivery/./A1.toml")]).is_none());
         drop(first);
-        assert!(
-            enter_download("cloud", "A1.toml").is_some(),
-            "释放后可以再进"
-        );
+        assert!(enter_path_guards(&[(root, "delivery/A1.toml")]).is_some(), "释放后可再进");
+    }
+
+    #[test]
+    fn multi_target_lock_is_all_or_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let held = enter_path_guards(&[(root, "delivery/b.toml")]).unwrap();
+        /* 批量里含被占的 b ⇒ 整批 None，且 a 不留残留 */
+        assert!(enter_path_guards(&[
+            (root, "delivery/a.toml"), (root, "delivery/b.toml"),
+        ]).is_none());
+        assert!(enter_path_guards(&[(root, "delivery/a.toml")]).is_some(), "a 未被半占");
+        drop(held);
+    }
+
+    #[test]
+    fn symlinked_roots_same_physical_dir_share_the_lock() {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            let dir = tempfile::tempdir().unwrap();
+            let real = dir.path().join("real");
+            let link = dir.path().join("link");
+            std::fs::create_dir_all(&real).unwrap();
+            symlink(&real, &link).unwrap();
+            /* 两个不同 root 经符号链接指向同一真实目录 ⇒ 物理落点同键 */
+            let first = enter_path_guards(&[(&real, "A1.toml")]).unwrap();
+            assert!(enter_path_guards(&[(&link, "A1.toml")]).is_none(), "符号链接同落点必须互斥");
+            drop(first);
+        }
+    }
+
+    #[test]
+    fn multi_target_order_does_not_deadlock() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        /* 两个线程以相反顺序请求，排序占锁下都能拿到（无死锁） */
+        let h1 = {
+            let root = root.to_path_buf();
+            std::thread::spawn(move || enter_path_guards(&[
+                (root.as_path(), "delivery/x.toml"), (root.as_path(), "delivery/y.toml"),
+            ]).is_some())
+        };
+        let h2 = {
+            let root = root.to_path_buf();
+            std::thread::spawn(move || enter_path_guards(&[
+                (root.as_path(), "delivery/y.toml"), (root.as_path(), "delivery/x.toml"),
+            ]).is_some())
+        };
+        /* 关键是不死锁（两个线程都能 join 返回），并发下其中一个短暂冲突返回 None 是正确行为 */
+        let a = h1.join().unwrap();
+        let b = h2.join().unwrap();
+        assert!(a || b, "至少一方应拿到锁");
     }
 
     #[test]

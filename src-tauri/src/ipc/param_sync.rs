@@ -461,7 +461,7 @@ fn cloud_text_for(
      * 同一份文件正在下载时不再发一次取回（在途登记与 download_runtime_file / fetch_cloud_preset
      * 共用）。占不到不是错误 —— 这一路本来就允许"没取回来"，照旧比不了即可。
      */
-    let Some(_guard) = super::catalog::enter_download("cloudtext", &file.file_name) else {
+    let Some(_guards) = super::catalog::enter_path_guards(&[(root, file.path.as_str())]) else {
         return Ok(None);
     };
     if let Err(e) = super::catalog::deliver_cloud_bytes(root, file) {

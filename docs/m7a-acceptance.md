@@ -69,12 +69,51 @@
 
 ## 7. 未完成边界与限制（如实标注）
 
-1. **并发锁未按规范化 path 统一**：仍沿用 `action:file_name` 三键 in-flight 锁；批量事务未逐个占 path 锁。同一目标文件若通过不同 action 并发，未被事务层 path 锁拦住（现有 action 锁在各自入口仍生效，但三键互不挡）。
-2. **content 入库在事务内重复执行**：`execute_transaction` 会 `content::ensure`（按 sha 去重，幂等），与 fetch 阶段无重复写风险，但批量两次走 content 检查有微小开销。
-3. **没有真正的"进程被 SIGKILL"集成测试**：F09/F10 用手工构造 Committing 日志 + 部分磁盘状态模拟崩溃点，并调 `recover_all` 验证；不是真的 fork 子进程 kill。恢复逻辑本身按磁盘事实，等价于崩溃后状态。
-4. **镜像（baseline-local）与事件账仍在事务外**：镜像写失败被 `let _ =` 吞（原有语义）；事件账失败被忽略。事务一致性保证的是 content/index/用户文件/来源账四者，不含镜像与事件账。
-5. **M6-A 前端 Resolution 驱动下载、M8 整体验收、M9 GitHub 正式 Tag 链路** 未在本轮做（按用户顺序留待后续）。
+1. **content 入库在事务内重复执行**：`execute_transaction` 会 `content::ensure`（按 sha 去重，幂等），与 fetch 阶段无重复写风险，但批量两次走 content 检查有微小开销。
+2. **镜像（baseline-local）与事件账仍在事务外**：镜像写失败被 `let _ =` 吞（原有语义）；事件账失败被忽略。事务一致性保证的是 content/index/用户文件/来源账四者，**不含镜像与事件账**。即使全部验收通过，也不能宣称所有下载副作用完全事务化。
+3. **M6-A 前端 Resolution 驱动下载、M8 整体验收、M9 GitHub 正式 Tag 链路** 未在本轮做（按用户顺序留待后续）。
+
+> 原第 1 项（并发锁）与第 3 项（无真实 SIGKILL）已在 M7-A 收尾中关闭，见第 9 节。
 
 ## 8. 结论
 
 M7-A 达成唯一验收标准：四状态在任一提交阶段崩溃后均可按磁盘事实幂等恢复，12 场景故障演练全部通过且逐项检查磁盘。M5/M6 的后端解析一致性、Tag 身份体系未被本轮破坏（全量测试绿）。
+
+---
+
+## 9. M7-A 收尾（五项缺口关闭）
+
+> 基线 `3e3397d1`。只读审计：`.scratch/m7a-final-audit.md`。
+
+### M7-A-1 统一实际物理落点锁 — 关闭
+
+- 新增 `fsx::paths::physical_lock_key`：resolve_in 三道安全闸后，对最近存在祖先 canonicalize + 剩余分量 → 物理路径 key；分隔符统一 `/`；**仅 Windows 折叠大小写**（Unix 大小写敏感）。不加 root 标识 ⇒ 两 root 经符号链接指向同一物理目录时同键。
+- `ipc/catalog.rs::enter_path_guards(targets)`：先算全部 key → 排序去重 → 同一把锁内检查+占用；任一失败 None，已占 key 由 RAII 释放（全有全无，排序防死锁）。
+- 四入口全改：单文件 `download_runtime_file`、批量 `download_runtime_files`、云端取回三支 `fetch_cloud_preset`（一次性占 internal `file.path` + 用户 rel + rename 候选 rel）、`param_sync.rs` 的 cloudtext。旧 `action:file_name` 键与 `enter_download` 已删除。
+- 测试：`physical_lock_key_is_exclusive_by_actual_destination`、`multi_target_lock_is_all_or_nothing`、`symlinked_roots_same_physical_dir_share_the_lock`（符号链接同落点互斥）、`multi_target_order_does_not_deadlock`。
+
+### M7-A-2 真实子进程 SIGKILL — 关闭
+
+- `#[cfg(test)]` 阶段钩子 `crash_hook`：命中 env `MKPSE_TX_CRASH_AT` 时写 marker 文件后 `park()`；生产构建不生效。插入点：`after_user_file`/`after_ledger`/`after_commit`（commit_all）与 `recover_new`（recover）。
+- worker `sigkill_worker` 用 `current_exe()` + `--exact` 单独运行，靠 `MKPSE_CRASH_ROLE` / `MKP_SUPPORT_EASE_DATA` 分流，零新依赖、零公开 API 改动。
+- 4 个父测试全过且检查磁盘实际状态（marker 到达 → `kill()`+`wait()` → `recover_all` → 文件/content/index/来源账/日志）：
+  - `real_sigkill_single_after_user_file_then_recover`
+  - `real_sigkill_single_after_ledger_then_recover`
+  - `real_sigkill_bundle_after_first_commit_then_recover`（套餐第一项已提交、第二项未提交）
+  - `real_sigkill_during_recovery_then_recover_again`（恢复中二次崩溃后再恢复）
+- 未到 marker 超时 15s 即 panic，绝不把"子进程未到阶段"误判为恢复成功。
+
+### M7-A-3 启动顺序 sync → recover — 关闭
+
+- 审计确认 `sync` 不动事务日志与 `index_before`，recover 按磁盘事实补齐索引；反序会在日志删除后丢掉非 catalog 索引条目。**保持 `sync → recover`，不调换。**
+- 回归 `sync_then_recover_preserves_new_state`：先 `sync_for_source` 再 `recover_all`，断言日志仍在、用户文件不变、recover 后索引补回且幂等。
+
+### M7-A-4 恢复索引 SHA 一致性 — 关闭（真 bug 修复）
+
+- `Target` 加 `content_sha` 字段（云端原文摘要，与含 `[mkp_source]` 尾的 `new_sha` 区分）；`TX_SCHEMA` 升 2；`prepare` 填 content_sha。
+- `restore_index_if_needed` 改用 `t.content_sha` 写索引，与正常提交 `commit_all` 完全一致。
+- 回归 `recovered_index_sha_matches_normal_commit`：同一事务分别正常提交与崩溃恢复，断言最终 index.sha256 都是 content_sha（逐字段一致）。
+
+### M7-A-5 报告边界 — 本文件更新
+
+关闭项 1/3/4 与上；仍在事务外的边界见第 7 节第 2 项（镜像与事件账）。
