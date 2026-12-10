@@ -1271,8 +1271,8 @@ function finalizeDemo() {
       },
     ],
     catalogId: 'support-ease',
-    serialOnDisk: 7,
-    serialNextPublish: 8,
+    serialOnDisk: "preset-v0.0.1.7",
+    serialNextPublish: "preset-v0.0.1.8",
     manifest: {
       rel: 'manifest.json',
       state: stale ? 'modified' : 'unchanged',
@@ -1369,7 +1369,7 @@ function mockAudit(): Json {
     filesRemoved: 0,
     /* 演示桩：假装这条线已经发到第 6 号，这一次是第 7 号 */
     catalogId: 'support-ease',
-    publishSerial: 7,
+    publishSerial: "preset-v0.0.1.7",
     ledgerExists: true,
     identityNow: 'support-ease',
     serialNow: 6,

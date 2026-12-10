@@ -155,10 +155,9 @@ pub struct PublishTxReport {
     /// 逐份明细（只含新增 / 修改 / 删除那几份；未变化的不列）
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub changed_files: Vec<FileChange>,
-    /// **这一代是这条发布线的第几号**（`catalog.publishSerial` 的值）。
-    /// 审计没过 / 预演时可能还没分配 —— 那就如实省掉，不编一个 0
+    /// **这一代的正式 Tag**。审计没过 / 预演时可能还没确定 —— 如实省掉，不编。
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub publish_serial: Option<u64>,
+    pub publish_serial: Option<String>,
     /// 这条发布线是谁（`catalogId`）。同上，没分配就省掉
     #[serde(skip_serializing_if = "Option::is_none")]
     pub catalog_id: Option<String>,
@@ -266,8 +265,24 @@ fn push_once(
 /// 打包成一个结构，是为了让预演与真发拿到的是**同一份**判断，
 /// 也免得 [`plan_only`] 的参数表长到看不清哪个是哪个。
 struct MainBasis<'a> {
-    serial: Option<u64>,
+    tag: Option<String>,
     error: Option<&'a str>,
+}
+
+/// 由主分支最新 Tag 派生下一个 preset Tag：`preset-v0.19.1.8` → `preset-v0.19.1.9`。
+/// 无主分支 Tag 时用 `preset-v0.0.1.0` 作第一条。只解析 Tag 自身的系列序号，不读旧账本。
+fn next_preset_tag(main_tag: Option<&str>) -> String {
+    let Some(tag) = main_tag else {
+        return "preset-v0.0.1.0".to_owned();
+    };
+    let core = tag.strip_prefix("preset-v").unwrap_or(tag);
+    let parts: Vec<&str> = core.split('.').collect();
+    if parts.len() == 4 {
+        if let Ok(n) = parts[3].parse::<u64>() {
+            return format!("preset-v{}.{}.{}.{}", parts[0], parts[1], parts[2], n + 1);
+        }
+    }
+    format!("preset-v{core}.1")
 }
 
 fn plan_only(
@@ -279,7 +294,7 @@ fn plan_only(
     opts: &TxOptions,
     main: &MainBasis<'_>,
 ) -> Result<PublishTxReport, AppError> {
-    let main_serial = main.serial;
+    let main_tag = main.tag.as_deref();
     let main_error = main.error;
     let (c, d, _) = state(ctx)?;
     // 装渲染器：发布要判"产物是否跟上源"，走的是 `build_state`（2026-11-01）
@@ -290,19 +305,18 @@ fn plan_only(
         .map(|p| p.join("assets"))
         .unwrap_or_else(|| root.to_path_buf());
 
-    // **不分配新号**：预演只报"下一次会拿几号"（与真发同一处口径：主分支 + 1）
-    let (line, next_serial) = match &book_state {
+    /* 预演只报"下一次的正式 Tag"（与真发同一处口径：主分支 Tag 的系列序号 +1）。 */
+    let (line, next_tag) = match &book_state {
         super::publish_book::State::NoBook => (
             super::publish_book::DEFAULT_LINE.to_owned(),
-            main_serial.map_or(1, |m| m + 1),
+            next_preset_tag(main_tag),
         ),
         super::publish_book::State::InSync(b) | super::publish_book::State::Stale(b) => {
-            let on_disk = super::delivery::PublishIdentity::inherit_from(root).serial;
-            (b.catalog_id.clone(), b.next_with_main(on_disk, main_serial))
+            (b.catalog_id.clone(), next_preset_tag(main_tag))
         }
     };
 
-    let identity = super::delivery::PublishIdentity::new_line(line.clone(), next_serial);
+    let identity = super::delivery::PublishIdentity::new_line(line.clone(), next_tag.clone());
     let meta = super::delivery::PublishMeta {
         stamp: crate::workbench::clock::now_iso8601(),
         channel: "stable".to_owned(),
@@ -336,7 +350,7 @@ fn plan_only(
     if !opts.republish {
         if let super::publish_book::State::InSync(b) = &book_state {
             if changes.added + changes.changed + changes.removed == 0 {
-                if let Some(serial) = super::delivery::PublishIdentity::inherit_from(root).serial {
+                if let Some(tag) = super::delivery::PublishIdentity::inherit_from(root).tag {
                     return Ok(PublishTxReport {
                         stage: PublishStage::NoChange,
                         audit_passed: passed,
@@ -349,15 +363,14 @@ fn plan_only(
                         commit: None,
                         files: 0,
                         summary: format!(
-                            "没有可发的变化：盘上这一代内容与已发布的 {} 第 {serial} 号完全相同 —— \
-                             序号不推进、不提交（确实要重发请加 --republish）。（演练：未写入任何文件）",
-                            b.catalog_id
+                            "没有可发的变化：盘上这一代与已发布的 {tag} 内容完全相同 —— \
+                             不提交（确实要重发请加 --republish）。（演练：未写入任何文件）"
                         ),
                         published_at: None,
                         revision: None,
                         changes: None,
                         changed_files: Vec::new(),
-                        publish_serial: Some(serial),
+                        publish_serial: Some(tag),
                         catalog_id: Some(b.catalog_id.clone()),
                     });
                 }
@@ -384,7 +397,7 @@ fn plan_only(
         summary: {
             let first = matches!(book_state, super::publish_book::State::NoBook);
             let bytes_same = changes.added + changes.changed + changes.removed == 0;
-            let mut s = format!("预演：这次会把目录写成 {line} 第 {next_serial} 号");
+            let mut s = format!("预演：这次会把目录写成 {line} 的 {next_tag}");
             if first {
                 s.push_str("（现在还没有发布身份 —— 第一次盖章，并新建发布账本）");
             }
@@ -407,7 +420,7 @@ fn plan_only(
         revision: Some(plan.revision.clone()),
         changes: Some(changes),
         changed_files,
-        publish_serial: Some(next_serial),
+        publish_serial: Some(next_tag),
         catalog_id: Some(line),
     })
 }
@@ -593,8 +606,8 @@ fn run_inner(
     } else {
         git.fetch("origin")
     };
-    let (main_serial, main_error) = match fetched
-        .and_then(|()| super::publish_book::main_line_serial(&git, super::publish_book::MAIN_REF))
+    let (main_tag, main_error) = match fetched
+        .and_then(|()| super::publish_book::main_line_tag(&git, super::publish_book::MAIN_REF))
     {
         Ok(v) => (v, None),
         Err(e) => (None, Some(e.to_string())),
@@ -603,7 +616,7 @@ fn run_inner(
     // ① 审计：唯一入口判定器（与工作台界面的闸、cargo test 判据同一个函数）。
     //    ★ 调**锁无关内核** `audit_with`，不是 `publish_audit` —— 事务跑在 `with_ctx_mut` 里，
     //    那个入口会再取一次（不可重入的）锁 = 自锁挂死（2026-10-04 真机卡死的根因）。
-    let audit = super::audit::audit_with(ctx, main_serial)?;
+    let audit = super::audit::audit_with(ctx, main_tag.clone())?;
     let passed = audit
         .items
         .iter()
@@ -681,7 +694,7 @@ fn run_inner(
             failed,
             opts,
             &MainBasis {
-                serial: main_serial,
+                tag: main_tag.clone(),
                 error: main_error.as_deref(),
             },
         );
@@ -705,11 +718,10 @@ fn run_inner(
         if let Ok(super::publish_book::State::InSync(b)) =
             super::publish_book::inspect(&root, super::delivery::NEW_CATALOG_FILE)
         {
-            if let Some(serial) = super::delivery::PublishIdentity::inherit_from(&root).serial {
+            if let Some(tag) = super::delivery::PublishIdentity::inherit_from(&root).tag {
                 let summary = format!(
-                    "没有可发的变化：盘上这一代内容与已发布的 {} 第 {serial} 号完全相同 —— \
-                     序号不推进、不提交（确实要重发请加 --republish）。",
-                    b.catalog_id
+                    "没有可发的变化：盘上这一代内容与已发布的 {tag} 完全相同 —— \
+                     不提交（确实要重发请加 --republish）。"
                 );
                 return Ok(PublishTxReport {
                     stage: PublishStage::NoChange,
@@ -727,7 +739,7 @@ fn run_inner(
                     revision: None,
                     changes: None,
                     changed_files: Vec::new(),
-                    publish_serial: Some(serial),
+                    publish_serial: Some(tag),
                     catalog_id: Some(b.catalog_id.clone()),
                 });
             }
@@ -755,16 +767,16 @@ fn run_inner(
      * ★ 生成**不走到这里**（`generate_with` 沿用盘上身份，见 `delivery::write_catalog_json`），
      * 所以"改了 TOML 又生成一遍"不会白白吃掉一个号。
      */
+    /* 正式 Tag 从主分支最新 Tag 派生（系列序号 +1），不读任何旧序号字段。 */
     let identity = match &book_state {
         super::publish_book::State::NoBook => super::delivery::PublishIdentity::new_line(
             super::publish_book::DEFAULT_LINE,
-            main_serial.map_or(1, |m| m + 1),
+            next_preset_tag(main_tag.as_deref()),
         ),
         super::publish_book::State::InSync(b) | super::publish_book::State::Stale(b) => {
-            let on_disk = super::delivery::PublishIdentity::inherit_from(&root).serial;
             super::delivery::PublishIdentity::new_line(
                 b.catalog_id.clone(),
-                b.next_with_main(on_disk, main_serial),
+                next_preset_tag(main_tag.as_deref()),
             )
         }
     };
@@ -775,8 +787,8 @@ fn run_inner(
      * 这一条专门拦"有人手工改过账本 / 并行发了两次 / 换了线"：
      * 序号一旦错代，客户端就再也分不出新旧 —— 那比"没发成"严重得多。
      */
-    if let (Some(line), Some(disk)) = (&identity.catalog_id, identity.serial) {
-        super::audit::assert_release_identity(&book_state, line, disk)?;
+    if let (Some(line), Some(disk)) = (&identity.catalog_id, identity.tag.as_deref()) {
+        super::audit::assert_release_identity(&book_state, line, Some(disk))?;
     }
 
     let meta = super::delivery::PublishMeta {
@@ -859,8 +871,8 @@ fn run_inner(
         revision: Some(delivered.revision.clone()),
         changes: Some(changes),
         changed_files,
-        // 这一代是这条线的第几号 —— 客户端判定"谁新"唯一可比的数
-        publish_serial: Some(identity.serial.unwrap_or(0)),
+        // 这一代的正式 Tag —— 客户端身份唯一依据
+        publish_serial: identity.tag.clone(),
         catalog_id: identity.catalog_id.clone(),
     };
 

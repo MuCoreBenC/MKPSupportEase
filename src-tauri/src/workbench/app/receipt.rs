@@ -120,7 +120,7 @@ pub struct GenerationReceipt {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub catalog_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub publish_serial: Option<u64>,
+    pub publish_serial: Option<String>,
 }
 
 impl GenerationReceipt {

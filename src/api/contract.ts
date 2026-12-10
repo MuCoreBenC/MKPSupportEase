@@ -1669,7 +1669,7 @@ export interface BaselineSnapshot {
   /** 这一版的发布时刻（目录 `publishedAt`） */
   at: string | null
   catalogId: string | null
-  serial: number | null
+  serial: string | null
   origin: 'cloudSync' | 'migrated' | 'initial'
 }
 
@@ -2293,7 +2293,7 @@ export interface RuntimeCatalog {
    * （`revision` 是内容指纹，比不了大小）。与 `publishedAt` 无关 ——
    * 后者只做展示。
    */
-  publishSerial?: number
+  publishSerial?: string
   /**
    * **发布时刻**（RFC3339 / UTC）。发布侧落盘时写进目录（与 manifest 的 `updated`
    * 同一个戳），客户端云端表的「时间」列显示它 —— 显示时按本机时区转。
@@ -2602,7 +2602,7 @@ export interface DownloadTick {
 /** 下载回执里的发布身份（目录自报；随包目录没有 ⇒ `null`，不从数据源推导） */
 export interface ReleaseIdentity {
   catalogId: string
-  serial: number | null
+  serial: string | null
   publishedAt: string | null
 }
 

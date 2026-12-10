@@ -699,11 +699,11 @@ export default function PublishGateModal({
              * 以前回执里只有 `revision` 前 8 位，翻遍界面都看不到"第几号"。
              */}
             这一版是{' '}
-            {report.publishSerial == null || report.publishSerial <= 0 ? (
+            {!report.publishSerial ? (
               <>第几号未知（这次没走到分配）</>
             ) : (
               <b>
-                {report.catalogId ?? '未知'} 第 {report.publishSerial} 号
+                {report.catalogId ?? '未知'} {report.publishSerial}
               </b>
             )}
             <span className={s.sep}>|</span>
@@ -835,7 +835,7 @@ export default function PublishGateModal({
              *   `undefined === ''` 是 false，于是渲染出「写成 第 号」这种半句话。
              *   拿不到就明说拿不到，别让界面在那儿漏字。
              */}
-            {!audit.catalogId || !(audit.publishSerial > 0) ? (
+            {!audit.catalogId || !audit.publishSerial ? (
               <>读不到发布号。</>
             ) : audit.nothingToPublish === true ? (
               /*
@@ -855,7 +855,7 @@ export default function PublishGateModal({
               <>
                 这次会把目录写成{' '}
                 <b>
-                  {audit.catalogId} 第 {audit.publishSerial} 号
+                  {audit.catalogId} {audit.publishSerial}
                 </b>
                 {/* 目录现在有没有身份：老目录是"无 → 有"，读的人要能看出这是一次换代 */}
                 {!audit.identityNow || !(audit.serialNow != null && audit.serialNow > 0) ? (

@@ -461,7 +461,7 @@ export default function FinalizeModal({
                   </div>
                   <div className={s.kvRow}>
                     <span>正式发布后</span>
-                    <b>{preview.serialNextPublish === 0 ? '—' : preview.serialNextPublish}</b>
+                    <b>{preview.serialNextPublish ?? '—'}</b>
                   </div>
                 </div>
                 <p className={s.note}>

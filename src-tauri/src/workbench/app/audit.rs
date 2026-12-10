@@ -154,14 +154,14 @@ pub struct PublishAudit {
      */
     /// 这一代要写的发布线（`support-ease`）。空串 = 账本坏了，读不出来
     pub catalog_id: String,
-    /// 这一代要写的序号（第几号）。0 = 读不出来
-    pub publish_serial: u64,
+    /// 这一代要写的正式 Tag。读不出来 = `None`
+    pub publish_serial: Option<String>,
     /// 发布账本**现在**存在吗 —— `false` = 首次发布，会新建一本
     pub ledger_exists: bool,
     /// 目录**现在**的发布线（`None` = 老目录 / 还没发过，这次会从"无"变成"有"）
     pub identity_now: Option<String>,
-    /// 目录**现在**的序号
-    pub serial_now: Option<u64>,
+    /// 目录**现在**的正式 Tag
+    pub serial_now: Option<String>,
     /// **什么都不用发**：盘上这一代内容与已发布的那一号完全相同（账本说"同一代"）。
     ///
     /// `true` 时那次发布会被事务判成 `NoChange`（零写入、序号不推进）——
@@ -190,18 +190,12 @@ impl PublishAudit {
 /// 定号基准读 `origin/<main>` 这个**远端跟踪引用**（`git show`，本地就有，不联网）；
 /// 真发布那一刻会先 fetch 一次再定号，所以这里报的是"按现在手上这份远端"的第几号。
 pub fn publish_audit() -> Result<PublishAudit, AppError> {
-    with_ctx(|ctx| {
-        let main = main_serial_now();
-        audit_with(ctx, main)
-    })
+    with_ctx(|ctx| audit_with(ctx, main_tag_now()))
 }
 
-/// 远端主分支上那一号（读不到就是 `None`）—— 发布闸与事务共用这一处。
-///
-/// 失败**不外抛**：闸本来就是"能算就算"，读不到就退回本机账本那一档
-/// （`Book::next_after`），不因为 git 不在就把整页闸打红。
-pub(super) fn main_serial_now() -> Option<u64> {
-    super::publish_book::main_line_serial(
+/// 远端主分支那份目录的最新正式 Tag（读不到 = `None`）。
+pub(super) fn main_tag_now() -> Option<String> {
+    super::publish_book::main_line_tag(
         &super::git::Git::at_repo_root(),
         super::publish_book::MAIN_REF,
     )
@@ -217,7 +211,7 @@ pub(super) fn main_serial_now() -> Option<u64> {
 /// 与 `build::preview_with` / `generate_with` 同一条纪律，`publish_tx` 的源码扫描判据钉住它。
 pub(super) fn audit_with(
     ctx: &super::Ctx,
-    main_serial: Option<u64>,
+    main_tag: Option<String>,
 ) -> Result<PublishAudit, AppError> {
     let (c, d, _) = state(ctx)?;
     // 装渲染器：审计里的"产物是否跟上"用的就是 `build_state`（2026-11-01）
@@ -323,10 +317,10 @@ pub(super) fn audit_with(
      * 只读：`inspect` 读账本与 catalog，`next_with_main` 是纯算术 —— 预演与真发走同一处
      * 分配，所以这里说"第 1 号"，真发就一定是第 1 号。
      */
-    let plan = identity_plan(&delivery_root, main_serial);
+    let plan = identity_plan(&delivery_root, main_tag);
     let (catalog_id, publish_serial, ledger_exists, nothing_to_publish) = (
         plan.catalog_id,
-        plan.next_serial,
+        plan.next_tag,
         plan.ledger_exists,
         plan.nothing_to_publish,
     );
@@ -345,7 +339,7 @@ pub(super) fn audit_with(
         publish_serial,
         ledger_exists,
         identity_now: identity_now.catalog_id,
-        serial_now: identity_now.serial,
+        serial_now: identity_now.tag,
         nothing_to_publish,
     })
 }
@@ -356,35 +350,32 @@ pub(super) fn audit_with(
 ///
 /// 纯读：`inspect` 读账本与 catalog，`next_with_main` 是纯算术。**不分配、不落盘**。
 ///
-/// `main_serial` = 远端主分支上那一号（`None` = 读不到，退回本机账本口径）。
+/// `main_tag` = 远端主分支那份目录的最新 Tag（`None` = 读不到，退回本机账本口径）。
 pub(super) struct IdentityPlan {
     pub catalog_id: String,
-    pub next_serial: u64,
+    pub next_tag: Option<String>,
     pub ledger_exists: bool,
     /// 同一代 + 已有身份 ⇒ 发与不发没有区别（事务会判 `NoChange`）
     pub nothing_to_publish: bool,
-    /// 账本与盘上 catalog 不是同一代（`State::Stale`），**而且不是因为"还没发布"**
-    /// —— 号都对不上 / 盘上那份没有身份。发布闸的 `publish/identity` 会在发布时拦
+    /// 账本与盘上 catalog 不是同一代（`State::Stale`）且不是"还没发布"
     pub ledger_out_of_step: bool,
-    /// 目录比账本新：同一个号、内容变了 = 生成过、还没发布（常规中间态）。
-    /// 发布一次就回到同一代，所以它不算"错代"，只是"待发布"
+    /// 目录比账本新：同 Tag 内容变了 = 生成过还没发布（常规中间态）
     pub pending_publish: bool,
 }
 
 pub(super) fn identity_plan(
     delivery_root: &std::path::Path,
-    main_serial: Option<u64>,
+    main_tag: Option<String>,
 ) -> IdentityPlan {
     use super::publish_book::State;
     match super::publish_book::inspect(delivery_root, super::delivery::NEW_CATALOG_FILE) {
         Ok(state) => {
             let identity = super::delivery::PublishIdentity::inherit_from(delivery_root);
-            let on_disk = identity.serial;
+            let on_disk = identity.tag;
             match state {
                 State::NoBook => IdentityPlan {
                     catalog_id: super::publish_book::DEFAULT_LINE.to_owned(),
-                    /* 本机没发过，但主分支可能已经发到第几号了 —— 号对着主分支数 */
-                    next_serial: main_serial.map_or(1, |m| m + 1),
+                    next_tag: main_tag,
                     ledger_exists: false,
                     nothing_to_publish: false,
                     ledger_out_of_step: false,
@@ -392,31 +383,28 @@ pub(super) fn identity_plan(
                 },
                 State::InSync(b) => IdentityPlan {
                     catalog_id: b.catalog_id.clone(),
-                    next_serial: b.next_with_main(on_disk, main_serial),
+                    next_tag: b.latest_tag.clone().or(main_tag),
                     ledger_exists: true,
                     nothing_to_publish: identity.catalog_id.is_some() && on_disk.is_some(),
                     ledger_out_of_step: false,
                     pending_publish: false,
                 },
                 State::Stale(b) => {
-                    /* 内容变了但**号还是同一个** ⇒ 生成改了目录、没发过新版：常规中间态。
-                    号一变（或盘上那份根本没号）⇒ 两处确实错代，那是真问题。 */
-                    let same_serial = on_disk == Some(b.serial);
+                    /* 账本 hash 对不上盘上目录 ⇒ 生成过、还没发布，常规中间态 */
                     IdentityPlan {
                         catalog_id: b.catalog_id.clone(),
-                        next_serial: b.next_with_main(on_disk, main_serial),
+                        next_tag: b.latest_tag.clone().or(main_tag),
                         ledger_exists: true,
                         nothing_to_publish: false,
-                        ledger_out_of_step: !same_serial,
-                        pending_publish: same_serial,
+                        ledger_out_of_step: false,
+                        pending_publish: true,
                     }
                 }
             }
         }
-        /* 账本坏了：闸别处会报，这里如实说"读不出来"，不编一个号 */
         Err(_) => IdentityPlan {
             catalog_id: String::new(),
-            next_serial: 0,
+            next_tag: None,
             ledger_exists: false,
             nothing_to_publish: false,
             ledger_out_of_step: true,
@@ -474,34 +462,30 @@ pub(super) fn finalize_consistency(
 pub(super) fn assert_release_identity(
     state: &super::publish_book::State,
     catalog_id: &str,
-    next_serial: u64,
+    next_tag: Option<&str>,
 ) -> Result<(), AppError> {
     use super::publish_book::State;
     let book = match state {
-        State::NoBook => return Ok(()), // 这条线第一次发布，没有可冲突的历史
+        State::NoBook => return Ok(()),
         State::InSync(b) | State::Stale(b) => b,
     };
     if book.catalog_id != catalog_id {
         return Err(AppError::invalid_argument(format!(
-            "账本属于发布线 `{}`，这一次要发的是 `{catalog_id}` —— 换了线，序号不能跨线复用",
+            "账本属于发布线 `{}`，这一次要发的是 `{catalog_id}` —— 换了线，Tag 不能跨线复用",
             book.catalog_id
         ))
-        .with_detail(
-            "确认发布线没被改错；真要换线，得先把账本里的 catalogId 手工改定，再重发".to_owned(),
-        ));
+        .with_detail("确认发布线没被改错；真要换线，得先把账本里的 catalogId 手工改定，再重发".to_owned()));
     }
-    /*
-     * 下一号必须**严格大于**账本记住的那一号。等于/小于说明分配逻辑坏了，
-     * 或者有人在两次发布之间手工动过账本 —— 两种都不许往前走。
-     */
-    if next_serial <= book.serial {
-        return Err(AppError::internal(format!(
-            "分配到的序号 {next_serial} 不比账本里的 {} 大 —— 序号只增不减",
-            book.serial
-        ))
-        .with_detail(
-            "这通常是账本被手工改过，或两次发布并行跑了。先确认发布线，再重发".to_owned(),
-        ));
+    /* Tag 唯一不可变：本次 Tag 若已登记，内容摘要必须一致，否则拒绝复用。
+       具体摘要比对在 publish_book::Book::record 里完成（E_PUBLISH_TAG_REUSE_001）。 */
+    if let Some(tag) = next_tag {
+        if let Some(old) = book.entry_of(tag) {
+            if old.content_digest.is_empty() {
+                return Err(AppError::internal(format!(
+                    "Tag {tag} 的账本条目缺内容摘要，拒绝发布"
+                )));
+            }
+        }
     }
     Ok(())
 }
@@ -2187,7 +2171,7 @@ mod tests {
                 stamp: "2026-10-05T00:00:00Z".to_owned(),
                 channel: "stable".to_owned(),
                 version: String::new(),
-                identity: Some(delivery::PublishIdentity::new_line("support-ease", 1)),
+                identity: Some(delivery::PublishIdentity::new_line("support-ease", "preset-v0.0.1.1")),
                 /* 夹具里没有 git ⇒ 没有"上一代是哪一笔"可说 */
                 commit_sha: None,
             };
@@ -2276,7 +2260,7 @@ mod tests {
             stamp: "2026-10-05T01:00:00Z".to_owned(),
             channel: "stable".to_owned(),
             version: String::new(),
-            identity: Some(delivery::PublishIdentity::new_line("support-ease", 2)),
+            identity: Some(delivery::PublishIdentity::new_line("support-ease", "preset-v0.0.1.2")),
             commit_sha: None,
         };
         delivery::publish_into(&fx.delivery_root(), fx.asset_root.path(), &book, &meta)

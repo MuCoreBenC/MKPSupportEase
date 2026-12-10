@@ -281,12 +281,10 @@ fn cmd_generate(all: bool) -> Result<i32, AppError> {
     let root = delivery_root(&ctx);
     let written = report.written.len();
     let unchanged = report.unchanged.len();
-    let serial = publish_book::load(&root)?.map(|b| b.serial);
+    let tag = publish_book::load(&root)?.and_then(|b| b.latest_tag);
     eprintln!(
-        "✓ 生成完成：新写 {written} 份、未变 {unchanged} 份。发布序号仍是 {}（生成不推进序号）",
-        serial
-            .map(|s| s.to_string())
-            .unwrap_or_else(|| "未发布".to_owned())
+        "✓ 生成完成：新写 {written} 份、未变 {unchanged} 份。正式 Tag 仍是 {}（生成不推进身份）",
+        tag.clone().unwrap_or_else(|| "未发布".to_owned())
     );
     emit(
         json!({
@@ -297,8 +295,8 @@ fn cmd_generate(all: bool) -> Result<i32, AppError> {
             "written": report.written,
             "unchanged": report.unchanged,
             "skipped": report.skipped,
-            "publishSerial": serial,
-            "summary": format!("新写 {written} 份、未变 {unchanged} 份；序号未推进"),
+            "publishTag": tag,
+            "summary": format!("新写 {written} 份、未变 {unchanged} 份；身份未推进"),
         }),
         0,
     )

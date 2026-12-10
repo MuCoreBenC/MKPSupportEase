@@ -332,8 +332,8 @@ offset_z = 4 # 笔尖偏移
             at: Some("2026-10-31T00:00:00Z".to_owned()),
             sha256: Some(sha256_hex(SRC)),
             catalog: Some("support-ease".to_owned()),
-            serial: Some(5),
             revision: Some("f09e".to_owned()),
+            release_tag: Some("preset-v0.0.1.5".to_owned()),
             ..SourceRef::default()
         }
     }
@@ -363,20 +363,20 @@ offset_z = 4 # 笔尖偏移
             &first,
             SourceRef {
                 at: Some("2026-11-02T00:00:00Z".to_owned()),
-                serial: Some(6),
                 sha256: Some("b".repeat(64)),
+                release_tag: Some("preset-v0.0.1.6".to_owned()),
                 ..origin()
             },
         );
         let prov = parse(&second).expect("两版都在");
         assert_eq!(prov.history.len(), 2, "追加一版 = 两条履历");
         assert_eq!(
-            prov.history[0].serial,
-            Some(5),
-            "旧条目一个字不改（序号仍是 5）"
+            prov.history[0].release_tag.as_deref(),
+            Some("preset-v0.0.1.5"),
+            "旧条目一个字不改"
         );
         assert_eq!(prov.history[0].at.as_deref(), Some("2026-10-31T00:00:00Z"));
-        assert_eq!(prov.history[1].serial, Some(6));
+        assert_eq!(prov.history[1].release_tag.as_deref(), Some("preset-v0.0.1.6"));
         assert_eq!(strip_for_compare(&second), SRC, "正文仍逐字节相同");
     }
 
@@ -388,7 +388,6 @@ offset_z = 4 # 笔尖偏移
             &first,
             SourceRef {
                 at: Some("2026-11-02T00:00:00Z".to_owned()),
-                serial: Some(6),
                 ..origin()
             },
         );
@@ -444,7 +443,7 @@ offset_z = 4 # 笔尖偏移
         assert_eq!(o.kind.as_deref(), Some("import"));
         assert_eq!(o.at.as_deref(), Some("2026-11-04T09:00:00+08:00"));
         assert_eq!(
-            (o.file, o.platform, o.branch, o.serial),
+            (o.file, o.platform, o.branch, o.release_tag),
             (None, None, None, None),
             "没有可追溯来源就得留空 —— 不许编"
         );

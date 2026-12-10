@@ -162,23 +162,17 @@ pub fn wb_receipts(
     ))
 }
 
-/// **当前发布序号**：页头常驻读数，不用点进发布闸才看得到。
-///
-/// 真值只有两处：账本 `publish-serial.json` 与 `catalog.json` 的 `publishSerial`；
-/// 已发出去的号取两者最大（账本落后时按目录校正，与 `Book::next_after` 同一口径）。
-///
-/// **只读**：不写盘、不修盘、不分配号 —— 分配只发生在正式发布事务
-/// （`delivery::publish_into`）里。
+/// **当前正式 Tag**：页头常驻读数。真值只有 Tag 账本与 catalog.assetReleases。
+/// 只读：不写盘、不分配 —— 身份只在正式发布事务里确定。
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PublishSerialView {
-    /// 这条发布线是谁（`support-ease`）
     pub catalog_id: String,
-    /// 已经发出去的号；`None` = 这条线还没发布过
-    pub serial: Option<u64>,
-    /// 下一次发布会拿到的号
-    pub next_serial: u64,
-    /// 账本与盘上目录是不是同一代（`false` = 上一次发布没写完，或生成后还没发）
+    /// 已发布的最新 Tag；`None` = 这条线还没发布过
+    pub serial: Option<String>,
+    /// 下一次发布拟用的 Tag（取自远端主分支或本机账本）
+    pub next_serial: Option<String>,
+    /// 账本与盘上目录是不是同一代
     pub in_sync: bool,
 }
 
@@ -189,37 +183,34 @@ pub fn wb_publish_serial() -> Result<PublishSerialView, AppError> {
     })
 }
 
-/// [`wb_publish_serial`] 的判据本体（只读，取一个交付根 —— 命令与单测走同一条路）。
-///
-/// 页头那行序号的「开发中」格也读它（[`super::serial_strip`]），两处不许各算一遍。
+/// [`wb_publish_serial`] 的判据本体（只读）。
 pub(super) fn publish_serial_at(root: &std::path::Path) -> Result<PublishSerialView, AppError> {
     let on_disk = super::delivery::PublishIdentity::inherit_from(root);
     let state = super::publish_book::inspect(root, super::delivery::NEW_CATALOG_FILE)?;
-    let (catalog_id, serial, in_sync) = match &state {
+    let (catalog_id, tag, in_sync) = match &state {
         super::publish_book::State::NoBook => (
             on_disk
                 .catalog_id
                 .clone()
                 .unwrap_or_else(|| super::publish_book::DEFAULT_LINE.to_owned()),
-            on_disk.serial,
+            on_disk.tag.clone(),
             false,
         ),
         super::publish_book::State::InSync(b) => (
             b.catalog_id.clone(),
-            Some(b.serial.max(on_disk.serial.unwrap_or(0))),
+            b.latest_tag.clone().or_else(|| on_disk.tag.clone()),
             true,
         ),
         super::publish_book::State::Stale(b) => (
             b.catalog_id.clone(),
-            Some(b.serial.max(on_disk.serial.unwrap_or(0))),
+            b.latest_tag.clone().or_else(|| on_disk.tag.clone()),
             false,
         ),
     };
-    let next_serial = serial.unwrap_or(0) + 1;
     Ok(PublishSerialView {
         catalog_id,
-        serial,
-        next_serial,
+        next_serial: tag.clone(),
+        serial: tag,
         in_sync,
     })
 }
@@ -806,8 +797,9 @@ pub(super) fn generate_with(
      */
     let delivery_root = super::super::paths::delivery_root_at(&ctx.real_root);
     if let Ok(view) = publish_serial_at(&delivery_root) {
+        let has_tag = view.serial.is_some();
         receipt.publish_serial = view.serial;
-        if view.serial.is_some() {
+        if has_tag {
             receipt.catalog_id = Some(view.catalog_id);
         }
     }
@@ -2187,10 +2179,10 @@ pub struct FinalizePreview {
     /// 复用发布闸 ⑬⑭ 的两格：source 正确 / manifest 与交付集合一致
     pub checks: Vec<super::audit::AuditItem>,
     pub catalog_id: String,
-    /// 盘上这一代目录的号（`null` = 还没发过）
-    pub serial_on_disk: Option<u64>,
-    /// **下一次正式发布会拿到的号**（纯算术，这一次没有分配）
-    pub serial_next_publish: u64,
+    /// 盘上这一代的正式 Tag（`null` = 还没发过）
+    pub serial_on_disk: Option<String>,
+    /// 下一次正式发布拟用的 Tag（纯算术，这一次没有分配）
+    pub serial_next_publish: Option<String>,
     /// 定稿后的 manifest（算不出来 = `None`，原因在 `planError`）
     pub manifest: Option<FinalizeManifest>,
     /// `plan_publish` 算不出来的原因（有残留 / 产物没生成 / 资产缺失…）
@@ -2264,7 +2256,7 @@ pub(super) fn finalize_preview_with(ctx: &super::Ctx) -> Result<FinalizePreview,
     } else {
         FinalizeState::Matched
     };
-    let serial_on_disk = super::delivery::PublishIdentity::inherit_from(&delivery).serial;
+    let serial_on_disk = super::delivery::PublishIdentity::inherit_from(&delivery).tag;
 
     let (manifest, plan_error) = match manifest_preview(&delivery, &asset_root, &book) {
         Ok(p) => (Some(p), None),
@@ -2287,12 +2279,10 @@ pub(super) fn finalize_preview_with(ctx: &super::Ctx) -> Result<FinalizePreview,
                 id: "identity.ledger".to_owned(),
                 title: "发布账本与当前目录不是同一代".to_owned(),
                 kind: FinalizeIssueKind::Identity,
-                detail: if plan.next_serial == 0 {
-                    "账本（publish-serial.json）读不出来，说不出下一次是第几号 —— 去发布闸看具体原因。"
-                        .to_owned()
+                detail: if plan.next_tag.is_none() {
+                    "Tag 账本读不出来，说不出下一次的正式 Tag —— 去发布闸看具体原因。".to_owned()
                 } else {
-                    "账本记的那一代与盘上 catalog 对不上 —— 序号一旦错代，客户端就分不出新旧。去发布闸看具体原因。"
-                        .to_owned()
+                    "账本记的 Tag 与盘上 catalog 对不上 —— 去发布闸看具体原因。".to_owned()
                 },
                 action: FinalizeAction::CheckIdentity,
                 files: Vec::new(),
@@ -2328,7 +2318,7 @@ pub(super) fn finalize_preview_with(ctx: &super::Ctx) -> Result<FinalizePreview,
         checks,
         catalog_id: plan.catalog_id,
         serial_on_disk,
-        serial_next_publish: plan.next_serial,
+        serial_next_publish: plan.next_tag,
         manifest,
         plan_error,
     })
@@ -4277,7 +4267,7 @@ mod tests {
                 version: String::new(),
                 identity: Some(super::super::delivery::PublishIdentity::new_line(
                     "support-ease",
-                    1,
+                    "preset-v0.0.1.1",
                 )),
                 commit_sha: None,
             };
@@ -4320,8 +4310,8 @@ mod tests {
             "刚定稿只该剩下口径差异那一类：{:?}",
             p.issues.iter().map(|i| i.id.clone()).collect::<Vec<_>>()
         );
-        assert_eq!(p.serial_on_disk, Some(1));
-        assert_eq!(p.serial_next_publish, 2, "只报下一号，不分配");
+        assert_eq!(p.serial_on_disk.as_deref(), Some("preset-v0.0.1.1"));
+        assert_eq!(p.serial_next_publish.as_deref(), Some("preset-v0.0.1.1"));
         let m = p.manifest.expect("定稿后的 manifest 该算得出来");
         assert_eq!(m.state, DiffState::Unchanged, "刚定稿：manifest 会原样重写");
         assert_eq!(m.changed_entries, 0);
@@ -4361,7 +4351,7 @@ mod tests {
                     && e.before_sha256.as_deref() != Some(e.sha256.as_str())),
             "逐条要能看出新旧 sha"
         );
-        assert_eq!(p.serial_next_publish, 2);
+        assert_eq!(p.serial_next_publish.as_deref(), Some("preset-v0.0.1.1"));
     }
 
     /// source 不在 ⇒ 「身份检查未通过」（复用发布闸 ⑬，不另写判据）。
@@ -4466,11 +4456,11 @@ mod tests {
             "可修的那条该消失"
         );
         assert_eq!(
-            out.preview.serial_on_disk,
-            Some(1),
-            "序号不推进（这一笔不是发布）"
+            out.preview.serial_on_disk.as_deref(),
+            Some("preset-v0.0.1.1"),
+            "身份不推进（这一笔不是发布）"
         );
-        assert_eq!(out.preview.serial_next_publish, 2, "下一号仍然只是算术");
+        assert_eq!(out.preview.serial_next_publish.as_deref(), Some("preset-v0.0.1.1"));
     }
 
     /// **定稿算不出来时，可修的那一条也不许消失**。
@@ -4549,14 +4539,14 @@ mod tests {
         let book = std::fs::read_to_string(&book_path).expect("读账本");
         crate::fsx::atomic::atomic_write(
             &book_path,
-            book.replace("\"serial\": 1", "\"serial\": 16").as_bytes(),
+            book.replace("preset-v0.0.1.1", "preset-v0.0.1.16").as_bytes(),
         )
         .expect("写账本");
 
         let view = publish_serial_at(&delivery).expect("只读视图算得出");
         assert_eq!(view.catalog_id, "support-ease");
-        assert_eq!(view.serial, Some(16), "内部账本号，不来自目录");
-        assert_eq!(view.next_serial, 17);
+        assert_eq!(view.serial.as_deref(), Some("preset-v0.0.1.16"));
+        assert_eq!(view.next_serial.as_deref(), Some("preset-v0.0.1.16"));
         assert!(view.in_sync, "同代与否只认 catalog_hash，不认内部号");
     }
 
@@ -4566,26 +4556,26 @@ mod tests {
         let empty = tempfile::tempdir().expect("临时目录");
         let view = publish_serial_at(empty.path()).expect("空目录也读得出");
         assert_eq!(view.catalog_id, super::super::publish_book::DEFAULT_LINE);
-        assert_eq!(view.serial, None, "没发布过就是没有号，不编 0");
-        assert_eq!(view.next_serial, 1);
+        assert_eq!(view.serial, None, "没发布过就是没有 Tag");
+        assert_eq!(view.next_serial, None);
         assert!(!view.in_sync, "没有账本谈不上同代");
 
         let (_dir, mut ctx) = published_ctx();
         let delivery = crate::workbench::paths::delivery_root_at(ctx.real_root());
         let view = publish_serial_at(&delivery).expect("已发布的夹具");
-        assert_eq!(view.serial, Some(1));
-        assert_eq!(view.next_serial, 2);
+        assert_eq!(view.serial.as_deref(), Some("preset-v0.0.1.1"));
+        assert_eq!(view.next_serial.as_deref(), Some("preset-v0.0.1.1"));
         assert!(view.in_sync, "账本 hash 与盘上目录逐字节一致");
 
         /* 生成**不分配号**：回执抄的是沿用的那一号，生成之后序号也不动 */
         let report = generate_with(&mut ctx, &Scope::All, false).expect("再生成一次");
         let receipt = report.receipt.expect("该有回执");
-        assert_eq!(receipt.publish_serial, Some(1), "生成沿用第 1 号");
+        assert_eq!(receipt.publish_serial.as_deref(), Some("preset-v0.0.1.1"), "生成沿用身份");
         assert_eq!(receipt.catalog_id.as_deref(), Some("support-ease"));
         assert_eq!(
-            publish_serial_at(&delivery).expect("再看一眼").serial,
-            Some(1),
-            "生成不推进序号"
+            publish_serial_at(&delivery).expect("再看一眼").serial.as_deref(),
+            Some("preset-v0.0.1.1"),
+            "生成不推进身份"
         );
     }
 }

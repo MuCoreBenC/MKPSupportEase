@@ -1995,17 +1995,19 @@ impl PublishPlan {
         crate::fsx::atomic::atomic_write(&delivery_root.join(NEW_CATALOG_FILE), text.as_bytes())?;
         /* Bootstrap：客户端"云端内置地址"指向的就是它（`resolve_source` 解析它拿两个地址） */
         crate::fsx::atomic::atomic_write_json(&delivery_root.join(SOURCE_FILE), &bootstrap_json())?;
-        /* ★ 账本最后写；且**必须在 git stage 之前** —— 这样它与 catalog 进同一笔 commit */
-        if let (Some(line), Some(serial)) = (&self.identity.catalog_id, self.identity.serial) {
-            let ledger = crate::workbench::app::publish_book::Book {
-                serial_schema: crate::workbench::app::publish_book::BOOK_SCHEMA,
-                catalog_id: line.clone(),
-                serial,
-                revision: self.revision.clone(),
-                catalog_hash: crate::workbench::app::publish_book::sha256_hex(text.as_bytes()),
-                /* 上一代的那一笔（滞后一代是设计，见 `Book::commit_sha` 的注释） */
-                commit_sha: self.commit_sha.clone(),
-            };
+        /* ★ 账本最后写；且**必须在 git stage 之前** —— 这样它与 catalog 进同一笔 commit。
+           身份是 Tag，完整性是 catalog 全文 SHA；同 Tag 异摘要在此拒绝。 */
+        if let Some(line) = &self.identity.catalog_id {
+            let mut ledger = crate::workbench::app::publish_book::load(delivery_root)
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| crate::workbench::app::publish_book::Book::new_line(line.clone()));
+            ledger.catalog_hash = crate::workbench::app::publish_book::sha256_hex(text.as_bytes());
+            ledger.commit_sha = self.commit_sha.clone();
+            if let Some(tag) = &self.identity.tag {
+                let stamp = self.catalog.published_at.clone().unwrap_or_default();
+                ledger.record(tag.clone(), ledger.catalog_hash.clone(), stamp)?;
+            }
             crate::workbench::app::publish_book::save(delivery_root, &ledger)?;
         }
         Ok(PublishOutcome {
@@ -2341,39 +2343,31 @@ pub fn published_at_of(delivery_root: &Path) -> Option<String> {
         .published_at
 }
 
-/// **目录里的发布身份**（`catalogId` + `publishSerial`）。
-///
-/// 三个来源，按优先级：发布事务分配 ⇒ 盘上那份沿用 ⇒ 都没有（`None` = 不知道）。
-/// 「谁分配」只有一处（[`publish_into`]），这里是它的传递载体。
+/// **目录里的发布身份**（`catalogId` + 正式 Tag）。Tag 是唯一身份，没有序号。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PublishIdentity {
     pub catalog_id: Option<String>,
-    pub serial: Option<u64>,
+    pub tag: Option<String>,
 }
 
 impl PublishIdentity {
-    /// **沿用盘上那一份**（生成 / 重算目录用）：发布重心算目录不是发布事件。
-    ///
-    /// 读不出来 = 不知道（两格都 `None`），不猜一个 —— 与 `publishedAt` 同一套保守口径。
+    /// 沿用盘上那一份（生成 / 重算用）：身份从 Tag 账本读，读不出来 = 不知道。
     pub fn inherit_from(delivery_root: &Path) -> Self {
-        /* catalog 不再带序号；发布身份从账本读（账本 serial 仍是内核幂等真值，
-           不出现在任何用户可见位置）。目录只提供发布线。 */
-        let serial = crate::workbench::app::publish_book::load(delivery_root)
+        let tag = crate::workbench::app::publish_book::load(delivery_root)
             .ok()
             .flatten()
-            .map(|b| b.serial);
+            .and_then(|b| b.latest_tag);
         let catalog_id = std::fs::read(delivery_root.join(NEW_CATALOG_FILE))
             .ok()
             .and_then(|raw| crate::runtime::Catalog::parse(&raw).ok())
             .and_then(|c| c.catalog_id);
-        Self { catalog_id, serial }
+        Self { catalog_id, tag }
     }
 
-    /// 一个正式发布事务分到的那一代。
-    pub fn new_line(catalog_id: impl Into<String>, serial: u64) -> Self {
+    pub fn new_line(catalog_id: impl Into<String>, tag: impl Into<String>) -> Self {
         Self {
             catalog_id: Some(catalog_id.into()),
-            serial: Some(serial),
+            tag: Some(tag.into()),
         }
     }
 }
@@ -3273,7 +3267,7 @@ mod tests {
             stamp: "2026-09-24T00:00:00Z".to_owned(),
             channel: "stable".to_owned(),
             version: String::new(),
-            identity: Some(PublishIdentity::new_line("support-ease", 1)),
+            identity: Some(PublishIdentity::new_line("support-ease", "preset-v0.0.1.1")),
             commit_sha: None,
         };
         let err = publish_into(&delivery, asset_root.path(), &book, &meta)
@@ -3486,7 +3480,7 @@ mod tests {
             stamp: "2026-11-07T00:00:00Z".to_owned(),
             channel: "stable".to_owned(),
             version: String::new(),
-            identity: Some(PublishIdentity::new_line("support-ease", 1)),
+            identity: Some(PublishIdentity::new_line("support-ease", "preset-v0.0.1.1")),
             commit_sha: None,
         };
         let out = publish_into(&delivery, asset_root.path(), &book, &meta)

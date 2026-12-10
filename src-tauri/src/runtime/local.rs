@@ -383,7 +383,7 @@ fn judge_against(
         cloud_published_at: judge.catalog.published_at.clone(),
         cloud_sha256: None,
         source_catalog: version.and_then(|v| v.catalog.clone()),
-        source_serial: version.and_then(|v| v.serial),
+        source_serial: None,
         source_release_version: version.and_then(|v| v.release_version.clone()),
         cloud_catalog: judge.catalog.catalog_id.clone(),
         cloud_serial: None,
@@ -1606,7 +1606,6 @@ pub fn save_cloud_as_new_in(
         generated_at: line.and_then(|l| l.generated_at.clone()),
         sha256: Some(source_record::sha256_hex(cloud_text)),
         catalog: line.map(|l| l.catalog_id.clone()),
-        serial: line.and_then(|l| l.serial),
         ..SourceRef::default()
     };
     let body = source_record::copy_from_cloud(

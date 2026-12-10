@@ -419,7 +419,7 @@ fn same_version(a: &SourceRef, b: &SourceRef) -> bool {
             _ => false,
         }
     }
-    a.serial == b.serial
+    same_opt(a.release_tag.as_ref(), b.release_tag.as_ref())
         && same_opt(a.catalog.as_ref(), b.catalog.as_ref())
         && same_opt(a.revision.as_ref(), b.revision.as_ref())
         && same_opt(a.sha256.as_ref(), b.sha256.as_ref())
@@ -732,7 +732,6 @@ fn apply_at(
             at: catalog.published_at.clone(),
             sha256: Some(current_sha.clone()),
             catalog: catalog.catalog_id.clone(),
-            serial: None,
             revision: Some(catalog.revision.clone()),
             ..SourceRef::default()
         };
@@ -838,8 +837,8 @@ fn apply_at(
          */
         if remaining == 0 {
             let stamp = runtime::source_ledger::CatalogStamp {
+            serial: None,
                 catalog_id: catalog.catalog_id.as_deref(),
-                serial: None,
                 revision: &catalog.revision,
                 published_at: catalog.published_at.as_deref(),
             };
@@ -1282,7 +1281,6 @@ mod tests {
                 at: Some("2026-10-31T00:00:00Z".to_owned()),
                 sha256: Some(based_sha.clone()),
                 catalog: Some("support-ease".to_owned()),
-                serial: Some(1),
                 revision: Some("rev-1".to_owned()),
                 ..preset::model::SourceRef::default()
             };
@@ -1308,8 +1306,8 @@ mod tests {
                 git_ref: "main".to_owned(),
             };
             let stamp = crate::runtime::source_ledger::CatalogStamp {
+            serial: None,
                 catalog_id: Some("support-ease"),
-                serial: Some(1),
                 revision: "rev-1",
                 published_at: Some("2026-10-31T00:00:00Z"),
             };
@@ -1540,8 +1538,8 @@ mod tests {
             after.history
         );
         assert_eq!(
-            after.history.first().map(|v| v.serial),
-            before.history.first().map(|v| v.serial),
+            after.history.first().map(|v| v.release_tag.clone()),
+            before.history.first().map(|v| v.release_tag.clone()),
             "旧条目原样保留"
         );
         assert!(

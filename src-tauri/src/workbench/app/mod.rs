@@ -152,7 +152,7 @@ pub use self::publish_tx::{PublishStage, PublishTarget, TxOptions};
 pub fn audit_check(ctx: &Ctx) -> Result<PublishAudit, AppError> {
     /* 定号基准与工作台同一处取（`origin/main` 的远端跟踪引用，不联网）：
      * 两个入口报的"第几号"必须一样，否则 `presets publish --dry-run` 与闸会各说一套。 */
-    self::audit::audit_with(ctx, self::audit::main_serial_now())
+    self::audit::audit_with(ctx, self::audit::main_tag_now())
 }
 
 /// 跑生成器（`Scope::Stale` / `All`）。**不推进发布序号**（序号在 `publish_into`）。
@@ -278,8 +278,8 @@ pub fn verify_delivery(
                 /* 账本只认 catalog 全文摘要：不匹配 = 生成过还没发布（常规中间态）。
                    序号已移除，不再拿号说事。 */
                 report.problems.push(format!(
-                    "目录已按当前源重算过，但还没发布（账本记的仍是上一代内容 {}）—— 发一次就同一代",
-                    book.revision
+                    "目录已按当前源重算过，但还没发布（账本最新 Tag：{}）—— 发一次就同一代",
+                    book.latest_tag.clone().unwrap_or_else(|| "无".to_owned())
                 ));
             }
             if book.catalog_id != catalog.catalog_id.clone().unwrap_or_default() {

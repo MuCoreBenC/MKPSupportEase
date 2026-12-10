@@ -952,7 +952,7 @@ pub struct BaselineSnapshotDto {
     /// 这一版的发布时刻（目录 `publishedAt`）—— 来自文件尾部来源记录
     pub at: Option<String>,
     pub catalog_id: Option<String>,
-    pub serial: Option<u64>,
+    pub serial: Option<String>,
     pub origin: String,
 }
 
@@ -1017,7 +1017,7 @@ fn baseline_snapshot_at(
         values,
         at: line.as_ref().and_then(|v| v.at.clone()),
         catalog_id: line.as_ref().and_then(|v| v.catalog.clone()),
-        serial: line.as_ref().and_then(|v| v.serial),
+        serial: line.as_ref().and_then(|v| v.release_tag.clone()),
         origin: origin.to_owned(),
     }))
 }
@@ -1325,8 +1325,8 @@ pub async fn commit_preset_draft(app: AppHandle) -> Result<CommittedDraftDto, Ap
                  */
                 if let Ok(catalog) = runtime::load_released_catalog(&root) {
                     let stamp = crate::runtime::source_ledger::CatalogStamp {
+            serial: None,
                         catalog_id: catalog.catalog_id.as_deref(),
-                        serial: None,
                         revision: &catalog.revision,
                         published_at: catalog.published_at.as_deref(),
                     };

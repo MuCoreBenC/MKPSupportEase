@@ -1138,7 +1138,7 @@ export interface GenerationReceipt {
   /** 生成时**沿用**的发布线（`null` = 账本读不出来 / 老回执） */
   catalogId?: string | null
   /** 生成时**沿用**的序号 —— 生成不分配号（`null` = 同上） */
-  publishSerial?: number | null
+  publishSerial?: string | null
 }
 
 /** `build::PublishSerialView` —— 当前发布序号（只读，不分配） */
@@ -1361,7 +1361,7 @@ export interface PublishAudit {
   /** 这一代要写的发布线（`support-ease`）。空串 = 账本读不出来，说不出第几号 */
   catalogId: string
   /** 这一代要写的序号（第几号）。0 = 读不出来 */
-  publishSerial: number
+  publishSerial: string | null
   /** 发布账本现在存在吗 —— `false` = 首次发布，会新建一本 */
   ledgerExists: boolean
   /** 目录现在的发布线（`null` = 老目录 / 还没发过，这次会从"无"变成"有"） */
@@ -1481,7 +1481,7 @@ export interface PublishTxReport {
   /** 本次发布时刻（= 写进目录 `publishedAt` 的那一个）。审计没过 = null */
   publishedAt?: string | null
   /** **这一代是第几号**（`catalog.publishSerial`）。审计没过 / 预演前可能没有 */
-  publishSerial?: number | null
+  publishSerial?: string | null
   /** 这条发布线是谁（`catalogId`） */
   catalogId?: string | null
   /** 本次发布的目录指纹（交付面 catalog 的 `revision`）。没走到生成 = null */
@@ -1542,7 +1542,7 @@ export interface PublishRecord {
    * 翻历史时少了它就答不出"上一版是几号"。老记录没有这两格 ⇒ `null`，不编。
    */
   catalogId?: string | null
-  publishSerial?: number | null
+  publishSerial?: string | null
   /**
    * 合并之后「把主线同步到第二个云端源」的结论。
    *
@@ -3231,9 +3231,9 @@ export interface FinalizePreview {
   checks: AuditItem[]
   catalogId: string
   /** 盘上这一代目录的号（null = 还没发过） */
-  serialOnDisk: number | null
+  serialOnDisk: string | null
   /** 下一次正式发布会拿到的号（纯算术） */
-  serialNextPublish: number
+  serialNextPublish: string | null
   /** 定稿后的 manifest（算不出来 = null，原因在 planError） */
   manifest: FinalizeManifest | null
   planError: string | null

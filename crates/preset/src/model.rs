@@ -372,8 +372,6 @@ pub struct SourceRef {
     pub generated_at: Option<String>,
     /// 发布线（`catalogId`）。
     pub catalog: Option<String>,
-    /// 发布序号（`publishSerial`，判「发布有没有往前走」）。
-    pub serial: Option<u64>,
     /// 目录指纹。
     pub revision: Option<String>,
     /// 数据源通道（`official` / `development`）。与地址/分支无关，由数据源显式声明。
@@ -391,9 +389,9 @@ pub struct SourceRef {
 }
 
 impl SourceRef {
-    /// 三样齐了才能判「谁新」：发布线 + 序号 + 内容摘要。
+    /// 三样齐了才能判身份：发布线 + 正式 Tag + 内容摘要。旧序号不再参与。
     pub fn has_release_baseline(&self) -> bool {
-        self.catalog.is_some() && self.serial.is_some() && self.sha256.is_some()
+        self.catalog.is_some() && self.release_tag.is_some() && self.sha256.is_some()
     }
 }
 

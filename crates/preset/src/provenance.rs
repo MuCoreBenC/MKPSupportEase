@@ -232,10 +232,13 @@ fn render_ref(out: &mut String, r: &SourceRef, nl: &str, with_origin_fields: boo
     push(out, nl, "generated_at", r.generated_at.as_deref());
     push(out, nl, "sha256", r.sha256.as_deref());
     push(out, nl, "catalog", r.catalog.as_deref());
-    if let Some(serial) = r.serial {
-        out.push_str(&format!("serial = {serial}{nl}"));
-    }
     push(out, nl, "revision", r.revision.as_deref());
+    push(out, nl, "channel", r.channel.as_deref());
+    push(out, nl, "release_tag", r.release_tag.as_deref());
+    push(out, nl, "release_version", r.release_version.as_deref());
+    push(out, nl, "asset_kind", r.asset_kind.as_deref());
+    push(out, nl, "asset_key", r.asset_key.as_deref());
+    push(out, nl, "content_digest", r.content_digest.as_deref());
 }
 
 fn toml_string(value: &str) -> String {
