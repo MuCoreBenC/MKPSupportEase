@@ -22,6 +22,7 @@
 | 云端比本机旧 | `basedOn = newer` | 云端比本机旧 | — | 同上 ③（`cloud_serial < source_serial`） |
 | 正式源目录自相矛盾 | `basedOn = inconsistent`（`sourceChannel = official`） | 云端数据异常 | — | 同上（同序号、字节却不同；仅正式源，开发源不算异常） |
 | 说不清版本关系 | `basedOn = unverified` | 原因来自 `unverifiedReason` | — | 同上（缺发布线 / 缺身份 / 缺摘要 / 不在目录里） |
+| 在用预设不被当前客户端支持 | 被动巡检发现 `E_TOML_PARSE_001`（未知键 = 比本程序新） | 主动提示"请到设置页检查更新" | — | `usePresetData.ts` 启动 / `deliveryMutated` 巡检；`needsNewerClient` 同一套 UX |
 | 用户自己拷出来的独立一份 | `detached` | 本地副本 | — | `presetTree.ts`（开关关着时不跟云端算账） |
 | 用户改过归属的那份不再认领 | `ownAttribution = true`（原主份已脱离） | 未下载 | **下载** | 主份认领门：`presetTree.ts` `isMainCopy` + `ipc/local.rs` `get_local_preset_index` |
 | 切片器档 · 本机没有 | `presetState = missing`（或没登记） | 不画这一档 | **下载** + 右键「下载不放入」 | `presetTree.ts` `slicerCloudActionOf` |

@@ -211,6 +211,8 @@ export const bridgeApi: MkpApi = {
     call('getVersionFiles', 'get_version_files', { machineId, versionId }),
   resolveAssetVersions: (requests, client) =>
     call('resolveAssetVersions', 'resolve_asset_versions', { requests, client }),
+  checkActivePresetSupport: () =>
+    call('checkActivePresetSupport', 'check_active_preset_support'),
   getLocalFiles: () => call('getLocalFiles', 'get_local_files'),
   /* 用户线：用户自己的预设（住 <appDataDir>/user/presets-local） */
   getLocalPresetFiles: () => call('getLocalPresetFiles', 'get_local_preset_files'),

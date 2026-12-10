@@ -2421,6 +2421,10 @@ export const mockApi: MkpApi = {
     return allMachines()
   },
 
+  async checkActivePresetSupport() {
+    return true
+  },
+
   async resolveAssetVersions(requests) {
     /* 浏览器 mock 没有后端发布索引：如实返回空结果，不编版本 */
     return requests.map((r) => ({

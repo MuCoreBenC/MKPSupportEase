@@ -1388,6 +1388,50 @@ pub async fn get_active_preset(app: AppHandle) -> Result<Option<ActivePresetDto>
     })
 }
 
+/// 被动巡检：当前在用的这份预设，本客户端还读得懂吗。
+///
+/// 不依赖用户点任何按钮 —— 启动与目录变更后由前端主动调用。判据只有一处：
+/// `crates/preset::read` 的解析（未知键 = 这份预设比本程序新）。解析成功即支持；
+/// 失败即不支持，界面据此立起"去设置页检查更新"的提示。
+#[tauri::command]
+pub fn check_active_preset_support(app: AppHandle) -> Result<bool, AppError> {
+    traced("checkActivePresetSupport", |_| {
+        let root = match internal_root(&app) {
+            Ok(r) => r,
+            Err(_) => return Ok(true), // 读不到数据根不是"不兼容"，别误报
+        };
+        let state = match runtime::app_state::active_preset(&root) {
+            Ok(Some(s)) => s,
+            _ => return Ok(true), // 没有在用预设 = 没有不兼容问题
+        };
+        Ok(match state.origin {
+            runtime::state::ActiveOrigin::Preset => {
+                let catalog = match runtime::load_released_catalog(&root) {
+                    Ok(c) => c,
+                    Err(_) => return Ok(true),
+                };
+                match catalog.files.iter().find(|f| f.file_name == state.file_name) {
+                    Some(file) => match runtime::delivery::stored_bytes(&root, file) {
+                        Some(bytes) => preset::read::read_preset_from_bytes(String::from_utf8_lossy(&bytes).into_owned()).is_ok(),
+                        None => true,
+                    },
+                    None => true,
+                }
+            }
+            runtime::state::ActiveOrigin::Local => {
+                let path = match state.path.as_deref() {
+                    Some(p) => p,
+                    None => return Ok(true),
+                };
+                match std::fs::read(path) {
+                    Ok(bytes) => preset::read::read_preset_from_bytes(String::from_utf8_lossy(&bytes).into_owned()).is_ok(),
+                    Err(_) => true,
+                }
+            }
+        })
+    })
+}
+
 /// 「使用这一份」。**两条线共用这一个入口**（作者 2026-10-02 定的第七层）：
 /// 交付预设文件与用户自己那份都是真的 Preset，**"只读"是文件归属的属性，
 /// 不是"能不能被使用"的属性** —— 所以这里只有"按来源定位 + 各自的可信度判定"，

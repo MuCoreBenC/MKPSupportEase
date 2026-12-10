@@ -3931,6 +3931,9 @@ export interface MkpApi {
     client: { supportedSchemaVersions: number[]; capabilities: string[] },
   ): Promise<AssetResolution[]>
 
+  /** 被动巡检：当前在用预设能否被本客户端解析（不依赖用户点按钮） */
+  checkActivePresetSupport(): Promise<boolean>
+
   /** 本机预设目录里**已经有的**文件名（云端那一批，固定演示集合） */
   getLocalFiles(): Promise<string[]>
 

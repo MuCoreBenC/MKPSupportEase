@@ -584,6 +584,11 @@ async function checkBootstrapOnce(): Promise<BootstrapResult> {
   if (checkedBootstrapThisRun) return idle
   checkedBootstrapThisRun = true
   try {
+    /* 被动巡检（不依赖用户点按钮）：当前在用预设能不能被本客户端解析。
+       不能就立起 needsNewerClient，界面出现"请到设置页检查更新"的提示。 */
+    const activeSupported = await api.checkActivePresetSupport().catch(() => true)
+    if (!activeSupported) return { changed: false, needsNewerClient: true }
+
     const check = await api.checkRemoteUpdate()
     if (check.upToDate) return idle
     /*
@@ -1053,6 +1058,10 @@ export function usePresetData(importRevision = 0): PresetData {
       void readPresetFeedInto().catch(() => {
         /* 读不到就保持旧数据 —— 与首屏同一条纪律：不把这一路升格成整页错误 */
       })
+      /* 数据变更后被动巡检：下载进来的预设若不被本客户端支持，主动立提示 */
+      void api.checkActivePresetSupport().then((ok) => {
+        if (!ok) setNeedsNewerClient(true)
+      }).catch(() => {})
     }
     /*
      * **本地文件也要重读**：投递面变了 = 云端那一份的字节可能刚被取回来（「使用」按需取回、

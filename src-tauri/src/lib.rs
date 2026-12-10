@@ -655,6 +655,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         // 「文件与校验」三行那颗「打开位置」：输入 / 输出 / 预设，路径由后端从记录里读
         ipc::report::reveal_report_path,
         ipc::catalog::get_active_preset,
+        ipc::catalog::check_active_preset_support,
         ipc::catalog::apply_active_preset,
         // 资源库那一条路（2026-10-08 改判）：交付预设「使用」= 按需取回 + 写成当前使用
         ipc::catalog::fetch_cloud_preset,
@@ -887,6 +888,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::report::reveal_report_source,
         ipc::report::reveal_report_path,
         ipc::catalog::get_active_preset,
+        ipc::catalog::check_active_preset_support,
         ipc::catalog::apply_active_preset,
         // 资源库那一条路（2026-10-08 改判）：交付预设「使用」= 按需取回 + 写成当前使用
         ipc::catalog::fetch_cloud_preset,
