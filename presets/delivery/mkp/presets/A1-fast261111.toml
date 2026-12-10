@@ -1,5 +1,7 @@
 # machine: A1
 # variant: fast261111
+# preset_tag: unpublished
+# schema_version: 2
 
 [toolhead]
 # 落笔 G-code

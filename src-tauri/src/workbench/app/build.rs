@@ -391,6 +391,14 @@ pub(super) fn render(book: &Book<'_>, uid: &str) -> Result<Rendered, AppError> {
      */
     out.push_str(&format!("# machine: {}\n", machine.id));
     out.push_str(&format!("# variant: {}\n", v.version_id.to_lowercase()));
+    /* 资产身份头（确定性，不写时间戳）：
+       preset_tag 在索引未就绪时固定写 unpublished —— 渲染器只读预设源，不读发布索引；
+       真发布后由发布侧按 assetReleases 回填。schema_version 取自结构规则的单一真值。 */
+    out.push_str("# preset_tag: unpublished\n");
+    out.push_str(&format!(
+        "# schema_version: {}\n",
+        crate::runtime::structure::STRUCTURE_EPOCH
+    ));
     /* 这里原来还有一句段落标签 `#胶笔配置`（照上游抄的）—— 2026-10-16 删，见模块文档那一节 */
 
     // 段名从数据里来。段序按每段内最小的 layout.order —— 与界面上的顺序一致
