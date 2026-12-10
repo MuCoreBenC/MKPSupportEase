@@ -1378,8 +1378,10 @@ export interface BasedOnFacts {
    * **只在技术详情的「溯源记录」里出现** —— 它不是用户要看的主信息。没记录 ⇒ `null`
    */
   sourceCatalog: string | null
-  /** 来源记录里那条线的第几号（`publishSerial`）。没记录 ⇒ `null` */
+  /** 来源记录里那条线的第几号（内部账本，不显示）。没记录 ⇒ `null` */
   sourceSerial: number | null
+  /** 来源记录的资产版本（如 `0.19.1.8`）—— 界面显示用它 */
+  sourceReleaseVersion: string | null
   /** 当前目录的发布线（`catalogId`）。老目录 / 随包旧版 ⇒ `null` */
   cloudCatalog: string | null
   /** 当前目录是那条线的第几号（`publishSerial`） */

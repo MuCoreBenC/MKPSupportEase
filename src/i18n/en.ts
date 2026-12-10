@@ -1994,8 +1994,6 @@ export const en: Record<StringKey, string> = {
   'presets.table.detail.key.cloudCurrent': 'Cloud release',
   'presets.table.detail.key.belongs': 'This copy belongs to',
   'presets.table.detail.key.cloudNow': 'Cloud now',
-  'presets.table.detail.serialShort': ' · v{n}',
-  'presets.table.detail.versionNo': 'v{n}',
   'presets.table.detail.more.shaBased': 'Source version SHA',
   'presets.table.detail.more.shaCloud': 'Cloud now SHA',
   'presets.table.detail.more.shaDownload': 'Local SHA',
@@ -2004,7 +2002,6 @@ export const en: Record<StringKey, string> = {
     'When this catalog generation was published and got its release identity — it only says when the catalog was published, not that the content changed',
   'presets.table.detail.line': 'Release line',
   'presets.table.detail.sha': 'SHA-256',
-  'presets.table.detail.lineValue': '{catalog} · version {serial}',
   'presets.table.detail.same': '(same)',
   'presets.table.detail.more.version': 'Version',
   /* 第十六轮：四组标题（文件位置 / 更新信息 / 文件时间 / 更多详情） */

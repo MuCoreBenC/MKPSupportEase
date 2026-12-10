@@ -2022,8 +2022,6 @@ export const zhTW: Record<StringKey, string> = {
   'presets.table.detail.key.cloudCurrent': '雲端發布',
   'presets.table.detail.key.belongs': '這一版屬於',
   'presets.table.detail.key.cloudNow': '雲端目前',
-  'presets.table.detail.serialShort': ' · 第 {n} 版',
-  'presets.table.detail.versionNo': '第 {n} 版',
   'presets.table.detail.more.shaBased': '來源版本 SHA',
   'presets.table.detail.more.shaCloud': '雲端目前 SHA',
   'presets.table.detail.more.shaDownload': '本機 SHA',
@@ -2033,7 +2031,6 @@ export const zhTW: Record<StringKey, string> = {
   /* 版本判定：本機 / 雲端兩列對照（一致時合並成一行） */
   'presets.table.detail.line': '發布線',
   'presets.table.detail.sha': 'SHA-256',
-  'presets.table.detail.lineValue': '{catalog} · 第 {serial} 版',
   'presets.table.detail.same': '（一致）',
   /* 第十六輪：四組的標題（檔案位置 / 更新訊息 / 檔案時間 / 更多詳細資訊） */
   'presets.table.detail.more.version': '版本',

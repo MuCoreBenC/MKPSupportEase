@@ -1990,8 +1990,6 @@ export const ja: Record<StringKey, string> = {
   'presets.table.detail.key.cloudCurrent': 'クラウド公開',
   'presets.table.detail.key.belongs': 'この版の所属',
   'presets.table.detail.key.cloudNow': 'クラウド現在',
-  'presets.table.detail.serialShort': ' · 第 {n} 版',
-  'presets.table.detail.versionNo': '第 {n} 版',
   'presets.table.detail.more.shaBased': 'ソース版 SHA',
   'presets.table.detail.more.shaCloud': 'クラウド現在 SHA',
   'presets.table.detail.more.shaDownload': 'ローカル SHA',
@@ -1999,7 +1997,6 @@ export const ja: Record<StringKey, string> = {
   'presets.table.detail.cloudPublishedAt.why': 'この世代のカタログが正式に公開され、公開識別が確定した時刻 — カタログがいつ公開されたかだけを示し、内容が変わったことを意味しません',
   'presets.table.detail.line': '公開ライン',
   'presets.table.detail.sha': 'SHA-256',
-  'presets.table.detail.lineValue': '{catalog} · 第 {serial} 版',
   'presets.table.detail.same': '（一致）',
   'presets.table.detail.more.version': 'バージョン',
   /* 第十六轮：四组标题（文件位置 / 更新信息 / 文件时间 / 更多详情） */

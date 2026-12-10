@@ -2058,8 +2058,6 @@ export const zhCN = {
   'presets.table.detail.key.cloudCurrent': '云端发布',
   'presets.table.detail.key.belongs': '这一版属于',
   'presets.table.detail.key.cloudNow': '云端当前',
-  'presets.table.detail.serialShort': ' · 第 {n} 版',
-  'presets.table.detail.versionNo': '第 {n} 版',
   'presets.table.detail.more.shaBased': '来源版本 SHA',
   'presets.table.detail.more.shaCloud': '云端当前 SHA',
   'presets.table.detail.more.shaDownload': '本机 SHA',
@@ -2069,7 +2067,6 @@ export const zhCN = {
   /* 版本判定：本地 / 云端两列对照（一致时合并成一行） */
   'presets.table.detail.line': '发布线',
   'presets.table.detail.sha': 'SHA-256',
-  'presets.table.detail.lineValue': '{catalog} · 第 {serial} 版',
   'presets.table.detail.same': '（一致）',
   /* 第十六轮：四组的标题（文件位置 / 更新信息 / 文件时间 / 更多详情） */
   'presets.table.detail.more.version': '版本',

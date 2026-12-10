@@ -60,6 +60,8 @@ pub struct LocalBasedOnFactsDto {
     pub source_catalog: Option<String>,
     /// 来源记录里那条线的第几号。没有记录 ⇒ `null`
     pub source_serial: Option<u64>,
+    /// 来源记录的资产版本（如 `0.19.1.8`）—— 界面显示用它，不显示序号
+    pub source_release_version: Option<String>,
     /// 当前目录的发布线（`catalog.catalogId`）。老目录 / 随包旧版 ⇒ `null`
     pub cloud_catalog: Option<String>,
     /// 当前目录是那条线的第几号（`catalog.publishSerial`）
@@ -216,6 +218,7 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
                         cloud_sha256: verdict.facts.cloud_sha256,
                         source_catalog: verdict.facts.source_catalog,
                         source_serial: verdict.facts.source_serial,
+                        source_release_version: verdict.facts.source_release_version,
                         cloud_catalog: verdict.facts.cloud_catalog,
                         cloud_serial: verdict.facts.cloud_serial,
                         unverified_reason: verdict.facts.unverified_reason.map(str::to_owned),

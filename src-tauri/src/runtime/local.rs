@@ -244,6 +244,8 @@ pub struct VerdictFacts {
     pub source_catalog: Option<String>,
     /// 来源认定自己基于那一条线的第几号。没有记录 ⇒ `None`
     pub source_serial: Option<u64>,
+    /// 来源记录的资产版本（如 `0.19.1.8`）—— 界面显示用它，不再显示序号
+    pub source_release_version: Option<String>,
     /// 当前目录的发布线（`catalog.catalogId`）。老目录 / 随包旧版 ⇒ `None`
     pub cloud_catalog: Option<String>,
     /// 当前目录是那一条线的第几号（`catalog.publishSerial`）
@@ -382,6 +384,7 @@ fn judge_against(
         cloud_sha256: None,
         source_catalog: version.and_then(|v| v.catalog.clone()),
         source_serial: version.and_then(|v| v.serial),
+        source_release_version: version.and_then(|v| v.release_version.clone()),
         cloud_catalog: judge.catalog.catalog_id.clone(),
         cloud_serial: None,
         unverified_reason: None,

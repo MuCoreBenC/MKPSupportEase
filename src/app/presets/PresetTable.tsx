@@ -2139,10 +2139,8 @@ export default function PresetTable({
                                         raw === null
                                           ? tr('presets.table.detail.versionUnknown')
                                           : (instantText(raw) ?? raw)
-                                      const serial = verdictFacts?.sourceSerial ?? null
-                                      return serial === null
-                                        ? at
-                                        : `${tr('presets.table.detail.versionNo', { n: String(serial) })} · ${at}`
+                                      const version = verdictFacts?.sourceReleaseVersion ?? null
+                                      return version === null ? at : `${version} · ${at}`
                                     })()}
                                   </span>
                                 </div>
@@ -2187,10 +2185,8 @@ export default function PresetTable({
                                           row.basedOnFacts?.cloudPublishedAt ?? row.publishedAt ?? null
                                         if (raw === null) return null
                                         const at = longStatText(raw) ?? raw
-                                        const serial = row.basedOnFacts?.cloudSerial ?? null
-                                        return serial === null
-                                          ? at
-                                          : `${tr('presets.table.detail.versionNo', { n: String(serial) })} · ${at}`
+                                        const version = row.basedOnFacts?.sourceReleaseVersion ?? null
+                                        return version === null ? at : `${version} · ${at}`
                                       })()}
                                     </span>
                                   </div>
@@ -2228,10 +2224,8 @@ export default function PresetTable({
                                   <span className={s.dVal}>
                                     {(() => {
                                       const at = longStatText(row.publishedAt) ?? tr(UNKNOWN)
-                                      const serial = row.basedOnFacts?.cloudSerial ?? null
-                                      return serial === null
-                                        ? at
-                                        : `${tr('presets.table.detail.versionNo', { n: String(serial) })} · ${at}`
+                                      const version = row.basedOnFacts?.sourceReleaseVersion ?? null
+                                      return version === null ? at : `${version} · ${at}`
                                     })()}
                                   </span>
                                 </div>
