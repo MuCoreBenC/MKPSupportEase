@@ -30,7 +30,8 @@ pub struct CloudSerialView {
     pub platform: String,
     /// `ok` / `unconfigured` / `unreachable`
     pub state: &'static str,
-    pub serial: Option<u64>,
+    /// 当前正式 Tag（如 `preset-v0.19.1.8`）；没发过 = `None`
+    pub serial: Option<String>,
     pub published_at: Option<String>,
     /// 读不到时的原因（界面只做 tooltip）
     pub detail: Option<String>,
@@ -40,13 +41,10 @@ pub struct CloudSerialView {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SerialStripView {
-    /// 盘上这条线记着的号；`None` = 还没发布过。
-    ///
-    /// **下一次发几号不在这里**：那个数对着远端主分支数（作者 2026-12-07），
-    /// 由发布事务在 fetch 完那一刻定（见 `publish_book::next_with_main`）。
-    pub dev_serial: Option<u64>,
-    /// 本机下载记录里最大的号；`None` = 一份带来源记录的下载都没有
-    pub local_serial: Option<u64>,
+    /// 盘上这条线记着的最新 Tag；`None` = 还没发布过。
+    pub dev_serial: Option<String>,
+    /// 本机下载记录里最新的 Tag；`None` = 一份带 Tag 来源记录的下载都没有
+    pub local_serial: Option<String>,
     /// 认出来几份带来源记录的下载（`0` 与「读了但没号」要分得开）
     pub local_files: usize,
 }
@@ -58,12 +56,16 @@ pub struct SerialStripView {
 #[tauri::command(async)]
 pub fn wb_serial_strip() -> Result<SerialStripView, AppError> {
     crate::ipc::traced("wb_serial_strip", |_| {
-        let dev = super::with_ctx(|ctx| {
-            super::build::publish_serial_at(&super::super::paths::delivery_root_at(&ctx.real_root))
-        })?;
+        /* 盘上最新 Tag：从交付目录的 catalog 读 assetReleases（目录已无序号）。 */
+        let dev_tag = std::fs::read(
+            crate::workbench::paths::repo_root().join("presets/delivery/catalog.json"),
+        )
+        .ok()
+        .and_then(|b| crate::runtime::Catalog::parse(b.as_slice()).ok())
+            .and_then(|c| c.asset_tags().into_iter().max_by(|a, b| a.cmp(b)));
         let (local_serial, local_files) = client_local_serial();
         Ok(SerialStripView {
-            dev_serial: dev.serial,
+            dev_serial: dev_tag,
             local_serial,
             local_files,
         })
@@ -151,9 +153,8 @@ fn catalog_url(repository_url: &str) -> Result<String, AppError> {
 
 /// 拉一份目录，只取 `publishSerial` 与 `publishedAt`。
 ///
-/// 缺 `publishSerial` **不算成功**：那说明远端那份不是本程序的目录，
-/// 报出去比显示一个空号有用。
-fn fetch_catalog_line(url: &str) -> Result<(Option<u64>, Option<String>), AppError> {
+/// 远端目录的 Tag 身份与发布时间。目录无 Tag 照实返回 `None`，不编。
+fn fetch_catalog_line(url: &str) -> Result<(Option<String>, Option<String>), AppError> {
     let resp = super::platform::read_agent()
         .get(url)
         .header("User-Agent", "SupportEase")
@@ -165,24 +166,31 @@ fn fetch_catalog_line(url: &str) -> Result<(Option<u64>, Option<String>), AppErr
         .map_err(|e| AppError::io("远端目录读一半断了").with_detail(e.to_string()))?;
     let value: serde_json::Value = serde_json::from_slice(&body)
         .map_err(|e| AppError::corrupted("远端目录不是合法 JSON").with_detail(e.to_string()))?;
-    let Some(serial) = value
-        .get("publishSerial")
-        .and_then(serde_json::Value::as_u64)
-    else {
-        return Err(AppError::corrupted("远端目录没有 publishSerial").with_detail(url.to_owned()));
-    };
+    /* 目录已无序号：Tag 集合的最大者就是这一端当前正式版本身份。
+       空集合 = 还没发过预设，照实返回 None，不编。 */
+    let tag = value
+        .get("assetReleases")
+        .and_then(serde_json::Value::as_array)
+        .and_then(|releases| {
+            releases
+                .iter()
+                .filter_map(|r| r.get("tag").and_then(serde_json::Value::as_str))
+                .filter(|t| !t.is_empty())
+                .max_by(|a, b| a.cmp(b))
+                .map(str::to_owned)
+        });
     let published_at = value
         .get("publishedAt")
         .and_then(serde_json::Value::as_str)
         .map(str::to_owned);
-    Ok((Some(serial), published_at))
+    Ok((tag, published_at))
 }
 
 /// 客户端那棵树里，下载落盘时记的号最大是多少。
 ///
 /// 只认 `[mkp_source]` 记的号（那是「我这份基于哪一版」的唯一来源），
 /// 不看文件 mtime、不看目录名 —— 时间是展示用的。
-fn client_local_serial() -> (Option<u64>, usize) {
+fn client_local_serial() -> (Option<String>, usize) {
     let Some(internal) = crate::fsx::paths::internal_root_headless() else {
         return (None, 0);
     };
@@ -191,9 +199,9 @@ fn client_local_serial() -> (Option<u64>, usize) {
 }
 
 /// [`client_local_serial`] 的判据本体（给一个用户根就能算，测试走同一条路）。
-fn local_serial_at(user_root: &Path) -> (Option<u64>, usize) {
+fn local_serial_at(user_root: &Path) -> (Option<String>, usize) {
     let mut files = 0usize;
-    let mut max: Option<u64> = None;
+    let mut max: Option<String> = None;
     collect_serials(
         &user_root.join(crate::fsx::paths::LOCAL_DIR),
         0,
@@ -204,9 +212,8 @@ fn local_serial_at(user_root: &Path) -> (Option<u64>, usize) {
 }
 
 /// 递归翻 `presets-local/`：目录结构是「来源键/文件.toml」，但层数不写死。
-///
-/// 深度上限 4 只防病态目录；正常最长两层（来源键 + 文件名）。
-fn collect_serials(dir: &Path, depth: usize, files: &mut usize, max: &mut Option<u64>) {
+/// 取来源记录里最新的 `release_tag`（目录已无序号）。
+fn collect_serials(dir: &Path, depth: usize, files: &mut usize, max: &mut Option<String>) {
     if depth > 4 {
         return;
     }
@@ -231,11 +238,14 @@ fn collect_serials(dir: &Path, depth: usize, files: &mut usize, max: &mut Option
         let Some(version) = prov.latest_version() else {
             continue;
         };
-        let Some(serial) = version.serial else {
+        let Some(tag) = version.release_tag.as_deref().filter(|t| !t.is_empty()) else {
             continue;
         };
         *files += 1;
-        *max = Some(max.map_or(serial, |m: u64| m.max(serial)));
+        *max = Some(match max.take() {
+            Some(old) if old.as_str() > tag => old,
+            _ => tag.to_owned(),
+        });
     }
 }
 
@@ -288,7 +298,7 @@ mod tests {
         assert!(catalog_url("https://example.com/o/r").is_err());
     }
 
-    /// 本机那格：只认 `[mkp_source]` 里记的号，取最大的一份；坏文件跳过不出错。
+    /// 本机那格：只认 `[mkp_source]` 里记的 release_tag，取最新的一份；坏文件跳过不出错。
     #[test]
     fn local_serial_takes_the_max_of_the_source_records() {
         let dir = tempfile::tempdir().unwrap();
@@ -298,12 +308,12 @@ mod tests {
         std::fs::create_dir_all(local.join("127.0.0.1-8787-delivery")).unwrap();
         std::fs::write(
             local.join("main/A.toml"),
-            "[mkp_source]\nschema = 1\n\n[[mkp_source.history]]\nserial = 22\n",
+            "[mkp_source]\nschema = 1\n\n[[mkp_source.history]]\nrelease_tag = 'preset-v0.0.22'\n",
         )
         .unwrap();
         std::fs::write(
             local.join("127.0.0.1-8787-delivery/B.toml"),
-            "[mkp_source]\nschema = 1\n\n[[mkp_source.history]]\nserial = 24\n",
+            "[mkp_source]\nschema = 1\n\n[[mkp_source.history]]\nrelease_tag = 'preset-v0.0.24'\n",
         )
         .unwrap();
         // 没有来源记录的、语法坏掉的、非 toml 的都不算
@@ -311,8 +321,8 @@ mod tests {
         std::fs::write(local.join("main/broken.toml"), "这不是 toml [[[").unwrap();
         std::fs::write(local.join("main/note.txt"), "x").unwrap();
 
-        let (serial, files) = local_serial_at(user);
-        assert_eq!(serial, Some(24));
+        let (tag, files) = local_serial_at(user);
+        assert_eq!(tag.as_deref(), Some("preset-v0.0.24"));
         assert_eq!(files, 2, "只有两份带来源记录的算数");
     }
 

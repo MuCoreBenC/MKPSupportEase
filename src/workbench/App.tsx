@@ -304,8 +304,8 @@ function SerialStrip({
         className={s.tag}
         data-tip={
           strip.devSerial === null
-            ? '这条线还没发过；第一次是第 1 号。'
-            : '正式发布才推进这个号。'
+            ? '这条线还没发过正式预设。'
+            : '显示这条线最新的正式预设 Tag。'
         }
       >
         <span className={s.serialKey}>开发中</span>
@@ -323,7 +323,7 @@ function SerialStrip({
             <span className={s.serialKey}>{CLOUD_LABEL[p]}</span>
             <span className={digits}>
               {state === null ? '…' : null}
-              {state === 'ok' ? (cell?.serial ?? '无号') : null}
+              {state === 'ok' ? (cell?.serial ?? '未发布') : null}
               {state === 'unconfigured' ? '未配置' : null}
               {state === 'unreachable' ? '读不到' : null}
             </span>
@@ -335,7 +335,7 @@ function SerialStrip({
         data-tip={
           strip.localSerial === null
             ? '本机还没有下载过带来源记录的预设。'
-            : `本机下载记录里最新的一版是第 ${strip.localSerial} 号（${strip.localFiles} 份）。`
+            : `本机下载记录里最新的 Tag 是 ${strip.localSerial}（${strip.localFiles} 份）。`
         }
       >
         <span className={s.serialKey}>本机</span>

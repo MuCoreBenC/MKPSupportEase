@@ -1154,15 +1154,13 @@ export interface PublishSerialView {
 
 /**
  * `serial_strip::SerialStripView` —— 页头那行里不用联网的两格。
- *
- * **没有「下次几号」**：那个数对着远端主分支数，由发布事务 fetch 完再定
- * （`publish_book::next_with_main`），页头不猜。
+ * 目录已无序号：显示的是正式 Tag（如 `preset-v0.19.1.8`），没发过就是 `null`。
  */
 export interface SerialStripView {
-  /** 盘上这条线记着的号；`null` = 还没发布过 */
-  devSerial: number | null
-  /** 本机下载记录里最大的号；`null` = 一份带来源记录的下载都没有 */
-  localSerial: number | null
+  /** 盘上最新 Tag；`null` = 还没发布过 */
+  devSerial: string | null
+  /** 本机下载记录里最新 Tag；`null` = 一份带 Tag 来源记录的下载都没有 */
+  localSerial: string | null
   /** 认出来几份带来源记录的下载 */
   localFiles: number
 }
@@ -1172,7 +1170,8 @@ export interface CloudSerialView {
   platform: string
   /** `ok` / `unconfigured` / `unreachable` */
   state: 'ok' | 'unconfigured' | 'unreachable'
-  serial: number | null
+  /** 远端最新 Tag；`null` = 没发过 */
+  serial: string | null
   publishedAt: string | null
   /** 读不到时的原因（只做 tooltip） */
   detail: string | null
