@@ -48,12 +48,12 @@ import {
   wb,
   type BookView,
   type Boot,
-  type CloudSerialView,
+  type CloudTagView,
   type IssueReport,
   type MetaApplied,
   type Patch,
   type Refresh,
-  type SerialStripView,
+  type TagStripView,
   type TxnState,
   type Words,
 } from './api'
@@ -265,8 +265,8 @@ const shortRoot = (p: string): string => {
 /** 页头那行序号的云端两格（数组次序就是显示次序） */
 const CLOUD_PLATFORMS = ['gitee', 'github'] as const
 type CloudPlatform = (typeof CLOUD_PLATFORMS)[number]
-type CloudSerials = Record<CloudPlatform, CloudSerialView | null>
-const NO_CLOUD_SERIALS: CloudSerials = { gitee: null, github: null }
+type CloudTags = Record<CloudPlatform, CloudTagView | null>
+const NO_CLOUD_TAGS: CloudTags = { gitee: null, github: null }
 
 const CLOUD_LABEL: Record<CloudPlatform, string> = { gitee: 'Gitee', github: 'GitHub' }
 
@@ -278,14 +278,14 @@ const CLOUD_LABEL: Record<CloudPlatform, string> = { gitee: 'Gitee', github: 'Gi
  * 号是 `null` 时写「未发布 / 未下载」，**不写 0**：0 是个合法的号，
  * 摆上去等于说"发过第 0 号"。
  */
-function SerialStrip({
+function TagStrip({
   strip,
   error,
   cloud,
 }: {
-  strip: SerialStripView | null
+  strip: TagStripView | null
   error: string | null
-  cloud: CloudSerials
+  cloud: CloudTags
 }) {
   const digits = `${s.tnum} ${s.serialNum}`
   if (error !== null) {
@@ -303,13 +303,13 @@ function SerialStrip({
       <span
         className={s.tag}
         data-tip={
-          strip.devSerial === null
+          strip.devTag === null
             ? '这条线还没发过正式预设。'
             : '显示这条线最新的正式预设 Tag。'
         }
       >
         <span className={s.serialKey}>开发中</span>
-        <span className={digits}>{strip.devSerial ?? '未发布'}</span>
+        <span className={digits}>{strip.devTag ?? '未发布'}</span>
       </span>
       {CLOUD_PLATFORMS.map((p) => {
         const cell = cloud[p]
@@ -331,15 +331,15 @@ function SerialStrip({
         )
       })}
       <span
-        className={`${s.tag} ${strip.localSerial === null ? s.tagGhost : ''}`}
+        className={`${s.tag} ${strip.localTag === null ? s.tagGhost : ''}`}
         data-tip={
-          strip.localSerial === null
+          strip.localTag === null
             ? '本机还没有下载过带来源记录的预设。'
-            : `本机下载记录里最新的 Tag 是 ${strip.localSerial}（${strip.localFiles} 份）。`
+            : `本机下载记录里最新的 Tag 是 ${strip.localTag}（${strip.localFiles} 份）。`
         }
       >
         <span className={s.serialKey}>本机</span>
-        <span className={digits}>{strip.localSerial ?? '未下载'}</span>
+        <span className={digits}>{strip.localTag ?? '未下载'}</span>
       </span>
     </>
   )
@@ -494,38 +494,38 @@ export function WorkbenchApp() {
   const [tick, setTick] = useState(0)
 
   /**
-   * **页头那行序号**：开发中 / Gitee / GitHub / 本机（见 [`SerialStrip`]）。
+   * **页头那行序号**：开发中 / Gitee / GitHub / 本机（见 [`TagStrip`]）。
    *
    * 只在生成页取，每次 `tick` 与进页各取一次：
    * - 盘上与本机那两格读盘，进页就有；
    * - 云端两格现拉远端目录 —— 慢，回来一格填一格，读不到只脏自己那一格。
    * 全是只读命令：不写盘、不分配号。
    */
-  const [serialStrip, setSerialStrip] = useState<SerialStripView | null>(null)
-  const [serialStripError, setSerialStripError] = useState<string | null>(null)
-  const [cloudSerials, setCloudSerials] = useState<CloudSerials>(NO_CLOUD_SERIALS)
+  const [tagStrip, setTagStrip] = useState<TagStripView | null>(null)
+  const [tagStripError, setTagStripError] = useState<string | null>(null)
+  const [cloudTags, setCloudTags] = useState<CloudTags>(NO_CLOUD_TAGS)
   useEffect(() => {
     if (page !== 'build') return
     let alive = true
     /* 换过页再回来先清空：别拿上一轮的云端号冒充这一次的 */
-    setCloudSerials(NO_CLOUD_SERIALS)
-    wb.serialStrip()
+    setCloudTags(NO_CLOUD_TAGS)
+    wb.tagStrip()
       .then((v) => {
         if (!alive) return
-        setSerialStrip(v)
-        setSerialStripError(null)
+        setTagStrip(v)
+        setTagStripError(null)
       })
       .catch((e: unknown) => {
-        if (alive) setSerialStripError(isAppError(e) ? e.message : String(e))
+        if (alive) setTagStripError(isAppError(e) ? e.message : String(e))
       })
     for (const platform of CLOUD_PLATFORMS) {
-      wb.cloudSerial(platform)
+      wb.cloudTag(platform)
         .then((v) => {
-          if (alive) setCloudSerials((prev) => ({ ...prev, [platform]: v }))
+          if (alive) setCloudTags((prev) => ({ ...prev, [platform]: v }))
         })
         .catch((e: unknown) => {
           if (!alive) return
-          setCloudSerials((prev) => ({
+          setCloudTags((prev) => ({
             ...prev,
             [platform]: {
               platform,
@@ -1606,10 +1606,10 @@ export function WorkbenchApp() {
                         可能与下一代接不上"，点进发布闸才谈得上处理）。
                       */}
                       {page === 'build' && (
-                        <SerialStrip
-                          strip={serialStrip}
-                          error={serialStripError}
-                          cloud={cloudSerials}
+                        <TagStrip
+                          strip={tagStrip}
+                          error={tagStripError}
+                          cloud={cloudTags}
                         />
                       )}
                       {pageSlot !== null ? (

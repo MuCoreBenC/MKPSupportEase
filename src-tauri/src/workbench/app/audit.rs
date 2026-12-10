@@ -155,13 +155,13 @@ pub struct PublishAudit {
     /// 这一代要写的发布线（`support-ease`）。空串 = 账本坏了，读不出来
     pub catalog_id: String,
     /// 这一代要写的正式 Tag。读不出来 = `None`
-    pub publish_serial: Option<String>,
+    pub publish_tag: Option<String>,
     /// 发布账本**现在**存在吗 —— `false` = 首次发布，会新建一本
     pub ledger_exists: bool,
     /// 目录**现在**的发布线（`None` = 老目录 / 还没发过，这次会从"无"变成"有"）
     pub identity_now: Option<String>,
     /// 目录**现在**的正式 Tag
-    pub serial_now: Option<String>,
+    pub tag_now: Option<String>,
     /// **什么都不用发**：盘上这一代内容与已发布的那一号完全相同（账本说"同一代"）。
     ///
     /// `true` 时那次发布会被事务判成 `NoChange`（零写入、序号不推进）——
@@ -318,7 +318,7 @@ pub(super) fn audit_with(
      * 分配，所以这里说"第 1 号"，真发就一定是第 1 号。
      */
     let plan = identity_plan(&delivery_root, main_tag);
-    let (catalog_id, publish_serial, ledger_exists, nothing_to_publish) = (
+    let (catalog_id, publish_tag, ledger_exists, nothing_to_publish) = (
         plan.catalog_id,
         plan.next_tag,
         plan.ledger_exists,
@@ -336,10 +336,10 @@ pub(super) fn audit_with(
         min_version,
         can_publish,
         catalog_id,
-        publish_serial,
+        publish_tag,
         ledger_exists,
         identity_now: identity_now.catalog_id,
-        serial_now: identity_now.tag,
+        tag_now: identity_now.tag,
         nothing_to_publish,
     })
 }

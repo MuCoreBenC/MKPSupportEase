@@ -3504,11 +3504,11 @@ params = ["first"]
 
 ["ui.runtime.catalog.382"]
 code = "E_CATALOG_IDENTITY_001"
-text = "目录的发布身份不完整：{id} 与 {serial} 必须同时有或同时没有 —— 这份 catalog 被手工改坏了"
-text_en = "The catalog's release identity is incomplete: {id} and {serial} must both be present or both absent — this catalog was edited by hand"
-text_zh_tw = "目錄的發布身份不完整：{id} 與 {serial} 必須同時有或同時沒有 —— 這份 catalog 被手工改壞了"
-text_ja = "catalog の公開識別が不完全：{id} と {serial} は両方あるか両方ないか — この catalog は手作業で壊されています"
-params = ["id", "serial"]
+text = "目录的发布身份不完整：{id} 与 {tag} 必须同时有或同时没有 —— 这份 catalog 被手工改坏了"
+text_en = "The catalog's release identity is incomplete: {id} and {tag} must both be present or both absent — this catalog was edited by hand"
+text_zh_tw = "目錄的發布身份不完整：{id} 與 {tag} 必須同時有或同時沒有 —— 這份 catalog 被手工改壞了"
+text_ja = "catalog の公開識別が不完全：{id} と {tag} は両方あるか両方ないか — この catalog は手作業で壊されています"
+params = ["id", "tag"]
 note = "Catalog::parse 的成对校验；不猜一半，也不回填"
 
 ["ui.runtime.delivery.382"]
@@ -5343,7 +5343,7 @@ text_en = "Cannot read the publish ledger"
 text_zh_tw = "發布帳本讀不出來"
 text_ja = "公開台帳を読み取れません"
 params = []
-note = "presets/delivery/publish-serial.json 读盘失败（发布序号是发布线身份的一半，不能当没有）"
+note = "presets/delivery/publish-tag.json 读盘失败；Tag 账本是正式身份，不能当没有（旧 publish-serial.json 已退役）"
 
 ["ui.workbench.book.501"]
 code = "E_PUBLISH_BOOK_002"
@@ -5352,7 +5352,7 @@ text_en = "The publish ledger cannot be parsed — it was edited by hand"
 text_zh_tw = "發布帳本解析不了 —— 它被手工改壞了"
 text_ja = "公開台帳を解析できません — 手作業で壊されています"
 params = []
-note = "坏 JSON；不许静默当 0（当 0 的后果是下一次发布复用已经发出去过的号）"
+note = "坏 JSON；不许静默当空（当空的后果是下一次发布复用已经发出去过的 Tag）"
 
 ["ui.workbench.book.502"]
 code = "E_PUBLISH_BOOK_003"
@@ -5365,10 +5365,10 @@ note = "与 source / catalog / manifest 同一条：加字段不升号、改语�
 
 ["ui.workbench.book.503"]
 code = "E_PUBLISH_BOOK_004"
-text = "发布账本没有发布线身份 —— 它说不清这些序号属于哪条线"
-text_en = "The publish ledger has no release-line identity — it cannot say which line these serials belong to"
-text_zh_tw = "發布帳本沒有發布線身份 —— 它說不清這些序號屬於哪條線"
-text_ja = "公開台帳に公開ラインの識別がありません — これらの番号がどのラインのものか判定できません"
+text = "发布账本没有发布线身份 —— 它说不清这些 Tag 属于哪条线"
+text_en = "The publish ledger has no release-line identity — it cannot say which line these tags belong to"
+text_zh_tw = "發布帳本沒有發布線身份 —— 它說不清這些 Tag 屬於哪條線"
+text_ja = "公開台帳に公開ラインの識別がありません — これらのタグがどのラインのものか判定できません"
 params = []
 note = "catalogId 为空；不许回填成官方线"
 

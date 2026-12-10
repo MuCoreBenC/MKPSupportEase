@@ -133,8 +133,8 @@ export default function GenHistoryModal({ onClose }: Props) {
                 <div className={h.meta}>
                   {/* 生成**不分配号**：这一格是当时沿用的那一号（老回执没有 ⇒ 照实写未记录） */}
                   <span>
-                    {r.publishSerial
-                      ? `Tag 沿用 ${r.publishSerial}`
+                    {r.publishTag
+                      ? `Tag 沿用 ${r.publishTag}`
                       : 'Tag 未记录'}
                   </span>
                   交付 <b>写 {r.delivery.written}</b> / 未变 {r.delivery.unchanged}

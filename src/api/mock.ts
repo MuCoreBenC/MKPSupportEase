@@ -1026,9 +1026,9 @@ const MOCK_FACTS: BasedOnFacts = {
   cloudSha256: null,
   /* 发布线 / 序号：演示数据里也没有真目录身份 —— 照样留空（老目录那种"说不清"） */
   sourceCatalog: null,
-  sourceSerial: null,
+  sourceTag: null,
   cloudCatalog: null,
-  cloudSerial: null,
+  cloudTag: null,
   unverifiedReason: null,
 }
 
@@ -1046,9 +1046,9 @@ const MOCK_DOWNLOAD_FACTS: BasedOnFacts = {
   cloudSource: 'github#MuCoreBenC/MKPSupportEase@main',
   cloudPublishedAt: '2026-10-15T05:46:00Z',
   sourceCatalog: 'support-ease',
-  sourceSerial: 1,
+  sourceTag: 1,
   cloudCatalog: 'support-ease',
-  cloudSerial: 1,
+  cloudTag: 1,
 }
 
 const mockLocal: LocalPresetFile[] = [

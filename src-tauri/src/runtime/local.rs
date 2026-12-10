@@ -134,7 +134,7 @@ pub struct LocalFile {
 /// | 问题 | 用什么回答 | 在哪 |
 /// |---|---|---|
 /// | ① 是不是同一条发布线 | `catalogId` | 来源记录 `catalog` vs 目录 `catalogId` |
-/// | ② 发布有没有往前走 | `publishSerial`（单调） | 来源记录 `serial` vs 目录 `publishSerial` |
+/// | ② 发布有没有往前走 | 正式 Tag（单调） | 来源记录 Tag vs 目录 Tag |
 /// | ③ 这一份内容一不一样 | 文件 SHA-256 | 来源记录 `sha256` vs 目录 `files[].sha256` |
 ///
 /// 于是 `publishedAt` 与 `release_time` 退回**只做展示**，不再决定更新方向。
@@ -242,14 +242,10 @@ pub struct VerdictFacts {
     pub cloud_sha256: Option<String>,
     /// 来源认定自己属于哪条发布线。没有记录 ⇒ `None`
     pub source_catalog: Option<String>,
-    /// 来源认定自己基于那一条线的第几号。没有记录 ⇒ `None`
-    pub source_serial: Option<u64>,
-    /// 来源记录的资产版本（如 `0.19.1.8`）—— 界面显示用它，不再显示序号
+    /// 来源记录的资产版本（如 `0.19.1.8`）—— 界面显示用它
     pub source_release_version: Option<String>,
     /// 当前目录的发布线（`catalog.catalogId`）。老目录 / 随包旧版 ⇒ `None`
     pub cloud_catalog: Option<String>,
-    /// 当前目录是那一条线的第几号（`catalog.publishSerial`）
-    pub cloud_serial: Option<u64>,
     /// `Unverified` 时**为什么**说不清（跨 IPC 的稳定词，界面翻成人话）。
     /// 其余档位一律 `None`。
     pub unverified_reason: Option<&'static str>,
@@ -383,10 +379,8 @@ fn judge_against(
         cloud_published_at: judge.catalog.published_at.clone(),
         cloud_sha256: None,
         source_catalog: version.and_then(|v| v.catalog.clone()),
-        source_serial: None,
         source_release_version: version.and_then(|v| v.release_version.clone()),
         cloud_catalog: judge.catalog.catalog_id.clone(),
-        cloud_serial: None,
         unverified_reason: None,
     };
     /*
@@ -578,7 +572,7 @@ fn judge_against(
 ///
 /// 曾经 `cloud_direction` 拿它比对来源记录的 `# release_time` 与目录的 `publishedAt`
 /// —— 那是两个不同性质的数（配方写作日期 vs 发布时刻），比出来的"云端永远更新"
-/// 正是这次要根治的误报。现在"谁新"由 `publishSerial` 回答（见 [`based_on`]），
+/// 正是这次要根治的误报。现在"谁新"由 正式 Tag 回答（见 [`based_on`]），
 /// 时间只做展示。
 ///
 /// 留着它是因为界面仍要按时间排序 / 显示，而把时间字符串直接丢给前端会让排序也失真。
@@ -1653,7 +1647,7 @@ fn origin_kind_of(raw: Option<&str>) -> Option<OriginKind> {
     })
 }
 
-/// **一份目录自报的发布身份**（`catalogId` + `publishSerial` + 发布时刻），
+/// **一份目录自报的发布身份**（`catalogId` + 正式 Tag + 发布时刻），
 /// 下载时抄进来源记录。
 ///
 /// 单独一个结构是为了让"目录有没有身份"这件事在类型上就看得见：老目录 / 随包旧版
@@ -1661,7 +1655,6 @@ fn origin_kind_of(raw: Option<&str>) -> Option<OriginKind> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CatalogLine {
     pub catalog_id: String,
-    pub serial: Option<u64>,
     /// 这一代目录的**发布时刻**（来源版本时间的唯一合法来源之一：下载那一刻定格）。
     pub published_at: Option<String>,
     /// 这一份产物**写出来**的时刻（目录按文件名下发，不是发布时刻）。
@@ -1673,7 +1666,6 @@ impl CatalogLine {
     pub fn of(catalog: &Catalog) -> Option<Self> {
         Some(Self {
             catalog_id: catalog.catalog_id.clone()?,
-            serial: None,
             published_at: catalog.published_at.clone(),
             generated_at: None,
         })
@@ -2640,7 +2632,10 @@ mod tests {
             origin_path: None,
             cloud_file: Some("A1-standard.toml".to_owned()),
             catalog_id: Some("support-ease".to_owned()),
-            serial: Some(42),
+            release_tag: Some("preset-v0.0.1.42".to_owned()),
+            release_version: Some("0.0.1.42".to_owned()),
+            source_channel: None,
+            content_digest: None,
             revision: Some("rev-42".to_owned()),
             published_at: Some("2026-10-27T07:25:50Z".to_owned()),
             source_sha256: Some(source_record::sha256_hex("云端第一版")),
@@ -2799,7 +2794,10 @@ mod tests {
             origin_path: None,
             cloud_file: None,
             catalog_id: None,
-            serial: None,
+            release_tag: None,
+            release_version: None,
+            source_channel: None,
+            content_digest: None,
             revision: None,
             published_at: None,
             source_sha256: None,

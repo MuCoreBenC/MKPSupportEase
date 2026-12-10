@@ -37,7 +37,7 @@
  *
  * | 判据 | 红了说明 |
  * |---|---|
- * | R1 交付目录变了，账本没变 | 这批产物**不是发布产生的** —— 正式发布一定会写 `publish-serial.json` |
+ * | R1 交付目录变了，账本没变 | 这批产物**不是发布产生的** —— 正式发布一定会写 `publish-tag.json` |
  * | R2 内核产物变了，源没变 | 产物无源 —— 几乎必然是测试时重生成留下的 |
  * | R3 本该被忽略的路径进来了 | `dist/`、沙箱、临时脚本…… 有人 `-f` 强加了 |
  *
@@ -59,7 +59,7 @@ import { execFileSync } from 'node:child_process'
 /* ---------- 路径分类（唯一一批定义，改这里就够） ---------- */
 
 const DELIVERY = 'presets/delivery'
-const LEDGER = `${DELIVERY}/publish-serial.json`
+const LEDGER = `${DELIVERY}/publish-tag.json`
 const KERNEL_ARTIFACTS = ['crates/preset/assets/presets/', 'src-tauri/src/runtime/catalog.generated.json']
 
 /** 本该被 `.gitignore` 挡住、绝不能出现在提交里的路径 */
@@ -168,7 +168,7 @@ if (delivery.length > 0 && ledger.length === 0) {
     files: delivery,
     why:
       '`presets/delivery/` 的规则是「只由发布命令动它」（`.gitignore` 里写着，但一直没人执行）。\n' +
-      '    正式发布一定会写 `presets/delivery/publish-serial.json`；它没变，说明这些字节\n' +
+      '    正式发布一定会写 `presets/delivery/publish-tag.json`；它没变，说明这些字节\n' +
       '    是「生成」或测试留下的，而不是「发布」出来的。',
     fix:
       '两条路，选一条：\n' +

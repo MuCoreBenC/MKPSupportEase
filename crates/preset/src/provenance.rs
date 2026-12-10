@@ -387,7 +387,7 @@ offset_z = 4
             at: Some("2026-10-31T00:00:00Z".to_owned()),
             sha256: Some("a".repeat(64)),
             catalog: Some("support-ease".to_owned()),
-            serial: Some(5),
+            release_tag: Some("preset-v0.0.1.5".to_owned()),
             revision: Some("f09e".to_owned()),
             ..SourceRef::default()
         }
@@ -410,15 +410,15 @@ offset_z = 4
             SourceRef {
                 at: Some("2026-11-02T00:00:00Z".to_owned()),
                 sha256: Some("b".repeat(64)),
-                serial: Some(6),
+                release_tag: Some("preset-v0.0.1.6".to_owned()),
                 ..origin()
             },
         );
         // 第一条履历的三行原样还在（值不改）
         assert!(second.contains("at = \"2026-10-31T00:00:00Z\""));
         assert!(second.contains("sha256 = \""));
-        assert!(second.contains("serial = 5"));
-        assert!(second.contains("serial = 6"));
+        assert!(second.contains("release_tag = \"preset-v0.0.1.5\""));
+        assert!(second.contains("release_tag = \"preset-v0.0.1.6\""));
         assert_eq!(
             second.matches("[[mkp_source.history]]").count(),
             2,

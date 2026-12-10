@@ -782,7 +782,7 @@ pub async fn fetch_cloud_preset(
                     ))
                 })?;
             /* 统一下载闸：索引就绪即严格模式，只放行解析器选出的兼容版本 */
-            let _release = gate_catalog_file(&catalog, file)?;
+            let release = gate_catalog_file(&catalog, file)?;
             /*
              * ★ 显式下载 = **真实联网取当前云端版**（2026-10-29 作者口径）。
              *
@@ -792,7 +792,7 @@ pub async fn fetch_cloud_preset(
              */
             deliver_cloud_bytes(&root, file)?;
             /*
-             * 这一代目录自报的发布身份（`catalogId` + `publishSerial`）。老目录没有 ⇒
+             * 这一代目录自报的发布身份（`catalogId` + 正式 Tag）。老目录没有 ⇒
              * `None` ⇒ 来源记录不写那两行 ⇒ 判定走 `Unverified`。**不猜**成官方线。
              */
             let mut line = runtime::local::CatalogLine::of(&catalog);
@@ -810,7 +810,9 @@ pub async fn fetch_cloud_preset(
             let identity = runtime::source::current_identity(&root)?;
             let stamp = runtime::source_ledger::CatalogStamp {
                 catalog_id: catalog.catalog_id.as_deref(),
-                serial: None,
+                release_tag: release.as_ref().map(|r| r.tag.as_str()),
+                release_version: release.as_ref().map(|r| r.version.as_str()),
+                source_channel: catalog.source_channel.as_deref(),
                 revision: &catalog.revision,
                 published_at: catalog.published_at.as_deref(),
             };
@@ -826,7 +828,6 @@ pub async fn fetch_cloud_preset(
                     .as_ref()
                     .map(|id| runtime::download::ReleaseIdentity {
                         catalog_id: id.clone(),
-                        serial: None,
                         published_at: catalog.published_at.clone(),
                     }),
                 catalog_revision: catalog.revision.clone(),

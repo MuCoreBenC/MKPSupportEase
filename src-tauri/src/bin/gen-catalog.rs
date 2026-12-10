@@ -90,7 +90,7 @@ fn write_delivery_catalog(repo: &Path) -> Result<(), Box<dyn std::error::Error>>
      * |---|---|
      * | `publishedAt` | 发布事件的戳，不是生成 / 重建的 —— 一次 gen-catalog 不许把"发布时间"顶成"构建时刻" |
      * | `catalogId` | 发布线身份，只有发布账本持有；生成乱写就把线认错了 |
-     * | `publishSerial` | **序号只由正式发布事务 +1**；生成重算目录不是发布事件 |
+     * | 正式 Tag | **Tag 只由正式发布事务创建**；生成重算目录不是发布事件 |
      *
      * 与工作台生成**同一口径**（`delivery::PublishIdentity::inherit_from` +
      * `published_at_of`），否则同一批输入两边写出的 catalog 会差一代。

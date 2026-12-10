@@ -472,14 +472,13 @@ export interface PresetFeed {
   /** 目录指纹（两端共用契约的 revision；旧世界的"包版本"没有对应物，指纹更诚实） */
   version: string | null
   /**
-   * **发布线身份**（目录的 `catalogId`）+ **这条线的第几号**（`publishSerial`）。
+   * **发布线身份**（目录的 `catalogId`）+ **这条线的第几号**（`publishTag`）。
    *
    * 两格**同生同死**（后端 `Catalog::parse` 拒收只有一格的目录），这里也按一组传：
    * 要么都有、要么都 `null`（= 老目录 / 随包旧版，判不出"第几号"）。
    * 详情面板「发布线」那一行读它；判定（要不要更新）不读它 —— 那在 Rust 侧。
    */
   catalogLine: string | null
-  catalogSerial: number | null
   /**
    * **发布时刻**（catalog 的 `publishedAt`，RFC3339 / UTC）—— 云端表「时间」列的来源，
    * 显示时由前端转本机时区。`null` = 这份目录没带（随包 bootstrap 目录、或旧版发布的
@@ -526,7 +525,6 @@ const EMPTY_PRESET_FEED: PresetFeed = {
   generatedAtByFile: {},
   /* 还没读到目录 ⇒ 发布身份也不知道（不是"没有身份"，是"还没问"） */
   catalogLine: null,
-  catalogSerial: null,
   presets: [],
   localPresets: [],
   stale: [],
@@ -568,7 +566,7 @@ export type CatalogRefreshResult = 'same' | 'synced' | 'unreadable'
  *
  * 判据（作者 2026-10-02，2026-10-04 补）：
  *
- *   - **只检查目录这一代**（`checkRemoteUpdate`：`revision` 内容指纹 + `publishSerial`
+ *   - **只检查目录这一代**（`checkRemoteUpdate`：`revision` 内容指纹 + `publishTag`
  *     发布身份，任一前进 = 有新目录），不碰任何预设文件；
  *   - 有变化才 `applyRemoteUpdate` —— 换的是**本地那一份 catalog**（旧目录自动归档），
  *     **绝不自动下载预设文件**（用户点了"下载"才下）；
@@ -835,7 +833,6 @@ export function usePresetData(importRevision = 0): PresetData {
        * 只有一格就当没有（那种目录本来就过不了解析）。
        */
       catalogLine: catalog.catalogId ?? null,
-      catalogSerial: catalog.publishSerial ?? null,
       presets: listed,
       localPresets: localList,
       stale: staleList,
@@ -2051,7 +2048,6 @@ export function usePresetPage(data: PresetData): PresetPage {
       releaseAt: data.delivery.publishedAt,
       /* 发布身份两格一组：详情里「发布线 · 第几号」那一行用（老目录两格都 null） */
       catalogLine: data.delivery.catalogLine,
-      catalogSerial: data.delivery.catalogSerial,
       sourceIdentity: data.sourceIdentity,
       remarks: data.remarks,
       sourceFilter,

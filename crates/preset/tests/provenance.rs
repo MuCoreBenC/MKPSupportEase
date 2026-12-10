@@ -186,7 +186,7 @@ fn ko3_history_only_grows_when_a_cloud_version_is_merged_in() {
         at: Some("2026-10-31T00:00:00Z".to_owned()),
         sha256: Some("b".repeat(64)),
         catalog: Some("support-ease".to_owned()),
-        serial: Some(2),
+        release_tag: Some("preset-v0.0.1.2".to_owned()),
         revision: Some("rev-2".to_owned()),
         ..SourceRef::default()
     };
@@ -204,7 +204,7 @@ fn ko3_history_only_grows_when_a_cloud_version_is_merged_in() {
     let v3 = SourceRef {
         at: Some("2026-11-02T00:00:00Z".to_owned()),
         sha256: Some("c".repeat(64)),
-        serial: Some(3),
+        release_tag: Some("preset-v0.0.1.3".to_owned()),
         revision: Some("rev-3".to_owned()),
         ..v2.clone()
     };
@@ -216,5 +216,5 @@ fn ko3_history_only_grows_when_a_cloud_version_is_merged_in() {
         Some("b".repeat(64).as_str()),
         "K-O3 红：合并 V3 把 V2 那条改掉了 —— 履历只追加，旧条目一个字不改"
     );
-    assert_eq!(prov.history[1].serial, Some(3));
+    assert_eq!(prov.history[1].release_tag.as_deref(), Some("preset-v0.0.1.3"));
 }

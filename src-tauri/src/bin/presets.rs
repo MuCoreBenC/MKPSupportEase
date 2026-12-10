@@ -13,7 +13,7 @@
 //!
 //! 改几个参数不该先开工作台跑一遍完整发布。所以把三件事分开：
 //!
-//! | 动作 | 谁做 | 推进 `publishSerial` 吗 |
+//! | 动作 | 谁做 | 推进 正式 Tag 吗 |
 //! |---|---|---|
 //! | 改源 TOML（人 / AI 直接改、CLI 不需要参与） | 编辑器 | 否 |
 //! | 生成目录（`presets generate`） | 本 CLI | **否** |
@@ -359,7 +359,7 @@ fn cmd_verify() -> Result<i32, AppError> {
             "ok": problems.is_empty(),
             "changed": false,
             "filesChecked": report.files_checked,
-            "publishTag": report.serial,
+            "publishTag": report.tag,
             "catalogId": report.catalog_id,
             "problems": problems,
             "summary": if report.problems.is_empty() {
@@ -621,7 +621,7 @@ fn cmd_publish(dry_run: bool, republish: bool, confirmed: bool) -> Result<i32, A
                         | app_pkg::PublishStage::StatusRead
                 ),
             "stage": report.stage,
-            "publishTag": report.publish_serial,
+            "publishTag": report.publish_tag,
             "catalogId": report.catalog_id,
             "revision": report.revision,
             "commit": report.commit,

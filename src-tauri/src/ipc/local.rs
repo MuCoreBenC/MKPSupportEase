@@ -59,13 +59,11 @@ pub struct LocalBasedOnFactsDto {
     /// 来源记录里那条发布线。没有记录 ⇒ `null`
     pub source_catalog: Option<String>,
     /// 来源记录里那条线的第几号。没有记录 ⇒ `null`
-    pub source_serial: Option<u64>,
     /// 来源记录的资产版本（如 `0.19.1.8`）—— 界面显示用它，不显示序号
     pub source_release_version: Option<String>,
     /// 当前目录的发布线（`catalog.catalogId`）。老目录 / 随包旧版 ⇒ `null`
     pub cloud_catalog: Option<String>,
-    /// 当前目录是那条线的第几号（`catalog.publishSerial`）
-    pub cloud_serial: Option<u64>,
+    /// 当前目录是那条线的第几号（`catalog.正式 Tag`）
     /// `unverified` 时为什么说不清：`no_source` / `no_release_line` /
     /// `catalog_without_identity` / `not_in_catalog` / `no_sha` / `no_source_identity`。
     /// 其余档位是 `null`
@@ -217,10 +215,8 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
                         cloud_published_at: verdict.facts.cloud_published_at,
                         cloud_sha256: verdict.facts.cloud_sha256,
                         source_catalog: verdict.facts.source_catalog,
-                        source_serial: verdict.facts.source_serial,
                         source_release_version: verdict.facts.source_release_version,
                         cloud_catalog: verdict.facts.cloud_catalog,
-                        cloud_serial: verdict.facts.cloud_serial,
                         unverified_reason: verdict.facts.unverified_reason.map(str::to_owned),
                     },
                     based_on_label: f
@@ -952,7 +948,7 @@ pub struct BaselineSnapshotDto {
     /// 这一版的发布时刻（目录 `publishedAt`）—— 来自文件尾部来源记录
     pub at: Option<String>,
     pub catalog_id: Option<String>,
-    pub serial: Option<String>,
+    pub release_tag: Option<String>,
     pub origin: String,
 }
 
@@ -1017,7 +1013,7 @@ fn baseline_snapshot_at(
         values,
         at: line.as_ref().and_then(|v| v.at.clone()),
         catalog_id: line.as_ref().and_then(|v| v.catalog.clone()),
-        serial: line.as_ref().and_then(|v| v.release_tag.clone()),
+        release_tag: line.as_ref().and_then(|v| v.release_tag.clone()),
         origin: origin.to_owned(),
     }))
 }
@@ -1325,7 +1321,9 @@ pub async fn commit_preset_draft(app: AppHandle) -> Result<CommittedDraftDto, Ap
                  */
                 if let Ok(catalog) = runtime::load_released_catalog(&root) {
                     let stamp = crate::runtime::source_ledger::CatalogStamp {
-            serial: None,
+                        release_tag: catalog.asset_releases.first().map(|r| r.tag.as_str()),
+                        release_version: catalog.asset_releases.first().map(|r| r.version.as_str()),
+                        source_channel: catalog.source_channel.as_deref(),
                         catalog_id: catalog.catalog_id.as_deref(),
                         revision: &catalog.revision,
                         published_at: catalog.published_at.as_deref(),

@@ -125,9 +125,18 @@ pub struct LocalProvenance {
     /// 下载那一刻目录的 `catalogId`
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub catalog_id: Option<String>,
-    /// 下载那一刻目录的 `publishSerial`
+    /// 这一份的正式 Tag（`preset-v*` / `slicer-v*`）—— 新身份体系的来源真值
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub serial: Option<u64>,
+    pub release_tag: Option<String>,
+    /// 这一份的资产版本（`0.19.1.8` / 切片器序号）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_version: Option<String>,
+    /// 数据源通道（`official` / `development`）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_channel: Option<String>,
+    /// 这一份的内容摘要
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_digest: Option<String>,
     /// 下载那一刻目录的 `revision`
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revision: Option<String>,
@@ -145,7 +154,9 @@ pub struct LocalProvenance {
 #[derive(Debug, Clone, Copy)]
 pub struct CatalogStamp<'a> {
     pub catalog_id: Option<&'a str>,
-    pub serial: Option<u64>,
+    pub release_tag: Option<&'a str>,
+    pub release_version: Option<&'a str>,
+    pub source_channel: Option<&'a str>,
     pub revision: &'a str,
     pub published_at: Option<&'a str>,
 }
@@ -286,10 +297,13 @@ pub fn record_download(
         origin_path: None,
         cloud_file: Some(cloud_file.to_owned()),
         catalog_id: stamp.catalog_id.map(str::to_owned),
-        serial: stamp.serial,
+        release_tag: stamp.release_tag.map(str::to_owned),
+        release_version: stamp.release_version.map(str::to_owned),
+        source_channel: stamp.source_channel.map(str::to_owned),
         revision: Some(stamp.revision.to_owned()),
         published_at: stamp.published_at.map(str::to_owned),
         source_sha256: source_sha256.map(str::to_owned),
+        content_digest: source_sha256.map(str::to_owned),
         at: now_secs(),
     });
     save(&copies_path(root), &ledger)
@@ -326,10 +340,13 @@ pub fn record_baseline(
             .and_then(|e| e.cloud_file.clone())
             .or_else(|| Some(cloud_file.to_owned())),
         catalog_id: stamp.catalog_id.map(str::to_owned),
-        serial: stamp.serial,
+        release_tag: stamp.release_tag.map(str::to_owned),
+        release_version: stamp.release_version.map(str::to_owned),
+        source_channel: stamp.source_channel.map(str::to_owned),
         revision: Some(stamp.revision.to_owned()),
         published_at: stamp.published_at.map(str::to_owned),
         source_sha256: source_sha256.map(str::to_owned),
+        content_digest: source_sha256.map(str::to_owned),
         /* 更新不是"重新落盘"：这份文件当初落地的那一刻不跟着变 */
         at: previous.as_ref().map_or_else(now_secs, |e| e.at),
     });
@@ -357,7 +374,10 @@ pub fn record_copy(
         origin_path: Some(mother_path.to_owned()),
         cloud_file: mother.and_then(|e| e.cloud_file.clone()),
         catalog_id: mother.and_then(|e| e.catalog_id.clone()),
-        serial: mother.and_then(|e| e.serial),
+        release_tag: mother.and_then(|e| e.release_tag.clone()),
+        release_version: mother.and_then(|e| e.release_version.clone()),
+        source_channel: mother.and_then(|e| e.source_channel.clone()),
+        content_digest: mother.and_then(|e| e.content_digest.clone()),
         revision: mother.and_then(|e| e.revision.clone()),
         published_at: mother.and_then(|e| e.published_at.clone()),
         source_sha256: mother.and_then(|e| e.source_sha256.clone()),
@@ -380,7 +400,10 @@ pub fn record_import(root: &Path, path: &str) -> Result<(), AppError> {
         origin_path: None,
         cloud_file: None,
         catalog_id: None,
-        serial: None,
+        release_tag: None,
+        release_version: None,
+        source_channel: None,
+        content_digest: None,
         revision: None,
         published_at: None,
         source_sha256: None,
@@ -496,7 +519,9 @@ mod tests {
     fn stamp() -> CatalogStamp<'static> {
         CatalogStamp {
             catalog_id: Some("support-ease"),
-            serial: Some(7),
+            release_tag: Some("preset-v0.0.1.7"),
+            release_version: Some("0.0.1.7"),
+            source_channel: None,
             revision: "rev-7",
             published_at: Some("2026-10-27T07:25:50Z"),
         }
@@ -534,7 +559,7 @@ mod tests {
         assert_eq!(e.kind, OriginKind::Download);
         assert_eq!(e.identity, Some(gh()));
         assert_eq!(e.published_at.as_deref(), Some("2026-10-27T07:25:50Z"));
-        assert_eq!(e.serial, Some(7));
+        assert_eq!(e.release_tag.as_deref(), Some("preset-v0.0.1.7"));
 
         repath(root.path(), path, "presets-local/B1.toml").unwrap();
         assert!(provenance_of(root.path(), path).is_none(), "旧名字不再有人");
@@ -603,7 +628,9 @@ mod tests {
         record_copy(root.path(), path, "presets-local/mother.toml", None).unwrap();
         let next = CatalogStamp {
             catalog_id: Some("support-ease"),
-            serial: Some(8),
+            release_tag: Some("preset-v0.0.1.8"),
+            release_version: Some("0.0.1.8"),
+            source_channel: None,
             revision: "rev-8",
             published_at: Some("2026-10-29T04:54:13Z"),
         };
@@ -611,7 +638,7 @@ mod tests {
         let e = provenance_of(root.path(), path).unwrap();
         assert_eq!(e.kind, OriginKind::Copy, "更新不改来路");
         assert_eq!(e.origin_path.as_deref(), Some("presets-local/mother.toml"));
-        assert_eq!(e.serial, Some(8));
+        assert_eq!(e.release_tag.as_deref(), Some("preset-v0.0.1.8"));
         assert_eq!(e.published_at.as_deref(), Some("2026-10-29T04:54:13Z"));
     }
 

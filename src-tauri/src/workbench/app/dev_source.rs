@@ -73,7 +73,7 @@ const DELIVERY_SUBDIR: &str = "delivery";
 /// argv 路径。`server.mjs` 那边 `--root` 参数**仍然优先**，这个变量只是它的第二档。
 const ROOT_ENV: &str = "PRESET_TEST_ROOT";
 
-/// 让 `server.mjs` **把发布序号往前拨一格**（`catalog.json` 里 `publishSerial + 1`、
+/// 让 `server.mjs` **把发布序号往前拨一格**（`catalog.json` 里 `正式 Tag + 1`、
 /// `publishedAt` 换成此刻）。
 ///
 /// 序号要拨一格：不拨的话，测试源那份目录和客户端手上那份**同号**，而内容又不同 ⇒ 逐文件判据给
@@ -81,7 +81,7 @@ const ROOT_ENV: &str = "PRESET_TEST_ROOT";
 /// "云端发了下一版"，`Outdated` 才对得上真实使用。
 ///
 /// **只改端出去的那一份响应，盘上一个字节都不动**，也不是给判据开口子：
-/// 判据照旧比 `publishSerial`，只是这份模拟源自称"刚发过一版"。
+/// 判据照旧比 正式 Tag，只是这份模拟源自称"刚发过一版"。
 const BUMP_ENV: &str = "PRESET_TEST_BUMP_SERIAL";
 
 /// 让 `server.mjs` 把 `/delivery/release-preview.json`（与 `release.json`）换成

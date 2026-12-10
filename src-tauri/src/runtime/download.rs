@@ -11,7 +11,7 @@
 //!
 //! ```text
 //! 数据源身份  SourceIdentity    platform / repo / ref        ← source::current_identity
-//! 发布身份    ReleaseIdentity   catalogId / publishSerial    ← 目录自报（没有就是没有）
+//! 发布身份    ReleaseIdentity   catalogId / 正式 Tag    ← 目录自报（没有就是没有）
 //! 文件身份    path + sha256                                   ← 本次提交的字节
 //! ```
 //!
@@ -54,7 +54,6 @@ pub struct DownloadContext {
 #[serde(rename_all = "camelCase")]
 pub struct ReleaseIdentity {
     pub catalog_id: String,
-    pub serial: Option<u64>,
     pub published_at: Option<String>,
 }
 
@@ -97,7 +96,6 @@ pub fn context_of(root: &Path, catalog: &Catalog) -> Result<DownloadContext, App
         source: super::source::current_identity(root)?,
         release: CatalogLine::of(catalog).map(|line| ReleaseIdentity {
             catalog_id: line.catalog_id,
-            serial: line.serial,
             published_at: line.published_at,
         }),
         catalog_revision: catalog.revision.clone(),
@@ -191,7 +189,6 @@ mod tests {
         .expect("最小目录");
         let line = CatalogLine::of(&catalog).expect("有身份");
         assert_eq!(line.catalog_id, "support-ease");
-        assert_eq!(line.serial, None, "序号已移除，不因为老目录写了就认");
         assert_eq!(line.published_at.as_deref(), Some("2026-11-19T00:00:00Z"));
     }
 }

@@ -157,7 +157,7 @@ pub struct PublishTxReport {
     pub changed_files: Vec<FileChange>,
     /// **这一代的正式 Tag**。审计没过 / 预演时可能还没确定 —— 如实省掉，不编。
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub publish_serial: Option<String>,
+    pub publish_tag: Option<String>,
     /// 这条发布线是谁（`catalogId`）。同上，没分配就省掉
     #[serde(skip_serializing_if = "Option::is_none")]
     pub catalog_id: Option<String>,
@@ -370,7 +370,7 @@ fn plan_only(
                         revision: None,
                         changes: None,
                         changed_files: Vec::new(),
-                        publish_serial: Some(tag),
+                        publish_tag: Some(tag),
                         catalog_id: Some(b.catalog_id.clone()),
                     });
                 }
@@ -420,7 +420,7 @@ fn plan_only(
         revision: Some(plan.revision.clone()),
         changes: Some(changes),
         changed_files,
-        publish_serial: Some(next_tag),
+        publish_tag: Some(next_tag),
         catalog_id: Some(line),
     })
 }
@@ -644,7 +644,7 @@ fn run_inner(
             revision: None,
             changes: None,
             changed_files: Vec::new(),
-            publish_serial: None,
+            publish_tag: None,
             catalog_id: None,
         });
     }
@@ -739,7 +739,7 @@ fn run_inner(
                     revision: None,
                     changes: None,
                     changed_files: Vec::new(),
-                    publish_serial: Some(tag),
+                    publish_tag: Some(tag),
                     catalog_id: Some(b.catalog_id.clone()),
                 });
             }
@@ -872,7 +872,7 @@ fn run_inner(
         changes: Some(changes),
         changed_files,
         // 这一代的正式 Tag —— 客户端身份唯一依据
-        publish_serial: identity.tag.clone(),
+        publish_tag: identity.tag.clone(),
         catalog_id: identity.catalog_id.clone(),
     };
 
@@ -900,7 +900,7 @@ fn run_inner(
      * ★ **"上一笔 commit 还没推出去"的幂等恢复**（2026-10-28）。
      *
      * 场景：上次 commit 成功、push 失败（断网 / token 过期 / 远端拒绝）。这时本地 HEAD
-     * 已经带着 `publishSerial = N` 的目录与账本，只是远端还停在 N-1。
+     * 已经带着正式 Tag 的目录与账本，只是远端主分支还停在上一代 Tag。
      *
      * 若照常往下走，会出现两件事都很糟：
      * - 内容没变 ⇒ `!has_staged()` ⇒ 回"产物无变化"，**账本却已经是 N** —— 用户以为没发成，

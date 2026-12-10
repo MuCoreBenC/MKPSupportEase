@@ -130,7 +130,7 @@ pub struct Catalog {
     ///
     /// 路径、品牌、机型集合相同**都不证明**是同一条线（作者 2026-10-28）：两个独立目录
     /// 恰好长一样，也会是不同的演化。所以它只能由发布账本（
-    /// `presets/delivery/publish-serial.json`）持有并被抄进这里，不从别处推。
+    /// `presets/delivery/publish-tag.json`）持有并被抄进这里，不从别处推。
     ///
     /// **不进 [`revision_of`]**：与 `published_at` 同一条理由 —— 它不描述目录内容。
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -148,7 +148,7 @@ pub struct Catalog {
     pub development_revision: Option<String>,
     /// 发布索引：各资产的可下载正式版本。客户端只读它来发现可用版本，
     /// 不在运行时枚举 Git Tag。**不进 `revision_of`** —— 它是发布元数据
-    /// （与 `publish_serial` 同类），纳入会让每次重算的指纹对不上。
+    /// （与 正式 Tag 同类），纳入会让每次重算的指纹对不上。
     #[serde(default)]
     pub asset_releases: Vec<AssetRelease>,
     /// 兼容性规则的目录侧副本（从结构规则表派生），随目录下发供客户端判定。
@@ -969,7 +969,7 @@ impl Catalog {
 /// 对 definition + files 的稳定序列化取摘要。`revision` 本身不在输入里，没有自指问题。
 /// definition 在输入里：改字段定义、挪布局、换套餐，检查更新都看得见
 ///
-/// ★ **发布身份（`catalogId` / `publishSerial`）刻意不进这里**（作者 2026-10-28）：
+/// ★ **发布身份（`catalogId` / 正式 Tag）刻意不进这里**（作者 2026-10-28）：
 ///   `revision` 是内容指纹，同内容重发不许变；序号是另一件事（顺序，不是内容）。
 ///   两者混一个数，就又回到"一个字段同时回答三个问题"的老毛病。
 fn revision_of(catalog: &Catalog) -> String {
@@ -992,7 +992,7 @@ fn revision_of(catalog: &Catalog) -> String {
         generated_at_by_file: &'a BTreeMap<String, String>,
         /// 兼容规则是目录内容：规则变了检查更新必须看得见。
         compatibility_rules: &'a [CompatibilityRule],
-        /* 发布索引不进指纹：它是"哪个 Tag 是哪一版"的元数据（与 publish_serial 同类），
+        /* 发布索引不进指纹：它是"哪个 Tag 是哪一版"的元数据（与发布身份同类），
            不是预设内容。纳入会让每次重算因 publishedAt/commitSha 不同而 revision 永远
            对不上，破坏发布幂等。索引变化随整份 catalog 字节下发，客户端照样读得到。 */
     }

@@ -120,7 +120,7 @@ pub struct GenerationReceipt {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub catalog_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub publish_serial: Option<String>,
+    pub publish_tag: Option<String>,
 }
 
 impl GenerationReceipt {
@@ -137,7 +137,7 @@ impl GenerationReceipt {
             files: Vec::new(),
             error: None,
             catalog_id: None,
-            publish_serial: None,
+            publish_tag: None,
         }
     }
 

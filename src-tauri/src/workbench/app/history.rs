@@ -70,7 +70,7 @@ pub struct PublishRecord {
     pub catalog_id: Option<String>,
     /// 那一次写的正式 Tag
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub publish_serial: Option<String>,
+    pub publish_tag: Option<String>,
     /// **合并之后把主线同步到第二个云端源**的结论（2026-10-06 加）。
     ///
     /// `None` = 这一条记下来的时候还没走到合并那一步（或还没做这一步）。
@@ -98,7 +98,7 @@ impl PublishRecord {
             summary: report.summary.clone(),
             /* 号与线一起落库：事后翻历史才能回答"那次发的是几号" */
             catalog_id: report.catalog_id.clone(),
-            publish_serial: report.publish_serial.clone(),
+            publish_tag: report.publish_tag.clone(),
             /* 发布事务本身**不推镜像** —— 那一步发生在 PR/MR **合并之后**
             （`wb_merge_review`），由 `update_review` 把结论补进这一格。 */
             mirror: None,
@@ -298,7 +298,7 @@ mod tests {
             summary: "已生成 0 份、定稿 17 份产物。已提交并推送到 `feat/x`。已建 PR !27。"
                 .to_owned(),
             catalog_id: Some("support-ease".to_owned()),
-            publish_serial: Some("preset-v0.0.1.7".to_owned()),
+            publish_tag: Some("preset-v0.0.1.7".to_owned()),
             mirror: None,
         }
     }
@@ -411,7 +411,7 @@ mod tests {
             revision: Some("ebc8e6d7a74e467c".to_owned()),
             changes: None,
             changed_files: Vec::new(),
-            publish_serial: Some("preset-v0.0.1.7".to_owned()),
+            publish_tag: Some("preset-v0.0.1.7".to_owned()),
             catalog_id: Some("support-ease".to_owned()),
         };
         let r = PublishRecord::from_report(&report, "2026-10-04T14:02:00+08:00".to_owned());

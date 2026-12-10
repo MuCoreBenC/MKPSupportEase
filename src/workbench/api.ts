@@ -1138,35 +1138,35 @@ export interface GenerationReceipt {
   /** 生成时**沿用**的发布线（`null` = 账本读不出来 / 老回执） */
   catalogId?: string | null
   /** 生成时**沿用**的序号 —— 生成不分配号（`null` = 同上） */
-  publishSerial?: string | null
+  publishTag?: string | null
 }
 
-/** `build::PublishSerialView` —— 当前发布序号（只读，不分配） */
-export interface PublishSerialView {
+/** `build::PublishTagView` —— 当前发布序号（只读，不分配） */
+export interface PublishTagView {
   catalogId: string
   /** 已经发出去的号；`null` = 这条线还没发布过 */
   serial: number | null
   /** 下一次发布会拿到的号 */
-  nextSerial: number
+  nextTag: number
   /** 账本与盘上目录是不是同一代 */
   inSync: boolean
 }
 
 /**
- * `serial_strip::SerialStripView` —— 页头那行里不用联网的两格。
+ * `serial_strip::TagStripView` —— 页头那行里不用联网的两格。
  * 目录已无序号：显示的是正式 Tag（如 `preset-v0.19.1.8`），没发过就是 `null`。
  */
-export interface SerialStripView {
+export interface TagStripView {
   /** 盘上最新 Tag；`null` = 还没发布过 */
-  devSerial: string | null
+  devTag: string | null
   /** 本机下载记录里最新 Tag；`null` = 一份带 Tag 来源记录的下载都没有 */
-  localSerial: string | null
+  localTag: string | null
   /** 认出来几份带来源记录的下载 */
   localFiles: number
 }
 
-/** `serial_strip::CloudSerialView` —— 云端一格 */
-export interface CloudSerialView {
+/** `serial_strip::CloudTagView` —— 云端一格 */
+export interface CloudTagView {
   platform: string
   /** `ok` / `unconfigured` / `unreachable` */
   state: 'ok' | 'unconfigured' | 'unreachable'
@@ -1361,13 +1361,13 @@ export interface PublishAudit {
   /** 这一代要写的发布线（`support-ease`）。空串 = 账本读不出来，说不出第几号 */
   catalogId: string
   /** 这一代要写的序号（第几号）。0 = 读不出来 */
-  publishSerial: string | null
+  publishTag: string | null
   /** 发布账本现在存在吗 —— `false` = 首次发布，会新建一本 */
   ledgerExists: boolean
   /** 目录现在的发布线（`null` = 老目录 / 还没发过，这次会从"无"变成"有"） */
   identityNow: string | null
   /** 目录现在的序号 */
-  serialNow: number | null
+  tagNow: number | null
   /**
    * **什么都不用发**：盘上这一代与已发布的那一号完全相同（账本说"同一代"）。
    *
@@ -1480,8 +1480,8 @@ export interface PublishTxReport {
   summary: string
   /** 本次发布时刻（= 写进目录 `publishedAt` 的那一个）。审计没过 = null */
   publishedAt?: string | null
-  /** **这一代是第几号**（`catalog.publishSerial`）。审计没过 / 预演前可能没有 */
-  publishSerial?: string | null
+  /** **这一代是第几号**（`catalog.publishTag`）。审计没过 / 预演前可能没有 */
+  publishTag?: string | null
   /** 这条发布线是谁（`catalogId`） */
   catalogId?: string | null
   /** 本次发布的目录指纹（交付面 catalog 的 `revision`）。没走到生成 = null */
@@ -1542,7 +1542,7 @@ export interface PublishRecord {
    * 翻历史时少了它就答不出"上一版是几号"。老记录没有这两格 ⇒ `null`，不编。
    */
   catalogId?: string | null
-  publishSerial?: string | null
+  publishTag?: string | null
   /**
    * 合并之后「把主线同步到第二个云端源」的结论。
    *
@@ -3217,7 +3217,7 @@ export interface FinalizeIssue {
 
 /**
  * `build::FinalizePreview` —— 交付检查的返回值。**命令本身只读**：
- * 不写盘、不分配序号、不碰账本。`serialNextPublish` 只是算术，不是分配结果。
+ * 不写盘、不分配序号、不碰账本。`tagNextPublish` 只是算术，不是分配结果。
  */
 export interface FinalizePreview {
   state: FinalizeState
@@ -3231,9 +3231,9 @@ export interface FinalizePreview {
   checks: AuditItem[]
   catalogId: string
   /** 盘上这一代目录的号（null = 还没发过） */
-  serialOnDisk: string | null
+  tagOnDisk: string | null
   /** 下一次正式发布会拿到的号（纯算术） */
-  serialNextPublish: string | null
+  tagNextPublish: string | null
   /** 定稿后的 manifest（算不出来 = null，原因在 planError） */
   manifest: FinalizeManifest | null
   planError: string | null
@@ -3809,18 +3809,18 @@ export const wb = {
    * **当前发布序号**（只读）：页头常驻显示，不用点进发布闸。
    * 取账本与 `catalog.json` 的最大值；不写盘、不分配号。
    */
-  publishSerial: () => invoke<PublishSerialView>('wb_publish_serial'),
+  publishTag: () => invoke<PublishTagView>('wb_publish_tag'),
   /**
    * 页头那行序号的**盘上 + 本机**两格（只读盘，不联网）。
    * 本机那格读的是客户端那棵树里 `[mkp_source]` 记的号。
    */
-  serialStrip: () => invoke<SerialStripView>('wb_serial_strip'),
+  serialStrip: () => invoke<TagStripView>('wb_tag_strip'),
   /**
    * 页头那行序号的**云端**一格：现拉远端 `presets/delivery/catalog.json`。
    * 没配 / 拉不到都回 `state`，不抛错 —— 一格读数不该让整页弹框。
    */
-  cloudSerial: (platform: 'github' | 'gitee') =>
-    invoke<CloudSerialView>('wb_cloud_serial', { platform }),
+  cloudTag: (platform: 'github' | 'gitee') =>
+    invoke<CloudTagView>('wb_cloud_tag', { platform }),
   revertPreview: (uid: string) => invoke<RevertPreview>('wb_revert_preview', { uid }),
   /**
    * **发布闸**（第二刀）：十五项逐项结果。
@@ -4087,14 +4087,14 @@ export const wb = {
    * 改成什么、每条问题能不能在这里修。
    *
    * ★ 它**不是**发布阶段：不写 `manifest.json` / `source.json`、不动账本、
-   * 不推进 `publishSerial`、也不要求工作区干净。真正的确立身份只在发布事务里。
+   * 不推进 `publishTag`、也不要求工作区干净。真正的确立身份只在发布事务里。
    */
   finalizePreview: () => invoke<FinalizePreview>('wb_finalize_preview'),
   /**
    * **更新发布凭据**（②，唯一会写盘的那一步）：按盘上真字节重算 SHA / size 并写回
    * `manifest.json`。
    *
-   * ★ 只动这一份：不写 `source.json`、不重算 `catalog.json`、不推进 `publishSerial`、
+   * ★ 只动这一份：不写 `source.json`、不重算 `catalog.json`、不推进 `publishTag`、
    * 不提交 Git。交付集合没收敛 / 目录不是当前代时后端**整笔拒绝**，一个字节都不写。
    */
   updatePublishCredentials: () => invoke<CredentialUpdate>('wb_update_publish_credentials'),

@@ -7,7 +7,7 @@
 //! 索引只回答两件事：
 //!
 //! - 这台机器**手上**是哪一版（`files[path].sha256`）；
-//! - 当前目录是哪一代（`revision / catalogId / publishSerial / publishedAt`）。
+//! - 当前目录是哪一代（`revision / catalogId / 正式 Tag / publishedAt`）。
 //!
 //! 字节本身在 [`super::content`] 里按 SHA 存一份；索引不存内容。
 //!
@@ -57,8 +57,6 @@ pub struct DeliveryIndex {
     pub revision: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub catalog_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub publish_serial: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub published_at: Option<String>,
     /// 这份索引是按**哪个数据源**建立的（[`super::source_identity`] 的 key）。

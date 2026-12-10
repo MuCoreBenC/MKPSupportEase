@@ -1306,7 +1306,7 @@ export interface PresetFileInfo {
  * | 问题 | 谁来答 |
  * |---|---|
  * | 是不是同一条发布线 | `catalogId`（`sourceCatalog` vs `cloudCatalog`） |
- * | 发布有没有往前走 | `publishSerial`（`sourceSerial` vs `cloudSerial`） |
+ * | 发布有没有往前走 | `publishTag`（`sourceTag` vs `cloudTag`） |
  * | 这一份内容一不一样 | 文件 SHA-256 |
  *
  * 判定唯一出口是 Rust 侧 `runtime::local::based_on`，前端不重算。
@@ -1379,13 +1379,13 @@ export interface BasedOnFacts {
    */
   sourceCatalog: string | null
   /** 来源记录里那条线的第几号（内部账本，不显示）。没记录 ⇒ `null` */
-  sourceSerial: number | null
+  sourceTag: number | null
   /** 来源记录的资产版本（如 `0.19.1.8`）—— 界面显示用它 */
   sourceReleaseVersion: string | null
   /** 当前目录的发布线（`catalogId`）。老目录 / 随包旧版 ⇒ `null` */
   cloudCatalog: string | null
-  /** 当前目录是那条线的第几号（`publishSerial`） */
-  cloudSerial: number | null
+  /** 当前目录是那条线的第几号（`publishTag`） */
+  cloudTag: number | null
   /**
    * `unverified` 时为什么说不清：`no_source_record` / `no_release_line` /
    * `catalog_without_identity` / `not_in_catalog` / `no_sha` / `no_source_identity`。
@@ -2281,7 +2281,7 @@ export interface RuntimeCatalog {
    * **发布线身份**（`support-ease`）—— 这条目录属于哪一支产品线，
    * 与厂商官方无关（这套预设是第三方整理分发的）。
    *
-   * **与 `publishSerial` 同生同死**：两个都在 = 这是一次正式发布的目录；
+   * **与 `publishTag` 同生同死**：两个都在 = 这是一次正式发布的目录；
    * 两个都不在 = 老目录 / 随包旧版（判不出"第几号"，界面照实说「未知」）。
    * 只有一个 = 目录被手工改坏了（后端 `Catalog::parse` 会直接拒收）。
    */
@@ -2293,7 +2293,7 @@ export interface RuntimeCatalog {
    * （`revision` 是内容指纹，比不了大小）。与 `publishedAt` 无关 ——
    * 后者只做展示。
    */
-  publishSerial?: string
+  publishTag?: string
   /**
    * **发布时刻**（RFC3339 / UTC）。发布侧落盘时写进目录（与 manifest 的 `updated`
    * 同一个戳），客户端云端表的「时间」列显示它 —— 显示时按本机时区转。

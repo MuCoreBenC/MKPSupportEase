@@ -150,12 +150,12 @@ export default function HistoryModal({ onClose }: Props) {
    * 回执是最新在前 ⇒ 往列表后面找第一条同线的号就是上一代。只用来把
    * 「16 → 17」摆出来，不参与任何判定。
    */
-  const prevSerialOf = (index: number): string | null => {
+  const prevTagOf = (index: number): string | null => {
     const line = records[index]?.catalogId ?? null
     for (let i = index + 1; i < records.length; i++) {
       const r = records[i]
       if ((r.catalogId ?? null) !== line) continue
-      if (r.publishSerial) return r.publishSerial
+      if (r.publishTag) return r.publishTag
     }
     return null
   }
@@ -202,7 +202,7 @@ export default function HistoryModal({ onClose }: Props) {
           {records.map((r, index) => {
             const key = keyOf(r)
             const rev = live[key] ?? r.review
-            const prevSerial = prevSerialOf(index)
+            const prevTag = prevTagOf(index)
             return (
               <div key={key} className={h.row} role="listitem">
                 <div className={h.when}>{whenText(r.at)}</div>
@@ -226,11 +226,11 @@ export default function HistoryModal({ onClose }: Props) {
                   <div className={h.meta}>
                     {/* 那一次发的是第几号（2026-10-29）：老记录没有这两格 ⇒ 照实不显示。
                         「16 → 17」一起摆：只看一个数答不了「这次往前走了没有」 */}
-                    {r.publishSerial && (
+                    {r.publishTag && (
                       <span>
-                        {r.catalogId ?? '未知'} {prevSerial === null
-                          ? r.publishSerial
-                          : `${prevSerial} → ${r.publishSerial}`}
+                        {r.catalogId ?? '未知'} {prevTag === null
+                          ? r.publishTag
+                          : `${prevTag} → ${r.publishTag}`}
                       </span>
                     )}
                     {r.commit !== null && <span className={c.mono}>{r.commit}</span>}

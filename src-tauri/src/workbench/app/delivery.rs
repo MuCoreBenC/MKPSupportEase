@@ -654,7 +654,7 @@ pub fn delivery_expected_set(book: &Book<'_>) -> BTreeSet<String> {
     set.insert(SOURCE_FILE.to_owned());
     set.extend(expected_products(book));
     /*
-     * ★ **发布账本也住交付根**（2026-10-28，`presets/delivery/publish-serial.json`）：
+     * ★ **发布账本也住交付根**（2026-10-28，`presets/delivery/publish-tag.json`）：
      * 序号与发布线身份。不把它算进应有集合，第二次发布就会被自己的残留扫描拦下
      * （"交付目录里有 1 个不在本次交付集合内的残留文件"）—— 而它是**应该在那**的。
      */
@@ -1900,7 +1900,7 @@ pub struct PublishMeta {
     pub stamp: String,
     pub channel: String,
     pub version: String,
-    /// **这一代分到的发布身份**（`catalogId` + `publishSerial`）。
+    /// **这一代分到的发布身份**（`catalogId` + 正式 Tag）。
     ///
     /// `None` = 沿用盘上那一份（"重算目录"这类非发布场景）；正式发布由
     /// `publish_tx` 从账本取了号再填进来。传进来的是**已经分配好的**号，
@@ -1958,7 +1958,7 @@ pub fn publish_into(
 ///   各说一代的来源）。
 #[derive(Debug, Clone)]
 pub struct PublishPlan {
-    /// 这一代的目录（已带 `catalogId` / `publishSerial` / `publishedAt`）。
+    /// 这一代的目录（已带 `catalogId` / 正式 Tag / `publishedAt`）。
     pub catalog: crate::runtime::catalog::Catalog,
     /// 这一代的清单（`manifest.json`）。
     pub manifest: serde_json::Value,
@@ -2132,7 +2132,7 @@ pub fn plan_publish(
     );
 
     /*
-     * ★ **发布身份在这一刻盖章**（2026-10-28）：`catalogId` + `publishSerial` 进了
+     * ★ **发布身份在这一刻盖章**（2026-10-28）：`catalogId` + 正式 Tag 进了
      * `new_catalog` 之后，下面每一条核对、以及最后写出来的 catalog.json 都带着它。
      *
      * 与之配套的一条铁律：**它与 manifest / 账本进的是同一笔 commit**（都在
@@ -2317,7 +2317,7 @@ pub fn plan_publish(
 /// 口径）—— 所以调用方要先把引用资产补进交付根（`write_content`），否则就是
 /// 「目录登记了，文件不在」。
 ///
-/// ★ **发布身份（`catalogId` / `publishSerial`）在这里一律沿用盘上那一份**
+/// ★ **发布身份（`catalogId` / 正式 Tag）在这里一律沿用盘上那一份**
 /// （2026-10-28）：生成重算目录**不是发布事件**，序号与发布线一分不动。
 /// 只有 [`publish_into`] 才会带着新的 `PublishIdentity` 覆盖它。
 pub fn write_catalog_json(
@@ -3220,7 +3220,7 @@ mod tests {
             12,
             "content 3 + manifest 1 + catalog.json 1 + source.json 1 + **release.json 1（M6 起\
              住交付根）** + **release-preview.json 1（2026-11-05 双通道）**\
-             + **publish-serial.json 1（2026-10-28 起发布账本也住交付根）**\
+             + **publish-tag.json 1（2026-10-28 起发布账本也住交付根）**\
              + mkp 产物 3 = 12（A 类不在 delivery 面：它原地住在发布根的 assets/ 下）"
         );
         assert!(expected.contains("mkp/presets/A1-standard.toml"));
@@ -3542,7 +3542,7 @@ mod tests {
         let expected = delivery_expected_set(&book);
         // 反空转锚点（2026-10-04 改口径后）：content 3 + manifest 1 + catalog.json 1
         // + source.json 1 + **release.json 1（M6 起软件发布信息也住交付根）**
-        // + **publish-serial.json 1（2026-10-28 起发布账本也住交付根）** + mkp 9
+        // + **publish-tag.json 1（2026-10-28 起发布账本也住交付根）** + mkp 9
         // + **release-preview.json 1（2026-11-05 双通道）**
         // （五台机型全部有套餐）—— **A 类资产不在 delivery 面**
         assert!(
@@ -3976,7 +3976,7 @@ mod tests {
             .expect("入库的交付面 catalog 在（2026-10-05 起入库）");
         /*
          * 戳与**发布身份**都从入库那份里取、补到重建结果上：它们是发布事件的痕迹，
-         * 不来自源（2026-10-28 加了 `catalogId` / `publishSerial` 之后同一条道理 ——
+         * 不来自源（2026-10-28 加了 `catalogId` / 正式 Tag 之后同一条道理 ——
          * 重建永远算不出"第几号"，那不算不一致）。
          *
          * ★ 这两格与 `published_at` 一起**不进 `revision_of`**：所以就算这里补错了，

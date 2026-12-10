@@ -97,7 +97,7 @@ pub mod machines;
 /// （被批准的第二个网络出口，见模块文档）
 pub mod platform;
 pub mod preview_tx;
-/// **发布账本**：`presets/delivery/publish-serial.json` —— 发布线身份 + 单调序号。
+/// **发布账本**：`presets/delivery/publish-tag.json` —— 发布线身份 + 单调序号。
 /// 只有正式发布事务能推进它；生成 / 预演只沿用（见该文件头）
 pub mod publish_book;
 /// **发布快照**：把 `target/local-release/` 当成可快照的状态 —— 拍一份 / 临时写新版 /
@@ -124,7 +124,7 @@ pub mod release_ledger;
 pub mod render;
 /// 「生成与发布」页头那行序号：开发中 / Gitee / GitHub / 本机。四格各读各的，
 /// 云端两格现拉远端目录，读不到就说读不到（见该文件头）
-pub mod serial_strip;
+pub mod tag_strip;
 /// 参数台 v2 的只读数据面（2026-11-02）。**与旧 `wb_matrix` 并行存在**，
 /// 旧命令一个字节不改；新页只走这一条。见 `docs/WORKBENCH-SHEET-V2-PROTOCOL.md`。
 pub mod sheet;
@@ -219,7 +219,7 @@ pub struct VerifyReport {
     pub files_checked: usize,
     /// 一处问题一句话（空 = 全一致）
     pub problems: Vec<String>,
-    pub serial: Option<u64>,
+    pub tag: Option<String>,
     pub catalog_id: Option<String>,
 }
 

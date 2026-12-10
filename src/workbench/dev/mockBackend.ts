@@ -1271,8 +1271,8 @@ function finalizeDemo() {
       },
     ],
     catalogId: 'support-ease',
-    serialOnDisk: "preset-v0.0.1.7",
-    serialNextPublish: "preset-v0.0.1.8",
+    tagOnDisk: "preset-v0.0.1.7",
+    tagNextPublish: "preset-v0.0.1.8",
     manifest: {
       rel: 'manifest.json',
       state: stale ? 'modified' : 'unchanged',
@@ -1369,10 +1369,10 @@ function mockAudit(): Json {
     filesRemoved: 0,
     /* 演示桩：假装这条线已经发到第 6 号，这一次是第 7 号 */
     catalogId: 'support-ease',
-    publishSerial: "preset-v0.0.1.7",
+    publishTag: "preset-v0.0.1.7",
     ledgerExists: true,
     identityNow: 'support-ease',
-    serialNow: 6,
+    tagNow: 6,
     /* 桩里假装这次真有变化（演示"第 7 号"那条路；noChange 那条路要真后端才验得到） */
     nothingToPublish: false,
     minVersion: '0.0.1',
@@ -3347,7 +3347,7 @@ export function installMockBackend() {
           { rel: 'catalog.json', exist: true, size: 9004, stage: 'generate', state: 'pending', diff: 'modified', group: 'catalog', pendingReason: 'content' },
           { rel: 'source.json', exist: builtRecords.size > 1, size: 256, stage: 'publish', state: builtRecords.size > 1 ? 'upToDate' : 'missing', diff: 'frozen', group: 'frozen', pendingReason: null },
           { rel: 'manifest.json', exist: builtRecords.size > 1, size: 512, stage: 'publish', state: 'upToDate', diff: 'frozen', group: 'frozen', pendingReason: null },
-          { rel: 'publish-serial.json', exist: builtRecords.size > 1, size: 192, stage: 'publish', state: 'upToDate', diff: 'frozen', group: 'frozen', pendingReason: null },
+          { rel: 'publish-tag.json', exist: builtRecords.size > 1, size: 192, stage: 'publish', state: 'upToDate', diff: 'frozen', group: 'frozen', pendingReason: null },
           { rel: 'release.json', exist: true, size: 340, stage: 'software', state: 'upToDate', diff: 'frozen', group: 'frozen', pendingReason: null },
           { rel: 'release-preview.json', exist: true, size: 318, stage: 'software', state: 'upToDate', diff: 'frozen', group: 'frozen', pendingReason: null },
           { rel: 'mkp/presets/A2L-standard.toml', exist: true, size: 812, stage: 'generate', state: 'removed', diff: 'removed', group: 'presets', pendingReason: 'content' },

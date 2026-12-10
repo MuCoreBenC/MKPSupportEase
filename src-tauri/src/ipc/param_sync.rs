@@ -837,7 +837,9 @@ fn apply_at(
          */
         if remaining == 0 {
             let stamp = runtime::source_ledger::CatalogStamp {
-            serial: None,
+                release_tag: catalog.asset_releases.first().map(|r| r.tag.as_str()),
+                release_version: catalog.asset_releases.first().map(|r| r.version.as_str()),
+                source_channel: catalog.source_channel.as_deref(),
                 catalog_id: catalog.catalog_id.as_deref(),
                 revision: &catalog.revision,
                 published_at: catalog.published_at.as_deref(),
@@ -1306,7 +1308,9 @@ mod tests {
                 git_ref: "main".to_owned(),
             };
             let stamp = crate::runtime::source_ledger::CatalogStamp {
-            serial: None,
+                release_tag: Some("preset-v0.0.1.7"),
+                release_version: Some("0.0.1.7"),
+                source_channel: None,
                 catalog_id: Some("support-ease"),
                 revision: "rev-1",
                 published_at: Some("2026-10-31T00:00:00Z"),
@@ -1981,7 +1985,7 @@ mod tests {
             "履历记的必须是云端这一版"
         );
 
-        /* 判定不再说「有新版本」（夹具目录没有 publishSerial，细致档位由别的用例覆盖） */
+        /* 判定不再说「有新版本」（夹具目录没有 正式 Tag，细致档位由别的用例覆盖） */
         let catalog = runtime::load_released_catalog(&w.root).unwrap();
         let ledger = runtime::source_ledger::provenance_of(&w.root, LOCAL);
         let judge = runtime::local::Judge {

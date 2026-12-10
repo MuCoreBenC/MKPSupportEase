@@ -2221,14 +2221,13 @@ export interface PresetRowsInput {
   /** 目录指纹前 16 位（来源列那枚 chip 用）。null = 没读到目录 */
   presetVersion: string | null
   /**
-   * **当前目录的发布身份**（`catalog.catalogId` + `catalog.publishSerial`）——
+   * **当前目录的发布身份**（`catalog.catalogId` + `catalog.publishTag`）——
    * 详情面板「发布线」那一行显示"云端是第几号"。
    *
    * **两格一组**：后端保证同生同死（只有一格的目录过不了解析），所以要么都有、
    * 要么都是 `null`（老目录 / 随包旧版 ⇒ 那一行不渲染，不摆"未知"）。
    */
   catalogLine: string | null
-  catalogSerial: number | null
   /**
    * **备注覆盖账**（`api.getPresetRemarks()`）：用户改过的副标题。**只有本地表读它** ——
    * 云端表只读工作台写的那句（2026-10-07 作者定：本地的改动不许影响云端显示）。
@@ -3327,10 +3326,10 @@ export function localRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
                 cloudPublishedAt: p.deliveryPublishedAt,
                 cloudSha256: p.sha256,
                 sourceCatalog: null,
-                sourceSerial: null,
+                sourceTag: null,
                 /* 「云端当前版」那格要念"第 N 版"，序号跟着目录走 */
                 cloudCatalog: input.catalogLine ?? null,
-                cloudSerial: input.catalogSerial ?? null,
+                cloudTag: null,
                 unverifiedReason: null,
               },
         live,
@@ -3428,7 +3427,6 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
     presetVersion,
     releaseAt,
     catalogLine,
-    catalogSerial,
     sourceIdentity,
   } = input
   const names = machineNames(machines)
@@ -3745,13 +3743,13 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
           /* 目录登记值就摆在这儿 —— 不再因为"前端没搬"而写未知 */
           cloudSha256: p.sha256,
           sourceCatalog: claim?.facts.sourceCatalog ?? null,
-          sourceSerial: claim?.facts.sourceSerial ?? null,
+          sourceTag: claim?.facts.sourceTag ?? null,
           /*
            * **这一份目录的发布身份**（2026-10-28）：详情里「发布线 · 第几号」那一行。
            * 两格同生同死；老目录 / 随包旧版都是 null ⇒ 那一行不渲染。
            */
           cloudCatalog: catalogLine,
-          cloudSerial: catalogSerial,
+          cloudTag: null,
           unverifiedReason: claim?.facts.unverifiedReason ?? null,
           },
         olderVersions,
