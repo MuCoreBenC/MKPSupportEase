@@ -26,18 +26,17 @@
  * 换源换的是环境变量 —— 于是"换源"不必给这条命令另开一条 argv 路径。
  * 参数仍然优先（手敲命令时照旧 `--root` 说了算）。
  *
- * # 发布序号自动 +1（2026-10-30）
+ * # 开发快照身份（2026-12-10 起，旧 bump-serial 退役）
  *
- * `PRESET_TEST_BUMP_SERIAL=1`（或 `--bump-serial`）时，返回的 `catalog.json` 里
- * `publishSerial` 往前拨一格 —— **只改响应，盘上一个字节不动**。
+ * `--channel development`（或默认开发模式）时，返回的 `catalog.json` 显式声明
+ * `sourceChannel=development` + `developmentRevision`，并给 `assetReleases` 的每项
+ * 换成开发快照 Tag（`dev-<revision>-<assetKey>`）—— **只改响应，盘上一个字节不动**。
  *
- * 为什么要拨：客户端手上那份目录和这份源同号、内容却不同 ⇒ 逐文件判据给
- * `Inconsistent`（"那一代目录不再唯一"），看着像坏了。拨一格就成了正常的
- * "云端发了下一版"。工作台那颗「启动」按钮默认带上这个开关。
+ * 为什么不再拨正式号：正式身份已是 Tag，没有序号可拨。开发源反复生成新内容时，
+ * 客户端靠开发快照身份判「这是新快照」⇒ 正常更新，不再误报正式源的数据异常。
+ * 开发快照与正式 Tag 共用同一套解析/SHA/兼容/下载逻辑，只是身份来源不同。
  *
- * ★ **`publishedAt` 不跟着拨**。它是"这一代目录实际发布的时刻"，只做展示
- *   （`based_on` 不拿它判新旧）。拿请求时刻顶上去，界面上的「云端新版」会每刷新
- *   一次就变一个时间 —— 用户没法判断那到底是不是自己发的一版。
+ * ★ `publishedAt` 不改写：它是发布时刻，只做展示。
  *
  * 起好之后可以把它填进「设置 → 高级设置 → 预设数据源 → 自定义地址」，
  * 或者用 `npm run dev:test-update` 让 dev 脚本自动注入。
@@ -80,12 +79,10 @@ const HOST = argOf('--host', '127.0.0.1')
 const ROOT = resolve(
   argOf('--root', process.env.PRESET_TEST_ROOT ?? join(HERE, '..', '..', 'presets')),
 )
-/* 发布序号 +1：见文件头那段 —— 只改响应，不改盘上的字节 */
-const BUMP = argv.includes('--bump-serial') || process.env.PRESET_TEST_BUMP_SERIAL === '1'
-/* 开发渠道：显式声明 sourceChannel=development + developmentRevision，不靠 IP/分支猜测。
-   BUMP 保留作过渡手段，两者互不排斥。 */
+/* 开发渠道：显式声明 sourceChannel=development + 开发快照身份。
+   旧 --bump-serial / PRESET_TEST_BUMP_SERIAL 已退役，不再存在。 */
 const DEV_CHANNEL = argOf('--channel', '') === 'development'
-const DEV_REVISION = argOf('--dev-revision', `dev-rev-${Date.now().toString(36)}`)
+const DEV_REVISION = argOf('--dev-revision', `dev-${Date.now().toString(36)}`)
 
 /* 本地发布覆盖层：`--local-release [目录]` → `PRESET_TEST_LOCAL_RELEASE` → 关。
    给了这一格，`/delivery/<名字>` 会**先**去那份目录里找（找到就顶掉仓库里那一份）。 */
@@ -149,15 +146,18 @@ const server = createServer((req, res) => {
   readFile(target).then(
     (buf) => {
       /* 只碰 `catalog.json` 这一份响应，其余字节原样（盘上一个字节不动） */
-      if ((BUMP || DEV_CHANNEL) && target.endsWith(`${sep}catalog.json`)) {
+      if (DEV_CHANNEL && target.endsWith(`${sep}catalog.json`)) {
         try {
           const catalog = JSON.parse(buf.toString('utf8'))
-          /* 只拨号，不碰 `publishedAt`：那个时刻属于发布，不属于这次请求（见文件头那段） */
-          if (BUMP) catalog.publishSerial = Number(catalog.publishSerial ?? 1) + 1
-          /* 开发渠道显式声明：客户端据此把同修订换内容判为正常更新，不报云端数据异常 */
-          if (DEV_CHANNEL) {
-            catalog.sourceChannel = 'development'
-            catalog.developmentRevision = DEV_REVISION
+          /* 开发渠道：身份来自快照 ID，不是正式 Tag；每次 generate 得到新快照身份。
+             客户端据此判正常更新，不误报正式源的数据异常。 */
+          catalog.sourceChannel = 'development'
+          catalog.developmentRevision = DEV_REVISION
+          if (Array.isArray(catalog.assetReleases)) {
+            catalog.assetReleases = catalog.assetReleases.map((r) => ({
+              ...r,
+              tag: `dev-${DEV_REVISION}-${r.assetKey ?? 'asset'}`,
+            }))
           }
           buf = Buffer.from(JSON.stringify(catalog, null, 2), 'utf8')
         } catch {

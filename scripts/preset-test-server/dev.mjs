@@ -67,7 +67,8 @@ const serverArgs = [
   ROOT,
   '--port',
   String(PORT),
-  '--bump-serial',
+  '--channel',
+  'development',
 ]
 if (hasLocalRelease) serverArgs.push('--local-release', LOCAL_RELEASE)
 
