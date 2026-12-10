@@ -285,12 +285,25 @@ pub fn record_download(
     stamp: &CatalogStamp<'_>,
     source_sha256: Option<&str>,
 ) -> Result<(), AppError> {
+    let entry = make_download_entry(path, identity, cloud_file, stamp, source_sha256);
     let _guard = write_lock();
     let mut ledger = CopiesLedger {
         entries: load_provenance(root),
     };
     ledger.entries.retain(|e| e.path != path);
-    ledger.entries.push(LocalProvenance {
+    ledger.entries.push(entry);
+    save(&copies_path(root), &ledger)
+}
+
+/// 纯构造：一笔下载对应的来源账条目（不写盘）。事务引擎用它填 new_ledger。
+pub fn make_download_entry(
+    path: &str,
+    identity: Option<&SourceIdentity>,
+    cloud_file: &str,
+    stamp: &CatalogStamp<'_>,
+    source_sha256: Option<&str>,
+) -> LocalProvenance {
+    LocalProvenance {
         path: path.to_owned(),
         kind: OriginKind::Download,
         identity: identity.cloned(),
@@ -305,8 +318,7 @@ pub fn record_download(
         source_sha256: source_sha256.map(str::to_owned),
         content_digest: source_sha256.map(str::to_owned),
         at: now_secs(),
-    });
-    save(&copies_path(root), &ledger)
+    }
 }
 
 /// **更新把这份文件推进到新基线之后**，把账上的目录四格与摘要跟着推。
@@ -472,6 +484,30 @@ fn save<T: Serialize>(path: &Path, value: &T) -> Result<(), AppError> {
         AppError::io(messages::text("ui.runtime.source_ledger.493", &[])).with_detail(e.to_string())
     })?;
     atomic_write(path, &bytes)
+}
+
+/// 事务原语：把某 path 的来源账条目设成给定 LocalProvenance（None = 删掉这条）。
+/// 用于下载事务提交与崩溃恢复时按 newLedger/oldLedger 精确写回。
+pub(crate) fn tx_set_entry(
+    root: &Path,
+    path: &str,
+    entry: Option<&LocalProvenance>,
+) -> Result<(), AppError> {
+    let _guard = write_lock();
+    let mut entries = load_provenance(root);
+    entries.retain(|e| e.path != path);
+    if let Some(e) = entry {
+        entries.push(e.clone());
+    }
+    save(&copies_path(root), &CopiesLedger { entries })
+}
+
+/// 事务原语：读回某 path 的来源账条目（序列化值），供恢复时比对磁盘实况。
+pub(crate) fn tx_entry_json(root: &Path, path: &str) -> Option<serde_json::Value> {
+    load_provenance(root)
+        .into_iter()
+        .find(|e| e.path == path)
+        .and_then(|e| serde_json::to_value(e).ok())
 }
 
 #[cfg(test)]

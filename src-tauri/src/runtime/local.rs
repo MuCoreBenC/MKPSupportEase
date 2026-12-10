@@ -1559,6 +1559,38 @@ pub fn save_cloud_as_new(
     save_cloud_as_new_in(user_root, None, file, cloud_text, new_name, identity, line, release)
 }
 
+/// 事务引擎用：生成"云端原文 + 尾部 [mkp_source]"的完整字节，**不写盘**。
+/// 与 save_cloud_as_new_in 共用同一套来源字段，避免两处渲染漂移。
+pub fn render_cloud_as_new(
+    cloud_text: &str,
+    identity: Option<&SourceIdentity>,
+    line: Option<&CatalogLine>,
+    release: Option<&crate::runtime::catalog::AssetRelease>,
+    file: &CatalogFile,
+) -> String {
+    let source_ref = SourceRef {
+        file: Some(file.path.clone()),
+        platform: identity.map(|i| i.platform.clone()),
+        repo: identity.map(|i| i.repo.clone()),
+        branch: identity.map(|i| i.git_ref.clone()),
+        at: line.and_then(|l| l.published_at.clone()),
+        generated_at: line.and_then(|l| l.generated_at.clone()),
+        sha256: Some(source_record::sha256_hex(cloud_text)),
+        catalog: line.map(|l| l.catalog_id.clone()),
+        release_tag: release.map(|r| r.tag.clone()),
+        release_version: release.map(|r| r.version.clone()),
+        content_digest: release.map(|r| r.sha256.clone()),
+        asset_kind: release.map(|_| "mkp".to_owned()),
+        asset_key: release.map(|r| r.asset_key.clone()),
+        ..SourceRef::default()
+    };
+    source_record::copy_from_cloud(
+        cloud_text,
+        SourceRef { kind: Some("download".to_owned()), ..source_ref.clone() },
+        source_ref,
+    )
+}
+
 /// 同 [`save_cloud_as_new`]，但可以落到**分支文件夹**里（`presets-local/<subdir>/`）。
 ///
 /// 分支隔离靠目录：不同分支的同名文件各占一格，谁也不会把对方顶成"已经有一份"。
@@ -1592,31 +1624,7 @@ pub fn save_cloud_as_new_in(
             &[("name", &name.to_string())],
         )));
     }
-    /* 来源身份（平台 / 仓库 / 分支）由调用方在事务开始时固定；没配置源就不写 —— 不编 */
-    let source_ref = SourceRef {
-        file: Some(file.path.clone()),
-        platform: identity.as_ref().map(|i| i.platform.clone()),
-        repo: identity.as_ref().map(|i| i.repo.clone()),
-        branch: identity.as_ref().map(|i| i.git_ref.clone()),
-        at: line.and_then(|l| l.published_at.clone()),
-        generated_at: line.and_then(|l| l.generated_at.clone()),
-        sha256: Some(source_record::sha256_hex(cloud_text)),
-        catalog: line.map(|l| l.catalog_id.clone()),
-        release_tag: release.map(|r| r.tag.clone()),
-        release_version: release.map(|r| r.version.clone()),
-        content_digest: release.map(|r| r.sha256.clone()),
-        asset_kind: release.map(|_| "mkp".to_owned()),
-        asset_key: release.map(|r| r.asset_key.clone()),
-        ..SourceRef::default()
-    };
-    let body = source_record::copy_from_cloud(
-        cloud_text,
-        SourceRef {
-            kind: Some("download".to_owned()),
-            ..source_ref.clone()
-        },
-        source_ref,
-    );
+    let body = render_cloud_as_new(cloud_text, identity, line, release, file);
     crate::fsx::atomic::atomic_write(&target, body.as_bytes())?;
     Ok(FileIdentity {
         path: rel,

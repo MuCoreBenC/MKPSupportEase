@@ -54,6 +54,8 @@ pub mod delivery;
 pub mod delivery_index;
 /// **下载事务**：一次下载固定一份身份快照，走完一条提交路径才发回执
 pub mod download;
+pub mod download_tx;
+pub mod format_check;
 /// **修改历史账本**（2026-10-17）：一份文件一本，git 式 —— 不清空、重开软件还在
 /// （用户线按相对路径、云端线按文件名认文件，于是导入的 toml 也有自己的一本）。
 /// 见 [`history`] 的模块头。

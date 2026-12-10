@@ -259,16 +259,14 @@ fn remote_revision(internal_root: &Path) -> Option<String> {
 /// 校验只在**目录给了期望值**时做：随包 bootstrap 目录不登记期望值
 /// （见 [`CatalogFile`]），那就照收 —— 拿一个空 SHA"比一比"看着像校验、其实什么都没验，
 /// 还会把好文件判成坏的。真正的校验等 OTA 目录生效后那次下载。
-pub fn deliver(
+/// 校验下载字节（SHA + 大小），不碰盘。批量事务与单份 deliver 共用这道闸。
+pub fn validate_bytes(
     internal_root: &Path,
     file: &CatalogFile,
-    source: &dyn Source,
-) -> Result<PathBuf, AppError> {
-    let bytes = source.fetch(file)?;
-
-    // 校验在落盘之前：期望值来自 catalog（发布时对真字节算的），字节不对就不碰盘
+    bytes: &[u8],
+) -> Result<(), AppError> {
     if let Some(want) = file.expected_sha() {
-        let got = hex(&Sha256::digest(&bytes));
+        let got = hex(&Sha256::digest(bytes));
         if got != want {
             return Err(sha_mismatch_error(internal_root, file, &got));
         }
@@ -284,6 +282,17 @@ pub fn deliver(
                 )));
         }
     }
+    Ok(())
+}
+
+pub fn deliver(
+    internal_root: &Path,
+    file: &CatalogFile,
+    source: &dyn Source,
+) -> Result<PathBuf, AppError> {
+    let bytes = source.fetch(file)?;
+    // 校验在落盘之前：期望值来自 catalog（发布时对真字节算的），字节不对就不碰盘
+    validate_bytes(internal_root, file, &bytes)?;
 
     // 防穿越：catalog 是我们自己写的，但路径判据不信任任何来源（总纲 §1③）
     let target = resolve_in(internal_root, &file.path)?;

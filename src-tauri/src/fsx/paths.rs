@@ -60,6 +60,21 @@ const INTERNAL_DIRS: [&str; 6] = ["cloud", "archive", "logs", "run", "content", 
 /// 字面量只许有这一处
 pub const LOCAL_DIR: &str = "presets-local";
 
+/// 下载事务日志目录（应用内部控制状态，**不进** `INTERNAL_DIRS`，不随备份恢复）。
+/// 由事务引擎按需 create_dir_all，通用 ensure_dirs 不碰它（见 docs/m7a-transaction-design.md）。
+pub const DOWNLOAD_TX_DIR: &str = "run/download-tx";
+
+/// 事务日志与 staging 的绝对路径（都经 resolve_in 做防穿越校验）。
+pub fn download_tx_dir(internal_root: &std::path::Path) -> Result<std::path::PathBuf, AppError> {
+    resolve_in(internal_root, DOWNLOAD_TX_DIR)
+}
+pub fn download_tx_log(internal_root: &std::path::Path, txid: &str) -> Result<std::path::PathBuf, AppError> {
+    resolve_in(internal_root, &format!("{DOWNLOAD_TX_DIR}/{txid}.json"))
+}
+pub fn download_tx_stage(internal_root: &std::path::Path, txid: &str, idx: usize) -> Result<std::path::PathBuf, AppError> {
+    resolve_in(internal_root, &format!("{DOWNLOAD_TX_DIR}/{txid}-{idx}.stage"))
+}
+
 /// 后处理执行归档的那棵树：`<用户根>/gcode_history`。
 ///
 /// 目录形状照成熟版（`mkpsupporte` 的 `gcode_history`）：

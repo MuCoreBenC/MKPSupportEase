@@ -353,6 +353,18 @@ pub fn run(_boot: boot::Runtime) {
                         tracing::warn!("目录索引没对上当前 catalog：{e}");
                     }
                 }
+                /* 下载事务崩溃恢复（M7-A）：扫描 run/download-tx 下未完成事务，
+                   按磁盘真实状态幂等恢复。失败保留日志下次重试，不阻断启动。 */
+                match fsx::paths::user_root(app.handle()) {
+                    Ok(user) => {
+                        match runtime::download_tx::recover_all(&root, &user) {
+                            Ok(n) if n > 0 => tracing::info!("启动时恢复了 {n} 笔下载事务"),
+                            Ok(_) => {}
+                            Err(e) => tracing::warn!("下载事务恢复扫描失败：{e}"),
+                        }
+                    }
+                    Err(e) => tracing::warn!("事务恢复拿不到用户根：{e}"),
+                }
                 /* 更新状态收敛（2026-11-22）：装上新版之后把旧结论作废，顺手迁旧账。
                 失败只告警 —— 更新状态坏掉不该挡启动。 */
                 match runtime::update_check::startup(&root) {

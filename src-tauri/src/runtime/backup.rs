@@ -777,6 +777,14 @@ fn zip_err(e: zip::result::ZipError) -> AppError {
 
 #[cfg(test)]
 mod tests {
+    /// 下载事务日志是内部控制状态，绝不能被用户备份/恢复当作普通数据带走（M7-A 约束）。
+    #[test]
+    fn download_tx_dir_is_not_in_backup_scope() {
+        assert!(!MANAGED_DIRS.contains(&crate::fsx::paths::DOWNLOAD_TX_DIR));
+        for f in MANAGED_FILES {
+            assert!(!f.starts_with(crate::fsx::paths::DOWNLOAD_TX_DIR));
+        }
+    }
     use super::*;
     /* 只有测试会直接铺原始文件（产品代码一律走 create / restore 那两条） */
     use crate::fsx::atomic::atomic_write;

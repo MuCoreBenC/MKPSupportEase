@@ -89,7 +89,7 @@ pub fn load(root: &Path) -> DeliveryIndex {
     })
 }
 
-fn save(root: &Path, index: &DeliveryIndex) -> Result<(), AppError> {
+pub(crate) fn save(root: &Path, index: &DeliveryIndex) -> Result<(), AppError> {
     let bytes = serde_json::to_vec_pretty(index).map_err(|e| {
         AppError::io(messages::text("ui.storage.index_write_failed", &[]))
             .with_detail(e.to_string())
@@ -120,6 +120,21 @@ pub fn record_file(
             at: now_secs(),
         },
     );
+    save(root, &index)
+}
+
+/// 事务原语：把某 path 的索引条目设成给定 Entry（没有则删）。用于提交与回滚。
+pub(crate) fn tx_set_entry(
+    root: &Path,
+    path: &str,
+    entry: Option<&Entry>,
+) -> Result<(), AppError> {
+    let _guard = write_lock();
+    let mut index = load(root);
+    match entry {
+        Some(e) => { index.files.insert(path.to_owned(), e.clone()); }
+        None => { index.files.remove(path); }
+    }
     save(root, &index)
 }
 

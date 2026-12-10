@@ -28,6 +28,7 @@ use tauri::AppHandle;
 use crate::error::AppError;
 use crate::fsx::paths::internal_root;
 use crate::runtime;
+use crate::runtime::delivery::Source;
 
 use super::traced;
 
@@ -94,18 +95,69 @@ fn gate_catalog_file(
     }
 }
 
-/// M7 事务补偿：来源账写失败时删掉刚落盘的文件，不留"有文件没身份"的半更新状态。
-/// 抽成纯函数以便故障演练直接注入一个失败的账本写入结果。
-fn commit_or_rollback_file(
-    user: &std::path::Path,
+/// 事务方式的云端取回提交：构造 TxItem 并走统一事务引擎（单资产）。
+#[allow(clippy::too_many_arguments)]
+fn commit_fetch_via_tx(
+    internal_root: &std::path::Path,
+    user_root: &std::path::Path,
+    file: &runtime::catalog::CatalogFile,
     rel: &str,
-    ledger_result: Result<(), AppError>,
+    old_sha: Option<String>,
+    cloud_text: &str,
+    identity: Option<&runtime::source_identity::SourceIdentity>,
+    line: Option<&runtime::local::CatalogLine>,
+    release: Option<&runtime::catalog::AssetRelease>,
+    stamp: &runtime::source_ledger::CatalogStamp<'_>,
+    source_sha: Option<&str>,
 ) -> Result<(), AppError> {
-    if let Err(e) = ledger_result {
-        let _ = std::fs::remove_file(crate::fsx::paths::resolve_in(user, rel)?);
-        return Err(e);
-    }
-    Ok(())
+    let user_bytes = runtime::local::render_cloud_as_new(cloud_text, identity, line, release, file);
+    let ledger = runtime::source_ledger::make_download_entry(
+        rel, identity, &file.file_name, stamp, source_sha,
+    );
+    runtime::download_tx::execute_transaction(
+        internal_root,
+        user_root,
+        "single",
+        vec![runtime::download_tx::TxItem {
+            path: rel.to_owned(),
+            old_sha,
+            content_bytes: cloud_text.as_bytes().to_vec(),
+            user_bytes: user_bytes.into_bytes(),
+            new_ledger: Some(ledger),
+            write_user_file: true,
+        }],
+    )
+}
+
+/// 幂等支：只刷新来源账，不写用户文件（wroteTarget=false，恢复绝不删既有文件）。
+#[allow(clippy::too_many_arguments)]
+fn commit_ledger_only_via_tx(
+    internal_root: &std::path::Path,
+    user_root: &std::path::Path,
+    rel: &str,
+    current_bytes: Vec<u8>,
+    current_sha: String,
+    identity: Option<&runtime::source_identity::SourceIdentity>,
+    cloud_file: &str,
+    stamp: &runtime::source_ledger::CatalogStamp<'_>,
+    source_sha: Option<&str>,
+) -> Result<(), AppError> {
+    let ledger = runtime::source_ledger::make_download_entry(
+        rel, identity, cloud_file, stamp, source_sha,
+    );
+    runtime::download_tx::execute_transaction(
+        internal_root,
+        user_root,
+        "single",
+        vec![runtime::download_tx::TxItem {
+            path: rel.to_owned(),
+            old_sha: Some(current_sha.clone()),
+            content_bytes: current_bytes.clone(),
+            user_bytes: current_bytes,
+            new_ledger: Some(ledger),
+            write_user_file: false,
+        }],
+    )
 }
 
 #[cfg(test)]
@@ -113,28 +165,29 @@ mod m7_fault_tests {
     use super::*;
 
     #[test]
-    fn ledger_write_failure_rolls_back_the_file() {
+    fn idempotent_branch_never_deletes_existing_file() {
         let dir = tempfile::tempdir().unwrap();
-        let rel = "presets-local/A1-fault.toml";
-        let path = crate::fsx::paths::resolve_in(dir.path(), rel).unwrap();
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, "文件内容").unwrap();
+        let root = dir.path();
+        let user = dir.path();
+        let rel = "presets-local/A1-existing.toml";
+        let abs = crate::fsx::paths::resolve_in(user, rel).unwrap();
+        std::fs::create_dir_all(abs.parent().unwrap()).unwrap();
+        let bytes = "user content".as_bytes();
+        crate::fsx::atomic::atomic_write(&abs, bytes).unwrap();
+        let sha = runtime::download_tx::hex_sha256(bytes);
 
-        let failed = Err::<(), AppError>(AppError::io("来源账写失败"));
-        assert!(commit_or_rollback_file(dir.path(), rel, failed).is_err());
-        assert!(!path.exists(), "账没记上 ⇒ 文件必须被回滚，不能留半更新");
-    }
+        /* 模拟幂等支：wroteTarget=false，走事务只刷新账。 */
+        let stamp = runtime::source_ledger::CatalogStamp {
+            catalog_id: None, release_tag: None, release_version: None,
+            source_channel: None, revision: "r", published_at: None,
+        };
+        commit_ledger_only_via_tx(root, user, rel, bytes.to_vec(), sha, None, "A1.toml", &stamp, None).unwrap();
+        assert!(abs.is_file(), "幂等支事务完成后既有文件必须还在");
+        assert_eq!(std::fs::read(&abs).unwrap(), bytes, "文件内容不变");
 
-    #[test]
-    fn ledger_write_success_keeps_the_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let rel = "presets-local/A1-ok.toml";
-        let path = crate::fsx::paths::resolve_in(dir.path(), rel).unwrap();
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, "文件内容").unwrap();
-
-        assert!(commit_or_rollback_file(dir.path(), rel, Ok(())).is_ok());
-        assert!(path.exists(), "账记上 ⇒ 文件保留");
+        /* 再模拟崩溃恢复：也不许删。 */
+        let logs = runtime::download_tx::pending(root).unwrap();
+        assert!(logs.is_empty(), "事务完成后日志应已清理");
     }
 }
 
@@ -478,7 +531,20 @@ pub async fn download_runtime_file(
             };
             let resolved = runtime::source::resolve_source(&root)?;
             let remote = runtime::net::RemoteSource::new(resolved.resolver.clone(), &forward);
-            let outcome = runtime::delivery::deliver(&root, file, &remote);
+            /* M7-A：单资产下载也走统一事务引擎（与套餐同一套提交/回滚/恢复）。 */
+            let outcome: Result<(), AppError> = (|| {
+                let bytes = remote.fetch(file)?;
+                runtime::delivery::validate_bytes(&root, file, &bytes)?;
+                runtime::format_check::validate_downloaded(file, &bytes)?;
+                runtime::download_tx::execute_transaction(
+                    &root, &root, "single",
+                    vec![runtime::download_tx::TxItem {
+                        path: file.path.clone(), old_sha: None,
+                        content_bytes: bytes.clone(), user_bytes: bytes,
+                        new_ledger: None, write_user_file: false,
+                    }],
+                )
+            })();
 
             match &outcome {
                 Ok(_) => send_tick(
@@ -659,45 +725,66 @@ pub async fn download_runtime_files(
                 );
             };
 
-            let outcomes = runtime::delivery::deliver_all(&root, &wanted, &remote, &report);
-            Ok(outcomes
-                .into_iter()
-                .map(|o| {
-                    /*
-                     * 成功项才有回执：字节刚落到落点，这里读回来算摘要。
-                     * 读不回来只影响这一格的回执 —— 不把已经成功的下载改判成失败。
-                     */
-                    let receipt = if o.ok {
-                        wanted
-                            .iter()
-                            .find(|f| f.file_name == o.file_name)
-                            .and_then(|f| {
-                                let mut got = match runtime::download::receipt_of(
-                                    &root, f, &context, false,
-                                ) {
-                                    Ok(got) => got,
-                                    Err(_) => {
-                                        tracing::warn!(
-                                            file = %o.file_name,
-                                            "下载成功但回执读不回来"
-                                        );
-                                        return None;
-                                    }
-                                };
-                                if place {
-                                    got.placed = place_after_download(&root, f);
-                                }
-                                Some(got)
-                            })
-                    } else {
-                        None
-                    };
-                    DownloadOutcomeDto {
-                        file_name: o.file_name,
-                        ok: o.ok,
-                        message: o.message,
-                        receipt,
+            /* M7-A 整批事务：先把全部字节取回并校验（SHA/size/格式），
+               全部通过才一次性提交。任一份失败 ⇒ 整批不提交，不留半批。 */
+            let mut items: Vec<runtime::download_tx::TxItem> = Vec::new();
+            let mut first_error: Option<AppError> = None;
+            for f in &wanted {
+                match remote.fetch(f) {
+                    Ok(bytes) => {
+                        if let Err(e) = runtime::delivery::validate_bytes(&root, f, &bytes)
+                            .and_then(|_| runtime::format_check::validate_downloaded(f, &bytes))
+                        {
+                            if first_error.is_none() { first_error = Some(e); }
+                            report(&runtime::delivery::FileOutcome {
+                                file_name: f.file_name.clone(), ok: false,
+                                message: "下载校验失败".to_owned(),
+                            });
+                            continue;
+                        }
+                        report(&runtime::delivery::FileOutcome {
+                            file_name: f.file_name.clone(), ok: true,
+                            message: String::new(),
+                        });
+                        items.push(runtime::download_tx::TxItem {
+                            path: f.path.clone(),
+                            old_sha: None,
+                            content_bytes: bytes.clone(),
+                            user_bytes: bytes,
+                            new_ledger: None,
+                            write_user_file: false, /* 交付区下载不建用户副本 */
+                        });
                     }
+                    Err(e) => {
+                        if first_error.is_none() { first_error = Some(e); }
+                        report(&runtime::delivery::FileOutcome {
+                            file_name: f.file_name.clone(), ok: false,
+                            message: "下载失败".to_owned(),
+                        });
+                    }
+                }
+            }
+            if let Some(e) = first_error {
+                return Err(e);
+            }
+            runtime::download_tx::execute_transaction(&root, &root, "bundle", items)?;
+            Ok(wanted
+                .iter()
+                .filter_map(|f| {
+                    /* 整批事务成功才走到这里：回执读不回来只影响这一格显示。 */
+                    let Ok(mut receipt) = runtime::download::receipt_of(&root, f, &context, false) else {
+                        tracing::warn!(file = %f.file_name, "下载成功但回执读不回来");
+                        return None;
+                    };
+                    if place {
+                        receipt.placed = place_after_download(&root, f);
+                    }
+                    Some(DownloadOutcomeDto {
+                        file_name: f.file_name.clone(),
+                        ok: true,
+                        message: String::new(),
+                        receipt: Some(receipt),
+                    })
                 })
                 .collect())
         })
@@ -900,33 +987,12 @@ pub async fn fetch_cloud_preset(
             let occupied_by_own = !created && occupied_by_own_attribution(&target);
             let (file_name_here, path_here, taken_by, suggested_name, indexed) = if created {
                 let text = runtime::delivery::cloud_text(&root, file)?;
-                runtime::local::save_cloud_as_new_in(
-                    &user,
-                    branch_dir.as_deref(),
-                    file,
-                    &text,
-                    &file.file_name,
-                    identity.as_ref(),
-                    line.as_ref(),
-                    release.as_ref(),
+                commit_fetch_via_tx(
+                    &root, &user, file, &rel, None,
+                    &text, identity.as_ref(), line.as_ref(), release.as_ref(),
+                    &stamp, source_sha,
                 )?;
-                /* ★ 原文镜像：下载**落盘之后**覆盖一份 —— 文件此刻就是云端那一版的原样，
-                「恢复默认值」退的就是它（见 `runtime::baseline` 模块头） */
                 let _ = runtime::baseline::refresh_origin_copy(&root, &user, &rel);
-                /* 来路账：记不上不影响下载本身，但回执里要如实说这一格没记上 */
-                /* 来源账是文件身份的一部分：记不上就等于这份文件没有身份，
-                   整笔下载失败（不许只把 indexed 置 false 然后返回成功）。 */
-                /* 来源账是文件身份的一部分。写账失败时**补偿删除刚写的文件**，
-                   不留"有文件没身份"的半更新状态（M7 事务不变量）。 */
-                let ledger = runtime::source_ledger::record_download(
-                    &root,
-                    &rel,
-                    identity.as_ref(),
-                    &file.file_name,
-                    &stamp,
-                    source_sha,
-                );
-                commit_or_rollback_file(&user, &rel, ledger)?;
                 let indexed = true;
                 (file.file_name.clone(), rel, None, None, indexed)
             } else if rename_if_taken == Some(true) || occupied_by_own {
@@ -941,32 +1007,12 @@ pub async fn fetch_cloud_preset(
                     Some(sub) => format!("{dir}/{sub}/{name}"),
                     None => format!("{dir}/{name}"),
                 };
-                runtime::local::save_cloud_as_new_in(
-                    &user,
-                    branch_dir.as_deref(),
-                    file,
-                    &text,
-                    &name,
-                    identity.as_ref(),
-                    line.as_ref(),
-                    release.as_ref(),
+                commit_fetch_via_tx(
+                    &root, &user, file, &rel, None,
+                    &text, identity.as_ref(), line.as_ref(), release.as_ref(),
+                    &stamp, source_sha,
                 )?;
-                /* 原文镜像同上一支 */
                 let _ = runtime::baseline::refresh_origin_copy(&root, &user, &rel);
-                /* 撞名另存也是从云端下载来的，照样记（用户看到的仍不是"拷贝"） */
-                /* 来源账是文件身份的一部分：记不上就等于这份文件没有身份，
-                   整笔下载失败（不许只把 indexed 置 false 然后返回成功）。 */
-                /* 来源账是文件身份的一部分。写账失败时**补偿删除刚写的文件**，
-                   不留"有文件没身份"的半更新状态（M7 事务不变量）。 */
-                let ledger = runtime::source_ledger::record_download(
-                    &root,
-                    &rel,
-                    identity.as_ref(),
-                    &file.file_name,
-                    &stamp,
-                    source_sha,
-                );
-                commit_or_rollback_file(&user, &rel, ledger)?;
                 let indexed = true;
                 (name, rel, None, None, indexed)
             } else if local_is_current_version(&target, source_sha) {
@@ -980,19 +1026,16 @@ pub async fn fetch_cloud_preset(
                  * 缺了它就会"本地已是最新、云端仍给下载"。`record_download` 按 path 覆盖，
                  * 已有的那一条会被刷新而不是再添一份。
                  */
-                /* 来源账是文件身份的一部分：记不上就等于这份文件没有身份，
-                   整笔下载失败（不许只把 indexed 置 false 然后返回成功）。 */
-                /* 来源账是文件身份的一部分。写账失败时**补偿删除刚写的文件**，
-                   不留"有文件没身份"的半更新状态（M7 事务不变量）。 */
-                let ledger = runtime::source_ledger::record_download(
-                    &root,
-                    &rel,
-                    identity.as_ref(),
-                    &file.file_name,
-                    &stamp,
-                    source_sha,
-                );
-                commit_or_rollback_file(&user, &rel, ledger)?;
+                /* 幂等支：本事务**不写用户文件**，只刷新来源账。
+                   old_sha == new_sha == 当前文件真实 SHA，wroteTarget=false ⇒
+                   崩溃恢复绝不会删掉这个本来就在的文件（M7-A 幂等支误删 bug 修复）。 */
+                let current_bytes = std::fs::read(&target).map_err(|e| AppError::io(e.to_string()))?;
+                let current_sha = runtime::download_tx::hex_sha256(&current_bytes);
+                commit_ledger_only_via_tx(
+                    &root, &user, &rel,
+                    current_bytes, current_sha,
+                    identity.as_ref(), &file.file_name, &stamp, source_sha,
+                )?;
                 let indexed = true;
                 (file.file_name.clone(), rel, None, None, indexed)
             } else {
