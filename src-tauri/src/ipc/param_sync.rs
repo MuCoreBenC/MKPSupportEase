@@ -836,9 +836,11 @@ fn apply_at(
          * 身份 / 母本原样保留；没有账时不硬填当前源（那可能是别的分支取的字节）。
          */
         if remaining == 0 {
+            /* Tag 来自这份文件自己的资产记录，不取 catalog 第一条。 */
+            let release = runtime::asset_resolver::release_of_cloud_file(&catalog, &cloud_file);
             let stamp = runtime::source_ledger::CatalogStamp {
-                release_tag: catalog.asset_releases.first().map(|r| r.tag.as_str()),
-                release_version: catalog.asset_releases.first().map(|r| r.version.as_str()),
+                release_tag: release.as_ref().map(|r| r.tag.as_str()),
+                release_version: release.as_ref().map(|r| r.version.as_str()),
                 source_channel: catalog.source_channel.as_deref(),
                 catalog_id: catalog.catalog_id.as_deref(),
                 revision: &catalog.revision,

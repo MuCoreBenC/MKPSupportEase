@@ -1554,8 +1554,9 @@ pub fn save_cloud_as_new(
     new_name: &str,
     identity: Option<&SourceIdentity>,
     line: Option<&CatalogLine>,
+    release: Option<&crate::runtime::catalog::AssetRelease>,
 ) -> Result<FileIdentity, AppError> {
-    save_cloud_as_new_in(user_root, None, file, cloud_text, new_name, identity, line)
+    save_cloud_as_new_in(user_root, None, file, cloud_text, new_name, identity, line, release)
 }
 
 /// 同 [`save_cloud_as_new`]，但可以落到**分支文件夹**里（`presets-local/<subdir>/`）。
@@ -1570,6 +1571,7 @@ pub fn save_cloud_as_new_in(
     new_name: &str,
     identity: Option<&SourceIdentity>,
     line: Option<&CatalogLine>,
+    release: Option<&crate::runtime::catalog::AssetRelease>,
 ) -> Result<FileIdentity, AppError> {
     if file.kind != PRESET {
         return Err(AppError::invalid_argument(messages::text(
@@ -1600,6 +1602,11 @@ pub fn save_cloud_as_new_in(
         generated_at: line.and_then(|l| l.generated_at.clone()),
         sha256: Some(source_record::sha256_hex(cloud_text)),
         catalog: line.map(|l| l.catalog_id.clone()),
+        release_tag: release.map(|r| r.tag.clone()),
+        release_version: release.map(|r| r.version.clone()),
+        content_digest: release.map(|r| r.sha256.clone()),
+        asset_kind: release.map(|_| "mkp".to_owned()),
+        asset_key: release.map(|r| r.asset_key.clone()),
         ..SourceRef::default()
     };
     let body = source_record::copy_from_cloud(
@@ -3386,6 +3393,7 @@ mod tests {
             "本地 A1 标准版.toml",
             None,
             None,
+            None,
         )
         .unwrap();
         assert_eq!(done.path, "presets-local/本地 A1 标准版.toml");
@@ -3422,6 +3430,7 @@ mod tests {
             "已经在了.toml",
             None,
             None,
+            None,
         )
         .unwrap_err();
         assert!(e.message.contains("换个名字"), "{}", e.message);
@@ -3444,7 +3453,7 @@ mod tests {
         let user = tempfile::tempdir().unwrap();
         let file = entry_bytes("A1-standard.toml", "涂胶宽度 = 1.0\n");
         assert!(
-            save_cloud_as_new(user.path(), &file, "涂胶宽度 = 1.0\n", "  ", None, None).is_err()
+            save_cloud_as_new(user.path(), &file, "涂胶宽度 = 1.0\n", "  ", None, None, None).is_err()
         );
         assert!(
             save_cloud_as_new(
@@ -3452,6 +3461,7 @@ mod tests {
                 &file,
                 "涂胶宽度 = 1.0\n",
                 "别的.txt",
+                None,
                 None,
                 None
             )
@@ -3464,6 +3474,7 @@ mod tests {
             &file,
             "涂胶宽度 = 1.0\n",
             "../外面.toml",
+            None,
             None,
             None,
         )
@@ -3487,6 +3498,7 @@ mod tests {
             "A1-standard.toml",
             None,
             None,
+            None,
         )
         .unwrap();
         assert_eq!(main.path, "presets-local/main/A1-standard.toml");
@@ -3501,6 +3513,7 @@ mod tests {
             "A1-standard.toml",
             None,
             None,
+            None,
         )
         .unwrap();
         assert_eq!(delivery.path, "presets-local/delivery/A1-standard.toml");
@@ -3513,6 +3526,7 @@ mod tests {
             &file,
             "涂胶宽度 = 1.0\n",
             "A1-standard.toml",
+            None,
             None,
             None,
         )
@@ -3541,6 +3555,7 @@ mod tests {
             "有身份.toml",
             Some(&id),
             None,
+            None,
         )
         .unwrap();
         let text = String::from_utf8(std::fs::read(user.path().join(&with.path)).unwrap()).unwrap();
@@ -3555,6 +3570,7 @@ mod tests {
             &file,
             "涂胶宽度 = 1.0\n",
             "无身份.toml",
+            None,
             None,
             None,
         )
@@ -3577,7 +3593,7 @@ mod tests {
             kind: "bbs_profile".to_owned(),
             ..entry_bytes("MKPProcess.json", "{}")
         };
-        let e = save_cloud_as_new(user.path(), &file, "{}", "本地.json", None, None).unwrap_err();
+        let e = save_cloud_as_new(user.path(), &file, "{}", "本地.json", None, None, None).unwrap_err();
         assert!(e.message.contains("不是 MKP 预设"), "{}", e.message);
     }
 
@@ -3598,6 +3614,7 @@ mod tests {
             &file,
             "涂胶宽度 = 1.0\n",
             "新的一份.toml",
+            None,
             None,
             None,
         )

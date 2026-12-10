@@ -94,6 +94,50 @@ fn gate_catalog_file(
     }
 }
 
+/// M7 事务补偿：来源账写失败时删掉刚落盘的文件，不留"有文件没身份"的半更新状态。
+/// 抽成纯函数以便故障演练直接注入一个失败的账本写入结果。
+fn commit_or_rollback_file(
+    user: &std::path::Path,
+    rel: &str,
+    ledger_result: Result<(), AppError>,
+) -> Result<(), AppError> {
+    if let Err(e) = ledger_result {
+        let _ = std::fs::remove_file(crate::fsx::paths::resolve_in(user, rel)?);
+        return Err(e);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod m7_fault_tests {
+    use super::*;
+
+    #[test]
+    fn ledger_write_failure_rolls_back_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let rel = "presets-local/A1-fault.toml";
+        let path = crate::fsx::paths::resolve_in(dir.path(), rel).unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "文件内容").unwrap();
+
+        let failed = Err::<(), AppError>(AppError::io("来源账写失败"));
+        assert!(commit_or_rollback_file(dir.path(), rel, failed).is_err());
+        assert!(!path.exists(), "账没记上 ⇒ 文件必须被回滚，不能留半更新");
+    }
+
+    #[test]
+    fn ledger_write_success_keeps_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let rel = "presets-local/A1-ok.toml";
+        let path = crate::fsx::paths::resolve_in(dir.path(), rel).unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "文件内容").unwrap();
+
+        assert!(commit_or_rollback_file(dir.path(), rel, Ok(())).is_ok());
+        assert!(path.exists(), "账记上 ⇒ 文件保留");
+    }
+}
+
 pub(super) fn enter_download(action: &str, file_name: &str) -> Option<DownloadGuard> {
     let key = format!("{action}:{file_name}");
     let mut set = downloads_in_flight().lock().ok()?;
@@ -864,20 +908,26 @@ pub async fn fetch_cloud_preset(
                     &file.file_name,
                     identity.as_ref(),
                     line.as_ref(),
+                    release.as_ref(),
                 )?;
                 /* ★ 原文镜像：下载**落盘之后**覆盖一份 —— 文件此刻就是云端那一版的原样，
                 「恢复默认值」退的就是它（见 `runtime::baseline` 模块头） */
                 let _ = runtime::baseline::refresh_origin_copy(&root, &user, &rel);
                 /* 来路账：记不上不影响下载本身，但回执里要如实说这一格没记上 */
-                let indexed = runtime::source_ledger::record_download(
+                /* 来源账是文件身份的一部分：记不上就等于这份文件没有身份，
+                   整笔下载失败（不许只把 indexed 置 false 然后返回成功）。 */
+                /* 来源账是文件身份的一部分。写账失败时**补偿删除刚写的文件**，
+                   不留"有文件没身份"的半更新状态（M7 事务不变量）。 */
+                let ledger = runtime::source_ledger::record_download(
                     &root,
                     &rel,
                     identity.as_ref(),
                     &file.file_name,
                     &stamp,
                     source_sha,
-                )
-                .is_ok();
+                );
+                commit_or_rollback_file(&user, &rel, ledger)?;
+                let indexed = true;
                 (file.file_name.clone(), rel, None, None, indexed)
             } else if rename_if_taken == Some(true) || occupied_by_own {
                 /*
@@ -899,19 +949,25 @@ pub async fn fetch_cloud_preset(
                     &name,
                     identity.as_ref(),
                     line.as_ref(),
+                    release.as_ref(),
                 )?;
                 /* 原文镜像同上一支 */
                 let _ = runtime::baseline::refresh_origin_copy(&root, &user, &rel);
                 /* 撞名另存也是从云端下载来的，照样记（用户看到的仍不是"拷贝"） */
-                let indexed = runtime::source_ledger::record_download(
+                /* 来源账是文件身份的一部分：记不上就等于这份文件没有身份，
+                   整笔下载失败（不许只把 indexed 置 false 然后返回成功）。 */
+                /* 来源账是文件身份的一部分。写账失败时**补偿删除刚写的文件**，
+                   不留"有文件没身份"的半更新状态（M7 事务不变量）。 */
+                let ledger = runtime::source_ledger::record_download(
                     &root,
                     &rel,
                     identity.as_ref(),
                     &file.file_name,
                     &stamp,
                     source_sha,
-                )
-                .is_ok();
+                );
+                commit_or_rollback_file(&user, &rel, ledger)?;
+                let indexed = true;
                 (name, rel, None, None, indexed)
             } else if local_is_current_version(&target, source_sha) {
                 /*
@@ -924,15 +980,20 @@ pub async fn fetch_cloud_preset(
                  * 缺了它就会"本地已是最新、云端仍给下载"。`record_download` 按 path 覆盖，
                  * 已有的那一条会被刷新而不是再添一份。
                  */
-                let indexed = runtime::source_ledger::record_download(
+                /* 来源账是文件身份的一部分：记不上就等于这份文件没有身份，
+                   整笔下载失败（不许只把 indexed 置 false 然后返回成功）。 */
+                /* 来源账是文件身份的一部分。写账失败时**补偿删除刚写的文件**，
+                   不留"有文件没身份"的半更新状态（M7 事务不变量）。 */
+                let ledger = runtime::source_ledger::record_download(
                     &root,
                     &rel,
                     identity.as_ref(),
                     &file.file_name,
                     &stamp,
                     source_sha,
-                )
-                .is_ok();
+                );
+                commit_or_rollback_file(&user, &rel, ledger)?;
+                let indexed = true;
                 (file.file_name.clone(), rel, None, None, indexed)
             } else {
                 /* 默认：不动它 —— 把"谁占了 + 会改成什么"交给界面问 */

@@ -52,7 +52,7 @@ impl CompatResult {
 }
 
 /// 一份资产的解析结果。
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Resolution {
     pub asset_kind: AssetKind,
     pub asset_key: String,
@@ -225,6 +225,39 @@ pub fn gate_download(
     }
 }
 
+/// 按交付文件找它**自己**的资产发布记录（不按兼容过滤，只取该 assetKey 的最新 Active）。
+///
+/// 来源记录必须用这个函数取值 —— 绝不取 `catalog.asset_releases.first()`：
+/// 多资产目录下第一条可能是别的机型，记进来的 Tag 就是假的。
+/// 索引为空或该资产没发布过时返回 `None`（照实说不知道，不编）。
+pub fn release_of_file(
+    catalog: &super::catalog::Catalog,
+    file: &super::catalog::CatalogFile,
+) -> Option<super::catalog::AssetRelease> {
+    use super::catalog::AssetKind;
+    let kind = if file.kind == super::catalog::kind::PRESET {
+        AssetKind::Mkp
+    } else {
+        AssetKind::Slicer
+    };
+    let asset_key = if file.version_id.is_empty() {
+        file.machine_id.clone()
+    } else {
+        format!("{}/{}", file.machine_id, file.version_id)
+    };
+    super::asset_release::newest_active(&catalog.asset_releases, kind, &asset_key, |_| true).cloned()
+}
+
+/// 按云端文件名找它自己的发布记录。来源账写 Tag 时**必须**走这里，
+/// 不许取 `asset_releases.first()`（多资产目录下那是别的机型的身份）。
+pub fn release_of_cloud_file(
+    catalog: &super::catalog::Catalog,
+    file_name: &str,
+) -> Option<super::catalog::AssetRelease> {
+    let file = catalog.files.iter().find(|f| f.file_name == file_name)?;
+    release_of_file(catalog, file)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -255,6 +288,82 @@ mod tests {
             gate_download(&strict, AssetKind::Mkp, "A1_MINI-fast"),
             Err(GateError::NotSupported { .. }),
         ));
+    }
+
+    /// M6：套餐一次请求多资产 与 单独下载逐个请求，Resolution 必须逐字段相等。
+    /// 套餐不参与版本选择——它只是把多个资产请求打包送进同一个解析器。
+    #[test]
+    fn bundle_and_single_download_yield_identical_resolutions() {
+        let catalog = Catalog {
+            asset_releases: vec![mkp("0.19.1.8", 1), slicer("3")],
+            ..Catalog::default()
+        };
+        let caps = ClientCapabilities {
+            supported_schema_versions: vec![1, 2, 3],
+            capabilities: vec![],
+        };
+        let bundle = resolve_assets(&ResolveInput {
+            releases: &catalog.asset_releases,
+            rules: &catalog.compatibility_rules,
+            channel: None,
+            client: &caps,
+            requests: &[
+                AssetRequest { asset_kind: AssetKind::Mkp, asset_key: "A1_MINI-fast".to_owned() },
+                AssetRequest { asset_kind: AssetKind::Slicer, asset_key: "core".to_owned() },
+            ],
+        });
+        let singles: Vec<_> = bundle
+            .iter()
+            .map(|b| resolve_assets(&ResolveInput {
+                releases: &catalog.asset_releases,
+                rules: &catalog.compatibility_rules,
+                channel: None,
+                client: &caps,
+                requests: &[AssetRequest {
+                    asset_kind: b.asset_kind,
+                    asset_key: b.asset_key.clone(),
+                }],
+            }).remove(0))
+            .collect();
+        assert_eq!(bundle.len(), 2, "套餐解析出 MKP + 切片器两项");
+        assert_eq!(bundle, singles, "套餐与单独下载逐字段一致（版本/Tag/SHA/兼容结果）");
+        assert_eq!(bundle[0].chosen.as_ref().unwrap().tag, "preset-v0.19.1.8");
+        assert_eq!(bundle[1].chosen.as_ref().unwrap().tag, "slicer-v3");
+    }
+
+    /// 回归：多资产目录下，按文件名查到的 Tag 必须属于**那个文件自己的资产**，
+    /// 绝不取 `asset_releases.first()`（首项 A1_MINI、目标 P1S 时会记错身份）。
+    #[test]
+    fn source_tag_comes_from_the_target_asset_not_the_first_release() {
+        use crate::runtime::catalog::CatalogFile;
+        let a1 = make_release(
+            AssetKind::Mkp, "A1_MINI/fast", "0.19.1.8", "preset-v0.19.1.8",
+            "c1", "d1", "2026-01-01T00:00:00Z", Some("0.19.1".to_owned()),
+            Some(Compatibility { schema_version: 1, required_capabilities: vec![], client_version_hint: None }),
+        );
+        let p1s = make_release(
+            AssetKind::Mkp, "P1S/lite", "0.21.1.0", "preset-v0.21.1.0",
+            "c2", "d2", "2026-02-01T00:00:00Z", Some("0.21.1".to_owned()),
+            Some(Compatibility { schema_version: 3, required_capabilities: vec![], client_version_hint: None }),
+        );
+        let catalog = Catalog {
+            asset_releases: vec![a1, p1s], // A1 在前，P1S 在后 —— 模拟 first() 陷阱
+            files: vec![CatalogFile {
+                kind: crate::runtime::catalog::kind::PRESET.to_owned(),
+                file_name: "P1S-lite.toml".to_owned(),
+                path: "mkp/presets/P1S-lite.toml".to_owned(),
+                machine_id: "P1S".to_owned(),
+                version_id: "lite".to_owned(),
+                sha256: Some("d2".to_owned()),
+                size: Some(10),
+            }],
+            ..Catalog::default()
+        };
+        let got = release_of_cloud_file(&catalog, "P1S-lite.toml").expect("P1S 有自己的发布记录");
+        assert_eq!(got.tag, "preset-v0.21.1.0", "Tag 必须来自目标资产 P1S，而非第一条 A1_MINI");
+        assert_eq!(got.asset_key, "P1S/lite");
+        assert_eq!(got.sha256, "d2");
+        assert!(release_of_cloud_file(&catalog, "nonexistent.toml").is_none(), "查不到就照实说");
     }
 
     fn mkp(v: &str, schema: u32) -> AssetRelease {

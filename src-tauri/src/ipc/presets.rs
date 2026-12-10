@@ -542,6 +542,12 @@ pub fn resolve_asset_versions(
 
     traced("resolveAssetVersions", |_| {
         let catalog = load_presets(&app)?;
+        /* 切片器只有一条资产线，前端套餐清单不携带它的 assetKey（历史传 'bbs'）。
+           按目录里实际登记的 Slicer 资产键纠正，避免"索引通了却永远 NoCandidate"。
+           MKP 的 key 由前端给（machineId/versionId），照原样用。 */
+        let slicer_key = catalog.asset_releases.iter().find(|r| r.asset_kind == AssetKind::Slicer)
+            .map(|r| r.asset_key.clone());
+        let mut seen = std::collections::BTreeSet::new();
         let reqs: Vec<AssetRequest> = requests
             .into_iter()
             .filter_map(|r| {
@@ -550,7 +556,12 @@ pub fn resolve_asset_versions(
                     "slicer" => AssetKind::Slicer,
                     _ => return None,
                 };
-                Some(AssetRequest { asset_kind: kind, asset_key: r.asset_key })
+                let key = if kind == AssetKind::Slicer {
+                    slicer_key.clone().unwrap_or(r.asset_key)
+                } else { r.asset_key };
+                /* 重复资产只解析一次 —— 套餐清单里同一资产出现两次不该得到两份 Resolution。 */
+                if !seen.insert((r.asset_kind.clone(), key.clone())) { return None; }
+                Some(AssetRequest { asset_kind: kind, asset_key: key })
             })
             .collect();
         let caps = ClientCapabilities {

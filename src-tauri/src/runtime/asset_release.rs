@@ -176,13 +176,17 @@ pub fn build_releases_for_publish(
         .as_deref()
         .map(base_of)
         .unwrap_or_else(|| "0.0.0".to_owned());
-    let compat = catalog.compatibility_rules.first().map(|r| {
-        super::catalog::Compatibility {
+    /* 兼容性必须取**当前目录结构签名**对应的那一条规则，不能取 first()：
+       规则表按签名登记多代，first() 会拿 gen1 的声明去标记 gen2 的发布。 */
+    let compat = catalog
+        .compatibility_rules
+        .iter()
+        .find(|r| r.signature == catalog.structure_signature)
+        .map(|r| super::catalog::Compatibility {
             schema_version: r.schema_version,
             required_capabilities: r.required_capabilities.clone(),
             client_version_hint: catalog.min_client_version.clone(),
-        }
-    });
+        });
     let mut out = catalog.asset_releases.clone();
 
     let mkp_files: Vec<&CatalogFile> = catalog
@@ -291,7 +295,15 @@ mod tests {
 
         let mut c = Catalog::default();
         c.min_client_version = Some("0.0.6-preview.2".to_owned());
+        c.structure_signature = "2242174c52e8a9b6".to_owned();
         c.compatibility_rules = vec![CompatibilityRule {
+            /* gen1 放在第一条：若实现取 first()，下面 schema_version 断言会拿到 1 而红。 */
+            signature: "cb1080919d39b2bd".to_owned(),
+            schema_version: 1,
+            required_capabilities: vec![],
+            min_client: "0.0.1".to_owned(),
+            note: String::new(),
+        }, CompatibilityRule {
             signature: "2242174c52e8a9b6".to_owned(),
             schema_version: 2,
             required_capabilities: vec!["preset.flow-ratio".to_owned()],

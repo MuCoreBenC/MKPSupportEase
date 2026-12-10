@@ -1320,9 +1320,12 @@ pub async fn commit_preset_draft(app: AppHandle) -> Result<CommittedDraftDto, Ap
                  * 只把目录四格推进到当前这一代；没有账 ⇒ 按下载记。
                  */
                 if let Ok(catalog) = runtime::load_released_catalog(&root) {
+                    /* Tag 必须来自**这份文件自己**的资产发布记录，不能取 first()。 */
+                    let release =
+                        runtime::asset_resolver::release_of_cloud_file(&catalog, &draft.source_file_name);
                     let stamp = crate::runtime::source_ledger::CatalogStamp {
-                        release_tag: catalog.asset_releases.first().map(|r| r.tag.as_str()),
-                        release_version: catalog.asset_releases.first().map(|r| r.version.as_str()),
+                        release_tag: release.as_ref().map(|r| r.tag.as_str()),
+                        release_version: release.as_ref().map(|r| r.version.as_str()),
                         source_channel: catalog.source_channel.as_deref(),
                         catalog_id: catalog.catalog_id.as_deref(),
                         revision: &catalog.revision,
