@@ -337,14 +337,24 @@ fn segments(path: &str) -> Vec<(&str, Option<usize>)> {
 
 /* ---------- 规则表（人显式登记的那半） ---------- */
 
-/// 一条登记：这个结构签名**最低需要哪个正式客户端版本**。
+/// 一条登记：这个结构签名**最低需要哪个正式客户端版本**，以及它的结构身份。
+///
+/// `schema_version` + `required_capabilities` 是最终兼容判据；`min_client` / 签名只做快速筛选。
+/// 这张表是 schema/capability 的**单一真值**，目录侧的 `CompatibilityRule` 由它派生。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Rule {
     /// 结构签名（16 位 hex，见 [`signature_of`]）
     pub signature: String,
-    /// 最低**正式**客户端版本。**不要求这个版本已经发布**（§5.3：Dev 场景）
+    /// 最低**正式**客户端版本。**不要求这个版本已经发布**（§5.3：Dev 场景）。
+    /// 只做快速筛选，不参与最终兼容判定。
     pub min_client: String,
+    /// 结构版本：最终兼容判据之一。缺值时为 0（老登记未升级）。
+    #[serde(default)]
+    pub schema_version: u32,
+    /// 必需能力：最终兼容判据之一。
+    #[serde(default)]
+    pub required_capabilities: Vec<String>,
     /// 为什么是这个版本（人写给下一个人看的）
     #[serde(default)]
     pub note: String,
@@ -435,6 +445,21 @@ impl RuleTable {
 
     pub fn entries(&self) -> &[Rule] {
         &self.entries
+    }
+
+    /// 派生随目录下发的兼容性规则副本。目录侧只读这份，不回读源 TOML ——
+    /// 由此结构规则表（本表）是 schema/capability 的唯一真值。
+    pub fn compatibility_rules(&self) -> Vec<crate::runtime::catalog::CompatibilityRule> {
+        self.entries
+            .iter()
+            .map(|r| crate::runtime::catalog::CompatibilityRule {
+                signature: r.signature.clone(),
+                schema_version: r.schema_version,
+                required_capabilities: r.required_capabilities.clone(),
+                min_client: r.min_client.clone(),
+                note: r.note.clone(),
+            })
+            .collect()
     }
 
     pub fn is_empty(&self) -> bool {

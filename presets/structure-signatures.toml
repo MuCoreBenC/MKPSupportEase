@@ -20,6 +20,8 @@
 [[signature]]
 signature = 'cb1080919d39b2bd'
 minClient = '0.0.1'
+schemaVersion = 1
+requiredCapabilities = []
 note = '''
 第一代结构（2026-10-04）。
 
@@ -38,6 +40,8 @@ note = '''
 [[signature]]
 signature = '2242174c52e8a9b6'
 minClient = '0.0.6'
+schemaVersion = 2
+requiredCapabilities = []
 note = '''
 第二代结构（2026-10-05，资源寻址改造，`docs/RESOURCE-ADDRESSING-ROADMAP.md`）。
 

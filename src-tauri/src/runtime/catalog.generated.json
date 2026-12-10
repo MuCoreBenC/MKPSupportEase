@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "6f1cb9638de3960f",
+  "revision": "bfe2cffda8d2d2f8",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -8364,5 +8364,22 @@
     "X1C-lite.toml": "2026-12-10T13:04:21+08:00"
   },
   "structureSignature": "2242174c52e8a9b6",
-  "minClientVersion": "0.0.6"
+  "minClientVersion": "0.0.6",
+  "assetReleases": [],
+  "compatibilityRules": [
+    {
+      "signature": "cb1080919d39b2bd",
+      "schemaVersion": 1,
+      "requiredCapabilities": [],
+      "minClient": "0.0.1",
+      "note": "第一代结构（2026-10-04）。\n\n`minClient` 写 0.0.1 是个事实陈述，不是偷懒：**这个项目还没有发布过任何正式客户端**\n——`src-tauri/Cargo.toml`、`tauri.conf.json`、根 `package.json` 三处都是 0.0.1，也没有\n发版流程。所以\"读得懂这一代的最老正式版\"就是它。\n\n结构上这一代是**新起点**：`catalog.path` 的基准从 `mkp/…` 改成**发布根 `presets/`**\n（第一刀，甲案）。那是一次**语义变化**——字段名与类型一个都没动，所以签名本身看不出它，\n是 `STRUCTURE_EPOCH = 1` 把它记下来的（`runtime::structure` 的模块头讲了为什么必须有人签字）。\n\n下一次结构变化时，这一条**不要改**：复制一份、换成新的签名，`minClient` 填那个**将要**\n发布的版本号。历史条目留着——它记录的是\"老客户端那时候读到的是哪一代\"。\n"
+    },
+    {
+      "signature": "2242174c52e8a9b6",
+      "schemaVersion": 2,
+      "requiredCapabilities": [],
+      "minClient": "0.0.6",
+      "note": "第二代结构（2026-10-05，资源寻址改造，`docs/RESOURCE-ADDRESSING-ROADMAP.md`）。\n\n字段名与类型一个没动 —— 机器签名看不出这次变化，是 `STRUCTURE_EPOCH = 2` 记下的：\n交付目录 `presets/dist/` 改名 **`presets/delivery/`**（B 类 `catalog.path` 前缀随之从\n`dist/…` 变 `delivery/…`）；`release.json` 入住交付根；`source.json` 升级为\n**Source Manifest v2**（寻址规则声明，全相对引用 + `filesRoot`）。\n\n`minClient` 写 0.0.6 = 装有这代寻址的下一个正式客户端。老客户端（v0.0.4 / v0.0.5）\n的内置 bootstrap 地址指向旧 `presets/dist/source.json`，合并后 404 —— 按 §1③ 决策\n**有意搁浅**（作者机手动更新）。\n"
+    }
+  ]
 }

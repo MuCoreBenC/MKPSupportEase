@@ -147,6 +147,95 @@ pub struct Catalog {
     /// **不进 [`revision_of`]**。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub publish_serial: Option<u64>,
+    /// **数据源通道**：`official` / `development`。由数据源显式声明，不靠地址或分支推断。
+    /// 正式/开发同为同号异构时分叉判定（正式→`Inconsistent`，开发→正常更新）。
+    /// **不进 [`revision_of`]**（与 `publish_serial` 同类，是关于发布的元数据）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_channel: Option<String>,
+    /// 开发修订标识。开发快照每次生成新值；正式发布目录不带这一格。
+    /// **不进 [`revision_of`]**。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub development_revision: Option<String>,
+    /// 发布索引：各资产的可下载正式版本。客户端只读它来发现可用版本，
+    /// 不在运行时枚举 Git Tag。进 [`revision_of`]（索引是目录内容）。
+    #[serde(default)]
+    pub asset_releases: Vec<AssetRelease>,
+    /// 兼容性规则的目录侧副本（从结构规则表派生），随目录下发供客户端判定。
+    /// 进 [`revision_of`]：规则变化必须被"检查更新"看见。
+    #[serde(default)]
+    pub compatibility_rules: Vec<CompatibilityRule>,
+}
+
+/// 资产类型。两类独立管理版本：MKP 按客户端兼容性选择，切片器直接取最新。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AssetKind {
+    Mkp,
+    Slicer,
+}
+
+/// 发布状态。撤回版本保留历史但不参与推荐。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ReleaseStatus {
+    Active,
+    Withdrawn,
+    Invalid,
+}
+
+/// 一份正式资产发布（发布索引条目）。Tag 是正式身份，SHA 证明字节。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetRelease {
+    pub asset_kind: AssetKind,
+    pub asset_key: String,
+    /// 正式身份：`preset-v…` / `slicer-v…`
+    pub tag: String,
+    /// Tag 对应的提交身份，便于追溯
+    pub commit_sha: String,
+    /// 可读版本号，如 `0.19.1.8` / `3`
+    pub version: String,
+    /// 仅 MKP：所属客户端版本系列（快速筛选用）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_client_version: Option<String>,
+    /// 仅 MKP：结构版本 + 必需能力（最终判据）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compatibility: Option<Compatibility>,
+    pub sha256: String,
+    #[serde(default)]
+    pub status: ReleaseStatus,
+    pub published_at: String,
+}
+
+impl Default for ReleaseStatus {
+    fn default() -> Self {
+        Self::Active
+    }
+}
+
+/// 兼容判据：结构版本 + 必需能力。客户端版本提示只作快速筛选。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Compatibility {
+    pub schema_version: u32,
+    #[serde(default)]
+    pub required_capabilities: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_version_hint: Option<String>,
+}
+
+/// 目录侧兼容性规则条目（从结构规则表派生的单一真值副本）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompatibilityRule {
+    pub signature: String,
+    pub schema_version: u32,
+    #[serde(default)]
+    pub required_capabilities: Vec<String>,
+    /// 仅快速筛选，不参与最终判定
+    pub min_client: String,
+    #[serde(default)]
+    pub note: String,
 }
 
 /// catalog 里 definition 的注册表部分：字段定义 + 分组元数据 + 参数摆放。
@@ -791,6 +880,12 @@ impl Catalog {
                  */
                 catalog_id: None,
                 publish_serial: None,
+                /* 构建出的目录不带发布身份：通道/开发修订由发布侧或测试服务注入，
+                   发布索引与兼容规则由后续阶段从 Tag / 规则表填入。 */
+                source_channel: None,
+                development_revision: None,
+                asset_releases: Vec::new(),
+                compatibility_rules: Vec::new(),
             },
             missing,
         )
@@ -808,14 +903,19 @@ impl Catalog {
         self
     }
 
-    /// 把规则表登记的最低客户端版本填进来（发布侧与构建侧各调一次）。
+    /// 把规则表登记的最低客户端版本与兼容性规则副本填进来（发布侧与构建侧各调一次）。
     ///
     /// **查不到就留 `None`** —— 这一层不裁决"能不能发"，那是发布闸 ⑫ 的事。
     /// 但发出去的目录不会缺它：闸红着就出不了门。
+    ///
+    /// 兼容规则副本是目录内容（进 `revision_of`），填完必须重算指纹；
+    /// `min_client_version` 本身不进指纹，但重算一并覆盖，保持指纹与内容同源。
     pub fn apply_min_client(&mut self, rules: &crate::runtime::structure::RuleTable) {
         self.min_client_version = rules
             .rule_of(&self.structure_signature)
             .map(|r| r.min_client.clone());
+        self.compatibility_rules = rules.compatibility_rules();
+        self.revision = revision_of(self);
     }
 
     /* ---------- 消费端的只读访问面（ipc/presets 的九条命令从这里出数） ---------- */
@@ -915,6 +1015,9 @@ fn revision_of(catalog: &Catalog) -> String {
         /// 生成时间也是目录描述的一份事实：老目录没有这一格、新目录有，
         /// 不纳入指纹的话客户端刷新会判「已是最新」，永远拿不到它。
         generated_at_by_file: &'a BTreeMap<String, String>,
+        /// 发布索引与兼容规则是目录内容：新增/撤回一个资产版本，检查更新必须看得见
+        asset_releases: &'a [AssetRelease],
+        compatibility_rules: &'a [CompatibilityRule],
     }
     let bytes = serde_json::to_vec(&Payload {
         brands: &catalog.brands,
@@ -927,6 +1030,8 @@ fn revision_of(catalog: &Catalog) -> String {
         plates: &catalog.plates,
         files: &catalog.files,
         generated_at_by_file: &catalog.generated_at_by_file,
+        asset_releases: &catalog.asset_releases,
+        compatibility_rules: &catalog.compatibility_rules,
     })
     .unwrap_or_default();
     hex(&Sha256::digest(&bytes))[..16].to_owned()

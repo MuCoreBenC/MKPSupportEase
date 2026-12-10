@@ -85,7 +85,11 @@ import type {
   LocalFileIdentity,
   LocalPresetIdentity,
 } from '../../api'
-import type { SlicerTarget } from '../../api/contract'
+import type {
+  SlicerTarget,
+  PresetAssetRelease,
+  PresetCompatibilityRule,
+} from '../../api/contract'
 import { isAppError } from '../../api/contract'
 import { useLocale, useT } from '../../i18n'
 import { localizeMachines } from '../shared/dataLabel'
@@ -481,6 +485,11 @@ export interface PresetFeed {
    * 未知」那次误导的根源。改名之后它与目录里那一格同名，读的人不会认错来源。
    */
   publishedAt: string | null
+  /** 数据源通道：official / development；由数据源显式声明 */
+  sourceChannel: string | null
+  /** 发布索引与兼容规则：资产版本选择的唯一输入，前端不自行比较版本 */
+  assetReleases: PresetAssetRelease[]
+  compatibilityRules: PresetCompatibilityRule[]
   /** 文件名 → 这一份产物写出来的时刻（目录 `generatedAtByFile`）；老目录没有 ⇒ 空表 */
   generatedAtByFile: Record<string, string>
   /** 目录里登记的交付文件（**预设页认的那两类**：MKP + 切片器；源头已按 kind 分好类别） */
@@ -506,6 +515,9 @@ export interface PresetFeed {
 const EMPTY_PRESET_FEED: PresetFeed = {
   version: null,
   publishedAt: null,
+  sourceChannel: null,
+  assetReleases: [],
+  compatibilityRules: [],
   generatedAtByFile: {},
   /* 还没读到目录 ⇒ 发布身份也不知道（不是"没有身份"，是"还没问"） */
   catalogLine: null,
@@ -804,6 +816,9 @@ export function usePresetData(importRevision = 0): PresetData {
       version: catalog.revision,
       /* 发布时刻跟着目录走：随包 / 旧版目录没有这一格 → null（界面照实说未知） */
       publishedAt: catalog.publishedAt ?? null,
+      sourceChannel: catalog.sourceChannel ?? null,
+      assetReleases: catalog.assetReleases ?? [],
+      compatibilityRules: catalog.compatibilityRules ?? [],
       generatedAtByFile: catalog.generatedAtByFile ?? {},
       /*
        * **发布身份两格一组**（2026-10-28）：后端保证同生同死，这里不再各自兜底 ——

@@ -2226,6 +2226,41 @@ export interface CatalogGroup {
   members: CatalogGroupMember[]
 }
 
+/** 资产类型：MKP 按客户端兼容性选择，切片器直接取最新 */
+export type PresetAssetKind = 'mkp' | 'slicer'
+/** 发布状态：撤回版本保留历史，但不参与推荐 */
+export type PresetReleaseStatus = 'active' | 'withdrawn' | 'invalid'
+
+/** 兼容判据：结构版本 + 必需能力，客户端版本提示仅作快速筛选 */
+export interface PresetCompatibility {
+  schemaVersion: number
+  requiredCapabilities?: string[]
+  clientVersionHint?: string
+}
+
+/** 发布索引条目：Tag 是正式身份，SHA 证明字节 */
+export interface PresetAssetRelease {
+  assetKind: PresetAssetKind
+  assetKey: string
+  tag: string
+  commitSha: string
+  version: string
+  baseClientVersion?: string
+  compatibility?: PresetCompatibility
+  sha256: string
+  status?: PresetReleaseStatus
+  publishedAt: string
+}
+
+/** 兼容性规则的目录侧副本（从结构规则表派生，单一真值） */
+export interface PresetCompatibilityRule {
+  signature: string
+  schemaVersion: number
+  requiredCapabilities?: string[]
+  minClient: string
+  note?: string
+}
+
 export interface RuntimeCatalog {
   catalogSchema: number
   /** 目录指纹：源或交付产物变了它就变 —— 将来「该不该同步」看它，不作完整性校验 */
@@ -2297,6 +2332,14 @@ export interface RuntimeCatalog {
   registry: CatalogRegistry
   /** 打印板（2026-10-02）：机型持引用（`Machine.plateIds`），几何住这里，按 id 查 */
   plates: Plate[]
+  /** 数据源通道：official / development，由数据源显式声明 */
+  sourceChannel?: string
+  /** 开发修订标识；正式发布目录不带 */
+  developmentRevision?: string
+  /** 发布索引：资产版本选择只读它，不在前端枚举 Tag */
+  assetReleases?: PresetAssetRelease[]
+  /** 兼容规则目录侧副本，与结构规则表同源 */
+  compatibilityRules?: PresetCompatibilityRule[]
 }
 
 /**

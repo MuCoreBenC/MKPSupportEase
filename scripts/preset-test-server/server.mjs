@@ -82,6 +82,10 @@ const ROOT = resolve(
 )
 /* 发布序号 +1：见文件头那段 —— 只改响应，不改盘上的字节 */
 const BUMP = argv.includes('--bump-serial') || process.env.PRESET_TEST_BUMP_SERIAL === '1'
+/* 开发渠道：显式声明 sourceChannel=development + developmentRevision，不靠 IP/分支猜测。
+   BUMP 保留作过渡手段，两者互不排斥。 */
+const DEV_CHANNEL = argOf('--channel', '') === 'development'
+const DEV_REVISION = argOf('--dev-revision', `dev-rev-${Date.now().toString(36)}`)
 
 /* 本地发布覆盖层：`--local-release [目录]` → `PRESET_TEST_LOCAL_RELEASE` → 关。
    给了这一格，`/delivery/<名字>` 会**先**去那份目录里找（找到就顶掉仓库里那一份）。 */
@@ -144,12 +148,17 @@ const server = createServer((req, res) => {
   }
   readFile(target).then(
     (buf) => {
-      /* 序号 +1：只碰 `catalog.json` 这一份响应的一格，其余字节原样 */
-      if (BUMP && target.endsWith(`${sep}catalog.json`)) {
+      /* 只碰 `catalog.json` 这一份响应，其余字节原样（盘上一个字节不动） */
+      if ((BUMP || DEV_CHANNEL) && target.endsWith(`${sep}catalog.json`)) {
         try {
           const catalog = JSON.parse(buf.toString('utf8'))
           /* 只拨号，不碰 `publishedAt`：那个时刻属于发布，不属于这次请求（见文件头那段） */
-          catalog.publishSerial = Number(catalog.publishSerial ?? 1) + 1
+          if (BUMP) catalog.publishSerial = Number(catalog.publishSerial ?? 1) + 1
+          /* 开发渠道显式声明：客户端据此把同修订换内容判为正常更新，不报云端数据异常 */
+          if (DEV_CHANNEL) {
+            catalog.sourceChannel = 'development'
+            catalog.developmentRevision = DEV_REVISION
+          }
           buf = Buffer.from(JSON.stringify(catalog, null, 2), 'utf8')
         } catch {
           /* 读不出 JSON 就照原样端出去 —— 客户端那边会如实说"目录读不出来"，
