@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "spaces": {
+    "production": {
+      "github": {
+        "owner": "MuCoreBenC",
+        "repo": "MKPSupportEase",
+        "branch": "main",
+        "path": "preset-data/production/delivery/source.json"
+      },
+      "gitee": {
+        "owner": "MuCoreBenC",
+        "repo": "MKPSupportEase",
+        "branch": "main",
+        "path": "preset-data/production/delivery/source.json"
+      }
+    },
+    "development": {
+      "github": {
+        "owner": "MuCoreBenC",
+        "repo": "MKPSupportEase",
+        "branch": "feat/preset-versioning-rework",
+        "path": "preset-data/development/delivery/source.json"
+      },
+      "gitee": {
+        "owner": "MuCoreBenC",
+        "repo": "MKPSupportEase",
+        "branch": "feat/preset-versioning-rework",
+        "path": "preset-data/development/delivery/source.json"
+      }
+    },
+    "testing": {
+      "github": {
+        "owner": "MuCoreBenC",
+        "repo": "MKPSupportEase",
+        "branch": "testing",
+        "path": "preset-data/testing/delivery/source.json"
+      },
+      "gitee": {
+        "owner": "MuCoreBenC",
+        "repo": "MKPSupportEase",
+        "branch": "testing",
+        "path": "preset-data/testing/delivery/source.json"
+      }
+    }
+  }
+}

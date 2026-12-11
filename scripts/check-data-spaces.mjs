@@ -63,9 +63,24 @@ for (const space of SPACES) {
   check(`${space} 无跨空间路径引用`, leaked.length === 0, leaked.join(','))
 }
 
-/* 3. 空间选择配置 */
+/* 3. 空间选择配置（selector 与 identity 两份职责分离） */
 const choice = readJson(join(ROOT, 'workbench', 'data-space.json')).dataSpace
 check('data-space.json 是三值之一', VALID.has(choice), String(choice))
+const spacesCfg = readJson(join(ROOT, 'workbench', 'data-spaces.json'))
+check('data-spaces.json schema=1', spacesCfg.schema === 1)
+check('data-spaces.json 声明三个空间', SPACES.every((s) => spacesCfg.spaces?.[s]))
+const expectedBranch = { production: 'main', development: 'feat/preset-versioning-rework', testing: 'testing' }
+for (const space of SPACES) {
+  for (const platform of ['github', 'gitee']) {
+    const id = spacesCfg.spaces?.[space]?.[platform]
+    check(`${space}/${platform} 身份齐备`, Boolean(id?.owner && id?.repo && id?.branch && id?.path))
+    check(`${space}/${platform} 分支归属正确`, id?.branch === expectedBranch[space], `${id?.branch}`)
+    check(`${space}/${platform} 路径归属正确`, id?.path === `preset-data/${space}/delivery/source.json`, `${id?.path}`)
+  }
+  const gh = spacesCfg.spaces[space].github
+  const gt = spacesCfg.spaces[space].gitee
+  check(`${space} 双源镜像同身份`, gh.owner === gt.owner && gh.repo === gt.repo && gh.branch === gt.branch && gh.path === gt.path)
+}
 
 /* 4. 旧空间 SHA 基线（存在基线文件时才校验） */
 const baseline = join(ROOT, '.scratch', 'm0-data-spaces-before.sha256')

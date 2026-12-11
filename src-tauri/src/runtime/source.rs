@@ -676,24 +676,34 @@ pub fn current_mode(root: &Path) -> Result<SourceMode, AppError> {
 /// 与「启动零网络」那两条判据都不受影响；地址按 [`CustomShape::Root`] 解析
 /// （= 在它下面读 `source.json`），所以给的是**服务根**，不是 `source.json` 的完整地址。
 #[cfg(debug_assertions)]
-fn debug_source_override() -> Option<SourceEntry> {
-    let url = std::env::var("MKPSE_PRESET_SOURCE_URL").ok()?;
-    let url = url.trim().to_owned();
+fn debug_source_override() -> Result<Option<SourceEntry>, AppError> {
+    let Some(raw) = std::env::var("MKPSE_PRESET_SOURCE_URL").ok() else {
+        return Ok(None);
+    };
+    let url = raw.trim().to_owned();
     if url.is_empty() {
-        return None;
+        return Ok(None);
     }
-    tracing::warn!(url = %url, "开发期源覆盖已启用（MKPSE_PRESET_SOURCE_URL）—— 只该在本地测试时看见");
-    Some(SourceEntry::Custom {
+    /* M0 修复：运行时覆盖必须过当前空间身份校验（失败关闭）。
+       不符合当前数据空间 owner/repo/branch/path 的 URL 一律 Err，
+       不回退 bootstrap 或内置源；错误可诊断。 */
+    if let Err(e) = super::data_space::validate_override(&url) {
+        return Err(AppError::invalid_argument(format!(
+            "MKPSE_PRESET_SOURCE_URL 被拒绝（与当前数据空间身份不符）：{e}"
+        )));
+    }
+    tracing::warn!(url = %url, "开发期源覆盖已启用（MKPSE_PRESET_SOURCE_URL）—— 已通过空间身份校验");
+    Ok(Some(SourceEntry::Custom {
         url,
         shape: CustomShape::Root,
         resolved: None,
-    })
+    }))
 }
 
 pub fn current_entry(root: &Path) -> Result<Option<SourceEntry>, AppError> {
     /* ★ 开发期覆盖排在最前（debug 构建才有；release 里这一段整个不存在） */
     #[cfg(debug_assertions)]
-    if let Some(entry) = debug_source_override() {
+    if let Some(entry) = debug_source_override()? {
         return Ok(Some(entry));
     }
 

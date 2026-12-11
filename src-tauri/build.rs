@@ -85,43 +85,77 @@ fn main() {
     let space = select_data_space();
     println!("cargo:rustc-env=MKPSE_DATA_SPACE={space}");
 
-    let configured = bootstrap_urls_from_workbench();
-    let suffix = format!("preset-data/{space}/delivery/source.json");
-    let derive = |url: &str| -> Result<String, String> {
-        let old = "presets/delivery/source.json";
-        if url.ends_with(old) {
-            Ok(format!("{}{}", &url[..url.len() - old.len()], suffix))
-        } else if url.contains(&suffix) {
-            Ok(url.to_owned()) // 已经指向所选空间
-        } else {
-            Err(format!("bootstrap URL 结尾既不是 {old}，也不含 {suffix}：{url}"))
-        }
-    };
-    let pick = |explicit: Option<String>, from_json: Option<String>| -> Option<String> {
-        match explicit {
-            Some(u) => {
-                /* 显式源必须指向所选空间，否则构建失败（防跨空间串读）。 */
-                if !u.contains(&suffix) {
-                    panic!("MKPSE_PRESET_SOURCE(_GITEE) 指向 {u}，与所选数据空间 {space} 不符（应含 {suffix}）");
+    /* 显式数据源身份：workbench/data-spaces.json 声明每空间 owner/repo/branch/path。
+       不再从旧 bootstrap 推导；两份配置职责分离。 */
+    let cfg = std::fs::read_to_string("../workbench/data-spaces.json")
+        .unwrap_or_else(|e| panic!("读取 workbench/data-spaces.json 失败: {e}"));
+    fn identity(text: &str, space: &str, platform: &str) -> (String, String, String, String) {
+        let (mut ins, mut inp) = (false, false);
+        let (mut o, mut r, mut b, mut p) = (String::new(), String::new(), String::new(), String::new());
+        for line in text.lines() {
+            let t = line.trim();
+            if !ins && t == format!("\"{space}\": {{") { ins = true; continue; }
+            if !ins { continue; }
+            if !inp && t == format!("\"{platform}\": {{") { inp = true; continue; }
+            if inp {
+                let pick = |k: &str| -> Option<String> {
+                    let pre = format!("\"{k}\": \"");
+                    t.strip_prefix(&pre).and_then(|v| v.find('"').map(|n| v[..n].to_owned()))
+                };
+                if let Some(v) = pick("owner") { o = v; continue; }
+                if let Some(v) = pick("repo") { r = v; continue; }
+                if let Some(v) = pick("branch") { b = v; continue; }
+                if let Some(v) = pick("path") { p = v; continue; }
+                if t == "}" && !o.is_empty() && !r.is_empty() && !b.is_empty() && !p.is_empty() {
+                    return (o, r, b, p);
                 }
-                Some(u)
             }
-            None => from_json.and_then(|u| match derive(&u) {
-                Ok(v) => Some(v),
-                Err(e) => panic!("无法从 bootstrap URL 推导 {space} 空间源：{e}"),
-            }),
+        }
+        panic!("data-spaces.json 缺少 {space}/{platform} 的 owner/repo/branch/path");
+    }
+    let (go, gr, gb, gp) = identity(&cfg, space, "github");
+    let (to, tr, tb, tp) = identity(&cfg, space, "gitee");
+    let gh_default = format!("https://raw.githubusercontent.com/{go}/{gr}/{gb}/{gp}");
+    let gt_default = format!("https://gitee.com/{to}/{tr}/raw/{tb}/{tp}");
+
+    /* 显式 URL 覆盖：解析后四段全匹配才允许，否则构建失败（失败关闭）。 */
+    fn url_id(url: &str) -> Option<(String, String, String, String)> {
+        let url = url.trim_end_matches('/');
+        let at = url.find("preset-data/")?;
+        let path = &url[at..];
+        if !path.ends_with("/delivery/source.json") { return None; }
+        let suffix = format!("/{path}");
+        if let Some(v) = url.strip_prefix("https://raw.githubusercontent.com/") {
+            let mut it = v.splitn(3, '/');
+            let owner = it.next()?; let repo = it.next()?; let tail = it.next()?;
+            if !tail.ends_with(&suffix) { return None; }
+            let branch = &tail[..tail.len()-suffix.len()];
+            if branch.is_empty() { return None; }
+            Some((owner.into(), repo.into(), branch.into(), path.into()))
+        } else if let Some(v) = url.strip_prefix("https://gitee.com/") {
+            let (head, tail) = v.split_once("/raw/")?;
+            let mut owners = head.split('/');
+            let owner = owners.next()?; let repo = owners.next()?;
+            if owners.next().is_some() { return None; }
+            if !tail.ends_with(&suffix) { return None; }
+            let branch = &tail[..tail.len()-suffix.len()];
+            if branch.is_empty() { return None; }
+            Some((owner.into(), repo.into(), branch.into(), path.into()))
+        } else { None }
+    }
+    let pick = |explicit: Option<String>, expected: &(String,String,String,String), default: String| -> String {
+        match explicit {
+            Some(u) if url_id(&u).as_ref() == Some(expected) => u,
+            Some(u) => panic!("显式源 URL 与 {space} 身份不符（owner/repo/branch/path 需全匹配）: {u}"),
+            None => default,
         }
     };
-    let github = pick(
-        std::env::var("MKPSE_PRESET_SOURCE").ok(),
-        configured.as_ref().and_then(|(gh, _)| gh.clone()),
-    );
-    let gitee = pick(
-        std::env::var("MKPSE_PRESET_SOURCE_GITEE").ok(),
-        configured.as_ref().and_then(|(_, gt)| gt.clone()),
-    );
-    if let Some(url) = github { println!("cargo:rustc-env=MKPSE_PRESET_SOURCE={url}"); }
-    if let Some(url) = gitee { println!("cargo:rustc-env=MKPSE_PRESET_SOURCE_GITEE={url}"); }
+    let github = pick(std::env::var("MKPSE_PRESET_SOURCE").ok(), &(go.clone(),gr.clone(),gb.clone(),gp.clone()), gh_default);
+    let gitee = pick(std::env::var("MKPSE_PRESET_SOURCE_GITEE").ok(), &(to.clone(),tr.clone(),tb.clone(),tp.clone()), gt_default);
+    println!("cargo:rustc-env=MKPSE_PRESET_SOURCE={github}");
+    println!("cargo:rustc-env=MKPSE_PRESET_SOURCE_GITEE={gitee}");
+    /* 运行时覆盖校验用：把当前空间的四段身份刻进二进制（两份配置各一份）。 */
+    println!("cargo:rustc-env=MKPSE_SPACE_IDS={}|{}|{}|{},{}|{}|{}|{}", go, gr, gb, gp, to, tr, tb, tp);
 
     tauri_build::build()
 }
@@ -184,26 +218,6 @@ fn emit_build_fingerprint() {
     );
 }
 
-/// 读工作台配置里那两个字段。**读不出 / 解析不出 / 是空串都当"没配"**（返回 `None`）——
-/// 构建脚本不挡构建：真正的解释权在运行时（没注入就是「还没配置」那一档）；
-/// 手改坏的配置下次在工作台里再保存一次就会被覆盖成好档。
-///
-/// 两个字段**各读各的**：只写了一个不该让另一个跟着丢。
-fn bootstrap_urls_from_workbench() -> Option<(Option<String>, Option<String>)> {
-    let text = std::fs::read_to_string("../workbench/bootstrap.json").ok()?;
-    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
-    let pick = |key: &str| {
-        value
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-    };
-    let github = pick("bootstrapUrl");
-    let gitee = pick("giteeBootstrapUrl");
-    if github.is_none() && gitee.is_none() {
-        return None;
-    }
-    Some((github, gitee))
-}
+/* 旧 workbench/bootstrap.json 的两格 URL 仍由旧客户端消费（见 docs/PRESET-DATA-SPACES-SPEC.md §2.3），
+   新架构的空间源已改由 workbench/data-spaces.json 显式声明，构建期不再读取 bootstrap.json。 */
+
