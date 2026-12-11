@@ -1,7 +1,7 @@
 {
   "name": "mkp-support-ease",
   "private": true,
-  "version": "0.0.20-preview.1",
+  "version": "0.0.20-preview.2",
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
@@ -16,7 +16,7 @@
     "tauri:workbench:build": "node scripts/tauri-workbench.mjs build",
     "preview": "vite preview",
     "check:layers": "node scripts/check-modal-layers.mjs",
-    "lint": "eslint . && stylelint \"src/**/*.css\" && node scripts/check-locate.mjs && node scripts/check-release-readiness.mjs --static && node scripts/check-pr.mjs && node scripts/check-copy.mjs && node scripts/check-modal-layers.mjs && node scripts/check-no-factory-defaults.mjs && node scripts/check-window-config.mjs && node scripts/check-data-spaces.mjs",
+    "lint": "eslint . && stylelint \"src/**/*.css\" && node scripts/check-locate.mjs && node scripts/check-release-readiness.mjs --static && node scripts/check-pr.mjs && node scripts/check-copy.mjs && node scripts/check-modal-layers.mjs && node scripts/check-no-factory-defaults.mjs && node scripts/check-window-config.mjs && node scripts/check-data-spaces.mjs && node scripts/check-catalog-compat.mjs",
     "test": "vitest run",
     "qa": "node scripts/qa/run.mjs",
     "qa:legacy": "node scripts/qa/run.mjs --legacy",

@@ -531,6 +531,18 @@ const EMPTY_PRESET_FEED: PresetFeed = {
   localUids: [],
 }
 
+/** 「云端发布」时间只认有效 Tag 的 publishedAt；撤回的 Tag 与目录 publishedAt 都不顶替。 */
+function latestTagPublishedAt(releases: PresetAssetRelease[] | undefined): string | null {
+  return (
+    (releases ?? [])
+      .filter((r) => r.status == null || r.status === 'active')
+      .map((r) => r.publishedAt)
+      .filter((s) => typeof s === 'string' && s.length > 0)
+      .sort()
+      .at(-1) ?? null
+  )
+}
+
 /**
  * 「本次运行已经检查过 Bootstrap 了吗」——**模块作用域**，所以它跟着这次 App 运行，
  * 不跟着这一页挂载。
@@ -822,8 +834,8 @@ export function usePresetData(importRevision = 0): PresetData {
     const staleList = listed.filter((p) => p.state === 'old' || p.state === 'tampered')
     return {
       version: catalog.revision,
-      /* 发布时刻跟着目录走：随包 / 旧版目录没有这一格 → null（界面照实说未知） */
-      publishedAt: catalog.publishedAt ?? null,
+      /* 云端发布 = 有效 Tag 的发布时间；没有 Tag 记录就 null（界面照实说未知） */
+      publishedAt: latestTagPublishedAt(catalog.assetReleases),
       sourceChannel: catalog.sourceChannel ?? null,
       assetReleases: catalog.assetReleases ?? [],
       compatibilityRules: catalog.compatibilityRules ?? [],
@@ -1209,7 +1221,16 @@ export function usePresetData(importRevision = 0): PresetData {
       setNeedsNewerClient(true)
       return 'unreadable'
     }
-    await api.applyRemoteUpdate()
+    try {
+      await api.applyRemoteUpdate()
+    } catch (e: unknown) {
+      /* 远端目录不兼容不是失败：不换目录、不报错，只开「需升级」那句，列表照常。 */
+      if (isAppError(e) && e.code === 'NOT_SUPPORTED') {
+        setNeedsNewerClient(true)
+        return 'unreadable'
+      }
+      throw e
+    }
     setNeedsNewerClient(false)
     /* 目录换了：两张表都以新目录为准重读（同一条出口，代次守卫管着先后） */
     await readPresetFeedInto().catch(() => {})

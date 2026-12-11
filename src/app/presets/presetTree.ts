@@ -2236,9 +2236,8 @@ export interface PresetRowsInput {
    */
   remarks: Record<string, string>
   /**
-   * **这次发布的时刻**（catalog 的 `publishedAt`，RFC3339 / UTC）—— 云端表 preset 行
-   * 「时间」列的来源，显示时前端转本机时区。null = 目录没带（随包 / 旧版发布），
-   * 那一列照实「未知」。
+   * **这份 Tag 发布的时刻**（有效 assetRelease.publishedAt，RFC3339 / UTC）—— 云端表
+   * 「时间」列的来源，显示时前端转本机时区。null = 没有 Tag 记录，那一列照实「未知」。
    */
   releaseAt: string | null
   /**
@@ -2271,7 +2270,7 @@ export interface PresetRowsInput {
  * 各归各的表（2026-10-06 起，此前"目录没有可信时间源"整列都是「未知」）：
  *
  *   事件时间         **这份字节怎么到的**（下载 / 替换，事件账）—— 本地表用
- *   `releaseAt`     **这次发布的时刻**（catalog.publishedAt，发布侧盖的戳）—— 云端表用
+ *   `releaseAt`     **这份 Tag 发布的时刻**（有效 assetRelease.publishedAt）—— 云端表用
  *
  * 都没有（随包目录没盖戳 / 认不出出身的字节）就照实「未知」，**不编**。
  */

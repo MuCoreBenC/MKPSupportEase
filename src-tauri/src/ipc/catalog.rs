@@ -65,6 +65,13 @@ fn gate_catalog_file(
     catalog: &runtime::Catalog,
     file: &runtime::catalog::CatalogFile,
 ) -> Result<Option<runtime::catalog::AssetRelease>, AppError> {
+    /* catalog 级兼容闸先于任何取字节：这一代目录本构建读不了就不下载。 */
+    if runtime::asset_resolver::gate_catalog(catalog).is_err() {
+        return Err(
+            AppError::not_supported(messages::text("ui.ipc.catalog.incompatible", &[]))
+                .with_message_code("E_CATALOG_INCOMPATIBLE_001"),
+        );
+    }
     let asset_key = if file.version_id.is_empty() {
         file.machine_id.clone()
     } else {
@@ -1029,14 +1036,15 @@ pub async fn fetch_cloud_preset(
              * 目录四格（id / 序号 / revision / 发布时间）与云端原文 SHA 一起定格：
              * 云端后来换代，这一格一个字都不改（= 界面的「本地版本时间」）。
              */
-            /* identity 已在占锁前算好，这里直接复用 */
+            /* identity 已在占锁前算好，这里直接复用；发布时间只认资产 Tag。 */
+            let tag_published_at = catalog.latest_release_published_at();
             let stamp = runtime::source_ledger::CatalogStamp {
                 catalog_id: catalog.catalog_id.as_deref(),
                 release_tag: release.as_ref().map(|r| r.tag.as_str()),
                 release_version: release.as_ref().map(|r| r.version.as_str()),
                 source_channel: catalog.source_channel.as_deref(),
                 revision: &catalog.revision,
-                published_at: catalog.published_at.as_deref(),
+                published_at: tag_published_at.as_deref(),
             };
             let source_sha = file.expected_sha();
             /*
@@ -1050,7 +1058,7 @@ pub async fn fetch_cloud_preset(
                     .as_ref()
                     .map(|id| runtime::download::ReleaseIdentity {
                         catalog_id: id.clone(),
-                        published_at: catalog.published_at.clone(),
+                        published_at: tag_published_at.clone(),
                     }),
                 catalog_revision: catalog.revision.clone(),
             };
@@ -1794,14 +1802,12 @@ pub async fn apply_remote_update(app: AppHandle) -> Result<String, AppError> {
 
             /* 先判定再落盘：读不懂就整次拒绝，盘上那份目录一个字节都不动。
             message 只写用户能懂的话 —— 结构签名 / 最低版本这些词不许出现在这里（禁区） */
-            if !runtime::structure::can_read(
-                &remote.structure_signature,
-                remote.min_client_version.as_deref(),
-            ) {
+            if runtime::asset_resolver::gate_catalog(&remote).is_err() {
                 return Err(AppError::not_supported(messages::text(
                     "ui.ipc.catalog.incompatible",
                     &[],
                 ))
+                .with_message_code("E_CATALOG_INCOMPATIBLE_001")
                 .with_detail(format!(
                     "远端目录结构签名 {} 本构建读不了（minClient={:?}）",
                     remote.structure_signature, remote.min_client_version
@@ -1866,6 +1872,28 @@ pub fn get_install_flavor() -> Result<String, AppError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn incompatible_catalog_is_refused_before_download() {
+        let catalog = runtime::Catalog {
+            structure_signature: "unknown-signature".to_owned(),
+            ..runtime::Catalog::default()
+        };
+        let file = runtime::catalog::CatalogFile {
+            kind: runtime::catalog::kind::PRESET.to_owned(),
+            file_name: "A1.toml".to_owned(),
+            path: "delivery/mkp/presets/A1.toml".to_owned(),
+            machine_id: "A1".to_owned(),
+            version_id: "fast".to_owned(),
+            sha256: None,
+            size: None,
+        };
+        let err = gate_catalog_file(&catalog, &file).unwrap_err();
+        assert_eq!(
+            err.message_code.as_deref(),
+            Some("E_CATALOG_INCOMPATIBLE_001")
+        );
+    }
 
     #[test]
     fn physical_lock_key_is_exclusive_by_actual_destination() {

@@ -193,6 +193,24 @@ pub enum GateError {
     },
 }
 
+/// catalog 级兼容闸的错误：读不了这一代目录，取字节之前就停。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CatalogGateError {
+    Incompatible,
+}
+
+/// 与 [`super::structure::can_read`] 同一判据：结构签名命中，或客户端版本满足最低要求。
+/// 空签名是老目录的"没声明"，不据此拒绝；不兼容 ⇒ 不下载、不换目录。
+pub fn gate_catalog(catalog: &super::catalog::Catalog) -> Result<(), CatalogGateError> {
+    let signature = catalog.structure_signature.as_str();
+    if !signature.is_empty()
+        && !super::structure::can_read(signature, catalog.min_client_version.as_deref())
+    {
+        return Err(CatalogGateError::Incompatible);
+    }
+    Ok(())
+}
+
 /// 三个下载入口共用的闸：索引非空即严格模式，只放行解析出的兼容版本。
 /// 返回的 `AssetRelease.tag` 是这次实际使用的版本身份，供下载记录追溯。
 pub fn gate_download(
@@ -275,6 +293,34 @@ mod tests {
             gate_download(&c, AssetKind::Mkp, "A1/fast"),
             Err(GateError::IndexNotReady),
         );
+    }
+
+    #[test]
+    fn catalog_gate_uses_the_same_rule_as_can_read() {
+        assert_eq!(
+            gate_catalog(&Catalog::default()),
+            Ok(()),
+            "空签名不据此拒绝"
+        );
+
+        let mut c = Catalog {
+            structure_signature: "unknown-signature".to_owned(),
+            ..Catalog::default()
+        };
+        assert_eq!(gate_catalog(&c), Err(CatalogGateError::Incompatible));
+
+        c.min_client_version = Some("0.0.1".to_owned());
+        assert_eq!(
+            gate_catalog(&c),
+            Ok(()),
+            "与 can_read 同口径：最低版本够也放行"
+        );
+
+        let c = Catalog {
+            structure_signature: super::super::structure::SUPPORTED_SIGNATURES[1].to_owned(),
+            ..Catalog::default()
+        };
+        assert_eq!(gate_catalog(&c), Ok(()));
     }
 
     #[test]

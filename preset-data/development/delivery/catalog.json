@@ -797,10 +797,7 @@
       "type": "guide",
       "name": "设置菜单",
       "path": "guides/bambu-menu.rendered.frame.webp",
-      "delivery": "download",
-      "variants": [
-        "guides/bambu-menu.rendered.webp"
-      ]
+      "delivery": "download"
     }
   ],
   "groups": [
@@ -8408,6 +8405,7 @@
   "structureSignature": "2242174c52e8a9b6",
   "minClientVersion": "0.0.6",
   "catalogId": "support-ease",
+  "publishSerial": 2,
   "assetReleases": [],
   "compatibilityRules": [
     {
@@ -8426,5 +8424,5 @@
     }
   ],
   "sourceChannel": "development",
-  "developmentRevision": "dev-rev-10db4fc91812"
+  "developmentRevision": "dev-rev-3875878dc706"
 }

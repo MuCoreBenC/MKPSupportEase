@@ -1367,7 +1367,7 @@ export interface BasedOnFacts {
   /** 当前生效的源身份 */
   cloudSource: string | null
   /**
-   * 当前云端目录自己的发布时刻（随包 bootstrap 目录没有）。
+   * 当前云端有效资产 Tag 的发布时刻；没有 Tag 记录就是 `null`。
    * **只在判定为「有新版本」时**才显示 —— 它不属于"你手上这份"。
    */
   cloudPublishedAt: string | null
@@ -1495,9 +1495,9 @@ export interface LocalPresetFile {
   /** 这份对应的云端目录文件名（认亲用；目录换路径也还认得出） */
   cloudFile: string | null
   /**
-   * ★ 「云端发布时刻」：这份对应的那一代目录**实际发布**的时刻（只说明目录发布，
-   * 不代表内容变过）。从没记过 ⇒ `null` → 界面写「未知」，
-   * **不回落文件修改时间 / `# release_time`**。
+   * ★ 「云端发布时刻」：这份对应的资产 Tag **实际发布**的时刻（只说明 Tag 发布，
+   * 不代表内容变过）。没有 Tag 记录 ⇒ `null` → 界面写「未知」，
+   * **不回落目录 publishedAt / 文件修改时间 / `# release_time`**。
    */
   versionPublishedAt: string | null
   /** 这份文件落进 `presets-local/` 的时刻（epoch 秒）：下载 / 拷贝 / 导入各按各的 */
@@ -1991,9 +1991,9 @@ export interface ArchivedFile {
   /** 这份旧字节的指纹 —— 替换事件与版本出身的对号键 */
   sha256: string
   /**
-   * 这一版**在云端发布**的时刻（RFC3339）。**跟着这一版走，不跟着操作走**：
-   * 查版本出身反查得到；链建立（2026-10-06）之前的版本查不到 = `null`
-   * —— 界面照实「未知（早于版本记忆）」，**不拿"现在"或换下时刻顶**。
+   * 这一版资产 Tag **在云端发布**的时刻（RFC3339）。**跟着 Tag 走，不跟着操作走**：
+   * 从有效 Tag 反查得到；没有 Tag 记录 = `null`
+   * —— 界面照实「未知」，**不拿目录发布时间 / "现在" / 换下时刻顶**。
    */
   publishedAt: string | null
   /**

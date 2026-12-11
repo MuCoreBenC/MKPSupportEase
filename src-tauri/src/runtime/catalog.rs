@@ -54,6 +54,10 @@ use crate::presetdata::{Asset, Bundle, Dimensions, LayoutTab, MachineVersion, Pa
 /// 这一版还没有那种文件，判据先立着）
 pub const CATALOG_SCHEMA: u32 = 1;
 
+/// 交付面给 0.0.18 的兼容携带值：最后一次旧体系的 `publishSerial`。
+/// 只让旧端"有这一格"从而能读目录；新端不拿它做身份、判定或时间，也不进 revision。
+pub const LEGACY_DELIVERY_PUBLISH_SERIAL: u64 = 2;
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Catalog {
@@ -135,8 +139,10 @@ pub struct Catalog {
     /// **不进 [`revision_of`]**：与 `published_at` 同一条理由 —— 它不描述目录内容。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub catalog_id: Option<String>,
-    /// **单调发布序号**：只有正式发布事务（`workbench::app::delivery::publish_into`）
-    /// 才能让它 +1，`gen-catalog` / 生成只沿用上一次发布的值。
+    /// 旧端兼容携带的 `publishSerial`（见 `LEGACY_DELIVERY_PUBLISH_SERIAL`）。
+    /// 新端不使用它；不进 `revision_of`、不进身份、不进时间口径。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publish_serial: Option<u64>,
     /// **数据源通道**：`official` / `development`。由数据源显式声明，不靠地址或分支推断。
     /// 正式/开发同为同版本异构时分叉判定（正式→`Inconsistent`，开发→正常更新）。
     /// **不进 [`revision_of`]**（关于发布的元数据）。
@@ -443,6 +449,31 @@ impl Catalog {
             .filter(|r| !r.tag.is_empty())
             .map(|r| r.tag.clone())
             .collect()
+    }
+
+    /// 交付面后向兼容投影：剔除 0.0.18 的 `Asset` 严格拒收的字段（当前只有 `variants`）。
+    /// 只改内存里的交付视图；源台账的 `variants` 仍保留，可继续切换变体。
+    pub fn project_for_delivery(&mut self) {
+        for asset in &mut self.assets {
+            asset.variants.clear();
+        }
+        /* 0.0.18 要求 catalogId 与 publishSerial 同生同死；新体系不用序号，
+        这里只补一个固定的兼容携带值，不参与身份 / 判定 / 时间。 */
+        if self.catalog_id.is_some() {
+            self.publish_serial = Some(LEGACY_DELIVERY_PUBLISH_SERIAL);
+        }
+    }
+
+    /// 「云端发布」时刻的唯一来源：当前目录里有效资产 Tag 的发布时间。
+    /// 空集合 / 没有时间 ⇒ `None`（界面照实说未知），不回落目录 `publishedAt` 或文件 mtime。
+    pub fn latest_release_published_at(&self) -> Option<String> {
+        self.asset_releases
+            .iter()
+            .filter(|r| r.status == ReleaseStatus::Active)
+            .map(|r| r.published_at.as_str())
+            .filter(|s| !s.is_empty())
+            .max()
+            .map(str::to_owned)
     }
 
     pub fn parse(bytes: &[u8]) -> Result<Catalog, AppError> {
@@ -843,6 +874,7 @@ impl Catalog {
                  * 随包 bootstrap 也走这条路 ⇒ 它要么是发布产物（带身份），要么老实说不知道。
                  */
                 catalog_id: None,
+                publish_serial: None,
                 /* 构建出的目录不带发布身份：通道/开发修订由发布侧或测试服务注入，
                 发布索引与兼容规则由后续阶段从 Tag / 规则表填入。 */
                 source_channel: None,
@@ -1151,6 +1183,50 @@ mod tests {
             .get("A1_MINI-fast260326.toml")
             .expect("这份内核产物有 generated_at");
         assert!(at.starts_with("2026-"), "真值应该是生成时刻：{at}");
+    }
+
+    #[test]
+    fn delivery_projection_removes_fields_old_clients_reject() {
+        let mut catalog = Catalog::build_from_repo(&repo_root()).expect("真目录构建不出来");
+        assert!(
+            catalog.assets.iter().any(|a| !a.variants.is_empty()),
+            "真源本来有 variants，投影才有意义"
+        );
+        catalog.catalog_id = Some("support-ease".to_owned());
+        catalog.project_for_delivery();
+        assert!(catalog.assets.iter().all(|a| a.variants.is_empty()));
+        assert_eq!(catalog.publish_serial, Some(LEGACY_DELIVERY_PUBLISH_SERIAL));
+        let json = catalog.to_pretty_json().unwrap();
+        assert!(!json.contains("\"variants\""));
+        assert!(json.contains("\"publishSerial\": 2"));
+    }
+
+    #[test]
+    fn cloud_publish_time_comes_from_tag_only() {
+        let catalog: Catalog = serde_json::from_str(
+            r#"{
+              "catalogSchema": 1,
+              "revision": "r",
+              "files": [],
+              "publishedAt": "2020-01-01T00:00:00Z",
+              "assetReleases": [
+                {"assetKind":"mkp","assetKey":"A1/fast","tag":"preset-v0.0.1.1","commitSha":"a","version":"0.0.1.1","sha256":"s","publishedAt":"2026-12-10T10:00:00Z"},
+                {"assetKind":"mkp","assetKey":"A1/fast","tag":"preset-v0.0.1.2","commitSha":"b","version":"0.0.1.2","sha256":"s","status":"withdrawn","publishedAt":"2026-12-11T10:00:00Z"}
+              ]
+            }"#,
+        )
+        .expect("目录 JSON 解析");
+        assert_eq!(
+            catalog.latest_release_published_at().as_deref(),
+            Some("2026-12-10T10:00:00Z"),
+            "撤回的 Tag 不参与；目录 publishedAt 不顶替"
+        );
+
+        let catalog = Catalog {
+            published_at: Some("2020-01-01T00:00:00Z".to_owned()),
+            ..Catalog::default()
+        };
+        assert_eq!(catalog.latest_release_published_at(), None);
     }
 
     /// 引导图是可缓存的云端资产：目录里要有真 SHA 与 LQIP；整机图仍只随包。

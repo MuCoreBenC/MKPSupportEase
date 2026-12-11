@@ -100,7 +100,7 @@ impl OriginKind {
 /// ```text
 /// kind / identity / originPath   这份从哪来（云端哪个源 / 本地哪一份母本 / 导入）
 /// catalogId / serial / revision  对应云端目录的发布身份
-/// publishedAt                    ★ 下载那一刻那一代目录的发布时刻 = 界面的「本地版本时间」
+/// publishedAt                    ★ 下载那一刻资产 Tag 的发布时刻 = 界面的「本地版本时间」
 /// sourceSha256                   落盘的那一版云端原文摘要（不是本地文件此刻的摘要）
 /// ```
 ///
@@ -140,7 +140,7 @@ pub struct LocalProvenance {
     /// 下载那一刻目录的 `revision`
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revision: Option<String>,
-    /// ★ 下载那一刻目录的 `publishedAt`（RFC3339）—— 「本地版本时间」的真值
+    /// ★ 下载那一刻资产 Tag 的 `publishedAt`（RFC3339）—— 「本地版本时间」的真值
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub published_at: Option<String>,
     /// 落盘的那一版**云端原文**的 SHA-256（不是本地文件此刻的字节）

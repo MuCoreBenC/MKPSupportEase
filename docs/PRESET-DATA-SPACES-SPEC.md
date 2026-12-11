@@ -14,8 +14,10 @@
 
 | 原则 | 内容 |
 |---|---|
-| 旧体系冻结 | `presets/delivery/` 完全不动，不兼容、不迁移、不为"统一格式"改写 |
+| 旧体系冻结 | `presets/delivery/` 不做格式统一、不迁移内容；唯一例外是 §2.3 的旧端兼容投影，只为让 0.0.18 能继续读 |
 | 用途命名 | `production` / `development` / `testing` 是数据空间，不是版本；禁止 `v2`/`v3` 代际目录名 |
+| 交付后向兼容 | 交付 catalog 不得含旧端未知字段；源侧字段保留在源数据里，由生成器投影剔除，不削弱源 TOML 严格校验 |
+| Tag 时间唯一 | 「云端发布」时间只来自资产 Tag 的发布时间；目录 `publishedAt`、`history[].at`、文件 mtime 都不是这一格 |
 | 空间即边界 | 三空间各有独立 Catalog、Manifest、资产文件、发布记录；互不读取、互不覆盖 |
 | 身份与空间分离 | **`production/development/testing` 不得进入资产身份或兼容规则**；身份由正式 Tag（`preset-v*`/`slicer-v*`）或开发快照 ID（`dev-rev-*`）决定；SHA 只做完整性 |
 | 统一解析 | 三空间共用同一 `resolve_assets`，只读各自 Catalog；客户端不拼目录、不按版本号硬编码物理路径 |
@@ -75,8 +77,9 @@ preset-data/
 
 ### 2.3 不可修改边界的硬约束
 
-- `presets/delivery/` 的任何文件（含 source.json / catalog.json / manifest.json / 资产）**不得**在 M0–M4 中被修改、移动、重建或"统一格式"。
-- 理由（审计）：内置 bootstrap `workbench/bootstrap.json:2-3` 固定指向 `.../main/presets/delivery/source.json`；仓库页/分支页 custom 源硬编码 `REPO_DELIVERY_DIR="presets/delivery"`（`source.rs:537,546-551,574-575`）。改动会同时打破两类旧端寻址。
+- `presets/delivery/` 的资产字节、source.json、manifest.json **不得**在 M0–M4 中被修改、移动或"统一格式"；内置 bootstrap 与仓库页 custom 源仍按原路径寻址（证据：§10.1）。
+- **一次性兼容投影例外**：只改 `catalog.json` 的 Asset 形状，剔除 0.0.18 不认识的字段（当前是 `variants`），让旧端能继续读；源数据里的字段不删、不改语义、不削弱源 TOML 校验。该投影必须由生成器和 `scripts/check-catalog-compat.mjs` 钉住，不靠手工改交付产物。
+- 理由（实测）：0.0.18 读当前 catalog 报 `unknown field 'variants' at line 801`，整页进入启动失败；这是兼容口径问题，不是文件损坏，也不能靠让旧端读新空间解决。
 - 旧端寻址准确表述：**不枚举远端目录，按 Manifest 声明 + 少量固定候选路径解析**（`resolver.rs:254,300,313-323`；`source.rs:559-594` 固定 4 候选、`:608-609` 命中即停）。不是"绝对只认一条固定路径"，但同样不会发现新空间。
 
 ### 2.4 三空间互相隔离的硬约束
@@ -283,6 +286,25 @@ Tag 是全仓库共享的 Git 对象，闸门分三层。**当前代码对 `test
 
 `asset_releases=[]` 时 `resolve_assets` 返回 `chosen:None / compat:NoCandidate`；下载闸回退 `IndexNotReady`，只保留旧目录 SHA 校验。三空间正式产物**不得**长期停留在此回退态（production 尤其禁止）。
 
+### 6.4 交付 catalog 的后向兼容（M1 实测补充）
+
+- 旧端 0.0.18 的 `Asset` 严格拒未知字段；当前交付 catalog 的 `variants` 会让它整页报 `Corrupted`。**交付形状必须按旧端字段表投影**，而不是让旧端读新空间、也不是放宽源 TOML 校验。
+- 投影只发生在生成交付 `catalog.json` 的那一步；工作台源结构继续保留 `variants`，新端解析用宽容 DTO 吃掉未来未知字段。
+- 0.0.18 还要求 `catalogId` 与 `publishSerial` 同生同死。交付面补一个固定的兼容携带值（当前 `2`，见 `LEGACY_DELIVERY_PUBLISH_SERIAL`），**只让旧端能读**，新端不得拿它做身份、判定或时间，也不进 `revision_of`。
+- `scripts/check-catalog-compat.mjs` 用旧端字段表和身份成对规则逐项检查生成产物，并挂进 `npm run lint`；不兼容的 catalog 不得进入交付目录。
+
+### 6.5 catalog 级兼容闸（下载前）
+
+- 下载前先做一次纯计算判定：结构签名 / schema / 必需能力 / 最低客户端版本；不兼容返回 `E_CATALOG_INCOMPATIBLE_001`，**不取字节、不写本地 catalog、不进入 Resolution**。
+- 兼容性在 catalog 拉取后缓存一次复用，不让三个下载入口各判一套。
+- 不兼容 ≠ 损坏：界面保留正常壳与导航，在 HERO 卡或行内标出「数据不兼容」；真实损坏仍按错误处理。旧端若遇到不兼容目录，继续读最后兼容的本地数据，不被整页失败挡住。
+
+### 6.6 「云端发布」时间口径
+
+- 唯一来源：资产 Tag 的发布时间（`assetReleases[].published_at` 或 `publish-tag.json entries[].publishedAt`）。
+- `history[].at` / `sourceVersionAt` 仍只表示「来源版本时间」，两者并排、不互相顶替。
+- 目录 `publishedAt`、文件 mtime、`# release_time` 都不是这一格。查不到 Tag 记录 ⇒ 界面显示「未知」，不编造时间。
+
 ---
 
 ## 7. 发布产物与 testing 命名空间
@@ -324,10 +346,10 @@ Tag 是全仓库共享的 Git 对象，闸门分三层。**当前代码对 `test
 
 ### M1 兼容性模型（不得与 M2 合并）
 
-- **目标**：把"结构兼容性"与"最低客户端版本要求"建模清楚；旧/新客户端能力能正确区分。**不是强行造 schema3。**
+- **目标**：把"结构兼容性"与"最低客户端版本要求"建模清楚；旧/新客户端能力能正确区分；交付 catalog 对旧端后向兼容；不兼容目录在下载前被拦且界面不塌。**不是强行造 schema3。**
 - **前置**：M0；真实结构能力定义（若无真实结构变化则不新增 schema）。
-- **改动面**：`presets/structure-signatures.toml`（仅在结构真变时加代次）；版本最低要求表达；`asset_resolver.rs` 版本入参与筛选规则（与 `can_read` 语义一致）；发布器支持逐资产不同 Compatibility。
-- **验收**：[ ] 两类兼容性在数据结构与判据上分离；[ ] 若结构未变则无人为 schema3；[ ] 旧客户端（0.0.18 能力）解析到旧资产、新客户端（0.0.19）解析到新资产；[ ] 能说清每次排除是"结构不够"还是"版本不够"；[ ] 无旧序号参与选择。
+- **改动面**：`presets/structure-signatures.toml`（仅在结构真变时加代次）；版本最低要求表达；`asset_resolver.rs` 版本入参与筛选规则（与 `can_read` 语义一致）；发布器支持逐资产不同 Compatibility；交付 catalog 字段投影（§6.4）；catalog 级兼容闸与 `E_CATALOG_INCOMPATIBLE_001`（§6.5）；「云端发布」改取 Tag 时间（§6.6）；错误态降级为正常界面标记。
+- **验收**：[ ] 两类兼容性在数据结构与判据上分离；[ ] 若结构未变则无人为 schema3；[ ] 旧客户端（0.0.18 能力）解析到旧资产、新客户端（0.0.19）解析到新资产；[ ] 能说清每次排除是"结构不够"还是"版本不够"；[ ] 无旧序号参与选择；[ ] `npm run lint` 含 `check-catalog-compat.mjs`，生成产物无旧端未知字段；[ ] 0.0.18 真端能读兼容投影后的 catalog；[ ] 不兼容 catalog 不下载且界面仍正常显示；[ ] 「云端发布」取 Tag 时间，无 Tag 显示未知。
 
 ### M2 发布产物与测试 Tag
 
@@ -411,6 +433,9 @@ Tag 是全仓库共享的 Git 对象，闸门分三层。**当前代码对 `test
 - [ ] §5.3.1 三层闸门矩阵写明：本地 hook 的 annotated/main 祖先与不落软件分支、服务端 ruleset 删除保护、发布闸前缀/SHA/不可变性校验与发布事务凭据
 - [ ] M2 验收含三层闸门判据；§10.1 证据表含 pre-push / setup-ruleset / check-preset-release 三行
 - [ ] 结构兼容性与最低客户端版本要求分离，无"为测试造 schema3"残留
+- [ ] 交付 catalog 对旧端做字段投影，`check-catalog-compat.mjs` 挂进 lint
+- [ ] 不兼容 catalog 在下载前被拦，界面降级为正常壳 + 标记，不进整页失败
+- [ ] 「云端发布」时间只取 Tag，`history[].at` 仍只作来源版本时间
 - [ ] `sourceChannel` 明确不承担空间路由
 - [ ] `dev-rev` 不可变性写明（同 ID 不同 SHA 禁止、变更生成新 ID）
 - [ ] M3 要求两个真实客户端构建走全链路，非仅构造 ClientCapabilities

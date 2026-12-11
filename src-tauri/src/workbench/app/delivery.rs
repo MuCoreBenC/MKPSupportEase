@@ -858,6 +858,8 @@ fn catalog_from_artifacts(
     }
     catalog.published_at = published_at.map(str::to_owned);
     catalog.catalog_id = identity.catalog_id.clone();
+    /* 交付面按旧端字段表投影；源台账的 variants 仍留在 presets/assets.toml 里。 */
+    catalog.project_for_delivery();
     /* 发布索引由发布事务定稿写入；重算只**沿用盘上已有索引**，不重新生成 ——
     索引含 commitSha/publishedAt 这类发布事件字段，重算算不出来，重算该如实沿用它。
     （AGENTS.md §6：不知道就照实说，不拿"现在"顶。） */
@@ -2143,6 +2145,8 @@ pub fn plan_publish(
      */
     new_catalog.catalog_id = identity.catalog_id.clone();
     new_catalog.published_at = Some(meta.stamp.clone());
+    /* 身份盖章后走同一道旧端兼容投影，后续写出与候选集重算逐字节一致。 */
+    new_catalog.project_for_delivery();
 
     /*
      * **最低客户端版本只有一个来源**：结构规则表（`presets/structure-signatures.toml`）
@@ -3989,6 +3993,8 @@ mod tests {
             .expect("入库的交付面 catalog 读得出来");
         rebuilt.published_at = on_disk.published_at.clone();
         rebuilt.catalog_id = on_disk.catalog_id.clone();
+        /* 交付面还要走同一道旧端兼容投影，否则测的是"未投影的重建"，与入库产物必差。 */
+        rebuilt.project_for_delivery();
         assert_eq!(
             committed.trim(),
             rebuilt.to_pretty_json().expect("该序列化得出").trim(),

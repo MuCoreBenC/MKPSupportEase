@@ -180,11 +180,11 @@ mod tests {
         assert_eq!(CatalogLine::of(&catalog), None);
     }
 
-    /// 有身份就原样定格（catalogId + 发布时刻；序号已移除）。
+    /// 有身份就原样定格（catalogId + 资产 Tag 的发布时刻；序号已退役）。
     #[test]
-    fn a_catalog_with_identity_is_frozen_as_is() {
+    fn a_catalog_with_tag_identity_is_frozen_as_is() {
         let catalog = Catalog::parse(
-            br#"{"catalogSchema":1,"revision":"r1","publishedAt":"2026-11-19T00:00:00Z","catalogId":"support-ease","machines":[],"files":[],"assets":[]}"#,
+            br#"{"catalogSchema":1,"revision":"r1","publishedAt":"2020-01-01T00:00:00Z","catalogId":"support-ease","machines":[],"files":[],"assets":[],"assetReleases":[{"assetKind":"mkp","assetKey":"A1/standard","tag":"preset-v0.0.1.1","commitSha":"a","version":"0.0.1.1","sha256":"s","publishedAt":"2026-11-19T00:00:00Z"}]}"#,
         )
         .expect("最小目录");
         let line = CatalogLine::of(&catalog).expect("有身份");

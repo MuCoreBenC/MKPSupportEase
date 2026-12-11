@@ -236,7 +236,7 @@ pub struct VerdictFacts {
     pub download_sha256: Option<String>,
     /// 当前生效的源身份
     pub cloud_source: Option<String>,
-    /// 当前这份目录的发布时刻（随包 bootstrap 目录没有）
+    /// 当前云端有效资产 Tag 的发布时刻；没有 Tag 记录就是 `None`
     pub cloud_published_at: Option<String>,
     /// 当前云端这一份的原文摘要（目录里登记的 sha256）—— 「更多」里对照用
     pub cloud_sha256: Option<String>,
@@ -376,7 +376,7 @@ fn judge_against(
         source_sha256: version.and_then(|v| v.sha256.clone()),
         download_sha256: origin.and_then(|o| o.sha256.clone()),
         cloud_source: judge.cloud.map(SourceIdentity::key),
-        cloud_published_at: judge.catalog.published_at.clone(),
+        cloud_published_at: judge.catalog.latest_release_published_at(),
         cloud_sha256: None,
         source_catalog: version.and_then(|v| v.catalog.clone()),
         source_release_version: version.and_then(|v| v.release_version.clone()),
@@ -1683,7 +1683,7 @@ fn origin_kind_of(raw: Option<&str>) -> Option<OriginKind> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CatalogLine {
     pub catalog_id: String,
-    /// 这一代目录的**发布时刻**（来源版本时间的唯一合法来源之一：下载那一刻定格）。
+    /// 这一份资产 Tag 的**发布时刻**（下载那一刻定格进来源记录）。
     pub published_at: Option<String>,
     /// 这一份产物**写出来**的时刻（目录按文件名下发，不是发布时刻）。
     pub generated_at: Option<String>,
@@ -1694,7 +1694,7 @@ impl CatalogLine {
     pub fn of(catalog: &Catalog) -> Option<Self> {
         Some(Self {
             catalog_id: catalog.catalog_id.clone()?,
-            published_at: catalog.published_at.clone(),
+            published_at: catalog.latest_release_published_at(),
             generated_at: None,
         })
     }

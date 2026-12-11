@@ -101,6 +101,8 @@ fn write_delivery_catalog(repo: &Path) -> Result<(), Box<dyn std::error::Error>>
             catalog.catalog_id = prev.catalog_id;
         }
     }
+    /* 与工作台 generate 同一投影口径：旧端不认的字段不进交付 catalog。 */
+    catalog.project_for_delivery();
     atomic_write(&out, catalog.to_pretty_json()?.as_bytes())?;
     println!(
         "已写出 {}（交付面 catalog，{} 份文件，revision {}，minClient {}）",
