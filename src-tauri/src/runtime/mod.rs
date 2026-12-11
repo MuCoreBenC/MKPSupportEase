@@ -30,10 +30,10 @@ pub mod app_state;
 use postprocess::diag::messages;
 /// **应用事务**：已存在的本地资源 → 当前使用（校验不过不落指针）
 pub mod apply;
-pub mod asset_release;
-pub mod asset_resolver;
 /// 引导图的哈希缓存（不进预设下载体系，只读成品图字节）。
 pub mod asset_cache;
+pub mod asset_release;
+pub mod asset_resolver;
 /// **备份与恢复**（2026-10-17）：一个 zip = 这台机器的全部家当（设置 / catalog /
 /// toml / 修改历史 / 基准 / 执行归档）；**恢复 = 全量覆盖**（理由见模块头）
 pub mod backup;
@@ -50,10 +50,10 @@ pub mod catalog;
 /// （出厂值只有一个地方可改）。盘上那些格仍是 `Option`，`None` 才落到这里。
 pub mod client_defaults;
 pub mod content;
-pub mod delivery;
-pub mod delivery_index;
 /// **下载事务**：一次下载固定一份身份快照，走完一条提交路径才发回执
 pub mod data_space;
+pub mod delivery;
+pub mod delivery_index;
 pub mod download;
 pub mod download_tx;
 pub mod format_check;

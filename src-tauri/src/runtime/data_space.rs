@@ -31,7 +31,12 @@ fn expected_ids() -> Vec<(String, String, String, String)> {
         .filter_map(|part| {
             let v: Vec<&str> = part.split('|').collect();
             if v.len() == 4 && v.iter().all(|s| !s.is_empty()) {
-                Some((v[0].to_owned(), v[1].to_owned(), v[2].to_owned(), v[3].to_owned()))
+                Some((
+                    v[0].to_owned(),
+                    v[1].to_owned(),
+                    v[2].to_owned(),
+                    v[3].to_owned(),
+                ))
             } else {
                 None
             }
@@ -51,20 +56,33 @@ fn parse_url(url: &str) -> Option<(String, String, String, String)> {
     if let Some(v) = url.strip_prefix("https://raw.githubusercontent.com/") {
         /* github: <owner>/<repo>/<branch>/<path> */
         let mut it = v.splitn(3, '/');
-        let owner = it.next()?; let repo = it.next()?; let tail = it.next()?;
-        if !tail.ends_with(&suffix) { return None; }
+        let owner = it.next()?;
+        let repo = it.next()?;
+        let tail = it.next()?;
+        if !tail.ends_with(&suffix) {
+            return None;
+        }
         let branch = &tail[..tail.len() - suffix.len()];
-        if branch.is_empty() { return None; }
+        if branch.is_empty() {
+            return None;
+        }
         Some((owner.into(), repo.into(), branch.into(), path.into()))
     } else if let Some(v) = url.strip_prefix("https://gitee.com/") {
         /* gitee: <owner>/<repo>/raw/<branch>/<path> —— branch 可含 '/'，先切 /raw/ */
         let (head, tail) = v.split_once("/raw/")?;
         let mut owners = head.split('/');
-        let owner = owners.next()?; let repo = owners.next()?;
-        if owners.next().is_some() { return None; }
-        if !tail.ends_with(&suffix) { return None; }
+        let owner = owners.next()?;
+        let repo = owners.next()?;
+        if owners.next().is_some() {
+            return None;
+        }
+        if !tail.ends_with(&suffix) {
+            return None;
+        }
         let branch = &tail[..tail.len() - suffix.len()];
-        if branch.is_empty() { return None; }
+        if branch.is_empty() {
+            return None;
+        }
         Some((owner.into(), repo.into(), branch.into(), path.into()))
     } else {
         None
@@ -74,9 +92,8 @@ fn parse_url(url: &str) -> Option<(String, String, String, String)> {
 /// 运行时覆盖校验（失败关闭）：URL 必须完全匹配当前空间 GitHub 或 Gitee 身份之一。
 /// 无法解析 / 仓库不符 / 分支不符 / 路径不符 / 构建未注入身份 ⇒ 全部拒绝。
 pub fn validate_override(url: &str) -> Result<(), String> {
-    let parsed = parse_url(url).ok_or_else(|| {
-        format!("源 URL 无法解析为 owner/repo/branch/path 四段身份: {url}")
-    })?;
+    let parsed = parse_url(url)
+        .ok_or_else(|| format!("源 URL 无法解析为 owner/repo/branch/path 四段身份: {url}"))?;
     let ids = expected_ids();
     if ids.is_empty() {
         return Err("构建未注入数据空间身份（MKPSE_SPACE_IDS），拒绝源覆盖".into());
@@ -102,13 +119,20 @@ mod tests {
 
     #[test]
     fn space_is_one_of_three() {
-        assert!(matches!(SPACE, "production" | "development" | "testing" | "unconfigured"));
+        assert!(matches!(
+            SPACE,
+            "production" | "development" | "testing" | "unconfigured"
+        ));
     }
 
     #[test]
     fn source_matcher_checks_space_fragment() {
-        assert!(source_matches_space(&format!("https://x/main/preset-data/{SPACE}/delivery/source.json")));
-        assert!(!source_matches_space("https://x/main/presets/delivery/source.json"));
+        assert!(source_matches_space(&format!(
+            "https://x/main/preset-data/{SPACE}/delivery/source.json"
+        )));
+        assert!(!source_matches_space(
+            "https://x/main/presets/delivery/source.json"
+        ));
     }
 
     #[test]
@@ -134,15 +158,23 @@ mod tests {
     #[test]
     fn override_validation_uses_same_four_part_identity() {
         /* 当前构建空间的身份由 build.rs 刻入；取内置源之一做"正确 URL"样本。 */
-        let builtin = [preset_source(), gitee_source()].into_iter().flatten().collect::<Vec<_>>();
+        let builtin = [preset_source(), gitee_source()]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>();
         if builtin.is_empty() {
             return; // 构建未注入身份时，validate_override 必然拒绝（上面已测）
         }
         for url in builtin {
-            assert!(validate_override(url).is_ok(), "内置源应通过自身空间校验: {url}");
+            assert!(
+                validate_override(url).is_ok(),
+                "内置源应通过自身空间校验: {url}"
+            );
             let id = parse_url(url).expect("内置源必须可解析");
-            let bad_owner = format!("https://raw.githubusercontent.com/evil/{}/{}/{}",
-                id.1, id.2, id.3);
+            let bad_owner = format!(
+                "https://raw.githubusercontent.com/evil/{}/{}/{}",
+                id.1, id.2, id.3
+            );
             assert!(validate_override(&bad_owner).is_err(), "错 owner 必须拒绝");
             let bad_path = format!("https://raw.githubusercontent.com/{}/{}/main/preset-data/production/delivery/source.json",
                 id.0, id.1);

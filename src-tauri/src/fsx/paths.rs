@@ -68,11 +68,21 @@ pub const DOWNLOAD_TX_DIR: &str = "run/download-tx";
 pub fn download_tx_dir(internal_root: &std::path::Path) -> Result<std::path::PathBuf, AppError> {
     resolve_in(internal_root, DOWNLOAD_TX_DIR)
 }
-pub fn download_tx_log(internal_root: &std::path::Path, txid: &str) -> Result<std::path::PathBuf, AppError> {
+pub fn download_tx_log(
+    internal_root: &std::path::Path,
+    txid: &str,
+) -> Result<std::path::PathBuf, AppError> {
     resolve_in(internal_root, &format!("{DOWNLOAD_TX_DIR}/{txid}.json"))
 }
-pub fn download_tx_stage(internal_root: &std::path::Path, txid: &str, idx: usize) -> Result<std::path::PathBuf, AppError> {
-    resolve_in(internal_root, &format!("{DOWNLOAD_TX_DIR}/{txid}-{idx}.stage"))
+pub fn download_tx_stage(
+    internal_root: &std::path::Path,
+    txid: &str,
+    idx: usize,
+) -> Result<std::path::PathBuf, AppError> {
+    resolve_in(
+        internal_root,
+        &format!("{DOWNLOAD_TX_DIR}/{txid}-{idx}.stage"),
+    )
 }
 
 /// 后处理执行归档的那棵树：`<用户根>/gcode_history`。
@@ -381,7 +391,11 @@ pub fn physical_lock_key(root: &Path, rel: &str) -> Result<String, AppError> {
     /* 剩余分量 = joined 中 anchor 之后的部分 */
     let suffix: Vec<_> = joined
         .strip_prefix(&anchor)
-        .map(|p| p.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect())
+        .map(|p| {
+            p.components()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .collect()
+        })
         .unwrap_or_default();
     let mut key = real.to_string_lossy().replace('\\', "/");
     for part in suffix {

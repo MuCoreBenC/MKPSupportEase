@@ -22,14 +22,12 @@ pub fn validate_downloaded(file: &CatalogFile, bytes: &[u8]) -> Result<(), AppEr
                         .with_message_code("E_FORMAT_MKP_001")
                 })
         }
-        catalog::kind::BBS_CONFIG => {
-            serde_json::from_slice::<serde_json::Value>(bytes)
-                .map(|_| ())
-                .map_err(|e| {
-                    AppError::corrupted(format!("切片器 JSON 格式不合法：{e}"))
-                        .with_message_code("E_FORMAT_BBS_001")
-                })
-        }
+        catalog::kind::BBS_CONFIG => serde_json::from_slice::<serde_json::Value>(bytes)
+            .map(|_| ())
+            .map_err(|e| {
+                AppError::corrupted(format!("切片器 JSON 格式不合法：{e}"))
+                    .with_message_code("E_FORMAT_BBS_001")
+            }),
         /* MODEL 及其它二进制资源：SHA/size 已验，格式交给各自消费者，这里不猜。 */
         _ => Ok(()),
     }

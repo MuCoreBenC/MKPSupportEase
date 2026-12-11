@@ -859,8 +859,8 @@ fn catalog_from_artifacts(
     catalog.published_at = published_at.map(str::to_owned);
     catalog.catalog_id = identity.catalog_id.clone();
     /* 发布索引由发布事务定稿写入；重算只**沿用盘上已有索引**，不重新生成 ——
-       索引含 commitSha/publishedAt 这类发布事件字段，重算算不出来，重算该如实沿用它。
-       （AGENTS.md §6：不知道就照实说，不拿"现在"顶。） */
+    索引含 commitSha/publishedAt 这类发布事件字段，重算算不出来，重算该如实沿用它。
+    （AGENTS.md §6：不知道就照实说，不拿"现在"顶。） */
     if let Ok(on_disk) = std::fs::read(delivery_root.join(super::delivery::NEW_CATALOG_FILE)) {
         if let Ok(old) = serde_json::from_slice::<crate::runtime::catalog::Catalog>(&on_disk) {
             catalog.asset_releases = old.asset_releases;
@@ -1996,12 +1996,14 @@ impl PublishPlan {
         /* Bootstrap：客户端"云端内置地址"指向的就是它（`resolve_source` 解析它拿两个地址） */
         crate::fsx::atomic::atomic_write_json(&delivery_root.join(SOURCE_FILE), &bootstrap_json())?;
         /* ★ 账本最后写；且**必须在 git stage 之前** —— 这样它与 catalog 进同一笔 commit。
-           身份是 Tag，完整性是 catalog 全文 SHA；同 Tag 异摘要在此拒绝。 */
+        身份是 Tag，完整性是 catalog 全文 SHA；同 Tag 异摘要在此拒绝。 */
         if let Some(line) = &self.identity.catalog_id {
             let mut ledger = crate::workbench::app::publish_book::load(delivery_root)
                 .ok()
                 .flatten()
-                .unwrap_or_else(|| crate::workbench::app::publish_book::Book::new_line(line.clone()));
+                .unwrap_or_else(|| {
+                    crate::workbench::app::publish_book::Book::new_line(line.clone())
+                });
             ledger.catalog_hash = crate::workbench::app::publish_book::sha256_hex(text.as_bytes());
             ledger.commit_sha = self.commit_sha.clone();
             if let Some(tag) = &self.identity.tag {
@@ -2155,7 +2157,7 @@ pub fn plan_publish(
     let rules = crate::runtime::structure::RuleTable::load(publish_root)?;
     new_catalog.apply_min_client(&rules);
     /* 正式发布索引：在 revision 快照进 PublishPlan 之前填入，索引进 revision_of，
-       写盘的 catalog 与账本记的是同一代。commitSha 用父提交（与账本滞后一代同口径）。 */
+    写盘的 catalog 与账本记的是同一代。commitSha 用父提交（与账本滞后一代同口径）。 */
     let releases = crate::runtime::asset_release::build_releases_for_publish(
         &new_catalog,
         meta.commit_sha.as_deref().unwrap_or_default(),

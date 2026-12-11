@@ -376,7 +376,10 @@ offset_z = 4 # 笔尖偏移
             "旧条目一个字不改"
         );
         assert_eq!(prov.history[0].at.as_deref(), Some("2026-10-31T00:00:00Z"));
-        assert_eq!(prov.history[1].release_tag.as_deref(), Some("preset-v0.0.1.6"));
+        assert_eq!(
+            prov.history[1].release_tag.as_deref(),
+            Some("preset-v0.0.1.6")
+        );
         assert_eq!(strip_for_compare(&second), SRC, "正文仍逐字节相同");
     }
 

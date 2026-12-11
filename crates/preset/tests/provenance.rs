@@ -50,20 +50,25 @@ fn origin_of(file: &str, sha: String) -> SourceRef {
 /// 下载记录扩展：实际资产版本字段写得出、读得回；老记录缺这些字段照样能读（全 Option + default）。
 #[test]
 fn source_ref_records_actual_asset_version() {
-    let mut r = SourceRef::default();
-    r.channel = Some("official".to_owned());
-    r.release_tag = Some("preset-v0.19.1.8".to_owned());
-    r.release_version = Some("0.19.1.8".to_owned());
-    r.asset_kind = Some("mkp".to_owned());
-    r.asset_key = Some("A1_MINI/fast".to_owned());
-    r.content_digest = Some("abc123".to_owned());
+    let r = SourceRef {
+        channel: Some("official".to_owned()),
+        release_tag: Some("preset-v0.19.1.8".to_owned()),
+        release_version: Some("0.19.1.8".to_owned()),
+        asset_kind: Some("mkp".to_owned()),
+        asset_key: Some("A1_MINI/fast".to_owned()),
+        content_digest: Some("abc123".to_owned()),
+        ..SourceRef::default()
+    };
     let toml = toml::to_string(&r).unwrap();
     let back: SourceRef = toml::from_str(&toml).unwrap();
     assert_eq!(back, r);
 
     let old = "[origin]\nkind = 'download'\nfile = 'mkp/presets/A1.toml'\n";
     let legacy: SourceProvenance = toml::from_str(old).unwrap();
-    assert!(legacy.origin.unwrap().release_tag.is_none(), "老记录缺字段照常读");
+    assert!(
+        legacy.origin.unwrap().release_tag.is_none(),
+        "老记录缺字段照常读"
+    );
 }
 
 /// K-O2：副本 = 来源 + 尾部记录。剥掉记录必须逐字节相同，且来源文件没被碰过。
@@ -216,5 +221,8 @@ fn ko3_history_only_grows_when_a_cloud_version_is_merged_in() {
         Some("b".repeat(64).as_str()),
         "K-O3 红：合并 V3 把 V2 那条改掉了 —— 履历只追加，旧条目一个字不改"
     );
-    assert_eq!(prov.history[1].release_tag.as_deref(), Some("preset-v0.0.1.3"));
+    assert_eq!(
+        prov.history[1].release_tag.as_deref(),
+        Some("preset-v0.0.1.3")
+    );
 }

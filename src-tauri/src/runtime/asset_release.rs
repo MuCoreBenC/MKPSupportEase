@@ -40,7 +40,10 @@ pub fn parse_mkp_version(version: &str) -> Option<(&str, u64)> {
     if parts.next().is_some() {
         return None;
     }
-    if [a, b, c, d].iter().any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit())) {
+    if [a, b, c, d]
+        .iter()
+        .any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()))
+    {
         return None;
     }
     let serial = d.parse::<u64>().ok()?;
@@ -148,7 +151,7 @@ fn next_series(existing: &[AssetRelease], kind: AssetKind, key: &str, base: &str
     existing
         .iter()
         .filter(|r| r.asset_kind == kind && r.asset_key == key)
-        .filter_map(|r| parse_mkp_version(&r.version).map(|(b, n)| (b, n)))
+        .filter_map(|r| parse_mkp_version(&r.version))
         .filter(|(b, _)| *b == base)
         .map(|(_, n)| n)
         .max()
@@ -177,7 +180,7 @@ pub fn build_releases_for_publish(
         .map(base_of)
         .unwrap_or_else(|| "0.0.0".to_owned());
     /* 兼容性必须取**当前目录结构签名**对应的那一条规则，不能取 first()：
-       规则表按签名登记多代，first() 会拿 gen1 的声明去标记 gen2 的发布。 */
+    规则表按签名登记多代，first() 会拿 gen1 的声明去标记 gen2 的发布。 */
     let compat = catalog
         .compatibility_rules
         .iter()
@@ -293,43 +296,48 @@ mod tests {
     fn publish_index_is_built_from_catalog_files() {
         use crate::runtime::catalog::{self, Catalog, CatalogFile, CompatibilityRule};
 
-        let mut c = Catalog::default();
-        c.min_client_version = Some("0.0.6-preview.2".to_owned());
-        c.structure_signature = "2242174c52e8a9b6".to_owned();
-        c.compatibility_rules = vec![CompatibilityRule {
-            /* gen1 放在第一条：若实现取 first()，下面 schema_version 断言会拿到 1 而红。 */
-            signature: "cb1080919d39b2bd".to_owned(),
-            schema_version: 1,
-            required_capabilities: vec![],
-            min_client: "0.0.1".to_owned(),
-            note: String::new(),
-        }, CompatibilityRule {
-            signature: "2242174c52e8a9b6".to_owned(),
-            schema_version: 2,
-            required_capabilities: vec!["preset.flow-ratio".to_owned()],
-            min_client: "0.0.6".to_owned(),
-            note: String::new(),
-        }];
-        c.files = vec![
-            CatalogFile {
-                kind: catalog::kind::PRESET.to_owned(),
-                file_name: "A1_MINI-fast.toml".to_owned(),
-                path: "delivery/mkp/presets/A1_MINI-fast.toml".to_owned(),
-                machine_id: "A1_MINI".to_owned(),
-                version_id: "fast".to_owned(),
-                sha256: Some("abc".to_owned()),
-                size: Some(10),
-            },
-            CatalogFile {
-                kind: catalog::kind::BBS_CONFIG.to_owned(),
-                file_name: "core.json".to_owned(),
-                path: "assets/bbs/core.json".to_owned(),
-                machine_id: "core".to_owned(),
-                version_id: String::new(),
-                sha256: Some("def".to_owned()),
-                size: Some(20),
-            },
-        ];
+        let c = Catalog {
+            min_client_version: Some("0.0.6-preview.2".to_owned()),
+            structure_signature: "2242174c52e8a9b6".to_owned(),
+            compatibility_rules: vec![
+                CompatibilityRule {
+                    /* gen1 放在第一条：若实现取 first()，下面 schema_version 断言会拿到 1 而红。 */
+                    signature: "cb1080919d39b2bd".to_owned(),
+                    schema_version: 1,
+                    required_capabilities: vec![],
+                    min_client: "0.0.1".to_owned(),
+                    note: String::new(),
+                },
+                CompatibilityRule {
+                    signature: "2242174c52e8a9b6".to_owned(),
+                    schema_version: 2,
+                    required_capabilities: vec!["preset.flow-ratio".to_owned()],
+                    min_client: "0.0.6".to_owned(),
+                    note: String::new(),
+                },
+            ],
+            files: vec![
+                CatalogFile {
+                    kind: catalog::kind::PRESET.to_owned(),
+                    file_name: "A1_MINI-fast.toml".to_owned(),
+                    path: "delivery/mkp/presets/A1_MINI-fast.toml".to_owned(),
+                    machine_id: "A1_MINI".to_owned(),
+                    version_id: "fast".to_owned(),
+                    sha256: Some("abc".to_owned()),
+                    size: Some(10),
+                },
+                CatalogFile {
+                    kind: catalog::kind::BBS_CONFIG.to_owned(),
+                    file_name: "core.json".to_owned(),
+                    path: "assets/bbs/core.json".to_owned(),
+                    machine_id: "core".to_owned(),
+                    version_id: String::new(),
+                    sha256: Some("def".to_owned()),
+                    size: Some(20),
+                },
+            ],
+            ..Default::default()
+        };
 
         let out = build_releases_for_publish(&c, "parent-sha", "2026-12-10T00:00:00Z");
         let mkp = out.iter().find(|r| r.asset_kind == AssetKind::Mkp).unwrap();
@@ -338,7 +346,10 @@ mod tests {
         assert_eq!(mkp.commit_sha, "parent-sha");
         assert_eq!(mkp.base_client_version.as_deref(), Some("0.0.6"));
         assert_eq!(mkp.compatibility.as_ref().unwrap().schema_version, 2);
-        let slicer = out.iter().find(|r| r.asset_kind == AssetKind::Slicer).unwrap();
+        let slicer = out
+            .iter()
+            .find(|r| r.asset_kind == AssetKind::Slicer)
+            .unwrap();
         assert_eq!(slicer.version, "1");
         assert_eq!(slicer.tag, "slicer-v1");
         assert!(slicer.compatibility.is_none());
@@ -357,9 +368,11 @@ mod tests {
             sha256: Some("abc".to_owned()),
             size: Some(10),
         };
-        let mut c = Catalog::default();
-        c.min_client_version = Some("0.0.6".to_owned());
-        c.files = vec![f];
+        let mut c = Catalog {
+            min_client_version: Some("0.0.6".to_owned()),
+            files: vec![f],
+            ..Default::default()
+        };
         let first = build_releases_for_publish(&c, "sha1", "t1");
         c.asset_releases = first.clone();
         c.files[0].sha256 = Some("new-bytes".to_owned());
@@ -367,7 +380,10 @@ mod tests {
         let newer = second.iter().find(|r| r.tag == "preset-v0.0.6.1").unwrap();
         assert_eq!(newer.version, "0.0.6.1", "同基准第二次发布系列序号 +1");
         assert_eq!(newer.sha256, "new-bytes");
-        assert!(second.iter().any(|r| r.tag == "preset-v0.0.6.0"), "旧版本保留在索引里");
+        assert!(
+            second.iter().any(|r| r.tag == "preset-v0.0.6.0"),
+            "旧版本保留在索引里"
+        );
     }
 
     #[test]

@@ -383,8 +383,8 @@ pub(super) fn render(book: &Book<'_>, uid: &str) -> Result<Rendered, AppError> {
     out.push_str(&format!("# machine: {}\n", machine.id));
     out.push_str(&format!("# variant: {}\n", v.version_id.to_lowercase()));
     /* 资产身份头（确定性，不写时间戳）：
-       preset_tag 在索引未就绪时固定写 unpublished —— 渲染器只读预设源，不读发布索引；
-       真发布后由发布侧按 assetReleases 回填。schema_version 取自结构规则的单一真值。 */
+    preset_tag 在索引未就绪时固定写 unpublished —— 渲染器只读预设源，不读发布索引；
+    真发布后由发布侧按 assetReleases 回填。schema_version 取自结构规则的单一真值。 */
     out.push_str("# preset_tag: unpublished\n");
     out.push_str(&format!(
         "# schema_version: {}\n",
@@ -4460,7 +4460,10 @@ mod tests {
             Some("preset-v0.0.1.1"),
             "身份不推进（这一笔不是发布）"
         );
-        assert_eq!(out.preview.tag_next_publish.as_deref(), Some("preset-v0.0.1.1"));
+        assert_eq!(
+            out.preview.tag_next_publish.as_deref(),
+            Some("preset-v0.0.1.1")
+        );
     }
 
     /// **定稿算不出来时，可修的那一条也不许消失**。
@@ -4539,7 +4542,8 @@ mod tests {
         let book = std::fs::read_to_string(&book_path).expect("读账本");
         crate::fsx::atomic::atomic_write(
             &book_path,
-            book.replace("preset-v0.0.1.1", "preset-v0.0.1.16").as_bytes(),
+            book.replace("preset-v0.0.1.1", "preset-v0.0.1.16")
+                .as_bytes(),
         )
         .expect("写账本");
 
@@ -4570,10 +4574,17 @@ mod tests {
         /* 生成**不分配号**：回执抄的是沿用的那一号，生成之后序号也不动 */
         let report = generate_with(&mut ctx, &Scope::All, false).expect("再生成一次");
         let receipt = report.receipt.expect("该有回执");
-        assert_eq!(receipt.publish_tag.as_deref(), Some("preset-v0.0.1.1"), "生成沿用身份");
+        assert_eq!(
+            receipt.publish_tag.as_deref(),
+            Some("preset-v0.0.1.1"),
+            "生成沿用身份"
+        );
         assert_eq!(receipt.catalog_id.as_deref(), Some("support-ease"));
         assert_eq!(
-            publish_tag_at(&delivery).expect("再看一眼").serial.as_deref(),
+            publish_tag_at(&delivery)
+                .expect("再看一眼")
+                .serial
+                .as_deref(),
             Some("preset-v0.0.1.1"),
             "生成不推进身份"
         );

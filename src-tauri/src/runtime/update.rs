@@ -97,18 +97,19 @@ mod tests {
 
     /// 造一份带正式 Tag 的目录（身份 = asset_releases[].tag）
     fn with_tag(mut c: Catalog, tag: &str) -> Catalog {
-        c.asset_releases.push(crate::runtime::catalog::AssetRelease {
-            asset_kind: crate::runtime::catalog::AssetKind::Mkp,
-            asset_key: "A1/fast".to_owned(),
-            tag: tag.to_owned(),
-            commit_sha: "c".to_owned(),
-            version: tag.trim_start_matches("preset-v").to_owned(),
-            base_client_version: None,
-            compatibility: None,
-            sha256: "d".to_owned(),
-            status: crate::runtime::catalog::ReleaseStatus::Active,
-            published_at: "2026-01-01T00:00:00Z".to_owned(),
-        });
+        c.asset_releases
+            .push(crate::runtime::catalog::AssetRelease {
+                asset_kind: crate::runtime::catalog::AssetKind::Mkp,
+                asset_key: "A1/fast".to_owned(),
+                tag: tag.to_owned(),
+                commit_sha: "c".to_owned(),
+                version: tag.trim_start_matches("preset-v").to_owned(),
+                base_client_version: None,
+                compatibility: None,
+                sha256: "d".to_owned(),
+                status: crate::runtime::catalog::ReleaseStatus::Active,
+                published_at: "2026-01-01T00:00:00Z".to_owned(),
+            });
         c
     }
 

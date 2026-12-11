@@ -166,9 +166,10 @@ pub enum AssetKind {
 }
 
 /// 发布状态。撤回版本保留历史但不参与推荐。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ReleaseStatus {
+    #[default]
     Active,
     Withdrawn,
     Invalid,
@@ -196,12 +197,6 @@ pub struct AssetRelease {
     #[serde(default)]
     pub status: ReleaseStatus,
     pub published_at: String,
-}
-
-impl Default for ReleaseStatus {
-    fn default() -> Self {
-        Self::Active
-    }
 }
 
 /// 兼容判据：结构版本 + 必需能力。客户端版本提示只作快速筛选。
@@ -849,7 +844,7 @@ impl Catalog {
                  */
                 catalog_id: None,
                 /* 构建出的目录不带发布身份：通道/开发修订由发布侧或测试服务注入，
-                   发布索引与兼容规则由后续阶段从 Tag / 规则表填入。 */
+                发布索引与兼容规则由后续阶段从 Tag / 规则表填入。 */
                 source_channel: None,
                 development_revision: None,
                 asset_releases: Vec::new(),
@@ -993,8 +988,8 @@ fn revision_of(catalog: &Catalog) -> String {
         /// 兼容规则是目录内容：规则变了检查更新必须看得见。
         compatibility_rules: &'a [CompatibilityRule],
         /* 发布索引不进指纹：它是"哪个 Tag 是哪一版"的元数据（与发布身份同类），
-           不是预设内容。纳入会让每次重算因 publishedAt/commitSha 不同而 revision 永远
-           对不上，破坏发布幂等。索引变化随整份 catalog 字节下发，客户端照样读得到。 */
+        不是预设内容。纳入会让每次重算因 publishedAt/commitSha 不同而 revision 永远
+        对不上，破坏发布幂等。索引变化随整份 catalog 字节下发，客户端照样读得到。 */
     }
     let bytes = serde_json::to_vec(&Payload {
         brands: &catalog.brands,

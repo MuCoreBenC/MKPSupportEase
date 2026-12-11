@@ -504,10 +504,10 @@ fn judge_against(
     }
 
     /* ③ 发布顺序：按 Tag 身份判，不用序号。
-       来源 Tag 不在云端集合 ⇒ 来源比云端新 ⇒ `Newer`（不把用户往回带）；
-       来源 Tag 在集合、且集合只有它 ⇒ 同代；
-       来源 Tag 在集合、云端还有更新 Tag ⇒ 发布前进。
-       缺 Tag 就说不清，不编。 */
+    来源 Tag 不在云端集合 ⇒ 来源比云端新 ⇒ `Newer`（不把用户往回带）；
+    来源 Tag 在集合、且集合只有它 ⇒ 同代；
+    来源 Tag 在集合、云端还有更新 Tag ⇒ 发布前进。
+    缺 Tag 就说不清，不编。 */
     let Some(src_tag) = source_tag else {
         return unknown!("no_release_line");
     };
@@ -518,7 +518,7 @@ fn judge_against(
         return verdict!(BasedOn::Newer, None);
     }
     /* 来源 Tag 是不是云端最新的那个：是 ⇒ 同代；不是 ⇒ 云端已经往前发了。
-       Tag 形如 preset-v<base>.<n>，末尾数字即系列序号（同一客户端系列内可比）。 */
+    Tag 形如 preset-v<base>.<n>，末尾数字即系列序号（同一客户端系列内可比）。 */
     let tail_num = |t: &str| {
         t.rsplit('.')
             .next()
@@ -551,7 +551,14 @@ fn judge_against(
          * - development：开发快照同修订换了内容 ⇒ 正常 `Outdated`，可更新。
          */
         let is_dev = judge.catalog.source_channel.as_deref() == Some("development");
-        return verdict!(if is_dev { BasedOn::Outdated } else { BasedOn::Inconsistent }, None);
+        return verdict!(
+            if is_dev {
+                BasedOn::Outdated
+            } else {
+                BasedOn::Inconsistent
+            },
+            None
+        );
     }
 
     /* 云端 Tag 集合前进：发布确实往前走了。但对**这一份**来说，还可能什么都没变 */
@@ -1556,7 +1563,9 @@ pub fn save_cloud_as_new(
     line: Option<&CatalogLine>,
     release: Option<&crate::runtime::catalog::AssetRelease>,
 ) -> Result<FileIdentity, AppError> {
-    save_cloud_as_new_in(user_root, None, file, cloud_text, new_name, identity, line, release)
+    save_cloud_as_new_in(
+        user_root, None, file, cloud_text, new_name, identity, line, release,
+    )
 }
 
 /// 事务引擎用：生成"云端原文 + 尾部 [mkp_source]"的完整字节，**不写盘**。
@@ -1586,7 +1595,10 @@ pub fn render_cloud_as_new(
     };
     source_record::copy_from_cloud(
         cloud_text,
-        SourceRef { kind: Some("download".to_owned()), ..source_ref.clone() },
+        SourceRef {
+            kind: Some("download".to_owned()),
+            ..source_ref.clone()
+        },
         source_ref,
     )
 }
@@ -1595,6 +1607,7 @@ pub fn render_cloud_as_new(
 ///
 /// 分支隔离靠目录：不同分支的同名文件各占一格，谁也不会把对方顶成"已经有一份"。
 /// `None` = 这个源没有分支概念（或这是导入的无来源文件），仍落平铺。
+#[allow(clippy::too_many_arguments)]
 pub fn save_cloud_as_new_in(
     user_root: &Path,
     subdir: Option<&str>,
@@ -2222,21 +2235,27 @@ mod tests {
     fn stamp(catalog: &mut Catalog, serial: u64) {
         catalog.catalog_id = Some("support-ease".to_owned());
         /* 模拟发布历史：目录持有 1..=serial 的所有 Tag。
-           来源 source_at(n) 的 Tag 落在其中 ⇒ 同代或前进，与旧序号语义一致。 */
+        来源 source_at(n) 的 Tag 落在其中 ⇒ 同代或前进，与旧序号语义一致。 */
         for n in 1..=serial {
             let tag = format!("preset-v0.0.{n}");
-            catalog.asset_releases.push(crate::runtime::catalog::AssetRelease {
-                asset_kind: crate::runtime::catalog::AssetKind::Mkp,
-                asset_key: "A1".to_owned(),
-                tag: tag.clone(),
-                commit_sha: "c".to_owned(),
-                version: tag.trim_start_matches("preset-v").to_owned(),
-                base_client_version: None,
-                compatibility: None,
-                sha256: catalog.files.first().and_then(|f| f.sha256.clone()).unwrap_or_default(),
-                status: crate::runtime::catalog::ReleaseStatus::Active,
-                published_at: "2026-01-01T00:00:00Z".to_owned(),
-            });
+            catalog
+                .asset_releases
+                .push(crate::runtime::catalog::AssetRelease {
+                    asset_kind: crate::runtime::catalog::AssetKind::Mkp,
+                    asset_key: "A1".to_owned(),
+                    tag: tag.clone(),
+                    commit_sha: "c".to_owned(),
+                    version: tag.trim_start_matches("preset-v").to_owned(),
+                    base_client_version: None,
+                    compatibility: None,
+                    sha256: catalog
+                        .files
+                        .first()
+                        .and_then(|f| f.sha256.clone())
+                        .unwrap_or_default(),
+                    status: crate::runtime::catalog::ReleaseStatus::Active,
+                    published_at: "2026-01-01T00:00:00Z".to_owned(),
+                });
         }
     }
 
@@ -3460,9 +3479,16 @@ mod tests {
     fn saving_official_as_new_checks_the_new_name() {
         let user = tempfile::tempdir().unwrap();
         let file = entry_bytes("A1-standard.toml", "涂胶宽度 = 1.0\n");
-        assert!(
-            save_cloud_as_new(user.path(), &file, "涂胶宽度 = 1.0\n", "  ", None, None, None).is_err()
-        );
+        assert!(save_cloud_as_new(
+            user.path(),
+            &file,
+            "涂胶宽度 = 1.0\n",
+            "  ",
+            None,
+            None,
+            None
+        )
+        .is_err());
         assert!(
             save_cloud_as_new(
                 user.path(),
@@ -3601,7 +3627,8 @@ mod tests {
             kind: "bbs_profile".to_owned(),
             ..entry_bytes("MKPProcess.json", "{}")
         };
-        let e = save_cloud_as_new(user.path(), &file, "{}", "本地.json", None, None, None).unwrap_err();
+        let e =
+            save_cloud_as_new(user.path(), &file, "{}", "本地.json", None, None, None).unwrap_err();
         assert!(e.message.contains("不是 MKP 预设"), "{}", e.message);
     }
 

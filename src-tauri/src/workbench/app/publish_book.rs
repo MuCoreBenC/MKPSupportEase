@@ -128,18 +128,25 @@ pub fn load(delivery_root: &Path) -> Result<Option<Book>, AppError> {
     if book.tag_schema != BOOK_SCHEMA {
         return Err(AppError::corrupted(messages::text(
             "ui.workbench.book.502",
-            &[("v1", &book.tag_schema.to_string()), ("v2", &BOOK_SCHEMA.to_string())],
+            &[
+                ("v1", &book.tag_schema.to_string()),
+                ("v2", &BOOK_SCHEMA.to_string()),
+            ],
         )));
     }
     if book.catalog_id.trim().is_empty() {
-        return Err(AppError::corrupted(messages::text("ui.workbench.book.503", &[])));
+        return Err(AppError::corrupted(messages::text(
+            "ui.workbench.book.503",
+            &[],
+        )));
     }
     Ok(Some(book))
 }
 
 pub fn save(delivery_root: &Path, book: &Book) -> Result<(), AppError> {
-    let text = serde_json::to_string_pretty(book)
-        .map_err(|e| AppError::internal(messages::text("ui.workbench.book.504", &[])).with_detail(e.to_string()))?;
+    let text = serde_json::to_string_pretty(book).map_err(|e| {
+        AppError::internal(messages::text("ui.workbench.book.504", &[])).with_detail(e.to_string())
+    })?;
     atomic_write(&book_path(delivery_root), format!("{text}\n").as_bytes())
 }
 
@@ -206,7 +213,7 @@ mod tests {
     #[test]
     fn corrupt_book_is_rejected() {
         let d = tmp();
-        std::fs::write(book_path(d.path()), "{not json").unwrap();
+        crate::fsx::atomic::atomic_write(&book_path(d.path()), b"{not json").unwrap();
         assert!(load(d.path()).is_err());
     }
 
@@ -232,15 +239,24 @@ mod tests {
         let mut b = Book::new_line(DEFAULT_LINE);
         b.catalog_hash = sha256_hex(b"catalog bytes");
         save(d.path(), &b).unwrap();
-        std::fs::write(d.path().join("catalog.json"), b"catalog bytes").unwrap();
-        assert!(matches!(inspect(d.path(), "catalog.json").unwrap(), State::InSync(_)));
-        std::fs::write(d.path().join("catalog.json"), b"changed").unwrap();
-        assert!(matches!(inspect(d.path(), "catalog.json").unwrap(), State::Stale(_)));
+        crate::fsx::atomic::atomic_write(&d.path().join("catalog.json"), b"catalog bytes").unwrap();
+        assert!(matches!(
+            inspect(d.path(), "catalog.json").unwrap(),
+            State::InSync(_)
+        ));
+        crate::fsx::atomic::atomic_write(&d.path().join("catalog.json"), b"changed").unwrap();
+        assert!(matches!(
+            inspect(d.path(), "catalog.json").unwrap(),
+            State::Stale(_)
+        ));
     }
 
     #[test]
     fn tag_of_catalog_reads_asset_releases() {
         let json = r#"{"assetReleases":[{"tag":"preset-v0.19.1.8"},{"tag":"preset-v0.21.1.0"}]}"#;
-        assert_eq!(tag_of_catalog(json).unwrap().as_deref(), Some("preset-v0.21.1.0"));
+        assert_eq!(
+            tag_of_catalog(json).unwrap().as_deref(),
+            Some("preset-v0.21.1.0")
+        );
     }
 }

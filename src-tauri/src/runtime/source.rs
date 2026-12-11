@@ -685,8 +685,8 @@ fn debug_source_override() -> Result<Option<SourceEntry>, AppError> {
         return Ok(None);
     }
     /* M0 修复：运行时覆盖必须过当前空间身份校验（失败关闭）。
-       不符合当前数据空间 owner/repo/branch/path 的 URL 一律 Err，
-       不回退 bootstrap 或内置源；错误可诊断。 */
+    不符合当前数据空间 owner/repo/branch/path 的 URL 一律 Err，
+    不回退 bootstrap 或内置源；错误可诊断。 */
     if let Err(e) = super::data_space::validate_override(&url) {
         return Err(AppError::invalid_argument(format!(
             "MKPSE_PRESET_SOURCE_URL 被拒绝（与当前数据空间身份不符）：{e}"

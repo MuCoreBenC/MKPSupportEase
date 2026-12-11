@@ -43,9 +43,10 @@ fn write_catalog(dir: &Path, tag: Option<&str>, revision: &str) -> Vec<u8> {
 
 /// 模拟账本登记一代：Tag + 内容摘要。
 fn write_book(dir: &Path, tag: &str, digest: &str, catalog: &[u8]) {
-    let mut book = publish_book::load(dir).ok().flatten().unwrap_or_else(|| {
-        Book::new_line(publish_book::DEFAULT_LINE)
-    });
+    let mut book = publish_book::load(dir)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| Book::new_line(publish_book::DEFAULT_LINE));
     book.catalog_hash = publish_book::sha256_hex(catalog);
     book.record(tag, digest, "2026-10-28T00:00:00Z").unwrap();
     publish_book::save(dir, &book).unwrap();
@@ -56,10 +57,13 @@ fn f1_a_half_written_release_is_stale() {
     let dir = tmp();
     let catalog = write_catalog(dir.path(), Some("preset-v0.19.1.43"), "rev-43");
     write_book(dir.path(), "preset-v0.19.1.42", "rev-42", b"{}");
-    assert!(matches!(
-        publish_book::inspect(dir.path(), super::delivery::NEW_CATALOG_FILE).unwrap(),
-        State::Stale(_)
-    ), "账本 hash 对不上盘上目录 ⇒ 这一代没写完");
+    assert!(
+        matches!(
+            publish_book::inspect(dir.path(), super::delivery::NEW_CATALOG_FILE).unwrap(),
+            State::Stale(_)
+        ),
+        "账本 hash 对不上盘上目录 ⇒ 这一代没写完"
+    );
     let book = publish_book::load(dir.path()).unwrap().unwrap();
     assert_eq!(book.latest_tag.as_deref(), Some("preset-v0.19.1.42"));
     drop(catalog);
@@ -74,10 +78,15 @@ fn f2_same_tag_different_digest_is_refused() {
     assert!(matches!(state, State::InSync(_)));
     // 同 Tag 同摘要 ⇒ 闸放行（幂等）；同 Tag 异摘要 ⇒ 账本 record 拒绝。
     assert!(super::audit::assert_release_identity(
-        &state, publish_book::DEFAULT_LINE, Some("preset-v0.19.1.50")
-    ).is_ok());
+        &state,
+        publish_book::DEFAULT_LINE,
+        Some("preset-v0.19.1.50")
+    )
+    .is_ok());
     let mut book = publish_book::load(dir.path()).unwrap().unwrap();
-    let err = book.record("preset-v0.19.1.50", "different-digest", "t2").unwrap_err();
+    let err = book
+        .record("preset-v0.19.1.50", "different-digest", "t2")
+        .unwrap_err();
     assert_eq!(err.message_code.as_deref(), Some("E_PUBLISH_TAG_REUSE_001"));
 }
 
@@ -87,16 +96,20 @@ fn f3_the_identity_gate_refuses_another_release_line() {
     let catalog = write_catalog(dir.path(), Some("preset-v0.0.1.7"), "rev-7");
     write_book(dir.path(), "preset-v0.0.1.7", "rev-7", &catalog);
     let state = publish_book::inspect(dir.path(), super::delivery::NEW_CATALOG_FILE).unwrap();
-    let err = super::audit::assert_release_identity(&state, "someone-else", Some("preset-v0.0.1.8"))
-        .expect_err("换线必须被拒");
+    let err =
+        super::audit::assert_release_identity(&state, "someone-else", Some("preset-v0.0.1.8"))
+            .expect_err("换线必须被拒");
     assert!(err.message.contains("发布线"), "实测：{}", err.message);
 }
 
 #[test]
 fn f3b_a_first_release_has_nothing_to_conflict_with() {
     assert!(super::audit::assert_release_identity(
-        &State::NoBook, publish_book::DEFAULT_LINE, Some("preset-v0.0.1.1")
-    ).is_ok());
+        &State::NoBook,
+        publish_book::DEFAULT_LINE,
+        Some("preset-v0.0.1.1")
+    )
+    .is_ok());
 }
 
 #[test]
@@ -115,7 +128,10 @@ fn f4_two_real_releases_register_two_tags() {
     let book = publish_book::load(dir.path()).unwrap().unwrap();
     assert_eq!(book.entries.len(), 2);
     assert_eq!(book.latest_tag.as_deref(), Some("preset-v0.0.1.2"));
-    assert_ne!(book.entries[0].content_digest, book.entries[1].content_digest);
+    assert_ne!(
+        book.entries[0].content_digest,
+        book.entries[1].content_digest
+    );
 }
 
 #[test]
@@ -125,7 +141,10 @@ fn f5_a_republish_without_changes_is_idempotent() {
     write_book(dir.path(), "preset-v0.0.1.5", "rev-same", &catalog);
     let before = std::fs::read(dir.path().join(super::delivery::NEW_CATALOG_FILE)).unwrap();
     let mut book = publish_book::load(dir.path()).unwrap().unwrap();
-    assert!(!book.record("preset-v0.0.1.5", "rev-same", "t2").unwrap(), "同 Tag 同摘要 ⇒ 幂等");
+    assert!(
+        !book.record("preset-v0.0.1.5", "rev-same", "t2").unwrap(),
+        "同 Tag 同摘要 ⇒ 幂等"
+    );
     let after = std::fs::read(dir.path().join(super::delivery::NEW_CATALOG_FILE)).unwrap();
     assert_eq!(before, after, "幂等不许改目录");
     assert_eq!(book.entries.len(), 1);
@@ -142,7 +161,11 @@ fn f6_a_rollback_is_a_new_tag_with_an_older_digest() {
     write_book(dir.path(), "preset-v0.0.1.3", "rev-X", &c3);
     let book = publish_book::load(dir.path()).unwrap().unwrap();
     assert_eq!(book.latest_tag.as_deref(), Some("preset-v0.0.1.3"));
-    assert_eq!(book.entries.last().unwrap().content_digest, "rev-X", "内容摘要回到旧值 = 回滚");
+    assert_eq!(
+        book.entries.last().unwrap().content_digest,
+        "rev-X",
+        "内容摘要回到旧值 = 回滚"
+    );
 }
 
 #[test]
@@ -151,8 +174,19 @@ fn f7_generating_never_invents_a_tag() {
     let cat9 = write_catalog(dir.path(), Some("preset-v0.0.1.9"), "rev-9");
     write_book(dir.path(), "preset-v0.0.1.9", "rev-9", &cat9);
     let inherited = super::delivery::PublishIdentity::inherit_from(dir.path());
-    assert_eq!(inherited.tag.as_deref(), Some("preset-v0.0.1.9"), "生成沿用旧身份，不新登记");
-    assert_eq!(publish_book::load(dir.path()).unwrap().unwrap().entries.len(), 1);
+    assert_eq!(
+        inherited.tag.as_deref(),
+        Some("preset-v0.0.1.9"),
+        "生成沿用旧身份，不新登记"
+    );
+    assert_eq!(
+        publish_book::load(dir.path())
+            .unwrap()
+            .unwrap()
+            .entries
+            .len(),
+        1
+    );
 }
 
 #[test]
@@ -184,7 +218,9 @@ fn f8_a_broken_ledger_is_corrupted_never_empty() {
 fn f9_same_tag_different_digest_is_rejected() {
     let mut book = Book::new_line(publish_book::DEFAULT_LINE);
     assert!(book.record("preset-v0.0.1.8", "digest-A", "t1").unwrap());
-    let err = book.record("preset-v0.0.1.8", "digest-B", "t2").unwrap_err();
+    let err = book
+        .record("preset-v0.0.1.8", "digest-B", "t2")
+        .unwrap_err();
     assert_eq!(err.message_code.as_deref(), Some("E_PUBLISH_TAG_REUSE_001"));
     assert_eq!(book.entries.len(), 1, "拒绝时不得留下半条记录");
 }

@@ -122,12 +122,12 @@ pub mod release_ledger;
 /// `<图干>.rendered.webp`（无损 webp，纯 Rust 编码）—— 客户端 `<img>` 直接显示，
 /// 不再"读原图 + 前端现画框"。原图与源稿照旧留存（像 PSD）可再编辑
 pub mod render;
-/// 「生成与发布」页头那行序号：开发中 / Gitee / GitHub / 本机。四格各读各的，
-/// 云端两格现拉远端目录，读不到就说读不到（见该文件头）
-pub mod tag_strip;
 /// 参数台 v2 的只读数据面（2026-11-02）。**与旧 `wb_matrix` 并行存在**，
 /// 旧命令一个字节不改；新页只走这一条。见 `docs/WORKBENCH-SHEET-V2-PROTOCOL.md`。
 pub mod sheet;
+/// 「生成与发布」页头那行序号：开发中 / Gitee / GitHub / 本机。四格各读各的，
+/// 云端两格现拉远端目录，读不到就说读不到（见该文件头）
+pub mod tag_strip;
 
 /// **发布身份的故障注入判据**（2026-10-28）：中断 / 重发 / 回滚 / 换线 / 坏账本。
 /// 见该文件头那张表 —— 咬的就是"出错时也必须说得清"。
@@ -276,7 +276,7 @@ pub fn verify_delivery(
         Some(book) => {
             if !book.matches_catalog(&bytes) {
                 /* 账本只认 catalog 全文摘要：不匹配 = 生成过还没发布（常规中间态）。
-                   序号已移除，不再拿号说事。 */
+                序号已移除，不再拿号说事。 */
                 report.problems.push(format!(
                     "目录已按当前源重算过，但还没发布（账本最新 Tag：{}）—— 发一次就同一代",
                     book.latest_tag.clone().unwrap_or_else(|| "无".to_owned())

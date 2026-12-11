@@ -124,16 +124,16 @@ pub fn record_file(
 }
 
 /// 事务原语：把某 path 的索引条目设成给定 Entry（没有则删）。用于提交与回滚。
-pub(crate) fn tx_set_entry(
-    root: &Path,
-    path: &str,
-    entry: Option<&Entry>,
-) -> Result<(), AppError> {
+pub(crate) fn tx_set_entry(root: &Path, path: &str, entry: Option<&Entry>) -> Result<(), AppError> {
     let _guard = write_lock();
     let mut index = load(root);
     match entry {
-        Some(e) => { index.files.insert(path.to_owned(), e.clone()); }
-        None => { index.files.remove(path); }
+        Some(e) => {
+            index.files.insert(path.to_owned(), e.clone());
+        }
+        None => {
+            index.files.remove(path);
+        }
     }
     save(root, &index)
 }

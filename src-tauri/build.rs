@@ -80,32 +80,54 @@ fn main() {
     emit_build_fingerprint();
 
     /* M0：唯一数据空间选择。env 优先，其次 workbench/data-space.json；
-       两处都没有 / 非法值 ⇒ 构建失败，绝不隐式回退到旧 presets/delivery，
-       也不按客户端版本或 feature 猜目录。 */
+    两处都没有 / 非法值 ⇒ 构建失败，绝不隐式回退到旧 presets/delivery，
+    也不按客户端版本或 feature 猜目录。 */
     let space = select_data_space();
     println!("cargo:rustc-env=MKPSE_DATA_SPACE={space}");
 
     /* 显式数据源身份：workbench/data-spaces.json 声明每空间 owner/repo/branch/path。
-       不再从旧 bootstrap 推导；两份配置职责分离。 */
+    不再从旧 bootstrap 推导；两份配置职责分离。 */
     let cfg = std::fs::read_to_string("../workbench/data-spaces.json")
         .unwrap_or_else(|e| panic!("读取 workbench/data-spaces.json 失败: {e}"));
     fn identity(text: &str, space: &str, platform: &str) -> (String, String, String, String) {
         let (mut ins, mut inp) = (false, false);
-        let (mut o, mut r, mut b, mut p) = (String::new(), String::new(), String::new(), String::new());
+        let (mut o, mut r, mut b, mut p) =
+            (String::new(), String::new(), String::new(), String::new());
         for line in text.lines() {
             let t = line.trim();
-            if !ins && t == format!("\"{space}\": {{") { ins = true; continue; }
-            if !ins { continue; }
-            if !inp && t == format!("\"{platform}\": {{") { inp = true; continue; }
+            if !ins && t == format!("\"{space}\": {{") {
+                ins = true;
+                continue;
+            }
+            if !ins {
+                continue;
+            }
+            if !inp && t == format!("\"{platform}\": {{") {
+                inp = true;
+                continue;
+            }
             if inp {
                 let pick = |k: &str| -> Option<String> {
                     let pre = format!("\"{k}\": \"");
-                    t.strip_prefix(&pre).and_then(|v| v.find('"').map(|n| v[..n].to_owned()))
+                    t.strip_prefix(&pre)
+                        .and_then(|v| v.find('"').map(|n| v[..n].to_owned()))
                 };
-                if let Some(v) = pick("owner") { o = v; continue; }
-                if let Some(v) = pick("repo") { r = v; continue; }
-                if let Some(v) = pick("branch") { b = v; continue; }
-                if let Some(v) = pick("path") { p = v; continue; }
+                if let Some(v) = pick("owner") {
+                    o = v;
+                    continue;
+                }
+                if let Some(v) = pick("repo") {
+                    r = v;
+                    continue;
+                }
+                if let Some(v) = pick("branch") {
+                    b = v;
+                    continue;
+                }
+                if let Some(v) = pick("path") {
+                    p = v;
+                    continue;
+                }
                 if t == "}" && !o.is_empty() && !r.is_empty() && !b.is_empty() && !p.is_empty() {
                     return (o, r, b, p);
                 }
@@ -123,39 +145,72 @@ fn main() {
         let url = url.trim_end_matches('/');
         let at = url.find("preset-data/")?;
         let path = &url[at..];
-        if !path.ends_with("/delivery/source.json") { return None; }
+        if !path.ends_with("/delivery/source.json") {
+            return None;
+        }
         let suffix = format!("/{path}");
         if let Some(v) = url.strip_prefix("https://raw.githubusercontent.com/") {
             let mut it = v.splitn(3, '/');
-            let owner = it.next()?; let repo = it.next()?; let tail = it.next()?;
-            if !tail.ends_with(&suffix) { return None; }
-            let branch = &tail[..tail.len()-suffix.len()];
-            if branch.is_empty() { return None; }
+            let owner = it.next()?;
+            let repo = it.next()?;
+            let tail = it.next()?;
+            if !tail.ends_with(&suffix) {
+                return None;
+            }
+            let branch = &tail[..tail.len() - suffix.len()];
+            if branch.is_empty() {
+                return None;
+            }
             Some((owner.into(), repo.into(), branch.into(), path.into()))
         } else if let Some(v) = url.strip_prefix("https://gitee.com/") {
             let (head, tail) = v.split_once("/raw/")?;
             let mut owners = head.split('/');
-            let owner = owners.next()?; let repo = owners.next()?;
-            if owners.next().is_some() { return None; }
-            if !tail.ends_with(&suffix) { return None; }
-            let branch = &tail[..tail.len()-suffix.len()];
-            if branch.is_empty() { return None; }
+            let owner = owners.next()?;
+            let repo = owners.next()?;
+            if owners.next().is_some() {
+                return None;
+            }
+            if !tail.ends_with(&suffix) {
+                return None;
+            }
+            let branch = &tail[..tail.len() - suffix.len()];
+            if branch.is_empty() {
+                return None;
+            }
             Some((owner.into(), repo.into(), branch.into(), path.into()))
-        } else { None }
+        } else {
+            None
+        }
     }
-    let pick = |explicit: Option<String>, expected: &(String,String,String,String), default: String| -> String {
+    let pick = |explicit: Option<String>,
+                expected: &(String, String, String, String),
+                default: String|
+     -> String {
         match explicit {
             Some(u) if url_id(&u).as_ref() == Some(expected) => u,
-            Some(u) => panic!("显式源 URL 与 {space} 身份不符（owner/repo/branch/path 需全匹配）: {u}"),
+            Some(u) => {
+                panic!("显式源 URL 与 {space} 身份不符（owner/repo/branch/path 需全匹配）: {u}")
+            }
             None => default,
         }
     };
-    let github = pick(std::env::var("MKPSE_PRESET_SOURCE").ok(), &(go.clone(),gr.clone(),gb.clone(),gp.clone()), gh_default);
-    let gitee = pick(std::env::var("MKPSE_PRESET_SOURCE_GITEE").ok(), &(to.clone(),tr.clone(),tb.clone(),tp.clone()), gt_default);
+    let github = pick(
+        std::env::var("MKPSE_PRESET_SOURCE").ok(),
+        &(go.clone(), gr.clone(), gb.clone(), gp.clone()),
+        gh_default,
+    );
+    let gitee = pick(
+        std::env::var("MKPSE_PRESET_SOURCE_GITEE").ok(),
+        &(to.clone(), tr.clone(), tb.clone(), tp.clone()),
+        gt_default,
+    );
     println!("cargo:rustc-env=MKPSE_PRESET_SOURCE={github}");
     println!("cargo:rustc-env=MKPSE_PRESET_SOURCE_GITEE={gitee}");
     /* 运行时覆盖校验用：把当前空间的四段身份刻进二进制（两份配置各一份）。 */
-    println!("cargo:rustc-env=MKPSE_SPACE_IDS={}|{}|{}|{},{}|{}|{}|{}", go, gr, gb, gp, to, tr, tb, tp);
+    println!(
+        "cargo:rustc-env=MKPSE_SPACE_IDS={}|{}|{}|{},{}|{}|{}|{}",
+        go, gr, gb, gp, to, tr, tb, tp
+    );
 
     tauri_build::build()
 }
@@ -219,5 +274,4 @@ fn emit_build_fingerprint() {
 }
 
 /* 旧 workbench/bootstrap.json 的两格 URL 仍由旧客户端消费（见 docs/PRESET-DATA-SPACES-SPEC.md §2.3），
-   新架构的空间源已改由 workbench/data-spaces.json 显式声明，构建期不再读取 bootstrap.json。 */
-
+新架构的空间源已改由 workbench/data-spaces.json 显式声明，构建期不再读取 bootstrap.json。 */

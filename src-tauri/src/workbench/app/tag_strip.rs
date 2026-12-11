@@ -62,10 +62,10 @@ pub fn wb_tag_strip() -> Result<TagStripView, AppError> {
         )
         .ok()
         .and_then(|b| crate::runtime::Catalog::parse(b.as_slice()).ok())
-            .and_then(|c| c.asset_tags().into_iter().max_by(|a, b| a.cmp(b)));
+        .and_then(|c| c.asset_tags().into_iter().max_by(|a, b| a.cmp(b)));
         let (local_tag, local_files) = client_local_tag();
         Ok(TagStripView {
-            dev_tag: dev_tag,
+            dev_tag,
             local_tag,
             local_files,
         })
@@ -77,10 +77,7 @@ pub fn wb_tag_strip() -> Result<TagStripView, AppError> {
 /// 账户没配 / 地址解析不出 / 拉不到，都回一个 `state`，**不抛错** ——
 /// 页头那格只是读数，不该让整页弹一次错误框。
 #[tauri::command(async)]
-pub fn wb_cloud_tag(
-    app: tauri::AppHandle,
-    platform: String,
-) -> Result<CloudTagView, AppError> {
+pub fn wb_cloud_tag(app: tauri::AppHandle, platform: String) -> Result<CloudTagView, AppError> {
     crate::ipc::traced("wb_cloud_tag", |_| {
         if platform != "github" && platform != "gitee" {
             return Err(AppError::invalid_argument(format!(
@@ -167,7 +164,7 @@ fn fetch_catalog_line(url: &str) -> Result<(Option<String>, Option<String>), App
     let value: serde_json::Value = serde_json::from_slice(&body)
         .map_err(|e| AppError::corrupted("远端目录不是合法 JSON").with_detail(e.to_string()))?;
     /* 目录已无序号：Tag 集合的最大者就是这一端当前正式版本身份。
-       空集合 = 还没发过预设，照实返回 None，不编。 */
+    空集合 = 还没发过预设，照实返回 None，不编。 */
     let tag = value
         .get("assetReleases")
         .and_then(serde_json::Value::as_array)

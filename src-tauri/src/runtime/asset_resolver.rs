@@ -120,8 +120,8 @@ fn resolve_one(req: &AssetRequest, input: &ResolveInput<'_>) -> Resolution {
         .filter(|r| r.asset_kind == req.asset_kind && r.asset_key == req.asset_key)
         .filter(|r| r.status == ReleaseStatus::Active)
         /* 通道过滤：assetReleases 只登记正式发布的快照（Tag 身份），开发快照不进索引、
-           只在 developmentRevision 里滚动。因此索引中的 release 对 official / development
-           两种通道都可见——通道差异体现在 based_on 的判定分叉，不在这里砍候选。 */
+        只在 developmentRevision 里滚动。因此索引中的 release 对 official / development
+        两种通道都可见——通道差异体现在 based_on 的判定分叉，不在这里砍候选。 */
         .filter(|_| matches!(input.channel, None | Some("official") | Some("development")))
         .filter(|r| quick_filter(r, input.rules))
         .collect();
@@ -187,7 +187,10 @@ pub const SUPPORTED_SCHEMA_VERSIONS: &[u32] = &[1, 2];
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GateError {
     IndexNotReady,
-    NotSupported { asset_key: String, compat: CompatResult },
+    NotSupported {
+        asset_key: String,
+        compat: CompatResult,
+    },
 }
 
 /// 三个下载入口共用的闸：索引非空即严格模式，只放行解析出的兼容版本。
@@ -245,7 +248,8 @@ pub fn release_of_file(
     } else {
         format!("{}/{}", file.machine_id, file.version_id)
     };
-    super::asset_release::newest_active(&catalog.asset_releases, kind, &asset_key, |_| true).cloned()
+    super::asset_release::newest_active(&catalog.asset_releases, kind, &asset_key, |_| true)
+        .cloned()
 }
 
 /// 按云端文件名找它自己的发布记录。来源账写 Tag 时**必须**走这里，
@@ -308,25 +312,37 @@ mod tests {
             channel: None,
             client: &caps,
             requests: &[
-                AssetRequest { asset_kind: AssetKind::Mkp, asset_key: "A1_MINI-fast".to_owned() },
-                AssetRequest { asset_kind: AssetKind::Slicer, asset_key: "core".to_owned() },
+                AssetRequest {
+                    asset_kind: AssetKind::Mkp,
+                    asset_key: "A1_MINI-fast".to_owned(),
+                },
+                AssetRequest {
+                    asset_kind: AssetKind::Slicer,
+                    asset_key: "core".to_owned(),
+                },
             ],
         });
         let singles: Vec<_> = bundle
             .iter()
-            .map(|b| resolve_assets(&ResolveInput {
-                releases: &catalog.asset_releases,
-                rules: &catalog.compatibility_rules,
-                channel: None,
-                client: &caps,
-                requests: &[AssetRequest {
-                    asset_kind: b.asset_kind,
-                    asset_key: b.asset_key.clone(),
-                }],
-            }).remove(0))
+            .map(|b| {
+                resolve_assets(&ResolveInput {
+                    releases: &catalog.asset_releases,
+                    rules: &catalog.compatibility_rules,
+                    channel: None,
+                    client: &caps,
+                    requests: &[AssetRequest {
+                        asset_kind: b.asset_kind,
+                        asset_key: b.asset_key.clone(),
+                    }],
+                })
+                .remove(0)
+            })
             .collect();
         assert_eq!(bundle.len(), 2, "套餐解析出 MKP + 切片器两项");
-        assert_eq!(bundle, singles, "套餐与单独下载逐字段一致（版本/Tag/SHA/兼容结果）");
+        assert_eq!(
+            bundle, singles,
+            "套餐与单独下载逐字段一致（版本/Tag/SHA/兼容结果）"
+        );
         assert_eq!(bundle[0].chosen.as_ref().unwrap().tag, "preset-v0.19.1.8");
         assert_eq!(bundle[1].chosen.as_ref().unwrap().tag, "slicer-v3");
     }
@@ -337,14 +353,34 @@ mod tests {
     fn source_tag_comes_from_the_target_asset_not_the_first_release() {
         use crate::runtime::catalog::CatalogFile;
         let a1 = make_release(
-            AssetKind::Mkp, "A1_MINI/fast", "0.19.1.8", "preset-v0.19.1.8",
-            "c1", "d1", "2026-01-01T00:00:00Z", Some("0.19.1".to_owned()),
-            Some(Compatibility { schema_version: 1, required_capabilities: vec![], client_version_hint: None }),
+            AssetKind::Mkp,
+            "A1_MINI/fast",
+            "0.19.1.8",
+            "preset-v0.19.1.8",
+            "c1",
+            "d1",
+            "2026-01-01T00:00:00Z",
+            Some("0.19.1".to_owned()),
+            Some(Compatibility {
+                schema_version: 1,
+                required_capabilities: vec![],
+                client_version_hint: None,
+            }),
         );
         let p1s = make_release(
-            AssetKind::Mkp, "P1S/lite", "0.21.1.0", "preset-v0.21.1.0",
-            "c2", "d2", "2026-02-01T00:00:00Z", Some("0.21.1".to_owned()),
-            Some(Compatibility { schema_version: 3, required_capabilities: vec![], client_version_hint: None }),
+            AssetKind::Mkp,
+            "P1S/lite",
+            "0.21.1.0",
+            "preset-v0.21.1.0",
+            "c2",
+            "d2",
+            "2026-02-01T00:00:00Z",
+            Some("0.21.1".to_owned()),
+            Some(Compatibility {
+                schema_version: 3,
+                required_capabilities: vec![],
+                client_version_hint: None,
+            }),
         );
         let catalog = Catalog {
             asset_releases: vec![a1, p1s], // A1 在前，P1S 在后 —— 模拟 first() 陷阱
@@ -360,10 +396,16 @@ mod tests {
             ..Catalog::default()
         };
         let got = release_of_cloud_file(&catalog, "P1S-lite.toml").expect("P1S 有自己的发布记录");
-        assert_eq!(got.tag, "preset-v0.21.1.0", "Tag 必须来自目标资产 P1S，而非第一条 A1_MINI");
+        assert_eq!(
+            got.tag, "preset-v0.21.1.0",
+            "Tag 必须来自目标资产 P1S，而非第一条 A1_MINI"
+        );
         assert_eq!(got.asset_key, "P1S/lite");
         assert_eq!(got.sha256, "d2");
-        assert!(release_of_cloud_file(&catalog, "nonexistent.toml").is_none(), "查不到就照实说");
+        assert!(
+            release_of_cloud_file(&catalog, "nonexistent.toml").is_none(),
+            "查不到就照实说"
+        );
     }
 
     fn mkp(v: &str, schema: u32) -> AssetRelease {
@@ -414,8 +456,14 @@ mod tests {
             capabilities: vec![],
         };
         let requests = vec![
-            AssetRequest { asset_kind: AssetKind::Mkp, asset_key: "A1_MINI-fast".into() },
-            AssetRequest { asset_kind: AssetKind::Slicer, asset_key: "core".into() },
+            AssetRequest {
+                asset_kind: AssetKind::Mkp,
+                asset_key: "A1_MINI-fast".into(),
+            },
+            AssetRequest {
+                asset_kind: AssetKind::Slicer,
+                asset_key: "core".into(),
+            },
         ];
         let out = resolve_assets(&ResolveInput {
             releases: &releases,
@@ -441,8 +489,14 @@ mod tests {
             capabilities: vec![],
         };
         let requests = vec![
-            AssetRequest { asset_kind: AssetKind::Mkp, asset_key: "A1_MINI-fast".into() },
-            AssetRequest { asset_kind: AssetKind::Slicer, asset_key: "core".into() },
+            AssetRequest {
+                asset_kind: AssetKind::Mkp,
+                asset_key: "A1_MINI-fast".into(),
+            },
+            AssetRequest {
+                asset_kind: AssetKind::Slicer,
+                asset_key: "core".into(),
+            },
         ];
         let out = resolve_assets(&ResolveInput {
             releases: &releases,
@@ -467,9 +521,16 @@ mod tests {
             supported_schema_versions: vec![3],
             capabilities: vec![],
         };
-        let requests = vec![AssetRequest { asset_kind: AssetKind::Mkp, asset_key: "A1_MINI-fast".into() }];
+        let requests = vec![AssetRequest {
+            asset_kind: AssetKind::Mkp,
+            asset_key: "A1_MINI-fast".into(),
+        }];
         let out = resolve_assets(&ResolveInput {
-            releases: &[r], rules: &[], channel: Some("official"), client: &client, requests: &requests,
+            releases: &[r],
+            rules: &[],
+            channel: Some("official"),
+            client: &client,
+            requests: &requests,
         });
         assert!(out[0].chosen.is_none());
     }
@@ -479,10 +540,20 @@ mod tests {
         let mut latest = mkp("0.21.1.0", 3);
         latest.status = ReleaseStatus::Withdrawn;
         let releases = vec![mkp("0.19.1.8", 3), latest];
-        let client = ClientCapabilities { supported_schema_versions: vec![3], capabilities: vec![] };
-        let requests = vec![AssetRequest { asset_kind: AssetKind::Mkp, asset_key: "A1_MINI-fast".into() }];
+        let client = ClientCapabilities {
+            supported_schema_versions: vec![3],
+            capabilities: vec![],
+        };
+        let requests = vec![AssetRequest {
+            asset_kind: AssetKind::Mkp,
+            asset_key: "A1_MINI-fast".into(),
+        }];
         let out = resolve_assets(&ResolveInput {
-            releases: &releases, rules: &[], channel: Some("official"), client: &client, requests: &requests,
+            releases: &releases,
+            rules: &[],
+            channel: Some("official"),
+            client: &client,
+            requests: &requests,
         });
         assert_eq!(out[0].chosen.as_ref().unwrap().version, "0.19.1.8");
     }

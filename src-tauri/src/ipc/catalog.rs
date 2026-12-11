@@ -78,7 +78,7 @@ fn gate_catalog_file(
     match runtime::asset_resolver::gate_download(catalog, asset_kind, &asset_key) {
         Ok(release) => {
             /* 解析器选出的兼容版本必须与请求的文件一致；不一致说明页面拿到了旧目标，
-               拒绝并让前端重拉解析结果（不静默下另一个文件）。 */
+            拒绝并让前端重拉解析结果（不静默下另一个文件）。 */
             if release.sha256 != file.sha256.clone().unwrap_or_default() {
                 return Err(AppError::not_supported(messages::text(
                     "ui.ipc.catalog.incompatible",
@@ -113,7 +113,11 @@ fn commit_fetch_via_tx(
 ) -> Result<(), AppError> {
     let user_bytes = runtime::local::render_cloud_as_new(cloud_text, identity, line, release, file);
     let ledger = runtime::source_ledger::make_download_entry(
-        rel, identity, &file.file_name, stamp, source_sha,
+        rel,
+        identity,
+        &file.file_name,
+        stamp,
+        source_sha,
     );
     runtime::download_tx::execute_transaction(
         internal_root,
@@ -143,9 +147,8 @@ fn commit_ledger_only_via_tx(
     stamp: &runtime::source_ledger::CatalogStamp<'_>,
     source_sha: Option<&str>,
 ) -> Result<(), AppError> {
-    let ledger = runtime::source_ledger::make_download_entry(
-        rel, identity, cloud_file, stamp, source_sha,
-    );
+    let ledger =
+        runtime::source_ledger::make_download_entry(rel, identity, cloud_file, stamp, source_sha);
     runtime::download_tx::execute_transaction(
         internal_root,
         user_root,
@@ -179,10 +182,25 @@ mod m7_fault_tests {
 
         /* 模拟幂等支：wroteTarget=false，走事务只刷新账。 */
         let stamp = runtime::source_ledger::CatalogStamp {
-            catalog_id: None, release_tag: None, release_version: None,
-            source_channel: None, revision: "r", published_at: None,
+            catalog_id: None,
+            release_tag: None,
+            release_version: None,
+            source_channel: None,
+            revision: "r",
+            published_at: None,
         };
-        commit_ledger_only_via_tx(root, user, rel, bytes.to_vec(), sha, None, "A1.toml", &stamp, None).unwrap();
+        commit_ledger_only_via_tx(
+            root,
+            user,
+            rel,
+            bytes.to_vec(),
+            sha,
+            None,
+            "A1.toml",
+            &stamp,
+            None,
+        )
+        .unwrap();
         assert!(abs.is_file(), "幂等支事务完成后既有文件必须还在");
         assert_eq!(std::fs::read(&abs).unwrap(), bytes, "文件内容不变");
 
@@ -197,7 +215,9 @@ mod m7_fault_tests {
 /// 键由 `paths::physical_lock_key(root, rel)` 生成：跨 root 的符号链接同落点 ⇒ 同键。
 /// 先算全部 key → 排序去重 → 在同一把锁内检查并占用；任一失败返回 None，
 /// 已占的 guard 由 Drop 自动释放（全有全无）。排序保证不同顺序的请求不死锁。
-pub(super) fn enter_path_guards(targets: &[(&std::path::Path, &str)]) -> Option<Vec<DownloadGuard>> {
+pub(super) fn enter_path_guards(
+    targets: &[(&std::path::Path, &str)],
+) -> Option<Vec<DownloadGuard>> {
     let mut keys: Vec<String> = targets
         .iter()
         .map(|(root, rel)| crate::fsx::paths::physical_lock_key(root, rel).ok())
@@ -553,11 +573,16 @@ pub async fn download_runtime_file(
                 runtime::delivery::validate_bytes(&root, file, &bytes)?;
                 runtime::format_check::validate_downloaded(file, &bytes)?;
                 runtime::download_tx::execute_transaction(
-                    &root, &root, "single",
+                    &root,
+                    &root,
+                    "single",
                     vec![runtime::download_tx::TxItem {
-                        path: file.path.clone(), old_sha: None,
-                        content_bytes: bytes.clone(), user_bytes: bytes,
-                        new_ledger: None, write_user_file: false,
+                        path: file.path.clone(),
+                        old_sha: None,
+                        content_bytes: bytes.clone(),
+                        user_bytes: bytes,
+                        new_ledger: None,
+                        write_user_file: false,
                     }],
                 )
             })();
@@ -754,7 +779,7 @@ pub async fn download_runtime_files(
             };
 
             /* M7-A 整批事务：先把全部字节取回并校验（SHA/size/格式），
-               全部通过才一次性提交。任一份失败 ⇒ 整批不提交，不留半批。 */
+            全部通过才一次性提交。任一份失败 ⇒ 整批不提交，不留半批。 */
             let mut items: Vec<runtime::download_tx::TxItem> = Vec::new();
             let mut first_error: Option<AppError> = None;
             for f in &wanted {
@@ -763,15 +788,19 @@ pub async fn download_runtime_files(
                         if let Err(e) = runtime::delivery::validate_bytes(&root, f, &bytes)
                             .and_then(|_| runtime::format_check::validate_downloaded(f, &bytes))
                         {
-                            if first_error.is_none() { first_error = Some(e); }
+                            if first_error.is_none() {
+                                first_error = Some(e);
+                            }
                             report(&runtime::delivery::FileOutcome {
-                                file_name: f.file_name.clone(), ok: false,
+                                file_name: f.file_name.clone(),
+                                ok: false,
                                 message: "下载校验失败".to_owned(),
                             });
                             continue;
                         }
                         report(&runtime::delivery::FileOutcome {
-                            file_name: f.file_name.clone(), ok: true,
+                            file_name: f.file_name.clone(),
+                            ok: true,
                             message: String::new(),
                         });
                         items.push(runtime::download_tx::TxItem {
@@ -784,9 +813,12 @@ pub async fn download_runtime_files(
                         });
                     }
                     Err(e) => {
-                        if first_error.is_none() { first_error = Some(e); }
+                        if first_error.is_none() {
+                            first_error = Some(e);
+                        }
                         report(&runtime::delivery::FileOutcome {
-                            file_name: f.file_name.clone(), ok: false,
+                            file_name: f.file_name.clone(),
+                            ok: false,
                             message: "下载失败".to_owned(),
                         });
                     }
@@ -800,7 +832,8 @@ pub async fn download_runtime_files(
                 .iter()
                 .filter_map(|f| {
                     /* 整批事务成功才走到这里：回执读不回来只影响这一格显示。 */
-                    let Ok(mut receipt) = runtime::download::receipt_of(&root, f, &context, false) else {
+                    let Ok(mut receipt) = runtime::download::receipt_of(&root, f, &context, false)
+                    else {
                         tracing::warn!(file = %f.file_name, "下载成功但回执读不回来");
                         return None;
                     };
@@ -936,7 +969,7 @@ pub async fn fetch_cloud_preset(
             let release = gate_catalog_file(&catalog, file)?;
 
             /* 提前算出所有可能落点，在第一次写盘前一次性占锁（M7-A）。
-               identity 计算无副作用，可安全提前；后面复用这三格，不重复算。 */
+            identity 计算无副作用，可安全提前；后面复用这三格，不重复算。 */
             let identity = runtime::source::current_identity(&root)?;
             let branch_dir = identity
                 .as_ref()
@@ -948,14 +981,23 @@ pub async fn fetch_cloud_preset(
                 None => format!("{}/{}", crate::fsx::paths::LOCAL_DIR, file.file_name),
             };
             let rename_rel = match &branch_dir {
-                Some(dir) => format!("{}/{dir}/{}", crate::fsx::paths::LOCAL_DIR, untaken_name(&user, branch_dir.as_deref(), &file.file_name)),
-                None => format!("{}/{}", crate::fsx::paths::LOCAL_DIR, untaken_name(&user, None, &file.file_name)),
+                Some(dir) => format!(
+                    "{}/{dir}/{}",
+                    crate::fsx::paths::LOCAL_DIR,
+                    untaken_name(&user, branch_dir.as_deref(), &file.file_name)
+                ),
+                None => format!(
+                    "{}/{}",
+                    crate::fsx::paths::LOCAL_DIR,
+                    untaken_name(&user, None, &file.file_name)
+                ),
             };
             let _guards = enter_path_guards(&[
                 (&root, file.path.as_str()),
                 (&user, rel.as_str()),
                 (&user, rename_rel.as_str()),
-            ]).ok_or_else(|| {
+            ])
+            .ok_or_else(|| {
                 AppError::invalid_argument(messages::text(
                     "ui.ipc.catalog.082",
                     &[("file_name", &file_name.to_string())],
@@ -1023,9 +1065,17 @@ pub async fn fetch_cloud_preset(
             let (file_name_here, path_here, taken_by, suggested_name, indexed) = if created {
                 let text = runtime::delivery::cloud_text(&root, file)?;
                 commit_fetch_via_tx(
-                    &root, &user, file, &rel, None,
-                    &text, identity.as_ref(), line.as_ref(), release.as_ref(),
-                    &stamp, source_sha,
+                    &root,
+                    &user,
+                    file,
+                    &rel,
+                    None,
+                    &text,
+                    identity.as_ref(),
+                    line.as_ref(),
+                    release.as_ref(),
+                    &stamp,
+                    source_sha,
                 )?;
                 let _ = runtime::baseline::refresh_origin_copy(&root, &user, &rel);
                 let indexed = true;
@@ -1043,9 +1093,17 @@ pub async fn fetch_cloud_preset(
                     None => format!("{dir}/{name}"),
                 };
                 commit_fetch_via_tx(
-                    &root, &user, file, &rel, None,
-                    &text, identity.as_ref(), line.as_ref(), release.as_ref(),
-                    &stamp, source_sha,
+                    &root,
+                    &user,
+                    file,
+                    &rel,
+                    None,
+                    &text,
+                    identity.as_ref(),
+                    line.as_ref(),
+                    release.as_ref(),
+                    &stamp,
+                    source_sha,
                 )?;
                 let _ = runtime::baseline::refresh_origin_copy(&root, &user, &rel);
                 let indexed = true;
@@ -1062,14 +1120,21 @@ pub async fn fetch_cloud_preset(
                  * 已有的那一条会被刷新而不是再添一份。
                  */
                 /* 幂等支：本事务**不写用户文件**，只刷新来源账。
-                   old_sha == new_sha == 当前文件真实 SHA，wroteTarget=false ⇒
-                   崩溃恢复绝不会删掉这个本来就在的文件（M7-A 幂等支误删 bug 修复）。 */
-                let current_bytes = std::fs::read(&target).map_err(|e| AppError::io(e.to_string()))?;
+                old_sha == new_sha == 当前文件真实 SHA，wroteTarget=false ⇒
+                崩溃恢复绝不会删掉这个本来就在的文件（M7-A 幂等支误删 bug 修复）。 */
+                let current_bytes =
+                    std::fs::read(&target).map_err(|e| AppError::io(e.to_string()))?;
                 let current_sha = runtime::download_tx::hex_sha256(&current_bytes);
                 commit_ledger_only_via_tx(
-                    &root, &user, &rel,
-                    current_bytes, current_sha,
-                    identity.as_ref(), &file.file_name, &stamp, source_sha,
+                    &root,
+                    &user,
+                    &rel,
+                    current_bytes,
+                    current_sha,
+                    identity.as_ref(),
+                    &file.file_name,
+                    &stamp,
+                    source_sha,
                 )?;
                 let indexed = true;
                 (file.file_name.clone(), rel, None, None, indexed)
@@ -1550,9 +1615,16 @@ pub fn check_active_preset_support(app: AppHandle) -> Result<bool, AppError> {
                     Ok(c) => c,
                     Err(_) => return Ok(true),
                 };
-                match catalog.files.iter().find(|f| f.file_name == state.file_name) {
+                match catalog
+                    .files
+                    .iter()
+                    .find(|f| f.file_name == state.file_name)
+                {
                     Some(file) => match runtime::delivery::stored_bytes(&root, file) {
-                        Some(bytes) => preset::read::read_preset_from_bytes(String::from_utf8_lossy(&bytes).into_owned()).is_ok(),
+                        Some(bytes) => preset::read::read_preset_from_bytes(
+                            String::from_utf8_lossy(&bytes).into_owned(),
+                        )
+                        .is_ok(),
                         None => true,
                     },
                     None => true,
@@ -1564,7 +1636,10 @@ pub fn check_active_preset_support(app: AppHandle) -> Result<bool, AppError> {
                     None => return Ok(true),
                 };
                 match std::fs::read(path) {
-                    Ok(bytes) => preset::read::read_preset_from_bytes(String::from_utf8_lossy(&bytes).into_owned()).is_ok(),
+                    Ok(bytes) => preset::read::read_preset_from_bytes(
+                        String::from_utf8_lossy(&bytes).into_owned(),
+                    )
+                    .is_ok(),
                     Err(_) => true,
                 }
             }
@@ -1723,14 +1798,14 @@ pub async fn apply_remote_update(app: AppHandle) -> Result<String, AppError> {
                 &remote.structure_signature,
                 remote.min_client_version.as_deref(),
             ) {
-                return Err(
-                    AppError::not_supported(messages::text("ui.ipc.catalog.incompatible", &[])).with_detail(
-                        format!(
-                            "远端目录结构签名 {} 本构建读不了（minClient={:?}）",
-                            remote.structure_signature, remote.min_client_version
-                        ),
-                    ),
-                );
+                return Err(AppError::not_supported(messages::text(
+                    "ui.ipc.catalog.incompatible",
+                    &[],
+                ))
+                .with_detail(format!(
+                    "远端目录结构签名 {} 本构建读不了（minClient={:?}）",
+                    remote.structure_signature, remote.min_client_version
+                )));
             }
 
             /* ★ 换代顺序（规则③，2026-10-29）：**先入库 → 再换目录 → 最后换索引 / 清理**。
@@ -1798,13 +1873,19 @@ mod tests {
         let root = dir.path();
         /* 同一物理落点：不同"入口语义"也必须互斥（锁键只看落点） */
         let first = enter_path_guards(&[(root, "delivery/A1.toml")]).expect("第一次占位成功");
-        assert!(enter_path_guards(&[(root, "delivery/A1.toml")]).is_none(), "同落点在途必须挡住");
+        assert!(
+            enter_path_guards(&[(root, "delivery/A1.toml")]).is_none(),
+            "同落点在途必须挡住"
+        );
         /* 不同物理落点可并发 */
         assert!(enter_path_guards(&[(root, "delivery/B1.toml")]).is_some());
         /* `.` 规范化后是同一落点 ⇒ 同一把锁 */
         assert!(enter_path_guards(&[(root, "delivery/./A1.toml")]).is_none());
         drop(first);
-        assert!(enter_path_guards(&[(root, "delivery/A1.toml")]).is_some(), "释放后可再进");
+        assert!(
+            enter_path_guards(&[(root, "delivery/A1.toml")]).is_some(),
+            "释放后可再进"
+        );
     }
 
     #[test]
@@ -1813,10 +1894,13 @@ mod tests {
         let root = dir.path();
         let held = enter_path_guards(&[(root, "delivery/b.toml")]).unwrap();
         /* 批量里含被占的 b ⇒ 整批 None，且 a 不留残留 */
-        assert!(enter_path_guards(&[
-            (root, "delivery/a.toml"), (root, "delivery/b.toml"),
-        ]).is_none());
-        assert!(enter_path_guards(&[(root, "delivery/a.toml")]).is_some(), "a 未被半占");
+        assert!(
+            enter_path_guards(&[(root, "delivery/a.toml"), (root, "delivery/b.toml"),]).is_none()
+        );
+        assert!(
+            enter_path_guards(&[(root, "delivery/a.toml")]).is_some(),
+            "a 未被半占"
+        );
         drop(held);
     }
 
@@ -1832,7 +1916,10 @@ mod tests {
             symlink(&real, &link).unwrap();
             /* 两个不同 root 经符号链接指向同一真实目录 ⇒ 物理落点同键 */
             let first = enter_path_guards(&[(&real, "A1.toml")]).unwrap();
-            assert!(enter_path_guards(&[(&link, "A1.toml")]).is_none(), "符号链接同落点必须互斥");
+            assert!(
+                enter_path_guards(&[(&link, "A1.toml")]).is_none(),
+                "符号链接同落点必须互斥"
+            );
             drop(first);
         }
     }
@@ -1844,15 +1931,23 @@ mod tests {
         /* 两个线程以相反顺序请求，排序占锁下都能拿到（无死锁） */
         let h1 = {
             let root = root.to_path_buf();
-            std::thread::spawn(move || enter_path_guards(&[
-                (root.as_path(), "delivery/x.toml"), (root.as_path(), "delivery/y.toml"),
-            ]).is_some())
+            std::thread::spawn(move || {
+                enter_path_guards(&[
+                    (root.as_path(), "delivery/x.toml"),
+                    (root.as_path(), "delivery/y.toml"),
+                ])
+                .is_some()
+            })
         };
         let h2 = {
             let root = root.to_path_buf();
-            std::thread::spawn(move || enter_path_guards(&[
-                (root.as_path(), "delivery/y.toml"), (root.as_path(), "delivery/x.toml"),
-            ]).is_some())
+            std::thread::spawn(move || {
+                enter_path_guards(&[
+                    (root.as_path(), "delivery/y.toml"),
+                    (root.as_path(), "delivery/x.toml"),
+                ])
+                .is_some()
+            })
         };
         /* 关键是不死锁（两个线程都能 join 返回），并发下其中一个短暂冲突返回 None 是正确行为 */
         let a = h1.join().unwrap();

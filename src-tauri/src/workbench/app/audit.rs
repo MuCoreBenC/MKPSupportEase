@@ -474,10 +474,12 @@ pub(super) fn assert_release_identity(
             "账本属于发布线 `{}`，这一次要发的是 `{catalog_id}` —— 换了线，Tag 不能跨线复用",
             book.catalog_id
         ))
-        .with_detail("确认发布线没被改错；真要换线，得先把账本里的 catalogId 手工改定，再重发".to_owned()));
+        .with_detail(
+            "确认发布线没被改错；真要换线，得先把账本里的 catalogId 手工改定，再重发".to_owned(),
+        ));
     }
     /* Tag 唯一不可变：本次 Tag 若已登记，内容摘要必须一致，否则拒绝复用。
-       具体摘要比对在 publish_book::Book::record 里完成（E_PUBLISH_TAG_REUSE_001）。 */
+    具体摘要比对在 publish_book::Book::record 里完成（E_PUBLISH_TAG_REUSE_001）。 */
     if let Some(tag) = next_tag {
         if let Some(old) = book.entry_of(tag) {
             if old.content_digest.is_empty() {
@@ -2171,7 +2173,10 @@ mod tests {
                 stamp: "2026-10-05T00:00:00Z".to_owned(),
                 channel: "stable".to_owned(),
                 version: String::new(),
-                identity: Some(delivery::PublishIdentity::new_line("support-ease", "preset-v0.0.1.1")),
+                identity: Some(delivery::PublishIdentity::new_line(
+                    "support-ease",
+                    "preset-v0.0.1.1",
+                )),
                 /* 夹具里没有 git ⇒ 没有"上一代是哪一笔"可说 */
                 commit_sha: None,
             };
@@ -2260,7 +2265,10 @@ mod tests {
             stamp: "2026-10-05T01:00:00Z".to_owned(),
             channel: "stable".to_owned(),
             version: String::new(),
-            identity: Some(delivery::PublishIdentity::new_line("support-ease", "preset-v0.0.1.2")),
+            identity: Some(delivery::PublishIdentity::new_line(
+                "support-ease",
+                "preset-v0.0.1.2",
+            )),
             commit_sha: None,
         };
         delivery::publish_into(&fx.delivery_root(), fx.asset_root.path(), &book, &meta)
