@@ -254,7 +254,7 @@ describe('永久脱离', () => {
       provenanceKind: 'download',
       ownAttribution,
       basedOn,
-    }) as PresetRowBase & { origin: 'local'; provenanceKind: 'download' }
+    }) as unknown as Parameters<typeof isDetachedCopy>[0]
 
   it('本地行说「已改归属，不比较」，不给更新动作', () => {
     const st = updateStatusOf({

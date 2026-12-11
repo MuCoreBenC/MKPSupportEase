@@ -1027,6 +1027,7 @@ const MOCK_FACTS: BasedOnFacts = {
   /* 发布线 / 序号：演示数据里也没有真目录身份 —— 照样留空（老目录那种"说不清"） */
   sourceCatalog: null,
   sourceTag: null,
+  sourceReleaseVersion: null,
   cloudCatalog: null,
   cloudTag: null,
   unverifiedReason: null,
@@ -2147,7 +2148,7 @@ function mockDownloadReceipt(fileName: string): DownloadReceipt {
     integrity: preset ? 'verified' : 'notRecorded',
     context: {
       source: { platform: 'gitee', repo: 'mucorebenc/mkpsupportease', gitRef: 'main' },
-      release: { catalogId: 'support-ease', serial: 0, publishedAt: null },
+      release: { catalogId: 'support-ease', serial: '0', publishedAt: null },
       catalogRevision: 'demo',
     },
     indexed: true,

@@ -1126,7 +1126,7 @@ export default function PresetTable({
                */
               const locateTarget = origin.locate ?? null
               /* 云端行「已下载」那颗跳转按钮的落点（认领者可能叫 `…-2.toml`） */
-              const localLocate = row.localLocate ?? null
+              const localLocate = row.scope === 'cloud' ? (row.localLocate ?? null) : null
               /*
                * 文件时间那两格。云端行直接跟在左列「已下载」下面，不另起标题；
                * 本地行仍在右列「文件时间」那一组里。两处共用同一份行，不写两遍判据。

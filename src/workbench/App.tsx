@@ -509,7 +509,7 @@ export function WorkbenchApp() {
     let alive = true
     /* 换过页再回来先清空：别拿上一轮的云端号冒充这一次的 */
     setCloudTags(NO_CLOUD_TAGS)
-    wb.tagStrip()
+    wb.serialStrip()
       .then((v) => {
         if (!alive) return
         setTagStrip(v)

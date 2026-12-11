@@ -3327,6 +3327,7 @@ export function localRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
                 cloudSha256: p.sha256,
                 sourceCatalog: null,
                 sourceTag: null,
+                sourceReleaseVersion: null,
                 /* 「云端当前版」那格要念"第 N 版"，序号跟着目录走 */
                 cloudCatalog: input.catalogLine ?? null,
                 cloudTag: null,
@@ -3744,6 +3745,7 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
           cloudSha256: p.sha256,
           sourceCatalog: claim?.facts.sourceCatalog ?? null,
           sourceTag: claim?.facts.sourceTag ?? null,
+          sourceReleaseVersion: claim?.facts.sourceReleaseVersion ?? null,
           /*
            * **这一份目录的发布身份**（2026-10-28）：详情里「发布线 · 第几号」那一行。
            * 两格同生同死；老目录 / 随包旧版都是 null ⇒ 那一行不渲染。
