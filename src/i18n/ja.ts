@@ -62,7 +62,7 @@ export const ja: Record<StringKey, string> = {
   // ---- 外壳与页签 ----
   'tabs.home': 'ホーム',
   'tabs.presets': 'プリセット',
-  'tabs.calib': 'キャリブレーション',
+  'tabs.calib': '校正',
   'tabs.bbs': 'プロセス',
   'tabs.report': 'レポート',
   'tabs.settings': '設定',

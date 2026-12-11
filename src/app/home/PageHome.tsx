@@ -1431,13 +1431,7 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
                 </div>
               </div>
 
-              <StepRail
-                pickIndex={1}
-                zIndex={CALIB_Z_INDEX}
-                xyIndex={CALIB_XY_INDEX}
-                modelIndex={CALIB_MODEL_INDEX}
-                onGo={(i) => deckRef.current?.jumpTo(i)}
-              />
+              <StepRail />
             </div>
           </CardFrame>
         ),

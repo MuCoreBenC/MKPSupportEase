@@ -1090,11 +1090,30 @@
 }
 .welcomeCopy {
   flex: 1 1 auto;
-  min-width: 0;
+  /* 标题断行点固定在 214px 宽上，这一列就不能被压得比它还窄 ——
+     实测 600 宽时若不给下限它只剩 155px，标题会临时多折一行、拖窗口时闪一下。
+     214 + 插画卡舞台 250 + gap 16 = 480，正好是最小窗口的内容宽 */
+  min-width: 214px;
+  /*
+   * 消闪靠固定整个文案列的高，不靠在标题内部塞空白：
+   * 标题/副标题/按钮各自保持自然间距（14/18px）贴顶排成一组，
+   * 多出的空间落在按钮下方 —— 留白在「组外」，不在元素内部。
+   * 157px = 旧版标题 min-height:2lh 时这一列的高；五步条位置不变。
+   */
+  min-height: 157px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 14px;
+}
+
+/*
+ * 标题到副标题的间距随窗口连续变化：宽窗 14px（紧凑成组），
+ * 收窄时逐渐拉开到 24px。行数突变时 .welcomeCopy 的固定高吸收掉跳动，
+ * 看到的就是这段间距随窗口平滑变大 —— 和五步条随宽错开是同一种自然感。
+ */
+.heroTitle + .heroLead {
+  margin-top: clamp(0px, calc(20.2px - 2.12cqw), 10px);
 }
 
 .welcomeArt {
@@ -1118,6 +1137,7 @@
   letter-spacing: -0.01em;
   line-height: 1.25;
   color: var(--text-1);
+  /* 高度自然：标题、副标题、按钮贴顶排成一组，空白交给 .welcomeCopy 在组外留 */
 }
 
 .heroLead {
@@ -1221,25 +1241,10 @@
  * 615/619/621/625 四档：文字列的 x / y / 宽一个像素都不动（181 / 31 / 300）。
  * `--home-lift` 也照旧 —— 上下都居中，没有"要不要贴顶"的分叉。
  *
- * 欢迎页那格插图仍然收掉：它是另一个东西（`HomeGuide` 的插图在窄窗里自身高度
- * 就是 0，留着只会白占宽），照旧由下面 `.welcomeArt` 那条管。
  */
 /*
- * compact 档（600~1079）整套用这一版：欢迎图收起、文案占满、读数让开。
- *
- * 2026-12-06：原来这里是 `@container home (max-width: 620px)` —— 容器跨过 620 时
- * 首页欢迎区会动一次（作者：「620 这个宽度，它还是会去动一下我的布局」）。
- * 档内不允许再变，所以改成按密度档整档生效：600 和 1000 看到的是同一套。
+ * compact 档只让读数让开；欢迎页的插画与文案固定用宽版，不随密度档收起。
  */
-[data-density='compact'] .welcomeArt {
-  display: none;
-}
-
-[data-density='compact'] .welcomeCopy {
-  width: 100%;
-  max-width: 560px;
-  margin-inline: auto;
-}
 
 [data-density='compact'] .axes {
   max-width: 100%;
@@ -1599,11 +1604,7 @@
    它现在自己就是**反色配对**（`--text-1` 底 + `--bg-1` 字），深浅一条规则全成立。） */
 
 
-/* 2026-12-06：首页这两条大标题也按两档定格（原先随容器宽 cqw 连续缩） */
-[data-density='compact'] .heroTitle {
-  font-size: 20px;
-}
-
+/* 首页欢迎页大标题固定 25.5px，不随密度档变 */
 [data-density='compact'] .name {
   font-size: 26px;
 }

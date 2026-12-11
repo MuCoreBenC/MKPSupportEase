@@ -941,6 +941,28 @@ export function usePresetData(importRevision = 0): PresetData {
     })
   }, [])
 
+  /*
+   * 使用中预设换机型时，把筛选跟过去（作者：默认该显示刚才正在用的那一台）。
+   * 页面常驻不重挂载，`applyTree` 只在挂载 / 换代时落地一次，之后 active 变了筛选停在旧机型。
+   * 首次落地仍归 applyTree：这里只认「见过的机型换了」——手动点选只改 at 不改 active，
+   * 不会被覆盖；换代重读时 active 没变，也不打断用户当前的选择。
+   */
+  const activeMachineId = active?.machineId ?? ''
+  const activeVersionId = active?.versionId ?? ''
+  const seenActiveMachineRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (activeMachineId === '') return
+    const live = machines.find((m) => m.id === activeMachineId)
+    /* 目录还没读到这台（首屏两路异步）：等 machines 到位再判，不提前记 seen */
+    if (live === undefined) return
+    const prev = seenActiveMachineRef.current
+    seenActiveMachineRef.current = activeMachineId
+    if (prev === null || prev === activeMachineId) return
+    const version = live.versions.find((v) => v.id === activeVersionId) ?? live.versions[0]
+    if (version === undefined) return
+    setAt({ machineId: live.id, versionId: version.id })
+  }, [activeMachineId, activeVersionId, machines])
+
   useEffect(() => {
     let alive = true
 
