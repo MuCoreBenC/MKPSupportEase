@@ -1,0 +1,15 @@
+{
+  "catalogSchema": 1,
+  "revision": "m0-production-placeholder",
+  "catalogId": "support-ease",
+  "structureSignature": "",
+  "sourceChannel": "official",
+  "machines": [],
+  "assets": [],
+  "groups": [],
+  "bundles": [],
+  "files": [],
+  "generatedAtByFile": {},
+  "assetReleases": [],
+  "compatibilityRules": []
+}

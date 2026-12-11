@@ -67,6 +67,8 @@
 fn main() {
     println!("cargo:rerun-if-env-changed=MKPSE_PRESET_SOURCE");
     println!("cargo:rerun-if-env-changed=MKPSE_PRESET_SOURCE_GITEE");
+    println!("cargo:rerun-if-env-changed=MKPSE_DATA_SPACE");
+    println!("cargo:rerun-if-changed=../workbench/data-space.json");
     println!("cargo:rerun-if-changed=../workbench/bootstrap.json");
     println!("cargo:rerun-if-changed=../.git/HEAD");
     println!("cargo:rerun-if-changed=../.git/index");
@@ -77,20 +79,72 @@ fn main() {
     println!("cargo:rerun-if-changed=../crates");
     emit_build_fingerprint();
 
-    let configured = bootstrap_urls_from_workbench();
+    /* M0：唯一数据空间选择。env 优先，其次 workbench/data-space.json；
+       两处都没有 / 非法值 ⇒ 构建失败，绝不隐式回退到旧 presets/delivery，
+       也不按客户端版本或 feature 猜目录。 */
+    let space = select_data_space();
+    println!("cargo:rustc-env=MKPSE_DATA_SPACE={space}");
 
-    if std::env::var_os("MKPSE_PRESET_SOURCE").is_none() {
-        if let Some(url) = configured.as_ref().and_then(|(gh, _)| gh.clone()) {
-            println!("cargo:rustc-env=MKPSE_PRESET_SOURCE={url}");
+    let configured = bootstrap_urls_from_workbench();
+    let suffix = format!("preset-data/{space}/delivery/source.json");
+    let derive = |url: &str| -> Result<String, String> {
+        let old = "presets/delivery/source.json";
+        if url.ends_with(old) {
+            Ok(format!("{}{}", &url[..url.len() - old.len()], suffix))
+        } else if url.contains(&suffix) {
+            Ok(url.to_owned()) // 已经指向所选空间
+        } else {
+            Err(format!("bootstrap URL 结尾既不是 {old}，也不含 {suffix}：{url}"))
         }
-    }
-    if std::env::var_os("MKPSE_PRESET_SOURCE_GITEE").is_none() {
-        if let Some(url) = configured.as_ref().and_then(|(_, gt)| gt.clone()) {
-            println!("cargo:rustc-env=MKPSE_PRESET_SOURCE_GITEE={url}");
+    };
+    let pick = |explicit: Option<String>, from_json: Option<String>| -> Option<String> {
+        match explicit {
+            Some(u) => {
+                /* 显式源必须指向所选空间，否则构建失败（防跨空间串读）。 */
+                if !u.contains(&suffix) {
+                    panic!("MKPSE_PRESET_SOURCE(_GITEE) 指向 {u}，与所选数据空间 {space} 不符（应含 {suffix}）");
+                }
+                Some(u)
+            }
+            None => from_json.and_then(|u| match derive(&u) {
+                Ok(v) => Some(v),
+                Err(e) => panic!("无法从 bootstrap URL 推导 {space} 空间源：{e}"),
+            }),
         }
-    }
+    };
+    let github = pick(
+        std::env::var("MKPSE_PRESET_SOURCE").ok(),
+        configured.as_ref().and_then(|(gh, _)| gh.clone()),
+    );
+    let gitee = pick(
+        std::env::var("MKPSE_PRESET_SOURCE_GITEE").ok(),
+        configured.as_ref().and_then(|(_, gt)| gt.clone()),
+    );
+    if let Some(url) = github { println!("cargo:rustc-env=MKPSE_PRESET_SOURCE={url}"); }
+    if let Some(url) = gitee { println!("cargo:rustc-env=MKPSE_PRESET_SOURCE_GITEE={url}"); }
 
     tauri_build::build()
+}
+
+/// 唯一的数据空间选择：env `MKPSE_DATA_SPACE` 优先，其次 `workbench/data-space.json`。
+/// 合法值只有 production / development / testing；缺值或非法值直接 panic（构建失败）。
+fn select_data_space() -> &'static str {
+    let chosen = std::env::var("MKPSE_DATA_SPACE")
+        .ok()
+        .or_else(|| {
+            let text = std::fs::read_to_string("../workbench/data-space.json").ok()?;
+            let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+            v.get("dataSpace")?.as_str().map(str::to_owned)
+        })
+        .unwrap_or_else(|| {
+            panic!("未配置数据空间：请设 MKPSE_DATA_SPACE 或 workbench/data-space.json 的 dataSpace（production/development/testing），不隐式回退")
+        });
+    match chosen.as_str() {
+        "production" => "production",
+        "development" => "development",
+        "testing" => "testing",
+        other => panic!("非法数据空间 '{other}'：只允许 production / development / testing"),
+    }
 }
 
 /// 把「这一次编译」的两格刻进二进制（见上方那段说明）。

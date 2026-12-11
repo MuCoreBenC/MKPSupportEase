@@ -53,6 +53,7 @@ pub mod content;
 pub mod delivery;
 pub mod delivery_index;
 /// **下载事务**：一次下载固定一份身份快照，走完一条提交路径才发回执
+pub mod data_space;
 pub mod download;
 pub mod download_tx;
 pub mod format_check;

@@ -1,0 +1,93 @@
+/**
+ * M0 数据空间自检（docs/PRESET-DATA-SPACES-SPEC.md §2/§3）。
+ *
+ * 只检查结构与隔离，不校验任何预设内容（那是 M1/M2 的事）：
+ * - 三空间 delivery/mkp/assets 骨架与最小文件齐备；
+ * - source.json 的 filesRoot=".."、catalog/manifest 声明存在；
+ * - catalog.files / assetReleases 为空（M0 不伪造 Release）；
+ * - 任一空间文件不引用其他空间路径；
+ * - workbench/data-space.json 是三值之一；
+ * - 旧 presets/delivery/ 与 .scratch/m0-data-spaces-before.sha256 一致（若该基线存在）。
+ *
+ * 用法：node scripts/check-data-spaces.mjs [--json]
+ */
+import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+import { createHash } from 'node:crypto'
+
+const ROOT = process.cwd()
+const SPACES = ['production', 'development', 'testing']
+const VALID = new Set(SPACES)
+const results = []
+const check = (name, ok, detail = '') => results.push({ name, ok: Boolean(ok), detail })
+
+function readJson(p) {
+  return JSON.parse(readFileSync(p, 'utf8'))
+}
+function walk(dir, out = []) {
+  for (const ent of readdirSync(dir)) {
+    const p = join(dir, ent)
+    if (statSync(p).isDirectory()) walk(p, out)
+    else out.push(p)
+  }
+  return out
+}
+function sha256(buf) {
+  return createHash('sha256').update(buf).digest('hex')
+}
+
+/* 1. 三空间骨架 */
+for (const space of SPACES) {
+  const base = join(ROOT, 'preset-data', space)
+  const d = join(base, 'delivery')
+  check(`${space} 目录骨架`, ['delivery', 'mkp', 'assets'].every((n) => existsSync(join(base, n))))
+  const files = ['source.json', 'catalog.json', 'manifest.json', 'release.json', 'release-preview.json', 'publish-tag.json']
+  check(`${space} 最小入口文件齐备`, files.every((f) => existsSync(join(d, f))))
+}
+
+/* 2. source.json 契约 + catalog 最小占位 + 无跨空间引用 */
+for (const space of SPACES) {
+  const d = join(ROOT, 'preset-data', space, 'delivery')
+  const src = readJson(join(d, 'source.json'))
+  check(`${space} sourceSchema=2`, src.sourceSchema === 2)
+  check(`${space} filesRoot=".."`, src.filesRoot === '..')
+  check(`${space} catalog/manifest 声明存在`, Boolean(src.catalog && src.manifest) && existsSync(join(d, src.catalog)) && existsSync(join(d, src.manifest)))
+  const catalog = readJson(join(d, src.catalog))
+  check(`${space} catalogSchema=1`, catalog.catalogSchema === 1)
+  check(`${space} files 为空（M0 不伪造资产）`, Array.isArray(catalog.files) && catalog.files.length === 0)
+  check(`${space} assetReleases 为空（M0 不伪造 Release）`, Array.isArray(catalog.assetReleases) && catalog.assetReleases.length === 0)
+  /* 任一空间文件文本不得出现另一空间名作为路径段 */
+  const other = SPACES.filter((s) => s !== space)
+  const blob = walk(join(ROOT, 'preset-data', space)).map((p) => readFileSync(p, 'utf8')).join('\n')
+  const leaked = other.filter((s) => blob.includes(`preset-data/${s}/`))
+  check(`${space} 无跨空间路径引用`, leaked.length === 0, leaked.join(','))
+}
+
+/* 3. 空间选择配置 */
+const choice = readJson(join(ROOT, 'workbench', 'data-space.json')).dataSpace
+check('data-space.json 是三值之一', VALID.has(choice), String(choice))
+
+/* 4. 旧空间 SHA 基线（存在基线文件时才校验） */
+const baseline = join(ROOT, '.scratch', 'm0-data-spaces-before.sha256')
+if (existsSync(baseline)) {
+  const lines = readFileSync(baseline, 'utf8').trim().split('\n').filter(Boolean)
+  const bad = lines.filter((line) => {
+    const [want, rel] = line.split(/\s+/)
+    const p = join(ROOT, rel)
+    return !existsSync(p) || sha256(readFileSync(p)) !== want
+  })
+  check('旧 presets/delivery/ 逐文件 SHA 未变', bad.length === 0, `${bad.length} 处差异`)
+  const now = walk(join(ROOT, 'presets', 'delivery')).map((p) => p.slice(ROOT.length + 1)).sort()
+  check('旧空间文件数一致', now.length === lines.length, `${now.length} vs ${lines.length}`)
+} else {
+  check('旧空间 SHA 基线存在', false, '缺少 .scratch/m0-data-spaces-before.sha256')
+}
+
+const failed = results.filter((r) => !r.ok)
+if (process.argv.includes('--json')) {
+  console.log(JSON.stringify(results, null, 2))
+} else {
+  for (const r of results) console.log(`${r.ok ? '✓' : '✗'} ${r.name}${r.detail ? ` — ${r.detail}` : ''}`)
+  console.log(`\n${results.length - failed.length}/${results.length} 通过`)
+}
+process.exit(failed.length ? 1 : 0)
