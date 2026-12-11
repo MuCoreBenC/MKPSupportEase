@@ -700,6 +700,18 @@ fn debug_source_override() -> Result<Option<SourceEntry>, AppError> {
     }))
 }
 
+/// 自定义源也受空间边界约束：以**实际会读的** source.json 地址为准，失败关闭。
+/// 用户填的地址可能是仓库页，真正落点记在 `custom_resolved` 里；只校验前者会漏。
+fn ensure_custom_in_space(custom_url: &str, resolved: Option<&str>) -> Result<(), AppError> {
+    let actual = resolved.unwrap_or(custom_url);
+    super::data_space::validate_override(actual).map_err(|e| {
+        AppError::invalid_argument(format!(
+            "自定义源与当前数据空间 {} 不符：{e}",
+            super::data_space::SPACE
+        ))
+    })
+}
+
 pub fn current_entry(root: &Path) -> Result<Option<SourceEntry>, AppError> {
     /* ★ 开发期覆盖排在最前（debug 构建才有；release 里这一段整个不存在） */
     #[cfg(debug_assertions)]
@@ -710,16 +722,22 @@ pub fn current_entry(root: &Path) -> Result<Option<SourceEntry>, AppError> {
     let stored = super::app_state::preset_source(root)?;
     let mode = stored.as_ref().map_or(DEFAULT_MODE, |s| s.mode);
     if mode == SourceMode::Custom {
-        return Ok(match stored {
-            Some(s) => s.custom_url.map(|url| SourceEntry::Custom {
-                url,
-                shape: s.custom_shape,
-                resolved: s.custom_resolved,
-            }),
-            // 选了自定义却没地址 = 用户删了输入框里的字。**不静默回落**到默认源：
-            // 那会让界面显示"用 Gitee"、实际连的是别的地方。
-            None => None,
-        });
+        return match stored {
+            Some(s) => {
+                let Some(url) = s.custom_url else {
+                    // 选了自定义却没地址 = 用户删了输入框里的字。**不静默回落**到默认源：
+                    // 那会让界面显示"用 Gitee"、实际连的是别的地方。
+                    return Ok(None);
+                };
+                ensure_custom_in_space(&url, s.custom_resolved.as_deref())?;
+                Ok(Some(SourceEntry::Custom {
+                    url,
+                    shape: s.custom_shape,
+                    resolved: s.custom_resolved,
+                }))
+            }
+            None => Ok(None),
+        };
     }
     Ok(mode.builtin_url().map(|url| SourceEntry::Bootstrap {
         url: url.to_owned(),
@@ -1152,15 +1170,12 @@ mod two_source_tests {
             Some(probed.bootstrap_url.as_str()),
             "实际读的那一份也要留着 —— 解析不该再推一遍"
         );
-        match current_entry(d.path()).expect("读入口").expect("该有入口") {
-            SourceEntry::Custom {
-                shape, resolved, ..
-            } => {
-                assert_eq!(shape, CustomShape::Repo);
-                assert_eq!(resolved.as_deref(), Some(probed.bootstrap_url.as_str()));
-            }
-            other => panic!("该是自定义入口：{other:?}"),
-        }
+        /* 探与记仍然复用同一份约定；但仓库页按约定落在旧 presets/delivery，
+        M0 空间边界必须拒绝它当自定义源，不能越界读别的空间。 */
+        assert!(
+            current_entry(d.path()).is_err(),
+            "旧交付面的自定义源必须被空间闸拒绝"
+        );
     }
 
     /// 候选都不通 → 拒绝，且**每一处的原因都摆出来**（只说"不行"等于让用户猜）
@@ -1225,13 +1240,21 @@ mod tests {
     /// 空状态那一档只断言"读得出来"：有没有身份取决于这一份构建注入了哪个内置地址
     /// （测试构建可能一个都没注入），两种都合法 —— 不编。
     #[test]
-    fn current_identity_follows_the_effective_entry() {
+    fn current_entry_accepts_custom_source_in_this_space() {
         let dir = root();
-        assert!(
-            current_identity(dir.path()).is_ok(),
-            "空状态也要读得出来，不许报错"
-        );
+        let url = "https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/feat/preset-versioning-rework/preset-data/development/delivery/source.json";
+        let source =
+            make_source(SourceMode::Custom, Some(url), CustomShape::Unset).expect("写设置");
+        app_state::set_preset_source(dir.path(), source).expect("落盘");
+        match current_entry(dir.path()).unwrap().expect("自定义源应生效") {
+            SourceEntry::Custom { url: got, .. } => assert_eq!(got, url),
+            other => panic!("期望自定义源，实际 {other:?}"),
+        }
+    }
 
+    #[test]
+    fn custom_source_outside_current_space_is_refused() {
+        let dir = root();
         let source = make_source(
             SourceMode::Custom,
             Some("https://gitee.com/o/r/raw/main/presets/delivery/source.json"),
@@ -1239,11 +1262,18 @@ mod tests {
         )
         .expect("写设置");
         app_state::set_preset_source(dir.path(), source).expect("落盘");
-        assert_eq!(
-            current_identity(dir.path()).unwrap().map(|i| i.key()),
-            Some("gitee#o/r@main".to_owned()),
-            "选了哪个源就认哪个，不另读一处"
+        assert!(
+            current_entry(dir.path()).is_err(),
+            "旧交付面不得当自定义源越界读取"
         );
+    }
+
+    #[test]
+    fn custom_source_checks_the_resolved_address() {
+        let in_space = "https://gitee.com/MuCoreBenC/MKPSupportEase/raw/feat%2Fpreset-versioning-rework/preset-data/development/delivery/source.json";
+        let outside = "https://gitee.com/o/r/raw/main/presets/delivery/source.json";
+        assert!(ensure_custom_in_space(outside, Some(in_space)).is_ok());
+        assert!(ensure_custom_in_space(in_space, Some(outside)).is_err());
     }
 
     /// 存进去再读出来必须还是那份——这条看着弱，但它钉的是"写的那套格式就是读的那套"
