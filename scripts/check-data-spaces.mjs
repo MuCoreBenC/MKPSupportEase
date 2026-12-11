@@ -1,11 +1,12 @@
 /**
  * M0 数据空间自检（docs/PRESET-DATA-SPACES-SPEC.md §2/§3）。
  *
- * 只检查结构与隔离，不校验任何预设内容（那是 M1/M2 的事）：
+ * 只检查结构与隔离，不校验兼容性或发布身份（那是 M1/M2 的事）：
  * - 三空间 delivery/mkp/assets 骨架与最小文件齐备；
  * - source.json 的 filesRoot=".."、catalog/manifest 声明存在；
- * - catalog.files / assetReleases 为空（M0 不伪造 Release）；
- * - 任一空间文件不引用其他空间路径；
+ * - production/testing 保持 M0 空占位，development 允许测试快照有真实 files；
+ * - 任一空间不伪造 assetReleases，也不引用其他空间路径；
+ * - development 测试快照的身份字段与 catalogHash 自洽；
  * - workbench/data-space.json 是三值之一；
  * - 旧 presets/delivery/ 与 .scratch/m0-data-spaces-before.sha256 一致（若该基线存在）。
  *
@@ -54,8 +55,18 @@ for (const space of SPACES) {
   check(`${space} catalog/manifest 声明存在`, Boolean(src.catalog && src.manifest) && existsSync(join(d, src.catalog)) && existsSync(join(d, src.manifest)))
   const catalog = readJson(join(d, src.catalog))
   check(`${space} catalogSchema=1`, catalog.catalogSchema === 1)
-  check(`${space} files 为空（M0 不伪造资产）`, Array.isArray(catalog.files) && catalog.files.length === 0)
-  check(`${space} assetReleases 为空（M0 不伪造 Release）`, Array.isArray(catalog.assetReleases) && catalog.assetReleases.length === 0)
+  const isDevSnapshot = space === 'development'
+  check(
+    `${space} ${isDevSnapshot ? 'files 非空（测试快照）' : 'files 为空（M0 不伪造资产）'}`,
+    Array.isArray(catalog.files) && (isDevSnapshot ? catalog.files.length > 0 : catalog.files.length === 0)
+  )
+  check(`${space} assetReleases 为空（不伪造正式 Release）`, Array.isArray(catalog.assetReleases) && catalog.assetReleases.length === 0)
+  if (isDevSnapshot) {
+    check('development sourceChannel=development', catalog.sourceChannel === 'development', String(catalog.sourceChannel))
+    check('development 有 dev-rev 身份', /^dev-rev-/.test(catalog.developmentRevision ?? ''), String(catalog.developmentRevision))
+    const book = readJson(join(d, 'publish-tag.json'))
+    check('development catalogHash 与目录一致', book.catalogHash === sha256(readFileSync(join(d, src.catalog))), book.catalogHash)
+  }
   /* 任一空间文件文本不得出现另一空间名作为路径段 */
   const other = SPACES.filter((s) => s !== space)
   const blob = walk(join(ROOT, 'preset-data', space)).map((p) => readFileSync(p, 'utf8')).join('\n')

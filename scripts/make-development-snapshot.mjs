@@ -1,0 +1,137 @@
+/**
+ * 生成 development 数据空间的测试快照。
+ *
+ * 复用 presets/delivery 已生成的真字节，不做发布、不推进 Tag、不改 Rust 生成器。
+ * 快照刻意保持交付面同构：catalog.files[].path 仍是 delivery/mkp/...，
+ * filesRoot=".." 指向空间根，因此 mkp/ 落在 delivery/ 下、assets/ 落在空间根。
+ *
+ * 用法：node scripts/make-development-snapshot.mjs
+ */
+import { readFileSync, writeFileSync, existsSync, mkdirSync, cpSync, rmSync, readdirSync, statSync } from 'node:fs'
+import { join, dirname, relative } from 'node:path'
+import { createHash } from 'node:crypto'
+
+const ROOT = process.cwd()
+const SPACE = 'development'
+const SRC_DELIVERY = join(ROOT, 'presets', 'delivery')
+const SRC_ASSETS = join(ROOT, 'presets', 'assets')
+const SPACE_ROOT = join(ROOT, 'preset-data', SPACE)
+const DST_DELIVERY = join(SPACE_ROOT, 'delivery')
+const DST_ASSETS = join(SPACE_ROOT, 'assets')
+
+/* 首次测试不需要的巨型资产：不复制，也不留在 catalog/manifest 里。
+   guides/source 是渲染源稿，交付面用的是同目录的 rendered.webp。 */
+const EXCLUDED = new Set([
+  'assets/models/MKP_support_test_models.3mf',
+  'assets/guides/source/bambu-advanced.png',
+  'assets/guides/source/bambu-devmode.png',
+  'assets/guides/source/bambu-script-box.png',
+])
+
+const sha256 = (buf) => createHash('sha256').update(buf).digest('hex')
+const readJson = (p) => JSON.parse(readFileSync(p, 'utf8'))
+const writeJson = (p, obj) => {
+  mkdirSync(dirname(p), { recursive: true })
+  writeFileSync(p, `${JSON.stringify(obj, null, 2)}\n`)
+}
+const fail = (msg) => {
+  console.error(`✗ ${msg}`)
+  process.exit(1)
+}
+
+function walk(dir, out = []) {
+  if (!existsSync(dir)) return out
+  for (const ent of readdirSync(dir)) {
+    const p = join(dir, ent)
+    if (statSync(p).isDirectory()) walk(p, out)
+    else out.push(p)
+  }
+  return out
+}
+
+for (const p of ['source.json', 'catalog.json', 'manifest.json']) {
+  if (!existsSync(join(SRC_DELIVERY, p))) fail(`缺少生成产物 presets/delivery/${p}，请先跑 npm run presets -- generate --all`)
+}
+if (!existsSync(join(SRC_DELIVERY, 'mkp', 'presets'))) fail('缺少生成产物 presets/delivery/mkp/presets/')
+if (!existsSync(SRC_ASSETS)) fail('缺少源资产 presets/assets/')
+
+mkdirSync(DST_DELIVERY, { recursive: true })
+mkdirSync(DST_ASSETS, { recursive: true })
+
+cpSync(join(SRC_DELIVERY, 'source.json'), join(DST_DELIVERY, 'source.json'))
+cpSync(join(SRC_DELIVERY, 'catalog.json'), join(DST_DELIVERY, 'catalog.json'))
+cpSync(join(SRC_DELIVERY, 'content'), join(DST_DELIVERY, 'content'), { recursive: true, force: true })
+cpSync(join(SRC_DELIVERY, 'mkp'), join(DST_DELIVERY, 'mkp'), { recursive: true, force: true })
+cpSync(SRC_ASSETS, DST_ASSETS, { recursive: true, force: true })
+for (const rel of EXCLUDED) rmSync(join(SPACE_ROOT, rel), { force: true })
+
+const catalogPath = join(DST_DELIVERY, 'catalog.json')
+const manifestPath = join(DST_DELIVERY, 'manifest.json')
+const tagBookPath = join(DST_DELIVERY, 'publish-tag.json')
+const sourceCatalogBytes = readFileSync(catalogPath)
+const catalog = JSON.parse(sourceCatalogBytes.toString('utf8'))
+const dropped = catalog.files.filter((f) => EXCLUDED.has(f.path)).map((f) => f.path)
+catalog.files = catalog.files.filter((f) => !EXCLUDED.has(f.path))
+
+/* dev-rev 由这一份快照的全部字节决定：同字节同 ID，任一产物变了就是新 ID。 */
+const frozen = [sourceCatalogBytes]
+for (const p of walk(DST_DELIVERY).concat(walk(DST_ASSETS)).sort()) {
+  /* catalog 与 tagBook 都是本脚本的派生输出，不进快照身份，保证同字节同 ID。 */
+  if (p === catalogPath || p === tagBookPath) continue
+  frozen.push(readFileSync(p))
+}
+const devRevision = `dev-rev-${sha256(Buffer.concat(frozen)).slice(0, 12)}`
+
+catalog.sourceChannel = 'development'
+catalog.developmentRevision = devRevision
+writeJson(catalogPath, catalog)
+
+const manifest = readJson(join(SRC_DELIVERY, 'manifest.json'))
+manifest.channel = 'development'
+/* manifest.assets 的 sha256/size 是上一代遗留值，与当前 product 字节不符；
+   catalog.files 由生成器按真字节重算，是唯一真值。快照按它对齐，不留假 SHA。 */
+const catalogByPath = new Map(catalog.files.map((f) => [f.path, f]))
+manifest.assets = (manifest.assets ?? []).filter((a) => !EXCLUDED.has(a.relativePath))
+for (const asset of manifest.assets ?? []) {
+  const f = catalogByPath.get(asset.relativePath)
+  if (!f) fail(`manifest.assets 指向 catalog 未登记的文件: ${asset.relativePath}`)
+  asset.sha256 = f.sha256
+  asset.size = f.size
+}
+writeJson(manifestPath, manifest)
+
+const tagBook = readJson(tagBookPath)
+tagBook.catalogId = 'support-ease'
+tagBook.space = SPACE
+tagBook.entries = []
+tagBook.catalogHash = sha256(readFileSync(catalogPath))
+writeJson(tagBookPath, tagBook)
+
+/* 逐字节核对：catalog / manifest 登记的 SHA 与快照里的真实文件必须一致。 */
+const checkFiles = (list, label, key) => {
+  for (const f of list) {
+    const rel = f[key]
+    const p = join(SPACE_ROOT, rel)
+    if (!existsSync(p)) fail(`${label} 指向的文件不存在: ${rel}`)
+    const buf = readFileSync(p)
+    if (f.sha256 && sha256(buf) !== f.sha256) fail(`${label} SHA 不符: ${rel}`)
+    if (f.size && buf.length !== f.size) fail(`${label} 大小不符: ${rel}`)
+  }
+  return list.length
+}
+
+if (!Array.isArray(catalog.files) || catalog.files.length === 0) fail('catalog.files 为空，快照不可消费')
+const fileCount = checkFiles(catalog.files, 'catalog.files', 'path')
+const assetCount = checkFiles(Array.isArray(manifest.assets) ? manifest.assets : [], 'manifest.assets', 'relativePath')
+
+const blob = walk(SPACE_ROOT).map((p) => readFileSync(p, 'utf8')).join('\n')
+for (const other of ['production', 'testing']) {
+  if (blob.includes(`preset-data/${other}/`)) fail(`快照混入了其他空间路径: ${other}`)
+}
+
+console.log(`✓ development 测试快照已生成`)
+console.log(`  空间根       ${SPACE_ROOT}`)
+console.log(`  开发修订     ${devRevision}`)
+console.log(`  目录指纹     ${catalog.revision}（保持源目录口径，新增身份字段不进指纹）`)
+console.log(`  catalog 文件 ${fileCount} 条，manifest 资产 ${assetCount} 条（排除大文件 ${dropped.length} 条）`)
+console.log(`  catalog SHA  ${tagBook.catalogHash}`)
