@@ -206,6 +206,19 @@ preset-data/
 - 测试发布记录与正式发布记录**分账**：testing 有自己的 Tag 账本，不写入 production 账本；正式账本不收录 `test-*` Tag。二者可通过前缀机械区分。
 - 正式用户数据源**永不指向** testing 空间或其测试 Tag。
 
+#### 5.3.1 测试 Tag 的 Git 闸门矩阵（现状取证与要求）
+
+Tag 是全仓库共享的 Git 对象，闸门分三层。**当前代码对 `test-*` 存在系统性落差**，M0/M2 必须补齐后才能宣称"测试走与正式相同的闸门"。
+
+| 层 | 现状（代码证据） | 测试 Tag 必须满足的要求 |
+|---|---|---|
+| **本地 hook** `scripts/hooks/pre-push` | `:77-93` 的 `case` 只匹配 `preset-v*\|slicer-v*`：要求 annotated（`:84-86`）+ 指向 main 祖先（`:87-90`），然后 `continue`。`test-*` **不匹配**，落到通用软件 tag 分支（`:95-116`）：要求 `MKP_RELEASE_TX=1`（`:101`）、名字等于 `v$VER`（`:107-109`）、annotated + main 祖先 —— 手工推测试 Tag 会被 `name != v$VER` 拒绝，**实际上无法推送** | 新增 `test-preset-v*\|test-slicer-*` 分支，**复用预设分支的 annotated + main 祖先判据**；不许落软件 `v$VER` 分支；不许因 `test-` 前缀跳过 annotated/祖先检查 |
+| **服务端 ruleset** `scripts/setup-ruleset.mjs` | `TAG_RULESET` include `refs/tags/v*`（`:121`）、`PRESET_TAG_RULESET` include `refs/tags/preset-v*`/`slicer-v*`（`:133`），两者只有 `deletion` 规则（`:122,135`）。`test-*` **无任何服务端删除保护**，与 §5.3"永久保留"冲突。服务端无 annotated 规则（注释 `:114,126`） | 新增/扩展 ruleset 覆盖 `refs/tags/test-preset-v*`、`refs/tags/test-slicer-*`，至少 `deletion` 规则，保证测试 Tag 不可删除；annotated 仍由本地 hook 兜 |
+| **发布闸** `scripts/check-preset-release.mjs` | `judgePresetRelease`（`:46-84`）不校验 tag 名前缀；SHA 仅判字段存在（`:73-77`），不比对资产字节；不做同 Tag 同 SHA 幂等/异 SHA 拒绝；CLI 传 `allowEmpty:true`（`:102`）使"目录有正式 Tag"恒真 —— 文件头"Tag + SHA"名不副实 | 机械分账：正式账只收 `preset-v*`/`slicer-v*`，testing 账只收 `test-*`（§5.3 分账规则）；前缀白名单校验；资产字节 SHA 与登记 `sha256` 真实比对；同 Tag 同 SHA 幂等、异 SHA 拒绝；去掉掩盖空目录的 `allowEmpty:true`。**测试 Tag 不得因前缀豁免任何一项** |
+| **发布事务凭据** | hook 里 `MKP_RELEASE_TX=1` 由发布内核 `Git::push_tag` 注入（注释 `:98-100`）；预设分支本身不要求该变量，软件分支要求 | 测试 Tag 必须由发布事务推送（带 `MKP_RELEASE_TX=1`），不得手工 `git tag` 绕过清单与事后核对；正式与测试 Tag 共用同一套推送路径 |
+
+**结论**：当前只有"本地预设 annotated/祖先"与"服务端正式 Tag 删除保护"两块到位；测试 Tag 本地被错挡、服务端裸奔、发布闸无前缀/SHA/不可变性判定。**M0 只定这层规范，M2 负责让 hook / ruleset / 发布闸脚本真正支持 test- 前缀，M3 实测。**
+
 ### 5.4 开发快照 ID 不可变（架构级硬约束）
 
 - 每次生成新快照 → 产生**新的** `dev-rev-<摘要前缀>`。
@@ -293,7 +306,8 @@ preset-data/
 - 主分支跑**真实发布代码**，输出写 `preset-data/testing/`，与 production 资产、Tag 账本、Catalog 完全隔离。
 - testing 用真实 Catalog/Manifest/Tag 解析/下载事务（复用 M7-A 机制），不另写简化测试逻辑。
 - **testing 只能用 `test-preset-v*` / `test-slicer-*` Tag**（§5.3），且走与正式 Tag **相同的闸门**：不可变、同 Tag 同 SHA 幂等、异 SHA 拒绝、SHA 校验；测试前缀不豁免任何检查。
-- 测试发布记录**单独成账**，与正式 Tag 账本分离；`test-*` 不进正式索引，正式 Tag 不进 testing 账本。测试 Tag 永久保留。
+- 测试 Tag 必须由**发布事务**推送（带 `MKP_RELEASE_TX=1`），不得手工 `git tag`；本地 hook / 服务端 ruleset / 发布闸脚本对 `test-*` 的支持见 §5.3.1 闸门矩阵，M2 补齐、M3 实测。
+- 测试发布记录**单独成账**，与正式 Tag 账本分离；`test-*` 不进正式索引，正式 Tag 不进 testing 账本。测试 Tag 永久保留（服务端删除保护见 §5.3.1）。
 - 必须能在此空间验证：同 Tag 同 SHA 幂等、同 Tag 异 SHA 拒绝、旧/新客户端能力分别解析、新版本发布后旧客户端仍拿最后兼容资产。
 - testing 的发布记录视为永久测试记录；正式用户数据源**不指向** testing。
 
@@ -320,7 +334,7 @@ preset-data/
 - **目标**：真发布写独立目录、assetReleases 非空、引用一致；测试 Tag 命名空间与分账可用。
 - **前置**：M1 完成（兼容模型未定前不生成正式索引，避免返工）。
 - **改动面**：发布器输出路径可配置到三空间；测试发布命令（非 dry-run）；**测试 Tag `test-preset-v*`/`test-slicer-*` 生成与校验**（复用正式闸门）；testing 独立账本。
-- **验收**：[ ] catalog.assetReleases 非空且 Tag 属于本空间资产；[ ] manifest/files/资产 SHA 一致；[ ] 发布不写其他空间；[ ] dry-run 与真发布路径明确区分；[ ] 测试 Tag 不复用正式名、走同一闸门、单独成账、永久保留。
+- **验收**：[ ] catalog.assetReleases 非空且 Tag 属于本空间资产；[ ] manifest/files/资产 SHA 一致；[ ] 发布不写其他空间；[ ] dry-run 与真发布路径明确区分；[ ] 测试 Tag 不复用正式名、单独成账、永久保留；[ ] 本地 hook 对 `test-*` 要求 annotated + 指向 main 祖先（不落软件 `v$VER` 分支）；[ ] 服务端 ruleset 保护 `test-*` 不被删除；[ ] 发布闸对 `test-*` 做前缀白名单、资产字节 SHA 真实比对、同 Tag 幂等/异 SHA 拒绝（不豁免）；[ ] 测试 Tag 由发布事务推送（带 `MKP_RELEASE_TX=1`）。详见 §5.3.1 闸门矩阵。
 
 ### M3 主分支真实端到端实测
 
@@ -378,6 +392,9 @@ preset-data/
 | min_client 只判非空不比版本 | `asset_resolver.rs:103` |
 | 发布器按结构签名查 rule（非 first） | `asset_release.rs:184` |
 | 构建期 env 覆盖存在、无空间切换机制 | `build.rs:82-91`、`source.rs:100,107` |
+| 本地 hook 仅 `preset-v*\|slicer-v*` 走预设分支（annotated + main 祖先），`test-*` 误落软件 `v$VER` 分支被拒 | `scripts/hooks/pre-push:77-93,95-116` |
+| 服务端 ruleset 只保护 `v*` 与 `preset-v*`/`slicer-v*` 删除，`test-*` 无保护 | `scripts/setup-ruleset.mjs:121,133,135` |
+| 发布闸无前缀校验、SHA 只判字段存在、`allowEmpty:true` 掩盖空目录 | `scripts/check-preset-release.mjs:46-84,73-77,102` |
 | 旧 spec 三处过时 | `preset-versioning-spec.md:131,187,230` 对比 `catalog.rs:995-997`、`asset_resolver.rs:122-125` |
 
 ### 10.2 每阶段可勾选判据
@@ -391,6 +408,8 @@ preset-data/
 - [ ] 旧 `presets/delivery/` 未被改写（SHA 对照）
 - [ ] `production/development/testing` 未被写成身份或兼容字段
 - [ ] 测试 Tag 使用 `test-preset-v*`/`test-slicer-*`，且明确走正式闸门、单独成账、永久保留
+- [ ] §5.3.1 三层闸门矩阵写明：本地 hook 的 annotated/main 祖先与不落软件分支、服务端 ruleset 删除保护、发布闸前缀/SHA/不可变性校验与发布事务凭据
+- [ ] M2 验收含三层闸门判据；§10.1 证据表含 pre-push / setup-ruleset / check-preset-release 三行
 - [ ] 结构兼容性与最低客户端版本要求分离，无"为测试造 schema3"残留
 - [ ] `sourceChannel` 明确不承担空间路由
 - [ ] `dev-rev` 不可变性写明（同 ID 不同 SHA 禁止、变更生成新 ID）
