@@ -2131,6 +2131,15 @@ export default function PresetTable({
                                       所属那一代的发布时刻）—— 照实摆它，不写「未知」。
                                     */}
                                     {(() => {
+                                      const isDev = verdictFacts?.identityKind === 'mkp-dev'
+                                      if (isDev && verdictFacts?.devRev) {
+                                        const sha = verdictFacts.devRev.startsWith('dev-rev-')
+                                          ? verdictFacts.devRev.slice('dev-rev-'.length)
+                                          : verdictFacts.devRev
+                                        return tr('presets.table.detail.devSnapshot', {
+                                          sha: sha.slice(0, 7),
+                                        })
+                                      }
                                       const raw =
                                         (row.kind === 'mkp_preset'
                                           ? row.versionPublishedAt

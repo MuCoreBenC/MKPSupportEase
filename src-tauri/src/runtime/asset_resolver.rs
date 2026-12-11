@@ -14,6 +14,8 @@ use super::catalog::{AssetKind, AssetRelease, CompatibilityRule, ReleaseStatus};
 pub struct ClientCapabilities {
     pub supported_schema_versions: Vec<u32>,
     pub capabilities: Vec<String>,
+    /// 当前客户端版本（APP_VERSION）。适用范围上下界用；缺就不猜上界。
+    pub client_version: Option<String>,
 }
 
 impl ClientCapabilities {
@@ -59,6 +61,8 @@ pub struct Resolution {
     /// 选中的发布；无兼容候选时为 `None`
     pub chosen: Option<AssetRelease>,
     pub compat: CompatResult,
+    /// 发布身份类型（五类稳定词）；未选中时按请求资产推断。
+    pub identity: Option<String>,
 }
 
 /// 解析器的全部输入。
@@ -70,9 +74,11 @@ pub struct ResolveInput<'a> {
     pub requests: &'a [AssetRequest],
 }
 
-/// 最终兼容判定：结构版本 + 必需能力。客户端版本提示从不参与。
+/// 最终兼容判定：结构版本 + 必需能力 + 客户端适用范围。
+/// 范围由结构签名对应的规则给出，不在资产里手写第二份。
 fn judge_compatibility(
     compat: &super::catalog::Compatibility,
+    rules: &[CompatibilityRule],
     client: &ClientCapabilities,
 ) -> CompatResult {
     if !client.supports_schema(compat.schema_version) {
@@ -81,6 +87,21 @@ fn judge_compatibility(
     for need in &compat.required_capabilities {
         if !client.has_capability(need) {
             return CompatResult::MissingCapability;
+        }
+    }
+    /* 客户端版本范围：规则按 schema_version + capabilities 找对应条目。
+    缺规则或缺客户端版本 ⇒ 不据此拒绝（老体系/测试夹具照常走）。 */
+    let in_rule = rules.iter().find(|r| {
+        r.schema_version == compat.schema_version
+            && r.required_capabilities == compat.required_capabilities
+    });
+    if let (Some(rule), Some(client_version)) = (in_rule, client.client_version.as_deref()) {
+        if !super::structure::client_in_range(
+            client_version,
+            &rule.min_client,
+            rule.max_client_exclusive.as_deref(),
+        ) {
+            return CompatResult::UnsupportedSchema;
         }
     }
     CompatResult::Compatible
@@ -132,6 +153,7 @@ fn resolve_one(req: &AssetRequest, input: &ResolveInput<'_>) -> Resolution {
             asset_key: req.asset_key.clone(),
             chosen: None,
             compat: CompatResult::NoCandidate,
+            identity: None,
         };
     }
 
@@ -140,11 +162,16 @@ fn resolve_one(req: &AssetRequest, input: &ResolveInput<'_>) -> Resolution {
             .into_iter()
             .max_by(|a, b| compare_version(AssetKind::Slicer, &a.version, &b.version))
             .cloned();
+        let identity = newest
+            .as_ref()
+            .and_then(|r| super::asset_release::parse_identity(&r.tag))
+            .map(|id| id.kind().to_owned());
         return Resolution {
             asset_kind: req.asset_kind,
             asset_key: req.asset_key.clone(),
             chosen: newest,
             compat: CompatResult::Compatible,
+            identity,
         };
     }
 
@@ -153,7 +180,7 @@ fn resolve_one(req: &AssetRequest, input: &ResolveInput<'_>) -> Resolution {
         .iter()
         .map(|r| {
             let c = match r.compatibility.as_ref() {
-                Some(c) => judge_compatibility(c, input.client),
+                Some(c) => judge_compatibility(c, input.rules, input.client),
                 None => CompatResult::InvalidDeclaration,
             };
             (*r, c)
@@ -164,6 +191,8 @@ fn resolve_one(req: &AssetRequest, input: &ResolveInput<'_>) -> Resolution {
     judged.sort_by(|a, b| compare_version(AssetKind::Mkp, &a.0.version, &b.0.version));
     match judged.pop() {
         Some((release, compat)) => Resolution {
+            identity: super::asset_release::parse_identity(&release.tag)
+                .map(|id| id.kind().to_owned()),
             asset_kind: req.asset_kind,
             asset_key: req.asset_key.clone(),
             chosen: Some(release.clone()),
@@ -174,6 +203,7 @@ fn resolve_one(req: &AssetRequest, input: &ResolveInput<'_>) -> Resolution {
             asset_key: req.asset_key.clone(),
             chosen: None,
             compat: CompatResult::UnsupportedSchema,
+            identity: None,
         },
     }
 }
@@ -208,6 +238,27 @@ pub fn gate_catalog(catalog: &super::catalog::Catalog) -> Result<(), CatalogGate
     {
         return Err(CatalogGateError::Incompatible);
     }
+    /* 适用范围上限：当前签名对应的规则若声明了上限，超出的客户端不许取字节。
+    新 Catalog 一定带这条规则；老目录（规则为空）不据此拒绝。 */
+    if let Some(rule) = catalog
+        .compatibility_rules
+        .iter()
+        .find(|r| r.signature == signature && !r.signature.is_empty())
+    {
+        if !rule
+            .max_client_exclusive
+            .as_deref()
+            .unwrap_or("")
+            .is_empty()
+            && !super::structure::client_in_range(
+                super::structure::APP_VERSION,
+                &rule.min_client,
+                rule.max_client_exclusive.as_deref(),
+            )
+        {
+            return Err(CatalogGateError::Incompatible);
+        }
+    }
     Ok(())
 }
 
@@ -224,6 +275,7 @@ pub fn gate_download(
     let client = ClientCapabilities {
         supported_schema_versions: SUPPORTED_SCHEMA_VERSIONS.to_vec(),
         capabilities: vec![],
+        client_version: Some(super::structure::APP_VERSION.to_owned()),
     };
     let requests = [AssetRequest {
         asset_kind: kind,
@@ -351,6 +403,7 @@ mod tests {
         let caps = ClientCapabilities {
             supported_schema_versions: vec![1, 2, 3],
             capabilities: vec![],
+            client_version: None,
         };
         let bundle = resolve_assets(&ResolveInput {
             releases: &catalog.asset_releases,
@@ -500,6 +553,7 @@ mod tests {
         let client = ClientCapabilities {
             supported_schema_versions: vec![1, 2],
             capabilities: vec![],
+            client_version: None,
         };
         let requests = vec![
             AssetRequest {
@@ -533,6 +587,7 @@ mod tests {
         let client = ClientCapabilities {
             supported_schema_versions: vec![1, 2, 3],
             capabilities: vec![],
+            client_version: None,
         };
         let requests = vec![
             AssetRequest {
@@ -566,6 +621,7 @@ mod tests {
         let client = ClientCapabilities {
             supported_schema_versions: vec![3],
             capabilities: vec![],
+            client_version: None,
         };
         let requests = vec![AssetRequest {
             asset_kind: AssetKind::Mkp,
@@ -589,6 +645,7 @@ mod tests {
         let client = ClientCapabilities {
             supported_schema_versions: vec![3],
             capabilities: vec![],
+            client_version: None,
         };
         let requests = vec![AssetRequest {
             asset_kind: AssetKind::Mkp,
@@ -602,5 +659,45 @@ mod tests {
             requests: &requests,
         });
         assert_eq!(out[0].chosen.as_ref().unwrap().version, "0.19.1.8");
+    }
+
+    /// 适用范围上限进入真实判定：超界客户端解析不到资产，界内可解析。
+    #[test]
+    fn client_range_limits_resolution() {
+        use crate::runtime::catalog::CompatibilityRule;
+
+        let release = mkp("0.20.1.0", 2);
+        let rules = vec![CompatibilityRule {
+            signature: "2242174c52e8a9b6".to_owned(),
+            schema_version: 2,
+            required_capabilities: vec![],
+            min_client: "0.0.19".to_owned(),
+            max_client_exclusive: Some("0.0.21".to_owned()),
+            note: String::new(),
+        }];
+        let requests = [AssetRequest {
+            asset_kind: AssetKind::Mkp,
+            asset_key: "A1_MINI-fast".into(),
+        }];
+        let run = |version: &str| {
+            let client = ClientCapabilities {
+                supported_schema_versions: vec![1, 2],
+                capabilities: vec![],
+                client_version: Some(version.to_owned()),
+            };
+            resolve_assets(&ResolveInput {
+                releases: std::slice::from_ref(&release),
+                rules: &rules,
+                channel: None,
+                client: &client,
+                requests: &requests,
+            })
+            .pop()
+            .unwrap()
+        };
+        assert!(run("0.0.20").chosen.is_some());
+        let outside = run("0.0.21");
+        assert!(outside.chosen.is_none());
+        assert!(!outside.compat.allows_use(), "超界客户端不能解析和下载");
     }
 }

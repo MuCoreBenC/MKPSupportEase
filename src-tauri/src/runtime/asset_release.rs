@@ -1,8 +1,10 @@
 //! 资产发布索引与 Tag 身份。
 //!
-//! 正式身份由 Git Tag 承担（`preset-v*` / `slicer-v*`），目录里的
-//! [`crate::runtime::catalog::AssetRelease`] 只是客户端可读的索引副本。
-//! 本模块负责：Tag 命名/解析、版本排序、索引增删（撤回不动 Tag）。
+//! 身份由五类发布标识承担：MKP 正式 `preset-v*`、MKP 开发 `dev-rev-<完整 SHA>`、
+//! MKP 测试 `test-preset-v*`、切片器正式 `slicer-YYYYMMDD`、切片器测试
+//! `test-slicer-YYYYMMDD`。目录里的 [`crate::runtime::catalog::AssetRelease`]
+//! 只是客户端可读的索引副本。本模块负责：Tag 命名/解析、身份判定、版本排序、
+//! 索引增删（撤回不动 Tag）。
 
 use std::cmp::Ordering;
 
@@ -10,10 +12,91 @@ use super::catalog::{AssetKind, AssetRelease, Compatibility, ReleaseStatus};
 
 /// 软件 Tag 前缀。预设 Tag 绝不能与它混淆。
 pub const APP_TAG_PREFIX: &str = "v";
-/// MKP 预设 Tag 前缀
+/// MKP 预设正式 Tag 前缀
 pub const MKP_TAG_PREFIX: &str = "preset-v";
-/// 切片器预设 Tag 前缀
-pub const SLICER_TAG_PREFIX: &str = "slicer-v";
+/// MKP 预设测试 Tag 前缀
+pub const TEST_MKP_TAG_PREFIX: &str = "test-preset-v";
+/// 切片器预设正式 Tag 前缀
+pub const SLICER_TAG_PREFIX: &str = "slicer-";
+/// 切片器预设测试 Tag 前缀
+pub const TEST_SLICER_TAG_PREFIX: &str = "test-slicer-";
+/// 开发快照身份前缀；后面必须跟完整 commit SHA。
+pub const DEV_REV_PREFIX: &str = "dev-rev-";
+
+/// 发布身份。五类严格隔离，禁止在调用处用字符串前缀自行判断。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReleaseIdentity {
+    MkpFormal {
+        tag: String,
+        version: String,
+    },
+    MkpDev {
+        tag: String,
+        commit_sha: String,
+    },
+    MkpTest {
+        tag: String,
+        version: String,
+    },
+    SlicerFormal {
+        tag: String,
+        date: String,
+        revision: Option<u32>,
+    },
+    SlicerTest {
+        tag: String,
+        date: String,
+        revision: Option<u32>,
+    },
+}
+
+impl ReleaseIdentity {
+    /// 稳定类型词，写进来源记录与 DTO。
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::MkpFormal { .. } => "mkp-formal",
+            Self::MkpDev { .. } => "mkp-dev",
+            Self::MkpTest { .. } => "mkp-test",
+            Self::SlicerFormal { .. } => "slicer-formal",
+            Self::SlicerTest { .. } => "slicer-test",
+        }
+    }
+
+    /// 完整身份字符串（正式/测试为 Tag，开发为 `dev-rev-<完整 SHA>`）。
+    pub fn tag(&self) -> &str {
+        match self {
+            Self::MkpFormal { tag, .. }
+            | Self::MkpDev { tag, .. }
+            | Self::MkpTest { tag, .. }
+            | Self::SlicerFormal { tag, .. }
+            | Self::SlicerTest { tag, .. } => tag,
+        }
+    }
+
+    /// 排序/展示用版本号。开发快照取短 SHA。
+    pub fn version(&self) -> String {
+        match self {
+            Self::MkpFormal { version, .. } | Self::MkpTest { version, .. } => version.clone(),
+            Self::MkpDev { commit_sha, .. } => short_sha(commit_sha),
+            Self::SlicerFormal { date, revision, .. } | Self::SlicerTest { date, revision, .. } => {
+                match revision {
+                    Some(n) => format!("{date}.{n}"),
+                    None => date.clone(),
+                }
+            }
+        }
+    }
+
+    /// 是否有实际发布时间。开发快照没有发布 Tag，发布时间不适用。
+    pub fn has_published_at(&self) -> bool {
+        !matches!(self, Self::MkpDev { .. })
+    }
+}
+
+/// 完整 commit SHA 的展示形式（仅前 7 位，用于 UI）。
+pub fn short_sha(sha: &str) -> String {
+    sha.chars().take(7).collect()
+}
 
 /// 由资产与版本生成正式 Tag 名。
 pub fn tag_of(kind: AssetKind, version: &str) -> String {
@@ -24,9 +107,76 @@ pub fn tag_of(kind: AssetKind, version: &str) -> String {
     format!("{prefix}{version}")
 }
 
-/// 校验 Tag 是否为合法预设 Tag（且不是软件 Tag）。
+/// 由开发快照的完整 commit SHA 生成身份。
+pub fn dev_rev_tag(commit_sha: &str) -> String {
+    format!("{DEV_REV_PREFIX}{commit_sha}")
+}
+
+/// 校验 Tag 是否为合法预设 Tag（含测试变体，排除开发快照与软件 Tag）。
+/// 严格走解析，不用前缀宽松匹配：`slicer-v2` 是旧体系，不能冒充新身份。
 pub fn is_preset_tag(tag: &str) -> bool {
-    tag.starts_with(MKP_TAG_PREFIX) || tag.starts_with(SLICER_TAG_PREFIX)
+    matches!(
+        parse_identity(tag),
+        Some(
+            ReleaseIdentity::MkpFormal { .. }
+                | ReleaseIdentity::MkpTest { .. }
+                | ReleaseIdentity::SlicerFormal { .. }
+                | ReleaseIdentity::SlicerTest { .. }
+        )
+    )
+}
+
+/// 解析任意身份字符串（Tag 或开发快照 ID），严格隔离五类。
+pub fn parse_identity(raw: &str) -> Option<ReleaseIdentity> {
+    if let Some(sha) = raw.strip_prefix(DEV_REV_PREFIX) {
+        if is_full_sha(sha) {
+            return Some(ReleaseIdentity::MkpDev {
+                tag: raw.to_owned(),
+                commit_sha: sha.to_owned(),
+            });
+        }
+        return None;
+    }
+    if let Some(v) = raw.strip_prefix(TEST_MKP_TAG_PREFIX) {
+        if parse_mkp_version(v).is_some() {
+            return Some(ReleaseIdentity::MkpTest {
+                tag: raw.to_owned(),
+                version: v.to_owned(),
+            });
+        }
+        return None;
+    }
+    if let Some(v) = raw.strip_prefix(MKP_TAG_PREFIX) {
+        if parse_mkp_version(v).is_some() {
+            return Some(ReleaseIdentity::MkpFormal {
+                tag: raw.to_owned(),
+                version: v.to_owned(),
+            });
+        }
+        return None;
+    }
+    if let Some(v) = raw.strip_prefix(TEST_SLICER_TAG_PREFIX) {
+        let (date, rev) = parse_slicer_version(v)?;
+        return Some(ReleaseIdentity::SlicerTest {
+            tag: raw.to_owned(),
+            date,
+            revision: rev,
+        });
+    }
+    if let Some(v) = raw.strip_prefix(SLICER_TAG_PREFIX) {
+        let (date, rev) = parse_slicer_version(v)?;
+        return Some(ReleaseIdentity::SlicerFormal {
+            tag: raw.to_owned(),
+            date,
+            revision: rev,
+        });
+    }
+    None
+}
+
+/// 完整 commit SHA：40 或 64 位十六进制。短 SHA 只用于展示，不通过校验。
+pub fn is_full_sha(sha: &str) -> bool {
+    (sha.len() == 40 || sha.len() == 64) && sha.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// 解析 MKP 版本 `0.19.1.8` → (基准 `0.19.1`, 系列序号 `8`)。
@@ -50,12 +200,42 @@ pub fn parse_mkp_version(version: &str) -> Option<(&str, u64)> {
     Some((&version[..a.len() + b.len() + c.len() + 2], serial))
 }
 
-/// 切片器版本 `3` → 序号。
-pub fn parse_slicer_version(version: &str) -> Option<u64> {
-    if version.is_empty() || !version.bytes().all(|b| b.is_ascii_digit()) {
+/// 切片器版本 `20261211` 或 `20261211.2` →（日期 `YYYYMMDD`，同日修订号）。
+/// 日期是发布身份，修订号只在同日内容确实变化时追加。
+pub fn parse_slicer_version(version: &str) -> Option<(String, Option<u32>)> {
+    let (date, rev) = match version.split_once('.') {
+        Some((d, r)) => {
+            if r.is_empty() || !r.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            (d, Some(r.parse::<u32>().ok()?))
+        }
+        None => (version, None),
+    };
+    if date.len() != 8 || !date.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    version.parse().ok()
+    let month: u32 = date[4..6].parse().ok()?;
+    let day: u32 = date[6..8].parse().ok()?;
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    Some((date.to_owned(), rev))
+}
+
+/// 从发布时间戳取 `YYYYMMDD`。取不到就不编造身份。
+pub fn date_of_published_at(published_at: &str) -> Option<String> {
+    let date = published_at.get(..10)?;
+    if date.len() != 10
+        || date.as_bytes()[4] != b'-'
+        || date.as_bytes()[7] != b'-'
+        || !date[..4].bytes().all(|b| b.is_ascii_digit())
+        || !date[5..7].bytes().all(|b| b.is_ascii_digit())
+        || !date[8..10].bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    Some(format!("{}{}{}", &date[..4], &date[5..7], &date[8..10]))
 }
 
 /// 同一资产内的版本先后：基准版本按 SemVer 数值比较，再比系列序号。
@@ -63,7 +243,9 @@ pub fn parse_slicer_version(version: &str) -> Option<u64> {
 pub fn compare_version(kind: AssetKind, a: &str, b: &str) -> Ordering {
     match kind {
         AssetKind::Slicer => match (parse_slicer_version(a), parse_slicer_version(b)) {
-            (Some(x), Some(y)) => x.cmp(&y),
+            (Some((da, ra)), Some((db, rb))) => da
+                .cmp(&db)
+                .then_with(|| ra.unwrap_or(1).cmp(&rb.unwrap_or(1))),
             _ => a.cmp(b),
         },
         AssetKind::Mkp => match (parse_mkp_version(a), parse_mkp_version(b)) {
@@ -158,15 +340,54 @@ fn next_series(existing: &[AssetRelease], kind: AssetKind, key: &str, base: &str
         .map_or(0, |n| n + 1)
 }
 
+/// 同一资产是否已有**内容完全相同**的发布。有则不新建身份。
+/// 空 SHA 不参与幂等（不许拿"不知道"当同一份内容）。
+fn has_same_content(existing: &[AssetRelease], kind: AssetKind, key: &str, sha: &str) -> bool {
+    if sha.is_empty() {
+        return false;
+    }
+    existing.iter().any(|r| {
+        r.asset_kind == kind
+            && r.asset_key == key
+            && r.status != ReleaseStatus::Invalid
+            && r.sha256 == sha
+    })
+}
+
+/// 同 Tag 不同内容的冲突检查。发布闸用它拒绝覆盖已发布身份。
+pub fn tag_content_conflict<'a>(
+    existing: &'a [AssetRelease],
+    proposed: &AssetRelease,
+) -> Option<&'a AssetRelease> {
+    existing
+        .iter()
+        .find(|r| r.tag == proposed.tag && r.sha256 != proposed.sha256)
+}
+
+/// 切片器同一天的下一个修订号：首条无后缀，第二条起 `.2`、`.3`。
+fn next_slicer_revision(existing: &[AssetRelease], key: &str, date: &str) -> Option<u32> {
+    let mut max_rev = None;
+    for r in existing
+        .iter()
+        .filter(|r| r.asset_kind == AssetKind::Slicer && r.asset_key == key)
+    {
+        let (d, rev) = parse_slicer_version(&r.version)?;
+        if d == date {
+            max_rev = Some(max_rev.map_or(1, |m: u32| m.max(rev.unwrap_or(1))));
+        }
+    }
+    Some(max_rev.map_or(1, |n| n + 1))
+}
+
 /// 发布定稿时，按 catalog 现有的交付文件与兼容规则构造完整发布索引。
 ///
 /// - MKP：每条 `kind == "mkp_preset"` 的文件一条，版本 `<base>.<series>`，
 ///   base 取 `min_client_version` 的 major.minor.patch，series 沿用已有索引递增；
 ///   `commit_sha` 用**父提交**语义（与发布账本一致），Tag 在 commit 后创建。
-/// - 切片器：每条可下载的 `bbs_config` 一条，序号从已有 `slicer-vN` 递增。
+/// - 切片器：每条可下载的 `bbs_config` 一条，身份 `slicer-YYYYMMDD`；
+///   同日内容确实变化时追加 `.2`、`.3`；内容不变的重复发布不新建身份。
 ///
-/// 兼容性声明取自目录侧的 `compatibility_rules` 第一条（当前结构代次只有一条），
-/// 不另造真值。
+/// 兼容性声明取自目录侧与当前结构签名对应的规则，不另造真值。
 pub fn build_releases_for_publish(
     catalog: &super::catalog::Catalog,
     commit_sha: &str,
@@ -199,6 +420,10 @@ pub fn build_releases_for_publish(
         .collect();
     for f in mkp_files {
         let key = format!("{}/{}", f.machine_id, f.version_id);
+        let sha = f.sha256.clone().unwrap_or_default();
+        if has_same_content(&out, AssetKind::Mkp, &key, &sha) {
+            continue;
+        }
         let series = next_series(&out, AssetKind::Mkp, &key, &base);
         let version = format!("{base}.{series}");
         let tag = tag_of(AssetKind::Mkp, &version);
@@ -211,7 +436,7 @@ pub fn build_releases_for_publish(
             version,
             tag,
             commit_sha,
-            f.sha256.clone().unwrap_or_default(),
+            sha,
             published_at,
             Some(base.clone()),
             compat.clone(),
@@ -223,15 +448,24 @@ pub fn build_releases_for_publish(
         .iter()
         .filter(|f| f.kind == super::catalog::kind::BBS_CONFIG)
         .collect();
+    let slicer_date = date_of_published_at(published_at);
     for f in slicers {
         let key = f.machine_id.clone();
-        let next = out
-            .iter()
-            .filter(|r| r.asset_kind == AssetKind::Slicer && r.asset_key == key)
-            .filter_map(|r| parse_slicer_version(&r.version))
-            .max()
-            .map_or(1, |n| n + 1);
-        let version = next.to_string();
+        let sha = f.sha256.clone().unwrap_or_default();
+        if has_same_content(&out, AssetKind::Slicer, &key, &sha) {
+            continue;
+        }
+        let Some(date) = slicer_date.clone() else {
+            /* 发布时间不可解析 ⇒ 不编造日期身份，也不拿 mtime 顶替。 */
+            continue;
+        };
+        let Some(rev) = next_slicer_revision(&out, &key, &date) else {
+            continue;
+        };
+        let version = match rev {
+            1 => date,
+            n => format!("{date}.{n}"),
+        };
         let tag = tag_of(AssetKind::Slicer, &version);
         if out.iter().any(|r| r.tag == tag) {
             continue;
@@ -242,7 +476,7 @@ pub fn build_releases_for_publish(
             version,
             tag,
             commit_sha,
-            f.sha256.clone().unwrap_or_default(),
+            sha,
             published_at,
             None,
             None,
@@ -258,10 +492,103 @@ mod tests {
     #[test]
     fn tag_names_are_separate_from_app_tags() {
         assert_eq!(tag_of(AssetKind::Mkp, "0.19.1.8"), "preset-v0.19.1.8");
-        assert_eq!(tag_of(AssetKind::Slicer, "3"), "slicer-v3");
+        assert_eq!(tag_of(AssetKind::Slicer, "20261211"), "slicer-20261211");
         assert!(is_preset_tag("preset-v0.19.1.0"));
-        assert!(is_preset_tag("slicer-v2"));
+        assert!(is_preset_tag("slicer-20261211"));
+        assert!(is_preset_tag("test-slicer-20261211"));
+        assert!(!is_preset_tag("slicer-v2"));
         assert!(!is_preset_tag("v0.19.1"));
+    }
+
+    #[test]
+    fn identity_parses_five_kinds_without_mixing() {
+        let sha = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+        let dev = parse_identity(&dev_rev_tag(sha)).unwrap();
+        assert_eq!(
+            dev,
+            ReleaseIdentity::MkpDev {
+                tag: format!("dev-rev-{sha}"),
+                commit_sha: sha.to_owned(),
+            }
+        );
+        assert_eq!(dev.version(), "a1b2c3d");
+        assert!(!dev.has_published_at());
+        assert_eq!(
+            parse_identity("preset-v0.0.20.1"),
+            Some(ReleaseIdentity::MkpFormal {
+                tag: "preset-v0.0.20.1".into(),
+                version: "0.0.20.1".into(),
+            })
+        );
+        assert_eq!(
+            parse_identity("test-preset-v0.0.20.1").unwrap().kind(),
+            "mkp-test"
+        );
+        assert_eq!(
+            parse_identity("slicer-20261211.2"),
+            Some(ReleaseIdentity::SlicerFormal {
+                tag: "slicer-20261211.2".into(),
+                date: "20261211".into(),
+                revision: Some(2),
+            })
+        );
+        assert_eq!(
+            parse_identity("test-slicer-20261211").unwrap().kind(),
+            "slicer-test"
+        );
+        assert!(
+            parse_identity("dev-rev-abc123").is_none(),
+            "短 SHA 不是合法身份"
+        );
+        assert!(parse_identity("slicer-v3").is_none());
+        assert!(parse_identity("v0.0.20").is_none());
+    }
+
+    #[test]
+    fn slicer_date_and_revision_parse_and_sort() {
+        assert_eq!(
+            parse_slicer_version("20261211"),
+            Some(("20261211".to_owned(), None))
+        );
+        assert_eq!(
+            parse_slicer_version("20261211.2"),
+            Some(("20261211".to_owned(), Some(2)))
+        );
+        assert!(parse_slicer_version("3").is_none());
+        assert!(parse_slicer_version("20261301").is_none());
+        assert!(parse_slicer_version("20261211.x").is_none());
+        assert_eq!(
+            compare_version(AssetKind::Slicer, "20261211", "20261211.2"),
+            Ordering::Less
+        );
+        assert_eq!(
+            compare_version(AssetKind::Slicer, "20261210.9", "20261211"),
+            Ordering::Less
+        );
+        assert_eq!(
+            date_of_published_at("2026-12-11T08:00:00Z").as_deref(),
+            Some("20261211")
+        );
+        assert_eq!(date_of_published_at("t1"), None);
+    }
+
+    #[test]
+    fn same_tag_different_content_is_rejected() {
+        let existing = vec![make_release(
+            AssetKind::Mkp,
+            "A1/fast",
+            "0.0.20.1",
+            "preset-v0.0.20.1",
+            "sha1",
+            "digest-a",
+            "2026-12-11T00:00:00Z",
+            None,
+            None,
+        )];
+        let mut proposed = existing[0].clone();
+        proposed.sha256 = "digest-b".into();
+        assert!(tag_content_conflict(&existing, &proposed).is_some());
+        assert!(tag_content_conflict(&existing, &existing[0]).is_none());
     }
 
     #[test]
@@ -306,6 +633,7 @@ mod tests {
                     schema_version: 1,
                     required_capabilities: vec![],
                     min_client: "0.0.1".to_owned(),
+                    max_client_exclusive: None,
                     note: String::new(),
                 },
                 CompatibilityRule {
@@ -313,6 +641,7 @@ mod tests {
                     schema_version: 2,
                     required_capabilities: vec!["preset.flow-ratio".to_owned()],
                     min_client: "0.0.6".to_owned(),
+                    max_client_exclusive: Some("0.0.21".to_owned()),
                     note: String::new(),
                 },
             ],
@@ -350,8 +679,8 @@ mod tests {
             .iter()
             .find(|r| r.asset_kind == AssetKind::Slicer)
             .unwrap();
-        assert_eq!(slicer.version, "1");
-        assert_eq!(slicer.tag, "slicer-v1");
+        assert_eq!(slicer.version, "20261210");
+        assert_eq!(slicer.tag, "slicer-20261210");
         assert!(slicer.compatibility.is_none());
     }
 
@@ -387,19 +716,53 @@ mod tests {
     }
 
     #[test]
+    fn same_content_and_same_day_revision() {
+        use crate::runtime::catalog::{self, Catalog, CatalogFile};
+
+        let f = CatalogFile {
+            kind: catalog::kind::BBS_CONFIG.to_owned(),
+            file_name: "core.json".to_owned(),
+            path: "assets/bbs/core.json".to_owned(),
+            machine_id: "core".to_owned(),
+            version_id: String::new(),
+            sha256: Some("digest-a".to_owned()),
+            size: Some(10),
+        };
+        let mut c = Catalog {
+            files: vec![f],
+            ..Default::default()
+        };
+        let first = build_releases_for_publish(&c, "sha1", "2026-12-11T08:00:00Z");
+        assert_eq!(first[0].tag, "slicer-20261211");
+
+        c.asset_releases = first.clone();
+        let again = build_releases_for_publish(&c, "sha2", "2026-12-11T09:00:00Z");
+        assert_eq!(again.len(), 1, "同内容重复发布不新建身份");
+
+        c.asset_releases = again;
+        c.files[0].sha256 = Some("digest-b".to_owned());
+        let changed = build_releases_for_publish(&c, "sha3", "2026-12-11T10:00:00Z");
+        assert_eq!(changed.len(), 2);
+        assert_eq!(
+            changed[1].tag, "slicer-20261211.2",
+            "同日内容变化追加修订号"
+        );
+    }
+
+    #[test]
     fn withdrawals_are_hidden_but_kept() {
         let mut releases = vec![make_release(
             AssetKind::Slicer,
             "core",
-            "3",
-            "slicer-v3",
+            "20261211",
+            "slicer-20261211",
             "sha",
             "digest",
             "2026-01-01T00:00:00Z",
             None,
             None,
         )];
-        assert!(withdraw(&mut releases, "slicer-v3"));
+        assert!(withdraw(&mut releases, "slicer-20261211"));
         assert_eq!(releases[0].status, ReleaseStatus::Withdrawn);
         assert!(newest_active(&releases, AssetKind::Slicer, "core", |_| true).is_none());
     }

@@ -61,6 +61,12 @@ pub struct LocalBasedOnFactsDto {
     /// 来源记录里那条线的第几号。没有记录 ⇒ `null`
     /// 来源记录的资产版本（如 `0.19.1.8`）—— 界面显示用它，不显示序号
     pub source_release_version: Option<String>,
+    /// 发布身份类型（`mkp-formal` / `mkp-dev` / `mkp-test` / `slicer-*`）
+    pub identity_kind: Option<String>,
+    /// 开发快照身份 `dev-rev-<SHA>`；完整 SHA 参与校验，短 SHA 只展示
+    pub dev_rev: Option<String>,
+    /// 资产 Tag 的发布时间；开发快照没有发布时间 ⇒ `null`
+    pub published_at: Option<String>,
     /// 当前目录的发布线（`catalog.catalogId`）。老目录 / 随包旧版 ⇒ `null`
     pub cloud_catalog: Option<String>,
     /// 当前目录是那条线的第几号（`catalog.正式 Tag`）
@@ -190,6 +196,7 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
         let judge = runtime::local::Judge {
             catalog: &catalog,
             cloud: cloud.as_ref(),
+            space: crate::runtime::data_space::SPACE,
         };
         Ok(runtime::local::local_files(&root)
             .into_iter()
@@ -216,6 +223,21 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
                         cloud_sha256: verdict.facts.cloud_sha256,
                         source_catalog: verdict.facts.source_catalog,
                         source_release_version: verdict.facts.source_release_version,
+                        identity_kind: f
+                            .source
+                            .as_ref()
+                            .and_then(|p| p.latest_version())
+                            .and_then(|v| v.identity_kind.clone()),
+                        dev_rev: f
+                            .source
+                            .as_ref()
+                            .and_then(|p| p.latest_version())
+                            .and_then(|v| v.dev_rev.clone()),
+                        published_at: f
+                            .source
+                            .as_ref()
+                            .and_then(|p| p.latest_version())
+                            .and_then(|v| v.at.clone()),
                         cloud_catalog: verdict.facts.cloud_catalog,
                         unverified_reason: verdict.facts.unverified_reason.map(str::to_owned),
                     },

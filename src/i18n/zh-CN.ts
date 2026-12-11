@@ -2055,6 +2055,9 @@ export const zhCN = {
   'presets.table.detail.versionUnknown': '未知（当时没有记录）',
   /* 版本对照两行（2026-11-13）：右列只留这两行，其余收进折叠区 */
   'presets.table.detail.key.basedOn': '来源版本',
+  'presets.table.detail.devSnapshot': '开发快照 · {sha}',
+  'presets.table.detail.key.clientRange': '客户端适用范围',
+  'presets.table.detail.notPublished': '未发布',
   'presets.table.detail.key.cloudCurrent': '云端发布',
   'presets.table.detail.key.belongs': '这一版属于',
   'presets.table.detail.key.cloudNow': '云端当前',

@@ -1382,6 +1382,12 @@ export interface BasedOnFacts {
   sourceTag: number | null
   /** 来源记录的资产版本（如 `0.19.1.8`）—— 界面显示用它 */
   sourceReleaseVersion: string | null
+  /** 发布身份类型：mkp-formal / mkp-dev / mkp-test / slicer-formal / slicer-test */
+  identityKind: string | null
+  /** 开发快照身份 `dev-rev-<SHA>`；短 SHA 只用于展示 */
+  devRev: string | null
+  /** 资产 Tag 发布时间；开发快照没有发布时间 ⇒ null */
+  publishedAt: string | null
   /** 当前目录的发布线（`catalogId`）。老目录 / 随包旧版 ⇒ `null` */
   cloudCatalog: string | null
   /** 当前目录是那条线的第几号（`publishTag`） */
@@ -2269,6 +2275,10 @@ export interface AssetResolution {
   assetKey: string
   version: string | null
   tag: string | null
+  /** 五类发布身份稳定词：mkp-formal / mkp-dev / mkp-test / slicer-formal / slicer-test */
+  identity: string | null
+  /** 资产 Tag 的发布时间；开发快照无发布时间 ⇒ null，不拿生成时间顶替 */
+  publishedAt: string | null
   sha256: string | null
   compat: string
 }

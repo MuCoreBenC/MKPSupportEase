@@ -4098,6 +4098,13 @@ text_zh_tw = "{v1} 裡簽名 {v2} 登記了兩遍 —— 同一個簽名只該�
 text_ja = "{v1} でシグネチャ {v2} が 2 回登録されています — 同じシグネチャに答えは 1 つ"
 params = ["v1", "v2"]
 
+["ui.runtime.structure.470"]
+text = "{v1} 里签名 {v2} 的客户端范围上限无效：必须大于 minClient 且是合法版本号"
+text_en = "Invalid client upper bound for signature {v2} in {v1}: must be a valid version greater than minClient"
+text_zh_tw = "{v1} 裡簽名 {v2} 的用戶端範圍上限無效：必須大於 minClient 且是合法版本號"
+text_ja = "{v1} のシグネチャ {v2} のクライアント上限が無効です：有効なバージョンで minClient より大きく必要です"
+params = ["v1", "v2"]
+
 ["ui.runtime.updater.469"]
 text = "下载下来的安装包大小不对（收到 {received}，应当 {expected}）—— 这一份坏了，不装"
 text_en = "The downloaded installer has the wrong size (got {received}, expected {expected}) — this copy is broken, not installing"

@@ -511,6 +511,10 @@ pub struct AssetResolutionDto {
     pub version: Option<String>,
     /// Tag 身份；无候选时为 `null`
     pub tag: Option<String>,
+    /// 五类发布身份稳定词；无候选时为 `null`
+    pub identity: Option<String>,
+    /// 资产 Tag 的实际发布时间；开发快照无发布时间 ⇒ `null`，不拿生成时间顶替
+    pub published_at: Option<String>,
     pub sha256: Option<String>,
     pub compat: String,
 }
@@ -577,6 +581,7 @@ pub fn resolve_asset_versions(
         let caps = ClientCapabilities {
             supported_schema_versions: client.supported_schema_versions,
             capabilities: client.capabilities,
+            client_version: Some(crate::runtime::structure::APP_VERSION.to_owned()),
         };
         let out = asset_resolver::resolve_assets(&ResolveInput {
             releases: &catalog.asset_releases,
@@ -595,6 +600,12 @@ pub fn resolve_asset_versions(
                 asset_key: r.asset_key,
                 version: r.chosen.as_ref().map(|c| c.version.clone()),
                 tag: r.chosen.as_ref().map(|c| c.tag.clone()),
+                identity: r.identity,
+                published_at: r.chosen.as_ref().and_then(|c| {
+                    crate::runtime::asset_release::parse_identity(&c.tag)
+                        .filter(|id| id.has_published_at())
+                        .map(|_| c.published_at.clone())
+                }),
                 sha256: r.chosen.as_ref().map(|c| c.sha256.clone()),
                 compat: format!("{:?}", r.compat),
             })

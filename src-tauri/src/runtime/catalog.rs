@@ -226,6 +226,10 @@ pub struct CompatibilityRule {
     pub required_capabilities: Vec<String>,
     /// 仅快速筛选，不参与最终判定
     pub min_client: String,
+    /// 客户端版本上限（不含）。空 = 无上限。
+    /// 与 `min_client` 一起决定适用范围；不进资产身份与 SHA。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_client_exclusive: Option<String>,
     #[serde(default)]
     pub note: String,
 }
@@ -456,6 +460,11 @@ impl Catalog {
     pub fn project_for_delivery(&mut self) {
         for asset in &mut self.assets {
             asset.variants.clear();
+        }
+        /* maxClientExclusive 是新体系的范围上限；旧端字段表没有它，交付面投影剔除。
+        源规则表与内核产物仍保留完整范围，新客户端照常判定。 */
+        for rule in &mut self.compatibility_rules {
+            rule.max_client_exclusive = None;
         }
         /* 0.0.18 要求 catalogId 与 publishSerial 同生同死；新体系不用序号，
         这里只补一个固定的兼容携带值，不参与身份 / 判定 / 时间。 */
@@ -1023,6 +1032,16 @@ fn revision_of(catalog: &Catalog) -> String {
         不是预设内容。纳入会让每次重算因 publishedAt/commitSha 不同而 revision 永远
         对不上，破坏发布幂等。索引变化随整份 catalog 字节下发，客户端照样读得到。 */
     }
+    /* 客户端适用范围不进内容指纹：它与资产身份独立变化（改范围不换代、不发新 Tag）。
+    指纹只看规则的身份性字段；上限值变化时目录字节随下发Refresh，revision 保持稳定。 */
+    let fingerprint_rules: Vec<CompatibilityRule> = catalog
+        .compatibility_rules
+        .iter()
+        .map(|r| CompatibilityRule {
+            max_client_exclusive: None,
+            ..r.clone()
+        })
+        .collect();
     let bytes = serde_json::to_vec(&Payload {
         brands: &catalog.brands,
         machines: &catalog.machines,
@@ -1034,7 +1053,7 @@ fn revision_of(catalog: &Catalog) -> String {
         plates: &catalog.plates,
         files: &catalog.files,
         generated_at_by_file: &catalog.generated_at_by_file,
-        compatibility_rules: &catalog.compatibility_rules,
+        compatibility_rules: &fingerprint_rules,
     })
     .unwrap_or_default();
     hex(&Sha256::digest(&bytes))[..16].to_owned()

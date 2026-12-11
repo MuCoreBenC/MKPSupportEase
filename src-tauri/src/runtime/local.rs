@@ -263,6 +263,9 @@ pub struct Judge<'a> {
     pub catalog: &'a Catalog,
     /// 当前生效的源身份（没配置源 ⇒ `None` ⇒ 一律说不清"是不是同一个源"）
     pub cloud: Option<&'a SourceIdentity>,
+    /// 当前数据空间。身份判定的分流只在 `judge_against` 内消费，
+    /// 空间本身不参与资产身份内容，也不参与兼容规则。
+    pub space: &'static str,
 }
 
 /// 第九层：这份用户文件**文件级**上能不能被安全使用。
@@ -449,6 +452,56 @@ fn judge_against(
     };
     /* 目录里登记的云端原文摘要：给「更多」对照用 */
     facts.cloud_sha256 = file.expected_sha().map(str::to_owned);
+
+    /*
+     * ⓪½ **development 空间：开发快照身份**（2026-12-12）。
+     *
+     * 开发目录不创建正式 `preset-v*` Tag，`assetReleases` 为空是**设计如此**。
+     * 身份由文件尾部 `[mkp_source]` 的 `dev-rev-*` + 目录 `developmentRevision` 确认，
+     * 缺快照记录 / 摘要不自洽 / 来源空间不符仍拒绝，绝不靠缺 Tag 就猜成正式发布。
+     * 空间本身不进身份内容，只决定走哪条判定路径。
+     */
+    let source_is_dev = version.is_some_and(|v| v.has_dev_rev_baseline());
+    let catalog_is_dev = judge
+        .catalog
+        .development_revision
+        .as_deref()
+        .is_some_and(|r| {
+            super::asset_release::is_full_sha(r.strip_prefix("dev-rev-").unwrap_or(r))
+        });
+    if source_is_dev || catalog_is_dev || judge.space == "development" {
+        let snap = version.filter(|v| v.has_dev_rev_baseline());
+        let Some(snap) = snap else {
+            return unknown!("no_release_line");
+        };
+        let dev_rev = snap.dev_rev.as_deref().unwrap_or_default();
+        let cloud_rev = judge
+            .catalog
+            .development_revision
+            .as_deref()
+            .unwrap_or_default();
+        /* 身份串与目录快照都必须是完整 SHA；摘要前缀不冒充新架构身份。 */
+        if !super::asset_release::is_full_sha(dev_rev.strip_prefix("dev-rev-").unwrap_or(dev_rev))
+            || !super::asset_release::is_full_sha(
+                cloud_rev.strip_prefix("dev-rev-").unwrap_or(cloud_rev),
+            )
+            || dev_rev != cloud_rev
+        {
+            return unknown!("no_release_line");
+        }
+        let same_content = match (facts.source_sha256.as_deref(), file.expected_sha()) {
+            (Some(a), Some(b)) => a == b,
+            _ => return unknown!("no_sha"),
+        };
+        return verdict!(
+            if same_content {
+                BasedOn::Current
+            } else {
+                BasedOn::Outdated
+            },
+            None,
+        );
+    }
 
     /* ① 来源有没有发布线 / Tag：老副本没有，老目录也没有 */
     let Some(source_line) = facts.source_catalog.as_deref() else {
@@ -1577,6 +1630,23 @@ pub fn render_cloud_as_new(
     release: Option<&crate::runtime::catalog::AssetRelease>,
     file: &CatalogFile,
 ) -> String {
+    let dev_rev = line
+        .filter(|l| l.is_development())
+        .and_then(|l| l.dev_rev.clone());
+    let identity_kind = if dev_rev.is_some() {
+        Some("mkp-dev".to_owned())
+    } else {
+        release.map(|r| match super::asset_release::parse_identity(&r.tag) {
+            Some(id) => id.kind().to_owned(),
+            None => "mkp-formal".to_owned(),
+        })
+    };
+    /* 完整 commit SHA 从开发快照身份串里取；摘要前缀不是合法身份，不写来源记录。 */
+    let snapshot_sha = dev_rev
+        .as_deref()
+        .and_then(|rev| rev.strip_prefix(super::asset_release::DEV_REV_PREFIX))
+        .filter(|sha| super::asset_release::is_full_sha(sha))
+        .map(str::to_owned);
     let source_ref = SourceRef {
         file: Some(file.path.clone()),
         platform: identity.map(|i| i.platform.clone()),
@@ -1591,6 +1661,9 @@ pub fn render_cloud_as_new(
         content_digest: release.map(|r| r.sha256.clone()),
         asset_kind: release.map(|_| "mkp".to_owned()),
         asset_key: release.map(|r| r.asset_key.clone()),
+        identity_kind,
+        dev_rev,
+        snapshot_sha,
         ..SourceRef::default()
     };
     source_record::copy_from_cloud(
@@ -1687,16 +1760,27 @@ pub struct CatalogLine {
     pub published_at: Option<String>,
     /// 这一份产物**写出来**的时刻（目录按文件名下发，不是发布时刻）。
     pub generated_at: Option<String>,
+    /// 数据源通道：`official` / `development`。身份分流用，不进入身份内容。
+    pub source_channel: Option<String>,
+    /// 开发快照身份 `dev-rev-<摘要或完整 SHA>`；正式目录不带。
+    pub dev_rev: Option<String>,
 }
 
 impl CatalogLine {
-    /// 从目录取（两格都在才算数；缺一格 = 不知道是哪一代）。
+    /// 从目录取（发布线必填；发布时间/开发身份缺就照实留空，不互相顶替）。
     pub fn of(catalog: &Catalog) -> Option<Self> {
         Some(Self {
             catalog_id: catalog.catalog_id.clone()?,
             published_at: catalog.latest_release_published_at(),
             generated_at: None,
+            source_channel: catalog.source_channel.clone(),
+            dev_rev: catalog.development_revision.clone(),
         })
+    }
+
+    /// 当前目录是不是开发空间（快照身份分流用）。
+    pub fn is_development(&self) -> bool {
+        self.source_channel.as_deref() == Some("development")
     }
 }
 
@@ -2230,6 +2314,91 @@ mod tests {
         );
     }
 
+    /// development 没有正式 Tag 也要确认身份：靠文件尾 `dev-rev` + 目录快照 ID。
+    /// 缺记录 / SHA 不符 / 来源空间不符仍然说不清。
+    #[test]
+    fn dev_snapshot_is_confirmed_without_formal_tag() {
+        let text = "云端开发快照";
+        let entry = entry_bytes("A1-standard.toml", text);
+        let sha = source_record::sha256_hex(text);
+        let full_sha = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+        let rev = format!("dev-rev-{full_sha}");
+        let dev_source = SourceRef {
+            file: Some("delivery/mkp/presets/A1-standard.toml".to_owned()),
+            sha256: Some(sha.clone()),
+            catalog: Some("support-ease".to_owned()),
+            dev_rev: Some(rev.clone()),
+            snapshot_sha: Some(full_sha.to_owned()),
+            identity_kind: Some("mkp-dev".to_owned()),
+            ..SourceRef::default()
+        };
+        let mut c = catalog_with(vec![entry.clone()]);
+        c.catalog_id = Some("support-ease".to_owned());
+        c.source_channel = Some("development".to_owned());
+        c.development_revision = Some(rev.to_owned());
+        let gh = github();
+
+        assert_eq!(
+            source_verdict(
+                &dev_judge(&c, Some(&gh)),
+                Some(&record_of(&dev_source)),
+                Some(&gh)
+            )
+            .based_on,
+            BasedOn::Current,
+            "开发快照身份确认，不因为没有正式 Tag 就误判"
+        );
+
+        /* 快照记录缺失 ⇒ 仍然说不清 */
+        let no_dev = SourceRef {
+            dev_rev: None,
+            identity_kind: None,
+            ..dev_source.clone()
+        };
+        assert_eq!(
+            source_verdict(
+                &dev_judge(&c, Some(&gh)),
+                Some(&record_of(&no_dev)),
+                Some(&gh)
+            )
+            .based_on,
+            BasedOn::Unverified
+        );
+
+        /* 快照 ID 与目录不一致（换了一代 commit）⇒ 说不清，不拿旧身份冒充 */
+        let mut stale = c.clone();
+        stale.development_revision =
+            Some("dev-rev-0000000000000000000000000000000000000000".to_owned());
+        assert_eq!(
+            source_verdict(
+                &dev_judge(&stale, Some(&gh)),
+                Some(&record_of(&dev_source)),
+                Some(&gh)
+            )
+            .based_on,
+            BasedOn::Unverified
+        );
+
+        /* 12 位内容摘要不是新架构的合法身份，即使目录与文件都写它也要拒绝 */
+        let short = SourceRef {
+            dev_rev: Some("dev-rev-3875878dc706".to_owned()),
+            snapshot_sha: None,
+            ..dev_source.clone()
+        };
+        let mut short_c = c.clone();
+        short_c.development_revision = short.dev_rev.clone();
+        assert_eq!(
+            source_verdict(
+                &dev_judge(&short_c, Some(&gh)),
+                Some(&record_of(&short)),
+                Some(&gh)
+            )
+            .based_on,
+            BasedOn::Unverified,
+            "摘要前缀不得冒充完整 commit SHA 身份"
+        );
+    }
+
     /// **给目录盖上发布身份**（`catalogId` + 一个 Tag）—— 三问题模型判定的前提。
     /// 参数仍是代次号（测试沿用旧调用形状），内部映射到 `preset-v0.0.<n>`。
     fn stamp(catalog: &mut Catalog, serial: u64) {
@@ -2669,6 +2838,8 @@ mod tests {
             release_tag: Some("preset-v0.0.1.42".to_owned()),
             release_version: Some("0.0.1.42".to_owned()),
             source_channel: None,
+            identity_kind: None,
+            dev_rev: None,
             content_digest: None,
             revision: Some("rev-42".to_owned()),
             published_at: Some("2026-10-27T07:25:50Z".to_owned()),
@@ -2721,7 +2892,19 @@ mod tests {
     }
 
     fn judge<'a>(catalog: &'a Catalog, cloud: Option<&'a SourceIdentity>) -> Judge<'a> {
-        Judge { catalog, cloud }
+        Judge {
+            catalog,
+            cloud,
+            space: "unconfigured",
+        }
+    }
+
+    fn dev_judge<'a>(catalog: &'a Catalog, cloud: Option<&'a SourceIdentity>) -> Judge<'a> {
+        Judge {
+            catalog,
+            cloud,
+            space: "development",
+        }
     }
 
     /// 老测试只关心"这一份当初从哪个源来"：包一条等价于下载件的来路账，
@@ -2831,6 +3014,8 @@ mod tests {
             release_tag: None,
             release_version: None,
             source_channel: None,
+            identity_kind: None,
+            dev_rev: None,
             content_digest: None,
             revision: None,
             published_at: None,

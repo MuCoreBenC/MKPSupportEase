@@ -1993,6 +1993,7 @@ mod tests {
         let judge = runtime::local::Judge {
             catalog: &catalog,
             cloud: None,
+            space: crate::runtime::data_space::SPACE,
         };
         let v = runtime::local::based_on(&judge, source.as_ref(), ledger.as_ref());
         assert_ne!(

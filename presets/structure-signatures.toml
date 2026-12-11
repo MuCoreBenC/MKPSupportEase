@@ -40,6 +40,7 @@ note = '''
 [[signature]]
 signature = '2242174c52e8a9b6'
 minClient = '0.0.6'
+maxClientExclusive = '0.0.21'
 schemaVersion = 2
 requiredCapabilities = []
 note = '''

@@ -386,12 +386,42 @@ pub struct SourceRef {
     pub asset_key: Option<String>,
     /// 本次落盘字节的 SHA-256（与 `sha256` 同源，供套餐逐资产追溯）。
     pub content_digest: Option<String>,
+    /// 发布身份类型：`mkp-formal` / `mkp-dev` / `mkp-test` /
+    /// `slicer-formal` / `slicer-test`。缺省按旧正式身份读。
+    pub identity_kind: Option<String>,
+    /// 开发快照身份 `dev-rev-<完整 commit SHA>`；正式发布留空。
+    pub dev_rev: Option<String>,
+    /// 开发快照的完整 commit SHA。短 SHA 只用于展示，不写这一格。
+    pub snapshot_sha: Option<String>,
 }
 
 impl SourceRef {
     /// 三样齐了才能判身份：发布线 + 正式 Tag + 内容摘要。旧序号不再参与。
     pub fn has_release_baseline(&self) -> bool {
         self.catalog.is_some() && self.release_tag.is_some() && self.sha256.is_some()
+    }
+
+    /// 开发快照身份是否自洽。
+    ///
+    /// 身份串 `dev_rev` 必须是完整的 40/64 位 commit SHA，不接受内容摘要前缀。
+    /// 新快照同时写 `snapshot_sha`，必须与身份串里的 SHA 逐字相符；
+    /// 老快照没有 `snapshot_sha` 时仍认身份串自身，但它必须是完整 SHA。
+    pub fn has_dev_rev_baseline(&self) -> bool {
+        let Some(rev) = self.dev_rev.as_deref() else {
+            return false;
+        };
+        let Some(digest) = rev.strip_prefix("dev-rev-") else {
+            return false;
+        };
+        let is_full =
+            |s: &str| (s.len() == 40 || s.len() == 64) && s.bytes().all(|b| b.is_ascii_hexdigit());
+        if !is_full(digest) {
+            return false;
+        }
+        match self.snapshot_sha.as_deref() {
+            Some(sha) => is_full(sha) && sha == digest,
+            None => true,
+        }
     }
 }
 

@@ -239,6 +239,9 @@ fn render_ref(out: &mut String, r: &SourceRef, nl: &str, with_origin_fields: boo
     push(out, nl, "asset_kind", r.asset_kind.as_deref());
     push(out, nl, "asset_key", r.asset_key.as_deref());
     push(out, nl, "content_digest", r.content_digest.as_deref());
+    push(out, nl, "identity_kind", r.identity_kind.as_deref());
+    push(out, nl, "dev_rev", r.dev_rev.as_deref());
+    push(out, nl, "snapshot_sha", r.snapshot_sha.as_deref());
 }
 
 fn toml_string(value: &str) -> String {

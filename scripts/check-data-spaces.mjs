@@ -63,7 +63,7 @@ for (const space of SPACES) {
   check(`${space} assetReleases 为空（不伪造正式 Release）`, Array.isArray(catalog.assetReleases) && catalog.assetReleases.length === 0)
   if (isDevSnapshot) {
     check('development sourceChannel=development', catalog.sourceChannel === 'development', String(catalog.sourceChannel))
-    check('development 有 dev-rev 身份', /^dev-rev-/.test(catalog.developmentRevision ?? ''), String(catalog.developmentRevision))
+    check('development 有完整 SHA 快照身份', /^dev-rev-[0-9a-f]{40}$|^dev-rev-[0-9a-f]{64}$/.test(catalog.developmentRevision ?? ''), String(catalog.developmentRevision))
     const book = readJson(join(d, 'publish-tag.json'))
     check('development catalogHash 与目录一致', book.catalogHash === sha256(readFileSync(join(d, src.catalog))), book.catalogHash)
   }

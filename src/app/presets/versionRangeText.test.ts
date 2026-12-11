@@ -1,0 +1,30 @@
+import { describe, expect, it } from 'vitest'
+import { formatVersionRange } from './versionRangeText'
+
+describe('formatVersionRange', () => {
+  it('把闭区间写成人话', () => {
+    expect(formatVersionRange({ min: '0.0.19', maxExclusive: '0.0.21' })).toBe('0.0.19 ～ 0.0.20')
+  })
+
+  it('只有下限时用 ≥', () => {
+    expect(formatVersionRange({ min: '0.0.20', maxExclusive: null })).toBe('≥ 0.0.20')
+  })
+
+  it('相邻版本收敛成单版本号', () => {
+    expect(formatVersionRange({ min: '0.0.19', maxExclusive: '0.0.20' })).toBe('0.0.19')
+  })
+
+  it('预览边界不硬减成正式版', () => {
+    expect(formatVersionRange({ min: '0.0.19', maxExclusive: '0.0.20-preview.2' })).toBe(
+      '0.0.19 ≤ v < 0.0.20-preview.2',
+    )
+  })
+
+  it('字符串排序会错的地方按 SemVer 处理', () => {
+    expect(formatVersionRange({ min: '0.0.9', maxExclusive: '0.0.11' })).toBe('0.0.9 ～ 0.0.10')
+  })
+
+  it('坏范围照实写原始区间', () => {
+    expect(formatVersionRange({ min: 'x', maxExclusive: '0.0.21' })).toBe('x ≤ v < 0.0.21')
+  })
+})

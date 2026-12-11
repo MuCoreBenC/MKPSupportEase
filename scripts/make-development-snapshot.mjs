@@ -10,6 +10,7 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync, cpSync, rmSync, readdirSync, statSync } from 'node:fs'
 import { join, dirname, relative } from 'node:path'
 import { createHash } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 
 const ROOT = process.cwd()
 const SPACE = 'development'
@@ -73,14 +74,21 @@ const catalog = JSON.parse(sourceCatalogBytes.toString('utf8'))
 const dropped = catalog.files.filter((f) => EXCLUDED.has(f.path)).map((f) => f.path)
 catalog.files = catalog.files.filter((f) => !EXCLUDED.has(f.path))
 
-/* dev-rev 由这一份快照的全部字节决定：同字节同 ID，任一产物变了就是新 ID。 */
+/* 开发快照身份 = 生成它的那个 commit 的完整 SHA。
+   同一 commit 身份不变；有新提交时重新生成就是新身份。
+   内容摘要只用于校验字节是否被改动，不再冒充身份。 */
+const commitSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim()
+if (!/^[0-9a-f]{40}$|^[0-9a-f]{64}$/.test(commitSha)) {
+  fail(`git HEAD 不是完整 commit SHA: ${commitSha}`)
+}
 const frozen = [sourceCatalogBytes]
 for (const p of walk(DST_DELIVERY).concat(walk(DST_ASSETS)).sort()) {
-  /* catalog 与 tagBook 都是本脚本的派生输出，不进快照身份，保证同字节同 ID。 */
+  /* catalog 与 tagBook 都是本脚本的派生输出，不进快照指纹。 */
   if (p === catalogPath || p === tagBookPath) continue
   frozen.push(readFileSync(p))
 }
-const devRevision = `dev-rev-${sha256(Buffer.concat(frozen)).slice(0, 12)}`
+const contentDigest = sha256(Buffer.concat(frozen))
+const devRevision = `dev-rev-${commitSha}`
 
 catalog.sourceChannel = 'development'
 catalog.developmentRevision = devRevision
@@ -132,6 +140,7 @@ for (const other of ['production', 'testing']) {
 console.log(`✓ development 测试快照已生成`)
 console.log(`  空间根       ${SPACE_ROOT}`)
 console.log(`  开发修订     ${devRevision}`)
+console.log(`  内容摘要     ${contentDigest}（校验用，不作身份）`)
 console.log(`  目录指纹     ${catalog.revision}（保持源目录口径，新增身份字段不进指纹）`)
 console.log(`  catalog 文件 ${fileCount} 条，manifest 资产 ${assetCount} 条（排除大文件 ${dropped.length} 条）`)
 console.log(`  catalog SHA  ${tagBook.catalogHash}`)

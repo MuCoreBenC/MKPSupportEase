@@ -19,7 +19,9 @@
 | 交付后向兼容 | 交付 catalog 不得含旧端未知字段；源侧字段保留在源数据里，由生成器投影剔除，不削弱源 TOML 严格校验 |
 | Tag 时间唯一 | 「云端发布」时间只来自资产 Tag 的发布时间；目录 `publishedAt`、`history[].at`、文件 mtime 都不是这一格 |
 | 空间即边界 | 三空间各有独立 Catalog、Manifest、资产文件、发布记录；互不读取、互不覆盖 |
-| 身份与空间分离 | **`production/development/testing` 不得进入资产身份或兼容规则**；身份由正式 Tag（`preset-v*`/`slicer-v*`）或开发快照 ID（`dev-rev-*`）决定；SHA 只做完整性 |
+| 身份与空间分离 | **`production/development/testing` 不得进入资产身份或兼容规则**；身份由正式 Tag（`preset-v*`/`slicer-YYYYMMDD`）、测试 Tag（`test-preset-v*`/`test-slicer-YYYYMMDD`）或开发快照 ID（`dev-rev-<完整 commit SHA>`）决定；SHA 只做完整性 |
+| 快照不冒充正式 | development 靠 `dev-rev-*` 快照身份确认，**不创建 `preset-v*` 正式 Tag**；`assetReleases` 为空是设计如此，不得判「没有记录发布线」 |
+| 范围与身份分离 | 客户端适用范围由 `structure-signatures.toml` 的 `minClient`/`maxClientExclusive` 决定（SemVer 上下界）；改范围只重生成 Catalog，不动资产字节 / SHA / Tag |
 | 统一解析 | 三空间共用同一 `resolve_assets`，只读各自 Catalog；客户端不拼目录、不按版本号硬编码物理路径 |
 | 兼容判据 | 结构签名 + 能力规则决定能否读取；客户端版本号只进兼容规则，不决定物理目录 |
 | Resolution 下载 | 下载目标一律由后端 Resolution 决定，前端不自行维护第二套文件定位 |
@@ -72,7 +74,7 @@ preset-data/
 |---|---|---|---|---|
 | `presets/delivery` | 旧客户端 | 旧体系（已冻结） | 不适用 | 保持现状，只读引用 |
 | `preset-data/production` | 新正式客户端 | 正式 `preset-v*`/`slicer-v*` Tag | 禁止（Tag 不可变） | 主分支正式发布事务 |
-| `preset-data/development` | 新开发客户端 | `dev-rev-<摘要前缀>` 开发快照 | 允许反复生成 | 开发分支/本地生成 |
+| `preset-data/development` | 新开发客户端 | `dev-rev-<完整 commit SHA>` 开发快照（展示短 SHA） | 允许反复生成新快照；同一 commit 身份不变 | 开发分支/本地生成 |
 | `preset-data/testing` | 主分支测试客户端 | 测试用 Tag（严格隔离范围） | 测试资产可重复发布，Tag 语义仍不可变 | 主分支测试发布事务 |
 
 ### 2.3 不可修改边界的硬约束

@@ -2045,4 +2045,22 @@ mod tests {
             "工作台必须把 AppHandle 的数据根传给内核"
         );
     }
+
+    /// 兼容规则表与 Catalog 必须进同一笔 commit 的白名单。
+    /// 少任何一个，交付快照就会出现「新规则配旧 Catalog」或反过来 ——
+    /// git commit 本身是原子的，但前提是两个文件都在同一笔 stage 里。
+    #[test]
+    fn compat_rules_and_catalog_are_in_one_commit() {
+        let src = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("src/workbench/app/publish_tx.rs"),
+        )
+        .expect("读得到 publish_tx.rs");
+        let prod = src.split("#[cfg(test)]").next().expect("有生产段");
+        assert!(
+            prod.contains("\"presets/delivery/\".to_owned()")
+                && prod.contains("\"presets/structure-signatures.toml\".to_owned()"),
+            "规则表和交付 Catalog 必须在同一笔发布提交里"
+        );
+    }
 }

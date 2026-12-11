@@ -134,6 +134,13 @@ pub struct LocalProvenance {
     /// 数据源通道（`official` / `development`）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_channel: Option<String>,
+    /// 发布身份类型（`mkp-formal` / `mkp-dev` / `mkp-test` / `slicer-*`）。
+    /// 由 `release_tag` 派生；开发快照为 `mkp-dev`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity_kind: Option<String>,
+    /// 开发快照身份 `dev-rev-<SHA>`；正式发布不留。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dev_rev: Option<String>,
     /// 这一份的内容摘要
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content_digest: Option<String>,
@@ -303,6 +310,12 @@ pub fn make_download_entry(
     stamp: &CatalogStamp<'_>,
     source_sha256: Option<&str>,
 ) -> LocalProvenance {
+    let is_dev = stamp.source_channel == Some("development");
+    let identity_kind = stamp
+        .release_tag
+        .and_then(crate::runtime::asset_release::parse_identity)
+        .map(|id| id.kind().to_owned())
+        .or_else(|| is_dev.then(|| "mkp-dev".to_owned()));
     LocalProvenance {
         path: path.to_owned(),
         kind: OriginKind::Download,
@@ -313,6 +326,8 @@ pub fn make_download_entry(
         release_tag: stamp.release_tag.map(str::to_owned),
         release_version: stamp.release_version.map(str::to_owned),
         source_channel: stamp.source_channel.map(str::to_owned),
+        identity_kind,
+        dev_rev: None,
         revision: Some(stamp.revision.to_owned()),
         published_at: stamp.published_at.map(str::to_owned),
         source_sha256: source_sha256.map(str::to_owned),
@@ -355,6 +370,14 @@ pub fn record_baseline(
         release_tag: stamp.release_tag.map(str::to_owned),
         release_version: stamp.release_version.map(str::to_owned),
         source_channel: stamp.source_channel.map(str::to_owned),
+        identity_kind: stamp
+            .release_tag
+            .and_then(crate::runtime::asset_release::parse_identity)
+            .map(|id| id.kind().to_owned())
+            .or_else(|| {
+                (stamp.source_channel == Some("development")).then(|| "mkp-dev".to_owned())
+            }),
+        dev_rev: None,
         revision: Some(stamp.revision.to_owned()),
         published_at: stamp.published_at.map(str::to_owned),
         source_sha256: source_sha256.map(str::to_owned),
@@ -389,6 +412,8 @@ pub fn record_copy(
         release_tag: mother.and_then(|e| e.release_tag.clone()),
         release_version: mother.and_then(|e| e.release_version.clone()),
         source_channel: mother.and_then(|e| e.source_channel.clone()),
+        identity_kind: mother.and_then(|e| e.identity_kind.clone()),
+        dev_rev: mother.and_then(|e| e.dev_rev.clone()),
         content_digest: mother.and_then(|e| e.content_digest.clone()),
         revision: mother.and_then(|e| e.revision.clone()),
         published_at: mother.and_then(|e| e.published_at.clone()),
@@ -415,6 +440,8 @@ pub fn record_import(root: &Path, path: &str) -> Result<(), AppError> {
         release_tag: None,
         release_version: None,
         source_channel: None,
+        identity_kind: None,
+        dev_rev: None,
         content_digest: None,
         revision: None,
         published_at: None,
