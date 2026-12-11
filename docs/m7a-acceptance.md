@@ -90,6 +90,7 @@ M7-A 达成唯一验收标准：四状态在任一提交阶段崩溃后均可按
 - 新增 `fsx::paths::physical_lock_key`：resolve_in 三道安全闸后，对最近存在祖先 canonicalize + 剩余分量 → 物理路径 key；分隔符统一 `/`；**仅 Windows 折叠大小写**（Unix 大小写敏感）。不加 root 标识 ⇒ 两 root 经符号链接指向同一物理目录时同键。
 - `ipc/catalog.rs::enter_path_guards(targets)`：先算全部 key → 排序去重 → 同一把锁内检查+占用；任一失败 None，已占 key 由 RAII 释放（全有全无，排序防死锁）。
 - 四入口全改：单文件 `download_runtime_file`、批量 `download_runtime_files`、云端取回三支 `fetch_cloud_preset`（一次性占 internal `file.path` + 用户 rel + rename 候选 rel）、`param_sync.rs` 的 cloudtext。旧 `action:file_name` 键与 `enter_download` 已删除。
+- **作用域边界**：这把锁是**同一应用进程内**的互斥（`DOWNLOADS_IN_FLIGHT` 是进程内 `OnceLock<Mutex<HashSet>>`），防止同进程内不同入口并发写同一物理落点；**不是跨进程互斥**。两个进程同时写同一落点不在本锁范围内，由文件自身原子写与事务日志恢复兜底。
 - 测试：`physical_lock_key_is_exclusive_by_actual_destination`、`multi_target_lock_is_all_or_nothing`、`symlinked_roots_same_physical_dir_share_the_lock`（符号链接同落点互斥）、`multi_target_order_does_not_deadlock`。
 
 ### M7-A-2 真实子进程 SIGKILL — 关闭
@@ -97,11 +98,12 @@ M7-A 达成唯一验收标准：四状态在任一提交阶段崩溃后均可按
 - `#[cfg(test)]` 阶段钩子 `crash_hook`：命中 env `MKPSE_TX_CRASH_AT` 时写 marker 文件后 `park()`；生产构建不生效。插入点：`after_user_file`/`after_ledger`/`after_commit`（commit_all）与 `recover_new`（recover）。
 - worker `sigkill_worker` 用 `current_exe()` + `--exact` 单独运行，靠 `MKPSE_CRASH_ROLE` / `MKP_SUPPORT_EASE_DATA` 分流，零新依赖、零公开 API 改动。
 - 4 个父测试全过且检查磁盘实际状态（marker 到达 → `kill()`+`wait()` → `recover_all` → 文件/content/index/来源账/日志）：
-  - `real_sigkill_single_after_user_file_then_recover`
-  - `real_sigkill_single_after_ledger_then_recover`
+  - `real_sigkill_single_after_user_file_then_recover`（用户文件后、来源账前）
+  - `real_sigkill_after_actual_ledger_write_then_recover`（**真正写入来源账后**：worker 用 `with_ledger` role 构造非 None 的 new_ledger；崩溃瞬间先断言盘上来源账已落盘且 `releaseTag/sourceChannel/contentDigest` 正确，再恢复并断言账未被改写）
   - `real_sigkill_bundle_after_first_commit_then_recover`（套餐第一项已提交、第二项未提交）
   - `real_sigkill_during_recovery_then_recover_again`（恢复中二次崩溃后再恢复）
 - 未到 marker 超时 15s 即 panic，绝不把"子进程未到阶段"误判为恢复成功。
+- 注：原先名为 `after_ledger` 的场景用的是 `single` role（`new_ledger=None`，钩子在 if 外仍命中），没有真正写账，已由上面 `with_ledger` 场景替换，不再作为证据。
 
 ### M7-A-3 启动顺序 sync → recover — 关闭
 
@@ -113,6 +115,12 @@ M7-A 达成唯一验收标准：四状态在任一提交阶段崩溃后均可按
 - `Target` 加 `content_sha` 字段（云端原文摘要，与含 `[mkp_source]` 尾的 `new_sha` 区分）；`TX_SCHEMA` 升 2；`prepare` 填 content_sha。
 - `restore_index_if_needed` 改用 `t.content_sha` 写索引，与正常提交 `commit_all` 完全一致。
 - 回归 `recovered_index_sha_matches_normal_commit`：同一事务分别正常提交与崩溃恢复，断言最终 index.sha256 都是 content_sha（逐字段一致）。
+
+### TX_SCHEMA 1 → 2 升级处理 — 补验
+
+- v1 日志缺 `content_sha` 字段：给 `Target.content_sha` 加 `#[serde(default)]`，v1 日志能反序列化，不会被 `pending` 当"损坏"静默跳过、不会导致启动失败、不会永久残留。
+- 恢复时 v1 用 `new_sha` 回退写索引（v1 时期的语义），v2 用 `content_sha`（与正常提交一致）；两条路径都指向真实文件，不会互相破坏。
+- 回归 `v1_log_is_recoverable_not_silently_skipped`：手工写 v1 格式日志（snake_case 字段、小写 phase、无 content_sha），断言 `pending` 读到 1 笔、`recover_all` 成功恢复、用户文件不变、索引指向实际 SHA、日志清理。
 
 ### M7-A-5 报告边界 — 本文件更新
 

@@ -59,7 +59,9 @@ pub struct Target {
     pub old_sha: Option<String>,
     /// 用户文件最终字节 SHA（文件状态分类与 staging 校验用）
     pub new_sha: String,
-    /// 云端原文 SHA（写 content 与 index 的摘要；含尾部记录的用户文件 sha 与之不同）
+    /// 云端原文 SHA（写 content 与 index 的摘要；含尾部记录的用户文件 sha 与之不同）。
+    /// v1 日志没有这一格：缺省时用 new_sha（v1 时期的 index 语义），保证升级后可读可恢复。
+    #[serde(default)]
     pub content_sha: String,
     /// 本事务是否真的写过目标文件（**回滚只据此删除/恢复**，修幂等支误删）
     pub wrote_target: bool,
@@ -510,13 +512,16 @@ fn restore_index_if_needed(
         /* 完成态：索引条目应指向 content_sha（与正常提交同一语义）；若不是则补上。 */
         let target = log.targets.iter().find(|t| t.path == path);
         if let Some(t) = target {
+            /* v1 日志没有 content_sha：回退到 new_sha（v1 时期的 index 语义）。
+               v2 一律用 content_sha，与正常提交同一口径。 */
+            let effective = if t.content_sha.is_empty() { &t.new_sha } else { &t.content_sha };
             let cur = crate::runtime::delivery_index::entry(internal_root, path);
-            if cur.as_ref().map(|e| e.sha256.as_str()) != Some(t.content_sha.as_str()) {
+            if cur.as_ref().map(|e| e.sha256.as_str()) != Some(effective.as_str()) {
                 crate::runtime::delivery_index::tx_set_entry(
                     internal_root,
                     path,
                     Some(&crate::runtime::delivery_index::Entry {
-                        sha256: t.content_sha.clone(),
+                        sha256: effective.clone(),
                         size: None,
                         at: now_secs(),
                     }),
@@ -882,6 +887,30 @@ mod tests {
                     new_ledger: None, write_user_file: true,
                 }]).unwrap();
             }
+            "with_ledger" => {
+                /* 真正写来源账的场景：new_ledger 非 None，after_ledger 钩子才有实义。 */
+                let ledger = crate::runtime::source_ledger::LocalProvenance {
+                    path: rel.to_owned(),
+                    kind: crate::runtime::source_ledger::OriginKind::Download,
+                    identity: None,
+                    origin_path: None,
+                    cloud_file: Some("A1.toml".to_owned()),
+                    catalog_id: Some("support-ease".to_owned()),
+                    release_tag: Some("preset-v0.19.1.8".to_owned()),
+                    release_version: Some("0.19.1.8".to_owned()),
+                    source_channel: Some("official".to_owned()),
+                    revision: Some("rev-test".to_owned()),
+                    published_at: None,
+                    source_sha256: Some(hex_sha256(content)),
+                    content_digest: Some(hex_sha256(content)),
+                    at: 1,
+                };
+                execute_transaction(&root, &user, "single", vec![TxItem {
+                    path: rel.to_owned(), old_sha: None,
+                    content_bytes: content.to_vec(), user_bytes: user_bytes.to_vec(),
+                    new_ledger: Some(ledger), write_user_file: true,
+                }]).unwrap();
+            }
             "bundle" => {
                 execute_transaction(&root, &user, "bundle", vec![
                     TxItem {
@@ -977,10 +1006,45 @@ mod tests {
 
 
     #[test]
-    fn real_sigkill_single_after_ledger_then_recover() {
+    fn real_sigkill_after_actual_ledger_write_then_recover() {
         let d = tempfile::tempdir().unwrap();
-        /* single 的 new_ledger=None，但钩子仍命中（账阶段之后、mark_committed 之前）。 */
-        run_sigkill_scenario("single", "after_ledger:0", &d, "presets-local/A1.toml");
+        let root = d.path();
+        let user = root.join("user");
+        let rel = "presets-local/A1.toml";
+        let exe = std::env::current_exe().unwrap();
+        let mut child = std::process::Command::new(exe)
+            .arg("runtime::download_tx::tests::sigkill_worker").arg("--exact")
+            .env("MKPSE_CRASH_ROLE", "with_ledger")
+            .env("MKPSE_TX_CRASH_AT", "after_ledger:0")
+            .env("MKP_SUPPORT_EASE_DATA", root)
+            .spawn().unwrap();
+        let marker = paths::download_tx_dir(root).unwrap().join(".crash-marker");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        while !marker.exists() {
+            assert!(std::time::Instant::now() < deadline, "worker 未到达 after_ledger:0");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        child.kill().unwrap();
+        assert!(!child.wait().unwrap().success(), "子进程应被强制终止");
+        std::fs::remove_file(&marker).ok();
+
+        /* 关键：SIGKILL 时来源账已经真正写入 —— 证明这个场景有实义 */
+        let written = crate::runtime::source_ledger::tx_entry_json(root, rel)
+            .expect("after_ledger 崩溃时来源账必须已落盘（否则测试无意义）");
+        assert_eq!(written.get("releaseTag").and_then(|v| v.as_str()), Some("preset-v0.19.1.8"));
+        assert_eq!(written.get("sourceChannel").and_then(|v| v.as_str()), Some("official"));
+        let want_digest = hex_sha256(b"cloud original");
+        assert_eq!(written.get("contentDigest").and_then(|v| v.as_str()), Some(want_digest.as_str()));
+
+        /* 恢复后：文件、索引、来源账、日志一致 */
+        assert_eq!(recover_all(root, &user).unwrap(), 1);
+        let abs = paths::resolve_in(&user, rel).unwrap();
+        assert!(abs.is_file());
+        let idx = crate::runtime::delivery_index::entry(root, rel).expect("index 应在");
+        assert_eq!(idx.sha256, hex_sha256(b"cloud original"));
+        let after = crate::runtime::source_ledger::tx_entry_json(root, rel).expect("恢复后账仍在");
+        assert_eq!(after, written, "恢复不得改写已正确写入的来源账");
+        assert!(pending(root).unwrap().is_empty());
     }
 
     #[test]
@@ -1066,6 +1130,56 @@ mod tests {
         /* ③ 幂等：再跑一次 recover_all 不改变状态 */
         assert_eq!(recover_all(root, user).unwrap(), 0);
         assert_eq!(std::fs::read(&abs).unwrap(), new_bytes);
+    }
+
+
+    /// TX_SCHEMA 1→2 升级：v1 日志（无 content_sha）不得被静默跳过或导致启动失败。
+    #[test]
+    fn v1_log_is_recoverable_not_silently_skipped() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path(); let user = d.path();
+        let rel = "presets-local/A1.toml";
+        let bytes = b"v1 committed";
+        let sha = hex_sha256(bytes);
+        let abs = paths::resolve_in(user, rel).unwrap();
+        std::fs::create_dir_all(abs.parent().unwrap()).unwrap();
+        atomic::atomic_write(&abs, bytes).unwrap();
+
+        /* 手工写一份 v1 日志：tx_schema=1，target 缺 content_sha（升级前格式） */
+        let v1 = format!(r#"{{
+  "tx_schema": 1,
+  "txid": "down-v1-upgrade",
+  "phase": "committing",
+  "created_at": 1,
+  "kind": "single",
+  "targets": [{{
+    "path": "{rel}",
+    "oldSha": null,
+    "new_sha": "{sha}",
+    "wrote_target": true,
+    "staged_path": "run/download-tx/down-v1-upgrade-0.stage",
+    "old_ledger": {{ "entry": null }},
+    "new_ledger": {{ "entry": null }},
+    "committed": false
+  }}],
+  "content_shas": ["{sha}"],
+  "index_before": {{}}
+}}"#);
+        let dir = paths::download_tx_dir(root).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        atomic::atomic_write(&dir.join("down-v1-upgrade.json"), v1.as_bytes()).unwrap();
+
+        /* 关键：v1 日志能被读到（不是"损坏"跳过），且能恢复 */
+        let logs = pending(root).unwrap();
+        assert_eq!(logs.len(), 1, "v1 日志必须可读，不许静默跳过");
+        assert_eq!(logs[0].tx_schema, 1);
+        assert_eq!(logs[0].targets[0].content_sha, "", "v1 缺 content_sha，缺省为空");
+
+        assert_eq!(recover_all(root, user).unwrap(), 1, "v1 日志必须能恢复，不许失败或残留");
+        assert_eq!(std::fs::read(&abs).unwrap(), bytes, "用户文件不变");
+        let idx = crate::runtime::delivery_index::entry(root, rel).expect("v1 恢复后 index 应在");
+        assert_eq!(idx.sha256, sha, "v1 用 new_sha 回退，索引指向实际文件");
+        assert!(pending(root).unwrap().is_empty(), "恢复后日志清理");
     }
 
 }
