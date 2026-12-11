@@ -144,7 +144,7 @@ preset-data/
 
 ### 4.1 第一层：选数据空间
 
-**当前能力**（审计核验）：`src-tauri/build.rs:82-91` 支持 `MKPSE_PRESET_SOURCE` / `MKPSE_PRESET_SOURCE_GITEE` 环境变量覆盖构建期 URL，回退由 `src-tauri/build.rs:138-155` 读取 `workbench/bootstrap.json`；`runtime/source.rs:100,107` 用 `option_env!` 消费。**没有**按 feature/档位自动切不同 URL 的机制（`:125-130` 的 `MKPSE_BUILD_TIER` 只是指纹）。
+**当前能力**（审计核验）：`src-tauri/build.rs:82-91` 支持 `MKPSE_PRESET_SOURCE` / `MKPSE_PRESET_SOURCE_GITEE` 环境变量覆盖构建期 URL，回退由 `src-tauri/build.rs:138-155` 读取 `workbench/bootstrap.json`；`runtime/source.rs:100,107` 用 `option_env!` 消费。**没有**按 feature/档位自动切不同 URL 的机制（`src-tauri/build.rs:125-130` 的 `MKPSE_BUILD_TIER` 只是指纹）。
 
 **规格要求**（M0 实现）：
 - 构建配置或明确的数据源配置决定客户端消费哪个空间，**只能三选一**：production / development / testing。
@@ -179,7 +179,8 @@ preset-data/
 | 类别 | 载体 | 规则 | 不做什么 |
 |---|---|---|---|
 | 正式身份 | Git Tag `preset-v<基准>.<序号>` / `slicer-v<n>` | 指向完整快照；不可变；同 Tag 同 SHA 幂等、异 SHA 拒绝 | 不按目录名编 Tag |
-| 开发身份 | `dev-rev-<摘要前缀>`（Catalog.developmentRevision + 开发快照 ID） | 允许反复生成；每次生成新快照身份；与正式 Tag 彼此独立 | 不推进正式序号、不假冒正式 Tag |
+| 测试身份 | Git Tag `test-preset-v<基准>.<序号>` / `test-slicer-<n>` | **独立命名空间**（见 §5.3）；走与正式 Tag **完全相同**的解析、不可变性、SHA 校验与发布闸门 | 不复用正式 Tag 名、不因测试前缀绕过闸门 |
+| 开发身份 | `dev-rev-<摘要前缀>`（Catalog.developmentRevision + 开发快照 ID） | 每次生成新快照产生新 ID；**同一 ID 内容不可变**（见 §5.4）；与正式 Tag 彼此独立 | 不推进正式序号、不假冒正式 Tag、不把旧 ID 静默改成新内容 |
 | 完整性 | SHA-256（AssetRelease.sha256 / CatalogFile.sha256 / content digest） | 只校验字节未被篡改 | 不作为版本身份、不决定目录 |
 
 ### 5.2 禁止混用（硬规则）
@@ -188,6 +189,34 @@ preset-data/
 - 数据空间名（`production`/`development`/`testing`）**不得**写入 Tag、assetKey、compatibility rule、catalog 身份字段；它们不是资产版本。
 - 开发快照不得写 production 的 assetReleases 或发布账本；测试发布不得写 production 资产。
 - 旧 `serial`/`publishSerial` 已退役（M1 清零），任何空间不得复活。
+
+### 5.3 测试 Tag 命名空间（架构级硬约束）
+
+**问题**：Git Tag 是全仓库共享的，不属于某个目录。`testing` 与 `production` 若都用 `preset-v0.0.19.001`，两者不能指向不同提交；测试先建了该 Tag，正式发布就无法再用同名。**因此测试 Tag 必须使用独立命名空间。**
+
+| 用途 | Tag 前缀 | 示例 |
+|---|---|---|
+| 正式 | `preset-v*` / `slicer-v*` | `preset-v0.0.19.1` |
+| 测试 | `test-preset-v*` / `test-slicer-*` | `test-preset-v0.0.19.1`、`test-slicer-1` |
+
+规则：
+- `testing` 空间**只能**使用 `test-preset-v*` / `test-slicer-*` Tag；禁止使用正式前缀。
+- 测试 Tag 必须走与正式 Tag **完全相同**的解析、不可变、SHA 校验与发布闸门——前缀只是命名空间隔离，**不是闸门豁免**。任何"因为带 test- 前缀就跳过校验"的实现都是违规。
+- 测试 Tag **永久保留**（与正式 Tag 同样不可删除、不可覆盖），因为快照身份与内容绑定，删除会让历史记录断链。
+- 测试发布记录与正式发布记录**分账**：testing 有自己的 Tag 账本，不写入 production 账本；正式账本不收录 `test-*` Tag。二者可通过前缀机械区分。
+- 正式用户数据源**永不指向** testing 空间或其测试 Tag。
+
+### 5.4 开发快照 ID 不可变（架构级硬约束）
+
+- 每次生成新快照 → 产生**新的** `dev-rev-<摘要前缀>`。
+- **同一 `dev-rev` 对应的内容不可变**：不允许同一 ID 对应不同 SHA。
+- 反复修改开发资产，必须生成新的快照 ID；不允许把旧 ID 静默改写成新内容。
+- development 可以清理旧快照，但清理是删除整条快照，**不是**把旧 ID 重指向新内容。
+- "允许反复发布"指的是允许不断产生新快照，不等于允许覆盖同一个快照身份。
+
+### 5.5 共享缓存边界
+
+四个空间**可以共用本地 SHA 内容缓存**（`content/<sha>` 按字节去重是安全的，SHA 即完整性判据），但**不得共用**发布索引（`assetReleases` / Tag 账本）、来源账本（`run/provenance.json` 中按空间隔离的条目）或空间身份。**相同字节只存一份，不等于 development 的来源记录可以当 production 的。** 来源记录必须携带实际来源空间与身份，跨空间引用来源记录视为违规。
 
 ---
 
@@ -202,15 +231,40 @@ preset-data/
 - `can_read`（`structure.rs:496-499`）：版本比较在这条独立路径上（签名命中 或 `APP_VERSION >= min_client`），资产解析器不消费它。
 - 发布侧兼容性（`asset_release.rs:181-189`）：按 `r.signature == catalog.structure_signature` 取 rule（已修 `first()` 问题），写进每条 release 的 Compatibility。
 
-### 6.2 M1 要补齐的能力（现状缺口）
+### 6.2 两类兼容性必须分离（架构级，M1 核心）
 
-审计核验：规则表只有 2 代（`presets/structure-signatures.toml:20-24` gen1 schema1/minClient 0.0.1；`:40-44` gen2 schema2/minClient 0.0.6），两代 `requiredCapabilities` 都是空数组 → **能力维度未被使用**。`SUPPORTED_SCHEMA_VERSIONS=[1,2]`（`asset_resolver.rs:183`）与 `SUPPORTED_SIGNATURES`（`structure.rs:95`）与两代登记对齐，数量上无缺口；缺口是"表达不了只兼容新版本的资产"。
+**先分清两件事，不许混为一谈**：
 
-M1 必须：
-1. 定义 schema3 对应的**真实结构能力**（不是编造），登记到 `structure-signatures.toml`，并给 generation 对应 `requiredCapabilities`。
-2. 让**不同资产可带不同 Compatibility**（现状发布器按目录签名给所有 MKP release 套同一份，`asset_release.rs:167-249`）。
-3. 明确 `min_client` 的职责：当前只在 `quick_filter` 判非空；若需按版本筛选，须扩展 ResolveInput 传入客户端版本提示并写比较逻辑；**不得**用客户端版本号决定物理目录。
-4. 验收：旧客户端能力（`supported_schema_versions:[1,2]`）只能解析到最后兼容版本；新客户端（含 schema3 capability）解析到新版本。
+| 维度 | 回答的问题 | 载体 | 判定位置 |
+|---|---|---|---|
+| **结构兼容性** | 客户端是否具备解析某种预设**结构**的能力？ | `structureSignature` + `schemaVersion` + `requiredCapabilities` | `judge_compatibility`（`asset_resolver.rs:74-87`） |
+| **最低客户端版本要求** | 这份**资产**要求客户端至少到哪个版本？ | `minClientVersion`（`Compatibility.client_version_hint` / `CompatibilityRule.min_client`） | 当前只在 `quick_filter`（`:91-104`）判非空；版本比较在 `can_read`（`structure.rs:496-499`） |
+
+**硬性约束：不人为制造 schema3。**
+
+- 不能为了让 `0.0.18` 与 `0.0.19` 两个客户端产生不同解析结果，就编造一个实际不存在的结构差异并升 schema。
+- **只有结构真的变了**（字段/语义/解析方式变化）才新增 schema 代次与结构签名；否则结构兼容性维持现状。
+- 若真实结构未变，仅"新资产要求客户端 ≥0.0.19"——这是**最低版本约束**，由版本规则表达，不升级 schema、不伪造 capability。
+- 反过来：若结构真的新增能力（如新字段必须被识别），则必须登记新 schema + `requiredCapabilities`，且旧客户端因缺能力被拒——这是结构兼容性，不是版本号游戏。
+
+**示例（用户给定）**：
+
+| 资产 | 结构要求 | 最低客户端版本 | 解析含义 |
+|---|---|---|---|
+| 旧资产 A | schema2 | 0.0.18 | 结构没变，0.0.18 可读 |
+| 新资产 B | 若结构真变则 schema3；否则仍 schema2 | 0.0.19 | 0.0.18 因**版本**不够被排除（不是因为 schema） |
+
+**M1 要补齐的设计（需先定模型，再改码）**：
+1. 明确 `min_client` 在资产解析链中的职责：当前 `quick_filter` 只判非空（`:103`），不比较版本；须设计让 ResolveInput 携带客户端版本提示并参与最终筛选的**明确规则**，且与 `can_read` 的版本比较语义一致，不许两套版本判据打架。
+2. 让**不同资产可带不同 Compatibility**（现状发布器按目录签名给所有 MKP release 套同一份，`asset_release.rs:167-249`）——不管是结构差异还是最低版本差异，都要能逐资产表达。
+3. 若确有真实结构变化才登记 schema3 + 对应 capability；否则只补最低版本表达，**不新增 schema**。
+4. 验收：旧客户端（能力 `[1,2]` + 版本 0.0.18）解析到旧资产；新客户端（版本 0.0.19）解析到新资产；两种结果都能说清是"结构不够"还是"版本不够"。
+
+### 6.2b sourceChannel 不承担空间路由
+
+- `sourceChannel` 只是 Catalog 的**来源声明**（official/development），当前解析器通道差异只进 `based_on` 分叉（`asset_resolver.rs:122-125`），不砍候选、不寻址。
+- **空间隔离由选定的 Source URL 与该空间的 Catalog 决定**（§4），不由 `sourceChannel` 决定。
+- 禁止把 `sourceChannel` 当空间选择器：否则 development 与 production 会共用一套 Catalog 又靠字段分流，重新引入两套判断逻辑。即使某空间声明 `sourceChannel=development`，它也只描述来源性质，不表示该 Catalog 属于 development 空间。
 
 ### 6.3 空索引回退
 
@@ -223,7 +277,7 @@ M1 必须：
 ### 7.1 发布器现状
 
 - `build_releases_for_publish`（`asset_release.rs:167-171`）+ `Catalog::set_asset_releases`（`catalog.rs:891-894`）存在；发布路径在 `workbench/app/delivery.rs` 调用。
-- dry-run（`plan_publish`，`delivery.rs:1953-1958`）只报不写盘，**不产可消费索引文件**（审计确认）；因此 M2 必须有"真写入 testing/production 独立目录"的发布路径。
+- dry-run（`plan_publish` 定义在 `delivery.rs:2027`，其行为说明见 `delivery.rs:1953-1958`）只报不写盘，**不产可消费索引文件**（审计确认）；因此 M2 必须有"真写入 testing/production 独立目录"的发布路径。
 
 ### 7.2 每空间发布产物清单
 
@@ -238,6 +292,8 @@ M1 必须：
 
 - 主分支跑**真实发布代码**，输出写 `preset-data/testing/`，与 production 资产、Tag 账本、Catalog 完全隔离。
 - testing 用真实 Catalog/Manifest/Tag 解析/下载事务（复用 M7-A 机制），不另写简化测试逻辑。
+- **testing 只能用 `test-preset-v*` / `test-slicer-*` Tag**（§5.3），且走与正式 Tag **相同的闸门**：不可变、同 Tag 同 SHA 幂等、异 SHA 拒绝、SHA 校验；测试前缀不豁免任何检查。
+- 测试发布记录**单独成账**，与正式 Tag 账本分离；`test-*` 不进正式索引，正式 Tag 不进 testing 账本。测试 Tag 永久保留。
 - 必须能在此空间验证：同 Tag 同 SHA 幂等、同 Tag 异 SHA 拒绝、旧/新客户端能力分别解析、新版本发布后旧客户端仍拿最后兼容资产。
 - testing 的发布记录视为永久测试记录；正式用户数据源**不指向** testing。
 
@@ -252,26 +308,30 @@ M1 必须：
 - **改动面**：新增 `preset-data/{production,development,testing}/{delivery,mkp,assets}` 目录与各自最小 source/catalog/manifest；构建期入口映射（基于 `build.rs:82-91` 扩展）；测试确认旧端 bootstrap 仍可用。
 - **验收**：[ ] 三空间目录与文件齐备且互不引用；[ ] 旧 delivery 逐文件 SHA 未变；[ ] 构建配置可选择唯一空间；[ ] 客户端无按版本猜目录代码。
 
-### M1 兼容表达能力
+### M1 兼容性模型（不得与 M2 合并）
 
-- **目标**：schema3 + 能力位 + 不同资产不同兼容规则。
-- **前置**：M0；真实结构能力定义。
-- **改动面**：`presets/structure-signatures.toml`；`asset_release.rs` 发布器；`asset_resolver.rs` 若需版本入参则扩展 ResolveInput。
-- **验收**：[ ] schema3 登记且 requiredCapabilities 非空；[ ] 两条 release 可带不同 Compatibility；[ ] 旧客户端解析到最后兼容版；[ ] 无旧序号参与选择。
+- **目标**：把"结构兼容性"与"最低客户端版本要求"建模清楚；旧/新客户端能力能正确区分。**不是强行造 schema3。**
+- **前置**：M0；真实结构能力定义（若无真实结构变化则不新增 schema）。
+- **改动面**：`presets/structure-signatures.toml`（仅在结构真变时加代次）；版本最低要求表达；`asset_resolver.rs` 版本入参与筛选规则（与 `can_read` 语义一致）；发布器支持逐资产不同 Compatibility。
+- **验收**：[ ] 两类兼容性在数据结构与判据上分离；[ ] 若结构未变则无人为 schema3；[ ] 旧客户端（0.0.18 能力）解析到旧资产、新客户端（0.0.19）解析到新资产；[ ] 能说清每次排除是"结构不够"还是"版本不够"；[ ] 无旧序号参与选择。
 
-### M2 发布产物
+### M2 发布产物与测试 Tag
 
-- **目标**：真发布写独立目录、assetReleases 非空、引用一致。
-- **前置**：M1。
-- **改动面**：发布器输出路径可配置到三空间；测试发布命令（非 dry-run）；testing 账本。
-- **验收**：[ ] catalog.assetReleases 非空且 Tag 属于本空间资产；[ ] manifest/files/资产 SHA 一致；[ ] 发布不写其他空间；[ ] dry-run 与真发布路径明确区分。
+- **目标**：真发布写独立目录、assetReleases 非空、引用一致；测试 Tag 命名空间与分账可用。
+- **前置**：M1 完成（兼容模型未定前不生成正式索引，避免返工）。
+- **改动面**：发布器输出路径可配置到三空间；测试发布命令（非 dry-run）；**测试 Tag `test-preset-v*`/`test-slicer-*` 生成与校验**（复用正式闸门）；testing 独立账本。
+- **验收**：[ ] catalog.assetReleases 非空且 Tag 属于本空间资产；[ ] manifest/files/资产 SHA 一致；[ ] 发布不写其他空间；[ ] dry-run 与真发布路径明确区分；[ ] 测试 Tag 不复用正式名、走同一闸门、单独成账、永久保留。
 
-### M3 主分支真实发布与下载测试
+### M3 主分支真实端到端实测
 
-- **目标**：在 main 代码 + testing 空间走完整链路。
+- **目标**：在 main 代码 + testing 空间，用**两个真实客户端构建**走完整链路。
 - **前置**：M2。
-- **改动面**：测试流程/SOP，不改架构。
-- **验收**：[ ] 正式 Tag 解析 → Resolution → 下载事务成功；[ ] 旧/新客户端并存（旧读旧入口、新读 testing）；[ ] 同 Tag 幂等/异 SHA 拒绝；[ ] 崩溃恢复后四状态一致；[ ] production 资产零变化。
+- **关键约束**：**不得只在 Rust 单测里手动构造两个 `ClientCapabilities` 就宣称兼容发布通过。** 必须准备两个真实客户端构建：
+  - **旧能力客户端**：实际携带旧 `ClientCapabilities`（结构签名/能力对应 0.0.18 口径）。
+  - **新能力客户端**：实际携带新结构签名与能力（对应 0.0.19 口径）。
+  两者都必须真实走 `source → Catalog → Resolver → Resolution → 下载 → 事务提交` 全链路。
+- **改动面**：构建配置（产出两个能力的客户端）；testing 空间实测流程；不改架构。
+- **验收**：[ ] 两个真实客户端构建各自完成全链路下载；[ ] 旧客户端解析到旧资产、新客户端解析到新资产；[ ] 旧客户端读旧入口、新客户端读 testing；[ ] 同 Tag 幂等/异 SHA 拒绝（含 test- Tag）；[ ] 崩溃恢复后四状态一致；[ ] production 资产零变化。
 
 ### M4 正式入口启用
 
@@ -286,13 +346,15 @@ M1 必须：
 
 | 场景 | 来源 | 身份 | 目标空间 | 是否可覆盖 | 用途 |
 |---|---|---|---|---|---|
-| 开发快照 | 开发分支/本地 | `dev-rev-*` | development | 是（反复生成） | 开发迭代与反复下载测试 |
-| 主分支测试发布 | main | 测试 Tag（隔离范围） | testing | Tag 不可变、资产可重复发布 | 真实验收发布链，不污染正式 |
-| 正式发布 | main | `preset-v*`/`slicer-v*` Tag | production | 否 | 正式用户消费 |
+| 开发快照 | 开发分支/本地 | `dev-rev-*`（同 ID 内容不可变，反复改=新 ID） | development | 是（不断生成新快照，不覆盖旧 ID） | 开发迭代与反复下载测试 |
+| 主分支测试发布 | main | `test-preset-v*` / `test-slicer-*`（独立命名空间，永久保留） | testing | Tag 不可变、资产可重复发布 | 真实验收发布链，不污染正式 |
+| 正式发布 | main | `preset-v*` / `slicer-v*` Tag | production | 否 | 正式用户消费 |
 
-- 开发快照不推进正式序号、不写 production。
-- 测试发布跑真实代码但写 testing，正式数据源不指向 testing。
-- 正式 Tag 不可覆盖；同 Tag 异 SHA 必须被拒。
+- 开发快照不推进正式序号、不写 production；同一 `dev-rev` 内容不可变，变更必须产生新 ID（§5.4）。
+- 测试发布跑真实代码但写 testing，正式数据源不指向 testing；测试 Tag 走正式闸门、单独成账（§5.3、§7.3）。
+- 正式 Tag 不可覆盖；同 Tag 异 SHA 必须被拒；测试 Tag 同样不可覆盖。
+- 四空间共用本地 SHA 内容缓存，但不共用发布索引、来源账本或空间身份（§5.5）。
+- `sourceChannel` 只是来源声明，不决定空间；空间由 Source URL + Catalog 决定（§6.2b）。
 - 旧 `presets/delivery/` 不参与以上任何流程。
 
 ---
@@ -328,5 +390,12 @@ M1 必须：
 - [ ] 三空间命名统一为 `preset-data/{production,development,testing}`
 - [ ] 旧 `presets/delivery/` 未被改写（SHA 对照）
 - [ ] `production/development/testing` 未被写成身份或兼容字段
+- [ ] 测试 Tag 使用 `test-preset-v*`/`test-slicer-*`，且明确走正式闸门、单独成账、永久保留
+- [ ] 结构兼容性与最低客户端版本要求分离，无"为测试造 schema3"残留
+- [ ] `sourceChannel` 明确不承担空间路由
+- [ ] `dev-rev` 不可变性写明（同 ID 不同 SHA 禁止、变更生成新 ID）
+- [ ] M3 要求两个真实客户端构建走全链路，非仅构造 ClientCapabilities
+- [ ] 共享 SHA 缓存但不共享索引/来源账/空间身份的约束写明
+- [ ] M0–M4 保持不合并，M1/M2 依赖关系明确
 - [ ] 每个 M 阶段有前置、边界、判据
 - [ ] 所有引用可在代码中定位或明确标注"审计推定"
