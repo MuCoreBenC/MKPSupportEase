@@ -93,6 +93,12 @@ for (const space of SPACES) {
   check(`${space} 双源镜像同身份`, gh.owner === gt.owner && gh.repo === gt.repo && gh.branch === gt.branch && gh.path === gt.path)
 }
 
+/* 3b. Gitee raw 的分支名含 '/' 必须编码，URL 与运行时身份校验同一口径 */
+const buildRs = readFileSync(join(ROOT, 'src-tauri', 'build.rs'), 'utf8')
+check('build.rs Gitee 分支名编码 %2F', buildRs.includes("tb.replace('/', \"%2F\")"))
+check('build.rs Gitee URL 使用编码分支', /gt_default = format!\([^\n]*\{gt_branch\}/.test(buildRs))
+check('build.rs 空间身份使用编码分支', buildRs.includes('to, tr, gt_branch, tp'))
+
 /* 4. 旧空间 SHA 基线（存在基线文件时才校验） */
 const baseline = join(ROOT, '.scratch', 'm0-data-spaces-before.sha256')
 if (existsSync(baseline)) {
