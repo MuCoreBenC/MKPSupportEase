@@ -138,7 +138,9 @@ fn main() {
     let (go, gr, gb, gp) = identity(&cfg, space, "github");
     let (to, tr, tb, tp) = identity(&cfg, space, "gitee");
     let gh_default = format!("https://raw.githubusercontent.com/{go}/{gr}/{gb}/{gp}");
-    let gt_default = format!("https://gitee.com/{to}/{tr}/raw/{tb}/{tp}");
+    /* Gitee raw 不接受分支名里的裸 '/'：必须写成 %2F，否则入口 source.json 404。 */
+    let gt_branch = tb.replace('/', "%2F");
+    let gt_default = format!("https://gitee.com/{to}/{tr}/raw/{gt_branch}/{tp}");
 
     /* 显式 URL 覆盖：解析后四段全匹配才允许，否则构建失败（失败关闭）。 */
     fn url_id(url: &str) -> Option<(String, String, String, String)> {
@@ -209,7 +211,7 @@ fn main() {
     /* 运行时覆盖校验用：把当前空间的四段身份刻进二进制（两份配置各一份）。 */
     println!(
         "cargo:rustc-env=MKPSE_SPACE_IDS={}|{}|{}|{},{}|{}|{}|{}",
-        go, gr, gb, gp, to, tr, tb, tp
+        go, gr, gb, gp, to, tr, gt_branch, tp
     );
 
     tauri_build::build()
