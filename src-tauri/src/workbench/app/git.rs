@@ -54,7 +54,7 @@ pub const STAGE_ALLOWLIST: [&str; 4] = [
 /// 其余三个是它的派生结果（见 [`super::version`]），`presets/delivery/release.json` 是
 /// 上传成功后才写的发布信息（2026-10-05 起住交付根，总纲 §1②）。
 /// 源码（`src/**` / `src-tauri/src/**`）一个都不在里头。
-pub const RELEASE_STAGE_ALLOWLIST: [&str; 6] = [
+pub const RELEASE_STAGE_ALLOWLIST: [&str; 7] = [
     "src-tauri/Cargo.toml",
     "src-tauri/tauri.conf.json",
     "package.json",
@@ -65,6 +65,8 @@ pub const RELEASE_STAGE_ALLOWLIST: [&str; 6] = [
     //   "没有变化，没有可提交的"，**清单 PR 开不出来**。两条通道各有一份清单，
     //   这里就得两行；`release::tests` 有一条判据盯着"每个通道的落点都在表里"。
     "presets/delivery/release-preview.json",
+    // preview 分支发布写 development 空间；旧目录那两份清单不参与新发布。
+    "preset-data/development/delivery/release-preview.json",
 ];
 
 /// 一次 ref 推送的结果（**从 git 自己的推送摘要里读出来**，不另加网络往返）。
@@ -413,6 +415,10 @@ impl Git {
         // 少了同一个标记就会被当成"手工 git tag && push"当场拒掉。两条路径同一口径。
         if refspec.starts_with("refs/tags/") {
             cmd.env("MKP_RELEASE_TX", "1");
+            /* preview tag 来自工作分支，闸⑤据此放宽 main 祖先要求；stable 不带这个标记。 */
+            if refspec.contains("-preview.") {
+                cmd.env("MKP_PREVIEW_BRANCH_RELEASE", "1");
+            }
         }
         let out = cmd.output().map_err(|e| spawn_failed(&self.repo, e))?;
         if !out.status.success() {
@@ -722,6 +728,10 @@ impl Git {
         let out = Command::new("git")
             .args(["push", "origin", &format!("refs/tags/{name}")])
             .env("MKP_RELEASE_TX", "1")
+            .env(
+                "MKP_PREVIEW_BRANCH_RELEASE",
+                if name.contains("-preview.") { "1" } else { "0" },
+            )
             .current_dir(&self.repo)
             .output()
             .map_err(|e| spawn_failed(&self.repo, e))?;

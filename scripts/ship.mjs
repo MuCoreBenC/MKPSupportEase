@@ -109,7 +109,10 @@ if (args.includes('--probe')) {
 /* ---------- 只读：到哪一步了 ---------- */
 
 if (check) {
-  const report = kernel(['--check'])
+  const checkChannel = (argOf('--channel') ?? what ?? '').trim()
+  const checkPass = ['--check']
+  if (checkChannel === 'preview' || checkChannel === 'stable') checkPass.push('--channel', checkChannel)
+  const report = kernel(checkPass)
   if (!report) die('内核没有给出报告')
   printMatrix(report)
   if (report.conflicts?.length) {

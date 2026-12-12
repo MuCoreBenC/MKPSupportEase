@@ -109,6 +109,12 @@ pub struct ReleaseReport {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub review: Option<RemoteReview>,
     pub dry_run: bool,
+    /// 发布基底 ref：stable=origin/main，preview=当前工作分支
+    pub base_ref: Option<String>,
+    /// 目标数据空间：production / development
+    pub target_space: Option<String>,
+    /// 清单落点相对路径
+    pub manifest_rel: Option<String>,
 }
 
 /* ---------- 远端通道 ---------- */
@@ -167,8 +173,9 @@ pub fn inspect(
     channel: UpdateChannel,
 ) -> Result<ReleaseState, AppError> {
     let t = targets(p);
+    let base = manifest::release_base(channel, &git.branch().unwrap_or_default());
     let mut snap = Snapshot::default();
-    staging::fill_snapshot(&t, version, channel, git, &mut snap)?;
+    staging::fill_snapshot(&t, version, channel, git, &base.ref_name, &mut snap)?;
     Ok(state::derive(version, channel, &snap))
 }
 
@@ -210,43 +217,68 @@ pub fn run_with(
         .to_owned();
     let channel = opts.channel.unwrap_or(UpdateChannel::Stable);
     check_channel_shape(&version, channel)?;
+    let base = manifest::release_base(channel, &git.branch().unwrap_or_default());
 
     let mut summary: Vec<String> = Vec::new();
     let mut pending: Vec<String> = Vec::new();
 
     summary.push(format!(
-        "发布通道：代码仓 {} / 发布仓 {}",
-        p.code.platform, p.release.platform
+        "发布通道：{} · 代码仓 {} / 发布仓 {}",
+        channel.wire(),
+        p.code.platform,
+        p.release.platform
+    ));
+    summary.push(format!(
+        "基底 {} · 空间 {} · 清单 {}",
+        base.ref_name, base.space, base.manifest_rel
     ));
 
-    /* 冻结源：main 的 tip。版本号必须已经在那一笔上（版本号 PR 先合）
-    ★ 演练（--dry-run）不 fetch：那会改本地 refs（含 prune），"一个字节都没动"里
-    也该包括本地。用现有的 origin/main 就够回答"这一版能不能发"。 */
-    if !opts.dry_run {
+    /* stable 钉 origin/main（版本须先合主线）；preview 用当前工作分支 tip，
+    不 fetch、不合并，允许分支上直接发测试版。dry-run 全程零写入。 */
+    if !opts.dry_run && channel == UpdateChannel::Stable {
         git.fetch("origin")?;
     }
-    let tip = git.rev_parse("origin/main")?;
+    let tip = git.rev_parse(&base.ref_name)?;
     let tip_version = version_at(repo_root, &tip)?;
     if tip_version != version {
         return Err(AppError::invalid_argument(format!(
-            "origin/main 上是 {tip_version}，要发的是 {version} —— 版本号那一笔还没合进主线"
+            "{} 上是 {tip_version}，要发的是 {version} —— 版本号那一笔还没到发布基底",
+            base.ref_name
         )));
     }
 
     let t = targets(p);
     let mut snap = Snapshot::default();
-    staging::fill_snapshot(&t, &version, channel, &git, &mut snap)?;
+    staging::fill_snapshot(&t, &version, channel, &git, &base.ref_name, &mut snap)?;
     let mut st = state::derive(&version, channel, &snap);
 
     if opts.dry_run {
         summary.push("演练：一个字节都没动".to_owned());
-        return Ok(report(&st, summary, pending, None, None, None, true));
+        return Ok(report(
+            &st,
+            summary,
+            pending,
+            None,
+            None,
+            None,
+            true,
+            Some(&base),
+        ));
     }
 
     /* 已封版：重跑只核对（不重建暂存面、不重传、不重打 tag） */
     if st.phase == Phase::Sealed {
         summary.push("这一代已封版：再跑只核对，不重复上传、不重复建 tag".to_owned());
-        return Ok(report(&st, summary, pending, None, None, None, false));
+        return Ok(report(
+            &st,
+            summary,
+            pending,
+            None,
+            None,
+            None,
+            false,
+            Some(&base),
+        ));
     }
 
     /* ---------- 逐阶段推进 ---------- */
@@ -268,11 +300,28 @@ pub fn run_with(
         staging::ensure_gitee_staging(&t, &version, &source, &opts.notes)?;
         staging::ensure_github_draft(&t, &version, &source, &opts.notes)?;
         summary.push("暂存面就绪（Gitee staging tag + GitHub 草稿）".to_owned());
-        refresh(&t, &git, &version, channel, &mut snap, &mut st)?;
+        refresh(
+            &t,
+            &git,
+            &version,
+            channel,
+            &base.ref_name,
+            &mut snap,
+            &mut st,
+        )?;
     }
     if stop == StopAfter::Freeze {
         pending.push("下一趟：构建各平台".to_owned());
-        return Ok(report(&st, summary, pending, None, None, None, false));
+        return Ok(report(
+            &st,
+            summary,
+            pending,
+            None,
+            None,
+            None,
+            false,
+            Some(&base),
+        ));
     }
 
     /* ② 构建 + 暂存：只补没齐的平台 */
@@ -329,11 +378,28 @@ pub fn run_with(
             &mut summary,
         )?;
         built.extend(facts);
-        refresh(&t, &git, &version, channel, &mut snap, &mut st)?;
+        refresh(
+            &t,
+            &git,
+            &version,
+            channel,
+            &base.ref_name,
+            &mut snap,
+            &mut st,
+        )?;
     }
     if stop == StopAfter::Staging {
         pending.push("下一趟：生成并合并清单 PR".to_owned());
-        return Ok(report(&st, summary, pending, None, None, None, false));
+        return Ok(report(
+            &st,
+            summary,
+            pending,
+            None,
+            None,
+            None,
+            false,
+            Some(&base),
+        ));
     }
 
     /* ③ 清单：基底取 origin/main，按平台整组写全 */
@@ -361,6 +427,8 @@ pub fn run_with(
             &facts,
             &t,
             &mut summary,
+            &base.ref_name,
+            &base.source_branch,
         )?;
         if staged_paths.is_empty() {
             summary.push("清单内容已在分支上（这一趟没有新提交）".to_owned());
@@ -368,8 +436,14 @@ pub fn run_with(
         /* 不论这一趟有没有新提交：只要 main 上的清单还没覆盖这一代，就把那份 PR 合掉。
         （断点续跑最常见的现场就是"上一趟推到 PR 就被打断"，这一趟没有新变化。） */
         if st.manifest.version.as_deref() != Some(version.as_str()) || !st.manifest.complete {
-            let review =
-                open_or_reuse_review(p, &branch, &version, !staged_paths.is_empty(), &mut summary)?;
+            let review = open_or_reuse_review(
+                p,
+                &branch,
+                &version,
+                !staged_paths.is_empty(),
+                &mut summary,
+                &base.source_branch,
+            )?;
             let review = wait_checks(p, &review, &mut summary)?;
             let merged = p.code_hosting.merge_review(
                 &ReviewId {
@@ -381,14 +455,33 @@ pub fn run_with(
             )?;
             let state_text = format!("{:?}", merged.state);
             summary.push(format!("清单 PR #{} 已合并（{state_text}）", merged.number));
-            git.switch("main")?;
-            git.pull_ff("origin", "main")?;
+            git.switch(&base.source_branch)?;
+            if channel == UpdateChannel::Stable {
+                git.pull_ff("origin", &base.source_branch)?;
+            }
         }
-        refresh(&t, &git, &version, channel, &mut snap, &mut st)?;
+        refresh(
+            &t,
+            &git,
+            &version,
+            channel,
+            &base.ref_name,
+            &mut snap,
+            &mut st,
+        )?;
     }
     if stop == StopAfter::Manifest {
         pending.push("下一趟：封版（打正式 tag + 发布正式 Release）".to_owned());
-        return Ok(report(&st, summary, pending, None, None, None, false));
+        return Ok(report(
+            &st,
+            summary,
+            pending,
+            None,
+            None,
+            None,
+            false,
+            Some(&base),
+        ));
     }
 
     /* ④ 封版 */
@@ -429,7 +522,15 @@ pub fn run_with(
             .with_detail(problems.join("；")));
         }
         seal::cleanup(&t, &git, &version, &mut summary)?;
-        refresh(&t, &git, &version, channel, &mut snap, &mut st)?;
+        refresh(
+            &t,
+            &git,
+            &version,
+            channel,
+            &base.ref_name,
+            &mut snap,
+            &mut st,
+        )?;
         return Ok(report(
             &st,
             summary,
@@ -438,6 +539,7 @@ pub fn run_with(
             github,
             None,
             false,
+            Some(&base),
         ));
     }
 
@@ -449,7 +551,16 @@ pub fn run_with(
     } else {
         pending.push(st.next.clone());
     }
-    Ok(report(&st, summary, pending, None, None, None, false))
+    Ok(report(
+        &st,
+        summary,
+        pending,
+        None,
+        None,
+        None,
+        false,
+        Some(&base),
+    ))
 }
 
 fn staging_tag(version: &str) -> String {
@@ -461,11 +572,12 @@ fn refresh(
     git: &Git,
     version: &str,
     channel: UpdateChannel,
+    base_ref: &str,
     snap: &mut Snapshot,
     st: &mut ReleaseState,
 ) -> Result<(), AppError> {
     *snap = Snapshot::default();
-    staging::fill_snapshot(t, version, channel, git, snap)?;
+    staging::fill_snapshot(t, version, channel, git, base_ref, snap)?;
     *st = state::derive(version, channel, snap);
     Ok(())
 }
@@ -601,10 +713,11 @@ fn open_or_reuse_review(
     version: &str,
     allow_create: bool,
     summary: &mut Vec<String>,
+    pr_base: &str,
 ) -> Result<RemoteReview, AppError> {
-    if let Some(r) = p
-        .code_hosting
-        .find_open_review(&p.code.owner, &p.code.repo, branch, "main")?
+    if let Some(r) =
+        p.code_hosting
+            .find_open_review(&p.code.owner, &p.code.repo, branch, pr_base)?
     {
         summary.push(format!("复用已开着的清单 PR #{}", r.number));
         return Ok(r);
@@ -618,7 +731,7 @@ fn open_or_reuse_review(
         owner: p.code.owner.clone(),
         repo: p.code.repo.clone(),
         head: branch.to_owned(),
-        base: "main".to_owned(),
+        base: pr_base.to_owned(),
         title: manifest::pr_title(version),
         body: format!(
             "由发布内核写的这一代清单（{}）。\n\n合并之后客户端才看得到新版本；\
@@ -671,6 +784,7 @@ fn wait_checks(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn report(
     st: &ReleaseState,
     summary: Vec<String>,
@@ -679,6 +793,7 @@ fn report(
     github: Option<RemoteRelease>,
     review: Option<RemoteReview>,
     dry_run: bool,
+    base: Option<&manifest::ReleaseBase>,
 ) -> ReleaseReport {
     ReleaseReport {
         version: st.version.clone(),
@@ -698,6 +813,9 @@ fn report(
         github_release: github,
         review,
         dry_run,
+        base_ref: base.map(|b| b.ref_name.clone()),
+        target_space: base.map(|b| b.space.to_owned()),
+        manifest_rel: base.map(|b| b.manifest_rel.to_owned()),
     }
 }
 

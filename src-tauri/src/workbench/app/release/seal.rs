@@ -240,8 +240,10 @@ pub fn commit_manifest(
     facts: &[ArtifactFact],
     targets: &Targets<'_>,
     summary: &mut Vec<String>,
+    base_ref: &str,
+    pr_base: &str,
 ) -> Result<(String, Vec<String>), AppError> {
-    let previous = super::manifest::published_info(repo_root, channel)?;
+    let previous = super::manifest::published_info(repo_root, channel, base_ref)?;
     let gh = match (&targets.github_owner, &targets.github_repo) {
         (Some(o), Some(r)) => Some((o.clone(), r.clone())),
         _ => None,
@@ -263,8 +265,8 @@ pub fn commit_manifest(
         if git.branch_exists(&branch)? {
             git.switch(&branch)?;
         } else {
-            /* ★ 从 origin/main 起，不从当前 HEAD 起：否则 PR 会把本地别的提交带进来 */
-            git.switch_new_at(&branch, "origin/main")?;
+            /* ★ 从发布基底起，不从当前 HEAD 起：否则 PR 会把本地别的提交带进来 */
+            git.switch_new_at(&branch, pr_base)?;
         }
     }
     /* ★ **切完分支再写盘**：先写会让工作区带一份未提交的清单，checkout 直接被拒
@@ -343,9 +345,10 @@ pub fn snapshot_after(
     git: &Git,
     version: &str,
     channel: UpdateChannel,
+    base_ref: &str,
 ) -> Result<Snapshot, AppError> {
     let mut snap = Snapshot::default();
-    staging::fill_snapshot(t, version, channel, git, &mut snap)?;
+    staging::fill_snapshot(t, version, channel, git, base_ref, &mut snap)?;
     Ok(snap)
 }
 

@@ -21,8 +21,8 @@ use super::platforms::{planned_artifacts, ArtifactFact, PRODUCT, TAG_PREFIX};
 
 /// 正式版清单落点。
 pub const RELEASE_INFO_REL: &str = "presets/delivery/release.json";
-/// 预览版清单落点（与正式版**互不覆盖**）。
-pub const RELEASE_PREVIEW_REL: &str = "presets/delivery/release-preview.json";
+/// 预览版清单落点（新架构 development 空间；与正式版**互不覆盖**）。
+pub const RELEASE_PREVIEW_REL: &str = "preset-data/development/delivery/release-preview.json";
 
 /// **断代线**（M6）：从这一版起 `release.json` 的 URL 一律来自 Gitee Release。
 /// 与 `scripts/check-release-source.mjs` 里的那份副本必须同值。
@@ -33,6 +33,38 @@ pub fn info_rel(channel: UpdateChannel) -> &'static str {
     match channel {
         UpdateChannel::Stable => RELEASE_INFO_REL,
         UpdateChannel::Preview => RELEASE_PREVIEW_REL,
+    }
+}
+
+/// 发布的基底与落地配置。stable 钉 `origin/main`；preview 用当前工作分支，
+/// 清单写入 development 空间。两者都不写旧 `presets/delivery/release-preview.json`。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReleaseBase {
+    /// 冻结源码 / 清单读取的 git ref
+    pub ref_name: String,
+    /// 当前工作分支（preview 的基底来源 / 清单 PR base / 合并后回切）
+    pub source_branch: String,
+    /// 数据空间名
+    pub space: &'static str,
+    /// 清单相对路径
+    pub manifest_rel: &'static str,
+}
+
+/// 从当前工作分支与通道派生发布基底。分支由调用方给（Git::branch()）。
+pub fn release_base(channel: UpdateChannel, source_branch: &str) -> ReleaseBase {
+    match channel {
+        UpdateChannel::Stable => ReleaseBase {
+            ref_name: "origin/main".to_owned(),
+            source_branch: "main".to_owned(),
+            space: "production",
+            manifest_rel: RELEASE_INFO_REL,
+        },
+        UpdateChannel::Preview => ReleaseBase {
+            ref_name: source_branch.to_owned(),
+            source_branch: source_branch.to_owned(),
+            space: "development",
+            manifest_rel: RELEASE_PREVIEW_REL,
+        },
     }
 }
 
@@ -206,10 +238,11 @@ pub fn assert_epoch_legal(text: &str) -> Result<(), AppError> {
 pub fn published_info(
     repo_root: &Path,
     channel: UpdateChannel,
+    base_ref: &str,
 ) -> Result<Option<ReleaseInfo>, AppError> {
     let rel = info_rel(channel);
     let out = std::process::Command::new("git")
-        .args(["show", &format!("origin/main:{rel}")])
+        .args(["show", &format!("{base_ref}:{rel}")])
         .current_dir(repo_root)
         .output()
         .map_err(|e| AppError::io("起不了 git").with_detail(e.to_string()))?;
@@ -394,5 +427,29 @@ mod tests {
     fn the_manifest_branch_is_not_the_historical_one() {
         assert_ne!(branch_name("0.0.16"), "chore/release-v0.0.16");
         assert_eq!(pr_title("0.0.16"), "发布信息：v0.0.16");
+    }
+
+    #[test]
+    fn preview_base_is_current_branch_and_development_space() {
+        use crate::runtime::release_info::UpdateChannel;
+
+        let stable = release_base(UpdateChannel::Stable, "feat/preset-versioning-rework");
+        assert_eq!(stable.ref_name, "origin/main");
+        assert_eq!(stable.space, "production");
+        assert_eq!(stable.manifest_rel, RELEASE_INFO_REL);
+
+        let preview = release_base(UpdateChannel::Preview, "feat/preset-versioning-rework");
+        assert_eq!(preview.ref_name, "feat/preset-versioning-rework");
+        assert_eq!(preview.source_branch, "feat/preset-versioning-rework");
+        assert_eq!(preview.space, "development");
+        assert_eq!(preview.manifest_rel, RELEASE_PREVIEW_REL);
+        assert_eq!(
+            preview.manifest_rel,
+            "preset-data/development/delivery/release-preview.json"
+        );
+        assert_ne!(
+            preview.manifest_rel,
+            "presets/delivery/release-preview.json"
+        );
     }
 }

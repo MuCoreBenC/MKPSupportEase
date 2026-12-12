@@ -289,6 +289,7 @@ pub fn fill_snapshot(
     version: &str,
     channel: UpdateChannel,
     git: &Git,
+    base_ref: &str,
     snap: &mut Snapshot,
 ) -> Result<(), AppError> {
     let staging = staging_tag_of(version);
@@ -319,7 +320,7 @@ pub fn fill_snapshot(
         snap.github_staging_draft = true;
     }
 
-    snap.main = super::manifest::published_info(git.repo(), channel)?;
+    snap.main = super::manifest::published_info(git.repo(), channel, base_ref)?;
     Ok(())
 }
 

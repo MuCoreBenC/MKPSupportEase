@@ -110,6 +110,9 @@ while read -r local_ref local_sha remote_ref remote_sha; do
       elif [ "$(git cat-file -t "$name" 2>/dev/null)" != "tag" ]; then
         tag_bad=1
         tag_msg="tag '$name' 是轻量 tag，发布 tag 必须是 annotated（git tag -a）"
+      elif [ "${MKP_PREVIEW_BRANCH_RELEASE:-}" = "1" ] && [[ "$name" == *-preview.* ]]; then
+        # preview 分支发布：tag 来自当前工作分支，不要求 main 祖先（仍必须带发布事务标记）
+        :
       elif ! git merge-base --is-ancestor "$name^{commit}" main 2>/dev/null; then
         tag_bad=1
         tag_msg="tag '$name' 指向的提交不在 main 上"
