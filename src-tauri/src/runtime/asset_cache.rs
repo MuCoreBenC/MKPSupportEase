@@ -170,9 +170,10 @@ mod tests {
 
     #[test]
     fn cache_root_is_outside_the_delivery_tree() {
+        /* 比 PathBuf 而不是字符串：Windows 的 join 会产生 `\`，字符串字面量过不了。 */
         assert_eq!(
-            dir(Path::new("/root")).to_string_lossy(),
-            "/root/assets-cache"
+            dir(Path::new("/root")),
+            Path::new("/root").join("assets-cache")
         );
     }
 }
