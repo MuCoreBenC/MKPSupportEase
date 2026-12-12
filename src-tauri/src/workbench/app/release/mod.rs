@@ -456,9 +456,16 @@ pub fn run_with(
             let state_text = format!("{:?}", merged.state);
             summary.push(format!("清单 PR #{} 已合并（{state_text}）", merged.number));
             git.switch(&base.source_branch)?;
-            if channel == UpdateChannel::Stable {
-                git.pull_ff("origin", &base.source_branch)?;
+            /*
+             * 合并后必须把本地目标分支刷到远端刚合进去的那一笔，否则紧接着的
+             * `refresh()` 仍按旧 HEAD 派生状态，preview 会误判"清单没合"。
+             * stable 前面已 fetch；preview 不在开头 fetch（dry-run 零写入），
+             * 所以这里 fetch 的是真实发布路径的目标分支，不碰 main。
+             */
+            if channel == UpdateChannel::Preview {
+                git.fetch("origin")?;
             }
+            git.pull_ff("origin", &base.source_branch)?;
         }
         refresh(
             &t,
