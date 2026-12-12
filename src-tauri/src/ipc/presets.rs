@@ -517,6 +517,18 @@ pub struct AssetResolutionDto {
     pub published_at: Option<String>,
     pub sha256: Option<String>,
     pub compat: String,
+    /// 字段级兼容：`Compatible` / `CapabilityLimited` / `Incompatible` / `Unknown`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field_compat: Option<String>,
+    /// 字段级判定理由（工作台/诊断用）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field_reason: Option<String>,
+    /// 当前版本看不到、需要更新客户端才能查看/编辑的能力字段
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub field_capability: Vec<String>,
+    /// 能看到这些能力字段的建议客户端版本
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field_suggested_client: Option<String>,
 }
 
 /// 解析请求（前端只传资产身份，不传版本）。
@@ -589,6 +601,7 @@ pub fn resolve_asset_versions(
             channel: catalog.source_channel.as_deref(),
             client: &caps,
             requests: &reqs,
+            field_manifest: catalog.field_manifest.as_ref(),
         });
         Ok(out
             .into_iter()
@@ -608,6 +621,17 @@ pub fn resolve_asset_versions(
                 }),
                 sha256: r.chosen.as_ref().map(|c| c.sha256.clone()),
                 compat: format!("{:?}", r.compat),
+                field_compat: r.field_verdict.as_ref().map(|v| v.verdict.to_owned()),
+                field_reason: r.field_verdict.as_ref().map(|v| v.reason.clone()),
+                field_capability: r
+                    .field_verdict
+                    .as_ref()
+                    .map(|v| v.capability_fields.clone())
+                    .unwrap_or_default(),
+                field_suggested_client: r
+                    .field_verdict
+                    .as_ref()
+                    .and_then(|v| v.suggested_client.clone()),
             })
             .collect())
     })

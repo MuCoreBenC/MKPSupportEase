@@ -63,6 +63,8 @@ pub struct Resolution {
     pub compat: CompatResult,
     /// 发布身份类型（五类稳定词）；未选中时按请求资产推断。
     pub identity: Option<String>,
+    /// 字段级兼容详情（工作台用；客户端简洁展示可忽略）
+    pub field_verdict: Option<super::structure::FieldVerdict>,
 }
 
 /// 解析器的全部输入。
@@ -72,6 +74,8 @@ pub struct ResolveInput<'a> {
     pub channel: Option<&'a str>,
     pub client: &'a ClientCapabilities,
     pub requests: &'a [AssetRequest],
+    /// 目录字段清单；缺 = 字段级判定 Unknown
+    pub field_manifest: Option<&'a super::structure::FieldManifest>,
 }
 
 /// 最终兼容判定：结构版本 + 必需能力 + 客户端适用范围。
@@ -80,13 +84,14 @@ fn judge_compatibility(
     compat: &super::catalog::Compatibility,
     rules: &[CompatibilityRule],
     client: &ClientCapabilities,
-) -> CompatResult {
+    field_manifest: Option<&super::structure::FieldManifest>,
+) -> (CompatResult, Option<super::structure::FieldVerdict>) {
     if !client.supports_schema(compat.schema_version) {
-        return CompatResult::UnsupportedSchema;
+        return (CompatResult::UnsupportedSchema, None);
     }
     for need in &compat.required_capabilities {
         if !client.has_capability(need) {
-            return CompatResult::MissingCapability;
+            return (CompatResult::MissingCapability, None);
         }
     }
     /* 客户端版本范围：规则按 schema_version + capabilities 找对应条目。
@@ -101,10 +106,24 @@ fn judge_compatibility(
             &rule.min_client,
             rule.max_client_exclusive.as_deref(),
         ) {
-            return CompatResult::UnsupportedSchema;
+            return (CompatResult::UnsupportedSchema, None);
         }
+        /* 字段级：版本有登记才判；Unknown 只提示，不因为它把老数据全砍掉。 */
+        let verdict = super::structure::judge_fields(
+            field_manifest,
+            &rule.baseline_fields,
+            &rule.client_fields,
+            Some(client_version),
+        );
+        if verdict.verdict == "Incompatible" {
+            return (CompatResult::MissingCapability, Some(verdict));
+        }
+        if verdict.verdict == "CapabilityLimited" {
+            return (CompatResult::CompatibleWithMigration, Some(verdict));
+        }
+        return (CompatResult::Compatible, Some(verdict));
     }
-    CompatResult::Compatible
+    (CompatResult::Compatible, None)
 }
 
 /// 快速筛选：签名或最低客户端命中即可。只缩小候选，不产生最终结论。
@@ -154,6 +173,7 @@ fn resolve_one(req: &AssetRequest, input: &ResolveInput<'_>) -> Resolution {
             chosen: None,
             compat: CompatResult::NoCandidate,
             identity: None,
+            field_verdict: None,
         };
     }
 
@@ -172,31 +192,43 @@ fn resolve_one(req: &AssetRequest, input: &ResolveInput<'_>) -> Resolution {
             chosen: newest,
             compat: CompatResult::Compatible,
             identity,
+            field_verdict: None,
         };
     }
 
     // MKP：先做最终兼容判定，只在可用候选里选最新；无效声明直接拒绝。
-    let mut judged: Vec<(&AssetRelease, CompatResult)> = candidates
+    let all_judged: Vec<(
+        &AssetRelease,
+        CompatResult,
+        Option<super::structure::FieldVerdict>,
+    )> = candidates
         .iter()
         .map(|r| {
-            let c = match r.compatibility.as_ref() {
-                Some(c) => judge_compatibility(c, input.rules, input.client),
-                None => CompatResult::InvalidDeclaration,
+            let (c, verdict) = match r.compatibility.as_ref() {
+                Some(c) => judge_compatibility(c, input.rules, input.client, input.field_manifest),
+                None => (CompatResult::InvalidDeclaration, None),
             };
-            (*r, c)
+            (*r, c, verdict)
         })
-        .filter(|(_, c)| c.allows_use())
+        .collect();
+    let field_rejected = all_judged
+        .iter()
+        .find_map(|(_, _, v)| v.as_ref().filter(|v| v.verdict == "Incompatible").cloned());
+    let mut judged: Vec<_> = all_judged
+        .into_iter()
+        .filter(|(_, c, _)| c.allows_use())
         .collect();
 
     judged.sort_by(|a, b| compare_version(AssetKind::Mkp, &a.0.version, &b.0.version));
     match judged.pop() {
-        Some((release, compat)) => Resolution {
+        Some((release, compat, field_verdict)) => Resolution {
             identity: super::asset_release::parse_identity(&release.tag)
                 .map(|id| id.kind().to_owned()),
             asset_kind: req.asset_kind,
             asset_key: req.asset_key.clone(),
             chosen: Some(release.clone()),
             compat,
+            field_verdict,
         },
         None => Resolution {
             asset_kind: req.asset_kind,
@@ -204,6 +236,7 @@ fn resolve_one(req: &AssetRequest, input: &ResolveInput<'_>) -> Resolution {
             chosen: None,
             compat: CompatResult::UnsupportedSchema,
             identity: None,
+            field_verdict: field_rejected,
         },
     }
 }
@@ -287,6 +320,8 @@ pub fn gate_download(
         channel: catalog.source_channel.as_deref(),
         client: &client,
         requests: &requests,
+
+        field_manifest: None,
     });
     let res = out.pop().ok_or(GateError::IndexNotReady)?;
     match res.chosen {
@@ -420,6 +455,7 @@ mod tests {
                     asset_key: "core".to_owned(),
                 },
             ],
+            field_manifest: None,
         });
         let singles: Vec<_> = bundle
             .iter()
@@ -433,6 +469,8 @@ mod tests {
                         asset_kind: b.asset_kind,
                         asset_key: b.asset_key.clone(),
                     }],
+
+                    field_manifest: None,
                 })
                 .remove(0)
             })
@@ -571,6 +609,7 @@ mod tests {
             channel: Some("official"),
             client: &client,
             requests: &requests,
+            field_manifest: None,
         });
         assert_eq!(out[0].chosen.as_ref().unwrap().version, "0.19.1.8");
         assert_eq!(out[1].chosen.as_ref().unwrap().version, "3");
@@ -605,6 +644,7 @@ mod tests {
             channel: Some("official"),
             client: &client,
             requests: &requests,
+            field_manifest: None,
         });
         assert_eq!(out[0].chosen.as_ref().unwrap().version, "0.21.1.0");
         assert_eq!(out[1].chosen.as_ref().unwrap().version, "3");
@@ -633,6 +673,7 @@ mod tests {
             channel: Some("official"),
             client: &client,
             requests: &requests,
+            field_manifest: None,
         });
         assert!(out[0].chosen.is_none());
     }
@@ -657,6 +698,7 @@ mod tests {
             channel: Some("official"),
             client: &client,
             requests: &requests,
+            field_manifest: None,
         });
         assert_eq!(out[0].chosen.as_ref().unwrap().version, "0.19.1.8");
     }
@@ -671,8 +713,10 @@ mod tests {
             signature: "2242174c52e8a9b6".to_owned(),
             schema_version: 2,
             required_capabilities: vec![],
+            baseline_fields: Vec::new(),
             min_client: "0.0.19".to_owned(),
             max_client_exclusive: Some("0.0.21".to_owned()),
+            client_fields: Vec::new(),
             note: String::new(),
         }];
         let requests = [AssetRequest {
@@ -691,6 +735,7 @@ mod tests {
                 channel: None,
                 client: &client,
                 requests: &requests,
+                field_manifest: None,
             })
             .pop()
             .unwrap()
@@ -699,5 +744,120 @@ mod tests {
         let outside = run("0.0.21");
         assert!(outside.chosen.is_none());
         assert!(!outside.compat.allows_use(), "超界客户端不能解析和下载");
+    }
+
+    #[test]
+    fn field_verdict_distinguishes_capability_and_incompatibility() {
+        use super::*;
+        use crate::runtime::structure::{ClientFieldProfile, FieldManifest, FieldMeta};
+
+        let release = mkp("0.20.1.0", 2);
+        let requests = vec![AssetRequest {
+            asset_kind: AssetKind::Mkp,
+            asset_key: "A1_MINI-fast".into(),
+        }];
+        let client20 = ClientCapabilities {
+            supported_schema_versions: vec![1, 2, 3],
+            capabilities: vec![],
+            client_version: Some("0.0.20".to_owned()),
+        };
+        let profile20 = ClientFieldProfile {
+            version: "0.0.20".to_owned(),
+            known_fields: vec!["files".to_owned()],
+            capability_fields: Vec::new(),
+            projected_fields: Vec::new(),
+            strict_unknown_fields: false,
+        };
+
+        /* 新增非严格字段：能力差异，仍可选中，只提示升级 */
+        let limited_rules = vec![CompatibilityRule {
+            signature: "2242174c52e8a9b6".to_owned(),
+            schema_version: 2,
+            required_capabilities: vec![],
+            baseline_fields: vec!["files".to_owned()],
+            min_client: "0.0.6".to_owned(),
+            max_client_exclusive: None,
+            client_fields: vec![profile20.clone()],
+            note: String::new(),
+        }];
+        let limited_manifest = FieldManifest {
+            signature: "2242174c52e8a9b6".to_owned(),
+            fields: vec![
+                FieldMeta {
+                    path: "files".to_owned(),
+                    shape: "array".to_owned(),
+                    required: true,
+                },
+                FieldMeta {
+                    path: "registry.params[*].future".to_owned(),
+                    shape: "string".to_owned(),
+                    required: false,
+                },
+            ],
+        };
+        let limited = resolve_assets(&ResolveInput {
+            releases: std::slice::from_ref(&release),
+            rules: &limited_rules,
+            channel: None,
+            client: &client20,
+            requests: &requests,
+            field_manifest: Some(&limited_manifest),
+        });
+        assert_eq!(limited[0].compat, CompatResult::CompatibleWithMigration);
+        assert_eq!(
+            limited[0].field_verdict.as_ref().unwrap().verdict,
+            "CapabilityLimited"
+        );
+        assert!(limited[0].chosen.is_some(), "新增字段不阻断旧端下载");
+
+        /* 基线旧字段被删：真不兼容 */
+        let broken_manifest = FieldManifest {
+            signature: limited_manifest.signature.clone(),
+            fields: vec![FieldMeta {
+                path: "newOnly".to_owned(),
+                shape: "string".to_owned(),
+                required: true,
+            }],
+        };
+        let broken = resolve_assets(&ResolveInput {
+            releases: std::slice::from_ref(&release),
+            rules: &limited_rules,
+            channel: None,
+            client: &client20,
+            requests: &requests,
+            field_manifest: Some(&broken_manifest),
+        });
+        assert_eq!(broken[0].compat, CompatResult::UnsupportedSchema);
+        assert_eq!(
+            broken[0].field_verdict.as_ref().unwrap().verdict,
+            "Incompatible"
+        );
+        assert!(broken[0].chosen.is_none());
+
+        /* 未登记版本：Unknown，不阻断 */
+        let unknown_rules = vec![CompatibilityRule {
+            client_fields: vec![ClientFieldProfile {
+                version: "0.0.21".to_owned(),
+                ..profile20
+            }],
+            ..limited_rules[0].clone()
+        }];
+        let client_unknown = ClientCapabilities {
+            client_version: Some("0.0.22".to_owned()),
+            ..client20
+        };
+        let unknown = resolve_assets(&ResolveInput {
+            releases: std::slice::from_ref(&release),
+            rules: &unknown_rules,
+            channel: None,
+            client: &client_unknown,
+            requests: &requests,
+            field_manifest: Some(&limited_manifest),
+        });
+        assert_eq!(
+            unknown[0].field_verdict.as_ref().unwrap().verdict,
+            "Unknown"
+        );
+        assert!(unknown[0].chosen.is_some(), "未知字段能力不误伤老数据");
     }
 }

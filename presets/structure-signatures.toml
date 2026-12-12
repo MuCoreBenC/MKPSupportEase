@@ -43,6 +43,8 @@ minClient = '0.0.6'
 maxClientExclusive = '0.0.21'
 schemaVersion = 2
 requiredCapabilities = []
+# 基线旧字段：这些字段被删掉 / 改形态才算真不兼容；新增字段不进这里。
+baselineFields = ['bedSize', 'bodyPath', 'brand', 'calibration', 'catalogSchema', 'configKey', 'd', 'defaultValue', 'desc', 'display', 'edgeZone', 'fileName', 'files', 'flags', 'frame', 'glueArea', 'id', 'jsonKey', 'key', 'kind', 'label', 'layout', 'machineId', 'movementRange', 'name', 'order', 'path', 'points', 'revision', 'scope', 'section', 'tomlComment', 'tomlKey', 'type', 'uiComponent', 'valueType', 'versionId', 'versions', 'w']
 note = '''
 第二代结构（2026-10-05，资源寻址改造，`docs/RESOURCE-ADDRESSING-ROADMAP.md`）。
 
@@ -55,3 +57,20 @@ note = '''
 的内置 bootstrap 地址指向旧 `presets/dist/source.json`，合并后 404 —— 按 §1③ 决策
 **有意搁浅**（作者机手动更新）。
 '''
+
+# 版本字段能力：knownFields = 这个版本认识的全部字段；capabilityFields =
+# 相对基线新增、需要更新客户端才能查看/编辑的字段；projectedFields = 已投影给旧端的新字段。
+# 新增字段时给新版本补一条 clientFields，不要改上面 baselineFields。
+[[signature.clientFields]]
+version = '0.0.20-preview.2'
+knownFields = ['assetLqip', 'assetRefs', 'assetReleases', 'assets', 'bedSize', 'bodyPath', 'brand', 'brands', 'bundles', 'calibration', 'catalogSchema', 'choices', 'compatibilityRules', 'configKey', 'd', 'defaultBundle', 'defaultPlateId', 'defaultValue', 'delivery', 'deprecated', 'desc', 'descEn', 'descJa', 'descTw', 'description', 'descriptionEn', 'descriptionJa', 'descriptionTw', 'dimensions', 'display', 'edgeZone', 'externalAliases', 'fileName', 'files', 'flags', 'frame', 'generatedAtByFile', 'glueArea', 'groups', 'icon', 'id', 'image', 'imageVariant', 'jsonKey', 'key', 'kind', 'label', 'labelEn', 'labelJa', 'labelTw', 'layout', 'logo', 'machineFilter', 'machineId', 'machineMaxVariants', 'machineMinVariants', 'machineVariants', 'machines', 'max', 'mergeGroup', 'min', 'movementRange', 'name', 'nameEn', 'nameJa', 'nameTw', 'omitWhenUnset', 'order', 'params', 'parentKey', 'path', 'pinned', 'plateIds', 'plates', 'points', 'recommendedBundle', 'registry', 'revision', 'scope', 'section', 'sections', 'serialization', 'showWhen', 'step', 'structureSignature', 'tabs', 'tag', 'tagEn', 'tagJa', 'tagTw', 'tomlComment', 'tomlKey', 'type', 'uiComponent', 'unit', 'updatedAt', 'valueType', 'variantMode', 'versionId', 'versions', 'w', 'zones']
+capabilityFields = []
+projectedFields = []
+strictUnknownFields = true
+
+[[signature.clientFields]]
+version = '0.0.20-preview.3'
+knownFields = ['assetLqip', 'assetRefs', 'assetReleases', 'assets', 'bedSize', 'bodyPath', 'brand', 'brands', 'bundles', 'calibration', 'catalogSchema', 'choices', 'compatibilityRules', 'configKey', 'd', 'defaultBundle', 'defaultPlateId', 'defaultValue', 'delivery', 'deprecated', 'desc', 'descEn', 'descJa', 'descTw', 'description', 'descriptionEn', 'descriptionJa', 'descriptionTw', 'dimensions', 'display', 'edgeZone', 'externalAliases', 'fileName', 'files', 'flags', 'frame', 'generatedAtByFile', 'glueArea', 'groups', 'icon', 'id', 'image', 'imageVariant', 'jsonKey', 'key', 'kind', 'label', 'labelEn', 'labelJa', 'labelTw', 'layout', 'logo', 'machineFilter', 'machineId', 'machineMaxVariants', 'machineMinVariants', 'machineVariants', 'machines', 'max', 'mergeGroup', 'min', 'movementRange', 'name', 'nameEn', 'nameJa', 'nameTw', 'omitWhenUnset', 'order', 'params', 'parentKey', 'path', 'pinned', 'plateIds', 'plates', 'points', 'recommendedBundle', 'registry', 'revision', 'scope', 'section', 'sections', 'serialization', 'showWhen', 'step', 'structureSignature', 'tabs', 'tag', 'tagEn', 'tagJa', 'tagTw', 'tomlComment', 'tomlKey', 'type', 'uiComponent', 'unit', 'updatedAt', 'valueType', 'variantMode', 'versionId', 'versions', 'w', 'zones']
+capabilityFields = []
+projectedFields = []
+strictUnknownFields = true

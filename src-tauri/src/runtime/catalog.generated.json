@@ -8364,6 +8364,696 @@
     "X1C-lite.toml": "2026-12-10T20:15:34+08:00"
   },
   "structureSignature": "2242174c52e8a9b6",
+  "fieldManifest": {
+    "signature": "2242174c52e8a9b6",
+    "fields": [
+      {
+        "path": "assetLqip",
+        "shape": "object",
+        "required": false
+      },
+      {
+        "path": "assetReleases",
+        "shape": "array",
+        "required": false
+      },
+      {
+        "path": "assets",
+        "shape": "array",
+        "required": false
+      },
+      {
+        "path": "assets[*].delivery",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "assets[*].id",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "assets[*].machineId",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "assets[*].name",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "assets[*].path",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "assets[*].type",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "brands",
+        "shape": "array",
+        "required": false
+      },
+      {
+        "path": "brands[*].id",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "brands[*].logo",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "brands[*].name",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "brands[*].nameEn",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "bundles",
+        "shape": "array",
+        "required": false
+      },
+      {
+        "path": "bundles[*].assetRefs",
+        "shape": "array",
+        "required": false
+      },
+      {
+        "path": "bundles[*].display",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "bundles[*].id",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "bundles[*].machineId",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "bundles[*].updatedAt",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "catalogSchema",
+        "shape": "number",
+        "required": true
+      },
+      {
+        "path": "compatibilityRules",
+        "shape": "array",
+        "required": false
+      },
+      {
+        "path": "files",
+        "shape": "array",
+        "required": true
+      },
+      {
+        "path": "files[*].fileName",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "files[*].kind",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "files[*].machineId",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "files[*].path",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "files[*].versionId",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "generatedAtByFile",
+        "shape": "object",
+        "required": false
+      },
+      {
+        "path": "groups",
+        "shape": "array",
+        "required": false
+      },
+      {
+        "path": "machines",
+        "shape": "array",
+        "required": false
+      },
+      {
+        "path": "machines[*].brand",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "machines[*].defaultBundle",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "machines[*].defaultPlateId",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "machines[*].dimensions",
+        "shape": "object",
+        "required": false
+      },
+      {
+        "path": "machines[*].dimensions.bedSize",
+        "shape": "object",
+        "required": true
+      },
+      {
+        "path": "machines[*].dimensions.calibration",
+        "shape": "object",
+        "required": true
+      },
+      {
+        "path": "machines[*].dimensions.edgeZone",
+        "shape": "number",
+        "required": true
+      },
+      {
+        "path": "machines[*].dimensions.flags",
+        "shape": "object",
+        "required": true
+      },
+      {
+        "path": "machines[*].dimensions.glueArea",
+        "shape": "object",
+        "required": true
+      },
+      {
+        "path": "machines[*].dimensions.movementRange",
+        "shape": "object",
+        "required": true
+      },
+      {
+        "path": "machines[*].display",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "machines[*].externalAliases",
+        "shape": "array",
+        "required": false
+      },
+      {
+        "path": "machines[*].icon",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "machines[*].id",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "machines[*].image",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "machines[*].imageVariant",
+        "shape": "none",
+        "required": false
+      },
+      {
+        "path": "machines[*].name",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "machines[*].plateIds",
+        "shape": "array",
+        "required": false
+      },
+      {
+        "path": "machines[*].versions",
+        "shape": "array",
+        "required": true
+      },
+      {
+        "path": "machines[*].versions[*].description",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "machines[*].versions[*].descriptionEn",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "machines[*].versions[*].descriptionJa",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "machines[*].versions[*].descriptionTw",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "machines[*].versions[*].id",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "machines[*].versions[*].image",
+        "shape": "none",
+        "required": false
+      },
+      {
+        "path": "machines[*].versions[*].name",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "machines[*].versions[*].nameEn",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "machines[*].versions[*].nameJa",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "machines[*].versions[*].nameTw",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "machines[*].versions[*].recommendedBundle",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "machines[*].versions[*].tag",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "machines[*].versions[*].tagEn",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "machines[*].versions[*].tagJa",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "machines[*].versions[*].tagTw",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "machines[*].zones",
+        "shape": "array",
+        "required": false
+      },
+      {
+        "path": "machines[*].zones[*].points",
+        "shape": "array",
+        "required": true
+      },
+      {
+        "path": "plates",
+        "shape": "array",
+        "required": false
+      },
+      {
+        "path": "plates[*].bodyPath",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "plates[*].d",
+        "shape": "number",
+        "required": true
+      },
+      {
+        "path": "plates[*].frame",
+        "shape": "object",
+        "required": true
+      },
+      {
+        "path": "plates[*].id",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "plates[*].name",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "plates[*].path",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "plates[*].w",
+        "shape": "number",
+        "required": true
+      },
+      {
+        "path": "registry",
+        "shape": "object",
+        "required": false
+      },
+      {
+        "path": "registry.layout",
+        "shape": "array",
+        "required": false
+      },
+      {
+        "path": "registry.layout[*].id",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "registry.layout[*].sections",
+        "shape": "array",
+        "required": false
+      },
+      {
+        "path": "registry.params",
+        "shape": "array",
+        "required": false
+      },
+      {
+        "path": "registry.params[*].choices",
+        "shape": "array",
+        "required": false
+      },
+      {
+        "path": "registry.params[*].configKey",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "registry.params[*].defaultValue",
+        "shape": "number",
+        "required": true
+      },
+      {
+        "path": "registry.params[*].deprecated",
+        "shape": "bool",
+        "required": false
+      },
+      {
+        "path": "registry.params[*].desc",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "registry.params[*].descEn",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "registry.params[*].descJa",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "registry.params[*].descTw",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "registry.params[*].jsonKey",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "registry.params[*].key",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "registry.params[*].label",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "registry.params[*].labelEn",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "registry.params[*].labelJa",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "registry.params[*].labelTw",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "registry.params[*].layout",
+        "shape": "object",
+        "required": true
+      },
+      {
+        "path": "registry.params[*].machineFilter",
+        "shape": "array",
+        "required": false
+      },
+      {
+        "path": "registry.params[*].machineMaxVariants",
+        "shape": "object",
+        "required": false
+      },
+      {
+        "path": "registry.params[*].machineMinVariants",
+        "shape": "object",
+        "required": false
+      },
+      {
+        "path": "registry.params[*].machineVariants",
+        "shape": "object",
+        "required": false
+      },
+      {
+        "path": "registry.params[*].max",
+        "shape": "number",
+        "required": false
+      },
+      {
+        "path": "registry.params[*].mergeGroup",
+        "shape": "none",
+        "required": false
+      },
+      {
+        "path": "registry.params[*].min",
+        "shape": "number",
+        "required": false
+      },
+      {
+        "path": "registry.params[*].omitWhenUnset",
+        "shape": "bool",
+        "required": false
+      },
+      {
+        "path": "registry.params[*].parentKey",
+        "shape": "none",
+        "required": false
+      },
+      {
+        "path": "registry.params[*].pinned",
+        "shape": "bool",
+        "required": false
+      },
+      {
+        "path": "registry.params[*].scope",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "registry.params[*].section",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "registry.params[*].serialization",
+        "shape": "none",
+        "required": false
+      },
+      {
+        "path": "registry.params[*].showWhen",
+        "shape": "none",
+        "required": false
+      },
+      {
+        "path": "registry.params[*].step",
+        "shape": "number",
+        "required": false
+      },
+      {
+        "path": "registry.params[*].tomlComment",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "registry.params[*].tomlKey",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "registry.params[*].uiComponent",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "registry.params[*].unit",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "registry.params[*].valueType",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "registry.params[*].variantMode",
+        "shape": "none",
+        "required": false
+      },
+      {
+        "path": "registry.tabs",
+        "shape": "array",
+        "required": false
+      },
+      {
+        "path": "registry.tabs[*].icon",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "registry.tabs[*].id",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "registry.tabs[*].label",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "registry.tabs[*].labelEn",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "registry.tabs[*].labelJa",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "registry.tabs[*].labelTw",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "registry.tabs[*].order",
+        "shape": "number",
+        "required": true
+      },
+      {
+        "path": "registry.tabs[*].sections",
+        "shape": "array",
+        "required": false
+      },
+      {
+        "path": "registry.tabs[*].sections[*].description",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "registry.tabs[*].sections[*].descriptionEn",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "registry.tabs[*].sections[*].descriptionJa",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "registry.tabs[*].sections[*].descriptionTw",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "registry.tabs[*].sections[*].id",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "registry.tabs[*].sections[*].label",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "registry.tabs[*].sections[*].labelEn",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "registry.tabs[*].sections[*].labelJa",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "registry.tabs[*].sections[*].labelTw",
+        "shape": "string",
+        "required": false
+      },
+      {
+        "path": "registry.tabs[*].sections[*].order",
+        "shape": "number",
+        "required": true
+      },
+      {
+        "path": "revision",
+        "shape": "string",
+        "required": true
+      },
+      {
+        "path": "structureSignature",
+        "shape": "string",
+        "required": false
+      }
+    ]
+  },
   "minClientVersion": "0.0.6",
   "assetReleases": [],
   "compatibilityRules": [
@@ -8378,8 +9068,267 @@
       "signature": "2242174c52e8a9b6",
       "schemaVersion": 2,
       "requiredCapabilities": [],
+      "baselineFields": [
+        "bedSize",
+        "bodyPath",
+        "brand",
+        "calibration",
+        "catalogSchema",
+        "configKey",
+        "d",
+        "defaultValue",
+        "desc",
+        "display",
+        "edgeZone",
+        "fileName",
+        "files",
+        "flags",
+        "frame",
+        "glueArea",
+        "id",
+        "jsonKey",
+        "key",
+        "kind",
+        "label",
+        "layout",
+        "machineId",
+        "movementRange",
+        "name",
+        "order",
+        "path",
+        "points",
+        "revision",
+        "scope",
+        "section",
+        "tomlComment",
+        "tomlKey",
+        "type",
+        "uiComponent",
+        "valueType",
+        "versionId",
+        "versions",
+        "w"
+      ],
       "minClient": "0.0.6",
       "maxClientExclusive": "0.0.21",
+      "clientFields": [
+        {
+          "version": "0.0.20-preview.2",
+          "knownFields": [
+            "assetLqip",
+            "assetRefs",
+            "assetReleases",
+            "assets",
+            "bedSize",
+            "bodyPath",
+            "brand",
+            "brands",
+            "bundles",
+            "calibration",
+            "catalogSchema",
+            "choices",
+            "compatibilityRules",
+            "configKey",
+            "d",
+            "defaultBundle",
+            "defaultPlateId",
+            "defaultValue",
+            "delivery",
+            "deprecated",
+            "desc",
+            "descEn",
+            "descJa",
+            "descTw",
+            "description",
+            "descriptionEn",
+            "descriptionJa",
+            "descriptionTw",
+            "dimensions",
+            "display",
+            "edgeZone",
+            "externalAliases",
+            "fileName",
+            "files",
+            "flags",
+            "frame",
+            "generatedAtByFile",
+            "glueArea",
+            "groups",
+            "icon",
+            "id",
+            "image",
+            "imageVariant",
+            "jsonKey",
+            "key",
+            "kind",
+            "label",
+            "labelEn",
+            "labelJa",
+            "labelTw",
+            "layout",
+            "logo",
+            "machineFilter",
+            "machineId",
+            "machineMaxVariants",
+            "machineMinVariants",
+            "machineVariants",
+            "machines",
+            "max",
+            "mergeGroup",
+            "min",
+            "movementRange",
+            "name",
+            "nameEn",
+            "nameJa",
+            "nameTw",
+            "omitWhenUnset",
+            "order",
+            "params",
+            "parentKey",
+            "path",
+            "pinned",
+            "plateIds",
+            "plates",
+            "points",
+            "recommendedBundle",
+            "registry",
+            "revision",
+            "scope",
+            "section",
+            "sections",
+            "serialization",
+            "showWhen",
+            "step",
+            "structureSignature",
+            "tabs",
+            "tag",
+            "tagEn",
+            "tagJa",
+            "tagTw",
+            "tomlComment",
+            "tomlKey",
+            "type",
+            "uiComponent",
+            "unit",
+            "updatedAt",
+            "valueType",
+            "variantMode",
+            "versionId",
+            "versions",
+            "w",
+            "zones"
+          ],
+          "strictUnknownFields": true
+        },
+        {
+          "version": "0.0.20-preview.3",
+          "knownFields": [
+            "assetLqip",
+            "assetRefs",
+            "assetReleases",
+            "assets",
+            "bedSize",
+            "bodyPath",
+            "brand",
+            "brands",
+            "bundles",
+            "calibration",
+            "catalogSchema",
+            "choices",
+            "compatibilityRules",
+            "configKey",
+            "d",
+            "defaultBundle",
+            "defaultPlateId",
+            "defaultValue",
+            "delivery",
+            "deprecated",
+            "desc",
+            "descEn",
+            "descJa",
+            "descTw",
+            "description",
+            "descriptionEn",
+            "descriptionJa",
+            "descriptionTw",
+            "dimensions",
+            "display",
+            "edgeZone",
+            "externalAliases",
+            "fileName",
+            "files",
+            "flags",
+            "frame",
+            "generatedAtByFile",
+            "glueArea",
+            "groups",
+            "icon",
+            "id",
+            "image",
+            "imageVariant",
+            "jsonKey",
+            "key",
+            "kind",
+            "label",
+            "labelEn",
+            "labelJa",
+            "labelTw",
+            "layout",
+            "logo",
+            "machineFilter",
+            "machineId",
+            "machineMaxVariants",
+            "machineMinVariants",
+            "machineVariants",
+            "machines",
+            "max",
+            "mergeGroup",
+            "min",
+            "movementRange",
+            "name",
+            "nameEn",
+            "nameJa",
+            "nameTw",
+            "omitWhenUnset",
+            "order",
+            "params",
+            "parentKey",
+            "path",
+            "pinned",
+            "plateIds",
+            "plates",
+            "points",
+            "recommendedBundle",
+            "registry",
+            "revision",
+            "scope",
+            "section",
+            "sections",
+            "serialization",
+            "showWhen",
+            "step",
+            "structureSignature",
+            "tabs",
+            "tag",
+            "tagEn",
+            "tagJa",
+            "tagTw",
+            "tomlComment",
+            "tomlKey",
+            "type",
+            "uiComponent",
+            "unit",
+            "updatedAt",
+            "valueType",
+            "variantMode",
+            "versionId",
+            "versions",
+            "w",
+            "zones"
+          ],
+          "strictUnknownFields": true
+        }
+      ],
       "note": "第二代结构（2026-10-05，资源寻址改造，`docs/RESOURCE-ADDRESSING-ROADMAP.md`）。\n\n字段名与类型一个没动 —— 机器签名看不出这次变化，是 `STRUCTURE_EPOCH = 2` 记下的：\n交付目录 `presets/dist/` 改名 **`presets/delivery/`**（B 类 `catalog.path` 前缀随之从\n`dist/…` 变 `delivery/…`）；`release.json` 入住交付根；`source.json` 升级为\n**Source Manifest v2**（寻址规则声明，全相对引用 + `filesRoot`）。\n\n`minClient` 写 0.0.6 = 装有这代寻址的下一个正式客户端。老客户端（v0.0.4 / v0.0.5）\n的内置 bootstrap 地址指向旧 `presets/dist/source.json`，合并后 404 —— 按 §1③ 决策\n**有意搁浅**（作者机手动更新）。\n"
     }
   ]

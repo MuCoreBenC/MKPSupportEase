@@ -81,6 +81,9 @@ pub struct AuditItem {
     pub affected_files: Vec<String>,
     /// 界面上那颗「去修」的入口
     pub fix_hint: String,
+    /// 兼容详情（结构签名、范围、字段级判定理由），逐条展开在工作台
+    #[serde(default)]
+    pub compat_detail: Vec<String>,
 }
 
 impl AuditItem {
@@ -93,6 +96,7 @@ impl AuditItem {
             details: String::new(),
             affected_files: Vec::new(),
             fix_hint: fix_hint.to_owned(),
+            compat_detail: Vec::new(),
         }
     }
 
@@ -1137,13 +1141,57 @@ fn structure_gate(delivery_root: &std::path::Path) -> (AuditItem, Option<String>
         );
     }
 
-    (
+    let manifest =
+        serde_json::from_slice::<crate::runtime::Catalog>(crate::runtime::EMBEDDED_CATALOG)
+            .ok()
+            .and_then(|c| c.field_manifest);
+    let verdict = structure::judge_fields(
+        manifest.as_ref(),
+        &rule.baseline_fields,
+        &rule.client_fields,
+        Some(crate::runtime::structure::APP_VERSION),
+    );
+    let mut item = if verdict.verdict == "Incompatible" {
+        item.fail(
+            format!(
+                "结构代次 {epoch} · 签名 {signature} · 字段不兼容：{}",
+                verdict.reason
+            ),
+            vec![rel.clone()],
+        )
+    } else {
         item.pass(format!(
             "结构代次 {epoch} · 签名 {signature} · 最低正式客户端版本 {}（{}）",
             rule.min_client, rule.note
-        )),
-        Some(rule.min_client.clone()),
-    )
+        ))
+    };
+    item.compat_detail = vec![
+        format!("结构签名：{signature}"),
+        format!(
+            "客户端适用范围：{} ～ {}",
+            rule.min_client,
+            rule.max_client_exclusive.as_deref().unwrap_or("无上限")
+        ),
+        format!("结构版本：{}", rule.schema_version),
+        format!(
+            "必需能力：{}",
+            if rule.required_capabilities.is_empty() {
+                "无".to_owned()
+            } else {
+                rule.required_capabilities.join("、")
+            }
+        ),
+        match verdict.verdict {
+            "CapabilityLimited" => format!(
+                "能力差异：新增字段 {} 需更新客户端才能查看/编辑；旧字段未删，不阻断发布（{}）",
+                verdict.capability_fields.join("、"),
+                verdict.reason
+            ),
+            "Incompatible" => format!("字段不兼容（拦截发布）：{}", verdict.reason),
+            _ => format!("字段级判定：{} —— {}", verdict.verdict, verdict.reason),
+        },
+    ];
+    (item, Some(rule.min_client.clone()))
 }
 
 /// ⑬ Bootstrap（source.json）：认得出来 + 它指的那个 catalog 真在交付根里

@@ -142,6 +142,8 @@ export interface ParamDef {
    * 配方通道不下发弃用字段，所以它的 `RecipeParam.deprecated` 正常恒为假。
    */
   deprecated: boolean
+  /** 客户端从哪个版本起能查看/编辑这一项；空 = 所有版本 */
+  requiresClientVersion?: string
 }
 
 /** 一个字段在分类 / 分组结构里的位置。搜索结果要写清命中项属于哪一组 */
@@ -1381,6 +1383,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
             unit: unitOf(p?.unit ?? rd.unit),
             meta,
             deprecated: isDeprecated,
+            requiresClientVersion: rd.requiresClientVersion,
             field: {
               key,
               label,

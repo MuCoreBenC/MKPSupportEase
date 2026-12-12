@@ -914,6 +914,15 @@ export default function PublishGateModal({
                     <span className={`${c.mono} ${s.id}`}>{i.id}</span>
                   </span>
                   <span className={s.details}>{i.details}</span>
+                  {i.compatDetail && i.compatDetail.length > 0 && (
+                    <span className={s.files}>
+                      {i.compatDetail.map((line) => (
+                        <code key={line} className={c.mono}>
+                          {line}
+                        </code>
+                      ))}
+                    </span>
+                  )}
                   {i.affectedFiles.length > 0 && (
                     <span className={s.files}>
                       {i.affectedFiles.slice(0, FILE_CAP).map((f) => (

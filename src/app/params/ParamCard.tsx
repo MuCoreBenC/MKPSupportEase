@@ -77,6 +77,8 @@ interface Props {
    * 见 `ParamRow` 的 `modeLocked`。
    */
   modeLockedOf?: (key: string) => { hint: string; onUnlock: () => void } | undefined
+  /** 某项需要更新客户端才能查看/编辑时，返回要求的版本号 */
+  clientLockedOf?: (key: string) => string | undefined
   expandedKey?: string | null
   onToggleExpand?: (key: string) => void
   onEdit: (key: string, next: string) => void
@@ -230,6 +232,7 @@ export default function ParamCard({
   condOn,
   alwaysOpenCondKeys,
   modeLockedOf,
+  clientLockedOf,
   expandedKey = null,
   onToggleExpand,
   onEdit,
@@ -329,6 +332,7 @@ export default function ParamCard({
             syncBusy={syncBusy}
             blockedBy={blockedByOf(node.def.key)}
             modeLocked={modeLockedOf?.(node.def.key)}
+            clientLocked={clientLockedOf?.(node.def.key)}
             suppressNote={suppressNote}
             sep={i > 0}
             expanded={expandedKey === node.def.key}

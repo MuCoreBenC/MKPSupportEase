@@ -100,6 +100,11 @@ interface Props {
    */
   modeLocked?: { hint: string; onUnlock: () => void }
   /**
+   * 字段是新版才有：当前客户端看不到 / 改不动，灰显但可展开说明，需要更新客户端。
+   * 与 `modeLocked` 不同，它**没有"点一下切换"的解锁路径**。
+   */
+  clientLocked?: string
+  /**
    * 收拢支里的行**不画**「需先让…」副标题（2026-10-21）：收拢的支本来就收进 0fr，
    * 但收起动画那 240ms 里行还看得见 —— 那一刻副标题会瞬间多一行闪出来（作者截图）。
    * 收拢的支里行本来不可见，这一格藏掉没有别的代价。
@@ -184,6 +189,7 @@ export default function ParamRow({
   syncBusy = false,
   blockedBy = null,
   modeLocked,
+  clientLocked,
   suppressNote = false,
   sep = false,
   expanded = false,
@@ -215,8 +221,10 @@ export default function ParamRow({
     : {}
   /* 已弃用：第三档，不并进 blocked —— 见文件头。判据只有这一处（定义通道带的原词） */
   const dep = def.deprecated
-  /* 改不动：条件关着，或已弃用 —— 两者控件都是 disabled，但文案与长相分开 */
-  const locked = blocked || dep
+  /* 能力锁：新版字段照常显示，但当前客户端读不懂，灰显不可编辑（不是弃用） */
+  const upgradeLocked = clientLocked !== undefined
+  /* 改不动：条件关着、已弃用、或当前客户端版本不够 —— 文案与长相分开 */
+  const locked = blocked || dep || upgradeLocked
   const savedText = valueText(def, savedValue, tr)
 
   /*
@@ -487,6 +495,14 @@ export default function ParamRow({
               {tr('params.row.deprecatedBadge')}
             </span>
           )}
+          {upgradeLocked && (
+            <span
+              className={s.depBadge}
+              data-tip={tr('params.row.clientLockedBadgeTitle', { version: clientLocked })}
+            >
+              {tr('params.row.clientLockedBadge')}
+            </span>
+          )}
           {readonly ? (
             /* 只读态：纯文本值（编辑模式之外的那一态，见 Props.readonly） */
             <span className={s.roVal}>{valueText(def, value, tr, valueOf)}</span>
@@ -549,6 +565,14 @@ export default function ParamRow({
               <dt className={s.dt}>{tr('params.row.dt.status')}</dt>
               <dd className={s.ddDep}>
                 {tr('params.row.deprecatedNote')}
+              </dd>
+            </>
+          )}
+          {upgradeLocked && (
+            <>
+              <dt className={s.dt}>{tr('params.row.dt.status')}</dt>
+              <dd className={s.ddDep}>
+                {tr('params.row.clientLockedNote', { version: clientLocked })}
               </dd>
             </>
           )}

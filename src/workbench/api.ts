@@ -1339,6 +1339,8 @@ export interface AuditItem {
   affectedFiles: string[]
   /** 界面上那颗「去修」的入口 */
   fixHint: string
+  /** 兼容详情（结构签名、范围、字段级判定理由） */
+  compatDetail?: string[]
 }
 
 /**

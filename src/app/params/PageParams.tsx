@@ -24,6 +24,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { api } from '../../api'
 import type { BaselineSnapshot } from '../../api'
 import { STORAGE } from '../../api/storageKeys'
 import { msg, useT, useText, type Text } from '../../i18n'
@@ -53,6 +54,7 @@ import { useLocalPickerRows } from '../presets/localPickerRows'
 import SearchField from './SearchField'
 import { DUAL_MIN_WIDTH, splitDualColumns, useWidth } from './cardLayout'
 import { ancestorsOf, descendantsOf } from './paramTreeSearch'
+import { clientLockFor } from './paramCapability'
 import Icon from '../shell/icons'
 import TowerMap from './TowerMap'
 import type { TowerCoreProps } from './TowerCoreSvg'
@@ -292,6 +294,20 @@ export default function PageParams({
    * 是白拦一道（那屏里的采用 / 保持本来就是写操作）。
    */
   const [editMode, setEditMode] = useState(gateEdit !== true || openSyncOnStart)
+  /* 当前客户端版本：新版字段按它决定灰显锁定；读不到就不锁，不误伤老数据 */
+  const [clientVersion, setClientVersion] = useState('')
+  useEffect(() => {
+    let alive = true
+    api
+      .getAppVersion()
+      .then((v) => {
+        if (alive) setClientVersion(v)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [])
   /*
    * **带着没保存的草稿重开 → 直接进编辑模式**（2026-10-19）。
    *
@@ -956,6 +972,11 @@ export default function PageParams({
       ? undefined
       : { ...towerModeImplicitTexts, ...towerDragTexts }
 
+  const clientLockedOf = useCallback(
+    (key: string) => clientLockFor(u.defOf(key)?.requiresClientVersion, clientVersion),
+    [u, clientVersion],
+  )
+
   const renderCards = (cards: ShownCard[]) => {
     const list = cards.map(({ id, title, subtitle, fields }) => (
       <ParamCard
@@ -980,6 +1001,7 @@ export default function PageParams({
         /* 快速档：那四行常开（条件不成立也摊开），压暗只读，点一下转自定义 */
         alwaysOpenCondKeys={towerModeOpenKeys}
         modeLockedOf={towerModeLockedOf}
+        clientLockedOf={clientLockedOf}
         expandedKey={expandedDetailKey}
         onToggleExpand={(key) => setExpandedDetailKey((prev) => (prev === key ? null : key))}
         onEdit={u.edit}

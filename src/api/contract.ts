@@ -2130,6 +2130,8 @@ export interface CatalogParamDef {
   deprecated?: boolean
   /** 只在这些机型上弃用（与 `deprecated` 叠加） */
   deprecatedMachines?: string[]
+  /** 客户端从哪个版本起能查看/编辑这一项；空 = 所有版本 */
+  requiresClientVersion?: string
   /** 只对这些机型生效；空数组 = 不限机型 */
   machineFilter?: string[]
   showWhen?: { key: string; op: 'eq' | 'neq' | 'gt'; value: string }
@@ -2285,6 +2287,14 @@ export interface AssetResolution {
   publishedAt: string | null
   sha256: string | null
   compat: string
+  /** 字段级兼容：Compatible / CapabilityLimited / Incompatible / Unknown */
+  fieldCompat?: string | null
+  /** 字段级判定理由 */
+  fieldReason?: string | null
+  /** 需要更新客户端才能查看/编辑的能力字段 */
+  fieldCapability?: string[]
+  /** 能看到这些能力字段的建议客户端版本 */
+  fieldSuggestedClient?: string | null
 }
 
 export interface RuntimeCatalog {

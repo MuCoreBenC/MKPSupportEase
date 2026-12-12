@@ -209,6 +209,72 @@ pub fn required_shape(sample: &Value) -> Vec<(String, String)> {
         .collect()
 }
 
+/// 字段清单里的一格：路径 + JSON 形态 + 必填性。
+///
+/// 与签名同源（都走 [`probes`]），但签名只用必填子集，字段清单保留可选项 —— 老端
+/// 忽略可选新字段是"可读"，严格类型遇到未知字段才是"不可读"，判据需要这两格都在。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FieldMeta {
+    pub path: String,
+    pub shape: String,
+    pub required: bool,
+}
+
+/// 当前交付快照的字段清单，随 catalog 下发，供工作台解释兼容判定。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FieldManifest {
+    /// 与 [`structure_signature`](super::catalog::Catalog::structure_signature) 同源，便于核对
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub signature: String,
+    #[serde(default)]
+    pub fields: Vec<FieldMeta>,
+}
+
+/// 从一份 catalog 样本生成字段清单。
+///
+/// 数据源就是 [`probes`] 那套"删字段再解析"的判据，不另造第二套必填真值；
+/// 顶层字段也扫一遍（`PROBE_TEMPLATES` 只覆盖嵌套类型）。
+pub fn field_manifest(sample: &Value) -> FieldManifest {
+    let signature = signature_from(sample);
+    let mut fields: Vec<FieldMeta> = Vec::new();
+
+    if let Some(obj) = sample.as_object() {
+        for (key, value) in obj {
+            let mut probe = sample.clone();
+            if let Some(map) = probe.as_object_mut() {
+                map.remove(key);
+            }
+            let optional = !(serde_json::from_value::<super::catalog::Catalog>(probe).is_err());
+            fields.push(FieldMeta {
+                path: key.clone(),
+                shape: shape_of(value).to_owned(),
+                required: !optional,
+            });
+        }
+    }
+
+    fields.extend(probes(sample).into_iter().map(|p| FieldMeta {
+        path: p.template_path,
+        shape: p.shape,
+        required: !p.optional,
+    }));
+    fields.sort_by(|a, b| a.path.cmp(&b.path));
+    fields.dedup_by(|a, b| a.path == b.path);
+
+    FieldManifest { signature, fields }
+}
+
+/// 从 Catalog 值生成字段清单；清掉已有清单避免它自己进字段表。
+pub fn field_manifest_of_catalog(catalog: &super::catalog::Catalog) -> FieldManifest {
+    let mut sample = serde_json::to_value(catalog).unwrap_or(Value::Null);
+    if let Some(map) = sample.as_object_mut() {
+        map.remove("fieldManifest");
+    }
+    field_manifest(&sample)
+}
+
 /// 探针模板今天落到了哪些（判据用：解析不到的模板 = 签名覆盖面少了一块）。
 pub fn resolved_templates(sample: &Value) -> Vec<&'static str> {
     PROBE_TEMPLATES
@@ -359,9 +425,36 @@ pub struct Rule {
     /// 必需能力：最终兼容判据之一。
     #[serde(default)]
     pub required_capabilities: Vec<String>,
+    /// 基线旧字段：所有登记版本都必须一直认识的字段。删掉 / 改形态才是不兼容。
+    #[serde(default)]
+    pub baseline_fields: Vec<String>,
+    /// 历史客户端版本 → 它认识哪些字段（字段名，不写死下标/形态）。
+    /// 缺失 = 不知道能不能读，按 Unknown 处理，绝不用 minClient 猜。
+    #[serde(default)]
+    pub client_fields: Vec<ClientFieldProfile>,
     /// 为什么是这个版本（人写给下一个人看的）
     #[serde(default)]
     pub note: String,
+}
+
+/// 一个历史客户端版本的字段能力登记。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientFieldProfile {
+    /// 客户端版本（含 preview 后缀）
+    pub version: String,
+    /// 这个版本认识的字段名（取字段路径最后一段，避免数组下标漂移）
+    #[serde(default)]
+    pub known_fields: Vec<String>,
+    /// 相对更早版本新增、只有这个版本（或更晚）才认识的能力字段
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub capability_fields: Vec<String>,
+    /// 已经从旧端交付面投影掉的字段；不会触发严格类型拒收
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub projected_fields: Vec<String>,
+    /// 这个版本对严格类型里的未知字段是否拒收
+    #[serde(default)]
+    pub strict_unknown_fields: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -483,12 +576,14 @@ impl RuleTable {
                 signature: r.signature.clone(),
                 schema_version: r.schema_version,
                 required_capabilities: r.required_capabilities.clone(),
+                baseline_fields: r.baseline_fields.clone(),
                 min_client: r.min_client.clone(),
                 max_client_exclusive: r
                     .max_client_exclusive
                     .as_deref()
                     .filter(|s| !s.trim().is_empty())
                     .map(str::to_owned),
+                client_fields: r.client_fields.clone(),
                 note: r.note.clone(),
             })
             .collect()
@@ -546,6 +641,10 @@ impl RuleTable {
             "[[signature]]\nsignature = '{signature}'\nminClient = '?'  # 仅快速筛选，不参与最终兼容判定\n\
              schemaVersion = ?  # 最终判据：这一代的结构版本\n\
              requiredCapabilities = []  # 最终判据：读它需要的能力\n\
+             baselineFields = []  # 基线旧字段：删掉才算不兼容\n\
+             [[signature.clientFields]]\nversion = '?'\nknownFields = []\n\
+             capabilityFields = []  # 新版本才认识的能力字段\n\
+             projectedFields = []  # 已投影给旧端的新字段\n\
              note = '这一代改了什么'"
         )
     }
@@ -580,6 +679,154 @@ pub fn client_in_range(client: &str, min: &str, max_exclusive: Option<&str>) -> 
     };
     /* 严格小于上界：相等 / 超过都不在范围内。 */
     crate::runtime::release_info::is_newer_version(max, client)
+}
+
+/// 字段级兼容结论。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FieldVerdict {
+    /// `Compatible` / `CapabilityLimited` / `Incompatible` / `Unknown`
+    pub verdict: &'static str,
+    /// 基线旧字段被删掉（真不兼容）
+    pub missing_fields: Vec<String>,
+    /// 当前有、目标版本不认识，但可以隐藏 / 灰显的新增能力字段
+    pub capability_fields: Vec<String>,
+    /// 需要哪个客户端版本才能看到/编辑这些能力字段
+    pub suggested_client: Option<String>,
+    /// 目标版本对严格类型未提供声明时的提示
+    pub unknown_profile: bool,
+    /// 给人看的一句话
+    pub reason: String,
+}
+
+impl Default for FieldVerdict {
+    fn default() -> Self {
+        Self {
+            verdict: "Unknown",
+            missing_fields: Vec::new(),
+            capability_fields: Vec::new(),
+            suggested_client: None,
+            unknown_profile: true,
+            reason: "没有版本字段能力登记，不能判断字段级兼容".to_owned(),
+        }
+    }
+}
+
+/// 严格拒未知字段的嵌套类型前缀。新增字段落在这些类型里且没投影掉，旧端会解析失败；
+/// 其余顶层 / 宽松类型的新增字段，旧端可以忽略，只算能力受限。
+const STRICT_FIELD_PREFIXES: &[&str] = &["assets[", "bundles[", "groups["];
+
+/// 用目录字段清单 + 规则表登记，判断某个客户端版本能否读取当前字段表。
+///
+/// 语义（作者 2026-12-13 修正）：
+/// - 基线旧字段被删 / 改形态 ⇒ Incompatible；
+/// - 新增字段只是能力差异 ⇒ CapabilityLimited（隐藏或灰显，提示升级），不是不兼容；
+/// - 严格类型新增未知字段且未投影 ⇒ Incompatible；
+/// - 目标版本没有登记 ⇒ Unknown（不阻断，不能猜）。
+pub fn judge_fields(
+    manifest: Option<&FieldManifest>,
+    baseline_fields: &[String],
+    profiles: &[ClientFieldProfile],
+    client_version: Option<&str>,
+) -> FieldVerdict {
+    let Some(manifest) = manifest else {
+        return FieldVerdict::default();
+    };
+    let Some(version) = client_version else {
+        return FieldVerdict::default();
+    };
+    let Some(profile) = profiles.iter().find(|p| p.version == version) else {
+        return FieldVerdict {
+            reason: format!("客户端 {version} 没有字段能力登记，字段级兼容未知"),
+            ..FieldVerdict::default()
+        };
+    };
+
+    let current: std::collections::BTreeMap<&str, &str> = manifest
+        .fields
+        .iter()
+        .map(|f| {
+            (
+                f.path.rsplit('.').next().unwrap_or(&f.path),
+                f.shape.as_str(),
+            )
+        })
+        .collect();
+    let known: std::collections::BTreeSet<&str> =
+        profile.known_fields.iter().map(String::as_str).collect();
+    let projected: std::collections::BTreeSet<&str> = profile
+        .projected_fields
+        .iter()
+        .map(String::as_str)
+        .collect();
+
+    let missing: Vec<String> = baseline_fields
+        .iter()
+        .filter(|name| !current.contains_key(name.as_str()))
+        .cloned()
+        .collect();
+    if !missing.is_empty() {
+        return FieldVerdict {
+            verdict: "Incompatible",
+            missing_fields: missing.clone(),
+            unknown_profile: false,
+            reason: format!("基线旧字段被删：{}", missing.join("、")),
+            ..FieldVerdict::default()
+        };
+    }
+
+    let mut new_fields: Vec<String> = manifest
+        .fields
+        .iter()
+        .filter(|f| !known.contains(f.path.rsplit('.').next().unwrap_or(&f.path)))
+        .filter(|f| !projected.contains(f.path.rsplit('.').next().unwrap_or(&f.path)))
+        .map(|f| f.path.rsplit('.').next().unwrap_or(&f.path).to_owned())
+        .collect();
+    new_fields.sort();
+    new_fields.dedup();
+    if new_fields.is_empty() {
+        return FieldVerdict {
+            verdict: "Compatible",
+            unknown_profile: false,
+            reason: format!("客户端 {version} 认识当前全部字段"),
+            ..FieldVerdict::default()
+        };
+    }
+
+    let strict_unprojected: Vec<String> = manifest
+        .fields
+        .iter()
+        .filter(|f| STRICT_FIELD_PREFIXES.iter().any(|p| f.path.starts_with(p)))
+        .filter(|f| !known.contains(f.path.rsplit('.').next().unwrap_or(&f.path)))
+        .filter(|f| !projected.contains(f.path.rsplit('.').next().unwrap_or(&f.path)))
+        .map(|f| f.path.clone())
+        .collect();
+    if profile.strict_unknown_fields && !strict_unprojected.is_empty() {
+        return FieldVerdict {
+            verdict: "Incompatible",
+            missing_fields: strict_unprojected,
+            unknown_profile: false,
+            reason: format!("客户端 {version} 对严格类型拒未知字段，新增字段未投影出去"),
+            ..FieldVerdict::default()
+        };
+    }
+
+    let suggested_client = profiles
+        .iter()
+        .skip_while(|p| p.version != version)
+        .skip(1)
+        .find(|p| p.known_fields.iter().any(|f| new_fields.contains(f)))
+        .map(|p| p.version.clone());
+    FieldVerdict {
+        verdict: "CapabilityLimited",
+        capability_fields: new_fields.clone(),
+        suggested_client,
+        unknown_profile: false,
+        reason: format!(
+            "新增字段 {} 需要更新客户端才能查看或编辑；旧字段仍完整，可继续使用",
+            new_fields.join("、")
+        ),
+        ..FieldVerdict::default()
+    }
 }
 
 /// `actual >= required`（按 `major.minor.patch` 比；`-dev` 这类后缀忽略）。
@@ -880,8 +1127,10 @@ mod tests {
             signature: signature.to_owned(),
             schema_version: 2,
             required_capabilities: vec![],
+            baseline_fields: Vec::new(),
             min_client: "0.0.19".to_owned(),
             max_client_exclusive: Some("0.0.21".to_owned()),
+            client_fields: Vec::new(),
             note: String::new(),
         };
         let wide_rule = CompatibilityRule {
@@ -908,5 +1157,120 @@ mod tests {
             "范围变化不构成同 Tag 不同内容"
         );
         assert_ne!(old.compatibility_rules, wide.compatibility_rules);
+    }
+
+    #[test]
+    fn field_manifest_auto_generated_and_field_verdicts() {
+        use super::*;
+
+        let sample = serde_json::to_value(Catalog::default()).expect("序列化默认目录");
+        let manifest = field_manifest(&sample);
+        let names: Vec<String> = manifest
+            .fields
+            .iter()
+            .map(|f| f.path.rsplit('.').next().unwrap_or(&f.path).to_owned())
+            .collect();
+        let baseline: Vec<String> = manifest
+            .fields
+            .iter()
+            .filter(|f| f.required)
+            .map(|f| f.path.rsplit('.').next().unwrap_or(&f.path).to_owned())
+            .collect();
+
+        let v2 = ClientFieldProfile {
+            version: "0.0.20-preview.2".to_owned(),
+            known_fields: names.clone(),
+            capability_fields: Vec::new(),
+            projected_fields: Vec::new(),
+            strict_unknown_fields: true,
+        };
+        assert_eq!(
+            judge_fields(
+                Some(&manifest),
+                &baseline,
+                std::slice::from_ref(&v2),
+                Some("0.0.20-preview.2")
+            )
+            .verdict,
+            "Compatible"
+        );
+        assert_eq!(
+            judge_fields(
+                Some(&manifest),
+                &baseline,
+                std::slice::from_ref(&v2),
+                Some("0.0.20-preview.3")
+            )
+            .verdict,
+            "Unknown",
+            "没有登记的版本不能猜兼容"
+        );
+
+        /* 删基线旧字段：真不兼容 */
+        let mut missing_manifest = manifest.clone();
+        let gone = baseline[0].clone();
+        missing_manifest
+            .fields
+            .retain(|f| f.path.rsplit('.').next().unwrap_or(&f.path) != gone);
+        let verdict = judge_fields(
+            Some(&missing_manifest),
+            &baseline,
+            std::slice::from_ref(&v2),
+            Some("0.0.20-preview.2"),
+        );
+        assert_eq!(verdict.verdict, "Incompatible");
+        assert!(verdict.missing_fields.contains(&gone));
+
+        /* 新增宽松类型字段：能力差异，不阻断 */
+        let mut with_new = manifest.clone();
+        with_new.fields.push(FieldMeta {
+            path: "registry.params[*].futureParam".to_owned(),
+            shape: "string".to_owned(),
+            required: false,
+        });
+        let limited = judge_fields(
+            Some(&with_new),
+            &baseline,
+            std::slice::from_ref(&v2),
+            Some("0.0.20-preview.2"),
+        );
+        assert_eq!(limited.verdict, "CapabilityLimited");
+        assert!(limited
+            .capability_fields
+            .contains(&"futureParam".to_owned()));
+
+        /* 新增严格类型字段且未投影：不兼容 */
+        let mut strict = manifest.clone();
+        strict.fields.push(FieldMeta {
+            path: "assets[*].futureField".to_owned(),
+            shape: "string".to_owned(),
+            required: false,
+        });
+        assert_eq!(
+            judge_fields(
+                Some(&strict),
+                &baseline,
+                std::slice::from_ref(&v2),
+                Some("0.0.20-preview.2")
+            )
+            .verdict,
+            "Incompatible"
+        );
+
+        /* 同一严格字段投影给旧端后，旧端看不到它，照常兼容 */
+        let projected = ClientFieldProfile {
+            projected_fields: vec!["futureField".to_owned()],
+            ..v2
+        };
+        assert_eq!(
+            judge_fields(
+                Some(&strict),
+                &baseline,
+                std::slice::from_ref(&projected),
+                Some("0.0.20-preview.2")
+            )
+            .verdict,
+            "Compatible"
+        );
     }
 }

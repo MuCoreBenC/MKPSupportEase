@@ -119,6 +119,10 @@ pub struct Catalog {
     /// 它是结构的函数，内容不变它就不变，没理由惊动"检查更新"。
     #[serde(default)]
     pub structure_signature: String,
+    /// **当前交付快照的字段清单**（由 `runtime::structure` 从类型探针生成）——
+    /// 工作台用它解释"某客户端为什么兼容/不兼容"；不进 `revision_of`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field_manifest: Option<super::structure::FieldManifest>,
     /// **最低正式客户端版本**（`presets/structure-signatures.toml` 里登记的）——
     /// "读得懂这一代的最老那个正式版"。`None` = 规则表还没登记这一代
     /// （发布闸会拦住，所以**发出去的目录里不会缺它**）。
@@ -232,12 +236,18 @@ pub struct CompatibilityRule {
     pub schema_version: u32,
     #[serde(default)]
     pub required_capabilities: Vec<String>,
+    /// 基线旧字段（删除/改形态才算真不兼容）
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub baseline_fields: Vec<String>,
     /// 仅快速筛选，不参与最终判定
     pub min_client: String,
     /// 客户端版本上限（不含）。空 = 无上限。
     /// 与 `min_client` 一起决定适用范围；不进资产身份与 SHA。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_client_exclusive: Option<String>,
+    /// 版本字段能力登记；缺失或查不到目标版本 ⇒ 字段级判定 Unknown。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub client_fields: Vec<super::structure::ClientFieldProfile>,
     #[serde(default)]
     pub note: String,
 }
@@ -473,7 +483,11 @@ impl Catalog {
         源规则表与内核产物仍保留完整范围，新客户端照常判定。 */
         for rule in &mut self.compatibility_rules {
             rule.max_client_exclusive = None;
+            rule.client_fields.clear();
+            rule.baseline_fields.clear();
         }
+        /* fieldManifest 是新端工作台的判据，旧端不认识；交付面不携带。 */
+        self.field_manifest = None;
         /* 0.0.18 要求 catalogId 与 publishSerial 同生同死；新体系不用序号，
         这里只补一个固定的兼容携带值，不参与身份 / 判定 / 时间。 */
         if self.catalog_id.is_some() {
@@ -884,6 +898,7 @@ impl Catalog {
                 generated_at_by_file,
                 // 两格都由 `finalize` 收口（签名从自己算；最低版本由发布侧查规则表填）
                 structure_signature: String::new(),
+                field_manifest: None,
                 min_client_version: None,
                 /*
                  * **构建出来的目录不带发布身份**（2026-10-28）：它回答不了"这是哪条线的
@@ -912,7 +927,9 @@ impl Catalog {
     /// 产物，拿它算出来的是上一代的结构 —— 那正好会漏掉"这一次改了结构"。
     /// 自指没问题：`structureSignature` 有 `#[serde(default)]`，它进不了必填清单。
     pub(crate) fn finalize(mut self) -> Catalog {
+        self.field_manifest = None;
         self.structure_signature = crate::runtime::structure::signature_of_catalog(&self);
+        self.field_manifest = Some(crate::runtime::structure::field_manifest_of_catalog(&self));
         self.revision = revision_of(&self);
         self
     }
@@ -1049,6 +1066,8 @@ fn revision_of(catalog: &Catalog) -> String {
         .iter()
         .map(|r| CompatibilityRule {
             max_client_exclusive: None,
+            client_fields: Vec::new(),
+            baseline_fields: Vec::new(),
             ..r.clone()
         })
         .collect();
