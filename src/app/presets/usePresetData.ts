@@ -499,6 +499,9 @@ export interface PresetFeed {
   clientRangeText: string | null
   /** 文件名 → 这一份产物写出来的时刻（目录 `generatedAtByFile`）；老目录没有 ⇒ 空表 */
   generatedAtByFile: Record<string, string>
+  /** 交付快照来源更新时间与追溯 commit；缺 = 未知 */
+  sourceUpdatedAt: string | null
+  sourceUpdatedCommit: string | null
   /** 目录里登记的交付文件（**预设页认的那两类**：MKP + 切片器；源头已按 kind 分好类别） */
   presets: DeliveryPresetSource[]
   /** 下载区（`mkp/`）里已有、**且与目录登记一致**的（`PresetFileState = ok`） */
@@ -527,6 +530,8 @@ const EMPTY_PRESET_FEED: PresetFeed = {
   compatibilityRules: [],
   clientRangeText: null,
   generatedAtByFile: {},
+  sourceUpdatedAt: null,
+  sourceUpdatedCommit: null,
   /* 还没读到目录 ⇒ 发布身份也不知道（不是"没有身份"，是"还没问"） */
   catalogLine: null,
   presets: [],
@@ -852,6 +857,8 @@ export function usePresetData(importRevision = 0): PresetData {
           : formatVersionRange({ min: rule.minClient, maxExclusive: rule.maxClientExclusive ?? null })
       })(),
       generatedAtByFile: catalog.generatedAtByFile ?? {},
+      sourceUpdatedAt: catalog.sourceUpdatedAt ?? null,
+      sourceUpdatedCommit: catalog.sourceUpdatedCommit ?? null,
       /*
        * **发布身份两格一组**（2026-10-28）：后端保证同生同死，这里不再各自兜底 ——
        * 只有一格就当没有（那种目录本来就过不了解析）。
@@ -2113,6 +2120,7 @@ export function usePresetPage(data: PresetData): PresetPage {
       stalePresets: data.delivery.stale,
       presetVersion: data.delivery.version,
       releaseAt: data.delivery.publishedAt,
+      sourceUpdatedAt: data.delivery.sourceUpdatedAt,
       /* 发布身份两格一组：详情里「发布线 · 第几号」那一行用（老目录两格都 null） */
       catalogLine: data.delivery.catalogLine,
       sourceIdentity: data.sourceIdentity,

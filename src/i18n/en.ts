@@ -1995,6 +1995,7 @@ export const en: Record<StringKey, string> = {
   'presets.table.detail.key.basedOn': 'Source version',
   'presets.table.detail.devSnapshot': 'Dev snapshot · {sha}',
   'presets.table.detail.rebindSnapshot': 'Rebind',
+  'presets.table.detail.key.sourceUpdated': 'Source updated',
   'presets.table.detail.key.clientRange': 'Client range',
   'presets.table.detail.notPublished': 'Not published',
   'presets.table.detail.key.cloudCurrent': 'Cloud release',

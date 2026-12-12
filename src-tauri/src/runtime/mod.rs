@@ -105,6 +105,7 @@ pub mod source_identity;
 /// `run/provenance.json`（哪份副本是在哪个源下建的）。**不动用户的 preset 文件**，
 /// 坏档按空账。见 [`source_ledger`] 的模块头。
 pub mod source_ledger;
+pub mod source_snapshot;
 pub mod state;
 /// **结构代次**：这批数据是什么结构、哪个客户端起读得懂（`docs/PUBLISH-ARCHITECTURE.md` §5.3）。
 /// 签名是机器真值（从类型探），「签名 → 最低客户端版本」是人必须显式登记的那半。

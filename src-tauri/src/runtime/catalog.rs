@@ -161,6 +161,14 @@ pub struct Catalog {
     /// 进 [`revision_of`]：规则变化必须被"检查更新"看见。
     #[serde(default)]
     pub compatibility_rules: Vec<CompatibilityRule>,
+    /// 来源更新时间：交付快照中实际数据最近一次变更的 Git 提交时间。
+    /// 由生成阶段算好烘焙进目录；不进 [`revision_of`]，服务器重启/重新生成都不改。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_updated_at: Option<String>,
+    /// 与上面对应的完整 commit SHA，供追溯究竟是哪一次数据变更。
+    /// 不进 [`revision_of`]。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_updated_commit: Option<String>,
 }
 
 /// 资产类型。两类独立管理版本：MKP 按客户端兼容性选择，切片器直接取最新。
@@ -890,6 +898,8 @@ impl Catalog {
                 development_revision: None,
                 asset_releases: Vec::new(),
                 compatibility_rules: Vec::new(),
+                source_updated_at: None,
+                source_updated_commit: None,
             },
             missing,
         )

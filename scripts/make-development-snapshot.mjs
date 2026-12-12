@@ -10,7 +10,7 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync, cpSync, rmSync, readdirSync, statSync } from 'node:fs'
 import { join, dirname, relative } from 'node:path'
 import { createHash } from 'node:crypto'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 
 const ROOT = process.cwd()
 const SPACE = 'development'
@@ -31,6 +31,26 @@ const EXCLUDED = new Set([
 
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex')
 const readJson = (p) => JSON.parse(readFileSync(p, 'utf8'))
+
+/* 真正参与 Catalog 构建的权威源；与 Rust runtime::source_snapshot::DATA_SOURCE_PATHS 同口径。
+   排除 presets/delivery（旧产物）、编译产物与所有软件代码。 */
+const DATA_SOURCE_PATHS = [
+  'presets/brands.toml', 'presets/machines', 'presets/forbidden_zones', 'presets/plates',
+  'presets/assets.toml', 'presets/assets', 'presets/bundles.toml', 'presets/registry',
+  'presets/layout_schema.toml', 'presets/structure-signatures.toml',
+]
+
+/** 来源更新时间：权威源最近一次已提交数据变更；有未提交数据修改则如实返回 null。 */
+function sourceChangeOf() {
+  const git = (args) => spawnSync('git', args, { cwd: ROOT, encoding: 'utf8' })
+  const dirty = git(['status', '--porcelain=v1', '--untracked-files=all', '--', ...DATA_SOURCE_PATHS])
+  if (dirty.status !== 0 || (dirty.stdout ?? '').trim() !== '') return null
+  const log = git(['log', '-1', '--format=%H%x1f%cI', '--', ...DATA_SOURCE_PATHS])
+  if (log.status !== 0) return null
+  const [commit, at] = (log.stdout ?? '').trim().split('\x1f')
+  if (!commit || !/^[0-9a-f]{40}$|^[0-9a-f]{64}$/.test(commit) || !at) return null
+  return { commit, at }
+}
 const writeJson = (p, obj) => {
   mkdirSync(dirname(p), { recursive: true })
   writeFileSync(p, `${JSON.stringify(obj, null, 2)}\n`)
@@ -99,6 +119,12 @@ if (!Array.isArray(bundled.compatibilityRules) || bundled.compatibilityRules.len
   fail('随包目录没有 compatibilityRules，无法补回适用范围')
 }
 catalog.compatibilityRules = bundled.compatibilityRules
+
+/* 来源更新时间烘焙进交付快照：既有提交时间又有完整 commit 才写，脏数据留空（未知）。
+   两字段不进 revision，本地与远端读同一份快照必得同一值。 */
+const sourceChange = sourceChangeOf()
+catalog.sourceUpdatedAt = sourceChange?.at ?? null
+catalog.sourceUpdatedCommit = sourceChange?.commit ?? null
 writeJson(catalogPath, catalog)
 
 const manifest = readJson(join(SRC_DELIVERY, 'manifest.json'))
@@ -147,6 +173,7 @@ for (const other of ['production', 'testing']) {
 console.log(`✓ development 测试快照已生成`)
 console.log(`  空间根       ${SPACE_ROOT}`)
 console.log(`  开发修订     ${devRevision}`)
+console.log(`  来源更新     ${sourceChange ? `${sourceChange.at} (${sourceChange.commit.slice(0, 12)})` : '未知（权威源有未提交修改）'}`)
 console.log(`  内容摘要     ${contentDigest}（校验用，不作身份）`)
 console.log(`  目录指纹     ${catalog.revision}（保持源目录口径，新增身份字段不进指纹）`)
 console.log(`  catalog 文件 ${fileCount} 条，manifest 资产 ${assetCount} 条（排除大文件 ${dropped.length} 条）`)

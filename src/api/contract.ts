@@ -2332,6 +2332,10 @@ export interface RuntimeCatalog {
    * 老目录没有这一栏 ⇒ 界面写「未知」，不拿发布时间或 mtime 顶。
    */
   generatedAtByFile?: Record<string, string>
+  /** 交付快照最近一次实际数据变更的 Git 提交时间（生成阶段烘焙，不进 revision） */
+  sourceUpdatedAt?: string | null
+  /** 与上面对应的完整 commit SHA，供追溯 */
+  sourceUpdatedCommit?: string | null
   /**
    * 资产登记：界面按 id 查 path（见 [`CatalogAsset`]）。
    *

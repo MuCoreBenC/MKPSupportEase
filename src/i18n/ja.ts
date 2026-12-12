@@ -1991,6 +1991,7 @@ export const ja: Record<StringKey, string> = {
   'presets.table.detail.key.basedOn': 'ソース版',
   'presets.table.detail.devSnapshot': '開発スナップショット · {sha}',
   'presets.table.detail.rebindSnapshot': '再バインド',
+  'presets.table.detail.key.sourceUpdated': 'ソース更新',
   'presets.table.detail.key.clientRange': 'クライアント対応範囲',
   'presets.table.detail.notPublished': '未公開',
   'presets.table.detail.key.cloudCurrent': 'クラウド公開',

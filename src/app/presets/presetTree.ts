@@ -2241,6 +2241,11 @@ export interface PresetRowsInput {
    */
   releaseAt: string | null
   /**
+   * **来源更新时间**：交付快照最近一次实际数据变更的提交时间（生成阶段烘焙）。
+   * 与 `releaseAt`（资产 Tag 发布时间）是两件事：无 Tag 的 development 快照靠它显示时间。
+   */
+  sourceUpdatedAt?: string | null
+  /**
    * **当前数据源**（设置页那一个的 mode：`gitee` / `github` / `custom`）——
    * preset 行「来源」列显示 GitHub / Gitee / 自定义源 的依据。null = 没配源
    * （离线 / 随包），来源照旧退「云端」。
@@ -3426,6 +3431,7 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
     cloudVersions,
     presetVersion,
     releaseAt,
+    sourceUpdatedAt,
     catalogLine,
     sourceIdentity,
   } = input
@@ -3679,8 +3685,9 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
          * （「未知」+ `PRESET_TIME_WHY.cloudMissing` 那句话）。
          */
         modifiedText: releaseAt ?? undefined,
-        /* 云端行这一列就是目录发布时刻；生成时间随目录按文件名下发 */
-        publishedText: releaseAt ?? undefined,
+        /* 发布时间有 Tag 就用 Tag 时刻；dev 快照没有 Tag 时退到来源更新时间（数据变更提交时刻），
+           不是文件生成时间，也不冒充精确推送时间。 */
+        publishedText: releaseAt ?? sourceUpdatedAt ?? undefined,
         generatedText: generatedAtByFile[p.fileName] ?? undefined,
         /*
          * 「本地修改时间 / 下载时间 / 指纹」都跟着**实际认领的那份**（撞名另存的 `-2`），

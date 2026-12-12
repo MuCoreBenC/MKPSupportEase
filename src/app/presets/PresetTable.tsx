@@ -521,6 +521,8 @@ interface Props {
   onRebindDevSnapshot?: (row: PresetTableRow) => Promise<void>
   /** 当前结构规则对应的客户端适用范围（只读展示） */
   clientRangeText?: string | null
+  /** 交付快照来源更新时间（数据变更提交时刻），与资产 Tag 发布时间分开显示 */
+  sourceUpdatedText?: string | null
   /**
    * 本机学习账（`run/usage.json`）：钥匙 → 后处理**成功**跑过的次数。
    *
@@ -594,6 +596,7 @@ export default function PresetTable({
   onSetAttribution,
   onRebindDevSnapshot,
   clientRangeText,
+  sourceUpdatedText,
   usage,
   copiesFollow,
   selection,
@@ -2179,6 +2182,16 @@ export default function PresetTable({
                                     {tr('presets.table.detail.key.clientRange')}
                                   </span>
                                   <span className={s.dVal}>{clientRangeText}</span>
+                                </div>
+                              )}
+                              {row.origin === 'local' && sourceUpdatedText != null && (
+                                <div className={s.dRow}>
+                                  <span className={s.dKey}>
+                                    {tr('presets.table.detail.key.sourceUpdated')}
+                                  </span>
+                                  <span className={s.dVal}>
+                                    {longStatText(sourceUpdatedText) ?? sourceUpdatedText}
+                                  </span>
                                 </div>
                               )}
 

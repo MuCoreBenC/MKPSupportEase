@@ -2059,6 +2059,7 @@ export const zhCN = {
   'presets.table.detail.key.basedOn': '来源版本',
   'presets.table.detail.devSnapshot': '开发快照 · {sha}',
   'presets.table.detail.rebindSnapshot': '重绑身份',
+  'presets.table.detail.key.sourceUpdated': '来源更新',
   'presets.table.detail.key.clientRange': '客户端适用范围',
   'presets.table.detail.notPublished': '未发布',
   'presets.table.detail.key.cloudCurrent': '云端发布',

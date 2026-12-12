@@ -4644,6 +4644,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
                 onSetAttribution={runSetAttribution}
                 onRebindDevSnapshot={runRebindDevSnapshot}
                 clientRangeText={data.clientRangeText}
+                sourceUpdatedText={data.delivery.sourceUpdatedAt}
                 /*
                  * 设置页那一格「复制出来的也跟着云端更新」（2026-10-20，出厂关）：
                  * 关着时复制 / 导入出来的那几份**不挂「有新版」** —— 它们跟云端没关系。

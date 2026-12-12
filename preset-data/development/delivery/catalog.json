@@ -8425,5 +8425,7 @@
     }
   ],
   "sourceChannel": "development",
-  "developmentRevision": "dev-rev-cb17c299a4ea9d2de87500ab30c558942adc354e"
+  "developmentRevision": "dev-rev-fb2885d7de94ed4f9ba53ba343a9986921adf144",
+  "sourceUpdatedAt": "2026-12-12T01:54:12+08:00",
+  "sourceUpdatedCommit": "cb17c299a4ea9d2de87500ab30c558942adc354e"
 }
