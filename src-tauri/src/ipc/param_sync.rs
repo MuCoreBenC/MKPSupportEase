@@ -423,6 +423,10 @@ fn same_version(a: &SourceRef, b: &SourceRef) -> bool {
         && same_opt(a.catalog.as_ref(), b.catalog.as_ref())
         && same_opt(a.revision.as_ref(), b.revision.as_ref())
         && same_opt(a.sha256.as_ref(), b.sha256.as_ref())
+        /* 开发快照没有正式 Tag/序号：完整 SHA 才是版本身份，必须一起比。 */
+        && same_opt(a.dev_rev.as_ref(), b.dev_rev.as_ref())
+        && same_opt(a.snapshot_sha.as_ref(), b.snapshot_sha.as_ref())
+        && same_opt(a.identity_kind.as_ref(), b.identity_kind.as_ref())
 }
 
 /// 来源记录里「我从哪个云端文件来的」（履历最后一条优先，其次 `origin`）。
@@ -722,17 +726,37 @@ fn apply_at(
         .unwrap_or_default();
     let next = if remaining == 0 {
         /* 整份接受这一版：追加一条履历（**旧条目一个字不改**） */
+        let dev_rev = catalog.development_revision.as_deref().and_then(|r| {
+            let sha = r.strip_prefix("dev-rev-").unwrap_or(r);
+            crate::runtime::asset_release::is_full_sha(sha).then(|| r.to_owned())
+        });
+        let is_dev = dev_rev.is_some();
         let version = SourceRef {
             file: Some(cloud_path),
             platform: identity_of_prev.platform,
             repo: identity_of_prev.repo,
             branch: identity_of_prev.branch,
-            /* ★「来源版本时间」用**目录的发布时刻**（2026-11-01 定的真值）。
-             * 拿不到就留空（界面显示「未知」），**不拿文件修改时间顶**。 */
-            at: catalog.published_at.clone(),
+            /* 开发快照没有正式 Tag 发布时间：at 留空，不拿 catalog.publishedAt 顶。
+            正式目录维持"来源版本时间 = 目录发布时刻"的原口径。 */
+            at: if is_dev {
+                None
+            } else {
+                catalog.published_at.clone()
+            },
             sha256: Some(current_sha.clone()),
             catalog: catalog.catalog_id.clone(),
             revision: Some(catalog.revision.clone()),
+            identity_kind: if is_dev {
+                Some("mkp-dev".to_owned())
+            } else {
+                None
+            },
+            dev_rev: dev_rev.clone(),
+            snapshot_sha: dev_rev.and_then(|r| {
+                r.strip_prefix("dev-rev-")
+                    .filter(|s| crate::runtime::asset_release::is_full_sha(s))
+                    .map(str::to_owned)
+            }),
             ..SourceRef::default()
         };
         /*

@@ -64,6 +64,12 @@ for (const space of SPACES) {
   if (isDevSnapshot) {
     check('development sourceChannel=development', catalog.sourceChannel === 'development', String(catalog.sourceChannel))
     check('development 有完整 SHA 快照身份', /^dev-rev-[0-9a-f]{40}$|^dev-rev-[0-9a-f]{64}$/.test(catalog.developmentRevision ?? ''), String(catalog.developmentRevision))
+    check(
+      'development compatibilityRules 非空',
+      Array.isArray(catalog.compatibilityRules) && catalog.compatibilityRules.length > 0
+        && catalog.compatibilityRules.some((r) => r.minClient && typeof r.maxClientExclusive === 'string'),
+      '新空间必须带完整适用范围，旧端投影剥掉的字段要补回'
+    )
     const book = readJson(join(d, 'publish-tag.json'))
     check('development catalogHash 与目录一致', book.catalogHash === sha256(readFileSync(join(d, src.catalog))), book.catalogHash)
   }

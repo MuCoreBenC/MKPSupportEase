@@ -1528,6 +1528,8 @@ export const zhCN = {
   'presets.page.remark.failed': '备注没存成：{detail}',
   'presets.page.attr.saved': '已把 {name} 归到 {machine} · {version}',
   'presets.page.attr.failed': '归属没存成：{detail}',
+  'presets.page.rebind.saved': '{name} 已重绑开发快照',
+  'presets.page.rebind.failed': '重绑没成：{detail}',
 
   'presets.page.use.done': '已使用 {name}',
   'presets.page.use.failed': '使用失败：{detail}',
@@ -2056,6 +2058,7 @@ export const zhCN = {
   /* 版本对照两行（2026-11-13）：右列只留这两行，其余收进折叠区 */
   'presets.table.detail.key.basedOn': '来源版本',
   'presets.table.detail.devSnapshot': '开发快照 · {sha}',
+  'presets.table.detail.rebindSnapshot': '重绑身份',
   'presets.table.detail.key.clientRange': '客户端适用范围',
   'presets.table.detail.notPublished': '未发布',
   'presets.table.detail.key.cloudCurrent': '云端发布',

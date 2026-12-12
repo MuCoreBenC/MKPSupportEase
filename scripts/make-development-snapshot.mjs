@@ -92,6 +92,13 @@ const devRevision = `dev-rev-${commitSha}`
 
 catalog.sourceChannel = 'development'
 catalog.developmentRevision = devRevision
+/* 交付 catalog 为 0.0.18 做过投影，maxClientExclusive 被剥掉；新空间要完整范围。
+   唯一未投影副本是随包 catalog.generated.json，取它的规则填回，避免第二套真值。 */
+const bundled = readJson(join(ROOT, 'src-tauri', 'src', 'runtime', 'catalog.generated.json'))
+if (!Array.isArray(bundled.compatibilityRules) || bundled.compatibilityRules.length === 0) {
+  fail('随包目录没有 compatibilityRules，无法补回适用范围')
+}
+catalog.compatibilityRules = bundled.compatibilityRules
 writeJson(catalogPath, catalog)
 
 const manifest = readJson(join(SRC_DELIVERY, 'manifest.json'))

@@ -67,6 +67,8 @@ pub struct LocalBasedOnFactsDto {
     pub dev_rev: Option<String>,
     /// 资产 Tag 的发布时间；开发快照没有发布时间 ⇒ `null`
     pub published_at: Option<String>,
+    /// 旧摘要身份的本地副本可重绑到当前完整 SHA ⇒ `true`
+    pub needs_dev_identity_rebind: bool,
     /// 当前目录的发布线（`catalog.catalogId`）。老目录 / 随包旧版 ⇒ `null`
     pub cloud_catalog: Option<String>,
     /// 当前目录是那条线的第几号（`catalog.正式 Tag`）
@@ -238,6 +240,20 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
                             .as_ref()
                             .and_then(|p| p.latest_version())
                             .and_then(|v| v.at.clone()),
+                        needs_dev_identity_rebind: f
+                            .source
+                            .as_ref()
+                            .and_then(|p| p.latest_version())
+                            .and_then(|v| v.dev_rev.as_deref())
+                            .is_some_and(|rev| {
+                                let old = rev.strip_prefix("dev-rev-").unwrap_or(rev);
+                                !crate::runtime::asset_release::is_full_sha(old)
+                            })
+                            && catalog.development_revision.as_deref().is_some_and(|rev| {
+                                crate::runtime::asset_release::is_full_sha(
+                                    rev.strip_prefix("dev-rev-").unwrap_or(rev),
+                                )
+                            }),
                         cloud_catalog: verdict.facts.cloud_catalog,
                         unverified_reason: verdict.facts.unverified_reason.map(str::to_owned),
                     },
@@ -1926,6 +1942,42 @@ pub async fn set_local_preset_machine_version(
             source_machine.as_deref(),
             source_variant.as_deref(),
         )?;
+        super::notify_app_state(&app);
+        Ok(())
+    })
+}
+
+/// 把旧摘要身份的 development 副本重绑到当前完整 commit SHA 快照。
+///
+/// 只改尾部来源记录（追加一条履历），正文一个字节不动；条件不满足就报错，不猜。
+#[tauri::command]
+pub async fn rebind_dev_snapshot(app: AppHandle, path: String) -> Result<(), AppError> {
+    traced("rebindDevSnapshot", |_| {
+        let user_root = crate::fsx::paths::user_root(&app)?;
+        let internal = internal_root(&app)?;
+        let text = runtime::local::read_text(&user_root, &path)?;
+        let prov = runtime::provenance::parse(&text);
+        let file_name = prov
+            .as_ref()
+            .and_then(|p| p.latest_version())
+            .and_then(|v| v.file.as_deref())
+            .and_then(|f| std::path::Path::new(f).file_name())
+            .and_then(|n| n.to_str())
+            .map(str::to_owned);
+        let catalog = runtime::load_released_catalog(&internal)?;
+        let dev_rev = catalog.development_revision.clone();
+        let expected_sha = file_name
+            .as_deref()
+            .and_then(|name| catalog.files.iter().find(|f| f.file_name == name))
+            .and_then(|f| f.expected_sha())
+            .map(str::to_owned);
+        let rebound = runtime::local::rebind_dev_snapshot_text(
+            &text,
+            dev_rev.as_deref(),
+            expected_sha.as_deref(),
+        )
+        .ok_or_else(|| AppError::invalid_argument(messages::text("ui.ipc.local.101", &[])))?;
+        runtime::local::write_text(&user_root, &path, &rebound)?;
         super::notify_app_state(&app);
         Ok(())
     })

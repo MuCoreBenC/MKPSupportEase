@@ -226,6 +226,8 @@ export const bridgeApi: MkpApi = {
       machineId,
       versionId,
     }),
+  rebindDevSnapshot: (path) =>
+    call('rebindDevSnapshot', 'rebind_dev_snapshot', { path }),
   readLocalPresetText: (path) => call('readLocalPresetText', 'read_local_preset_text', { path }),
   /* 临时编辑那条链：改的是临时文件，原件全程不动（保存才落用户根：云端另存 / 本地写回） */
   beginPresetEdit: (fileName, origin, path) =>

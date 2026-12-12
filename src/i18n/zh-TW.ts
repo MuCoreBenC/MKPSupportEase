@@ -1496,6 +1496,8 @@ export const zhTW: Record<StringKey, string> = {
   'presets.page.remark.failed': '備註沒存成：{detail}',
   'presets.page.attr.saved': '已把 {name} 歸到 {machine} · {version}',
   'presets.page.attr.failed': '歸屬沒存成：{detail}',
+  'presets.page.rebind.saved': '{name} 已重綁開發快照',
+  'presets.page.rebind.failed': '重綁沒成：{detail}',
 
   'presets.page.use.done': '已使用 {name}',
   'presets.page.use.failed': '使用失敗：{detail}',
@@ -2020,6 +2022,7 @@ export const zhTW: Record<StringKey, string> = {
   'presets.table.detail.versionUnknown': '未知（當時沒有記錄）',
   'presets.table.detail.key.basedOn': '來源版本',
   'presets.table.detail.devSnapshot': '開發快照 · {sha}',
+  'presets.table.detail.rebindSnapshot': '重綁身份',
   'presets.table.detail.key.clientRange': '用戶端適用範圍',
   'presets.table.detail.notPublished': '未發布',
   'presets.table.detail.key.cloudCurrent': '雲端發布',

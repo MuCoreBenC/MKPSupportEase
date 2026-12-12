@@ -1388,6 +1388,8 @@ export interface BasedOnFacts {
   devRev: string | null
   /** 资产 Tag 发布时间；开发快照没有发布时间 ⇒ null */
   publishedAt: string | null
+  /** 旧摘要身份可重绑到当前完整 SHA ⇒ true */
+  needsDevIdentityRebind: boolean
   /** 当前目录的发布线（`catalogId`）。老目录 / 随包旧版 ⇒ `null` */
   cloudCatalog: string | null
   /** 当前目录是那条线的第几号（`publishTag`） */
@@ -2266,6 +2268,8 @@ export interface PresetCompatibilityRule {
   schemaVersion: number
   requiredCapabilities?: string[]
   minClient: string
+  /** 适用范围上界（不含）；空/缺 = 无上限 */
+  maxClientExclusive?: string | null
   note?: string
 }
 
@@ -3987,6 +3991,9 @@ export interface MkpApi {
     machineId: string,
     versionId: string,
   ): Promise<void>
+
+  /** 把旧摘要身份的 development 副本重绑到当前完整 commit SHA 快照；正文不动。 */
+  rebindDevSnapshot(path: string): Promise<void>
 
   /**
    * 读用户自己那份的正文。**只认 `presets-local/`**（入参是 [`getLocalPresetFiles`] 给的路径），

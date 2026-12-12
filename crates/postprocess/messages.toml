@@ -1370,6 +1370,12 @@ text_zh_tw = "{machine_id} 不是目錄裡登記的機型 —— 歸屬的機型
 text_ja = "{machine_id} はカタログ登録の機種ではありません — 帰属の機種は実在するものを選んでください"
 params = ["machine_id"]
 
+["ui.ipc.local.101"]
+text = "这份文件还不能重绑快照身份 —— 目录没有完整快照、内容与云端不一致，或你改过归属"
+text_en = "This copy cannot be rebound to a snapshot — the catalog lacks a full snapshot, its body differs from the cloud copy, or you changed its ownership"
+text_zh_tw = "這份檔案還不能重綁快照身份 —— 目錄沒有完整快照、內容與雲端不一致，或你改過歸屬"
+text_ja = "このファイルはスナップショット ID に再バインドできません — 完全なスナップショットがない、クラウドの内容と異なる、または所有変更済み"
+
 ["ui.ipc.local.100"]
 text = "读用户文件没跑到终局"
 text_en = "Reading user files did not run to completion"

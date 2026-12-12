@@ -1470,6 +1470,8 @@ export const ja: Record<StringKey, string> = {
   'presets.page.remark.failed': 'メモを保存できませんでした：{detail}',
   'presets.page.attr.saved': '{name} を {machine} · {version} に帰属させました',
   'presets.page.attr.failed': '帰属を保存できませんでした：{detail}',
+  'presets.page.rebind.saved': '{name} を開発スナップショットに再バインドしました',
+  'presets.page.rebind.failed': '再バインドできませんでした：{detail}',
 
   'presets.page.use.done': '{name} を使用しました',
   'presets.page.use.failed': '使用に失敗しました：{detail}',
@@ -1988,6 +1990,7 @@ export const ja: Record<StringKey, string> = {
   'presets.table.detail.versionUnknown': '不明（当時の記録がありません）',
   'presets.table.detail.key.basedOn': 'ソース版',
   'presets.table.detail.devSnapshot': '開発スナップショット · {sha}',
+  'presets.table.detail.rebindSnapshot': '再バインド',
   'presets.table.detail.key.clientRange': 'クライアント対応範囲',
   'presets.table.detail.notPublished': '未公開',
   'presets.table.detail.key.cloudCurrent': 'クラウド公開',

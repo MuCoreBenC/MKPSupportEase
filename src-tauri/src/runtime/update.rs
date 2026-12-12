@@ -70,6 +70,19 @@ fn is_newer_generation(local: &Catalog, remote: &Catalog) -> bool {
     if local.revision != remote.revision {
         return true;
     }
+    /* 开发快照身份不进 revision（它是发布元数据，不是内容）。
+    只有完整 SHA 能当身份：远端完整、本地摘要/无 ⇒ 换代；
+    两端完整且不同 ⇒ 换代；远端摘要 ⇒ 不据此换代，避免把身份降级。 */
+    fn full(raw: Option<&String>) -> Option<&str> {
+        let s = raw?;
+        let sha = s.strip_prefix("dev-rev-").unwrap_or(s.as_str());
+        super::asset_release::is_full_sha(sha).then_some(sha)
+    }
+    if let Some(theirs) = full(remote.development_revision.as_ref()) {
+        if full(local.development_revision.as_ref()) != Some(theirs) {
+            return true;
+        }
+    }
     if let (Some(mine), Some(theirs)) = (&local.catalog_id, &remote.catalog_id) {
         if mine != theirs {
             return false;
@@ -125,6 +138,56 @@ mod tests {
         let r = check(&catalog("aaa"), &catalog("bbb"));
         assert!(!r.up_to_date);
         assert_eq!(r.remote_revision, "bbb");
+    }
+
+    #[test]
+    fn full_dev_revision_advances_but_digest_does_not() {
+        let full = "dev-rev-a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+        let other = "dev-rev-0b60b3d8a7eaa8f8ccae9960f512dc49504df8eb";
+        let short = "dev-rev-3875878dc706";
+
+        let local = Catalog {
+            development_revision: Some(short.to_owned()),
+            ..catalog("same")
+        };
+        let remote = Catalog {
+            development_revision: Some(full.to_owned()),
+            ..catalog("same")
+        };
+        assert!(!check(&local, &remote).up_to_date, "摘要→完整 SHA 是换代");
+
+        let local = Catalog {
+            development_revision: Some(full.to_owned()),
+            ..catalog("same")
+        };
+        let remote = Catalog {
+            development_revision: Some(other.to_owned()),
+            ..catalog("same")
+        };
+        assert!(!check(&local, &remote).up_to_date, "完整 SHA 变化是换代");
+
+        let local = Catalog {
+            development_revision: Some(full.to_owned()),
+            ..catalog("same")
+        };
+        let remote = Catalog {
+            development_revision: Some(short.to_owned()),
+            ..catalog("same")
+        };
+        assert!(
+            check(&local, &remote).up_to_date,
+            "完整→摘要不是升级，不许降级"
+        );
+
+        let local = Catalog {
+            development_revision: Some(full.to_owned()),
+            ..catalog("same")
+        };
+        let remote = Catalog {
+            development_revision: Some(full.to_owned()),
+            ..catalog("same")
+        };
+        assert!(check(&local, &remote).up_to_date, "同一完整 SHA 不换代");
     }
 
     /// ★ **`readable` 与"有没有更新"是两件事**：指纹不同（有更新）但结构读不懂时，

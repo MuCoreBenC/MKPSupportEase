@@ -1676,6 +1676,57 @@ pub fn render_cloud_as_new(
     )
 }
 
+/// 把旧摘要身份的本地副本重绑到当前开发快照。
+///
+/// 只在三件事同时成立时追加一条新履历：目录 `developmentRevision` 是完整 SHA；
+/// 本地正文 SHA 与当前云端那一份一致；来源记录是 development 身份但仍是旧摘要。
+/// 旧条目一个字不改，正文一个字节不改；用户改过归属则拒绝。
+pub fn rebind_dev_snapshot_text(
+    text: &str,
+    catalog_dev_rev: Option<&str>,
+    expected_sha: Option<&str>,
+) -> Option<String> {
+    let dev_rev = catalog_dev_rev?;
+    let sha = dev_rev
+        .strip_prefix(super::asset_release::DEV_REV_PREFIX)
+        .filter(|s| super::asset_release::is_full_sha(s))?;
+    let expected = expected_sha?;
+    let parsed = source_record::parse(text);
+    let prov = parsed.as_ref()?;
+    if prov.own_attribution {
+        return None;
+    }
+    let version = prov.latest_version()?;
+    let old_rev = version.dev_rev.as_deref()?;
+    if !old_rev.starts_with(super::asset_release::DEV_REV_PREFIX)
+        || super::asset_release::is_full_sha(
+            old_rev.trim_start_matches(super::asset_release::DEV_REV_PREFIX),
+        )
+    {
+        return None;
+    }
+    /* 正文（剥掉来源记录后）的 SHA 必须与当前云端文件一致，避免把任意用户文件冒充快照。 */
+    let body = super::provenance::strip_for_compare(text);
+    if source_record::sha256_hex(&body) != expected {
+        return None;
+    }
+    let rebound = SourceRef {
+        file: version.file.clone(),
+        platform: version.platform.clone(),
+        repo: version.repo.clone(),
+        branch: version.branch.clone(),
+        at: None,
+        generated_at: version.generated_at.clone(),
+        sha256: Some(expected.to_owned()),
+        catalog: version.catalog.clone(),
+        identity_kind: Some("mkp-dev".to_owned()),
+        dev_rev: Some(dev_rev.to_owned()),
+        snapshot_sha: Some(sha.to_owned()),
+        ..SourceRef::default()
+    };
+    Some(super::provenance::record_version(text, rebound))
+}
+
 /// 同 [`save_cloud_as_new`]，但可以落到**分支文件夹**里（`presets-local/<subdir>/`）。
 ///
 /// 分支隔离靠目录：不同分支的同名文件各占一格，谁也不会把对方顶成"已经有一份"。
@@ -2916,6 +2967,47 @@ mod tests {
             history: vec![r.clone()],
             ..SourceProvenance::default()
         }
+    }
+
+    #[test]
+    fn dev_snapshot_rebind_requires_matching_body_and_old_digest() {
+        let body = "[toolhead]\noffset_x = 1.0\n";
+        let body_sha = source_record::sha256_hex(body);
+        let full = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+        let dev_rev = format!("dev-rev-{full}");
+        let old = SourceRef {
+            file: Some("delivery/mkp/presets/A1-standard.toml".to_owned()),
+            sha256: Some(body_sha.clone()),
+            catalog: Some("support-ease".to_owned()),
+            identity_kind: Some("mkp-dev".to_owned()),
+            dev_rev: Some("dev-rev-3875878dc706".to_owned()),
+            ..SourceRef::default()
+        };
+        let text = preset::provenance::write(body, &record_of(&old));
+
+        let rebound = super::rebind_dev_snapshot_text(&text, Some(&dev_rev), Some(&body_sha))
+            .expect("摘要身份 + 正文一致 ⇒ 可重绑");
+        let prov = source_record::parse(&rebound).expect("重绑后仍可解析");
+        assert_eq!(prov.history.len(), 2, "旧履历保留，追加一条");
+        assert_eq!(prov.history[0].dev_rev, old.dev_rev, "旧条目不改");
+        let newest = prov.latest_version().unwrap();
+        assert_eq!(newest.dev_rev.as_deref(), Some(dev_rev.as_str()));
+        assert_eq!(newest.snapshot_sha.as_deref(), Some(full));
+        assert_eq!(
+            crate::runtime::provenance::strip_for_compare(&rebound),
+            body,
+            "正文逐字节不变"
+        );
+
+        assert!(
+            super::rebind_dev_snapshot_text(&text, Some("dev-rev-3875878dc706"), Some(&body_sha))
+                .is_none(),
+            "目录不是完整 SHA ⇒ 拒绝"
+        );
+        assert!(
+            super::rebind_dev_snapshot_text(&text, Some(&dev_rev), Some("wrong")).is_none(),
+            "正文不匹配 ⇒ 拒绝"
+        );
     }
 
     #[test]

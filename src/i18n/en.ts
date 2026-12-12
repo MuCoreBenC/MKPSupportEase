@@ -1471,6 +1471,8 @@ export const en: Record<StringKey, string> = {
   'presets.page.remark.failed': 'Could not save the remark: {detail}',
   'presets.page.attr.saved': 'Assigned {name} to {machine} · {version}',
   'presets.page.attr.failed': 'Could not save the attribution: {detail}',
+  'presets.page.rebind.saved': '{name} rebound to the dev snapshot',
+  'presets.page.rebind.failed': 'Could not rebind: {detail}',
 
   'presets.page.use.done': 'Using {name}',
   'presets.page.use.failed': 'Failed to use: {detail}',
@@ -1992,6 +1994,7 @@ export const en: Record<StringKey, string> = {
   'presets.table.detail.versionUnknown': 'Unknown (nothing was recorded)',
   'presets.table.detail.key.basedOn': 'Source version',
   'presets.table.detail.devSnapshot': 'Dev snapshot · {sha}',
+  'presets.table.detail.rebindSnapshot': 'Rebind',
   'presets.table.detail.key.clientRange': 'Client range',
   'presets.table.detail.notPublished': 'Not published',
   'presets.table.detail.key.cloudCurrent': 'Cloud release',

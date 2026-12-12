@@ -517,6 +517,10 @@ interface Props {
     machineId: string,
     versionId: string,
   ) => Promise<void>
+  /** 旧摘要副本重绑到当前开发快照（只改来源记录，正文不动） */
+  onRebindDevSnapshot?: (row: PresetTableRow) => Promise<void>
+  /** 当前结构规则对应的客户端适用范围（只读展示） */
+  clientRangeText?: string | null
   /**
    * 本机学习账（`run/usage.json`）：钥匙 → 后处理**成功**跑过的次数。
    *
@@ -588,6 +592,8 @@ export default function PresetTable({
   remarks,
   onSetRemark,
   onSetAttribution,
+  onRebindDevSnapshot,
+  clientRangeText,
   usage,
   copiesFollow,
   selection,
@@ -2111,6 +2117,18 @@ export default function PresetTable({
                                           {tr(UPDATE_ACTION_TEXT.update)}
                                         </button>
                                       )}
+                                    {row.origin === 'local' &&
+                                      verdictFacts?.needsDevIdentityRebind === true &&
+                                      onRebindDevSnapshot !== undefined && (
+                                        <button
+                                          type="button"
+                                          className={`${s.updateBtn} ${s.dInlineAction}`}
+                                          disabled={downloadBusy}
+                                          onClick={() => onRebindDevSnapshot(row)}
+                                        >
+                                          {tr('presets.table.detail.rebindSnapshot')}
+                                        </button>
+                                      )}
                                   </span>
                                 </div>
                               )}
@@ -2152,6 +2170,15 @@ export default function PresetTable({
                                       return version === null ? at : `${version} · ${at}`
                                     })()}
                                   </span>
+                                </div>
+                              )}
+
+                              {row.origin === 'local' && clientRangeText != null && (
+                                <div className={s.dRow}>
+                                  <span className={s.dKey}>
+                                    {tr('presets.table.detail.key.clientRange')}
+                                  </span>
+                                  <span className={s.dVal}>{clientRangeText}</span>
                                 </div>
                               )}
 

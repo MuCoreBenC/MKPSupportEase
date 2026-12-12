@@ -91,6 +91,7 @@ import type {
   PresetCompatibilityRule,
 } from '../../api/contract'
 import { CLIENT_ASSET_CAPABILITIES } from '../../api/assetCapabilities'
+import { formatVersionRange } from './versionRangeText'
 import { isAppError } from '../../api/contract'
 import { useLocale, useT } from '../../i18n'
 import { localizeMachines } from '../shared/dataLabel'
@@ -494,6 +495,8 @@ export interface PresetFeed {
   /** 发布索引与兼容规则：资产版本选择的唯一输入，前端不自行比较版本 */
   assetReleases: PresetAssetRelease[]
   compatibilityRules: PresetCompatibilityRule[]
+  /** 当前结构规则对应的客户端适用范围（只读展示；判定在后端） */
+  clientRangeText: string | null
   /** 文件名 → 这一份产物写出来的时刻（目录 `generatedAtByFile`）；老目录没有 ⇒ 空表 */
   generatedAtByFile: Record<string, string>
   /** 目录里登记的交付文件（**预设页认的那两类**：MKP + 切片器；源头已按 kind 分好类别） */
@@ -522,6 +525,7 @@ const EMPTY_PRESET_FEED: PresetFeed = {
   sourceChannel: null,
   assetReleases: [],
   compatibilityRules: [],
+  clientRangeText: null,
   generatedAtByFile: {},
   /* 还没读到目录 ⇒ 发布身份也不知道（不是"没有身份"，是"还没问"） */
   catalogLine: null,
@@ -839,6 +843,14 @@ export function usePresetData(importRevision = 0): PresetData {
       sourceChannel: catalog.sourceChannel ?? null,
       assetReleases: catalog.assetReleases ?? [],
       compatibilityRules: catalog.compatibilityRules ?? [],
+      clientRangeText: (() => {
+        const rule = (catalog.compatibilityRules ?? []).find(
+          (r) => r.signature === catalog.structureSignature && r.signature !== '',
+        )
+        return rule === undefined
+          ? null
+          : formatVersionRange({ min: rule.minClient, maxExclusive: rule.maxClientExclusive ?? null })
+      })(),
       generatedAtByFile: catalog.generatedAtByFile ?? {},
       /*
        * **发布身份两格一组**（2026-10-28）：后端保证同生同死，这里不再各自兜底 ——
@@ -1610,6 +1622,17 @@ export function usePresetData(importRevision = 0): PresetData {
     [readLocalPresets],
   )
 
+  /** 旧摘要副本重绑到当前完整开发快照：只改来源记录，正文不动。 */
+  const rebindDevSnapshot = useCallback(
+    async (path: string) => {
+      await api.rebindDevSnapshot(path)
+      await readLocalPresets()
+      deliveryMutated()
+      appStateMutated()
+    },
+    [readLocalPresets],
+  )
+
   /*
    * 批量：一次把多份交给后端，回来后**不管成没成先广播**（成功的那些已经落盘了），
    * 再把逐份结局原样交回页面。顺序 = 请求顺序（后端保证），页面按它列。
@@ -1688,6 +1711,7 @@ export function usePresetData(importRevision = 0): PresetData {
     remarks,
     setRemark,
     setLocalMachineVersion,
+    rebindDevSnapshot,
   }
 }
 

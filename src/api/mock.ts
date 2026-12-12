@@ -2492,6 +2492,17 @@ export const mockApi: MkpApi = {
     hit.versionId = vid
   },
 
+  async rebindDevSnapshot(path) {
+    const hit = mockLocal.find((f) => f.path === path)
+    if (hit === undefined) throw new Error(t('mock.err.movedAway', { path }))
+    const facts = hit.basedOnFacts
+    if (facts !== undefined) {
+      facts.needsDevIdentityRebind = false
+      facts.identityKind = 'mkp-dev'
+    }
+    hit.basedOn = 'current'
+  },
+
   /** 只有这份会话另存出来的那份有正文可读（真机上每一份都能读） */
   async readLocalPresetText(path) {
     const text = mockLocalText.get(path)

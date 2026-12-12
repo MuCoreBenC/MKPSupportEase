@@ -3222,6 +3222,14 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     )
   }
 
+  /** 旧摘要副本重绑到当前完整开发快照：正文不动，只追加来源记录。 */
+  const runRebindDevSnapshot = (row: PresetTableRow) =>
+    data.rebindDevSnapshot(row.path).then(
+      () => setNote({ text: msg('presets.page.rebind.saved', { name: row.fileName }), bad: false }),
+      (e: unknown) =>
+        setNote({ text: msg('presets.page.rebind.failed', { detail: errorText(e) }), bad: true }),
+    )
+
   /**
    * 操列上那颗**切片器**的动作（`onLive`）。
    *
@@ -4634,6 +4642,8 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
                 remarks={data.remarks}
                 onSetRemark={runSetRemark}
                 onSetAttribution={runSetAttribution}
+                onRebindDevSnapshot={runRebindDevSnapshot}
+                clientRangeText={data.clientRangeText}
                 /*
                  * 设置页那一格「复制出来的也跟着云端更新」（2026-10-20，出厂关）：
                  * 关着时复制 / 导入出来的那几份**不挂「有新版」** —— 它们跟云端没关系。

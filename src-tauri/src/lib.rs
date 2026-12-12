@@ -570,6 +570,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::local::get_preset_remarks,
         ipc::local::set_preset_remark,
         ipc::local::set_local_preset_machine_version,
+        ipc::local::rebind_dev_snapshot,
         // 临时编辑那条链：把云端正文复制进临时文件 → 改 → 另存成用户文件
         ipc::local::begin_preset_edit,
         ipc::local::patch_preset_draft,
@@ -812,6 +813,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::local::get_preset_remarks,
         ipc::local::set_preset_remark,
         ipc::local::set_local_preset_machine_version,
+        ipc::local::rebind_dev_snapshot,
         // 临时编辑那条链：把云端正文复制进临时文件 → 改 → 另存成用户文件
         ipc::local::begin_preset_edit,
         ipc::local::patch_preset_draft,
