@@ -175,11 +175,14 @@ fn main() {
             if !tail.ends_with(&suffix) {
                 return None;
             }
-            let branch = &tail[..tail.len() - suffix.len()];
+            let raw_branch = &tail[..tail.len() - suffix.len()];
+            /* Gitee raw URL 把分支里的 `/` 编成 `%2F`，而 data-spaces.json 里是解码后的分支名。
+            四段比对前先还原，否则同一身份的两种写法被误判为不符。 */
+            let branch = raw_branch.replace("%2F", "/").replace("%2f", "/");
             if branch.is_empty() {
                 return None;
             }
-            Some((owner.into(), repo.into(), branch.into(), path.into()))
+            Some((owner.into(), repo.into(), branch, path.into()))
         } else {
             None
         }
@@ -277,3 +280,18 @@ fn emit_build_fingerprint() {
 
 /* 旧 workbench/bootstrap.json 的两格 URL 仍由旧客户端消费（见 docs/PRESET-DATA-SPACES-SPEC.md §2.3），
 新架构的空间源已改由 workbench/data-spaces.json 显式声明，构建期不再读取 bootstrap.json。 */
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gitee_raw_url_decodes_branch_before_identity_check() {
+        let url = "https://gitee.com/MuCoreBenC/MKPSupportEase/raw/feat%2Fpreset-versioning-rework/preset-data/development/delivery/source.json";
+        let got = url_id(url).expect("gitee raw URL 应能解析");
+        assert_eq!(got.0, "MuCoreBenC");
+        assert_eq!(got.1, "MKPSupportEase");
+        assert_eq!(got.2, "feat/preset-versioning-rework", "分支必须解码后比对");
+        assert_eq!(got.3, "preset-data/development/delivery/source.json");
+    }
+}
