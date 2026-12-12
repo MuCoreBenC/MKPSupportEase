@@ -2358,7 +2358,7 @@ dependencies = [
 
 [[package]]
 name = "mkp-support-ease"
-version = "0.0.20-preview.2"
+version = "0.0.20-preview.3"
 dependencies = [
  "ab_glyph",
  "arboard",
