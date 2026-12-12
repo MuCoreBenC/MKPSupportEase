@@ -4643,7 +4643,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
                 onSetRemark={runSetRemark}
                 onSetAttribution={runSetAttribution}
                 onRebindDevSnapshot={runRebindDevSnapshot}
-                clientRangeText={data.clientRangeText}
+                clientRangeText={data.delivery.clientRangeText}
                 sourceUpdatedText={data.delivery.sourceUpdatedAt}
                 /*
                  * 设置页那一格「复制出来的也跟着云端更新」（2026-10-20，出厂关）：

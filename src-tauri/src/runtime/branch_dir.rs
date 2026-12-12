@@ -80,10 +80,15 @@ pub fn assignments(root: &Path) -> BTreeMap<String, String> {
     load(root).by_key
 }
 
-/// 分支名 → 目录名：路径分隔符与空白换成 `-`，避开 [`UNFILED`]，留一个非空名字。
+/// 分支名 → 目录名：先去掉数据空间路径尾巴（`/preset-data/...` 不参与目录名），
+/// 再把路径分隔符与空白换成 `-`，避开 [`UNFILED`]，留一个非空名字。
 fn clean(git_ref: &str) -> String {
-    let mut out = String::with_capacity(git_ref.len());
-    for ch in git_ref.chars() {
+    let branch = git_ref
+        .split_once("/preset-data/")
+        .map(|(head, _)| head)
+        .unwrap_or(git_ref);
+    let mut out = String::with_capacity(branch.len());
+    for ch in branch.chars() {
         if ch.is_whitespace() || matches!(ch, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
         {
             out.push('-');
@@ -179,6 +184,22 @@ mod tests {
             folder_for(t.path(), &id("github", "o/r", "feat/pen")).unwrap(),
             Some("feat-pen".to_owned())
         );
+    }
+
+    /// 新的开发源只拿分支名，不再把数据空间路径拼进目录名。
+    #[test]
+    fn data_space_suffix_is_not_part_of_the_folder() {
+        let t = tmp();
+        let got = folder_for(
+            t.path(),
+            &id(
+                "gitee",
+                "mucorebenc/mkpsupportease",
+                "feat/preset-versioning-rework/preset-data/development/delivery",
+            ),
+        )
+        .unwrap();
+        assert_eq!(got.as_deref(), Some("feat-preset-versioning-rework"));
     }
 
     /// 同一个身份每次都拿到同一个文件夹（不会因为重启换名字）
