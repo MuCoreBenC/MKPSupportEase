@@ -241,6 +241,8 @@ export interface PresetData {
    * 回来重读本地文件。机型与版本都可自定义；目录里对得上时用规范写法。
    */
   setLocalMachineVersion: (path: string, machineId: string, versionId: string) => Promise<void>
+  /** 旧摘要副本重绑到当前完整开发快照身份；正文不动 */
+  rebindDevSnapshot: (path: string) => Promise<void>
   /**
    * 正在使用的**唯一那一条**：从底账（`run/active-preset.json`）读出来的，
    * **全表最多一份**，`null` = 一套都还没应用（**不是错误**）。

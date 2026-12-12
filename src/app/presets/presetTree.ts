@@ -3345,6 +3345,10 @@ export function localRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
                 /* 「云端当前版」那格要念"第 N 版"，序号跟着目录走 */
                 cloudCatalog: input.catalogLine ?? null,
                 cloudTag: null,
+                identityKind: null,
+                devRev: null,
+                publishedAt: null,
+                needsDevIdentityRebind: false,
                 unverifiedReason: null,
               },
         live,
@@ -3768,6 +3772,10 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
            */
           cloudCatalog: catalogLine,
           cloudTag: null,
+          identityKind: claim?.facts.identityKind ?? null,
+          devRev: claim?.facts.devRev ?? null,
+          publishedAt: claim?.facts.publishedAt ?? null,
+          needsDevIdentityRebind: claim?.facts.needsDevIdentityRebind ?? false,
           unverifiedReason: claim?.facts.unverifiedReason ?? null,
           },
         olderVersions,

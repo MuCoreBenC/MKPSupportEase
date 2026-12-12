@@ -1030,6 +1030,10 @@ const MOCK_FACTS: BasedOnFacts = {
   sourceReleaseVersion: null,
   cloudCatalog: null,
   cloudTag: null,
+  identityKind: null,
+  devRev: null,
+  publishedAt: null,
+  needsDevIdentityRebind: false,
   unverifiedReason: null,
 }
 
@@ -2426,13 +2430,16 @@ export const mockApi: MkpApi = {
     return true
   },
 
-  async resolveAssetVersions(requests) {
+  async resolveAssetVersions(requests, client) {
+    void client
     /* 浏览器 mock 没有后端发布索引：如实返回空结果，不编版本 */
     return requests.map((r) => ({
       assetKind: r.assetKind,
       assetKey: r.assetKey,
       version: null,
       tag: null,
+      identity: null,
+      publishedAt: null,
       sha256: null,
       compat: 'NoCandidate',
     }))
