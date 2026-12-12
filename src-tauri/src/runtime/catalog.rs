@@ -211,7 +211,16 @@ pub struct AssetRelease {
     /// 仅 MKP：结构版本 + 必需能力（最终判据）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compatibility: Option<Compatibility>,
+    /// 这一条发布自己的字段清单；缺省时沿用目录顶层 fieldManifest。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field_manifest: Option<super::structure::FieldManifest>,
+    /// 这一版的真实字节路径；回落到旧版本时按它取字节，不用当前目录路径冒充。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_path: Option<String>,
     pub sha256: String,
+    /// 历史字节大小；回落旧候选时按它核对下载。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
     #[serde(default)]
     pub status: ReleaseStatus,
     pub published_at: String,

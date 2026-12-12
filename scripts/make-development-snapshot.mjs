@@ -11,6 +11,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, cpSync, rmSync, rea
 import { join, dirname, relative } from 'node:path'
 import { createHash } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
+import { applyCompatFixtures } from './lib/development-fixtures.mjs'
 
 const ROOT = process.cwd()
 const SPACE = 'development'
@@ -38,6 +39,7 @@ const DATA_SOURCE_PATHS = [
   'presets/brands.toml', 'presets/machines', 'presets/forbidden_zones', 'presets/plates',
   'presets/assets.toml', 'presets/assets', 'presets/bundles.toml', 'presets/registry',
   'presets/layout_schema.toml', 'presets/structure-signatures.toml',
+  'presets/development-fixtures',
 ]
 
 /** 来源更新时间：权威源最近一次已提交数据变更；有未提交数据修改则如实返回 null。 */
@@ -87,12 +89,25 @@ cpSync(SRC_ASSETS, DST_ASSETS, { recursive: true, force: true })
 for (const rel of EXCLUDED) rmSync(join(SPACE_ROOT, rel), { force: true })
 
 const catalogPath = join(DST_DELIVERY, 'catalog.json')
-const manifestPath = join(DST_DELIVERY, 'manifest.json')
 const tagBookPath = join(DST_DELIVERY, 'publish-tag.json')
 const sourceCatalogBytes = readFileSync(catalogPath)
 const catalog = JSON.parse(sourceCatalogBytes.toString('utf8'))
 const dropped = catalog.files.filter((f) => EXCLUDED.has(f.path)).map((f) => f.path)
 catalog.files = catalog.files.filter((f) => !EXCLUDED.has(f.path))
+
+/* 开发夹具在 frozen 指纹之前写盘；preview.3 不加字段，preview.4/5 才叠加。 */
+const versionText = readFileSync(join(ROOT, 'version.toml'), 'utf8')
+const version = versionText.match(/^version\s*=\s*"([^"]+)"/m)?.[1] ?? ''
+const manifestPath = join(DST_DELIVERY, 'manifest.json')
+const manifest = readJson(manifestPath)
+const fixture = applyCompatFixtures({
+  root: ROOT,
+  catalog,
+  manifest,
+  fixturePath: join(ROOT, 'presets/development-fixtures/compat-matrix.json'),
+  version,
+})
+writeJson(manifestPath, manifest)
 
 /* 开发快照身份 = 生成它的那个 commit 的完整 SHA。
    同一 commit 身份不变；有新提交时重新生成就是新身份。
@@ -127,7 +142,6 @@ catalog.sourceUpdatedAt = sourceChange?.at ?? null
 catalog.sourceUpdatedCommit = sourceChange?.commit ?? null
 writeJson(catalogPath, catalog)
 
-const manifest = readJson(join(SRC_DELIVERY, 'manifest.json'))
 manifest.channel = 'development'
 /* manifest.assets 的 sha256/size 是上一代遗留值，与当前 product 字节不符；
    catalog.files 由生成器按真字节重算，是唯一真值。快照按它对齐，不留假 SHA。 */

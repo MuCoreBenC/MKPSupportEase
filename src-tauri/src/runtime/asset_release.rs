@@ -302,6 +302,9 @@ pub fn make_release(
         base_client_version,
         compatibility,
         sha256: sha256.into(),
+        field_manifest: None,
+        source_path: None,
+        size: None,
         status: ReleaseStatus::Active,
         published_at: published_at.into(),
     }

@@ -74,3 +74,19 @@ knownFields = ['assetLqip', 'assetRefs', 'assetReleases', 'assets', 'bedSize', '
 capabilityFields = []
 projectedFields = []
 strictUnknownFields = true
+
+[[signature.clientFields]]
+version = '0.0.20-preview.4'
+baselineFields = ['bedSize', 'bodyPath', 'brand', 'calibration', 'catalogSchema', 'configKey', 'd', 'defaultValue', 'desc', 'display', 'edgeZone', 'fileName', 'files', 'flags', 'frame', 'glueArea', 'id', 'jsonKey', 'key', 'kind', 'label', 'layout', 'machineId', 'movementRange', 'name', 'order', 'path', 'points', 'revision', 'scope', 'section', 'tomlComment', 'tomlKey', 'type', 'uiComponent', 'valueType', 'versionId', 'versions', 'w', 'compatProbeA', 'compatProbeB', 'compatProbeC', 'compatProbeD']
+knownFields = ['bedSize', 'bodyPath', 'brand', 'calibration', 'catalogSchema', 'configKey', 'd', 'defaultValue', 'desc', 'display', 'edgeZone', 'fileName', 'files', 'flags', 'frame', 'glueArea', 'id', 'jsonKey', 'key', 'kind', 'label', 'layout', 'machineId', 'movementRange', 'name', 'order', 'path', 'points', 'revision', 'scope', 'section', 'tomlComment', 'tomlKey', 'type', 'uiComponent', 'valueType', 'versionId', 'versions', 'w', 'compatProbeA', 'compatProbeB', 'compatProbeC', 'compatProbeD', 'compatProbeE', 'compatProbeF', 'compatProbeG']
+capabilityFields = ['compatProbeA', 'compatProbeB', 'compatProbeC', 'compatProbeD', 'compatProbeE', 'compatProbeF', 'compatProbeG']
+projectedFields = []
+strictUnknownFields = true
+
+[[signature.clientFields]]
+version = '0.0.20-preview.5'
+baselineFields = ['bedSize', 'bodyPath', 'brand', 'calibration', 'catalogSchema', 'configKey', 'd', 'defaultValue', 'desc', 'display', 'edgeZone', 'fileName', 'files', 'flags', 'frame', 'glueArea', 'id', 'jsonKey', 'key', 'kind', 'label', 'layout', 'machineId', 'movementRange', 'name', 'order', 'path', 'points', 'revision', 'scope', 'section', 'tomlComment', 'tomlKey', 'type', 'uiComponent', 'valueType', 'versionId', 'versions', 'w', 'compatProbeA', 'compatProbeD']
+knownFields = ['bedSize', 'bodyPath', 'brand', 'calibration', 'catalogSchema', 'configKey', 'd', 'defaultValue', 'desc', 'display', 'edgeZone', 'fileName', 'files', 'flags', 'frame', 'glueArea', 'id', 'jsonKey', 'key', 'kind', 'label', 'layout', 'machineId', 'movementRange', 'name', 'order', 'path', 'points', 'revision', 'scope', 'section', 'tomlComment', 'tomlKey', 'type', 'uiComponent', 'valueType', 'versionId', 'versions', 'w', 'compatProbeA', 'compatProbeD', 'compatProbeE', 'compatProbeF', 'compatProbeG']
+capabilityFields = ['compatProbeE', 'compatProbeF', 'compatProbeG']
+projectedFields = []
+strictUnknownFields = false

@@ -114,6 +114,9 @@ mod tests {
             .push(crate::runtime::catalog::AssetRelease {
                 asset_kind: crate::runtime::catalog::AssetKind::Mkp,
                 asset_key: "A1/fast".to_owned(),
+                field_manifest: None,
+                source_path: None,
+                size: None,
                 tag: tag.to_owned(),
                 commit_sha: "c".to_owned(),
                 version: tag.trim_start_matches("preset-v").to_owned(),

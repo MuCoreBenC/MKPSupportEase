@@ -84,7 +84,8 @@ fn judge_compatibility(
     compat: &super::catalog::Compatibility,
     rules: &[CompatibilityRule],
     client: &ClientCapabilities,
-    field_manifest: Option<&super::structure::FieldManifest>,
+    catalog_manifest: Option<&super::structure::FieldManifest>,
+    release_manifest: Option<&super::structure::FieldManifest>,
 ) -> (CompatResult, Option<super::structure::FieldVerdict>) {
     if !client.supports_schema(compat.schema_version) {
         return (CompatResult::UnsupportedSchema, None);
@@ -109,8 +110,9 @@ fn judge_compatibility(
             return (CompatResult::UnsupportedSchema, None);
         }
         /* 字段级：版本有登记才判；Unknown 只提示，不因为它把老数据全砍掉。 */
+        let manifest = release_manifest.or(catalog_manifest);
         let verdict = super::structure::judge_fields(
-            field_manifest,
+            manifest,
             &rule.baseline_fields,
             &rule.client_fields,
             Some(client_version),
@@ -205,7 +207,13 @@ fn resolve_one(req: &AssetRequest, input: &ResolveInput<'_>) -> Resolution {
         .iter()
         .map(|r| {
             let (c, verdict) = match r.compatibility.as_ref() {
-                Some(c) => judge_compatibility(c, input.rules, input.client, input.field_manifest),
+                Some(c) => judge_compatibility(
+                    c,
+                    input.rules,
+                    input.client,
+                    input.field_manifest,
+                    r.field_manifest.as_ref(),
+                ),
                 None => (CompatResult::InvalidDeclaration, None),
             };
             (*r, c, verdict)
@@ -234,7 +242,7 @@ fn resolve_one(req: &AssetRequest, input: &ResolveInput<'_>) -> Resolution {
             asset_kind: req.asset_kind,
             asset_key: req.asset_key.clone(),
             chosen: None,
-            compat: CompatResult::UnsupportedSchema,
+            compat: CompatResult::NoCandidate,
             identity: None,
             field_verdict: field_rejected,
         },
@@ -763,6 +771,7 @@ mod tests {
         };
         let profile20 = ClientFieldProfile {
             version: "0.0.20".to_owned(),
+            baseline_fields: Vec::new(),
             known_fields: vec!["files".to_owned()],
             capability_fields: Vec::new(),
             projected_fields: Vec::new(),
@@ -782,6 +791,7 @@ mod tests {
         }];
         let limited_manifest = FieldManifest {
             signature: "2242174c52e8a9b6".to_owned(),
+            baseline_fields: Vec::new(),
             fields: vec![
                 FieldMeta {
                     path: "files".to_owned(),
@@ -813,6 +823,7 @@ mod tests {
         /* 基线旧字段被删：真不兼容 */
         let broken_manifest = FieldManifest {
             signature: limited_manifest.signature.clone(),
+            baseline_fields: Vec::new(),
             fields: vec![FieldMeta {
                 path: "newOnly".to_owned(),
                 shape: "string".to_owned(),
@@ -827,7 +838,7 @@ mod tests {
             requests: &requests,
             field_manifest: Some(&broken_manifest),
         });
-        assert_eq!(broken[0].compat, CompatResult::UnsupportedSchema);
+        assert_eq!(broken[0].compat, CompatResult::NoCandidate);
         assert_eq!(
             broken[0].field_verdict.as_ref().unwrap().verdict,
             "Incompatible"
@@ -838,6 +849,7 @@ mod tests {
         let unknown_rules = vec![CompatibilityRule {
             client_fields: vec![ClientFieldProfile {
                 version: "0.0.21".to_owned(),
+                baseline_fields: Vec::new(),
                 ..profile20
             }],
             ..limited_rules[0].clone()

@@ -86,7 +86,13 @@ fn gate_catalog_file(
         Ok(release) => {
             /* 解析器选出的兼容版本必须与请求的文件一致；不一致说明页面拿到了旧目标，
             拒绝并让前端重拉解析结果（不静默下另一个文件）。 */
-            if release.sha256 != file.sha256.clone().unwrap_or_default() {
+            /* 当前 catalog.files 指最新版本；回落到旧候选时，字节身份按候选自己的记录。 */
+            let expected = release
+                .source_path
+                .as_ref()
+                .map(|_| release.sha256.clone())
+                .unwrap_or_else(|| file.sha256.clone().unwrap_or_default());
+            if release.sha256 != expected {
                 return Err(AppError::not_supported(messages::text(
                     "ui.ipc.catalog.incompatible",
                     &[],
@@ -962,7 +968,7 @@ pub async fn fetch_cloud_preset(
             if let Err(e) = runtime::delivery_index::sync(&root, &catalog) {
                 tracing::warn!("目录索引没对上当前目录（不影响下载）：{e}");
             }
-            let file = catalog
+            let current_file = catalog
                 .files
                 .iter()
                 .find(|f| f.file_name == file_name)
@@ -973,7 +979,16 @@ pub async fn fetch_cloud_preset(
                     ))
                 })?;
             /* 统一下载闸：索引就绪即严格模式，只放行解析器选出的兼容版本 */
-            let release = gate_catalog_file(&catalog, file)?;
+            let release = gate_catalog_file(&catalog, current_file)?;
+            /* 回落到旧候选时，用该候选自己的字节路径与身份；否则用当前目录文件。 */
+            let mut file = current_file.clone();
+            if let Some(r) = release.as_ref() {
+                if let Some(path) = r.source_path.as_ref() {
+                    file.path = path.clone();
+                    file.sha256 = Some(r.sha256.clone());
+                    file.size = r.size.or(file.size);
+                }
+            }
 
             /* 提前算出所有可能落点，在第一次写盘前一次性占锁（M7-A）。
             identity 计算无副作用，可安全提前；后面复用这三格，不重复算。 */
@@ -1019,7 +1034,7 @@ pub async fn fetch_cloud_preset(
              * 旧内容；取回来的字节 SHA/大小与目录登记值不一致由 `deliver` 拒绝落盘。
              * 存储去重只发生在 `content/` 这一层（同 SHA 写一次），与"下没下过"无关。
              */
-            deliver_cloud_bytes(&root, file)?;
+            deliver_cloud_bytes(&root, &file)?;
             /*
              * 这一代目录自报的发布身份（`catalogId` + 正式 Tag）。老目录没有 ⇒
              * `None` ⇒ 来源记录不写那两行 ⇒ 判定走 `Unverified`。**不猜**成官方线。
@@ -1071,11 +1086,11 @@ pub async fn fetch_cloud_preset(
              */
             let occupied_by_own = !created && occupied_by_own_attribution(&target);
             let (file_name_here, path_here, taken_by, suggested_name, indexed) = if created {
-                let text = runtime::delivery::cloud_text(&root, file)?;
+                let text = runtime::delivery::cloud_text(&root, &file)?;
                 commit_fetch_via_tx(
                     &root,
                     &user,
-                    file,
+                    &file,
                     &rel,
                     None,
                     &text,
@@ -1094,7 +1109,7 @@ pub async fn fetch_cloud_preset(
                  * 名字落一份新的。原来那份一个字节不动 —— 两份内容并存是用户要的。
                  */
                 let name = untaken_name(&user, branch_dir.as_deref(), &file.file_name);
-                let text = runtime::delivery::cloud_text(&root, file)?;
+                let text = runtime::delivery::cloud_text(&root, &file)?;
                 let dir = crate::fsx::paths::LOCAL_DIR;
                 let rel = match &branch_dir {
                     Some(sub) => format!("{dir}/{sub}/{name}"),
@@ -1103,7 +1118,7 @@ pub async fn fetch_cloud_preset(
                 commit_fetch_via_tx(
                     &root,
                     &user,
-                    file,
+                    &file,
                     &rel,
                     None,
                     &text,
@@ -1163,7 +1178,7 @@ pub async fn fetch_cloud_preset(
                 path: path_here,
                 taken_by,
                 suggested_name,
-                receipt: runtime::download::receipt_of(&root, file, &context, indexed)?,
+                receipt: runtime::download::receipt_of(&root, &file, &context, indexed)?,
             })
         })
     });

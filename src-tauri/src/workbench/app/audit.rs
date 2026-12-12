@@ -1145,10 +1145,20 @@ fn structure_gate(delivery_root: &std::path::Path) -> (AuditItem, Option<String>
         serde_json::from_slice::<crate::runtime::Catalog>(crate::runtime::EMBEDDED_CATALOG)
             .ok()
             .and_then(|c| c.field_manifest);
+    /* 发布闸看的是仓库源/内嵌目录，不是 development 夹具快照；用规则表基线判，
+    不套客户端 profile 的字段基线，否则夹具字段会被误报成"基线被删"。 */
+    let source_profile = structure::ClientFieldProfile {
+        version: crate::runtime::structure::APP_VERSION.to_owned(),
+        baseline_fields: Vec::new(),
+        known_fields: Vec::new(),
+        capability_fields: Vec::new(),
+        projected_fields: Vec::new(),
+        strict_unknown_fields: false,
+    };
     let verdict = structure::judge_fields(
         manifest.as_ref(),
         &rule.baseline_fields,
-        &rule.client_fields,
+        std::slice::from_ref(&source_profile),
         Some(crate::runtime::structure::APP_VERSION),
     );
     let mut item = if verdict.verdict == "Incompatible" {

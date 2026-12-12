@@ -26,6 +26,7 @@ pub const DATA_SOURCE_PATHS: &[&str] = &[
     "presets/registry",
     "presets/layout_schema.toml",
     "presets/structure-signatures.toml",
+    "presets/development-fixtures",
 ];
 
 /// 一次数据变更的追溯事实。

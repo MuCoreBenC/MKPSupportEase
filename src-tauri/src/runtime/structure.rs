@@ -228,6 +228,9 @@ pub struct FieldManifest {
     /// 与 [`structure_signature`](super::catalog::Catalog::structure_signature) 同源，便于核对
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub signature: String,
+    /// 这一版必须存在的字段名；删除它们才算破坏性不兼容
+    #[serde(default)]
+    pub baseline_fields: Vec<String>,
     #[serde(default)]
     pub fields: Vec<FieldMeta>,
 }
@@ -263,7 +266,16 @@ pub fn field_manifest(sample: &Value) -> FieldManifest {
     fields.sort_by(|a, b| a.path.cmp(&b.path));
     fields.dedup_by(|a, b| a.path == b.path);
 
-    FieldManifest { signature, fields }
+    FieldManifest {
+        signature,
+        baseline_fields: fields
+            .iter()
+            .filter(|f| f.required)
+            .filter_map(|f| f.path.rsplit('.').next())
+            .map(str::to_owned)
+            .collect(),
+        fields,
+    }
 }
 
 /// 从 Catalog 值生成字段清单；清掉已有清单避免它自己进字段表。
@@ -443,6 +455,9 @@ pub struct Rule {
 pub struct ClientFieldProfile {
     /// 客户端版本（含 preview 后缀）
     pub version: String,
+    /// 这一版客户端认定“不能缺”的字段名；空 = 用规则表 baselineFields
+    #[serde(default)]
+    pub baseline_fields: Vec<String>,
     /// 这个版本认识的字段名（取字段路径最后一段，避免数组下标漂移）
     #[serde(default)]
     pub known_fields: Vec<String>,
@@ -759,7 +774,16 @@ pub fn judge_fields(
         .map(String::as_str)
         .collect();
 
-    let missing: Vec<String> = baseline_fields
+    let effective_baseline: &[String] = if profile.baseline_fields.is_empty() {
+        if manifest.baseline_fields.is_empty() {
+            baseline_fields
+        } else {
+            &manifest.baseline_fields
+        }
+    } else {
+        &profile.baseline_fields
+    };
+    let missing: Vec<String> = effective_baseline
         .iter()
         .filter(|name| !current.contains_key(name.as_str()))
         .cloned()
@@ -1114,6 +1138,9 @@ mod tests {
         let release = crate::runtime::catalog::AssetRelease {
             asset_kind: AssetKind::Slicer,
             asset_key: "core".to_owned(),
+            field_manifest: None,
+            source_path: None,
+            size: None,
             tag: "slicer-20261211".to_owned(),
             commit_sha: "sha".to_owned(),
             version: "20261211".to_owned(),
@@ -1179,6 +1206,7 @@ mod tests {
 
         let v2 = ClientFieldProfile {
             version: "0.0.20-preview.2".to_owned(),
+            baseline_fields: baseline.clone(),
             known_fields: names.clone(),
             capability_fields: Vec::new(),
             projected_fields: Vec::new(),

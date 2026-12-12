@@ -228,6 +228,9 @@ pub struct ParamDef {
     /// **全局弃用**：所有机型、所有版本都不许再写
     #[serde(default)]
     pub deprecated: bool,
+    /// 客户端从哪个版本起能查看/编辑这一项；空 = 所有版本
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub requires_client_version: String,
     /// **只在这些机型上**弃用（空 = 不按机型弃用）。与 `deprecated` 叠加：
     /// `deprecated = true` 时这份清单没有额外含义，但不清空它 —— 撤掉全局那一勾，
     /// 原来点名的机型还得继续弃用
