@@ -163,6 +163,7 @@ import {
   USAGE_KEY,
   usageCellText,
   identityRefOf,
+  shortBranchOf,
   isDetachedCopy,
   originCellOf,
   sourceLabelOf,
@@ -1967,7 +1968,10 @@ export default function PresetTable({
                                       <span className={s.dKey}>
                                         {tr('presets.table.detail.key.sourceAddress')}
                                       </span>
-                                      <span className={`${s.dVal} ${s.dMono}`}>
+                                      <span
+                                        className={`${s.dVal} ${s.dMono}`}
+                                        title={origin.full ?? undefined}
+                                      >
                                         {sourceLabelOf(origin.full) ?? origin.full}
                                       </span>
                                     </div>
@@ -1975,8 +1979,11 @@ export default function PresetTable({
                                       <span className={s.dKey}>
                                         {tr('presets.table.detail.key.branch')}
                                       </span>
-                                      <span className={s.dVal}>
-                                        {identityRefOf(origin.full) ??
+                                      <span
+                                        className={s.dVal}
+                                        title={identityRefOf(origin.full) ?? undefined}
+                                      >
+                                        {shortBranchOf(identityRefOf(origin.full)) ??
                                           tr('presets.table.detail.branch.none')}
                                       </span>
                                     </div>
@@ -2176,7 +2183,7 @@ export default function PresetTable({
                                 </div>
                               )}
 
-                              {row.origin === 'local' && clientRangeText != null && (
+                              {clientRangeText != null && (
                                 <div className={s.dRow}>
                                   <span className={s.dKey}>
                                     {tr('presets.table.detail.key.clientRange')}
@@ -2184,7 +2191,7 @@ export default function PresetTable({
                                   <span className={s.dVal}>{clientRangeText}</span>
                                 </div>
                               )}
-                              {row.origin === 'local' && sourceUpdatedText != null && (
+                              {sourceUpdatedText != null && (
                                 <div className={s.dRow}>
                                   <span className={s.dKey}>
                                     {tr('presets.table.detail.key.sourceUpdated')}

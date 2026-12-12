@@ -91,7 +91,7 @@ import type {
   PresetCompatibilityRule,
 } from '../../api/contract'
 import { CLIENT_ASSET_CAPABILITIES } from '../../api/assetCapabilities'
-import { formatVersionRange } from './versionRangeText'
+import { clientRangeTextOf } from './versionRangeText'
 import { isAppError } from '../../api/contract'
 import { useLocale, useT } from '../../i18n'
 import { localizeMachines } from '../shared/dataLabel'
@@ -848,14 +848,7 @@ export function usePresetData(importRevision = 0): PresetData {
       sourceChannel: catalog.sourceChannel ?? null,
       assetReleases: catalog.assetReleases ?? [],
       compatibilityRules: catalog.compatibilityRules ?? [],
-      clientRangeText: (() => {
-        const rule = (catalog.compatibilityRules ?? []).find(
-          (r) => r.signature === catalog.structureSignature && r.signature !== '',
-        )
-        return rule === undefined
-          ? null
-          : formatVersionRange({ min: rule.minClient, maxExclusive: rule.maxClientExclusive ?? null })
-      })(),
+      clientRangeText: clientRangeTextOf(catalog),
       generatedAtByFile: catalog.generatedAtByFile ?? {},
       sourceUpdatedAt: catalog.sourceUpdatedAt ?? null,
       sourceUpdatedCommit: catalog.sourceUpdatedCommit ?? null,

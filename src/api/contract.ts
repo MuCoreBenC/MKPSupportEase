@@ -2370,6 +2370,8 @@ export interface RuntimeCatalog {
   assetReleases?: PresetAssetRelease[]
   /** 兼容规则目录侧副本，与结构规则表同源 */
   compatibilityRules?: PresetCompatibilityRule[]
+  /** 结构签名：与 compatibilityRules[].signature 配对，取当前适用范围 */
+  structureSignature?: string
 }
 
 /**

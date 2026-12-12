@@ -66,6 +66,23 @@ export interface VersionRange {
   maxExclusive: string | null
 }
 
+/** 从当前结构签名对应的规则取适用范围文本；缺签名/规则就如实没有。 */
+export function clientRangeTextOf(catalog: {
+  structureSignature?: string
+  compatibilityRules?: Array<{
+    signature: string
+    minClient: string
+    maxClientExclusive?: string | null
+  }>
+}): string | null {
+  const signature = catalog.structureSignature
+  if (signature === undefined || signature === '') return null
+  const rule = (catalog.compatibilityRules ?? []).find((r) => r.signature === signature)
+  return rule === undefined
+    ? null
+    : formatVersionRange({ min: rule.minClient, maxExclusive: rule.maxClientExclusive ?? null })
+}
+
 /**
  * `>=min <max` → `min ～ max-1`；只有下限 → `≥ min`；
  * 不含下界 / 预览边界 / 无法解析 → 返回原始范围字符串。

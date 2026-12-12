@@ -662,6 +662,16 @@ export function identityRefOf(key: string | null | undefined): string | null {
 }
 
 /**
+ * 详情里分支的短显：分支名后面跟着数据空间路径时只留分支部分。
+ * `feat/x/preset-data/development/delivery` → `feat/x`；完整值仍由调用方保留供悬停。
+ */
+export function shortBranchOf(ref: string | null | undefined): string | null {
+  if (!ref) return null
+  const cut = ref.indexOf('/preset-data/')
+  return cut > 0 ? ref.slice(0, cut) : ref
+}
+
+/**
  * 这份用户文件是不是**下载建的主份**。
  *
  * 云端那一行只认它：同一份云端可能被「另存为 / 复制」出好几份，副本各有各的
@@ -714,7 +724,7 @@ export function sourceLabelOf(key: string | null | undefined): string | null {
   const at = rest.lastIndexOf('@')
   const repo = at >= 0 ? rest.slice(0, at) : rest
   const ref = at >= 0 ? rest.slice(at + 1) : null
-  const suffix = ref !== null && ref !== '-' ? ref : null
+  const suffix = shortBranchOf(ref !== null && ref !== '-' ? ref : null)
   if (platform === 'github' || platform === 'gitee') {
     return [identityLineOf(key), repo, suffix].filter(Boolean).join(' · ')
   }

@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { formatVersionRange } from './versionRangeText'
 
 describe('formatVersionRange', () => {
+  it('当前 development catalog 的 0.0.6/0.0.21 显示为 0.0.6 ～ 0.0.20', () => {
+    expect(formatVersionRange({ min: '0.0.6', maxExclusive: '0.0.21' })).toBe('0.0.6 ～ 0.0.20')
+  })
+
   it('把闭区间写成人话', () => {
     expect(formatVersionRange({ min: '0.0.19', maxExclusive: '0.0.21' })).toBe('0.0.19 ～ 0.0.20')
   })
