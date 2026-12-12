@@ -644,6 +644,7 @@ fn build_platform(
             &p.code.repo,
             &started,
             prefer,
+            source_commit,
             deadline,
             summary,
         )?;

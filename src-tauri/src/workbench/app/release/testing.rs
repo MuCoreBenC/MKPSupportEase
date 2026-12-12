@@ -533,6 +533,7 @@ impl super::ci::Ci for FakeCi {
         _repo: &str,
         _created_after: &str,
         prefer: Option<u64>,
+        _source_commit: &str,
         _deadline: std::time::Instant,
         summary: &mut Vec<String>,
     ) -> Result<WorkflowRun, AppError> {
