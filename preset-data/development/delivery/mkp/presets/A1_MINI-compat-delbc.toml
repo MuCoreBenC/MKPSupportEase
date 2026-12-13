@@ -139,8 +139,6 @@ z_calibration_mode = "new" # Z校准模式(original=原版,new=新版)
 
 [compat_probe]
 compatProbeA = 5.0 # 兼容探测 A (mm)
-compatProbeB = true # 兼容探测 B (switch)
-compatProbeC = "balanced" # 兼容探测 C (choice)
 compatProbeD = 12 # 兼容探测 D (count)
 compatProbeE = 40.0 # 兼容探测 E (mm)
 compatProbeF = false # 兼容探测 F (switch)

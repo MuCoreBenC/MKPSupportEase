@@ -146,7 +146,7 @@
       "machineId": "A1_MINI",
       "fileName": "A1_MINI-compat-edit.toml",
       "relativePath": "delivery/mkp/presets/A1_MINI-compat-edit.toml",
-      "sha256": "9aaf02695f5c481ba2dff501a8238d3252b7f8c076ba307638ae158a692c64af",
+      "sha256": "ed8a8c609b631935d641ae964d0d08d0ce2b91f4aa88214dd7defabe07313fe9",
       "size": 7060
     },
     {
@@ -173,8 +173,8 @@
       "machineId": "A1_MINI",
       "fileName": "A1_MINI-compat-delbc.toml",
       "relativePath": "delivery/mkp/presets/A1_MINI-compat-delbc.toml",
-      "sha256": "4472e6e3c57391f003fb1ade5f6feb499c6bb99ab3ac1a8047597a9a39c31c27",
-      "size": 7060
+      "sha256": "50e015f0379465d7cfe593734a45aa29c3b0c999699d3cbf47be986909ac8c0e",
+      "size": 6962
     },
     {
       "id": "A1_MINI-compat-deld.toml",
@@ -182,8 +182,8 @@
       "machineId": "A1_MINI",
       "fileName": "A1_MINI-compat-deld.toml",
       "relativePath": "delivery/mkp/presets/A1_MINI-compat-deld.toml",
-      "sha256": "a2035e465042a25736e388973c2f2909f4716d14b64835a29d93e78c82049803",
-      "size": 7058
+      "sha256": "44b5a7a1cc9c4321d6c147b7e3a417cb6f245d71405e4fc8e1926e0f89ac9780",
+      "size": 7015
     }
   ]
 }

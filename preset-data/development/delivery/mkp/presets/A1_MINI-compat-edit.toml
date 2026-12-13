@@ -138,7 +138,7 @@ xy_calibration_mode = "new" # XY校准模式(original=原版,new=新版)
 z_calibration_mode = "new" # Z校准模式(original=原版,new=新版)
 
 [compat_probe]
-compatProbeA = 1.5 # 兼容探测 A (mm)
+compatProbeA = 2.5 # 兼容探测 A (mm)
 compatProbeB = true # 兼容探测 B (switch)
 compatProbeC = "balanced" # 兼容探测 C (choice)
 compatProbeD = 7 # 兼容探测 D (count)
