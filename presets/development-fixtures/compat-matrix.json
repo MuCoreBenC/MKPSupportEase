@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "note": "Development-only compatibility matrix. This file is data, not shipped to production.",
+  "note": "Development-only compatibility matrix. This file is data, not shipped to production. Stage 5 (preview.5): COMPAT_DELBC drops B/C field definitions; COMPAT_DELD drops only the D value while keeping the D field definition.",
   "tab": {
     "id": "compat",
     "label": "兼容测试",
