@@ -872,4 +872,91 @@ mod tests {
         );
         assert!(unknown[0].chosen.is_some(), "未知字段能力不误伤老数据");
     }
+
+    #[test]
+    fn incompatible_newest_release_falls_back_to_last_compatible() {
+        use super::*;
+        use crate::runtime::structure::{ClientFieldProfile, FieldManifest, FieldMeta};
+
+        let mut v4 = mkp("0.20.1.0", 2);
+        let mut v5 = mkp("0.20.2.0", 2);
+        let fields = |names: &[&str]| FieldManifest {
+            signature: "2242174c52e8a9b6".to_owned(),
+            baseline_fields: vec!["compatProbeA".to_owned(), "compatProbeD".to_owned()],
+            fields: names
+                .iter()
+                .map(|n| FieldMeta {
+                    path: format!("toolhead.{n}"),
+                    shape: "string".to_owned(),
+                    required: *n == "compatProbeA" || *n == "compatProbeD",
+                })
+                .collect(),
+        };
+        v4.field_manifest = Some(fields(&[
+            "compatProbeA",
+            "compatProbeB",
+            "compatProbeC",
+            "compatProbeD",
+        ]));
+        v5.field_manifest = Some(fields(&["compatProbeA", "compatProbeD"]));
+        let rules = vec![CompatibilityRule {
+            signature: "2242174c52e8a9b6".to_owned(),
+            schema_version: 2,
+            required_capabilities: vec![],
+            baseline_fields: vec![
+                "compatProbeA".to_owned(),
+                "compatProbeB".to_owned(),
+                "compatProbeC".to_owned(),
+                "compatProbeD".to_owned(),
+            ],
+            min_client: "0.0.6".to_owned(),
+            max_client_exclusive: None,
+            client_fields: vec![ClientFieldProfile {
+                version: "0.0.20-preview.4".to_owned(),
+                baseline_fields: vec![
+                    "compatProbeA".to_owned(),
+                    "compatProbeB".to_owned(),
+                    "compatProbeC".to_owned(),
+                    "compatProbeD".to_owned(),
+                ],
+                known_fields: vec![
+                    "compatProbeA".to_owned(),
+                    "compatProbeB".to_owned(),
+                    "compatProbeC".to_owned(),
+                    "compatProbeD".to_owned(),
+                ],
+                capability_fields: vec![],
+                projected_fields: vec![],
+                strict_unknown_fields: false,
+            }],
+            note: String::new(),
+        }];
+        let client = ClientCapabilities {
+            supported_schema_versions: vec![2],
+            capabilities: vec![],
+            client_version: Some("0.0.20-preview.4".to_owned()),
+        };
+        let requests = vec![AssetRequest {
+            asset_kind: AssetKind::Mkp,
+            asset_key: "A1_MINI-fast".into(),
+        }];
+        let out = resolve_assets(&ResolveInput {
+            releases: &[v4.clone(), v5.clone()],
+            rules: &rules,
+            channel: None,
+            client: &client,
+            requests: &requests,
+            field_manifest: None,
+        });
+        assert_eq!(
+            out[0].chosen.as_ref().unwrap().version,
+            "0.20.1.0",
+            "新版删字段后回落到最后兼容版"
+        );
+        assert_eq!(
+            out[0].field_verdict.as_ref().unwrap().verdict,
+            "Compatible",
+            "选中的是回落后兼容的旧候选；v5 的不兼容理由只在没有候选时兜底展示"
+        );
+    }
 }

@@ -515,6 +515,8 @@ export interface Params {
 
   /** 显示值：draft ?? saved */
   valueOf: (key: string) => string
+  /** 这一份预设是否真的写了该参数；false = 只有字段定义、没有值 */
+  hasValueOf: (key: string) => boolean
   /** 已保存的那一层。行上的「↩」chip 与保存确认都要它 */
   savedValueOf: (key: string) => string
   /** 这一项上一次保存之前的值（2026-10-21；没记录过 = null） */
@@ -1523,6 +1525,15 @@ export function useParams(opts: UseParamsOptions = {}): Params {
       (editingLocal ? fileValues.get(key) : undefined) ??
       combo?.baseByKey.get(key) ??
       '',
+    [combo, editingLocal, fileValues, machineId, saved, versionId],
+  )
+
+  /* 字段定义存在、但这一份预设没写这个参数值时为真。空串是合法值，不算缺失。 */
+  const hasValueOf = useCallback(
+    (key: string) =>
+      saved.has(cellKey(machineId, versionId, key)) ||
+      (editingLocal && fileValues.has(key)) ||
+      (combo?.baseByKey.has(key) ?? false),
     [combo, editingLocal, fileValues, machineId, saved, versionId],
   )
 
@@ -2761,6 +2772,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
     placeOf,
     total: combo?.defs.length ?? 0,
     valueOf,
+    hasValueOf,
     savedValueOf,
     dirtyOf,
     dirtyCount: dirtyKeys.length,

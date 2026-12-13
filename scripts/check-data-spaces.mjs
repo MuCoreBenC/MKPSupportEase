@@ -60,7 +60,15 @@ for (const space of SPACES) {
     `${space} ${isDevSnapshot ? 'files 非空（测试快照）' : 'files 为空（M0 不伪造资产）'}`,
     Array.isArray(catalog.files) && (isDevSnapshot ? catalog.files.length > 0 : catalog.files.length === 0)
   )
-  check(`${space} assetReleases 为空（不伪造正式 Release）`, Array.isArray(catalog.assetReleases) && catalog.assetReleases.length === 0)
+  const releases = Array.isArray(catalog.assetReleases) ? catalog.assetReleases : []
+  const devReleasesAreFixtures = releases.every((r) =>
+    r?.assetKind === 'mkp' && typeof r.tag === 'string' && r.tag.startsWith('test-preset-v')
+  )
+  check(
+    `${space} ${isDevSnapshot ? 'assetReleases 只含测试候选' : 'assetReleases 为空（不伪造正式 Release）'}`,
+    Array.isArray(catalog.assetReleases) && (isDevSnapshot ? devReleasesAreFixtures : releases.length === 0),
+    isDevSnapshot && !devReleasesAreFixtures ? 'development 只接受 test-preset-v* 候选，正式 preset-v* 仍禁止' : undefined
+  )
   if (isDevSnapshot) {
     check('development sourceChannel=development', catalog.sourceChannel === 'development', String(catalog.sourceChannel))
     check('development 有完整 SHA 快照身份', /^dev-rev-[0-9a-f]{40}$|^dev-rev-[0-9a-f]{64}$/.test(catalog.developmentRevision ?? ''), String(catalog.developmentRevision))

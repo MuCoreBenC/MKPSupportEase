@@ -7091,6 +7091,368 @@
         "pinned": false,
         "omitWhenUnset": false,
         "serialization": null
+      },
+      {
+        "key": "toolhead.compatProbeA",
+        "configKey": "compatProbeA",
+        "tomlKey": "compatProbeA",
+        "jsonKey": "compatProbeA",
+        "label": "探测 A · 步进",
+        "labelEn": "Probe A · stepper",
+        "labelJa": "プローブ A · ステッパー",
+        "labelTw": "探測 A · 步進",
+        "desc": "可编辑的步进参数，用于观察正常内容更新。",
+        "descEn": "Editable stepper parameter for observing ordinary content updates.",
+        "descJa": "通常のコンテンツ更新を観察するための編集可能なステッパー。",
+        "descTw": "用於觀察一般內容更新的可編輯步進參數。",
+        "tomlComment": "兼容探测 A (mm)",
+        "valueType": "float",
+        "uiComponent": "number",
+        "defaultValue": 1.5,
+        "scope": "universal",
+        "section": "compat_probe",
+        "layout": {
+          "order": 1,
+          "sectionId": "compat_probe"
+        },
+        "min": 0,
+        "max": 10,
+        "step": 0.5,
+        "unit": "mm",
+        "parentKey": null,
+        "showWhen": null,
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {
+          "A1_MINI:COMPAT_EDIT": 1.5,
+          "A1_MINI:COMPAT_STABLE": 3,
+          "A1_MINI:COMPAT_ADD": 4,
+          "A1_MINI:COMPAT_DELBC": 5,
+          "A1_MINI:COMPAT_DELD": 6
+        },
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "serialization": null,
+        "requiresClientVersion": "0.0.20-preview.4"
+      },
+      {
+        "key": "toolhead.compatProbeB",
+        "configKey": "compatProbeB",
+        "tomlKey": "compatProbeB",
+        "jsonKey": "compatProbeB",
+        "label": "探测 B · 开关",
+        "labelEn": "Probe B · switch",
+        "labelJa": "プローブ B · スイッチ",
+        "labelTw": "探測 B · 開關",
+        "desc": "布尔开关字段，阶段 5 会删除它的字段定义。",
+        "descEn": "Boolean switch whose field definition is removed in stage 5.",
+        "descJa": "ステージ 5 でフィールド定義が削除されるブールスイッチ。",
+        "descTw": "階段 5 會刪除欄位定義的布林開關。",
+        "tomlComment": "兼容探测 B (switch)",
+        "valueType": "bool",
+        "uiComponent": "switch",
+        "defaultValue": true,
+        "scope": "universal",
+        "section": "compat_probe",
+        "layout": {
+          "order": 2,
+          "sectionId": "compat_probe"
+        },
+        "min": null,
+        "max": null,
+        "step": null,
+        "unit": null,
+        "parentKey": null,
+        "showWhen": null,
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {
+          "A1_MINI:COMPAT_EDIT": true,
+          "A1_MINI:COMPAT_STABLE": false,
+          "A1_MINI:COMPAT_ADD": true,
+          "A1_MINI:COMPAT_DELBC": true,
+          "A1_MINI:COMPAT_DELD": false
+        },
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "serialization": null,
+        "requiresClientVersion": "0.0.20-preview.4"
+      },
+      {
+        "key": "toolhead.compatProbeC",
+        "configKey": "compatProbeC",
+        "tomlKey": "compatProbeC",
+        "jsonKey": "compatProbeC",
+        "label": "探测 C · 选项",
+        "labelEn": "Probe C · choice",
+        "labelJa": "プローブ C · 選択",
+        "labelTw": "探測 C · 選項",
+        "desc": "选项字段，阶段 5 会删除它的字段定义。",
+        "descEn": "Choice field whose field definition is removed in stage 5.",
+        "descJa": "ステージ 5 でフィールド定義が削除される選択フィールド。",
+        "descTw": "階段 5 會刪除欄位定義的選項欄位。",
+        "tomlComment": "兼容探测 C (choice)",
+        "valueType": "string",
+        "uiComponent": "choice",
+        "defaultValue": "balanced",
+        "scope": "universal",
+        "section": "compat_probe",
+        "layout": {
+          "order": 3,
+          "sectionId": "compat_probe"
+        },
+        "min": null,
+        "max": null,
+        "step": null,
+        "unit": null,
+        "parentKey": null,
+        "showWhen": null,
+        "choices": [
+          {
+            "value": "compact",
+            "label": "紧凑"
+          },
+          {
+            "value": "balanced",
+            "label": "均衡"
+          },
+          {
+            "value": "wide",
+            "label": "宽泛"
+          }
+        ],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {
+          "A1_MINI:COMPAT_EDIT": "balanced",
+          "A1_MINI:COMPAT_STABLE": "compact",
+          "A1_MINI:COMPAT_ADD": "wide",
+          "A1_MINI:COMPAT_DELBC": "balanced",
+          "A1_MINI:COMPAT_DELD": "wide"
+        },
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "serialization": null,
+        "requiresClientVersion": "0.0.20-preview.4"
+      },
+      {
+        "key": "toolhead.compatProbeD",
+        "configKey": "compatProbeD",
+        "tomlKey": "compatProbeD",
+        "jsonKey": "compatProbeD",
+        "label": "探测 D · 计数",
+        "labelEn": "Probe D · count",
+        "labelJa": "プローブ D · カウント",
+        "labelTw": "探測 D · 計數",
+        "desc": "整数计数；阶段 5 只从 deld 预设删除参数值，字段定义保留。",
+        "descEn": "Integer count; stage 5 removes only the value from the deld preset, keeping the definition.",
+        "descJa": "整数カウント。ステージ 5 では deld プリセットの値だけを削除し定義は残す。",
+        "descTw": "整數計數；階段 5 只從 deld 預設刪除值，欄位定義保留。",
+        "tomlComment": "兼容探测 D (count)",
+        "valueType": "int",
+        "uiComponent": "number",
+        "defaultValue": 7,
+        "scope": "universal",
+        "section": "compat_probe",
+        "layout": {
+          "order": 4,
+          "sectionId": "compat_probe"
+        },
+        "min": 1,
+        "max": 20,
+        "step": 1,
+        "unit": "次",
+        "parentKey": null,
+        "showWhen": null,
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {
+          "A1_MINI:COMPAT_EDIT": 7,
+          "A1_MINI:COMPAT_STABLE": 9,
+          "A1_MINI:COMPAT_ADD": 11,
+          "A1_MINI:COMPAT_DELBC": 12,
+          "A1_MINI:COMPAT_DELD": 14
+        },
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "serialization": null,
+        "requiresClientVersion": "0.0.20-preview.4"
+      },
+      {
+        "key": "toolhead.compatProbeE",
+        "configKey": "compatProbeE",
+        "tomlKey": "compatProbeE",
+        "jsonKey": "compatProbeE",
+        "label": "探测 E · 新增步进",
+        "labelEn": "Probe E · added stepper",
+        "labelJa": "プローブ E · 追加ステッパー",
+        "labelTw": "探測 E · 新增步進",
+        "desc": "preview.4 新增字段，preview.3 客户端应灰显并提示更新。",
+        "descEn": "Added in preview.4; preview.3 clients should lock it and prompt for an update.",
+        "descJa": "preview.4 で追加。preview.3 クライアントではロックされ更新を促す。",
+        "descTw": "preview.4 新增；preview.3 用戶端應灰顯並提示更新。",
+        "tomlComment": "兼容探测 E (mm)",
+        "valueType": "float",
+        "uiComponent": "number",
+        "defaultValue": 25,
+        "scope": "universal",
+        "section": "compat_probe",
+        "layout": {
+          "order": 5,
+          "sectionId": "compat_probe"
+        },
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "unit": "mm",
+        "parentKey": null,
+        "showWhen": null,
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {
+          "A1_MINI:COMPAT_EDIT": 25,
+          "A1_MINI:COMPAT_STABLE": 25,
+          "A1_MINI:COMPAT_ADD": 50,
+          "A1_MINI:COMPAT_DELBC": 25,
+          "A1_MINI:COMPAT_DELD": 25
+        },
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "serialization": null,
+        "requiresClientVersion": "0.0.20-preview.4"
+      },
+      {
+        "key": "toolhead.compatProbeF",
+        "configKey": "compatProbeF",
+        "tomlKey": "compatProbeF",
+        "jsonKey": "compatProbeF",
+        "label": "探测 F · 新增开关",
+        "labelEn": "Probe F · added switch",
+        "labelJa": "プローブ F · 追加スイッチ",
+        "labelTw": "探測 F · 新增開關",
+        "desc": "preview.4 新增开关字段。",
+        "descEn": "Boolean switch added in preview.4.",
+        "descJa": "preview.4 で追加されたブールスイッチ。",
+        "descTw": "preview.4 新增的布林開關。",
+        "tomlComment": "兼容探测 F (switch)",
+        "valueType": "bool",
+        "uiComponent": "switch",
+        "defaultValue": false,
+        "scope": "universal",
+        "section": "compat_probe",
+        "layout": {
+          "order": 6,
+          "sectionId": "compat_probe"
+        },
+        "min": null,
+        "max": null,
+        "step": null,
+        "unit": null,
+        "parentKey": null,
+        "showWhen": null,
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {
+          "A1_MINI:COMPAT_EDIT": false,
+          "A1_MINI:COMPAT_STABLE": false,
+          "A1_MINI:COMPAT_ADD": true,
+          "A1_MINI:COMPAT_DELBC": false,
+          "A1_MINI:COMPAT_DELD": false
+        },
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "serialization": null,
+        "requiresClientVersion": "0.0.20-preview.4"
+      },
+      {
+        "key": "toolhead.compatProbeG",
+        "configKey": "compatProbeG",
+        "tomlKey": "compatProbeG",
+        "jsonKey": "compatProbeG",
+        "label": "探测 G · 新增选项",
+        "labelEn": "Probe G · added choice",
+        "labelJa": "プローブ G · 追加選択",
+        "labelTw": "探測 G · 新增選項",
+        "desc": "preview.4 新增选项字段。",
+        "descEn": "Choice field added in preview.4.",
+        "descJa": "preview.4 で追加された選択フィールド。",
+        "descTw": "preview.4 新增的選項欄位。",
+        "tomlComment": "兼容探测 G (choice)",
+        "valueType": "string",
+        "uiComponent": "choice",
+        "defaultValue": "auto",
+        "scope": "universal",
+        "section": "compat_probe",
+        "layout": {
+          "order": 7,
+          "sectionId": "compat_probe"
+        },
+        "min": null,
+        "max": null,
+        "step": null,
+        "unit": null,
+        "parentKey": null,
+        "showWhen": null,
+        "choices": [
+          {
+            "value": "auto",
+            "label": "自动"
+          },
+          {
+            "value": "manual",
+            "label": "手动"
+          },
+          {
+            "value": "off",
+            "label": "关闭"
+          }
+        ],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {
+          "A1_MINI:COMPAT_EDIT": "auto",
+          "A1_MINI:COMPAT_STABLE": "auto",
+          "A1_MINI:COMPAT_ADD": "manual",
+          "A1_MINI:COMPAT_DELBC": "auto",
+          "A1_MINI:COMPAT_DELD": "auto"
+        },
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "serialization": null,
+        "requiresClientVersion": "0.0.20-preview.4"
       }
     ],
     "tabs": [
@@ -7384,6 +7746,29 @@
             "descriptionJa": "タワー離脱と螺旋の低レベル動作パラメータ",
             "descriptionTw": "離塔與螺旋的底層動作參數",
             "order": 0
+          }
+        ]
+      },
+      {
+        "id": "compat",
+        "label": "兼容测试",
+        "labelEn": "Compatibility probes",
+        "labelJa": "互換性テスト",
+        "labelTw": "相容性測試",
+        "order": 99,
+        "icon": "wrench",
+        "sections": [
+          {
+            "id": "compat_probe",
+            "label": "兼容探测",
+            "labelEn": "Compatibility probes",
+            "labelJa": "互換性プローブ",
+            "labelTw": "相容性探測",
+            "description": "用于验证新旧客户端字段兼容行为的真实参数。",
+            "descriptionEn": "Real parameters used to verify client field compatibility behavior.",
+            "descriptionJa": "新旧クライアントのフィールド互換動作を検証するための実際のパラメーター。",
+            "descriptionTw": "用於驗證新舊用戶端欄位相容行為的真實參數。",
+            "order": 99
           }
         ]
       }
@@ -8087,6 +8472,49 @@
             "visible": null
           }
         ]
+      },
+      {
+        "id": "compat",
+        "sections": [
+          {
+            "id": "compat_probe",
+            "items": [
+              {
+                "id": "item_compatProbeA",
+                "paramKey": "toolhead.compatProbeA"
+              },
+              {
+                "id": "item_compatProbeB",
+                "paramKey": "toolhead.compatProbeB"
+              },
+              {
+                "id": "item_compatProbeC",
+                "paramKey": "toolhead.compatProbeC"
+              },
+              {
+                "id": "item_compatProbeD",
+                "paramKey": "toolhead.compatProbeD"
+              },
+              {
+                "id": "item_compatProbeE",
+                "paramKey": "toolhead.compatProbeE"
+              },
+              {
+                "id": "item_compatProbeF",
+                "paramKey": "toolhead.compatProbeF"
+              },
+              {
+                "id": "item_compatProbeG",
+                "paramKey": "toolhead.compatProbeG"
+              }
+            ],
+            "component": null,
+            "showWhen": null,
+            "layout": null,
+            "width": null,
+            "visible": null
+          }
+        ]
       }
     ]
   },
@@ -8390,6 +8818,51 @@
       "versionId": "",
       "sha256": "a4431d818e5593d39e11eeef9c90bd61465d4949d36da066631666f69f9f20f9",
       "size": 159052
+    },
+    {
+      "kind": "mkp_preset",
+      "fileName": "A1_MINI-compat-edit.toml",
+      "path": "delivery/mkp/presets/A1_MINI-compat-edit.toml",
+      "machineId": "A1_MINI",
+      "versionId": "COMPAT_EDIT",
+      "sha256": "ca45ec7ce2bbc5f3ee0bd7fe9e7fcfbf3bc22fe14aa130140384a5a9e57caf56",
+      "size": 6922
+    },
+    {
+      "kind": "mkp_preset",
+      "fileName": "A1_MINI-compat-stable.toml",
+      "path": "delivery/mkp/presets/A1_MINI-compat-stable.toml",
+      "machineId": "A1_MINI",
+      "versionId": "COMPAT_STABLE",
+      "sha256": "b0b4c4fc595acd98fe6dfabb655afee8e50262c2d88b85700106dd2c867e8772",
+      "size": 6922
+    },
+    {
+      "kind": "mkp_preset",
+      "fileName": "A1_MINI-compat-add.toml",
+      "path": "delivery/mkp/presets/A1_MINI-compat-add.toml",
+      "machineId": "A1_MINI",
+      "versionId": "COMPAT_ADD",
+      "sha256": "98be6decedabf360762a4113925854e177ecd2c87af2da7940c1f8943a0caf7d",
+      "size": 7057
+    },
+    {
+      "kind": "mkp_preset",
+      "fileName": "A1_MINI-compat-delbc.toml",
+      "path": "delivery/mkp/presets/A1_MINI-compat-delbc.toml",
+      "machineId": "A1_MINI",
+      "versionId": "COMPAT_DELBC",
+      "sha256": "69788dac0c5e6dfbe17555296948abc9dd06ae0b15cc64f9483b02e249131857",
+      "size": 6923
+    },
+    {
+      "kind": "mkp_preset",
+      "fileName": "A1_MINI-compat-deld.toml",
+      "path": "delivery/mkp/presets/A1_MINI-compat-deld.toml",
+      "machineId": "A1_MINI",
+      "versionId": "COMPAT_DELD",
+      "sha256": "d84b477ceffe19e216c2ad5c5e4dcfa8d58768576e1bb824b6d605dab5a8d751",
+      "size": 6920
     }
   ],
   "generatedAtByFile": {
@@ -8406,7 +8879,3878 @@
   "minClientVersion": "0.0.6",
   "catalogId": "support-ease",
   "publishSerial": 2,
-  "assetReleases": [],
+  "assetReleases": [
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/COMPAT_EDIT",
+      "tag": "test-preset-v0.0.20.4",
+      "commitSha": "compat-fixture-v4",
+      "version": "0.0.20.4",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "fieldManifest": {
+        "signature": "2242174c52e8a9b6",
+        "baselineFields": [
+          "id",
+          "name",
+          "type",
+          "display",
+          "machineId",
+          "catalogSchema",
+          "files",
+          "fileName",
+          "kind",
+          "path",
+          "versionId",
+          "brand",
+          "bedSize",
+          "calibration",
+          "edgeZone",
+          "flags",
+          "glueArea",
+          "movementRange",
+          "versions",
+          "points",
+          "bodyPath",
+          "d",
+          "frame",
+          "w",
+          "configKey",
+          "defaultValue",
+          "desc",
+          "jsonKey",
+          "key",
+          "label",
+          "layout",
+          "scope",
+          "section",
+          "tomlComment",
+          "tomlKey",
+          "uiComponent",
+          "valueType",
+          "order",
+          "revision",
+          "compatProbeA",
+          "compatProbeD"
+        ],
+        "fields": [
+          {
+            "path": "assetLqip",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "assetReleases",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "assets",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "assets[*].delivery",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "assets[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "assets[*].machineId",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "assets[*].name",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "assets[*].path",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "assets[*].type",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "brands",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "brands[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "brands[*].logo",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "brands[*].name",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "brands[*].nameEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "bundles",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "bundles[*].assetRefs",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "bundles[*].display",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "bundles[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "bundles[*].machineId",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "bundles[*].updatedAt",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "catalogSchema",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "compatibilityRules",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "files",
+            "shape": "array",
+            "required": true
+          },
+          {
+            "path": "files[*].fileName",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "files[*].kind",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "files[*].machineId",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "files[*].path",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "files[*].versionId",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "generatedAtByFile",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "groups",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "machines",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "machines[*].brand",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "machines[*].defaultBundle",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].defaultPlateId",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].dimensions",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "machines[*].dimensions.bedSize",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "machines[*].dimensions.calibration",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "machines[*].dimensions.edgeZone",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "machines[*].dimensions.flags",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "machines[*].dimensions.glueArea",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "machines[*].dimensions.movementRange",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "machines[*].display",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "machines[*].externalAliases",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "machines[*].icon",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "machines[*].image",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].imageVariant",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "machines[*].name",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].plateIds",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions",
+            "shape": "array",
+            "required": true
+          },
+          {
+            "path": "machines[*].versions[*].description",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].descriptionEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].descriptionJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].descriptionTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "machines[*].versions[*].image",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].name",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "machines[*].versions[*].nameEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].nameJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].nameTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].recommendedBundle",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].tag",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].tagEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].tagJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].tagTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].zones",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "machines[*].zones[*].points",
+            "shape": "array",
+            "required": true
+          },
+          {
+            "path": "plates",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "plates[*].bodyPath",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "plates[*].d",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "plates[*].frame",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "plates[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "plates[*].name",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "plates[*].path",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "plates[*].w",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "registry",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "registry.layout",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.layout[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.layout[*].sections",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.params",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].choices",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].configKey",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].defaultValue",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].deprecated",
+            "shape": "bool",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].desc",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].descEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].descJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].descTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].jsonKey",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].key",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].label",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].labelEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].labelJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].labelTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].layout",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].machineFilter",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].machineMaxVariants",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].machineMinVariants",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].machineVariants",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].max",
+            "shape": "number",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].mergeGroup",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].min",
+            "shape": "number",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].omitWhenUnset",
+            "shape": "bool",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].parentKey",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].pinned",
+            "shape": "bool",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].scope",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].section",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].serialization",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].showWhen",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].step",
+            "shape": "number",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].tomlComment",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].tomlKey",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].uiComponent",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].unit",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].valueType",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].variantMode",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "registry.tabs",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].icon",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.tabs[*].label",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.tabs[*].labelEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].labelJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].labelTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].order",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "registry.tabs[*].sections",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].description",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].descriptionEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].descriptionJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].descriptionTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.tabs[*].sections[*].label",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.tabs[*].sections[*].labelEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].labelJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].labelTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].order",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "revision",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "structureSignature",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "toolhead.compatProbeA",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "toolhead.compatProbeB",
+            "shape": "boolean",
+            "required": false
+          },
+          {
+            "path": "toolhead.compatProbeC",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "toolhead.compatProbeD",
+            "shape": "number",
+            "required": true
+          }
+        ]
+      },
+      "sourcePath": null,
+      "sha256": "ca45ec7ce2bbc5f3ee0bd7fe9e7fcfbf3bc22fe14aa130140384a5a9e57caf56",
+      "size": 6922,
+      "status": "active",
+      "publishedAt": "2026-12-12T19:53:27.743Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/COMPAT_STABLE",
+      "tag": "test-preset-v0.0.20.4",
+      "commitSha": "compat-fixture-v4",
+      "version": "0.0.20.4",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "fieldManifest": {
+        "signature": "2242174c52e8a9b6",
+        "baselineFields": [
+          "id",
+          "name",
+          "type",
+          "display",
+          "machineId",
+          "catalogSchema",
+          "files",
+          "fileName",
+          "kind",
+          "path",
+          "versionId",
+          "brand",
+          "bedSize",
+          "calibration",
+          "edgeZone",
+          "flags",
+          "glueArea",
+          "movementRange",
+          "versions",
+          "points",
+          "bodyPath",
+          "d",
+          "frame",
+          "w",
+          "configKey",
+          "defaultValue",
+          "desc",
+          "jsonKey",
+          "key",
+          "label",
+          "layout",
+          "scope",
+          "section",
+          "tomlComment",
+          "tomlKey",
+          "uiComponent",
+          "valueType",
+          "order",
+          "revision",
+          "compatProbeA",
+          "compatProbeD"
+        ],
+        "fields": [
+          {
+            "path": "assetLqip",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "assetReleases",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "assets",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "assets[*].delivery",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "assets[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "assets[*].machineId",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "assets[*].name",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "assets[*].path",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "assets[*].type",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "brands",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "brands[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "brands[*].logo",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "brands[*].name",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "brands[*].nameEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "bundles",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "bundles[*].assetRefs",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "bundles[*].display",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "bundles[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "bundles[*].machineId",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "bundles[*].updatedAt",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "catalogSchema",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "compatibilityRules",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "files",
+            "shape": "array",
+            "required": true
+          },
+          {
+            "path": "files[*].fileName",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "files[*].kind",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "files[*].machineId",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "files[*].path",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "files[*].versionId",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "generatedAtByFile",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "groups",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "machines",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "machines[*].brand",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "machines[*].defaultBundle",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].defaultPlateId",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].dimensions",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "machines[*].dimensions.bedSize",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "machines[*].dimensions.calibration",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "machines[*].dimensions.edgeZone",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "machines[*].dimensions.flags",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "machines[*].dimensions.glueArea",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "machines[*].dimensions.movementRange",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "machines[*].display",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "machines[*].externalAliases",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "machines[*].icon",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "machines[*].image",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].imageVariant",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "machines[*].name",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].plateIds",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions",
+            "shape": "array",
+            "required": true
+          },
+          {
+            "path": "machines[*].versions[*].description",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].descriptionEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].descriptionJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].descriptionTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "machines[*].versions[*].image",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].name",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "machines[*].versions[*].nameEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].nameJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].nameTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].recommendedBundle",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].tag",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].tagEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].tagJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].tagTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].zones",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "machines[*].zones[*].points",
+            "shape": "array",
+            "required": true
+          },
+          {
+            "path": "plates",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "plates[*].bodyPath",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "plates[*].d",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "plates[*].frame",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "plates[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "plates[*].name",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "plates[*].path",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "plates[*].w",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "registry",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "registry.layout",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.layout[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.layout[*].sections",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.params",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].choices",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].configKey",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].defaultValue",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].deprecated",
+            "shape": "bool",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].desc",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].descEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].descJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].descTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].jsonKey",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].key",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].label",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].labelEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].labelJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].labelTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].layout",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].machineFilter",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].machineMaxVariants",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].machineMinVariants",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].machineVariants",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].max",
+            "shape": "number",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].mergeGroup",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].min",
+            "shape": "number",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].omitWhenUnset",
+            "shape": "bool",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].parentKey",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].pinned",
+            "shape": "bool",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].scope",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].section",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].serialization",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].showWhen",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].step",
+            "shape": "number",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].tomlComment",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].tomlKey",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].uiComponent",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].unit",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].valueType",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].variantMode",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "registry.tabs",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].icon",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.tabs[*].label",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.tabs[*].labelEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].labelJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].labelTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].order",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "registry.tabs[*].sections",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].description",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].descriptionEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].descriptionJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].descriptionTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.tabs[*].sections[*].label",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.tabs[*].sections[*].labelEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].labelJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].labelTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].order",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "revision",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "structureSignature",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "toolhead.compatProbeA",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "toolhead.compatProbeB",
+            "shape": "boolean",
+            "required": false
+          },
+          {
+            "path": "toolhead.compatProbeC",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "toolhead.compatProbeD",
+            "shape": "number",
+            "required": true
+          }
+        ]
+      },
+      "sourcePath": null,
+      "sha256": "b0b4c4fc595acd98fe6dfabb655afee8e50262c2d88b85700106dd2c867e8772",
+      "size": 6922,
+      "status": "active",
+      "publishedAt": "2026-12-12T19:53:27.743Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/COMPAT_ADD",
+      "tag": "test-preset-v0.0.20.4",
+      "commitSha": "compat-fixture-v4",
+      "version": "0.0.20.4",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "fieldManifest": {
+        "signature": "2242174c52e8a9b6",
+        "baselineFields": [
+          "id",
+          "name",
+          "type",
+          "display",
+          "machineId",
+          "catalogSchema",
+          "files",
+          "fileName",
+          "kind",
+          "path",
+          "versionId",
+          "brand",
+          "bedSize",
+          "calibration",
+          "edgeZone",
+          "flags",
+          "glueArea",
+          "movementRange",
+          "versions",
+          "points",
+          "bodyPath",
+          "d",
+          "frame",
+          "w",
+          "configKey",
+          "defaultValue",
+          "desc",
+          "jsonKey",
+          "key",
+          "label",
+          "layout",
+          "scope",
+          "section",
+          "tomlComment",
+          "tomlKey",
+          "uiComponent",
+          "valueType",
+          "order",
+          "revision",
+          "compatProbeA",
+          "compatProbeD"
+        ],
+        "fields": [
+          {
+            "path": "assetLqip",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "assetReleases",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "assets",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "assets[*].delivery",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "assets[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "assets[*].machineId",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "assets[*].name",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "assets[*].path",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "assets[*].type",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "brands",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "brands[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "brands[*].logo",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "brands[*].name",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "brands[*].nameEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "bundles",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "bundles[*].assetRefs",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "bundles[*].display",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "bundles[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "bundles[*].machineId",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "bundles[*].updatedAt",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "catalogSchema",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "compatibilityRules",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "files",
+            "shape": "array",
+            "required": true
+          },
+          {
+            "path": "files[*].fileName",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "files[*].kind",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "files[*].machineId",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "files[*].path",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "files[*].versionId",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "generatedAtByFile",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "groups",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "machines",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "machines[*].brand",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "machines[*].defaultBundle",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].defaultPlateId",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].dimensions",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "machines[*].dimensions.bedSize",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "machines[*].dimensions.calibration",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "machines[*].dimensions.edgeZone",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "machines[*].dimensions.flags",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "machines[*].dimensions.glueArea",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "machines[*].dimensions.movementRange",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "machines[*].display",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "machines[*].externalAliases",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "machines[*].icon",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "machines[*].image",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].imageVariant",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "machines[*].name",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].plateIds",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions",
+            "shape": "array",
+            "required": true
+          },
+          {
+            "path": "machines[*].versions[*].description",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].descriptionEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].descriptionJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].descriptionTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "machines[*].versions[*].image",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].name",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "machines[*].versions[*].nameEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].nameJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].nameTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].recommendedBundle",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].tag",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].tagEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].tagJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].tagTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].zones",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "machines[*].zones[*].points",
+            "shape": "array",
+            "required": true
+          },
+          {
+            "path": "plates",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "plates[*].bodyPath",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "plates[*].d",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "plates[*].frame",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "plates[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "plates[*].name",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "plates[*].path",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "plates[*].w",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "registry",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "registry.layout",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.layout[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.layout[*].sections",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.params",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].choices",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].configKey",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].defaultValue",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].deprecated",
+            "shape": "bool",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].desc",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].descEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].descJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].descTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].jsonKey",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].key",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].label",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].labelEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].labelJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].labelTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].layout",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].machineFilter",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].machineMaxVariants",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].machineMinVariants",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].machineVariants",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].max",
+            "shape": "number",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].mergeGroup",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].min",
+            "shape": "number",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].omitWhenUnset",
+            "shape": "bool",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].parentKey",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].pinned",
+            "shape": "bool",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].scope",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].section",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].serialization",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].showWhen",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].step",
+            "shape": "number",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].tomlComment",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].tomlKey",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].uiComponent",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].unit",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].valueType",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].variantMode",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "registry.tabs",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].icon",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.tabs[*].label",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.tabs[*].labelEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].labelJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].labelTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].order",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "registry.tabs[*].sections",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].description",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].descriptionEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].descriptionJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].descriptionTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.tabs[*].sections[*].label",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.tabs[*].sections[*].labelEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].labelJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].labelTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].order",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "revision",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "structureSignature",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "toolhead.compatProbeA",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "toolhead.compatProbeB",
+            "shape": "boolean",
+            "required": false
+          },
+          {
+            "path": "toolhead.compatProbeC",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "toolhead.compatProbeD",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "toolhead.compatProbeE",
+            "shape": "number",
+            "required": false
+          },
+          {
+            "path": "toolhead.compatProbeF",
+            "shape": "boolean",
+            "required": false
+          },
+          {
+            "path": "toolhead.compatProbeG",
+            "shape": "string",
+            "required": false
+          }
+        ]
+      },
+      "sourcePath": null,
+      "sha256": "98be6decedabf360762a4113925854e177ecd2c87af2da7940c1f8943a0caf7d",
+      "size": 7057,
+      "status": "active",
+      "publishedAt": "2026-12-12T19:53:27.743Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/COMPAT_DELBC",
+      "tag": "test-preset-v0.0.20.4",
+      "commitSha": "compat-fixture-v4",
+      "version": "0.0.20.4",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "fieldManifest": {
+        "signature": "2242174c52e8a9b6",
+        "baselineFields": [
+          "id",
+          "name",
+          "type",
+          "display",
+          "machineId",
+          "catalogSchema",
+          "files",
+          "fileName",
+          "kind",
+          "path",
+          "versionId",
+          "brand",
+          "bedSize",
+          "calibration",
+          "edgeZone",
+          "flags",
+          "glueArea",
+          "movementRange",
+          "versions",
+          "points",
+          "bodyPath",
+          "d",
+          "frame",
+          "w",
+          "configKey",
+          "defaultValue",
+          "desc",
+          "jsonKey",
+          "key",
+          "label",
+          "layout",
+          "scope",
+          "section",
+          "tomlComment",
+          "tomlKey",
+          "uiComponent",
+          "valueType",
+          "order",
+          "revision",
+          "compatProbeA",
+          "compatProbeD"
+        ],
+        "fields": [
+          {
+            "path": "assetLqip",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "assetReleases",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "assets",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "assets[*].delivery",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "assets[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "assets[*].machineId",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "assets[*].name",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "assets[*].path",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "assets[*].type",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "brands",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "brands[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "brands[*].logo",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "brands[*].name",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "brands[*].nameEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "bundles",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "bundles[*].assetRefs",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "bundles[*].display",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "bundles[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "bundles[*].machineId",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "bundles[*].updatedAt",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "catalogSchema",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "compatibilityRules",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "files",
+            "shape": "array",
+            "required": true
+          },
+          {
+            "path": "files[*].fileName",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "files[*].kind",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "files[*].machineId",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "files[*].path",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "files[*].versionId",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "generatedAtByFile",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "groups",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "machines",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "machines[*].brand",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "machines[*].defaultBundle",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].defaultPlateId",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].dimensions",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "machines[*].dimensions.bedSize",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "machines[*].dimensions.calibration",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "machines[*].dimensions.edgeZone",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "machines[*].dimensions.flags",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "machines[*].dimensions.glueArea",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "machines[*].dimensions.movementRange",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "machines[*].display",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "machines[*].externalAliases",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "machines[*].icon",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "machines[*].image",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].imageVariant",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "machines[*].name",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].plateIds",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions",
+            "shape": "array",
+            "required": true
+          },
+          {
+            "path": "machines[*].versions[*].description",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].descriptionEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].descriptionJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].descriptionTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "machines[*].versions[*].image",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].name",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "machines[*].versions[*].nameEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].nameJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].nameTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].recommendedBundle",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].tag",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].tagEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].tagJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].tagTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].zones",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "machines[*].zones[*].points",
+            "shape": "array",
+            "required": true
+          },
+          {
+            "path": "plates",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "plates[*].bodyPath",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "plates[*].d",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "plates[*].frame",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "plates[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "plates[*].name",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "plates[*].path",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "plates[*].w",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "registry",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "registry.layout",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.layout[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.layout[*].sections",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.params",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].choices",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].configKey",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].defaultValue",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].deprecated",
+            "shape": "bool",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].desc",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].descEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].descJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].descTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].jsonKey",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].key",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].label",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].labelEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].labelJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].labelTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].layout",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].machineFilter",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].machineMaxVariants",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].machineMinVariants",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].machineVariants",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].max",
+            "shape": "number",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].mergeGroup",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].min",
+            "shape": "number",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].omitWhenUnset",
+            "shape": "bool",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].parentKey",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].pinned",
+            "shape": "bool",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].scope",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].section",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].serialization",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].showWhen",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].step",
+            "shape": "number",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].tomlComment",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].tomlKey",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].uiComponent",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].unit",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].valueType",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].variantMode",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "registry.tabs",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].icon",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.tabs[*].label",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.tabs[*].labelEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].labelJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].labelTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].order",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "registry.tabs[*].sections",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].description",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].descriptionEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].descriptionJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].descriptionTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.tabs[*].sections[*].label",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.tabs[*].sections[*].labelEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].labelJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].labelTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].order",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "revision",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "structureSignature",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "toolhead.compatProbeA",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "toolhead.compatProbeB",
+            "shape": "boolean",
+            "required": false
+          },
+          {
+            "path": "toolhead.compatProbeC",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "toolhead.compatProbeD",
+            "shape": "number",
+            "required": true
+          }
+        ]
+      },
+      "sourcePath": null,
+      "sha256": "69788dac0c5e6dfbe17555296948abc9dd06ae0b15cc64f9483b02e249131857",
+      "size": 6923,
+      "status": "active",
+      "publishedAt": "2026-12-12T19:53:27.743Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/COMPAT_DELD",
+      "tag": "test-preset-v0.0.20.4",
+      "commitSha": "compat-fixture-v4",
+      "version": "0.0.20.4",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "fieldManifest": {
+        "signature": "2242174c52e8a9b6",
+        "baselineFields": [
+          "id",
+          "name",
+          "type",
+          "display",
+          "machineId",
+          "catalogSchema",
+          "files",
+          "fileName",
+          "kind",
+          "path",
+          "versionId",
+          "brand",
+          "bedSize",
+          "calibration",
+          "edgeZone",
+          "flags",
+          "glueArea",
+          "movementRange",
+          "versions",
+          "points",
+          "bodyPath",
+          "d",
+          "frame",
+          "w",
+          "configKey",
+          "defaultValue",
+          "desc",
+          "jsonKey",
+          "key",
+          "label",
+          "layout",
+          "scope",
+          "section",
+          "tomlComment",
+          "tomlKey",
+          "uiComponent",
+          "valueType",
+          "order",
+          "revision",
+          "compatProbeA",
+          "compatProbeD"
+        ],
+        "fields": [
+          {
+            "path": "assetLqip",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "assetReleases",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "assets",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "assets[*].delivery",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "assets[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "assets[*].machineId",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "assets[*].name",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "assets[*].path",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "assets[*].type",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "brands",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "brands[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "brands[*].logo",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "brands[*].name",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "brands[*].nameEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "bundles",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "bundles[*].assetRefs",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "bundles[*].display",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "bundles[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "bundles[*].machineId",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "bundles[*].updatedAt",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "catalogSchema",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "compatibilityRules",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "files",
+            "shape": "array",
+            "required": true
+          },
+          {
+            "path": "files[*].fileName",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "files[*].kind",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "files[*].machineId",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "files[*].path",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "files[*].versionId",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "generatedAtByFile",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "groups",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "machines",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "machines[*].brand",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "machines[*].defaultBundle",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].defaultPlateId",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].dimensions",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "machines[*].dimensions.bedSize",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "machines[*].dimensions.calibration",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "machines[*].dimensions.edgeZone",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "machines[*].dimensions.flags",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "machines[*].dimensions.glueArea",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "machines[*].dimensions.movementRange",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "machines[*].display",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "machines[*].externalAliases",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "machines[*].icon",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "machines[*].image",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].imageVariant",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "machines[*].name",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].plateIds",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions",
+            "shape": "array",
+            "required": true
+          },
+          {
+            "path": "machines[*].versions[*].description",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].descriptionEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].descriptionJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].descriptionTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "machines[*].versions[*].image",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].name",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "machines[*].versions[*].nameEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].nameJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].nameTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].recommendedBundle",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].tag",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].tagEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].tagJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].versions[*].tagTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "machines[*].zones",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "machines[*].zones[*].points",
+            "shape": "array",
+            "required": true
+          },
+          {
+            "path": "plates",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "plates[*].bodyPath",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "plates[*].d",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "plates[*].frame",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "plates[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "plates[*].name",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "plates[*].path",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "plates[*].w",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "registry",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "registry.layout",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.layout[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.layout[*].sections",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.params",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].choices",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].configKey",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].defaultValue",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].deprecated",
+            "shape": "bool",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].desc",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].descEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].descJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].descTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].jsonKey",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].key",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].label",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].labelEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].labelJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].labelTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].layout",
+            "shape": "object",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].machineFilter",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].machineMaxVariants",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].machineMinVariants",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].machineVariants",
+            "shape": "object",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].max",
+            "shape": "number",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].mergeGroup",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].min",
+            "shape": "number",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].omitWhenUnset",
+            "shape": "bool",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].parentKey",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].pinned",
+            "shape": "bool",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].scope",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].section",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].serialization",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].showWhen",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].step",
+            "shape": "number",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].tomlComment",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].tomlKey",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].uiComponent",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].unit",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].valueType",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.params[*].variantMode",
+            "shape": "none",
+            "required": false
+          },
+          {
+            "path": "registry.tabs",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].icon",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.tabs[*].label",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.tabs[*].labelEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].labelJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].labelTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].order",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "registry.tabs[*].sections",
+            "shape": "array",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].description",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].descriptionEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].descriptionJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].descriptionTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].id",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.tabs[*].sections[*].label",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "registry.tabs[*].sections[*].labelEn",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].labelJa",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].labelTw",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "registry.tabs[*].sections[*].order",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "revision",
+            "shape": "string",
+            "required": true
+          },
+          {
+            "path": "structureSignature",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "toolhead.compatProbeA",
+            "shape": "number",
+            "required": true
+          },
+          {
+            "path": "toolhead.compatProbeB",
+            "shape": "boolean",
+            "required": false
+          },
+          {
+            "path": "toolhead.compatProbeC",
+            "shape": "string",
+            "required": false
+          },
+          {
+            "path": "toolhead.compatProbeD",
+            "shape": "number",
+            "required": true
+          }
+        ]
+      },
+      "sourcePath": null,
+      "sha256": "d84b477ceffe19e216c2ad5c5e4dcfa8d58768576e1bb824b6d605dab5a8d751",
+      "size": 6920,
+      "status": "active",
+      "publishedAt": "2026-12-12T19:53:27.743Z"
+    }
+  ],
   "compatibilityRules": [
     {
       "signature": "cb1080919d39b2bd",
@@ -8419,13 +12763,478 @@
       "signature": "2242174c52e8a9b6",
       "schemaVersion": 2,
       "requiredCapabilities": [],
+      "baselineFields": [
+        "bedSize",
+        "bodyPath",
+        "brand",
+        "calibration",
+        "catalogSchema",
+        "configKey",
+        "d",
+        "defaultValue",
+        "desc",
+        "display",
+        "edgeZone",
+        "fileName",
+        "files",
+        "flags",
+        "frame",
+        "glueArea",
+        "id",
+        "jsonKey",
+        "key",
+        "kind",
+        "label",
+        "layout",
+        "machineId",
+        "movementRange",
+        "name",
+        "order",
+        "path",
+        "points",
+        "revision",
+        "scope",
+        "section",
+        "tomlComment",
+        "tomlKey",
+        "type",
+        "uiComponent",
+        "valueType",
+        "versionId",
+        "versions",
+        "w"
+      ],
       "minClient": "0.0.6",
       "maxClientExclusive": "0.0.21",
+      "clientFields": [
+        {
+          "version": "0.0.20-preview.2",
+          "baselineFields": [],
+          "knownFields": [
+            "assetLqip",
+            "assetRefs",
+            "assetReleases",
+            "assets",
+            "bedSize",
+            "bodyPath",
+            "brand",
+            "brands",
+            "bundles",
+            "calibration",
+            "catalogSchema",
+            "choices",
+            "compatibilityRules",
+            "configKey",
+            "d",
+            "defaultBundle",
+            "defaultPlateId",
+            "defaultValue",
+            "delivery",
+            "deprecated",
+            "desc",
+            "descEn",
+            "descJa",
+            "descTw",
+            "description",
+            "descriptionEn",
+            "descriptionJa",
+            "descriptionTw",
+            "dimensions",
+            "display",
+            "edgeZone",
+            "externalAliases",
+            "fileName",
+            "files",
+            "flags",
+            "frame",
+            "generatedAtByFile",
+            "glueArea",
+            "groups",
+            "icon",
+            "id",
+            "image",
+            "imageVariant",
+            "jsonKey",
+            "key",
+            "kind",
+            "label",
+            "labelEn",
+            "labelJa",
+            "labelTw",
+            "layout",
+            "logo",
+            "machineFilter",
+            "machineId",
+            "machineMaxVariants",
+            "machineMinVariants",
+            "machineVariants",
+            "machines",
+            "max",
+            "mergeGroup",
+            "min",
+            "movementRange",
+            "name",
+            "nameEn",
+            "nameJa",
+            "nameTw",
+            "omitWhenUnset",
+            "order",
+            "params",
+            "parentKey",
+            "path",
+            "pinned",
+            "plateIds",
+            "plates",
+            "points",
+            "recommendedBundle",
+            "registry",
+            "revision",
+            "scope",
+            "section",
+            "sections",
+            "serialization",
+            "showWhen",
+            "step",
+            "structureSignature",
+            "tabs",
+            "tag",
+            "tagEn",
+            "tagJa",
+            "tagTw",
+            "tomlComment",
+            "tomlKey",
+            "type",
+            "uiComponent",
+            "unit",
+            "updatedAt",
+            "valueType",
+            "variantMode",
+            "versionId",
+            "versions",
+            "w",
+            "zones"
+          ],
+          "strictUnknownFields": true
+        },
+        {
+          "version": "0.0.20-preview.3",
+          "baselineFields": [],
+          "knownFields": [
+            "assetLqip",
+            "assetRefs",
+            "assetReleases",
+            "assets",
+            "bedSize",
+            "bodyPath",
+            "brand",
+            "brands",
+            "bundles",
+            "calibration",
+            "catalogSchema",
+            "choices",
+            "compatibilityRules",
+            "configKey",
+            "d",
+            "defaultBundle",
+            "defaultPlateId",
+            "defaultValue",
+            "delivery",
+            "deprecated",
+            "desc",
+            "descEn",
+            "descJa",
+            "descTw",
+            "description",
+            "descriptionEn",
+            "descriptionJa",
+            "descriptionTw",
+            "dimensions",
+            "display",
+            "edgeZone",
+            "externalAliases",
+            "fileName",
+            "files",
+            "flags",
+            "frame",
+            "generatedAtByFile",
+            "glueArea",
+            "groups",
+            "icon",
+            "id",
+            "image",
+            "imageVariant",
+            "jsonKey",
+            "key",
+            "kind",
+            "label",
+            "labelEn",
+            "labelJa",
+            "labelTw",
+            "layout",
+            "logo",
+            "machineFilter",
+            "machineId",
+            "machineMaxVariants",
+            "machineMinVariants",
+            "machineVariants",
+            "machines",
+            "max",
+            "mergeGroup",
+            "min",
+            "movementRange",
+            "name",
+            "nameEn",
+            "nameJa",
+            "nameTw",
+            "omitWhenUnset",
+            "order",
+            "params",
+            "parentKey",
+            "path",
+            "pinned",
+            "plateIds",
+            "plates",
+            "points",
+            "recommendedBundle",
+            "registry",
+            "revision",
+            "scope",
+            "section",
+            "sections",
+            "serialization",
+            "showWhen",
+            "step",
+            "structureSignature",
+            "tabs",
+            "tag",
+            "tagEn",
+            "tagJa",
+            "tagTw",
+            "tomlComment",
+            "tomlKey",
+            "type",
+            "uiComponent",
+            "unit",
+            "updatedAt",
+            "valueType",
+            "variantMode",
+            "versionId",
+            "versions",
+            "w",
+            "zones"
+          ],
+          "strictUnknownFields": true
+        },
+        {
+          "version": "0.0.20-preview.4",
+          "baselineFields": [
+            "bedSize",
+            "bodyPath",
+            "brand",
+            "calibration",
+            "catalogSchema",
+            "configKey",
+            "d",
+            "defaultValue",
+            "desc",
+            "display",
+            "edgeZone",
+            "fileName",
+            "files",
+            "flags",
+            "frame",
+            "glueArea",
+            "id",
+            "jsonKey",
+            "key",
+            "kind",
+            "label",
+            "layout",
+            "machineId",
+            "movementRange",
+            "name",
+            "order",
+            "path",
+            "points",
+            "revision",
+            "scope",
+            "section",
+            "tomlComment",
+            "tomlKey",
+            "type",
+            "uiComponent",
+            "valueType",
+            "versionId",
+            "versions",
+            "w",
+            "compatProbeA",
+            "compatProbeB",
+            "compatProbeC",
+            "compatProbeD"
+          ],
+          "knownFields": [
+            "bedSize",
+            "bodyPath",
+            "brand",
+            "calibration",
+            "catalogSchema",
+            "configKey",
+            "d",
+            "defaultValue",
+            "desc",
+            "display",
+            "edgeZone",
+            "fileName",
+            "files",
+            "flags",
+            "frame",
+            "glueArea",
+            "id",
+            "jsonKey",
+            "key",
+            "kind",
+            "label",
+            "layout",
+            "machineId",
+            "movementRange",
+            "name",
+            "order",
+            "path",
+            "points",
+            "revision",
+            "scope",
+            "section",
+            "tomlComment",
+            "tomlKey",
+            "type",
+            "uiComponent",
+            "valueType",
+            "versionId",
+            "versions",
+            "w",
+            "compatProbeA",
+            "compatProbeB",
+            "compatProbeC",
+            "compatProbeD",
+            "compatProbeE",
+            "compatProbeF",
+            "compatProbeG"
+          ],
+          "capabilityFields": [
+            "compatProbeA",
+            "compatProbeB",
+            "compatProbeC",
+            "compatProbeD",
+            "compatProbeE",
+            "compatProbeF",
+            "compatProbeG"
+          ],
+          "strictUnknownFields": true
+        },
+        {
+          "version": "0.0.20-preview.5",
+          "baselineFields": [
+            "bedSize",
+            "bodyPath",
+            "brand",
+            "calibration",
+            "catalogSchema",
+            "configKey",
+            "d",
+            "defaultValue",
+            "desc",
+            "display",
+            "edgeZone",
+            "fileName",
+            "files",
+            "flags",
+            "frame",
+            "glueArea",
+            "id",
+            "jsonKey",
+            "key",
+            "kind",
+            "label",
+            "layout",
+            "machineId",
+            "movementRange",
+            "name",
+            "order",
+            "path",
+            "points",
+            "revision",
+            "scope",
+            "section",
+            "tomlComment",
+            "tomlKey",
+            "type",
+            "uiComponent",
+            "valueType",
+            "versionId",
+            "versions",
+            "w",
+            "compatProbeA",
+            "compatProbeD"
+          ],
+          "knownFields": [
+            "bedSize",
+            "bodyPath",
+            "brand",
+            "calibration",
+            "catalogSchema",
+            "configKey",
+            "d",
+            "defaultValue",
+            "desc",
+            "display",
+            "edgeZone",
+            "fileName",
+            "files",
+            "flags",
+            "frame",
+            "glueArea",
+            "id",
+            "jsonKey",
+            "key",
+            "kind",
+            "label",
+            "layout",
+            "machineId",
+            "movementRange",
+            "name",
+            "order",
+            "path",
+            "points",
+            "revision",
+            "scope",
+            "section",
+            "tomlComment",
+            "tomlKey",
+            "type",
+            "uiComponent",
+            "valueType",
+            "versionId",
+            "versions",
+            "w",
+            "compatProbeA",
+            "compatProbeD",
+            "compatProbeE",
+            "compatProbeF",
+            "compatProbeG"
+          ],
+          "capabilityFields": [
+            "compatProbeE",
+            "compatProbeF",
+            "compatProbeG"
+          ],
+          "strictUnknownFields": false
+        }
+      ],
       "note": "第二代结构（2026-10-05，资源寻址改造，`docs/RESOURCE-ADDRESSING-ROADMAP.md`）。\n\n字段名与类型一个没动 —— 机器签名看不出这次变化，是 `STRUCTURE_EPOCH = 2` 记下的：\n交付目录 `presets/dist/` 改名 **`presets/delivery/`**（B 类 `catalog.path` 前缀随之从\n`dist/…` 变 `delivery/…`）；`release.json` 入住交付根；`source.json` 升级为\n**Source Manifest v2**（寻址规则声明，全相对引用 + `filesRoot`）。\n\n`minClient` 写 0.0.6 = 装有这代寻址的下一个正式客户端。老客户端（v0.0.4 / v0.0.5）\n的内置 bootstrap 地址指向旧 `presets/dist/source.json`，合并后 404 —— 按 §1③ 决策\n**有意搁浅**（作者机手动更新）。\n"
     }
   ],
   "sourceChannel": "development",
-  "developmentRevision": "dev-rev-fb2885d7de94ed4f9ba53ba343a9986921adf144",
-  "sourceUpdatedAt": "2026-12-12T01:54:12+08:00",
-  "sourceUpdatedCommit": "cb17c299a4ea9d2de87500ab30c558942adc354e"
+  "developmentRevision": "dev-rev-6129bb18275ba6d8296b1fbd03a5c948a2029365",
+  "sourceUpdatedAt": "2026-12-13T03:45:11+08:00",
+  "sourceUpdatedCommit": "6129bb18275ba6d8296b1fbd03a5c948a2029365"
 }

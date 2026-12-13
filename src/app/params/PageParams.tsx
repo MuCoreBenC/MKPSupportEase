@@ -1002,6 +1002,7 @@ export default function PageParams({
         alwaysOpenCondKeys={towerModeOpenKeys}
         modeLockedOf={towerModeLockedOf}
         clientLockedOf={clientLockedOf}
+        valueMissingOf={(key) => !u.hasValueOf(key)}
         expandedKey={expandedDetailKey}
         onToggleExpand={(key) => setExpandedDetailKey((prev) => (prev === key ? null : key))}
         onEdit={u.edit}

@@ -6,8 +6,8 @@
  * This never writes to presets/delivery; only the development snapshot consumes it.
  */
 import { createHash } from 'node:crypto'
-import { readFileSync, writeFileSync, mkdirSync, dirname } from 'node:fs'
-import { join } from 'node:path'
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 
 const sha256 = (text) => createHash('sha256').update(Buffer.from(text, 'utf8')).digest('hex')
 const clone = (v) => JSON.parse(JSON.stringify(v))
@@ -42,7 +42,7 @@ function presetText(base, values, removeKeys) {
   while (out.length > 0 && out[out.length - 1].trim() === '') out.pop()
   out.push('', '[compat_probe]')
   for (const [key, value] of Object.entries(values)) {
-    if (removeKeys.includes(key)) continue
+    if (key === '__defs' || removeKeys.includes(key)) continue
     const def = values.__defs?.[key]
     const comment = def?.tomlComment ? ` # ${def.tomlComment}` : ''
     out.push(`${key} = ${tomlValue(value, def?.valueType ?? 'string')}${comment}`)
@@ -52,7 +52,7 @@ function presetText(base, values, removeKeys) {
 }
 
 function fieldMeta(fields, key) {
-  return fields.find((f) => f.key === key)
+  return fields.find((f) => f.key === key || f.tomlKey === key)
 }
 
 export function applyCompatFixtures({ root, catalog, manifest, fixturePath, version }) {
@@ -152,7 +152,8 @@ export function applyCompatFixtures({ root, catalog, manifest, fixturePath, vers
 
   const now = new Date().toISOString()
   for (const preset of fixture.presets) {
-    const values = { ...preset.values, __defs: Object.fromEntries(fixture.fields.map((f) => [f.tomlKey, f])) }
+    const defs = Object.fromEntries(fixture.fields.map((f) => [f.tomlKey, f]))
+    const values = { ...preset.values, __defs: defs }
     const values4 = values
     const values5 = { ...values }
     for (const key of preset.stage5RemoveValues ?? []) delete values5[key]
@@ -200,14 +201,25 @@ export function applyCompatFixtures({ root, catalog, manifest, fixturePath, vers
       .filter(Boolean)
       .map((f) => f.tomlKey)
     const activeFieldNames = stage >= 5 ? fieldNames.filter((n) => !removeFields5.includes(n)) : fieldNames
-    const fieldManifest = {
+    const bundled = JSON.parse(readFileSync(join(root, 'src-tauri/src/runtime/catalog.generated.json'), 'utf8'))
+    const sourceManifest = catalog.fieldManifest ?? bundled.fieldManifest ?? {}
+    const baseFields = clone(sourceManifest.fields ?? [])
+    const baseBaseline = clone(sourceManifest.baselineFields ?? [])
+    const probeFields = (names) => names.map((n) => {
+      const f = fieldMeta(fixture.fields, n)
+      return {
+        path: `toolhead.${n}`,
+        shape: f?.valueType === 'bool' ? 'boolean' : f?.valueType === 'int' || f?.valueType === 'float' ? 'number' : 'string',
+        required: ['compatProbeA', 'compatProbeD'].includes(n),
+      }
+    })
+    const manifestFor = (names) => ({
       signature: catalog.structureSignature,
-      baselineFields: ['catalogSchema', 'files', 'revision', ...activeFieldNames.filter((n) => ['compatProbeA', 'compatProbeD'].includes(n))],
-      fields: activeFieldNames.map((n) => {
-        const f = fieldMeta(fixture.fields, `${'toolhead.'}${n}`) ?? fixture.fields.find((x) => x.tomlKey === n)
-        return { path: `registry.params[*].${n}`, shape: f?.valueType === 'bool' ? 'boolean' : f?.valueType === 'int' || f?.valueType === 'float' ? 'number' : 'string', required: ['compatProbeA', 'compatProbeD'].includes(n) }
-      }),
-    }
+      baselineFields: [...new Set([...baseBaseline, 'compatProbeA', 'compatProbeD'])],
+      fields: [...baseFields, ...probeFields(names)],
+    })
+    const fieldManifestV4 = manifestFor(fieldNames)
+    const fieldManifestV5 = manifestFor(activeFieldNames)
     const compat = { schemaVersion: 2, requiredCapabilities: [], clientVersionHint: '0.0.20' }
     const baseRelease = {
       assetKind: 'mkp',
@@ -217,7 +229,7 @@ export function applyCompatFixtures({ root, catalog, manifest, fixturePath, vers
       version: '0.0.20.4',
       baseClientVersion: '0.0.20',
       compatibility: compat,
-      fieldManifest: { ...fieldManifest, baselineFields: ['catalogSchema', 'files', 'revision', 'compatProbeA', 'compatProbeD'], fields: fieldNames.map((n) => fieldManifest.fields.find((x) => x.path.endsWith(`.${n}`))).filter(Boolean) },
+      fieldManifest: fieldManifestV4,
       sourcePath: null,
       sha256: sha256(text4),
       size: Buffer.byteLength(text4, 'utf8'),
@@ -231,7 +243,7 @@ export function applyCompatFixtures({ root, catalog, manifest, fixturePath, vers
         tag: 'test-preset-v0.0.20.5',
         commitSha: 'compat-fixture-v5',
         version: '0.0.20.5',
-        fieldManifest,
+        fieldManifest: fieldManifestV5,
         sourcePath: null,
         sha256: file.sha256,
         size: file.size,

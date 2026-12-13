@@ -808,6 +808,9 @@ pub struct ParamMetaDto {
     pub pinned: bool,
     #[serde(skip_serializing_if = "is_false")]
     pub deprecated: bool,
+    /// 客户端从哪个版本起能查看/编辑这一项；空 = 所有版本
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub requires_client_version: String,
     /// **只在这些机型上**弃用（与 `deprecated` 叠加，空/缺省 = 不按机型弃用）
     #[serde(skip_serializing_if = "Option::is_none")]
     pub deprecated_machines: Option<Vec<String>>,
@@ -845,6 +848,7 @@ fn param_meta_dto(catalog: &runtime::Catalog) -> Vec<ParamMetaDto> {
             merge_group: p.merge_group.as_deref().and_then(non_empty),
             pinned: p.pinned,
             deprecated: p.deprecated,
+            requires_client_version: p.requires_client_version.clone(),
             deprecated_machines: (!p.deprecated_machines.is_empty())
                 .then(|| p.deprecated_machines.clone()),
             machine_filter: (!p.machine_filter.is_empty()).then(|| p.machine_filter.clone()),

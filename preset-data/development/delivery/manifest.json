@@ -139,6 +139,51 @@
       "relativePath": "assets/bbs/Process/0.4mm/SupportEASE X1 0.4 0.24.json",
       "sha256": "a05aca8e2ead6ab737632b98d97c417fe5dcfdfea541ed1fbc204e7afc0932b7",
       "size": 1965
+    },
+    {
+      "id": "A1_MINI-compat-edit.toml",
+      "resourceType": "mkp_preset",
+      "machineId": "A1_MINI",
+      "fileName": "A1_MINI-compat-edit.toml",
+      "relativePath": "delivery/mkp/presets/A1_MINI-compat-edit.toml",
+      "sha256": "ca45ec7ce2bbc5f3ee0bd7fe9e7fcfbf3bc22fe14aa130140384a5a9e57caf56",
+      "size": 6922
+    },
+    {
+      "id": "A1_MINI-compat-stable.toml",
+      "resourceType": "mkp_preset",
+      "machineId": "A1_MINI",
+      "fileName": "A1_MINI-compat-stable.toml",
+      "relativePath": "delivery/mkp/presets/A1_MINI-compat-stable.toml",
+      "sha256": "b0b4c4fc595acd98fe6dfabb655afee8e50262c2d88b85700106dd2c867e8772",
+      "size": 6922
+    },
+    {
+      "id": "A1_MINI-compat-add.toml",
+      "resourceType": "mkp_preset",
+      "machineId": "A1_MINI",
+      "fileName": "A1_MINI-compat-add.toml",
+      "relativePath": "delivery/mkp/presets/A1_MINI-compat-add.toml",
+      "sha256": "98be6decedabf360762a4113925854e177ecd2c87af2da7940c1f8943a0caf7d",
+      "size": 7057
+    },
+    {
+      "id": "A1_MINI-compat-delbc.toml",
+      "resourceType": "mkp_preset",
+      "machineId": "A1_MINI",
+      "fileName": "A1_MINI-compat-delbc.toml",
+      "relativePath": "delivery/mkp/presets/A1_MINI-compat-delbc.toml",
+      "sha256": "69788dac0c5e6dfbe17555296948abc9dd06ae0b15cc64f9483b02e249131857",
+      "size": 6923
+    },
+    {
+      "id": "A1_MINI-compat-deld.toml",
+      "resourceType": "mkp_preset",
+      "machineId": "A1_MINI",
+      "fileName": "A1_MINI-compat-deld.toml",
+      "relativePath": "delivery/mkp/presets/A1_MINI-compat-deld.toml",
+      "sha256": "d84b477ceffe19e216c2ad5c5e4dcfa8d58768576e1bb824b6d605dab5a8d751",
+      "size": 6920
     }
   ]
 }
