@@ -38,6 +38,7 @@ interface Props {
     contentId?: string | null
     releaseVersion?: string | null
     fieldManifestPaths?: string[] | null
+    clientKnownFields?: string[] | null
   }
   /**
    * 一进来就把「选择要更新的参数」那一屏打开（右键菜单那条直路用）。

@@ -1002,6 +1002,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
       contentId?: string | null
       releaseVersion?: string | null
       fieldManifestPaths?: string[] | null
+      clientKnownFields?: string[] | null
     }
     syncFirst: boolean
     /** 从行上「未保存」徽章进来：弹窗打开后自己滚到第一条改动项 */
@@ -3484,6 +3485,10 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     setViewer(null)
     setEditing(null)
     setRenaming(null)
+    const rule = data.delivery.compatibilityRules?.find(
+      (r) => r.signature === data.delivery.structureSignature,
+    )
+    const profile = rule?.clientFields?.find((p) => p.version === appVersion)
     setParamModal({
       target: {
         path: row.path,
@@ -3493,6 +3498,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
         contentId: row.contentId ?? null,
         releaseVersion: row.releaseVersion ?? null,
         fieldManifestPaths: row.fieldManifestPaths ?? null,
+        clientKnownFields: profile?.knownFields ?? null,
       },
       syncFirst,
       locateUnsaved,
@@ -4980,6 +4986,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
             onClose={() => setHistoryOpen(false)}
             onFetch={(fileName, releaseVersion) => data.fetchCloud(fileName, false, releaseVersion)}
             onSnapshotChange={() => refreshCloud()}
+            localFileNames={data.local.map((f) => f.fileName)}
           />
 
           <CompareModal
@@ -5662,6 +5669,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
                 contentId: null,
                 releaseVersion: null,
                 fieldManifestPaths: null,
+                clientKnownFields: null,
               }
             }
             openSyncOnStart={paramModal?.syncFirst ?? false}

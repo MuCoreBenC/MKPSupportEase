@@ -392,11 +392,11 @@ pub fn gate_catalog(catalog: &super::catalog::Catalog) -> Result<(), CatalogGate
 
 /// 三个下载入口共用的闸：索引非空即严格模式，只放行解析出的兼容版本。
 /// 返回的 `AssetRelease.tag` 是这次实际使用的版本身份，供下载记录追溯。
-pub fn gate_download(
+pub fn gate_download_resolution(
     catalog: &super::catalog::Catalog,
     kind: super::catalog::AssetKind,
     asset_key: &str,
-) -> Result<super::catalog::AssetRelease, GateError> {
+) -> Result<Resolution, GateError> {
     if catalog.asset_releases.is_empty() {
         return Err(GateError::IndexNotReady);
     }
@@ -415,17 +415,27 @@ pub fn gate_download(
         channel: catalog.source_channel.as_deref(),
         client: &client,
         requests: &requests,
-
         field_manifest: None,
     });
     let res = out.pop().ok_or(GateError::IndexNotReady)?;
-    match res.chosen {
-        Some(release) => Ok(release),
-        None => Err(GateError::NotSupported {
+    if res.chosen.is_none() {
+        return Err(GateError::NotSupported {
             asset_key: asset_key.to_owned(),
             compat: res.compat,
-        }),
+        });
     }
+    Ok(res)
+}
+
+pub fn gate_download(
+    catalog: &super::catalog::Catalog,
+    kind: super::catalog::AssetKind,
+    asset_key: &str,
+) -> Result<super::catalog::AssetRelease, GateError> {
+    gate_download_resolution(catalog, kind, asset_key).map(|r| {
+        r.chosen
+            .expect("gate_download_resolution already checked chosen")
+    })
 }
 
 /// 按交付文件找它**自己**的资产发布记录（不按兼容过滤，只取该 assetKey 的最新 Active）。

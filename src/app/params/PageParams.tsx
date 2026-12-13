@@ -93,6 +93,7 @@ interface Props {
     contentId?: string | null
     releaseVersion?: string | null
     fieldManifestPaths?: string[] | null
+    clientKnownFields?: string[] | null
   }
   /** 一进来就把「选择要跟随的更新」那一屏打开 */
   openSyncOnStart?: boolean
@@ -987,6 +988,16 @@ export default function PageParams({
     (key: string) => clientLockFor(u.defOf(key)?.requiresClientVersion, clientVersion),
     [u, clientVersion],
   )
+  const legacyFieldOf = useCallback(
+    (key: string) => {
+      const known = target?.clientKnownFields ?? undefined
+      if (known === undefined || known === null) return false
+      if (!key.startsWith('toolhead.compatProbe')) return false
+      const name = key.split('.').at(-1) ?? key
+      return !known.includes(name)
+    },
+    [target?.clientKnownFields],
+  )
 
   const renderCards = (cards: ShownCard[]) => {
     const list = cards.map(({ id, title, subtitle, fields }) => (
@@ -1013,6 +1024,7 @@ export default function PageParams({
         alwaysOpenCondKeys={towerModeOpenKeys}
         modeLockedOf={towerModeLockedOf}
         clientLockedOf={clientLockedOf}
+        legacyFieldOf={legacyFieldOf}
         valueMissingOf={(key) => !u.hasValueOf(key)}
         failedKeysOf={(key) => u.failedKeys.includes(key)}
         expandedKey={expandedDetailKey}

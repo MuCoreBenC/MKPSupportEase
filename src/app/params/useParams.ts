@@ -115,6 +115,7 @@ export interface UseParamsOptions {
     contentId?: string | null
     releaseVersion?: string | null
     fieldManifestPaths?: string[] | null
+    clientKnownFields?: string[] | null
   }
 }
 

@@ -104,6 +104,8 @@ interface Props {
    * 与 `modeLocked` 不同，它**没有"点一下切换"的解锁路径**。
    */
   clientLocked?: string
+  /** 旧发布里的字段：当前客户端 profile 不认识，需更新到兼容预设 */
+  legacyField?: boolean
   /** 字段定义存在但当前预设没有值：照常显示，灰显不可编辑，可展开查说明 */
   valueMissing?: boolean
   /** patch 写草稿失败：这一行的值没有真正落盘 */
@@ -194,6 +196,7 @@ export default function ParamRow({
   blockedBy = null,
   modeLocked,
   clientLocked,
+  legacyField = false,
   valueMissing = false,
   writeFailed = false,
   suppressNote = false,
@@ -229,8 +232,8 @@ export default function ParamRow({
   const dep = def.deprecated
   /* 能力锁：新版字段照常显示，但当前客户端读不懂，灰显不可编辑（不是弃用） */
   const upgradeLocked = clientLocked !== undefined
-  /* 改不动：条件关着、已弃用、客户端版本不够，或这份预设没有该参数值 */
-  const locked = blocked || dep || upgradeLocked || valueMissing
+  /* 改不动：条件关着、已弃用、客户端版本不够、旧版字段，或这份预设没有该参数值 */
+  const locked = blocked || dep || upgradeLocked || legacyField || valueMissing
   const savedText = valueText(def, savedValue, tr)
 
   /*
@@ -509,6 +512,11 @@ export default function ParamRow({
               {tr('params.row.clientLockedBadge')}
             </span>
           )}
+          {legacyField && (
+            <span className={s.depBadge} data-tip={tr('params.row.legacyFieldBadgeTitle')}>
+              {tr('params.row.legacyFieldBadge')}
+            </span>
+          )}
           {valueMissing && (
             <span className={s.depBadge} data-tip={tr('params.row.valueMissingBadgeTitle')}>
               {tr('params.row.valueMissingBadge')}
@@ -590,6 +598,12 @@ export default function ParamRow({
               <dd className={s.ddDep}>
                 {tr('params.row.clientLockedNote', { version: clientLocked })}
               </dd>
+            </>
+          )}
+          {legacyField && (
+            <>
+              <dt className={s.dt}>{tr('params.row.dt.status')}</dt>
+              <dd className={s.ddDep}>{tr('params.row.legacyFieldNote')}</dd>
             </>
           )}
           {valueMissing && (

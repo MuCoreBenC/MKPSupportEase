@@ -501,6 +501,7 @@ export interface PresetFeed {
   /** 发布索引与兼容规则：资产版本选择的唯一输入，前端不自行比较版本 */
   assetReleases: PresetAssetRelease[]
   compatibilityRules: PresetCompatibilityRule[]
+  structureSignature: string | null
   /** 当前结构规则对应的客户端适用范围（只读展示；判定在后端） */
   clientRangeText: string | null
   /** 文件名 → 这一份产物写出来的时刻（目录 `generatedAtByFile`）；老目录没有 ⇒ 空表 */
@@ -534,6 +535,7 @@ const EMPTY_PRESET_FEED: PresetFeed = {
   sourceChannel: null,
   assetReleases: [],
   compatibilityRules: [],
+  structureSignature: null,
   clientRangeText: null,
   generatedAtByFile: {},
   sourceUpdatedAt: null,
@@ -854,6 +856,7 @@ export function usePresetData(importRevision = 0): PresetData {
       sourceChannel: catalog.sourceChannel ?? null,
       assetReleases: catalog.assetReleases ?? [],
       compatibilityRules: catalog.compatibilityRules ?? [],
+      structureSignature: catalog.structureSignature ?? null,
       clientRangeText: clientRangeTextOf(catalog),
       generatedAtByFile: catalog.generatedAtByFile ?? {},
       sourceUpdatedAt: catalog.sourceUpdatedAt ?? null,

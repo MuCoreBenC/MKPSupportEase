@@ -2288,6 +2288,14 @@ export interface PresetCompatibilityRule {
   /** 适用范围上界（不含）；空/缺 = 无上限 */
   maxClientExclusive?: string | null
   note?: string
+  clientFields?: Array<{
+    version: string
+    baselineFields?: string[]
+    knownFields?: string[]
+    capabilityFields?: string[]
+    projectedFields?: string[]
+    strictUnknownFields?: boolean
+  }>
 }
 
 /** 统一资产解析结果：单独下载与套餐下载逐字段一致 */

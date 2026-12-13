@@ -82,8 +82,9 @@ fn gate_catalog_file(
     } else {
         runtime::catalog::AssetKind::Slicer
     };
-    match runtime::asset_resolver::gate_download(catalog, asset_kind, &asset_key) {
-        Ok(release) => {
+    match runtime::asset_resolver::gate_download_resolution(catalog, asset_kind, &asset_key) {
+        Ok(resolution) => {
+            let release = resolution.chosen.clone().expect("gate checked chosen");
             /* 解析器选出的兼容版本必须与请求的文件一致；不一致说明页面拿到了旧目标，
             拒绝并让前端重拉解析结果（不静默下另一个文件）。 */
             /* 当前 catalog.files 指最新版本；回落到旧候选时，字节身份按候选自己的记录。 */
@@ -98,6 +99,14 @@ fn gate_catalog_file(
                     &[],
                 ))
                 .with_message_code("E_CATALOG_INCOMPATIBLE_001"));
+            }
+            if release.source_path.is_some() {
+                tracing::info!(
+                    asset_key = %asset_key,
+                    matched_release = %release.version,
+                    fallback_from = %resolution.fallback_from_version.as_deref().unwrap_or("none"),
+                    "下载使用最后兼容发布"
+                );
             }
             Ok(Some(release))
         }

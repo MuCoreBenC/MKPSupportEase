@@ -865,6 +865,8 @@ export function updateStatusOf(row: {
   detached?: boolean
   /** 用户改过机型 / 版本 ⇒ 永久脱离，压过一切 basedOn 档 */
   ownAttribution?: boolean
+  /** provenance 表明这是从更高不兼容版本回落到最后兼容版本 */
+  fallbackFromRelease?: string | null
 }): CloudRowState {
   const none = {
     text: null,
@@ -889,6 +891,11 @@ export function updateStatusOf(row: {
    */
   if (row.ownAttribution) {
     return { ...none, text: 'presets.tree.cloudLocal.ownAttribution' }
+  }
+
+  /* 回落到最后兼容版本：这是下载结果，不是“说不清版本关系”。 */
+  if (row.fallbackFromRelease !== null && row.fallbackFromRelease !== undefined) {
+    return { ...none, text: 'presets.tree.cloudLocal.lastCompatible' }
   }
 
   /* 用户自己拷贝出来的那一份：跟云端没有更新关系（开关关着），照实说，不给动作 */
@@ -1833,6 +1840,8 @@ export interface PresetRowBase {
   releaseVersion?: string | null
   /** 该发布的字段清单路径；null = 没有 provenance manifest，保持旧行为 */
   fieldManifestPaths?: string[] | null
+  /** 这份本地文件来自“更高版本不可用后回落的最后兼容版本” */
+  fallbackFromRelease?: string | null
   /** 「版本来源」那几格（云端行只有后两格：源身份 + 目录发布时间） */
   basedOnFacts?: BasedOnFacts
   /** 用户改过机型 / 版本 ⇒ 永久脱离云端，改回原值也不恢复比较 */
@@ -3041,6 +3050,13 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
        */
       const ownMachine = f.machineId ?? f.basedOnMachineId
       const ownVersion = f.versionId ?? f.basedOnVersionId
+      const assetKey = `${ownMachine ?? ''}/${ownVersion ?? ''}`
+      const stablePreset = (input.deliveryPresets ?? []).find((p) => p.fileName === f.fileName)
+      const fallbackFromRelease = fallbackReleaseOf(
+        f.basedOnLabel,
+        f.basedOnFacts?.sourceReleaseVersion,
+        (input.assetReleases ?? []).filter((r) => r.assetKey === assetKey),
+      )
       return {
         /* rowKey 带上当前那一档机型：换机型时这一行要当成新的一行重画（焦点与菜单都跟着行走） */
         rowKey: `local:${machineId}:${f.contentId ?? f.path}`,
@@ -3054,6 +3070,7 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
           )
           return rel?.fieldManifest?.fields?.map((x: { path: string }) => x.path) ?? null
         })(),
+        fallbackFromRelease,
         /* 内容身份优先；老文件没有 provenance 时退回路径，升级后旧置顶不丢 */
         pinKey: f.contentId ?? f.path,
         fileName: f.fileName,
@@ -3075,7 +3092,12 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
         /* **归属**说它属于哪台 —— 不再是「—」；归属都没有（导入的裸文件）才写「—」 */
         machineText: ownMachine === null ? DASH_ : (names.get(ownMachine) ?? ownMachine),
         /* 归属那一版的显示名。都没有就不写，不替他猜一个 */
-        versions: ownMachine !== null && ownVersion !== null ? [versionName(ownMachine, ownVersion)] : [],
+        versions:
+          stablePreset?.versionId !== undefined && stablePreset.versionId !== ''
+            ? [stablePreset.versionId]
+            : ownMachine !== null && ownVersion !== null
+              ? [versionName(ownMachine, ownVersion)]
+              : [],
         /* **真值**：盘上那份的大小与改动时刻（本地文件也盘当底账）—— 与切片器那一档同一档来源 */
         sizeText: sizeTextOf(f.size),
         modifiedText:
@@ -3163,6 +3185,19 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
  * 「生效」两种类型两套判据（见 `PresetLocalRow.live`）：MKP 看唯一底账
  * （使用中指针）里那一条，切片器看已复制到切片器目录的那个集合。
  */
+/** 来源文件路径是 history/vN，且目录里有更高的破坏性发布 ⇒ 这是最后兼容回退。 */
+function fallbackReleaseOf(
+  sourcePath: string | null | undefined,
+  sourceRelease: string | null | undefined,
+  releases: PresetAssetRelease[],
+): string | null {
+  if (!sourcePath || !sourcePath.includes('/history/v') || !sourceRelease) return null
+  const breaking = releases.filter(
+    (r) => r.contentKind === 'breakingDelete' && (r.version ?? '') > (sourceRelease ?? ''),
+  )
+  return breaking.length === 0 ? null : (breaking.sort((a, b) => b.version.localeCompare(a.version))[0]?.version ?? null)
+}
+
 export function localRows(tr: Tr, input: PresetRowsInput): PresetTableData<PresetLocalRow> {
   const {
     machines,
@@ -3522,6 +3557,8 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
       path: string
       /** 认领者自己的时间 / 指纹 —— 云端卡「本地修改时间」跟着它，不是云端那份 */
       modifiedUnix: number | null
+      /** 认领者的回退来源（本地行算好后带过来，云端行照说） */
+      fallbackFromRelease?: string | null
       obtainedUnix: number | null
       sha256: string | null
     }
@@ -3564,6 +3601,7 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
         fileName: f.fileName,
         path: f.path,
         modifiedUnix: f.modifiedUnix,
+        fallbackFromRelease: f.basedOnLabel?.includes('/history/v') ? f.basedOnFacts?.sourceReleaseVersion : null,
         obtainedUnix: f.obtainedUnix,
         sha256: f.sha256,
       })
@@ -3689,6 +3727,15 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
         fileName: p.fileName,
         /* 这一版在本机那一份实际叫什么（撞名另存后带 `-2`）；没有认领者就是 null */
         localFileName: claim?.fileName ?? null,
+        fallbackFromRelease: (() => {
+          const from = claim?.fallbackFromRelease ?? null
+          if (from === null) return null
+          const key = `${p.machineId}/${p.versionId}`
+          const latest = (input.assetReleases ?? []).find(
+            (r) => r.assetKey === key && r.version === input.presetVersion,
+          )
+          return latest?.contentKind === 'breakingDelete' ? from : null
+        })(),
         localLocate:
           claim === undefined
             ? null

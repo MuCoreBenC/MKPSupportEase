@@ -16,6 +16,8 @@ interface Props {
   onClose: () => void
   onFetch: (fileName: string, releaseVersion: string) => Promise<unknown>
   onSnapshotChange: () => void
+  /** 本机当前真实存在的预设文件名；下载态只从它推导 */
+  localFileNames: string[]
 }
 
 interface Snapshot {
@@ -40,12 +42,12 @@ export default function HistorySnapshotsModal({
   onClose,
   onFetch,
   onSnapshotChange,
+  localFileNames,
 }: Props) {
   const tr = useT()
   const [clientVersion, setClientVersion] = useState('')
   const [picked, setPicked] = useState('')
   const [busy, setBusy] = useState('')
-  const [done, setDone] = useState<string[]>([])
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -90,7 +92,6 @@ export default function HistorySnapshotsModal({
     setError('')
     try {
       await onFetch(fileName, version)
-      setDone((xs) => (xs.includes(fileName) ? xs : [...xs, fileName]))
       onSnapshotChange()
       setError('')
     } catch (e) {
@@ -156,7 +157,7 @@ export default function HistorySnapshotsModal({
                 <div className={s.meta}>
                   <span>{version}</span>
                   <span>{changed ? tr('presets.history.changed') : tr('presets.history.unchanged')}</span>
-                  {done.includes(preset.fileName) && (
+                  {localFileNames.includes(preset.fileName) && (
                     <span data-ok>{tr('presets.history.done')}</span>
                   )}
                   <span data-ok={ok ? true : undefined} data-bad={ok ? undefined : true}>
@@ -171,7 +172,7 @@ export default function HistorySnapshotsModal({
                 >
                   {busy === preset.fileName
                     ? tr('presets.history.busy')
-                    : done.includes(preset.fileName)
+                    : localFileNames.includes(preset.fileName)
                       ? tr('presets.history.redownload')
                       : tr('presets.history.download')}
                 </button>
