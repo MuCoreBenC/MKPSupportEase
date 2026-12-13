@@ -80,7 +80,7 @@
       "descTw": "階段 5 會刪除欄位定義的選項欄位。",
       "tomlComment": "兼容探测 C (choice)",
       "valueType": "string",
-      "uiComponent": "choice",
+      "uiComponent": "select",
       "defaultValue": "balanced",
       "choices": [
         { "value": "compact", "label": "紧凑" },
@@ -169,7 +169,7 @@
       "descTw": "preview.4 新增的選項欄位。",
       "tomlComment": "兼容探测 G (choice)",
       "valueType": "string",
-      "uiComponent": "choice",
+      "uiComponent": "select",
       "defaultValue": "auto",
       "choices": [
         { "value": "auto", "label": "自动" },
