@@ -221,6 +221,15 @@ pub struct AssetRelease {
     /// 历史字节大小；回落旧候选时按它核对下载。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<u64>,
+    /// 这条发布面向哪些客户端版本；空 = 不限（普通体系照旧）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub target_client_versions: Vec<String>,
+    /// 内容变化类型：unchanged / valueChange / capabilityAdd / breakingDelete / parameterValueRemoved。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub content_kind: String,
+    /// 使用这份发布必须存在的字段；缺任何一个都不允许下载。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub required_fields: Vec<String>,
     #[serde(default)]
     pub status: ReleaseStatus,
     pub published_at: String,
@@ -497,6 +506,12 @@ impl Catalog {
         }
         /* fieldManifest 是新端工作台的判据，旧端不认识；交付面不携带。 */
         self.field_manifest = None;
+        /* 新体系的内容语义也不属于旧端字段表，交付面剔除，避免改旧 revision。 */
+        for release in &mut self.asset_releases {
+            release.target_client_versions.clear();
+            release.content_kind.clear();
+            release.required_fields.clear();
+        }
         /* 0.0.18 要求 catalogId 与 publishSerial 同生同死；新体系不用序号，
         这里只补一个固定的兼容携带值，不参与身份 / 判定 / 时间。 */
         if self.catalog_id.is_some() {

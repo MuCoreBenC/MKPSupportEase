@@ -136,12 +136,3 @@ wiper_y = 20 # 擦嘴塔Y坐标(mm)
 wipetower_speed = 200 # 擦嘴塔打印速度
 xy_calibration_mode = "new" # XY校准模式(original=原版,new=新版)
 z_calibration_mode = "new" # Z校准模式(original=原版,new=新版)
-
-[compat_probe]
-compatProbeA = 4.0 # 兼容探测 A (mm)
-compatProbeB = true # 兼容探测 B (switch)
-compatProbeC = "wide" # 兼容探测 C (choice)
-compatProbeD = 11 # 兼容探测 D (count)
-compatProbeE = 50.0 # 兼容探测 E (mm)
-compatProbeF = true # 兼容探测 F (switch)
-compatProbeG = "manual" # 兼容探测 G (choice)

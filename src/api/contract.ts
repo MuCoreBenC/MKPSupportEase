@@ -2260,6 +2260,15 @@ export interface PresetAssetRelease {
   baseClientVersion?: string
   compatibility?: PresetCompatibility
   sha256: string
+  /** 历史字节路径；强制下载指定发布时用它 */
+  sourcePath?: string | null
+  size?: number | null
+  /** 这条发布面向哪些客户端版本 */
+  targetClientVersions?: string[]
+  /** 内容变化类型 */
+  contentKind?: string | null
+  /** 这条发布必须存在的字段 */
+  requiredFields?: string[]
   status?: PresetReleaseStatus
   publishedAt: string
 }
@@ -2295,6 +2304,16 @@ export interface AssetResolution {
   fieldCapability?: string[]
   /** 能看到这些能力字段的建议客户端版本 */
   fieldSuggestedClient?: string | null
+  /** 实际命中的预设发布版本 */
+  matchedReleaseVersion?: string | null
+  /** 从哪个更高版本回落 */
+  fallbackFromVersion?: string | null
+  /** 回落原因 */
+  fallbackReason?: string | null
+  /** 内容变化类型 */
+  contentKind?: string | null
+  /** 当前发布自己的字段清单路径 */
+  fieldManifestPaths?: string[]
 }
 
 export interface RuntimeCatalog {
@@ -5047,6 +5066,7 @@ export interface MkpApi {
   fetchCloudPreset(
     fileName: string,
     renameIfTaken?: boolean,
+    releaseVersion?: string | null,
   ): Promise<FetchCloudResult>
 
   /**

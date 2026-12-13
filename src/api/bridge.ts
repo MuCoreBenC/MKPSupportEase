@@ -484,8 +484,8 @@ export const bridgeApi: MkpApi = {
   applyActivePreset: (fileName, origin, path) =>
     call('applyActivePreset', 'apply_active_preset', { fileName, origin, path }),
   /* 云端表那两个动作（2026-10-09 改判）：下载 / 更新 = 取回交付预设 + 落一份我的工作副本（都不改当前使用） */
-  fetchCloudPreset: (fileName, renameIfTaken) =>
-    call('fetchCloudPreset', 'fetch_cloud_preset', { fileName, renameIfTaken }),
+  fetchCloudPreset: (fileName, renameIfTaken, releaseVersion) =>
+    call('fetchCloudPreset', 'fetch_cloud_preset', { fileName, renameIfTaken, releaseVersion }),
   clearActivePreset: () => call('clearActivePreset', 'clear_active_preset'),
   checkRemoteUpdate: () => call('checkRemoteUpdate', 'check_remote_update'),
   applyRemoteUpdate: () => call('applyRemoteUpdate', 'apply_remote_update'),

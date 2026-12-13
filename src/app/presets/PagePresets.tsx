@@ -223,6 +223,7 @@ import { dismiss, notify } from '../notify/notify'
 /* 「右键某一份预设 → 打开它的参数」那一屏（2026-10-09）。它里面就是参数页本身 */
 import PresetParamsModal from '../params/PresetParamsModal'
 import CompareModal from './CompareModal'
+import HistorySnapshotsModal from './HistorySnapshotsModal'
 import PlacementsModal from './PlacementsModal'
 import TextDiffModal from './TextDiffModal'
 import PresetScopeBar from './PresetScopeBar'
@@ -935,6 +936,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
    *   （台子本身照旧：打开后还能自己勾，最多三份。）
    */
   const [compareOpen, setCompareOpen] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
   /** 打开对比台时要预选的两份（path）；`[]` = 台子按默认规则选前两份 */
   const [comparePreselect, setComparePreselect] = useState<string[]>([])
   /**
@@ -4456,6 +4458,14 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
           >
             {/* 「云端」那一页才有它：向云端再要一次目录（见 `refreshCloud`）—— 排在切换器左边 */}
             {refreshNode}
+            <button
+              type="button"
+              className={s.textBtn}
+              onClick={() => setHistoryOpen(true)}
+              data-tip={tr('presets.history.subtitle')}
+            >
+              {tr('presets.history.title')}
+            </button>
           </PresetScopeBar>
 
           {page.kind === 'mkp' ? (
@@ -4940,6 +4950,16 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
            *
            * 入口是右键两下（见 `compareEntry`）：`preselect` 把选中的那两份带进来。
            */}
+          <HistorySnapshotsModal
+            open={historyOpen}
+            host={pageEl}
+            releases={data.delivery.assetReleases}
+            presets={data.delivery.presets}
+            onClose={() => setHistoryOpen(false)}
+            onFetch={(fileName, releaseVersion) => data.fetchCloud(fileName, false, releaseVersion)}
+            onSnapshotChange={() => refreshCloud()}
+          />
+
           <CompareModal
             open={compareOpen}
             files={compareFiles}

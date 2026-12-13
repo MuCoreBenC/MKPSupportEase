@@ -305,6 +305,9 @@ pub fn make_release(
         field_manifest: None,
         source_path: None,
         size: None,
+        target_client_versions: Vec::new(),
+        content_kind: String::new(),
+        required_fields: Vec::new(),
         status: ReleaseStatus::Active,
         published_at: published_at.into(),
     }

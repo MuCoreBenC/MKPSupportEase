@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "note": "Development-only compatibility matrix. This file is data, not shipped to production. Stage 5 (preview.5): COMPAT_DELBC drops B/C field definitions; COMPAT_DELD drops only the D value while keeping the D field definition.",
+  "note": "Development-only compatibility matrix. p6 baseline has zero compat fields; p7 adds A-G; p8 changes edit values, drops B/C definitions in delbc, drops only D value in deld.",
   "tab": {
     "id": "compat",
     "label": "兼容测试",
@@ -83,9 +83,18 @@
       "uiComponent": "select",
       "defaultValue": "balanced",
       "choices": [
-        { "value": "compact", "label": "紧凑" },
-        { "value": "balanced", "label": "均衡" },
-        { "value": "wide", "label": "宽泛" }
+        {
+          "value": "compact",
+          "label": "紧凑"
+        },
+        {
+          "value": "balanced",
+          "label": "均衡"
+        },
+        {
+          "value": "wide",
+          "label": "宽泛"
+        }
       ],
       "order": 3
     },
@@ -172,9 +181,18 @@
       "uiComponent": "select",
       "defaultValue": "auto",
       "choices": [
-        { "value": "auto", "label": "自动" },
-        { "value": "manual", "label": "手动" },
-        { "value": "off", "label": "关闭" }
+        {
+          "value": "auto",
+          "label": "自动"
+        },
+        {
+          "value": "manual",
+          "label": "手动"
+        },
+        {
+          "value": "off",
+          "label": "关闭"
+        }
       ],
       "order": 7
     }
@@ -184,39 +202,116 @@
       "fileName": "A1_MINI-compat-edit.toml",
       "versionId": "COMPAT_EDIT",
       "label": "正常修改参数",
-      "fields": ["compatProbeA", "compatProbeB", "compatProbeC", "compatProbeD"],
-      "values": { "compatProbeA": 1.5, "compatProbeB": true, "compatProbeC": "balanced", "compatProbeD": 7 },
-      "stage5Values": { "compatProbeA": 2.5 }
+      "fields": [
+        "compatProbeA",
+        "compatProbeB",
+        "compatProbeC",
+        "compatProbeD",
+        "compatProbeE",
+        "compatProbeF",
+        "compatProbeG"
+      ],
+      "values": {
+        "compatProbeA": 1.5,
+        "compatProbeB": true,
+        "compatProbeC": "balanced",
+        "compatProbeD": 7
+      },
+      "contentKind7": "capabilityAdd",
+      "contentKind8": "valueChange",
+      "stage8Values": {
+        "compatProbeA": 2.5
+      }
     },
     {
       "fileName": "A1_MINI-compat-stable.toml",
       "versionId": "COMPAT_STABLE",
       "label": "正常不变",
-      "fields": ["compatProbeA", "compatProbeB", "compatProbeC", "compatProbeD"],
-      "values": { "compatProbeA": 3, "compatProbeB": false, "compatProbeC": "compact", "compatProbeD": 9 }
+      "fields": [],
+      "values": {
+        "compatProbeA": 3,
+        "compatProbeB": false,
+        "compatProbeC": "compact",
+        "compatProbeD": 9
+      },
+      "contentKind7": "unchanged",
+      "contentKind8": "unchanged"
     },
     {
       "fileName": "A1_MINI-compat-add.toml",
       "versionId": "COMPAT_ADD",
       "label": "新增 EFG 字段",
-      "fields": ["compatProbeA", "compatProbeB", "compatProbeC", "compatProbeD", "compatProbeE", "compatProbeF", "compatProbeG"],
-      "values": { "compatProbeA": 4, "compatProbeB": true, "compatProbeC": "wide", "compatProbeD": 11, "compatProbeE": 50, "compatProbeF": true, "compatProbeG": "manual" }
+      "fields": [
+        "compatProbeA",
+        "compatProbeB",
+        "compatProbeC",
+        "compatProbeD",
+        "compatProbeE",
+        "compatProbeF",
+        "compatProbeG"
+      ],
+      "values": {
+        "compatProbeA": 4,
+        "compatProbeB": true,
+        "compatProbeC": "wide",
+        "compatProbeD": 11,
+        "compatProbeE": 50,
+        "compatProbeF": true,
+        "compatProbeG": "manual"
+      },
+      "contentKind7": "capabilityAdd",
+      "contentKind8": "unchanged"
     },
     {
       "fileName": "A1_MINI-compat-delbc.toml",
       "versionId": "COMPAT_DELBC",
       "label": "删除 B/C 字段",
-      "fields": ["compatProbeA", "compatProbeB", "compatProbeC", "compatProbeD"],
-      "values": { "compatProbeA": 5, "compatProbeB": true, "compatProbeC": "balanced", "compatProbeD": 12 },
-      "stage5RemoveFields": ["compatProbeB", "compatProbeC"]
+      "fields": [
+        "compatProbeA",
+        "compatProbeB",
+        "compatProbeC",
+        "compatProbeD",
+        "compatProbeE",
+        "compatProbeF",
+        "compatProbeG"
+      ],
+      "values": {
+        "compatProbeA": 5,
+        "compatProbeB": true,
+        "compatProbeC": "balanced",
+        "compatProbeD": 12
+      },
+      "contentKind7": "capabilityAdd",
+      "contentKind8": "breakingDelete",
+      "stage8RemoveFields": [
+        "compatProbeB",
+        "compatProbeC"
+      ]
     },
     {
       "fileName": "A1_MINI-compat-deld.toml",
       "versionId": "COMPAT_DELD",
       "label": "删除 D 参数值但保留字段",
-      "fields": ["compatProbeA", "compatProbeB", "compatProbeC", "compatProbeD"],
-      "values": { "compatProbeA": 6, "compatProbeB": false, "compatProbeC": "wide", "compatProbeD": 14 },
-      "stage5RemoveValues": ["compatProbeD"]
+      "fields": [
+        "compatProbeA",
+        "compatProbeB",
+        "compatProbeC",
+        "compatProbeD",
+        "compatProbeE",
+        "compatProbeF",
+        "compatProbeG"
+      ],
+      "values": {
+        "compatProbeA": 6,
+        "compatProbeB": false,
+        "compatProbeC": "wide",
+        "compatProbeD": 14
+      },
+      "contentKind7": "capabilityAdd",
+      "contentKind8": "parameterValueRemoved",
+      "stage8RemoveValues": [
+        "compatProbeD"
+      ]
     }
   ]
 }

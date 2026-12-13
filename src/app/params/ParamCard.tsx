@@ -81,6 +81,8 @@ interface Props {
   clientLockedOf?: (key: string) => string | undefined
   /** 字段定义存在但当前预设没有参数值 */
   valueMissingOf?: (key: string) => boolean
+  /** patch 写草稿失败的字段 */
+  failedKeysOf?: (key: string) => boolean
   expandedKey?: string | null
   onToggleExpand?: (key: string) => void
   onEdit: (key: string, next: string) => void
@@ -236,6 +238,7 @@ export default function ParamCard({
   modeLockedOf,
   clientLockedOf,
   valueMissingOf,
+  failedKeysOf,
   expandedKey = null,
   onToggleExpand,
   onEdit,
@@ -337,6 +340,7 @@ export default function ParamCard({
             modeLocked={modeLockedOf?.(node.def.key)}
             clientLocked={clientLockedOf?.(node.def.key)}
             valueMissing={valueMissingOf?.(node.def.key) === true}
+            writeFailed={failedKeysOf?.(node.def.key) === true}
             suppressNote={suppressNote}
             sep={i > 0}
             expanded={expandedKey === node.def.key}

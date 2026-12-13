@@ -1003,6 +1003,7 @@ export default function PageParams({
         modeLockedOf={towerModeLockedOf}
         clientLockedOf={clientLockedOf}
         valueMissingOf={(key) => !u.hasValueOf(key)}
+        failedKeysOf={(key) => u.failedKeys.includes(key)}
         expandedKey={expandedDetailKey}
         onToggleExpand={(key) => setExpandedDetailKey((prev) => (prev === key ? null : key))}
         onEdit={u.edit}
@@ -1710,7 +1711,7 @@ export default function PageParams({
                 <button
                   type="button"
                   className={s.primary}
-                  disabled={u.dirtyCount === 0 && u.syncDirty === 0}
+                  disabled={(u.dirtyCount === 0 && u.syncDirty === 0) || u.draftError !== null || u.failedKeys.length > 0}
                   data-tip={tr('presets.edit.saveTitle', { keys: comboOf('save') })}
                   aria-keyshortcuts={ariaOf('save')}
                   onClick={() => (u.dirtyCount === 0 ? u.save() : setAskSave(true))}

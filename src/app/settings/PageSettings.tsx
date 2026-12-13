@@ -941,6 +941,11 @@ export default function PageSettings({
       await api.setUpdateChannel(next)
       /* 换路时后端把上一路的 pendingUpdate 作废了 —— 重问一次快照，胶囊不挂着旧结论 */
       await refreshUpdate()
+      /* 渠道切换 = 软件更新链与预设源链都重问一次；两个动作互不挡。 */
+      void checkUpdate()
+      sourceMutated()
+      deliveryMutated()
+      void syncCatalog().catch(() => {})
     } catch (e) {
       setChannelPick(prev)
       setChannelErr(msg('settings.history.writeFailed', { detail: errorText(e) }))

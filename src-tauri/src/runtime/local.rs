@@ -2466,6 +2466,9 @@ mod tests {
                     field_manifest: None,
                     source_path: None,
                     size: None,
+                    target_client_versions: Vec::new(),
+                    content_kind: String::new(),
+                    required_fields: Vec::new(),
                     tag: tag.clone(),
                     commit_sha: "c".to_owned(),
                     version: tag.trim_start_matches("preset-v").to_owned(),
@@ -2899,6 +2902,12 @@ mod tests {
             published_at: Some("2026-10-27T07:25:50Z".to_owned()),
             source_sha256: Some(source_record::sha256_hex("云端第一版")),
             at: 1,
+
+            client_version: None,
+            build_fingerprint: None,
+            matched_release_version: None,
+            fallback_from_version: None,
+            fallback_reason: None,
         };
         /*
          * 记录里那一刻来自**下载/接受时写进文件**的目录发布时刻 ——
@@ -3116,6 +3125,12 @@ mod tests {
             published_at: None,
             source_sha256: None,
             at: 0,
+
+            client_version: None,
+            build_fingerprint: None,
+            matched_release_version: None,
+            fallback_from_version: None,
+            fallback_reason: None,
         });
         judge_against(judge, source, p.as_ref())
     }

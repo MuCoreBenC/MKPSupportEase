@@ -106,6 +106,8 @@ interface Props {
   clientLocked?: string
   /** 字段定义存在但当前预设没有值：照常显示，灰显不可编辑，可展开查说明 */
   valueMissing?: boolean
+  /** patch 写草稿失败：这一行的值没有真正落盘 */
+  writeFailed?: boolean
   /**
    * 收拢支里的行**不画**「需先让…」副标题（2026-10-21）：收拢的支本来就收进 0fr，
    * 但收起动画那 240ms 里行还看得见 —— 那一刻副标题会瞬间多一行闪出来（作者截图）。
@@ -193,6 +195,7 @@ export default function ParamRow({
   modeLocked,
   clientLocked,
   valueMissing = false,
+  writeFailed = false,
   suppressNote = false,
   sep = false,
   expanded = false,
@@ -509,6 +512,11 @@ export default function ParamRow({
           {valueMissing && (
             <span className={s.depBadge} data-tip={tr('params.row.valueMissingBadgeTitle')}>
               {tr('params.row.valueMissingBadge')}
+            </span>
+          )}
+          {writeFailed && (
+            <span className={s.depBadge} data-tip={tr('params.row.writeFailedBadgeTitle')}>
+              {tr('params.row.writeFailedBadge')}
             </span>
           )}
           {readonly ? (

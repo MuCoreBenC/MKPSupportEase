@@ -312,7 +312,11 @@ export interface PresetData {
    * 返回值说清这次到底做成了什么（提示条照它说）。
    */
   /** `renameIfTaken`（a04）：撞名时用户点过「导入」再传 `true` —— 自动改名落一份新的 */
-  fetchCloud: (fileName: string, renameIfTaken?: boolean) => Promise<FetchCloudResult>
+  fetchCloud: (
+    fileName: string,
+    renameIfTaken?: boolean,
+    releaseVersion?: string | null,
+  ) => Promise<FetchCloudResult>
   /**
    * **撤销应用** —— 把"当前使用的那一条"撤掉（`api.clearActivePreset()`），然后重读底账。
    *
@@ -1409,8 +1413,12 @@ export function usePresetData(importRevision = 0): PresetData {
    * **不广播 app-state**：这条命令一个应用状态都不碰（不设当前使用、不碰草稿）。
    */
   const fetchCloud = useCallback(
-    async (fileName: string, renameIfTaken = false): Promise<FetchCloudResult> => {
-      const done = await api.fetchCloudPreset(fileName, renameIfTaken)
+    async (
+      fileName: string,
+      renameIfTaken = false,
+      releaseVersion?: string | null,
+    ): Promise<FetchCloudResult> => {
+      const done = await api.fetchCloudPreset(fileName, renameIfTaken, releaseVersion)
       deliveryMutated()
       await readPresetFeedInto().catch(() => {})
       await readLocalPresets()

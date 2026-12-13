@@ -869,6 +869,12 @@ fn apply_at(
                 catalog_id: catalog.catalog_id.as_deref(),
                 revision: &catalog.revision,
                 published_at: catalog.published_at.as_deref(),
+
+                client_version: None,
+                build_fingerprint: None,
+                matched_release_version: None,
+                fallback_from_version: None,
+                fallback_reason: None,
             };
             let _ = runtime::source_ledger::record_baseline(
                 root,
@@ -1340,6 +1346,12 @@ mod tests {
                 catalog_id: Some("support-ease"),
                 revision: "rev-1",
                 published_at: Some("2026-10-31T00:00:00Z"),
+
+                client_version: None,
+                build_fingerprint: None,
+                matched_release_version: None,
+                fallback_from_version: None,
+                fallback_reason: None,
             };
             crate::runtime::source_ledger::record_download(
                 &root,

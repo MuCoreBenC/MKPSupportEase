@@ -663,14 +663,24 @@ pub async fn patch_preset_draft_batch(
             .collect();
 
         /* ★ 读改写在同一把锁里（`update_draft`）—— 见它的注释：两次加锁之间就是丢更新的窗口 */
-        runtime::app_state::update_draft(&root, |draft| {
+        let result = runtime::app_state::update_draft(&root, |draft| {
             let patched = crate::presetdata::params::apply_param_edits(
                 &draft.text,
                 &catalog.registry.params,
                 &field_edits,
             )?;
             Ok((patched, ()))
-        })?;
+        });
+        if result.is_err() {
+            tracing::warn!(
+                client_version = crate::runtime::structure::APP_VERSION,
+                build_fingerprint = %crate::build_fingerprint(),
+                channel = %catalog.source_channel.as_deref().unwrap_or("unknown"),
+                error_code = "E_PARAM_PATCH_UNKNOWN",
+                "参数草稿写入失败"
+            );
+        }
+        result?;
         super::notify_app_state(&app);
         Ok(())
     })
@@ -1370,6 +1380,12 @@ pub async fn commit_preset_draft(app: AppHandle) -> Result<CommittedDraftDto, Ap
                         catalog_id: catalog.catalog_id.as_deref(),
                         revision: &catalog.revision,
                         published_at: catalog.published_at.as_deref(),
+
+                        client_version: None,
+                        build_fingerprint: None,
+                        matched_release_version: None,
+                        fallback_from_version: None,
+                        fallback_reason: None,
                     };
                     let _ = runtime::source_ledger::record_baseline(
                         &root,

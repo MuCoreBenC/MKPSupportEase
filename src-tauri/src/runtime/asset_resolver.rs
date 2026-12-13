@@ -65,6 +65,14 @@ pub struct Resolution {
     pub identity: Option<String>,
     /// 字段级兼容详情（工作台用；客户端简洁展示可忽略）
     pub field_verdict: Option<super::structure::FieldVerdict>,
+    /// 实际命中的发布版本
+    pub matched_release_version: Option<String>,
+    /// 从哪个更高版本回落（没有回落为 None）
+    pub fallback_from_version: Option<String>,
+    /// 回落原因（人读）
+    pub fallback_reason: Option<String>,
+    /// 命中发布的内容变化类型
+    pub content_kind: String,
 }
 
 /// 解析器的全部输入。
@@ -86,6 +94,7 @@ fn judge_compatibility(
     client: &ClientCapabilities,
     catalog_manifest: Option<&super::structure::FieldManifest>,
     release_manifest: Option<&super::structure::FieldManifest>,
+    required_fields: &[String],
 ) -> (CompatResult, Option<super::structure::FieldVerdict>) {
     if !client.supports_schema(compat.schema_version) {
         return (CompatResult::UnsupportedSchema, None);
@@ -111,6 +120,35 @@ fn judge_compatibility(
         }
         /* 字段级：版本有登记才判；Unknown 只提示，不因为它把老数据全砍掉。 */
         let manifest = release_manifest.or(catalog_manifest);
+        if !required_fields.is_empty() {
+            let present: std::collections::BTreeSet<&str> = manifest
+                .map(|m| {
+                    m.fields
+                        .iter()
+                        .filter_map(|f| f.path.rsplit('.').next())
+                        .collect()
+                })
+                .unwrap_or_default();
+            let missing: Vec<String> = required_fields
+                .iter()
+                .filter(|name| !present.contains(name.as_str()))
+                .cloned()
+                .collect();
+            if !missing.is_empty() {
+                return (
+                    CompatResult::MissingCapability,
+                    Some(super::structure::FieldVerdict {
+                        verdict: "Incompatible",
+                        missing_fields: missing.clone(),
+                        reason: format!(
+                            "这份发布要求字段 {}，但当前发布不含它们",
+                            missing.join("、")
+                        ),
+                        ..Default::default()
+                    }),
+                );
+            }
+        }
         let verdict = super::structure::judge_fields(
             manifest,
             &rule.baseline_fields,
@@ -176,6 +214,10 @@ fn resolve_one(req: &AssetRequest, input: &ResolveInput<'_>) -> Resolution {
             compat: CompatResult::NoCandidate,
             identity: None,
             field_verdict: None,
+            matched_release_version: None,
+            fallback_from_version: None,
+            fallback_reason: None,
+            content_kind: String::new(),
         };
     }
 
@@ -195,10 +237,22 @@ fn resolve_one(req: &AssetRequest, input: &ResolveInput<'_>) -> Resolution {
             compat: CompatResult::Compatible,
             identity,
             field_verdict: None,
+            matched_release_version: None,
+            fallback_from_version: None,
+            fallback_reason: None,
+            content_kind: String::new(),
         };
     }
 
-    // MKP：先做最终兼容判定，只在可用候选里选最新；无效声明直接拒绝。
+    // MKP：先判兼容，再按 targetClientVersions 选对应发布；命中集合里才取最新。
+    let client_version = input.client.client_version.as_deref().unwrap_or("");
+    let targets = |r: &AssetRelease| {
+        r.target_client_versions.is_empty()
+            || r.target_client_versions.iter().any(|v| v == client_version)
+    };
+    let has_targets = candidates
+        .iter()
+        .any(|r| !r.target_client_versions.is_empty());
     let all_judged: Vec<(
         &AssetRelease,
         CompatResult,
@@ -213,23 +267,45 @@ fn resolve_one(req: &AssetRequest, input: &ResolveInput<'_>) -> Resolution {
                     input.client,
                     input.field_manifest,
                     r.field_manifest.as_ref(),
+                    &r.required_fields,
                 ),
                 None => (CompatResult::InvalidDeclaration, None),
             };
             (*r, c, verdict)
         })
         .collect();
-    let field_rejected = all_judged
+    let mut targeted: Vec<_> = all_judged
         .iter()
-        .find_map(|(_, _, v)| v.as_ref().filter(|v| v.verdict == "Incompatible").cloned());
-    let mut judged: Vec<_> = all_judged
-        .into_iter()
-        .filter(|(_, c, _)| c.allows_use())
+        .filter(|(r, _, _)| !has_targets || targets(r))
+        .map(|(r, c, v)| (*r, *c, v.clone()))
         .collect();
-
-    judged.sort_by(|a, b| compare_version(AssetKind::Mkp, &a.0.version, &b.0.version));
-    match judged.pop() {
-        Some((release, compat, field_verdict)) => Resolution {
+    targeted.sort_by(|a, b| compare_version(AssetKind::Mkp, &a.0.version, &b.0.version));
+    if let Some((release, compat, field_verdict)) =
+        targeted.into_iter().rfind(|(_, c, _)| c.allows_use())
+    {
+        /* 回落来源：更高版本被判不可用，且属于当前目标或破坏性删除。 */
+        let fallback = all_judged
+            .iter()
+            .filter(|(r, c, _)| {
+                !c.allows_use()
+                    && compare_version(AssetKind::Mkp, &r.version, &release.version)
+                        == std::cmp::Ordering::Greater
+                    && (targets(r) || r.content_kind == "breakingDelete")
+            })
+            .max_by(|a, b| compare_version(AssetKind::Mkp, &a.0.version, &b.0.version));
+        let (fallback_from_version, fallback_reason) = fallback
+            .map(|(r, _, v)| {
+                (
+                    Some(r.version.clone()),
+                    Some(
+                        v.as_ref()
+                            .map(|x| x.reason.clone())
+                            .unwrap_or_else(|| format!("{} 发布不适用于当前客户端", r.version)),
+                    ),
+                )
+            })
+            .unwrap_or((None, None));
+        return Resolution {
             identity: super::asset_release::parse_identity(&release.tag)
                 .map(|id| id.kind().to_owned()),
             asset_kind: req.asset_kind,
@@ -237,15 +313,26 @@ fn resolve_one(req: &AssetRequest, input: &ResolveInput<'_>) -> Resolution {
             chosen: Some(release.clone()),
             compat,
             field_verdict,
-        },
-        None => Resolution {
-            asset_kind: req.asset_kind,
-            asset_key: req.asset_key.clone(),
-            chosen: None,
-            compat: CompatResult::NoCandidate,
-            identity: None,
-            field_verdict: field_rejected,
-        },
+            matched_release_version: Some(release.version.clone()),
+            fallback_from_version,
+            fallback_reason,
+            content_kind: release.content_kind.clone(),
+        };
+    }
+    let field_rejected = all_judged
+        .iter()
+        .find_map(|(_, _, v)| v.as_ref().filter(|v| v.verdict == "Incompatible").cloned());
+    Resolution {
+        asset_kind: req.asset_kind,
+        asset_key: req.asset_key.clone(),
+        chosen: None,
+        compat: CompatResult::NoCandidate,
+        identity: None,
+        fallback_reason: field_rejected.as_ref().map(|v| v.reason.clone()),
+        field_verdict: field_rejected,
+        matched_release_version: None,
+        fallback_from_version: None,
+        content_kind: String::new(),
     }
 }
 

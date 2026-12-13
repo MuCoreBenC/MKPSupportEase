@@ -554,6 +554,8 @@ export interface Params {
   editingPreset: { fileName: string; origin: ActiveOrigin; path: string | null } | null
   /** 草稿没落盘时的原因（一行话）；正常是 `null` */
   draftError: string | null
+  /** patch 写入草稿失败的字段；非空时保存硬拦截 */
+  failedKeys: string[]
   /**
    * **盘上这份草稿真改过**没有（后端摘要的 `dirty`，2026-10-19）——
    * 打开时页面据此**直接进编辑模式**（与「编辑文件」抽屉 `reused && dirty` 同一条口径）：
@@ -822,6 +824,8 @@ export function useParams(opts: UseParamsOptions = {}): Params {
   editingPresetRef.current = editingPreset
   /** 编辑目标的草稿有没有真的落到盘上（后端 `run/draft-preset.json`） */
   const [draftError, setDraftError] = useState<string | null>(null)
+  /** patch 失败的字段；非空时保存是硬失败，不允许“看似已保存”。 */
+  const [failedKeys, setFailedKeys] = useState<string[]>([])
   /**
    * 盘上这份草稿**真改过**没有（后端摘要的 `dirty`）—— 2026-10-19。
    *
@@ -1088,11 +1092,13 @@ export function useParams(opts: UseParamsOptions = {}): Params {
       void api.patchPresetDraftBatch(edits).then(
         () => {
           setDraftError(null)
+          setFailedKeys([])
           /* 草稿真变过了 ⇒ 广播一声，预设列表行上那枚橙点当场亮（见 `broadcastDraftSoon`） */
           broadcastDraftSoon()
         },
         (e: unknown) => {
           setDraftError(errorText(e))
+          setFailedKeys(Object.keys(patch))
           /* 失败也发（`draftState` 头注的规矩：上一次成功写的值还挂着，重读一次没有代价） */
           broadcastDraftSoon()
         },
@@ -1974,6 +1980,12 @@ export function useParams(opts: UseParamsOptions = {}): Params {
    */
   const save = useCallback(() => {
     if (combo === null) return
+    /* 草稿写失败是硬闸：未写入的字段不能跟着这一次保存进入 saved 状态。 */
+    if (draftError !== null || failedKeys.length > 0) {
+      setSavedTone('bad')
+      setSavedNote(msg('params.save.failedKeys', { keys: failedKeys.join(tr('params.listSep')) }))
+      return
+    }
     /*
      * **范围闸**（2026-10-20）：超出注册表 min/max 的草稿不许落盘 —— 后端的 patch
      * 不做范围校验，这一道只能设在界面。正常路径到不了这里：保存确认弹层会先列出
@@ -2044,6 +2056,8 @@ export function useParams(opts: UseParamsOptions = {}): Params {
     combo,
     defOf,
     draft,
+    draftError,
+    failedKeys,
     historyKeyText,
     localPath,
     log,
@@ -2785,6 +2799,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
     edit,
     editingPreset,
     draftError,
+    failedKeys,
     draftOnDisk,
     saveResult,
     resliceAsk,

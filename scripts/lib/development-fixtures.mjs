@@ -1,8 +1,11 @@
 /**
- * Development-only compatibility fixtures.
+ * Development-only three-stage compatibility fixtures (p6 / p7 / p8).
  *
- * Copies the existing A1_MINI-standard preset into five stable versionIds, adds
- * realistic parameter definitions and values, and records per-stage releases.
+ * p6: every compat preset has zero compat fields.
+ * p7: add/edit/delbc/deld gain A–G; stable stays zero.
+ * p8: edit changes a value, add/stable stay unchanged, delbc drops B/C definitions,
+ *     deld drops only D's value while keeping the definition.
+ *
  * This never writes to presets/delivery; only the development snapshot consumes it.
  */
 import { createHash } from 'node:crypto'
@@ -29,7 +32,7 @@ function tomlValue(value, valueType) {
 
 function presetText(base, values, removeKeys) {
   const lines = base.split(/\r?\n/)
-  let out = []
+  const out = []
   let inCompat = false
   for (const line of lines) {
     if (line.trim() === '[compat_probe]') {
@@ -40,9 +43,12 @@ function presetText(base, values, removeKeys) {
     if (!inCompat) out.push(line)
   }
   while (out.length > 0 && out[out.length - 1].trim() === '') out.pop()
+  const keys = Object.entries(values).filter(
+    ([key]) => key !== '__defs' && !removeKeys.includes(key),
+  )
+  if (keys.length === 0) return `${out.join('\n')}\n`
   out.push('', '[compat_probe]')
-  for (const [key, value] of Object.entries(values)) {
-    if (key === '__defs' || removeKeys.includes(key)) continue
+  for (const [key, value] of keys) {
     const def = values.__defs?.[key]
     const comment = def?.tomlComment ? ` # ${def.tomlComment}` : ''
     out.push(`${key} = ${tomlValue(value, def?.valueType ?? 'string')}${comment}`)
@@ -58,7 +64,7 @@ function fieldMeta(fields, key) {
 export function applyCompatFixtures({ root, catalog, manifest, fixturePath, version }) {
   const fixture = JSON.parse(readFileSync(fixturePath, 'utf8'))
   const stage = stageOf(version)
-  if (stage < 4) return { changed: false, stage }
+  if (stage < 6) return { changed: false, stage }
 
   const tab = clone(fixture.tab)
   const section = clone(fixture.section)
@@ -69,14 +75,14 @@ export function applyCompatFixtures({ root, catalog, manifest, fixturePath, vers
     t.sections = []
     tabs.push(t)
   }
-  if (!t.sections.some((s) => s.id === section.id)) t.sections.push(clone(section))
+  if (!t.sections.some((x) => x.id === section.id)) t.sections.push(clone(section))
 
   const layout = catalog.registry.layout.find((x) => x.id === tab.id) ?? {
     id: tab.id,
     sections: [],
   }
   if (!catalog.registry.layout.includes(layout)) catalog.registry.layout.push(layout)
-  let lsec = layout.sections.find((s) => s.id === section.id)
+  let lsec = layout.sections.find((x) => x.id === section.id)
   if (!lsec) {
     lsec = { id: section.id, items: [], component: null, showWhen: null, layout: null, width: null, visible: null }
     layout.sections.push(lsec)
@@ -90,43 +96,45 @@ export function applyCompatFixtures({ root, catalog, manifest, fixturePath, vers
     if (!p) {
       p = clone(baseDef)
       p.key = f.key
-      p.configKey = f.configKey
-      p.tomlKey = f.tomlKey
-      p.jsonKey = f.jsonKey
       catalog.registry.params.push(p)
     }
-    p.label = f.label
-    p.labelEn = f.labelEn
-    p.labelJa = f.labelJa
-    p.labelTw = f.labelTw
-    p.desc = f.desc
-    p.descEn = f.descEn
-    p.descJa = f.descJa
-    p.descTw = f.descTw
-    p.tomlComment = f.tomlComment
-    p.valueType = f.valueType
-    p.uiComponent = f.uiComponent
-    p.defaultValue = f.defaultValue
-    p.min = f.min ?? null
-    p.max = f.max ?? null
-    p.step = f.step ?? null
-    p.unit = f.unit ?? null
-    p.choices = f.choices ?? []
-    p.section = 'compat_probe'
-    p.layout = { order: f.order, sectionId: section.id }
-    p.parentKey = null
-    p.showWhen = null
-    p.variantMode = null
-    p.machineFilter = []
-    p.deprecated = false
-    p.requiresClientVersion = '0.0.20-preview.4'
-    p.machineVariants = {}
-    p.machineMinVariants = {}
-    p.machineMaxVariants = {}
-    p.mergeGroup = null
-    p.pinned = false
-    p.omitWhenUnset = false
-    p.serialization = null
+    Object.assign(p, {
+      configKey: f.configKey,
+      tomlKey: f.tomlKey,
+      jsonKey: f.jsonKey,
+      label: f.label,
+      labelEn: f.labelEn,
+      labelJa: f.labelJa,
+      labelTw: f.labelTw,
+      desc: f.desc,
+      descEn: f.descEn,
+      descJa: f.descJa,
+      descTw: f.descTw,
+      tomlComment: f.tomlComment,
+      valueType: f.valueType,
+      uiComponent: f.uiComponent,
+      defaultValue: f.defaultValue,
+      min: f.min ?? null,
+      max: f.max ?? null,
+      step: f.step ?? null,
+      unit: f.unit ?? null,
+      choices: f.choices ?? [],
+      section: 'compat_probe',
+      layout: { order: f.order, sectionId: section.id },
+      parentKey: null,
+      showWhen: null,
+      variantMode: null,
+      machineFilter: [],
+      deprecated: false,
+      requiresClientVersion: '0.0.20-preview.7',
+      machineVariants: {},
+      machineMinVariants: {},
+      machineMaxVariants: {},
+      mergeGroup: null,
+      pinned: false,
+      omitWhenUnset: false,
+      serialization: null,
+    })
     for (const preset of fixture.presets) {
       p.machineVariants[`A1_MINI:${preset.versionId}`] = preset.values[f.tomlKey] ?? f.defaultValue
     }
@@ -135,10 +143,13 @@ export function applyCompatFixtures({ root, catalog, manifest, fixturePath, vers
     }
   }
 
-  const basePath = join(root, 'preset-data/development/delivery/mkp/presets/A1_MINI-standard.toml')
-  const baseText = readFileSync(basePath, 'utf8')
-  const historyDir = join(root, 'preset-data/development/delivery/mkp/presets/history/v4')
-  if (stage >= 5) mkdirSync(historyDir, { recursive: true })
+  const presetDir = join(root, 'preset-data/development/delivery/mkp/presets')
+  const baseText = readFileSync(join(presetDir, 'A1_MINI-standard.toml'), 'utf8')
+  const bundled = JSON.parse(readFileSync(join(root, 'src-tauri/src/runtime/catalog.generated.json'), 'utf8'))
+  const sourceManifest = catalog.fieldManifest ?? bundled.fieldManifest ?? {}
+  const baseFields = clone(sourceManifest.fields ?? [])
+  const baseBaseline = clone(sourceManifest.baselineFields ?? [])
+  const now = new Date().toISOString()
 
   catalog.assetReleases = catalog.assetReleases.filter(
     (r) => !String(r.assetKey).startsWith('A1_MINI/COMPAT_'),
@@ -150,29 +161,31 @@ export function applyCompatFixtures({ root, catalog, manifest, fixturePath, vers
     (a) => !fixture.presets.some((p) => p.fileName === a.fileName),
   )
 
-  const now = new Date().toISOString()
   for (const preset of fixture.presets) {
     const defs = Object.fromEntries(fixture.fields.map((f) => [f.tomlKey, f]))
-    const values = { ...preset.values, __defs: defs }
-    const values4 = values
-    const values5 = { ...values }
-    for (const key of preset.stage5RemoveValues ?? []) delete values5[key]
-    const removeFields5 = preset.stage5RemoveFields ?? []
-    const values5ForText = { ...values5 }
-    for (const key of removeFields5) delete values5ForText[key]
-    if (preset.stage5Values) Object.assign(values5ForText, preset.stage5Values)
+    const values7 = { ...preset.values, __defs: defs }
+    const values8 = { ...values7 }
+    for (const key of preset.stage8RemoveValues ?? []) delete values8[key]
+    for (const key of preset.stage8RemoveFields ?? []) delete values8[key]
+    for (const [key, value] of Object.entries(preset.stage8Values ?? {})) values8[key] = value
 
-    const text4 = presetText(baseText, values4, [])
-    const text5 = presetText(baseText, values5ForText, removeFields5)
-    const outPath = join(root, 'preset-data/development/delivery/mkp/presets', preset.fileName)
-    const outText = stage >= 5 ? text5 : text4
+    const names7 = (preset.fields ?? []).map((k) => fieldMeta(fixture.fields, k)?.tomlKey).filter(Boolean)
+    const names8 = names7.filter((n) => !(preset.stage8RemoveFields ?? []).includes(n))
+    const texts = {
+      6: presetText(baseText, { __defs: defs }, []),
+      7: presetText(baseText, values7, []),
+      8: presetText(baseText, values8, preset.stage8RemoveFields ?? []),
+    }
+    const currentStage = Math.min(stage, 8)
+    const outText = texts[currentStage]
+    const outPath = join(presetDir, preset.fileName)
     writeFileSync(outPath, outText)
 
-    let sourcePath = null
-    if (stage >= 5) {
-      const histPath = join(historyDir, preset.fileName)
-      writeFileSync(histPath, text4)
-      sourcePath = `delivery/mkp/presets/history/v4/${preset.fileName}`
+    for (const s of [6, 7, 8]) {
+      if (s > stage) continue
+      const dir = join(presetDir, 'history', `v${s}`)
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, preset.fileName), texts[s])
     }
 
     const rel = `delivery/mkp/presets/${preset.fileName}`
@@ -196,15 +209,6 @@ export function applyCompatFixtures({ root, catalog, manifest, fixturePath, vers
       size: file.size,
     })
 
-    const fieldNames = preset.fields
-      .map((k) => fieldMeta(fixture.fields, k))
-      .filter(Boolean)
-      .map((f) => f.tomlKey)
-    const activeFieldNames = stage >= 5 ? fieldNames.filter((n) => !removeFields5.includes(n)) : fieldNames
-    const bundled = JSON.parse(readFileSync(join(root, 'src-tauri/src/runtime/catalog.generated.json'), 'utf8'))
-    const sourceManifest = catalog.fieldManifest ?? bundled.fieldManifest ?? {}
-    const baseFields = clone(sourceManifest.fields ?? [])
-    const baseBaseline = clone(sourceManifest.baselineFields ?? [])
     const probeFields = (names) => names.map((n) => {
       const f = fieldMeta(fixture.fields, n)
       return {
@@ -215,41 +219,53 @@ export function applyCompatFixtures({ root, catalog, manifest, fixturePath, vers
     })
     const manifestFor = (names) => ({
       signature: catalog.structureSignature,
-      baselineFields: [...new Set([...baseBaseline, 'compatProbeA', 'compatProbeD'])],
+      baselineFields: [...new Set([...baseBaseline, ...(names.length > 0 ? ['compatProbeA', 'compatProbeD'] : [])])],
       fields: [...baseFields, ...probeFields(names)],
     })
-    const fieldManifestV4 = manifestFor(fieldNames)
-    const fieldManifestV5 = manifestFor(activeFieldNames)
     const compat = { schemaVersion: 2, requiredCapabilities: [], clientVersionHint: '0.0.20' }
-    const baseRelease = {
+    const required = names7.length > 0 ? ['compatProbeA', 'compatProbeB', 'compatProbeC', 'compatProbeD'] : []
+    const required8 = names8.length > 0 ? ['compatProbeA', 'compatProbeD'] : []
+    const makeRelease = (s, names, text, sourcePath, contentKind, fieldsRequired, targets) => ({
       assetKind: 'mkp',
       assetKey: `A1_MINI/${preset.versionId}`,
-      tag: 'test-preset-v0.0.20.4',
-      commitSha: 'compat-fixture-v4',
-      version: '0.0.20.4',
+      tag: `test-preset-v0.0.20.${s}`,
+      commitSha: `compat-fixture-v${s}`,
+      version: `0.0.20.${s}`,
       baseClientVersion: '0.0.20',
-      compatibility: compat,
-      fieldManifest: fieldManifestV4,
-      sourcePath: null,
-      sha256: sha256(text4),
-      size: Buffer.byteLength(text4, 'utf8'),
+      compatibility: clone(compat),
+      fieldManifest: manifestFor(names),
+      sourcePath,
+      sha256: sha256(text),
+      size: Buffer.byteLength(text, 'utf8'),
+      targetClientVersions: targets,
+      contentKind,
+      requiredFields: fieldsRequired,
       status: 'active',
       publishedAt: now,
+    })
+
+    catalog.assetReleases.push(makeRelease(6, [], texts[6], null, 'unchanged', [], ['0.0.20-preview.6']))
+    if (stage >= 7) {
+      catalog.assetReleases.push(makeRelease(
+        7,
+        names7,
+        texts[7],
+        `delivery/mkp/presets/history/v6/${preset.fileName}`,
+        preset.contentKind7 ?? (names7.length > 0 ? 'capabilityAdd' : 'unchanged'),
+        required,
+        ['0.0.20-preview.6', '0.0.20-preview.7'],
+      ))
     }
-    catalog.assetReleases.push(baseRelease)
-    if (stage >= 5) {
-      catalog.assetReleases.push({
-        ...baseRelease,
-        tag: 'test-preset-v0.0.20.5',
-        commitSha: 'compat-fixture-v5',
-        version: '0.0.20.5',
-        fieldManifest: fieldManifestV5,
-        sourcePath: null,
-        sha256: file.sha256,
-        size: file.size,
-        publishedAt: now,
-      })
-      baseRelease.sourcePath = sourcePath
+    if (stage >= 8) {
+      catalog.assetReleases.push(makeRelease(
+        8,
+        names8,
+        texts[8],
+        `delivery/mkp/presets/history/v7/${preset.fileName}`,
+        preset.contentKind8 ?? 'valueChange',
+        required8,
+        ['0.0.20-preview.7', '0.0.20-preview.8'],
+      ))
     }
   }
 

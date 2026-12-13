@@ -146,8 +146,8 @@
       "machineId": "A1_MINI",
       "fileName": "A1_MINI-compat-edit.toml",
       "relativePath": "delivery/mkp/presets/A1_MINI-compat-edit.toml",
-      "sha256": "e45c45b38e84befb36f07e83468a45d1d3c1267ea01f9b2ffca9a6bf647fd2de",
-      "size": 6922
+      "sha256": "8e61dbcb907e97344dc2e830d08a107511aa11ba9415994715a87678dedeb4eb",
+      "size": 6725
     },
     {
       "id": "A1_MINI-compat-stable.toml",
@@ -155,8 +155,8 @@
       "machineId": "A1_MINI",
       "fileName": "A1_MINI-compat-stable.toml",
       "relativePath": "delivery/mkp/presets/A1_MINI-compat-stable.toml",
-      "sha256": "b0b4c4fc595acd98fe6dfabb655afee8e50262c2d88b85700106dd2c867e8772",
-      "size": 6922
+      "sha256": "8e61dbcb907e97344dc2e830d08a107511aa11ba9415994715a87678dedeb4eb",
+      "size": 6725
     },
     {
       "id": "A1_MINI-compat-add.toml",
@@ -164,8 +164,8 @@
       "machineId": "A1_MINI",
       "fileName": "A1_MINI-compat-add.toml",
       "relativePath": "delivery/mkp/presets/A1_MINI-compat-add.toml",
-      "sha256": "98be6decedabf360762a4113925854e177ecd2c87af2da7940c1f8943a0caf7d",
-      "size": 7057
+      "sha256": "8e61dbcb907e97344dc2e830d08a107511aa11ba9415994715a87678dedeb4eb",
+      "size": 6725
     },
     {
       "id": "A1_MINI-compat-delbc.toml",
@@ -173,8 +173,8 @@
       "machineId": "A1_MINI",
       "fileName": "A1_MINI-compat-delbc.toml",
       "relativePath": "delivery/mkp/presets/A1_MINI-compat-delbc.toml",
-      "sha256": "c12df1e6b4abe453fce548d612726cc66f25827ecbaab04c000f7a91abb3610c",
-      "size": 6825
+      "sha256": "8e61dbcb907e97344dc2e830d08a107511aa11ba9415994715a87678dedeb4eb",
+      "size": 6725
     },
     {
       "id": "A1_MINI-compat-deld.toml",
@@ -182,8 +182,8 @@
       "machineId": "A1_MINI",
       "fileName": "A1_MINI-compat-deld.toml",
       "relativePath": "delivery/mkp/presets/A1_MINI-compat-deld.toml",
-      "sha256": "390419d3ba2e49e30c5c2bfe30f6633eb7927e7ae19a751d3583ba772a777ae0",
-      "size": 6877
+      "sha256": "8e61dbcb907e97344dc2e830d08a107511aa11ba9415994715a87678dedeb4eb",
+      "size": 6725
     }
   ]
 }

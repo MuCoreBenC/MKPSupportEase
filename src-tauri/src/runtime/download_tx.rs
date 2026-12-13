@@ -688,6 +688,12 @@ mod tests {
                 source_sha256: None,
                 content_digest: None,
                 at: 1,
+
+                client_version: None,
+                build_fingerprint: None,
+                matched_release_version: None,
+                fallback_from_version: None,
+                fallback_reason: None,
             }),
             write_user_file: write_user,
         }
@@ -713,6 +719,12 @@ mod tests {
             source_sha256: None,
             content_digest: None,
             at: 1,
+
+            client_version: None,
+            build_fingerprint: None,
+            matched_release_version: None,
+            fallback_from_version: None,
+            fallback_reason: None,
         })
         .unwrap()
     }
@@ -1195,6 +1207,12 @@ mod tests {
                     source_sha256: Some(hex_sha256(content)),
                     content_digest: Some(hex_sha256(content)),
                     at: 1,
+
+                    client_version: None,
+                    build_fingerprint: None,
+                    matched_release_version: None,
+                    fallback_from_version: None,
+                    fallback_reason: None,
                 };
                 execute_transaction(
                     &root,

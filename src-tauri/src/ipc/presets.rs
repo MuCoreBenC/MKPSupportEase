@@ -529,6 +529,21 @@ pub struct AssetResolutionDto {
     /// 能看到这些能力字段的建议客户端版本
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub field_suggested_client: Option<String>,
+    /// 实际命中的预设发布版本
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matched_release_version: Option<String>,
+    /// 从哪个更高版本回落
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_from_version: Option<String>,
+    /// 回落原因
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_reason: Option<String>,
+    /// 内容变化类型
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub content_kind: String,
+    /// 当前发布自己的字段清单路径
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub field_manifest_paths: Vec<String>,
 }
 
 /// 解析请求（前端只传资产身份，不传版本）。
@@ -632,6 +647,16 @@ pub fn resolve_asset_versions(
                     .field_verdict
                     .as_ref()
                     .and_then(|v| v.suggested_client.clone()),
+                matched_release_version: r.matched_release_version,
+                fallback_from_version: r.fallback_from_version,
+                fallback_reason: r.fallback_reason,
+                content_kind: r.content_kind,
+                field_manifest_paths: r
+                    .chosen
+                    .as_ref()
+                    .and_then(|c| c.field_manifest.as_ref())
+                    .map(|m| m.fields.iter().map(|f| f.path.clone()).collect())
+                    .unwrap_or_default(),
             })
             .collect())
     })

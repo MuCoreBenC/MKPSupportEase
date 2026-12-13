@@ -144,6 +144,18 @@ pub struct LocalProvenance {
     /// 这一份的内容摘要
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content_digest: Option<String>,
+    /// 下载那一刻的客户端版本与构建指纹
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build_fingerprint: Option<String>,
+    /// 实际命中的发布与回落来源
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matched_release_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_from_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_reason: Option<String>,
     /// 下载那一刻目录的 `revision`
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revision: Option<String>,
@@ -164,6 +176,11 @@ pub struct CatalogStamp<'a> {
     pub release_tag: Option<&'a str>,
     pub release_version: Option<&'a str>,
     pub source_channel: Option<&'a str>,
+    pub client_version: Option<&'a str>,
+    pub build_fingerprint: Option<&'a str>,
+    pub matched_release_version: Option<&'a str>,
+    pub fallback_from_version: Option<&'a str>,
+    pub fallback_reason: Option<&'a str>,
     pub revision: &'a str,
     pub published_at: Option<&'a str>,
 }
@@ -327,6 +344,11 @@ pub fn make_download_entry(
         release_version: stamp.release_version.map(str::to_owned),
         source_channel: stamp.source_channel.map(str::to_owned),
         identity_kind,
+        client_version: stamp.client_version.map(str::to_owned),
+        build_fingerprint: stamp.build_fingerprint.map(str::to_owned),
+        matched_release_version: stamp.matched_release_version.map(str::to_owned),
+        fallback_from_version: stamp.fallback_from_version.map(str::to_owned),
+        fallback_reason: stamp.fallback_reason.map(str::to_owned),
         dev_rev: None,
         revision: Some(stamp.revision.to_owned()),
         published_at: stamp.published_at.map(str::to_owned),
@@ -384,6 +406,12 @@ pub fn record_baseline(
         content_digest: source_sha256.map(str::to_owned),
         /* 更新不是"重新落盘"：这份文件当初落地的那一刻不跟着变 */
         at: previous.as_ref().map_or_else(now_secs, |e| e.at),
+
+        client_version: None,
+        build_fingerprint: None,
+        matched_release_version: None,
+        fallback_from_version: None,
+        fallback_reason: None,
     });
     save(&copies_path(root), &ledger)
 }
@@ -419,6 +447,12 @@ pub fn record_copy(
         published_at: mother.and_then(|e| e.published_at.clone()),
         source_sha256: mother.and_then(|e| e.source_sha256.clone()),
         at: now_secs(),
+
+        client_version: None,
+        build_fingerprint: None,
+        matched_release_version: None,
+        fallback_from_version: None,
+        fallback_reason: None,
     });
     save(&copies_path(root), &ledger)
 }
@@ -447,6 +481,12 @@ pub fn record_import(root: &Path, path: &str) -> Result<(), AppError> {
         published_at: None,
         source_sha256: None,
         at: now_secs(),
+
+        client_version: None,
+        build_fingerprint: None,
+        matched_release_version: None,
+        fallback_from_version: None,
+        fallback_reason: None,
     });
     save(&copies_path(root), &ledger)
 }
@@ -585,6 +625,11 @@ mod tests {
             release_tag: Some("preset-v0.0.1.7"),
             release_version: Some("0.0.1.7"),
             source_channel: None,
+            client_version: None,
+            build_fingerprint: None,
+            matched_release_version: None,
+            fallback_from_version: None,
+            fallback_reason: None,
             revision: "rev-7",
             published_at: Some("2026-10-27T07:25:50Z"),
         }
@@ -694,6 +739,11 @@ mod tests {
             release_tag: Some("preset-v0.0.1.8"),
             release_version: Some("0.0.1.8"),
             source_channel: None,
+            client_version: None,
+            build_fingerprint: None,
+            matched_release_version: None,
+            fallback_from_version: None,
+            fallback_reason: None,
             revision: "rev-8",
             published_at: Some("2026-10-29T04:54:13Z"),
         };

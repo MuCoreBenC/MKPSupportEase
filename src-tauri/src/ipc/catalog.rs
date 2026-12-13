@@ -199,6 +199,11 @@ mod m7_fault_tests {
             release_tag: None,
             release_version: None,
             source_channel: None,
+            client_version: None,
+            build_fingerprint: None,
+            matched_release_version: None,
+            fallback_from_version: None,
+            fallback_reason: None,
             revision: "r",
             published_at: None,
         };
@@ -954,6 +959,7 @@ pub async fn fetch_cloud_preset(
     app: AppHandle,
     file_name: String,
     rename_if_taken: Option<bool>,
+    release_version: Option<String>,
 ) -> Result<FetchCloudDto, AppError> {
     /* 句柄先留一份给自己：广播在任务之外发（阻塞任务里那把会被 move 进去） */
     let app_handle = app.clone();
@@ -978,9 +984,22 @@ pub async fn fetch_cloud_preset(
                         &[("file_name", &file_name.to_string())],
                     ))
                 })?;
-            /* 统一下载闸：索引就绪即严格模式，只放行解析器选出的兼容版本 */
-            let release = gate_catalog_file(&catalog, current_file)?;
-            /* 回落到旧候选时，用该候选自己的字节路径与身份；否则用当前目录文件。 */
+            /* 历史版本强制下载：按调用方指定的 release 取字节；不兼容只警告，不在这里拦。 */
+            let asset_key = if current_file.version_id.is_empty() {
+                current_file.machine_id.clone()
+            } else {
+                format!("{}/{}", current_file.machine_id, current_file.version_id)
+            };
+            let release = release_version
+                .as_deref()
+                .and_then(|v| {
+                    catalog
+                        .asset_releases
+                        .iter()
+                        .find(|r| r.version == v && r.asset_key == asset_key)
+                })
+                .cloned()
+                .or_else(|| gate_catalog_file(&catalog, current_file).ok().flatten());
             let mut file = current_file.clone();
             if let Some(r) = release.as_ref() {
                 if let Some(path) = r.source_path.as_ref() {
@@ -1053,11 +1072,17 @@ pub async fn fetch_cloud_preset(
              */
             /* identity 已在占锁前算好，这里直接复用；发布时间只认资产 Tag。 */
             let tag_published_at = catalog.latest_release_published_at();
+            let build_fingerprint = crate::build_fingerprint();
             let stamp = runtime::source_ledger::CatalogStamp {
                 catalog_id: catalog.catalog_id.as_deref(),
                 release_tag: release.as_ref().map(|r| r.tag.as_str()),
                 release_version: release.as_ref().map(|r| r.version.as_str()),
                 source_channel: catalog.source_channel.as_deref(),
+                client_version: Some(crate::runtime::structure::APP_VERSION),
+                build_fingerprint: Some(&build_fingerprint),
+                matched_release_version: release.as_ref().map(|r| r.version.as_str()),
+                fallback_from_version: None,
+                fallback_reason: None,
                 revision: &catalog.revision,
                 published_at: tag_published_at.as_deref(),
             };
