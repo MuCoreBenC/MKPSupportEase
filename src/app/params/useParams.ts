@@ -57,6 +57,7 @@ import {
 import { guidesEnabled } from '../guide/guidesPref'
 import { activateCombo, activateFile, activePresetSnapshot, useActivePreset } from '../state/appState'
 import { draftMutated } from '../state/draftState'
+import { fieldInRelease } from './paramCapability'
 import {
   deliveryMutated,
   useDeliveryRevision,
@@ -106,7 +107,15 @@ import {
  */
 export interface UseParamsOptions {
   /** 钉住编辑目标（右键某一份预设进来时给） */
-  target?: { path: string; fileName: string; machineId: string; versionId: string }
+  target?: {
+    path: string
+    fileName: string
+    machineId: string
+    versionId: string
+    contentId?: string | null
+    releaseVersion?: string | null
+    fieldManifestPaths?: string[] | null
+  }
 }
 
 /** 一条字段定义。**刻意不带当前值** —— 值走 `valueOf()`，免得行数据里那份过期 */
@@ -551,7 +560,12 @@ export interface Params {
    *
    * 它与"当前应用"是**两个概念**：编辑目标跟着 combo 走，改它**不动** `active-preset`。
    */
-  editingPreset: { fileName: string; origin: ActiveOrigin; path: string | null } | null
+  editingPreset: {
+    fileName: string
+    origin: ActiveOrigin
+    path: string | null
+    contentId?: string | null
+  } | null
   /** 草稿没落盘时的原因（一行话）；正常是 `null` */
   draftError: string | null
   /** patch 写入草稿失败的字段；非空时保存硬拦截 */
@@ -731,6 +745,8 @@ export function useParams(opts: UseParamsOptions = {}): Params {
   const pinnedFileName = opts.target?.fileName ?? null
   const pinnedMachine = opts.target?.machineId ?? null
   const pinnedVersion = opts.target?.versionId ?? null
+  const pinnedContentId = opts.target?.contentId ?? null
+  const pinnedManifest = opts.target?.fieldManifestPaths ?? undefined
   const pinned = pinnedPath !== null && pinnedFileName !== null
   /*
    * 挂载那一刻的钉住状态：catalog 那条装载效果只跑一次，它要按**当时**是不是钉住模式
@@ -812,6 +828,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
     fileName: string
     origin: ActiveOrigin
     path: string | null
+    contentId?: string | null
   } | null>(null)
   /**
    * 编辑目标的**当前值**（渲染期同步一份）。
@@ -996,7 +1013,12 @@ export function useParams(opts: UseParamsOptions = {}): Params {
            * 用户线写的还是它自己），于是"保存 → 接着改 → 再保存"是一条不断的链。
            */
           const reopen = () => {
-            const next: { fileName: string; origin: ActiveOrigin; path: string | null } = {
+            const next: {
+              fileName: string
+              origin: ActiveOrigin
+              path: string | null
+              contentId?: string | null
+            } = {
               fileName: done.fileName,
               origin: 'local',
               path: done.path,
@@ -1010,7 +1032,12 @@ export function useParams(opts: UseParamsOptions = {}): Params {
             const nextKey = `local:${next.path ?? next.fileName}`
             lastHistoryKeyRef.current = nextKey
             setHistoryReady({ key: nextKey, writable: true })
-            void api.beginPresetEdit(next.fileName, next.origin, next.path ?? undefined).then(
+            void api.beginPresetEdit(
+              next.fileName,
+              next.origin,
+              next.path ?? undefined,
+              undefined,
+            ).then(
               () => setDraftError(null),
               (err: unknown) => setDraftError(errorText(err)),
             )
@@ -1033,7 +1060,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
            */
           if (decisions.length > 0 && path !== null) {
             setSyncBusy(true)
-            void api.applyPresetParamDecisions(path, decisions).then(
+            void api.applyPresetParamDecisions(path, decisions, historyContentId).then(
               (v) => {
                 setSyncBusy(false)
                 setSync(v)
@@ -1341,6 +1368,11 @@ export function useParams(opts: UseParamsOptions = {}): Params {
         const recipeByKey = new Map(params.map((p) => [p.key, p]))
         const defOfKeys: string[] = []
         for (const def of catalog.registryParams.values()) {
+          /* 发布字段清单：只裁剪这一份发布带的测试字段，普通字段仍按全局定义显示 */
+          if (
+            def.key.startsWith('toolhead.compatProbe') &&
+            !fieldInRelease(def.key, pinnedManifest)
+          ) continue
           /* 机型过滤：定义侧限定了机型、且不含本机 → 这台机型根本不认识它，不列 */
           if (def.machineFilter !== undefined && def.machineFilter.length > 0) {
             if (!def.machineFilter.includes(machineId)) continue
@@ -1506,10 +1538,23 @@ export function useParams(opts: UseParamsOptions = {}): Params {
    */
   const editingTarget = useMemo(() => {
     if (pinnedPath !== null && pinnedFileName !== null) {
-      return { fileName: pinnedFileName, origin: 'local' as ActiveOrigin, path: pinnedPath }
+      return {
+        fileName: pinnedFileName,
+        origin: 'local' as ActiveOrigin,
+        path: pinnedPath,
+        contentId: pinnedContentId,
+      }
     }
     if (catalog === null || machineId === '' || versionId === '') return null
-    return catalog.editTargetByCombo.get(`${machineId}:${versionId}`) ?? null
+    const hit = catalog.editTargetByCombo.get(`${machineId}:${versionId}`)
+    return hit === undefined
+      ? null
+      : {
+          ...hit,
+          contentId:
+            localPresets.find((f) => f.path === hit.path && f.fileName === hit.fileName)
+              ?.contentId ?? null,
+        }
   }, [catalog, machineId, pinnedFileName, pinnedPath, versionId])
 
   /** 这一轮编辑的对象是**本地那份**（有路径）—— 云端线 / 认不出则不是 */
@@ -1879,8 +1924,22 @@ export function useParams(opts: UseParamsOptions = {}): Params {
       : editingPreset.origin === 'local'
         ? (editingPreset.path ?? editingPreset.fileName)
         : editingPreset.fileName
+  const contentIdByPath = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const f of localPresets) {
+      if (f.contentId) map.set(`${f.path}|${f.fileName}`, f.contentId)
+    }
+    return map
+  }, [localPresets])
+  const historyContentId: string | null =
+    pinnedContentId ??
+    (historyId === null || editingPreset === null
+      ? null
+      : contentIdByPath.get(`${historyId}|${editingPreset.fileName}`) ?? null)
   const historyKeyText: string | null =
-    historyOrigin === null || historyId === null ? null : `${historyOrigin}:${historyId}`
+    historyOrigin === null || historyId === null
+      ? null
+      : `${historyOrigin}:${historyContentId ?? historyId}`
 
   /** 当前这一份文件的「上一次保存之前的值」表（参数 key → 保存前的已保存值） */
   const prevSaved: Record<string, string> = useMemo(
@@ -1906,7 +1965,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
     lastHistoryKeyRef.current = historyKeyText
     let alive = true
     void api
-      .getPresetHistory(historyOrigin, historyId)
+      .getPresetHistory(historyOrigin, historyId, historyContentId)
       .then((book) => {
         if (!alive) return
         setLog(
@@ -1964,7 +2023,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
             fromSync: e.fromSync === true,
             items: e.items,
           })),
-        })
+        }, historyContentId)
         .catch(() => {
           /* 写不进去不挡着改值 —— 历史是"记着"，不是"能不能改"的闸 */
         })
@@ -2438,7 +2497,12 @@ export function useParams(opts: UseParamsOptions = {}): Params {
     let alive = true
     setDraftError(null)
     void api
-      .beginPresetEdit(editingTarget.fileName, editingTarget.origin, editingTarget.path ?? undefined)
+      .beginPresetEdit(
+        editingTarget.fileName,
+        editingTarget.origin,
+        editingTarget.path ?? undefined,
+        editingTarget.contentId ?? undefined,
+      )
       .then(
         (d) => {
           if (!alive) return
@@ -2446,8 +2510,9 @@ export function useParams(opts: UseParamsOptions = {}): Params {
             fileName: d.sourceFileName,
             origin: d.origin,
             path: d.path,
+            contentId: d.contentId ?? editingTarget?.contentId,
           })
-          const key = paramTargetKey(d.origin, d.path, d.sourceFileName)
+          const key = paramTargetKey(d.origin, d.path, d.sourceFileName, d.contentId ?? editingTarget?.contentId)
           sessionKeyRef.current = key
           /*
            * ★ **会话缓存**（2026-10-19）：`reused` = 后端按"同一份"认到了上次那份草稿。
@@ -2614,7 +2679,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
     }
     let alive = true
     setSyncError(null)
-    void api.getPresetParamSync(localPath, false).then(
+    void api.getPresetParamSync(localPath, false, historyContentId).then(
       (v) => {
         if (alive) setSync(v)
       },
@@ -2644,7 +2709,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
     setSyncFetching(true)
     setSyncError(null)
     try {
-      const v = await api.getPresetParamSync(localPath, true)
+      const v = await api.getPresetParamSync(localPath, true, historyContentId)
       setSync(v)
       return v
     } catch (e: unknown) {
@@ -2828,7 +2893,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
       if (historyKeyText !== null) setPrevSavedByFile((p) => ({ ...p, [historyKeyText]: {} }))
       /* 盘上那本也要清（作者口径：历史是一直留着的，只有这一颗按钮能清掉它） */
       if (historyOrigin !== null && historyId !== null) {
-        void api.clearPresetHistory(historyOrigin, historyId).catch(() => {
+        void api.clearPresetHistory(historyOrigin, historyId, historyContentId).catch(() => {
           /* 清不掉就照界面上的"已清空"走 —— 下一次写回会再试一次 */
         })
       }

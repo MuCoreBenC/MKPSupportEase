@@ -138,6 +138,7 @@ pub async fn get_preset_param_sync(
     app: AppHandle,
     path: String,
     fetch_missing: Option<bool>,
+    content_id: Option<String>,
 ) -> Result<Option<PresetParamSyncDto>, AppError> {
     let handle = app.clone();
     let fetch = fetch_missing.unwrap_or(false);
@@ -151,7 +152,7 @@ pub async fn get_preset_param_sync(
             {
                 return Ok(None);
             }
-            sync_at(&root, &user, &path, fetch).map(Some)
+            sync_at_with_content(&root, &user, &path, fetch, content_id.as_deref()).map(Some)
         })
     })
     .await
@@ -169,13 +170,15 @@ pub async fn apply_preset_param_decisions(
     app: AppHandle,
     path: String,
     decisions: Vec<ParamDecisionDto>,
+    content_id: Option<String>,
 ) -> Result<PresetParamSyncDto, AppError> {
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         traced("applyPresetParamDecisions", |_| {
             let root = internal_root(&handle)?;
             let user = user_root(&handle)?;
-            let out = apply_at(&root, &user, &path, &decisions)?;
+            let out =
+                apply_at_with_content(&root, &user, &path, &decisions, content_id.as_deref())?;
             /* 状态账（决定）改了 → 广播（docs/APP-STATE.md §3.5） */
             super::notify_app_state(&handle);
             Ok(out)
@@ -199,6 +202,16 @@ fn sync_at(
     user: &std::path::Path,
     path: &str,
     fetch: bool,
+) -> Result<PresetParamSyncDto, AppError> {
+    sync_at_with_content(root, user, path, fetch, None)
+}
+
+fn sync_at_with_content(
+    root: &std::path::Path,
+    user: &std::path::Path,
+    path: &str,
+    fetch: bool,
+    content_id: Option<&str>,
 ) -> Result<PresetParamSyncDto, AppError> {
     let catalog = runtime::load_released_catalog(root)?;
 
@@ -269,7 +282,7 @@ fn sync_at(
     };
 
     let defs = &catalog.registry.params;
-    let decisions = decisions_of(root, path)?;
+    let decisions = decisions_of(root, path, content_id)?;
 
     /* 要比的那几版：当前版（可能刚取回来）+ 逐项水位 / 来源记录指的那些 */
     let mut by_sha: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
@@ -338,9 +351,10 @@ fn sync_at(
 fn decisions_of(
     root: &std::path::Path,
     path: &str,
+    content_id: Option<&str>,
 ) -> Result<BTreeMap<String, ParamDecision>, AppError> {
     runtime::local::check_local_prefix(path)?;
-    runtime::app_state::param_decisions(root, path)
+    runtime::app_state::param_decisions(root, content_id.unwrap_or(path))
 }
 
 /// 云端那一份预设是谁：来源记录里的 `based_on` 优先（那是**当初**的来源），
@@ -601,16 +615,27 @@ fn draft_follow_for(
     }))
 }
 
+#[cfg(test)]
 fn apply_at(
     root: &std::path::Path,
     user: &std::path::Path,
     path: &str,
     decisions: &[ParamDecisionDto],
 ) -> Result<PresetParamSyncDto, AppError> {
+    apply_at_with_content(root, user, path, decisions, None)
+}
+
+fn apply_at_with_content(
+    root: &std::path::Path,
+    user: &std::path::Path,
+    path: &str,
+    decisions: &[ParamDecisionDto],
+    content_id: Option<&str>,
+) -> Result<PresetParamSyncDto, AppError> {
     runtime::local::check_local_prefix(path)?;
 
     /* 先读一份总账：采用需要"云端新值"，水位需要"云端当前版是谁" —— 两者都在里面 */
-    let before = sync_at(root, user, path, false)?;
+    let before = sync_at_with_content(root, user, path, false, content_id)?;
     if before.own_attribution {
         return Err(AppError::invalid_argument(messages::text(
             "ui.ipc.param_sync.114",

@@ -112,6 +112,23 @@ pub fn dev_rev_tag(commit_sha: &str) -> String {
     format!("{DEV_REV_PREFIX}{commit_sha}")
 }
 
+/// 一份预设资产的**内容身份**。
+///
+/// `path` / `fileName` 只是落点；同一路径换发布、换字节后不该继承旧账。
+/// contentId 故意做成不透明字符串，前端只保存与比较，不解析语义。
+pub fn content_id(
+    kind: crate::runtime::catalog::AssetKind,
+    asset_key: &str,
+    tag: &str,
+    sha256: &str,
+) -> String {
+    let kind = match kind {
+        crate::runtime::catalog::AssetKind::Mkp => "mkp",
+        crate::runtime::catalog::AssetKind::Slicer => "slicer",
+    };
+    format!("{kind}/{asset_key}/{tag}/{sha256}")
+}
+
 /// 校验 Tag 是否为合法预设 Tag（含测试变体，排除开发快照与软件 Tag）。
 /// 严格走解析，不用前缀宽松匹配：`slicer-v2` 是旧体系，不能冒充新身份。
 pub fn is_preset_tag(tag: &str) -> bool {
@@ -775,5 +792,36 @@ mod tests {
         assert!(withdraw(&mut releases, "slicer-20261211"));
         assert_eq!(releases[0].status, ReleaseStatus::Withdrawn);
         assert!(newest_active(&releases, AssetKind::Slicer, "core", |_| true).is_none());
+    }
+
+    #[test]
+    fn content_id_separates_release_and_bytes() {
+        let a = content_id(
+            AssetKind::Mkp,
+            "A1_MINI/COMPAT_ADD",
+            "test-preset-v0.0.20.7",
+            "sha-a",
+        );
+        let same = content_id(
+            AssetKind::Mkp,
+            "A1_MINI/COMPAT_ADD",
+            "test-preset-v0.0.20.7",
+            "sha-a",
+        );
+        let other_release = content_id(
+            AssetKind::Mkp,
+            "A1_MINI/COMPAT_ADD",
+            "test-preset-v0.0.20.8",
+            "sha-a",
+        );
+        let other_bytes = content_id(
+            AssetKind::Mkp,
+            "A1_MINI/COMPAT_ADD",
+            "test-preset-v0.0.20.7",
+            "sha-b",
+        );
+        assert_eq!(a, same);
+        assert_ne!(a, other_release);
+        assert_ne!(a, other_bytes);
     }
 }

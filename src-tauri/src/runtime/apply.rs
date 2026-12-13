@@ -29,7 +29,11 @@ pub enum ApplyTarget<'a> {
     /// 云端目录里的那一份（按目录里的文件名找条目）
     Preset { file_name: &'a str },
     /// 用户自己 `presets-local/` 里的那一份（相对用户根的路径）
-    Local { file_name: &'a str, rel: &'a str },
+    Local {
+        file_name: &'a str,
+        rel: &'a str,
+        content_id: Option<&'a str>,
+    },
 }
 
 /// 应用成功的回执。
@@ -51,7 +55,11 @@ pub fn apply(
 ) -> Result<ApplyReceipt, AppError> {
     match target {
         ApplyTarget::Preset { file_name } => apply_preset(root, catalog, file_name),
-        ApplyTarget::Local { file_name, rel } => apply_local(root, user, file_name, rel),
+        ApplyTarget::Local {
+            file_name,
+            rel,
+            content_id,
+        } => apply_local(root, user, file_name, rel, content_id),
     }
 }
 
@@ -108,6 +116,7 @@ fn apply_local(
     user: &Path,
     file_name: &str,
     rel: &str,
+    content_id: Option<&str>,
 ) -> Result<ApplyReceipt, AppError> {
     /* 两道闸都在读盘之前：只认用户根那一格，而且得是一份 MKP 预设（.toml） */
     super::local::check_local_prefix(rel)?;
@@ -119,7 +128,7 @@ fn apply_local(
     }
     let text = super::local::read_preset_text(user, rel)?;
     let digest = hex(&Sha256::digest(text.as_bytes()));
-    let active = super::app_state::set_active_local(root, rel, &digest)?;
+    let active = super::app_state::set_active_local(root, rel, &digest, content_id)?;
     /*
      * 用户线**不比 SHA**（他改过是正常事），但"能读成一份合法 TOML"这一步已经过了 ——
      * 回执里的 `verified` 说的是"字节与目录对得上没有"，这一档如实给 `false`。
@@ -180,6 +189,7 @@ mod tests {
             ApplyTarget::Local {
                 file_name: "A1.toml",
                 rel: "exports/A1.toml",
+                content_id: None,
             },
         );
         assert!(e.is_err(), "只认用户根那一格");

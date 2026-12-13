@@ -38,6 +38,13 @@ export function clientVersionAtLeast(actual: string, required: string): boolean 
   return a.preview >= r.preview
 }
 
+/** 当前发布是否包含这一项；manifestPaths 为 undefined = 不知道，保持旧行为。 */
+export function fieldInRelease(key: string, manifestPaths: string[] | null | undefined): boolean {
+  if (manifestPaths === undefined || manifestPaths === null) return true
+  const name = key.split('.').at(-1) ?? key
+  return manifestPaths.some((path) => (path.split('.').at(-1) ?? path) === name)
+}
+
 /** 当前版本看不到这个字段时返回要求版本；否则 undefined。 */
 export function clientLockFor(
   requiresClientVersion: string | undefined,

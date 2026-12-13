@@ -511,6 +511,9 @@ pub struct AssetResolutionDto {
     pub version: Option<String>,
     /// Tag 身份；无候选时为 `null`
     pub tag: Option<String>,
+    /// 内容身份：资产 + 发布 + 字节；同路径换发布后不继承旧账
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_id: Option<String>,
     /// 五类发布身份稳定词；无候选时为 `null`
     pub identity: Option<String>,
     /// 资产 Tag 的实际发布时间；开发快照无发布时间 ⇒ `null`，不拿生成时间顶替
@@ -625,9 +628,17 @@ pub fn resolve_asset_versions(
                     AssetKind::Mkp => "mkp".to_owned(),
                     AssetKind::Slicer => "slicer".to_owned(),
                 },
-                asset_key: r.asset_key,
+                asset_key: r.asset_key.clone(),
                 version: r.chosen.as_ref().map(|c| c.version.clone()),
                 tag: r.chosen.as_ref().map(|c| c.tag.clone()),
+                content_id: r.chosen.as_ref().map(|c| {
+                    crate::runtime::asset_release::content_id(
+                        r.asset_kind,
+                        &r.asset_key,
+                        &c.tag,
+                        &c.sha256,
+                    )
+                }),
                 identity: r.identity,
                 published_at: r.chosen.as_ref().and_then(|c| {
                     crate::runtime::asset_release::parse_identity(&c.tag)

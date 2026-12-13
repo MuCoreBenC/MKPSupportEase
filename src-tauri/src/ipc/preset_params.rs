@@ -142,6 +142,7 @@ pub async fn save_preset_params(
         file_name,
         Some(crate::runtime::state::ActiveOrigin::Local),
         Some(path.clone()),
+        None,
     )
     .await?;
     super::local::patch_preset_draft_batch(app.clone(), edits).await?;

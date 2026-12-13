@@ -152,6 +152,9 @@ pub struct LocalPresetFileDto {
     pub version_published_at: Option<String>,
     /// 这份文件落进 `presets-local/` 的时刻（UTC epoch 秒）：下载 / 拷贝 / 导入各按各的
     pub obtained_unix: Option<u64>,
+    /// 内容身份：发布 + 来源字节；本地状态账用它隔离，不用 path/fileName
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_id: Option<String>,
 }
 
 /// 用户自己有哪些文件（`presets-local/` 里躺着什么）。
@@ -286,6 +289,25 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
                     cloud_file: entry.and_then(|e| e.cloud_file.clone()),
                     version_published_at: entry.and_then(|e| e.published_at.clone()),
                     obtained_unix: entry.map(|e| e.at),
+                    content_id: entry.map(|e| {
+                        let release = e
+                            .release_tag
+                            .as_deref()
+                            .or(e.dev_rev.as_deref())
+                            .unwrap_or("unknown");
+                        let sha = e
+                            .source_sha256
+                            .as_deref()
+                            .or(e.content_digest.as_deref())
+                            .unwrap_or("unknown");
+                        let asset = e.cloud_file.as_deref().unwrap_or(&f.file_name);
+                        crate::runtime::asset_release::content_id(
+                            crate::runtime::catalog::AssetKind::Mkp,
+                            asset,
+                            release,
+                            sha,
+                        )
+                    }),
                     path: f.path,
                     file_name: f.file_name,
                     size: f.size,
@@ -322,6 +344,8 @@ pub struct PresetDraftDto {
     pub source_file_name: String,
     /// **用户线**的落点（相对用户根）：保存时写回这里。云端线是 `null`（落点由目录给）
     pub path: Option<String>,
+    /// 内容身份；老草稿没有 ⇒ null
+    pub content_id: Option<String>,
     /// 正文：用户改到哪算哪
     pub text: String,
     /// 最后改动时刻（UTC epoch 秒）
@@ -387,11 +411,12 @@ pub async fn begin_preset_edit(
     file_name: String,
     origin: Option<runtime::state::ActiveOrigin>,
     path: Option<String>,
+    content_id: Option<String>,
 ) -> Result<PresetDraftDto, AppError> {
     traced("beginPresetEdit", |_| {
         let root = internal_root(&app)?;
         let user_root = crate::fsx::paths::user_root(&app)?;
-        let subject = draft_subject(&file_name, origin, path.as_deref())?;
+        let subject = draft_subject(&file_name, origin, path.as_deref(), content_id.as_deref())?;
 
         if let Some(draft) = runtime::app_state::draft(&root)? {
             if draft.subject().matches(&subject) {
@@ -467,14 +492,21 @@ fn draft_subject(
     file_name: &str,
     origin: Option<runtime::state::ActiveOrigin>,
     path: Option<&str>,
+    content_id: Option<&str>,
 ) -> Result<runtime::state::DraftSubject, AppError> {
     match origin.unwrap_or_default() {
-        runtime::state::ActiveOrigin::Preset => Ok(runtime::state::DraftSubject::preset(file_name)),
+        runtime::state::ActiveOrigin::Preset => Ok(runtime::state::DraftSubject {
+            content_id: content_id.map(str::to_owned),
+            ..runtime::state::DraftSubject::preset(file_name)
+        }),
         runtime::state::ActiveOrigin::Local => {
             let rel = path.ok_or_else(|| {
                 AppError::invalid_argument(messages::text("ui.ipc.local.087", &[]))
             })?;
-            Ok(runtime::state::DraftSubject::local(file_name, rel))
+            Ok(runtime::state::DraftSubject {
+                content_id: content_id.map(str::to_owned),
+                ..runtime::state::DraftSubject::local(file_name, rel)
+            })
         }
     }
 }
@@ -594,6 +626,7 @@ fn draft_dto(draft: runtime::state::PresetDraft, reused: bool) -> PresetDraftDto
         origin: draft.origin,
         source_file_name: draft.source_file_name,
         path: draft.path,
+        content_id: draft.content_id,
         text: draft.text,
         updated_unix: draft.updated_unix,
         reused,
@@ -1812,6 +1845,26 @@ pub async fn delete_local_preset(app: AppHandle, path: String) -> Result<(), App
          * 还有得退。
          */
         let provenance = runtime::source_ledger::provenance_of(&root, &path);
+        /* 内容身份先算：删同路径不同发布的文件时，历史账要按发布清，不能按路径复活。 */
+        let content_id = provenance.as_ref().map(|p| {
+            let release = p
+                .release_tag
+                .as_deref()
+                .or(p.dev_rev.as_deref())
+                .unwrap_or("unknown");
+            let sha = p
+                .source_sha256
+                .as_deref()
+                .or(p.content_digest.as_deref())
+                .unwrap_or("unknown");
+            let asset = p.cloud_file.as_deref().unwrap_or(&path);
+            crate::runtime::asset_release::content_id(
+                crate::runtime::catalog::AssetKind::Mkp,
+                asset,
+                release,
+                sha,
+            )
+        });
         let entry = runtime::recovery::create(&root, &user_root, &path, provenance)?;
 
         let after = (|| -> Result<(), AppError> {
@@ -1842,11 +1895,26 @@ pub async fn delete_local_preset(app: AppHandle, path: String) -> Result<(), App
 
         /* 备注覆盖跟着删（删了重新下载 / 重新拷贝 = 回到工作台那句） */
         let _ = runtime::remarks::remove(&user_root, &path);
+        if let Some(id) = content_id.as_deref() {
+            let _ = runtime::remarks::remove(&user_root, id);
+        }
         /*
          * 逐参数「云端更新」决定账跟着删：那份文件都不在了，"我处理过哪几项"再留着
          * 只会是一条悬空的账（而且下一次同名文件出现时会莫名其妙继承它）。
          */
         let _ = runtime::app_state::forget_param_decisions(&root, &path);
+        if let Some(id) = content_id.as_deref() {
+            let _ = runtime::app_state::forget_param_decisions(&root, id);
+        }
+        /* 修改历史：同时清旧 path 账与内容身份账，避免同路径重下后旧记录复活。 */
+        let _ =
+            crate::runtime::history::clear(&root, &crate::runtime::history::key_of("local", &path));
+        if let Some(id) = content_id.as_deref() {
+            let _ = crate::runtime::history::clear(
+                &root,
+                &crate::runtime::history::key_of("local", id),
+            );
+        }
         /* 内容是否还在，由引用关系决定；回收条目按 30 天 / 20 份清理 */
         if let Err(e) = runtime::content::gc(&root) {
             tracing::warn!("内容清理没跑完（不影响这次删除）：{}", e.message);

@@ -1510,6 +1510,8 @@ export interface LocalPresetFile {
   versionPublishedAt: string | null
   /** 这份文件落进 `presets-local/` 的时刻（epoch 秒）：下载 / 拷贝 / 导入各按各的 */
   obtainedUnix: number | null
+  /** 内容身份：发布 + 来源字节；本地状态账用它隔离 */
+  contentId?: string | null
 }
 
 /**
@@ -1532,6 +1534,8 @@ export interface PresetDraft {
   sourceFileName: string
   /** **用户线**的落点（相对用户根）：保存时写回这里。云端线是 `null`（落点由目录给） */
   path: string | null
+  /** 内容身份；老草稿没有 ⇒ 按旧 path 语义 */
+  contentId?: string | null
   /** 正文：用户改到哪算哪 */
   text: string
   /** 最后改动时刻（UTC epoch 秒） */
@@ -2269,6 +2273,8 @@ export interface PresetAssetRelease {
   contentKind?: string | null
   /** 这条发布必须存在的字段 */
   requiredFields?: string[]
+  /** 这条发布自己的字段清单；参数页按它过滤全局 registry */
+  fieldManifest?: { fields?: Array<{ path: string }> }
   status?: PresetReleaseStatus
   publishedAt: string
 }
@@ -2290,6 +2296,8 @@ export interface AssetResolution {
   assetKey: string
   version: string | null
   tag: string | null
+  /** 内容身份：资产 + 发布 + 字节；同路径换发布后不继承旧账 */
+  contentId?: string | null
   /** 五类发布身份稳定词：mkp-formal / mkp-dev / mkp-test / slicer-formal / slicer-test */
   identity: string | null
   /** 资产 Tag 的发布时间；开发快照无发布时间 ⇒ null，不拿生成时间顶替 */
@@ -2434,6 +2442,8 @@ export interface ActivePreset {
   fileName: string
   /** 用户线的落点（相对用户根）；云端线是 `null`（落点由目录给） */
   path: string | null
+  /** 内容身份；旧指针没有 ⇒ 按 path/fileName 兼容 */
+  contentId?: string | null
   sha256: string
   /** 认不出是哪台机型哪一版时是空串（用户那份没有来源记录、或目录里已经没有来源那份） */
   machineId: string
@@ -2475,6 +2485,8 @@ export interface FetchCloudResult {
    * **撞名未导入**那一档也带着：取回原件这件事本身发生了。
    */
   receipt: DownloadReceipt
+  /** 取回内容的内容身份；本地状态账用它隔离 */
+  contentId?: string | null
 }
 
 /**
@@ -4048,7 +4060,7 @@ export interface MkpApi {
    *
    * 已经有同一份的草稿 → **接着改**（`reused: true`），不覆盖用户的改动。
    */
-  beginPresetEdit(fileName: string, origin?: ActiveOrigin, path?: string): Promise<PresetDraft>
+  beginPresetEdit(fileName: string, origin?: ActiveOrigin, path?: string, contentId?: string | null): Promise<PresetDraft>
 
   /** 把改动写进临时文件（界面边改边存）。**只动正文** —— 来源与那一刻的指纹不动 */
   putPresetDraft(text: string): Promise<void>
@@ -4097,16 +4109,16 @@ export interface MkpApi {
    * **读这一份的修改历史**（一份文件一本；没改过 = 空本，不是错误）。
    * `origin` 与 `beginPresetEdit` 同一套：用户线认 `path`、云端线认 `fileName`。
    */
-  getPresetHistory(origin: ActiveOrigin, id: string): Promise<PresetHistory>
+  getPresetHistory(origin: ActiveOrigin, id: string, contentId?: string | null): Promise<PresetHistory>
 
   /**
    * **整本写回**这一份的修改历史（改一条 / 撤销一条 / 保存一次之后）。
    * 给的就是界面眼里整本账（含批号水位），后端照写 —— 空本会被删掉文件。
    */
-  putPresetHistory(origin: ActiveOrigin, id: string, history: PresetHistory): Promise<void>
+  putPresetHistory(origin: ActiveOrigin, id: string, history: PresetHistory, contentId?: string | null): Promise<void>
 
   /** **清空**这一份的修改历史（抽屉右上那颗；二次确认在界面那侧做） */
-  clearPresetHistory(origin: ActiveOrigin, id: string): Promise<void>
+  clearPresetHistory(origin: ActiveOrigin, id: string, contentId?: string | null): Promise<void>
 
   /**
    * **「哪份预设用得最多」的本机学习账**（2026-10-17）。
@@ -5041,6 +5053,7 @@ export interface MkpApi {
       fileName: string,
       origin?: ActiveOrigin,
       path?: string,
+      contentId?: string | null,
     ): Promise<ActivePreset>
 
   /**
@@ -5216,7 +5229,11 @@ export interface MkpApi {
    * 界面据此整段「云端更新」都不画，而不是画一个"零项待处理"
    * （那会让用户以为云端这一版没动过任何一项）。
    */
-  getPresetParamSync(path: string, fetchMissing?: boolean): Promise<PresetParamSync | null>
+  getPresetParamSync(
+    path: string,
+    fetchMissing?: boolean,
+    contentId?: string | null,
+  ): Promise<PresetParamSync | null>
 
   /**
    * **落一批决定**（采用 / 保持），回来的是落完之后的那一份总账。
@@ -5228,6 +5245,7 @@ export interface MkpApi {
   applyPresetParamDecisions(
     path: string,
     decisions: ParamDecision[],
+    contentId?: string | null,
   ): Promise<PresetParamSync>
 
   /* ---------- 交互记录 + 导出日志（2026-11-12） ---------- */

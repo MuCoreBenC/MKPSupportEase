@@ -1389,6 +1389,7 @@ pub fn set_active_preset(root: &Path, file: &CatalogFile) -> Result<ActivePreset
             file_name: file.file_name.clone(),
             sha256,
             path: None,
+            content_id: None,
         };
         state.active_preset = Some(active.clone());
         Ok(active)
@@ -1397,7 +1398,12 @@ pub fn set_active_preset(root: &Path, file: &CatalogFile) -> Result<ActivePreset
 
 /// 记下"用我自己那一份"（`presets-local/…`）。`rel` 是相对用户根的路径，
 /// `sha256` 是应用那一刻它的字节摘要（用户后来自己改它就是"漂了"—— 对用户线是正常事）。
-pub fn set_active_local(root: &Path, rel: &str, sha256: &str) -> Result<ActivePreset, AppError> {
+pub fn set_active_local(
+    root: &Path,
+    rel: &str,
+    sha256: &str,
+    content_id: Option<&str>,
+) -> Result<ActivePreset, AppError> {
     let file_name = Path::new(rel)
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -1409,6 +1415,7 @@ pub fn set_active_local(root: &Path, rel: &str, sha256: &str) -> Result<ActivePr
             file_name,
             sha256: sha256.to_owned(),
             path: Some(rel.to_owned()),
+            content_id: content_id.map(str::to_owned),
         };
         state.active_preset = Some(active.clone());
         Ok(active)
@@ -1443,6 +1450,7 @@ pub fn set_draft(
             origin: subject.origin,
             source_file_name: subject.file_name.clone(),
             path: subject.path.clone(),
+            content_id: subject.content_id.clone(),
             source_sha256: source_sha256.to_owned(),
             text: text.to_owned(),
             updated_unix: now_unix(),
@@ -2583,9 +2591,9 @@ mod tests {
     #[test]
     fn repoint_local_follows_only_the_matching_entries() {
         let d = tempfile::tempdir().unwrap();
-        set_active_local(d.path(), "presets-local/A1.toml", "sha").unwrap();
+        set_active_local(d.path(), "presets-local/A1.toml", "sha", None).unwrap();
         set_active_preset(d.path(), &entry("A1-standard.toml", b"a")).unwrap(); // 这一下把指针换成云端了
-        set_active_local(d.path(), "presets-local/A1.toml", "sha").unwrap(); // 换回本地
+        set_active_local(d.path(), "presets-local/A1.toml", "sha", None).unwrap(); // 换回本地
         set_draft(
             d.path(),
             &DraftSubject::local("A1.toml", "presets-local/A1.toml"),

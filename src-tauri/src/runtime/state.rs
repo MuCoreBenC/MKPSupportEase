@@ -90,6 +90,9 @@ pub struct ActivePreset {
     /// 云端线不写它 —— 落点由目录给。用户目录里可以自己分文件夹，所以这里必须存路径
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    /// 内容身份；旧指针没有 ⇒ 用 path/fileName 判定
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_id: Option<String>,
 }
 
 /// 旧档读取器（迁移的读半边）：文件不存在 → `Ok(None)`；
@@ -243,6 +246,9 @@ pub struct PresetDraft {
     /// 云端线不写它 —— 落点由目录给
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    /// 内容身份；老草稿没有 ⇒ 按旧 path/fileName 语义
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_id: Option<String>,
     /// 打开那一刻那一份的字节指纹（云端线 = 目录登记的 SHA；用户线 = 它的全文摘要）。
     ///
     /// 留着是为了回答两个问题：云端线"你改的是不是当时那一版"；用户线
@@ -293,6 +299,7 @@ pub struct DraftSubject {
     pub origin: ActiveOrigin,
     pub file_name: String,
     pub path: Option<String>,
+    pub content_id: Option<String>,
 }
 
 impl DraftSubject {
@@ -302,6 +309,7 @@ impl DraftSubject {
             origin: ActiveOrigin::Preset,
             file_name: file_name.to_owned(),
             path: None,
+            content_id: None,
         }
     }
 
@@ -311,6 +319,7 @@ impl DraftSubject {
             origin: ActiveOrigin::Local,
             file_name: file_name.to_owned(),
             path: Some(path.to_owned()),
+            content_id: None,
         }
     }
 
@@ -327,6 +336,7 @@ impl PresetDraft {
             origin: self.origin,
             file_name: self.source_file_name.clone(),
             path: self.path.clone(),
+            content_id: self.content_id.clone(),
         }
     }
 }
@@ -517,6 +527,7 @@ mod tests {
             file_name: file.file_name.clone(),
             sha256: file.sha256.clone().unwrap(),
             path: None,
+            content_id: None,
         };
         crate::fsx::atomic::atomic_write(
             &d.path().join("mkp/presets/A1-standard.toml"),
@@ -552,6 +563,7 @@ mod tests {
             file_name: file.file_name.clone(),
             sha256: file.sha256.clone().unwrap(),
             path: None,
+            content_id: None,
         };
 
         assert_eq!(state.origin, ActiveOrigin::Preset);

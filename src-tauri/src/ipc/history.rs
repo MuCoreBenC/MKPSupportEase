@@ -137,7 +137,7 @@ impl From<HistoryEntryDto> for HistoryEntry {
 /// 认身份：`origin` 只许 `local` / `preset`，身份不许空。
 ///
 /// ★ 不静默猜 —— 猜错就是把一份文件的历史接到另一份上（用户目录里同名文件很常见）。
-fn key_for(origin: &str, id: &str) -> Result<String, AppError> {
+fn key_for(origin: &str, id: &str, content_id: Option<&str>) -> Result<String, AppError> {
     let origin = origin.trim();
     let id = id.trim();
     if origin != "local" && origin != "preset" {
@@ -146,13 +146,17 @@ fn key_for(origin: &str, id: &str) -> Result<String, AppError> {
             &[("origin", origin)],
         )));
     }
-    if id.is_empty() {
+    let identity = content_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(id);
+    if identity.is_empty() {
         return Err(AppError::invalid_argument(messages::text(
             "ui.ipc.history.083",
             &[],
         )));
     }
-    Ok(history::key_of(origin, id))
+    Ok(history::key_of(origin, identity))
 }
 
 /// 读一本。**没写过 = 空本**（界面照常显示"还没有改动记录"，不是错误）
@@ -161,10 +165,11 @@ pub fn get_preset_history(
     app: AppHandle,
     origin: String,
     id: String,
+    content_id: Option<String>,
 ) -> Result<PresetHistoryDto, AppError> {
     crate::ipc::traced("getPresetHistory", |_| {
         let root = crate::fsx::paths::internal_root(&app)?;
-        let key = key_for(&origin, &id)?;
+        let key = key_for(&origin, &id, content_id.as_deref())?;
         let file = history::read(&root, &key)?;
         Ok(PresetHistoryDto {
             schema: file.schema,
@@ -191,10 +196,11 @@ pub fn put_preset_history(
     batches: u32,
     entries: Vec<HistoryEntryDto>,
     prev_saved: BTreeMap<String, String>,
+    content_id: Option<String>,
 ) -> Result<(), AppError> {
     crate::ipc::traced("putPresetHistory", |_| {
         let root = crate::fsx::paths::internal_root(&app)?;
-        let key = key_for(&origin, &id)?;
+        let key = key_for(&origin, &id, content_id.as_deref())?;
         history::write(
             &root,
             &key,
@@ -213,10 +219,15 @@ pub fn put_preset_history(
 /// 与"写一本空的"是同一件事，单独开一条命令是因为它要留一条**看得见的日志**：
 /// 谁清的、清的哪一份 —— 这是不可撤销的动作。
 #[tauri::command]
-pub fn clear_preset_history(app: AppHandle, origin: String, id: String) -> Result<(), AppError> {
+pub fn clear_preset_history(
+    app: AppHandle,
+    origin: String,
+    id: String,
+    content_id: Option<String>,
+) -> Result<(), AppError> {
     crate::ipc::traced("clearPresetHistory", |_| {
         let root = crate::fsx::paths::internal_root(&app)?;
-        let key = key_for(&origin, &id)?;
+        let key = key_for(&origin, &id, content_id.as_deref())?;
         history::clear(&root, &key)?;
         tracing::info!(origin = %origin, id = %id, "这一份的修改历史被清掉了");
         Ok(())
@@ -230,13 +241,13 @@ mod tests {
     /// `origin` 只认两条线 —— 别的取值照实报，不猜（猜错 = 把 A 的历史接到 B 上）
     #[test]
     fn only_the_two_lines_are_recognized() {
-        assert!(key_for("local", "presets-local/A1.toml").is_ok());
-        assert!(key_for("preset", "A1-standard.toml").is_ok());
+        assert!(key_for("local", "presets-local/A1.toml", None).is_ok());
+        assert!(key_for("preset", "A1-standard.toml", None).is_ok());
         assert!(
-            key_for("cloud", "A1-standard.toml").is_err(),
+            key_for("cloud", "A1-standard.toml", None).is_err(),
             "不认的线要报错，不许静默当某一种"
         );
-        assert!(key_for("preset", "  ").is_err(), "空身份要报错");
+        assert!(key_for("preset", "  ", None).is_err(), "空身份要报错");
     }
 
     /// DTO ↔ 账本模型来回一趟不丢字段（`tsUnix` 与 `batch` 是持久化之后才有的那两个）
@@ -267,5 +278,24 @@ mod tests {
         assert_eq!(back.ts_unix, dto.ts_unix);
         assert_eq!(back.batch, dto.batch);
         assert_eq!(back.items[0].unit.as_deref(), Some("mm"));
+    }
+
+    #[test]
+    fn content_id_selects_a_separate_history_book() {
+        let path_key = key_for("local", "presets-local/A1.toml", None).unwrap();
+        let by_content = key_for(
+            "local",
+            "presets-local/A1.toml",
+            Some("mkp/A1/STANDARD/test-preset-v0.0.20.8/sha"),
+        )
+        .unwrap();
+        let other_content = key_for(
+            "local",
+            "presets-local/A1.toml",
+            Some("mkp/A1/STANDARD/test-preset-v0.0.20.7/sha"),
+        )
+        .unwrap();
+        assert_ne!(path_key, by_content);
+        assert_ne!(by_content, other_content);
     }
 }

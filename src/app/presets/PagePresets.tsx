@@ -994,7 +994,15 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
    * 所以那条路进页面时就把云端新版取回来了，见 `PageParams` 里那个 effect）。
    */
   const [paramModal, setParamModal] = useState<{
-    target: { path: string; fileName: string; machineId: string; versionId: string }
+    target: {
+      path: string
+      fileName: string
+      machineId: string
+      versionId: string
+      contentId?: string | null
+      releaseVersion?: string | null
+      fieldManifestPaths?: string[] | null
+    }
     syncFirst: boolean
     /** 从行上「未保存」徽章进来：弹窗打开后自己滚到第一条改动项 */
     locateUnsaved: boolean
@@ -2118,7 +2126,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
             return
           }
           try {
-            await data.apply(done.fileName, done.path)
+            await data.apply(done.fileName, done.path, done.contentId ?? null)
             setNote({
               text: msg('presets.page.download.doneUsed', { name: done.fileName }),
               bad: false,
@@ -3262,7 +3270,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
    */
   const runUse = (row: PresetLocalRow) => {
     if (!enter('use', row.rowKey)) return
-    data.apply(row.fileName, row.path).then(
+    data.apply(row.fileName, row.path, row.contentId ?? null).then(
       () => {
         leave('use', row.rowKey)
         setNote({ text: msg('presets.page.use.done', { name: row.fileName }), bad: false })
@@ -3477,7 +3485,15 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     setEditing(null)
     setRenaming(null)
     setParamModal({
-      target: { path: row.path, fileName: row.fileName, machineId, versionId },
+      target: {
+        path: row.path,
+        fileName: row.fileName,
+        machineId,
+        versionId,
+        contentId: row.contentId ?? null,
+        releaseVersion: row.releaseVersion ?? null,
+        fieldManifestPaths: row.fieldManifestPaths ?? null,
+      },
       syncFirst,
       locateUnsaved,
     })
@@ -5638,7 +5654,15 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
             open={paramModal !== null}
             density={density}
             target={
-              paramModal?.target ?? { path: '', fileName: '', machineId: '', versionId: '' }
+              paramModal?.target ?? {
+                path: '',
+                fileName: '',
+                machineId: '',
+                versionId: '',
+                contentId: null,
+                releaseVersion: null,
+                fieldManifestPaths: null,
+              }
             }
             openSyncOnStart={paramModal?.syncFirst ?? false}
             locateUnsaved={paramModal?.locateUnsaved ?? false}

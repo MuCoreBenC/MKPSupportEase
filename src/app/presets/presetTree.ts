@@ -97,6 +97,7 @@ import type {
   LocalState,
   CloudVersion,
   PresetFileInfo,
+  PresetAssetRelease,
   LocalPresetFile,
   LocalPresetIdentity,
   VersionFiles,
@@ -1826,6 +1827,12 @@ export function versionsText(tr: Tr, versions: string[]): { text: string; why: s
 
 /** 两张表的行共有的部分。表格那 7 列全靠它 —— 组件不再回头查树 */
 export interface PresetRowBase {
+  /** 当前本地内容身份；只有本地文件行有。用于隔离历史/草稿，不拿 path 冒充 */
+  contentId?: string | null
+  /** 这份本地文件 provenance 指向的发布版本；用于选发布字段清单 */
+  releaseVersion?: string | null
+  /** 该发布的字段清单路径；null = 没有 provenance manifest，保持旧行为 */
+  fieldManifestPaths?: string[] | null
   /** 「版本来源」那几格（云端行只有后两格：源身份 + 目录发布时间） */
   basedOnFacts?: BasedOnFacts
   /** 用户改过机型 / 版本 ⇒ 永久脱离云端，改回原值也不恢复比较 */
@@ -2209,6 +2216,7 @@ export interface PresetRowsInput {
    * （图标 / 模型不进这个数组）；空数组 = 目录里没有登记预设页的文件。
    */
   deliveryPresets: DeliveryPresetSource[]
+  assetReleases: PresetAssetRelease[]
   /** 目录 `generatedAtByFile`：文件名 → 这一份产物写出来的时刻；老目录没有 ⇒ 空表 */
   generatedAtByFile: Record<string, string>
   /**
@@ -3013,7 +3021,11 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
        * 「在用」认的是**唯一底账**里的那一条：路径就是这一份（底账只指向本地文件）。
        */
       const canApply = f.kind === 'mkp_preset'
-      const live = canApply && active?.path === f.path
+      const live =
+        canApply &&
+        (active?.contentId !== null && active?.contentId !== undefined
+          ? active.contentId === f.contentId
+          : active?.path === f.path)
       /* 来源记录里的来源，现在对应哪台机型的哪一版（人话）。认不出就不写 */
       const source =
         f.basedOnMachineId === null || f.basedOnVersionId === null
@@ -3031,14 +3043,24 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
       const ownVersion = f.versionId ?? f.basedOnVersionId
       return {
         /* rowKey 带上当前那一档机型：换机型时这一行要当成新的一行重画（焦点与菜单都跟着行走） */
-        rowKey: `local:${machineId}:${f.path}`,
-        /* 没有 asset id，也没有别的身份 —— **路径就是它的身份**（用户随时可能改名，认路径最稳） */
-        pinKey: f.path,
+        rowKey: `local:${machineId}:${f.contentId ?? f.path}`,
+        contentId: f.contentId ?? null,
+        releaseVersion: f.basedOnFacts?.sourceReleaseVersion ?? null,
+        fieldManifestPaths: (() => {
+          const rv = f.basedOnFacts?.sourceReleaseVersion
+          const key = `${ownMachine ?? ''}/${ownVersion ?? ''}`
+          const rel = rv == null ? undefined : (input.assetReleases ?? []).find(
+            (r) => r.assetKind === 'mkp' && r.assetKey === key && r.version === rv,
+          )
+          return rel?.fieldManifest?.fields?.map((x: { path: string }) => x.path) ?? null
+        })(),
+        /* 内容身份优先；老文件没有 provenance 时退回路径，升级后旧置顶不丢 */
+        pinKey: f.contentId ?? f.path,
         fileName: f.fileName,
         path: f.path,
         duplicateName: (nameCounts.get(f.fileName) ?? 1) > 1,
         /* 我自己的文件落在用户根里 ⇒ `local:`（认不出是哪一类的 `.json` 不进这本账） */
-        usageKey: canApply ? `local:${f.path}` : undefined,
+        usageKey: canApply ? `local:${f.contentId ?? f.path}` : undefined,
         /* 副标题 = 备注覆盖账里的 → 归属那一版的备注 → 空着（路径在 title 里，不丢） */
         subtitle: remarkOr(
           f.path,
@@ -3046,7 +3068,7 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
             ? (versionRemark(ownMachine, ownVersion) ?? '')
             : '',
         ),
-        remarkKey: f.path,
+        remarkKey: f.contentId ?? f.path,
         /* 认不出是哪一类就照实留 `null`：展开详情里写"认不出"，不替他认成 MKP */
         kind: f.kind,
         machineId,
@@ -3066,8 +3088,11 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
           undefined,
         statFrom: 'file',
         applied: live,
-        pinned: pinned.includes(f.path),
-        pinOrder: pinned.indexOf(f.path),
+        pinned: pinned.includes(f.contentId ?? f.path) || pinned.includes(f.path),
+        pinOrder: Math.max(
+          pinned.indexOf(f.contentId ?? f.path),
+          pinned.indexOf(f.path),
+        ),
         /* 参数页改了值还没点保存的那一份 —— 行上那枚「未保存」小圆点 */
         unsaved: f.path === draftPath,
         scope: 'local',

@@ -85,7 +85,15 @@ interface Props {
    */
   embedded?: boolean
   /** 钉住编辑目标（嵌模态框时由调用方点名：改的就是这一份） */
-  target?: { path: string; fileName: string; machineId: string; versionId: string }
+  target?: {
+    path: string
+    fileName: string
+    machineId: string
+    versionId: string
+    contentId?: string | null
+    releaseVersion?: string | null
+    fieldManifestPaths?: string[] | null
+  }
   /** 一进来就把「选择要跟随的更新」那一屏打开 */
   openSyncOnStart?: boolean
   /** 从行上「未保存」徽章进来：打开后滚到第一条未保存的参数 */

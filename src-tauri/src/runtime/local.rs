@@ -3496,8 +3496,13 @@ mod tests {
     fn deleting_works_even_while_it_is_the_active_one() {
         let root = tempfile::tempdir().unwrap();
         write(root.path(), "presets-local/A1.toml", VALID_TOML);
-        crate::runtime::app_state::set_active_local(root.path(), "presets-local/A1.toml", "sha")
-            .unwrap();
+        crate::runtime::app_state::set_active_local(
+            root.path(),
+            "presets-local/A1.toml",
+            "sha",
+            None,
+        )
+        .unwrap();
 
         delete_file(root.path(), "presets-local/A1.toml").unwrap();
         assert!(!root.path().join("presets-local/A1.toml").exists());
@@ -3639,6 +3644,7 @@ mod tests {
             root.path(),
             "presets-local/A1.toml",
             "sha",
+            None,
         )
         .unwrap();
         let subject =
@@ -3932,8 +3938,13 @@ mod tests {
     fn saving_official_as_new_touches_no_state_at_all() {
         let user = tempfile::tempdir().unwrap();
         write(user.path(), "presets-local/A1.toml", VALID_TOML);
-        crate::runtime::app_state::set_active_local(user.path(), "presets-local/A1.toml", "sha")
-            .unwrap();
+        crate::runtime::app_state::set_active_local(
+            user.path(),
+            "presets-local/A1.toml",
+            "sha",
+            None,
+        )
+        .unwrap();
         let subject =
             crate::runtime::state::DraftSubject::local("A1.toml", "presets-local/A1.toml");
         crate::runtime::app_state::set_draft(user.path(), &subject, "sha", "改到一半").unwrap();

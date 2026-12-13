@@ -30,7 +30,15 @@ interface Props {
   open: boolean
   density: Density
   /** 改哪一份（`path` 是相对用户根的 `presets-local/…`） */
-  target: { path: string; fileName: string; machineId: string; versionId: string }
+  target: {
+    path: string
+    fileName: string
+    machineId: string
+    versionId: string
+    contentId?: string | null
+    releaseVersion?: string | null
+    fieldManifestPaths?: string[] | null
+  }
   /**
    * 一进来就把「选择要更新的参数」那一屏打开（右键菜单那条直路用）。
    * ★ 那条路进页面时**顺手把云端新版字节取回来了**（见 `PageParams`）—— 用户已经
@@ -75,7 +83,7 @@ export default function PresetParamsModal({
        * 草稿链、云端更新账、分类胶囊与搜索全部从这一份重新开始，不留上一条的残留。
        */}
       <PageParams
-        key={target.path}
+        key={target.contentId ?? target.path}
         density={density}
         embedded
         target={target}

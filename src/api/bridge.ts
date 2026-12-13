@@ -230,8 +230,8 @@ export const bridgeApi: MkpApi = {
     call('rebindDevSnapshot', 'rebind_dev_snapshot', { path }),
   readLocalPresetText: (path) => call('readLocalPresetText', 'read_local_preset_text', { path }),
   /* 临时编辑那条链：改的是临时文件，原件全程不动（保存才落用户根：云端另存 / 本地写回） */
-  beginPresetEdit: (fileName, origin, path) =>
-    call('beginPresetEdit', 'begin_preset_edit', { fileName, origin, path }),
+  beginPresetEdit: (fileName, origin, path, contentId) =>
+    call('beginPresetEdit', 'begin_preset_edit', { fileName, origin, path, contentId }),
   putPresetDraft: (text) => call('putPresetDraft', 'put_preset_draft', { text }),
   patchPresetDraft: (paramKey, value) =>
     call('patchPresetDraft', 'patch_preset_draft', { paramKey, value }),
@@ -242,19 +242,21 @@ export const bridgeApi: MkpApi = {
   /* 冷启动接回草稿层：后端草稿还在，界面那一层（内存）没了 —— 差异由后端按参数算 */
   readPresetDraftChanges: () => call('readPresetDraftChanges', 'read_preset_draft_changes'),
   /* 修改历史账本（2026-10-17）：一份文件一本，盘上留着、重开软件还在 */
-  getPresetHistory: (origin, id) => call('getPresetHistory', 'get_preset_history', { origin, id }),
+  getPresetHistory: (origin, id, contentId) =>
+    call('getPresetHistory', 'get_preset_history', { origin, id, contentId }),
   /* 「哪份用得最多」：只读；写在后端"应用预设"那一步（2026-10-17） */
   getPresetUsage: () => call('getPresetUsage', 'get_preset_usage'),
-  putPresetHistory: (origin, id, history) =>
+  putPresetHistory: (origin, id, history, contentId) =>
     call('putPresetHistory', 'put_preset_history', {
       origin,
       id,
+      contentId,
       batches: history.batches,
       entries: history.entries,
       prevSaved: history.prevSaved,
     }),
-  clearPresetHistory: (origin, id) =>
-    call('clearPresetHistory', 'clear_preset_history', { origin, id }),
+  clearPresetHistory: (origin, id, contentId) =>
+    call('clearPresetHistory', 'clear_preset_history', { origin, id, contentId }),
   /*
    * 备份与恢复（2026-10-17）：设置页，zip 快照 + 全量覆盖。
    *
@@ -472,17 +474,22 @@ export const bridgeApi: MkpApi = {
      ★ `fetchMissing` 只有用户明确点「更新 / 选择要更新的参数」那一刻才给 true
      （2026-10-20 作者裁定：没点之前不替他去取云端新版字节）。
      `null` = 这一份不认云端（复制出来的，且那个开关关着）。 */
-  getPresetParamSync: (path, fetchMissing) =>
+  getPresetParamSync: (path, fetchMissing, contentId) =>
     call('getPresetParamSync', 'get_preset_param_sync', {
       path,
       fetchMissing: fetchMissing ?? false,
+      contentId,
     }),
-  applyPresetParamDecisions: (path, decisions) =>
-    call('applyPresetParamDecisions', 'apply_preset_param_decisions', { path, decisions }),
+  applyPresetParamDecisions: (path, decisions, contentId) =>
+    call('applyPresetParamDecisions', 'apply_preset_param_decisions', {
+      path,
+      decisions,
+      contentId,
+    }),
   getActivePreset: () => call('getActivePreset', 'get_active_preset'),
   /* 两条线一个入口：`origin` 说这一份住哪条线，用户线还要给出它在用户根里的路径 */
-  applyActivePreset: (fileName, origin, path) =>
-    call('applyActivePreset', 'apply_active_preset', { fileName, origin, path }),
+  applyActivePreset: (fileName, origin, path, contentId) =>
+    call('applyActivePreset', 'apply_active_preset', { fileName, origin, path, contentId }),
   /* 云端表那两个动作（2026-10-09 改判）：下载 / 更新 = 取回交付预设 + 落一份我的工作副本（都不改当前使用） */
   fetchCloudPreset: (fileName, renameIfTaken, releaseVersion) =>
     call('fetchCloudPreset', 'fetch_cloud_preset', { fileName, renameIfTaken, releaseVersion }),

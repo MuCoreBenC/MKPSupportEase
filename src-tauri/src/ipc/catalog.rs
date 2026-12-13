@@ -896,6 +896,9 @@ pub struct FetchCloudDto {
     pub suggested_name: Option<String>,
     /// 这次下载的回执：三段身份 + 实际字节摘要 + 有没有校验 + 索引记没记上
     pub receipt: runtime::download::DownloadReceipt,
+    /// 取回内容的内容身份；本地状态账用它隔离，不用 path/fileName
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_id: Option<String>,
 }
 
 /// **一个没被占的名字**：`<原名>-2<后缀>`、`<原名>-3<后缀>`……（2026-10-10 撞名复试采用）。
@@ -1196,6 +1199,14 @@ pub async fn fetch_cloud_preset(
                     false,
                 )
             };
+            let content_id = release.as_ref().map(|r| {
+                runtime::asset_release::content_id(
+                    runtime::catalog::AssetKind::Mkp,
+                    &asset_key,
+                    &r.tag,
+                    source_sha.unwrap_or(&r.sha256),
+                )
+            });
             Ok(FetchCloudDto {
                 fetched: true,
                 created,
@@ -1204,6 +1215,7 @@ pub async fn fetch_cloud_preset(
                 taken_by,
                 suggested_name,
                 receipt: runtime::download::receipt_of(&root, &file, &context, indexed)?,
+                content_id,
             })
         })
     });
@@ -1573,6 +1585,9 @@ pub struct ActivePresetDto {
     pub file_name: String,
     /// 用户线的落点（相对用户根）；云端线是 `null`（落点由目录给）
     pub path: Option<String>,
+    /// 内容身份；旧指针没有 ⇒ 前端按 path/fileName 兼容判定
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_id: Option<String>,
     pub sha256: String,
     /// 用户线读文件头写的归属（自己写的算数）；认不出才回落来源记录，都没有就是空串
     pub machine_id: String,
@@ -1619,6 +1634,7 @@ fn active_dto(
     ActivePresetDto {
         origin: state.origin,
         path: state.path.clone(),
+        content_id: state.content_id.clone(),
         intact: runtime::state::active_matches_disk(internal_root, user_root, catalog, &state),
         file_name: state.file_name,
         sha256: state.sha256,
@@ -1716,6 +1732,7 @@ pub async fn apply_active_preset(
     file_name: String,
     origin: Option<runtime::state::ActiveOrigin>,
     path: Option<String>,
+    content_id: Option<String>,
 ) -> Result<ActivePresetDto, AppError> {
     let dto = traced("applyActivePreset", |_| {
         use runtime::state::ActiveOrigin;
@@ -1741,6 +1758,7 @@ pub async fn apply_active_preset(
                 runtime::apply::ApplyTarget::Local {
                     file_name: &file_name,
                     rel,
+                    content_id: content_id.as_deref(),
                 }
             }
         };

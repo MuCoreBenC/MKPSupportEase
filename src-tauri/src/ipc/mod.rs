@@ -1113,7 +1113,7 @@ mod tests {
         let pointed_at = user.path().join(pointed);
         crate::fsx::atomic::atomic_write(&pointed_at, head.as_bytes()).unwrap();
         /* 底账正用着第一份 —— 老实现会跟着底账走 */
-        crate::runtime::app_state::set_active_local(internal.path(), in_use, "sha").unwrap();
+        crate::runtime::app_state::set_active_local(internal.path(), in_use, "sha", None).unwrap();
 
         let dto = post_process_dto(
             Some(exe),

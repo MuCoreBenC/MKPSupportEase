@@ -301,7 +301,7 @@ export interface PresetData {
    *   后端拿这串带前缀的名字去**交付目录**里找，报「目录里没有 presets-local/…」，
    *   本地表那颗「使用」**一份都点不动**。文件名与路径是两个参数，这里必须分开传。
    */
-  apply: (fileName: string, path: string) => Promise<void>
+  apply: (fileName: string, path: string, contentId?: string | null) => Promise<void>
   /**
    * **把交付预设那一份取到本机**（2026-10-09 改判）—— 云端表那两个动作（下载 / 更新）共用它。
    *
@@ -1338,11 +1338,14 @@ export function usePresetData(importRevision = 0): PresetData {
    * 不 catch：失败要传到页面上说出来（没下载就应用、SHA 对不上这两种失败
    * 就是从这里冒上去的）。
    */
-  const apply = useCallback(async (fileName: string, path: string) => {
+  const apply = useCallback(
+    async (fileName: string, path: string, contentId?: string | null) => {
     /* 用户线：**文件名与路径分开传**（后端认 origin=local + path 那道闸，见接口注释） */
-    await api.applyActivePreset(fileName, 'local', path)
+    await api.applyActivePreset(fileName, 'local', path, contentId)
     appStateMutated()
-  }, [])
+    },
+    [],
+  )
 
   const clearApply = useCallback(async () => {
     await api.clearActivePreset()
@@ -2117,6 +2120,7 @@ export function usePresetPage(data: PresetData): PresetPage {
       pinned,
       sort,
       deliveryPresets: data.delivery.presets,
+      assetReleases: data.delivery.assetReleases,
       generatedAtByFile: data.delivery.generatedAtByFile,
       cloudVersions: data.cloudVersions,
       localPresets: data.delivery.localPresets,

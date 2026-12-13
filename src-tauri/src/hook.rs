@@ -1691,7 +1691,9 @@ pub fn run(
             crate::fsx::paths::internal_root_headless(),
             crate::fsx::paths::user_root_headless(),
         ) {
-            if let Some(key) = crate::runtime::usage::key_of_path(&internal, &user, &job.toml) {
+            if let Some(key) =
+                crate::runtime::usage::key_of_path_with_content(&internal, &user, &job.toml)
+            {
                 if let Err(err) = crate::runtime::usage::bump(&internal, &key) {
                     eprintln!("[usage] 记一次后处理失败（不影响这一趟）：{err}");
                 }
