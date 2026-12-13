@@ -7127,7 +7127,7 @@
         "deprecated": false,
         "machineVariants": {
           "A1_MINI:COMPAT_EDIT": 1.5,
-          "A1_MINI:COMPAT_STABLE": 3,
+          "A1_MINI:COMPAT_STABLE": 1.5,
           "A1_MINI:COMPAT_ADD": 4,
           "A1_MINI:COMPAT_DELBC": 5,
           "A1_MINI:COMPAT_DELD": 6
@@ -7175,7 +7175,7 @@
         "deprecated": false,
         "machineVariants": {
           "A1_MINI:COMPAT_EDIT": true,
-          "A1_MINI:COMPAT_STABLE": false,
+          "A1_MINI:COMPAT_STABLE": true,
           "A1_MINI:COMPAT_ADD": true,
           "A1_MINI:COMPAT_DELBC": true,
           "A1_MINI:COMPAT_DELD": false
@@ -7236,7 +7236,7 @@
         "deprecated": false,
         "machineVariants": {
           "A1_MINI:COMPAT_EDIT": "balanced",
-          "A1_MINI:COMPAT_STABLE": "compact",
+          "A1_MINI:COMPAT_STABLE": "balanced",
           "A1_MINI:COMPAT_ADD": "wide",
           "A1_MINI:COMPAT_DELBC": "balanced",
           "A1_MINI:COMPAT_DELD": "wide"
@@ -7284,7 +7284,7 @@
         "deprecated": false,
         "machineVariants": {
           "A1_MINI:COMPAT_EDIT": 7,
-          "A1_MINI:COMPAT_STABLE": 9,
+          "A1_MINI:COMPAT_STABLE": 7,
           "A1_MINI:COMPAT_ADD": 11,
           "A1_MINI:COMPAT_DELBC": 12,
           "A1_MINI:COMPAT_DELD": 14
@@ -7331,11 +7331,11 @@
         "machineFilter": [],
         "deprecated": false,
         "machineVariants": {
-          "A1_MINI:COMPAT_EDIT": 25,
+          "A1_MINI:COMPAT_EDIT": 30,
           "A1_MINI:COMPAT_STABLE": 25,
           "A1_MINI:COMPAT_ADD": 50,
-          "A1_MINI:COMPAT_DELBC": 25,
-          "A1_MINI:COMPAT_DELD": 25
+          "A1_MINI:COMPAT_DELBC": 40,
+          "A1_MINI:COMPAT_DELD": 60
         },
         "machineMinVariants": {},
         "machineMaxVariants": {},
@@ -7379,11 +7379,11 @@
         "machineFilter": [],
         "deprecated": false,
         "machineVariants": {
-          "A1_MINI:COMPAT_EDIT": false,
+          "A1_MINI:COMPAT_EDIT": true,
           "A1_MINI:COMPAT_STABLE": false,
           "A1_MINI:COMPAT_ADD": true,
           "A1_MINI:COMPAT_DELBC": false,
-          "A1_MINI:COMPAT_DELD": false
+          "A1_MINI:COMPAT_DELD": true
         },
         "machineMinVariants": {},
         "machineMaxVariants": {},
@@ -7440,11 +7440,11 @@
         "machineFilter": [],
         "deprecated": false,
         "machineVariants": {
-          "A1_MINI:COMPAT_EDIT": "auto",
+          "A1_MINI:COMPAT_EDIT": "manual",
           "A1_MINI:COMPAT_STABLE": "auto",
           "A1_MINI:COMPAT_ADD": "manual",
           "A1_MINI:COMPAT_DELBC": "auto",
-          "A1_MINI:COMPAT_DELD": "auto"
+          "A1_MINI:COMPAT_DELD": "manual"
         },
         "machineMinVariants": {},
         "machineMaxVariants": {},
@@ -8825,8 +8825,8 @@
       "path": "delivery/mkp/presets/A1_MINI-compat-edit.toml",
       "machineId": "A1_MINI",
       "versionId": "COMPAT_EDIT",
-      "sha256": "ca45ec7ce2bbc5f3ee0bd7fe9e7fcfbf3bc22fe14aa130140384a5a9e57caf56",
-      "size": 6922
+      "sha256": "9aaf02695f5c481ba2dff501a8238d3252b7f8c076ba307638ae158a692c64af",
+      "size": 7060
     },
     {
       "kind": "mkp_preset",
@@ -8834,8 +8834,8 @@
       "path": "delivery/mkp/presets/A1_MINI-compat-stable.toml",
       "machineId": "A1_MINI",
       "versionId": "COMPAT_STABLE",
-      "sha256": "b0b4c4fc595acd98fe6dfabb655afee8e50262c2d88b85700106dd2c867e8772",
-      "size": 6922
+      "sha256": "8e61dbcb907e97344dc2e830d08a107511aa11ba9415994715a87678dedeb4eb",
+      "size": 6725
     },
     {
       "kind": "mkp_preset",
@@ -8852,8 +8852,8 @@
       "path": "delivery/mkp/presets/A1_MINI-compat-delbc.toml",
       "machineId": "A1_MINI",
       "versionId": "COMPAT_DELBC",
-      "sha256": "69788dac0c5e6dfbe17555296948abc9dd06ae0b15cc64f9483b02e249131857",
-      "size": 6923
+      "sha256": "4472e6e3c57391f003fb1ade5f6feb499c6bb99ab3ac1a8047597a9a39c31c27",
+      "size": 7060
     },
     {
       "kind": "mkp_preset",
@@ -8861,8 +8861,8 @@
       "path": "delivery/mkp/presets/A1_MINI-compat-deld.toml",
       "machineId": "A1_MINI",
       "versionId": "COMPAT_DELD",
-      "sha256": "d84b477ceffe19e216c2ad5c5e4dcfa8d58768576e1bb824b6d605dab5a8d751",
-      "size": 6920
+      "sha256": "a2035e465042a25736e388973c2f2909f4716d14b64835a29d93e78c82049803",
+      "size": 7058
     }
   ],
   "generatedAtByFile": {
@@ -9632,7 +9632,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-13T10:03:17.636Z"
+      "publishedAt": "2026-12-13T10:16:03.416Z"
     },
     {
       "assetKind": "mkp",
@@ -10415,8 +10415,8 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v6/A1_MINI-compat-edit.toml",
-      "sha256": "ca45ec7ce2bbc5f3ee0bd7fe9e7fcfbf3bc22fe14aa130140384a5a9e57caf56",
-      "size": 6922,
+      "sha256": "9aaf02695f5c481ba2dff501a8238d3252b7f8c076ba307638ae158a692c64af",
+      "size": 7060,
       "targetClientVersions": [
         "0.0.20-preview.6",
         "0.0.20-preview.7"
@@ -10429,7 +10429,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-13T10:03:17.636Z"
+      "publishedAt": "2026-12-13T10:16:03.416Z"
     },
     {
       "assetKind": "mkp",
@@ -11183,7 +11183,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-13T10:03:17.636Z"
+      "publishedAt": "2026-12-13T10:16:03.416Z"
     },
     {
       "assetKind": "mkp",
@@ -11929,8 +11929,8 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v6/A1_MINI-compat-stable.toml",
-      "sha256": "b0b4c4fc595acd98fe6dfabb655afee8e50262c2d88b85700106dd2c867e8772",
-      "size": 6922,
+      "sha256": "8e61dbcb907e97344dc2e830d08a107511aa11ba9415994715a87678dedeb4eb",
+      "size": 6725,
       "targetClientVersions": [
         "0.0.20-preview.6",
         "0.0.20-preview.7"
@@ -11938,7 +11938,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-13T10:03:17.636Z"
+      "publishedAt": "2026-12-13T10:16:03.416Z"
     },
     {
       "assetKind": "mkp",
@@ -12692,7 +12692,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-13T10:03:17.636Z"
+      "publishedAt": "2026-12-13T10:16:03.416Z"
     },
     {
       "assetKind": "mkp",
@@ -13489,7 +13489,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-13T10:03:17.636Z"
+      "publishedAt": "2026-12-13T10:16:03.416Z"
     },
     {
       "assetKind": "mkp",
@@ -14243,7 +14243,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-13T10:03:17.636Z"
+      "publishedAt": "2026-12-13T10:16:03.416Z"
     },
     {
       "assetKind": "mkp",
@@ -15026,8 +15026,8 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v6/A1_MINI-compat-delbc.toml",
-      "sha256": "69788dac0c5e6dfbe17555296948abc9dd06ae0b15cc64f9483b02e249131857",
-      "size": 6923,
+      "sha256": "4472e6e3c57391f003fb1ade5f6feb499c6bb99ab3ac1a8047597a9a39c31c27",
+      "size": 7060,
       "targetClientVersions": [
         "0.0.20-preview.6",
         "0.0.20-preview.7"
@@ -15040,7 +15040,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-13T10:03:17.636Z"
+      "publishedAt": "2026-12-13T10:16:03.416Z"
     },
     {
       "assetKind": "mkp",
@@ -15794,7 +15794,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-13T10:03:17.636Z"
+      "publishedAt": "2026-12-13T10:16:03.416Z"
     },
     {
       "assetKind": "mkp",
@@ -16577,8 +16577,8 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v6/A1_MINI-compat-deld.toml",
-      "sha256": "d84b477ceffe19e216c2ad5c5e4dcfa8d58768576e1bb824b6d605dab5a8d751",
-      "size": 6920,
+      "sha256": "a2035e465042a25736e388973c2f2909f4716d14b64835a29d93e78c82049803",
+      "size": 7058,
       "targetClientVersions": [
         "0.0.20-preview.6",
         "0.0.20-preview.7"
@@ -16591,7 +16591,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-13T10:03:17.636Z"
+      "publishedAt": "2026-12-13T10:16:03.416Z"
     }
   ],
   "compatibilityRules": [
@@ -17751,7 +17751,7 @@
     }
   ],
   "sourceChannel": "development",
-  "developmentRevision": "dev-rev-610278ea2622f33f5a631bcde036ab0d7d3e4b97",
-  "sourceUpdatedAt": "2026-12-13T17:52:38+08:00",
-  "sourceUpdatedCommit": "4a44da0e905eb18cba32a042ffcdfa9f4fcc40fb"
+  "developmentRevision": "dev-rev-0fc78fa6a195be9af3a9129e919407edf928c2e5",
+  "sourceUpdatedAt": "2026-12-13T18:16:02+08:00",
+  "sourceUpdatedCommit": "0fc78fa6a195be9af3a9129e919407edf928c2e5"
 }
