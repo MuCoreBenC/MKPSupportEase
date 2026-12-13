@@ -2034,6 +2034,8 @@ export const zhTW: Record<StringKey, string> = {
   'presets.table.detail.rebindSnapshot': '重綁身份',
   'presets.table.detail.key.sourceUpdated': '來源更新',
   'presets.table.detail.key.clientRange': '用戶端適用範圍',
+  'presets.table.detail.key.matchedRelease': '目前命中發布',
+  'presets.table.detail.key.localSourceRelease': '本機來源發布',
   'presets.table.detail.notPublished': '未發布',
   'presets.table.detail.key.cloudCurrent': '雲端發布',
   'presets.table.detail.key.belongs': '這一版屬於',

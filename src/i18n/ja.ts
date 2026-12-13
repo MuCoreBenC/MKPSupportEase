@@ -2002,6 +2002,8 @@ export const ja: Record<StringKey, string> = {
   'presets.table.detail.rebindSnapshot': '再バインド',
   'presets.table.detail.key.sourceUpdated': 'ソース更新',
   'presets.table.detail.key.clientRange': 'クライアント対応範囲',
+  'presets.table.detail.key.matchedRelease': '現在の一致リリース',
+  'presets.table.detail.key.localSourceRelease': 'ローカル元リリース',
   'presets.table.detail.notPublished': '未公開',
   'presets.table.detail.key.cloudCurrent': 'クラウド公開',
   'presets.table.detail.key.belongs': 'この版の所属',

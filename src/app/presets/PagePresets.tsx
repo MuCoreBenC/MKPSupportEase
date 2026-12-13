@@ -723,6 +723,10 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
    * 而带红绿灯的标题栏在它上面、不被盖。
    */
   const [pageEl, setPageEl] = useState<HTMLDivElement | null>(null)
+  const [appVersion, setAppVersion] = useState('')
+  useEffect(() => {
+    void api.getAppVersion().then(setAppVersion).catch(() => setAppVersion(''))
+  }, [])
   const mountPage = (el: HTMLDivElement | null) => {
     rootRef.current = el
     setPageEl(el)
@@ -4654,6 +4658,8 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
                 onSetAttribution={runSetAttribution}
                 onRebindDevSnapshot={runRebindDevSnapshot}
                 clientRangeText={data.delivery.clientRangeText}
+                assetReleases={data.delivery.assetReleases}
+                clientVersion={appVersion}
                 sourceUpdatedText={data.delivery.sourceUpdatedAt}
                 /*
                  * 设置页那一格「复制出来的也跟着云端更新」（2026-10-20，出厂关）：

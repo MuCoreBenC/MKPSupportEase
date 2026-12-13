@@ -2070,6 +2070,8 @@ export const zhCN = {
   'presets.table.detail.rebindSnapshot': '重绑身份',
   'presets.table.detail.key.sourceUpdated': '来源更新',
   'presets.table.detail.key.clientRange': '客户端适用范围',
+  'presets.table.detail.key.matchedRelease': '当前命中发布',
+  'presets.table.detail.key.localSourceRelease': '本地来源发布',
   'presets.table.detail.notPublished': '未发布',
   'presets.table.detail.key.cloudCurrent': '云端发布',
   'presets.table.detail.key.belongs': '这一版属于',

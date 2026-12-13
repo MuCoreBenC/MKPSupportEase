@@ -131,6 +131,7 @@ import { useT } from '../../i18n'
 /* 「在文件夹中打开」那颗的文案键（mac 说访达、Windows 说文件夹）与右键菜单同一条 */
 import { REVEAL_LABEL_KEY } from '../../hooks/usePlatform'
 import type { Machine } from '../../api'
+import type { PresetAssetRelease } from '../../api/contract'
 /*
  * ★ 2026-10-14：原来这里 `import { machineToneKeyOf } from '../ui/machineTone'`，
  * 给机型胶囊落一个 `data-machine` 属性 —— a03「色彩收敛」之后**那个属性已经没有任何消费者**
@@ -522,6 +523,10 @@ interface Props {
   onRebindDevSnapshot?: (row: PresetTableRow) => Promise<void>
   /** 当前结构规则对应的客户端适用范围（只读展示） */
   clientRangeText?: string | null
+  /** 发布索引：详情里显示当前文件可用的发布版本 */
+  assetReleases?: PresetAssetRelease[]
+  /** 当前客户端版本：详情里判断目标版本是否命中 */
+  clientVersion?: string | null
   /** 交付快照来源更新时间（数据变更提交时刻），与资产 Tag 发布时间分开显示 */
   sourceUpdatedText?: string | null
   /**
@@ -597,6 +602,8 @@ export default function PresetTable({
   onSetAttribution,
   onRebindDevSnapshot,
   clientRangeText,
+  assetReleases,
+  clientVersion,
   sourceUpdatedText,
   usage,
   copiesFollow,
@@ -2191,6 +2198,43 @@ export default function PresetTable({
                                   <span className={s.dVal}>{clientRangeText}</span>
                                 </div>
                               )}
+                              {(() => {
+                                const versionId =
+                                  'versionId' in row ? row.versionId : (row.presetVersion ?? '')
+                                const assetKey = `${row.machineId}/${versionId}`
+                                const hits = (assetReleases ?? []).filter(
+                                  (r) => r.assetKey === assetKey && r.assetKind === 'mkp',
+                                )
+                                if (hits.length === 0) return null
+                                const matched = hits.find((r) =>
+                                  (r.targetClientVersions ?? []).includes(clientVersion ?? ''),
+                                )
+                                const newest = hits[hits.length - 1]
+                                const shown = matched ?? newest
+                                const ok = matched !== undefined
+                                return (
+                                  <>
+                                    <div className={s.dRow}>
+                                      <span className={s.dKey}>
+                                        {tr('presets.table.detail.key.matchedRelease')}
+                                      </span>
+                                      <span className={s.dVal} data-ok={ok ? true : undefined}>
+                                        {shown.version}
+                                        {ok ? '' : ` → ${newest.version}`}
+                                      </span>
+                                    </div>
+                                    <div className={s.dRow}>
+                                      <span className={s.dKey}>
+                                        {tr('presets.table.detail.key.localSourceRelease')}
+                                      </span>
+                                      <span className={s.dVal}>
+                                        {row.basedOnFacts?.sourceReleaseVersion ??
+                                          tr(UNKNOWN)}
+                                      </span>
+                                    </div>
+                                  </>
+                                )
+                              })()}
                               {sourceUpdatedText != null && (
                                 <div className={s.dRow}>
                                   <span className={s.dKey}>

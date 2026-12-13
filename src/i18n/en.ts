@@ -2006,6 +2006,8 @@ export const en: Record<StringKey, string> = {
   'presets.table.detail.rebindSnapshot': 'Rebind',
   'presets.table.detail.key.sourceUpdated': 'Source updated',
   'presets.table.detail.key.clientRange': 'Client range',
+  'presets.table.detail.key.matchedRelease': 'Matched release',
+  'presets.table.detail.key.localSourceRelease': 'Local source release',
   'presets.table.detail.notPublished': 'Not published',
   'presets.table.detail.key.cloudCurrent': 'Cloud release',
   'presets.table.detail.key.belongs': 'This copy belongs to',
