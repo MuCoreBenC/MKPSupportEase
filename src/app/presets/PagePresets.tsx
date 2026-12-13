@@ -5001,7 +5001,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
             downloadedVersions={[
               ...new Set(
                 data.local.flatMap((f) =>
-                  [f.basedOnFacts?.sourceReleaseVersion, f.releaseVersion].filter(
+                  [f.basedOnFacts?.sourceReleaseVersion].filter(
                     (v): v is string => v !== null && v !== undefined && v !== '',
                   ),
                 ),
