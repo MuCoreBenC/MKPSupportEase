@@ -51,6 +51,26 @@ function compare(a: SemVer, b: SemVer): number {
   return a.pre.seq === b.pre.seq ? 0 : a.pre.seq > b.pre.seq ? 1 : -1
 }
 
+/**
+ * 发布版本先后（0.0.20.6 < 0.0.20.8）。
+ *
+ * 预设资产用四段数字，客户端版本用三段 + `-preview.N`；两套都按数字段比，
+ * 不按字符串排。认不出来返回 0，绝不猜一个方向。
+ */
+export function compareReleaseVersions(a: string, b: string): number {
+  const left = a.trim().replace(/^v/, '').split('-')[0].split('.')
+  const right = b.trim().replace(/^v/, '').split('-')[0].split('.')
+  if (left.length < 3 || right.length < 3) return 0
+  const numsL = left.map((p) => (/^\d+$/.test(p) ? Number(p) : NaN))
+  const numsR = right.map((p) => (/^\d+$/.test(p) ? Number(p) : NaN))
+  if (numsL.some((n) => !Number.isFinite(n)) || numsR.some((n) => !Number.isFinite(n))) return 0
+  for (let i = 0; i < Math.max(numsL.length, numsR.length); i++) {
+    const diff = (numsL[i] ?? 0) - (numsR[i] ?? 0)
+    if (diff !== 0) return diff > 0 ? 1 : -1
+  }
+  return 0
+}
+
 /** 上界减一（仅用于 `[min, max)` 展示成闭区间）；预览版不这样简化。 */
 function previousStable(max: string): string | null {
   const v = parse(max)

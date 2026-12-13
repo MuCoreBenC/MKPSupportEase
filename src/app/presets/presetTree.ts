@@ -85,6 +85,7 @@
 
 import type {
   ActivePreset,
+  AssetResolution,
   BasedOn,
   BasedOnFacts,
   FileKind,
@@ -104,6 +105,7 @@ import type {
 } from '../../api'
 import type { StringKey, Tr } from '../../i18n'
 import type { RelativePart } from '../store/package'
+import { compareReleaseVersions } from './versionRangeText'
 
 /**
  * 用户自己的一份文件（本地文件，`presets-local/`）。
@@ -528,6 +530,7 @@ export function cloudClaimBadge(row: {
   basedOn?: BasedOn
   localState?: CloudLocalState
   basedOnFacts?: BasedOnFacts
+  currentReleaseVersion?: string | null
 }): { text: StringKey; params?: Record<string, string>; state: string } | null {
   /*
    * 徽章只搬 [`updateStatusOf`] 的结论（2026-10-29 收口）——
@@ -651,6 +654,8 @@ export interface CloudRowState {
   warn: boolean
   /** 动作按钮的悬停说明 */
   hint: StringKey | null
+  /** 没有动作时补一句为什么（如更高版本不兼容），详情状态行显示 */
+  why?: { text: StringKey; params?: Record<string, string> }
 }
 
 /** `github#owner/repo@main` → `main`；没有 ref（自建源）⇒ `null` */
@@ -861,6 +866,8 @@ function updateStatusCore(row: {
   basedOn?: BasedOn
   localState?: CloudLocalState
   basedOnFacts?: BasedOnFacts
+  /** 来源资产键对应的当前发布版本；只用于区分「同字节但发布前进了」 */
+  currentReleaseVersion?: string | null
   /** 用户自己拷贝出来的独立一份（设置页开关关着）—— 与云端没有更新关系 */
   detached?: boolean
   /** 用户改过机型 / 版本 ⇒ 永久脱离，压过一切 basedOn 档 */
@@ -898,8 +905,23 @@ function updateStatusCore(row: {
 
   const facts = row.basedOnFacts
   switch (row.basedOn) {
-    case 'current':
+    case 'current': {
+      /*
+       * 内容身份是 current（字节相同），但发布版本已经往前走：用户看到的「已下载版本」
+       * 仍是旧的，不能同时念「已是最新」。这里只改说法，不改基于内容身份的判定，
+       * 也不给更新按钮 —— 没有新内容可取，更新只会白点一次。
+       */
+      const downloaded = facts?.sourceReleaseVersion ?? null
+      const current = row.currentReleaseVersion ?? null
+      if (
+        downloaded !== null &&
+        current !== null &&
+        compareReleaseVersions(current, downloaded) > 0
+      ) {
+        return { ...none, text: 'presets.tree.cloudLocal.contentSame' }
+      }
       return { ...none, text: 'presets.tree.cloudLocal.has' }
+    }
     case 'outdated':
       return {
         ...none,
@@ -975,21 +997,23 @@ function updateStatusCore(row: {
 /**
  * 状态出口：**判据在前，兼容回退在后**。
  *
- * `fallbackFromRelease` 回答「当前云端新版不兼容，这一份是最后兼容版」⇒ 不给更新：
- * 云端那一版本来就装不上，给按钮只会让用户白点一次。没有这个标记的历史旧版
- * 照旧按 `basedOn` 给「更新」。
+ * `fallbackBlockedBy` 只回答「更高哪一版不兼容」⇒ 不给更新：云端那一版本来就装不上，
+ * 给按钮只会让用户白点一次。状态里的 `{version}` 必须取 `basedOnFacts.sourceReleaseVersion`
+ * （实际下载的那版），阻塞版本只进「为什么不更新」。没有这个标记的历史旧版照旧按 `basedOn`
+ * 给「更新」。
  */
 export function updateStatusOf(row: {
   basedOn?: BasedOn
   localState?: CloudLocalState
   basedOnFacts?: BasedOnFacts
+  currentReleaseVersion?: string | null
   detached?: boolean
   ownAttribution?: boolean
   /** provenance 表明这是从更高不兼容版本回落到最后兼容版本 */
-  fallbackFromRelease?: string | null
+  fallbackBlockedBy?: string | null
 }): CloudRowState {
   const st = updateStatusCore(row)
-  const fallback = row.fallbackFromRelease
+  const fallback = row.fallbackBlockedBy
   if (
     fallback == null ||
     fallback === '' ||
@@ -1004,11 +1028,19 @@ export function updateStatusOf(row: {
   ) {
     return st
   }
+  const downloaded = row.basedOnFacts?.sourceReleaseVersion ?? null
   return {
     ...st,
     action: 'none',
-    text: 'presets.tree.cloudLocal.lastCompatible',
-    params: { version: fallback },
+    text:
+      downloaded === null
+        ? 'presets.tree.cloudLocal.lastCompatibleUnknown'
+        : 'presets.tree.cloudLocal.lastCompatible',
+    params: downloaded === null ? undefined : { version: downloaded },
+    why: {
+      text: 'presets.table.detail.lastCompatibleWhy',
+      params: { version: fallback },
+    },
   }
 }
 
@@ -1871,8 +1903,16 @@ export interface PresetRowBase {
   releaseVersion?: string | null
   /** 该发布的字段清单路径；null = 没有 provenance manifest，保持旧行为 */
   fieldManifestPaths?: string[] | null
-  /** 这份本地文件来自“更高版本不可用后回落的最后兼容版本” */
-  fallbackFromRelease?: string | null
+  /** 来源资产键（机型 ID / 资产版本 ID）。当前发布按它查，不拿用户改过的归属拼 */
+  sourceAssetKey?: string | null
+  /** 发布索引里这一资产的最新版本，可与来源 release 版本并列显示 */
+  currentReleaseVersion?: string | null
+  /** 这一版云端发布的时刻；详情和版本一起摆 */
+  currentReleasePublishedAt?: string | null
+  /** 更高的哪一版不兼容，把这一份留在最后兼容版；不是已下载版本 */
+  fallbackBlockedBy?: string | null
+  /** 后端解析器为当前客户端选出的可下载版本；解析不出就是 null，不拿当前发布冒充 */
+  downloadableVersion?: string | null
   /** 「版本来源」那几格（云端行只有后两格：源身份 + 目录发布时间） */
   basedOnFacts?: BasedOnFacts
   /** 用户改过机型 / 版本 ⇒ 永久脱离云端，改回原值也不恢复比较 */
@@ -2257,6 +2297,8 @@ export interface PresetRowsInput {
    */
   deliveryPresets: DeliveryPresetSource[]
   assetReleases: PresetAssetRelease[]
+  /** 后端统一解析结果：`资产类型:资产键` → 解析出的可下载版本 */
+  assetResolutions?: Record<string, AssetResolution>
   /** 目录 `generatedAtByFile`：文件名 → 这一份产物写出来的时刻；老目录没有 ⇒ 空表 */
   generatedAtByFile: Record<string, string>
   /**
@@ -3082,8 +3124,9 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
       const ownMachine = f.machineId ?? f.basedOnMachineId
       const ownVersion = f.versionId ?? f.basedOnVersionId
       const assetKey = sourceAssetKeyOf(f, input.deliveryPresets ?? [])
+      const currentRelease = currentReleaseOf(assetKey, input.assetReleases ?? [])
       const stablePreset = (input.deliveryPresets ?? []).find((p) => p.fileName === f.fileName)
-      const fallbackFromRelease = fallbackReleaseOf(
+      const fallbackBlockedBy = fallbackBlockedReleaseOf(
         f.basedOnLabel,
         f.basedOnFacts?.sourceReleaseVersion,
         (input.assetReleases ?? []).filter((r) => r.assetKey === assetKey),
@@ -3093,6 +3136,10 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
         rowKey: `local:${machineId}:${f.contentId ?? f.path}`,
         contentId: f.contentId ?? null,
         releaseVersion: f.basedOnFacts?.sourceReleaseVersion ?? null,
+        sourceAssetKey: assetKey,
+        currentReleaseVersion: currentRelease?.version ?? null,
+        currentReleasePublishedAt: currentRelease?.publishedAt ?? null,
+        downloadableVersion: downloadableVersionOf(input.assetResolutions, 'mkp', assetKey),
         fieldManifestPaths: (() => {
           const rv = f.basedOnFacts?.sourceReleaseVersion
           const key = assetKey
@@ -3101,7 +3148,7 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
           )
           return rel?.fieldManifest?.fields?.map((x: { path: string }) => x.path) ?? null
         })(),
-        fallbackFromRelease,
+        fallbackBlockedBy,
         /* 内容身份优先；老文件没有 provenance 时退回路径，升级后旧置顶不丢 */
         pinKey: f.contentId ?? f.path,
         fileName: f.fileName,
@@ -3222,6 +3269,38 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
  * 「生效」两种类型两套判据（见 `PresetLocalRow.live`）：MKP 看唯一底账
  * （使用中指针）里那一条，切片器看已复制到切片器目录的那个集合。
  */
+/**
+ * 历史弹窗的下载台账：云端文件名 → 本机实际下载过的发布版本。
+ *
+ * 拿身份账本里的 `cloudSource` 认云端那一份，再读那份本地文件的 provenance 版本。
+ * 同一版本被一份文件下过，不等于整批同Version文件都下过。
+ */
+export function downloadedReleasesByFileOf(
+  local: LocalPresetFile[],
+  localIndex: LocalPresetIdentity[],
+): Record<string, string[]> {
+  const byPath = new Map(local.map((f) => [f.path, f]))
+  const out: Record<string, string[]> = {}
+  for (const entry of localIndex) {
+    const version = byPath.get(entry.path)?.basedOnFacts?.sourceReleaseVersion
+    if (version === null || version === undefined || version === '') continue
+    const versions = out[entry.cloudSource] ?? []
+    if (!versions.includes(version)) versions.push(version)
+    out[entry.cloudSource] = versions
+  }
+  return out
+}
+
+/** 可下载版本只认后端解析器；缺结果就 null，不拿当前发布顶上。 */
+function downloadableVersionOf(
+  resolutions: Record<string, AssetResolution> | undefined,
+  assetKind: 'mkp' | 'slicer',
+  assetKey: string | null | undefined,
+): string | null {
+  if (resolutions === undefined || assetKey === null || assetKey === undefined || assetKey === '') return null
+  return resolutions[`${assetKind}:${assetKey}`]?.version ?? null
+}
+
 /** 本地文件真正来自哪一条资产：来源身份优先，文件自己的归属只是最后兜底。 */
 function sourceAssetKeyOf(
   f: Pick<
@@ -3250,8 +3329,36 @@ function sourceAssetKeyOf(
   return `${machine ?? ''}/${version ?? ''}`
 }
 
+/** 这一资产当前有效发布的最新版本；按 SemVer 比，不用字符串排序 */
+function currentReleaseOf(
+  assetKey: string | null | undefined,
+  releases: PresetAssetRelease[],
+): { version: string; publishedAt: string | null } | null {
+  if (assetKey === null || assetKey === undefined || assetKey === '') return null
+  const active = releases.filter(
+    (r) =>
+      r.assetKey === assetKey &&
+      r.assetKind === 'mkp' &&
+      (r.status == null || r.status === 'active') &&
+      typeof r.version === 'string' &&
+      r.version !== '',
+  )
+  const newest = active.reduce<PresetAssetRelease | null>(
+    (best, r) =>
+      best === null || compareReleaseVersions(r.version as string, best.version as string) > 0
+        ? r
+        : best,
+    null,
+  )
+  if (newest === null) return null
+  return {
+    version: newest.version as string,
+    publishedAt: typeof newest.publishedAt === 'string' ? newest.publishedAt : null,
+  }
+}
+
 /** 来源文件路径是 history/vN，且目录里有更高的破坏性发布 ⇒ 这是最后兼容回退。 */
-function fallbackReleaseOf(
+function fallbackBlockedReleaseOf(
   sourcePath: string | null | undefined,
   sourceRelease: string | null | undefined,
   releases: PresetAssetRelease[],
@@ -3625,7 +3732,7 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
       /** 认领者自己的时间 / 指纹 —— 云端卡「本地修改时间」跟着它，不是云端那份 */
       modifiedUnix: number | null
       /** 认领者的回退来源（本地行算好后带过来，云端行照说） */
-      fallbackFromRelease?: string | null
+      fallbackBlockedBy?: string | null
       obtainedUnix: number | null
       sha256: string | null
     }
@@ -3669,7 +3776,7 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
         path: f.path,
         contentId: f.contentId ?? null,
         modifiedUnix: f.modifiedUnix,
-        fallbackFromRelease: fallbackReleaseOf(
+        fallbackBlockedBy: fallbackBlockedReleaseOf(
           f.basedOnLabel,
           f.basedOnFacts?.sourceReleaseVersion,
           (input.assetReleases ?? []).filter(
@@ -3794,6 +3901,8 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
             ).length
       /* 认领它的那份本地文件（结论 + 事实同源，见上面 `claims` 的注释）；没有 = 我这儿没这份 */
       const claim = claims.get(p.fileName)
+      const sourceAssetKey = `${p.machineId}/${p.versionId}`
+      const currentRelease = currentReleaseOf(sourceAssetKey, input.assetReleases ?? [])
       const row = {
         /* 行键 / 置顶键都认 fileName —— 理由见 `localRows` 里那一段（别拿 uid 当键） */
         rowKey: `preset-cloud:${p.fileName}`,
@@ -3801,7 +3910,15 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
         fileName: p.fileName,
         /* 这一版在本机那一份实际叫什么（撞名另存后带 `-2`）；没有认领者就是 null */
         localFileName: claim?.fileName ?? null,
-        fallbackFromRelease: claim?.fallbackFromRelease ?? null,
+        sourceAssetKey,
+        currentReleaseVersion: currentRelease?.version ?? null,
+        currentReleasePublishedAt: currentRelease?.publishedAt ?? null,
+        downloadableVersion: downloadableVersionOf(
+          input.assetResolutions,
+          'mkp',
+          sourceAssetKey,
+        ),
+        fallbackBlockedBy: claim?.fallbackBlockedBy ?? null,
         localLocate:
           claim === undefined
             ? null

@@ -264,6 +264,7 @@ import {
   /* 切片器档云端行的那一个动作（没有 `localState` 那本账）—— 与操作列共用 */
   slicerCloudActionOf,
   CLOUD_STATE_TEXT,
+  downloadedReleasesByFileOf,
 } from './presetTree'
 import type {
   LocateTarget,
@@ -710,6 +711,14 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
   const compareFiles = useMemo(
     () => data.local.filter((f) => f.kind === 'mkp_preset' && f.state !== 'unreadable'),
     [data.local],
+  )
+  /*
+   * 历史弹窗的「已下载」按**云端文件名 + 那一份 provenance 的发布版本**认：
+   * 同一版被一个文件下过，不等于整批同版文件都下过（作者截图里整列都亮了）。
+   */
+  const downloadedByFile = useMemo(
+    () => downloadedReleasesByFileOf(data.local, data.localIndex),
+    [data.local, data.localIndex],
   )
   /* 可写：`mountPage` 这个 callback ref 要往回填（`useRef<T>(null)` 的 current 是只读的） */
   const rootRef = useRef<HTMLDivElement | null>(null)
@@ -4693,8 +4702,6 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
                 onSetAttribution={runSetAttribution}
                 onRebindDevSnapshot={runRebindDevSnapshot}
                 clientRangeText={data.delivery.clientRangeText}
-                assetReleases={data.delivery.assetReleases}
-                clientVersion={appVersion}
                 /*
                  * 设置页那一格「复制出来的也跟着云端更新」（2026-10-20，出厂关）：
                  * 关着时复制 / 导入出来的那几份**不挂「有新版」** —— 它们跟云端没关系。
@@ -4998,15 +5005,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
             onClose={() => setHistoryOpen(false)}
             onFetch={(fileName, releaseVersion) => data.fetchCloud(fileName, false, releaseVersion)}
             onSnapshotChange={() => refreshCloud()}
-            downloadedVersions={[
-              ...new Set(
-                data.local.flatMap((f) =>
-                  [f.basedOnFacts?.sourceReleaseVersion].filter(
-                    (v): v is string => v !== null && v !== undefined && v !== '',
-                  ),
-                ),
-              ),
-            ]}
+            downloadedByFile={downloadedByFile}
           />
 
           <CompareModal

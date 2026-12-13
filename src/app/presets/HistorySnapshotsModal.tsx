@@ -16,8 +16,8 @@ interface Props {
   onClose: () => void
   onFetch: (fileName: string, releaseVersion: string) => Promise<unknown>
   onSnapshotChange: () => void
-  /** 本机已下载的发布版本；按版本认，不按同名文件猜 */
-  downloadedVersions: string[]
+  /** 云端文件名 → 本机实际下载过的发布版本；按文件认，不按同名版本猜 */
+  downloadedByFile: Record<string, string[]>
 }
 
 interface Snapshot {
@@ -42,7 +42,7 @@ export default function HistorySnapshotsModal({
   onClose,
   onFetch,
   onSnapshotChange,
-  downloadedVersions,
+  downloadedByFile,
 }: Props) {
   const tr = useT()
   const textOf = useText()
@@ -154,7 +154,7 @@ export default function HistorySnapshotsModal({
           {rows.map(({ preset, release, changed }) => {
             const ok = release === undefined || compatible(release, clientVersion)
             const version = release?.version ?? picked
-            const downloaded = downloadedVersions.includes(version)
+            const downloaded = (downloadedByFile[preset.fileName] ?? []).includes(version)
             return (
               <div className={s.row} key={preset.uid}>
                 <div className={s.name}>

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { clientLockFor, clientVersionAtLeast, fieldInRelease } from './paramCapability'
+import {
+  clientLockFor,
+  clientVersionAtLeast,
+  fieldInRelease,
+  paramRowStatusOf,
+} from './paramCapability'
 
 describe('paramCapability', () => {
   it('compares preview versions in order', () => {
@@ -16,6 +21,22 @@ describe('paramCapability', () => {
     expect(clientLockFor('0.0.21', '')).toBeUndefined()
   })
 
+
+  it('一行只取一个状态：新字段优先于旧版字段', () => {
+    expect(
+      paramRowStatusOf({ clientLocked: '0.0.20-preview.7', legacyField: true }),
+    ).toEqual({ kind: 'clientLocked', version: '0.0.20-preview.7' })
+    expect(paramRowStatusOf({ legacyField: true, valueMissing: true })).toEqual({
+      kind: 'legacyField',
+    })
+    expect(paramRowStatusOf({ deprecated: true, clientLocked: '0.0.21' })).toEqual({
+      kind: 'deprecated',
+    })
+    expect(
+      paramRowStatusOf({ writeFailed: true, deprecated: true, clientLocked: '0.0.21' }),
+    ).toEqual({ kind: 'writeFailed' })
+    expect(paramRowStatusOf({})).toBeNull()
+  })
 
   it('keeps only fields declared by the selected release manifest', () => {
     expect(fieldInRelease('toolhead.compatProbeA', undefined)).toBe(true)

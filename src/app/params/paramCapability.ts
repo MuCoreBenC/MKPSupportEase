@@ -55,3 +55,39 @@ export function clientLockFor(
     ? undefined
     : requiresClientVersion
 }
+
+/**
+ * 一行参数只能有一个「状态」。
+ *
+ * 这些判据会叠在同一字段上：p6 打开 v7 预设时，字段既要 p7 客户端（新字段），
+ * 又不在 p6 的字段表里（旧版字段）——其实是同一件事的两种说法，不是两条状态。
+ * 出口按「先处理刚才失败的动作，再解释字段为什么不能编辑」排序，徽章和详情都读它。
+ */
+export type ParamRowStatusKind =
+  | 'writeFailed'
+  | 'deprecated'
+  | 'clientLocked'
+  | 'legacyField'
+  | 'valueMissing'
+
+export interface ParamRowStatus {
+  kind: ParamRowStatusKind
+  version?: string
+}
+
+export function paramRowStatusOf(input: {
+  writeFailed?: boolean
+  deprecated?: boolean
+  clientLocked?: string
+  legacyField?: boolean
+  valueMissing?: boolean
+}): ParamRowStatus | null {
+  if (input.writeFailed === true) return { kind: 'writeFailed' }
+  if (input.deprecated === true) return { kind: 'deprecated' }
+  if (input.clientLocked !== undefined && input.clientLocked !== '') {
+    return { kind: 'clientLocked', version: input.clientLocked }
+  }
+  if (input.legacyField === true) return { kind: 'legacyField' }
+  if (input.valueMissing === true) return { kind: 'valueMissing' }
+  return null
+}

@@ -5,6 +5,7 @@ import type { Tr } from '../../i18n'
 import type { PresetRowBase, PresetRowsInput } from './presetTree'
 import {
   cloudRows,
+  downloadedReleasesByFileOf,
   familyLayoutOf,
   filterCountsOf,
   localRows,
@@ -222,6 +223,47 @@ describe('云端行的状态', () => {
   }
 })
 
+describe('内容一致', () => {
+  it('字节相同但来源发布旧于当前发布：说内容一致，不给白点的更新', () => {
+    const st = updateStatusOf({
+      localState: 'has',
+      basedOn: 'current',
+      basedOnFacts: { sourceReleaseVersion: '0.0.20.6' } as never,
+      currentReleaseVersion: '0.0.20.8',
+    })
+    expect(st.action).toBe('none')
+    expect(st.text).toBe('presets.tree.cloudLocal.contentSame')
+  })
+
+  it('来源就是当前发布：仍是已是最新', () => {
+    const st = updateStatusOf({
+      localState: 'has',
+      basedOn: 'current',
+      basedOnFacts: { sourceReleaseVersion: '0.0.20.8' } as never,
+      currentReleaseVersion: '0.0.20.8',
+    })
+    expect(st.text).toBe('presets.tree.cloudLocal.has')
+  })
+})
+
+describe('历史弹窗的下载台账', () => {
+  it('同一发布版本也只把真正下载过的那份云端文件标成已下载', () => {
+    const files = [
+      { path: 'presets-local/delbc.toml', basedOnFacts: { sourceReleaseVersion: '0.0.20.7' } },
+      { path: 'presets-local/stable.toml', basedOnFacts: { sourceReleaseVersion: '0.0.20.6' } },
+    ] as LocalPresetFile[]
+    const index = [
+      { path: 'presets-local/delbc.toml', cloudSource: 'A1_MINI-compat-delbc.toml' },
+      { path: 'presets-local/stable.toml', cloudSource: 'A1_MINI-compat-stable.toml' },
+      { path: 'presets-local/add.toml', cloudSource: 'A1_MINI-compat-add.toml' },
+    ] as never
+    expect(downloadedReleasesByFileOf(files, index)).toEqual({
+      'A1_MINI-compat-delbc.toml': ['0.0.20.7'],
+      'A1_MINI-compat-stable.toml': ['0.0.20.6'],
+    })
+  })
+})
+
 describe('历史版本与最后兼容版', () => {
   it('已知历史旧版给更新', () => {
     const st = updateStatusOf({ localState: 'stale', basedOn: 'outdated' })
@@ -229,15 +271,17 @@ describe('历史版本与最后兼容版', () => {
     expect(st.text).toBe('presets.tree.cloudLocal.stale')
   })
 
-  it('最后兼容版念出版本，但不给装不上的更新', () => {
+  it('最后兼容版念出实际下载版本，阻塞版本只进原因', () => {
     const st = updateStatusOf({
       localState: 'stale',
       basedOn: 'outdated',
-      fallbackFromRelease: '0.0.20.8',
+      basedOnFacts: { sourceReleaseVersion: '0.0.20.7' } as never,
+      fallbackBlockedBy: '0.0.20.8',
     })
     expect(st.action).toBe('none')
     expect(st.text).toBe('presets.tree.cloudLocal.lastCompatible')
-    expect(st.params?.version).toBe('0.0.20.8')
+    expect(st.params?.version).toBe('0.0.20.7')
+    expect(st.why?.params?.version).toBe('0.0.20.8')
   })
 
   it('真的说不清时照旧给原因，不借兼容回退糊过去', () => {
@@ -245,7 +289,7 @@ describe('历史版本与最后兼容版', () => {
       localState: 'stale',
       basedOn: 'unverified',
       basedOnFacts: { unverifiedReason: 'not_in_catalog' } as never,
-      fallbackFromRelease: '0.0.20.8',
+      fallbackBlockedBy: '0.0.20.8',
     })
     expect(st.action).toBe('none')
     expect(st.text).toBe('presets.tree.unverified.notInCatalog')
@@ -546,6 +590,34 @@ describe('云端行的本机文件', () => {
           replacedUnix: null,
         },
       ],
+      assetReleases: [
+        {
+          assetKind: 'mkp',
+          assetKey: 'A1 mini/FAST260326',
+          tag: 'test-preset-v0.0.20.6',
+          version: '0.0.20.6',
+          publishedAt: '2026-12-13T11:26:06.732Z',
+        },
+        {
+          assetKind: 'mkp',
+          assetKey: 'A1 mini/FAST260326',
+          tag: 'test-preset-v0.0.20.8',
+          version: '0.0.20.8',
+          publishedAt: '2026-12-13T11:26:06.732Z',
+        },
+      ],
+      assetResolutions: {
+        'mkp:A1 mini/FAST260326': {
+          assetKind: 'mkp',
+          assetKey: 'A1 mini/FAST260326',
+          version: '0.0.20.7',
+          tag: 'test-preset-v0.0.20.7',
+          identity: null,
+          publishedAt: '2026-12-13T11:26:06.732Z',
+          sha256: 'abc',
+          compat: 'Compatible',
+        },
+      },
       kind: 'mkp',
       query: '',
       sourceFilter: 'current',
@@ -575,6 +647,9 @@ describe('云端行的本机文件', () => {
     expect(row?.localModifiedText).toBe(new Date(1780900000 * 1000).toISOString())
     expect(row?.obtainedUnix).toBe(1780800000)
     expect(row?.localSha256).toBe('claim-sha')
+    expect(row?.sourceAssetKey).toBe('A1 mini/FAST260326')
+    expect(row?.currentReleaseVersion).toBe('0.0.20.8')
+    expect(row?.downloadableVersion).toBe('0.0.20.7')
 
     const withContent = cloudRows(((k: string) => k) as Tr, {
       ...input,

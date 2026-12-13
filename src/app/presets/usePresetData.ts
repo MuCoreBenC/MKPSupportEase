@@ -87,6 +87,7 @@ import type {
 } from '../../api'
 import type {
   SlicerTarget,
+  AssetResolution,
   PresetAssetRelease,
   PresetCompatibilityRule,
 } from '../../api/contract'
@@ -501,6 +502,8 @@ export interface PresetFeed {
   /** 发布索引与兼容规则：资产版本选择的唯一输入，前端不自行比较版本 */
   assetReleases: PresetAssetRelease[]
   compatibilityRules: PresetCompatibilityRule[]
+  /** 后端统一解析出的可下载版本：`资产类型:资产键` → 解析结果；没解析出不编 */
+  assetResolutions: Record<string, AssetResolution>
   structureSignature: string | null
   /** 当前结构规则对应的客户端适用范围（只读展示；判定在后端） */
   clientRangeText: string | null
@@ -535,6 +538,7 @@ const EMPTY_PRESET_FEED: PresetFeed = {
   sourceChannel: null,
   assetReleases: [],
   compatibilityRules: [],
+  assetResolutions: {},
   structureSignature: null,
   clientRangeText: null,
   generatedAtByFile: {},
@@ -777,6 +781,32 @@ export function usePresetData(importRevision = 0): PresetData {
        */
       api.getPresetSource().catch(() => null),
     ])
+    /*
+     * 可下载版本只问后端解析器（首页下载与主按钮走同一出口），前端不照 assetReleases
+     * 自己挑——当前客户端的字段能力会让它回落到旧版，那正是截图里 0.0.20.7 的来源。
+     * 解析不出来就不显示这一格，不编一个"可下载版本"。
+     */
+    const resolutionRequests = [
+      ...new Map(
+        catalog.files.flatMap((f): [string, { assetKind: 'mkp' | 'slicer'; assetKey: string }][] => {
+          const kind = catalogKindToFileKind(f.kind)
+          if (kind === null) return []
+          const assetKey = f.versionId === '' ? f.machineId : `${f.machineId}/${f.versionId}`
+          return [
+            [
+              `${kind}:${assetKey}`,
+              {
+                assetKind: kind === 'mkp_preset' ? 'mkp' : 'slicer',
+                assetKey,
+              },
+            ],
+          ]
+        }),
+      ).values(),
+    ]
+    const resolutions = await api
+      .resolveAssetVersions(resolutionRequests, CLIENT_ASSET_CAPABILITIES)
+      .catch(() => [] as AssetResolution[])
     setArchived(keep)
     setCloudVersions(versions)
     /*
@@ -856,6 +886,9 @@ export function usePresetData(importRevision = 0): PresetData {
       sourceChannel: catalog.sourceChannel ?? null,
       assetReleases: catalog.assetReleases ?? [],
       compatibilityRules: catalog.compatibilityRules ?? [],
+      assetResolutions: Object.fromEntries(
+        resolutions.map((r) => [`${r.assetKind}:${r.assetKey}`, r]),
+      ),
       structureSignature: catalog.structureSignature ?? null,
       clientRangeText: clientRangeTextOf(catalog),
       generatedAtByFile: catalog.generatedAtByFile ?? {},
@@ -2126,6 +2159,7 @@ export function usePresetPage(data: PresetData): PresetPage {
       sort,
       deliveryPresets: data.delivery.presets,
       assetReleases: data.delivery.assetReleases,
+      assetResolutions: data.delivery.assetResolutions,
       generatedAtByFile: data.delivery.generatedAtByFile,
       cloudVersions: data.cloudVersions,
       localPresets: data.delivery.localPresets,

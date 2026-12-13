@@ -19,7 +19,8 @@
 | 历史版本与当前版字节相同 | `basedOn = unchanged` | 可更新 | **更新** | 同上（允许重新下载补齐字段） |
 | 开发源同修订换了内容 | `basedOn = outdated`（`sourceChannel = development`） | 有新版本 | **更新** | `runtime/local.rs` `judge_against` ④（开发渠道同号异字节按正常更新，不报异常） |
 | 发布前进了，但这一份字节没变 | `basedOn = unchanged` | 可更新 | **更新** | 同上（允许重新下载补齐字段） |
-| 已是最新 | `basedOn = current` | 已是最新 | — | 同上 |
+| 下载版本旧于当前发布，但字节相同 | `basedOn = current`、来源 release 版本旧于当前 release 版本 | 内容一致 | — | `presetTree.ts` `updateStatusOf`（按来源资产键查当前发布，只比发布版本，不改内容判据） |
+| 已是最新 | `basedOn = current`、没有更靠后的当前发布 | 已是最新 | — | 同上 |
 | 别的分支下载的那份 | `basedOn = elsewhere` | 不同分支，不比较 | — | `runtime/local.rs` `judge_against` ①½（ref 不同） |
 | 云端比本机旧 | `basedOn = newer` | 云端比本机旧 | — | 同上 ③（`cloud_serial < source_serial`） |
 | 正式源目录自相矛盾 | `basedOn = inconsistent`（`sourceChannel = official`） | 云端数据异常 | — | 同上（同序号、字节却不同；仅正式源，开发源不算异常） |
@@ -43,12 +44,19 @@
 **永久脱离的那一份也不参与聚合** —— 它虽是 `download` 来的，但已不再认领那一版；这条与
 `copiesFollowCloud` 开关无关。
 
-**历史版本与最后兼容版分开**：没有 `fallbackFromRelease` 的已知历史旧版照上表给
-「有新版 / 更新」。`fallbackFromRelease` 说的是「当前云端新版不兼容，这一份是最后兼容版」，
-状态念「已下载最后兼容版本 {version}」且**不给更新** —— 云端那一版本来就装不上，
-给按钮只会让人白点一次。真的反查不到才落 `unverified`，不给假按钮。详情里的「文件生成」
-读文件头 / generatedAtByFile，「已下载云端版本」读来源记录的 release version + 该版发布时间；
-交付快照数据变更时间（`sourceUpdatedAt`）不冒充任何一者。
+**历史版本与最后兼容版分开**：没有 `fallbackBlockedBy` 的已知历史旧版照上表给
+「有新版 / 更新」。`fallbackBlockedBy` 只记「更高的哪一版不兼容」，状态里那句「最后兼容版本
+{version}」的 `{version}` 必须取**来源记录里的实际下载版本**（0.0.20.7），不取阻塞版本
+（0.0.20.8）；阻塞版本只进「不更新原因」且不给按钮。真的反查不到才落 `unverified`，
+不给假按钮。详情里的「文件生成」读文件头 / generatedAtByFile，「已下载云端版本」读来源记录的
+release version + 该版发布时间；「当前发布」按**来源资产键**查发布索引；交付快照数据变更时间
+（`sourceUpdatedAt`）不冒充任何一者。
+
+**「可下载版本」只问统一解析器**（`resolveAssetVersions`，与首页下载同一出口）：当前发布对
+这个客户端不兼容时，详情会同时摆出「当前发布」和解析器选出的「可下载版本」（例如
+`0.0.20.8` / `0.0.20.7`）。前端不拿 `assetReleases` 自己挑版本，也不拿当前发布冒充可下载版。
+历史弹窗的「已下载」按**云端文件名 + 那份本地文件的 provenance 版本**认；同一版本被一份文件
+下过，不等于整批同版文件都下过。
 
 ## 二、改归属（永久脱离）
 
@@ -97,7 +105,8 @@
 | 表 | 测试 |
 | --- | --- |
 | 一、云端行的状态 | `src/app/presets/presetTree.test.ts` → `describe('云端行的状态')`（表驱动） |
-| 一、历史版本 / 最后兼容版 | 同上 → `describe('历史版本与最后兼容版')`；`src-tauri/src/runtime/local.rs` → `historical_release_is_known_old_version`、`unknown_when_the_source_cannot_be_resolved` |
+| 一、历史版本 / 最后兼容版 | 同上 → `describe('历史版本与最后兼容版')`（含 `fallbackBlockedBy` 与实际下载版本分离）；`src-tauri/src/runtime/local.rs` → `historical_release_is_known_old_version`、`unknown_when_the_source_cannot_be_resolved` |
+| 一、同字节但发布版本不同 | 同上 → `describe('内容一致')`（stable v6 / 当前 v8） |
 | 一、主份与副本 | 同上 → `describe('主份与副本')` |
 | 二、改归属（永久脱离） | 同上 → `describe('永久脱离')`；`src-tauri/src/runtime/provenance.rs` → `detached_marker_survives_all_rewrites`；`src-tauri/src/ipc/param_sync.rs` → `adopting_keeps_the_origin_and_the_old_history`（加标记断言） |
 | 三、逐项更新 | `src-tauri/src/ipc/param_sync.rs` → `holding_everything_settles_the_update`、`scenario_c_holding_keeps_my_value`、`scenario_d_adopting_writes_the_new_value_and_retires_the_flag` |

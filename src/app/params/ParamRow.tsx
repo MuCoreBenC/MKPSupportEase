@@ -49,6 +49,7 @@ import Highlight from './highlight'
 import RestoreChip from './RestoreChip'
 import { autoLabel, autoNumber, valueText } from './useParams'
 import type { BlockedBy, ParamDef } from './useParams'
+import { paramRowStatusOf, type ParamRowStatusKind } from './paramCapability'
 import s from './ParamRow.module.css'
 
 interface Props {
@@ -160,6 +161,38 @@ const TYPE_TEXT: Record<'float' | 'int' | 'bool' | 'string', StringKey> = {
 
 const OP_TEXT: Record<'eq' | 'neq' | 'gt', string> = { eq: '=', neq: '≠', gt: '>' }
 
+/** 一行的「状态」只挂一枚徽章、只写一句详情；文案键也只在这里映射一次。 */
+const STATUS_TEXT: Record<
+  ParamRowStatusKind,
+  { badge: StringKey; title: StringKey; note: StringKey }
+> = {
+  writeFailed: {
+    badge: 'params.row.writeFailedBadge',
+    title: 'params.row.writeFailedBadgeTitle',
+    note: 'params.row.writeFailedBadgeTitle',
+  },
+  deprecated: {
+    badge: 'params.row.deprecatedBadge',
+    title: 'params.row.deprecatedBadgeTitle',
+    note: 'params.row.deprecatedNote',
+  },
+  clientLocked: {
+    badge: 'params.row.clientLockedBadge',
+    title: 'params.row.clientLockedBadgeTitle',
+    note: 'params.row.clientLockedNote',
+  },
+  legacyField: {
+    badge: 'params.row.legacyFieldBadge',
+    title: 'params.row.legacyFieldBadgeTitle',
+    note: 'params.row.legacyFieldNote',
+  },
+  valueMissing: {
+    badge: 'params.row.valueMissingBadge',
+    title: 'params.row.valueMissingBadgeTitle',
+    note: 'params.row.valueMissingNote',
+  },
+}
+
 function rangeText(def: ParamDef): string {
   const f = def.field
   if (f.control !== 'number') return '—'
@@ -234,6 +267,16 @@ export default function ParamRow({
   const upgradeLocked = clientLocked !== undefined
   /* 改不动：条件关着、已弃用、客户端版本不够、旧版字段，或这份预设没有该参数值 */
   const locked = blocked || dep || upgradeLocked || legacyField || valueMissing
+  /* 同一字段可能同时命中几档（p6 打开 v7：既要 p7 客户端，也不在 p6 字段表里）——只说一句 */
+  const status = paramRowStatusOf({
+    writeFailed,
+    deprecated: dep,
+    clientLocked,
+    legacyField,
+    valueMissing,
+  })
+  const statusText = status === null ? null : STATUS_TEXT[status.kind]
+  const statusParams = status?.version === undefined ? undefined : { version: status.version }
   const savedText = valueText(def, savedValue, tr)
 
   /*
@@ -499,32 +542,9 @@ export default function ParamRow({
               {savedText}
             </RestoreChip>
           )}
-          {dep && (
-            <span className={s.depBadge} data-tip={tr('params.row.deprecatedBadgeTitle')}>
-              {tr('params.row.deprecatedBadge')}
-            </span>
-          )}
-          {upgradeLocked && (
-            <span
-              className={s.depBadge}
-              data-tip={tr('params.row.clientLockedBadgeTitle', { version: clientLocked })}
-            >
-              {tr('params.row.clientLockedBadge')}
-            </span>
-          )}
-          {legacyField && (
-            <span className={s.depBadge} data-tip={tr('params.row.legacyFieldBadgeTitle')}>
-              {tr('params.row.legacyFieldBadge')}
-            </span>
-          )}
-          {valueMissing && (
-            <span className={s.depBadge} data-tip={tr('params.row.valueMissingBadgeTitle')}>
-              {tr('params.row.valueMissingBadge')}
-            </span>
-          )}
-          {writeFailed && (
-            <span className={s.depBadge} data-tip={tr('params.row.writeFailedBadgeTitle')}>
-              {tr('params.row.writeFailedBadge')}
+          {status !== null && statusText !== null && (
+            <span className={s.depBadge} data-tip={tr(statusText.title, statusParams)}>
+              {tr(statusText.badge, statusParams)}
             </span>
           )}
           {readonly ? (
@@ -581,35 +601,13 @@ export default function ParamRow({
         <div className={s.detailWrap}>
           <dl className={s.detail}>
           {/*
-            弃用的行，展开后第一格就说清「它到底是什么」：上游标了弃用 —— 显示但只读，
-            不再写入新预设。用户看到「为什么这个改不动」的答案在第一步。
+            展开后第一格就说清「为什么这一行改不动」。徽章与这一格都读同一个出口：
+            同一字段在旧客户端上会同时命中 clientLocked / legacyField，那是一件事的两种说法。
           */}
-          {dep && (
+          {status !== null && statusText !== null && (
             <>
               <dt className={s.dt}>{tr('params.row.dt.status')}</dt>
-              <dd className={s.ddDep}>
-                {tr('params.row.deprecatedNote')}
-              </dd>
-            </>
-          )}
-          {upgradeLocked && (
-            <>
-              <dt className={s.dt}>{tr('params.row.dt.status')}</dt>
-              <dd className={s.ddDep}>
-                {tr('params.row.clientLockedNote', { version: clientLocked })}
-              </dd>
-            </>
-          )}
-          {legacyField && (
-            <>
-              <dt className={s.dt}>{tr('params.row.dt.status')}</dt>
-              <dd className={s.ddDep}>{tr('params.row.legacyFieldNote')}</dd>
-            </>
-          )}
-          {valueMissing && (
-            <>
-              <dt className={s.dt}>{tr('params.row.dt.status')}</dt>
-              <dd className={s.ddDep}>{tr('params.row.valueMissingNote')}</dd>
+              <dd className={s.ddDep}>{tr(statusText.note, statusParams)}</dd>
             </>
           )}
           <dt className={s.dt}>{tr('params.row.dt.desc')}</dt>

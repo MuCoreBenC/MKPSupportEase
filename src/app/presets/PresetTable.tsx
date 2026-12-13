@@ -131,7 +131,6 @@ import { useT } from '../../i18n'
 /* 「在文件夹中打开」那颗的文案键（mac 说访达、Windows 说文件夹）与右键菜单同一条 */
 import { REVEAL_LABEL_KEY } from '../../hooks/usePlatform'
 import type { Machine } from '../../api'
-import type { PresetAssetRelease } from '../../api/contract'
 /*
  * ★ 2026-10-14：原来这里 `import { machineToneKeyOf } from '../ui/machineTone'`，
  * 给机型胶囊落一个 `data-machine` 属性 —— a03「色彩收敛」之后**那个属性已经没有任何消费者**
@@ -523,10 +522,6 @@ interface Props {
   onRebindDevSnapshot?: (row: PresetTableRow) => Promise<void>
   /** 当前结构规则对应的客户端适用范围（只读展示） */
   clientRangeText?: string | null
-  /** 发布索引：详情里显示当前文件可用的发布版本 */
-  assetReleases?: PresetAssetRelease[]
-  /** 当前客户端版本：详情里判断目标版本是否命中 */
-  clientVersion?: string | null
   /**
    * 本机学习账（`run/usage.json`）：钥匙 → 后处理**成功**跑过的次数。
    *
@@ -600,8 +595,6 @@ export default function PresetTable({
   onSetAttribution,
   onRebindDevSnapshot,
   clientRangeText,
-  assetReleases,
-  clientVersion,
   usage,
   copiesFollow,
   selection,
@@ -1072,9 +1065,10 @@ export default function PresetTable({
                   ? updateStatusOf({
                       basedOn: row.basedOn,
                       basedOnFacts: row.basedOnFacts,
+                      currentReleaseVersion: row.currentReleaseVersion,
                       detached,
                       ownAttribution: row.ownAttribution,
-                      fallbackFromRelease: row.fallbackFromRelease,
+                      fallbackBlockedBy: row.fallbackBlockedBy,
                       /*
                        * 云端行：`localState` 回答"我这儿有没有一份基于它的"；
                        * 本地行：这一份自己就在手上 ⇒ 恒为 `has`（不能让 undefined 把状态吞掉）。
@@ -1104,21 +1098,9 @@ export default function PresetTable({
                       hint: null,
                     }
               const statusText = status.text === null ? null : tr(status.text, status.params)
-              /* 「云端当前版本」只从发布索引读；不拿本地来源版本冒充 */
-              const currentReleaseVersion = (() => {
-                const versionId =
-                  'versionId' in row ? row.versionId : (row.presetVersion ?? '')
-                const hits = (assetReleases ?? []).filter(
-                  (r) =>
-                    r.assetKey === `${row.machineId}/${versionId}` &&
-                    r.assetKind === 'mkp' &&
-                    (r.status == null || r.status === 'active'),
-                )
-                const matched =
-                  hits.find((r) => (r.targetClientVersions ?? []).includes(clientVersion ?? '')) ??
-                  hits.at(-1)
-                return matched?.version ?? null
-              })()
+              /* 当前发布由表按来源资产键算好；详情不再拿行自身归属现拼 */
+              const currentReleaseVersion = row.currentReleaseVersion ?? null
+              const currentReleasePublishedAt = row.currentReleasePublishedAt ?? null
               /* 云端交付行现在也带这一格（本机那份是哪次下载进来的），不再按 origin 掐掉 */
               const obtainedUnix = row.obtainedUnix ?? null
               /*
@@ -2133,6 +2115,11 @@ export default function PresetTable({
                                     <span className={status.warn ? s.dWarn : undefined}>
                                       {statusText}
                                     </span>
+                                    {status.why !== undefined && (
+                                      <span className={s.dWhyInline}>
+                                        {tr(status.why.text, status.why.params)}
+                                      </span>
+                                    )}
                                     {status.action === 'update' &&
                                       row.origin === 'local' &&
                                       !detached &&
@@ -2171,43 +2158,35 @@ export default function PresetTable({
                                   <span className={s.dVal}>{clientRangeText}</span>
                                 </div>
                               )}
-                              {(() => {
-                                const versionId =
-                                  'versionId' in row ? row.versionId : (row.presetVersion ?? '')
-                                const assetKey = `${row.machineId}/${versionId}`
-                                const hits = (assetReleases ?? []).filter(
-                                  (r) => r.assetKey === assetKey && r.assetKind === 'mkp',
-                                )
-                                if (hits.length === 0) return null
-                                const matched = hits.find((r) =>
-                                  (r.targetClientVersions ?? []).includes(clientVersion ?? ''),
-                                )
-                                const newest = hits[hits.length - 1]
-                                const shown = matched ?? newest
-                                const ok = matched !== undefined
-                                return (
-                                  <>
-                                    <div className={s.dRow}>
-                                      <span className={s.dKey}>
-                                        {tr('presets.table.detail.key.matchedRelease')}
-                                      </span>
-                                      <span className={s.dVal} data-ok={ok ? true : undefined}>
-                                        {shown.version}
-                                        {ok ? '' : ` → ${newest.version}`}
-                                      </span>
-                                    </div>
-                                    <div className={s.dRow}>
-                                      <span className={s.dKey}>
-                                        {tr('presets.table.detail.key.localSourceRelease')}
-                                      </span>
-                                      <span className={s.dVal}>
-                                        {row.basedOnFacts?.sourceReleaseVersion ??
-                                          tr(UNKNOWN)}
-                                      </span>
-                                    </div>
-                                  </>
-                                )
-                              })()}
+                              {currentReleaseVersion !== null && (
+                                <div
+                                  className={s.dRow}
+                                  data-tip={tr('presets.table.detail.cloudPublishedAt.why')}
+                                >
+                                  <span className={s.dKey}>
+                                    {tr('presets.table.detail.key.currentRelease')}
+                                  </span>
+                                  <span className={s.dVal}>
+                                    {currentReleasePublishedAt === null
+                                      ? currentReleaseVersion
+                                      : `${currentReleaseVersion} · ${
+                                          longStatText(currentReleasePublishedAt) ??
+                                          currentReleasePublishedAt
+                                        }`}
+                                  </span>
+                                </div>
+                              )}
+                              {/* 当前发布与可下载版本不同时并排摆出，点下载拿到的是后者 */}
+                              {row.scope === 'cloud' &&
+                                row.downloadableVersion != null &&
+                                row.downloadableVersion !== currentReleaseVersion && (
+                                  <div className={s.dRow}>
+                                    <span className={s.dKey}>
+                                      {tr('presets.table.detail.key.downloadableRelease')}
+                                    </span>
+                                    <span className={s.dVal}>{row.downloadableVersion}</span>
+                                  </div>
+                                )}
                               {/*
                                 两张表都从**来源记录**读「已下载的是哪一版」：云端行读认领者的那份，
                                 本地行读自己的那份。当前目录的发布身份不在这里冒充已下载版本。
@@ -2258,24 +2237,6 @@ export default function PresetTable({
                                     </span>
                                   </div>
                                 )}
-                              {row.scope === 'local' && needsUpdate && row.publishedAt != null && (
-                                <div
-                                  className={s.dRow}
-                                  data-tip={tr('presets.table.detail.cloudPublishedAt.why')}
-                                >
-                                  <span className={s.dKey}>
-                                    {tr('presets.table.detail.key.cloudNow')}
-                                  </span>
-                                  <span className={s.dVal}>
-                                    {(() => {
-                                      const at = longStatText(row.publishedAt) ?? tr(UNKNOWN)
-                                      return currentReleaseVersion === null
-                                        ? at
-                                        : `${currentReleaseVersion} · ${at}`
-                                    })()}
-                                  </span>
-                                </div>
-                              )}
 
                             </div>
                           </section>
