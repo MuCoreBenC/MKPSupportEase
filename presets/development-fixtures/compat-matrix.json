@@ -215,7 +215,10 @@
         "compatProbeA": 1.5,
         "compatProbeB": true,
         "compatProbeC": "balanced",
-        "compatProbeD": 7
+        "compatProbeD": 7,
+        "compatProbeE": 30,
+        "compatProbeF": true,
+        "compatProbeG": "manual"
       },
       "contentKind7": "capabilityAdd",
       "contentKind8": "valueChange",
@@ -228,12 +231,7 @@
       "versionId": "COMPAT_STABLE",
       "label": "正常不变",
       "fields": [],
-      "values": {
-        "compatProbeA": 3,
-        "compatProbeB": false,
-        "compatProbeC": "compact",
-        "compatProbeD": 9
-      },
+      "values": {},
       "contentKind7": "unchanged",
       "contentKind8": "unchanged"
     },
@@ -279,7 +277,10 @@
         "compatProbeA": 5,
         "compatProbeB": true,
         "compatProbeC": "balanced",
-        "compatProbeD": 12
+        "compatProbeD": 12,
+        "compatProbeE": 40,
+        "compatProbeF": false,
+        "compatProbeG": "auto"
       },
       "contentKind7": "capabilityAdd",
       "contentKind8": "breakingDelete",
@@ -305,7 +306,10 @@
         "compatProbeA": 6,
         "compatProbeB": false,
         "compatProbeC": "wide",
-        "compatProbeD": 14
+        "compatProbeD": 14,
+        "compatProbeE": 60,
+        "compatProbeF": true,
+        "compatProbeG": "manual"
       },
       "contentKind7": "capabilityAdd",
       "contentKind8": "parameterValueRemoved",
