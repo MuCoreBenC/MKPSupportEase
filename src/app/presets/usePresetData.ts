@@ -1255,7 +1255,7 @@ export function usePresetData(importRevision = 0): PresetData {
     const check = await api.checkRemoteUpdate()
     if (check.upToDate) {
       /* 同一代：只把本机那一侧对一眼（扫盘 + 账本，不再发第二条网络） */
-      await readLocalPresets().catch(() => {})
+      await readLocalPresets()
       setNeedsNewerClient(false)
       return 'same'
     }
@@ -1426,7 +1426,8 @@ export function usePresetData(importRevision = 0): PresetData {
     ): Promise<FetchCloudResult> => {
       const done = await api.fetchCloudPreset(fileName, renameIfTaken, releaseVersion)
       deliveryMutated()
-      await readPresetFeedInto().catch(() => {})
+      /* 重读失败要回话，不能留一张旧表让用户以为下载没生效 */
+      await readPresetFeedInto()
       await readLocalPresets()
       return done
     },
@@ -1490,7 +1491,8 @@ export function usePresetData(importRevision = 0): PresetData {
        * 投递面广播 + 本页重读（带代次守卫），让预设页与别的页一起翻状态。
        */
       deliveryMutated()
-      await readPresetFeedInto().catch(() => {})
+      /* 更新已落盘却重读失败 ⇒ 让调用方照实报错，不许停在旧状态 */
+      await readPresetFeedInto()
       /* 盘上那份刚被改过（大小与时刻变了）—— 列表标记顺手对一眼 */
       draftMutated()
       /* 决定账（状态账）也动了 —— 云端更新那一段的读法跟着刷新 */

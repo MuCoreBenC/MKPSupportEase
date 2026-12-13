@@ -15,13 +15,16 @@
 | --- | --- | --- | --- | --- |
 | 本机没有这一份 | `localState = none` | 未下载 | **下载** | `presetTree.ts` `updateStatusOf` 第一支 |
 | 本地基于旧版 | `basedOn = outdated` | 有新版本 | **更新** | 同上 |
+| 历史预设版本下载（来源字节不在当前目录，但在发布索引里按 Tag + SHA 反查得到） | `basedOn = outdated` | 有新版本 | **更新** | `runtime/local.rs::judge_against` 历史发布解析；`asset_releases` 的 `tag`/`sha256`/`source_path` 自洽才算已知旧版 |
+| 历史版本与当前版字节相同 | `basedOn = unchanged` | 可更新 | **更新** | 同上（允许重新下载补齐字段） |
 | 开发源同修订换了内容 | `basedOn = outdated`（`sourceChannel = development`） | 有新版本 | **更新** | `runtime/local.rs` `judge_against` ④（开发渠道同号异字节按正常更新，不报异常） |
 | 发布前进了，但这一份字节没变 | `basedOn = unchanged` | 可更新 | **更新** | 同上（允许重新下载补齐字段） |
 | 已是最新 | `basedOn = current` | 已是最新 | — | 同上 |
 | 别的分支下载的那份 | `basedOn = elsewhere` | 不同分支，不比较 | — | `runtime/local.rs` `judge_against` ①½（ref 不同） |
 | 云端比本机旧 | `basedOn = newer` | 云端比本机旧 | — | 同上 ③（`cloud_serial < source_serial`） |
 | 正式源目录自相矛盾 | `basedOn = inconsistent`（`sourceChannel = official`） | 云端数据异常 | — | 同上（同序号、字节却不同；仅正式源，开发源不算异常） |
-| 说不清版本关系 | `basedOn = unverified` | 原因来自 `unverifiedReason` | — | 同上（缺发布线 / 缺身份 / 缺摘要 / 不在目录里） |
+| 说不清版本关系 | `basedOn = unverified` | 原因来自 `unverifiedReason` | — | 同上（缺发布线 / 缺身份 / 缺摘要 / 发布索引也反查不到） |
+| 历史字节在目录与发布索引都查不到 | `basedOn = unverified`、`unverifiedReason = not_in_catalog` | 无法确认：这一版已不在云端目录 | — | `runtime/local.rs::judge_against`（没有可验证的历史发布身份，不许猜成旧版） |
 | 在用预设不被当前客户端支持 | 被动巡检发现 `E_TOML_PARSE_001`（未知键 = 比本程序新） | 主动提示"请到设置页检查更新" | — | `usePresetData.ts` 启动 / `deliveryMutated` 巡检；`needsNewerClient` 同一套 UX |
 | 用户自己拷出来的独立一份 | `detached` | 本地副本 | — | `presetTree.ts`（开关关着时不跟云端算账） |
 | 用户改过归属的那份不再认领 | `ownAttribution = true`（原主份已脱离） | 未下载 | **下载** | 主份认领门：`presetTree.ts` `isMainCopy` + `ipc/local.rs` `get_local_preset_index` |
@@ -39,6 +42,13 @@
 副本不参与聚合、也不被云端行的「更新」波及，各自在本地表里显示自己的状态、点自己的更新。
 **永久脱离的那一份也不参与聚合** —— 它虽是 `download` 来的，但已不再认领那一版；这条与
 `copiesFollowCloud` 开关无关。
+
+**历史版本与最后兼容版分开**：没有 `fallbackFromRelease` 的已知历史旧版照上表给
+「有新版 / 更新」。`fallbackFromRelease` 说的是「当前云端新版不兼容，这一份是最后兼容版」，
+状态念「已下载最后兼容版本 {version}」且**不给更新** —— 云端那一版本来就装不上，
+给按钮只会让人白点一次。真的反查不到才落 `unverified`，不给假按钮。详情里的「文件生成」
+读文件头 / generatedAtByFile，「已下载云端版本」读来源记录的 release version + 该版发布时间；
+交付快照数据变更时间（`sourceUpdatedAt`）不冒充任何一者。
 
 ## 二、改归属（永久脱离）
 
@@ -87,6 +97,7 @@
 | 表 | 测试 |
 | --- | --- |
 | 一、云端行的状态 | `src/app/presets/presetTree.test.ts` → `describe('云端行的状态')`（表驱动） |
+| 一、历史版本 / 最后兼容版 | 同上 → `describe('历史版本与最后兼容版')`；`src-tauri/src/runtime/local.rs` → `historical_release_is_known_old_version`、`unknown_when_the_source_cannot_be_resolved` |
 | 一、主份与副本 | 同上 → `describe('主份与副本')` |
 | 二、改归属（永久脱离） | 同上 → `describe('永久脱离')`；`src-tauri/src/runtime/provenance.rs` → `detached_marker_survives_all_rewrites`；`src-tauri/src/ipc/param_sync.rs` → `adopting_keeps_the_origin_and_the_old_history`（加标记断言） |
 | 三、逐项更新 | `src-tauri/src/ipc/param_sync.rs` → `holding_everything_settles_the_update`、`scenario_c_holding_keeps_my_value`、`scenario_d_adopting_writes_the_new_value_and_retires_the_flag` |

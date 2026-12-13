@@ -222,6 +222,36 @@ describe('云端行的状态', () => {
   }
 })
 
+describe('历史版本与最后兼容版', () => {
+  it('已知历史旧版给更新', () => {
+    const st = updateStatusOf({ localState: 'stale', basedOn: 'outdated' })
+    expect(st.action).toBe('update')
+    expect(st.text).toBe('presets.tree.cloudLocal.stale')
+  })
+
+  it('最后兼容版念出版本，但不给装不上的更新', () => {
+    const st = updateStatusOf({
+      localState: 'stale',
+      basedOn: 'outdated',
+      fallbackFromRelease: '0.0.20.8',
+    })
+    expect(st.action).toBe('none')
+    expect(st.text).toBe('presets.tree.cloudLocal.lastCompatible')
+    expect(st.params?.version).toBe('0.0.20.8')
+  })
+
+  it('真的说不清时照旧给原因，不借兼容回退糊过去', () => {
+    const st = updateStatusOf({
+      localState: 'stale',
+      basedOn: 'unverified',
+      basedOnFacts: { unverifiedReason: 'not_in_catalog' } as never,
+      fallbackFromRelease: '0.0.20.8',
+    })
+    expect(st.action).toBe('none')
+    expect(st.text).toBe('presets.tree.unverified.notInCatalog')
+  })
+})
+
 describe('主份与副本', () => {
   it('下载建的那份是主份；复制 / 导入不是', () => {
     expect(isMainCopy({ provenanceKind: 'download' })).toBe(true)
@@ -545,5 +575,11 @@ describe('云端行的本机文件', () => {
     expect(row?.localModifiedText).toBe(new Date(1780900000 * 1000).toISOString())
     expect(row?.obtainedUnix).toBe(1780800000)
     expect(row?.localSha256).toBe('claim-sha')
+
+    const withContent = cloudRows(((k: string) => k) as Tr, {
+      ...input,
+      local: [{ ...f, contentId: 'claim-id' } as LocalPresetFile],
+    }).rows.find((r) => r.fileName === 'A1_MINI-fast260326.toml')
+    expect(withContent?.localLocate?.rowKey).toBe('local::claim-id')
   })
 })

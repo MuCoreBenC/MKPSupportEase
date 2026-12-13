@@ -138,7 +138,7 @@ import type { PresetAssetRelease } from '../../api/contract'
  * （CSS 里没有 `[data-machine]` 选择器、探针也没读它），整条链（导入 + 变量 + 属性 +
  * `ui/machineTone.ts` 整个模块）一起删了。
  */
-import { instantText, longStatText, shortStatText } from '../store/package'
+import { longStatText, shortStatText } from '../store/package'
 /* 详情卡双列的中线自适应（量出来的，见那个文件的头注释） */
 import { fitSplitWhenResized } from './splitFit'
 /* a03：所有 WHY（悬停用）导入已随「去悬停提示」移除 */
@@ -527,8 +527,6 @@ interface Props {
   assetReleases?: PresetAssetRelease[]
   /** 当前客户端版本：详情里判断目标版本是否命中 */
   clientVersion?: string | null
-  /** 交付快照来源更新时间（数据变更提交时刻），与资产 Tag 发布时间分开显示 */
-  sourceUpdatedText?: string | null
   /**
    * 本机学习账（`run/usage.json`）：钥匙 → 后处理**成功**跑过的次数。
    *
@@ -604,7 +602,6 @@ export default function PresetTable({
   clientRangeText,
   assetReleases,
   clientVersion,
-  sourceUpdatedText,
   usage,
   copiesFollow,
   selection,
@@ -1107,6 +1104,21 @@ export default function PresetTable({
                       hint: null,
                     }
               const statusText = status.text === null ? null : tr(status.text, status.params)
+              /* 「云端当前版本」只从发布索引读；不拿本地来源版本冒充 */
+              const currentReleaseVersion = (() => {
+                const versionId =
+                  'versionId' in row ? row.versionId : (row.presetVersion ?? '')
+                const hits = (assetReleases ?? []).filter(
+                  (r) =>
+                    r.assetKey === `${row.machineId}/${versionId}` &&
+                    r.assetKind === 'mkp' &&
+                    (r.status == null || r.status === 'active'),
+                )
+                const matched =
+                  hits.find((r) => (r.targetClientVersions ?? []).includes(clientVersion ?? '')) ??
+                  hits.at(-1)
+                return matched?.version ?? null
+              })()
               /* 云端交付行现在也带这一格（本机那份是哪次下载进来的），不再按 origin 掐掉 */
               const obtainedUnix = row.obtainedUnix ?? null
               /*
@@ -1394,7 +1406,7 @@ export default function PresetTable({
                           data-state="stale"
                           data-tip={tr('presets.table.stale.title')}
                         >
-                          {tr('presets.table.stale')}
+                          {status.text === null ? null : tr(status.text, status.params)}
                         </span>
                       )}
                       {/*
@@ -2151,46 +2163,6 @@ export default function PresetTable({
                                 </div>
                               )}
 
-                              {/*
-                                只属于 MKP：「这份基于哪一版」是另存 / 复制那条线的概念，
-                                切片器配置没有复制功能，这一格对它没有意义（2026-11-17 作者）。
-                              */}
-                              {row.origin === 'local' && row.kind === 'mkp_preset' && (
-                                <div className={s.dRow}>
-                                  <span className={s.dKey}>
-                                    {tr('presets.table.detail.key.basedOn')}
-                                  </span>
-                                  <span className={s.dVal}>
-                                    {/*
-                                      切片器配置没有 `[mkp_source]` 那套"基于哪一版"的记录，
-                                      但它属于哪一代目录是知道的（`ownPublishedAt` = 这份字节
-                                      所属那一代的发布时刻）—— 照实摆它，不写「未知」。
-                                    */}
-                                    {(() => {
-                                      const isDev = verdictFacts?.identityKind === 'mkp-dev'
-                                      if (isDev && verdictFacts?.devRev) {
-                                        const sha = verdictFacts.devRev.startsWith('dev-rev-')
-                                          ? verdictFacts.devRev.slice('dev-rev-'.length)
-                                          : verdictFacts.devRev
-                                        return tr('presets.table.detail.devSnapshot', {
-                                          sha: sha.slice(0, 7),
-                                        })
-                                      }
-                                      const raw =
-                                        (row.kind === 'mkp_preset'
-                                          ? row.versionPublishedAt
-                                          : row.ownPublishedAt) ?? null
-                                      const at =
-                                        raw === null
-                                          ? tr('presets.table.detail.versionUnknown')
-                                          : (instantText(raw) ?? raw)
-                                      const version = verdictFacts?.sourceReleaseVersion ?? null
-                                      return version === null ? at : `${version} · ${at}`
-                                    })()}
-                                  </span>
-                                </div>
-                              )}
-
                               {clientRangeText != null && (
                                 <div className={s.dRow}>
                                   <span className={s.dKey}>
@@ -2236,63 +2208,35 @@ export default function PresetTable({
                                   </>
                                 )
                               })()}
-                              {sourceUpdatedText != null && (
-                                <div className={s.dRow}>
-                                  <span className={s.dKey}>
-                                    {tr('presets.table.detail.key.sourceUpdated')}
-                                  </span>
-                                  <span className={s.dVal}>
-                                    {longStatText(sourceUpdatedText) ?? sourceUpdatedText}
-                                  </span>
-                                </div>
-                              )}
-
                               {/*
-                                生成时间放在「来源版本」下方：它归**云端这一版文件**，
-                                不是用户本机那份文件的时间。数值是生成时刻，不保证早于发布时间。
+                                两张表都从**来源记录**读「已下载的是哪一版」：云端行读认领者的那份，
+                                本地行读自己的那份。当前目录的发布身份不在这里冒充已下载版本。
                               */}
-                              {row.origin === 'local' &&
-                                row.kind === 'mkp_preset' &&
-                                row.generatedText != null && (
+                              {(() => {
+                                const facts = row.basedOnFacts
+                                const dev = facts?.devRev?.replace(/^dev-rev-/, '').slice(0, 7) ?? null
+                                const version = facts?.sourceReleaseVersion ?? null
+                                const label = version ?? dev
+                                if (label === null) return null
+                                const at = facts?.sourceVersionAt ?? null
+                                return (
                                   <div className={s.dRow}>
                                     <span className={s.dKey}>
-                                      {tr('presets.table.detail.more.generated')}
+                                      {tr(
+                                        version === null
+                                          ? 'presets.table.detail.key.downloadedDevSnapshot'
+                                          : 'presets.table.detail.key.downloadedCloudRelease',
+                                      )}
                                     </span>
                                     <span className={s.dVal}>
-                                      {longStatText(row.generatedText) ?? tr(UNKNOWN)}
+                                      {at === null ? label : `${label} · ${longStatText(at) ?? at}`}
                                     </span>
                                   </div>
-                                )}
+                                )
+                              })()}
 
-                              {/*
-                                三档三件事（2026-11-17 方案 A）：
-                                  · 云端表「云端发布」   = 这一代目录的发布身份（第 N 版 · 时刻）
-                                  · 本地表「这一版属于」 = 本机这份是哪一代（只有切片器需要；
-                                                           MKP 由「这份基于」回答同一件事）
-                                  · 本地表「云端当前版」 = 只在真有新版时出现
-                              */}
-                              {row.scope === 'cloud' &&
-                                (row.basedOnFacts?.cloudPublishedAt ?? row.publishedAt) != null && (
-                                  <div
-                                    className={s.dRow}
-                                    data-tip={tr('presets.table.detail.cloudPublishedAt.why')}
-                                  >
-                                    <span className={s.dKey}>
-                                      {tr('presets.table.detail.key.cloudCurrent')}
-                                    </span>
-                                    <span className={s.dVal}>
-                                      {(() => {
-                                        const raw =
-                                          row.basedOnFacts?.cloudPublishedAt ?? row.publishedAt ?? null
-                                        if (raw === null) return null
-                                        const at = longStatText(raw) ?? raw
-                                        const version = row.basedOnFacts?.sourceReleaseVersion ?? null
-                                        return version === null ? at : `${version} · ${at}`
-                                      })()}
-                                    </span>
-                                  </div>
-                                )}
-                              {row.scope === 'cloud' && row.generatedText != null && (
+                              {/* 文件生成是该字节写出来的时刻；没有记录就 Unknown，不拿 mtime 顶。 */}
+                              {row.generatedText != null && (
                                 <div className={s.dRow}>
                                   <span className={s.dKey}>
                                     {tr('presets.table.detail.more.generated')}
@@ -2325,8 +2269,9 @@ export default function PresetTable({
                                   <span className={s.dVal}>
                                     {(() => {
                                       const at = longStatText(row.publishedAt) ?? tr(UNKNOWN)
-                                      const version = row.basedOnFacts?.sourceReleaseVersion ?? null
-                                      return version === null ? at : `${version} · ${at}`
+                                      return currentReleaseVersion === null
+                                        ? at
+                                        : `${currentReleaseVersion} · ${at}`
                                     })()}
                                   </span>
                                 </div>

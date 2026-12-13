@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api, errorText } from '../../api'
 import type { PresetAssetRelease } from '../../api/contract'
-import { useT } from '../../i18n'
+import { msg, useT, useText, type Msg } from '../../i18n'
 import Modal from '../../components/modal/Modal'
 import type { DeliveryPresetSource } from './presetTree'
 import s from './HistorySnapshotsModal.module.css'
@@ -16,8 +16,8 @@ interface Props {
   onClose: () => void
   onFetch: (fileName: string, releaseVersion: string) => Promise<unknown>
   onSnapshotChange: () => void
-  /** 本机当前真实存在的预设文件名；下载态只从它推导 */
-  localFileNames: string[]
+  /** 本机已下载的发布版本；按版本认，不按同名文件猜 */
+  downloadedVersions: string[]
 }
 
 interface Snapshot {
@@ -42,13 +42,15 @@ export default function HistorySnapshotsModal({
   onClose,
   onFetch,
   onSnapshotChange,
-  localFileNames,
+  downloadedVersions,
 }: Props) {
   const tr = useT()
+  const textOf = useText()
   const [clientVersion, setClientVersion] = useState('')
   const [picked, setPicked] = useState('')
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
+  const [receipt, setReceipt] = useState<Msg | null>(null)
 
   useEffect(() => {
     if (open) void api.getAppVersion().then(setClientVersion).catch(() => setClientVersion(''))
@@ -90,10 +92,11 @@ export default function HistorySnapshotsModal({
   const runFetch = async (fileName: string, version: string) => {
     setBusy(fileName)
     setError('')
+    setReceipt(null)
     try {
       await onFetch(fileName, version)
       onSnapshotChange()
-      setError('')
+      setReceipt(msg('presets.history.fetched', { name: fileName, version }))
     } catch (e) {
       setError(errorText(e))
     } finally {
@@ -105,6 +108,9 @@ export default function HistorySnapshotsModal({
     <div className={s.footer}>
       <span className={s.error} data-empty={error === '' ? true : undefined}>
         {error}
+      </span>
+      <span className={s.receipt} data-empty={receipt === null ? true : undefined}>
+        {receipt === null ? '' : textOf(receipt)}
       </span>
       <button type="button" className={s.close} onClick={onClose}>
         {tr('common.close')}
@@ -148,6 +154,7 @@ export default function HistorySnapshotsModal({
           {rows.map(({ preset, release, changed }) => {
             const ok = release === undefined || compatible(release, clientVersion)
             const version = release?.version ?? picked
+            const downloaded = downloadedVersions.includes(version)
             return (
               <div className={s.row} key={preset.uid}>
                 <div className={s.name}>
@@ -157,8 +164,8 @@ export default function HistorySnapshotsModal({
                 <div className={s.meta}>
                   <span>{version}</span>
                   <span>{changed ? tr('presets.history.changed') : tr('presets.history.unchanged')}</span>
-                  {localFileNames.includes(preset.fileName) && (
-                    <span data-ok>{tr('presets.history.done')}</span>
+                  {downloaded && (
+                    <span data-ok>{tr('presets.history.doneVersion', { version })}</span>
                   )}
                   <span data-ok={ok ? true : undefined} data-bad={ok ? undefined : true}>
                     {ok ? tr('presets.history.ok') : tr('presets.history.bad')}
@@ -172,7 +179,7 @@ export default function HistorySnapshotsModal({
                 >
                   {busy === preset.fileName
                     ? tr('presets.history.busy')
-                    : localFileNames.includes(preset.fileName)
+                    : downloaded
                       ? tr('presets.history.redownload')
                       : tr('presets.history.download')}
                 </button>

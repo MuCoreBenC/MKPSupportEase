@@ -127,6 +127,17 @@
   visibility: hidden;
 }
 
+.receipt {
+  color: #3ddc97;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.receipt[data-empty] {
+  visibility: hidden;
+}
+
 .empty {
   opacity: 0.65;
 }

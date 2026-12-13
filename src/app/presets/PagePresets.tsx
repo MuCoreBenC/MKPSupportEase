@@ -1734,7 +1734,10 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
    */
   const localFileRowKey = (fileName: string): string | null => {
     const hit = data.localIndex.find((e) => e.cloudSource === fileName)
-    return hit === undefined ? null : `local::${hit.path}`
+    if (hit === undefined) return null
+    /* 本地行键认内容身份（全部机型那一档机型段为空）；老文件没有才退回路径 */
+    const local = data.local.find((f) => f.path === hit.path)
+    return `local::${local?.contentId ?? hit.path}`
   }
 
   /*
@@ -1752,13 +1755,15 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
    *      那比不切更让人糊涂。
    *
    * 滚过去那一行要先认出它，账本与云端行那三态是**同一本**（`localIndex`）：
-   * MKP 档的本机副本是「本地文件」行，键形如 `local::<路径>`（`localFileRowKey`）；
+   * MKP 档的本机副本是「本地文件」行，键形如 `local::<内容身份>`（`localFileRowKey`）；
    * 切片器档那一行在本地表里与云端**同形**（都是 `<机型>:<路径>`），原样带过去。
    * **认不出就不滚**（还没下载、正好不在列表里）—— 列表照常在那儿，不猜一个行键。
    */
   const goLocal = (row: PresetTableRow) => {
     menu.close()
     page.setScope('local')
+    /* 目标可能来自别的来源 —— 不放开来源筛选就找不到它 */
+    page.setSourceFilter('all')
     data.pickMachine('')
     page.setQuery('')
     const rowKey = page.kind === 'mkp' ? localFileRowKey(row.fileName) : `${row.machineId}:${row.path}`
@@ -1836,7 +1841,15 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
    */
   const reportUpdateFailure = (e: unknown) => {
     draftMutated()
-    void data.refreshLocal().catch(() => {})
+    void data.refreshLocal().catch((refreshError: unknown) => {
+      setNote({
+        text: msg('presets.page.update.failedWithRefresh', {
+          detail: errorText(e),
+          refresh: errorText(refreshError),
+        }),
+        bad: true,
+      })
+    })
     setNote({ text: msg('presets.page.update.failed', { detail: errorText(e) }), bad: true })
   }
 
@@ -4682,7 +4695,6 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
                 clientRangeText={data.delivery.clientRangeText}
                 assetReleases={data.delivery.assetReleases}
                 clientVersion={appVersion}
-                sourceUpdatedText={data.delivery.sourceUpdatedAt}
                 /*
                  * 设置页那一格「复制出来的也跟着云端更新」（2026-10-20，出厂关）：
                  * 关着时复制 / 导入出来的那几份**不挂「有新版」** —— 它们跟云端没关系。
@@ -4986,9 +4998,15 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
             onClose={() => setHistoryOpen(false)}
             onFetch={(fileName, releaseVersion) => data.fetchCloud(fileName, false, releaseVersion)}
             onSnapshotChange={() => refreshCloud()}
-            localFileNames={data.local.flatMap((f) =>
-              [f.fileName, f.cloudFile].filter((name): name is string => name !== null),
-            )}
+            downloadedVersions={[
+              ...new Set(
+                data.local.flatMap((f) =>
+                  [f.basedOnFacts?.sourceReleaseVersion, f.releaseVersion].filter(
+                    (v): v is string => v !== null && v !== undefined && v !== '',
+                  ),
+                ),
+              ),
+            ]}
           />
 
           <CompareModal

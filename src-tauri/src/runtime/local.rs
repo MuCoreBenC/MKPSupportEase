@@ -446,9 +446,29 @@ fn judge_against(
                 .iter()
                 .find(|f| f.file_name == source_file)
         });
-    let Some(file) = known else {
-        /* 来源指的那一份根本不在当前目录里（换源 / 下线 / 改过名）—— 说不清 */
-        return unknown!("not_in_catalog");
+    let file = match known {
+        Some(f) => f,
+        None => {
+            /*
+             * 历史预设版本强制下载：来源记的是发布索引里的**历史字节路径**，它本来就不在
+             * 当前目录的 files 里。只要发布索引里同一条 Tag + SHA + 路径都在，就是**已知旧版**
+             * —— 拿它在当前目录里对应的那一份继续比 Tag 和字节，不能被当成"云端已没有这一份"。
+             * 反查不到（换源 / 下线 / 改过名 / 摘要对不上）照旧说不清，不许猜。
+             */
+            let historical = version.and_then(|v| {
+                let tag = v.release_tag.as_deref()?;
+                let sha = v.sha256.as_deref()?;
+                judge.catalog.asset_releases.iter().find(|r| {
+                    r.tag == tag && r.sha256 == sha && r.source_path.as_deref() == Some(source_file)
+                })?;
+                let base = Path::new(source_file).file_name()?.to_str()?;
+                judge.catalog.files.iter().find(|f| f.file_name == base)
+            });
+            let Some(f) = historical else {
+                return unknown!("not_in_catalog");
+            };
+            f
+        }
     };
     /* 目录里登记的云端原文摘要：给「更多」对照用 */
     facts.cloud_sha256 = file.expected_sha().map(str::to_owned);
@@ -2540,6 +2560,42 @@ mod tests {
             source_verdict(&j, Some(&record_of(&sha)), Some(&gh)).based_on,
             BasedOn::Unverified,
             "目录没登记期望值 —— 不许当成过期"
+        );
+    }
+
+    /// 历史预设版本下载：来源字节不在当前目录，但发布索引里同 Tag + SHA + 路径都在 ⇒ 已知旧版。
+    #[test]
+    fn historical_release_is_known_old_version() {
+        let mut catalog = catalog_with(vec![entry_bytes("A1-standard.toml", "云端第二版")]);
+        stamp(&mut catalog, 2);
+        let old_bytes = "云端第一版";
+        let old_sha = source_record::sha256_hex(old_bytes);
+        let old_path = "delivery/mkp/presets/history/v0.0.1/A1-standard.toml".to_owned();
+        let release = catalog
+            .asset_releases
+            .iter_mut()
+            .find(|r| r.version == "0.0.1")
+            .expect("历史发布索引");
+        release.source_path = Some(old_path.clone());
+        release.sha256 = old_sha.clone();
+
+        let gh = github();
+        let verdict = source_verdict(
+            &judge(&catalog, Some(&gh)),
+            Some(&record_of(&SourceRef {
+                file: Some(old_path),
+                sha256: Some(old_sha),
+                release_version: Some("0.0.1".to_owned()),
+                ..source_at(1, old_bytes)
+            })),
+            Some(&gh),
+        );
+        assert_eq!(verdict.based_on, BasedOn::Outdated, "旧版可以给更新");
+        assert_eq!(verdict.facts.unverified_reason, None);
+        assert_eq!(
+            verdict.facts.cloud_sha256,
+            catalog.files[0].sha256.clone(),
+            "继续按当前目录那一份比字节"
         );
     }
 

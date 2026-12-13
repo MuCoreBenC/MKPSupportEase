@@ -1070,20 +1070,30 @@ pub async fn fetch_cloud_preset(
              * 这一代目录自报的发布身份（`catalogId` + 正式 Tag）。老目录没有 ⇒
              * `None` ⇒ 来源记录不写那两行 ⇒ 判定走 `Unverified`。**不猜**成官方线。
              */
+            let historical_release = release.as_ref().filter(|r| {
+                r.source_path
+                    .as_deref()
+                    .is_some_and(|p| p != current_file.path.as_str())
+            });
             let mut line = runtime::local::CatalogLine::of(&catalog);
-            if let (Some(line), Some(at)) = (
-                line.as_mut(),
-                catalog.generated_at_by_file.get(&file.file_name),
-            ) {
-                line.generated_at = Some(at.clone());
+            /* 目录按文件名记的是**当前版**的生成时刻，历史字节没有它 —— 不许冒充。 */
+            if historical_release.is_none() {
+                if let (Some(line), Some(at)) = (
+                    line.as_mut(),
+                    catalog.generated_at_by_file.get(&file.file_name),
+                ) {
+                    line.generated_at = Some(at.clone());
+                }
             }
             /*
              * 「这份是从哪下载的」：这次操作选的源就是答案 —— 字节是刚刚从它取的。
              * 目录四格（id / 序号 / revision / 发布时间）与云端原文 SHA 一起定格：
              * 云端后来换代，这一格一个字都不改（= 界面的「本地版本时间」）。
              */
-            /* identity 已在占锁前算好，这里直接复用；发布时间只认资产 Tag。 */
-            let tag_published_at = catalog.latest_release_published_at();
+            /* 历史版本认它自己那一条发布的时刻，不拿当前目录最新发布顶替。 */
+            let tag_published_at = historical_release
+                .map(|r| r.published_at.clone())
+                .or_else(|| catalog.latest_release_published_at());
             let build_fingerprint = crate::build_fingerprint();
             let stamp = runtime::source_ledger::CatalogStamp {
                 catalog_id: catalog.catalog_id.as_deref(),

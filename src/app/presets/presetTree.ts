@@ -857,7 +857,7 @@ export const UNVERIFIED_WHY: Record<UnverifiedReason, StringKey> = {
  * 它**不看时间**：谁新谁旧由 `basedOn`（Rust 侧 `catalogId + serial + SHA + ref`）回答。
  * 「云端当前」那一行**永久显示**（不跟有没有新版走）；这里只回答动作给不给。
  */
-export function updateStatusOf(row: {
+function updateStatusCore(row: {
   basedOn?: BasedOn
   localState?: CloudLocalState
   basedOnFacts?: BasedOnFacts
@@ -865,8 +865,6 @@ export function updateStatusOf(row: {
   detached?: boolean
   /** 用户改过机型 / 版本 ⇒ 永久脱离，压过一切 basedOn 档 */
   ownAttribution?: boolean
-  /** provenance 表明这是从更高不兼容版本回落到最后兼容版本 */
-  fallbackFromRelease?: string | null
 }): CloudRowState {
   const none = {
     text: null,
@@ -891,11 +889,6 @@ export function updateStatusOf(row: {
    */
   if (row.ownAttribution) {
     return { ...none, text: 'presets.tree.cloudLocal.ownAttribution' }
-  }
-
-  /* 回落到最后兼容版本：这是下载结果，不是“说不清版本关系”。 */
-  if (row.fallbackFromRelease !== null && row.fallbackFromRelease !== undefined) {
-    return { ...none, text: 'presets.tree.cloudLocal.lastCompatible' }
   }
 
   /* 用户自己拷贝出来的那一份：跟云端没有更新关系（开关关着），照实说，不给动作 */
@@ -979,7 +972,45 @@ export function updateStatusOf(row: {
   }
 }
 
-
+/**
+ * 状态出口：**判据在前，兼容回退在后**。
+ *
+ * `fallbackFromRelease` 回答「当前云端新版不兼容，这一份是最后兼容版」⇒ 不给更新：
+ * 云端那一版本来就装不上，给按钮只会让用户白点一次。没有这个标记的历史旧版
+ * 照旧按 `basedOn` 给「更新」。
+ */
+export function updateStatusOf(row: {
+  basedOn?: BasedOn
+  localState?: CloudLocalState
+  basedOnFacts?: BasedOnFacts
+  detached?: boolean
+  ownAttribution?: boolean
+  /** provenance 表明这是从更高不兼容版本回落到最后兼容版本 */
+  fallbackFromRelease?: string | null
+}): CloudRowState {
+  const st = updateStatusCore(row)
+  const fallback = row.fallbackFromRelease
+  if (
+    fallback == null ||
+    fallback === '' ||
+    st.action === 'download' ||
+    st.text === null ||
+    st.text.startsWith('presets.tree.unverified.') ||
+    st.text === 'presets.tree.cloudLocal.ownAttribution' ||
+    st.text === 'presets.tree.cloudLocal.detached' ||
+    st.text === 'presets.tree.cloudLocal.elsewhere' ||
+    st.text === 'presets.tree.cloudLocal.newer' ||
+    st.text === 'presets.tree.cloudLocal.inconsistent'
+  ) {
+    return st
+  }
+  return {
+    ...st,
+    action: 'none',
+    text: 'presets.tree.cloudLocal.lastCompatible',
+    params: { version: fallback },
+  }
+}
 
 /** 内容存疑那两档共有的那条边界（右键菜单禁用 / 详情里那句话都用它） */
 export const PRESET_SUSPECT_WHY: StringKey = 'presets.tree.suspectWhy'
@@ -3104,9 +3135,15 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
           f.modifiedUnix === null ? undefined : new Date(f.modifiedUnix * 1000).toISOString(),
         /* 两列时间各有各的真值：发布来自来源账，生成先读文件头，再按来源文件名查目录 */
         publishedText: f.versionPublishedAt ?? undefined,
+        /*
+         * 目录按文件名记的是**当前版**的生成时刻：只有这份还跟得上当前版时才借它。
+         * 旧版 / 历史发布没有那一刻，就照实不给 —— 不拿当前版的时刻冒充。
+         */
         generatedText:
           f.generatedAt ??
-          generatedAtByFile[f.cloudFile ?? f.basedOnLabel?.split('/').at(-1) ?? ''] ??
+          (f.basedOn === 'current' || f.basedOn === 'unchanged'
+            ? generatedAtByFile[f.cloudFile ?? f.basedOnLabel?.split('/').at(-1) ?? '']
+            : undefined) ??
           undefined,
         statFrom: 'file',
         applied: live,
@@ -3583,6 +3620,8 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
       facts: BasedOnFacts
       fileName: string
       path: string
+      /** 本地行键认它；老文件没有才用 path */
+      contentId: string | null
       /** 认领者自己的时间 / 指纹 —— 云端卡「本地修改时间」跟着它，不是云端那份 */
       modifiedUnix: number | null
       /** 认领者的回退来源（本地行算好后带过来，云端行照说） */
@@ -3628,6 +3667,7 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
         /* 云端行要知道认领者实际叫什么、落在哪 —— 另存 `-2` 时名字与云端原名不同 */
         fileName: f.fileName,
         path: f.path,
+        contentId: f.contentId ?? null,
         modifiedUnix: f.modifiedUnix,
         fallbackFromRelease: fallbackReleaseOf(
           f.basedOnLabel,
@@ -3769,7 +3809,7 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
                 scope: 'local',
                 kind: 'mkp',
                 /* 定位会先切到「全部机型」，行键按那一档算 */
-                rowKey: `local::${claim.path}`,
+                rowKey: `local::${claim.contentId ?? claim.path}`,
                 fileName: claim.fileName,
               },
         /* 这一行的 `path` 是展示文案（下面那行）—— 真正的落点在 `p.path`，钥匙从它来 */
