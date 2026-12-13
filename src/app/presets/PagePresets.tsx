@@ -4986,7 +4986,9 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
             onClose={() => setHistoryOpen(false)}
             onFetch={(fileName, releaseVersion) => data.fetchCloud(fileName, false, releaseVersion)}
             onSnapshotChange={() => refreshCloud()}
-            localFileNames={data.local.map((f) => f.fileName)}
+            localFileNames={data.local.flatMap((f) =>
+              [f.fileName, f.cloudFile].filter((name): name is string => name !== null),
+            )}
           />
 
           <CompareModal

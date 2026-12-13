@@ -1077,6 +1077,7 @@ export default function PresetTable({
                       basedOnFacts: row.basedOnFacts,
                       detached,
                       ownAttribution: row.ownAttribution,
+                      fallbackFromRelease: row.fallbackFromRelease,
                       /*
                        * 云端行：`localState` 回答"我这儿有没有一份基于它的"；
                        * 本地行：这一份自己就在手上 ⇒ 恒为 `has`（不能让 undefined 把状态吞掉）。

@@ -3050,7 +3050,7 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
        */
       const ownMachine = f.machineId ?? f.basedOnMachineId
       const ownVersion = f.versionId ?? f.basedOnVersionId
-      const assetKey = `${ownMachine ?? ''}/${ownVersion ?? ''}`
+      const assetKey = sourceAssetKeyOf(f, input.deliveryPresets ?? [])
       const stablePreset = (input.deliveryPresets ?? []).find((p) => p.fileName === f.fileName)
       const fallbackFromRelease = fallbackReleaseOf(
         f.basedOnLabel,
@@ -3064,7 +3064,7 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
         releaseVersion: f.basedOnFacts?.sourceReleaseVersion ?? null,
         fieldManifestPaths: (() => {
           const rv = f.basedOnFacts?.sourceReleaseVersion
-          const key = `${ownMachine ?? ''}/${ownVersion ?? ''}`
+          const key = assetKey
           const rel = rv == null ? undefined : (input.assetReleases ?? []).find(
             (r) => r.assetKind === 'mkp' && r.assetKey === key && r.version === rv,
           )
@@ -3185,6 +3185,34 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
  * 「生效」两种类型两套判据（见 `PresetLocalRow.live`）：MKP 看唯一底账
  * （使用中指针）里那一条，切片器看已复制到切片器目录的那个集合。
  */
+/** 本地文件真正来自哪一条资产：来源身份优先，文件自己的归属只是最后兜底。 */
+function sourceAssetKeyOf(
+  f: Pick<
+    LocalPresetFile,
+    | 'sourceMachineId'
+    | 'sourceVersionId'
+    | 'basedOnMachineId'
+    | 'basedOnVersionId'
+    | 'machineId'
+    | 'versionId'
+    | 'cloudFile'
+    | 'fileName'
+    | 'basedOnLabel'
+  >,
+  deliveryPresets: DeliveryPresetSource[],
+): string {
+  /* 来源文件名最稳：history/v7/A1_MINI-compat-delbc.toml 的尾巴就是 catalog 那一份。 */
+  const sourceFile = f.basedOnLabel?.split('/').pop() ?? null
+  const stable =
+    deliveryPresets.find((p) => p.fileName === sourceFile) ??
+    deliveryPresets.find((p) => p.fileName === f.cloudFile) ??
+    deliveryPresets.find((p) => p.fileName === f.fileName)
+  if (stable !== undefined) return `${stable.machineId}/${stable.versionId}`
+  const machine = f.sourceMachineId ?? f.basedOnMachineId ?? f.machineId
+  const version = f.sourceVersionId ?? f.basedOnVersionId ?? f.versionId
+  return `${machine ?? ''}/${version ?? ''}`
+}
+
 /** 来源文件路径是 history/vN，且目录里有更高的破坏性发布 ⇒ 这是最后兼容回退。 */
 function fallbackReleaseOf(
   sourcePath: string | null | undefined,
@@ -3601,7 +3629,13 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
         fileName: f.fileName,
         path: f.path,
         modifiedUnix: f.modifiedUnix,
-        fallbackFromRelease: f.basedOnLabel?.includes('/history/v') ? f.basedOnFacts?.sourceReleaseVersion : null,
+        fallbackFromRelease: fallbackReleaseOf(
+          f.basedOnLabel,
+          f.basedOnFacts?.sourceReleaseVersion,
+          (input.assetReleases ?? []).filter(
+            (r) => r.assetKey === sourceAssetKeyOf(f, input.deliveryPresets ?? []),
+          ),
+        ),
         obtainedUnix: f.obtainedUnix,
         sha256: f.sha256,
       })
@@ -3727,15 +3761,7 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
         fileName: p.fileName,
         /* 这一版在本机那一份实际叫什么（撞名另存后带 `-2`）；没有认领者就是 null */
         localFileName: claim?.fileName ?? null,
-        fallbackFromRelease: (() => {
-          const from = claim?.fallbackFromRelease ?? null
-          if (from === null) return null
-          const key = `${p.machineId}/${p.versionId}`
-          const latest = (input.assetReleases ?? []).find(
-            (r) => r.assetKey === key && r.version === input.presetVersion,
-          )
-          return latest?.contentKind === 'breakingDelete' ? from : null
-        })(),
+        fallbackFromRelease: claim?.fallbackFromRelease ?? null,
         localLocate:
           claim === undefined
             ? null
