@@ -744,7 +744,10 @@ export default function PageParams({
 
   /* 文件名从说明书里来：包里每个版本带着自己的文件清单（A1/STANDARD → A1.toml）；
      这个版本没配 MKP 文件（如 A2L）才退成「机型 · 版本」 */
-  const fileLabel = u.fileLabel ?? `${u.machineId} · ${u.versionId}`
+  /* 保存确认回答“写回哪份 / 改的哪份”，必须说**实际编辑目标**；combo 默认文件名
+     只是还没指定编辑目标时的兜底，不能拿它盖掉已选中的 compat 测试预设。 */
+  const fileLabel =
+    u.editingPreset?.fileName ?? u.fileLabel ?? `${u.machineId} · ${u.versionId}`
   /*
    * pill 说的是「**正在用哪份**」：底账命中当前 combo → 底账那份（作者 2026-10-06：
    * 应用的是云端件，pill 却说「（已修改）」，那是把编辑目标当成了正在用）；

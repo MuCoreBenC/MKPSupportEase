@@ -244,13 +244,21 @@ export function applyCompatFixtures({ root, catalog, manifest, fixturePath, vers
       publishedAt: now,
     })
 
-    catalog.assetReleases.push(makeRelease(6, [], texts[6], null, 'unchanged', [], ['0.0.20-preview.6']))
+    catalog.assetReleases.push(makeRelease(
+      6,
+      [],
+      texts[6],
+      stage >= 7 ? `delivery/mkp/presets/history/v6/${preset.fileName}` : null,
+      'unchanged',
+      [],
+      ['0.0.20-preview.6'],
+    ))
     if (stage >= 7) {
       catalog.assetReleases.push(makeRelease(
         7,
         names7,
         texts[7],
-        `delivery/mkp/presets/history/v6/${preset.fileName}`,
+        stage >= 8 ? `delivery/mkp/presets/history/v7/${preset.fileName}` : null,
         preset.contentKind7 ?? (names7.length > 0 ? 'capabilityAdd' : 'unchanged'),
         required,
         ['0.0.20-preview.6', '0.0.20-preview.7'],
@@ -261,7 +269,7 @@ export function applyCompatFixtures({ root, catalog, manifest, fixturePath, vers
         8,
         names8,
         texts[8],
-        `delivery/mkp/presets/history/v7/${preset.fileName}`,
+        null,
         preset.contentKind8 ?? 'valueChange',
         required8,
         ['0.0.20-preview.7', '0.0.20-preview.8'],

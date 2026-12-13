@@ -752,7 +752,8 @@
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: rgb(16 24 32 / 46%);
+  /* 与其它模态框同一支遮罩 token：弹中弹不该自己调出一支蓝灰。 */
+  background: var(--scrim);
 }
 
 .sheet {

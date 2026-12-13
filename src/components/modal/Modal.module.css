@@ -43,6 +43,13 @@
   z-index: var(--z-modal-nested);
 }
 
+/* 整窗遮罩：portal 在 body 下，脱离 .window 的 transform 后用 fixed 盖住标题栏。
+   背景沿用同一个 --scrim，颜色与其它模态框完全一致。 */
+.scrim[data-full-window='true'] {
+  position: fixed;
+  inset: 0;
+}
+
 .scrimBg {
   position: absolute;
   inset: 0;

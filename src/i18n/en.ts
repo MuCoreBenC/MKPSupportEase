@@ -1550,6 +1550,8 @@ export const en: Record<StringKey, string> = {
   'presets.history.bad': 'Incompatible',
   'presets.history.download': 'Download',
   'presets.history.busy': 'Checking…',
+  'presets.history.redownload': 'Redownload',
+  'presets.history.done': 'Downloaded',
   'presets.page.refresh.tip': 'Reload the cloud catalog; no presets are downloaded',
   'presets.page.refresh.running': 'Checking…',
   'presets.page.refresh.same': 'Up to date',

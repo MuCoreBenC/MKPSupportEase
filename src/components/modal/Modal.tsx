@@ -109,6 +109,11 @@ export interface ModalProps {
    */
   host?: HTMLElement | null
   /**
+   * 整窗遮罩：少数"这一扇就是当前唯一任务"的框（历史快照）要连标题栏一起压暗。
+   * 仍是 absolute，但 portal 到 body 后由视口尺寸撑开；不改其它模态框的内容区约定。
+   */
+  fullWindow?: boolean
+  /**
    * 额外挂在框上的类名（可选）：给"这一屏要比同尺寸档更高一点"的场合用
    * （例如「选择要更新的参数」要一个固定高度，不能跟着 1 项内容塌成一小条）。
    * 只管框身尺寸 —— 宽度档仍由 `size` 决定。
@@ -176,6 +181,7 @@ export default function Modal({
   bodyFill = false,
   closeOnScrim = false,
   host = null,
+  fullWindow = false,
   boxClass,
   bodyClass,
   closeTitle,
@@ -564,6 +570,7 @@ export default function Modal({
       data-modal-active={ownerActive ? 'true' : 'false'}
       data-scrim-owner={ownsScrim ? 'true' : 'false'}
       data-nested={nested ? 'true' : undefined}
+      data-full-window={fullWindow ? 'true' : undefined}
       onMouseDown={(e) => {
         /* 只认落在遮罩自己身上的那一下 —— 从框里开始拖到外面松手不算 */
         if (closeOnScrim && ownsScrim && e.target === e.currentTarget) requestCloseRef.current()
@@ -599,5 +606,6 @@ export default function Modal({
       </ModalHeadSlotContext.Provider>
     </InsideModalContext.Provider>
   )
+  if (fullWindow) return createPortal(tree, document.body)
   return host !== null ? createPortal(tree, host) : tree
 }

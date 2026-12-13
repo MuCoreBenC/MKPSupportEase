@@ -1575,6 +1575,8 @@ export const zhTW: Record<StringKey, string> = {
   'presets.history.bad': '不相容',
   'presets.history.download': '下載',
   'presets.history.busy': '檢查中…',
+  'presets.history.redownload': '重新下載',
+  'presets.history.done': '已下載',
   'presets.page.refresh.tip': '重新整理雲端目錄，不會下載預設',
   'presets.page.refresh.running': '檢查中…',
   'presets.page.refresh.same': '已是最新',

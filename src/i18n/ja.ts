@@ -1549,6 +1549,8 @@ export const ja: Record<StringKey, string> = {
   'presets.history.bad': '非互換',
   'presets.history.download': 'ダウンロード',
   'presets.history.busy': '確認中…',
+  'presets.history.redownload': '再ダウンロード',
+  'presets.history.done': 'ダウンロード済み',
   'presets.page.refresh.tip': 'クラウドの一覧を再読み込みします（プリセットはダウンロードしません）',
   'presets.page.refresh.running': '確認中…',
   'presets.page.refresh.same': '最新です',

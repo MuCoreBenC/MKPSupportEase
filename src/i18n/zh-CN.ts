@@ -1608,6 +1608,8 @@ export const zhCN = {
   'presets.history.bad': '不兼容',
   'presets.history.download': '下载',
   'presets.history.busy': '检查中…',
+  'presets.history.redownload': '重新下载',
+  'presets.history.done': '已下载',
   'presets.page.refresh.tip': '刷新云端目录，不会下载预设',
   'presets.page.refresh.running': '检查中…',
   'presets.page.refresh.same': '已是最新',

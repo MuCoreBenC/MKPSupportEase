@@ -45,6 +45,7 @@ export default function HistorySnapshotsModal({
   const [clientVersion, setClientVersion] = useState('')
   const [picked, setPicked] = useState('')
   const [busy, setBusy] = useState('')
+  const [done, setDone] = useState<string[]>([])
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -89,6 +90,9 @@ export default function HistorySnapshotsModal({
     setError('')
     try {
       await onFetch(fileName, version)
+      setDone((xs) => (xs.includes(fileName) ? xs : [...xs, fileName]))
+      onSnapshotChange()
+      setError('')
     } catch (e) {
       setError(errorText(e))
     } finally {
@@ -114,6 +118,8 @@ export default function HistorySnapshotsModal({
       subtitle={tr('presets.history.subtitle')}
       size="xl"
       host={host}
+      fullWindow
+      bodyFill
       onClose={onClose}
       footer={footer}
     >
@@ -150,6 +156,9 @@ export default function HistorySnapshotsModal({
                 <div className={s.meta}>
                   <span>{version}</span>
                   <span>{changed ? tr('presets.history.changed') : tr('presets.history.unchanged')}</span>
+                  {done.includes(preset.fileName) && (
+                    <span data-ok>{tr('presets.history.done')}</span>
+                  )}
                   <span data-ok={ok ? true : undefined} data-bad={ok ? undefined : true}>
                     {ok ? tr('presets.history.ok') : tr('presets.history.bad')}
                   </span>
@@ -160,7 +169,11 @@ export default function HistorySnapshotsModal({
                   disabled={busy === preset.fileName}
                   onClick={() => void runFetch(preset.fileName, version)}
                 >
-                  {busy === preset.fileName ? tr('presets.history.busy') : tr('presets.history.download')}
+                  {busy === preset.fileName
+                    ? tr('presets.history.busy')
+                    : done.includes(preset.fileName)
+                      ? tr('presets.history.redownload')
+                      : tr('presets.history.download')}
                 </button>
               </div>
             )
