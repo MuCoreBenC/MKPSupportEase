@@ -9632,7 +9632,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-13T09:52:39.912Z"
+      "publishedAt": "2026-12-13T10:02:36.903Z"
     },
     {
       "assetKind": "mkp",
@@ -10386,7 +10386,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-13T09:52:39.912Z"
+      "publishedAt": "2026-12-13T10:02:36.903Z"
     },
     {
       "assetKind": "mkp",
@@ -11140,7 +11140,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-13T09:52:39.912Z"
+      "publishedAt": "2026-12-13T10:02:36.903Z"
     },
     {
       "assetKind": "mkp",
@@ -11894,7 +11894,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-13T09:52:39.912Z"
+      "publishedAt": "2026-12-13T10:02:36.903Z"
     },
     {
       "assetKind": "mkp",
@@ -12648,7 +12648,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-13T09:52:39.912Z"
+      "publishedAt": "2026-12-13T10:02:36.903Z"
     }
   ],
   "compatibilityRules": [
@@ -13808,7 +13808,7 @@
     }
   ],
   "sourceChannel": "development",
-  "developmentRevision": "dev-rev-4a44da0e905eb18cba32a042ffcdfa9f4fcc40fb",
+  "developmentRevision": "dev-rev-e5db7868b8554522c903d2c5dc761ccecc0b8905",
   "sourceUpdatedAt": "2026-12-13T17:52:38+08:00",
   "sourceUpdatedCommit": "4a44da0e905eb18cba32a042ffcdfa9f4fcc40fb"
 }
