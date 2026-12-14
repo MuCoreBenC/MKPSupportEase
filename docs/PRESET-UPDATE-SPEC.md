@@ -63,7 +63,7 @@ release version + 该版发布时间；「当前发布」按**来源资产键**�
 **文件管理与来源展示统一口径**：模型等固定交付件只认 `catalog.files[]` 的字节、SHA、size 与
 `source.json.filesRoot + path` 的落点，不进预设 `assetReleases`。`devRev` / `sourceChannel` /
 `developmentRevision` 只留作后端兼容旧来源记录，前端统一显示「来源版本 + 来源地址 / 分支」，
-不得据此切换徽章、图标、颜色或「开发 / 正式」两套长相。文件管理页与各详情只读同一份派生状态。
+不得据此切换徽章、图标、颜色或「开发 / 正式」两套长相。预设详情只读同一份派生状态。
 
 ## 二、改归属（永久脱离）
 
