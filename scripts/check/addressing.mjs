@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
- * 资源寻址立法扫描（与旧 CI 里那段 grep 同口径）：
+ * 资源寻址立法扫描：
  * ① `join_url(` 只许住在 `runtime/resolver`；
- * ② 交付面 `presets/delivery/source.json` 禁止绝对 URL。
+ * ② `catalog.files[].path` 的本地拼接只许走 `resolver::local_path`；
+ * ③ 交付面 `presets/delivery/source.json` 禁止绝对 URL。
  */
 
 import { readFileSync, readdirSync, statSync } from 'node:fs'
@@ -29,6 +30,12 @@ function scan(file) {
     .forEach((line, i) => {
       if (/join_url\s*\(/.test(line) && !/^\s*(\/\/|\/\/\/)/.test(line)) {
         bad.push(`${rel}:${i + 1} 路径拼接跑出了 runtime/resolver`)
+      }
+      if (
+        /\.(?:join|resolve_in)\s*\(\s*(?:internal_root|root)\s*,\s*&?(?:file|f)\.path\s*\)/.test(line) &&
+        !/^\s*(\/\/|\/\/\/)/.test(line)
+      ) {
+        bad.push(`${rel}:${i + 1} catalog 本地落点未走 resolver::local_path`)
       }
     })
 }

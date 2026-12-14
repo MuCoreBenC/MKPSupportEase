@@ -72,7 +72,8 @@ pub fn run(root: &Path) -> Result<bool, AppError> {
                 .with_detail(e.to_string())
         })?;
         content::ensure(root, sha, &bytes)?;
-        delivery_index::record_file(root, rel, sha, *size)?;
+        /* 旧 delivery 里迁过来的都是预设正文，按内容型资产写索引。 */
+        delivery_index::record_content(root, super::catalog::kind::PRESET, rel, sha, *size)?;
         let _ = at;
     }
 

@@ -481,6 +481,17 @@ pub struct DownloadTick {
     pub message: Option<String>,
 }
 
+/** 文本读取口只服务内容型资产；固定资产不猜编码。 */
+fn ensure_text_asset(file: &runtime::catalog::CatalogFile) -> Result<(), AppError> {
+    if runtime::catalog::storage_policy(&file.kind) != runtime::catalog::StoragePolicy::Content {
+        return Err(AppError::invalid_argument(format!(
+            "资产 {} 不是文本交付件",
+            file.kind
+        )));
+    }
+    Ok(())
+}
+
 /// 读一份**已经下载**的交付文件的正文（前端不碰文件系统，所以要有这一条）。
 ///
 /// **只认 catalog 登记过的落点**：入参是文件名，落点由目录给（`resolve_in` 再过一道防穿越）。
@@ -505,7 +516,10 @@ pub async fn read_downloaded_text(app: AppHandle, file_name: String) -> Result<S
                     ))
                 })?;
 
-            /* 预设的正文在内容仓库里（索引 → SHA），其余仍按目录路径读 */
+            /* 文本口只服务内容型资产；固定资产不猜编码，也不把 UTF-8 失败当坏件。 */
+            ensure_text_asset(file)?;
+
+            /* 内容型资产的正文在内容仓库里（索引 → SHA） */
             let bytes = runtime::delivery::stored_bytes(&root, file).ok_or_else(|| {
                 AppError::not_found(messages::text(
                     "ui.ipc.catalog.057",
@@ -1518,8 +1532,22 @@ pub async fn read_archived_text(app: AppHandle, path: String) -> Result<String, 
                     &[("prefix", &prefix.to_string()), ("rel", &rel.to_string())],
                 )));
             }
-            let target = crate::fsx::paths::resolve_in(&root, &rel)?;
-            let bytes = std::fs::read(&target).map_err(|_| {
+            let original = &rel[prefix.len()..];
+            let catalog = runtime::load_released_catalog(&root)?;
+            let file_name = original.rsplit('/').next().unwrap_or(original);
+            let file = catalog
+                .files
+                .iter()
+                .find(|f| f.path == original || f.file_name == file_name)
+                .ok_or_else(|| {
+                    AppError::not_found(messages::text(
+                        "ui.ipc.catalog.069",
+                        &[("rel", &rel.to_string())],
+                    ))
+                })?;
+            ensure_text_asset(file)?;
+            let archive = crate::fsx::paths::resolve_in(&root, &rel)?;
+            let bytes = std::fs::read(&archive).map_err(|_| {
                 AppError::not_found(messages::text(
                     "ui.ipc.catalog.069",
                     &[("rel", &rel.to_string())],
@@ -1973,6 +2001,27 @@ pub fn get_install_flavor() -> Result<String, AppError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_gate_admits_presets_and_rejects_fixed_assets() {
+        let mut file = runtime::catalog::CatalogFile::new(
+            runtime::catalog::kind::PRESET,
+            "delivery/mkp/presets/A1.toml",
+            "A1.toml",
+        );
+        assert!(ensure_text_asset(&file).is_ok());
+        file.kind = runtime::catalog::kind::BBS_CONFIG.to_owned();
+        assert!(ensure_text_asset(&file).is_ok());
+        for kind in [
+            runtime::catalog::kind::MODEL,
+            runtime::catalog::kind::ICON,
+            runtime::catalog::kind::GUIDE,
+        ] {
+            file.kind = kind.to_owned();
+            let err = ensure_text_asset(&file).unwrap_err();
+            assert!(err.message.contains("不是文本交付件"), "{err:?}");
+        }
+    }
 
     #[test]
     fn incompatible_catalog_is_refused_before_download() {

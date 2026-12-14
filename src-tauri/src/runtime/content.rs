@@ -122,7 +122,7 @@ pub fn read(internal_root: &Path, sha256: &str) -> Result<Option<String>, AppErr
     match String::from_utf8(bytes) {
         Ok(text) => Ok(Some(text)),
         Err(_) => {
-            tracing::warn!(sha = %s, "内容不是 UTF-8 文本，读不出来");
+            tracing::debug!(sha = %s, "调用方按文本读取，但这份内容不是 UTF-8；文本读取不适用");
             Ok(None)
         }
     }

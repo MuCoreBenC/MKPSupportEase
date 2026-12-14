@@ -104,27 +104,48 @@ pub fn entry(root: &Path, path: &str) -> Option<Entry> {
 
 /// 记下"这一 path 手上是这一版"。目录身份由 [`sync`] 单独刷新
 /// （下载管道只拿得到 `CatalogFile`，拿不到整份目录）。
-pub fn record_file(
+///
+/// 写入口按资产种类收口：只有内容型资产能产生索引条目，固定资产从这里写不进去。
+pub fn record_content(
     root: &Path,
+    kind: &str,
     path: &str,
     sha256: &str,
     size: Option<u64>,
 ) -> Result<(), AppError> {
-    let _guard = write_lock();
-    let mut index = load(root);
-    index.files.insert(
-        path.to_owned(),
-        Entry {
+    tx_set_content_entry(
+        root,
+        super::catalog::storage_policy(kind),
+        path,
+        Some(&Entry {
             sha256: sha256.to_ascii_lowercase(),
             size,
             at: now_secs(),
-        },
-    );
-    save(root, &index)
+        }),
+    )
 }
 
-/// 事务原语：把某 path 的索引条目设成给定 Entry（没有则删）。用于提交与回滚。
-pub(crate) fn tx_set_entry(root: &Path, path: &str, entry: Option<&Entry>) -> Result<(), AppError> {
+/// 内容型资产的事务索引写入。`None` 只用于清条目，不要求资产种类。
+pub(crate) fn tx_set_content_entry(
+    root: &Path,
+    policy: super::catalog::StoragePolicy,
+    path: &str,
+    entry: Option<&Entry>,
+) -> Result<(), AppError> {
+    if entry.is_some() && policy != super::catalog::StoragePolicy::Content {
+        return Err(AppError::invalid_argument(format!(
+            "这种资产不允许写入内容索引：{path}"
+        )));
+    }
+    tx_set_entry_unchecked(root, path, entry)
+}
+
+/// 清掉一个 path 的索引条目（固定资产换代时纠正旧记录用）。
+pub(crate) fn tx_clear_entry(root: &Path, path: &str) -> Result<(), AppError> {
+    tx_set_entry_unchecked(root, path, None)
+}
+
+fn tx_set_entry_unchecked(root: &Path, path: &str, entry: Option<&Entry>) -> Result<(), AppError> {
     let _guard = write_lock();
     let mut index = load(root);
     match entry {
@@ -453,10 +474,26 @@ mod tests {
     }
 
     #[test]
+    fn fixed_assets_cannot_be_recorded_as_content() {
+        let d = tempfile::tempdir().unwrap();
+        let err = record_content(
+            d.path(),
+            crate::runtime::catalog::kind::MODEL,
+            "assets/models/fixed.3mf",
+            &"a".repeat(64),
+            Some(1),
+        )
+        .unwrap_err();
+        assert!(err.message.contains("不允许写入内容索引"), "{err:?}");
+        assert!(entry(d.path(), "assets/models/fixed.3mf").is_none());
+    }
+
+    #[test]
     fn recording_a_download_updates_its_sha() {
         let d = tempfile::tempdir().unwrap();
-        record_file(
+        record_content(
             d.path(),
+            crate::runtime::catalog::kind::PRESET,
             "delivery/mkp/presets/A1.toml",
             &"a".repeat(64),
             Some(1),

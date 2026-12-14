@@ -124,9 +124,12 @@ pub fn file_status(internal_root: &Path, file: &CatalogFile) -> FileOnDisk {
             _ => FileOnDisk::Current,
         };
     }
-    match std::fs::read(internal_root.join(&file.path)) {
-        Ok(bytes) => status_of(file, &bytes),
-        Err(_) => FileOnDisk::Absent,
+    match super::resolver::local_path(internal_root, file)
+        .ok()
+        .and_then(|p| std::fs::read(p).ok())
+    {
+        Some(bytes) => status_of(file, &bytes),
+        None => FileOnDisk::Absent,
     }
 }
 
@@ -145,7 +148,7 @@ pub fn stored_bytes(internal_root: &Path, file: &CatalogFile) -> Option<Vec<u8>>
         let entry = delivery_index::entry(internal_root, &file.path)?;
         return content::read_bytes(internal_root, &entry.sha256);
     }
-    std::fs::read(internal_root.join(&file.path)).ok()
+    std::fs::read(super::resolver::local_path(internal_root, file).ok()?).ok()
 }
 
 /// [`file_status`] 的字节已在手的版本（`entries_in_status` 一份字节只用读一次）
@@ -332,7 +335,13 @@ pub fn deliver(
      */
     if is_content_backed(file) {
         content::ensure(internal_root, &new_sha, &bytes)?;
-        delivery_index::record_file(internal_root, &file.path, &new_sha, file.expected_size())?;
+        delivery_index::record_content(
+            internal_root,
+            &file.kind,
+            &file.path,
+            &new_sha,
+            file.expected_size(),
+        )?;
     } else if is_update || old.is_none() {
         atomic_write(&target, &bytes)?;
     }
@@ -728,7 +737,13 @@ pub fn restore_archived(
         return Ok(());
     }
     content::ensure(internal_root, &sha, &bytes)?;
-    delivery_index::record_file(internal_root, &file.path, &sha, Some(bytes.len() as u64))
+    delivery_index::record_content(
+        internal_root,
+        &file.kind,
+        &file.path,
+        &sha,
+        Some(bytes.len() as u64),
+    )
 }
 
 /// 删一个文件；不存在 = 已是目标状态，照实成功（幂等）
@@ -848,7 +863,10 @@ fn inspect(internal_root: &Path, file: &CatalogFile) -> (FileTrust, Option<Strin
         }
         entry.sha256
     } else {
-        let Ok(bytes) = std::fs::read(internal_root.join(&file.path)) else {
+        let Ok(path) = super::resolver::local_path(internal_root, file) else {
+            return (FileTrust::Absent, None);
+        };
+        let Ok(bytes) = std::fs::read(path) else {
             return (FileTrust::Absent, None);
         };
         hex(&Sha256::digest(&bytes))
@@ -930,7 +948,11 @@ pub fn cloud_text(internal_root: &Path, file: &CatalogFile) -> Result<String, Ap
             ))
         })?
     } else {
-        std::fs::read(internal_root.join(&file.path)).map_err(|_| {
+        std::fs::read(
+            super::resolver::local_path(internal_root, file)
+                .map_err(|e| AppError::io(e.message.clone()))?,
+        )
+        .map_err(|_| {
             AppError::not_found(messages::text(
                 "ui.runtime.delivery.387",
                 &[("v1", &file.file_name.to_string())],

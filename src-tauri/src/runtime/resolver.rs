@@ -149,6 +149,22 @@ impl SourceManifest {
     }
 }
 
+/**
+ * 交付文件在本机的**唯一落点**。
+ *
+ * `catalog.path` 同时是云端相对引用与本机相对落点；这里复用入口路径校验，
+ * 让下载端、读取端、恢复端都问同一处，不再各自 `root.join(file.path)`。
+ */
+pub fn local_path(root: &Path, file: &CatalogFile) -> Result<PathBuf, AppError> {
+    validate_entry_path(&file.path).map_err(|why| {
+        AppError::corrupted(messages::text(
+            "ui.runtime.resolver.440",
+            &[("v1", &why.to_string())],
+        ))
+    })?;
+    Ok(root.join(&file.path))
+}
+
 /// 业务层的**类型化请求** —— 业务层唯一能表达的东西。
 ///
 /// 穷尽 match 由编译器执法：新增一种资源种类，这里少一个分支编译不过，
@@ -490,6 +506,18 @@ mod tests {
             sha256: None,
             size: None,
         }
+    }
+
+    #[test]
+    fn local_path_rejects_traversal_and_uses_catalog_path() {
+        let root = Path::new("/appdata");
+        let mut file = mk_entry("model", "assets/models/fixed.3mf", "fixed.3mf");
+        assert_eq!(
+            local_path(root, &file).unwrap(),
+            PathBuf::from("/appdata/assets/models/fixed.3mf")
+        );
+        file.path = "../outside".to_owned();
+        assert!(local_path(root, &file).is_err(), "路径穿越不能落盘");
     }
 
     #[test]

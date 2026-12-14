@@ -357,8 +357,9 @@ fn commit_all(
         if it.payload == TxPayload::Content {
             // 预设：content 入库（按 sha 去重，已存在则不重写），索引指向 content sha
             crate::runtime::content::ensure(internal_root, &content_sha, &it.content_bytes)?;
-            crate::runtime::delivery_index::tx_set_entry(
+            crate::runtime::delivery_index::tx_set_content_entry(
                 internal_root,
+                it.payload,
                 &it.path,
                 Some(&crate::runtime::delivery_index::Entry {
                     sha256: content_sha.clone(),
@@ -371,7 +372,7 @@ fn commit_all(
             回执与 getCalibModels 都按这个路径读，内容仓库也不会再收二进制。 */
             let abs = paths::resolve_in(internal_root, &it.path)?;
             atomic::atomic_write(&abs, &it.user_bytes)?;
-            crate::runtime::delivery_index::tx_set_entry(internal_root, &it.path, None)?;
+            crate::runtime::delivery_index::tx_clear_entry(internal_root, &it.path)?;
         }
 
         // 用户文件（仅需要副本的路径写）
@@ -729,7 +730,7 @@ pub fn recover(log: &TxLog, internal_root: &Path, user_root: &Path) -> Result<()
                 remove_if_exists(&paths::resolve_in(internal_root, &t.staged_path)?)?;
                 restore_ledger_if_needed(internal_root, &t.path, &t.new_ledger, &t.old_ledger)?;
                 if t.payload == TxPayload::Content {
-                    restore_index_if_needed(internal_root, &t.path, log, false)?;
+                    restore_index_if_needed(internal_root, &t.path, log, t.payload, false)?;
                 }
             }
             DiskState::New => {
@@ -743,7 +744,7 @@ pub fn recover(log: &TxLog, internal_root: &Path, user_root: &Path) -> Result<()
                 }
                 restore_ledger_if_needed(internal_root, &t.path, &t.old_ledger, &t.new_ledger)?;
                 if t.payload == TxPayload::Content {
-                    restore_index_if_needed(internal_root, &t.path, log, true)?;
+                    restore_index_if_needed(internal_root, &t.path, log, t.payload, true)?;
                 }
             }
             DiskState::Absent => {
@@ -759,13 +760,13 @@ pub fn recover(log: &TxLog, internal_root: &Path, user_root: &Path) -> Result<()
                     }
                     restore_ledger_if_needed(internal_root, &t.path, &t.old_ledger, &t.new_ledger)?;
                     if t.payload == TxPayload::Content {
-                        restore_index_if_needed(internal_root, &t.path, log, true)?;
+                        restore_index_if_needed(internal_root, &t.path, log, t.payload, true)?;
                     }
                 } else {
                     remove_if_exists(&paths::resolve_in(internal_root, &t.staged_path)?)?;
                     restore_ledger_if_needed(internal_root, &t.path, &t.new_ledger, &t.old_ledger)?;
                     if t.payload == TxPayload::Content {
-                        restore_index_if_needed(internal_root, &t.path, log, false)?;
+                        restore_index_if_needed(internal_root, &t.path, log, t.payload, false)?;
                     }
                 }
             }
@@ -802,6 +803,7 @@ fn restore_index_if_needed(
     internal_root: &Path,
     path: &str,
     log: &TxLog,
+    payload: TxPayload,
     to_new: bool,
 ) -> Result<(), AppError> {
     if to_new {
@@ -817,8 +819,9 @@ fn restore_index_if_needed(
             };
             let cur = crate::runtime::delivery_index::entry(internal_root, path);
             if cur.as_ref().map(|e| e.sha256.as_str()) != Some(effective.as_str()) {
-                crate::runtime::delivery_index::tx_set_entry(
+                crate::runtime::delivery_index::tx_set_content_entry(
                     internal_root,
+                    t.payload,
                     path,
                     Some(&crate::runtime::delivery_index::Entry {
                         sha256: effective.clone(),
@@ -834,7 +837,12 @@ fn restore_index_if_needed(
             serde_json::from_value(v.clone()).ok();
         let cur = crate::runtime::delivery_index::entry(internal_root, path);
         if cur != want {
-            crate::runtime::delivery_index::tx_set_entry(internal_root, path, want.as_ref())?;
+            crate::runtime::delivery_index::tx_set_content_entry(
+                internal_root,
+                payload,
+                path,
+                want.as_ref(),
+            )?;
         }
     }
     Ok(())

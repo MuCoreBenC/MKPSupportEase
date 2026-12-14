@@ -323,7 +323,11 @@ fn locate_model_file(
                 .files
                 .iter()
                 .find(|f| f.kind == "model" && f.file_name == file_name)
-                .map(|f| internal.join(&f.path))
+                .and_then(|f| {
+                    crate::runtime::resolver::local_path(&internal, f)
+                        .ok()
+                        .filter(|p| p.is_file())
+                })
         })
         .filter(|p| p.is_file());
     if in_delivery.is_some() {
