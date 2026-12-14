@@ -212,6 +212,7 @@ import Icon from '../shell/icons'
 import Glyph from '../../components/Icon'
 /* 「按下沉、松开回位」—— 全站一套手感（见那个文件的头注） */
 import { pressDown, pressUp } from '../shared/press'
+import { useClientVersion } from '../shared/clientVersion'
 /* 下载过程与逐份结局的措辞（`shared/download.ts`）—— 同一件事一处文案 */
 import { tickText } from '../shared/download'
 /* 「复制后处理脚本」全站那一份（与标题栏 MKP 字标、首页那颗同一个出口）—— 见那个文件的文件头 */
@@ -240,16 +241,13 @@ import {
   HEAD_LOCKED,
   LOCAL_COPY,
   LOCAL_DRAWER,
-  LOCAL_NOT_PRESET_WHY,
   LOCAL_RENAME,
   PARAMS_TEXT,
   RESTORE_DEFAULT_NAME,
   defaultNameAvoiding,
   defaultNameOf,
   duplicateNameOf,
-  isDetachedCopy,
   isMainCopy,
-  localUnreadableWhy,
   localCountOfAxis,
   treeCountOfAxis,
   STATUS_TEXT,
@@ -259,13 +257,10 @@ import {
   sizeTextOf,
   /* 重命名框：主名与后缀拆开（后缀灰色贴在行尾、不可改） */
   splitFileName,
-  /* 更新状态的唯一出口：按钮显示 / 下载还是更新，都读它 */
-  updateStatusOf,
-  /* 切片器档云端行的那一个动作（没有 `localState` 那本账）—— 与操作列共用 */
-  slicerCloudActionOf,
   CLOUD_STATE_TEXT,
   downloadedReleasesByFileOf,
 } from './presetTree'
+import { derivePresetStateOf } from './presetDerivedState'
 import type {
   LocateTarget,
   PresetKindAxis,
@@ -747,10 +742,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
    * 而带红绿灯的标题栏在它上面、不被盖。
    */
   const [pageEl, setPageEl] = useState<HTMLDivElement | null>(null)
-  const [appVersion, setAppVersion] = useState('')
-  useEffect(() => {
-    void api.getAppVersion().then(setAppVersion).catch(() => setAppVersion(''))
-  }, [])
+  const appVersion = useClientVersion()
   const mountPage = (el: HTMLDivElement | null) => {
     rootRef.current = el
     setPageEl(el)
@@ -801,6 +793,8 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
    * 「我设置里面没开，它就不应该把那些复制出来的也显示……它就只显示那一个」。
    */
   const copiesFollowCloud = useCopiesFollowCloud()
+  /* 页面级派生出口：所有入口拿同一份状态，不各自从 row 拼条件 */
+  const stateOf = (row: PresetTableRow) => derivePresetStateOf(tr, row, copiesFollowCloud)
   /*
    * 设置页「下载后自动使用」（2026-11-18，出厂开）：云端表 MKP 那一行点「下载」之后，
    * 取回本机就接着设为使用中 —— 与首页那颗「下载并使用」的第二步同一件事。
@@ -1987,7 +1981,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
      * `elsewhere` / `unverified` / `inconsistent` 等档位不许并（会把两条发布线
      * 或说不清的东西混成一份），但要给回话，不静默早退。
      */
-    if (row.basedOn !== 'outdated' && row.basedOn !== 'unchanged') {
+    if (!stateOf(row).needsUpdate) {
       setNote({
         text: msg('presets.page.update.notAllowed', { name: row.fileName }),
         bad: true,
@@ -2113,9 +2107,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
         pageRef.current.cloud.rows.find((r) => r.rowKey === row.rowKey) ??
         pageRef.current.local.rows.find((r) => r.rowKey === row.rowKey)
       if (fresh !== undefined && fresh.scope === 'cloud') {
-        const slicer = fresh.localState === undefined ? slicerCloudActionOf(fresh) : null
-        const act = slicer !== null ? slicer.action : updateStatusOf(fresh).action
-        if (act === 'none') {
+        if (stateOf(fresh).action === 'none') {
           setNote({ text: msg('presets.page.download.alreadyLatest', { name: row.fileName }), bad: false })
           return
         }
@@ -2131,7 +2123,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     if (row.scope === 'cloud' && row.localState !== undefined) {
       /* 「更新」≠ 只把云端取回来：要把差异处理到本地这份上（见 runUpdate）。
          判据与徽章/按钮同源：`updateStatusOf` 说更新才更新，`stale` 不再是唯一入口。 */
-      if (updateStatusOf(row).action === 'update') {
+      if (stateOf(row).needsUpdate) {
         /* 交给更新那把锁（它自己也防连点），这一把先放掉 */
         leave('download', row.rowKey)
         runUpdate(row)
@@ -3496,21 +3488,8 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
    * `# variant:` 那两行）决定 —— 标不出机型 / 版本时就没有字段表可画。
    * 读不出来的那份同理（先修好它）。灰一个项不说为什么，用户只会以为坏了。
    */
-  const paramsWhyNot = (row: PresetTableRow): string | undefined => {
-    if (row.origin !== 'local') {
-      return tr('presets.page.why.params')
-    }
-    if (row.kind !== 'mkp_preset') return tr(LOCAL_NOT_PRESET_WHY)
-    if (row.localState === 'unreadable') return localUnreadableWhy(tr, row.localStateDetail)
-    if (row.scope !== 'local') return tr('presets.page.why.paramsNotLocal')
-    if (row.ownMachineId === null || row.ownMachineId === undefined) {
-      return tr('presets.page.why.noMachine')
-    }
-    if (row.ownVersionId === null || row.ownVersionId === undefined) {
-      return tr('presets.page.why.noVersion')
-    }
-    return undefined
-  }
+  const paramsWhyNot = (row: PresetTableRow): string | undefined =>
+    row.origin !== 'local' ? tr('presets.page.why.params') : stateOf(row).paramsWhyNot
 
   /**
    * 打开某一份预设的参数（模态框）。里面就是**参数页本身** —— 一件组件不改、一个样式不换，
@@ -3584,8 +3563,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
    * 能不能进对比台：**本地文件、是 MKP 预设、读得出来** —— 与 `compareFiles`
    * 同一套判据（台子只比参数，别的类型 / 读不懂的没有参数表可画）。
    */
-  const canCompare = (row: PresetTableRow): boolean =>
-    row.origin === 'local' && row.kind === 'mkp_preset' && row.localState !== 'unreadable'
+  const canCompare = (row: PresetTableRow): boolean => stateOf(row).canEdit
 
   /**
    * 菜单项里那一小截名字（超长文件名会把菜单撑破；全名在页脚那句提示里）。
@@ -3667,30 +3645,35 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
        * 直接问 `updateStatusOf` 会落到"状态未知"的兜底上 —— 菜单把这一行念成
        * 「云端较旧」并把下载一起禁掉，而同一行的操作列明明给着「下载」。
        */
-      const slicer = row.localState === undefined ? slicerCloudActionOf(row) : null
-      const st = slicer === null ? updateStatusOf(row) : null
-      const action = slicer === null ? st!.action : slicer.action
+      const derived = stateOf(row)
+      const action = derived.action
       const label =
-        slicer === null
-          ? st!.action === 'update'
-            ? tr(UPDATE_ACTION_TEXT.update)
-            : st!.action === 'download'
-              ? tr(UPDATE_ACTION_TEXT.missing)
-              : st!.text !== null
-                ? tr(st!.text, st!.params)
-                : tr('presets.table.staleOlder')
-          : slicer.older
+        derived.updateState !== undefined
+          ? derived.cloudIsOlder
             ? tr('presets.tree.cloudLocal.newer')
-            : slicer.gotIt
+            : derived.gotIt
               ? tr(CLOUD_STATE_TEXT.downloaded)
-              : tr(slicer.action === 'update' ? UPDATE_ACTION_TEXT.update : UPDATE_ACTION_TEXT.missing)
+              : tr(
+                  action === 'update'
+                    ? UPDATE_ACTION_TEXT.update
+                    : UPDATE_ACTION_TEXT.missing,
+                )
+          : action === 'update'
+            ? tr(UPDATE_ACTION_TEXT.update)
+            : action === 'download'
+              ? tr(UPDATE_ACTION_TEXT.missing)
+              : derived.status.text !== null
+                ? tr(derived.status.text, derived.status.params)
+                : tr('presets.table.staleOlder')
       const whyNot =
         action === 'none'
-          ? slicer !== null
-            ? tr(slicer.older ? 'presets.table.staleOlder.title' : CLOUD_STATE_TEXT.downloaded)
-            : st!.text === null
-              ? tr('presets.table.staleOlder.title')
-              : tr(st!.text, st!.params)
+          ? derived.cloudIsOlder
+            ? tr('presets.table.staleOlder.title')
+            : derived.gotIt
+              ? tr(CLOUD_STATE_TEXT.downloaded)
+              : derived.status.text !== null
+                ? tr(derived.status.text, derived.status.params)
+                : tr('presets.table.staleOlder.title')
           : undefined
       const disabled = whyNot ?? busyWhy('download', row.rowKey, action === 'update')
       return [
@@ -3752,14 +3735,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
        * 「使用」为什么不能点：与操作列**同一套判据**（认不出是 MKP 预设的 `.json`、
        * 第九层读不出来的）—— 菜单里给一个点了必报错的项，与按钮同罪。
        */
-      const useWhyNot =
-        row.origin !== 'local'
-          ? undefined
-          : row.kind !== 'mkp_preset'
-            ? tr(LOCAL_NOT_PRESET_WHY)
-            : row.localState === 'unreadable'
-              ? localUnreadableWhy(tr, row.localStateDetail)
-              : undefined
+      const useWhyNot = stateOf(row).useWhyNot
       /*
        * **正在用的那一份，这一格是「取消使用」**（2026-10-10 作者：「它需要一个
        * 取消使用的按钮，而不是说这个灰色的在用」）—— 从"灰掉的空动作"变成真能撤下的那一下。
@@ -3798,12 +3774,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
        * 仍然灰着的是**用不了的那几种**：认不出是 MKP 预设的 `.json`、读不出来的。
        * ★ 行上那个 `machineId` 是**筛选档**（这一行挂在哪个机型分栏下），与归属是两回事。
        */
-      const scriptWhyNot =
-        row.kind !== 'mkp_preset'
-          ? tr(LOCAL_NOT_PRESET_WHY)
-          : row.localState === 'unreadable'
-            ? localUnreadableWhy(tr, row.localStateDetail)
-            : undefined
+      const scriptWhyNot = stateOf(row).scriptWhyNot
       const scriptEntry: ContextMenuEntry = {
         id: 'script',
         /* 挂图标（作者：「复制脚本的也需要图标」）—— 用 `copy`（两份纸）：
@@ -3876,7 +3847,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
          * 与下面「参数对比」同为"进另一屏"的入口，就让它俩并排空着。
          * `satisfies` 不能省：条件表达式的两个分支拿不到外层的上下文类型。
          */
-        ...(row.origin === 'local' && row.kind === 'mkp_preset' && row.localState !== 'unreadable'
+        ...(stateOf(row).canEdit
           ? ([{ id: 'edit', label: tr(EDIT_TEXT.cell), onSelect: () => openEdit(row) }] satisfies ContextMenuEntry[])
           : []),
         /*
@@ -3884,7 +3855,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
          * 只在**有新版**时出现，点了就地更新（不切到云端表）。
          * 复制件跟云端无关（设置页那一格关着时）就不给这一项。
          */
-        ...(row.basedOn === 'outdated' && !isDetachedCopy(row, copiesFollowCloud)
+        ...(stateOf(row).needsUpdate
           ? ([
               {
                 id: 'update',
@@ -5082,6 +5053,8 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
             onFetch={(fileName, releaseVersion) => data.fetchCloud(fileName, false, releaseVersion)}
             onSnapshotChange={() => refreshCloud()}
             downloadedByFile={downloadedByFile}
+            assetResolutions={data.delivery.assetResolutions}
+            clientVersion={appVersion}
           />
 
           <CompareModal

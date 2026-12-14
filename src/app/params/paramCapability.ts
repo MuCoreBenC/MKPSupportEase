@@ -45,6 +45,43 @@ export function fieldInRelease(key: string, manifestPaths: string[] | null | und
   return manifestPaths.some((path) => (path.split('.').at(-1) ?? path) === name)
 }
 
+/**
+ * 一个字段的客户端能力事实。
+ *
+ * 三个问题一次答完：发布里有没有、当前客户端认不认、需不需要更新客户端。
+ * 视图只消费这一份结果，不再各自用 manifest / clientKnownFields / version 拼条件。
+ */
+export interface ParamFieldCapability {
+  inRelease: boolean
+  knownByClient: boolean
+  requiresClientVersion: string | undefined
+  clientLocked: string | undefined
+  legacyField: boolean
+}
+
+export function paramFieldCapabilityOf(input: {
+  key: string
+  requiresClientVersion?: string
+  currentVersion: string
+  manifestPaths: string[] | null | undefined
+  clientKnownFields: string[] | null | undefined
+}): ParamFieldCapability {
+  const name = input.key.split('.').at(-1) ?? input.key
+  const inRelease = fieldInRelease(input.key, input.manifestPaths)
+  const knownByClient = input.clientKnownFields === undefined || input.clientKnownFields === null
+    ? true
+    : input.clientKnownFields.includes(name)
+  const clientLocked = clientLockFor(input.requiresClientVersion, input.currentVersion)
+  return {
+    inRelease,
+    knownByClient,
+    requiresClientVersion: input.requiresClientVersion,
+    clientLocked,
+    /* 发布里有值、但当前客户端不再认识的测试字段 —— 与“发布里没有”不是一回事 */
+    legacyField: input.key.startsWith('toolhead.compatProbe') && !knownByClient,
+  }
+}
+
 /** 当前版本看不到这个字段时返回要求版本；否则 undefined。 */
 export function clientLockFor(
   requiresClientVersion: string | undefined,

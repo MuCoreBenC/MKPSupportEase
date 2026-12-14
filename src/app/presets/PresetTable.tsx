@@ -140,13 +140,17 @@ import type { Machine } from '../../api'
 import { longStatText, shortStatText } from '../store/package'
 /* 详情卡双列的中线自适应（量出来的，见那个文件的头注释） */
 import { fitSplitWhenResized } from './splitFit'
+import {
+  cloudBadgeOf,
+  derivePresetStateOf,
+  type PresetDerivedState,
+} from './presetDerivedState'
 /* a03：所有 WHY（悬停用）导入已随「去悬停提示」移除 */
 import {
   ACTION_TEXT,
   archiveOpenText,
   ASSET_STATE_TEXT,
   ASSET_USE_TEXT,
-  cloudClaimBadge,
   CLOUD_STATE_TEXT,
   DASH_,
   familyLayoutOf,
@@ -164,11 +168,8 @@ import {
   usageCellText,
   identityRefOf,
   shortBranchOf,
-  isDetachedCopy,
   originCellOf,
   sourceLabelOf,
-  updateStateOf,
-  updateStatusOf,
   UNKNOWN,
   versionsText,
 } from './presetTree'
@@ -194,25 +195,24 @@ import s from './PresetTable.module.css'
  */
 function CloudLocalAction({
   row,
+  state,
   busy,
   onDownload,
 }: {
   row: PresetCloudRow
+  state: PresetDerivedState
   busy: boolean
   onDownload: (row: PresetTableRow) => void
 }) {
   const tr = useT()
   /*
-   * ★★ **这一格不再自己判**（2026-10-29 收口）。
+   * ★★ **这一格不再自己判**（2026-10-29 收口，2026-12-14 提升到统一派生事务）。
    *
    *   作者一天里连撞三次自相矛盾：徽章写「有新版」、详情头写「有新版」、按钮却是破折号；
    *   点完「更新」提示"已经是最新"，行上仍挂着「更新」。根因是同一件事有三套话术各算
-   *   各的 —— 结论现在只在 `cloudRowState` 里产生一次，这里只负责画。
-   *
-   *   四档动作：`download`（我这儿一份都没有）/ `update`（有新版，或说不清要建基线）/
-   *   `none`（不给按钮）/ `none + warn`（目录自相矛盾，报警）。
+   *   各的 —— 这一格只读 `derivePresetStateOf` 的结论，不直接问 row。
    */
-  const st = updateStatusOf(row)
+  const st = state.status
   if (st.action === 'none') {
     if (st.text === null) return null
     return (
@@ -1042,61 +1042,11 @@ export default function PresetTable({
               const remarkBusy = isBusy('remark', row.rowKey)
               const attrBusy = isBusy('attribution', row.rowKey)
               /*
-               * preset 行的**云端 vs 盘上**三态（未下载 / 已下载 / 有更新）——
-               * 状态主词与按钮都从它出（见 `updateStateOf`）。以前"盘上字节认不出"那一档
-               * 把「内容异常」顶在最前面、按钮叫「重新下载」：用户被吓着，而云端明明只是
-               * 有更新。现在主词说「有更新」，认不出的实情在展开详情里有一行注记说全。
+               * **一行只派生一次**（2026-12-14）：徽章、详情头、操作列、快捷操作、
+               * 右键入口与 handler 都只读这一份结果。状态/动作/能不能点不再在视图里拼。
                */
-              const updateState =
-                row.presetState !== undefined ? updateStateOf(row.presetState) : undefined
-              /*
-               * ★ **更新状态唯一出口**（2026-10-29 第二代）：详情、徽章、操作列都读它。
-               *   「云端当前」那一行不归它管 —— 没有新版也照常显示。
-               */
-              const mkpCloudStatus = row.scope === 'cloud' && row.localState !== undefined
-              /*
-               * **这一行是"跟云端没关系的一份"**（2026-10-20 / 10-29）：复制 / 导入出来的，
-               * 而设置页「复制出来的也跟着云端更新」关着 ⇒ 云端换版不该在它身上报「有新版」。
-               * 判据只看后端那一格 + 来路账的 `provenanceKind`（不按名字猜）。
-               */
-              const detached = isDetachedCopy(row, copiesFollow)
-              const status =
-                row.kind === 'mkp_preset'
-                  ? updateStatusOf({
-                      basedOn: row.basedOn,
-                      basedOnFacts: row.basedOnFacts,
-                      currentReleaseVersion: row.currentReleaseVersion,
-                      detached,
-                      ownAttribution: row.ownAttribution,
-                      fallbackBlockedBy: row.fallbackBlockedBy,
-                      /*
-                       * 云端行：`localState` 回答"我这儿有没有一份基于它的"；
-                       * 本地行：这一份自己就在手上 ⇒ 恒为 `has`（不能让 undefined 把状态吞掉）。
-                       */
-                      localState: mkpCloudStatus
-                        ? row.localState
-                        : row.origin === 'local'
-                          ? 'has'
-                          : undefined,
-                    })
-                  : {
-                      /*
-                       * 切片器 / BBS 档：没有"跟云端哪一版"那套（`basedOn` 只对 MKP 预设成立），
-                       * 但**有没有新版**一样答得出 —— `presetState` 四态在源上算好，
-                       * 与列表徽章、右侧那颗「更新」同一个出口（`updateStateOf`）。
-                       * 原来这里整格写 null，于是详情右边「更新信息」永远是空的
-                       * （行上有「更新」按钮、那块却一个字都没有 —— 2026-11-17 作者截图）。
-                       */
-                      text: updateState === undefined ? null : UPDATE_STATE_TEXT[updateState],
-                      /*
-                       * 有新版就要说得出"该更新" —— `needsUpdate` 读 `status.action`，
-                       * 这一格一直写 `none` 的话，切片器档永远判成"不用更新"，
-                       * 详情里那些"有新版才该出现"的行也就永远不会出现。
-                       */
-                      action: updateState === 'update' ? ('update' as const) : ('none' as const),
-                      warn: row.presetState === 'tampered',
-                      hint: null,
-                    }
+              const derived = derivePresetStateOf(tr, row, copiesFollow)
+              const { status, updateState, detached } = derived
               const statusText = status.text === null ? null : tr(status.text, status.params)
               /* 当前发布由表按来源资产键算好；详情不再拿行自身归属现拼 */
               const currentReleaseVersion = row.currentReleaseVersion ?? null
@@ -1154,16 +1104,7 @@ export default function PresetTable({
                * 判定事实只用于「这一版属于」那一行的发布序号。
                */
               const verdictFacts = row.basedOnFacts
-              /* 云端较旧 ⇒ 一律不给更新（列表上也不显示任何徽章，详情里才说） */
-              const cloudIsOlder = row.scope === 'cloud' && row.basedOn === 'newer'
-              const needsUpdate = mkpCloudStatus
-                ? status.action === 'update'
-                : updateState === 'update' && !cloudIsOlder
-              /* 认不出是哪一版的注记只在展开详情里出现（tampered 那一档）——
-                 **MKP 档不出现**：那一档按 `localState` 说，不碰下载区四态（2026-10-09） */
-              const untrusted =
-                row.presetState === 'tampered' &&
-                !(row.scope === 'cloud' && row.localState !== undefined)
+              const { needsUpdate, gotIt, untrusted } = derived
               /*
                * 这一份在归档里有几个旧版本（换版本时被换下来的）。0 = 没有。
                * **本地文件那一份问都不问**：归档是云端版本生命周期的事，
@@ -1172,10 +1113,6 @@ export default function PresetTable({
                * —— 归档抽屉只留切片器档。
                */
               const archiveCount = row.origin === 'local' || mkp ? 0 : archiveCountOf(row.fileName)
-              /** 云端那一格：与目录一致的那一份在本机（切片器云端行看 `downloaded`，交付行看三态） */
-              const gotIt =
-                row.scope === 'cloud' &&
-                (row.presetState === undefined ? row.downloaded : row.presetState === 'ok')
               /* 来源那一格（列 + 展开详情共用）：三种来源三种说法，可定位的带 `locate` */
               const origin = originCellOf(tr, row)
               /*
@@ -1469,7 +1406,7 @@ export default function PresetTable({
                       */}
                       {row.scope === 'cloud' &&
                         (() => {
-                          const badge = cloudClaimBadge(row)
+                          const badge = cloudBadgeOf(derived)
                           return badge === null ? null : (
                             <span className={s.localState} data-state={badge.state}>
                               {tr(badge.text, badge.params)}
@@ -1577,6 +1514,7 @@ export default function PresetTable({
                        */
                       <CloudLocalAction
                         row={row}
+                        state={derived}
                         busy={downloadBusy}
                         onDownload={onDownload}
                       />
@@ -1831,19 +1769,22 @@ export default function PresetTable({
                                *   早先这里直接取 `CLOUD_LOCAL_TEXT[localState]`，绕过了
                                *   徽章那层分档 ⇒ 行上写「版本关系未知」、卡头仍写「有新版」。
                                */}
-                              {row.scope === 'cloud' &&
-                              row.localState !== undefined &&
-                              cloudClaimBadge(row) !== null
-                                ? tr(cloudClaimBadge(row)!.text, cloudClaimBadge(row)!.params)
-                                : row.presetState !== undefined
-                                  ? tr(UPDATE_STATE_TEXT[updateState ?? 'latest'])
-                                  : mkp && row.scope === 'local'
-                                    ? tr(ASSET_STATE_TEXT[row.live ? 'on' : 'off'])
-                                    : row.scope === 'local'
-                                      ? tr(LIVE_TEXT[kind][row.live ? 'on' : 'off'])
-                                      : row.downloaded
-                                        ? tr(CLOUD_STATE_TEXT.downloaded)
-                                        : tr(CLOUD_STATE_TEXT.pending)}
+                              {(() => {
+                                const badge = cloudBadgeOf(derived)
+                                if (badge !== null) return tr(badge.text, badge.params)
+                                if (row.presetState !== undefined) {
+                                  return tr(UPDATE_STATE_TEXT[updateState ?? 'latest'])
+                                }
+                                if (mkp && row.scope === 'local') {
+                                  return tr(ASSET_STATE_TEXT[row.live ? 'on' : 'off'])
+                                }
+                                if (row.scope === 'local') {
+                                  return tr(LIVE_TEXT[kind][row.live ? 'on' : 'off'])
+                                }
+                                return row.downloaded
+                                  ? tr(CLOUD_STATE_TEXT.downloaded)
+                                  : tr(CLOUD_STATE_TEXT.pending)
+                              })()}
                               {/*
                                * 「正在用」只在状态主词没说这件事时补 —— 主词已经写着
                                * 「在用 / 已复制」的（本地行 live 那一档）不再追加，

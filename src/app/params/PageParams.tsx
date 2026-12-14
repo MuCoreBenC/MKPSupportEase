@@ -24,7 +24,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { api } from '../../api'
 import type { BaselineSnapshot } from '../../api'
 import { STORAGE } from '../../api/storageKeys'
 import { msg, useT, useText, type Text } from '../../i18n'
@@ -45,6 +44,7 @@ import GcodeBlock from './GcodeBlock'
 import HistoryDrawer from './HistoryDrawer'
 import type { DrawerMode, HistoryView } from './HistoryDrawer'
 import { useDrawerWidth } from '../shared/useDrawerWidth'
+import { useClientVersion } from '../shared/clientVersion'
 import ParamCard from './ParamCard'
 import type { TowerSlot } from './ParamCard'
 import ResliceNotice from '../guide/ResliceNotice'
@@ -54,7 +54,7 @@ import { useLocalPickerRows } from '../presets/localPickerRows'
 import SearchField from './SearchField'
 import { DUAL_MIN_WIDTH, splitDualColumns, useWidth } from './cardLayout'
 import { ancestorsOf, descendantsOf } from './paramTreeSearch'
-import { clientLockFor } from './paramCapability'
+import { paramFieldCapabilityOf } from './paramCapability'
 import Icon from '../shell/icons'
 import TowerMap from './TowerMap'
 import type { TowerCoreProps } from './TowerCoreSvg'
@@ -303,20 +303,8 @@ export default function PageParams({
    * 是白拦一道（那屏里的采用 / 保持本来就是写操作）。
    */
   const [editMode, setEditMode] = useState(gateEdit !== true || openSyncOnStart)
-  /* 当前客户端版本：新版字段按它决定灰显锁定；读不到就不锁，不误伤老数据 */
-  const [clientVersion, setClientVersion] = useState('')
-  useEffect(() => {
-    let alive = true
-    api
-      .getAppVersion()
-      .then((v) => {
-        if (alive) setClientVersion(v)
-      })
-      .catch(() => {})
-    return () => {
-      alive = false
-    }
-  }, [])
+  /* 当前客户端版本：新版字段按它决定灰显锁定；全站只读这一份快照 */
+  const clientVersion = useClientVersion()
   /*
    * **带着没保存的草稿重开 → 直接进编辑模式**（2026-10-19）。
    *
@@ -984,19 +972,28 @@ export default function PageParams({
       ? undefined
       : { ...towerModeImplicitTexts, ...towerDragTexts }
 
+  /*
+   * 一行参数只问一次字段能力：发布字段表 / 客户端已知字段 / 最低客户端版本
+   * 三个事实在同一个纯函数里变成结论，徽章与控件锁定都只读它。
+   */
+  const fieldCapabilityOf = useCallback(
+    (key: string) =>
+      paramFieldCapabilityOf({
+        key,
+        requiresClientVersion: u.defOf(key)?.requiresClientVersion,
+        currentVersion: clientVersion,
+        manifestPaths: target?.fieldManifestPaths ?? undefined,
+        clientKnownFields: target?.clientKnownFields ?? undefined,
+      }),
+    [u, clientVersion, target?.fieldManifestPaths, target?.clientKnownFields],
+  )
   const clientLockedOf = useCallback(
-    (key: string) => clientLockFor(u.defOf(key)?.requiresClientVersion, clientVersion),
-    [u, clientVersion],
+    (key: string) => fieldCapabilityOf(key).clientLocked,
+    [fieldCapabilityOf],
   )
   const legacyFieldOf = useCallback(
-    (key: string) => {
-      const known = target?.clientKnownFields ?? undefined
-      if (known === undefined || known === null) return false
-      if (!key.startsWith('toolhead.compatProbe')) return false
-      const name = key.split('.').at(-1) ?? key
-      return !known.includes(name)
-    },
-    [target?.clientKnownFields],
+    (key: string) => fieldCapabilityOf(key).legacyField,
+    [fieldCapabilityOf],
   )
 
   const renderCards = (cards: ShownCard[]) => {

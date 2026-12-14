@@ -1,13 +1,14 @@
 /* 全局历史预设快照：按发布批次看完整预设列表，并允许强制下载指定发布。 */
 
 import { useEffect, useMemo, useState } from 'react'
-import { api, errorText } from '../../api'
-import type { PresetAssetRelease } from '../../api/contract'
+import { errorText } from '../../api'
+import type { AssetResolution, PresetAssetRelease } from '../../api/contract'
 import { msg, useT, useText, type Msg } from '../../i18n'
 import Modal from '../../components/modal/Modal'
 import { Btn } from '../ui/Controls'
 import { longStatText } from '../store/package'
 import { compareReleaseVersions } from './versionRangeText'
+import { deriveHistoryReleaseStateOf } from './presetDerivedState'
 import type { DeliveryPresetSource } from './presetTree'
 import s from './HistorySnapshotsModal.module.css'
 
@@ -21,6 +22,10 @@ interface Props {
   onSnapshotChange: () => void
   /** 云端文件名 → 本机实际下载过的发布版本；按文件认，不按同名版本猜 */
   downloadedByFile: Record<string, string[]>
+  /** 当前统一解析结果；历史行的兼容状态优先读它 */
+  assetResolutions: Record<string, AssetResolution>
+  /** 当前客户端版本，来自页面已取回的那一份 */
+  clientVersion: string
 }
 
 interface Snapshot {
@@ -31,12 +36,6 @@ interface Snapshot {
 
 const key = (p: { machineId: string; versionId: string }) => `${p.machineId}/${p.versionId}`
 
-function compatible(release: PresetAssetRelease, clientVersion: string): boolean {
-  if (release.compatibility && release.compatibility.schemaVersion > 2) return false
-  if (release.targetClientVersions === undefined || release.targetClientVersions.length === 0) return true
-  return release.targetClientVersions.includes(clientVersion)
-}
-
 export default function HistorySnapshotsModal({
   open,
   host,
@@ -46,18 +45,15 @@ export default function HistorySnapshotsModal({
   onFetch,
   onSnapshotChange,
   downloadedByFile,
+  assetResolutions,
+  clientVersion,
 }: Props) {
   const tr = useT()
   const textOf = useText()
-  const [clientVersion, setClientVersion] = useState('')
   const [picked, setPicked] = useState('')
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [receipt, setReceipt] = useState<Msg | null>(null)
-
-  useEffect(() => {
-    if (open) void api.getAppVersion().then(setClientVersion).catch(() => setClientVersion(''))
-  }, [open])
 
   const snapshots = useMemo<Snapshot[]>(() => {
     const groups = new Map<string, Snapshot>()
@@ -154,10 +150,17 @@ export default function HistorySnapshotsModal({
           {snapshots.length === 0 && <p className={s.empty}>{tr('presets.history.empty')}</p>}
         </aside>
         <section className={s.list}>
-          {rows.map(({ preset, release, changed }) => {
-            const ok = release === undefined || compatible(release, clientVersion)
-            const version = release?.version ?? picked
-            const downloaded = (downloadedByFile[preset.fileName] ?? []).includes(version)
+          {rows.map(({ preset, release }) => {
+            const state = deriveHistoryReleaseStateOf({
+              release,
+              picked,
+              resolution: assetResolutions[`mkp:${key(preset)}`] ?? null,
+              clientVersion,
+              downloaded: (downloadedByFile[preset.fileName] ?? []).includes(
+                release?.version ?? picked,
+              ),
+            })
+            const { version, changed, downloaded, compatible: ok } = state
             return (
               <div className={s.row} key={preset.uid}>
                 <div className={s.name}>

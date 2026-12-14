@@ -60,6 +60,7 @@ import { activePresetSnapshot, appStateMutated, useActivePreset } from '../state
 import {
   deliveryMutated,
   deliveryRevisionNow,
+  useCopiesFollowCloud,
   useDeliveryRevision,
   usePresetPrefsRevision,
   useSourceRevision,
@@ -113,6 +114,7 @@ import {
   sourceKeyOf,
   sourceLabelOf,
 } from './presetTree'
+import { derivePresetActionOf } from './presetDerivedState'
 import type {
   PresetCloudRow,
   PresetFilterCounts,
@@ -1970,6 +1972,8 @@ export interface PresetPage {
 export function usePresetPage(data: PresetData): PresetPage {
   /* 两张表要措辞（行上的「下载区 mkp · …」那种），所以这一层也要取当前语言 */
   const tr = useT()
+  /* 复制件是否跟云端：统计条与所有动作入口共用这一格 */
+  const copiesFollowCloud = useCopiesFollowCloud()
   /*
    * 搜索词与两条分段控件都记在会话里：切到参数页对一眼再回来，不该复位成「MKP / 本地」
    * 并把搜索词清空（见 useSessionState 的理由）。默认落在 MKP + 本地 —— 用户打开这一页
@@ -2200,23 +2204,20 @@ export function usePresetPage(data: PresetData): PresetPage {
    *   切片器   看 `presetState`：未下载 / 旧版本 / 内容异常（三档都是"要处理"）
    */
   const pending = useMemo(() => {
-    const rows = cloudBase.rows.filter((r) =>
-      r.localState !== undefined
-        ? r.localState === 'none' || r.localState === 'stale'
-        : r.origin === 'preset' && r.presetState !== undefined && r.presetState !== 'ok',
-    )
+    /* 统计条与操作列读同一动作结论：不再按 localState / presetState 自己数一遍 */
+    const actions = cloudBase.rows.map((row) => ({
+      row,
+      facts: derivePresetActionOf(row, copiesFollowCloud),
+    }))
+    const rows = actions.filter(({ facts }) => facts.action !== 'none')
     return {
-      fileNames: rows.map((r) => r.fileName),
-      missing: rows.filter((r) =>
-        r.localState !== undefined ? r.localState === 'none' : r.presetState === 'missing',
-      ).length,
-      stale: rows.filter((r) =>
-        r.localState !== undefined ? r.localState === 'stale' : r.presetState === 'old',
-      ).length,
-      tampered: rows.filter((r) => r.presetState === 'tampered').length,
+      fileNames: rows.map(({ row }) => row.fileName),
+      missing: rows.filter(({ facts }) => facts.action === 'download').length,
+      stale: rows.filter(({ facts }) => facts.action === 'update').length,
+      tampered: rows.filter(({ row, facts }) => facts.untrusted || row.presetState === 'tampered').length,
       total: rows.length,
     }
-  }, [cloudBase.rows])
+  }, [cloudBase.rows, copiesFollowCloud])
 
   /*
    * 切片器的喷嘴 / 层高：可选项从**没筛过**的当前表里取（筛过的行会让选项一个个消失），

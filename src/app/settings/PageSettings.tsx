@@ -106,6 +106,7 @@ import {
 } from '../shared/slicer'
 /* 更新会话那一份事实（与标题栏指示器共用同一个快照；2026-11-06 合并两处入口） */
 import { checkSoftwareUpdateNow, useSoftwareUpdate } from '../shared/softwareUpdate'
+import { currentClientVersion, useClientVersion } from '../shared/clientVersion'
 /* 自绘下拉共用件（#33）：项目里的下拉一律用它，原生 `<select>` 一个不留 */
 import { SelectField } from '../../components/field'
 import type { FieldOption } from '../../components/field'
@@ -616,8 +617,8 @@ export default function PageSettings({
   /* 手动检查失败的原因（断网 / 没配源 / 远端没发 release.json）—— 与「没有新版」严格分开 */
   const [updateErr, setUpdateErr] = useState<string | null>(null)
   const [updateBusy, setUpdateBusy] = useState(true)
-  /* 问更新读到的那份「当前版本」：即使远端问不到也要能显示它（它来自构建期，一定拿得到） */
-  const [appVersion, setAppVersion] = useState('')
+  /* 当前版本来自全站共享快照，不再由这一页单独问一次 */
+  const appVersion = useClientVersion()
   /* 哪一档：绿色版 / 安装版。版本号旁边摆出来，两档更新链不同 */
   const [installFlavor, setInstallFlavor] = useState('')
 
@@ -810,24 +811,20 @@ export default function PageSettings({
     setUpdateBusy(true)
     setUpdateErr(null)
     try {
-      const [version, flavor, snap] = await Promise.all([
-        api.getAppVersion().catch(() => ''),
-        api.getInstallFlavor().catch(() => ''),
-        /* 检查事务：成功与失败都写进快照；失败这里照旧抛，原因摆在下面那行 */
-        checkSoftwareUpdateNow(),
-      ])
-      setAppVersion(version || snap.currentVersion)
+      const flavor = await (async () => {
+        await Promise.all([
+          currentClientVersion(),
+          /* 检查事务：成功与失败都写进快照；失败这里照旧抛，原因摆在下面那行 */
+          checkSoftwareUpdateNow(),
+        ])
+        return api.getInstallFlavor().catch(() => '')
+      })()
       setInstallFlavor(flavor)
     } catch (e) {
       /* 没配源 / 离线 / 远端还没发 release.json：都不该让设置页出问题 ——
          快照里留着上次的候选，`checked.ok=false`；这里把原因摆出来 */
       setUpdateErr(errorText(e))
-      const [v, flavor] = await Promise.all([
-        api.getAppVersion().catch(() => ''),
-        api.getInstallFlavor().catch(() => ''),
-      ])
-      setAppVersion(v)
-      setInstallFlavor(flavor)
+      setInstallFlavor(await api.getInstallFlavor().catch(() => ''))
       await refreshUpdate()
     } finally {
       setUpdateBusy(false)
