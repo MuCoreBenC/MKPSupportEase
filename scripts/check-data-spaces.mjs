@@ -57,15 +57,15 @@ for (const space of SPACES) {
   check(`${space} catalogSchema=1`, catalog.catalogSchema === 1)
   const isDevSnapshot = space === 'development'
   check(
-    `${space} ${isDevSnapshot ? 'files 非空（测试快照）' : 'files 为空（M0 不伪造资产）'}`,
-    Array.isArray(catalog.files) && (isDevSnapshot ? catalog.files.length > 0 : catalog.files.length === 0)
+    `${space} files 非空（共享资产由唯一源生成）`,
+    Array.isArray(catalog.files) && catalog.files.length > 0
   )
   const releases = Array.isArray(catalog.assetReleases) ? catalog.assetReleases : []
   const devReleasesAreFixtures = releases.every((r) =>
     r?.assetKind === 'mkp' && typeof r.tag === 'string' && r.tag.startsWith('test-preset-v')
   )
   check(
-    `${space} ${isDevSnapshot ? 'assetReleases 只含测试候选' : 'assetReleases 为空（不伪造正式 Release）'}`,
+    `${space} ${isDevSnapshot ? 'assetReleases 只含测试候选' : 'assetReleases 为空（模型不进预设发布索引）'}`,
     Array.isArray(catalog.assetReleases) && (isDevSnapshot ? devReleasesAreFixtures : releases.length === 0),
     isDevSnapshot && !devReleasesAreFixtures ? 'development 只接受 test-preset-v* 候选，正式 preset-v* 仍禁止' : undefined
   )

@@ -5,10 +5,125 @@
   "structureSignature": "",
   "sourceChannel": "official",
   "machines": [],
-  "assets": [],
+  "assets": [
+    {
+      "id": "mkp-support-test-models",
+      "type": "model",
+      "name": "MKP 支撑测试模型（多模型拼盘）",
+      "path": "models/MKP_support_test_models.3mf",
+      "delivery": "download"
+    },
+    {
+      "id": "precise-calibration",
+      "type": "model",
+      "name": "精密校准模型",
+      "path": "models/Precise_Calibration.3mf",
+      "delivery": "download",
+      "calibration": "Precise"
+    },
+    {
+      "id": "precise-calibration-ext",
+      "type": "model",
+      "name": "精密校准模型（加长版）",
+      "path": "models/Precise_Calibration_ext.3mf",
+      "delivery": "download",
+      "calibration": "Precise"
+    },
+    {
+      "id": "zoffset-calibration",
+      "type": "model",
+      "name": "Z 轴偏移校准模型",
+      "path": "models/ZOffset_Calibration.3mf",
+      "delivery": "download",
+      "calibration": "ZOffset"
+    },
+    {
+      "id": "zoffset-calibration-ext",
+      "type": "model",
+      "name": "Z 轴偏移校准模型（加长版）",
+      "path": "models/ZOffset_Calibration_ext.3mf",
+      "delivery": "download",
+      "calibration": "ZOffset"
+    },
+    {
+      "id": "calibration-combined",
+      "type": "model",
+      "name": "校准模型（二合一 · Z + XY）",
+      "path": "models/Calibration_Combined.3mf",
+      "delivery": "download",
+      "calibration": "Combined"
+    }
+  ],
   "groups": [],
   "bundles": [],
-  "files": [],
+  "files": [
+    {
+      "kind": "model",
+      "fileName": "MKP_support_test_models.3mf",
+      "path": "assets/models/MKP_support_test_models.3mf",
+      "remotePath": "presets/assets/models/MKP_support_test_models.3mf",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "2fd5eec666ebd4b9194ac03b7d8fdc6056ec326249645eb3b5e7c6fc82627522",
+      "size": 2975059
+    },
+    {
+      "kind": "model",
+      "fileName": "Precise_Calibration.3mf",
+      "path": "assets/models/Precise_Calibration.3mf",
+      "remotePath": "presets/assets/models/Precise_Calibration.3mf",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "93862ecd927361b695fea63115288a403d9f562f66c4d4a644a58bbd2308f26a",
+      "size": 387352
+    },
+    {
+      "kind": "model",
+      "fileName": "Precise_Calibration_ext.3mf",
+      "path": "assets/models/Precise_Calibration_ext.3mf",
+      "remotePath": "presets/assets/models/Precise_Calibration_ext.3mf",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "043e2f5b8c76c94851a3bbcc2523c5911524a9b4d97928d24a0e2c5e3ac73352",
+      "size": 182371
+    },
+    {
+      "kind": "model",
+      "fileName": "ZOffset_Calibration.3mf",
+      "path": "assets/models/ZOffset_Calibration.3mf",
+      "remotePath": "presets/assets/models/ZOffset_Calibration.3mf",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "a7ec8d54e2f9b51fffb73e7ec793882dd84b375d57af918cbb1e2a90f5608fe5",
+      "size": 290340
+    },
+    {
+      "kind": "model",
+      "fileName": "ZOffset_Calibration_ext.3mf",
+      "path": "assets/models/ZOffset_Calibration_ext.3mf",
+      "remotePath": "presets/assets/models/ZOffset_Calibration_ext.3mf",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "1320c3725b879f64217053bc4d3079e6bfb76395b1acc83f0ee1bc416ad79b2a",
+      "size": 160242
+    },
+    {
+      "kind": "model",
+      "fileName": "Calibration_Combined.3mf",
+      "path": "assets/models/Calibration_Combined.3mf",
+      "remotePath": "presets/assets/models/Calibration_Combined.3mf",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "7b4a38c9c72d7b775d0bf1c6d7f5d8603c124ba4046e61021087b2c4a20e7551",
+      "size": 335732
+    }
+  ],
   "generatedAtByFile": {},
   "assetReleases": [],
   "compatibilityRules": [],

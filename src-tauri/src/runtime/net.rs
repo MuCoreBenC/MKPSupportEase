@@ -948,6 +948,7 @@ mod tests {
             version_id: "STANDARD".to_owned(),
             sha256: Some(super::super::catalog::hex(&sha2::Sha256::digest(content))),
             size: Some(content.len() as u64),
+            ..Default::default()
         }
     }
 
@@ -1012,6 +1013,7 @@ mod tests {
             version_id: String::new(),
             sha256: Some(super::super::catalog::hex(&sha2::Sha256::digest(&content))),
             size: Some(content.len() as u64),
+            ..Default::default()
         };
         let server = TestServer::start(vec![Reply::Bytes(content.clone())]);
         let root = fresh_root();
@@ -1046,6 +1048,7 @@ mod tests {
             version_id: String::new(),
             sha256: Some(super::super::catalog::hex(&sha2::Sha256::digest(&content))),
             size: Some(content.len() as u64),
+            ..Default::default()
         };
         let server = TestServer::start(vec![Reply::Bytes(content.clone())]);
         let root = fresh_root();

@@ -681,6 +681,7 @@ mod tests {
                     version_id: "fast".to_owned(),
                     sha256: Some("abc".to_owned()),
                     size: Some(10),
+                    ..Default::default()
                 },
                 CatalogFile {
                     kind: catalog::kind::BBS_CONFIG.to_owned(),
@@ -690,6 +691,7 @@ mod tests {
                     version_id: String::new(),
                     sha256: Some("def".to_owned()),
                     size: Some(20),
+                    ..Default::default()
                 },
             ],
             ..Default::default()
@@ -723,6 +725,7 @@ mod tests {
             version_id: "fast".to_owned(),
             sha256: Some("abc".to_owned()),
             size: Some(10),
+            ..Default::default()
         };
         let mut c = Catalog {
             min_client_version: Some("0.0.6".to_owned()),
@@ -754,6 +757,7 @@ mod tests {
             version_id: String::new(),
             sha256: Some("digest-a".to_owned()),
             size: Some(10),
+            ..Default::default()
         };
         let mut c = Catalog {
             files: vec![f],

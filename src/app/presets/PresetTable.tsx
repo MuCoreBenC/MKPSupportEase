@@ -518,8 +518,6 @@ interface Props {
     machineId: string,
     versionId: string,
   ) => Promise<void>
-  /** 旧摘要副本重绑到当前开发快照（只改来源记录，正文不动） */
-  onRebindDevSnapshot?: (row: PresetTableRow) => Promise<void>
   /** 当前结构规则对应的客户端适用范围（只读展示） */
   clientRangeText?: string | null
   /**
@@ -593,7 +591,6 @@ export default function PresetTable({
   remarks,
   onSetRemark,
   onSetAttribution,
-  onRebindDevSnapshot,
   clientRangeText,
   usage,
   copiesFollow,
@@ -1058,27 +1055,18 @@ export default function PresetTable({
               const downloadedReleaseVersion = row.basedOnFacts?.sourceReleaseVersion ?? null
               const downloadedVersionRow = (() => {
                 const facts = row.basedOnFacts
-                const dev = facts?.devRev?.replace(/^dev-rev-/, '').slice(0, 7) ?? null
                 const version = facts?.sourceReleaseVersion ?? null
-                const label = version ?? dev
+                const sourceSha = facts?.devRev?.replace(/^dev-rev-/, '').slice(0, 7) ?? null
+                /* devRev 只作旧来源兼容标识，不再换成“开发快照”这一套显示 */
+                const label = version ?? sourceSha
                 if (label === null) return null
                 const at = facts?.sourceVersionAt ?? null
                 return (
                   <div
                     className={s.dRow}
-                    data-tip={tr(
-                      version === null
-                        ? 'presets.table.detail.key.downloadedDevSnapshot'
-                        : 'presets.table.detail.key.downloadedCloudRelease.why',
-                    )}
+                    data-tip={tr('presets.table.detail.key.sourceVersion.why')}
                   >
-                    <span className={s.dKey}>
-                      {tr(
-                        version === null
-                          ? 'presets.table.detail.key.downloadedDevSnapshot'
-                          : 'presets.table.detail.key.downloadedCloudRelease',
-                      )}
-                    </span>
+                    <span className={s.dKey}>{tr('presets.table.detail.key.sourceVersion')}</span>
                     <span className={s.dVal}>
                       {at === null ? label : `${label} · ${longStatText(at) ?? at}`}
                     </span>
@@ -1099,11 +1087,6 @@ export default function PresetTable({
                 )
               /* 云端交付行现在也带这一格（本机那份是哪次下载进来的），不再按 origin 掐掉 */
               const obtainedUnix = row.obtainedUnix ?? null
-              /*
-               * 版本判定**不再单独画一格**：结论与右列「更新状态」是同一件事。
-               * 判定事实只用于「这一版属于」那一行的发布序号。
-               */
-              const verdictFacts = row.basedOnFacts
               const { needsUpdate, gotIt, untrusted } = derived
               /*
                * 这一份在归档里有几个旧版本（换版本时被换下来的）。0 = 没有。
@@ -2138,18 +2121,10 @@ export default function PresetTable({
                                           {tr(UPDATE_ACTION_TEXT.update)}
                                         </button>
                                       )}
-                                    {row.origin === 'local' &&
-                                      verdictFacts?.needsDevIdentityRebind === true &&
-                                      onRebindDevSnapshot !== undefined && (
-                                        <button
-                                          type="button"
-                                          className={`${s.updateBtn} ${s.dInlineAction}`}
-                                          disabled={downloadBusy}
-                                          onClick={() => onRebindDevSnapshot(row)}
-                                        >
-                                          {tr('presets.table.detail.rebindSnapshot')}
-                                        </button>
-                                      )}
+                                    {/*
+                                      旧开发身份重绑只留在后端兼容路径，用户端不再暴露；
+                                      来源版本统一显示为普通来源事实。
+                                    */}
                                   </span>
                                 </div>
                               )}

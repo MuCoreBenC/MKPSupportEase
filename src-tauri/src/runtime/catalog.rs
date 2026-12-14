@@ -450,13 +450,24 @@ pub fn dest_of_asset(asset: &crate::presetdata::Asset) -> Option<String> {
 /// 详见总纲 §1③「catalog 的一生：bootstrap → OTA → 当前」。
 ///
 /// `path` 是相对**内部根**的落点（铁律 3），形状统一为 `mkp/<kind 目录>/…`。
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CatalogFile {
     pub kind: String,
     /// 界面上的名字与下载时用的键。**必须唯一** —— 批量下载按它分辨"哪一份成了"
     pub file_name: String,
     pub path: String,
+    /**
+     * 云端取字节的相对路径；缺省时用 `path`。
+     *
+     * 共享资产（模型等）只有一份人工源，目录条目进三个数据空间，但字节不复制：
+     * `path` 仍是本机落点，`remotePath` 指回仓库里的唯一源。
+     */
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_path: Option<String>,
+    /// `repo` = `remotePath` 相对仓库根；缺省 = 相对 `source.json` 的 `filesRoot`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_root: Option<String>,
     /// 归属机型。**非预设类的资产没有版本概念时为空串**（空串 = 不适用，不是"没查出来"）
     pub machine_id: String,
     pub version_id: String,
@@ -468,6 +479,25 @@ pub struct CatalogFile {
 }
 
 impl CatalogFile {
+    /// 普通交付文件：远端锚就用本机落点，调用方只补业务字段。
+    pub fn new(
+        kind: impl Into<String>,
+        path: impl Into<String>,
+        file_name: impl Into<String>,
+    ) -> Self {
+        Self {
+            kind: kind.into(),
+            file_name: file_name.into(),
+            path: path.into(),
+            remote_path: None,
+            remote_root: None,
+            machine_id: String::new(),
+            version_id: String::new(),
+            sha256: None,
+            size: None,
+        }
+    }
+
     /// 下载校验的期望值。`None` **不是"校验通过"**，是"这份期望值不在这一侧"——
     /// 调用方据此跳过字节校验，交给 OTA 目录生效后的那次下载。
     pub fn expected_sha(&self) -> Option<&str> {
@@ -821,6 +851,7 @@ impl Catalog {
                     version_id: v.id.clone(),
                     sha256,
                     size,
+                    ..Default::default()
                 });
             }
         }
@@ -895,6 +926,7 @@ impl Catalog {
                 version_id: String::new(),
                 sha256,
                 size,
+                ..Default::default()
             });
         }
 

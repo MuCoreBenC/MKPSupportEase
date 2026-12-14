@@ -150,6 +150,7 @@ mod tests {
             version_id: "standard".to_owned(),
             sha256: sha.map(str::to_owned),
             size: None,
+            ..Default::default()
         }
     }
 

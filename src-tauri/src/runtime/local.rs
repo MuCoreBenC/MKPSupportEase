@@ -1923,6 +1923,7 @@ mod tests {
             version_id: "STANDARD".to_owned(),
             sha256: Some(source_record::sha256_hex(content)),
             size: Some(content.len() as u64),
+            ..Default::default()
         }
     }
 

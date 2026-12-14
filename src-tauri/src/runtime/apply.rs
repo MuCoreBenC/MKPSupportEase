@@ -157,6 +157,7 @@ mod tests {
             version_id: "standard".to_owned(),
             sha256: None,
             size: None,
+            ..Default::default()
         }
     }
 

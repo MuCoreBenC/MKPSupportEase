@@ -401,6 +401,7 @@ mod tests {
             version_id: "STANDARD".to_owned(),
             sha256: Some(hex(&Sha256::digest(content))),
             size: Some(content.len() as u64),
+            ..Default::default()
         }
     }
 

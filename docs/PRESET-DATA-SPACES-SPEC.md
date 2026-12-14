@@ -25,6 +25,10 @@
 | 统一解析 | 三空间共用同一 `resolve_assets`，只读各自 Catalog；客户端不拼目录、不按版本号硬编码物理路径 |
 | 兼容判据 | 结构签名 + 能力规则决定能否读取；客户端版本号只进兼容规则，不决定物理目录 |
 | Resolution 下载 | 下载目标一律由后端 Resolution 决定，前端不自行维护第二套文件定位 |
+| 一份人工源 | `presets/**` 是唯一可编辑源；三空间只放生成物，模型字节只在 `presets/assets/models/` 留一份，不在各空间复制 |
+| 声明与唯一源一致 | `catalog.assets[].delivery='download'` 的模型必须在同空间 `catalog.files[]` 有条目；条目用 `remoteRoot='repo'` + `remotePath='presets/assets/models/…'` 指回唯一源，SHA/size 由该字节计算，缺口由 `check:file-truth` 拦截 |
+| 模型不是预设版本 | 模型走 `catalog.files[]` 固定交付件管道，不进 `assetReleases`；同一目录条目生成到 production / development / testing，本机落点仍是各空间 `assets/models/` |
+| 共享源寻址 | Resolver 只按 `source.json` 与 `catalog.files[].remotePath/remoteRoot` 拼远端地址；`path` 始终表达本机落点，前端不拼 URL |
 
 ### 1.3 旧文档过时结论（禁止照抄）
 

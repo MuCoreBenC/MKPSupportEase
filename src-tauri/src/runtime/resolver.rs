@@ -297,7 +297,15 @@ impl SourceResolver {
                         &[("v1", &why.to_string())],
                     ))
                 })?;
-                let remote = join(&self.files_root()?, &file.path);
+                let remote_path = file.remote_path.as_deref().unwrap_or(&file.path);
+                validate_rel_ref(remote_path).map_err(|_| {
+                    AppError::corrupted(messages::text("ui.runtime.resolver.sub_path", &[]))
+                })?;
+                let remote = if file.remote_root.as_deref() == Some("repo") {
+                    join(&self.repo_root()?, remote_path)
+                } else {
+                    join(&self.files_root()?, remote_path)
+                };
                 let local = self
                     .internal_root
                     .as_ref()
@@ -320,6 +328,18 @@ impl SourceResolver {
                 &[("other", other)],
             ))),
         }
+    }
+
+    /// 数据源 URL 里的仓库根：`<repo>/preset-data/<space>/delivery/…` → `<repo>`。
+    /// 只用于 `remoteRoot='repo'` 的共享资产；不从用户配置里猜路径。
+    fn repo_root(&self) -> Result<String, AppError> {
+        let at = self.delivery.find("/preset-data/").ok_or_else(|| {
+            AppError::invalid_argument(messages::text(
+                "ui.runtime.resolver.444",
+                &[("url", &self.delivery)],
+            ))
+        })?;
+        Ok(self.delivery[..at].to_owned())
     }
 
     fn catalog_local(&self) -> Option<PathBuf> {
@@ -463,11 +483,38 @@ mod tests {
             kind: kind.to_owned(),
             file_name: name.to_owned(),
             path: path.to_owned(),
+            remote_path: None,
+            remote_root: None,
             machine_id: String::new(),
             version_id: String::new(),
             sha256: None,
             size: None,
         }
+    }
+
+    #[test]
+    fn shared_repo_asset_uses_one_source_and_local_space_path() {
+        const DELIVERY: &str = "https://gitee.com/MuCoreBenC/MKPSupportEase/raw/feat%2Fpreset-versioning-rework/preset-data/development/delivery";
+        let mut file = mk_entry(
+            "model",
+            "assets/models/MKP_support_test_models.3mf",
+            "MKP_support_test_models.3mf",
+        );
+        file.remote_path = Some("presets/assets/models/MKP_support_test_models.3mf".to_owned());
+        file.remote_root = Some("repo".to_owned());
+        let got = resolver_for(DELIVERY)
+            .resolve(ResourceRef::Entry(&file))
+            .expect("共享源该解析得动");
+        assert_eq!(
+            got.remote(),
+            Some("https://gitee.com/MuCoreBenC/MKPSupportEase/raw/feat%2Fpreset-versioning-rework/presets/assets/models/MKP_support_test_models.3mf")
+        );
+        assert_eq!(
+            got.local(),
+            Some(std::path::Path::new(
+                "/appdata/assets/models/MKP_support_test_models.3mf"
+            ))
+        );
     }
 
     /// **Golden Fixture —— 地址一页纸**（`RESOURCE-ADDRESSING-ROADMAP.md` §6.2）。

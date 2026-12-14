@@ -1964,6 +1964,7 @@ mod tests {
             version_id: "fast".to_owned(),
             sha256: None,
             size: None,
+            ..Default::default()
         };
         let err = gate_catalog_file(&catalog, &file).unwrap_err();
         assert_eq!(

@@ -1925,6 +1925,10 @@ export interface RuntimeCatalogFile {
   kind: string
   fileName: string
   path: string
+  /** 远端取字节的相对路径；缺省用 `path`。共享唯一源用它指回仓库源树 */
+  remotePath?: string | null
+  /** `repo` = `remotePath` 相对仓库根；缺省相对 `filesRoot` */
+  remoteRoot?: string | null
   machineId: string
   versionId: string
   sha256: string

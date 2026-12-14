@@ -46,6 +46,7 @@ mod tests {
             version_id: String::new(),
             sha256: None,
             size: None,
+            ..Default::default()
         }
     }
 

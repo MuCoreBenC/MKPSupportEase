@@ -40,6 +40,7 @@ export interface Tab {
 export const tabs: Tab[] = [
   { id: 'machine', label: 'tabs.home' },
   { id: 'preset', label: 'tabs.presets' },
+  { id: 'files', label: 'tabs.files' },
   { id: 'calib', label: 'tabs.calib' },
   { id: 'bbs', label: 'tabs.bbs' },
   { id: 'report', label: 'tabs.report' },

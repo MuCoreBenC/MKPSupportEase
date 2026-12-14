@@ -2931,6 +2931,7 @@ mod tests {
             version_id: String::new(),
             sha256: sha,
             size,
+            ..Default::default()
         };
         let catalog = Catalog {
             files: vec![

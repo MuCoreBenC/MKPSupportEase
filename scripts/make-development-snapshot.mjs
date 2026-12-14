@@ -12,6 +12,7 @@ import { join, dirname, relative } from 'node:path'
 import { createHash } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { applyCompatFixtures } from './lib/development-fixtures.mjs'
+import { syncSharedAssets } from './lib/shared-assets.mjs'
 
 const ROOT = process.cwd()
 const SPACE = 'development'
@@ -21,7 +22,8 @@ const SPACE_ROOT = join(ROOT, 'preset-data', SPACE)
 const DST_DELIVERY = join(SPACE_ROOT, 'delivery')
 const DST_ASSETS = join(SPACE_ROOT, 'assets')
 
-/* 首次测试不需要的巨型资产：不复制，也不留在 catalog/manifest 里。
+/* 渲染源稿不交付；共享模型字节只在 presets/assets/models 里保留一份，
+   catalog.files 用 remotePath/remoteRoot 指向它，不复制进快照。
    guides/source 是渲染源稿，交付面用的是同目录的 rendered.webp。 */
 const EXCLUDED = new Set([
   'assets/models/MKP_support_test_models.3mf',
@@ -154,6 +156,8 @@ for (const asset of manifest.assets ?? []) {
   asset.size = f.size
 }
 writeJson(manifestPath, manifest)
+/* 模型字节、catalog.assets/files、manifest.assets 都由同一人工源补齐并校验。 */
+syncSharedAssets(ROOT, SPACE)
 
 const tagBook = readJson(tagBookPath)
 tagBook.catalogId = 'support-ease'

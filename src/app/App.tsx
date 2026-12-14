@@ -52,6 +52,7 @@ import Skeleton from './shared/Skeleton'
  * ★ 动态 import 的路径必须是字面量（Vite 要在构建期静态分析出 chunk）。
  */
 const PagePresets = lazy(() => import('./presets/PagePresets'))
+const PageFiles = lazy(() => import('./files/PageFiles'))
 const PageCalib = lazy(() => import('./calib/PageCalib'))
 const PageBbs = lazy(() => import('./bbs/PageBbs'))
 const PageReport = lazy(() => import('./report/PageReport'))
@@ -635,6 +636,9 @@ export default function App() {
                   onOpenSettings={openSettings}
                   pending={pendingPresets}
                 />
+              </PageSlot>
+              <PageSlot hidden={tab !== 'files'} page="files" owner="files" layout="list">
+                <PageFiles />
               </PageSlot>
               <PageSlot hidden={tab !== 'calib'} page="calib" owner="calib" layout="wizard">
                 <PageCalib />

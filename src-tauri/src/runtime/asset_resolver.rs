@@ -634,6 +634,7 @@ mod tests {
                 version_id: "lite".to_owned(),
                 sha256: Some("d2".to_owned()),
                 size: Some(10),
+                ..Default::default()
             }],
             ..Catalog::default()
         };
@@ -753,6 +754,34 @@ mod tests {
         });
         assert_eq!(out[0].chosen.as_ref().unwrap().version, "0.21.1.0");
         assert_eq!(out[1].chosen.as_ref().unwrap().version, "3");
+    }
+
+    #[test]
+    fn source_channel_does_not_change_resolution() {
+        let releases = vec![mkp("0.19.1.8", 1), mkp("0.21.1.0", 3)];
+        let client = ClientCapabilities {
+            supported_schema_versions: vec![1, 2],
+            capabilities: vec![],
+            client_version: None,
+        };
+        let requests = vec![AssetRequest {
+            asset_kind: AssetKind::Mkp,
+            asset_key: "A1_MINI-fast".into(),
+        }];
+        let resolve_with = |channel: Option<&str>| {
+            resolve_assets(&ResolveInput {
+                releases: &releases,
+                rules: &[],
+                channel,
+                client: &client,
+                requests: &requests,
+                field_manifest: None,
+            })
+        };
+        let official = resolve_with(Some("official"));
+        let development = resolve_with(Some("development"));
+        assert_eq!(official, development);
+        assert_eq!(official[0].chosen.as_ref().unwrap().version, "0.19.1.8");
     }
 
     #[test]

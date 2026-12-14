@@ -1,6 +1,63 @@
 {
-  "tagSchema": 2,
-  "catalogId": "support-ease",
-  "entries": [],
-  "catalogHash": "m0-production-placeholder"
+  "manifestVersion": 3,
+  "channel": "production",
+  "updated": null,
+  "minimumClient": "0.0.6",
+  "version": "",
+  "assets": [
+    {
+      "id": "mkp-support-test-models",
+      "resourceType": "model",
+      "machineId": "",
+      "fileName": "MKP_support_test_models.3mf",
+      "relativePath": "assets/models/MKP_support_test_models.3mf",
+      "sha256": "2fd5eec666ebd4b9194ac03b7d8fdc6056ec326249645eb3b5e7c6fc82627522",
+      "size": 2975059
+    },
+    {
+      "id": "precise-calibration",
+      "resourceType": "model",
+      "machineId": "",
+      "fileName": "Precise_Calibration.3mf",
+      "relativePath": "assets/models/Precise_Calibration.3mf",
+      "sha256": "93862ecd927361b695fea63115288a403d9f562f66c4d4a644a58bbd2308f26a",
+      "size": 387352
+    },
+    {
+      "id": "precise-calibration-ext",
+      "resourceType": "model",
+      "machineId": "",
+      "fileName": "Precise_Calibration_ext.3mf",
+      "relativePath": "assets/models/Precise_Calibration_ext.3mf",
+      "sha256": "043e2f5b8c76c94851a3bbcc2523c5911524a9b4d97928d24a0e2c5e3ac73352",
+      "size": 182371
+    },
+    {
+      "id": "zoffset-calibration",
+      "resourceType": "model",
+      "machineId": "",
+      "fileName": "ZOffset_Calibration.3mf",
+      "relativePath": "assets/models/ZOffset_Calibration.3mf",
+      "sha256": "a7ec8d54e2f9b51fffb73e7ec793882dd84b375d57af918cbb1e2a90f5608fe5",
+      "size": 290340
+    },
+    {
+      "id": "zoffset-calibration-ext",
+      "resourceType": "model",
+      "machineId": "",
+      "fileName": "ZOffset_Calibration_ext.3mf",
+      "relativePath": "assets/models/ZOffset_Calibration_ext.3mf",
+      "sha256": "1320c3725b879f64217053bc4d3079e6bfb76395b1acc83f0ee1bc416ad79b2a",
+      "size": 160242
+    },
+    {
+      "id": "calibration-combined",
+      "resourceType": "model",
+      "machineId": "",
+      "fileName": "Calibration_Combined.3mf",
+      "relativePath": "assets/models/Calibration_Combined.3mf",
+      "sha256": "7b4a38c9c72d7b775d0bf1c6d7f5d8603c124ba4046e61021087b2c4a20e7551",
+      "size": 335732
+    }
+  ]
 }

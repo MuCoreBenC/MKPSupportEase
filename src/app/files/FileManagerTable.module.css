@@ -1,0 +1,81 @@
+.wrap {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-body);
+}
+
+.table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line-strong);
+  background: var(--surface-solid);
+  font-size: var(--fs-label);
+  font-weight: 500;
+  color: var(--text-3);
+  text-align: left;
+}
+
+.table td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text-1);
+  vertical-align: middle;
+}
+
+.table tbody tr:hover {
+  background: var(--surface-sunken);
+}
+
+.name {
+  display: block;
+  max-width: 320px;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.path {
+  display: block;
+  max-width: 320px;
+  overflow: hidden;
+  font-size: var(--fs-label);
+  color: var(--text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.state {
+  cursor: help;
+  text-decoration-line: underline;
+  text-decoration-style: dotted;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+
+.state[data-state='present'] {
+  color: var(--accent-deep);
+}
+
+.state[data-state='stale'] {
+  color: var(--danger);
+}
+
+.state[data-state='missing'] {
+  color: var(--text-3);
+}
+
+.empty {
+  padding: 32px 12px;
+  font-size: var(--fs-label);
+  color: var(--text-3);
+  text-align: center;
+}

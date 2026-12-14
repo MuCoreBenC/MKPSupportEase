@@ -303,6 +303,7 @@ mod tests {
             version_id: "FAST".to_owned(),
             sha256: Some(super::super::catalog::hex(&Sha256::digest(text.as_bytes()))),
             size: Some(text.len() as u64),
+            ..Default::default()
         }
     }
 

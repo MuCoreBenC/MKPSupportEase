@@ -1,0 +1,139 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  min-height: 0;
+  padding: 22px var(--page-x) 16px;
+  overflow: hidden;
+}
+
+.head {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.title h1 {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.title p {
+  margin-top: 4px;
+  font-size: var(--fs-label);
+  color: var(--text-3);
+}
+
+.source {
+  display: flex;
+  flex: none;
+  max-width: 420px;
+  flex-direction: column;
+  gap: 3px;
+  font-size: var(--fs-label);
+  color: var(--text-2);
+  text-align: right;
+}
+
+.source span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+}
+
+.filters {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-sunken);
+}
+
+.filter {
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  font: inherit;
+  font-size: var(--fs-label);
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.filter:hover {
+  color: var(--text-1);
+}
+
+.filter[data-on] {
+  background: var(--surface-solid);
+  color: var(--text-1);
+}
+
+.search {
+  flex: 1 1 240px;
+  min-width: 120px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-sunken);
+  font: inherit;
+  font-size: var(--fs-label);
+  color: var(--text-1);
+  outline: none;
+}
+
+.search:focus {
+  border-color: var(--line-strong);
+}
+
+.count {
+  flex: none;
+  font-size: var(--fs-label);
+  color: var(--text-3);
+}
+
+.note,
+.error {
+  flex: none;
+  margin: 0;
+  font-size: var(--fs-label);
+  color: var(--accent-deep);
+}
+
+.error {
+  color: var(--danger);
+}
+
+.content {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--card-face);
+}
+
+.loading {
+  padding: 32px 12px;
+  font-size: var(--fs-label);
+  color: var(--text-3);
+  text-align: center;
+}
