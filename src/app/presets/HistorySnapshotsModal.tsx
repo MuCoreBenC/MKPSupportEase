@@ -5,6 +5,9 @@ import { api, errorText } from '../../api'
 import type { PresetAssetRelease } from '../../api/contract'
 import { msg, useT, useText, type Msg } from '../../i18n'
 import Modal from '../../components/modal/Modal'
+import { Btn } from '../ui/Controls'
+import { longStatText } from '../store/package'
+import { compareReleaseVersions } from './versionRangeText'
 import type { DeliveryPresetSource } from './presetTree'
 import s from './HistorySnapshotsModal.module.css'
 
@@ -64,7 +67,7 @@ export default function HistorySnapshotsModal({
       hit.releases.push(r)
       groups.set(version, hit)
     }
-    return [...groups.values()].sort((a, b) => b.version.localeCompare(a.version))
+    return [...groups.values()].sort((a, b) => compareReleaseVersions(b.version, a.version))
   }, [releases])
 
   useEffect(() => {
@@ -112,9 +115,9 @@ export default function HistorySnapshotsModal({
       <span className={s.receipt} data-empty={receipt === null ? true : undefined}>
         {receipt === null ? '' : textOf(receipt)}
       </span>
-      <button type="button" className={s.close} onClick={onClose}>
+      <Btn variant="ghost" onClick={onClose}>
         {tr('common.close')}
-      </button>
+      </Btn>
     </div>
   )
 
@@ -145,7 +148,7 @@ export default function HistorySnapshotsModal({
               }}
             >
               <strong>{snap.version}</strong>
-              <span>{snap.publishedAt || '—'}</span>
+              <span>{snap.publishedAt ? (longStatText(snap.publishedAt) ?? snap.publishedAt) : '—'}</span>
             </button>
           ))}
           {snapshots.length === 0 && <p className={s.empty}>{tr('presets.history.empty')}</p>}
@@ -171,8 +174,8 @@ export default function HistorySnapshotsModal({
                     {ok ? tr('presets.history.ok') : tr('presets.history.bad')}
                   </span>
                 </div>
-                <button
-                  type="button"
+                <Btn
+                  size="sm"
                   className={s.download}
                   disabled={busy === preset.fileName}
                   onClick={() => void runFetch(preset.fileName, version)}
@@ -182,7 +185,7 @@ export default function HistorySnapshotsModal({
                     : downloaded
                       ? tr('presets.history.redownload')
                       : tr('presets.history.download')}
-                </button>
+                </Btn>
               </div>
             )
           })}

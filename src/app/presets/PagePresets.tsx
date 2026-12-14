@@ -315,21 +315,34 @@ function RefreshSpin({ busy }: { busy: boolean }) {
 }
 
 /**
- * 刷新那一颗的四种回执（**长在按钮自己身上**，见 `refreshCloud`）。
+ * 刷新那一颗的四种回执（**长在按钮自己身上**，见 `refreshCloud` / `refreshLocal`）。
  *
- *   `busy`   正在问云端 —— 图标转着，胶囊上写「检查中…」
- *   `same`   同一代 —— 「已是最新」
- *   `synced` 目录换过了 —— 「已更新」
- *   `failed` 网络 / 数据源那边失败了 —— 「刷新失败」，原因在页脚那条
+ *   `busy`   正在取 —— 图标转着，胶囊上写「检查中… / 读取中…」
+ *   `same`   本机这一侧没变化 —— 「已是最新 / 已刷新」
+ *   `synced` 云端目录换过了 —— 「已更新」（本地档不产这一档）
+ *   `failed` 读失败 —— 「刷新失败」，原因在页脚那条
+ *
+ * 本地档只扫盘，不发网络、不做广播：多个客户端各改各的，手动刷新就够。
  */
 type RefreshPhase = 'idle' | 'busy' | 'same' | 'synced' | 'failed'
 
 /** 每档在胶囊上写哪一句：都是短句 —— 它紧挨着「本地 │ 云端」，不抢第二排的位 */
-const REFRESH_LABEL_KEY: Record<Exclude<RefreshPhase, 'idle'>, StringKey> = {
-  busy: 'presets.page.refresh.running',
-  same: 'presets.page.refresh.same',
-  synced: 'presets.page.refresh.synced',
-  failed: 'presets.page.refresh.failedShort',
+const REFRESH_LABEL_KEY: Record<
+  PresetScopeAxis,
+  Record<Exclude<RefreshPhase, 'idle'>, StringKey>
+> = {
+  cloud: {
+    busy: 'presets.page.refresh.running',
+    same: 'presets.page.refresh.same',
+    synced: 'presets.page.refresh.synced',
+    failed: 'presets.page.refresh.failedShort',
+  },
+  local: {
+    busy: 'presets.page.refreshLocal.running',
+    same: 'presets.page.refreshLocal.same',
+    synced: 'presets.page.refreshLocal.same',
+    failed: 'presets.page.refresh.failedShort',
+  },
 }
 
 /**
@@ -342,7 +355,9 @@ const REFRESH_LABEL_KEY: Record<Exclude<RefreshPhase, 'idle'>, StringKey> = {
  *
  * 换档时两条**交叉淡化**（旧的淡出、新的淡入，120ms）—— 不是"啪"地替换掉。
  */
-const REFRESH_LABEL_KEYS: readonly StringKey[] = Object.values(REFRESH_LABEL_KEY)
+const REFRESH_LABEL_KEYS: readonly StringKey[] = [
+  ...new Set(Object.values(REFRESH_LABEL_KEY).flatMap((keys) => Object.values(keys))),
+]
 
 /** 文案 → 它在胶囊里的第几格（交叉淡化按它找那两个孩子） */
 const REFRESH_LABEL_INDEX = new Map<StringKey, number>(
@@ -864,7 +879,8 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
      * "宽度要不要演"的判断**之前**。
      */
     const label = refreshLabelRef.current
-    const nextKey = refreshPhase === 'idle' ? null : REFRESH_LABEL_KEY[refreshPhase]
+    const nextKey =
+      refreshPhase === 'idle' ? null : REFRESH_LABEL_KEY[page.scope][refreshPhase]
     const prevKey = refreshLabelPrevRef.current
     if (!reduce && label !== null && nextKey !== null && prevKey !== null && prevKey !== nextKey) {
       const kids = label.children
@@ -910,7 +926,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
         /* 被下一段顶掉了：`data-closing` 由它管，这里不动 */
       },
     )
-  }, [refreshPhase])
+  }, [page.scope, refreshPhase])
 
   /*
    * **点空白 / 点别处就收起来**（作者 2026-11-11）。
@@ -928,6 +944,13 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     document.addEventListener('pointerdown', onDown, true)
     return () => document.removeEventListener('pointerdown', onDown, true)
   }, [refreshPhase])
+
+  /* 换档时上一侧的回执不能跟过来（云端「已是最新」变成本地「已刷新」是两回事） */
+  useEffect(() => {
+    window.clearTimeout(refreshHoldRef.current)
+    setRefreshPhase('idle')
+    refreshLastRef.current = null
+  }, [page.scope])
 
   /* 卸载时把定时器与那段动画带走 */
   useEffect(
@@ -4292,8 +4315,41 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     )
   }
 
-  const refreshNode =
-    page.scope === 'cloud' ? (
+  /*
+   * 本地那一颗与云端同一套状态机、同一套按钮，只是**只读本机、不发网络**：
+   * 多个客户端同时改预设时不做广播，用户需要的时候点它扫一次盘就够。
+   */
+  const refreshLocal = (): void => {
+    if (refreshPhase === 'busy') return
+    stopRefreshHold()
+    refreshStartRef.current = performance.now()
+    const gen = ++refreshGenRef.current
+    setRefreshPhase('busy')
+    const afterExpand = (run: () => void): void => {
+      const elapsed = performance.now() - refreshStartRef.current
+      window.clearTimeout(refreshHoldRef.current)
+      refreshHoldRef.current = window.setTimeout(run, Math.max(0, REFRESH_MIN_BUSY_MS - elapsed))
+    }
+    void Promise.all([data.refreshLocal(), data.refreshSlicerCopied()]).then(
+      () => {
+        if (gen !== refreshGenRef.current) return
+        afterExpand(() => {
+          setRefreshPhase('same')
+          holdRefresh()
+        })
+      },
+      (e: unknown) => {
+        if (gen !== refreshGenRef.current) return
+        setNote({ text: msg('presets.page.refresh.failed', { detail: errorText(e) }), bad: true })
+        afterExpand(() => {
+          setRefreshPhase('failed')
+          holdRefresh(REFRESH_HOLD_MS + 800)
+        })
+      },
+    )
+  }
+
+  const refreshNode = (
       /*
        * **悬浮**（作者 2026-11-11）：槽只有 26×26，按钮绝对定位贴槽右线往左长 ——
        * 展开成胶囊时**一个邻居都不动**（原来它撑宽了第一排，搜索框被挤到第二行）。
@@ -4308,7 +4364,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
           className={s.tbRefresh}
           /* 打开那几档才变宽（CSS 那边 width:auto + 胶囊内衬） */
           data-open={refreshPhase === 'idle' ? undefined : true}
-          onClick={refreshCloud}
+          onClick={page.scope === 'cloud' ? refreshCloud : refreshLocal}
           /*
            * **不用 `disabled` 属性**（作者 2026-11-11）：一 disabled 连 hover / pointerleave
            * 都收不到，胶囊收回的时机就全乱了。检查中只挂 `aria-disabled` + 点击直接 return，
@@ -4325,8 +4381,16 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
           onPointerCancel={() => pressUp(refreshSlotRef.current)}
           /* 平时只有图标（作者 2026-11-11）：话留给悬停与读屏 —— `tip` 说清它做什么，
              `action` 给读屏一个短名字（那句长话当按钮名会被念一长串） */
-          title={tr('presets.page.refresh.tip')}
-          aria-label={tr('presets.page.refresh.action')}
+          title={tr(
+            page.scope === 'cloud'
+              ? 'presets.page.refresh.tip'
+              : 'presets.page.refreshLocal.tip',
+          )}
+          aria-label={tr(
+            page.scope === 'cloud'
+              ? 'presets.page.refresh.action'
+              : 'presets.page.refreshLocal.action',
+          )}
           aria-busy={refreshPhase === 'busy'}
         >
           {/*
@@ -4342,7 +4406,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
              */
             <span ref={refreshLabelRef} className={s.tbRefreshLabel} aria-live="polite">
               {REFRESH_LABEL_KEYS.map((key) => {
-                const on = key === REFRESH_LABEL_KEY[refreshPhase]
+                const on = key === REFRESH_LABEL_KEY[page.scope][refreshPhase]
                 return (
                   <span key={key} data-on={on || undefined} aria-hidden={on ? undefined : true}>
                     {tr(key)}
@@ -4354,7 +4418,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
           <RefreshSpin busy={refreshPhase === 'busy'} />
         </button>
       </span>
-    ) : null
+  )
 
   const metaNode = (
     <span className={s.meta}>
@@ -4504,15 +4568,21 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
             onKind={setKind}
             onScope={setScope}
           >
-            {/* 「云端」那一页才有它：向云端再要一次目录（见 `refreshCloud`）—— 排在切换器左边 */}
+            {/* 两档都有一颗刷新：云端重新问目录，本地只重扫盘（见 `refreshCloud` / `refreshLocal`） */}
             {refreshNode}
+            {/*
+              历史预设版本不再常驻成文字按钮：收成一枚安静的图标，靠 tooltip 说明用途。
+              它不是每天都用的动作，不该挤在「本地 │ 云端」旁边抢视线。
+            */}
             <button
               type="button"
-              className={s.textBtn}
+              className={s.iconBtn}
               onClick={() => setHistoryOpen(true)}
-              data-tip={tr('presets.history.subtitle')}
+              data-tip={tr('presets.history.title')}
+              data-tip-always=""
+              aria-label={tr('presets.history.title')}
             >
-              {tr('presets.history.title')}
+              <Glyph name="history" size={14} />
             </button>
           </PresetScopeBar>
 

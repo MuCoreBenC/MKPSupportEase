@@ -1,53 +1,70 @@
+/*
+ * 历史预设版本弹窗。
+ *
+ * 统一到预设页自己的视觉语言：中性底、细描边、小圆角、紧凑表格行；
+ * 不再给每个批次和每个文件套大卡片，也不拿高饱和绿描边铺满整屏。
+ */
+
 .body {
   display: grid;
   flex: 1;
-  grid-template-columns: 220px minmax(0, 1fr);
-  gap: 18px;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 16px;
   min-height: 0;
   height: 100%;
-  padding: 16px 20px;
+  padding: 14px 18px;
   overflow: hidden;
 }
 
 .side {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  border-right: 1px solid var(--line, #ffffff18);
-  padding-right: 14px;
+  padding-right: 10px;
+  border-right: 1px solid var(--line);
 }
 
+/* 发布批次像一条竖向分段控件：安静、紧凑，选中才有一点强调底色 */
 .snapBtn {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 10px 12px;
+  gap: 3px;
+  flex: none;
+  padding: 8px 10px;
   border: 1px solid transparent;
-  border-radius: 10px;
-  background: #ffffff08;
+  border-radius: var(--r-sm);
+  background: transparent;
   color: inherit;
   text-align: left;
   cursor: pointer;
 }
 
-.snapBtn:hover,
+.snapBtn:hover {
+  background: var(--surface-sunken);
+}
+
 .snapBtn[data-on] {
-  border-color: #38d99688;
-  background: #38d99618;
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.snapBtn strong {
+  font-size: var(--fs-body);
+  font-weight: 600;
+  color: var(--text-1);
 }
 
 .snapBtn span {
-  opacity: 0.65;
-  font-size: 12px;
+  font-size: var(--fs-label);
+  color: var(--text-3);
 }
 
 .list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
@@ -55,58 +72,69 @@
   padding-right: 4px;
 }
 
+/* 文件清单是一张轻表：行与行之间只有一条分隔线，不给每行套框 */
 .row {
   display: grid;
-  grid-template-columns: minmax(180px, 1.4fr) minmax(200px, 1fr) 92px;
+  grid-template-columns: minmax(180px, 1.3fr) minmax(210px, 1fr) 72px;
   align-items: center;
   gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--line, #ffffff18);
-  border-radius: 10px;
+  flex: none;
+  min-height: 44px;
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--line);
 }
 
-.name,
+.row:hover {
+  background: var(--surface-sunken);
+}
+
+.name {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.name strong {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--fs-body);
+  font-weight: 500;
+  color: var(--text-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.name span {
+  flex: none;
+  font-size: var(--fs-label);
+  color: var(--text-3);
+}
+
 .meta {
   display: flex;
   min-width: 0;
-  flex-wrap: wrap;
-  gap: 6px 10px;
+  align-items: baseline;
+  gap: 10px;
+  font-size: var(--fs-label);
+  color: var(--text-3);
 }
 
-.name span,
-.meta span {
-  opacity: 0.65;
-  font-size: 12px;
+.meta > span {
+  white-space: nowrap;
 }
 
 .meta [data-ok] {
-  color: #3ddc97;
-  opacity: 1;
+  color: var(--accent-deep);
 }
 
 .meta [data-bad] {
-  color: #ff6b6b;
-  opacity: 1;
+  color: var(--danger);
 }
 
-.download,
-.close {
-  border: 1px solid #38d99688;
-  border-radius: 9px;
-  background: #38d9961c;
-  color: inherit;
-  padding: 7px 11px;
-  cursor: pointer;
-}
-
-.download:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.close {
-  border-color: var(--line, #ffffff25);
-  background: #ffffff08;
+/* Btn size=sm 已是统一胶囊；这里只给一个稳定的最小宽度，免得「下载 / 重新下载」来回推列 */
+.download {
+  min-width: 62px;
 }
 
 .footer {
@@ -116,28 +144,29 @@
   gap: 16px;
 }
 
-.error {
-  color: #ff6b6b;
+.error,
+.receipt {
+  min-width: 0;
   overflow: hidden;
+  font-size: var(--fs-label);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.error[data-empty] {
-  visibility: hidden;
+.error {
+  color: var(--danger);
 }
 
 .receipt {
-  color: #3ddc97;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--accent-deep);
 }
 
+.error[data-empty],
 .receipt[data-empty] {
   visibility: hidden;
 }
 
 .empty {
-  opacity: 0.65;
+  font-size: var(--fs-label);
+  color: var(--text-3);
 }
