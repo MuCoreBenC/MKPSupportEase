@@ -60,6 +60,8 @@ fan_speed = 255 # 风扇速度 范围:0~255
 fast_tower_mode = "fast" # 擦料塔模式
 glue_edge_lift = 0.5 # 涂胶边缘抬升(mm) 范围:0~20
 glue_edge_lines = 1 # 边缘带条数 范围:0~6
+glue_edge_skip_enabled = false # 启用边缘带支撑免抬
+glue_edge_skip_margin = 0 # 边缘带支撑免抬(mm) 范围:0~2
 glue_group_gap = 1 # 分组间隙(mm) 范围:0.5~10
 glue_group_mode = "global" # 涂胶分组(global/kernel)
 glue_group_speed_linear_end = 200 # 满速长度(mm) 范围:5~3000
@@ -136,11 +138,3 @@ wiper_y = 20 # 擦嘴塔Y坐标(mm)
 wipetower_speed = 200 # 擦嘴塔打印速度
 xy_calibration_mode = "new" # XY校准模式(original=原版,new=新版)
 z_calibration_mode = "new" # Z校准模式(original=原版,new=新版)
-
-[compat_probe]
-compatProbeA = 6.0 # 兼容探测 A (mm)
-compatProbeB = false # 兼容探测 B (switch)
-compatProbeC = "wide" # 兼容探测 C (choice)
-compatProbeE = 60.0 # 兼容探测 E (mm)
-compatProbeF = true # 兼容探测 F (switch)
-compatProbeG = "manual" # 兼容探测 G (choice)

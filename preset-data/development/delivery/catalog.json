@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "092e982990823a95",
+  "revision": "9847a524263e6688",
   "publishedAt": "2026-11-30T13:36:51Z",
   "brands": [
     {
@@ -984,6 +984,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -1025,6 +1026,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unset",
         "serialization": null
       },
       {
@@ -1072,6 +1074,7 @@
           "abs": true,
           "offset": 0.5
         },
+        "zeroSemantics": "Auto",
         "serialization": null
       },
       {
@@ -1113,6 +1116,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unset",
         "serialization": null
       },
       {
@@ -1154,6 +1158,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -1220,6 +1225,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -1279,6 +1285,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -1338,6 +1345,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -1400,6 +1408,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -1454,6 +1463,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": true,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -1516,6 +1526,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -1578,6 +1589,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -1640,6 +1652,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -1694,6 +1707,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": true,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -1756,6 +1770,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -1818,6 +1833,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -1876,6 +1892,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -1917,6 +1934,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -1985,6 +2003,7 @@
         "mergeGroup": "offset",
         "pinned": true,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": {
           "subfieldsOrder": [
             "x",
@@ -2059,6 +2078,7 @@
         "mergeGroup": "offset",
         "pinned": true,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -2129,6 +2149,7 @@
         "mergeGroup": "offset",
         "pinned": true,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -2176,6 +2197,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -2222,6 +2244,7 @@
         "mergeGroup": null,
         "pinned": true,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unset",
         "serialization": null
       },
       {
@@ -2266,6 +2289,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -2311,6 +2335,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -2355,6 +2380,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -2400,6 +2426,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -2445,6 +2472,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -2515,6 +2543,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -2577,6 +2606,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -2618,6 +2648,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -2688,6 +2719,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -2729,6 +2761,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -2770,6 +2803,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -2828,6 +2862,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -2873,6 +2908,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unset",
         "serialization": null
       },
       {
@@ -2939,6 +2975,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -2984,6 +3021,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -3029,6 +3067,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -3074,6 +3113,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -3140,6 +3180,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -3185,6 +3226,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -3247,6 +3289,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -3292,6 +3335,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -3337,6 +3381,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -3382,6 +3427,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -3423,6 +3469,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "LiteralZero",
         "serialization": null
       },
       {
@@ -3468,6 +3515,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -3513,6 +3561,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -3558,6 +3607,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -3603,6 +3653,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -3644,6 +3695,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -3706,6 +3758,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -3751,6 +3804,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -3796,6 +3850,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -3841,6 +3896,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -3886,6 +3942,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -3927,6 +3984,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -3972,6 +4030,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -4038,6 +4097,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -4083,6 +4143,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unset",
         "serialization": null
       },
       {
@@ -4149,6 +4210,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -4194,6 +4256,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unset",
         "serialization": null
       },
       {
@@ -4235,6 +4298,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unset",
         "serialization": null
       },
       {
@@ -4276,6 +4340,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NoEffect",
         "serialization": null
       },
       {
@@ -4342,6 +4407,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -4387,6 +4453,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -4445,6 +4512,7 @@
         "mergeGroup": null,
         "pinned": true,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -4511,6 +4579,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -4556,6 +4625,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -4636,6 +4706,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -4677,6 +4748,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Disabled",
         "serialization": null
       },
       {
@@ -4739,6 +4811,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -4795,6 +4868,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Disabled",
         "serialization": null
       },
       {
@@ -4851,6 +4925,91 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Disabled",
+        "serialization": null
+      },
+      {
+        "key": "wiping.glue_edge_skip_enabled",
+        "configKey": "GlueEdgeSkipEnabled",
+        "tomlKey": "glue_edge_skip_enabled",
+        "jsonKey": "glue_edge_skip_enabled",
+        "label": "启用边缘带支撑免抬",
+        "labelEn": "Enable edge support skip",
+        "labelJa": "エッジ帯のサポートスキップを有効にする",
+        "labelTw": "啟用邊緣帶支撐免抬",
+        "desc": "开启后按余量阈值跳过支撑面的抬笔。",
+        "descEn": "On: skip the lift over supports by the margin threshold.",
+        "descJa": "オンにすると余量しきい値でサポート面の持ち上げをスキップします。",
+        "descTw": "開啟後按餘量閾值跳過支撐面的抬筆。",
+        "tomlComment": "启用边缘带支撑免抬",
+        "valueType": "bool",
+        "uiComponent": "switch",
+        "defaultValue": false,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 6.65,
+          "sectionId": "glue_ironing"
+        },
+        "min": null,
+        "max": null,
+        "step": null,
+        "unit": null,
+        "parentKey": null,
+        "showWhen": null,
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
+        "serialization": null
+      },
+      {
+        "key": "wiping.glue_edge_skip_margin",
+        "configKey": "GlueEdgeSkipMargin",
+        "tomlKey": "glue_edge_skip_margin",
+        "jsonKey": "glue_edge_skip_margin",
+        "label": "边缘带支撑免抬余量",
+        "labelEn": "Edge support skip margin",
+        "labelJa": "エッジ帯サポートスキップの余量",
+        "labelTw": "邊緣帶支撐免抬餘量",
+        "desc": "开关开启时才生效；0 是合法阈值，不再表示跟随旧设置。",
+        "descEn": "Active only when the switch is on; 0 is a real threshold, not 'follow previous'.",
+        "descJa": "スイッチがオンのときだけ有効。0 は実数値のしきい値で、旧設定に従うではありません。",
+        "descTw": "開關開啟時才生效；0 是合法閾值，不再表示跟隨舊設定。",
+        "tomlComment": "边缘带支撑免抬(mm) 范围:0~2",
+        "valueType": "float",
+        "uiComponent": "number",
+        "defaultValue": 0,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 6.7,
+          "sectionId": "glue_ironing"
+        },
+        "min": 0,
+        "max": 2,
+        "step": 0.05,
+        "unit": "mm",
+        "parentKey": null,
+        "showWhen": null,
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "zeroSemantics": "LiteralZero",
         "serialization": null
       },
       {
@@ -4909,6 +5068,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -4950,6 +5110,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -5020,6 +5181,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -5063,6 +5225,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -5125,6 +5288,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -5170,6 +5334,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -5232,6 +5397,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -5277,6 +5443,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -5322,6 +5489,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NoEffect",
         "serialization": null
       },
       {
@@ -5367,6 +5535,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -5412,6 +5581,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -5457,6 +5627,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -5502,6 +5673,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -5547,6 +5719,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -5592,6 +5765,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -5633,6 +5807,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -5683,6 +5858,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -5724,6 +5900,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -5794,6 +5971,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -5839,6 +6017,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -5899,6 +6078,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unset",
         "serialization": null
       },
       {
@@ -5959,6 +6139,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -6004,6 +6185,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -6066,6 +6248,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -6111,6 +6294,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -6156,6 +6340,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -6201,6 +6386,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -6246,6 +6432,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unset",
         "serialization": null
       },
       {
@@ -6291,6 +6478,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -6361,6 +6549,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -6419,6 +6608,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -6460,6 +6650,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -6523,6 +6714,7 @@
         "mergeGroup": "wiper",
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -6584,6 +6776,7 @@
         "mergeGroup": "wiper",
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -6629,6 +6822,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -6687,6 +6881,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -6745,6 +6940,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -6786,6 +6982,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -6827,6 +7024,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -6868,6 +7066,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -6909,6 +7108,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -6950,6 +7150,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -6991,6 +7192,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -7049,6 +7251,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -7090,6 +7293,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -7137,6 +7341,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null,
         "requiresClientVersion": "0.0.20-preview.7"
       },
@@ -7185,6 +7390,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null,
         "requiresClientVersion": "0.0.20-preview.7"
       },
@@ -7246,6 +7452,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null,
         "requiresClientVersion": "0.0.20-preview.7"
       },
@@ -7294,6 +7501,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null,
         "requiresClientVersion": "0.0.20-preview.7"
       },
@@ -7342,6 +7550,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null,
         "requiresClientVersion": "0.0.20-preview.7"
       },
@@ -7390,6 +7599,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null,
         "requiresClientVersion": "0.0.20-preview.7"
       },
@@ -7451,6 +7661,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null,
         "requiresClientVersion": "0.0.20-preview.7"
       }
@@ -8070,6 +8281,14 @@
                 "paramKey": "wiping.glue_edge_lift"
               },
               {
+                "id": "item_wiping_glue_edge_skip_enabled",
+                "paramKey": "wiping.glue_edge_skip_enabled"
+              },
+              {
+                "id": "item_wiping_glue_edge_skip_margin",
+                "paramKey": "wiping.glue_edge_skip_margin"
+              },
+              {
                 "id": "item_wiping_min_support_interface_enabled",
                 "paramKey": "wiping.min_support_interface_enabled"
               },
@@ -8555,8 +8774,8 @@
       "path": "delivery/mkp/presets/A1-standard.toml",
       "machineId": "A1",
       "versionId": "STANDARD",
-      "sha256": "4da14a6dc43afdf02ba0d587b558a36ed06896a1f63102c53750d4c34d052fce",
-      "size": 6717
+      "sha256": "817798f74d6bbfa00f798ef5cb5363869d45269a5385737d0c808847179afc05",
+      "size": 6843
     },
     {
       "kind": "mkp_preset",
@@ -8564,8 +8783,8 @@
       "path": "delivery/mkp/presets/A1-fast260326.toml",
       "machineId": "A1",
       "versionId": "FAST260326",
-      "sha256": "3d838e52ee632fc6201b8fbf72f4aa97867623902108c8f377e3668e503aa6ea",
-      "size": 6722
+      "sha256": "a2c885a9ad64131ffb46914f762309ef5897d4255f62ffafc20e5d61aded36ad",
+      "size": 6848
     },
     {
       "kind": "mkp_preset",
@@ -8573,8 +8792,8 @@
       "path": "delivery/mkp/presets/A1-fast261111.toml",
       "machineId": "A1",
       "versionId": "FAST261111",
-      "sha256": "dc7f163b50bb31ad2735e1e56b58eaee279ea9c094450f1fbdd42ea8dab89cb7",
-      "size": 6724
+      "sha256": "5e69485a3865a03014d2f4a91554121863cec9aa8ebaa9332722eda921a5a648",
+      "size": 6850
     },
     {
       "kind": "mkp_preset",
@@ -8582,8 +8801,8 @@
       "path": "delivery/mkp/presets/A1_MINI-standard.toml",
       "machineId": "A1_MINI",
       "versionId": "STANDARD",
-      "sha256": "8e61dbcb907e97344dc2e830d08a107511aa11ba9415994715a87678dedeb4eb",
-      "size": 6725
+      "sha256": "e0bd26e3708c9d39bfcefd2f7b72f50438c7d174b93ead21394e74abdfc5d72c",
+      "size": 6851
     },
     {
       "kind": "mkp_preset",
@@ -8591,8 +8810,8 @@
       "path": "delivery/mkp/presets/A1_MINI-fast260326.toml",
       "machineId": "A1_MINI",
       "versionId": "FAST260326",
-      "sha256": "5a0823ee3484bb3a7df2726ec77042d15e7b699915c7d7f7bf2a9a191d58a8ef",
-      "size": 6725
+      "sha256": "200af81c608c3ae6b4409f456691b8986912b0d7c1430689002e6d6ad29ccb10",
+      "size": 6851
     },
     {
       "kind": "mkp_preset",
@@ -8600,8 +8819,8 @@
       "path": "delivery/mkp/presets/A1_MINI-fast261111.toml",
       "machineId": "A1_MINI",
       "versionId": "FAST261111",
-      "sha256": "f4a9e1f9b4e8a936833162b28dc0e936cfb8518a9ee3899d8664555a618f2a1f",
-      "size": 6727
+      "sha256": "034210487e5a2ce3541e39ec7aeca18eee8f849cdb3adfe11a21426966fb3b5b",
+      "size": 6853
     },
     {
       "kind": "mkp_preset",
@@ -8609,8 +8828,8 @@
       "path": "delivery/mkp/presets/P1S-lite.toml",
       "machineId": "P1S",
       "versionId": "LITE",
-      "sha256": "2c97907df62fbbd6f238da9d0a89b2a92302045471c67f01eb91a6a53eb1f639",
-      "size": 6866
+      "sha256": "71f89371151098351186f27bd53c6da07fe9c3b877450010e74cda33fdca71ca",
+      "size": 6992
     },
     {
       "kind": "mkp_preset",
@@ -8618,8 +8837,8 @@
       "path": "delivery/mkp/presets/X1C-lite.toml",
       "machineId": "X1C",
       "versionId": "LITE",
-      "sha256": "bffa40f88d3936158ba2ab7b0c544719ae8bc122759cb1988a84eb086b88763b",
-      "size": 6866
+      "sha256": "0e1668b942831f717a16116714e87b9080cd4450c53279665f4f7d4baf61a4c7",
+      "size": 6992
     },
     {
       "kind": "mkp_preset",
@@ -8627,8 +8846,8 @@
       "path": "delivery/mkp/presets/A1_MINI-compat-edit.toml",
       "machineId": "A1_MINI",
       "versionId": "COMPAT_EDIT",
-      "sha256": "ed8a8c609b631935d641ae964d0d08d0ce2b91f4aa88214dd7defabe07313fe9",
-      "size": 7060
+      "sha256": "e0bd26e3708c9d39bfcefd2f7b72f50438c7d174b93ead21394e74abdfc5d72c",
+      "size": 6851
     },
     {
       "kind": "mkp_preset",
@@ -8636,8 +8855,8 @@
       "path": "delivery/mkp/presets/A1_MINI-compat-stable.toml",
       "machineId": "A1_MINI",
       "versionId": "COMPAT_STABLE",
-      "sha256": "8e61dbcb907e97344dc2e830d08a107511aa11ba9415994715a87678dedeb4eb",
-      "size": 6725
+      "sha256": "e0bd26e3708c9d39bfcefd2f7b72f50438c7d174b93ead21394e74abdfc5d72c",
+      "size": 6851
     },
     {
       "kind": "mkp_preset",
@@ -8645,8 +8864,8 @@
       "path": "delivery/mkp/presets/A1_MINI-compat-add.toml",
       "machineId": "A1_MINI",
       "versionId": "COMPAT_ADD",
-      "sha256": "98be6decedabf360762a4113925854e177ecd2c87af2da7940c1f8943a0caf7d",
-      "size": 7057
+      "sha256": "e0bd26e3708c9d39bfcefd2f7b72f50438c7d174b93ead21394e74abdfc5d72c",
+      "size": 6851
     },
     {
       "kind": "mkp_preset",
@@ -8654,8 +8873,8 @@
       "path": "delivery/mkp/presets/A1_MINI-compat-delbc.toml",
       "machineId": "A1_MINI",
       "versionId": "COMPAT_DELBC",
-      "sha256": "50e015f0379465d7cfe593734a45aa29c3b0c999699d3cbf47be986909ac8c0e",
-      "size": 6962
+      "sha256": "e0bd26e3708c9d39bfcefd2f7b72f50438c7d174b93ead21394e74abdfc5d72c",
+      "size": 6851
     },
     {
       "kind": "mkp_preset",
@@ -8663,8 +8882,8 @@
       "path": "delivery/mkp/presets/A1_MINI-compat-deld.toml",
       "machineId": "A1_MINI",
       "versionId": "COMPAT_DELD",
-      "sha256": "44b5a7a1cc9c4321d6c147b7e3a417cb6f245d71405e4fc8e1926e0f89ac9780",
-      "size": 7015
+      "sha256": "e0bd26e3708c9d39bfcefd2f7b72f50438c7d174b93ead21394e74abdfc5d72c",
+      "size": 6851
     },
     {
       "kind": "icon",
@@ -8921,14 +9140,14 @@
     }
   ],
   "generatedAtByFile": {
-    "A1-fast260326.toml": "2026-12-10T20:15:34+08:00",
-    "A1-fast261111.toml": "2026-12-10T20:15:34+08:00",
-    "A1-standard.toml": "2026-12-10T20:15:34+08:00",
-    "A1_MINI-fast260326.toml": "2026-12-10T20:15:34+08:00",
-    "A1_MINI-fast261111.toml": "2026-12-10T20:15:34+08:00",
-    "A1_MINI-standard.toml": "2026-12-10T20:15:34+08:00",
-    "P1S-lite.toml": "2026-12-10T20:15:34+08:00",
-    "X1C-lite.toml": "2026-12-10T20:15:34+08:00"
+    "A1-fast260326.toml": "2026-12-14T22:44:26+08:00",
+    "A1-fast261111.toml": "2026-12-14T22:44:26+08:00",
+    "A1-standard.toml": "2026-12-14T22:44:26+08:00",
+    "A1_MINI-fast260326.toml": "2026-12-14T22:44:27+08:00",
+    "A1_MINI-fast261111.toml": "2026-12-14T22:44:27+08:00",
+    "A1_MINI-standard.toml": "2026-12-14T22:44:27+08:00",
+    "P1S-lite.toml": "2026-12-14T22:44:27+08:00",
+    "X1C-lite.toml": "2026-12-14T22:44:27+08:00"
   },
   "structureSignature": "2242174c52e8a9b6",
   "minClientVersion": "0.0.6",
@@ -9572,6 +9791,11 @@
             "required": false
           },
           {
+            "path": "registry.params[*].zeroSemantics",
+            "shape": "string",
+            "required": false
+          },
+          {
             "path": "registry.tabs",
             "shape": "array",
             "required": false
@@ -9679,15 +9903,15 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v6/A1_MINI-compat-edit.toml",
-      "sha256": "8e61dbcb907e97344dc2e830d08a107511aa11ba9415994715a87678dedeb4eb",
-      "size": 6725,
+      "sha256": "e0bd26e3708c9d39bfcefd2f7b72f50438c7d174b93ead21394e74abdfc5d72c",
+      "size": 6851,
       "targetClientVersions": [
         "0.0.20-preview.6"
       ],
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-14T06:32:44.474Z"
+      "publishedAt": "2026-12-14T17:35:06.818Z"
     },
     {
       "assetKind": "mkp",
@@ -10325,6 +10549,11 @@
           {
             "path": "registry.params[*].variantMode",
             "shape": "none",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].zeroSemantics",
+            "shape": "string",
             "required": false
           },
           {
@@ -10470,8 +10699,8 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v7/A1_MINI-compat-edit.toml",
-      "sha256": "9aaf02695f5c481ba2dff501a8238d3252b7f8c076ba307638ae158a692c64af",
-      "size": 7060,
+      "sha256": "0d8f055f5005fb4f62ddd3064df7959e469849980114487e8bcba4e0fe61435c",
+      "size": 7186,
       "targetClientVersions": [
         "0.0.20-preview.6",
         "0.0.20-preview.7"
@@ -10484,7 +10713,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-14T06:32:44.474Z"
+      "publishedAt": "2026-12-14T17:35:06.818Z"
     },
     {
       "assetKind": "mkp",
@@ -11125,6 +11354,11 @@
             "required": false
           },
           {
+            "path": "registry.params[*].zeroSemantics",
+            "shape": "string",
+            "required": false
+          },
+          {
             "path": "registry.tabs",
             "shape": "array",
             "required": false
@@ -11267,8 +11501,8 @@
         ]
       },
       "sourcePath": null,
-      "sha256": "ed8a8c609b631935d641ae964d0d08d0ce2b91f4aa88214dd7defabe07313fe9",
-      "size": 7060,
+      "sha256": "bf636ffc2dfb78518eae4043c161fc260fe205fa2834faaa8a88be7e6d20a061",
+      "size": 7186,
       "targetClientVersions": [
         "0.0.20-preview.7",
         "0.0.20-preview.8"
@@ -11279,7 +11513,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-14T06:32:44.474Z"
+      "publishedAt": "2026-12-14T17:35:06.818Z"
     },
     {
       "assetKind": "mkp",
@@ -11918,6 +12152,11 @@
             "required": false
           },
           {
+            "path": "registry.params[*].zeroSemantics",
+            "shape": "string",
+            "required": false
+          },
+          {
             "path": "registry.tabs",
             "shape": "array",
             "required": false
@@ -12025,15 +12264,15 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v6/A1_MINI-compat-stable.toml",
-      "sha256": "8e61dbcb907e97344dc2e830d08a107511aa11ba9415994715a87678dedeb4eb",
-      "size": 6725,
+      "sha256": "e0bd26e3708c9d39bfcefd2f7b72f50438c7d174b93ead21394e74abdfc5d72c",
+      "size": 6851,
       "targetClientVersions": [
         "0.0.20-preview.6"
       ],
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-14T06:32:44.474Z"
+      "publishedAt": "2026-12-14T17:35:06.818Z"
     },
     {
       "assetKind": "mkp",
@@ -12672,6 +12911,11 @@
             "required": false
           },
           {
+            "path": "registry.params[*].zeroSemantics",
+            "shape": "string",
+            "required": false
+          },
+          {
             "path": "registry.tabs",
             "shape": "array",
             "required": false
@@ -12779,8 +13023,8 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v7/A1_MINI-compat-stable.toml",
-      "sha256": "8e61dbcb907e97344dc2e830d08a107511aa11ba9415994715a87678dedeb4eb",
-      "size": 6725,
+      "sha256": "e0bd26e3708c9d39bfcefd2f7b72f50438c7d174b93ead21394e74abdfc5d72c",
+      "size": 6851,
       "targetClientVersions": [
         "0.0.20-preview.6",
         "0.0.20-preview.7"
@@ -12788,7 +13032,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-14T06:32:44.474Z"
+      "publishedAt": "2026-12-14T17:35:06.818Z"
     },
     {
       "assetKind": "mkp",
@@ -13427,6 +13671,11 @@
             "required": false
           },
           {
+            "path": "registry.params[*].zeroSemantics",
+            "shape": "string",
+            "required": false
+          },
+          {
             "path": "registry.tabs",
             "shape": "array",
             "required": false
@@ -13534,8 +13783,8 @@
         ]
       },
       "sourcePath": null,
-      "sha256": "8e61dbcb907e97344dc2e830d08a107511aa11ba9415994715a87678dedeb4eb",
-      "size": 6725,
+      "sha256": "e0bd26e3708c9d39bfcefd2f7b72f50438c7d174b93ead21394e74abdfc5d72c",
+      "size": 6851,
       "targetClientVersions": [
         "0.0.20-preview.7",
         "0.0.20-preview.8"
@@ -13543,7 +13792,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-14T06:32:44.474Z"
+      "publishedAt": "2026-12-14T17:35:06.818Z"
     },
     {
       "assetKind": "mkp",
@@ -14182,6 +14431,11 @@
             "required": false
           },
           {
+            "path": "registry.params[*].zeroSemantics",
+            "shape": "string",
+            "required": false
+          },
+          {
             "path": "registry.tabs",
             "shape": "array",
             "required": false
@@ -14289,15 +14543,15 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v6/A1_MINI-compat-add.toml",
-      "sha256": "8e61dbcb907e97344dc2e830d08a107511aa11ba9415994715a87678dedeb4eb",
-      "size": 6725,
+      "sha256": "e0bd26e3708c9d39bfcefd2f7b72f50438c7d174b93ead21394e74abdfc5d72c",
+      "size": 6851,
       "targetClientVersions": [
         "0.0.20-preview.6"
       ],
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-14T06:32:44.474Z"
+      "publishedAt": "2026-12-14T17:35:06.818Z"
     },
     {
       "assetKind": "mkp",
@@ -14935,6 +15189,11 @@
           {
             "path": "registry.params[*].variantMode",
             "shape": "none",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].zeroSemantics",
+            "shape": "string",
             "required": false
           },
           {
@@ -15080,8 +15339,8 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v7/A1_MINI-compat-add.toml",
-      "sha256": "98be6decedabf360762a4113925854e177ecd2c87af2da7940c1f8943a0caf7d",
-      "size": 7057,
+      "sha256": "339ca5491bb53e5529b4171cf529b553c6d472273402181e00772a2cb8d7017d",
+      "size": 7183,
       "targetClientVersions": [
         "0.0.20-preview.6",
         "0.0.20-preview.7"
@@ -15094,7 +15353,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-14T06:32:44.474Z"
+      "publishedAt": "2026-12-14T17:35:06.818Z"
     },
     {
       "assetKind": "mkp",
@@ -15735,6 +15994,11 @@
             "required": false
           },
           {
+            "path": "registry.params[*].zeroSemantics",
+            "shape": "string",
+            "required": false
+          },
+          {
             "path": "registry.tabs",
             "shape": "array",
             "required": false
@@ -15877,8 +16141,8 @@
         ]
       },
       "sourcePath": null,
-      "sha256": "98be6decedabf360762a4113925854e177ecd2c87af2da7940c1f8943a0caf7d",
-      "size": 7057,
+      "sha256": "339ca5491bb53e5529b4171cf529b553c6d472273402181e00772a2cb8d7017d",
+      "size": 7183,
       "targetClientVersions": [
         "0.0.20-preview.7",
         "0.0.20-preview.8"
@@ -15889,7 +16153,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-14T06:32:44.474Z"
+      "publishedAt": "2026-12-14T17:35:06.818Z"
     },
     {
       "assetKind": "mkp",
@@ -16528,6 +16792,11 @@
             "required": false
           },
           {
+            "path": "registry.params[*].zeroSemantics",
+            "shape": "string",
+            "required": false
+          },
+          {
             "path": "registry.tabs",
             "shape": "array",
             "required": false
@@ -16635,15 +16904,15 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v6/A1_MINI-compat-delbc.toml",
-      "sha256": "8e61dbcb907e97344dc2e830d08a107511aa11ba9415994715a87678dedeb4eb",
-      "size": 6725,
+      "sha256": "e0bd26e3708c9d39bfcefd2f7b72f50438c7d174b93ead21394e74abdfc5d72c",
+      "size": 6851,
       "targetClientVersions": [
         "0.0.20-preview.6"
       ],
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-14T06:32:44.474Z"
+      "publishedAt": "2026-12-14T17:35:06.818Z"
     },
     {
       "assetKind": "mkp",
@@ -17281,6 +17550,11 @@
           {
             "path": "registry.params[*].variantMode",
             "shape": "none",
+            "required": false
+          },
+          {
+            "path": "registry.params[*].zeroSemantics",
+            "shape": "string",
             "required": false
           },
           {
@@ -17426,8 +17700,8 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v7/A1_MINI-compat-delbc.toml",
-      "sha256": "4472e6e3c57391f003fb1ade5f6feb499c6bb99ab3ac1a8047597a9a39c31c27",
-      "size": 7060,
+      "sha256": "70e8089889aaff290ff0b3946673a47b5dbcab36de8c0944e688695c157638c8",
+      "size": 7186,
       "targetClientVersions": [
         "0.0.20-preview.6",
         "0.0.20-preview.7"
@@ -17440,7 +17714,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-14T06:32:44.474Z"
+      "publishedAt": "2026-12-14T17:35:06.818Z"
     },
     {
       "assetKind": "mkp",
@@ -18081,6 +18355,11 @@
             "required": false
           },
           {
+            "path": "registry.params[*].zeroSemantics",
+            "shape": "string",
+            "required": false
+          },
+          {
             "path": "registry.tabs",
             "shape": "array",
             "required": false
@@ -18213,8 +18492,8 @@
         ]
       },
       "sourcePath": null,
-      "sha256": "50e015f0379465d7cfe593734a45aa29c3b0c999699d3cbf47be986909ac8c0e",
-      "size": 6962,
+      "sha256": "f272e022c255fff95b70647dc5bf855b1370d25a1ebe877f0ebc4685bcb5750b",
+      "size": 7088,
       "targetClientVersions": [
         "0.0.20-preview.7",
         "0.0.20-preview.8"
@@ -18225,7 +18504,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-14T06:32:44.474Z"
+      "publishedAt": "2026-12-14T17:35:06.818Z"
     },
     {
       "assetKind": "mkp",
@@ -18864,6 +19143,11 @@
             "required": false
           },
           {
+            "path": "registry.params[*].zeroSemantics",
+            "shape": "string",
+            "required": false
+          },
+          {
             "path": "registry.tabs",
             "shape": "array",
             "required": false
@@ -18971,15 +19255,15 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v6/A1_MINI-compat-deld.toml",
-      "sha256": "8e61dbcb907e97344dc2e830d08a107511aa11ba9415994715a87678dedeb4eb",
-      "size": 6725,
+      "sha256": "e0bd26e3708c9d39bfcefd2f7b72f50438c7d174b93ead21394e74abdfc5d72c",
+      "size": 6851,
       "targetClientVersions": [
         "0.0.20-preview.6"
       ],
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-14T06:32:44.474Z"
+      "publishedAt": "2026-12-14T17:35:06.818Z"
     },
     {
       "assetKind": "mkp",
@@ -19620,6 +19904,11 @@
             "required": false
           },
           {
+            "path": "registry.params[*].zeroSemantics",
+            "shape": "string",
+            "required": false
+          },
+          {
             "path": "registry.tabs",
             "shape": "array",
             "required": false
@@ -19762,8 +20051,8 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v7/A1_MINI-compat-deld.toml",
-      "sha256": "a2035e465042a25736e388973c2f2909f4716d14b64835a29d93e78c82049803",
-      "size": 7058,
+      "sha256": "6290f7582a27c26fcfc01107eb14185137b48beb49ed376a5a4a31ff6ea85171",
+      "size": 7184,
       "targetClientVersions": [
         "0.0.20-preview.6",
         "0.0.20-preview.7"
@@ -19776,7 +20065,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-14T06:32:44.474Z"
+      "publishedAt": "2026-12-14T17:35:06.818Z"
     },
     {
       "assetKind": "mkp",
@@ -20417,6 +20706,11 @@
             "required": false
           },
           {
+            "path": "registry.params[*].zeroSemantics",
+            "shape": "string",
+            "required": false
+          },
+          {
             "path": "registry.tabs",
             "shape": "array",
             "required": false
@@ -20559,8 +20853,8 @@
         ]
       },
       "sourcePath": null,
-      "sha256": "44b5a7a1cc9c4321d6c147b7e3a417cb6f245d71405e4fc8e1926e0f89ac9780",
-      "size": 7015,
+      "sha256": "5bed025e3f1af087d68f9ed79ecc9ba2e837087b34ccd06aa0ada0165f9d57a8",
+      "size": 7141,
       "targetClientVersions": [
         "0.0.20-preview.7",
         "0.0.20-preview.8"
@@ -20571,7 +20865,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-14T06:32:44.474Z"
+      "publishedAt": "2026-12-14T17:35:06.818Z"
     }
   ],
   "compatibilityRules": [
@@ -21731,7 +22025,7 @@
     }
   ],
   "sourceChannel": "development",
-  "developmentRevision": "dev-rev-03c5119babaec4dd40d06f3b87734b70fd648b0f",
-  "sourceUpdatedAt": "2026-12-13T18:16:02+08:00",
-  "sourceUpdatedCommit": "0fc78fa6a195be9af3a9129e919407edf928c2e5"
+  "developmentRevision": "dev-rev-9b9b0629e5d2f2517942aec434d1105b003ea815",
+  "sourceUpdatedAt": "2026-12-14T23:09:23+08:00",
+  "sourceUpdatedCommit": "f4035370baa91f0ebaa010a6fbd49a8efb394e98"
 }

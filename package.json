@@ -29,6 +29,7 @@
     "version:check": "node scripts/version.mjs check",
     "version:ensure": "node scripts/version.mjs ensure-preview",
     "preview:build": "node scripts/version.mjs ensure-preview && npm run tauri -- build && node scripts/local-release.mjs",
+    "build:three": "node scripts/build-three-clients.mjs",
     "build:portable": "node scripts/portable.mjs",
     "build:installer": "node scripts/build-windows-installer.mjs",
     "version:release": "node scripts/version.mjs release",

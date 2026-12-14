@@ -1,10 +1,14 @@
 /**
- * Development-only three-stage compatibility fixtures (p6 / p7 / p8).
+ * Development-only three-stage compatibility fixtures.
  *
- * p6: every compat preset has zero compat fields.
- * p7: add/edit/delbc/deld gain A–G; stable stays zero.
- * p8: edit changes a value, add/stable stay unchanged, delbc drops B/C definitions,
- *     deld drops only D's value while keeping the definition.
+ * 三个阶段由**起点版本**推导，不再认 `preview.6/7/8` 字面量：
+ *
+ *   第 1 批（起点）   compat 预设零字段
+ *   第 2 批（+1）      add/edit/delbc/deld 加 A–G；stable 保持零字段
+ *   第 3 批（+2）      edit 改一个值、add/stable 不变、delbc 删 B/C 定义、deld 只删 D 的值
+ *
+ * 三批恒生成：`test-preset-v<base>.<起点>/<+1>/<+2>`，`targetClientVersions`
+ * 依次为 `[起点]`、`[起点, +1]`、`[+1, +2]`，与「三个编译」的客户端一一对上。
  *
  * This never writes to presets/delivery; only the development snapshot consumes it.
  */
@@ -15,9 +19,17 @@ import { dirname, join } from 'node:path'
 const sha256 = (text) => createHash('sha256').update(Buffer.from(text, 'utf8')).digest('hex')
 const clone = (v) => JSON.parse(JSON.stringify(v))
 
-function stageOf(version) {
-  const m = String(version).match(/preview\.(\d+)/)
-  return m ? Number(m[1]) : 0
+const VERSION_RE = /^(\d+\.\d+\.\d+)-preview\.(\d+)$/
+
+/**
+ * 起点 → 三批预览号。认不出形状就返回 `null`（调用方报错，不猜）。
+ * `0.1.1-preview.4` → base `0.1.1`，previews `[4, 5, 6]`。
+ */
+export function buildPlan(from) {
+  const m = VERSION_RE.exec(String(from ?? '').trim())
+  if (!m) return null
+  const first = Number(m[2])
+  return { base: m[1], previews: [first, first + 1, first + 2] }
 }
 
 function tomlValue(value, valueType) {
@@ -61,10 +73,15 @@ function fieldMeta(fields, key) {
   return fields.find((f) => f.key === key || f.tomlKey === key)
 }
 
-export function applyCompatFixtures({ root, catalog, manifest, fixturePath, version }) {
+export function applyCompatFixtures({ root, catalog, manifest, fixturePath, version, from }) {
   const fixture = JSON.parse(readFileSync(fixturePath, 'utf8'))
-  const stage = stageOf(version)
-  if (stage < 6) return { changed: false, stage }
+  const plan = buildPlan(from ?? version)
+  if (plan === null) {
+    throw new Error(
+      `测试预设的起点认不出（要 x.y.z-preview.N）：${String(from ?? version)}`,
+    )
+  }
+  const [p0, p1, p2] = plan.previews
 
   const tab = clone(fixture.tab)
   const section = clone(fixture.section)
@@ -126,7 +143,7 @@ export function applyCompatFixtures({ root, catalog, manifest, fixturePath, vers
       variantMode: null,
       machineFilter: [],
       deprecated: false,
-      requiresClientVersion: '0.0.20-preview.7',
+      requiresClientVersion: `${plan.base}-preview.${p1}`,
       machineVariants: {},
       machineMinVariants: {},
       machineMaxVariants: {},
@@ -172,20 +189,19 @@ export function applyCompatFixtures({ root, catalog, manifest, fixturePath, vers
     const names7 = (preset.fields ?? []).map((k) => fieldMeta(fixture.fields, k)?.tomlKey).filter(Boolean)
     const names8 = names7.filter((n) => !(preset.stage8RemoveFields ?? []).includes(n))
     const texts = {
-      6: presetText(baseText, { __defs: defs }, []),
-      7: presetText(baseText, values7, []),
-      8: presetText(baseText, values8, preset.stage8RemoveFields ?? []),
+      [p0]: presetText(baseText, { __defs: defs }, []),
+      [p1]: presetText(baseText, values7, []),
+      [p2]: presetText(baseText, values8, preset.stage8RemoveFields ?? []),
     }
-    const currentStage = Math.min(stage, 8)
-    const outText = texts[currentStage]
+    /* 目录里这一份永远是最小号那一批：客户端停在起点，看到的就该是它 */
+    const outText = texts[p0]
     const outPath = join(presetDir, preset.fileName)
     writeFileSync(outPath, outText)
 
-    for (const s of [6, 7, 8]) {
-      if (s > stage) continue
-      const dir = join(presetDir, 'history', `v${s}`)
+    for (const n of [p0, p1, p2]) {
+      const dir = join(presetDir, 'history', `v${n}`)
       mkdirSync(dir, { recursive: true })
-      writeFileSync(join(dir, preset.fileName), texts[s])
+      writeFileSync(join(dir, preset.fileName), texts[n])
     }
 
     const rel = `delivery/mkp/presets/${preset.fileName}`
@@ -222,16 +238,16 @@ export function applyCompatFixtures({ root, catalog, manifest, fixturePath, vers
       baselineFields: [...new Set([...baseBaseline, ...(names.length > 0 ? ['compatProbeA', 'compatProbeD'] : [])])],
       fields: [...baseFields, ...probeFields(names)],
     })
-    const compat = { schemaVersion: 2, requiredCapabilities: [], clientVersionHint: '0.0.20' }
+    const compat = { schemaVersion: 2, requiredCapabilities: [], clientVersionHint: plan.base }
     const required = names7.length > 0 ? ['compatProbeA', 'compatProbeB', 'compatProbeC', 'compatProbeD'] : []
     const required8 = names8.length > 0 ? ['compatProbeA', 'compatProbeD'] : []
-    const makeRelease = (s, names, text, sourcePath, contentKind, fieldsRequired, targets) => ({
+    const makeRelease = (n, names, text, sourcePath, contentKind, fieldsRequired, targets) => ({
       assetKind: 'mkp',
       assetKey: `A1_MINI/${preset.versionId}`,
-      tag: `test-preset-v0.0.20.${s}`,
-      commitSha: `compat-fixture-v${s}`,
-      version: `0.0.20.${s}`,
-      baseClientVersion: '0.0.20',
+      tag: `test-preset-v${plan.base}.${n}`,
+      commitSha: `compat-fixture-v${n}`,
+      version: `${plan.base}.${n}`,
+      baseClientVersion: plan.base,
       compatibility: clone(compat),
       fieldManifest: manifestFor(names),
       sourcePath,
@@ -244,38 +260,35 @@ export function applyCompatFixtures({ root, catalog, manifest, fixturePath, vers
       publishedAt: now,
     })
 
+    /* 三批恒生成：客户端各自的 targetClientVersions 精确匹配自己的预览号 */
     catalog.assetReleases.push(makeRelease(
-      6,
+      p0,
       [],
-      texts[6],
-      stage >= 7 ? `delivery/mkp/presets/history/v6/${preset.fileName}` : null,
+      texts[p0],
+      `delivery/mkp/presets/history/v${p0}/${preset.fileName}`,
       'unchanged',
       [],
-      ['0.0.20-preview.6'],
+      [`${plan.base}-preview.${p0}`],
     ))
-    if (stage >= 7) {
-      catalog.assetReleases.push(makeRelease(
-        7,
-        names7,
-        texts[7],
-        stage >= 8 ? `delivery/mkp/presets/history/v7/${preset.fileName}` : null,
-        preset.contentKind7 ?? (names7.length > 0 ? 'capabilityAdd' : 'unchanged'),
-        required,
-        ['0.0.20-preview.6', '0.0.20-preview.7'],
-      ))
-    }
-    if (stage >= 8) {
-      catalog.assetReleases.push(makeRelease(
-        8,
-        names8,
-        texts[8],
-        null,
-        preset.contentKind8 ?? 'valueChange',
-        required8,
-        ['0.0.20-preview.7', '0.0.20-preview.8'],
-      ))
-    }
+    catalog.assetReleases.push(makeRelease(
+      p1,
+      names7,
+      texts[p1],
+      `delivery/mkp/presets/history/v${p1}/${preset.fileName}`,
+      preset.contentKind7 ?? (names7.length > 0 ? 'capabilityAdd' : 'unchanged'),
+      required,
+      [`${plan.base}-preview.${p0}`, `${plan.base}-preview.${p1}`],
+    ))
+    catalog.assetReleases.push(makeRelease(
+      p2,
+      names8,
+      texts[p2],
+      null,
+      preset.contentKind8 ?? 'valueChange',
+      required8,
+      [`${plan.base}-preview.${p1}`, `${plan.base}-preview.${p2}`],
+    ))
   }
 
-  return { changed: true, stage }
+  return { changed: true, base: plan.base, previews: plan.previews }
 }

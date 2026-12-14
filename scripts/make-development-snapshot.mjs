@@ -99,7 +99,19 @@ const catalog = JSON.parse(sourceCatalogBytes.toString('utf8'))
 const dropped = catalog.files.filter((f) => EXCLUDED.has(f.path)).map((f) => f.path)
 catalog.files = catalog.files.filter((f) => !EXCLUDED.has(f.path))
 
-/* 开发夹具在 frozen 指纹之前写盘；preview.3 不加字段，preview.4/5 才叠加。 */
+/*
+ * 开发夹具在 frozen 指纹之前写盘。
+ *
+ * 起点决定三批测试预设的号：`--from 0.0.20-preview.6` → 6/7/8，
+ * 缺省读 version.toml。不认 `preview.6/7/8` 字面量 —— 换基准（0.1.1-preview.4）照样对。
+ */
+const argv = process.argv.slice(2)
+const fromArg = argv.indexOf('--from')
+const from = fromArg >= 0 ? argv[fromArg + 1] : undefined
+if (fromArg >= 0 && !from) {
+  console.error('--from 后面要跟起点版本，例如 --from 0.0.20-preview.6')
+  process.exit(1)
+}
 const versionText = readFileSync(join(ROOT, 'version.toml'), 'utf8')
 const version = versionText.match(/^version\s*=\s*"([^"]+)"/m)?.[1] ?? ''
 const manifestPath = join(DST_DELIVERY, 'manifest.json')
@@ -110,6 +122,7 @@ const fixture = applyCompatFixtures({
   manifest,
   fixturePath: join(ROOT, 'presets/development-fixtures/compat-matrix.json'),
   version,
+  from,
 })
 writeJson(manifestPath, manifest)
 
