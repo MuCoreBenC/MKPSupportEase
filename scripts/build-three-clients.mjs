@@ -52,6 +52,7 @@ if (has('--help') || has('-h')) {
   npm run build:three -- --from <x.y.z-preview.N>
   npm run build:three -- --dry-run          只打印计划
   npm run build:three -- --force            已存在也重编
+  npm run build:three -- --only 7           只编其中一个号（断点续跑用）
   npm run build:three -- --presets          编完顺手生成 development 测试预设`)
   process.exit(0)
 }
@@ -79,14 +80,26 @@ function syncVersion() {
   execFileSync('node', ['scripts/version.mjs', 'sync'], { cwd: ROOT, stdio: 'inherit' })
 }
 
-/** 读包内自报的版本；macOS 用 plutil，其他平台退到 grep Info.plist。 */
-function bundleVersion() {
-  const plist = join(BUNDLED_APP, 'Contents', 'Info.plist')
-  if (!existsSync(plist)) throw new Error(`没找到 ${plist}（这次编译没产出 .app）`)
-  const out = execFileSync('plutil', ['-extract', 'CFBundleShortVersionString', 'raw', '-o', '-', plist], {
-    encoding: 'utf8',
-  })
-  return out.trim()
+/**
+ * 读某个 `.app` 自报的版本；读不到就 `null`（目录里有旧包 / 不是我们的包）。
+ *
+ * 目录名只按预览号（`preview.6`），换基准（`0.1.1-preview.6`）会落到同一个目录 ——
+ * 所以"跳过"必须看**包里那个版本**，不能只看目录在不在。
+ */
+function bundleVersionOf(app) {
+  const plist = join(app, 'Contents', 'Info.plist')
+  if (!existsSync(plist)) return null
+  if (process.platform !== 'darwin') return null
+  try {
+    const out = execFileSync(
+      'plutil',
+      ['-extract', 'CFBundleShortVersionString', 'raw', '-o', '-', plist],
+      { encoding: 'utf8' },
+    )
+    return out.trim()
+  } catch {
+    return null
+  }
 }
 
 const from = valueOf('--from') ?? readVersion()
@@ -97,10 +110,17 @@ if (m === null) {
 }
 const base = m[1]
 const first = Number(m[2])
-const targets = [first, first + 1, first + 2].map((n) => ({
-  version: `${base}-preview.${n}`,
-  dir: join(OUT_ROOT, `preview.${n}`),
-}))
+const only = valueOf('--only')
+const targets = [first, first + 1, first + 2]
+  .filter((n) => only === undefined || String(n) === String(only))
+  .map((n) => ({
+    version: `${base}-preview.${n}`,
+    dir: join(OUT_ROOT, `preview.${n}`),
+  }))
+if (targets.length === 0) {
+  console.error(`--only ${only} 不在 ${first}/${first + 1}/${first + 2} 里`)
+  process.exit(1)
+}
 
 console.log(`起点  ${from}`)
 console.log(`编译  ${targets.map((t) => t.version).join(' / ')}`)
@@ -109,8 +129,15 @@ console.log(`结束  版本号停回 ${from}`)
 
 if (has('--dry-run')) {
   for (const t of targets) {
-    const done = existsSync(join(t.dir, 'SupportEase.app')) ? '（已有，会跳过）' : ''
-    console.log(`  · ${t.version} → ${t.dir}${done}`)
+    const app = join(t.dir, 'SupportEase.app')
+    const existing = bundleVersionOf(app)
+    const note =
+      existing === null
+        ? ''
+        : existing === t.version
+          ? '（已有同版本，会跳过）'
+          : `（已有 ${existing}，会重编并覆盖）`
+    console.log(`  · ${t.version} → ${t.dir}${note}`)
   }
   process.exit(0)
 }
@@ -120,8 +147,8 @@ mkdirSync(OUT_ROOT, { recursive: true })
 try {
   for (const target of targets) {
     const dest = join(target.dir, 'SupportEase.app')
-    if (existsSync(dest) && !has('--force')) {
-      console.log(`\n== ${target.version}：已有包，跳过（要重编加 --force）`)
+    if (!has('--force') && bundleVersionOf(dest) === target.version) {
+      console.log(`\n== ${target.version}：已有同版本包，跳过（要重编加 --force）`)
       continue
     }
 
@@ -134,9 +161,9 @@ try {
       stdio: 'inherit',
     })
 
-    const reported = bundleVersion()
+    const reported = bundleVersionOf(BUNDLED_APP)
     if (reported !== target.version) {
-      throw new Error(`包自报版本 ${reported} ≠ ${target.version}：不把错号包放进目录`)
+      throw new Error(`包自报版本 ${reported ?? '（读不到）'} ≠ ${target.version}：不把错号包放进目录`)
     }
 
     /* 目录里只留 .app：历史上拷进来的 dmg 一并清掉 */
