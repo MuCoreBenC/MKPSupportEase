@@ -174,6 +174,25 @@ pub fn build_fingerprint() -> String {
     )
 }
 
+/// 启动诊断身份的一行文本（日志用，字段固定、顺序固定）。
+///
+/// 五格分别回答：是什么、哪一版、哪次提交、debug/release、实际连哪个源。
+/// 数据源取 `current_identity` 的归一 key；认不出就明确写 `unknown`，不猜。
+pub fn startup_identity_line(source: Option<&runtime::source_identity::SourceIdentity>) -> String {
+    let profile = if cfg!(debug_assertions) {
+        "development"
+    } else {
+        "release"
+    };
+    format!(
+        "Application: SupportEase | Version: {} | Git Commit: {} | Build Profile: {} | Data Source: {}",
+        runtime::structure::APP_VERSION,
+        GIT_COMMIT,
+        profile,
+        source.map(|s| s.key()).unwrap_or_else(|| "unknown".to_owned())
+    )
+}
+
 /// 当前可执行文件的 mtime，按**中国时间**（`+08:00` 明写）印成人读的形状。
 ///
 /// 读不到就写 `unknown` —— **不许**退回去拿别的时刻充当。一个"看起来像真的"
@@ -229,6 +248,29 @@ mod fingerprint_tests {
     /// 2. 格式带 `+08:00`，不是裸 UTC 的 `Z`（不必读者自己换算）；
     /// 3. 不是 `unknown`；
     /// 4. 指纹里带档位（两档共用可执行文件名）。
+    #[test]
+    fn startup_identity_has_the_five_diagnostic_fields() {
+        let identity = runtime::source_identity::SourceIdentity {
+            platform: "gitee".to_owned(),
+            repo: "mucorebenc/mkpsupportease".to_owned(),
+            git_ref: "feat/preset-versioning-rework".to_owned(),
+        };
+        let line = startup_identity_line(Some(&identity));
+        for field in [
+            "Application: SupportEase",
+            "Version: ",
+            "Git Commit: ",
+            "Build Profile: ",
+            "Data Source: gitee#mucorebenc/mkpsupportease@feat/preset-versioning-rework",
+        ] {
+            assert!(line.contains(field), "启动身份缺 {field}：{line}");
+        }
+        assert!(
+            startup_identity_line(None).contains("Data Source: unknown"),
+            "认不出数据源要如实说 unknown"
+        );
+    }
+
     #[test]
     fn fingerprint_time_comes_from_the_exe_and_is_local() {
         let shown = exe_modified_local();
@@ -308,6 +350,8 @@ pub fn run(_boot: boot::Runtime) {
                     /* 第一句就说清「这是哪一次编译出来的」——
                     见 `build_fingerprint` 上方那段。以后别再用「你是不是没重编」猜。 */
                     tracing::info!("构建指纹：{}", build_fingerprint());
+                    let source = runtime::source::current_identity(&root).ok().flatten();
+                    tracing::info!("{}", startup_identity_line(source.as_ref()));
                     /* 界面语言先落地：后端这一侧的话术（`messages::text`）从这一句起
                     才跟界面同一种语言。读不出来就按"跟随系统"（`apply_lang(None)`），
                     不挡启动 —— 一句英文/中文不该让程序起不来 */
@@ -324,6 +368,7 @@ pub fn run(_boot: boot::Runtime) {
                     obs::tracing::init_tracing(std::path::Path::new("/tmp/supportease-logs"));
                     tracing::warn!("内部数据根不可用：{e}");
                     tracing::info!("构建指纹：{}", build_fingerprint());
+                    tracing::info!("{}", startup_identity_line(None));
                 }
             }
 

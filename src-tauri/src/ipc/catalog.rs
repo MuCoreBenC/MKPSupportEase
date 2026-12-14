@@ -654,14 +654,17 @@ pub async fn download_runtime_file(
                     expected,
                     None,
                 ),
-                Err(e) => send_tick(
-                    &on_tick,
-                    runtime::net::Stage::Failed,
-                    &file_name,
-                    0,
-                    expected,
-                    Some(e.message.clone()),
-                ),
+                Err(e) => {
+                    tracing::info!("{}", runtime::download::download_log_line(file, None, None));
+                    send_tick(
+                        &on_tick,
+                        runtime::net::Stage::Failed,
+                        &file_name,
+                        0,
+                        expected,
+                        Some(e.message.clone()),
+                    )
+                }
             }
 
             let tx = outcome?;
@@ -670,6 +673,10 @@ pub async fn download_runtime_file(
                 .target(&file.path)
                 .ok_or_else(|| AppError::internal("事务结果缺目标".to_owned()))?;
             let receipt = runtime::download::receipt_from_tx(file, &context, target)?;
+            tracing::info!(
+                "{}",
+                runtime::download::download_log_line(file, Some(&tx), Some(&receipt))
+            );
             /* 下完就能在切片器里选到它（`place: false` 这一次不写）——
              * 这是另一个事务，结果单独带在回执里，不合并成一句"下载成功" */
             let placed = if place {
@@ -898,6 +905,10 @@ pub async fn download_runtime_files(
                     if place {
                         receipt.placed = place_after_download(&root, f);
                     }
+                    tracing::info!(
+                        "{}",
+                        runtime::download::download_log_line(f, Some(&tx), Some(&receipt))
+                    );
                     Some(DownloadOutcomeDto {
                         file_name: f.file_name.clone(),
                         ok: true,
@@ -1254,7 +1265,7 @@ pub async fn fetch_cloud_preset(
                     source_sha.unwrap_or(&r.sha256),
                 )
             });
-            let receipt = match tx {
+            let receipt = match &tx {
                 Some(tx) => {
                     let target = tx
                         .target(&path_here)
@@ -1264,6 +1275,10 @@ pub async fn fetch_cloud_preset(
                 /* 没写盘就没有新事务结果；照实从当前盘上状态回执，indexed=false。 */
                 None => runtime::download::receipt_of(&root, &file, &context, false)?,
             };
+            tracing::info!(
+                "{}",
+                runtime::download::download_log_line(&file, tx.as_ref(), Some(&receipt))
+            );
             Ok(FetchCloudDto {
                 fetched: true,
                 created,

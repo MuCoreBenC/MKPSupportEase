@@ -128,6 +128,36 @@ pub fn receipt_of(
     })
 }
 
+/**
+ * 下载诊断行：Asset / Asset Type / Target / Transaction / Receipt 五格固定。
+ *
+ * 只写身份与状态，不写 token、用户隐私或文件内容；失败时 Receipt 格明确写 `Failed`。
+ */
+pub fn download_log_line(
+    file: &CatalogFile,
+    tx: Option<&crate::runtime::download_tx::TxOutcome>,
+    receipt: Option<&DownloadReceipt>,
+) -> String {
+    let target = tx
+        .and_then(|t| t.target(&file.path))
+        .map(|t| format!("{:?}", t.payload))
+        .unwrap_or_else(|| "Unknown".to_owned());
+    let transaction = match tx {
+        Some(t) if t.targets.iter().all(|target| target.verified) => "Committed",
+        Some(_) => "Failed",
+        None => "None",
+    };
+    let receipt_state = match receipt {
+        Some(r) if r.integrity == Integrity::Verified => "Verified",
+        Some(_) => "NotRecorded",
+        None => "Failed",
+    };
+    format!(
+        "Asset: {} | Asset Type: {} | Target: {} | Transaction: {} | Receipt: {}",
+        file.file_name, file.kind, target, transaction, receipt_state
+    )
+}
+
 /** 从事务的**真实提交结果**组装回执；不再由调用方重读路径、拼 SHA、猜 indexed。 */
 pub fn receipt_from_tx(
     file: &CatalogFile,
@@ -174,6 +204,20 @@ mod tests {
             sha256: sha.map(str::to_owned),
             size: None,
             ..Default::default()
+        }
+    }
+
+    #[test]
+    fn download_line_identifies_asset_strategy_transaction_and_receipt() {
+        let file = CatalogFile::new("model", "assets/models/a.3mf", "a.3mf");
+        let line = download_log_line(&file, None, None);
+        for field in [
+            "Asset: a.3mf",
+            "Asset Type: model",
+            "Transaction: None",
+            "Receipt: Failed",
+        ] {
+            assert!(line.contains(field), "下载诊断缺 {field}：{line}");
         }
     }
 
