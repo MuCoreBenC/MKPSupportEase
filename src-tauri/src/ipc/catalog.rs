@@ -72,15 +72,26 @@ fn gate_catalog_file(
                 .with_message_code("E_CATALOG_INCOMPATIBLE_001"),
         );
     }
+    /*
+     * 发布索引只管**版本资产**（MKP 预设 / 切片器预设）。模型、图标、引导图、
+     * BBS 配置文件是 catalog.files 的固定交付件：它们没有 assetReleases 条目，
+     * 不能因为没有发布索引就被判成「本客户端不支持」。固定件只过目录兼容闸，
+     * 字节真值由 catalog.files 的 sha256/size 在下载链里单独校验。
+     */
+    let versioned = if file.kind == runtime::catalog::kind::PRESET {
+        Some(runtime::catalog::AssetKind::Mkp)
+    } else if file.kind == runtime::catalog::kind::BBS_CONFIG {
+        Some(runtime::catalog::AssetKind::Slicer)
+    } else {
+        None
+    };
+    let Some(asset_kind) = versioned else {
+        return Ok(None);
+    };
     let asset_key = if file.version_id.is_empty() {
         file.machine_id.clone()
     } else {
         format!("{}/{}", file.machine_id, file.version_id)
-    };
-    let asset_kind = if file.kind == runtime::catalog::kind::PRESET {
-        runtime::catalog::AssetKind::Mkp
-    } else {
-        runtime::catalog::AssetKind::Slicer
     };
     match runtime::asset_resolver::gate_download_resolution(catalog, asset_kind, &asset_key) {
         Ok(resolution) => {
@@ -1971,6 +1982,50 @@ mod tests {
             err.message_code.as_deref(),
             Some("E_CATALOG_INCOMPATIBLE_001")
         );
+    }
+
+    #[test]
+    fn fixed_assets_skip_the_release_index_gate() {
+        let catalog = runtime::Catalog {
+            structure_signature: String::new(),
+            asset_releases: vec![runtime::catalog::AssetRelease {
+                asset_kind: runtime::catalog::AssetKind::Mkp,
+                asset_key: "A1/FAST".to_owned(),
+                tag: "preset-v0.0.20.8".to_owned(),
+                commit_sha: "abc".to_owned(),
+                version: "0.0.20.8".to_owned(),
+                sha256: "abc".to_owned(),
+                published_at: "2026-12-14T00:00:00Z".to_owned(),
+                status: runtime::catalog::ReleaseStatus::Active,
+                base_client_version: None,
+                compatibility: None,
+                field_manifest: None,
+                source_path: None,
+                size: None,
+                target_client_versions: vec![],
+                content_kind: String::new(),
+                required_fields: vec![],
+            }],
+            ..Default::default()
+        };
+        for kind in [
+            runtime::catalog::kind::MODEL,
+            runtime::catalog::kind::ICON,
+            runtime::catalog::kind::GUIDE,
+        ] {
+            let file = runtime::catalog::CatalogFile {
+                kind: kind.to_owned(),
+                file_name: format!("fixed-{kind}"),
+                path: format!("assets/{kind}/fixed"),
+                sha256: Some("abc".to_owned()),
+                size: Some(3),
+                ..Default::default()
+            };
+            assert!(
+                gate_catalog_file(&catalog, &file).is_ok(),
+                "{kind} 不该被发布索引拦住"
+            );
+        }
     }
 
     #[test]

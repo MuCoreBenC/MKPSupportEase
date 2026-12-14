@@ -350,6 +350,133 @@
   border-top: 1px solid var(--hairline);
 }
 
+/* 校准：全宽板 + 底部三轴读数 + 一颗动作；不画真页没有的侧栏 */
+.skCalibBoard {
+  flex: 1;
+  min-height: 180px;
+  border-radius: 12px;
+  background: var(--hover-1);
+  opacity: 0.55;
+}
+
+.skCalibBottom {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+
+.skCalibAxes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+  flex: 1;
+  max-width: 520px;
+}
+
+.skAxis {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  padding: 3px 10px;
+  margin: 0 -10px;
+}
+
+/* 工艺：工具条 / 页签 / 左抽屉 + 参数分组，栏宽跟真页变量走 */
+.skBbsBody {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 18px;
+}
+
+.skBbsDrawer {
+  width: var(--bbs-drawer-w, 248px);
+  min-width: 180px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-right: 16px;
+  border-right: 1px solid var(--hairline);
+}
+
+.skBbsMain {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.skBbsGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+
+.skBbsRow {
+  display: grid;
+  grid-template-columns: var(--bbs-label-w, 10em) minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  min-height: 24px;
+}
+
+/* 报告：左侧记录列表 + 右侧文件头/页签/两列字段 */
+.skReportBody {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 22px;
+}
+
+.skReportSide {
+  width: 340px;
+  min-width: 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-right: 18px;
+  border-right: 1px solid var(--hairline);
+}
+
+.skReportSearch {
+  height: 30px;
+  border-radius: 999px;
+  background: var(--hover-1);
+  opacity: 0.55;
+}
+
+.skReportItem {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.skReportMain {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.skReportGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--hairline);
+}
+
 @keyframes page-in {
   from {
     opacity: 0;

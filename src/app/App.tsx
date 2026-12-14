@@ -112,7 +112,7 @@ const TAB_SWITCH_COLLAPSE_MS = 90
  * 与 `shared/Skeleton` 同一条规矩：**灰条就是灰条，不预先填字**。它只在"第一次点开
  * 某一页、那一页的模块还在下载/编译"时出现；模块到了整棵换成真页面。
  */
-type PageLayout = 'list' | 'wizard' | 'split' | 'form'
+type PageLayout = 'list' | 'calib' | 'bbs' | 'report' | 'wizard' | 'split' | 'form'
 
 /**
  * 每种页型一具轮廓 —— 点开「预设」看到的是一张表的形状，点开「校准」看到的是
@@ -160,6 +160,114 @@ function PageLoading({ layout }: { layout: PageLayout }) {
           </div>
           <div className={s.skFoot}>
             <Skeleton width="55%" />
+          </div>
+        </>
+      )}
+      {layout === 'calib' && (
+        <>
+          <div className={s.skRow}>
+            <Skeleton width="4.2em" />
+            <Skeleton width="4.2em" />
+            <Skeleton width="4.2em" />
+            <span className={s.skGrow} />
+            <Skeleton width="7em" />
+          </div>
+          <div className={s.skCalibBoard} />
+          <div className={s.skCalibBottom}>
+            <div className={s.skCalibAxes}>
+              {[0, 1, 2].map((i) => (
+                <div key={i} className={s.skAxis}>
+                  <Skeleton width="2.4em" />
+                  <Skeleton width="4.2em" />
+                  <Skeleton width="1.6em" />
+                </div>
+              ))}
+            </div>
+            <Skeleton width="8em" />
+          </div>
+        </>
+      )}
+      {layout === 'bbs' && (
+        <>
+          <div className={s.skRow}>
+            <Skeleton width="4em" />
+            <Skeleton width="14em" />
+            <span className={s.skGrow} />
+            <Skeleton width="12em" />
+          </div>
+          <div className={s.skRow}>
+            {[0, 1, 2, 3].map((i) => (
+              <Skeleton key={i} width={i === 1 ? '6.4em' : '4.2em'} />
+            ))}
+            <span className={s.skGrow} />
+            <Skeleton width="3.4em" />
+          </div>
+          <div className={s.skBbsBody}>
+            <div className={s.skBbsDrawer}>
+              {[0, 1, 2, 3, 4].map((i) => (
+                <Skeleton key={i} width={i === 2 ? '84%' : '66%'} />
+              ))}
+            </div>
+            <div className={s.skBbsMain}>
+              {[0, 1, 2].map((g) => (
+                <div key={g} className={s.skBbsGroup}>
+                  <Skeleton width="7em" />
+                  {[0, 1, 2, 3].map((r) => (
+                    <div key={r} className={s.skBbsRow}>
+                      <Skeleton width="10em" />
+                      <Skeleton width="14em" />
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+      {layout === 'report' && (
+        <>
+          <div className={s.skRow}>
+            <Skeleton width="20em" />
+            <span className={s.skGrow} />
+            <Skeleton width="4em" />
+            <Skeleton width="5.4em" />
+            <Skeleton width="4em" />
+          </div>
+          <div className={s.skReportBody}>
+            <div className={s.skReportSide}>
+              <Skeleton width="72%" />
+              <div className={s.skReportSearch} />
+              {[0, 1, 2, 3, 4, 5].map((i) => (
+                <div key={i} className={s.skReportItem}>
+                  <Skeleton width={i === 1 ? '86%' : '70%'} />
+                  <Skeleton width="42%" />
+                </div>
+              ))}
+            </div>
+            <div className={s.skReportMain}>
+              <div className={s.skRow}>
+                <Skeleton width="14em" />
+                <Skeleton width="4em" />
+                <span className={s.skGrow} />
+                <Skeleton width="12em" />
+              </div>
+              <div className={s.skRow}>
+                {[0, 1, 2, 3].map((i) => (
+                  <Skeleton key={i} width="5em" />
+                ))}
+              </div>
+              {[0, 1, 2].map((g) => (
+                <div key={g} className={s.skReportGroup}>
+                  <Skeleton width="8em" />
+                  {[0, 1, 2].map((r) => (
+                    <div key={r} className={s.skBbsRow}>
+                      <Skeleton width="9em" />
+                      <Skeleton width="60%" />
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
           </div>
         </>
       )}
@@ -636,17 +744,17 @@ export default function App() {
                   pending={pendingPresets}
                 />
               </PageSlot>
-              <PageSlot hidden={tab !== 'calib'} page="calib" owner="calib" layout="wizard">
+              <PageSlot hidden={tab !== 'calib'} page="calib" owner="calib" layout="calib">
                 <PageCalib />
               </PageSlot>
-              <PageSlot hidden={tab !== 'bbs'} page="bbs" owner="bbs" layout="split">
+              <PageSlot hidden={tab !== 'bbs'} page="bbs" owner="bbs" layout="bbs">
                 <PageBbs
                   density={density}
                   pending={pendingBbs}
                   onNeedDownload={openPresetsForSlicer}
                 />
               </PageSlot>
-              <PageSlot hidden={tab !== 'report'} page="report" owner="report" layout="list">
+              <PageSlot hidden={tab !== 'report'} page="report" owner="report" layout="report">
                 {/* 碰撞那一趟会多一句"去设置里打开智能塔位置"—— 出口由外壳给，与预设页同一条规矩 */}
                 <PageReport
                   onOpenSettings={openSettings}

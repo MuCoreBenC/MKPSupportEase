@@ -193,7 +193,12 @@ export default function CalibReadings({
                   <span className={s.unit}>mm</span>
                 </label>
               ) : view === 'loading' ? (
-                <SkeletonA44 label={tr('calib.loadingPreset')} />
+                <span className={s.field} data-readonly="true">
+                  <SkeletonA44 width="4.2em" label={tr('calib.loadingPreset')} />
+                  <span className={s.unit} data-ghost="true">
+                    mm
+                  </span>
+                </span>
               ) : (
                 <span className={s.axisBlank}>—</span>
               )}
