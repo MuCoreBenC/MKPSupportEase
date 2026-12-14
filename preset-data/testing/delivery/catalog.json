@@ -7,6 +7,30 @@
   "machines": [],
   "assets": [
     {
+      "id": "a1-icon",
+      "type": "icon",
+      "machineId": "A1",
+      "name": "A1 图标",
+      "path": "icons/a1.svg",
+      "delivery": "download"
+    },
+    {
+      "id": "a1_mini-icon",
+      "type": "icon",
+      "machineId": "A1_MINI",
+      "name": "A1 mini 图标",
+      "path": "icons/a1_mini.svg",
+      "delivery": "download"
+    },
+    {
+      "id": "p1s-icon",
+      "type": "icon",
+      "machineId": "P1S",
+      "name": "P1S 图标（P2S / X1C 共用）",
+      "path": "icons/p1s.svg",
+      "delivery": "download"
+    },
+    {
       "id": "mkp-support-test-models",
       "type": "model",
       "name": "MKP 支撑测试模型（多模型拼盘）",
@@ -18,45 +42,200 @@
       "type": "model",
       "name": "精密校准模型",
       "path": "models/Precise_Calibration.3mf",
-      "delivery": "download",
-      "calibration": "Precise"
+      "calibration": "Precise",
+      "delivery": "download"
     },
     {
       "id": "precise-calibration-ext",
       "type": "model",
       "name": "精密校准模型（加长版）",
       "path": "models/Precise_Calibration_ext.3mf",
-      "delivery": "download",
-      "calibration": "Precise"
+      "calibration": "Precise",
+      "delivery": "download"
     },
     {
       "id": "zoffset-calibration",
       "type": "model",
       "name": "Z 轴偏移校准模型",
       "path": "models/ZOffset_Calibration.3mf",
-      "delivery": "download",
-      "calibration": "ZOffset"
+      "calibration": "ZOffset",
+      "delivery": "download"
     },
     {
       "id": "zoffset-calibration-ext",
       "type": "model",
       "name": "Z 轴偏移校准模型（加长版）",
       "path": "models/ZOffset_Calibration_ext.3mf",
-      "delivery": "download",
-      "calibration": "ZOffset"
+      "calibration": "ZOffset",
+      "delivery": "download"
     },
     {
       "id": "calibration-combined",
       "type": "model",
       "name": "校准模型（二合一 · Z + XY）",
       "path": "models/Calibration_Combined.3mf",
-      "delivery": "download",
-      "calibration": "Combined"
+      "calibration": "Combined",
+      "delivery": "download"
+    },
+    {
+      "id": "a1-bbs-02-010",
+      "type": "slicerProfile",
+      "machineId": "A1",
+      "name": "A1：0.2 喷头 0.10 层高",
+      "path": "bbs/Process/0.2mm/SupportEASE A1 0.2 0.10.json",
+      "slicer": "bbs",
+      "profile": "process",
+      "delivery": "download"
+    },
+    {
+      "id": "a1-bbs-04-020",
+      "type": "slicerProfile",
+      "machineId": "A1",
+      "name": "A1：0.4 喷头 0.20 层高",
+      "path": "bbs/Process/0.4mm/SupportEASE A1 0.4 0.20.json",
+      "slicer": "bbs",
+      "profile": "process",
+      "delivery": "download"
+    },
+    {
+      "id": "a1_mini-bbs-02-010",
+      "type": "slicerProfile",
+      "machineId": "A1_MINI",
+      "name": "A1 mini：0.2 喷头 0.10 层高",
+      "path": "bbs/Process/0.2mm/SupportEASE A1 mini 0.2 0.10.json",
+      "slicer": "bbs",
+      "profile": "process",
+      "delivery": "download"
+    },
+    {
+      "id": "a1_mini-bbs-04-020",
+      "type": "slicerProfile",
+      "machineId": "A1_MINI",
+      "name": "A1 mini：0.4 喷头 0.20 层高",
+      "path": "bbs/Process/0.4mm/SupportEASE A1 mini 0.4 0.20.json",
+      "slicer": "bbs",
+      "profile": "process",
+      "delivery": "download"
+    },
+    {
+      "id": "p1s-bbs-02-010",
+      "type": "slicerProfile",
+      "machineId": "P1S",
+      "name": "P1S：0.2 喷头 0.10 层高",
+      "path": "bbs/Process/0.2mm/SupportEASE P1S 0.2 0.10.json",
+      "slicer": "bbs",
+      "profile": "process",
+      "delivery": "download"
+    },
+    {
+      "id": "p1s-bbs-04-024",
+      "type": "slicerProfile",
+      "machineId": "P1S",
+      "name": "P1S：0.4 喷头 0.24 层高",
+      "path": "bbs/Process/0.4mm/SupportEASE P1S 0.4 0.24.json",
+      "slicer": "bbs",
+      "profile": "process",
+      "delivery": "download"
+    },
+    {
+      "id": "x1c-bbs-02-010",
+      "type": "slicerProfile",
+      "machineId": "X1C",
+      "name": "X1C：0.2 喷头 0.10 层高",
+      "path": "bbs/Process/0.2mm/SupportEASE X1 0.2 0.10.json",
+      "slicer": "bbs",
+      "profile": "process",
+      "delivery": "download"
+    },
+    {
+      "id": "x1c-bbs-04-024",
+      "type": "slicerProfile",
+      "machineId": "X1C",
+      "name": "X1C：0.4 喷头 0.24 层高",
+      "path": "bbs/Process/0.4mm/SupportEASE X1 0.4 0.24.json",
+      "slicer": "bbs",
+      "profile": "process",
+      "delivery": "download"
+    },
+    {
+      "id": "guide-open-with-light",
+      "type": "guide",
+      "name": "打开方式引导 · 浅色",
+      "path": "guides/open-with-light.rendered.webp",
+      "delivery": "download"
+    },
+    {
+      "id": "guide-open-with-dark",
+      "type": "guide",
+      "name": "打开方式引导 · 深色",
+      "path": "guides/open-with-dark.rendered.webp",
+      "delivery": "download"
+    },
+    {
+      "id": "guide-bambu-advanced",
+      "type": "guide",
+      "name": "打开高级模式",
+      "path": "guides/bambu-advanced.compressed.webp",
+      "delivery": "download"
+    },
+    {
+      "id": "guide-bambu-script",
+      "type": "guide",
+      "name": "后处理脚本框",
+      "path": "guides/bambu-script-box.rendered.webp",
+      "delivery": "download"
+    },
+    {
+      "id": "guide-bambu-devmode",
+      "type": "guide",
+      "name": "打开开发者模式",
+      "path": "guides/bambu-devmode.rendered.webp",
+      "delivery": "download"
+    },
+    {
+      "id": "guide-bambu-menu",
+      "type": "guide",
+      "name": "设置菜单",
+      "path": "guides/bambu-menu.rendered.frame.webp",
+      "delivery": "download"
     }
   ],
   "groups": [],
   "bundles": [],
   "files": [
+    {
+      "kind": "icon",
+      "fileName": "a1.svg",
+      "path": "assets/icons/a1.svg",
+      "remotePath": "presets/assets/icons/a1.svg",
+      "remoteRoot": "repo",
+      "machineId": "A1",
+      "versionId": "",
+      "sha256": "68024611b1c1aaf2ef0f0b3f2476f0e53ec78adade8770d89d6c8a350e0d9d83",
+      "size": 386
+    },
+    {
+      "kind": "icon",
+      "fileName": "a1_mini.svg",
+      "path": "assets/icons/a1_mini.svg",
+      "remotePath": "presets/assets/icons/a1_mini.svg",
+      "remoteRoot": "repo",
+      "machineId": "A1_MINI",
+      "versionId": "",
+      "sha256": "8cfe37d585d7604d2493a67469e11b4b699784120ff00989ef3338e45caa1046",
+      "size": 363
+    },
+    {
+      "kind": "icon",
+      "fileName": "p1s.svg",
+      "path": "assets/icons/p1s.svg",
+      "remotePath": "presets/assets/icons/p1s.svg",
+      "remoteRoot": "repo",
+      "machineId": "P1S",
+      "versionId": "",
+      "sha256": "87604671835eeccb73ac11196253e360756e4196382d6b93b48bed1d046db2f7",
+      "size": 324
+    },
     {
       "kind": "model",
       "fileName": "MKP_support_test_models.3mf",
@@ -122,6 +301,160 @@
       "versionId": "",
       "sha256": "7b4a38c9c72d7b775d0bf1c6d7f5d8603c124ba4046e61021087b2c4a20e7551",
       "size": 335732
+    },
+    {
+      "kind": "bbs_config",
+      "fileName": "SupportEASE A1 0.2 0.10.json",
+      "path": "assets/bbs/Process/0.2mm/SupportEASE A1 0.2 0.10.json",
+      "remotePath": "presets/assets/bbs/Process/0.2mm/SupportEASE A1 0.2 0.10.json",
+      "remoteRoot": "repo",
+      "machineId": "A1",
+      "versionId": "",
+      "sha256": "c1ea9f765ebf519ea0b78fc3d92669485438d37bb82626e27d307108f9779485",
+      "size": 1344
+    },
+    {
+      "kind": "bbs_config",
+      "fileName": "SupportEASE A1 0.4 0.20.json",
+      "path": "assets/bbs/Process/0.4mm/SupportEASE A1 0.4 0.20.json",
+      "remotePath": "presets/assets/bbs/Process/0.4mm/SupportEASE A1 0.4 0.20.json",
+      "remoteRoot": "repo",
+      "machineId": "A1",
+      "versionId": "",
+      "sha256": "d803896236f0fdb9e5127997411825672f16500a3dc522826e9f30ea135590a4",
+      "size": 1372
+    },
+    {
+      "kind": "bbs_config",
+      "fileName": "SupportEASE A1 mini 0.2 0.10.json",
+      "path": "assets/bbs/Process/0.2mm/SupportEASE A1 mini 0.2 0.10.json",
+      "remotePath": "presets/assets/bbs/Process/0.2mm/SupportEASE A1 mini 0.2 0.10.json",
+      "remoteRoot": "repo",
+      "machineId": "A1_MINI",
+      "versionId": "",
+      "sha256": "4755fa3e863a74fffd6b940a8520129459a2347dbb5cb93b3fb17f9db36d6f47",
+      "size": 1355
+    },
+    {
+      "kind": "bbs_config",
+      "fileName": "SupportEASE A1 mini 0.4 0.20.json",
+      "path": "assets/bbs/Process/0.4mm/SupportEASE A1 mini 0.4 0.20.json",
+      "remotePath": "presets/assets/bbs/Process/0.4mm/SupportEASE A1 mini 0.4 0.20.json",
+      "remoteRoot": "repo",
+      "machineId": "A1_MINI",
+      "versionId": "",
+      "sha256": "3b38dd49568b72eb6ac82ca6179bc3afc0e5901b362300dcafb31730d5ae2eca",
+      "size": 1344
+    },
+    {
+      "kind": "bbs_config",
+      "fileName": "SupportEASE P1S 0.2 0.10.json",
+      "path": "assets/bbs/Process/0.2mm/SupportEASE P1S 0.2 0.10.json",
+      "remotePath": "presets/assets/bbs/Process/0.2mm/SupportEASE P1S 0.2 0.10.json",
+      "remoteRoot": "repo",
+      "machineId": "P1S",
+      "versionId": "",
+      "sha256": "d9f1bb9a3063197a1fd3c43e948f59830fab57eb13c39eeb942241d6593328a5",
+      "size": 1946
+    },
+    {
+      "kind": "bbs_config",
+      "fileName": "SupportEASE P1S 0.4 0.24.json",
+      "path": "assets/bbs/Process/0.4mm/SupportEASE P1S 0.4 0.24.json",
+      "remotePath": "presets/assets/bbs/Process/0.4mm/SupportEASE P1S 0.4 0.24.json",
+      "remoteRoot": "repo",
+      "machineId": "P1S",
+      "versionId": "",
+      "sha256": "5d2c50d7b18359889f228bf9cf781e20623a8ffddca35cf1ba099ca50eaece35",
+      "size": 1911
+    },
+    {
+      "kind": "bbs_config",
+      "fileName": "SupportEASE X1 0.2 0.10.json",
+      "path": "assets/bbs/Process/0.2mm/SupportEASE X1 0.2 0.10.json",
+      "remotePath": "presets/assets/bbs/Process/0.2mm/SupportEASE X1 0.2 0.10.json",
+      "remoteRoot": "repo",
+      "machineId": "X1C",
+      "versionId": "",
+      "sha256": "1878444ed25272f1ac11e41000d6e634e1a11fcf4ddb6abac0947b61913673a6",
+      "size": 1944
+    },
+    {
+      "kind": "bbs_config",
+      "fileName": "SupportEASE X1 0.4 0.24.json",
+      "path": "assets/bbs/Process/0.4mm/SupportEASE X1 0.4 0.24.json",
+      "remotePath": "presets/assets/bbs/Process/0.4mm/SupportEASE X1 0.4 0.24.json",
+      "remoteRoot": "repo",
+      "machineId": "X1C",
+      "versionId": "",
+      "sha256": "a05aca8e2ead6ab737632b98d97c417fe5dcfdfea541ed1fbc204e7afc0932b7",
+      "size": 1965
+    },
+    {
+      "kind": "guide",
+      "fileName": "open-with-light.rendered.webp",
+      "path": "assets/guides/open-with-light.rendered.webp",
+      "remotePath": "presets/assets/guides/open-with-light.rendered.webp",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "ec3b7073677bf55ca212f47db2ee72cae1a350efc1369aacc8e50b7a8080b775",
+      "size": 200766
+    },
+    {
+      "kind": "guide",
+      "fileName": "open-with-dark.rendered.webp",
+      "path": "assets/guides/open-with-dark.rendered.webp",
+      "remotePath": "presets/assets/guides/open-with-dark.rendered.webp",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "6d1b84a3507a3fc562cd4a009287455845dfca623598ae58b9cbdf8069e40236",
+      "size": 216134
+    },
+    {
+      "kind": "guide",
+      "fileName": "bambu-advanced.compressed.webp",
+      "path": "assets/guides/bambu-advanced.compressed.webp",
+      "remotePath": "presets/assets/guides/bambu-advanced.compressed.webp",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "fb8a36bc3e1682769d322824dbf427441e04cc512159a21e5c1e42378b1a45de",
+      "size": 188382
+    },
+    {
+      "kind": "guide",
+      "fileName": "bambu-script-box.rendered.webp",
+      "path": "assets/guides/bambu-script-box.rendered.webp",
+      "remotePath": "presets/assets/guides/bambu-script-box.rendered.webp",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "84e8d3d84e82cb84c56ca09af97a3cb00d6e8be7b0b163474cc0bd6d0b04b2fd",
+      "size": 33986
+    },
+    {
+      "kind": "guide",
+      "fileName": "bambu-devmode.rendered.webp",
+      "path": "assets/guides/bambu-devmode.rendered.webp",
+      "remotePath": "presets/assets/guides/bambu-devmode.rendered.webp",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "4760111658fe5e8e586fc5f21e86704312089054110d051886e0ac10638a5e92",
+      "size": 40090
+    },
+    {
+      "kind": "guide",
+      "fileName": "bambu-menu.rendered.frame.webp",
+      "path": "assets/guides/bambu-menu.rendered.frame.webp",
+      "remotePath": "presets/assets/guides/bambu-menu.rendered.frame.webp",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "a4431d818e5593d39e11eeef9c90bd61465d4949d36da066631666f69f9f20f9",
+      "size": 159052
     }
   ],
   "generatedAtByFile": {},

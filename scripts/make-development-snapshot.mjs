@@ -8,6 +8,7 @@
  * 用法：node scripts/make-development-snapshot.mjs
  */
 import { readFileSync, writeFileSync, existsSync, mkdirSync, cpSync, rmSync, readdirSync, statSync } from 'node:fs'
+import { basename } from 'node:path'
 import { join, dirname, relative } from 'node:path'
 import { createHash } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -22,11 +23,10 @@ const SPACE_ROOT = join(ROOT, 'preset-data', SPACE)
 const DST_DELIVERY = join(SPACE_ROOT, 'delivery')
 const DST_ASSETS = join(SPACE_ROOT, 'assets')
 
-/* 渲染源稿不交付；共享模型字节只在 presets/assets/models 里保留一份，
-   catalog.files 用 remotePath/remoteRoot 指向它，不复制进快照。
-   guides/source 是渲染源稿，交付面用的是同目录的 rendered.webp。 */
+/* 渲染源稿不交付。所有 download 型静态资产的字节只留在 presets/assets/**，
+   三个数据空间只写 catalog.files 条目，由 remotePath/remoteRoot 指回唯一源；
+   bundled 资产继续随程序包走，不复制进快照。 */
 const EXCLUDED = new Set([
-  'assets/models/MKP_support_test_models.3mf',
   'assets/guides/source/bambu-advanced.png',
   'assets/guides/source/bambu-devmode.png',
   'assets/guides/source/bambu-script-box.png',
@@ -87,8 +87,10 @@ cpSync(join(SRC_DELIVERY, 'source.json'), join(DST_DELIVERY, 'source.json'))
 cpSync(join(SRC_DELIVERY, 'catalog.json'), join(DST_DELIVERY, 'catalog.json'))
 cpSync(join(SRC_DELIVERY, 'content'), join(DST_DELIVERY, 'content'), { recursive: true, force: true })
 cpSync(join(SRC_DELIVERY, 'mkp'), join(DST_DELIVERY, 'mkp'), { recursive: true, force: true })
-cpSync(SRC_ASSETS, DST_ASSETS, { recursive: true, force: true })
-for (const rel of EXCLUDED) rmSync(join(SPACE_ROOT, rel), { force: true })
+/* DST_ASSETS 只留空目录骨架：下载型资产从唯一源取，bundled 资产随程序包走。 */
+for (const p of walk(DST_ASSETS)) {
+  if (basename(p) !== '.gitkeep') rmSync(p, { force: true })
+}
 
 const catalogPath = join(DST_DELIVERY, 'catalog.json')
 const tagBookPath = join(DST_DELIVERY, 'publish-tag.json')
@@ -101,7 +103,7 @@ catalog.files = catalog.files.filter((f) => !EXCLUDED.has(f.path))
 const versionText = readFileSync(join(ROOT, 'version.toml'), 'utf8')
 const version = versionText.match(/^version\s*=\s*"([^"]+)"/m)?.[1] ?? ''
 const manifestPath = join(DST_DELIVERY, 'manifest.json')
-const manifest = readJson(manifestPath)
+let manifest = readJson(manifestPath)
 const fixture = applyCompatFixtures({
   root: ROOT,
   catalog,
@@ -144,6 +146,13 @@ catalog.sourceUpdatedAt = sourceChange?.at ?? null
 catalog.sourceUpdatedCommit = sourceChange?.commit ?? null
 writeJson(catalogPath, catalog)
 
+/* 下载型静态资产（模型 / 图标 / BBS 配置 / 引导图）统一由唯一人工源登记。
+   必须在 manifest 对齐之前跑：旧 manifest 的停用机型残留也在这里被清掉。 */
+syncSharedAssets(ROOT, SPACE)
+/* 同步写盘后读回：下面所有判据只认盘上的最终目录，不拿旧内存对象补判。 */
+Object.assign(catalog, readJson(catalogPath))
+manifest = readJson(manifestPath)
+
 manifest.channel = 'development'
 /* manifest.assets 的 sha256/size 是上一代遗留值，与当前 product 字节不符；
    catalog.files 由生成器按真字节重算，是唯一真值。快照按它对齐，不留假 SHA。 */
@@ -156,8 +165,6 @@ for (const asset of manifest.assets ?? []) {
   asset.size = f.size
 }
 writeJson(manifestPath, manifest)
-/* 模型字节、catalog.assets/files、manifest.assets 都由同一人工源补齐并校验。 */
-syncSharedAssets(ROOT, SPACE)
 
 const tagBook = readJson(tagBookPath)
 tagBook.catalogId = 'support-ease'
@@ -167,9 +174,10 @@ tagBook.catalogHash = sha256(readFileSync(catalogPath))
 writeJson(tagBookPath, tagBook)
 
 /* 逐字节核对：catalog / manifest 登记的 SHA 与快照里的真实文件必须一致。 */
-const checkFiles = (list, label, key) => {
+const checkFiles = (list, label, key, shared = []) => {
   for (const f of list) {
     const rel = f[key]
+    if (shared.includes(rel)) continue
     const p = join(SPACE_ROOT, rel)
     if (!existsSync(p)) fail(`${label} 指向的文件不存在: ${rel}`)
     const buf = readFileSync(p)
@@ -180,8 +188,14 @@ const checkFiles = (list, label, key) => {
 }
 
 if (!Array.isArray(catalog.files) || catalog.files.length === 0) fail('catalog.files 为空，快照不可消费')
-const fileCount = checkFiles(catalog.files, 'catalog.files', 'path')
-const assetCount = checkFiles(Array.isArray(manifest.assets) ? manifest.assets : [], 'manifest.assets', 'relativePath')
+const sharedPaths = (catalog.files ?? []).filter((f) => f.remoteRoot === 'repo').map((f) => f.path)
+const fileCount = checkFiles(catalog.files, 'catalog.files', 'path', sharedPaths)
+const assetCount = checkFiles(
+  Array.isArray(manifest.assets) ? manifest.assets : [],
+  'manifest.assets',
+  'relativePath',
+  sharedPaths,
+)
 
 const blob = walk(SPACE_ROOT).map((p) => readFileSync(p, 'utf8')).join('\n')
 for (const other of ['production', 'testing']) {

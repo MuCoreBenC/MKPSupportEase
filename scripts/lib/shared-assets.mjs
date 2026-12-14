@@ -3,7 +3,8 @@
  *
  * 人工源只有 `presets/assets.toml` + `presets/assets/**`；三个新架构空间
  * （production / development / testing）只写生成物，不反向读取彼此。
- * 当前共享资产是模型：它们走 catalog.files 的固定交付件管道，不进 assetReleases。
+ * 下载型静态资产（模型 / 图标 / BBS 配置 / 引导图）只登记目录条目，字节从仓库唯一源取；
+ * `bundled` 图片仍是随包资产，不进下载管道。
  */
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
@@ -12,6 +13,14 @@ import { basename, dirname, join } from 'node:path'
 
 export const DATA_SPACES = ['production', 'development', 'testing']
 
+/** assets.toml type → catalog.files[].kind */
+const FILE_KIND = {
+  model: 'model',
+  icon: 'icon',
+  guide: 'guide',
+  slicerProfile: 'bbs_config',
+}
+
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex')
 const readJson = (p) => JSON.parse(readFileSync(p, 'utf8'))
 const writeJson = (p, value) => {
@@ -19,89 +28,146 @@ const writeJson = (p, value) => {
   writeFileSync(p, `${JSON.stringify(value, null, 2)}\n`)
 }
 
-/** assets.toml 里 type='model' 的人工声明；SHA/size 一律按真实字节算。 */
-function modelDeclarations(root) {
-  const text = readFileSync(join(root, 'presets', 'assets.toml'), 'utf8')
-  const out = []
-  for (const block of text.split('[[assets]]').slice(1)) {
-    const body = block.split('\n[[assets]]')[0]
-    const field = (name) => body.match(new RegExp(`^\\s*${name}\\s*=\\s*'([^']*)'`, 'm'))?.[1] ?? null
-    if (field('type') !== 'model') continue
-    const path = field('path')
-    if (path === null || !path.startsWith('models/')) continue
-    const id = field('id')
-    const name = field('name')
-    if (id === null || name === null) throw new Error(`模型声明缺少 id/name: ${path}`)
-    out.push({ id, name, path, calibration: field('calibration') })
+/** 停用机型的资产不进交付面 —— 与 Rust `Presets::delivery_assets` 同一口径。 */
+function deliveryMachineIds(root) {
+  const dir = join(root, 'presets', 'machines')
+  const ids = new Set()
+  for (const name of readdirSync(dir).filter((n) => n.endsWith('.toml'))) {
+    const text = readFileSync(join(dir, name), 'utf8')
+    const id = text.match(/^\s*id\s*=\s*'([^']+)'/m)?.[1]
+    if (id === undefined || /^\s*enabled\s*=\s*false\s*$/m.test(text) === false) ids.add(id)
+  }
+  return ids
+}
+
+/** 启用机型和启用套餐仍在引用的资产 id（小写）。 */
+function referencedAssetIds(root, enabledMachines) {
+  const out = new Set()
+  const pushRefs = (text) => {
+    const line = text.match(/^\s*(?:icon|image|imageVariant)\s*=\s*'([^']+)'/gm) ?? []
+    for (const ref of line) out.add(ref.match(/'([^']+)'/)?.[1]?.toLowerCase())
+    for (const block of text.split('[[bundles]]').slice(1)) {
+      const body = block.split('\n[[bundles]]')[0]
+      const machine = body.match(/^\s*machineId\s*=\s*'([^']+)'/m)?.[1]
+      if (machine !== undefined && !enabledMachines.has(machine)) continue
+      const refs = body.match(/^\s*assetRefs\s*=\s*\[([^\]]*)\]/m)?.[1] ?? ''
+      for (const ref of refs.match(/'([^']+)'/g) ?? []) {
+        out.add(ref.slice(1, -1).toLowerCase())
+      }
+    }
+  }
+  for (const name of readdirSync(join(root, 'presets', 'machines')).filter((n) => n.endsWith('.toml'))) {
+    const text = readFileSync(join(root, 'presets', 'machines', name), 'utf8')
+    const id = text.match(/^\s*id\s*=\s*'([^']+)'/m)?.[1]
+    if (id !== undefined && enabledMachines.has(id)) pushRefs(text)
   }
   return out
 }
 
 /**
- * 从唯一人工源同步模型到一个新架构空间。
+ * assets.toml 里所有进交付面的下载型静态资产。SHA/size 一律按真实字节算；
+ * bundled 资产不进这里 —— 它们随程序包走，不应被云端取回。
+ */
+export function sharedAssetDeclarations(root) {
+  const text = readFileSync(join(root, 'presets', 'assets.toml'), 'utf8')
+  const enabledMachines = deliveryMachineIds(root)
+  const referenced = referencedAssetIds(root, enabledMachines)
+  const out = []
+  for (const block of text.split('[[assets]]').slice(1)) {
+    const body = block.split('\n[[assets]]')[0]
+    const field = (name) => body.match(new RegExp(`^\\s*${name}\\s*=\\s*'([^']*)'`, 'm'))?.[1] ?? null
+    const type = field('type')
+    const kind = type === null ? null : FILE_KIND[type]
+    if (kind === null) continue
+    if (field('delivery') === 'bundled') continue
+    const machineId = field('machineId')
+    if (machineId !== null && !enabledMachines.has(machineId) && !referenced.has((field('id') ?? '').toLowerCase())) continue
+    const path = field('path')
+    if (path === null || path === '') continue
+    const id = field('id')
+    const name = field('name')
+    if (id === null || name === null) throw new Error(`资产声明缺少 id/name: ${path}`)
+    const source = join(root, 'presets', 'assets', path)
+    if (!existsSync(source)) throw new Error(`资产人工源不存在: presets/assets/${path}`)
+    const bytes = readFileSync(source)
+    const relativePath = `assets/${path}`
+    out.push({
+      id,
+      type,
+      kind,
+      name,
+      path,
+      machineId,
+      slicer: field('slicer'),
+      profile: field('profile'),
+      calibration: field('calibration'),
+      fileName: basename(path),
+      relativePath,
+      sha256: sha256(bytes),
+      size: bytes.length,
+    })
+  }
+  return out
+}
+
+const assetOf = (d) => ({
+  id: d.id,
+  type: d.type,
+  ...(d.machineId === null ? {} : { machineId: d.machineId }),
+  name: d.name,
+  path: d.path,
+  ...(d.slicer === null ? {} : { slicer: d.slicer }),
+  ...(d.profile === null ? {} : { profile: d.profile }),
+  ...(d.calibration === null ? {} : { calibration: d.calibration }),
+  delivery: 'download',
+})
+
+const fileOf = (d) => ({
+  kind: d.kind,
+  fileName: d.fileName,
+  path: d.relativePath,
+  /* 字节只有一份：远端指向仓库源树，本机仍落到数据空间自己的 assets/… */
+  remotePath: `presets/assets/${d.path}`,
+  remoteRoot: 'repo',
+  machineId: d.machineId ?? '',
+  versionId: '',
+  sha256: d.sha256,
+  size: d.size,
+})
+
+const manifestAssetOf = (d) => ({
+  id: d.id,
+  resourceType: d.type,
+  machineId: d.machineId ?? '',
+  fileName: d.fileName,
+  relativePath: d.relativePath,
+  sha256: d.sha256,
+  size: d.size,
+})
+
+/**
+ * 从唯一人工源同步下载型资产到一个新架构空间。
  * 返回值只用于命令行摘要；调用方不要拿它做第二次判定。
  */
 export function syncSharedAssets(root, space) {
   if (!DATA_SPACES.includes(space)) throw new Error(`未知数据空间: ${space}`)
-  const sourceDir = join(root, 'presets', 'assets', 'models')
   const spaceRoot = join(root, 'preset-data', space)
   const delivery = join(spaceRoot, 'delivery')
   const catalogPath = join(delivery, 'catalog.json')
   const manifestPath = join(delivery, 'manifest.json')
   const catalog = readJson(catalogPath)
   const manifest = readJson(manifestPath)
-
-  const generated = modelDeclarations(root).map((decl) => {
-    const fileName = basename(decl.path)
-    const source = join(sourceDir, fileName)
-    if (!existsSync(source)) throw new Error(`模型人工源不存在: presets/assets/models/${fileName}`)
-    const bytes = readFileSync(source)
-    const relativePath = `assets/models/${fileName}`
-    return {
-      decl,
-      fileName,
-      relativePath,
-      sha256: sha256(bytes),
-      size: bytes.length,
-      asset: {
-        id: decl.id,
-        type: 'model',
-        name: decl.name,
-        path: decl.path,
-        delivery: 'download',
-        ...(decl.calibration === null ? {} : { calibration: decl.calibration }),
-      },
-      file: {
-        kind: 'model',
-        fileName,
-        path: relativePath,
-        /* 字节只有一份：远端指向仓库源树，本机仍落到数据空间自己的 assets/models/ */
-        remotePath: `presets/assets/models/${fileName}`,
-        remoteRoot: 'repo',
-        machineId: '',
-        versionId: '',
-        sha256: sha256(bytes),
-        size: bytes.length,
-      },
-      manifestAsset: {
-        id: decl.id,
-        resourceType: 'model',
-        machineId: '',
-        fileName,
-        relativePath,
-        sha256: sha256(bytes),
-        size: bytes.length,
-      },
-    }
-  })
+  const declarations = sharedAssetDeclarations(root)
+  const kinds = new Set(Object.values(FILE_KIND))
+  const types = new Set(Object.keys(FILE_KIND))
 
   catalog.assets = [
-    ...(catalog.assets ?? []).filter((a) => !(a?.type === 'model' && String(a.path ?? '').startsWith('models/'))),
-    ...generated.map((g) => g.asset),
+    ...(catalog.assets ?? []).filter((a) => !types.has(a?.type)),
+    ...declarations.map(assetOf),
   ]
   catalog.files = [
-    ...(catalog.files ?? []).filter((f) => f?.kind !== 'model'),
-    ...generated.map((g) => g.file),
+    ...(catalog.files ?? []).filter((f) => !kinds.has(f?.kind)),
+    ...declarations.map(fileOf),
   ]
   writeJson(catalogPath, catalog)
 
@@ -116,13 +182,19 @@ export function syncSharedAssets(root, space) {
         assets: [],
       }
   baseManifest.assets = [
-    ...(baseManifest.assets ?? []).filter(
-      (a) => a?.resourceType !== 'model' && !String(a?.relativePath ?? '').startsWith('assets/models/'),
-    ),
-    ...generated.map((g) => g.manifestAsset),
+    ...(baseManifest.assets ?? []).filter((a) => !types.has(a?.resourceType)),
+    ...declarations.map(manifestAssetOf),
   ]
   writeJson(manifestPath, baseManifest)
 
-  return { space, models: generated.length, fileNames: generated.map((g) => g.fileName) }
+  return {
+    space,
+    count: declarations.length,
+    byKind: Object.fromEntries(
+      Object.entries(FILE_KIND).map(([type, kind]) => [
+        kind,
+        declarations.filter((d) => d.type === type).length,
+      ]),
+    ),
+  }
 }
-

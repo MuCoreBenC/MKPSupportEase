@@ -78,69 +78,6 @@
       "size": 6866
     },
     {
-      "id": "a1-icon",
-      "resourceType": "icon",
-      "machineId": "A1",
-      "fileName": "a1.svg",
-      "relativePath": "assets/icons/a1.svg",
-      "sha256": "68024611b1c1aaf2ef0f0b3f2476f0e53ec78adade8770d89d6c8a350e0d9d83",
-      "size": 386
-    },
-    {
-      "id": "a1_mini-icon",
-      "resourceType": "icon",
-      "machineId": "A1_MINI",
-      "fileName": "a1_mini.svg",
-      "relativePath": "assets/icons/a1_mini.svg",
-      "sha256": "8cfe37d585d7604d2493a67469e11b4b699784120ff00989ef3338e45caa1046",
-      "size": 363
-    },
-    {
-      "id": "p1s-icon",
-      "resourceType": "icon",
-      "machineId": "P1S",
-      "fileName": "p1s.svg",
-      "relativePath": "assets/icons/p1s.svg",
-      "sha256": "87604671835eeccb73ac11196253e360756e4196382d6b93b48bed1d046db2f7",
-      "size": 324
-    },
-    {
-      "id": "a1-bbs-04-020",
-      "resourceType": "slicerProfile",
-      "machineId": "A1",
-      "fileName": "SupportEASE A1 0.4 0.20.json",
-      "relativePath": "assets/bbs/Process/0.4mm/SupportEASE A1 0.4 0.20.json",
-      "sha256": "d803896236f0fdb9e5127997411825672f16500a3dc522826e9f30ea135590a4",
-      "size": 1372
-    },
-    {
-      "id": "a1_mini-bbs-04-020",
-      "resourceType": "slicerProfile",
-      "machineId": "A1_MINI",
-      "fileName": "SupportEASE A1 mini 0.4 0.20.json",
-      "relativePath": "assets/bbs/Process/0.4mm/SupportEASE A1 mini 0.4 0.20.json",
-      "sha256": "3b38dd49568b72eb6ac82ca6179bc3afc0e5901b362300dcafb31730d5ae2eca",
-      "size": 1344
-    },
-    {
-      "id": "p1s-bbs-04-024",
-      "resourceType": "slicerProfile",
-      "machineId": "P1S",
-      "fileName": "SupportEASE P1S 0.4 0.24.json",
-      "relativePath": "assets/bbs/Process/0.4mm/SupportEASE P1S 0.4 0.24.json",
-      "sha256": "5d2c50d7b18359889f228bf9cf781e20623a8ffddca35cf1ba099ca50eaece35",
-      "size": 1911
-    },
-    {
-      "id": "x1c-bbs-04-024",
-      "resourceType": "slicerProfile",
-      "machineId": "X1C",
-      "fileName": "SupportEASE X1 0.4 0.24.json",
-      "relativePath": "assets/bbs/Process/0.4mm/SupportEASE X1 0.4 0.24.json",
-      "sha256": "a05aca8e2ead6ab737632b98d97c417fe5dcfdfea541ed1fbc204e7afc0932b7",
-      "size": 1965
-    },
-    {
       "id": "A1_MINI-compat-edit.toml",
       "resourceType": "mkp_preset",
       "machineId": "A1_MINI",
@@ -184,6 +121,33 @@
       "relativePath": "delivery/mkp/presets/A1_MINI-compat-deld.toml",
       "sha256": "44b5a7a1cc9c4321d6c147b7e3a417cb6f245d71405e4fc8e1926e0f89ac9780",
       "size": 7015
+    },
+    {
+      "id": "a1-icon",
+      "resourceType": "icon",
+      "machineId": "A1",
+      "fileName": "a1.svg",
+      "relativePath": "assets/icons/a1.svg",
+      "sha256": "68024611b1c1aaf2ef0f0b3f2476f0e53ec78adade8770d89d6c8a350e0d9d83",
+      "size": 386
+    },
+    {
+      "id": "a1_mini-icon",
+      "resourceType": "icon",
+      "machineId": "A1_MINI",
+      "fileName": "a1_mini.svg",
+      "relativePath": "assets/icons/a1_mini.svg",
+      "sha256": "8cfe37d585d7604d2493a67469e11b4b699784120ff00989ef3338e45caa1046",
+      "size": 363
+    },
+    {
+      "id": "p1s-icon",
+      "resourceType": "icon",
+      "machineId": "P1S",
+      "fileName": "p1s.svg",
+      "relativePath": "assets/icons/p1s.svg",
+      "sha256": "87604671835eeccb73ac11196253e360756e4196382d6b93b48bed1d046db2f7",
+      "size": 324
     },
     {
       "id": "mkp-support-test-models",
@@ -238,6 +202,132 @@
       "relativePath": "assets/models/Calibration_Combined.3mf",
       "sha256": "7b4a38c9c72d7b775d0bf1c6d7f5d8603c124ba4046e61021087b2c4a20e7551",
       "size": 335732
+    },
+    {
+      "id": "a1-bbs-02-010",
+      "resourceType": "slicerProfile",
+      "machineId": "A1",
+      "fileName": "SupportEASE A1 0.2 0.10.json",
+      "relativePath": "assets/bbs/Process/0.2mm/SupportEASE A1 0.2 0.10.json",
+      "sha256": "c1ea9f765ebf519ea0b78fc3d92669485438d37bb82626e27d307108f9779485",
+      "size": 1344
+    },
+    {
+      "id": "a1-bbs-04-020",
+      "resourceType": "slicerProfile",
+      "machineId": "A1",
+      "fileName": "SupportEASE A1 0.4 0.20.json",
+      "relativePath": "assets/bbs/Process/0.4mm/SupportEASE A1 0.4 0.20.json",
+      "sha256": "d803896236f0fdb9e5127997411825672f16500a3dc522826e9f30ea135590a4",
+      "size": 1372
+    },
+    {
+      "id": "a1_mini-bbs-02-010",
+      "resourceType": "slicerProfile",
+      "machineId": "A1_MINI",
+      "fileName": "SupportEASE A1 mini 0.2 0.10.json",
+      "relativePath": "assets/bbs/Process/0.2mm/SupportEASE A1 mini 0.2 0.10.json",
+      "sha256": "4755fa3e863a74fffd6b940a8520129459a2347dbb5cb93b3fb17f9db36d6f47",
+      "size": 1355
+    },
+    {
+      "id": "a1_mini-bbs-04-020",
+      "resourceType": "slicerProfile",
+      "machineId": "A1_MINI",
+      "fileName": "SupportEASE A1 mini 0.4 0.20.json",
+      "relativePath": "assets/bbs/Process/0.4mm/SupportEASE A1 mini 0.4 0.20.json",
+      "sha256": "3b38dd49568b72eb6ac82ca6179bc3afc0e5901b362300dcafb31730d5ae2eca",
+      "size": 1344
+    },
+    {
+      "id": "p1s-bbs-02-010",
+      "resourceType": "slicerProfile",
+      "machineId": "P1S",
+      "fileName": "SupportEASE P1S 0.2 0.10.json",
+      "relativePath": "assets/bbs/Process/0.2mm/SupportEASE P1S 0.2 0.10.json",
+      "sha256": "d9f1bb9a3063197a1fd3c43e948f59830fab57eb13c39eeb942241d6593328a5",
+      "size": 1946
+    },
+    {
+      "id": "p1s-bbs-04-024",
+      "resourceType": "slicerProfile",
+      "machineId": "P1S",
+      "fileName": "SupportEASE P1S 0.4 0.24.json",
+      "relativePath": "assets/bbs/Process/0.4mm/SupportEASE P1S 0.4 0.24.json",
+      "sha256": "5d2c50d7b18359889f228bf9cf781e20623a8ffddca35cf1ba099ca50eaece35",
+      "size": 1911
+    },
+    {
+      "id": "x1c-bbs-02-010",
+      "resourceType": "slicerProfile",
+      "machineId": "X1C",
+      "fileName": "SupportEASE X1 0.2 0.10.json",
+      "relativePath": "assets/bbs/Process/0.2mm/SupportEASE X1 0.2 0.10.json",
+      "sha256": "1878444ed25272f1ac11e41000d6e634e1a11fcf4ddb6abac0947b61913673a6",
+      "size": 1944
+    },
+    {
+      "id": "x1c-bbs-04-024",
+      "resourceType": "slicerProfile",
+      "machineId": "X1C",
+      "fileName": "SupportEASE X1 0.4 0.24.json",
+      "relativePath": "assets/bbs/Process/0.4mm/SupportEASE X1 0.4 0.24.json",
+      "sha256": "a05aca8e2ead6ab737632b98d97c417fe5dcfdfea541ed1fbc204e7afc0932b7",
+      "size": 1965
+    },
+    {
+      "id": "guide-open-with-light",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "open-with-light.rendered.webp",
+      "relativePath": "assets/guides/open-with-light.rendered.webp",
+      "sha256": "ec3b7073677bf55ca212f47db2ee72cae1a350efc1369aacc8e50b7a8080b775",
+      "size": 200766
+    },
+    {
+      "id": "guide-open-with-dark",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "open-with-dark.rendered.webp",
+      "relativePath": "assets/guides/open-with-dark.rendered.webp",
+      "sha256": "6d1b84a3507a3fc562cd4a009287455845dfca623598ae58b9cbdf8069e40236",
+      "size": 216134
+    },
+    {
+      "id": "guide-bambu-advanced",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "bambu-advanced.compressed.webp",
+      "relativePath": "assets/guides/bambu-advanced.compressed.webp",
+      "sha256": "fb8a36bc3e1682769d322824dbf427441e04cc512159a21e5c1e42378b1a45de",
+      "size": 188382
+    },
+    {
+      "id": "guide-bambu-script",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "bambu-script-box.rendered.webp",
+      "relativePath": "assets/guides/bambu-script-box.rendered.webp",
+      "sha256": "84e8d3d84e82cb84c56ca09af97a3cb00d6e8be7b0b163474cc0bd6d0b04b2fd",
+      "size": 33986
+    },
+    {
+      "id": "guide-bambu-devmode",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "bambu-devmode.rendered.webp",
+      "relativePath": "assets/guides/bambu-devmode.rendered.webp",
+      "sha256": "4760111658fe5e8e586fc5f21e86704312089054110d051886e0ac10638a5e92",
+      "size": 40090
+    },
+    {
+      "id": "guide-bambu-menu",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "bambu-menu.rendered.frame.webp",
+      "relativePath": "assets/guides/bambu-menu.rendered.frame.webp",
+      "sha256": "a4431d818e5593d39e11eeef9c90bd61465d4949d36da066631666f69f9f20f9",
+      "size": 159052
     }
   ]
 }

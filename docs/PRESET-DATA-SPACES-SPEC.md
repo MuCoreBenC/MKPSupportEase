@@ -29,6 +29,7 @@
 | 声明与唯一源一致 | `catalog.assets[].delivery='download'` 的模型必须在同空间 `catalog.files[]` 有条目；条目用 `remoteRoot='repo'` + `remotePath='presets/assets/models/…'` 指回唯一源，SHA/size 由该字节计算，缺口由 `check:file-truth` 拦截 |
 | 模型不是预设版本 | 模型走 `catalog.files[]` 固定交付件管道，不进 `assetReleases`；同一目录条目生成到 production / development / testing，本机落点仍是各空间 `assets/models/` |
 | 共享源寻址 | Resolver 只按 `source.json` 与 `catalog.files[].remotePath/remoteRoot` 拼远端地址；`path` 始终表达本机落点，前端不拼 URL |
+| 覆盖范围 | 所有 `assets.toml` 中 download 型静态资产（模型 / 图标 / BBS 配置 / 引导图）都由同一个生成器登记；`bundled` 图片不进下载管道，继续随程序包走 |
 
 ### 1.3 旧文档过时结论（禁止照抄）
 
