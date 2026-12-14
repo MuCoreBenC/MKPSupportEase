@@ -10,7 +10,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { basename, join } from 'node:path'
-import { DATA_SPACES, sharedAssetDeclarations } from './lib/shared-assets.mjs'
+import { DATA_SPACES, registeredAssetPaths, sharedAssetDeclarations } from './lib/shared-assets.mjs'
 
 const ROOT = process.cwd()
 const results = []
@@ -31,6 +31,15 @@ const walk = (dir, out = []) => {
     else out.push(p)
   }
   return out
+}
+
+/* 未登记闸：交付目录里的字节必须在 assets.toml 有条目。
+   允许三类非交付稿：.DS_Store、标注源稿（*.anno.json）、guides/source/** 原图。 */
+const registered = registeredAssetPaths(ROOT)
+for (const file of walk(join(ROOT, 'presets', 'assets'))) {
+  const rel = file.slice(join(ROOT, 'presets', 'assets').length + 1)
+  if (basename(file) === '.DS_Store' || rel.endsWith('.anno.json') || rel.startsWith('guides/source/')) continue
+  check(`资产文件已登记 ${rel}`, registered.has(rel), '加进 presets/assets.toml')
 }
 
 for (const space of DATA_SPACES) {
@@ -83,6 +92,10 @@ const failed = results.filter((r) => !r.ok)
 if (failed.length > 0) {
   console.error(`✗ 文件真相源闸失败（${failed.length}）：`)
   for (const r of failed) console.error(`  - ${r.name}${r.detail === '' ? '' : `：${r.detail}`}`)
+  if (failed.some((r) => r.name.includes('catalog.files') || r.name.includes('manifest'))) {
+    console.error('')
+    console.error('  资产库改了还没同步数据空间：跑 `npm run presets:sync-assets`，再重跑本闸。')
+  }
   process.exit(1)
 }
 console.log(`✓ 文件真相源闸通过：${results.length} 项`)

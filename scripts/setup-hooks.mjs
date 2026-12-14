@@ -159,6 +159,7 @@ console.log(`
   ⑤  pre-push          tag 名与 package.json 不符   ALLOW_TAG_MISMATCH=1
   ⑥  pre-commit        分支名没有合法前缀           ALLOW_ANY_BRANCH=1
   ⑦  pre-commit        密钥文件 / >2MB 非 public/   ALLOW_BIG_OR_SECRET=1
+  ⑧  pre-commit        资产源改动未同步三空间       （自动同步并暂存生成物）
 
 main 只能由 PR 推进（squash 合并），本地永远不 push main。
 发版走一条命令：npm run ship

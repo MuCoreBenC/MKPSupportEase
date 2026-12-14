@@ -10,6 +10,19 @@
 - 可以直接改源 TOML，不必先开工作台；改完走 §2。
 - 只改产物不改源 ⇒ 下次生成会覆盖。`presets diff` 能看出"产物与源不同源"。
 
+## 1.2 资产库与数据空间联动
+
+- 工作台「资产库」的唯一真源是 `presets/assets.toml` + `presets/assets/**`；它不是另一本账。
+- 不许在资产目录自造文件：`presets/assets/**` 里的交付字节必须在 `assets.toml` 有条目，
+  SHA / size 只能由字节生成，不许手填。`guides/source/**`、`.anno.json`、`.DS_Store`
+  是保留源稿；引导图的压缩 / 渲染派生稿只能从已登记成品名派生。
+- `assets.toml`、启用的 `machines/*.toml`、`bundles.toml` 一改，必须同笔更新
+  `preset-data/{production,development,testing}/delivery/catalog.json` 与 `manifest.json`。
+  唯一同步出口是 `npm run presets:sync-assets`；不许手工改三空间的目录和清单。
+- 闸：`check-file-truth.mjs`（`npm run lint`）拦未登记文件、手填摘要与半状态；
+  `scripts/hooks/pre-commit` 闸⑧检测资产源暂存后调用同一生成器并暂存生成物。
+  工作台资产库只是这张台账的编辑器，保存后仍需遵守这条同笔提交规则。
+
 ## 1.5 客户端存储
 
 - 云端原文只存一份：`<appDataDir>/content/<sha256>.toml`，同 SHA 多路径共享。

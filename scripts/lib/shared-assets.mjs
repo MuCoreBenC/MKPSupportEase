@@ -68,6 +68,32 @@ function referencedAssetIds(root, enabledMachines) {
  * assets.toml 里所有进交付面的下载型静态资产。SHA/size 一律按真实字节算；
  * bundled 资产不进这里 —— 它们随程序包走，不应被云端取回。
  */
+/** `assets.toml` 登记过的资产路径（含 variants）；未登记文件由文件真相源闸拦。 */
+export function registeredAssetPaths(root) {
+  const text = readFileSync(join(root, 'presets', 'assets.toml'), 'utf8')
+  const out = new Set()
+  for (const block of text.split('[[assets]]').slice(1)) {
+    const body = block.split('\n[[assets]]')[0]
+    const path = body.match(/^\s*path\s*=\s*'([^']*)'/m)?.[1]
+    if (path !== undefined) out.add(path)
+    const variants = body.match(/^\s*variants\s*=\s*\[([^\]]*)\]/m)?.[1] ?? ''
+    for (const ref of variants.match(/'([^']+)'/g) ?? []) {
+      out.add(ref.slice(1, -1))
+    }
+  }
+  /* 同一张引导图的压缩 / 渲染派生稿由登记的成品名派生；不在这里逐文件名白名单。
+     没有登记的独立文件仍会被文件真相源闸拦下。 */
+  for (const path of [...out]) {
+    if (!path.startsWith('guides/')) continue
+    const stem = path.replace(/(\.rendered(\.frame)?|\.compressed(\.rendered)?)\.webp$/, '')
+    if (stem === path) continue
+    out.add(`${stem}.rendered.webp`)
+    out.add(`${stem}.compressed.webp`)
+    out.add(`${stem}.compressed.rendered.webp`)
+  }
+  return out
+}
+
 export function sharedAssetDeclarations(root) {
   const text = readFileSync(join(root, 'presets', 'assets.toml'), 'utf8')
   const enabledMachines = deliveryMachineIds(root)
