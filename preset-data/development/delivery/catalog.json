@@ -9911,7 +9911,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-14T17:35:06.818Z"
+      "publishedAt": "2026-12-14T17:49:25.235Z"
     },
     {
       "assetKind": "mkp",
@@ -10713,7 +10713,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-14T17:35:06.818Z"
+      "publishedAt": "2026-12-14T17:49:25.235Z"
     },
     {
       "assetKind": "mkp",
@@ -11513,7 +11513,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-14T17:35:06.818Z"
+      "publishedAt": "2026-12-14T17:49:25.235Z"
     },
     {
       "assetKind": "mkp",
@@ -12272,7 +12272,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-14T17:35:06.818Z"
+      "publishedAt": "2026-12-14T17:49:25.235Z"
     },
     {
       "assetKind": "mkp",
@@ -13032,7 +13032,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-14T17:35:06.818Z"
+      "publishedAt": "2026-12-14T17:49:25.235Z"
     },
     {
       "assetKind": "mkp",
@@ -13792,7 +13792,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-14T17:35:06.818Z"
+      "publishedAt": "2026-12-14T17:49:25.235Z"
     },
     {
       "assetKind": "mkp",
@@ -14551,7 +14551,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-14T17:35:06.818Z"
+      "publishedAt": "2026-12-14T17:49:25.235Z"
     },
     {
       "assetKind": "mkp",
@@ -15353,7 +15353,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-14T17:35:06.818Z"
+      "publishedAt": "2026-12-14T17:49:25.235Z"
     },
     {
       "assetKind": "mkp",
@@ -16153,7 +16153,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-14T17:35:06.818Z"
+      "publishedAt": "2026-12-14T17:49:25.235Z"
     },
     {
       "assetKind": "mkp",
@@ -16912,7 +16912,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-14T17:35:06.818Z"
+      "publishedAt": "2026-12-14T17:49:25.235Z"
     },
     {
       "assetKind": "mkp",
@@ -17714,7 +17714,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-14T17:35:06.818Z"
+      "publishedAt": "2026-12-14T17:49:25.235Z"
     },
     {
       "assetKind": "mkp",
@@ -18504,7 +18504,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-14T17:35:06.818Z"
+      "publishedAt": "2026-12-14T17:49:25.235Z"
     },
     {
       "assetKind": "mkp",
@@ -19263,7 +19263,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-14T17:35:06.818Z"
+      "publishedAt": "2026-12-14T17:49:25.235Z"
     },
     {
       "assetKind": "mkp",
@@ -20065,7 +20065,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-14T17:35:06.818Z"
+      "publishedAt": "2026-12-14T17:49:25.235Z"
     },
     {
       "assetKind": "mkp",
@@ -20865,7 +20865,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-14T17:35:06.818Z"
+      "publishedAt": "2026-12-14T17:49:25.235Z"
     }
   ],
   "compatibilityRules": [
@@ -22025,7 +22025,7 @@
     }
   ],
   "sourceChannel": "development",
-  "developmentRevision": "dev-rev-9b9b0629e5d2f2517942aec434d1105b003ea815",
+  "developmentRevision": "dev-rev-c0e4b174f7c1ae50194a4fe3d3fbd279c40adb03",
   "sourceUpdatedAt": "2026-12-14T23:09:23+08:00",
   "sourceUpdatedCommit": "f4035370baa91f0ebaa010a6fbd49a8efb394e98"
 }
