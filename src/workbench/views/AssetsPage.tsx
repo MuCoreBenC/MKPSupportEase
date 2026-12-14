@@ -102,7 +102,7 @@ function formatStamp(iso: string | null): string | null {
 /**
  * 「哈希核对」那一行的一句话（2026-10-19）。
  *
- * 报的是**交付目录** `catalog.json` 里登记的那份哈希与盘上字节的关系 ——
+ * 报的是**当前数据空间目录** `catalog.json` 里登记的那份哈希与盘上字节的关系 ——
  * 不一致不是错误，是"文件改过了、目录还没重算"这个事实：修法是重新生成 / 发布，
  * 所以文案要把它说出来，别只给一个红点。
  */
@@ -1097,7 +1097,7 @@ export default function AssetsPage({
                   </div>
                 )}
                 <p className={s.note}>
-                  盘上读数；改了文件点「重读」或切回窗口重算。登记值来自{' '}
+                  盘上读数；改了文件点「重读」或切回窗口重算。登记值来自当前数据空间的{' '}
                   <code>catalog.json</code>。
                 </p>
               </div>

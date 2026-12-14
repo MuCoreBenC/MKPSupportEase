@@ -217,9 +217,9 @@ pub struct AssetUsageView {
 /// 作者改了 3MF 之后问的那件事：「注册表里记的哈希和盘上这份现在一样吗？」
 /// —— 不一样不是错误，是"文件改过了、目录还是旧的"这个事实，下一步是重新生成 / 发布。
 ///
-/// 登记值的**唯一来源**是交付目录 `presets/delivery/catalog.json` 的 `files[]`
-/// （发布 / 生成时对真字节算的那一份）。台账 `presets/assets.toml` 刻意不存哈希
-/// （那是交付物的属性，见文件头），所以这里不去第二处找。
+/// 登记值的**唯一来源**是目录的 `files[]`（按真字节算），不再让台账 `assets.toml`
+/// 存哈希（那是交付物的属性，见文件头）。当前构建的数据空间目录优先；
+/// 没有新空间产物时才退回旧 `presets/delivery/catalog.json`，供历史工作区兼容。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum HashCheck {
@@ -2379,13 +2379,20 @@ fn registration_of(
     let Some(dest) = delivery_dest_of(asset, file_name) else {
         return (None, None, HashCheck::NotInDelivery);
     };
-    // 交付目录还没立起来 / 读不出 / 坏 JSON ⇒ 当"没登记"（不把一次读盘失败说成"一致"）
-    let Ok(raw) =
-        std::fs::read(paths::delivery_root_path().join(crate::runtime::source::CATALOG_FILE))
-    else {
-        return (None, None, HashCheck::NotRegistered);
-    };
-    let Ok(catalog) = serde_json::from_slice::<crate::runtime::catalog::Catalog>(&raw) else {
+    // 当前数据空间目录优先；没有新空间产物才退回旧交付目录（老工作区兼容）。
+    // 读不出 / 坏 JSON ⇒ 当"没登记"，不把一次读盘失败说成"一致"。
+    let candidates = [
+        paths::repo_root()
+            .join("preset-data")
+            .join(crate::runtime::data_space::SPACE)
+            .join("delivery")
+            .join(crate::runtime::source::CATALOG_FILE),
+        paths::delivery_root_path().join(crate::runtime::source::CATALOG_FILE),
+    ];
+    let Some(catalog) = candidates.iter().find_map(|p| {
+        let raw = std::fs::read(p).ok()?;
+        serde_json::from_slice::<crate::runtime::catalog::Catalog>(&raw).ok()
+    }) else {
         return (None, None, HashCheck::NotRegistered);
     };
     let Some(entry) = catalog.files.iter().find(|f| f.path == dest) else {
