@@ -73,9 +73,13 @@
 }
 
 /* 文件清单是一张轻表：行与行之间只有一条分隔线，不给每行套框 */
+/*
+ * 三列都要能在多语言下自己伸缩：文件名省略号收住，版本/状态折行，
+ * 动作列给「再ダウンロード / Redownload」这类长译名留够宽，绝不压到前一列。
+ */
 .row {
   display: grid;
-  grid-template-columns: minmax(180px, 1.3fr) minmax(210px, 1fr) 72px;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) max-content;
   align-items: center;
   gap: 12px;
   flex: none;
@@ -91,8 +95,9 @@
 .name {
   display: flex;
   min-width: 0;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 8px;
+  gap: 2px 8px;
 }
 
 .name strong {
@@ -114,14 +119,18 @@
 .meta {
   display: flex;
   min-width: 0;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 10px;
+  gap: 2px 10px;
   font-size: var(--fs-label);
   color: var(--text-3);
 }
 
 .meta > span {
-  white-space: nowrap;
+  min-width: 0;
+  /* 多语言下「已下载 0.0.20.8」这类状态可以折行，不许顶到动作列 */
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .meta [data-ok] {
@@ -132,9 +141,10 @@
   color: var(--danger);
 }
 
-/* Btn size=sm 已是统一胶囊；这里只给一个稳定的最小宽度，免得「下载 / 重新下载」来回推列 */
+/* 动作列自己量宽，长译名整颗胶囊完整显示；绝不省略动作文字 */
 .download {
-  min-width: 62px;
+  flex: none;
+  white-space: nowrap;
 }
 
 .footer {

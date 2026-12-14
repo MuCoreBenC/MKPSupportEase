@@ -4232,6 +4232,24 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
   /** 撤掉"到期收回"那颗定时器（指针进胶囊、或要重新问一遍时调） */
   const stopRefreshHold = (): void => window.clearTimeout(refreshHoldRef.current)
 
+  /*
+   * 历史预设版本不占工具栏：只在右键菜单最末一项出现（页脚那句「右键看更多」是唯一线索）。
+   * 它不属于某一行，所以三档行菜单共用这一项；不开图标，免得在菜单里又一眼看见。
+   */
+  const menuEntriesOf = (row: PresetTableRow | null): ContextMenuEntry[] => {
+    const items = entriesOf(row)
+    if (row === null) return items
+    return [
+      ...items,
+      { separator: true },
+      {
+        id: 'history',
+        label: tr('presets.history.title'),
+        onSelect: () => setHistoryOpen(true),
+      },
+    ]
+  }
+
   /** 到期把胶囊收回图标；**只有指针不在胶囊上时**才该调它 */
   const holdRefresh = (ms: number = REFRESH_HOLD_MS): void => {
     stopRefreshHold()
@@ -4570,20 +4588,8 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
           >
             {/* 两档都有一颗刷新：云端重新问目录，本地只重扫盘（见 `refreshCloud` / `refreshLocal`） */}
             {refreshNode}
-            {/*
-              历史预设版本不再常驻成文字按钮：收成一枚安静的图标，靠 tooltip 说明用途。
-              它不是每天都用的动作，不该挤在「本地 │ 云端」旁边抢视线。
-            */}
-            <button
-              type="button"
-              className={s.iconBtn}
-              onClick={() => setHistoryOpen(true)}
-              data-tip={tr('presets.history.title')}
-              data-tip-always=""
-              aria-label={tr('presets.history.title')}
-            >
-              <Glyph name="history" size={14} />
-            </button>
+            {/* 历史预设版本收进右键菜单，不占工具栏：它不是日常动作，只给知道入口的人用 */}
+
           </PresetScopeBar>
 
           {page.kind === 'mkp' ? (
@@ -5729,7 +5735,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
 
         <ContextMenu
           at={menu.at}
-          entries={entriesOf(menu.target)}
+          entries={menuEntriesOf(menu.target)}
           onClose={() => {
             if (devDelete.on) devDelete.close()
             menu.close()
