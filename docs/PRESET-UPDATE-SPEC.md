@@ -24,7 +24,11 @@
 | 别的分支下载的那份 | `basedOn = elsewhere` | 不同分支，不比较 | — | `runtime/local.rs` `judge_against` ①½（ref 不同） |
 | 云端比本机旧 | `basedOn = newer` | 云端比本机旧 | — | 同上 ③（`cloud_serial < source_serial`） |
 | 正式源目录自相矛盾 | `basedOn = inconsistent`（`sourceChannel = official`） | 云端数据异常 | — | 同上（同序号、字节却不同；仅正式源，开发源不算异常） |
-| 说不清版本关系 | `basedOn = unverified` | 原因来自 `unverifiedReason` | — | 同上（缺发布线 / 缺身份 / 缺摘要 / 发布索引也反查不到） |
+| 开发快照前进（同源同 ref 同 catalogId，`dev_rev` 与目录 `developmentRevision` 不等） | `basedOn = outdated` | 有新版本 | **更新** | `runtime/local.rs`（`dev_snapshot_outdated` 分支，不再判 `unverified`） |
+| 本地正文被改过（正文 SHA ≠ 流水内容摘要） | `contentModified = true` | 已修改 | 更新 / 重新下载 | `runtime/situation.rs`（`strip_for_compare` 后取摘要，不看尾部记录） |
+| 来源记录不全但版本可确认 | `missing[]` 非空 | 记录缺失 | 按版本关系给动作 | `runtime/situation.rs`（缺失只列清单，不把整行判死） |
+| 当前客户端不兼容本地这一版 | `compat.state = needsClient` | 状态词照旧，详情写「需更新客户端」 | — | `asset_resolver::judge_compatibility` 对**本份兼容快照**判一次 |
+| 说不清版本关系 | `basedOn = unverified` | 原因来自 `unverifiedReason` | — | 同上（缺快照身份 / 缺发布线 / 缺发布编号 / 缺摘要 / 发布索引也反查不到） |
 | 历史字节在目录与发布索引都查不到 | `basedOn = unverified`、`unverifiedReason = not_in_catalog` | 无法确认：这一版已不在云端目录 | — | `runtime/local.rs::judge_against`（没有可验证的历史发布身份，不许猜成旧版） |
 | 在用预设不被当前客户端支持 | 被动巡检发现 `E_TOML_PARSE_001`（未知键 = 比本程序新） | 主动提示"请到设置页检查更新" | — | `usePresetData.ts` 启动 / `deliveryMutated` 巡检；`needsNewerClient` 同一套 UX |
 | 用户自己拷出来的独立一份 | `detached` | 本地副本 | — | `presetTree.ts`（开关关着时不跟云端算账） |
@@ -37,6 +41,20 @@
 **右键菜单与操作列读同一个出口**：MKP 档 `updateStatusOf`、切片器档 `slicerCloudActionOf`。
 菜单不许自己再判一套 —— 从前切片器档问 MKP 那条判据，落进"状态未知"的兜底，
 把一行「未下载」念成「云端较旧」并把下载一起禁掉。
+
+### 三个结论各自独立（不许互相顶替）
+
+一份预设同时有三个结论，各由一条真值算出，互不短路；允许「有新版本 + 当前版本兼容 + 未修改」同时成立。
+
+| 结论 | 唯一真值 | 禁止 |
+| --- | --- | --- |
+| 是否有更新 | 本地预设版本 vs 当前来源可用发布版本（`resolve_asset_versions`） | 用兼容结论反推 |
+| 是否兼容 | 当前客户端身份 vs **本份的兼容约束快照**（下载时冻结） | 用云端最新版的规则替代本版规则 |
+| 是否修改 | `sha256(strip_for_compare(盘上正文))` vs 流水 `content_sha256` | 拿含尾部记录的整份 SHA 比 |
+
+`basedOn` 只答版本关系，决定操作按钮；兼容与漂移由 `runtime::situation` 另出，前端只摆结论。
+
+**原因码不许共用一句话**：`no_dev_identity`（缺快照身份）/ `dev_snapshot_outdated`（快照前进，判 `outdated`）/ `no_catalog_in_record`（缺发布线）/ `no_release_tag`（缺发布编号）四种情况分开说，各自对应真实缺失。
 
 **主份与副本**：同一份云端可能在本机有多份文件（`… copy 2.toml`）。云端行的
 `localState` **只由下载建的那一份决定**（`provenanceKind = download`，没账的老文件也算）；
@@ -112,6 +130,12 @@ release version + 该版发布时间；「当前发布」按**来源资产键**�
 | 表 | 测试 |
 | --- | --- |
 | 一、云端行的状态 | `src/app/presets/presetTree.test.ts` → `describe('云端行的状态')`（表驱动） |
+| 一、开发快照前进 | `src-tauri/src/runtime/local.rs` → `dev_snapshot_advance_is_outdated`；`presetTree.test.ts` → `describe('开发快照前进')` |
+| 一、三结论独立 | `src-tauri/src/runtime/situation.rs` → `three_conclusions_are_independent`；`src/app/presets/presetDetailModel.test.ts` |
+| 一、文件漂移 | `src-tauri/src/runtime/situation.rs` → `body_change_marks_modified_tail_change_does_not` |
+| 一、原因码拆分 | `src-tauri/src/runtime/local.rs` → `each_missing_field_has_its_own_reason` |
+| 一、版本比较矩阵 | `src-tauri/src/runtime/asset_release.rs` → `version_matrix` |
+| 一、迁移幂等 | `src-tauri/src/runtime/migrate_records.rs` → `migration_is_idempotent`、`migration_resumes_after_failure` |
 | 一、历史版本 / 最后兼容版 | 同上 → `describe('历史版本与最后兼容版')`（含 `fallbackBlockedBy` 与实际下载版本分离）；`src-tauri/src/runtime/local.rs` → `historical_release_is_known_old_version`、`unknown_when_the_source_cannot_be_resolved` |
 | 一、同字节但发布版本不同 | 同上 → `describe('内容一致')`（stable v6 / 当前 v8） |
 | 一、主份与副本 | 同上 → `describe('主份与副本')` |
