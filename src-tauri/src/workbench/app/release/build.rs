@@ -164,6 +164,8 @@ pub fn build_local(
         .current_dir(worktree)
         /* 工作台 dev 会注入 TAURI_CONFIG（空窗口清单）；客户端构建必须清掉 */
         .env_remove("TAURI_CONFIG")
+        /* 构建类型由入口声明：发布产物就是安装形态，不从版本号 / 路径推断 */
+        .env("MKPSE_BUILD_KIND", "installed")
         .output()
         .map_err(|e| AppError::io("起不了 npm").with_detail(e.to_string()))?;
     if !out.status.success() {

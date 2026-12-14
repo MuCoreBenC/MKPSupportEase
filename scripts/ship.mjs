@@ -140,7 +140,12 @@ if (!(what in KINDS)) {
 
 if (what === 'local') {
   info('编译本机那一档（npm run tauri -- build）')
-  execFileSync('npm', ['run', 'tauri', '--', 'build'], { cwd: REPO, stdio: 'inherit' })
+  execFileSync('npm', ['run', 'tauri', '--', 'build'], {
+    cwd: REPO,
+    stdio: 'inherit',
+    /* 客户端身份由构建入口声明：这一档装到系统里跑，算安装版 */
+    env: { ...process.env, MKPSE_BUILD_KIND: 'installed' },
+  })
   execFileSync('node', ['scripts/local-release.mjs'], { cwd: REPO, stdio: 'inherit' })
   ok('本地包好了 —— 别人看不到它')
   exit(0)
