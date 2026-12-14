@@ -83,6 +83,17 @@ pub fn copy_from_cloud(src_text: &str, origin: SourceRef, version: SourceRef) ->
     preset::provenance::copy_with_provenance(src_text, origin, version)
 }
 
+/// 同 [`copy_from_cloud`]，另把这一份字节的下载事务写进尾部。
+/// 客户端版本 / 构建类型 / 流水 id 都跟着字节走，账本丢了也读得到。
+pub fn copy_with_download(
+    src_text: &str,
+    origin: SourceRef,
+    version: SourceRef,
+    download: Option<preset::model::DownloadStamp>,
+) -> String {
+    preset::provenance::copy_with_download(src_text, origin, version, download)
+}
+
 /// 接受了一版新云端的履历：**只追加一条**，旧条目一个字不改。
 pub fn record_version(text: &str, version: SourceRef) -> String {
     preset::provenance::append_version(text, version)

@@ -81,6 +81,9 @@ pub struct DownloadReceipt {
     /// 运行索引（`run/provenance.json`）写成了没有。
     /// **没写不等于下载失败** —— 字节已经落了，回执如实说这一格没记上。
     pub indexed: bool,
+    /// 这次下载写下的流水 id（`None` = 这份不走下载流水）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub record_id: Option<String>,
     /// 这次下载之后有没有顺带放入切片器（**组合层**做的另一件事）。
     /// `None` = 没做（MKP 预设与「下载不放入」）；有值时它自己是一份独立回执。
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -124,6 +127,7 @@ pub fn receipt_of(
         integrity: integrity_of(file),
         context: context.clone(),
         indexed,
+        record_id: None,
         placed: None,
     })
 }
@@ -177,6 +181,7 @@ pub fn receipt_from_tx(
         integrity: integrity_of(file),
         context: context.clone(),
         indexed: target.indexed,
+        record_id: target.record_id.clone(),
         placed: None,
     })
 }

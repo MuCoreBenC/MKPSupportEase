@@ -37,6 +37,8 @@ pub struct TxItem {
     pub user_bytes: Vec<u8>,
     /// 要写进来源账的条目（None = 不写来源账，如交付区下载）
     pub new_ledger: Option<crate::runtime::source_ledger::LocalProvenance>,
+    /// 要追加的下载流水（None = 这次不是下载事务，如固定资产）
+    pub new_record: Option<crate::runtime::download_records::DownloadRecord>,
     /// 是否要写用户文件（false = 仅 content/index，如 download_runtime_file）
     pub write_user_file: bool,
     /// 仅测试：注入一次写后读回失败，验证普通错误路径会真实回滚。
@@ -66,6 +68,7 @@ impl TxItem {
             content_bytes,
             user_bytes,
             new_ledger,
+            new_record: None,
             write_user_file,
             #[cfg(test)]
             fail_readback: false,
@@ -81,10 +84,20 @@ impl TxItem {
             content_bytes: bytes.clone(),
             user_bytes: bytes,
             new_ledger: None,
+            new_record: None,
             write_user_file: false,
             #[cfg(test)]
             fail_readback: false,
         }
+    }
+
+    /// 挂一条下载流水：与用户文件、来源账同一笔事务提交。
+    pub fn with_record(
+        mut self,
+        record: crate::runtime::download_records::DownloadRecord,
+    ) -> Self {
+        self.new_record = Some(record);
+        self
     }
 
     pub fn new_sha(&self) -> String {
@@ -143,6 +156,10 @@ pub struct Target {
     /// 老日志没有这一格，默认按 content 型且不写用户副本恢复。
     #[serde(default)]
     pub user_copy: bool,
+    /// 本事务要追加的下载流水（整条）。恢复时按 id 幂等补上或撤掉；
+    /// 老日志没有这一格 ⇒ 不动流水。
+    #[serde(default)]
+    pub record: Option<serde_json::Value>,
 }
 
 /// 一项提交后的**内存结果**；不落盘、不成为第二份真相。
@@ -157,6 +174,8 @@ pub struct TxTargetOutcome {
     pub indexed: bool,
     /// 是否真的读回验证过
     pub verified: bool,
+    /// 这次事务写下的下载流水 id（None = 不是下载事务）
+    pub record_id: Option<String>,
 }
 
 /// 一笔事务的提交结果。
@@ -275,6 +294,10 @@ pub fn execute_transaction(
                 },
                 committed: false,
                 user_copy: it.write_user_file,
+                record: it
+                    .new_record
+                    .as_ref()
+                    .and_then(|r| serde_json::to_value(r).ok()),
             }
         })
         .collect();
@@ -392,6 +415,14 @@ fn commit_all(
         #[cfg(test)]
         crash_hook(internal_root, "after_ledger", idx);
 
+        /* 下载流水与用户文件同一笔事务：失败一起回滚，成功才算"下过"。 */
+        if let Some(record) = &it.new_record {
+            crate::runtime::download_records::append(internal_root, record)?;
+        }
+
+        #[cfg(test)]
+        crash_hook(internal_root, "after_record", idx);
+
         /* 写后读回：事务完成条件不是“下载成功”，而是“正式落点上的字节验证通过”。 */
         let verified = verify_committed(internal_root, user_root, it)?;
 
@@ -405,6 +436,7 @@ fn commit_all(
             sha256: verified.sha256,
             indexed: verified.indexed,
             verified: true,
+            record_id: it.new_record.as_ref().map(|r| r.id.clone()),
         });
 
         #[cfg(test)]
@@ -430,6 +462,15 @@ fn verify_committed(
     }
     let fail =
         |what: &str| AppError::io(format!("事务写后读回校验失败：{}（{}）", item.path, what));
+
+    /* 流水也是事务的一部分：有记录就必须读得到、摘要一致。 */
+    if let Some(record) = &item.new_record {
+        let stored = crate::runtime::download_records::by_id(internal_root, &record.id)?
+            .ok_or_else(|| fail("下载流水缺条目"))?;
+        if stored.content_sha256 != record.content_sha256 {
+            return Err(fail("下载流水摘要不符"));
+        }
+    }
 
     match item.payload {
         TxPayload::Content => {
@@ -529,17 +570,27 @@ pub fn mark_committed(log: &mut TxLog, idx: usize, internal_root: &Path) -> Resu
 /// 崩溃恢复仍由 `recover` 按磁盘事实负责；这里只处理"错误被代码接住"的路径。
 fn rollback_to_old(log: &TxLog, internal_root: &Path, user_root: &Path) -> Result<(), AppError> {
     for t in &log.targets {
-        let Some(old_rel) = t.old_staged_path.as_deref() else {
-            continue;
-        };
-        let old = paths::resolve_in(internal_root, old_rel)?;
-        if !old.is_file() {
-            continue;
-        }
-        let bytes = std::fs::read(&old).map_err(|e| AppError::io(e.to_string()))?;
         let abs = paths::resolve_in(target_root(t, internal_root, user_root), &t.path)?;
-        atomic::atomic_write(&abs, &bytes)?;
-        let _ = remove_if_exists(&old);
+        if let Some(old_rel) = t.old_staged_path.as_deref() {
+            let old = paths::resolve_in(internal_root, old_rel)?;
+            if old.is_file() {
+                let bytes = std::fs::read(&old).map_err(|e| AppError::io(e.to_string()))?;
+                atomic::atomic_write(&abs, &bytes)?;
+                let _ = remove_if_exists(&old);
+                continue;
+            }
+        }
+        /*
+         * 原本不存在：只有当前字节**确实是本事务写的新字节**才删。
+         * 别的进程 / 上一笔事务写的同一路径不碰 —— 与 recover 的 Unknown 档同一条守则。
+         */
+        if t.old_sha.is_none() {
+            if let Ok(current) = std::fs::read(&abs) {
+                if hex_sha256(&current) == t.new_sha {
+                    let _ = remove_if_exists(&abs);
+                }
+            }
+        }
     }
     Ok(())
 }
@@ -729,6 +780,8 @@ pub fn recover(log: &TxLog, internal_root: &Path, user_root: &Path) -> Result<()
                 来源账/索引恢复到 old（若当前是 new 才写回，幂等）。 */
                 remove_if_exists(&paths::resolve_in(internal_root, &t.staged_path)?)?;
                 restore_ledger_if_needed(internal_root, &t.path, &t.new_ledger, &t.old_ledger)?;
+                /* 文件停在旧状态 ⇒ 本事务的流水条目也不该留下 */
+                restore_record_if_needed(internal_root, &t.record, false)?;
                 if t.payload == TxPayload::Content {
                     restore_index_if_needed(internal_root, &t.path, log, t.payload, false)?;
                 }
@@ -743,6 +796,8 @@ pub fn recover(log: &TxLog, internal_root: &Path, user_root: &Path) -> Result<()
                     }
                 }
                 restore_ledger_if_needed(internal_root, &t.path, &t.old_ledger, &t.new_ledger)?;
+                /* 文件已是新字节 ⇒ 流水按 id 幂等补上（重复恢复只写一次） */
+                restore_record_if_needed(internal_root, &t.record, true)?;
                 if t.payload == TxPayload::Content {
                     restore_index_if_needed(internal_root, &t.path, log, t.payload, true)?;
                 }
@@ -759,12 +814,14 @@ pub fn recover(log: &TxLog, internal_root: &Path, user_root: &Path) -> Result<()
                         }
                     }
                     restore_ledger_if_needed(internal_root, &t.path, &t.old_ledger, &t.new_ledger)?;
+                    restore_record_if_needed(internal_root, &t.record, true)?;
                     if t.payload == TxPayload::Content {
                         restore_index_if_needed(internal_root, &t.path, log, t.payload, true)?;
                     }
                 } else {
                     remove_if_exists(&paths::resolve_in(internal_root, &t.staged_path)?)?;
                     restore_ledger_if_needed(internal_root, &t.path, &t.new_ledger, &t.old_ledger)?;
+                    restore_record_if_needed(internal_root, &t.record, false)?;
                     if t.payload == TxPayload::Content {
                         restore_index_if_needed(internal_root, &t.path, log, t.payload, false)?;
                     }
@@ -779,6 +836,29 @@ pub fn recover(log: &TxLog, internal_root: &Path, user_root: &Path) -> Result<()
         }
     }
     Ok(())
+}
+
+/// 按事务日志里的流水条目补上 / 撤掉（幂等：同一 id 只写一次）。
+///
+/// 只在"文件真到了新状态 / 真回到旧状态"的那条分支调用；`Unknown` 一律不动 ——
+/// 那是别人写的同一路径，不替它做决定。
+fn restore_record_if_needed(
+    internal_root: &Path,
+    record: &Option<serde_json::Value>,
+    want_new: bool,
+) -> Result<(), AppError> {
+    let Some(value) = record else {
+        return Ok(());
+    };
+    let rec = serde_json::from_value::<crate::runtime::download_records::DownloadRecord>(
+        value.clone(),
+    )
+    .map_err(|e| AppError::io(format!("事务日志里的下载流水读不懂：{e}")))?;
+    if want_new {
+        crate::runtime::download_records::append(internal_root, &rec)
+    } else {
+        crate::runtime::download_records::remove(internal_root, &rec.id)
+    }
 }
 
 /// 若当前来源账条目与 expected_from 一致，则写回 target_to（幂等：已一致就不写）。
@@ -898,7 +978,8 @@ mod tests {
                 write_user_file: false,
                 #[cfg(test)]
                 fail_readback: false,
-            }],
+                new_record: None,
+}],
         )
         .unwrap();
 
@@ -978,7 +1059,8 @@ mod tests {
             new_ledger: LedgerSnapshot { entry: None },
             committed: false,
             user_copy: false,
-        });
+            record: None,
+});
         let stage = paths::resolve_in(&internal, &log.targets[0].staged_path).unwrap();
         std::fs::create_dir_all(stage.parent().unwrap()).unwrap();
         atomic::atomic_write(&stage, bytes).unwrap();
@@ -1013,7 +1095,8 @@ mod tests {
             new_ledger: LedgerSnapshot { entry: None },
             committed: false,
             user_copy: true,
-        };
+            record: None,
+};
         assert_eq!(classify_disk(root, &t), DiskState::New);
         atomic::atomic_write(&abs, old_bytes).unwrap();
         assert_eq!(classify_disk(root, &t), DiskState::Old);
@@ -1050,7 +1133,8 @@ mod tests {
                 new_ledger: LedgerSnapshot { entry: None },
                 committed: true,
                 user_copy: true,
-            }],
+                record: None,
+}],
             content_shas: vec![],
             index_before: BTreeMap::new(),
         };
@@ -1096,10 +1180,11 @@ mod tests {
                 fallback_reason: None,
             }),
             write_user_file: write_user,
+            new_record: None,
             #[cfg(test)]
             fail_readback: false,
         }
-    }
+}
     fn assert_no_pending(root: &Path) {
         assert!(pending(root).unwrap().is_empty(), "事务完成后不得残留日志");
     }
@@ -1144,6 +1229,65 @@ mod tests {
             size: None,
             ..Default::default()
         }
+    }
+
+    fn rec(id: &str, path: &str, content: &str) -> crate::runtime::download_records::DownloadRecord {
+        use crate::runtime::download_records::{DownloadRecord, RecordKind};
+        DownloadRecord {
+            id: id.to_owned(),
+            kind: RecordKind::Transaction,
+            at: 7,
+            path: path.to_owned(),
+            cloud_file: Some("A.toml".to_owned()),
+            preset_id: Some("A1/fast".to_owned()),
+            preset_version: Some("0.0.20.8".to_owned()),
+            release_tag: Some("preset-v0.0.20.8".to_owned()),
+            catalog_id: Some("support-ease".to_owned()),
+            revision: Some("r".to_owned()),
+            published_at: None,
+            source_channel: Some("development".to_owned()),
+            source_ref: Some("github#o/r@feat/x".to_owned()),
+            content_sha256: hex_sha256(content.as_bytes()),
+            client_version: Some("0.0.20-preview.8".to_owned()),
+            client_build_kind: Some("dev".to_owned()),
+            build_fingerprint: None,
+            compatibility: None,
+            via: "preset".to_owned(),
+            derived_from: None,
+        }
+    }
+
+    /* 流水与文件同一笔事务：成功一起写，回滚一起撤，重下不覆盖旧条目。 */
+    #[test]
+    fn download_record_commits_with_the_file_and_rolls_back_with_it() {
+        use crate::runtime::download_records;
+        let d = tempfile::tempdir().unwrap();
+        let (root, user) = (d.path(), d.path());
+        let path = "presets-local/A1.toml";
+
+        let first = mk_item(path, "one", "preset-v0.0.20.8", true).with_record(rec("r1", path, "one"));
+        execute_transaction(root, user, "single", vec![first]).unwrap();
+        assert_eq!(download_records::load(root).unwrap().len(), 1);
+
+        /* 同路径重下：追加第二条，旧条目一个字不改 */
+        let second =
+            mk_item(path, "one", "preset-v0.0.20.8", true).with_record(rec("r2", path, "one"));
+        execute_transaction(root, user, "single", vec![second]).unwrap();
+        let all = download_records::load(root).unwrap();
+        assert_eq!(all.len(), 2, "重新下载必须留下两条历史");
+        assert!(all.iter().any(|r| r.id == "r1"));
+
+        /* 读回失败 ⇒ 整笔回滚，流水也不许留下 */
+        let mut bad = mk_item(path, "broken", "preset-v0.0.20.8", true)
+            .with_record(rec("r3", path, "broken"));
+        /* 真实调用会带上事务前这份的 SHA；回滚据此判"回到旧状态" */
+        bad.old_sha = Some(hex_sha256(b"one"));
+        bad.fail_readback = true;
+        assert!(execute_transaction(root, user, "single", vec![bad]).is_err());
+        assert!(
+            !download_records::contains(root, "r3").unwrap(),
+            "失败的事务不能留下成功记录"
+        );
     }
 
     #[test]
@@ -1225,7 +1369,8 @@ mod tests {
                     },
                     committed: true,
                     user_copy: true,
-                },
+                    record: None,
+},
                 Target {
                     payload: TxPayload::Content,
                     path: "presets-local/two.toml".into(),
@@ -1239,7 +1384,8 @@ mod tests {
                     new_ledger: LedgerSnapshot { entry: None },
                     committed: false,
                     user_copy: true,
-                },
+                    record: None,
+},
             ],
             content_shas: vec![sha1],
             index_before: BTreeMap::new(),
@@ -1281,7 +1427,8 @@ mod tests {
                 },
                 committed: true,
                 user_copy: true,
-            }],
+                record: None,
+}],
             content_shas: vec![],
             index_before: BTreeMap::new(),
         };
@@ -1324,7 +1471,8 @@ mod tests {
                 },
                 committed: false,
                 user_copy: true,
-            }],
+                record: None,
+}],
             content_shas: vec![],
             index_before: BTreeMap::new(),
         };
@@ -1382,7 +1530,8 @@ mod tests {
                 new_ledger: LedgerSnapshot { entry: None },
                 committed: false,
                 user_copy: true,
-            }],
+                record: None,
+}],
             content_shas: vec![],
             index_before: BTreeMap::new(),
         };
@@ -1419,7 +1568,8 @@ mod tests {
                 new_ledger: LedgerSnapshot { entry: None },
                 committed: false,
                 user_copy: true,
-            }],
+                record: None,
+}],
             content_shas: vec![],
             index_before: BTreeMap::new(),
         };
@@ -1457,7 +1607,8 @@ mod tests {
                 new_ledger: LedgerSnapshot { entry: None },
                 committed: false,
                 user_copy: true,
-            }],
+                record: None,
+}],
             content_shas: vec![],
             index_before: BTreeMap::new(),
         };
@@ -1494,7 +1645,8 @@ mod tests {
                 new_ledger: LedgerSnapshot { entry: None },
                 committed: false,
                 user_copy: true,
-            }],
+                record: None,
+}],
             content_shas: vec![],
             index_before: BTreeMap::new(),
         };
@@ -1536,7 +1688,8 @@ mod tests {
                     write_user_file: true,
                     #[cfg(test)]
                     fail_readback: false,
-                }],
+                    new_record: None,
+}],
             )
             .unwrap();
             let idx = crate::runtime::delivery_index::entry(root, rel).unwrap();
@@ -1570,7 +1723,8 @@ mod tests {
                     new_ledger: LedgerSnapshot { entry: None },
                     committed: false,
                     user_copy: true,
-                }],
+                    record: None,
+}],
                 content_shas: vec![content_sha.clone()],
                 index_before: BTreeMap::new(),
             };
@@ -1620,7 +1774,8 @@ mod tests {
                         write_user_file: true,
                         #[cfg(test)]
                         fail_readback: false,
-                    }],
+                        new_record: None,
+}],
                 )
                 .unwrap();
             }
@@ -1664,7 +1819,8 @@ mod tests {
                         write_user_file: true,
                         #[cfg(test)]
                         fail_readback: false,
-                    }],
+                        new_record: None,
+}],
                 )
                 .unwrap();
             }
@@ -1684,7 +1840,8 @@ mod tests {
                             write_user_file: true,
                             #[cfg(test)]
                             fail_readback: false,
-                        },
+                            new_record: None,
+},
                         TxItem {
                             payload: TxPayload::Content,
                             path: "presets-local/two.toml".to_owned(),
@@ -1695,7 +1852,8 @@ mod tests {
                             write_user_file: true,
                             #[cfg(test)]
                             fail_readback: false,
-                        },
+                            new_record: None,
+},
                     ],
                 )
                 .unwrap();
@@ -1946,7 +2104,8 @@ mod tests {
                 new_ledger: LedgerSnapshot { entry: None },
                 committed: false,
                 user_copy: true,
-            }],
+                record: None,
+}],
             content_shas: vec![content_sha.clone()],
             index_before: BTreeMap::new(),
         };

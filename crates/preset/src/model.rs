@@ -452,6 +452,26 @@ pub struct SourceProvenance {
     pub source_machine: Option<String>,
     #[serde(default)]
     pub source_variant: Option<String>,
+    /// 这份字节的**下载事务**：谁下的、什么时候下的、对应流水哪一条。
+    ///
+    /// 与 [`SourceRef::at`]（那一版的**发布**时刻）是两件事，不许互相顶替。
+    /// 旧文件没有这一块 ⇒ `None`，界面写「历史记录缺失」，不按当前客户端反推。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub download: Option<DownloadStamp>,
+}
+
+/// 文件尾记录里的下载事务（`[mkp_source.download]`）。
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default, rename_all = "snake_case")]
+pub struct DownloadStamp {
+    /// 对应 `run/download-records.json` 的条目 id
+    pub record_id: Option<String>,
+    /// 下载那一刻的客户端版本
+    pub client_version: Option<String>,
+    /// 下载那一刻的构建类型：`dev` / `installed` / `portable`
+    pub client_build: Option<String>,
+    /// 下载时刻（UTC epoch 秒）
+    pub at: Option<u64>,
 }
 
 impl SourceProvenance {
@@ -463,6 +483,7 @@ impl SourceProvenance {
             && self.history.is_empty()
             && self.source_machine.is_none()
             && self.source_variant.is_none()
+            && self.download.is_none()
     }
 
     /// **来源版本**：履历最后一条（最新接受的那一版）。

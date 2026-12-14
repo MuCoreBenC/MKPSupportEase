@@ -56,6 +56,7 @@ pub mod data_space;
 pub mod delivery;
 pub mod delivery_index;
 pub mod download;
+pub mod download_records;
 pub mod download_tx;
 pub mod format_check;
 /// **修改历史账本**（2026-10-17）：一份文件一本，git 式 —— 不清空、重开软件还在

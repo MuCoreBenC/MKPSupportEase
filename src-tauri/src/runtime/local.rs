@@ -1649,6 +1649,7 @@ pub fn render_cloud_as_new(
     line: Option<&CatalogLine>,
     release: Option<&crate::runtime::catalog::AssetRelease>,
     file: &CatalogFile,
+    download: Option<preset::model::DownloadStamp>,
 ) -> String {
     let dev_rev = line
         .filter(|l| l.is_development())
@@ -1686,13 +1687,14 @@ pub fn render_cloud_as_new(
         snapshot_sha,
         ..SourceRef::default()
     };
-    source_record::copy_from_cloud(
+    source_record::copy_with_download(
         cloud_text,
         SourceRef {
             kind: Some("download".to_owned()),
             ..source_ref.clone()
         },
         source_ref,
+        download,
     )
 }
 
@@ -1781,7 +1783,8 @@ pub fn save_cloud_as_new_in(
             &[("name", &name.to_string())],
         )));
     }
-    let body = render_cloud_as_new(cloud_text, identity, line, release, file);
+    /* 另存一份不是下载事务：尾部不写客户端身份，留给真正走流水的那条路。 */
+    let body = render_cloud_as_new(cloud_text, identity, line, release, file, None);
     crate::fsx::atomic::atomic_write(&target, body.as_bytes())?;
     Ok(FileIdentity {
         path: rel,

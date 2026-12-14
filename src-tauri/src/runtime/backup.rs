@@ -87,10 +87,12 @@ const MANAGED_DIRS: [&str; 6] = [
 ];
 
 /// 被管的**单份文件**（相对内部根）：有就覆盖
-const MANAGED_FILES: [&str; 3] = [
+const MANAGED_FILES: [&str; 4] = [
     "catalog.json",
     "run/app-state.json",
     "run/delivery-index.json",
+    /* 下载流水是历史事实：恢复之后「谁下的、哪一版、什么时候」还要在 */
+    "run/download-records.json",
 ];
 
 /// 跟"预设"有关的那几棵（2026-11-09：界面上可以**不**带上它们）。

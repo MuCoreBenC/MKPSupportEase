@@ -127,12 +127,26 @@ pub fn write_origin_only(src_text: &str, origin: SourceRef) -> String {
 ///
 /// `origin` 与 `version` 通常同源（同一次下载），但分开传是为了让调用方
 /// 能表达「来源身份」与「这一版履历」不同的情况。
-pub fn copy_with_provenance(src_text: &str, mut origin: SourceRef, version: SourceRef) -> String {
+pub fn copy_with_provenance(src_text: &str, origin: SourceRef, version: SourceRef) -> String {
+    copy_with_download(src_text, origin, version, None)
+}
+
+/// 同 [`copy_with_provenance`]，另写这一份字节的**下载事务**。
+///
+/// 下载落在哪一刻、哪个客户端版本 / 构建类型、对应流水哪一条，都跟着字节走；
+/// 客户端升级、换机器、备份恢复之后仍读得到。传 `None` = 这次不是下载（另存 / 重绑）。
+pub fn copy_with_download(
+    src_text: &str,
+    mut origin: SourceRef,
+    version: SourceRef,
+    download: Option<crate::model::DownloadStamp>,
+) -> String {
     origin.kind.get_or_insert_with(|| "download".to_owned());
     let prov = SourceProvenance {
         schema: 1,
         origin: Some(origin),
         history: vec![version],
+        download,
         ..SourceProvenance::default()
     };
     write(src_text, &prov)
@@ -157,6 +171,8 @@ pub fn duplicate_from_local(mother_text: &str, mother_path: &str) -> String {
         own_attribution: mother.own_attribution,
         source_machine: mother.source_machine,
         source_variant: mother.source_variant,
+        /* 复制不产生下载事务：这一块跟着母本走，不改成"我刚下的" */
+        download: mother.download,
     };
     write(mother_text, &prov)
 }

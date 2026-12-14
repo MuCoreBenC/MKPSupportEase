@@ -142,6 +142,71 @@ fn gate_catalog_file(
     }
 }
 
+/// 一次下载对应的流水条目（纯构造，不写盘）。
+///
+/// 客户端身份取**下载这一刻**的进程身份；兼容快照取这次命中的发布条目。
+/// 记下来之后，客户端升级、换源、重新下载都不改写它。
+#[allow(clippy::too_many_arguments)]
+fn download_record_for(
+    catalog: &runtime::catalog::Catalog,
+    file: &runtime::catalog::CatalogFile,
+    release: Option<&runtime::catalog::AssetRelease>,
+    rel: &str,
+    identity: Option<&runtime::source_identity::SourceIdentity>,
+    published_at: Option<&str>,
+    content_sha: &str,
+    via: &str,
+) -> runtime::download_records::DownloadRecord {
+    use runtime::download_records::{DownloadRecord, RecordKind};
+    let at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let preset_id = if file.version_id.is_empty() {
+        file.machine_id.clone()
+    } else {
+        format!("{}/{}", file.machine_id, file.version_id)
+    };
+    DownloadRecord {
+        id: runtime::download_records::new_id(RecordKind::Transaction, rel, content_sha),
+        kind: RecordKind::Transaction,
+        at,
+        path: rel.to_owned(),
+        cloud_file: Some(file.file_name.clone()),
+        preset_id: Some(preset_id),
+        preset_version: release.map(|r| r.version.clone()),
+        release_tag: release.map(|r| r.tag.clone()),
+        catalog_id: catalog.catalog_id.clone(),
+        revision: Some(catalog.revision.clone()),
+        published_at: published_at.map(str::to_owned),
+        source_channel: catalog.source_channel.clone(),
+        source_ref: identity.map(|i| i.key()),
+        content_sha256: content_sha.to_owned(),
+        client_version: Some(crate::runtime::structure::APP_VERSION.to_owned()),
+        client_build_kind: Some(
+            crate::runtime::client_identity::current()
+                .as_str()
+                .to_owned(),
+        ),
+        build_fingerprint: Some(crate::build_fingerprint()),
+        compatibility: release.map(|r| runtime::download_records::snapshot_of(catalog, r)),
+        via: via.to_owned(),
+        derived_from: None,
+    }
+}
+
+/// 文件尾的下载事务块：与流水同 id、同时间、同身份。
+fn download_stamp_of(
+    record: &runtime::download_records::DownloadRecord,
+) -> preset::model::DownloadStamp {
+    preset::model::DownloadStamp {
+        record_id: Some(record.id.clone()),
+        client_version: record.client_version.clone(),
+        client_build: record.client_build_kind.clone(),
+        at: Some(record.at),
+    }
+}
+
 /// 事务方式的云端取回提交：构造 TxItem 并走统一事务引擎（单资产）。
 #[allow(clippy::too_many_arguments)]
 fn commit_fetch_via_tx(
@@ -156,8 +221,16 @@ fn commit_fetch_via_tx(
     release: Option<&runtime::catalog::AssetRelease>,
     stamp: &runtime::source_ledger::CatalogStamp<'_>,
     source_sha: Option<&str>,
+    record: &runtime::download_records::DownloadRecord,
 ) -> Result<runtime::download_tx::TxOutcome, AppError> {
-    let user_bytes = runtime::local::render_cloud_as_new(cloud_text, identity, line, release, file);
+    let user_bytes = runtime::local::render_cloud_as_new(
+        cloud_text,
+        identity,
+        line,
+        release,
+        file,
+        Some(download_stamp_of(record)),
+    );
     let ledger = runtime::source_ledger::make_download_entry(
         rel,
         identity,
@@ -176,7 +249,8 @@ fn commit_fetch_via_tx(
             user_bytes.into_bytes(),
             Some(ledger),
             true,
-        )],
+        )
+        .with_record(record.clone())],
     )
 }
 
@@ -192,6 +266,7 @@ fn commit_ledger_only_via_tx(
     cloud_file: &str,
     stamp: &runtime::source_ledger::CatalogStamp<'_>,
     source_sha: Option<&str>,
+    record: &runtime::download_records::DownloadRecord,
 ) -> Result<runtime::download_tx::TxOutcome, AppError> {
     let ledger =
         runtime::source_ledger::make_download_entry(rel, identity, cloud_file, stamp, source_sha);
@@ -206,7 +281,8 @@ fn commit_ledger_only_via_tx(
             current_bytes,
             Some(ledger),
             false,
-        )],
+        )
+        .with_record(record.clone())],
     )
 }
 
@@ -240,6 +316,32 @@ mod m7_fault_tests {
             revision: "r",
             published_at: None,
         };
+        let record = runtime::download_records::DownloadRecord {
+            id: runtime::download_records::new_id(
+                runtime::download_records::RecordKind::Transaction,
+                rel,
+                &sha,
+            ),
+            kind: runtime::download_records::RecordKind::Transaction,
+            at: 1,
+            path: rel.to_owned(),
+            cloud_file: Some("A1.toml".to_owned()),
+            preset_id: None,
+            preset_version: None,
+            release_tag: None,
+            catalog_id: None,
+            revision: None,
+            published_at: None,
+            source_channel: None,
+            source_ref: None,
+            content_sha256: sha.clone(),
+            client_version: None,
+            client_build_kind: None,
+            build_fingerprint: None,
+            compatibility: None,
+            via: "preset".to_owned(),
+            derived_from: None,
+        };
         commit_ledger_only_via_tx(
             root,
             user,
@@ -250,6 +352,7 @@ mod m7_fault_tests {
             "A1.toml",
             &stamp,
             None,
+            &record,
         )
         .unwrap();
         assert!(abs.is_file(), "幂等支事务完成后既有文件必须还在");
@@ -1176,6 +1279,16 @@ pub async fn fetch_cloud_preset(
             let occupied_by_own = !created && occupied_by_own_attribution(&target);
             let (file_name_here, path_here, taken_by, suggested_name, tx) = if created {
                 let text = runtime::delivery::cloud_text(&root, &file)?;
+                let record = download_record_for(
+                    &catalog,
+                    &file,
+                    release.as_ref(),
+                    &rel,
+                    identity.as_ref(),
+                    tag_published_at.as_deref(),
+                    &runtime::download_tx::hex_sha256(text.as_bytes()),
+                    "preset",
+                );
                 let tx = commit_fetch_via_tx(
                     &root,
                     &user,
@@ -1188,6 +1301,7 @@ pub async fn fetch_cloud_preset(
                     release.as_ref(),
                     &stamp,
                     source_sha,
+                    &record,
                 )?;
                 let _ = runtime::baseline::refresh_origin_copy(&root, &user, &rel);
                 (file.file_name.clone(), rel, None, None, Some(tx))
@@ -1203,6 +1317,16 @@ pub async fn fetch_cloud_preset(
                     Some(sub) => format!("{dir}/{sub}/{name}"),
                     None => format!("{dir}/{name}"),
                 };
+                let record = download_record_for(
+                    &catalog,
+                    &file,
+                    release.as_ref(),
+                    &rel,
+                    identity.as_ref(),
+                    tag_published_at.as_deref(),
+                    &runtime::download_tx::hex_sha256(text.as_bytes()),
+                    "preset",
+                );
                 let tx = commit_fetch_via_tx(
                     &root,
                     &user,
@@ -1215,6 +1339,7 @@ pub async fn fetch_cloud_preset(
                     release.as_ref(),
                     &stamp,
                     source_sha,
+                    &record,
                 )?;
                 let _ = runtime::baseline::refresh_origin_copy(&root, &user, &rel);
                 (name, rel, None, None, Some(tx))
@@ -1235,6 +1360,16 @@ pub async fn fetch_cloud_preset(
                 let current_bytes =
                     std::fs::read(&target).map_err(|e| AppError::io(e.to_string()))?;
                 let current_sha = runtime::download_tx::hex_sha256(&current_bytes);
+                let record = download_record_for(
+                    &catalog,
+                    &file,
+                    release.as_ref(),
+                    &rel,
+                    identity.as_ref(),
+                    tag_published_at.as_deref(),
+                    source_sha.unwrap_or_default(),
+                    "preset",
+                );
                 let tx = commit_ledger_only_via_tx(
                     &root,
                     &user,
@@ -1245,6 +1380,7 @@ pub async fn fetch_cloud_preset(
                     &file.file_name,
                     &stamp,
                     source_sha,
+                    &record,
                 )?;
                 (file.file_name.clone(), rel, None, None, Some(tx))
             } else {
