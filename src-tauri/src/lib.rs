@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 //! SupportEase 的 Rust 侧。
 //!
 //! 结构就四块：

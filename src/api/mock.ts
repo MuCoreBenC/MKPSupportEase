@@ -3922,6 +3922,8 @@ export const mockApi: MkpApi = {
       xyCalibrationDwellSec: mockPostproc.xyCalibrationDwellSec ?? 3,
       bedGlueEnabled: mockPostproc.bedGlueEnabled ?? false,
       bedGlueAllModels: mockPostproc.bedGlueAllModels ?? false,
+      bedGlueSpeedMmS: mockPostproc.bedGlueSpeedMmS ?? 0,
+      bedGluePreheatTempC: mockPostproc.bedGluePreheatTempC ?? 0,
       forceCalibrationMode: mockPostproc.forceCalibrationMode ?? false,
       autoTowerPosition: mockPostproc.autoTowerPosition ?? 'ask',
     }
@@ -3954,6 +3956,8 @@ export const mockApi: MkpApi = {
         glueBottomEnabled: false,
         bedGlueEnabled: false,
         bedGlueAllModels: false,
+        bedGlueSpeedMmS: 0,
+        bedGluePreheatTempC: 0,
         autoTowerPosition: 'ask',
       },
       limits: {
@@ -3962,6 +3966,8 @@ export const mockApi: MkpApi = {
         zLift: { min: 5, max: 30 },
         calibLift: { min: 6, max: 20 },
         underSupport: { min: 0, max: 2 },
+        bedGlueSpeedMmS: { min: 0, max: 100 },
+        bedGluePreheatTempC: { min: 0, max: 60 },
       },
     }
   },

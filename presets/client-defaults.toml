@@ -29,6 +29,9 @@ ZCalibrationDwellSec = 2
 XyCalibrationDwellSec = 3
 BedGlueEnabled = false
 BedGlueAllModels = false
+# 0 = 跟随预设，不改老产物的速度与 M190；填了才覆盖
+BedGlueSpeedMmS = 0
+BedGluePreheatTempC = 0
 AutoTowerPosition = "ask"
 
 # 客户端壳自己的偏好 —— **不进 G-code**，读者是客户端（`runtime::client_defaults`）。

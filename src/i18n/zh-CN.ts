@@ -237,6 +237,11 @@ export const zhCN = {
   'settings.glue.enableNote': '调平后、检测条前涂胶。校准件不涂。',
   'settings.glue.allModels': '所有模型首层也涂',
   'settings.glue.allModelsNote': '关闭只涂擦料塔；开启会涂每个模型的首层。',
+  'settings.glue.speed': '预涂胶速度',
+  'settings.glue.speedNote': '0 跟随预设，填了才覆盖',
+  'settings.glue.preheat': '预热温度',
+  'settings.glue.preheatNote': '0 跟随预设，填了才覆盖',
+  'settings.glue.followPreset': '跟随预设',
 
   /* 设置页：下方支撑余量（实验，2026-11-17） */
   'settings.under.title': '下方支撑余量',

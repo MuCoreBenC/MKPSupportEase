@@ -233,6 +233,11 @@ export const zhTW: Record<StringKey, string> = {
   'settings.glue.enableNote': '調平後、檢測條前塗膠。校正件不塗。',
   'settings.glue.allModels': '所有模型首層也塗',
   'settings.glue.allModelsNote': '關閉只塗擦料塔；開啟會塗每個模型的首層。',
+  'settings.glue.speed': '預塗膠速度',
+  'settings.glue.speedNote': '0 跟隨預設，填了才覆蓋',
+  'settings.glue.preheat': '預熱溫度',
+  'settings.glue.preheatNote': '0 跟隨預設，填了才覆蓋',
+  'settings.glue.followPreset': '跟隨預設',
 
   /* 設定頁：下方支撐餘量（實驗，2026-11-17） */
   'settings.under.title': '下方支撐餘量',

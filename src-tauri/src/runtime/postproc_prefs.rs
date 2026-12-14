@@ -64,6 +64,8 @@ pub fn apply_to_ir(ir: &mut Ir, prefs: &ResolvedPostprocPrefs) {
     ir.prefs.xy_calibration_dwell_sec = prefs.xy_calibration_dwell_sec;
     ir.prefs.bed_glue_enabled = prefs.bed_glue_enabled;
     ir.prefs.bed_glue_all_models = prefs.bed_glue_all_models;
+    ir.prefs.bed_glue_speed_mm_s = prefs.bed_glue_speed_mm_s;
+    ir.prefs.bed_glue_preheat_temp_c = prefs.bed_glue_preheat_temp_c;
     ir.prefs.auto_tower_position = tower_mode_to_ir(prefs.auto_tower_position);
 
     /* 底面涂胶实际生效的那一格在 `state`（见模块头那条"特例"） */
@@ -270,6 +272,8 @@ mod tests {
             xy_calibration_dwell_sec: 9,
             bed_glue_enabled: true,
             bed_glue_all_models: true,
+            bed_glue_speed_mm_s: 44.0,
+            bed_glue_preheat_temp_c: 38.0,
             /* 强制校准模式**不进 IR**：它只在钩子那一步参与"这一盘是什么校准件"的定案
              * （`decide_calibration`），管线里没有对应的格 —— 写进来是给人看的。 */
             force_calibration_mode: false,
@@ -308,6 +312,8 @@ mod tests {
         assert_eq!(ir.prefs.xy_calibration_dwell_sec, 9);
         assert!(ir.prefs.bed_glue_enabled);
         assert!(ir.prefs.bed_glue_all_models);
+        assert_eq!(ir.prefs.bed_glue_speed_mm_s, 44.0);
+        assert_eq!(ir.prefs.bed_glue_preheat_temp_c, 38.0);
         assert_eq!(
             ir.prefs.auto_tower_position,
             TowerRelocateModeIr::Auto,

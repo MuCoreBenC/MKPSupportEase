@@ -779,6 +779,12 @@ pub struct PrefsIr {
     pub bed_glue_enabled: bool,
     /// 热床涂胶是只涂擦料塔位置（false）还是所有模型首层（true）。
     pub bed_glue_all_models: bool,
+    /// 预涂胶走笔速度（mm/s）。`0` = 跟随预设，不覆盖老产物。
+    #[serde(default)]
+    pub bed_glue_speed_mm_s: f64,
+    /// 涂胶前热床预热温度（°C）。`0` = 跟随预设。
+    #[serde(default)]
+    pub bed_glue_preheat_temp_c: f64,
     /// **智能塔位置**（2026-11-04 换成三档）：模型与擦料塔相撞时怎么办。
     ///
     /// - [`TowerRelocateModeIr::Ask`]（**出厂档**，2026-11-04 作者定：软件装好就是"问"）：
