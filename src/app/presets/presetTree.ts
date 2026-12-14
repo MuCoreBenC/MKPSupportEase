@@ -995,12 +995,11 @@ function updateStatusCore(row: {
 }
 
 /**
- * 状态出口：**判据在前，兼容回退在后**。
+ * 状态出口：**判据在前，当前客户端的兼容回退在后**。
  *
- * `fallbackBlockedBy` 只回答「更高哪一版不兼容」⇒ 不给更新：云端那一版本来就装不上，
- * 给按钮只会让用户白点一次。状态里的 `{version}` 必须取 `basedOnFacts.sourceReleaseVersion`
- * （实际下载的那版），阻塞版本只进「为什么不更新」。没有这个标记的历史旧版照旧按 `basedOn`
- * 给「更新」。
+ * `fallbackBlockedBy` 来自当前统一解析结果的 `fallbackFromVersion`：只回答「按现在这个
+ * 客户端，更高哪一版仍装不上」⇒ 不给更新；状态里的 `{version}` 取实际下载的那版，
+ * 阻塞版本只进「为什么不更新」。客户端升级后解析不再回落 ⇒ 标记消失，旧版恢复「更新」。
  */
 export function updateStatusOf(row: {
   basedOn?: BasedOn
@@ -3129,11 +3128,6 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
       const assetKey = sourceAssetKeyOf(f, input.deliveryPresets ?? [])
       const currentRelease = currentReleaseOf(assetKey, input.assetReleases ?? [])
       const stablePreset = (input.deliveryPresets ?? []).find((p) => p.fileName === f.fileName)
-      const fallbackBlockedBy = fallbackBlockedReleaseOf(
-        f.basedOnLabel,
-        f.basedOnFacts?.sourceReleaseVersion,
-        (input.assetReleases ?? []).filter((r) => r.assetKey === assetKey),
-      )
       return {
         /* rowKey 带上当前那一档机型：换机型时这一行要当成新的一行重画（焦点与菜单都跟着行走） */
         rowKey: `local:${machineId}:${f.contentId ?? f.path}`,
@@ -3151,7 +3145,7 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
           )
           return rel?.fieldManifest?.fields?.map((x: { path: string }) => x.path) ?? null
         })(),
-        fallbackBlockedBy,
+        fallbackBlockedBy: fallbackBlockedByOf(input.assetResolutions, 'mkp', assetKey),
         /* 内容身份优先；老文件没有 provenance 时退回路径，升级后旧置顶不丢 */
         pinKey: f.contentId ?? f.path,
         fileName: f.fileName,
@@ -3294,14 +3288,42 @@ export function downloadedReleasesByFileOf(
   return out
 }
 
-/** 可下载版本只认后端解析器；缺结果就 null，不拿当前发布顶上。 */
+/*
+ * 版本关系只认当前这一次统一解析结果（解析器已按运行中客户端版本选版）：
+ *   · downloadableVersion  = 当前客户端实际会拿到的版本；
+ *   · fallbackBlockedBy    = 当前客户端确实被更高版本挡住时才非空。
+ *
+ * 下载时留下的 `history/v7` 只解释来源，不再永久决定状态 —— 客户端从 P7 升到 P8 后，
+ * 同一次解析不再回落，旧的 V7 就必须恢复成「有新版 / 更新」。
+ */
+function resolutionOf(
+  resolutions: Record<string, AssetResolution> | undefined,
+  assetKind: 'mkp' | 'slicer',
+  assetKey: string | null | undefined,
+): AssetResolution | null {
+  if (
+    resolutions === undefined ||
+    assetKey === null ||
+    assetKey === undefined ||
+    assetKey === ''
+  ) return null
+  return resolutions[`${assetKind}:${assetKey}`] ?? null
+}
+
 function downloadableVersionOf(
   resolutions: Record<string, AssetResolution> | undefined,
   assetKind: 'mkp' | 'slicer',
   assetKey: string | null | undefined,
 ): string | null {
-  if (resolutions === undefined || assetKey === null || assetKey === undefined || assetKey === '') return null
-  return resolutions[`${assetKind}:${assetKey}`]?.version ?? null
+  return resolutionOf(resolutions, assetKind, assetKey)?.version ?? null
+}
+
+function fallbackBlockedByOf(
+  resolutions: Record<string, AssetResolution> | undefined,
+  assetKind: 'mkp' | 'slicer',
+  assetKey: string | null | undefined,
+): string | null {
+  return resolutionOf(resolutions, assetKind, assetKey)?.fallbackFromVersion ?? null
 }
 
 /** 本地文件真正来自哪一条资产：来源身份优先，文件自己的归属只是最后兜底。 */
@@ -3358,19 +3380,6 @@ function currentReleaseOf(
     version: newest.version as string,
     publishedAt: typeof newest.publishedAt === 'string' ? newest.publishedAt : null,
   }
-}
-
-/** 来源文件路径是 history/vN，且目录里有更高的破坏性发布 ⇒ 这是最后兼容回退。 */
-function fallbackBlockedReleaseOf(
-  sourcePath: string | null | undefined,
-  sourceRelease: string | null | undefined,
-  releases: PresetAssetRelease[],
-): string | null {
-  if (!sourcePath || !sourcePath.includes('/history/v') || !sourceRelease) return null
-  const breaking = releases.filter(
-    (r) => r.contentKind === 'breakingDelete' && (r.version ?? '') > (sourceRelease ?? ''),
-  )
-  return breaking.length === 0 ? null : (breaking.sort((a, b) => b.version.localeCompare(a.version))[0]?.version ?? null)
 }
 
 export function localRows(tr: Tr, input: PresetRowsInput): PresetTableData<PresetLocalRow> {
@@ -3734,8 +3743,6 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
       contentId: string | null
       /** 认领者自己的时间 / 指纹 —— 云端卡「本地修改时间」跟着它，不是云端那份 */
       modifiedUnix: number | null
-      /** 认领者的回退来源（本地行算好后带过来，云端行照说） */
-      fallbackBlockedBy?: string | null
       obtainedUnix: number | null
       sha256: string | null
     }
@@ -3779,13 +3786,6 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
         path: f.path,
         contentId: f.contentId ?? null,
         modifiedUnix: f.modifiedUnix,
-        fallbackBlockedBy: fallbackBlockedReleaseOf(
-          f.basedOnLabel,
-          f.basedOnFacts?.sourceReleaseVersion,
-          (input.assetReleases ?? []).filter(
-            (r) => r.assetKey === sourceAssetKeyOf(f, input.deliveryPresets ?? []),
-          ),
-        ),
         obtainedUnix: f.obtainedUnix,
         sha256: f.sha256,
       })
@@ -3921,7 +3921,7 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
           'mkp',
           sourceAssetKey,
         ),
-        fallbackBlockedBy: claim?.fallbackBlockedBy ?? null,
+        fallbackBlockedBy: fallbackBlockedByOf(input.assetResolutions, 'mkp', sourceAssetKey),
         localLocate:
           claim === undefined
             ? null

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import type { LocalPresetFile } from '../../api/contract'
+import type { AssetResolution, LocalPresetFile } from '../../api/contract'
 import type { Tr } from '../../i18n'
 import type { PresetRowBase, PresetRowsInput } from './presetTree'
 import {
@@ -657,5 +657,112 @@ describe('云端行的本机文件', () => {
       local: [{ ...f, contentId: 'claim-id' } as LocalPresetFile],
     }).rows.find((r) => r.fileName === 'A1_MINI-fast260326.toml')
     expect(withContent?.localLocate?.rowKey).toBe('local::claim-id')
+  })
+
+  it('客户端升级后解析不再回落，旧的 V7 恢复有新版', () => {
+    const f = {
+      ...file('A1_MINI-fast260326.toml', 'A1 mini'),
+      basedOn: 'outdated',
+      basedOnLabel: 'delivery/mkp/presets/history/v7/A1_MINI-fast260326.toml',
+      basedOnFacts: { sourceRef: null, sourceReleaseVersion: '0.0.20.7' },
+    } as LocalPresetFile
+    const input = {
+      machines: [{ machine: { id: 'A1 mini', name: 'A1 mini' }, versions: [] }],
+      allMachineIds: ['A1', 'A1 mini', 'P1S', 'X1C'],
+      machineId: 'A1 mini',
+      local: [f],
+      localIndex: [
+        {
+          id: 'claim-1',
+          path: f.path,
+          fileName: f.fileName,
+          cloudSource: 'A1_MINI-fast260326.toml',
+        },
+      ],
+      deliveryPresets: [
+        {
+          uid: 'A1 mini/FAST260326',
+          machineId: 'A1 mini',
+          versionId: 'FAST260326',
+          fileName: 'A1_MINI-fast260326.toml',
+          kind: 'mkp_preset',
+          path: 'delivery/mkp/presets/A1_MINI-fast260326.toml',
+          size: 1024,
+          sha256: 'abc',
+          state: 'ok',
+          localModifiedUnix: null,
+          downloadedUnix: null,
+          replacedUnix: null,
+        },
+      ],
+      assetReleases: [
+        {
+          assetKind: 'mkp',
+          assetKey: 'A1 mini/FAST260326',
+          tag: 'test-preset-v0.0.20.7',
+          version: '0.0.20.7',
+        },
+        {
+          assetKind: 'mkp',
+          assetKey: 'A1 mini/FAST260326',
+          tag: 'test-preset-v0.0.20.8',
+          version: '0.0.20.8',
+        },
+      ],
+      kind: 'mkp',
+      query: '',
+      sourceFilter: 'current',
+      sort: { key: 'name', dir: 'family' },
+      pinned: [],
+      active: null,
+      remarks: {},
+      generatedAtByFile: {},
+      localIds: new Set<string>(),
+      slicerCopiedIds: new Set<string>(),
+      localPresets: [],
+      stalePresets: [],
+      cloudVersions: [],
+      draftPath: null,
+    } as unknown as PresetRowsInput
+    const rowOf = (resolution: Record<string, AssetResolution>) =>
+      cloudRows(((k: string) => k) as Tr, { ...input, assetResolutions: resolution }).rows.find(
+        (r) => r.fileName === 'A1_MINI-fast260326.toml',
+      )
+    const key = 'mkp:A1 mini/FAST260326'
+
+    const p7 = rowOf({
+      [key]: {
+        assetKind: 'mkp',
+        assetKey: 'A1 mini/FAST260326',
+        version: '0.0.20.7',
+        tag: 'test-preset-v0.0.20.7',
+        identity: null,
+        publishedAt: null,
+        sha256: 'abc',
+        compat: 'Compatible',
+        fallbackFromVersion: '0.0.20.8',
+      },
+    })
+    expect(p7?.downloadableVersion).toBe('0.0.20.7')
+    expect(p7?.fallbackBlockedBy).toBe('0.0.20.8')
+    expect(updateStatusOf(p7 as never).action).toBe('none')
+    expect(updateStatusOf(p7 as never).text).toBe('presets.tree.cloudLocal.lastCompatible')
+
+    const p8 = rowOf({
+      [key]: {
+        assetKind: 'mkp',
+        assetKey: 'A1 mini/FAST260326',
+        version: '0.0.20.8',
+        tag: 'test-preset-v0.0.20.8',
+        identity: null,
+        publishedAt: null,
+        sha256: 'def',
+        compat: 'Compatible',
+      },
+    })
+    expect(p8?.downloadableVersion).toBe('0.0.20.8')
+    expect(p8?.fallbackBlockedBy).toBeNull()
+    expect(updateStatusOf(p8 as never).action).toBe('update')
+    expect(updateStatusOf(p8 as never).text).toBe('presets.tree.cloudLocal.stale')
   })
 })
