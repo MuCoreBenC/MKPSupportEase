@@ -68,6 +68,8 @@ fn main() {
     println!("cargo:rerun-if-env-changed=MKPSE_PRESET_SOURCE");
     println!("cargo:rerun-if-env-changed=MKPSE_PRESET_SOURCE_GITEE");
     println!("cargo:rerun-if-env-changed=MKPSE_DATA_SPACE");
+    /* 切档必须重编：同一条命令 + 缓存不能沿用上一次的构建类型。 */
+    println!("cargo:rerun-if-env-changed=MKPSE_BUILD_KIND");
     println!("cargo:rerun-if-changed=../workbench/data-space.json");
     println!("cargo:rerun-if-changed=../workbench/bootstrap.json");
     println!("cargo:rerun-if-changed=../.git/HEAD");
@@ -78,6 +80,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src");
     println!("cargo:rerun-if-changed=../crates");
     emit_build_fingerprint();
+    emit_build_kind();
 
     /* M0：唯一数据空间选择。env 优先，其次 workbench/data-space.json；
     两处都没有 / 非法值 ⇒ 构建失败，绝不隐式回退到旧 presets/delivery，
@@ -278,6 +281,59 @@ fn emit_build_fingerprint() {
     );
 }
 
+/// 这一次编译是哪一种客户端身份：`dev` / `installed` / `portable`。
+///
+/// 只认显式声明（构建入口注入的 `MKPSE_BUILD_KIND`），不按版本号、安装路径或
+/// 调试文件推断。两条例外都来自构建配置本身，不是猜：
+/// - 带 `workbench` feature 的是开发者工具，一律 `dev`；
+/// - `debug` profile 没有注入时回落 `dev`（IDE 直跑 / 单测），并打 `cargo:warning`。
+/// `release` profile 没有注入 = 发布物身份不明 ⇒ 构建失败，不编一个看起来像真的值。
+fn emit_build_kind() {
+    let workbench = std::env::var("CARGO_FEATURE_WORKBENCH").is_ok();
+    let declared = std::env::var("MKPSE_BUILD_KIND").ok();
+    let profile = std::env::var("PROFILE").unwrap_or_default();
+    let kind = match resolve_build_kind(workbench, declared.as_deref(), &profile) {
+        Ok(kind) => kind,
+        Err(e) => panic!("{e}"),
+    };
+    if declared.is_none() && !workbench && profile != "release" {
+        println!(
+            "cargo:warning=未声明 MKPSE_BUILD_KIND，debug 构建按 dev 记；发布构建必须先声明"
+        );
+    }
+    println!("cargo:rustc-env=MKPSE_BUILD_KIND={kind}");
+}
+
+/// 构建类型的判决本体（纯函数，便于单测）。
+///
+/// 优先级：workbench 档一律 `dev` > 显式声明 > debug profile 回落 `dev`。
+/// release 没有声明是错误，不是回落。
+fn resolve_build_kind(
+    workbench: bool,
+    declared: Option<&str>,
+    profile: &str,
+) -> Result<&'static str, String> {
+    if workbench {
+        return match declared {
+            Some("dev") | None => Ok("dev"),
+            Some(other) => Err(format!("工作台档只能是 dev，不允许 MKPSE_BUILD_KIND={other}")),
+        };
+    }
+    match declared {
+        Some("dev") => Ok("dev"),
+        Some("installed") => Ok("installed"),
+        Some("portable") => Ok("portable"),
+        Some(other) => Err(format!(
+            "非法构建类型 '{other}'：只允许 dev / installed / portable"
+        )),
+        None if profile == "release" => Err(
+            "发布构建必须显式声明 MKPSE_BUILD_KIND（dev/installed/portable），不隐式回退"
+                .to_owned(),
+        ),
+        None => Ok("dev"),
+    }
+}
+
 /* 旧 workbench/bootstrap.json 的两格 URL 仍由旧客户端消费（见 docs/PRESET-DATA-SPACES-SPEC.md §2.3），
 新架构的空间源已改由 workbench/data-spaces.json 显式声明，构建期不再读取 bootstrap.json。 */
 
@@ -293,5 +349,30 @@ mod tests {
         assert_eq!(got.1, "MKPSupportEase");
         assert_eq!(got.2, "feat/preset-versioning-rework", "分支必须解码后比对");
         assert_eq!(got.3, "preset-data/development/delivery/source.json");
+    }
+
+    /* 构建类型只认声明；release 缺声明是错误，debug 才回落。 */
+    #[test]
+    fn build_kind_comes_from_the_declaration() {
+        assert_eq!(resolve_build_kind(false, Some("dev"), "release"), Ok("dev"));
+        assert_eq!(
+            resolve_build_kind(false, Some("installed"), "release"),
+            Ok("installed")
+        );
+        assert_eq!(
+            resolve_build_kind(false, Some("portable"), "release"),
+            Ok("portable")
+        );
+        assert!(resolve_build_kind(false, Some("local"), "release").is_err());
+        assert!(resolve_build_kind(false, None, "release").is_err());
+        assert_eq!(resolve_build_kind(false, None, "debug"), Ok("dev"));
+    }
+
+    /* 工作台是开发者工具，不能被声明成安装版 / 绿色版。 */
+    #[test]
+    fn workbench_is_always_dev() {
+        assert_eq!(resolve_build_kind(true, None, "release"), Ok("dev"));
+        assert_eq!(resolve_build_kind(true, Some("dev"), "release"), Ok("dev"));
+        assert!(resolve_build_kind(true, Some("installed"), "release").is_err());
     }
 }

@@ -2001,16 +2001,15 @@ pub async fn get_app_version() -> Result<String, AppError> {
     Ok(runtime::structure::APP_VERSION.to_owned())
 }
 
-/// 当前是哪一档安装形态：`portable`（绿色版，exe 旁边有 `app-data`）/ `installed`。
-/// 设置页把它摆在版本号旁边 —— 两档的更新链不同，用户得知道自己跑的是哪一档。
+/// 当前客户端的运行身份：版本号 + 构建类型 + 构建指纹。
+///
+/// 版本号答「哪一版」，构建类型答「怎么装的」（`dev` / `installed` / `portable`），
+/// 指纹答「哪次编译」。三格都由构建期写入，**不从安装路径或调试文件推断** ——
+/// 绿色版与安装版曾靠 exe 旁边有没有 `app-data` 区分，那个判据只服务数据根选择。
 #[tauri::command]
-pub fn get_install_flavor() -> Result<String, AppError> {
-    Ok(if crate::fsx::paths::is_portable_install() {
-        "portable"
-    } else {
-        "installed"
-    }
-    .to_owned())
+pub fn get_client_identity(
+) -> Result<crate::runtime::client_identity::ClientIdentity, AppError> {
+    Ok(crate::runtime::client_identity::describe())
 }
 
 #[cfg(test)]

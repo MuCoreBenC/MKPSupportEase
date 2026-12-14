@@ -4490,8 +4490,8 @@ export const mockApi: MkpApi = {
     return MOCK_APP_VERSION
   },
 
-  async getInstallFlavor() {
-    return 'installed'
+  async getClientIdentity() {
+    return { version: MOCK_APP_VERSION, buildKind: 'installed', fingerprint: 'mock' } as const
   },
 
   /*

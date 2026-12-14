@@ -51,6 +51,17 @@ if (args.length === 0) {
   process.exit(2)
 }
 
+/*
+ * 构建类型只在**入口**声明一次：`dev` 是开发运行，其余 build 都是可交付的安装形态。
+ * 绿色版走同一层打包（带 `tauri.portable.conf.json`），因此在这一处就能分开。
+ * `build.rs` 缺值时 release 直接失败、debug 才回落 dev —— 不靠这道注入兜底。
+ */
+const BUILD_KIND = args.join(' ').includes('tauri.portable.conf.json')
+  ? 'portable'
+  : args[0] === 'dev'
+    ? 'dev'
+    : 'installed'
+
 const exe = process.platform === 'win32' ? '.exe' : ''
 
 /* ---------- `build` 开工前的两道闸（`dev` 不拦：开发期工作区本来就该是脏的） ----------
@@ -150,7 +161,7 @@ const child = spawn(`tauri ${args.join(' ')}`, {
   // Windows 上 `tauri` 是 node_modules/.bin 里的 .cmd 垫片，只有走 shell 才找得到
   shell: true,
   // 与 cargo 的 target_directory 对齐（见上面那段）；tauri 会把 exe 也去这里找
-  env: { ...process.env, CARGO_TARGET_DIR: TARGET_DIR },
+  env: { ...process.env, CARGO_TARGET_DIR: TARGET_DIR, MKPSE_BUILD_KIND: BUILD_KIND },
 })
 announce()
 

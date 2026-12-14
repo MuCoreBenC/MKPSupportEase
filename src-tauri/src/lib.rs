@@ -151,6 +151,9 @@ use tauri::Manager;
  */
 pub const GIT_COMMIT: &str = env!("MKPSE_GIT_COMMIT");
 pub const BUILD_TIER: &str = env!("MKPSE_BUILD_TIER");
+/// 客户端构建类型：`dev` / `installed` / `portable`。由构建入口显式注入，
+/// 不按版本号 / 路径 / 调试文件推断（见 `docs/PRESET-PROVENANCE-SPEC.md` §2）。
+pub const BUILD_KIND: &str = env!("MKPSE_BUILD_KIND");
 
 /// 一行人读的指纹（日志用）。
 ///
@@ -171,7 +174,7 @@ pub const BUILD_TIER: &str = env!("MKPSE_BUILD_TIER");
 /// 时间既然改读文件，这个常量就**删掉**了 —— 它不提供任何信息，只拖慢编译。
 pub fn build_fingerprint() -> String {
     format!(
-        "{BUILD_TIER} · {GIT_COMMIT} · 编译于 {}",
+        "{BUILD_TIER}/{BUILD_KIND} · {GIT_COMMIT} · 编译于 {}",
         exe_modified_local()
     )
 }
@@ -732,7 +735,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::catalog::apply_remote_update,
         // 软件更新（release.json）—— 与预设数据两条链：设置页「软件更新」块的两个口子
         ipc::catalog::get_app_version,
-        ipc::catalog::get_install_flavor,
+        ipc::catalog::get_client_identity,
         ipc::catalog::get_preset_source,
         ipc::catalog::set_preset_source,
         ipc::catalog::clear_preset_source,
@@ -966,7 +969,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::catalog::apply_remote_update,
         // 软件更新（release.json）—— 与上面那份清单一字不差
         ipc::catalog::get_app_version,
-        ipc::catalog::get_install_flavor,
+        ipc::catalog::get_client_identity,
         ipc::catalog::get_preset_source,
         ipc::catalog::set_preset_source,
         ipc::catalog::clear_preset_source,

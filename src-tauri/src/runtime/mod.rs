@@ -49,6 +49,7 @@ pub mod catalog;
 /// `presets/client-defaults.toml` 的 `[Client]` 段 —— 与 `[Prefs]` 同一份文件、同一份纪律
 /// （出厂值只有一个地方可改）。盘上那些格仍是 `Option`，`None` 才落到这里。
 pub mod client_defaults;
+pub mod client_identity;
 pub mod content;
 /// **下载事务**：一次下载固定一份身份快照，走完一条提交路径才发回执
 pub mod data_space;

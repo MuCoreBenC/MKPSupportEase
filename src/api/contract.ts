@@ -5154,10 +5154,12 @@ export interface MkpApi {
   getAppVersion(): Promise<string>
 
   /**
-   * 当前安装形态：`portable`（绿色版，exe 旁边有 `app-data`）/ `installed`。
-   * 设置页把它摆在版本号旁边 —— 两档更新链不同，用户得知道自己跑的是哪一档。
+   * 当前客户端的运行身份：版本号 + 构建类型 + 构建指纹。
+   *
+   * `buildKind` 由构建入口显式注入（`dev` / `installed` / `portable`），
+   * 不从安装路径或调试文件推断。设置页把它摆在版本号旁边。
    */
-  getInstallFlavor(): Promise<string>
+  getClientIdentity(): Promise<ClientIdentity>
 
   /**
    * 检查**软件**更新（`release.json`）—— 与预设数据链**完全分开**。
@@ -5407,6 +5409,17 @@ export interface AppError {
    */
   messageCode?: string
   detail?: string
+}
+
+/** 客户端构建类型：开发运行 / 安装版 / 绿色版。由构建入口显式注入。 */
+export type ClientBuildKind = 'dev' | 'installed' | 'portable'
+
+/** 当前客户端的运行身份（`get_client_identity`）。版本与构建类型是两件事。 */
+export interface ClientIdentity {
+  version: string
+  buildKind: ClientBuildKind
+  /** 档位 · 构建类型 · 提交 · 编译时刻，诊断用 */
+  fingerprint: string
 }
 
 /** 运行时判断 reject 出来的东西是不是本结构。不是的话由 bridge 兜底成 INTERNAL */
