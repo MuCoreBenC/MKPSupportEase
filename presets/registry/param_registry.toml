@@ -304,6 +304,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [params.machineVariants]
 A1_MINI = -6.0
@@ -350,6 +351,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unset"
 
 [[params]]
 key = "toolhead.MKP_extrude"
@@ -382,6 +384,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Auto"
 
 [[params]]
 key = "toolhead.MKP_extrude_speed"
@@ -412,6 +415,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unset"
 
 [[params]]
 key = "toolhead.MKP_extrude_spread"
@@ -438,6 +442,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "toolhead.MKP_retract_at"
@@ -464,6 +469,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "toolhead.custom_mount_gcode"
@@ -492,6 +498,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [params.machineVariants]
 "A1" = "G92 E0\nL801\nM204 S10000\nG1 X{wait} F42000\nG1 X{target} F{speed}\nG1 X{wait} F42000\nG1 F42000"
@@ -542,6 +549,7 @@ machineFilter = "A1,A1_MINI,P1S,P2S,X1C"
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [params.machineVariants]
 "A1" = "M106 S[AUTO]\nG1 X{wait} F42000\nG1 X{target} F{speed}\nG1 X{wait} F5000\nG1 F42000\nL802\nG92 E0\nG1 F30000"
@@ -598,6 +606,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [params.machineVariants]
 "A1" = 256.0
@@ -658,6 +667,7 @@ machineMinVariants = {  }
 machineMaxVariants = {  }
 omitWhenUnset = true
 pinned = false
+zeroSemantics = "Unknown"
 
 [params.machineVariants]
 "P1S" = 7.0
@@ -709,6 +719,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [params.machineVariants]
 "A1" = 267.0
@@ -768,6 +779,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [params.machineVariants]
 "A1" = 10000.0
@@ -827,6 +839,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [params.machineVariants]
 "A1" = 256.0
@@ -887,6 +900,7 @@ machineMinVariants = {  }
 machineMaxVariants = {  }
 omitWhenUnset = true
 pinned = false
+zeroSemantics = "Unknown"
 
 [params.machineVariants]
 "P1S" = 0.0
@@ -938,6 +952,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [params.machineVariants]
 "A1" = 274.0
@@ -997,6 +1012,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [params.machineVariants]
 "A1" = 10000.0
@@ -1050,6 +1066,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "toolhead.glue_z_offset"
@@ -1080,6 +1097,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "toolhead.offset.x"
@@ -1113,6 +1131,7 @@ machineMinVariants = { "P1S:LITE" = -50.0, "P2S:STANDARD" = -50.0, "X1C:LITE" = 
 machineMaxVariants = { "P1S:LITE" = 50.0, "P2S:STANDARD" = 50.0, "X1C:LITE" = 50.0 }
 mergeGroup = "offset"
 pinned = true
+zeroSemantics = "Unknown"
 serialization = { "subfieldsOrder" = ["x", "y", "z"] }
 
 [params.machineVariants]
@@ -1172,6 +1191,7 @@ machineMinVariants = { "P1S:LITE" = -50.0, "P2S:STANDARD" = -50.0, "X1C:LITE" = 
 machineMaxVariants = { "P1S:LITE" = 50.0, "P2S:STANDARD" = 50.0, "X1C:LITE" = 50.0 }
 mergeGroup = "offset"
 pinned = true
+zeroSemantics = "Unknown"
 
 [params.machineVariants]
 "A1:STANDARD" = 18.6
@@ -1230,6 +1250,7 @@ machineMinVariants = { "P1S:LITE" = 0.0, "P2S:STANDARD" = 0.0, "X1C:LITE" = 0.0 
 machineMaxVariants = { "P1S:LITE" = 20.0, "P2S:STANDARD" = 20.0, "X1C:LITE" = 20.0 }
 mergeGroup = "offset"
 pinned = true
+zeroSemantics = "Unknown"
 
 [params.machineVariants]
 "A1" = 4.0
@@ -1285,6 +1306,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [params.machineVariants]
 "A1:STANDARD" = 50.0
@@ -1319,6 +1341,7 @@ unit = "mm/s"
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = true
+zeroSemantics = "Unset"
 
 [params.machineVariants]
 "A1" = 70.0
@@ -1356,6 +1379,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "wiping.disable_front_cover_alarm"
@@ -1384,6 +1408,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "wiping.disable_timelapse"
@@ -1412,6 +1437,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "wiping.disk_stagger_angle"
@@ -1444,6 +1470,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.disk_stagger_max_angle"
@@ -1476,6 +1503,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.disk_stagger_mode"
@@ -1504,6 +1532,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "wiping.disk_stagger_swing_mode"
@@ -1532,6 +1561,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "wiping.fan_speed"
@@ -1562,6 +1592,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.fast_tower_mode"
@@ -1590,6 +1621,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "wiping.glue_inter_model_lift_height"
@@ -1620,6 +1652,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.glue_pass_count"
@@ -1650,6 +1683,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.glue_group_mode"
@@ -1676,6 +1710,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "wiping.glue_group_gap"
@@ -1708,6 +1743,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unset"
 
 [[params]]
 key = "wiping.glue_group_speed_mode"
@@ -1734,6 +1770,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "wiping.glue_group_speed_threshold"
@@ -1766,6 +1803,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.glue_group_speed_linear_end"
@@ -1798,6 +1836,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.glue_group_speed_long"
@@ -1830,6 +1869,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.glue_group_wait_mode"
@@ -1856,6 +1896,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "wiping.glue_group_wait_seconds"
@@ -1888,6 +1929,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.glue_group_wait_by_length_mode"
@@ -1916,6 +1958,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "wiping.glue_group_wait_threshold"
@@ -1948,6 +1991,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.glue_group_wait_linear_end"
@@ -1980,6 +2024,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.glue_group_wait_long_seconds"
@@ -2012,6 +2057,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.glue_sparse_ratio"
@@ -2041,6 +2087,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "LiteralZero"
 
 [[params]]
 key = "wiping.glue_z_compensation_bed_bl"
@@ -2073,6 +2120,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.glue_z_compensation_bed_br"
@@ -2105,6 +2153,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.glue_z_compensation_bed_fl"
@@ -2137,6 +2186,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.glue_z_compensation_bed_fr"
@@ -2169,6 +2219,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.glue_z_compensation_enabled"
@@ -2195,6 +2246,7 @@ deprecated = true
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "wiping.glue_z_compensation_mode"
@@ -2223,6 +2275,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "wiping.glue_z_compensation_patch_bl"
@@ -2255,6 +2308,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.glue_z_compensation_patch_br"
@@ -2287,6 +2341,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.glue_z_compensation_patch_fl"
@@ -2319,6 +2374,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.glue_z_compensation_patch_fr"
@@ -2351,6 +2407,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.glue_z_lift_height"
@@ -2381,6 +2438,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.glue_z_lift_height_first_layers"
@@ -2413,6 +2471,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.bed_glue_speed_mode"
@@ -2439,6 +2498,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "wiping.bed_glue_speed"
@@ -2471,6 +2531,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unset"
 
 [[params]]
 key = "wiping.glue_travel_speed_mode"
@@ -2497,6 +2558,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "wiping.glue_travel_speed"
@@ -2529,6 +2591,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unset"
 
 [[params]]
 key = "wiping.bed_glue_preheat_temp"
@@ -2559,6 +2622,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unset"
 
 [[params]]
 key = "wiping.bed_glue_wait_seconds"
@@ -2589,6 +2653,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NoEffect"
 
 [[params]]
 key = "wiping.tower_pen_wipe_mode"
@@ -2615,6 +2680,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "wiping.tower_pen_wipe_interval"
@@ -2647,6 +2713,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.have_wiping_components"
@@ -2673,6 +2740,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = true
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "wiping.ironing_coverage_threshold"
@@ -2703,6 +2771,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.ironing_e_sum_limit"
@@ -2735,6 +2804,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.ironing_mode"
@@ -2761,6 +2831,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [params.machineVariants]
 "A1" = 'auto'
@@ -2809,6 +2880,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Disabled"
 
 [[params]]
 key = "wiping.ironing_keepout_mode"
@@ -2837,6 +2909,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "wiping.glue_edge_lines"
@@ -2867,6 +2940,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Disabled"
 
 [params.machineVariants]
 A1 = 1
@@ -2913,6 +2987,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Disabled"
 
 [params.machineVariants]
 A1 = 0.5
@@ -2955,6 +3030,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "wiping.nozzle_cooling_flag"
@@ -2981,6 +3057,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "wiping.outer_structure"
@@ -3009,6 +3086,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "wiping.prime_enabled"
@@ -3035,6 +3113,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [params.machineVariants]
 "A1:STANDARD" = true
@@ -3069,6 +3148,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "wiping.prime_min_path_length"
@@ -3101,6 +3181,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.prime_per_model"
@@ -3129,6 +3210,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "wiping.prime_trigger_layers"
@@ -3161,6 +3243,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.rib_extra_length"
@@ -3193,6 +3276,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NoEffect"
 
 [[params]]
 key = "wiping.rib_fillet_wall"
@@ -3221,6 +3305,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "wiping.rib_width"
@@ -3253,6 +3338,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.sheath_base_expand"
@@ -3285,6 +3371,7 @@ deprecated = true
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.sheath_converge_layers"
@@ -3317,6 +3404,7 @@ deprecated = true
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.sheath_enable_height"
@@ -3349,6 +3437,7 @@ deprecated = true
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.sheath_wall_width"
@@ -3381,6 +3470,7 @@ deprecated = true
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.small_feature_factor"
@@ -3410,6 +3500,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.support_extrusion_multiplier"
@@ -3439,6 +3530,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [params.machineVariants]
 "A1" = 0.75
@@ -3479,6 +3571,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.tower_custom_layer_height"
@@ -3507,6 +3600,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "wiping.tower_smooth_transition"
@@ -3535,6 +3629,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "wiping.tower_extrude_ratio"
@@ -3566,6 +3661,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unset"
 
 [params.machineVariants]
 "A1" = 1.0
@@ -3613,6 +3709,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [params.machineVariants]
 A1 = 1.2
@@ -3661,6 +3758,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.tower_rib_speed"
@@ -3689,6 +3787,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "wiping.tower_rib_speed_value"
@@ -3721,6 +3820,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.tower_safe_z_offset"
@@ -3753,6 +3853,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.tower_sheath_speed"
@@ -3785,6 +3886,7 @@ deprecated = true
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.tower_leave_wipe_speed"
@@ -3817,6 +3919,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unset"
 
 
 [[params]]
@@ -3850,6 +3953,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.tower_wipe_mode"
@@ -3878,6 +3982,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "wiping.use_ironing_path"
@@ -3904,6 +4009,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "wiping.user_dry_time"
@@ -3934,6 +4040,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.wiper_x"
@@ -3968,6 +4075,7 @@ machineMinVariants = { "A1:STANDARD" = 10.0, "A1_MINI:STANDARD" = 10.0, "P1S:LIT
 machineMaxVariants = { "A1:STANDARD" = 226.0, "A1_MINI:STANDARD" = 150.0, "P1S:LITE" = 226.0, "P2S:STANDARD" = 226.0, "X1C:LITE" = 226.0 , "A1_MINI:FAST260326" = 150.0, "A1_MINI:FAST261111" = 150.0, "A1:FAST260326" = 226.0}
 mergeGroup = "wiper"
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.wiper_y"
@@ -4002,6 +4110,7 @@ machineMinVariants = { "A1_MINI:STANDARD" = 10.0, "P1S:LITE" = 10.0, "P2S:STANDA
 machineMaxVariants = { "A1_MINI:STANDARD" = 150.0, "P1S:LITE" = 226.0, "P2S:STANDARD" = 226.0, "X1C:LITE" = 226.0 , "A1_MINI:FAST260326" = 150.0, "A1_MINI:FAST261111" = 150.0, "A1:FAST260326" = 226.0}
 mergeGroup = "wiper"
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.wipetower_speed"
@@ -4034,6 +4143,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.xy_calibration_mode"
@@ -4060,6 +4170,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "wiping.z_calibration_mode"
@@ -4086,6 +4197,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "wiping.tower_spiral_lift_speed"
@@ -4116,6 +4228,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.tower_leave_transfer_speed"
@@ -4146,6 +4259,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.tower_travel_accel_floor"
@@ -4176,6 +4290,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.swap_spiral_accel"
@@ -4206,6 +4321,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.swap_spiral_i"
@@ -4236,6 +4352,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.swap_spiral_j"
@@ -4266,6 +4383,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.wipe_retract_mode"
@@ -4296,6 +4414,7 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "wiping.wipe_retract_amount"
@@ -4326,3 +4445,4 @@ deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
+zeroSemantics = "Unknown"

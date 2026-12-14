@@ -203,7 +203,7 @@ export const en: Record<StringKey, string> = {
   'settings.calib.debugRepeat': 'Repeat',
   'settings.calib.debugRepeatUnit': 'times',
   'settings.calib.debugDwell': 'Dwell after each action',
-  'settings.calib.debugDwellNote': 'Pause a few seconds at the pen-down and pen-up points to check the pen settles',
+  'settings.calib.debugDwellNote': 'Pause at pen-down and pen-up; off means no wait',
   'settings.calib.debugDwellSec': 'Dwell',
   'settings.calib.debugDwellUnit': 's',
   'settings.calib.debugUseTravel': 'Separate park speed',

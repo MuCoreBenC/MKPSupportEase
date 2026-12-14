@@ -1159,6 +1159,17 @@ export interface ParamTab {
   sections: ParamSection[]
 }
 
+/** 数值零的含义。只用于显示与登记，不改处理逻辑；未登记为 `Unknown`。 */
+export type ZeroSemantics =
+  | 'Disabled'
+  | 'LiteralZero'
+  | 'NoEffect'
+  | 'Invalid'
+  | 'Auto'
+  | 'Unset'
+  | 'NotApplicable'
+  | 'Unknown'
+
 /**
  * 一个参数的全部元信息 —— 键名、作用域、约束、布局、可见性条件。
  *
@@ -1196,6 +1207,8 @@ export interface ParamMeta {
    * 缺这一格 = 只说得清"是自动"，说不清数（界面就只写「自动」）。
    */
   autoValue?: { from: string; abs?: boolean; offset?: number }
+  /** 零值语义：登记现状，界面照它显示，不据此改处理逻辑 */
+  zeroSemantics?: ZeroSemantics
   mergeGroup?: string
   pinned?: boolean
   deprecated?: boolean

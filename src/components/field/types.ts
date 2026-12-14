@@ -18,6 +18,17 @@
 /** 五种控件形态。`gcode` 不由共用件画（多行文本塞不进一行，也塞不进格子），交宿主给块 */
 export type FieldControlType = 'number' | 'switch' | 'choice' | 'text' | 'gcode'
 
+/** 数值零的含义。只决定「给我看的字」，不改原文、不改处理逻辑。 */
+export type FieldZeroSemantics =
+  | 'Disabled'
+  | 'LiteralZero'
+  | 'NoEffect'
+  | 'Invalid'
+  | 'Auto'
+  | 'Unset'
+  | 'NotApplicable'
+  | 'Unknown'
+
 export interface FieldOption {
   value: string
   label: string
@@ -59,6 +70,8 @@ export interface FieldSchema {
    * 摆一个 `0.00` 会让人读成"不挤出"。判据来自注册表的 `zeroMeansAuto`，不按 key 写死。
    */
   zeroMeansAuto?: boolean
+  /** 零值语义（注册表 `zeroSemantics`）：只用于显示，未登记保持原样 */
+  zeroSemantics?: FieldZeroSemantics
   /**
    * 那个「自动」是多少（2026-11-13）：跟着 `from` 的当前值算。
    * 缺这一格 = 只说得清"是自动"，说不清数 —— 界面就只写「自动」。

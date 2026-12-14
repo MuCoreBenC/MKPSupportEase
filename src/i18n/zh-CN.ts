@@ -214,7 +214,7 @@ export const zhCN = {
   'settings.calib.debugRepeat': '测几遍',
   'settings.calib.debugRepeatUnit': '遍',
   'settings.calib.debugDwell': '动作后等待',
-  'settings.calib.debugDwellNote': '落笔、收笔到位后各停几秒，看笔压稳不稳',
+  'settings.calib.debugDwellNote': '落笔、收笔到位后各停几秒；关掉就不等待',
   'settings.calib.debugDwellSec': '等待秒数',
   'settings.calib.debugDwellUnit': '秒',
   'settings.calib.debugUseTravel': '驻点速度单独调',

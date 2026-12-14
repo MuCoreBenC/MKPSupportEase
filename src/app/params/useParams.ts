@@ -1436,6 +1436,8 @@ export function useParams(opts: UseParamsOptions = {}): Params {
               step: p?.step ?? rd.step,
               /* 「0 = 自动」的字段（注册表 `zeroMeansAuto`）：0 不是"不生效" */
               zeroMeansAuto: meta?.zeroMeansAuto === true ? true : undefined,
+              /* 零值语义：只登记与显示，不改变原文或处理逻辑 */
+              zeroSemantics: meta?.zeroSemantics,
               /* 那个自动值怎么算（注册表 `autoValue`）：界面照它算，不按 key 写死 */
               autoValue: meta?.autoValue,
               /*

@@ -50,7 +50,7 @@ use tauri::AppHandle;
 
 use crate::error::AppError;
 use crate::fsx::paths::internal_root;
-use crate::presetdata::registry::{Scope, VariantMode};
+use crate::presetdata::registry::{Scope, VariantMode, ZeroSemantics};
 use crate::presetdata::resolve::{effective_of, visible_keys_of, Overrides};
 use crate::presetdata::{Asset, AssetKind, Dimensions, ShowOp, UiComponent, ValueType};
 use crate::runtime;
@@ -860,6 +860,9 @@ pub struct ParamMetaDto {
     /// 「那个自动值怎么算」（注册表 `autoValue`）。缺省 = 算不出数，只说「自动」
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auto_value: Option<AutoValueDto>,
+    /// 零值语义（注册表 `zeroSemantics`）。缺省 = 未登记，界面照旧显示数字。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub zero_semantics: Option<String>,
 }
 
 /// 全部参数的元信息。**不过滤** —— 界面要能看到废弃的参数为什么不显示
@@ -899,6 +902,7 @@ fn param_meta_dto(catalog: &runtime::Catalog) -> Vec<ParamMetaDto> {
                 abs: a.abs,
                 offset: a.offset,
             }),
+            zero_semantics: p.zero_semantics.map(ZeroSemantics::as_str).map(str::to_owned),
         })
         .collect()
 }

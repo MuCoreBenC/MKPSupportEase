@@ -185,6 +185,16 @@ export interface RawParam {
   key: string
   /** 值为 0 时读作「自动」（2026-11-13）；缺 = 这一条没有这种含义 */
   zeroMeansAuto?: boolean
+  /** 零值语义（注册表 `zeroSemantics`）；缺 = 未登记，界面照旧显示数字 */
+  zeroSemantics?:
+    | 'Disabled'
+    | 'LiteralZero'
+    | 'NoEffect'
+    | 'Invalid'
+    | 'Auto'
+    | 'Unset'
+    | 'NotApplicable'
+    | 'Unknown'
   /** 那个自动值怎么算（2026-11-13）；缺 = 只说得清"是自动" */
   autoValue?: { from: string; abs?: boolean; offset?: number }
   label: string

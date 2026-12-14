@@ -18,6 +18,7 @@ const tr: Tr = ((key: string, vars?: Record<string, unknown>) => {
   if (key === 'params.row.auto') return '自动'
   if (key === 'params.row.autoWith') return `自动 ${String(vars?.value)}`
   if (key === 'params.value.empty') return '空'
+  if (key === 'params.value.off') return '关闭'
   return key
 }) as Tr
 
@@ -69,6 +70,14 @@ describe('valueText · 0 = 自动', () => {
         retract('-6'),
       ),
     ).toBe('自动 7.25 mm')
+  })
+})
+
+describe('valueText · 0 = 关闭', () => {
+  it('注册表登记 Disabled 的数值字段，0 读作「关闭」，不改原文', () => {
+    const d = def({ zeroMeansAuto: undefined, zeroSemantics: 'Disabled' })
+    expect(valueText(d, '0', tr)).toBe('关闭')
+    expect(valueText(d, '1.5', tr)).toBe('1.50 mm')
   })
 })
 

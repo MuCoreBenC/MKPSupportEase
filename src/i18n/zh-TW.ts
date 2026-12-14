@@ -210,7 +210,7 @@ export const zhTW: Record<StringKey, string> = {
   'settings.calib.debugRepeat': '測幾遍',
   'settings.calib.debugRepeatUnit': '遍',
   'settings.calib.debugDwell': '動作後等待',
-  'settings.calib.debugDwellNote': '落筆、收筆到位後各停幾秒，看筆壓穩不穩',
+  'settings.calib.debugDwellNote': '落筆、收筆到位後各停幾秒；關掉就不等待',
   'settings.calib.debugDwellSec': '等待秒數',
   'settings.calib.debugDwellUnit': '秒',
   'settings.calib.debugUseTravel': '駐點速度單獨調',

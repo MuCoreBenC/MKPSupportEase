@@ -294,6 +294,9 @@ pub struct ParamDef {
     /// 两件事合在一个字段里的话，「显示自动但算不出数」这种状态就表达不了。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_value: Option<AutoValue>,
+    /// 数值零的含义。缺字段按 `Unknown` 处理，界面保持原样，不擅自改判关闭。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zero_semantics: Option<ZeroSemantics>,
     #[serde(default)]
     pub serialization: Option<Serialization>,
     /// **哪几册译文跟着这份中文一起过期了**（2026-11-02）。
@@ -349,6 +352,35 @@ fn is_zero_f64(v: &f64) -> bool {
 /// `skip_serializing_if` 用：`false` 不落盘，空字段不进 catalog 字节。
 fn is_false(v: &bool) -> bool {
     !*v
+}
+
+/// 参数的零值语义。只登记现状，界面照它显示，不据此改处理逻辑。
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "PascalCase")]
+pub enum ZeroSemantics {
+    Disabled,
+    LiteralZero,
+    NoEffect,
+    Invalid,
+    Auto,
+    Unset,
+    NotApplicable,
+    Unknown,
+}
+
+impl ZeroSemantics {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Disabled => "Disabled",
+            Self::LiteralZero => "LiteralZero",
+            Self::NoEffect => "NoEffect",
+            Self::Invalid => "Invalid",
+            Self::Auto => "Auto",
+            Self::Unset => "Unset",
+            Self::NotApplicable => "NotApplicable",
+            Self::Unknown => "Unknown",
+        }
+    }
 }
 
 impl ParamDef {
@@ -5638,6 +5670,8 @@ order = 2.0
             "zeroMeansAuto",
             // 「那个自动值怎么算」（2026-11-13）；读进 `ParamDef::auto_value`
             "autoValue",
+            // 零值语义：登记现状，不据此改处理逻辑
+            "zeroSemantics",
             "serialization",
             // 刻意不读的两个：实测 74/74 全 true，零区分度
             "mergeable",

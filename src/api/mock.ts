@@ -3892,7 +3892,7 @@ export const mockApi: MkpApi = {
       glueBottomEnabled: mockPostproc.glueBottomEnabled ?? false,
       underSupportEnabled: mockPostproc.underSupportEnabled ?? false,
       underSupportMm: mockPostproc.underSupportMm ?? 0.5,
-      skipVibrationCalibration: mockPostproc.skipVibrationCalibration ?? false,
+      skipVibrationCalibration: mockPostproc.skipVibrationCalibration ?? true,
       suppressAmsUnload: mockPostproc.suppressAmsUnload ?? true,
       directSkipLoad: mockPostproc.directSkipLoad ?? true,
       directSkipBedLeveling: mockPostproc.directSkipBedLeveling ?? true,

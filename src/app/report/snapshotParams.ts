@@ -82,6 +82,7 @@ function paramDefOf(rd: CatalogParamDef, meta: ParamMeta | undefined): ParamDef 
       max: rd.max,
       step: rd.step,
       zeroMeansAuto: meta?.zeroMeansAuto === true ? true : undefined,
+      zeroSemantics: meta?.zeroSemantics,
       autoValue: meta?.autoValue,
       choices: rd.choices?.map((c) => ({
         value: c.value,

@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "af9725f5a95a68dd",
+  "revision": "749cb9f2609442f0",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -986,6 +986,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -1027,6 +1028,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unset",
         "serialization": null
       },
       {
@@ -1074,6 +1076,7 @@
           "abs": true,
           "offset": 0.5
         },
+        "zeroSemantics": "Auto",
         "serialization": null
       },
       {
@@ -1115,6 +1118,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unset",
         "serialization": null
       },
       {
@@ -1156,6 +1160,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -1222,6 +1227,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -1281,6 +1287,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -1340,6 +1347,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -1402,6 +1410,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -1456,6 +1465,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": true,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -1518,6 +1528,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -1580,6 +1591,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -1642,6 +1654,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -1696,6 +1709,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": true,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -1758,6 +1772,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -1820,6 +1835,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -1878,6 +1894,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -1919,6 +1936,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -1987,6 +2005,7 @@
         "mergeGroup": "offset",
         "pinned": true,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": {
           "subfieldsOrder": [
             "x",
@@ -2061,6 +2080,7 @@
         "mergeGroup": "offset",
         "pinned": true,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -2131,6 +2151,7 @@
         "mergeGroup": "offset",
         "pinned": true,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -2178,6 +2199,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -2224,6 +2246,7 @@
         "mergeGroup": null,
         "pinned": true,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unset",
         "serialization": null
       },
       {
@@ -2268,6 +2291,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -2313,6 +2337,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -2357,6 +2382,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -2402,6 +2428,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -2447,6 +2474,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -2517,6 +2545,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -2579,6 +2608,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -2620,6 +2650,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -2690,6 +2721,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -2731,6 +2763,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -2772,6 +2805,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -2830,6 +2864,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -2875,6 +2910,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unset",
         "serialization": null
       },
       {
@@ -2941,6 +2977,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -2986,6 +3023,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -3031,6 +3069,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -3076,6 +3115,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -3142,6 +3182,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -3187,6 +3228,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -3249,6 +3291,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -3294,6 +3337,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -3339,6 +3383,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -3384,6 +3429,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -3425,6 +3471,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "LiteralZero",
         "serialization": null
       },
       {
@@ -3470,6 +3517,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -3515,6 +3563,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -3560,6 +3609,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -3605,6 +3655,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -3646,6 +3697,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -3708,6 +3760,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -3753,6 +3806,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -3798,6 +3852,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -3843,6 +3898,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -3888,6 +3944,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -3929,6 +3986,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -3974,6 +4032,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -4040,6 +4099,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -4085,6 +4145,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unset",
         "serialization": null
       },
       {
@@ -4151,6 +4212,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -4196,6 +4258,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unset",
         "serialization": null
       },
       {
@@ -4237,6 +4300,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unset",
         "serialization": null
       },
       {
@@ -4278,6 +4342,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NoEffect",
         "serialization": null
       },
       {
@@ -4344,6 +4409,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -4389,6 +4455,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -4447,6 +4514,7 @@
         "mergeGroup": null,
         "pinned": true,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -4513,6 +4581,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -4558,6 +4627,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -4638,6 +4708,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -4679,6 +4750,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Disabled",
         "serialization": null
       },
       {
@@ -4741,6 +4813,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -4797,6 +4870,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Disabled",
         "serialization": null
       },
       {
@@ -4853,6 +4927,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Disabled",
         "serialization": null
       },
       {
@@ -4911,6 +4986,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -4952,6 +5028,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -5022,6 +5099,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -5065,6 +5143,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -5127,6 +5206,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -5172,6 +5252,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -5234,6 +5315,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -5279,6 +5361,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -5324,6 +5407,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NoEffect",
         "serialization": null
       },
       {
@@ -5369,6 +5453,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -5414,6 +5499,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -5459,6 +5545,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -5504,6 +5591,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -5549,6 +5637,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -5594,6 +5683,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -5635,6 +5725,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -5685,6 +5776,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -5726,6 +5818,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -5796,6 +5889,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -5841,6 +5935,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -5901,6 +5996,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unset",
         "serialization": null
       },
       {
@@ -5961,6 +6057,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -6006,6 +6103,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -6068,6 +6166,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -6113,6 +6212,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -6158,6 +6258,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -6203,6 +6304,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -6248,6 +6350,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unset",
         "serialization": null
       },
       {
@@ -6293,6 +6396,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -6363,6 +6467,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -6421,6 +6526,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -6462,6 +6568,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -6525,6 +6632,7 @@
         "mergeGroup": "wiper",
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -6586,6 +6694,7 @@
         "mergeGroup": "wiper",
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -6631,6 +6740,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -6689,6 +6799,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -6747,6 +6858,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -6788,6 +6900,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -6829,6 +6942,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -6870,6 +6984,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -6911,6 +7026,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -6952,6 +7068,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -6993,6 +7110,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       },
       {
@@ -7051,6 +7169,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
         "serialization": null
       },
       {
@@ -7092,6 +7211,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
         "serialization": null
       }
     ],
@@ -9003,6 +9123,11 @@
       {
         "path": "registry.params[*].variantMode",
         "shape": "none",
+        "required": false
+      },
+      {
+        "path": "registry.params[*].zeroSemantics",
+        "shape": "string",
         "required": false
       },
       {

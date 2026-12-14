@@ -205,7 +205,7 @@ export const ja: Record<StringKey, string> = {
   'settings.calib.debugRepeat': '繰り返し回数',
   'settings.calib.debugRepeatUnit': '回',
   'settings.calib.debugDwell': '動作後の待機',
-  'settings.calib.debugDwellNote': '着座・離座の位置で数秒止め、ペンの当たりを確認できます',
+  'settings.calib.debugDwellNote': '着座・離座で数秒止まる。オフなら待たない',
   'settings.calib.debugDwellSec': '待機秒数',
   'settings.calib.debugDwellUnit': '秒',
   'settings.calib.debugUseTravel': '待機移動の速度を個別設定',
