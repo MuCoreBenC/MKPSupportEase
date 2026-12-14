@@ -73,7 +73,12 @@ pub fn local_facts_of(
     let (client_version, client_build_kind, downloaded_at, record_id) = match record.as_ref() {
         Some(r) => {
             let downloaded_at = (r.kind != RecordKind::Derived).then_some(r.at);
-            (r.client_version.clone(), r.client_build_kind.clone(), downloaded_at, Some(r.id.clone()))
+            (
+                r.client_version.clone(),
+                r.client_build_kind.clone(),
+                downloaded_at,
+                Some(r.id.clone()),
+            )
         }
         None => {
             /* 没有流水时，文件尾那一块仍是真值（随文件走的记录） */
@@ -111,7 +116,9 @@ pub fn local_facts_of(
         Some(r) => {
             let id = r.preset_id.as_deref();
             match id {
-                Some(id) => crate::runtime::download_records::first_at(root, id, &r.content_sha256)?,
+                Some(id) => {
+                    crate::runtime::download_records::first_at(root, id, &r.content_sha256)?
+                }
                 None => Some(r.at),
             }
         }
@@ -124,10 +131,7 @@ pub fn local_facts_of(
     ) {
         (Some(expected), Some(text)) if !expected.is_empty() => {
             let body = crate::runtime::provenance::strip_for_compare(text);
-            Some(
-                crate::runtime::download_tx::hex_sha256(body.as_bytes())
-                    != expected,
-            )
+            Some(crate::runtime::download_tx::hex_sha256(body.as_bytes()) != expected)
         }
         /* 没有对照摘要 ⇒ 不判，不猜"改过" */
         _ => None,
@@ -218,8 +222,13 @@ mod tests {
         records::append(root, &record("r1", 100, &sha)).unwrap();
 
         /* 当前客户端是 0.0.21 —— 视图仍报下载那一刻的 0.0.20-preview.8 · dev */
-        let facts =
-            local_facts_of(root, "presets-local/A1.toml", Some(body), Some(&tail_with(None))).unwrap();
+        let facts = local_facts_of(
+            root,
+            "presets-local/A1.toml",
+            Some(body),
+            Some(&tail_with(None)),
+        )
+        .unwrap();
         assert_eq!(facts.client_version.as_deref(), Some("0.0.20-preview.8"));
         assert_eq!(facts.client_build_kind.as_deref(), Some("dev"));
         assert_eq!(facts.preset_version.as_deref(), Some("0.0.20.8"));

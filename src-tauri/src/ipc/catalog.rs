@@ -2143,8 +2143,7 @@ pub async fn get_app_version() -> Result<String, AppError> {
 /// 指纹答「哪次编译」。三格都由构建期写入，**不从安装路径或调试文件推断** ——
 /// 绿色版与安装版曾靠 exe 旁边有没有 `app-data` 区分，那个判据只服务数据根选择。
 #[tauri::command]
-pub fn get_client_identity(
-) -> Result<crate::runtime::client_identity::ClientIdentity, AppError> {
+pub fn get_client_identity() -> Result<crate::runtime::client_identity::ClientIdentity, AppError> {
     Ok(crate::runtime::client_identity::describe())
 }
 

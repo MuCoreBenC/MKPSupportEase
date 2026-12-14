@@ -134,8 +134,11 @@ pub fn load(root: &Path) -> Result<Vec<DownloadRecord>, AppError> {
         Err(e) => return Err(AppError::io(e.to_string()).with_detail(path.display().to_string())),
     };
     let ledger: RecordsLedger = serde_json::from_str(&text).map_err(|e| {
-        AppError::io(format!("下载流水读不懂：{e}"))
-            .with_detail(format!("{}（{} 字节）", path.display(), text.len()))
+        AppError::io(format!("下载流水读不懂：{e}")).with_detail(format!(
+            "{}（{} 字节）",
+            path.display(),
+            text.len()
+        ))
     })?;
     Ok(ledger.records)
 }
@@ -189,7 +192,11 @@ pub fn latest_for_path(root: &Path, path: &str) -> Result<Option<DownloadRecord>
 }
 
 /// 同一份预设内容的最早下载时刻 —— 「最初下载时间」只认它。
-pub fn first_at(root: &Path, preset_id: &str, content_sha256: &str) -> Result<Option<u64>, AppError> {
+pub fn first_at(
+    root: &Path,
+    preset_id: &str,
+    content_sha256: &str,
+) -> Result<Option<u64>, AppError> {
     Ok(load(root)?
         .into_iter()
         .filter(|r| {
@@ -202,10 +209,7 @@ pub fn first_at(root: &Path, preset_id: &str, content_sha256: &str) -> Result<Op
 }
 
 /// 某份预设的全部记录（详情「下载历史」）。
-pub fn history_for_preset(
-    root: &Path,
-    preset_id: &str,
-) -> Result<Vec<DownloadRecord>, AppError> {
+pub fn history_for_preset(root: &Path, preset_id: &str) -> Result<Vec<DownloadRecord>, AppError> {
     let mut list: Vec<DownloadRecord> = load(root)?
         .into_iter()
         .filter(|r| r.preset_id.as_deref() == Some(preset_id))
@@ -305,7 +309,13 @@ mod tests {
         append(root, &record("b", 200, "presets-local/A1.toml", "s2")).unwrap();
         let all = load(root).unwrap();
         assert_eq!(all.len(), 2, "同一路径重下必须留下两条");
-        assert_eq!(latest_for_path(root, "presets-local/A1.toml").unwrap().unwrap().id, "b");
+        assert_eq!(
+            latest_for_path(root, "presets-local/A1.toml")
+                .unwrap()
+                .unwrap()
+                .id,
+            "b"
+        );
     }
 
     #[test]

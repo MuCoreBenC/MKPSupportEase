@@ -33,7 +33,11 @@ pub fn run(internal_root: &Path, user_root: &Path) -> Result<bool, AppError> {
         };
 
         /* 新下载已经由事务写过：文件尾指着的流水在，就跳过 */
-        if let Some(id) = source.download.as_ref().and_then(|d| d.record_id.as_deref()) {
+        if let Some(id) = source
+            .download
+            .as_ref()
+            .and_then(|d| d.record_id.as_deref())
+        {
             if download_records::by_id(internal_root, id)?.is_some() {
                 continue;
             }
@@ -122,7 +126,11 @@ mod tests {
     fn legacy_files_become_derived_records_without_inventing_client() {
         let d = tempfile::tempdir().unwrap();
         let (root, user) = (d.path(), d.path());
-        write_preset(user, "old.toml", &old_preset(Some("0.0.19.4"), Some(&"a".repeat(64))));
+        write_preset(
+            user,
+            "old.toml",
+            &old_preset(Some("0.0.19.4"), Some(&"a".repeat(64))),
+        );
 
         assert!(run(root, user).unwrap());
         let all = download_records::load(root).unwrap();
@@ -148,7 +156,9 @@ mod tests {
         assert!(run(root, user).unwrap());
         assert!(download_records::load(root).unwrap().is_empty());
         /* 标记照写：这类文件没有可回填的东西，不该每次启动都重扫 */
-        assert!(crate::fsx::paths::resolve_in(root, MARKER).unwrap().is_file());
+        assert!(crate::fsx::paths::resolve_in(root, MARKER)
+            .unwrap()
+            .is_file());
     }
 
     #[test]

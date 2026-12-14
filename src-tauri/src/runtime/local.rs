@@ -518,8 +518,10 @@ fn judge_against(
          * 同源才比快照：ref / catalogId 不同是"不同分支，不比较"，
          * 不是"没有记录发布线"。
          */
-        if let (Some(a), Some(b)) = (facts.source_catalog.as_deref(), facts.cloud_catalog.as_deref())
-        {
+        if let (Some(a), Some(b)) = (
+            facts.source_catalog.as_deref(),
+            facts.cloud_catalog.as_deref(),
+        ) {
             if a != b {
                 return verdict!(BasedOn::Elsewhere, None);
             }
@@ -625,14 +627,16 @@ fn judge_against(
     /* Tag 带 `preset-v` 前缀：先取可读版本号再比，不能拿整串当版本号。 */
     let tag_version = |t: &str| super::asset_release::parse_identity(t).map(|id| id.version());
     let src_version = tag_version(src_tag);
-    let forward = cloud_tags.iter().any(|t| match (tag_version(t), src_version.as_deref()) {
-        (Some(v), Some(src)) => {
-            super::asset_release::compare_version(super::catalog::AssetKind::Mkp, &v, src)
-                == std::cmp::Ordering::Greater
-        }
-        /* 认不出 Tag 形状：不是一个 Tag 就当云端往前走了（旧目录没有可解析的身份） */
-        _ => t != src_tag,
-    });
+    let forward = cloud_tags
+        .iter()
+        .any(|t| match (tag_version(t), src_version.as_deref()) {
+            (Some(v), Some(src)) => {
+                super::asset_release::compare_version(super::catalog::AssetKind::Mkp, &v, src)
+                    == std::cmp::Ordering::Greater
+            }
+            /* 认不出 Tag 形状：不是一个 Tag 就当云端往前走了（旧目录没有可解析的身份） */
+            _ => t != src_tag,
+        });
 
     /*
      * ④ 内容：来源记的是**它当时基于的那一版**的摘要，不是这份文件现在的字节

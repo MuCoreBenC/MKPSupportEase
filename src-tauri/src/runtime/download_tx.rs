@@ -92,10 +92,7 @@ impl TxItem {
     }
 
     /// 挂一条下载流水：与用户文件、来源账同一笔事务提交。
-    pub fn with_record(
-        mut self,
-        record: crate::runtime::download_records::DownloadRecord,
-    ) -> Self {
+    pub fn with_record(mut self, record: crate::runtime::download_records::DownloadRecord) -> Self {
         self.new_record = Some(record);
         self
     }
@@ -850,10 +847,9 @@ fn restore_record_if_needed(
     let Some(value) = record else {
         return Ok(());
     };
-    let rec = serde_json::from_value::<crate::runtime::download_records::DownloadRecord>(
-        value.clone(),
-    )
-    .map_err(|e| AppError::io(format!("事务日志里的下载流水读不懂：{e}")))?;
+    let rec =
+        serde_json::from_value::<crate::runtime::download_records::DownloadRecord>(value.clone())
+            .map_err(|e| AppError::io(format!("事务日志里的下载流水读不懂：{e}")))?;
     if want_new {
         crate::runtime::download_records::append(internal_root, &rec)
     } else {
@@ -979,7 +975,7 @@ mod tests {
                 #[cfg(test)]
                 fail_readback: false,
                 new_record: None,
-}],
+            }],
         )
         .unwrap();
 
@@ -1060,7 +1056,7 @@ mod tests {
             committed: false,
             user_copy: false,
             record: None,
-});
+        });
         let stage = paths::resolve_in(&internal, &log.targets[0].staged_path).unwrap();
         std::fs::create_dir_all(stage.parent().unwrap()).unwrap();
         atomic::atomic_write(&stage, bytes).unwrap();
@@ -1096,7 +1092,7 @@ mod tests {
             committed: false,
             user_copy: true,
             record: None,
-};
+        };
         assert_eq!(classify_disk(root, &t), DiskState::New);
         atomic::atomic_write(&abs, old_bytes).unwrap();
         assert_eq!(classify_disk(root, &t), DiskState::Old);
@@ -1134,7 +1130,7 @@ mod tests {
                 committed: true,
                 user_copy: true,
                 record: None,
-}],
+            }],
             content_shas: vec![],
             index_before: BTreeMap::new(),
         };
@@ -1184,7 +1180,7 @@ mod tests {
             #[cfg(test)]
             fail_readback: false,
         }
-}
+    }
     fn assert_no_pending(root: &Path) {
         assert!(pending(root).unwrap().is_empty(), "事务完成后不得残留日志");
     }
@@ -1231,7 +1227,11 @@ mod tests {
         }
     }
 
-    fn rec(id: &str, path: &str, content: &str) -> crate::runtime::download_records::DownloadRecord {
+    fn rec(
+        id: &str,
+        path: &str,
+        content: &str,
+    ) -> crate::runtime::download_records::DownloadRecord {
         use crate::runtime::download_records::{DownloadRecord, RecordKind};
         DownloadRecord {
             id: id.to_owned(),
@@ -1265,7 +1265,8 @@ mod tests {
         let (root, user) = (d.path(), d.path());
         let path = "presets-local/A1.toml";
 
-        let first = mk_item(path, "one", "preset-v0.0.20.8", true).with_record(rec("r1", path, "one"));
+        let first =
+            mk_item(path, "one", "preset-v0.0.20.8", true).with_record(rec("r1", path, "one"));
         execute_transaction(root, user, "single", vec![first]).unwrap();
         assert_eq!(download_records::load(root).unwrap().len(), 1);
 
@@ -1370,7 +1371,7 @@ mod tests {
                     committed: true,
                     user_copy: true,
                     record: None,
-},
+                },
                 Target {
                     payload: TxPayload::Content,
                     path: "presets-local/two.toml".into(),
@@ -1385,7 +1386,7 @@ mod tests {
                     committed: false,
                     user_copy: true,
                     record: None,
-},
+                },
             ],
             content_shas: vec![sha1],
             index_before: BTreeMap::new(),
@@ -1428,7 +1429,7 @@ mod tests {
                 committed: true,
                 user_copy: true,
                 record: None,
-}],
+            }],
             content_shas: vec![],
             index_before: BTreeMap::new(),
         };
@@ -1472,7 +1473,7 @@ mod tests {
                 committed: false,
                 user_copy: true,
                 record: None,
-}],
+            }],
             content_shas: vec![],
             index_before: BTreeMap::new(),
         };
@@ -1531,7 +1532,7 @@ mod tests {
                 committed: false,
                 user_copy: true,
                 record: None,
-}],
+            }],
             content_shas: vec![],
             index_before: BTreeMap::new(),
         };
@@ -1569,7 +1570,7 @@ mod tests {
                 committed: false,
                 user_copy: true,
                 record: None,
-}],
+            }],
             content_shas: vec![],
             index_before: BTreeMap::new(),
         };
@@ -1608,7 +1609,7 @@ mod tests {
                 committed: false,
                 user_copy: true,
                 record: None,
-}],
+            }],
             content_shas: vec![],
             index_before: BTreeMap::new(),
         };
@@ -1646,7 +1647,7 @@ mod tests {
                 committed: false,
                 user_copy: true,
                 record: None,
-}],
+            }],
             content_shas: vec![],
             index_before: BTreeMap::new(),
         };
@@ -1689,7 +1690,7 @@ mod tests {
                     #[cfg(test)]
                     fail_readback: false,
                     new_record: None,
-}],
+                }],
             )
             .unwrap();
             let idx = crate::runtime::delivery_index::entry(root, rel).unwrap();
@@ -1724,7 +1725,7 @@ mod tests {
                     committed: false,
                     user_copy: true,
                     record: None,
-}],
+                }],
                 content_shas: vec![content_sha.clone()],
                 index_before: BTreeMap::new(),
             };
@@ -1775,7 +1776,7 @@ mod tests {
                         #[cfg(test)]
                         fail_readback: false,
                         new_record: None,
-}],
+                    }],
                 )
                 .unwrap();
             }
@@ -1820,7 +1821,7 @@ mod tests {
                         #[cfg(test)]
                         fail_readback: false,
                         new_record: None,
-}],
+                    }],
                 )
                 .unwrap();
             }
@@ -1841,7 +1842,7 @@ mod tests {
                             #[cfg(test)]
                             fail_readback: false,
                             new_record: None,
-},
+                        },
                         TxItem {
                             payload: TxPayload::Content,
                             path: "presets-local/two.toml".to_owned(),
@@ -1853,7 +1854,7 @@ mod tests {
                             #[cfg(test)]
                             fail_readback: false,
                             new_record: None,
-},
+                        },
                     ],
                 )
                 .unwrap();
@@ -2105,7 +2106,7 @@ mod tests {
                 committed: false,
                 user_copy: true,
                 record: None,
-}],
+            }],
             content_shas: vec![content_sha.clone()],
             index_before: BTreeMap::new(),
         };

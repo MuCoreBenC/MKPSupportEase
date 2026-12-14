@@ -297,9 +297,7 @@ fn emit_build_kind() {
         Err(e) => panic!("{e}"),
     };
     if declared.is_none() && !workbench && profile != "release" {
-        println!(
-            "cargo:warning=未声明 MKPSE_BUILD_KIND，debug 构建按 dev 记；发布构建必须先声明"
-        );
+        println!("cargo:warning=未声明 MKPSE_BUILD_KIND，debug 构建按 dev 记；发布构建必须先声明");
     }
     println!("cargo:rustc-env=MKPSE_BUILD_KIND={kind}");
 }
@@ -316,7 +314,9 @@ fn resolve_build_kind(
     if workbench {
         return match declared {
             Some("dev") | None => Ok("dev"),
-            Some(other) => Err(format!("工作台档只能是 dev，不允许 MKPSE_BUILD_KIND={other}")),
+            Some(other) => Err(format!(
+                "工作台档只能是 dev，不允许 MKPSE_BUILD_KIND={other}"
+            )),
         };
     }
     match declared {
