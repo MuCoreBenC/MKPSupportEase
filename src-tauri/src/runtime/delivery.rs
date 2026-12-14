@@ -112,7 +112,7 @@ pub enum FileOnDisk {
 }
 
 pub fn file_status(internal_root: &Path, file: &CatalogFile) -> FileOnDisk {
-    if is_preset(file) {
+    if is_content_backed(file) {
         let Some(entry) = delivery_index::entry(internal_root, &file.path) else {
             return FileOnDisk::Absent;
         };
@@ -130,9 +130,10 @@ pub fn file_status(internal_root: &Path, file: &CatalogFile) -> FileOnDisk {
     }
 }
 
-/// 预设走内容仓库，其余（资源 / 模型 / 图标）仍按 `file.path` 存。
-fn is_preset(file: &CatalogFile) -> bool {
-    file.kind == super::catalog::kind::PRESET
+/// 是否走内容仓库。判据唯一来自 Catalog 的存储策略：预设正文进内容仓库，
+/// 模型 / 图标 / 引导图等固定资产按 `file.path` 存。
+fn is_content_backed(file: &CatalogFile) -> bool {
+    super::catalog::storage_policy(&file.kind) == super::catalog::StoragePolicy::Content
 }
 
 /// 本机手上这一份的字节。
@@ -140,7 +141,7 @@ fn is_preset(file: &CatalogFile) -> bool {
 /// 预设：索引里记的 SHA → `content/<sha>.toml`；索引没有 / 内容丢了 ⇒ `None`。
 /// 其余：旧路径读盘（不动它们）。
 pub fn stored_bytes(internal_root: &Path, file: &CatalogFile) -> Option<Vec<u8>> {
-    if is_preset(file) {
+    if is_content_backed(file) {
         let entry = delivery_index::entry(internal_root, &file.path)?;
         return content::read_bytes(internal_root, &entry.sha256);
     }
@@ -329,7 +330,7 @@ pub fn deliver(
      *   **不再写 `delivery/<path>`**。其余资源仍按 `file.path` 落盘。
      *   先写内容、再写索引：任何一步失败都不会出现"索引说有、内容没有"。
      */
-    if is_preset(file) {
+    if is_content_backed(file) {
         content::ensure(internal_root, &new_sha, &bytes)?;
         delivery_index::record_file(internal_root, &file.path, &new_sha, file.expected_size())?;
     } else if is_update || old.is_none() {
@@ -371,7 +372,11 @@ pub fn deliver(
         Some(_) => {}
     }
     /* 预设的真实落点是内容仓库；其余仍是 `file.path` */
-    Ok(if is_preset(file) { stored } else { target })
+    Ok(if is_content_backed(file) {
+        stored
+    } else {
+        target
+    })
 }
 
 /* ---------- 版本身份（字节指纹 → 哪一代目录、那一代何时发布） ---------- */
@@ -504,7 +509,7 @@ fn bootstrap_events(internal_root: &Path, catalog: &super::Catalog) {
     /* 下载区存量：认得出出身的记「下载」—— 但**来历已经被替换事件解释过的不再记**
      * （盘上那份就是那次替换换上去的新字节；一份字节只有一种来路，硬规则①） */
     for f in &catalog.files {
-        let (sha, at) = if is_preset(f) {
+        let (sha, at) = if is_content_backed(f) {
             let Some(entry) = delivery_index::entry(internal_root, &f.path) else {
                 continue;
             };
@@ -656,7 +661,7 @@ pub fn delete_downloaded(
      * 预设：删的是**本机索引里这一条**，字节留在内容仓库（还可能被别的 path /
      * 用户来源记录 / 回收记录引用）。`gc` 会按引用关系决定内容去留。
      */
-    if is_preset(file) {
+    if is_content_backed(file) {
         delivery_index::remove(internal_root, &file.path)?;
         if let Err(e) = content::gc(internal_root) {
             tracing::warn!("内容清理没跑完（不影响这次删除）：{}", e.message);
@@ -715,7 +720,7 @@ pub fn restore_archived(
     let bytes = std::fs::read(&source)
         .map_err(|_| AppError::not_found(messages::text("ui.ipc.catalog.069", &[("rel", path)])))?;
     let sha = hex(&Sha256::digest(&bytes));
-    if !is_preset(file) {
+    if !is_content_backed(file) {
         let target = resolve_in(internal_root, &file.path)?;
         return atomic_write(&target, &bytes);
     }
@@ -833,7 +838,7 @@ pub fn other_known_versions(internal_root: &Path, file: &CatalogFile) -> Vec<Kno
 
 /// 盘上这一份是哪一版（[`FileTrust`] 四档），以及认得出时**证据在哪**。
 fn inspect(internal_root: &Path, file: &CatalogFile) -> (FileTrust, Option<String>) {
-    let got = if is_preset(file) {
+    let got = if is_content_backed(file) {
         let Some(entry) = delivery_index::entry(internal_root, &file.path) else {
             return (FileTrust::Absent, None);
         };
@@ -907,7 +912,7 @@ pub fn trust_entries(internal_root: &Path, catalog: &super::Catalog) -> Vec<File
 /// 被改过（SHA 对不上）的那些不给 —— 它的字节存疑，修复它的动作是**重新下载**，
 /// 不许拿它当原文去改（改完另存成用户文件，等于把可疑内容洗成"我改过的那一份"）。
 pub fn cloud_text(internal_root: &Path, file: &CatalogFile) -> Result<String, AppError> {
-    let bytes = if is_preset(file) {
+    let bytes = if is_content_backed(file) {
         /*
          * 预设：先按**目录登记的 SHA** 找（当前云端版本的唯一真值；同内容被别的
          * path 下过也能直接共用），再退回索引里"手上这一版"。
@@ -1086,7 +1091,7 @@ fn entries_in_status(
         .files
         .iter()
         .filter_map(|f| {
-            let (sha, status, at) = if is_preset(f) {
+            let (sha, status, at) = if is_content_backed(f) {
                 let entry = delivery_index::entry(internal_root, &f.path)?;
                 /* 内容丢了 / 坏了 ⇒ 这份不算"在" */
                 content::read_bytes(internal_root, &entry.sha256)?;

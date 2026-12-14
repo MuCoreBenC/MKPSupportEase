@@ -447,11 +447,9 @@ pub fn release_of_file(
     catalog: &super::catalog::Catalog,
     file: &super::catalog::CatalogFile,
 ) -> Option<super::catalog::AssetRelease> {
-    use super::catalog::AssetKind;
-    let kind = if file.kind == super::catalog::kind::PRESET {
-        AssetKind::Mkp
-    } else {
-        AssetKind::Slicer
+    let Some(kind) = super::catalog::release_kind(&file.kind) else {
+        /* 固定资产不进发布索引；来源记录该如实说“没有版本身份”。 */
+        return None;
     };
     let asset_key = if file.version_id.is_empty() {
         file.machine_id.clone()

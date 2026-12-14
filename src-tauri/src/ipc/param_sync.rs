@@ -495,7 +495,7 @@ fn cloud_text_for(
 /// 再退回索引里"手上这一版"（只有它等于目录登记值时才可用）。
 /// 其余：旧路径读盘（字节与目录登记对不上 ⇒ `None`）。
 fn local_cloud_text(root: &std::path::Path, file: &CatalogFile) -> Option<String> {
-    if file.kind == runtime::catalog::kind::PRESET {
+    if runtime::catalog::storage_policy(&file.kind) == runtime::catalog::StoragePolicy::Content {
         let want = file.expected_sha();
         if let Some(w) = want {
             if let Ok(Some(text)) = runtime::content::read(root, w) {

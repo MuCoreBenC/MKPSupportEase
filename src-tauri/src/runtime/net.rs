@@ -995,11 +995,11 @@ mod tests {
         );
     }
 
-    /// 第三圈第一刀的端到端：**BBS 配置走同一条管道**（真 HTTP → SHA → 落在
-    /// `catalog.path` 说的那一格，A 类是 `assets/bbs/…`）。
+    /// 第三圈第一刀的端到端：**BBS 配置走同一条管道**（真 HTTP → SHA → 内容仓库）。
     ///
-    /// 这条守的是"新增一种资源不再新增一套下载系统"：除了 `kind` 与落点目录，
-    /// 它与预设那一支走的是**同一个 `deliver`、同一道 SHA 闸、同一套归档**。
+    /// 这条守的是"新增一种资源不再新增一套下载系统"：BBS 与 MKP 都是文本型
+    /// 版本资产，共用 `deliver`、内容仓库、索引、SHA 闸与归档；模型等固定资产
+    /// 才按 `catalog.path` 直接落盘。
     #[test]
     fn bbs_config_rides_the_same_pipeline() {
         let content = "{\"type\":\"process\",\"version\":\"0.2\"}\n"
@@ -1024,9 +1024,8 @@ mod tests {
 
         assert_eq!(
             target,
-            root.path()
-                .join("assets/bbs/Process/0.2mm/MKPProcess A1 0.2 0.10.json"),
-            "BBS 配置落在 assets/bbs/ 下（`catalog.path` 说的那一格），与预设分开"
+            super::super::content::content_path(root.path(), file.expected_sha().unwrap()),
+            "BBS 配置是内容型资产，落在内容仓库"
         );
         assert_eq!(std::fs::read(&target).expect("读到"), content);
         assert_eq!(

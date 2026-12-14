@@ -221,7 +221,9 @@ pub fn sync_for_source(
     let content_backed: HashSet<&str> = catalog
         .files
         .iter()
-        .filter(|f| f.kind == super::catalog::kind::PRESET)
+        .filter(|f| {
+            super::catalog::storage_policy(&f.kind) == super::catalog::StoragePolicy::Content
+        })
         .map(|f| f.path.as_str())
         .collect();
     index.files.retain(|path, _| {
@@ -229,7 +231,7 @@ pub fn sync_for_source(
     });
 
     for file in &catalog.files {
-        if file.kind != super::catalog::kind::PRESET {
+        if super::catalog::storage_policy(&file.kind) != super::catalog::StoragePolicy::Content {
             continue;
         }
         let Some(sha) = file.expected_sha() else {

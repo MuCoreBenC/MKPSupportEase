@@ -44,6 +44,26 @@ fn downloads_in_flight() -> &'static Mutex<HashSet<String>> {
     DOWNLOADS_IN_FLIGHT.get_or_init(|| Mutex::new(HashSet::new()))
 }
 
+/** 按目录文件的种类生成交付事务项：存储策略只由 catalog.kind 决定。 */
+fn tx_item_for_file(
+    file: &runtime::catalog::CatalogFile,
+    bytes: Vec<u8>,
+) -> runtime::download_tx::TxItem {
+    match runtime::catalog::storage_policy(&file.kind) {
+        runtime::catalog::StoragePolicy::Content => runtime::download_tx::TxItem::content(
+            file.path.clone(),
+            None,
+            bytes.clone(),
+            bytes,
+            None,
+            false,
+        ),
+        runtime::catalog::StoragePolicy::Delivery => {
+            runtime::download_tx::TxItem::delivery(file.path.clone(), bytes)
+        }
+    }
+}
+
 /// 在途占位。同一键已有任务在跑 ⇒ `None`，调用方据此拒绝这一下。
 /// guard 生命周期结束即注销（成功 / 失败 / panic 都释放）。
 pub(super) struct DownloadGuard {
@@ -73,19 +93,12 @@ fn gate_catalog_file(
         );
     }
     /*
-     * 发布索引只管**版本资产**（MKP 预设 / 切片器预设）。模型、图标、引导图、
-     * BBS 配置文件是 catalog.files 的固定交付件：它们没有 assetReleases 条目，
+     * 发布索引只管**版本资产**（MKP 预设 / 切片器预设）。存储策略与版本类型
+     * 都由 catalog.kind 的唯一映射决定：固定资产没有 assetReleases 条目，
      * 不能因为没有发布索引就被判成「本客户端不支持」。固定件只过目录兼容闸，
      * 字节真值由 catalog.files 的 sha256/size 在下载链里单独校验。
      */
-    let versioned = if file.kind == runtime::catalog::kind::PRESET {
-        Some(runtime::catalog::AssetKind::Mkp)
-    } else if file.kind == runtime::catalog::kind::BBS_CONFIG {
-        Some(runtime::catalog::AssetKind::Slicer)
-    } else {
-        None
-    };
-    let Some(asset_kind) = versioned else {
+    let Some(asset_kind) = runtime::catalog::release_kind(&file.kind) else {
         return Ok(None);
     };
     let asset_key = if file.version_id.is_empty() {
@@ -156,15 +169,14 @@ fn commit_fetch_via_tx(
         internal_root,
         user_root,
         "single",
-        vec![runtime::download_tx::TxItem {
-            payload: runtime::download_tx::TxPayload::Content,
-            path: rel.to_owned(),
+        vec![runtime::download_tx::TxItem::content(
+            rel.to_owned(),
             old_sha,
-            content_bytes: cloud_text.as_bytes().to_vec(),
-            user_bytes: user_bytes.into_bytes(),
-            new_ledger: Some(ledger),
-            write_user_file: true,
-        }],
+            cloud_text.as_bytes().to_vec(),
+            user_bytes.into_bytes(),
+            Some(ledger),
+            true,
+        )],
     )
 }
 
@@ -187,15 +199,14 @@ fn commit_ledger_only_via_tx(
         internal_root,
         user_root,
         "single",
-        vec![runtime::download_tx::TxItem {
-            payload: runtime::download_tx::TxPayload::Content,
-            path: rel.to_owned(),
-            old_sha: Some(current_sha.clone()),
-            content_bytes: current_bytes.clone(),
-            user_bytes: current_bytes,
-            new_ledger: Some(ledger),
-            write_user_file: false,
-        }],
+        vec![runtime::download_tx::TxItem::content(
+            rel.to_owned(),
+            Some(current_sha.clone()),
+            current_bytes.clone(),
+            current_bytes,
+            Some(ledger),
+            false,
+        )],
     )
 }
 
@@ -616,19 +627,7 @@ pub async fn download_runtime_file(
                     &root,
                     &root,
                     "single",
-                    vec![runtime::download_tx::TxItem {
-                        payload: if file.kind == runtime::catalog::kind::PRESET {
-                            runtime::download_tx::TxPayload::Content
-                        } else {
-                            runtime::download_tx::TxPayload::Delivery
-                        },
-                        path: file.path.clone(),
-                        old_sha: None,
-                        content_bytes: bytes.clone(),
-                        user_bytes: bytes,
-                        new_ledger: None,
-                        write_user_file: false,
-                    }],
+                    vec![tx_item_for_file(file, bytes)],
                 )
             })();
 
@@ -848,19 +847,7 @@ pub async fn download_runtime_files(
                             ok: true,
                             message: String::new(),
                         });
-                        items.push(runtime::download_tx::TxItem {
-                            payload: if f.kind == runtime::catalog::kind::PRESET {
-                                runtime::download_tx::TxPayload::Content
-                            } else {
-                                runtime::download_tx::TxPayload::Delivery
-                            },
-                            path: f.path.clone(),
-                            old_sha: None,
-                            content_bytes: bytes.clone(),
-                            user_bytes: bytes,
-                            new_ledger: None,
-                            write_user_file: false, /* 交付区下载不建用户副本 */
-                        });
+                        items.push(tx_item_for_file(f, bytes));
                     }
                     Err(e) => {
                         if first_error.is_none() {

@@ -373,6 +373,37 @@ pub mod kind {
     pub const GUIDE: &str = "guide";
 }
 
+/// 资产在**本机**的存储策略。
+///
+/// 这是唯一的存储判据：由 `catalog.files[].kind` 决定，下载事务、内容索引、
+/// 文本读取、状态与清理都只读它。新增资产类型必须显式落进其中一档。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StoragePolicy {
+    /// 预设正文：字节进内容仓库，运行索引记 path → sha；用户副本另算。
+    #[default]
+    Content,
+    /// 固定资产：字节直接落到 `catalog.files[].path`，不进内容仓库与索引。
+    Delivery,
+}
+
+/** 资产种类 → 本机存储策略。 */
+pub fn storage_policy(kind: &str) -> StoragePolicy {
+    match kind {
+        kind::PRESET | kind::BBS_CONFIG => StoragePolicy::Content,
+        _ => StoragePolicy::Delivery,
+    }
+}
+
+/** 资产种类 → 发布版本索引类型。固定资产没有版本线，返回 `None`。 */
+pub fn release_kind(kind: &str) -> Option<AssetKind> {
+    match kind {
+        kind::PRESET => Some(AssetKind::Mkp),
+        kind::BBS_CONFIG => Some(AssetKind::Slicer),
+        _ => None,
+    }
+}
+
 /// 资产台账里的类型 → 目录里的 kind。
 ///
 /// **返回 `None` 就是不登记**。今天三种：
@@ -1269,6 +1300,32 @@ fn file_read(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn storage_policy_is_declared_by_kind() {
+        assert_eq!(
+            storage_policy(kind::PRESET),
+            StoragePolicy::Content,
+            "MKP 预设必须走内容仓库"
+        );
+        assert_eq!(
+            storage_policy(kind::BBS_CONFIG),
+            StoragePolicy::Content,
+            "BBS 预设是文本型版本资产，必须走内容仓库"
+        );
+        for k in [kind::MODEL, kind::ICON, kind::GUIDE, "font", "unknown"] {
+            assert_eq!(storage_policy(k), StoragePolicy::Delivery, "{k} 是固定资产");
+        }
+    }
+
+    #[test]
+    fn release_kind_is_only_declared_for_versioned_assets() {
+        assert_eq!(release_kind(kind::PRESET), Some(AssetKind::Mkp));
+        assert_eq!(release_kind(kind::BBS_CONFIG), Some(AssetKind::Slicer));
+        for k in [kind::MODEL, kind::ICON, kind::GUIDE, "font", "unknown"] {
+            assert_eq!(release_kind(k), None, "{k} 不进发布索引");
+        }
+    }
 
     /// 真仓库的源 + 入库产物 → 真目录。与 `embedded_matches_rebuild` 共用这条输入
     fn repo_root() -> std::path::PathBuf {

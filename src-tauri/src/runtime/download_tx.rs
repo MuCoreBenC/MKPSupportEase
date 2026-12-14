@@ -14,16 +14,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const TX_SCHEMA: u32 = 2;
 
-/// 一份下载事务的落盘方式。
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum TxPayload {
-    /// 预设：字节进内容仓库，运行索引记 path → sha；用户副本另算。
-    #[default]
-    Content,
-    /// 固定交付件：字节直接落到 `catalog.files[].path`。
-    Delivery,
-}
+/// 事务直接复用 Catalog 层的资产存储策略，不再保留第二套枚举。
+pub use crate::runtime::catalog::StoragePolicy as TxPayload;
 
 /// 一次提交的输入：下载并校验完成的单个资产。单资产与套餐都是它的 Vec。
 pub struct TxItem {
@@ -50,6 +42,44 @@ pub struct TxItem {
 }
 
 impl TxItem {
+    /**
+     * 内容型资产（MKP / BBS 预设）。
+     *
+     * `write_user_file` 只表达"是否另写一份 presets-local 用户副本"，与存储策略无关。
+     * 交付区下载传 `false`，云端取回传 `true`。
+     */
+    pub fn content(
+        path: impl Into<String>,
+        old_sha: Option<String>,
+        content_bytes: Vec<u8>,
+        user_bytes: Vec<u8>,
+        new_ledger: Option<crate::runtime::source_ledger::LocalProvenance>,
+        write_user_file: bool,
+    ) -> Self {
+        Self {
+            path: path.into(),
+            payload: TxPayload::Content,
+            old_sha,
+            content_bytes,
+            user_bytes,
+            new_ledger,
+            write_user_file,
+        }
+    }
+
+    /// 固定资产：只按 `catalog.files[].path` 落盘，不进 content/index。
+    pub fn delivery(path: impl Into<String>, bytes: Vec<u8>) -> Self {
+        Self {
+            path: path.into(),
+            payload: TxPayload::Delivery,
+            old_sha: None,
+            content_bytes: bytes.clone(),
+            user_bytes: bytes,
+            new_ledger: None,
+            write_user_file: false,
+        }
+    }
+
     pub fn new_sha(&self) -> String {
         hex_sha256(&self.user_bytes)
     }
