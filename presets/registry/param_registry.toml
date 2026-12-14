@@ -3006,6 +3006,37 @@ X1C = 0.5
 "X1C:LITE" = 0.5
 
 [[params]]
+key = "wiping.glue_edge_skip_margin"
+configKey = "GlueEdgeSkipMargin"
+tomlKey = "glue_edge_skip_margin"
+jsonKey = "glue_edge_skip_margin"
+label = "边缘带支撑免抬"
+labelEn = "Edge support skip"
+labelJa = "エッジ帯のサポートスキップ"
+labelTw = "邊緣帶支撐免抬"
+desc = "0 跟随旧设置；填了才覆盖下方支撑免抬的余量阈值。"
+descEn = "0 follows the previous setting; fill in to override the under-support margin."
+descJa = "0 は旧設定に従う。入力で下方サポートの余量を上書きします。"
+descTw = "0 跟隨舊設定；填了才覆蓋下方支撐免抬的餘量閾值。"
+tomlComment = "边缘带支撑免抬(mm) 范围:0~2"
+valueType = "float"
+uiComponent = "number"
+defaultValue = 0.0
+scope = "universal"
+section = "wiping"
+layout = { "order" = 6.7, "sectionId" = "glue_ironing" }
+min = 0.0
+max = 2.0
+step = 0.05
+unit = "mm"
+choices = []
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+zeroSemantics = "Unset"
+
+[[params]]
 key = "wiping.min_support_interface_enabled"
 configKey = "MinSupportInterfaceEnabled"
 tomlKey = "min_support_interface_enabled"

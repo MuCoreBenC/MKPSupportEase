@@ -2,7 +2,7 @@
 # variant: fast260326
 # preset_tag: unpublished
 # schema_version: 2
-# generated_at: 2026-12-10T20:15:34+08:00
+# generated_at: 2026-12-14T21:49:24+08:00
 
 [toolhead]
 # 落笔 G-code
@@ -61,6 +61,7 @@ fan_speed = 255 # 风扇速度 范围:0~255
 fast_tower_mode = "fast" # 擦料塔模式
 glue_edge_lift = 0.5 # 涂胶边缘抬升(mm) 范围:0~20
 glue_edge_lines = 1 # 边缘带条数 范围:0~6
+glue_edge_skip_margin = 0 # 边缘带支撑免抬(mm) 范围:0~2
 glue_group_gap = 1 # 分组间隙(mm) 范围:0.5~10
 glue_group_mode = "global" # 涂胶分组(global/kernel)
 glue_group_speed_linear_end = 200 # 满速长度(mm) 范围:5~3000

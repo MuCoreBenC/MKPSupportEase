@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "e0cdda2aa7b73fdf",
+  "revision": "e0a8fad18ed99d00",
   "publishedAt": "2026-11-30T13:36:51Z",
   "brands": [
     {
@@ -4929,6 +4929,48 @@
         "serialization": null
       },
       {
+        "key": "wiping.glue_edge_skip_margin",
+        "configKey": "GlueEdgeSkipMargin",
+        "tomlKey": "glue_edge_skip_margin",
+        "jsonKey": "glue_edge_skip_margin",
+        "label": "边缘带支撑免抬",
+        "labelEn": "Edge support skip",
+        "labelJa": "エッジ帯のサポートスキップ",
+        "labelTw": "邊緣帶支撐免抬",
+        "desc": "0 跟随旧设置；填了才覆盖下方支撑免抬的余量阈值。",
+        "descEn": "0 follows the previous setting; fill in to override the under-support margin.",
+        "descJa": "0 は旧設定に従う。入力で下方サポートの余量を上書きします。",
+        "descTw": "0 跟隨舊設定；填了才覆蓋下方支撐免抬的餘量閾值。",
+        "tomlComment": "边缘带支撑免抬(mm) 范围:0~2",
+        "valueType": "float",
+        "uiComponent": "number",
+        "defaultValue": 0.0,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 6.7,
+          "sectionId": "glue_ironing"
+        },
+        "min": 0.0,
+        "max": 2.0,
+        "step": 0.05,
+        "unit": "mm",
+        "parentKey": null,
+        "showWhen": null,
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "zeroSemantics": "Unset",
+        "serialization": null
+      },
+      {
         "key": "wiping.min_support_interface_enabled",
         "configKey": "MinSupportInterfaceEnabled",
         "tomlKey": "min_support_interface_enabled",
@@ -7805,6 +7847,10 @@
                 "paramKey": "wiping.glue_edge_lift"
               },
               {
+                "id": "item_wiping_glue_edge_skip_margin",
+                "paramKey": "wiping.glue_edge_skip_margin"
+              },
+              {
                 "id": "item_wiping_min_support_interface_enabled",
                 "paramKey": "wiping.min_support_interface_enabled"
               },
@@ -8247,8 +8293,8 @@
       "path": "delivery/mkp/presets/A1-standard.toml",
       "machineId": "A1",
       "versionId": "STANDARD",
-      "sha256": "4da14a6dc43afdf02ba0d587b558a36ed06896a1f63102c53750d4c34d052fce",
-      "size": 6717
+      "sha256": "f2f8e60ecd828ced303a5affe8709688c92a2f676da6003539d34b30379c7a90",
+      "size": 6782
     },
     {
       "kind": "mkp_preset",
@@ -8256,8 +8302,8 @@
       "path": "delivery/mkp/presets/A1-fast260326.toml",
       "machineId": "A1",
       "versionId": "FAST260326",
-      "sha256": "3d838e52ee632fc6201b8fbf72f4aa97867623902108c8f377e3668e503aa6ea",
-      "size": 6722
+      "sha256": "96979f3b6f773cb0baaafad404866b1e6fc7812c67be5766dacd7e4d8943ab27",
+      "size": 6787
     },
     {
       "kind": "mkp_preset",
@@ -8265,8 +8311,8 @@
       "path": "delivery/mkp/presets/A1-fast261111.toml",
       "machineId": "A1",
       "versionId": "FAST261111",
-      "sha256": "dc7f163b50bb31ad2735e1e56b58eaee279ea9c094450f1fbdd42ea8dab89cb7",
-      "size": 6724
+      "sha256": "f2fa95e2a5002a346b1880c4d3dd68a234ac1919f4e155e65c35f45ab67d84d2",
+      "size": 6789
     },
     {
       "kind": "mkp_preset",
@@ -8274,8 +8320,8 @@
       "path": "delivery/mkp/presets/A1_MINI-standard.toml",
       "machineId": "A1_MINI",
       "versionId": "STANDARD",
-      "sha256": "8e61dbcb907e97344dc2e830d08a107511aa11ba9415994715a87678dedeb4eb",
-      "size": 6725
+      "sha256": "824bceae3ab53b5082a41e5fdabb0df7d9ed626a140a9241d556844c957d2a06",
+      "size": 6790
     },
     {
       "kind": "mkp_preset",
@@ -8283,8 +8329,8 @@
       "path": "delivery/mkp/presets/A1_MINI-fast260326.toml",
       "machineId": "A1_MINI",
       "versionId": "FAST260326",
-      "sha256": "5a0823ee3484bb3a7df2726ec77042d15e7b699915c7d7f7bf2a9a191d58a8ef",
-      "size": 6725
+      "sha256": "8c95d00465ca3b69815dd8c8d6933ae2e7bbdd4ccd76de69e3bcaa40752da956",
+      "size": 6790
     },
     {
       "kind": "mkp_preset",
@@ -8292,8 +8338,8 @@
       "path": "delivery/mkp/presets/A1_MINI-fast261111.toml",
       "machineId": "A1_MINI",
       "versionId": "FAST261111",
-      "sha256": "f4a9e1f9b4e8a936833162b28dc0e936cfb8518a9ee3899d8664555a618f2a1f",
-      "size": 6727
+      "sha256": "0c9e2e5d438417502c445ed4805928e9f003654669d2be34f0fa366daf3216da",
+      "size": 6792
     },
     {
       "kind": "mkp_preset",
@@ -8301,8 +8347,8 @@
       "path": "delivery/mkp/presets/P1S-lite.toml",
       "machineId": "P1S",
       "versionId": "LITE",
-      "sha256": "2c97907df62fbbd6f238da9d0a89b2a92302045471c67f01eb91a6a53eb1f639",
-      "size": 6866
+      "sha256": "2e682afe8689c6a942569257f9bebab295c55ff0c4fc54166ba86876ada9b307",
+      "size": 6931
     },
     {
       "kind": "mkp_preset",
@@ -8310,8 +8356,8 @@
       "path": "delivery/mkp/presets/X1C-lite.toml",
       "machineId": "X1C",
       "versionId": "LITE",
-      "sha256": "bffa40f88d3936158ba2ab7b0c544719ae8bc122759cb1988a84eb086b88763b",
-      "size": 6866
+      "sha256": "c4fa55ab14454dd68dffe49e2a537f290092d02311473b0b9f3019182eb79243",
+      "size": 6931
     },
     {
       "kind": "icon",
@@ -8522,14 +8568,14 @@
     }
   ],
   "generatedAtByFile": {
-    "A1-fast260326.toml": "2026-12-10T20:15:34+08:00",
-    "A1-fast261111.toml": "2026-12-10T20:15:34+08:00",
-    "A1-standard.toml": "2026-12-10T20:15:34+08:00",
-    "A1_MINI-fast260326.toml": "2026-12-10T20:15:34+08:00",
-    "A1_MINI-fast261111.toml": "2026-12-10T20:15:34+08:00",
-    "A1_MINI-standard.toml": "2026-12-10T20:15:34+08:00",
-    "P1S-lite.toml": "2026-12-10T20:15:34+08:00",
-    "X1C-lite.toml": "2026-12-10T20:15:34+08:00"
+    "A1-fast260326.toml": "2026-12-14T21:49:24+08:00",
+    "A1-fast261111.toml": "2026-12-14T21:49:24+08:00",
+    "A1-standard.toml": "2026-12-14T21:49:24+08:00",
+    "A1_MINI-fast260326.toml": "2026-12-14T21:49:24+08:00",
+    "A1_MINI-fast261111.toml": "2026-12-14T21:49:24+08:00",
+    "A1_MINI-standard.toml": "2026-12-14T21:49:24+08:00",
+    "P1S-lite.toml": "2026-12-14T21:49:24+08:00",
+    "X1C-lite.toml": "2026-12-14T21:49:24+08:00"
   },
   "structureSignature": "2242174c52e8a9b6",
   "minClientVersion": "0.0.6",

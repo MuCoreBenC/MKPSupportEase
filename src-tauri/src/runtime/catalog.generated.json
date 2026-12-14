@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "749cb9f2609442f0",
+  "revision": "8699ddbf29d366aa",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -4931,6 +4931,48 @@
         "serialization": null
       },
       {
+        "key": "wiping.glue_edge_skip_margin",
+        "configKey": "GlueEdgeSkipMargin",
+        "tomlKey": "glue_edge_skip_margin",
+        "jsonKey": "glue_edge_skip_margin",
+        "label": "边缘带支撑免抬",
+        "labelEn": "Edge support skip",
+        "labelJa": "エッジ帯のサポートスキップ",
+        "labelTw": "邊緣帶支撐免抬",
+        "desc": "0 跟随旧设置；填了才覆盖下方支撑免抬的余量阈值。",
+        "descEn": "0 follows the previous setting; fill in to override the under-support margin.",
+        "descJa": "0 は旧設定に従う。入力で下方サポートの余量を上書きします。",
+        "descTw": "0 跟隨舊設定；填了才覆蓋下方支撐免抬的餘量閾值。",
+        "tomlComment": "边缘带支撑免抬(mm) 范围:0~2",
+        "valueType": "float",
+        "uiComponent": "number",
+        "defaultValue": 0.0,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 6.7,
+          "sectionId": "glue_ironing"
+        },
+        "min": 0.0,
+        "max": 2.0,
+        "step": 0.05,
+        "unit": "mm",
+        "parentKey": null,
+        "showWhen": null,
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "zeroSemantics": "Unset",
+        "serialization": null
+      },
+      {
         "key": "wiping.min_support_interface_enabled",
         "configKey": "MinSupportInterfaceEnabled",
         "tomlKey": "min_support_interface_enabled",
@@ -7807,6 +7849,10 @@
                 "paramKey": "wiping.glue_edge_lift"
               },
               {
+                "id": "item_wiping_glue_edge_skip_margin",
+                "paramKey": "wiping.glue_edge_skip_margin"
+              },
+              {
                 "id": "item_wiping_min_support_interface_enabled",
                 "paramKey": "wiping.min_support_interface_enabled"
               },
@@ -8474,14 +8520,14 @@
     }
   ],
   "generatedAtByFile": {
-    "A1-fast260326.toml": "2026-12-10T20:15:34+08:00",
-    "A1-fast261111.toml": "2026-12-10T20:15:34+08:00",
-    "A1-standard.toml": "2026-12-10T20:15:34+08:00",
-    "A1_MINI-fast260326.toml": "2026-12-10T20:15:34+08:00",
-    "A1_MINI-fast261111.toml": "2026-12-10T20:15:34+08:00",
-    "A1_MINI-standard.toml": "2026-12-10T20:15:34+08:00",
-    "P1S-lite.toml": "2026-12-10T20:15:34+08:00",
-    "X1C-lite.toml": "2026-12-10T20:15:34+08:00"
+    "A1-fast260326.toml": "2026-12-14T21:49:24+08:00",
+    "A1-fast261111.toml": "2026-12-14T21:49:24+08:00",
+    "A1-standard.toml": "2026-12-14T21:49:24+08:00",
+    "A1_MINI-fast260326.toml": "2026-12-14T21:49:24+08:00",
+    "A1_MINI-fast261111.toml": "2026-12-14T21:49:24+08:00",
+    "A1_MINI-standard.toml": "2026-12-14T21:49:24+08:00",
+    "P1S-lite.toml": "2026-12-14T21:49:24+08:00",
+    "X1C-lite.toml": "2026-12-14T21:49:24+08:00"
   },
   "structureSignature": "2242174c52e8a9b6",
   "fieldManifest": {

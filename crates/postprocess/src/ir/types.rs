@@ -345,6 +345,9 @@ pub struct GlueIr {
     /// 笔跑出支撑面再回来不会刮到模型。见 `postproc::pass1::edge_band`。
     #[serde(default)]
     pub edge_lift: f64,
+    /// 边缘带支撑免抬（mm）。`0` = 跟随旧设置；填了才覆盖下方支撑余量。
+    #[serde(default)]
+    pub edge_skip_margin: f64,
     pub sparse_ratio: f64,
     pub pass_count: i64,
     /// 涂胶段分组模式：`global`（默认，组 bbox 迭代）/ `kernel`（顺序合并）。

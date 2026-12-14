@@ -1339,8 +1339,14 @@ pub fn first_pass(
                     .collect();
                 let all: Vec<(f64, f64, f64, f64)> =
                     prev_moves.iter().map(|m| (m.0, m.1, m.2, m.3)).collect();
+                /* 新参数填了就覆盖旧的下方支撑余量；0 = 跟随旧设置，老产物逐字节不变。 */
+                let margin = if ir_data.glue.edge_skip_margin > 0.0 {
+                    ir_data.glue.edge_skip_margin
+                } else {
+                    ir_data.prefs.under_support_mm
+                };
                 edge_band::UnderGrid::build(&support, &all)
-                    .map(|grid| (grid, ir_data.prefs.under_support_mm.max(0.0)))
+                    .map(|grid| (grid, margin.max(0.0)))
             } else {
                 None
             };
