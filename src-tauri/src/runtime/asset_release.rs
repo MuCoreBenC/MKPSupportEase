@@ -198,23 +198,26 @@ pub fn is_full_sha(sha: &str) -> bool {
 
 /// 解析 MKP 版本 `0.19.1.8` → (基准 `0.19.1`, 系列序号 `8`)。
 /// 第四段是预设发布序号，不是 SemVer 的补丁位。
+///
+/// 三段 `0.0.42` 是早期 Tag 的形状：**第三段就是系列序号**，基准只剩前两段。
+/// 认不出段数就返回 `None`（由调用方决定"说不清"），不猜。
 pub fn parse_mkp_version(version: &str) -> Option<(&str, u64)> {
-    let mut parts = version.split('.');
-    let a = parts.next()?;
-    let b = parts.next()?;
-    let c = parts.next()?;
-    let d = parts.next()?;
-    if parts.next().is_some() {
-        return None;
-    }
-    if [a, b, c, d]
+    let parts: Vec<&str> = version.split('.').collect();
+    let serial_text = match parts.as_slice() {
+        [_, _, _, d] => *d,
+        [_, _, d] => *d,
+        _ => return None,
+    };
+    if parts
         .iter()
         .any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()))
     {
         return None;
     }
-    let serial = d.parse::<u64>().ok()?;
-    Some((&version[..a.len() + b.len() + c.len() + 2], serial))
+    let serial = serial_text.parse::<u64>().ok()?;
+    /* 返回值借用入参：基准 = 去掉最后一段（序号）的部分 */
+    let base_len = version.len() - serial_text.len() - 1;
+    Some((&version[..base_len], serial))
 }
 
 /// 切片器版本 `20261211` 或 `20261211.2` →（日期 `YYYYMMDD`，同日修订号）。
@@ -827,5 +830,33 @@ mod tests {
         assert_eq!(a, same);
         assert_ne!(a, other_release);
         assert_ne!(a, other_bytes);
+    }
+
+    /* 版本比较矩阵：四种形状各走一遍，方向必须稳定。 */
+    #[test]
+    fn version_matrix() {
+        use super::super::catalog::AssetKind::Mkp;
+        let gt = |a: &str, b: &str| compare_version(Mkp, a, b) == std::cmp::Ordering::Greater;
+
+        /* 1. 同 base，序号递增 */
+        assert!(gt("0.0.20.8", "0.0.20.7"));
+        /* 2. 跨 base，末段归零 —— 旧实现只比末段会算成"没前进" */
+        assert!(gt("0.0.21.0", "0.0.20.9"));
+        /* 3. 预发布与正式：base 段相同，第四段决定先后 */
+        assert!(gt("0.0.20.1", "0.0.20.0"));
+        assert!(!gt("0.0.20.0", "0.0.20.1"));
+        /* 4. 同版本不同 Tag：版本相同，Tag 身份由调用方判"不同发布" */
+        assert_eq!(
+            compare_version(Mkp, "0.0.20.8", "0.0.20.8"),
+            std::cmp::Ordering::Equal
+        );
+        /* 5. 三段旧式 Tag：第三段就是序号 */
+        assert!(gt("0.0.42", "0.0.5"));
+        assert!(!gt("0.0.5", "0.0.42"));
+        /* 认不出的形状没有版本语义：调用方必须自己判"同一 Tag / 不同 Tag"，不靠这里 */
+        assert_eq!(
+            compare_version(Mkp, "0.0.20.8", "0.0.20.8"),
+            std::cmp::Ordering::Equal
+        );
     }
 }

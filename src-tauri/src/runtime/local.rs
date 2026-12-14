@@ -376,12 +376,16 @@ fn judge_against(
         }),
         /* ★ 「来源版本时间」只认履历里那一格；没有就是未知（不拿写盘记录顶） */
         source_version_at: version.and_then(|v| v.at.clone()),
-        source_sha256: version.and_then(|v| v.sha256.clone()),
+        source_sha256: version
+            .and_then(|v| v.sha256.clone())
+            .or_else(|| origin.and_then(|o| o.sha256.clone())),
         download_sha256: origin.and_then(|o| o.sha256.clone()),
         cloud_source: judge.cloud.map(SourceIdentity::key),
         cloud_published_at: judge.catalog.latest_release_published_at(),
         cloud_sha256: None,
-        source_catalog: version.and_then(|v| v.catalog.clone()),
+        source_catalog: version
+            .and_then(|v| v.catalog.clone())
+            .or_else(|| origin.and_then(|o| o.catalog.clone())),
         source_release_version: version.and_then(|v| v.release_version.clone()),
         cloud_catalog: judge.catalog.catalog_id.clone(),
         unverified_reason: None,
@@ -492,7 +496,8 @@ fn judge_against(
     if source_is_dev || catalog_is_dev || judge.space == "development" {
         let snap = version.filter(|v| v.has_dev_rev_baseline());
         let Some(snap) = snap else {
-            return unknown!("no_release_line");
+            /* 记录里没有开发快照身份：这是"缺身份"，不是"没有发布线" */
+            return unknown!("no_dev_identity");
         };
         let dev_rev = snap.dev_rev.as_deref().unwrap_or_default();
         let cloud_rev = judge
@@ -505,9 +510,34 @@ fn judge_against(
             || !super::asset_release::is_full_sha(
                 cloud_rev.strip_prefix("dev-rev-").unwrap_or(cloud_rev),
             )
-            || dev_rev != cloud_rev
         {
-            return unknown!("no_release_line");
+            /* 身份串本身不是完整 SHA：说不清是哪一次快照 */
+            return unknown!("no_dev_identity");
+        }
+        /*
+         * 同源才比快照：ref / catalogId 不同是"不同分支，不比较"，
+         * 不是"没有记录发布线"。
+         */
+        if let (Some(a), Some(b)) = (facts.source_catalog.as_deref(), facts.cloud_catalog.as_deref())
+        {
+            if a != b {
+                return verdict!(BasedOn::Elsewhere, None);
+            }
+        }
+        if let (Some(a), Some(b)) = (
+            facts.source_ref.as_deref().and_then(address_ref),
+            facts.cloud_source.as_deref().and_then(address_ref),
+        ) {
+            if a != b {
+                return verdict!(BasedOn::Elsewhere, None);
+            }
+        }
+        /*
+         * 快照前进 = 同一个开发源出了新快照 ⇒ 有新版本。
+         * 开发空间只有一个滚动指针，没有历史序列可排先后，所以"不等"就是"变了"。
+         */
+        if dev_rev != cloud_rev {
+            return verdict!(BasedOn::Outdated, None);
         }
         let same_content = match (facts.source_sha256.as_deref(), file.expected_sha()) {
             (Some(a), Some(b)) => a == b,
@@ -525,7 +555,7 @@ fn judge_against(
 
     /* ① 来源有没有发布线 / Tag：老副本没有，老目录也没有 */
     let Some(source_line) = facts.source_catalog.as_deref() else {
-        return unknown!("no_release_line");
+        return unknown!("no_catalog_in_record");
     };
     let Some(cloud_line) = facts.cloud_catalog.as_deref() else {
         return unknown!("catalog_without_identity");
@@ -582,7 +612,7 @@ fn judge_against(
     来源 Tag 在集合、云端还有更新 Tag ⇒ 发布前进。
     缺 Tag 就说不清，不编。 */
     let Some(src_tag) = source_tag else {
-        return unknown!("no_release_line");
+        return unknown!("no_release_tag");
     };
     if cloud_tags.is_empty() {
         return unknown!("catalog_without_identity");
@@ -592,14 +622,17 @@ fn judge_against(
     }
     /* 来源 Tag 是不是云端最新的那个：是 ⇒ 同代；不是 ⇒ 云端已经往前发了。
     Tag 形如 preset-v<base>.<n>，末尾数字即系列序号（同一客户端系列内可比）。 */
-    let tail_num = |t: &str| {
-        t.rsplit('.')
-            .next()
-            .and_then(|s| s.parse::<u64>().ok())
-            .unwrap_or(0)
-    };
-    let src_num = tail_num(src_tag);
-    let forward = cloud_tags.iter().any(|t| tail_num(t) > src_num);
+    /* Tag 带 `preset-v` 前缀：先取可读版本号再比，不能拿整串当版本号。 */
+    let tag_version = |t: &str| super::asset_release::parse_identity(t).map(|id| id.version());
+    let src_version = tag_version(src_tag);
+    let forward = cloud_tags.iter().any(|t| match (tag_version(t), src_version.as_deref()) {
+        (Some(v), Some(src)) => {
+            super::asset_release::compare_version(super::catalog::AssetKind::Mkp, &v, src)
+                == std::cmp::Ordering::Greater
+        }
+        /* 认不出 Tag 形状：不是一个 Tag 就当云端往前走了（旧目录没有可解析的身份） */
+        _ => t != src_tag,
+    });
 
     /*
      * ④ 内容：来源记的是**它当时基于的那一版**的摘要，不是这份文件现在的字节
@@ -2440,7 +2473,11 @@ mod tests {
             BasedOn::Unverified
         );
 
-        /* 快照 ID 与目录不一致（换了一代 commit）⇒ 说不清，不拿旧身份冒充 */
+        /*
+         * 快照 ID 与目录不一致 = 同一开发源出了新快照 ⇒ **有新版本**。
+         * 开发空间只有一个滚动指针，没有历史序列可比；"不等"就是"变了"。
+         * （旧行为判 Unverified，导致每次目录刷新后所有旧文件都挂"无法确认"。）
+         */
         let mut stale = c.clone();
         stale.development_revision =
             Some("dev-rev-0000000000000000000000000000000000000000".to_owned());
@@ -2451,7 +2488,8 @@ mod tests {
                 Some(&gh)
             )
             .based_on,
-            BasedOn::Unverified
+            BasedOn::Outdated,
+            "同一个开发源的快照前进了，就该给更新按钮"
         );
 
         /* 12 位内容摘要不是新架构的合法身份，即使目录与文件都写它也要拒绝 */

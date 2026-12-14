@@ -74,6 +74,7 @@ pub mod install;
 pub mod local;
 /// **一次性存储迁移**（2026-10-29）：旧 delivery/baseline → content + 索引
 pub mod migrate;
+pub mod migrate_records;
 pub mod net;
 /// **「联网功能」那道闸**：关着时这个程序一个字节都不出网（预设 / 模型下载、
 /// 检查更新、匿名统计全停）。判据只有一条 —— [`app_state::online`]。
@@ -98,6 +99,7 @@ pub mod release_info;
 /// 删了重下才回到工作台那句」靠它兑现
 pub mod remarks;
 pub mod resolver;
+pub mod situation;
 pub mod source;
 /// **源身份**（2026-10-27）：把「云端在哪」规范化成 `平台#仓库@ref`，用来回答
 /// 「本地这份与云端那份是不是同一个源」—— 换源之后 `BasedOn` 靠它区分
