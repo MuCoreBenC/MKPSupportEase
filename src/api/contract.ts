@@ -5454,12 +5454,46 @@ export interface AppError {
 /** 客户端构建类型：开发运行 / 安装版 / 绿色版。由构建入口显式注入。 */
 export type ClientBuildKind = 'dev' | 'installed' | 'portable'
 
+/** 后处理消费的证据级别：只有 `verified` 才能说"已验证消费"。 */
+export type ConsumedLevel = 'unconsumed' | 'declared' | 'verified'
+
+export interface ConsumedParam {
+  name: string
+  level: ConsumedLevel
+}
+
+/**
+ * 客户端自己的能力清单（由客户端构建产物固定）。
+ *
+ * 发布方不得声明这些内容；这份清单只描述「我这个客户端能干什么」。
+ */
+export interface CapabilityManifest {
+  version: string
+  buildKind: ClientBuildKind
+  /** 能读的结构版本（代码常量） */
+  supportedSchemaVersions: number[]
+  /** 已实现的功能能力（代码常量） */
+  capabilities: string[]
+  /** 能解析的字段路径（`toolhead.MKP_retract`） */
+  parsed: string[]
+  /** 参数页能编辑的字段 */
+  editable: string[]
+  /** 每个解析字段的消费级别 */
+  consumed: ConsumedParam[]
+  /** 能识别但不可完整处理（旧端投影） */
+  projected: string[]
+  /** 上面全部内容的 SHA-256 */
+  contractHash: string
+}
+
 /** 当前客户端的运行身份（`get_client_identity`）。版本与构建类型是两件事。 */
 export interface ClientIdentity {
   version: string
   buildKind: ClientBuildKind
   /** 档位 · 构建类型 · 提交 · 编译时刻，诊断用 */
   fingerprint: string
+  /** 客户端自己的能力清单；旧后端不返回 ⇒ 视为「未上报」 */
+  capabilities?: CapabilityManifest
 }
 
 /** 运行时判断 reject 出来的东西是不是本结构。不是的话由 bridge 兜底成 INTERNAL */

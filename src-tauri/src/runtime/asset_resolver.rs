@@ -340,6 +340,12 @@ fn resolve_one(req: &AssetRequest, input: &ResolveInput<'_>) -> Resolution {
 /// 新增一代结构时两处一起改，测试钉死同步。
 pub const SUPPORTED_SCHEMA_VERSIONS: &[u32] = &[1, 2];
 
+/// 客户端**已实现**的功能能力清单（能力名的唯一来源，代码维护）。
+///
+/// 发布声明里的 `requiredCapabilities` 只能拿它比；目录/规则表不许再替客户端声明。
+/// 目前为空：能力名要在真正实现某项功能时加进来，并同时加一条用例。
+pub const CAPABILITIES: &[&str] = &[];
+
 /// 下载闸的结果。索引未就绪时回退（`IndexNotReady`），让现有目录级校验照常工作；
 /// 索引已就绪但无兼容候选时拒绝（`NotSupported`），不取字节、不落盘。
 #[derive(Debug, Clone, PartialEq, Eq)]

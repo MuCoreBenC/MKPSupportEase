@@ -44,10 +44,11 @@ pub mod baseline;
 /// **分支隔离**：每个分支一个文件夹（`presets-local/<folder>/`），同名文件各归各支。
 /// 见 [`branch_dir`] 的模块头。
 pub mod branch_dir;
-pub mod catalog;
 /// **客户端壳的偏好初值**（主题 / 语言 / 切片器 / 引导 / 预设那两步）：读
 /// `presets/client-defaults.toml` 的 `[Client]` 段 —— 与 `[Prefs]` 同一份文件、同一份纪律
 /// （出厂值只有一个地方可改）。盘上那些格仍是 `Option`，`None` 才落到这里。
+pub mod capability;
+pub mod catalog;
 pub mod client_defaults;
 pub mod client_identity;
 pub mod content;

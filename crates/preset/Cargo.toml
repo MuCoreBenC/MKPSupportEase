@@ -40,10 +40,12 @@ sha2.workspace = true
 toml_edit.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+# 能力清单由结构体自身反射而来（`parsed_fields`）：`toml::to_string` 遇到
+# `Option::None` 会报错，所以用 JSON 取字段树。
+serde_json.workspace = true
 
 [dev-dependencies]
 # registry_branch_diff 判据要把 build 输出序列化成 JSON 做字段树比较。
-serde_json.workspace = true
 # load_ir 的整链判据要把输入复制到临时目录再原地覆盖。
 tempfile.workspace = true
 

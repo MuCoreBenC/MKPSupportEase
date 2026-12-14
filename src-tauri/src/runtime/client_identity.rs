@@ -66,6 +66,8 @@ pub struct ClientIdentity {
     pub version: String,
     pub build_kind: String,
     pub fingerprint: String,
+    /// 客户端自己的能力清单（parsed / editable / consumed / projected + 契约哈希）
+    pub capabilities: crate::runtime::capability::CapabilityManifest,
 }
 
 pub fn describe() -> ClientIdentity {
@@ -73,6 +75,7 @@ pub fn describe() -> ClientIdentity {
         version: crate::runtime::structure::APP_VERSION.to_owned(),
         build_kind: current().as_str().to_owned(),
         fingerprint: crate::build_fingerprint(),
+        capabilities: crate::runtime::capability::manifest().clone(),
     }
 }
 

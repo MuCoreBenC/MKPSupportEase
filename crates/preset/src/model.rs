@@ -3,18 +3,18 @@
 //! `deny_unknown_fields`：真实预设里出现结构体没有的键 = 解析失败。
 //! 这把 tasks.md 6.1 的「键名逐字对照」从人工核对变成机械判据。
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// `tower_wipe_speed` 的 Go 类型是 `any`（弃用字段，int 或 float 都要接受，
 /// 迁移逻辑在 ir/build.go:976-992，Rust 侧由 Task 7 处理）。
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum IntOrFloat {
     I64(i64),
     F64(f64),
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ToolheadConfig {
     pub speed_limit: f64,
@@ -88,7 +88,7 @@ pub struct ToolheadConfig {
     pub prime_length: f64,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct WipingConfig {
     pub have_wiping_components: String,
@@ -596,7 +596,7 @@ pub struct PresetFile {
     pub raw: String,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct TomlConfig {
     pub toolhead: ToolheadConfig,
@@ -615,4 +615,93 @@ fn default_ironing_e_sum_limit() -> f64 {
 /// 两边必须是同一个数，否则开关写着开、内核按关跑。
 fn default_tower_smooth_transition() -> bool {
     true
+}
+
+/// 客户端**能够解析**的字段路径（`toolhead.MKP_retract` / `wiping.wiper_x`）。
+///
+/// 来源是解析结构体自身（`Serialize` 反射），不是另写一份清单：
+///
+/// - `#[serde(rename = "MKP_retract")]` 生效，拿到的是 TOML 里的真键名；
+/// - `deny_unknown_fields` 是同一件事的另一面：清单之外 = 解析失败。
+///
+/// 当前结构是两层（`[toolhead]` / `[wiping]` + 键）；出现第三层时这里要改成递归，
+/// 测试 `parsed_fields_cover_every_section_key` 会先红。
+pub fn parsed_fields() -> Vec<String> {
+    let value = serde_json::to_value(TomlConfig::default()).unwrap_or(serde_json::Value::Null);
+    let mut out = Vec::new();
+    if let serde_json::Value::Object(sections) = value {
+        for (section, body) in sections {
+            if let serde_json::Value::Object(fields) = body {
+                for key in fields.keys() {
+                    out.push(format!("{section}.{key}"));
+                }
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+#[cfg(test)]
+mod parse_surface_tests {
+    use super::*;
+
+    fn toml_line(key: &str, value: &serde_json::Value) -> Option<String> {
+        match value {
+            /* `Option::None` 的字段默认不写；解析靠 `default` 补 */
+            serde_json::Value::Null => None,
+            serde_json::Value::String(s) => Some(format!("{key} = {s:?}")),
+            serde_json::Value::Bool(b) => Some(format!("{key} = {b}")),
+            serde_json::Value::Number(n) => Some(format!("{key} = {n}")),
+            _ => None,
+        }
+    }
+
+    /// 清单必须覆盖结构体的每个 section 键，rename 要生效，且全部是两层路径。
+    #[test]
+    fn parsed_fields_cover_every_section_key() {
+        let fields = parsed_fields();
+        assert!(fields.len() > 100, "解析面太小：{}", fields.len());
+        assert!(
+            fields
+                .iter()
+                .all(|f| f.split_once('.').is_some() && !f.ends_with('.')),
+            "必须是 section.field 两层路径"
+        );
+        assert!(
+            fields.contains(&"toolhead.MKP_retract".to_owned()),
+            "serde rename 必须生效（拿到的是 TOML 真键名）"
+        );
+        assert!(fields.contains(&"wiping.wiper_x".to_owned()));
+
+        let value = serde_json::to_value(TomlConfig::default()).unwrap();
+        for (section, body) in value.as_object().unwrap() {
+            for key in body.as_object().unwrap().keys() {
+                let path = format!("{section}.{key}");
+                assert!(fields.contains(&path), "清单漏了 {path}");
+            }
+        }
+    }
+
+    /// 清单里的每个键都能被解析器接受；清单外的键必须被拒。
+    #[test]
+    fn every_parsed_field_is_accepted_and_unknown_is_rejected() {
+        let value = serde_json::to_value(TomlConfig::default()).unwrap();
+        let mut checked = 0usize;
+        for (section, body) in value.as_object().unwrap() {
+            for (key, v) in body.as_object().unwrap() {
+                let Some(line) = toml_line(key, v) else {
+                    continue;
+                };
+                let text = format!("[{section}]\n{line}\n");
+                toml::from_str::<TomlConfig>(&text)
+                    .unwrap_or_else(|e| panic!("{section}.{key} 解不了：{e}"));
+                checked += 1;
+            }
+        }
+        assert!(checked > 100, "实际验证的键太少：{checked}");
+
+        let bad: Result<TomlConfig, _> = toml::from_str("[toolhead]\nzz_unknown = 1\n");
+        assert!(bad.is_err(), "未知键必须被拒（deny_unknown_fields）");
+    }
 }
