@@ -1027,6 +1027,8 @@ export function updateStatusOf(row: {
   ownAttribution?: boolean
   /** provenance 表明这是从更高不兼容版本回落到最后兼容版本 */
   fallbackBlockedBy?: string | null
+  /** 正文改过没（只影响说法与是否可重新下载，不改版本关系） */
+  localSituation?: LocalSituation
 }): CloudRowState {
   const st = updateStatusCore(row)
   const fallback = row.fallbackBlockedBy
