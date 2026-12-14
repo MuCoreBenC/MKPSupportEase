@@ -199,25 +199,25 @@ pub fn is_full_sha(sha: &str) -> bool {
 /// 解析 MKP 版本 `0.19.1.8` → (基准 `0.19.1`, 系列序号 `8`)。
 /// 第四段是预设发布序号，不是 SemVer 的补丁位。
 ///
-/// 三段 `0.0.42` 是早期 Tag 的形状：**第三段就是系列序号**，基准只剩前两段。
-/// 认不出段数就返回 `None`（由调用方决定"说不清"），不猜。
+/// 只认四段：三段是旧式 Tag，不在版本语义里；需要按末段比大小的地方由调用方
+/// 自己退到 `tail_num`（见 `local.rs` 的 `forward`），不污染这里。
 pub fn parse_mkp_version(version: &str) -> Option<(&str, u64)> {
-    let parts: Vec<&str> = version.split('.').collect();
-    let serial_text = match parts.as_slice() {
-        [_, _, _, d] => *d,
-        [_, _, d] => *d,
-        _ => return None,
-    };
-    if parts
+    let mut parts = version.split('.');
+    let a = parts.next()?;
+    let b = parts.next()?;
+    let c = parts.next()?;
+    let d = parts.next()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    if [a, b, c, d]
         .iter()
         .any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()))
     {
         return None;
     }
-    let serial = serial_text.parse::<u64>().ok()?;
-    /* 返回值借用入参：基准 = 去掉最后一段（序号）的部分 */
-    let base_len = version.len() - serial_text.len() - 1;
-    Some((&version[..base_len], serial))
+    let serial = d.parse::<u64>().ok()?;
+    Some((&version[..a.len() + b.len() + c.len() + 2], serial))
 }
 
 /// 切片器版本 `20261211` 或 `20261211.2` →（日期 `YYYYMMDD`，同日修订号）。
@@ -850,9 +850,9 @@ mod tests {
             compare_version(Mkp, "0.0.20.8", "0.0.20.8"),
             std::cmp::Ordering::Equal
         );
-        /* 5. 三段旧式 Tag：第三段就是序号 */
-        assert!(gt("0.0.42", "0.0.5"));
-        assert!(!gt("0.0.5", "0.0.42"));
+        /* 5. 三段旧式 Tag 没有版本语义：不在这里猜，判定层用末段回退 */
+        assert_eq!(parse_mkp_version("0.0.42"), None);
+        assert_eq!(parse_mkp_version("0.0.20"), None);
         /* 认不出的形状没有版本语义：调用方必须自己判"同一 Tag / 不同 Tag"，不靠这里 */
         assert_eq!(
             compare_version(Mkp, "0.0.20.8", "0.0.20.8"),

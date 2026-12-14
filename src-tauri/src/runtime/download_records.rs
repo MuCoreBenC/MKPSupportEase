@@ -355,7 +355,7 @@ mod tests {
         let root = dir.path();
         let path = root.join(RECORDS_REL);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, b"{not json").unwrap();
+        crate::fsx::atomic::atomic_write(&path, b"{not json").unwrap();
         assert!(load(root).is_err(), "坏文件必须报错，不许当空账");
     }
 }

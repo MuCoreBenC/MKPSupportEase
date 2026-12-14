@@ -286,8 +286,8 @@ fn emit_build_fingerprint() {
 /// 只认显式声明（构建入口注入的 `MKPSE_BUILD_KIND`），不按版本号、安装路径或
 /// 调试文件推断。两条例外都来自构建配置本身，不是猜：
 /// - 带 `workbench` feature 的是开发者工具，一律 `dev`；
-/// - `debug` profile 没有注入时回落 `dev`（IDE 直跑 / 单测），并打 `cargo:warning`。
-/// `release` profile 没有注入 = 发布物身份不明 ⇒ 构建失败，不编一个看起来像真的值。
+/// - `debug` profile 没有注入时回落 `dev`（IDE 直跑 / 单测），并打 `cargo:warning`；
+/// - `release` profile 没有注入 = 发布物身份不明 ⇒ 构建失败，不编一个看起来像真的值。
 fn emit_build_kind() {
     let workbench = std::env::var("CARGO_FEATURE_WORKBENCH").is_ok();
     let declared = std::env::var("MKPSE_BUILD_KIND").ok();

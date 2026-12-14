@@ -107,7 +107,7 @@ mod tests {
         let rel = format!("presets-local/{name}");
         let abs = crate::fsx::paths::resolve_in(root, &rel).unwrap();
         std::fs::create_dir_all(abs.parent().unwrap()).unwrap();
-        std::fs::write(&abs, text).unwrap();
+        crate::fsx::atomic::atomic_write(&abs, text.as_bytes()).unwrap();
     }
 
     fn old_preset(version: Option<&str>, sha: Option<&str>) -> String {
@@ -188,7 +188,7 @@ mod tests {
             derived_from: None,
         };
         download_records::append(root, &rec).unwrap();
-        let text = format!(
+        let text = String::from(
             "# machine: A1\n\n[params]\nx = 1\n\n[mkp_source]\nschema = 1\n\n[mkp_source.download]\nrecord_id = \"rec-new\"\nclient_version = \"0.0.20-preview.8\"\nclient_build = \"dev\"\nat = 9\n"
         );
         write_preset(user, "new.toml", &text);

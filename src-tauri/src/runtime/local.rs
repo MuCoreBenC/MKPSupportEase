@@ -627,15 +627,23 @@ fn judge_against(
     /* Tag 带 `preset-v` 前缀：先取可读版本号再比，不能拿整串当版本号。 */
     let tag_version = |t: &str| super::asset_release::parse_identity(t).map(|id| id.version());
     let src_version = tag_version(src_tag);
+    /* 旧式三段 Tag（`preset-v0.0.42`）没有版本语义，只按末段序号比。 */
+    let tail_num = |t: &str| t.rsplit('.').next().and_then(|s| s.parse::<u64>().ok());
     let forward = cloud_tags
         .iter()
         .any(|t| match (tag_version(t), src_version.as_deref()) {
-            (Some(v), Some(src)) => {
+            (Some(v), Some(src))
+                if super::asset_release::parse_mkp_version(&v).is_some()
+                    && super::asset_release::parse_mkp_version(src).is_some() =>
+            {
                 super::asset_release::compare_version(super::catalog::AssetKind::Mkp, &v, src)
                     == std::cmp::Ordering::Greater
             }
-            /* 认不出 Tag 形状：不是一个 Tag 就当云端往前走了（旧目录没有可解析的身份） */
-            _ => t != src_tag,
+            _ => match (tail_num(t), tail_num(src_tag)) {
+                (Some(a), Some(b)) => a > b,
+                /* 认不出 Tag 形状：不是一个 Tag 就当云端往前走了 */
+                _ => t != src_tag,
+            },
         });
 
     /*
