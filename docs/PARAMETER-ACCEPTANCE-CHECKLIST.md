@@ -4,6 +4,8 @@
 
 > **2026-12-14 修正**：原清单把审计标记 `DELETE` 当成已批准删除，已撤销。现统一为 `DELETE-CANDIDATE`（候选，不执行）。120 个注册表参数、deprecated 字段、历史 TOML/fixtures/快照/i18n 默认全部保留。
 
+> **2026-12-14 原则**：开关负责功能状态，数值只表达数值；禁止 `0` 表达关闭 / 跟随 / 自动 / 不覆盖。验收必须覆盖开关关闭、开关开启、数值 `0`、最小 / 最大值、旧预设与实际 G-code 六个维度。
+
 ## 1. 本轮交付物自检
 
 - [x] `PARAMETER-INVENTORY.md`：120 个注册表参数、38 个设置字段、31 个客户端默认值键、31 个工作台可写键全部列名。
@@ -25,18 +27,22 @@
 | 工作台可写键 | 31（前端 26 + 后端独有 5） | 已列名，见 INVENTORY §1.4 |
 | 重复/候选项 | 热床预涂胶 5 键、支撑免抬 2 字段、无作用候选 2 键、deprecated 6 键 | 已列为候选并保留，见 OWNERSHIP §3.1、§5、§6.1 |
 | 0 语义明确项 | 注册表 11 组 + 设置 4 组 | 已列，见 SEMANTICS §1、§3.1 |
+| 全量零值审计命中 | M1.1 / M1.2 已实施；其余 13 组候选 + 9 组登记不一致 | 已列，见 SEMANTICS §7 |
 | 未确认项 | 显式列出，不用推测补齐 | 见本文 §4 |
 | 删除执行项 | **0 项** | 所有候选均未批准 |
+| 数值承载状态的新实施项 | **0 项** | M1.1 / M1.2 已改为显式开关 |
 
 ## 3. 执行阶段验收（M1–M4）
 
-### M1 归属重构（仅明确迁移）
+### M1 归属重构（显式开关 + 真实数值）
 
-- [ ] 设置页有速度（mm/s）与预热温度（°C）两格，量程来自后端 limits；注册表中 `bed_glue_speed_mode` / `bed_glue_speed` / `bed_glue_preheat_temp` **仍存在**并可读旧预设。
+- [ ] 设置页有 `customBedGlueSpeedEnabled` + `bedGlueSpeedMmS`（mm/s）、`customBedGluePreheatTempEnabled` + `bedGluePreheatTempC`（°C）两组「开关 + 数值」，量程来自后端 limits；注册表中 `bed_glue_speed_mode` / `bed_glue_speed` / `bed_glue_preheat_temp` **仍存在**并可读旧预设。
+- [ ] 两个自定义开关关闭时，`F` / `M190` 与从未加设置时逐字节一致；开启时按数值生效；数值 `0` 不再显示「跟随预设」。
+- [ ] 旧盘缺少新开关但数值 `> 0` 时推导开关为开，行为与改前一致；数值为 `0` 或缺字段时开关为关。
 - [ ] `glue_travel_speed_mode` / `glue_travel_speed` 仍存在；是否改跟机型空驶速度按决策执行，不默认删除。
-- [ ] `bed_glue_wait_seconds` 仍在修改参数，0 不输出 `G4`。
-- [ ] 新支撑免抬参数落在修改参数；`UnderSupportEnabled` / `UnderSupportMm` 旧 wire 字段仍保留兼容；设置页块是否隐藏按决策执行，**不删文案**。
-- [ ] 新参数 0 的语义按行为对照确认；原合法 0 未被擅自改判关闭。
+- [ ] `bed_glue_wait_seconds` 仍在修改参数，`0` 是真实「不等待」，不输出 `G4`。
+- [ ] 支撑免抬：`wiping.glue_edge_skip_enabled` + `wiping.glue_edge_skip_margin` 落在修改参数；`UnderSupportEnabled` / `UnderSupportMm` 旧 wire 字段仍保留兼容；设置页块是否隐藏按决策执行，**不删文案**。
+- [ ] 支撑免抬开关关闭时不执行；开启时阈值 `0` 按真实值处理；旧开关缺席时按 `underSupportEnabled` / `underSupportMm` 推导；两者不同时生效。
 - [ ] 8 个 `DELETE-CANDIDATE` 字段仍存在，保留理由与影响范围已登记；无擅自清理 layout/catalog/mock/fixtures/i18n/快照。
 - [ ] 工作台独有 5 键按决策 3 补界面或标注退休候选，字段保留。
 
@@ -114,3 +120,20 @@
 | 最终影响什么 | `PARAMETER-INVENTORY.md` IR/处理链 + M4 G-code 对照证据 |
 
 若某一项在五份文档中无法定位到唯一答案，视为验收未通过，需回到对应里程碑补齐。
+
+## 7. 本轮实施验证证据（2026-12-14）
+
+六维验收在代码层落地如下，`✓` 表示已跑并有输出：
+
+| 维度 | M1.1 热床预涂胶 | M1.2 支撑免抬 |
+| --- | --- | --- |
+| 开关关闭 | `pref_speed_overrides_preset_only_when_enabled` 断言走预设 1500 | `edge_skip_switch_is_the_only_authority_when_declared` 的 `Some(false)` 断言 |
+| 开关开启 | 同测试断言设置值 2400；`pref_preheat_*` 断言 `M190 S42` | 同测试 `Some(true)` 断言 |
+| 数值 `0` | 同测试断言开关开 + 0 ⇒ 0（真实值，不再跟随） | 同测试 `Some(true), 0.0` ⇒ `(true, 0.0)` |
+| 最小 / 最大值 | `postproc_prefs::out_of_range_values_are_clamped` | `edge_skip_params` 保留阈值原值，`max(0.0)` 仅挡非法负值 |
+| 旧预设 | `resolved()` 缺开关 + 历史数值 `> 0` ⇒ 推导开；`0` / 缺字段 ⇒ 关 | `edge_skip_falls_back_to_old_settings_only_when_switch_absent`（`None` 分支） |
+| 实际 G-code | `pref_preheat_*` 比对 `M190 S42` / `M190 S35`；postprocess 465 单元 + 集成样本全绿 | `glue_edge_band_reaches_ir` 与、`edge_skip_params` 判据；postprocess 465 单元全绿 |
+
+额外闸：`tsc -b` 通过；`cargo check -p mkpse-postprocess -p mkpse-preset -p mkp-support-ease --lib` 通过；`cargo test -p mkpse-preset` 70+ 项全绿；`cargo test -p mkp-support-ease --lib` **1011 项全绿**；`vitest valueText.test.ts` 8/8；`check:copy`、`check:i18n`、改动文件 ESLint 全绿；`presets diff` 无差异；`presets verify` 仍报「未发布」（预期，本轮不发布）。
+
+注册表计数从 120 → 122：上一笔 `glue_edge_skip_margin` 未同步三处写死的计数断言，本笔一并修正为 122（`registry.rs` / `normalize.rs` / `ipc/presets.rs`）。M5 审计登记的其余候选未实施。

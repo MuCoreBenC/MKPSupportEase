@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "e0a8fad18ed99d00",
+  "revision": "9847a524263e6688",
   "publishedAt": "2026-11-30T13:36:51Z",
   "brands": [
     {
@@ -4929,18 +4929,60 @@
         "serialization": null
       },
       {
+        "key": "wiping.glue_edge_skip_enabled",
+        "configKey": "GlueEdgeSkipEnabled",
+        "tomlKey": "glue_edge_skip_enabled",
+        "jsonKey": "glue_edge_skip_enabled",
+        "label": "启用边缘带支撑免抬",
+        "labelEn": "Enable edge support skip",
+        "labelJa": "エッジ帯のサポートスキップを有効にする",
+        "labelTw": "啟用邊緣帶支撐免抬",
+        "desc": "开启后按余量阈值跳过支撑面的抬笔。",
+        "descEn": "On: skip the lift over supports by the margin threshold.",
+        "descJa": "オンにすると余量しきい値でサポート面の持ち上げをスキップします。",
+        "descTw": "開啟後按餘量閾值跳過支撐面的抬筆。",
+        "tomlComment": "启用边缘带支撑免抬",
+        "valueType": "bool",
+        "uiComponent": "switch",
+        "defaultValue": false,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 6.65,
+          "sectionId": "glue_ironing"
+        },
+        "min": null,
+        "max": null,
+        "step": null,
+        "unit": null,
+        "parentKey": null,
+        "showWhen": null,
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
+        "serialization": null
+      },
+      {
         "key": "wiping.glue_edge_skip_margin",
         "configKey": "GlueEdgeSkipMargin",
         "tomlKey": "glue_edge_skip_margin",
         "jsonKey": "glue_edge_skip_margin",
-        "label": "边缘带支撑免抬",
-        "labelEn": "Edge support skip",
-        "labelJa": "エッジ帯のサポートスキップ",
-        "labelTw": "邊緣帶支撐免抬",
-        "desc": "0 跟随旧设置；填了才覆盖下方支撑免抬的余量阈值。",
-        "descEn": "0 follows the previous setting; fill in to override the under-support margin.",
-        "descJa": "0 は旧設定に従う。入力で下方サポートの余量を上書きします。",
-        "descTw": "0 跟隨舊設定；填了才覆蓋下方支撐免抬的餘量閾值。",
+        "label": "边缘带支撑免抬余量",
+        "labelEn": "Edge support skip margin",
+        "labelJa": "エッジ帯サポートスキップの余量",
+        "labelTw": "邊緣帶支撐免抬餘量",
+        "desc": "开关开启时才生效；0 是合法阈值，不再表示跟随旧设置。",
+        "descEn": "Active only when the switch is on; 0 is a real threshold, not 'follow previous'.",
+        "descJa": "スイッチがオンのときだけ有効。0 は実数値のしきい値で、旧設定に従うではありません。",
+        "descTw": "開關開啟時才生效；0 是合法閾值，不再表示跟隨舊設定。",
         "tomlComment": "边缘带支撑免抬(mm) 范围:0~2",
         "valueType": "float",
         "uiComponent": "number",
@@ -4967,7 +5009,7 @@
         "mergeGroup": null,
         "pinned": false,
         "omitWhenUnset": false,
-        "zeroSemantics": "Unset",
+        "zeroSemantics": "LiteralZero",
         "serialization": null
       },
       {
@@ -7847,6 +7889,10 @@
                 "paramKey": "wiping.glue_edge_lift"
               },
               {
+                "id": "item_wiping_glue_edge_skip_enabled",
+                "paramKey": "wiping.glue_edge_skip_enabled"
+              },
+              {
                 "id": "item_wiping_glue_edge_skip_margin",
                 "paramKey": "wiping.glue_edge_skip_margin"
               },
@@ -8293,8 +8339,8 @@
       "path": "delivery/mkp/presets/A1-standard.toml",
       "machineId": "A1",
       "versionId": "STANDARD",
-      "sha256": "f2f8e60ecd828ced303a5affe8709688c92a2f676da6003539d34b30379c7a90",
-      "size": 6782
+      "sha256": "817798f74d6bbfa00f798ef5cb5363869d45269a5385737d0c808847179afc05",
+      "size": 6843
     },
     {
       "kind": "mkp_preset",
@@ -8302,8 +8348,8 @@
       "path": "delivery/mkp/presets/A1-fast260326.toml",
       "machineId": "A1",
       "versionId": "FAST260326",
-      "sha256": "96979f3b6f773cb0baaafad404866b1e6fc7812c67be5766dacd7e4d8943ab27",
-      "size": 6787
+      "sha256": "a2c885a9ad64131ffb46914f762309ef5897d4255f62ffafc20e5d61aded36ad",
+      "size": 6848
     },
     {
       "kind": "mkp_preset",
@@ -8311,8 +8357,8 @@
       "path": "delivery/mkp/presets/A1-fast261111.toml",
       "machineId": "A1",
       "versionId": "FAST261111",
-      "sha256": "f2fa95e2a5002a346b1880c4d3dd68a234ac1919f4e155e65c35f45ab67d84d2",
-      "size": 6789
+      "sha256": "5e69485a3865a03014d2f4a91554121863cec9aa8ebaa9332722eda921a5a648",
+      "size": 6850
     },
     {
       "kind": "mkp_preset",
@@ -8320,8 +8366,8 @@
       "path": "delivery/mkp/presets/A1_MINI-standard.toml",
       "machineId": "A1_MINI",
       "versionId": "STANDARD",
-      "sha256": "824bceae3ab53b5082a41e5fdabb0df7d9ed626a140a9241d556844c957d2a06",
-      "size": 6790
+      "sha256": "e0bd26e3708c9d39bfcefd2f7b72f50438c7d174b93ead21394e74abdfc5d72c",
+      "size": 6851
     },
     {
       "kind": "mkp_preset",
@@ -8329,8 +8375,8 @@
       "path": "delivery/mkp/presets/A1_MINI-fast260326.toml",
       "machineId": "A1_MINI",
       "versionId": "FAST260326",
-      "sha256": "8c95d00465ca3b69815dd8c8d6933ae2e7bbdd4ccd76de69e3bcaa40752da956",
-      "size": 6790
+      "sha256": "200af81c608c3ae6b4409f456691b8986912b0d7c1430689002e6d6ad29ccb10",
+      "size": 6851
     },
     {
       "kind": "mkp_preset",
@@ -8338,8 +8384,8 @@
       "path": "delivery/mkp/presets/A1_MINI-fast261111.toml",
       "machineId": "A1_MINI",
       "versionId": "FAST261111",
-      "sha256": "0c9e2e5d438417502c445ed4805928e9f003654669d2be34f0fa366daf3216da",
-      "size": 6792
+      "sha256": "034210487e5a2ce3541e39ec7aeca18eee8f849cdb3adfe11a21426966fb3b5b",
+      "size": 6853
     },
     {
       "kind": "mkp_preset",
@@ -8347,8 +8393,8 @@
       "path": "delivery/mkp/presets/P1S-lite.toml",
       "machineId": "P1S",
       "versionId": "LITE",
-      "sha256": "2e682afe8689c6a942569257f9bebab295c55ff0c4fc54166ba86876ada9b307",
-      "size": 6931
+      "sha256": "71f89371151098351186f27bd53c6da07fe9c3b877450010e74cda33fdca71ca",
+      "size": 6992
     },
     {
       "kind": "mkp_preset",
@@ -8356,8 +8402,8 @@
       "path": "delivery/mkp/presets/X1C-lite.toml",
       "machineId": "X1C",
       "versionId": "LITE",
-      "sha256": "c4fa55ab14454dd68dffe49e2a537f290092d02311473b0b9f3019182eb79243",
-      "size": 6931
+      "sha256": "0e1668b942831f717a16116714e87b9080cd4450c53279665f4f7d4baf61a4c7",
+      "size": 6992
     },
     {
       "kind": "icon",
@@ -8568,14 +8614,14 @@
     }
   ],
   "generatedAtByFile": {
-    "A1-fast260326.toml": "2026-12-14T21:49:24+08:00",
-    "A1-fast261111.toml": "2026-12-14T21:49:24+08:00",
-    "A1-standard.toml": "2026-12-14T21:49:24+08:00",
-    "A1_MINI-fast260326.toml": "2026-12-14T21:49:24+08:00",
-    "A1_MINI-fast261111.toml": "2026-12-14T21:49:24+08:00",
-    "A1_MINI-standard.toml": "2026-12-14T21:49:24+08:00",
-    "P1S-lite.toml": "2026-12-14T21:49:24+08:00",
-    "X1C-lite.toml": "2026-12-14T21:49:24+08:00"
+    "A1-fast260326.toml": "2026-12-14T22:44:26+08:00",
+    "A1-fast261111.toml": "2026-12-14T22:44:26+08:00",
+    "A1-standard.toml": "2026-12-14T22:44:26+08:00",
+    "A1_MINI-fast260326.toml": "2026-12-14T22:44:27+08:00",
+    "A1_MINI-fast261111.toml": "2026-12-14T22:44:27+08:00",
+    "A1_MINI-standard.toml": "2026-12-14T22:44:27+08:00",
+    "P1S-lite.toml": "2026-12-14T22:44:27+08:00",
+    "X1C-lite.toml": "2026-12-14T22:44:27+08:00"
   },
   "structureSignature": "2242174c52e8a9b6",
   "minClientVersion": "0.0.6",

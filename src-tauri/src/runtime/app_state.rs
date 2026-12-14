@@ -406,10 +406,16 @@ pub struct PostprocPrefs {
     /// 热床涂胶是**只涂擦料塔位置**（`false`，出厂）还是**所有模型首层都涂**（`true`）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bed_glue_all_models: Option<bool>,
-    /// 热床预涂胶走笔速度（mm/s）。`None` / `0` = 跟随预设，不覆盖老产物。
+    /// 自定义预涂胶走笔速度开关。缺字段时按历史数值推导（> 0 ⇒ 开），避免旧盘失效。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_bed_glue_speed_enabled: Option<bool>,
+    /// 热床预涂胶走笔速度（mm/s），仅当 `custom_bed_glue_speed_enabled` 为真时生效。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bed_glue_speed_mm_s: Option<f64>,
-    /// 涂胶前热床预热温度（°C）。`None` / `0` = 跟随预设。
+    /// 自定义涂胶前预热温度开关。缺字段时按历史数值推导（> 0 ⇒ 开）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_bed_glue_preheat_temp_enabled: Option<bool>,
+    /// 涂胶前热床预热温度（°C），仅当 `custom_bed_glue_preheat_temp_enabled` 为真时生效。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bed_glue_preheat_temp_c: Option<f64>,
     /// **强制校准模式**（2026-11-12）：不看 3MF 里那条身份，只按模型实测外形认校准件。
@@ -618,10 +624,22 @@ impl PostprocPrefs {
                 .clamp(XY_DWELL_MIN, XY_DWELL_MAX),
             bed_glue_enabled: self.bed_glue_enabled.unwrap_or(d.bed_glue_enabled),
             bed_glue_all_models: self.bed_glue_all_models.unwrap_or(d.bed_glue_all_models),
+            /* 旧盘没有开关字段：历史数值 > 0 时推导开关为开，保留改前行为；
+             * 新盘显式给了开关则以开关为准，数值 0 不再表示「跟随」。 */
+            custom_bed_glue_speed_enabled: self
+                .custom_bed_glue_speed_enabled
+                .unwrap_or(self.bed_glue_speed_mm_s.unwrap_or(d.bed_glue_speed_mm_s) > 0.0),
             bed_glue_speed_mm_s: self
                 .bed_glue_speed_mm_s
                 .unwrap_or(d.bed_glue_speed_mm_s)
                 .clamp(BED_GLUE_SPEED_MM_S_MIN, BED_GLUE_SPEED_MM_S_MAX),
+            custom_bed_glue_preheat_temp_enabled: self
+                .custom_bed_glue_preheat_temp_enabled
+                .unwrap_or(
+                    self.bed_glue_preheat_temp_c
+                        .unwrap_or(d.bed_glue_preheat_temp_c)
+                        > 0.0,
+                ),
             bed_glue_preheat_temp_c: self
                 .bed_glue_preheat_temp_c
                 .unwrap_or(d.bed_glue_preheat_temp_c)
@@ -699,7 +717,7 @@ pub const UNDER_SUPPORT_MM_DEFAULT: f64 = 0.5;
 pub const UNDER_SUPPORT_MM_MIN: f64 = 0.0;
 pub const UNDER_SUPPORT_MM_MAX: f64 = 2.0;
 
-/// 热床预涂胶覆盖值：0 = 跟随预设，不改老产物。
+/// 热床预涂胶自定义值的出厂镜像与量程；是否覆盖预设由布尔开关决定，不再用 0 当哨兵。
 pub const BED_GLUE_SPEED_MM_S_DEFAULT: f64 = 0.0;
 pub const BED_GLUE_SPEED_MM_S_MIN: f64 = 0.0;
 pub const BED_GLUE_SPEED_MM_S_MAX: f64 = 100.0;
@@ -803,9 +821,11 @@ pub struct ResolvedPostprocPrefs {
     pub xy_calibration_dwell_sec: i64,
     pub bed_glue_enabled: bool,
     pub bed_glue_all_models: bool,
-    /// 0 = 跟随预设（见 [`PostprocPrefs::bed_glue_speed_mm_s`]）
+    /// 自定义速度开关（见 [`PostprocPrefs::custom_bed_glue_speed_enabled`]）
+    pub custom_bed_glue_speed_enabled: bool,
     pub bed_glue_speed_mm_s: f64,
-    /// 0 = 跟随预设（见 [`PostprocPrefs::bed_glue_preheat_temp_c`]）
+    /// 自定义预热温度开关（见 [`PostprocPrefs::custom_bed_glue_preheat_temp_enabled`]）
+    pub custom_bed_glue_preheat_temp_enabled: bool,
     pub bed_glue_preheat_temp_c: f64,
     /// **强制校准模式**：只看外形认校准件（见 [`PostprocPrefs::force_calibration_mode`]）
     pub force_calibration_mode: bool,

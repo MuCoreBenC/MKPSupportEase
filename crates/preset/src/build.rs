@@ -303,6 +303,7 @@ pub fn build(
         0
     };
     ir.glue.edge_lift = cfg.wiping.glue_edge_lift;
+    ir.glue.edge_skip_enabled = cfg.wiping.glue_edge_skip_enabled;
     ir.glue.edge_skip_margin = cfg.wiping.glue_edge_skip_margin;
     ir.glue.sparse_ratio = cfg.wiping.glue_sparse_ratio;
     ir.glue.pass_count = cfg.wiping.glue_pass_count;
@@ -1256,12 +1257,39 @@ mod tests {
 
     #[test]
     fn glue_edge_band_reaches_ir() {
-        let cfg: TomlConfig =
-            toml::from_str("[wiping]\nglue_edge_lines = 3\nglue_edge_lift = 1.5\nglue_edge_skip_margin = 0.75\n").unwrap();
+        let cfg: TomlConfig = toml::from_str(
+            "[wiping]\nglue_edge_lines = 3\nglue_edge_lift = 1.5\nglue_edge_skip_enabled = true\nglue_edge_skip_margin = 0.75\n",
+        )
+        .unwrap();
         let ir = build(&cfg, None, CalibrationExecMode::Fallback).unwrap();
         assert_eq!(ir.glue.edge_lines, 3);
         assert!((ir.glue.edge_lift - 1.5).abs() < f64::EPSILON);
+        assert_eq!(ir.glue.edge_skip_enabled, Some(true));
         assert!((ir.glue.edge_skip_margin - 0.75).abs() < f64::EPSILON);
+    }
+
+    /// 老预设没写开关 ⇒ `None`，由 pass1 用旧设置推导；显式 false 不能被当成缺字段。
+    #[test]
+    fn glue_edge_skip_switch_distinguishes_absent_from_false() {
+        let old: TomlConfig = toml::from_str("[wiping]\nglue_edge_skip_margin = 0.5\n").unwrap();
+        assert_eq!(
+            build(&old, None, CalibrationExecMode::Fallback)
+                .unwrap()
+                .glue
+                .edge_skip_enabled,
+            None
+        );
+        let off: TomlConfig = toml::from_str(
+            "[wiping]\nglue_edge_skip_enabled = false\nglue_edge_skip_margin = 0.5\n",
+        )
+        .unwrap();
+        assert_eq!(
+            build(&off, None, CalibrationExecMode::Fallback)
+                .unwrap()
+                .glue
+                .edge_skip_enabled,
+            Some(false)
+        );
     }
 
     /// 旧口径开着（10%）而新键没写：按默认条数接过来，不许把人家正开着的功能悄悄关掉。

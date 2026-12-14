@@ -4,7 +4,17 @@
 
 > **2026-12-14 修正**：语义统一不得改变原有正常行为。不得把合法 `0` 改成关闭，不得把关闭 `0` 改成普通数值，不得擅自改默认值/量程/步进/处理逻辑/G-code。所有「目标」列里的迁移或收紧都是候选，需验证行为不变并获批准后才执行。
 
+> **2026-12-14 正式原则：开关负责状态，数值负责数值。** 功能状态的唯一载体是布尔开关或枚举；数值参数只表达真实业务量。禁止「`0` = 关闭 / 跟随 / 自动 / 不覆盖 / 用旧设置」这类把功能状态塞进数字的写法。旧字段保留可读；但凡数值仍同时承担状态，必须新增显式开关拆开。少一个控件不构成理由，G-code 参数的清晰与可预测优先。
+
 ## 0. 总则
+
+### 0.05 状态与数值分离（最高优先级）
+
+- 一条规则：**功能是否执行 → 布尔开关；执行到什么程度 → 数值。**
+- 禁止数值 `0` 兼任「关闭 / 跟随上一档 / 自动推导 / 不覆盖 / 用旧设置」；这类语义一律拆成显式字段，并在 DTO、IR、处理逻辑、界面四处用同一判据。
+- 合法零值（`LiteralZero` / `NoEffect`，真实业务就是 0）保留为数值，不为了「统一」强行加开关；典型如 `bed_glue_wait_seconds = 0`（不等待）、`glue_sparse_ratio = 0`（不稀疏）。
+- `Auto` / `Unset` / `Disabled` 三类**当前仍是现状**；本报告把它们逐项列为候选，只有经行为对照与明确批准（本轮已批准的 M1.1 / M1.2 见 `PARAMETER-REFACTOR-PLAN.md`）才拆成显式开关。未批准前不得擅自改判。
+- 审计发现的具体命中项见本文 §7。
 
 ### 0.1 五种状态必须分开
 
@@ -144,3 +154,37 @@
 4. 空串（G-code / 模式字符串）与 `null` 的区别是否需要在 DTO 层显式建模。
 5. `Auto = Derived` 的机器推导值目前是否有统一注册表字段；若没有，新增字段前须先定义推导来源，不允许前端现算。
 6. 任何 `0` 语义调整是否改变 G-code/切片结果；未做行为对照不得执行。
+
+## 7. 全局审计：数值 0 承担功能状态的命中项（2026-12-14）
+
+来源：`code-explorer` 对 120 个注册表参数与设置字段的只读审计。原则见 §0.05。**本表只登记，除 M1.1 / M1.2 外不实施改动**；每项均保留原字段与历史配置。
+
+### 7.1 已批准实施（M1.1 / M1.2）
+
+| 字段 | 现状判据 | 新模型 |
+| --- | --- | --- |
+| `bedGlueSpeedMmS` | `> 0` 覆盖预设，`0` 跟随（`bed_glue.rs:85`；`BedGlueSection.tsx:113`） | 新增 `customBedGlueSpeedEnabled` 开关；开关开才用数值 |
+| `bedGluePreheatTempC` | 设置 `>0` → 覆盖，预设 `>0` → 跟随，否则 50（`bed_glue.rs:169`） | 新增 `customBedGluePreheatTempEnabled` 开关；开关开才用数值 |
+| `glue_edge_skip_margin` | `>0` 覆盖旧设置，`0` 跟随（`pass1/mod.rs:1343`） | 新增 `glue_edge_skip_enabled`；`0` 为真实阈值；旧设置只读兼容 |
+
+### 7.2 仅登记候选（本轮不改行为）
+
+| 字段 / 参数 | 命中形态 | 证据 | 处理 |
+| --- | --- | --- | --- |
+| `wiping.bed_glue_speed` / `glue_travel_speed`（custom 档） | `custom > 0` 才生效，`0` 回落到涂胶速度 | `bed_glue.rs:70` | 候选：与 `*_mode` 枚举共用一处判据，待批准 |
+| `wiping.glue_z_lift_height_first_layers` / `glue_z_lift_height` | 两级 `>0` 兜底，`0` 跟下一档 / 6mm | `bed_glue.rs:107` | 候选：明确 `Unset` 语义并登记推导来源 |
+| `wiping.glue_inter_model_lift_height` | `>0` 取值，`0` 回退 2mm | `bed_glue.rs:130` | 候选：收紧下限为候选，需行为对照 |
+| `wiping.glue_edge_lines` / `glue_edge_lift` | `<=0` 关闭边缘带 | `edge_band.rs:518`；`types.rs:342` | 候选：加显式启用开关，保留旧 0 读法 |
+| `wiping.ironing_coverage_threshold` | `0` 为「重叠即覆盖」独立分支，choices 写「关闭」=0 | `model_iface.rs:263`；`mod.rs:1150,1217` | 候选：拆枚举档位 |
+| `wiping.wipe_retract_amount` | `==0` 自动取 0.38 | `types.rs:249`；`build.rs:181` | 候选：登记 `Auto` 推导来源 |
+| `toolhead.MKP_extrude` | `0` = 自动（登记 `Auto`，一致但违反新原则） | `build.rs:507`；`valueText.ts:121` | 候选：保留现状，显示「自动」 |
+| `toolhead.MKP_retract_speed` / `MKP_extrude_speed` | `<=0` 用内核默认 25 | `build.rs:531,534`；`defaults.rs:60,63` | 候选：登记 `Unset` 推导 |
+| IR 机器字段 6 项（travel_speed / nozzle_diameter / first_layer_height / typical_layer_height / retract_length / wall_print_speed） | `==0.0` 即未填，统一兜底 | `ir/defaults.rs:27-44` | 候选：属于 IR 内部，非注册表，保留 |
+| `wiping.ironing_keepout` | `>0` 才启用扩展抑制，`showWhen gt 0` | `build.rs:261`；`model_iface.rs:306`；`registry:2905` | 候选：数值与显示开关共存，待批准 |
+| `debugDwellSec` | UI 有 Switch，后端把显式 0 折成 None | `DebugPrefsModal.tsx:390,806`；`app_state.rs:604-608` | 候选：已用布尔，仅文案需说清后果 |
+| `wiping.bed_glue_wait_seconds` / `rib_extra_length` / `glue_sparse_ratio` | 字面零 / 不生效，登记与代码一致 | `registry:2656,3310,2090` | 保持现状（真实零值，非状态） |
+| `zeroSemantics = "Invalid"` | 120 项未使用 | `param_registry.toml` | 保持现状 |
+
+### 7.3 zeroSemantics 登记与实际判据不一致（仅登记）
+
+`glue_edge_skip_margin`（`Unset` 实为覆盖）、`ironing_coverage_threshold`（`Unknown` 实为独立分支）、`glue_inter_model_lift_height`（`Unknown` 实为回退）、`glue_z_lift_height*` / `bed_glue_speed*` / `bed_glue_preheat_temp`（`Unknown`/`Unset` 实为兜底）、`wipe_retract_amount`（`Unknown` 实为自动）、`glue_edge_lines` / `glue_edge_lift` / `ironing_keepout`（`Disabled` 与代码一致但数字承载关闭）。这些只作登记，待各自的行为对照与批准后再按 §0.05 拆分。

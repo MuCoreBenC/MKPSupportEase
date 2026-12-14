@@ -227,6 +227,10 @@ id = 'item_wiping_glue_edge_lift'
 paramKey = 'wiping.glue_edge_lift'
 
 [[tabs.sections.items]]
+id = 'item_wiping_glue_edge_skip_enabled'
+paramKey = 'wiping.glue_edge_skip_enabled'
+
+[[tabs.sections.items]]
 id = 'item_wiping_glue_edge_skip_margin'
 paramKey = 'wiping.glue_edge_skip_margin'
 

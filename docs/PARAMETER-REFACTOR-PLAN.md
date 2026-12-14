@@ -4,13 +4,15 @@
 
 > **2026-12-14 修正**：原计划把审计中的 `DELETE` 当成已批准删除，这是错误的。现修订为：120 个注册表参数、deprecated 字段、历史配置全部默认保留；`DELETE-CANDIDATE` 只登记证据，不执行。实施范围只含**明确的参数迁移**与**语义统一规则**，任何删除/退休必须单独批准。
 
+> **2026-12-14 原则调整（已批准）**：功能状态一律由布尔开关 / 枚举承载，数值只表达真实数值。原 M1.1「`0` = 跟随预设」与 M1.2「`0` = 跟随旧设置」的过渡模型作废，改为显式开关。以**新提交追加**，不改写已落下的三个历史提交。
+
 **本轮不执行**。边界：不推进 `publishSerial`、不打 tag、不写 `release.json`、不做软件发版；如改动注册表字节，按仓库既有 `presets` 流程生成/同步产物，但不进入发布动作。
 
 ## 0. 执行总原则
 
 1. **保留原则**：现有参数默认保留，包括 `deprecated = true` 的参数、暂缺界面入口的字段、旧 TOML/fixtures/快照/i18n 文案。
 2. **归属原则**：按「机器/全局 → 设置；切片工艺 → 修改参数」确定唯一权威来源；旧字段转为兼容读取，不直接删。
-3. **语义原则**：统一 `0`、`null`、默认值、关闭、自动推导的定义；不改变原有正常行为。
+3. **语义原则**：**开关负责功能状态，数值只表达数值**；禁止用 `0` 表达关闭 / 跟随 / 自动 / 不覆盖。统一 `null`、默认值、关闭、自动推导的定义；不改变原有正常行为。
 4. **去重原则**：先定唯一权威，再收敛重复可写入口；重复字段保留为候选，不直接删字段。
 5. **删除原则**：只有明确证据 + 明确批准才允许删除；本计划不含任何已批准删除项。
 6. **行为保护**：不得为统一结构改默认值、量程、步进、处理逻辑、G-code 输出或切片结果。
@@ -31,11 +33,12 @@
 
 | 项 | 动作 |
 | --- | --- |
-| `bed_glue_speed_mode` + `bed_glue_speed` | 设置页新增一格 `bedGlueSpeedMmS`（量程/默认值按现有行为对照确认后定，候选 10–100 / 30）；注册表中两格**保留为兼容/历史字段**，不再作为权威可写入口 |
+| `bed_glue_speed_mode` + `bed_glue_speed` | 设置页新增 `customBedGlueSpeedEnabled` 开关 + `bedGlueSpeedMmS` 数值（量程 0–100 / 默认 0，量程不改）；开关关闭时完全走预设链路，开启时按数值（含真实 `0`，不出现 `F0` 由量程与文案约束）。注册表两格**保留为兼容/历史字段**，不再作为新增权威 |
 | `glue_travel_speed_mode` + `glue_travel_speed` | 段间横移改跟机型空驶速度为 `DERIVE-CANDIDATE`；**两格保留**，是否停止生效待行为对照与批准 |
-| `bed_glue_preheat_temp` | 设置页新增 `bedGluePreheatTempC`（候选 30–60 / 50），写 `M190`；注册表旧键**保留兼容** |
-| `bed_glue_wait_seconds` | 保留在修改参数，不动 |
-| 子项披露 | 沿用 `bedGlueEnabled` 总开关展开；关闭时是否仍显示数值框按决策 4 |
+| `bed_glue_preheat_temp` | 设置页新增 `customBedGluePreheatTempEnabled` 开关 + `bedGluePreheatTempC` 数值（量程 0–60 / 默认 0，量程不改），写 `M190`；注册表旧键**保留兼容** |
+| `bed_glue_wait_seconds` | 保留在修改参数，不动（`0` 是真实「不等待」，不拆开关） |
+| 子项披露 | 沿用 `bedGlueEnabled` 总开关展开；关闭隐藏全部子项。速度 / 温度由各自自定义开关披露数值框：开启显示、关闭隐藏（决策 4 已按此落实） |
+| 旧盘兼容 | wire 缺少两个新开关时：历史数值为 `> 0` ⇒ 推导开关为开；否则为关。缺字段的旧机器行为逐字节不变 |
 
 - 涉及文件：`src/app/settings/BedGlueSection.tsx`、`src/api/contract.ts`、`src/api/mock.ts`、`src/app/state/usePostprocPrefs.ts`、`src-tauri/src/runtime/{app_state,postproc_prefs}.rs`、`src-tauri/src/ipc/prefs.rs`、`crates/postprocess/src/ir/types.rs`、`crates/postprocess/src/pipeline/bed_glue.rs`、`src/i18n/{zh-CN,zh-TW,en,ja}.ts`、`src/workbench/views/DefaultsPage.tsx`、`src-tauri/src/workbench/app/defaults.rs`。`presets/registry/param_registry.toml` 与预设 TOML/fixtures **保留旧键**，仅在必要时改注释说明权威来源。
 - 前置条件：决策 4 确认；G-code 行为对照通过；不推进发布序号。
@@ -49,10 +52,10 @@
 
 | 项 | 动作 |
 | --- | --- |
-| `underSupportEnabled` + `underSupportMm` | 新增单一工艺参数（建议名 `wiping.glue_edge_skip_margin`，最终名按决策 5）作为权威；设置页两字段**保留为兼容读取**，不直接删除 wire/DTO/后端字段 |
+| `underSupportEnabled` + `underSupportMm` | 新增 `wiping.glue_edge_skip_enabled` 布尔开关 + 既有 `wiping.glue_edge_skip_margin` 阈值作为权威；设置页两字段**保留为兼容读取**，不直接删除 wire/DTO/后端字段 |
 | 设置页块 | `UnderSupportSection.tsx` **先保留**；待决策确认是否隐藏为「旧版兼容」或迁出。历史文案不清理 |
-| DTO/后端 | `PostprocPrefs` / `PrefsIr` / wire 两字段保留；新参数从预设侧注入，旧字段仍可解析历史盘 |
-| 判据 | 0 的现有行为先记录；是否改为「关闭支撑识别」需行为对照与批准，不得直接改 |
+| DTO/后端 | `PostprocPrefs` / `PrefsIr` / wire 两字段保留；新开关与阈值从预设侧注入，旧字段仍可解析历史盘 |
+| 判据 | `glue_edge_skip_enabled` 为开时才执行边缘带支撑免抬；`glue_edge_skip_margin` 的 `0` 是合法阈值，不再表示「跟随旧设置」。新开关缺席时按旧设置推导；两者不得同时生效 |
 
 - 涉及文件：`src/app/settings/UnderSupportSection.tsx`、`src/app/settings/PageSettings.tsx`、`src/api/contract.ts`、`src/api/mock.ts`、`src/app/state/usePostprocPrefs.ts`、`src-tauri/src/runtime/{app_state,postproc_prefs}.rs`、`src-tauri/src/ipc/prefs.rs`、`presets/registry/param_registry.toml`、`crates/postprocess/src/ir/types.rs`、`crates/postprocess/src/postproc/pass1/{mod,edge_band}.rs`、`src/i18n/**`、`src/workbench/views/DefaultsPage.tsx`、`src-tauri/src/workbench/app/defaults.rs`。
 - 前置条件：决策 5（命名）确认；`0` 行为对照通过；新参数排在「边缘抬起高度」后、与边缘带条数共用 width 判据。
@@ -107,11 +110,17 @@
 | 候选保留扫描 | 全仓检索 `DELETE-CANDIDATE` 字段 | 全部仍存在；无擅自删除 |
 | 构建闸 | `npm run lint`、`npm run version:check`、相关模块测试 | 全绿；不触发发布 |
 
+## M5：全量零值状态审计（2026-12-14，登记）
+
+- 覆盖：120 个注册表参数 + 38 个设置字段 + 6 个 IR 机器字段。
+- 结果：除 M1.1 / M1.2 外另发现 13 组数值承担状态的候选（`PARAMETER-SEMANTICS-SPEC.md` §7.2）和 9 组登记不一致（`§7.3`）。
+- 处置：只登记证据、证据路径与建议类别；**不擅自改行为**。合法字面零（`bed_glue_wait_seconds`、`glue_sparse_ratio`、`rib_extra_length`）明确保持现状。
+- 已实施：仅 M1.1（显式自定义开关）与 M1.2（显式启用开关）。
+
 ## 执行顺序与回滚
 
 1. M2 先做语义**登记与显示一致性**，把现有行为钉死，避免迁移时误改 0。
-2. M1.2（支撑免抬）再做，改动面小且有历史样本可对照；旧字段保留。
-3. M1.1（热床预涂胶）随后做，注意 G-code 对照与旧键兼容。
-4. M3 固化规则，M4 验收。`DELETE-CANDIDATE` 始终不进入执行。
+2. M5 全量审计登记候选；M1.2、M1.1 按已批准的显式开关方案重构，旧字段保留。
+3. M3 固化规则，M4 验收。`DELETE-CANDIDATE` 与 M5 候选项始终不进入执行。
 
 回滚按里程碑粒度：`git revert` 对应提交；预设产物按 `presets generate` 回归，不手工改 catalog/manifest。任何一步出现「新目录已生效、旧版本已丢」类风险，停在原地按 `docs/PRESET-WORKFLOW.md` 处理。

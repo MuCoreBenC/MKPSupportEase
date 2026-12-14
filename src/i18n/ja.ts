@@ -227,10 +227,14 @@ export const ja: Record<StringKey, string> = {
   'settings.glue.enableNote': 'レベリング後、検査ライン前に塗布。校正パーツでは塗布しません。',
   'settings.glue.allModels': 'すべてのモデルの 1 層目にも塗布',
   'settings.glue.allModelsNote': 'オフはタワーのみ、オンは各モデルの 1 層目にも塗布します。',
+  'settings.glue.customSpeed': '塗布速度のカスタム',
+  'settings.glue.customSpeedNote': 'オンは下の値、オフはプリセットを使用',
   'settings.glue.speed': '塗布速度',
-  'settings.glue.speedNote': '0 はプリセットに従う。入力で上書き',
+  'settings.glue.speedNote': '0 mm/s は移動なし',
+  'settings.glue.customPreheat': '予熱温度のカスタム',
+  'settings.glue.customPreheatNote': 'オンは下の値、オフはプリセットを使用',
   'settings.glue.preheat': 'ベッド予熱温度',
-  'settings.glue.preheatNote': '0 はプリセットに従う。入力で上書き',
+  'settings.glue.preheatNote': '入力した値まで予熱します',
   'settings.glue.followPreset': 'プリセットに従う',
 
   /* 設定画面：下支持の余白（実験、2026-11-17） */

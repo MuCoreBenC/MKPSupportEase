@@ -145,7 +145,10 @@ pub struct WipingConfig {
     /// 边缘带上涂胶段的落笔抬高（mm）。`0` = 关。
     #[serde(default)]
     pub glue_edge_lift: f64,
-    /// 边缘带支撑免抬（mm）。`0` = 跟随旧设置；填了才覆盖下方支撑余量。
+    /// 边缘带支撑免抬开关。缺字段（`None`）表示老预设，由旧设置推导，见 `apply_to_ir`。
+    #[serde(default)]
+    pub glue_edge_skip_enabled: Option<bool>,
+    /// 边缘带支撑免抬阈值（mm），仅在 `glue_edge_skip_enabled` 为真时生效；`0` 是合法阈值。
     #[serde(default)]
     pub glue_edge_skip_margin: f64,
     /// **已退役**（2026-11-16）：旧的「涂胶面四周向内收 mm」。

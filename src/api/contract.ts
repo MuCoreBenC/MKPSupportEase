@@ -2967,9 +2967,13 @@ export interface ResolvedPostprocPrefs {
   xyCalibrationDwellSec: number
   bedGlueEnabled: boolean
   bedGlueAllModels: boolean
-  /** 0 = 跟随预设，填了才覆盖 */
+  /** 自定义预涂胶速度开关；关时走预设 */
+  customBedGlueSpeedEnabled: boolean
+  /** 预涂胶速度（mm/s），仅当 `customBedGlueSpeedEnabled` 为真时生效 */
   bedGlueSpeedMmS: number
-  /** 0 = 跟随预设，填了才覆盖 */
+  /** 自定义预热温度开关；关时走预设 */
+  customBedGluePreheatTempEnabled: boolean
+  /** 预热温度（°C），仅当 `customBedGluePreheatTempEnabled` 为真时生效 */
   bedGluePreheatTempC: number
   /**
    * **强制校准模式**：不看 3MF 里那条身份，只按模型实测外形认校准件。
@@ -3036,9 +3040,11 @@ export interface PostprocPrefsWire {
   xyCalibrationDwellSec?: number | null
   bedGlueEnabled?: boolean | null
   bedGlueAllModels?: boolean | null
-  /** `null` = 跟随预设；`0` 也表示跟随预设 */
+  /** 自定义速度开关；`null` = 回出厂（关） */
+  customBedGlueSpeedEnabled?: boolean | null
   bedGlueSpeedMmS?: number | null
-  /** `null` = 跟随预设；`0` 也表示跟随预设 */
+  /** 自定义预热温度开关；`null` = 回出厂（关） */
+  customBedGluePreheatTempEnabled?: boolean | null
   bedGluePreheatTempC?: number | null
   /** **强制校准模式**：`null` = 回到出厂档（关） */
   forceCalibrationMode?: boolean | null
@@ -3126,7 +3132,9 @@ export interface PostprocPrefsView {
     glueBottomEnabled: boolean
     bedGlueEnabled: boolean
     bedGlueAllModels: boolean
+    customBedGlueSpeedEnabled: boolean
     bedGlueSpeedMmS: number
+    customBedGluePreheatTempEnabled: boolean
     bedGluePreheatTempC: number
     autoTowerPosition: string
   }

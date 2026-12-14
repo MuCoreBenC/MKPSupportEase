@@ -4,6 +4,8 @@
 
 > **2026-12-14 修正**：审计标记不等于批准删除。原稿中的 `DELETE` 全部改为 `DELETE-CANDIDATE`（删除/退休候选），只登记证据，不进入执行。现有 120 个注册表参数、deprecated 字段、历史 TOML/fixtures 全部默认保留；未获明确批准，不删除任何字段或配置。
 
+> **2026-12-14 正式原则**：同一业务功能只允许**一个可写权威来源**，且**功能状态必须由布尔开关 / 枚举承载，数值只表达真实数值**。不得为了减少控件把「关闭 / 跟随 / 自动 / 不覆盖 / 用旧设置」塞进数字 `0`；发现这类写法时新增显式开关拆开，旧字段保留为兼容读取，不直接删除。
+
 ## 0. 判据、保留原则与判定码
 
 唯一归属判据：**跟机器/全局走、一开全盘生效的 → 设置；跟某份切片工艺走、随预设版本走的 → 修改参数。**
@@ -28,6 +30,8 @@
 5. **历史配置**：旧预设、fixtures、快照、i18n 文案一律不擅自清理；即使字段退休，也要确认是否仍承担旧预设读取或历史数据识别职责。
 
 补充规则：**一个业务含义只允许一个权威参数来源**。前端/后端默认值镜像不算第二来源，但必须一致；同一功能不得同时有布尔开关 + 数字阈值两个**可写**入口。
+
+状态字段规则：布尔开关（或枚举档位）是「这一功能是否执行 / 走哪条路」的唯一判据；数值阈值只在开关判定为执行后表达程度。典型落地：M1.1 的 `bedGlueSpeedMmS` / `bedGluePreheatTempC` 分别配 `customBedGlueSpeedEnabled` / `customBedGluePreheatTempEnabled`；M1.2 的 `glue_edge_skip_margin` 配 `glue_edge_skip_enabled`，`0` 是真实阈值。旧字段只作兼容读取入口，不能与新字段同时生效——新开关缺席时用旧字段推导，新开关显式给出时以新字段为准。
 
 ## 1. 设置页 38 个 wire 字段
 
@@ -137,9 +141,9 @@
 
 | 业务含义 | 当前多处 | 判定（不删字段） |
 | --- | --- | --- |
-| 热床预涂胶走笔速度 | 注册表 2 格 + `GlueIr` 2 字段 + 预设 TOML/fixtures | 唯一权威迁往设置（一格 mm/s）；旧键保留为兼容/历史字段，是否退休待批准 |
-| 热床预热温度 | 注册表 1 格 + `GlueIr` + 预设 TOML | 唯一权威迁往设置；旧键保留 |
-| 下方支撑免抬 | 设置 2 格 + wire/app_state/client-defaults + i18n 6 键×四语 | 唯一权威候选为修改参数一格阈值；旧字段与文案先保留，待批准 |
+| 热床预涂胶走笔速度 | 注册表 2 格 + `GlueIr` 2 字段 + 预设 TOML/fixtures + 设置 1 格 | 唯一权威迁往设置：`customBedGlueSpeedEnabled` 开关 + `bedGlueSpeedMmS` 数值；旧键保留为兼容/历史字段，是否退休待批准 |
+| 热床预热温度 | 注册表 1 格 + `GlueIr` + 预设 TOML + 设置 1 格 | 唯一权威迁往设置：`customBedGluePreheatTempEnabled` 开关 + `bedGluePreheatTempC` 数值；旧键保留 |
+| 下方支撑免抬 | 设置 2 格 + wire/app_state/client-defaults + i18n 6 键×四语 + 注册表 1 格 | 唯一权威为修改参数：`glue_edge_skip_enabled` 开关 + `glue_edge_skip_margin` 阈值（`0` 为真实值）；旧设置字段保留兼容读取，不与之同时生效 |
 | `glue_z_compensation_enabled` vs `mode` | 注册表两格，前者 deprecated | 权威候选为 `mode`；前者保留，合并待批准 |
 | `skipVibrationCalibration` 默认值 | `mock.ts:3895` resolved=false；factory/后端/`client-defaults.toml:20` true | 同一权威源镜像不一致，属缺陷；按后端统一 mock，不删字段 |
 | 参数默认值/量程 | `client-defaults.toml` + `app_state.rs` 常量 + `mock.ts` + `contract.ts` limits | 允许镜像，但必须由生成器/单测咬合；禁止界面另写一份 |

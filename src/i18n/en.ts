@@ -225,10 +225,14 @@ export const en: Record<StringKey, string> = {
   'settings.glue.enableNote': 'Glue after leveling, before the test line. Skipped for calibration parts.',
   'settings.glue.allModels': 'Also glue each model’s first layer',
   'settings.glue.allModelsNote': 'Off: tower only. On: also each model’s first layer.',
+  'settings.glue.customSpeed': 'Custom speed',
+  'settings.glue.customSpeedNote': 'On: use the value below. Off: use the preset.',
   'settings.glue.speed': 'Glue speed',
-  'settings.glue.speedNote': '0 follows the preset, fill to override',
+  'settings.glue.speedNote': '0 mm/s means no travel',
+  'settings.glue.customPreheat': 'Custom preheat temp',
+  'settings.glue.customPreheatNote': 'On: use the value below. Off: use the preset.',
   'settings.glue.preheat': 'Bed preheat temp',
-  'settings.glue.preheatNote': '0 follows the preset, fill to override',
+  'settings.glue.preheatNote': 'The value is the target temperature',
   'settings.glue.followPreset': 'Follow preset',
 
   /* Settings: under-support margin (experimental, 2026-11-17) */

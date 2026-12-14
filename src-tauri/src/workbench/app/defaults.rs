@@ -225,9 +225,21 @@ const EDITABLE: &[Spec] = &[
     },
     Spec {
         section: Section::Prefs,
+        key: "CustomBedGlueSpeedEnabled",
+        label: "自定义预涂胶速度",
+        kind: Kind::Bool,
+    },
+    Spec {
+        section: Section::Prefs,
         key: "BedGlueSpeedMmS",
         label: "预涂胶速度",
         kind: Kind::Number,
+    },
+    Spec {
+        section: Section::Prefs,
+        key: "CustomBedGluePreheatTempEnabled",
+        label: "自定义预热温度",
+        kind: Kind::Bool,
     },
     Spec {
         section: Section::Prefs,
@@ -352,7 +364,11 @@ fn value_of_prefs(prefs: &postprocess::ir::PrefsIr, key: &str) -> Option<Value> 
         "XyCalibrationDwellSec" => Value::from(prefs.xy_calibration_dwell_sec),
         "BedGlueEnabled" => Value::Bool(prefs.bed_glue_enabled),
         "BedGlueAllModels" => Value::Bool(prefs.bed_glue_all_models),
+        "CustomBedGlueSpeedEnabled" => Value::Bool(prefs.custom_bed_glue_speed_enabled),
         "BedGlueSpeedMmS" => Value::from(prefs.bed_glue_speed_mm_s),
+        "CustomBedGluePreheatTempEnabled" => {
+            Value::Bool(prefs.custom_bed_glue_preheat_temp_enabled)
+        }
         "BedGluePreheatTempC" => Value::from(prefs.bed_glue_preheat_temp_c),
         "AutoTowerPosition" => Value::String(
             match prefs.auto_tower_position {

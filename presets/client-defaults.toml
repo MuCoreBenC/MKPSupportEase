@@ -29,8 +29,10 @@ ZCalibrationDwellSec = 2
 XyCalibrationDwellSec = 3
 BedGlueEnabled = false
 BedGlueAllModels = false
-# 0 = 跟随预设，不改老产物的速度与 M190；填了才覆盖
+# 自定义开关关闭时走预设速度与 M190；开启时才用下面的数值（0 不是「跟随」）
+CustomBedGlueSpeedEnabled = false
 BedGlueSpeedMmS = 0
+CustomBedGluePreheatTempEnabled = false
 BedGluePreheatTempC = 0
 AutoTowerPosition = "ask"
 

@@ -103,7 +103,14 @@ const GROUPS: EditGroup[] = [
     sections: [
       {
         note: '',
-        keys: ['BedGlueEnabled', 'BedGlueAllModels', 'BedGlueSpeedMmS', 'BedGluePreheatTempC'],
+        keys: [
+          'BedGlueEnabled',
+          'BedGlueAllModels',
+          'CustomBedGlueSpeedEnabled',
+          'BedGlueSpeedMmS',
+          'CustomBedGluePreheatTempEnabled',
+          'BedGluePreheatTempC',
+        ],
       },
     ],
   },

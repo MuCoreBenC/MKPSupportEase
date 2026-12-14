@@ -345,7 +345,10 @@ pub struct GlueIr {
     /// 笔跑出支撑面再回来不会刮到模型。见 `postproc::pass1::edge_band`。
     #[serde(default)]
     pub edge_lift: f64,
-    /// 边缘带支撑免抬（mm）。`0` = 跟随旧设置；填了才覆盖下方支撑余量。
+    /// 边缘带支撑免抬开关。`None` = 老预设未声明，由旧设置推导；`Some` 为显式判据。
+    #[serde(default)]
+    pub edge_skip_enabled: Option<bool>,
+    /// 边缘带支撑免抬阈值（mm），仅在开关为真时生效；`0` 是合法阈值。
     #[serde(default)]
     pub edge_skip_margin: f64,
     pub sparse_ratio: f64,
@@ -782,10 +785,16 @@ pub struct PrefsIr {
     pub bed_glue_enabled: bool,
     /// 热床涂胶是只涂擦料塔位置（false）还是所有模型首层（true）。
     pub bed_glue_all_models: bool,
-    /// 预涂胶走笔速度（mm/s）。`0` = 跟随预设，不覆盖老产物。
+    /// 「预涂胶走笔速度」这一格是否由设置值覆盖预设；关时走预设链路。
+    #[serde(default)]
+    pub custom_bed_glue_speed_enabled: bool,
+    /// 预涂胶走笔速度（mm/s），仅在 `custom_bed_glue_speed_enabled` 为真时生效。
     #[serde(default)]
     pub bed_glue_speed_mm_s: f64,
-    /// 涂胶前热床预热温度（°C）。`0` = 跟随预设。
+    /// 「涂胶前热床预热温度」这一格是否由设置值覆盖预设；关时走预设链路。
+    #[serde(default)]
+    pub custom_bed_glue_preheat_temp_enabled: bool,
+    /// 涂胶前热床预热温度（°C），仅在 `custom_bed_glue_preheat_temp_enabled` 为真时生效。
     #[serde(default)]
     pub bed_glue_preheat_temp_c: f64,
     /// **智能塔位置**（2026-11-04 换成三档）：模型与擦料塔相撞时怎么办。

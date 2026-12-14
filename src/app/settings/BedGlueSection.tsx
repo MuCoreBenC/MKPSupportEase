@@ -98,44 +98,72 @@ export default function BedGlueSection({ nested = false }: { nested?: boolean })
           <div className={`${s.field} ${s.fieldRow} ${s.rowSub}`}>
             <div className={s.fieldText}>
               <div className={s.fieldTitle}>
-                {tr('settings.glue.speed')}
-                <Tip text={tr('settings.glue.speedNote')} />
+                {tr('settings.glue.customSpeed')}
+                <Tip text={tr('settings.glue.customSpeedNote')} />
               </div>
             </div>
-            <span className={s.numBox}>
-              <NumberField
-                label={tr('settings.glue.speed')}
-                unit="mm/s"
-                value={r.bedGlueSpeedMmS}
-                min={prefs.limits.bedGlueSpeedMmS.min}
-                max={prefs.limits.bedGlueSpeedMmS.max}
-                step={1}
-                autoText={r.bedGlueSpeedMmS === 0 ? tr('settings.glue.followPreset') : undefined}
-                onChange={(next) => void set({ bedGlueSpeedMmS: next }, on)}
-              />
-            </span>
+            <Switch
+              checked={r.customBedGlueSpeedEnabled}
+              ariaLabel={tr('settings.glue.customSpeed')}
+              onChange={(next) => void set({ customBedGlueSpeedEnabled: next }, on)}
+            />
           </div>
+          {r.customBedGlueSpeedEnabled && (
+            <div className={`${s.field} ${s.fieldRow} ${s.rowSub}`}>
+              <div className={s.fieldText}>
+                <div className={s.fieldTitle}>
+                  {tr('settings.glue.speed')}
+                  <Tip text={tr('settings.glue.speedNote')} />
+                </div>
+              </div>
+              <span className={s.numBox}>
+                <NumberField
+                  label={tr('settings.glue.speed')}
+                  unit="mm/s"
+                  value={r.bedGlueSpeedMmS}
+                  min={prefs.limits.bedGlueSpeedMmS.min}
+                  max={prefs.limits.bedGlueSpeedMmS.max}
+                  step={1}
+                  onChange={(next) => void set({ bedGlueSpeedMmS: next }, on)}
+                />
+              </span>
+            </div>
+          )}
 
           <div className={`${s.field} ${s.fieldRow} ${s.rowSub}`}>
             <div className={s.fieldText}>
               <div className={s.fieldTitle}>
-                {tr('settings.glue.preheat')}
-                <Tip text={tr('settings.glue.preheatNote')} />
+                {tr('settings.glue.customPreheat')}
+                <Tip text={tr('settings.glue.customPreheatNote')} />
               </div>
             </div>
-            <span className={s.numBox}>
-              <NumberField
-                label={tr('settings.glue.preheat')}
-                unit="°C"
-                value={r.bedGluePreheatTempC}
-                min={prefs.limits.bedGluePreheatTempC.min}
-                max={prefs.limits.bedGluePreheatTempC.max}
-                step={1}
-                autoText={r.bedGluePreheatTempC === 0 ? tr('settings.glue.followPreset') : undefined}
-                onChange={(next) => void set({ bedGluePreheatTempC: next }, on)}
-              />
-            </span>
+            <Switch
+              checked={r.customBedGluePreheatTempEnabled}
+              ariaLabel={tr('settings.glue.customPreheat')}
+              onChange={(next) => void set({ customBedGluePreheatTempEnabled: next }, on)}
+            />
           </div>
+          {r.customBedGluePreheatTempEnabled && (
+            <div className={`${s.field} ${s.fieldRow} ${s.rowSub}`}>
+              <div className={s.fieldText}>
+                <div className={s.fieldTitle}>
+                  {tr('settings.glue.preheat')}
+                  <Tip text={tr('settings.glue.preheatNote')} />
+                </div>
+              </div>
+              <span className={s.numBox}>
+                <NumberField
+                  label={tr('settings.glue.preheat')}
+                  unit="°C"
+                  value={r.bedGluePreheatTempC}
+                  min={prefs.limits.bedGluePreheatTempC.min}
+                  max={prefs.limits.bedGluePreheatTempC.max}
+                  step={1}
+                  onChange={(next) => void set({ bedGluePreheatTempC: next }, on)}
+                />
+              </span>
+            </div>
+          )}
         </>
       )}
 

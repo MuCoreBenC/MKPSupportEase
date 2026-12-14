@@ -206,6 +206,20 @@ fn step_pen(
     Some((from, to))
 }
 
+/// 边缘带支撑免抬的有效判据：`Some` 由新开关 + 新阈值决定（`0` 是真实值）；
+/// `None` 是老预设缺开关，按旧设置推导。
+fn edge_skip_params(
+    switch: Option<bool>,
+    new_margin: f64,
+    old_enabled: bool,
+    old_margin: f64,
+) -> (bool, f64) {
+    match switch {
+        Some(on) => (on, new_margin),
+        None => (old_enabled, old_margin),
+    }
+}
+
 /// `FirstPass`：第一遍扫描（pass1.go:41）。
 ///
 /// `ir_data` 会被就地修改（机型维度填充 / 元数据提取 / State 运行态 /
@@ -257,7 +271,17 @@ pub fn first_pass(
     let mut last_layer_height = 0.0f64;
     let mut layer_thickness = 0.0f64;
     /*
-     * 下方支撑余量（实验，2026-11-17）：攒每一层支撑材料的挤出移动。
+     * 边缘带支撑免抬：开关由新参数决定；老预设没写开关时用旧设置推导。
+     * 这一格同时控制支撑移动的采集与消费，避免"开关开了却没攒数据"。
+     */
+    let (edge_skip_enabled, edge_skip_margin) = edge_skip_params(
+        ir_data.glue.edge_skip_enabled,
+        ir_data.glue.edge_skip_margin,
+        ir_data.prefs.under_support_enabled,
+        ir_data.prefs.under_support_mm,
+    );
+    /*
+     * 攒每一层支撑材料的挤出移动。
      * 涂胶块写在层的开头，笔落下去时托着它的是**上一层** —— Z_HEIGHT 切换时
      * 把刚攒的收进 `prev_support`，本层重新攒。
      */
@@ -517,13 +541,10 @@ pub fn first_pass(
         /* ---- 下方支撑：按层攒「支撑 + 零件本体」的挤出移动（实验判据的数据源） ----
          * 开关关着就一行不攒：产物与旧版逐字节一致，也不付这份内存。
          * 支撑铺覆盖区；零件本体只用于判「孔里有没有料」（填内孔的条件）。 */
-        if ir_data.prefs.under_support_enabled && class == LineClass::Feature {
+        if edge_skip_enabled && class == LineClass::Feature {
             in_support = crate::gcode::is_support_material_feature(trimmed);
         }
-        if ir_data.prefs.under_support_enabled
-            && class == LineClass::Motion
-            && !trimmed.contains("G1 F")
-        {
+        if edge_skip_enabled && class == LineClass::Motion && !trimmed.contains("G1 F") {
             let bytes = trimmed.as_bytes();
             let x = extract_coord(bytes, b'X');
             let y = extract_coord(bytes, b'Y');
@@ -1328,10 +1349,10 @@ pub fn first_pass(
              * 两个参数都是 0 时原样返回，输出逐字节不变。
              */
             /*
-             * 下方支撑余量（实验）：上一层支撑铺一张填过孔的覆盖图，
-             * 余量够的段不让它抬。开关关着 / 没攒到支撑 ⇒ `None`，输出与旧版一致。
+             * 边缘带支撑免抬：上一层支撑铺一张填过孔的覆盖图，余量够的段不让它抬。
+             * 开关与阈值由 `edge_skip_params` 一处定案，`0` 是真实阈值。
              */
-            let under_cfg = if ir_data.prefs.under_support_enabled && !prev_moves.is_empty() {
+            let under_cfg = if edge_skip_enabled && !prev_moves.is_empty() {
                 let support: Vec<(f64, f64, f64, f64)> = prev_moves
                     .iter()
                     .filter(|m| m.4)
@@ -1339,14 +1360,8 @@ pub fn first_pass(
                     .collect();
                 let all: Vec<(f64, f64, f64, f64)> =
                     prev_moves.iter().map(|m| (m.0, m.1, m.2, m.3)).collect();
-                /* 新参数填了就覆盖旧的下方支撑余量；0 = 跟随旧设置，老产物逐字节不变。 */
-                let margin = if ir_data.glue.edge_skip_margin > 0.0 {
-                    ir_data.glue.edge_skip_margin
-                } else {
-                    ir_data.prefs.under_support_mm
-                };
                 edge_band::UnderGrid::build(&support, &all)
-                    .map(|grid| (grid, margin.max(0.0)))
+                    .map(|grid| (grid, edge_skip_margin.max(0.0)))
             } else {
                 None
             };
@@ -1558,7 +1573,25 @@ fn format_g_shortest(v: f64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::step_pen;
+    use super::{edge_skip_params, step_pen};
+
+    /// 新开关是唯一判据；阈值 0 是真实值，不再回落到旧设置。
+    #[test]
+    fn edge_skip_switch_is_the_only_authority_when_declared() {
+        assert_eq!(
+            edge_skip_params(Some(false), 1.25, true, 0.5),
+            (false, 1.25)
+        );
+        assert_eq!(edge_skip_params(Some(true), 0.0, true, 0.5), (true, 0.0));
+        assert_eq!(edge_skip_params(Some(true), 2.0, false, 0.5), (true, 2.0));
+    }
+
+    /// 老预设没写开关时按旧设置推导，历史产物逐字节不变。
+    #[test]
+    fn edge_skip_falls_back_to_old_settings_only_when_switch_absent() {
+        assert_eq!(edge_skip_params(None, 1.25, true, 0.5), (true, 0.5));
+        assert_eq!(edge_skip_params(None, 1.25, false, 0.5), (false, 0.5));
+    }
 
     /// 空走推进笔位：下一段挤出的起点必须是空走落点，不能是上一段挤出的终点。
     ///

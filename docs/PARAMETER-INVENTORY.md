@@ -4,6 +4,8 @@
 
 本清单只记录**现状事实**，不做归属或语义的最终判定（判定见 `PARAMETER-OWNERSHIP-AUDIT.md`、`PARAMETER-SEMANTICS-SPEC.md`）。所有行号来自当前工作树；历史提交 `ba88d147`/`14135a91` 的改动均未应用。
 
+> **2026-12-14 后续变更（本清单为盘点当日的快照，下面的数字是当时口径）**：M1.1 落地后 wire 增加 `customBedGlueSpeedEnabled` / `customBedGluePreheatTempEnabled`；M1.2 落地后注册表新增 `wiping.glue_edge_skip_margin`（上一笔）与 `wiping.glue_edge_skip_enabled`（本笔），注册表 `[[params]]` 现为 **122**（`toolhead.*` 23 + `wiping.*` 99），设置页 wire 相应增加。`client-defaults.toml` 增加两个自定义开关默认值；注册表现有 `glue_edge_skip_margin` 与 `glue_edge_skip_enabled`。当前判据以 `PARAMETER-SEMANTICS-SPEC.md` §7 与代码为准。
+
 ## 0. 盘点口径与计数
 
 | 面 | 数量 | 权威源 |
