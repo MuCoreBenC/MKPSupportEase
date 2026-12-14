@@ -14,10 +14,29 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const TX_SCHEMA: u32 = 2;
 
+/// 一份下载事务的落盘方式。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TxPayload {
+    /// 预设：字节进内容仓库，运行索引记 path → sha；用户副本另算。
+    #[default]
+    Content,
+    /// 固定交付件：字节直接落到 `catalog.files[].path`。
+    Delivery,
+}
+
 /// 一次提交的输入：下载并校验完成的单个资产。单资产与套餐都是它的 Vec。
 pub struct TxItem {
-    /// 用户文件相对内部根的路径（presets-local/...）
+    /// 用户文件相对内部根的路径；预设是 `presets-local/...`，固定资产是 `assets/...`
     pub path: String,
+    /**
+     * 这份字节怎么落盘。
+     *
+     * - `content`：预设走内容仓库 + 运行索引，可选再写一份用户副本；
+     * - `delivery`：模型 / 图标 / 引导图 / BBS 配置等固定交付件，直接写 `path`，
+     *   内容仓库不收二进制，回执也按同一路径读回。
+     */
+    pub payload: TxPayload,
     /// 事务前**用户文件** SHA（None = 原本不存在）
     pub old_sha: Option<String>,
     /// 云端原文字节（入库 content 的，SHA 用它的）
@@ -59,6 +78,9 @@ pub struct LedgerSnapshot {
 pub struct Target {
     /// 用户文件相对内部根的路径（presets-local/...）
     pub path: String,
+    /// 这份事务的落盘方式（老日志没有这一格 ⇒ 按内容型预设恢复）
+    #[serde(default)]
+    pub payload: TxPayload,
     /// 事务前该文件的 SHA（null = 原本不存在）
     pub old_sha: Option<String>,
     /// 用户文件最终字节 SHA（文件状态分类与 staging 校验用）
@@ -147,6 +169,7 @@ pub fn execute_transaction(
             .collect();
     let content_shas: Vec<String> = items
         .iter()
+        .filter(|it| it.payload == TxPayload::Content)
         .map(|it| it.content_sha())
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
@@ -157,6 +180,7 @@ pub fn execute_transaction(
         .enumerate()
         .map(|(idx, it)| Target {
             path: it.path.clone(),
+            payload: it.payload,
             old_sha: it.old_sha.clone(),
             new_sha: it.new_sha(),
             content_sha: it.content_sha(),
@@ -233,19 +257,25 @@ fn commit_all(
     for (idx, it) in items.iter().enumerate() {
         let content_sha = it.content_sha();
 
-        // content 入库（按 sha 去重，已存在则不重写）
-        crate::runtime::content::ensure(internal_root, &content_sha, &it.content_bytes)?;
-
-        // 索引条目：指向 content sha
-        crate::runtime::delivery_index::tx_set_entry(
-            internal_root,
-            &it.path,
-            Some(&crate::runtime::delivery_index::Entry {
-                sha256: content_sha.clone(),
-                size: Some(it.content_bytes.len() as u64),
-                at: now_secs(),
-            }),
-        )?;
+        if it.payload == TxPayload::Content {
+            // 预设：content 入库（按 sha 去重，已存在则不重写），索引指向 content sha
+            crate::runtime::content::ensure(internal_root, &content_sha, &it.content_bytes)?;
+            crate::runtime::delivery_index::tx_set_entry(
+                internal_root,
+                &it.path,
+                Some(&crate::runtime::delivery_index::Entry {
+                    sha256: content_sha.clone(),
+                    size: Some(it.content_bytes.len() as u64),
+                    at: now_secs(),
+                }),
+            )?;
+        } else {
+            /* 固定资产：不进内容仓库，直接落到 catalog.files[].path。
+            回执与 getCalibModels 都按这个路径读，内容仓库也不会再收二进制。 */
+            let abs = paths::resolve_in(internal_root, &it.path)?;
+            atomic::atomic_write(&abs, &it.user_bytes)?;
+            crate::runtime::delivery_index::tx_set_entry(internal_root, &it.path, None)?;
+        }
 
         // 用户文件（仅需要副本的路径写）
         if it.write_user_file {
@@ -265,7 +295,7 @@ fn commit_all(
         crash_hook(internal_root, "after_ledger", idx);
 
         /* 每项提交成功后打标记：崩溃后 recover 按磁盘 SHA 判断该项是否已应用。 */
-        log.targets[idx].wrote_target = it.write_user_file;
+        log.targets[idx].wrote_target = it.write_user_file || it.payload == TxPayload::Delivery;
         mark_committed(log, idx, internal_root)?;
 
         #[cfg(test)]
@@ -461,7 +491,9 @@ pub fn recover(log: &TxLog, internal_root: &Path, user_root: &Path) -> Result<()
                 来源账/索引恢复到 old（若当前是 new 才写回，幂等）。 */
                 remove_if_exists(&paths::resolve_in(internal_root, &t.staged_path)?)?;
                 restore_ledger_if_needed(internal_root, &t.path, &t.new_ledger, &t.old_ledger)?;
-                restore_index_if_needed(internal_root, &t.path, log, false)?;
+                if t.payload == TxPayload::Content {
+                    restore_index_if_needed(internal_root, &t.path, log, false)?;
+                }
             }
             DiskState::New => {
                 /* 已是新字节：把 staging 清掉，补齐 newLedger 与索引。 */
@@ -473,7 +505,9 @@ pub fn recover(log: &TxLog, internal_root: &Path, user_root: &Path) -> Result<()
                     }
                 }
                 restore_ledger_if_needed(internal_root, &t.path, &t.old_ledger, &t.new_ledger)?;
-                restore_index_if_needed(internal_root, &t.path, log, true)?;
+                if t.payload == TxPayload::Content {
+                    restore_index_if_needed(internal_root, &t.path, log, true)?;
+                }
             }
             DiskState::Absent => {
                 /* 文件缺失：只有本事务确实写过且旧值不存在时才恢复新文件；
@@ -487,11 +521,15 @@ pub fn recover(log: &TxLog, internal_root: &Path, user_root: &Path) -> Result<()
                         }
                     }
                     restore_ledger_if_needed(internal_root, &t.path, &t.old_ledger, &t.new_ledger)?;
-                    restore_index_if_needed(internal_root, &t.path, log, true)?;
+                    if t.payload == TxPayload::Content {
+                        restore_index_if_needed(internal_root, &t.path, log, true)?;
+                    }
                 } else {
                     remove_if_exists(&paths::resolve_in(internal_root, &t.staged_path)?)?;
                     restore_ledger_if_needed(internal_root, &t.path, &t.new_ledger, &t.old_ledger)?;
-                    restore_index_if_needed(internal_root, &t.path, log, false)?;
+                    if t.payload == TxPayload::Content {
+                        restore_index_if_needed(internal_root, &t.path, log, false)?;
+                    }
                 }
             }
             DiskState::Unknown => {
@@ -596,6 +634,34 @@ mod tests {
     }
 
     #[test]
+    fn delivery_payload_writes_the_catalog_path_without_content_index() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let bytes = b"fixed binary asset".to_vec();
+        let rel = "assets/models/fixed.3mf";
+        execute_transaction(
+            root,
+            root,
+            "single",
+            vec![TxItem {
+                payload: TxPayload::Delivery,
+                path: rel.to_owned(),
+                old_sha: None,
+                content_bytes: bytes.clone(),
+                user_bytes: bytes.clone(),
+                new_ledger: None,
+                write_user_file: false,
+            }],
+        )
+        .unwrap();
+
+        assert_eq!(std::fs::read(root.join(rel)).unwrap(), bytes);
+        assert!(crate::runtime::delivery_index::entry(root, rel).is_none());
+        let sha = hex_sha256(&bytes);
+        assert!(!crate::runtime::content::exists(root, &sha));
+    }
+
+    #[test]
     fn classify_by_actual_sha() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
@@ -608,6 +674,7 @@ mod tests {
         let old_bytes = b"old content";
         let old_sha = hex_sha256(old_bytes);
         let t = Target {
+            payload: TxPayload::Content,
             path: rel.to_owned(),
             old_sha: Some(old_sha.clone()),
             new_sha: new_sha.clone(),
@@ -642,6 +709,7 @@ mod tests {
             created_at: 1,
             kind: "single".to_owned(),
             targets: vec![Target {
+                payload: TxPayload::Content,
                 path: rel.to_owned(),
                 old_sha: Some("old".to_owned()),
                 new_sha: new_sha.clone(),
@@ -667,6 +735,7 @@ mod tests {
     fn mk_item(path: &str, content: &str, ledger_tag: &str, write_user: bool) -> TxItem {
         use crate::runtime::source_ledger::LocalProvenance;
         TxItem {
+            payload: TxPayload::Content,
             path: path.to_owned(),
             old_sha: None,
             content_bytes: content.as_bytes().to_vec(),
@@ -809,6 +878,7 @@ mod tests {
             kind: "bundle".into(),
             targets: vec![
                 Target {
+                    payload: TxPayload::Content,
                     path: "presets-local/one.toml".into(),
                     old_sha: None,
                     new_sha: sha1.clone(),
@@ -822,6 +892,7 @@ mod tests {
                     committed: true,
                 },
                 Target {
+                    payload: TxPayload::Content,
                     path: "presets-local/two.toml".into(),
                     old_sha: None,
                     new_sha: hex_sha256(b"two"),
@@ -859,6 +930,7 @@ mod tests {
             created_at: 1,
             kind: "single".into(),
             targets: vec![Target {
+                payload: TxPayload::Content,
                 path: "presets-local/f06.toml".into(),
                 old_sha: None,
                 new_sha: hex_sha256(b"new"),
@@ -899,6 +971,7 @@ mod tests {
             created_at: 1,
             kind: "single".into(),
             targets: vec![Target {
+                payload: TxPayload::Content,
                 path: "presets-local/f07.toml".into(),
                 old_sha: Some(old_sha),
                 new_sha: hex_sha256(b"new"),
@@ -956,6 +1029,7 @@ mod tests {
             created_at: 1,
             kind: "single".into(),
             targets: vec![Target {
+                payload: TxPayload::Content,
                 path: "presets-local/f09.toml".into(),
                 old_sha: None,
                 new_sha: hex_sha256(nb),
@@ -990,6 +1064,7 @@ mod tests {
             created_at: 1,
             kind: "single".into(),
             targets: vec![Target {
+                payload: TxPayload::Content,
                 path: "presets-local/f10.toml".into(),
                 old_sha: None,
                 new_sha: hex_sha256(nb),
@@ -1025,6 +1100,7 @@ mod tests {
             created_at: 1,
             kind: "single".into(),
             targets: vec![Target {
+                payload: TxPayload::Content,
                 path: "presets-local/f11.toml".into(),
                 old_sha: None,
                 new_sha: hex_sha256(bytes),
@@ -1059,6 +1135,7 @@ mod tests {
             created_at: 1,
             kind: "single".into(),
             targets: vec![Target {
+                payload: TxPayload::Content,
                 path: "presets-local/f12.toml".into(),
                 old_sha: Some(hex_sha256(b"A")),
                 new_sha: hex_sha256(b"B"),
@@ -1101,6 +1178,7 @@ mod tests {
                 user,
                 "single",
                 vec![TxItem {
+                    payload: TxPayload::Content,
                     path: rel.to_owned(),
                     old_sha: None,
                     content_bytes: content.as_bytes().to_vec(),
@@ -1129,6 +1207,7 @@ mod tests {
                 created_at: 1,
                 kind: "single".into(),
                 targets: vec![Target {
+                    payload: TxPayload::Content,
                     path: rel.to_owned(),
                     old_sha: None,
                     new_sha: user_sha.clone(),
@@ -1179,6 +1258,7 @@ mod tests {
                     &user,
                     "single",
                     vec![TxItem {
+                        payload: TxPayload::Content,
                         path: rel.to_owned(),
                         old_sha: None,
                         content_bytes: content.to_vec(),
@@ -1220,6 +1300,7 @@ mod tests {
                     &user,
                     "single",
                     vec![TxItem {
+                        payload: TxPayload::Content,
                         path: rel.to_owned(),
                         old_sha: None,
                         content_bytes: content.to_vec(),
@@ -1237,6 +1318,7 @@ mod tests {
                     "bundle",
                     vec![
                         TxItem {
+                            payload: TxPayload::Content,
                             path: "presets-local/one.toml".to_owned(),
                             old_sha: None,
                             content_bytes: b"one".to_vec(),
@@ -1245,6 +1327,7 @@ mod tests {
                             write_user_file: true,
                         },
                         TxItem {
+                            payload: TxPayload::Content,
                             path: "presets-local/two.toml".to_owned(),
                             old_sha: None,
                             content_bytes: b"two".to_vec(),
@@ -1490,6 +1573,7 @@ mod tests {
             created_at: 1,
             kind: "single".into(),
             targets: vec![Target {
+                payload: TxPayload::Content,
                 path: rel.to_owned(),
                 old_sha: None,
                 new_sha: content_sha.clone(),

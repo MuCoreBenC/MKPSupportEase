@@ -216,11 +216,22 @@ pub fn sync_for_source(
     }
 
     let in_catalog: HashSet<&str> = catalog.files.iter().map(|f| f.path.as_str()).collect();
-    index
+    /* 内容仓库只收预设正文。固定资产（模型 / 图标 / 引导图 / BBS 配置）按 path 落盘，
+    旧版本曾把它们误写进 content + index；换代时从这里清掉，避免把二进制当文本读。 */
+    let content_backed: HashSet<&str> = catalog
         .files
-        .retain(|path, _| in_catalog.contains(path.as_str()));
+        .iter()
+        .filter(|f| f.kind == super::catalog::kind::PRESET)
+        .map(|f| f.path.as_str())
+        .collect();
+    index.files.retain(|path, _| {
+        in_catalog.contains(path.as_str()) && content_backed.contains(path.as_str())
+    });
 
     for file in &catalog.files {
+        if file.kind != super::catalog::kind::PRESET {
+            continue;
+        }
         let Some(sha) = file.expected_sha() else {
             /* 随包 bootstrap 目录不登记 SHA：保留已有条目，不凭内容猜 */
             continue;
@@ -313,6 +324,18 @@ mod tests {
             files,
             ..Catalog::default()
         }
+    }
+
+    #[test]
+    fn fixed_assets_are_never_indexed_as_content() {
+        let d = tempfile::tempdir().unwrap();
+        let mut f = file("models/fixed.3mf", "binary");
+        f.kind = super::super::catalog::kind::MODEL.to_owned();
+        let sha = f.expected_sha().unwrap().to_owned();
+        content::ensure(d.path(), &sha, b"binary").unwrap();
+        sync(d.path(), &catalog(vec![f], "r1")).unwrap();
+        assert!(entry(d.path(), "models/fixed.3mf").is_none());
+        assert!(content::exists(d.path(), &sha), "清索引不删内容");
     }
 
     #[test]

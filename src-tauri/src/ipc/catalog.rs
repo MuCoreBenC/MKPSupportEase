@@ -157,6 +157,7 @@ fn commit_fetch_via_tx(
         user_root,
         "single",
         vec![runtime::download_tx::TxItem {
+            payload: runtime::download_tx::TxPayload::Content,
             path: rel.to_owned(),
             old_sha,
             content_bytes: cloud_text.as_bytes().to_vec(),
@@ -187,6 +188,7 @@ fn commit_ledger_only_via_tx(
         user_root,
         "single",
         vec![runtime::download_tx::TxItem {
+            payload: runtime::download_tx::TxPayload::Content,
             path: rel.to_owned(),
             old_sha: Some(current_sha.clone()),
             content_bytes: current_bytes.clone(),
@@ -615,6 +617,11 @@ pub async fn download_runtime_file(
                     &root,
                     "single",
                     vec![runtime::download_tx::TxItem {
+                        payload: if file.kind == runtime::catalog::kind::PRESET {
+                            runtime::download_tx::TxPayload::Content
+                        } else {
+                            runtime::download_tx::TxPayload::Delivery
+                        },
                         path: file.path.clone(),
                         old_sha: None,
                         content_bytes: bytes.clone(),
@@ -842,6 +849,11 @@ pub async fn download_runtime_files(
                             message: String::new(),
                         });
                         items.push(runtime::download_tx::TxItem {
+                            payload: if f.kind == runtime::catalog::kind::PRESET {
+                                runtime::download_tx::TxPayload::Content
+                            } else {
+                                runtime::download_tx::TxPayload::Delivery
+                            },
                             path: f.path.clone(),
                             old_sha: None,
                             content_bytes: bytes.clone(),

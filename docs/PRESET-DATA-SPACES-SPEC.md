@@ -30,6 +30,7 @@
 | 模型不是预设版本 | 模型走 `catalog.files[]` 固定交付件管道，不进 `assetReleases`；同一目录条目生成到 production / development / testing，本机落点仍是各空间 `assets/models/` |
 | 共享源寻址 | Resolver 只按 `source.json` 与 `catalog.files[].remotePath/remoteRoot` 拼远端地址；`path` 始终表达本机落点，前端不拼 URL |
 | 覆盖范围 | 所有 `assets.toml` 中 download 型静态资产（模型 / 图标 / BBS 配置 / 引导图）都由同一个生成器登记；`bundled` 图片不进下载管道，继续随程序包走 |
+| 落盘与事务 | `assetReleases` 只表示预设 / 切片器的版本线与 Tag，模型等固定资产不伪造发布记录；固定资产按 `catalog.files[].path` 直接落盘，不进 `content/` 与 `delivery-index.json`，回执也从同一路径读回 |
 
 ### 1.3 旧文档过时结论（禁止照抄）
 
