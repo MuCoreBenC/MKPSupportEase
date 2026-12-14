@@ -74,11 +74,13 @@ const exe = process.platform === 'win32' ? '.exe' : ''
  *    这道闸留给盘上已经躺着的旧产物（cargo 会原样复用，不重编）。
  *
  * ② **工作区。** 编出来的包要发出去。脏树编出来的二进制不对应任何提交，启动指纹带
- *    `-dirty`，发出去之后没法复现、也没法按提交还原。版本派生那四个文件除外 ——
+ *    `-dirty`，发出去之后没法复现、也没法按提交还原。版本号源与四个派生文件除外 ——
  *    `version:ensure-preview` 抬号时它们本来就会脏，那是这一趟要发的内容。
  */
 const WORKBENCH_MARK = 'SupportEase-Workbench'
 const VERSION_DERIVED = [
+  /* 版本号的源本身：`version:ensure` 抬号、测试编译换号，都是先改它再 sync */
+  'version.toml',
   'src-tauri/Cargo.toml',
   'src-tauri/tauri.conf.json',
   'package.json',

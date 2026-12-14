@@ -146,7 +146,8 @@ presets/…（源）→ crates/preset/assets/presets/*（include_str! 进客户�
   `tauri build --config src-tauri/tauri.workbench.conf.json`：工作台配置的 `app.windows`
   是空数组，那颗二进制装上去进程起得来、没有窗。
 - `npm run tauri -- build` 开跑前两道闸：盘上 `target/release/mkp-support-ease` 带工作台标记
-  ⇒ 拒；工作区脏（版本派生那四个文件除外）⇒ 拒。要发出去的包必须对应一个提交。
+  ⇒ 拒；工作区脏（`version.toml` 与四个派生文件除外）⇒ 拒。要发出去的包必须对应一个提交；
+  版本号源与派生同进同出，其余源码一律要干净。
 
 ## 5. 发布前与发布时
 
