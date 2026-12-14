@@ -156,7 +156,7 @@ fn commit_fetch_via_tx(
     release: Option<&runtime::catalog::AssetRelease>,
     stamp: &runtime::source_ledger::CatalogStamp<'_>,
     source_sha: Option<&str>,
-) -> Result<(), AppError> {
+) -> Result<runtime::download_tx::TxOutcome, AppError> {
     let user_bytes = runtime::local::render_cloud_as_new(cloud_text, identity, line, release, file);
     let ledger = runtime::source_ledger::make_download_entry(
         rel,
@@ -192,7 +192,7 @@ fn commit_ledger_only_via_tx(
     cloud_file: &str,
     stamp: &runtime::source_ledger::CatalogStamp<'_>,
     source_sha: Option<&str>,
-) -> Result<(), AppError> {
+) -> Result<runtime::download_tx::TxOutcome, AppError> {
     let ledger =
         runtime::source_ledger::make_download_entry(rel, identity, cloud_file, stamp, source_sha);
     runtime::download_tx::execute_transaction(
@@ -619,7 +619,7 @@ pub async fn download_runtime_file(
             let resolved = runtime::source::resolve_source(&root)?;
             let remote = runtime::net::RemoteSource::new(resolved.resolver.clone(), &forward);
             /* M7-A：单资产下载也走统一事务引擎（与套餐同一套提交/回滚/恢复）。 */
-            let outcome: Result<(), AppError> = (|| {
+            let outcome: Result<runtime::download_tx::TxOutcome, AppError> = (|| {
                 let bytes = remote.fetch(file)?;
                 runtime::delivery::validate_bytes(&root, file, &bytes)?;
                 runtime::format_check::validate_downloaded(file, &bytes)?;
@@ -650,9 +650,12 @@ pub async fn download_runtime_file(
                 ),
             }
 
-            outcome?;
-            /* 回执只在字节真的落到落点、且能读回来之后才产生 */
-            let receipt = runtime::download::receipt_of(&root, file, &context, false)?;
+            let tx = outcome?;
+            /* 回执来自事务写后读回结果，不重新猜文件路径 */
+            let target = tx
+                .target(&file.path)
+                .ok_or_else(|| AppError::internal("事务结果缺目标".to_owned()))?;
+            let receipt = runtime::download::receipt_from_tx(file, &context, target)?;
             /* 下完就能在切片器里选到它（`place: false` 这一次不写）——
              * 这是另一个事务，结果单独带在回执里，不合并成一句"下载成功" */
             let placed = if place {
@@ -864,12 +867,16 @@ pub async fn download_runtime_files(
             if let Some(e) = first_error {
                 return Err(e);
             }
-            runtime::download_tx::execute_transaction(&root, &root, "bundle", items)?;
+            let tx = runtime::download_tx::execute_transaction(&root, &root, "bundle", items)?;
             Ok(wanted
                 .iter()
                 .filter_map(|f| {
-                    /* 整批事务成功才走到这里：回执读不回来只影响这一格显示。 */
-                    let Ok(mut receipt) = runtime::download::receipt_of(&root, f, &context, false)
+                    /* 整批事务成功才走到这里：回执只认事务的写后验证结果。 */
+                    let Some(target) = tx.target(&f.path) else {
+                        tracing::warn!(file = %f.file_name, "事务结果缺目标");
+                        return None;
+                    };
+                    let Ok(mut receipt) = runtime::download::receipt_from_tx(f, &context, target)
                     else {
                         tracing::warn!(file = %f.file_name, "下载成功但回执读不回来");
                         return None;
@@ -1142,9 +1149,9 @@ pub async fn fetch_cloud_preset(
              * 「撞名另存」分支落一份新的，连问框都不弹 —— 改过的那份是用户自己的文件。
              */
             let occupied_by_own = !created && occupied_by_own_attribution(&target);
-            let (file_name_here, path_here, taken_by, suggested_name, indexed) = if created {
+            let (file_name_here, path_here, taken_by, suggested_name, tx) = if created {
                 let text = runtime::delivery::cloud_text(&root, &file)?;
-                commit_fetch_via_tx(
+                let tx = commit_fetch_via_tx(
                     &root,
                     &user,
                     &file,
@@ -1158,8 +1165,7 @@ pub async fn fetch_cloud_preset(
                     source_sha,
                 )?;
                 let _ = runtime::baseline::refresh_origin_copy(&root, &user, &rel);
-                let indexed = true;
-                (file.file_name.clone(), rel, None, None, indexed)
+                (file.file_name.clone(), rel, None, None, Some(tx))
             } else if rename_if_taken == Some(true) || occupied_by_own {
                 /*
                  * 用户点了"导入"，或目标被改过归属的那份占着：自动改一个**没被占的**
@@ -1172,7 +1178,7 @@ pub async fn fetch_cloud_preset(
                     Some(sub) => format!("{dir}/{sub}/{name}"),
                     None => format!("{dir}/{name}"),
                 };
-                commit_fetch_via_tx(
+                let tx = commit_fetch_via_tx(
                     &root,
                     &user,
                     &file,
@@ -1186,8 +1192,7 @@ pub async fn fetch_cloud_preset(
                     source_sha,
                 )?;
                 let _ = runtime::baseline::refresh_origin_copy(&root, &user, &rel);
-                let indexed = true;
-                (name, rel, None, None, indexed)
+                (name, rel, None, None, Some(tx))
             } else if local_is_current_version(&target, source_sha) {
                 /*
                  * 本地已存在，而且那份的来源记录就指着云端当前版 —— 这次重复取回
@@ -1205,7 +1210,7 @@ pub async fn fetch_cloud_preset(
                 let current_bytes =
                     std::fs::read(&target).map_err(|e| AppError::io(e.to_string()))?;
                 let current_sha = runtime::download_tx::hex_sha256(&current_bytes);
-                commit_ledger_only_via_tx(
+                let tx = commit_ledger_only_via_tx(
                     &root,
                     &user,
                     &rel,
@@ -1216,8 +1221,7 @@ pub async fn fetch_cloud_preset(
                     &stamp,
                     source_sha,
                 )?;
-                let indexed = true;
-                (file.file_name.clone(), rel, None, None, indexed)
+                (file.file_name.clone(), rel, None, None, Some(tx))
             } else {
                 /* 默认：不动它 —— 把"谁占了 + 会改成什么"交给界面问 */
                 (
@@ -1225,7 +1229,7 @@ pub async fn fetch_cloud_preset(
                     rel.clone(),
                     Some(rel),
                     Some(untaken_name(&user, branch_dir.as_deref(), &file.file_name)),
-                    false,
+                    None,
                 )
             };
             let content_id = release.as_ref().map(|r| {
@@ -1236,6 +1240,16 @@ pub async fn fetch_cloud_preset(
                     source_sha.unwrap_or(&r.sha256),
                 )
             });
+            let receipt = match tx {
+                Some(tx) => {
+                    let target = tx
+                        .target(&path_here)
+                        .ok_or_else(|| AppError::internal("云端取回事务结果缺目标".to_owned()))?;
+                    runtime::download::receipt_from_tx(&file, &context, target)?
+                }
+                /* 没写盘就没有新事务结果；照实从当前盘上状态回执，indexed=false。 */
+                None => runtime::download::receipt_of(&root, &file, &context, false)?,
+            };
             Ok(FetchCloudDto {
                 fetched: true,
                 created,
@@ -1243,7 +1257,7 @@ pub async fn fetch_cloud_preset(
                 path: path_here,
                 taken_by,
                 suggested_name,
-                receipt: runtime::download::receipt_of(&root, &file, &context, indexed)?,
+                receipt,
                 content_id,
             })
         })

@@ -128,6 +128,29 @@ pub fn receipt_of(
     })
 }
 
+/** 从事务的**真实提交结果**组装回执；不再由调用方重读路径、拼 SHA、猜 indexed。 */
+pub fn receipt_from_tx(
+    file: &CatalogFile,
+    context: &DownloadContext,
+    target: &crate::runtime::download_tx::TxTargetOutcome,
+) -> Result<DownloadReceipt, AppError> {
+    if !target.verified {
+        return Err(AppError::internal(
+            messages::text("ui.ipc.catalog.061", &[]).to_owned(),
+        ));
+    }
+    Ok(DownloadReceipt {
+        file_name: file.file_name.clone(),
+        /* 对预设而言这是索引路径；真实内容 SHA 已在事务里按策略验证。 */
+        path: file.path.clone(),
+        sha256: target.sha256.clone(),
+        integrity: integrity_of(file),
+        context: context.clone(),
+        indexed: target.indexed,
+        placed: None,
+    })
+}
+
 /// 目录给这一份登记了期望 SHA 吗。登记了 = 管道已经比对过；没登记 = 没校验。
 pub fn integrity_of(file: &CatalogFile) -> Integrity {
     if file.expected_sha().is_some() {

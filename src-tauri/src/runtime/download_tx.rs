@@ -39,6 +39,9 @@ pub struct TxItem {
     pub new_ledger: Option<crate::runtime::source_ledger::LocalProvenance>,
     /// 是否要写用户文件（false = 仅 content/index，如 download_runtime_file）
     pub write_user_file: bool,
+    /// 仅测试：注入一次写后读回失败，验证普通错误路径会真实回滚。
+    #[cfg(test)]
+    pub fail_readback: bool,
 }
 
 impl TxItem {
@@ -64,6 +67,8 @@ impl TxItem {
             user_bytes,
             new_ledger,
             write_user_file,
+            #[cfg(test)]
+            fail_readback: false,
         }
     }
 
@@ -77,6 +82,8 @@ impl TxItem {
             user_bytes: bytes,
             new_ledger: None,
             write_user_file: false,
+            #[cfg(test)]
+            fail_readback: false,
         }
     }
 
@@ -123,12 +130,46 @@ pub struct Target {
     pub wrote_target: bool,
     /// staging 文件相对内部根
     pub staged_path: String,
+    /// 事务前旧字节的暂存（普通失败时恢复；老日志没有 ⇒ 只能按现状清理）
+    #[serde(default)]
+    pub old_staged_path: Option<String>,
     /// 来源账改前快照
     pub old_ledger: LedgerSnapshot,
     /// 来源账改后快照
     pub new_ledger: LedgerSnapshot,
     /// 该项是否已提交完成（逐项记录）
     pub committed: bool,
+    /// 是否另写了用户副本。恢复时据此选择 `user_root` / `internal_root`；
+    /// 老日志没有这一格，默认按 content 型且不写用户副本恢复。
+    #[serde(default)]
+    pub user_copy: bool,
+}
+
+/// 一项提交后的**内存结果**；不落盘、不成为第二份真相。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TxTargetOutcome {
+    /// 这次事务实际使用的路径（用户副本可能是 `presets-local/...`）
+    pub path: String,
+    pub payload: TxPayload,
+    /// 写后读回验证过的实际 SHA
+    pub sha256: String,
+    /// 是否写了运行索引
+    pub indexed: bool,
+    /// 是否真的读回验证过
+    pub verified: bool,
+}
+
+/// 一笔事务的提交结果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TxOutcome {
+    pub txid: String,
+    pub targets: Vec<TxTargetOutcome>,
+}
+
+impl TxOutcome {
+    pub fn target(&self, path: &str) -> Option<&TxTargetOutcome> {
+        self.targets.iter().find(|t| t.path == path)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -179,9 +220,12 @@ pub fn execute_transaction(
     user_root: &Path,
     kind: &str,
     items: Vec<TxItem>,
-) -> Result<(), AppError> {
+) -> Result<TxOutcome, AppError> {
     if items.is_empty() {
-        return Ok(());
+        return Ok(TxOutcome {
+            txid: String::new(),
+            targets: vec![],
+        });
     }
     let txid = new_txid();
 
@@ -208,24 +252,30 @@ pub fn execute_transaction(
     let targets: Vec<Target> = items
         .iter()
         .enumerate()
-        .map(|(idx, it)| Target {
-            path: it.path.clone(),
-            payload: it.payload,
-            old_sha: it.old_sha.clone(),
-            new_sha: it.new_sha(),
-            content_sha: it.content_sha(),
-            wrote_target: false,
-            staged_path: format!("{}/{}-{}.stage", paths::DOWNLOAD_TX_DIR, txid, idx),
-            old_ledger: LedgerSnapshot {
-                entry: crate::runtime::source_ledger::tx_entry_json(internal_root, &it.path),
-            },
-            new_ledger: LedgerSnapshot {
-                entry: it
-                    .new_ledger
-                    .as_ref()
-                    .and_then(|l| serde_json::to_value(l).ok()),
-            },
-            committed: false,
+        .map(|(idx, it)| {
+            let old_staged_path = (it.payload == TxPayload::Delivery || it.write_user_file)
+                .then(|| format!("{}/{}-{}.old", paths::DOWNLOAD_TX_DIR, txid, idx));
+            Target {
+                path: it.path.clone(),
+                payload: it.payload,
+                old_sha: it.old_sha.clone(),
+                new_sha: it.new_sha(),
+                content_sha: it.content_sha(),
+                wrote_target: false,
+                staged_path: format!("{}/{}-{}.stage", paths::DOWNLOAD_TX_DIR, txid, idx),
+                old_staged_path,
+                old_ledger: LedgerSnapshot {
+                    entry: crate::runtime::source_ledger::tx_entry_json(internal_root, &it.path),
+                },
+                new_ledger: LedgerSnapshot {
+                    entry: it
+                        .new_ledger
+                        .as_ref()
+                        .and_then(|l| serde_json::to_value(l).ok()),
+                },
+                committed: false,
+                user_copy: it.write_user_file,
+            }
         })
         .collect();
 
@@ -239,13 +289,21 @@ pub fn execute_transaction(
         index_before.clone(),
     )?;
     let result = commit_all(&mut log, internal_root, user_root, &items);
-    if let Err(e) = result {
-        /* 普通错误：按磁盘实况回滚（recover 以事实为准，不只看 phase）。 */
-        let _ = mark_aborting(&mut log, internal_root);
-        let _ = recover(&log, internal_root, user_root);
-        return Err(e);
-    }
-    finish(&log, internal_root)
+    let targets = match result {
+        Ok(targets) => targets,
+        Err(e) => {
+            /* 普通错误：先按事务意图恢复到旧字节，再做磁盘事实兜底。 */
+            let _ = mark_aborting(&mut log, internal_root);
+            let _ = rollback_to_old(&log, internal_root, user_root);
+            let _ = recover(&log, internal_root, user_root);
+            return Err(e);
+        }
+    };
+    finish(&log, internal_root)?;
+    Ok(TxOutcome {
+        txid: log.txid,
+        targets,
+    })
 }
 
 /// 仅测试用：在指定阶段写 marker 并 park，等父进程 SIGKILL。
@@ -274,16 +332,25 @@ fn commit_all(
     internal_root: &Path,
     user_root: &Path,
     items: &[TxItem],
-) -> Result<(), AppError> {
-    /* ---- 3. Staged：全部字节先写 staging（整批暂存完才提交） ---- */
+) -> Result<Vec<TxTargetOutcome>, AppError> {
+    /* ---- 3. Staged：先保存旧字节，再暂存新字节；整批就绪后才提交 ---- */
     for (idx, it) in items.iter().enumerate() {
-        let stage = paths::resolve_in(internal_root, &log.targets[idx].staged_path)?;
+        let target = &log.targets[idx];
+        if let Some(old_rel) = target.old_staged_path.as_deref() {
+            let abs = paths::resolve_in(item_target_root(it, internal_root, user_root), &it.path)?;
+            if let Ok(old) = std::fs::read(&abs) {
+                let old_stage = paths::resolve_in(internal_root, old_rel)?;
+                atomic::atomic_write(&old_stage, &old)?;
+            }
+        }
+        let stage = paths::resolve_in(internal_root, &target.staged_path)?;
         atomic::atomic_write(&stage, &it.user_bytes)?;
     }
     mark_staged(log, internal_root)?;
     mark_committing(log, internal_root)?;
 
-    /* ---- 4. 逐项提交：content → index → 用户文件 → 来源账 ---- */
+    /* ---- 4. 逐项提交：content → index → 用户文件 → 来源账 → 写后读回 ---- */
+    let mut outcomes = Vec::with_capacity(items.len());
     for (idx, it) in items.iter().enumerate() {
         let content_sha = it.content_sha();
 
@@ -324,14 +391,85 @@ fn commit_all(
         #[cfg(test)]
         crash_hook(internal_root, "after_ledger", idx);
 
+        /* 写后读回：事务完成条件不是“下载成功”，而是“正式落点上的字节验证通过”。 */
+        let verified = verify_committed(internal_root, user_root, it)?;
+
         /* 每项提交成功后打标记：崩溃后 recover 按磁盘 SHA 判断该项是否已应用。 */
         log.targets[idx].wrote_target = it.write_user_file || it.payload == TxPayload::Delivery;
         mark_committed(log, idx, internal_root)?;
 
+        outcomes.push(TxTargetOutcome {
+            path: it.path.clone(),
+            payload: it.payload,
+            sha256: verified.sha256,
+            indexed: verified.indexed,
+            verified: true,
+        });
+
         #[cfg(test)]
         crash_hook(internal_root, "after_commit", idx);
     }
-    Ok(())
+    Ok(outcomes)
+}
+
+struct VerifiedTarget {
+    sha256: String,
+    indexed: bool,
+}
+
+/// 按存储策略从**正式落点**读回并比对；失败就是事务失败，不能只凭下载成功报完成。
+fn verify_committed(
+    internal_root: &Path,
+    user_root: &Path,
+    item: &TxItem,
+) -> Result<VerifiedTarget, AppError> {
+    #[cfg(test)]
+    if item.fail_readback {
+        return Err(AppError::io("事务写后读回校验失败：测试注入".to_owned()));
+    }
+    let fail =
+        |what: &str| AppError::io(format!("事务写后读回校验失败：{}（{}）", item.path, what));
+
+    match item.payload {
+        TxPayload::Content => {
+            let want = item.content_sha();
+            let stored = crate::runtime::content::read_bytes(internal_root, &want)
+                .ok_or_else(|| fail("内容仓库读不回"))?;
+            if hex_sha256(&stored) != want {
+                return Err(fail("内容仓库字节不符"));
+            }
+            let entry = crate::runtime::delivery_index::entry(internal_root, &item.path)
+                .ok_or_else(|| fail("运行索引缺条目"))?;
+            if entry.sha256 != want {
+                return Err(fail("运行索引指向别的字节"));
+            }
+            if item.write_user_file {
+                let user = std::fs::read(paths::resolve_in(user_root, &item.path)?)
+                    .map_err(|_| fail("用户副本读不回"))?;
+                if user != item.user_bytes {
+                    return Err(fail("用户副本字节不符"));
+                }
+            }
+            Ok(VerifiedTarget {
+                sha256: want,
+                indexed: true,
+            })
+        }
+        TxPayload::Delivery => {
+            let stored = std::fs::read(paths::resolve_in(internal_root, &item.path)?)
+                .map_err(|_| fail("固定落点读不回"))?;
+            if stored != item.user_bytes {
+                return Err(fail("固定落点字节不符"));
+            }
+            if crate::runtime::delivery_index::entry(internal_root, &item.path).is_some() {
+                return Err(fail("固定资产不应进入内容索引"));
+            }
+            Ok(VerifiedTarget {
+                sha256: hex_sha256(&stored),
+                indexed: false,
+            })
+        }
+    }
 }
 
 /// 生成事务 ID（时间戳 + 单调后缀，进程内唯一即可）。
@@ -381,9 +519,28 @@ pub fn mark_committing(log: &mut TxLog, internal_root: &Path) -> Result<(), AppE
 pub fn mark_committed(log: &mut TxLog, idx: usize, internal_root: &Path) -> Result<(), AppError> {
     if let Some(t) = log.targets.get_mut(idx) {
         t.committed = true;
-        t.wrote_target = true;
+        /* 不碰 wrote_target：它只由 commit_all 按真实写入位置设置。 */
     }
     log.save(internal_root)
+}
+
+/// 普通失败的显式回滚：把提交前暂存的旧字节写回正式落点。
+/// 崩溃恢复仍由 `recover` 按磁盘事实负责；这里只处理"错误被代码接住"的路径。
+fn rollback_to_old(log: &TxLog, internal_root: &Path, user_root: &Path) -> Result<(), AppError> {
+    for t in &log.targets {
+        let Some(old_rel) = t.old_staged_path.as_deref() else {
+            continue;
+        };
+        let old = paths::resolve_in(internal_root, old_rel)?;
+        if !old.is_file() {
+            continue;
+        }
+        let bytes = std::fs::read(&old).map_err(|e| AppError::io(e.to_string()))?;
+        let abs = paths::resolve_in(target_root(t, internal_root, user_root), &t.path)?;
+        atomic::atomic_write(&abs, &bytes)?;
+        let _ = remove_if_exists(&old);
+    }
+    Ok(())
 }
 
 /// 标记 Aborting（普通错误回滚）。
@@ -467,13 +624,15 @@ pub enum DiskState {
 }
 
 pub fn classify_disk(root: &Path, t: &Target) -> DiskState {
-    let p = match paths::resolve_in(root, &t.path) {
-        Ok(p) => p,
-        Err(_) => return DiskState::Unknown,
-    };
-    let bytes = match std::fs::read(&p) {
-        Ok(b) => b,
-        Err(_) => return DiskState::Absent,
+    classify_bytes(
+        || std::fs::read(paths::resolve_in(root, &t.path).ok()?).ok(),
+        t,
+    )
+}
+
+fn classify_bytes(bytes: impl FnOnce() -> Option<Vec<u8>>, t: &Target) -> DiskState {
+    let Some(bytes) = bytes() else {
+        return DiskState::Absent;
     };
     let sha = hex_sha256(&bytes);
     if Some(sha.as_str()) == t.old_sha.as_deref() {
@@ -482,6 +641,53 @@ pub fn classify_disk(root: &Path, t: &Target) -> DiskState {
         DiskState::New
     } else {
         DiskState::Unknown
+    }
+}
+
+/// 目标文件真正住的根：固定资产在内部根，用户副本在用户根。
+fn target_root<'a>(t: &Target, internal_root: &'a Path, user_root: &'a Path) -> &'a Path {
+    if t.payload == TxPayload::Delivery || !t.user_copy {
+        internal_root
+    } else {
+        user_root
+    }
+}
+
+fn item_target_root<'a>(item: &TxItem, internal_root: &'a Path, user_root: &'a Path) -> &'a Path {
+    if item.payload == TxPayload::Delivery || !item.write_user_file {
+        internal_root
+    } else {
+        user_root
+    }
+}
+
+/// 按存储策略判断事务目标在磁盘上的状态。
+///
+/// 内容型且不写用户副本时，目标不是某个盘上路径，而是 `content/<sha>` + 索引条目；
+/// 不能用 `path` 在用户根上 `stat`，否则会把已完成的事务误判成没写。
+fn classify_target(internal_root: &Path, user_root: &Path, t: &Target) -> DiskState {
+    match t.payload {
+        TxPayload::Delivery => classify_disk(internal_root, t),
+        TxPayload::Content if t.user_copy => classify_disk(user_root, t),
+        TxPayload::Content => {
+            let Some(entry) = crate::runtime::delivery_index::entry(internal_root, &t.path) else {
+                return DiskState::Absent;
+            };
+            let effective = if t.content_sha.is_empty() {
+                t.new_sha.as_str()
+            } else {
+                t.content_sha.as_str()
+            };
+            if entry.sha256 == effective
+                && crate::runtime::content::read_bytes(internal_root, effective).is_some()
+            {
+                DiskState::New
+            } else if Some(entry.sha256.as_str()) == t.old_sha.as_deref() {
+                DiskState::Old
+            } else {
+                DiskState::Unknown
+            }
+        }
     }
 }
 
@@ -510,11 +716,12 @@ pub fn recover(log: &TxLog, internal_root: &Path, user_root: &Path) -> Result<()
     for (t_idx, t) in indexed.into_iter() {
         #[cfg(not(test))]
         let _ = t_idx;
-        /* ★ 事实依据：目标文件的真实 SHA，取自**用户根**（文件真正住的地方）。 */
-        let state = classify_disk(user_root, t);
+        /* ★ 事实依据：目标文件的真实 SHA，取自**它真正住的根**。 */
+        let root = target_root(t, internal_root, user_root);
+        let state = classify_target(internal_root, user_root, t);
         #[cfg(test)]
         crash_hook(internal_root, "recover_new", t_idx);
-        let target_abs = paths::resolve_in(user_root, &t.path)?;
+        let target_abs = paths::resolve_in(root, &t.path)?;
         match state {
             DiskState::Old => {
                 /* 文件停在旧状态 = 本事务没应用成功：清 staging，
@@ -681,6 +888,8 @@ mod tests {
                 user_bytes: bytes.clone(),
                 new_ledger: None,
                 write_user_file: false,
+                #[cfg(test)]
+                fail_readback: false,
             }],
         )
         .unwrap();
@@ -689,6 +898,86 @@ mod tests {
         assert!(crate::runtime::delivery_index::entry(root, rel).is_none());
         let sha = hex_sha256(&bytes);
         assert!(!crate::runtime::content::exists(root, &sha));
+    }
+
+    #[test]
+    fn transaction_outcome_comes_from_verified_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let bytes = b"fixed binary asset".to_vec();
+        let rel = "assets/models/fixed.3mf";
+        let outcome = execute_transaction(
+            root,
+            root,
+            "single",
+            vec![TxItem::delivery(rel, bytes.clone())],
+        )
+        .unwrap();
+
+        assert!(!outcome.txid.is_empty());
+        let target = outcome.target(rel).expect("事务结果应有目标");
+        assert_eq!(target.payload, TxPayload::Delivery);
+        assert_eq!(target.sha256, hex_sha256(&bytes));
+        assert!(target.verified);
+        assert!(!target.indexed);
+    }
+
+    #[test]
+    fn readback_failure_aborts_and_rolls_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let internal = dir.path().join("internal");
+        let user = dir.path().join("user");
+        std::fs::create_dir_all(&internal).unwrap();
+        std::fs::create_dir_all(&user).unwrap();
+        let rel = "assets/models/fixed.3mf";
+        let bytes = b"fixed bytes".to_vec();
+        /* 先写一份旧文件：读回失败后必须恢复它，而不是留半份新字节。 */
+        let target = paths::resolve_in(&internal, rel).unwrap();
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        atomic::atomic_write(&target, b"old bytes").unwrap();
+        let old_sha = hex_sha256(b"old bytes");
+
+        let mut item = TxItem::delivery(rel, bytes);
+        item.old_sha = Some(old_sha.clone());
+        item.fail_readback = true;
+        let err = execute_transaction(&internal, &user, "single", vec![item]).unwrap_err();
+        assert!(err.message.contains("读回"), "{err:?}");
+        assert_eq!(std::fs::read(&target).unwrap(), b"old bytes");
+        assert!(!user.join(rel).exists(), "固定资产不该写到用户根");
+    }
+
+    #[test]
+    fn delivery_recovery_uses_internal_root_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let internal = dir.path().join("internal");
+        let user = dir.path().join("user");
+        std::fs::create_dir_all(&internal).unwrap();
+        std::fs::create_dir_all(&user).unwrap();
+        let rel = "assets/models/fixed.3mf";
+        let bytes = b"fixed bytes";
+        let sha = hex_sha256(bytes);
+        let mut log = txschema_log(Phase::Committing);
+        log.targets.push(Target {
+            path: rel.to_owned(),
+            payload: TxPayload::Delivery,
+            old_sha: None,
+            new_sha: sha.clone(),
+            content_sha: sha,
+            wrote_target: true,
+            old_staged_path: None,
+            staged_path: "run/download-tx/down-test-0.stage".to_owned(),
+            old_ledger: LedgerSnapshot { entry: None },
+            new_ledger: LedgerSnapshot { entry: None },
+            committed: false,
+            user_copy: false,
+        });
+        let stage = paths::resolve_in(&internal, &log.targets[0].staged_path).unwrap();
+        std::fs::create_dir_all(stage.parent().unwrap()).unwrap();
+        atomic::atomic_write(&stage, bytes).unwrap();
+
+        recover(&log, &internal, &user).unwrap();
+        assert_eq!(std::fs::read(internal.join(rel)).unwrap(), bytes);
+        assert!(!user.join(rel).exists(), "恢复也不许造用户副本");
     }
 
     #[test]
@@ -710,10 +999,12 @@ mod tests {
             new_sha: new_sha.clone(),
             content_sha: new_sha,
             wrote_target: true,
+            old_staged_path: None,
             staged_path: "run/download-tx/down-test-0.stage".to_owned(),
             old_ledger: LedgerSnapshot { entry: None },
             new_ledger: LedgerSnapshot { entry: None },
             committed: false,
+            user_copy: true,
         };
         assert_eq!(classify_disk(root, &t), DiskState::New);
         atomic::atomic_write(&abs, old_bytes).unwrap();
@@ -745,10 +1036,12 @@ mod tests {
                 new_sha: new_sha.clone(),
                 content_sha: new_sha,
                 wrote_target: true,
+                old_staged_path: None,
                 staged_path: "run/download-tx/down-idempotent-0.stage".to_owned(),
                 old_ledger: LedgerSnapshot { entry: None },
                 new_ledger: LedgerSnapshot { entry: None },
                 committed: true,
+                user_copy: true,
             }],
             content_shas: vec![],
             index_before: BTreeMap::new(),
@@ -795,6 +1088,8 @@ mod tests {
                 fallback_reason: None,
             }),
             write_user_file: write_user,
+            #[cfg(test)]
+            fail_readback: false,
         }
     }
     fn assert_no_pending(root: &Path) {
@@ -914,12 +1209,14 @@ mod tests {
                     new_sha: sha1.clone(),
                     content_sha: sha1.clone(),
                     wrote_target: true,
+                    old_staged_path: None,
                     staged_path: "run/download-tx/f05-0.stage".into(),
                     old_ledger: LedgerSnapshot { entry: None },
                     new_ledger: LedgerSnapshot {
                         entry: Some(serde_json::json!({"path":"presets-local/one.toml"})),
                     },
                     committed: true,
+                    user_copy: true,
                 },
                 Target {
                     payload: TxPayload::Content,
@@ -928,10 +1225,12 @@ mod tests {
                     new_sha: hex_sha256(b"two"),
                     content_sha: hex_sha256(b"two"),
                     wrote_target: false,
+                    old_staged_path: None,
                     staged_path: "run/download-tx/f05-1.stage".into(),
                     old_ledger: LedgerSnapshot { entry: None },
                     new_ledger: LedgerSnapshot { entry: None },
                     committed: false,
+                    user_copy: true,
                 },
             ],
             content_shas: vec![sha1],
@@ -966,12 +1265,14 @@ mod tests {
                 new_sha: hex_sha256(b"new"),
                 content_sha: hex_sha256(b"new"),
                 wrote_target: true,
+                old_staged_path: None,
                 staged_path: "run/download-tx/f06-0.stage".into(),
                 old_ledger: LedgerSnapshot { entry: None },
                 new_ledger: LedgerSnapshot {
                     entry: Some(ledger_json("presets-local/f06.toml", "preset-v9")),
                 },
                 committed: true,
+                user_copy: true,
             }],
             content_shas: vec![],
             index_before: BTreeMap::new(),
@@ -1007,12 +1308,14 @@ mod tests {
                 new_sha: hex_sha256(b"new"),
                 content_sha: hex_sha256(b"new"),
                 wrote_target: true,
+                old_staged_path: None,
                 staged_path: "run/download-tx/f07-0.stage".into(),
                 old_ledger: LedgerSnapshot { entry: None },
                 new_ledger: LedgerSnapshot {
                     entry: Some(new_entry.clone()),
                 },
                 committed: false,
+                user_copy: true,
             }],
             content_shas: vec![],
             index_before: BTreeMap::new(),
@@ -1065,10 +1368,12 @@ mod tests {
                 new_sha: hex_sha256(nb),
                 content_sha: hex_sha256(nb),
                 wrote_target: true,
+                old_staged_path: None,
                 staged_path: "run/download-tx/f09-0.stage".into(),
                 old_ledger: LedgerSnapshot { entry: None },
                 new_ledger: LedgerSnapshot { entry: None },
                 committed: false,
+                user_copy: true,
             }],
             content_shas: vec![],
             index_before: BTreeMap::new(),
@@ -1100,10 +1405,12 @@ mod tests {
                 new_sha: hex_sha256(nb),
                 content_sha: hex_sha256(nb),
                 wrote_target: true,
+                old_staged_path: None,
                 staged_path: "run/download-tx/f10-0.stage".into(),
                 old_ledger: LedgerSnapshot { entry: None },
                 new_ledger: LedgerSnapshot { entry: None },
                 committed: false,
+                user_copy: true,
             }],
             content_shas: vec![],
             index_before: BTreeMap::new(),
@@ -1136,10 +1443,12 @@ mod tests {
                 new_sha: hex_sha256(bytes),
                 content_sha: hex_sha256(bytes),
                 wrote_target: true,
+                old_staged_path: None,
                 staged_path: "run/download-tx/f11-0.stage".into(),
                 old_ledger: LedgerSnapshot { entry: None },
                 new_ledger: LedgerSnapshot { entry: None },
                 committed: false,
+                user_copy: true,
             }],
             content_shas: vec![],
             index_before: BTreeMap::new(),
@@ -1171,10 +1480,12 @@ mod tests {
                 new_sha: hex_sha256(b"B"),
                 content_sha: hex_sha256(b"B"),
                 wrote_target: true,
+                old_staged_path: None,
                 staged_path: "run/download-tx/f12-0.stage".into(),
                 old_ledger: LedgerSnapshot { entry: None },
                 new_ledger: LedgerSnapshot { entry: None },
                 committed: false,
+                user_copy: true,
             }],
             content_shas: vec![],
             index_before: BTreeMap::new(),
@@ -1215,6 +1526,8 @@ mod tests {
                     user_bytes: user_text.as_bytes().to_vec(),
                     new_ledger: None,
                     write_user_file: true,
+                    #[cfg(test)]
+                    fail_readback: false,
                 }],
             )
             .unwrap();
@@ -1243,10 +1556,12 @@ mod tests {
                     new_sha: user_sha.clone(),
                     content_sha: content_sha.clone(),
                     wrote_target: true,
+                    old_staged_path: None,
                     staged_path: "run/download-tx/f-index-0.stage".into(),
                     old_ledger: LedgerSnapshot { entry: None },
                     new_ledger: LedgerSnapshot { entry: None },
                     committed: false,
+                    user_copy: true,
                 }],
                 content_shas: vec![content_sha.clone()],
                 index_before: BTreeMap::new(),
@@ -1295,6 +1610,8 @@ mod tests {
                         user_bytes: user_bytes.to_vec(),
                         new_ledger: None,
                         write_user_file: true,
+                        #[cfg(test)]
+                        fail_readback: false,
                     }],
                 )
                 .unwrap();
@@ -1337,6 +1654,8 @@ mod tests {
                         user_bytes: user_bytes.to_vec(),
                         new_ledger: Some(ledger),
                         write_user_file: true,
+                        #[cfg(test)]
+                        fail_readback: false,
                     }],
                 )
                 .unwrap();
@@ -1355,6 +1674,8 @@ mod tests {
                             user_bytes: b"one".to_vec(),
                             new_ledger: None,
                             write_user_file: true,
+                            #[cfg(test)]
+                            fail_readback: false,
                         },
                         TxItem {
                             payload: TxPayload::Content,
@@ -1364,6 +1685,8 @@ mod tests {
                             user_bytes: b"two".to_vec(),
                             new_ledger: None,
                             write_user_file: true,
+                            #[cfg(test)]
+                            fail_readback: false,
                         },
                     ],
                 )
@@ -1609,10 +1932,12 @@ mod tests {
                 new_sha: content_sha.clone(),
                 content_sha: content_sha.clone(),
                 wrote_target: true,
+                old_staged_path: None,
                 staged_path: "run/download-tx/f-order-0.stage".into(),
                 old_ledger: LedgerSnapshot { entry: None },
                 new_ledger: LedgerSnapshot { entry: None },
                 committed: false,
+                user_copy: true,
             }],
             content_shas: vec![content_sha.clone()],
             index_before: BTreeMap::new(),
