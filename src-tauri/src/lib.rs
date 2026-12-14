@@ -403,6 +403,17 @@ pub fn run(_boot: boot::Runtime) {
                         tracing::warn!("目录索引没对上当前 catalog：{e}");
                     }
                 }
+                /*
+                 * 旧来源记录 → 下载流水（一次性）：老文件只有文件尾、没有客户端身份。
+                 * 拿得到的写 `Derived`，拿不到留空；失败保留原状，不挡启动。
+                 */
+                if let Ok(user) = fsx::paths::user_root(&handle) {
+                    match runtime::migrate_records::run(&root, &user) {
+                        Ok(true) => tracing::info!("旧来源记录已回填到下载流水"),
+                        Ok(false) => {}
+                        Err(e) => tracing::warn!("旧来源记录回填没跑完（保留原状）：{e}"),
+                    }
+                }
                 /* 下载事务崩溃恢复（M7-A）：扫描 run/download-tx 下未完成事务，
                 按磁盘真实状态幂等恢复。失败保留日志下次重试，不阻断启动。 */
                 match fsx::paths::user_root(app.handle()) {

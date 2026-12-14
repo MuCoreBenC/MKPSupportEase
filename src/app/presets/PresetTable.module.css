@@ -2250,3 +2250,22 @@ button.unsavedTag:focus-visible {
 [data-theme='dark'] .dDot {
   color: rgb(255 255 255 / 22%);
 }
+
+/* 诊断折叠：只在展开时露出来，颜色比正文低一档 */
+.dDiag {
+  margin-top: 10px;
+  padding-top: 6px;
+  border-top: 1px solid currentColor;
+  opacity: 0.72;
+}
+.dDiagSum {
+  cursor: pointer;
+  font-size: 12px;
+  list-style: none;
+}
+.dDiagSum::-webkit-details-marker {
+  display: none;
+}
+.dDiag[open] .dDiagSum {
+  margin-bottom: 6px;
+}

@@ -54,7 +54,7 @@
 
 `basedOn` 只答版本关系，决定操作按钮；兼容与漂移由 `runtime::situation` 另出，前端只摆结论。
 
-**原因码不许共用一句话**：`no_dev_identity`（缺快照身份）/ `dev_snapshot_outdated`（快照前进，判 `outdated`）/ `no_catalog_in_record`（缺发布线）/ `no_release_tag`（缺发布编号）四种情况分开说，各自对应真实缺失。
+**原因码不许共用一句话**：`no_dev_identity`（缺快照身份）/ `no_catalog_in_record`（缺发布线）/ `no_release_tag`（缺发布编号）三种缺失各自对应真实缺口；开发快照前进**不再算缺失**，直接判 `outdated`（有新版本）。
 
 **主份与副本**：同一份云端可能在本机有多份文件（`… copy 2.toml`）。云端行的
 `localState` **只由下载建的那一份决定**（`provenanceKind = download`，没账的老文件也算）；

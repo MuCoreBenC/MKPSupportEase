@@ -89,6 +89,7 @@ import type {
   BasedOn,
   BasedOnFacts,
   FileKind,
+  LocalSituation,
   UnverifiedReason,
   FileRef,
   FilesState,
@@ -846,7 +847,9 @@ export function relativeLabel(tr: Tr, part: RelativePart): string {
 /** 说不清的原因 → 人话（后端给稳定词，界面只翻词） */
 export const UNVERIFIED_WHY: Record<UnverifiedReason, StringKey> = {
   no_source_record: 'presets.tree.unverified.noSourceRecord',
-  no_release_line: 'presets.tree.unverified.noReleaseLine',
+  no_dev_identity: 'presets.tree.unverified.missing',
+  no_catalog_in_record: 'presets.tree.unverified.missing',
+  no_release_tag: 'presets.tree.unverified.missing',
   catalog_without_identity: 'presets.tree.unverified.catalogWithoutIdentity',
   not_in_catalog: 'presets.tree.unverified.notInCatalog',
   no_sha: 'presets.tree.unverified.noSha',
@@ -2020,6 +2023,11 @@ export interface PresetRowBase {
   localModifiedText?: string
   /** **盘上这份的指纹**（前 8 位用于「下载」那一格）—— 没有就是本机还没有这一份 */
   localSha256?: string | null
+  /**
+   * 这一份的溯源视图（版本 / 下载客户端 / 下载时间 / 正文改过没）。
+   * 云端行读**认领它的那份本地文件**；本地行读自己。没有就是 `undefined`（记录缺失）。
+   */
+  localSituation?: LocalSituation
   /** 上面那两格是哪来的。`undefined` = 这个来源没有这两格（自己的文件、preset 行走别的口径） */
   statFrom?: 'file' | 'demo'
   /** 唯一底账（使用中指针）说正在使用的就是这一份。**全页最多一行** */
@@ -3212,6 +3220,7 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
         sourceVersionId: f.sourceVersionId,
         /* 这一份自己的字节摘要（「本机 SHA」那格；与「来源版本 SHA」是两个数） */
         localSha256: f.sha256,
+        localSituation: f.situation,
         sourceKey: sourceKeyOf(f.basedOnFacts),
         basedOnSource: f.basedOnLabel,
         basedOnCloud: source,
@@ -3745,6 +3754,8 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
       modifiedUnix: number | null
       obtainedUnix: number | null
       sha256: string | null
+      /** 认领者的溯源视图（版本 / 下载客户端 / 改过没） */
+      situation: LocalSituation | undefined
     }
   >()
   if (kind === 'mkp') {
@@ -3788,6 +3799,7 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
         modifiedUnix: f.modifiedUnix,
         obtainedUnix: f.obtainedUnix,
         sha256: f.sha256,
+        situation: f.situation,
       })
     }
   }
@@ -3971,6 +3983,7 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
             ? undefined
             : new Date(claim.modifiedUnix * 1000).toISOString(),
         localSha256: claim?.sha256 ?? null,
+        localSituation: claim?.situation,
         obtainedUnix: claim?.obtainedUnix ?? null,
         applied: live,
         pinned: pinned.includes(`preset:${p.fileName}`),

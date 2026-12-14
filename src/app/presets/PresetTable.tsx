@@ -140,6 +140,8 @@ import type { Machine } from '../../api'
 import { longStatText, shortStatText } from '../store/package'
 /* 详情卡双列的中线自适应（量出来的，见那个文件的头注释） */
 import { fitSplitWhenResized } from './splitFit'
+import { compatOf, rangeText } from './presetDetailModel'
+import { useClientVersion } from '../shared/clientVersion'
 import {
   cloudBadgeOf,
   derivePresetStateOf,
@@ -618,6 +620,8 @@ export default function PresetTable({
    *   · 按机型 / 时间 / a-z 排的时候是平表（列排序说一列的事，族轨说另一件事）。
    * 布点用的是**来路账**（`originPath`），不是文件名里的 ` copy`。
    */
+  /* 详情里的「当前客户端」用全站共享快照：一次 IPC，不在每行各问一次 */
+  const appVersion = useClientVersion()
   const showPins = select === null
   const familyView =
     showPins && mkp && scope === 'local' && sort.key === 'name' && sort.dir === 'family'
@@ -1053,40 +1057,102 @@ export default function PresetTable({
                * 放在右边版本区，与「云端最新版本 / 当前可下载」放一起。
                */
               const downloadedReleaseVersion = row.basedOnFacts?.sourceReleaseVersion ?? null
-              const downloadedVersionRow = (() => {
-                const facts = row.basedOnFacts
-                const version = facts?.sourceReleaseVersion ?? null
-                const sourceSha = facts?.devRev?.replace(/^dev-rev-/, '').slice(0, 7) ?? null
-                /* devRev 只作旧来源兼容标识，不再换成“开发快照”这一套显示 */
-                const label = version ?? sourceSha
-                if (label === null) return null
-                const at = facts?.sourceVersionAt ?? null
-                return (
-                  <div
-                    className={s.dRow}
-                    data-tip={tr('presets.table.detail.key.sourceVersion.why')}
-                  >
-                    <span className={s.dKey}>{tr('presets.table.detail.key.sourceVersion')}</span>
-                    <span className={s.dVal}>
-                      {at === null ? label : `${label} · ${longStatText(at) ?? at}`}
-                    </span>
-                  </div>
+              /*
+               * 「本地这一份」四格只读 `localSituation`（流水 + 文件尾的合并视图）：
+               * 版本、下载客户端、下载时间、正文改过没。客户端升级不改前三格。
+               * 旧后端没有 situation ⇒ 退回来源版本，devRev 不再截 7 位当版本号。
+               */
+              const situation = row.localSituation
+              const localVersion =
+                situation?.presetVersion ?? row.basedOnFacts?.sourceReleaseVersion ?? null
+              const buildLabel =
+                situation?.clientBuildKind === 'dev'
+                  ? tr('settings.update.buildDev')
+                  : situation?.clientBuildKind === 'installed'
+                    ? tr('settings.update.buildInstalled')
+                    : situation?.clientBuildKind === 'portable'
+                      ? tr('settings.update.buildPortable')
+                      : null
+              const downloadedVersionRow =
+                localVersion === null ? null : (
+                  <>
+                    <div className={s.dRow}>
+                      <span className={s.dKey}>
+                        {tr('presets.table.detail.key.localVersion')}
+                      </span>
+                      <span className={s.dVal}>{localVersion}</span>
+                    </div>
+                    <div className={s.dRow}>
+                      <span className={s.dKey}>
+                        {tr('presets.table.detail.key.downloadClient')}
+                      </span>
+                      <span className={s.dVal}>
+                        {situation?.clientVersion == null
+                          ? tr('presets.table.detail.more.none')
+                          : `${situation.clientVersion}${
+                              buildLabel === null ? '' : ` · ${buildLabel}`
+                            }`}
+                      </span>
+                    </div>
+                    <div className={s.dRow}>
+                      <span className={s.dKey}>
+                        {tr('presets.table.detail.more.obtained')}
+                      </span>
+                      <span className={s.dVal}>
+                        {situation?.downloadedUnix == null
+                          ? tr('presets.table.detail.more.none')
+                          : (longStatText(
+                              new Date(situation.downloadedUnix * 1000).toISOString(),
+                            ) ?? tr(UNKNOWN))}
+                      </span>
+                    </div>
+                    <div className={s.dRow}>
+                      <span className={s.dKey}>
+                        {tr('presets.table.detail.key.fileState')}
+                      </span>
+                      <span className={s.dVal}>
+                        {situation?.contentModified === true
+                          ? tr('presets.table.detail.fileState.modified')
+                          : situation?.contentModified === false
+                            ? tr('presets.table.detail.fileState.unmodified')
+                            : tr(UNKNOWN)}
+                      </span>
+                    </div>
+                  </>
                 )
-              })()
-              const clientRangeRow =
-                clientRangeText === null || clientRangeText === undefined ? null : (
-                  <div
-                    className={s.dRow}
-                    data-tip={tr('presets.table.detail.key.clientRange.why')}
-                  >
-                    <span className={s.dKey}>
-                      {tr('presets.table.detail.key.clientRange')}
-                    </span>
-                    <span className={s.dVal}>{clientRangeText}</span>
-                  </div>
-                )
-              /* 云端交付行现在也带这一格（本机那份是哪次下载进来的），不再按 origin 掐掉 */
-              const obtainedUnix = row.obtainedUnix ?? null
+              /*
+               * 兼容只判**本份快照**：当前客户端 vs 下载时冻结的区间 / 名单。
+               * 没有快照就「未知」，不拿目录级区间冒充这一份。
+               */
+              const compat = compatOf(situation?.compatibility ?? null, appVersion)
+              const compatText =
+                compat.state === 'compatible'
+                  ? tr('presets.table.detail.compat.ok')
+                  : compat.state === 'needsClient'
+                    ? tr('presets.table.detail.compat.needsClient')
+                    : tr(UNKNOWN)
+              const clientRangeRow = (
+                <div className={s.dRow}>
+                  <span className={s.dKey}>{tr('presets.table.detail.key.compat')}</span>
+                  <span className={s.dVal}>
+                    {appVersion === '' ? tr(UNKNOWN) : appVersion}
+                    {' · '}
+                    {rangeText(situation?.compatibility ?? null) ??
+                      clientRangeText ??
+                      tr(UNKNOWN)}
+                    {' · '}
+                    {compatText}
+                  </span>
+                </div>
+              )
+              /*
+               * 「最初下载时间」问的是这份字节第一次落地的时刻：流水首条优先。
+               * 旧账没有流水时退回运行时索引（那一格会被同版重下刷新，语义不如流水准）。
+               */
+              const obtainedUnix =
+                (row.origin === 'local' ? row.localSituation?.firstDownloadedUnix : null) ??
+                row.obtainedUnix ??
+                null
               const { needsUpdate, gotIt, untrusted } = derived
               /*
                * 这一份在归档里有几个旧版本（换版本时被换下来的）。0 = 没有。
@@ -2218,6 +2284,45 @@ export default function PresetTable({
                                 </button>
                               )}
                             </div>
+                          )}
+
+                          {/* 诊断：Git SHA / revision / 流水 id 只在这里，不上主信息区 */}
+                          {(situation !== undefined || row.basedOnFacts?.sourceRef != null) && (
+                            <details className={s.dDiag}>
+                              <summary className={s.dDiagSum}>
+                                {tr('presets.table.detail.diagnostics')}
+                              </summary>
+                              <div className={s.dKvs}>
+                                {row.basedOnFacts?.sourceRef != null && (
+                                  <div className={s.dRow}>
+                                    <span className={s.dKey}>
+                                      {tr('presets.table.detail.diag.source')}
+                                    </span>
+                                    <span className={s.dMono}>
+                                      {row.basedOnFacts.sourceRef}
+                                    </span>
+                                  </div>
+                                )}
+                                {situation?.recordId != null && (
+                                  <div className={s.dRow}>
+                                    <span className={s.dKey}>
+                                      {tr('presets.table.detail.diag.record')}
+                                    </span>
+                                    <span className={s.dMono}>{situation.recordId}</span>
+                                  </div>
+                                )}
+                                {row.localSha256 != null && (
+                                  <div className={s.dRow}>
+                                    <span className={s.dKey}>
+                                      {tr('presets.table.detail.diag.sha')}
+                                    </span>
+                                    <span className={s.dMono}>
+                                      {row.localSha256.slice(0, 8)}
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            </details>
                           )}
                         </div>
 

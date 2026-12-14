@@ -1408,8 +1408,9 @@ export interface BasedOnFacts {
   /** 当前目录是那条线的第几号（`publishTag`） */
   cloudTag: number | null
   /**
-   * `unverified` 时为什么说不清：`no_source_record` / `no_release_line` /
-   * `catalog_without_identity` / `not_in_catalog` / `no_sha` / `no_source_identity`。
+   * `unverified` 时为什么说不清：`no_source_record` / `no_dev_identity` /
+   * `no_catalog_in_record` / `no_release_tag` / `catalog_without_identity` /
+   * `not_in_catalog` / `no_sha` / `no_source_identity`。
    * 其余档位是 `null`。
    */
   unverifiedReason: UnverifiedReason | null
@@ -1418,7 +1419,9 @@ export interface BasedOnFacts {
 /** 说不清的原因（跨 IPC 的稳定词；界面翻成人话，不自己判） */
 export type UnverifiedReason =
   | 'no_source_record'
-  | 'no_release_line'
+  | 'no_dev_identity'
+  | 'no_catalog_in_record'
+  | 'no_release_tag'
   | 'catalog_without_identity'
   | 'not_in_catalog'
   | 'no_sha'
@@ -1432,6 +1435,38 @@ export type UnverifiedReason =
  * 客户端不复制那份 schema）；外部修改过但仍是能读的 TOML ⇒ 照常 `ok`，**不因 SHA 报警**。
  */
 export type LocalState = 'ok' | 'unreadable'
+
+/** 下载那一刻该预设版本的兼容约束快照（判兼容只认它，不拿当前规则替代）。 */
+export interface PresetCompatSnapshot {
+  schemaVersion: number | null
+  requiredCapabilities: string[]
+  /** 闭区间下界 */
+  minClient: string | null
+  /** 开区间上界 */
+  maxClientExclusive: string | null
+  targetClientVersions: string[]
+  requiredFields: string[]
+  signature: string | null
+}
+
+/** 一份本地预设的溯源视图：版本、下载客户端、下载时间、正文改过没。 */
+export interface LocalSituation {
+  /** 这份预设是哪一版（`0.0.20.8`） */
+  presetVersion: string | null
+  /** **下载那一刻**的客户端版本，不是当前版本 */
+  clientVersion: string | null
+  /** 下载那一刻的构建类型 */
+  clientBuildKind: ClientBuildKind | null
+  downloadedUnix: number | null
+  firstDownloadedUnix: number | null
+  /** 正文与下载时不同 ⇒ true；没有对照摘要 ⇒ null */
+  contentModified: boolean | null
+  recordId: string | null
+  compatibility: PresetCompatSnapshot | null
+  /** 缺哪几格（`clientVersion` / `clientBuildKind` / `downloadTime` /
+   *  `downloadRecord` / `presetVersion` / `compatibilitySnapshot`） */
+  missing: string[]
+}
 
 export interface LocalPresetFile {
   /** 相对**用户根**的路径（`presets-local/A1-fast.toml`）—— 读正文 / 应用时把它交回来 */
@@ -1525,6 +1560,11 @@ export interface LocalPresetFile {
   obtainedUnix: number | null
   /** 内容身份：发布 + 来源字节；本地状态账用它隔离 */
   contentId?: string | null
+  /**
+   * 「这份是哪一版、谁下的、改过没」—— 只聚合事实。
+   * 旧后端不返回这一格 ⇒ `undefined`，界面按「记录缺失」渲染，不编。
+   */
+  situation?: LocalSituation
 }
 
 /**

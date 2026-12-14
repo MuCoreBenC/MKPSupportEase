@@ -72,9 +72,9 @@ pub struct LocalBasedOnFactsDto {
     /// 当前目录的发布线（`catalog.catalogId`）。老目录 / 随包旧版 ⇒ `null`
     pub cloud_catalog: Option<String>,
     /// 当前目录是那条线的第几号（`catalog.正式 Tag`）
-    /// `unverified` 时为什么说不清：`no_source` / `no_release_line` /
-    /// `catalog_without_identity` / `not_in_catalog` / `no_sha` / `no_source_identity`。
-    /// 其余档位是 `null`
+    /// `unverified` 时为什么说不清：`no_source_record` / `no_dev_identity` /
+    /// `no_catalog_in_record` / `no_release_tag` / `catalog_without_identity` /
+    /// `not_in_catalog` / `no_sha` / `no_source_identity`。其余档位是 `null`
     pub unverified_reason: Option<String>,
 }
 
@@ -155,6 +155,46 @@ pub struct LocalPresetFileDto {
     /// 内容身份：发布 + 来源字节；本地状态账用它隔离，不用 path/fileName
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content_id: Option<String>,
+    /// 「这份是哪一版、谁下的、改过没」—— 只聚合事实，更新与兼容在别处判
+    pub situation: LocalSituationDto,
+}
+
+/// 本地文件的溯源视图（`runtime::situation::local_facts_of` 的展示形状）。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalSituationDto {
+    /// 这份预设是哪一版
+    pub preset_version: Option<String>,
+    /// **下载那一刻**的客户端版本（客户端升级不改）
+    pub client_version: Option<String>,
+    /// 下载那一刻的构建类型：`dev` / `installed` / `portable`
+    pub client_build_kind: Option<String>,
+    pub downloaded_unix: Option<u64>,
+    pub first_downloaded_unix: Option<u64>,
+    /// 正文与下载时的云端原文不同 ⇒ `true`；没有对照摘要 ⇒ `null`
+    pub content_modified: Option<bool>,
+    pub record_id: Option<String>,
+    /// 这一版的兼容约束快照；判兼容只认它
+    pub compatibility: Option<runtime::download_records::CompatSnapshot>,
+    /// 缺哪几格（`clientVersion` / `clientBuildKind` / `downloadTime` /
+    /// `downloadRecord` / `presetVersion` / `compatibilitySnapshot`）
+    pub missing: Vec<String>,
+}
+
+impl From<runtime::situation::LocalFacts> for LocalSituationDto {
+    fn from(f: runtime::situation::LocalFacts) -> Self {
+        Self {
+            preset_version: f.preset_version,
+            client_version: f.client_version,
+            client_build_kind: f.client_build_kind,
+            downloaded_unix: f.downloaded_at,
+            first_downloaded_unix: f.first_downloaded_at,
+            content_modified: f.content_modified,
+            record_id: f.record_id,
+            compatibility: f.compatibility,
+            missing: f.missing.into_iter().map(str::to_owned).collect(),
+        }
+    }
 }
 
 /// 用户自己有哪些文件（`presets-local/` 里躺着什么）。
@@ -212,6 +252,26 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
                 /* 本地来路账：只用来补"我怎么来的"这一格，不再顶来源版本 / 发布线 */
                 let entry = by_path.get(f.path.as_str()).copied();
                 let verdict = runtime::local::based_on(&judge, f.source.as_ref(), entry);
+                /*
+                 * 溯源视图：流水 / 文件尾 / 盘上正文各读一次。
+                 * 读不出来时**只标缺这一格**（不整行判死），并留一条日志。
+                 */
+                let disk_text = crate::fsx::paths::resolve_in(&root, &f.path)
+                    .ok()
+                    .and_then(|abs| std::fs::read_to_string(abs).ok());
+                let local = runtime::situation::local_facts_of(
+                    &internal,
+                    &f.path,
+                    disk_text.as_deref(),
+                    f.source.as_ref(),
+                )
+                .unwrap_or_else(|e| {
+                    tracing::warn!(path = %f.path, error = %e.message, "溯源视图读不出来，标记录缺失");
+                    runtime::situation::LocalFacts {
+                        missing: vec!["downloadRecord"],
+                        ..Default::default()
+                    }
+                });
                 LocalPresetFileDto {
                     based_on: verdict.based_on.as_str().to_owned(),
                     own_attribution: verdict.facts.own_attribution,
@@ -308,6 +368,7 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
                             sha,
                         )
                     }),
+                    situation: local.into(),
                     path: f.path,
                     file_name: f.file_name,
                     size: f.size,
