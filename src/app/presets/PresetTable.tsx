@@ -2158,14 +2158,31 @@ export default function PresetTable({
                                     {tr('presets.table.detail.key.updateState')}
                                   </span>
                                   <span className={s.dVal}>
-                                    <span className={status.warn ? s.dWarn : undefined}>
+                                    <span
+                                      className={
+                                        status.why === undefined
+                                          ? status.warn
+                                            ? s.dWarn
+                                            : undefined
+                                          : status.warn
+                                            ? `${s.dWarn} ${s.dStatusTip}`
+                                            : s.dStatusTip
+                                      }
+                                      data-tip={
+                                        status.why === undefined
+                                          ? undefined
+                                          : tr(status.why.text, status.why.params)
+                                      }
+                                      data-tip-always={status.why === undefined ? undefined : ''}
+                                      tabIndex={status.why === undefined ? undefined : 0}
+                                    >
                                       {statusText}
+                                      {status.why !== undefined && (
+                                        <span className={s.dWhyHidden}>
+                                          {tr(status.why.text, status.why.params)}
+                                        </span>
+                                      )}
                                     </span>
-                                    {status.why !== undefined && (
-                                      <span className={s.dWhyBlock}>
-                                        {tr(status.why.text, status.why.params)}
-                                      </span>
-                                    )}
                                     {status.action === 'update' &&
                                       row.origin === 'local' &&
                                       !detached &&
