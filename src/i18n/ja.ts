@@ -1944,7 +1944,7 @@ export const ja: Record<StringKey, string> = {
   'presets.tree.cloudLocal.detached': 'ローカルコピー',
   'presets.tree.cloudLocal.lastCompatible': '互換性のある最終リリース {version} をダウンロード済み',
   'presets.tree.cloudLocal.lastCompatibleUnknown': '互換性のある最終リリースをダウンロード済み',
-  'presets.table.detail.lastCompatibleWhy': '{version} は非互換のため更新できません',
+  'presets.table.detail.lastCompatibleWhy': 'クラウド最新版 {blocked} は新しいクライアントが必要です。現在は {version} のみダウンロードできます',
   'presets.tree.cloudLocal.ownAttribution': '帰属変更、比較なし',
   'presets.table.ownAttribution': '帰属変更',
   'presets.table.ownAttribution.title': '機種または版を変更済み。クラウドとは比較しません',
@@ -2010,11 +2010,19 @@ export const ja: Record<StringKey, string> = {
   'presets.table.detail.devSnapshot': '開発スナップショット · {sha}',
   'presets.table.detail.rebindSnapshot': '再バインド',
   'presets.table.detail.key.sourceUpdated': 'カタログデータ更新',
-  'presets.table.detail.key.downloadableRelease': 'ダウンロード可能なバージョン',
-  'presets.table.detail.key.downloadedCloudRelease': 'ダウンロード済みクラウドバージョン',
-  'presets.table.detail.key.downloadedDevSnapshot': 'ダウンロード済み開発スナップショット',
-  'presets.table.detail.key.currentRelease': '現在のリリース',
-  'presets.table.detail.key.clientRange': 'クライアント',
+  'presets.table.detail.key.downloadableRelease': '現在ダウンロード可能',
+  'presets.table.detail.key.downloadableRelease.why':
+    '現在のクライアントのバージョンとフィールド対応で実際にダウンロードされるプリセット版',
+  'presets.table.detail.key.downloadedCloudRelease': 'プリセット版',
+  'presets.table.detail.key.downloadedCloudRelease.why':
+    'このプリセットをダウンロードした時に記録された版。「対応クライアント」とは別の番号です',
+  'presets.table.detail.key.downloadedDevSnapshot': '開発スナップショット',
+  'presets.table.detail.key.currentRelease': 'クラウドの最新版',
+  'presets.table.detail.key.currentRelease.why':
+    'クラウド目録に登録されたプリセットの最新版。現在のクライアントで必ずダウンロードできるとは限りません',
+  'presets.table.detail.key.clientRange': '対応クライアント',
+  'presets.table.detail.key.clientRange.why':
+    'このプリセット構造が対応するソフトウェア版。0.0.20.7 のような番号はプリセット版で、クライアント版ではありません',
   'presets.table.detail.key.matchedRelease': '現在の一致リリース',
   'presets.table.detail.key.localSourceRelease': 'ローカル元リリース',
   'presets.table.detail.notPublished': '未公開',

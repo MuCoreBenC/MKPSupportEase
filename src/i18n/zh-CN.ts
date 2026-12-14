@@ -2011,7 +2011,7 @@ export const zhCN = {
   'presets.tree.cloudLocal.detached': '本地副本',
   'presets.tree.cloudLocal.lastCompatible': '已下载最后兼容版本 {version}',
   'presets.tree.cloudLocal.lastCompatibleUnknown': '已下载最后兼容版本',
-  'presets.table.detail.lastCompatibleWhy': '{version} 不兼容，不能更新',
+  'presets.table.detail.lastCompatibleWhy': '云端最新版 {blocked} 需更新客户端，当前只能下载 {version}',
   'presets.tree.cloudLocal.ownAttribution': '已改归属，不比较',
   'presets.table.ownAttribution': '已改归属',
   'presets.table.ownAttribution.title': '改过机型或版本，不再与云端比较',
@@ -2078,11 +2078,19 @@ export const zhCN = {
   'presets.table.detail.devSnapshot': '开发快照 · {sha}',
   'presets.table.detail.rebindSnapshot': '重绑身份',
   'presets.table.detail.key.sourceUpdated': '目录数据更新',
-  'presets.table.detail.key.downloadableRelease': '可下载版本',
-  'presets.table.detail.key.downloadedCloudRelease': '已下载云端版本',
-  'presets.table.detail.key.downloadedDevSnapshot': '已下载开发快照',
-  'presets.table.detail.key.currentRelease': '当前发布',
-  'presets.table.detail.key.clientRange': '客户端',
+  'presets.table.detail.key.downloadableRelease': '当前可下载',
+  'presets.table.detail.key.downloadableRelease.why':
+    '按当前客户端的版本和字段能力，真正会下载到的预设版本',
+  'presets.table.detail.key.downloadedCloudRelease': '预设版本',
+  'presets.table.detail.key.downloadedCloudRelease.why':
+    '这份预设下载时记下的版本，和「适用客户端」是两套编号',
+  'presets.table.detail.key.downloadedDevSnapshot': '开发快照',
+  'presets.table.detail.key.currentRelease': '云端最新版本',
+  'presets.table.detail.key.currentRelease.why':
+    '云端目录登记的这一预设最新版；不代表当前客户端一定能下载',
+  'presets.table.detail.key.clientRange': '适用客户端',
+  'presets.table.detail.key.clientRange.why':
+    '这套预设结构支持哪些软件客户端版本；0.0.20.7 这类数指的是预设版本，不是客户端版本',
   'presets.table.detail.key.matchedRelease': '当前命中发布',
   'presets.table.detail.key.localSourceRelease': '本地来源发布',
   'presets.table.detail.notPublished': '未发布',

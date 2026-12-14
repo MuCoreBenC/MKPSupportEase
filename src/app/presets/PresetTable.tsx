@@ -1101,6 +1101,52 @@ export default function PresetTable({
               /* 当前发布由表按来源资产键算好；详情不再拿行自身归属现拼 */
               const currentReleaseVersion = row.currentReleaseVersion ?? null
               const currentReleasePublishedAt = row.currentReleasePublishedAt ?? null
+              /*
+               * 「预设版本 / 适用客户端」说的是版本身份与能力，不是文件属性：
+               * 放在右边版本区，与「云端最新版本 / 当前可下载」放一起。
+               */
+              const downloadedReleaseVersion = row.basedOnFacts?.sourceReleaseVersion ?? null
+              const downloadedVersionRow = (() => {
+                const facts = row.basedOnFacts
+                const dev = facts?.devRev?.replace(/^dev-rev-/, '').slice(0, 7) ?? null
+                const version = facts?.sourceReleaseVersion ?? null
+                const label = version ?? dev
+                if (label === null) return null
+                const at = facts?.sourceVersionAt ?? null
+                return (
+                  <div
+                    className={s.dRow}
+                    data-tip={tr(
+                      version === null
+                        ? 'presets.table.detail.key.downloadedDevSnapshot'
+                        : 'presets.table.detail.key.downloadedCloudRelease.why',
+                    )}
+                  >
+                    <span className={s.dKey}>
+                      {tr(
+                        version === null
+                          ? 'presets.table.detail.key.downloadedDevSnapshot'
+                          : 'presets.table.detail.key.downloadedCloudRelease',
+                      )}
+                    </span>
+                    <span className={s.dVal}>
+                      {at === null ? label : `${label} · ${longStatText(at) ?? at}`}
+                    </span>
+                  </div>
+                )
+              })()
+              const clientRangeRow =
+                clientRangeText === null || clientRangeText === undefined ? null : (
+                  <div
+                    className={s.dRow}
+                    data-tip={tr('presets.table.detail.key.clientRange.why')}
+                  >
+                    <span className={s.dKey}>
+                      {tr('presets.table.detail.key.clientRange')}
+                    </span>
+                    <span className={s.dVal}>{clientRangeText}</span>
+                  </div>
+                )
               /* 云端交付行现在也带这一格（本机那份是哪次下载进来的），不再按 origin 掐掉 */
               const obtainedUnix = row.obtainedUnix ?? null
               /*
@@ -1873,8 +1919,8 @@ export default function PresetTable({
                               )}
 
                               {/*
-                                本地行的「来源」留在基本信息；云端行的那一格挪到右列「更新信息」
-                                —— 它与更新状态说的是同一件事：这份从哪来、跟谁比。
+                                本机 / 云端行的「来源」都留在基本信息 —— 它答的是这份从哪来，
+                                不是「云端有没有新版」。
                               */}
                               {row.scope === 'local' && (
                               <div className={s.dRow}>
@@ -2116,7 +2162,7 @@ export default function PresetTable({
                                       {statusText}
                                     </span>
                                     {status.why !== undefined && (
-                                      <span className={s.dWhyInline}>
+                                      <span className={s.dWhyBlock}>
                                         {tr(status.why.text, status.why.params)}
                                       </span>
                                     )}
@@ -2150,18 +2196,13 @@ export default function PresetTable({
                                 </div>
                               )}
 
-                              {clientRangeText != null && (
-                                <div className={s.dRow}>
-                                  <span className={s.dKey}>
-                                    {tr('presets.table.detail.key.clientRange')}
-                                  </span>
-                                  <span className={s.dVal}>{clientRangeText}</span>
-                                </div>
-                              )}
-                              {currentReleaseVersion !== null && (
+                              {downloadedVersionRow}
+                              {clientRangeRow}
+                              {currentReleaseVersion !== null &&
+                                currentReleaseVersion !== downloadedReleaseVersion && (
                                 <div
                                   className={s.dRow}
-                                  data-tip={tr('presets.table.detail.cloudPublishedAt.why')}
+                                  data-tip={tr('presets.table.detail.key.currentRelease.why')}
                                 >
                                   <span className={s.dKey}>
                                     {tr('presets.table.detail.key.currentRelease')}
@@ -2176,43 +2217,20 @@ export default function PresetTable({
                                   </span>
                                 </div>
                               )}
-                              {/* 当前发布与可下载版本不同时并排摆出，点下载拿到的是后者 */}
+                              {/* 当前云端最新版与当前客户端实际可下载版本不同时，才需要并排说明 */}
                               {row.scope === 'cloud' &&
                                 row.downloadableVersion != null &&
                                 row.downloadableVersion !== currentReleaseVersion && (
-                                  <div className={s.dRow}>
+                                  <div
+                                    className={s.dRow}
+                                    data-tip={tr('presets.table.detail.key.downloadableRelease.why')}
+                                  >
                                     <span className={s.dKey}>
                                       {tr('presets.table.detail.key.downloadableRelease')}
                                     </span>
                                     <span className={s.dVal}>{row.downloadableVersion}</span>
                                   </div>
                                 )}
-                              {/*
-                                两张表都从**来源记录**读「已下载的是哪一版」：云端行读认领者的那份，
-                                本地行读自己的那份。当前目录的发布身份不在这里冒充已下载版本。
-                              */}
-                              {(() => {
-                                const facts = row.basedOnFacts
-                                const dev = facts?.devRev?.replace(/^dev-rev-/, '').slice(0, 7) ?? null
-                                const version = facts?.sourceReleaseVersion ?? null
-                                const label = version ?? dev
-                                if (label === null) return null
-                                const at = facts?.sourceVersionAt ?? null
-                                return (
-                                  <div className={s.dRow}>
-                                    <span className={s.dKey}>
-                                      {tr(
-                                        version === null
-                                          ? 'presets.table.detail.key.downloadedDevSnapshot'
-                                          : 'presets.table.detail.key.downloadedCloudRelease',
-                                      )}
-                                    </span>
-                                    <span className={s.dVal}>
-                                      {at === null ? label : `${label} · ${longStatText(at) ?? at}`}
-                                    </span>
-                                  </div>
-                                )
-                              })()}
 
                               {/* 文件生成是该字节写出来的时刻；没有记录就 Unknown，不拿 mtime 顶。 */}
                               {row.generatedText != null && (

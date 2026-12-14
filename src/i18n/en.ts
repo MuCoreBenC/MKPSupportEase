@@ -1947,7 +1947,7 @@ export const en: Record<StringKey, string> = {
   'presets.tree.cloudLocal.detached': 'Local copy',
   'presets.tree.cloudLocal.lastCompatible': 'Downloaded last compatible release {version}',
   'presets.tree.cloudLocal.lastCompatibleUnknown': 'Downloaded last compatible release',
-  'presets.table.detail.lastCompatibleWhy': '{version} is incompatible; update unavailable',
+  'presets.table.detail.lastCompatibleWhy': 'Cloud release {blocked} needs a newer client; {version} is currently downloadable',
   'presets.tree.cloudLocal.ownAttribution': 'Attribution edited, not compared',
   'presets.table.ownAttribution': 'Edited',
   'presets.table.ownAttribution.title': 'Machine or version was edited; no cloud comparison',
@@ -2014,11 +2014,19 @@ export const en: Record<StringKey, string> = {
   'presets.table.detail.devSnapshot': 'Dev snapshot · {sha}',
   'presets.table.detail.rebindSnapshot': 'Rebind',
   'presets.table.detail.key.sourceUpdated': 'Catalog data updated',
-  'presets.table.detail.key.downloadableRelease': 'Available to download',
-  'presets.table.detail.key.downloadedCloudRelease': 'Downloaded cloud release',
-  'presets.table.detail.key.downloadedDevSnapshot': 'Downloaded dev snapshot',
-  'presets.table.detail.key.currentRelease': 'Current release',
-  'presets.table.detail.key.clientRange': 'Client',
+  'presets.table.detail.key.downloadableRelease': 'Available now',
+  'presets.table.detail.key.downloadableRelease.why':
+    'Preset release actually downloaded by this client, based on its version and field support',
+  'presets.table.detail.key.downloadedCloudRelease': 'Preset version',
+  'presets.table.detail.key.downloadedCloudRelease.why':
+    'Release recorded when this preset was downloaded; separate numbering from supported clients',
+  'presets.table.detail.key.downloadedDevSnapshot': 'Dev snapshot',
+  'presets.table.detail.key.currentRelease': 'Latest in cloud',
+  'presets.table.detail.key.currentRelease.why':
+    'Latest release registered in the cloud catalog; this client may not be able to download it',
+  'presets.table.detail.key.clientRange': 'Supported clients',
+  'presets.table.detail.key.clientRange.why':
+    'Client versions supported by this preset structure; a value like 0.0.20.7 is a preset release, not a client version',
   'presets.table.detail.key.matchedRelease': 'Matched release',
   'presets.table.detail.key.localSourceRelease': 'Local source release',
   'presets.table.detail.notPublished': 'Not published',

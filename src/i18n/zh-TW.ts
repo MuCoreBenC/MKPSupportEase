@@ -1976,7 +1976,7 @@ export const zhTW: Record<StringKey, string> = {
   'presets.tree.cloudLocal.detached': '本機副本',
   'presets.tree.cloudLocal.lastCompatible': '已下載最後相容版本 {version}',
   'presets.tree.cloudLocal.lastCompatibleUnknown': '已下載最後相容版本',
-  'presets.table.detail.lastCompatibleWhy': '{version} 不相容，不能更新',
+  'presets.table.detail.lastCompatibleWhy': '雲端最新版 {blocked} 需更新用戶端，目前只能下載 {version}',
   'presets.tree.cloudLocal.ownAttribution': '已改歸屬，不比較',
   'presets.table.ownAttribution': '已改歸屬',
   'presets.table.ownAttribution.title': '改過機型或版本，不再與雲端比較',
@@ -2042,11 +2042,19 @@ export const zhTW: Record<StringKey, string> = {
   'presets.table.detail.devSnapshot': '開發快照 · {sha}',
   'presets.table.detail.rebindSnapshot': '重綁身份',
   'presets.table.detail.key.sourceUpdated': '目錄資料更新',
-  'presets.table.detail.key.downloadableRelease': '可下載版本',
-  'presets.table.detail.key.downloadedCloudRelease': '已下載雲端版本',
-  'presets.table.detail.key.downloadedDevSnapshot': '已下載開發快照',
-  'presets.table.detail.key.currentRelease': '目前發布',
-  'presets.table.detail.key.clientRange': '用戶端',
+  'presets.table.detail.key.downloadableRelease': '目前可下載',
+  'presets.table.detail.key.downloadableRelease.why':
+    '依目前用戶端版本與欄位能力，實際會下載到的預設版本',
+  'presets.table.detail.key.downloadedCloudRelease': '預設版本',
+  'presets.table.detail.key.downloadedCloudRelease.why':
+    '這份預設下載時記下的版本，與「適用用戶端」是兩套編號',
+  'presets.table.detail.key.downloadedDevSnapshot': '開發快照',
+  'presets.table.detail.key.currentRelease': '雲端最新版本',
+  'presets.table.detail.key.currentRelease.why':
+    '雲端目錄登記的這份預設最新版；不代表目前用戶端一定能下載',
+  'presets.table.detail.key.clientRange': '適用用戶端',
+  'presets.table.detail.key.clientRange.why':
+    '這套預設結構支援哪些軟體用戶端版本；0.0.20.7 這類數字是預設版本，不是用戶端版本',
   'presets.table.detail.key.matchedRelease': '目前命中發布',
   'presets.table.detail.key.localSourceRelease': '本機來源發布',
   'presets.table.detail.notPublished': '未發布',

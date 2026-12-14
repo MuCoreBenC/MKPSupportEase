@@ -1039,7 +1039,10 @@ export function updateStatusOf(row: {
     params: downloaded === null ? undefined : { version: downloaded },
     why: {
       text: 'presets.table.detail.lastCompatibleWhy',
-      params: { version: fallback },
+      params: {
+        blocked: fallback,
+        version: downloaded ?? '',
+      },
     },
   }
 }

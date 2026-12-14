@@ -281,7 +281,8 @@ describe('历史版本与最后兼容版', () => {
     expect(st.action).toBe('none')
     expect(st.text).toBe('presets.tree.cloudLocal.lastCompatible')
     expect(st.params?.version).toBe('0.0.20.7')
-    expect(st.why?.params?.version).toBe('0.0.20.8')
+    expect(st.why?.params?.blocked).toBe('0.0.20.8')
+    expect(st.why?.params?.version).toBe('0.0.20.7')
   })
 
   it('真的说不清时照旧给原因，不借兼容回退糊过去', () => {
