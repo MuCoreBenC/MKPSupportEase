@@ -1505,33 +1505,30 @@
  */
 .rows {
   margin: 14px 0 0;
-  display: grid;
-  /*
-   * ★ 2026-10-31 第二遍（作者：「我是希望……中间留的那个空位不是固定的，整个容器差不多
-   *   是固定的」）：**整块宽度定下来**（216，四行共用一条底线），
-   *   **轴名与数值之间那段留白不固定** —— 第一列吃掉剩下的空间（`max-content` 托底，
-   *   长轴名也不会折行），数值贴着右缘。
-   *
-   *   于是：中文短轴名中间空得多、日语长轴名空得少，而四条线与数值右缘始终在同一个位置。
-   */
-  grid-template-columns: minmax(max-content, 1fr) 6em;
+  /* 每行自己是网格容器，分隔线只由它画一次，见 `.row`。 */
   width: 216px;
   max-width: 100%;
-  align-items: baseline;
 }
 
-/* 不生成盒子，只做 dt/dd 的分组（见上面 `.rows` 那条） */
+/*
+ * 一行 = 一个盒子 + 一条贯通底线。
+ * 原来这里用 `display: contents`，让 dt / dd 各自成为 `.rows` 的网格项并各自画
+ * `border-bottom`：轴名 11.5px、数值 14px 又按基线对齐，两个盒子的下缘就差几像素，
+ * 界面上变成"左边一条线、数字一条线"。现在盒子真实存在，底线只画一次，
+ * 两列文字仍按基线对齐，宽度口径不变。
+ */
 .row {
-  display: contents;
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) 6em;
+  align-items: baseline;
+  border-bottom: 1px solid var(--hairline);
 }
 
 .label {
-  /* 与数值之间留一点点**最小**间距（12px）；剩下的留白由第一列自己吃掉，
-     见上面 `.rows` 那条。这条 padding 也算进 `max-content`，所以长轴名不会贴上去。 */
+  /* 与数值之间留一点点**最小**间距（12px）；剩下的留白由第一列自己吃掉。 */
   padding: 7px 12px 7px 0;
   font-size: 11.5px;
   color: var(--text-3);
-  border-bottom: 1px solid var(--hairline);
 }
 
 /*
@@ -1556,7 +1553,7 @@
      `margin: 0` 是必须的 —— `dd` 自带 40px 缩进，留着会从这一格里再咬掉 40px */
   margin: 0;
   padding: 7px 0;
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: 0;
   font-size: 14px;
   color: var(--text-1);
   font-variant-numeric: tabular-nums;
