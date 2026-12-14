@@ -28,7 +28,8 @@
 | 本地正文被改过（正文 SHA ≠ 流水内容摘要） | `contentModified = true` | 已修改 | 更新 / 重新下载 | `runtime/situation.rs`（`strip_for_compare` 后取摘要，不看尾部记录） |
 | 来源记录不全但版本可确认 | `missing[]` 非空 | 记录缺失 | 按版本关系给动作 | `runtime/situation.rs`（缺失只列清单，不把整行判死） |
 | 当前客户端不兼容本地这一版 | `compat.state = needsClient` | 状态词照旧，详情写「需更新客户端」 | — | `asset_resolver::judge_compatibility` 对**本份兼容快照**判一次 |
-| 说不清版本关系 | `basedOn = unverified` | 原因来自 `unverifiedReason` | — | 同上（缺快照身份 / 缺发布线 / 缺发布编号 / 缺摘要 / 发布索引也反查不到） |
+| 已下载但正文被改过 | `basedOn = current` 且 `localSituation.contentModified = true` | 已修改 | **更新**（重新下载覆盖） | `presetTree.ts` `updateStatusCore` 第一支；`runtime/situation.rs` 剥尾比摘要 |
+| 说不清版本关系 | `basedOn = unverified` | 记录缺失 | — | 同上（缺快照身份 / 缺发布线 / 缺发布编号 / 缺摘要 / 发布索引也反查不到） |
 | 历史字节在目录与发布索引都查不到 | `basedOn = unverified`、`unverifiedReason = not_in_catalog` | 无法确认：这一版已不在云端目录 | — | `runtime/local.rs::judge_against`（没有可验证的历史发布身份，不许猜成旧版） |
 | 在用预设不被当前客户端支持 | 被动巡检发现 `E_TOML_PARSE_001`（未知键 = 比本程序新） | 主动提示"请到设置页检查更新" | — | `usePresetData.ts` 启动 / `deliveryMutated` 巡检；`needsNewerClient` 同一套 UX |
 | 用户自己拷出来的独立一份 | `detached` | 本地副本 | — | `presetTree.ts`（开关关着时不跟云端算账） |

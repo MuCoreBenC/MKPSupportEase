@@ -1940,6 +1940,7 @@ export const en: Record<StringKey, string> = {
   'presets.tree.updateAction.update': 'Update',
   'presets.tree.cloudLocal.none': 'Not downloaded',
   'presets.tree.cloudLocal.has': 'Up to date',
+  'presets.tree.cloudLocal.modified': 'Modified',
   'presets.tree.cloudLocal.stale': 'Old version · update available',
   'presets.tree.cloudLocal.contentSame': 'Content matches',
   'presets.tree.cloudLocal.unchanged': 'Update available',

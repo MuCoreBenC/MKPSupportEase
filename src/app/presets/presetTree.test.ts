@@ -184,6 +184,25 @@ describe('云端行的状态', () => {
     },
     { why: '已是最新', row: { localState: 'has', basedOn: 'current' }, action: 'none' },
     {
+      why: '正文被改过（版本关系仍是 current，但先说已修改并允许重新下载）',
+      row: {
+        localState: 'has',
+        basedOn: 'current',
+        localSituation: {
+          presetVersion: '0.0.20.8',
+          clientVersion: '0.0.20-preview.8',
+          clientBuildKind: 'dev',
+          downloadedUnix: 1,
+          firstDownloadedUnix: 1,
+          contentModified: true,
+          recordId: 'r1',
+          compatibility: null,
+          missing: [],
+        },
+      },
+      action: 'update',
+    },
+    {
       why: '别的分支下载的那份（分支隔离后不再认领）',
       row: { localState: 'stale', basedOn: 'elsewhere' },
       action: 'none',

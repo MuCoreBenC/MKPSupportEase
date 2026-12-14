@@ -1969,6 +1969,7 @@ export const zhTW: Record<StringKey, string> = {
   'presets.tree.updateAction.update': '更新',
   'presets.tree.cloudLocal.none': '未下載',
   'presets.tree.cloudLocal.has': '已是最新',
+  'presets.tree.cloudLocal.modified': '已修改',
   'presets.tree.cloudLocal.stale': '舊版可更新',
   'presets.tree.cloudLocal.contentSame': '內容一致',
   'presets.tree.cloudLocal.unchanged': '可更新',

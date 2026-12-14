@@ -875,6 +875,8 @@ function updateStatusCore(row: {
   detached?: boolean
   /** 用户改过机型 / 版本 ⇒ 永久脱离，压过一切 basedOn 档 */
   ownAttribution?: boolean
+  /** 这一份的溯源视图：正文改过没（只影响说法与是否可重新下载，不改版本关系） */
+  localSituation?: LocalSituation
 }): CloudRowState {
   const none = {
     text: null,
@@ -909,6 +911,18 @@ function updateStatusCore(row: {
   const facts = row.basedOnFacts
   switch (row.basedOn) {
     case 'current': {
+      /*
+       * 正文被改过（剥掉尾部记录后与下载时的云端原文不同）：
+       * 先说「已修改」，并可重新下载覆盖 —— 不能一边说「已是最新」一边把改动藏着。
+       * 版本关系仍然是 current：这三件事各说各的，不互相顶替。
+       */
+      if (row.localSituation?.contentModified === true) {
+        return {
+          ...none,
+          text: 'presets.tree.cloudLocal.modified',
+          action: 'update',
+        }
+      }
       /*
        * 内容身份是 current（字节相同），但发布版本已经往前走：用户看到的「已下载版本」
        * 仍是旧的，不能同时念「已是最新」。这里只改说法，不改基于内容身份的判定，

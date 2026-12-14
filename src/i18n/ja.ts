@@ -1937,6 +1937,7 @@ export const ja: Record<StringKey, string> = {
   'presets.tree.updateAction.update': '更新',
   'presets.tree.cloudLocal.none': '未ダウンロード',
   'presets.tree.cloudLocal.has': '最新',
+  'presets.tree.cloudLocal.modified': '変更あり',
   'presets.tree.cloudLocal.stale': '旧版は更新できます',
   'presets.tree.cloudLocal.contentSame': '内容は同じ',
   'presets.tree.cloudLocal.unchanged': '更新できます',

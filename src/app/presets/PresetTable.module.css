@@ -2255,7 +2255,7 @@ button.unsavedTag:focus-visible {
 .dDiag {
   margin-top: 10px;
   padding-top: 6px;
-  border-top: 1px solid currentColor;
+  border-top: 1px solid currentcolor;
   opacity: 0.72;
 }
 .dDiagSum {
