@@ -3200,7 +3200,7 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
         /* 归属那一版的显示名。都没有就不写，不替他猜一个 */
         versions:
           stablePreset?.versionId !== undefined && stablePreset.versionId !== ''
-            ? [stablePreset.versionId]
+            ? [versionName(stablePreset.machineId, stablePreset.versionId)]
             : ownMachine !== null && ownVersion !== null
               ? [versionName(ownMachine, ownVersion)]
               : [],

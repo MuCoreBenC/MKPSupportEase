@@ -2,7 +2,7 @@
 # variant: standard
 # preset_tag: unpublished
 # schema_version: 2
-# generated_at: 2026-12-15T08:53:43.423Z
+# generated_at: 2026-12-15T09:52:07.855Z
 
 [toolhead]
 # 落笔 G-code
@@ -148,4 +148,7 @@ compatProbeD = 12 # 兼容探测 D (count)
 compatProbeE = 40.0 # 兼容探测 E (mm)
 compatProbeF = false # 兼容探测 F (switch)
 compatProbeG = "auto" # 兼容探测 G (choice)
+
+
+
 

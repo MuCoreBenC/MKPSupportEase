@@ -785,3 +785,81 @@ describe('云端行的本机文件', () => {
     expect(updateStatusOf(p8 as never).text).toBe('presets.tree.cloudLocal.stale')
   })
 })
+describe('本地版本名四语显示', () => {
+  it('有云端认领时仍显示本地化版本名，查不到才回落 id', () => {
+    const file = {
+      path: 'presets-local/feat/A1_MINI-fast261111.toml',
+      fileName: 'A1_MINI-fast261111.toml',
+      modifiedUnix: null,
+      machineId: 'A1_MINI',
+      versionId: 'FAST261111',
+      basedOnMachineId: null,
+      basedOnVersionId: null,
+      kind: 'mkp_preset',
+      basedOn: 'current',
+      basedOnFacts: { sourceRef: null },
+    } as LocalPresetFile
+    const input = {
+      locale: 'zh-CN',
+      machines: [
+        {
+          machine: { id: 'A1_MINI', name: 'A1 mini' },
+          versions: [
+            {
+              version: {
+                id: 'FAST261111',
+                name: '快拆版261111',
+                nameEn: 'Quick-release 261111',
+                nameTw: '快拆版261111',
+                nameJa: 'クイックリリース版261111',
+              },
+              files: [],
+              unavailable: false,
+              missing: [],
+              changed: 0,
+            },
+          ],
+          fileCount: 1,
+          unavailable: false,
+          missing: [],
+        },
+      ],
+      allMachineIds: ['A1_MINI'],
+      machineId: 'A1_MINI',
+      local: [file],
+      kind: 'mkp',
+      query: '',
+      sourceFilter: 'current',
+      sort: { key: 'name', dir: 'family' },
+      pinned: [],
+      active: null,
+      remarks: {},
+      generatedAtByFile: {},
+      localIds: new Set<string>(),
+      slicerCopiedIds: new Set<string>(),
+      deliveryPresets: [
+        {
+          uid: 'A1_MINI/FAST261111',
+          machineId: 'A1_MINI',
+          versionId: 'FAST261111',
+          fileName: 'A1_MINI-fast261111.toml',
+          kind: 'mkp_preset',
+          path: 'delivery/mkp/presets/A1_MINI-fast261111.toml',
+          size: 1024,
+          sha256: 'abc',
+          state: 'ok',
+          localModifiedUnix: null,
+          downloadedUnix: null,
+          replacedUnix: null,
+        },
+      ],
+      localPresets: [],
+      stalePresets: [],
+      cloudVersions: [],
+      localIndex: [],
+      draftPath: null,
+    } as unknown as PresetRowsInput
+    const rows = localRows(((k: string) => k) as Tr, input)
+    expect(rows.rows[0]?.versions).toEqual(['快拆版261111'])
+  })
+})

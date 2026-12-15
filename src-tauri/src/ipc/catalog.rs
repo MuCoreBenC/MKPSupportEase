@@ -2400,6 +2400,80 @@ mod tests {
 
         let _ = fs::remove_dir_all(&dir);
     }
+
+    /// development-only release 不自带范围：下载仍冻结目录规则派生的完整快照。
+    #[test]
+    fn development_release_freezes_catalog_rule_snapshot() {
+        use runtime::catalog::{
+            AssetKind, CatalogFile, Compatibility, CompatibilityRule, ReleaseStatus,
+        };
+        use runtime::download_records::{declaration_hash, DeclaredFrom};
+
+        let rule = CompatibilityRule {
+            signature: "dev-sig".to_owned(),
+            schema_version: 2,
+            required_capabilities: vec![],
+            baseline_fields: vec![],
+            min_client: "0.0.6".to_owned(),
+            max_client_exclusive: Some("0.0.21".to_owned()),
+            note: String::new(),
+        };
+        let catalog = runtime::Catalog {
+            structure_signature: "dev-sig".to_owned(),
+            compatibility_rules: vec![rule],
+            ..Default::default()
+        };
+        let release = runtime::catalog::AssetRelease {
+            asset_kind: AssetKind::Mkp,
+            asset_key: "A1_MINI/FAST261111".to_owned(),
+            tag: "dev-preset-v0.0.20.6".to_owned(),
+            commit_sha: "dev-rev-abc".to_owned(),
+            version: "0.0.20.6".to_owned(),
+            sha256: "sha".to_owned(),
+            published_at: "2026-12-15T08:53:43.423Z".to_owned(),
+            status: ReleaseStatus::Active,
+            base_client_version: Some("0.0.20".to_owned()),
+            compatibility: Some(Compatibility {
+                schema_version: 2,
+                required_capabilities: vec![],
+                client_version_hint: Some("0.0.20".to_owned()),
+            }),
+            field_manifest: None,
+            source_path: Some("delivery/mkp/presets/A1_MINI-fast261111.toml".to_owned()),
+            size: None,
+            target_client_versions: vec![],
+            content_kind: "unchanged".to_owned(),
+            required_fields: vec![],
+            client_version_range: None,
+            required_structure_signature: None,
+        };
+        let mut file = CatalogFile::new(
+            runtime::catalog::kind::PRESET,
+            "delivery/mkp/presets/A1_MINI-fast261111.toml",
+            "A1_MINI-fast261111.toml",
+        );
+        file.machine_id = "A1_MINI".to_owned();
+        file.version_id = "FAST261111".to_owned();
+
+        let record = download_record_for(
+            &catalog,
+            &file,
+            Some(&release),
+            "presets-local/feat/A1_MINI-fast261111.toml",
+            None,
+            Some(&release.published_at),
+            "sha",
+            "preset",
+        );
+        let snap = record.compatibility.expect("普通开发预设也要冻结声明");
+        assert_eq!(snap.declared_from, DeclaredFrom::CatalogRule);
+        assert_eq!(snap.schema_version, Some(2));
+        assert_eq!(snap.min_client.as_deref(), Some("0.0.6"));
+        assert_eq!(snap.max_client_exclusive.as_deref(), Some("0.0.21"));
+        assert_eq!(snap.signature.as_deref(), Some("dev-sig"));
+        assert!(!snap.contract_hash.is_empty());
+        assert_eq!(snap.contract_hash, declaration_hash(&snap));
+    }
 }
 
 #[cfg(test)]

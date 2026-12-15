@@ -8774,7 +8774,7 @@
       "path": "delivery/mkp/presets/A1-standard.toml",
       "machineId": "A1",
       "versionId": "STANDARD",
-      "sha256": "116f082d286a1781e10c763808a9fe8f670f910386dbd356eaaf95597a68f39d",
+      "sha256": "4c6bfd3683efe86786fb1dd798e788176d56fb87e65b2bba835083dca405ba33",
       "size": 6885
     },
     {
@@ -8783,7 +8783,7 @@
       "path": "delivery/mkp/presets/A1-fast260326.toml",
       "machineId": "A1",
       "versionId": "FAST260326",
-      "sha256": "69a710fd1b7684ab034eff63fc6eca83f2264151cdeff4360f0eec66ae210b95",
+      "sha256": "87bbcc0557db9790f1c2c9c9f82c5dd75e17cbefbdb0d3cb1b9ea61101106c81",
       "size": 6890
     },
     {
@@ -8792,7 +8792,7 @@
       "path": "delivery/mkp/presets/A1-fast261111.toml",
       "machineId": "A1",
       "versionId": "FAST261111",
-      "sha256": "4930fe696e2113621cdce942c1538ba0f2163fdaac3903c74c60963984e99395",
+      "sha256": "fdaed48be2558678a7bf2ff4bcf5220f8ae55cc34bdc59aa3ac81276195aaf36",
       "size": 6892
     },
     {
@@ -8801,7 +8801,7 @@
       "path": "delivery/mkp/presets/A1_MINI-standard.toml",
       "machineId": "A1_MINI",
       "versionId": "STANDARD",
-      "sha256": "e13ce79e26a54e8c4c2eaffd86d73ab49b3be1e888d0e4a76c19d3bba2ea88bf",
+      "sha256": "7576e4a912ad3de0fabc0631f3d0c7848657d0dd82947197fb32fa37c26bd7c2",
       "size": 6893
     },
     {
@@ -8810,7 +8810,7 @@
       "path": "delivery/mkp/presets/A1_MINI-fast260326.toml",
       "machineId": "A1_MINI",
       "versionId": "FAST260326",
-      "sha256": "6a0e965d98757463dd03ac0b7500b39d22371cf4362772a300d05d4ae17d9b31",
+      "sha256": "1461f3d61080b5cb82765e04ba5954c208cee5231501dc939a23c1fbbdf94618",
       "size": 6893
     },
     {
@@ -8819,7 +8819,7 @@
       "path": "delivery/mkp/presets/A1_MINI-fast261111.toml",
       "machineId": "A1_MINI",
       "versionId": "FAST261111",
-      "sha256": "dbb2e2f5ee8d3063c0f9876c9f86f79b2361cf32a4f14e0606cd24491fabd23a",
+      "sha256": "2f47b331750599ccee084eed9cc19ff23e6e0684c047653ee908ff3320395807",
       "size": 6895
     },
     {
@@ -8828,7 +8828,7 @@
       "path": "delivery/mkp/presets/P1S-lite.toml",
       "machineId": "P1S",
       "versionId": "LITE",
-      "sha256": "94d96e1b6142c05e7ecb74df190904b5f6c27a4027a48e0ac618de1e97679eb6",
+      "sha256": "04bb45cd6dec3bb970d2889432bb3f5be307e297f34e28ea6c3f41bd70c8d7fd",
       "size": 7034
     },
     {
@@ -8837,7 +8837,7 @@
       "path": "delivery/mkp/presets/X1C-lite.toml",
       "machineId": "X1C",
       "versionId": "LITE",
-      "sha256": "5b9ceff2249af61982481cf4a2287513f6f4a3fdb49699ac20502082fad007a5",
+      "sha256": "4210e1ee82221d4e982109fc13c080bc450e25ad1392a95caffbdbb3c33e4501",
       "size": 7034
     },
     {
@@ -8846,7 +8846,7 @@
       "path": "delivery/mkp/presets/A1_MINI-compat-edit.toml",
       "machineId": "A1_MINI",
       "versionId": "COMPAT_EDIT",
-      "sha256": "4c6fe351b9d77d731d4594313d232993b9dea37d17ed3895c44f6f8809ce219f",
+      "sha256": "fbc7da4c035ca417376db52d271dfa9820fadcac9e1c554762590e6905eedda6",
       "size": 6894
     },
     {
@@ -8855,7 +8855,7 @@
       "path": "delivery/mkp/presets/A1_MINI-compat-stable.toml",
       "machineId": "A1_MINI",
       "versionId": "COMPAT_STABLE",
-      "sha256": "4c6fe351b9d77d731d4594313d232993b9dea37d17ed3895c44f6f8809ce219f",
+      "sha256": "fbc7da4c035ca417376db52d271dfa9820fadcac9e1c554762590e6905eedda6",
       "size": 6894
     },
     {
@@ -8864,7 +8864,7 @@
       "path": "delivery/mkp/presets/A1_MINI-compat-add.toml",
       "machineId": "A1_MINI",
       "versionId": "COMPAT_ADD",
-      "sha256": "4c6fe351b9d77d731d4594313d232993b9dea37d17ed3895c44f6f8809ce219f",
+      "sha256": "fbc7da4c035ca417376db52d271dfa9820fadcac9e1c554762590e6905eedda6",
       "size": 6894
     },
     {
@@ -8873,7 +8873,7 @@
       "path": "delivery/mkp/presets/A1_MINI-compat-delbc.toml",
       "machineId": "A1_MINI",
       "versionId": "COMPAT_DELBC",
-      "sha256": "4c6fe351b9d77d731d4594313d232993b9dea37d17ed3895c44f6f8809ce219f",
+      "sha256": "fbc7da4c035ca417376db52d271dfa9820fadcac9e1c554762590e6905eedda6",
       "size": 6894
     },
     {
@@ -8882,7 +8882,7 @@
       "path": "delivery/mkp/presets/A1_MINI-compat-deld.toml",
       "machineId": "A1_MINI",
       "versionId": "COMPAT_DELD",
-      "sha256": "4c6fe351b9d77d731d4594313d232993b9dea37d17ed3895c44f6f8809ce219f",
+      "sha256": "fbc7da4c035ca417376db52d271dfa9820fadcac9e1c554762590e6905eedda6",
       "size": 6894
     },
     {
@@ -9140,20 +9140,20 @@
     }
   ],
   "generatedAtByFile": {
-    "A1-fast260326.toml": "2026-12-15T08:53:43.423Z",
-    "A1-fast261111.toml": "2026-12-15T08:53:43.423Z",
-    "A1-standard.toml": "2026-12-15T08:53:43.423Z",
-    "A1_MINI-fast260326.toml": "2026-12-15T08:53:43.423Z",
-    "A1_MINI-fast261111.toml": "2026-12-15T08:53:43.423Z",
-    "A1_MINI-standard.toml": "2026-12-15T08:53:43.423Z",
-    "P1S-lite.toml": "2026-12-15T08:53:43.423Z",
-    "X1C-lite.toml": "2026-12-15T08:53:43.423Z",
-    "A1_MINI-compat-edit.toml": "2026-12-15T08:53:43.423Z",
-    "A1_MINI-compat-stable.toml": "2026-12-15T08:53:43.423Z",
-    "A1_MINI-compat-add.toml": "2026-12-15T08:53:43.423Z",
-    "A1_MINI-compat-delbc.toml": "2026-12-15T08:53:43.423Z",
-    "A1_MINI-compat-deld.toml": "2026-12-15T08:53:43.423Z",
-    "P2S-standard.toml": "2026-12-15T08:53:43.423Z"
+    "A1-fast260326.toml": "2026-12-15T09:52:07.855Z",
+    "A1-fast261111.toml": "2026-12-15T09:52:07.855Z",
+    "A1-standard.toml": "2026-12-15T09:52:07.855Z",
+    "A1_MINI-fast260326.toml": "2026-12-15T09:52:07.855Z",
+    "A1_MINI-fast261111.toml": "2026-12-15T09:52:07.855Z",
+    "A1_MINI-standard.toml": "2026-12-15T09:52:07.855Z",
+    "P1S-lite.toml": "2026-12-15T09:52:07.855Z",
+    "X1C-lite.toml": "2026-12-15T09:52:07.855Z",
+    "A1_MINI-compat-edit.toml": "2026-12-15T09:52:07.855Z",
+    "A1_MINI-compat-stable.toml": "2026-12-15T09:52:07.855Z",
+    "A1_MINI-compat-add.toml": "2026-12-15T09:52:07.855Z",
+    "A1_MINI-compat-delbc.toml": "2026-12-15T09:52:07.855Z",
+    "A1_MINI-compat-deld.toml": "2026-12-15T09:52:07.855Z",
+    "P2S-standard.toml": "2026-12-15T09:52:07.855Z"
   },
   "structureSignature": "2242174c52e8a9b6",
   "minClientVersion": "0.0.6",
@@ -9909,7 +9909,7 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v6/A1_MINI-compat-edit.toml",
-      "sha256": "4c6fe351b9d77d731d4594313d232993b9dea37d17ed3895c44f6f8809ce219f",
+      "sha256": "fbc7da4c035ca417376db52d271dfa9820fadcac9e1c554762590e6905eedda6",
       "size": 6894,
       "targetClientVersions": [
         "0.0.20-preview.6"
@@ -9922,7 +9922,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-15T08:53:43.423Z"
+      "publishedAt": "2026-12-15T09:52:07.855Z"
     },
     {
       "assetKind": "mkp",
@@ -10710,7 +10710,7 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v7/A1_MINI-compat-edit.toml",
-      "sha256": "bafd240b0d255305da168546c448062eb0b90473cd3324079c1ead5e82d275b3",
+      "sha256": "ade15e0b7d96b3e6d959a19a4685fe6a0580036d60d18be91b6f350700c84192",
       "size": 7213,
       "targetClientVersions": [
         "0.0.20-preview.6",
@@ -10729,7 +10729,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-15T08:53:43.423Z"
+      "publishedAt": "2026-12-15T09:52:07.855Z"
     },
     {
       "assetKind": "mkp",
@@ -11517,7 +11517,7 @@
         ]
       },
       "sourcePath": null,
-      "sha256": "5d4cafc7f59313de9b050bce5431a0a7323a93f468cb4ad0bb497caab36e3ef9",
+      "sha256": "e3cfb61978fbbaffd95bc48eb2ab8f361acd7bf7d5225b6cdce72fbacc9ce8e8",
       "size": 7212,
       "targetClientVersions": [
         "0.0.20-preview.7",
@@ -11534,7 +11534,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-15T08:53:43.423Z"
+      "publishedAt": "2026-12-15T09:52:07.855Z"
     },
     {
       "assetKind": "mkp",
@@ -12285,7 +12285,7 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v6/A1_MINI-compat-stable.toml",
-      "sha256": "4c6fe351b9d77d731d4594313d232993b9dea37d17ed3895c44f6f8809ce219f",
+      "sha256": "fbc7da4c035ca417376db52d271dfa9820fadcac9e1c554762590e6905eedda6",
       "size": 6894,
       "targetClientVersions": [
         "0.0.20-preview.6"
@@ -12298,7 +12298,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-15T08:53:43.423Z"
+      "publishedAt": "2026-12-15T09:52:07.855Z"
     },
     {
       "assetKind": "mkp",
@@ -13049,7 +13049,7 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v7/A1_MINI-compat-stable.toml",
-      "sha256": "4c6fe351b9d77d731d4594313d232993b9dea37d17ed3895c44f6f8809ce219f",
+      "sha256": "fbc7da4c035ca417376db52d271dfa9820fadcac9e1c554762590e6905eedda6",
       "size": 6894,
       "targetClientVersions": [
         "0.0.20-preview.6",
@@ -13063,7 +13063,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-15T08:53:43.423Z"
+      "publishedAt": "2026-12-15T09:52:07.855Z"
     },
     {
       "assetKind": "mkp",
@@ -13814,7 +13814,7 @@
         ]
       },
       "sourcePath": null,
-      "sha256": "e13ce79e26a54e8c4c2eaffd86d73ab49b3be1e888d0e4a76c19d3bba2ea88bf",
+      "sha256": "7576e4a912ad3de0fabc0631f3d0c7848657d0dd82947197fb32fa37c26bd7c2",
       "size": 6893,
       "targetClientVersions": [
         "0.0.20-preview.7",
@@ -13828,7 +13828,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-15T08:53:43.423Z"
+      "publishedAt": "2026-12-15T09:52:07.855Z"
     },
     {
       "assetKind": "mkp",
@@ -14579,7 +14579,7 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v6/A1_MINI-compat-add.toml",
-      "sha256": "4c6fe351b9d77d731d4594313d232993b9dea37d17ed3895c44f6f8809ce219f",
+      "sha256": "fbc7da4c035ca417376db52d271dfa9820fadcac9e1c554762590e6905eedda6",
       "size": 6894,
       "targetClientVersions": [
         "0.0.20-preview.6"
@@ -14592,7 +14592,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-15T08:53:43.423Z"
+      "publishedAt": "2026-12-15T09:52:07.855Z"
     },
     {
       "assetKind": "mkp",
@@ -15380,7 +15380,7 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v7/A1_MINI-compat-add.toml",
-      "sha256": "eb00f9fb62e50120e1ea607a600d030765146e8b4166be111180147b13376b15",
+      "sha256": "e3a3e9ff90c1e76b143b00d7db6a6cb148d703068cfc8bc4a1ece4bb507e2ba8",
       "size": 7210,
       "targetClientVersions": [
         "0.0.20-preview.6",
@@ -15399,7 +15399,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-15T08:53:43.423Z"
+      "publishedAt": "2026-12-15T09:52:07.855Z"
     },
     {
       "assetKind": "mkp",
@@ -16187,7 +16187,7 @@
         ]
       },
       "sourcePath": null,
-      "sha256": "5b11e58c35761838e681fabfd89d4e6f835e08ad0f41c748c07196d42ebdfcbf",
+      "sha256": "068cf0accd4526ace6a88d2e2054c9c95521de4d7bf45d312f4c854748cb4484",
       "size": 7209,
       "targetClientVersions": [
         "0.0.20-preview.7",
@@ -16204,7 +16204,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-15T08:53:43.423Z"
+      "publishedAt": "2026-12-15T09:52:07.855Z"
     },
     {
       "assetKind": "mkp",
@@ -16955,7 +16955,7 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v6/A1_MINI-compat-delbc.toml",
-      "sha256": "4c6fe351b9d77d731d4594313d232993b9dea37d17ed3895c44f6f8809ce219f",
+      "sha256": "fbc7da4c035ca417376db52d271dfa9820fadcac9e1c554762590e6905eedda6",
       "size": 6894,
       "targetClientVersions": [
         "0.0.20-preview.6"
@@ -16968,7 +16968,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-15T08:53:43.423Z"
+      "publishedAt": "2026-12-15T09:52:07.855Z"
     },
     {
       "assetKind": "mkp",
@@ -17756,7 +17756,7 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v7/A1_MINI-compat-delbc.toml",
-      "sha256": "a8213a37bf9dca58334ebc6004776790e0eaeac018bf292b672d77f99dfd71c2",
+      "sha256": "3a36dc6f931bbc70eecb57b6baa5b715e7bcf44b542e0f30072f1843058590ca",
       "size": 7213,
       "targetClientVersions": [
         "0.0.20-preview.6",
@@ -17775,7 +17775,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-15T08:53:43.423Z"
+      "publishedAt": "2026-12-15T09:52:07.855Z"
     },
     {
       "assetKind": "mkp",
@@ -18553,7 +18553,7 @@
         ]
       },
       "sourcePath": null,
-      "sha256": "88dbb110e2f7ad2e33853d21e794707024323aa8097d29204dee6ace221b3080",
+      "sha256": "943995a655fc106c1dfb8ee2cc65f851b26bf0c4f56e7f360dbd00bae4c87bb3",
       "size": 7114,
       "targetClientVersions": [
         "0.0.20-preview.7",
@@ -18570,7 +18570,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-15T08:53:43.423Z"
+      "publishedAt": "2026-12-15T09:52:07.855Z"
     },
     {
       "assetKind": "mkp",
@@ -19321,7 +19321,7 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v6/A1_MINI-compat-deld.toml",
-      "sha256": "4c6fe351b9d77d731d4594313d232993b9dea37d17ed3895c44f6f8809ce219f",
+      "sha256": "fbc7da4c035ca417376db52d271dfa9820fadcac9e1c554762590e6905eedda6",
       "size": 6894,
       "targetClientVersions": [
         "0.0.20-preview.6"
@@ -19334,7 +19334,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-15T08:53:43.423Z"
+      "publishedAt": "2026-12-15T09:52:07.855Z"
     },
     {
       "assetKind": "mkp",
@@ -20122,7 +20122,7 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v7/A1_MINI-compat-deld.toml",
-      "sha256": "d022cfc993918a6d836e9e44abab40faf898e054fdb908d86560c5661cc603c9",
+      "sha256": "601d6ddbe438c63777f7a50d16918a00f3d525e7cb9c0e0b6ae8ccc2bf16d00a",
       "size": 7211,
       "targetClientVersions": [
         "0.0.20-preview.6",
@@ -20141,7 +20141,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-15T08:53:43.423Z"
+      "publishedAt": "2026-12-15T09:52:07.855Z"
     },
     {
       "assetKind": "mkp",
@@ -20929,7 +20929,7 @@
         ]
       },
       "sourcePath": null,
-      "sha256": "8232c23009d126a7a1b0a86218c7dd77a742bedb4cd882fa57428c83bcb9c648",
+      "sha256": "4dcba1a19634184de47d512047ea147c2013b75ef68076dabe8d2e32521129aa",
       "size": 7167,
       "targetClientVersions": [
         "0.0.20-preview.7",
@@ -20946,7 +20946,280 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-15T08:53:43.423Z"
+      "publishedAt": "2026-12-15T09:52:07.855Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1/STANDARD",
+      "tag": "test-preset-v0.0.20.6",
+      "commitSha": "dev-rev-b7819d0f18191d3e92dddc574a61a44d55072f25",
+      "version": "0.0.20.6",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/A1-standard.toml",
+      "sha256": "4c6bfd3683efe86786fb1dd798e788176d56fb87e65b2bba835083dca405ba33",
+      "size": 6885,
+      "targetClientVersions": [],
+      "contentKind": "unchanged",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-15T09:52:07.855Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1/FAST260326",
+      "tag": "test-preset-v0.0.20.6",
+      "commitSha": "dev-rev-b7819d0f18191d3e92dddc574a61a44d55072f25",
+      "version": "0.0.20.6",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/A1-fast260326.toml",
+      "sha256": "87bbcc0557db9790f1c2c9c9f82c5dd75e17cbefbdb0d3cb1b9ea61101106c81",
+      "size": 6890,
+      "targetClientVersions": [],
+      "contentKind": "unchanged",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-15T09:52:07.855Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1/FAST261111",
+      "tag": "test-preset-v0.0.20.6",
+      "commitSha": "dev-rev-b7819d0f18191d3e92dddc574a61a44d55072f25",
+      "version": "0.0.20.6",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/A1-fast261111.toml",
+      "sha256": "fdaed48be2558678a7bf2ff4bcf5220f8ae55cc34bdc59aa3ac81276195aaf36",
+      "size": 6892,
+      "targetClientVersions": [],
+      "contentKind": "unchanged",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-15T09:52:07.855Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/STANDARD",
+      "tag": "test-preset-v0.0.20.6",
+      "commitSha": "dev-rev-b7819d0f18191d3e92dddc574a61a44d55072f25",
+      "version": "0.0.20.6",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/A1_MINI-standard.toml",
+      "sha256": "7576e4a912ad3de0fabc0631f3d0c7848657d0dd82947197fb32fa37c26bd7c2",
+      "size": 6893,
+      "targetClientVersions": [],
+      "contentKind": "unchanged",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-15T09:52:07.855Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/FAST260326",
+      "tag": "test-preset-v0.0.20.6",
+      "commitSha": "dev-rev-b7819d0f18191d3e92dddc574a61a44d55072f25",
+      "version": "0.0.20.6",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/A1_MINI-fast260326.toml",
+      "sha256": "1461f3d61080b5cb82765e04ba5954c208cee5231501dc939a23c1fbbdf94618",
+      "size": 6893,
+      "targetClientVersions": [],
+      "contentKind": "unchanged",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-15T09:52:07.855Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/FAST261111",
+      "tag": "test-preset-v0.0.20.6",
+      "commitSha": "dev-rev-b7819d0f18191d3e92dddc574a61a44d55072f25",
+      "version": "0.0.20.6",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/A1_MINI-fast261111.toml",
+      "sha256": "2f47b331750599ccee084eed9cc19ff23e6e0684c047653ee908ff3320395807",
+      "size": 6895,
+      "targetClientVersions": [],
+      "contentKind": "unchanged",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-15T09:52:07.855Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "P1S/LITE",
+      "tag": "test-preset-v0.0.20.6",
+      "commitSha": "dev-rev-b7819d0f18191d3e92dddc574a61a44d55072f25",
+      "version": "0.0.20.6",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/P1S-lite.toml",
+      "sha256": "04bb45cd6dec3bb970d2889432bb3f5be307e297f34e28ea6c3f41bd70c8d7fd",
+      "size": 7034,
+      "targetClientVersions": [],
+      "contentKind": "unchanged",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-15T09:52:07.855Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "X1C/LITE",
+      "tag": "test-preset-v0.0.20.6",
+      "commitSha": "dev-rev-b7819d0f18191d3e92dddc574a61a44d55072f25",
+      "version": "0.0.20.6",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/X1C-lite.toml",
+      "sha256": "4210e1ee82221d4e982109fc13c080bc450e25ad1392a95caffbdbb3c33e4501",
+      "size": 7034,
+      "targetClientVersions": [],
+      "contentKind": "unchanged",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-15T09:52:07.855Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/COMPAT_EDIT",
+      "tag": "test-preset-v0.0.20.6",
+      "commitSha": "dev-rev-b7819d0f18191d3e92dddc574a61a44d55072f25",
+      "version": "0.0.20.6",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/A1_MINI-compat-edit.toml",
+      "sha256": "fbc7da4c035ca417376db52d271dfa9820fadcac9e1c554762590e6905eedda6",
+      "size": 6894,
+      "targetClientVersions": [],
+      "contentKind": "unchanged",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-15T09:52:07.855Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/COMPAT_STABLE",
+      "tag": "test-preset-v0.0.20.6",
+      "commitSha": "dev-rev-b7819d0f18191d3e92dddc574a61a44d55072f25",
+      "version": "0.0.20.6",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/A1_MINI-compat-stable.toml",
+      "sha256": "fbc7da4c035ca417376db52d271dfa9820fadcac9e1c554762590e6905eedda6",
+      "size": 6894,
+      "targetClientVersions": [],
+      "contentKind": "unchanged",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-15T09:52:07.855Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/COMPAT_ADD",
+      "tag": "test-preset-v0.0.20.6",
+      "commitSha": "dev-rev-b7819d0f18191d3e92dddc574a61a44d55072f25",
+      "version": "0.0.20.6",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/A1_MINI-compat-add.toml",
+      "sha256": "fbc7da4c035ca417376db52d271dfa9820fadcac9e1c554762590e6905eedda6",
+      "size": 6894,
+      "targetClientVersions": [],
+      "contentKind": "unchanged",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-15T09:52:07.855Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/COMPAT_DELBC",
+      "tag": "test-preset-v0.0.20.6",
+      "commitSha": "dev-rev-b7819d0f18191d3e92dddc574a61a44d55072f25",
+      "version": "0.0.20.6",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/A1_MINI-compat-delbc.toml",
+      "sha256": "fbc7da4c035ca417376db52d271dfa9820fadcac9e1c554762590e6905eedda6",
+      "size": 6894,
+      "targetClientVersions": [],
+      "contentKind": "unchanged",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-15T09:52:07.855Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/COMPAT_DELD",
+      "tag": "test-preset-v0.0.20.6",
+      "commitSha": "dev-rev-b7819d0f18191d3e92dddc574a61a44d55072f25",
+      "version": "0.0.20.6",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/A1_MINI-compat-deld.toml",
+      "sha256": "fbc7da4c035ca417376db52d271dfa9820fadcac9e1c554762590e6905eedda6",
+      "size": 6894,
+      "targetClientVersions": [],
+      "contentKind": "unchanged",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-15T09:52:07.855Z"
     }
   ],
   "compatibilityRules": [
@@ -21008,7 +21281,7 @@
     }
   ],
   "sourceChannel": "development",
-  "developmentRevision": "dev-rev-a26274f480b94e086c11d3c7775f89e0b69c3e0d",
+  "developmentRevision": "dev-rev-b7819d0f18191d3e92dddc574a61a44d55072f25",
   "sourceUpdatedAt": "2026-12-15T13:33:44+08:00",
   "sourceUpdatedCommit": "f3beab0e2dc50cb1349f7f3e5bf4be52ad35d3b3"
 }

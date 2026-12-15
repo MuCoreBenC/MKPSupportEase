@@ -99,6 +99,52 @@ function stampDevelopmentPresets(generatedAt) {
   }
 }
 
+/**
+ * 给普通 development 预设补 development-only AssetRelease。
+ *
+ * 不是正式发布：只在 development 快照里给下载链一个可冻结的发布声明，
+ * 让新下载也能得到 CompatSnapshot + contractHash。范围与签名故意不写进 release，
+ * 由 snapshot_of 回落目录规则并标 declaredFrom=catalogRule，避免第二套真值。
+ */
+function addDevelopmentPresetReleases({ catalog, generatedAt, version, base, preview }) {
+  const releaseVersion = `${base}.${preview}`
+  const bundled = readJson(join(ROOT, 'src-tauri', 'src', 'runtime', 'catalog.generated.json'))
+  const rule = (bundled.compatibilityRules ?? []).find(
+    (r) => r.signature === catalog.structureSignature,
+  )
+  if (rule === undefined) fail('随包目录没有结构规则，无法生成 development 发布声明')
+
+  const seen = new Set()
+  for (const file of catalog.files ?? []) {
+    if (file.kind !== 'mkp_preset') continue
+    if (file.path.includes('/history/')) continue
+    const assetKey = file.versionId === '' ? file.machineId : `${file.machineId}/${file.versionId}`
+    if (seen.has(assetKey)) continue
+    seen.add(assetKey)
+    catalog.assetReleases.push({
+      assetKind: 'mkp',
+      assetKey,
+      tag: `test-preset-v${releaseVersion}`,
+      commitSha: devRevision,
+      version: releaseVersion,
+      baseClientVersion: base,
+      compatibility: {
+        schemaVersion: rule.schemaVersion,
+        requiredCapabilities: [],
+        clientVersionHint: base,
+      },
+      sourcePath: file.path,
+      sha256: file.sha256,
+      size: file.size,
+      targetClientVersions: [],
+      contentKind: 'unchanged',
+      requiredFields: [],
+      status: 'active',
+      publishedAt: generatedAt,
+    })
+  }
+}
+
 const fail = (msg) => {
   console.error(`✗ ${msg}`)
   process.exit(1)
@@ -156,6 +202,15 @@ const versionText = readFileSync(join(ROOT, 'version.toml'), 'utf8')
 const version = versionText.match(/^version\s*=\s*"([^"]+)"/m)?.[1] ?? ''
 const manifestPath = join(DST_DELIVERY, 'manifest.json')
 let manifest = readJson(manifestPath)
+/* 开发快照身份 = 生成它的那个 commit 的完整 SHA。
+   同一 commit 身份不变；有新提交时重新生成就是新身份。
+   内容摘要只用于校验字节是否被改动，不再冒充身份。 */
+const commitSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim()
+if (!/^[0-9a-f]{40}$|^[0-9a-f]{64}$/.test(commitSha)) {
+  fail(`git HEAD 不是完整 commit SHA: ${commitSha}`)
+}
+const devRevision = `dev-rev-${commitSha}`
+
 /* 一次生成事务只取一个生成时刻：夹具、目录元数据、manifest 与下载字节同源。 */
 const generatedAt = new Date().toISOString()
 const fixture = applyCompatFixtures({
@@ -167,16 +222,17 @@ const fixture = applyCompatFixtures({
   from,
   generatedAt,
 })
+/* 先补普通预设的 development release，再由同一趟盖戳回填它们的真字节 SHA/size。 */
+addDevelopmentPresetReleases({
+  catalog,
+  generatedAt,
+  version,
+  base: fixture.base,
+  preview: fixture.previews[0],
+})
 stampDevelopmentPresets(generatedAt)
 writeJson(manifestPath, manifest)
 
-/* 开发快照身份 = 生成它的那个 commit 的完整 SHA。
-   同一 commit 身份不变；有新提交时重新生成就是新身份。
-   内容摘要只用于校验字节是否被改动，不再冒充身份。 */
-const commitSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim()
-if (!/^[0-9a-f]{40}$|^[0-9a-f]{64}$/.test(commitSha)) {
-  fail(`git HEAD 不是完整 commit SHA: ${commitSha}`)
-}
 const frozen = [sourceCatalogBytes]
 for (const p of walk(DST_DELIVERY).concat(walk(DST_ASSETS)).sort()) {
   /* catalog 与 tagBook 都是本脚本的派生输出，不进快照指纹。 */
@@ -184,7 +240,6 @@ for (const p of walk(DST_DELIVERY).concat(walk(DST_ASSETS)).sort()) {
   frozen.push(readFileSync(p))
 }
 const contentDigest = sha256(Buffer.concat(frozen))
-const devRevision = `dev-rev-${commitSha}`
 
 catalog.sourceChannel = 'development'
 catalog.developmentRevision = devRevision
@@ -253,6 +308,14 @@ const assetCount = checkFiles(
   'relativePath',
   sharedPaths,
 )
+/* 发布声明指向的历史/当前字节也必须与登记摘要一致，工作台才不会判成无效。 */
+const releaseList = Array.isArray(catalog.assetReleases) ? catalog.assetReleases : []
+const checkedReleases = checkFiles(
+  releaseList.filter((r) => r.sourcePath !== null && r.sourcePath !== undefined),
+  'assetReleases',
+  'sourcePath',
+  sharedPaths,
+)
 
 const blob = walk(SPACE_ROOT).map((p) => readFileSync(p, 'utf8')).join('\n')
 for (const other of ['production', 'testing']) {
@@ -265,5 +328,5 @@ console.log(`  开发修订     ${devRevision}`)
 console.log(`  来源更新     ${sourceChange ? `${sourceChange.at} (${sourceChange.commit.slice(0, 12)})` : '未知（权威源有未提交修改）'}`)
 console.log(`  内容摘要     ${contentDigest}（校验用，不作身份）`)
 console.log(`  目录指纹     ${catalog.revision}（保持源目录口径，新增身份字段不进指纹）`)
-console.log(`  catalog 文件 ${fileCount} 条，manifest 资产 ${assetCount} 条（排除大文件 ${dropped.length} 条）`)
+console.log(`  catalog 文件 ${fileCount} 条，manifest 资产 ${assetCount} 条，发布声明 ${releaseList.length} 条（已核 ${checkedReleases} 条）（排除大文件 ${dropped.length} 条）`)
 console.log(`  catalog SHA  ${tagBook.catalogHash}`)

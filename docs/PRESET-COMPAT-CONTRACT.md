@@ -120,3 +120,13 @@ M2 起把发布声明搬进 `AssetRelease` 并新增四段判定；M5 删掉前�
   缺该语种回落中文，再回落 id。`compat` 这类无译名保持原样。
 - **旧记录**：旧下载记录保持原样显示未知，不迁移、不覆盖、不引导；新下载写入冻结契约，
   详情三行由 `compat::judge_snapshot_now` 填出。
+
+## 10. development-only 发布声明（补洞）
+
+- development 生成事务为每个普通 `mkp_preset` 生成一条 development-only AssetRelease：
+  assetKey 取 `machineId/versionId`，sourcePath 指向真实字节，SHA/size 由同一事务重算。
+- 该声明**不写** `clientVersionRange` 与 `requiredStructureSignature`：范围与签名继续从目录规则
+  回落，`declaredFrom = catalogRule`，不制造第二套版本真值。
+- 目的只是让下载路径能冻结 CompatSnapshot 与 contractHash；它不是 `presets publish` 产物，
+  也不是正式发布契约生成器。正式链路仍是独立后续里程碑。
+- 普通 development 预设现在能像兼容夹具一样在下载时冻结声明；旧记录不迁移，继续未知。
