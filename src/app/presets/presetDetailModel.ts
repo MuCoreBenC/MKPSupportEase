@@ -14,6 +14,11 @@
 import type { ClientBuildKind, CompatVerdict, LocalSituation, PresetCompatSnapshot } from '../../api/contract'
 
 export type CompatState = 'compatible' | 'incompatible' | 'unknown'
+/** 兼容三行只属于本地下载事实；未下载的云端行没有 situation，就不画。 */
+export function hasLocalCompatSituation(situation: LocalSituation | null | undefined): boolean {
+  return situation !== null && situation !== undefined
+}
+
 export type CompatBlockedBy = 'version' | 'schema' | 'capability' | 'field' | null
 
 export interface DetailInput {

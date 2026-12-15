@@ -5,7 +5,7 @@ import type {
   LocalSituation,
   PresetCompatSnapshot,
 } from '../../api/contract'
-import { compatOfVerdict, detailModelOf, rangeText, type DetailInput } from './presetDetailModel'
+import { compatOfVerdict, detailModelOf, hasLocalCompatSituation, rangeText, type DetailInput } from './presetDetailModel'
 
 function snapshot(over: Partial<PresetCompatSnapshot> = {}): PresetCompatSnapshot {
   return {
@@ -197,5 +197,13 @@ describe('兼容只翻后端四段结论', () => {
     expect(rangeText(snapshot())).toBe('0.0.6 ～ 0.0.21')
     expect(rangeText(snapshot({ maxClientExclusive: null }))).toBe('0.0.6 起')
     expect(rangeText(null)).toBeNull()
+  })
+})
+
+describe('本地兼容判定展示门槛', () => {
+  it('未下载的云端行没有 situation，不画三行', () => {
+    expect(hasLocalCompatSituation(undefined)).toBe(false)
+    expect(hasLocalCompatSituation(null)).toBe(false)
+    expect(hasLocalCompatSituation({} as LocalSituation)).toBe(true)
   })
 })

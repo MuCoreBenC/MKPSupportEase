@@ -140,8 +140,8 @@ import type { Machine } from '../../api'
 import { longStatText, shortStatText } from '../store/package'
 /* 详情卡双列的中线自适应（量出来的，见那个文件的头注释） */
 import { fitSplitWhenResized } from './splitFit'
-import { compatOfVerdict, rangeText } from './presetDetailModel'
-import { useClientVersion } from '../shared/clientVersion'
+import { compatOfVerdict, hasLocalCompatSituation, rangeText } from './presetDetailModel'
+import { useClientIdentity } from '../shared/clientVersion'
 import {
   cloudBadgeOf,
   derivePresetStateOf,
@@ -621,7 +621,16 @@ export default function PresetTable({
    * 布点用的是**来路账**（`originPath`），不是文件名里的 ` copy`。
    */
   /* 详情里的「当前客户端」用全站共享快照：一次 IPC，不在每行各问一次 */
-  const appVersion = useClientVersion()
+  const clientIdentity = useClientIdentity()
+  const appVersion = clientIdentity.version
+  const currentBuildLabel =
+    clientIdentity.buildKind === 'dev'
+      ? tr('settings.update.buildDev')
+      : clientIdentity.buildKind === 'installed'
+        ? tr('settings.update.buildInstalled')
+        : clientIdentity.buildKind === 'portable'
+          ? tr('settings.update.buildPortable')
+          : null
   const showPins = select === null
   const familyView =
     showPins && mkp && scope === 'local' && sort.key === 'name' && sort.dir === 'family'
@@ -1143,12 +1152,6 @@ export default function PresetTable({
                       : compat.blockedBy === 'field'
                         ? tr('presets.table.detail.compat.blocked.field')
                         : null
-              const versionText =
-                verdict?.version.pass === true
-                  ? tr('presets.table.detail.compat.inRange')
-                  : verdict?.version.pass === false
-                    ? tr('presets.table.detail.compat.outOfRange')
-                    : tr(UNKNOWN)
               const capNames =
                 snapshot?.requiredCapabilities.length === 0 || snapshot === null
                   ? tr('presets.table.detail.compat.none')
@@ -1172,7 +1175,14 @@ export default function PresetTable({
                 : structureFail
                   ? tr('presets.table.detail.compat.notSatisfied')
                   : tr(UNKNOWN)
-              const compatRows = (
+              /* 未下载的云端行没有本地判定事实，不画这三行，避免无意义未知 */
+              const rangeTone =
+                verdict?.version.pass === true
+                  ? s.compatOk
+                  : verdict?.version.pass === false
+                    ? s.compatBad
+                    : undefined
+              const compatRows = !hasLocalCompatSituation(situation) ? null : (
                 <>
                   <div className={s.dRow}>
                     <span className={s.dKey}>
@@ -1195,14 +1205,21 @@ export default function PresetTable({
                   </div>
                   <div className={s.dRow}>
                     <span className={s.dKey}>
-                      {tr('presets.table.detail.compat.clientVersion')}
+                      {tr('presets.table.detail.compat.currentClient')}
                     </span>
                     <span className={s.dVal}>
                       {appVersion === '' ? tr(UNKNOWN) : appVersion}
-                      {' · '}
+                      {currentBuildLabel === null ? '' : ` · ${currentBuildLabel}`}
+                    </span>
+                  </div>
+                  <div className={s.dRow}>
+                    <span className={s.dKey}>
+                      {tr('presets.table.detail.compat.releaseRange')}
+                    </span>
+                    <span
+                      className={rangeTone === undefined ? s.dVal : `${s.dVal} ${rangeTone}`}
+                    >
                       {rangeText(snapshot) ?? clientRangeText ?? tr(UNKNOWN)}
-                      {' · '}
-                      {versionText}
                     </span>
                   </div>
                   <div className={s.dRow}>

@@ -296,12 +296,13 @@ describe('历史版本与最后兼容版', () => {
       basedOn: 'outdated',
       basedOnFacts: { sourceReleaseVersion: '0.0.20.7' } as never,
       fallbackBlockedBy: '0.0.20.8',
+      downloadableVersion: '0.0.20.6',
     })
-    /* 更新状态照说「旧版可更新」；当前客户端装不上更高版是兼容问题，只让操作不可执行 */
+    /* 更新状态照说「有更新」；当前客户端装不上更高版是兼容问题，只让操作不可执行 */
     expect(st.action).toBe('none')
     expect(st.text).toBe('presets.tree.cloudLocal.stale')
     expect(st.why?.params?.blocked).toBe('0.0.20.8')
-    expect(st.why?.params?.version).toBe('0.0.20.7')
+    expect(st.why?.params?.version).toBe('0.0.20.6')
   })
 
   it('真的说不清时照旧给原因，不借兼容回退糊过去', () => {

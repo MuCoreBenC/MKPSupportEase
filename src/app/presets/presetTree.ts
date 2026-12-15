@@ -1028,6 +1028,8 @@ export function updateStatusOf(row: {
   ownAttribution?: boolean
   /** provenance 表明这是从更高不兼容版本回落到最后兼容版本 */
   fallbackBlockedBy?: string | null
+  /** 当前客户端实际会拿到的发布版本；阻塞原因里要拿它，不能拿本地已下载版本 */
+  downloadableVersion?: string | null
   /** 正文改过没（只影响说法与是否可重新下载，不改版本关系） */
   localSituation?: LocalSituation
 }): CloudRowState {
@@ -1047,7 +1049,6 @@ export function updateStatusOf(row: {
   ) {
     return st
   }
-  const downloaded = row.basedOnFacts?.sourceReleaseVersion ?? null
   return {
     ...st,
     action: 'none',
@@ -1055,7 +1056,7 @@ export function updateStatusOf(row: {
       text: 'presets.table.detail.lastCompatibleWhy',
       params: {
         blocked: fallback,
-        version: downloaded ?? '',
+        version: row.downloadableVersion ?? '',
       },
     },
   }
