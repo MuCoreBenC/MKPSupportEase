@@ -97,6 +97,7 @@ fn judge_compatibility(
     catalog_manifest: Option<&super::structure::FieldManifest>,
     release_manifest: Option<&super::structure::FieldManifest>,
     required_fields: &[String],
+    declared_range: Option<&super::catalog::ClientVersionRange>,
 ) -> (CompatResult, Option<super::structure::FieldVerdict>) {
     if !client.supports_schema(compat.schema_version) {
         return (CompatResult::UnsupportedSchema, None);
@@ -106,21 +107,31 @@ fn judge_compatibility(
             return (CompatResult::MissingCapability, None);
         }
     }
-    /* 客户端版本范围：规则按 schema_version + capabilities 找对应条目。
-    缺规则或缺客户端版本 ⇒ 不据此拒绝（老体系/测试夹具照常走）。 */
+    /*
+     * 客户端版本范围：**发布自带优先**（`AssetRelease.client_version_range`），
+     * 缺了才退目录规则（按 schema_version + capabilities 找条目）。
+     * 缺客户端版本 / 两处都没声明 ⇒ 不据此拒绝（老体系/测试夹具照常走）。
+     */
     let in_rule = rules.iter().find(|r| {
         r.schema_version == compat.schema_version
             && r.required_capabilities == compat.required_capabilities
     });
-    if let (Some(rule), Some(client_version)) = (in_rule, client.client_version.as_deref()) {
-        if !super::structure::client_in_range(
-            client_version,
-            &rule.min_client,
-            rule.max_client_exclusive.as_deref(),
-        ) {
-            /* 版本不符单独一档：不再借用 `UnsupportedSchema` 的语义 */
-            return (CompatResult::OutOfClientRange, None);
+    let declared = declared_range.filter(|r| r.min.is_some() || r.max_exclusive.is_some());
+    let min_client = declared
+        .and_then(|r| r.min.as_deref())
+        .or_else(|| in_rule.map(|r| r.min_client.as_str()));
+    let max_exclusive = declared
+        .and_then(|r| r.max_exclusive.as_deref())
+        .or_else(|| in_rule.and_then(|r| r.max_client_exclusive.as_deref()));
+    if let Some(client_version) = client.client_version.as_deref() {
+        if let Some(min) = min_client {
+            if !super::structure::client_in_range(client_version, min, max_exclusive) {
+                /* 版本不符单独一档：不再借用 `UnsupportedSchema` 的语义 */
+                return (CompatResult::OutOfClientRange, None);
+            }
         }
+    }
+    if let (Some(rule), Some(client_version)) = (in_rule, client.client_version.as_deref()) {
         /* 字段级：版本有登记才判；Unknown 只提示，不因为它把老数据全砍掉。 */
         let manifest = release_manifest.or(catalog_manifest);
         if !required_fields.is_empty() {
@@ -271,6 +282,7 @@ fn resolve_one(req: &AssetRequest, input: &ResolveInput<'_>) -> Resolution {
                     input.field_manifest,
                     r.field_manifest.as_ref(),
                     &r.required_fields,
+                    r.client_version_range.as_ref(),
                 ),
                 None => (CompatResult::InvalidDeclaration, None),
             };
@@ -1158,5 +1170,50 @@ mod tests {
         });
         assert!(out[0].chosen.is_some());
         assert_eq!(out[0].compat, CompatResult::Compatible);
+    }
+
+    /// 发布自带范围优先于目录规则：规则说不过、发布说在范围内 ⇒ 能用。
+    #[test]
+    fn release_declared_range_wins_over_catalog_rule() {
+        let mut release = mkp("0.19.1.8", 2);
+        release.client_version_range = Some(crate::runtime::catalog::ClientVersionRange {
+            min: Some("0.19.0".into()),
+            max_exclusive: Some("0.20.0".into()),
+        });
+        let rule = CompatibilityRule {
+            signature: "sig".into(),
+            schema_version: 2,
+            required_capabilities: vec![],
+            baseline_fields: vec![],
+            min_client: "0.19.1".into(),
+            max_client_exclusive: Some("0.21.0".into()),
+            client_fields: vec![],
+            note: String::new(),
+        };
+        let rules = vec![rule];
+        let releases = vec![release];
+        let client = ClientCapabilities {
+            supported_schema_versions: vec![1, 2],
+            capabilities: vec![],
+            client_version: Some("0.19.0".into()),
+        };
+        let requests = vec![AssetRequest {
+            asset_kind: AssetKind::Mkp,
+            asset_key: "A1_MINI-fast".into(),
+        }];
+        let out = resolve_assets(&ResolveInput {
+            releases: &releases,
+            rules: &rules,
+            channel: None,
+            client: &client,
+            requests: &requests,
+            field_manifest: None,
+        });
+        assert_eq!(
+            out[0].compat,
+            CompatResult::Compatible,
+            "发布自带范围说在范围内，不该被目录规则判 OUT"
+        );
+        assert!(out[0].chosen.is_some());
     }
 }
