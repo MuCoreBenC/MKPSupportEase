@@ -2216,6 +2216,8 @@ mod tests {
                 target_client_versions: vec![],
                 content_kind: String::new(),
                 required_fields: vec![],
+                client_version_range: None,
+                required_structure_signature: None,
             }],
             ..Default::default()
         };

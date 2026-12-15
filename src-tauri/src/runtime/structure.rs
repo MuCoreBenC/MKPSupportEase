@@ -1150,6 +1150,8 @@ mod tests {
             base_client_version: None,
             compatibility: None,
             sha256: "asset-sha".to_owned(),
+            client_version_range: None,
+            required_structure_signature: None,
             status: crate::runtime::catalog::ReleaseStatus::Active,
             published_at: "2026-12-11T00:00:00Z".to_owned(),
         };

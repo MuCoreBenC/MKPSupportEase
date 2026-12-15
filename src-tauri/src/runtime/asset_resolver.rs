@@ -40,6 +40,8 @@ pub enum CompatResult {
     Compatible,
     CompatibleWithMigration,
     UnsupportedSchema,
+    /// 客户端不在这一版声明的版本范围里（与 Schema 不符是两件事，不许共用一个结果）
+    OutOfClientRange,
     MissingCapability,
     InvalidDeclaration,
     InvalidContent,
@@ -116,7 +118,8 @@ fn judge_compatibility(
             &rule.min_client,
             rule.max_client_exclusive.as_deref(),
         ) {
-            return (CompatResult::UnsupportedSchema, None);
+            /* 版本不符单独一档：不再借用 `UnsupportedSchema` 的语义 */
+            return (CompatResult::OutOfClientRange, None);
         }
         /* 字段级：版本有登记才判；Unknown 只提示，不因为它把老数据全砍掉。 */
         let manifest = release_manifest.or(catalog_manifest);
@@ -280,6 +283,15 @@ fn resolve_one(req: &AssetRequest, input: &ResolveInput<'_>) -> Resolution {
         .map(|(r, c, v)| (*r, *c, v.clone()))
         .collect();
     targeted.sort_by(|a, b| compare_version(AssetKind::Mkp, &a.0.version, &b.0.version));
+    /*
+     * 没有可用候选时，把**最高候选的真实原因**留下来（`OutOfClientRange` /
+     * `UnsupportedSchema` / `MissingCapability`…），不再一律报 `NoCandidate` 让人查不出卡在哪。
+     */
+    let reject_reason = targeted
+        .iter()
+        .max_by(|a, b| compare_version(AssetKind::Mkp, &a.0.version, &b.0.version))
+        .map(|(_, c, _)| *c)
+        .unwrap_or(CompatResult::NoCandidate);
     if let Some((release, compat, field_verdict)) =
         targeted.into_iter().rfind(|(_, c, _)| c.allows_use())
     {
@@ -326,7 +338,7 @@ fn resolve_one(req: &AssetRequest, input: &ResolveInput<'_>) -> Resolution {
         asset_kind: req.asset_kind,
         asset_key: req.asset_key.clone(),
         chosen: None,
-        compat: CompatResult::NoCandidate,
+        compat: reject_reason,
         identity: None,
         fallback_reason: field_rejected.as_ref().map(|v| v.reason.clone()),
         field_verdict: field_rejected,
@@ -968,7 +980,8 @@ mod tests {
             requests: &requests,
             field_manifest: Some(&broken_manifest),
         });
-        assert_eq!(broken[0].compat, CompatResult::NoCandidate);
+        /* 无可用候选时保留最高候选的真实原因（以前一律 NoCandidate） */
+        assert_eq!(broken[0].compat, CompatResult::MissingCapability);
         assert_eq!(
             broken[0].field_verdict.as_ref().unwrap().verdict,
             "Incompatible"
@@ -1088,5 +1101,62 @@ mod tests {
             "Compatible",
             "选中的是回落后兼容的旧候选；v5 的不兼容理由只在没有候选时兜底展示"
         );
+    }
+
+    /// 版本不在范围里必须是 `OutOfClientRange`，不许再冒充 `UnsupportedSchema`。
+    #[test]
+    fn out_of_client_range_is_its_own_result() {
+        let releases = vec![mkp("0.19.1.8", 2)];
+        let rule = CompatibilityRule {
+            signature: "sig".into(),
+            schema_version: 2,
+            required_capabilities: vec![],
+            baseline_fields: vec![],
+            min_client: "0.19.1".into(),
+            max_client_exclusive: Some("0.21.0".into()),
+            client_fields: vec![],
+            note: String::new(),
+        };
+        let rules = vec![rule];
+        let requests = vec![AssetRequest {
+            asset_kind: AssetKind::Mkp,
+            asset_key: "A1_MINI-fast".into(),
+        }];
+
+        let old_client = ClientCapabilities {
+            supported_schema_versions: vec![1, 2],
+            capabilities: vec![],
+            client_version: Some("0.19.0".into()),
+        };
+        let out = resolve_assets(&ResolveInput {
+            releases: &releases,
+            rules: &rules,
+            channel: None,
+            client: &old_client,
+            requests: &requests,
+            field_manifest: None,
+        });
+        assert_eq!(
+            out[0].compat,
+            CompatResult::OutOfClientRange,
+            "版本不符要单独一档，不能混成 schema 不支持"
+        );
+        assert!(out[0].chosen.is_none());
+
+        let in_range = ClientCapabilities {
+            supported_schema_versions: vec![1, 2],
+            capabilities: vec![],
+            client_version: Some("0.19.1".into()),
+        };
+        let out = resolve_assets(&ResolveInput {
+            releases: &releases,
+            rules: &rules,
+            channel: None,
+            client: &in_range,
+            requests: &requests,
+            field_manifest: None,
+        });
+        assert!(out[0].chosen.is_some());
+        assert_eq!(out[0].compat, CompatResult::Compatible);
     }
 }

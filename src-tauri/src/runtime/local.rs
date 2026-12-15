@@ -2553,6 +2553,8 @@ mod tests {
                         .first()
                         .and_then(|f| f.sha256.clone())
                         .unwrap_or_default(),
+                    client_version_range: None,
+                    required_structure_signature: None,
                     status: crate::runtime::catalog::ReleaseStatus::Active,
                     published_at: "2026-01-01T00:00:00Z".to_owned(),
                 });

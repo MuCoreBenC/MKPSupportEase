@@ -230,9 +230,28 @@ pub struct AssetRelease {
     /// 使用这份发布必须存在的字段；缺任何一个都不允许下载。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub required_fields: Vec<String>,
+    /// 这一版发布自带的客户端版本范围；`None` = 旧产物，判定时才回落目录规则（并标来源）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_version_range: Option<ClientVersionRange>,
+    /// 这一版要求的结构签名（`structure-signatures.toml` 的 signature）；`None` = 不声明。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub required_structure_signature: Option<String>,
     #[serde(default)]
     pub status: ReleaseStatus,
     pub published_at: String,
+}
+
+/// 一版发布**自己声明**的客户端版本范围（版本段的唯一真值）。
+///
+/// 只在 `min`/`max` 都缺时才算“没声明”；`targets` 仍由 `AssetRelease.target_client_versions`
+/// 承载（精确名单优先于区间），这里不重复一份。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientVersionRange {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_exclusive: Option<String>,
 }
 
 /// 兼容判据：结构版本 + 必需能力。客户端版本提示只作快速筛选。

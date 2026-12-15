@@ -31,12 +31,45 @@ pub enum RecordKind {
     Derived,
 }
 
+/// 兼容声明（范围 + 签名）的归属。
+///
+/// **M2 目标**：发布自带范围（`AssetRelease.client_version_range`）是唯一版本真值。
+/// 旧产物没有这一格时才回落目录规则，并如实标 `CatalogRule`。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum DeclaredFrom {
+    #[default]
+    CatalogRule,
+    Release,
+}
+
+/// 对声明块（不含 `declared_from`/`contract_hash`）取 SHA-256。
+pub fn declaration_hash(s: &CompatSnapshot) -> String {
+    let payload = serde_json::json!({
+        "schemaVersion": s.schema_version,
+        "requiredCapabilities": s.required_capabilities,
+        "minClient": s.min_client,
+        "maxClientExclusive": s.max_client_exclusive,
+        "targetClientVersions": s.target_client_versions,
+        "requiredFields": s.required_fields,
+        "signature": s.signature,
+    });
+    let text = serde_json::to_string(&payload).unwrap_or_default();
+    crate::runtime::download_tx::hex_sha256(text.as_bytes())
+}
+
 /// 下载那一刻该预设版本的兼容约束快照。
 ///
 /// 判「当前客户端能不能用这份」只认它，不拿云端最新版的规则顶替。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CompatSnapshot {
+    /// 范围与签名从哪来：发布自带（`Release`）还是退回目录规则（`CatalogRule`）
+    #[serde(default)]
+    pub declared_from: DeclaredFrom,
+    /// 整块声明的摘要：判断"两份声明是不是同一份"，不判先后
+    #[serde(default)]
+    pub contract_hash: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schema_version: Option<u32>,
     #[serde(default)]
@@ -230,19 +263,49 @@ pub fn snapshot_of(
         .compatibility_rules
         .iter()
         .find(|r| r.signature == catalog.structure_signature);
-    CompatSnapshot {
+    /*
+     * 范围与签名**优先取发布自带**；旧产物没有这两格才回落目录规则，
+     * 并在快照里标出 `declared_from`，不把目录规则假称成发布声明。
+     */
+    let mut from_release = false;
+    let (min_client, max_client_exclusive) = match &release.client_version_range {
+        Some(range) if range.min.is_some() || range.max_exclusive.is_some() => {
+            from_release = true;
+            (range.min.clone(), range.max_exclusive.clone())
+        }
+        _ => (
+            rule.map(|r| r.min_client.clone()),
+            rule.and_then(|r| r.max_client_exclusive.clone()),
+        ),
+    };
+    let signature = match &release.required_structure_signature {
+        Some(sig) => {
+            from_release = true;
+            Some(sig.clone())
+        }
+        None => rule.map(|r| r.signature.clone()),
+    };
+    let mut out = CompatSnapshot {
+        declared_from: if from_release {
+            DeclaredFrom::Release
+        } else {
+            DeclaredFrom::CatalogRule
+        },
+        contract_hash: String::new(),
         schema_version: release.compatibility.as_ref().map(|c| c.schema_version),
         required_capabilities: release
             .compatibility
             .as_ref()
             .map(|c| c.required_capabilities.clone())
             .unwrap_or_default(),
-        min_client: rule.map(|r| r.min_client.clone()),
-        max_client_exclusive: rule.and_then(|r| r.max_client_exclusive.clone()),
+        min_client,
+        max_client_exclusive,
         target_client_versions: release.target_client_versions.clone(),
         required_fields: release.required_fields.clone(),
-        signature: rule.map(|r| r.signature.clone()),
-    }
+        signature,
+    };
+    out.contract_hash = declaration_hash(&out);
+    out
 }
 
 /// 生成稳定标识。同一份内容在同一路径重下、同一秒内也要能分开：

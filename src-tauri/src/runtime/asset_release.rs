@@ -330,6 +330,8 @@ pub fn make_release(
         required_fields: Vec::new(),
         status: ReleaseStatus::Active,
         published_at: published_at.into(),
+        client_version_range: None,
+        required_structure_signature: None,
     }
 }
 
