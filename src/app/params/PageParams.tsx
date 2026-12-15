@@ -984,6 +984,7 @@ export default function PageParams({
         currentVersion: clientVersion,
         manifestPaths: target?.fieldManifestPaths ?? undefined,
         clientKnownFields: target?.clientKnownFields ?? undefined,
+        inDraft: u.writableOf(key),
       }),
     [u, clientVersion, target?.fieldManifestPaths, target?.clientKnownFields],
   )
@@ -993,6 +994,10 @@ export default function PageParams({
   )
   const legacyFieldOf = useCallback(
     (key: string) => fieldCapabilityOf(key).legacyField,
+    [fieldCapabilityOf],
+  )
+  const notInReleaseOf = useCallback(
+    (key: string) => !fieldCapabilityOf(key).inRelease,
     [fieldCapabilityOf],
   )
 
@@ -1022,7 +1027,8 @@ export default function PageParams({
         modeLockedOf={towerModeLockedOf}
         clientLockedOf={clientLockedOf}
         legacyFieldOf={legacyFieldOf}
-        valueMissingOf={(key) => !u.hasValueOf(key)}
+        notInReleaseOf={notInReleaseOf}
+        valueMissingOf={(key) => !fieldCapabilityOf(key).writable}
         failedKeysOf={(key) => u.failedKeys.includes(key)}
         expandedKey={expandedDetailKey}
         onToggleExpand={(key) => setExpandedDetailKey((prev) => (prev === key ? null : key))}

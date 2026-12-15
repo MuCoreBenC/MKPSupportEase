@@ -79,8 +79,10 @@ interface Props {
   modeLockedOf?: (key: string) => { hint: string; onUnlock: () => void } | undefined
   /** 某项需要更新客户端才能查看/编辑时，返回要求的版本号 */
   clientLockedOf?: (key: string) => string | undefined
-  /** 发布里有值，但当前客户端 profile 不认识的旧版字段 */
+  /** 发布里有值，但当前客户端不认识的旧版字段 */
   legacyFieldOf?: (key: string) => boolean
+  /** 当前这一版发布的字段清单里没有这个字段 */
+  notInReleaseOf?: (key: string) => boolean
   /** 字段定义存在但当前预设没有参数值 */
   valueMissingOf?: (key: string) => boolean
   /** patch 写草稿失败的字段 */
@@ -240,6 +242,7 @@ export default function ParamCard({
   modeLockedOf,
   clientLockedOf,
   legacyFieldOf,
+  notInReleaseOf,
   valueMissingOf,
   failedKeysOf,
   expandedKey = null,
@@ -343,6 +346,7 @@ export default function ParamCard({
             modeLocked={modeLockedOf?.(node.def.key)}
             clientLocked={clientLockedOf?.(node.def.key)}
             legacyField={legacyFieldOf?.(node.def.key) === true}
+            notInRelease={notInReleaseOf?.(node.def.key) === true}
             valueMissing={valueMissingOf?.(node.def.key) === true}
             writeFailed={failedKeysOf?.(node.def.key) === true}
             suppressNote={suppressNote}

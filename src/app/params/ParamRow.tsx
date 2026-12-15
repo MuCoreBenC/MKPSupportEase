@@ -49,7 +49,7 @@ import Highlight from './highlight'
 import RestoreChip from './RestoreChip'
 import { autoLabel, autoNumber, valueText } from './useParams'
 import type { BlockedBy, ParamDef } from './useParams'
-import { paramRowStatusOf, type ParamRowStatusKind } from './paramCapability'
+import { paramRowLockedOf, paramRowStatusOf, type ParamRowStatusKind } from './paramCapability'
 import s from './ParamRow.module.css'
 
 interface Props {
@@ -107,7 +107,9 @@ interface Props {
   clientLocked?: string
   /** 旧发布里的字段：当前客户端 profile 不认识，需更新到兼容预设 */
   legacyField?: boolean
-  /** 字段定义存在但当前预设没有值：照常显示，灰显不可编辑，可展开查说明 */
+  /** 这一版发布的字段清单里没有这个字段：只读，不能写进草稿 */
+  notInRelease?: boolean
+  /** 当前文件里没有这个键（不可写）：照常显示，灰显不可编辑，可展开查说明 */
   valueMissing?: boolean
   /** patch 写草稿失败：这一行的值没有真正落盘 */
   writeFailed?: boolean
@@ -186,6 +188,11 @@ const STATUS_TEXT: Record<
     title: 'params.row.legacyFieldBadgeTitle',
     note: 'params.row.legacyFieldNote',
   },
+  notInRelease: {
+    badge: 'params.row.notInReleaseBadge',
+    title: 'params.row.notInReleaseTitle',
+    note: 'params.row.notInReleaseNote',
+  },
   valueMissing: {
     badge: 'params.row.valueMissingBadge',
     title: 'params.row.valueMissingBadgeTitle',
@@ -230,6 +237,7 @@ export default function ParamRow({
   modeLocked,
   clientLocked,
   legacyField = false,
+  notInRelease = false,
   valueMissing = false,
   writeFailed = false,
   suppressNote = false,
@@ -263,15 +271,21 @@ export default function ParamRow({
     : {}
   /* 已弃用：第三档，不并进 blocked —— 见文件头。判据只有这一处（定义通道带的原词） */
   const dep = def.deprecated
-  /* 能力锁：新版字段照常显示，但当前客户端读不懂，灰显不可编辑（不是弃用） */
-  const upgradeLocked = clientLocked !== undefined
-  /* 改不动：条件关着、已弃用、客户端版本不够、旧版字段，或这份预设没有该参数值 */
-  const locked = blocked || dep || upgradeLocked || legacyField || valueMissing
+  /* 改不动：条件关着、已弃用、客户端版本不够、发布不含、旧版字段，或当前文件里没有这个键 */
+  const locked = paramRowLockedOf({
+    blocked,
+    deprecated: dep,
+    clientLocked,
+    notInRelease,
+    legacyField,
+    valueMissing,
+  })
   /* 同一字段可能同时命中几档（p6 打开 v7：既要 p7 客户端，也不在 p6 字段表里）——只说一句 */
   const status = paramRowStatusOf({
     writeFailed,
     deprecated: dep,
     clientLocked,
+    notInRelease,
     legacyField,
     valueMissing,
   })

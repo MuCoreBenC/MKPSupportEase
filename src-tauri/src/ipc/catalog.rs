@@ -207,6 +207,28 @@ fn download_stamp_of(
     }
 }
 
+/// 历史预设版本强制下载：按调用方点名的发布取字节。
+///
+/// 传了 `release_version` 且命中就**直接返回这一版**，不跑兼容闸（也不看
+/// `targetClientVersions`）—— 历史弹窗要能强制下载不兼容版本做实测。
+/// 没点名 / 找不到才退回当前目录的常规解析。
+fn release_for_history(
+    catalog: &runtime::catalog::Catalog,
+    current_file: &runtime::catalog::CatalogFile,
+    asset_key: &str,
+    release_version: Option<&str>,
+) -> Option<runtime::catalog::AssetRelease> {
+    release_version
+        .and_then(|v| {
+            catalog
+                .asset_releases
+                .iter()
+                .find(|r| r.version == v && r.asset_key == asset_key)
+        })
+        .cloned()
+        .or_else(|| gate_catalog_file(catalog, current_file).ok().flatten())
+}
+
 /// 事务方式的云端取回提交：构造 TxItem 并走统一事务引擎（单资产）。
 #[allow(clippy::too_many_arguments)]
 fn commit_fetch_via_tx(
@@ -1147,16 +1169,12 @@ pub async fn fetch_cloud_preset(
             } else {
                 format!("{}/{}", current_file.machine_id, current_file.version_id)
             };
-            let release = release_version
-                .as_deref()
-                .and_then(|v| {
-                    catalog
-                        .asset_releases
-                        .iter()
-                        .find(|r| r.version == v && r.asset_key == asset_key)
-                })
-                .cloned()
-                .or_else(|| gate_catalog_file(&catalog, current_file).ok().flatten());
+            let release = release_for_history(
+                &catalog,
+                current_file,
+                &asset_key,
+                release_version.as_deref(),
+            );
             let mut file = current_file.clone();
             if let Some(r) = release.as_ref() {
                 if let Some(path) = r.source_path.as_ref() {
@@ -2381,5 +2399,76 @@ mod tests {
         ));
 
         let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod history_force_tests {
+    use super::*;
+    use runtime::catalog::AssetKind;
+
+    /// 历史弹窗强制下载：点名旧版时直接按版本选发布，不跑兼容闸。
+    /// `targetClientVersions` 不含当前客户端也照样选中（界面只是把它标红）。
+    #[test]
+    fn history_force_download_selects_a_release_outside_the_client_range() {
+        let file = runtime::catalog::CatalogFile {
+            kind: "mkp_preset".to_owned(),
+            file_name: "A1-standard.toml".to_owned(),
+            path: "delivery/mkp/presets/A1-standard.toml".to_owned(),
+            remote_path: None,
+            remote_root: None,
+            machine_id: "A1".to_owned(),
+            version_id: "STANDARD".to_owned(),
+            sha256: Some("current".to_owned()),
+            size: None,
+        };
+        let mut old = runtime::asset_release::make_release(
+            AssetKind::Mkp,
+            "A1/STANDARD",
+            "0.0.20.7",
+            "test-preset-v0.0.20.7",
+            "c",
+            "old-sha",
+            "2026-12-14T14:31:00Z",
+            None,
+            None,
+        );
+        old.target_client_versions = vec!["0.0.20-preview.6".to_owned()];
+        old.source_path = Some("delivery/mkp/presets/history/v7/A1-standard.toml".to_owned());
+
+        let mut current = runtime::asset_release::make_release(
+            AssetKind::Mkp,
+            "A1/STANDARD",
+            "0.0.20.8",
+            "test-preset-v0.0.20.8",
+            "c",
+            "current-sha",
+            "2026-12-14T14:32:00Z",
+            None,
+            None,
+        );
+        current.target_client_versions = vec!["0.0.20-preview.8".to_owned()];
+
+        let catalog = runtime::Catalog {
+            asset_releases: vec![old.clone(), current],
+            files: vec![file.clone()],
+            ..Default::default()
+        };
+
+        /* 当前客户端是 preview.8：旧版声明不含它，强制下载仍选中旧版 */
+        let picked = release_for_history(&catalog, &file, "A1/STANDARD", Some("0.0.20.7"))
+            .expect("历史版本要能按版本号点名取回");
+        assert_eq!(picked.version, "0.0.20.7");
+        assert_eq!(
+            picked.target_client_versions,
+            vec!["0.0.20-preview.6".to_owned()],
+            "不兼容只标红，不在下载路径上拦"
+        );
+        assert_eq!(
+            picked.source_path.as_deref(),
+            Some("delivery/mkp/presets/history/v7/A1-standard.toml")
+        );
+        /* 点名的版本不存在 ⇒ 不猜一个旧版 */
+        assert!(release_for_history(&catalog, &file, "A1/STANDARD", Some("9.9.9")).is_none());
     }
 }
