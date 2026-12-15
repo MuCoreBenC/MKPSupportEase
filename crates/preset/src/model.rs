@@ -86,6 +86,25 @@ pub struct ToolheadConfig {
     pub glue_z_offset: f64,
     #[serde(default)]
     pub prime_length: f64,
+    /*
+     * 兼容夹具探针（A–G）。夹具第 2 批起会写这些键，客户端必须**真能解析**它们，
+     * 否则 `[compat_probe]` 段会被 `deny_unknown_fields` 拒掉（旧夹具的毛病）。
+     * 放在 `[toolhead]` 段里，与 manifest 的 `toolhead.compatProbeX` 一致。
+     */
+    #[serde(rename = "compatProbeA")]
+    pub compat_probe_a: Option<f64>,
+    #[serde(rename = "compatProbeB")]
+    pub compat_probe_b: Option<bool>,
+    #[serde(rename = "compatProbeC")]
+    pub compat_probe_c: Option<String>,
+    #[serde(rename = "compatProbeD")]
+    pub compat_probe_d: Option<f64>,
+    #[serde(rename = "compatProbeE")]
+    pub compat_probe_e: Option<f64>,
+    #[serde(rename = "compatProbeF")]
+    pub compat_probe_f: Option<bool>,
+    #[serde(rename = "compatProbeG")]
+    pub compat_probe_g: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
@@ -703,5 +722,37 @@ mod parse_surface_tests {
 
         let bad: Result<TomlConfig, _> = toml::from_str("[toolhead]\nzz_unknown = 1\n");
         assert!(bad.is_err(), "未知键必须被拒（deny_unknown_fields）");
+    }
+    /// 兼容探针字段必须真能解析（类型各不同），且清单里是 `toolhead.<键>`。
+    #[test]
+    fn compat_probe_fields_parse_in_toolhead() {
+        let text = r#"[toolhead]
+compatProbeA = 1.5
+compatProbeB = true
+compatProbeC = "balanced"
+compatProbeD = 7
+compatProbeE = 30
+compatProbeF = false
+compatProbeG = "auto"
+"#;
+        let parsed: TomlConfig = toml::from_str(text).expect("兼容探针必须能解析");
+        assert_eq!(parsed.toolhead.compat_probe_a, Some(1.5));
+        assert_eq!(parsed.toolhead.compat_probe_b, Some(true));
+        assert_eq!(parsed.toolhead.compat_probe_c.as_deref(), Some("balanced"));
+        assert_eq!(parsed.toolhead.compat_probe_d, Some(7.0));
+        assert_eq!(parsed.toolhead.compat_probe_f, Some(false));
+
+        let fields = parsed_fields();
+        for k in [
+            "toolhead.compatProbeA",
+            "toolhead.compatProbeB",
+            "toolhead.compatProbeC",
+            "toolhead.compatProbeD",
+            "toolhead.compatProbeE",
+            "toolhead.compatProbeF",
+            "toolhead.compatProbeG",
+        ] {
+            assert!(fields.contains(&k.to_owned()), "解析清单漏了 {k}");
+        }
     }
 }

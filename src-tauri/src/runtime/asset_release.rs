@@ -663,7 +663,6 @@ mod tests {
                     baseline_fields: Vec::new(),
                     min_client: "0.0.1".to_owned(),
                     max_client_exclusive: None,
-                    client_fields: Vec::new(),
                     note: String::new(),
                 },
                 CompatibilityRule {
@@ -673,7 +672,6 @@ mod tests {
                     baseline_fields: Vec::new(),
                     min_client: "0.0.6".to_owned(),
                     max_client_exclusive: Some("0.0.21".to_owned()),
-                    client_fields: Vec::new(),
                     note: String::new(),
                 },
             ],

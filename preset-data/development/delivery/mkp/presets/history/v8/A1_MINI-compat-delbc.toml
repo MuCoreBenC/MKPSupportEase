@@ -44,6 +44,11 @@ pen_unmount_wait_x = 168 # 收笔等待位 X
 pen_unmount_x = 189 # 收笔位 X
 prime_length = 100 # 预涂长度(mm) 范围:0~500
 speed_limit = 70 # 涂胶速度限制 (mm/s)
+compatProbeA = 5.0 # 兼容探测 A (mm)
+compatProbeD = 12 # 兼容探测 D (count)
+compatProbeE = 40.0 # 兼容探测 E (mm)
+compatProbeF = false # 兼容探测 F (switch)
+compatProbeG = "auto" # 兼容探测 G (choice)
 
 [wiping]
 bed_glue_preheat_temp = 50 # 涂胶前热床预热温度(°C) 范围:30~60
@@ -138,10 +143,3 @@ wiper_y = 20 # 擦嘴塔Y坐标(mm)
 wipetower_speed = 200 # 擦嘴塔打印速度
 xy_calibration_mode = "new" # XY校准模式(original=原版,new=新版)
 z_calibration_mode = "new" # Z校准模式(original=原版,new=新版)
-
-[compat_probe]
-compatProbeA = 5.0 # 兼容探测 A (mm)
-compatProbeD = 12 # 兼容探测 D (count)
-compatProbeE = 40.0 # 兼容探测 E (mm)
-compatProbeF = false # 兼容探测 F (switch)
-compatProbeG = "auto" # 兼容探测 G (choice)

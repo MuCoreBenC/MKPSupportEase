@@ -131,51 +131,68 @@ fn judge_compatibility(
             }
         }
     }
-    if let (Some(rule), Some(client_version)) = (in_rule, client.client_version.as_deref()) {
-        /* 字段级：版本有登记才判；Unknown 只提示，不因为它把老数据全砍掉。 */
-        let manifest = release_manifest.or(catalog_manifest);
-        if !required_fields.is_empty() {
-            let present: std::collections::BTreeSet<&str> = manifest
-                .map(|m| {
-                    m.fields
-                        .iter()
-                        .filter_map(|f| f.path.rsplit('.').next())
-                        .collect()
-                })
-                .unwrap_or_default();
-            let missing: Vec<String> = required_fields
-                .iter()
-                .filter(|name| !present.contains(name.as_str()))
-                .cloned()
-                .collect();
-            if !missing.is_empty() {
-                return (
-                    CompatResult::MissingCapability,
-                    Some(super::structure::FieldVerdict {
-                        verdict: "Incompatible",
-                        missing_fields: missing.clone(),
-                        reason: format!(
-                            "这份发布要求字段 {}，但当前发布不含它们",
-                            missing.join("、")
-                        ),
-                        ..Default::default()
-                    }),
-                );
-            }
+    /*
+     * 字段段（M2）：发布自洽 与 客户端能力**分开**。
+     *
+     * 1) 自洽：required_fields 必须都在**这份发布自己的 manifest** 里（缺 ⇒ 声明无效）；
+     * 2) 客户端：required_fields 必须都在**客户端自己的能力清单** `parsed` 里
+     *    （缺 ⇒ 客户端不兼容）；
+     * 不再读发布方手写的 `clientFields` 判"客户端认识哪些字段"。
+     */
+    let manifest = release_manifest.or(catalog_manifest);
+    if !required_fields.is_empty() {
+        let present: std::collections::BTreeSet<&str> = manifest
+            .map(|m| {
+                m.fields
+                    .iter()
+                    .filter_map(|f| f.path.rsplit('.').next())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let missing: Vec<String> = required_fields
+            .iter()
+            .filter(|name| !present.contains(name.as_str()))
+            .cloned()
+            .collect();
+        if !missing.is_empty() {
+            return (
+                CompatResult::InvalidDeclaration,
+                Some(super::structure::FieldVerdict {
+                    verdict: "Incompatible",
+                    missing_fields: missing.clone(),
+                    reason: format!(
+                        "发布声明要求字段 {}，但这份发布不含它们",
+                        missing.join("、")
+                    ),
+                    ..Default::default()
+                }),
+            );
         }
-        let verdict = super::structure::judge_fields(
-            manifest,
-            &rule.baseline_fields,
-            &rule.client_fields,
-            Some(client_version),
-        );
-        if verdict.verdict == "Incompatible" {
-            return (CompatResult::MissingCapability, Some(verdict));
+        let caps = super::capability::manifest();
+        let known: std::collections::BTreeSet<&str> = caps
+            .parsed
+            .iter()
+            .map(|p| p.rsplit('.').next().unwrap_or(p.as_str()))
+            .collect();
+        let missing_client: Vec<String> = required_fields
+            .iter()
+            .filter(|name| !known.contains(name.as_str()))
+            .cloned()
+            .collect();
+        if !missing_client.is_empty() {
+            return (
+                CompatResult::MissingCapability,
+                Some(super::structure::FieldVerdict {
+                    verdict: "Incompatible",
+                    missing_fields: missing_client.clone(),
+                    reason: format!(
+                        "客户端不认识字段 {}，需要更新客户端",
+                        missing_client.join("、")
+                    ),
+                    ..Default::default()
+                }),
+            );
         }
-        if verdict.verdict == "CapabilityLimited" {
-            return (CompatResult::CompatibleWithMigration, Some(verdict));
-        }
-        return (CompatResult::Compatible, Some(verdict));
     }
     (CompatResult::Compatible, None)
 }
@@ -878,7 +895,6 @@ mod tests {
             baseline_fields: Vec::new(),
             min_client: "0.0.19".to_owned(),
             max_client_exclusive: Some("0.0.21".to_owned()),
-            client_fields: Vec::new(),
             note: String::new(),
         }];
         let requests = [AssetRequest {
@@ -909,181 +925,106 @@ mod tests {
     }
 
     #[test]
-    fn field_verdict_distinguishes_capability_and_incompatibility() {
+    fn field_requirement_checks_client_capability_not_provider_profile() {
         use super::*;
-        use crate::runtime::structure::{ClientFieldProfile, FieldManifest, FieldMeta};
+        use crate::runtime::structure::{FieldManifest, FieldMeta};
 
-        let release = mkp("0.20.1.0", 2);
         let requests = vec![AssetRequest {
             asset_kind: AssetKind::Mkp,
             asset_key: "A1_MINI-fast".into(),
         }];
-        let client20 = ClientCapabilities {
-            supported_schema_versions: vec![1, 2, 3],
+        let client = ClientCapabilities {
+            supported_schema_versions: vec![1, 2],
             capabilities: vec![],
             client_version: Some("0.0.20".to_owned()),
         };
-        let profile20 = ClientFieldProfile {
-            version: "0.0.20".to_owned(),
-            baseline_fields: Vec::new(),
-            known_fields: vec!["files".to_owned()],
-            capability_fields: Vec::new(),
-            projected_fields: Vec::new(),
-            strict_unknown_fields: false,
-        };
-
-        /* 新增非严格字段：能力差异，仍可选中，只提示升级 */
-        let limited_rules = vec![CompatibilityRule {
+        let rule = CompatibilityRule {
             signature: "2242174c52e8a9b6".to_owned(),
             schema_version: 2,
             required_capabilities: vec![],
-            baseline_fields: vec!["files".to_owned()],
+            baseline_fields: vec![],
             min_client: "0.0.6".to_owned(),
             max_client_exclusive: None,
-            client_fields: vec![profile20.clone()],
             note: String::new(),
-        }];
-        let limited_manifest = FieldManifest {
+        };
+        let rules = vec![rule];
+
+        let manifest = |names: &[&str]| FieldManifest {
             signature: "2242174c52e8a9b6".to_owned(),
-            baseline_fields: Vec::new(),
-            fields: vec![
-                FieldMeta {
-                    path: "files".to_owned(),
-                    shape: "array".to_owned(),
-                    required: true,
-                },
-                FieldMeta {
-                    path: "registry.params[*].future".to_owned(),
-                    shape: "string".to_owned(),
-                    required: false,
-                },
-            ],
-        };
-        let limited = resolve_assets(&ResolveInput {
-            releases: std::slice::from_ref(&release),
-            rules: &limited_rules,
-            channel: None,
-            client: &client20,
-            requests: &requests,
-            field_manifest: Some(&limited_manifest),
-        });
-        assert_eq!(limited[0].compat, CompatResult::CompatibleWithMigration);
-        assert_eq!(
-            limited[0].field_verdict.as_ref().unwrap().verdict,
-            "CapabilityLimited"
-        );
-        assert!(limited[0].chosen.is_some(), "新增字段不阻断旧端下载");
-
-        /* 基线旧字段被删：真不兼容 */
-        let broken_manifest = FieldManifest {
-            signature: limited_manifest.signature.clone(),
-            baseline_fields: Vec::new(),
-            fields: vec![FieldMeta {
-                path: "newOnly".to_owned(),
-                shape: "string".to_owned(),
-                required: true,
-            }],
-        };
-        let broken = resolve_assets(&ResolveInput {
-            releases: std::slice::from_ref(&release),
-            rules: &limited_rules,
-            channel: None,
-            client: &client20,
-            requests: &requests,
-            field_manifest: Some(&broken_manifest),
-        });
-        /* 无可用候选时保留最高候选的真实原因（以前一律 NoCandidate） */
-        assert_eq!(broken[0].compat, CompatResult::MissingCapability);
-        assert_eq!(
-            broken[0].field_verdict.as_ref().unwrap().verdict,
-            "Incompatible"
-        );
-        assert!(broken[0].chosen.is_none());
-
-        /* 未登记版本：Unknown，不阻断 */
-        let unknown_rules = vec![CompatibilityRule {
-            client_fields: vec![ClientFieldProfile {
-                version: "0.0.21".to_owned(),
-                baseline_fields: Vec::new(),
-                ..profile20
-            }],
-            ..limited_rules[0].clone()
-        }];
-        let client_unknown = ClientCapabilities {
-            client_version: Some("0.0.22".to_owned()),
-            ..client20
-        };
-        let unknown = resolve_assets(&ResolveInput {
-            releases: std::slice::from_ref(&release),
-            rules: &unknown_rules,
-            channel: None,
-            client: &client_unknown,
-            requests: &requests,
-            field_manifest: Some(&limited_manifest),
-        });
-        assert_eq!(
-            unknown[0].field_verdict.as_ref().unwrap().verdict,
-            "Unknown"
-        );
-        assert!(unknown[0].chosen.is_some(), "未知字段能力不误伤老数据");
-    }
-
-    #[test]
-    fn incompatible_newest_release_falls_back_to_last_compatible() {
-        use super::*;
-        use crate::runtime::structure::{ClientFieldProfile, FieldManifest, FieldMeta};
-
-        let mut v4 = mkp("0.20.1.0", 2);
-        let mut v5 = mkp("0.20.2.0", 2);
-        let fields = |names: &[&str]| FieldManifest {
-            signature: "2242174c52e8a9b6".to_owned(),
-            baseline_fields: vec!["compatProbeA".to_owned(), "compatProbeD".to_owned()],
+            baseline_fields: vec![],
             fields: names
                 .iter()
                 .map(|n| FieldMeta {
                     path: format!("toolhead.{n}"),
                     shape: "string".to_owned(),
-                    required: *n == "compatProbeA" || *n == "compatProbeD",
+                    required: false,
                 })
                 .collect(),
         };
-        v4.field_manifest = Some(fields(&[
-            "compatProbeA",
-            "compatProbeB",
-            "compatProbeC",
-            "compatProbeD",
-        ]));
-        v5.field_manifest = Some(fields(&["compatProbeA", "compatProbeD"]));
+        let run = |required: Vec<String>, names: &[&str]| {
+            let mut r = mkp("0.20.1.0", 2);
+            r.required_fields = required;
+            r.field_manifest = Some(manifest(names));
+            resolve_assets(&ResolveInput {
+                releases: std::slice::from_ref(&r),
+                rules: &rules,
+                channel: None,
+                client: &client,
+                requests: &requests,
+                field_manifest: None,
+            })
+            .pop()
+            .unwrap()
+        };
+
+        /* 客户端真能解析的字段（`TomlConfig` 里有）⇒ 兼容 */
+        let ok = run(vec!["compatProbeA".into()], &["compatProbeA"]);
+        assert_eq!(ok.compat, CompatResult::Compatible);
+        assert!(ok.chosen.is_some());
+
+        /* 客户端不认识的字段 ⇒ 不兼容，并点名缺哪个 */
+        let missing = run(vec!["futureField".into()], &["futureField"]);
+        assert_eq!(missing.compat, CompatResult::MissingCapability);
+        assert_eq!(
+            missing.field_verdict.as_ref().unwrap().missing_fields,
+            vec!["futureField".to_owned()]
+        );
+        assert!(missing.chosen.is_none());
+
+        /* 发布自洽：声明要求了 manifest 里没有的字段 ⇒ 声明无效 */
+        let invalid = run(vec!["ghostField".into()], &["compatProbeA"]);
+        assert_eq!(invalid.compat, CompatResult::InvalidDeclaration);
+        assert!(invalid.chosen.is_none());
+    }
+
+    #[test]
+    fn incompatible_newest_release_falls_back_to_last_compatible() {
+        use super::*;
+        use crate::runtime::structure::{FieldManifest, FieldMeta};
+
+        let fields = |names: &[&str]| FieldManifest {
+            signature: "2242174c52e8a9b6".to_owned(),
+            baseline_fields: vec![],
+            fields: names
+                .iter()
+                .map(|n| FieldMeta {
+                    path: format!("toolhead.{n}"),
+                    shape: "string".to_owned(),
+                    required: false,
+                })
+                .collect(),
+        };
+        let v4 = mkp("0.20.1.0", 2);
+        let mut v5 = mkp("0.20.2.0", 2);
+        v5.field_manifest = Some(fields(&["futureField"]));
+        v5.required_fields = vec!["futureField".to_owned()];
         let rules = vec![CompatibilityRule {
             signature: "2242174c52e8a9b6".to_owned(),
             schema_version: 2,
             required_capabilities: vec![],
-            baseline_fields: vec![
-                "compatProbeA".to_owned(),
-                "compatProbeB".to_owned(),
-                "compatProbeC".to_owned(),
-                "compatProbeD".to_owned(),
-            ],
+            baseline_fields: vec![],
             min_client: "0.0.6".to_owned(),
             max_client_exclusive: None,
-            client_fields: vec![ClientFieldProfile {
-                version: "0.0.20-preview.4".to_owned(),
-                baseline_fields: vec![
-                    "compatProbeA".to_owned(),
-                    "compatProbeB".to_owned(),
-                    "compatProbeC".to_owned(),
-                    "compatProbeD".to_owned(),
-                ],
-                known_fields: vec![
-                    "compatProbeA".to_owned(),
-                    "compatProbeB".to_owned(),
-                    "compatProbeC".to_owned(),
-                    "compatProbeD".to_owned(),
-                ],
-                capability_fields: vec![],
-                projected_fields: vec![],
-                strict_unknown_fields: false,
-            }],
             note: String::new(),
         }];
         let client = ClientCapabilities {
@@ -1106,12 +1047,11 @@ mod tests {
         assert_eq!(
             out[0].chosen.as_ref().unwrap().version,
             "0.20.1.0",
-            "新版删字段后回落到最后兼容版"
+            "新版要求客户端不认识的字段，回落到最后兼容版"
         );
-        assert_eq!(
-            out[0].field_verdict.as_ref().unwrap().verdict,
-            "Compatible",
-            "选中的是回落后兼容的旧候选；v5 的不兼容理由只在没有候选时兜底展示"
+        assert!(
+            out[0].field_verdict.is_none(),
+            "旧版没声明字段要求，兼容时不再产 profile 判定"
         );
     }
 
@@ -1126,7 +1066,6 @@ mod tests {
             baseline_fields: vec![],
             min_client: "0.19.1".into(),
             max_client_exclusive: Some("0.21.0".into()),
-            client_fields: vec![],
             note: String::new(),
         };
         let rules = vec![rule];
@@ -1187,7 +1126,6 @@ mod tests {
             baseline_fields: vec![],
             min_client: "0.19.1".into(),
             max_client_exclusive: Some("0.21.0".into()),
-            client_fields: vec![],
             note: String::new(),
         };
         let rules = vec![rule];

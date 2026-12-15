@@ -45,6 +45,11 @@ function tomlValue(value, valueType) {
 function presetText(base, values, removeKeys) {
   const lines = base.split(/\r?\n/)
   const out = []
+  /*
+   * 兼容探针住在 `[toolhead]` 段里：客户端的 `TomlConfig` 只有 `toolhead`/`wiping`
+   * 两个段且 `deny_unknown_fields` —— 旧夹具写的顶层 `[compat_probe]` 段从第 2 批起
+   * 客户端根本解析不了。历史文件里若还留着那一整段，读基准时顺手剥掉。
+   */
   let inCompat = false
   for (const line of lines) {
     if (line.trim() === '[compat_probe]') {
@@ -55,18 +60,30 @@ function presetText(base, values, removeKeys) {
     if (!inCompat) out.push(line)
   }
   while (out.length > 0 && out[out.length - 1].trim() === '') out.pop()
+
   const keys = Object.entries(values).filter(
     ([key]) => key !== '__defs' && !removeKeys.includes(key),
   )
   if (keys.length === 0) return `${out.join('\n')}\n`
-  out.push('', '[compat_probe]')
-  for (const [key, value] of keys) {
+
+  const sectionAt = out.findIndex((l) => l.trim() === '[toolhead]')
+  if (sectionAt < 0) throw new Error('基准预设缺 [toolhead] 段，兼容探针无处落')
+  let insertAt = out.length
+  for (let i = sectionAt + 1; i < out.length; i++) {
+    if (out[i].trim().startsWith('[')) {
+      insertAt = i
+      break
+    }
+  }
+  while (insertAt > sectionAt + 1 && out[insertAt - 1].trim() === '') insertAt--
+
+  const added = keys.map(([key, value]) => {
     const def = values.__defs?.[key]
     const comment = def?.tomlComment ? ` # ${def.tomlComment}` : ''
-    out.push(`${key} = ${tomlValue(value, def?.valueType ?? 'string')}${comment}`)
-  }
-  out.push('')
-  return out.join('\n')
+    return `${key} = ${tomlValue(value, def?.valueType ?? 'string')}${comment}`
+  })
+  out.splice(insertAt, 0, ...added)
+  return `${out.join('\n')}\n`
 }
 
 function fieldMeta(fields, key) {
@@ -241,6 +258,17 @@ export function applyCompatFixtures({ root, catalog, manifest, fixturePath, vers
     const compat = { schemaVersion: 2, requiredCapabilities: [], clientVersionHint: plan.base }
     const required = names7.length > 0 ? ['compatProbeA', 'compatProbeB', 'compatProbeC', 'compatProbeD'] : []
     const required8 = names8.length > 0 ? ['compatProbeA', 'compatProbeD'] : []
+    /*
+     * 这一版发布**自带的版本范围**：三个批次的 `targetClientVersions` 各自收窄，
+     * 范围与名单同源；`requiredStructureSignature` 让 `declaredFrom = release`。
+     */
+    const rangeOf = (targets) => {
+      const nums = targets.map((t) => Number(/preview\.(\d+)$/.exec(t)[1]))
+      return {
+        min: targets[0],
+        maxExclusive: `${plan.base}-preview.${Math.max(...nums) + 1}`,
+      }
+    }
     const makeRelease = (n, names, text, sourcePath, contentKind, fieldsRequired, targets) => ({
       assetKind: 'mkp',
       assetKey: `A1_MINI/${preset.versionId}`,
@@ -254,6 +282,8 @@ export function applyCompatFixtures({ root, catalog, manifest, fixturePath, vers
       sha256: sha256(text),
       size: Buffer.byteLength(text, 'utf8'),
       targetClientVersions: targets,
+      clientVersionRange: rangeOf(targets),
+      requiredStructureSignature: catalog.structureSignature,
       contentKind,
       requiredFields: fieldsRequired,
       status: 'active',

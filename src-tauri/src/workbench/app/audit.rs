@@ -1141,31 +1141,36 @@ fn structure_gate(delivery_root: &std::path::Path) -> (AuditItem, Option<String>
         );
     }
 
+    /*
+     * 发布闸查的是「内嵌目录的字段表有没有把规则表登记的基线字段丢掉」：
+     * 规则表的基线字段是目录 JSON 口径（`bedSize` / `files`…），与预设正文的
+     * `parsed` 不是同一个域，不能互比。`clientFields` 那层"发布方登记客户端能力"
+     * 已退役，这里只做发布自洽检查。
+     */
     let manifest =
         serde_json::from_slice::<crate::runtime::Catalog>(crate::runtime::EMBEDDED_CATALOG)
             .ok()
             .and_then(|c| c.field_manifest);
-    /* 发布闸看的是仓库源/内嵌目录，不是 development 夹具快照；用规则表基线判，
-    不套客户端 profile 的字段基线，否则夹具字段会被误报成"基线被删"。 */
-    let source_profile = structure::ClientFieldProfile {
-        version: crate::runtime::structure::APP_VERSION.to_owned(),
-        baseline_fields: Vec::new(),
-        known_fields: Vec::new(),
-        capability_fields: Vec::new(),
-        projected_fields: Vec::new(),
-        strict_unknown_fields: false,
-    };
-    let verdict = structure::judge_fields(
-        manifest.as_ref(),
-        &rule.baseline_fields,
-        std::slice::from_ref(&source_profile),
-        Some(crate::runtime::structure::APP_VERSION),
-    );
-    let mut item = if verdict.verdict == "Incompatible" {
+    let present: std::collections::BTreeSet<String> = manifest
+        .as_ref()
+        .map(|m| {
+            m.fields
+                .iter()
+                .filter_map(|f| f.path.rsplit('.').next().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    let unknown_fields: Vec<String> = rule
+        .baseline_fields
+        .iter()
+        .filter(|f| !present.contains(f.as_str()))
+        .cloned()
+        .collect();
+    let mut item = if !unknown_fields.is_empty() {
         item.fail(
             format!(
-                "结构代次 {epoch} · 签名 {signature} · 字段不兼容：{}",
-                verdict.reason
+                "结构代次 {epoch} · 签名 {signature} · 基线字段在内嵌目录字段表里找不到：{}",
+                unknown_fields.join("、")
             ),
             vec![rel.clone()],
         )
@@ -1191,14 +1196,10 @@ fn structure_gate(delivery_root: &std::path::Path) -> (AuditItem, Option<String>
                 rule.required_capabilities.join("、")
             }
         ),
-        match verdict.verdict {
-            "CapabilityLimited" => format!(
-                "能力差异：新增字段 {} 需更新客户端才能查看/编辑；旧字段未删，不阻断发布（{}）",
-                verdict.capability_fields.join("、"),
-                verdict.reason
-            ),
-            "Incompatible" => format!("字段不兼容（拦截发布）：{}", verdict.reason),
-            _ => format!("字段级判定：{} —— {}", verdict.verdict, verdict.reason),
+        if unknown_fields.is_empty() {
+            "基线字段：内嵌目录字段表全部包含".to_owned()
+        } else {
+            format!("基线字段缺失（拦截发布）：{}", unknown_fields.join("、"))
         },
     ];
     (item, Some(rule.min_client.clone()))

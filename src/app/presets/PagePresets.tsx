@@ -212,7 +212,7 @@ import Icon from '../shell/icons'
 import Glyph from '../../components/Icon'
 /* 「按下沉、松开回位」—— 全站一套手感（见那个文件的头注） */
 import { pressDown, pressUp } from '../shared/press'
-import { useClientVersion } from '../shared/clientVersion'
+import { useClientKnownFields, useClientVersion } from '../shared/clientVersion'
 /* 下载过程与逐份结局的措辞（`shared/download.ts`）—— 同一件事一处文案 */
 import { tickText } from '../shared/download'
 /* 「复制后处理脚本」全站那一份（与标题栏 MKP 字标、首页那颗同一个出口）—— 见那个文件的文件头 */
@@ -743,6 +743,8 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
    */
   const [pageEl, setPageEl] = useState<HTMLDivElement | null>(null)
   const appVersion = useClientVersion()
+  /* 客户端能解析哪些字段：能力清单上报；没上报 ⇒ null（参数页按「认识」处理不误锁） */
+  const clientKnownFields = useClientKnownFields()
   const mountPage = (el: HTMLDivElement | null) => {
     rootRef.current = el
     setPageEl(el)
@@ -3501,10 +3503,10 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     setViewer(null)
     setEditing(null)
     setRenaming(null)
-    const rule = data.delivery.compatibilityRules?.find(
-      (r) => r.signature === data.delivery.structureSignature,
-    )
-    const profile = rule?.clientFields?.find((p) => p.version === appVersion)
+    /*
+     * 参数页判断「客户端认不认识这个字段」只读客户端自己的能力清单
+     * （`capability::manifest().parsed` 的末段名），不再读发布方写的 clientFields。
+     */
     setParamModal({
       target: {
         path: row.path,
@@ -3514,7 +3516,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
         contentId: row.contentId ?? null,
         releaseVersion: row.releaseVersion ?? null,
         fieldManifestPaths: row.fieldManifestPaths ?? null,
-        clientKnownFields: profile?.knownFields ?? null,
+        clientKnownFields: clientKnownFields ?? null,
       },
       syncFirst,
       locateUnsaved,
