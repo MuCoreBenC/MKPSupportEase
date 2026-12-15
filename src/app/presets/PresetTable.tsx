@@ -1464,7 +1464,13 @@ export default function PresetTable({
                         <span
                           className={s.localState}
                           data-state="stale"
-                          data-tip={tr('presets.table.stale.title')}
+                          data-tip={
+                            updateModel.state.kind === 'blocked'
+                              ? tr(
+                                  `presets.table.detail.blocked.reason.${blockedReasonI18nKey(updateModel.state.reason)}` as StringKey,
+                                )
+                              : tr('presets.table.stale.title')
+                          }
                         >
                           {status.text === null ? null : tr(status.text, status.params)}
                         </span>
