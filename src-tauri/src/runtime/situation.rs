@@ -270,8 +270,8 @@ mod tests {
             min_client: Some("0.0.1".to_owned()),
             max_client_exclusive: None,
             target_client_versions: vec![],
-            /* 当前客户端解析结构认识 compatProbeA（已并入 ToolheadConfig） */
-            required_fields: vec!["compatProbeA".to_owned()],
+            /* 用两种构建都认识的字段：这条测的是重判不改快照，不是探针能力差异 */
+            required_fields: vec!["MKP_retract".to_owned()],
             signature: Some("sig".to_owned()),
         };
         snap.contract_hash = declaration_hash(&snap);

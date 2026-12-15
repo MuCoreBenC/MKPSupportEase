@@ -1972,6 +1972,7 @@ export interface PresetPage {
 export function usePresetPage(data: PresetData): PresetPage {
   /* 两张表要措辞（行上的「下载区 mkp · …」那种），所以这一层也要取当前语言 */
   const tr = useT()
+  const locale = useLocale()
   /* 复制件是否跟云端：统计条与所有动作入口共用这一格 */
   const copiesFollowCloud = useCopiesFollowCloud()
   /*
@@ -2148,6 +2149,7 @@ export function usePresetPage(data: PresetData): PresetPage {
   const input = useMemo(
     (): PresetRowsInput => ({
       machines,
+      locale,
       allMachineIds: data.machines.map((m) => m.id),
       machineId: data.machineId,
       local: data.local,
@@ -2178,7 +2180,7 @@ export function usePresetPage(data: PresetData): PresetPage {
       sourceFilter,
     }),
     /* `data` 一个就够（`data.xxx` 都在它下面 —— 单列出来 eslint 会报"多余"） */
-    [data, copiedSet, kind, localSet, machines, pinned, deferredQuery, sort, sourceFilter],
+    [data, copiedSet, kind, localSet, machines, locale, pinned, deferredQuery, sort, sourceFilter],
   )
 
   /*

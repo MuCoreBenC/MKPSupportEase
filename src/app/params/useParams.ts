@@ -1375,7 +1375,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
           /* 发布字段清单：只裁剪这一份发布带的测试字段，普通字段仍按全局定义显示 */
           if (
             def.key.startsWith('toolhead.compatProbe') &&
-            !fieldInRelease(def.key, pinnedManifest)
+            !fieldInRelease(def.tomlKey ?? def.key, pinnedManifest)
           ) continue
           /* 机型过滤：定义侧限定了机型、且不含本机 → 这台机型根本不认识它，不列 */
           if (def.machineFilter !== undefined && def.machineFilter.length > 0) {

@@ -978,13 +978,26 @@ mod tests {
 
         /* 客户端真能解析的字段（`TomlConfig` 里有）⇒ 兼容 */
         let ok = run(vec!["compatProbeA".into()], &["compatProbeA"]);
-        assert_eq!(
-            ok.compat,
-            CompatResult::Compatible,
-            "field={:?}",
-            ok.field_verdict
-        );
-        assert!(ok.chosen.is_some());
+        #[cfg(not(feature = "compat-probe-limited"))]
+        {
+            assert_eq!(
+                ok.compat,
+                CompatResult::Compatible,
+                "field={:?}",
+                ok.field_verdict
+            );
+            assert!(ok.chosen.is_some());
+        }
+        #[cfg(feature = "compat-probe-limited")]
+        {
+            assert_eq!(ok.compat, CompatResult::MissingCapability);
+            assert_eq!(
+                ok.field_verdict.as_ref().unwrap().missing_fields,
+                vec!["compatProbeA".to_owned()],
+                "受限构建真的少了探针字段，字段段必须点名"
+            );
+            assert!(ok.chosen.is_none());
+        }
 
         /* 客户端不认识的字段 ⇒ 不兼容，并点名缺哪个 */
         let missing = run(vec!["futureField".into()], &["futureField"]);

@@ -53,7 +53,9 @@ if (has('--help') || has('-h')) {
   npm run build:three -- --dry-run          只打印计划
   npm run build:three -- --force            已存在也重编
   npm run build:three -- --only 7           只编其中一个号（断点续跑用）
-  npm run build:three -- --presets          编完顺手生成 development 测试预设`)
+  npm run build:three -- --presets          编完顺手生成 development 测试预设
+  npm run build:three -- --only 8 --features compat-probe-limited --out-name probe-limited-preview.8
+                                            编一个结构能力真的不同的测试客户端`)
   process.exit(0)
 }
 
@@ -111,11 +113,13 @@ if (m === null) {
 const base = m[1]
 const first = Number(m[2])
 const only = valueOf('--only')
+const features = valueOf('--features')
+const outName = valueOf('--out-name')
 const targets = [first, first + 1, first + 2]
   .filter((n) => only === undefined || String(n) === String(only))
   .map((n) => ({
     version: `${base}-preview.${n}`,
-    dir: join(OUT_ROOT, `preview.${n}`),
+    dir: join(OUT_ROOT, outName ?? `preview.${n}`),
   }))
 if (targets.length === 0) {
   console.error(`--only ${only} 不在 ${first}/${first + 1}/${first + 2} 里`)
@@ -124,7 +128,10 @@ if (targets.length === 0) {
 
 console.log(`起点  ${from}`)
 console.log(`编译  ${targets.map((t) => t.version).join(' / ')}`)
-console.log(`产物  ${OUT_ROOT}/preview.<n>/SupportEase.app`)
+console.log(`产物  ${targets.map((t) => t.dir).join(' / ')}/SupportEase.app`)
+if (features !== undefined && features !== '') {
+  console.log(`特性  ${features}（能力清单按这个 build 固定）`)
+}
 console.log(`结束  版本号停回 ${from}`)
 
 if (has('--dry-run')) {
@@ -156,7 +163,11 @@ try {
     writeVersion(target.version)
     syncVersion()
 
-    execFileSync('npm', ['run', 'tauri', '--', 'build', '--bundles', 'app'], {
+    const buildArgs = ['run', 'tauri', '--', 'build', '--bundles', 'app']
+    if (features !== undefined && features !== '') {
+      buildArgs.push('--features', features)
+    }
+    execFileSync('npm', buildArgs, {
       cwd: ROOT,
       stdio: 'inherit',
     })

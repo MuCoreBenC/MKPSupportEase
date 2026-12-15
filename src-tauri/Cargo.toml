@@ -107,6 +107,8 @@ serde_json.workspace = true
 # （一个 exe 两种角色，见 `src/args.rs` / `src/hook.rs`），那两个 crate 因此成了必需依赖。
 [features]
 default = []
+# 结构能力受限构建：真改编进二进制的能力清单（parsed / editable），不是改测试数据。
+compat-probe-limited = ["mkpse-preset/compat-probe-limited"]
 # `dep:webp` 挂在这一档：只有工作台要编 libwebp（有损 webp），
 # 给用户的二进制不碰 C 工具链，与 `src/workbench/**` 同一条闸
 workbench = ["dep:sysinfo", "dep:webp"]

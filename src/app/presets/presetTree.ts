@@ -104,8 +104,9 @@ import type {
   LocalPresetIdentity,
   VersionFiles,
 } from '../../api'
-import type { StringKey, Tr } from '../../i18n'
+import type { Locale, StringKey, Tr } from '../../i18n'
 import type { RelativePart } from '../store/package'
+import { multiLang } from '../shared/dataLabel'
 import { compareReleaseVersions } from './versionRangeText'
 
 /**
@@ -2259,6 +2260,8 @@ export interface PresetTableData<R> {
  * 这种写法，读的人得数到第五个才知道那个字符串是什么。
  */
 export interface PresetRowsInput {
+  /** 当前界面语言：版本名四语显示，缺翻译回落原名 */
+  locale: Locale
   /**
    * 要汇总哪几台机型（`machinesInScope()` 的结果）：选了一台就一台，
    * 「全部机型」就是全部。**按机型汇总，不按版本** —— 版本是行上的一列。
@@ -3008,12 +3011,20 @@ function machineNames(machines: PresetMachineNode[]): Map<string, string> {
  */
 function versionNameLookup(
   machines: PresetMachineNode[],
+  locale: Locale,
 ): (machineId: string, versionId: string) => string {
   const byMachine = new Map<string, Map<string, string>>()
   for (const m of machines) {
     byMachine.set(
       m.machine.id,
-      new Map(m.versions.map((v) => [v.version.id, v.version.name])),
+      new Map(m.versions.map((v) => [
+        v.version.id,
+        multiLang(
+          v.version.name,
+          { En: v.version.nameEn, Tw: v.version.nameTw, Ja: v.version.nameJa },
+          locale,
+        ),
+      ])),
     )
   }
   return (machineId, versionId) => byMachine.get(machineId)?.get(versionId) ?? versionId
@@ -3088,6 +3099,7 @@ export function localByCombo(local: LocalPresetFile[]): Map<string, LocalPresetF
 function localHalf(input: PresetRowsInput): PresetLocalRow[] {
   const {
     machines,
+    locale,
     allMachineIds,
     machineId,
     local: localPresetFiles,
@@ -3101,7 +3113,7 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
   const names = machineNames(machines)
   /* 自定义机型的判定必须认**全量**：当前档只含一台时，别的正规机型会被误当成自定义 */
   const knownMachines = new Set(allMachineIds)
-  const versionName = versionNameLookup(machines)
+  const versionName = versionNameLookup(machines, locale)
   const versionRemark = versionRemarkLookup(machines)
   /*
    * 副标题：**账上有覆盖（包括空串）就用用户的**（2026-10-07 作者改口：
@@ -3405,6 +3417,7 @@ function currentReleaseOf(
 export function localRows(tr: Tr, input: PresetRowsInput): PresetTableData<PresetLocalRow> {
   const {
     machines,
+    locale,
     machineId,
     localIds,
     slicerCopiedIds,
@@ -3420,7 +3433,7 @@ export function localRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
     remarks,
   } = input
   const names = machineNames(machines)
-  const versionName = versionNameLookup(machines)
+  const versionName = versionNameLookup(machines, locale)
   const versionRemark = versionRemarkLookup(machines)
   /*
    * 副标题：**账上有覆盖（包括空串）就用用户的**（2026-10-07 作者改口：
@@ -3697,6 +3710,7 @@ export const ASSET_STATE_TEXT = {
 export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<PresetCloudRow> {
   const {
     machines,
+    locale,
     machineId,
     localIds,
     active,
@@ -3714,7 +3728,7 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
     sourceIdentity,
   } = input
   const names = machineNames(machines)
-  const versionName = versionNameLookup(machines)
+  const versionName = versionNameLookup(machines, locale)
   const versionRemark = versionRemarkLookup(machines)
 
   /*

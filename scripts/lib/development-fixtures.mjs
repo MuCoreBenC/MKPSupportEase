@@ -42,7 +42,19 @@ function tomlValue(value, valueType) {
   return JSON.stringify(String(value))
 }
 
-function presetText(base, values, removeKeys) {
+/**
+ * 在夹具字节头写生成时刻。development 快照每次生成都是一次新的测试构建，
+ * 这个时间由生成事务统一盖进字节，任何人都不能手改预设头来冒充“刚生成”。
+ */
+export function stampPresetGeneratedAt(text, generatedAt) {
+  const at = `# generated_at: ${generatedAt}`
+  const lines = text.split(/\r?\n/).filter((line) => !/^#\s*generated_at\s*:/.test(line))
+  const schemaAt = lines.findIndex((line) => /^#\s*schema_version\s*:/.test(line))
+  lines.splice(schemaAt >= 0 ? schemaAt + 1 : Math.min(3, lines.length), 0, at)
+  return `${lines.join('\n')}\n`
+}
+
+function presetText(base, values, removeKeys, generatedAt) {
   const lines = base.split(/\r?\n/)
   const out = []
   /*
@@ -90,7 +102,7 @@ function fieldMeta(fields, key) {
   return fields.find((f) => f.key === key || f.tomlKey === key)
 }
 
-export function applyCompatFixtures({ root, catalog, manifest, fixturePath, version, from }) {
+export function applyCompatFixtures({ root, catalog, manifest, fixturePath, version, from, generatedAt }) {
   const fixture = JSON.parse(readFileSync(fixturePath, 'utf8'))
   const plan = buildPlan(from ?? version)
   if (plan === null) {
@@ -183,7 +195,8 @@ export function applyCompatFixtures({ root, catalog, manifest, fixturePath, vers
   const sourceManifest = catalog.fieldManifest ?? bundled.fieldManifest ?? {}
   const baseFields = clone(sourceManifest.fields ?? [])
   const baseBaseline = clone(sourceManifest.baselineFields ?? [])
-  const now = new Date().toISOString()
+  /* 生成时刻由调用方（生成事务）给一次，三批夹具共用同一时间 */
+  const now = generatedAt ?? new Date().toISOString()
 
   catalog.assetReleases = catalog.assetReleases.filter(
     (r) => !String(r.assetKey).startsWith('A1_MINI/COMPAT_'),
@@ -206,9 +219,12 @@ export function applyCompatFixtures({ root, catalog, manifest, fixturePath, vers
     const names7 = (preset.fields ?? []).map((k) => fieldMeta(fixture.fields, k)?.tomlKey).filter(Boolean)
     const names8 = names7.filter((n) => !(preset.stage8RemoveFields ?? []).includes(n))
     const texts = {
-      [p0]: presetText(baseText, { __defs: defs }, []),
-      [p1]: presetText(baseText, values7, []),
-      [p2]: presetText(baseText, values8, preset.stage8RemoveFields ?? []),
+      [p0]: stampPresetGeneratedAt(presetText(baseText, { __defs: defs }, []), now),
+      [p1]: stampPresetGeneratedAt(presetText(baseText, values7, []), now),
+      [p2]: stampPresetGeneratedAt(
+        presetText(baseText, values8, preset.stage8RemoveFields ?? []),
+        now,
+      ),
     }
     /* 目录里这一份永远是最小号那一批：客户端停在起点，看到的就该是它 */
     const outText = texts[p0]
@@ -232,6 +248,8 @@ export function applyCompatFixtures({ root, catalog, manifest, fixturePath, vers
       size: Buffer.byteLength(outText, 'utf8'),
     }
     catalog.files.push(file)
+    catalog.generatedAtByFile = catalog.generatedAtByFile ?? {}
+    catalog.generatedAtByFile[preset.fileName] = now
     manifest.assets.push({
       id: preset.fileName,
       resourceType: 'mkp_preset',

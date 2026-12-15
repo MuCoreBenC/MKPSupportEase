@@ -38,11 +38,17 @@ export function clientVersionAtLeast(actual: string, required: string): boolean 
   return a.preview >= r.preview
 }
 
-/** 当前发布是否包含这一项；manifestPaths 为 undefined = 不知道，保持旧行为。 */
-export function fieldInRelease(key: string, manifestPaths: string[] | null | undefined): boolean {
+/**
+ * 当前发布是否包含这一项；`fieldName` 必须是 TOML 真键名（`offset_x`），
+ * 不是参数路径末段（`toolhead.offset.x` 的末段是 `x`，不能拿来比）。
+ * manifestPaths 为 undefined = 不知道，保持旧行为。
+ */
+export function fieldInRelease(
+  fieldName: string,
+  manifestPaths: string[] | null | undefined,
+): boolean {
   if (manifestPaths === undefined || manifestPaths === null) return true
-  const name = key.split('.').at(-1) ?? key
-  return manifestPaths.some((path) => (path.split('.').at(-1) ?? path) === name)
+  return manifestPaths.some((path) => (path.split('.').at(-1) ?? path) === fieldName)
 }
 
 /**
@@ -80,14 +86,16 @@ export interface ParamFieldCapability {
 
 export function paramFieldCapabilityOf(input: {
   key: string
+  /** TOML 真键名；缺省时退回 key（仅兼容旧调用，不能用于 offset.x 这种路径 key） */
+  tomlKey?: string
   requiresClientVersion?: string
   currentVersion: string
   manifestPaths: string[] | null | undefined
   clientKnownFields: string[] | null | undefined
   inDraft?: boolean
 }): ParamFieldCapability {
-  const name = input.key.split('.').at(-1) ?? input.key
-  const inRelease = fieldInRelease(input.key, input.manifestPaths)
+  const name = input.tomlKey ?? input.key
+  const inRelease = fieldInRelease(name, input.manifestPaths)
   const inDraft = input.inDraft ?? true
   const knownByClient = input.clientKnownFields === undefined || input.clientKnownFields === null
     ? true

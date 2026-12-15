@@ -652,7 +652,14 @@ pub fn parsed_fields() -> Vec<String> {
         for (section, body) in sections {
             if let serde_json::Value::Object(fields) = body {
                 for key in fields.keys() {
-                    out.push(format!("{section}.{key}"));
+                    let path = format!("{section}.{key}");
+                    /* 受限构建：探针字段从**编译进二进制的能力清单**里真的消失。 */
+                    if cfg!(feature = "compat-probe-limited")
+                        && path.starts_with("toolhead.compatProbe")
+                    {
+                        continue;
+                    }
+                    out.push(path);
                 }
             }
         }
@@ -697,6 +704,10 @@ mod parse_surface_tests {
         for (section, body) in value.as_object().unwrap() {
             for key in body.as_object().unwrap().keys() {
                 let path = format!("{section}.{key}");
+                #[cfg(feature = "compat-probe-limited")]
+                if path.starts_with("toolhead.compatProbe") {
+                    continue;
+                }
                 assert!(fields.contains(&path), "清单漏了 {path}");
             }
         }
@@ -724,6 +735,7 @@ mod parse_surface_tests {
         assert!(bad.is_err(), "未知键必须被拒（deny_unknown_fields）");
     }
     /// 兼容探针字段必须真能解析（类型各不同），且清单里是 `toolhead.<键>`。
+    #[cfg(not(feature = "compat-probe-limited"))]
     #[test]
     fn compat_probe_fields_parse_in_toolhead() {
         let text = r#"[toolhead]
@@ -755,4 +767,19 @@ compatProbeG = "auto"
             assert!(fields.contains(&k.to_owned()), "解析清单漏了 {k}");
         }
     }
+}
+/// 受限构建：探针字段仍能被解析器认识（结构体没删），但**不进能力清单**。
+#[cfg(feature = "compat-probe-limited")]
+#[test]
+fn limited_build_drops_probe_fields_from_the_capability_list() {
+    let fields = parsed_fields();
+    assert!(
+        fields
+            .iter()
+            .all(|p| !p.starts_with("toolhead.compatProbe")),
+        "能力清单不该包含探针字段"
+    );
+    let parsed: TomlConfig = toml::from_str("[toolhead]\ncompatProbeA = 1.5\ncompatProbeD = 7\n")
+        .expect("结构体里仍有字段，解析器依然认识它");
+    assert_eq!(parsed.toolhead.compat_probe_a, Some(1.5));
 }

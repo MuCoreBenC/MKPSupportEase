@@ -183,6 +183,9 @@ fn editable_params() -> Vec<String> {
     .unwrap_or_default();
     out.sort();
     out.dedup();
+    if cfg!(feature = "compat-probe-limited") {
+        out.retain(|key| !key.starts_with("toolhead.compatProbe"));
+    }
     out
 }
 
@@ -216,6 +219,7 @@ mod tests {
             "每个解析字段都要有消费级别"
         );
         assert!(m.parsed.contains(&"toolhead.MKP_retract".to_owned()));
+        #[cfg(not(feature = "compat-probe-limited"))]
         assert!(
             m.parsed.iter().any(|p| p == "toolhead.compatProbeA"),
             "parsed 缺 compatProbeA：{:?}",
@@ -223,6 +227,13 @@ mod tests {
                 .iter()
                 .filter(|p| p.contains("compat"))
                 .collect::<Vec<_>>()
+        );
+        #[cfg(feature = "compat-probe-limited")]
+        assert!(
+            m.parsed
+                .iter()
+                .all(|p| !p.starts_with("toolhead.compatProbe")),
+            "受限构建的能力清单里不该有探针字段"
         );
         assert_eq!(m.contract_hash.len(), 64, "契约哈希是 SHA-256");
     }

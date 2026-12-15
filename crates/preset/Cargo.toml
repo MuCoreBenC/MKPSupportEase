@@ -26,6 +26,10 @@ description = "预设 TOML（snake_case 用户参数）→ 内核 IR（PascalCas
 name = "preset"
 path = "src/lib.rs"
 
+[features]
+# 结构能力受限的测试构建：把兼容探针字段从能力清单里真的去掉。
+compat-probe-limited = []
+
 [dependencies]
 # 唯一的内部依赖，方向 preset → 后处理内核（原 `core`，本仓叫 `postprocess`）。
 mkpse-postprocess = { path = "../postprocess" }

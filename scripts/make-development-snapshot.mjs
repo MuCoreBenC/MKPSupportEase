@@ -12,7 +12,7 @@ import { basename } from 'node:path'
 import { join, dirname, relative } from 'node:path'
 import { createHash } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { applyCompatFixtures } from './lib/development-fixtures.mjs'
+import { applyCompatFixtures, stampPresetGeneratedAt } from './lib/development-fixtures.mjs'
 import { syncSharedAssets } from './lib/shared-assets.mjs'
 
 const ROOT = process.cwd()
@@ -59,6 +59,46 @@ const writeJson = (p, obj) => {
   mkdirSync(dirname(p), { recursive: true })
   writeFileSync(p, `${JSON.stringify(obj, null, 2)}\n`)
 }
+/**
+ * development 快照生成事务：所有预设字节统一盖当前生成时刻。
+ *
+ * 目录元数据（files / manifest / assetReleases / generatedAtByFile）必须跟着
+ * 真字节在同一趟里重算，不能手改时间，也不能留下旧 SHA。
+ */
+function stampDevelopmentPresets(generatedAt) {
+  const presetsRoot = join(DST_DELIVERY, 'mkp', 'presets')
+  for (const abs of walk(presetsRoot)) {
+    if (!abs.endsWith('.toml')) continue
+    const rel = `delivery/${relative(DST_DELIVERY, abs).replace(/\\/g, '/')}`
+    const before = readFileSync(abs, 'utf8')
+    const stamped = stampPresetGeneratedAt(before, generatedAt)
+    if (stamped !== before) writeFileSync(abs, stamped)
+    const sha = sha256(Buffer.from(stamped, 'utf8'))
+    const size = Buffer.byteLength(stamped, 'utf8')
+
+    const file = catalog.files.find((f) => f.path === rel)
+    if (file !== undefined) {
+      file.sha256 = sha
+      file.size = size
+    }
+    const asset = (manifest.assets ?? []).find((a) => a.relativePath === rel)
+    if (asset !== undefined) {
+      asset.sha256 = sha
+      asset.size = size
+    }
+    for (const release of catalog.assetReleases ?? []) {
+      if (release.sourcePath === rel) {
+        release.sha256 = sha
+        release.size = size
+      }
+    }
+    if (!rel.includes('/history/')) {
+      catalog.generatedAtByFile = catalog.generatedAtByFile ?? {}
+      catalog.generatedAtByFile[basename(abs)] = generatedAt
+    }
+  }
+}
+
 const fail = (msg) => {
   console.error(`✗ ${msg}`)
   process.exit(1)
@@ -116,6 +156,8 @@ const versionText = readFileSync(join(ROOT, 'version.toml'), 'utf8')
 const version = versionText.match(/^version\s*=\s*"([^"]+)"/m)?.[1] ?? ''
 const manifestPath = join(DST_DELIVERY, 'manifest.json')
 let manifest = readJson(manifestPath)
+/* 一次生成事务只取一个生成时刻：夹具、目录元数据、manifest 与下载字节同源。 */
+const generatedAt = new Date().toISOString()
 const fixture = applyCompatFixtures({
   root: ROOT,
   catalog,
@@ -123,7 +165,9 @@ const fixture = applyCompatFixtures({
   fixturePath: join(ROOT, 'presets/development-fixtures/compat-matrix.json'),
   version,
   from,
+  generatedAt,
 })
+stampDevelopmentPresets(generatedAt)
 writeJson(manifestPath, manifest)
 
 /* 开发快照身份 = 生成它的那个 commit 的完整 SHA。

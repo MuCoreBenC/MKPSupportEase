@@ -104,3 +104,19 @@ M2 起把发布声明搬进 `AssetRelease` 并新增四段判定；M5 删掉前�
   并给 `why`（阻塞版本与实际下载版本），更新状态仍由 `basedOn` 决定。
 - `based_on` / `judge_against` 不再读会被覆盖的 `run/provenance.json`：来源身份与来路只认
   文件尾 `[mkp_source]`；旧账仅剩 `get_local_preset_files` DTO 的展示字段在用（退役留给 M5）。
+
+## 9. M6 收尾口径（字段键、生成时间、四语显示）
+
+- **字段能力键**：参数页的 `ParamDef.key` 是内部主键（`toolhead.offset.x`），能力判定必须用
+  `ParamDef.meta.tomlKey` 或注册表 `tomlKey`（`offset_x`）。`fieldInRelease` /
+  `knownByClient` 不再用点号末段猜键名；X/Y/Z 是三个独立字段，不再共用 `offset` 路径末段。
+  A–G 的 `requiresClientVersion` 仍按发布声明锁定，文件真实缺键仍直接置灰。
+- **development 生成时间**：`make-development-snapshot.mjs` 是唯一生成事务。它在生成时取一个
+  `generatedAt`，盖进所有 development 预设字节头，并同步 `catalog.files` / `manifest.assets` /
+  `assetReleases` 的 SHA 与 size，以及 `generatedAtByFile`。不手改预设头，不碰正式空间。
+- **时间语义**：`发布时间` 是 development release 的 `publishedAt`，行上仍写短日期，悬停给
+  `YYYY-MM-DD HH:mm`；`文件生成` 是生成事务写进这批字节的 `generatedAt`。两者同源不同义。
+- **版本名四语**：列表里的版本名按当前界面语言从 `name / nameEn / nameTw / nameJa` 选；
+  缺该语种回落中文，再回落 id。`compat` 这类无译名保持原样。
+- **旧记录**：旧下载记录保持原样显示未知，不迁移、不覆盖、不引导；新下载写入冻结契约，
+  详情三行由 `compat::judge_snapshot_now` 填出。

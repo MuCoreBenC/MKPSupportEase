@@ -980,6 +980,7 @@ export default function PageParams({
     (key: string) =>
       paramFieldCapabilityOf({
         key,
+        tomlKey: u.defOf(key)?.meta?.tomlKey,
         requiresClientVersion: u.defOf(key)?.requiresClientVersion,
         currentVersion: clientVersion,
         manifestPaths: target?.fieldManifestPaths ?? undefined,

@@ -38,7 +38,20 @@ npm run build:three -- --from 0.0.20-preview.6 --dry-run
 | `--from <x.y.z-preview.N>` | 起点；缺省读 `version.toml` |
 | `--force` | 已存在的 `.app` 也重编（**换了代码就要加**） |
 | `--presets` | 编完顺手生成 development 测试预设 |
+| `--only <N>` | 只编三个里的一个号（断点续跑） |
+| `--features <name>` | 给这次构建加 cargo feature（用于真实改变能力清单） |
+| `--out-name <dir>` | 换产物目录名，避免覆盖普通测试包 |
 | `--dry-run` | 只打印计划，不改版本、不编译 |
+
+结构能力差异验收要编**第四个**客户端（不是只改版本号）：
+
+```bash
+npm run build:three -- --from 0.0.20-preview.8 --only 8 --force \
+  --features compat-probe-limited --out-name probe-limited-preview.8
+```
+
+`compat-probe-limited` 会把探针字段从**编进二进制的能力清单**（`parsed` / `editable`）里真的去掉，
+不是改测试数据、也不是伪造 IPC 返回值；所以同一份 `requiredFields` 在它上面会判「缺字段」。
 
 ## 4. 产物与验收
 

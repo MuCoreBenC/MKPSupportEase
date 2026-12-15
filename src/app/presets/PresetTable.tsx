@@ -874,12 +874,12 @@ export default function PresetTable({
     return tr('presets.table.empty.filtered', { total, query: query.trim() })
   }
 
-  /* a03：statWhyOf（时间格悬停 title）已随「去悬停提示」移除。 */
-
-  /** 两列时间各写月-日；缺值照实写「未知」，不拿 mtime 或发布时间顶 */
+  /** 两列时间各写月-日；悬停给完整 `YYYY-MM-DD HH:mm`，不拿 mtime 或发布时间顶 */
   const timeCell = (raw: string | undefined) => (
     <td className={s.stat}>
-      <span>{shortStatText(raw) ?? tr(UNKNOWN)}</span>
+      <span data-tip={longStatText(raw) ?? tr(UNKNOWN)}>
+        {shortStatText(raw) ?? tr(UNKNOWN)}
+      </span>
     </td>
   )
 

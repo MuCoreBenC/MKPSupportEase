@@ -41,16 +41,20 @@ describe('paramCapability', () => {
   })
 
   it('keeps only fields declared by the selected release manifest', () => {
-    expect(fieldInRelease('toolhead.compatProbeA', undefined)).toBe(true)
-    expect(fieldInRelease('toolhead.compatProbeA', null)).toBe(true)
-    expect(fieldInRelease('toolhead.compatProbeA', ['toolhead.compatProbeA'])).toBe(true)
-    expect(fieldInRelease('toolhead.compatProbeB', ['toolhead.compatProbeA'])).toBe(false)
+    /* 入参是 TOML 真键名，不是参数路径或路径末段 */
+    expect(fieldInRelease('compatProbeA', undefined)).toBe(true)
+    expect(fieldInRelease('compatProbeA', null)).toBe(true)
+    expect(fieldInRelease('compatProbeA', ['toolhead.compatProbeA'])).toBe(true)
+    expect(fieldInRelease('compatProbeB', ['toolhead.compatProbeA'])).toBe(false)
+    expect(fieldInRelease('offset_x', ['toolhead.offset_x'])).toBe(true)
+    expect(fieldInRelease('x', ['toolhead.offset_x'])).toBe(false)
   })
 })
 
 describe('可写性来自草稿文件真实键表，不来自默认值', () => {
   const base = {
     key: 'wiping.glue_group_speed_mode',
+    tomlKey: 'glue_group_speed_mode',
     currentVersion: '0.0.20-preview.8',
     manifestPaths: ['wiping.glue_group_speed_mode'],
     clientKnownFields: ['glue_group_speed_mode'],
@@ -96,5 +100,58 @@ describe('可写性来自草稿文件真实键表，不来自默认值', () => {
     expect(paramRowLockedOf({ blocked: true })).toBe(true)
     expect(paramRowLockedOf({ legacyField: true })).toBe(true)
     expect(paramRowLockedOf({})).toBe(false)
+  })
+})
+describe('X/Y/Z 是独立字段，不共用 offset 路径末段', () => {
+  for (const [key, tomlKey] of [
+    ['toolhead.offset.x', 'offset_x'],
+    ['toolhead.offset.y', 'offset_y'],
+    ['toolhead.offset.z', 'offset_z'],
+  ] as const) {
+    it(`${tomlKey} 按真键判定：认识、在发布里、可编辑`, () => {
+      const c = paramFieldCapabilityOf({
+        key,
+        tomlKey,
+        currentVersion: '0.0.20-preview.6',
+        manifestPaths: [`toolhead.${tomlKey}`],
+        clientKnownFields: ['offset_x', 'offset_y', 'offset_z'],
+        inDraft: true,
+      })
+      expect(c.inRelease).toBe(true)
+      expect(c.knownByClient).toBe(true)
+      expect(c.legacyField).toBe(false)
+      expect(c.writable).toBe(true)
+      expect(paramRowLockedOf({ legacyField: c.legacyField, valueMissing: !c.writable })).toBe(false)
+    })
+  }
+
+  it('A 至 G 在 preview.6 仍按更高客户端要求锁定', () => {
+    const c = paramFieldCapabilityOf({
+      key: 'toolhead.compatProbeA',
+      tomlKey: 'compatProbeA',
+      requiresClientVersion: '0.0.20-preview.7',
+      currentVersion: '0.0.20-preview.6',
+      manifestPaths: ['toolhead.compatProbeA'],
+      clientKnownFields: ['compatProbeA'],
+      inDraft: true,
+    })
+    expect(c.clientLocked).toBe('0.0.20-preview.7')
+    expect(paramRowStatusOf({ clientLocked: c.clientLocked })).toEqual({
+      kind: 'clientLocked',
+      version: '0.0.20-preview.7',
+    })
+  })
+
+  it('当前文件缺键仍然不可写', () => {
+    const c = paramFieldCapabilityOf({
+      key: 'toolhead.offset.x',
+      tomlKey: 'offset_x',
+      currentVersion: '0.0.20-preview.6',
+      manifestPaths: ['toolhead.offset_x'],
+      clientKnownFields: ['offset_x'],
+      inDraft: false,
+    })
+    expect(c.writable).toBe(false)
+    expect(paramRowLockedOf({ valueMissing: !c.writable })).toBe(true)
   })
 })
