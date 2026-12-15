@@ -93,3 +93,14 @@ M2 起把发布声明搬进 `AssetRelease` 并新增四段判定；M5 删掉前�
   文件改名或搬走后仍按 `record_id` 找回那一次事务；`situation` 只读视图带当前兼容结论 `compat`。
 - 旧记录（`Derived` / `Migrated`）不在新事务的写入路径上：新下载只追加 `Transaction`，
   失败回滚只撤本次 id；旧流水不迁移、不删除。
+
+## 8. M4 现状（兼容结论进 DTO、更新与兼容分离）
+
+- `LocalSituationDto.compat`（`compat::CompatVerdict`）随本地预设 DTO 返回：四段各自
+  `pass / reason / missing` + 合成 `compatible`；前端 `PresetTable` 与 `presetDetailModel`
+  只翻这段结论，`compatOf`（前端自比版本）已删除。
+- `PresetCompatSnapshot` 契约补 `declaredFrom` / `contractHash`，与后端字段对齐。
+- `updateStatusOf` 不再用 `fallbackBlockedBy` 改写更新状态文案：兼容只停操作（action=none）
+  并给 `why`（阻塞版本与实际下载版本），更新状态仍由 `basedOn` 决定。
+- `based_on` / `judge_against` 不再读会被覆盖的 `run/provenance.json`：来源身份与来路只认
+  文件尾 `[mkp_source]`；旧账仅剩 `get_local_preset_files` DTO 的展示字段在用（退役留给 M5）。

@@ -2036,6 +2036,7 @@ export const en: Record<StringKey, string> = {
   'presets.table.detail.diag.sha': 'File digest',
   'presets.table.detail.compat.ok': 'Compatible',
   'presets.table.detail.compat.needsClient': 'Needs newer client',
+  'presets.table.detail.compat.incompatible': 'Incompatible',
   'presets.table.detail.key.cloudRelease': 'New on cloud',
   'presets.table.detail.versionUnknown': 'Unknown (nothing was recorded)',
   'presets.table.detail.key.basedOn': 'Source version',

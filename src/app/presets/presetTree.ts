@@ -1012,11 +1012,11 @@ function updateStatusCore(row: {
 }
 
 /**
- * 状态出口：**判据在前，当前客户端的兼容回退在后**。
+ * 状态出口：**更新状态由版本关系决定，兼容只决定「这次更新能不能执行」**。
  *
  * `fallbackBlockedBy` 来自当前统一解析结果的 `fallbackFromVersion`：只回答「按现在这个
- * 客户端，更高哪一版仍装不上」⇒ 不给更新；状态里的 `{version}` 取实际下载的那版，
- * 阻塞版本只进「为什么不更新」。客户端升级后解析不再回落 ⇒ 标记消失，旧版恢复「更新」。
+ * 客户端，更高哪一版仍装不上」⇒ 操作置 none 并在 `why` 里说明阻塞；
+ * **不改写更新状态本身的说法**（有新版仍有新版），也不拿兼容结论反推更新关系。
  */
 export function updateStatusOf(row: {
   basedOn?: BasedOn
@@ -1050,11 +1050,6 @@ export function updateStatusOf(row: {
   return {
     ...st,
     action: 'none',
-    text:
-      downloaded === null
-        ? 'presets.tree.cloudLocal.lastCompatibleUnknown'
-        : 'presets.tree.cloudLocal.lastCompatible',
-    params: downloaded === null ? undefined : { version: downloaded },
     why: {
       text: 'presets.table.detail.lastCompatibleWhy',
       params: {

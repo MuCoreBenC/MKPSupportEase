@@ -174,8 +174,10 @@ pub struct LocalSituationDto {
     /// 正文与下载时的云端原文不同 ⇒ `true`；没有对照摘要 ⇒ `null`
     pub content_modified: Option<bool>,
     pub record_id: Option<String>,
-    /// 这一版的兼容约束快照；判兼容只认它
+    /// 这一版的兼容约束快照；冻结的是发布声明，不是结论
     pub compatibility: Option<runtime::download_records::CompatSnapshot>,
+    /// 用**当前客户端**能力对快照重判的四段结论（升级后变，快照不变）
+    pub compat: Option<runtime::compat::CompatVerdict>,
     /// 缺哪几格（`clientVersion` / `clientBuildKind` / `downloadTime` /
     /// `downloadRecord` / `presetVersion` / `compatibilitySnapshot`）
     pub missing: Vec<String>,
@@ -192,6 +194,7 @@ impl From<runtime::situation::LocalFacts> for LocalSituationDto {
             content_modified: f.content_modified,
             record_id: f.record_id,
             compatibility: f.compatibility,
+            compat: f.compat,
             missing: f.missing.into_iter().map(str::to_owned).collect(),
         }
     }
@@ -233,8 +236,8 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
             }
         }
         /*
-         * **本地来路账**整本读一次，扫出来的每份按路径对号。
-         * 判定不再读"目录账"—— 它只回答"这个源见过哪些版本"，与本份对不上号。
+         * 旧来路账只剩给 DTO 的展示字段用（provenanceKind / originPath / contentId…），
+         * **不参与 `based_on` 判定** —— 判定只认文件尾 `[mkp_source]`。
          */
         let provenance = runtime::source_ledger::load_provenance(&internal);
         let by_path = runtime::source_ledger::index_by_path(&provenance);
@@ -249,9 +252,9 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
                 let source = runtime::local::source_file_in(&catalog, f.source.as_ref());
                 /* 自己的归属（头两行优先、回落来源记录，见 [`owner_of`]） */
                 let (owner_machine, owner_version) = runtime::local::owner_of(&catalog, &f);
-                /* 本地来路账：只用来补"我怎么来的"这一格，不再顶来源版本 / 发布线 */
+                /* 旧账只补 DTO 展示字段；判定只认文件尾的 `[mkp_source]` */
                 let entry = by_path.get(f.path.as_str()).copied();
-                let verdict = runtime::local::based_on(&judge, f.source.as_ref(), entry);
+                let verdict = runtime::local::based_on(&judge, f.source.as_ref());
                 /*
                  * 溯源视图：流水 / 文件尾 / 盘上正文各读一次。
                  * 读不出来时**只标缺这一格**（不整行判死），并留一条日志。

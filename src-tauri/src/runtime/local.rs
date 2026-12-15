@@ -71,7 +71,7 @@ use super::catalog::kind::PRESET;
 use super::catalog::{Catalog, CatalogFile};
 use super::provenance as source_record;
 use super::source_identity::SourceIdentity;
-use super::source_ledger::{LocalProvenance, OriginKind};
+use super::source_ledger::OriginKind;
 use preset::model::{SourceProvenance, SourceRef};
 
 /// 读来源记录时最多看文件头这么多字节。
@@ -335,24 +335,16 @@ fn read_head(path: &Path, limit: u64) -> Option<Vec<u8>> {
 ///
 /// 只看来源记录里记的那一份，**不看用户文件自己的字节**：用户改过的东西必然与云端不同，
 /// 拿它去比只会得出"永远不一样"这种废话。
-pub fn based_on(
-    judge: &Judge<'_>,
-    source: Option<&SourceProvenance>,
-    ledger: Option<&LocalProvenance>,
-) -> Verdict {
-    judge_against(judge, source, ledger)
+pub fn based_on(judge: &Judge<'_>, source: Option<&SourceProvenance>) -> Verdict {
+    judge_against(judge, source)
 }
 
 /// 判定本体（[`based_on`] 是它唯一的公开出口）。
 ///
-/// `source` = 文件尾部 `[mkp_source]` 记录（**判定与展示都只认它**）；
-/// `ledger` = `run/provenance.json` 的运行索引，**只用来补"我怎么来的"这一格**，
-/// 不再参与"来源版本时间 / 发布线 / 序号"（2026-11-04 作者裁定：展示链只认文件）。
-fn judge_against(
-    judge: &Judge<'_>,
-    source: Option<&SourceProvenance>,
-    ledger: Option<&LocalProvenance>,
-) -> Verdict {
+/// `source` = 文件尾部 `[mkp_source]` 记录（**判定与展示都只认它**）。
+/// 不再读会被覆盖的 `run/provenance.json`：旧覆盖式来源账不参与判定，
+/// 下载客户端 / 版本 / 时间都来自不可变流水与文件尾。
+fn judge_against(judge: &Judge<'_>, source: Option<&SourceProvenance>) -> Verdict {
     /* 「来源版本」= 履历最后一条（接受/下载的那一版）；没有履历才退到 origin */
     let version = source.and_then(|p| p.latest_version());
     let origin = source.and_then(|p| p.origin.as_ref());
@@ -360,15 +352,9 @@ fn judge_against(
         own_attribution: source.is_some_and(|p| p.own_attribution),
         source_machine: source.and_then(|p| p.source_machine.clone()),
         source_variant: source.and_then(|p| p.source_variant.clone()),
-        source_kind: ledger
-            .map(|p| p.kind)
-            .or_else(|| origin.and_then(|o| origin_kind_of(o.kind.as_deref()))),
-        /* 源身份：优先文件里记的（换电脑也说得清），账只能补空缺 */
-        source_ref: address_of(origin).or_else(|| {
-            ledger
-                .and_then(|p| p.identity.as_ref())
-                .map(SourceIdentity::key)
-        }),
+        source_kind: origin.and_then(|o| origin_kind_of(o.kind.as_deref())),
+        /* 源身份：只认文件里记的那份（换电脑也说得清） */
+        source_ref: address_of(origin),
         source_release: version.and_then(|v| v.at.clone()).or_else(|| {
             source
                 .and_then(|p| p.origin.as_ref())
@@ -2997,43 +2983,18 @@ mod tests {
         let mut catalog = catalog_with(vec![entry_bytes("A1-standard.toml", "云端第一版")]);
         stamp(&mut catalog, 42);
         let gh = github();
-        let provenance = LocalProvenance {
-            path: "presets-local/A1-standard.toml".to_owned(),
-            kind: OriginKind::Download,
-            identity: Some(gh.clone()),
-            origin_path: None,
-            cloud_file: Some("A1-standard.toml".to_owned()),
-            catalog_id: Some("support-ease".to_owned()),
-            release_tag: Some("preset-v0.0.1.42".to_owned()),
-            release_version: Some("0.0.1.42".to_owned()),
-            source_channel: None,
-            identity_kind: None,
-            dev_rev: None,
-            content_digest: None,
-            revision: Some("rev-42".to_owned()),
-            published_at: Some("2026-10-27T07:25:50Z".to_owned()),
-            source_sha256: Some(source_record::sha256_hex("云端第一版")),
-            at: 1,
-
-            client_version: None,
-            build_fingerprint: None,
-            matched_release_version: None,
-            fallback_from_version: None,
-            fallback_reason: None,
-        };
         /*
-         * 记录里那一刻来自**下载/接受时写进文件**的目录发布时刻 ——
-         * 注意它与 `run/` 账上的 `published_at` 刻意不同：展示只认文件那份。
+         * 记录里那一刻来自**下载/接受时写进文件**的目录发布时刻；旧覆盖式
+         * `run/provenance.json` 已经不再读，缺了就是 `None`（界面写「未知」）。
          */
         let version = SourceRef {
             at: Some("2026-10-27T07:25:50Z".to_owned()),
+            kind: Some("download".to_owned()),
             ..source_at(42, "云端第一版")
         };
-        let v = based_on(
-            &judge(&catalog, Some(&gh)),
-            Some(&record_of(&version)),
-            Some(&provenance),
-        );
+        let mut source = record_of(&version);
+        source.origin = Some(version.clone());
+        let v = based_on(&judge(&catalog, Some(&gh)), Some(&source));
         assert_eq!(
             v.facts.source_version_at.as_deref(),
             Some("2026-10-27T07:25:50Z"),
@@ -3041,21 +3002,15 @@ mod tests {
         );
         assert_eq!(v.facts.source_kind, Some(OriginKind::Download));
 
-        /* 记录里那一格空 ⇒ 未知：账上有下载时刻也不拿来顶 */
+        /* 记录里那一格空 ⇒ 未知：没有别处可拿来顶 */
         let no_time = SourceRef {
             at: None,
             ..source_at(42, "云端第一版")
         };
-        let v = based_on(
-            &judge(&catalog, Some(&gh)),
-            Some(&record_of(&no_time)),
-            Some(&provenance),
-        );
-        assert_eq!(
-            v.facts.source_version_at, None,
-            "文件记录没有那一刻 ⇒ 未知，账上的时刻不许顶上来"
-        );
-        assert_eq!(v.facts.source_kind, Some(OriginKind::Download));
+        let mut source = record_of(&no_time);
+        source.origin = Some(no_time.clone());
+        let v = based_on(&judge(&catalog, Some(&gh)), Some(&source));
+        assert_eq!(v.facts.source_version_at, None, "文件记录没有那一刻 ⇒ 未知");
     }
 
     fn github() -> SourceIdentity {
@@ -3215,36 +3170,29 @@ mod tests {
         assert!(after_save.own_attribution, "保存正文不能丢脱离标记");
     }
 
+    /// 判定只认文件尾：测试把身份补进 `[mkp_source]` 的 origin（真实文件就是这么写的），
+    /// 不再拿旧覆盖式 `run/provenance.json` 账本兜底。
     fn source_verdict(
         judge: &Judge<'_>,
         source: Option<&SourceProvenance>,
         id: Option<&SourceIdentity>,
     ) -> Verdict {
-        let p = id.map(|id| LocalProvenance {
-            path: String::new(),
-            kind: OriginKind::Download,
-            identity: Some(id.clone()),
-            origin_path: None,
-            cloud_file: None,
-            catalog_id: None,
-            release_tag: None,
-            release_version: None,
-            source_channel: None,
-            identity_kind: None,
-            dev_rev: None,
-            content_digest: None,
-            revision: None,
-            published_at: None,
-            source_sha256: None,
-            at: 0,
-
-            client_version: None,
-            build_fingerprint: None,
-            matched_release_version: None,
-            fallback_from_version: None,
-            fallback_reason: None,
+        let owned = source.map(|p| {
+            let mut p = p.clone();
+            if p.origin.is_none() {
+                if let Some(id) = id {
+                    p.origin = Some(SourceRef {
+                        kind: Some("download".to_owned()),
+                        platform: Some(id.platform.clone()),
+                        repo: Some(id.repo.clone()),
+                        branch: Some(id.git_ref.clone()),
+                        ..SourceRef::default()
+                    });
+                }
+            }
+            p
         });
-        judge_against(judge, source, p.as_ref())
+        based_on(judge, owned.as_ref())
     }
 
     /// ★ **老形状的 `based_on` 认不出就是认不出**（2026-10-04 作者裁决：**不引兼容层**）。

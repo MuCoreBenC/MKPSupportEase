@@ -27,7 +27,7 @@
 | 开发快照前进（同源同 ref 同 catalogId，`dev_rev` 与目录 `developmentRevision` 不等） | `basedOn = outdated` | 有新版本 | **更新** | `runtime/local.rs`（`dev_snapshot_outdated` 分支，不再判 `unverified`） |
 | 本地正文被改过（正文 SHA ≠ 流水内容摘要） | `contentModified = true` | 已修改 | 更新 / 重新下载 | `runtime/situation.rs`（`strip_for_compare` 后取摘要，不看尾部记录） |
 | 来源记录不全但版本可确认 | `missing[]` 非空 | 记录缺失 | 按版本关系给动作 | `runtime/situation.rs`（缺失只列清单，不把整行判死） |
-| 当前客户端不兼容本地这一版 | `compat.state = needsClient` | 状态词照旧，详情写「需更新客户端」 | — | `asset_resolver::judge_compatibility` 对**本份兼容快照**判一次 |
+| 当前客户端不兼容本地这一版 | `localSituation.compat.compatible = false`（后端四段判定） | 更新状态词照旧，详情显示「不兼容」并指出卡在哪段 | — | `runtime/compat.rs::judge_snapshot_now` 用当前客户端能力对**本份冻结快照**重算；前端只翻结论 |
 | 已下载但正文被改过 | `basedOn = current` 且 `localSituation.contentModified = true` | 已修改 | **更新**（重新下载覆盖） | `presetTree.ts` `updateStatusCore` 第一支；`runtime/situation.rs` 剥尾比摘要 |
 | 说不清版本关系 | `basedOn = unverified` | 记录缺失 | — | 同上（缺快照身份 / 缺发布线 / 缺发布编号 / 缺摘要 / 发布索引也反查不到） |
 | 历史字节在目录与发布索引都查不到 | `basedOn = unverified`、`unverifiedReason = not_in_catalog` | 无法确认：这一版已不在云端目录 | — | `runtime/local.rs::judge_against`（没有可验证的历史发布身份，不许猜成旧版） |
@@ -49,8 +49,8 @@
 
 | 结论 | 唯一真值 | 禁止 |
 | --- | --- | --- |
-| 是否有更新 | 本地预设版本 vs 当前来源可用发布版本（`resolve_asset_versions`） | 用兼容结论反推 |
-| 是否兼容 | 当前客户端身份 vs **本份的兼容约束快照**（下载时冻结） | 用云端最新版的规则替代本版规则 |
+| 是否有更新 | 本地预设版本 vs 当前来源最新发布版本（`basedOn`；不按兼容过滤） | 用兼容结论反推 |
+| 是否兼容 | 当前客户端能力清单 vs **本份的兼容约束快照**（下载时冻结） | 用云端最新版的规则替代本版规则；前端自己比版本 |
 | 是否修改 | `sha256(strip_for_compare(盘上正文))` vs 流水 `content_sha256` | 拿含尾部记录的整份 SHA 比 |
 
 `basedOn` 只答版本关系，决定操作按钮；兼容与漂移由 `runtime::situation` 另出，前端只摆结论。
@@ -63,12 +63,13 @@
 **永久脱离的那一份也不参与聚合** —— 它虽是 `download` 来的，但已不再认领那一版；这条与
 `copiesFollowCloud` 开关无关。
 
-**历史版本与最后兼容版分开**：没有 `fallbackBlockedBy` 的已知历史旧版照上表给
-「有新版 / 更新」。`fallbackBlockedBy` 必须来自**当前统一解析结果**的 `fallbackFromVersion`，
+**历史版本与当前兼容性分开**：已知历史旧版照上表给「有新版本」。
+`fallbackBlockedBy` 必须来自**当前统一解析结果**的 `fallbackFromVersion`，
 只记「按现在这个客户端，更高的哪一版仍不兼容」，不能从下载路径 `history/vN` 永久推导。
-状态里那句「最后兼容版本 {version}」的 `{version}` 取**来源记录里的实际下载版本**（0.0.20.7），
-阻塞版本只进「不更新原因」且不给按钮。客户端从 P7 升到 P8、V8 已兼容后，同一次解析不再
-回落 ⇒ 标记消失，那份 V7 恢复「有新版 / 更新」。真的反查不到才落 `unverified`，不给假按钮。
+它**只停操作（action = none）并在 `why` 说明阻塞**，不改写更新状态本身的说法 ——
+有新版仍念「有新版本」，当前客户端装不上更高版是兼容问题，单独由 `compat` 结论表达。
+客户端从 P7 升到 P8、V8 已兼容后，同一次解析不再回落 ⇒ 标记消失，操作恢复可执行。
+真的反查不到才落 `unverified`，不给假按钮。
 详情里的「文件生成」读文件头 / generatedAtByFile，「已下载云端版本」读来源记录的
 release version + 该版发布时间；「当前发布」按**来源资产键**查发布索引；交付快照数据变更时间
 （`sourceUpdatedAt`）不冒充任何一者。

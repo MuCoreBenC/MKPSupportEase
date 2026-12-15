@@ -2064,6 +2064,7 @@ export const zhTW: Record<StringKey, string> = {
   'presets.table.detail.diag.sha': '檔案摘要',
   'presets.table.detail.compat.ok': '相容',
   'presets.table.detail.compat.needsClient': '需更新客戶端',
+  'presets.table.detail.compat.incompatible': '不相容',
   'presets.table.detail.key.cloudRelease': '雲端新版',
   'presets.table.detail.versionUnknown': '未知（當時沒有記錄）',
   'presets.table.detail.key.basedOn': '來源版本',

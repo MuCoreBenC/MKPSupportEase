@@ -2050,13 +2050,12 @@ mod tests {
 
         /* 判定不再说「有新版本」（夹具目录没有 正式 Tag，细致档位由别的用例覆盖） */
         let catalog = runtime::load_released_catalog(&w.root).unwrap();
-        let ledger = runtime::source_ledger::provenance_of(&w.root, LOCAL);
         let judge = runtime::local::Judge {
             catalog: &catalog,
             cloud: None,
             space: crate::runtime::data_space::SPACE,
         };
-        let v = runtime::local::based_on(&judge, source.as_ref(), ledger.as_ref());
+        let v = runtime::local::based_on(&judge, source.as_ref());
         assert_ne!(
             v.based_on,
             runtime::local::BasedOn::Outdated,

@@ -2032,6 +2032,7 @@ export const ja: Record<StringKey, string> = {
   'presets.table.detail.diag.sha': 'ファイル摘要',
   'presets.table.detail.compat.ok': '互換',
   'presets.table.detail.compat.needsClient': 'クライアント更新が必要',
+  'presets.table.detail.compat.incompatible': '非互換',
   'presets.table.detail.key.cloudRelease': 'クラウド新版',
   'presets.table.detail.versionUnknown': '不明（当時の記録がありません）',
   'presets.table.detail.key.basedOn': 'ソース版',

@@ -290,16 +290,16 @@ describe('历史版本与最后兼容版', () => {
     expect(st.text).toBe('presets.tree.cloudLocal.stale')
   })
 
-  it('最后兼容版念出实际下载版本，阻塞版本只进原因', () => {
+  it('兼容阻挡只停操作，不改更新状态本身', () => {
     const st = updateStatusOf({
       localState: 'stale',
       basedOn: 'outdated',
       basedOnFacts: { sourceReleaseVersion: '0.0.20.7' } as never,
       fallbackBlockedBy: '0.0.20.8',
     })
+    /* 更新状态照说「旧版可更新」；当前客户端装不上更高版是兼容问题，只让操作不可执行 */
     expect(st.action).toBe('none')
-    expect(st.text).toBe('presets.tree.cloudLocal.lastCompatible')
-    expect(st.params?.version).toBe('0.0.20.7')
+    expect(st.text).toBe('presets.tree.cloudLocal.stale')
     expect(st.why?.params?.blocked).toBe('0.0.20.8')
     expect(st.why?.params?.version).toBe('0.0.20.7')
   })
@@ -765,7 +765,7 @@ describe('云端行的本机文件', () => {
     expect(p7?.downloadableVersion).toBe('0.0.20.7')
     expect(p7?.fallbackBlockedBy).toBe('0.0.20.8')
     expect(updateStatusOf(p7 as never).action).toBe('none')
-    expect(updateStatusOf(p7 as never).text).toBe('presets.tree.cloudLocal.lastCompatible')
+    expect(updateStatusOf(p7 as never).text).toBe('presets.tree.cloudLocal.stale')
 
     const p8 = rowOf({
       [key]: {

@@ -7,12 +7,14 @@
  *   - 兼容：当前客户端能不能用**这一份的兼容快照**
  *
  * 这里只翻译结论，不重新判新旧（那是 `updateStatusOf` / `based_on` 的事），
- * 也不猜字段（缺就是 `null` + `missing`）。
+ * 也不自己判兼容：兼容结论由后端用当前客户端能力对冻结快照重算（四段结论），
+ * 前端只按 `compatible / blockedBy / missing` 翻成人话；缺就是 `null` + `missing`。
  */
 
-import type { ClientBuildKind, LocalSituation, PresetCompatSnapshot } from '../../api/contract'
+import type { ClientBuildKind, CompatVerdict, LocalSituation, PresetCompatSnapshot } from '../../api/contract'
 
-export type CompatState = 'compatible' | 'needsClient' | 'unknown'
+export type CompatState = 'compatible' | 'incompatible' | 'unknown'
+export type CompatBlockedBy = 'version' | 'schema' | 'capability' | 'field' | null
 
 export interface DetailInput {
   fileName: string
@@ -64,7 +66,10 @@ export interface PresetDetailModel {
     clientVersion: string
     range: string | null
     state: CompatState
-    blockedBy: 'targetVersions' | 'clientRange' | null
+    /** 卡在哪一段：`version` / `schema` / `capability` / `field`；不知道就 `null` */
+    blockedBy: CompatBlockedBy
+    /** 这一段缺了什么（能力名 / 字段名 / schema 版本） */
+    missing: string[]
   }
   /** 缺哪几格（稳定词，界面翻成人话） */
   missing: string[]
@@ -78,7 +83,7 @@ export interface PresetDetailModel {
 }
 
 /** 客户端版本三段拆分；`0.0.20-preview.8` 的预发布段单独放。 */
-export function parseClientVersion(
+function parseClientVersion(
   value: string,
 ): { nums: [number, number, number]; preview: number | null } | null {
   const m = /^(\d+)\.(\d+)\.(\d+)(?:-preview\.(\d+))?$/i.exec(value.trim())
@@ -87,23 +92,6 @@ export function parseClientVersion(
     nums: [Number(m[1]), Number(m[2]), Number(m[3])],
     preview: m[4] === undefined ? null : Number(m[4]),
   }
-}
-
-/**
- * 客户端版本比较：主段按数值；同主段时**预发布 < 正式**，预发布之间按号。
- * 认不出的形状返回 `null`（调用方给 `unknown`，不猜）。
- */
-export function compareClientVersions(a: string, b: string): number | null {
-  const pa = parseClientVersion(a)
-  const pb = parseClientVersion(b)
-  if (pa === null || pb === null) return null
-  for (let i = 0; i < 3; i += 1) {
-    if (pa.nums[i] !== pb.nums[i]) return pa.nums[i] < pb.nums[i] ? -1 : 1
-  }
-  const va = pa.preview ?? Number.POSITIVE_INFINITY
-  const vb = pb.preview ?? Number.POSITIVE_INFINITY
-  if (va === vb) return 0
-  return va < vb ? -1 : 1
 }
 
 /** 开区间上界显示成用户能读的「最后一版」：`0.0.23` → `0.0.22`。 */
@@ -126,40 +114,44 @@ export function rangeText(snapshot: PresetCompatSnapshot | null): string | null 
 }
 
 /**
- * 判「当前客户端能不能用这一份」。
+ * 翻译后端四段结论：只挑出第一段不通过的，不在前端重判。
  *
- * 只看**下载时冻结的快照**：`targetClientVersions` 精确名单、`[min, max)` 区间。
- * 能力与结构版本由后端解析器管；这里不重复那套判据，缺快照就 `unknown`。
+ * - 后端说 `compatible = true` ⇒ `compatible`；
+ * - `false` ⇒ `incompatible`，`blockedBy` 指向第一段 `pass === false`，`missing` 带缺项；
+ * - `null` / 没有结论（旧后端）⇒ `unknown`，不显示「兼容」。
  */
-export function compatOf(
-  snapshot: PresetCompatSnapshot | null,
-  clientVersion: string,
-): { state: CompatState; blockedBy: 'targetVersions' | 'clientRange' | null } {
-  if (snapshot === null || clientVersion === '') {
-    return { state: 'unknown', blockedBy: null }
+export function compatOfVerdict(verdict: CompatVerdict | null | undefined): {
+  state: CompatState
+  blockedBy: CompatBlockedBy
+  missing: string[]
+} {
+  if (verdict === null || verdict === undefined) {
+    return { state: 'unknown', blockedBy: null, missing: [] }
   }
-  if (snapshot.targetClientVersions.length > 0) {
-    if (!snapshot.targetClientVersions.includes(clientVersion)) {
-      return { state: 'needsClient', blockedBy: 'targetVersions' }
+  if (verdict.compatible === true) {
+    return { state: 'compatible', blockedBy: null, missing: [] }
+  }
+  if (verdict.compatible === null) {
+    return { state: 'unknown', blockedBy: null, missing: [] }
+  }
+  const segments: Array<[Exclude<CompatBlockedBy, null>, CompatVerdict['version']]> = [
+    ['version', verdict.version],
+    ['schema', verdict.schema],
+    ['capability', verdict.capability],
+    ['field', verdict.field],
+  ]
+  for (const [name, segment] of segments) {
+    if (segment.pass === false) {
+      return { state: 'incompatible', blockedBy: name, missing: segment.missing }
     }
   }
-  if (snapshot.minClient !== null) {
-    const cmp = compareClientVersions(clientVersion, snapshot.minClient)
-    if (cmp === null) return { state: 'unknown', blockedBy: null }
-    if (cmp < 0) return { state: 'needsClient', blockedBy: 'clientRange' }
-  }
-  if (snapshot.maxClientExclusive !== null) {
-    const cmp = compareClientVersions(clientVersion, snapshot.maxClientExclusive)
-    if (cmp === null) return { state: 'unknown', blockedBy: null }
-    if (cmp >= 0) return { state: 'needsClient', blockedBy: 'clientRange' }
-  }
-  return { state: 'compatible', blockedBy: null }
+  return { state: 'incompatible', blockedBy: null, missing: [] }
 }
 
 export function detailModelOf(input: DetailInput): PresetDetailModel {
   const s = input.situation
   const snapshot = s?.compatibility ?? null
-  const compat = compatOf(snapshot, input.clientVersion)
+  const compat = compatOfVerdict(s?.compat)
 
   const fileState: PresetDetailModel['local']['fileState'] =
     s?.contentModified === true
@@ -196,6 +188,7 @@ export function detailModelOf(input: DetailInput): PresetDetailModel {
       range: snapshot !== null ? rangeText(snapshot) : input.pageClientRange,
       state: compat.state,
       blockedBy: compat.blockedBy,
+      missing: compat.missing,
     },
     missing: s?.missing ?? [
       'clientVersion',

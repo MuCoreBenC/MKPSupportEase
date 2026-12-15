@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import type { LocalSituation, PresetCompatSnapshot } from '../../api/contract'
-import {
-  compatOf,
-  compareClientVersions,
-  detailModelOf,
-  rangeText,
-  type DetailInput,
-} from './presetDetailModel'
+import type {
+  CompatSegmentVerdict,
+  CompatVerdict,
+  LocalSituation,
+  PresetCompatSnapshot,
+} from '../../api/contract'
+import { compatOfVerdict, detailModelOf, rangeText, type DetailInput } from './presetDetailModel'
 
 function snapshot(over: Partial<PresetCompatSnapshot> = {}): PresetCompatSnapshot {
   return {
+    declaredFrom: 'catalogRule',
+    contractHash: 'h',
     schemaVersion: 3,
     requiredCapabilities: [],
     minClient: '0.0.6',
@@ -17,6 +18,21 @@ function snapshot(over: Partial<PresetCompatSnapshot> = {}): PresetCompatSnapsho
     targetClientVersions: [],
     requiredFields: [],
     signature: 'sig',
+    ...over,
+  }
+}
+
+function seg(over: Partial<CompatSegmentVerdict> = {}): CompatSegmentVerdict {
+  return { pass: true, reason: null, missing: [], ...over }
+}
+
+function verdict(over: Partial<CompatVerdict> = {}): CompatVerdict {
+  return {
+    version: seg(),
+    schema: seg(),
+    capability: seg(),
+    field: seg(),
+    compatible: true,
     ...over,
   }
 }
@@ -31,6 +47,7 @@ function situation(over: Partial<LocalSituation> = {}): LocalSituation {
     contentModified: false,
     recordId: 'rec-1',
     compatibility: snapshot(),
+    compat: verdict(),
     missing: [],
     ...over,
   }
@@ -101,47 +118,84 @@ describe('本地与云端同一套详情', () => {
   })
 })
 
-describe('兼容只看本份快照', () => {
-  it('超出本份的适用区间 ⇒ 需更新客户端', () => {
-    const m = detailModelOf(
+describe('兼容只翻后端四段结论', () => {
+  it('后端说兼容 ⇒ compatible', () => {
+    const m = detailModelOf(input())
+    expect(m.compat.state).toBe('compatible')
+    expect(m.compat.blockedBy).toBeNull()
+    expect(m.compat.missing).toEqual([])
+  })
+
+  it('版本段不通过 ⇒ incompatible，卡在 version', () => {
+    const v = verdict({
+      version: seg({ pass: false, reason: 'outOfRange' }),
+      compatible: false,
+    })
+    const m = detailModelOf(input({ situation: situation({ compat: v }) }))
+    expect(m.compat.state).toBe('incompatible')
+    expect(m.compat.blockedBy).toBe('version')
+  })
+
+  it('结构段缺字段 ⇒ 指出缺哪个字段', () => {
+    const v = verdict({
+      field: seg({ pass: false, reason: 'missingField', missing: ['compatProbeD'] }),
+      compatible: false,
+    })
+    expect(compatOfVerdict(v)).toEqual({
+      state: 'incompatible',
+      blockedBy: 'field',
+      missing: ['compatProbeD'],
+    })
+  })
+
+  it('缺能力 / schema 不支持各指各的段', () => {
+    expect(
+      compatOfVerdict(
+        verdict({
+          capability: seg({ pass: false, reason: 'missingCapability', missing: ['glue'] }),
+          compatible: false,
+        }),
+      ).blockedBy,
+    ).toBe('capability')
+    expect(
+      compatOfVerdict(
+        verdict({
+          schema: seg({ pass: false, reason: 'unsupportedSchema', missing: ['3'] }),
+          compatible: false,
+        }),
+      ).blockedBy,
+    ).toBe('schema')
+  })
+
+  it('判不了（compatible=null）或旧后端没给 ⇒ unknown，不显示兼容', () => {
+    expect(compatOfVerdict(verdict({ compatible: null })).state).toBe('unknown')
+    expect(compatOfVerdict(null).state).toBe('unknown')
+    expect(compatOfVerdict(undefined).state).toBe('unknown')
+  })
+
+  it('升级后换一份 verdict ⇒ 只改兼容结论，快照与下载记录不动', () => {
+    const snapshot0 = snapshot()
+    const before = detailModelOf(input({ situation: situation({ compat: verdict() }) }))
+    const after = detailModelOf(
       input({
-        situation: situation({ compatibility: snapshot({ maxClientExclusive: '0.0.21' }) }),
-        clientVersion: '0.0.21',
+        situation: situation({
+          compatibility: snapshot0,
+          compat: verdict({
+            capability: seg({ pass: false, reason: 'missingCapability', missing: ['glue'] }),
+            compatible: false,
+          }),
+        }),
       }),
     )
-    expect(m.compat.state).toBe('needsClient')
-    expect(m.compat.blockedBy).toBe('clientRange')
-  })
-
-  it('精确名单不含当前客户端 ⇒ 需更新客户端', () => {
-    expect(
-      compatOf(snapshot({ targetClientVersions: ['0.0.22'] }), '0.0.21').state,
-    ).toBe('needsClient')
-  })
-
-  it('没有快照就不判兼容', () => {
-    expect(compatOf(null, '0.0.21').state).toBe('unknown')
+    expect(before.compat.state).toBe('compatible')
+    expect(after.compat.state).toBe('incompatible')
+    expect(after.local.clientVersion).toBe(before.local.clientVersion)
+    expect(after.diagnostics.recordId).toBe(before.diagnostics.recordId)
   })
 
   it('区间显示成闭区间', () => {
     expect(rangeText(snapshot())).toBe('0.0.6 ～ 0.0.21')
     expect(rangeText(snapshot({ maxClientExclusive: null }))).toBe('0.0.6 起')
     expect(rangeText(null)).toBeNull()
-  })
-})
-
-describe('客户端版本比较矩阵', () => {
-  it('主段递增', () => {
-    expect(compareClientVersions('0.0.21', '0.0.20')).toBe(1)
-  })
-  it('预发布小于同号正式', () => {
-    expect(compareClientVersions('0.0.20-preview.8', '0.0.20')).toBe(-1)
-    expect(compareClientVersions('0.0.20', '0.0.20-preview.8')).toBe(1)
-  })
-  it('预发布之间按号', () => {
-    expect(compareClientVersions('0.0.20-preview.9', '0.0.20-preview.6')).toBe(1)
-  })
-  it('新增客户端版本段不影响旧区间判断', () => {
-    expect(compareClientVersions('0.0.21.1', '0.0.21')).toBeNull()
   })
 })

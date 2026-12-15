@@ -140,7 +140,7 @@ import type { Machine } from '../../api'
 import { longStatText, shortStatText } from '../store/package'
 /* 详情卡双列的中线自适应（量出来的，见那个文件的头注释） */
 import { fitSplitWhenResized } from './splitFit'
-import { compatOf, rangeText } from './presetDetailModel'
+import { compatOfVerdict, rangeText } from './presetDetailModel'
 import { useClientVersion } from '../shared/clientVersion'
 import {
   cloudBadgeOf,
@@ -1121,15 +1121,15 @@ export default function PresetTable({
                   </>
                 )
               /*
-               * 兼容只判**本份快照**：当前客户端 vs 下载时冻结的区间 / 名单。
-               * 没有快照就「未知」，不拿目录级区间冒充这一份。
+               * 兼容只读后端四段结论（用当前客户端能力对冻结快照重算）。
+               * 前端不再自己比版本；没有结论就「未知」，不显示兼容。
                */
-              const compat = compatOf(situation?.compatibility ?? null, appVersion)
+              const compat = compatOfVerdict(situation?.compat ?? null)
               const compatText =
                 compat.state === 'compatible'
                   ? tr('presets.table.detail.compat.ok')
-                  : compat.state === 'needsClient'
-                    ? tr('presets.table.detail.compat.needsClient')
+                  : compat.state === 'incompatible'
+                    ? tr('presets.table.detail.compat.incompatible')
                     : tr(UNKNOWN)
               const clientRangeRow = (
                 <div className={s.dRow}>

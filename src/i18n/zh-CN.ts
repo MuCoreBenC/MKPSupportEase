@@ -2099,6 +2099,7 @@ export const zhCN = {
   'presets.table.detail.diag.sha': '文件摘要',
   'presets.table.detail.compat.ok': '兼容',
   'presets.table.detail.compat.needsClient': '需更新客户端',
+  'presets.table.detail.compat.incompatible': '不兼容',
   'presets.table.detail.key.cloudRelease': '云端新版',
   'presets.table.detail.versionUnknown': '未知（当时没有记录）',
   /* 版本对照两行（2026-11-13）：右列只留这两行，其余收进折叠区 */

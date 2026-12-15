@@ -1438,6 +1438,10 @@ export type LocalState = 'ok' | 'unreadable'
 
 /** 下载那一刻该预设版本的兼容约束快照（判兼容只认它，不拿当前规则替代）。 */
 export interface PresetCompatSnapshot {
+  /** 范围与签名从哪来：发布自带（release）还是退回目录规则（catalogRule） */
+  declaredFrom: 'catalogRule' | 'release'
+  /** 整块声明的规范化摘要；判断两份声明是不是同一份 */
+  contractHash: string
   schemaVersion: number | null
   requiredCapabilities: string[]
   /** 闭区间下界 */
@@ -1447,6 +1451,24 @@ export interface PresetCompatSnapshot {
   targetClientVersions: string[]
   requiredFields: string[]
   signature: string | null
+}
+
+/** 兼容判定的一段结论（后端 `compat::judge` 产出）。 */
+export interface CompatSegmentVerdict {
+  /** `null` = 声明缺这一格，判不了 */
+  pass: boolean | null
+  reason: 'outOfRange' | 'unsupportedSchema' | 'missingCapability' | 'missingField' | string | null
+  missing: string[]
+}
+
+/** 用当前客户端能力对冻结快照重判的四段结论 + 合成。 */
+export interface CompatVerdict {
+  version: CompatSegmentVerdict
+  schema: CompatSegmentVerdict
+  capability: CompatSegmentVerdict
+  field: CompatSegmentVerdict
+  /** `true` 兼容 / `false` 不兼容 / `null` 判不了 */
+  compatible: boolean | null
 }
 
 /** 一份本地预设的溯源视图：版本、下载客户端、下载时间、正文改过没。 */
@@ -1463,6 +1485,8 @@ export interface LocalSituation {
   contentModified: boolean | null
   recordId: string | null
   compatibility: PresetCompatSnapshot | null
+  /** 用**当前客户端**能力重判的四段结论；旧后端不返回 ⇒ 视为未知 */
+  compat?: CompatVerdict | null
   /** 缺哪几格（`clientVersion` / `clientBuildKind` / `downloadTime` /
    *  `downloadRecord` / `presetVersion` / `compatibilitySnapshot`） */
   missing: string[]

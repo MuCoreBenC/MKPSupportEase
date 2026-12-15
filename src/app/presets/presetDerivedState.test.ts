@@ -31,7 +31,7 @@ const row = (extra: Record<string, unknown>): PresetTableRow =>
   }) as unknown as PresetTableRow
 
 describe('预设统一动作派生', () => {
-  it('P7 被 V8 阻塞时只读最后兼容，不给更新', () => {
+  it('P7 被 V8 阻塞时只停操作，更新状态仍是旧版可更新', () => {
     const facts = derivePresetActionOf(
       row({
         scope: 'cloud',
@@ -45,7 +45,8 @@ describe('预设统一动作派生', () => {
     )
     expect(facts.action).toBe('none')
     expect(facts.needsUpdate).toBe(false)
-    expect(facts.status.text).toBe('presets.tree.cloudLocal.lastCompatible')
+    expect(facts.status.text).toBe('presets.tree.cloudLocal.stale')
+    expect(facts.status.why?.params?.blocked).toBe('0.0.20.8')
   })
 
   it('P8 解析不再回落后，同一份 V7 恢复更新', () => {
