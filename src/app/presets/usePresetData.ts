@@ -304,7 +304,7 @@ export interface PresetData {
    *   后端拿这串带前缀的名字去**交付目录**里找，报「目录里没有 presets-local/…」，
    *   本地表那颗「使用」**一份都点不动**。文件名与路径是两个参数，这里必须分开传。
    */
-  apply: (fileName: string, path: string, contentId?: string | null) => Promise<void>
+  apply: (fileName: string, path: string, contentId?: string | null, opId?: string) => Promise<void>
   /**
    * **把交付预设那一份取到本机**（2026-10-09 改判）—— 云端表那两个动作（下载 / 更新）共用它。
    *
@@ -319,6 +319,7 @@ export interface PresetData {
     fileName: string,
     renameIfTaken?: boolean,
     releaseVersion?: string | null,
+    opId?: string,
   ) => Promise<FetchCloudResult>
   /**
    * **撤销应用** —— 把"当前使用的那一条"撤掉（`api.clearActivePreset()`），然后重读底账。
@@ -358,6 +359,7 @@ export interface PresetData {
     fileName: string,
     onTick?: (tick: DownloadTick) => void,
     place?: boolean,
+    opId?: string,
   ) => Promise<DownloadReceipt>
   /** 下载前的统一资产解析，与首页套餐共用同一后端命令；索引未发布时返回空结果 */
   resolveForDownload: (
@@ -416,7 +418,7 @@ export interface PresetData {
    *
    * `null` = 这一份不认云端（复制出来的那一份，且那个开关关着）。
    */
-  presetSync: (path: string, fetchMissing?: boolean) => Promise<PresetParamSync | null>
+  presetSync: (path: string, fetchMissing?: boolean, opId?: string) => Promise<PresetParamSync | null>
   /**
    * **把逐参数的处理结果一次性写进本地文件**：`adopt` = 用云端新版值、`hold` = 保持本地值。
    * 结构保真地改那几项，写完**重读本地文件**。
@@ -424,7 +426,7 @@ export interface PresetData {
    * ★ 这是「更新」唯一的写入口：**没点确认之前一个字节都不写** ——
    * 无冲突的项自动 adopt、冲突的项按用户选择，全部决定凑齐了才调它一次。
    */
-  applyParamDecisions: (path: string, decisions: ParamDecision[]) => Promise<void>
+  applyParamDecisions: (path: string, decisions: ParamDecision[], opId?: string) => Promise<void>
   /**
    * **重命名一份用户文件**（第十层）：只改名字，字节一个不动。回来**重读本地文件**
    * （列表立刻以磁盘为准），顺手重读使用中指针（它正指着这一份时会跟着改）。
@@ -1377,9 +1379,9 @@ export function usePresetData(importRevision = 0): PresetData {
    * 就是从这里冒上去的）。
    */
   const apply = useCallback(
-    async (fileName: string, path: string, contentId?: string | null) => {
+    async (fileName: string, path: string, contentId?: string | null, opId?: string) => {
     /* 用户线：**文件名与路径分开传**（后端认 origin=local + path 那道闸，见接口注释） */
-    await api.applyActivePreset(fileName, 'local', path, contentId)
+    await api.applyActivePreset(fileName, 'local', path, contentId, opId)
     appStateMutated()
     },
     [],
@@ -1430,9 +1432,10 @@ export function usePresetData(importRevision = 0): PresetData {
       fileName: string,
       onTick?: (tick: DownloadTick) => void,
       place = true,
+      opId?: string,
     ): Promise<DownloadReceipt> => {
       try {
-        return await api.downloadCatalogFile(fileName, onTick, place)
+        return await api.downloadCatalogFile(fileName, onTick, place, opId)
       } finally {
         /* 成没成都广播：`deliver` 是"先归档旧份、再换新"，失败也可能动过盘 ——
            宁可多读一次，不赌"失败 = 没变"（与首页 `applyCurrent` 同一条） */
@@ -1458,8 +1461,9 @@ export function usePresetData(importRevision = 0): PresetData {
       fileName: string,
       renameIfTaken = false,
       releaseVersion?: string | null,
+      opId?: string,
     ): Promise<FetchCloudResult> => {
-      const done = await api.fetchCloudPreset(fileName, renameIfTaken, releaseVersion)
+      const done = await api.fetchCloudPreset(fileName, renameIfTaken, releaseVersion, opId)
       deliveryMutated()
       /* 重读失败要回话，不能留一张旧表让用户以为下载没生效 */
       await readPresetFeedInto()
@@ -1509,17 +1513,18 @@ export function usePresetData(importRevision = 0): PresetData {
    * 前端不拼 TOML、不猜冲突；「更新」那个流程（无冲突自动采用、冲突让用户选）见 `PagePresets`。
    */
   const presetSync = useCallback(
-    (path: string, fetchMissing = false) => api.getPresetParamSync(path, fetchMissing),
+    (path: string, fetchMissing = false, opId?: string) =>
+      api.getPresetParamSync(path, fetchMissing, undefined, opId),
     [],
   )
 
   const applyParamDecisions = useCallback(
-    async (path: string, decisions: ParamDecision[]) => {
+    async (path: string, decisions: ParamDecision[], opId?: string) => {
       /*
        * `decisions` 可以是空的（2026-10-20「应用 0 项」）—— 那一样是写：
        * 值一个不动，云端的注释 / 新字段 / 时间戳与来源记录推进（「有新版」就此收场）。
        */
-      await api.applyPresetParamDecisions(path, decisions)
+      await api.applyPresetParamDecisions(path, decisions, undefined, opId)
       await readLocalPresets()
       /*
        * 来源记录推进到云端当前版 ⇒ 云端行那份认领要翻成「本地已有」。

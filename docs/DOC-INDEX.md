@@ -40,6 +40,8 @@
 | [`docs/DESIGN-SPACING.md`](DESIGN-SPACING.md) | 间距与动画原则（试验场搬来） | 现行 |
 | [`docs/COPY-STYLE.md`](COPY-STYLE.md) | **界面文字规范**：判据、字数硬指标、禁用写法、术语白话表、状态句与确认框模板。**只管文字，不管间距与组件** | 现行 |
 | [`docs/TOOLTIP-RULES.md`](TOOLTIP-RULES.md) | **悬停提示**：只允许哪五类、五类之外怎么处置、代码强制的「说了的不弹」、盘点命令与清理顺序（写法仍归 COPY-STYLE） | 现行（2026-11-19 新建） |
+| [`docs/BUG-INTAKE.md`](BUG-INTAKE.md) | **问题入口**：从截图 / 圈选到有证据的问题理解（五段、三层、`ui.log` 按 `opId`/`traceId` 查法、证据边界、阶段表、`issue.json` 约定、三栏报告模板） | 现行（2026-12-15 新建；补新流程/阶段表时同步） |
+| [`docs/DEBUG-IDS.md`](DEBUG-IDS.md) | **界面对象表**（生成物）：`data-debug-id` → 功能 / 页面 / 组件 / 文件（行号辅助）；改 ID 后跑 `npm run debug-ids` | 现行·生成物，不要手改 |
 | [`docs/SOFTWARE-UPDATE-SPEC.md`](SOFTWARE-UPDATE-SPEC.md) | **软件更新「可更新」胶囊**：什么时候出现、点开的查看/忽略面板、什么时候消失（关自动检查 / 换渠道 / 忽略 / 复查无新版），唯一判据与状态表 | 现行（2026-11-21 新建） |
 | [`docs/3D-ASSET-CONTRACT.md`](3D-ASSET-CONTRACT.md) | 上游 3D 资产契约 v3（对外） | 现行（自标：contract v3 取代 v2） |
 | [`HANDOFF.md`](../HANDOFF.md) | **进度台账**：现在在哪、接下来去哪 | 现行·持续追加（最新到"增量之五十"，**未结账那张表在 §2.4**；增量之三十六~四十四已归档，头部 ⚠️ 注记：两条旧口径 + 2026-10-11 清理） |

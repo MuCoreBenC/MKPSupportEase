@@ -153,6 +153,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 /* 内联自定义属性（`--scrollbar-pad`）要一个 `as CSSProperties` —— 见 `.editBody` 那一处 */
 import type { CSSProperties } from 'react'
 import { api, errorText } from '../../api'
+import { startOp, type OpHandle } from '../log/op'
 import { msg, useT, useText } from '../../i18n'
 import type { StringKey, Text, Tr, Vars } from '../../i18n'
 import type {
@@ -1884,6 +1885,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
   const applyCloudUpdate = async (
     behind: LocalPresetFile,
     fileName: string,
+    op: OpHandle,
   ): Promise<void> => {
     /*
      * ② 读逐参数三方账。`fetchMissing: true` 允许后端**顺手把云端新版字节取回来**
@@ -1892,24 +1894,43 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
      * ★ 这一处是"全应用为看差异发网络"的**两个入口之一**（另一个是参数页那颗按钮），
      * 因为用户到这一步已经点了「更新」（作者 2026-10-20：不点就别替他去取）。
      */
-    const sync = await data.presetSync(behind.path, true)
+    let sync: Awaited<ReturnType<typeof data.presetSync>>
+    try {
+      sync = await data.presetSync(behind.path, true, op.id)
+    } catch (e) {
+      op.skip('sync_read', 'sync_read_failed')
+      op.skip('empty_apply', 'sync_read_failed')
+      op.skip('params_modal', 'sync_read_failed')
+      op.end('failed', 'sync_read_failed')
+      throw e
+    }
+    op.stage('sync_read', {
+      cloudReady: sync?.cloudReady === true,
+      pending: sync?.entries.filter((e) => e.pending).length ?? 0,
+    })
     /*
      * `null` = 这一份不认云端（复制出来的那一份）。账本已经把它滤掉了，
      * 正常走不到这里 —— 万一走到（数据刚被别处改过），也**不许当成"零项待处理"**，
      * 那样会让人以为云端这一版没动过任何一项。
      */
     if (sync === null) {
+      op.skip('empty_apply', 'not_cloud_bound')
+      op.skip('params_modal', 'not_cloud_bound')
       setNote({
         text: msg('presets.page.update.noLocalMatch', { name: fileName }),
         bad: true,
       })
+      op.end('failed', 'no_local_match')
       return
     }
     if (!sync.cloudReady) {
+      op.skip('empty_apply', 'cloud_not_ready')
+      op.skip('params_modal', 'cloud_not_ready')
       setNote({
         text: msg('presets.page.update.cloudNotReady', { name: fileName }),
         bad: true,
       })
+      op.end('failed', 'cloud_not_ready')
       return
     }
     const pending = sync.entries.filter((e) => e.pending)
@@ -1919,7 +1940,16 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
      *    「有新版」就此消失（原来这一步什么都不写，于是它永远挂着）。
      */
     if (pending.length === 0) {
-      await data.applyParamDecisions(behind.path, [])
+      try {
+        await data.applyParamDecisions(behind.path, [], op.id)
+      } catch (e) {
+        op.skip('empty_apply', 'apply_failed')
+        op.skip('params_modal', 'apply_failed')
+        op.end('failed', 'apply_failed')
+        throw e
+      }
+      op.stage('empty_apply', { pending: 0 })
+      op.skip('params_modal', 'no_pending_changes')
       /*
        * ★ **措辞要说实话**（2026-10-29 作者截图：提示"已经是最新"，行上却仍挂着「更新」）。
        *
@@ -1936,6 +1966,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
             : msg('presets.page.update.zeroPending', { name: behind.fileName }),
         bad: false,
       })
+      op.end('ok')
       return
     }
     /*
@@ -1950,12 +1981,17 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     const machineId = behind.machineId ?? behind.basedOnMachineId
     const versionId = behind.versionId ?? behind.basedOnVersionId
     if (machineId === null || versionId === null) {
+      op.skip('empty_apply', 'pending_changes_require_pick')
+      op.skip('params_modal', 'unknown_attribution')
       setNote({
         text: msg('presets.page.update.unknownAttribution', { name: behind.fileName }),
         bad: true,
       })
+      op.end('failed', 'unknown_attribution')
       return
     }
+    op.skip('empty_apply', 'pending_changes_require_pick')
+    op.stage('params_modal', { pending: pending.length })
     setParamModal({
       target: { path: behind.path, fileName: behind.fileName, machineId, versionId },
       syncFirst: true,
@@ -1965,6 +2001,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
       text: msg('presets.page.update.askPick', { name: behind.fileName, count: pending.length }),
       bad: false,
     })
+    op.end('ok', 'awaiting_user_pick')
   }
 
   /**
@@ -1998,8 +2035,13 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     /* 连点的第二下丢掉（见 `useActionGuard`）—— 两次更新会各写一遍盘 */
     if (!enter('update', row.rowKey)) return
     const cloudName = row.basedOnCloud ?? row.fileName
+    const op = startOp({
+      action: 'preset.update',
+      target: row.fileName,
+      debugId: 'preset.detail.update',
+    })
     setNote({ text: msg('presets.page.update.running', { name: row.fileName }), bad: false })
-    void applyCloudUpdate(local, cloudName)
+    void applyCloudUpdate(local, cloudName, op)
       .catch(reportUpdateFailure)
       .finally(() => leave('update', row.rowKey))
   }
@@ -2049,7 +2091,12 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
         })
         return
       }
-      await applyCloudUpdate(behind, fileName)
+      const op = startOp({
+        action: 'preset.update',
+        target: fileName,
+        debugId: 'preset.list.update',
+      })
+      await applyCloudUpdate(behind, fileName, op)
     })()
       .catch(reportUpdateFailure)
       .finally(() => leave('update', row.rowKey))
@@ -2064,17 +2111,20 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     /* 连点两下会导入两份（自动改名的第二份），同步闸先占住 */
     if (!enter('import', takenAsk.fileName)) return
     const ask = takenAsk
+    const op = startOp({ action: 'preset.download', target: ask.fileName })
     setTakenAsk({ ...ask, busy: true })
-    data.fetchCloud(ask.fileName, true).then(
+    data.fetchCloud(ask.fileName, true, undefined, op.id).then(
       (done) => {
         leave('import', ask.fileName)
         setTakenAsk(null)
+        op.end('ok', 'renamed')
         setNote({
           text: msg('presets.page.import.takenDone', { name: done.fileName }),
           bad: false,
         })
       },
       (e: unknown) => {
+        op.end('failed', 'import_failed')
         leave('import', ask.fileName)
         setTakenAsk((cur) => (cur === null ? cur : { ...cur, busy: false }))
         setNote({ text: msg('presets.page.import.failed', { detail: errorText(e) }), bad: true })
@@ -2133,15 +2183,23 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
       }
       /* 「下载」：本地还没有这一份 —— 取回云端当前版并落一份本地的 */
       setNote({ text: msg('presets.page.download.running', { name: row.fileName }), bad: false })
-      data.fetchCloud(row.fileName).then(
+      const op = startOp({
+        action: 'preset.download',
+        target: row.fileName,
+        debugId: 'preset.list.download',
+      })
+      data.fetchCloud(row.fileName, false, undefined, op.id).then(
         async (done) => {
           leave('download', row.rowKey)
+          op.stage('cloud_fetched', { fileName: done.fileName })
           /*
            * ★ a04：**同名已经有一份了** —— 不覆盖、也不静默：问用户
            * （同意就自动改一个没被占的名字落一份新的，原来那份一个字节不动）。
            * 这条路上不自动「使用」：用户还没说要不要导入那一份新的。
            */
           if (done.takenBy !== undefined) {
+            op.skip('auto_use', 'taken_ask')
+            op.end('ok', 'taken_ask')
             setTakenAsk({
               fileName: row.fileName,
               existingPath: done.takenBy,
@@ -2156,6 +2214,8 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
            * 下载已经成功；这一步失败要分开说，不能让整件事看起来像没下成。
            */
           if (!autoUseAfterDownload) {
+            op.skip('auto_use', 'auto_use_disabled')
+            op.end('ok')
             setNote({
               /* 一句大白话就够（2026-10-13 作者：**技术细节不必让用户知道**）——
                  "云端字节进了下载区、另落一份你自己那份"是我们内部的两件事，
@@ -2166,12 +2226,16 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
             return
           }
           try {
-            await data.apply(done.fileName, done.path, done.contentId ?? null)
+            await data.apply(done.fileName, done.path, done.contentId ?? null, op.id)
+            op.stage('auto_use')
+            op.end('ok')
             setNote({
               text: msg('presets.page.download.doneUsed', { name: done.fileName }),
               bad: false,
             })
           } catch (e: unknown) {
+            op.skip('auto_use', 'auto_use_failed')
+            op.end('failed', 'auto_use_failed')
             setNote({
               text: msg('presets.page.download.doneUseFailed', { detail: errorText(e) }),
               bad: true,
@@ -2180,6 +2244,9 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
         },
         (e: unknown) => {
           leave('download', row.rowKey)
+          op.skip('cloud_fetched', 'fetch_failed')
+          op.skip('auto_use', 'fetch_failed')
+          op.end('failed', 'fetch_failed')
           /* 断网 / 取不回来照实说：不假装已经可以使用（它确实还不能用） */
           setNote({ text: msg('presets.page.download.failed', { detail: errorText(e) }), bad: true })
         },
@@ -2194,6 +2261,11 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
        * 别在这里分支去找"另一个命令"：没有那个命令。
        */
       const updating = row.presetState === 'tampered' || row.presetState === 'old'
+      const op = startOp({
+        action: updating ? 'preset.update' : 'preset.download',
+        target: row.fileName,
+        debugId: updating ? 'preset.list.update' : 'preset.list.download',
+      })
       setNote({
         text: updating
           ? msg('presets.page.update.running', { name: row.fileName })
@@ -2206,10 +2278,15 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
           row.fileName,
           (tick) => setNote({ text: tickText(tick), bad: tick.stage === 'failed' }),
           place,
+          op.id,
         )
         .then(
           (receipt) => {
             leave('download', row.rowKey)
+            op.stage('download_receipt', {
+              indexed: receipt.integrity !== 'notRecorded',
+            })
+            op.end('ok')
             /*
              * 回执把两件事分开说：**取回来 / 校验过没有**、**放进切片器成没成**。
              *   · `placed` 缺席 = 这次没做放入（MKP 预设 / 「下载不放入」）；
@@ -2246,6 +2323,8 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
           },
           (e: unknown) => {
             leave('download', row.rowKey)
+            op.skip('download_receipt', 'download_failed')
+            op.end('failed', 'download_failed')
             setNote({
               text: updating
                 ? msg('presets.page.update.failed', { detail: errorText(e) })
@@ -2279,11 +2358,17 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     if (row.origin !== 'local') return
     const fileName = row.cloudFile ?? row.fileName
     if (!enter('redownload', row.rowKey)) return
+    const op = startOp({
+      action: 'preset.download',
+      target: fileName,
+      debugId: 'preset.list.download',
+    })
     setNote({ text: msg('presets.page.download.running', { name: fileName }), bad: false })
-    data.fetchCloud(fileName).then(
+    data.fetchCloud(fileName, false, undefined, op.id).then(
       (done) => {
         leave('redownload', row.rowKey)
         if (done.takenBy !== undefined) {
+          op.end('ok', 'taken_ask')
           setTakenAsk({
             fileName,
             existingPath: done.takenBy,
@@ -2292,10 +2377,12 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
           })
           return
         }
+        op.end('ok')
         setNote({ text: msg('presets.page.download.done', { name: done.fileName }), bad: false })
       },
       (e: unknown) => {
         leave('redownload', row.rowKey)
+        op.end('failed', 'fetch_failed')
         setNote({ text: msg('presets.page.download.failed', { detail: errorText(e) }), bad: true })
       },
     )
@@ -3302,13 +3389,20 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
    */
   const runUse = (row: PresetLocalRow) => {
     if (!enter('use', row.rowKey)) return
-    data.apply(row.fileName, row.path, row.contentId ?? null).then(
+    const op = startOp({
+      action: 'preset.use',
+      target: row.fileName,
+      debugId: 'preset.list.use',
+    })
+    data.apply(row.fileName, row.path, row.contentId ?? null, op.id).then(
       () => {
         leave('use', row.rowKey)
+        op.end('ok')
         setNote({ text: msg('presets.page.use.done', { name: row.fileName }), bad: false })
       },
       (e: unknown) => {
         leave('use', row.rowKey)
+        op.end('failed', 'apply_failed')
         setNote({ text: msg('presets.page.use.failed', { detail: errorText(e) }), bad: true })
       },
     )

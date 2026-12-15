@@ -4705,6 +4705,7 @@ export interface MkpApi {
     fileName: string,
     onTick?: (tick: DownloadTick) => void,
     place?: boolean,
+    opId?: string,
   ): Promise<DownloadReceipt>
 
   /**
@@ -4743,7 +4744,7 @@ export interface MkpApi {
    * - `mode = 'custom'`：**数据源根**与 **`source.json` 地址两种都认**（用户复制来的
    *   通常就是后者），取不到就整次拒绝 —— 错地址留在设置里比"没配"更难查。
    */
-  setPresetSource(mode: string, customUrl?: string | null): Promise<PresetSource>
+  setPresetSource(mode: string, customUrl?: string | null, opId?: string): Promise<PresetSource>
 
   /**
    * 撤掉用户覆盖（回到内置默认 / 没配）：删掉这台机器上的那份设置，幂等。
@@ -5155,6 +5156,7 @@ export interface MkpApi {
       origin?: ActiveOrigin,
       path?: string,
       contentId?: string | null,
+      opId?: string,
     ): Promise<ActivePreset>
 
   /**
@@ -5181,6 +5183,7 @@ export interface MkpApi {
     fileName: string,
     renameIfTaken?: boolean,
     releaseVersion?: string | null,
+    opId?: string,
   ): Promise<FetchCloudResult>
 
   /**
@@ -5336,6 +5339,7 @@ export interface MkpApi {
     path: string,
     fetchMissing?: boolean,
     contentId?: string | null,
+    opId?: string,
   ): Promise<PresetParamSync | null>
 
   /**
@@ -5349,6 +5353,7 @@ export interface MkpApi {
     path: string,
     decisions: ParamDecision[],
     contentId?: string | null,
+    opId?: string,
   ): Promise<PresetParamSync>
 
   /* ---------- 交互记录 + 导出日志（2026-11-12） ---------- */
@@ -5381,13 +5386,29 @@ export interface MkpApi {
   revealLogExport(path: string): Promise<void>
 }
 
-/** 一条界面动作。事件名是内部标识（`click` / `tab` / `api.fail`…），不进界面。 */
+/** 一条界面动作。事件名是内部标识（`click` / `tab` / `api.fail` / `op.stage`…），不进界面。 */
 export interface UiEvent {
   event: string
   /** 发生这件事时在哪一页（页签 id） */
   page?: string
   /** 细节，序列化后 ≤512 字 */
   detail?: string
+  /** 一次完整用户操作的号（前端生成，显式传给同一次动作打出的多条命令） */
+  opId?: string
+  /** 操作类型：`preset.update` / `preset.download` / `preset.use` / `preset.source.switch` */
+  action?: string
+  /** 操作对象：文件名 / `custom` 这类简短标识 */
+  target?: string
+  /** 触发这个动作的界面对象（`data-debug-id`） */
+  debugId?: string
+  /** 阶段名（`op.stage` 行；各流程自定） */
+  stage?: string
+  /** 结果：`ok` / `failed` / `skipped` / `cancelled` */
+  result?: string
+  /** 失败或跳过的原因 */
+  reason?: string
+  /** 白名单字段的 JSON 串，≤512 字 */
+  data?: string
 }
 
 /** 导出清单里的一份日志。 */

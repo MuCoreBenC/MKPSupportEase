@@ -30,7 +30,7 @@ use crate::fsx::paths::internal_root;
 use crate::runtime;
 use crate::runtime::delivery::Source;
 
-use super::traced;
+use super::{traced, traced_op};
 
 /*
  * 下载命令的进程级在途账（M7-A）：键是**实际物理落点**
@@ -529,6 +529,7 @@ pub async fn set_preset_source(
     app: AppHandle,
     mode: String,
     custom_url: Option<String>,
+    op_id: Option<String>,
 ) -> Result<PresetSourceDto, AppError> {
     let root = internal_root(&app)?;
     let mode = runtime::source::SourceMode::parse(mode.trim()).ok_or_else(|| {
@@ -537,22 +538,55 @@ pub async fn set_preset_source(
             &[("mode", &mode.to_string())],
         ))
     })?;
+    let target = mode_wire(mode);
     if mode == runtime::source::SourceMode::Custom {
         let raw = custom_url.unwrap_or_default();
+        let mode_after = target.clone();
         let task = tauri::async_runtime::spawn_blocking(move || {
-            traced("setPresetSource", |_| {
-                // ★ 先探（交付根 / source.json / 仓库·分支页都认），**通了才落盘** ——
-                //   错地址留在设置里比"没配"更难查（0.0.2 的教训）。
-                // ★ 探通的那一份**一起存下来**：他贴的是分支页时，实际读的是
-                //   `presets/delivery/source.json` —— 只存"分支页 + 形状"就等于让
-                //   重启后再推一遍（2026-10-18 那份分支数据读不到，就是推不回来）。
-                let probed = runtime::source::probe_custom(&raw)?;
-                let source = runtime::source::make_source(mode, Some(&raw), probed.shape)?
-                    .with_resolved(&probed.bootstrap_url)?;
-                runtime::app_state::set_preset_source(&root, source)?;
-                source_dto(&root)?
-                    .ok_or_else(|| AppError::internal(messages::text("ui.ipc.catalog.053", &[])))
-            })
+            traced_op(
+                "setPresetSource",
+                op_id,
+                "preset.source.switch",
+                target,
+                |_, op| {
+                    let mode_before = source_dto(&root).ok().flatten().map(|s| s.mode);
+                    op.stage(
+                        "before_state",
+                        Some(serde_json::json!({ "modeBefore": mode_before })),
+                    );
+                    // ★ 先探（交付根 / source.json / 仓库·分支页都认），**通了才落盘** ——
+                    //   错地址留在设置里比"没配"更难查（0.0.2 的教训）。
+                    // ★ 探通的那一份**一起存下来**：他贴的是分支页时，实际读的是
+                    //   `presets/delivery/source.json` —— 只存"分支页 + 形状"就等于让
+                    //   重启后再推一遍（2026-10-18 那份分支数据读不到，就是推不回来）。
+                    let probed = match runtime::source::probe_custom(&raw) {
+                        Ok(p) => p,
+                        Err(e) => {
+                            op.fail_with("source_probed", &e);
+                            return Err(e);
+                        }
+                    };
+                    op.stage("source_probed", None);
+                    let source = runtime::source::make_source(mode, Some(&raw), probed.shape)?
+                        .with_resolved(&probed.bootstrap_url)?;
+                    if let Err(e) = runtime::app_state::set_preset_source(&root, source) {
+                        op.fail_with("source_saved", &e);
+                        return Err(e);
+                    }
+                    op.stage(
+                        "source_saved",
+                        Some(serde_json::json!({ "modeAfter": mode_after.as_str() })),
+                    );
+                    let dto = source_dto(&root)?.ok_or_else(|| {
+                        AppError::internal(messages::text("ui.ipc.catalog.053", &[]))
+                    })?;
+                    op.stage(
+                        "result_after",
+                        Some(serde_json::json!({ "mode": dto.mode.as_str() })),
+                    );
+                    Ok(dto)
+                },
+            )
         });
         let dto = task.await.map_err(|e| {
             AppError::internal(messages::text("ui.ipc.catalog.054", &[])).with_detail(e.to_string())
@@ -560,13 +594,38 @@ pub async fn set_preset_source(
         super::notify_app_state(&app);
         return dto;
     }
-    traced("setPresetSource", |_| {
-        let source = runtime::source::make_source(mode, None, runtime::source::CustomShape::Unset)?;
-        runtime::app_state::set_preset_source(&root, source)?;
-        super::notify_app_state(&app);
-        source_dto(&root)?
-            .ok_or_else(|| AppError::internal(messages::text("ui.ipc.catalog.055", &[])))
-    })
+    traced_op(
+        "setPresetSource",
+        op_id,
+        "preset.source.switch",
+        target,
+        |_, op| {
+            let mode_before = source_dto(&root).ok().flatten().map(|s| s.mode);
+            op.stage(
+                "before_state",
+                Some(serde_json::json!({ "modeBefore": mode_before })),
+            );
+            op.skip("source_probed", "builtin_source_not_probed");
+            let source =
+                runtime::source::make_source(mode, None, runtime::source::CustomShape::Unset)?;
+            if let Err(e) = runtime::app_state::set_preset_source(&root, source) {
+                op.fail_with("source_saved", &e);
+                return Err(e);
+            }
+            op.stage(
+                "source_saved",
+                Some(serde_json::json!({ "modeAfter": mode_wire(mode) })),
+            );
+            super::notify_app_state(&app);
+            let dto = source_dto(&root)?
+                .ok_or_else(|| AppError::internal(messages::text("ui.ipc.catalog.055", &[])))?;
+            op.stage(
+                "result_after",
+                Some(serde_json::json!({ "mode": dto.mode.as_str() })),
+            );
+            Ok(dto)
+        },
+    )
 }
 
 /// 撤掉用户覆盖：删掉设置文件（幂等），返回删除之后生效的值（有内置给内置，没有就是 `null`）。
@@ -707,110 +766,179 @@ pub async fn download_runtime_file(
     file_name: String,
     on_tick: Channel<DownloadTick>,
     place: Option<bool>,
+    op_id: Option<String>,
 ) -> Result<runtime::download::DownloadReceipt, AppError> {
     /* `place: false` = 这一次只要文件，别往切片器目录里塞（界面「下载不放入」）。
     缺省 / None = 老口径：切片器配置下完就放进每个账号目录。 */
     let place = place.unwrap_or(true);
     let task = tauri::async_runtime::spawn_blocking(move || {
-        traced("downloadRuntimeFile", |_| {
-            let root = internal_root(&app)?;
-            /* 联网功能关着 ⇒ 一个字节都不出网（见 runtime::online） */
-            runtime::online::require(&root)?;
-            let catalog = runtime::load_released_catalog(&root)?;
-            /* 事务开始时固定身份：取字节与发回执用同一份快照 */
-            let context = runtime::download::context_of(&root, &catalog)?;
-            let file = catalog
-                .files
-                .iter()
-                .find(|f| f.file_name == file_name)
-                .ok_or_else(|| {
-                    AppError::not_found(messages::text(
-                        "ui.ipc.catalog.060",
-                        &[("file_name", &file_name.to_string())],
-                    ))
+        let target = file_name.clone();
+        traced_op(
+            "downloadRuntimeFile",
+            op_id,
+            "preset.download",
+            target,
+            |_, op| {
+                let root = internal_root(&app)?;
+                /* 联网功能关着 ⇒ 一个字节都不出网（见 runtime::online） */
+                runtime::online::require(&root)?;
+                let catalog = runtime::load_released_catalog(&root)?;
+                /* 事务开始时固定身份：取字节与发回执用同一份快照 */
+                let context = runtime::download::context_of(&root, &catalog)?;
+                let file = catalog
+                    .files
+                    .iter()
+                    .find(|f| f.file_name == file_name)
+                    .ok_or_else(|| {
+                        AppError::not_found(messages::text(
+                            "ui.ipc.catalog.060",
+                            &[("file_name", &file_name.to_string())],
+                        ))
+                    })?;
+
+                /* 统一下载闸：索引就绪即严格模式，只放行解析器选出的兼容版本 */
+                gate_catalog_file(&catalog, file).map_err(|e| {
+                    op.fail_with("compat_gate", &e);
+                    e
                 })?;
+                op.stage("compat_gate", None);
 
-            /* 统一下载闸：索引就绪即严格模式，只放行解析器选出的兼容版本 */
-            let _release = gate_catalog_file(&catalog, file)?;
+                /* 实际物理落点锁：与套餐/云端取回共用同一把管理器（M7-A）。 */
+                let _guards =
+                    enter_path_guards(&[(&root, file.path.as_str())]).ok_or_else(|| {
+                        AppError::invalid_argument(messages::text(
+                            "ui.ipc.catalog.081",
+                            &[("file_name", &file_name.to_string())],
+                        ))
+                        .with_message_code("E_CATALOG_DOWNLOAD_BUSY_001")
+                    })?;
 
-            /* 实际物理落点锁：与套餐/云端取回共用同一把管理器（M7-A）。 */
-            let _guards = enter_path_guards(&[(&root, file.path.as_str())]).ok_or_else(|| {
-                AppError::invalid_argument(messages::text(
-                    "ui.ipc.catalog.081",
-                    &[("file_name", &file_name.to_string())],
-                ))
-                .with_message_code("E_CATALOG_DOWNLOAD_BUSY_001")
-            })?;
-
-            // 目录给了期望大小就用它当水位总量；没给（随包 bootstrap 目录）就照实
-            // 不报百分比 —— `total: None` 在界面上是"不知道还有多少"，不是 0
-            let expected = file.expected_size();
-            let forward = |tick: &runtime::net::Tick| {
-                send_tick(
-                    &on_tick,
-                    tick.stage,
-                    &tick.file_name,
-                    tick.received,
-                    tick.total,
-                    None,
-                );
-            };
-            let resolved = runtime::source::resolve_source(&root)?;
-            let remote = runtime::net::RemoteSource::new(resolved.resolver.clone(), &forward);
-            /* M7-A：单资产下载也走统一事务引擎（与套餐同一套提交/回滚/恢复）。 */
-            let outcome: Result<runtime::download_tx::TxOutcome, AppError> = (|| {
-                let bytes = remote.fetch(file)?;
-                runtime::delivery::validate_bytes(&root, file, &bytes)?;
-                runtime::format_check::validate_downloaded(file, &bytes)?;
-                runtime::download_tx::execute_transaction(
-                    &root,
-                    &root,
-                    "single",
-                    vec![tx_item_for_file(file, bytes)],
-                )
-            })();
-
-            match &outcome {
-                Ok(_) => send_tick(
-                    &on_tick,
-                    runtime::net::Stage::Done,
-                    &file_name,
-                    expected.unwrap_or(0),
-                    expected,
-                    None,
-                ),
-                Err(e) => {
-                    tracing::info!("{}", runtime::download::download_log_line(file, None, None));
+                // 目录给了期望大小就用它当水位总量；没给（随包 bootstrap 目录）就照实
+                // 不报百分比 —— `total: None` 在界面上是"不知道还有多少"，不是 0
+                let expected = file.expected_size();
+                let forward = |tick: &runtime::net::Tick| {
                     send_tick(
                         &on_tick,
-                        runtime::net::Stage::Failed,
-                        &file_name,
-                        0,
-                        expected,
-                        Some(e.message.clone()),
-                    )
-                }
-            }
+                        tick.stage,
+                        &tick.file_name,
+                        tick.received,
+                        tick.total,
+                        None,
+                    );
+                };
+                let resolved = runtime::source::resolve_source(&root)?;
+                let remote = runtime::net::RemoteSource::new(resolved.resolver.clone(), &forward);
+                /* M7-A：单资产下载也走统一事务引擎（与套餐同一套提交/回滚/恢复）。 */
+                let outcome: Result<runtime::download_tx::TxOutcome, AppError> = (|| {
+                    let bytes = remote.fetch(file).map_err(|e| {
+                        op.fail_with("cloud_fetched", &e);
+                        e
+                    })?;
+                    let sha = runtime::download_tx::hex_sha256(&bytes);
+                    op.stage(
+                        "cloud_fetched",
+                        Some(serde_json::json!({ "shaAfter": sha })),
+                    );
+                    runtime::delivery::validate_bytes(&root, file, &bytes).map_err(|e| {
+                        op.fail_with("bytes_validated", &e);
+                        e
+                    })?;
+                    op.stage(
+                        "bytes_validated",
+                        Some(serde_json::json!({ "count": bytes.len() })),
+                    );
+                    runtime::format_check::validate_downloaded(file, &bytes).map_err(|e| {
+                        op.fail_with("format_validated", &e);
+                        e
+                    })?;
+                    op.stage("format_validated", None);
+                    match runtime::download_tx::execute_transaction(
+                        &root,
+                        &root,
+                        "single",
+                        vec![tx_item_for_file(file, bytes)],
+                    ) {
+                        Ok(tx) => {
+                            op.stage("download_tx", None);
+                            Ok(tx)
+                        }
+                        Err(e) => {
+                            op.fail_with("download_tx", &e);
+                            Err(e)
+                        }
+                    }
+                })(
+                );
 
-            let tx = outcome?;
-            /* 回执来自事务写后读回结果，不重新猜文件路径 */
-            let target = tx
-                .target(&file.path)
-                .ok_or_else(|| AppError::internal("事务结果缺目标".to_owned()))?;
-            let receipt = runtime::download::receipt_from_tx(file, &context, target)?;
-            tracing::info!(
-                "{}",
-                runtime::download::download_log_line(file, Some(&tx), Some(&receipt))
-            );
-            /* 下完就能在切片器里选到它（`place: false` 这一次不写）——
-             * 这是另一个事务，结果单独带在回执里，不合并成一句"下载成功" */
-            let placed = if place {
-                place_after_download(&root, file)
-            } else {
-                None
-            };
-            Ok(runtime::download::DownloadReceipt { placed, ..receipt })
-        })
+                match &outcome {
+                    Ok(_) => send_tick(
+                        &on_tick,
+                        runtime::net::Stage::Done,
+                        &file_name,
+                        expected.unwrap_or(0),
+                        expected,
+                        None,
+                    ),
+                    Err(e) => {
+                        tracing::info!(
+                            "{}",
+                            runtime::download::download_log_line(file, None, None)
+                        );
+                        send_tick(
+                            &on_tick,
+                            runtime::net::Stage::Failed,
+                            &file_name,
+                            0,
+                            expected,
+                            Some(e.message.clone()),
+                        )
+                    }
+                }
+
+                let tx = outcome?;
+                /* 回执来自事务写后读回结果，不重新猜文件路径 */
+                let target = tx
+                    .target(&file.path)
+                    .ok_or_else(|| AppError::internal("事务结果缺目标".to_owned()))?;
+                let receipt = runtime::download::receipt_from_tx(file, &context, target)?;
+                op.stage(
+                    "receipt_built",
+                    Some(serde_json::json!({
+                        "indexed": receipt.indexed,
+                        "recordIdAfter": receipt.record_id.clone(),
+                        "shaAfter": receipt.sha256.as_str(),
+                    })),
+                );
+                tracing::info!(
+                    "{}",
+                    runtime::download::download_log_line(file, Some(&tx), Some(&receipt))
+                );
+                /* 下完就能在切片器里选到它（`place: false` 这一次不写）——
+                 * 这是另一个事务，结果单独带在回执里，不合并成一句"下载成功" */
+                let placed = if place {
+                    match place_after_download(&root, file) {
+                        Some(p) => {
+                            op.stage(
+                                "slicer_place",
+                                Some(serde_json::json!({
+                                    "count": p.written,
+                                    "verified": p.ok(),
+                                })),
+                            );
+                            Some(p)
+                        }
+                        None => {
+                            op.skip("slicer_place", "no_slicer_target");
+                            None
+                        }
+                    }
+                } else {
+                    op.skip("slicer_place", "place_disabled");
+                    None
+                };
+                Ok(runtime::download::DownloadReceipt { placed, ..receipt })
+            },
+        )
     });
     task.await.map_err(|e| {
         AppError::internal(messages::text("ui.ipc.catalog.061", &[])).with_detail(e.to_string())
@@ -1139,311 +1267,371 @@ pub async fn fetch_cloud_preset(
     file_name: String,
     rename_if_taken: Option<bool>,
     release_version: Option<String>,
+    op_id: Option<String>,
 ) -> Result<FetchCloudDto, AppError> {
     /* 句柄先留一份给自己：广播在任务之外发（阻塞任务里那把会被 move 进去） */
     let app_handle = app.clone();
     let task = tauri::async_runtime::spawn_blocking(move || {
-        traced("fetchCloudPreset", |_| {
-            let root = internal_root(&app_handle)?;
-            /* 联网功能关着 ⇒ 一个字节都不出网（见 runtime::online） */
-            runtime::online::require(&root)?;
-            let user = crate::fsx::paths::user_root(&app_handle)?;
-            let catalog = runtime::load_released_catalog(&root)?;
-            /* 索引与当前目录对一次：共享 SHA 直接认、目录里已经没有的 path 退出索引 */
-            if let Err(e) = runtime::delivery_index::sync(&root, &catalog) {
-                tracing::warn!("目录索引没对上当前目录（不影响下载）：{e}");
-            }
-            let current_file = catalog
-                .files
-                .iter()
-                .find(|f| f.file_name == file_name)
+        let target = file_name.clone();
+        traced_op(
+            "fetchCloudPreset",
+            op_id,
+            "preset.fetch",
+            target,
+            |_, op| {
+                let root = internal_root(&app_handle)?;
+                /* 联网功能关着 ⇒ 一个字节都不出网（见 runtime::online） */
+                runtime::online::require(&root)?;
+                let user = crate::fsx::paths::user_root(&app_handle)?;
+                let catalog = runtime::load_released_catalog(&root)?;
+                /* 索引与当前目录对一次：共享 SHA 直接认、目录里已经没有的 path 退出索引 */
+                if let Err(e) = runtime::delivery_index::sync(&root, &catalog) {
+                    tracing::warn!("目录索引没对上当前目录（不影响下载）：{e}");
+                }
+                let current_file = catalog
+                    .files
+                    .iter()
+                    .find(|f| f.file_name == file_name)
+                    .ok_or_else(|| {
+                        AppError::not_found(messages::text(
+                            "ui.ipc.catalog.066",
+                            &[("file_name", &file_name.to_string())],
+                        ))
+                    })?;
+                /* 历史版本强制下载：按调用方指定的 release 取字节；不兼容只警告，不在这里拦。 */
+                let asset_key = if current_file.version_id.is_empty() {
+                    current_file.machine_id.clone()
+                } else {
+                    format!("{}/{}", current_file.machine_id, current_file.version_id)
+                };
+                let release = release_for_history(
+                    &catalog,
+                    current_file,
+                    &asset_key,
+                    release_version.as_deref(),
+                );
+                let mut file = current_file.clone();
+                if let Some(r) = release.as_ref() {
+                    if let Some(path) = r.source_path.as_ref() {
+                        file.path = path.clone();
+                        file.sha256 = Some(r.sha256.clone());
+                        file.size = r.size.or(file.size);
+                    }
+                }
+                op.stage(
+                    "cloud_resolved",
+                    Some(serde_json::json!({
+                        "fileName": file.file_name.as_str(),
+                        "shaAfter": file.sha256.as_deref(),
+                        "release": release.as_ref().map(|r| r.version.as_str()),
+                    })),
+                );
+
+                /* 提前算出所有可能落点，在第一次写盘前一次性占锁（M7-A）。
+                identity 计算无副作用，可安全提前；后面复用这三格，不重复算。 */
+                let identity = runtime::source::current_identity(&root)?;
+                let branch_dir = identity
+                    .as_ref()
+                    .map(|id| runtime::branch_dir::folder_for(&root, id))
+                    .transpose()?
+                    .flatten();
+                let rel = match &branch_dir {
+                    Some(dir) => {
+                        format!("{}/{dir}/{}", crate::fsx::paths::LOCAL_DIR, file.file_name)
+                    }
+                    None => format!("{}/{}", crate::fsx::paths::LOCAL_DIR, file.file_name),
+                };
+                let rename_rel = match &branch_dir {
+                    Some(dir) => format!(
+                        "{}/{dir}/{}",
+                        crate::fsx::paths::LOCAL_DIR,
+                        untaken_name(&user, branch_dir.as_deref(), &file.file_name)
+                    ),
+                    None => format!(
+                        "{}/{}",
+                        crate::fsx::paths::LOCAL_DIR,
+                        untaken_name(&user, None, &file.file_name)
+                    ),
+                };
+                let _guards = enter_path_guards(&[
+                    (&root, file.path.as_str()),
+                    (&user, rel.as_str()),
+                    (&user, rename_rel.as_str()),
+                ])
                 .ok_or_else(|| {
-                    AppError::not_found(messages::text(
-                        "ui.ipc.catalog.066",
+                    AppError::invalid_argument(messages::text(
+                        "ui.ipc.catalog.082",
                         &[("file_name", &file_name.to_string())],
                     ))
+                    .with_message_code("E_CATALOG_FETCH_BUSY_001")
                 })?;
-            /* 历史版本强制下载：按调用方指定的 release 取字节；不兼容只警告，不在这里拦。 */
-            let asset_key = if current_file.version_id.is_empty() {
-                current_file.machine_id.clone()
-            } else {
-                format!("{}/{}", current_file.machine_id, current_file.version_id)
-            };
-            let release = release_for_history(
-                &catalog,
-                current_file,
-                &asset_key,
-                release_version.as_deref(),
-            );
-            let mut file = current_file.clone();
-            if let Some(r) = release.as_ref() {
-                if let Some(path) = r.source_path.as_ref() {
-                    file.path = path.clone();
-                    file.sha256 = Some(r.sha256.clone());
-                    file.size = r.size.or(file.size);
-                }
-            }
 
-            /* 提前算出所有可能落点，在第一次写盘前一次性占锁（M7-A）。
-            identity 计算无副作用，可安全提前；后面复用这三格，不重复算。 */
-            let identity = runtime::source::current_identity(&root)?;
-            let branch_dir = identity
-                .as_ref()
-                .map(|id| runtime::branch_dir::folder_for(&root, id))
-                .transpose()?
-                .flatten();
-            let rel = match &branch_dir {
-                Some(dir) => format!("{}/{dir}/{}", crate::fsx::paths::LOCAL_DIR, file.file_name),
-                None => format!("{}/{}", crate::fsx::paths::LOCAL_DIR, file.file_name),
-            };
-            let rename_rel = match &branch_dir {
-                Some(dir) => format!(
-                    "{}/{dir}/{}",
-                    crate::fsx::paths::LOCAL_DIR,
-                    untaken_name(&user, branch_dir.as_deref(), &file.file_name)
-                ),
-                None => format!(
-                    "{}/{}",
-                    crate::fsx::paths::LOCAL_DIR,
-                    untaken_name(&user, None, &file.file_name)
-                ),
-            };
-            let _guards = enter_path_guards(&[
-                (&root, file.path.as_str()),
-                (&user, rel.as_str()),
-                (&user, rename_rel.as_str()),
-            ])
-            .ok_or_else(|| {
-                AppError::invalid_argument(messages::text(
-                    "ui.ipc.catalog.082",
-                    &[("file_name", &file_name.to_string())],
-                ))
-                .with_message_code("E_CATALOG_FETCH_BUSY_001")
-            })?;
-
-            /*
-             * ★ 显式下载 = **真实联网取当前云端版**（2026-10-29 作者口径）。
-             *
-             * 不再有"盘上恰好有同 SHA 就复用"这条捷径：网络失败直接报错，绝不降级成
-             * 旧内容；取回来的字节 SHA/大小与目录登记值不一致由 `deliver` 拒绝落盘。
-             * 存储去重只发生在 `content/` 这一层（同 SHA 写一次），与"下没下过"无关。
-             */
-            deliver_cloud_bytes(&root, &file)?;
-            /*
-             * 这一代目录自报的发布身份（`catalogId` + 正式 Tag）。老目录没有 ⇒
-             * `None` ⇒ 来源记录不写那两行 ⇒ 判定走 `Unverified`。**不猜**成官方线。
-             */
-            let historical_release = release.as_ref().filter(|r| {
-                r.source_path
-                    .as_deref()
-                    .is_some_and(|p| p != current_file.path.as_str())
-            });
-            let mut line = runtime::local::CatalogLine::of(&catalog);
-            /* 目录按文件名记的是**当前版**的生成时刻，历史字节没有它 —— 不许冒充。 */
-            if historical_release.is_none() {
-                if let (Some(line), Some(at)) = (
-                    line.as_mut(),
-                    catalog.generated_at_by_file.get(&file.file_name),
-                ) {
-                    line.generated_at = Some(at.clone());
-                }
-            }
-            /*
-             * 「这份是从哪下载的」：这次操作选的源就是答案 —— 字节是刚刚从它取的。
-             * 目录四格（id / 序号 / revision / 发布时间）与云端原文 SHA 一起定格：
-             * 云端后来换代，这一格一个字都不改（= 界面的「本地版本时间」）。
-             */
-            /* 历史版本认它自己那一条发布的时刻，不拿当前目录最新发布顶替。 */
-            let tag_published_at = historical_release
-                .map(|r| r.published_at.clone())
-                .or_else(|| catalog.latest_release_published_at());
-            let build_fingerprint = crate::build_fingerprint();
-            let stamp = runtime::source_ledger::CatalogStamp {
-                catalog_id: catalog.catalog_id.as_deref(),
-                release_tag: release.as_ref().map(|r| r.tag.as_str()),
-                release_version: release.as_ref().map(|r| r.version.as_str()),
-                source_channel: catalog.source_channel.as_deref(),
-                client_version: Some(crate::runtime::structure::APP_VERSION),
-                build_fingerprint: Some(&build_fingerprint),
-                matched_release_version: release.as_ref().map(|r| r.version.as_str()),
-                fallback_from_version: None,
-                fallback_reason: None,
-                revision: &catalog.revision,
-                published_at: tag_published_at.as_deref(),
-            };
-            let source_sha = file.expected_sha();
-            /*
-             * 事务开始时固定身份：后面写文件尾记录、落分支目录、发回执都用这一份，
-             * 不再各读一次盘（当年就是各读一次、两处的根还不一样）。
-             */
-            let context = runtime::download::DownloadContext {
-                source: identity.clone(),
-                release: catalog
-                    .catalog_id
-                    .as_ref()
-                    .map(|id| runtime::download::ReleaseIdentity {
-                        catalog_id: id.clone(),
-                        published_at: tag_published_at.clone(),
-                    }),
-                catalog_revision: catalog.revision.clone(),
-            };
-            /* branch_dir / rel 已在占锁前算好，这里直接复用 */
-            let target = crate::fsx::paths::resolve_in(&user, &rel)?;
-            let created = !target.is_file();
-            /*
-             * 目标被「用户改过归属」的那份占着：绝不能覆盖。直接走下面那条
-             * 「撞名另存」分支落一份新的，连问框都不弹 —— 改过的那份是用户自己的文件。
-             */
-            let occupied_by_own = !created && occupied_by_own_attribution(&target);
-            let (file_name_here, path_here, taken_by, suggested_name, tx) = if created {
-                let text = runtime::delivery::cloud_text(&root, &file)?;
-                let record = download_record_for(
-                    &catalog,
-                    &file,
-                    release.as_ref(),
-                    &rel,
-                    identity.as_ref(),
-                    tag_published_at.as_deref(),
-                    &runtime::download_tx::hex_sha256(text.as_bytes()),
-                    "preset",
-                );
-                let tx = commit_fetch_via_tx(
-                    &root,
-                    &user,
-                    &file,
-                    &rel,
-                    None,
-                    &text,
-                    identity.as_ref(),
-                    line.as_ref(),
-                    release.as_ref(),
-                    &stamp,
-                    source_sha,
-                    &record,
-                )?;
-                let _ = runtime::baseline::refresh_origin_copy(&root, &user, &rel);
-                (file.file_name.clone(), rel, None, None, Some(tx))
-            } else if rename_if_taken == Some(true) || occupied_by_own {
                 /*
-                 * 用户点了"导入"，或目标被改过归属的那份占着：自动改一个**没被占的**
-                 * 名字落一份新的。原来那份一个字节不动 —— 两份内容并存是用户要的。
-                 */
-                let name = untaken_name(&user, branch_dir.as_deref(), &file.file_name);
-                let text = runtime::delivery::cloud_text(&root, &file)?;
-                let dir = crate::fsx::paths::LOCAL_DIR;
-                let rel = match &branch_dir {
-                    Some(sub) => format!("{dir}/{sub}/{name}"),
-                    None => format!("{dir}/{name}"),
-                };
-                let record = download_record_for(
-                    &catalog,
-                    &file,
-                    release.as_ref(),
-                    &rel,
-                    identity.as_ref(),
-                    tag_published_at.as_deref(),
-                    &runtime::download_tx::hex_sha256(text.as_bytes()),
-                    "preset",
-                );
-                let tx = commit_fetch_via_tx(
-                    &root,
-                    &user,
-                    &file,
-                    &rel,
-                    None,
-                    &text,
-                    identity.as_ref(),
-                    line.as_ref(),
-                    release.as_ref(),
-                    &stamp,
-                    source_sha,
-                    &record,
-                )?;
-                let _ = runtime::baseline::refresh_origin_copy(&root, &user, &rel);
-                (name, rel, None, None, Some(tx))
-            } else if local_is_current_version(&target, source_sha) {
-                /*
-                 * 本地已存在，而且那份的来源记录就指着云端当前版 —— 这次重复取回
-                 * 已经把云端字节刷新过（`deliver_cloud_bytes` 在上面跑过了），不必再
-                 * 落第二份、也不弹撞名问框。幂等落在"不生成第二份本地文件"这一层，
-                 * 显式下载真实联网那条口径不变。
+                 * ★ 显式下载 = **真实联网取当前云端版**（2026-10-29 作者口径）。
                  *
-                 * 来路账照记：界面认云端行靠账上这一条（`getLocalPresetIndex`），
-                 * 缺了它就会"本地已是最新、云端仍给下载"。`record_download` 按 path 覆盖，
-                 * 已有的那一条会被刷新而不是再添一份。
+                 * 不再有"盘上恰好有同 SHA 就复用"这条捷径：网络失败直接报错，绝不降级成
+                 * 旧内容；取回来的字节 SHA/大小与目录登记值不一致由 `deliver` 拒绝落盘。
+                 * 存储去重只发生在 `content/` 这一层（同 SHA 写一次），与"下没下过"无关。
                  */
-                /* 幂等支：本事务**不写用户文件**，只刷新来源账。
-                old_sha == new_sha == 当前文件真实 SHA，wroteTarget=false ⇒
-                崩溃恢复绝不会删掉这个本来就在的文件（M7-A 幂等支误删 bug 修复）。 */
-                let current_bytes =
-                    std::fs::read(&target).map_err(|e| AppError::io(e.to_string()))?;
-                let current_sha = runtime::download_tx::hex_sha256(&current_bytes);
-                let record = download_record_for(
-                    &catalog,
-                    &file,
-                    release.as_ref(),
-                    &rel,
-                    identity.as_ref(),
-                    tag_published_at.as_deref(),
-                    source_sha.unwrap_or_default(),
-                    "preset",
-                );
-                let tx = commit_ledger_only_via_tx(
-                    &root,
-                    &user,
-                    &rel,
-                    current_bytes,
-                    current_sha,
-                    identity.as_ref(),
-                    &file.file_name,
-                    &stamp,
-                    source_sha,
-                    &record,
-                )?;
-                (file.file_name.clone(), rel, None, None, Some(tx))
-            } else {
-                /* 默认：不动它 —— 把"谁占了 + 会改成什么"交给界面问 */
-                (
-                    file.file_name.clone(),
-                    rel.clone(),
-                    Some(rel),
-                    Some(untaken_name(&user, branch_dir.as_deref(), &file.file_name)),
-                    None,
-                )
-            };
-            let content_id = release.as_ref().map(|r| {
-                runtime::asset_release::content_id(
-                    runtime::catalog::AssetKind::Mkp,
-                    &asset_key,
-                    &r.tag,
-                    source_sha.unwrap_or(&r.sha256),
-                )
-            });
-            let receipt = match &tx {
-                Some(tx) => {
-                    let target = tx
-                        .target(&path_here)
-                        .ok_or_else(|| AppError::internal("云端取回事务结果缺目标".to_owned()))?;
-                    runtime::download::receipt_from_tx(&file, &context, target)?
+                if let Err(e) = deliver_cloud_bytes(&root, &file) {
+                    op.fail_with("cloud_fetched", &e);
+                    return Err(e);
                 }
-                /* 没写盘就没有新事务结果；照实从当前盘上状态回执，indexed=false。 */
-                None => runtime::download::receipt_of(&root, &file, &context, false)?,
-            };
-            tracing::info!(
-                "{}",
-                runtime::download::download_log_line(&file, tx.as_ref(), Some(&receipt))
-            );
-            Ok(FetchCloudDto {
-                fetched: true,
-                created,
-                file_name: file_name_here,
-                path: path_here,
-                taken_by,
-                suggested_name,
-                receipt,
-                content_id,
-            })
-        })
+                op.stage(
+                    "cloud_fetched",
+                    Some(serde_json::json!({ "shaAfter": file.sha256.as_deref() })),
+                );
+                /*
+                 * 这一代目录自报的发布身份（`catalogId` + 正式 Tag）。老目录没有 ⇒
+                 * `None` ⇒ 来源记录不写那两行 ⇒ 判定走 `Unverified`。**不猜**成官方线。
+                 */
+                let historical_release = release.as_ref().filter(|r| {
+                    r.source_path
+                        .as_deref()
+                        .is_some_and(|p| p != current_file.path.as_str())
+                });
+                let mut line = runtime::local::CatalogLine::of(&catalog);
+                /* 目录按文件名记的是**当前版**的生成时刻，历史字节没有它 —— 不许冒充。 */
+                if historical_release.is_none() {
+                    if let (Some(line), Some(at)) = (
+                        line.as_mut(),
+                        catalog.generated_at_by_file.get(&file.file_name),
+                    ) {
+                        line.generated_at = Some(at.clone());
+                    }
+                }
+                /*
+                 * 「这份是从哪下载的」：这次操作选的源就是答案 —— 字节是刚刚从它取的。
+                 * 目录四格（id / 序号 / revision / 发布时间）与云端原文 SHA 一起定格：
+                 * 云端后来换代，这一格一个字都不改（= 界面的「本地版本时间」）。
+                 */
+                /* 历史版本认它自己那一条发布的时刻，不拿当前目录最新发布顶替。 */
+                let tag_published_at = historical_release
+                    .map(|r| r.published_at.clone())
+                    .or_else(|| catalog.latest_release_published_at());
+                let build_fingerprint = crate::build_fingerprint();
+                let stamp = runtime::source_ledger::CatalogStamp {
+                    catalog_id: catalog.catalog_id.as_deref(),
+                    release_tag: release.as_ref().map(|r| r.tag.as_str()),
+                    release_version: release.as_ref().map(|r| r.version.as_str()),
+                    source_channel: catalog.source_channel.as_deref(),
+                    client_version: Some(crate::runtime::structure::APP_VERSION),
+                    build_fingerprint: Some(&build_fingerprint),
+                    matched_release_version: release.as_ref().map(|r| r.version.as_str()),
+                    fallback_from_version: None,
+                    fallback_reason: None,
+                    revision: &catalog.revision,
+                    published_at: tag_published_at.as_deref(),
+                };
+                let source_sha = file.expected_sha();
+                /*
+                 * 事务开始时固定身份：后面写文件尾记录、落分支目录、发回执都用这一份，
+                 * 不再各读一次盘（当年就是各读一次、两处的根还不一样）。
+                 */
+                let context = runtime::download::DownloadContext {
+                    source: identity.clone(),
+                    release: catalog.catalog_id.as_ref().map(|id| {
+                        runtime::download::ReleaseIdentity {
+                            catalog_id: id.clone(),
+                            published_at: tag_published_at.clone(),
+                        }
+                    }),
+                    catalog_revision: catalog.revision.clone(),
+                };
+                /* branch_dir / rel 已在占锁前算好，这里直接复用 */
+                let target = crate::fsx::paths::resolve_in(&user, &rel)?;
+                let created = !target.is_file();
+                /*
+                 * 目标被「用户改过归属」的那份占着：绝不能覆盖。直接走下面那条
+                 * 「撞名另存」分支落一份新的，连问框都不弹 —— 改过的那份是用户自己的文件。
+                 */
+                let occupied_by_own = !created && occupied_by_own_attribution(&target);
+                let (file_name_here, path_here, taken_by, suggested_name, tx) = if created {
+                    let text = runtime::delivery::cloud_text(&root, &file)?;
+                    let record = download_record_for(
+                        &catalog,
+                        &file,
+                        release.as_ref(),
+                        &rel,
+                        identity.as_ref(),
+                        tag_published_at.as_deref(),
+                        &runtime::download_tx::hex_sha256(text.as_bytes()),
+                        "preset",
+                    );
+                    let tx = commit_fetch_via_tx(
+                        &root,
+                        &user,
+                        &file,
+                        &rel,
+                        None,
+                        &text,
+                        identity.as_ref(),
+                        line.as_ref(),
+                        release.as_ref(),
+                        &stamp,
+                        source_sha,
+                        &record,
+                    )?;
+                    op.stage(
+                        "local_file_committed",
+                        Some(serde_json::json!({
+                            "fileName": file.file_name.as_str(),
+                            "shaAfter": file.sha256.as_deref(),
+                            "changed": true,
+                        })),
+                    );
+                    op.stage("download_tx", None);
+                    op.stage("download_record_updated", None);
+                    let _ = runtime::baseline::refresh_origin_copy(&root, &user, &rel);
+                    (file.file_name.clone(), rel, None, None, Some(tx))
+                } else if rename_if_taken == Some(true) || occupied_by_own {
+                    /*
+                     * 用户点了"导入"，或目标被改过归属的那份占着：自动改一个**没被占的**
+                     * 名字落一份新的。原来那份一个字节不动 —— 两份内容并存是用户要的。
+                     */
+                    let name = untaken_name(&user, branch_dir.as_deref(), &file.file_name);
+                    let text = runtime::delivery::cloud_text(&root, &file)?;
+                    let dir = crate::fsx::paths::LOCAL_DIR;
+                    let rel = match &branch_dir {
+                        Some(sub) => format!("{dir}/{sub}/{name}"),
+                        None => format!("{dir}/{name}"),
+                    };
+                    let record = download_record_for(
+                        &catalog,
+                        &file,
+                        release.as_ref(),
+                        &rel,
+                        identity.as_ref(),
+                        tag_published_at.as_deref(),
+                        &runtime::download_tx::hex_sha256(text.as_bytes()),
+                        "preset",
+                    );
+                    let tx = commit_fetch_via_tx(
+                        &root,
+                        &user,
+                        &file,
+                        &rel,
+                        None,
+                        &text,
+                        identity.as_ref(),
+                        line.as_ref(),
+                        release.as_ref(),
+                        &stamp,
+                        source_sha,
+                        &record,
+                    )?;
+                    op.stage(
+                        "local_file_committed",
+                        Some(serde_json::json!({
+                            "fileName": name.as_str(),
+                            "shaAfter": file.sha256.as_deref(),
+                            "changed": true,
+                        })),
+                    );
+                    op.stage("download_tx", None);
+                    op.stage("download_record_updated", None);
+                    let _ = runtime::baseline::refresh_origin_copy(&root, &user, &rel);
+                    (name, rel, None, None, Some(tx))
+                } else if local_is_current_version(&target, source_sha) {
+                    /*
+                     * 本地已存在，而且那份的来源记录就指着云端当前版 —— 这次重复取回
+                     * 已经把云端字节刷新过（`deliver_cloud_bytes` 在上面跑过了），不必再
+                     * 落第二份、也不弹撞名问框。幂等落在"不生成第二份本地文件"这一层，
+                     * 显式下载真实联网那条口径不变。
+                     *
+                     * 来路账照记：界面认云端行靠账上这一条（`getLocalPresetIndex`），
+                     * 缺了它就会"本地已是最新、云端仍给下载"。`record_download` 按 path 覆盖，
+                     * 已有的那一条会被刷新而不是再添一份。
+                     */
+                    /* 幂等支：本事务**不写用户文件**，只刷新来源账。
+                    old_sha == new_sha == 当前文件真实 SHA，wroteTarget=false ⇒
+                    崩溃恢复绝不会删掉这个本来就在的文件（M7-A 幂等支误删 bug 修复）。 */
+                    let current_bytes =
+                        std::fs::read(&target).map_err(|e| AppError::io(e.to_string()))?;
+                    let current_sha = runtime::download_tx::hex_sha256(&current_bytes);
+                    let record = download_record_for(
+                        &catalog,
+                        &file,
+                        release.as_ref(),
+                        &rel,
+                        identity.as_ref(),
+                        tag_published_at.as_deref(),
+                        source_sha.unwrap_or_default(),
+                        "preset",
+                    );
+                    let tx = commit_ledger_only_via_tx(
+                        &root,
+                        &user,
+                        &rel,
+                        current_bytes,
+                        current_sha,
+                        identity.as_ref(),
+                        &file.file_name,
+                        &stamp,
+                        source_sha,
+                        &record,
+                    )?;
+                    op.skip("local_file_committed", "local_already_current");
+                    op.stage("download_tx", None);
+                    op.stage("download_record_updated", None);
+                    (file.file_name.clone(), rel, None, None, Some(tx))
+                } else {
+                    /* 默认：不动它 —— 把"谁占了 + 会改成什么"交给界面问 */
+                    op.skip("local_file_committed", "taken_by_existing");
+                    op.skip("download_tx", "taken_by_existing");
+                    op.skip("download_record_updated", "taken_by_existing");
+                    (
+                        file.file_name.clone(),
+                        rel.clone(),
+                        Some(rel),
+                        Some(untaken_name(&user, branch_dir.as_deref(), &file.file_name)),
+                        None,
+                    )
+                };
+                let content_id = release.as_ref().map(|r| {
+                    runtime::asset_release::content_id(
+                        runtime::catalog::AssetKind::Mkp,
+                        &asset_key,
+                        &r.tag,
+                        source_sha.unwrap_or(&r.sha256),
+                    )
+                });
+                let receipt = match &tx {
+                    Some(tx) => {
+                        let target = tx.target(&path_here).ok_or_else(|| {
+                            AppError::internal("云端取回事务结果缺目标".to_owned())
+                        })?;
+                        runtime::download::receipt_from_tx(&file, &context, target)?
+                    }
+                    /* 没写盘就没有新事务结果；照实从当前盘上状态回执，indexed=false。 */
+                    None => runtime::download::receipt_of(&root, &file, &context, false)?,
+                };
+                op.stage(
+                    "result_after",
+                    Some(serde_json::json!({
+                        "fileName": file_name_here.as_str(),
+                        "indexed": receipt.indexed,
+                        "recordIdAfter": receipt.record_id.clone(),
+                        "shaAfter": receipt.sha256.as_str(),
+                        "changed": created,
+                    })),
+                );
+                tracing::info!(
+                    "{}",
+                    runtime::download::download_log_line(&file, tx.as_ref(), Some(&receipt))
+                );
+                Ok(FetchCloudDto {
+                    fetched: true,
+                    created,
+                    file_name: file_name_here,
+                    path: path_here,
+                    taken_by,
+                    suggested_name,
+                    receipt,
+                    content_id,
+                })
+            },
+        )
     });
     let dto = task.await.map_err(|e| {
         AppError::internal(messages::text("ui.ipc.catalog.067", &[])).with_detail(e.to_string())
@@ -1973,39 +2161,74 @@ pub async fn apply_active_preset(
     origin: Option<runtime::state::ActiveOrigin>,
     path: Option<String>,
     content_id: Option<String>,
+    op_id: Option<String>,
 ) -> Result<ActivePresetDto, AppError> {
-    let dto = traced("applyActivePreset", |_| {
-        use runtime::state::ActiveOrigin;
-        let root = internal_root(&app)?;
-        let user = crate::fsx::paths::user_root(&app)?;
-        let catalog = runtime::load_released_catalog(&root)?;
+    let dto = traced_op(
+        "applyActivePreset",
+        op_id,
+        "preset.use",
+        file_name.clone(),
+        |_, op| {
+            use runtime::state::ActiveOrigin;
+            let root = internal_root(&app)?;
+            let user = crate::fsx::paths::user_root(&app)?;
+            let catalog = runtime::load_released_catalog(&root)?;
 
-        /*
-         * ★ 这里**不记学习账**（2026-10-17 晚改口径）：作者的原话是「不是使用就增加，
-         *   是后处理才加」—— 计数点在钩子那一趟（`hook.rs` 载入 IR 之后）。
-         *   "应用了一份"只是把它设成当前预设，不等于拿它跑过后处理。
-         *
-         * 校验与落指针都在 `runtime::apply`（应用事务）里，这一层只做参数转换。
-         */
-        let target = match origin.unwrap_or_default() {
-            ActiveOrigin::Preset => runtime::apply::ApplyTarget::Preset {
-                file_name: &file_name,
-            },
-            ActiveOrigin::Local => {
-                let rel = path.as_deref().ok_or_else(|| {
-                    AppError::invalid_argument(messages::text("ui.ipc.catalog.075", &[]))
-                })?;
-                runtime::apply::ApplyTarget::Local {
+            let active_before = runtime::app_state::active_preset(&root)
+                .ok()
+                .flatten()
+                .map(|p| p.file_name);
+            op.stage(
+                "before_state",
+                Some(serde_json::json!({ "fileName": active_before })),
+            );
+
+            /*
+             * ★ 这里**不记学习账**（2026-10-17 晚改口径）：作者的原话是「不是使用就增加，
+             *   是后处理才加」—— 计数点在钩子那一趟（`hook.rs` 载入 IR 之后）。
+             *   "应用了一份"只是把它设成当前预设，不等于拿它跑过后处理。
+             *
+             * 校验与落指针都在 `runtime::apply`（应用事务）里，这一层只做参数转换。
+             */
+            let target = match origin.unwrap_or_default() {
+                ActiveOrigin::Preset => runtime::apply::ApplyTarget::Preset {
                     file_name: &file_name,
-                    rel,
-                    content_id: content_id.as_deref(),
+                },
+                ActiveOrigin::Local => {
+                    let rel = path.as_deref().ok_or_else(|| {
+                        AppError::invalid_argument(messages::text("ui.ipc.catalog.075", &[]))
+                    })?;
+                    runtime::apply::ApplyTarget::Local {
+                        file_name: &file_name,
+                        rel,
+                        content_id: content_id.as_deref(),
+                    }
                 }
-            }
-        };
-        let receipt = runtime::apply::apply(&root, &user, &catalog, target)?;
+            };
+            let receipt = match runtime::apply::apply(&root, &user, &catalog, target) {
+                Ok(r) => r,
+                Err(e) => {
+                    op.fail_with("preset_applied", &e);
+                    return Err(e);
+                }
+            };
+            op.stage(
+                "preset_applied",
+                Some(serde_json::json!({
+                    "fileName": receipt.active.file_name.as_str(),
+                    "shaAfter": receipt.active.sha256.as_str(),
+                    "verified": receipt.verified,
+                })),
+            );
 
-        Ok(active_dto(&root, &user, &catalog, receipt.active))
-    })?;
+            let dto = active_dto(&root, &user, &catalog, receipt.active);
+            op.stage(
+                "result_after",
+                Some(serde_json::json!({ "fileName": dto.file_name.as_str() })),
+            );
+            Ok(dto)
+        },
+    )?;
     /* AppState 的写命令成功 → 广播（docs/APP-STATE.md §3.5），订阅者据此刷新 */
     super::notify_app_state(&app);
     Ok(dto)

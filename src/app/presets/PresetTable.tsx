@@ -254,6 +254,7 @@ function CloudLocalAction({
     <button
       type="button"
       className={isUpdate ? s.updateBtn : s.actBtn}
+      data-debug-id={isUpdate ? 'preset.list.update' : 'preset.list.download'}
       disabled={busy}
       data-busy={busy ? '' : undefined}
       aria-busy={busy || undefined}
@@ -1184,7 +1185,7 @@ export default function PresetTable({
                     : undefined
               const compatRows = !hasLocalCompatSituation(situation) ? null : (
                 <>
-                  <div className={s.dRow}>
+                  <div className={s.dRow} data-debug-id="preset.compatibility.total">
                     <span className={s.dKey}>
                       {tr('presets.table.detail.compat.total')}
                     </span>
@@ -1203,7 +1204,7 @@ export default function PresetTable({
                       {blockedText !== null && <> · {blockedText}</>}
                     </span>
                   </div>
-                  <div className={s.dRow}>
+                  <div className={s.dRow} data-debug-id="preset.compatibility.client">
                     <span className={s.dKey}>
                       {tr('presets.table.detail.compat.currentClient')}
                     </span>
@@ -1212,7 +1213,7 @@ export default function PresetTable({
                       {currentBuildLabel === null ? '' : ` · ${currentBuildLabel}`}
                     </span>
                   </div>
-                  <div className={s.dRow}>
+                  <div className={s.dRow} data-debug-id="preset.compatibility.contract">
                     <span className={s.dKey}>
                       {tr('presets.table.detail.compat.releaseRange')}
                     </span>
@@ -1222,7 +1223,7 @@ export default function PresetTable({
                       {rangeText(snapshot) ?? clientRangeText ?? tr(UNKNOWN)}
                     </span>
                   </div>
-                  <div className={s.dRow}>
+                  <div className={s.dRow} data-debug-id="preset.compatibility.schema">
                     <span className={s.dKey}>
                       {tr('presets.table.detail.compat.structure')}
                     </span>
@@ -1356,6 +1357,7 @@ export default function PresetTable({
                 <Fragment key={row.rowKey}>
                 <tr
                   className={rowHot ? `${s.row} ${s.rowOpen}` : s.row}
+                  data-debug-id="preset.list.item"
                   data-live={inUse}
                   /* 置顶只用行首那颗图钉说（作者 2026-11-15：不要整行底色） */
                   data-pinned={row.pinned}
@@ -1724,6 +1726,7 @@ export default function PresetTable({
                         <button
                           type="button"
                           className={s.useBtn}
+                          data-debug-id="preset.list.use"
                           disabled={useBusy}
                           onClick={() => onUse(row)}
                         >
@@ -1751,6 +1754,7 @@ export default function PresetTable({
                         <button
                           type="button"
                           className={s.updateBtn}
+                          data-debug-id="preset.list.update"
                           disabled={downloadBusy}
                           onClick={() => onDownload(row)}
                         >
@@ -1846,6 +1850,7 @@ export default function PresetTable({
                       <button
                         type="button"
                         className={needsUpdate ? s.updateBtn : s.actBtn}
+                        data-debug-id={needsUpdate ? 'preset.list.update' : 'preset.list.download'}
                         disabled={downloadBusy}
                         onClick={() => onDownload(row)}
                       >
@@ -1888,7 +1893,7 @@ export default function PresetTable({
                        * a03：详情是一张**浮起的白卡**（白底 + 圆角 + 投影），
                        * 不再是全宽染色块；colSpan 仍跟表头：MKP 5、切片器 6。
                        */}
-                      <div className={s.detailCard}>
+                      <div className={s.detailCard} data-debug-id="preset.detail.card">
                         {/*
                          * 内衬（第八轮）：卡自己只管外形（圆角 / 裁切 / 影子），
                          * 四周内边距落这一层 —— 卡底两条编辑带要**横向通铺**到卡的边，
@@ -2015,7 +2020,7 @@ export default function PresetTable({
                                 不是「云端有没有新版」。
                               */}
                               {row.scope === 'local' && (
-                              <div className={s.dRow}>
+                              <div className={s.dRow} data-debug-id="preset.detail.source">
                                 {/*
                                   **来源**（2026-10-29 第二代）：只有一句话 ——
                                   云端下载（`云端 · main`）/ 用户自己另存（`本地 · 母本名`）/
@@ -2222,7 +2227,7 @@ export default function PresetTable({
                             <div className={s.dKvs}>
                               {/* 云端行的「来源」从基本信息搬来：它答的是从哪来、跟谁比 */}
                               {row.scope === 'cloud' && (
-                                <div className={s.dRow}>
+                                <div className={s.dRow} data-debug-id="preset.detail.source">
                                   <span className={s.dKey}>
                                     {tr('presets.table.detail.key.source')}
                                   </span>
@@ -2282,6 +2287,7 @@ export default function PresetTable({
                                         <button
                                           type="button"
                                           className={`${s.updateBtn} ${s.dInlineAction}`}
+                                          data-debug-id="preset.detail.update"
                                           disabled={downloadBusy}
                                           data-tip={tr('presets.table.detail.update.title')}
                                           onClick={() => onUpdateLocal(row)}

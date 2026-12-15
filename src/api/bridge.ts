@@ -2,7 +2,7 @@ import { invoke, Channel } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 
 import { armedFaultFor } from '../app/dev/fault'
-import { track } from '../app/log/track'
+import { trackUi } from '../app/log/track'
 import { t } from '../i18n'
 import {
   isAppError,
@@ -87,20 +87,26 @@ function safeStringify(v: unknown): string {
  * 查询在**这一层**而不是散在各页面：产品逻辑一行不改，一个开关覆盖所有走这个方法的
  * 界面（详见 `src/app/dev/fault.ts` 抬头）。正式包里那张表恒空 —— 恒不命中。
  */
-async function call<T>(method: MkpApiMethod, command: string, args?: Record<string, unknown>) {
+async function call<T>(
+  method: MkpApiMethod,
+  command: string,
+  args?: Record<string, unknown>,
+  opId?: string,
+) {
   try {
     const injected = armedFaultFor(method)
     if (injected !== null) throw injected
     const out = await invoke<T>(command, args)
     /* 每一次命令都留一笔（成功只记方法名 —— 参数里可能是预设名或路径）。
-       上报日志自己那条不记：它是每 400 ms 一次的搬运工，记了等于自己刷自己。 */
-    if (method !== 'logUiEvents') track('api.ok', method)
+       上报日志自己那条不记：它是每 400 ms 一次的搬运工，记了等于自己刷自己。
+       主链路命令带 opId：同一次点击打出的几条命令靠它串起来（不靠时间相邻猜）。 */
+    if (method !== 'logUiEvents') trackUi({ event: 'api.ok', opId, detail: method })
     return out
   } catch (err) {
     const app = normalizeError(err, method)
     console.error(`[api] ${method} 失败`, app)
     /* 失败连同错误码与 traceId 一起进日志：用户截图里的那一串，就是按它去捞 */
-    track('api.fail', `${method} ${app.code} ${app.traceId}`)
+    trackUi({ event: 'api.fail', opId, detail: `${method} ${app.code} ${app.traceId}` })
     throw app
   }
 }
@@ -371,11 +377,12 @@ export const bridgeApi: MkpApi = {
     call<void>('deleteDeliveryFile', 'delete_delivery_file', { fileName }),
   /* `place` 一律显式发一个布尔（缺省 true）：Rust 侧是 `Option<bool>`，
      不发的老口径与"下完就放进切片器"是同一件事，但显式说清免得两处各记一份默认 */
-  downloadCatalogFile: (fileName, onTick, place) =>
+  downloadCatalogFile: (fileName, onTick, place, opId) =>
     call<DownloadReceipt>(
       'downloadCatalogFile',
       'download_runtime_file',
-      withTick({ fileName, place: place ?? true }, onTick),
+      withTick({ fileName, place: place ?? true, opId: opId ?? null }, onTick),
+      opId,
     ),
   downloadCatalogFiles: (fileNames, onTick, place) =>
     call(
@@ -388,8 +395,8 @@ export const bridgeApi: MkpApi = {
   getPresetSource: () => call('getPresetSource', 'get_preset_source'),
   // ★ 双源（2026-10-05）：选的是 `mode`；`customUrl` 只在 `custom` 时有意义。
   //   参数名用 `mode` / `customUrl`（Rust 侧 `Option<String>` 收 `customUrl`）。
-  setPresetSource: (mode, customUrl) =>
-    call('setPresetSource', 'set_preset_source', { mode, customUrl: customUrl ?? null }),
+  setPresetSource: (mode, customUrl, opId) =>
+    call('setPresetSource', 'set_preset_source', { mode, customUrl: customUrl ?? null, opId: opId ?? null }, opId),
   clearPresetSource: () => call('clearPresetSource', 'clear_preset_source'),
   /* 前端那两格偏好的出厂档（2026-11-18）：切片器 / 重新切片提示住在 localStorage，
      壳读不到 ⇒ 出厂值从 `presets/client-defaults.toml` 的 `[Client]` 段递过来 */
@@ -474,25 +481,47 @@ export const bridgeApi: MkpApi = {
      ★ `fetchMissing` 只有用户明确点「更新 / 选择要更新的参数」那一刻才给 true
      （2026-10-20 作者裁定：没点之前不替他去取云端新版字节）。
      `null` = 这一份不认云端（复制出来的，且那个开关关着）。 */
-  getPresetParamSync: (path, fetchMissing, contentId) =>
-    call('getPresetParamSync', 'get_preset_param_sync', {
-      path,
-      fetchMissing: fetchMissing ?? false,
-      contentId,
-    }),
-  applyPresetParamDecisions: (path, decisions, contentId) =>
-    call('applyPresetParamDecisions', 'apply_preset_param_decisions', {
-      path,
-      decisions,
-      contentId,
-    }),
+  getPresetParamSync: (path, fetchMissing, contentId, opId) =>
+    call(
+      'getPresetParamSync',
+      'get_preset_param_sync',
+      {
+        path,
+        fetchMissing: fetchMissing ?? false,
+        contentId,
+        opId: opId ?? null,
+      },
+      opId,
+    ),
+  applyPresetParamDecisions: (path, decisions, contentId, opId) =>
+    call(
+      'applyPresetParamDecisions',
+      'apply_preset_param_decisions',
+      {
+        path,
+        decisions,
+        contentId,
+        opId: opId ?? null,
+      },
+      opId,
+    ),
   getActivePreset: () => call('getActivePreset', 'get_active_preset'),
   /* 两条线一个入口：`origin` 说这一份住哪条线，用户线还要给出它在用户根里的路径 */
-  applyActivePreset: (fileName, origin, path, contentId) =>
-    call('applyActivePreset', 'apply_active_preset', { fileName, origin, path, contentId }),
+  applyActivePreset: (fileName, origin, path, contentId, opId) =>
+    call(
+      'applyActivePreset',
+      'apply_active_preset',
+      { fileName, origin, path, contentId, opId: opId ?? null },
+      opId,
+    ),
   /* 云端表那两个动作（2026-10-09 改判）：下载 / 更新 = 取回交付预设 + 落一份我的工作副本（都不改当前使用） */
-  fetchCloudPreset: (fileName, renameIfTaken, releaseVersion) =>
-    call('fetchCloudPreset', 'fetch_cloud_preset', { fileName, renameIfTaken, releaseVersion }),
+  fetchCloudPreset: (fileName, renameIfTaken, releaseVersion, opId) =>
+    call(
+      'fetchCloudPreset',
+      'fetch_cloud_preset',
+      { fileName, renameIfTaken, releaseVersion, opId: opId ?? null },
+      opId,
+    ),
   clearActivePreset: () => call('clearActivePreset', 'clear_active_preset'),
   checkRemoteUpdate: () => call('checkRemoteUpdate', 'check_remote_update'),
   applyRemoteUpdate: () => call('applyRemoteUpdate', 'apply_remote_update'),

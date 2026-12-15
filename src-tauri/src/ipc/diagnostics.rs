@@ -43,6 +43,28 @@ pub struct UiEvent {
     pub page: Option<String>,
     #[serde(default)]
     pub detail: Option<String>,
+    /// 一次完整用户操作的号（前端生成，显式传给同一次动作打出的多条命令）
+    #[serde(default)]
+    pub op_id: Option<String>,
+    /// 操作类型：`preset.update` / `preset.download` / `preset.use` / `preset.source.switch`
+    #[serde(default)]
+    pub action: Option<String>,
+    #[serde(default)]
+    pub target: Option<String>,
+    /// 触发这个动作的界面对象（`data-debug-id`）
+    #[serde(default)]
+    pub debug_id: Option<String>,
+    /// 阶段名（`op.stage` 行）
+    #[serde(default)]
+    pub stage: Option<String>,
+    /// `ok` / `failed` / `skipped` / `cancelled`
+    #[serde(default)]
+    pub result: Option<String>,
+    #[serde(default)]
+    pub reason: Option<String>,
+    /// 白名单字段的 JSON 串，≤512 字
+    #[serde(default)]
+    pub data: Option<String>,
 }
 
 /// 导出清单里的一份。
@@ -97,6 +119,14 @@ pub fn log_ui_events(app: AppHandle, events: Vec<UiEvent>) -> Result<(), AppErro
         tracing::info!(
             target: "ui",
             page = ev.page.as_deref().unwrap_or("-"),
+            op_id = ev.op_id.as_deref().unwrap_or("-"),
+            action = ev.action.as_deref().unwrap_or("-"),
+            target = ev.target.as_deref().unwrap_or("-"),
+            debug_id = ev.debug_id.as_deref().unwrap_or("-"),
+            stage = ev.stage.as_deref().unwrap_or("-"),
+            result = ev.result.as_deref().unwrap_or("-"),
+            reason = ev.reason.as_deref().unwrap_or("-"),
+            data = cut(ev.data.as_deref().unwrap_or(""), 512),
             detail = ev.detail.as_deref().unwrap_or(""),
             "{}",
             cut(&ev.event, 48)

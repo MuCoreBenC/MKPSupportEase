@@ -174,6 +174,123 @@ fn traced_bare<T>(
     out
 }
 
+/* ---------- 主链路命令的 op 包装（带 op_id） ---------- */
+
+/// 与 [`traced`] 同一条包装，但额外拿一个前端生成的 `op_id`：
+///
+/// - span 多带一个 `op_id` 字段（翻日志时能按同一次操作把几条命令串起来）；
+/// - 构造一个 [`crate::obs::op::OpTrace`] 显式传给业务闭包，业务自己记阶段；
+/// - 失败时统一补一条 `stage = "command", result = "failed"` 的行（原因取稳定错误码）；
+/// - **`trace_id` 逻辑一个字没改**：每条命令仍各自生成一个。
+///
+/// 缺 `op_id` 时 `OpTrace` 是空操作 —— 老调用点与测试的行为不变。
+pub(crate) fn traced_op<T>(
+    name: &'static str,
+    op_id: Option<String>,
+    action: &'static str,
+    target: impl Into<String>,
+    f: impl FnOnce(&str, &crate::obs::op::OpTrace) -> Result<T, AppError>,
+) -> Result<T, AppError> {
+    #[cfg(not(feature = "workbench"))]
+    {
+        traced_bare_op(name, op_id, action, target, f)
+    }
+    #[cfg(feature = "workbench")]
+    {
+        traced_with_req_op(name, op_id, action, target, f)
+    }
+}
+
+#[cfg(not(feature = "workbench"))]
+fn traced_bare_op<T>(
+    name: &'static str,
+    op_id: Option<String>,
+    action: &'static str,
+    target: impl Into<String>,
+    f: impl FnOnce(&str, &crate::obs::op::OpTrace) -> Result<T, AppError>,
+) -> Result<T, AppError> {
+    use crate::obs::op::OpTrace;
+    let op = OpTrace::new(op_id, action, target);
+    let trace_id = new_trace_id();
+    let span = tracing::debug_span!(
+        "ipc",
+        command = name,
+        trace_id = %trace_id,
+        op_id = op.op_id().unwrap_or("-")
+    );
+    let _guard = span.enter();
+    match f(&trace_id, &op) {
+        Ok(v) => {
+            tracing::debug!("ok");
+            Ok(v)
+        }
+        Err(e) => {
+            op.fail_with("command", &e);
+            tracing::warn!(
+                op_id = op.op_id().unwrap_or("-"),
+                code = ?e.code,
+                message_code = ?e.message_code,
+                detail = ?e.detail,
+                "{}",
+                e.text()
+            );
+            Err(e.text_err().with_trace(&trace_id))
+        }
+    }
+}
+
+#[cfg(feature = "workbench")]
+fn traced_with_req_op<T>(
+    name: &'static str,
+    op_id: Option<String>,
+    action: &'static str,
+    target: impl Into<String>,
+    f: impl FnOnce(&str, &crate::obs::op::OpTrace) -> Result<T, AppError>,
+) -> Result<T, AppError> {
+    use crate::obs::op::OpTrace;
+    let op = OpTrace::new(op_id, action, target);
+    let trace_id = new_trace_id();
+    let span = tracing::debug_span!(
+        "ipc",
+        command = name,
+        trace_id = %trace_id,
+        op_id = op.op_id().unwrap_or("-")
+    );
+    let _guard = span.enter();
+    let previous = crate::workbench::app::enter_command(name);
+    let req = crate::workbench::app::current_req().unwrap_or_default();
+    let out = match f(&trace_id, &op) {
+        Ok(v) => {
+            tracing::debug!("ok");
+            Ok(v)
+        }
+        Err(e) => {
+            op.fail_with("command", &e);
+            tracing::warn!(
+                req = %req,
+                op_id = op.op_id().unwrap_or("-"),
+                code = ?e.code,
+                message_code = ?e.message_code,
+                detail = ?e.detail,
+                "{}",
+                e.text()
+            );
+            emit_receipt(name, &req, false);
+            let e = AppError {
+                detail: Some(match e.detail {
+                    Some(d) if !d.is_empty() => format!("{d}\n(req={req})"),
+                    _ => format!("req={req}"),
+                }),
+                ..e
+            };
+            Err(e.text_err().with_trace(&trace_id))
+        }
+    };
+    crate::workbench::app::remember_req(&req);
+    crate::workbench::app::leave_command(previous);
+    out
+}
+
 /// 把"刚跑完的这一笔"记进会话层（工作台档）。
 ///
 /// 不 emit：`traced` 手上没有 `AppHandle`。写进会话层由前端**已经有的**轮询取走

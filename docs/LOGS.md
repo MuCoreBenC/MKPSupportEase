@@ -23,6 +23,29 @@
 
 一次点击打出来的七八条命令是同一个批次（400 ms / 64 条一批），日志里靠时间相邻读得出来。
 
+### 结构化字段与操作生命周期（2026-12-15）
+
+主链路（预设列表 / 详情卡 / 更新 / 使用 / 兼容三行 / 数据来源）的点击与动作带稳定对象标识和
+操作号；每条 `ui.log` 行平铺这些字段（缺省写 `-` 或空串）：
+
+```text
+page  op_id  action  target  debug_id  stage  result  reason  data  detail
+```
+
+- **`data-debug-id`** → 点击事件里的 `debug_id`。对象表由 `npm run debug-ids` 生成到
+  [`DEBUG-IDS.md`](DEBUG-IDS.md)，闸脚本 `scripts/check-debug-ids.mjs` 在 `npm run lint` 里。
+- **`op_id`**（uuid v7，前端生成、显式传给命中的多条命令）：一次用户操作一个号；
+  `traceId` 仍按每条 IPC 命令各自生成，两套号不能互替。后端 `traced_op` 把 `op_id` 放进 span
+  并写阶段行；前后端各自的行按 `op_id` 关联。
+- **事件**：`op.start`（`opId/action/target/debugId`）、`op.stage`（`stage/result/reason/data`，
+  `result` ∈ `ok` / `skipped` / `failed`）、`op.end`（`result/reason/data`）。
+  业务出错时 `traced_op` 补一条 `stage=command, result=failed, reason=<稳定错误码>`。
+- **`data`**：白名单键的 JSON 串 ≤512 字（SHA / 版本 / 记录号 / 结论 / 来源 / 计数等），
+  **不记参数值、正文、自定义地址原文**；白名单两处同表：`src/app/log/op.ts` 与
+  `src-tauri/src/obs/op.rs`。
+- **Rust 阶段行**用 `tracing::info!(target: "ui", …)` 写同一份 `ui.log`（不走应用日志）。
+- 一次操作各阶段的表与跳过原因见 [`BUG-INTAKE.md`](BUG-INTAKE.md) §6；调查流程见其 §2。
+
 ## 留多久
 
 按天滚动，**14 天 + 三流合计 20 MiB 双限**，谁先超就从最旧的删（`obs::rotation`）。
@@ -58,6 +81,9 @@ logs/hook.log.<日期>
 
 界面上每条错误都带 `traceId`（uuid v7，前 48 位是毫秒时间戳，按字典序排 = 按时间排）。
 `grep <traceId> logs/*` 能把那一次调用的 span 与失败原因整段捞出来。
+
+按一次用户操作捞（跨多条命令与前后端阶段）：`grep '<opId>' logs/ui.log.*`。
+缺日志不等于函数没执行（可能没走到 / 写失败 / 滚动清理）；取证口径见 [`BUG-INTAKE.md`](BUG-INTAKE.md)。
 
 ## 命令
 

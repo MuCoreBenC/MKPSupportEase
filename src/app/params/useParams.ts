@@ -47,6 +47,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, errorText } from '../../api'
+import { startOp } from '../log/op'
 import { msg, useLocale, useT, type StringKey, type Text, type Tr } from '../../i18n'
 import {
   localizeMachines,
@@ -1064,9 +1065,14 @@ export function useParams(opts: UseParamsOptions = {}): Params {
            */
           if (decisions.length > 0 && path !== null) {
             setSyncBusy(true)
-            void api.applyPresetParamDecisions(path, decisions, historyContentId).then(
+            const op = startOp({
+              action: 'preset.update',
+              target: done.fileName,
+            })
+            void api.applyPresetParamDecisions(path, decisions, historyContentId, op.id).then(
               (v) => {
                 setSyncBusy(false)
+                op.end('ok')
                 setSync(v)
                 setSyncDecisions({})
                 setFileReload((n) => n + 1)
@@ -1075,6 +1081,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
               },
               (e: unknown) => {
                 setSyncBusy(false)
+                op.end('failed', 'apply_failed')
                 setSavedTone('warn')
                 setSavedNote(
                   msg('params.saved.syncFailed', {

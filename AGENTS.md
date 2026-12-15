@@ -270,6 +270,25 @@ docs/PRESET-UPDATE-SPEC.md   「动作 × 决定 → 状态」的唯一规格
 
 注释答"现在为什么是这样"，不写"以前怎样、哪天谁改的、作者当时说了什么"。
 历史在 `git log -p`。判据名与错误文案同理。
+
+### 8.6 问题定位纪律（截图 / 圈选 / 文字）
+
+用户用截图、圈选或一句现象指出问题时，**先定位对象、再动手**。按
+[`docs/BUG-INTAKE.md`](docs/BUG-INTAKE.md) 走，不靠猜：
+
+1. **先对象**：`data-debug-id` → `docs/DEBUG-IDS.md` → 组件 / 页面 / 功能；找不到标识就不猜组件。
+   新的主链路控件补 `data-debug-id` 后重跑 `npm run debug-ids`（闸在 `npm run lint`）。
+2. **先出五段再改码**：`对象 / 功能 / 代码入口 / 已证实证据 / 未知`。
+   证据不足时**不得自行认定原因，也不得直接开始修改**；只出理解报告，等作者确认范围。
+3. **三层分开**：已证实事实 / 合理推测 / 未知。每条判断要能追到具体证据（`opId` / `traceId` /
+   文件路径 + SHA / 文档章节 / 日志行）；推测不许写成事实。
+4. **缺日志 ≠ 函数没执行**：`ui.log` 没那一行，可能没走到、也可能写失败或滚掉了。
+   必须用其他证据交叉验证：文件 SHA、文件尾 `[mkp_source]`、`run/provenance.json`、
+   `run/download-records.json`、`run/download-tx/`、`run/app-state.json` 与源码分支。
+   `op.stage` 里明写 `result=skipped` + `reason` 的才是「明确没走那条分支」。
+5. **不为单个 Bug 造专用日志**：阶段记录写进现有 `ui.log` 流（`op.start` / `op.stage` /
+   `op.end`），不改业务行为、不新建持久账本。
+
 ## 9. 界面文字
 
 **文字是布局的补丁。** 判据只有一句：删掉它，用户会不会做错？不会就删。

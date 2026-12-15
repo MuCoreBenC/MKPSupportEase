@@ -56,7 +56,8 @@ use tauri::AppHandle;
 
 use crate::error::AppError;
 use crate::fsx::paths::{internal_root, user_root};
-use crate::ipc::traced;
+use crate::ipc::traced_op;
+use crate::obs::op::OpTrace;
 use crate::presetdata::params as param_alg;
 use crate::presetdata::patch::FieldEdit;
 use crate::runtime;
@@ -139,21 +140,40 @@ pub async fn get_preset_param_sync(
     path: String,
     fetch_missing: Option<bool>,
     content_id: Option<String>,
+    op_id: Option<String>,
 ) -> Result<Option<PresetParamSyncDto>, AppError> {
     let handle = app.clone();
     let fetch = fetch_missing.unwrap_or(false);
+    let target = file_name_of(&path);
     tauri::async_runtime::spawn_blocking(move || {
-        traced("getPresetParamSync", |_| {
-            let root = internal_root(&handle)?;
-            let user = user_root(&handle)?;
-            /* 拷贝件不认云端 ⇒ 整本账都不给它（连目录都不必读） */
-            if !runtime::app_state::copies_follow_cloud(&root)?
-                && runtime::source_ledger::copy_paths(&root).contains(&path)
-            {
-                return Ok(None);
-            }
-            sync_at_with_content(&root, &user, &path, fetch, content_id.as_deref()).map(Some)
-        })
+        traced_op(
+            "getPresetParamSync",
+            op_id,
+            "preset.update",
+            target,
+            |_, op| {
+                let root = internal_root(&handle)?;
+                let user = user_root(&handle)?;
+                /* 拷贝件不认云端 ⇒ 整本账都不给它（连目录都不必读） */
+                if !runtime::app_state::copies_follow_cloud(&root)?
+                    && runtime::source_ledger::copy_paths(&root).contains(&path)
+                {
+                    op.skip("param_sync_read", "copy_not_following_cloud");
+                    return Ok(None);
+                }
+                let out = sync_at_with_content(&root, &user, &path, fetch, content_id.as_deref())?;
+                op.stage(
+                    "param_sync_read",
+                    Some(serde_json::json!({
+                        "cloudReady": out.cloud_ready,
+                        "pending": out.pending_count,
+                        "shaAfter": out.current_sha256,
+                        "version": out.version_id,
+                    })),
+                );
+                Ok(Some(out))
+            },
+        )
     })
     .await
     .map_err(|e| {
@@ -171,23 +191,42 @@ pub async fn apply_preset_param_decisions(
     path: String,
     decisions: Vec<ParamDecisionDto>,
     content_id: Option<String>,
+    op_id: Option<String>,
 ) -> Result<PresetParamSyncDto, AppError> {
     let handle = app.clone();
+    let target = file_name_of(&path);
     tauri::async_runtime::spawn_blocking(move || {
-        traced("applyPresetParamDecisions", |_| {
-            let root = internal_root(&handle)?;
-            let user = user_root(&handle)?;
-            let out =
-                apply_at_with_content(&root, &user, &path, &decisions, content_id.as_deref())?;
-            /* 状态账（决定）改了 → 广播（docs/APP-STATE.md §3.5） */
-            super::notify_app_state(&handle);
-            Ok(out)
-        })
+        traced_op(
+            "applyPresetParamDecisions",
+            op_id,
+            "preset.update",
+            target,
+            |_, op| {
+                let root = internal_root(&handle)?;
+                let user = user_root(&handle)?;
+                let out = apply_at_with_content(
+                    &root,
+                    &user,
+                    &path,
+                    &decisions,
+                    content_id.as_deref(),
+                    op,
+                )?;
+                /* 状态账（决定）改了 → 广播（docs/APP-STATE.md §3.5） */
+                super::notify_app_state(&handle);
+                Ok(out)
+            },
+        )
     })
     .await
     .map_err(|e| {
         AppError::internal(messages::text("ui.ipc.param_sync.107", &[])).with_detail(e.to_string())
     })?
+}
+
+/// `target` 只写文件名：路径里可能带家目录（导出脱敏之外也不往交互日志塞长路径）
+fn file_name_of(path: &str) -> String {
+    path.rsplit(['/', '\\']).next().unwrap_or(path).to_owned()
 }
 
 /* ---------- 读 ---------- */
@@ -622,7 +661,8 @@ fn apply_at(
     path: &str,
     decisions: &[ParamDecisionDto],
 ) -> Result<PresetParamSyncDto, AppError> {
-    apply_at_with_content(root, user, path, decisions, None)
+    let op = OpTrace::new(None, "preset.update", file_name_of(path));
+    apply_at_with_content(root, user, path, decisions, None, &op)
 }
 
 fn apply_at_with_content(
@@ -631,6 +671,7 @@ fn apply_at_with_content(
     path: &str,
     decisions: &[ParamDecisionDto],
     content_id: Option<&str>,
+    op: &OpTrace,
 ) -> Result<PresetParamSyncDto, AppError> {
     runtime::local::check_local_prefix(path)?;
 
@@ -656,6 +697,13 @@ fn apply_at_with_content(
             &[],
         )));
     };
+    op.stage(
+        "cloud_resolved",
+        Some(serde_json::json!({
+            "shaAfter": current_sha.as_str(),
+            "fileName": file_name_of(&cloud_path),
+        })),
+    );
     let catalog = runtime::load_released_catalog(root)?;
     let defs = &catalog.registry.params;
     let local_text = runtime::local::read_text(user, path)?;
@@ -698,6 +746,10 @@ fn apply_at_with_content(
         }
         kinds.insert(d.param_key.as_str(), kind);
     }
+    op.stage(
+        "decisions_validated",
+        Some(serde_json::json!({ "count": decisions.len() })),
+    );
 
     /*
      * 骨架上的值：采用 ⇒ 云端新值（= 骨架本来就写着它，不用改）；
@@ -722,6 +774,10 @@ fn apply_at_with_content(
         edits.push(FieldEdit::new(key.to_owned(), want.clone()));
     }
     let skeleton = param_alg::apply_param_edits(&cloud_text, defs, &edits)?;
+    op.stage(
+        "skeleton_merged",
+        Some(serde_json::json!({ "count": edits.len() })),
+    );
 
     /*
      * 来源记录推不推到云端当前版，看**这一批之后还有没有落下的待处理项**：
@@ -749,6 +805,18 @@ fn apply_at_with_content(
         .as_ref()
         .and_then(|p| p.latest_version().cloned())
         .unwrap_or_default();
+    /* 诊断快照：只读，读失败不影响更新本身 */
+    let facts_before =
+        runtime::situation::local_facts_of(root, path, Some(&local_text), previous.as_ref()).ok();
+    op.stage(
+        "before_state",
+        Some(serde_json::json!({
+            "shaBefore": runtime::download_tx::hex_sha256(local_text.as_bytes()),
+            "versionBefore": before_based_on.as_deref(),
+            "recordIdBefore": facts_before.as_ref().and_then(|f| f.record_id.clone()),
+            "compat": facts_before.as_ref().map(|f| f.compatibility.is_some()),
+        })),
+    );
     let next = if remaining == 0 {
         /* 整份接受这一版：追加一条履历（**旧条目一个字不改**） */
         let dev_rev = catalog.development_revision.as_deref().and_then(|r| {
@@ -825,6 +893,14 @@ fn apply_at_with_content(
         );
         runtime::provenance::rewrite_keeping_provenance(&skeleton, previous.as_ref())
     };
+    op.stage(
+        "provenance_prepared",
+        Some(serde_json::json!({
+            "count": remaining,
+            "fileName": cloud_file.as_str(),
+            "shaAfter": current_sha.as_str(),
+        })),
+    );
 
     /*
      * **草稿事务的判定半边**（写盘前，纯读）：改没改只认参数值
@@ -839,13 +915,27 @@ fn apply_at_with_content(
         path,
         runtime::app_state::draft(root)?.as_ref(),
     )?;
+    op.stage(
+        "draft_checked",
+        Some(serde_json::json!({ "changed": draft_follow.is_some() })),
+    );
 
     /*
      * 算出来与原文一样就**不写盘**：一次空操作不该刷新 mtime
      * （与 [`super::preset_params::save_preset_params`] 同一条规矩）。
      */
     if next != local_text {
-        runtime::local::write_text(user, path, &next)?;
+        if let Err(e) = runtime::local::write_text(user, path, &next) {
+            op.fail_with("file_written", &e);
+            return Err(e);
+        }
+        op.stage(
+            "file_written",
+            Some(serde_json::json!({
+                "shaAfter": runtime::download_tx::hex_sha256(next.as_bytes()),
+                "changed": true,
+            })),
+        );
         /*
          * 事务提交第二半：草稿跟随换成新正文。失败就把这一份文件退回写之前的正文 ——
          * 不许留下"文件是新的、草稿还是旧的"这种半笔状态（界面又要靠重启才能自洽）。
@@ -858,8 +948,12 @@ fn apply_at_with_content(
                 &runtime::provenance::strip_for_compare(&next),
             ) {
                 let _ = runtime::local::write_text(user, path, &local_text);
+                op.fail_with("draft_followed", &e);
                 return Err(e);
             }
+            op.stage("draft_followed", Some(serde_json::json!({ "count": 1 })));
+        } else {
+            op.skip("draft_followed", "no_following_draft");
         }
         /*
          * ★ 原文镜像：只有"这次合并的结果与云端当前版逐字节一致"（逐项全部采用）
@@ -870,14 +964,23 @@ fn apply_at_with_content(
         if runtime::provenance::strip_for_compare(&next)
             == runtime::provenance::strip_for_compare(&cloud_text)
         {
-            let _ = runtime::baseline::refresh_origin_copy(root, user, path);
+            match runtime::baseline::refresh_origin_copy(root, user, path) {
+                Ok(()) => op.stage("origin_baseline", None),
+                Err(e) => op.fail_with("origin_baseline", &e),
+            }
+        } else {
+            op.skip("origin_baseline", "content_not_identical_to_cloud");
         }
         /*
          * **「上次云端值」滚动**：这一趟把这份对齐到了新云端，被换下来的那一版
          * 就成为新的「上次云端」。记不上不影响更新本身（附加信息，与出处账同口径）。
          */
-        if let Err(e) = roll_origins(root, path, &before, before_based_on.as_deref(), &cloud) {
-            tracing::warn!(error = %e, "「上次云端值」没滚上，界面会退回旧口径");
+        match roll_origins(root, path, &before, before_based_on.as_deref(), &cloud) {
+            Ok(()) => op.stage("origins_rolled", None),
+            Err(e) => {
+                op.fail_with("origins_rolled", &e);
+                tracing::warn!(error = %e, "「上次云端值」没滚上，界面会退回旧口径");
+            }
         }
         /*
          * 来路账跟着前进：剩下的待处理项为 0 ⇒ 这份已经对齐到当前云端版，
@@ -901,7 +1004,8 @@ fn apply_at_with_content(
                 fallback_from_version: None,
                 fallback_reason: None,
             };
-            let _ = runtime::source_ledger::record_baseline(
+            let version = release.as_ref().map(|r| r.version.clone());
+            let ledger = runtime::source_ledger::record_baseline(
                 root,
                 path,
                 None,
@@ -909,7 +1013,25 @@ fn apply_at_with_content(
                 &stamp,
                 Some(&current_sha),
             );
+            match ledger {
+                Ok(_) => op.stage(
+                    "source_ledger_updated",
+                    Some(serde_json::json!({
+                        "version": version,
+                        "shaAfter": current_sha.as_str(),
+                    })),
+                ),
+                Err(e) => op.fail_with("source_ledger_updated", &e),
+            }
+        } else {
+            op.skip("source_ledger_updated", "remaining_pending_items");
         }
+    } else {
+        op.skip("file_written", "content_identical");
+        op.skip("draft_followed", "content_identical");
+        op.skip("origin_baseline", "content_identical");
+        op.skip("origins_rolled", "content_identical");
+        op.skip("source_ledger_updated", "content_identical");
     }
 
     let record: Vec<(String, ParamDecision)> = kinds
@@ -937,6 +1059,7 @@ fn apply_at_with_content(
             .collect();
         let joined = decided.join(",");
         if let Err(e) = runtime::app_state::record_param_decisions(root, path, &record) {
+            op.fail_with("param_decisions_recorded", &e);
             tracing::warn!(
                 path = %path,
                 decisions = %joined,
@@ -945,6 +1068,10 @@ fn apply_at_with_content(
             );
             return Err(e);
         }
+        op.stage(
+            "param_decisions_recorded",
+            Some(serde_json::json!({ "count": record.len() })),
+        );
         tracing::info!(
             path = %path,
             serial = None::<u64>,
@@ -953,9 +1080,40 @@ fn apply_at_with_content(
             decisions = %joined,
             "云端更新表态已落"
         );
+    } else {
+        op.skip("param_decisions_recorded", "no_decisions");
     }
 
-    sync_at(root, user, path, false)
+    /* 这条写路径的事实：不建下载事务、不写下载流水（兼容快照住在流水里） */
+    op.skip(
+        "download_record_updated",
+        "apply_path_does_not_write_download_records",
+    );
+    op.skip(
+        "download_transaction",
+        "apply_path_does_not_use_download_tx",
+    );
+
+    let after = sync_at(root, user, path, false)?;
+    let final_text = if next != local_text {
+        next.as_str()
+    } else {
+        local_text.as_str()
+    };
+    let final_tail = runtime::provenance::parse(final_text);
+    let facts_after =
+        runtime::situation::local_facts_of(root, path, Some(final_text), final_tail.as_ref()).ok();
+    op.stage(
+        "result_after",
+        Some(serde_json::json!({
+            "shaAfter": runtime::download_tx::hex_sha256(final_text.as_bytes()),
+            "recordIdAfter": facts_after.as_ref().and_then(|f| f.record_id.clone()),
+            "compat": facts_after.as_ref().map(|f| f.compatibility.is_some()),
+            "pending": after.pending_count,
+            "cloudReady": after.cloud_ready,
+        })),
+    );
+    Ok(after)
 }
 
 /// 云端当前版的正文 + 它在目录里的路径（来源记录那行 `based_on` 写它）。

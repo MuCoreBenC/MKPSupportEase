@@ -95,6 +95,7 @@ import { deliveryMutated, sourceMutated, useSourceRevision } from '../state/deli
 import { appStateMutated, useLocalePref, useThemePref } from '../state/appState'
 /* 界面动作记录：开关 / 主题 / 语言 / 更新渠道与那枚翻转插画（2026-11-12） */
 import { track } from '../log/track'
+import { startOp } from '../log/op'
 import {
   SLICER_CHOOSE,
   slicerOptionsOf,
@@ -1012,16 +1013,22 @@ export default function PageSettings({
       return
     }
     if (busy) return
+    const op = startOp({
+      action: 'preset.source.switch',
+      target: next,
+      debugId: 'preset.source.selector',
+    })
     setBusy(true)
     setMode(next)
     try {
-      const got = await api.setPresetSource(next)
+      const got = await api.setPresetSource(next, null, op.id)
       if (got === null) {
         /* 演示后端没有内置源（真机必有）：选内置 = 回到"没配"，如实照做 */
         setSource(null)
         setMode(next)
         setCustomOpen(false)
         sourceChanged()
+        op.end('ok', 'unconfigured')
         return
       }
       setSource(got)
@@ -1029,7 +1036,9 @@ export default function PageSettings({
       setCustomOpen(false)
       setNote({ text: msg('settings.advanced.switched', { label: got.label }) })
       await afterSourceChanged()
+      op.end('ok', undefined, { modeAfter: got.mode })
     } catch (e) {
+      op.end('failed', 'source_switch_failed')
       setMode((source?.mode as Mode | undefined) ?? 'github')
       setNote({
         text: msg('settings.advanced.switchFailed', { label: effectiveLabel }),
@@ -1330,6 +1339,11 @@ export default function PageSettings({
    */
   const apply = async () => {
     if (busy) return
+    const op = startOp({
+      action: 'preset.source.switch',
+      target: 'custom',
+      debugId: 'preset.source.selector',
+    })
     setBusy(true)
     setNote(null)
     const address = draft.trim()
@@ -1340,14 +1354,16 @@ export default function PageSettings({
      */
     setAddrHistory((prev) => [address, ...prev.filter((x) => x !== address)].slice(0, ADDR_HISTORY_MAX))
     try {
-      const got = await api.setPresetSource('custom', address)
+      const got = await api.setPresetSource('custom', address, op.id)
       setSource(got)
       /* 写进去了才把勾落在自定义上（写之前那个勾一直停在生效的那一档） */
       setMode('custom')
       setCustomOpen(true)
       /* 地址生效了还要**当场把目录同步过来** —— 不然界面停在旧目录直到重启 */
       await afterSourceChanged()
+      op.end('ok')
     } catch (e) {
+      op.end('failed', 'custom_source_failed')
       setNote({
         text: msg('settings.advanced.applyFailed', { label: effectiveLabel }),
         bad: true,
@@ -2174,7 +2190,7 @@ export default function PageSettings({
           <div className={s.ctl}>
             {/* ★ 两个固定档 = 防错第一道：用户没有输错地址的机会，选上**立即生效**；
                 自定义那一档选上只展开下面的输入区（见 `pick`） */}
-            <span className={s.sourcePick}>
+            <span className={s.sourcePick} data-debug-id="preset.source.selector">
               <SelectField
                 label={tr('settings.advanced.sourceLabel')}
                 options={sourceOptions}
