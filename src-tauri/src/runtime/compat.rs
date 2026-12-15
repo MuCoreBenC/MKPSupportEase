@@ -177,10 +177,21 @@ fn judge_field(decl: &Declaration<'_>, client: &ClientFacts<'_>) -> SegmentVerdi
     if decl.required_fields.is_empty() {
         return SegmentVerdict::ok();
     }
+    /*
+     * 比较口径统一到**末段**：`requiredFields` 历史上是裸名（`compatProbeA`），
+     * 能力清单 `parsed` 是 `section.key`（`toolhead.compatProbeA`）。
+     * 参数名跨 section 唯一，末段足够；只比路径会让两边永远不相等。
+     */
+    fn leaf(p: &str) -> &str {
+        p.rsplit('.').next().unwrap_or(p)
+    }
     let missing: Vec<String> = decl
         .required_fields
         .iter()
-        .filter(|need| !client.parsed.iter().any(|p| p == *need))
+        .filter(|need| {
+            let want = leaf(need);
+            !client.parsed.iter().any(|p| leaf(p) == want)
+        })
         .cloned()
         .collect();
     if missing.is_empty() {
@@ -354,5 +365,22 @@ mod tests {
                 .pass,
             Some(false)
         );
+    }
+
+    /// `requiredFields` 是裸名（`compatProbeA`），能力清单是 `section.key`：
+    /// 按末段比较，两者同名即满足。
+    #[test]
+    fn field_requirements_match_by_leaf_name() {
+        let t = names(&["0.0.20-preview.8"]);
+        let caps: Vec<String> = Vec::new();
+        let fields = names(&["compatProbeA"]);
+        let parsed = names(&["toolhead.compatProbeA", "wiping.wiper_x"]);
+        let c: Vec<String> = Vec::new();
+        let v = judge(
+            &decl(&t, Some(2), &caps, &fields),
+            &client("0.0.20-preview.8", &[1, 2], &c, &parsed),
+        );
+        assert_eq!(v.field.pass, Some(true));
+        assert_eq!(v.compatible, Some(true));
     }
 }

@@ -216,6 +216,14 @@ mod tests {
             "每个解析字段都要有消费级别"
         );
         assert!(m.parsed.contains(&"toolhead.MKP_retract".to_owned()));
+        assert!(
+            m.parsed.iter().any(|p| p == "toolhead.compatProbeA"),
+            "parsed 缺 compatProbeA：{:?}",
+            m.parsed
+                .iter()
+                .filter(|p| p.contains("compat"))
+                .collect::<Vec<_>>()
+        );
         assert_eq!(m.contract_hash.len(), 64, "契约哈希是 SHA-256");
     }
 

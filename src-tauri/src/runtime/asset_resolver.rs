@@ -88,8 +88,12 @@ pub struct ResolveInput<'a> {
     pub field_manifest: Option<&'a super::structure::FieldManifest>,
 }
 
-/// 最终兼容判定：结构版本 + 必需能力 + 客户端适用范围。
-/// 范围由结构签名对应的规则给出，不在资产里手写第二份。
+/// 最终兼容判定：委托 `compat::judge` 四段判，再映射回本模块的结果枚举。
+///
+/// - 范围：**发布自带优先**（`AssetRelease.client_version_range`），缺了才退目录规则；
+/// - 自洽：`required_fields` 必须都在这份发布自己的 manifest 里（缺 ⇒ 声明无效）；
+/// - 客户端能力：`required_fields` 必须都在 `capability::manifest().parsed` 里；
+/// - 不再读发布方登记的 `clientFields`（已退役）。
 fn judge_compatibility(
     compat: &super::catalog::Compatibility,
     rules: &[CompatibilityRule],
@@ -99,46 +103,7 @@ fn judge_compatibility(
     required_fields: &[String],
     declared_range: Option<&super::catalog::ClientVersionRange>,
 ) -> (CompatResult, Option<super::structure::FieldVerdict>) {
-    if !client.supports_schema(compat.schema_version) {
-        return (CompatResult::UnsupportedSchema, None);
-    }
-    for need in &compat.required_capabilities {
-        if !client.has_capability(need) {
-            return (CompatResult::MissingCapability, None);
-        }
-    }
-    /*
-     * 客户端版本范围：**发布自带优先**（`AssetRelease.client_version_range`），
-     * 缺了才退目录规则（按 schema_version + capabilities 找条目）。
-     * 缺客户端版本 / 两处都没声明 ⇒ 不据此拒绝（老体系/测试夹具照常走）。
-     */
-    let in_rule = rules.iter().find(|r| {
-        r.schema_version == compat.schema_version
-            && r.required_capabilities == compat.required_capabilities
-    });
-    let declared = declared_range.filter(|r| r.min.is_some() || r.max_exclusive.is_some());
-    let min_client = declared
-        .and_then(|r| r.min.as_deref())
-        .or_else(|| in_rule.map(|r| r.min_client.as_str()));
-    let max_exclusive = declared
-        .and_then(|r| r.max_exclusive.as_deref())
-        .or_else(|| in_rule.and_then(|r| r.max_client_exclusive.as_deref()));
-    if let Some(client_version) = client.client_version.as_deref() {
-        if let Some(min) = min_client {
-            if !super::structure::client_in_range(client_version, min, max_exclusive) {
-                /* 版本不符单独一档：不再借用 `UnsupportedSchema` 的语义 */
-                return (CompatResult::OutOfClientRange, None);
-            }
-        }
-    }
-    /*
-     * 字段段（M2）：发布自洽 与 客户端能力**分开**。
-     *
-     * 1) 自洽：required_fields 必须都在**这份发布自己的 manifest** 里（缺 ⇒ 声明无效）；
-     * 2) 客户端：required_fields 必须都在**客户端自己的能力清单** `parsed` 里
-     *    （缺 ⇒ 客户端不兼容）；
-     * 不再读发布方手写的 `clientFields` 判"客户端认识哪些字段"。
-     */
+    /* 发布自洽：声明的必需字段必须在发布自己的 manifest 里（缺了是声明无效，不是客户端问题）。 */
     let manifest = release_manifest.or(catalog_manifest);
     if !required_fields.is_empty() {
         let present: std::collections::BTreeSet<&str> = manifest
@@ -168,31 +133,65 @@ fn judge_compatibility(
                 }),
             );
         }
-        let caps = super::capability::manifest();
-        let known: std::collections::BTreeSet<&str> = caps
-            .parsed
-            .iter()
-            .map(|p| p.rsplit('.').next().unwrap_or(p.as_str()))
-            .collect();
-        let missing_client: Vec<String> = required_fields
-            .iter()
-            .filter(|name| !known.contains(name.as_str()))
-            .cloned()
-            .collect();
-        if !missing_client.is_empty() {
-            return (
-                CompatResult::MissingCapability,
-                Some(super::structure::FieldVerdict {
-                    verdict: "Incompatible",
-                    missing_fields: missing_client.clone(),
-                    reason: format!(
-                        "客户端不认识字段 {}，需要更新客户端",
-                        missing_client.join("、")
-                    ),
-                    ..Default::default()
-                }),
-            );
-        }
+    }
+
+    /*
+     * 版本范围：发布自带优先，缺了才退目录规则（按 schema_version + capabilities 找条目）。
+     * `targetClientVersions` 名单已在 `resolve_one` 的候选过滤里先判过，这里只判区间。
+     */
+    let in_rule = rules.iter().find(|r| {
+        r.schema_version == compat.schema_version
+            && r.required_capabilities == compat.required_capabilities
+    });
+    let declared = declared_range.filter(|r| r.min.is_some() || r.max_exclusive.is_some());
+    let min_client = declared
+        .and_then(|r| r.min.as_deref())
+        .or_else(|| in_rule.map(|r| r.min_client.as_str()));
+    let max_exclusive = declared
+        .and_then(|r| r.max_exclusive.as_deref())
+        .or_else(|| in_rule.and_then(|r| r.max_client_exclusive.as_deref()));
+
+    let caps = super::capability::manifest();
+    let facts = super::compat::ClientFacts {
+        version: client.client_version.as_deref().unwrap_or(""),
+        supported_schema_versions: &client.supported_schema_versions,
+        capabilities: &client.capabilities,
+        parsed: &caps.parsed,
+    };
+    let no_targets: Vec<String> = Vec::new();
+    let decl = super::compat::Declaration {
+        targets: &no_targets,
+        min_client,
+        max_client_exclusive: max_exclusive,
+        schema_version: Some(compat.schema_version),
+        required_capabilities: &compat.required_capabilities,
+        required_fields,
+    };
+    let v = super::compat::judge(&decl, &facts);
+
+    /* 段 → 兼容结果：版本不符 / schema 不符 / 缺能力 / 缺字段 各归各的档。 */
+    if v.version.pass == Some(false) {
+        return (CompatResult::OutOfClientRange, None);
+    }
+    if v.schema.pass == Some(false) {
+        return (CompatResult::UnsupportedSchema, None);
+    }
+    if v.capability.pass == Some(false) {
+        return (CompatResult::MissingCapability, None);
+    }
+    if v.field.pass == Some(false) {
+        return (
+            CompatResult::MissingCapability,
+            Some(super::structure::FieldVerdict {
+                verdict: "Incompatible",
+                missing_fields: v.field.missing.clone(),
+                reason: format!(
+                    "客户端不认识字段 {}，需要更新客户端",
+                    v.field.missing.join("、")
+                ),
+                ..Default::default()
+            }),
+        );
     }
     (CompatResult::Compatible, None)
 }
@@ -979,7 +978,12 @@ mod tests {
 
         /* 客户端真能解析的字段（`TomlConfig` 里有）⇒ 兼容 */
         let ok = run(vec!["compatProbeA".into()], &["compatProbeA"]);
-        assert_eq!(ok.compat, CompatResult::Compatible);
+        assert_eq!(
+            ok.compat,
+            CompatResult::Compatible,
+            "field={:?}",
+            ok.field_verdict
+        );
         assert!(ok.chosen.is_some());
 
         /* 客户端不认识的字段 ⇒ 不兼容，并点名缺哪个 */
