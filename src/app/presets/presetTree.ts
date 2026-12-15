@@ -914,22 +914,8 @@ function updateStatusCore(row: {
     case 'current': {
       /*
        * 正文被改过只是本地文件事实（`localSituation.contentModified`），不参与更新判定：
-       * 版本关系是 current 就没有新版可取，按内容一致 / 已是最新作答。
+       * 版本关系是 current 就没有新版可取，更新状态只作答「已是最新」。
        */
-      /*
-       * 内容身份是 current（字节相同），但发布版本已经往前走：用户看到的「已下载版本」
-       * 仍是旧的，不能同时念「已是最新」。这里只改说法，不改基于内容身份的判定，
-       * 也不给更新按钮 —— 没有新内容可取，更新只会白点一次。
-       */
-      const downloaded = facts?.sourceReleaseVersion ?? null
-      const current = row.currentReleaseVersion ?? null
-      if (
-        downloaded !== null &&
-        current !== null &&
-        compareReleaseVersions(current, downloaded) > 0
-      ) {
-        return { ...none, text: 'presets.tree.cloudLocal.contentSame' }
-      }
       return { ...none, text: 'presets.tree.cloudLocal.has' }
     }
     case 'outdated':

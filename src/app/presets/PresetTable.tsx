@@ -1106,12 +1106,22 @@ export default function PresetTable({
               const situation = row.localSituation
               const localVersion =
                 situation?.presetVersion ?? row.basedOnFacts?.sourceReleaseVersion ?? null
-              const lastKind = situation?.lastTransactionKind ?? null
-              const lastClientVersion =
-                situation?.lastClientVersion ?? situation?.clientVersion ?? null
-              const lastBuildKind =
-                situation?.lastClientBuildKind ?? situation?.clientBuildKind ?? null
-              const lastAt = situation?.lastTransactionAt ?? situation?.downloadedUnix ?? null
+              /* 最近操作客户端与时间只认同一条最近成功记录；旧数据退回首次下载记录。 */
+              const hasLastTx = situation?.lastTransactionAt != null
+              const lastKind = hasLastTx
+                ? (situation?.lastTransactionKind ?? null)
+                : situation?.downloadedUnix != null
+                  ? 'download'
+                  : null
+              const lastClientVersion = hasLastTx
+                ? (situation?.lastClientVersion ?? null)
+                : (situation?.clientVersion ?? null)
+              const lastBuildKind = hasLastTx
+                ? (situation?.lastClientBuildKind ?? null)
+                : (situation?.clientBuildKind ?? null)
+              const lastAt = hasLastTx
+                ? (situation?.lastTransactionAt ?? null)
+                : (situation?.downloadedUnix ?? null)
               const buildLabel = clientBuildLabelOf(lastBuildKind, lastClientVersion, tr)
               const lastKindPrefix =
                 lastKind === 'update'
@@ -1119,40 +1129,6 @@ export default function PresetTable({
                   : lastKind === 'download'
                     ? `${tr('presets.transactions.type.download')} · `
                     : ''
-              const downloadedVersionRow =
-                localVersion === null ? null : (
-                  <>
-                    <div className={s.dRow}>
-                      <span className={s.dKey}>
-                        {tr('presets.table.detail.key.localVersion')}
-                      </span>
-                      <span className={s.dVal}>{localVersion}</span>
-                    </div>
-                    <div className={s.dRow}>
-                      <span className={s.dKey}>
-                        {tr('presets.table.detail.key.lastTransactionClient')}
-                      </span>
-                      <span className={s.dVal}>
-                        {lastClientVersion == null
-                          ? tr('presets.table.detail.more.none')
-                          : `${lastKindPrefix}${lastClientVersion}${
-                              buildLabel === null ? '' : ` · ${buildLabel}`
-                            }`}
-                      </span>
-                    </div>
-                    <div className={s.dRow}>
-                      <span className={s.dKey}>
-                        {tr('presets.table.detail.key.lastTransactionTime')}
-                      </span>
-                      <span className={s.dVal}>
-                        {lastAt == null
-                          ? tr('presets.table.detail.more.none')
-                          : (longStatText(new Date(lastAt * 1000).toISOString()) ??
-                            tr(UNKNOWN))}
-                      </span>
-                    </div>
-                  </>
-                )
               const snapshot = situation?.compatibility ?? null
               const verdict = situation?.compat ?? null
               /* 未下载的云端行没有本地判定事实，不画发布范围，避免无意义未知 */
@@ -1183,10 +1159,86 @@ export default function PresetTable({
                * 「最初下载时间」问的是这份字节第一次落地的时刻：流水首条优先。
                * 旧账没有流水时退回运行时索引（那一格会被同版重下刷新，语义不如流水准）。
                */
-              const obtainedUnix =
-                (row.origin === 'local' ? row.localSituation?.firstDownloadedUnix : null) ??
-                row.obtainedUnix ??
-                null
+              const obtainedUnix = situation?.firstDownloadedUnix ?? row.obtainedUnix ?? null
+              const localModifiedText =
+                row.localModifiedText ?? (row.scope === 'local' ? row.modifiedText : null) ?? null
+              const hasLocalFile =
+                row.scope === 'local' || localVersion !== null || row.localModifiedText != null
+              const localFileSection = !hasLocalFile ? null : (
+                <section className={s.dSec}>
+                  <div className={s.dSecHead}>
+                    <Icon name="doc" size={13} className={s.dSecIcon} />
+                    <span>{tr('presets.table.detail.localFileGroup')}</span>
+                  </div>
+                  <div className={s.dKvs}>
+                    <div className={s.dRow}>
+                      <span className={s.dKey}>
+                        {tr('presets.table.detail.key.localVersion')}
+                      </span>
+                      <span className={s.dVal}>{localVersion ?? tr(UNKNOWN)}</span>
+                    </div>
+                    <div className={s.dRow}>
+                      <span className={s.dKey}>
+                        {tr('presets.table.detail.more.modified')}
+                      </span>
+                      <span className={s.dVal}>
+                        {localModifiedText === null
+                          ? tr(UNKNOWN)
+                          : (longStatText(localModifiedText) ?? tr(UNKNOWN))}
+                      </span>
+                    </div>
+                  </div>
+                </section>
+              )
+              const hasDownloadInfo =
+                situation !== undefined ||
+                lastClientVersion !== null ||
+                lastAt !== null ||
+                obtainedUnix !== null
+              const downloadInfoSection = !hasDownloadInfo ? null : (
+                <section className={s.dSec}>
+                  <div className={s.dSecHead}>
+                    <Icon name="clock" size={13} className={s.dSecIcon} />
+                    <span>{tr('presets.table.detail.downloadInfo')}</span>
+                  </div>
+                  <div className={s.dKvs}>
+                    <div className={s.dRow}>
+                      <span className={s.dKey}>
+                        {tr('presets.table.detail.key.lastTransactionClient')}
+                      </span>
+                      <span className={s.dVal}>
+                        {lastClientVersion == null
+                          ? tr('presets.table.detail.more.none')
+                          : `${lastKindPrefix}${lastClientVersion}${
+                              buildLabel === null ? '' : ` · ${buildLabel}`
+                            }`}
+                      </span>
+                    </div>
+                    <div className={s.dRow}>
+                      <span className={s.dKey}>
+                        {tr('presets.table.detail.key.lastTransactionTime')}
+                      </span>
+                      <span className={s.dVal}>
+                        {lastAt == null
+                          ? tr('presets.table.detail.more.none')
+                          : (longStatText(new Date(lastAt * 1000).toISOString()) ??
+                            tr(UNKNOWN))}
+                      </span>
+                    </div>
+                    <div className={s.dRow}>
+                      <span className={s.dKey}>
+                        {tr('presets.table.detail.more.firstObtained')}
+                      </span>
+                      <span className={s.dVal}>
+                        {obtainedUnix != null
+                          ? (longStatText(new Date(obtainedUnix * 1000).toISOString()) ??
+                            tr(UNKNOWN))
+                          : tr('presets.table.detail.more.none')}
+                      </span>
+                    </div>
+                  </div>
+                </section>
+              )
               const { needsUpdate, gotIt, untrusted } = derived
               /*
                * 这一份在归档里有几个旧版本（换版本时被换下来的）。0 = 没有。
@@ -1205,50 +1257,6 @@ export default function PresetTable({
               const locateTarget = origin.locate ?? null
               /* 云端行「已下载」那颗跳转按钮的落点（认领者可能叫 `…-2.toml`） */
               const localLocate = row.scope === 'cloud' ? (row.localLocate ?? null) : null
-              /*
-               * 文件时间那两格。云端行直接跟在左列「已下载」下面，不另起标题；
-               * 本地行仍在右列「文件时间」那一组里。两处共用同一份行，不写两遍判据。
-               */
-              const fileTimeRows =
-                row.localModifiedText != null || obtainedUnix != null ? (
-                  <div className={s.dKvs}>
-                    <div className={s.dRow}>
-                      <span className={s.dKey}>
-                        {tr('presets.table.detail.more.modified')}
-                      </span>
-                      <span className={s.dVal}>
-                        {longStatText(row.localModifiedText ?? row.modifiedText) ?? tr(UNKNOWN)}
-                      </span>
-                    </div>
-                    <div className={s.dRow}>
-                      <span className={s.dKey}>
-                        {tr(
-                          row.origin === 'local'
-                            ? 'presets.table.detail.more.firstObtained'
-                            : 'arrivalBy' in row && row.arrivalBy === 'replaced'
-                              ? 'presets.table.detail.more.updatedAt'
-                              : 'presets.table.detail.more.obtained',
-                        )}
-                      </span>
-                      <span className={s.dVal}>
-                        {obtainedUnix != null
-                          ? (longStatText(new Date(obtainedUnix * 1000).toISOString()) ??
-                            tr(UNKNOWN))
-                          : tr('presets.table.detail.more.none')}
-                      </span>
-                    </div>
-                  </div>
-                ) : null
-              const fileTimeSection =
-                fileTimeRows === null ? null : (
-                  <section className={s.dSec}>
-                    <div className={s.dSecHead}>
-                      <Icon name="clock" size={13} className={s.dSecIcon} />
-                      <span>{tr('presets.table.detail.fileTime')}</span>
-                    </div>
-                    {fileTimeRows}
-                  </section>
-                )
               /* 与参数页同一套交互：点行展开下方的内容，同一时刻只开一行 */
               const expanded = row.rowKey === expandedKey
               /*
@@ -2007,8 +2015,6 @@ export default function PresetTable({
                                   </div>
                                 )}
 
-                              {row.scope === 'cloud' && fileTimeRows}
-
                               {/*
                                 两格追溯：原始云端归属（首次认领时定格）与当前归属（卡底那两格）。
                                 改回原值也不清 —— 只在改过归属的那一份上出现，不跟来源记录那几行抢位置。
@@ -2346,7 +2352,6 @@ export default function PresetTable({
                                   </div>
                                 </>
                               )}
-                              {downloadedVersionRow}
                               {releaseRangeRow}
                               {row.scope === 'local' &&
                                 row.kind !== 'mkp_preset' &&
@@ -2364,8 +2369,8 @@ export default function PresetTable({
                             </div>
                           </section>
 
-                          {/* 文件时间：云端行已在左列，这里只画本地行 */}
-                          {row.scope !== 'cloud' && fileTimeSection}
+                          {localFileSection}
+                          {downloadInfoSection}
                           </div>
                          </div>
 

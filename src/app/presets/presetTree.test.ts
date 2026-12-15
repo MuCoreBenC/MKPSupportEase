@@ -269,8 +269,8 @@ describe('云端行的状态', () => {
   })
 })
 
-describe('内容一致', () => {
-  it('字节相同但来源发布旧于当前发布：说内容一致，不给白点的更新', () => {
+describe('更新状态只表达有无更新', () => {
+  it('字节相同但来源发布旧于当前发布：仍是已是最新，不给白点的更新', () => {
     const st = updateStatusOf({
       localState: 'has',
       basedOn: 'current',
@@ -278,7 +278,7 @@ describe('内容一致', () => {
       currentReleaseVersion: '0.0.20.8',
     })
     expect(st.action).toBe('none')
-    expect(st.text).toBe('presets.tree.cloudLocal.contentSame')
+    expect(st.text).toBe('presets.tree.cloudLocal.has')
   })
 
   it('来源就是当前发布：仍是已是最新', () => {
