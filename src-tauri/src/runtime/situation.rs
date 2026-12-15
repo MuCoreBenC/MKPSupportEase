@@ -13,7 +13,9 @@
 use std::path::Path;
 
 use crate::error::AppError;
-use crate::runtime::download_records::{CompatSnapshot, RecordKind};
+use crate::runtime::compat::CompatSnapshot;
+use crate::runtime::download_records::RecordKind;
+use crate::runtime::identity::{self, PresetIdentity};
 
 /// 「本地文件」那一格的全部事实。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -24,35 +26,49 @@ pub struct LocalFacts {
     pub client_version: Option<String>,
     /// 下载那一刻的构建类型：`dev` / `installed` / `portable`
     pub client_build_kind: Option<String>,
-    /// 下载时刻（UTC 秒）；`Derived` 条目没有这一格
+    /// 最近一次下载或更新事务的时刻（旧字段，兼容期保留；新代码读 `last_transaction_at`）
     pub downloaded_at: Option<u64>,
-    /// 同一份内容最早一次下载的时刻
+    /// 最近一次下载或更新事务的类型：`download` / `update`
+    pub last_transaction_kind: Option<String>,
+    /// 最近一次下载或更新事务的时刻（UTC 秒）
+    pub last_transaction_at: Option<u64>,
+    /// 最近事务的客户端版本/构建类型/事务 id
+    pub last_client_version: Option<String>,
+    pub last_client_build_kind: Option<String>,
+    pub last_transaction_id: Option<String>,
+    /// 同一份内容最早一次**下载**事务的时刻（更新不改变它）
     pub first_downloaded_at: Option<u64>,
-    /// 正文是否与下载时的云端原文不同。`None` = 没有可比的摘要
+    /// 正文是否与当前版本的云端原文不同。`None` = 没有可比的摘要
     pub content_modified: Option<bool>,
-    /// 对应流水 id（文件尾也写同一格）
+    /// 对应下载事务 id（文件尾也写同一格；来自身份固定属性或旧流水）
     pub record_id: Option<String>,
-    /// 这一版的兼容约束快照：判「当前客户端能不能用」只认它
+    /// 这一版的兼容约束快照：只来自身份当前版本属性 / 精确发布声明
     pub compatibility: Option<CompatSnapshot>,
-    /// 用**当前客户端**能力对快照重判的四段结论（客户端升级后变，快照不变）
+    /// 用**当前客户端**能力对快照重判的四段结论（升级后变，快照不变）
     pub compat: Option<super::compat::CompatVerdict>,
     /// 缺哪几格（稳定词，界面翻成人话）
     pub missing: Vec<&'static str>,
 }
 
-/// 找回这份文件对应的下载事务，组装本地视图。
+/// 找回这份文件对应的身份 / 下载事务，组装本地视图。
 ///
-/// `disk_text` 是盘上整份字节（含尾部记录）；`tail` 是解析出来的来源记录。
-/// 两者都可以缺 —— 缺的时候如实写 `missing`，不回退成"当前客户端"。
-pub fn local_facts_of(
+/// - 兼容声明只从身份当前版本属性来（`identity::current_compat`），不再看旧下载流水的
+///   `compatibility`；
+/// - 下载那一刻的客户端 / 时间等固定属性由身份账提供，没有身份时退回文件尾 / 旧流水；
+/// - 读不到就如实列进 `missing`，不拿当前客户端反推。
+///
+/// 给列表批量读用：调用方已准备好对账后的 `identity` 与 `catalog`，不再逐份读盘。
+pub fn local_facts_with(
     root: &Path,
     path: &str,
     disk_text: Option<&str>,
     tail: Option<&preset::model::SourceProvenance>,
+    identity: Option<&PresetIdentity>,
+    catalog: Option<&super::catalog::Catalog>,
 ) -> Result<LocalFacts, AppError> {
     let stamp = tail.and_then(|t| t.download.as_ref());
 
-    /* 关联顺序：文件尾的 id → 路径最近一条。两条都没有就是"没有下载记录"。 */
+    /* 旧流水只作固定属性（谁下的 / 什么时候）的老数据回退来源，不再提供兼容快照 */
     let by_id = match stamp.and_then(|d| d.record_id.as_deref()) {
         Some(id) => crate::runtime::download_records::by_id(root, id)?,
         None => None,
@@ -62,9 +78,15 @@ pub fn local_facts_of(
         None => crate::runtime::download_records::latest_for_path(root, path)?,
     };
 
-    let preset_version = record
-        .as_ref()
-        .and_then(|r| r.preset_version.clone())
+    let fixed = identity.map(|i| &i.fixed);
+    let version = identity.and_then(|i| i.current_version.as_ref());
+    let latest_tx = identity.and_then(|i| i.latest_transaction());
+    let first_tx = identity.and_then(|i| i.first_download_transaction());
+
+    let preset_version = version
+        .and_then(|v| v.preset_version.clone())
+        .or_else(|| latest_tx.and_then(|t| t.after_release_version.clone()))
+        .or_else(|| record.as_ref().and_then(|r| r.preset_version.clone()))
         .or_else(|| {
             tail.and_then(|t| t.latest_version())
                 .and_then(|v| v.release_version.clone())
@@ -72,26 +94,40 @@ pub fn local_facts_of(
 
     let mut missing: Vec<&'static str> = Vec::new();
 
-    let (client_version, client_build_kind, downloaded_at, record_id) = match record.as_ref() {
-        Some(r) => {
-            let downloaded_at = (r.kind != RecordKind::Derived).then_some(r.at);
-            (
-                r.client_version.clone(),
-                r.client_build_kind.clone(),
-                downloaded_at,
-                Some(r.id.clone()),
-            )
-        }
-        None => {
-            /* 没有流水时，文件尾那一块仍是真值（随文件走的记录） */
-            (
-                stamp.and_then(|d| d.client_version.clone()),
-                stamp.and_then(|d| d.client_build.clone()),
-                stamp.and_then(|d| d.at),
-                stamp.and_then(|d| d.record_id.clone()),
-            )
-        }
-    };
+    /*
+     * 最近事务优先（下载或更新）；没有事务账的旧数据再退回旧 fixed / 旧流水 / 文件尾戳。
+     * 这样刚更新后「最近事务客户端/时间/记录号」立刻有值，而不是永远停在首次下载的空字段。
+     */
+    let last_transaction_kind = latest_tx.map(|t| t.kind.clone());
+    let last_transaction_at = latest_tx.map(|t| t.at);
+    let last_client_version = latest_tx.and_then(|t| t.client_version.clone());
+    let last_client_build_kind = latest_tx.and_then(|t| t.client_build_kind.clone());
+    let last_transaction_id = latest_tx.map(|t| t.id.clone());
+
+    let client_version = last_client_version
+        .clone()
+        .or_else(|| fixed.and_then(|f| f.download_client_version.clone()))
+        .or_else(|| record.as_ref().and_then(|r| r.client_version.clone()))
+        .or_else(|| stamp.and_then(|d| d.client_version.clone()));
+    let client_build_kind = last_client_build_kind
+        .clone()
+        .or_else(|| fixed.and_then(|f| f.download_client_build.clone()))
+        .or_else(|| record.as_ref().and_then(|r| r.client_build_kind.clone()))
+        .or_else(|| stamp.and_then(|d| d.client_build.clone()));
+    let downloaded_at = last_transaction_at
+        .or_else(|| fixed.and_then(|f| f.download_at))
+        .or_else(|| {
+            record
+                .as_ref()
+                .filter(|r| r.kind != RecordKind::Derived)
+                .map(|r| r.at)
+        })
+        .or_else(|| stamp.and_then(|d| d.at));
+    let record_id = last_transaction_id
+        .clone()
+        .or_else(|| fixed.and_then(|f| f.download_record_id.clone()))
+        .or_else(|| record.as_ref().map(|r| r.id.clone()))
+        .or_else(|| stamp.and_then(|d| d.record_id.clone()));
 
     if client_version.is_none() {
         missing.push("clientVersion");
@@ -102,44 +138,57 @@ pub fn local_facts_of(
     if downloaded_at.is_none() {
         missing.push("downloadTime");
     }
-    if record.is_none() {
+    if latest_tx.is_none() && record.is_none() {
         missing.push("downloadRecord");
     }
     if preset_version.is_none() {
         missing.push("presetVersion");
     }
 
-    let compatibility = record.as_ref().and_then(|r| r.compatibility.clone());
+    /* 兼容快照：唯一出口是身份当前版本属性（+ 精确发布声明补全） */
+    let compatibility = match (identity, catalog) {
+        (Some(ident), Some(cat)) => identity::current_compat(ident, cat).0,
+        (Some(ident), None) => ident
+            .current_version
+            .as_ref()
+            .and_then(|v| v.compatibility.clone()),
+        (None, _) => None,
+    };
     if compatibility.is_none() {
         missing.push("compatibilitySnapshot");
     }
-    /* 当前兼容结论：拿当前客户端能力清单重判冻结的契约，快照本身只读 */
     let compat = compatibility
         .as_ref()
         .map(super::compat::judge_snapshot_now);
 
-    let first_downloaded_at = match record.as_ref() {
-        Some(r) => {
-            let id = r.preset_id.as_deref();
-            match id {
-                Some(id) => {
-                    crate::runtime::download_records::first_at(root, id, &r.content_sha256)?
+    let first_downloaded_at = first_tx
+        .map(|t| t.at)
+        .or_else(|| fixed.and_then(|f| f.first_downloaded_at))
+        .or_else(|| match record.as_ref() {
+            Some(r) => {
+                let id = r.preset_id.as_deref();
+                match id {
+                    Some(id) => {
+                        crate::runtime::download_records::first_at(root, id, &r.content_sha256)
+                            .ok()
+                            .flatten()
+                            .or(Some(r.at))
+                    }
+                    None => Some(r.at),
                 }
-                None => Some(r.at),
             }
-        }
-        None => None,
-    };
+            None => None,
+        });
 
-    let content_modified = match (
-        record.as_ref().map(|r| r.content_sha256.as_str()),
-        disk_text,
-    ) {
+    /* 漂移对照：优先对当前版本云端原文摘要，老数据才退回旧流水摘要 */
+    let expected_sha = version
+        .and_then(|v| v.source_sha256.as_deref())
+        .or_else(|| record.as_ref().map(|r| r.content_sha256.as_str()));
+    let content_modified = match (expected_sha, disk_text) {
         (Some(expected), Some(text)) if !expected.is_empty() => {
             let body = crate::runtime::provenance::strip_for_compare(text);
             Some(crate::runtime::download_tx::hex_sha256(body.as_bytes()) != expected)
         }
-        /* 没有对照摘要 ⇒ 不判，不猜"改过" */
         _ => None,
     };
 
@@ -148,6 +197,11 @@ pub fn local_facts_of(
         client_version,
         client_build_kind,
         downloaded_at,
+        last_transaction_kind,
+        last_transaction_at,
+        last_client_version,
+        last_client_build_kind,
+        last_transaction_id,
         first_downloaded_at,
         content_modified,
         record_id,
@@ -155,6 +209,40 @@ pub fn local_facts_of(
         compat,
         missing,
     })
+}
+
+/// 单份调用：从盘上读身份账（必要时用当前目录精确声明在内存里补全事实）。
+pub fn local_facts_of(
+    root: &Path,
+    path: &str,
+    disk_text: Option<&str>,
+    tail: Option<&preset::model::SourceProvenance>,
+) -> Result<LocalFacts, AppError> {
+    let catalog = crate::runtime::load_released_catalog(root).ok();
+    let identities = identity::load(root).unwrap_or_default();
+    let derived = if let Some(cat) = catalog.as_ref() {
+        let mut temp = identities.clone();
+        let _ = identity::ensure_for_file(
+            &mut temp,
+            cat,
+            path,
+            path.rsplit('/').next().unwrap_or(path),
+            tail,
+            None,
+            0,
+        );
+        identity::resolve_path(&temp, path, tail, None).cloned()
+    } else {
+        identity::resolve_path(&identities, path, tail, None).cloned()
+    };
+    local_facts_with(
+        root,
+        path,
+        disk_text,
+        tail,
+        derived.as_ref(),
+        catalog.as_ref(),
+    )
 }
 
 #[cfg(test)]
@@ -276,6 +364,22 @@ mod tests {
         };
         snap.contract_hash = declaration_hash(&snap);
         let frozen = snap.clone();
+        /* 兼容快照现在归稳定身份的当前版本属性；旧下载流水的 compatibility 不再被读取 */
+        crate::runtime::identity::save(
+            root,
+            &[crate::runtime::identity::PresetIdentity {
+                id: "pid_test".to_owned(),
+                path: "presets-local/A1.toml".to_owned(),
+                file_name: "A1.toml".to_owned(),
+                current_version: Some(crate::runtime::identity::VersionAttrs {
+                    compatibility: Some(snap.clone()),
+                    compat_source: Some("release_exact".to_owned()),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }],
+        )
+        .unwrap();
         r.compatibility = Some(snap);
         records::append(root, &r).unwrap();
 
@@ -353,5 +457,67 @@ mod tests {
         assert_eq!(facts.downloaded_at, Some(55));
         assert_eq!(facts.preset_version.as_deref(), Some("0.0.20.8"));
         assert!(facts.missing.contains(&"downloadRecord"));
+    }
+    #[test]
+    fn latest_transaction_wins_while_first_download_stays_put() {
+        use crate::runtime::identity::{PresetIdentity, PresetTransaction};
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let ident = PresetIdentity {
+            id: "pid_latest".to_owned(),
+            path: "presets-local/A1-standard.toml".to_owned(),
+            file_name: "A1-standard.toml".to_owned(),
+            fixed: crate::runtime::identity::FixedAttrs {
+                first_downloaded_at: Some(10),
+                download_client_version: Some("old-client".to_owned()),
+                ..Default::default()
+            },
+            transactions: vec![
+                PresetTransaction {
+                    id: "dl-1".to_owned(),
+                    kind: "download".to_owned(),
+                    at: 100,
+                    client_version: Some("0.0.20-preview.5".to_owned()),
+                    client_build_kind: Some("installed".to_owned()),
+                    ..Default::default()
+                },
+                PresetTransaction {
+                    id: "up-2".to_owned(),
+                    kind: "update".to_owned(),
+                    at: 200,
+                    client_version: Some("0.0.20-preview.6".to_owned()),
+                    client_build_kind: Some("dev".to_owned()),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        let facts = local_facts_with(
+            root,
+            "presets-local/A1-standard.toml",
+            None,
+            None,
+            Some(&ident),
+            Some(&crate::runtime::catalog::Catalog::default()),
+        )
+        .unwrap();
+        assert_eq!(facts.last_transaction_kind.as_deref(), Some("update"));
+        assert_eq!(facts.last_transaction_at, Some(200));
+        assert_eq!(
+            facts.last_client_version.as_deref(),
+            Some("0.0.20-preview.6")
+        );
+        assert_eq!(facts.last_client_build_kind.as_deref(), Some("dev"));
+        assert_eq!(facts.last_transaction_id.as_deref(), Some("up-2"));
+        assert_eq!(facts.client_version.as_deref(), Some("0.0.20-preview.6"));
+        assert_eq!(facts.downloaded_at, Some(200));
+        assert_eq!(facts.record_id.as_deref(), Some("up-2"));
+        assert_eq!(
+            facts.first_downloaded_at,
+            Some(100),
+            "最初下载仍是 download 事务"
+        );
+        assert!(!facts.missing.contains(&"clientVersion"));
+        assert!(!facts.missing.contains(&"downloadRecord"));
     }
 }

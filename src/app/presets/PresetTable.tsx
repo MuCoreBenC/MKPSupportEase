@@ -127,7 +127,7 @@ import Chevron from '../shell/icons'
 /* 多选那一列的两颗框（表头全选 / 行勾选）走共用件 —— 全站勾与框的唯一出口 */
 import Check from '../../components/check/Check'
 import ui from '../ui/ui.module.css'
-import { useT } from '../../i18n'
+import { useT, type StringKey } from '../../i18n'
 /* 「在文件夹中打开」那颗的文案键（mac 说访达、Windows 说文件夹）与右键菜单同一条 */
 import { REVEAL_LABEL_KEY } from '../../hooks/usePlatform'
 import type { Machine } from '../../api'
@@ -140,8 +140,9 @@ import type { Machine } from '../../api'
 import { longStatText, shortStatText } from '../store/package'
 /* 详情卡双列的中线自适应（量出来的，见那个文件的头注释） */
 import { fitSplitWhenResized } from './splitFit'
-import { compatOfVerdict, hasLocalCompatSituation, rangeText } from './presetDetailModel'
+import { hasLocalCompatSituation, rangeText, requirementTextOf } from './presetDetailModel'
 import { useClientIdentity } from '../shared/clientVersion'
+import { clientBuildLabelOf, isPreviewClient } from '../shared/clientBuildLabel'
 import {
   cloudBadgeOf,
   derivePresetStateOf,
@@ -188,6 +189,19 @@ import type {
 } from './presetTree'
 import s from './PresetTable.module.css'
 
+function blockedReasonI18nKey(
+  reason: 'version-range' | 'schema' | 'capability' | 'field' | 'declaration' | 'invalid-content' | 'unknown',
+): string {
+  switch (reason) {
+    case 'version-range':
+      return 'versionRange'
+    case 'invalid-content':
+      return 'invalidContent'
+    default:
+      return reason
+  }
+}
+
 /**
  * MKP 云端行操作列那一格（2026-10-09）：三态两种动作，**状态与动作用词都从一处出**
  * （[`CLOUD_LOCAL_TEXT`] / [`CLOUD_LOCAL_ACTION`] / [`CLOUD_LOCAL_WHY`]）。
@@ -215,6 +229,23 @@ function CloudLocalAction({
    *   各的 —— 这一格只读 `derivePresetStateOf` 的结论，不直接问 row。
    */
   const st = state.status
+  const model = state.updateModel
+  if (model.state.kind === 'blocked') {
+    const reason = tr(
+      `presets.table.detail.blocked.reason.${blockedReasonI18nKey(model.state.reason)}` as StringKey,
+    )
+    return (
+      <button
+        type="button"
+        className={s.updateBtn}
+        data-debug-id="preset.list.update.blocked"
+        disabled
+        data-tip={reason}
+      >
+        {tr(UPDATE_ACTION_TEXT.update)}
+      </button>
+    )
+  }
   if (st.action === 'none') {
     if (st.text === null) return null
     return (
@@ -233,7 +264,7 @@ function CloudLocalAction({
    * 更新的话，就跟那本地的那个快捷操作里面的一样，用绿色背景吧」）。
    * `download` 是白底，`update` 是绿底（同一个 `.updateBtn`）。
    */
-  const isUpdate = st.action === 'update'
+  const isUpdate = model.action.kind === 'update'
   const label = tr(
     isUpdate ? 'presets.tree.cloudLocalAction.stale' : 'presets.tree.cloudLocalAction.none',
   )
@@ -494,6 +525,10 @@ interface Props {
   onUse: (row: PresetLocalRow) => void
   /** 云端表那一颗按钮。**真调 `downloadFiles`，照抛未实现** —— 不编假进度条 */
   onDownload: (row: PresetTableRow) => void
+  /** 最新版不兼容当前客户端时，下载后端验证过的最后兼容版本 */
+  onDownloadCompatible: (row: PresetTableRow, version: string) => void
+  /** 打开这份预设的下载/更新记录弹窗（本地行与有本地认领者的云端行） */
+  onOpenHistory: (row: PresetTableRow) => void
   /**
    * **本地行那颗「更新」**（2026-10-20 作者：「这个下面应该加一个更新按钮，就是说有新的时候
    * 就出现一个更新按钮。我点了之后，它就跟云端一样更新了，就不用跳转到云端那边去更新」）。
@@ -523,6 +558,8 @@ interface Props {
   ) => Promise<void>
   /** 当前结构规则对应的客户端适用范围（只读展示） */
   clientRangeText?: string | null
+  /** 当前结构规则对应的测试版客户端范围（dev / 测试版展示） */
+  clientPreviewRangeText?: string | null
   /**
    * 本机学习账（`run/usage.json`）：钥匙 → 后处理**成功**跑过的次数。
    *
@@ -589,12 +626,15 @@ export default function PresetTable({
   onLive,
   onUse,
   onDownload,
+  onDownloadCompatible,
+  onOpenHistory,
   onUpdateLocal,
   machines,
   remarks,
   onSetRemark,
   onSetAttribution,
   clientRangeText,
+  clientPreviewRangeText,
   usage,
   copiesFollow,
   selection,
@@ -624,14 +664,6 @@ export default function PresetTable({
   /* 详情里的「当前客户端」用全站共享快照：一次 IPC，不在每行各问一次 */
   const clientIdentity = useClientIdentity()
   const appVersion = clientIdentity.version
-  const currentBuildLabel =
-    clientIdentity.buildKind === 'dev'
-      ? tr('settings.update.buildDev')
-      : clientIdentity.buildKind === 'installed'
-        ? tr('settings.update.buildInstalled')
-        : clientIdentity.buildKind === 'portable'
-          ? tr('settings.update.buildPortable')
-          : null
   const showPins = select === null
   const familyView =
     showPins && mkp && scope === 'local' && sort.key === 'name' && sort.dir === 'family'
@@ -1056,17 +1088,16 @@ export default function PresetTable({
                * **一行只派生一次**（2026-12-14）：徽章、详情头、操作列、快捷操作、
                * 右键入口与 handler 都只读这一份结果。状态/动作/能不能点不再在视图里拼。
                */
-              const derived = derivePresetStateOf(tr, row, copiesFollow)
+              const derived = derivePresetStateOf(tr, row, copiesFollow, appVersion)
+              const updateModel = derived.updateModel
+              const blockedState = updateModel.state.kind === 'blocked' ? updateModel.state : null
+              const compatibleDownload =
+                updateModel.action.kind === 'download-compatible' ? updateModel.action.version : null
               const { status, updateState, detached } = derived
               const statusText = status.text === null ? null : tr(status.text, status.params)
               /* 当前发布由表按来源资产键算好；详情不再拿行自身归属现拼 */
               const currentReleaseVersion = row.currentReleaseVersion ?? null
               const currentReleasePublishedAt = row.currentReleasePublishedAt ?? null
-              /*
-               * 「预设版本 / 适用客户端」说的是版本身份与能力，不是文件属性：
-               * 放在右边版本区，与「云端最新版本 / 当前可下载」放一起。
-               */
-              const downloadedReleaseVersion = row.basedOnFacts?.sourceReleaseVersion ?? null
               /*
                * 「本地这一份」四格只读 `localSituation`（流水 + 文件尾的合并视图）：
                * 版本、下载客户端、下载时间、正文改过没。客户端升级不改前三格。
@@ -1075,14 +1106,19 @@ export default function PresetTable({
               const situation = row.localSituation
               const localVersion =
                 situation?.presetVersion ?? row.basedOnFacts?.sourceReleaseVersion ?? null
-              const buildLabel =
-                situation?.clientBuildKind === 'dev'
-                  ? tr('settings.update.buildDev')
-                  : situation?.clientBuildKind === 'installed'
-                    ? tr('settings.update.buildInstalled')
-                    : situation?.clientBuildKind === 'portable'
-                      ? tr('settings.update.buildPortable')
-                      : null
+              const lastKind = situation?.lastTransactionKind ?? null
+              const lastClientVersion =
+                situation?.lastClientVersion ?? situation?.clientVersion ?? null
+              const lastBuildKind =
+                situation?.lastClientBuildKind ?? situation?.clientBuildKind ?? null
+              const lastAt = situation?.lastTransactionAt ?? situation?.downloadedUnix ?? null
+              const buildLabel = clientBuildLabelOf(lastBuildKind, lastClientVersion, tr)
+              const lastKindPrefix =
+                lastKind === 'update'
+                  ? `${tr('presets.transactions.type.update')} · `
+                  : lastKind === 'download'
+                    ? `${tr('presets.transactions.type.download')} · `
+                    : ''
               const downloadedVersionRow =
                 localVersion === null ? null : (
                   <>
@@ -1094,159 +1130,54 @@ export default function PresetTable({
                     </div>
                     <div className={s.dRow}>
                       <span className={s.dKey}>
-                        {tr('presets.table.detail.key.downloadClient')}
+                        {tr('presets.table.detail.key.lastTransactionClient')}
                       </span>
                       <span className={s.dVal}>
-                        {situation?.clientVersion == null
+                        {lastClientVersion == null
                           ? tr('presets.table.detail.more.none')
-                          : `${situation.clientVersion}${
+                          : `${lastKindPrefix}${lastClientVersion}${
                               buildLabel === null ? '' : ` · ${buildLabel}`
                             }`}
                       </span>
                     </div>
                     <div className={s.dRow}>
                       <span className={s.dKey}>
-                        {tr('presets.table.detail.more.obtained')}
+                        {tr('presets.table.detail.key.lastTransactionTime')}
                       </span>
                       <span className={s.dVal}>
-                        {situation?.downloadedUnix == null
+                        {lastAt == null
                           ? tr('presets.table.detail.more.none')
-                          : (longStatText(
-                              new Date(situation.downloadedUnix * 1000).toISOString(),
-                            ) ?? tr(UNKNOWN))}
-                      </span>
-                    </div>
-                    <div className={s.dRow}>
-                      <span className={s.dKey}>
-                        {tr('presets.table.detail.key.fileState')}
-                      </span>
-                      <span className={s.dVal}>
-                        {situation?.contentModified === true
-                          ? tr('presets.table.detail.fileState.modified')
-                          : situation?.contentModified === false
-                            ? tr('presets.table.detail.fileState.unmodified')
-                            : tr(UNKNOWN)}
+                          : (longStatText(new Date(lastAt * 1000).toISOString()) ??
+                            tr(UNKNOWN))}
                       </span>
                     </div>
                   </>
                 )
-              /*
-               * 兼容只读后端四段结论。三行各答一件事：总判定 / 客户端版本 / 数据结构。
-               * 结论色只给总判定；两段用中性文字 + 满足 / 不满足。
-               */
               const snapshot = situation?.compatibility ?? null
               const verdict = situation?.compat ?? null
-              const compat = compatOfVerdict(verdict)
-              const compatText =
-                compat.state === 'compatible'
-                  ? tr('presets.table.detail.compat.ok')
-                  : compat.state === 'incompatible'
-                    ? tr('presets.table.detail.compat.incompatible')
-                    : tr(UNKNOWN)
-              const blockedText =
-                compat.blockedBy === 'version'
-                  ? tr('presets.table.detail.compat.blocked.version')
-                  : compat.blockedBy === 'schema'
-                    ? tr('presets.table.detail.compat.blocked.schema')
-                    : compat.blockedBy === 'capability'
-                      ? tr('presets.table.detail.compat.blocked.capability')
-                      : compat.blockedBy === 'field'
-                        ? tr('presets.table.detail.compat.blocked.field')
-                        : null
-              const capNames =
-                snapshot?.requiredCapabilities.length === 0 || snapshot === null
-                  ? tr('presets.table.detail.compat.none')
-                  : snapshot.requiredCapabilities.join('、')
-              const fieldNames =
-                snapshot?.requiredFields.length === 0 || snapshot === null
-                  ? tr('presets.table.detail.compat.none')
-                  : snapshot.requiredFields.join('、')
-              const structurePass =
-                verdict !== null &&
-                [verdict.schema.pass, verdict.capability.pass, verdict.field.pass].every(
-                  (pass) => pass === true,
-                )
-              const structureFail =
-                verdict !== null &&
-                [verdict.schema.pass, verdict.capability.pass, verdict.field.pass].some(
-                  (pass) => pass === false,
-                )
-              const structureText = structurePass
-                ? tr('presets.table.detail.compat.satisfied')
-                : structureFail
-                  ? tr('presets.table.detail.compat.notSatisfied')
-                  : tr(UNKNOWN)
-              /* 未下载的云端行没有本地判定事实，不画这三行，避免无意义未知 */
+              /* 未下载的云端行没有本地判定事实，不画发布范围，避免无意义未知 */
               const rangeTone =
                 verdict?.version.pass === true
                   ? s.compatOk
                   : verdict?.version.pass === false
                     ? s.compatBad
                     : undefined
-              const compatRows = !hasLocalCompatSituation(situation) ? null : (
-                <>
-                  <div className={s.dRow} data-debug-id="preset.compatibility.total">
-                    <span className={s.dKey}>
-                      {tr('presets.table.detail.compat.total')}
-                    </span>
-                    <span className={s.dVal}>
-                      <span
-                        className={
-                          compat.state === 'compatible'
-                            ? s.compatOk
-                            : compat.state === 'incompatible'
-                              ? s.compatBad
-                              : undefined
-                        }
-                      >
-                        {compatText}
-                      </span>
-                      {blockedText !== null && <> · {blockedText}</>}
-                    </span>
-                  </div>
-                  <div className={s.dRow} data-debug-id="preset.compatibility.client">
-                    <span className={s.dKey}>
-                      {tr('presets.table.detail.compat.currentClient')}
-                    </span>
-                    <span className={s.dVal}>
-                      {appVersion === '' ? tr(UNKNOWN) : appVersion}
-                      {currentBuildLabel === null ? '' : ` · ${currentBuildLabel}`}
-                    </span>
-                  </div>
-                  <div className={s.dRow} data-debug-id="preset.compatibility.contract">
-                    <span className={s.dKey}>
-                      {tr('presets.table.detail.compat.releaseRange')}
-                    </span>
-                    <span
-                      className={rangeTone === undefined ? s.dVal : `${s.dVal} ${rangeTone}`}
-                    >
-                      {rangeText(snapshot) ?? clientRangeText ?? tr(UNKNOWN)}
-                    </span>
-                  </div>
-                  <div className={s.dRow} data-debug-id="preset.compatibility.schema">
-                    <span className={s.dKey}>
-                      {tr('presets.table.detail.compat.structure')}
-                    </span>
-                    <span className={s.dVal}>
-                      {tr('presets.table.detail.compat.schema')}{' '}
-                      {snapshot?.schemaVersion ?? tr(UNKNOWN)}
-                      {' · '}
-                      {tr('presets.table.detail.compat.capabilities')} {capNames}
-                      {' · '}
-                      {tr('presets.table.detail.compat.fields')} {fieldNames}
-                      {' · '}
-                      {structureText}
-                      {compat.state === 'incompatible' && compat.missing.length > 0 && (
-                        <>
-                          {' · '}
-                          {tr('presets.table.detail.compat.missing', {
-                            items: compat.missing.join('、'),
-                          })}
-                        </>
-                      )}
-                    </span>
-                  </div>
-                </>
+              const releaseRangeText =
+                (isPreviewClient(clientIdentity.buildKind, appVersion) && clientPreviewRangeText
+                  ? clientPreviewRangeText
+                  : null) ??
+                rangeText(snapshot) ??
+                clientRangeText ??
+                null
+              const releaseRangeRow = !hasLocalCompatSituation(situation) ? null : (
+                <div className={s.dRow} data-debug-id="preset.compatibility.contract">
+                  <span className={s.dKey}>
+                    {tr('presets.table.detail.compat.releaseRange')}
+                  </span>
+                  <span className={rangeTone === undefined ? s.dVal : `${s.dVal} ${rangeTone}`}>
+                    {releaseRangeText ?? tr(UNKNOWN)}
+                  </span>
+                </div>
               )
               /*
                * 「最初下载时间」问的是这份字节第一次落地的时刻：流水首条优先。
@@ -1518,7 +1449,10 @@ export default function PresetTable({
                           它跟云端没关系，云端换版也不该在它身上报更新 —— 判据走后端那一格
                           （`copiesFollow === false` 且 `provenance` 是 copy / import），别处不许再写第二份。
                       */}
-                      {row.scope === 'local' && status.action === 'update' && !detached && (
+                      {row.scope === 'local' &&
+                        (updateModel.state.kind === 'available' ||
+                          updateModel.state.kind === 'blocked') &&
+                        !detached && (
                         <span
                           className={s.localState}
                           data-state="stale"
@@ -2181,7 +2115,13 @@ export default function PresetTable({
                                 <div className={s.dRow} data-tip={tr(USAGE_HINT)}>
                                   <span className={s.dKey}>{tr(USAGE_KEY)}</span>
                                   <span className={s.dVal}>
-                                    {usageCellText(tr, usage.get(row.usageKey))}
+                                    {usageCellText(
+                                      tr,
+                                      usage.get(row.usageKey) ??
+                                        (row.legacyKeys ?? [])
+                                          .map((k) => usage.get(`local:${k}`))
+                                          .find((v) => v !== undefined),
+                                    )}
                                   </span>
                                 </div>
                               )}
@@ -2213,6 +2153,16 @@ export default function PresetTable({
                             <div className={s.dSecHead}>
                               <Icon name="refresh" size={13} className={s.dSecIcon} />
                               <span>{tr('presets.table.detail.update')}</span>
+                              {(row.scope === 'local' || row.localPath != null) && (
+                                <button
+                                  type="button"
+                                  className={s.dReveal}
+                                  data-debug-id="preset.detail.history.open"
+                                  onClick={() => onOpenHistory(row)}
+                                >
+                                  {tr('presets.table.detail.history.open')}
+                                </button>
+                              )}
                               {/* 看本机这一份的正文（切片器配置那一档没有别的入口） */}
                               {onView !== undefined && row.presetState === 'ok' && (
                                 <button
@@ -2280,8 +2230,7 @@ export default function PresetTable({
                                         </span>
                                       )}
                                     </span>
-                                    {status.action === 'update' &&
-                                      row.origin === 'local' &&
+                                    {updateModel.state.kind === 'available' &&
                                       !detached &&
                                       row.localState !== 'unreadable' && (
                                         <button
@@ -2290,11 +2239,43 @@ export default function PresetTable({
                                           data-debug-id="preset.detail.update"
                                           disabled={downloadBusy}
                                           data-tip={tr('presets.table.detail.update.title')}
-                                          onClick={() => onUpdateLocal(row)}
+                                          onClick={() =>
+                                            row.origin === 'local'
+                                              ? onUpdateLocal(row)
+                                              : onDownload(row)
+                                          }
                                         >
                                           {tr(UPDATE_ACTION_TEXT.update)}
                                         </button>
                                       )}
+                                    {blockedState !== null && (
+                                      <>
+                                        <button
+                                          type="button"
+                                          className={`${s.updateBtn} ${s.dInlineAction}`}
+                                          data-debug-id="preset.detail.update.blocked"
+                                          disabled
+                                          data-tip={tr(
+                                            `presets.table.detail.blocked.reason.${blockedReasonI18nKey(blockedState.reason)}` as StringKey,
+                                          )}
+                                        >
+                                          {tr(UPDATE_ACTION_TEXT.update)}
+                                        </button>
+                                        {compatibleDownload !== null && (
+                                          <button
+                                            type="button"
+                                            className={`${s.actBtn} ${s.dInlineAction}`}
+                                            data-debug-id="preset.detail.download.compatible"
+                                            disabled={downloadBusy}
+                                            onClick={() =>
+                                              onDownloadCompatible(row, compatibleDownload)
+                                            }
+                                          >
+                                            {tr('presets.tree.updateAction.downloadCompatible')}
+                                          </button>
+                                        )}
+                                      </>
+                                    )}
                                     {/*
                                       旧开发身份重绑只留在后端兼容路径，用户端不再暴露；
                                       来源版本统一显示为普通来源事实。
@@ -2303,10 +2284,7 @@ export default function PresetTable({
                                 </div>
                               )}
 
-                              {downloadedVersionRow}
-                              {compatRows}
-                              {currentReleaseVersion !== null &&
-                                currentReleaseVersion !== downloadedReleaseVersion && (
+                              {currentReleaseVersion !== null && (
                                 <div
                                   className={s.dRow}
                                   data-tip={tr('presets.table.detail.key.currentRelease.why')}
@@ -2324,32 +2302,52 @@ export default function PresetTable({
                                   </span>
                                 </div>
                               )}
-                              {/* 当前云端最新版与当前客户端实际可下载版本不同时，才需要并排说明 */}
-                              {row.scope === 'cloud' &&
-                                row.downloadableVersion != null &&
-                                row.downloadableVersion !== currentReleaseVersion && (
+                              {blockedState !== null && (
+                                <>
                                   <div
                                     className={s.dRow}
-                                    data-tip={tr('presets.table.detail.key.downloadableRelease.why')}
+                                    data-debug-id="preset.compatibility.compatible"
                                   >
                                     <span className={s.dKey}>
-                                      {tr('presets.table.detail.key.downloadableRelease')}
+                                      {tr('presets.table.detail.key.compatibleVersion')}
                                     </span>
-                                    <span className={s.dVal}>{row.downloadableVersion}</span>
+                                    <span className={s.dVal}>
+                                      {blockedState.lastCompatibleVersion ??
+                                        tr('presets.table.detail.blocked.noCompatible')}
+                                    </span>
                                   </div>
-                                )}
-
-                              {/* 文件生成是该字节写出来的时刻；没有记录就 Unknown，不拿 mtime 顶。 */}
-                              {row.generatedText != null && (
-                                <div className={s.dRow}>
-                                  <span className={s.dKey}>
-                                    {tr('presets.table.detail.more.generated')}
-                                  </span>
-                                  <span className={s.dVal}>
-                                    {longStatText(row.generatedText) ?? tr(UNKNOWN)}
-                                  </span>
-                                </div>
+                                  {(() => {
+                                    const reqText = requirementTextOf(blockedState.requirement)
+                                    if (reqText === '') return null
+                                    return (
+                                      <div
+                                        className={s.dRow}
+                                        data-debug-id="preset.compatibility.requirement"
+                                      >
+                                        <span className={s.dKey}>
+                                          {tr('presets.table.detail.compat.requirement')}
+                                        </span>
+                                        <span className={s.dVal}>{reqText}</span>
+                                      </div>
+                                    )
+                                  })()}
+                                  <div
+                                    className={s.dRow}
+                                    data-debug-id="preset.compatibility.blocked"
+                                  >
+                                    <span className={s.dKey}>
+                                      {tr('presets.table.detail.blocked.label')}
+                                    </span>
+                                    <span className={s.dVal}>
+                                      {tr(
+                                        `presets.table.detail.blocked.reason.${blockedReasonI18nKey(blockedState.reason)}` as StringKey,
+                                      )}
+                                    </span>
+                                  </div>
+                                </>
                               )}
+                              {downloadedVersionRow}
+                              {releaseRangeRow}
                               {row.scope === 'local' &&
                                 row.kind !== 'mkp_preset' &&
                                 row.ownPublishedAt != null && (
@@ -2615,7 +2613,8 @@ export default function PresetTable({
                             open={bands.remark === remarkBand}
                             current={row.subtitle}
                             hasOverride={
-                              row.remarkKey !== null && remarks[row.remarkKey] !== undefined
+                              row.hasRemarkOverride ??
+                              (row.remarkKey !== null && remarks[row.remarkKey] !== undefined)
                             }
                             busy={remarkBusy}
                             onSave={(remark) => onSetRemark(row.remarkKey ?? '', remark)}

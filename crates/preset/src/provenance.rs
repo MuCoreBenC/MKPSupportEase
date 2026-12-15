@@ -165,6 +165,7 @@ pub fn duplicate_from_local(mother_text: &str, mother_path: &str) -> String {
     origin.mother = Some(mother_path.to_owned());
     let prov = SourceProvenance {
         schema: 1,
+        identity_id: None,
         origin: Some(origin),
         history: mother.history,
         /* 复制出来的那份继承母本的永久脱离身份：它同样是"用户自己的文件" */
@@ -206,6 +207,9 @@ pub fn render(prov: &SourceProvenance, nl: &str) -> String {
     out.push_str("[mkp_source]");
     out.push_str(nl);
     out.push_str(&format!("schema = {}{nl}", prov.schema.max(1)));
+    if let Some(id) = prov.identity_id.as_deref().filter(|s| !s.is_empty()) {
+        out.push_str(&format!("identity_id = {}{nl}", toml_string(id)));
+    }
     if prov.own_attribution {
         out.push_str(&format!("own_attribution = true{nl}"));
     }

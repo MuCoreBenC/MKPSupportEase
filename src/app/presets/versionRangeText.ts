@@ -103,6 +103,24 @@ export function clientRangeTextOf(catalog: {
     : formatVersionRange({ min: rule.minClient, maxExclusive: rule.maxClientExclusive ?? null })
 }
 
+/** 测试版 / dev 客户端展示的适用范围文本；规则没登记 preview 范围时如实没有。 */
+export function clientPreviewRangeTextOf(catalog: {
+  structureSignature?: string
+  compatibilityRules?: Array<{
+    signature: string
+    previewMinClient?: string | null
+    previewMaxClientExclusive?: string | null
+  }>
+}): string | null {
+  const signature = catalog.structureSignature
+  if (signature === undefined || signature === '') return null
+  const rule = (catalog.compatibilityRules ?? []).find((r) => r.signature === signature)
+  const min = rule?.previewMinClient ?? null
+  const max = rule?.previewMaxClientExclusive ?? null
+  if (min === null || min === '') return null
+  return formatVersionRange({ min, maxExclusive: max === '' ? null : max })
+}
+
 /**
  * `>=min <max` → `min ～ max-1`；只有下限 → `≥ min`；
  * 不含下界 / 预览边界 / 无法解析 → 返回原始范围字符串。
@@ -117,8 +135,8 @@ export function formatVersionRange(range: VersionRange): string {
   if (!maxV) return `${min} ≤ v < ${maxExclusive}`
   if (compare(minV, maxV) >= 0) return `${min} ≤ v < ${maxExclusive}`
   const upper = previousStable(maxExclusive)
-  /* 预览版上界、或 min 刚好等于 max-1 ⇒ 单版本号，不能硬减成更旧的一档 */
-  if (upper === null) return `${min} ≤ v < ${maxExclusive}`
+  /* 预览版上界保留完整 SemVer，不硬减成更旧正式版 */
+  if (upper === null) return `${min} ～ ${maxExclusive}`
   const upperV = parse(upper)
   if (!upperV || compare(minV, upperV) === 0) return min
   if (compare(minV, upperV) > 0) return `${min} ≤ v < ${maxExclusive}`

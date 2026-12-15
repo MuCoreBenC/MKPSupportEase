@@ -107,15 +107,40 @@ function previousStable(exclusive: string): string {
   return z > 0 ? `${x}.${y}.${z - 1}` : `${x}.${y}.${z}`
 }
 
+function isPrereleaseVersion(version: string): boolean {
+  return version.includes('-')
+}
+
 export function rangeText(snapshot: PresetCompatSnapshot | null): string | null {
   if (snapshot === null) return null
   const { minClient, maxClientExclusive } = snapshot
-  if (minClient !== null && maxClientExclusive !== null) {
-    return `${minClient} ～ ${previousStable(maxClientExclusive)}`
+  const upper =
+    maxClientExclusive === null
+      ? null
+      : isPrereleaseVersion(maxClientExclusive)
+        ? maxClientExclusive
+        : previousStable(maxClientExclusive)
+  if (minClient !== null && upper !== null) {
+    return `${minClient} ～ ${upper}`
   }
   if (minClient !== null) return `${minClient} 起`
-  if (maxClientExclusive !== null) return `到 ${previousStable(maxClientExclusive)}`
+  if (upper !== null) return `到 ${upper}`
   return null
+}
+
+/** 最新版声明的兼容性要求（完整 SemVer，不截 prerelease 前缀）。 */
+export function requirementTextOf(req: {
+  minClient: string | null
+  maxClientExclusive: string | null
+  targets: string[]
+}): string {
+  const min = req.minClient ?? null
+  const max = req.maxClientExclusive ?? null
+  if (min !== null && max !== null) return `${min} ～ ${max}`
+  if (min !== null) return `≥ ${min}`
+  if (max !== null) return `< ${max}`
+  if (req.targets.length > 0) return req.targets.join(' / ')
+  return ''
 }
 
 /**

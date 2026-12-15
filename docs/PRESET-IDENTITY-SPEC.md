@@ -1,0 +1,140 @@
+# 预设稳定身份与属性模型
+
+> 一份本地预设的“我是谁”不再由内容哈希决定。身份账落点：
+> `<appDataDir>/run/preset-identities.json`。唯一实现：`src-tauri/src/runtime/identity.rs`。
+
+## 1. 为什么改
+
+旧模型把身份挂在 `contentId = mkp/<asset>/<tag>/<sha256>` 上：
+
+- **更新后哈希变化** → 身份键变化，置顶 / 备注 / 使用统计 / 使用中匹配可能丢；
+- **兼容结论只读下载事务流水里冻结的 `compatibility`** → 本地更新不写下载流水，
+  旧流水缺快照时永远显示未知。
+
+现在把两件事拆开：
+
+| 概念 | 落在哪 | 说明 |
+| --- | --- | --- |
+| 预设实例身份 | `PresetIdentity.id`（`pid_<uuid v7>`） | 不透明、只生成一次；与路径 / 内容哈希 / 序号无关 |
+| 身份属性 | 身份账 + 文件尾 `[mkp_source].identity_id` | 固定属性、当前版本属性、旧键别名 |
+| 下载事务历史 | `run/download-records.json`（append-only） | 只记录下载事实；不再作为当前兼容结论的来源 |
+| 兼容声明快照 | 身份 `current_version.compatibility` | 按当前版本的**精确发布声明**生成；判定仍由 `compat::judge_snapshot_now` 实时算 |
+
+## 1.5 更新状态三层分离（2026-12-16）
+
+版本发现、兼容性判断、执行能力是三个独立层次，不再用一个 `action` 字段同时表达：
+
+| 层 | 类型 / 来源 | 回答 |
+| --- | --- | --- |
+| 版本发现 | `UpdateState`（`none` / `available` / `blocked`） | 云端有没有更新的版本；`basedOn` + 候选发布最新版本 |
+| 兼容性判断 | 后端 `asset_resolver`：`latestVersion` / `latestCompat` / `latestReason` / `latestMinClient` / `latestMaxClientExclusive` / `latestTargets` / `lastCompatibleVersion` | 最新版当前客户端能不能用；最后兼容版本是谁 |
+| 执行能力 | `UpdateAction`（`none` / `update` / `download-compatible` / `disabled`） | 由状态派生的可执行操作；按钮只是呈现 |
+
+- `none`（已是最新）→ 无更新操作；
+- `available`（有更新且兼容）→ 绿色可点「更新」；
+- `blocked`（有更新，但最新版不兼容）→ 仍显示「有更新，但最新版本不兼容当前客户端」，直接展示阻塞原因、新版要求范围与当前客户端；保留灰色禁用「暂不可更新」；后端验证过的最后兼容版本存在时提供「下载兼容版本」，不存在时明确显示「没有可下载的兼容版本」。
+- 云端行、云端详情、本地详情与右键菜单共用 `presetDerivedState` 的统一派生结果，各自保留布局；本地行右侧仍只有「使用 / 在用」，更新入口在详情。
+- **不得为了消除“有更新无按钮”而删除 `fallbackBlockedBy` 保护**：它被映射为 `blocked` 状态，同时保留“有更新”的事实。
+
+## 2. 身份 ID
+
+- 格式：`pid_` + uuid v7（`identity::new_id()`）；**不从内容哈希、路径、文件名、版本号推导**。
+- 下载落盘生成新身份；更新 / 改名 / 移动 / 使用保持同一个 ID。
+- 复制 / 另存 / 导入生成新身份，母本身份写进 `fixed.motherIdentityId`。
+- 删除：身份从注册表移除（可随回收记录恢复原 ID）；恢复保留原 ID。
+- 文件尾 `[mkp_source].identity_id` 是自携带锚点；应用之后写该文件时写入。
+  旧文件首次只登记、不改字节。
+
+## 3. 属性分层
+
+### 3.1 固定属性（`fixed`，只补空、永不覆盖）
+
+- `createdAt`
+- `originKind`（`download` / `copy` / `import` / `duplicate` …）
+- `sourceIdentity`（`平台#仓库@ref`）
+- `cloudFile`
+- `motherIdentityId`
+- `firstDownloadedAt`
+- 下载事务归属：`downloadRecordId` / `downloadClientVersion` / `downloadClientBuild` / `downloadAt`
+
+更新不会改这些；改名只改定位路径；复制件成为新身份后引用母本 ID。
+
+### 3.2 当前版本属性（`current_version`，版本变化整体替换）
+
+- `versionKey`：`sourceSha256` / `assetKey` / `releaseTag` / `releaseVersion` /
+  `devRev` / `snapshotSha` / `catalogId`。只有可证实字段一致才认定同一版本：
+  优先云端原文 SHA；否则开发快照身份（`devRev` + `snapshotSha`）；否则资产键 +
+  精确版本号 / Tag。
+- 版本展示与来源事实：`presetVersion` / `releaseTag` / `releaseVersion` / `catalogId` /
+  `revision` / `publishedAt` / `sourceSha256` / `generatedAt` / `assetKey` /
+  `identityKind` / `devRev` / `snapshotSha`
+- 兼容声明：`compatibility`（`CompatSnapshot`）+ `compatSource`
+  （`release_exact` / `legacy_download_record`）+ `acceptedAt`
+
+### 3.3 别名（`aliases`）
+
+- `contentIds`：旧 `contentId`（`mkp/asset/tag/sha256`）—— 旧置顶 / 备注 / 用量的键；
+- `paths`：改名前后的旧相对路径。
+
+解析身份按：文件尾 `identity_id` → 私有 `contentId` 别名 → 当前路径 → 旧路径别名。
+
+## 3.5 下载 / 更新事务历史（`PresetIdentity.transactions`）
+
+`PresetIdentity.transactions` 是每份本地预设**下载与更新历史的正式账**（append-only，按 `at + id` 升序保存；读取用 `transactions_desc` 最新在前）。
+
+- 每条 `PresetTransaction` 记录：`id`、`kind`（`download` / `update`）、`at`（UTC 秒定格）、执行客户端（`clientVersion` / `clientBuildKind` / `buildFingerprint`）、定位与来源（`path` / `cloudFile` / `sourceRef` / `catalogId` / `revision` / `publishedAt`）、版本与内容变化（`beforeSha256` / `afterSha256` / `sourceSha256` / `before/afterReleaseVersion` / `before/afterReleaseTag`）、兼容来源（`compatibilitySource` / `compatibilityContractHash`）、旧记录标记（`legacyRecordId` / `legacyKind`）、`partial`。
+- **每次成功下载**（取回 / 另存 / 重下载 / 历史版本强制下载）追加一条 `download`；仅幂等刷新账本且未实际写文件的路径不伪造下载。
+- **每次成功更新**（含零项应用、部分更新）追加一条 `update`，部分更新标 `partial=true`；失败/回滚不产生成功事务。
+- 写入与文件落盘同一原子事务：下载走 `download_tx` 的身份快照，更新走 `utxn::atomically`；回滚/崩溃恢复按事务前/后身份快照还原，不留下孤立事务。
+- 最近事务、首次下载、完整历史三者分离：`situation` 的 `lastTransactionKind / lastTransactionAt / lastClientVersion / lastClientBuildKind / lastTransactionId`（兼容旧 `clientVersion / downloadedAt / recordId`）读最新事务；`firstDownloadedAt` 读最早 `download` 事务；`transactions_desc` 提供完整历史。
+- 旧数据：`reconcile` 时把 `run/download-records.json` 旧记录一次性迁入 `transactions`（按路径/别名/旧 record id 关联，按 `legacy_record_id` 去重），旧记录缺失字段保持 `null`，不补造；重复迁移幂等。旧文件保留只读、不再写新记录。
+- 旧 `fixed` 下载字段只作迁移/兼容回退，不再作为最新事实来源。
+
+### 3.6 记录职责边界（防止双重真相）
+
+| 载体 | 职责 |
+| --- | --- |
+| `PresetIdentity.transactions` | 用户本地预设的**下载/更新历史正式账**（唯一真源） |
+| 文件尾 `[mkp_source.download]` | 文件自身的来源凭据/锚点（下载事务 id / 当前客户端），不承担完整历史账 |
+| `run/download-records.json` | 旧数据迁移来源；新流程停写，保留只读兼容 |
+| `preset_events.json` | 程序管理交付区（`mkp/` 云端副本）的事件账，不是用户预设历史 |
+| 参数修改历史（`runtime/history`） | 只负责参数修改，不混入下载/更新事务 |
+
+## 4. 合并规则（`identity::merge_identity_from_tail`）
+
+1. **固定属性**：只补空（`None` → 新值），有值不覆盖。
+2. **版本身份相同**：只补空字段；已有兼容快照保留不被新声明覆盖；没有快照时可由
+   该版本的精确发布声明补上。
+3. **版本身份变化**（本地更新接受新版 / 重新下载）：整套替换 `current_version`；
+   新版本没有精确声明的兼容快照就置空，**不沿用旧版本快照**。
+4. **兼容快照只做精确匹配**（`identity::exact_release_of_source` / `current_compat`）：
+   - 云端原文 SHA 优先（同 SHA 且资产键一致；`sourcePath` 严格匹配优先）；
+   - 没 SHA 时只认资产键 + 精确版本号 / Tag；
+   - 多条同时命中或匹配不到 ⇒ 不猜，保持 `compatibilitySnapshot` 缺失 / 兼容 `unknown`；
+   - **绝不按资产键取当前最新规则顶替旧版本**。
+
+## 5. 旧数据对账
+
+- 读本地预设列表 / 详情 / 本地索引时批量对账一次（`reconcile_local_files`）：
+  旧文件补发稳定 ID、收集旧 `contentId` / 旧路径别名、按文件尾最新版本补全当前版本属性。
+- 旧文件字节不改；只有后续应用写该文件时才写 `identity_id`。
+- 旧下载流水不删除、不修改；新下载不再写 `compatibility`（只保留旧字段反序列化兼容）。
+- 旧流水与当前版本 SHA 一致的 `compatibility` 只作历史迁移数据，不作为运行期兜底。
+- 旧 `contentId` / 旧路径键通过别名回退解析；新写入统一用稳定身份 ID。
+
+## 6. 事务边界
+
+- 下载 / 取回：新建身份写入注册表 + 文件尾；事务失败回滚 / 崩溃恢复按事务日志里的
+  身份快照恢复。
+- 本地更新：更新成功后以新版本身份合并属性；用户文件、身份账、来源账走同一原子事务；
+  失败整体回滚。
+- 使用 / 改名 / 复制 / 删除 / 恢复 / 导入：保持或派生身份；身份账走原子写。
+- 来源切换不重写当前身份属性；后续下载 / 更新按新目录精确解析。
+
+## 7. 诊断与验收
+
+- 更新阶段事件补充 `identity_resolved` / `attrs_merged` / `compat_snapshot` /
+  `identity_written`（见 `docs/BUG-INTAKE.md` §6）。
+- 验收样本：`A1-fast261111.toml` 更新后身份 ID 不变；`current_version.sourceSha256`
+  指向云端当前版；兼容三行按 `compat::judge_snapshot_now` 给出结论；精确匹配不到时仍
+  显示未知并记录原因。

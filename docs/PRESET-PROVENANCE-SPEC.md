@@ -10,11 +10,13 @@
 | --- | --- | --- | --- |
 | 客户端版本 | `APP_VERSION`（`version.toml` → `CARGO_PKG_VERSION`） | 每次运行读当前二进制 | 变 |
 | 客户端构建类型 | 编译期 `MKPSE_BUILD_KIND` | 编译时 | 变 |
-| 预设版本 | 来源记录 `release_version`（文件尾优先） | 下载落盘时 | **不变** |
+| 稳定身份 ID | `run/preset-identities.json` + 文件尾 `[mkp_source].identity_id` | 下载 / 导入 / 复制首次登记 | **不变**（更新 / 改名 / 使用保持） |
+| 预设版本 | 来源记录 `release_version`（文件尾优先）/ 身份当前版本属性 | 下载落盘 / 接受更新时 | 版本变化时更新 |
 | 预设来源身份 | `channel` + `platform#repo@branch` | 下载落盘时 | **不变** |
 | 下载事务 | `DownloadRecord.id` | 下载提交时 | **不变** |
 
-下载时间、内容 SHA、兼容约束快照属于**下载事务**的记录内容，不是身份。
+下载时间、内容 SHA 属于下载事务的记录内容；固定来源与首次下载归属进身份 `fixed`，当前版本与
+兼容声明快照进身份 `current_version`（唯一真源 `run/preset-identities.json`，见 `PRESET-IDENTITY-SPEC.md`）。
 
 ## 2. 客户端构建类型
 
@@ -52,6 +54,12 @@
 落点：`<appDataDir>/run/download-records.json`。**只追加，不按 path 去重，不改写旧条目。**
 `run/provenance.json` 降级为「path → 最近一条 record id」的可重建索引。
 
+> 2026-12-15 起：**下载流水只记录下载事务历史**；当前预设的稳定身份与属性（含兼容声明
+> 快照）的唯一真源是 `run/preset-identities.json`（见 [`PRESET-IDENTITY-SPEC.md`](PRESET-IDENTITY-SPEC.md)）。
+> 新流水不再写 `compatibility`；旧流水的该字段只保留反序列化兼容，不参与运行期判定。
+>
+> 2026-12-16 起：**下载/更新事务历史正式账 = `PresetIdentity.transactions`**（下载与更新各记一条，最新事务供详情展示、最早下载供「最初下载时间」）。`run/download-records.json` 新流程停写，只作旧数据迁移来源与只读兼容；文件尾 `[mkp_source.download]` 仅作文件来源凭据；`preset_events.json` 只记程序管理交付区事件；参数修改历史独立。职责边界见 `PRESET-IDENTITY-SPEC.md` §3.5–3.6。
+
 ### 3.1 条目字段
 
 | 字段 | 语义 | 缺失时 |
@@ -84,17 +92,23 @@ pub struct CompatSnapshot {
 }
 ```
 
-来源：`catalog.asset_releases[]` 中该 `tag` 条目的 `compatibility` / `target_client_versions` / `required_fields`，加上规则表里**该条目签名对应那条**的 `min_client` / `max_client_exclusive`（`Compatibility` 结构没有上下界）。
+来源：`catalog.asset_releases[]` 中**与当前版本精确匹配**的发布条目的 `compatibility` /
+`target_client_versions` / `required_fields` / 范围 / 结构签名，加上目录规则回落
+（`declaration_hash` 规范化）。快照的归属是稳定身份的 `current_version.compatibility`（不是下载流水）。
 
-规则：判「这份预设对当前客户端兼容吗」**优先读快照**。不许拿当前目录最新规则替代本版规则。快照缺失 ⇒ `unknown` + `missing: ["compatibilitySnapshot"]`，不硬判。
+规则：判「这份预设对当前客户端兼容吗」**优先读身份当前版本属性里的快照**，缺失时只按
+当前版本的精确发布声明补生成；不许拿当前目录最新规则替代本版规则。精确匹配不上 ⇒
+`unknown` + `missing: ["compatibilitySnapshot"]`，不硬判。
 
 ### 3.3 文件尾关联
 
 `SourceRef` 增三格可选字段：`client_version`、`client_build`、`download_record_id`。
+`SourceProvenance` 增可选 `identity_id`（稳定身份锚点；旧文件缺失由对账按路径登记）。
 
 - 下载落盘时写入；`duplicate_from_local` 继承；编辑保存、逐项合并、改名都保住。
 - 旧文件没有这三格 ⇒ null，界面显示「历史构建类型未知」，**绝不按当前客户端反推**。
-- 关联顺序：`download_record_id` → 流水 `id`；再按 `content_sha256 + preset_version`；最后才按 `path`（并标 `recordMissing`）。
+- 关联顺序：文件尾 `identity_id` → 身份账；其次旧 `download_record_id` → 流水 `id`；再按
+  `content_sha256 + preset_version`；最后才按 `path`（并标 `recordMissing`）。
 
 ## 4. 事务边界与恢复
 
@@ -105,7 +119,7 @@ pub struct CompatSnapshot {
 | `Prepared` | 事务日志落盘，含 `record_id` |
 | `Staged` | 旧字节 `.old`、新字节 `.stage` |
 | `Committing` | content → index → 用户文件（含 `[mkp_source]`）→ 来源账 → **流水追加** |
-| 读回 | content / 索引 / 用户文件逐字节比 + 流水确有 `record_id` 且摘要一致 |
+| 读回 | content / 索引 / 用户文件逐字节比 + 流水确有 `record_id` 且摘要一致；身份快照按事务日志提交 / 回滚 |
 
 `recover` 的矩阵：
 
@@ -123,7 +137,7 @@ pub struct CompatSnapshot {
 | 结论 | 唯一真值 | 禁止 |
 | --- | --- | --- |
 | 是否有更新 | 本地预设版本 vs 当前来源可用发布版本（`resolve_asset_versions`） | 用兼容结论反推 |
-| 是否兼容 | 当前客户端身份 vs **本份的兼容约束快照** | 用云端最新版规则替代 |
+| 是否兼容 | 当前客户端身份 vs **身份当前版本属性里的兼容约束快照**（精确匹配该版本发布声明） | 用云端最新版规则替代 |
 | 是否修改 | `sha256(strip_for_compare(盘上正文))` vs 流水 `content_sha256` | 拿含尾部记录的整份 SHA 比 |
 
 三者互不短路。「有新版本 + 当前版本兼容 + 未修改」可以同时成立。

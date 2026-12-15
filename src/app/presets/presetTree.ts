@@ -876,7 +876,7 @@ function updateStatusCore(row: {
   detached?: boolean
   /** 用户改过机型 / 版本 ⇒ 永久脱离，压过一切 basedOn 档 */
   ownAttribution?: boolean
-  /** 这一份的溯源视图：正文改过没（只影响说法与是否可重新下载，不改版本关系） */
+  /** 这一份的溯源视图：文件事实，不参与更新状态与动作判定 */
   localSituation?: LocalSituation
 }): CloudRowState {
   const none = {
@@ -913,17 +913,9 @@ function updateStatusCore(row: {
   switch (row.basedOn) {
     case 'current': {
       /*
-       * 正文被改过（剥掉尾部记录后与下载时的云端原文不同）：
-       * 先说「已修改」，并可重新下载覆盖 —— 不能一边说「已是最新」一边把改动藏着。
-       * 版本关系仍然是 current：这三件事各说各的，不互相顶替。
+       * 正文被改过只是本地文件事实（`localSituation.contentModified`），不参与更新判定：
+       * 版本关系是 current 就没有新版可取，按内容一致 / 已是最新作答。
        */
-      if (row.localSituation?.contentModified === true) {
-        return {
-          ...none,
-          text: 'presets.tree.cloudLocal.modified',
-          action: 'update',
-        }
-      }
       /*
        * 内容身份是 current（字节相同），但发布版本已经往前走：用户看到的「已下载版本」
        * 仍是旧的，不能同时念「已是最新」。这里只改说法，不改基于内容身份的判定，
@@ -1012,6 +1004,149 @@ function updateStatusCore(row: {
   }
 }
 
+/* ---------- 三层更新模型：版本发现 / 兼容性判断 / 执行能力 ---------- */
+
+export type UpdateBlockReason =
+  | 'version-range'
+  | 'schema'
+  | 'capability'
+  | 'field'
+  | 'declaration'
+  | 'invalid-content'
+  | 'unknown'
+
+export interface UpdateRequirement {
+  minClient: string | null
+  maxClientExclusive: string | null
+  targets: string[]
+}
+
+export type UpdateState =
+  | { kind: 'none' }
+  | { kind: 'available'; latestVersion: string }
+  | {
+      kind: 'blocked'
+      latestVersion: string
+      reason: UpdateBlockReason
+      requirement: UpdateRequirement
+      currentClientVersion?: string
+      lastCompatibleVersion?: string
+    }
+
+export type UpdateAction =
+  | { kind: 'none' }
+  | { kind: 'update'; version: string }
+  | { kind: 'download-compatible'; version: string }
+  | { kind: 'disabled'; reason: UpdateBlockReason }
+
+export interface UpdateModel {
+  state: UpdateState
+  action: UpdateAction
+}
+
+export interface UpdateModelInput {
+  basedOn?: BasedOn
+  localState?: CloudLocalState
+  basedOnFacts?: BasedOnFacts
+  currentReleaseVersion?: string | null
+  detached?: boolean
+  ownAttribution?: boolean
+  fallbackBlockedBy?: string | null
+  downloadableVersion?: string | null
+  localSituation?: LocalSituation
+  latestVersion?: string | null
+  lastCompatibleVersion?: string | null
+  latestCompat?: string | null
+  blockedMinClient?: string | null
+  blockedMaxClientExclusive?: string | null
+  blockedTargets?: string[]
+}
+
+function blockReasonOf(compat: string | null | undefined): UpdateBlockReason {
+  switch (compat) {
+    case 'OutOfClientRange':
+      return 'version-range'
+    case 'UnsupportedSchema':
+      return 'schema'
+    case 'MissingCapability':
+      return 'capability'
+    case 'InvalidDeclaration':
+      return 'declaration'
+    case 'InvalidContent':
+      return 'invalid-content'
+    case 'field':
+    case 'Incompatible':
+      return 'field'
+    default:
+      return 'unknown'
+  }
+}
+
+/**
+ * 状态是真相，操作是状态的派生结果：
+ *   none      → 无操作
+ *   available → 更新（最新版兼容）
+ *   blocked   → 暂不可更新；若后端验证过最后兼容版本，再派生「下载兼容版本」
+ *
+ * 这里不重新比较版本或兼容性：版本关系来自 `basedOn`，兼容结果/范围/最后兼容版本来自后端解析结果。
+ */
+export function deriveUpdateModelOf(
+  row: UpdateModelInput,
+  clientVersion = '',
+): UpdateModel {
+  const base = updateStatusCore(row)
+  if (base.action !== 'update') {
+    return { state: { kind: 'none' }, action: { kind: 'none' } }
+  }
+  const latest =
+    row.latestVersion ?? row.fallbackBlockedBy ?? row.currentReleaseVersion ?? null
+  const lastCompat = row.lastCompatibleVersion ?? row.downloadableVersion ?? null
+  const latestCompat = row.latestCompat ?? null
+  const compatBlocked =
+    latestCompat !== null &&
+    latestCompat !== '' &&
+    latestCompat !== 'Compatible' &&
+    latestCompat !== 'CompatibleWithMigration'
+  const blocked = row.fallbackBlockedBy != null || compatBlocked
+  if (!blocked) {
+    const version = latest ?? lastCompat ?? ''
+    return {
+      state: { kind: 'available', latestVersion: version },
+      action: { kind: 'update', version },
+    }
+  }
+  const latestVersion = latest ?? row.fallbackBlockedBy ?? lastCompat ?? ''
+  const lastCompatibleVersion =
+    lastCompat !== null && lastCompat !== '' && lastCompat !== latestVersion
+      ? lastCompat
+      : undefined
+  const reason = blockReasonOf(latestCompat)
+  const requirement: UpdateRequirement = {
+    minClient: row.blockedMinClient ?? null,
+    maxClientExclusive: row.blockedMaxClientExclusive ?? null,
+    targets: row.blockedTargets ?? [],
+  }
+  const localVersion = row.localSituation?.presetVersion ?? row.basedOnFacts?.sourceReleaseVersion ?? null
+  const canUpdateToCompatible =
+    lastCompatibleVersion !== undefined &&
+    localVersion !== null &&
+    localVersion !== '' &&
+    compareReleaseVersions(localVersion, lastCompatibleVersion) < 0
+  return {
+    state: {
+      kind: 'blocked',
+      latestVersion,
+      reason,
+      requirement,
+      currentClientVersion: clientVersion,
+      lastCompatibleVersion,
+    },
+    action: canUpdateToCompatible
+      ? { kind: 'download-compatible', version: lastCompatibleVersion! }
+      : { kind: 'disabled', reason },
+  }
+}
+
 /**
  * 状态出口：**更新状态由版本关系决定，兼容只决定「这次更新能不能执行」**。
  *
@@ -1030,33 +1165,28 @@ export function updateStatusOf(row: {
   fallbackBlockedBy?: string | null
   /** 当前客户端实际会拿到的发布版本；阻塞原因里要拿它，不能拿本地已下载版本 */
   downloadableVersion?: string | null
-  /** 正文改过没（只影响说法与是否可重新下载，不改版本关系） */
+  /** 本地文件事实（正文改过没）；不参与更新状态与动作判定 */
   localSituation?: LocalSituation
+  /** 版本发现 / 兼容性 / 执行能力元数据（后端解析结果） */
+  latestVersion?: string | null
+  lastCompatibleVersion?: string | null
+  latestCompat?: string | null
+  blockedMinClient?: string | null
+  blockedMaxClientExclusive?: string | null
+  blockedTargets?: string[]
 }): CloudRowState {
   const st = updateStatusCore(row)
-  const fallback = row.fallbackBlockedBy
-  if (
-    fallback == null ||
-    fallback === '' ||
-    st.action === 'download' ||
-    st.text === null ||
-    st.text.startsWith('presets.tree.unverified.') ||
-    st.text === 'presets.tree.cloudLocal.ownAttribution' ||
-    st.text === 'presets.tree.cloudLocal.detached' ||
-    st.text === 'presets.tree.cloudLocal.elsewhere' ||
-    st.text === 'presets.tree.cloudLocal.newer' ||
-    st.text === 'presets.tree.cloudLocal.inconsistent'
-  ) {
-    return st
-  }
+  const model = deriveUpdateModelOf(row)
+  if (model.state.kind !== 'blocked') return st
   return {
     ...st,
     action: 'none',
+    text: 'presets.tree.cloudLocal.blocked',
     why: {
       text: 'presets.table.detail.lastCompatibleWhy',
       params: {
-        blocked: fallback,
-        version: row.downloadableVersion ?? '',
+        blocked: model.state.latestVersion,
+        version: model.state.lastCompatibleVersion ?? '',
       },
     },
   }
@@ -1917,6 +2047,14 @@ export function versionsText(tr: Tr, versions: string[]): { text: string; why: s
 export interface PresetRowBase {
   /** 当前本地内容身份；只有本地文件行有。用于隔离历史/草稿，不拿 path 冒充 */
   contentId?: string | null
+  /** 稳定身份 ID（不随内容哈希变化）：行键 / 置顶 / 备注 / 用量 / 正在使用都认它 */
+  identityId?: string | null
+  /** 旧键别名（旧 contentId / 旧路径）：读旧置顶 / 备注 / 用量时回退 */
+  legacyKeys?: string[]
+  /** 云端行认领者在本机相对用户根的路径（下载/更新记录用它查历史） */
+  localPath?: string | null
+  /** 备注覆盖账里有没有这一份的覆盖（含旧键别名命中） */
+  hasRemarkOverride?: boolean
   /** 这份本地文件 provenance 指向的发布版本；用于选发布字段清单 */
   releaseVersion?: string | null
   /** 该发布的字段清单路径；null = 没有 provenance manifest，保持旧行为 */
@@ -1931,6 +2069,16 @@ export interface PresetRowBase {
   fallbackBlockedBy?: string | null
   /** 后端解析器为当前客户端选出的可下载版本；解析不出就是 null，不拿当前发布冒充 */
   downloadableVersion?: string | null
+  /** 版本发现层：候选里最新发布版本（不管兼容与否） */
+  latestVersion?: string | null
+  /** 兼容性层：当前客户端最后可用的兼容版本 */
+  lastCompatibleVersion?: string | null
+  /** 最新版的兼容结果（Compatible / OutOfRange / ...） */
+  latestCompat?: string | null
+  /** 最新版被阻塞时声明的版本范围与目标客户端 */
+  blockedMinClient?: string | null
+  blockedMaxClientExclusive?: string | null
+  blockedTargets?: string[]
   /** 「版本来源」那几格（云端行只有后两格：源身份 + 目录发布时间） */
   basedOnFacts?: BasedOnFacts
   /** 用户改过机型 / 版本 ⇒ 永久脱离云端，改回原值也不恢复比较 */
@@ -3116,13 +3264,6 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
   const knownMachines = new Set(allMachineIds)
   const versionName = versionNameLookup(machines, locale)
   const versionRemark = versionRemarkLookup(machines)
-  /*
-   * 副标题：**账上有覆盖（包括空串）就用用户的**（2026-10-07 作者改口：
-   * 「可以空着，不要回退」—— 用户写空副标题就空）；没有覆盖才走
-   * 「工作台写的 → 空着」回落。「恢复默认」= 删掉覆盖。
-   */
-  const remarkOr = (key: string | null, fallback: string): string =>
-    key !== null && remarks[key] !== undefined ? remarks[key] : fallback
   /* 同名两份（旧平铺 + 新来源目录）各自要能看出“还有一份同名的” */
   const nameCounts = new Map<string, number>()
   for (const f of localPresetFiles) {
@@ -3137,11 +3278,19 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
        * 「在用」认的是**唯一底账**里的那一条：路径就是这一份（底账只指向本地文件）。
        */
       const canApply = f.kind === 'mkp_preset'
+      const identityId = f.identityId ?? null
+      const stableKey = identityId ?? f.contentId ?? f.path
+      const legacyKeys: string[] = []
+      for (const k of [f.contentId ?? null, f.path, ...(f.legacyKeys ?? [])]) {
+        if (k !== null && k !== '' && !legacyKeys.includes(k)) legacyKeys.push(k)
+      }
       const live =
         canApply &&
-        (active?.contentId !== null && active?.contentId !== undefined
-          ? active.contentId === f.contentId
-          : active?.path === f.path)
+        (active?.identityId !== null && active?.identityId !== undefined && identityId !== null
+          ? active.identityId === identityId
+          : active?.contentId !== null && active?.contentId !== undefined
+            ? active.contentId === f.contentId || legacyKeys.includes(active.contentId)
+            : active?.path === f.path)
       /* 来源记录里的来源，现在对应哪台机型的哪一版（人话）。认不出就不写 */
       const source =
         f.basedOnMachineId === null || f.basedOnVersionId === null
@@ -3160,10 +3309,14 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
       const assetKey = sourceAssetKeyOf(f, input.deliveryPresets ?? [])
       const currentRelease = currentReleaseOf(assetKey, input.assetReleases ?? [])
       const stablePreset = (input.deliveryPresets ?? []).find((p) => p.fileName === f.fileName)
+      const resolutionMeta = resolutionMetaOf(input.assetResolutions, 'mkp', assetKey)
       return {
+        ...resolutionMeta,
         /* rowKey 带上当前那一档机型：换机型时这一行要当成新的一行重画（焦点与菜单都跟着行走） */
-        rowKey: `local:${machineId}:${f.contentId ?? f.path}`,
+        rowKey: `local:${machineId}:${stableKey}`,
         contentId: f.contentId ?? null,
+        identityId,
+        legacyKeys,
         releaseVersion: f.basedOnFacts?.sourceReleaseVersion ?? null,
         sourceAssetKey: assetKey,
         currentReleaseVersion: currentRelease?.version ?? null,
@@ -3178,21 +3331,24 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
           return rel?.fieldManifest?.fields?.map((x: { path: string }) => x.path) ?? null
         })(),
         fallbackBlockedBy: fallbackBlockedByOf(input.assetResolutions, 'mkp', assetKey),
-        /* 内容身份优先；老文件没有 provenance 时退回路径，升级后旧置顶不丢 */
-        pinKey: f.contentId ?? f.path,
+        /* 稳定身份优先；老文件没有身份时退回 contentId / 路径，升级后旧置顶不丢 */
+        pinKey: stableKey,
         fileName: f.fileName,
         path: f.path,
         duplicateName: (nameCounts.get(f.fileName) ?? 1) > 1,
         /* 我自己的文件落在用户根里 ⇒ `local:`（认不出是哪一类的 `.json` 不进这本账） */
-        usageKey: canApply ? `local:${f.contentId ?? f.path}` : undefined,
+        usageKey: canApply ? `local:${stableKey}` : undefined,
         /* 副标题 = 备注覆盖账里的 → 归属那一版的备注 → 空着（路径在 title 里，不丢） */
-        subtitle: remarkOr(
-          f.path,
-          ownMachine !== null && ownVersion !== null
+        subtitle: (() => {
+          for (const key of [stableKey, ...legacyKeys]) {
+            if (remarks[key] !== undefined) return remarks[key]
+          }
+          return ownMachine !== null && ownVersion !== null
             ? (versionRemark(ownMachine, ownVersion) ?? '')
-            : '',
-        ),
-        remarkKey: f.contentId ?? f.path,
+            : ''
+        })(),
+        hasRemarkOverride: [stableKey, ...legacyKeys].some((k) => remarks[k] !== undefined),
+        remarkKey: stableKey,
         /* 认不出是哪一类就照实留 `null`：展开详情里写"认不出"，不替他认成 MKP */
         kind: f.kind,
         machineId,
@@ -3223,11 +3379,8 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
           undefined,
         statFrom: 'file',
         applied: live,
-        pinned: pinned.includes(f.contentId ?? f.path) || pinned.includes(f.path),
-        pinOrder: Math.max(
-          pinned.indexOf(f.contentId ?? f.path),
-          pinned.indexOf(f.path),
-        ),
+        pinned:[stableKey, ...legacyKeys].some((k) => pinned.includes(k)),
+        pinOrder: Math.max(...[stableKey, ...legacyKeys].map((k) => pinned.indexOf(k))),
         /* 参数页改了值还没点保存的那一份 —— 行上那枚「未保存」小圆点 */
         unsaved: f.path === draftPath,
         scope: 'local',
@@ -3359,7 +3512,41 @@ function fallbackBlockedByOf(
   return resolutionOf(resolutions, assetKind, assetKey)?.fallbackFromVersion ?? null
 }
 
-/** 本地文件真正来自哪一条资产：来源身份优先，文件自己的归属只是最后兜底。 */
+/** 解析结果里给三层更新模型用的元数据（版本发现 / 兼容性 / 阻塞要求范围）。 */
+function resolutionMetaOf(
+  resolutions: Record<string, AssetResolution> | undefined,
+  assetKind: 'mkp' | 'slicer',
+  assetKey: string | null | undefined,
+): {
+  latestVersion: string | null
+  lastCompatibleVersion: string | null
+  latestCompat: string | null
+  blockedMinClient: string | null
+  blockedMaxClientExclusive: string | null
+  blockedTargets: string[]
+} {
+  const r = resolutionOf(resolutions, assetKind, assetKey)
+  if (r === null) {
+    return {
+      latestVersion: null,
+      lastCompatibleVersion: null,
+      latestCompat: null,
+      blockedMinClient: null,
+      blockedMaxClientExclusive: null,
+      blockedTargets: [],
+    }
+  }
+  return {
+    latestVersion: r.latestVersion ?? r.version ?? null,
+    lastCompatibleVersion: r.lastCompatibleVersion ?? r.version ?? null,
+    latestCompat: r.latestCompat ?? null,
+    blockedMinClient: r.latestMinClient ?? null,
+    blockedMaxClientExclusive: r.latestMaxClientExclusive ?? null,
+    blockedTargets: r.latestTargets ?? [],
+  }
+}
+
+/** 本地文件真正来自哪一条资产：来源身份优先，文件自己的归属只是最后兜底。 *//** 本地文件真正来自哪一条资产：来源身份优先，文件自己的归属只是最后兜底。 */
 function sourceAssetKeyOf(
   f: Pick<
     LocalPresetFile,
@@ -3944,13 +4131,16 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
       const claim = claims.get(p.fileName)
       const sourceAssetKey = `${p.machineId}/${p.versionId}`
       const currentRelease = currentReleaseOf(sourceAssetKey, input.assetReleases ?? [])
+      const resolutionMeta = resolutionMetaOf(input.assetResolutions, 'mkp', sourceAssetKey)
       const row = {
+        ...resolutionMeta,
         /* 行键 / 置顶键都认 fileName —— 理由见 `localRows` 里那一段（别拿 uid 当键） */
         rowKey: `preset-cloud:${p.fileName}`,
         pinKey: `preset:${p.fileName}`,
         fileName: p.fileName,
         /* 这一版在本机那一份实际叫什么（撞名另存后带 `-2`）；没有认领者就是 null */
         localFileName: claim?.fileName ?? null,
+        localPath: claim?.path ?? null,
         sourceAssetKey,
         currentReleaseVersion: currentRelease?.version ?? null,
         currentReleasePublishedAt: currentRelease?.publishedAt ?? null,

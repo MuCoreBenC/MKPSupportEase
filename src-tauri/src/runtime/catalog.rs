@@ -282,6 +282,12 @@ pub struct CompatibilityRule {
     /// 与 `min_client` 一起决定适用范围；不进资产身份与 SHA。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_client_exclusive: Option<String>,
+    /// 测试版/dev 客户端展示用的范围下界（含）；只做展示，不参与兼容判定。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview_min_client: Option<String>,
+    /// 测试版/dev 客户端展示用的范围上界（不含）；只做展示，不参与兼容判定。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview_max_client_exclusive: Option<String>,
     #[serde(default)]
     pub note: String,
 }
@@ -578,6 +584,8 @@ impl Catalog {
         源规则表与内核产物仍保留完整范围，新客户端照常判定。 */
         for rule in &mut self.compatibility_rules {
             rule.max_client_exclusive = None;
+            rule.preview_min_client = None;
+            rule.preview_max_client_exclusive = None;
             rule.baseline_fields.clear();
         }
         /* fieldManifest 是新端工作台的判据，旧端不认识；交付面不携带。 */
@@ -1168,6 +1176,8 @@ fn revision_of(catalog: &Catalog) -> String {
         .iter()
         .map(|r| CompatibilityRule {
             max_client_exclusive: None,
+            preview_min_client: None,
+            preview_max_client_exclusive: None,
             baseline_fields: Vec::new(),
             ..r.clone()
         })

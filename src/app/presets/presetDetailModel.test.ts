@@ -5,7 +5,14 @@ import type {
   LocalSituation,
   PresetCompatSnapshot,
 } from '../../api/contract'
-import { compatOfVerdict, detailModelOf, hasLocalCompatSituation, rangeText, type DetailInput } from './presetDetailModel'
+import {
+  compatOfVerdict,
+  detailModelOf,
+  hasLocalCompatSituation,
+  rangeText,
+  requirementTextOf,
+  type DetailInput,
+} from './presetDetailModel'
 
 function snapshot(over: Partial<PresetCompatSnapshot> = {}): PresetCompatSnapshot {
   return {
@@ -193,10 +200,30 @@ describe('兼容只翻后端四段结论', () => {
     expect(after.diagnostics.recordId).toBe(before.diagnostics.recordId)
   })
 
-  it('区间显示成闭区间', () => {
+  it('区间显示成闭区间；预览上界保留完整版本', () => {
     expect(rangeText(snapshot())).toBe('0.0.6 ～ 0.0.21')
     expect(rangeText(snapshot({ maxClientExclusive: null }))).toBe('0.0.6 起')
+    expect(rangeText(snapshot({ maxClientExclusive: '0.0.20-preview.9' }))).toBe(
+      '0.0.6 ～ 0.0.20-preview.9',
+    )
     expect(rangeText(null)).toBeNull()
+  })
+
+  it('兼容性要求完整显示 prerelease 版本', () => {
+    expect(
+      requirementTextOf({
+        minClient: '0.0.20-preview.7',
+        maxClientExclusive: '0.0.20-preview.9',
+        targets: [],
+      }),
+    ).toBe('0.0.20-preview.7 ～ 0.0.20-preview.9')
+    expect(
+      requirementTextOf({
+        minClient: null,
+        maxClientExclusive: null,
+        targets: ['0.0.20-preview.7', '0.0.20-preview.8'],
+      }),
+    ).toBe('0.0.20-preview.7 / 0.0.20-preview.8')
   })
 })
 

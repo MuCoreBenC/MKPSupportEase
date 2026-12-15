@@ -226,6 +226,7 @@ import { dismiss, notify } from '../notify/notify'
 import PresetParamsModal from '../params/PresetParamsModal'
 import CompareModal from './CompareModal'
 import HistorySnapshotsModal from './HistorySnapshotsModal'
+import PresetTransactionsModal from './PresetTransactionsModal'
 import PlacementsModal from './PlacementsModal'
 import TextDiffModal from './TextDiffModal'
 import PresetScopeBar from './PresetScopeBar'
@@ -797,7 +798,18 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
    */
   const copiesFollowCloud = useCopiesFollowCloud()
   /* 页面级派生出口：所有入口拿同一份状态，不各自从 row 拼条件 */
-  const stateOf = (row: PresetTableRow) => derivePresetStateOf(tr, row, copiesFollowCloud)
+  const stateOf = (row: PresetTableRow) =>
+    derivePresetStateOf(tr, row, copiesFollowCloud, appVersion)
+  const openHistory = (row: PresetTableRow) => {
+    const path = row.scope === 'local' ? row.path : (row.localPath ?? null)
+    if (path === null) return
+    setHistoryTarget({
+      fileName: row.fileName,
+      path,
+      identityId: row.scope === 'local' ? (row.identityId ?? null) : null,
+      generatedText: row.generatedText ?? null,
+    })
+  }
   /*
    * 设置页「下载后自动使用」（2026-11-18，出厂开）：云端表 MKP 那一行点「下载」之后，
    * 取回本机就接着设为使用中 —— 与首页那颗「下载并使用」的第二步同一件事。
@@ -970,6 +982,12 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
    */
   const [compareOpen, setCompareOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [historyTarget, setHistoryTarget] = useState<{
+    fileName: string
+    path: string
+    identityId: string | null
+    generatedText: string | null
+  } | null>(null)
   /** 打开对比台时要预选的两份（path）；`[]` = 台子按默认规则选前两份 */
   const [comparePreselect, setComparePreselect] = useState<string[]>([])
   /**
@@ -1766,7 +1784,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     if (hit === undefined) return null
     /* 本地行键认内容身份（全部机型那一档机型段为空）；老文件没有才退回路径 */
     const local = data.local.find((f) => f.path === hit.path)
-    return `local::${local?.contentId ?? hit.path}`
+    return `local::${local?.identityId ?? local?.contentId ?? hit.path}`
   }
 
   /*
@@ -2354,6 +2372,58 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
    * 原有的那份一个字节不动（撞名时走同一套「导入一份新的」对话框）。
    * 只用于说不清版本关系 / 来源不同的本地行：不拿猜测去覆盖用户的东西。
    */
+  /**
+   * **下载兼容版本**：最新版不兼容当前客户端时，按后端解析结果里验证过的最后兼容版本
+   * 取回对应发布（不猜版本、不降级覆盖别人的文件；走既有撞名询问流程）。
+   */
+  const downloadCompatible = (row: PresetTableRow, version: string) => {
+    if (!enter('download', row.rowKey)) return
+    const fileName = row.scope === 'cloud' ? row.fileName : (row.cloudFile ?? row.fileName)
+    const op = startOp({
+      action: 'preset.download',
+      target: fileName,
+      debugId: 'preset.detail.download.compatible',
+    })
+    op.stage('compatible_version', { version })
+    setNote({
+      text: msg('presets.page.downloadCompatible.running', { version }),
+      bad: false,
+    })
+    data.fetchCloud(fileName, false, version, op.id).then(
+      (done) => {
+        leave('download', row.rowKey)
+        op.stage('cloud_fetched', { fileName: done.fileName, version })
+        if (done.takenBy !== undefined) {
+          op.end('ok', 'taken_ask')
+          setTakenAsk({
+            fileName,
+            existingPath: done.takenBy,
+            suggestedName: done.suggestedName ?? fileName,
+            busy: false,
+          })
+          return
+        }
+        op.end('ok')
+        setNote({
+          text: msg('presets.page.downloadCompatible.done', {
+            name: done.fileName,
+            version,
+          }),
+          bad: false,
+        })
+      },
+      (e: unknown) => {
+        leave('download', row.rowKey)
+        op.skip('cloud_fetched', 'download_compatible_failed')
+        op.end('failed', 'download_compatible_failed')
+        setNote({
+          text: msg('presets.page.downloadCompatible.failed', { detail: errorText(e) }),
+          bad: true,
+        })
+      },
+    )
+  }
+
   const redownloadLocal = (row: PresetTableRow) => {
     if (row.origin !== 'local') return
     const fileName = row.cloudFile ?? row.fileName
@@ -3313,7 +3383,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
    *   那一句提示也得跟着说清（"排到最前"而不是"已置顶"）。
    */
   const togglePin = (row: PresetTableRow) => {
-    page.togglePin(row.pinKey)
+    page.togglePin(row.pinKey, row.legacyKeys)
     setNote({
       text: row.pinned
         ? msg('presets.page.pin.off', { name: row.fileName })
@@ -3394,7 +3464,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
       target: row.fileName,
       debugId: 'preset.list.use',
     })
-    data.apply(row.fileName, row.path, row.contentId ?? null, op.id).then(
+    data.apply(row.fileName, row.path, row.identityId ?? row.contentId ?? null, op.id).then(
       () => {
         leave('use', row.rowKey)
         op.end('ok')
@@ -3607,7 +3677,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
         fileName: row.fileName,
         machineId,
         versionId,
-        contentId: row.contentId ?? null,
+        contentId: row.identityId ?? row.contentId ?? null,
         releaseVersion: row.releaseVersion ?? null,
         fieldManifestPaths: row.fieldManifestPaths ?? null,
         clientKnownFields: clientKnownFields ?? null,
@@ -3735,6 +3805,30 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
        */
       const derived = stateOf(row)
       const action = derived.action
+      const updateModel = derived.updateModel
+      if (updateModel.state.kind === 'blocked') {
+        const blockedReason =
+          derived.status.text !== null
+            ? tr(derived.status.text, derived.status.params)
+            : tr('presets.tree.cloudLocal.blocked')
+        return [
+          {
+            id: 'updateBlocked',
+            icon: 'download',
+            label: tr(UPDATE_ACTION_TEXT.update),
+            disabled: blockedReason,
+            onSelect: () => {},
+          },
+          { id: 'goLocal', icon: 'swap', label: tr('presets.page.menu.goLocal'), onSelect: () => goLocal(row) },
+          {
+            id: 'link',
+            icon: 'link',
+            label: tr('presets.page.menu.copyLink'),
+            onSelect: () => copyLink(row),
+          },
+          ...bbsEntries(row),
+        ] satisfies ContextMenuEntry[]
+      }
       const label =
         derived.updateState !== undefined
           ? derived.cloudIsOlder
@@ -3943,17 +4037,36 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
          * 只在**有新版**时出现，点了就地更新（不切到云端表）。
          * 复制件跟云端无关（设置页那一格关着时）就不给这一项。
          */
-        ...(stateOf(row).needsUpdate
+        ...(stateOf(row).updateModel.state.kind === 'blocked'
           ? ([
               {
-                id: 'update',
+                id: 'updateBlocked',
                 icon: 'download',
                 label: tr(UPDATE_ACTION_TEXT.update),
-                disabled: busyWhy('update', row.rowKey, true),
-                onSelect: () => runUpdateLocal(row),
+                disabled:
+                  stateOf(row).status.text !== null
+                    ? tr(stateOf(row).status.text!, stateOf(row).status.params)
+                    : tr('presets.tree.cloudLocal.blocked'),
+                onSelect: () => {},
               },
             ] satisfies ContextMenuEntry[])
-          : []),
+          : stateOf(row).needsUpdate
+            ? ([
+                {
+                  id: 'update',
+                  icon: 'download',
+                  label: tr(UPDATE_ACTION_TEXT.update),
+                  disabled: busyWhy('update', row.rowKey, true),
+                  onSelect: () => runUpdateLocal(row),
+                },
+              ] satisfies ContextMenuEntry[])
+            : []),
+        {
+          id: 'presetTransactions',
+          icon: 'clock',
+          label: tr('presets.table.detail.history.open'),
+          onSelect: () => openHistory(row),
+        },
         /*
          * **说不清 / 来源不同的出路**（2026-10-29）：不猜、不覆盖 ——
          * 重新从云端取一份落成新的，原文件不动。
@@ -4821,6 +4934,8 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
                 /* MKP 本地行唯一的按钮（2026-10-09）：这一档只有你自己那份本地文件 */
                 onUse={runUse}
                 onDownload={download}
+                onDownloadCompatible={downloadCompatible}
+                onOpenHistory={openHistory}
                 /*
                  * 本地行那颗「更新」（2026-10-20）：「有新版」时出现 —— 点了就地更新，
                  * 不用切到云端表（作者：「就不用跳转到云端那边去更新」）。
@@ -4836,6 +4951,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
                 onSetRemark={runSetRemark}
                 onSetAttribution={runSetAttribution}
                 clientRangeText={data.delivery.clientRangeText}
+                clientPreviewRangeText={data.delivery.clientPreviewRangeText}
                 /*
                  * 设置页那一格「复制出来的也跟着云端更新」（2026-10-20，出厂关）：
                  * 关着时复制 / 导入出来的那几份**不挂「有新版」** —— 它们跟云端没关系。
@@ -5142,6 +5258,16 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
             downloadedByFile={downloadedByFile}
             assetResolutions={data.delivery.assetResolutions}
             clientVersion={appVersion}
+          />
+
+          <PresetTransactionsModal
+            open={historyTarget !== null}
+            host={pageEl}
+            fileName={historyTarget?.fileName ?? ''}
+            identityId={historyTarget?.identityId ?? null}
+            path={historyTarget?.path ?? null}
+            generatedText={historyTarget?.generatedText ?? null}
+            onClose={() => setHistoryTarget(null)}
           />
 
           <CompareModal

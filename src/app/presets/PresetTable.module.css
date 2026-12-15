@@ -2278,3 +2278,19 @@ button.unsavedTag:focus-visible {
 .compatBad {
   color: #e0574b;
 }
+
+.actStack {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.dBlockedLine {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-2);
+  font-size: var(--fs-label);
+}
+
+

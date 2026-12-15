@@ -59,7 +59,7 @@ pub fn apply(
             file_name,
             rel,
             content_id,
-        } => apply_local(root, user, file_name, rel, content_id),
+        } => apply_local(root, user, catalog, file_name, rel, content_id),
     }
 }
 
@@ -114,6 +114,7 @@ fn apply_preset(root: &Path, catalog: &Catalog, file_name: &str) -> Result<Apply
 fn apply_local(
     root: &Path,
     user: &Path,
+    catalog: &Catalog,
     file_name: &str,
     rel: &str,
     content_id: Option<&str>,
@@ -128,7 +129,28 @@ fn apply_local(
     }
     let text = super::local::read_preset_text(user, rel)?;
     let digest = hex(&Sha256::digest(text.as_bytes()));
-    let active = super::app_state::set_active_local(root, rel, &digest, content_id)?;
+    /* 使用前确保有稳定身份：旧文件补发 ID、收旧键别名、按精确声明补全属性 */
+    let mut store = super::identity::load(root).unwrap_or_default();
+    let tail = super::provenance::parse(&text);
+    let merge = super::identity::ensure_for_file(
+        &mut store,
+        catalog,
+        rel,
+        file_name,
+        tail.as_ref(),
+        content_id,
+        super::identity::now_unix(),
+    );
+    if let Err(e) = super::identity::save(root, &store) {
+        tracing::warn!(error = %e.message, "使用预设时身份账没写进去（不挡使用）");
+    }
+    let active = super::app_state::set_active_local_with_identity(
+        root,
+        rel,
+        &digest,
+        content_id,
+        Some(&merge.identity_id),
+    )?;
     /*
      * 用户线**不比 SHA**（他改过是正常事），但"能读成一份合法 TOML"这一步已经过了 ——
      * 回执里的 `verified` 说的是"字节与目录对得上没有"，这一档如实给 `false`。

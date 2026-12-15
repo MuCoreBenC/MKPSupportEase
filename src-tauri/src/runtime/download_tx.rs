@@ -39,6 +39,8 @@ pub struct TxItem {
     pub new_ledger: Option<crate::runtime::source_ledger::LocalProvenance>,
     /// 要追加的下载流水（None = 这次不是下载事务，如固定资产）
     pub new_record: Option<crate::runtime::download_records::DownloadRecord>,
+    /// 要写入 / 合并的稳定身份（None = 不改身份账）
+    pub new_identity: Option<crate::runtime::identity::PresetIdentity>,
     /// 是否要写用户文件（false = 仅 content/index，如 download_runtime_file）
     pub write_user_file: bool,
     /// 仅测试：注入一次写后读回失败，验证普通错误路径会真实回滚。
@@ -69,6 +71,7 @@ impl TxItem {
             user_bytes,
             new_ledger,
             new_record: None,
+            new_identity: None,
             write_user_file,
             #[cfg(test)]
             fail_readback: false,
@@ -85,6 +88,7 @@ impl TxItem {
             user_bytes: bytes,
             new_ledger: None,
             new_record: None,
+            new_identity: None,
             write_user_file: false,
             #[cfg(test)]
             fail_readback: false,
@@ -94,6 +98,12 @@ impl TxItem {
     /// 挂一条下载流水：与用户文件、来源账同一笔事务提交。
     pub fn with_record(mut self, record: crate::runtime::download_records::DownloadRecord) -> Self {
         self.new_record = Some(record);
+        self
+    }
+
+    /// 挂稳定身份：与用户文件、索引、来源账、流水同一笔事务提交 / 回滚。
+    pub fn with_identity(mut self, identity: crate::runtime::identity::PresetIdentity) -> Self {
+        self.new_identity = Some(identity);
         self
     }
 
@@ -157,6 +167,12 @@ pub struct Target {
     /// 老日志没有这一格 ⇒ 不动流水。
     #[serde(default)]
     pub record: Option<serde_json::Value>,
+    /// 身份账改前快照（旧日志没有 ⇒ 不碰身份）
+    #[serde(default)]
+    pub old_identity: Option<serde_json::Value>,
+    /// 身份账改后快照
+    #[serde(default)]
+    pub new_identity: Option<serde_json::Value>,
 }
 
 /// 一项提交后的**内存结果**；不落盘、不成为第二份真相。
@@ -265,6 +281,7 @@ pub fn execute_transaction(
         .into_iter()
         .collect();
 
+    let identities_before = crate::runtime::identity::load(internal_root).unwrap_or_default();
     let targets: Vec<Target> = items
         .iter()
         .enumerate()
@@ -295,6 +312,16 @@ pub fn execute_transaction(
                     .new_record
                     .as_ref()
                     .and_then(|r| serde_json::to_value(r).ok()),
+                old_identity: it.new_identity.as_ref().and_then(|new| {
+                    identities_before
+                        .iter()
+                        .find(|x| x.id == new.id || x.path == new.path)
+                        .and_then(|x| serde_json::to_value(x).ok())
+                }),
+                new_identity: it
+                    .new_identity
+                    .as_ref()
+                    .and_then(|x| serde_json::to_value(x).ok()),
             }
         })
         .collect();
@@ -419,6 +446,14 @@ fn commit_all(
 
         #[cfg(test)]
         crash_hook(internal_root, "after_record", idx);
+
+        /* 稳定身份与用户文件同一笔事务：失败 / 崩溃一起回到旧身份 */
+        if let Some(identity) = &it.new_identity {
+            crate::runtime::identity::tx_apply_identity(internal_root, identity)?;
+        }
+
+        #[cfg(test)]
+        crash_hook(internal_root, "after_identity", idx);
 
         /* 写后读回：事务完成条件不是“下载成功”，而是“正式落点上的字节验证通过”。 */
         let verified = verify_committed(internal_root, user_root, it)?;
@@ -588,6 +623,9 @@ fn rollback_to_old(log: &TxLog, internal_root: &Path, user_root: &Path) -> Resul
                 }
             }
         }
+    }
+    for t in &log.targets {
+        restore_identity_if_needed(internal_root, t, false)?;
     }
     Ok(())
 }
@@ -779,6 +817,7 @@ pub fn recover(log: &TxLog, internal_root: &Path, user_root: &Path) -> Result<()
                 restore_ledger_if_needed(internal_root, &t.path, &t.new_ledger, &t.old_ledger)?;
                 /* 文件停在旧状态 ⇒ 本事务的流水条目也不该留下 */
                 restore_record_if_needed(internal_root, &t.record, false)?;
+                restore_identity_if_needed(internal_root, t, false)?;
                 if t.payload == TxPayload::Content {
                     restore_index_if_needed(internal_root, &t.path, log, t.payload, false)?;
                 }
@@ -795,6 +834,7 @@ pub fn recover(log: &TxLog, internal_root: &Path, user_root: &Path) -> Result<()
                 restore_ledger_if_needed(internal_root, &t.path, &t.old_ledger, &t.new_ledger)?;
                 /* 文件已是新字节 ⇒ 流水按 id 幂等补上（重复恢复只写一次） */
                 restore_record_if_needed(internal_root, &t.record, true)?;
+                restore_identity_if_needed(internal_root, t, true)?;
                 if t.payload == TxPayload::Content {
                     restore_index_if_needed(internal_root, &t.path, log, t.payload, true)?;
                 }
@@ -812,6 +852,7 @@ pub fn recover(log: &TxLog, internal_root: &Path, user_root: &Path) -> Result<()
                     }
                     restore_ledger_if_needed(internal_root, &t.path, &t.old_ledger, &t.new_ledger)?;
                     restore_record_if_needed(internal_root, &t.record, true)?;
+                    restore_identity_if_needed(internal_root, t, true)?;
                     if t.payload == TxPayload::Content {
                         restore_index_if_needed(internal_root, &t.path, log, t.payload, true)?;
                     }
@@ -819,6 +860,7 @@ pub fn recover(log: &TxLog, internal_root: &Path, user_root: &Path) -> Result<()
                     remove_if_exists(&paths::resolve_in(internal_root, &t.staged_path)?)?;
                     restore_ledger_if_needed(internal_root, &t.path, &t.new_ledger, &t.old_ledger)?;
                     restore_record_if_needed(internal_root, &t.record, false)?;
+                    restore_identity_if_needed(internal_root, t, false)?;
                     if t.payload == TxPayload::Content {
                         restore_index_if_needed(internal_root, &t.path, log, t.payload, false)?;
                     }
@@ -833,6 +875,24 @@ pub fn recover(log: &TxLog, internal_root: &Path, user_root: &Path) -> Result<()
         }
     }
     Ok(())
+}
+
+/// 按事务日志里的身份快照恢复（幂等：同一结果写多次只留一条）。
+/// 只在「文件真到新状态 / 真回旧状态」的分支调用；`Unknown` 不动。
+fn restore_identity_if_needed(
+    internal_root: &Path,
+    t: &Target,
+    want_new: bool,
+) -> Result<(), AppError> {
+    if t.old_identity.is_none() && t.new_identity.is_none() {
+        return Ok(());
+    }
+    crate::runtime::identity::tx_restore_identity(
+        internal_root,
+        t.old_identity.as_ref(),
+        t.new_identity.as_ref(),
+        want_new,
+    )
 }
 
 /// 按事务日志里的流水条目补上 / 撤掉（幂等：同一 id 只写一次）。
@@ -975,6 +1035,7 @@ mod tests {
                 #[cfg(test)]
                 fail_readback: false,
                 new_record: None,
+                new_identity: None,
             }],
         )
         .unwrap();
@@ -1056,6 +1117,8 @@ mod tests {
             committed: false,
             user_copy: false,
             record: None,
+            old_identity: None,
+            new_identity: None,
         });
         let stage = paths::resolve_in(&internal, &log.targets[0].staged_path).unwrap();
         std::fs::create_dir_all(stage.parent().unwrap()).unwrap();
@@ -1092,6 +1155,8 @@ mod tests {
             committed: false,
             user_copy: true,
             record: None,
+            old_identity: None,
+            new_identity: None,
         };
         assert_eq!(classify_disk(root, &t), DiskState::New);
         atomic::atomic_write(&abs, old_bytes).unwrap();
@@ -1130,6 +1195,8 @@ mod tests {
                 committed: true,
                 user_copy: true,
                 record: None,
+                old_identity: None,
+                new_identity: None,
             }],
             content_shas: vec![],
             index_before: BTreeMap::new(),
@@ -1177,6 +1244,7 @@ mod tests {
             }),
             write_user_file: write_user,
             new_record: None,
+            new_identity: None,
             #[cfg(test)]
             fail_readback: false,
         }
@@ -1410,6 +1478,8 @@ mod tests {
                     committed: true,
                     user_copy: true,
                     record: None,
+                    old_identity: None,
+                    new_identity: None,
                 },
                 Target {
                     payload: TxPayload::Content,
@@ -1425,6 +1495,8 @@ mod tests {
                     committed: false,
                     user_copy: true,
                     record: None,
+                    old_identity: None,
+                    new_identity: None,
                 },
             ],
             content_shas: vec![sha1],
@@ -1468,6 +1540,8 @@ mod tests {
                 committed: true,
                 user_copy: true,
                 record: None,
+                old_identity: None,
+                new_identity: None,
             }],
             content_shas: vec![],
             index_before: BTreeMap::new(),
@@ -1512,6 +1586,8 @@ mod tests {
                 committed: false,
                 user_copy: true,
                 record: None,
+                old_identity: None,
+                new_identity: None,
             }],
             content_shas: vec![],
             index_before: BTreeMap::new(),
@@ -1571,6 +1647,8 @@ mod tests {
                 committed: false,
                 user_copy: true,
                 record: None,
+                old_identity: None,
+                new_identity: None,
             }],
             content_shas: vec![],
             index_before: BTreeMap::new(),
@@ -1609,6 +1687,8 @@ mod tests {
                 committed: false,
                 user_copy: true,
                 record: None,
+                old_identity: None,
+                new_identity: None,
             }],
             content_shas: vec![],
             index_before: BTreeMap::new(),
@@ -1648,6 +1728,8 @@ mod tests {
                 committed: false,
                 user_copy: true,
                 record: None,
+                old_identity: None,
+                new_identity: None,
             }],
             content_shas: vec![],
             index_before: BTreeMap::new(),
@@ -1686,6 +1768,8 @@ mod tests {
                 committed: false,
                 user_copy: true,
                 record: None,
+                old_identity: None,
+                new_identity: None,
             }],
             content_shas: vec![],
             index_before: BTreeMap::new(),
@@ -1729,6 +1813,7 @@ mod tests {
                     #[cfg(test)]
                     fail_readback: false,
                     new_record: None,
+                    new_identity: None,
                 }],
             )
             .unwrap();
@@ -1764,6 +1849,8 @@ mod tests {
                     committed: false,
                     user_copy: true,
                     record: None,
+                    old_identity: None,
+                    new_identity: None,
                 }],
                 content_shas: vec![content_sha.clone()],
                 index_before: BTreeMap::new(),
@@ -1815,6 +1902,7 @@ mod tests {
                         #[cfg(test)]
                         fail_readback: false,
                         new_record: None,
+                        new_identity: None,
                     }],
                 )
                 .unwrap();
@@ -1860,6 +1948,7 @@ mod tests {
                         #[cfg(test)]
                         fail_readback: false,
                         new_record: None,
+                        new_identity: None,
                     }],
                 )
                 .unwrap();
@@ -1881,6 +1970,7 @@ mod tests {
                             #[cfg(test)]
                             fail_readback: false,
                             new_record: None,
+                            new_identity: None,
                         },
                         TxItem {
                             payload: TxPayload::Content,
@@ -1893,6 +1983,7 @@ mod tests {
                             #[cfg(test)]
                             fail_readback: false,
                             new_record: None,
+                            new_identity: None,
                         },
                     ],
                 )
@@ -2145,6 +2236,8 @@ mod tests {
                 committed: false,
                 user_copy: true,
                 record: None,
+                old_identity: None,
+                new_identity: None,
             }],
             content_shas: vec![content_sha.clone()],
             index_before: BTreeMap::new(),
@@ -2224,5 +2317,48 @@ mod tests {
         let idx = crate::runtime::delivery_index::entry(root, rel).expect("v1 恢复后 index 应在");
         assert_eq!(idx.sha256, sha, "v1 用 new_sha 回退，索引指向实际文件");
         assert!(pending(root).unwrap().is_empty(), "恢复后日志清理");
+    }
+    /// 身份账跟用户文件同一笔事务：成功写入；写后校验失败时回滚 / 恢复不留新身份。
+    #[test]
+    fn identity_is_committed_and_rolled_back_with_the_transaction() {
+        use crate::runtime::identity::{self, PresetIdentity};
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        let user = d.path();
+        let path = "presets-local/A1.toml";
+        let identity_after = PresetIdentity {
+            id: "pid_tx_test".to_owned(),
+            path: path.to_owned(),
+            file_name: "A1.toml".to_owned(),
+            ..Default::default()
+        };
+
+        let mut item =
+            mk_item(path, "v1", "preset-v0.0.20.8", true).with_identity(identity_after.clone());
+        execute_transaction(root, user, "single", vec![item]).unwrap();
+        let stored = identity::load(root).unwrap();
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored[0].id, "pid_tx_test");
+
+        // 同一路径再写一次，读回校验失败：新身份回滚到旧身份（仍保有一条旧身份）
+        let identity_next = PresetIdentity {
+            id: "pid_tx_test".to_owned(),
+            path: path.to_owned(),
+            file_name: "A1.toml".to_owned(),
+            fixed: crate::runtime::identity::FixedAttrs {
+                created_at: 99,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        item = mk_item(path, "v2", "preset-v0.0.20.9", true).with_identity(identity_next);
+        item.fail_readback = true;
+        assert!(execute_transaction(root, user, "single", vec![item]).is_err());
+        let stored = identity::load(root).unwrap();
+        assert_eq!(stored.len(), 1);
+        assert_eq!(
+            stored[0].fixed.created_at, 0,
+            "失败回滚：旧身份不被新快照覆盖"
+        );
     }
 }

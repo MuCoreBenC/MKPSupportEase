@@ -222,6 +222,13 @@ export const bridgeApi: MkpApi = {
   getLocalFiles: () => call('getLocalFiles', 'get_local_files'),
   /* 用户线：用户自己的预设（住 <appDataDir>/user/presets-local） */
   getLocalPresetFiles: () => call('getLocalPresetFiles', 'get_local_preset_files'),
+  getPresetTransactions: (identityId, path, opId) =>
+    call(
+      'getPresetTransactions',
+      'get_preset_transactions',
+      { identityId: identityId ?? null, path: path ?? null, opId: opId ?? null },
+      opId,
+    ),
   /* 备注覆盖账（副标题）+ 改归属（文件头 # machine/# variant 两行） */
   getPresetRemarks: () => call('getPresetRemarks', 'get_preset_remarks'),
   setPresetRemark: (key, remark) =>

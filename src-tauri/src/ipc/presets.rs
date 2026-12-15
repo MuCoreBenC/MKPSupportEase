@@ -532,6 +532,27 @@ pub struct AssetResolutionDto {
     /// 能看到这些能力字段的建议客户端版本
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub field_suggested_client: Option<String>,
+    /// 版本发现层：候选里最新的发布版本（不管是否兼容）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_version: Option<String>,
+    /// 兼容性层：当前客户端最后可用的兼容版本（= `version`，显式给出避免前端猜）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_compatible_version: Option<String>,
+    /// 最新版的兼容结果（`Compatible` / `OutOfClientRange` / ...）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_compat: Option<String>,
+    /// 最新版不可用的原因（人读）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_reason: Option<String>,
+    /// 最新版声明的客户端版本范围下界
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_min_client: Option<String>,
+    /// 最新版声明的客户端版本范围上界（不含）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_max_client_exclusive: Option<String>,
+    /// 最新版声明的目标客户端名单
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub latest_targets: Vec<String>,
     /// 实际命中的预设发布版本
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub matched_release_version: Option<String>,
@@ -658,6 +679,13 @@ pub fn resolve_asset_versions(
                     .field_verdict
                     .as_ref()
                     .and_then(|v| v.suggested_client.clone()),
+                latest_version: r.latest_version,
+                last_compatible_version: r.chosen.as_ref().map(|c| c.version.clone()),
+                latest_compat: r.latest_compat.map(|c| format!("{c:?}")),
+                latest_reason: r.latest_reason,
+                latest_min_client: r.latest_min_client,
+                latest_max_client_exclusive: r.latest_max_client_exclusive,
+                latest_targets: r.latest_targets,
                 matched_release_version: r.matched_release_version,
                 fallback_from_version: r.fallback_from_version,
                 fallback_reason: r.fallback_reason,

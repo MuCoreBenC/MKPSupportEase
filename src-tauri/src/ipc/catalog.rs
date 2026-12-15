@@ -189,7 +189,11 @@ fn download_record_for(
                 .to_owned(),
         ),
         build_fingerprint: Some(crate::build_fingerprint()),
-        compatibility: release.map(|r| runtime::download_records::snapshot_of(catalog, r)),
+        /*
+         * 兼容声明快照归稳定身份的当前版本属性（`runtime::identity`），
+         * 新下载流水不再写这一格；旧流水里的字段只作反序列化兼容。
+         */
+        compatibility: None,
         via: via.to_owned(),
         derived_from: None,
     }
@@ -234,6 +238,7 @@ fn release_for_history(
 fn commit_fetch_via_tx(
     internal_root: &std::path::Path,
     user_root: &std::path::Path,
+    catalog: &runtime::catalog::Catalog,
     file: &runtime::catalog::CatalogFile,
     rel: &str,
     old_sha: Option<String>,
@@ -245,7 +250,7 @@ fn commit_fetch_via_tx(
     source_sha: Option<&str>,
     record: &runtime::download_records::DownloadRecord,
 ) -> Result<runtime::download_tx::TxOutcome, AppError> {
-    let user_bytes = runtime::local::render_cloud_as_new(
+    let mut user_bytes = runtime::local::render_cloud_as_new(
         cloud_text,
         identity,
         line,
@@ -253,6 +258,70 @@ fn commit_fetch_via_tx(
         file,
         Some(download_stamp_of(record)),
     );
+    /*
+     * 稳定身份：新下载生成新 ID；把 ID 写进文件尾锚点，身份属性（固定来源、当前版本、
+     * 精确兼容声明）随同一笔下载事务一起提交 / 回滚。
+     */
+    let tail = runtime::provenance::parse(&user_bytes);
+    let mut store = runtime::identity::load(internal_root)?;
+    let before_version = runtime::identity::resolve_path(&store, rel, tail.as_ref(), None)
+        .and_then(|x| x.current_version.clone());
+    let merge = runtime::identity::ensure_for_file(
+        &mut store,
+        catalog,
+        rel,
+        &file.file_name,
+        tail.as_ref(),
+        None,
+        runtime::identity::now_unix(),
+    );
+    user_bytes = runtime::provenance::with_identity_id(&user_bytes, &merge.identity_id);
+    let mut new_identity = store
+        .into_iter()
+        .find(|x| x.id == merge.identity_id)
+        .ok_or_else(|| AppError::internal("身份合并后找不到写入的身份".to_owned()))?;
+    /* 每次成功下载落一条 download 事务：与文件/索引/来源账同一笔事务提交/回滚；
+     * 旧 download-records.json 停写，仅作历史迁移来源。 */
+    let after_sha = runtime::download_tx::hex_sha256(user_bytes.as_bytes());
+    let cur = new_identity.current_version.as_ref();
+    let tx = runtime::identity::PresetTransaction {
+        id: record.id.clone(),
+        kind: "download".to_owned(),
+        at: record.at,
+        client_version: record.client_version.clone(),
+        client_build_kind: record.client_build_kind.clone(),
+        build_fingerprint: record.build_fingerprint.clone(),
+        path: Some(rel.to_owned()),
+        cloud_file: record.cloud_file.clone(),
+        source_ref: record
+            .source_ref
+            .clone()
+            .or_else(|| identity.map(|i| i.key())),
+        catalog_id: record.catalog_id.clone(),
+        revision: record.revision.clone(),
+        published_at: record.published_at.clone(),
+        before_sha256: old_sha.clone(),
+        after_sha256: Some(after_sha.clone()),
+        source_sha256: Some(record.content_sha256.clone()),
+        before_release_version: before_version
+            .as_ref()
+            .and_then(|v| v.release_version.clone()),
+        after_release_version: cur
+            .and_then(|v| v.release_version.clone())
+            .or_else(|| release.map(|r| r.version.clone())),
+        before_release_tag: before_version.as_ref().and_then(|v| v.release_tag.clone()),
+        after_release_tag: cur
+            .and_then(|v| v.release_tag.clone())
+            .or_else(|| release.map(|r| r.tag.clone())),
+        compatibility_source: cur.and_then(|v| v.compat_source.clone()),
+        compatibility_contract_hash: cur
+            .and_then(|v| v.compatibility.as_ref())
+            .map(|c| c.contract_hash.clone()),
+        legacy_record_id: None,
+        legacy_kind: None,
+        partial: false,
+    };
+    new_identity.append_transaction(tx);
     let ledger = runtime::source_ledger::make_download_entry(
         rel,
         identity,
@@ -272,7 +341,7 @@ fn commit_fetch_via_tx(
             Some(ledger),
             true,
         )
-        .with_record(record.clone())],
+        .with_identity(new_identity)],
     )
 }
 
@@ -281,6 +350,7 @@ fn commit_fetch_via_tx(
 fn commit_ledger_only_via_tx(
     internal_root: &std::path::Path,
     user_root: &std::path::Path,
+    catalog: &runtime::catalog::Catalog,
     rel: &str,
     current_bytes: Vec<u8>,
     current_sha: String,
@@ -288,8 +358,24 @@ fn commit_ledger_only_via_tx(
     cloud_file: &str,
     stamp: &runtime::source_ledger::CatalogStamp<'_>,
     source_sha: Option<&str>,
-    record: &runtime::download_records::DownloadRecord,
+    _record: &runtime::download_records::DownloadRecord,
 ) -> Result<runtime::download_tx::TxOutcome, AppError> {
+    let current_text = String::from_utf8_lossy(&current_bytes);
+    let tail = runtime::provenance::parse(&current_text);
+    let mut store = runtime::identity::load(internal_root)?;
+    let merge = runtime::identity::ensure_for_file(
+        &mut store,
+        catalog,
+        rel,
+        rel.rsplit('/').next().unwrap_or(rel),
+        tail.as_ref(),
+        None,
+        runtime::identity::now_unix(),
+    );
+    let new_identity = store
+        .into_iter()
+        .find(|x| x.id == merge.identity_id)
+        .ok_or_else(|| AppError::internal("身份合并后找不到写入的身份".to_owned()))?;
     let ledger =
         runtime::source_ledger::make_download_entry(rel, identity, cloud_file, stamp, source_sha);
     runtime::download_tx::execute_transaction(
@@ -304,7 +390,7 @@ fn commit_ledger_only_via_tx(
             Some(ledger),
             false,
         )
-        .with_record(record.clone())],
+        .with_identity(new_identity)],
     )
 }
 
@@ -364,9 +450,11 @@ mod m7_fault_tests {
             via: "preset".to_owned(),
             derived_from: None,
         };
+        let catalog = runtime::catalog::Catalog::default();
         commit_ledger_only_via_tx(
             root,
             user,
+            &catalog,
             rel,
             bytes.to_vec(),
             sha,
@@ -1457,6 +1545,7 @@ pub async fn fetch_cloud_preset(
                     let tx = commit_fetch_via_tx(
                         &root,
                         &user,
+                        &catalog,
                         &file,
                         &rel,
                         None,
@@ -1505,6 +1594,7 @@ pub async fn fetch_cloud_preset(
                     let tx = commit_fetch_via_tx(
                         &root,
                         &user,
+                        &catalog,
                         &file,
                         &rel,
                         None,
@@ -1558,6 +1648,7 @@ pub async fn fetch_cloud_preset(
                     let tx = commit_ledger_only_via_tx(
                         &root,
                         &user,
+                        &catalog,
                         &rel,
                         current_bytes,
                         current_sha,
@@ -2009,9 +2100,12 @@ pub struct ActivePresetDto {
     pub file_name: String,
     /// 用户线的落点（相对用户根）；云端线是 `null`（落点由目录给）
     pub path: Option<String>,
-    /// 内容身份；旧指针没有 ⇒ 前端按 path/fileName 兼容判定
+    /// 内容身份；旧指针没有 ⇒ 前端按 path/fileName 兼容判定（保留过渡）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content_id: Option<String>,
+    /// 稳定身份 ID（不随内容哈希变化）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity_id: Option<String>,
     pub sha256: String,
     /// 用户线读文件头写的归属（自己写的算数）；认不出才回落来源记录，都没有就是空串
     pub machine_id: String,
@@ -2059,6 +2153,7 @@ fn active_dto(
         origin: state.origin,
         path: state.path.clone(),
         content_id: state.content_id.clone(),
+        identity_id: state.identity_id.clone(),
         intact: runtime::state::active_matches_disk(internal_root, user_root, catalog, &state),
         file_name: state.file_name,
         sha256: state.sha256,
@@ -2635,6 +2730,8 @@ mod tests {
             baseline_fields: vec![],
             min_client: "0.0.6".to_owned(),
             max_client_exclusive: Some("0.0.21".to_owned()),
+            preview_min_client: None,
+            preview_max_client_exclusive: None,
             note: String::new(),
         };
         let catalog = runtime::Catalog {
@@ -2684,7 +2781,9 @@ mod tests {
             "sha",
             "preset",
         );
-        let snap = record.compatibility.expect("普通开发预设也要冻结声明");
+        /* 新下载流水不再冻结兼容快照：快照归身份当前版本属性（精确发布声明） */
+        assert!(record.compatibility.is_none());
+        let snap = runtime::compat::snapshot_of(&catalog, &release);
         assert_eq!(snap.declared_from, DeclaredFrom::CatalogRule);
         assert_eq!(snap.schema_version, Some(2));
         assert_eq!(snap.min_client.as_deref(), Some("0.0.6"));

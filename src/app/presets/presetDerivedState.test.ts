@@ -40,12 +40,26 @@ describe('预设统一动作派生', () => {
         basedOn: 'outdated',
         basedOnFacts: { sourceReleaseVersion: '0.0.20.7' },
         fallbackBlockedBy: '0.0.20.8',
+        downloadableVersion: '0.0.20.7',
+        localSituation: {
+          presetVersion: '0.0.20.6',
+          clientVersion: '0.0.20-preview.6',
+          clientBuildKind: 'dev',
+          downloadedUnix: 1,
+          firstDownloadedUnix: 1,
+          contentModified: false,
+          recordId: 'r1',
+          compatibility: null,
+          missing: [],
+        },
       }),
       false,
     )
     expect(facts.action).toBe('none')
     expect(facts.needsUpdate).toBe(false)
-    expect(facts.status.text).toBe('presets.tree.cloudLocal.stale')
+    expect(facts.updateModel.state.kind).toBe('blocked')
+    expect(facts.updateModel.action).toEqual({ kind: 'download-compatible', version: '0.0.20.7' })
+    expect(facts.status.text).toBe('presets.tree.cloudLocal.blocked')
     expect(facts.status.why?.params?.blocked).toBe('0.0.20.8')
   })
 
@@ -80,6 +94,256 @@ describe('预设统一动作派生', () => {
     )
     expect(facts.action).toBe('none')
     expect(facts.cloudIsOlder).toBe(true)
+    expect(facts.needsUpdate).toBe(false)
+  })
+
+  it('有更新且兼容：State=available，Action=update', () => {
+    const facts = derivePresetActionOf(
+      row({
+        scope: 'cloud',
+        origin: 'preset',
+        localState: 'stale',
+        basedOn: 'outdated',
+        currentReleaseVersion: '0.0.20.8',
+        latestVersion: '0.0.20.8',
+        lastCompatibleVersion: '0.0.20.8',
+        latestCompat: 'Compatible',
+        downloadableVersion: '0.0.20.8',
+      }),
+      false,
+      '0.0.20-preview.8',
+    )
+    expect(facts.updateModel.state).toEqual({ kind: 'available', latestVersion: '0.0.20.8' })
+    expect(facts.updateModel.action).toEqual({ kind: 'update', version: '0.0.20.8' })
+    expect(facts.status.text).toBe('presets.tree.cloudLocal.stale')
+    expect(facts.needsUpdate).toBe(true)
+  })
+
+  it('有更新但不兼容且有最后兼容版：State=blocked，提供下载兼容版本', () => {
+    const facts = derivePresetActionOf(
+      row({
+        scope: 'cloud',
+        origin: 'preset',
+        localState: 'stale',
+        basedOn: 'outdated',
+        currentReleaseVersion: '0.0.20.8',
+        latestVersion: '0.0.20.8',
+        lastCompatibleVersion: '0.0.20.6',
+        latestCompat: 'OutOfClientRange',
+        downloadableVersion: '0.0.20.6',
+        blockedMinClient: '0.0.20-preview.7',
+        blockedMaxClientExclusive: '0.0.20-preview.9',
+        blockedTargets: ['0.0.20-preview.7', '0.0.20-preview.8'],
+        localSituation: {
+          presetVersion: '0.0.20.5',
+          clientVersion: '0.0.20-preview.6',
+          clientBuildKind: 'dev',
+          downloadedUnix: 1,
+          firstDownloadedUnix: 1,
+          contentModified: false,
+          recordId: 'r1',
+          compatibility: null,
+          missing: [],
+        },
+      }),
+      false,
+      '0.0.20-preview.6',
+    )
+    expect(facts.updateModel.state.kind).toBe('blocked')
+    if (facts.updateModel.state.kind === 'blocked') {
+      expect(facts.updateModel.state.latestVersion).toBe('0.0.20.8')
+      expect(facts.updateModel.state.lastCompatibleVersion).toBe('0.0.20.6')
+      expect(facts.updateModel.state.reason).toBe('version-range')
+      expect(facts.updateModel.state.requirement.minClient).toBe('0.0.20-preview.7')
+    }
+    expect(facts.updateModel.action).toEqual({ kind: 'download-compatible', version: '0.0.20.6' })
+    expect(facts.status.text).toBe('presets.tree.cloudLocal.blocked')
+    expect(facts.needsUpdate).toBe(false)
+  })
+
+  it('本地已是最后兼容版本：不提供更新到兼容版本入口', () => {
+    const facts = derivePresetActionOf(
+      row({
+        scope: 'cloud',
+        origin: 'preset',
+        localState: 'stale',
+        basedOn: 'outdated',
+        currentReleaseVersion: '0.0.20.8',
+        latestVersion: '0.0.20.8',
+        lastCompatibleVersion: '0.0.20.6',
+        latestCompat: 'OutOfClientRange',
+        downloadableVersion: '0.0.20.6',
+        localSituation: {
+          presetVersion: '0.0.20.6',
+          clientVersion: '0.0.20-preview.6',
+          clientBuildKind: 'dev',
+          downloadedUnix: 1,
+          firstDownloadedUnix: 1,
+          contentModified: false,
+          recordId: 'r1',
+          compatibility: null,
+          missing: [],
+        },
+      }),
+      false,
+      '0.0.20-preview.6',
+    )
+    expect(facts.updateModel.state.kind).toBe('blocked')
+    expect(facts.updateModel.action).toEqual({ kind: 'disabled', reason: 'version-range' })
+    expect(facts.status.text).toBe('presets.tree.cloudLocal.blocked')
+  })
+
+  it('本地高于最后兼容版本或版本未知：不提供更新到兼容版本入口', () => {
+    const base = {
+      scope: 'cloud',
+      origin: 'preset',
+      localState: 'stale',
+      basedOn: 'outdated',
+      currentReleaseVersion: '0.0.20.8',
+      latestVersion: '0.0.20.8',
+      lastCompatibleVersion: '0.0.20.6',
+      latestCompat: 'OutOfClientRange',
+      downloadableVersion: '0.0.20.6',
+    }
+    const higher = derivePresetActionOf(
+      row({
+        ...base,
+        localSituation: {
+          presetVersion: '0.0.20.7',
+          clientVersion: '0.0.20-preview.6',
+          clientBuildKind: 'dev',
+          downloadedUnix: 1,
+          firstDownloadedUnix: 1,
+          contentModified: false,
+          recordId: 'r1',
+          compatibility: null,
+          missing: [],
+        },
+      }),
+      false,
+      '0.0.20-preview.6',
+    )
+    expect(higher.updateModel.action).toEqual({ kind: 'disabled', reason: 'version-range' })
+    const unknown = derivePresetActionOf(row(base), false, '0.0.20-preview.6')
+    expect(unknown.updateModel.action).toEqual({ kind: 'disabled', reason: 'version-range' })
+  })
+
+  it('有更新但完全不兼容：State=blocked，Action=disabled', () => {
+    const facts = derivePresetActionOf(
+      row({
+        scope: 'cloud',
+        origin: 'preset',
+        localState: 'stale',
+        basedOn: 'outdated',
+        currentReleaseVersion: '0.0.20.8',
+        latestVersion: '0.0.20.8',
+        lastCompatibleVersion: null,
+        downloadableVersion: null,
+        latestCompat: 'UnsupportedSchema',
+        blockedMinClient: '0.0.20-preview.7',
+        blockedMaxClientExclusive: null,
+      }),
+      false,
+      '0.0.20-preview.6',
+    )
+    expect(facts.updateModel.state.kind).toBe('blocked')
+    expect(facts.updateModel.action).toEqual({ kind: 'disabled', reason: 'schema' })
+  })
+
+  it('未下载：操作是下载，不进入更新模型', () => {
+    const facts = derivePresetActionOf(
+      row({
+        scope: 'cloud',
+        origin: 'preset',
+        localState: 'none',
+        basedOn: undefined,
+      }),
+      false,
+    )
+    expect(facts.action).toBe('download')
+    expect(facts.needsUpdate).toBe(false)
+    expect(facts.updateModel.state).toEqual({ kind: 'none' })
+    expect(facts.updateModel.action).toEqual({ kind: 'none' })
+    expect(facts.status.text).toBe('presets.tree.cloudLocal.none')
+  })
+
+  it('没有新版：不给更新动作，模型为空', () => {
+    const facts = derivePresetActionOf(
+      row({
+        scope: 'cloud',
+        origin: 'preset',
+        localState: 'has',
+        basedOn: 'current',
+      }),
+      false,
+    )
+    expect(facts.action).toBe('none')
+    expect(facts.needsUpdate).toBe(false)
+    expect(facts.updateModel.state).toEqual({ kind: 'none' })
+    expect(facts.updateModel.action).toEqual({ kind: 'none' })
+    expect(facts.status.text).toBe('presets.tree.cloudLocal.has')
+  })
+
+  it('本地文件已修改但云端没有新版：仍是没有更新', () => {
+    const facts = derivePresetActionOf(
+      row({
+        scope: 'local',
+        origin: 'local',
+        localState: 'has',
+        basedOn: 'current',
+        localSituation: {
+          presetVersion: '0.0.20.8',
+          clientVersion: '0.0.20-preview.8',
+          clientBuildKind: 'dev',
+          downloadedUnix: 1,
+          firstDownloadedUnix: 1,
+          contentModified: true,
+          recordId: 'r1',
+          compatibility: null,
+          missing: [],
+        },
+      }),
+      false,
+    )
+    expect(facts.action).toBe('none')
+    expect(facts.needsUpdate).toBe(false)
+    expect(facts.updateModel.state).toEqual({ kind: 'none' })
+    expect(facts.updateModel.action).toEqual({ kind: 'none' })
+    expect(facts.status.text).toBe('presets.tree.cloudLocal.has')
+  })
+
+  it('本地文件已修改且云端有不兼容新版：仍有更新，但不兼容', () => {
+    const facts = derivePresetActionOf(
+      row({
+        scope: 'cloud',
+        origin: 'preset',
+        localState: 'stale',
+        basedOn: 'outdated',
+        currentReleaseVersion: '0.0.20.8',
+        latestVersion: '0.0.20.8',
+        lastCompatibleVersion: '0.0.20.6',
+        latestCompat: 'OutOfClientRange',
+        downloadableVersion: '0.0.20.6',
+        blockedMinClient: '0.0.20-preview.7',
+        blockedMaxClientExclusive: '0.0.20-preview.9',
+        localSituation: {
+          presetVersion: '0.0.20.5',
+          clientVersion: '0.0.20-preview.6',
+          clientBuildKind: 'dev',
+          downloadedUnix: 1,
+          firstDownloadedUnix: 1,
+          contentModified: true,
+          recordId: 'r1',
+          compatibility: null,
+          missing: [],
+        },
+      }),
+      false,
+      '0.0.20-preview.6',
+    )
+    expect(facts.updateModel.state.kind).toBe('blocked')
+    expect(facts.updateModel.action).toEqual({ kind: 'download-compatible', version: '0.0.20.6' })
+    expect(facts.status.text).toBe('presets.tree.cloudLocal.blocked')
     expect(facts.needsUpdate).toBe(false)
   })
 

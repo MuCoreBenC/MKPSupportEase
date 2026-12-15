@@ -75,6 +75,65 @@ pub struct Resolution {
     pub fallback_reason: Option<String>,
     /// 命中发布的内容变化类型
     pub content_kind: String,
+    /// 候选里按版本最新的发布版本（不管兼容与否）—— 版本发现事实
+    pub latest_version: Option<String>,
+    /// 最新版本对当前客户端的兼容结果
+    pub latest_compat: Option<CompatResult>,
+    /// 最新版不能用的原因（人读）
+    pub latest_reason: Option<String>,
+    /// 最新版声明的适用客户端版本下界
+    pub latest_min_client: Option<String>,
+    /// 最新版声明的适用客户端版本上界（不含）
+    pub latest_max_client_exclusive: Option<String>,
+    /// 最新版声明的目标客户端名单
+    pub latest_targets: Vec<String>,
+}
+
+/// 发布声明的客户端适用范围：发布自带优先，缺了才退目录规则。
+fn effective_client_range(
+    release: &AssetRelease,
+    rules: &[CompatibilityRule],
+) -> (Option<String>, Option<String>) {
+    let in_rule = release.compatibility.as_ref().and_then(|c| {
+        rules.iter().find(|r| {
+            r.schema_version == c.schema_version
+                && r.required_capabilities == c.required_capabilities
+                && !r.min_client.is_empty()
+        })
+    });
+    let declared = release
+        .client_version_range
+        .as_ref()
+        .filter(|r| r.min.is_some() || r.max_exclusive.is_some());
+    let min = declared.and_then(|r| r.min.clone()).or_else(|| {
+        in_rule
+            .map(|r| r.min_client.clone())
+            .filter(|s| !s.is_empty())
+    });
+    let max = declared
+        .and_then(|r| r.max_exclusive.clone())
+        .or_else(|| in_rule.and_then(|r| r.max_client_exclusive.clone()));
+    (min, max)
+}
+
+fn blocking_reason(compat: CompatResult, field_reason: Option<&str>) -> Option<String> {
+    if compat.allows_use() {
+        return None;
+    }
+    if let Some(reason) = field_reason.filter(|s| !s.is_empty()) {
+        return Some(reason.to_owned());
+    }
+    Some(match compat {
+        CompatResult::OutOfClientRange => "当前客户端不在该版本声明的版本范围内".to_owned(),
+        CompatResult::UnsupportedSchema => "当前客户端不支持该版本的数据结构".to_owned(),
+        CompatResult::MissingCapability => "当前客户端缺少该版本要求的能力".to_owned(),
+        CompatResult::InvalidDeclaration => "该版本的兼容声明无效".to_owned(),
+        CompatResult::InvalidContent => "该版本内容校验不通过".to_owned(),
+        CompatResult::NoCandidate => "没有可用发布".to_owned(),
+        CompatResult::Compatible | CompatResult::CompatibleWithMigration => {
+            "该版本不兼容当前客户端".to_owned()
+        }
+    })
 }
 
 /// 解析器的全部输入。
@@ -248,6 +307,12 @@ fn resolve_one(req: &AssetRequest, input: &ResolveInput<'_>) -> Resolution {
             fallback_from_version: None,
             fallback_reason: None,
             content_kind: String::new(),
+            latest_version: None,
+            latest_compat: None,
+            latest_reason: None,
+            latest_min_client: None,
+            latest_max_client_exclusive: None,
+            latest_targets: Vec::new(),
         };
     }
 
@@ -260,6 +325,7 @@ fn resolve_one(req: &AssetRequest, input: &ResolveInput<'_>) -> Resolution {
             .as_ref()
             .and_then(|r| super::asset_release::parse_identity(&r.tag))
             .map(|id| id.kind().to_owned());
+        let latest_version = newest.as_ref().map(|r| r.version.clone());
         return Resolution {
             asset_kind: req.asset_kind,
             asset_key: req.asset_key.clone(),
@@ -271,6 +337,12 @@ fn resolve_one(req: &AssetRequest, input: &ResolveInput<'_>) -> Resolution {
             fallback_from_version: None,
             fallback_reason: None,
             content_kind: String::new(),
+            latest_version,
+            latest_compat: None,
+            latest_reason: None,
+            latest_min_client: None,
+            latest_max_client_exclusive: None,
+            latest_targets: Vec::new(),
         };
     }
 
@@ -305,6 +377,35 @@ fn resolve_one(req: &AssetRequest, input: &ResolveInput<'_>) -> Resolution {
             (*r, c, verdict)
         })
         .collect();
+    /*
+     * 版本发现层事实：候选里按版本最新的那一版（不管当前客户端能不能用）。
+     * 兼容性判断单独放在 `compat` / `chosen` 里；最新版不可用时把原因与要求范围一起带给前端，
+     * 前端不再自己比较版本或从字段里拼兼容结论。
+     */
+    let latest_meta = all_judged
+        .iter()
+        .max_by(|a, b| compare_version(AssetKind::Mkp, &a.0.version, &b.0.version))
+        .map(|(r, c, v)| {
+            let (min, max) = effective_client_range(r, input.rules);
+            (
+                Some(r.version.clone()),
+                Some(*c),
+                blocking_reason(*c, v.as_ref().map(|x| x.reason.as_str())),
+                min,
+                max,
+                r.target_client_versions.clone(),
+            )
+        })
+        .unwrap_or((None, None, None, None, None, Vec::new()));
+    let (
+        latest_version,
+        latest_compat,
+        latest_reason,
+        latest_min_client,
+        latest_max_client_exclusive,
+        latest_targets,
+    ) = latest_meta;
+
     let mut targeted: Vec<_> = all_judged
         .iter()
         .filter(|(r, _, _)| !has_targets || targets(r))
@@ -357,6 +458,12 @@ fn resolve_one(req: &AssetRequest, input: &ResolveInput<'_>) -> Resolution {
             fallback_from_version,
             fallback_reason,
             content_kind: release.content_kind.clone(),
+            latest_version,
+            latest_compat,
+            latest_reason,
+            latest_min_client,
+            latest_max_client_exclusive,
+            latest_targets,
         };
     }
     let field_rejected = all_judged
@@ -373,6 +480,13 @@ fn resolve_one(req: &AssetRequest, input: &ResolveInput<'_>) -> Resolution {
         matched_release_version: None,
         fallback_from_version: None,
         content_kind: String::new(),
+        // 没有兼容候选时也要保留最新版是谁，不能把「不兼容」说成「没有版本」
+        latest_version,
+        latest_compat,
+        latest_reason: latest_reason.or_else(|| blocking_reason(reject_reason, None)),
+        latest_min_client,
+        latest_max_client_exclusive,
+        latest_targets,
     }
 }
 
@@ -729,6 +843,59 @@ mod tests {
     }
 
     #[test]
+    fn out_of_client_range_latest_still_reported_with_last_compatible() {
+        let mut v6 = mkp("0.0.20.6", 2);
+        v6.client_version_range = Some(crate::runtime::catalog::ClientVersionRange {
+            min: Some("0.0.20".to_owned()),
+            max_exclusive: Some("0.0.21".to_owned()),
+        });
+        let mut v7 = mkp("0.0.20.7", 2);
+        v7.client_version_range = Some(crate::runtime::catalog::ClientVersionRange {
+            min: Some("0.0.20".to_owned()),
+            max_exclusive: Some("0.0.21".to_owned()),
+        });
+        let mut v8 = mkp("0.0.21.0", 2);
+        v8.client_version_range = Some(crate::runtime::catalog::ClientVersionRange {
+            min: Some("0.0.21".to_owned()),
+            max_exclusive: Some("0.0.22".to_owned()),
+        });
+        v8.target_client_versions = vec!["0.0.21".to_owned()];
+        let releases = vec![v6, v7, v8];
+        let client = ClientCapabilities {
+            supported_schema_versions: vec![2],
+            capabilities: vec![],
+            client_version: Some("0.0.20.1".to_owned()),
+        };
+        let out = resolve_assets(&ResolveInput {
+            releases: &releases,
+            rules: &[],
+            channel: None,
+            client: &client,
+            requests: &[AssetRequest {
+                asset_kind: AssetKind::Mkp,
+                asset_key: "A1_MINI-fast".to_owned(),
+            }],
+            field_manifest: None,
+        });
+        let r = &out[0];
+        assert_eq!(
+            r.chosen.as_ref().unwrap().version,
+            "0.0.20.7",
+            "最后兼容版本"
+        );
+        assert_eq!(
+            r.latest_version.as_deref(),
+            Some("0.0.21.0"),
+            "最新版本事实不因不兼容隐藏"
+        );
+        assert_eq!(r.latest_compat, Some(CompatResult::OutOfClientRange));
+        assert_eq!(r.latest_min_client.as_deref(), Some("0.0.21"));
+        assert_eq!(r.latest_max_client_exclusive.as_deref(), Some("0.0.22"));
+        assert_eq!(r.latest_targets, vec!["0.0.21".to_owned()]);
+        assert!(r.latest_reason.is_some());
+    }
+
+    #[test]
     fn s1_old_client_gets_last_compatible_mkp_and_newest_slicer() {
         let releases = vec![
             mkp("0.19.1.0", 1),
@@ -894,6 +1061,8 @@ mod tests {
             baseline_fields: Vec::new(),
             min_client: "0.0.19".to_owned(),
             max_client_exclusive: Some("0.0.21".to_owned()),
+            preview_min_client: None,
+            preview_max_client_exclusive: None,
             note: String::new(),
         }];
         let requests = [AssetRequest {
@@ -944,6 +1113,8 @@ mod tests {
             baseline_fields: vec![],
             min_client: "0.0.6".to_owned(),
             max_client_exclusive: None,
+            preview_min_client: None,
+            preview_max_client_exclusive: None,
             note: String::new(),
         };
         let rules = vec![rule];
@@ -1042,6 +1213,8 @@ mod tests {
             baseline_fields: vec![],
             min_client: "0.0.6".to_owned(),
             max_client_exclusive: None,
+            preview_min_client: None,
+            preview_max_client_exclusive: None,
             note: String::new(),
         }];
         let client = ClientCapabilities {
@@ -1083,6 +1256,8 @@ mod tests {
             baseline_fields: vec![],
             min_client: "0.19.1".into(),
             max_client_exclusive: Some("0.21.0".into()),
+            preview_min_client: None,
+            preview_max_client_exclusive: None,
             note: String::new(),
         };
         let rules = vec![rule];
@@ -1143,6 +1318,8 @@ mod tests {
             baseline_fields: vec![],
             min_client: "0.19.1".into(),
             max_client_exclusive: Some("0.21.0".into()),
+            preview_min_client: None,
+            preview_max_client_exclusive: None,
             note: String::new(),
         };
         let rules = vec![rule];

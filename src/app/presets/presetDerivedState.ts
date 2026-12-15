@@ -26,8 +26,10 @@ import {
   slicerCloudActionOf,
   updateStateOf,
   updateStatusOf,
+  deriveUpdateModelOf,
   type CloudRowState,
   type PresetUpdateState,
+  type UpdateModel,
 } from './presetTree'
 
 export type PresetAction = 'download' | 'update' | 'none'
@@ -37,6 +39,8 @@ export interface PresetActionFacts {
   status: CloudRowState
   action: PresetAction
   updateState?: PresetUpdateState
+  /** 三层更新模型：状态是真相，操作是派生，按钮只是呈现 */
+  updateModel: UpdateModel
   needsUpdate: boolean
   gotIt: boolean
   cloudIsOlder: boolean
@@ -48,11 +52,12 @@ export interface PresetActionFacts {
 export function derivePresetActionOf(
   row: PresetTableRow,
   copiesFollow: boolean,
+  clientVersion = '',
 ): PresetActionFacts {
   if (row.kind === 'mkp_preset') {
     const mkp = row.scope === 'cloud' && row.localState !== undefined
     const detached = isDetachedCopy(row, copiesFollow)
-    const status = updateStatusOf({
+    const input = {
       basedOn: row.basedOn,
       basedOnFacts: row.basedOnFacts,
       currentReleaseVersion: row.currentReleaseVersion,
@@ -61,11 +66,21 @@ export function derivePresetActionOf(
       fallbackBlockedBy: row.fallbackBlockedBy,
       downloadableVersion: row.downloadableVersion,
       localState: mkp ? row.localState : row.origin === 'local' ? 'has' : undefined,
-    })
+      localSituation: row.localSituation,
+      latestVersion: row.latestVersion,
+      lastCompatibleVersion: row.lastCompatibleVersion,
+      latestCompat: row.latestCompat,
+      blockedMinClient: row.blockedMinClient,
+      blockedMaxClientExclusive: row.blockedMaxClientExclusive,
+      blockedTargets: row.blockedTargets,
+    }
+    const status = updateStatusOf(input)
+    const updateModel = deriveUpdateModelOf(input, clientVersion)
     return {
       status,
       action: status.action,
-      needsUpdate: status.action === 'update',
+      updateModel,
+      needsUpdate: updateModel.action.kind === 'update',
       gotIt:
         row.scope === 'cloud' &&
         (row.localState !== undefined ? row.localState === 'has' : row.downloaded),
@@ -87,6 +102,7 @@ export function derivePresetActionOf(
     status,
     action: status.action,
     updateState,
+    updateModel: { state: { kind: 'none' }, action: { kind: 'none' } },
     needsUpdate: sliced.action === 'update',
     gotIt: sliced.gotIt,
     cloudIsOlder: sliced.older,
@@ -101,6 +117,8 @@ export interface PresetDerivedState {
   status: CloudRowState
   /** 当前真正可用的动作；`none` = 不给按钮 */
   action: PresetAction
+  /** 三层更新模型（none/available/blocked + 派生操作） */
+  updateModel: UpdateModel
   /** 切片器 / BBS 档的四态翻译；MKP 档没有这一档 */
   updateState?: PresetUpdateState
   /** 操作列「更新」与更新入口共用，避免 status 文案和按钮各说一套 */
@@ -137,6 +155,7 @@ function emptyState(status: CloudRowState): PresetDerivedState {
   return {
     status,
     action: status.action,
+    updateModel: { state: { kind: 'none' }, action: { kind: 'none' } },
     needsUpdate: status.action === 'update',
     gotIt: false,
     cloudIsOlder: false,
@@ -185,9 +204,10 @@ function mkpStateOf(
   tr: Tr,
   row: PresetTableRow,
   copiesFollow: boolean,
+  clientVersion = '',
 ): PresetDerivedState {
   const mkpCloudStatus = row.scope === 'cloud' && row.localState !== undefined
-  const facts = derivePresetActionOf(row, copiesFollow)
+  const facts = derivePresetActionOf(row, copiesFollow, clientVersion)
   const state = { ...emptyState(facts.status), ...facts }
   const why = localWhyNot(tr, row)
   const canEdit =
@@ -242,8 +262,11 @@ export function derivePresetStateOf(
   tr: Tr,
   row: PresetTableRow,
   copiesFollow: boolean,
+  clientVersion = '',
 ): PresetDerivedState {
-  return row.kind === 'mkp_preset' ? mkpStateOf(tr, row, copiesFollow) : slicerStateOf(tr, row)
+  return row.kind === 'mkp_preset'
+    ? mkpStateOf(tr, row, copiesFollow, clientVersion)
+    : slicerStateOf(tr, row)
 }
 
 /** 历史弹窗一行的派生结果：兼容与下载状态不归组件自己算。 */

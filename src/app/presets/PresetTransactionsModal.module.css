@@ -1,0 +1,126 @@
+/* 下载/更新记录弹窗：沿用预设详情的深色中性 + 绿色状态强调、紧凑时间线。 */
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 220px;
+  max-height: 560px;
+  overflow-y: auto;
+  padding: 2px 2px 4px;
+}
+
+.loading,
+.empty {
+  margin: 0;
+  padding: 36px 12px;
+  color: var(--text-3);
+  font-size: var(--fs-label);
+  text-align: center;
+}
+
+.generated {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  padding: 0 2px;
+}
+
+.timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  position: relative;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--card-face);
+  transition:
+    border-color 120ms ease,
+    background 120ms ease;
+}
+
+.item:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-sunken);
+}
+
+.item[data-kind='update'] {
+  border-left: 3px solid var(--accent);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.kind {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--hover-1);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.kind[data-kind='update'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.time {
+  color: var(--text-2);
+  font-size: var(--fs-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.record {
+  margin-left: auto;
+  color: var(--text-3);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 14px;
+}
+
+.cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.key {
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.val {
+  overflow-wrap: anywhere;
+  color: var(--text-1);
+  font-size: var(--fs-label);
+  line-height: 1.45;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+}

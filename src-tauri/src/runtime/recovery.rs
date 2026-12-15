@@ -51,6 +51,9 @@ pub struct RecoveryEntry {
     pub provenance: Option<LocalProvenance>,
     /// 有没有一起收进来的原文镜像
     pub has_origin: bool,
+    /// 删除那一刻的稳定身份快照（恢复时拿回同一个 ID；旧条目没有 ⇒ 按文件/路径重新登记）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset_identity: Option<serde_json::Value>,
 }
 
 pub fn recovery_dir(root: &Path) -> PathBuf {
@@ -167,6 +170,7 @@ pub fn create(
         deleted_at,
         provenance,
         has_origin: origin.is_some(),
+        preset_identity: None,
     };
     let manifest = serde_json::to_vec_pretty(&entry).map_err(|e| {
         AppError::io(messages::text("ui.recovery.manifest_write_failed", &[]))
@@ -187,6 +191,21 @@ pub fn create(
 }
 
 /// **从回收站恢复**：文件回到原路径、镜像回去、来源账写回，**不自动设为使用中**。
+/// 把删除那一刻的身份快照随回收条目存下（恢复时原样放回）。
+pub fn attach_identity(
+    root: &Path,
+    id: &str,
+    identity: &crate::runtime::identity::PresetIdentity,
+) -> Result<(), AppError> {
+    let Some(mut entry) = read(root, id)? else {
+        return Ok(());
+    };
+    entry.preset_identity = serde_json::to_value(identity).ok();
+    let manifest = serde_json::to_vec_pretty(&entry)
+        .map_err(|e| AppError::io(format!("回收身份快照写不出来：{e}")))?;
+    crate::fsx::atomic::atomic_write(&manifest_path(root, id), &manifest)
+}
+
 pub fn restore(root: &Path, user_root: &Path, id: &str) -> Result<RecoveryEntry, AppError> {
     let entry = read(root, id)?
         .ok_or_else(|| AppError::not_found(messages::text("ui.recovery.not_found", &[])))?;

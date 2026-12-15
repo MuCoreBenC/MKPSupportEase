@@ -8,6 +8,7 @@ use tauri::AppHandle;
 use crate::error::AppError;
 use crate::fsx::paths::{internal_root, user_root};
 use crate::ipc::traced;
+use crate::runtime;
 use crate::runtime::recovery::{self, RecoveryEntry};
 
 #[derive(Debug, Clone, Serialize)]
@@ -48,6 +49,17 @@ pub async fn restore_local_preset(app: AppHandle, id: String) -> Result<String, 
         let root = internal_root(&app)?;
         let user = user_root(&app)?;
         let entry = recovery::restore(&root, &user, &id)?;
+        if let Some(value) = entry.preset_identity.clone() {
+            if let Ok(mut ident) =
+                serde_json::from_value::<runtime::identity::PresetIdentity>(value)
+            {
+                ident.path = entry.path.clone();
+                ident.file_name = entry.file_name.clone();
+                if let Err(e) = runtime::identity::upsert_identity(&root, ident) {
+                    tracing::warn!(error = %e.message, "恢复时身份没写回去（下次读取会按文件重新登记）");
+                }
+            }
+        }
         Ok(entry.path)
     })
 }

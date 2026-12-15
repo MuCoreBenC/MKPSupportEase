@@ -11,6 +11,10 @@
 
 **是一个事件时间系统**：凡是界面上要"永久解释"的时间，先定义它属于哪个事件；事件发生那一刻把时刻定格进账。
 
+> **边界（2026-12-16）**：本账只记程序管理交付区（`mkp/`）的 `DeliveryDownloaded` / `DeliveryReplaced` 事件；
+> 用户本地预设的每次下载/更新事务历史归 `PresetIdentity.transactions`（见 `PRESET-IDENTITY-SPEC.md` §3.5），
+> 参数修改历史归 `runtime/history`。三者不互相替代。
+
 **不是**：
 
 - 不是一个大账本 —— 不记录软件的所有操作，只记"未来 UI / 业务需要解释的历史事实"；

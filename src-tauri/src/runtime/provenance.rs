@@ -99,6 +99,14 @@ pub fn record_version(text: &str, version: SourceRef) -> String {
     preset::provenance::append_version(text, version)
 }
 
+/// 把稳定身份锚点写进文件尾 `[mkp_source]`（已有块则合并，不丢其它字段）。
+pub fn with_identity_id(text: &str, identity_id: &str) -> String {
+    let mut prov = preset::provenance::parse(text).unwrap_or_default();
+    prov.schema = prov.schema.max(1);
+    prov.identity_id = Some(identity_id.to_owned());
+    preset::provenance::write(text, &prov)
+}
+
 /// 用户手动**复制**：新文件记母本，来源退回「未知」之外的那部分照实继承。
 ///
 /// 注意与 [`copy_from_cloud`] 的区别：只有这一条会写 `mother`（本地母本）。

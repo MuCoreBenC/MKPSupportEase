@@ -60,6 +60,10 @@ const DATA_KEYS: &[&str] = &[
     "fileName",
     "kind",
     "result",
+    "identityId",
+    "filled",
+    "replaced",
+    "compatSnapshot",
 ];
 
 /// `data` 序列化后的上限（与 `ui.log` 单条 detail 同量级）

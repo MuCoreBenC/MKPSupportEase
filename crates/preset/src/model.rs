@@ -462,6 +462,10 @@ impl SourceRef {
 pub struct SourceProvenance {
     /// 结构版本（今天只有 1）。
     pub schema: u32,
+    /// 稳定身份锚点：`pid_<uuid v7>`，与内容哈希/路径无关。
+    /// 旧文件没有 ⇒ `None`，由 `runtime::identity` 惰性登记后补发。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity_id: Option<String>,
     pub origin: Option<SourceRef>,
     #[serde(default)]
     pub history: Vec<SourceRef>,
@@ -498,6 +502,7 @@ impl SourceProvenance {
     /// 只有永久脱离标记 / 两格归属时也算有记录 —— 否则那几格会被当成空记录丢掉。
     pub fn is_empty(&self) -> bool {
         !self.own_attribution
+            && self.identity_id.is_none()
             && self.origin.is_none()
             && self.history.is_empty()
             && self.source_machine.is_none()

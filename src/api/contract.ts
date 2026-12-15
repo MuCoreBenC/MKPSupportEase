@@ -1480,6 +1480,12 @@ export interface LocalSituation {
   /** 下载那一刻的构建类型 */
   clientBuildKind: ClientBuildKind | null
   downloadedUnix: number | null
+  /** 最近一次下载或更新事务（与最初下载时间分开） */
+  lastTransactionKind?: string | null
+  lastTransactionAt?: number | null
+  lastClientVersion?: string | null
+  lastClientBuildKind?: ClientBuildKind | null
+  lastTransactionId?: string | null
   firstDownloadedUnix: number | null
   /** 正文与下载时不同 ⇒ true；没有对照摘要 ⇒ null */
   contentModified: boolean | null
@@ -1490,6 +1496,35 @@ export interface LocalSituation {
   /** 缺哪几格（`clientVersion` / `clientBuildKind` / `downloadTime` /
    *  `downloadRecord` / `presetVersion` / `compatibilitySnapshot`） */
   missing: string[]
+}
+
+/** 一次成功的下载或更新事务（`PresetIdentity.transactions`）。 */
+export interface PresetTransaction {
+  id: string
+  /** `download` / `update` */
+  kind: string
+  at: number
+  clientVersion?: string | null
+  clientBuildKind?: string | null
+  buildFingerprint?: string | null
+  path?: string | null
+  cloudFile?: string | null
+  sourceRef?: string | null
+  catalogId?: string | null
+  revision?: string | null
+  publishedAt?: string | null
+  beforeSha256?: string | null
+  afterSha256?: string | null
+  sourceSha256?: string | null
+  beforeReleaseVersion?: string | null
+  afterReleaseVersion?: string | null
+  beforeReleaseTag?: string | null
+  afterReleaseTag?: string | null
+  compatibilitySource?: string | null
+  compatibilityContractHash?: string | null
+  legacyRecordId?: string | null
+  legacyKind?: string | null
+  partial?: boolean
 }
 
 export interface LocalPresetFile {
@@ -1582,8 +1617,12 @@ export interface LocalPresetFile {
   versionPublishedAt: string | null
   /** 这份文件落进 `presets-local/` 的时刻（epoch 秒）：下载 / 拷贝 / 导入各按各的 */
   obtainedUnix: number | null
-  /** 内容身份：发布 + 来源字节；本地状态账用它隔离 */
+  /** 内容身份：发布 + 来源字节；保留过渡显示 / 历史兼容，不再作为稳定身份键 */
   contentId?: string | null
+  /** 稳定身份 ID（不随内容哈希变化）；旧文件对账后也会有 */
+  identityId?: string | null
+  /** 旧键别名（旧 contentId / 旧路径）：读旧置顶 / 备注 / 用量时回退 */
+  legacyKeys?: string[]
   /**
    * 「这份是哪一版、谁下的、改过没」—— 只聚合事实。
    * 旧后端不返回这一格 ⇒ `undefined`，界面按「记录缺失」渲染，不编。
@@ -1892,6 +1931,8 @@ export interface PresetDraftSummary {
 export interface LocalPresetIdentity {
   /** 生成一次、永不变（界面上不显示，只用来对账） */
   id: string
+  /** 稳定身份 ID（不随更新/哈希变化） */
+  identityId?: string | null
   /** 现在落在哪（相对用户根，如 `presets-local/A1-fast.toml`） */
   path: string
   fileName: string
@@ -2368,6 +2409,10 @@ export interface PresetCompatibilityRule {
   minClient: string
   /** 适用范围上界（不含）；空/缺 = 无上限 */
   maxClientExclusive?: string | null
+  /** 测试版 / dev 客户端展示用的范围下界（含）；只做展示 */
+  previewMinClient?: string | null
+  /** 测试版 / dev 客户端展示用的范围上界（不含）；只做展示 */
+  previewMaxClientExclusive?: string | null
   note?: string
 }
 
@@ -2399,6 +2444,20 @@ export interface AssetResolution {
   fallbackFromVersion?: string | null
   /** 回落原因 */
   fallbackReason?: string | null
+  /** 版本发现层：候选里最新发布版本（不管兼容与否） */
+  latestVersion?: string | null
+  /** 兼容性层：当前客户端最后可用的兼容版本 */
+  lastCompatibleVersion?: string | null
+  /** 最新版的兼容结果（Compatible / CompatibleWithMigration / OutOfClientRange / ...） */
+  latestCompat?: string | null
+  /** 最新版不可用的原因（后端人读句，界面按 reason 码本地化展示） */
+  latestReason?: string | null
+  /** 最新版声明的客户端版本范围下界 */
+  latestMinClient?: string | null
+  /** 最新版声明的客户端版本范围上界（不含） */
+  latestMaxClientExclusive?: string | null
+  /** 最新版声明的目标客户端名单 */
+  latestTargets?: string[]
   /** 内容变化类型 */
   contentKind?: string | null
   /** 当前发布自己的字段清单路径 */
@@ -2523,8 +2582,10 @@ export interface ActivePreset {
   fileName: string
   /** 用户线的落点（相对用户根）；云端线是 `null`（落点由目录给） */
   path: string | null
-  /** 内容身份；旧指针没有 ⇒ 按 path/fileName 兼容 */
+  /** 内容身份；旧指针没有 ⇒ 按 path/fileName 兼容（保留过渡） */
   contentId?: string | null
+  /** 稳定身份 ID（不随内容哈希变化） */
+  identityId?: string | null
   sha256: string
   /** 认不出是哪台机型哪一版时是空串（用户那份没有来源记录、或目录里已经没有来源那份） */
   machineId: string
@@ -4111,6 +4172,12 @@ export interface MkpApi {
    * （[`BasedOn`]）—— 那是"云端换版了、你这份还是基于旧版"这件事的判据。
    */
   getLocalPresetFiles(): Promise<LocalPresetFile[]>
+  /** 某份本地预设的下载/更新事务历史（最新在前）；按 identityId 或 path 查询 */
+  getPresetTransactions(
+    identityId?: string | null,
+    path?: string | null,
+    opId?: string,
+  ): Promise<PresetTransaction[]>
 
   /**
    * **用户改过的备注**整本（副标题覆盖账）。**只有本地表的副标题读它** ——

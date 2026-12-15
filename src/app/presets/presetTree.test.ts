@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest'
 import type { AssetResolution, LocalPresetFile } from '../../api/contract'
 import type { Tr } from '../../i18n'
 import type { PresetRowBase, PresetRowsInput } from './presetTree'
+import { derivePresetStateOf } from './presetDerivedState'
 import {
   cloudRows,
+  deriveUpdateModelOf,
   downloadedReleasesByFileOf,
   familyLayoutOf,
   filterCountsOf,
@@ -184,7 +186,7 @@ describe('云端行的状态', () => {
     },
     { why: '已是最新', row: { localState: 'has', basedOn: 'current' }, action: 'none' },
     {
-      why: '正文被改过（版本关系仍是 current，但先说已修改并允许重新下载）',
+      why: '正文被改过但云端没有新版：仍是已是最新，不算有更新',
       row: {
         localState: 'has',
         basedOn: 'current',
@@ -200,7 +202,7 @@ describe('云端行的状态', () => {
           missing: [],
         },
       },
-      action: 'update',
+      action: 'none',
     },
     {
       why: '别的分支下载的那份（分支隔离后不再认领）',
@@ -240,6 +242,31 @@ describe('云端行的状态', () => {
       expect(updateStatusOf(c.row).action).toBe(c.action)
     })
   }
+
+  it('本地正文改过但云端无新版：更新状态仍是已是最新，更新模型为空', () => {
+    const row = {
+      localState: 'has' as const,
+      basedOn: 'current' as const,
+      localSituation: {
+        presetVersion: '0.0.20.8',
+        clientVersion: '0.0.20-preview.8',
+        clientBuildKind: 'dev' as const,
+        downloadedUnix: 1,
+        firstDownloadedUnix: 1,
+        contentModified: true,
+        recordId: 'r1',
+        compatibility: null,
+        missing: [],
+      },
+    }
+    const st = updateStatusOf(row)
+    expect(st.text).toBe('presets.tree.cloudLocal.has')
+    expect(st.action).toBe('none')
+    expect(deriveUpdateModelOf(row)).toEqual({
+      state: { kind: 'none' },
+      action: { kind: 'none' },
+    })
+  })
 })
 
 describe('内容一致', () => {
@@ -300,7 +327,7 @@ describe('历史版本与最后兼容版', () => {
     })
     /* 更新状态照说「有更新」；当前客户端装不上更高版是兼容问题，只让操作不可执行 */
     expect(st.action).toBe('none')
-    expect(st.text).toBe('presets.tree.cloudLocal.stale')
+    expect(st.text).toBe('presets.tree.cloudLocal.blocked')
     expect(st.why?.params?.blocked).toBe('0.0.20.8')
     expect(st.why?.params?.version).toBe('0.0.20.6')
   })
@@ -761,12 +788,30 @@ describe('云端行的本机文件', () => {
         sha256: 'abc',
         compat: 'Compatible',
         fallbackFromVersion: '0.0.20.8',
+        latestVersion: '0.0.20.8',
+        lastCompatibleVersion: '0.0.20.7',
+        latestCompat: 'OutOfClientRange',
+        latestReason: '当前客户端不在该版本声明的版本范围内',
+        latestMinClient: '0.0.20-preview.7',
+        latestMaxClientExclusive: '0.0.20-preview.9',
+        latestTargets: ['0.0.20-preview.7', '0.0.20-preview.8'],
       },
     })
     expect(p7?.downloadableVersion).toBe('0.0.20.7')
     expect(p7?.fallbackBlockedBy).toBe('0.0.20.8')
+    expect(p7?.latestVersion).toBe('0.0.20.8')
+    expect(p7?.lastCompatibleVersion).toBe('0.0.20.7')
     expect(updateStatusOf(p7 as never).action).toBe('none')
-    expect(updateStatusOf(p7 as never).text).toBe('presets.tree.cloudLocal.stale')
+    expect(updateStatusOf(p7 as never).text).toBe('presets.tree.cloudLocal.blocked')
+    expect(derivePresetStateOf(((k: string) => k) as Tr, p7!, false, '0.0.20-preview.6').updateModel).toMatchObject({
+      state: {
+        kind: 'blocked',
+        latestVersion: '0.0.20.8',
+        lastCompatibleVersion: '0.0.20.7',
+        reason: 'version-range',
+      },
+      action: { kind: 'disabled', reason: 'version-range' },
+    })
 
     const p8 = rowOf({
       [key]: {
@@ -778,12 +823,19 @@ describe('云端行的本机文件', () => {
         publishedAt: null,
         sha256: 'def',
         compat: 'Compatible',
+        latestVersion: '0.0.20.8',
+        lastCompatibleVersion: '0.0.20.8',
+        latestCompat: 'Compatible',
       },
     })
     expect(p8?.downloadableVersion).toBe('0.0.20.8')
     expect(p8?.fallbackBlockedBy).toBeNull()
     expect(updateStatusOf(p8 as never).action).toBe('update')
     expect(updateStatusOf(p8 as never).text).toBe('presets.tree.cloudLocal.stale')
+    expect(derivePresetStateOf(((k: string) => k) as Tr, p8!, false, '0.0.20-preview.6').updateModel).toMatchObject({
+      state: { kind: 'available', latestVersion: '0.0.20.8' },
+      action: { kind: 'update', version: '0.0.20.8' },
+    })
   })
 })
 describe('本地版本名四语显示', () => {
@@ -862,5 +914,77 @@ describe('本地版本名四语显示', () => {
     } as unknown as PresetRowsInput
     const rows = localRows(((k: string) => k) as Tr, input)
     expect(rows.rows[0]?.versions).toEqual(['快拆版261111'])
+  })
+})
+
+/*
+ * 稳定身份键：内容哈希变化（本地更新）后，行键 / 置顶 / 备注 / 用量 / 使用中仍认同一个
+ * 稳定身份 ID；旧 contentId / 路径作为别名回退，旧置顶 / 备注照常命中。
+ */
+describe('稳定身份键不随内容哈希变化', () => {
+  const fileOf = (contentId: string): LocalPresetFile =>
+    ({
+      path: 'presets-local/A1-fast.toml',
+      fileName: 'A1-fast.toml',
+      modifiedUnix: null,
+      machineId: 'A1',
+      versionId: 'FAST',
+      basedOnMachineId: null,
+      basedOnVersionId: null,
+      kind: 'mkp_preset',
+      basedOn: 'current',
+      basedOnFacts: { sourceRef: null },
+      contentId,
+      identityId: 'pid_stable',
+      legacyKeys: [contentId, 'mkp/A1/FAST/v1/oldsha', 'presets-local/A1-fast.toml'],
+    }) as LocalPresetFile
+
+  const inputOf = (f: LocalPresetFile) =>
+    ({
+      machines: [{ machine: { id: 'A1', name: 'A1' }, versions: [] }],
+      allMachineIds: ['A1'],
+      machineId: 'A1',
+      local: [f],
+      kind: 'mkp',
+      query: '',
+      sourceFilter: 'current',
+      sort: { key: 'name', dir: 'family' },
+      pinned: ['mkp/A1/FAST/v1/oldsha'],
+      active: {
+        origin: 'local',
+        fileName: 'A1-fast.toml',
+        path: 'presets-local/A1-fast.toml',
+        contentId: 'mkp/A1/FAST/v1/oldsha',
+        identityId: 'pid_stable',
+        sha256: 'x',
+        machineId: 'A1',
+        versionId: 'FAST',
+        intact: true,
+      },
+      remarks: { 'mkp/A1/FAST/v1/oldsha': '旧备注' },
+      generatedAtByFile: {},
+      localIds: new Set<string>(),
+      slicerCopiedIds: new Set<string>(),
+      localPresets: [],
+      stalePresets: [],
+      cloudVersions: [],
+      localIndex: [],
+      draftPath: null,
+    }) as unknown as PresetRowsInput
+
+  it('更新前后内容身份变了，稳定键与旧键回退都不丢', () => {
+    const before = localRows(((k: string) => k) as Tr, inputOf(fileOf('mkp/A1/FAST/v1/oldsha'))).rows[0]
+    const after = localRows(((k: string) => k) as Tr, inputOf(fileOf('mkp/A1/FAST/v1/newsha'))).rows[0]
+    for (const row of [before, after]) {
+      expect(row.rowKey).toContain('pid_stable')
+      expect(row.pinKey).toBe('pid_stable')
+      expect(row.remarkKey).toBe('pid_stable')
+      expect(row.usageKey).toBe('local:pid_stable')
+      expect(row.subtitle).toBe('旧备注')
+      expect(row.hasRemarkOverride).toBe(true)
+      expect(row.pinned).toBe(true)
+      expect(row.live).toBe(true)
+    }
+    expect(after.rowKey).toBe(before.rowKey)
   })
 })

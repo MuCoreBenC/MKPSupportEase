@@ -134,6 +134,10 @@ pub fn key_of_path_with_content(
         return Some(base);
     }
     let rel = base.strip_prefix("local:")?;
+    /* 稳定身份优先：更新后哈希变了，用量仍记在同一身份上 */
+    if let Some(id) = crate::runtime::identity::alias_to_id(internal_root, rel) {
+        return Some(format!("local:{id}"));
+    }
     let provenance = crate::runtime::source_ledger::provenance_of(internal_root, rel)?;
     let release = provenance
         .release_tag

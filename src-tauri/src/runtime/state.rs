@@ -90,9 +90,12 @@ pub struct ActivePreset {
     /// 云端线不写它 —— 落点由目录给。用户目录里可以自己分文件夹，所以这里必须存路径
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
-    /// 内容身份；旧指针没有 ⇒ 用 path/fileName 判定
+    /// 内容身份；旧指针没有 ⇒ 用 path/fileName 判定（保留过渡）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content_id: Option<String>,
+    /// 稳定身份 ID（不随内容哈希变化）；旧指针没有 ⇒ 按 contentId / 路径别名回退
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity_id: Option<String>,
 }
 
 /// 旧档读取器（迁移的读半边）：文件不存在 → `Ok(None)`；
@@ -529,6 +532,7 @@ mod tests {
             sha256: file.sha256.clone().unwrap(),
             path: None,
             content_id: None,
+            identity_id: None,
         };
         crate::fsx::atomic::atomic_write(
             &d.path().join("mkp/presets/A1-standard.toml"),
@@ -565,6 +569,7 @@ mod tests {
             sha256: file.sha256.clone().unwrap(),
             path: None,
             content_id: None,
+            identity_id: None,
         };
 
         assert_eq!(state.origin, ActiveOrigin::Preset);

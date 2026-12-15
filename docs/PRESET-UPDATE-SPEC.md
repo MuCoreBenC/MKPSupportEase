@@ -25,10 +25,10 @@
 | 云端比本机旧 | `basedOn = newer` | 云端比本机旧 | — | 同上 ③（`cloud_serial < source_serial`） |
 | 正式源目录自相矛盾 | `basedOn = inconsistent`（`sourceChannel = official`） | 云端数据异常 | — | 同上（同序号、字节却不同；仅正式源，开发源不算异常） |
 | 开发快照前进（同源同 ref 同 catalogId，`dev_rev` 与目录 `developmentRevision` 不等） | `basedOn = outdated` | 有新版本 | **更新** | `runtime/local.rs`（`dev_snapshot_outdated` 分支，不再判 `unverified`） |
-| 本地正文被改过（正文 SHA ≠ 流水内容摘要） | `contentModified = true` | 已修改 | 更新 / 重新下载 | `runtime/situation.rs`（`strip_for_compare` 后取摘要，不看尾部记录） |
+| 本地正文被改过（正文 SHA ≠ 流水内容摘要） | `contentModified = true` | 不影响更新状态（按版本关系判） | 不影响操作列（按版本关系判） | `runtime/situation.rs`（`strip_for_compare` 后取摘要，不看尾部记录）；`presetTree.ts` `updateStatusCore` 不读它 |
 | 来源记录不全但版本可确认 | `missing[]` 非空 | 记录缺失 | 按版本关系给动作 | `runtime/situation.rs`（缺失只列清单，不把整行判死） |
 | 当前客户端不兼容本地这一版 | `localSituation.compat.compatible = false`（后端四段判定） | 更新状态词照旧，详情显示「不兼容」并指出卡在哪段 | — | `runtime/compat.rs::judge_snapshot_now` 用当前客户端能力对**本份冻结快照**重算；前端只翻结论 |
-| 已下载但正文被改过 | `basedOn = current` 且 `localSituation.contentModified = true` | 已修改 | **更新**（重新下载覆盖） | `presetTree.ts` `updateStatusCore` 第一支；`runtime/situation.rs` 剥尾比摘要 |
+| 已下载但正文被改过 | `basedOn = current` 且 `localSituation.contentModified = true` | 已是最新（按版本关系；「已修改」只作文件事实，不进更新状态） | — | `presetTree.ts` `updateStatusCore` 不读 `contentModified`；`runtime/situation.rs` 剥尾比摘要 |
 | 说不清版本关系 | `basedOn = unverified` | 记录缺失 | — | 同上（缺快照身份 / 缺发布线 / 缺发布编号 / 缺摘要 / 发布索引也反查不到） |
 | 历史字节在目录与发布索引都查不到 | `basedOn = unverified`、`unverifiedReason = not_in_catalog` | 无法确认：这一版已不在云端目录 | — | `runtime/local.rs::judge_against`（没有可验证的历史发布身份，不许猜成旧版） |
 | 在用预设不被当前客户端支持 | 被动巡检发现 `E_TOML_PARSE_001`（未知键 = 比本程序新） | 主动提示"请到设置页检查更新" | — | `usePresetData.ts` 启动 / `deliveryMutated` 巡检；`needsNewerClient` 同一套 UX |
@@ -50,10 +50,22 @@
 | 结论 | 唯一真值 | 禁止 |
 | --- | --- | --- |
 | 是否有更新 | 本地预设版本 vs 当前来源最新发布版本（`basedOn`；不按兼容过滤） | 用兼容结论反推 |
-| 是否兼容 | 当前客户端能力清单 vs **本份的兼容约束快照**（下载时冻结） | 用云端最新版的规则替代本版规则；前端自己比版本 |
+| 是否兼容 | 当前客户端能力清单 vs **身份当前版本属性里的兼容约束快照**（按该版本精确发布声明生成） | 用云端最新版的规则替代本版规则；前端自己比版本 |
 | 是否修改 | `sha256(strip_for_compare(盘上正文))` vs 流水 `content_sha256` | 拿含尾部记录的整份 SHA 比 |
 
 `basedOn` 只答版本关系，决定操作按钮；兼容与漂移由 `runtime::situation` 另出，前端只摆结论。
+
+**本地更新写身份属性与事务（2026-12-15/16）**：`apply_preset_param_decisions` 成功接受新版时同步更新
+`run/preset-identities.json` 的 `current_version`（版本变化整套替换、同版本只补空；兼容快照
+按新版本精确发布声明生成）；用户文件、身份账、来源账、草稿/决定账、原文镜像同一条
+`utxn::atomically` 事务。旧版本的兼容快照不会被沿用；精确声明匹配不到时保持 unknown。
+稳定身份 ID 不随内容哈希变化。
+
+**每次成功更新都追加一条 `update` 事务**到 `PresetIdentity.transactions`（含零项应用、部分更新；
+部分更新标 `partial=true`；失败/回滚不产生成功事务），记录操作前后文件 SHA/版本、云端原文
+SHA、目录信息与执行更新的当前客户端版本/构建。详情「最近事务客户端 / 最近事务时间」读最新事务
+（下载或更新）；「最初下载时间」读最早 `download` 事务，更新不改变它。旧 `download-records.json`
+不再追加新记录，仅作旧数据迁移与只读兼容；旧缺字段保持未知、不补造。
 
 **原因码不许共用一句话**：`no_dev_identity`（缺快照身份）/ `no_catalog_in_record`（缺发布线）/ `no_release_tag`（缺发布编号）三种缺失各自对应真实缺口；开发快照前进**不再算缺失**，直接判 `outdated`（有新版本）。
 
@@ -151,3 +163,17 @@ release version + 该版发布时间；「当前发布」按**来源资产键**�
 2. 改判据 —— 只能在 `based_on` 或 `updateStatusOf` 里改，不许在第三个地方再写一套。
 3. 把表里的行加进上面对应的测试；表与实现不一致，测试必须红。
 4. 跑相关模块：`cargo test ... ipc::param_sync`、`npx vitest run src/app/presets`。
+
+
+## 更新状态三层分离（2026-12-16）
+
+版本发现（`UpdateState`：`none` / `available` / `blocked`）、兼容性判断（后端解析的
+`latestVersion` / `latestCompat` / 要求范围 / `lastCompatibleVersion`）、执行能力
+（`UpdateAction`：`none` / `update` / `download-compatible` / `disabled`）是三层独立事实。
+存在更新但最新版不兼容时，仍显示「有更新，但最新版本不兼容当前客户端」与可见阻塞原因。
+列表操作列只显示一颗灰色禁用的「更新」，不出现兼容版本入口；详情只在本地版本严格低于最后兼容版本、
+且后端验证到最后兼容版本时提供「更新到兼容版本」入口，本地版本等于或高于最后兼容版本、本地版本未知
+或没有可用兼容版本时不显示（没有则明确显示「没有可下载的兼容版本」）。
+详情更新信息只保留更新状态、云端最新版本、兼容版本、兼容性要求（完整 SemVer，含 prerelease）、
+发布范围与阻塞原因；当前客户端、总判定、数据结构诊断、当前可下载不展示，文件生成时间移入历史记录。
+本地文件是否修改是独立事实，不改变更新状态与动作。列表/云端详情/本地详情共用同一派生结果。

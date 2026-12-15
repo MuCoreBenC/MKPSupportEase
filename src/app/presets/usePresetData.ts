@@ -93,7 +93,7 @@ import type {
   PresetCompatibilityRule,
 } from '../../api/contract'
 import { CLIENT_ASSET_CAPABILITIES } from '../../api/assetCapabilities'
-import { clientRangeTextOf } from './versionRangeText'
+import { clientPreviewRangeTextOf, clientRangeTextOf } from './versionRangeText'
 import { isAppError } from '../../api/contract'
 import { useLocale, useT } from '../../i18n'
 import { localizeMachines } from '../shared/dataLabel'
@@ -511,6 +511,8 @@ export interface PresetFeed {
   structureSignature: string | null
   /** 当前结构规则对应的客户端适用范围（只读展示；判定在后端） */
   clientRangeText: string | null
+  /** 当前结构规则对应的测试版 / dev 展示范围 */
+  clientPreviewRangeText: string | null
   /** 文件名 → 这一份产物写出来的时刻（目录 `generatedAtByFile`）；老目录没有 ⇒ 空表 */
   generatedAtByFile: Record<string, string>
   /** 交付快照来源更新时间与追溯 commit；缺 = 未知 */
@@ -545,6 +547,7 @@ const EMPTY_PRESET_FEED: PresetFeed = {
   assetResolutions: {},
   structureSignature: null,
   clientRangeText: null,
+  clientPreviewRangeText: null,
   generatedAtByFile: {},
   sourceUpdatedAt: null,
   sourceUpdatedCommit: null,
@@ -895,6 +898,7 @@ export function usePresetData(importRevision = 0): PresetData {
       ),
       structureSignature: catalog.structureSignature ?? null,
       clientRangeText: clientRangeTextOf(catalog),
+      clientPreviewRangeText: clientPreviewRangeTextOf(catalog),
       generatedAtByFile: catalog.generatedAtByFile ?? {},
       sourceUpdatedAt: catalog.sourceUpdatedAt ?? null,
       sourceUpdatedCommit: catalog.sourceUpdatedCommit ?? null,
@@ -1891,7 +1895,7 @@ export interface PresetPage {
    * 落 localStorage，纯前端排序。★ 不是集合 —— 顺序是有意义的，见 `PINNED_KEY` 那段。
    */
   pinned: string[]
-  togglePin: (pinKey: string) => void
+  togglePin: (pinKey: string, legacyKeys?: string[]) => void
 
   /**
    * 表头那一列怎么排（2026-10-16 作者：每列都能点）。落会话 —— 与搜索词同一条理由
@@ -2085,12 +2089,14 @@ export function usePresetPage(data: PresetData): PresetPage {
     [sort, setSort],
   )
 
-  const togglePin = useCallback((pinKey: string) => {
+  const togglePin = useCallback((pinKey: string, legacyKeys?: string[]) => {
     setPinned((now) => {
       /* 新建一个数组而不是改原来那个：React 靠引用变化才重画这张表 */
-      const next = now.includes(pinKey)
-        ? /* 取消置顶：删掉它，其余的相对顺序不动 */
-          now.filter((k) => k !== pinKey)
+      const keys = [pinKey, ...(legacyKeys ?? [])]
+      const pinnedNow = keys.some((k) => now.includes(k))
+      const next = pinnedNow
+        ? /* 取消置顶：删掉当前键与旧 contentId/路径别名，其余相对顺序不动 */
+          now.filter((k) => !keys.includes(k))
         : /* 置顶：**追加到末尾** —— 末尾 = 最近一次点的（显示时倒过来读，它就在最前） */
           [...now, pinKey]
       writePinned(next)

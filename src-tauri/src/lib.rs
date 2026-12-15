@@ -626,6 +626,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::presets::get_local_files,
         // 用户线（用户自己的预设，住 <appDataDir>/user/presets-local）
         ipc::local::get_local_preset_files,
+        ipc::local::get_preset_transactions,
         ipc::local::read_local_preset_text,
         // 备注覆盖账 + 改归属（客户端副标题 / 复制出来的那份标机型版本）
         ipc::local::get_preset_remarks,
@@ -868,6 +869,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::presets::get_local_files,
         // 用户线（用户自己的预设，住 <appDataDir>/user/presets-local）
         ipc::local::get_local_preset_files,
+        ipc::local::get_preset_transactions,
         ipc::local::read_local_preset_text,
         // 备注覆盖账 + 改归属（与上面那份清单一字不差 —— 2026-10-09 对齐：这三条
         // 原来只在客户端那份里，工作台构建里发它们会落到 NOT_IMPLEMENTED）

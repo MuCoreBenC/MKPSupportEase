@@ -37,6 +37,16 @@
   同步移除 `run/provenance.json` 那一条。
 - 清理按引用：当前索引、`history[].sha256`、回收记录、待处理更新引用的 SHA 不删；
   30 天或 20 份先到先清。不许为了目录干净整批删基线。
+- **稳定身份与属性**：唯一真源是 `run/preset-identities.json`（`runtime::identity`）——
+  `pid_<uuid v7>` 不随内容哈希 / 更新变化；文件尾 `[mkp_source].identity_id` 是锚点。
+  更新 / 改名 / 使用保持同一 ID；复制 / 导入生成新 ID；删除恢复原 ID。
+- **兼容声明不再读下载流水的快照**：只认身份 `current_version.compatibility` 与当前版本
+  的精确发布声明（`runtime::identity::current_compat`）；版本变化整套替换、同版本只补空，
+  精确匹配不到保持 unknown。下载流水只作事务历史；旧 `compatibility` 字段不参与运行期判定。
+- **`contentId`（含哈希）不再是稳定键**：行键 / 置顶 / 备注 / 用量 / 使用中 / 决定账认
+  `identityId`，旧键经身份别名回退。
+- **更新状态三层独立**：版本发现（`UpdateState.none/available/blocked`）、兼容性判断（后端 `latestVersion/latestCompat/要求范围/lastCompatibleVersion`）、执行能力（`UpdateAction` 派生）互不替代；不得删除 `fallbackBlockedBy` 保护，不得用“不兼容”隐藏“有更新”。
+- **下载/更新历史单一真源 = `PresetIdentity.transactions`**：每次成功下载/更新（含零项、部分更新）同原子事务追加；`download-records.json` 仅旧数据迁移且新流程停写；文件尾 download 戳仅来源凭据；`preset_events.json` 只记交付区事件；参数修改历史独立。详情“最近事务”读最新事务，“最初下载时间”只认最早 download 事务。
 
 ## 1.6 出厂值只属于工作台
 

@@ -78,7 +78,8 @@ grep 'stage=download_record_updated' logs/ui.log.*
 | `presets-local/…` | 用户本地预设文件；`sha256sum` 得正文摘要；尾部 `[mkp_source]` 含来源记录与下载戳（`download_record_id`） |
 | `mkp/…` 等目录内容 | 交付字节；内容仓库 `<内部根>/content/<sha256>.toml` |
 | `run/provenance.json` | 路径索引：`path → 手上这一版的 sha` 与来源身份 |
-| `run/download-records.json` | 下载流水（只追加）：`id / contentSha256 / compatibility`（兼容约束快照）等 |
+| `run/preset-identities.json` | 稳定身份账（唯一真源）：`id / fixed / currentVersion / aliases` |
+| `run/download-records.json` | 下载流水（只追加）：`id / contentSha256 / ...`；旧 `compatibility` 只保留读取兼容 |
 | `run/download-tx/` | 下载事务日志；**`Committed` 且校验通过、或 `Aborting` 回滚完成后即删除** |
 | `run/active-preset.json` | 当前使用中指针（唯一底账） |
 | `run/app-state.json` | 决定账、草稿、偏好等持久状态 |
@@ -91,6 +92,11 @@ grep 'stage=download_record_updated' logs/ui.log.*
 - **`run/download-tx/` 存在 ≠ 事务没完成；不存在 ≠ 没建过事务**：成功与回滚完成都会删日志。
   要证明一次下载/取回发生过，看 `ui.log` 的 `download_tx` / `download_record_updated` 阶段、
   文件字节与 SHA、文件尾下载戳、`run/download-records.json` 的新条目、`run/provenance.json`。
+- **兼容快照不在下载流水里了（2026-12-15 起）**：当前兼容只看 `run/preset-identities.json`
+  的 `current_version.compatibility` 与精确发布声明；旧流水的 `compatibility` 不参与运行期判定。
+  新下载的流水 `compatibility` 字段为空是设计，不是漏写。
+- **下载/更新事务历史（2026-12-16 起）**：正式账是 `run/preset-identities.json` 的 `transactions`（每次下载/更新各一条，最新在 `transactions_desc` 头部）；`download-records.json` 是旧数据迁移来源且新流程停写；文件尾 `[mkp_source.download]` 仅作来源凭据；`preset_events.json` 只记交付区事件；参数修改历史独立。旧记录缺字段保持未知，不补造。
+- **有更新没按钮排查**：先看 `preset.compatibility.blocked` / `preset.list.*` / `preset.detail.*` 的 `data-debug-id` 与 `updateModel`（`UpdateState` 三层：版本发现 / 兼容性 / 执行能力）；`blocked` 不是删除保护，而是显示禁用「暂不可更新」、可见阻塞原因与最后兼容版本；有兼容版本时给「下载兼容版本」。不要因为一个按钮缺失就断言后端没给版本；核对 `resolve_asset_versions` 的 `latestVersion` / `lastCompatibleVersion` / 要求范围与当前客户端。
 - **`supportease.log` 正式档只收 `warn` 以上**：成功的中间步骤不在应用日志里，去 `ui.log`。
 - **`ui.log` 可能丢行**：队列满了会丢并写一条 `ui.dropped detail=n=…`；滚动保留 14 天 + 20 MiB。
 - **没有某条 `op.stage` 行**：先看同 `opId` 是否有 `op.end result=failed` 或 `stage=command result=failed`
@@ -146,9 +152,12 @@ grep 'stage=download_record_updated' logs/ui.log.*
 | `origins_rolled` | 「上次云端值」滚动 / 失败 `failed`（不中断更新） |
 | `source_ledger_updated` | `remaining=0` 时 `run/provenance.json` 推进 / `skipped remaining_pending_items` |
 | `param_decisions_recorded` | 决定账落盘（数据 `count`）/ `skipped no_decisions` |
-| `download_record_updated` | **本路径固定 `skipped reason=apply_path_does_not_write_download_records`**（不写下载流水，兼容快照住在流水里） |
-| `download_transaction` | **本路径固定 `skipped reason=apply_path_does_not_use_download_tx`** |
-| `result_after` | 前后快照的后半：`shaAfter`（盘上最终字节）、`recordIdAfter`、`compat`、`pending`、`cloudReady` |
+| `identity_resolved` | 稳定身份解析 / 登记（数据 `identityId` / `changed` / `versionBefore` / `versionAfter`） |
+| `attrs_merged` | 身份属性合并结果（`filled` 补空数、`replaced` 版本是否整套替换） |
+| `compat_snapshot` | 当前版本兼容快照（ok 数据 `source`/`shaAfter`；缺失时 `skipped`，原因通常是 `no_exact_release_declaration`） |
+| `identity_written` | 身份账与用户文件、来源账、草稿/决定账、原文镜像同一条 `utxn` 事务提交成功（`identityId` / `filled` / `replaced`） |
+| `transaction_recorded` | 成功更新已追加 `update` 事务（`recordId` / `kind` / `version` / `changed` / `remaining`） |
+| `result_after` | 前后快照的后半：`identityId`、`shaAfter`（盘上最终字节）、`recordIdAfter`、`compat`、`source`、`pending`、`cloudReady` |
 
 ### 6.3 取回云端预设（`fetch_cloud_preset`，`action=preset.fetch`）
 

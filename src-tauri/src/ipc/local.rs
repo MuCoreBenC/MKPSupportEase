@@ -29,7 +29,7 @@ use tauri::AppHandle;
 use crate::error::AppError;
 use crate::fsx::paths::internal_root;
 
-use crate::ipc::traced;
+use crate::ipc::{traced, traced_op};
 use crate::runtime;
 use crate::runtime::source_ledger::OriginKind;
 
@@ -76,6 +76,30 @@ pub struct LocalBasedOnFactsDto {
     /// `no_catalog_in_record` / `no_release_tag` / `catalog_without_identity` /
     /// `not_in_catalog` / `no_sha` / `no_source_identity`。其余档位是 `null`
     pub unverified_reason: Option<String>,
+}
+
+/// 旧内容身份：发布 + 来源字节（只作别名 / 过渡展示，不作为稳定身份键）
+fn legacy_content_id_of(
+    entry: &runtime::source_ledger::LocalProvenance,
+    file_name: &str,
+) -> String {
+    let release = entry
+        .release_tag
+        .as_deref()
+        .or(entry.dev_rev.as_deref())
+        .unwrap_or("unknown");
+    let sha = entry
+        .source_sha256
+        .as_deref()
+        .or(entry.content_digest.as_deref())
+        .unwrap_or("unknown");
+    let asset = entry.cloud_file.as_deref().unwrap_or(file_name);
+    crate::runtime::asset_release::content_id(
+        crate::runtime::catalog::AssetKind::Mkp,
+        asset,
+        release,
+        sha,
+    )
 }
 
 /// 用户自己的一份文件（给界面看的形状）。
@@ -152,9 +176,15 @@ pub struct LocalPresetFileDto {
     pub version_published_at: Option<String>,
     /// 这份文件落进 `presets-local/` 的时刻（UTC epoch 秒）：下载 / 拷贝 / 导入各按各的
     pub obtained_unix: Option<u64>,
-    /// 内容身份：发布 + 来源字节；本地状态账用它隔离，不用 path/fileName
+    /// 内容身份：发布 + 来源字节；保留作过渡显示 / 历史兼容，不再当稳定身份键
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content_id: Option<String>,
+    /// 稳定身份 ID（不随内容哈希变化）；没有身份的旧文件对账后也会补上
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity_id: Option<String>,
+    /// 旧键别名（旧 contentId / 旧路径）：前端读旧置顶 / 备注 / 用量时回退用
+    #[serde(default)]
+    pub legacy_keys: Vec<String>,
     /// 「这份是哪一版、谁下的、改过没」—— 只聚合事实，更新与兼容在别处判
     pub situation: LocalSituationDto,
 }
@@ -170,12 +200,18 @@ pub struct LocalSituationDto {
     /// 下载那一刻的构建类型：`dev` / `installed` / `portable`
     pub client_build_kind: Option<String>,
     pub downloaded_unix: Option<u64>,
+    /// 最近一次下载或更新事务的类型 / 时间 / 客户端 / 事务 id（旧字段保留兼容）
+    pub last_transaction_kind: Option<String>,
+    pub last_transaction_at: Option<u64>,
+    pub last_client_version: Option<String>,
+    pub last_client_build_kind: Option<String>,
+    pub last_transaction_id: Option<String>,
     pub first_downloaded_unix: Option<u64>,
     /// 正文与下载时的云端原文不同 ⇒ `true`；没有对照摘要 ⇒ `null`
     pub content_modified: Option<bool>,
     pub record_id: Option<String>,
     /// 这一版的兼容约束快照；冻结的是发布声明，不是结论
-    pub compatibility: Option<runtime::download_records::CompatSnapshot>,
+    pub compatibility: Option<runtime::compat::CompatSnapshot>,
     /// 用**当前客户端**能力对快照重判的四段结论（升级后变，快照不变）
     pub compat: Option<runtime::compat::CompatVerdict>,
     /// 缺哪几格（`clientVersion` / `clientBuildKind` / `downloadTime` /
@@ -190,6 +226,11 @@ impl From<runtime::situation::LocalFacts> for LocalSituationDto {
             client_version: f.client_version,
             client_build_kind: f.client_build_kind,
             downloaded_unix: f.downloaded_at,
+            last_transaction_kind: f.last_transaction_kind,
+            last_transaction_at: f.last_transaction_at,
+            last_client_version: f.last_client_version,
+            last_client_build_kind: f.last_client_build_kind,
+            last_transaction_id: f.last_transaction_id,
             first_downloaded_unix: f.first_downloaded_at,
             content_modified: f.content_modified,
             record_id: f.record_id,
@@ -246,7 +287,41 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
             cloud: cloud.as_ref(),
             space: crate::runtime::data_space::SPACE,
         };
-        Ok(runtime::local::local_files(&root)
+        let files = runtime::local::local_files(&root);
+        /*
+         * 稳定身份对账：批量读一次身份账，给旧文件补发稳定 ID、收集旧 contentId 别名、
+         * 按精确版本声明补全当前版本属性；一次落盘。写失败只警告，不挡列表读取。
+         */
+        let hints: std::collections::HashMap<String, String> = files
+            .iter()
+            .filter_map(|f| {
+                let entry = by_path.get(f.path.as_str()).copied()?;
+                Some((f.path.clone(), legacy_content_id_of(entry, &f.file_name)))
+            })
+            .collect();
+        let mut identities = runtime::identity::load(&internal).unwrap_or_default();
+        let mut changed = runtime::identity::reconcile_local_files(
+            &mut identities,
+            &catalog,
+            &files,
+            &hints,
+            runtime::identity::now_unix(),
+        );
+        for ident in identities.iter_mut() {
+            if runtime::identity::import_legacy_compat(&internal, ident) {
+                changed = true;
+            }
+        }
+        let legacy_records = runtime::download_records::load(&internal).unwrap_or_default();
+        if runtime::identity::migrate_download_records(&mut identities, &legacy_records) {
+            changed = true;
+        }
+        if changed {
+            if let Err(e) = runtime::identity::save(&internal, &identities) {
+                tracing::warn!(error = %e.message, "身份账没写进去（不影响读取）");
+            }
+        }
+        Ok(files
             .into_iter()
             .map(|f| {
                 let source = runtime::local::source_file_in(&catalog, f.source.as_ref());
@@ -262,11 +337,21 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
                 let disk_text = crate::fsx::paths::resolve_in(&root, &f.path)
                     .ok()
                     .and_then(|abs| std::fs::read_to_string(abs).ok());
-                let local = runtime::situation::local_facts_of(
+                let hint = hints.get(&f.path).map(String::as_str);
+                let identity = runtime::identity::resolve_path(
+                    &identities,
+                    &f.path,
+                    f.source.as_ref(),
+                    hint,
+                )
+                .cloned();
+                let local = runtime::situation::local_facts_with(
                     &internal,
                     &f.path,
                     disk_text.as_deref(),
                     f.source.as_ref(),
+                    identity.as_ref(),
+                    Some(&catalog),
                 )
                 .unwrap_or_else(|e| {
                     tracing::warn!(path = %f.path, error = %e.message, "溯源视图读不出来，标记录缺失");
@@ -352,25 +437,26 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
                     cloud_file: entry.and_then(|e| e.cloud_file.clone()),
                     version_published_at: entry.and_then(|e| e.published_at.clone()),
                     obtained_unix: entry.map(|e| e.at),
-                    content_id: entry.map(|e| {
-                        let release = e
-                            .release_tag
-                            .as_deref()
-                            .or(e.dev_rev.as_deref())
-                            .unwrap_or("unknown");
-                        let sha = e
-                            .source_sha256
-                            .as_deref()
-                            .or(e.content_digest.as_deref())
-                            .unwrap_or("unknown");
-                        let asset = e.cloud_file.as_deref().unwrap_or(&f.file_name);
-                        crate::runtime::asset_release::content_id(
-                            crate::runtime::catalog::AssetKind::Mkp,
-                            asset,
-                            release,
-                            sha,
-                        )
-                    }),
+                    content_id: entry.map(|e| legacy_content_id_of(e, &f.file_name)),
+                    identity_id: identity.as_ref().map(|i| i.id.clone()),
+                    legacy_keys: identity
+                        .as_ref()
+                        .map(|i| {
+                            let mut keys = i.aliases.content_ids.clone();
+                            keys.extend(i.aliases.paths.iter().cloned());
+                            keys.extend(entry.and_then(|_| hints.get(&f.path).cloned()));
+                            keys.push(f.path.clone());
+                            keys.sort();
+                            keys.dedup();
+                            keys
+                        })
+                        .unwrap_or_else(|| {
+                            let mut keys = vec![f.path.clone()];
+                            if let Some(old) = hints.get(&f.path) {
+                                keys.push(old.clone());
+                            }
+                            keys
+                        }),
                     situation: local.into(),
                     path: f.path,
                     file_name: f.file_name,
@@ -390,6 +476,77 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
             })
             .collect())
     })
+}
+
+/// 某份本地预设的下载/更新事务历史（最新在前）。
+///
+/// 唯一正式账是 `PresetIdentity.transactions`；旧 `download-records.json` 在列表对账时
+/// 已迁移进来，这里若发现尚未迁移会顺手迁移一次（只读旧文件）。
+#[tauri::command]
+pub async fn get_preset_transactions(
+    app: AppHandle,
+    identity_id: Option<String>,
+    path: Option<String>,
+    op_id: Option<String>,
+) -> Result<Vec<runtime::identity::PresetTransaction>, AppError> {
+    let handle = app.clone();
+    let target = path
+        .clone()
+        .or_else(|| identity_id.clone())
+        .unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || {
+        traced_op(
+            "getPresetTransactions",
+            op_id,
+            "preset.history",
+            target,
+            |_, op| {
+                let internal = internal_root(&handle)?;
+                let mut identities = runtime::identity::load(&internal).unwrap_or_default();
+                let find_idx = |identities: &[runtime::identity::PresetIdentity]| {
+                    identity_id
+                        .as_deref()
+                        .and_then(|id| identities.iter().position(|x| x.id == id))
+                        .or_else(|| {
+                            path.as_deref().and_then(|p| {
+                                identities.iter().position(|x| {
+                                    runtime::identity::resolve_path(
+                                        std::slice::from_ref(x),
+                                        p,
+                                        None,
+                                        None,
+                                    )
+                                    .is_some()
+                                })
+                            })
+                        })
+                };
+                let Some(idx) = find_idx(&identities) else {
+                    op.skip("transactions_read", "identity_not_found");
+                    return Ok(Vec::new());
+                };
+                let legacy = runtime::download_records::load(&internal).unwrap_or_default();
+                if runtime::identity::migrate_download_records(&mut identities, &legacy) {
+                    let _ = runtime::identity::save(&internal, &identities);
+                }
+                let ident = &identities[idx];
+                let list: Vec<runtime::identity::PresetTransaction> =
+                    ident.transactions_desc().into_iter().cloned().collect();
+                op.stage(
+                    "transactions_read",
+                    Some(serde_json::json!({
+                        "identityId": ident.id.as_str(),
+                        "count": list.len(),
+                    })),
+                );
+                Ok(list)
+            },
+        )
+    })
+    .await
+    .map_err(|e| {
+        AppError::internal(messages::text("ui.ipc.local.088", &[])).with_detail(e.to_string())
+    })?
 }
 
 /// 编辑中的那一份（临时文件）给界面的形状。
@@ -678,6 +835,9 @@ pub struct PresetDraftSummaryDto {
 pub struct LocalPresetIdentityDto {
     /// 生成一次、永不变（界面上不显示，只用来对账）。派生视图里它是路径本身
     pub id: String,
+    /// 稳定身份 ID（不随内容哈希 / 更新变化）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity_id: Option<String>,
     /// 现在落在哪（相对用户根）
     pub path: String,
     pub file_name: String,
@@ -1252,6 +1412,34 @@ pub async fn get_local_preset_index(
         let files = runtime::local::local_files(&user_root);
         let provenance = runtime::source_ledger::load_provenance(&internal);
         let by_path = runtime::source_ledger::index_by_path(&provenance);
+        /* 身份对账（批量一次落盘）：索引行的 identityId 不依赖先调过列表 */
+        let hints: std::collections::HashMap<String, String> = files
+            .iter()
+            .filter_map(|f| {
+                let entry = by_path.get(f.path.as_str()).copied()?;
+                Some((f.path.clone(), legacy_content_id_of(entry, &f.file_name)))
+            })
+            .collect();
+        let mut identities = runtime::identity::load(&internal).unwrap_or_default();
+        let mut changed = runtime::identity::reconcile_local_files(
+            &mut identities,
+            &catalog,
+            &files,
+            &hints,
+            runtime::identity::now_unix(),
+        );
+        for ident in identities.iter_mut() {
+            if runtime::identity::import_legacy_compat(&internal, ident) {
+                changed = true;
+            }
+        }
+        let legacy_records = runtime::download_records::load(&internal).unwrap_or_default();
+        if runtime::identity::migrate_download_records(&mut identities, &legacy_records) {
+            changed = true;
+        }
+        if changed {
+            let _ = runtime::identity::save(&internal, &identities);
+        }
         /* 开关一句话决定；开着就连"是不是拷贝"都不看 */
         let follow_copies = runtime::app_state::copies_follow_cloud(&internal)?;
 
@@ -1283,8 +1471,12 @@ pub async fn get_local_preset_index(
                         .file_name
                         .clone(),
                 };
+                let identity_id =
+                    runtime::identity::resolve_path(&identities, &f.path, f.source.as_ref(), None)
+                        .map(|i| i.id.clone());
                 Some(LocalPresetIdentityDto {
                     id: f.path.clone(),
+                    identity_id,
                     file_name: f.file_name.clone(),
                     path: f.path,
                     cloud_source,
@@ -1627,6 +1819,7 @@ pub async fn rename_local_preset(
             runtime::app_state::file_path(&root),
             root.join("run/source-ledger.json"),
             root.join("run/provenance.json"),
+            root.join("run/preset-identities.json"),
         ];
         // 原文镜像跟着搬家（没有镜像就没什么可搬的；路径先算出来，事务才不会漏它）
         if let Ok(p) = runtime::baseline::origin_path(&root, &path) {
@@ -1650,6 +1843,8 @@ pub async fn rename_local_preset(
                 })?;
             /* 来路账跟着走：自己改名 path 跟走，母本改名 originPath 跟走 */
             let _ = runtime::source_ledger::repath(&root, &path, &planned.path);
+            /* 身份跟着走：同一个稳定 ID 只换定位路径，旧路径进别名 */
+            runtime::identity::rename_path(&root, &path, &planned.path, &planned.file_name)?;
             Ok(planned)
         })?;
         super::notify_app_state(&app);
@@ -1704,6 +1899,31 @@ pub async fn copy_local_preset(
             })?;
             let with_mother = runtime::provenance::duplicate_from_local(&text, &path);
             crate::fsx::atomic::atomic_write(&copied, with_mother.as_bytes())?;
+            /* 复制件是新身份（母本 ID 记进固定属性），并把新 ID 写回副本文件尾 */
+            let catalog = runtime::load_released_catalog(&internal)?;
+            let tail = runtime::provenance::parse(&with_mother);
+            let mut store = runtime::identity::load(&internal).unwrap_or_default();
+            let mother_id = runtime::identity::lookup_id(&store, &path);
+            let merge = runtime::identity::ensure_for_file(
+                &mut store,
+                &catalog,
+                &done.path,
+                &done.file_name,
+                tail.as_ref(),
+                None,
+                runtime::identity::now_unix(),
+            );
+            if let Some(id) = store.iter_mut().find(|x| x.id == merge.identity_id) {
+                if id.fixed.mother_identity_id.is_none() {
+                    id.fixed.mother_identity_id = mother_id;
+                }
+                if id.fixed.origin_kind.is_none() {
+                    id.fixed.origin_kind = Some("copy".to_owned());
+                }
+            }
+            let with_id = runtime::provenance::with_identity_id(&with_mother, &merge.identity_id);
+            crate::fsx::atomic::atomic_write(&copied, with_id.as_bytes())?;
+            runtime::identity::save(&internal, &store)?;
 
             /* 原文镜像：副本**落盘之后**覆盖一份（副本没有云端来源，能追溯的就是它诞生那一刻） */
             runtime::baseline::refresh_origin_copy(&internal, &user_root, &done.path)?;
@@ -1930,6 +2150,10 @@ pub async fn delete_local_preset(app: AppHandle, path: String) -> Result<(), App
             )
         });
         let entry = runtime::recovery::create(&root, &user_root, &path, provenance)?;
+        /* 删除时把身份快照随回收条目保存：恢复后拿回同一个稳定 ID */
+        if let Ok(Some(ident)) = runtime::identity::identity_of_path(&root, &path) {
+            let _ = runtime::recovery::attach_identity(&root, &entry.id, &ident);
+        }
 
         let after = (|| -> Result<(), AppError> {
             if was_active {
@@ -1942,6 +2166,8 @@ pub async fn delete_local_preset(app: AppHandle, path: String) -> Result<(), App
             }
             /* 来源账同步移除：不删的话，同路径下一份手工放的文件会继承旧来源 */
             runtime::source_ledger::remove(&root, &path)?;
+            /* 身份从注册表移走（快照已随回收条目保存；恢复时放回同一个 ID） */
+            let _ = runtime::identity::remove_identity(&root, &path);
             Ok(())
         })();
 

@@ -26,9 +26,12 @@ describe('formatVersionRange', () => {
     expect(formatVersionRange({ min: '0.0.19', maxExclusive: '0.0.20' })).toBe('0.0.19')
   })
 
-  it('预览边界不硬减成正式版', () => {
+  it('预览边界保留完整 SemVer', () => {
     expect(formatVersionRange({ min: '0.0.19', maxExclusive: '0.0.20-preview.2' })).toBe(
-      '0.0.19 ≤ v < 0.0.20-preview.2',
+      '0.0.19 ～ 0.0.20-preview.2',
+    )
+    expect(formatVersionRange({ min: '0.0.6', maxExclusive: '0.0.20-preview.9' })).toBe(
+      '0.0.6 ～ 0.0.20-preview.9',
     )
   })
 

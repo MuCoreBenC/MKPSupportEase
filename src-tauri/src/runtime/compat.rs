@@ -15,7 +15,131 @@
 //!
 //! 这里只做判定，不读盘、不读目录、不认版本号推能力。
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+
+/// 兼容声明（范围 + 签名）的归属。
+///
+/// **M2 目标**：发布自带范围（`AssetRelease.client_version_range`）是唯一版本真值。
+/// 旧产物没有这一格时才回落目录规则，并如实标 `CatalogRule`。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum DeclaredFrom {
+    #[default]
+    CatalogRule,
+    Release,
+}
+
+/// 对声明块（不含 `declared_from`/`contract_hash`）取 SHA-256。
+///
+/// **规范化**后再算：集合字段（能力 / 版本名单 / 必需字段）排序去重，
+/// 同一份契约换个登记顺序必须得到同一个哈希；键名在 `json!` 里写死，
+/// 不依赖对象字段顺序。
+pub fn declaration_hash(s: &CompatSnapshot) -> String {
+    fn canonical(v: &[String]) -> Vec<String> {
+        let mut out = v.to_vec();
+        out.sort();
+        out.dedup();
+        out
+    }
+    let payload = serde_json::json!({
+        "schemaVersion": s.schema_version,
+        "requiredCapabilities": canonical(&s.required_capabilities),
+        "minClient": s.min_client,
+        "maxClientExclusive": s.max_client_exclusive,
+        "targetClientVersions": canonical(&s.target_client_versions),
+        "requiredFields": canonical(&s.required_fields),
+        "signature": s.signature,
+    });
+    let text = serde_json::to_string(&payload).unwrap_or_default();
+    crate::runtime::download_tx::hex_sha256(text.as_bytes())
+}
+
+/// 下载那一刻该预设版本的兼容约束快照。
+///
+/// 判「当前客户端能不能用这份」只认它，不拿云端最新版的规则顶替。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompatSnapshot {
+    /// 范围与签名从哪来：发布自带（`Release`）还是退回目录规则（`CatalogRule`）
+    #[serde(default)]
+    pub declared_from: DeclaredFrom,
+    /// 整块声明的摘要：判断"两份声明是不是同一份"，不判先后
+    #[serde(default)]
+    pub contract_hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schema_version: Option<u32>,
+    #[serde(default)]
+    pub required_capabilities: Vec<String>,
+    /// 闭区间下界
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_client: Option<String>,
+    /// 开区间上界
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_client_exclusive: Option<String>,
+    #[serde(default)]
+    pub target_client_versions: Vec<String>,
+    #[serde(default)]
+    pub required_fields: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature: Option<String>,
+}
+
+/// 下载那一刻该发布版本的兼容约束快照。
+///
+/// `release.compatibility` 只有 schema 与能力，上下界在规则表里 —— 按**当前目录结构签名**
+/// 那一条取。快照随记录冻结：云端后来改了规则，也不影响"这份当时按什么判"。
+pub fn snapshot_of(
+    catalog: &crate::runtime::catalog::Catalog,
+    release: &crate::runtime::catalog::AssetRelease,
+) -> CompatSnapshot {
+    let rule = catalog
+        .compatibility_rules
+        .iter()
+        .find(|r| r.signature == catalog.structure_signature);
+    /*
+     * 范围与签名**优先取发布自带**；旧产物没有这两格才回落目录规则，
+     * 并在快照里标出 `declared_from`，不把目录规则假称成发布声明。
+     */
+    let mut from_release = false;
+    let (min_client, max_client_exclusive) = match &release.client_version_range {
+        Some(range) if range.min.is_some() || range.max_exclusive.is_some() => {
+            from_release = true;
+            (range.min.clone(), range.max_exclusive.clone())
+        }
+        _ => (
+            rule.map(|r| r.min_client.clone()),
+            rule.and_then(|r| r.max_client_exclusive.clone()),
+        ),
+    };
+    let signature = match &release.required_structure_signature {
+        Some(sig) => {
+            from_release = true;
+            Some(sig.clone())
+        }
+        None => rule.map(|r| r.signature.clone()),
+    };
+    let mut out = CompatSnapshot {
+        declared_from: if from_release {
+            DeclaredFrom::Release
+        } else {
+            DeclaredFrom::CatalogRule
+        },
+        contract_hash: String::new(),
+        schema_version: release.compatibility.as_ref().map(|c| c.schema_version),
+        required_capabilities: release
+            .compatibility
+            .as_ref()
+            .map(|c| c.required_capabilities.clone())
+            .unwrap_or_default(),
+        min_client,
+        max_client_exclusive,
+        target_client_versions: release.target_client_versions.clone(),
+        required_fields: release.required_fields.clone(),
+        signature,
+    };
+    out.contract_hash = declaration_hash(&out);
+    out
+}
 
 /// 一段的结论。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -91,10 +215,7 @@ pub struct CompatVerdict {
 ///
 /// 快照里只存发布声明（范围 / schema / 能力 / 字段），不存兼容结论；客户端升级
 /// 只换 `client`，快照与 `contract_hash` 一个字节不动。
-pub fn judge_snapshot(
-    snapshot: &crate::runtime::download_records::CompatSnapshot,
-    client: &ClientFacts<'_>,
-) -> CompatVerdict {
+pub fn judge_snapshot(snapshot: &CompatSnapshot, client: &ClientFacts<'_>) -> CompatVerdict {
     let decl = Declaration {
         targets: &snapshot.target_client_versions,
         min_client: snapshot.min_client.as_deref(),
@@ -107,9 +228,7 @@ pub fn judge_snapshot(
 }
 
 /// 用**当前运行客户端**重判一份快照（客户端能力来自编译期清单）。
-pub fn judge_snapshot_now(
-    snapshot: &crate::runtime::download_records::CompatSnapshot,
-) -> CompatVerdict {
+pub fn judge_snapshot_now(snapshot: &CompatSnapshot) -> CompatVerdict {
     let caps = crate::runtime::capability::manifest();
     let client = ClientFacts {
         version: crate::runtime::structure::APP_VERSION,
@@ -420,7 +539,7 @@ mod tests {
     /// 客户端升级后重新判定：结论可以变，但冻结的契约快照与哈希不变。
     #[test]
     fn client_upgrade_rejudges_but_the_frozen_declaration_does_not_change() {
-        use crate::runtime::download_records::{declaration_hash, CompatSnapshot, DeclaredFrom};
+        use super::{declaration_hash, CompatSnapshot, DeclaredFrom};
         let mut snap = CompatSnapshot {
             declared_from: DeclaredFrom::Release,
             contract_hash: String::new(),

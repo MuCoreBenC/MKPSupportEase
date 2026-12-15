@@ -393,7 +393,22 @@ fn decisions_of(
     content_id: Option<&str>,
 ) -> Result<BTreeMap<String, ParamDecision>, AppError> {
     runtime::local::check_local_prefix(path)?;
-    runtime::app_state::param_decisions(root, content_id.unwrap_or(path))
+    let primary = content_id.unwrap_or(path);
+    let key = runtime::identity::alias_to_id(root, primary).unwrap_or_else(|| primary.to_owned());
+    let direct = runtime::app_state::param_decisions(root, &key)?;
+    if !direct.is_empty() || key == primary {
+        return Ok(direct);
+    }
+    /* 旧账兼容：旧 contentId / 路径 作键读得到，写入统一用稳定身份 */
+    let by_primary = runtime::app_state::param_decisions(root, primary)?;
+    if !by_primary.is_empty() {
+        return Ok(by_primary);
+    }
+    let by_path = runtime::app_state::param_decisions(root, path)?;
+    if !by_path.is_empty() {
+        return Ok(by_path);
+    }
+    Ok(direct)
 }
 
 /// 云端那一份预设是谁：来源记录里的 `based_on` 优先（那是**当初**的来源），
@@ -817,7 +832,7 @@ fn apply_at_with_content(
             "compat": facts_before.as_ref().map(|f| f.compatibility.is_some()),
         })),
     );
-    let next = if remaining == 0 {
+    let mut next = if remaining == 0 {
         /* 整份接受这一版：追加一条履历（**旧条目一个字不改**） */
         let dev_rev = catalog.development_revision.as_deref().and_then(|r| {
             let sha = r.strip_prefix("dev-rev-").unwrap_or(r);
@@ -901,6 +916,129 @@ fn apply_at_with_content(
             "shaAfter": current_sha.as_str(),
         })),
     );
+    /*
+     * 稳定身份 + 版本属性合并：版本变化整套替换、同版本只补空；兼容快照按当前版本的
+     * 精确发布声明生成。`identityId` 写进文件尾，后续读写不再依赖旧下载流水的快照。
+     */
+    let file_name = file_name_of(path);
+    let next_tail = runtime::provenance::parse(&next);
+    let mut identities = runtime::identity::load(root).unwrap_or_default();
+    let merge = runtime::identity::ensure_for_file(
+        &mut identities,
+        &catalog,
+        path,
+        &file_name,
+        next_tail.as_ref(),
+        content_id,
+        runtime::identity::now_unix(),
+    );
+    next = runtime::provenance::with_identity_id(&next, &merge.identity_id);
+    /*
+     * 每次成功更新都追加一条 update 事务（与文件/身份/来源账/草稿/决定账同一笔
+     * utxn 原子提交；滚盘失败一起回滚，绝不留下孤立的成功事务）。
+     */
+    let tx_id = runtime::identity::new_transaction_id();
+    let tx_at = runtime::identity::now_unix();
+    let target_release = runtime::asset_resolver::release_of_cloud_file(&catalog, &cloud_file);
+    let before_ver = previous
+        .as_ref()
+        .and_then(|p| p.latest_version())
+        .cloned()
+        .unwrap_or_default();
+    if let Some(ident) = identities.iter_mut().find(|x| x.id == merge.identity_id) {
+        let cur = ident.current_version.as_ref();
+        let source_ref = ident
+            .fixed
+            .source_identity
+            .as_ref()
+            .map(|s| s.key())
+            .or_else(|| {
+                if before_ver.platform.is_some()
+                    && before_ver.repo.is_some()
+                    && before_ver.branch.is_some()
+                {
+                    Some(format!(
+                        "{}#{}@{}",
+                        before_ver.platform.as_deref().unwrap_or("-"),
+                        before_ver.repo.as_deref().unwrap_or("-"),
+                        before_ver.branch.as_deref().unwrap_or("-")
+                    ))
+                } else {
+                    None
+                }
+            });
+        let tx = runtime::identity::PresetTransaction {
+            id: tx_id.clone(),
+            kind: "update".to_owned(),
+            at: tx_at,
+            client_version: Some(runtime::structure::APP_VERSION.to_owned()),
+            client_build_kind: Some(runtime::client_identity::current().as_str().to_owned()),
+            build_fingerprint: Some(crate::build_fingerprint()),
+            path: Some(path.to_owned()),
+            cloud_file: Some(cloud_file.clone()),
+            source_ref,
+            catalog_id: catalog.catalog_id.clone(),
+            revision: Some(catalog.revision.clone()),
+            published_at: catalog.published_at.clone(),
+            before_sha256: Some(runtime::download_tx::hex_sha256(local_text.as_bytes())),
+            after_sha256: Some(runtime::download_tx::hex_sha256(next.as_bytes())),
+            source_sha256: Some(current_sha.clone()),
+            before_release_version: before_ver.release_version.clone(),
+            after_release_version: target_release
+                .as_ref()
+                .map(|r| r.version.clone())
+                .or_else(|| cur.and_then(|v| v.release_version.clone())),
+            before_release_tag: before_ver.release_tag.clone(),
+            after_release_tag: target_release
+                .as_ref()
+                .map(|r| r.tag.clone())
+                .or_else(|| cur.and_then(|v| v.release_tag.clone())),
+            compatibility_source: cur.and_then(|v| v.compat_source.clone()),
+            compatibility_contract_hash: cur
+                .and_then(|v| v.compatibility.as_ref())
+                .map(|c| c.contract_hash.clone()),
+            legacy_record_id: None,
+            legacy_kind: None,
+            partial: remaining > 0,
+        };
+        ident.append_transaction(tx);
+    }
+    op.stage(
+        "identity_resolved",
+        Some(serde_json::json!({
+            "identityId": merge.identity_id.as_str(),
+            "changed": merge.created,
+            "versionBefore": merge.version_before,
+            "versionAfter": merge.version_after,
+        })),
+    );
+    op.stage(
+        "attrs_merged",
+        Some(serde_json::json!({
+            "identityId": merge.identity_id.as_str(),
+            "filled": merge.filled,
+            "replaced": merge.version_replaced,
+        })),
+    );
+    if merge.compat_present {
+        op.stage(
+            "compat_snapshot",
+            Some(serde_json::json!({
+                "identityId": merge.identity_id.as_str(),
+                "compat": true,
+                "source": merge.compat_source,
+                "shaAfter": merge.version_after.as_deref(),
+            })),
+        );
+    } else {
+        op.skip(
+            "compat_snapshot",
+            merge
+                .compat_reason
+                .as_deref()
+                .unwrap_or("no_exact_release_declaration"),
+        );
+    }
 
     /*
      * **草稿事务的判定半边**（写盘前，纯读）：改没改只认参数值
@@ -921,177 +1059,209 @@ fn apply_at_with_content(
     );
 
     /*
-     * 算出来与原文一样就**不写盘**：一次空操作不该刷新 mtime
-     * （与 [`super::preset_params::save_preset_params`] 同一条规矩）。
+     * 用户文件、身份账、来源账、草稿/决定账、原文镜像同一条原子事务：
+     * 任何一步失败全部回到写前状态，不留下"文件是新的、身份/属性还是旧的"。
      */
-    if next != local_text {
-        if let Err(e) = runtime::local::write_text(user, path, &next) {
-            op.fail_with("file_written", &e);
-            return Err(e);
-        }
-        op.stage(
-            "file_written",
-            Some(serde_json::json!({
-                "shaAfter": runtime::download_tx::hex_sha256(next.as_bytes()),
-                "changed": true,
-            })),
-        );
+    let file_abs = crate::fsx::paths::resolve_in(user, path)?;
+    let identity_abs = crate::fsx::paths::resolve_in(root, runtime::identity::IDENTITIES_REL)?;
+    let provenance_abs = crate::fsx::paths::resolve_in(root, "run/provenance.json")?;
+    let app_state_abs = crate::fsx::paths::resolve_in(root, "run/app-state.json")?;
+    let baseline_abs = crate::runtime::baseline::origin_path(root, path)?;
+    let tx_paths = vec![
+        file_abs,
+        identity_abs,
+        provenance_abs,
+        app_state_abs,
+        baseline_abs,
+    ];
+    crate::runtime::utxn::atomically("preset_update", &tx_paths, || {
         /*
-         * 事务提交第二半：草稿跟随换成新正文。失败就把这一份文件退回写之前的正文 ——
-         * 不许留下"文件是新的、草稿还是旧的"这种半笔状态（界面又要靠重启才能自洽）。
+         * 算出来与原文一样就**不写盘**：一次空操作不该刷新 mtime
+         * （与 [`super::preset_params::save_preset_params`] 同一条规矩）。
          */
-        if let Some(follow) = draft_follow {
-            if let Err(e) = runtime::app_state::set_draft(
-                root,
-                &follow.subject,
-                &follow.source_sha256,
-                &runtime::provenance::strip_for_compare(&next),
-            ) {
-                let _ = runtime::local::write_text(user, path, &local_text);
-                op.fail_with("draft_followed", &e);
+        if next != local_text {
+            if let Err(e) = runtime::local::write_text(user, path, &next) {
+                op.fail_with("file_written", &e);
                 return Err(e);
             }
-            op.stage("draft_followed", Some(serde_json::json!({ "count": 1 })));
-        } else {
-            op.skip("draft_followed", "no_following_draft");
-        }
-        /*
-         * ★ 原文镜像：只有"这次合并的结果与云端当前版逐字节一致"（逐项全部采用）
-         *   才刷新。保留了任何自定义值的混合体**不是**默认 —— 恢复默认值仍回到
-         *   上一次真正用上的那一版（见 `runtime::baseline` 模块头）。
-         *   比较剥掉来源段：落盘文件带着新的 `[mkp_source]`，云端原文没有。
-         */
-        if runtime::provenance::strip_for_compare(&next)
-            == runtime::provenance::strip_for_compare(&cloud_text)
-        {
-            match runtime::baseline::refresh_origin_copy(root, user, path) {
-                Ok(()) => op.stage("origin_baseline", None),
-                Err(e) => op.fail_with("origin_baseline", &e),
-            }
-        } else {
-            op.skip("origin_baseline", "content_not_identical_to_cloud");
-        }
-        /*
-         * **「上次云端值」滚动**：这一趟把这份对齐到了新云端，被换下来的那一版
-         * 就成为新的「上次云端」。记不上不影响更新本身（附加信息，与出处账同口径）。
-         */
-        match roll_origins(root, path, &before, before_based_on.as_deref(), &cloud) {
-            Ok(()) => op.stage("origins_rolled", None),
-            Err(e) => {
-                op.fail_with("origins_rolled", &e);
-                tracing::warn!(error = %e, "「上次云端值」没滚上，界面会退回旧口径");
-            }
-        }
-        /*
-         * 来路账跟着前进：剩下的待处理项为 0 ⇒ 这份已经对齐到当前云端版，
-         * 「本地版本时间」要指向**这一版**的发布时刻（不是当初下载那一版）。
-         * 身份 / 母本原样保留；没有账时不硬填当前源（那可能是别的分支取的字节）。
-         */
-        if remaining == 0 {
-            /* Tag 来自这份文件自己的资产记录，不取 catalog 第一条。 */
-            let release = runtime::asset_resolver::release_of_cloud_file(&catalog, &cloud_file);
-            let stamp = runtime::source_ledger::CatalogStamp {
-                release_tag: release.as_ref().map(|r| r.tag.as_str()),
-                release_version: release.as_ref().map(|r| r.version.as_str()),
-                source_channel: catalog.source_channel.as_deref(),
-                catalog_id: catalog.catalog_id.as_deref(),
-                revision: &catalog.revision,
-                published_at: catalog.published_at.as_deref(),
-
-                client_version: None,
-                build_fingerprint: None,
-                matched_release_version: None,
-                fallback_from_version: None,
-                fallback_reason: None,
-            };
-            let version = release.as_ref().map(|r| r.version.clone());
-            let ledger = runtime::source_ledger::record_baseline(
-                root,
-                path,
-                None,
-                &cloud_file,
-                &stamp,
-                Some(&current_sha),
+            op.stage(
+                "file_written",
+                Some(serde_json::json!({
+                    "shaAfter": runtime::download_tx::hex_sha256(next.as_bytes()),
+                    "changed": true,
+                })),
             );
-            match ledger {
-                Ok(_) => op.stage(
-                    "source_ledger_updated",
-                    Some(serde_json::json!({
-                        "version": version,
-                        "shaAfter": current_sha.as_str(),
-                    })),
-                ),
-                Err(e) => op.fail_with("source_ledger_updated", &e),
+            /*
+             * 事务提交第二半：草稿跟随换成新正文。失败就把这一份文件退回写之前的正文 ——
+             * 不许留下"文件是新的、草稿还是旧的"这种半笔状态（界面又要靠重启才能自洽）。
+             */
+            if let Some(follow) = draft_follow {
+                if let Err(e) = runtime::app_state::set_draft(
+                    root,
+                    &follow.subject,
+                    &follow.source_sha256,
+                    &runtime::provenance::strip_for_compare(&next),
+                ) {
+                    let _ = runtime::local::write_text(user, path, &local_text);
+                    op.fail_with("draft_followed", &e);
+                    return Err(e);
+                }
+                op.stage("draft_followed", Some(serde_json::json!({ "count": 1 })));
+            } else {
+                op.skip("draft_followed", "no_following_draft");
+            }
+            /*
+             * ★ 原文镜像：只有"这次合并的结果与云端当前版逐字节一致"（逐项全部采用）
+             *   才刷新。保留了任何自定义值的混合体**不是**默认 —— 恢复默认值仍回到
+             *   上一次真正用上的那一版（见 `runtime::baseline` 模块头）。
+             *   比较剥掉来源段：落盘文件带着新的 `[mkp_source]`，云端原文没有。
+             */
+            if runtime::provenance::strip_for_compare(&next)
+                == runtime::provenance::strip_for_compare(&cloud_text)
+            {
+                match runtime::baseline::refresh_origin_copy(root, user, path) {
+                    Ok(()) => op.stage("origin_baseline", None),
+                    Err(e) => op.fail_with("origin_baseline", &e),
+                }
+            } else {
+                op.skip("origin_baseline", "content_not_identical_to_cloud");
+            }
+            /*
+             * **「上次云端值」滚动**：这一趟把这份对齐到了新云端，被换下来的那一版
+             * 就成为新的「上次云端」。记不上不影响更新本身（附加信息，与出处账同口径）。
+             */
+            match roll_origins(root, path, &before, before_based_on.as_deref(), &cloud) {
+                Ok(()) => op.stage("origins_rolled", None),
+                Err(e) => {
+                    op.fail_with("origins_rolled", &e);
+                    tracing::warn!(error = %e, "「上次云端值」没滚上，界面会退回旧口径");
+                }
+            }
+            /*
+             * 来路账跟着前进：剩下的待处理项为 0 ⇒ 这份已经对齐到当前云端版，
+             * 「本地版本时间」要指向**这一版**的发布时刻（不是当初下载那一版）。
+             * 身份 / 母本原样保留；没有账时不硬填当前源（那可能是别的分支取的字节）。
+             */
+            if remaining == 0 {
+                /* Tag 来自这份文件自己的资产记录，不取 catalog 第一条。 */
+                let release = runtime::asset_resolver::release_of_cloud_file(&catalog, &cloud_file);
+                let stamp = runtime::source_ledger::CatalogStamp {
+                    release_tag: release.as_ref().map(|r| r.tag.as_str()),
+                    release_version: release.as_ref().map(|r| r.version.as_str()),
+                    source_channel: catalog.source_channel.as_deref(),
+                    catalog_id: catalog.catalog_id.as_deref(),
+                    revision: &catalog.revision,
+                    published_at: catalog.published_at.as_deref(),
+
+                    client_version: None,
+                    build_fingerprint: None,
+                    matched_release_version: None,
+                    fallback_from_version: None,
+                    fallback_reason: None,
+                };
+                let version = release.as_ref().map(|r| r.version.clone());
+                let ledger = runtime::source_ledger::record_baseline(
+                    root,
+                    path,
+                    None,
+                    &cloud_file,
+                    &stamp,
+                    Some(&current_sha),
+                );
+                match ledger {
+                    Ok(_) => op.stage(
+                        "source_ledger_updated",
+                        Some(serde_json::json!({
+                            "version": version,
+                            "shaAfter": current_sha.as_str(),
+                        })),
+                    ),
+                    Err(e) => op.fail_with("source_ledger_updated", &e),
+                }
+            } else {
+                op.skip("source_ledger_updated", "remaining_pending_items");
             }
         } else {
-            op.skip("source_ledger_updated", "remaining_pending_items");
+            op.skip("file_written", "content_identical");
+            op.skip("draft_followed", "content_identical");
+            op.skip("origin_baseline", "content_identical");
+            op.skip("origins_rolled", "content_identical");
+            op.skip("source_ledger_updated", "content_identical");
         }
-    } else {
-        op.skip("file_written", "content_identical");
-        op.skip("draft_followed", "content_identical");
-        op.skip("origin_baseline", "content_identical");
-        op.skip("origins_rolled", "content_identical");
-        op.skip("source_ledger_updated", "content_identical");
-    }
 
-    let record: Vec<(String, ParamDecision)> = kinds
-        .iter()
-        .map(|(key, kind)| {
-            (
-                (*key).to_owned(),
-                ParamDecision {
-                    sha256: current_sha.clone(),
-                    kind: *kind,
-                },
-            )
-        })
-        .collect();
-    if !record.is_empty() {
-        /*
-         * **可审计**：这一趟表了哪几项态，日志里查得到。
-         *
-         * 只记 `key:kind`，不记值 —— 值在文件里，日志只回答"这一趟表了什么态"。
-         * `remaining` 一起记：它是"还剩几项没表态"，也是"为什么还挂着有新版"的答案。
-         */
-        let decided: Vec<String> = record
+        let record: Vec<(String, ParamDecision)> = kinds
             .iter()
-            .map(|(key, d)| format!("{key}:{}", kind_text(d.kind)))
+            .map(|(key, kind)| {
+                (
+                    (*key).to_owned(),
+                    ParamDecision {
+                        sha256: current_sha.clone(),
+                        kind: *kind,
+                    },
+                )
+            })
             .collect();
-        let joined = decided.join(",");
-        if let Err(e) = runtime::app_state::record_param_decisions(root, path, &record) {
-            op.fail_with("param_decisions_recorded", &e);
-            tracing::warn!(
-                path = %path,
-                decisions = %joined,
-                error = %e,
-                "云端更新表态没落上"
+        if !record.is_empty() {
+            /*
+             * **可审计**：这一趟表了哪几项态，日志里查得到。
+             *
+             * 只记 `key:kind`，不记值 —— 值在文件里，日志只回答"这一趟表了什么态"。
+             * `remaining` 一起记：它是"还剩几项没表态"，也是"为什么还挂着有新版"的答案。
+             */
+            let decided: Vec<String> = record
+                .iter()
+                .map(|(key, d)| format!("{key}:{}", kind_text(d.kind)))
+                .collect();
+            let joined = decided.join(",");
+            let decision_key = runtime::identity::alias_to_id(root, content_id.unwrap_or(path))
+                .unwrap_or_else(|| merge.identity_id.clone());
+            if let Err(e) = runtime::app_state::record_param_decisions(root, &decision_key, &record)
+            {
+                op.fail_with("param_decisions_recorded", &e);
+                tracing::warn!(
+                    path = %path,
+                    decisions = %joined,
+                    error = %e,
+                    "云端更新表态没落上"
+                );
+                return Err(e);
+            }
+            op.stage(
+                "param_decisions_recorded",
+                Some(serde_json::json!({ "count": record.len() })),
             );
-            return Err(e);
+            tracing::info!(
+                path = %path,
+                serial = None::<u64>,
+                cloud_sha = %current_sha,
+                remaining,
+                decisions = %joined,
+                "云端更新表态已落"
+            );
+        } else {
+            op.skip("param_decisions_recorded", "no_decisions");
         }
-        op.stage(
-            "param_decisions_recorded",
-            Some(serde_json::json!({ "count": record.len() })),
-        );
-        tracing::info!(
-            path = %path,
-            serial = None::<u64>,
-            cloud_sha = %current_sha,
-            remaining,
-            decisions = %joined,
-            "云端更新表态已落"
-        );
-    } else {
-        op.skip("param_decisions_recorded", "no_decisions");
-    }
 
-    /* 这条写路径的事实：不建下载事务、不写下载流水（兼容快照住在流水里） */
-    op.skip(
-        "download_record_updated",
-        "apply_path_does_not_write_download_records",
+        runtime::identity::save(root, &identities)?;
+        Ok(())
+    })?;
+    op.stage(
+        "identity_written",
+        Some(serde_json::json!({
+            "identityId": merge.identity_id.as_str(),
+            "filled": merge.filled,
+            "replaced": merge.version_replaced,
+        })),
     );
-    op.skip(
-        "download_transaction",
-        "apply_path_does_not_use_download_tx",
+    op.stage(
+        "transaction_recorded",
+        Some(serde_json::json!({
+            "recordId": tx_id.as_str(),
+            "kind": "update",
+            "version": current_sha.as_str(),
+            "changed": next != local_text,
+            "remaining": remaining,
+        })),
     );
 
     let after = sync_at(root, user, path, false)?;
@@ -1106,9 +1276,11 @@ fn apply_at_with_content(
     op.stage(
         "result_after",
         Some(serde_json::json!({
+            "identityId": merge.identity_id.as_str(),
             "shaAfter": runtime::download_tx::hex_sha256(final_text.as_bytes()),
             "recordIdAfter": facts_after.as_ref().and_then(|f| f.record_id.clone()),
             "compat": facts_after.as_ref().map(|f| f.compatibility.is_some()),
+            "source": facts_after.as_ref().and_then(|_| merge.compat_source.clone()),
             "pending": after.pending_count,
             "cloudReady": after.cloud_ready,
         })),
@@ -2274,6 +2446,49 @@ mod tests {
             after.text,
             runtime::provenance::strip_for_compare(&w.local_text()),
             "值没改的草稿要跟随新正文，不再拦更新"
+        );
+    }
+
+    #[test]
+    fn successful_update_appends_update_transaction_with_current_client() {
+        let w = World::new();
+        w.publish("1.5");
+        let before_text = w.local_text();
+        let before_sha = runtime::download_tx::hex_sha256(before_text.as_bytes());
+        let _ = w.decide(KEY, "adopt");
+        let identities = runtime::identity::load(&w.root).unwrap();
+        let ident = identities
+            .iter()
+            .find(|i| i.path == LOCAL)
+            .expect("更新后身份应存在");
+        let tx = ident.latest_transaction().expect("成功更新应追加事务");
+        assert_eq!(tx.kind, "update");
+        assert!(!tx.id.starts_with("legacy_"));
+        assert_eq!(
+            tx.client_version.as_deref(),
+            Some(runtime::structure::APP_VERSION),
+            "更新事务必须记录当前客户端版本"
+        );
+        assert_eq!(
+            tx.client_build_kind.as_deref(),
+            Some(runtime::client_identity::current().as_str())
+        );
+        assert_eq!(tx.before_sha256.as_deref(), Some(before_sha.as_str()));
+        let after_text = w.local_text();
+        assert_eq!(
+            tx.after_sha256.as_deref(),
+            Some(runtime::download_tx::hex_sha256(after_text.as_bytes()).as_str())
+        );
+        let after_sync = w.sync();
+        assert_eq!(
+            tx.source_sha256.as_deref(),
+            after_sync.current_sha256.as_deref()
+        );
+        assert!(!tx.partial);
+        assert_ne!(
+            ident.first_download_transaction().map(|t| t.id.as_str()),
+            Some(tx.id.as_str()),
+            "update 不是首次下载"
         );
     }
 }

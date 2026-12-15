@@ -108,6 +108,7 @@ import {
 /* 更新会话那一份事实（与标题栏指示器共用同一个快照；2026-11-06 合并两处入口） */
 import { checkSoftwareUpdateNow, useSoftwareUpdate } from '../shared/softwareUpdate'
 import { currentClientVersion, useClientIdentity, useClientVersion } from '../shared/clientVersion'
+import { clientBuildLabelOf } from '../shared/clientBuildLabel'
 /* 自绘下拉共用件（#33）：项目里的下拉一律用它，原生 `<select>` 一个不留 */
 import { SelectField } from '../../components/field'
 import type { FieldOption } from '../../components/field'
@@ -1655,11 +1656,8 @@ export default function PageSettings({
                   className={s.badge}
                   data-on={clientIdentity.buildKind === 'dev' ? 'true' : undefined}
                 >
-                  {clientIdentity.buildKind === 'dev'
-                    ? tr('settings.update.buildDev')
-                    : clientIdentity.buildKind === 'portable'
-                      ? tr('settings.update.buildPortable')
-                      : tr('settings.update.buildInstalled')}
+                  {clientBuildLabelOf(clientIdentity.buildKind, appVersion, tr) ??
+                    tr('settings.update.buildInstalled')}
                 </span>
               )}
             </p>

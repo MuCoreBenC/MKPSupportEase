@@ -431,6 +431,12 @@ pub struct Rule {
     /// 改这一格不改资产字节 / SHA / Tag，只重新生成 Catalog。
     #[serde(default)]
     pub max_client_exclusive: Option<String>,
+    /// 测试版/dev 客户端展示用的范围下界（含）。只用于界面展示，不参与兼容判定。
+    #[serde(default)]
+    pub preview_min_client: Option<String>,
+    /// 测试版/dev 客户端展示用的范围上界（不含）。只用于界面展示，不参与兼容判定。
+    #[serde(default)]
+    pub preview_max_client_exclusive: Option<String>,
     /// 结构版本：最终兼容判据之一。缺值时为 0（老登记未升级）。
     #[serde(default)]
     pub schema_version: u32,
@@ -535,6 +541,40 @@ impl RuleTable {
                     )));
                 }
             }
+            /* 测试版展示范围：给出时必须是合法 SemVer；上下界同时存在时上界必须大于下界。 */
+            let preview_min = rule
+                .preview_min_client
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let preview_max = rule
+                .preview_max_client_exclusive
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            if preview_min.is_some() || preview_max.is_some() {
+                let lo_ok = preview_min
+                    .map(|v| crate::runtime::release_info::parse_software_version(v).is_some())
+                    .unwrap_or(false);
+                let hi_ok = preview_max
+                    .map(|v| crate::runtime::release_info::parse_software_version(v).is_some())
+                    .unwrap_or(true);
+                let ordered = match (preview_min, preview_max) {
+                    (Some(min), Some(max)) => {
+                        crate::runtime::release_info::is_newer_version(max, min)
+                    }
+                    _ => true,
+                };
+                if !lo_ok || !hi_ok || !ordered {
+                    return Err(AppError::corrupted(messages::text(
+                        "ui.runtime.structure.470",
+                        &[
+                            ("v1", &path.display().to_string()),
+                            ("v2", &rule.signature.to_string()),
+                        ],
+                    )));
+                }
+            }
             if index.insert(rule.signature.clone(), i).is_some() {
                 return Err(AppError::corrupted(messages::text(
                     "ui.runtime.structure.468",
@@ -568,6 +608,16 @@ impl RuleTable {
                 min_client: r.min_client.clone(),
                 max_client_exclusive: r
                     .max_client_exclusive
+                    .as_deref()
+                    .filter(|s| !s.trim().is_empty())
+                    .map(str::to_owned),
+                preview_min_client: r
+                    .preview_min_client
+                    .as_deref()
+                    .filter(|s| !s.trim().is_empty())
+                    .map(str::to_owned),
+                preview_max_client_exclusive: r
+                    .preview_max_client_exclusive
                     .as_deref()
                     .filter(|s| !s.trim().is_empty())
                     .map(str::to_owned),
@@ -903,6 +953,26 @@ mod tests {
     }
 
     #[test]
+    fn preview_range_fields_parse_and_validate() {
+        let ok = "[[signature]]\nsignature = '0123456789abcdef'\nminClient = '0.0.6'\n\
+                  maxClientExclusive = '0.0.21'\npreviewMinClient = '0.0.6-preview.2'\n\
+                  previewMaxClientExclusive = '0.0.20-preview.9'\n";
+        let table = RuleTable::parse(ok, Path::new("t.toml")).expect("preview range 应可解析");
+        let rules = table.compatibility_rules();
+        assert_eq!(
+            rules[0].preview_min_client.as_deref(),
+            Some("0.0.6-preview.2")
+        );
+        assert_eq!(
+            rules[0].preview_max_client_exclusive.as_deref(),
+            Some("0.0.20-preview.9")
+        );
+        let bad = "[[signature]]\nsignature = '0123456789abcdef'\nminClient = '0.0.6'\n\
+                   previewMinClient = '0.0.20-preview.9'\npreviewMaxClientExclusive = '0.0.6-preview.2'\n";
+        assert!(RuleTable::parse(bad, Path::new("t.toml")).is_err());
+    }
+
+    #[test]
     fn a_missing_rule_table_is_an_empty_table_not_an_error() {
         let table = RuleTable::load(Path::new("/definitely/not/here")).expect("缺席该是空表");
         assert!(table.is_empty());
@@ -1004,6 +1074,8 @@ mod tests {
             baseline_fields: Vec::new(),
             min_client: "0.0.19".to_owned(),
             max_client_exclusive: Some("0.0.21".to_owned()),
+            preview_min_client: None,
+            preview_max_client_exclusive: None,
             note: String::new(),
         };
         let wide_rule = CompatibilityRule {

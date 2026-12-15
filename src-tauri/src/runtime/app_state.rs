@@ -1436,6 +1436,7 @@ pub fn set_active_preset(root: &Path, file: &CatalogFile) -> Result<ActivePreset
             sha256,
             path: None,
             content_id: None,
+            identity_id: None,
         };
         state.active_preset = Some(active.clone());
         Ok(active)
@@ -1450,6 +1451,17 @@ pub fn set_active_local(
     sha256: &str,
     content_id: Option<&str>,
 ) -> Result<ActivePreset, AppError> {
+    set_active_local_with_identity(root, rel, sha256, content_id, None)
+}
+
+/// 带稳定身份的「使用」落指针（历史接口保留旧签名，新写路径走它）。
+pub fn set_active_local_with_identity(
+    root: &Path,
+    rel: &str,
+    sha256: &str,
+    content_id: Option<&str>,
+    identity_id: Option<&str>,
+) -> Result<ActivePreset, AppError> {
     let file_name = Path::new(rel)
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -1462,6 +1474,7 @@ pub fn set_active_local(
             sha256: sha256.to_owned(),
             path: Some(rel.to_owned()),
             content_id: content_id.map(str::to_owned),
+            identity_id: identity_id.map(str::to_owned),
         };
         state.active_preset = Some(active.clone());
         Ok(active)

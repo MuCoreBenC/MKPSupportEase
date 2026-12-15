@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clientRangeTextOf } from './versionRangeText'
+import { clientPreviewRangeTextOf, clientRangeTextOf } from './versionRangeText'
 
 describe('clientRangeTextOf', () => {
   const rules = [
@@ -9,6 +9,8 @@ describe('clientRangeTextOf', () => {
       schemaVersion: 2,
       minClient: '0.0.6',
       maxClientExclusive: '0.0.21',
+      previewMinClient: '0.0.6-preview.2',
+      previewMaxClientExclusive: '0.0.20-preview.9',
     },
   ]
 
@@ -25,5 +27,17 @@ describe('clientRangeTextOf', () => {
     expect(clientRangeTextOf({ compatibilityRules: rules })).toBeNull()
     expect(clientRangeTextOf({ structureSignature: '', compatibilityRules: rules })).toBeNull()
     expect(clientRangeTextOf({ structureSignature: 'unknown', compatibilityRules: rules })).toBeNull()
+  })
+
+  it('测试版范围完整保留 prerelease，缺 preview 字段时如实没有', () => {
+    expect(
+      clientPreviewRangeTextOf({ structureSignature: '2242174c52e8a9b6', compatibilityRules: rules }),
+    ).toBe('0.0.6-preview.2 ～ 0.0.20-preview.9')
+    expect(
+      clientPreviewRangeTextOf({
+        structureSignature: 'cb1080919d39b2bd',
+        compatibilityRules: rules,
+      }),
+    ).toBeNull()
   })
 })
