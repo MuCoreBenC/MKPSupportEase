@@ -87,6 +87,39 @@ pub struct CompatVerdict {
     pub compatible: Option<bool>,
 }
 
+/// 用一份**冻结的契约快照** + 当前客户端能力重判四段。
+///
+/// 快照里只存发布声明（范围 / schema / 能力 / 字段），不存兼容结论；客户端升级
+/// 只换 `client`，快照与 `contract_hash` 一个字节不动。
+pub fn judge_snapshot(
+    snapshot: &crate::runtime::download_records::CompatSnapshot,
+    client: &ClientFacts<'_>,
+) -> CompatVerdict {
+    let decl = Declaration {
+        targets: &snapshot.target_client_versions,
+        min_client: snapshot.min_client.as_deref(),
+        max_client_exclusive: snapshot.max_client_exclusive.as_deref(),
+        schema_version: snapshot.schema_version,
+        required_capabilities: &snapshot.required_capabilities,
+        required_fields: &snapshot.required_fields,
+    };
+    judge(&decl, client)
+}
+
+/// 用**当前运行客户端**重判一份快照（客户端能力来自编译期清单）。
+pub fn judge_snapshot_now(
+    snapshot: &crate::runtime::download_records::CompatSnapshot,
+) -> CompatVerdict {
+    let caps = crate::runtime::capability::manifest();
+    let client = ClientFacts {
+        version: crate::runtime::structure::APP_VERSION,
+        supported_schema_versions: &caps.supported_schema_versions,
+        capabilities: &caps.capabilities,
+        parsed: &caps.parsed,
+    };
+    judge_snapshot(snapshot, &client)
+}
+
 pub fn judge(decl: &Declaration<'_>, client: &ClientFacts<'_>) -> CompatVerdict {
     let version = judge_version(decl, client.version);
     let schema = judge_schema(decl, client);
@@ -382,5 +415,44 @@ mod tests {
         );
         assert_eq!(v.field.pass, Some(true));
         assert_eq!(v.compatible, Some(true));
+    }
+
+    /// 客户端升级后重新判定：结论可以变，但冻结的契约快照与哈希不变。
+    #[test]
+    fn client_upgrade_rejudges_but_the_frozen_declaration_does_not_change() {
+        use crate::runtime::download_records::{declaration_hash, CompatSnapshot, DeclaredFrom};
+        let mut snap = CompatSnapshot {
+            declared_from: DeclaredFrom::Release,
+            contract_hash: String::new(),
+            schema_version: Some(2),
+            required_capabilities: vec!["glue".into()],
+            min_client: Some("0.0.6".into()),
+            max_client_exclusive: None,
+            target_client_versions: vec!["0.0.20-preview.8".into(), "0.0.21".into()],
+            required_fields: vec!["compatProbeA".into()],
+            signature: Some("sig".into()),
+        };
+        snap.contract_hash = declaration_hash(&snap);
+        let frozen = snap.clone();
+
+        let parsed = names(&["toolhead.compatProbeA"]);
+        let old_caps = names(&["glue"]);
+        let before = judge_snapshot(
+            &snap,
+            &client("0.0.20-preview.8", &[1, 2], &old_caps, &parsed),
+        );
+        assert_eq!(before.compatible, Some(true));
+        assert_eq!(before.capability.pass, Some(true));
+
+        /* 升级后的客户端能力清单少了 glue ⇒ 重新判定为不兼容，版本段仍成立 */
+        let new_caps: Vec<String> = Vec::new();
+        let after = judge_snapshot(&snap, &client("0.0.21", &[1, 2], &new_caps, &parsed));
+        assert_eq!(after.compatible, Some(false));
+        assert_eq!(after.capability.reason, Some("missingCapability"));
+        assert_eq!(after.capability.missing, vec!["glue".to_owned()]);
+        assert_eq!(after.version.pass, Some(true));
+
+        assert_eq!(snap, frozen, "重判不改冻结的契约");
+        assert_eq!(declaration_hash(&snap), frozen.contract_hash);
     }
 }

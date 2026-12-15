@@ -70,3 +70,26 @@
 - `asset_resolver::CAPABILITIES`：已实现能力清单的唯一来源（当前为空）。
 
 M2 起把发布声明搬进 `AssetRelease` 并新增四段判定；M5 删掉前端 `compatOf` 与旧文案。
+
+## 7. 当前实现状态（M2 · M3）
+
+**M2 声明与判定**
+
+- `AssetRelease` 自带 `clientVersionRange` / `requiredStructureSignature`；判定优先读它，缺了才退目录规则并标 `declaredFrom = catalogRule`（正式发布的声明源仍待 M5）。
+- `compat::judge` 是唯一判定：版本 / schema / 能力 / 字段四段独立，结果 `{ pass, reason, missing }`；`asset_resolver` 只做结果映射。
+- 发布自洽（`requiredFields` 必须在发布 manifest 里）⇒ 缺则 `InvalidDeclaration`；
+  客户端能力（`requiredFields` 必须在 `capability::manifest().parsed` 的末段里）⇒ 缺则 `MissingCapability` 并点名。
+- 旧 `clientFields` / `ClientFieldProfile` / `judge_fields` 全仓退役（规则源、目录产物、审计、前端参数能力都不再用）。
+
+**M3 下载事务**
+
+- 契约哈希 `contract_hash` 规范化：能力 / 版本名单 / 必需字段排序去重后取 SHA-256；
+  重排或重复不改变哈希，改任何一格都变。
+- 冻结的是**声明**（范围 / schema / 能力 / 字段 / 签名 / 哈希），不是兼容结论；
+  客户端升级后用 `compat::judge_snapshot_now` 对同一快照重判，快照与哈希一字不改。
+- 流水身份：`clientVersion` + `clientBuildKind`（dev / installed / portable）+ `buildFingerprint`
+  全部由编译期显式声明；同一路径重复下载只追加、不覆盖（`append` 按 id 幂等）。
+- 文件关联：下载写 `[mkp_source.download]` 块（`record_id` / `client_version` / `client_build` / `at`），
+  文件改名或搬走后仍按 `record_id` 找回那一次事务；`situation` 只读视图带当前兼容结论 `compat`。
+- 旧记录（`Derived` / `Migrated`）不在新事务的写入路径上：新下载只追加 `Transaction`，
+  失败回滚只撤本次 id；旧流水不迁移、不删除。

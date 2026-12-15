@@ -44,14 +44,24 @@ pub enum DeclaredFrom {
 }
 
 /// 对声明块（不含 `declared_from`/`contract_hash`）取 SHA-256。
+///
+/// **规范化**后再算：集合字段（能力 / 版本名单 / 必需字段）排序去重，
+/// 同一份契约换个登记顺序必须得到同一个哈希；键名在 `json!` 里写死，
+/// 不依赖对象字段顺序。
 pub fn declaration_hash(s: &CompatSnapshot) -> String {
+    fn canonical(v: &[String]) -> Vec<String> {
+        let mut out = v.to_vec();
+        out.sort();
+        out.dedup();
+        out
+    }
     let payload = serde_json::json!({
         "schemaVersion": s.schema_version,
-        "requiredCapabilities": s.required_capabilities,
+        "requiredCapabilities": canonical(&s.required_capabilities),
         "minClient": s.min_client,
         "maxClientExclusive": s.max_client_exclusive,
-        "targetClientVersions": s.target_client_versions,
-        "requiredFields": s.required_fields,
+        "targetClientVersions": canonical(&s.target_client_versions),
+        "requiredFields": canonical(&s.required_fields),
         "signature": s.signature,
     });
     let text = serde_json::to_string(&payload).unwrap_or_default();
@@ -410,6 +420,73 @@ mod tests {
         append(root, &record("a", 100, "p", "s1")).unwrap();
         append(root, &record("b", 200, "p", "s1")).unwrap();
         assert_eq!(first_at(root, "A1_MINI/fast", "s1").unwrap(), Some(100));
+    }
+
+    fn snapshot_with(caps: &[&str], targets: &[&str], fields: &[&str]) -> CompatSnapshot {
+        CompatSnapshot {
+            declared_from: DeclaredFrom::Release,
+            contract_hash: String::new(),
+            schema_version: Some(2),
+            required_capabilities: caps.iter().map(|s| (*s).to_owned()).collect(),
+            min_client: Some("0.0.6".to_owned()),
+            max_client_exclusive: Some("0.0.21".to_owned()),
+            target_client_versions: targets.iter().map(|s| (*s).to_owned()).collect(),
+            required_fields: fields.iter().map(|s| (*s).to_owned()).collect(),
+            signature: Some("2242174c52e8a9b6".to_owned()),
+        }
+    }
+
+    /// 契约哈希不依赖集合的登记顺序 / 重复项；改任何一格都要变。
+    #[test]
+    fn declaration_hash_is_canonical_and_sensitive() {
+        let base = snapshot_with(
+            &["glue", "ironing"],
+            &["0.0.21", "0.0.20-preview.8"],
+            &["D", "A"],
+        );
+        let h = declaration_hash(&base);
+        assert_eq!(h.len(), 64, "SHA-256 十六进制");
+
+        let mut reordered = snapshot_with(
+            &["ironing", "glue"],
+            &["0.0.20-preview.8", "0.0.21"],
+            &["A", "D"],
+        );
+        assert_eq!(declaration_hash(&reordered), h, "集合顺序不参与哈希");
+
+        let mut duped = snapshot_with(
+            &["glue", "ironing", "glue"],
+            &["0.0.21", "0.0.21", "0.0.20-preview.8"],
+            &["D", "A", "A"],
+        );
+        assert_eq!(declaration_hash(&duped), h, "重复项不参与哈希");
+
+        reordered.schema_version = Some(3);
+        assert_ne!(declaration_hash(&reordered), h, "Schema 变了哈希必须变");
+        duped.min_client = Some("0.0.7".to_owned());
+        assert_ne!(declaration_hash(&duped), h, "范围变了哈希必须变");
+    }
+
+    /// 同一路径两次下载：DEV 与 INSTALLED 的记录各自独立、身份分得开。
+    #[test]
+    fn dev_and_installed_records_stay_distinguishable() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let dev = record("dev-1", 100, "presets-local/A1.toml", "s1");
+        let mut installed = record("inst-1", 200, "presets-local/A1.toml", "s1");
+        installed.client_build_kind = Some("installed".to_owned());
+        installed.client_version = Some("0.0.21".to_owned());
+        append(root, &dev).unwrap();
+        append(root, &installed).unwrap();
+
+        let all = load(root).unwrap();
+        assert_eq!(all.len(), 2, "DEV 与安装版各下一次必须留下两条");
+        let dev_rec = all.iter().find(|r| r.id == "dev-1").unwrap();
+        let inst_rec = all.iter().find(|r| r.id == "inst-1").unwrap();
+        assert_eq!(dev_rec.client_build_kind.as_deref(), Some("dev"));
+        assert_eq!(inst_rec.client_build_kind.as_deref(), Some("installed"));
+        assert_eq!(dev_rec.at, 100, "旧记录时间不被后来者刷新");
+        assert_eq!(inst_rec.at, 200);
     }
 
     #[test]

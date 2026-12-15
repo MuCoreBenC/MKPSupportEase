@@ -227,6 +227,28 @@ pub fn render(prov: &SourceProvenance, nl: &str) -> String {
         out.push_str(nl);
         render_ref(&mut out, v, nl, false);
     }
+    /*
+     * 下载事务块：谁下的（客户端版本 / 构建类型）、哪一条流水、什么时候。
+     * 与 `origin.at`（那一版的发布时刻）是两件事；客户端升级、换机器、备份恢复
+     * 之后，这份字节自己还能答「当初谁下的」。
+     */
+    if let Some(d) = &prov.download {
+        out.push_str(nl);
+        out.push_str("[mkp_source.download]");
+        out.push_str(nl);
+        if let Some(v) = d.record_id.as_deref().filter(|v| !v.is_empty()) {
+            out.push_str(&format!("record_id = {}{nl}", toml_string(v)));
+        }
+        if let Some(v) = d.client_version.as_deref().filter(|v| !v.is_empty()) {
+            out.push_str(&format!("client_version = {}{nl}", toml_string(v)));
+        }
+        if let Some(v) = d.client_build.as_deref().filter(|v| !v.is_empty()) {
+            out.push_str(&format!("client_build = {}{nl}", toml_string(v)));
+        }
+        if let Some(at) = d.at {
+            out.push_str(&format!("at = {at}{nl}"));
+        }
+    }
     out
 }
 
@@ -410,6 +432,26 @@ offset_z = 4
             revision: Some("f09e".to_owned()),
             ..SourceRef::default()
         }
+    }
+
+    /// 下载事务块随字节走：record id、下载客户端、构建类型、时间写进去要能读回来。
+    #[test]
+    fn download_stamp_round_trips_in_the_tail_block() {
+        let stamp = crate::model::DownloadStamp {
+            record_id: Some("r-tx-1".to_owned()),
+            client_version: Some("0.0.20-preview.8".to_owned()),
+            client_build: Some("dev".to_owned()),
+            at: Some(100),
+        };
+        let copy = copy_with_download(SRC, origin(), origin(), Some(stamp.clone()));
+        let parsed = parse(&copy).expect("尾部块要能读回来");
+        assert_eq!(
+            parsed.download,
+            Some(stamp),
+            "客户端身份与流水 id 跟着字节走"
+        );
+        /* 正文剥离尾部后与源逐字节一致（记录不是用户内容） */
+        assert_eq!(strip(&copy), SRC);
     }
 
     #[test]

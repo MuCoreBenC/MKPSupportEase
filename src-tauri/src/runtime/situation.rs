@@ -1,7 +1,7 @@
 //! 一份预设的「我手上是什么」视图。
 //!
-//! 只聚合事实，不下更新结论，也不判兼容 —— 那两件事分别由 `local::based_on`
-//! 与 `asset_resolver` 负责。这里回答的是详情面板最上面那三段：
+//! 只聚合事实，不下更新结论（`local::based_on` 负责）。兼容结论按**当前客户端**
+//! 对冻结的契约快照重算（`compat::judge_snapshot_now`），不写回快照。这里回答的是详情面板最上面那三段：
 //!
 //! - 本地版本 / 下载客户端 / 下载时间（来自流水，客户端升级不改）
 //! - 正文有没有被人改过（剥掉尾部记录后再比摘要）
@@ -34,6 +34,8 @@ pub struct LocalFacts {
     pub record_id: Option<String>,
     /// 这一版的兼容约束快照：判「当前客户端能不能用」只认它
     pub compatibility: Option<CompatSnapshot>,
+    /// 用**当前客户端**能力对快照重判的四段结论（客户端升级后变，快照不变）
+    pub compat: Option<super::compat::CompatVerdict>,
     /// 缺哪几格（稳定词，界面翻成人话）
     pub missing: Vec<&'static str>,
 }
@@ -111,6 +113,10 @@ pub fn local_facts_of(
     if compatibility.is_none() {
         missing.push("compatibilitySnapshot");
     }
+    /* 当前兼容结论：拿当前客户端能力清单重判冻结的契约，快照本身只读 */
+    let compat = compatibility
+        .as_ref()
+        .map(super::compat::judge_snapshot_now);
 
     let first_downloaded_at = match record.as_ref() {
         Some(r) => {
@@ -146,6 +152,7 @@ pub fn local_facts_of(
         content_modified,
         record_id,
         compatibility,
+        compat,
         missing,
     })
 }
@@ -247,6 +254,43 @@ mod tests {
         assert_eq!(facts.downloaded_at, Some(200), "最近一次是 200");
     }
 
+    /// 当前兼容结论由「当前客户端能力 × 冻结快照」算出；快照保持只读。
+    #[test]
+    fn current_compat_is_rejudged_from_the_snapshot_without_mutating_it() {
+        use crate::runtime::download_records::{declaration_hash, CompatSnapshot, DeclaredFrom};
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let sha = "a".repeat(64);
+        let mut r = record("r1", 100, &sha);
+        let mut snap = CompatSnapshot {
+            declared_from: DeclaredFrom::Release,
+            contract_hash: String::new(),
+            schema_version: Some(2),
+            required_capabilities: vec![],
+            min_client: Some("0.0.1".to_owned()),
+            max_client_exclusive: None,
+            target_client_versions: vec![],
+            /* 当前客户端解析结构认识 compatProbeA（已并入 ToolheadConfig） */
+            required_fields: vec!["compatProbeA".to_owned()],
+            signature: Some("sig".to_owned()),
+        };
+        snap.contract_hash = declaration_hash(&snap);
+        let frozen = snap.clone();
+        r.compatibility = Some(snap);
+        records::append(root, &r).unwrap();
+
+        let facts = local_facts_of(root, "presets-local/A1.toml", Some("body"), None).unwrap();
+        let verdict = facts.compat.expect("有快照就该有当前兼容结论");
+        assert_eq!(verdict.compatible, Some(true));
+        assert_eq!(verdict.schema.pass, Some(true));
+        assert_eq!(verdict.field.pass, Some(true));
+        assert_eq!(
+            facts.compatibility.as_ref().unwrap(),
+            &frozen,
+            "重判只读快照，不改一个字节"
+        );
+    }
+
     #[test]
     fn missing_fields_are_listed_not_invented() {
         let dir = tempfile::tempdir().unwrap();
@@ -258,6 +302,32 @@ mod tests {
         assert!(facts.missing.contains(&"clientBuildKind"));
         assert!(facts.missing.contains(&"downloadRecord"));
         assert_eq!(facts.content_modified, None, "没有对照摘要就不判");
+    }
+
+    /// 文件尾 `record_id` 优先于路径：改名 / 搬位置后仍找回那一次下载事务。
+    #[test]
+    fn file_tail_record_id_finds_the_transaction_after_the_file_moves() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let body = "body";
+        let sha = crate::runtime::download_tx::hex_sha256(body.as_bytes());
+        let mut r = record("r-moved", 100, &sha);
+        r.path = "presets-local/OLD.toml".to_owned();
+        records::append(root, &r).unwrap();
+
+        let stamp = DownloadStamp {
+            record_id: Some("r-moved".to_owned()),
+            client_version: Some("0.0.20-preview.8".to_owned()),
+            client_build: Some("dev".to_owned()),
+            at: Some(100),
+        };
+        let tail = tail_with(Some(stamp));
+        let facts =
+            local_facts_of(root, "presets-local/NEW.toml", Some(body), Some(&tail)).unwrap();
+        assert_eq!(facts.record_id.as_deref(), Some("r-moved"));
+        assert_eq!(facts.client_version.as_deref(), Some("0.0.20-preview.8"));
+        assert_eq!(facts.client_build_kind.as_deref(), Some("dev"));
+        assert_eq!(facts.downloaded_at, Some(100));
     }
 
     #[test]

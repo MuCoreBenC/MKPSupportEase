@@ -1257,6 +1257,45 @@ mod tests {
         }
     }
 
+    /// 旧记录（Derived / Migrated）不在新事务的写入路径上：
+    /// 新下载只追加自己的 Transaction；失败回滚也只撤自己的 id。
+    #[test]
+    fn legacy_records_are_not_touched_by_new_download_transactions() {
+        use crate::runtime::download_records::{self, RecordKind};
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        let user = d.path();
+        let path = "presets-local/A1.toml";
+
+        let mut legacy = rec("legacy-1", path, "one");
+        legacy.kind = RecordKind::Derived;
+        legacy.derived_from = Some("tail:origin".to_owned());
+        download_records::append(root, &legacy).unwrap();
+
+        /* 成功的新事务：只追加自己的 Transaction 记录 */
+        let item =
+            mk_item(path, "two", "preset-v0.0.20.8", true).with_record(rec("tx-1", path, "two"));
+        execute_transaction(root, user, "single", vec![item]).unwrap();
+        let all = download_records::load(root).unwrap();
+        assert_eq!(all.len(), 2, "旧记录与新事务各占一条");
+        assert!(all.iter().any(|r| r.id == "legacy-1"
+            && r.kind == RecordKind::Derived
+            && r.derived_from.as_deref() == Some("tail:origin")));
+        assert!(all
+            .iter()
+            .any(|r| r.id == "tx-1" && r.kind == RecordKind::Transaction));
+
+        /* 失败的新事务：回滚只撤自己的 id，旧记录仍在 */
+        let mut bad = mk_item(path, "three", "preset-v0.0.20.8", true)
+            .with_record(rec("tx-2", path, "three"));
+        bad.old_sha = Some(hex_sha256(b"two"));
+        bad.fail_readback = true;
+        assert!(execute_transaction(root, user, "single", vec![bad]).is_err());
+        let after = download_records::load(root).unwrap();
+        assert!(after.iter().any(|r| r.id == "legacy-1"), "回滚不碰旧记录");
+        assert!(!after.iter().any(|r| r.id == "tx-2"));
+    }
+
     /* 流水与文件同一笔事务：成功一起写，回滚一起撤，重下不覆盖旧条目。 */
     #[test]
     fn download_record_commits_with_the_file_and_rolls_back_with_it() {
