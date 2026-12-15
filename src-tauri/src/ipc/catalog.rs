@@ -797,9 +797,8 @@ pub async fn download_runtime_file(
                     })?;
 
                 /* 统一下载闸：索引就绪即严格模式，只放行解析器选出的兼容版本 */
-                gate_catalog_file(&catalog, file).map_err(|e| {
-                    op.fail_with("compat_gate", &e);
-                    e
+                gate_catalog_file(&catalog, file).inspect_err(|e| {
+                    op.fail_with("compat_gate", e);
                 })?;
                 op.stage("compat_gate", None);
 
@@ -830,26 +829,23 @@ pub async fn download_runtime_file(
                 let remote = runtime::net::RemoteSource::new(resolved.resolver.clone(), &forward);
                 /* M7-A：单资产下载也走统一事务引擎（与套餐同一套提交/回滚/恢复）。 */
                 let outcome: Result<runtime::download_tx::TxOutcome, AppError> = (|| {
-                    let bytes = remote.fetch(file).map_err(|e| {
-                        op.fail_with("cloud_fetched", &e);
-                        e
+                    let bytes = remote.fetch(file).inspect_err(|e| {
+                        op.fail_with("cloud_fetched", e);
                     })?;
                     let sha = runtime::download_tx::hex_sha256(&bytes);
                     op.stage(
                         "cloud_fetched",
                         Some(serde_json::json!({ "shaAfter": sha })),
                     );
-                    runtime::delivery::validate_bytes(&root, file, &bytes).map_err(|e| {
-                        op.fail_with("bytes_validated", &e);
-                        e
+                    runtime::delivery::validate_bytes(&root, file, &bytes).inspect_err(|e| {
+                        op.fail_with("bytes_validated", e);
                     })?;
                     op.stage(
                         "bytes_validated",
                         Some(serde_json::json!({ "count": bytes.len() })),
                     );
-                    runtime::format_check::validate_downloaded(file, &bytes).map_err(|e| {
-                        op.fail_with("format_validated", &e);
-                        e
+                    runtime::format_check::validate_downloaded(file, &bytes).inspect_err(|e| {
+                        op.fail_with("format_validated", e);
                     })?;
                     op.stage("format_validated", None);
                     match runtime::download_tx::execute_transaction(
