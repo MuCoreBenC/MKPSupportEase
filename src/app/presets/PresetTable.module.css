@@ -2269,3 +2269,12 @@ button.unsavedTag:focus-visible {
 .dDiag[open] .dDiagSum {
   margin-bottom: 6px;
 }
+
+/* 兼容结论只在总判定这一行着色；两段保持中性文字 */
+.compatOk {
+  color: #2fbf71;
+}
+
+.compatBad {
+  color: #e0574b;
+}

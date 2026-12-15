@@ -1121,29 +1121,114 @@ export default function PresetTable({
                   </>
                 )
               /*
-               * 兼容只读后端四段结论（用当前客户端能力对冻结快照重算）。
-               * 前端不再自己比版本；没有结论就「未知」，不显示兼容。
+               * 兼容只读后端四段结论。三行各答一件事：总判定 / 客户端版本 / 数据结构。
+               * 结论色只给总判定；两段用中性文字 + 满足 / 不满足。
                */
-              const compat = compatOfVerdict(situation?.compat ?? null)
+              const snapshot = situation?.compatibility ?? null
+              const verdict = situation?.compat ?? null
+              const compat = compatOfVerdict(verdict)
               const compatText =
                 compat.state === 'compatible'
                   ? tr('presets.table.detail.compat.ok')
                   : compat.state === 'incompatible'
                     ? tr('presets.table.detail.compat.incompatible')
                     : tr(UNKNOWN)
-              const clientRangeRow = (
-                <div className={s.dRow}>
-                  <span className={s.dKey}>{tr('presets.table.detail.key.compat')}</span>
-                  <span className={s.dVal}>
-                    {appVersion === '' ? tr(UNKNOWN) : appVersion}
-                    {' · '}
-                    {rangeText(situation?.compatibility ?? null) ??
-                      clientRangeText ??
-                      tr(UNKNOWN)}
-                    {' · '}
-                    {compatText}
-                  </span>
-                </div>
+              const blockedText =
+                compat.blockedBy === 'version'
+                  ? tr('presets.table.detail.compat.blocked.version')
+                  : compat.blockedBy === 'schema'
+                    ? tr('presets.table.detail.compat.blocked.schema')
+                    : compat.blockedBy === 'capability'
+                      ? tr('presets.table.detail.compat.blocked.capability')
+                      : compat.blockedBy === 'field'
+                        ? tr('presets.table.detail.compat.blocked.field')
+                        : null
+              const versionText =
+                verdict?.version.pass === true
+                  ? tr('presets.table.detail.compat.inRange')
+                  : verdict?.version.pass === false
+                    ? tr('presets.table.detail.compat.outOfRange')
+                    : tr(UNKNOWN)
+              const capNames =
+                snapshot?.requiredCapabilities.length === 0 || snapshot === null
+                  ? tr('presets.table.detail.compat.none')
+                  : snapshot.requiredCapabilities.join('、')
+              const fieldNames =
+                snapshot?.requiredFields.length === 0 || snapshot === null
+                  ? tr('presets.table.detail.compat.none')
+                  : snapshot.requiredFields.join('、')
+              const structurePass =
+                verdict !== null &&
+                [verdict.schema.pass, verdict.capability.pass, verdict.field.pass].every(
+                  (pass) => pass === true,
+                )
+              const structureFail =
+                verdict !== null &&
+                [verdict.schema.pass, verdict.capability.pass, verdict.field.pass].some(
+                  (pass) => pass === false,
+                )
+              const structureText = structurePass
+                ? tr('presets.table.detail.compat.satisfied')
+                : structureFail
+                  ? tr('presets.table.detail.compat.notSatisfied')
+                  : tr(UNKNOWN)
+              const compatRows = (
+                <>
+                  <div className={s.dRow}>
+                    <span className={s.dKey}>
+                      {tr('presets.table.detail.compat.total')}
+                    </span>
+                    <span className={s.dVal}>
+                      <span
+                        className={
+                          compat.state === 'compatible'
+                            ? s.compatOk
+                            : compat.state === 'incompatible'
+                              ? s.compatBad
+                              : undefined
+                        }
+                      >
+                        {compatText}
+                      </span>
+                      {blockedText !== null && <> · {blockedText}</>}
+                    </span>
+                  </div>
+                  <div className={s.dRow}>
+                    <span className={s.dKey}>
+                      {tr('presets.table.detail.compat.clientVersion')}
+                    </span>
+                    <span className={s.dVal}>
+                      {appVersion === '' ? tr(UNKNOWN) : appVersion}
+                      {' · '}
+                      {rangeText(snapshot) ?? clientRangeText ?? tr(UNKNOWN)}
+                      {' · '}
+                      {versionText}
+                    </span>
+                  </div>
+                  <div className={s.dRow}>
+                    <span className={s.dKey}>
+                      {tr('presets.table.detail.compat.structure')}
+                    </span>
+                    <span className={s.dVal}>
+                      {tr('presets.table.detail.compat.schema')}{' '}
+                      {snapshot?.schemaVersion ?? tr(UNKNOWN)}
+                      {' · '}
+                      {tr('presets.table.detail.compat.capabilities')} {capNames}
+                      {' · '}
+                      {tr('presets.table.detail.compat.fields')} {fieldNames}
+                      {' · '}
+                      {structureText}
+                      {compat.state === 'incompatible' && compat.missing.length > 0 && (
+                        <>
+                          {' · '}
+                          {tr('presets.table.detail.compat.missing', {
+                            items: compat.missing.join('、'),
+                          })}
+                        </>
+                      )}
+                    </span>
+                  </div>
+                </>
               )
               /*
                * 「最初下载时间」问的是这份字节第一次落地的时刻：流水首条优先。
@@ -2196,7 +2281,7 @@ export default function PresetTable({
                               )}
 
                               {downloadedVersionRow}
-                              {clientRangeRow}
+                              {compatRows}
                               {currentReleaseVersion !== null &&
                                 currentReleaseVersion !== downloadedReleaseVersion && (
                                 <div
@@ -2309,6 +2394,26 @@ export default function PresetTable({
                                       {tr('presets.table.detail.diag.record')}
                                     </span>
                                     <span className={s.dMono}>{situation.recordId}</span>
+                                  </div>
+                                )}
+                                {snapshot?.declaredFrom != null && (
+                                  <div className={s.dRow}>
+                                    <span className={s.dKey}>
+                                      {tr('presets.table.detail.diag.declaredFrom')}
+                                    </span>
+                                    <span className={s.dMono}>
+                                      {snapshot.declaredFrom === 'release'
+                                        ? tr('presets.table.detail.diag.declaredFrom.release')
+                                        : tr('presets.table.detail.diag.declaredFrom.catalogRule')}
+                                    </span>
+                                  </div>
+                                )}
+                                {snapshot?.contractHash != null && snapshot.contractHash !== '' && (
+                                  <div className={s.dRow}>
+                                    <span className={s.dKey}>
+                                      {tr('presets.table.detail.diag.contractHash')}
+                                    </span>
+                                    <span className={s.dMono}>{snapshot.contractHash}</span>
                                   </div>
                                 )}
                                 {row.localSha256 != null && (
