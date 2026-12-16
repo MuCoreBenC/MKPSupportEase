@@ -234,7 +234,7 @@ export default function RecoverySection({
 
         {entries !== null && entries.length > 0 && (
           <div className={s.recScroll}>
-            <ul className={s.recList}>
+            <ul className={`${s.recList} ${s.recListAlive}`}>
               {entries.map((entry) => (
                 <li key={entry.id} className={s.recItem}>
                   <div className={s.recText}>
@@ -244,7 +244,7 @@ export default function RecoverySection({
                     <div className={s.recMeta}>
                       {when(entry.deletedAt)} · {entry.path}
                       {entry.platform ? ` · ${entry.platform}` : ''}
-                      {entry.hasDraft ? ` · ${tr('presets.tree.cloudLocal.paused')}` : ''}
+                      {entry.hasDraft ? ` · ${tr('settings.recovery.hasDraft')}` : ''}
                     </div>
                   </div>
                   <div className={s.recBtns}>
@@ -289,7 +289,7 @@ export default function RecoverySection({
           <p className={s.noteHint}>{tr('settings.recovery.deletedEmpty')}</p>
         ) : (
           <>
-            <ul className={s.recList}>
+            <ul className={`${s.recList} ${s.recListDeleted}`}>
               {deleted.map((d) => (
                 <li key={d.id} className={s.recItem}>
                   <div className={s.recText}>

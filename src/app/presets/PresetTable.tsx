@@ -1480,33 +1480,11 @@ export default function PresetTable({
                         哪怕后来把机型 / 版本改回原样，也仍然算改过 —— 标记在文件里，
                         不靠「头 ≠ 来源归属」推断，也不受副本开关影响。
                       */}
-                      {row.scope === 'local' && row.legacy === true && (
-                        <span
-                          className={s.localState}
-                          data-state="legacy"
-                          data-tip={tr('presets.page.legacy.tip')}
-                        >
-                          {tr('presets.page.legacy.badge')}
-                        </span>
-                      )}
-                      {row.scope === 'local' &&
-                        row.kind === 'mkp_preset' &&
-                        (row.updateBinding === 'following' ||
-                          row.updateBinding === 'paused' ||
-                          row.updateBinding === 'detached') && (
-                          <span
-                            className={s.localState}
-                            data-state={`binding-${row.updateBinding}`}
-                          >
-                            {tr(
-                              row.updateBinding === 'following'
-                                ? 'presets.tree.cloudLocal.following'
-                                : row.updateBinding === 'paused'
-                                  ? 'presets.tree.cloudLocal.paused'
-                                  : 'presets.tree.cloudLocal.detached',
-                            )}
-                          </span>
-                        )}
+                      {/*
+                        「旧版预设」「跟随更新 / 已暂停 / 已独立」不再常驻列表（2026-12-16 第二轮）：
+                        旧版只是版本事实、绑定只是管理状态，都不该占着行的宽度。
+                        旧版原因进「有更新」的 tooltip，绑定仍在右键菜单与详情里可查。
+                      */}
                       {row.scope === 'local' && row.ownAttribution === true && (
                         <span
                           className={s.localState}

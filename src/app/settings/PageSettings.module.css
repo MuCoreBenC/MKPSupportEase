@@ -1218,6 +1218,17 @@
   background: var(--surface-sunken);
 }
 
+/* 可恢复文件：正常卡片；已永久删除记录：扁平弱化，两类一眼分开 */
+.recListDeleted .recItem {
+  border-color: transparent;
+  background: transparent;
+  padding-left: 10px;
+}
+
+.recListDeleted .recName {
+  color: var(--text-3);
+}
+
 .recText {
   min-width: 0;
 }

@@ -88,38 +88,37 @@ export default function ReplaceLegacyModal({
     >
       {done && result !== null ? (
         <div className={s.result}>
-          <div className={s.arrows}>
-            <div className={s.side}>
-              <div className={s.badgeRow}>
+          <div className={s.flow}>
+            <div className={s.step}>
+              <div className={s.stepHead}>
                 <span className={`${s.badge} ${s.legacy}`}>{tr('presets.replace.badge.legacy')}</span>
                 {oldModified && (
                   <span className={`${s.badge} ${s.modified}`}>
                     {tr('presets.replace.badge.modified')}
                   </span>
                 )}
+                <span className={s.stepName} data-tip={fileName}>{fileName}</span>
               </div>
-              <div className={s.name}>{fileName}</div>
-              <div className={s.arrow}>↓</div>
-              <div className={s.dest}>
+              <div className={s.stepFoot}>
                 <span className={`${s.dot} ${s.orange}`}>●</span>
                 {tr('presets.replace.toTrash')}
+                <span className={s.meta}>{tr('presets.replace.oldKept')}</span>
               </div>
-              <div className={s.meta}>{tr('presets.replace.oldKept')}</div>
             </div>
-            <div className={s.side}>
-              <div className={s.badgeRow}>
+            <div className={s.flowArrow}>↓</div>
+            <div className={s.step}>
+              <div className={s.stepHead}>
                 <span className={`${s.badge} ${s.downloaded}`}>
                   {tr('presets.replace.badge.downloaded')}
                 </span>
+                <span className={s.stepName} data-tip={result.newFileName}>{result.newFileName}</span>
               </div>
-              <div className={s.name}>{result.newFileName}</div>
-              <div className={s.meta}>{tr('presets.replace.newMeta')}</div>
-              <div className={s.arrow}>↓</div>
-              <div className={s.dest}>
+              <div className={s.stepFoot}>
                 <span className={`${s.dot} ${s.green}`}>●</span>
                 {tr('presets.replace.toLocal')}
+                <span className={s.meta}>{tr('presets.replace.newInstalled')}</span>
               </div>
-              <div className={s.meta}>{tr('presets.replace.newInstalled')}</div>
+              <div className={s.meta}>{tr('presets.replace.newMeta')}</div>
             </div>
           </div>
           {oldModified ? (
@@ -147,14 +146,11 @@ export default function ReplaceLegacyModal({
           )}
           <div className={s.ask}>{tr('presets.replace.ask')}</div>
           {reasonLines.length > 0 ? (
-            <div className={s.desc}>
+            <ul className={s.reasonList}>
               {reasonLines.map((line, i) => (
-                <span key={i}>
-                  {i > 0 && ' '}
-                  {line}
-                </span>
+                <li key={i}>{line}</li>
               ))}
-            </div>
+            </ul>
           ) : (
             <div className={s.desc}>{tr('presets.replace.desc')}</div>
           )}
