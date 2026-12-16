@@ -7,6 +7,7 @@
 import type { ReactNode } from 'react'
 
 import type { ReplaceLegacyResult, UpdateReason } from '../../api'
+import Icon from '../../components/Icon'
 import { Modal } from '../../components/modal'
 import { useT } from '../../i18n'
 import s from './ReplaceLegacyModal.module.css'
@@ -88,70 +89,63 @@ export default function ReplaceLegacyModal({
     >
       {done && result !== null ? (
         <div className={s.result}>
-          <div className={s.flow}>
-            <div className={s.step}>
-              <div className={s.stepHead}>
-                <span className={`${s.badge} ${s.legacy}`}>{tr('presets.replace.badge.legacy')}</span>
-                {oldModified && (
-                  <span className={`${s.badge} ${s.modified}`}>
-                    {tr('presets.replace.badge.modified')}
-                  </span>
-                )}
-                <span className={s.stepName} data-tip={fileName}>{fileName}</span>
-              </div>
-              <div className={s.stepFoot}>
-                <span className={`${s.dot} ${s.orange}`}>●</span>
-                {tr('presets.replace.toTrash')}
-                <span className={s.meta}>{tr('presets.replace.oldKept')}</span>
-              </div>
+          <div className={s.fileLine}>
+            <span className={s.fileTag}>{tr('presets.replace.badge.downloaded')}</span>
+            <span className={s.fileName} data-tip={result.newFileName}>{result.newFileName}</span>
+          </div>
+          <div className={s.ask}>{tr('presets.replace.ask')}</div>
+          <div className={s.reason}>{tr('presets.replace.newInstalled')} · {tr('presets.replace.newMeta')}</div>
+          <div className={s.divider} />
+          <div className={s.flowRow}>
+            <div className={s.flowItem}>
+              <Icon name="trash" size={20} />
+              <span className={s.flowText}>
+                <span>{tr('presets.replace.flow.trash')}</span>
+                <span className={s.flowSub}>{tr('presets.replace.flow.trashSub')}</span>
+              </span>
             </div>
-            <div className={s.flowArrow}>↓</div>
-            <div className={s.step}>
-              <div className={s.stepHead}>
-                <span className={`${s.badge} ${s.downloaded}`}>
-                  {tr('presets.replace.badge.downloaded')}
-                </span>
-                <span className={s.stepName} data-tip={result.newFileName}>{result.newFileName}</span>
-              </div>
-              <div className={s.stepFoot}>
-                <span className={`${s.dot} ${s.green}`}>●</span>
-                {tr('presets.replace.toLocal')}
-                <span className={s.meta}>{tr('presets.replace.newInstalled')}</span>
-              </div>
-              <div className={s.meta}>{tr('presets.replace.newMeta')}</div>
+            <span className={s.flowArrowH}>→</span>
+            <div className={s.flowItem}>
+              <Icon name="download" size={20} />
+              <span className={s.flowText}>
+                <span>{tr('presets.replace.flow.download')}</span>
+                <span className={s.flowSub}>{tr('presets.replace.flow.downloadSub')}</span>
+              </span>
             </div>
           </div>
-          {oldModified ? (
-            <div className={s.diffStrong}>
-              <div className={s.diffTitle}>{tr('presets.replace.diffModified')}</div>
-              <div className={s.diffHint}>{tr('presets.replace.diffHint')}</div>
-            </div>
-          ) : (
-            <div className={s.diffWeak}>{tr('presets.replace.noModified')}</div>
+          {oldModified && (
+            <div className={s.reason}>{tr('presets.replace.diffHint')}</div>
           )}
         </div>
       ) : (
         <div className={s.confirm}>
-          <div className={s.confirmFile}>
-            <div className={s.confirmTags}>
-              <span className={s.tag}>{tr('presets.replace.badge.legacy')}</span>
-              {oldModified && <span className={s.tag}>{tr('presets.replace.badge.modified')}</span>}
-            </div>
-            <div className={s.confirmName} data-tip={fileName}>{fileName}</div>
+          <div className={s.fileLine}>
+            <span className={s.fileTag}>{tr('presets.replace.badge.legacy')}</span>
+            {oldModified && <span className={s.fileTag}>{tr('presets.replace.badge.modified')}</span>}
+            <span className={s.fileName} data-tip={fileName}>{fileName}</span>
           </div>
-          <div className={s.confirmAsk}>{tr('presets.replace.ask')}</div>
-          {reasonLines.length > 0 ? (
-            <ul className={s.reasonList}>
-              {reasonLines.map((line, i) => (
-                <li key={i}>{line}</li>
-              ))}
-            </ul>
-          ) : (
-            <div className={s.desc}>{tr('presets.replace.desc')}</div>
-          )}
-          {oldModified && (
-            <div className={s.recoverNote}>{tr('presets.replace.warning.modified')}</div>
-          )}
+          <div className={s.ask}>{tr('presets.replace.ask')}</div>
+          <div className={s.reason}>
+            {reasonLines.length > 0 ? reasonLines.join(' ') : tr('presets.replace.desc')}
+          </div>
+          <div className={s.divider} />
+          <div className={s.flowRow}>
+            <div className={s.flowItem}>
+              <Icon name="trash" size={20} />
+              <span className={s.flowText}>
+                <span>{tr('presets.replace.flow.trash')}</span>
+                <span className={s.flowSub}>{tr('presets.replace.flow.trashSub')}</span>
+              </span>
+            </div>
+            <span className={s.flowArrowH}>→</span>
+            <div className={s.flowItem}>
+              <Icon name="download" size={20} />
+              <span className={s.flowText}>
+                <span>{tr('presets.replace.flow.download')}</span>
+                <span className={s.flowSub}>{tr('presets.replace.flow.downloadSub')}</span>
+              </span>
+            </div>
+          </div>
           {error !== null && <div className={s.error}>{tr('presets.replace.failed', { detail: error })}</div>}
         </div>
       )}

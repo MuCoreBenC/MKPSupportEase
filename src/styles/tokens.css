@@ -144,6 +144,28 @@
   --accent-line: #b6e3c6;
 
   /*
+   * 按钮规范（全站统一，见 docs/UI-SPEC.md）
+   * 浅色三档：主按钮绿底白字；普通按钮中性面+主文字；危险红底白字。
+   */
+  --btn-primary-bg: #17924a;
+  --btn-primary-fg: #ffffff;
+  --btn-primary-hover: #127a3d;
+  --btn-secondary-bg: #eceff1;
+  --btn-secondary-fg: #1a2128;
+  --btn-secondary-border: rgba(16, 24, 32, 0.12);
+  --btn-secondary-hover: #dfe4e8;
+  --btn-danger-bg: #c0453e;
+  --btn-danger-fg: #ffffff;
+  --btn-danger-hover: #d9544c;
+
+  /* 弹窗规范：统一中圆角 + 标题/内容/操作区间距（4px 网格） */
+  --radius-md: 14px;
+  --modal-gap-title: 12px;
+  --modal-gap-content: 16px;
+  --modal-gap-footer: 20px;
+  --modal-glow: radial-gradient(120% 80% at 0% 0%, rgba(47, 158, 91, 0.16), transparent 60%);
+
+  /*
    * 语义色：危险 / 警示。
    *
    * v023 移植时这两族没进来 —— 那时的两个页面（首页 / 校准）不说"这件事不可逆"，
@@ -470,6 +492,24 @@
   --accent-deep: #279050;
   --accent-soft: rgba(47, 158, 91, 0.18);
   --accent-line: rgba(47, 158, 91, 0.45);
+
+  /*
+   * 按钮规范（全站统一，见 docs/UI-SPEC.md）
+   * 深色三档：主按钮绿底白字（修历史黑字）；普通按钮深灰底白字；危险红底白字。
+   */
+  --btn-primary-bg: #2f9e5b;
+  --btn-primary-fg: #ffffff;
+  --btn-primary-hover: #37b068;
+  --btn-secondary-bg: #3a3a3a;
+  --btn-secondary-fg: #ffffff;
+  --btn-secondary-border: rgba(255, 255, 255, 0.1);
+  --btn-secondary-hover: #474747;
+  --btn-danger-bg: #c0453e;
+  --btn-danger-fg: #ffffff;
+  --btn-danger-hover: #e2685e;
+
+  /* 弹窗规范：深色光晕比浅色略强，磨砂面盖在窗底上 */
+  --modal-glow: radial-gradient(120% 80% at 0% 0%, rgba(47, 158, 91, 0.22), transparent 62%);
 
   /* 语义色：危险提亮（深底上的红不提亮就发闷）、警示同理 */
   --danger: #e2685e;
