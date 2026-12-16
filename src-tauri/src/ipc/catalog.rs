@@ -119,10 +119,10 @@ pub(crate) fn gate_catalog_file(
                 .unwrap_or_else(|| file.sha256.clone().unwrap_or_default());
             if release.sha256 != expected {
                 return Err(AppError::not_supported(messages::text(
-                    "ui.ipc.catalog.incompatible",
+                    "ui.ipc.catalog.releaseMismatch",
                     &[],
                 ))
-                .with_message_code("E_CATALOG_INCOMPATIBLE_001"));
+                .with_message_code("E_CATALOG_RELEASE_MISMATCH_001"));
             }
             if release.source_path.is_some() {
                 tracing::info!(
@@ -135,10 +135,24 @@ pub(crate) fn gate_catalog_file(
             Ok(Some(release))
         }
         Err(runtime::asset_resolver::GateError::IndexNotReady) => Ok(None),
-        Err(runtime::asset_resolver::GateError::NotSupported { .. }) => Err(
-            AppError::not_supported(messages::text("ui.ipc.catalog.incompatible", &[]))
-                .with_message_code("E_CATALOG_INCOMPATIBLE_001"),
-        ),
+        Err(runtime::asset_resolver::GateError::NotSupported { compat, .. }) => {
+            use runtime::asset_resolver::CompatResult;
+            let cloud_data_problem = matches!(
+                compat,
+                CompatResult::InvalidDeclaration
+                    | CompatResult::InvalidContent
+                    | CompatResult::NoCandidate
+            );
+            let (key, code) = if cloud_data_problem {
+                (
+                    "ui.ipc.catalog.releaseUnavailable",
+                    "E_CATALOG_RELEASE_UNAVAILABLE_001",
+                )
+            } else {
+                ("ui.ipc.catalog.incompatible", "E_CATALOG_INCOMPATIBLE_001")
+            };
+            Err(AppError::not_supported(messages::text(key, &[])).with_message_code(code))
+        }
     }
 }
 
@@ -2718,6 +2732,53 @@ mod tests {
             err.message_code.as_deref(),
             Some("E_CATALOG_INCOMPATIBLE_001")
         );
+    }
+
+    #[test]
+    fn release_sha_mismatch_blames_the_cloud_record_not_the_client() {
+        let catalog = runtime::Catalog {
+            structure_signature: String::new(),
+            asset_releases: vec![runtime::catalog::AssetRelease {
+                asset_kind: runtime::catalog::AssetKind::Mkp,
+                asset_key: "A1/FAST".to_owned(),
+                tag: "preset-v0.0.20.8".to_owned(),
+                commit_sha: "abc".to_owned(),
+                version: "0.0.20.8".to_owned(),
+                sha256: "abc".to_owned(),
+                published_at: "2026-12-14T00:00:00Z".to_owned(),
+                status: runtime::catalog::ReleaseStatus::Active,
+                base_client_version: None,
+                compatibility: Some(runtime::catalog::Compatibility {
+                    schema_version: 1,
+                    required_capabilities: vec![],
+                    client_version_hint: None,
+                }),
+                field_manifest: None,
+                source_path: None,
+                size: None,
+                target_client_versions: vec![],
+                content_kind: String::new(),
+                required_fields: vec![],
+                client_version_range: None,
+                required_structure_signature: None,
+            }],
+            ..Default::default()
+        };
+        let file = runtime::catalog::CatalogFile {
+            kind: runtime::catalog::kind::PRESET.to_owned(),
+            file_name: "A1-fast.toml".to_owned(),
+            path: "delivery/mkp/presets/A1-fast.toml".to_owned(),
+            machine_id: "A1".to_owned(),
+            version_id: "FAST".to_owned(),
+            sha256: Some("def".to_owned()),
+            ..Default::default()
+        };
+        let err = gate_catalog_file(&catalog, &file).unwrap_err();
+        assert_eq!(
+            err.message_code.as_deref(),
+            Some("E_CATALOG_RELEASE_MISMATCH_001")
+        );
+        assert!(!err.message.contains("不支持当前客户端"));
     }
 
     #[test]

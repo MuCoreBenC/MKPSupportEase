@@ -80,6 +80,13 @@ cargo run --bin presets --features workbench -- publish
 ⑪ PR / MR（已有回读容忍）
 ```
 
+第 ⑩ 步的 push **两个远端都要推**：GitHub 的 `origin` 与 Gitee 的 `gitee`，推同一个分支。
+Gitee 凭证已登记在工作区，可以直接推；两边分叉时先 `git fetch gitee` 再合并，
+**不许 force push 覆盖任一边**。只推一边会让两个数据源看到不同代次的目录，客户端按源读到旧数据。
+
+需要在旧目录上复现问题时，用 `chore/legacy-catalog-fixture` 分支当自定义数据源；
+不要在功能分支回退预设来造旧现场。该分支只做夹具，不发布、不合并。
+
 ### 为什么要"账本与目录同一笔 commit"
 
 一次发布写四份 JSON，它们不是一次原子提交。真正的原子性由 git 给：

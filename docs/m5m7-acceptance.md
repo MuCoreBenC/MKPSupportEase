@@ -81,7 +81,7 @@
 | 场景 | 证据 |
 |---|---|
 | 同 Tag 同 SHA 幂等 | 闸校验 `release.sha256 == file.sha256`（`catalog.rs:78`）；content 按 SHA 不重复写 |
-| 同 Tag 不同 SHA 拒绝 | 闸返回 `E_CATALOG_INCOMPATIBLE_001`（`catalog.rs:80-86`） |
+| 同 Tag 不同 SHA 拒绝 | 闸返回 `E_CATALOG_RELEASE_MISMATCH_001`（`catalog.rs` 的 `gate_catalog_file`），不是客户端兼容性错误 |
 | 下载中断不提交 | 完整字节进内存+校验后才落盘（`delivery.rs:267-289`） |
 | SHA 错误不提交 | `delivery.rs:269-275`，读回再验 `:926-934` |
 | 批量前置兼容闸 | `catalog.rs:560-577` 全过再下 |

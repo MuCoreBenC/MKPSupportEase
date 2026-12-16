@@ -1215,10 +1215,10 @@ text_zh_tw = "檢查更新沒跑到終局"
 text_ja = "更新確認が完了しませんでした"
 
 ["ui.ipc.catalog.078"]
-text = "此预设需要更新版 SupportEase"
-text_en = "This preset needs a newer version of SupportEase"
-text_zh_tw = "此預設需要更新版 SupportEase"
-text_ja = "このプリセットには新版の SupportEase が必要です"
+text = "云端这一代目录当前客户端读不了，请更新 SupportEase"
+text_en = "This cloud catalog can't be read by this client; update SupportEase."
+text_zh_tw = "雲端這一代目錄目前客戶端讀不了，請更新 SupportEase"
+text_ja = "このクラウドカタログは現在のクライアントでは読み込めません。SupportEase を更新してください"
 
 ["ui.ipc.catalog.079"]
 text = "应用远端目录没跑到终局"
@@ -1228,12 +1228,30 @@ text_ja = "リモートカタログの適用が完了しませんでした"
 
 ["ui.ipc.catalog.incompatible"]
 code = "E_CATALOG_INCOMPATIBLE_001"
-text = "这个预设不支持当前客户端，请到设置页检查更新升级"
-text_en = "This preset is not supported by this client. Check for updates in Settings."
-text_zh_tw = "這個預設不支援目前客戶端，請到設定頁檢查更新升級"
-text_ja = "このプリセットは現在のクライアントでは使用できません。設定で更新を確認してください"
+text = "云端这一代目录当前客户端读不了，请更新 SupportEase"
+text_en = "This cloud catalog can't be read by this client; update SupportEase."
+text_zh_tw = "雲端這一代目錄目前客戶端讀不了，請更新 SupportEase"
+text_ja = "このクラウドカタログは現在のクライアントでは読み込めません。SupportEase を更新してください"
 params = []
-note = "下载的预设不被本客户端支持时，指向设置页检查更新"
+note = "目录级结构/版本代次真的超出本客户端能力时才用"
+
+["ui.ipc.catalog.releaseMismatch"]
+code = "E_CATALOG_RELEASE_MISMATCH_001"
+text = "云端这份预设的版本记录与目录对不上，请刷新后重试"
+text_en = "The cloud release record for this preset doesn't match the catalog; refresh and retry."
+text_zh_tw = "雲端這份預設的版本記錄與目錄對不上，請重新整理後重試"
+text_ja = "このプリセットのクラウド版記録がカタログと一致しません。更新して再試行してください"
+params = []
+note = "发布声明的 SHA 与目录登记的文件不一致，不是客户端兼容性问题"
+
+["ui.ipc.catalog.releaseUnavailable"]
+code = "E_CATALOG_RELEASE_UNAVAILABLE_001"
+text = "云端没有这份预设可用的版本，请刷新后重试"
+text_en = "No usable cloud version was found for this preset; refresh and retry."
+text_zh_tw = "雲端沒有這份預設可用的版本，請重新整理後重試"
+text_ja = "このプリセットに利用できるクラウド版がありません。更新して再試行してください"
+params = []
+note = "云端声明无效 / 内容坏 / 没有候选，不是客户端兼容性问题"
 
 ["ui.ipc.catalog.080"]
 text = "检查软件更新没跑到终局"

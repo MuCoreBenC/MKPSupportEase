@@ -1282,6 +1282,7 @@ export default function PresetTable({
                 </section>
               )
               const { needsUpdate, gotIt, untrusted } = derived
+              const isRebuild = row.scope === 'local' && row.updateDecision === 'replaceLegacy'
               /*
                * 这一份在归档里有几个旧版本（换版本时被换下来的）。0 = 没有。
                * **本地文件那一份问都不问**：归档是云端版本生命周期的事，
@@ -2314,7 +2315,9 @@ export default function PresetTable({
                                               : onDownload(row)
                                           }
                                         >
-                                          {tr(UPDATE_ACTION_TEXT.update)}
+                                          {isRebuild
+                                            ? tr('presets.table.detail.rebuild')
+                                            : tr(UPDATE_ACTION_TEXT.update)}
                                         </button>
                                       )}
                                     {blockedState !== null && (

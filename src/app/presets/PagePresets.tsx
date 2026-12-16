@@ -4847,6 +4847,13 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
           <Icon name="close" size={13} strokeWidth={1.8} />
         </button>
       </div>
+    ) : data.localPresetUnreadable ? (
+      /*
+       * 本机这份预设读不出来（文件坏 / 缺字段）：去云端重下，不是升级客户端。
+       */
+      <div className={s.bannerBad} role="status">
+        <span className={s.bannerText}>{tr('presets.page.banner.localUnreadable')}</span>
+      </div>
     ) : data.needsNewerClient ? (
       /*
        * 「远端这一代读不懂」那一句（第三刀下半，作者定的产品规则 B）。

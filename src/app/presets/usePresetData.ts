@@ -157,6 +157,8 @@ export interface PresetData {
    * 因此它**不改目录、不落页级错误**（作者定的产品规则 B：列表照常，只在预设页出现一句提示）。
    */
   needsNewerClient: boolean
+  /** 本机当前预设文件解析失败（文件坏 / 缺字段），与云端目录代次无关 */
+  localPresetUnreadable: boolean
 
   /**
    * 交付预设：目录（catalog）登记的交付预设全量 + 下载区（`mkp/`）现况。
@@ -588,6 +590,8 @@ interface BootstrapResult {
   changed: boolean
   /** 远端有更新但**本客户端读不懂**（`NOT_SUPPORTED`）—— 列表照常，只多一句提示 */
   needsNewerClient: boolean
+  /** 本机当前预设文件解析失败 —— 要去云端重下，不是升级客户端 */
+  localUnreadable: boolean
 }
 
 /**
@@ -612,20 +616,26 @@ export type CatalogRefreshResult = 'same' | 'synced' | 'unreadable'
  *     **绝不自动下载预设文件**（用户点了"下载"才下）；
  *   - ★ 远端这一代**读不懂**时（`readable === false`，或 `applyRemoteUpdate` 抛回
  *     `NOT_SUPPORTED`）：**不换目录、不报错**，只把 `needsNewerClient` 立起来 ——
- *     预设页那句"此预设需要更新版 SupportEase"由它开（作者定的产品规则 B）；
+ *     预设页那句「云端这一代目录当前客户端读不了」由它开（作者定的产品规则 B）；
  *   - 本次运行只做一次（`checkedBootstrapThisRun`）；
  *   - 其余失败**静默**：没内置源 / 没联网 / 远端还没部署都是开发期的正常状态，
  *     不许因此让预设页报错或弹提示（启动零网络那条纪律的延伸：这里只是"路过时问一声"）。
  */
 async function checkBootstrapOnce(): Promise<BootstrapResult> {
-  const idle: BootstrapResult = { changed: false, needsNewerClient: false }
+  const idle: BootstrapResult = {
+    changed: false,
+    needsNewerClient: false,
+    localUnreadable: false,
+  }
   if (checkedBootstrapThisRun) return idle
   checkedBootstrapThisRun = true
   try {
     /* 被动巡检（不依赖用户点按钮）：当前在用预设能不能被本客户端解析。
-       不能就立起 needsNewerClient，界面出现"请到设置页检查更新"的提示。 */
+       读不出来是**那份文件**的问题，只提示重新下载，不说客户端旧。 */
     const activeSupported = await api.checkActivePresetSupport().catch(() => true)
-    if (!activeSupported) return { changed: false, needsNewerClient: true }
+    if (!activeSupported) {
+      return { changed: false, needsNewerClient: false, localUnreadable: true }
+    }
 
     const check = await api.checkRemoteUpdate()
     if (check.upToDate) return idle
@@ -633,16 +643,18 @@ async function checkBootstrapOnce(): Promise<BootstrapResult> {
      * 先看能力再落盘：`readable === false` 时**根本不去 apply**（落盘前拦，
      * 后端那层也会再拦一道并回 NOT_SUPPORTED —— 两道闸说同一件事）。
      */
-    if (!check.readable) return { changed: false, needsNewerClient: true }
+    if (!check.readable) {
+      return { changed: false, needsNewerClient: true, localUnreadable: false }
+    }
     await api.applyRemoteUpdate()
-    return { changed: true, needsNewerClient: false }
+    return { changed: true, needsNewerClient: false, localUnreadable: false }
   } catch (e: unknown) {
     /*
      * `NOT_SUPPORTED` = 远端这一代读不懂（**不是失败**，是"我太旧了"）：
      * 不当页级错误、不改目录，只立起那句提示。
      */
     if (isAppError(e) && e.code === 'NOT_SUPPORTED') {
-      return { changed: false, needsNewerClient: true }
+      return { changed: false, needsNewerClient: true, localUnreadable: false }
     }
     /* 没配源 / 离线 / 远端没部署 / 坏档：都不该让预设页出问题 —— 静默略过 */
     return idle
@@ -701,6 +713,8 @@ export function usePresetData(importRevision = 0): PresetData {
   const [localIds, setLocalIds] = useState<string[]>([])
   /* 远端这一代读不懂（NOT_SUPPORTED）：独立于 `error`，不挡列表、只开一句提示 */
   const [needsNewerClient, setNeedsNewerClient] = useState(false)
+  /* 本机当前预设文件解析失败：提示重新下载，不指向软件更新 */
+  const [localUnreadable, setLocalUnreadable] = useState(false)
   /* 本地文件：用户自己的预设（`presets-local/`）。盘当底账 —— 首屏读一次；产生它的动作在下一层 */
   const [localPresets, setLocalPresets] = useState<LocalPresetFile[]>([])
   /* 使用中指针：AppState 唯一客户端订阅 —— 本页是写方之一，但快照同样只从客户端来 */
@@ -1082,6 +1096,7 @@ export function usePresetData(importRevision = 0): PresetData {
           if (!alive) return
           /* 远端读不懂：立起那句提示（列表照常，不动 error、不动目录） */
           setNeedsNewerClient(boot.needsNewerClient)
+          setLocalUnreadable(boot.localUnreadable)
           if (boot.changed) {
             /* 目录换过了，重读一遍（同一条出口，代次守卫管着先后） */
             await readPresetFeedInto().catch(() => {})
@@ -1153,7 +1168,7 @@ export function usePresetData(importRevision = 0): PresetData {
       })
       /* 数据变更后被动巡检：下载进来的预设若不被本客户端支持，主动立提示 */
       void api.checkActivePresetSupport().then((ok) => {
-        if (!ok) setNeedsNewerClient(true)
+        setLocalUnreadable(!ok)
       }).catch(() => {})
     }
     /*
@@ -1262,6 +1277,7 @@ export function usePresetData(importRevision = 0): PresetData {
       const boot = await checkBootstrapOnce().catch(() => null)
       if (!alive || boot === null) return
       setNeedsNewerClient(boot.needsNewerClient)
+      setLocalUnreadable(boot.localUnreadable)
       /* 无论换没换目录都重读一遍：新源的自述与它登记的文件可能全都不同 */
       await readPresetFeedInto().catch(() => {})
       await readLocalPresets().catch(() => {})
@@ -1718,6 +1734,7 @@ export function usePresetData(importRevision = 0): PresetData {
     loading: error === null && !ready,
     error,
     needsNewerClient,
+    localPresetUnreadable: localUnreadable,
     machines: machinesShown,
     machineId,
     versionId,
