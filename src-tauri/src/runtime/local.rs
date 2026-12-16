@@ -424,19 +424,11 @@ fn judge_against(judge: &Judge<'_>, source: Option<&SourceProvenance>) -> Verdic
     else {
         return unknown!("no_source_record");
     };
-    let known = judge
-        .catalog
-        .files
-        .iter()
-        .find(|f| f.path == source_file)
-        .or_else(|| {
-            judge
-                .catalog
-                .files
-                .iter()
-                .find(|f| f.file_name == source_file)
-        });
-    let file = match known {
+    let known = resolve_cloud_file(judge.catalog, source_file, version.and_then(|v| v.asset_key.as_deref()));
+    if known.is_err() {
+        return unknown!("ambiguous_catalog_file");
+    }
+    let file = match known.ok().flatten() {
         Some(f) => f,
         None => {
             /*
@@ -452,7 +444,17 @@ fn judge_against(judge: &Judge<'_>, source: Option<&SourceProvenance>) -> Verdic
                     r.tag == tag && r.sha256 == sha && r.source_path.as_deref() == Some(source_file)
                 })?;
                 let base = Path::new(source_file).file_name()?.to_str()?;
-                judge.catalog.files.iter().find(|f| f.file_name == base)
+                let hits: Vec<_> = judge
+                    .catalog
+                    .files
+                    .iter()
+                    .filter(|f| f.file_name == base)
+                    .collect();
+                if hits.len() == 1 {
+                    Some(hits[0])
+                } else {
+                    None
+                }
             });
             let Some(f) = historical else {
                 return unknown!("not_in_catalog");
@@ -858,6 +860,48 @@ pub fn is_system_noise(file_name: &str) -> bool {
         || file_name.starts_with("._")
 }
 
+/// 在云端目录里唯一确定一份文件：
+/// ① 精确 path 优先；
+/// ② 否则按 fileName 找，**必须唯一命中**（多于一个 ⇒ `Err`，不猜）；
+/// ③ 再按 `assetKey = machineId/versionId` 在同目录内找，同样必须唯一；
+/// ④ 都找不到 ⇒ `Ok(None)`。
+pub fn resolve_cloud_file<'a>(
+    catalog: &'a Catalog,
+    source_file: &str,
+    asset_key: Option<&str>,
+) -> Result<Option<&'a CatalogFile>, ()> {
+    if let Some(f) = catalog.files.iter().find(|f| f.path == source_file) {
+        return Ok(Some(f));
+    }
+    let by_name: Vec<&CatalogFile> = catalog
+        .files
+        .iter()
+        .filter(|f| f.file_name == source_file)
+        .collect();
+    if by_name.len() == 1 {
+        return Ok(Some(by_name[0]));
+    }
+    if by_name.len() > 1 {
+        return Err(());
+    }
+    let Some((machine, version)) = asset_key.and_then(|k| k.split_once('/')) else {
+        return Ok(None);
+    };
+    let by_key: Vec<&CatalogFile> = catalog
+        .files
+        .iter()
+        .filter(|f| {
+            f.machine_id.eq_ignore_ascii_case(machine)
+                && f.version_id.eq_ignore_ascii_case(version)
+        })
+        .collect();
+    match by_key.len() {
+        1 => Ok(Some(by_key[0])),
+        0 => Ok(None),
+        _ => Err(()),
+    }
+}
+
 /// 从源身份串（`平台#仓库@ref`，见 [`SourceIdentity::key`]）里取出 **ref**。
 ///
 /// 判定"能不能比较"时只看这一段的理由见 [`based_on`] 里 ①½ 那一段：
@@ -1144,21 +1188,17 @@ pub fn save_back(user_root: &Path, rel: &str, text: &str) -> Result<Committed, A
     })
 }
 
-/// **改一份用户预设的归属**（2026-12-09 完整事务）：把文件头的 `# machine:` /
-/// `# variant:` 两行换成新值，同时在尾部 `[mkp_source]` 写下**永久脱离标记**与
-/// **原始云端归属两格**。
+/// **改一份用户预设的归属**（2026-12-16 第二轮）：只把文件头的 `# machine:` /
+/// `# variant:` 两行换成新值，**不再写新的永久脱离标记**。
 ///
-/// 语义上等于另存为本地文件：文件仍留原路径，**改回原值也不清除标记**、不再与云端比较。
-/// 正文一个字节不动；头两行的改写走 [`super::provenance::rewrite_machine_variant`]，
-/// 尾部记录的改写走 [`super::provenance::mark_own_attribution`]，两件事在**一次原子写**里落盘。
-/// 原始云端归属首次定格、之后不改（`mark_own_attribution` 自己守这条）。
+/// 自身逻辑身份、`based_on`、`upstream`、`update_binding`、`track` 都不变。
+/// 旧文件里已有的 `own_attribution` 标记只读保留（编辑 / 保存不丢），对账时折算为
+/// `Detached`；新写入归属不再让文件脱离云端比较。
 pub fn set_machine_variant(
     user_root: &Path,
     rel: &str,
     machine_id: &str,
     version_id: &str,
-    source_machine: Option<&str>,
-    source_variant: Option<&str>,
 ) -> Result<(), AppError> {
     check_local_prefix(rel)?;
     let target = crate::fsx::paths::resolve_in(user_root, rel)?;
@@ -1169,8 +1209,7 @@ pub fn set_machine_variant(
         )));
     }
     let text = read_text(user_root, rel)?;
-    let owned = source_record::rewrite_machine_variant(&text, machine_id, version_id);
-    let body = source_record::mark_own_attribution(&owned, source_machine, source_variant);
+    let body = source_record::rewrite_machine_variant(&text, machine_id, version_id);
     crate::fsx::atomic::atomic_write(&target, body.as_bytes())
 }
 
@@ -3113,53 +3152,34 @@ mod tests {
     }
 
     #[test]
-    fn setting_attribution_writes_a_permanent_marker_and_keeps_the_first_cloud_owner() {
+    fn setting_attribution_only_rewrites_header_and_keeps_legacy_marker() {
         let user = tempfile::tempdir().unwrap();
         let rel = "presets-local/A1.toml";
-        write(
-            user.path(),
-            rel,
-            "# machine: A1_MINI\n# variant: FAST260326\n[toolhead]\noffset_x = -1\n",
-        );
+        let body = "# machine: A1_MINI\n# variant: FAST260326\n[toolhead]\noffset_x = -1\n";
+        let with_source = source_record::commit_text(body, "mkp/presets/A1.toml");
+        write(user.path(), rel, &with_source);
 
-        set_machine_variant(
-            user.path(),
-            rel,
-            "test",
-            "test",
-            Some("A1_MINI"),
-            Some("FAST260326"),
-        )
-        .unwrap();
+        set_machine_variant(user.path(), rel, "P1S", "FAST").unwrap();
         let text = read_text(user.path(), rel).unwrap();
-        assert!(text.contains("# machine: test"));
-        assert!(text.contains("# variant: test"));
+        assert!(text.contains("# machine: P1S"));
+        assert!(text.contains("# variant: FAST"));
         let prov = source_record::parse(&text).unwrap();
-        assert!(prov.own_attribution, "改归属即写永久脱离标记");
-        assert_eq!(prov.source_machine.as_deref(), Some("A1_MINI"));
-        assert_eq!(prov.source_variant.as_deref(), Some("FAST260326"));
-
-        /* 改回原值：标记不清，两格仍是首次认领的那一版 */
-        set_machine_variant(
-            user.path(),
-            rel,
-            "A1_MINI",
-            "FAST260326",
-            Some("P1S"),
-            Some("OTHER"),
-        )
-        .unwrap();
-        let again = source_record::parse(&read_text(user.path(), rel).unwrap()).unwrap();
-        assert!(again.own_attribution, "改回原值也不复位");
-        assert_eq!(again.source_machine.as_deref(), Some("A1_MINI"));
-        assert_eq!(again.source_variant.as_deref(), Some("FAST260326"));
+        assert!(!prov.own_attribution, "新改归属不再写永久脱离标记");
+        assert_eq!(prov.origin.and_then(|o| o.file).as_deref(), Some("mkp/presets/A1.toml"));
         assert!(
-            source_record::strip_for_compare(&read_text(user.path(), rel).unwrap())
-                .contains("offset_x = -1"),
+            source_record::strip_for_compare(&text).contains("offset_x = -1"),
             "正文一个字节不动"
         );
 
-        /* 再走一次「编辑文件保存」：整份写回也不能把标记弄丢 */
+        /* 旧文件已有脱离标记：只读保留，编辑/保存不能把它抹掉 */
+        let legacy = source_record::mark_own_attribution(&with_source, Some("A1_MINI"), Some("FAST260326"));
+        write(user.path(), rel, &legacy);
+        set_machine_variant(user.path(), rel, "A1_MINI", "FAST260326").unwrap();
+        let again = source_record::parse(&read_text(user.path(), rel).unwrap()).unwrap();
+        assert!(again.own_attribution, "旧脱离标记只读兼容、不清除");
+        assert_eq!(again.source_machine.as_deref(), Some("A1_MINI"));
+        assert_eq!(again.source_variant.as_deref(), Some("FAST260326"));
+
         save_back(
             user.path(),
             rel,
@@ -3167,7 +3187,7 @@ mod tests {
         )
         .unwrap();
         let after_save = source_record::parse(&read_text(user.path(), rel).unwrap()).unwrap();
-        assert!(after_save.own_attribution, "保存正文不能丢脱离标记");
+        assert!(after_save.own_attribution, "保存正文不能丢旧脱离标记");
     }
 
     /// 判定只认文件尾：测试把身份补进 `[mkp_source]` 的 origin（真实文件就是这么写的），

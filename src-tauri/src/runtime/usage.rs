@@ -123,6 +123,21 @@ pub fn bump(root: &Path, key: &str) -> Result<UsageEntry, AppError> {
     Ok(picked)
 }
 
+/// 迁移 / 合并时把用量从旧键并到新键（计数相加，最近时间取较大者）。
+pub fn repath(root: &Path, from_key: &str, to_key: &str) -> Result<(), AppError> {
+    if from_key == to_key {
+        return Ok(());
+    }
+    let mut book = load(root);
+    let Some(old) = book.items.remove(from_key) else {
+        return Ok(());
+    };
+    let cur = book.items.entry(to_key.to_owned()).or_default();
+    cur.count = cur.count.saturating_add(old.count);
+    cur.last_unix = cur.last_unix.max(old.last_unix);
+    atomic_write_json(&file_of(root), &book)
+}
+
 /// usage 的钥匙：有 provenance 的内容身份就用它，老文件继续按路径。
 pub fn key_of_path_with_content(
     internal_root: &Path,

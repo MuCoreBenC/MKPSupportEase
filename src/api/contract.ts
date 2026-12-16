@@ -1525,7 +1525,44 @@ export interface PresetTransaction {
   legacyRecordId?: string | null
   legacyKind?: string | null
   partial?: boolean
+  /** 逻辑预设键 */
+  logicalKey?: string | null
+  /** 所属更新线（忽略镜像） */
+  track?: PresetTrackKey | null
+  /** 原始来源（旧平台记录） */
+  originSource?: string | null
+  /** 本次实际取字节的数据源 */
+  fetchSource?: string | null
 }
+
+/** 更新线键：`catalogId + repo + ref`（不含镜像 platform） */
+export interface PresetTrackKey {
+  catalogId?: string | null
+  repo?: string | null
+  gitRef?: string | null
+}
+
+/** 复制 / 导入的来源谱系 */
+export interface PresetBasedOnRef {
+  logicalKey?: string | null
+  motherIdentityId?: string | null
+  motherPath?: string | null
+  upstreamAssetKey?: string | null
+  upstreamTrack?: string | null
+}
+
+/** 上游引用（用于恢复绑定与上游改名重新定位） */
+export interface PresetUpstreamRef {
+  assetKey?: string | null
+  track?: string | null
+  platform?: string | null
+  repo?: string | null
+  gitRef?: string | null
+  remotePath?: string | null
+  versionKey?: string | null
+}
+
+export type PresetUpdateBinding = 'following' | 'paused' | 'detached'
 
 export interface LocalPresetFile {
   /** 相对**用户根**的路径（`presets-local/A1-fast.toml`）—— 读正文 / 应用时把它交回来 */
@@ -1623,6 +1660,16 @@ export interface LocalPresetFile {
   identityId?: string | null
   /** 旧键别名（旧 contentId / 旧路径）：读旧置顶 / 备注 / 用量时回退 */
   legacyKeys?: string[]
+  /** 自己的逻辑预设键（下载原件 = asset_key；复制 / 导入 = local:<pid>） */
+  logicalKey?: string | null
+  /** 复制 / 导入的来源谱系 */
+  basedOnRef?: PresetBasedOnRef | null
+  /** 上游引用（用于恢复绑定与上游改名重新定位） */
+  upstream?: PresetUpstreamRef | null
+  /** 每实例后端更新绑定：`following` 跟随；`paused` 暂停；`detached` 完全分离 */
+  updateBinding?: PresetUpdateBinding
+  /** 所属更新线（忽略镜像） */
+  track?: PresetTrackKey | null
   /**
    * 「这份是哪一版、谁下的、改过没」—— 只聚合事实。
    * 旧后端不返回这一格 ⇒ `undefined`，界面按「记录缺失」渲染，不编。
@@ -2916,6 +2963,49 @@ export interface PresetSource {
    * 认不出就是 `null`。
    */
   identity: string | null
+  /** 更新分支（与下载镜像分开）；`null` = 用镜像地址自带的分支 */
+  branch?: string | null
+}
+
+/** 切换绑定 / 重新绑定后的本地实例范围信息 */
+export interface PresetBindingResult {
+  identityId: string
+  path: string
+  fileName: string
+  logicalKey?: string | null
+  basedOn?: PresetBasedOnRef | null
+  upstream?: PresetUpstreamRef | null
+  updateBinding: PresetUpdateBinding
+  track?: PresetTrackKey | null
+}
+
+/** 布局迁移报告（dry-run 与实际执行同形） */
+export interface LayoutMigrationReport {
+  dryRun: boolean
+  moved: { identityId: string; from: string; to: string }[]
+  merged: {
+    keptIdentityId: string
+    mergedIdentityId: string
+    mergedPath: string
+    recoveryPath: string
+    transactionsMoved: number
+  }[]
+  conflicts: {
+    logicalKey: string
+    track?: string | null
+    identityIds: string[]
+    reason: string
+  }[]
+  skipped: string[]
+  /** 每条身份推导结果的只读视图（dry-run 报告用） */
+  instances?: {
+    identityId: string
+    path: string
+    logicalKey?: string | null
+    track?: string | null
+    updateBinding: PresetUpdateBinding
+    target?: string | null
+  }[]
 }
 
 /* ---------- 界面偏好（2026-10-12） ---------- */
@@ -4929,6 +5019,29 @@ export interface MkpApi {
    * 而账本的出口正看这一格，所以写完后端广播一次 AppState 变更。
    */
   setCopiesFollowCloud(enabled: boolean): Promise<boolean>
+
+  /** 切换某一份本地预设的「跟随上游更新」绑定（后端持久化，不改文件字节） */
+  setPresetUpdateBinding(
+    identityId: string | null,
+    path: string | null,
+    binding: PresetUpdateBinding,
+  ): Promise<PresetBindingResult>
+
+  /** 显式把一份预设重新绑定到某个上游资产（需通过机型/版本/目录唯一性校验） */
+  rebindPresetUpstream(
+    identityId: string | null,
+    path: string | null,
+    assetKey: string,
+  ): Promise<PresetBindingResult>
+
+  /** 切换当前更新分支（与下载镜像分开） */
+  setPresetBranch(branch: string | null): Promise<PresetSource>
+
+  /** 布局迁移（dry-run 只报告）；幂等 */
+  migrateLocalLayout(dryRun?: boolean): Promise<LayoutMigrationReport>
+
+  /** 设置逻辑预设显示名（跨分支共享；不写实例文件） */
+  setLogicalPresetName(logicalKey: string, name: string | null): Promise<{ displayName: string | null }>
 
   /**
    * **使用一份预设之后自动复制它的后处理脚本**（2026-11-01；出厂 = 开）。

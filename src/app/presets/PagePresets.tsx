@@ -2064,6 +2064,18 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
       .finally(() => leave('update', row.rowKey))
   }
 
+  /** 切换「跟随上游更新」：只改后端绑定状态（Following ↔ Paused），保留来源、参数与历史。 */
+  const toggleFollowUpstream = (row: PresetTableRow) => {
+    menu.close()
+    const target = row.updateBinding === 'following' ? 'paused' : 'following'
+    api
+      .setPresetUpdateBinding(row.identityId ?? null, row.path ?? null, target)
+      .then(
+        () => void data.refreshLocal(),
+        (e: unknown) => setNote({ text: errorText(e), bad: true }),
+      )
+  }
+
   /**
    * **云端行的「更新」**（2026-10-10 作者规格；2026-10-20 改过一遍走法）。
    *
@@ -4067,6 +4079,23 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
           label: tr('presets.table.detail.history.open'),
           onSelect: () => openHistory(row),
         },
+        /* 跟随上游更新（每实例后端绑定）：Following ↔ Paused；Detached 不提供直接恢复入口 */
+        ...(row.origin === 'local' &&
+        row.identityId &&
+        (row.updateBinding === 'following' || row.updateBinding === 'paused')
+          ? ([
+              {
+                id: 'followUpstream',
+                icon: 'download',
+                label: tr(
+                  row.updateBinding === 'following'
+                    ? 'presets.page.menu.stopFollowUpstream'
+                    : 'presets.page.menu.followUpstream',
+                ),
+                onSelect: () => toggleFollowUpstream(row),
+              },
+            ] satisfies ContextMenuEntry[])
+          : []),
         /*
          * **说不清 / 来源不同的出路**（2026-10-29）：不猜、不覆盖 ——
          * 重新从云端取一份落成新的，原文件不动。

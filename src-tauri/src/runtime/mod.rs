@@ -76,6 +76,19 @@ pub mod install;
 /// **用户线**：用户自己的预设（`presets-local/`）—— 与云端线（[`content`] /
 /// [`delivery_index`] / `archive/`）分开
 pub mod local;
+/// **逻辑预设显示名索引**（`run/logical-presets.json`）：跨分支共享显示名，不改实例文件。
+pub mod logical_presets;
+/// **多来源布局迁移**（分层目录 + 镜像重复实例安全合并，支持 dry-run）。
+pub mod layout_migration;
+/// **更新绑定三态**（Following / Paused / Detached）纯转换口径。
+pub mod preset_binding;
+/// **本地实例解析服务**（按 logical_key + track 查已有实例、镜像/分支校验）。
+pub mod local_layout;
+/// **身份操作服务**（无 AppHandle）：绑定切换、重新绑定、来源切换事务、镜像实例解析。
+pub mod identity_ops;
+/// 第二轮端到端回归测试（仅测试构建）。
+#[cfg(test)]
+mod e2e_identity_tests;
 /// **一次性存储迁移**（2026-10-29）：旧 delivery/baseline → content + 索引
 pub mod migrate;
 pub mod migrate_records;
@@ -94,6 +107,8 @@ pub mod postproc_prefs;
 pub mod preset_events;
 /// **来源记录**（用户那份是从哪份云端、哪一版拷出来改的）—— 写在文件头注释里
 pub mod provenance;
+/// **四层身份口径**：逻辑预设 / 更新线 / 数据源镜像 / 本地实例（含更新绑定）。
+pub mod preset_scope;
 pub mod recovery;
 pub mod release;
 /// **软件发布信息**（`release.json`）：「有没有新版本的 SupportEase」这条链的信息源。

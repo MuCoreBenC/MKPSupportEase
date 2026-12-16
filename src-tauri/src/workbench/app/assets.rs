@@ -280,6 +280,9 @@ pub struct AssetInspectView {
     pub registered_size: Option<u64>,
     /// 盘上字节与登记值的核对结果（见 [`HashCheck`]）
     pub hash_check: HashCheck,
+    /// 生成时的 Git 来源快照（仓库 / 平台 / ref / 完整提交 / 仓库内路径 / 字节摘要）。
+    /// 工作区有未提交修改或不在 git 仓库时如实留空 / 标脏，不拿旧提交冒充。
+    pub source_snapshot: Option<crate::runtime::source_snapshot::AssetSourceSnapshot>,
 }
 
 /// 切片器三根轴之二三（C14 `derive.slicerMetaOf` 同一条判据，搬进后端）：
@@ -2342,6 +2345,31 @@ fn inspect_of(
         .map(crate::workbench::clock::iso8601_of);
     let (registered_sha256, registered_size, hash_check) =
         registration_of(asset, &file_name, sha256.as_deref(), bytes);
+    let repo = paths::repo_root();
+    let repo_path = abs
+        .strip_prefix(&repo)
+        .ok()
+        .map(slash_path)
+        .or_else(|| product_path.clone());
+    let logical_key = if asset.kind == AssetKind::MkPreset {
+        match (
+            asset.machine_id.as_deref().map(str::trim),
+            asset.version_id.as_deref().map(str::trim),
+        ) {
+            (Some(m), Some(v)) if !m.is_empty() && !v.is_empty() => Some(format!("{m}/{v}")),
+            _ => None,
+        }
+    } else {
+        Some(asset.id.clone())
+    };
+    let source_snapshot = repo_path.map(|rel| {
+        crate::runtime::source_snapshot::asset_snapshot(
+            &repo,
+            &rel,
+            Some(asset.id.clone()),
+            logical_key,
+        )
+    });
     Ok(AssetInspectView {
         id: asset.id.clone(),
         file_name,
@@ -2359,6 +2387,7 @@ fn inspect_of(
         registered_sha256,
         registered_size,
         hash_check,
+        source_snapshot,
     })
 }
 

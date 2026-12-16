@@ -81,6 +81,8 @@ fn write_delivery_catalog(repo: &Path) -> Result<(), Box<dyn std::error::Error>>
         Catalog::build_from_presets_lenient(&presets, &delivery_root.join("mkp/presets"));
     let rules = runtime::structure::RuleTable::load(&presets_root)?;
     catalog.apply_min_client(&rules);
+    /* 逐资产 Git 来源快照：记录生成本目录时的仓库 / 分支 / 完整提交 / 仓库内路径 */
+    runtime::source_snapshot::attach_asset_snapshots(repo, &mut catalog);
 
     let out = delivery_root.join(runtime::source::CATALOG_FILE);
     /*

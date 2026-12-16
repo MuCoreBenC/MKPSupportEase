@@ -159,6 +159,32 @@ fn key_for(origin: &str, id: &str, content_id: Option<&str>) -> Result<String, A
     Ok(history::key_of(origin, identity))
 }
 
+/// 解析主键与旧键：本地实例优先以稳定 `pid`（经别名归一）为主键；
+/// 旧 `contentId` / 路径键作为回退读取键（迁移前仍读得到）。
+fn keys_for(
+    root: &std::path::Path,
+    origin: &str,
+    id: &str,
+    content_id: Option<&str>,
+) -> Result<(String, Option<String>), AppError> {
+    let legacy = key_for(origin, id, content_id)?;
+    if origin.trim() != "local" {
+        return Ok((legacy, None));
+    }
+    let raw = content_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(id.trim());
+    let pid = crate::runtime::identity::alias_to_id(root, raw)
+        .or_else(|| crate::runtime::identity::alias_to_id(root, id.trim()));
+    let primary = match pid {
+        Some(pid) => history::key_of("local", &pid),
+        None => legacy.clone(),
+    };
+    let fallback = (primary != legacy).then_some(legacy);
+    Ok((primary, fallback))
+}
+
 /// 读一本。**没写过 = 空本**（界面照常显示"还没有改动记录"，不是错误）
 #[tauri::command]
 pub fn get_preset_history(
@@ -169,8 +195,16 @@ pub fn get_preset_history(
 ) -> Result<PresetHistoryDto, AppError> {
     crate::ipc::traced("getPresetHistory", |_| {
         let root = crate::fsx::paths::internal_root(&app)?;
-        let key = key_for(&origin, &id, content_id.as_deref())?;
-        let file = history::read(&root, &key)?;
+        let (key, fallback) = keys_for(&root, &origin, &id, content_id.as_deref())?;
+        let mut file = history::read(&root, &key)?;
+        if file.entries.is_empty() && file.batches == 0 && file.prev_saved.is_empty() {
+            if let Some(legacy) = fallback {
+                let old = history::read(&root, &legacy)?;
+                if !old.entries.is_empty() || old.batches > 0 || !old.prev_saved.is_empty() {
+                    file = old;
+                }
+            }
+        }
         Ok(PresetHistoryDto {
             schema: file.schema,
             batches: file.batches,
@@ -200,7 +234,7 @@ pub fn put_preset_history(
 ) -> Result<(), AppError> {
     crate::ipc::traced("putPresetHistory", |_| {
         let root = crate::fsx::paths::internal_root(&app)?;
-        let key = key_for(&origin, &id, content_id.as_deref())?;
+        let (key, fallback) = keys_for(&root, &origin, &id, content_id.as_deref())?;
         history::write(
             &root,
             &key,
@@ -210,7 +244,12 @@ pub fn put_preset_history(
                 prev_saved,
                 entries: entries.into_iter().map(HistoryEntry::from).collect(),
             },
-        )
+        )?;
+        /* 已迁到新键：旧键账本清掉，避免下次回退读到过期副本 */
+        if let Some(legacy) = fallback {
+            let _ = history::clear(&root, &legacy);
+        }
+        Ok(())
     })
 }
 
@@ -227,8 +266,11 @@ pub fn clear_preset_history(
 ) -> Result<(), AppError> {
     crate::ipc::traced("clearPresetHistory", |_| {
         let root = crate::fsx::paths::internal_root(&app)?;
-        let key = key_for(&origin, &id, content_id.as_deref())?;
+        let (key, fallback) = keys_for(&root, &origin, &id, content_id.as_deref())?;
         history::clear(&root, &key)?;
+        if let Some(legacy) = fallback {
+            let _ = history::clear(&root, &legacy);
+        }
         tracing::info!(origin = %origin, id = %id, "这一份的修改历史被清掉了");
         Ok(())
     })
@@ -248,6 +290,31 @@ mod tests {
             "不认的线要报错，不许静默当某一种"
         );
         assert!(key_for("preset", "  ", None).is_err(), "空身份要报错");
+    }
+
+    /// 本地历史主键改认稳定 pid，旧 contentId / 路径键作回退
+    #[test]
+    fn local_history_key_prefers_pid_and_keeps_legacy_fallback() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid = "pid_01a27a24-ad6b-7447-bb02-12c2b96c37f8";
+        let mut id = crate::runtime::identity::PresetIdentity {
+            id: pid.to_owned(),
+            path: "presets-local/A1.toml".to_owned(),
+            file_name: "A1.toml".to_owned(),
+            ..Default::default()
+        };
+        id.aliases.content_ids.push("mkp/A1/STANDARD/old/sha".to_owned());
+        crate::runtime::identity::save(dir.path(), &[id]).unwrap();
+        let (primary, fallback) = keys_for(
+            dir.path(),
+            "local",
+            "presets-local/A1.toml",
+            Some("mkp/A1/STANDARD/old/sha"),
+        )
+        .unwrap();
+        assert_eq!(primary, history::key_of("local", pid), "主键落到稳定 pid");
+        assert!(fallback.is_some(), "旧键保留回退读取");
+        assert_ne!(primary, fallback.unwrap());
     }
 
     /// DTO ↔ 账本模型来回一趟不丢字段（`tsUnix` 与 `batch` 是持久化之后才有的那两个）

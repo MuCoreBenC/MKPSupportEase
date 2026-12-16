@@ -5827,3 +5827,93 @@ text_zh_tw = "圖沒取到，點重試再來一次"
 text_ja = "画像を取得できませんでした。再試行してください"
 params = []
 note = "引导图下载失败的统一提示"
+
+["ui.runtime.local.514"]
+code = "E_PRESET_BINDING_001"
+text = "没有可恢复的上游身份，无法跟随上游更新"
+text_en = "No upstream identity to restore, so updates cannot be followed"
+text_zh_tw = "沒有可恢復的上游身分，無法跟隨上游更新"
+text_ja = "復元できる上流の身元がないため、上流の更新を追従できません"
+params = []
+note = "恢复 Following 时缺少上游引用"
+
+["ui.runtime.local.515"]
+code = "E_PRESET_BINDING_002"
+text = "目标上游与这份预设的机型 / 版本不一致"
+text_en = "The target upstream does not match this preset's machine / version"
+text_zh_tw = "目標上游與這份預設的機型／版本不一致"
+text_ja = "対象の上流がこのプリセットの機種／バージョンと一致しません"
+params = []
+note = "显式重新绑定上游时归属不一致"
+
+["ui.runtime.local.516"]
+code = "E_PRESET_BINDING_003"
+text = "当前数据源目录里没有唯一的 {key}"
+text_en = "The current catalog does not contain a unique {key}"
+text_zh_tw = "目前資料來源目錄裡沒有唯一的 {key}"
+text_ja = "現在のカタログに唯一の {key} がありません"
+params = ["key"]
+note = "显式重新绑定上游时目录找不到唯一目标"
+
+["ui.runtime.local.517"]
+code = "E_PRESET_BINDING_004"
+text = "这份预设已关闭跟随上游更新，先重新开启再更新"
+text_en = "Upstream updates are turned off for this preset; turn them on before updating"
+text_zh_tw = "這份預設已關閉跟隨上游更新，請先重新開啟再更新"
+text_ja = "このプリセットは上流の更新を追跡していません。先に有効にしてから更新してください"
+params = []
+note = "Detached 状态的实例试图写入云端更新"
+
+["ui.ipc.catalog.518"]
+code = "E_SOURCE_BRANCH_001"
+text = "分支名不能带空白、反斜杠或 .."
+text_en = "A branch name cannot contain whitespace, backslashes or .."
+text_zh_tw = "分支名不能含空白、反斜線或 .."
+text_ja = "ブランチ名に空白、バックスラッシュ、.. は使えません"
+params = []
+note = "更新分支名字校验失败"
+
+["ui.runtime.local.519"]
+code = "E_PRESET_BINDING_005"
+text = "这份预设已完全分离，需要重新绑定上游后才能恢复跟随更新"
+text_en = "This preset is fully detached; rebind it to an upstream before following updates again"
+text_zh_tw = "這份預設已完全分離，需要重新綁定上游後才能恢復跟隨更新"
+text_ja = "このプリセットは完全に分離されています。上流へ再バインドしてから更新の追従を再開してください"
+params = []
+note = "Detached 不能通过普通开关恢复 Following"
+
+["ui.runtime.local.520"]
+code = "E_PRESET_BINDING_006"
+text = "这份预设已暂停跟随上游更新，恢复跟随后再更新"
+text_en = "Upstream updates are paused for this preset; resume following before updating"
+text_zh_tw = "這份預設已暫停跟隨上游更新，恢復跟隨後再更新"
+text_ja = "このプリセットは上流の更新追従を一時停止しています。追従を再開してから更新してください"
+params = []
+note = "Paused 状态的实例试图写入云端更新"
+
+["ui.runtime.local.521"]
+code = "E_PRESET_BINDING_007"
+text = "更新绑定状态认不出：只支持 following / paused / detached"
+text_en = "Unrecognized update binding: only following / paused / detached are supported"
+text_zh_tw = "更新綁定狀態認不出：只支援 following / paused / detached"
+text_ja = "更新バインディングを認識できません。following / paused / detached のみ対応しています"
+params = []
+note = "set_preset_update_binding 收到非法绑定词"
+
+["ui.runtime.local.522"]
+code = "E_PRESET_BRANCH_001"
+text = "这份预设属于另一个更新分支，当前分支不能直接修改或更新它"
+text_en = "This preset belongs to another update branch; it cannot be modified or updated from the current branch"
+text_zh_tw = "這份預設屬於另一個更新分支，目前分支不能直接修改或更新它"
+text_ja = "このプリセットは別の更新ブランチに属しているため、現在のブランチからは変更・更新できません"
+params = []
+note = "跨分支写入/更新被后端分支守卫拒绝"
+
+["ui.runtime.local.523"]
+code = "E_PRESET_TRACK_001"
+text = "目标更新线的目录 / 仓库 / 分支或资产归属校验不通过"
+text_en = "The target update track's catalog, repository, branch or asset validation failed"
+text_zh_tw = "目標更新線的目錄／倉庫／分支或資產歸屬校驗不通過"
+text_ja = "対象の更新ラインのカタログ／リポジトリ／ブランチまたはアセットの検証に失敗しました"
+params = []
+note = "跨镜像复用前对目标目录的更新线与资产唯一性校验失败"

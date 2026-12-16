@@ -583,6 +583,8 @@ export default function PageSettings({
    */
   const [customOpen, setCustomOpen] = useState(false)
   const [draft, setDraft] = useState('')
+  /* 更新分支（与下载镜像分开）：留空 = 用镜像地址自带的分支 */
+  const [branchDraft, setBranchDraft] = useState('')
   /*
    * 选「自定义地址」⇒ **光标直接落进输入框**：那一档选上只是展开、还没写盘，
    * 光标在那儿人才知道下一步是打字，而不是"点了一下什么都没发生"。
@@ -754,6 +756,7 @@ export default function PageSettings({
     try {
       const got = await api.getPresetSource()
       setSource(got)
+      setBranchDraft(got?.branch ?? '')
       /* 初值跟着生效值走：选了自定义 = 自定义那一档；其余 = 出厂默认那个内置源 */
       setMode((got?.mode ?? 'github') as Mode)
       /* 生效的就是自定义 ⇒ 输入区跟着展开（地址一并填进去，见下一行） */
@@ -2197,6 +2200,46 @@ export default function PageSettings({
                 onChange={(v) => void pick(v as Mode)}
               />
             </span>
+          </div>
+        </div>
+
+        {/* 更新分支：与下载镜像分开；切换只改读取来源的 ref，不动本地预设文件 */}
+        <div className={`${s.field} ${s.fieldRow}`}>
+          <div className={s.fieldText}>
+            <div className={s.fieldTitle}>{tr('settings.advanced.branchLabel')}</div>
+          </div>
+          <div className={s.ctl}>
+            <input
+              className={s.input}
+              value={branchDraft}
+              disabled={busy || online === false}
+              onChange={(e) => setBranchDraft(e.target.value)}
+              placeholder={tr('settings.advanced.branchPlaceholder')}
+              aria-label={tr('settings.advanced.branchLabel')}
+              data-debug-id="preset.source.branch"
+            />
+            <Btn
+              onClick={() => {
+                if (busy) return
+                setBusy(true)
+                setNote(null)
+                const next = branchDraft.trim() === '' ? null : branchDraft.trim()
+                void api.setPresetBranch(next).then(
+                  (got) => {
+                    setSource(got)
+                    setBranchDraft(got?.branch ?? '')
+                    setBusy(false)
+                  },
+                  (e: unknown) => {
+                    setNote({ text: errorText(e), bad: true })
+                    setBusy(false)
+                  },
+                )
+              }}
+              disabled={busy || online === false}
+            >
+              {tr('settings.advanced.branchApply')}
+            </Btn>
           </div>
         </div>
 

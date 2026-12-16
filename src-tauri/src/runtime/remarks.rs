@@ -96,6 +96,24 @@ pub fn remove(user_root: &Path, key: &str) -> Result<(), AppError> {
     save(user_root, &ledger)
 }
 
+/// 文件移动 / 合并时把备注覆盖从旧路径搬到新路径（新键已有备注时不覆盖）。
+pub fn repath(user_root: &Path, from_key: &str, to_key: &str) -> Result<(), AppError> {
+    if from_key == to_key {
+        return Ok(());
+    }
+    let mut ledger = Ledger {
+        remarks: load(user_root),
+    };
+    let Some(remark) = ledger.remarks.remove(from_key) else {
+        return Ok(());
+    };
+    ledger
+        .remarks
+        .entry(to_key.to_owned())
+        .or_insert(remark);
+    save(user_root, &ledger)
+}
+
 fn save(user_root: &Path, ledger: &Ledger) -> Result<(), AppError> {
     let body = serde_json::to_vec_pretty(ledger).map_err(|e| {
         AppError::internal(messages::text("ui.runtime.remarks.434", &[])).with_detail(e.to_string())

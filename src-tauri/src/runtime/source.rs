@@ -233,6 +233,9 @@ pub struct PresetSource {
     ///   存下它，解析时只有一个事实：**从这一份读的**。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom_resolved: Option<String>,
+    /// 更新分支（ref）：与下载镜像分开。`None` = 用镜像地址自带的分支。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
 }
 
 impl PresetSource {
@@ -372,6 +375,7 @@ fn read_v1(bytes: &[u8]) -> Result<Option<PresetSource>, AppError> {
         custom_shape: CustomShape::Unset,
         // 老档没记过"实际读的那一份" ⇒ 解析时按形状重推（那时只有两种形状，推得回来）
         custom_resolved: None,
+        branch: None,
     }))
 }
 
@@ -412,6 +416,7 @@ pub fn make_source(
         // "实际读的那一份"由 [`PresetSource::with_resolved`] 在探通之后补上 ——
         // 构造的时候还没有事实，不能编一个（编了就是两套判据）
         custom_resolved: None,
+        branch: None,
     })
 }
 
@@ -712,6 +717,30 @@ fn ensure_custom_in_space(custom_url: &str, resolved: Option<&str>) -> Result<()
     })
 }
 
+/// 把地址里的 ref 换成用户选定的更新分支（镜像 host / 仓库 / 数据空间路径保持原样；
+/// 自建目录源没有 ref 概念，原样返回）。
+fn apply_branch_override(url: &str, branch: Option<&str>) -> String {
+    let Some(branch) = branch.map(str::trim).filter(|s| !s.is_empty()) else {
+        return url.to_owned();
+    };
+    let Some(id) = super::source_identity::parse_identity(url) else {
+        return url.to_owned();
+    };
+    let tail = id
+        .git_ref
+        .split_once("/preset-data/")
+        .map(|(_, rest)| format!("/preset-data/{rest}/source.json"))
+        .unwrap_or_else(|| "/presets/delivery/source.json".to_owned());
+    match id.platform.as_str() {
+        "github" => format!(
+            "https://raw.githubusercontent.com/{}/{branch}{tail}",
+            id.repo
+        ),
+        "gitee" => format!("https://gitee.com/{}/raw/{branch}{tail}", id.repo),
+        _ => url.to_owned(),
+    }
+}
+
 pub fn current_entry(root: &Path) -> Result<Option<SourceEntry>, AppError> {
     /* ★ 开发期覆盖排在最前（debug 构建才有；release 里这一段整个不存在） */
     #[cfg(debug_assertions)]
@@ -721,6 +750,7 @@ pub fn current_entry(root: &Path) -> Result<Option<SourceEntry>, AppError> {
 
     let stored = super::app_state::preset_source(root)?;
     let mode = stored.as_ref().map_or(DEFAULT_MODE, |s| s.mode);
+    let branch = stored.as_ref().and_then(|s| s.branch.clone());
     if mode == SourceMode::Custom {
         return match stored {
             Some(s) => {
@@ -730,17 +760,22 @@ pub fn current_entry(root: &Path) -> Result<Option<SourceEntry>, AppError> {
                     return Ok(None);
                 };
                 ensure_custom_in_space(&url, s.custom_resolved.as_deref())?;
+                let url = apply_branch_override(&url, branch.as_deref());
+                let resolved = s
+                    .custom_resolved
+                    .as_deref()
+                    .map(|r| apply_branch_override(r, branch.as_deref()));
                 Ok(Some(SourceEntry::Custom {
                     url,
                     shape: s.custom_shape,
-                    resolved: s.custom_resolved,
+                    resolved,
                 }))
             }
             None => Ok(None),
         };
     }
     Ok(mode.builtin_url().map(|url| SourceEntry::Bootstrap {
-        url: url.to_owned(),
+        url: apply_branch_override(url, branch.as_deref()),
     }))
 }
 

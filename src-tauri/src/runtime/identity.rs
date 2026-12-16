@@ -40,6 +40,8 @@ use crate::runtime::compat::{snapshot_of, CompatSnapshot};
 use crate::runtime::source_identity::SourceIdentity;
 use preset::model::{SourceProvenance, SourceRef};
 
+use super::preset_scope::{self, BasedOn, TrackKey, UpdateBinding, UpstreamRef};
+
 /// 身份账落点（相对内部根）
 pub const IDENTITIES_REL: &str = "run/preset-identities.json";
 pub const IDENTITIES_SCHEMA: u32 = 1;
@@ -273,6 +275,22 @@ pub struct PresetIdentity {
     pub fixed: FixedAttrs,
     #[serde(default)]
     pub current_version: Option<VersionAttrs>,
+    /// 自己的逻辑预设身份：下载原件 = 上游 `asset_key`；复制 / 导入 = `local:<pid>`。
+    /// 一旦确定不因改名 / 改归属 / 关更新而改变。
+    #[serde(default)]
+    pub logical_key: Option<String>,
+    /// 复制 / 导入的来源谱系（最初来自哪份逻辑预设 / 母本 pid）
+    #[serde(default)]
+    pub based_on: Option<BasedOn>,
+    /// 上游引用（资产键 / 更新线 / 远端路径），用于恢复绑定与上游改名重新定位
+    #[serde(default)]
+    pub upstream: Option<UpstreamRef>,
+    /// 每本地实例的更新绑定；`None` = 旧数据未迁移（按来路推导默认）
+    #[serde(default)]
+    pub update_binding: Option<UpdateBinding>,
+    /// 所属更新线（`catalogId + repo + ref`，忽略镜像）
+    #[serde(default)]
+    pub track: Option<TrackKey>,
     /// 下载/更新事务历史（正式历史账；旧顺序按 at+id 升序保存，读取时倒序）
     #[serde(default)]
     pub transactions: Vec<PresetTransaction>,
@@ -335,6 +353,18 @@ pub struct PresetTransaction {
     /// 部分更新（仍有待处理项，来源版本未推进）
     #[serde(default)]
     pub partial: bool,
+    /// 本次事务所属的逻辑预设键
+    #[serde(default)]
+    pub logical_key: Option<String>,
+    /// 本次事务所属的更新线
+    #[serde(default)]
+    pub track: Option<TrackKey>,
+    /// 这份文件最初来源（旧平台的来源记录）
+    #[serde(default)]
+    pub origin_source: Option<String>,
+    /// 本次真正取字节的数据源（`平台#仓库@ref`）；来源切换 / 更新必须如实记录
+    #[serde(default)]
+    pub fetch_source: Option<String>,
 }
 
 pub fn new_transaction_id() -> String {
@@ -359,6 +389,65 @@ impl PresetIdentity {
             .iter()
             .filter(|t| t.kind == "download")
             .min_by(|a, b| transaction_order(a, b))
+    }
+
+    /// 当前生效的更新绑定：旧数据未登记时按来路推导（复制 / 导入默认完全分离，下载默认跟随）。
+    pub fn effective_binding(&self) -> UpdateBinding {
+        self.update_binding.unwrap_or_else(|| {
+            if preset_scope::is_derived_origin(&self.fixed) {
+                UpdateBinding::Detached
+            } else {
+                UpdateBinding::Following
+            }
+        })
+    }
+
+    /// 补全四层身份字段（只补空 / 跟随上游时刷新；不覆盖已有自身逻辑键与绑定状态）。
+    pub fn ensure_scope_from_tail(&mut self, tail: Option<&SourceProvenance>) {
+        let upstream = tail.and_then(UpstreamRef::of_source);
+        let upstream_key = upstream
+            .as_ref()
+            .and_then(preset_scope::upstream_logical_key);
+        let derived = preset_scope::is_derived_origin(&self.fixed);
+        if self.logical_key.is_none() {
+            self.logical_key = Some(if derived {
+                preset_scope::local_logical_key(&self.id)
+            } else {
+                upstream_key
+                    .clone()
+                    .unwrap_or_else(|| preset_scope::local_logical_key(&self.id))
+            });
+        }
+        if derived && self.based_on.is_none() {
+            self.based_on = Some(BasedOn {
+                logical_key: upstream_key,
+                mother_identity_id: self.fixed.mother_identity_id.clone(),
+                mother_path: None,
+                upstream_asset_key: upstream
+                    .as_ref()
+                    .and_then(|u| u.asset_key.clone()),
+                upstream_track: upstream.as_ref().and_then(|u| u.track.clone()),
+            });
+        }
+        /*
+         * 旧数据兼容：旧文件里的「改过归属」折算为完全分离（Detached）。
+         * 复制 / 导入在创建时已显式写状态；这里只兜底历史数据。
+         * 不再把 derived 一律写成显式状态 —— 留给旧 copiesFollowCloud 开关做只为读取的兼容。
+         */
+        if self.update_binding.is_none() && tail.is_some_and(|p| p.own_attribution) {
+            self.update_binding = Some(UpdateBinding::Detached);
+        }
+        let following = self.effective_binding() == UpdateBinding::Following;
+        if upstream.is_some() && (self.upstream.is_some() && following || self.upstream.is_none()) {
+            self.upstream = upstream;
+        }
+        if let Some(src) = tail.and_then(|p| p.latest_version().or(p.origin.as_ref())) {
+            if let Some(track) = TrackKey::of_source(src) {
+                if following || self.track.is_none() {
+                    self.track = Some(track);
+                }
+            }
+        }
     }
 
     /// 历史记录（最新在前）。
@@ -452,6 +541,10 @@ fn legacy_transaction_of(
         legacy_record_id: Some(rec.id.clone()),
         legacy_kind: Some(legacy_kind.to_owned()),
         partial: false,
+        logical_key: rec.preset_id.clone(),
+        track: None,
+        origin_source: rec.source_ref.clone(),
+        fetch_source: rec.source_ref.clone(),
     }
 }
 
@@ -881,6 +974,7 @@ pub fn merge_identity_from_tail(
         push_unique(&mut identity.aliases.content_ids, key, MAX_CONTENT_ALIASES);
     }
     let _ = merge_fixed(&mut identity.fixed, tail, now);
+    identity.ensure_scope_from_tail(tail);
 
     let Some(source) = tail.and_then(|t| t.latest_version()).cloned() else {
         outcome.version_before = identity
@@ -1548,5 +1642,31 @@ mod tests {
         /* 补齐一条同 id 为新格式时仍只留一条 */
         records[0].client_version = Some("0.0.20-preview.6".to_owned());
         assert!(!migrate_download_records(&mut identities, &records));
+    }
+
+    #[test]
+    fn copy_identity_is_local_keyed_detached_and_can_be_restored() {
+        let mut id = PresetIdentity {
+            id: "pid_copy".to_owned(),
+            fixed: FixedAttrs {
+                origin_kind: Some("copy".to_owned()),
+                mother_identity_id: Some("pid_src".to_owned()),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        id.ensure_scope_from_tail(None);
+        assert_eq!(id.logical_key.as_deref(), Some("local:pid_copy"));
+        assert_eq!(id.effective_binding(), UpdateBinding::Detached);
+        assert_eq!(
+            id.based_on
+                .as_ref()
+                .and_then(|b| b.mother_identity_id.as_deref()),
+            Some("pid_src")
+        );
+        /* 只改绑定状态：身份键、来源谱系都不变 */
+        id.update_binding = Some(UpdateBinding::Following);
+        assert_eq!(id.effective_binding(), UpdateBinding::Following);
+        assert_eq!(id.logical_key.as_deref(), Some("local:pid_copy"));
     }
 }

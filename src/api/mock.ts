@@ -3735,6 +3735,21 @@ export const mockApi: MkpApi = {
     return null
   },
 
+  async setPresetBranch(branch: string | null) {
+    const base = (mockSource ?? {
+      mode: 'gitee',
+      label: 'Gitee',
+      address: '',
+      fromUser: false,
+      builtin: [],
+      defaultMode: 'gitee',
+      builtinDefault: null,
+      identity: null,
+    }) as unknown as Record<string, unknown>
+    mockSource = { ...base, branch } as unknown as PresetSource
+    return mockSource
+  },
+
   /*
    * 前端那几格偏好的出厂档（2026-11-18）：浏览器里没有二进制，回的就是出厂那一档 ——
    * 与 `presets/client-defaults.toml` 的 `[Client]` 段同一个值（真机由壳递过来）。
@@ -3818,6 +3833,55 @@ export const mockApi: MkpApi = {
   async setCopiesFollowCloud(enabled) {
     mockCopiesFollowCloud = enabled
     return mockCopiesFollowCloud
+  },
+
+  async setPresetUpdateBinding(
+    identityId: string | null,
+    path: string | null,
+    binding: 'following' | 'paused' | 'detached',
+  ) {
+    const hit = mockLocal.find((f) => f.path === path || f.identityId === identityId)
+    return {
+      identityId: hit?.identityId ?? identityId ?? 'pid_mock',
+      path: hit?.path ?? path ?? '',
+      fileName: hit?.fileName ?? '',
+      logicalKey: null,
+      basedOn: null,
+      upstream: null,
+      updateBinding: binding,
+      track: null,
+    }
+  },
+
+  async rebindPresetUpstream(
+    identityId: string | null,
+    path: string | null,
+    assetKey: string,
+  ) {
+    return {
+      identityId: identityId ?? 'pid_mock',
+      path: path ?? '',
+      fileName: '',
+      logicalKey: null,
+      basedOn: null,
+      upstream: { assetKey },
+      updateBinding: 'following' as const,
+      track: null,
+    }
+  },
+
+  async migrateLocalLayout(dryRun?: boolean) {
+    return {
+      dryRun: dryRun ?? false,
+      moved: [],
+      merged: [],
+      conflicts: [],
+      skipped: [],
+    }
+  },
+
+  async setLogicalPresetName(_logicalKey: string, name: string | null) {
+    return { displayName: name ?? null }
   },
 
   /*

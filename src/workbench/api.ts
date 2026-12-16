@@ -2964,6 +2964,21 @@ export interface AssetInspectView {
   productPath: string | null
   /** **校准身份**（2026-10-19）：3MF 才有，其余 null。写完身份后重新拉一次就是最新值 */
   calibration: CalibrationStatus | null
+  /** 生成时的 Git 来源快照；不在 git 仓库或算不出路径时为 null */
+  sourceSnapshot: AssetSourceSnapshot | null
+}
+
+/** 一份资产的 Git 来源快照（与后端 `runtime::source_snapshot::AssetSourceSnapshot` 同形） */
+export interface AssetSourceSnapshot {
+  assetId: string | null
+  logicalKey: string | null
+  repository: string | null
+  platform: string | null
+  gitRef: string | null
+  commit: string | null
+  dirty: boolean
+  repoPath: string
+  sha256: string | null
 }
 
 /** `bundles::BundleRefView` —— 套餐里一个 `assetRef`，join 资产域后的解析结果（P4） */

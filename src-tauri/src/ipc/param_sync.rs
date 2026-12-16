@@ -154,8 +154,24 @@ pub async fn get_preset_param_sync(
             |_, op| {
                 let root = internal_root(&handle)?;
                 let user = user_root(&handle)?;
-                /* 拷贝件不认云端 ⇒ 整本账都不给它（连目录都不必读） */
-                if !runtime::app_state::copies_follow_cloud(&root)?
+                /* 后端更新绑定只放行 Following：Paused / Detached 都不给整本账 */
+                let identities = runtime::identity::load(&root).unwrap_or_default();
+                let binding = runtime::identity::resolve_path(&identities, &path, None, None)
+                    .map(|i| i.effective_binding());
+                match binding {
+                    Some(runtime::preset_scope::UpdateBinding::Paused) => {
+                        op.skip("param_sync_read", "update_binding_paused");
+                        return Ok(None);
+                    }
+                    Some(runtime::preset_scope::UpdateBinding::Detached) => {
+                        op.skip("param_sync_read", "update_binding_detached");
+                        return Ok(None);
+                    }
+                    _ => {}
+                }
+                /* 拷贝件不认云端（无身份旧数据兼容闸）⇒ 整本账都不给它 */
+                if binding.is_none()
+                    && !runtime::app_state::copies_follow_cloud(&root)?
                     && runtime::source_ledger::copy_paths(&root).contains(&path)
                 {
                     op.skip("param_sync_read", "copy_not_following_cloud");
@@ -253,6 +269,13 @@ fn sync_at_with_content(
     content_id: Option<&str>,
 ) -> Result<PresetParamSyncDto, AppError> {
     let catalog = runtime::load_released_catalog(root)?;
+    /* 分支隔离守卫：这份实例的更新线与当前激活分支不一致时，不读/不写云端更新 */
+    let guard_identities = runtime::identity::load(root).unwrap_or_default();
+    if let Some(ident) =
+        runtime::identity::resolve_path(&guard_identities, path, None, None)
+    {
+        runtime::local_layout::ensure_current_branch(root, ident)?;
+    }
 
     let text = runtime::local::read_text(user, path)?;
     let source = runtime::provenance::parse(&text);
@@ -420,23 +443,44 @@ fn cloud_file_of<'a>(
 ) -> Option<&'a CatalogFile> {
     if let Some(based_on) = source_file_path(source) {
         let name = based_on.rsplit('/').next().unwrap_or(based_on);
-        if let Some(f) = catalog
+        let hits: Vec<_> = catalog
             .files
             .iter()
-            .find(|f| f.kind == runtime::catalog::kind::PRESET && f.file_name == name)
-        {
-            return Some(f);
+            .filter(|f| f.kind == runtime::catalog::kind::PRESET && f.file_name == name)
+            .collect();
+        if hits.len() == 1 {
+            return Some(hits[0]);
+        }
+        /* 多候选不猜：交给归属回退；仍不唯一就返回 None */
+        if hits.len() > 1 {
+            return None;
+        }
+        let asset_key = source
+            .and_then(|p| p.latest_version())
+            .and_then(|v| v.asset_key.as_deref());
+        match runtime::local::resolve_cloud_file(catalog, based_on, asset_key) {
+            Ok(Some(f)) if f.kind == runtime::catalog::kind::PRESET => return Some(f),
+            _ => {}
         }
     }
     let (machine, version) = owner_of(catalog, text, source);
     let machine = machine?;
-    catalog.files.iter().find(|f| {
-        f.kind == runtime::catalog::kind::PRESET
-            && f.machine_id.eq_ignore_ascii_case(&machine)
-            && version
-                .as_deref()
-                .map_or(true, |v| f.version_id.eq_ignore_ascii_case(v))
-    })
+    let hits: Vec<_> = catalog
+        .files
+        .iter()
+        .filter(|f| {
+            f.kind == runtime::catalog::kind::PRESET
+                && f.machine_id.eq_ignore_ascii_case(&machine)
+                && version
+                    .as_deref()
+                    .map_or(true, |v| f.version_id.eq_ignore_ascii_case(v))
+        })
+        .collect();
+    if hits.len() == 1 {
+        Some(hits[0])
+    } else {
+        None
+    }
 }
 
 /// 这份文件自己的归属：`# machine:` / `# variant:` 两行，对着目录**大小写无关**归一化成
@@ -680,6 +724,27 @@ fn apply_at(
     apply_at_with_content(root, user, path, decisions, None, &op)
 }
 
+/// 供端到端回归测试直接调用核心同步/更新逻辑（无 AppHandle、无网络）。
+#[cfg(test)]
+pub(crate) fn sync_for_e2e(
+    root: &std::path::Path,
+    user: &std::path::Path,
+    path: &str,
+) -> Result<PresetParamSyncDto, AppError> {
+    sync_at(root, user, path, false)
+}
+
+/// 供端到端回归测试直接调用核心更新写入逻辑（决定列表 + 实际取数来源如实落账）。
+#[cfg(test)]
+pub(crate) fn apply_for_e2e(
+    root: &std::path::Path,
+    user: &std::path::Path,
+    path: &str,
+    decisions: &[ParamDecisionDto],
+) -> Result<PresetParamSyncDto, AppError> {
+    apply_at(root, user, path, decisions)
+}
+
 fn apply_at_with_content(
     root: &std::path::Path,
     user: &std::path::Path,
@@ -689,6 +754,25 @@ fn apply_at_with_content(
     op: &OpTrace,
 ) -> Result<PresetParamSyncDto, AppError> {
     runtime::local::check_local_prefix(path)?;
+    /* 后端绑定闸：Paused / Detached 的实例都不许落云端更新（前端隐藏之外的第二道保险） */
+    let guard_store = runtime::identity::load(root).unwrap_or_default();
+    match runtime::identity::resolve_path(&guard_store, path, None, None)
+        .map(|i| i.effective_binding())
+    {
+        Some(runtime::preset_scope::UpdateBinding::Paused) => {
+            return Err(AppError::invalid_argument(messages::text(
+                "ui.runtime.local.520",
+                &[],
+            )));
+        }
+        Some(runtime::preset_scope::UpdateBinding::Detached) => {
+            return Err(AppError::invalid_argument(messages::text(
+                "ui.runtime.local.517",
+                &[],
+            )));
+        }
+        _ => {}
+    }
 
     /* 先读一份总账：采用需要"云端新值"，水位需要"云端当前版是谁" —— 两者都在里面 */
     let before = sync_at_with_content(root, user, path, false, content_id)?;
@@ -813,8 +897,7 @@ fn apply_at_with_content(
         .next()
         .unwrap_or(&cloud_path)
         .to_owned();
-    // 身份三格之外的来源信息（平台 / 仓库 / 分支）沿用本机那份记录里的，
-    // 换源不发新版时它们不该被抹掉。
+    // 来源记录身份：新履历写实际取字节的来源（见下），旧履历保持原样。
     let previous = runtime::provenance::parse(&local_text);
     let identity_of_prev = previous
         .as_ref()
@@ -832,6 +915,7 @@ fn apply_at_with_content(
             "compat": facts_before.as_ref().map(|f| f.compatibility.is_some()),
         })),
     );
+    let fetch_identity = runtime::source::current_identity(root).ok().flatten();
     let mut next = if remaining == 0 {
         /* 整份接受这一版：追加一条履历（**旧条目一个字不改**） */
         let dev_rev = catalog.development_revision.as_deref().and_then(|r| {
@@ -841,9 +925,19 @@ fn apply_at_with_content(
         let is_dev = dev_rev.is_some();
         let version = SourceRef {
             file: Some(cloud_path),
-            platform: identity_of_prev.platform,
-            repo: identity_of_prev.repo,
-            branch: identity_of_prev.branch,
+            /* 新履历写**实际取字节的来源**（当前镜像）；旧履历保持原样 */
+            platform: fetch_identity
+                .as_ref()
+                .map(|i| i.platform.clone())
+                .or(identity_of_prev.platform),
+            repo: fetch_identity
+                .as_ref()
+                .map(|i| i.repo.clone())
+                .or(identity_of_prev.repo),
+            branch: fetch_identity
+                .as_ref()
+                .map(|i| i.git_ref.clone())
+                .or(identity_of_prev.branch),
             /* 开发快照没有正式 Tag 发布时间：at 留空，不拿 catalog.publishedAt 顶。
             正式目录维持"来源版本时间 = 目录发布时刻"的原口径。 */
             at: if is_dev {
@@ -976,7 +1070,7 @@ fn apply_at_with_content(
             build_fingerprint: Some(crate::build_fingerprint()),
             path: Some(path.to_owned()),
             cloud_file: Some(cloud_file.clone()),
-            source_ref,
+            source_ref: source_ref.clone(),
             catalog_id: catalog.catalog_id.clone(),
             revision: Some(catalog.revision.clone()),
             published_at: catalog.published_at.clone(),
@@ -1000,6 +1094,10 @@ fn apply_at_with_content(
             legacy_record_id: None,
             legacy_kind: None,
             partial: remaining > 0,
+            logical_key: ident.logical_key.clone(),
+            track: ident.track.clone(),
+            origin_source: source_ref.clone(),
+            fetch_source: fetch_identity.as_ref().map(|i| i.key()),
         };
         ident.append_transaction(tx);
     }
@@ -1662,11 +1760,21 @@ mod tests {
              * 摘要）：真实下载会在那一刻把这些写进文件尾部。只写一半时判定必然
              * 走「说不清」—— 那正是这条判据要覆盖的另一档（见缺失身份那条测试）。
              */
+            /* 当前生效源身份（测试环境可能注入了默认构建源）；来源记录与它对齐，
+             * 这样分支守卫（实例更新线 = 当前分支）在测试里也成立。 */
+            let identity = runtime::source::current_identity(&root)
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| crate::runtime::source_identity::SourceIdentity {
+                    platform: "github".to_owned(),
+                    repo: "mucoreben/mkpsupportease".to_owned(),
+                    git_ref: "main".to_owned(),
+                });
             let version = preset::model::SourceRef {
                 file: Some(cloud_label.clone()),
-                platform: Some("github".to_owned()),
-                repo: Some("mucoreben/mkpsupportease".to_owned()),
-                branch: Some("main".to_owned()),
+                platform: Some(identity.platform.clone()),
+                repo: Some(identity.repo.clone()),
+                branch: Some(identity.git_ref.clone()),
                 at: Some("2026-10-31T00:00:00Z".to_owned()),
                 sha256: Some(based_sha.clone()),
                 catalog: Some("support-ease".to_owned()),
@@ -1689,11 +1797,6 @@ mod tests {
             /* 真实下载会在 `run/provenance.json` 记一笔「下载那一刻目录的 publishedAt」。
             测试也走这本真账 —— 「基于哪一版」不能只靠文件头（新产物没有 release_time）。 */
             std::fs::create_dir_all(root.join("run")).unwrap();
-            let identity = crate::runtime::source_identity::SourceIdentity {
-                platform: "github".to_owned(),
-                repo: "mucoreben/mkpsupportease".to_owned(),
-                git_ref: "main".to_owned(),
-            };
             let stamp = crate::runtime::source_ledger::CatalogStamp {
                 release_tag: Some("preset-v0.0.1.7"),
                 release_version: Some("0.0.1.7"),

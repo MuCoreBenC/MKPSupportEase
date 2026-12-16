@@ -1094,6 +1094,35 @@ export default function AssetsPage({
                         ? `${words.build[cur.buildState]?.label ?? cur.buildState} · 产物文件${insp.exists ? '在' : '不在'}`
                         : `台账登记着 · 文件${insp.exists ? '在' : '不在'}`}
                     </span>
+                    {insp.sourceSnapshot !== null && (
+                      <>
+                        <span className={s.kvKey}>Git 来源</span>
+                        <span className={`${s.kvVal} ${s.mono}`}>
+                          {insp.sourceSnapshot.repository !== null ? (
+                            <>
+                              {insp.sourceSnapshot.platform ?? ''} · {insp.sourceSnapshot.repository}
+                              {insp.sourceSnapshot.gitRef !== null ? ` · ${insp.sourceSnapshot.gitRef}` : ''}
+                            </>
+                          ) : (
+                            <span className={s.kvDim}>未知</span>
+                          )}
+                        </span>
+                        <span className={s.kvKey}>来源提交</span>
+                        <span className={`${s.kvVal} ${s.mono}`}>
+                          {insp.sourceSnapshot.commit !== null ? (
+                            insp.sourceSnapshot.commit
+                          ) : (
+                            <span className={s.kvDim}>
+                              {insp.sourceSnapshot.dirty ? '工作区有未提交修改，未知' : '未知'}
+                            </span>
+                          )}
+                        </span>
+                        <span className={s.kvKey}>仓库内路径</span>
+                        <span className={`${s.kvVal} ${s.mono}`}>
+                          {insp.sourceSnapshot.repoPath}
+                        </span>
+                      </>
+                    )}
                   </div>
                 )}
                 <p className={s.note}>

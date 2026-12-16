@@ -627,6 +627,10 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         // 用户线（用户自己的预设，住 <appDataDir>/user/presets-local）
         ipc::local::get_local_preset_files,
         ipc::local::get_preset_transactions,
+        ipc::local::set_preset_update_binding,
+        ipc::local::rebind_preset_upstream,
+        ipc::local::migrate_local_layout,
+        ipc::local::set_logical_preset_name,
         ipc::local::read_local_preset_text,
         // 备注覆盖账 + 改归属（客户端副标题 / 复制出来的那份标机型版本）
         ipc::local::get_preset_remarks,
@@ -750,6 +754,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::catalog::get_client_identity,
         ipc::catalog::get_preset_source,
         ipc::catalog::set_preset_source,
+        ipc::catalog::set_preset_branch,
         ipc::catalog::clear_preset_source,
         // 界面偏好（2026-10-12 深色模式那一刀）：主题（浅 / 深 / 跟随系统）——
         // 落 AppState 的 theme 格，读一次写一次，不联网
@@ -870,6 +875,10 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         // 用户线（用户自己的预设，住 <appDataDir>/user/presets-local）
         ipc::local::get_local_preset_files,
         ipc::local::get_preset_transactions,
+        ipc::local::set_preset_update_binding,
+        ipc::local::rebind_preset_upstream,
+        ipc::local::migrate_local_layout,
+        ipc::local::set_logical_preset_name,
         ipc::local::read_local_preset_text,
         // 备注覆盖账 + 改归属（与上面那份清单一字不差 —— 2026-10-09 对齐：这三条
         // 原来只在客户端那份里，工作台构建里发它们会落到 NOT_IMPLEMENTED）
@@ -985,6 +994,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::catalog::get_client_identity,
         ipc::catalog::get_preset_source,
         ipc::catalog::set_preset_source,
+        ipc::catalog::set_preset_branch,
         ipc::catalog::clear_preset_source,
         // 界面偏好（2026-10-12）：主题 —— 与客户端那份清单一字不差
         ipc::prefs::get_theme,

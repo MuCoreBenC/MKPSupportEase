@@ -138,3 +138,25 @@
 - 验收样本：`A1-fast261111.toml` 更新后身份 ID 不变；`current_version.sourceSha256`
   指向云端当前版；兼容三行按 `compat::judge_snapshot_now` 给出结论；精确匹配不到时仍
   显示未知并记录原因。
+
+## 8. 四层身份与更新绑定三态（2026-12-16 第二轮）
+
+- 逻辑预设键 `logical_key`：下载原件暂用上游 `asset_key`；复制 / 导入生成自己的
+  `local:<pid>`，上游资产键只保留在 `based_on` / `upstream` 来源谱系里，不作为自身逻辑身份。
+- `based_on` 只作来源谱系展示与显式重新绑定默认值，不参与 `based_on` 更新判定、
+  云端文件定位或当前兼容解析；兼容解析只认身份 `current_version` 或显式重新绑定的上游。
+- 修改机型 / 版本只改文件头两行与读取归属，不改变自身 `logical_key`、`based_on`、
+  `upstream`、`update_binding`、`track`；旧文件中的 `own_attribution` 只作只读兼容，
+  对账时折算为 `Detached`。新写入不再添加永久脱离标记。
+- 更新绑定三态（每本地实例，后端身份账为真源）：
+  - `Following`：参与更新匹配、提示、云端认领与写入。
+  - `Paused`：暂停跟随；保留身份、来源、更新线与全部历史；不检查不提示不认领不写入；
+    可直接恢复为 `Following`。
+  - `Detached`：完全分离；不参与更新；普通开关不能恢复到 `Following`，只能经显式
+    `rebind_preset_upstream` 校验（逻辑键、机型/版本、目录唯一性）后进入 `Following`。
+- 复制 / 导入默认 `Detached`；下载原件默认 `Following`；旧复制件的全局
+  `copiesFollowCloud` 仅作未迁移绑定的只读兼容，新模型以每实例绑定为准。
+- 操作与层矩阵（测试固化）：切换镜像 → 只改实际取数来源（不改 pid）；切换分支 →
+  只改当前更新线与显示范围（不改 pid）；更新 → 改当前实例内容（不改 pid）；复制 →
+  新建实例与逻辑身份（新 pid）；暂停 / 恢复跟随 → 只改绑定状态（不改 pid）；重新绑定 →
+  只改上游关联（不改 pid）；本地改名 → 只改实例路径（不改 pid）。

@@ -50,12 +50,32 @@ struct Dirs {
     by_key: BTreeMap<String, String>,
 }
 
+/// 更新线键（忽略 platform）：同仓库同分支的 Gitee / GitHub 镜像共用一格目录。
+fn track_key_of(identity: &SourceIdentity) -> String {
+    format!("{}@{}", identity.repo, identity.git_ref)
+}
+
 /// 当前身份该落哪个文件夹。`None` 只在没有身份时出现（调用方自己传 `None`）。
+///
+/// 镜像共享：同仓库同分支（不同 platform）共用一个目录；旧映射仍按完整 key 读出来
+/// 作为兜底，找到后顺手把新键记进映射（只增不改）。
 pub fn folder_for(root: &Path, identity: &SourceIdentity) -> Result<Option<String>, AppError> {
-    let key = identity.key();
+    let key = track_key_of(identity);
     let mut dirs = load(root);
     if let Some(dir) = dirs.by_key.get(&key) {
         return Ok(Some(dir.clone()));
+    }
+    /* 旧映射（按完整 `platform#repo@ref`）里已有同一 repo+ref ⇒ 复用原目录并记新键 */
+    let legacy_suffix = format!("#{}@{}", identity.repo, identity.git_ref);
+    if let Some((_, dir)) = dirs
+        .by_key
+        .iter()
+        .find(|(k, _)| k.ends_with(&legacy_suffix))
+        .map(|(k, v)| (k.clone(), v.clone()))
+    {
+        dirs.by_key.insert(key, dir.clone());
+        save(root, &dirs)?;
+        return Ok(Some(dir));
     }
     let used: BTreeSet<&str> = dirs.by_key.values().map(String::as_str).collect();
     let base = if identity.git_ref.is_empty() || identity.git_ref == NO_REF {
@@ -68,6 +88,28 @@ pub fn folder_for(root: &Path, identity: &SourceIdentity) -> Result<Option<Strin
     dirs.by_key.insert(key, dir.clone());
     save(root, &dirs)?;
     Ok(Some(dir))
+}
+
+/// 新的分层布局落点：`presets-local/<machineId>/<versionId>/<track-folder>/<file>`
+/// （数据源镜像不进入目录层级；身份仍由元数据决定，不靠目录名反推）。
+/// 任一身份片段缺失返回 `None`，由调用方回落到旧的分支目录。
+pub fn track_layout_dir(machine_id: &str, version_id: &str, git_ref: &str) -> Option<String> {
+    let clean_seg = |s: &str| {
+        let s = s.trim();
+        if s.is_empty()
+            || s == "."
+            || s == ".."
+            || s.chars().any(|c| matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+        {
+            None
+        } else {
+            Some(s.to_owned())
+        }
+    };
+    let m = clean_seg(machine_id)?;
+    let v = clean_seg(version_id)?;
+    let track = clean(git_ref);
+    Some(format!("{m}/{v}/{track}"))
 }
 
 /// 只读：这个身份之前分配过哪个文件夹（没有就是 `None`）。界面不写盘。
@@ -219,6 +261,15 @@ mod tests {
         let two = folder_for(t.path(), &id("gitee", "b/two", "main")).unwrap();
         assert_eq!(one.as_deref(), Some("main"));
         assert_eq!(two.as_deref(), Some("main-2"));
+    }
+
+    /// 同仓库同分支的不同镜像（Gitee / GitHub）共用一个目录（镜像不进入目录层级）
+    #[test]
+    fn mirrors_of_the_same_track_share_a_folder() {
+        let t = tmp();
+        let gitee = folder_for(t.path(), &id("gitee", "mucorebenc/mkpsupportease", "feat/x")).unwrap();
+        let github = folder_for(t.path(), &id("github", "mucorebenc/mkpsupportease", "feat/x")).unwrap();
+        assert_eq!(gitee, github);
     }
 
     /// 没有 ref 的源按主机 + 路径分目录；只有调用方没有身份才是 `None`

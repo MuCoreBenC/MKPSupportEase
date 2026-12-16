@@ -45,11 +45,12 @@ describe('来源隔离', () => {
     expect(sourceLabelOf('custom#127.0.0.1:8787/delivery@-')).toBe('127.0.0.1:8787/delivery')
   })
 
-  it('同一个 ref、不同仓库或自建源地址都互不认领；无来源照旧参与', () => {
+  it('同一更新线（仓库+分支）忽略镜像平台；不同仓库/分支/自建源地址互不认领', () => {
     const current = 'github#o/r@main'
     expect(sourceMatches(current, current)).toBe(true)
     expect(sourceMatches('github#other/r@main', current)).toBe(false)
-    expect(sourceMatches('gitee#o/r@main', current)).toBe(false)
+    expect(sourceMatches('gitee#o/r@main', current)).toBe(true)
+    expect(sourceMatches('gitee#o/r@feat/x', current)).toBe(false)
     expect(
       sourceMatches('custom#127.0.0.1:8787/delivery@-', 'custom#127.0.0.1:8788/delivery@-'),
     ).toBe(false)
@@ -61,7 +62,11 @@ describe('来源隔离', () => {
     const current = 'github#o/r@main'
     const other = 'gitee#o/r@main'
     expect(sourceKept(current, true, 'current', current)).toBe(true)
-    expect(sourceKept(other, true, 'current', current)).toBe(false)
+    expect(sourceKept(other, true, 'current', current)).toBe(true)
+    expect(
+      sourceKept('gitee#o/r@feat/x', true, 'current', current),
+      '不同分支才藏起来',
+    ).toBe(false)
     expect(sourceKept(null, false, 'current', current)).toBe(true)
 
     expect(sourceKept(other, true, 'all', current)).toBe(true)
@@ -401,6 +406,25 @@ describe('永久脱离', () => {
     expect(isDetachedCopy(row(true), true)).toBe(true)
     expect(isDetachedCopy(row(true, 'current'), true)).toBe(true)
     expect(isDetachedCopy(row(false), false)).toBe(false)
+  })
+
+  it('后端每实例更新绑定优先：paused / detached 不跟随、following 跟随（含复制件）', () => {
+    const bound = (
+      updateBinding: 'following' | 'paused' | 'detached',
+      extra: Record<string, unknown> = {},
+    ) =>
+      ({
+        scope: 'local',
+        origin: 'local',
+        provenanceKind: 'copy',
+        basedOn: 'outdated',
+        updateBinding,
+        ...extra,
+      }) as unknown as Parameters<typeof isDetachedCopy>[0]
+    expect(isDetachedCopy(bound('detached'), false)).toBe(true)
+    expect(isDetachedCopy(bound('paused'), false)).toBe(true)
+    expect(isDetachedCopy(bound('following'), false)).toBe(false)
+    expect(isDetachedCopy(bound('detached', { ownAttribution: true }), true)).toBe(true)
   })
 })
 

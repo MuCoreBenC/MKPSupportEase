@@ -345,6 +345,7 @@ mod tests {
             custom_url: Some("https://gitee.com/o/r/raw/main/presets/delivery/source.json".into()),
             custom_shape: super::super::source::CustomShape::Unset,
             custom_resolved: None,
+            branch: None,
         };
         assert_eq!(
             identity_of(&custom).map(|i| i.key()),

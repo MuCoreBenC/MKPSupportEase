@@ -173,6 +173,10 @@ pub struct Catalog {
     /// 不进 [`revision_of`]。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_updated_commit: Option<String>,
+    /// 逐资产 Git 来源快照（键 = `files[].path`）。生成阶段才有；旧目录缺这一格 ⇒ 空表。
+    /// 不进 [`revision_of`]。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub asset_source_snapshots: BTreeMap<String, super::source_snapshot::AssetSourceSnapshot>,
 }
 
 /// 资产类型。两类独立管理版本：MKP 按客户端兼容性选择，切片器直接取最新。
@@ -1025,6 +1029,7 @@ impl Catalog {
                 compatibility_rules: Vec::new(),
                 source_updated_at: None,
                 source_updated_commit: None,
+                asset_source_snapshots: BTreeMap::new(),
             },
             missing,
         )

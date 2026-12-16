@@ -405,6 +405,8 @@ export const bridgeApi: MkpApi = {
   setPresetSource: (mode, customUrl, opId) =>
     call('setPresetSource', 'set_preset_source', { mode, customUrl: customUrl ?? null, opId: opId ?? null }, opId),
   clearPresetSource: () => call('clearPresetSource', 'clear_preset_source'),
+  setPresetBranch: (branch) =>
+    call('setPresetBranch', 'set_preset_branch', { branch: branch ?? null }),
   /* 前端那两格偏好的出厂档（2026-11-18）：切片器 / 重新切片提示住在 localStorage，
      壳读不到 ⇒ 出厂值从 `presets/client-defaults.toml` 的 `[Client]` 段递过来 */
   getClientDefaults: () => call('getClientDefaults', 'get_client_defaults'),
@@ -435,6 +437,25 @@ export const bridgeApi: MkpApi = {
   getCopiesFollowCloud: () => call('getCopiesFollowCloud', 'get_copies_follow_cloud'),
   setCopiesFollowCloud: (enabled) =>
     call('setCopiesFollowCloud', 'set_copies_follow_cloud', { enabled }),
+  setPresetUpdateBinding: (identityId, path, binding) =>
+    call('setPresetUpdateBinding', 'set_preset_update_binding', {
+      identityId: identityId ?? null,
+      path: path ?? null,
+      binding,
+    }),
+  rebindPresetUpstream: (identityId, path, assetKey) =>
+    call('rebindPresetUpstream', 'rebind_preset_upstream', {
+      identityId: identityId ?? null,
+      path: path ?? null,
+      assetKey,
+    }),
+  migrateLocalLayout: (dryRun) =>
+    call('migrateLocalLayout', 'migrate_local_layout', { dryRun: dryRun ?? false }),
+  setLogicalPresetName: (logicalKey, name) =>
+    call('setLogicalPresetName', 'set_logical_preset_name', {
+      logicalKey,
+      name: name ?? null,
+    }),
   /* 预设页偏好第二项（2026-11-01）：「使用之后自动复制后处理脚本」—— 同一格 presets。
      后端只保管这一档；换完「使用中」要不要顺手抄一遍，判断在前端 `autoCopy.ts` */
   getAutoCopyScript: () => call('getAutoCopyScript', 'get_auto_copy_script'),

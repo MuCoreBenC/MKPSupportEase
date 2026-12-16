@@ -745,10 +745,17 @@ export function sourceLabelOf(key: string | null | undefined): string | null {
  *
  * - 没配当前源 ⇒ 一律算（无从隔离）
  * - 这一份没有来源记录 ⇒ 算（导入 / 老副本）
- * - 两边都有且完整身份不同 ⇒ 不算（**哪怕 ref 相同、只是仓库或自建源地址不同**）
+ * - 两边都有：**忽略镜像平台**（`github#repo@ref` 与 `gitee#repo@ref` 是同一更新线的
+ *   不同镜像，切换镜像不该改变列表里有哪些预设）；仓库或分支不同才不算。
  */
 export function sourceMatches(mine: string | null, current: string | null): boolean {
-  return current === null || mine === null || mine === current
+  if (current === null || mine === null) return true
+  if (mine === current) return true
+  const trackOf = (key: string): string => {
+    const hash = key.indexOf('#')
+    return hash >= 0 ? key.slice(hash + 1) : key
+  }
+  return trackOf(mine) === trackOf(current)
 }
 
 /**
@@ -1350,7 +1357,10 @@ export const PARAMS_TEXT = {
  */
 export function isDetachedCopy(row: PresetTableRow, copiesFollow: boolean): boolean {
   if (row.scope !== 'local') return false
-  /* 永久脱离不受「复制件跟着云端更新」开关影响，改回原值也照样算改过 */
+  /* 后端每实例更新绑定是唯一真源：Following 才跟随；Paused / Detached 都不跟随 */
+  if (row.updateBinding === 'paused' || row.updateBinding === 'detached') return true
+  if (row.updateBinding === 'following') return false
+  /* 旧数据未迁移绑定：永久脱离不受全局开关影响；复制 / 导入按旧全局开关降级 */
   if (row.ownAttribution === true) return true
   if (copiesFollow) return false
   return row.provenanceKind === 'copy' || row.provenanceKind === 'import'
@@ -2037,6 +2047,16 @@ export interface PresetRowBase {
   identityId?: string | null
   /** 旧键别名（旧 contentId / 旧路径）：读旧置顶 / 备注 / 用量时回退 */
   legacyKeys?: string[]
+  /** 自己的逻辑预设键（下载原件 = asset_key；复制 / 导入 = local:<pid>） */
+  logicalKey?: string | null
+  /** 复制 / 导入的来源谱系 */
+  basedOnRef?: import('../../api/contract').PresetBasedOnRef | null
+  /** 上游引用（恢复绑定 / 上游改名定位） */
+  upstream?: import('../../api/contract').PresetUpstreamRef | null
+  /** 每实例后端更新绑定：`following` 跟随上游更新；`detached` 暂停 */
+  updateBinding?: import('../../api/contract').PresetUpdateBinding | null
+  /** 所属更新线（ignoring mirror） */
+  track?: import('../../api/contract').PresetTrackKey | null
   /** 云端行认领者在本机相对用户根的路径（下载/更新记录用它查历史） */
   localPath?: string | null
   /** 备注覆盖账里有没有这一份的覆盖（含旧键别名命中） */
@@ -3302,6 +3322,11 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
         rowKey: `local:${machineId}:${stableKey}`,
         contentId: f.contentId ?? null,
         identityId,
+        logicalKey: f.logicalKey ?? null,
+        basedOnRef: f.basedOnRef ?? null,
+        upstream: f.upstream ?? null,
+        updateBinding: f.updateBinding ?? null,
+        track: f.track ?? null,
         legacyKeys,
         releaseVersion: f.basedOnFacts?.sourceReleaseVersion ?? null,
         sourceAssetKey: assetKey,

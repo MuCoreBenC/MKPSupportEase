@@ -320,6 +320,13 @@ fn commit_fetch_via_tx(
         legacy_record_id: None,
         legacy_kind: None,
         partial: false,
+        logical_key: new_identity.logical_key.clone(),
+        track: new_identity.track.clone(),
+        origin_source: record
+            .source_ref
+            .clone()
+            .or_else(|| identity.map(|i| i.key())),
+        fetch_source: identity.map(|i| i.key()),
     };
     new_identity.append_transaction(tx);
     let ledger = runtime::source_ledger::make_download_entry(
@@ -553,6 +560,8 @@ pub struct PresetSourceDto {
     /// 判定那条链在 `runtime::local::based_on`，它自己问同一处 [`identity_of`]。
     /// 认不出（没配源 / 地址解析不了）就是 `null`，不编。
     pub identity: Option<String>,
+    /// 更新分支（与下载镜像分开）；`null` = 用镜像地址自带的分支
+    pub branch: Option<String>,
 }
 
 /// 生效值的装配：按盘上选中的模式 → 界面那一格。
@@ -585,6 +594,7 @@ fn source_dto(root: &Path) -> Result<Option<PresetSourceDto>, AppError> {
         default_mode: mode_wire(runtime::source::DEFAULT_MODE),
         builtin_default: runtime::source::builtin_default(),
         identity,
+        branch: runtime::app_state::preset_source(root)?.and_then(|s| s.branch),
     }))
 }
 
@@ -620,6 +630,8 @@ pub async fn set_preset_source(
     op_id: Option<String>,
 ) -> Result<PresetSourceDto, AppError> {
     let root = internal_root(&app)?;
+    /* 镜像切换保留用户选定的更新分支：镜像与分支是两个维度 */
+    let prev_branch = runtime::app_state::preset_source(&root)?.and_then(|s| s.branch);
     let mode = runtime::source::SourceMode::parse(mode.trim()).ok_or_else(|| {
         AppError::invalid_argument(messages::text(
             "ui.ipc.catalog.052",
@@ -655,11 +667,22 @@ pub async fn set_preset_source(
                         }
                     };
                     op.stage("source_probed", None);
-                    let source = runtime::source::make_source(mode, Some(&raw), probed.shape)?
-                        .with_resolved(&probed.bootstrap_url)?;
+                    let mut source =
+                        runtime::source::make_source(mode, Some(&raw), probed.shape)?
+                            .with_resolved(&probed.bootstrap_url)?;
+                    source.branch = prev_branch.clone();
+                    let prev_identity = runtime::source::current_identity(&root).ok().flatten();
                     if let Err(e) = runtime::app_state::set_preset_source(&root, source) {
                         op.fail_with("source_saved", &e);
                         return Err(e);
+                    }
+                    let next_identity = runtime::source::current_identity(&root).ok().flatten();
+                    if let Err(e) = runtime::identity_ops::record_source_switch(
+                        &root,
+                        prev_identity.as_ref(),
+                        next_identity.as_ref(),
+                    ) {
+                        tracing::warn!(error = %e.message, "来源切换事务没记进去（不影响切换本身）");
                     }
                     op.stage(
                         "source_saved",
@@ -694,11 +717,21 @@ pub async fn set_preset_source(
                 Some(serde_json::json!({ "modeBefore": mode_before })),
             );
             op.skip("source_probed", "builtin_source_not_probed");
-            let source =
+            let mut source =
                 runtime::source::make_source(mode, None, runtime::source::CustomShape::Unset)?;
+            source.branch = prev_branch.clone();
+            let prev_identity = runtime::source::current_identity(&root).ok().flatten();
             if let Err(e) = runtime::app_state::set_preset_source(&root, source) {
                 op.fail_with("source_saved", &e);
                 return Err(e);
+            }
+            let next_identity = runtime::source::current_identity(&root).ok().flatten();
+            if let Err(e) = runtime::identity_ops::record_source_switch(
+                &root,
+                prev_identity.as_ref(),
+                next_identity.as_ref(),
+            ) {
+                tracing::warn!(error = %e.message, "来源切换事务没记进去（不影响切换本身）");
             }
             op.stage(
                 "source_saved",
@@ -728,6 +761,53 @@ pub async fn clear_preset_source(app: AppHandle) -> Result<Option<PresetSourceDt
         runtime::app_state::clear_preset_source(&root)?;
         super::notify_app_state(&app);
         source_dto(&root)
+    })
+}
+
+/// 切换「更新分支」（与下载镜像分开）：只改数据源设置里的 ref，不动预设文件。
+#[tauri::command]
+pub async fn set_preset_branch(
+    app: AppHandle,
+    branch: Option<String>,
+) -> Result<PresetSourceDto, AppError> {
+    traced("setPresetBranch", |_| {
+        let root = internal_root(&app)?;
+        let cleaned = branch
+            .map(|b| b.trim().to_owned())
+            .filter(|b| !b.is_empty());
+        if let Some(b) = &cleaned {
+            if b.contains("..") || b.contains('\\') || b.chars().any(char::is_whitespace) {
+                return Err(AppError::invalid_argument(messages::text(
+                    "ui.ipc.catalog.518",
+                    &[],
+                )));
+            }
+        }
+        let mut source = match runtime::app_state::preset_source(&root)? {
+            Some(s) => s,
+            None => runtime::source::make_source(
+                runtime::source::DEFAULT_MODE,
+                None,
+                runtime::source::CustomShape::Unset,
+            )?,
+        };
+        source.branch = cleaned;
+        let expected = runtime::source::SourceMode::parse(source.mode.wire())
+            .unwrap_or(runtime::source::DEFAULT_MODE);
+        debug_assert_eq!(expected, source.mode);
+        let prev_identity = runtime::source::current_identity(&root).ok().flatten();
+        runtime::app_state::set_preset_source(&root, source)?;
+        let next_identity = runtime::source::current_identity(&root).ok().flatten();
+        if let Err(e) = runtime::identity_ops::record_source_switch(
+            &root,
+            prev_identity.as_ref(),
+            next_identity.as_ref(),
+        ) {
+            tracing::warn!(error = %e.message, "来源切换事务没记进去（不影响切换本身）");
+        }
+        super::notify_app_state(&app);
+        source_dto(&root)?
+            .ok_or_else(|| AppError::internal(messages::text("ui.ipc.catalog.053", &[])))
     })
 }
 
@@ -1419,17 +1499,45 @@ pub async fn fetch_cloud_preset(
                     .map(|id| runtime::branch_dir::folder_for(&root, id))
                     .transpose()?
                     .flatten();
-                let rel = match &branch_dir {
-                    Some(dir) => {
-                        format!("{}/{dir}/{}", crate::fsx::paths::LOCAL_DIR, file.file_name)
-                    }
-                    None => format!("{}/{}", crate::fsx::paths::LOCAL_DIR, file.file_name),
+                /* 新布局：presets-local/<机型>/<版本>/<更新线>/<文件>；缺身份片段回落旧分支目录 */
+                let layout_dir = identity.as_ref().and_then(|id| {
+                    runtime::branch_dir::track_layout_dir(
+                        &file.machine_id,
+                        &file.version_id,
+                        &id.git_ref,
+                    )
+                });
+                let dir_here = layout_dir.or(branch_dir.clone());
+                /* 跨镜像复用：同一逻辑预设 + 同一更新线已有本地实例时复用它的 pid 与路径，
+                 * 不因镜像不同另落第二份文件（目标目录/资产唯一性校验在服务里做）。 */
+                let existing = runtime::identity_ops::find_existing_instance(
+                    &root,
+                    &user,
+                    &catalog,
+                    &asset_key,
+                    identity.as_ref(),
+                )?;
+                let rel = match &existing {
+                    Some(hit) => hit.path.clone(),
+                    None => match &dir_here {
+                        Some(dir) => {
+                            format!("{}/{dir}/{}", crate::fsx::paths::LOCAL_DIR, file.file_name)
+                        }
+                        None => format!("{}/{}", crate::fsx::paths::LOCAL_DIR, file.file_name),
+                    },
                 };
-                let rename_rel = match &branch_dir {
+                let existing_dir = existing.as_ref().and_then(|hit| {
+                    hit.path
+                        .strip_prefix(&format!("{}/", crate::fsx::paths::LOCAL_DIR))
+                        .and_then(|rest| rest.rsplit_once('/'))
+                        .map(|(dir, _)| dir.to_owned())
+                });
+                let rename_dir = existing_dir.or(dir_here);
+                let rename_rel = match &rename_dir {
                     Some(dir) => format!(
                         "{}/{dir}/{}",
                         crate::fsx::paths::LOCAL_DIR,
-                        untaken_name(&user, branch_dir.as_deref(), &file.file_name)
+                        untaken_name(&user, rename_dir.as_deref(), &file.file_name)
                     ),
                     None => format!(
                         "{}/{}",
@@ -1574,10 +1682,10 @@ pub async fn fetch_cloud_preset(
                      * 用户点了"导入"，或目标被改过归属的那份占着：自动改一个**没被占的**
                      * 名字落一份新的。原来那份一个字节不动 —— 两份内容并存是用户要的。
                      */
-                    let name = untaken_name(&user, branch_dir.as_deref(), &file.file_name);
+                    let name = untaken_name(&user, rename_dir.as_deref(), &file.file_name);
                     let text = runtime::delivery::cloud_text(&root, &file)?;
                     let dir = crate::fsx::paths::LOCAL_DIR;
-                    let rel = match &branch_dir {
+                    let rel = match &rename_dir {
                         Some(sub) => format!("{dir}/{sub}/{name}"),
                         None => format!("{dir}/{name}"),
                     };
@@ -1671,7 +1779,7 @@ pub async fn fetch_cloud_preset(
                         file.file_name.clone(),
                         rel.clone(),
                         Some(rel),
-                        Some(untaken_name(&user, branch_dir.as_deref(), &file.file_name)),
+                        Some(untaken_name(&user, rename_dir.as_deref(), &file.file_name)),
                         None,
                     )
                 };

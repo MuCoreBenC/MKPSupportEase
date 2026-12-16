@@ -55,6 +55,90 @@ function sourceChangeOf() {
   if (!commit || !/^[0-9a-f]{40}$|^[0-9a-f]{64}$/.test(commit) || !at) return null
   return { commit, at }
 }
+/** 平台与仓库：与 Rust runtime::source_snapshot::parse_repo_remote 同口径。 */
+function parseRepoRemote(url) {
+  const raw = (url ?? '').trim()
+  if (!raw) return [null, null]
+  let host = ''
+  let path = ''
+  const scheme = raw.indexOf('://')
+  if (scheme >= 0) {
+    const rest = raw.slice(scheme + 3)
+    const slash = rest.indexOf('/')
+    const hostRaw = slash >= 0 ? rest.slice(0, slash) : rest
+    host = (hostRaw.split('@').pop() ?? hostRaw).toLowerCase()
+    path = (slash >= 0 ? rest.slice(slash) : '').replace(/^\/+|\/+$/g, '')
+  } else {
+    const colon = raw.indexOf(':')
+    if (colon < 0) return [null, null]
+    const hostRaw = raw.slice(0, colon)
+    host = (hostRaw.split('@').pop() ?? hostRaw).toLowerCase()
+    path = raw.slice(colon + 1).replace(/^\/+|\/+$/g, '')
+  }
+  path = path.replace(/\.git$/, '').replace(/^\/+|\/+$/g, '')
+  if (!path) return [null, null]
+  let platform = host
+  if (host === 'github.com' || host.endsWith('.githubusercontent.com')) platform = 'github'
+  else if (host === 'gitee.com' || host === 'raw.gitee.com') platform = 'gitee'
+  if (platform === 'github' || platform === 'gitee') {
+    const [owner, repo] = path.split('/')
+    if (!owner || !repo) return [null, null]
+    return [platform, `${owner.toLowerCase()}/${repo.toLowerCase()}`]
+  }
+  return [platform, `${host}/${path}`]
+}
+
+/** 逐资产 Git 来源快照：键 = catalog.files[].path（与 Rust attach_asset_snapshots 同形）。 */
+function assetSourceSnapshots(catalog) {
+  if (!catalog.files?.length) return undefined
+  const git = (args) => spawnSync('git', args, { cwd: ROOT, encoding: 'utf8' })
+  const inside = git(['rev-parse', '--is-inside-work-tree'])
+  const inRepo = inside.status === 0 && (inside.stdout ?? '').trim() === 'true'
+  const dirty = sourceChangeOf() === null
+  const commitRaw = inRepo ? (git(['rev-parse', 'HEAD']).stdout ?? '').trim() : ''
+  const commit = inRepo && !dirty && /^([0-9a-f]{40}|[0-9a-f]{64})$/.test(commitRaw) ? commitRaw : null
+  const refRaw = inRepo
+    ? (git(['symbolic-ref', '--quiet', '--short', 'HEAD']).stdout ?? '').trim() ||
+      (git(['describe', '--tags', '--exact-match']).stdout ?? '').trim()
+    : ''
+  const [platform, repository] = parseRepoRemote(
+    inRepo ? (git(['remote', 'get-url', 'origin']).stdout ?? '').trim() : '',
+  )
+  const out = {}
+  for (const file of catalog.files) {
+    let rel = null
+    if (file.kind === 'mkp_preset') {
+      const product = join(ROOT, 'presets', 'delivery', 'mkp', 'presets', file.fileName)
+      const bundled = join(ROOT, 'crates', 'preset', 'assets', 'presets', file.fileName)
+      if (existsSync(product)) rel = `presets/delivery/mkp/presets/${file.fileName}`
+      else if (existsSync(bundled)) rel = `crates/preset/assets/presets/${file.fileName}`
+    } else if (file.remoteRoot === 'repo' && file.remotePath) {
+      rel = file.remotePath
+    }
+    if (!rel) continue
+    const abs = join(ROOT, rel)
+    const logicalKey =
+      file.kind === 'mkp_preset'
+        ? file.versionId
+          ? `${file.machineId}/${file.versionId}`
+          : file.machineId
+        : null
+    const snap = {
+      ...(file.assetId ? { assetId: file.assetId } : {}),
+      ...(logicalKey ? { logicalKey } : {}),
+      ...(repository ? { repository } : {}),
+      ...(platform ? { platform } : {}),
+      ...(refRaw ? { gitRef: refRaw } : {}),
+      ...(commit ? { commit } : {}),
+      dirty: dirty || !inRepo,
+      repoPath: rel,
+      ...(existsSync(abs) ? { sha256: sha256(readFileSync(abs)) } : {}),
+    }
+    out[file.path] = snap
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
 const writeJson = (p, obj) => {
   mkdirSync(dirname(p), { recursive: true })
   writeFileSync(p, `${JSON.stringify(obj, null, 2)}\n`)
@@ -256,6 +340,9 @@ catalog.compatibilityRules = bundled.compatibilityRules
 const sourceChange = sourceChangeOf()
 catalog.sourceUpdatedAt = sourceChange?.at ?? null
 catalog.sourceUpdatedCommit = sourceChange?.commit ?? null
+const snapshots = assetSourceSnapshots(catalog)
+if (snapshots) catalog.assetSourceSnapshots = snapshots
+else delete catalog.assetSourceSnapshots
 writeJson(catalogPath, catalog)
 
 /* 下载型静态资产（模型 / 图标 / BBS 配置 / 引导图）统一由唯一人工源登记。

@@ -122,6 +122,10 @@ pub async fn commit_import(
                             if id.fixed.origin_kind.is_none() {
                                 id.fixed.origin_kind = Some("import".to_owned());
                             }
+                            /* 导入是独立实例：自身逻辑键 local:<pid>，默认不跟随上游更新 */
+                            id.logical_key = Some(runtime::preset_scope::local_logical_key(&id.id));
+                            id.update_binding =
+                                Some(runtime::preset_scope::UpdateBinding::Detached);
                         }
                         if let Err(e) = runtime::identity::save(&internal, &store) {
                             tracing::warn!(error = %e.message, "导入身份没写进去（下次读取会补登记）");
