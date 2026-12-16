@@ -1,0 +1,117 @@
+{
+  "schema": 1,
+  "note": "Development-only historical preset samples. Three legacy release batches (0.0.20.5/.3/.2) point at their own variant bytes; current top-level file stays compatible so update/replacement paths can be tested after a forced historical download.",
+  "versions": ["0.0.20.5", "0.0.20.3", "0.0.20.2"],
+  "samples": [
+    {
+      "fileName": "A1_MINI-legacy-modified.toml",
+      "versionId": "LEGACY_MODIFIED",
+      "label": "用户只修改参数值（兼容，普通更新）",
+      "current": { "setValues": { "offset_x": "-0.4", "offset_y": "18.2", "speed_limit": "72" } },
+      "variants": {
+        "0.0.20.5": { "setValues": { "offset_x": "-0.9", "offset_y": "20.1", "speed_limit": "90" } },
+        "0.0.20.3": { "setValues": { "offset_x": "-0.2", "offset_y": "17.5", "fan_speed": "220" }, "removeKeys": ["glue_edge_skip_enabled"] },
+        "0.0.20.2": { "setValues": { "offset_x": "-1.1", "offset_y": "21.0", "speed_limit": "60" } }
+      }
+    },
+    {
+      "fileName": "A1_MINI-legacy-sparse.toml",
+      "versionId": "LEGACY_SPARSE",
+      "label": "旧稀疏预设（缺可选字段，兼容）",
+      "current": { "setValues": { "offset_x": "-0.35", "offset_y": "18.4" } },
+      "variants": {
+        "0.0.20.5": { "removeKeys": ["glue_edge_skip_enabled", "glue_edge_skip_margin", "glue_group_mode", "disk_stagger_angle"] },
+        "0.0.20.3": { "removeSections": ["wiping"] },
+        "0.0.20.2": { "removeKeys": ["first_pen_revitalization_flag", "pen_mount_wait_y", "glue_group_speed_mode", "fast_tower_mode", "glue_edge_skip_enabled"] }
+      }
+    },
+    {
+      "fileName": "A1_MINI-legacy-old-section.toml",
+      "versionId": "LEGACY_OLD_SECTION",
+      "label": "旧段名 / 旧嵌套结构（内容结构不兼容）",
+      "current": { "setValues": { "offset_x": "-0.38", "offset_y": "18.6" } },
+      "variants": {
+        "0.0.20.5": { "append": ["[compat_probe]", "compatProbeA = 1.5", "compatProbeD = 7"] },
+        "0.0.20.3": { "append": ["[legacy]", "old_offset = 1.0"] },
+        "0.0.20.2": { "append": ["[toolhead.offset]", "x = -0.3", "y = 18.1", "z = 4.0"] }
+      }
+    },
+    {
+      "fileName": "A1_MINI-legacy-unknown-key.toml",
+      "versionId": "LEGACY_UNKNOWN_KEY",
+      "label": "未知字段（内容结构不兼容）",
+      "current": { "setValues": { "offset_x": "-0.36", "offset_y": "18.7" } },
+      "variants": {
+        "0.0.20.5": { "insertInSection": { "toolhead": ["legacy_removed_knob = 1"] } },
+        "0.0.20.3": { "insertInSection": { "wiping": ["bed_glue_preheat_mode = \"auto\""] } },
+        "0.0.20.2": { "insertInSection": { "toolhead": ["legacy_removed_knob = 1"], "wiping": ["bed_glue_preheat_mode = \"auto\""] } }
+      }
+    },
+    {
+      "fileName": "A1_MINI-legacy-type-mismatch.toml",
+      "versionId": "LEGACY_TYPE_MISMATCH",
+      "label": "字段类型不匹配（内容结构不兼容）",
+      "current": { "setValues": { "offset_x": "-0.39", "offset_y": "18.8" } },
+      "variants": {
+        "0.0.20.5": { "setValues": { "speed_limit": "\"fast\"" } },
+        "0.0.20.3": { "setValues": { "fan_speed": "\"auto\"" } },
+        "0.0.20.2": { "setValues": { "offset_x": "true" } }
+      }
+    },
+    {
+      "fileName": "A1_MINI-legacy-missing-machine.toml",
+      "versionId": "LEGACY_MISSING_MACHINE",
+      "label": "缺 machine 头（内容结构不兼容）",
+      "current": { "setValues": { "offset_x": "-0.37", "offset_y": "18.9" } },
+      "variants": {
+        "0.0.20.5": { "removeMachineHeader": true },
+        "0.0.20.3": { "removeMachineHeader": true, "setValues": { "offset_x": "-0.8" } },
+        "0.0.20.2": { "removeMachineHeader": true, "removeKeys": ["speed_limit"] }
+      }
+    },
+    {
+      "fileName": "A1_MINI-legacy-broken-syntax.toml",
+      "versionId": "LEGACY_BROKEN_SYNTAX",
+      "label": "用户破坏后的语法错误",
+      "current": { "setValues": { "offset_x": "-0.34", "offset_y": "18.3" } },
+      "variants": {
+        "0.0.20.5": { "append": ["not [valid toml"] },
+        "0.0.20.3": { "rawLine": { "offset_x": "offset_x =" } },
+        "0.0.20.2": { "replaceLine": { "[wiping]": "[wiping" } }
+      }
+    },
+    {
+      "fileName": "A1_MINI-legacy-schema-version.toml",
+      "versionId": "LEGACY_SCHEMA_VERSION",
+      "label": "不支持的 schema_version",
+      "current": { "setValues": { "offset_x": "-0.33", "offset_y": "18.0" } },
+      "variants": {
+        "0.0.20.5": { "schemaVersion": "9" },
+        "0.0.20.3": { "schemaVersion": "4" },
+        "0.0.20.2": { "schemaVersion": "x" }
+      }
+    },
+    {
+      "fileName": "A1_MINI-legacy-user-damaged.toml",
+      "versionId": "LEGACY_USER_DAMAGED",
+      "label": "用户手工破坏 / 混搭字段",
+      "current": { "setValues": { "offset_x": "-0.32", "offset_y": "18.2" } },
+      "variants": {
+        "0.0.20.5": { "removeMachineHeader": true, "insertInSection": { "toolhead": ["hand_edited_knob = 2"] } },
+        "0.0.20.3": { "insertInSection": { "wiping": ["hand_edited_knob = 2"] }, "setValues": { "offset_x": "-0.6" } },
+        "0.0.20.2": { "setValues": { "fan_speed": "true" }, "removeKeys": ["speed_limit", "offset_z"] }
+      }
+    },
+    {
+      "fileName": "A1_MINI-legacy-old-values.toml",
+      "versionId": "LEGACY_OLD_VALUES",
+      "label": "旧版参数值（兼容但待普通更新）",
+      "current": { "setValues": { "offset_x": "-0.41", "offset_y": "18.5", "glue_z_offset": "-0.05" } },
+      "variants": {
+        "0.0.20.5": { "setValues": { "offset_x": "-0.7", "offset_y": "26.3", "glue_z_offset": "0.0", "fan_speed": "255" } },
+        "0.0.20.3": { "setValues": { "offset_x": "-0.2", "offset_y": "17.0", "glue_z_offset": "-0.1", "fan_speed": "200" } },
+        "0.0.20.2": { "setValues": { "offset_x": "-0.9", "offset_y": "24.0", "glue_z_offset": "0.1", "fan_speed": "180" } }
+      }
+    }
+  ]
+}

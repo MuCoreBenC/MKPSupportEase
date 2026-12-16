@@ -6,7 +6,7 @@
  */
 import type { ReactNode } from 'react'
 
-import type { ReplaceLegacyResult } from '../../api'
+import type { ReplaceLegacyResult, UpdateReason } from '../../api'
 import { Modal } from '../../components/modal'
 import { useT } from '../../i18n'
 import s from './ReplaceLegacyModal.module.css'
@@ -15,6 +15,7 @@ interface Props {
   open: boolean
   fileName: string
   oldModified: boolean
+  reasons?: UpdateReason[]
   busy: boolean
   result: ReplaceLegacyResult | null
   error: string | null
@@ -29,6 +30,7 @@ export default function ReplaceLegacyModal({
   open,
   fileName,
   oldModified,
+  reasons = [],
   busy,
   result,
   error,
@@ -40,6 +42,15 @@ export default function ReplaceLegacyModal({
 }: Props) {
   const tr = useT()
   const done = result !== null
+  const reasonLines: string[] = []
+  if (reasons.some((r) => r.kind === 'contentIncompatible')) {
+    reasonLines.push(tr('presets.replace.reason.structure'))
+  }
+  if (reasons.some((r) => r.kind === 'oldLayout')) {
+    reasonLines.push(tr('presets.replace.reason.oldLayout'))
+  } else if (reasons.some((r) => r.kind === 'incompleteSource')) {
+    reasonLines.push(tr('presets.replace.reason.incompleteSource'))
+  }
 
   const footer: ReactNode = done ? (
     <>
@@ -131,7 +142,18 @@ export default function ReplaceLegacyModal({
             <div className={s.warning}>{tr('presets.replace.warning.modified')}</div>
           )}
           <div className={s.ask}>{tr('presets.replace.ask')}</div>
-          <div className={s.desc}>{tr('presets.replace.desc')}</div>
+          {reasonLines.length > 0 ? (
+            <div className={s.desc}>
+              {reasonLines.map((line, i) => (
+                <span key={i}>
+                  {i > 0 && ' '}
+                  {line}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <div className={s.desc}>{tr('presets.replace.desc')}</div>
+          )}
           {error !== null && <div className={s.error}>{tr('presets.replace.failed', { detail: error })}</div>}
         </div>
       )}

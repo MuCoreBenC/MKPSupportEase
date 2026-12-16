@@ -150,3 +150,17 @@ M2 起把发布声明搬进 `AssetRelease` 并新增四段判定；M5 删掉前�
   也不是正式发布契约生成器。正式链路仍是独立后续里程碑。
 - 普通 development 预设下载 / 更新时冻结当前版本的精确声明；旧记录通过身份对账按精确
   版本补全，匹配不到仍未知。
+
+## 11. 内容结构探针 vs 云端发布兼容声明（2026-12-16）
+
+这是两件事，不许互相替代：
+
+| 判据 | 回答 | 实现 | 用途 |
+| --- | --- | --- | --- |
+| 内容结构探针 | 本地预设 TOML 能否被**当前客户端解析器**按结构契约读回 | `crates/preset/src/schema.rs`：`probe_preset_compat`（`Compatible / UnknownKey / MissingRequired / TypeMismatch / MissingMachine / Syntax / UnsupportedSchema`）、`preset_schema_signature`、`preset_contract_epoch` | 本地列表/更新决策判断内容结构是否兼容；不看参数值、SHA、mtime、修改历史 |
+| 云端发布兼容声明 | 云端这一版发布声明要求当前客户端是否满足（版本范围 / schemaVersion / capabilities / requiredFields） | `runtime::compat::judge_snapshot_now`（基于身份 `current_version.compatibility` 冻结快照） | 详情展示、下载闸、更新阻塞与兼容版本入口 |
+
+- 内容探针只做解析结构分类，不写盘、不改解析口径；`deny_unknown_fields` 不放宽。
+- 缺可选字段因 serde 默认值仍判 `Compatible`；用户只改参数值一定 `Compatible`。
+- 文件头 `# schema_version` 缺行按老文件放过；有行且不在当前支持清单才判 `UnsupportedSchema`。
+- 旧提交 `556851c2` 的 `ensure_preset_readable` 语义（下载前把不可读结构挡住）在本分支只作为内容探针复用，不改变现有下载闸的四段判定。

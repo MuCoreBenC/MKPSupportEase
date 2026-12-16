@@ -649,6 +649,157 @@ fn legacy_replace_snapshots_old_and_installs_fresh_instance() {
 }
 
 #[test]
+fn development_history_samples_cover_expected_structure_probe_classes() {
+    use preset::{PresetCompat, probe_preset_compat};
+    let dir = repo_root().join("preset-data/development/delivery/mkp/presets/history");
+    let read = |version: &str, name: &str| {
+        std::fs::read(dir.join(format!("legacy-v{version}")).join(name)).unwrap_or_else(|e| {
+            panic!("读样本失败 legacy-v{version}/{name}: {e}")
+        })
+    };
+    let kind = |version: &str, name: &str| probe_preset_compat(&read(version, name));
+    assert_eq!(kind("0.0.20.5", "A1_MINI-legacy-modified.toml"), PresetCompat::Compatible);
+    assert_eq!(kind("0.0.20.3", "A1_MINI-legacy-modified.toml"), PresetCompat::Compatible);
+    assert_eq!(kind("0.0.20.2", "A1_MINI-legacy-sparse.toml"), PresetCompat::Compatible);
+    assert_eq!(
+        kind("0.0.20.5", "A1_MINI-legacy-old-section.toml"),
+        PresetCompat::UnknownKey { key: "compat_probe".to_owned() }
+    );
+    assert!(matches!(
+        kind("0.0.20.5", "A1_MINI-legacy-unknown-key.toml"),
+        PresetCompat::UnknownKey { .. }
+    ));
+    assert!(matches!(
+        kind("0.0.20.5", "A1_MINI-legacy-type-mismatch.toml"),
+        PresetCompat::TypeMismatch { .. }
+    ));
+    assert_eq!(
+        kind("0.0.20.5", "A1_MINI-legacy-missing-machine.toml"),
+        PresetCompat::MissingMachine
+    );
+    assert_eq!(
+        kind("0.0.20.5", "A1_MINI-legacy-broken-syntax.toml"),
+        PresetCompat::Syntax
+    );
+    assert_eq!(
+        kind("0.0.20.5", "A1_MINI-legacy-schema-version.toml"),
+        PresetCompat::UnsupportedSchema { version: 9 }
+    );
+    assert!(matches!(
+        kind("0.0.20.2", "A1_MINI-legacy-schema-version.toml"),
+        PresetCompat::Syntax
+    ));
+    assert_eq!(
+        kind("0.0.20.5", "A1_MINI-legacy-old-values.toml"),
+        PresetCompat::Compatible
+    );
+}
+
+#[test]
+fn lifecycle_download_modify_replace_compare_purge_keeps_tombstone() {
+    let fx = Fx::new();
+    let source = fx.set_source(GH_URL);
+    // 1) 云端下载：旧清单实例（模拟旧下载），带身份与基线。
+    let old = fx.install_download(&source, &fx.based_text);
+    let old_pid = old.id.clone();
+    // 2) 用户修改参数 / 备注 / 修改历史（都属于正常使用行为）。
+    let modified_body = crate::presetdata::params::apply_param_edits(
+        &fx.based_text,
+        &defs(),
+        &[crate::presetdata::patch::FieldEdit::new(KEY, "-9")],
+    )
+    .unwrap();
+    let modified_sha = crate::runtime::provenance::sha256_hex(&modified_body);
+    let modified_text = fx.write_version_tail(&source, &modified_body, &modified_sha);
+    crate::fsx::atomic::atomic_write(&fx.user.join(LOCAL), modified_text.as_bytes()).unwrap();
+    super::remarks::set(&fx.user, LOCAL, Some("我的备注")).unwrap();
+    let hkey = super::history::key_of("local", LOCAL);
+    let mut hist = super::history::HistoryFile::default();
+    hist.batches = 1;
+    hist.prev_saved.insert(KEY.to_owned(), "3.95".to_owned());
+    super::history::write(&fx.root, &hkey, &hist).unwrap();
+    let subject = super::state::DraftSubject::local("A1.toml", LOCAL);
+    super::app_state::set_draft(&fx.root, &subject, &modified_sha, "draft text").unwrap();
+
+    // 3) 旧版确认替换：旧版完整进回收站，新版新目录/新身份/新基线。
+    let result = super::preset_replace::replace_with_cloud_text(
+        &fx.root,
+        &fx.user,
+        LOCAL,
+        &fx.catalog,
+        &fx.file,
+        &fx.current_text,
+    )
+    .unwrap();
+    assert!(result.old_modified, "用户改过参数，替换框需要附加提醒");
+    assert_ne!(result.new_identity_id, old_pid, "新版不得复用旧 PID");
+    assert_ne!(result.new_path, LOCAL, "新版必须落到新目录");
+    assert!(fx.user.join(&result.new_path).is_file());
+    assert!(super::baseline::read_origin_bytes(&fx.root, &result.new_path)
+        .unwrap()
+        .is_some());
+    let store = fx.reload();
+    assert!(store.iter().all(|i| i.id != old_pid));
+    let new_ident = store
+        .iter()
+        .find(|i| i.id == result.new_identity_id)
+        .expect("新身份已登记");
+    assert_eq!(new_ident.effective_binding(), UpdateBinding::Following);
+    assert_eq!(new_ident.logical_key.as_deref(), Some(fx.asset_key().as_str()));
+
+    // 4) 参数对比：回收站条目只读，可读正文与参数；新版是当前实例。
+    let entries = super::recovery::list(&fx.root);
+    assert_eq!(entries.len(), 1);
+    let old_entry = &entries[0];
+    let recovery_file = super::recovery::recovery_dir(&fx.root)
+        .join(&old_entry.id)
+        .join(&old_entry.file_name);
+    let old_bytes = std::fs::read(&recovery_file).unwrap();
+    assert_eq!(std::fs::read_to_string(&recovery_file).unwrap(), modified_text);
+    assert!(old_entry.snapshot.remarks.get(LOCAL).map(String::as_str) == Some("我的备注"));
+    assert!(old_entry.snapshot.history.contains_key(&hkey));
+    let old_values =
+        crate::presetdata::params::read_param_values(&modified_text, &fx.catalog.registry.params)
+            .unwrap();
+    let new_values = crate::presetdata::params::read_param_values(
+        &fx.current_text,
+        &fx.catalog.registry.params,
+    )
+    .unwrap();
+    assert_ne!(
+        old_values.get(KEY),
+        new_values.get(KEY),
+        "对比能区分旧版修改值与新版值"
+    );
+    // 只读对比不修改回收站字节
+    assert_eq!(std::fs::read(&recovery_file).unwrap(), old_bytes);
+
+    // 5) 永久删除：回收文件消失，删除记录只留元数据。
+    super::recovery::purge(&fx.root, &old_entry.id).unwrap();
+    assert!(!recovery_file.exists(), "永久删除后文件必须消失");
+    assert!(super::recovery::list(&fx.root).is_empty());
+    let tombstones = super::deleted_presets::list(&fx.root).unwrap();
+    assert_eq!(tombstones.len(), 1);
+    let tomb = &tombstones[0];
+    assert_eq!(tomb.pid.as_deref(), Some(old_pid.as_str()));
+    assert_eq!(tomb.original_path, LOCAL);
+    assert_eq!(tomb.name, "A1.toml");
+    assert!(tomb.sha256.is_some());
+    let ledger_raw = std::fs::read_to_string(fx.root.join("run/deleted-presets.json")).unwrap();
+    assert!(!ledger_raw.contains("[toolhead]"));
+    assert!(!ledger_raw.contains(KEY), "墓碑不得包含参数正文");
+    assert!(super::deleted_presets::list(&fx.root).unwrap().len() == 1);
+    assert!(
+        super::recovery::recovery_dir(&fx.root)
+            .join(&old_entry.id)
+            .exists()
+            == false
+    );
+    assert!(super::deleted_presets::remove(&fx.root, &tomb.id).unwrap());
+    assert!(super::deleted_presets::list(&fx.root).unwrap().is_empty());
+}
+
+#[test]
 fn legacy_replace_failure_never_loses_the_old_file() {
     for fail_after in [1usize, 2, 3] {
         let fx = Fx::new();

@@ -46,6 +46,8 @@ export interface PresetActionFacts {
   cloudIsOlder: boolean
   detached: boolean
   untrusted: boolean
+  /** Paused 旧版可发现的新版本提示（不改变暂停语义，不给自动更新） */
+  pausedNewVersion: boolean
 }
 
 /** 动作事实出口：两表、菜单、统计、handler 都从这里取。 */
@@ -78,17 +80,34 @@ export function derivePresetActionOf(
     }
     const status = updateStatusOf(input)
     const updateModel = deriveUpdateModelOf(input, clientVersion)
+    const replaceLegacy =
+      row.scope === 'local' &&
+      row.updateDecision === 'replaceLegacy' &&
+      !detached &&
+      updateModel.state.kind !== 'blocked'
+    const cannotLocateDecision =
+      row.scope === 'local' &&
+      row.updateDecision === 'cannotLocate' &&
+      !detached &&
+      updateModel.state.kind !== 'blocked'
+    const pausedNewVersion =
+      row.scope === 'local' &&
+      row.updateBinding === 'paused' &&
+      !row.ownAttribution &&
+      (row.basedOn === 'outdated' || row.basedOn === 'unchanged')
     return {
       status,
       action: status.action,
       updateModel,
-      needsUpdate: updateModel.action.kind === 'update',
+      needsUpdate:
+        updateModel.action.kind === 'update' || replaceLegacy || cannotLocateDecision,
       gotIt:
         row.scope === 'cloud' &&
         (row.localState !== undefined ? row.localState === 'has' : row.downloaded),
       cloudIsOlder: row.scope === 'cloud' && row.basedOn === 'newer',
       detached,
       untrusted: false,
+      pausedNewVersion,
     }
   }
   const updateState = row.presetState === undefined ? undefined : updateStateOf(row.presetState)
@@ -110,6 +129,7 @@ export function derivePresetActionOf(
     cloudIsOlder: sliced.older,
     detached: false,
     untrusted: row.presetState === 'tampered' && !(row.scope === 'cloud' && row.localState !== undefined),
+    pausedNewVersion: false,
   }
 }
 
@@ -133,6 +153,8 @@ export interface PresetDerivedState {
   detached: boolean
   /** 内容身份认不出的注记（只有切片器 tampered） */
   untrusted: boolean
+  /** Paused 旧版可发现的新版本提示（展示用；不给自动更新） */
+  pausedNewVersion: boolean
   /** 能不能改参数；有值 = 为什么不能 */
   paramsWhyNot: string | undefined
   /** 与 paramsWhyNot 同源的布尔位，给只需判断的菜单/按钮用 */
@@ -163,6 +185,7 @@ function emptyState(status: CloudRowState): PresetDerivedState {
     cloudIsOlder: false,
     detached: false,
     untrusted: false,
+    pausedNewVersion: false,
     paramsWhyNot: undefined,
     canParams: false,
     editWhyNot: undefined,

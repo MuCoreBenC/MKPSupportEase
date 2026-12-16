@@ -415,26 +415,58 @@ pub async fn replace_legacy_preset(
             let user = crate::fsx::paths::user_root(&handle)?;
             runtime::online::require(&root)?;
             let catalog = runtime::load_released_catalog(&root)?;
-            let file_name = match cloud_file.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()) {
-                Some(name) => name,
-                None => {
-                    let prov = runtime::source_ledger::provenance_of(&root, &path)
-                        .and_then(|p| p.cloud_file)
-                        .or_else(|| {
-                            runtime::identity::identity_of_path(&root, &path)
-                                .ok()
-                                .flatten()
-                                .and_then(|i| i.fixed.cloud_file)
-                        })
-                        .ok_or_else(|| {
-                            AppError::invalid_argument(messages::text(
-                                "ui.runtime.replace.601",
-                                &[],
-                            ))
-                        })?;
-                    prov
+            let old_text = runtime::local::read_text(&user, &path)?;
+            let tail = runtime::provenance::parse(&old_text);
+            let provenance = runtime::source_ledger::provenance_of(&root, &path);
+            let record = runtime::download_records::latest_for_path(&root, &path)
+                .ok()
+                .flatten();
+            let identity = runtime::identity::identity_of_path(&root, &path)
+                .ok()
+                .flatten();
+            /* 与列表认领共用同一可信映射口径；调用方给的 cloudFile 只作展示回传，不越权定目标。 */
+            let _ = cloud_file;
+            let file_name = runtime::preset_legacy::trusted_cloud_file(
+                &catalog,
+                record.as_ref(),
+                provenance.as_ref(),
+                identity.as_ref(),
+                tail.as_ref(),
+            )
+            .ok_or_else(|| {
+                AppError::invalid_argument(messages::text("ui.runtime.replace.604", &[]))
+            })?;
+            let file_path_name = path.rsplit('/').next().unwrap_or(&path).to_owned();
+            let legacy = runtime::preset_legacy::detect(
+                identity.as_ref(),
+                tail.as_ref(),
+                &path,
+                &file_path_name,
+            );
+            let content = preset::probe_preset_compat(old_text.as_bytes());
+            let policy = runtime::preset_update_policy::decide(
+                &runtime::preset_update_policy::UpdatePolicyInput {
+                    content: &content,
+                    legacy,
+                    cloud_target: Some(file_name.as_str()),
+                    repairs: Vec::new(),
+                },
+            );
+            match policy.decision {
+                runtime::preset_update_policy::UpdateDecision::ReplaceLegacy => {}
+                runtime::preset_update_policy::UpdateDecision::CannotLocate => {
+                    return Err(AppError::invalid_argument(messages::text(
+                        "ui.runtime.replace.604",
+                        &[],
+                    )))
                 }
-            };
+                runtime::preset_update_policy::UpdateDecision::NormalUpdate => {
+                    return Err(AppError::invalid_argument(messages::text(
+                        "ui.runtime.replace.605",
+                        &[],
+                    )))
+                }
+            }
             let file = catalog
                 .files
                 .iter()

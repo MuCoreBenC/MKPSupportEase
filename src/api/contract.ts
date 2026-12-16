@@ -1564,6 +1564,29 @@ export interface PresetUpstreamRef {
 
 export type PresetUpdateBinding = 'following' | 'paused' | 'detached'
 
+/** 机械更新决策（后端 `runtime::preset_update_policy` 唯一出口） */
+export type UpdateDecision = 'normalUpdate' | 'replaceLegacy' | 'cannotLocate'
+
+/** 触发替换处理的原因，按重要程度排序 */
+export type UpdateReason =
+  | { kind: 'contentIncompatible'; compat: string; detail?: string | null }
+  | { kind: 'oldLayout' }
+  | { kind: 'incompleteSource' }
+
+/** 普通更新时可安全补齐的管理元数据 */
+export type MetadataRepair =
+  | 'downloadRecord'
+  | 'downloadTime'
+  | 'clientVersion'
+  | 'clientBuildKind'
+  | 'presetVersion'
+  | 'compatibilitySnapshot'
+  | 'sourceLedgerNote'
+  | 'baselineMirror'
+  | 'identityAlias'
+  | 'logicalKey'
+  | 'upstream'
+
 export interface LocalPresetFile {
   /** 相对**用户根**的路径（`presets-local/A1-fast.toml`）—— 读正文 / 应用时把它交回来 */
   path: string
@@ -1676,6 +1699,15 @@ export interface LocalPresetFile {
   legacyReason?: string | null
   /** 旧版文件相对 baseline 是否有本地修改 */
   legacyModified?: boolean
+  /** 机械更新决策：只有 replaceLegacy 才弹「移入回收站并更新」 */
+  updateDecision?: UpdateDecision
+  /** 触发替换处理的原因（按重要程度排序） */
+  updateReasons?: UpdateReason[]
+  /** 内容结构探针分类：compatible / unknownKey / missingRequired / typeMismatch /
+   *  missingMachine / syntax / unsupportedSchema */
+  contentCompat?: string
+  /** 可在普通更新时补齐的管理元数据（不触发替换） */
+  metadataRepairs?: MetadataRepair[]
   /**
    * 「这份是哪一版、谁下的、改过没」—— 只聚合事实。
    * 旧后端不返回这一格 ⇒ `undefined`，界面按「记录缺失」渲染，不编。

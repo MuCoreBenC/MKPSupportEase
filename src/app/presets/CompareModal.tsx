@@ -50,6 +50,7 @@ import Icon from '../shell/icons'
 import { Modal } from '../../components/modal'
 /* 两态框架那两颗按钮的词（与「编辑文件」/「修改参数」**同一个源**，见那一份的 `EDIT_TEXT`） */
 import { EDIT_TEXT } from './presetTree'
+import { canOpenComparePicker } from './comparePicker'
 import s from './CompareModal.module.css'
 
 /** 最多同时比几份 —— 再多就摆不开了，也不符合"几个版本放一起看"这个用法 */
@@ -724,7 +725,14 @@ export default function CompareModal({
               <button
                 type="button"
                 className={s.addBtn}
-                disabled={picked.length >= MAX_PICKED || availableCandidates.length === 0}
+                disabled={
+                  !canOpenComparePicker(
+                    picked.length,
+                    availableCandidates.length,
+                    deleted.length,
+                    MAX_PICKED,
+                  )
+                }
                 data-tip={
                   picked.length >= MAX_PICKED
                     ? tr('presets.cmp.maxPicked')
@@ -761,7 +769,7 @@ export default function CompareModal({
                             </span>
                           </button>
                         ))}
-                        {availableCandidates.length === 0 && (
+                        {availableCandidates.length === 0 && deleted.length === 0 && (
                           <button type="button" disabled>
                             <span>{tr('presets.cmp.noMore')}</span>
                           </button>
@@ -773,11 +781,13 @@ export default function CompareModal({
                           <button
                             key={d.id}
                             type="button"
+                            className={s.addDeleted}
                             disabled
                             title={tr('presets.cmp.source.deletedHint')}
                           >
+                            <span className={s.addDeletedName}>{d.name}</span>
                             <span>
-                              {d.name} · {tr('presets.cmp.source.deletedHint')}
+                              {tr('presets.cmp.source.deletedHint')}
                             </span>
                           </button>
                         ))}

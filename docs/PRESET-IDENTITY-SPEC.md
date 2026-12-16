@@ -168,3 +168,11 @@
   只改当前更新线与显示范围（不改 pid）；更新 → 改当前实例内容（不改 pid）；复制 →
   新建实例与逻辑身份（新 pid）；暂停 / 恢复跟随 → 只改绑定状态（不改 pid）；重新绑定 →
   只改上游关联（不改 pid）；本地改名 → 只改实例路径（不改 pid）。
+
+## 10. 管理元数据修复与暂停发现（2026-12-16 第三轮）
+
+- **管理结构不等于内容结构**：身份 ID、云端映射、下载时间、最近事务、客户端版本/构建类型、来源账备注、基线镜像、别名、逻辑键、上游引用属于管理元数据，缺失不构成 TOML 内容结构不兼容。
+- 普通更新（`NormalUpdate`）可附带 `MetadataRepair` 清单并在更新事务内补全：`downloadRecord`、`downloadTime`、`clientVersion`、`clientBuildKind`、`presetVersion`、`compatibilitySnapshot`、`sourceLedgerNote`、`baselineMirror`、`identityAlias`、`logicalKey`、`upstream`。补全只使用可信记录，不改用户正文，不改变 PID/路径，不做目录自动迁移。
+- **仍会触发替换的管理结构**：旧目录布局 `OldLayout`、关键来源映射缺失 `IncompleteSource`（按用户确认的上一轮规则换新目录/新身份）；前者即使内容兼容也替换。
+- **可信云端映射解析**：优先读下载记录 `cloud_file`，其次来源账、身份 `fixed.cloud_file`、来源尾记录的文件路径/资产键；多条相互矛盾或都缺失时视为无法定位，不按文件名猜测、不提供盲目替换。`replace_legacy_preset` 与列表认领共用同一解析口径。
+- **暂停跟随**：`Paused` 语义不变（不认领、不更新、拒绝写入）；后端额外提供可发现的新版本信息，界面仅在详情/菜单给出「恢复跟随」入口，不经自动操作改变绑定状态。

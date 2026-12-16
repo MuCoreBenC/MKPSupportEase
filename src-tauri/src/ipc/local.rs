@@ -208,8 +208,34 @@ pub struct LocalPresetFileDto {
     pub legacy_reason: Option<String>,
     /// 旧版文件相对 baseline 是否有本地修改（确认框警示用）
     pub legacy_modified: bool,
+    /// 机械更新决策：普通更新 / 移入回收站替换 / 无法定位对应新版
+    pub update_decision: runtime::preset_update_policy::UpdateDecision,
+    /// 触发替换处理的原因（按重要程度排序）
+    pub update_reasons: Vec<runtime::preset_update_policy::UpdateReason>,
+    /// 内容结构探针分类（compatible / unknownKey / missingRequired / typeMismatch /
+    /// missingMachine / syntax / unsupportedSchema）
+    pub content_compat: String,
+    /// 可在普通更新时补齐的管理元数据（不触发替换）
+    pub metadata_repairs: Vec<runtime::preset_update_policy::MetadataRepair>,
     /// 「这份是哪一版、谁下的、改过没」—— 只聚合事实，更新与兼容在别处判
     pub situation: LocalSituationDto,
+}
+
+fn latest_records_by_path(
+    records: &[runtime::download_records::DownloadRecord],
+) -> std::collections::HashMap<String, runtime::download_records::DownloadRecord> {
+    let mut out = std::collections::HashMap::new();
+    for r in records {
+        let replace = out
+            .get(&r.path)
+            .map_or(true, |old: &runtime::download_records::DownloadRecord| {
+                (r.at, r.id.as_str()) > (old.at, old.id.as_str())
+            });
+        if replace {
+            out.insert(r.path.clone(), r.clone());
+        }
+    }
+    out
 }
 
 /// 本地文件的溯源视图（`runtime::situation::local_facts_of` 的展示形状）。
@@ -344,6 +370,7 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
                 tracing::warn!(error = %e.message, "身份账没写进去（不影响读取）");
             }
         }
+        let records_by_path = latest_records_by_path(&legacy_records);
         Ok(files
             .into_iter()
             .map(|f| {
@@ -389,6 +416,46 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
                     &f.path,
                     &f.file_name,
                 );
+                let record = records_by_path.get(&f.path);
+                let trusted_cloud = runtime::preset_legacy::trusted_cloud_file(
+                    &catalog,
+                    record,
+                    entry,
+                    identity.as_ref(),
+                    f.source.as_ref(),
+                );
+                let content_compat = if f.kind == Some(runtime::catalog::kind::PRESET) {
+                    disk_text
+                        .as_deref()
+                        .map(|text| preset::probe_preset_compat(text.as_bytes()))
+                        .unwrap_or(preset::PresetCompat::Syntax)
+                } else {
+                    preset::PresetCompat::Compatible
+                };
+                let baseline_missing =
+                    runtime::baseline::read_origin_bytes(&internal, &f.path)
+                        .ok()
+                        .flatten()
+                        .is_none();
+                let missing: Vec<String> = local.missing.iter().map(|s| (*s).to_owned()).collect();
+                let ledger_missing = entry.is_none()
+                    && identity.as_ref().is_some_and(|i| {
+                        matches!(i.fixed.origin_kind.as_deref(), Some("download") | Some("builtin"))
+                    });
+                let repairs = runtime::preset_update_policy::repairs_from_facts(
+                    &missing,
+                    baseline_missing,
+                    ledger_missing,
+                );
+                let policy = runtime::preset_update_policy::decide(
+                    &runtime::preset_update_policy::UpdatePolicyInput {
+                        content: &content_compat,
+                        legacy,
+                        cloud_target: trusted_cloud.as_deref(),
+                        repairs,
+                    },
+                );
+                let updates_content = f.kind == Some(runtime::catalog::kind::PRESET);
                 let legacy_modified = if legacy.is_some() {
                     match runtime::baseline::read_origin_bytes(&internal, &f.path)
                         .ok()
@@ -480,7 +547,7 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
                             .as_deref()
                             .map(|p| p.rsplit('/').next().unwrap_or(p).to_owned())
                     }),
-                    cloud_file: entry.and_then(|e| e.cloud_file.clone()),
+                    cloud_file: trusted_cloud.clone(),
                     version_published_at: entry.and_then(|e| e.published_at.clone()),
                     obtained_unix: entry.map(|e| e.at),
                     content_id: entry.map(|e| legacy_content_id_of(e, &f.file_name)),
@@ -514,6 +581,22 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
                     legacy: legacy.is_some(),
                     legacy_reason: legacy.map(|r| r.as_str().to_owned()),
                     legacy_modified,
+                    update_decision: if updates_content {
+                        policy.decision
+                    } else {
+                        runtime::preset_update_policy::UpdateDecision::NormalUpdate
+                    },
+                    update_reasons: if updates_content {
+                        policy.reasons
+                    } else {
+                        Vec::new()
+                    },
+                    content_compat: content_compat.kind().to_owned(),
+                    metadata_repairs: if updates_content {
+                        policy.repairs
+                    } else {
+                        Vec::new()
+                    },
                     situation: local.into(),
                     path: f.path,
                     file_name: f.file_name,
@@ -1497,6 +1580,7 @@ pub async fn get_local_preset_index(
         if changed {
             let _ = runtime::identity::save(&internal, &identities);
         }
+        let records_by_path = latest_records_by_path(&legacy_records);
         /* 开关一句话决定；开着就连"是不是拷贝"都不看（仅旧数据未迁移绑定时的兼容） */
         let follow_copies = runtime::app_state::copies_follow_cloud(&internal)?;
 
@@ -1533,15 +1617,17 @@ pub async fn get_local_preset_index(
                     return None;
                 }
                 /*
-                 * 认亲优先用账上记的云端文件名 —— 目录换路径也还认得出是同一份；
-                 * 只有旧账 / 没账时才回落到来源记录解析。
+                 * 认亲走与替换命令同一个可信映射解析（下载记录 / 来源账 / 身份固定字段 /
+                 * 来源尾）；全部缺失或互相矛盾时不造关联，不按文件名猜。
                  */
-                let cloud_source = match entry.and_then(|e| e.cloud_file.clone()) {
-                    Some(name) => name,
-                    None => runtime::local::source_file_in(&catalog, f.source.as_ref())?
-                        .file_name
-                        .clone(),
-                };
+                let record = records_by_path.get(&f.path);
+                let cloud_source = runtime::preset_legacy::trusted_cloud_file(
+                    &catalog,
+                    record,
+                    entry,
+                    ident,
+                    f.source.as_ref(),
+                )?;
                 let identity_id =
                     runtime::identity::resolve_path(&identities, &f.path, f.source.as_ref(), None)
                         .map(|i| i.id.clone());

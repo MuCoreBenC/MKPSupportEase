@@ -48,10 +48,13 @@ function tomlValue(value, valueType) {
  */
 export function stampPresetGeneratedAt(text, generatedAt) {
   const at = `# generated_at: ${generatedAt}`
-  const lines = text.split(/\r?\n/).filter((line) => !/^#\s*generated_at\s*:/.test(line))
+  /* 保留原文件的尾部换行结构（重复生成不额外长空行） */
+  const trailingNewline = text.endsWith('\n')
+  const body = trailingNewline ? text.slice(0, -1) : text
+  const lines = body.split(/\r?\n/).filter((line) => !/^#\s*generated_at\s*:/.test(line))
   const schemaAt = lines.findIndex((line) => /^#\s*schema_version\s*:/.test(line))
   lines.splice(schemaAt >= 0 ? schemaAt + 1 : Math.min(3, lines.length), 0, at)
-  return `${lines.join('\n')}\n`
+  return `${lines.join('\n')}${trailingNewline ? '\n' : ''}`
 }
 
 function presetText(base, values, removeKeys, generatedAt) {
@@ -339,4 +342,191 @@ export function applyCompatFixtures({ root, catalog, manifest, fixturePath, vers
   }
 
   return { changed: true, base: plan.base, previews: plan.previews }
+}
+
+/* ---------- development-only 历史样本（0.0.20.5/.3/.2） ---------- */
+
+function stripOldCompatSection(text) {
+  const out = []
+  let inCompat = false
+  for (const line of text.split(/\r?\n/)) {
+    if (line.trim() === '[compat_probe]') {
+      inCompat = true
+      continue
+    }
+    if (inCompat && line.trim().startsWith('[')) inCompat = false
+    if (!inCompat) out.push(line)
+  }
+  return out.join('\n')
+}
+
+function removeSectionBlock(lines, section) {
+  const header = `[${section}]`
+  const out = []
+  let skipping = false
+  for (const line of lines) {
+    const trimmed = line.trim()
+    if (trimmed === header) {
+      skipping = true
+      continue
+    }
+    if (skipping && trimmed.startsWith('[')) skipping = false
+    if (!skipping) out.push(line)
+  }
+  return out
+}
+
+function insertBeforeNextSection(lines, section, additions) {
+  if (additions.length === 0) return lines
+  const header = `[${section}]`
+  const at = lines.findIndex((l) => l.trim() === header)
+  if (at < 0) throw new Error(`基准预设缺 ${header} 段，历史样本无处落`)
+  let insertAt = lines.length
+  for (let i = at + 1; i < lines.length; i++) {
+    if (lines[i].trim().startsWith('[')) {
+      insertAt = i
+      break
+    }
+  }
+  while (insertAt > at + 1 && lines[insertAt - 1].trim() === '') insertAt--
+  const next = lines.slice()
+  next.splice(insertAt, 0, ...additions)
+  return next
+}
+
+function applyMutation(text, mutation = {}) {
+  let lines = text.split(/\r?\n/)
+  for (const section of mutation.removeSections ?? []) {
+    lines = removeSectionBlock(lines, section)
+  }
+  for (const key of mutation.removeKeys ?? []) {
+    const re = new RegExp(`^\\s*${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*=`)
+    lines = lines.filter((line) => !re.test(line))
+  }
+  for (const [key, raw] of Object.entries(mutation.setValues ?? {})) {
+    const re = new RegExp(`^([ \\t]*${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*=\\s*)([^#\\n]*)(.*)$`)
+    let hit = false
+    lines = lines.map((line) => {
+      const m = re.exec(line)
+      if (!m) return line
+      hit = true
+      const tail = m[3]?.trim() ? ` ${m[3].trim()}` : ''
+      return `${m[1]}${raw}${tail}`
+    })
+    if (!hit) throw new Error(`历史样本找不到可修改的键：${key}`)
+  }
+  for (const [key, rawLine] of Object.entries(mutation.rawLine ?? {})) {
+    const re = new RegExp(`^\\s*${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*=`)
+    lines = lines.map((line) => (re.test(line) ? rawLine : line))
+  }
+  for (const [fromLine, toLine] of Object.entries(mutation.replaceLine ?? {})) {
+    lines = lines.map((line) => (line.trim() === fromLine ? toLine : line))
+  }
+  if (mutation.removeMachineHeader === true) {
+    lines = lines.filter((line) => !/^#\s*machine\s*:/.test(line.trim()))
+  }
+  if (mutation.schemaVersion !== undefined) {
+    const at = lines.findIndex((line) => /^#\s*schema_version\s*:/.test(line.trim()))
+    const nextLine = `# schema_version: ${mutation.schemaVersion}`
+    if (at >= 0) lines[at] = nextLine
+    else {
+      const machineAt = lines.findIndex((line) => /^#\s*machine\s*:/.test(line.trim()))
+      lines.splice(machineAt >= 0 ? machineAt + 1 : 0, 0, nextLine)
+    }
+  }
+  for (const [section, additions] of Object.entries(mutation.insertInSection ?? {})) {
+    lines = insertBeforeNextSection(lines, section, additions)
+  }
+  if (Array.isArray(mutation.append) && mutation.append.length > 0) {
+    while (lines.length > 0 && lines[lines.length - 1].trim() === '') lines.pop()
+    lines.push('', ...mutation.append)
+  }
+  return lines.join('\n')
+}
+
+/**
+ * development-only 历史测试样本：生成当前兼容版 + 0.0.20.5/.3/.2 历史批次变体。
+ * 只写 preset-data/development，不触碰正式交付/发布序号。
+ */
+export function applyHistorySamples({
+  root,
+  catalog,
+  manifest,
+  fixturePath,
+  generatedAt,
+  base,
+}) {
+  const fixture = JSON.parse(readFileSync(fixturePath, 'utf8'))
+  const now = generatedAt ?? new Date().toISOString()
+  const presetDir = join(root, 'preset-data/development/delivery/mkp/presets')
+  const baseText = stripOldCompatSection(readFileSync(join(presetDir, 'A1_MINI-standard.toml'), 'utf8'))
+  const sampleNames = new Set(fixture.samples.map((s) => s.fileName))
+  const assetPrefixes = fixture.samples.map((s) => `A1_MINI/${s.versionId}`)
+
+  catalog.assetReleases = (catalog.assetReleases ?? []).filter(
+    (r) => !assetPrefixes.some((key) => r.assetKey === key || String(r.assetKey).startsWith(`${key}/`)),
+  )
+  catalog.files = (catalog.files ?? []).filter((f) => !sampleNames.has(f.fileName))
+  manifest.assets = (manifest.assets ?? []).filter((a) => !sampleNames.has(a.fileName))
+  catalog.generatedAtByFile = catalog.generatedAtByFile ?? {}
+
+  for (const sample of fixture.samples) {
+    const currentText = stampPresetGeneratedAt(
+      applyMutation(baseText, sample.current ?? {}),
+      now,
+    )
+    const outPath = join(presetDir, sample.fileName)
+    writeFileSync(outPath, currentText)
+    const rel = `delivery/mkp/presets/${sample.fileName}`
+    const file = {
+      kind: 'mkp_preset',
+      fileName: sample.fileName,
+      path: rel,
+      machineId: 'A1_MINI',
+      versionId: sample.versionId,
+      sha256: sha256(currentText),
+      size: Buffer.byteLength(currentText, 'utf8'),
+    }
+    catalog.files.push(file)
+    catalog.generatedAtByFile[sample.fileName] = now
+    manifest.assets.push({
+      id: sample.fileName,
+      resourceType: 'mkp_preset',
+      machineId: 'A1_MINI',
+      fileName: sample.fileName,
+      relativePath: rel,
+      sha256: file.sha256,
+      size: file.size,
+    })
+    for (const version of fixture.versions) {
+      const mutation = sample.variants?.[version] ?? {}
+      const variantText = stampPresetGeneratedAt(applyMutation(baseText, mutation), now)
+      const historyDir = join(presetDir, 'history', `legacy-v${version}`)
+      mkdirSync(historyDir, { recursive: true })
+      writeFileSync(join(historyDir, sample.fileName), variantText)
+      const sourcePath = `delivery/mkp/presets/history/legacy-v${version}/${sample.fileName}`
+      const last = version.split('.').pop()
+      const target = `${base}-preview.${last}`
+      const nextTarget = `${base}-preview.${Number(last) + 1}`
+      catalog.assetReleases.push({
+        assetKind: 'mkp',
+        assetKey: `A1_MINI/${sample.versionId}`,
+        tag: `test-preset-v${version}`,
+        commitSha: `legacy-sample-${version}`,
+        version,
+        baseClientVersion: base,
+        compatibility: { schemaVersion: 2, requiredCapabilities: [], clientVersionHint: base },
+        sourcePath,
+        sha256: sha256(variantText),
+        size: Buffer.byteLength(variantText, 'utf8'),
+        targetClientVersions: [target],
+        clientVersionRange: { min: target, maxExclusive: nextTarget },
+        requiredStructureSignature: catalog.structureSignature,
+        contentKind: 'valueChange',
+        requiredFields: [],
+        status: 'active',
+        publishedAt: now,
+      })
+    }
+  }
 }

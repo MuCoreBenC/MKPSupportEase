@@ -5,10 +5,15 @@
 //! - 或者来源记录缺少 `asset_key`、自身逻辑键回退为 `local:<pid>`。
 //! 复制 / 导入件豁免。
 
+use std::collections::BTreeSet;
+
 use preset::model::SourceProvenance;
 
+use super::catalog::{kind, Catalog, CatalogFile};
+use super::download_records::DownloadRecord;
 use super::identity::PresetIdentity;
 use super::preset_scope::TrackKey;
+use super::source_ledger::LocalProvenance;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LegacyReason {
@@ -109,6 +114,129 @@ pub fn detect(
     None
 }
 
+fn find_preset_by_ref<'a>(catalog: &'a Catalog, raw: &str) -> Option<&'a CatalogFile> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let hits: Vec<&CatalogFile> = catalog
+        .files
+        .iter()
+        .filter(|f| {
+            f.kind == kind::PRESET
+                && (f.file_name == raw || f.path == raw)
+        })
+        .collect();
+    if hits.len() == 1 {
+        hits.first().copied()
+    } else {
+        // 多候选或查不到都不猜
+        None
+    }
+}
+
+fn find_preset_by_asset_key<'a>(catalog: &'a Catalog, key: &str) -> Option<&'a CatalogFile> {
+    let key = key.trim();
+    if key.is_empty() {
+        return None;
+    }
+    let hits: Vec<&CatalogFile> = catalog
+        .files
+        .iter()
+        .filter(|f| {
+            if f.kind != kind::PRESET {
+                return false;
+            }
+            let want = if f.version_id.is_empty() {
+                f.machine_id.as_str()
+            } else {
+                ""
+            };
+            if !want.is_empty() {
+                return key.eq_ignore_ascii_case(want);
+            }
+            let full = format!("{}/{}", f.machine_id, f.version_id);
+            key.eq_ignore_ascii_case(&full)
+        })
+        .collect();
+    if hits.len() == 1 {
+        hits.first().copied()
+    } else {
+        None
+    }
+}
+
+fn consider_candidate(
+    catalog: &Catalog,
+    raw: Option<&str>,
+    hits: &mut BTreeSet<String>,
+) {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return;
+    };
+    if let Some(file) = find_preset_by_ref(catalog, raw) {
+        hits.insert(file.file_name.clone());
+    }
+}
+
+fn consider_asset_key(catalog: &Catalog, raw: Option<&str>, hits: &mut BTreeSet<String>) {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return;
+    };
+    if let Some(file) = find_preset_by_asset_key(catalog, raw) {
+        hits.insert(file.file_name.clone());
+    }
+}
+
+/// **可信云端映射**：只从已经记录的事实还原云端对应文件。
+///
+/// 来源依次：下载记录 `cloud_file` / `preset_id`、来源账 `cloud_file`、
+/// 身份固定字段 `fixed.cloud_file`、身份当前/上游 `asset_key`、来源记录的
+/// 文件路径与资产键。全部没命中，或命中互相矛盾（多个不同文件）⇒ `None`。
+/// 不按当前文件名、不按文件头归属、不按 mtime 猜。
+pub fn trusted_cloud_file(
+    catalog: &Catalog,
+    record: Option<&DownloadRecord>,
+    provenance: Option<&LocalProvenance>,
+    identity: Option<&PresetIdentity>,
+    tail: Option<&SourceProvenance>,
+) -> Option<String> {
+    let mut hits: BTreeSet<String> = BTreeSet::new();
+
+    consider_candidate(catalog, record.and_then(|r| r.cloud_file.as_deref()), &mut hits);
+    consider_asset_key(catalog, record.and_then(|r| r.preset_id.as_deref()), &mut hits);
+    consider_candidate(catalog, provenance.and_then(|p| p.cloud_file.as_deref()), &mut hits);
+    consider_candidate(
+        catalog,
+        identity.and_then(|i| i.fixed.cloud_file.as_deref()),
+        &mut hits,
+    );
+    consider_asset_key(
+        catalog,
+        identity
+            .and_then(|i| i.current_version.as_ref())
+            .and_then(|v| v.asset_key.as_deref()),
+        &mut hits,
+    );
+    consider_asset_key(
+        catalog,
+        identity
+            .and_then(|i| i.upstream.as_ref())
+            .and_then(|u| u.asset_key.as_deref()),
+        &mut hits,
+    );
+    if let Some(src) = tail.and_then(|p| p.latest_version().or(p.origin.as_ref())) {
+        consider_candidate(catalog, src.file.as_deref(), &mut hits);
+        consider_asset_key(catalog, src.asset_key.as_deref(), &mut hits);
+    }
+
+    if hits.len() == 1 {
+        hits.into_iter().next()
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -159,5 +287,70 @@ mod tests {
             detect(Some(&id), None, &id.path, "A1.toml"),
             Some(LegacyReason::IncompleteSource)
         );
+    }
+
+    fn catalog_with_presets() -> Catalog {
+        let mut c = Catalog::default();
+        for (machine, version, file) in [
+            ("A1", "STANDARD", "A1-standard.toml"),
+            ("A1_MINI", "FAST", "A1_MINI-fast.toml"),
+        ] {
+            let mut f = CatalogFile::new(kind::PRESET, format!("delivery/mkp/presets/{file}"), file);
+            f.machine_id = machine.to_owned();
+            f.version_id = version.to_owned();
+            c.files.push(f);
+        }
+        c
+    }
+
+    #[test]
+    fn trusted_cloud_file_resolves_from_records_without_name_guess() {
+        let catalog = catalog_with_presets();
+        let mut record = DownloadRecord {
+            id: "r1".to_owned(),
+            kind: crate::runtime::download_records::RecordKind::Transaction,
+            at: 1,
+            path: "presets-local/A1.toml".to_owned(),
+            cloud_file: Some("A1-standard.toml".to_owned()),
+            preset_id: None,
+            preset_version: None,
+            release_tag: None,
+            catalog_id: None,
+            revision: None,
+            published_at: None,
+            source_channel: None,
+            source_ref: None,
+            content_sha256: "sha".to_owned(),
+            client_version: None,
+            client_build_kind: None,
+            build_fingerprint: None,
+            compatibility: None,
+            via: "preset".to_owned(),
+            derived_from: None,
+        };
+        // 记录本身的 cloud_file 可信
+        assert_eq!(
+            trusted_cloud_file(&catalog, Some(&record), None, None, None).as_deref(),
+            Some("A1-standard.toml")
+        );
+        // 缺 cloud_file 时由记录里的 asset_key 定位
+        record.cloud_file = None;
+        record.preset_id = Some("A1/STANDARD".to_owned());
+        assert_eq!(
+            trusted_cloud_file(&catalog, Some(&record), None, None, None).as_deref(),
+            Some("A1-standard.toml")
+        );
+        // 完全没有可信事实：不按文件名/内容猜
+        record.preset_id = None;
+        assert!(trusted_cloud_file(&catalog, Some(&record), None, None, None).is_none());
+    }
+
+    #[test]
+    fn conflicting_trusted_sources_are_unresolved() {
+        let catalog = catalog_with_presets();
+        let mut id = identity("download", "presets-local/A1.toml", "A1_mini/fast");
+        id.fixed.cloud_file = Some("A1-standard.toml".to_owned());
+        id.current_version.as_mut().unwrap().asset_key = Some("A1_MINI/FAST".to_owned());
+        assert!(trusted_cloud_file(&catalog, None, None, Some(&id), None).is_none());
     }
 }

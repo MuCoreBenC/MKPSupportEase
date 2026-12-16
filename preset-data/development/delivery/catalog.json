@@ -8774,8 +8774,8 @@
       "path": "delivery/mkp/presets/A1-standard.toml",
       "machineId": "A1",
       "versionId": "STANDARD",
-      "sha256": "0cacc8530045b322451828e1d4e3be1b602bb481dc54368cf2c4c740996ec994",
-      "size": 6885
+      "sha256": "a8ee1dfc4a64c1c3e047992a342a13d95746bddc73fbe37d56e716e32cafd6ee",
+      "size": 6884
     },
     {
       "kind": "mkp_preset",
@@ -8783,8 +8783,8 @@
       "path": "delivery/mkp/presets/A1-fast260326.toml",
       "machineId": "A1",
       "versionId": "FAST260326",
-      "sha256": "9e2fa5b8bc0c2e00168e247ac2ee2752025ce6dd8aeb1408a728c4490b452c8d",
-      "size": 6890
+      "sha256": "be6e1ca068e6441a823a2bf35222c83368bab3963f24b9b03141e0ebb574fb3d",
+      "size": 6889
     },
     {
       "kind": "mkp_preset",
@@ -8792,8 +8792,8 @@
       "path": "delivery/mkp/presets/A1-fast261111.toml",
       "machineId": "A1",
       "versionId": "FAST261111",
-      "sha256": "1c26f5b6e0de29c9c846f7cdb4a79e189e891bc77123f4b9d219268dbe6b15ad",
-      "size": 6892
+      "sha256": "a3325b7f50f51465b71cd4ac0107b604a7b2b59d10552154456a84dce439955d",
+      "size": 6891
     },
     {
       "kind": "mkp_preset",
@@ -8801,8 +8801,8 @@
       "path": "delivery/mkp/presets/A1_MINI-standard.toml",
       "machineId": "A1_MINI",
       "versionId": "STANDARD",
-      "sha256": "832912ca7f4ab6a9f05331dd21f11c24c8765b310acd05684b934d6489e389ac",
-      "size": 6893
+      "sha256": "1a492d441208f236e1cf021f23261da20e7022c306643825e7a26c50b5de715d",
+      "size": 6892
     },
     {
       "kind": "mkp_preset",
@@ -8810,8 +8810,8 @@
       "path": "delivery/mkp/presets/A1_MINI-fast260326.toml",
       "machineId": "A1_MINI",
       "versionId": "FAST260326",
-      "sha256": "25c03f76e703fd774140d4429f9695df0d05ccd89faa80bcf7e0c96dfcb41f43",
-      "size": 6893
+      "sha256": "6b17f10aa7744be2ad6cdd10027d1e8881bc2cd26db77fb3e67d90b0759c94fa",
+      "size": 6892
     },
     {
       "kind": "mkp_preset",
@@ -8819,8 +8819,8 @@
       "path": "delivery/mkp/presets/A1_MINI-fast261111.toml",
       "machineId": "A1_MINI",
       "versionId": "FAST261111",
-      "sha256": "bcee8facc82bbec07907b7ec7ce0345485f0c4e1e86e2bd244d9b422bd026a9f",
-      "size": 6895
+      "sha256": "9922870654333e9d4af6a0ed9cac266a55272a77d63928488af0facd5d141685",
+      "size": 6894
     },
     {
       "kind": "mkp_preset",
@@ -8828,8 +8828,8 @@
       "path": "delivery/mkp/presets/P1S-lite.toml",
       "machineId": "P1S",
       "versionId": "LITE",
-      "sha256": "545be69741857b56eb9703d96f8fd4956c6b34f4fcac32cefa1c66ed357dbfd8",
-      "size": 7034
+      "sha256": "4d113909623774394828ed7ce158acba15a77b8ddfcf24a8b6d5fe8c1b8b43f8",
+      "size": 7033
     },
     {
       "kind": "mkp_preset",
@@ -8837,8 +8837,8 @@
       "path": "delivery/mkp/presets/X1C-lite.toml",
       "machineId": "X1C",
       "versionId": "LITE",
-      "sha256": "6f8a9b70e7c257270056eed6d6f9dada0bf006b8a9d6cf1d7fcec3d191afa25e",
-      "size": 7034
+      "sha256": "560a7ba001e88d4d5d8a864704352626a45909d23221c3dcfeb5bd2821994f56",
+      "size": 7033
     },
     {
       "kind": "mkp_preset",
@@ -8846,8 +8846,8 @@
       "path": "delivery/mkp/presets/A1_MINI-compat-edit.toml",
       "machineId": "A1_MINI",
       "versionId": "COMPAT_EDIT",
-      "sha256": "9de594f79fff1fced7e441b958fa2b0f568b38f8374ebde927ac6fddf52c074a",
-      "size": 6894
+      "sha256": "1a492d441208f236e1cf021f23261da20e7022c306643825e7a26c50b5de715d",
+      "size": 6892
     },
     {
       "kind": "mkp_preset",
@@ -8855,8 +8855,8 @@
       "path": "delivery/mkp/presets/A1_MINI-compat-stable.toml",
       "machineId": "A1_MINI",
       "versionId": "COMPAT_STABLE",
-      "sha256": "9de594f79fff1fced7e441b958fa2b0f568b38f8374ebde927ac6fddf52c074a",
-      "size": 6894
+      "sha256": "1a492d441208f236e1cf021f23261da20e7022c306643825e7a26c50b5de715d",
+      "size": 6892
     },
     {
       "kind": "mkp_preset",
@@ -8864,8 +8864,8 @@
       "path": "delivery/mkp/presets/A1_MINI-compat-add.toml",
       "machineId": "A1_MINI",
       "versionId": "COMPAT_ADD",
-      "sha256": "9de594f79fff1fced7e441b958fa2b0f568b38f8374ebde927ac6fddf52c074a",
-      "size": 6894
+      "sha256": "1a492d441208f236e1cf021f23261da20e7022c306643825e7a26c50b5de715d",
+      "size": 6892
     },
     {
       "kind": "mkp_preset",
@@ -8873,8 +8873,8 @@
       "path": "delivery/mkp/presets/A1_MINI-compat-delbc.toml",
       "machineId": "A1_MINI",
       "versionId": "COMPAT_DELBC",
-      "sha256": "9de594f79fff1fced7e441b958fa2b0f568b38f8374ebde927ac6fddf52c074a",
-      "size": 6894
+      "sha256": "1a492d441208f236e1cf021f23261da20e7022c306643825e7a26c50b5de715d",
+      "size": 6892
     },
     {
       "kind": "mkp_preset",
@@ -8882,8 +8882,98 @@
       "path": "delivery/mkp/presets/A1_MINI-compat-deld.toml",
       "machineId": "A1_MINI",
       "versionId": "COMPAT_DELD",
-      "sha256": "9de594f79fff1fced7e441b958fa2b0f568b38f8374ebde927ac6fddf52c074a",
-      "size": 6894
+      "sha256": "1a492d441208f236e1cf021f23261da20e7022c306643825e7a26c50b5de715d",
+      "size": 6892
+    },
+    {
+      "kind": "mkp_preset",
+      "fileName": "A1_MINI-legacy-modified.toml",
+      "path": "delivery/mkp/presets/A1_MINI-legacy-modified.toml",
+      "machineId": "A1_MINI",
+      "versionId": "LEGACY_MODIFIED",
+      "sha256": "40fc5a682b44ed55e164e27df5439a62fb01751263da86f466f856fa795f12a5",
+      "size": 6892
+    },
+    {
+      "kind": "mkp_preset",
+      "fileName": "A1_MINI-legacy-sparse.toml",
+      "path": "delivery/mkp/presets/A1_MINI-legacy-sparse.toml",
+      "machineId": "A1_MINI",
+      "versionId": "LEGACY_SPARSE",
+      "sha256": "eb8aa0e89cd84261de43e25635971dd8df0dcdb88fc3d9fc29afd821f0340908",
+      "size": 6893
+    },
+    {
+      "kind": "mkp_preset",
+      "fileName": "A1_MINI-legacy-old-section.toml",
+      "path": "delivery/mkp/presets/A1_MINI-legacy-old-section.toml",
+      "machineId": "A1_MINI",
+      "versionId": "LEGACY_OLD_SECTION",
+      "sha256": "f28d83f997c7469291c98ff6ae2e0e96890cc40b62077a46792826eb6541eda2",
+      "size": 6893
+    },
+    {
+      "kind": "mkp_preset",
+      "fileName": "A1_MINI-legacy-unknown-key.toml",
+      "path": "delivery/mkp/presets/A1_MINI-legacy-unknown-key.toml",
+      "machineId": "A1_MINI",
+      "versionId": "LEGACY_UNKNOWN_KEY",
+      "sha256": "6d21f14cf8aa5bcd997a67b4383b21ce968a888388055d5c91201a38e379a980",
+      "size": 6893
+    },
+    {
+      "kind": "mkp_preset",
+      "fileName": "A1_MINI-legacy-type-mismatch.toml",
+      "path": "delivery/mkp/presets/A1_MINI-legacy-type-mismatch.toml",
+      "machineId": "A1_MINI",
+      "versionId": "LEGACY_TYPE_MISMATCH",
+      "sha256": "e79108bd14f8d96345fc1281e1ee9756d5ae829dc56745eacf266967bc8feb24",
+      "size": 6893
+    },
+    {
+      "kind": "mkp_preset",
+      "fileName": "A1_MINI-legacy-missing-machine.toml",
+      "path": "delivery/mkp/presets/A1_MINI-legacy-missing-machine.toml",
+      "machineId": "A1_MINI",
+      "versionId": "LEGACY_MISSING_MACHINE",
+      "sha256": "db086a31fb1094b935da43a666f65dd7cb602d6e29d1b951ce058c6532bd7e0f",
+      "size": 6893
+    },
+    {
+      "kind": "mkp_preset",
+      "fileName": "A1_MINI-legacy-broken-syntax.toml",
+      "path": "delivery/mkp/presets/A1_MINI-legacy-broken-syntax.toml",
+      "machineId": "A1_MINI",
+      "versionId": "LEGACY_BROKEN_SYNTAX",
+      "sha256": "320d73dbb3e1e6b83252bbcc7afd242a9e216a0e0a6a49c91176e2acd05b442e",
+      "size": 6893
+    },
+    {
+      "kind": "mkp_preset",
+      "fileName": "A1_MINI-legacy-schema-version.toml",
+      "path": "delivery/mkp/presets/A1_MINI-legacy-schema-version.toml",
+      "machineId": "A1_MINI",
+      "versionId": "LEGACY_SCHEMA_VERSION",
+      "sha256": "6d1250e58e39926c4c5cc85e8e7439c9a08e3d7bfc7394a8758dac056892e271",
+      "size": 6893
+    },
+    {
+      "kind": "mkp_preset",
+      "fileName": "A1_MINI-legacy-user-damaged.toml",
+      "path": "delivery/mkp/presets/A1_MINI-legacy-user-damaged.toml",
+      "machineId": "A1_MINI",
+      "versionId": "LEGACY_USER_DAMAGED",
+      "sha256": "5db6524994069529436ed00d78727530e7180661528d36e4d69e6a9bc6c2c3a1",
+      "size": 6893
+    },
+    {
+      "kind": "mkp_preset",
+      "fileName": "A1_MINI-legacy-old-values.toml",
+      "path": "delivery/mkp/presets/A1_MINI-legacy-old-values.toml",
+      "machineId": "A1_MINI",
+      "versionId": "LEGACY_OLD_VALUES",
+      "sha256": "d6b3d46a7384566d1b04ea60c49f38443fe7929b041517a4a40495778a47b161",
+      "size": 6893
     },
     {
       "kind": "icon",
@@ -9140,20 +9230,30 @@
     }
   ],
   "generatedAtByFile": {
-    "A1-fast260326.toml": "2026-12-15T18:03:03.858Z",
-    "A1-fast261111.toml": "2026-12-15T18:03:03.858Z",
-    "A1-standard.toml": "2026-12-15T18:03:03.858Z",
-    "A1_MINI-fast260326.toml": "2026-12-15T18:03:03.858Z",
-    "A1_MINI-fast261111.toml": "2026-12-15T18:03:03.858Z",
-    "A1_MINI-standard.toml": "2026-12-15T18:03:03.858Z",
-    "P1S-lite.toml": "2026-12-15T18:03:03.858Z",
-    "X1C-lite.toml": "2026-12-15T18:03:03.858Z",
-    "A1_MINI-compat-edit.toml": "2026-12-15T18:03:03.858Z",
-    "A1_MINI-compat-stable.toml": "2026-12-15T18:03:03.858Z",
-    "A1_MINI-compat-add.toml": "2026-12-15T18:03:03.858Z",
-    "A1_MINI-compat-delbc.toml": "2026-12-15T18:03:03.858Z",
-    "A1_MINI-compat-deld.toml": "2026-12-15T18:03:03.858Z",
-    "P2S-standard.toml": "2026-12-15T18:03:03.858Z"
+    "A1-fast260326.toml": "2026-12-16T06:52:14.484Z",
+    "A1-fast261111.toml": "2026-12-16T06:52:14.484Z",
+    "A1-standard.toml": "2026-12-16T06:52:14.484Z",
+    "A1_MINI-fast260326.toml": "2026-12-16T06:52:14.484Z",
+    "A1_MINI-fast261111.toml": "2026-12-16T06:52:14.484Z",
+    "A1_MINI-standard.toml": "2026-12-16T06:52:14.484Z",
+    "P1S-lite.toml": "2026-12-16T06:52:14.484Z",
+    "X1C-lite.toml": "2026-12-16T06:52:14.484Z",
+    "A1_MINI-compat-edit.toml": "2026-12-16T06:52:14.484Z",
+    "A1_MINI-compat-stable.toml": "2026-12-16T06:52:14.484Z",
+    "A1_MINI-compat-add.toml": "2026-12-16T06:52:14.484Z",
+    "A1_MINI-compat-delbc.toml": "2026-12-16T06:52:14.484Z",
+    "A1_MINI-compat-deld.toml": "2026-12-16T06:52:14.484Z",
+    "A1_MINI-legacy-modified.toml": "2026-12-16T06:52:14.484Z",
+    "A1_MINI-legacy-sparse.toml": "2026-12-16T06:52:14.484Z",
+    "A1_MINI-legacy-old-section.toml": "2026-12-16T06:52:14.484Z",
+    "A1_MINI-legacy-unknown-key.toml": "2026-12-16T06:52:14.484Z",
+    "A1_MINI-legacy-type-mismatch.toml": "2026-12-16T06:52:14.484Z",
+    "A1_MINI-legacy-missing-machine.toml": "2026-12-16T06:52:14.484Z",
+    "A1_MINI-legacy-broken-syntax.toml": "2026-12-16T06:52:14.484Z",
+    "A1_MINI-legacy-schema-version.toml": "2026-12-16T06:52:14.484Z",
+    "A1_MINI-legacy-user-damaged.toml": "2026-12-16T06:52:14.484Z",
+    "A1_MINI-legacy-old-values.toml": "2026-12-16T06:52:14.484Z",
+    "P2S-standard.toml": "2026-12-16T06:52:14.484Z"
   },
   "structureSignature": "2242174c52e8a9b6",
   "minClientVersion": "0.0.6",
@@ -9909,8 +10009,8 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v6/A1_MINI-compat-edit.toml",
-      "sha256": "9de594f79fff1fced7e441b958fa2b0f568b38f8374ebde927ac6fddf52c074a",
-      "size": 6894,
+      "sha256": "1a492d441208f236e1cf021f23261da20e7022c306643825e7a26c50b5de715d",
+      "size": 6892,
       "targetClientVersions": [
         "0.0.20-preview.6"
       ],
@@ -9922,7 +10022,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-15T18:03:03.858Z"
+      "publishedAt": "2026-12-16T06:52:14.484Z"
     },
     {
       "assetKind": "mkp",
@@ -10710,8 +10810,8 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v7/A1_MINI-compat-edit.toml",
-      "sha256": "370953353085029316b09ea9b0fe298d90df51f08fcf79d7871117fb020fb60e",
-      "size": 7213,
+      "sha256": "a72ce328d19525cb6379a344b68eb580973f5c02c7293794ecc2d946d2c192e7",
+      "size": 7211,
       "targetClientVersions": [
         "0.0.20-preview.6",
         "0.0.20-preview.7"
@@ -10729,7 +10829,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-15T18:03:03.858Z"
+      "publishedAt": "2026-12-16T06:52:14.484Z"
     },
     {
       "assetKind": "mkp",
@@ -11517,8 +11617,8 @@
         ]
       },
       "sourcePath": null,
-      "sha256": "65fc299dfe72dd9938ceaafa6ca599cff5733187e06aa7075c90dfd9ce43a3af",
-      "size": 7212,
+      "sha256": "bcdeba8cdaec806f3671653fa7b0dac30cfb78c34a618aa6ecd1785031663b8a",
+      "size": 7211,
       "targetClientVersions": [
         "0.0.20-preview.7",
         "0.0.20-preview.8"
@@ -11534,7 +11634,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-15T18:03:03.858Z"
+      "publishedAt": "2026-12-16T06:52:14.484Z"
     },
     {
       "assetKind": "mkp",
@@ -12285,8 +12385,8 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v6/A1_MINI-compat-stable.toml",
-      "sha256": "9de594f79fff1fced7e441b958fa2b0f568b38f8374ebde927ac6fddf52c074a",
-      "size": 6894,
+      "sha256": "1a492d441208f236e1cf021f23261da20e7022c306643825e7a26c50b5de715d",
+      "size": 6892,
       "targetClientVersions": [
         "0.0.20-preview.6"
       ],
@@ -12298,7 +12398,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-15T18:03:03.858Z"
+      "publishedAt": "2026-12-16T06:52:14.484Z"
     },
     {
       "assetKind": "mkp",
@@ -13049,8 +13149,8 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v7/A1_MINI-compat-stable.toml",
-      "sha256": "9de594f79fff1fced7e441b958fa2b0f568b38f8374ebde927ac6fddf52c074a",
-      "size": 6894,
+      "sha256": "1a492d441208f236e1cf021f23261da20e7022c306643825e7a26c50b5de715d",
+      "size": 6892,
       "targetClientVersions": [
         "0.0.20-preview.6",
         "0.0.20-preview.7"
@@ -13063,7 +13163,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-15T18:03:03.858Z"
+      "publishedAt": "2026-12-16T06:52:14.484Z"
     },
     {
       "assetKind": "mkp",
@@ -13814,8 +13914,8 @@
         ]
       },
       "sourcePath": null,
-      "sha256": "832912ca7f4ab6a9f05331dd21f11c24c8765b310acd05684b934d6489e389ac",
-      "size": 6893,
+      "sha256": "1a492d441208f236e1cf021f23261da20e7022c306643825e7a26c50b5de715d",
+      "size": 6892,
       "targetClientVersions": [
         "0.0.20-preview.7",
         "0.0.20-preview.8"
@@ -13828,7 +13928,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-15T18:03:03.858Z"
+      "publishedAt": "2026-12-16T06:52:14.484Z"
     },
     {
       "assetKind": "mkp",
@@ -14579,8 +14679,8 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v6/A1_MINI-compat-add.toml",
-      "sha256": "9de594f79fff1fced7e441b958fa2b0f568b38f8374ebde927ac6fddf52c074a",
-      "size": 6894,
+      "sha256": "1a492d441208f236e1cf021f23261da20e7022c306643825e7a26c50b5de715d",
+      "size": 6892,
       "targetClientVersions": [
         "0.0.20-preview.6"
       ],
@@ -14592,7 +14692,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-15T18:03:03.858Z"
+      "publishedAt": "2026-12-16T06:52:14.484Z"
     },
     {
       "assetKind": "mkp",
@@ -15380,8 +15480,8 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v7/A1_MINI-compat-add.toml",
-      "sha256": "f83029d600a89f46fb52eb68eeb91323edbd00fabe7910282fce0bb006ad2a97",
-      "size": 7210,
+      "sha256": "f020ee86668285cbc6d23573a10e084310c70f070495fde3a01ba8f6c6a47e19",
+      "size": 7208,
       "targetClientVersions": [
         "0.0.20-preview.6",
         "0.0.20-preview.7"
@@ -15399,7 +15499,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-15T18:03:03.858Z"
+      "publishedAt": "2026-12-16T06:52:14.484Z"
     },
     {
       "assetKind": "mkp",
@@ -16187,8 +16287,8 @@
         ]
       },
       "sourcePath": null,
-      "sha256": "802e75c5aaa8907882dae3483b1255cccf3befd689f70081da882df8d792bda4",
-      "size": 7209,
+      "sha256": "f020ee86668285cbc6d23573a10e084310c70f070495fde3a01ba8f6c6a47e19",
+      "size": 7208,
       "targetClientVersions": [
         "0.0.20-preview.7",
         "0.0.20-preview.8"
@@ -16204,7 +16304,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-15T18:03:03.858Z"
+      "publishedAt": "2026-12-16T06:52:14.484Z"
     },
     {
       "assetKind": "mkp",
@@ -16955,8 +17055,8 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v6/A1_MINI-compat-delbc.toml",
-      "sha256": "9de594f79fff1fced7e441b958fa2b0f568b38f8374ebde927ac6fddf52c074a",
-      "size": 6894,
+      "sha256": "1a492d441208f236e1cf021f23261da20e7022c306643825e7a26c50b5de715d",
+      "size": 6892,
       "targetClientVersions": [
         "0.0.20-preview.6"
       ],
@@ -16968,7 +17068,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-15T18:03:03.858Z"
+      "publishedAt": "2026-12-16T06:52:14.484Z"
     },
     {
       "assetKind": "mkp",
@@ -17756,8 +17856,8 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v7/A1_MINI-compat-delbc.toml",
-      "sha256": "707fd4717e04b5bf173f181f671ebe51cc547ef3111291005645f5efe7eca93e",
-      "size": 7213,
+      "sha256": "6fdc968054a47e6f6bc74d8ad26f672f2f35c8c98838375b831ff98e12ea19bb",
+      "size": 7211,
       "targetClientVersions": [
         "0.0.20-preview.6",
         "0.0.20-preview.7"
@@ -17775,7 +17875,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-15T18:03:03.858Z"
+      "publishedAt": "2026-12-16T06:52:14.484Z"
     },
     {
       "assetKind": "mkp",
@@ -18553,8 +18653,8 @@
         ]
       },
       "sourcePath": null,
-      "sha256": "874aef22fd712e8152ce2f4e5803215ba6355e4b310dcf729aaf3cdcbf826b46",
-      "size": 7114,
+      "sha256": "808d337b43db9caa6f3053804d59d3dca91040aa4300d0e961b35bc48c14aac5",
+      "size": 7113,
       "targetClientVersions": [
         "0.0.20-preview.7",
         "0.0.20-preview.8"
@@ -18570,7 +18670,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-15T18:03:03.858Z"
+      "publishedAt": "2026-12-16T06:52:14.484Z"
     },
     {
       "assetKind": "mkp",
@@ -19321,8 +19421,8 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v6/A1_MINI-compat-deld.toml",
-      "sha256": "9de594f79fff1fced7e441b958fa2b0f568b38f8374ebde927ac6fddf52c074a",
-      "size": 6894,
+      "sha256": "1a492d441208f236e1cf021f23261da20e7022c306643825e7a26c50b5de715d",
+      "size": 6892,
       "targetClientVersions": [
         "0.0.20-preview.6"
       ],
@@ -19334,7 +19434,7 @@
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-15T18:03:03.858Z"
+      "publishedAt": "2026-12-16T06:52:14.484Z"
     },
     {
       "assetKind": "mkp",
@@ -20122,8 +20222,8 @@
         ]
       },
       "sourcePath": "delivery/mkp/presets/history/v7/A1_MINI-compat-deld.toml",
-      "sha256": "68ffc28c5ed81f57a15f64df36cfa1ccd583fb38498a4c2e4dfe455869473344",
-      "size": 7211,
+      "sha256": "aeab250be225194e004bb2c3e5a29b2f95605fa1598a101cc12654eb74433dbc",
+      "size": 7209,
       "targetClientVersions": [
         "0.0.20-preview.6",
         "0.0.20-preview.7"
@@ -20141,7 +20241,7 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-15T18:03:03.858Z"
+      "publishedAt": "2026-12-16T06:52:14.484Z"
     },
     {
       "assetKind": "mkp",
@@ -20929,8 +21029,8 @@
         ]
       },
       "sourcePath": null,
-      "sha256": "f21824f7e7442d8717a17af663fb9904304791a291b8a784a321a730d45f723b",
-      "size": 7167,
+      "sha256": "8b6fb39f9b8931fa34a3798b6b2826053a51a6dd074db0217b3bd4acc6e619cd",
+      "size": 7166,
       "targetClientVersions": [
         "0.0.20-preview.7",
         "0.0.20-preview.8"
@@ -20946,13 +21046,853 @@
         "compatProbeD"
       ],
       "status": "active",
-      "publishedAt": "2026-12-15T18:03:03.858Z"
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_MODIFIED",
+      "tag": "test-preset-v0.0.20.5",
+      "commitSha": "legacy-sample-0.0.20.5",
+      "version": "0.0.20.5",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/history/legacy-v0.0.20.5/A1_MINI-legacy-modified.toml",
+      "sha256": "fa7e77e36e358fc84672dd9e815a64eb20cbf2f3ddf77054c3c93fa9a96f593c",
+      "size": 6892,
+      "targetClientVersions": [
+        "0.0.20-preview.5"
+      ],
+      "clientVersionRange": {
+        "min": "0.0.20-preview.5",
+        "maxExclusive": "0.0.20-preview.6"
+      },
+      "requiredStructureSignature": "2242174c52e8a9b6",
+      "contentKind": "valueChange",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_MODIFIED",
+      "tag": "test-preset-v0.0.20.3",
+      "commitSha": "legacy-sample-0.0.20.3",
+      "version": "0.0.20.3",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/history/legacy-v0.0.20.3/A1_MINI-legacy-modified.toml",
+      "sha256": "746691110134c25745f2318d84edee7bc2e1f956e1b2dc6fbfc821ec1429b6ab",
+      "size": 6831,
+      "targetClientVersions": [
+        "0.0.20-preview.3"
+      ],
+      "clientVersionRange": {
+        "min": "0.0.20-preview.3",
+        "maxExclusive": "0.0.20-preview.4"
+      },
+      "requiredStructureSignature": "2242174c52e8a9b6",
+      "contentKind": "valueChange",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_MODIFIED",
+      "tag": "test-preset-v0.0.20.2",
+      "commitSha": "legacy-sample-0.0.20.2",
+      "version": "0.0.20.2",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/history/legacy-v0.0.20.2/A1_MINI-legacy-modified.toml",
+      "sha256": "34a6bee6b7f9a12461d01c7a03176a14a73050637976d3f60f7ec45f3dbb6178",
+      "size": 6892,
+      "targetClientVersions": [
+        "0.0.20-preview.2"
+      ],
+      "clientVersionRange": {
+        "min": "0.0.20-preview.2",
+        "maxExclusive": "0.0.20-preview.3"
+      },
+      "requiredStructureSignature": "2242174c52e8a9b6",
+      "contentKind": "valueChange",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_SPARSE",
+      "tag": "test-preset-v0.0.20.5",
+      "commitSha": "legacy-sample-0.0.20.5",
+      "version": "0.0.20.5",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/history/legacy-v0.0.20.5/A1_MINI-legacy-sparse.toml",
+      "sha256": "09477d78714b70c0e449dee7736d356e3a439a763f732a7d33f7050021bdf640",
+      "size": 6648,
+      "targetClientVersions": [
+        "0.0.20-preview.5"
+      ],
+      "clientVersionRange": {
+        "min": "0.0.20-preview.5",
+        "maxExclusive": "0.0.20-preview.6"
+      },
+      "requiredStructureSignature": "2242174c52e8a9b6",
+      "contentKind": "valueChange",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_SPARSE",
+      "tag": "test-preset-v0.0.20.3",
+      "commitSha": "legacy-sample-0.0.20.3",
+      "version": "0.0.20.3",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/history/legacy-v0.0.20.3/A1_MINI-legacy-sparse.toml",
+      "sha256": "d4ec771c2874bd8b88e4d053b69a29cffb6e7659f658ac30c39fbd23c0508b29",
+      "size": 1247,
+      "targetClientVersions": [
+        "0.0.20-preview.3"
+      ],
+      "clientVersionRange": {
+        "min": "0.0.20-preview.3",
+        "maxExclusive": "0.0.20-preview.4"
+      },
+      "requiredStructureSignature": "2242174c52e8a9b6",
+      "contentKind": "valueChange",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_SPARSE",
+      "tag": "test-preset-v0.0.20.2",
+      "commitSha": "legacy-sample-0.0.20.2",
+      "version": "0.0.20.2",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/history/legacy-v0.0.20.2/A1_MINI-legacy-sparse.toml",
+      "sha256": "9c7e5e61bede975d3e194fbe69a45c18758360cc40a1d0fe26d36f4cbda32377",
+      "size": 6662,
+      "targetClientVersions": [
+        "0.0.20-preview.2"
+      ],
+      "clientVersionRange": {
+        "min": "0.0.20-preview.2",
+        "maxExclusive": "0.0.20-preview.3"
+      },
+      "requiredStructureSignature": "2242174c52e8a9b6",
+      "contentKind": "valueChange",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_OLD_SECTION",
+      "tag": "test-preset-v0.0.20.5",
+      "commitSha": "legacy-sample-0.0.20.5",
+      "version": "0.0.20.5",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/history/legacy-v0.0.20.5/A1_MINI-legacy-old-section.toml",
+      "sha256": "cfc354220142861c3227af7f2488b55181746dcfdb880ebd74c8c05644ecb0ac",
+      "size": 6943,
+      "targetClientVersions": [
+        "0.0.20-preview.5"
+      ],
+      "clientVersionRange": {
+        "min": "0.0.20-preview.5",
+        "maxExclusive": "0.0.20-preview.6"
+      },
+      "requiredStructureSignature": "2242174c52e8a9b6",
+      "contentKind": "valueChange",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_OLD_SECTION",
+      "tag": "test-preset-v0.0.20.3",
+      "commitSha": "legacy-sample-0.0.20.3",
+      "version": "0.0.20.3",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/history/legacy-v0.0.20.3/A1_MINI-legacy-old-section.toml",
+      "sha256": "514eabd93f5ec2095b3af837eee62e34c49a90ad9e2ffeabab2de35a386b40ef",
+      "size": 6918,
+      "targetClientVersions": [
+        "0.0.20-preview.3"
+      ],
+      "clientVersionRange": {
+        "min": "0.0.20-preview.3",
+        "maxExclusive": "0.0.20-preview.4"
+      },
+      "requiredStructureSignature": "2242174c52e8a9b6",
+      "contentKind": "valueChange",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_OLD_SECTION",
+      "tag": "test-preset-v0.0.20.2",
+      "commitSha": "legacy-sample-0.0.20.2",
+      "version": "0.0.20.2",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/history/legacy-v0.0.20.2/A1_MINI-legacy-old-section.toml",
+      "sha256": "231dcd5bcca1906e7f753315e999550b96c13f123dacb01f2bfe12e73ab449d2",
+      "size": 6936,
+      "targetClientVersions": [
+        "0.0.20-preview.2"
+      ],
+      "clientVersionRange": {
+        "min": "0.0.20-preview.2",
+        "maxExclusive": "0.0.20-preview.3"
+      },
+      "requiredStructureSignature": "2242174c52e8a9b6",
+      "contentKind": "valueChange",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_UNKNOWN_KEY",
+      "tag": "test-preset-v0.0.20.5",
+      "commitSha": "legacy-sample-0.0.20.5",
+      "version": "0.0.20.5",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/history/legacy-v0.0.20.5/A1_MINI-legacy-unknown-key.toml",
+      "sha256": "2d8c5ffba5edda477647b22f23252662bed1deb7f19bf1976cfb2c883d845ebf",
+      "size": 6916,
+      "targetClientVersions": [
+        "0.0.20-preview.5"
+      ],
+      "clientVersionRange": {
+        "min": "0.0.20-preview.5",
+        "maxExclusive": "0.0.20-preview.6"
+      },
+      "requiredStructureSignature": "2242174c52e8a9b6",
+      "contentKind": "valueChange",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_UNKNOWN_KEY",
+      "tag": "test-preset-v0.0.20.3",
+      "commitSha": "legacy-sample-0.0.20.3",
+      "version": "0.0.20.3",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/history/legacy-v0.0.20.3/A1_MINI-legacy-unknown-key.toml",
+      "sha256": "36a2ddca26d2e65961edea33d2de566d559a6e95c075546c74a6f899d9ed327f",
+      "size": 6923,
+      "targetClientVersions": [
+        "0.0.20-preview.3"
+      ],
+      "clientVersionRange": {
+        "min": "0.0.20-preview.3",
+        "maxExclusive": "0.0.20-preview.4"
+      },
+      "requiredStructureSignature": "2242174c52e8a9b6",
+      "contentKind": "valueChange",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_UNKNOWN_KEY",
+      "tag": "test-preset-v0.0.20.2",
+      "commitSha": "legacy-sample-0.0.20.2",
+      "version": "0.0.20.2",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/history/legacy-v0.0.20.2/A1_MINI-legacy-unknown-key.toml",
+      "sha256": "e83e46a12ec0cc8dab24de0fea283c4142e36608f4c342dc10394a3a211faad8",
+      "size": 6947,
+      "targetClientVersions": [
+        "0.0.20-preview.2"
+      ],
+      "clientVersionRange": {
+        "min": "0.0.20-preview.2",
+        "maxExclusive": "0.0.20-preview.3"
+      },
+      "requiredStructureSignature": "2242174c52e8a9b6",
+      "contentKind": "valueChange",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_TYPE_MISMATCH",
+      "tag": "test-preset-v0.0.20.5",
+      "commitSha": "legacy-sample-0.0.20.5",
+      "version": "0.0.20.5",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/history/legacy-v0.0.20.5/A1_MINI-legacy-type-mismatch.toml",
+      "sha256": "cc57b21c919e48e80b6a9615b8223db1dedba665aa6e07bfbd50c8afc0aa2093",
+      "size": 6896,
+      "targetClientVersions": [
+        "0.0.20-preview.5"
+      ],
+      "clientVersionRange": {
+        "min": "0.0.20-preview.5",
+        "maxExclusive": "0.0.20-preview.6"
+      },
+      "requiredStructureSignature": "2242174c52e8a9b6",
+      "contentKind": "valueChange",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_TYPE_MISMATCH",
+      "tag": "test-preset-v0.0.20.3",
+      "commitSha": "legacy-sample-0.0.20.3",
+      "version": "0.0.20.3",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/history/legacy-v0.0.20.3/A1_MINI-legacy-type-mismatch.toml",
+      "sha256": "d061e55e34746e495b8bc32a2d3bde5f76f4aca16db92ab21e2453a78ef6dd5e",
+      "size": 6895,
+      "targetClientVersions": [
+        "0.0.20-preview.3"
+      ],
+      "clientVersionRange": {
+        "min": "0.0.20-preview.3",
+        "maxExclusive": "0.0.20-preview.4"
+      },
+      "requiredStructureSignature": "2242174c52e8a9b6",
+      "contentKind": "valueChange",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_TYPE_MISMATCH",
+      "tag": "test-preset-v0.0.20.2",
+      "commitSha": "legacy-sample-0.0.20.2",
+      "version": "0.0.20.2",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/history/legacy-v0.0.20.2/A1_MINI-legacy-type-mismatch.toml",
+      "sha256": "b0db4a6e43b000a7136d48fc64d6650211f9a4a8c604b537900f05a3c6eb2e88",
+      "size": 6892,
+      "targetClientVersions": [
+        "0.0.20-preview.2"
+      ],
+      "clientVersionRange": {
+        "min": "0.0.20-preview.2",
+        "maxExclusive": "0.0.20-preview.3"
+      },
+      "requiredStructureSignature": "2242174c52e8a9b6",
+      "contentKind": "valueChange",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_MISSING_MACHINE",
+      "tag": "test-preset-v0.0.20.5",
+      "commitSha": "legacy-sample-0.0.20.5",
+      "version": "0.0.20.5",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/history/legacy-v0.0.20.5/A1_MINI-legacy-missing-machine.toml",
+      "sha256": "18643243ceab5c03307cc3dcf6f911d103b4d03c98acb0bceac8bcf00c3d628e",
+      "size": 6873,
+      "targetClientVersions": [
+        "0.0.20-preview.5"
+      ],
+      "clientVersionRange": {
+        "min": "0.0.20-preview.5",
+        "maxExclusive": "0.0.20-preview.6"
+      },
+      "requiredStructureSignature": "2242174c52e8a9b6",
+      "contentKind": "valueChange",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_MISSING_MACHINE",
+      "tag": "test-preset-v0.0.20.3",
+      "commitSha": "legacy-sample-0.0.20.3",
+      "version": "0.0.20.3",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/history/legacy-v0.0.20.3/A1_MINI-legacy-missing-machine.toml",
+      "sha256": "3cd33a542f73b5ca7d70af25afff5f724a48890b9485ac0f687c3d6cdbed8e92",
+      "size": 6873,
+      "targetClientVersions": [
+        "0.0.20-preview.3"
+      ],
+      "clientVersionRange": {
+        "min": "0.0.20-preview.3",
+        "maxExclusive": "0.0.20-preview.4"
+      },
+      "requiredStructureSignature": "2242174c52e8a9b6",
+      "contentKind": "valueChange",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_MISSING_MACHINE",
+      "tag": "test-preset-v0.0.20.2",
+      "commitSha": "legacy-sample-0.0.20.2",
+      "version": "0.0.20.2",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/history/legacy-v0.0.20.2/A1_MINI-legacy-missing-machine.toml",
+      "sha256": "88caf4d5fc0d68d9a39601d25028180b9fbe6fc9a2ff88cc1e58a9432dd8ae12",
+      "size": 6828,
+      "targetClientVersions": [
+        "0.0.20-preview.2"
+      ],
+      "clientVersionRange": {
+        "min": "0.0.20-preview.2",
+        "maxExclusive": "0.0.20-preview.3"
+      },
+      "requiredStructureSignature": "2242174c52e8a9b6",
+      "contentKind": "valueChange",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_BROKEN_SYNTAX",
+      "tag": "test-preset-v0.0.20.5",
+      "commitSha": "legacy-sample-0.0.20.5",
+      "version": "0.0.20.5",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/history/legacy-v0.0.20.5/A1_MINI-legacy-broken-syntax.toml",
+      "sha256": "3dd2d4811b26f86ce4d4fb2814d6e6a5115903c9d9711a16568d264444d2f0f9",
+      "size": 6908,
+      "targetClientVersions": [
+        "0.0.20-preview.5"
+      ],
+      "clientVersionRange": {
+        "min": "0.0.20-preview.5",
+        "maxExclusive": "0.0.20-preview.6"
+      },
+      "requiredStructureSignature": "2242174c52e8a9b6",
+      "contentKind": "valueChange",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_BROKEN_SYNTAX",
+      "tag": "test-preset-v0.0.20.3",
+      "commitSha": "legacy-sample-0.0.20.3",
+      "version": "0.0.20.3",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/history/legacy-v0.0.20.3/A1_MINI-legacy-broken-syntax.toml",
+      "sha256": "7d9ffca84c5c27d37973edba0648e1bd014275417fb9f490210478c9345cedd9",
+      "size": 6872,
+      "targetClientVersions": [
+        "0.0.20-preview.3"
+      ],
+      "clientVersionRange": {
+        "min": "0.0.20-preview.3",
+        "maxExclusive": "0.0.20-preview.4"
+      },
+      "requiredStructureSignature": "2242174c52e8a9b6",
+      "contentKind": "valueChange",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_BROKEN_SYNTAX",
+      "tag": "test-preset-v0.0.20.2",
+      "commitSha": "legacy-sample-0.0.20.2",
+      "version": "0.0.20.2",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/history/legacy-v0.0.20.2/A1_MINI-legacy-broken-syntax.toml",
+      "sha256": "ea28ad3a6bfce9504946c552cffb35d279edc3cd1ee5f4096c1b6ecc05e93ddf",
+      "size": 6891,
+      "targetClientVersions": [
+        "0.0.20-preview.2"
+      ],
+      "clientVersionRange": {
+        "min": "0.0.20-preview.2",
+        "maxExclusive": "0.0.20-preview.3"
+      },
+      "requiredStructureSignature": "2242174c52e8a9b6",
+      "contentKind": "valueChange",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_SCHEMA_VERSION",
+      "tag": "test-preset-v0.0.20.5",
+      "commitSha": "legacy-sample-0.0.20.5",
+      "version": "0.0.20.5",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/history/legacy-v0.0.20.5/A1_MINI-legacy-schema-version.toml",
+      "sha256": "73f7eddd02c95fd6e4a285b958e2f4101298007d172b15d26096a63d94dfbfac",
+      "size": 6892,
+      "targetClientVersions": [
+        "0.0.20-preview.5"
+      ],
+      "clientVersionRange": {
+        "min": "0.0.20-preview.5",
+        "maxExclusive": "0.0.20-preview.6"
+      },
+      "requiredStructureSignature": "2242174c52e8a9b6",
+      "contentKind": "valueChange",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_SCHEMA_VERSION",
+      "tag": "test-preset-v0.0.20.3",
+      "commitSha": "legacy-sample-0.0.20.3",
+      "version": "0.0.20.3",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/history/legacy-v0.0.20.3/A1_MINI-legacy-schema-version.toml",
+      "sha256": "48d6ee83f948380f676ea6581747e5b0202099d1d3e7fea0e47c3f421d3d8b34",
+      "size": 6892,
+      "targetClientVersions": [
+        "0.0.20-preview.3"
+      ],
+      "clientVersionRange": {
+        "min": "0.0.20-preview.3",
+        "maxExclusive": "0.0.20-preview.4"
+      },
+      "requiredStructureSignature": "2242174c52e8a9b6",
+      "contentKind": "valueChange",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_SCHEMA_VERSION",
+      "tag": "test-preset-v0.0.20.2",
+      "commitSha": "legacy-sample-0.0.20.2",
+      "version": "0.0.20.2",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/history/legacy-v0.0.20.2/A1_MINI-legacy-schema-version.toml",
+      "sha256": "ed8e376920756bd02b25d9cd0565aded766b740d8653788cbd08286d2b313ab8",
+      "size": 6892,
+      "targetClientVersions": [
+        "0.0.20-preview.2"
+      ],
+      "clientVersionRange": {
+        "min": "0.0.20-preview.2",
+        "maxExclusive": "0.0.20-preview.3"
+      },
+      "requiredStructureSignature": "2242174c52e8a9b6",
+      "contentKind": "valueChange",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_USER_DAMAGED",
+      "tag": "test-preset-v0.0.20.5",
+      "commitSha": "legacy-sample-0.0.20.5",
+      "version": "0.0.20.5",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/history/legacy-v0.0.20.5/A1_MINI-legacy-user-damaged.toml",
+      "sha256": "71faefcd742aeeccce45351e1416d2d36b53b12b07d97a74afca4b0842b4b850",
+      "size": 6894,
+      "targetClientVersions": [
+        "0.0.20-preview.5"
+      ],
+      "clientVersionRange": {
+        "min": "0.0.20-preview.5",
+        "maxExclusive": "0.0.20-preview.6"
+      },
+      "requiredStructureSignature": "2242174c52e8a9b6",
+      "contentKind": "valueChange",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_USER_DAMAGED",
+      "tag": "test-preset-v0.0.20.3",
+      "commitSha": "legacy-sample-0.0.20.3",
+      "version": "0.0.20.3",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/history/legacy-v0.0.20.3/A1_MINI-legacy-user-damaged.toml",
+      "sha256": "2543e95ed68064a8c4ac3f08ea87d56063fa5a83d69b94771c39aac58a68a0db",
+      "size": 6913,
+      "targetClientVersions": [
+        "0.0.20-preview.3"
+      ],
+      "clientVersionRange": {
+        "min": "0.0.20-preview.3",
+        "maxExclusive": "0.0.20-preview.4"
+      },
+      "requiredStructureSignature": "2242174c52e8a9b6",
+      "contentKind": "valueChange",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_USER_DAMAGED",
+      "tag": "test-preset-v0.0.20.2",
+      "commitSha": "legacy-sample-0.0.20.2",
+      "version": "0.0.20.2",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/history/legacy-v0.0.20.2/A1_MINI-legacy-user-damaged.toml",
+      "sha256": "53e5fd81096b4ab17618eb600a8c6e8083131a1e76e9b0b7434e3d19cf88b24f",
+      "size": 6820,
+      "targetClientVersions": [
+        "0.0.20-preview.2"
+      ],
+      "clientVersionRange": {
+        "min": "0.0.20-preview.2",
+        "maxExclusive": "0.0.20-preview.3"
+      },
+      "requiredStructureSignature": "2242174c52e8a9b6",
+      "contentKind": "valueChange",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_OLD_VALUES",
+      "tag": "test-preset-v0.0.20.5",
+      "commitSha": "legacy-sample-0.0.20.5",
+      "version": "0.0.20.5",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/history/legacy-v0.0.20.5/A1_MINI-legacy-old-values.toml",
+      "sha256": "45e89cfcb6eedce3384129acf2a1e60bd0a77c86764e996639edfc5d3efeac0a",
+      "size": 6890,
+      "targetClientVersions": [
+        "0.0.20-preview.5"
+      ],
+      "clientVersionRange": {
+        "min": "0.0.20-preview.5",
+        "maxExclusive": "0.0.20-preview.6"
+      },
+      "requiredStructureSignature": "2242174c52e8a9b6",
+      "contentKind": "valueChange",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_OLD_VALUES",
+      "tag": "test-preset-v0.0.20.3",
+      "commitSha": "legacy-sample-0.0.20.3",
+      "version": "0.0.20.3",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/history/legacy-v0.0.20.3/A1_MINI-legacy-old-values.toml",
+      "sha256": "85acea0e8ea4ae3976639dfbed3018d79976cee90a2a192345561df80a9d5026",
+      "size": 6891,
+      "targetClientVersions": [
+        "0.0.20-preview.3"
+      ],
+      "clientVersionRange": {
+        "min": "0.0.20-preview.3",
+        "maxExclusive": "0.0.20-preview.4"
+      },
+      "requiredStructureSignature": "2242174c52e8a9b6",
+      "contentKind": "valueChange",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_OLD_VALUES",
+      "tag": "test-preset-v0.0.20.2",
+      "commitSha": "legacy-sample-0.0.20.2",
+      "version": "0.0.20.2",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/history/legacy-v0.0.20.2/A1_MINI-legacy-old-values.toml",
+      "sha256": "d6bee9418119d64abc411c2b2fe926979c5cc81b00201880a435b774d6485135",
+      "size": 6890,
+      "targetClientVersions": [
+        "0.0.20-preview.2"
+      ],
+      "clientVersionRange": {
+        "min": "0.0.20-preview.2",
+        "maxExclusive": "0.0.20-preview.3"
+      },
+      "requiredStructureSignature": "2242174c52e8a9b6",
+      "contentKind": "valueChange",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
     },
     {
       "assetKind": "mkp",
       "assetKey": "A1/STANDARD",
       "tag": "test-preset-v0.0.20.6",
-      "commitSha": "dev-rev-7d56c3c73dfeae2bd627d0b824175ea5538db925",
+      "commitSha": "dev-rev-081e74059bca02098340abe75a734c6a4b2a257b",
       "version": "0.0.20.6",
       "baseClientVersion": "0.0.20",
       "compatibility": {
@@ -20961,19 +21901,19 @@
         "clientVersionHint": "0.0.20"
       },
       "sourcePath": "delivery/mkp/presets/A1-standard.toml",
-      "sha256": "0cacc8530045b322451828e1d4e3be1b602bb481dc54368cf2c4c740996ec994",
-      "size": 6885,
+      "sha256": "a8ee1dfc4a64c1c3e047992a342a13d95746bddc73fbe37d56e716e32cafd6ee",
+      "size": 6884,
       "targetClientVersions": [],
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-15T18:03:03.858Z"
+      "publishedAt": "2026-12-16T06:52:14.484Z"
     },
     {
       "assetKind": "mkp",
       "assetKey": "A1/FAST260326",
       "tag": "test-preset-v0.0.20.6",
-      "commitSha": "dev-rev-7d56c3c73dfeae2bd627d0b824175ea5538db925",
+      "commitSha": "dev-rev-081e74059bca02098340abe75a734c6a4b2a257b",
       "version": "0.0.20.6",
       "baseClientVersion": "0.0.20",
       "compatibility": {
@@ -20982,19 +21922,19 @@
         "clientVersionHint": "0.0.20"
       },
       "sourcePath": "delivery/mkp/presets/A1-fast260326.toml",
-      "sha256": "9e2fa5b8bc0c2e00168e247ac2ee2752025ce6dd8aeb1408a728c4490b452c8d",
-      "size": 6890,
+      "sha256": "be6e1ca068e6441a823a2bf35222c83368bab3963f24b9b03141e0ebb574fb3d",
+      "size": 6889,
       "targetClientVersions": [],
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-15T18:03:03.858Z"
+      "publishedAt": "2026-12-16T06:52:14.484Z"
     },
     {
       "assetKind": "mkp",
       "assetKey": "A1/FAST261111",
       "tag": "test-preset-v0.0.20.6",
-      "commitSha": "dev-rev-7d56c3c73dfeae2bd627d0b824175ea5538db925",
+      "commitSha": "dev-rev-081e74059bca02098340abe75a734c6a4b2a257b",
       "version": "0.0.20.6",
       "baseClientVersion": "0.0.20",
       "compatibility": {
@@ -21003,19 +21943,19 @@
         "clientVersionHint": "0.0.20"
       },
       "sourcePath": "delivery/mkp/presets/A1-fast261111.toml",
-      "sha256": "1c26f5b6e0de29c9c846f7cdb4a79e189e891bc77123f4b9d219268dbe6b15ad",
-      "size": 6892,
+      "sha256": "a3325b7f50f51465b71cd4ac0107b604a7b2b59d10552154456a84dce439955d",
+      "size": 6891,
       "targetClientVersions": [],
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-15T18:03:03.858Z"
+      "publishedAt": "2026-12-16T06:52:14.484Z"
     },
     {
       "assetKind": "mkp",
       "assetKey": "A1_MINI/STANDARD",
       "tag": "test-preset-v0.0.20.6",
-      "commitSha": "dev-rev-7d56c3c73dfeae2bd627d0b824175ea5538db925",
+      "commitSha": "dev-rev-081e74059bca02098340abe75a734c6a4b2a257b",
       "version": "0.0.20.6",
       "baseClientVersion": "0.0.20",
       "compatibility": {
@@ -21024,19 +21964,19 @@
         "clientVersionHint": "0.0.20"
       },
       "sourcePath": "delivery/mkp/presets/A1_MINI-standard.toml",
-      "sha256": "832912ca7f4ab6a9f05331dd21f11c24c8765b310acd05684b934d6489e389ac",
-      "size": 6893,
+      "sha256": "1a492d441208f236e1cf021f23261da20e7022c306643825e7a26c50b5de715d",
+      "size": 6892,
       "targetClientVersions": [],
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-15T18:03:03.858Z"
+      "publishedAt": "2026-12-16T06:52:14.484Z"
     },
     {
       "assetKind": "mkp",
       "assetKey": "A1_MINI/FAST260326",
       "tag": "test-preset-v0.0.20.6",
-      "commitSha": "dev-rev-7d56c3c73dfeae2bd627d0b824175ea5538db925",
+      "commitSha": "dev-rev-081e74059bca02098340abe75a734c6a4b2a257b",
       "version": "0.0.20.6",
       "baseClientVersion": "0.0.20",
       "compatibility": {
@@ -21045,19 +21985,19 @@
         "clientVersionHint": "0.0.20"
       },
       "sourcePath": "delivery/mkp/presets/A1_MINI-fast260326.toml",
-      "sha256": "25c03f76e703fd774140d4429f9695df0d05ccd89faa80bcf7e0c96dfcb41f43",
-      "size": 6893,
+      "sha256": "6b17f10aa7744be2ad6cdd10027d1e8881bc2cd26db77fb3e67d90b0759c94fa",
+      "size": 6892,
       "targetClientVersions": [],
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-15T18:03:03.858Z"
+      "publishedAt": "2026-12-16T06:52:14.484Z"
     },
     {
       "assetKind": "mkp",
       "assetKey": "A1_MINI/FAST261111",
       "tag": "test-preset-v0.0.20.6",
-      "commitSha": "dev-rev-7d56c3c73dfeae2bd627d0b824175ea5538db925",
+      "commitSha": "dev-rev-081e74059bca02098340abe75a734c6a4b2a257b",
       "version": "0.0.20.6",
       "baseClientVersion": "0.0.20",
       "compatibility": {
@@ -21066,19 +22006,19 @@
         "clientVersionHint": "0.0.20"
       },
       "sourcePath": "delivery/mkp/presets/A1_MINI-fast261111.toml",
-      "sha256": "bcee8facc82bbec07907b7ec7ce0345485f0c4e1e86e2bd244d9b422bd026a9f",
-      "size": 6895,
+      "sha256": "9922870654333e9d4af6a0ed9cac266a55272a77d63928488af0facd5d141685",
+      "size": 6894,
       "targetClientVersions": [],
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-15T18:03:03.858Z"
+      "publishedAt": "2026-12-16T06:52:14.484Z"
     },
     {
       "assetKind": "mkp",
       "assetKey": "P1S/LITE",
       "tag": "test-preset-v0.0.20.6",
-      "commitSha": "dev-rev-7d56c3c73dfeae2bd627d0b824175ea5538db925",
+      "commitSha": "dev-rev-081e74059bca02098340abe75a734c6a4b2a257b",
       "version": "0.0.20.6",
       "baseClientVersion": "0.0.20",
       "compatibility": {
@@ -21087,19 +22027,19 @@
         "clientVersionHint": "0.0.20"
       },
       "sourcePath": "delivery/mkp/presets/P1S-lite.toml",
-      "sha256": "545be69741857b56eb9703d96f8fd4956c6b34f4fcac32cefa1c66ed357dbfd8",
-      "size": 7034,
+      "sha256": "4d113909623774394828ed7ce158acba15a77b8ddfcf24a8b6d5fe8c1b8b43f8",
+      "size": 7033,
       "targetClientVersions": [],
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-15T18:03:03.858Z"
+      "publishedAt": "2026-12-16T06:52:14.484Z"
     },
     {
       "assetKind": "mkp",
       "assetKey": "X1C/LITE",
       "tag": "test-preset-v0.0.20.6",
-      "commitSha": "dev-rev-7d56c3c73dfeae2bd627d0b824175ea5538db925",
+      "commitSha": "dev-rev-081e74059bca02098340abe75a734c6a4b2a257b",
       "version": "0.0.20.6",
       "baseClientVersion": "0.0.20",
       "compatibility": {
@@ -21108,19 +22048,19 @@
         "clientVersionHint": "0.0.20"
       },
       "sourcePath": "delivery/mkp/presets/X1C-lite.toml",
-      "sha256": "6f8a9b70e7c257270056eed6d6f9dada0bf006b8a9d6cf1d7fcec3d191afa25e",
-      "size": 7034,
+      "sha256": "560a7ba001e88d4d5d8a864704352626a45909d23221c3dcfeb5bd2821994f56",
+      "size": 7033,
       "targetClientVersions": [],
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-15T18:03:03.858Z"
+      "publishedAt": "2026-12-16T06:52:14.484Z"
     },
     {
       "assetKind": "mkp",
       "assetKey": "A1_MINI/COMPAT_EDIT",
       "tag": "test-preset-v0.0.20.6",
-      "commitSha": "dev-rev-7d56c3c73dfeae2bd627d0b824175ea5538db925",
+      "commitSha": "dev-rev-081e74059bca02098340abe75a734c6a4b2a257b",
       "version": "0.0.20.6",
       "baseClientVersion": "0.0.20",
       "compatibility": {
@@ -21129,19 +22069,19 @@
         "clientVersionHint": "0.0.20"
       },
       "sourcePath": "delivery/mkp/presets/A1_MINI-compat-edit.toml",
-      "sha256": "9de594f79fff1fced7e441b958fa2b0f568b38f8374ebde927ac6fddf52c074a",
-      "size": 6894,
+      "sha256": "1a492d441208f236e1cf021f23261da20e7022c306643825e7a26c50b5de715d",
+      "size": 6892,
       "targetClientVersions": [],
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-15T18:03:03.858Z"
+      "publishedAt": "2026-12-16T06:52:14.484Z"
     },
     {
       "assetKind": "mkp",
       "assetKey": "A1_MINI/COMPAT_STABLE",
       "tag": "test-preset-v0.0.20.6",
-      "commitSha": "dev-rev-7d56c3c73dfeae2bd627d0b824175ea5538db925",
+      "commitSha": "dev-rev-081e74059bca02098340abe75a734c6a4b2a257b",
       "version": "0.0.20.6",
       "baseClientVersion": "0.0.20",
       "compatibility": {
@@ -21150,19 +22090,19 @@
         "clientVersionHint": "0.0.20"
       },
       "sourcePath": "delivery/mkp/presets/A1_MINI-compat-stable.toml",
-      "sha256": "9de594f79fff1fced7e441b958fa2b0f568b38f8374ebde927ac6fddf52c074a",
-      "size": 6894,
+      "sha256": "1a492d441208f236e1cf021f23261da20e7022c306643825e7a26c50b5de715d",
+      "size": 6892,
       "targetClientVersions": [],
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-15T18:03:03.858Z"
+      "publishedAt": "2026-12-16T06:52:14.484Z"
     },
     {
       "assetKind": "mkp",
       "assetKey": "A1_MINI/COMPAT_ADD",
       "tag": "test-preset-v0.0.20.6",
-      "commitSha": "dev-rev-7d56c3c73dfeae2bd627d0b824175ea5538db925",
+      "commitSha": "dev-rev-081e74059bca02098340abe75a734c6a4b2a257b",
       "version": "0.0.20.6",
       "baseClientVersion": "0.0.20",
       "compatibility": {
@@ -21171,19 +22111,19 @@
         "clientVersionHint": "0.0.20"
       },
       "sourcePath": "delivery/mkp/presets/A1_MINI-compat-add.toml",
-      "sha256": "9de594f79fff1fced7e441b958fa2b0f568b38f8374ebde927ac6fddf52c074a",
-      "size": 6894,
+      "sha256": "1a492d441208f236e1cf021f23261da20e7022c306643825e7a26c50b5de715d",
+      "size": 6892,
       "targetClientVersions": [],
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-15T18:03:03.858Z"
+      "publishedAt": "2026-12-16T06:52:14.484Z"
     },
     {
       "assetKind": "mkp",
       "assetKey": "A1_MINI/COMPAT_DELBC",
       "tag": "test-preset-v0.0.20.6",
-      "commitSha": "dev-rev-7d56c3c73dfeae2bd627d0b824175ea5538db925",
+      "commitSha": "dev-rev-081e74059bca02098340abe75a734c6a4b2a257b",
       "version": "0.0.20.6",
       "baseClientVersion": "0.0.20",
       "compatibility": {
@@ -21192,19 +22132,19 @@
         "clientVersionHint": "0.0.20"
       },
       "sourcePath": "delivery/mkp/presets/A1_MINI-compat-delbc.toml",
-      "sha256": "9de594f79fff1fced7e441b958fa2b0f568b38f8374ebde927ac6fddf52c074a",
-      "size": 6894,
+      "sha256": "1a492d441208f236e1cf021f23261da20e7022c306643825e7a26c50b5de715d",
+      "size": 6892,
       "targetClientVersions": [],
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-15T18:03:03.858Z"
+      "publishedAt": "2026-12-16T06:52:14.484Z"
     },
     {
       "assetKind": "mkp",
       "assetKey": "A1_MINI/COMPAT_DELD",
       "tag": "test-preset-v0.0.20.6",
-      "commitSha": "dev-rev-7d56c3c73dfeae2bd627d0b824175ea5538db925",
+      "commitSha": "dev-rev-081e74059bca02098340abe75a734c6a4b2a257b",
       "version": "0.0.20.6",
       "baseClientVersion": "0.0.20",
       "compatibility": {
@@ -21213,13 +22153,223 @@
         "clientVersionHint": "0.0.20"
       },
       "sourcePath": "delivery/mkp/presets/A1_MINI-compat-deld.toml",
-      "sha256": "9de594f79fff1fced7e441b958fa2b0f568b38f8374ebde927ac6fddf52c074a",
-      "size": 6894,
+      "sha256": "1a492d441208f236e1cf021f23261da20e7022c306643825e7a26c50b5de715d",
+      "size": 6892,
       "targetClientVersions": [],
       "contentKind": "unchanged",
       "requiredFields": [],
       "status": "active",
-      "publishedAt": "2026-12-15T18:03:03.858Z"
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_MODIFIED",
+      "tag": "test-preset-v0.0.20.6",
+      "commitSha": "dev-rev-081e74059bca02098340abe75a734c6a4b2a257b",
+      "version": "0.0.20.6",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/A1_MINI-legacy-modified.toml",
+      "sha256": "40fc5a682b44ed55e164e27df5439a62fb01751263da86f466f856fa795f12a5",
+      "size": 6892,
+      "targetClientVersions": [],
+      "contentKind": "unchanged",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_SPARSE",
+      "tag": "test-preset-v0.0.20.6",
+      "commitSha": "dev-rev-081e74059bca02098340abe75a734c6a4b2a257b",
+      "version": "0.0.20.6",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/A1_MINI-legacy-sparse.toml",
+      "sha256": "eb8aa0e89cd84261de43e25635971dd8df0dcdb88fc3d9fc29afd821f0340908",
+      "size": 6893,
+      "targetClientVersions": [],
+      "contentKind": "unchanged",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_OLD_SECTION",
+      "tag": "test-preset-v0.0.20.6",
+      "commitSha": "dev-rev-081e74059bca02098340abe75a734c6a4b2a257b",
+      "version": "0.0.20.6",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/A1_MINI-legacy-old-section.toml",
+      "sha256": "f28d83f997c7469291c98ff6ae2e0e96890cc40b62077a46792826eb6541eda2",
+      "size": 6893,
+      "targetClientVersions": [],
+      "contentKind": "unchanged",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_UNKNOWN_KEY",
+      "tag": "test-preset-v0.0.20.6",
+      "commitSha": "dev-rev-081e74059bca02098340abe75a734c6a4b2a257b",
+      "version": "0.0.20.6",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/A1_MINI-legacy-unknown-key.toml",
+      "sha256": "6d21f14cf8aa5bcd997a67b4383b21ce968a888388055d5c91201a38e379a980",
+      "size": 6893,
+      "targetClientVersions": [],
+      "contentKind": "unchanged",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_TYPE_MISMATCH",
+      "tag": "test-preset-v0.0.20.6",
+      "commitSha": "dev-rev-081e74059bca02098340abe75a734c6a4b2a257b",
+      "version": "0.0.20.6",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/A1_MINI-legacy-type-mismatch.toml",
+      "sha256": "e79108bd14f8d96345fc1281e1ee9756d5ae829dc56745eacf266967bc8feb24",
+      "size": 6893,
+      "targetClientVersions": [],
+      "contentKind": "unchanged",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_MISSING_MACHINE",
+      "tag": "test-preset-v0.0.20.6",
+      "commitSha": "dev-rev-081e74059bca02098340abe75a734c6a4b2a257b",
+      "version": "0.0.20.6",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/A1_MINI-legacy-missing-machine.toml",
+      "sha256": "db086a31fb1094b935da43a666f65dd7cb602d6e29d1b951ce058c6532bd7e0f",
+      "size": 6893,
+      "targetClientVersions": [],
+      "contentKind": "unchanged",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_BROKEN_SYNTAX",
+      "tag": "test-preset-v0.0.20.6",
+      "commitSha": "dev-rev-081e74059bca02098340abe75a734c6a4b2a257b",
+      "version": "0.0.20.6",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/A1_MINI-legacy-broken-syntax.toml",
+      "sha256": "320d73dbb3e1e6b83252bbcc7afd242a9e216a0e0a6a49c91176e2acd05b442e",
+      "size": 6893,
+      "targetClientVersions": [],
+      "contentKind": "unchanged",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_SCHEMA_VERSION",
+      "tag": "test-preset-v0.0.20.6",
+      "commitSha": "dev-rev-081e74059bca02098340abe75a734c6a4b2a257b",
+      "version": "0.0.20.6",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/A1_MINI-legacy-schema-version.toml",
+      "sha256": "6d1250e58e39926c4c5cc85e8e7439c9a08e3d7bfc7394a8758dac056892e271",
+      "size": 6893,
+      "targetClientVersions": [],
+      "contentKind": "unchanged",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_USER_DAMAGED",
+      "tag": "test-preset-v0.0.20.6",
+      "commitSha": "dev-rev-081e74059bca02098340abe75a734c6a4b2a257b",
+      "version": "0.0.20.6",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/A1_MINI-legacy-user-damaged.toml",
+      "sha256": "5db6524994069529436ed00d78727530e7180661528d36e4d69e6a9bc6c2c3a1",
+      "size": 6893,
+      "targetClientVersions": [],
+      "contentKind": "unchanged",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/LEGACY_OLD_VALUES",
+      "tag": "test-preset-v0.0.20.6",
+      "commitSha": "dev-rev-081e74059bca02098340abe75a734c6a4b2a257b",
+      "version": "0.0.20.6",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.20"
+      },
+      "sourcePath": "delivery/mkp/presets/A1_MINI-legacy-old-values.toml",
+      "sha256": "d6b3d46a7384566d1b04ea60c49f38443fe7929b041517a4a40495778a47b161",
+      "size": 6893,
+      "targetClientVersions": [],
+      "contentKind": "unchanged",
+      "requiredFields": [],
+      "status": "active",
+      "publishedAt": "2026-12-16T06:52:14.484Z"
     }
   ],
   "compatibilityRules": [
@@ -21283,7 +22433,81 @@
     }
   ],
   "sourceChannel": "development",
-  "developmentRevision": "dev-rev-7d56c3c73dfeae2bd627d0b824175ea5538db925",
-  "sourceUpdatedAt": "2026-12-16T01:57:45+08:00",
-  "sourceUpdatedCommit": "7d56c3c73dfeae2bd627d0b824175ea5538db925"
+  "developmentRevision": "dev-rev-081e74059bca02098340abe75a734c6a4b2a257b",
+  "sourceUpdatedAt": null,
+  "sourceUpdatedCommit": null,
+  "assetSourceSnapshots": {
+    "delivery/mkp/presets/A1-standard.toml": {
+      "logicalKey": "A1/STANDARD",
+      "repository": "mucorebenc/mkpsupportease",
+      "platform": "github",
+      "gitRef": "feat/preset-versioning-rework",
+      "dirty": true,
+      "repoPath": "presets/delivery/mkp/presets/A1-standard.toml",
+      "sha256": "817798f74d6bbfa00f798ef5cb5363869d45269a5385737d0c808847179afc05"
+    },
+    "delivery/mkp/presets/A1-fast260326.toml": {
+      "logicalKey": "A1/FAST260326",
+      "repository": "mucorebenc/mkpsupportease",
+      "platform": "github",
+      "gitRef": "feat/preset-versioning-rework",
+      "dirty": true,
+      "repoPath": "presets/delivery/mkp/presets/A1-fast260326.toml",
+      "sha256": "a2c885a9ad64131ffb46914f762309ef5897d4255f62ffafc20e5d61aded36ad"
+    },
+    "delivery/mkp/presets/A1-fast261111.toml": {
+      "logicalKey": "A1/FAST261111",
+      "repository": "mucorebenc/mkpsupportease",
+      "platform": "github",
+      "gitRef": "feat/preset-versioning-rework",
+      "dirty": true,
+      "repoPath": "presets/delivery/mkp/presets/A1-fast261111.toml",
+      "sha256": "5e69485a3865a03014d2f4a91554121863cec9aa8ebaa9332722eda921a5a648"
+    },
+    "delivery/mkp/presets/A1_MINI-standard.toml": {
+      "logicalKey": "A1_MINI/STANDARD",
+      "repository": "mucorebenc/mkpsupportease",
+      "platform": "github",
+      "gitRef": "feat/preset-versioning-rework",
+      "dirty": true,
+      "repoPath": "presets/delivery/mkp/presets/A1_MINI-standard.toml",
+      "sha256": "e0bd26e3708c9d39bfcefd2f7b72f50438c7d174b93ead21394e74abdfc5d72c"
+    },
+    "delivery/mkp/presets/A1_MINI-fast260326.toml": {
+      "logicalKey": "A1_MINI/FAST260326",
+      "repository": "mucorebenc/mkpsupportease",
+      "platform": "github",
+      "gitRef": "feat/preset-versioning-rework",
+      "dirty": true,
+      "repoPath": "presets/delivery/mkp/presets/A1_MINI-fast260326.toml",
+      "sha256": "200af81c608c3ae6b4409f456691b8986912b0d7c1430689002e6d6ad29ccb10"
+    },
+    "delivery/mkp/presets/A1_MINI-fast261111.toml": {
+      "logicalKey": "A1_MINI/FAST261111",
+      "repository": "mucorebenc/mkpsupportease",
+      "platform": "github",
+      "gitRef": "feat/preset-versioning-rework",
+      "dirty": true,
+      "repoPath": "presets/delivery/mkp/presets/A1_MINI-fast261111.toml",
+      "sha256": "034210487e5a2ce3541e39ec7aeca18eee8f849cdb3adfe11a21426966fb3b5b"
+    },
+    "delivery/mkp/presets/P1S-lite.toml": {
+      "logicalKey": "P1S/LITE",
+      "repository": "mucorebenc/mkpsupportease",
+      "platform": "github",
+      "gitRef": "feat/preset-versioning-rework",
+      "dirty": true,
+      "repoPath": "presets/delivery/mkp/presets/P1S-lite.toml",
+      "sha256": "71f89371151098351186f27bd53c6da07fe9c3b877450010e74cda33fdca71ca"
+    },
+    "delivery/mkp/presets/X1C-lite.toml": {
+      "logicalKey": "X1C/LITE",
+      "repository": "mucorebenc/mkpsupportease",
+      "platform": "github",
+      "gitRef": "feat/preset-versioning-rework",
+      "dirty": true,
+      "repoPath": "presets/delivery/mkp/presets/X1C-lite.toml",
+      "sha256": "0e1668b942831f717a16116714e87b9080cd4450c53279665f4f7d4baf61a4c7"
+    }
+  }
 }

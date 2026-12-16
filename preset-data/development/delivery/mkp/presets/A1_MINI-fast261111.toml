@@ -2,7 +2,7 @@
 # variant: fast261111
 # preset_tag: unpublished
 # schema_version: 2
-# generated_at: 2026-12-15T18:03:03.858Z
+# generated_at: 2026-12-16T06:52:14.484Z
 
 [toolhead]
 # 落笔 G-code
@@ -139,4 +139,3 @@ wiper_y = 20 # 擦嘴塔Y坐标(mm)
 wipetower_speed = 200 # 擦嘴塔打印速度
 xy_calibration_mode = "new" # XY校准模式(original=原版,new=新版)
 z_calibration_mode = "new" # Z校准模式(original=原版,new=新版)
-

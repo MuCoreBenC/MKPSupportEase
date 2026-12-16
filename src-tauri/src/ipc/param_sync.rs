@@ -1340,6 +1340,17 @@ fn apply_at_with_content(
             op.skip("param_decisions_recorded", "no_decisions");
         }
 
+        let repairs =
+            runtime::identity_ops::repair_identity_metadata(root, path, &mut identities);
+        if !repairs.is_empty() {
+            op.stage(
+                "metadata_repaired",
+                Some(serde_json::json!({
+                    "count": repairs.len(),
+                    "fields": repairs.iter().map(|r| r.as_str()).collect::<Vec<_>>(),
+                })),
+            );
+        }
         runtime::identity::save(root, &identities)?;
         Ok(())
     })?;

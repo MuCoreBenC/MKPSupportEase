@@ -12,7 +12,7 @@ import { basename } from 'node:path'
 import { join, dirname, relative } from 'node:path'
 import { createHash } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { applyCompatFixtures, stampPresetGeneratedAt } from './lib/development-fixtures.mjs'
+import { applyCompatFixtures, applyHistorySamples, stampPresetGeneratedAt } from './lib/development-fixtures.mjs'
 import { syncSharedAssets } from './lib/shared-assets.mjs'
 
 const ROOT = process.cwd()
@@ -305,6 +305,14 @@ const fixture = applyCompatFixtures({
   version,
   from,
   generatedAt,
+})
+applyHistorySamples({
+  root: ROOT,
+  catalog,
+  manifest,
+  fixturePath: join(ROOT, 'presets/development-fixtures/history-samples.json'),
+  generatedAt,
+  base: fixture.base,
 })
 /* 先补普通预设的 development release，再由同一趟盖戳回填它们的真字节 SHA/size。 */
 addDevelopmentPresetReleases({

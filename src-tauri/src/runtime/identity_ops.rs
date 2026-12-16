@@ -12,6 +12,7 @@ use super::identity::{self, PresetIdentity, PresetTransaction};
 use super::local_layout;
 use super::preset_binding::{self, BindingOp};
 use super::preset_scope::{self, BasedOn, TrackKey, UpdateBinding, UpstreamRef};
+use super::preset_update_policy::MetadataRepair;
 use super::source_identity::SourceIdentity;
 
 /// 在身份账里按 id / 旧别名 / 路径定位下标。
@@ -304,6 +305,101 @@ pub fn find_existing_instance(
     } else {
         Ok(None)
     }
+}
+
+/// 普通更新时补齐**可安全修复**的管理元数据；只补空、不覆盖，不改路径/绑定。
+///
+/// 目前从下载记录与身份已有交易里补固定属性（下载记录 id、客户端版本/构建类型、
+/// 下载时间、最初下载时间、逻辑键）；缺失的内容由调用方决定是否失败，这里只尽力。
+pub fn repair_identity_metadata(
+    root: &Path,
+    path: &str,
+    identities: &mut [PresetIdentity],
+) -> Vec<MetadataRepair> {
+    let Some(ident) = identities.iter_mut().find(|x| {
+        x.path == path || x.aliases.paths.iter().any(|p| p == path)
+    }) else {
+        return Vec::new();
+    };
+    let record = super::download_records::latest_for_path(root, path)
+        .ok()
+        .flatten();
+    let mut out = Vec::new();
+    let earliest_tx = ident
+        .transactions
+        .iter()
+        .filter(|t| t.kind == "download")
+        .min_by_key(|t| t.at)
+        .map(|t| (t.at, t.client_version.clone(), t.client_build_kind.clone(), t.id.clone()));
+
+    if ident.fixed.download_record_id.is_none() {
+        let value = record
+            .as_ref()
+            .map(|r| r.id.clone())
+            .or_else(|| ident.transactions.iter().max_by_key(|t| t.at).map(|t| t.id.clone()));
+        if let Some(v) = value {
+            ident.fixed.download_record_id = Some(v);
+            out.push(MetadataRepair::DownloadRecord);
+        }
+    }
+    if ident.fixed.download_client_version.is_none() {
+        let value = record
+            .as_ref()
+            .and_then(|r| r.client_version.clone())
+            .or_else(|| earliest_tx.as_ref().and_then(|t| t.1.clone()));
+        if let Some(v) = value {
+            ident.fixed.download_client_version = Some(v);
+            out.push(MetadataRepair::ClientVersion);
+        }
+    }
+    if ident.fixed.download_client_build.is_none() {
+        let value = record
+            .as_ref()
+            .and_then(|r| r.client_build_kind.clone())
+            .or_else(|| earliest_tx.as_ref().and_then(|t| t.2.clone()));
+        if let Some(v) = value {
+            ident.fixed.download_client_build = Some(v);
+            out.push(MetadataRepair::ClientBuildKind);
+        }
+    }
+    if ident.fixed.download_at.is_none() {
+        let value = record
+            .as_ref()
+            .map(|r| r.at)
+            .or_else(|| earliest_tx.as_ref().map(|t| t.0));
+        if let Some(v) = value {
+            ident.fixed.download_at = Some(v);
+            out.push(MetadataRepair::DownloadTime);
+        }
+    }
+    if ident.fixed.first_downloaded_at.is_none() {
+        let value = earliest_tx
+            .as_ref()
+            .map(|t| t.0)
+            .or_else(|| record.as_ref().map(|r| r.at));
+        if let Some(v) = value {
+            ident.fixed.first_downloaded_at = Some(v);
+            out.push(MetadataRepair::DownloadTime);
+        }
+    }
+    if ident.logical_key.is_none() {
+        if let Some(key) = ident
+            .upstream
+            .as_ref()
+            .and_then(|u| u.asset_key.clone())
+        {
+            ident.logical_key = Some(key);
+            out.push(MetadataRepair::LogicalKey);
+        }
+    }
+    out.sort_by_key(|r| {
+        MetadataRepair::ORDER
+            .iter()
+            .position(|x| x == r)
+            .unwrap_or(usize::MAX)
+    });
+    out.dedup();
+    out
 }
 
 #[cfg(test)]

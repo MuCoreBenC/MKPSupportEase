@@ -2070,6 +2070,11 @@ export interface PresetRowBase {
   legacy?: boolean
   legacyReason?: string | null
   legacyModified?: boolean
+  /** 机械更新决策（后端唯一出口；前端只按它路由，不重判结构兼容） */
+  updateDecision?: import('../../api/contract').UpdateDecision
+  updateReasons?: import('../../api/contract').UpdateReason[]
+  contentCompat?: string
+  metadataRepairs?: import('../../api/contract').MetadataRepair[]
   /** 云端行认领者在本机相对用户根的路径（下载/更新记录用它查历史） */
   localPath?: string | null
   /** 备注覆盖账里有没有这一份的覆盖（含旧键别名命中） */
@@ -3343,6 +3348,10 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
         legacy: f.legacy === true,
         legacyReason: f.legacyReason ?? null,
         legacyModified: f.legacyModified === true,
+        updateDecision: f.updateDecision,
+        updateReasons: f.updateReasons ?? [],
+        contentCompat: f.contentCompat,
+        metadataRepairs: f.metadataRepairs ?? [],
         legacyKeys,
         releaseVersion: f.basedOnFacts?.sourceReleaseVersion ?? null,
         sourceAssetKey: assetKey,

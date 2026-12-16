@@ -195,3 +195,21 @@ release version + 该版发布时间；「当前发布」按**来源资产键**�
 - 修改机型 / 版本不写新的永久脱离标记，不改变自身逻辑键、`based_on`、更新线或绑定状态。
 - 旧 `copiesFollowCloud` 全局偏好仅作为旧数据未迁移绑定时的兼容默认，新模型以每实例绑定为唯一真源。
 - 切换镜像不改绑定状态与 PID；同一更新线镜像复用同一实例；不同分支独立实例且跨分支更新被后端拒绝。
+
+## 更新决策机械规则（2026-12-16 第三轮）
+
+更新决策唯一出口是 `runtime::preset_update_policy::decide`，按以下优先级从高到低判定；任何列表/菜单/点击更新只消费这一结果，不再自行比较参数值、SHA、mtime 或来源记录。
+
+| 优先级 | 规则 | 输入判据 | 结论 | 原因 / 解释 |
+| --- | --- | --- | --- | --- |
+| 1 | 内容结构不兼容 | `preset::probe_preset_compat` 非 `Compatible`：未知字段/旧段名、字段类型不匹配、必需字段或 `# machine:` 头缺失、TOML 语法损坏、`schema_version` 不受支持 | `ReplaceLegacy`（能可信定位云端文件时）否则 `CannotLocate` | 旧内容无法被当前客户端按结构契约读取；参数值变化、备注变化、缺可选字段不算此项 |
+| 2 | 旧目录布局 | `preset_legacy::detect = OldLayout`（路径不是新分层布局） | `ReplaceLegacy`（能定位时）否则 `CannotLocate` | 即使内容结构兼容也走「移入回收站并更新」，换新目录 / 新身份 / 新基线 |
+| 3 | 关键来源映射不完整 | `preset_legacy::detect = IncompleteSource`（缺资产键 / 更新线等关键关联） | 有可信云端目标时 `ReplaceLegacy`，否则 `CannotLocate` | 能从下载记录、来源账、身份固定字段、来源尾等可信记录定位才替换；不按文件名猜测 |
+| 4 | 可修复管理元数据缺失 | 缺下载时间、最近事务、客户端版本/构建类型、来源账备注、基线镜像、可恢复别名等 | `NormalUpdate`（附带 `repairs` 清单） | 普通更新事务内补齐；不构成内容结构不兼容，不触发替换 |
+| 5 | 普通更新 | 内容结构兼容且无旧布局 / 关键来源缺失 | `NormalUpdate` | 复用 `applyCloudUpdate` / `param_sync` 逐项更新；保留原 PID 与路径，不弹替换框 |
+
+- 参数值、备注、修改历史以及 `contentModified` / `legacyModified` 只作为展示与替换框附加提醒，**不是触发替换的原因**。
+- `paused` 绑定：不自动认领、不自动更新、不改变暂停状态；可被发现新版并提供「恢复跟随」入口，由用户主动恢复。
+- 无法可信定位云端对应文件时：结论 `CannotLocate`，明确提示无法定位对应新版，不提供盲目替换。
+- `legacyModified` 在 `ReplaceLegacy` 框内用于提醒「旧版包含用户修改的参数，替换后可在回收站通过参数对比找回」，不影响决策类型。
+- 规则逐行测试：`src-tauri/src/runtime/preset_update_policy.rs` 的 `decide` 单元测试。

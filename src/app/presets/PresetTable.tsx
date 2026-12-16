@@ -1093,7 +1093,7 @@ export default function PresetTable({
               const blockedState = updateModel.state.kind === 'blocked' ? updateModel.state : null
               const compatibleDownload =
                 updateModel.action.kind === 'download-compatible' ? updateModel.action.version : null
-              const { status, updateState, detached } = derived
+              const { status, updateState, detached, pausedNewVersion } = derived
               const statusText = status.text === null ? null : tr(status.text, status.params)
               /* 当前发布由表按来源资产键算好；详情不再拿行自身归属现拼 */
               const currentReleaseVersion = row.currentReleaseVersion ?? null
@@ -2263,15 +2263,21 @@ export default function PresetTable({
                                       tabIndex={status.why === undefined ? undefined : 0}
                                     >
                                       {statusText}
+                                      {pausedNewVersion && (
+                                        <span className={s.dWhyInline}>
+                                          {tr('presets.tree.cloudLocal.newVersionPaused')}
+                                        </span>
+                                      )}
                                       {status.why !== undefined && (
                                         <span className={s.dWhyHidden}>
                                           {tr(status.why.text, status.why.params)}
                                         </span>
                                       )}
                                     </span>
-                                    {updateModel.state.kind === 'available' &&
+                                    {derived.needsUpdate &&
                                       !detached &&
-                                      row.localState !== 'unreadable' && (
+                                      (row.localState !== 'unreadable' ||
+                                        row.updateDecision === 'replaceLegacy') && (
                                         <button
                                           type="button"
                                           className={`${s.updateBtn} ${s.dInlineAction}`}

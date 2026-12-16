@@ -366,8 +366,8 @@ describe('预设统一动作派生', () => {
 })
 
 describe('三态更新绑定派生', () => {
-  const bound = (updateBinding: 'following' | 'paused' | 'detached') =>
-    row({ scope: 'local', origin: 'local', basedOn: 'outdated', updateBinding })
+  const bound = (updateBinding: 'following' | 'paused' | 'detached', extra: Record<string, unknown> = {}) =>
+    row({ scope: 'local', origin: 'local', basedOn: 'outdated', updateBinding, ...extra })
 
   it('Following 显示跟随更新，有新版时给更新动作', () => {
     const facts = derivePresetActionOf(bound('following'), false)
@@ -391,6 +391,25 @@ describe('三态更新绑定派生', () => {
     expect(facts.action).toBe('none')
     expect(facts.needsUpdate).toBe(false)
     expect(facts.detached).toBe(true)
+  })
+
+  it('Paused 有新版本时可发现，但仍不给自动更新动作', () => {
+    const facts = derivePresetActionOf(bound('paused'), false)
+    expect(facts.pausedNewVersion).toBe(true)
+    expect(facts.needsUpdate).toBe(false)
+  })
+
+  it('后端判定 replaceLegacy/cannotLocate 时即使版本关系 unverified 也给出更新入口', () => {
+    const replace = derivePresetActionOf(
+      row({ scope: 'local', origin: 'local', basedOn: 'unverified', updateDecision: 'replaceLegacy' }),
+      false,
+    )
+    expect(replace.needsUpdate).toBe(true)
+    const cannot = derivePresetActionOf(
+      row({ scope: 'local', origin: 'local', basedOn: 'unverified', updateDecision: 'cannotLocate' }),
+      false,
+    )
+    expect(cannot.needsUpdate).toBe(true)
   })
 })
 

@@ -164,6 +164,7 @@ import type {
   PresetTextMissing,
   RecoveryEntry,
   ReplaceLegacyResult,
+  UpdateReason,
 } from '../../api'
 import { longStatText } from '../store/package'
 /*
@@ -1000,6 +1001,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     fileName: string
     cloudFile: string | null
     oldModified: boolean
+    reasons: UpdateReason[]
   } | null>(null)
   const [replaceBusy, setReplaceBusy] = useState(false)
   const [replaceResult, setReplaceResult] = useState<ReplaceLegacyResult | null>(null)
@@ -2057,7 +2059,17 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
       fileName: local.fileName,
       cloudFile,
       oldModified: local.legacyModified === true,
+      reasons: local.updateReasons ?? [],
     })
+  }
+
+  /** 后端机械决策优先；旧后端/演示缺这一格时退回旧 `legacy` 口径。 */
+  const updateDecisionOf = (local: LocalPresetFile): 'normalUpdate' | 'replaceLegacy' | 'cannotLocate' => {
+    if (local.updateDecision === 'replaceLegacy' || local.updateDecision === 'cannotLocate') {
+      return local.updateDecision
+    }
+    if (local.updateDecision === 'normalUpdate') return 'normalUpdate'
+    return local.legacy === true ? 'replaceLegacy' : 'normalUpdate'
   }
 
   const runUpdateLocal = (row: PresetLocalRow) => {
@@ -2078,7 +2090,15 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
       setNote({ text: msg('presets.page.update.gone', { name: row.fileName }), bad: true })
       return
     }
-    if (local.legacy === true) {
+    const decision = updateDecisionOf(local)
+    if (decision === 'cannotLocate') {
+      setNote({
+        text: msg('presets.page.update.cannotLocate', { name: local.fileName }),
+        bad: true,
+      })
+      return
+    }
+    if (decision === 'replaceLegacy') {
       askReplaceLegacy(local, local.cloudFile ?? null)
       return
     }
@@ -2190,7 +2210,16 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
         })
         return
       }
-      if (behind.legacy === true) {
+      const behindDecision = updateDecisionOf(behind)
+      if (behindDecision === 'cannotLocate') {
+        leave('update', row.rowKey)
+        setNote({
+          text: msg('presets.page.update.cannotLocate', { name: behind.fileName }),
+          bad: true,
+        })
+        return
+      }
+      if (behindDecision === 'replaceLegacy') {
         leave('update', row.rowKey)
         askReplaceLegacy(behind, fileName)
         return
@@ -4153,6 +4182,18 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
             ]
           : row.origin === 'local' && row.updateBinding === 'paused'
             ? [
+                ...(row.sourceAssetKey != null &&
+                (row.basedOn === 'outdated' || row.basedOn === 'unchanged')
+                  ? ([
+                      {
+                        id: 'pausedNewVersion',
+                        icon: 'download',
+                        label: tr('presets.tree.cloudLocal.newVersionPaused'),
+                        disabled: tr('presets.tree.cloudLocal.paused'),
+                        onSelect: () => {},
+                      },
+                    ] satisfies ContextMenuEntry[])
+                  : []),
                 {
                   id: 'resumeFollow',
                   icon: 'download',
@@ -5359,6 +5400,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
             open={replaceAsk !== null}
             fileName={replaceAsk?.fileName ?? ''}
             oldModified={replaceAsk?.oldModified ?? false}
+            reasons={replaceAsk?.reasons ?? []}
             busy={replaceBusy}
             result={replaceResult}
             error={replaceError}

@@ -344,6 +344,21 @@
   cursor: default;
 }
 
+.addMenu .addDeleted {
+  flex-wrap: wrap;
+  color: var(--danger);
+}
+
+.addMenu .addDeletedName {
+  color: var(--danger);
+  text-decoration: line-through;
+  flex-shrink: 0;
+}
+
+.addMenu .addDeleted span {
+  white-space: normal;
+}
+
 .addMenu .dot {
   flex-shrink: 0;
   width: 7px;

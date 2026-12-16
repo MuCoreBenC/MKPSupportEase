@@ -90,6 +90,8 @@ pub mod deleted_presets;
 pub mod preset_legacy;
 /// **旧版预设原子替换服务**（移入回收站并更新）。
 pub mod preset_replace;
+/// **更新决策**（普通更新 / 移入回收站替换 / 无法定位）：机械规则唯一出口。
+pub mod preset_update_policy;
 /// 第二轮端到端回归测试（仅测试构建）。
 #[cfg(test)]
 mod e2e_identity_tests;
