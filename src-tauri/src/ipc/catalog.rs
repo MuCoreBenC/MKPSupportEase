@@ -81,7 +81,7 @@ impl Drop for DownloadGuard {
 /// 下载前的统一兼容闸：三个下载入口共用。索引就绪即严格模式，只放行
 /// 解析器选出的兼容版本；索引未就绪时回退（老目录照常工作）。
 /// 返回该文件的 AssetRelease（含实际版本/Tag），供来源记录追溯。
-fn gate_catalog_file(
+pub(crate) fn gate_catalog_file(
     catalog: &runtime::Catalog,
     file: &runtime::catalog::CatalogFile,
 ) -> Result<Option<runtime::catalog::AssetRelease>, AppError> {
@@ -399,6 +399,70 @@ fn commit_ledger_only_via_tx(
         )
         .with_identity(new_identity)],
     )
+}
+
+/// **旧版预设替换更新**：先取字节并校验，再由原子替换服务「移入回收站并更新」。
+#[tauri::command]
+pub async fn replace_legacy_preset(
+    app: AppHandle,
+    path: String,
+    cloud_file: Option<String>,
+) -> Result<runtime::preset_replace::ReplaceLegacyResult, AppError> {
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        traced("replaceLegacyPreset", |_| {
+            let root = internal_root(&handle)?;
+            let user = crate::fsx::paths::user_root(&handle)?;
+            runtime::online::require(&root)?;
+            let catalog = runtime::load_released_catalog(&root)?;
+            let file_name = match cloud_file.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()) {
+                Some(name) => name,
+                None => {
+                    let prov = runtime::source_ledger::provenance_of(&root, &path)
+                        .and_then(|p| p.cloud_file)
+                        .or_else(|| {
+                            runtime::identity::identity_of_path(&root, &path)
+                                .ok()
+                                .flatten()
+                                .and_then(|i| i.fixed.cloud_file)
+                        })
+                        .ok_or_else(|| {
+                            AppError::invalid_argument(messages::text(
+                                "ui.runtime.replace.601",
+                                &[],
+                            ))
+                        })?;
+                    prov
+                }
+            };
+            let file = catalog
+                .files
+                .iter()
+                .find(|f| f.kind == runtime::catalog::kind::PRESET && f.file_name == file_name)
+                .cloned()
+                .ok_or_else(|| {
+                    AppError::not_found(messages::text("ui.runtime.replace.601", &[]))
+                })?;
+            let _release = gate_catalog_file(&catalog, &file)?;
+            deliver_cloud_bytes(&root, &file)?;
+            let cloud_text = runtime::delivery::cloud_text(&root, &file)?;
+            let result = runtime::preset_replace::replace_with_cloud_text(
+                &root,
+                &user,
+                &path,
+                &catalog,
+                &file,
+                &cloud_text,
+            )?;
+            super::notify_app_state(&handle);
+            Ok(result)
+        })
+    })
+    .await
+    .map_err(|e| {
+        AppError::internal(messages::text("ui.runtime.replace.603", &[]))
+            .with_detail(e.to_string())
+    })?
 }
 
 #[cfg(test)]
@@ -1843,7 +1907,7 @@ pub async fn fetch_cloud_preset(
 ///
 /// 没有"盘上已有就跳过"的捷径（2026-10-29 作者口径：下载就是下载）。
 /// 网络失败 / SHA 不符 / 大小不符都直接报错，不降级到本机旧内容。
-pub(super) fn deliver_cloud_bytes(
+pub(crate) fn deliver_cloud_bytes(
     root: &Path,
     file: &runtime::catalog::CatalogFile,
 ) -> Result<(), AppError> {

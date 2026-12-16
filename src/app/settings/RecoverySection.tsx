@@ -1,25 +1,20 @@
 /*
- * 设置页「最近删除」（2026-10-29）。
- *
- * 删掉的预设不再真的消失：文件 + 原文镜像 + 来源账都在 `recovery/<id>/`。
- * 这里只做三件事：列出来、恢复、永久删 / 清空。恢复**不自动设为使用中**。
- *
- * 保留策略（后端 `recovery::cleanup`）：30 天或 20 份，先到先清。
- *
- * # 为什么列表搬进模态框（2026-10-29 作者）
- *
- * 「最近删除的不要这样显示，到时候很多会占位置，你用模态框」。设置页那一块现在只剩
- * 一行说明 + 一个「查看 N 项」，条目再多也不会把下面的「清理与卸载」「高级设置」
- * 顶到几屏之外 —— 设置页是"扫一眼找开关"的地方，不是列表页。
+ * 设置页「回收站」：当前生命周期的唯一保留区。
+ * 回收站条目保留真实文件与管理记录快照：可恢复、参数对比、永久删除；
+ * 删除记录（墓碑）只留元数据，不可读取参数，可清除。
  */
-
 import { useEffect, useState } from 'react'
 
 import { api, errorText } from '../../api'
-import type { RecoveryEntry } from '../../api/contract'
+import type {
+  DeletedPresetRecord,
+  LocalPresetFile,
+  RecoveryEntry,
+} from '../../api/contract'
 import Modal from '../../components/modal/Modal'
 import { msg, useText, useT, type Text } from '../../i18n'
 import { deliveryMutated, useDeliveryRevision } from '../state/deliveryState'
+import CompareModal from '../presets/CompareModal'
 import { Btn } from '../ui/Controls'
 import { Tip } from '../../components/tooltip'
 import s from './PageSettings.module.css'
@@ -34,12 +29,6 @@ function when(epoch: number): string {
   }
 }
 
-/**
- * `host`：模态框的遮罩要铺满"标题栏以下那一整块"，框自己只有 `absolute inset:0`，
- * 盖多大取决于挂在谁里面（与 `PagePresets` 同一个做法，见那边 `pageEl` 的注释）。
- * `nested`：挂在「备份与恢复」大类底下（2026-11-09）—— 只收上下留白，
- * 这一块本来就只有一行，没有标题可降。
- */
 export default function RecoverySection({
   host,
   nested = false,
@@ -49,19 +38,27 @@ export default function RecoverySection({
 }) {
   const tr = useT()
   const say = useText()
-  /* 页面常驻挂：别的页删了预设，这里要跟着刷新（不能只在挂载时读一次） */
   const revision = useDeliveryRevision()
   const [entries, setEntries] = useState<RecoveryEntry[] | null>(null)
+  const [deleted, setDeleted] = useState<DeletedPresetRecord[]>([])
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [note, setNote] = useState<Text | null>(null)
   const [armedEmpty, setArmedEmpty] = useState(false)
+  const [armedClearDeleted, setArmedClearDeleted] = useState(false)
+  const [compareOpen, setCompareOpen] = useState(false)
+  const [compareFiles, setCompareFiles] = useState<LocalPresetFile[]>([])
+  const [comparePreselect, setComparePreselect] = useState<string[]>([])
 
   const load = () => {
-    void api.listRecovery().then(
-      (list) => setEntries(list),
+    void Promise.all([api.listRecovery(), api.listDeletedPresets()]).then(
+      ([list, tombstones]) => {
+        setEntries(list)
+        setDeleted(tombstones)
+      },
       (e: unknown) => {
         setEntries([])
+        setDeleted([])
         setNote(msg('settings.recovery.failed', { detail: errorText(e) }))
       },
     )
@@ -75,10 +72,16 @@ export default function RecoverySection({
     return () => window.clearTimeout(t)
   }, [armedEmpty])
 
-  /* 关框 = 把"确认清空"那一挂也收掉，免得下次打开还举着确认 */
+  useEffect(() => {
+    if (!armedClearDeleted) return
+    const t = window.setTimeout(() => setArmedClearDeleted(false), CONFIRM_MS)
+    return () => window.clearTimeout(t)
+  }, [armedClearDeleted])
+
   const close = () => {
     setOpen(false)
     setArmedEmpty(false)
+    setArmedClearDeleted(false)
     setNote(null)
   }
 
@@ -89,7 +92,6 @@ export default function RecoverySection({
       (path) => {
         setBusy(null)
         setNote(msg('settings.recovery.restored', { name: path.split('/').pop() ?? entry.fileName }))
-        /* 预设页立刻能看到恢复的那一行（恢复不设 active，只是文件回来了） */
         deliveryMutated()
         load()
       },
@@ -136,18 +138,59 @@ export default function RecoverySection({
     )
   }
 
+  const clearDeleted = () => {
+    if (!armedClearDeleted) {
+      setArmedClearDeleted(true)
+      return
+    }
+    setArmedClearDeleted(false)
+    setBusy('clearDeleted')
+    void api.clearDeletedPresets().then(
+      (n) => {
+        setBusy(null)
+        setNote(msg('settings.recovery.deletedCleared', { count: n }))
+        load()
+      },
+      (e: unknown) => {
+        setBusy(null)
+        setNote(msg('settings.recovery.failed', { detail: errorText(e) }))
+      },
+    )
+  }
+
+  const openCompare = (entry: RecoveryEntry) => {
+    if (entry.canCompare === false) return
+    setBusy(`compare:${entry.id}`)
+    setNote(null)
+    void api.getLocalPresetFiles().then(
+      (list) => {
+        const locals = list.filter((f) => f.kind === 'mkp_preset' && f.state !== 'unreadable')
+        const recoveryKeys = (entries ?? [])
+          .filter((e) => e.canCompare !== false)
+          .map((e) => `recovery:${e.id}`)
+        const recoveryKey = `recovery:${entry.id}`
+        const second = locals[0]?.path ?? recoveryKeys.find((k) => k !== recoveryKey)
+        const picks = [recoveryKey, ...(second !== undefined ? [second] : [])]
+        setBusy(null)
+        if (picks.length < 2) {
+          setNote(msg('presets.cmp.needTwo'))
+          return
+        }
+        setCompareFiles(locals)
+        setComparePreselect(picks)
+        setCompareOpen(true)
+      },
+      (e: unknown) => {
+        setBusy(null)
+        setNote(msg('settings.recovery.failed', { detail: errorText(e) }))
+      },
+    )
+  }
+
   const count = entries?.length ?? 0
 
   const body = (
     <>
-      {/*
-       * ★ 2026-10-30：原来把 `<h2 class={s.secTitle}>` 塞进了 `.fieldText`（行内），
-       *   三个毛病一起犯：① 章节标题自带 12px 左内衬 ⇒ 比别的行右移 12px（作者截图里
-       *   「最近删除」比「卸载应用」右一截）；② 标题的 `::after` 那条线伸到按钮前，
-       *   看着像"标题 + 线 + 按钮"；③ 标题字号 + 行内衬把整块撑高一倍。
-       *   这一块本来就只有一句话 + 一个按钮 ⇒ 直接当**一行**画，
-       *   与「卸载应用」「预设位置」同字号、同左缘、同高度。
-       */}
       <div className={`${s.field} ${s.fieldRow}`}>
         <div className={s.fieldText}>
           <div className={s.fieldTitle}>
@@ -190,57 +233,105 @@ export default function RecoverySection({
         )}
 
         {entries !== null && entries.length > 0 && (
-          /* 列表自己滚：`.box` 是 `overflow: hidden` + `max-height: 100%`，
-             内容一高就会从底栏底下穿出去（作者截图里「清空 / 关闭」压在列表项上）。 */
           <div className={s.recScroll}>
-          <ul className={s.recList}>
-            {entries.map((entry) => (
-              <li key={entry.id} className={s.recItem}>
-                <div className={s.recText}>
-                  <div className={s.recName} data-tip={entry.fileName}>
-                    {entry.fileName}
+            <ul className={s.recList}>
+              {entries.map((entry) => (
+                <li key={entry.id} className={s.recItem}>
+                  <div className={s.recText}>
+                    <div className={s.recName} data-tip={entry.fileName}>
+                      {entry.fileName}
+                    </div>
+                    <div className={s.recMeta}>
+                      {when(entry.deletedAt)} · {entry.path}
+                      {entry.platform ? ` · ${entry.platform}` : ''}
+                      {entry.hasDraft ? ` · ${tr('presets.tree.cloudLocal.paused')}` : ''}
+                    </div>
                   </div>
-                  {/* 时间在前：放不下时省略号吃掉的是**冗余的路径**（名字已经在上行），不是时间 */}
-                  <div className={s.recMeta}>
-                    {when(entry.deletedAt)} · {entry.path}
-                    {entry.cloudFile !== null ? ` · ${entry.cloudFile}` : ''}
+                  <div className={s.recBtns}>
+                    <button
+                      type="button"
+                      className={s.recBtn}
+                      disabled={busy !== null || entry.canCompare === false}
+                      onClick={() => openCompare(entry)}
+                    >
+                      {tr('settings.recovery.compare')}
+                    </button>
+                    <button
+                      type="button"
+                      className={s.recBtn}
+                      disabled={busy !== null}
+                      onClick={() => restore(entry)}
+                    >
+                      {busy === entry.id
+                        ? tr('settings.recovery.restoring')
+                        : tr('settings.recovery.restore')}
+                    </button>
+                    <button
+                      type="button"
+                      className={`${s.recBtn} ${s.recBtnDanger}`}
+                      disabled={busy !== null}
+                      onClick={() => purge(entry)}
+                    >
+                      {tr('settings.recovery.purge')}
+                    </button>
                   </div>
-                </div>
-                <div className={s.recBtns}>
-                  <button
-                    type="button"
-                    className={s.recBtn}
-                    disabled={busy !== null}
-                    onClick={() => restore(entry)}
-                  >
-                    {busy === entry.id
-                      ? tr('settings.recovery.restoring')
-                      : tr('settings.recovery.restore')}
-                  </button>
-                  <button
-                    type="button"
-                    className={`${s.recBtn} ${s.recBtnDanger}`}
-                    disabled={busy !== null}
-                    onClick={() => purge(entry)}
-                  >
-                    {tr('settings.recovery.purge')}
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
+                </li>
+              ))}
+            </ul>
           </div>
+        )}
+
+        <div className={s.fieldTitle} style={{ marginTop: 16 }}>
+          {tr('settings.recovery.deletedTitle')}
+          <Tip text={tr('settings.recovery.deletedNote')} />
+        </div>
+        {deleted.length === 0 ? (
+          <p className={s.noteHint}>{tr('settings.recovery.deletedEmpty')}</p>
+        ) : (
+          <>
+            <ul className={s.recList}>
+              {deleted.map((d) => (
+                <li key={d.id} className={s.recItem}>
+                  <div className={s.recText}>
+                    <div className={s.recName} data-tip={d.originalPath}>
+                      {d.name}
+                    </div>
+                    <div className={s.recMeta}>
+                      {tr('settings.recovery.deletedMeta', { when: when(d.deletedAt) })}
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <div style={{ marginTop: 8 }}>
+              <Btn variant="danger" disabled={busy !== null} onClick={clearDeleted}>
+                {armedClearDeleted
+                  ? tr('settings.recovery.clearDeletedConfirm')
+                  : tr('settings.recovery.clearDeleted')}
+              </Btn>
+            </div>
+          </>
         )}
 
         {note !== null && <p className={s.noteHint}>{say(note)}</p>}
       </Modal>
+
+      <CompareModal
+        open={compareOpen}
+        files={compareFiles}
+        recovery={entries ?? []}
+        deleted={deleted}
+        preselect={comparePreselect}
+        host={host}
+        onClose={() => setCompareOpen(false)}
+        onSaved={(text) => {
+          setNote(text)
+          deliveryMutated()
+        }}
+      />
     </>
   )
 
-  /*
-   * 挂在「备份与恢复」那张卡里（`nested`）时**不再自己套一张卡**：它只是那张卡里的
-   * 第二行，直接交给卡容器排（`.fieldRow + .fieldRow` 的分隔线才接得上）。
-   */
   return nested ? (
     body
   ) : (

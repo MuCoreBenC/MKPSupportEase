@@ -629,7 +629,6 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::local::get_preset_transactions,
         ipc::local::set_preset_update_binding,
         ipc::local::rebind_preset_upstream,
-        ipc::local::migrate_local_layout,
         ipc::local::set_logical_preset_name,
         ipc::local::read_local_preset_text,
         // 备注覆盖账 + 改归属（客户端副标题 / 复制出来的那份标机型版本）
@@ -667,6 +666,11 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::recovery::restore_local_preset,
         ipc::recovery::purge_recovery,
         ipc::recovery::empty_recovery,
+        ipc::recovery::read_recovery_text,
+        ipc::recovery::read_recovery_params,
+        ipc::recovery::list_deleted_presets,
+        ipc::recovery::clear_deleted_presets,
+        ipc::recovery::remove_deleted_preset,
         // 第十三层：文件外部管理（在 Finder / 资源管理器里选中这一份）
         ipc::local::reveal_in_folder,
         // 第十一层：另存为一份新的（本地文件 → 本地文件，字节复制）
@@ -755,6 +759,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::catalog::get_preset_source,
         ipc::catalog::set_preset_source,
         ipc::catalog::set_preset_branch,
+        ipc::catalog::replace_legacy_preset,
         ipc::catalog::clear_preset_source,
         // 界面偏好（2026-10-12 深色模式那一刀）：主题（浅 / 深 / 跟随系统）——
         // 落 AppState 的 theme 格，读一次写一次，不联网
@@ -877,7 +882,6 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::local::get_preset_transactions,
         ipc::local::set_preset_update_binding,
         ipc::local::rebind_preset_upstream,
-        ipc::local::migrate_local_layout,
         ipc::local::set_logical_preset_name,
         ipc::local::read_local_preset_text,
         // 备注覆盖账 + 改归属（与上面那份清单一字不差 —— 2026-10-09 对齐：这三条
@@ -916,6 +920,11 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::recovery::restore_local_preset,
         ipc::recovery::purge_recovery,
         ipc::recovery::empty_recovery,
+        ipc::recovery::read_recovery_text,
+        ipc::recovery::read_recovery_params,
+        ipc::recovery::list_deleted_presets,
+        ipc::recovery::clear_deleted_presets,
+        ipc::recovery::remove_deleted_preset,
         // 第十三层：文件外部管理（与上面那份清单一字不差）
         ipc::local::reveal_in_folder,
         // 第十一层：另存为一份新的（与上面那份清单一字不差）
@@ -995,6 +1004,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::catalog::get_preset_source,
         ipc::catalog::set_preset_source,
         ipc::catalog::set_preset_branch,
+        ipc::catalog::replace_legacy_preset,
         ipc::catalog::clear_preset_source,
         // 界面偏好（2026-10-12）：主题 —— 与客户端那份清单一字不差
         ipc::prefs::get_theme,

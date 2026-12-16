@@ -333,6 +333,17 @@
   color: var(--text-1);
 }
 
+.addGroup {
+  padding: 6px 9px 3px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.addMenu button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 .addMenu .dot {
   flex-shrink: 0;
   width: 7px;

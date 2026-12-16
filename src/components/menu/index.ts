@@ -22,6 +22,7 @@
 export { default as ContextMenu } from './ContextMenu'
 export { useContextMenu } from './useContextMenu'
 export { isSeparator } from './types'
+export type { MenuPoint, MenuRect, SubmenuPlacement, SubmenuSide } from './menuGeometry'
 export type {
   ContextMenuEntry,
   ContextMenuItem,

@@ -5917,3 +5917,30 @@ text_zh_tw = "目標更新線的目錄／倉庫／分支或資產歸屬校驗不
 text_ja = "対象の更新ラインのカタログ／リポジトリ／ブランチまたはアセットの検証に失敗しました"
 params = []
 note = "跨镜像复用前对目标目录的更新线与资产唯一性校验失败"
+
+["ui.runtime.replace.601"]
+code = "E_PRESET_REPLACE_001"
+text = "无法确定新版预设的目录与身份，请重新选择数据源后再试"
+text_en = "Could not determine the new preset's folder and identity; check the data source and retry"
+text_zh_tw = "無法確定新版預設的目錄與身分，請重新選擇資料來源後再試"
+text_ja = "新しいプリセットのフォルダと身元を特定できません。データソースを確認して再試行してください"
+params = []
+note = "旧版替换缺少来源身份或新目录信息"
+
+["ui.runtime.replace.602"]
+code = "E_PRESET_REPLACE_002"
+text = "新目录里已经有同名新版预设，请先处理那一份再替换"
+text_en = "A preset with the same name already exists in the new folder; resolve it before replacing"
+text_zh_tw = "新目錄裡已經有同名新版預設，請先處理那一份再替換"
+text_ja = "新しいフォルダに同じ名前のプリセットが既にあります。先に処理してから置き換えてください"
+params = []
+note = "旧版替换的目标新路径已被占用"
+
+["ui.runtime.replace.603"]
+code = "E_PRESET_REPLACE_003"
+text = "新版预设校验失败，已保留旧版"
+text_en = "The new preset failed verification; the old preset was preserved"
+text_zh_tw = "新版預設校驗失敗，已保留舊版"
+text_ja = "新しいプリセットの検証に失敗しました。旧版は保持されています"
+params = []
+note = "旧版替换下载/暂存的新版字节校验不通过"

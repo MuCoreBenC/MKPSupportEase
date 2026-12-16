@@ -2206,7 +2206,10 @@ export default function PageSettings({
         {/* 更新分支：与下载镜像分开；切换只改读取来源的 ref，不动本地预设文件 */}
         <div className={`${s.field} ${s.fieldRow}`}>
           <div className={s.fieldText}>
-            <div className={s.fieldTitle}>{tr('settings.advanced.branchLabel')}</div>
+            <div className={s.fieldTitle}>
+              {tr('settings.advanced.branchLabel')}
+              <Tip text={tr('settings.advanced.branchNote')} />
+            </div>
           </div>
           <div className={s.ctl}>
             <input

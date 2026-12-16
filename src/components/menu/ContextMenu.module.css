@@ -142,6 +142,21 @@
   text-overflow: ellipsis;
 }
 
+.chev {
+  flex: none;
+  margin-left: 8px;
+  color: var(--text-3);
+  font-size: 14px;
+  line-height: 1;
+}
+
+/* 二级子菜单：位置由 menuGeometry 算好后内联给，这里只管宽度与层级 */
+.sub {
+  min-width: 156px;
+  max-width: 284px;
+  z-index: 1;
+}
+
 .sep {
   height: 1px;
   margin: 4px 6px;

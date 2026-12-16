@@ -21,6 +21,8 @@
 //! 今天真机上这两条读多半返回空 —— **空是合法状态，不是错误**（用户一份都没另存过）。
 //! 它在界面上就是本地表里那一半「本地文件」：看得见、认得出、看得了、也能改。
 
+use std::collections::BTreeSet;
+
 use postprocess::diag::messages;
 
 use serde::Serialize;
@@ -199,6 +201,13 @@ pub struct LocalPresetFileDto {
     /// 旧键别名（旧 contentId / 旧路径）：前端读旧置顶 / 备注 / 用量时回退用
     #[serde(default)]
     pub legacy_keys: Vec<String>,
+    /// 旧布局 / 不完整来源的云端下载原件（不自动迁移；更新走「移入回收站并更新」）
+    pub legacy: bool,
+    /// `oldLayout` / `incompleteSource`（非旧版为 `null`）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legacy_reason: Option<String>,
+    /// 旧版文件相对 baseline 是否有本地修改（确认框警示用）
+    pub legacy_modified: bool,
     /// 「这份是哪一版、谁下的、改过没」—— 只聚合事实，更新与兼容在别处判
     pub situation: LocalSituationDto,
 }
@@ -374,6 +383,29 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
                         ..Default::default()
                     }
                 });
+                let legacy = runtime::preset_legacy::detect(
+                    identity.as_ref(),
+                    f.source.as_ref(),
+                    &f.path,
+                    &f.file_name,
+                );
+                let legacy_modified = if legacy.is_some() {
+                    match runtime::baseline::read_origin_bytes(&internal, &f.path)
+                        .ok()
+                        .flatten()
+                    {
+                        Some(base) => match String::from_utf8(base) {
+                            Ok(base_text) => disk_text.as_deref().map_or(true, |text| {
+                                runtime::provenance::strip_for_compare(text)
+                                    != runtime::provenance::strip_for_compare(&base_text)
+                            }),
+                            Err(_) => true,
+                        },
+                        None => true,
+                    }
+                } else {
+                    false
+                };
                 LocalPresetFileDto {
                     based_on: verdict.based_on.as_str().to_owned(),
                     own_attribution: verdict.facts.own_attribution,
@@ -479,6 +511,9 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
                             }
                             keys
                         }),
+                    legacy: legacy.is_some(),
+                    legacy_reason: legacy.map(|r| r.as_str().to_owned()),
+                    legacy_modified,
                     situation: local.into(),
                     path: f.path,
                     file_name: f.file_name,
@@ -2075,27 +2110,6 @@ pub async fn rebind_preset_upstream(
     })
 }
 
-/// 执行 / dry-run 多来源布局迁移（分层目录 + 镜像重复实例安全合并）。
-#[tauri::command]
-pub async fn migrate_local_layout(
-    app: AppHandle,
-    dry_run: Option<bool>,
-) -> Result<runtime::layout_migration::MigrationReport, AppError> {
-    traced("migrateLocalLayout", |_| {
-        let internal = internal_root(&app)?;
-        let user_root = crate::fsx::paths::user_root(&app)?;
-        let report = runtime::layout_migration::migrate(
-            &internal,
-            &user_root,
-            dry_run.unwrap_or(false),
-        )?;
-        if !report.dry_run {
-            super::notify_app_state(&app);
-        }
-        Ok(report)
-    })
-}
-
 /// 逻辑预设显示名（跨分支共享，不写任何实例文件）；传空清除覆盖。
 #[tauri::command]
 pub async fn set_logical_preset_name(
@@ -2254,12 +2268,11 @@ pub async fn save_preset_calibration(
     })
 }
 
-/// **删除一份用户文件**（第十层）：**真删除** —— 没有垃圾桶，也没有归档。
+/// **把一份用户预设移入回收站**（生命周期基准：当前工作区 → 回收站 → 墓碑）。
 ///
-/// 作者裁决（2026-10-06）：**不再拦"正在使用 / 有草稿"** —— 一切皆可删。删之前把
-/// 属于这一份的状态一并清掉：使用中指针撤下（悬空的「使用中」比「没在用」糟）、
-/// 没保存的草稿一并丢弃（写回要文件在）。两本状态账先读出来（坏档不静默）；
-/// 删完列表以磁盘为准（界面回来重读用户线）。
+/// 不拦“正在使用 / 有草稿”：用户主动选择即执行。删除前把文件、baseline、来源账、
+/// 身份以及备注 / 参数决定 / 历史 / 参数草稿 / 文本草稿完整快照进 `recovery/<id>/`；
+/// 随后清 live 指针与账目。任何一步失败用回收快照回滚。
 #[tauri::command]
 pub async fn delete_local_preset(app: AppHandle, path: String) -> Result<(), AppError> {
     traced("deleteLocalPreset", |_| {
@@ -2267,8 +2280,7 @@ pub async fn delete_local_preset(app: AppHandle, path: String) -> Result<(), App
         let user_root = crate::fsx::paths::user_root(&app)?;
         let active = runtime::app_state::active_preset(&root)?;
         let draft = runtime::app_state::draft(&root)?;
-        /* 这一份是不是"正在使用 / 有草稿"—— 先算标记，**改动留到文件收进回收站之后**：
-        反过来的话，收编失败会留下"指针已撤、文件还在"的半套状态。 */
+        let text_draft = runtime::app_state::text_draft(&root)?;
         let was_active = active.as_ref().is_some_and(|a| {
             a.origin == runtime::state::ActiveOrigin::Local
                 && a.path.as_deref() == Some(path.as_str())
@@ -2277,22 +2289,12 @@ pub async fn delete_local_preset(app: AppHandle, path: String) -> Result<(), App
             d.origin == runtime::state::ActiveOrigin::Local
                 && d.path.as_deref() == Some(path.as_str())
         });
+        let had_text_draft = text_draft
+            .as_ref()
+            .is_some_and(|d| d.path == path.as_str());
         let mut state_cleared = false;
-        /*
-         * ★ 删除 = **进回收站**（2026-10-29 作者口径），且是**一次可回滚的操作**
-         * （2026-10-31 统一提交）：
-         *
-         *   1. 先把文件 + 原文镜像 + 来源账收进 `recovery/<id>/`（收不进去就整体中止，
-         *      一个字节都不动 —— 原来就是这样）；
-         *   2. 再撤指针 / 丢草稿 / 移来源账 / 删备注；
-         *   3. 2 里任何一步失败 ⇒ 用 `recovery::restore` 把文件搬回原处，
-         *      不留"文件已删、指针还在"或"账没了、文件回来了"的半套。
-         *
-         * 注意顺序：**不可逆的那一步（搬进回收站）后面才做状态改动**，一旦状态改不动，
-         * 还有得退。
-         */
+
         let provenance = runtime::source_ledger::provenance_of(&root, &path);
-        /* 内容身份先算：删同路径不同发布的文件时，历史账要按发布清，不能按路径复活。 */
         let content_id = provenance.as_ref().map(|p| {
             let release = p
                 .release_tag
@@ -2312,10 +2314,25 @@ pub async fn delete_local_preset(app: AppHandle, path: String) -> Result<(), App
                 sha,
             )
         });
-        let entry = runtime::recovery::create(&root, &user_root, &path, provenance)?;
-        /* 删除时把身份快照随回收条目保存：恢复后拿回同一个稳定 ID */
-        if let Ok(Some(ident)) = runtime::identity::identity_of_path(&root, &path) {
-            let _ = runtime::recovery::attach_identity(&root, &entry.id, &ident);
+        let identity = runtime::identity::identity_of_path(&root, &path)
+            .ok()
+            .flatten();
+        let snapshot = runtime::recovery::snapshot_of(
+            &root,
+            &user_root,
+            &path,
+            content_id.as_deref(),
+            identity.as_ref(),
+        );
+        let entry = runtime::recovery::create_with_snapshot(
+            &root,
+            &user_root,
+            &path,
+            provenance,
+            snapshot.clone(),
+        )?;
+        if let Some(ident) = &identity {
+            let _ = runtime::recovery::attach_identity(&root, &entry.id, ident);
         }
 
         let after = (|| -> Result<(), AppError> {
@@ -2327,52 +2344,43 @@ pub async fn delete_local_preset(app: AppHandle, path: String) -> Result<(), App
                 runtime::app_state::clear_draft(&root)?;
                 state_cleared = true;
             }
+            if had_text_draft {
+                runtime::app_state::clear_text_draft(&root)?;
+                state_cleared = true;
+            }
             /* 来源账同步移除：不删的话，同路径下一份手工放的文件会继承旧来源 */
             runtime::source_ledger::remove(&root, &path)?;
+            /* 备注 / 参数决定与来源 / 修改历史：先由快照保底，再清 live 账 */
+            for key in snapshot.remarks.keys() {
+                runtime::remarks::remove(&user_root, key)?;
+            }
+            let mut decision_keys: BTreeSet<&String> = BTreeSet::new();
+            decision_keys.extend(snapshot.param_decisions.keys());
+            decision_keys.extend(snapshot.param_origins.keys());
+            for key in decision_keys {
+                runtime::app_state::forget_param_decisions(&root, key)?;
+            }
+            for key in snapshot.history.keys() {
+                runtime::history::clear(&root, key)?;
+            }
             /* 身份从注册表移走（快照已随回收条目保存；恢复时放回同一个 ID） */
             let _ = runtime::identity::remove_identity(&root, &path);
             Ok(())
         })();
 
         if let Err(e) = after {
-            /* 回滚：把刚收进回收站的那份搬回原处（文件名、镜像、来源账由它自己带回去） */
             let rollback = runtime::recovery::restore(&root, &user_root, &entry.id);
             return match rollback {
                 Ok(_) => Err(e),
                 Err(rb) => Err(e.with_detail(format!(
-                    "删除失败后没能把文件退回原处（回收站里那份 id={}），请到「设置 → 回收站」手动恢复：{rb}",
+                    "移入回收站失败后没能把文件退回原处（回收站里那份 id={}），请到「设置 → 回收站」手动恢复：{rb}",
                     entry.id
                 ))),
             };
         }
-
-        /* 备注覆盖跟着删（删了重新下载 / 重新拷贝 = 回到工作台那句） */
-        let _ = runtime::remarks::remove(&user_root, &path);
-        if let Some(id) = content_id.as_deref() {
-            let _ = runtime::remarks::remove(&user_root, id);
-        }
-        /*
-         * 逐参数「云端更新」决定账跟着删：那份文件都不在了，"我处理过哪几项"再留着
-         * 只会是一条悬空的账（而且下一次同名文件出现时会莫名其妙继承它）。
-         */
-        let _ = runtime::app_state::forget_param_decisions(&root, &path);
-        if let Some(id) = content_id.as_deref() {
-            let _ = runtime::app_state::forget_param_decisions(&root, id);
-        }
-        /* 修改历史：同时清旧 path 账与内容身份账，避免同路径重下后旧记录复活。 */
-        let _ =
-            crate::runtime::history::clear(&root, &crate::runtime::history::key_of("local", &path));
-        if let Some(id) = content_id.as_deref() {
-            let _ = crate::runtime::history::clear(
-                &root,
-                &crate::runtime::history::key_of("local", id),
-            );
-        }
-        /* 内容是否还在，由引用关系决定；回收条目按 30 天 / 20 份清理 */
         if let Err(e) = runtime::content::gc(&root) {
             tracing::warn!("内容清理没跑完（不影响这次删除）：{}", e.message);
         }
-        runtime::recovery::cleanup(&root);
         if state_cleared {
             super::notify_app_state(&app);
         }

@@ -316,6 +316,17 @@ export const bridgeApi: MkpApi = {
   restoreLocalPreset: (id) => call('restoreLocalPreset', 'restore_local_preset', { id }),
   purgeRecovery: (id) => call('purgeRecovery', 'purge_recovery', { id }),
   emptyRecovery: () => call('emptyRecovery', 'empty_recovery'),
+  readRecoveryText: (id) => call('readRecoveryText', 'read_recovery_text', { id }),
+  readRecoveryParams: (id) => call('readRecoveryParams', 'read_recovery_params', { id }),
+  listDeletedPresets: () => call('listDeletedPresets', 'list_deleted_presets'),
+  clearDeletedPresets: () => call('clearDeletedPresets', 'clear_deleted_presets'),
+  removeDeletedPreset: (id) =>
+    call('removeDeletedPreset', 'remove_deleted_preset', { id }),
+  replaceLegacyPreset: (path, cloudFile) =>
+    call('replaceLegacyPreset', 'replace_legacy_preset', {
+      path,
+      cloudFile: cloudFile ?? null,
+    }),
   /* 第十一层：本地文件 → 本地文件（字节复制；不覆盖、不碰任何状态） */
   copyLocalPreset: (path, newName) =>
     call('copyLocalPreset', 'copy_local_preset', { path, newName }),
@@ -449,8 +460,6 @@ export const bridgeApi: MkpApi = {
       path: path ?? null,
       assetKey,
     }),
-  migrateLocalLayout: (dryRun) =>
-    call('migrateLocalLayout', 'migrate_local_layout', { dryRun: dryRun ?? false }),
   setLogicalPresetName: (logicalKey, name) =>
     call('setLogicalPresetName', 'set_logical_preset_name', {
       logicalKey,

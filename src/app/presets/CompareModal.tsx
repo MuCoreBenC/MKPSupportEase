@@ -33,7 +33,14 @@ import { api, errorText } from '../../api'
 /* `t` 只给**事件回调**用（保存成功/失败的句子在事发那一刻取，语言是对的）；
    渲染期的字一律走 `tr`，否则切语言不重渲染 */
 import { msg, t, useLocale, useText, useT, type Locale, type Text, type Tr } from '../../i18n'
-import type { CatalogRegistry, ParamEdit, PresetParamValues, LocalPresetFile } from '../../api'
+import type {
+  CatalogRegistry,
+  ParamEdit,
+  PresetParamValues,
+  LocalPresetFile,
+  RecoveryEntry,
+  DeletedPresetRecord,
+} from '../../api'
 import { bi } from '../shared/dataLabel'
 import { useSourceRevision } from '../state/deliveryState'
 import { FieldControl } from '../../components/field'
@@ -47,6 +54,15 @@ import s from './CompareModal.module.css'
 
 /** 最多同时比几份 —— 再多就摆不开了，也不符合"几个版本放一起看"这个用法 */
 const MAX_PICKED = 3
+
+/** 对比来源：当前预设（可编辑）与回收站（只读来源，可把值采用到当前预设） */
+export interface CompareCandidate {
+  key: string
+  kind: 'local' | 'recovery'
+  path: string
+  recoveryId?: string
+  fileName: string
+}
 
 /** 一条手势：一次编辑一格；「采用此值」是一批。`before === undefined` = 原来没有这一格 */
 interface UndoEntry {
@@ -144,12 +160,15 @@ function roTextOf(row: CompareRow, raw: string, tr: Tr): string {
 
 interface Props {
   open: boolean
-  /** 可比较的候选：**用户自己的预设**（读得出来的 MKP 预设） */
+  /** 可比较的当前预设（用户自己的预设，读得出来的 MKP 预设） */
   files: LocalPresetFile[]
+  /** 回收站候选（只读来源：可对比、可采用值到当前预设，不可原地保存） */
+  recovery?: RecoveryEntry[]
+  /** 删除记录（墓碑）：只展示，不可选、不可对比 */
+  deleted?: DeletedPresetRecord[]
   /**
-   * **这一次打开要直接选中的两份**（path）—— 入口是右键两下选：
-   * 右键第一份点「参数对比」、右键第二份点「与「X」对比」，那两份由这里带进来、
-   * 开台即选中（就是列头坐定的 ①②）。只在打开那一下生效。
+   * **这一次打开要直接选中的两份**（当前预设 path 或 `recovery:<id>` / 回收站 id）——
+   * 入口是右键两下选或替换结果页/回收站「对比参数」。只在打开那一下生效。
    */
   preselect?: string[]
   host?: HTMLElement | null
@@ -161,6 +180,8 @@ interface Props {
 export default function CompareModal({
   open,
   files,
+  recovery = [],
+  deleted = [],
   preselect,
   host = null,
   onClose,
@@ -189,9 +210,50 @@ export default function CompareModal({
   const [addOpen, setAddOpen] = useState(false)
   const addRef = useRef<HTMLDivElement>(null)
 
+  const candidates = useMemo<CompareCandidate[]>(
+    () => [
+      ...files.map((f) => ({
+        key: f.path,
+        kind: 'local' as const,
+        path: f.path,
+        fileName: f.fileName,
+      })),
+      ...recovery
+        .filter((r) => r.canCompare !== false)
+        .map((r) => ({
+        key: `recovery:${r.id}`,
+        kind: 'recovery' as const,
+        path: `recovery:${r.id}`,
+        recoveryId: r.id,
+        fileName: r.fileName,
+      })),
+    ],
+    [files, recovery],
+  )
+  const candidateOf = useCallback(
+    (key: string) => candidates.find((c) => c.key === key),
+    [candidates],
+  )
+  const isLocal = useCallback(
+    (key: string) => candidateOf(key)?.kind === 'local',
+    [candidateOf],
+  )
   const nameOf = useCallback(
-    (path: string) => files.find((f) => f.path === path)?.fileName ?? path.split('/').pop() ?? path,
-    [files],
+    (key: string) =>
+      candidateOf(key)?.fileName ??
+      candidates.find((c) => c.path === key)?.fileName ??
+      key.split('/').pop() ??
+      key,
+    [candidateOf, candidates],
+  )
+  const normalizeKey = useCallback(
+    (raw: string): string | undefined => {
+      const hit = candidates.find(
+        (c) => c.key === raw || c.path === raw || c.recoveryId === raw,
+      )
+      return hit?.key
+    },
+    [candidates],
   )
 
   /* 换过数据源 ⇒ 注册表（字段中文名 / 分组名）按新目录重读，见下面那条 effect */
@@ -253,39 +315,68 @@ export default function CompareModal({
     }
     setPicked((cur) => {
       if (first) {
-        const want = (preselect ?? []).filter((p) => files.some((f) => f.path === p))
-        if (want.length >= 2) return want.slice(0, MAX_PICKED)
+        const want = Array.from(
+          new Set(
+            (preselect ?? [])
+              .map(normalizeKey)
+              .filter((p): p is string => p !== undefined),
+          ),
+        ).slice(0, MAX_PICKED)
+        if (want.length > 0) {
+          /* 只预选了一份（单一入口点开）时，自动补上另一份本地/回收站候选 */
+          const filled = [...want]
+          for (const c of candidates) {
+            if (filled.length >= 2) break
+            if (!filled.includes(c.key)) filled.push(c.key)
+          }
+          if (filled.length >= 2) return filled
+        }
       }
-      const alive = cur.filter((p) => files.some((f) => f.path === p))
+      const alive = cur.filter((p) => candidateOf(p) !== undefined)
       if (alive.length >= 2) return alive
-      return files.slice(0, Math.min(2, MAX_PICKED)).map((f) => f.path)
+      return candidates.slice(0, Math.min(2, MAX_PICKED)).map((c) => c.key)
     })
-  }, [open, files, preselect])
+  }, [open, candidates, candidateOf, normalizeKey, preselect])
 
   const rows = useMemo(
     () => (registry === null ? [] : rowsOf(registry, locale)),
     [registry, locale],
   )
 
-  /* 选中的每一列各读一次参数（读不出来的那一列照实存 problem，不打掉整张台子） */
+  const loadCandidate = useCallback(
+    (key: string): Promise<PresetParamValues> => {
+      const c = candidateOf(key)
+      if (c?.kind === 'recovery' && c.recoveryId !== undefined) {
+        return api.readRecoveryParams(c.recoveryId).then(
+          (v) => ({ ...v, path: key, fileName: c.fileName }),
+          (e: unknown): PresetParamValues => ({
+            path: key,
+            fileName: c.fileName,
+            values: {},
+            problem: errorText(e),
+          }),
+        )
+      }
+      return api.readPresetParams(c?.path ?? key).then(
+        (v) => ({ ...v, path: key, fileName: nameOf(key) }),
+        (e: unknown): PresetParamValues => ({
+          path: key,
+          fileName: nameOf(key),
+          values: {},
+          problem: errorText(e),
+        }),
+      )
+    },
+    [candidateOf, nameOf],
+  )
+
+  /* 选中的每一列各读一次参数（回收站走只读命令；读不出来照实存 problem） */
   useEffect(() => {
     if (!open) return
     const missing = picked.filter((p) => loaded[p] === undefined)
     if (missing.length === 0) return
     let alive = true
-    void Promise.all(
-      missing.map((path) =>
-        api.readPresetParams(path).then(
-          (v) => v,
-          (e: unknown): PresetParamValues => ({
-            path,
-            fileName: nameOf(path),
-            values: {},
-            problem: errorText(e),
-          }),
-        ),
-      ),
-    ).then((got) => {
+    void Promise.all(missing.map(loadCandidate)).then((got) => {
       if (!alive) return
       setLoaded((cur) => {
         const next = { ...cur }
@@ -296,7 +387,7 @@ export default function CompareModal({
     return () => {
       alive = false
     }
-  }, [open, picked, loaded, nameOf])
+  }, [open, picked, loaded, loadCandidate])
 
   /* 点弹层外面收「加一份对比」的菜单 */
   useEffect(() => {
@@ -314,22 +405,22 @@ export default function CompareModal({
     [draft, loaded],
   )
 
-  const dirtyOf = useCallback((path: string) => Object.keys(draft[path] ?? {}).length, [draft])
+  const dirtyOf = useCallback((key: string) => Object.keys(draft[key] ?? {}).length, [draft])
 
-  const dirtyTotal = picked.reduce((n, p) => n + dirtyOf(p), 0)
+  const dirtyTotal = picked.reduce((n, p) => n + (isLocal(p) ? dirtyOf(p) : 0), 0)
 
   /* ---------- 列的增删（候选只在弹层里出现） ---------- */
 
-  const removePick = (path: string) => {
+  const removePick = (key: string) => {
     if (picked.length <= 2) return
-    setPicked((cur) => cur.filter((p) => p !== path))
+    setPicked((cur) => cur.filter((p) => p !== key))
   }
 
-  const candidates = files.filter((f) => !picked.includes(f.path))
+  const availableCandidates = candidates.filter((c) => !picked.includes(c.key))
 
-  const addPick = (path: string) => {
+  const addPick = (key: string) => {
     setProblem(null)
-    setPicked((cur) => (cur.length >= MAX_PICKED || cur.includes(path) ? cur : [...cur, path]))
+    setPicked((cur) => (cur.length >= MAX_PICKED || cur.includes(key) ? cur : [...cur, key]))
     setAddOpen(false)
   }
 
@@ -341,16 +432,19 @@ export default function CompareModal({
     setFuture([])
   }
 
-  const edit = (path: string, key: string, next: string) => {
-    const before = valueAt(path, key)
+  const edit = (key: string, paramKey: string, next: string) => {
+    if (!isLocal(key)) return
+    const before = valueAt(key, paramKey)
     if (before === next) return
-    setDraft((cur) => ({ ...cur, [path]: { ...(cur[path] ?? {}), [key]: next } }))
-    pushUndo([{ path, key, before, after: next }])
+    setDraft((cur) => ({ ...cur, [key]: { ...(cur[key] ?? {}), [paramKey]: next } }))
+    pushUndo([{ path: key, key: paramKey, before, after: next }])
   }
 
-  /** **采用此值**：把这一格的值复制到本行其它文件（显式动作，不是点值就改对面） */
+  /** **采用此值**：把这一格的值复制到本地当前预设列（回收站列只读，只作为来源） */
   const adopt = (key: string, from: string, value: string) => {
-    const targets = picked.filter((p) => p !== from && loaded[p]?.values[key] !== undefined)
+    const targets = picked.filter(
+      (p) => p !== from && isLocal(p) && loaded[p]?.values[key] !== undefined,
+    )
     if (targets.length === 0) return
     const batch: UndoEntry[] = []
     setDraft((cur) => {
@@ -396,31 +490,32 @@ export default function CompareModal({
   }
 
   const save = () => {
-    const targets = picked.filter((p) => dirtyOf(p) > 0)
+    const targets = picked.filter((p) => isLocal(p) && dirtyOf(p) > 0)
     if (targets.length === 0) return
     setBusy(true)
     setProblem(null)
     void (async () => {
       const failed: string[] = []
-      for (const path of targets) {
-        const edits: ParamEdit[] = Object.entries(draft[path] ?? {}).map(([paramKey, value]) => ({
+      for (const key of targets) {
+        const candidate = candidateOf(key)
+        if (candidate?.kind !== 'local') continue
+        const edits: ParamEdit[] = Object.entries(draft[key] ?? {}).map(([paramKey, value]) => ({
           paramKey,
           value,
         }))
-        const err = await api.savePresetParams(path, edits).then(
+        const err = await api.savePresetParams(candidate.path, edits).then(
           () => null,
           (e: unknown) => errorText(e),
         )
-        if (err !== null) failed.push(`${nameOf(path)}：${err}`)
+        if (err !== null) failed.push(`${nameOf(key)}：${err}`)
       }
       /* 写完**重读那几列**（与别处同一条规矩：界面显示的必须是盘上那份的真实读数） */
       const again = await Promise.all(
-        picked.map((path) =>
-          api.readPresetParams(path).then(
-            (v) => v,
+        picked.map((key) =>
+          loadCandidate(key).catch(
             (): PresetParamValues => ({
-              path,
-              fileName: nameOf(path),
+              path: key,
+              fileName: nameOf(key),
               values: {},
               problem: t('presets.cmp.savedReloadFailed'),
             }),
@@ -579,8 +674,12 @@ export default function CompareModal({
           <button
             type="button"
             className={s.primary}
-            disabled={busy || picked.length < 2}
-            title={tr('presets.cmp.enterTitle')}
+            disabled={busy || picked.length < 2 || !picked.some((p) => isLocal(p))}
+            title={
+              picked.some((p) => isLocal(p))
+                ? tr('presets.cmp.enterTitle')
+                : tr('presets.cmp.recoveryReadonly')
+            }
             onClick={() => setEditing(true)}
           >
             {tr(EDIT_TEXT.enterMode)}
@@ -625,7 +724,7 @@ export default function CompareModal({
               <button
                 type="button"
                 className={s.addBtn}
-                disabled={picked.length >= MAX_PICKED || candidates.length === 0}
+                disabled={picked.length >= MAX_PICKED || availableCandidates.length === 0}
                 data-tip={
                   picked.length >= MAX_PICKED
                     ? tr('presets.cmp.maxPicked')
@@ -637,20 +736,54 @@ export default function CompareModal({
               </button>
               {addOpen && (
                 <div className={s.addMenu}>
-                  {candidates.map((f, i) => (
-                    <button key={f.path} type="button" onClick={() => addPick(f.path)}>
-                      <i
-                        className={s.dot}
-                        style={{ background: COL_COLORS[(picked.length + i) % COL_COLORS.length] }}
-                      />
-                      <span>{f.fileName}</span>
-                    </button>
-                  ))}
-                  {candidates.length === 0 && (
-                    <button type="button" disabled>
-                      <span>{tr('presets.cmp.noMore')}</span>
-                    </button>
-                  )}
+                  {(() => {
+                    const localCands = availableCandidates.filter((c) => c.kind === 'local')
+                    const recoveryCands = availableCandidates.filter((c) => c.kind === 'recovery')
+                    return (
+                      <>
+                        {localCands.length > 0 && (
+                          <div className={s.addGroup}>{tr('presets.cmp.source.current')}</div>
+                        )}
+                        {localCands.map((c) => (
+                          <button key={c.key} type="button" onClick={() => addPick(c.key)}>
+                            <i className={s.dot} style={{ background: COL_COLORS[0] }} />
+                            <span>{c.fileName}</span>
+                          </button>
+                        ))}
+                        {recoveryCands.length > 0 && (
+                          <div className={s.addGroup}>{tr('presets.cmp.source.recovery')}</div>
+                        )}
+                        {recoveryCands.map((c) => (
+                          <button key={c.key} type="button" onClick={() => addPick(c.key)}>
+                            <i className={s.dot} style={{ background: '#f59e0b' }} />
+                            <span>
+                              {c.fileName} · {tr('presets.cmp.source.recovery')}
+                            </span>
+                          </button>
+                        ))}
+                        {availableCandidates.length === 0 && (
+                          <button type="button" disabled>
+                            <span>{tr('presets.cmp.noMore')}</span>
+                          </button>
+                        )}
+                        {deleted.length > 0 && (
+                          <div className={s.addGroup}>{tr('presets.cmp.source.deleted')}</div>
+                        )}
+                        {deleted.map((d) => (
+                          <button
+                            key={d.id}
+                            type="button"
+                            disabled
+                            title={tr('presets.cmp.source.deletedHint')}
+                          >
+                            <span>
+                              {d.name} · {tr('presets.cmp.source.deletedHint')}
+                            </span>
+                          </button>
+                        ))}
+                      </>
+                    )
+                  })()}
                 </div>
               )}
             </div>
@@ -683,9 +816,18 @@ export default function CompareModal({
               <span className={s.hkey}>{tr('presets.cmp.keyHeader')}</span>
               {picked.map((path, i) => (
                 <span key={path} className={s.hcol}>
-                  <i className={s.dot} style={{ background: COL_COLORS[i] }} />
+                  <i
+                    className={s.dot}
+                    style={{
+                      background:
+                        candidateOf(path)?.kind === 'recovery' ? '#f59e0b' : COL_COLORS[i],
+                    }}
+                  />
                   <span className={s.nm} data-tip={nameOf(path)}>
                     {nameOf(path)}
+                    {candidateOf(path)?.kind === 'recovery'
+                      ? ` · ${tr('presets.cmp.source.recovery')}`
+                      : ''}
                   </span>
                   <span className={s.ops}>
                     <button
@@ -740,14 +882,17 @@ export default function CompareModal({
                           const targets =
                             editing && differs && value !== undefined
                               ? picked.filter(
-                                  (p) => p !== path && loaded[p]?.values[row.key] !== undefined,
+                                  (p) =>
+                                    p !== path &&
+                                    isLocal(p) &&
+                                    loaded[p]?.values[row.key] !== undefined,
                                 )
                               : []
                           return (
                             <span key={path} className={s.cell}>
                               {value === undefined ? (
                                 <span className={s.absent}>{tr('presets.cmp.na')}</span>
-                              ) : !editing ? (
+                              ) : !editing || !isLocal(path) ? (
                                 <span className={s.ro}>
                                   <span className={row.field.control === 'number' ? s.ro : s.ro}>
                                     <span

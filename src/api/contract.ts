@@ -1670,6 +1670,12 @@ export interface LocalPresetFile {
   updateBinding?: PresetUpdateBinding
   /** 所属更新线（忽略镜像） */
   track?: PresetTrackKey | null
+  /** 旧布局 / 不完整来源的云端下载原件（不自动迁移；更新走替换流程） */
+  legacy?: boolean
+  /** `oldLayout` / `incompleteSource` */
+  legacyReason?: string | null
+  /** 旧版文件相对 baseline 是否有本地修改 */
+  legacyModified?: boolean
   /**
    * 「这份是哪一版、谁下的、改过没」—— 只聚合事实。
    * 旧后端不返回这一格 ⇒ `undefined`，界面按「记录缺失」渲染，不编。
@@ -2979,35 +2985,6 @@ export interface PresetBindingResult {
   track?: PresetTrackKey | null
 }
 
-/** 布局迁移报告（dry-run 与实际执行同形） */
-export interface LayoutMigrationReport {
-  dryRun: boolean
-  moved: { identityId: string; from: string; to: string }[]
-  merged: {
-    keptIdentityId: string
-    mergedIdentityId: string
-    mergedPath: string
-    recoveryPath: string
-    transactionsMoved: number
-  }[]
-  conflicts: {
-    logicalKey: string
-    track?: string | null
-    identityIds: string[]
-    reason: string
-  }[]
-  skipped: string[]
-  /** 每条身份推导结果的只读视图（dry-run 报告用） */
-  instances?: {
-    identityId: string
-    path: string
-    logicalKey?: string | null
-    track?: string | null
-    updateBinding: PresetUpdateBinding
-    target?: string | null
-  }[]
-}
-
 /* ---------- 界面偏好（2026-10-12） ---------- */
 
 /**
@@ -4055,6 +4032,41 @@ export interface RecoveryEntry {
   deletedAt: number
   hasOrigin: boolean
   cloudFile: string | null
+  pid?: string | null
+  logicalKey?: string | null
+  platform?: string | null
+  updateBinding?: PresetUpdateBinding | null
+  machine?: string | null
+  version?: string | null
+  hasDraft?: boolean
+  hasTextDraft?: boolean
+  historyEntries?: number
+  canCompare?: boolean
+}
+
+/** 永久删除后的墓碑记录：只有元数据，无正文/参数，不可参与对比 */
+export interface DeletedPresetRecord {
+  id: string
+  pid?: string | null
+  logicalKey?: string | null
+  name: string
+  machine?: string | null
+  version?: string | null
+  originalPath: string
+  sha256?: string | null
+  deletedAt: number
+  reason: string
+}
+
+/** 旧版预设替换结果（移入回收站并更新） */
+export interface ReplaceLegacyResult {
+  oldRecoveryId: string
+  oldModified: boolean
+  oldWasActive: boolean
+  newIdentityId: string
+  newPath: string
+  newFileName: string
+  newLayout: boolean
 }
 
 export interface MkpApi {
@@ -4648,6 +4660,24 @@ export interface MkpApi {
   /** 清空回收站，返回清掉的条数 */
   emptyRecovery(): Promise<number>
 
+  /** 只读读取回收站条目的 TOML 正文（参数对比用） */
+  readRecoveryText(id: string): Promise<string>
+
+  /** 只读读取回收站条目的参数值（参数对比台回收站列） */
+  readRecoveryParams(id: string): Promise<PresetParamValues>
+
+  /** 永久删除后的删除记录（墓碑）列表：仅元数据 */
+  listDeletedPresets(): Promise<DeletedPresetRecord[]>
+
+  /** 清除全部删除记录 */
+  clearDeletedPresets(): Promise<number>
+
+  /** 清除单条删除记录 */
+  removeDeletedPreset(id: string): Promise<boolean>
+
+  /** 旧版预设替换更新：移入回收站并安装全新实例（原子） */
+  replaceLegacyPreset(path: string, cloudFile?: string | null): Promise<ReplaceLegacyResult>
+
   /**
    * 已经放进切片器的那些（**文件名**，与下载 / 应用 / 读正文同一个取用口径）。
    *
@@ -5036,9 +5066,6 @@ export interface MkpApi {
 
   /** 切换当前更新分支（与下载镜像分开） */
   setPresetBranch(branch: string | null): Promise<PresetSource>
-
-  /** 布局迁移（dry-run 只报告）；幂等 */
-  migrateLocalLayout(dryRun?: boolean): Promise<LayoutMigrationReport>
 
   /** 设置逻辑预设显示名（跨分支共享；不写实例文件） */
   setLogicalPresetName(logicalKey: string, name: string | null): Promise<{ displayName: string | null }>

@@ -158,9 +158,12 @@ import { msg, useT, useText } from '../../i18n'
 import type { StringKey, Text, Tr, Vars } from '../../i18n'
 import type {
   ArchivedFile,
+  DeletedPresetRecord,
   LocalPresetFile,
   PresetTextChanged,
   PresetTextMissing,
+  RecoveryEntry,
+  ReplaceLegacyResult,
 } from '../../api'
 import { longStatText } from '../store/package'
 /*
@@ -188,7 +191,7 @@ import { useDevPreview } from '../dev/useDevPreview'
 import { usePresetUsage } from '../state/usePresetUsage'
 /* 设置页那一格「复制出来的也跟着云端更新」：本地行画不画「有新版」看它（2026-10-20） */
 /* 「下载之后自动使用」（2026-11-18）：云端表那颗「下载」取回之后接不接着走「使用」 */
-import { useAutoUseAfterDownload, useCopiesFollowCloud } from '../state/deliveryState'
+import { deliveryMutated, useAutoUseAfterDownload, useCopiesFollowCloud } from '../state/deliveryState'
 import { useActionGuard } from './useActionGuard'
 /* 「正文草稿被别处作废」那一嗓子（参数页保存时发）：编辑器还开着就按新内容重开 */
 import {
@@ -225,6 +228,7 @@ import { dismiss, notify } from '../notify/notify'
 /* 「右键某一份预设 → 打开它的参数」那一屏（2026-10-09）。它里面就是参数页本身 */
 import PresetParamsModal from '../params/PresetParamsModal'
 import CompareModal from './CompareModal'
+import ReplaceLegacyModal from './ReplaceLegacyModal'
 import HistorySnapshotsModal from './HistorySnapshotsModal'
 import PresetTransactionsModal from './PresetTransactionsModal'
 import PlacementsModal from './PlacementsModal'
@@ -971,14 +975,9 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
   )
 
   /*
-   * **参数对比台**（2026-10-08）：一个**独立常驻工具** —— 不挂在"云端版本"或"更新"上，
-   * 也不因为有没有新版而变化。它只比**用户自己的本地预设**（`presets-local/`）。
-   *
-   * ★ 2026-10-10：**入口从顶部那颗常驻按钮搬进右键菜单**（作者：「参数对比几个字，
-   *   我们去掉了……答案是右键选择一个，然后再选择另外一个，就去对比」）——
-   *   右键第一份点「参数对比」记下它（`comparePick`），再右键另一份点
-   *   「与「X」对比」就开台；这两份由 `comparePreselect` 直接选中。
-   *   （台子本身照旧：打开后还能自己勾，最多三份。）
+   * **参数对比台**：独立常驻工具，统一支持当前预设（本地）、回收站（只读来源）与
+   * 删除记录（墓碑只展示不可选）。右键菜单只有一个「参数对比」入口，点开后预选
+   * 当前行，进入台子后自己再加来源（最多三列）。
    */
   const [compareOpen, setCompareOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -988,13 +987,30 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     identityId: string | null
     generatedText: string | null
   } | null>(null)
-  /** 打开对比台时要预选的两份（path）；`[]` = 台子按默认规则选前两份 */
+  /** 打开对比台时要预选的来源键（本地 path 或 `recovery:<id>`）；`[]` = 台子按默认规则选 */
   const [comparePreselect, setComparePreselect] = useState<string[]>([])
-  /**
-   * **对比的第一份**：右键点了「参数对比」的那一行。`null` = 还没选。
-   * 记的是**路径**（改名不动它）；那份真被删了的话，开台前拿候选核一遍、忽略它。
-   */
-  const [comparePick, setComparePick] = useState<{ path: string; fileName: string } | null>(null)
+  /** 对比台的回收站候选（只读来源）与删除记录（墓碑只展示） */
+  const [compareRecovery, setCompareRecovery] = useState<RecoveryEntry[]>([])
+  const [compareDeleted, setCompareDeleted] = useState<DeletedPresetRecord[]>([])
+  /** 打开对比台那一刻现读的本地预设（避免刷新前的旧列表漏掉刚替换的新版） */
+  const [compareLiveFiles, setCompareLiveFiles] = useState<LocalPresetFile[] | null>(null)
+  /** 旧版预设替换更新（两阶段模态框） */
+  const [replaceAsk, setReplaceAsk] = useState<{
+    path: string
+    fileName: string
+    cloudFile: string | null
+    oldModified: boolean
+  } | null>(null)
+  const [replaceBusy, setReplaceBusy] = useState(false)
+  const [replaceResult, setReplaceResult] = useState<ReplaceLegacyResult | null>(null)
+  const [replaceError, setReplaceError] = useState<string | null>(null)
+  /** Detached 预设的「重新绑定上游」对话框 */
+  const [rebindAsk, setRebindAsk] = useState<{
+    row: PresetTableRow
+    value: string
+    busy: boolean
+    error: string | null
+  } | null>(null)
 
   /* ---------------- 开发台（只在开发构建里收得到事件；见 `../dev/useDevPreview`） ----------------
    * 认领「重命名」与「参数对比台」两格。只摆出来给看，不动真业务
@@ -2030,13 +2046,25 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
    * 自己说了算：就是**这一份**（不再按云端文件名去账本里找"第一份落后的"）。
    * 于是同一云端条目下有好几份时，从哪个行点就更新哪个行。
    */
+  /** 旧版预设点更新：走「移入回收站并更新」两阶段模态框，不直接改旧文件。 */
+  const askReplaceLegacy = (local: LocalPresetFile, cloudFile: string | null) => {
+    menu.close()
+    setReplaceError(null)
+    setReplaceResult(null)
+    setReplaceBusy(false)
+    setReplaceAsk({
+      path: local.path,
+      fileName: local.fileName,
+      cloudFile,
+      oldModified: local.legacyModified === true,
+    })
+  }
+
   const runUpdateLocal = (row: PresetLocalRow) => {
     /*
      * 按钮显示条件是 `updateStatusOf().action === 'update'`：本地行上 `outdated` 与
-     * `unchanged` 都给更新（后者用于补齐注册表新键）。handler 原来只认 `outdated`，
-     * 于是同一行在「本地」点了没反应、到「云端」点才有用 —— 这里对齐同一判据。
-     * `elsewhere` / `unverified` / `inconsistent` 等档位不许并（会把两条发布线
-     * 或说不清的东西混成一份），但要给回话，不静默早退。
+     * `unchanged` 都给更新（后者用于补齐注册表新键）。
+     * `elsewhere` / `unverified` / `inconsistent` 等档位不许并，但要给回话，不静默早退。
      */
     if (!stateOf(row).needsUpdate) {
       setNote({
@@ -2048,6 +2076,10 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     const local = data.local.find((f) => f.path === row.path)
     if (local === undefined) {
       setNote({ text: msg('presets.page.update.gone', { name: row.fileName }), bad: true })
+      return
+    }
+    if (local.legacy === true) {
+      askReplaceLegacy(local, local.cloudFile ?? null)
       return
     }
     /* 连点的第二下丢掉（见 `useActionGuard`）—— 两次更新会各写一遍盘 */
@@ -2073,6 +2105,43 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
       .then(
         () => void data.refreshLocal(),
         (e: unknown) => setNote({ text: errorText(e), bad: true }),
+      )
+  }
+
+  /** Detached 预设：打开「重新绑定上游」对话框（后端校验逻辑键 / 机型版本 / 目录唯一性）。 */
+  const openRebind = (row: PresetTableRow) => {
+    menu.close()
+    setRebindAsk({
+      row,
+      value: row.sourceAssetKey ?? row.upstream?.assetKey ?? '',
+      busy: false,
+      error: null,
+    })
+  }
+
+  const confirmRebind = () => {
+    const ask = rebindAsk
+    if (ask === null || ask.busy) return
+    const assetKey = ask.value.trim()
+    if (assetKey === '') {
+      setRebindAsk({ ...ask, error: tr('presets.rebind.label') })
+      return
+    }
+    setRebindAsk({ ...ask, busy: true, error: null })
+    api
+      .rebindPresetUpstream(ask.row.identityId ?? null, ask.row.path ?? null, assetKey)
+      .then(
+        () => {
+          setRebindAsk(null)
+          void data.refreshLocal()
+          setNote({
+            text: msg('presets.page.rebind.saved', { name: ask.row.fileName }),
+            bad: false,
+          })
+        },
+        (e: unknown) => {
+          setRebindAsk((cur) => (cur === null ? cur : { ...cur, busy: false, error: errorText(e) }))
+        },
       )
   }
 
@@ -2119,6 +2188,11 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
           text: msg('presets.page.update.nothingToDo', { name: fileName }),
           bad: false,
         })
+        return
+      }
+      if (behind.legacy === true) {
+        leave('update', row.rowKey)
+        askReplaceLegacy(behind, fileName)
         return
       }
       const op = startOp({
@@ -3699,34 +3773,71 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     })
   }
 
-  /*
-   * **参数对比的右键两下**（2026-10-10 作者规格，见 `compareOpen` 那一段注释）：
-   *
-   *   第一下  右键某一份 → 「参数对比」→ 记下它（`comparePick`），页脚说一句
-   *   第二下  右键另一份 → 「与「X」对比」→ 开台，这两份直接选中
-   *
-   * 右键的还是**已选的那一份**时，那一格变成「取消对比选择」—— 选错了原地点回去。
-   */
-  const pickForCompare = (row: PresetTableRow) => {
-    menu.close()
-    setComparePick({ path: row.path, fileName: row.fileName })
-    setNote({
-      text: msg('presets.page.compare.picked', { name: row.fileName }),
-      bad: false,
-    })
+  /** 打开统一参数对比台：先带齐生效中的本地预设、回收站与删除记录候选。 */
+  const openCompareWith = (preselect: string[]) => {
+    void Promise.all([
+      api.getLocalPresetFiles(),
+      api.listRecovery(),
+      api.listDeletedPresets(),
+    ]).then(
+      ([localFiles, recovery, deleted]) => {
+        setCompareLiveFiles(
+          localFiles.filter((f) => f.kind === 'mkp_preset' && f.state !== 'unreadable'),
+        )
+        setCompareRecovery(recovery)
+        setCompareDeleted(deleted)
+        setComparePreselect(preselect)
+        setCompareOpen(true)
+      },
+      (e: unknown) => setNote({ text: errorText(e), bad: true }),
+    )
   }
 
-  /**
-   * 开对比台（第二下那一步）。两份先拿 `compareFiles` 核一遍：第一份要是已经不在了
-   * （删了 / 换了），就当没有它 —— 台子退回默认的前两份，不让一次点击落到空处。
-   */
   const openCompare = (row: PresetTableRow) => {
     menu.close()
-    const want = [comparePick?.path, row.path].filter((p): p is string => p !== undefined)
-    const alive = want.filter((p) => compareFiles.some((f) => f.path === p))
-    setComparePick(null)
-    setComparePreselect(alive)
-    setCompareOpen(true)
+    const alive = compareFiles.some((f) => f.path === row.path) ? [row.path] : []
+    openCompareWith(alive)
+  }
+
+  /** 旧版替换：执行「移入回收站并更新」（原子步骤由后端完成）。 */
+  const confirmReplaceLegacy = () => {
+    const ask = replaceAsk
+    if (ask === null || replaceBusy) return
+    setReplaceBusy(true)
+    setReplaceError(null)
+    const op = startOp({
+      action: 'preset.update',
+      target: ask.fileName,
+      debugId: 'preset.replace.confirm',
+    })
+    api.replaceLegacyPreset(ask.path, ask.cloudFile).then(
+      (result) => {
+        setReplaceBusy(false)
+        setReplaceResult(result)
+        op.stage('replace_result', {
+          oldModified: result.oldModified,
+          oldWasActive: result.oldWasActive,
+        })
+        op.end('ok')
+        void data.refreshLocal()
+        deliveryMutated()
+      },
+      (e: unknown) => {
+        setReplaceBusy(false)
+        setReplaceError(errorText(e))
+        op.end('failed', 'replace_failed')
+      },
+    )
+  }
+
+  /** 替换结果页的「对比参数」：预选旧版回收条目与新版本地实例。 */
+  const openCompareAfterReplace = () => {
+    const result = replaceResult
+    if (result === null) return
+    setReplaceAsk(null)
+    setReplaceResult(null)
+    setReplaceError(null)
+    openCompareWith([`recovery:${result.oldRecoveryId}`, result.newPath])
   }
 
   /**
@@ -3735,43 +3846,12 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
    */
   const canCompare = (row: PresetTableRow): boolean => stateOf(row).canEdit
 
-  /**
-   * 菜单项里那一小截名字（超长文件名会把菜单撑破；全名在页脚那句提示里）。
-   * 按**字符**截而不是 code unit —— 别把 emoji / 代理对从中劈开。
-   */
-  const clipName = (name: string): string => {
-    const chars = [...name]
-    return chars.length > 12 ? `${chars.slice(0, 12).join('')}…` : name
-  }
-
-  /**
-   * 「参数对比」那一项。**只在能进台子的行上出现**（`canCompare`）——
-   * 其余行整项不出现：那是"这台子只比本地预设"这条边界本身，
-   * 不是"哪一项坏了"（灰一项再加一句，反倒把它讲成故障）。
-   *
-   * 三个分支都**不挂图标**（2026-10-16 作者）。它这一族（含「取消对比选择」/
-   * 「与「X」对比」）本身就是一项的三种说法，挂了反而把"同一个动作"讲成三件事。
-   */
-  const compareEntry = (row: PresetTableRow): ContextMenuEntry => {
-    if (comparePick !== null && comparePick.path === row.path) {
-      return {
-        id: 'compare-cancel',
-        label: tr('presets.page.menu.compareCancel'),
-        onSelect: () => {
-          menu.close()
-          setComparePick(null)
-        },
-      }
-    }
-    if (comparePick !== null) {
-      return {
-        id: 'compare',
-        label: tr('presets.page.menu.compareWith', { name: clipName(comparePick.fileName) }),
-        onSelect: () => openCompare(row),
-      }
-    }
-    return { id: 'compare', label: tr('presets.page.menu.compare'), onSelect: () => pickForCompare(row) }
-  }
+  /** 「参数对比」单一入口：进台后再选来源（当前预设 / 回收站 / 已永久删除）。 */
+  const compareEntry = (row: PresetTableRow): ContextMenuEntry => ({
+    id: 'compare',
+    label: tr('presets.page.menu.compare'),
+    onSelect: () => openCompare(row),
+  })
 
   /*
    * 菜单项与行内按钮读同一份忙碌态。动作在途时给一句禁用原因（不是空灰），
@@ -3986,84 +4066,23 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
           }),
       }
 
-      /*
-       * # 这一档的**顺序**（2026-10-19 作者定：「三段 + 两条分隔线」）
-       *
-       *   ① 用它    使用 / 取消使用 · 复制后处理脚本
-       *   ② 改它    修改参数 · 编辑文件 · 参数对比 · 复制 · 重命名 · 显示所在文件夹 · 置顶
-       *   ③ 删它    删除
-       *
-       * 作者原话：「首先使用排在第一个……后处理脚本放第二个，修改参数放第三个」，
-       * 另有「其他的那一些没图标的就往后放」；看过三种排法后挑了这一版（分段 + 基本全图标）。
-       *
-       * ★ **图标**：除「编辑文件」「参数对比」外都挂（作者 2026-10-19：
-       *   「有一些就是不应该加图标，就比如那个编辑文件参数对比就不需要」）——
-       *   这两项都是"进另一屏去看 / 去改"的入口，一条文字已经说清了，挂图标反而抢眼睛。
-       * ★ 两件都叫"复制"，**字形必须分得开**：「复制后处理脚本」= `copy`（两份纸）；
-       *   「复制」（复制出一份文件）= `fileCopy`（一份文件 + 加号）。别把它们画成一个样。
-       * ★ 「编辑文件」与「参数对比」的条件**完全相同**（本地 + MKP 预设 + 读得出），
-       *   所以它们**同进同出**，第二段里不会出现"只剩一个"的空位。
-       */
-      return [
-        useEntry,
-        scriptEntry,
-        /*
-         * 第一条线：上面两项是"把这一份拿去用"，下面全是"改这一份 / 整理这张表"。
-         * ★ 云端表与切片器档不加这条线（那两张表本来就短，线只会把菜单切碎）。
-         */
-        { separator: true },
-        /*
-         * 参数表那一屏（2026-10-09）：改的是参数本身。
-         * ★ 「选择要更新的参数」（当时叫「选择要跟随的云端更新」）2026-10-10 按作者裁决
-         *   **从菜单里去掉**了（原入口是 `openParams(row, true)` 那条直路）——
-         *   参数表里照旧能处理云端更新，菜单只留一个「打开参数」。
-         */
-        {
-          id: 'params',
-          icon: 'params',
-          /*
-           * **「修改参数」**（2026-10-10 作者定词；2026-10-16 别再动它）。
-           *
-           * 沿革：「打开参数」→ **「修改参数」**。
-           * ★ 2026-10-16 我一度改成「查看工艺参数」—— **改错了那一处**：
-           *   作者那天要改的词是**「在 BBS 中查看」→「查看工艺预设」**（同一句里下达的两件事，
-           *   我把它归到了这一项上）。业务词没变：「修改参数」是**全站用语**（参数页标题、
-           *   页脚那句提示、行上那枚「未保存」的 tooltip 全叫它），改这一处等于造一个只有
-           *   菜单里才有的说法。
-           * 与旁边「编辑文件」的分工照旧：这条进**参数表**、那条改**正文**。
-           */
-          label: tr(PARAMS_TEXT.open),
-          disabled: paramsWhyNot(row),
-          onSelect: () => openParams(row, false),
-        },
-        /*
-         * 「编辑文件」：改的是**正文**。**不挂图标**（作者 2026-10-19 点名）——
-         * 与下面「参数对比」同为"进另一屏"的入口，就让它俩并排空着。
-         * `satisfies` 不能省：条件表达式的两个分支拿不到外层的上下文类型。
-         */
-        ...(stateOf(row).canEdit
-          ? ([{ id: 'edit', label: tr(EDIT_TEXT.cell), onSelect: () => openEdit(row) }] satisfies ContextMenuEntry[])
-          : []),
-        /*
-         * **「更新」**（2026-10-20）：与行上那颗、详情「快捷操作」那颗同一个动作 ——
-         * 只在**有新版**时出现，点了就地更新（不切到云端表）。
-         * 复制件跟云端无关（设置页那一格关着时）就不给这一项。
-         */
-        ...(stateOf(row).updateModel.state.kind === 'blocked'
-          ? ([
+      const derived = stateOf(row)
+      const updateEntries: ContextMenuEntry[] =
+        derived.updateModel.state.kind === 'blocked'
+          ? [
               {
                 id: 'updateBlocked',
                 icon: 'download',
                 label: tr(UPDATE_ACTION_TEXT.update),
                 disabled:
-                  stateOf(row).status.text !== null
-                    ? tr(stateOf(row).status.text!, stateOf(row).status.params)
+                  derived.status.text !== null
+                    ? tr(derived.status.text, derived.status.params)
                     : tr('presets.tree.cloudLocal.blocked'),
                 onSelect: () => {},
               },
-            ] satisfies ContextMenuEntry[])
-          : stateOf(row).needsUpdate
-            ? ([
+            ]
+          : derived.needsUpdate
+            ? [
                 {
                   id: 'update',
                   icon: 'download',
@@ -4071,35 +4090,96 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
                   disabled: busyWhy('update', row.rowKey, true),
                   onSelect: () => runUpdateLocal(row),
                 },
-              ] satisfies ContextMenuEntry[])
-            : []),
+              ]
+            : []
+
+      const restoreNameEntry = (() => {
+        const want = defaultNameOf(row)
+        if (want === null || want === row.fileName) return null
+        const entry: ContextMenuEntry = {
+          id: 'restoreName',
+          icon: 'pencil',
+          label: tr(RESTORE_DEFAULT_NAME),
+          disabled: renameWhyNot(row),
+          onSelect: () => runRestoreDefaultName(row),
+        }
+        return entry
+      })()
+
+      /* 文件操作子菜单：编辑正文、复制脚本 / 文件、重命名、在访达中显示 */
+      const fileOps: ContextMenuEntry[] = [
+        ...(derived.canEdit
+          ? ([{ id: 'edit', label: tr(EDIT_TEXT.cell), onSelect: () => openEdit(row) }] satisfies ContextMenuEntry[])
+          : []),
+        scriptEntry,
+        {
+          id: 'copy',
+          icon: 'fileCopy',
+          label: tr(LOCAL_COPY.cell),
+          disabled:
+            copyWhyNot(row) ??
+            (isBusy('duplicate', row.rowKey)
+              ? tr('presets.page.copy.running', { name: row.fileName })
+              : undefined),
+          onSelect: () => runDuplicate(row),
+        },
+        {
+          id: 'rename',
+          icon: 'pencil',
+          label: tr('presets.page.menu.rename'),
+          disabled: renameWhyNot(row),
+          onSelect: () => openRename(row),
+        },
+        ...(restoreNameEntry !== null ? [restoreNameEntry] : []),
+        {
+          id: 'reveal',
+          icon: 'folder',
+          label: tr(REVEAL_LABEL_KEY),
+          disabled: revealWhyNot(row),
+          onSelect: () => runReveal(row),
+        },
+      ]
+
+      /* 三态绑定动作：Following 暂停跟随 / Paused 恢复跟随 / Detached 重新绑定 */
+      const bindingEntry: ContextMenuEntry[] =
+        row.origin === 'local' && row.updateBinding === 'following'
+          ? [
+              {
+                id: 'pauseFollow',
+                icon: 'download',
+                label: tr('presets.page.menu.pauseFollow'),
+                onSelect: () => toggleFollowUpstream(row),
+              },
+            ]
+          : row.origin === 'local' && row.updateBinding === 'paused'
+            ? [
+                {
+                  id: 'resumeFollow',
+                  icon: 'download',
+                  label: tr('presets.page.menu.resumeFollow'),
+                  onSelect: () => toggleFollowUpstream(row),
+                },
+              ]
+            : row.origin === 'local' && row.updateBinding === 'detached'
+              ? [
+                  {
+                    id: 'rebindUpstream',
+                    icon: 'swap',
+                    label: tr('presets.page.menu.rebindUpstream'),
+                    onSelect: () => openRebind(row),
+                  },
+                ]
+              : []
+
+      /* 更多子菜单：查看记录、绑定动作、重新下载、置顶、批量删除 */
+      const moreOps: ContextMenuEntry[] = [
         {
           id: 'presetTransactions',
           icon: 'clock',
           label: tr('presets.table.detail.history.open'),
           onSelect: () => openHistory(row),
         },
-        /* 跟随上游更新（每实例后端绑定）：Following ↔ Paused；Detached 不提供直接恢复入口 */
-        ...(row.origin === 'local' &&
-        row.identityId &&
-        (row.updateBinding === 'following' || row.updateBinding === 'paused')
-          ? ([
-              {
-                id: 'followUpstream',
-                icon: 'download',
-                label: tr(
-                  row.updateBinding === 'following'
-                    ? 'presets.page.menu.stopFollowUpstream'
-                    : 'presets.page.menu.followUpstream',
-                ),
-                onSelect: () => toggleFollowUpstream(row),
-              },
-            ] satisfies ContextMenuEntry[])
-          : []),
-        /*
-         * **说不清 / 来源不同的出路**（2026-10-29）：不猜、不覆盖 ——
-         * 重新从云端取一份落成新的，原文件不动。
-         */
+        ...bindingEntry,
         ...(row.origin === 'local' &&
         (row.basedOn === 'unverified' || row.basedOn === 'elsewhere')
           ? ([
@@ -4112,91 +4192,58 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
               },
             ] satisfies ContextMenuEntry[])
           : []),
-        /* 参数对比的右键入口（2026-10-10）：两下选两份，见 `compareEntry`。**不挂图标** */
-        ...(canCompare(row) ? [compareEntry(row)] : []),
-        {
-          id: 'copy',
-          /* 「复制」（2026-10-10 作者：文案太长 → 短词，点了就自动出一份）。
-             ★ 2026-10-19 起挂 `fileCopy`（一份文件 + 加号）—— 与上面「复制后处理脚本」
-             的 `copy`（两份纸）分开：两行都叫"复制"，字形要一眼认得出来 */
-          icon: 'fileCopy',
-          label: tr(LOCAL_COPY.cell),
-          disabled:
-            copyWhyNot(row) ??
-            (isBusy('duplicate', row.rowKey)
-              ? tr('presets.page.copy.running', { name: row.fileName })
-              : undefined),
-          onSelect: () => runDuplicate(row),
-        },
-        {
-          id: 'rename',
-          /* 2026-10-19 挂 `pencil`（这枚 2026-10-16 撤过一次 —— 那时这一项不挂图标） */
-          icon: 'pencil',
-          label: tr('presets.page.menu.rename'),
-          disabled: renameWhyNot(row),
-          onSelect: () => openRename(row),
-        },
-        /*
-         * **恢复默认名**（2026-10-20 作者：「我希望他的这个名字可以恢复默认的名字」）。
-         * 只在**真有一个默认名、而且现在不叫它**的时候出现 —— 没来路的那份（导入的裸文件）
-         * 这一项不摆出来（摆了点了只能报一句"没有默认名"，那是废话）。
-         */
-        ...(() => {
-          const want = defaultNameOf(row)
-          if (want === null || want === row.fileName) return []
-          const entry: ContextMenuEntry = {
-            id: 'restoreName',
-            icon: 'pencil',
-            label: tr(RESTORE_DEFAULT_NAME),
-            disabled: renameWhyNot(row),
-            onSelect: () => runRestoreDefaultName(row),
-          }
-          return [entry]
-        })(),
-        {
-          id: 'reveal',
-          icon: 'folder',
-          label: tr(REVEAL_LABEL_KEY),
-          disabled: revealWhyNot(row),
-          onSelect: () => runReveal(row),
-        },
-        /*
-         * **「置顶」的图标加回来了**（2026-10-16 作者：「置顶的还是加上图标吧」）——
-         * 上一轮为了跟「在访达中显示」「删除」错开把它摘了，作者要回来。
-         * 它俩同属"位置与整理"，排在第二段末尾。
-         *
-         * ★ **两态两枚图标**（同一天作者：「置顶，取消置顶的图标要有变化」）：
-         *   已置顶 ⇒ `pinOff`（图钉带斜杠）、未置顶 ⇒ `pin`。
-         *   文字已经写了「取消置顶 / 置顶」，但**图标跟着变**才扫得出来 ——
-         *   菜单里那一列字长得差不多，靠文字找"我现在是钉着还是没钉"要读一遍。
-         */
         {
           id: 'pin',
           icon: row.pinned ? 'pinOff' : 'pin',
           label: row.pinned ? tr('presets.page.menu.unpin') : tr('presets.page.menu.pin'),
           onSelect: () => togglePin(row),
         },
-        /* MKP 档这一项恒为空（`bbsWhyNot` 对 MKP 配方恒有话说）—— 见 `bbsEntries` */
         ...bbsEntries(row),
-        { separator: true },
-        /*
-         * **「批量删除…」**（2026-10-29 作者：「我想批量删除」）：不挂图标（上面「删除」挂 `trash`，
-         * 这一项与它并排、语义上属于同一族，空着正好读成"删除的两个粒度"）。
-         * 它进的是**多选模式**（见 `startSelect`）：这一行先勾上，然后点别的行累加。
-         */
         {
           id: 'bulkRemove',
           label: tr('presets.page.menu.bulkRemove'),
           onSelect: () => startSelect(row),
         },
+      ]
+
+      /*
+       * 一级菜单分组：使用 → 修改参数 → 更新 → 参数对比 → 文件操作子菜单 →
+       * 移入回收站 → 更多子菜单。图标仍按「相邻交替」排布，条件项不抢图标。
+       */
+      return [
+        useEntry,
+        { separator: true },
+        {
+          id: 'params',
+          icon: 'params',
+          label: tr(PARAMS_TEXT.open),
+          disabled: paramsWhyNot(row),
+          onSelect: () => openParams(row, false),
+        },
+        ...updateEntries,
+        ...(canCompare(row) ? [compareEntry(row)] : []),
+        {
+          id: 'fileOps',
+          icon: 'files',
+          label: tr('presets.page.menu.group.file'),
+          submenu: fileOps,
+          onSelect: () => {},
+        },
         {
           id: 'remove',
           icon: 'trash',
-          label: tr('presets.page.menu.remove'),
+          label: tr('presets.page.menu.moveToTrash'),
           danger: true,
           disabled: removeWhyNotOf(tr, row),
-          /* 确认框在页面层（`removeAsk` 那个居中模态框）—— 菜单里不再自带一层 */
           onSelect: () => askRemove(row),
+        },
+        { separator: true },
+        {
+          id: 'more',
+          icon: 'menu',
+          label: tr('presets.page.menu.group.more'),
+          submenu: moreOps,
+          onSelect: () => {},
         },
       ]
     }
@@ -4758,6 +4805,15 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     </div>
   ) : null
 
+  /* 重新绑定上游的候选：本页两张表里出现过的目录资产键（去重） */
+  const rebindAssetKeys = [
+    ...new Set(
+      [...page.cloud.rows, ...page.local.rows]
+        .map((r) => r.sourceAssetKey)
+        .filter((k): k is string => k !== null && k !== undefined && k !== ''),
+    ),
+  ].sort()
+
   return (
     <div ref={mountPage} className={s.page} data-density={density}>
       <FieldLayer>
@@ -5299,9 +5355,100 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
             onClose={() => setHistoryTarget(null)}
           />
 
+          <ReplaceLegacyModal
+            open={replaceAsk !== null}
+            fileName={replaceAsk?.fileName ?? ''}
+            oldModified={replaceAsk?.oldModified ?? false}
+            busy={replaceBusy}
+            result={replaceResult}
+            error={replaceError}
+            host={pageEl}
+            onCancel={() => {
+              if (replaceBusy) return
+              setReplaceAsk(null)
+              setReplaceError(null)
+            }}
+            onConfirm={confirmReplaceLegacy}
+            onCompare={openCompareAfterReplace}
+            onDone={() => {
+              setReplaceAsk(null)
+              setReplaceResult(null)
+              setReplaceError(null)
+            }}
+          />
+
+          <Modal
+            open={rebindAsk !== null}
+            size="sm"
+            host={pageEl}
+            title={tr('presets.rebind.title')}
+            subtitle={rebindAsk?.row.fileName}
+            footer={
+              <>
+                <button
+                  type="button"
+                  className={s.editGhost}
+                  disabled={rebindAsk?.busy === true}
+                  onClick={() => setRebindAsk(null)}
+                >
+                  {tr('presets.rebind.cancel')}
+                </button>
+                <button
+                  type="button"
+                  className={s.editPrimary}
+                  disabled={rebindAsk?.busy === true}
+                  onClick={confirmRebind}
+                >
+                  {tr('presets.rebind.confirm')}
+                </button>
+              </>
+            }
+            onClose={() => {
+              if (rebindAsk?.busy === true) return
+              setRebindAsk(null)
+            }}
+          >
+            {rebindAsk !== null && (
+              <div className={s.renameForm}>
+                <p className={s.editNote}>{tr('presets.rebind.desc')}</p>
+                <div className={s.renameField}>
+                  <input
+                    className={s.renameInput}
+                    value={rebindAsk.value}
+                    list="rebind-asset-keys"
+                    spellCheck={false}
+                    placeholder={tr('presets.rebind.placeholder')}
+                    aria-label={tr('presets.rebind.label')}
+                    autoFocus
+                    onChange={(e) =>
+                      setRebindAsk((cur) =>
+                        cur === null ? cur : { ...cur, value: e.target.value, error: null },
+                      )
+                    }
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') confirmRebind()
+                    }}
+                  />
+                  <datalist id="rebind-asset-keys">
+                    {rebindAssetKeys.map((k) => (
+                      <option key={k} value={k} />
+                    ))}
+                  </datalist>
+                </div>
+                {rebindAsk.error !== null && (
+                  <p className={s.editErr}>
+                    {tr('presets.page.rebind.failed', { detail: rebindAsk.error })}
+                  </p>
+                )}
+              </div>
+            )}
+          </Modal>
+
           <CompareModal
             open={compareOpen}
-            files={compareFiles}
+            files={compareLiveFiles ?? compareFiles}
+            recovery={compareRecovery}
+            deleted={compareDeleted}
             preselect={comparePreselect}
             host={pageEl}
             onClose={() => {

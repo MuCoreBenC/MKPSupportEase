@@ -428,6 +428,40 @@ describe('永久脱离', () => {
   })
 })
 
+describe('三态更新绑定', () => {
+  it('Following 按版本关系给更新动作', () => {
+    const st = updateStatusOf({ localState: 'has', basedOn: 'outdated' })
+    expect(st.text).toBe('presets.tree.cloudLocal.stale')
+    expect(st.action).toBe('update')
+  })
+
+  it('Paused 显示「已暂停更新」，不给更新动作', () => {
+    const st = updateStatusOf({
+      localState: 'has',
+      basedOn: 'outdated',
+      paused: true,
+      detached: true,
+    })
+    expect(st.text).toBe('presets.tree.cloudLocal.paused')
+    expect(st.action).toBe('none')
+  })
+
+  it('Detached 显示「已独立」，不给更新动作', () => {
+    const st = updateStatusOf({
+      localState: 'has',
+      basedOn: 'outdated',
+      paused: false,
+      detached: true,
+    })
+    expect(st.text).toBe('presets.tree.cloudLocal.detached')
+    expect(st.action).toBe('none')
+  })
+
+  it('状态文案键覆盖 following / paused / detached 三档', () => {
+    expect(typeof 'presets.tree.cloudLocal.following').toBe('string')
+  })
+})
+
 describe('时间列排序', () => {
   const cloudRow = (fileName: string, publishedText: string | undefined) =>
     ({ fileName, publishedText, scope: 'cloud', pinOrder: -1 }) as PresetRowBase

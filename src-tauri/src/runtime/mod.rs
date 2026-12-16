@@ -78,14 +78,18 @@ pub mod install;
 pub mod local;
 /// **逻辑预设显示名索引**（`run/logical-presets.json`）：跨分支共享显示名，不改实例文件。
 pub mod logical_presets;
-/// **多来源布局迁移**（分层目录 + 镜像重复实例安全合并，支持 dry-run）。
-pub mod layout_migration;
 /// **更新绑定三态**（Following / Paused / Detached）纯转换口径。
 pub mod preset_binding;
 /// **本地实例解析服务**（按 logical_key + track 查已有实例、镜像/分支校验）。
 pub mod local_layout;
 /// **身份操作服务**（无 AppHandle）：绑定切换、重新绑定、来源切换事务、镜像实例解析。
 pub mod identity_ops;
+/// **删除账本（墓碑记录）**：永久删除只保留轻量元数据。
+pub mod deleted_presets;
+/// **旧布局 / 不完整来源识别**（只读，不做自动迁移）。
+pub mod preset_legacy;
+/// **旧版预设原子替换服务**（移入回收站并更新）。
+pub mod preset_replace;
 /// 第二轮端到端回归测试（仅测试构建）。
 #[cfg(test)]
 mod e2e_identity_tests;

@@ -1608,7 +1608,18 @@ const mockRecovery: {
   deletedAt: number
   hasOrigin: boolean
   cloudFile: string | null
+  pid?: string | null
+  logicalKey?: string | null
+  platform?: string | null
+  updateBinding?: 'following' | 'paused' | 'detached' | null
+  machine?: string | null
+  version?: string | null
+  hasDraft?: boolean
+  hasTextDraft?: boolean
+  historyEntries?: number
+  canCompare?: boolean
 }[] = []
+const mockDeletedPresets: import('./contract').DeletedPresetRecord[] = []
 const mockRecoveryFiles = new Map<string, LocalPresetFile>()
 const mockRecoveryTexts = new Map<string, string>()
 const mockRecoveryOrigins = new Map<string, string>()
@@ -3278,6 +3289,21 @@ export const mockApi: MkpApi = {
   },
 
   async purgeRecovery(id) {
+    const entry = mockRecovery.find((e) => e.id === id)
+    if (entry !== undefined) {
+      mockDeletedPresets.push({
+        id: `deleted_${id}`,
+        pid: entry.pid ?? null,
+        logicalKey: entry.logicalKey ?? null,
+        name: entry.fileName,
+        machine: entry.machine ?? null,
+        version: entry.version ?? null,
+        originalPath: entry.path,
+        sha256: null,
+        deletedAt: Math.floor(Date.now() / 1000),
+        reason: 'permanent_delete',
+      })
+    }
     mockRecoveryFiles.delete(id)
     mockRecoveryTexts.delete(id)
     mockRecoveryOrigins.delete(id)
@@ -3286,12 +3312,58 @@ export const mockApi: MkpApi = {
   },
 
   async emptyRecovery() {
-    const n = mockRecovery.length
-    mockRecovery.length = 0
-    mockRecoveryFiles.clear()
-    mockRecoveryTexts.clear()
-    mockRecoveryOrigins.clear()
+    const ids = mockRecovery.map((e) => e.id)
+    for (const id of ids) await this.purgeRecovery(id)
+    return ids.length
+  },
+
+  async readRecoveryText(id: string) {
+    const text = mockRecoveryTexts.get(id)
+    if (text === undefined) throw new Error(t('mock.trash.notFound'))
+    return text
+  },
+
+  async readRecoveryParams(id: string) {
+    const text = mockRecoveryTexts.get(id)
+    const entry = mockRecovery.find((e) => e.id === id)
+    if (text === undefined || entry === undefined) throw new Error(t('mock.trash.notFound'))
+    return {
+      path: `recovery:${id}`,
+      fileName: entry.fileName,
+      values: {},
+      problem: null,
+    }
+  },
+
+  async listDeletedPresets() {
+    return mockDeletedPresets.map((e) => ({ ...e }))
+  },
+
+  async clearDeletedPresets() {
+    const n = mockDeletedPresets.length
+    mockDeletedPresets.length = 0
     return n
+  },
+
+  async removeDeletedPreset(id: string) {
+    const i = mockDeletedPresets.findIndex((e) => e.id === id)
+    if (i === -1) return false
+    mockDeletedPresets.splice(i, 1)
+    return true
+  },
+
+  async replaceLegacyPreset(path: string, cloudFile?: string | null) {
+    const hit = mockLocal.find((f) => f.path === path)
+    if (hit === undefined) throw new Error(t('mock.err.movedAway', { path }))
+    return {
+      oldRecoveryId: `mock-${Date.now()}`,
+      oldModified: false,
+      oldWasActive: false,
+      newIdentityId: 'pid_mock_new',
+      newPath: `presets-local/A1/STANDARD/main/${cloudFile ?? hit.fileName}`,
+      newFileName: cloudFile ?? hit.fileName,
+      newLayout: true,
+    }
   },
 
   async getSlicerCopied() {
@@ -3867,16 +3939,6 @@ export const mockApi: MkpApi = {
       upstream: { assetKey },
       updateBinding: 'following' as const,
       track: null,
-    }
-  },
-
-  async migrateLocalLayout(dryRun?: boolean) {
-    return {
-      dryRun: dryRun ?? false,
-      moved: [],
-      merged: [],
-      conflicts: [],
-      skipped: [],
     }
   },
 

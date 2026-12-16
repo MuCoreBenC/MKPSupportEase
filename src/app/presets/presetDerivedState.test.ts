@@ -365,6 +365,35 @@ describe('预设统一动作派生', () => {
   })
 })
 
+describe('三态更新绑定派生', () => {
+  const bound = (updateBinding: 'following' | 'paused' | 'detached') =>
+    row({ scope: 'local', origin: 'local', basedOn: 'outdated', updateBinding })
+
+  it('Following 显示跟随更新，有新版时给更新动作', () => {
+    const facts = derivePresetActionOf(bound('following'), false)
+    expect(facts.status.text).toBe('presets.tree.cloudLocal.stale')
+    expect(facts.action).toBe('update')
+    expect(facts.needsUpdate).toBe(true)
+    expect(facts.detached).toBe(false)
+  })
+
+  it('Paused 显示已暂停更新，不给更新动作', () => {
+    const facts = derivePresetActionOf(bound('paused'), false)
+    expect(facts.status.text).toBe('presets.tree.cloudLocal.paused')
+    expect(facts.action).toBe('none')
+    expect(facts.needsUpdate).toBe(false)
+    expect(facts.detached).toBe(true)
+  })
+
+  it('Detached 显示已独立，不给更新动作', () => {
+    const facts = derivePresetActionOf(bound('detached'), false)
+    expect(facts.status.text).toBe('presets.tree.cloudLocal.detached')
+    expect(facts.action).toBe('none')
+    expect(facts.needsUpdate).toBe(false)
+    expect(facts.detached).toBe(true)
+  })
+})
+
 describe('历史发布派生', () => {
   const resolution = (extra: Partial<AssetResolution>): AssetResolution => ({
     assetKind: 'mkp',

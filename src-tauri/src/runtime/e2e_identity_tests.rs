@@ -507,491 +507,6 @@ fn mirror_switch_reuses_pid_and_records_fetch_source() {
     assert_eq!(latest.platform.as_deref(), Some("github"));
 }
 
-fn migration_identity(
-    fx: &Fx,
-    pid: &str,
-    path: &str,
-    logical: &str,
-    asset_key: &str,
-    track_ref: &str,
-    download_at: u64,
-) -> PresetIdentity {
-    PresetIdentity {
-        id: pid.to_owned(),
-        path: path.to_owned(),
-        file_name: "A1.toml".to_owned(),
-        logical_key: Some(logical.to_owned()),
-        track: TrackKey::of_parts(
-            fx.catalog.catalog_id.as_deref(),
-            Some("mucorebenc/mkpsupportease"),
-            Some(track_ref),
-        ),
-        update_binding: Some(UpdateBinding::Following),
-        current_version: Some(identity::VersionAttrs {
-            asset_key: Some(asset_key.to_owned()),
-            ..Default::default()
-        }),
-        fixed: identity::FixedAttrs {
-            origin_kind: Some("download".to_owned()),
-            ..Default::default()
-        },
-        transactions: vec![identity::PresetTransaction {
-            id: format!("tx_download_{pid}"),
-            kind: "download".to_owned(),
-            at: download_at,
-            cloud_file: Some(format!("delivery/mkp/presets/{}", fx.file.file_name)),
-            logical_key: Some(logical.to_owned()),
-            ..Default::default()
-        }],
-        ..Default::default()
-    }
-}
-
-fn snapshot_tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
-    let mut out = Vec::new();
-    fn walk(dir: &Path, out: &mut Vec<(PathBuf, Vec<u8>)>) {
-        let Ok(rd) = std::fs::read_dir(dir) else {
-            return;
-        };
-        let mut entries: Vec<_> = rd.flatten().map(|e| e.path()).collect();
-        entries.sort();
-        for p in entries {
-            if p.is_dir() {
-                walk(&p, out);
-            } else {
-                out.push((p.clone(), std::fs::read(&p).unwrap_or_default()));
-            }
-        }
-    }
-    walk(dir, &mut out);
-    out
-}
-
-#[test]
-fn migration_dry_run_writes_nothing_and_move_resumes_preserving_records() {
-    let fx = Fx::new();
-    let old = "presets-local/old/A1.toml";
-    let old_b = "presets-local/old/B.toml";
-    let body = format!(
-        "# machine: {}\n# variant: {}\n[toolhead]\noffset_x = -1\n",
-        fx.file.machine_id, fx.file.version_id
-    );
-    crate::fsx::atomic::atomic_write(&fx.user.join(old), body.as_bytes()).unwrap();
-    crate::fsx::atomic::atomic_write(&fx.user.join(old_b), body.as_bytes()).unwrap();
-    super::baseline::refresh_origin_copy(&fx.root, &fx.user, old).unwrap();
-    super::baseline::refresh_origin_copy(&fx.root, &fx.user, old_b).unwrap();
-    let track_ref = "main";
-    let id_a = migration_identity(
-        &fx,
-        "pid_mig_a",
-        old,
-        &fx.asset_key(),
-        &fx.asset_key(),
-        track_ref,
-        100,
-    );
-    let id_b = migration_identity(
-        &fx,
-        "pid_mig_b",
-        old_b,
-        &format!("{}-B", fx.asset_key()),
-        &fx.asset_key(),
-        track_ref,
-        100,
-    );
-    identity::save(&fx.root, &[id_a.clone(), id_b.clone()]).unwrap();
-
-    /* 管理记录：备注 / 用量 / 历史 / 草稿 / 参数决定 / 使用中 */
-    super::remarks::set(&fx.user, old, Some("旧备注")).unwrap();
-    super::usage::bump(&fx.root, &format!("local:{}", id_a.id)).unwrap();
-    let hkey = super::history::key_of("local", &id_a.id);
-    super::history::write(
-        &fx.root,
-        &hkey,
-        &super::history::HistoryFile {
-            schema: 1,
-            batches: 1,
-            prev_saved: Default::default(),
-            entries: vec![super::history::HistoryEntry {
-                id: 1,
-                no: 1,
-                action: "改 X".to_owned(),
-                ts_unix: 10,
-                state: "saved".to_owned(),
-                batch: Some(1),
-                from_sync: false,
-                items: vec![],
-            }],
-        },
-    )
-    .unwrap();
-    let draft = crate::runtime::state::DraftSubject::local("A1.toml", old);
-    super::app_state::set_draft(&fx.root, &draft, "sha-old", "草稿正文").unwrap();
-    super::app_state::record_param_decisions(
-        &fx.root,
-        old,
-        &[(
-            "toolhead.offset.x".to_owned(),
-            super::app_state::ParamDecision {
-                sha256: "s".to_owned(),
-                kind: super::app_state::ParamDecisionKind::Adopt,
-            },
-        )],
-    )
-    .unwrap();
-    super::app_state::set_active_local_with_identity(
-        &fx.root,
-        old,
-        "sha-old",
-        None,
-        Some(&id_a.id),
-    )
-    .unwrap();
-
-    let target_a = "presets-local/A1_MINI/COMPAT_DELBC/main/A1.toml";
-    let target_a_real = format!(
-        "presets-local/{}/{}/main/A1.toml",
-        fx.file.machine_id, fx.file.version_id
-    );
-    let _ = target_a;
-    let before = snapshot_tree(&fx.root);
-    let dry = super::layout_migration::migrate(&fx.root, &fx.user, true).unwrap();
-    assert!(dry.dry_run);
-    assert!(dry.moved.iter().any(|m| m.identity_id == id_a.id && m.to == target_a_real));
-    assert_eq!(snapshot_tree(&fx.root), before, "dry-run 不写任何文件");
-    assert!(fx.user.join(old).is_file(), "dry-run 不移动源文件");
-
-    /* 第一步做完后模拟中断：日志保留、第二步未执行 */
-    let failed = super::layout_migration::migrate_with_hook(
-        &fx.root,
-        &fx.user,
-        false,
-        Some(1),
-    )
-    .unwrap_err();
-    assert!(failed.message.contains("模拟迁移中断"));
-    assert!(fx.user.join(&target_a_real).is_file());
-    assert!(!fx.user.join(old).exists());
-    assert!(fx.user.join(old_b).is_file(), "第二步尚未执行（中断点）");
-
-    /* 再跑：续完剩余步骤，不重复、不丢 */
-    let done = super::layout_migration::migrate(&fx.root, &fx.user, false).unwrap();
-    assert_eq!(done.moved.len(), 1, "续跑只补做剩余的一步");
-    let target_b = format!(
-        "presets-local/{}/{}/main/B.toml",
-        fx.file.machine_id, fx.file.version_id
-    );
-    assert!(fx.user.join(&target_b).is_file());
-    assert!(!fx.user.join(old_b).exists());
-    assert_eq!(
-        std::fs::read(fx.user.join(&target_a_real)).unwrap(),
-        body.as_bytes(),
-        "迁移后字节与原文一致"
-    );
-
-    let store = identity::load(&fx.root).unwrap();
-    assert_eq!(store.len(), 2, "不重复发身份");
-    let kept = store.iter().find(|x| x.id == id_a.id).unwrap();
-    assert_eq!(kept.path, target_a_real);
-    assert!(kept.aliases.paths.contains(&old.to_owned()), "旧路径留作别名");
-    assert_eq!(kept.transactions.len(), 1, "原下载事务不丢");
-
-    /* 管理记录跟着走 / 保留 */
-    let active = super::app_state::active_preset(&fx.root).unwrap().unwrap();
-    assert_eq!(active.path.as_deref(), Some(target_a_real.as_str()));
-    assert_eq!(active.identity_id.as_deref(), Some(id_a.id.as_str()));
-    let draft_after = super::app_state::draft(&fx.root).unwrap().unwrap();
-    assert_eq!(draft_after.path.as_deref(), Some(target_a_real.as_str()));
-    assert_eq!(draft_after.text, "草稿正文");
-    assert_eq!(
-        super::app_state::param_decisions(&fx.root, &target_a_real)
-            .unwrap()
-            .len(),
-        1
-    );
-    assert!(super::app_state::param_decisions(&fx.root, old)
-        .unwrap()
-        .is_empty());
-    assert_eq!(
-        super::remarks::get(&fx.user, &target_a_real).as_deref(),
-        Some("旧备注")
-    );
-    let usage = super::usage::load(&fx.root);
-    assert_eq!(
-        usage
-            .items
-            .get(&format!("local:{}", id_a.id))
-            .map(|e| e.count),
-        Some(1),
-        "用量记录仍在"
-    );
-    let hist = super::history::read(&fx.root, &hkey).unwrap();
-    assert_eq!(hist.entries.len(), 1, "修改历史仍在");
-
-    /* 再跑一次：幂等无动作 */
-    let again = super::layout_migration::migrate(&fx.root, &fx.user, false).unwrap();
-    assert!(again.moved.is_empty() && again.merged.is_empty());
-    let journal = std::fs::read_to_string(fx.root.join(super::layout_migration::JOURNAL_REL)).unwrap();
-    assert!(journal.contains("\"finished\": true"));
-}
-
-#[test]
-fn migration_merge_is_idempotent_and_preserves_records() {
-    let fx = Fx::new();
-    let path_a = "presets-local/mirror-a/A1.toml";
-    let path_b = "presets-local/mirror-b/A1.toml";
-    let body_a = format!(
-        "# machine: {}\n# variant: {}\n[toolhead]\noffset_x = -1\n",
-        fx.file.machine_id, fx.file.version_id
-    );
-    let body_b = format!(
-        "# machine: {}\n# variant: {}\n[toolhead]\noffset_x = -2\n",
-        fx.file.machine_id, fx.file.version_id
-    );
-    crate::fsx::atomic::atomic_write(&fx.user.join(path_a), body_a.as_bytes()).unwrap();
-    crate::fsx::atomic::atomic_write(&fx.user.join(path_b), body_b.as_bytes()).unwrap();
-    super::baseline::refresh_origin_copy(&fx.root, &fx.user, path_a).unwrap();
-    super::baseline::refresh_origin_copy(&fx.root, &fx.user, path_b).unwrap();
-    let keep = migration_identity(
-        &fx,
-        "pid_keep",
-        path_a,
-        &fx.asset_key(),
-        &fx.asset_key(),
-        "main",
-        200,
-    );
-    let drop = migration_identity(
-        &fx,
-        "pid_drop",
-        path_b,
-        &fx.asset_key(),
-        &fx.asset_key(),
-        "main",
-        100,
-    );
-    identity::save(&fx.root, &[drop.clone(), keep.clone()]).unwrap();
-
-    /* drop 的备注 / 历史 / 用量要在合并后仍能找到 */
-    super::remarks::set(&fx.user, path_b, Some("副本备注")).unwrap();
-    let drop_hkey = super::history::key_of("local", &drop.id);
-    super::history::write(
-        &fx.root,
-        &drop_hkey,
-        &super::history::HistoryFile {
-            schema: 1,
-            batches: 2,
-            prev_saved: Default::default(),
-            entries: vec![super::history::HistoryEntry {
-                id: 5,
-                no: 2,
-                action: "副本改动".to_owned(),
-                ts_unix: 20,
-                state: "saved".to_owned(),
-                batch: Some(2),
-                from_sync: false,
-                items: vec![],
-            }],
-        },
-    )
-    .unwrap();
-    super::usage::bump(&fx.root, &format!("local:{}", drop.id)).unwrap();
-
-    let report = super::layout_migration::migrate(&fx.root, &fx.user, false).unwrap();
-    assert_eq!(report.merged.len(), 1, "同逻辑同线镜像实例被合并");
-    let target = format!(
-        "presets-local/{}/{}/main/A1.toml",
-        fx.file.machine_id, fx.file.version_id
-    );
-    let store = identity::load(&fx.root).unwrap();
-    assert_eq!(store.len(), 1, "重复镜像实例合并为一个");
-    let kept = store.first().unwrap();
-    assert_eq!(kept.id, "pid_keep", "保留较新事务的 pid");
-    assert!(kept.aliases.content_ids.contains(&"pid_drop".to_owned()));
-    assert!(kept.aliases.paths.contains(&path_b.to_owned()));
-    assert_eq!(kept.transactions.len(), 2, "两边事务都保留且不重复");
-    assert_eq!(kept.path, target);
-    assert_eq!(std::fs::read(fx.user.join(&target)).unwrap(), body_a.as_bytes());
-    assert!(!fx.user.join(path_b).exists());
-    let recovery = fx
-        .root
-        .join(format!("recovery/layout-migration-pid_drop/A1.toml"));
-    assert_eq!(std::fs::read(&recovery).unwrap(), body_b.as_bytes());
-    assert_eq!(super::remarks::get(&fx.user, &target).as_deref(), Some("副本备注"));
-    let hist = super::history::read(&fx.root, &super::history::key_of("local", "pid_keep")).unwrap();
-    assert!(
-        hist.entries.iter().any(|e| e.action == "副本改动"),
-        "副本修改历史并入保留实例"
-    );
-    let usage = super::usage::load(&fx.root);
-    assert!(
-        usage
-            .items
-            .get(&format!("local:{}", kept.id))
-            .map(|e| e.count)
-            .unwrap_or(0)
-            >= 1,
-        "副本用量并入保留实例"
-    );
-
-    /* 幂等：再跑不重复合并、不重复事务、recovery 不被覆盖 */
-    let again = super::layout_migration::migrate(&fx.root, &fx.user, false).unwrap();
-    assert!(again.merged.is_empty());
-    let after = identity::load(&fx.root).unwrap();
-    assert_eq!(after[0].transactions.len(), 2);
-    assert_eq!(std::fs::read(&recovery).unwrap(), body_b.as_bytes());
-}
-
-#[test]
-fn migration_conflict_keeps_both_instances_and_does_not_overwrite() {
-    let fx = Fx::new();
-    let path_a = "presets-local/mirror-a/A1.toml";
-    let path_b = "presets-local/mirror-b/A1.toml";
-    let body = format!(
-        "# machine: {}\n# variant: {}\n[toolhead]\noffset_x = -1\n",
-        fx.file.machine_id, fx.file.version_id
-    );
-    let modified = format!(
-        "# machine: {}\n# variant: {}\n[toolhead]\noffset_x = -9\n",
-        fx.file.machine_id, fx.file.version_id
-    );
-    crate::fsx::atomic::atomic_write(&fx.user.join(path_a), body.as_bytes()).unwrap();
-    crate::fsx::atomic::atomic_write(&fx.user.join(path_b), modified.as_bytes()).unwrap();
-    super::baseline::refresh_origin_copy(&fx.root, &fx.user, path_a).unwrap();
-    /* 只有 path_b 的 baseline 是旧字节，盘上被用户改过 ⇒ 不可合并 */
-    let origin_b = super::baseline::origin_path(&fx.root, path_b).unwrap();
-    std::fs::create_dir_all(origin_b.parent().unwrap()).unwrap();
-    crate::fsx::atomic::atomic_write(&origin_b, body.as_bytes()).unwrap();
-    let keep = migration_identity(
-        &fx,
-        "pid_keep",
-        path_a,
-        &fx.asset_key(),
-        &fx.asset_key(),
-        "main",
-        200,
-    );
-    let drop = migration_identity(
-        &fx,
-        "pid_drop",
-        path_b,
-        &fx.asset_key(),
-        &fx.asset_key(),
-        "main",
-        100,
-    );
-    identity::save(&fx.root, &[drop.clone(), keep.clone()]).unwrap();
-
-    let report = super::layout_migration::migrate(&fx.root, &fx.user, false).unwrap();
-    assert!(report.merged.is_empty(), "本地修改过的不合并");
-    assert!(
-        report
-            .conflicts
-            .iter()
-            .any(|c| c.identity_ids.contains(&"pid_drop".to_owned())
-                && c.reason == "locally_modified"),
-        "冲突原因如实报告"
-    );
-    assert_eq!(identity::load(&fx.root).unwrap().len(), 2, "冲突不删实例");
-    assert_eq!(std::fs::read(fx.user.join(path_b)).unwrap(), modified.as_bytes());
-    assert!(
-        !fx.root
-            .join("recovery/layout-migration-pid_drop/A1.toml")
-            .exists(),
-        "冲突文件不移动、不覆盖"
-    );
-}
-
-#[test]
-fn migration_recovers_when_file_moved_before_identity_saved() {
-    let fx = Fx::new();
-    let old = "presets-local/old/A1.toml";
-    let target = format!(
-        "presets-local/{}/{}/main/A1.toml",
-        fx.file.machine_id, fx.file.version_id
-    );
-    let body = format!(
-        "# machine: {}\n# variant: {}\n[toolhead]\noffset_x = -1\n",
-        fx.file.machine_id, fx.file.version_id
-    );
-    crate::fsx::atomic::atomic_write(&fx.user.join(old), body.as_bytes()).unwrap();
-    super::baseline::refresh_origin_copy(&fx.root, &fx.user, old).unwrap();
-    let id = migration_identity(
-        &fx,
-        "pid_crash",
-        old,
-        &fx.asset_key(),
-        &fx.asset_key(),
-        "main",
-        100,
-    );
-    identity::save(&fx.root, &[id.clone()]).unwrap();
-
-    /* 模拟：journal 已写、文件已搬到目标，但身份账还没保存时崩溃 */
-    let sha = crate::runtime::catalog::hex(&Sha256::digest(body.as_bytes()));
-    let journal = serde_json::json!({
-        "schema": 1,
-        "finished": false,
-        "steps": [{
-            "key": format!("move:{}:{}->{}", id.id, old, target),
-            "kind": "move",
-            "identityId": id.id,
-            "from": old,
-            "to": target,
-            "sha256": sha,
-            "status": "pending"
-        }]
-    });
-    let jp = fx.root.join(super::layout_migration::JOURNAL_REL);
-    std::fs::create_dir_all(jp.parent().unwrap()).unwrap();
-    crate::fsx::atomic::atomic_write(
-        &jp,
-        &serde_json::to_vec_pretty(&journal).unwrap(),
-    )
-    .unwrap();
-    std::fs::create_dir_all(fx.user.join(&target).parent().unwrap()).unwrap();
-    std::fs::rename(fx.user.join(old), fx.user.join(&target)).unwrap();
-
-    let report = super::layout_migration::migrate(&fx.root, &fx.user, false).unwrap();
-    assert!(report.moved.is_empty() || report.moved[0].identity_id == id.id);
-    let store = identity::load(&fx.root).unwrap();
-    assert_eq!(store.len(), 1, "不会给已搬走的文件重复发身份");
-    assert_eq!(store[0].id, id.id);
-    assert_eq!(store[0].path, target);
-    assert!(store[0].aliases.paths.contains(&old.to_owned()));
-    assert_eq!(std::fs::read(fx.user.join(&target)).unwrap(), body.as_bytes());
-}
-
-/// 真实用户目录只读 dry-run（手动运行 `--ignored --nocapture`，不写任何文件）。
-#[test]
-#[ignore]
-fn real_data_dry_run_report() {
-    let home = std::env::var("HOME").unwrap_or_default();
-    let internal = PathBuf::from(&home).join("Library/Application Support/SupportEase");
-    let user = internal.join("user");
-    if !internal.is_dir() || !user.is_dir() {
-        eprintln!("真实数据目录不存在，跳过：{}", internal.display());
-        return;
-    }
-    match super::layout_migration::migrate(&internal, &user, true) {
-        Ok(report) => {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&report).unwrap_or_else(|_| "{}".to_owned())
-            );
-            println!(
-                "instances={} moved={} merged={} conflicts={} skipped={}",
-                report.instances.len(),
-                report.moved.len(),
-                report.merged.len(),
-                report.conflicts.len(),
-                report.skipped.len()
-            );
-        }
-        Err(e) => eprintln!("dry-run 失败：{} ({:?})", e.message, e.code),
-    }
-}
-
 #[test]
 fn branch_isolation_blocks_cross_branch_update_and_keeps_instances_separate() {
     let fx = Fx::new();
@@ -1052,4 +567,118 @@ fn branch_isolation_blocks_cross_branch_update_and_keeps_instances_separate() {
         std::fs::read(fx.user.join(LOCAL)).unwrap(),
         std::fs::read(fx.user.join(LOCAL)).unwrap()
     );
+}
+
+#[test]
+fn legacy_replace_snapshots_old_and_installs_fresh_instance() {
+    let fx = Fx::new();
+    let source = fx.set_source(GH_URL);
+    let old = fx.install_download(&source, &fx.based_text);
+    let old_text = fx.text();
+    let old_pid = old.id.clone();
+
+    let tail = super::provenance::parse(&old_text);
+    assert_eq!(
+        super::preset_legacy::detect(Some(&old), tail.as_ref(), LOCAL, "A1.toml"),
+        Some(super::preset_legacy::LegacyReason::OldLayout)
+    );
+
+    let sha = super::provenance::sha256_hex(&old_text);
+    super::app_state::set_active_local_with_identity(&fx.root, LOCAL, &sha, None, Some(&old_pid))
+        .unwrap();
+    let subject = super::state::DraftSubject::local("A1.toml", LOCAL);
+    super::app_state::set_draft(&fx.root, &subject, &sha, "draft text").unwrap();
+    super::app_state::set_text_draft(&fx.root, "A1.toml", LOCAL, "text draft").unwrap();
+
+    let result = super::preset_replace::replace_with_cloud_text(
+        &fx.root,
+        &fx.user,
+        LOCAL,
+        &fx.catalog,
+        &fx.file,
+        &fx.current_text,
+    )
+    .unwrap();
+
+    assert_ne!(result.new_identity_id, old_pid);
+    assert!(result.old_modified == false, "旧版与基线一致，不算修改");
+    assert!(result.old_was_active);
+
+    let entries = super::recovery::list(&fx.root);
+    assert_eq!(entries.len(), 1);
+    let entry = &entries[0];
+    assert_eq!(entry.id, result.old_recovery_id);
+    assert_eq!(entry.path, LOCAL);
+    let kept = super::recovery::recovery_dir(&fx.root)
+        .join(&entry.id)
+        .join(&entry.file_name);
+    assert_eq!(std::fs::read_to_string(kept).unwrap(), old_text);
+    assert!(entry
+        .snapshot
+        .preset_draft
+        .as_ref()
+        .is_some_and(|d| d.text == "draft text"));
+    assert!(entry
+        .snapshot
+        .text_draft
+        .as_ref()
+        .is_some_and(|d| d.text == "text draft"));
+    assert!(entry.preset_identity.is_some());
+
+    assert!(!fx.user.join(LOCAL).exists(), "旧工作区路径已清理");
+    let new_abs = fx.user.join(&result.new_path);
+    assert!(new_abs.exists(), "新版已安装到新目录");
+    assert_ne!(result.new_path, LOCAL);
+    assert_eq!(result.new_file_name, fx.file.file_name);
+    assert!(super::baseline::read_origin_bytes(&fx.root, &result.new_path)
+        .unwrap()
+        .is_some(), "新版写入全新基线");
+    assert!(super::app_state::active_preset(&fx.root).unwrap().is_none());
+    assert!(super::app_state::draft(&fx.root).unwrap().is_none());
+    assert!(super::app_state::text_draft(&fx.root).unwrap().is_none());
+
+    let store = fx.reload();
+    assert!(store.iter().all(|i| i.id != old_pid), "旧身份已从注册表移除");
+    let fresh = store
+        .iter()
+        .find(|i| i.id == result.new_identity_id)
+        .expect("新身份已登记");
+    assert_eq!(fresh.path, result.new_path);
+    assert_eq!(fresh.logical_key.as_deref(), Some(fx.asset_key().as_str()));
+    assert_eq!(fresh.effective_binding(), UpdateBinding::Following);
+}
+
+#[test]
+fn legacy_replace_failure_never_loses_the_old_file() {
+    for fail_after in [1usize, 2, 3] {
+        let fx = Fx::new();
+        let source = fx.set_source(GH_URL);
+        let old = fx.install_download(&source, &fx.based_text);
+        let old_text = fx.text();
+        let before_files = fx.local_files();
+        let err = super::preset_replace::replace_with_cloud_text_fail_after(
+            &fx.root,
+            &fx.user,
+            LOCAL,
+            &fx.catalog,
+            &fx.file,
+            &fx.current_text,
+            fail_after,
+        )
+        .unwrap_err();
+        assert!(!err.message.is_empty());
+        assert_eq!(fx.text(), old_text, "失败后旧版字节不变");
+        assert_eq!(fx.local_files(), before_files, "失败后不残留新版文件");
+        assert!(super::recovery::list(&fx.root).is_empty(), "失败后回收站回滚");
+        let store = fx.reload();
+        assert!(
+            store.iter().any(|i| i.id == old.id),
+            "失败后旧身份仍在（fail_after={fail_after}）"
+        );
+        let staging = fx.root.join("staging");
+        let leftover: Vec<_> = std::fs::read_dir(&staging)
+            .map(|rd| rd.flatten().collect())
+            .unwrap_or_default();
+        assert!(leftover.is_empty(), "失败后清理临时文件");
+    }
 }

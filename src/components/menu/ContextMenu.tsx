@@ -18,37 +18,37 @@
  *
  * 翻边要先知道菜单自己多高，所以第一帧画在 (0,0) 且 visibility: hidden，量完再定位。
  *
- * # 二次确认**不**长在菜单里（2026-10-20 改判）
+ * # 二次确认**不**长在菜单里
  *
- * 原来确认层替换掉列表、就摆在鼠标落点上，理由是"删除发生在某一行上"。
- * 作者用下来否掉了：「这个点开了之后，我右键在哪里，它就跟随在哪里了，
- * 就点不出右键菜单了」—— 那个位置恰好压着鼠标，而它又"点外面不关"。
- * 现在不可逆的确认由**调用方用居中模态框**问（预设页的 `removeAsk`）：
+ * 不可逆的确认由调用方用居中模态框问（预设页的 `removeAsk`）：
  * 位置固定、遮罩铺满内容区、Esc / 取消能退；菜单点完就关，不再挡路。
- * 这一层只负责"列动作 + 交出去"，不替调用方留任何确认态。
  *
- * # 图标悬停放大（2026-10-16 作者：「要那种悬停缩放 103% 的那种」→ 之后「放大一点」）
+ * # 二级子菜单（Hover Intent + 安全三角）
+ *
+ * 悬停带 `submenu` 的项经过约 110ms Hover Intent 才展开（键盘右方向键/回车立即展开并聚焦）；
+ * 指针从一级项移向子菜单时按 `menuGeometry` 的安全走廊判断是否保持，离开走廊才关闭，
+ * 不使用简单的关闭延迟；子菜单优先向右展开、右侧放不下翻到左侧。
+ *
+ * # 图标悬停放大
  *
  * ① 用 **WAAPI**（`el.animate`）而不是 CSS `transition` —— 这台机器的 WKWebView 上
- *    CSS 动画/过渡那条管线就是不播（MEMORY 有案，`transition` 会一帧内跳变）；
- * ② 放大的**只有图标**，不是整行（整行动会让 8 项一起晃，读起来像列表在抖）；
- * ③ 只动 `transform`，**绝不动 `opacity`**（`fill: 'forwards'` 会把元素永久按在末态）；
- * ④ 从哪放大就从哪缩回：起始值取自 `dataset.scale`，否则 `cancel()` 一撤，
- *    元素瞬间回 1，再补一段 1→1 的空动画（看着像"缩不回去"）。
- *
- * ★ 倍数与会话档：103%（第一版，作者看完说"大一点"）→ **118%**（现行）。
- *   这个数要跟 `ICON_MS` 一起看：幅度大了，时长就得跟着长一点，否则是"啪"地一跳
- *   而不是"涨"一下。**再往上就会顶到相邻行的字**（行高 30、图标 16），到头了。
+ *    CSS 动画/过渡那条管线就是不播；
+ * ② 放大的**只有图标**，不是整行；
+ * ③ 只动 `transform`，**绝不动 `opacity`**；
+ * ④ 从哪放大就从哪缩回：起始值取自 `dataset.scale`。
+ * 倍数 118%，时长 160ms。
  */
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from '../Icon'
 import { useFieldLayer } from '../field'
 import { useT } from '../../i18n'
 import { isSeparator } from './types'
 import type { ContextMenuEntry, ContextMenuItem, ContextMenuPoint } from './types'
+import { inSafeCorridor, placeSubmenu, rectOf } from './menuGeometry'
+import type { MenuPoint, SubmenuSide } from './menuGeometry'
 import s from './ContextMenu.module.css'
 
 interface Props {
@@ -61,17 +61,23 @@ interface Props {
 /** 贴边的安全边距。和 FieldPopover 用同一个数 */
 const EDGE = 6
 
-/** 图标悬停的放大倍数与时长（见文件头 ★ 那条：103% 是初版，作者要更大 ⇒ 118%） */
+/** 图标悬停的放大倍数与时长 */
 const ICON_HOVER = 1.18
 const ICON_MS = 160
 
-/**
- * 把某一行里的图标缩到 `to`（见文件头「图标悬停放大」）。
- *
- * 之所以要 `dataset.scale` 记账：动画是 `fill: 'forwards'` 挂在元素上的，
- * 下一次进来先把上一段 `cancel()` 掉 —— 若不记账，起始值就只能读到样式表里的 1，
- * 于是"缩回去"永远是一段 1→1 的空转（图标啪地跳回原位）。
- */
+/** Hover Intent：悬停多久才展开二级菜单 */
+const SUBMENU_HOVER_MS = 110
+
+interface OpenSub {
+  itemId: string
+  entries: ContextMenuEntry[]
+  side: SubmenuSide
+  left: number
+  top: number
+  ready: boolean
+  byKeyboard: boolean
+}
+
 function scaleIcon(row: HTMLElement | null, to: number): void {
   const el = row?.querySelector<HTMLElement>('[data-ico]')
   if (el === null || el === undefined) return
@@ -86,11 +92,33 @@ function scaleIcon(row: HTMLElement | null, to: number): void {
   })
 }
 
+function enabledButtons(root: HTMLElement | null): HTMLButtonElement[] {
+  if (root === null) return []
+  return [...root.querySelectorAll<HTMLButtonElement>('button[data-on="1"]')]
+}
+
+function buttonOf(root: HTMLElement | null, itemId: string): HTMLButtonElement | null {
+  if (root === null) return null
+  return (
+    [...root.querySelectorAll<HTMLButtonElement>('button[data-menu-id]')].find(
+      (b) => b.dataset.menuId === itemId,
+    ) ?? null
+  )
+}
+
 export default function ContextMenu({ at, entries, onClose }: Props) {
   const tr = useT()
   const layer = useFieldLayer()
   const ref = useRef<HTMLDivElement>(null)
+  const subRef = useRef<HTMLDivElement>(null)
   const [box, setBox] = useState<{ left: number; top: number } | null>(null)
+  const [openSub, setOpenSub] = useState<OpenSub | null>(null)
+  const openSubRef = useRef<OpenSub | null>(null)
+  openSubRef.current = openSub
+  const hoverTimer = useRef<number | null>(null)
+  const pendingItem = useRef<string | null>(null)
+  /** 指针最后一次停在触发项上的位置（视口坐标）；键盘打开时为 null */
+  const anchorRef = useRef<MenuPoint | null>(null)
 
   /* onClose 每帧都是新函数，登记/卸载不该跟着重跑 */
   const closeRef = useRef(onClose)
@@ -101,6 +129,19 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
 
   const open = at !== null
 
+  const clearHoverTimer = useCallback(() => {
+    if (hoverTimer.current !== null) {
+      window.clearTimeout(hoverTimer.current)
+      hoverTimer.current = null
+    }
+    pendingItem.current = null
+  }, [])
+
+  const closeSub = useCallback(() => {
+    clearHoverTimer()
+    setOpenSub(null)
+  }, [clearHoverTimer])
+
   /* 同层只留一个浮层：登记自己，顺手关掉上一个（下拉开着时右键，下拉该消失） */
   useEffect(() => {
     if (!open) return
@@ -110,19 +151,25 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
   useEffect(() => {
     if (!open) {
       setBox(null)
+      setOpenSub(null)
+      clearHoverTimer()
+      anchorRef.current = null
       const back = returnTo.current
       returnTo.current = null
-      /* 元素可能已经不在了（切了机型、列表重画），所以要判一下 */
       if (back !== null && document.body.contains(back)) back.focus()
       return
     }
     const active = document.activeElement
     returnTo.current = active instanceof HTMLElement ? active : null
-  }, [open])
+    return () => {
+      clearHoverTimer()
+    }
+  }, [open, clearHoverTimer])
 
   const items = entries.filter((e): e is ContextMenuItem => !isSeparator(e))
   const enabled = items.filter((i) => i.disabled === undefined)
 
+  /* 主菜单定位（翻边判据是层的尺寸，不是视口） */
   useLayoutEffect(() => {
     const el = ref.current
     const host = layer.el
@@ -131,7 +178,6 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
     const w = el.offsetWidth
     const h = el.offsetHeight
 
-    /* 右边放不下就往左开，下面放不下就往上开 —— 翻边的判据是**层**的尺寸，不是视口 */
     let left = at.x - l.left
     if (left + w > l.width - EDGE) left = at.x - l.left - w
     left = Math.max(EDGE, Math.min(left, Math.max(EDGE, l.width - EDGE - w)))
@@ -143,7 +189,78 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
     setBox({ left, top })
   }, [at, layer.el, entries])
 
-  /* 开着的时候滚动就关掉（跟着走要每帧重算，而停在错的位置是撒谎） */
+  /* 数据集变了就收起二级菜单，避免挂着上一张表的子项 */
+  useEffect(() => {
+    closeSub()
+  }, [entries, closeSub])
+
+  /* 子菜单定位：量完自己的尺寸再算翻转与夹边 */
+  useLayoutEffect(() => {
+    const cur = openSub
+    if (cur === null || cur.ready) return
+    const subEl = subRef.current
+    const popEl = ref.current
+    const host = layer.el
+    if (subEl === null || popEl === null || host === null) return
+    const triggerEl = buttonOf(popEl, cur.itemId)
+    if (triggerEl === null) return
+    const placement = placeSubmenu({
+      trigger: rectOf(triggerEl),
+      pop: rectOf(popEl),
+      container: rectOf(host),
+      submenu: { width: subEl.offsetWidth, height: subEl.offsetHeight },
+      edge: EDGE,
+      gap: 2,
+    })
+    setOpenSub((latest) =>
+      latest === null || latest.itemId !== cur.itemId
+        ? latest
+        : {
+            ...latest,
+            side: placement.side,
+            left: placement.left,
+            top: placement.top,
+            ready: true,
+          },
+    )
+  }, [openSub, layer.el])
+
+  /* 键盘展开：子菜单显形后把焦点交给第一个能点的子项 */
+  useEffect(() => {
+    if (openSub === null || !openSub.ready || !openSub.byKeyboard) return
+    const first = enabledButtons(subRef.current)[0]
+    first?.focus()
+    // 只在键盘展开并量完位置那一刻聚焦一次
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openSub?.ready, openSub?.itemId, openSub?.byKeyboard])
+
+  const openSubmenu = useCallback(
+    (item: ContextMenuItem, byKeyboard: boolean, anchor: MenuPoint | null) => {
+      if (item.submenu === undefined || item.submenu.length === 0) return
+      clearHoverTimer()
+      if (!byKeyboard) anchorRef.current = anchor
+      else anchorRef.current = null
+      const subEntries = item.submenu
+      const firstActionable = subEntries.some(
+        (e) => !isSeparator(e) && e.disabled === undefined,
+      )
+      if (!firstActionable) {
+        /* 子项全都不可用：仍展开让用户看到每项禁用原因 */
+      }
+      setOpenSub({
+        itemId: item.id,
+        entries: subEntries,
+        side: 'right',
+        left: 0,
+        top: 0,
+        ready: false,
+        byKeyboard,
+      })
+    },
+    [clearHoverTimer],
+  )
+
+  /* 开着的时候：点外面 / 滚轮 / 缩放就关；子菜单打开时按安全走廊决定去留 */
   useEffect(() => {
     if (!open) return
     const onDown = (e: globalThis.MouseEvent) => {
@@ -161,7 +278,35 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
     }
   }, [open])
 
-  /* 开了就把焦点放到第一个能点的项上 —— 键盘用户打开菜单是为了马上用键盘选 */
+  /* 子菜单打开期间追踪指针：走廊内保持，离开走廊关闭 */
+  useEffect(() => {
+    if (!open || openSub === null || !openSub.ready) return
+    const onMove = (e: globalThis.MouseEvent) => {
+      const cur = openSubRef.current
+      const popEl = ref.current
+      const subEl = subRef.current
+      if (cur === null || popEl === null || subEl === null) return
+      const triggerEl = buttonOf(popEl, cur.itemId)
+      if (triggerEl === null) return
+      const pointer: MenuPoint = { x: e.clientX, y: e.clientY }
+      const inTrigger = triggerEl.contains(e.target as Node)
+      if (inTrigger) anchorRef.current = pointer
+      /* 键盘展开没有鼠标锚点：不按几何关闭，交给方向键 / Esc / 点外面 */
+      if (anchorRef.current === null) return
+      const ok = inSafeCorridor({
+        pointer,
+        anchor: anchorRef.current,
+        trigger: rectOf(triggerEl),
+        submenu: rectOf(subEl),
+        side: cur.side,
+        gap: 8,
+      })
+      if (!ok) closeSub()
+    }
+    document.addEventListener('mousemove', onMove, true)
+    return () => document.removeEventListener('mousemove', onMove, true)
+  }, [open, openSub, closeSub])
+
   useEffect(() => {
     if (!open || box === null) return
     const first = ref.current?.querySelector<HTMLButtonElement>('button[data-on="1"]')
@@ -172,26 +317,214 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
 
   const pick = (item: ContextMenuItem) => {
     if (item.disabled !== undefined) return
+    if (item.submenu !== undefined && item.submenu.length > 0) {
+      const triggerEl = buttonOf(ref.current, item.id)
+      const r = triggerEl?.getBoundingClientRect()
+      openSubmenu(
+        item,
+        false,
+        r !== undefined && r !== null ? { x: r.right, y: r.top + 8 } : null,
+      )
+      return
+    }
     onClose()
     item.onSelect()
   }
 
-  /** ↑↓ 在能点的项之间走（禁用项和分隔线都跳过），Esc 关，Tab 不陷进去 */
+  /** 二级菜单项的鼠标进入 / 离开（Hover Intent） */
+  const onItemEnter = (e: ReactMouseEvent<HTMLButtonElement>, item: ContextMenuItem) => {
+    scaleIcon(e.currentTarget, ICON_HOVER)
+    const point: MenuPoint = { x: e.clientX, y: e.clientY }
+    if (item.submenu !== undefined && item.submenu.length > 0) {
+      if (item.disabled !== undefined) return
+      const cur = openSubRef.current
+      if (cur !== null && cur.itemId === item.id) {
+        anchorRef.current = point
+        return
+      }
+      if (cur !== null) {
+        /* 切换其他一级项：旧子菜单不在安全走廊时立即关掉（用旧锚点判断） */
+        const popEl = ref.current
+        const subEl = subRef.current
+        const oldTrigger = popEl !== null ? buttonOf(popEl, cur.itemId) : null
+        if (oldTrigger !== null && subEl !== null) {
+          const still = inSafeCorridor({
+            pointer: point,
+            anchor: anchorRef.current,
+            trigger: rectOf(oldTrigger),
+            submenu: rectOf(subEl),
+            side: cur.side,
+            gap: 8,
+          })
+          if (!still) closeSub()
+        } else {
+          closeSub()
+        }
+      }
+      anchorRef.current = point
+      clearHoverTimer()
+      pendingItem.current = item.id
+      hoverTimer.current = window.setTimeout(() => {
+        hoverTimer.current = null
+        if (pendingItem.current !== item.id) return
+        openSubmenu(item, false, anchorRef.current)
+      }, SUBMENU_HOVER_MS)
+      return
+    }
+    /* 无子菜单的一级项：已开着的子菜单若不在走廊里就关 */
+    const cur = openSubRef.current
+    if (cur !== null) {
+      const popEl = ref.current
+      const subEl = subRef.current
+      const oldTrigger = popEl !== null ? buttonOf(popEl, cur.itemId) : null
+      if (oldTrigger !== null && subEl !== null) {
+        const still = inSafeCorridor({
+          pointer: point,
+          anchor: anchorRef.current,
+          trigger: rectOf(oldTrigger),
+          submenu: rectOf(subEl),
+          side: cur.side,
+          gap: 8,
+        })
+        if (!still) closeSub()
+      } else {
+        closeSub()
+      }
+    }
+  }
+
+  const onItemLeave = (e: ReactMouseEvent<HTMLButtonElement>, item: ContextMenuItem) => {
+    scaleIcon(e.currentTarget, 1)
+    if (item.submenu !== undefined && pendingItem.current === item.id) clearHoverTimer()
+  }
+
+  /** 二级菜单自身悬停：清除等待中的一级展开计时 */
+  const onSubEnter = (e: ReactMouseEvent<HTMLElement>) => {
+    clearHoverTimer()
+    if (openSubRef.current?.byKeyboard === true && anchorRef.current === null) {
+      /* 鼠标进入键盘打开的子菜单：给一个锚点，之后离开走廊会正常关闭 */
+      anchorRef.current = { x: e.clientX, y: e.clientY }
+    }
+  }
+
+  /** 方向键在能点的项之间走（禁用项和分隔线都跳过），Esc 关，Tab 不陷进去 */
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const popEl = ref.current
+    const subEl = subRef.current
+    const cur = openSubRef.current
+    const inSub = subEl !== null && subEl.contains(document.activeElement)
+    const focusedItem = (document.activeElement as HTMLElement | null)?.dataset?.menuId ?? null
+
     if (e.key === 'Escape') {
       e.preventDefault()
-      onClose()
+      if (inSub && cur !== null) {
+        closeSub()
+        buttonOf(popEl, cur.itemId)?.focus()
+      } else if (cur !== null) {
+        closeSub()
+      } else {
+        onClose()
+      }
+      return
+    }
+    if (e.key === 'ArrowRight' && !inSub) {
+      const item = items.find((i) => i.id === focusedItem)
+      if (item !== undefined && item.submenu !== undefined && item.disabled === undefined) {
+        e.preventDefault()
+        openSubmenu(item, true, null)
+      }
+      return
+    }
+    if (e.key === 'Enter' || e.key === ' ') {
+      if (!inSub && focusedItem !== null) {
+        const item = items.find((i) => i.id === focusedItem)
+        if (item !== undefined && item.submenu !== undefined && item.disabled === undefined) {
+          e.preventDefault()
+          openSubmenu(item, true, null)
+        }
+      }
+      return
+    }
+    if (e.key === 'ArrowLeft' && inSub && cur !== null) {
+      e.preventDefault()
+      closeSub()
+      buttonOf(popEl, cur.itemId)?.focus()
       return
     }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
     e.preventDefault()
-    const btns = [...(ref.current?.querySelectorAll<HTMLButtonElement>('button[data-on="1"]') ?? [])]
+    const btns = enabledButtons(inSub ? subEl : popEl).filter(
+      (b) => inSub || !subEl?.contains(b),
+    )
     if (btns.length === 0) return
     const now = btns.findIndex((b) => b === document.activeElement)
     const step = e.key === 'ArrowDown' ? 1 : -1
     const next = now === -1 ? 0 : (now + step + btns.length) % btns.length
     btns[next]?.focus()
   }
+
+  const renderEntries = (list: ContextMenuEntry[], menuId: string, inSub: boolean) => (
+    <ul className={s.list} role="menu">
+      {list.map((entry, i) =>
+        isSeparator(entry) ? (
+          <li key={`${menuId}-sep-${String(i)}`} className={s.sep} role="separator" />
+        ) : (
+          <li key={`${menuId}-${entry.id}`} className={s.row} role="none">
+            <button
+              type="button"
+              role="menuitem"
+              className={entry.danger === true ? s.danger : s.item}
+              data-on={entry.disabled === undefined ? '1' : '0'}
+              data-menu-id={inSub ? `sub:${entry.id}` : entry.id}
+              disabled={entry.disabled !== undefined}
+              data-tip={entry.disabled}
+              aria-haspopup={
+                !inSub && entry.submenu !== undefined && entry.submenu.length > 0
+                  ? 'menu'
+                  : undefined
+              }
+              aria-expanded={
+                !inSub && openSub?.itemId === entry.id ? true : undefined
+              }
+              tabIndex={-1}
+              onClick={() => pick(entry)}
+              onMouseEnter={(e) => {
+                if (inSub) {
+                  scaleIcon(e.currentTarget, ICON_HOVER)
+                  if (entry.submenu !== undefined && entry.submenu.length > 0) {
+                    /* 二级里不再嵌套更深一层，按普通项处理 */
+                  }
+                  return
+                }
+                onItemEnter(e, entry)
+              }}
+              onMouseLeave={(e) => {
+                scaleIcon(e.currentTarget, 1)
+                if (!inSub) onItemLeave(e, entry)
+              }}
+              onFocus={(e) => scaleIcon(e.currentTarget, ICON_HOVER)}
+              onBlur={(e) => scaleIcon(e.currentTarget, 1)}
+            >
+              <span className={s.ico} data-ico={entry.icon === undefined ? undefined : '1'}>
+                {entry.icon !== undefined && <Icon name={entry.icon} />}
+              </span>
+              <span className={s.label}>{entry.label}</span>
+              {!inSub && entry.submenu !== undefined && entry.submenu.length > 0 && (
+                <span className={s.chev} aria-hidden="true">
+                  ›
+                </span>
+              )}
+              {entry.disabled !== undefined && entry.submenu !== undefined && (
+                <span className={s.chev} aria-hidden="true">
+                  ›
+                </span>
+              )}
+            </button>
+          </li>
+        ),
+      )}
+    </ul>
+  )
 
   return createPortal(
     <div
@@ -201,45 +534,22 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
       style={box === null ? undefined : { left: box.left, top: box.top }}
       onKeyDown={onKeyDown}
     >
-      {/* 一个能点的都没有时说一句，别给一个空框 */}
       {enabled.length === 0 && items.length > 0 && (
         <p className={s.none}>{tr('menu.noActions')}</p>
       )}
-      <ul className={s.list} role="menu">
-        {entries.map((entry, i) =>
-          isSeparator(entry) ? (
-            /* 分隔线没有 id，位置就是它的身份 */
-            <li key={`sep-${String(i)}`} className={s.sep} role="separator" />
-          ) : (
-            <li key={entry.id} className={s.row} role="none">
-              <button
-                type="button"
-                role="menuitem"
-                className={entry.danger === true ? s.danger : s.item}
-                data-on={entry.disabled === undefined ? '1' : '0'}
-                disabled={entry.disabled !== undefined}
-                data-tip={entry.disabled}
-                tabIndex={-1}
-                onClick={() => pick(entry)}
-                /* 悬停/键盘聚焦都放大 —— 键盘走到哪一项，那一项的图标也"亮"到 103% */
-                onMouseEnter={(e) => scaleIcon(e.currentTarget, ICON_HOVER)}
-                onMouseLeave={(e) => scaleIcon(e.currentTarget, 1)}
-                onFocus={(e) => scaleIcon(e.currentTarget, ICON_HOVER)}
-                onBlur={(e) => scaleIcon(e.currentTarget, 1)}
-              >
-                {/*
-                  图标槽**无差别占位**：没挂图标的项也留同样宽的一条，
-                  否则"挂了图标"与"没挂"的行左缘会参差（作者要求只给高频项挂 ⇒ 混排是常态）。
-                */}
-                <span className={s.ico} data-ico={entry.icon === undefined ? undefined : '1'}>
-                  {entry.icon !== undefined && <Icon name={entry.icon} />}
-                </span>
-                <span className={s.label}>{entry.label}</span>
-              </button>
-            </li>
-          ),
-        )}
-      </ul>
+      {renderEntries(entries, 'main', false)}
+      {openSub !== null && (
+        <div
+          ref={subRef}
+          className={`${s.pop} ${s.sub}`}
+          data-ready={openSub.ready}
+          data-sub="1"
+          style={{ left: openSub.left, top: openSub.top }}
+          onMouseEnter={onSubEnter}
+        >
+          {renderEntries(openSub.entries, 'sub', true)}
+        </div>
+      )}
     </div>,
     layer.el,
   )

@@ -57,11 +57,13 @@ export function derivePresetActionOf(
   if (row.kind === 'mkp_preset') {
     const mkp = row.scope === 'cloud' && row.localState !== undefined
     const detached = isDetachedCopy(row, copiesFollow)
+    const paused = row.updateBinding === 'paused'
     const input = {
       basedOn: row.basedOn,
       basedOnFacts: row.basedOnFacts,
       currentReleaseVersion: row.currentReleaseVersion,
       detached,
+      paused,
       ownAttribution: row.ownAttribution,
       fallbackBlockedBy: row.fallbackBlockedBy,
       downloadableVersion: row.downloadableVersion,

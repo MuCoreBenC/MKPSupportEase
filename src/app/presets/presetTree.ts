@@ -881,6 +881,8 @@ function updateStatusCore(row: {
   currentReleaseVersion?: string | null
   /** 用户自己拷贝出来的独立一份（设置页开关关着）—— 与云端没有更新关系 */
   detached?: boolean
+  /** 暂停跟随（绑定状态 paused；文案区分“已暂停更新”） */
+  paused?: boolean
   /** 用户改过机型 / 版本 ⇒ 永久脱离，压过一切 basedOn 档 */
   ownAttribution?: boolean
   /** 这一份的溯源视图：文件事实，不参与更新状态与动作判定 */
@@ -911,7 +913,12 @@ function updateStatusCore(row: {
     return { ...none, text: 'presets.tree.cloudLocal.ownAttribution' }
   }
 
-  /* 用户自己拷贝出来的那一份：跟云端没有更新关系（开关关着），照实说，不给动作 */
+  /* 暂停跟随：保留身份与来源，只是不参与更新检查；仍可恢复跟随 */
+  if (row.paused) {
+    return { ...none, text: 'presets.tree.cloudLocal.paused' }
+  }
+
+  /* 完全分离 / 独立预设：跟云端没有更新关系，照实说，不给动作 */
   if (row.detached) {
     return { ...none, text: 'presets.tree.cloudLocal.detached' }
   }
@@ -1043,6 +1050,7 @@ export interface UpdateModelInput {
   basedOnFacts?: BasedOnFacts
   currentReleaseVersion?: string | null
   detached?: boolean
+  paused?: boolean
   ownAttribution?: boolean
   fallbackBlockedBy?: string | null
   downloadableVersion?: string | null
@@ -1153,6 +1161,7 @@ export function updateStatusOf(row: {
   basedOnFacts?: BasedOnFacts
   currentReleaseVersion?: string | null
   detached?: boolean
+  paused?: boolean
   ownAttribution?: boolean
   /** provenance 表明这是从更高不兼容版本回落到最后兼容版本 */
   fallbackBlockedBy?: string | null
@@ -2053,10 +2062,14 @@ export interface PresetRowBase {
   basedOnRef?: import('../../api/contract').PresetBasedOnRef | null
   /** 上游引用（恢复绑定 / 上游改名定位） */
   upstream?: import('../../api/contract').PresetUpstreamRef | null
-  /** 每实例后端更新绑定：`following` 跟随上游更新；`detached` 暂停 */
+  /** 每实例后端更新绑定：`following` 跟随；`paused` 暂停；`detached` 独立 */
   updateBinding?: import('../../api/contract').PresetUpdateBinding | null
   /** 所属更新线（ignoring mirror） */
   track?: import('../../api/contract').PresetTrackKey | null
+  /** 旧版目录 / 不完整来源（不自动迁移；更新走替换流程） */
+  legacy?: boolean
+  legacyReason?: string | null
+  legacyModified?: boolean
   /** 云端行认领者在本机相对用户根的路径（下载/更新记录用它查历史） */
   localPath?: string | null
   /** 备注覆盖账里有没有这一份的覆盖（含旧键别名命中） */
@@ -3327,6 +3340,9 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
         upstream: f.upstream ?? null,
         updateBinding: f.updateBinding ?? null,
         track: f.track ?? null,
+        legacy: f.legacy === true,
+        legacyReason: f.legacyReason ?? null,
+        legacyModified: f.legacyModified === true,
         legacyKeys,
         releaseVersion: f.basedOnFacts?.sourceReleaseVersion ?? null,
         sourceAssetKey: assetKey,
