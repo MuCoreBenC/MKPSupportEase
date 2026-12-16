@@ -20,13 +20,13 @@
 | --- | --- | --- |
 | `A1_MINI-legacy-modified.toml` | 只改用法值 / 少量缺可选字段 | 内容兼容 → 普通更新，不弹替换框 |
 | `A1_MINI-legacy-sparse.toml` | 旧稀疏：删可选字段、删整段 `[wiping]` | 内容兼容 → 普通更新 |
-| `A1_MINI-legacy-old-section.toml` | `[compat_probe]` / `[legacy]` / `[toolhead.offset]` 旧段 | 内容结构不兼容 → 替换框 |
-| `A1_MINI-legacy-unknown-key.toml` | `toolhead` / `wiping` 未知字段 | 内容结构不兼容 → 替换框 |
-| `A1_MINI-legacy-type-mismatch.toml` | `speed_limit` / `fan_speed` / `offset_x` 类型不对 | 内容结构不兼容 → 替换框 |
-| `A1_MINI-legacy-missing-machine.toml` | 缺 `# machine:` 头 | 内容结构不兼容 → 替换框 |
-| `A1_MINI-legacy-broken-syntax.toml` | 语法坏 / 空值 / 段头损坏 | 内容结构不兼容 → 替换框 |
+| `A1_MINI-legacy-old-section.toml` | `[compat_probe]` / `[legacy]` / `[toolhead.offset]` 旧段（未知键） | 未知字段原样保留 → 普通更新，不弹替换框 |
+| `A1_MINI-legacy-unknown-key.toml` | `toolhead` / `wiping` 未知字段 | 未知字段原样保留 → 普通更新，不弹替换框 |
+| `A1_MINI-legacy-type-mismatch.toml` | `speed_limit` / `fan_speed` / `offset_x` 类型不对 | 字段类型不兼容 → 替换框 |
+| `A1_MINI-legacy-missing-machine.toml` | 缺 `# machine:` 头 | 缺 machine 头 → 替换框 |
+| `A1_MINI-legacy-broken-syntax.toml` | 语法坏 / 空值 / 段头损坏 | 语法损坏 → 替换框（独立安全处理文案） |
 | `A1_MINI-legacy-schema-version.toml` | `schema_version` 为 9 / 4 / x | 不支持的 schema / 语法 → 替换框 |
-| `A1_MINI-legacy-user-damaged.toml` | 手工破坏混搭：缺头+未知键、未知键+改值、错类型+删字段 | 按具体变体验证替换框 |
+| `A1_MINI-legacy-user-damaged.toml` | 手工破坏混搭：缺头+未知键、未知键+改值、错类型+删字段 | `.5` 缺头→替换；`.3` 纯未知键+改值→普通更新；`.2` 错类型→替换 |
 | `A1_MINI-legacy-old-values.toml` | 仅旧参数值不同 | 内容兼容 → 普通更新 |
 
 操作：打开预设页右键菜单最末的「历史预设版本」→ 选 `0.0.20.5/.3/.2` → 对样本点下载（强制下载会绕过兼容闸）

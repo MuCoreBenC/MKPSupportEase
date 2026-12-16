@@ -49,7 +49,8 @@ pub fn preset_schema_signature() -> String {
 pub enum PresetCompat {
     /// 当前解析器能完整读回
     Compatible,
-    /// 多出了当前模型不认识的键（通常来自更新/更旧的版本）
+    /// 多出了当前模型不认识的键（用户扩展字段 / 新版可选字段 / 旧段名）。
+    /// 探针只分类不改解析口径；更新决策把它当可安全保留，按普通更新处理。
     UnknownKey { key: String },
     /// 少了当前模型必需的键（容器级 default 下很少见，留作兼容面）
     MissingRequired { key: String },

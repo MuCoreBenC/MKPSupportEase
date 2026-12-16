@@ -5,8 +5,9 @@
 //!
 //! # 规则优先级（自上而下）
 //!
-//! 1. **内容结构不兼容**：当前客户端 TOML 契约读不动（未知字段/旧段名、类型不匹配、
-//!    必需字段或 machine 头缺失、语法损坏、schema_version 不支持）。
+//! 1. **内容结构不兼容**：当前客户端无法继续按契约使用这份 TOML —— 字段类型不匹配、
+//!    `# machine:` 头缺失、语法损坏、schema_version 不支持。普通更新走 `toml_edit` 逐键
+//!    读写，未知字段（用户扩展 / 新版可选字段 / 旧段名）原样保留，不构成替换原因。
 //! 2. **旧目录布局**：路径不是当前分层布局。即使内容结构兼容，也需要通过
 //!    「移入回收站并更新」换到新目录、新身份。
 //! 3. **来源不完整**：缺少资产键/更新线等关键映射，但通过可信记录仍能定位云端目标时，
@@ -15,6 +16,7 @@
 //!    缺失基线镜像、可由可信记录恢复的别名等，不构成替换原因，在普通更新时补齐。
 //!
 //! 用户是否修改过参数、备注、历史只影响替换框的附加提醒，不参与本模块的触发判定。
+//! 字段数量差异、正常参数值差异同样不参与替换判定。
 
 use serde::{Deserialize, Serialize};
 
@@ -129,10 +131,9 @@ pub struct UpdatePolicyDecision {
 fn content_reason(compat: &PresetCompat) -> Option<UpdateReason> {
     match compat {
         PresetCompat::Compatible => None,
-        PresetCompat::UnknownKey { key } => Some(UpdateReason::ContentIncompatible {
-            compat: compat.kind().to_owned(),
-            detail: Some(key.clone()),
-        }),
+        // 未知键（用户扩展字段 / 新版可选字段 / 旧段名）由 toml_edit 保真读写原样保留，
+        // 不改变任何已有字段的解释，不构成替换原因，按普通更新处理。
+        PresetCompat::UnknownKey { .. } => None,
         PresetCompat::MissingRequired { key } => Some(UpdateReason::ContentIncompatible {
             compat: compat.kind().to_owned(),
             detail: Some(key.clone()),
@@ -351,8 +352,8 @@ mod tests {
 
     #[test]
     fn incompatible_content_replaces_and_records_detail() {
-        let content = PresetCompat::UnknownKey {
-            key: "legacy_knob".to_owned(),
+        let content = PresetCompat::TypeMismatch {
+            key: "toolhead.speed_limit".to_owned(),
         };
         let d = decide(&UpdatePolicyInput {
             content: &content,
@@ -364,11 +365,30 @@ mod tests {
         assert_eq!(
             d.reasons,
             vec![UpdateReason::ContentIncompatible {
-                compat: "unknownKey".to_owned(),
-                detail: Some("legacy_knob".to_owned()),
+                compat: "typeMismatch".to_owned(),
+                detail: Some("toolhead.speed_limit".to_owned()),
             }]
         );
         assert!(has_content_incompatibility(&d.reasons));
+    }
+
+    #[test]
+    fn unknown_key_stays_normal_update_and_is_preserved() {
+        // 用户扩展字段 / 新版可选字段 / 旧段名都报 UnknownKey：原样保留，不替换。
+        for key in ["legacy_knob", "my_custom_setting", "compat_probe"] {
+            let content = PresetCompat::UnknownKey {
+                key: key.to_owned(),
+            };
+            let d = decide(&UpdatePolicyInput {
+                content: &content,
+                legacy: None,
+                cloud_target: Some("A1-standard.toml"),
+                repairs: vec![],
+            });
+            assert_eq!(d.decision, UpdateDecision::NormalUpdate, "未知键 {key} 不该触发替换");
+            assert!(d.reasons.is_empty(), "未知键 {key} 不该产生替换原因");
+            assert!(!has_content_incompatibility(&d.reasons));
+        }
     }
 
     #[test]
@@ -425,6 +445,13 @@ mod tests {
             assert!(content_reason(&content).is_some());
         }
         assert!(content_reason(&PresetCompat::Compatible).is_none());
+        assert!(
+            content_reason(&PresetCompat::UnknownKey {
+                key: "future_knob".to_owned(),
+            })
+            .is_none(),
+            "未知键不是内容结构不兼容"
+        );
     }
 
     #[test]

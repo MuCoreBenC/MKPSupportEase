@@ -28,7 +28,7 @@
     {
       "fileName": "A1_MINI-legacy-old-section.toml",
       "versionId": "LEGACY_OLD_SECTION",
-      "label": "旧段名 / 旧嵌套结构（内容结构不兼容）",
+      "label": "旧段名 / 旧嵌套结构（未知字段，原样保留，普通更新）",
       "current": { "setValues": { "offset_x": "-0.38", "offset_y": "18.6" } },
       "variants": {
         "0.0.20.5": { "append": ["[compat_probe]", "compatProbeA = 1.5", "compatProbeD = 7"] },
@@ -39,7 +39,7 @@
     {
       "fileName": "A1_MINI-legacy-unknown-key.toml",
       "versionId": "LEGACY_UNKNOWN_KEY",
-      "label": "未知字段（内容结构不兼容）",
+      "label": "未知字段（用户扩展/新版可选，原样保留，普通更新）",
       "current": { "setValues": { "offset_x": "-0.36", "offset_y": "18.7" } },
       "variants": {
         "0.0.20.5": { "insertInSection": { "toolhead": ["legacy_removed_knob = 1"] } },

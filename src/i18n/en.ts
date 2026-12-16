@@ -1556,6 +1556,7 @@ export const en: Record<StringKey, string> = {
   'presets.replace.warning.modified': 'The old preset contains your modified parameters; you can recover them by comparing it in the recycle bin.',
   'presets.replace.ask': 'Replace it with the new preset?',
   'presets.replace.reason.structure': 'The old preset’s content structure is incompatible with this version.',
+  'presets.replace.reason.syntax': 'The old preset file is damaged and cannot be read.',
   'presets.replace.reason.oldLayout': 'The old preset uses the legacy folder layout; updating installs it in the new folder.',
   'presets.replace.reason.incompleteSource': 'The old preset lacks complete source info; updating creates a fresh identity.',
   'presets.replace.desc': 'The old preset moves to the recycle bin with its parameters and history for comparison.',

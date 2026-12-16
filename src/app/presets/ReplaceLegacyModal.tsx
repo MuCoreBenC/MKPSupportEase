@@ -43,7 +43,11 @@ export default function ReplaceLegacyModal({
   const tr = useT()
   const done = result !== null
   const reasonLines: string[] = []
-  if (reasons.some((r) => r.kind === 'contentIncompatible')) {
+  const contentReasons = reasons.filter((r) => r.kind === 'contentIncompatible')
+  if (contentReasons.some((r) => r.compat === 'syntax')) {
+    reasonLines.push(tr('presets.replace.reason.syntax'))
+  }
+  if (contentReasons.some((r) => r.compat !== 'syntax')) {
     reasonLines.push(tr('presets.replace.reason.structure'))
   }
   if (reasons.some((r) => r.kind === 'oldLayout')) {

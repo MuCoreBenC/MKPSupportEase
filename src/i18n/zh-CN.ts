@@ -1612,6 +1612,7 @@ export const zhCN = {
   'presets.replace.warning.modified': '旧版预设包含用户修改的参数，替换后可在回收站通过参数对比找回。',
   'presets.replace.ask': '是否替换为新版预设？',
   'presets.replace.reason.structure': '旧版预设的内容结构与当前版本不兼容。',
+  'presets.replace.reason.syntax': '旧版预设文件已损坏，无法正常读取。',
   'presets.replace.reason.oldLayout': '旧版预设使用旧目录结构，更新会安装到新目录。',
   'presets.replace.reason.incompleteSource': '旧版预设缺少完整来源信息，更新会重新建立身份。',
   'presets.replace.desc': '旧版移入回收站，参数与历史保留，可对比找回。',

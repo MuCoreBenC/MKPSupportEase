@@ -1580,6 +1580,7 @@ export const zhTW: Record<StringKey, string> = {
   'presets.replace.warning.modified': '舊版預設包含使用者修改的參數，替換後可在回收站透過參數對比找回。',
   'presets.replace.ask': '是否替換為新版預設？',
   'presets.replace.reason.structure': '舊版預設的內容結構與目前版本不相容。',
+  'presets.replace.reason.syntax': '舊版預設檔案已損壞，無法正常讀取。',
   'presets.replace.reason.oldLayout': '舊版預設使用舊目錄結構，更新會安裝到新目錄。',
   'presets.replace.reason.incompleteSource': '舊版預設缺少完整來源資訊，更新會重新建立身分。',
   'presets.replace.desc': '舊版移入回收站，參數與歷史保留，可對比找回。',

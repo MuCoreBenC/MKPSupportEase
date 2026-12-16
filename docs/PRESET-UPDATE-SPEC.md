@@ -31,7 +31,7 @@
 | 已下载但正文被改过 | `basedOn = current` 且 `localSituation.contentModified = true` | 已是最新（按版本关系；「已修改」只作文件事实，不进更新状态） | — | `presetTree.ts` `updateStatusCore` 不读 `contentModified`；`runtime/situation.rs` 剥尾比摘要 |
 | 说不清版本关系 | `basedOn = unverified` | 记录缺失 | — | 同上（缺快照身份 / 缺发布线 / 缺发布编号 / 缺摘要 / 发布索引也反查不到） |
 | 历史字节在目录与发布索引都查不到 | `basedOn = unverified`、`unverifiedReason = not_in_catalog` | 无法确认：这一版已不在云端目录 | — | `runtime/local.rs::judge_against`（没有可验证的历史发布身份，不许猜成旧版） |
-| 在用预设不被当前客户端支持 | 被动巡检发现 `E_TOML_PARSE_001`（未知键 = 比本程序新） | 主动提示"请到设置页检查更新" | — | `usePresetData.ts` 启动 / `deliveryMutated` 巡检；`needsNewerClient` 同一套 UX |
+| 在用预设不被当前客户端支持 | 被动巡检发现 `E_TOML_PARSE_001`（未知键 = 比本程序新） | 主动提示"请到设置页检查更新" | — | `usePresetData.ts` 启动 / `deliveryMutated` 巡检；`needsNewerClient` 同一套 UX。这是"完整解析读不动→建议升级客户端"的展示口径，与点击更新时"未知字段走普通更新、不进回收站"是两件事 |
 | 用户自己拷出来的独立一份 | `detached` | 本地副本 | — | `presetTree.ts`（开关关着时不跟云端算账） |
 | 用户改过归属的那份不再认领 | `ownAttribution = true`（原主份已脱离） | 未下载 | **下载** | 主份认领门：`presetTree.ts` `isMainCopy` + `ipc/local.rs` `get_local_preset_index` |
 | 切片器档 · 本机没有 | `presetState = missing`（或没登记） | 不画这一档 | **下载** + 右键「下载不放入」 | `presetTree.ts` `slicerCloudActionOf` |
@@ -202,12 +202,13 @@ release version + 该版发布时间；「当前发布」按**来源资产键**�
 
 | 优先级 | 规则 | 输入判据 | 结论 | 原因 / 解释 |
 | --- | --- | --- | --- | --- |
-| 1 | 内容结构不兼容 | `preset::probe_preset_compat` 非 `Compatible`：未知字段/旧段名、字段类型不匹配、必需字段或 `# machine:` 头缺失、TOML 语法损坏、`schema_version` 不受支持 | `ReplaceLegacy`（能可信定位云端文件时）否则 `CannotLocate` | 旧内容无法被当前客户端按结构契约读取；参数值变化、备注变化、缺可选字段不算此项 |
+| 1 | 内容结构不兼容 | `preset::probe_preset_compat` 给出：字段类型不匹配、`# machine:` 头缺失、TOML 语法损坏、`schema_version` 不受支持 | `ReplaceLegacy`（能可信定位云端文件时）否则 `CannotLocate` | 当前客户端无法再按结构契约使用这份 TOML；普通更新走 `toml_edit` 逐键读写，不改变既有字段的解释 |
 | 2 | 旧目录布局 | `preset_legacy::detect = OldLayout`（路径不是新分层布局） | `ReplaceLegacy`（能定位时）否则 `CannotLocate` | 即使内容结构兼容也走「移入回收站并更新」，换新目录 / 新身份 / 新基线 |
 | 3 | 关键来源映射不完整 | `preset_legacy::detect = IncompleteSource`（缺资产键 / 更新线等关键关联） | 有可信云端目标时 `ReplaceLegacy`，否则 `CannotLocate` | 能从下载记录、来源账、身份固定字段、来源尾等可信记录定位才替换；不按文件名猜测 |
 | 4 | 可修复管理元数据缺失 | 缺下载时间、最近事务、客户端版本/构建类型、来源账备注、基线镜像、可恢复别名等 | `NormalUpdate`（附带 `repairs` 清单） | 普通更新事务内补齐；不构成内容结构不兼容，不触发替换 |
-| 5 | 普通更新 | 内容结构兼容且无旧布局 / 关键来源缺失 | `NormalUpdate` | 复用 `applyCloudUpdate` / `param_sync` 逐项更新；保留原 PID 与路径，不弹替换框 |
+| 5 | 普通更新（含未知字段） | 未知字段 / 旧段名（`UnknownKey`）、缺可选字段、内容结构兼容，且无旧布局 / 关键来源缺失 | `NormalUpdate` | 复用 `applyCloudUpdate` / `param_sync` 逐项更新；`toml_edit` 原样保留未知字段与注释；保留原 PID 与路径，不弹替换框 |
 
+- **未知字段不是替换原因**：用户自己加的扩展字段、新版新增的可选字段、旧段名都由普通更新原样保留，不进回收站。判的是"字段语义/结构契约是否仍成立"，不是"两边字段数量是否相同"。
 - 参数值、备注、修改历史以及 `contentModified` / `legacyModified` 只作为展示与替换框附加提醒，**不是触发替换的原因**。
 - `paused` 绑定：不自动认领、不自动更新、不改变暂停状态；可被发现新版并提供「恢复跟随」入口，由用户主动恢复。
 - 无法可信定位云端对应文件时：结论 `CannotLocate`，明确提示无法定位对应新版，不提供盲目替换。

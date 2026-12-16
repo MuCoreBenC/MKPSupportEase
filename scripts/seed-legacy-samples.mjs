@@ -7,9 +7,14 @@
  *   不建 identity 账（让客户端列表自行对账），不写真实用户数据。
  * - 与 development 历史样本（历史弹窗强制下载）互补：下载会写齐新布局/来源记录，
  *   管理元数据缺失只能靠本地种子复现。
+ *
+ * 真机验证：`--verify-name <名>` 用专门前缀命名测试根（见下），配合
+ * `MKP_SUPPORT_EASE_DATA=<测试根>` 启动真 Tauri —— 所有账本（索引 / 下载记录 /
+ * 身份账 / 回收站）都落在这一个根里。验证结束用 `--clean --data-root <测试根>`
+ * 整根删除，物理隔离、不碰日常预设。
  */
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -22,8 +27,10 @@ const argValue = (name) => {
 }
 const dataRootArg = argValue('--data-root')
 const force = args.includes('--force')
+const clean = args.includes('--clean')
 if (!dataRootArg) {
   console.error('用法：node scripts/seed-legacy-samples.mjs --data-root <隔离数据根> [--force]')
+  console.error('      node scripts/seed-legacy-samples.mjs --clean --data-root <验证根>')
   console.error('  注意：必须指定隔离目录（例如 .scratch/legacy-sample-root），不得指向真实用户数据根。')
   process.exit(2)
 }
@@ -48,6 +55,23 @@ for (const real of defaults) {
 if (dataRoot === resolve(ROOT)) {
   console.error('✗ 数据根不能是仓库根')
   process.exit(2)
+}
+
+/* --clean：只删带专门前缀的验证根，整根删除（索引/下载记录/身份账/回收站一起走）。 */
+if (clean) {
+  const name = dataRoot.split(/[\\/]/).pop() ?? ''
+  if (!name.startsWith('supportease-verify-')) {
+    console.error(`✗ 拒绝清理：验证根名必须以 supportease-verify- 开头（收到：${name}）`)
+    process.exit(2)
+  }
+  if (!existsSync(dataRoot)) {
+    console.log(`· 验证根不存在，无需清理：${dataRoot}`)
+    process.exit(0)
+  }
+  rmSync(dataRoot, { recursive: true, force: true })
+  console.log(`✓ 已整根清理验证数据：${dataRoot}`)
+  console.log('  索引 / 下载记录 / 身份账 / 回收站 / 预设副本均在该根内，已一并删除；日常预设未受影响。')
+  process.exit(0)
 }
 
 const userRoot = join(dataRoot, 'user')
