@@ -132,19 +132,14 @@ export default function ReplaceLegacyModal({
         </div>
       ) : (
         <div className={s.confirm}>
-          <div className={s.badgeRow}>
-            <span className={`${s.badge} ${s.legacy}`}>{tr('presets.replace.badge.legacy')}</span>
-            {oldModified && (
-              <span className={`${s.badge} ${s.modified}`}>
-                {tr('presets.replace.badge.modified')}
-              </span>
-            )}
+          <div className={s.confirmFile}>
+            <div className={s.confirmTags}>
+              <span className={s.tag}>{tr('presets.replace.badge.legacy')}</span>
+              {oldModified && <span className={s.tag}>{tr('presets.replace.badge.modified')}</span>}
+            </div>
+            <div className={s.confirmName} data-tip={fileName}>{fileName}</div>
           </div>
-          <div className={s.name}>{fileName}</div>
-          {oldModified && (
-            <div className={s.warning}>{tr('presets.replace.warning.modified')}</div>
-          )}
-          <div className={s.ask}>{tr('presets.replace.ask')}</div>
+          <div className={s.confirmAsk}>{tr('presets.replace.ask')}</div>
           {reasonLines.length > 0 ? (
             <ul className={s.reasonList}>
               {reasonLines.map((line, i) => (
@@ -153,6 +148,9 @@ export default function ReplaceLegacyModal({
             </ul>
           ) : (
             <div className={s.desc}>{tr('presets.replace.desc')}</div>
+          )}
+          {oldModified && (
+            <div className={s.recoverNote}>{tr('presets.replace.warning.modified')}</div>
           )}
           {error !== null && <div className={s.error}>{tr('presets.replace.failed', { detail: error })}</div>}
         </div>

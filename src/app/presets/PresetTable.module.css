@@ -644,24 +644,6 @@ button.unsavedTag:focus-visible {
   color: var(--warn);
 }
 
-/* 改过归属：信息性标记，不是异常 —— 比灰字重一档，但不抢「有新版」的琥珀 */
-.localState[data-state='own'] {
-  color: var(--text-2);
-}
-
-/* 三态更新绑定：跟随保持安静，暂停用琥珀提醒，独立用中性文字 */
-.localState[data-state='binding-following'] {
-  color: var(--text-3);
-}
-
-.localState[data-state='binding-paused'] {
-  color: var(--warn);
-}
-
-.localState[data-state='binding-detached'] {
-  color: var(--text-2);
-}
-
 /*
  * 行首那枚结论字**可以缩、可以省略**（2026-10-29 作者截图）：它原来
  * `flex-shrink: 0` + `nowrap`，一句长话（「无法比较：这份来自 …，当前取的是 …」）
