@@ -590,7 +590,7 @@ fn legacy_replace_snapshots_old_and_installs_fresh_instance() {
     .unwrap();
 
     assert_ne!(result.new_identity_id, old_pid);
-    assert!(result.old_modified == false, "旧版与基线一致，不算修改");
+    assert!(!result.old_modified, "旧版与基线一致，不算修改");
     assert!(result.old_was_active);
 
     let entries = super::recovery::list(&fx.root);
@@ -719,8 +719,10 @@ fn lifecycle_download_modify_replace_compare_purge_keeps_tombstone() {
     crate::fsx::atomic::atomic_write(&fx.user.join(LOCAL), modified_text.as_bytes()).unwrap();
     super::remarks::set(&fx.user, LOCAL, Some("我的备注")).unwrap();
     let hkey = super::history::key_of("local", LOCAL);
-    let mut hist = super::history::HistoryFile::default();
-    hist.batches = 1;
+    let mut hist = super::history::HistoryFile {
+        batches: 1,
+        ..Default::default()
+    };
     hist.prev_saved.insert(KEY.to_owned(), "3.95".to_owned());
     super::history::write(&fx.root, &hkey, &hist).unwrap();
     let subject = super::state::DraftSubject::local("A1.toml", LOCAL);
@@ -800,12 +802,9 @@ fn lifecycle_download_modify_replace_compare_purge_keeps_tombstone() {
     assert!(!ledger_raw.contains("[toolhead]"));
     assert!(!ledger_raw.contains(KEY), "墓碑不得包含参数正文");
     assert!(super::deleted_presets::list(&fx.root).unwrap().len() == 1);
-    assert!(
-        super::recovery::recovery_dir(&fx.root)
-            .join(&old_entry.id)
-            .exists()
-            == false
-    );
+    assert!(!super::recovery::recovery_dir(&fx.root)
+        .join(&old_entry.id)
+        .exists());
     assert!(super::deleted_presets::remove(&fx.root, &tomb.id).unwrap());
     assert!(super::deleted_presets::list(&fx.root).unwrap().is_empty());
 }

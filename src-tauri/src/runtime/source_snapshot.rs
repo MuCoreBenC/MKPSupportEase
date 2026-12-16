@@ -314,15 +314,13 @@ pub fn attach_asset_snapshots(repo: &Path, catalog: &mut crate::runtime::catalog
             }
         } else if f.remote_root.as_deref() == Some("repo") {
             f.remote_path.clone()
-        } else if let Some(p) = f.remote_path.clone().or_else(|| {
-            repo.join("presets/assets")
-                .join(&f.file_name)
-                .is_file()
-                .then(|| format!("presets/assets/{}", f.file_name))
-        }) {
-            Some(p)
         } else {
-            None
+            f.remote_path.clone().or_else(|| {
+                repo.join("presets/assets")
+                    .join(&f.file_name)
+                    .is_file()
+                    .then(|| format!("presets/assets/{}", f.file_name))
+            })
         };
         let Some(rel) = rel else { continue };
         let logical_key = if f.kind == crate::runtime::catalog::kind::PRESET {

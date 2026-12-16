@@ -49,7 +49,7 @@ pub fn set_update_binding(
     let idx = index_of_identity(&store, identity_id, path).ok_or_else(|| {
         AppError::not_found(messages::text(
             "ui.runtime.local.404",
-            &[("rel", &path.unwrap_or_default().to_string())],
+            &[("rel", path.unwrap_or_default())],
         ))
     })?;
     let target_path = store[idx].path.clone();
@@ -83,14 +83,14 @@ pub fn rebind_upstream(
     let idx = index_of_identity(&store, identity_id, path).ok_or_else(|| {
         AppError::not_found(messages::text(
             "ui.runtime.local.404",
-            &[("rel", &path.unwrap_or_default().to_string())],
+            &[("rel", path.unwrap_or_default())],
         ))
     })?;
     let key = asset_key.trim();
     let Some((machine, version)) = key.split_once('/') else {
         return Err(AppError::invalid_argument(messages::text(
             "ui.runtime.local.516",
-            &[("key", &key.to_string())],
+            &[("key", key)],
         )));
     };
     let target_path = store[idx].path.clone();
@@ -115,7 +115,7 @@ pub fn rebind_upstream(
     if hits.len() != 1 {
         return Err(AppError::invalid_argument(messages::text(
             "ui.runtime.local.516",
-            &[("key", &key.to_string())],
+            &[("key", key)],
         )));
     }
     let file = hits[0];

@@ -247,9 +247,9 @@ mod tests {
 
     #[test]
     fn probe_accepts_supported_schema_header_and_rejects_unknown() {
-        let ok = format!("# machine: A1\n# schema_version: 2\n[toolhead]\n[wiping]\n");
+        let ok = "# machine: A1\n# schema_version: 2\n[toolhead]\n[wiping]\n".to_string();
         assert_eq!(probe_preset_compat(ok.as_bytes()), PresetCompat::Compatible);
-        let future = format!("# machine: A1\n# schema_version: 9\n[toolhead]\n[wiping]\n");
+        let future = "# machine: A1\n# schema_version: 9\n[toolhead]\n[wiping]\n".to_string();
         assert_eq!(
             probe_preset_compat(future.as_bytes()),
             PresetCompat::UnsupportedSchema { version: 9 }

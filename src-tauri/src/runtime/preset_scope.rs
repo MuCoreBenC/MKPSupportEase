@@ -237,11 +237,13 @@ mod tests {
 
     #[test]
     fn track_ignores_platform_and_uses_catalog_repo_ref() {
-        let mut a = SourceRef::default();
-        a.platform = Some("gitee".to_owned());
-        a.repo = Some("mucorebenc/mkpsupportease".to_owned());
-        a.branch = Some("feat/x".to_owned());
-        a.catalog = Some("support-ease".to_owned());
+        let a = SourceRef {
+            platform: Some("gitee".to_owned()),
+            repo: Some("mucorebenc/mkpsupportease".to_owned()),
+            branch: Some("feat/x".to_owned()),
+            catalog: Some("support-ease".to_owned()),
+            ..Default::default()
+        };
         let mut b = a.clone();
         b.platform = Some("github".to_owned());
         assert_eq!(

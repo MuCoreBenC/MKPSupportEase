@@ -553,8 +553,10 @@ mod tests {
         )
         .unwrap();
         let hkey = super::super::history::key_of("local", rel);
-        let mut hist = HistoryFile::default();
-        hist.batches = 2;
+        let mut hist = HistoryFile {
+            batches: 2,
+            ..Default::default()
+        };
         hist.prev_saved
             .insert("toolhead.offset.x".to_owned(), "0.5".to_owned());
         super::super::history::write(internal.path(), &hkey, &hist).unwrap();

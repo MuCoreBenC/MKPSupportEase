@@ -52,9 +52,7 @@ pub fn detect(
     path: &str,
     file_name: &str,
 ) -> Option<LegacyReason> {
-    let Some(identity) = identity else {
-        return None;
-    };
+    let identity = identity?;
     if derived_origin(identity, tail) {
         return None;
     }

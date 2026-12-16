@@ -869,11 +869,15 @@ pub fn is_system_noise(file_name: &str) -> bool {
 /// ② 否则按 fileName 找，**必须唯一命中**（多于一个 ⇒ `Err`，不猜）；
 /// ③ 再按 `assetKey = machineId/versionId` 在同目录内找，同样必须唯一；
 /// ④ 都找不到 ⇒ `Ok(None)`。
+/// `resolve_cloud_file` 的唯一失败原因：同名/同键命中多份，无法唯一确定。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AmbiguousCatalogFile;
+
 pub fn resolve_cloud_file<'a>(
     catalog: &'a Catalog,
     source_file: &str,
     asset_key: Option<&str>,
-) -> Result<Option<&'a CatalogFile>, ()> {
+) -> Result<Option<&'a CatalogFile>, AmbiguousCatalogFile> {
     if let Some(f) = catalog.files.iter().find(|f| f.path == source_file) {
         return Ok(Some(f));
     }
@@ -886,7 +890,7 @@ pub fn resolve_cloud_file<'a>(
         return Ok(Some(by_name[0]));
     }
     if by_name.len() > 1 {
-        return Err(());
+        return Err(AmbiguousCatalogFile);
     }
     let Some((machine, version)) = asset_key.and_then(|k| k.split_once('/')) else {
         return Ok(None);
@@ -901,7 +905,7 @@ pub fn resolve_cloud_file<'a>(
     match by_key.len() {
         1 => Ok(Some(by_key[0])),
         0 => Ok(None),
-        _ => Err(()),
+        _ => Err(AmbiguousCatalogFile),
     }
 }
 
