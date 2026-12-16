@@ -68,6 +68,7 @@ export function derivePresetActionOf(
       paused,
       ownAttribution: row.ownAttribution,
       fallbackBlockedBy: row.fallbackBlockedBy,
+      updateDecision: row.updateDecision,
       downloadableVersion: row.downloadableVersion,
       localState: mkp ? row.localState : row.origin === 'local' ? 'has' : undefined,
       localSituation: row.localSituation,

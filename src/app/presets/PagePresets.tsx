@@ -152,7 +152,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 /* 内联自定义属性（`--scrollbar-pad`）要一个 `as CSSProperties` —— 见 `.editBody` 那一处 */
 import type { CSSProperties } from 'react'
-import { api, errorText } from '../../api'
+import { api, errorText, isAppError } from '../../api'
 import { startOp, type OpHandle } from '../log/op'
 import { msg, useT, useText } from '../../i18n'
 import type { StringKey, Text, Tr, Vars } from '../../i18n'
@@ -1289,6 +1289,11 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
   const [selecting, setSelecting] = useState(false)
   /** 勾上的行（`rowKey`）。换表 / 退出就清空 —— 不跨表留着一堆看不见的选中 */
   const [selectedKeys, setSelectedKeys] = useState<string[]>([])
+  /**
+   * 这一趟多选是想干什么：批量（备份 / 移入回收站）还是参数对比。
+   * 不另开第二套选择界面，只换底栏提示（对比模式下会告诉用户选完点下方「对比」）。
+   */
+  const [selectPurpose, setSelectPurpose] = useState<'bulk' | 'compare'>('bulk')
   /** 多选底栏那颗「备份选中」：复用设置页同一个备份框（整库+三开关） */
   const [backupOpen, setBackupOpen] = useState(false)
   /**
@@ -1304,6 +1309,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
   useEffect(() => {
     setSelecting(false)
     setSelectedKeys([])
+    setSelectPurpose('bulk')
   }, [page.scope, page.kind])
 
   /* Esc 退出多选。删除确认框开着时让给它（Modal 自己关自己，别一脚退两层） */
@@ -1314,6 +1320,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
       if (e.key !== 'Escape' || removeAsk !== null || bulkAt !== null) return
       setSelecting(false)
       setSelectedKeys([])
+      setSelectPurpose('bulk')
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -3311,6 +3318,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     /* 多选时不弹卡：定位那一趟记下的"回来要开着"也一并作废 */
     setKeepOpenPath(null)
     setSelecting(true)
+    setSelectPurpose('bulk')
     /*
      * ★ 这一行**自己能不能删**要先问 `removeWhyNotOf`：云端仓库文件的本地副本
      *   （`asset`）删不了，硬把它塞进选中会让「已选 N 项」与眼前的灰勾对不上
@@ -3342,6 +3350,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
   const exitSelect = () => {
     setSelecting(false)
     setSelectedKeys([])
+    setSelectPurpose('bulk')
   }
 
   /**
@@ -3840,12 +3849,6 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     )
   }
 
-  const openCompare = (row: PresetTableRow) => {
-    menu.close()
-    const alive = compareFiles.some((f) => f.path === row.path) ? [row.path] : []
-    openCompareWith(alive)
-  }
-
   /** 旧版替换：执行「移入回收站并更新」（原子步骤由后端完成）。 */
   const confirmReplaceLegacy = () => {
     const ask = replaceAsk
@@ -3871,6 +3874,29 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
       },
       (e: unknown) => {
         setReplaceBusy(false)
+        /*
+         * 后端重新判定后说「这份其实该走普通更新」时，不把用户推去找第二颗按钮 ——
+         * 屏幕上只有这一颗「更新」，那就用同一趟操作把普通更新接过去。
+         */
+        if (isAppError(e) && e.messageCode === 'E_PRESET_REPLACE_005') {
+          const local = data.local.find((f) => f.path === ask.path)
+          setReplaceAsk(null)
+          setReplaceError(null)
+          if (local === undefined) {
+            setNote({ text: errorText(e), bad: true })
+            op.end('failed', 'replace_failed')
+            return
+          }
+          op.stage('replace_fallback', { result: 'normal_update' })
+          setNote({
+            text: msg('presets.page.update.running', { name: local.fileName }),
+            bad: false,
+          })
+          void applyCloudUpdate(local, local.cloudFile ?? local.fileName, op)
+            .catch(reportUpdateFailure)
+            .finally(() => void data.refreshLocal())
+          return
+        }
         setReplaceError(errorText(e))
         op.end('failed', 'replace_failed')
       },
@@ -3893,11 +3919,36 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
    */
   const canCompare = (row: PresetTableRow): boolean => stateOf(row).canEdit
 
-  /** 「参数对比」单一入口：进台后再选来源（当前预设 / 回收站 / 已永久删除）。 */
+  /**
+   * 这份行能不能拿来对比：本地、MKP、读得出来，且它那份本地文件在 `compareFiles` 里。
+   * **不看机型** —— 不同机型的预设也可以放在一起比参数。
+   */
+  const comparePathOf = (row: PresetTableRow): string | undefined => {
+    if (!canCompare(row)) return undefined
+    const hit = compareFiles.find((f) => f.path === row.path)
+    return hit?.path
+  }
+
+  /**
+   * 右键「参数对比」：只先把这一份勾上并进多选（不再自动配一份打开框），
+   * 用户再选第二份（最多三份），点底栏「对比」才进台。
+   */
+  const startCompareSelect = (row: PresetTableRow) => {
+    menu.close()
+    setExpandedKey(null)
+    setKeepOpenPath(null)
+    setSelecting(true)
+    setSelectPurpose('compare')
+    setSelectedKeys(
+      removeWhyNotOf(tr, row) === undefined && comparePathOf(row) !== undefined ? [row.rowKey] : [],
+    )
+  }
+
+  /** 「参数对比」布局：先勾一份，再勾一份，底栏「对比」进台（也支持直接右键「多选…」选好再对比）。 */
   const compareEntry = (row: PresetTableRow): ContextMenuEntry => ({
     id: 'compare',
     label: tr('presets.page.menu.compare'),
-    onSelect: () => openCompare(row),
+    onSelect: () => startCompareSelect(row),
   })
 
   /*
@@ -4831,6 +4882,29 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     : []
   /* 跑到一半时整条只报进度：两颗按钮一起灰下去（不能一边删一边改名单） */
   const bulkBusy = bulkAt !== null
+  /* 对比的列序跟勾选先后走（先勾的在左），不按表格行序重排 */
+  const selectedCompareRows = selectedKeys
+    .map((k) => selectedRows.find((r) => r.rowKey === k))
+    .filter((r): r is PresetTableRow => r !== undefined)
+  const selectedComparePaths = selectedCompareRows
+    .map((r) => comparePathOf(r))
+    .filter((p): p is string => p !== undefined)
+  const compareSelectionOk =
+    selectedComparePaths.length === selectedRows.length &&
+    selectedComparePaths.length >= 2 &&
+    selectedComparePaths.length <= 3
+  const compareSelectionWhy =
+    selectedRows.length < 2
+      ? tr('presets.cmp.needTwo')
+      : selectedRows.length > 3
+        ? tr('presets.cmp.maxPicked')
+        : selectedComparePaths.length !== selectedRows.length
+          ? tr('presets.page.select.compareWhy')
+          : undefined
+  const selectHint =
+    selectPurpose === 'compare'
+      ? (compareSelectionWhy ?? tr('presets.page.select.compareHint'))
+      : tr('presets.page.select.hint')
   /*
    * ★ 这一条**没有「全选 / 取消全选」按钮**（作者 2026-10-29：「没必要」）：
    *   表头那颗复选框本来就是这两件事（空 → 全选、满 → 全不选、半选 → 补满），
@@ -4843,8 +4917,25 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
           ? tr('presets.page.select.count', { count: selectedRows.length })
           : tr('presets.page.select.busy', { index: bulkAt.index, total: bulkAt.total })}
       </span>
-      <span className={s.selectHint}>{tr('presets.page.select.hint')}</span>
+      <span className={s.selectHint}>{selectHint}</span>
       <span className={s.selectActs}>
+        {/* 选了 2~3 份本地可读 MKP 预设就能对比；跨机型也允许 */}
+        {page.kind === 'mkp' && page.scope === 'local' && (
+          <button
+            type="button"
+            className={s.noteAction}
+            disabled={bulkBusy || !compareSelectionOk}
+            data-tip={compareSelectionWhy}
+            data-debug-id="presets.page.select.compare"
+            onClick={() => {
+              if (!compareSelectionOk) return
+              exitSelect()
+              openCompareWith(selectedComparePaths)
+            }}
+          >
+            {tr('presets.page.select.compare')}
+          </button>
+        )}
         {/* 备份复用设置页那个框（整库+三开关）——从多选进来只是省得再去设置页找 */}
         <button
           type="button"
@@ -5518,6 +5609,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
 
           <CompareModal
             open={compareOpen}
+            density={density}
             files={compareLiveFiles ?? compareFiles}
             recovery={compareRecovery}
             deleted={compareDeleted}

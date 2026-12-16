@@ -584,12 +584,10 @@ impl Catalog {
         for asset in &mut self.assets {
             asset.variants.clear();
         }
-        /* maxClientExclusive 是新体系的范围上限；旧端字段表没有它，交付面投影剔除。
-        源规则表与内核产物仍保留完整范围，新客户端照常判定。 */
+        /* 0.0.18 的 Catalog 没有 compatibilityRules 字段，也不是 deny_unknown_fields：
+        范围上下界不会被旧端拒收。preview 范围必须随交付目录下发，否则 dev 客户端
+        只能回退到正式范围。 */
         for rule in &mut self.compatibility_rules {
-            rule.max_client_exclusive = None;
-            rule.preview_min_client = None;
-            rule.preview_max_client_exclusive = None;
             rule.baseline_fields.clear();
         }
         /* fieldManifest 是新端工作台的判据，旧端不认识；交付面不携带。 */
@@ -1382,10 +1380,28 @@ mod tests {
             catalog.assets.iter().any(|a| !a.variants.is_empty()),
             "真源本来有 variants，投影才有意义"
         );
+        let preview_range = catalog
+            .compatibility_rules
+            .iter()
+            .find(|r| r.preview_min_client.is_some())
+            .map(|r| {
+                (
+                    r.preview_min_client.clone(),
+                    r.preview_max_client_exclusive.clone(),
+                )
+            })
+            .expect("源规则表登记了 preview 范围");
         catalog.catalog_id = Some("support-ease".to_owned());
         catalog.project_for_delivery();
         assert!(catalog.assets.iter().all(|a| a.variants.is_empty()));
         assert_eq!(catalog.publish_serial, Some(LEGACY_DELIVERY_PUBLISH_SERIAL));
+        assert!(
+            catalog.compatibility_rules.iter().any(|r| (
+                r.preview_min_client.clone(),
+                r.preview_max_client_exclusive.clone()
+            ) == preview_range),
+            "交付投影后 preview 范围必须仍在，dev 客户端要靠它显示适用范围"
+        );
         let json = catalog.to_pretty_json().unwrap();
         assert!(!json.contains("\"variants\""));
         assert!(json.contains("\"publishSerial\": 2"));

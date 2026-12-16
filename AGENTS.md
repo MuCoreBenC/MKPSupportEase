@@ -22,6 +22,9 @@
 - 闸：`check-file-truth.mjs`（`npm run lint`）拦未登记文件、手填摘要与半状态；
   `scripts/hooks/pre-commit` 闸⑧检测资产源暂存后调用同一生成器并暂存生成物。
   工作台资产库只是这张台账的编辑器，保存后仍需遵守这条同笔提交规则。
+- AI 改过预设源 TOML / 交付字节后，必须同笔生成、对齐发布凭据（工作台「更新发布凭据」或
+  `presets generate`）、跑 `presets verify`；不许手改 `manifest.json`，也不许把
+  「凭据失效」当成可发布的正常状态。
 
 ## 1.5 客户端存储
 

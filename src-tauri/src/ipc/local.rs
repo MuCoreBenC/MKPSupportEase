@@ -410,20 +410,7 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
                         ..Default::default()
                     }
                 });
-                let legacy = runtime::preset_legacy::detect(
-                    identity.as_ref(),
-                    f.source.as_ref(),
-                    &f.path,
-                    &f.file_name,
-                );
                 let record = records_by_path.get(&f.path);
-                let trusted_cloud = runtime::preset_legacy::trusted_cloud_file(
-                    &catalog,
-                    record,
-                    entry,
-                    identity.as_ref(),
-                    f.source.as_ref(),
-                );
                 let content_compat = if f.kind == Some(runtime::catalog::kind::PRESET) {
                     disk_text
                         .as_deref()
@@ -447,14 +434,23 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
                     baseline_missing,
                     ledger_missing,
                 );
-                let policy = runtime::preset_update_policy::decide(
-                    &runtime::preset_update_policy::UpdatePolicyInput {
+                let assessment = runtime::preset_update_policy::assess_local_update(
+                    &runtime::preset_update_policy::LocalUpdateFacts {
+                        identities: &identities,
+                        path: &f.path,
+                        file_name: &f.file_name,
+                        tail: f.source.as_ref(),
+                        content_id_hint: hint,
                         content: &content_compat,
-                        legacy,
-                        cloud_target: trusted_cloud.as_deref(),
+                        catalog: &catalog,
+                        record,
+                        provenance: entry,
                         repairs,
                     },
                 );
+                let legacy = assessment.legacy;
+                let trusted_cloud = assessment.cloud_file;
+                let policy = assessment.decision;
                 let updates_content = f.kind == Some(runtime::catalog::kind::PRESET);
                 let legacy_modified = if legacy.is_some() {
                     match runtime::baseline::read_origin_bytes(&internal, &f.path)

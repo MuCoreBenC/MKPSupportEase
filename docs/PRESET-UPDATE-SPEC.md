@@ -214,3 +214,6 @@ release version + 该版发布时间；「当前发布」按**来源资产键**�
 - 无法可信定位云端对应文件时：结论 `CannotLocate`，明确提示无法定位对应新版，不提供盲目替换。
 - `legacyModified` 在 `ReplaceLegacy` 框内用于提醒「旧版包含用户修改的参数，替换后可在回收站通过参数对比找回」，不影响决策类型。
 - 规则逐行测试：`src-tauri/src/runtime/preset_update_policy.rs` 的 `decide` 单元测试。
+- **同一份事实、同一个结论**：列表 DTO（`ipc/local.rs`）与「移入回收站并更新」命令（`ipc/catalog.rs`）都必须走 `runtime::preset_update_policy::assess_local_update`，不再各自拼身份解析、旧布局识别与可信云端映射的输入；身份一律按文件尾 `[mkp_source].identity_id` 锚点解析，不受同路径重复身份的顺序影响。
+- **单按钮回退**：界面只有一颗「更新」。替换命令执行时后端重新判定为 `NormalUpdate`，前端在同一趟操作里自动转普通更新，不提示用户去找另一颗不存在的按钮；只有确实无法继续时才显示真实错误。
+- 版本一致但后端判定来源需重建时，状态文案写「需要重建来源」并保留那颗「更新」；不再同时出现「已是最新」与有效更新按钮。

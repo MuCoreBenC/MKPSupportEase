@@ -5956,10 +5956,10 @@ note = "需要替换但可信记录无法确定云端对应文件"
 
 ["ui.runtime.replace.605"]
 code = "E_PRESET_REPLACE_005"
-text = "这份预设内容结构兼容，请使用普通更新"
-text_en = "This preset's content structure is compatible; use the normal update"
-text_zh_tw = "這份預設內容結構相容，請使用一般更新"
-text_ja = "このプリセットは構造互換のため通常の更新を使用してください"
+text = "这份预设不需要重建来源，请重试更新"
+text_en = "This preset does not need a source rebuild; retry the update"
+text_zh_tw = "這份預設不需要重建來源，請重試更新"
+text_ja = "このプリセットはソースの再構築が不要です。更新を再試行してください"
 params = []
-note = "替换入口收到 NormalUpdate 决策时拒绝"
+note = "替换入口收到 NormalUpdate 决策时拒绝；客户端会自动接普通更新，这一句只作兜底"
 

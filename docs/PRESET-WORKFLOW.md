@@ -23,6 +23,7 @@
 | `presets check` | 跑发布闸（结构 / 引用 / 交付约束） | 否 | 否 | 0 / 2 |
 | `presets generate [--all]` | 跑生成器、重算 catalog | 是 | **否** | 0 / 2 |
 | `presets diff` | 盘上 vs "真生成会写成什么" | 否 | 否 | 0（有差异也 0） |
+| `presets credentials` | 按盘上真字节重写 manifest（与工作台按钮同一内核） | 是 | 否 | 0 / 1 |
 | `presets verify` | catalog / manifest / 账本 / SHA 一致性 | 否 | 否 | 0 / 1 |
 | `presets publish --dry-run` | 预演说会写成第几号 | **否** | 否 | 0 / 2 |
 | `presets publish` | 正式发布事务 | 是 | **是** | 0 / 1 / 2 |
@@ -53,6 +54,12 @@ cargo run --bin presets --features workbench -- publish
 
 第 4 步之后 `catalog.json` 的 `revision` 会变（内容变了），但
 `publishSerial` **不变** —— 那正是"改了但没发"的盘上样子。
+
+**改过预设字节（包括 AI 改 `presets/assets/**` / `presets/**/*.toml` 后生成）必须同笔做完
+第 4、5 步。** 工作台里盘上字节变了、`manifest.json` 的 SHA / size 没跟上，就会显示
+「发布凭据已失效」；这时点工作台的「更新发布凭据」，或跑 `presets credentials`
+（两者同一段内核，只重写 `manifest.json`，不推进序号、不写 `source.json`、不提交），
+再跑 `presets verify`。**不许手改 manifest 蒙混过关**，也不许把"凭据失效"当成可以带病发布。
 
 ## 3. 发布事务的状态顺序
 

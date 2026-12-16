@@ -140,7 +140,12 @@ import type { Machine } from '../../api'
 import { longStatText, shortStatText } from '../store/package'
 /* 详情卡双列的中线自适应（量出来的，见那个文件的头注释） */
 import { fitSplitWhenResized } from './splitFit'
-import { hasLocalCompatSituation, rangeText, requirementTextOf } from './presetDetailModel'
+import {
+  hasLocalCompatSituation,
+  localVersionLabelOf,
+  rangeText,
+  requirementTextOf,
+} from './presetDetailModel'
 import { useClientIdentity } from '../shared/clientVersion'
 import { clientBuildLabelOf, isPreviewClient } from '../shared/clientBuildLabel'
 import {
@@ -1133,6 +1138,16 @@ export default function PresetTable({
               const situation = row.localSituation
               const localVersion =
                 situation?.presetVersion ?? row.basedOnFacts?.sourceReleaseVersion ?? null
+              const localVersionLabel = localVersionLabelOf(
+                localVersion,
+                row.basedOnFacts?.devRev ?? null,
+                row.basedOnFacts?.identityKind ?? null,
+              )
+              const localVersionText =
+                localVersion ??
+                (localVersionLabel === null
+                  ? tr(UNKNOWN)
+                  : tr(localVersionLabel.key, localVersionLabel.params))
               /* 最近操作客户端与时间只认同一条最近成功记录；旧数据退回首次下载记录。 */
               const hasLastTx = situation?.lastTransactionAt != null
               const lastKind = hasLastTx
@@ -1202,7 +1217,7 @@ export default function PresetTable({
                       <span className={s.dKey}>
                         {tr('presets.table.detail.key.localVersion')}
                       </span>
-                      <span className={s.dVal}>{localVersion ?? tr(UNKNOWN)}</span>
+                      <span className={s.dVal}>{localVersionText}</span>
                     </div>
                     <div className={s.dRow}>
                       <span className={s.dKey}>

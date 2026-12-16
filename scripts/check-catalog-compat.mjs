@@ -25,6 +25,7 @@ const OLD_ASSET_FIELDS = new Set([
 
 const targets = [
   'presets/delivery/catalog.json',
+  'src-tauri/src/runtime/catalog.generated.json',
   ...['production', 'development', 'testing'].map((s) =>
     `preset-data/${s}/delivery/catalog.json`
   ),
@@ -47,12 +48,29 @@ for (const rel of targets) {
   if ((catalog.catalogId != null) !== (catalog.publishSerial != null)) {
     problems.push(`${rel}: catalogId 与 publishSerial 必须同时存在或同时没有（旧端契约）`)
   }
-  const assets = Array.isArray(catalog.assets) ? catalog.assets : []
-  for (const [i, asset] of assets.entries()) {
-    for (const key of Object.keys(asset)) {
-      if (!OLD_ASSET_FIELDS.has(key)) {
-        problems.push(`${rel}: assets[${i}] 含旧端未知字段 ${key}`)
+  /* 随包目录是未投影的内核产物，variants 留着是设计；只有交付面要过旧端字段表。 */
+  if (!rel.endsWith('catalog.generated.json')) {
+    const assets = Array.isArray(catalog.assets) ? catalog.assets : []
+    for (const [i, asset] of assets.entries()) {
+      for (const key of Object.keys(asset)) {
+        if (!OLD_ASSET_FIELDS.has(key)) {
+          problems.push(`${rel}: assets[${i}] 含旧端未知字段 ${key}`)
+        }
       }
+    }
+  }
+  if (typeof catalog.structureSignature === 'string' && catalog.structureSignature !== '') {
+    const rule = (Array.isArray(catalog.compatibilityRules) ? catalog.compatibilityRules : [])
+      .find((r) => r.signature === catalog.structureSignature)
+    if (rule === undefined) {
+      problems.push(`${rel}: 当前结构签名没有 compatibilityRules 登记`)
+    } else if (
+      typeof rule.previewMinClient !== 'string' ||
+      rule.previewMinClient === '' ||
+      typeof rule.previewMaxClientExclusive !== 'string' ||
+      rule.previewMaxClientExclusive === ''
+    ) {
+      problems.push(`${rel}: 当前结构签名缺 preview 范围，dev 客户端会回退显示正式范围`)
     }
   }
 }

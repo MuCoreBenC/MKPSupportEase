@@ -342,6 +342,15 @@ if (!Array.isArray(bundled.compatibilityRules) || bundled.compatibilityRules.len
   fail('随包目录没有 compatibilityRules，无法补回适用范围')
 }
 catalog.compatibilityRules = bundled.compatibilityRules
+const currentRule = catalog.compatibilityRules.find(
+  (r) => r.signature === catalog.structureSignature,
+)
+if (
+  !currentRule?.previewMinClient ||
+  !currentRule.previewMaxClientExclusive
+) {
+  fail('随包目录当前结构签名缺 preview 范围，development 客户端会显示正式范围')
+}
 
 /* 来源更新时间烘焙进交付快照：既有提交时间又有完整 commit 才写，脏数据留空（未知）。
    两字段不进 revision，本地与远端读同一份快照必得同一值。 */

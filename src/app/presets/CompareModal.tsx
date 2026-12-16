@@ -1,56 +1,49 @@
 /*
- * 参数对比台 · v4（2026-10-16 重做，定稿稿 = frontend-lab/lab/preset-compare-gallery.html）。
+ * 参数对比台：按「修改参数」模态框的骨架摆多列参数。
  *
- * # 交互（作者定的三条）
+ * 标题栏与整块工作区沿用 `PresetParamsModal`（`Modal size="full" bodyFill`），
+ * 顶部是 `CategoryPills` + 仅显示差异 + 加一份 + `SearchField`，正文按分区卡片排
+ * 参数行；每行右侧按列并排 132px 值槽（`FieldControl` 同一套控件）。
  *
- *   ① **默认只读** —— 进台值是纯文本（与工作台参数台一致），控件不出现；
- *      底栏右下「进入编辑模式」才进编辑态。
- *      ★ 2026-10-16 统一：这颗原来在**标题栏**（ModalHeadSlot，× 旁边），
- *      作者后来的口径是「进入编辑模式的那个按钮位置也统一一下」——挪到底栏右下，
- *      与「编辑文件」模态框、修改参数弹窗三处同位。
- *   ② 编辑态才有控件（`FieldControl` form="cell"，与修改参数弹窗**同一份共用件**——
- *      作者：「对比的和修改参数的控件可以复用」）+ 底栏 撤销/重做/放弃并退出/保存。
- *      「放弃并退出」= **作废这一次没保存的改动**、回只读（2026-10-16 作者立的口径，
- *      三个模态框统一；原来是「取消」：丢改动但留在编辑态。词从「退出编辑模式」
- *      改到「放弃并退出」是当天第二版的裁决 —— 见 `EDIT_TEXT.exitMode`）。
- *   ③ 候选**不摊一排 chips**（作者：「他就不该显示那么多 toml，一般只是两个对比的，最多三个」）
- *      —— 右键带进来的两份直接坐列，「＋ 加一份对比」的弹层里才列候选（最多 3 份）。
- *
- * # 排版（gallery 两轮换来的两条铁律）
- *
- *   · **grid 锁列**，不用 `<table>`：mono 长键名（toolhead.first_pen_revitalization_flag）
- *     在 table-layout:fixed 里会把格子挤穿、键名窜进值列（第一轮翻车实录）。
- *     键名列 word-break 断行、值列控件 flex-shrink:0 永不折行。
- *   · 骨架参考工作台「参数台」：搜索参数 → 「仅显示差异 N」→ 分组 chips → 状态徽标列。
- *
- * 撤销/重做是**这一台的本地栈**（与参数页的 useParams 无关 —— 那边编辑的是一份，
- * 这里是 2~3 份各一份草稿）：一次手势 = 一条 UndoEntry（「采用此值」是一批 = 一条）。
+ * 默认只读：点是某一列本地预设的值就进入那一列的编辑（其他列仍可点着切换）；
+ * 回收站列只读，只作为对比来源。差异行整行淡琥珀底 + 左侧竖条。
+ * 撤销/重做是这一台的本地栈（一次手势 = 一条，采用此值也是一条）；保存逐份写回
+ * 本地预设的 `savePresetParams`，保存成功后重读并关闭。
  */
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { CSSProperties, ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, errorText } from '../../api'
-/* `t` 只给**事件回调**用（保存成功/失败的句子在事发那一刻取，语言是对的）；
-   渲染期的字一律走 `tr`，否则切语言不重渲染 */
-import { msg, t, useLocale, useText, useT, type Locale, type Text, type Tr } from '../../i18n'
+import { msg, t, useLocale, useText, useT, type Text, type Tr, type StringKey } from '../../i18n'
 import type {
   CatalogRegistry,
   ParamEdit,
+  ParamMeta,
   PresetParamValues,
   LocalPresetFile,
   RecoveryEntry,
   DeletedPresetRecord,
 } from '../../api'
-import { bi } from '../shared/dataLabel'
+import type { Density } from '../../hooks/useDensity'
+import { FieldControl, FieldLayer } from '../../components/field'
+import { Tip } from '../../components/tooltip'
 import { useSourceRevision } from '../state/deliveryState'
-import { FieldControl } from '../../components/field'
-import type { FieldSchema } from '../../components/field'
-import { boolOf } from '../../components/field/value'
+import CategoryPills from '../params/CategoryPills'
+import SearchField from '../params/SearchField'
+import Highlight from '../params/highlight'
+import { valueText } from '../params/valueText'
+import type { ParamDef } from '../params/useParams'
 import Icon from '../shell/icons'
 import { Modal } from '../../components/modal'
-/* 两态框架那两颗按钮的词（与「编辑文件」/「修改参数」**同一个源**，见那一份的 `EDIT_TEXT`） */
 import { EDIT_TEXT } from './presetTree'
 import { canOpenComparePicker } from './comparePicker'
+import {
+  buildCompareModel,
+  diffKeysOf,
+  dirtyTabsOf,
+  filterCompareSections,
+  tabsForQuery,
+  type CompareRow,
+} from './compareModel'
 import s from './CompareModal.module.css'
 
 /** 最多同时比几份 —— 再多就摆不开了，也不符合"几个版本放一起看"这个用法 */
@@ -65,7 +58,7 @@ export interface CompareCandidate {
   fileName: string
 }
 
-/** 一条手势：一次编辑一格；「采用此值」是一批。`before === undefined` = 原来没有这一格 */
+/** 一条手势：一次编辑一格；「采用此值」也是一条。`before === undefined` = 原来没有这一格 */
 interface UndoEntry {
   path: string
   key: string
@@ -76,91 +69,48 @@ interface UndoEntry {
 /** 列身份色：轴标三色（tokens 现成的 —— 校准页 / 报告页同源） */
 const COL_COLORS = ['var(--accent)', 'var(--axis-y)', 'var(--axis-z)']
 
-/** 一个字段在这张台上长什么样（分组 + 控件 + 顺序） */
-interface CompareRow {
-  key: string
-  label: string
-  unit?: string
-  field: FieldSchema
-  groupId: string
-  groupLabel: string
-  /** 排序：先按分组顺序，再按字段自己声明的组内顺序 */
-  order: number
+const TYPE_TEXT: Record<'float' | 'int' | 'bool' | 'string', StringKey> = {
+  float: 'params.type.float',
+  int: 'params.type.int',
+  bool: 'params.type.bool',
+  string: 'params.type.string',
 }
 
-/**
- * 注册表 → 这台子要的行（分组名与顺序来自 catalog，客户端不排一遍）。
- *
- * **第二种读取路径**：对比台不经过 `useParams`，自己从 `getRuntimeCatalog` 摊一遍。
- * 双语挑一册因此必须走同一个工具（`dataLabel`）—— 2026-10-26 就是这里漏了，
- * 英文界面上整片中文。
- */
-function rowsOf(registry: CatalogRegistry, locale: Locale): CompareRow[] {
-  const sectionLabel = new Map<string, string>()
-  const sectionOrder = new Map<string, number>()
-  for (const tab of registry.tabs) {
-    for (const sec of tab.sections) {
-      sectionLabel.set(sec.id, bi(sec.label, sec.labelEn, locale))
-      sectionOrder.set(sec.id, sec.order)
-    }
+const OP_TEXT: Record<'eq' | 'neq' | 'gt', string> = { eq: '=', neq: '≠', gt: '>' }
+
+function rangeTextOf(def: ParamDef, tr: Tr): string {
+  const f = def.field
+  if (f.control !== 'number') return '—'
+  const unit = f.unit !== undefined ? ` ${f.unit}` : ''
+  const stepPart = f.step !== undefined ? tr('params.step', { step: f.step, unit }) : ''
+  const bounded = f.min !== undefined || f.max !== undefined
+  if (!bounded) {
+    return stepPart === '' ? tr('params.noRange') : tr('params.noRangeStep', { step: stepPart })
   }
-  return registry.params
-    .map((p): CompareRow => {
-      const groupId = p.layout.sectionId
-      return {
-        key: p.key,
-        label: bi(p.label, p.labelEn, locale),
-        unit: p.unit,
-        groupId,
-        groupLabel: sectionLabel.get(groupId) ?? groupId,
-        order: (sectionOrder.get(groupId) ?? 0) * 1000 + p.layout.order,
-        field: {
-          key: p.key,
-          label: bi(p.label, p.labelEn, locale),
-          desc: bi(p.desc, p.descEn, locale),
-          control:
-            p.uiComponent === 'number'
-              ? 'number'
-              : p.uiComponent === 'switch'
-                ? 'switch'
-                : p.uiComponent === 'segmented' || p.uiComponent === 'select'
-                  ? 'choice'
-                  : p.uiComponent === 'gcode'
-                    ? 'gcode'
-                    : 'text',
-          unit: p.unit,
-          min: p.min,
-          max: p.max,
-          step: p.step,
-          choices: p.choices?.map((c) => ({
-            value: c.value,
-            label: bi(c.label, c.labelEn, locale),
-            deprecated: c.deprecated === true ? true : undefined,
-          })),
-        },
-      }
-    })
-    .sort((a, b) => a.order - b.order)
+  const lo = f.min === undefined ? tr('params.unbounded') : String(f.min)
+  const hi = f.max === undefined ? tr('params.unbounded') : String(f.max)
+  return stepPart === '' ? `${lo} ~ ${hi}${unit}` : `${lo} ~ ${hi}${unit} · ${stepPart}`
 }
 
-/** 只读态的纯文本值（编辑态才出现控件 —— 作者：「默认是不能改参数的」） */
+function choicesTextOf(def: ParamDef, tr: Tr): string {
+  if (def.field.control === 'switch') return tr('params.switchRange')
+  if (def.field.control === 'choice') {
+    return (def.field.choices ?? []).map((c) => c.label).join(' / ')
+  }
+  return rangeTextOf(def, tr)
+}
+
+/** 只读态的一格值（gcode 显示首行，避免把整段多行文本铺在 132px 里） */
 function roTextOf(row: CompareRow, raw: string, tr: Tr): string {
-  switch (row.field.control) {
-    case 'switch':
-      return boolOf(raw) ? tr('presets.cmp.on') : tr('presets.cmp.off')
-    case 'choice':
-      return row.field.choices?.find((c) => c.value === raw)?.label ?? raw
-    case 'gcode':
-      return tr('presets.cmp.lines', {
-        count: raw.split('\n').filter((l) => l.trim() !== '').length,
-      })
-    default:
-      return raw
+  if (row.def.field.control === 'gcode') {
+    return raw.split('\n')[0] || tr('presets.cmp.empty')
   }
+  return valueText(row.def, raw, tr)
 }
 
 interface Props {
   open: boolean
+  density?: Density
   /** 可比较的当前预设（用户自己的预设，读得出来的 MKP 预设） */
   files: LocalPresetFile[]
   /** 回收站候选（只读来源：可对比、可采用值到当前预设，不可原地保存） */
@@ -180,6 +130,7 @@ interface Props {
 
 export default function CompareModal({
   open,
+  density = 'compact',
   files,
   recovery = [],
   deleted = [],
@@ -196,18 +147,20 @@ export default function CompareModal({
   const [loaded, setLoaded] = useState<Record<string, PresetParamValues>>({})
   const [draft, setDraft] = useState<Record<string, Record<string, string>>>({})
   const [registry, setRegistry] = useState<CatalogRegistry | null>(null)
+  const [metaList, setMetaList] = useState<ParamMeta[]>([])
   const [busy, setBusy] = useState(false)
   /** 这张台子自己的"没成"那句话（存键，渲染时再翻） */
   const [problem, setProblem] = useState<Text | null>(null)
 
-  /* 只读 / 编辑（作者：「默认是不能改参数的，加一个编辑或者修改按钮才能改」） */
-  const [editing, setEditing] = useState(false)
-  /** 本地撤销栈：一次手势一条（「采用此值」一批也是一条） */
+  /* 只读 / 按列编辑：`editCol` 正在编辑的那一列（candidate key，只可能是本地预设） */
+  const [editCol, setEditCol] = useState<string | null>(null)
+  /** 本地撤销栈：一次手势一条 */
   const [past, setPast] = useState<UndoEntry[][]>([])
   const [future, setFuture] = useState<UndoEntry[][]>([])
   const [query, setQuery] = useState('')
   const [onlyDiff, setOnlyDiff] = useState(false)
-  const [groupTab, setGroupTab] = useState<string>('all')
+  const [tabId, setTabId] = useState('')
+  const [expandedKey, setExpandedKey] = useState<string | null>(null)
   const [addOpen, setAddOpen] = useState(false)
   const addRef = useRef<HTMLDivElement>(null)
 
@@ -222,12 +175,12 @@ export default function CompareModal({
       ...recovery
         .filter((r) => r.canCompare !== false)
         .map((r) => ({
-        key: `recovery:${r.id}`,
-        kind: 'recovery' as const,
-        path: `recovery:${r.id}`,
-        recoveryId: r.id,
-        fileName: r.fileName,
-      })),
+          key: `recovery:${r.id}`,
+          kind: 'recovery' as const,
+          path: `recovery:${r.id}`,
+          recoveryId: r.id,
+          fileName: r.fileName,
+        })),
     ],
     [files, recovery],
   )
@@ -260,15 +213,17 @@ export default function CompareModal({
   /* 换过数据源 ⇒ 注册表（字段中文名 / 分组名）按新目录重读，见下面那条 effect */
   const sourceRevision = useSourceRevision()
 
-  /* 打开时读一次注册表（字段定义 + 分组名 —— 与参数页同一份来源） */
+  /* 打开时读一次注册表与字段元信息（与参数页同一份来源） */
   useEffect(() => {
     if (!open) return
     let alive = true
     /* 换源代次只当"该重读"的开关 —— 值本身不参与这一趟计算 */
     void sourceRevision
-    void api.getRuntimeCatalog().then(
-      (c) => {
-        if (alive) setRegistry(c.registry)
+    void Promise.all([api.getRuntimeCatalog(), api.getParamMeta()]).then(
+      ([c, metas]) => {
+        if (!alive) return
+        setRegistry(c.registry)
+        setMetaList(metas)
       },
       () => {
         if (alive) setProblem(msg('presets.cmp.registryFailed'))
@@ -281,17 +236,17 @@ export default function CompareModal({
 
   /*
    * 关掉就收回编辑态与小开关。**草稿的清理在下面「打开那一下」**（`justOpened` 的 first
-   * 分支）—— 两处合起来的结果：**下次打开是一台干净的只读台**（草稿不跨开关保留，
-   * 所以也永远不会出现"重开时还挂着未保存改动"这一幕）。
+   * 分支）—— 两处合起来的结果：**下次打开是一台干净的只读台**。
    */
   useEffect(() => {
     if (open) return
-    setEditing(false)
+    setEditCol(null)
     setPast([])
     setFuture([])
     setQuery('')
     setOnlyDiff(false)
-    setGroupTab('all')
+    setTabId('')
+    setExpandedKey(null)
     setAddOpen(false)
   }, [open])
 
@@ -310,9 +265,13 @@ export default function CompareModal({
     setProblem(null)
     if (first) {
       setDraft({})
-      setEditing(false)
+      setEditCol(null)
       setPast([])
       setFuture([])
+      setQuery('')
+      setOnlyDiff(false)
+      setTabId('')
+      setExpandedKey(null)
     }
     setPicked((cur) => {
       if (first) {
@@ -339,9 +298,10 @@ export default function CompareModal({
     })
   }, [open, candidates, candidateOf, normalizeKey, preselect])
 
-  const rows = useMemo(
-    () => (registry === null ? [] : rowsOf(registry, locale)),
-    [registry, locale],
+  /* 字段模型：catalog registry + 元信息按当前语言摊开 */
+  const model = useMemo(
+    () => (registry === null ? null : buildCompareModel(registry, metaList, locale)),
+    [registry, metaList, locale],
   )
 
   const loadCandidate = useCallback(
@@ -400,6 +360,12 @@ export default function CompareModal({
     return () => document.removeEventListener('mousedown', onDown)
   }, [addOpen])
 
+  /* 移出或不再是本地列时，退出那一列的编辑 */
+  useEffect(() => {
+    if (editCol === null) return
+    if (!picked.includes(editCol) || !isLocal(editCol)) setEditCol(null)
+  }, [picked, editCol, isLocal])
+
   const valueAt = useCallback(
     (path: string, key: string): string | undefined =>
       draft[path]?.[key] ?? loaded[path]?.values[key],
@@ -409,12 +375,68 @@ export default function CompareModal({
   const dirtyOf = useCallback((key: string) => Object.keys(draft[key] ?? {}).length, [draft])
 
   const dirtyTotal = picked.reduce((n, p) => n + (isLocal(p) ? dirtyOf(p) : 0), 0)
+  const localPicked = picked.some((p) => isLocal(p))
+
+  const allTabs = useMemo(
+    () => (model === null ? [] : tabsForQuery(model, query, picked, valueAt)),
+    [model, query, picked, valueAt],
+  )
+  /*
+   * 没搜索时把当前这几列里一条参数都没有的分类收掉（机型专属分类在跨机型对比里
+   * 常常整类为空）；搜索时保留全部，免得按分类切换时胶囊跟着消失。
+   */
+  const tabs = useMemo(() => {
+    if (query.trim() !== '') return allTabs
+    const nonEmpty = allTabs.filter((t) => t.count > 0)
+    return nonEmpty.length > 0 ? nonEmpty : allTabs.slice(0, 1)
+  }, [allTabs, query])
+  const dirtyTabs = useMemo(
+    () => (model === null ? new Set<string>() : dirtyTabsOf(model, draft)),
+    [model, draft],
+  )
+  const diffKeys = useMemo(
+    () => (model === null ? new Set<string>() : diffKeysOf(model, picked, valueAt)),
+    [model, picked, valueAt],
+  )
+  const diffCount = diffKeys.size
+  const currentTab = useMemo(() => {
+    if (tabs.length === 0) return ''
+    if (tabs.some((t) => t.id === tabId)) return tabId
+    return tabs[0]?.id ?? ''
+  }, [tabs, tabId])
+  const filtered = useMemo(
+    () =>
+      model === null
+        ? { sections: [], crossTab: false }
+        : filterCompareSections(model, {
+            query,
+            onlyDiff,
+            tabId: currentTab,
+            picked,
+            valueAt,
+            diffKeys,
+          }),
+    [model, query, onlyDiff, currentTab, picked, valueAt, diffKeys],
+  )
 
   /* ---------- 列的增删（候选只在弹层里出现） ---------- */
 
   const removePick = (key: string) => {
     if (picked.length <= 2) return
     setPicked((cur) => cur.filter((p) => p !== key))
+    setDraft((cur) => {
+      if (!(key in cur)) return cur
+      const next = { ...cur }
+      delete next[key]
+      return next
+    })
+    const clearPath = (stack: UndoEntry[][]) =>
+      stack
+        .map((batch) => batch.filter((entry) => entry.path !== key))
+        .filter((batch) => batch.length > 0)
+    setPast(clearPath)
+    setFuture(clearPath)
+    if (editCol === key) setEditCol(null)
   }
 
   const availableCandidates = candidates.filter((c) => !picked.includes(c.key))
@@ -425,12 +447,16 @@ export default function CompareModal({
     setAddOpen(false)
   }
 
-  /* ---------- 改值（编辑态） + 本地撤销/重做 ---------- */
+  /* ---------- 改值（按列编辑） + 本地撤销/重做 ---------- */
 
-  /** 记一条手势（batch = 一次手势动过的格子；「采用此值」一批也是一条） */
   const pushUndo = (batch: UndoEntry[]) => {
     setPast((p) => [...p, batch])
     setFuture([])
+  }
+
+  const startEdit = (key: string) => {
+    if (!isLocal(key)) return
+    setEditCol(key)
   }
 
   const edit = (key: string, paramKey: string, next: string) => {
@@ -441,22 +467,19 @@ export default function CompareModal({
     pushUndo([{ path: key, key: paramKey, before, after: next }])
   }
 
-  /** **采用此值**：把这一格的值复制到本地当前预设列（回收站列只读，只作为来源） */
-  const adopt = (key: string, from: string, value: string) => {
-    const targets = picked.filter(
-      (p) => p !== from && isLocal(p) && loaded[p]?.values[key] !== undefined,
-    )
-    if (targets.length === 0) return
-    const batch: UndoEntry[] = []
-    setDraft((cur) => {
-      const next = { ...cur }
-      for (const path of targets) {
-        batch.push({ path, key, before: next[path]?.[key], after: value })
-        next[path] = { ...(next[path] ?? {}), [key]: value }
-      }
-      return next
-    })
-    pushUndo(batch)
+  /** **采用此值**：把来源列这一格复制到当前正在编辑的本地列 */
+  const adopt = (fromPath: string, paramKey: string, value: string) => {
+    const target = editCol
+    if (target === null || target === fromPath || !isLocal(target)) return
+    if (!picked.includes(fromPath) || !picked.includes(target)) return
+    if (loaded[target]?.values[paramKey] === undefined) return
+    const before = valueAt(target, paramKey)
+    if (before === value) return
+    setDraft((cur) => ({
+      ...cur,
+      [target]: { ...(cur[target] ?? {}), [paramKey]: value },
+    }))
+    pushUndo([{ path: target, key: paramKey, before, after: value }])
   }
 
   const undo = () => {
@@ -523,9 +546,6 @@ export default function CompareModal({
           ),
         ),
       )
-      if (!host) {
-        /* host 无关：状态照常更新 */
-      }
       setLoaded((cur) => {
         const next = { ...cur }
         for (const v of again) next[v.path] = v
@@ -533,6 +553,10 @@ export default function CompareModal({
       })
       setBusy(false)
       if (failed.length === 0) {
+        setDraft({})
+        setPast([])
+        setFuture([])
+        setEditCol(null)
         onSaved(
           t('presets.cmp.savedOk', {
             names: targets.map(nameOf).join(t('presets.cmp.savedSep')),
@@ -550,181 +574,64 @@ export default function CompareModal({
     })()
   }
 
-  const groups = useMemo(() => {
-    const out: { id: string; label: string; rows: CompareRow[] }[] = []
-    for (const row of rows) {
-      const last = out[out.length - 1]
-      if (last !== undefined && last.id === row.groupId) last.rows.push(row)
-      else out.push({ id: row.groupId, label: row.groupLabel, rows: [row] })
+  const discardAndExit = () => {
+    setDraft({})
+    setPast([])
+    setFuture([])
+    setEditCol(null)
+  }
+
+  /* ---------- 渲染 ---------- */
+
+  const subtitle =
+    picked.length > 0 ? picked.map(nameOf).join(tr('presets.cmp.nameJoin')) : undefined
+
+  const columnProblems: string[] = []
+  for (const path of picked) {
+    const prob = loaded[path]?.problem
+    if (prob !== undefined && prob !== null && prob !== '') {
+      columnProblems.push(tr('presets.cmp.readFailed', { name: nameOf(path), detail: prob }))
     }
-    return out
-  }, [rows])
+  }
 
-  /* ---------- 过滤（搜索 / 仅显示差异 / 分组 chips） ---------- */
-
-  const rowDiffers = useCallback(
-    (row: CompareRow) => {
-      const values = picked.map((p) => valueAt(p, row.key))
-      const present = values.filter((v): v is string => v !== undefined)
-      return present.length > 1 && new Set(present).size > 1
-    },
-    [picked, valueAt],
-  )
-
-  const rowMatches = useCallback(
-    (row: CompareRow) => {
-      if (onlyDiff && !rowDiffers(row)) return false
-      const kw = query.trim().toLowerCase()
-      if (kw === '') return true
-      return row.label.toLowerCase().includes(kw) || row.key.toLowerCase().includes(kw)
-    },
-    [onlyDiff, query, rowDiffers],
-  )
-
-  const tabCounts = useMemo(() => {
-    const m = new Map<string, number>()
-    let all = 0
-    for (const row of rows) {
-      if (!rowMatches(row)) continue
-      m.set(row.groupId, (m.get(row.groupId) ?? 0) + 1)
-      all++
-    }
-    return { m, all }
-  }, [rows, rowMatches])
-
-  /* ---------- 底栏（两态，与「编辑文件」/「修改参数」同一套框架） ---------- */
-
-  /*
-   * ★ 2026-10-16 统一（作者：「不管是对比还是那个修改参数，他们的那个编辑模式布局
-   *   几乎都要一样……进入编辑模式的那个按钮位置也统一一下」）：
-   *
-   *   只读态   左「只读对照」· 右下「进入编辑模式」（原来这颗在**标题栏**，挪下来）
-   *   编辑态   左「未保存的改动（N）」· 右下 撤销 / 重做 / 放弃并退出 / 保存
-   *
-   * 「放弃并退出」= 回只读态 + **作废未保存的改动**（2026-10-16 作者：「退出编辑模式
-   * 就是作废，那些改的都作废，保存了才有」；原来那颗「取消」丢改动但留在编辑态，
-   * 随这一刀退休）。两颗按钮的词都取自 `EDIT_TEXT`（三个模态框同一句话）。
-   */
-  const footer = (
-    <>
-      {editing ? (
-        <>
-          <span className={s.footNote}>
-            {dirtyTotal === 0 ? (
-              tr('presets.cmp.noDirty')
-            ) : (
-              <>
-                {tr('presets.cmp.dirtyCount', { count: dirtyTotal })}
-              </>
-            )}
-          </span>
-          <span className={s.footBtns}>
-            <button
-              type="button"
-              className={s.iconBtn}
-              disabled={past.length === 0 || busy}
-              data-tip={tr('presets.cmp.undoTitle')}
-              aria-label={tr('presets.cmp.undo')}
-              onClick={undo}
-            >
-              <Icon name="undo" size={15} />
-            </button>
-            <button
-              type="button"
-              className={s.iconBtn}
-              disabled={future.length === 0 || busy}
-              data-tip={tr('presets.cmp.redo')}
-              aria-label={tr('presets.cmp.redo')}
-              onClick={redo}
-            >
-              <Icon name="redo" size={15} />
-            </button>
-            <button
-              type="button"
-              className={s.textBtn}
-              disabled={busy}
-              data-tip={tr(EDIT_TEXT.exitTitle)}
-              onClick={() => {
-                /*
-                 * **那一颗 = 作废**（作者 2026-10-16：「没有保存的话，退出编辑模式
-                 * 就是作废，那些改的都作废，保存了才有」）——与「编辑文件」/「修改参数」
-                 * 三处同一个口径。本来这台就是"打开那一下清草稿"（见 `justOpened`），
-                 * 这一步与它同一条路。
-                 */
-                setDraft({})
-                setPast([])
-                setFuture([])
-                setEditing(false)
-              }}
-            >
-              {tr(EDIT_TEXT.exitMode)}
-            </button>
-            <button
-              type="button"
-              className={s.primary}
-              onClick={save}
-              disabled={busy || dirtyTotal === 0}
-            >
-              {busy ? tr('presets.cmp.saving') : tr('presets.cmp.save')}
-            </button>
-          </span>
-        </>
-      ) : (
-        <>
-          <span className={s.footNote}>{tr('presets.cmp.readonlyNote')}</span>
-          <button
-            type="button"
-            className={s.primary}
-            disabled={busy || picked.length < 2 || !picked.some((p) => isLocal(p))}
-            title={
-              picked.some((p) => isLocal(p))
-                ? tr('presets.cmp.enterTitle')
-                : tr('presets.cmp.recoveryReadonly')
-            }
-            onClick={() => setEditing(true)}
-          >
-            {tr(EDIT_TEXT.enterMode)}
-          </button>
-        </>
-      )}
-    </>
-  )
-
-  const gridStyle = { '--n': picked.length } as CSSProperties
-
-  const body: ReactNode = (
-    <>
-      {problem !== null && <p className={s.problem}>{say(problem)}</p>}
-
-      {picked.length < 2 ? (
+  const body =
+    model === null ? (
+      <div className={s.stateWrap}>
+        {problem !== null ? (
+          <p className={s.problem}>{say(problem)}</p>
+        ) : (
+          <p className={s.loading}>{tr('params.loadingPack')}</p>
+        )}
+      </div>
+    ) : picked.length < 2 ? (
+      <div className={s.stateWrap}>
         <p className={s.note}>{tr('presets.cmp.needTwo')}</p>
-      ) : (
-        <>
-          {/* 工具行：搜索 + 仅显示差异 + 计数 + 加一份（候选只在弹层里） */}
-          <div className={s.tools}>
-            <input
-              className={s.search}
-              placeholder={tr('presets.cmp.searchPlaceholder')}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
+      </div>
+    ) : (
+      <>
+        <div className={s.bar}>
+          <CategoryPills
+            tabs={tabs}
+            current={currentTab}
+            dirty={dirtyTabs}
+            onSelect={setTabId}
+          />
+          <div className={s.barRight}>
             <button
               type="button"
-              className={onlyDiff ? `${s.onlyDiff} ${s.on}` : s.onlyDiff}
-              onClick={() => setOnlyDiff((v) => !v)}
+              className={onlyDiff ? `${s.diffPill} ${s.on}` : s.diffPill}
+              aria-pressed={onlyDiff}
               data-tip={tr('presets.cmp.onlyDiffTitle')}
+              data-debug-id="presets.compare.onlydiff"
+              onClick={() => setOnlyDiff((v) => !v)}
             >
-              <span className={s.sw} />
-              {tr('presets.cmp.onlyDiff')} <span className={s.cnt}>{tabCounts.all}</span>
+              {tr('presets.cmp.onlyDiff')} <b>{diffCount}</b>
             </button>
-            <span className={s.toolsCnt}>
-              {tr('presets.cmp.total', { count: tabCounts.all })}
-            </span>
-            <span className={s.toolsGap} />
             <div className={s.addWrap} ref={addRef}>
               <button
                 type="button"
                 className={s.addBtn}
+                data-debug-id="presets.compare.add"
                 disabled={
                   !canOpenComparePicker(
                     picked.length,
@@ -786,9 +693,7 @@ export default function CompareModal({
                             title={tr('presets.cmp.source.deletedHint')}
                           >
                             <span className={s.addDeletedName}>{d.name}</span>
-                            <span>
-                              {tr('presets.cmp.source.deletedHint')}
-                            </span>
+                            <span>{tr('presets.cmp.source.deletedHint')}</span>
                           </button>
                         ))}
                       </>
@@ -797,35 +702,28 @@ export default function CompareModal({
                 </div>
               )}
             </div>
+            <div className={s.searchSlot}>
+              <SearchField value={query} density={density} onChange={setQuery} />
+            </div>
           </div>
+        </div>
 
-          {/* 分组 chips（工作台「全部 73 / 偏移 5 …」同构） */}
-          <div className={s.tabs}>
-            <button
-              type="button"
-              className={groupTab === 'all' ? `${s.tab} ${s.on}` : s.tab}
-              onClick={() => setGroupTab('all')}
-            >
-              {tr('presets.cmp.allTab')} <span className={s.n}>{tabCounts.all}</span>
-            </button>
-            {groups.map((g) => (
-              <button
-                key={g.id}
-                type="button"
-                className={groupTab === g.id ? `${s.tab} ${s.on}` : s.tab}
-                onClick={() => setGroupTab(g.id)}
-              >
-                {g.label} <span className={s.n}>{tabCounts.m.get(g.id) ?? 0}</span>
-              </button>
+        {(problem !== null || columnProblems.length > 0) && (
+          <div className={s.problems}>
+            {problem !== null && <p className={s.problem}>{say(problem)}</p>}
+            {columnProblems.map((line, i) => (
+              <p key={i} className={s.problem}>
+                {line}
+              </p>
             ))}
           </div>
+        )}
 
-          <div className={s.grid} style={gridStyle}>
-            {/* 列头 = 槽位：色点 + 文件名 + ✕（两份时钉死，✕ 不出） */}
-            <div className={s.thead}>
-              <span className={s.hkey}>{tr('presets.cmp.keyHeader')}</span>
+        <div className={s.colHead}>
+          <div className={s.colHeadInner}>
+            <div className={s.colCaps}>
               {picked.map((path, i) => (
-                <span key={path} className={s.hcol}>
+                <span key={path} className={s.fileCap}>
                   <i
                     className={s.dot}
                     style={{
@@ -833,153 +731,321 @@ export default function CompareModal({
                         candidateOf(path)?.kind === 'recovery' ? '#f59e0b' : COL_COLORS[i],
                     }}
                   />
-                  <span className={s.nm} data-tip={nameOf(path)}>
+                  <span className={s.fileName} data-tip={nameOf(path)}>
                     {nameOf(path)}
                     {candidateOf(path)?.kind === 'recovery'
                       ? ` · ${tr('presets.cmp.source.recovery')}`
                       : ''}
                   </span>
-                  <span className={s.ops}>
+                  {picked.length > 2 && (
                     <button
                       type="button"
-                      className={s.op}
-                      disabled={picked.length <= 2}
-                      title={
-                        picked.length <= 2
-                          ? tr('presets.cmp.removeMin')
-                          : tr('presets.cmp.removeTitle')
-                      }
+                      className={s.fileRem}
+                      aria-label={tr('presets.cmp.removeTitle')}
+                      data-tip={tr('presets.cmp.removeTitle')}
+                      data-debug-id="presets.compare.removecolumn"
                       onClick={() => removePick(path)}
                     >
-                      <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>
+                      <Icon name="close" size={11} />
                     </button>
-                  </span>
-                  {dirtyOf(path) > 0 && (
-                    <span className={s.op} style={{ cursor: 'default', opacity: 1 }} title="">
-                      {dirtyOf(path)}
-                    </span>
                   )}
                 </span>
               ))}
-              <span className={s.hst}>{tr('presets.cmp.statusHeader')}</span>
             </div>
-            <div className={s.gridBody}>
+          </div>
+        </div>
 
-            {groups.map((g) => {
-              const visible = g.rows.filter(rowMatches)
-              if (groupTab !== 'all' && groupTab !== g.id) return null
-              if (visible.length === 0) return null
-              return (
-                <Fragment key={g.id}>
-                  <div className={`${s.grow} ${s.groupRow}`}>
-                    <span>{g.label}</span>
-                  </div>
-                  {visible.map((row) => {
-                    const differs = rowDiffers(row)
+        <div className={s.body}>
+          {filtered.sections.length === 0 ? (
+            <p className={s.emptyText}>{tr('params.noMatch')}</p>
+          ) : (
+            filtered.sections.map((sec) => (
+              <section key={sec.id} className={s.card}>
+                <h3 className={s.cardTitle}>
+                  <Highlight text={sec.label} query={query} />
+                  {filtered.crossTab && <span className={s.cardTab}>{sec.tabLabel}</span>}
+                </h3>
+                <div className={s.cardBody}>
+                  {sec.rows.map((row) => {
+                    const differs = diffKeys.has(row.key)
+                    const expanded = expandedKey === row.key
+                    const valueType = row.def.meta?.valueType ?? 'string'
                     return (
-                      <div key={row.key} className={`${s.grow}${differs ? ` ${s.diff}` : ''}`}>
-                        <span className={s.keyCell}>
-                          <span className={s.keyLabel}>
-                            {row.label}
-                            {row.unit !== undefined && row.unit !== '' && (
-                              <span className={s.unit}>{row.unit}</span>
-                            )}
-                          </span>
-                          <span className={s.keyPath}>{row.key}</span>
-                        </span>
-                        {picked.map((path) => {
-                          const value = valueAt(path, row.key)
-                          const targets =
-                            editing && differs && value !== undefined
-                              ? picked.filter(
-                                  (p) =>
-                                    p !== path &&
-                                    isLocal(p) &&
-                                    loaded[p]?.values[row.key] !== undefined,
-                                )
-                              : []
-                          return (
-                            <span key={path} className={s.cell}>
-                              {value === undefined ? (
-                                <span className={s.absent}>{tr('presets.cmp.na')}</span>
-                              ) : !editing || !isLocal(path) ? (
-                                <span className={s.ro}>
-                                  <span className={row.field.control === 'number' ? s.ro : s.ro}>
-                                    <span
-                                      className={
-                                        row.field.control === 'number' || row.field.control === 'text'
-                                          ? `${s.ro} ${s.mono}`
-                                          : s.ro
-                                      }
-                                    >
-                                      {roTextOf(row, value, tr)}
-                                    </span>
-                                  </span>
+                      <div
+                        key={row.key}
+                        className={s.rowWrap}
+                        data-key={row.key}
+                        data-diff={differs || undefined}
+                        data-open={expanded || undefined}
+                        data-dep={row.def.deprecated || undefined}
+                      >
+                        <div className={s.row}>
+                          <button
+                            type="button"
+                            className={s.left}
+                            aria-expanded={expanded}
+                            onClick={(e) => {
+                              const sel = window.getSelection()
+                              if (
+                                sel !== null &&
+                                !sel.isCollapsed &&
+                                sel.anchorNode !== null &&
+                                e.currentTarget.contains(sel.anchorNode)
+                              ) {
+                                return
+                              }
+                              setExpandedKey((cur) => (cur === row.key ? null : row.key))
+                            }}
+                          >
+                            <span className={s.labelWrap}>
+                              <span className={s.head}>
+                                <span className={s.label}>
+                                  <Highlight text={row.def.label} query={query} />
                                 </span>
-                              ) : row.field.control === 'gcode' ? (
-                                <span className={s.gcode}>
-                                  {value.split('\n')[0] || tr('presets.cmp.empty')}
-                                  {value.includes('\n') && <span className={s.absent}>…</span>}
-                                </span>
-                              ) : (
-                                <FieldControl
-                                  field={row.field}
-                                  raw={value}
-                                  form="cell"
-                                  onChange={(next) => edit(path, row.key, next)}
+                                <Tip
+                                  text={
+                                    row.def.desc === ''
+                                      ? tr('params.rowTitle')
+                                      : row.def.desc
+                                  }
+                                  decorative
                                 />
-                              )}
-                              {targets.length > 0 && value !== undefined && (
-                                <button
-                                  type="button"
-                                  className={s.adopt}
-                                  onClick={() => adopt(row.key, path, value)}
-                                >
-                                  {tr('presets.cmp.adopt')}
-                                </button>
-                              )}
+                              </span>
                             </span>
-                          )
-                        })}
-                        <span className={s.cell}>
-                          <span className={differs ? `${s.badge} ${s.diff}` : `${s.badge} ${s.same}`}>
-                            {differs
-                              ? tr('presets.cmp.differs')
-                              : picked.some((p) => valueAt(p, row.key) === undefined)
-                                ? '—'
-                                : tr('presets.cmp.same')}
-                          </span>
-                        </span>
+                          </button>
+                          <div className={s.values}>
+                            {picked.map((path) => {
+                              const value = valueAt(path, row.key)
+                              const editing = editCol === path && isLocal(path)
+                              const roBody =
+                                row.def.field.control === 'gcode' ? (
+                                  <>
+                                    <span className={s.roText}>
+                                      {value !== undefined ? roTextOf(row, value, tr) : ''}
+                                    </span>
+                                    {value !== undefined && value.includes('\n') && (
+                                      <span className={s.ellipsis}>…</span>
+                                    )}
+                                  </>
+                                ) : (
+                                  <span className={s.roText}>
+                                    {value !== undefined ? roTextOf(row, value, tr) : ''}
+                                  </span>
+                                )
+                              return (
+                                <div key={path} className={s.slot}>
+                                  {value === undefined ? (
+                                    <span className={s.absent}>{tr('presets.cmp.na')}</span>
+                                  ) : editing ? (
+                                    row.def.field.control === 'gcode' ? (
+                                      <textarea
+                                        className={s.gcodeArea}
+                                        value={value}
+                                        rows={Math.min(
+                                          4,
+                                          Math.max(2, value.split('\n').length),
+                                        )}
+                                        spellCheck={false}
+                                        aria-label={row.def.label}
+                                        onChange={(e) => edit(path, row.key, e.target.value)}
+                                      />
+                                    ) : (
+                                      <span className={s.editable}>
+                                        <FieldControl
+                                          field={row.def.field}
+                                          raw={value}
+                                          form={
+                                            row.def.field.control === 'text' ? 'row' : 'cell'
+                                          }
+                                          onChange={(next) => edit(path, row.key, next)}
+                                        />
+                                        {row.def.field.control === 'number' &&
+                                          row.def.unit !== undefined &&
+                                          row.def.unit !== '' && (
+                                            <span className={s.editUnit}>{row.def.unit}</span>
+                                          )}
+                                      </span>
+                                    )
+                                  ) : isLocal(path) ? (
+                                    <button
+                                      type="button"
+                                      className={s.roVal}
+                                      data-diff={differs || undefined}
+                                      aria-label={tr('presets.cmp.editColumnTip')}
+                                      onClick={() => startEdit(path)}
+                                    >
+                                      {roBody}
+                                    </button>
+                                  ) : (
+                                    <span
+                                      className={s.roVal}
+                                      data-static=""
+                                      data-diff={differs || undefined}
+                                    >
+                                      {roBody}
+                                    </span>
+                                  )}
+                                  {editCol !== null &&
+                                    editCol !== path &&
+                                    differs &&
+                                    value !== undefined &&
+                                    isLocal(editCol) &&
+                                    loaded[editCol]?.values[row.key] !== undefined && (
+                                      <button
+                                        type="button"
+                                        className={s.adopt}
+                                        data-debug-id="presets.compare.adopt"
+                                        data-tip={tr('presets.cmp.adoptFrom', {
+                                          name: nameOf(path),
+                                        })}
+                                        onClick={() => adopt(path, row.key, value)}
+                                      >
+                                        {tr('presets.cmp.adopt')}
+                                      </button>
+                                    )}
+                                </div>
+                              )
+                            })}
+                          </div>
+                        </div>
+                        {expanded && (
+                          <dl className={s.detail}>
+                            <dt className={s.dt}>{tr('params.row.dt.desc')}</dt>
+                            <dd className={s.dd}>
+                              <Highlight
+                                text={
+                                  row.def.desc === '' ? tr('params.row.noDesc') : row.def.desc
+                                }
+                                query={query}
+                              />
+                            </dd>
+                            <dt className={s.dt}>{tr('params.row.dt.range')}</dt>
+                            <dd className={s.dd}>
+                              <Highlight text={choicesTextOf(row.def, tr)} query={query} />
+                            </dd>
+                            <dt className={s.dt}>{tr('params.row.dt.type')}</dt>
+                            <dd className={s.dd}>
+                              {tr(TYPE_TEXT[valueType])}
+                              <span className={s.typeKey}> {valueType}</span>
+                            </dd>
+                            {row.def.meta?.showWhen !== undefined && (
+                              <>
+                                <dt className={s.dt}>{tr('params.row.dt.showWhen')}</dt>
+                                <dd className={s.dd}>
+                                  {tr('params.row.showWhen', {
+                                    key: row.def.meta.showWhen.key,
+                                    op: OP_TEXT[row.def.meta.showWhen.op],
+                                    value: String(row.def.meta.showWhen.value),
+                                  })}
+                                </dd>
+                              </>
+                            )}
+                            <dt className={s.dt}>{tr('params.row.dt.field')}</dt>
+                            <dd className={s.ddKey}>
+                              <Highlight
+                                text={row.def.meta?.tomlKey ?? row.key}
+                                query={query}
+                              />
+                            </dd>
+                          </dl>
+                        )}
                       </div>
                     )
                   })}
-                </Fragment>
-              )
-            })}
-            </div>
+                </div>
+              </section>
+            ))
+          )}
+        </div>
+
+        <footer className={s.foot}>
+          <div className={s.footLeft}>
+            {editCol === null ? (
+              <span
+                className={s.state}
+                data-tip={!localPicked ? tr('presets.cmp.recoveryReadonly') : undefined}
+              >
+                {localPicked
+                  ? tr('presets.cmp.readonlyNote')
+                  : tr('presets.cmp.recoveryReadonly')}
+              </span>
+            ) : (
+              <span className={s.state}>
+                {dirtyTotal === 0
+                  ? tr('presets.cmp.noDirty')
+                  : tr('presets.cmp.dirtyCount', { count: dirtyTotal })}
+                {' · '}
+                {tr('presets.cmp.editingFile', { name: nameOf(editCol) })}
+              </span>
+            )}
           </div>
-        </>
-      )}
-    </>
-  )
+          {editCol !== null && (
+            <div className={s.footRight}>
+              <button
+                type="button"
+                className={s.iconBtn}
+                disabled={past.length === 0 || busy}
+                data-tip={tr('presets.cmp.undoTitle')}
+                aria-label={tr('presets.cmp.undo')}
+                data-debug-id="presets.compare.undo"
+                onClick={undo}
+              >
+                <Icon name="undo" size={15} />
+              </button>
+              <button
+                type="button"
+                className={s.iconBtn}
+                disabled={future.length === 0 || busy}
+                data-tip={tr('presets.cmp.redo')}
+                aria-label={tr('presets.cmp.redo')}
+                data-debug-id="presets.compare.redo"
+                onClick={redo}
+              >
+                <Icon name="redo" size={15} />
+              </button>
+              <button
+                type="button"
+                className={s.textBtn}
+                disabled={busy}
+                data-tip={tr(EDIT_TEXT.exitTitle)}
+                data-debug-id="presets.compare.discard"
+                onClick={discardAndExit}
+              >
+                {tr(EDIT_TEXT.exitMode)}
+              </button>
+              <button
+                type="button"
+                className={s.primary}
+                data-debug-id="presets.compare.save"
+                onClick={save}
+                disabled={busy || dirtyTotal === 0}
+              >
+                {busy ? tr('presets.cmp.saving') : tr('presets.cmp.save')}
+              </button>
+            </div>
+          )}
+        </footer>
+      </>
+    )
 
   return (
     <Modal
       open={open}
       title={tr('presets.cmp.title')}
-      subtitle={
-        editing
-          ? tr('presets.cmp.subtitleEditing')
-          : tr('presets.cmp.subtitleReadonly')
-      }
-      size="lg"
+      subtitle={subtitle}
+      size="full"
+      bodyFill
       host={host}
-      /* 点遮罩一律不关（2026-10-15 作者定的全站口径）—— 关走 Esc 或页眉那颗 */
+      /* 框里有没保存的改动 —— 手滑点一下遮罩不该把关掉变成丢东西 */
+      closeOnScrim={false}
       closeTitle={dirtyTotal === 0 ? tr('presets.cmp.closeClean') : tr('presets.cmp.closeDirty')}
       onClose={onClose}
-      footer={footer}
     >
-      {body}
+      <FieldLayer>
+        <div className={s.page} data-density={density}>
+          {body}
+        </div>
+      </FieldLayer>
     </Modal>
   )
 }

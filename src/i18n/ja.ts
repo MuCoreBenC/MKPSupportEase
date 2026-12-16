@@ -996,7 +996,7 @@ export const ja: Record<StringKey, string> = {
   'presets.cmp.redo': 'やり直す',
   'presets.cmp.saving': '保存中…',
   'presets.cmp.save': '保存',
-  'presets.cmp.readonlyNote': '読み取り専用。編集するには「編集モード」へ。',
+  'presets.cmp.readonlyNote': '列の値をクリックすると、そのプリセットを編集できます。',
   'presets.cmp.enterTitle': '編集モードに入る',
   'presets.cmp.needTwo': '比較するには 2 件以上選択してください。',
   'presets.cmp.searchPlaceholder': 'パラメータ名を検索',
@@ -1005,7 +1005,7 @@ export const ja: Record<StringKey, string> = {
   'presets.cmp.total': '全 {count} 件',
   'presets.cmp.maxPicked': '同時に比較できるのは最大 3 件',
   'presets.cmp.addPick': 'もう 1 件追加して比較',
-  'presets.cmp.add': '＋ 比較に追加',
+  'presets.cmp.add': '＋ 追加',
   'presets.cmp.noMore': '追加できるものがありません',
   'presets.cmp.allTab': 'すべて',
   'presets.cmp.keyHeader': 'パラメーター',
@@ -1018,7 +1018,7 @@ export const ja: Record<StringKey, string> = {
   'presets.cmp.differs': '差分',
   'presets.cmp.same': '一致',
   'presets.cmp.closeClean': '比較台を閉じる',
-  'presets.cmp.closeDirty': '未保存の変更があります。先に保存してください',
+  'presets.cmp.closeDirty': '比較を閉じると、未保存の変更は破棄されます',
 
   // ---- 参数页（续） ----
   'params.history.revert': '元に戻す',
@@ -1609,6 +1609,9 @@ export const ja: Record<StringKey, string> = {
   'presets.page.select.backup': '選択をバックアップ',
   'presets.page.select.remove': 'ごみ箱へ移動',
   'presets.page.select.exit': '終了',
+  'presets.page.select.compare': '比較',
+  'presets.page.select.compareHint': '2〜3 件を選んで「比較」へ',
+  'presets.page.select.compareWhy': '比較できるのはローカルの読み取り可能なプリセットのみ',
   'presets.page.menu.revealOurs': 'フォルダを表示',
   'presets.page.menu.revealSlicer': 'スライサーのフォルダ内のファイルを表示',
   'presets.page.menu.revealSlicerDisabled': '先に「入れる」を押してください',
@@ -1978,9 +1981,12 @@ export const ja: Record<StringKey, string> = {
   'common.clauseSep': '；',
 
   // ---- 预设页（含对比台 / 编辑模式）（续） ----
-  'presets.cmp.title': 'パラメーター比較',
-  'presets.cmp.subtitleEditing': '編集中。終わったら「保存」を押してください。',
-  'presets.cmp.subtitleReadonly': '2〜3 件を並べて比較。編集するには「編集モード」へ。',
+  'presets.cmp.title': 'パラメータを編集 · 比較',
+  'presets.cmp.nameJoin': ' と比較 ',
+  'presets.cmp.editingFile': '編集中 {name}',
+  'presets.cmp.editColumnTip': 'このプリセットを編集',
+  'presets.cmp.adoptFrom': '{name} の値を使用',
+  'presets.cmp.readFailed': '{name} を読み込めません：{detail}',
   'presets.tree.unknown': '不明',
   /* 段标签只留最短的两个词：整句「○○プリセット」在 1080 宽的窗口里会把搜索框挤到第二排
      （作者 2026-11-11：「日语已经换行了，看看能不能缩一下字或者换」） */
@@ -2034,6 +2040,7 @@ export const ja: Record<StringKey, string> = {
   'presets.tree.updateAction.update': '更新',
   'presets.tree.cloudLocal.none': '未ダウンロード',
   'presets.tree.cloudLocal.has': '最新',
+  'presets.tree.cloudLocal.rebuild': 'ソースの再構築が必要',
   'presets.tree.cloudLocal.stale': '更新があります',
   'presets.tree.cloudLocal.blocked': '更新がありますが、最新版はこのクライアントと互換性がありません',
   'presets.transactions.title': 'ダウンロード / 更新履歴',

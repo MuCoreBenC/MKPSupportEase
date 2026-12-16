@@ -20,9 +20,14 @@
 
 use serde::{Deserialize, Serialize};
 
+use preset::model::SourceProvenance;
 use preset::PresetCompat;
 
-use super::preset_legacy::LegacyReason;
+use super::catalog::Catalog;
+use super::download_records::DownloadRecord;
+use super::identity::{self, PresetIdentity};
+use super::preset_legacy::{self, LegacyReason};
+use super::source_ledger::LocalProvenance;
 
 /// 三档更新决策。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -211,6 +216,57 @@ pub fn decide(input: &UpdatePolicyInput<'_>) -> UpdatePolicyDecision {
         reasons,
         repairs,
         cloud_file: None,
+    }
+}
+
+/// 本地一份预设的更新决策输入：全部是调用方已经读到的事实，这里不做 I/O。
+pub struct LocalUpdateFacts<'a> {
+    pub identities: &'a [PresetIdentity],
+    pub path: &'a str,
+    pub file_name: &'a str,
+    /// 文件尾 `[mkp_source]`；身份锚点与旧布局识别都只认它。
+    pub tail: Option<&'a SourceProvenance>,
+    pub content_id_hint: Option<&'a str>,
+    pub content: &'a PresetCompat,
+    pub catalog: &'a Catalog,
+    pub record: Option<&'a DownloadRecord>,
+    pub provenance: Option<&'a LocalProvenance>,
+    pub repairs: Vec<MetadataRepair>,
+}
+
+/// 列表与「移入回收站并更新」命令共用的评估结果，避免两处各自拼输入后结论相反。
+pub struct LocalUpdateAssessment {
+    pub decision: UpdatePolicyDecision,
+    pub legacy: Option<LegacyReason>,
+    pub cloud_file: Option<String>,
+}
+
+/// 统一身份解析、旧布局识别、可信云端映射与机械决策的唯一入口。
+pub fn assess_local_update(facts: &LocalUpdateFacts<'_>) -> LocalUpdateAssessment {
+    let identity = identity::resolve_path(
+        facts.identities,
+        facts.path,
+        facts.tail,
+        facts.content_id_hint,
+    );
+    let legacy = preset_legacy::detect(identity, facts.tail, facts.path, facts.file_name);
+    let cloud_file = preset_legacy::trusted_cloud_file(
+        facts.catalog,
+        facts.record,
+        facts.provenance,
+        identity,
+        facts.tail,
+    );
+    let decision = decide(&UpdatePolicyInput {
+        content: facts.content,
+        legacy,
+        cloud_target: cloud_file.as_deref(),
+        repairs: facts.repairs.clone(),
+    });
+    LocalUpdateAssessment {
+        decision,
+        legacy,
+        cloud_file,
     }
 }
 
@@ -500,5 +556,43 @@ mod tests {
             ]
         );
         assert!(!got.contains(&MetadataRepair::LogicalKey));
+    }
+
+    #[test]
+    fn shared_assessment_follows_file_tail_identity_anchor() {
+        let path = "presets-local/A1/x.toml";
+        let mut duplicate = PresetIdentity {
+            id: "pid_dup".to_owned(),
+            path: path.to_owned(),
+            file_name: "x.toml".to_owned(),
+            ..Default::default()
+        };
+        duplicate.fixed.origin_kind = Some("duplicate".to_owned());
+        let mut download = PresetIdentity {
+            id: "pid_dl".to_owned(),
+            path: path.to_owned(),
+            file_name: "x.toml".to_owned(),
+            ..Default::default()
+        };
+        download.fixed.origin_kind = Some("download".to_owned());
+        let tail = SourceProvenance {
+            identity_id: Some("pid_dl".to_owned()),
+            ..Default::default()
+        };
+        let catalog = Catalog::parse(br#"{"catalogSchema":1,"revision":"r","files":[]}"#).unwrap();
+        let content = ok();
+        let got = assess_local_update(&LocalUpdateFacts {
+            identities: &[duplicate, download],
+            path,
+            file_name: "x.toml",
+            tail: Some(&tail),
+            content_id_hint: None,
+            content: &content,
+            catalog: &catalog,
+            record: None,
+            provenance: None,
+            repairs: vec![],
+        });
+        assert_eq!(got.legacy, Some(LegacyReason::IncompleteSource));
     }
 }

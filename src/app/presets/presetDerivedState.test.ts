@@ -399,6 +399,25 @@ describe('三态更新绑定派生', () => {
     expect(facts.needsUpdate).toBe(false)
   })
 
+  it('版本一致但后端判定来源需重建时，状态与按钮都说重建而不是已是最新', () => {
+    const facts = derivePresetActionOf(
+      row({ scope: 'local', origin: 'local', basedOn: 'current', updateDecision: 'replaceLegacy' }),
+      false,
+    )
+    expect(facts.status.text).toBe('presets.tree.cloudLocal.rebuild')
+    expect(facts.status.action).toBe('update')
+    expect(facts.needsUpdate).toBe(true)
+  })
+
+  it('版本一致且后端判定普通更新时不给多余按钮', () => {
+    const facts = derivePresetActionOf(
+      row({ scope: 'local', origin: 'local', basedOn: 'current', updateDecision: 'normalUpdate' }),
+      false,
+    )
+    expect(facts.status.text).toBe('presets.tree.cloudLocal.has')
+    expect(facts.needsUpdate).toBe(false)
+  })
+
   it('后端判定 replaceLegacy/cannotLocate 时即使版本关系 unverified 也给出更新入口', () => {
     const replace = derivePresetActionOf(
       row({ scope: 'local', origin: 'local', basedOn: 'unverified', updateDecision: 'replaceLegacy' }),

@@ -29,6 +29,7 @@
 - 详情更新信息不显示重复的当前客户端、总判定、数据结构诊断（schema/能力/字段）、当前可下载与文件生成（文件生成在下载/更新历史里）；阻塞原因不再重复当前客户端版本。
 - 列表、云端详情、本地详情、右键菜单共用同一派生结果；本地行右侧仍只有使用/在用。
 - 发布范围按当前客户端渠道展示：正式版显示正式范围（`minClient` / `maxClientExclusive`）；dev 或测试版（版本号含 `-preview.`）显示结构规则登记的 `previewMinClient` / `previewMaxClientExclusive`，缺省回退正式范围。preview 范围字段只做展示，不参与兼容判定。
+- `previewMinClient` / `previewMaxClientExclusive` 必须随交付目录与随包目录一起下发，不能在「旧端兼容投影」里剔除。`v0.0.18` 的 `Catalog` 既没有 `deny_unknown_fields`，也没有 `compatibilityRules` 字段（严格拒收只发生在 `presetdata/assets.rs` 的 `Asset`），所以这两个字段不会让旧端拒收整份目录；工作台投影与 `scripts/check-catalog-compat.mjs` 都必须守住这一点。
 - 客户端构建标签细分：正式安装版 / 正式绿色版 / 测试安装版 / 测试绿色版 / DEV 开发版，由 `buildKind` 与版本号是否 `-preview.` 统一派生。
 
 ## 2. 能力的四个集合

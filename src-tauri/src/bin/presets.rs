@@ -91,6 +91,7 @@ fn run_cli() -> Result<i32, AppError> {
         }
         "check" => cmd_check(),
         "generate" => cmd_generate(all),
+        "credentials" => cmd_credentials(),
         "diff" => cmd_diff(),
         "verify" => cmd_verify(),
         "reload" => cmd_reload(force),
@@ -115,6 +116,7 @@ fn usage() {
   presets build                 说清这个二进制是哪次编译的（只读，不碰数据）
   presets check                 检查源 TOML / 引用 / 交付约束（只读）
   presets generate [--all]      跑生成器刷新交付产物（**不推进发布序号**）
+  presets credentials           按盘上真字节更新发布凭据（只重写 manifest.json）
   presets diff                  报盘上与真生成结果的差异（只读）
   presets verify                核对 catalog / manifest / 账本 / SHA（只读）
   presets reload                把工作台影子树对齐到 presets/（= 工作台「重新加载」）
@@ -297,6 +299,34 @@ fn cmd_generate(all: bool) -> Result<i32, AppError> {
             "skipped": report.skipped,
             "publishTag": tag,
             "summary": format!("新写 {written} 份、未变 {unchanged} 份；身份未推进"),
+        }),
+        0,
+    )
+}
+
+/// **更新发布凭据**：与工作台那颗按钮走同一段内核，只重写 `manifest.json`。
+fn cmd_credentials() -> Result<i32, AppError> {
+    let mut ctx = open_ctx()?;
+    let update = app_pkg::update_publish_credentials(&mut ctx)?;
+    eprintln!(
+        "✓ 发布凭据：{} {} 条 / 共 {} 条（不推进序号、不提交）",
+        if update.written {
+            "已更新"
+        } else {
+            "未变化"
+        },
+        update.changed,
+        update.entries
+    );
+    emit(
+        json!({
+            "command": "credentials",
+            "ok": true,
+            "changed": update.changed > 0,
+            "written": update.written,
+            "entries": update.entries,
+            "changedEntries": update.changed,
+            "summary": format!("凭据 {}：改 {} 条 / 共 {} 条", if update.written { "已更新" } else { "未变化" }, update.changed, update.entries),
         }),
         0,
     )

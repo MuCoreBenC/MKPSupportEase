@@ -155,6 +155,13 @@ pub fn audit_check(ctx: &Ctx) -> Result<PublishAudit, AppError> {
     self::audit::audit_with(ctx, self::audit::main_tag_now())
 }
 
+/// 更新发布凭据：按盘上真字节重写 manifest。CLI 与工作台按钮共用同一段内核。
+pub fn update_publish_credentials(
+    ctx: &mut Ctx,
+) -> Result<self::build::CredentialUpdate, AppError> {
+    self::build::update_credentials_with(ctx)
+}
+
 /// 跑生成器（`Scope::Stale` / `All`）。**不推进发布序号**（序号在 `publish_into`）。
 pub fn generate(ctx: &mut Ctx, scope: &Scope) -> Result<GenerateReport, AppError> {
     /* 与工作台那颗按钮同一道闸（2026-10-31）：CLI 也不许拿旧影子覆盖真仓库 */

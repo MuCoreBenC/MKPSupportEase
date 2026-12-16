@@ -272,6 +272,18 @@ describe('云端行的状态', () => {
       action: { kind: 'none' },
     })
   })
+
+  it('版本一致但来源需重建：状态说重建，更新模型给动作', () => {
+    const row = {
+      localState: 'has' as const,
+      basedOn: 'current' as const,
+      updateDecision: 'replaceLegacy' as const,
+    }
+    const st = updateStatusOf(row)
+    expect(st.text).toBe('presets.tree.cloudLocal.rebuild')
+    expect(st.action).toBe('update')
+    expect(deriveUpdateModelOf(row).action.kind).toBe('update')
+  })
 })
 
 describe('更新状态只表达有无更新', () => {

@@ -12,6 +12,7 @@
  */
 
 import type { ClientBuildKind, CompatVerdict, LocalSituation, PresetCompatSnapshot } from '../../api/contract'
+import type { StringKey } from '../../i18n'
 
 export type CompatState = 'compatible' | 'incompatible' | 'unknown'
 /** 兼容三行只属于本地下载事实；未下载的云端行没有 situation，就不画。 */
@@ -126,6 +127,27 @@ export function rangeText(snapshot: PresetCompatSnapshot | null): string | null 
   if (minClient !== null) return `${minClient} 起`
   if (upper !== null) return `到 ${upper}`
   return null
+}
+
+/**
+ * 没有发布版本号时的本地版本口径：开发快照有身份，但没有正式 Tag，
+ * 不伪造版本，也不裸显「未知」。
+ */
+export function localVersionLabelOf(
+  presetVersion: string | null,
+  devRev: string | null,
+  identityKind: string | null,
+): { key: StringKey; params: Record<string, string> } | null {
+  if (presetVersion !== null && presetVersion !== '') return null
+  const isDevSnapshot =
+    (devRev !== null && devRev !== '') ||
+    identityKind === 'mkp-dev' ||
+    identityKind === 'mkp-test'
+  if (!isDevSnapshot) return null
+  const sha = (devRev ?? '').replace(/^dev-rev-/, '').slice(0, 7)
+  return sha === ''
+    ? null
+    : { key: 'presets.table.detail.devSnapshot', params: { sha } }
 }
 
 /** 最新版声明的兼容性要求（完整 SemVer，不截 prerelease 前缀）。 */

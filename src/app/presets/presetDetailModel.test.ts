@@ -9,10 +9,22 @@ import {
   compatOfVerdict,
   detailModelOf,
   hasLocalCompatSituation,
+  localVersionLabelOf,
   rangeText,
   requirementTextOf,
   type DetailInput,
 } from './presetDetailModel'
+
+describe('localVersionLabelOf', () => {
+  it('开发快照没有发布版本时给快照标签，不伪造版本号', () => {
+    expect(
+      localVersionLabelOf(null, 'dev-rev-03c5119babaec4d', 'mkp-dev'),
+    ).toEqual({ key: 'presets.table.detail.devSnapshot', params: { sha: '03c5119' } })
+    expect(localVersionLabelOf(null, null, 'mkp-dev')).toBeNull()
+    expect(localVersionLabelOf('0.0.20.8', 'dev-rev-03c5119babaec4d', 'mkp-dev')).toBeNull()
+    expect(localVersionLabelOf(null, null, null)).toBeNull()
+  })
+})
 
 function snapshot(over: Partial<PresetCompatSnapshot> = {}): PresetCompatSnapshot {
   return {

@@ -887,6 +887,8 @@ function updateStatusCore(row: {
   ownAttribution?: boolean
   /** 这一份的溯源视图：文件事实，不参与更新状态与动作判定 */
   localSituation?: LocalSituation
+  /** 后端机械决策：版本没变但来源需要重建时，按钮仍要有说得通的状态 */
+  updateDecision?: import('../../api/contract').UpdateDecision
 }): CloudRowState {
   const none = {
     text: null,
@@ -927,9 +929,13 @@ function updateStatusCore(row: {
   switch (row.basedOn) {
     case 'current': {
       /*
-       * 正文被改过只是本地文件事实（`localSituation.contentModified`），不参与更新判定：
-       * 版本关系是 current 就没有新版可取，更新状态只作答「已是最新」。
+       * 正文被改过只是本地文件事实（`localSituation.contentModified`），不参与更新判定。
+       * 但版本一致不等于无事可做：后端判定来源需要重建时，唯一那颗「更新」按钮仍然有效，
+       * 状态就得说「需要重建来源」，不能同时写「已是最新」。
        */
+      if (row.updateDecision === 'replaceLegacy') {
+        return { ...none, text: 'presets.tree.cloudLocal.rebuild', action: 'update' }
+      }
       return { ...none, text: 'presets.tree.cloudLocal.has' }
     }
     case 'outdated':
@@ -961,6 +967,9 @@ function updateStatusCore(row: {
      * 建立在猜测上的更新会把用户往错误的方向带。出路是右键重新从云端下载。
      */
     case 'unverified': {
+      if (row.updateDecision === 'replaceLegacy') {
+        return { ...none, text: 'presets.tree.cloudLocal.rebuild', action: 'update' }
+      }
       /*
        * **原因必须来自后端那一格**（2026-10-29 修）：以前这里 `?? 'no_release_line'`，
        * 于是所有说不清的都念「下载时没有记录发布线」—— 而云端行的事实被写死成 null，
@@ -1061,6 +1070,7 @@ export interface UpdateModelInput {
   blockedMinClient?: string | null
   blockedMaxClientExclusive?: string | null
   blockedTargets?: string[]
+  updateDecision?: import('../../api/contract').UpdateDecision
 }
 
 function blockReasonOf(compat: string | null | undefined): UpdateBlockReason {
@@ -1176,6 +1186,7 @@ export function updateStatusOf(row: {
   blockedMinClient?: string | null
   blockedMaxClientExclusive?: string | null
   blockedTargets?: string[]
+  updateDecision?: import('../../api/contract').UpdateDecision
 }): CloudRowState {
   const st = updateStatusCore(row)
   const model = deriveUpdateModelOf(row)
