@@ -276,14 +276,21 @@ export const bridgeApi: MkpApi = {
    * 两条都要挂一条 Channel（Rust 侧是必填参数，见 `withTick` 头注）—— 备份几百 MB
    * 时界面要的正是那条水位：`scan` → 一跳一跳的 `pack`。
    */
-  createBackup: (destDir, includePresets, includeHistory, onTick) =>
+  createBackup: (destDir, includeSettings, includePresets, includeHistory, onTick) =>
     call(
       'createBackup',
       'create_backup',
-      withTick({ destDir, includePresets, includeHistory }, onTick),
+      withTick({ destDir, includeSettings, includePresets, includeHistory }, onTick),
     ),
+  inspectBackup: (zipPath) => call('inspectBackup', 'inspect_backup', { zipPath }),
   restoreBackup: (zipPath, scope, onTick) =>
     call('restoreBackup', 'restore_backup', withTick({ zipPath, scope }, onTick)),
+  restoreBackupBlocks: (zipPath, includeSettings, includePresets, includeHistory, onTick) =>
+    call(
+      'restoreBackupBlocks',
+      'restore_backup_blocks',
+      withTick({ zipPath, includeSettings, includePresets, includeHistory }, onTick),
+    ),
   /* 备份框的默认落点（桌面）与成功之后那颗「打开位置」（2026-11-09） */
   defaultBackupDir: () => call('defaultBackupDir', 'default_backup_dir'),
   revealBackup: (path) => call('revealBackup', 'reveal_backup', { path }),
@@ -565,6 +572,7 @@ export const bridgeApi: MkpApi = {
   /* ——— 软件更新（release.json）—— 与预设数据两条链 ——— */
   getAppVersion: () => call('getAppVersion', 'get_app_version'),
   getClientIdentity: () => call('getClientIdentity', 'get_client_identity'),
+  getAboutInfo: () => call('getAboutInfo', 'get_about_info'),
   checkSoftwareUpdate: () => call('checkSoftwareUpdate', 'check_software_update'),
   /* 应用内更新（第五刀）：命令名与前端一一对应，后端在 `ipc/update.rs` */
   getUpdateSnapshot: () => call('getUpdateSnapshot', 'get_update_snapshot'),

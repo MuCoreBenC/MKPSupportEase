@@ -36,13 +36,14 @@ import { useEffect, useState } from 'react'
  */
 import { open as openDialog } from '@tauri-apps/plugin-dialog'
 
-import { api, errorText, type BackupSummary, type BackupTick, type RestoreScope } from '../../api'
-/* 自绘下拉共用件（#33）：项目里的下拉一律用它，原生 `<select>` 一个不留 */
-import { SelectField } from '../../components/field'
-import type { FieldOption } from '../../components/field'
+import {
+  api,
+  errorText,
+  type BackupInfo,
+  type BackupSummary,
+  type BackupTick,
+} from '../../api'
 import { HeadNote, Modal, PageToggle } from '../../components/modal'
-/* 设置页那套圆钮开关：布尔项一律用它（与这一页其余几块同一条） */
-import { Switch } from '../../components/switch'
 import { msg, useT, type Text } from '../../i18n'
 import { Btn } from '../ui/Controls'
 import s from './BackupModal.module.css'
@@ -52,6 +53,41 @@ const RELOAD_MS = 900
 
 /** 这一扇里的两页：备份 / 恢复 */
 type Mode = 'backup' | 'restore'
+
+/*
+ * 备份 / 恢复三项的勾选卡片（2026-12-16 作者：不要开关，换“选要带什么”的感觉）：
+ * 整行是一颗按钮，左边勾框、右边标题 + 一句说明；禁用整行灰。
+ */
+function PickCard({
+  title,
+  hint,
+  checked,
+  disabled,
+  onChange,
+}: {
+  title: string
+  hint?: string
+  checked: boolean
+  disabled: boolean
+  onChange: (next: boolean) => void
+}) {
+  return (
+    <button
+      type="button"
+      className={s.pickCard}
+      data-on={checked}
+      disabled={disabled}
+      aria-pressed={checked}
+      onClick={() => onChange(!checked)}
+    >
+      <span className={s.pickBox} aria-hidden="true">{checked ? '✓' : ''}</span>
+      <span className={s.pickText}>
+        <span className={s.pickTitle}>{title}</span>
+        {hint !== undefined && hint !== '' && <span className={s.pickHint}>{hint}</span>}
+      </span>
+    </button>
+  )
+}
 
 /**
  * 字节数写成人话（`5.2 MB`）。
@@ -98,14 +134,20 @@ export default function BackupModal({ open, host = null, onClose }: BackupModalP
   const [mode, setMode] = useState<Mode>('backup')
   /** 备份落点（文件夹）。`null` = 还在问后端默认的桌面位置 */
   const [dir, setDir] = useState<string | null>(null)
+  /** 「连同设置一起备份」 */
+  const [includeSettings, setIncludeSettings] = useState(true)
   /** 「连同预设一起备份」 */
   const [includePresets, setIncludePresets] = useState(true)
   /** 「连同执行记录一起备份」 */
   const [includeHistory, setIncludeHistory] = useState(true)
   /** 恢复的那份 zip。`null` = 还没挑 */
   const [zip, setZip] = useState<string | null>(null)
-  /** 恢复范围（`all` / `presets` / `settings`）—— 只动选中的那一块 */
-  const [scope, setScope] = useState<RestoreScope>('all')
+  /** 选了 zip 就只读解析的说明书：`null` = 还没认出一份有效备份 */
+  const [info, setInfo] = useState<BackupInfo | null>(null)
+  /** 按块恢复的三项勾选（说明书里没带的桶不给勾） */
+  const [restoreSettings, setRestoreSettings] = useState(true)
+  const [restorePresets, setRestorePresets] = useState(true)
+  const [restoreHistory, setRestoreHistory] = useState(true)
   const [busy, setBusy] = useState(false)
   /** 最近一跳（见文件头「进度怎么读」） */
   const [tick, setTick] = useState<BackupTick | null>(null)
@@ -118,10 +160,14 @@ export default function BackupModal({ open, host = null, onClose }: BackupModalP
   useEffect(() => {
     setMode('backup')
     setDir(null)
+    setIncludeSettings(true)
     setIncludePresets(true)
     setIncludeHistory(true)
     setZip(null)
-    setScope('all')
+    setInfo(null)
+    setRestoreSettings(true)
+    setRestorePresets(true)
+    setRestoreHistory(true)
     setBusy(false)
     setTick(null)
     setFail(null)
@@ -188,7 +234,23 @@ export default function BackupModal({ open, host = null, onClose }: BackupModalP
     }).then(
       (picked) => {
         const at = Array.isArray(picked) ? picked[0] : picked
-        if (typeof at === 'string' && at !== '') setZip(at)
+        if (typeof at !== 'string' || at === '') return
+        /* 选文件这一刻就认：不是我们的备份 / 代次不对 / 比当前客户端新，当场说，不等点恢复 */
+        setFail(null)
+        setInfo(null)
+        api.inspectBackup(at).then(
+          (got) => {
+            setZip(at)
+            setInfo(got)
+            setRestoreSettings(got.settings)
+            setRestorePresets(got.presets)
+            setRestoreHistory(got.history)
+          },
+          (e: unknown) => {
+            setZip(null)
+            setFail(msg('settings.restoreModal.inspectFailed', { detail: errorText(e) }))
+          },
+        )
       },
       (e: unknown) => {
         setFail(msg('settings.restoreModal.pickFailed', { detail: errorText(e) }))
@@ -202,7 +264,7 @@ export default function BackupModal({ open, host = null, onClose }: BackupModalP
     setFail(null)
     setDone(null)
     setTick(null)
-    api.createBackup(dir, includePresets, includeHistory, (t) => setTick(t)).then(
+    api.createBackup(dir, includeSettings, includePresets, includeHistory, (t) => setTick(t)).then(
       (sum) => {
         setBusy(false)
         setDone(sum)
@@ -216,12 +278,12 @@ export default function BackupModal({ open, host = null, onClose }: BackupModalP
   }
 
   const confirmRestore = () => {
-    if (busy || zip === null) return
+    if (busy || zip === null || info === null) return
     setBusy(true)
     setFail(null)
     setDone(null)
     setTick(null)
-    api.restoreBackup(zip, scope, (t) => setTick(t)).then(
+    api.restoreBackupBlocks(zip, restoreSettings, restorePresets, restoreHistory, (t) => setTick(t)).then(
       (sum) => {
         setBusy(false)
         setDone(sum)
@@ -247,28 +309,6 @@ export default function BackupModal({ open, host = null, onClose }: BackupModalP
   }
 
   const backup = mode === 'backup'
-
-  /*
-   * 恢复范围三档（下拉里的选项，带一行小字说明）—— 只影响"动不动那一块"：
-   * 选中范围内仍是整棵换掉，范围外一个都不碰。
-   */
-  const scopeOptions: FieldOption[] = [
-    {
-      value: 'all',
-      label: tr('settings.backupModal.scopeAll'),
-      note: tr('settings.backupModal.scopeAllNote'),
-    },
-    {
-      value: 'presets',
-      label: tr('settings.backupModal.scopePresets'),
-      note: tr('settings.backupModal.scopePresetsNote'),
-    },
-    {
-      value: 'settings',
-      label: tr('settings.backupModal.scopeSettings'),
-      note: tr('settings.backupModal.scopeSettingsNote'),
-    },
-  ]
 
   /*
    * 百分比：只认后端给的 `done / total`。清点阶段 `total = 0` ⇒ 不画条（"还不知道"，
@@ -391,7 +431,11 @@ export default function BackupModal({ open, host = null, onClose }: BackupModalP
               <Btn
                 variant="accent"
                 onClick={startBackup}
-                disabled={busy || dir === null}
+                disabled={
+                  busy ||
+                  dir === null ||
+                  (!includeSettings && !includePresets && !includeHistory)
+                }
               >
                 {busy ? tr('settings.backupModal.busy') : tr('settings.backupModal.start')}
               </Btn>
@@ -422,63 +466,67 @@ export default function BackupModal({ open, host = null, onClose }: BackupModalP
          */}
         {backup && (
           <>
-            <div className={s.switchRow}>
-              <span className={s.switchText}>
-                <span className={s.switchTitle}>{tr('settings.backupModal.includePresets')}</span>
-                <span className={s.switchHint}>
-                  {tr('settings.backupModal.includePresetsHint')}
-                </span>
-              </span>
-              <Switch
-                checked={includePresets}
-                onChange={setIncludePresets}
-                disabled={busy || done !== null}
-                ariaLabel={tr('settings.backupModal.includePresets')}
-              />
-            </div>
-            <div className={s.switchRow}>
-              <span className={s.switchText}>
-                <span className={s.switchTitle}>{tr('settings.backupModal.includeHistory')}</span>
-                <span className={s.switchHint}>
-                  {tr('settings.backupModal.includeHistoryHint')}
-                </span>
-              </span>
-              <Switch
-                checked={includeHistory}
-                onChange={setIncludeHistory}
-                disabled={busy || done !== null}
-                ariaLabel={tr('settings.backupModal.includeHistory')}
-              />
-            </div>
+            <p className={s.restoreSummary}>{tr('settings.backupModal.chooseHint')}</p>
+            <PickCard
+              title={tr('settings.backupModal.includePresets')}
+              hint={tr('settings.backupModal.includePresetsHint')}
+              checked={includePresets}
+              disabled={busy || done !== null}
+              onChange={setIncludePresets}
+            />
+            <PickCard
+              title={tr('settings.backupModal.includeHistory')}
+              hint={tr('settings.backupModal.includeHistoryHint')}
+              checked={includeHistory}
+              disabled={busy || done !== null}
+              onChange={setIncludeHistory}
+            />
+            <PickCard
+              title={tr('settings.backupModal.includeSettings')}
+              hint={tr('settings.backupModal.includeSettingsHint')}
+              checked={includeSettings}
+              disabled={busy || done !== null}
+              onChange={setIncludeSettings}
+            />
           </>
         )}
 
         {/*
-         * 恢复页那一行：与备份页的开关行**同一副骨架**（左两行字、右控件），
-         * 控件是共用下拉（三档）。
-         *
-         * ★ 第二行就是那句红字（「只动选中的那一部分，覆盖后无法撤销」）——
-         *   原来是摆在文件行下面独立一条，为了少一行并进了这一行的说明位（内容一字没少）。
-         *   （备份页 2026-11-13 多了一颗开关，比这一页高一行 —— 那是"多一个选择"的直接后果。）
+         * 恢复页（2026-12-16）：三张卡始终摆着（与备份页同高），没选 zip 时全灰；
+         * 选了就解析说明书，只启用这份包里真有的桶。
          */}
         {!backup && (
-          <div className={s.switchRow}>
-            <span className={s.switchText}>
-              <span className={s.switchTitle}>{tr('settings.backupModal.scope')}</span>
-              <span className={`${s.switchHint} ${s.hintDanger}`}>
-                {tr('settings.backupModal.scopeHint')}
-              </span>
-            </span>
-            <span className={s.scopePick}>
-              <SelectField
-                label={tr('settings.backupModal.scope')}
-                options={scopeOptions}
-                value={scope}
-                disabled={busy || done !== null}
-                onChange={(v) => setScope(v as RestoreScope)}
-              />
-            </span>
-          </div>
+          <>
+            <p className={s.restoreSummary}>
+              {info !== null
+                ? tr('settings.restoreModal.summary', {
+                    files: info.files,
+                    when: new Date(info.createdUnix * 1000).toLocaleString(),
+                  })
+                : tr('settings.restoreModal.chooseHint')}
+            </p>
+            <PickCard
+              title={tr('settings.backupModal.includePresets')}
+              hint={tr('settings.backupModal.includePresetsHint')}
+              checked={info !== null && restorePresets}
+              disabled={info === null || !info.presets || busy || done !== null}
+              onChange={setRestorePresets}
+            />
+            <PickCard
+              title={tr('settings.backupModal.includeHistory')}
+              hint={tr('settings.backupModal.includeHistoryHint')}
+              checked={info !== null && restoreHistory}
+              disabled={info === null || !info.history || busy || done !== null}
+              onChange={setRestoreHistory}
+            />
+            <PickCard
+              title={tr('settings.backupModal.includeSettings')}
+              hint={tr('settings.backupModal.includeSettingsHint')}
+              checked={info !== null && restoreSettings}
+              disabled={info === null || !info.settings || busy || done !== null}
+              onChange={setRestoreSettings}
+            />
+          </>
         )}
 
         {backup || zip !== null ? (

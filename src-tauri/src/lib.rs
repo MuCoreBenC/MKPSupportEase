@@ -11,6 +11,8 @@
 //! 启动顺序有讲究：**先建数据根，再装日志**（日志要写进 `internal_root/logs`），
 //! 而这两步失败都不阻断启动 —— 用户要的是软件能开，不是日志齐全。
 
+/// 原生应用菜单：精简到「关于 / 隐藏 / 退出」，跟随界面语言（2026-12-16）。
+pub mod app_menu;
 pub mod archive;
 /// **参数分流**：切片器（BambuStudio）带 `--Toml/--Gcode` 调我们时走钩子，否则开界面
 /// （见 [`args::Mode`]）。它是本程序"一个可执行物两种角色"的那半张脸。
@@ -363,6 +365,11 @@ pub fn run(_boot: boot::Runtime) {
                     runtime::app_state::apply_lang(
                         runtime::app_state::locale(&root).ok().flatten(),
                     );
+                    /* 原生菜单在语言落地之后建（跟随系统语言那档才有意义） */
+                    if let Err(e) = app_menu::install(&handle) {
+                        tracing::warn!("应用菜单没装上：{e}");
+                    }
+                    handle.on_menu_event(app_menu::on_menu_event);
                     match fsx::paths::user_root(&handle) {
                         Ok(user) => tracing::info!(root = %user.display(), "用户数据根就位"),
                         Err(e) => tracing::warn!("用户数据根建不出来：{e}"),
@@ -681,6 +688,10 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         // 备份与恢复（2026-10-17）：设置页 —— 打一份 zip / 从一份 zip 全量恢复
         ipc::backup::create_backup,
         ipc::backup::restore_backup,
+        ipc::backup::restore_backup_blocks,
+        ipc::backup::inspect_backup,
+        ipc::about::show_about,
+        ipc::about::get_about_info,
         // 备份框的默认落点（桌面）与成功之后那颗「打开位置」（2026-11-09）
         ipc::backup::default_backup_dir,
         ipc::backup::reveal_backup,
@@ -935,6 +946,10 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         // 备份与恢复（与上面那份清单一字不差）
         ipc::backup::create_backup,
         ipc::backup::restore_backup,
+        ipc::backup::restore_backup_blocks,
+        ipc::backup::inspect_backup,
+        ipc::about::show_about,
+        ipc::about::get_about_info,
         ipc::backup::default_backup_dir,
         ipc::backup::reveal_backup,
         // 修改历史（与上面那份清单一字不差）

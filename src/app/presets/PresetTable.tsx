@@ -569,7 +569,7 @@ interface Props {
    */
   usage: Map<string, number>
   /**
-   * **多选（批量删除）**（2026-10-29 作者：「我想批量删除」）。省略 = 平常那张表。
+   * **通用多选**（2026-12-16：备份 / 移入回收站共用）。省略 = 平常那张表。
    *
    * 给了这一格，表就多出**最左一列复选框**，而且**点行 = 勾选**（不再展开）——
    * 两件事必须一起变：只加复选框、点行还展开的话，用户在选东西时每点一行就弹一张卡。
@@ -582,7 +582,10 @@ interface Props {
     keys: Set<string>
     /** 这一行为什么不能勾。`undefined` = 能勾 */
     whyNot: (row: PresetTableRow) => string | undefined
+    /** 单行切换（复选框 / 键盘无障碍路径） */
     onToggle: (rowKey: string) => void
+    /** 拖选涂选：整段统一设成 shouldSelect（起点那一下决定勾还是取消） */
+    onPaint: (rowKey: string, shouldSelect: boolean) => void
     /** 表头那颗全选 / 取消全选（页面按「能勾的那几行」算） */
     onAll: () => void
     onNone: () => void
@@ -651,6 +654,30 @@ export default function PresetTable({
   const allChosen =
     select !== null && selectable.length > 0 && selectable.every((r) => select.keys.has(r.rowKey))
   const someChosen = select !== null && selectable.some((r) => select.keys.has(r.rowKey))
+
+  /*
+   * 拖选（2026-12-16）：按下第一行就切换它，并把这次的“勾 / 取消”记进 ref；
+   * 拖过的行统一应用同一状态。用 ref 而非 state —— pointermove 每一格都重渲染没必要。
+   * 不用 setPointerCapture：那会把事件钉在起点行，别的行就收不到 enter。
+   */
+  const paintRef = useRef<{ shouldSelect: boolean; seen: Set<string> } | null>(null)
+  const inSelect = select !== null
+  useEffect(() => {
+    if (!inSelect) {
+      paintRef.current = null
+      return
+    }
+    const stop = () => {
+      paintRef.current = null
+    }
+    window.addEventListener('pointerup', stop)
+    window.addEventListener('pointercancel', stop)
+    return () => {
+      window.removeEventListener('pointerup', stop)
+      window.removeEventListener('pointercancel', stop)
+      paintRef.current = null
+    }
+  }, [inSelect])
 
   /*
    * **图钉**：多选模式不加（最左是复选框，再塞一颗图钉会把两套钩子挤在一起）；
@@ -1313,24 +1340,43 @@ export default function PresetTable({
                   /* 定位滚动/闪光用（「复制自 X」点过来要滚到这一行）——选择器认它 */
                   data-rowkey={row.rowKey}
                   {...triggerProps(row)}
+                  /*
+                   * 多选拖选：按下第一行就切换它，并把这次的“勾 / 取消”记为整段的状态。
+                   * 复选框那一路单独 onToggle，不走这里（td 上挡了 pointerdown 冒泡）。
+                   */
+                  onPointerDown={(e) => {
+                    if (select === null || whyNot !== undefined) return
+                    const el = e.target as HTMLElement
+                    if (el.closest('button') !== null || el.closest('input') !== null) return
+                    const shouldSelect = !picked
+                    select.onToggle(row.rowKey)
+                    paintRef.current = { shouldSelect, seen: new Set([row.rowKey]) }
+                  }}
+                  onPointerEnter={() => {
+                    const paint = paintRef.current
+                    if (select === null || paint === null || whyNot !== undefined) return
+                    if (paint.seen.has(row.rowKey)) return
+                    paint.seen.add(row.rowKey)
+                    select.onPaint(row.rowKey, paint.shouldSelect)
+                  }}
                   onClick={(e) => {
                     const el = e.target as HTMLElement
                     /* 点在按钮 / 复选框上不算「这一行的事」—— 它们各自有动作 */
                     if (el.closest('button') !== null || el.closest('input') !== null) return
                     /*
-                     * 多选时**点行 = 勾选**（不展开）：只加复选框而点行还展开的话，
-                     * 选东西的每一指都会弹出一张详情卡。不能勾的那一行点了什么都不做
-                     * （灰勾上写着原因，不另开一句）。
+                     * 多选时勾选已在 pointerdown 里做完；这里只负责“不展开”。
+                     * 普通模式仍是点行展开详情。
                      */
-                    if (select !== null) {
-                      if (whyNot === undefined) select.onToggle(row.rowKey)
-                      return
-                    }
+                    if (select !== null) return
                     onToggleExpand(row.rowKey)
                   }}
                 >
                   {select !== null && (
-                    <td className={s.tdCheck} onClick={(e) => e.stopPropagation()}>
+                    <td
+                      className={s.tdCheck}
+                      onClick={(e) => e.stopPropagation()}
+                      onPointerDown={(e) => e.stopPropagation()}
+                    >
                       {/* 勾不了的那几行：灰勾 + 悬停说原因（禁用一定带原因） */}
                       <span data-tip={whyNot}>
                         <Check

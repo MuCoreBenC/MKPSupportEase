@@ -2677,6 +2677,20 @@ export const mockApi: MkpApi = {
     )
   },
 
+  async inspectBackup() {
+    throw new NotImplementedError(
+      'inspectBackup',
+      t('mock.preview.noRestore'),
+    )
+  },
+
+  async restoreBackupBlocks() {
+    throw new NotImplementedError(
+      'restoreBackupBlocks',
+      t('mock.preview.noRestore'),
+    )
+  },
+
   async restoreBackup() {
     throw new NotImplementedError(
       'restoreBackup',
@@ -4622,6 +4636,18 @@ export const mockApi: MkpApi = {
 
   async getClientIdentity() {
     return { version: MOCK_APP_VERSION, buildKind: 'installed', fingerprint: 'mock' } as const
+  },
+
+  async getAboutInfo() {
+    return {
+      version: MOCK_APP_VERSION,
+      buildKind: 'installed',
+      buildTier: 'client',
+      commit: 'mock-commit',
+      builtAt: 'unknown',
+      os: 'mock',
+      arch: 'mock',
+    } as const
   },
 
   /*

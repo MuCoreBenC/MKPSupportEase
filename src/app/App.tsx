@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from 'react'
 
-import { api } from '../api'
+import { api, listen } from '../api'
 import { FieldLayer } from '../components/field'
 import { msg, useT } from '../i18n'
 import NotifyHost from './notify/NotifyHost'
@@ -19,6 +19,7 @@ import { SETTINGS_TARGET_UPDATE } from './settings/targets'
 import { useDensity } from '../hooks/useDensity'
 import { detectPlatform } from '../hooks/usePlatform'
 import ResizeEdges from './components/ResizeEdges'
+import AboutModal, { ABOUT_EVENT } from './about/AboutModal'
 import BreezeBackdrop from './components/BreezeBackdrop'
 import { useUnsavedDraft } from './state/useUnsavedDraft'
 import { installUiTracking, setUiPage, track } from './log/track'
@@ -386,6 +387,23 @@ export default function App() {
   const density = useDensity(rootRef)
   const [tab, setTab] = useState('machine')
 
+  /* 原生菜单「关于 SupportEase」：事件到了就在这扇窗里弹模态框，不开新窗 */
+  const [aboutOpen, setAboutOpen] = useState(false)
+  useEffect(() => {
+    let alive = true
+    let off: (() => void) | undefined
+    void listen(ABOUT_EVENT, () => {
+      if (alive) setAboutOpen(true)
+    }).then((un) => {
+      off = un
+      if (!alive) un()
+    })
+    return () => {
+      alive = false
+      off?.()
+    }
+  }, [])
+
   /*
    * **切页的唯一出口**：先收掉所有还开着的放大预览，再换页。
    *
@@ -731,6 +749,7 @@ export default function App() {
             {/* 导入结果 / 重名那一格（2026-10-13 起是模态框，不再是标签栏下面那条横幅）：
                 有结果才出现；遮罩跟着 `.stage` 走 —— 与其它模态框同一条中线 */}
             <ImportBanner />
+            <AboutModal open={aboutOpen} onClose={() => setAboutOpen(false)} />
 
             <main className={s.body}>
               <PageSlot hidden={tab !== 'machine'} owner="machine">

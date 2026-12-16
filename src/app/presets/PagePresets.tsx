@@ -228,6 +228,8 @@ import { copyPostProcessScript } from '../postprocess/copyScript'
 import { dismiss, notify } from '../notify/notify'
 /* 「右键某一份预设 → 打开它的参数」那一屏（2026-10-09）。它里面就是参数页本身 */
 import PresetParamsModal from '../params/PresetParamsModal'
+/* 多选底栏那颗「备份选中」复用设置页同一个备份框（整库备份+三开关，见 BackupModal） */
+import BackupModal from '../settings/BackupModal'
 import CompareModal from './CompareModal'
 import ReplaceLegacyModal from './ReplaceLegacyModal'
 import HistorySnapshotsModal from './HistorySnapshotsModal'
@@ -1272,21 +1274,23 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
   const removeAskFileRef = useRef<string | null>(null)
 
   /*
-   * **多选（批量删除）**（2026-10-29 作者：「我想批量删除」）。
+   * **通用多选**（2026-12-16：从“批量删除”拆出来，备份也要用）。
    *
-   * 入口只有一条：右键菜单的「批量删除…」（本地表那一档）—— 它把**右键的那一行先勾上**
+   * 入口只有一条：右键菜单的「多选…」（本地表那一档）—— 它把**右键的那一行先勾上**
    * 再进多选，用户不用再找一遍自己要动的那一份。进了多选：
-   *   · 表最左多出一列复选框，**点行 = 勾 / 取消**（不再展开）；
-   *   · 页脚那一格换成操作条（已选几项 / 全选 / 取消全选 / 删除选中 / 退出）；
+   *   · 表最左多出一列复选框，**点行 / 按住拖行 = 勾 / 取消**（不再展开）；
+   *   · 页脚那一格换成操作条（已选几项 / 备份选中 / 移入回收站 / 退出）；
    *   · Esc 退出。
    *
-   * 为什么不做"⌘/Ctrl + 点行多选"：这一页**点行就是展开详情**（作者定死的），
-   * 修饰键会把同一指击变成三件事（展开 / 多选 / 既展开又多选），谁也说不清那一下算哪个。
-   * 一个显式的模式反而没有歧义 —— 进了模式，行的点击含义就只有一个。
+   * 拖选口径（作者定）：起点那一下切换状态，拖过的可选项统一应用同一状态；
+   * 不可操作的行跳过、既不勾也不中断。为什么不做"⌘/Ctrl + 点行多选"：这一页
+   * 平时点行是展开详情（作者定死的），修饰键会把同一指击变成三件事；显式多选无歧义。
    */
   const [selecting, setSelecting] = useState(false)
   /** 勾上的行（`rowKey`）。换表 / 退出就清空 —— 不跨表留着一堆看不见的选中 */
   const [selectedKeys, setSelectedKeys] = useState<string[]>([])
+  /** 多选底栏那颗「备份选中」：复用设置页同一个备份框（整库+三开关） */
+  const [backupOpen, setBackupOpen] = useState(false)
   /**
    * 批量删除跑到第几份（`null` = 没在跑）。进度**写在页脚那条上**，
    * 不写在回执横幅里 —— 多选时横幅被操作条压着，写在那边等于没写。
@@ -3295,7 +3299,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     else void runRemoveMany(rows)
   }
 
-  /* ————————————————— 多选（批量删除） ————————————————— */
+  /* ————————————————— 通用多选（备份 / 移入回收站） ————————————————— */
 
   /**
    * 进多选：**右键的那一行先勾上**（作者点的就是它），并收起展开卡 ——
@@ -3319,6 +3323,20 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     setSelectedKeys((keys) =>
       keys.includes(rowKey) ? keys.filter((k) => k !== rowKey) : [...keys, rowKey],
     )
+  }
+
+  /*
+   * 拖选时的“涂选”：整段统一设成 shouldSelect（起点是勾就都勾，起点是取消就都取消）。
+   * 状态相同就不改数组，避免 pointermove 经过每一行都重渲染；不可选项不进名单。
+   */
+  const paintSelect = (rowKey: string, shouldSelect: boolean) => {
+    const row = table.rows.find((r) => r.rowKey === rowKey)
+    if (row === undefined || removeWhyNotOf(tr, row) !== undefined) return
+    setSelectedKeys((keys) => {
+      const has = keys.includes(rowKey)
+      if (has === shouldSelect) return keys
+      return shouldSelect ? [...keys, rowKey] : keys.filter((k) => k !== rowKey)
+    })
   }
 
   const exitSelect = () => {
@@ -4212,7 +4230,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
                 ]
               : []
 
-      /* 更多子菜单：查看记录、绑定动作、重新下载、置顶、批量删除 */
+      /* 更多子菜单：查看记录、绑定动作、重新下载、置顶 */
       const moreOps: ContextMenuEntry[] = [
         {
           id: 'presetTransactions',
@@ -4240,16 +4258,12 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
           onSelect: () => togglePin(row),
         },
         ...bbsEntries(row),
-        {
-          id: 'bulkRemove',
-          label: tr('presets.page.menu.bulkRemove'),
-          onSelect: () => startSelect(row),
-        },
       ]
 
       /*
-       * 一级菜单分组：使用 → 修改参数 → 更新 → 参数对比 → 文件操作子菜单 →
-       * 移入回收站 → 更多子菜单。图标仍按「相邻交替」排布，条件项不抢图标。
+       * 一级菜单（2026-12-16 作者「右键菜单稍微压到一级」）：文件操作不再藏二级，
+       * 用一条分隔线成组平铺在一级；图标仍按「相邻交替」排布，条件项不抢图标。
+       * 分组：使用 → 参数/更新/对比 → 文件操作 → 移入回收站 → 更多。
        */
       return [
         useEntry,
@@ -4263,13 +4277,9 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
         },
         ...updateEntries,
         ...(canCompare(row) ? [compareEntry(row)] : []),
-        {
-          id: 'fileOps',
-          icon: 'files',
-          label: tr('presets.page.menu.group.file'),
-          submenu: fileOps,
-          onSelect: () => {},
-        },
+        { separator: true },
+        ...fileOps,
+        { separator: true },
         {
           id: 'remove',
           icon: 'trash',
@@ -4279,6 +4289,13 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
           onSelect: () => askRemove(row),
         },
         { separator: true },
+        {
+          /* 通用多选：备份 / 移入回收站共用。不是删除专用，故独立成一级项。 */
+          id: 'multiSelect',
+          icon: 'files',
+          label: tr('presets.page.menu.multiSelect'),
+          onSelect: () => startSelect(row),
+        },
         {
           id: 'more',
           icon: 'menu',
@@ -4357,11 +4374,11 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
       },
       ...bbsEntries(row, 'presets'),
       { separator: true },
-      /* 「批量删除…」—— 与 MKP 档那一项同一个入口、同一段话（见那一处的注释）。
-         不挂图标：与下面「删除」同族，两枚垃圾桶并排反而分不出粒度。 */
+      /* 通用多选入口（备份 / 移入回收站共用），与 MKP 档同一段话。 */
       {
-        id: 'bulkRemove',
-        label: tr('presets.page.menu.bulkRemove'),
+        id: 'multiSelect',
+        icon: 'files',
+        label: tr('presets.page.menu.multiSelect'),
         onSelect: () => startSelect(row),
       },
       {
@@ -4523,7 +4540,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
 
   /*
    * 历史预设版本不占工具栏：只在右键菜单最末一项出现（页脚那句「右键看更多」是唯一线索）。
-   * 它不属于某一行，所以三档行菜单共用这一项；不开图标，免得在菜单里又一眼看见。
+   * 它不属于某一行，所以三档行菜单共用这一项；挂 history 图标，和其余菜单项一致。
    */
   const menuEntriesOf = (row: PresetTableRow | null): ContextMenuEntry[] => {
     const items = entriesOf(row)
@@ -4533,6 +4550,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
       { separator: true },
       {
         id: 'history',
+        icon: 'history',
         label: tr('presets.history.title'),
         onSelect: () => setHistoryOpen(true),
       },
@@ -4827,13 +4845,22 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
       </span>
       <span className={s.selectHint}>{tr('presets.page.select.hint')}</span>
       <span className={s.selectActs}>
+        {/* 备份复用设置页那个框（整库+三开关）——从多选进来只是省得再去设置页找 */}
+        <button
+          type="button"
+          className={s.noteAction}
+          disabled={bulkBusy || selectedRows.length === 0}
+          onClick={() => setBackupOpen(true)}
+        >
+          {tr('presets.page.select.backup')}
+        </button>
         {/*
-         * 删除走**与单份删除同一个确认框**（`removeAsk` 现在是一份名单）——
-         * 批量不另起一个"你确定吗"，问句与代价在两处必须长得一样。
+         * 移入回收站走**与单份同一条删除管道**（可恢复，不是永久删除）——
+         * `removeAsk` 现在是一份名单，问句与代价在两处必须长得一样。
          */}
         <button
           type="button"
-          className={s.selectDanger}
+          className={s.noteAction}
           disabled={bulkBusy || selectedRows.length === 0}
           onClick={() => setRemoveAsk(selectedRows)}
         >
@@ -5085,8 +5112,8 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
                  */
                 copiesFollow={copiesFollowCloud}
                 /*
-                 * **多选**（批量删除）：给了这一格表就长出复选框那一列、点行变勾选。
-                 * 判据只有 `removeWhyNotOf` 一处（云端表没有删除，所以那边永远不给）。
+                 * **通用多选**（备份 / 移入回收站共用）：给了这一格表就长出复选框那一列，
+                 * 点行或按住拖行都变勾选。判据只有 `removeWhyNotOf` 一处。
                  */
                 selection={
                   selecting
@@ -5094,6 +5121,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
                         keys: new Set(selectedKeys),
                         whyNot: (r) => removeWhyNotOf(tr, r),
                         onToggle: toggleSelect,
+                        onPaint: paintSelect,
                         onAll: () => selectAll(table.rows),
                         onNone: () => setSelectedKeys([]),
                       }
@@ -5395,6 +5423,8 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
             generatedText={historyTarget?.generatedText ?? null}
             onClose={() => setHistoryTarget(null)}
           />
+
+          <BackupModal open={backupOpen} host={pageEl} onClose={() => setBackupOpen(false)} />
 
           <ReplaceLegacyModal
             open={replaceAsk !== null}

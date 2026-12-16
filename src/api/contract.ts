@@ -1810,6 +1810,20 @@ export interface BackupTick {
  */
 export type RestoreScope = 'all' | 'presets' | 'settings'
 
+/** 备份说明书：选了 zip 就只读解析、界面照它显示"这份里有什么"（后端 backup-info.json） */
+export interface BackupInfo {
+  schema: number
+  appVersion: string
+  createdUnix: number
+  files: number
+  /** 这份里带了设置（catalog / app-state / 来源账等） */
+  settings: boolean
+  /** 这份里带了预设（toml / 修改历史 / 原文镜像 / 回收站） */
+  presets: boolean
+  /** 这份里带了执行记录（gcode_history） */
+  history: boolean
+}
+
 /** 打完 / 恢复完一份备份的回执 */
 export interface BackupSummary {
   /** 备份文件自己的绝对路径（界面照原样显示：用户要知道东西落在哪了） */
@@ -4456,6 +4470,7 @@ export interface MkpApi {
    */
   createBackup(
     destDir: string,
+    includeSettings: boolean,
     includePresets: boolean,
     includeHistory: boolean,
     onTick?: (tick: BackupTick) => void,
@@ -4474,9 +4489,24 @@ export interface MkpApi {
    *
    * 恢复完界面要**整窗重载**（盘上的数据换过了，内存里的都不算数）。
    */
+  /**
+   * **只读解析一份备份**（选了 zip 就认，不等点恢复）：返回说明书摘要。
+   * 不是我们的备份 / 代次不支持 / 比当前客户端新 ⇒ 当场报错（界面在选文件时就说）。
+   */
+  inspectBackup(zipPath: string): Promise<BackupInfo>
+
   restoreBackup(
     zipPath: string,
     scope: RestoreScope,
+    onTick?: (tick: BackupTick) => void,
+  ): Promise<BackupSummary>
+
+  /** 按块恢复：设置 / 预设 / 执行记录各自独立勾选（包里没有的桶即使勾了也不动） */
+  restoreBackupBlocks(
+    zipPath: string,
+    includeSettings: boolean,
+    includePresets: boolean,
+    includeHistory: boolean,
     onTick?: (tick: BackupTick) => void,
   ): Promise<BackupSummary>
 
@@ -5460,6 +5490,11 @@ export interface MkpApi {
   getClientIdentity(): Promise<ClientIdentity>
 
   /**
+   * 关于框用的运行事实。值来自后端，标签与排版在前端文案表。
+   */
+  getAboutInfo(): Promise<AboutInfo>
+
+  /**
    * 检查**软件**更新（`release.json`）—— 与预设数据链**完全分开**。
    *
    * 只读、不在启动/首屏路径上（设置页打开时才调；铁律：云端不参与首屏）。
@@ -5770,6 +5805,17 @@ export interface ClientIdentity {
   fingerprint: string
   /** 客户端自己的能力清单；旧后端不返回 ⇒ 视为「未上报」 */
   capabilities?: CapabilityManifest
+}
+
+/** 关于框显示的运行事实（只给值，不给文案）。 */
+export interface AboutInfo {
+  version: string
+  buildKind: ClientBuildKind
+  buildTier: string
+  commit: string
+  builtAt: string
+  os: string
+  arch: string
 }
 
 /** 运行时判断 reject 出来的东西是不是本结构。不是的话由 bridge 兜底成 INTERNAL */
