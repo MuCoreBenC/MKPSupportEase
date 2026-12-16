@@ -2782,6 +2782,49 @@ mod tests {
     }
 
     #[test]
+    fn invalid_cloud_release_blames_the_cloud_data_not_the_client() {
+        let catalog = runtime::Catalog {
+            structure_signature: String::new(),
+            asset_releases: vec![runtime::catalog::AssetRelease {
+                asset_kind: runtime::catalog::AssetKind::Mkp,
+                asset_key: "A1/FAST".to_owned(),
+                tag: "preset-v0.0.20.8".to_owned(),
+                commit_sha: "abc".to_owned(),
+                version: "0.0.20.8".to_owned(),
+                sha256: "abc".to_owned(),
+                published_at: "2026-12-14T00:00:00Z".to_owned(),
+                status: runtime::catalog::ReleaseStatus::Active,
+                base_client_version: None,
+                compatibility: None,
+                field_manifest: None,
+                source_path: None,
+                size: None,
+                target_client_versions: vec![],
+                content_kind: String::new(),
+                required_fields: vec![],
+                client_version_range: None,
+                required_structure_signature: None,
+            }],
+            ..Default::default()
+        };
+        let file = runtime::catalog::CatalogFile {
+            kind: runtime::catalog::kind::PRESET.to_owned(),
+            file_name: "A1-fast.toml".to_owned(),
+            path: "delivery/mkp/presets/A1-fast.toml".to_owned(),
+            machine_id: "A1".to_owned(),
+            version_id: "FAST".to_owned(),
+            sha256: Some("abc".to_owned()),
+            ..Default::default()
+        };
+        let err = gate_catalog_file(&catalog, &file).unwrap_err();
+        assert_eq!(
+            err.message_code.as_deref(),
+            Some("E_CATALOG_RELEASE_UNAVAILABLE_001")
+        );
+        assert!(!err.message.contains("不支持当前客户端"));
+    }
+
+    #[test]
     fn fixed_assets_skip_the_release_index_gate() {
         let catalog = runtime::Catalog {
             structure_signature: String::new(),

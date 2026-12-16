@@ -61,6 +61,22 @@ cargo run --bin presets --features workbench -- publish
 （两者同一段内核，只重写 `manifest.json`，不推进序号、不写 `source.json`、不提交），
 再跑 `presets verify`。**不许手改 manifest 蒙混过关**，也不许把"凭据失效"当成可以带病发布。
 
+### 2a. development 快照下发
+
+改过预设源后，development 数据不能只停在仓库里：
+
+```text
+1. presets generate --all
+2. presets:sync-assets
+3. node scripts/make-development-snapshot.mjs   ← 自检目录指纹与源交付目录一致、发布声明都有版本号
+4. node scripts/check-catalog-compat.mjs        ← preview 范围不得再被剔除
+5. 把 preset-data/development/delivery/** 同笔推到 GitHub 与 Gitee 的对应分支
+6. node scripts/check-local-catalog.mjs --source preset-data/development/delivery/catalog.json
+```
+
+只有远端目录 revision 与快照一致，才叫「下发完成」；本机是否跟上，用同一条诊断脚本看
+`stale` 一格。不要靠删用户数据来证明下发成功。
+
 ## 3. 发布事务的状态顺序
 
 ```text
@@ -82,7 +98,7 @@ cargo run --bin presets --features workbench -- publish
 
 第 ⑩ 步的 push **两个远端都要推**：GitHub 的 `origin` 与 Gitee 的 `gitee`，推同一个分支。
 Gitee 凭证已登记在工作区，可以直接推；两边分叉时先 `git fetch gitee` 再合并，
-**不许 force push 覆盖任一边**。只推一边会让两个数据源看到不同代次的目录，客户端按源读到旧数据。
+**不许 force push 覆盖任一边**。推完跑 `npm run check:remotes` 只读核对；只推一边会让两个数据源看到不同代次的目录，客户端按源读到旧数据。
 
 需要在旧目录上复现问题时，用 `chore/legacy-catalog-fixture` 分支当自定义数据源；
 不要在功能分支回退预设来造旧现场。该分支只做夹具，不发布、不合并。

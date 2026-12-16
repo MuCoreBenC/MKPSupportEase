@@ -1465,6 +1465,15 @@ export default function PageSettings({
     found !== null &&
     transferring !== null &&
     (pendingChannel === null || pendingChannel === found.channel)
+  /** 有候选但没有任何可点的动作 ⇒ 不说「发现新版本」，避免骗用户去点不存在的按钮 */
+  const foundCanAct =
+    found !== null &&
+    (installing ||
+      foundReady ||
+      foundMoving ||
+      found.canInstall ||
+      found.url !== undefined ||
+      (hasUpdate && jumpUrl !== undefined))
 
   /*
    * 这一页的根（`.page`）= 「顶栏页签以下那一整块」。交给模态框当 `host`，
@@ -1687,12 +1696,16 @@ export default function PageSettings({
           {/* 发现新版本：**只摆选中的那一路** */}
           {found !== null && (
             <div className={s.foundRow}>
-              <span className={s.foundIcon} aria-hidden="true">
-                <Icon name="download" size={17} />
-              </span>
+              {foundCanAct && (
+                <span className={s.foundIcon} aria-hidden="true">
+                  <Icon name="download" size={17} />
+                </span>
+              )}
               <div className={s.foundText}>
                 <div className={s.foundTitle}>
-                  {tr('settings.update.found', { version: found.version })}
+                  {foundCanAct
+                    ? tr('settings.update.found', { version: found.version })
+                    : tr('settings.update.foundNoAction', { version: found.version })}
                 </div>
                 {found.notes !== undefined && found.notes !== '' && (
                   /* 一行封顶：说明再长也不动卡片高度；被省略号截断时悬停看全文 */

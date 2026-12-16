@@ -303,7 +303,8 @@ Tag 是全仓库共享的 Git 对象，闸门分三层。**当前代码对 `test
 
 ### 6.5 catalog 级兼容闸（下载前）
 
-- 下载前先做一次纯计算判定：结构签名 / schema / 必需能力 / 最低客户端版本；不兼容返回 `E_CATALOG_INCOMPATIBLE_001`，**不取字节、不写本地 catalog、不进入 Resolution**。
+- 下载前先做一次纯计算判定：结构签名 / schema / 必需能力 / 最低客户端版本；目录级不兼容返回 `E_CATALOG_INCOMPATIBLE_001`，**不取字节、不写本地 catalog、不进入 Resolution**。
+- 进入 Resolution 后若发布声明与目录登记不一致，返回 `E_CATALOG_RELEASE_MISMATCH_001`；若没有可用候选或声明无效，返回 `E_CATALOG_RELEASE_UNAVAILABLE_001`。这两个都是云端数据问题，不写「客户端不支持」。
 - 兼容性在 catalog 拉取后缓存一次复用，不让三个下载入口各判一套。
 - 不兼容 ≠ 损坏：界面保留正常壳与导航，在 HERO 卡或行内标出「数据不兼容」；真实损坏仍按错误处理。旧端若遇到不兼容目录，继续读最后兼容的本地数据，不被整页失败挡住。
 

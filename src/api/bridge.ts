@@ -497,6 +497,7 @@ export const bridgeApi: MkpApi = {
      「预设位置」打开目录；「清理数据」删数据、本体留着；「卸载」删本体、
      `cleanData` 点名时连数据一起删。清理与卸载后端都是**删完就退**。 */
   openPresetFolder: () => call('openPresetFolder', 'open_preset_folder'),
+  getDataRoot: () => call('getDataRoot', 'get_data_root'),
   clearAppData: () => call<void>('clearAppData', 'clear_app_data'),
   uninstall: (cleanData) => call<void>('uninstall', 'uninstall', { cleanData }),
   /* 界面语言（2026-10-25）：落 locale 格；只换文案，不动任何业务判据 */

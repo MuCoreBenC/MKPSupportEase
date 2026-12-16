@@ -5210,6 +5210,9 @@ export interface MkpApi {
    */
   openPresetFolder(): Promise<string>
 
+  /** 清理确认框用：只读返回会被删掉的数据根绝对路径，不创建目录。 */
+  getDataRoot(): Promise<string>
+
   /**
    * **清理数据**（2026-11-01，作者：「还有一个清理数据的，就是只清理不卸载」）：
    * 把 `AppData` 那一整棵树删掉（预设、云端原文、归档、回收站、执行记录、偏好、日志），

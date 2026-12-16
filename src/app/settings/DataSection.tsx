@@ -58,6 +58,8 @@ export default function DataSection({
   const [clearOpen, setClearOpen] = useState(false)
   const [clearBusy, setClearBusy] = useState(false)
   const [clearNote, setClearNote] = useState<Text | null>(null)
+  /** 这一扇框要删的数据根；只读查询，失败就不显示那一行 */
+  const [dataRoot, setDataRoot] = useState<string | null>(null)
 
   /* 卸载：同一套；`cleanData` 那颗开关在框里，决定这一次删不删数据 */
   const [uninstallOpen, setUninstallOpen] = useState(false)
@@ -82,7 +84,9 @@ export default function DataSection({
 
   const openClear = () => {
     setClearNote(null)
+    setDataRoot(null)
     setClearOpen(true)
+    void api.getDataRoot().then(setDataRoot).catch(() => setDataRoot(null))
   }
 
   /** 跑着的时候不许收：那一刻只有"等它删完 / 退出"这一条路 */
@@ -260,6 +264,9 @@ export default function DataSection({
             {tr('settings.data.clearRisk')}
           </p>
           <p className={s.noteHint}>{tr('settings.data.clearNote')}</p>
+          {dataRoot !== null && (
+            <p className={s.noteHint}>{say(msg('settings.data.clearPath', { path: dataRoot }))}</p>
+          )}
           {clearNote !== null && <p className={`${s.note} ${s.noteBad}`}>{say(clearNote)}</p>}
         </div>
       </Modal>

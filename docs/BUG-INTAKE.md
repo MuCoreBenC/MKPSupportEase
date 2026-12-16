@@ -104,6 +104,23 @@ grep 'stage=download_record_updated' logs/ui.log.*
 - **Rust 阶段行的 `target` 只写文件名**；`data` 里的 SHA 是内容摘要或来源记录里的 sha，不等于盘上文件原始字节
   摘要时先确认口径（文件尾记录会改变整份文件字节）。
 
+### 4.3 旧目录问题复现（隔离源）
+
+不要为复现旧 catalog 问题去改主分支的预设或回退 Gitee/GitHub。用本地隔离源：
+
+```bash
+npm run repro:legacy:fixture
+PRESET_TEST_ROOT=.scratch/legacy-preset-source/presets npm run preset-source:dev
+# 另一个终端：
+MKPSE_PRESET_SOURCE_URL=http://127.0.0.1:8787 \
+MKP_SUPPORT_EASE_DATA=.scratch/legacy-app-data \
+npm run tauri
+```
+
+第一条只从历史提交导出 `presets/` 到 `.scratch/`，不碰工作区预设；第二条用普通 HTTP
+把旧目录端出去；第三条让 debug 客户端读隔离数据根和本地源。复现完删 `.scratch/` 即可，
+曾经的远端夹具分支 `chore/legacy-catalog-fixture` 已删除，不再作为复现入口。
+
 ## 5. 操作 → 规格 / 代码 / 测试
 
 | 操作 | 规格与口径 | 代码入口 | 测试 |

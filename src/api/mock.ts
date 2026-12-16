@@ -4144,6 +4144,10 @@ export const mockApi: MkpApi = {
     return '/Users/you/Library/Application Support/MKPSupportEase/presets-local'
   },
 
+  async getDataRoot() {
+    return '/Users/you/Library/Application Support/MKPSupportEase'
+  },
+
   async clearAppData() {
     throw new NotImplementedError(t('mock.preview.noClearData'))
   },

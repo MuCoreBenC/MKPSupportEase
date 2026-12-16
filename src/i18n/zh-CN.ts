@@ -349,7 +349,8 @@ export const zhCN = {
      或者卸载的时候一起清理」）—— 只删数据，程序本体留着 */
   'settings.data.clearRisk': '只删数据，不删程序。不可撤销。',
   'settings.data.clear': '清理数据',
-  'settings.data.clearNote': '删除本机的预设、云端原文、执行记录、回收站与偏好。完成后退出程序。',
+  'settings.data.clearNote': '删除本机的预设、catalog.json（预设目录）、云端原文、执行记录、回收站与偏好。完成后退出程序。',
+  'settings.data.clearPath': '数据根：{path}',
   'settings.data.clearAction': '清理',
   'settings.data.clearConfirm': '确认清理',
   'settings.data.clearing': '正在清理…',
@@ -396,6 +397,7 @@ export const zhCN = {
   'settings.update.checking': '正在检查…',
   'settings.update.hasNew': '有新版本 SupportEase',
   'settings.update.found': '发现新版本 {version}',
+  'settings.update.foundNoAction': '查到 {version}，但暂时没有可安装的包',
   'settings.update.autoCheckNote': '同步时检查正式版更新',
   'settings.update.autoCheckNotePreview': '同步时检查测试版更新',
   'settings.update.channelLabel': '更新渠道',

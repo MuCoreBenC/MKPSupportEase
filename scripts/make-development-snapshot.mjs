@@ -414,6 +414,13 @@ const assetCount = checkFiles(
 )
 /* 发布声明指向的历史/当前字节也必须与登记摘要一致，工作台才不会判成无效。 */
 const releaseList = Array.isArray(catalog.assetReleases) ? catalog.assetReleases : []
+for (const r of releaseList) {
+  if (!r.version || !r.tag) fail(`development 发布声明缺版本号: ${r.assetKey}`)
+}
+const sourceCatalogRevision = readJson(join(SRC_DELIVERY, 'catalog.json')).revision
+if (sourceCatalogRevision !== catalog.revision) {
+  fail(`development 目录指纹与源交付目录不一致: ${catalog.revision} / ${sourceCatalogRevision}`)
+}
 const checkedReleases = checkFiles(
   releaseList.filter((r) => r.sourcePath !== null && r.sourcePath !== undefined),
   'assetReleases',
@@ -431,6 +438,6 @@ console.log(`  空间根       ${SPACE_ROOT}`)
 console.log(`  开发修订     ${devRevision}`)
 console.log(`  来源更新     ${sourceChange ? `${sourceChange.at} (${sourceChange.commit.slice(0, 12)})` : '未知（权威源有未提交修改）'}`)
 console.log(`  内容摘要     ${contentDigest}（校验用，不作身份）`)
-console.log(`  目录指纹     ${catalog.revision}（保持源目录口径，新增身份字段不进指纹）`)
+console.log(`  目录指纹     ${catalog.revision}（已与源交付目录逐字核对；新增身份字段不进指纹）`)
 console.log(`  catalog 文件 ${fileCount} 条，manifest 资产 ${assetCount} 条，发布声明 ${releaseList.length} 条（已核 ${checkedReleases} 条）（排除大文件 ${dropped.length} 条）`)
 console.log(`  catalog SHA  ${tagBook.catalogHash}`)

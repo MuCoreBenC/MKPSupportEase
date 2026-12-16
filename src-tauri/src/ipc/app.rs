@@ -79,6 +79,13 @@ fn preset_folder(app: &AppHandle) -> Result<PathBuf, AppError> {
 /// 原样报错带码（`E_SYS_CLEAR_DATA_001`）—— 删了一半比完全不删更难查，
 /// 所以不静默、也不假装成功。
 #[tauri::command]
+pub fn get_data_root(app: AppHandle) -> Result<String, AppError> {
+    Ok(crate::fsx::paths::internal_root(&app)?
+        .display()
+        .to_string())
+}
+
+#[tauri::command]
 pub async fn clear_app_data(app: AppHandle) -> Result<(), AppError> {
     traced("clearAppData", |_| {
         let root = crate::fsx::paths::internal_root(&app)?;

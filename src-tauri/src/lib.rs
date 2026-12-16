@@ -814,6 +814,8 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         // 壳读不到，所以出厂值从 `presets/client-defaults.toml` 的 `[Client]` 段递过去
         ipc::prefs::get_client_defaults,
         ipc::app::open_preset_folder,
+        // 清理确认框要显示的数据根（只读，不新建目录）
+        ipc::app::get_data_root,
         // 清理数据（只清不卸）/ 卸载（可点名连数据一起清）—— 两条都清完就退
         ipc::app::clear_app_data,
         ipc::app::uninstall,
@@ -1057,6 +1059,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::prefs::get_client_defaults,
         ipc::app::open_preset_folder,
         // 清理数据 / 卸载 —— 与上面那份清单一字不差
+        ipc::app::get_data_root,
         ipc::app::clear_app_data,
         ipc::app::uninstall,
         ipc::prefs::set_postproc_prefs,

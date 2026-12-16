@@ -31,7 +31,7 @@
 | 已下载但正文被改过 | `basedOn = current` 且 `localSituation.contentModified = true` | 已是最新（按版本关系；「已修改」只作文件事实，不进更新状态） | — | `presetTree.ts` `updateStatusCore` 不读 `contentModified`；`runtime/situation.rs` 剥尾比摘要 |
 | 说不清版本关系 | `basedOn = unverified` | 记录缺失 | — | 同上（缺快照身份 / 缺发布线 / 缺发布编号 / 缺摘要 / 发布索引也反查不到） |
 | 历史字节在目录与发布索引都查不到 | `basedOn = unverified`、`unverifiedReason = not_in_catalog` | 无法确认：这一版已不在云端目录 | — | `runtime/local.rs::judge_against`（没有可验证的历史发布身份，不许猜成旧版） |
-| 在用预设不被当前客户端支持 | 被动巡检发现 `E_TOML_PARSE_001`（未知键 = 比本程序新） | 主动提示"请到设置页检查更新" | — | `usePresetData.ts` 启动 / `deliveryMutated` 巡检；`needsNewerClient` 同一套 UX。这是"完整解析读不动→建议升级客户端"的展示口径，与点击更新时"未知字段走普通更新、不进回收站"是两件事 |
+| 在用预设当前读不出来 | 被动巡检发现本地文件解析失败（语法坏 / 缺字段 / 类型不符） | 提示"这份预设读不出来，请从云端重新下载" | — | `usePresetData.ts` 的 `localPresetUnreadable`；只有远端目录代次真的超出客户端能力时才用 `needsNewerClient` 指向软件更新 |
 | 用户自己拷出来的独立一份 | `detached` | 本地副本 | — | `presetTree.ts`（开关关着时不跟云端算账） |
 | 用户改过归属的那份不再认领 | `ownAttribution = true`（原主份已脱离） | 未下载 | **下载** | 主份认领门：`presetTree.ts` `isMainCopy` + `ipc/local.rs` `get_local_preset_index` |
 | 切片器档 · 本机没有 | `presetState = missing`（或没登记） | 不画这一档 | **下载** + 右键「下载不放入」 | `presetTree.ts` `slicerCloudActionOf` |
@@ -213,6 +213,11 @@ release version + 该版发布时间；「当前发布」按**来源资产键**�
 - `paused` 绑定：不自动认领、不自动更新、不改变暂停状态；可被发现新版并提供「恢复跟随」入口，由用户主动恢复。
 - 无法可信定位云端对应文件时：结论 `CannotLocate`，明确提示无法定位对应新版，不提供盲目替换。
 - `legacyModified` 在 `ReplaceLegacy` 框内用于提醒「旧版包含用户修改的参数，替换后可在回收站通过参数对比找回」，不影响决策类型。
+- 下载/更新失败的错误码按**真实原因**分流，不许一句「客户端不支持」盖住三类问题：
+  - `E_CATALOG_INCOMPATIBLE_001`：仅用于目录级结构签名 / 版本代次真的超出本客户端能力。
+  - `E_CATALOG_RELEASE_MISMATCH_001`：云端发布声明的 SHA 与目录登记的文件不一致，属云端数据问题。
+  - `E_CATALOG_RELEASE_UNAVAILABLE_001`：云端声明无效、内容坏或没有可用候选，属云端数据问题。
+  旧码保留给真实的目录不兼容场景；新增分支各有 Rust 单测钉住错误码。
 - 规则逐行测试：`src-tauri/src/runtime/preset_update_policy.rs` 的 `decide` 单元测试。
 - **同一份事实、同一个结论**：列表 DTO（`ipc/local.rs`）与「移入回收站并更新」命令（`ipc/catalog.rs`）都必须走 `runtime::preset_update_policy::assess_local_update`，不再各自拼身份解析、旧布局识别与可信云端映射的输入；身份一律按文件尾 `[mkp_source].identity_id` 锚点解析，不受同路径重复身份的顺序影响。
 - **单按钮回退**：界面只有一颗「更新」。替换命令执行时后端重新判定为 `NormalUpdate`，前端在同一趟操作里自动转普通更新，不提示用户去找另一颗不存在的按钮；只有确实无法继续时才显示真实错误。

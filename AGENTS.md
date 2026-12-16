@@ -85,6 +85,10 @@
 
 ## 2. 验证
 
+- 本机目录代次用 `npm run check:local-catalog` 只读诊断；不要靠删用户数据证明下发成功。
+- development 快照生成后必须自检 revision、补齐发布版本并推到两端对应分支（见 `docs/PRESET-WORKFLOW.md` §2a）。
+- 双远端提交用 `npm run check:remotes` 只读核对；分歧就先对齐，不许 force push。
+
 ```text
 presets check      # 结构 / 引用 / 交付约束
 presets diff       # 盘上与"真生成会写成什么"的差异
