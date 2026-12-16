@@ -226,11 +226,11 @@ fn latest_records_by_path(
 ) -> std::collections::HashMap<String, runtime::download_records::DownloadRecord> {
     let mut out = std::collections::HashMap::new();
     for r in records {
-        let replace = out
-            .get(&r.path)
-            .map_or(true, |old: &runtime::download_records::DownloadRecord| {
-                (r.at, r.id.as_str()) > (old.at, old.id.as_str())
-            });
+        let replace =
+            out.get(&r.path)
+                .map_or(true, |old: &runtime::download_records::DownloadRecord| {
+                    (r.at, r.id.as_str()) > (old.at, old.id.as_str())
+                });
         if replace {
             out.insert(r.path.clone(), r.clone());
         }
@@ -1592,12 +1592,8 @@ pub async fn get_local_preset_index(
                  * 每实例的后端更新绑定只认 Following：Paused（暂停）与 Detached（完全分离）
                  * 都不被云端行认领；旧数据未登记绑定时回落到旧 own_attribution / 复制件规则。
                  */
-                let ident = runtime::identity::resolve_path(
-                    &identities,
-                    &f.path,
-                    f.source.as_ref(),
-                    None,
-                );
+                let ident =
+                    runtime::identity::resolve_path(&identities, &f.path, f.source.as_ref(), None);
                 let binding = ident.and_then(|i| i.update_binding);
                 if binding.is_some_and(|b| !b.follows()) {
                     return None;
@@ -2205,11 +2201,8 @@ pub async fn set_logical_preset_name(
 ) -> Result<runtime::logical_presets::LogicalPresetEntry, AppError> {
     traced("setLogicalPresetName", |_| {
         let internal = internal_root(&app)?;
-        let entry = runtime::logical_presets::set_display_name(
-            &internal,
-            &logical_key,
-            name.as_deref(),
-        )?;
+        let entry =
+            runtime::logical_presets::set_display_name(&internal, &logical_key, name.as_deref())?;
         super::notify_app_state(&app);
         Ok(entry)
     })
@@ -2375,9 +2368,7 @@ pub async fn delete_local_preset(app: AppHandle, path: String) -> Result<(), App
             d.origin == runtime::state::ActiveOrigin::Local
                 && d.path.as_deref() == Some(path.as_str())
         });
-        let had_text_draft = text_draft
-            .as_ref()
-            .is_some_and(|d| d.path == path.as_str());
+        let had_text_draft = text_draft.as_ref().is_some_and(|d| d.path == path.as_str());
         let mut state_cleared = false;
 
         let provenance = runtime::source_ledger::provenance_of(&root, &path);

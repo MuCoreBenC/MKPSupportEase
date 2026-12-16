@@ -95,7 +95,7 @@ pub fn probe_preset_compat(bytes: &[u8]) -> PresetCompat {
     };
     match schema_version_header(&raw) {
         Ok(Some(version)) if !SUPPORTED_PRESET_SCHEMA_VERSIONS.contains(&version) => {
-            return PresetCompat::UnsupportedSchema { version }
+            return PresetCompat::UnsupportedSchema { version };
         }
         Ok(_) => {}
         Err(()) => return PresetCompat::Syntax,
@@ -293,16 +293,23 @@ mod tests {
         let base = "# machine: A1\n# schema_version: 2\n[toolhead]\nspeed_limit = 70\n[wiping]\nfan_speed = 255\n";
         let edited = "# machine: A1\n# schema_version: 2\n[toolhead]\nspeed_limit = 120\n[wiping]\nfan_speed = 180\n";
         let sparse = "# machine: A1\n[toolhead]\nspeed_limit = 70\n";
-        assert_eq!(probe_preset_compat(base.as_bytes()), PresetCompat::Compatible);
-        assert_eq!(probe_preset_compat(edited.as_bytes()), PresetCompat::Compatible);
-        assert_eq!(probe_preset_compat(sparse.as_bytes()), PresetCompat::Compatible);
+        assert_eq!(
+            probe_preset_compat(base.as_bytes()),
+            PresetCompat::Compatible
+        );
+        assert_eq!(
+            probe_preset_compat(edited.as_bytes()),
+            PresetCompat::Compatible
+        );
+        assert_eq!(
+            probe_preset_compat(sparse.as_bytes()),
+            PresetCompat::Compatible
+        );
     }
 
     #[test]
     fn provenance_tail_does_not_break_probe() {
-        let raw = format!(
-            "{MINIMAL}\n[mkp_source]\nschema = 1\nidentity_id = \"pid_1\"\n"
-        );
+        let raw = format!("{MINIMAL}\n[mkp_source]\nschema = 1\nidentity_id = \"pid_1\"\n");
         assert_eq!(
             probe_preset_compat(raw.as_bytes()),
             PresetCompat::Compatible

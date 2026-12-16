@@ -122,10 +122,7 @@ fn find_preset_by_ref<'a>(catalog: &'a Catalog, raw: &str) -> Option<&'a Catalog
     let hits: Vec<&CatalogFile> = catalog
         .files
         .iter()
-        .filter(|f| {
-            f.kind == kind::PRESET
-                && (f.file_name == raw || f.path == raw)
-        })
+        .filter(|f| f.kind == kind::PRESET && (f.file_name == raw || f.path == raw))
         .collect();
     if hits.len() == 1 {
         hits.first().copied()
@@ -166,11 +163,7 @@ fn find_preset_by_asset_key<'a>(catalog: &'a Catalog, key: &str) -> Option<&'a C
     }
 }
 
-fn consider_candidate(
-    catalog: &Catalog,
-    raw: Option<&str>,
-    hits: &mut BTreeSet<String>,
-) {
+fn consider_candidate(catalog: &Catalog, raw: Option<&str>, hits: &mut BTreeSet<String>) {
     let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
         return;
     };
@@ -203,9 +196,21 @@ pub fn trusted_cloud_file(
 ) -> Option<String> {
     let mut hits: BTreeSet<String> = BTreeSet::new();
 
-    consider_candidate(catalog, record.and_then(|r| r.cloud_file.as_deref()), &mut hits);
-    consider_asset_key(catalog, record.and_then(|r| r.preset_id.as_deref()), &mut hits);
-    consider_candidate(catalog, provenance.and_then(|p| p.cloud_file.as_deref()), &mut hits);
+    consider_candidate(
+        catalog,
+        record.and_then(|r| r.cloud_file.as_deref()),
+        &mut hits,
+    );
+    consider_asset_key(
+        catalog,
+        record.and_then(|r| r.preset_id.as_deref()),
+        &mut hits,
+    );
+    consider_candidate(
+        catalog,
+        provenance.and_then(|p| p.cloud_file.as_deref()),
+        &mut hits,
+    );
     consider_candidate(
         catalog,
         identity.and_then(|i| i.fixed.cloud_file.as_deref()),
@@ -241,7 +246,7 @@ pub fn trusted_cloud_file(
 mod tests {
     use super::*;
     use crate::runtime::identity::FixedAttrs;
-    use crate::runtime::identity::{VersionAttrs};
+    use crate::runtime::identity::VersionAttrs;
 
     fn identity(origin: &str, path: &str, logical: &str) -> PresetIdentity {
         PresetIdentity {
@@ -295,7 +300,8 @@ mod tests {
             ("A1", "STANDARD", "A1-standard.toml"),
             ("A1_MINI", "FAST", "A1_MINI-fast.toml"),
         ] {
-            let mut f = CatalogFile::new(kind::PRESET, format!("delivery/mkp/presets/{file}"), file);
+            let mut f =
+                CatalogFile::new(kind::PRESET, format!("delivery/mkp/presets/{file}"), file);
             f.machine_id = machine.to_owned();
             f.version_id = version.to_owned();
             c.files.push(f);

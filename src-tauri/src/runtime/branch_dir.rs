@@ -99,7 +99,8 @@ pub fn track_layout_dir(machine_id: &str, version_id: &str, git_ref: &str) -> Op
         if s.is_empty()
             || s == "."
             || s == ".."
-            || s.chars().any(|c| matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+            || s.chars()
+                .any(|c| matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
         {
             None
         } else {
@@ -267,8 +268,16 @@ mod tests {
     #[test]
     fn mirrors_of_the_same_track_share_a_folder() {
         let t = tmp();
-        let gitee = folder_for(t.path(), &id("gitee", "mucorebenc/mkpsupportease", "feat/x")).unwrap();
-        let github = folder_for(t.path(), &id("github", "mucorebenc/mkpsupportease", "feat/x")).unwrap();
+        let gitee = folder_for(
+            t.path(),
+            &id("gitee", "mucorebenc/mkpsupportease", "feat/x"),
+        )
+        .unwrap();
+        let github = folder_for(
+            t.path(),
+            &id("github", "mucorebenc/mkpsupportease", "feat/x"),
+        )
+        .unwrap();
         assert_eq!(gitee, github);
     }
 

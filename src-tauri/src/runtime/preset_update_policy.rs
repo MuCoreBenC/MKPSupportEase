@@ -385,7 +385,11 @@ mod tests {
                 cloud_target: Some("A1-standard.toml"),
                 repairs: vec![],
             });
-            assert_eq!(d.decision, UpdateDecision::NormalUpdate, "未知键 {key} 不该触发替换");
+            assert_eq!(
+                d.decision,
+                UpdateDecision::NormalUpdate,
+                "未知键 {key} 不该触发替换"
+            );
             assert!(d.reasons.is_empty(), "未知键 {key} 不该产生替换原因");
             assert!(!has_content_incompatibility(&d.reasons));
         }
@@ -414,7 +418,10 @@ mod tests {
     #[test]
     fn cannot_locate_when_replacement_is_needed_but_target_unknown() {
         let content = ok();
-        for legacy in [Some(LegacyReason::OldLayout), Some(LegacyReason::IncompleteSource)] {
+        for legacy in [
+            Some(LegacyReason::OldLayout),
+            Some(LegacyReason::IncompleteSource),
+        ] {
             let d = decide(&UpdatePolicyInput {
                 content: &content,
                 legacy,

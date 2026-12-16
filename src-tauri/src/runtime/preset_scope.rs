@@ -223,11 +223,7 @@ pub fn derive_scope(
             upstream_asset_key: upstream_key.clone(),
             upstream_track: upstream.as_ref().and_then(|u| u.track.clone()),
         };
-        return (
-            local_logical_key(identity_id),
-            upstream,
-            Some(based_on),
-        );
+        return (local_logical_key(identity_id), upstream, Some(based_on));
     }
     let key = upstream_key
         .clone()

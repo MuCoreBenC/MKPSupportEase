@@ -424,7 +424,11 @@ fn judge_against(judge: &Judge<'_>, source: Option<&SourceProvenance>) -> Verdic
     else {
         return unknown!("no_source_record");
     };
-    let known = resolve_cloud_file(judge.catalog, source_file, version.and_then(|v| v.asset_key.as_deref()));
+    let known = resolve_cloud_file(
+        judge.catalog,
+        source_file,
+        version.and_then(|v| v.asset_key.as_deref()),
+    );
     if known.is_err() {
         return unknown!("ambiguous_catalog_file");
     }
@@ -891,8 +895,7 @@ pub fn resolve_cloud_file<'a>(
         .files
         .iter()
         .filter(|f| {
-            f.machine_id.eq_ignore_ascii_case(machine)
-                && f.version_id.eq_ignore_ascii_case(version)
+            f.machine_id.eq_ignore_ascii_case(machine) && f.version_id.eq_ignore_ascii_case(version)
         })
         .collect();
     match by_key.len() {
@@ -3165,14 +3168,18 @@ mod tests {
         assert!(text.contains("# variant: FAST"));
         let prov = source_record::parse(&text).unwrap();
         assert!(!prov.own_attribution, "新改归属不再写永久脱离标记");
-        assert_eq!(prov.origin.and_then(|o| o.file).as_deref(), Some("mkp/presets/A1.toml"));
+        assert_eq!(
+            prov.origin.and_then(|o| o.file).as_deref(),
+            Some("mkp/presets/A1.toml")
+        );
         assert!(
             source_record::strip_for_compare(&text).contains("offset_x = -1"),
             "正文一个字节不动"
         );
 
         /* 旧文件已有脱离标记：只读保留，编辑/保存不能把它抹掉 */
-        let legacy = source_record::mark_own_attribution(&with_source, Some("A1_MINI"), Some("FAST260326"));
+        let legacy =
+            source_record::mark_own_attribution(&with_source, Some("A1_MINI"), Some("FAST260326"));
         write(user.path(), rel, &legacy);
         set_machine_variant(user.path(), rel, "A1_MINI", "FAST260326").unwrap();
         let again = source_record::parse(&read_text(user.path(), rel).unwrap()).unwrap();

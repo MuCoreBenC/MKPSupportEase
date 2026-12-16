@@ -107,10 +107,7 @@ pub fn repath(user_root: &Path, from_key: &str, to_key: &str) -> Result<(), AppE
     let Some(remark) = ledger.remarks.remove(from_key) else {
         return Ok(());
     };
-    ledger
-        .remarks
-        .entry(to_key.to_owned())
-        .or_insert(remark);
+    ledger.remarks.entry(to_key.to_owned()).or_insert(remark);
     save(user_root, &ledger)
 }
 

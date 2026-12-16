@@ -67,11 +67,7 @@ fn cleanup_staging(staging: &Path) {
     }
 }
 
-fn rollback_old(
-    root: &Path,
-    user_root: &Path,
-    recovery_id: &str,
-) -> Result<(), AppError> {
+fn rollback_old(root: &Path, user_root: &Path, recovery_id: &str) -> Result<(), AppError> {
     super::recovery::restore(root, user_root, recovery_id).map(|_| ())
 }
 
@@ -128,9 +124,7 @@ fn replace_impl(
 ) -> Result<ReplaceLegacyResult, AppError> {
     super::local::check_local_prefix(old_path)?;
     let old_text = super::local::read_text(user_root, old_path)?;
-    let old_identity = identity::identity_of_path(root, old_path)
-        .ok()
-        .flatten();
+    let old_identity = identity::identity_of_path(root, old_path).ok().flatten();
     let old_id = old_identity.as_ref().map(|i| i.id.clone());
     let source = super::source::current_identity(root)
         .ok()
@@ -386,7 +380,9 @@ fn replace_impl(
     if fail_after == Some(2) {
         let _ = rollback_old(root, user_root, &entry.id);
         cleanup_staging(&staging);
-        return Err(AppError::internal("模拟替换中断：旧版进回收站后".to_owned()));
+        return Err(AppError::internal(
+            "模拟替换中断：旧版进回收站后".to_owned(),
+        ));
     }
 
     /* ③ 事务安装新版（新目录 / 新 PID / 新身份 / 新来源账）。 */
@@ -399,15 +395,12 @@ fn replace_impl(
         true,
     )
     .with_identity(new_identity.clone());
-    let installed = super::download_tx::execute_transaction(
-        root,
-        user_root,
-        "replace_legacy",
-        vec![item],
-    );
-    let baseline_result = installed.as_ref().map_err(|e| e.clone()).and_then(|_| {
-        super::baseline::refresh_origin_copy(root, user_root, &new_path)
-    });
+    let installed =
+        super::download_tx::execute_transaction(root, user_root, "replace_legacy", vec![item]);
+    let baseline_result = installed
+        .as_ref()
+        .map_err(|e| e.clone())
+        .and_then(|_| super::baseline::refresh_origin_copy(root, user_root, &new_path));
     if let Err(e) = baseline_result {
         remove_installed_new(root, user_root, &new_path, &new_id);
         let _ = rollback_old(root, user_root, &entry.id);

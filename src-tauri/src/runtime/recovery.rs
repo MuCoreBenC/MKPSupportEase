@@ -430,14 +430,11 @@ pub fn purge(root: &Path, id: &str) -> Result<(), AppError> {
     let entry = match read(root, id)? {
         Some(e) => e,
         None => {
-            return std::fs::remove_dir_all(&dir)
-                .map_err(|e| AppError::io(e.to_string()));
+            return std::fs::remove_dir_all(&dir).map_err(|e| AppError::io(e.to_string()));
         }
     };
     let file = dir.join(&entry.file_name);
-    let sha = std::fs::read(&file)
-        .ok()
-        .map(|b| hex(&Sha256::digest(&b)));
+    let sha = std::fs::read(&file).ok().map(|b| hex(&Sha256::digest(&b)));
     super::deleted_presets::record_purged(root, &entry, sha.as_deref())?;
     match std::fs::remove_dir_all(&dir) {
         Ok(()) => Ok(()),
@@ -558,7 +555,8 @@ mod tests {
         let hkey = super::super::history::key_of("local", rel);
         let mut hist = HistoryFile::default();
         hist.batches = 2;
-        hist.prev_saved.insert("toolhead.offset.x".to_owned(), "0.5".to_owned());
+        hist.prev_saved
+            .insert("toolhead.offset.x".to_owned(), "0.5".to_owned());
         super::super::history::write(internal.path(), &hkey, &hist).unwrap();
         let subject = DraftSubject::local("A1.toml", rel);
         super::super::app_state::set_draft(internal.path(), &subject, "sha", "draft").unwrap();
@@ -566,14 +564,18 @@ mod tests {
             .unwrap();
 
         let snapshot = snapshot_of(internal.path(), user.path(), rel, None, None);
-        assert_eq!(snapshot.remarks.get(rel).map(String::as_str), Some("我的备注"));
+        assert_eq!(
+            snapshot.remarks.get(rel).map(String::as_str),
+            Some("我的备注")
+        );
         assert!(snapshot.param_decisions.contains_key(rel));
         assert!(snapshot.param_origins.contains_key(rel));
         assert!(snapshot.history.contains_key(&hkey));
         assert!(snapshot.preset_draft.is_some());
         assert!(snapshot.text_draft.is_some());
 
-        let entry = create_with_snapshot(internal.path(), user.path(), rel, None, snapshot).unwrap();
+        let entry =
+            create_with_snapshot(internal.path(), user.path(), rel, None, snapshot).unwrap();
         super::super::remarks::set(user.path(), rel, Some("临时")).unwrap();
         super::super::app_state::clear_draft(internal.path()).unwrap();
         super::super::app_state::clear_text_draft(internal.path()).unwrap();
@@ -585,20 +587,35 @@ mod tests {
             Some("我的备注")
         );
         assert_eq!(
-            super::super::app_state::param_decisions(internal.path(), rel).unwrap().len(),
+            super::super::app_state::param_decisions(internal.path(), rel)
+                .unwrap()
+                .len(),
             1
         );
         assert_eq!(
-            super::super::app_state::param_origins(internal.path(), rel).unwrap().len(),
+            super::super::app_state::param_origins(internal.path(), rel)
+                .unwrap()
+                .len(),
             1
         );
-        assert_eq!(super::super::history::read(internal.path(), &hkey).unwrap().batches, 2);
         assert_eq!(
-            super::super::app_state::draft(internal.path()).unwrap().unwrap().text,
+            super::super::history::read(internal.path(), &hkey)
+                .unwrap()
+                .batches,
+            2
+        );
+        assert_eq!(
+            super::super::app_state::draft(internal.path())
+                .unwrap()
+                .unwrap()
+                .text,
             "draft"
         );
         assert_eq!(
-            super::super::app_state::text_draft(internal.path()).unwrap().unwrap().text,
+            super::super::app_state::text_draft(internal.path())
+                .unwrap()
+                .unwrap()
+                .text,
             "text draft"
         );
     }

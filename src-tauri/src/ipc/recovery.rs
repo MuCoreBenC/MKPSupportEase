@@ -166,9 +166,8 @@ pub async fn empty_recovery(app: AppHandle) -> Result<usize, AppError> {
 pub async fn read_recovery_text(app: AppHandle, id: String) -> Result<String, AppError> {
     traced("readRecoveryText", |_| {
         let root = internal_root(&app)?;
-        let entry = recovery::read(&root, &id)?.ok_or_else(|| {
-            AppError::not_found(messages::text("ui.recovery.not_found", &[]))
-        })?;
+        let entry = recovery::read(&root, &id)?
+            .ok_or_else(|| AppError::not_found(messages::text("ui.recovery.not_found", &[])))?;
         let path = recovery_file_path(&root, &entry);
         std::fs::read_to_string(&path).map_err(|e| {
             AppError::io(messages::text("ui.recovery.copy_read_failed", &[]))
@@ -185,9 +184,8 @@ pub async fn read_recovery_params(
 ) -> Result<crate::ipc::preset_params::PresetParamValuesDto, AppError> {
     let root = internal_root(&app)?;
     let catalog = runtime::load_released_catalog(&root)?;
-    let entry = recovery::read(&root, &id)?.ok_or_else(|| {
-        AppError::not_found(messages::text("ui.recovery.not_found", &[]))
-    })?;
+    let entry = recovery::read(&root, &id)?
+        .ok_or_else(|| AppError::not_found(messages::text("ui.recovery.not_found", &[])))?;
     let key = format!("recovery:{id}");
     let file_name = entry.file_name.clone();
     traced("readRecoveryParams", |_| {
@@ -225,9 +223,7 @@ pub async fn read_recovery_params(
 
 /// 删除记录（墓碑）列表：只含元数据，不可读取参数。
 #[tauri::command]
-pub async fn list_deleted_presets(
-    app: AppHandle,
-) -> Result<Vec<DeletedPresetRecord>, AppError> {
+pub async fn list_deleted_presets(app: AppHandle) -> Result<Vec<DeletedPresetRecord>, AppError> {
     traced("listDeletedPresets", |_| {
         let root = internal_root(&app)?;
         runtime::deleted_presets::list(&root)

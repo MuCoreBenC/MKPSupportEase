@@ -156,11 +156,19 @@ fn parse_repo_remote(url: &str) -> (Option<String>, Option<String>) {
         // https://github.com/owner/repo.git 或 ssh://git@host/owner/repo
         let host_end = rest.find('/').unwrap_or(rest.len());
         let host_raw = &rest[..host_end];
-        let host = host_raw.rsplit('@').next().unwrap_or(host_raw).to_ascii_lowercase();
+        let host = host_raw
+            .rsplit('@')
+            .next()
+            .unwrap_or(host_raw)
+            .to_ascii_lowercase();
         (host, rest[host_end..].trim_matches('/'))
     } else if let Some((userhost, path)) = raw.split_once(':') {
         // git@github.com:owner/repo.git
-        let host = userhost.rsplit('@').next().unwrap_or(userhost).to_ascii_lowercase();
+        let host = userhost
+            .rsplit('@')
+            .next()
+            .unwrap_or(userhost)
+            .to_ascii_lowercase();
         (host, path.trim_matches('/'))
     } else {
         return (None, None);
@@ -185,10 +193,17 @@ fn parse_repo_remote(url: &str) -> (Option<String>, Option<String>) {
         }
         return (
             Some(platform),
-            Some(format!("{}/{}", owner.to_ascii_lowercase(), repo.to_ascii_lowercase())),
+            Some(format!(
+                "{}/{}",
+                owner.to_ascii_lowercase(),
+                repo.to_ascii_lowercase()
+            )),
         );
     }
-    (Some(platform), Some(format!("{host}/{}", path.trim_matches('/'))))
+    (
+        Some(platform),
+        Some(format!("{host}/{}", path.trim_matches('/'))),
+    )
 }
 
 fn git_info(repo: &Path) -> Option<GitInfo> {
@@ -220,7 +235,13 @@ fn git_info(repo: &Path) -> Option<GitInfo> {
 
 fn file_dirty(repo: &Path, rel: &str) -> bool {
     let out = Command::new("git")
-        .args(["status", "--porcelain=v1", "--untracked-files=all", "--", rel])
+        .args([
+            "status",
+            "--porcelain=v1",
+            "--untracked-files=all",
+            "--",
+            rel,
+        ])
         .current_dir(repo)
         .output();
     match out {
@@ -238,7 +259,10 @@ pub fn asset_snapshot(
     asset_id: Option<String>,
     logical_key: Option<String>,
 ) -> AssetSourceSnapshot {
-    let rel = repo_path.replace('\\', "/").trim_start_matches('/').to_owned();
+    let rel = repo_path
+        .replace('\\', "/")
+        .trim_start_matches('/')
+        .to_owned();
     let sha256 = std::fs::read(repo.join(&rel))
         .ok()
         .map(|b| crate::runtime::catalog::hex(&Sha256::digest(&b)));
@@ -291,9 +315,10 @@ pub fn attach_asset_snapshots(repo: &Path, catalog: &mut crate::runtime::catalog
         } else if f.remote_root.as_deref() == Some("repo") {
             f.remote_path.clone()
         } else if let Some(p) = f.remote_path.clone().or_else(|| {
-            repo.join("presets/assets").join(&f.file_name).is_file().then(|| {
-                format!("presets/assets/{}", f.file_name)
-            })
+            repo.join("presets/assets")
+                .join(&f.file_name)
+                .is_file()
+                .then(|| format!("presets/assets/{}", f.file_name))
         }) {
             Some(p)
         } else {
@@ -456,11 +481,17 @@ mod tests {
     fn remote_url_normalizes_platform_and_repo() {
         assert_eq!(
             parse_repo_remote("git@github.com:MuCoreBenC/MKPSupportEase.git"),
-            (Some("github".to_owned()), Some("mucorebenc/mkpsupportease".to_owned()))
+            (
+                Some("github".to_owned()),
+                Some("mucorebenc/mkpsupportease".to_owned())
+            )
         );
         assert_eq!(
             parse_repo_remote("https://gitee.com/MuCoreBenC/MKPSupportEase.git"),
-            (Some("gitee".to_owned()), Some("mucorebenc/mkpsupportease".to_owned()))
+            (
+                Some("gitee".to_owned()),
+                Some("mucorebenc/mkpsupportease".to_owned())
+            )
         );
     }
 

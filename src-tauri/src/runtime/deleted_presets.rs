@@ -120,14 +120,12 @@ pub fn record_purged(
         .preset_identity
         .as_ref()
         .and_then(|v| serde_json::from_value(v.clone()).ok());
-    let asset_key = identity
-        .as_ref()
-        .and_then(|i| {
-            i.current_version
-                .as_ref()
-                .and_then(|v| v.asset_key.clone())
-                .or_else(|| i.upstream.as_ref().and_then(|u| u.asset_key.clone()))
-        });
+    let asset_key = identity.as_ref().and_then(|i| {
+        i.current_version
+            .as_ref()
+            .and_then(|v| v.asset_key.clone())
+            .or_else(|| i.upstream.as_ref().and_then(|u| u.asset_key.clone()))
+    });
     let (mut machine, mut version) = match asset_key.as_deref().and_then(|k| k.split_once('/')) {
         Some((m, v)) => (Some(m.to_owned()), Some(v.to_owned())),
         None => (None, None),
@@ -149,9 +147,7 @@ pub fn record_purged(
         let path = super::recovery::recovery_dir(root)
             .join(&entry.id)
             .join(&entry.file_name);
-        std::fs::read(&path)
-            .ok()
-            .map(|b| hex(&Sha256::digest(&b)))
+        std::fs::read(&path).ok().map(|b| hex(&Sha256::digest(&b)))
     });
     let record = DeletedPresetRecord {
         id: format!("deleted_{}", uuid::Uuid::now_v7()),

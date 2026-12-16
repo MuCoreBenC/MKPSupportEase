@@ -423,9 +423,7 @@ impl PresetIdentity {
                 logical_key: upstream_key,
                 mother_identity_id: self.fixed.mother_identity_id.clone(),
                 mother_path: None,
-                upstream_asset_key: upstream
-                    .as_ref()
-                    .and_then(|u| u.asset_key.clone()),
+                upstream_asset_key: upstream.as_ref().and_then(|u| u.asset_key.clone()),
                 upstream_track: upstream.as_ref().and_then(|u| u.track.clone()),
             });
         }

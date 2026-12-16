@@ -55,11 +55,16 @@ pub mod compat;
 pub mod content;
 /// **下载事务**：一次下载固定一份身份快照，走完一条提交路径才发回执
 pub mod data_space;
+/// **删除账本（墓碑记录）**：永久删除只保留轻量元数据。
+pub mod deleted_presets;
 pub mod delivery;
 pub mod delivery_index;
 pub mod download;
 pub mod download_records;
 pub mod download_tx;
+/// 第二轮端到端回归测试（仅测试构建）。
+#[cfg(test)]
+mod e2e_identity_tests;
 pub mod format_check;
 /// **修改历史账本**（2026-10-17）：一份文件一本，git 式 —— 不清空、重开软件还在
 /// （用户线按相对路径、云端线按文件名认文件，于是导入的 toml 也有自己的一本）。
@@ -67,6 +72,8 @@ pub mod format_check;
 pub mod history;
 /// **预设稳定身份账**（`run/preset-identities.json`）：不随内容哈希变的 ID + 固定/版本属性。
 pub mod identity;
+/// **身份操作服务**（无 AppHandle）：绑定切换、重新绑定、来源切换事务、镜像实例解析。
+pub mod identity_ops;
 /// **通用文件导入入口**（第十二层）：外部文件怎么安全地进入应用 —— 拖拽 / 文件选择器
 /// 共用这一层，Preset 只是第一个消费者。与云端线 / 用户线都分开：
 /// 它只管"进来"，不碰"使用"（不校验内容、不碰状态）。
@@ -76,25 +83,10 @@ pub mod install;
 /// **用户线**：用户自己的预设（`presets-local/`）—— 与云端线（[`content`] /
 /// [`delivery_index`] / `archive/`）分开
 pub mod local;
-/// **逻辑预设显示名索引**（`run/logical-presets.json`）：跨分支共享显示名，不改实例文件。
-pub mod logical_presets;
-/// **更新绑定三态**（Following / Paused / Detached）纯转换口径。
-pub mod preset_binding;
 /// **本地实例解析服务**（按 logical_key + track 查已有实例、镜像/分支校验）。
 pub mod local_layout;
-/// **身份操作服务**（无 AppHandle）：绑定切换、重新绑定、来源切换事务、镜像实例解析。
-pub mod identity_ops;
-/// **删除账本（墓碑记录）**：永久删除只保留轻量元数据。
-pub mod deleted_presets;
-/// **旧布局 / 不完整来源识别**（只读，不做自动迁移）。
-pub mod preset_legacy;
-/// **旧版预设原子替换服务**（移入回收站并更新）。
-pub mod preset_replace;
-/// **更新决策**（普通更新 / 移入回收站替换 / 无法定位）：机械规则唯一出口。
-pub mod preset_update_policy;
-/// 第二轮端到端回归测试（仅测试构建）。
-#[cfg(test)]
-mod e2e_identity_tests;
+/// **逻辑预设显示名索引**（`run/logical-presets.json`）：跨分支共享显示名，不改实例文件。
+pub mod logical_presets;
 /// **一次性存储迁移**（2026-10-29）：旧 delivery/baseline → content + 索引
 pub mod migrate;
 pub mod migrate_records;
@@ -108,13 +100,21 @@ pub mod param_sync;
 pub mod paths;
 /// 用户偏好 → IR（2026-10-17）：设置页那几档开关真正生效的唯一写入点。
 pub mod postproc_prefs;
+/// **更新绑定三态**（Following / Paused / Detached）纯转换口径。
+pub mod preset_binding;
 /// **预设事件时间模型**（下载 / 替换落账，发布反查目录与版本链）：凡是界面上要
 /// "永久解释"的时间，先定义成事件、发生那一刻定格 —— mtime 从此只归文件系统
 pub mod preset_events;
-/// **来源记录**（用户那份是从哪份云端、哪一版拷出来改的）—— 写在文件头注释里
-pub mod provenance;
+/// **旧布局 / 不完整来源识别**（只读，不做自动迁移）。
+pub mod preset_legacy;
+/// **旧版预设原子替换服务**（移入回收站并更新）。
+pub mod preset_replace;
 /// **四层身份口径**：逻辑预设 / 更新线 / 数据源镜像 / 本地实例（含更新绑定）。
 pub mod preset_scope;
+/// **更新决策**（普通更新 / 移入回收站替换 / 无法定位）：机械规则唯一出口。
+pub mod preset_update_policy;
+/// **来源记录**（用户那份是从哪份云端、哪一版拷出来改的）—— 写在文件头注释里
+pub mod provenance;
 pub mod recovery;
 pub mod release;
 /// **软件发布信息**（`release.json`）：「有没有新版本的 SupportEase」这条链的信息源。

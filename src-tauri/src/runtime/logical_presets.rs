@@ -62,7 +62,10 @@ pub fn set_display_name(
         return Err(AppError::invalid_argument("缺少逻辑预设键".to_owned()));
     }
     let mut entries = load(root);
-    let clean = name.map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+    let clean = name
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
     let entry = LogicalPresetEntry {
         display_name: clean,
         updated_at: crate::runtime::identity::now_unix(),
@@ -77,7 +80,9 @@ pub fn set_display_name(
 }
 
 pub fn display_name(root: &Path, logical_key: &str) -> Option<String> {
-    load(root).get(logical_key).and_then(|e| e.display_name.clone())
+    load(root)
+        .get(logical_key)
+        .and_then(|e| e.display_name.clone())
 }
 
 #[cfg(test)]

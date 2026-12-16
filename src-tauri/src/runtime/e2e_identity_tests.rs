@@ -39,8 +39,8 @@ fn defs() -> Vec<crate::presetdata::registry::ParamDef> {
 }
 
 fn catalog_with_shas() -> crate::runtime::catalog::Catalog {
-    let mut catalog = crate::runtime::catalog::Catalog::build_from_repo(&repo_root())
-        .expect("真目录构建不出来");
+    let mut catalog =
+        crate::runtime::catalog::Catalog::build_from_repo(&repo_root()).expect("真目录构建不出来");
     for f in catalog.files.iter_mut() {
         if f.kind != crate::runtime::catalog::kind::PRESET {
             continue;
@@ -64,8 +64,8 @@ fn first_preset(c: &crate::runtime::catalog::Catalog) -> crate::runtime::catalog
 }
 
 fn write_source(root: &Path, url: &str) -> SourceIdentity {
-    let source = make_source(SourceMode::Custom, Some(url), CustomShape::Unset)
-        .expect("自定义源设置");
+    let source =
+        make_source(SourceMode::Custom, Some(url), CustomShape::Unset).expect("自定义源设置");
     super::app_state::set_preset_source(root, source).expect("落盘源设置");
     super::source::current_identity(root)
         .expect("读源身份")
@@ -94,13 +94,12 @@ impl Fx {
         let file = first_preset(&catalog);
         let current_text = std::fs::read_to_string(repo_root().join("presets").join(&file.path))
             .expect("读交付预设");
-        let based_text =
-            crate::presetdata::params::apply_param_edits(
-                &current_text,
-                &defs(),
-                &[crate::presetdata::patch::FieldEdit::new(KEY, "-2")],
-            )
-            .expect("派生旧版正文");
+        let based_text = crate::presetdata::params::apply_param_edits(
+            &current_text,
+            &defs(),
+            &[crate::presetdata::patch::FieldEdit::new(KEY, "-2")],
+        )
+        .expect("派生旧版正文");
 
         let sha = crate::runtime::provenance::sha256_hex(&current_text);
         super::content::ensure(&root, &sha, current_text.as_bytes()).expect("内容入库");
@@ -143,12 +142,7 @@ impl Fx {
         write_source(&self.root, url)
     }
 
-    fn write_version_tail(
-        &self,
-        source: &SourceIdentity,
-        body: &str,
-        sha: &str,
-    ) -> String {
+    fn write_version_tail(&self, source: &SourceIdentity, body: &str, sha: &str) -> String {
         let version = preset::model::SourceRef {
             file: Some(format!("delivery/mkp/presets/{}", self.file.file_name)),
             platform: Some(source.platform.clone()),
@@ -252,10 +246,7 @@ impl Fx {
 #[test]
 fn binding_three_states_and_operation_matrix_keep_pid() {
     let fx = Fx::new();
-    let id = fx.install_download(
-        &fx.set_source(GH_URL),
-        &fx.based_text,
-    );
+    let id = fx.install_download(&fx.set_source(GH_URL), &fx.based_text);
     let original_bytes = fx.text();
     let logical = id.logical_key.clone();
     let track = id.track.clone();
@@ -301,14 +292,9 @@ fn binding_three_states_and_operation_matrix_keep_pid() {
     .unwrap_err();
     assert_eq!(blocked.code, crate::error::ErrorCode::InvalidArgument);
     assert!(blocked.message.contains("重新绑定"));
-    let rebound = identity_ops::rebind_upstream(
-        &fx.root,
-        &fx.user,
-        Some(&id.id),
-        None,
-        &fx.asset_key(),
-    )
-    .unwrap();
+    let rebound =
+        identity_ops::rebind_upstream(&fx.root, &fx.user, Some(&id.id), None, &fx.asset_key())
+            .unwrap();
     assert_eq!(rebound.effective_binding(), UpdateBinding::Following);
     assert_eq!(rebound.id, id.id, "重新绑定不改 PID");
     assert_eq!(rebound.logical_key, logical, "重新绑定不改自身逻辑键");
@@ -369,38 +355,41 @@ fn copy_then_change_attribution_stays_independent_after_restart() {
         .unwrap();
     assert_eq!(after_edit.id, copy_id);
     assert_eq!(after_edit.logical_key, before_scope.logical_key);
-    assert_eq!(after_edit.logical_key.as_deref(), Some(format!("local:{copy_id}").as_str()));
+    assert_eq!(
+        after_edit.logical_key.as_deref(),
+        Some(format!("local:{copy_id}").as_str())
+    );
     assert_eq!(after_edit.based_on, before_scope.based_on);
     assert_eq!(after_edit.effective_binding(), UpdateBinding::Detached);
     let lineage = after_edit.based_on.clone().unwrap();
-    assert_eq!(lineage.logical_key.as_deref(), Some(fx.asset_key().as_str()));
-    assert_eq!(lineage.mother_identity_id.as_deref(), Some(mother.id.as_str()));
+    assert_eq!(
+        lineage.logical_key.as_deref(),
+        Some(fx.asset_key().as_str())
+    );
+    assert_eq!(
+        lineage.mother_identity_id.as_deref(),
+        Some(mother.id.as_str())
+    );
 
     /* 重启 = 丢弃内存从盘重载：仍是独立预设 */
     super::local::write_text(&fx.user, copy_rel, &fx.text()).unwrap();
     let restarted = identity::load(&fx.root).unwrap();
     let reloaded = restarted.iter().find(|x| x.id == copy_id).unwrap();
-    assert_eq!(reloaded.logical_key.as_deref(), Some(format!("local:{copy_id}").as_str()));
+    assert_eq!(
+        reloaded.logical_key.as_deref(),
+        Some(format!("local:{copy_id}").as_str())
+    );
     assert_eq!(reloaded.effective_binding(), UpdateBinding::Detached);
     assert_eq!(reloaded.based_on, before_scope.based_on);
     assert!(
-        reloaded
-            .fixed
-            .mother_identity_id
-            .as_deref()
-            .is_some(),
+        reloaded.fixed.mother_identity_id.as_deref().is_some(),
         "重启后母本关系仍在"
     );
 
     /* 不会被 A1_MINI 的更新覆盖：Detached 绑定在更新写入处被拒，文件字节不变 */
     let bytes_before = std::fs::read(fx.user.join(copy_rel)).unwrap();
-    let blocked = crate::ipc::param_sync::apply_for_e2e(
-        &fx.root,
-        &fx.user,
-        copy_rel,
-        &[],
-    )
-    .unwrap_err();
+    let blocked =
+        crate::ipc::param_sync::apply_for_e2e(&fx.root, &fx.user, copy_rel, &[]).unwrap_err();
     assert_eq!(blocked.code, crate::error::ErrorCode::InvalidArgument);
     assert_eq!(
         std::fs::read(fx.user.join(copy_rel)).unwrap(),
@@ -442,7 +431,10 @@ fn mirror_switch_reuses_pid_and_records_fetch_source() {
         .expect("switch_source 事务");
     assert_eq!(switch_tx.origin_source.as_deref(), Some(gh.key().as_str()));
     assert_eq!(switch_tx.fetch_source.as_deref(), Some(gt.key().as_str()));
-    assert_eq!(switch_tx.logical_key.as_deref(), Some(fx.asset_key().as_str()));
+    assert_eq!(
+        switch_tx.logical_key.as_deref(),
+        Some(fx.asset_key().as_str())
+    );
 
     /* 从 Gitee 更新：仍是同一 pid/路径，新履历与事务记 Gitee 为实际取数来源 */
     crate::ipc::param_sync::apply_for_e2e(
@@ -470,7 +462,11 @@ fn mirror_switch_reuses_pid_and_records_fetch_source() {
     let text = fx.text();
     let src = super::provenance::parse(&text).unwrap();
     let latest = src.latest_version().unwrap();
-    assert_eq!(latest.platform.as_deref(), Some("gitee"), "新履历平台写实际取数源");
+    assert_eq!(
+        latest.platform.as_deref(),
+        Some("gitee"),
+        "新履历平台写实际取数源"
+    );
     assert_eq!(latest.branch.as_deref(), Some(gt.git_ref.as_str()));
 
     /* 切回 GitHub 再发一版再更新：仍同一 pid，fetch_source 回到 GitHub */
@@ -528,11 +524,8 @@ fn branch_isolation_blocks_cross_branch_update_and_keeps_instances_separate() {
     store.push(other);
     identity::save(&fx.root, &store).unwrap();
 
-    let current_track = local_layout::current_track(
-        fx.catalog.catalog_id.as_deref(),
-        Some(&gh),
-    )
-    .unwrap();
+    let current_track =
+        local_layout::current_track(fx.catalog.catalog_id.as_deref(), Some(&gh)).unwrap();
     let resolved = identity_ops::find_existing_instance(
         &fx.root,
         &fx.user,
@@ -548,11 +541,7 @@ fn branch_isolation_blocks_cross_branch_update_and_keeps_instances_separate() {
 
     /* 把当前实例的更新线改到另一个分支：后端同步/更新必须拒绝（分支守卫） */
     let mut store = fx.reload();
-    store
-        .iter_mut()
-        .find(|x| x.id == id.id)
-        .unwrap()
-        .track = TrackKey::of_parts(
+    store.iter_mut().find(|x| x.id == id.id).unwrap().track = TrackKey::of_parts(
         fx.catalog.catalog_id.as_deref(),
         Some(&gh.repo),
         Some("main"),
@@ -630,15 +619,21 @@ fn legacy_replace_snapshots_old_and_installs_fresh_instance() {
     assert!(new_abs.exists(), "新版已安装到新目录");
     assert_ne!(result.new_path, LOCAL);
     assert_eq!(result.new_file_name, fx.file.file_name);
-    assert!(super::baseline::read_origin_bytes(&fx.root, &result.new_path)
-        .unwrap()
-        .is_some(), "新版写入全新基线");
+    assert!(
+        super::baseline::read_origin_bytes(&fx.root, &result.new_path)
+            .unwrap()
+            .is_some(),
+        "新版写入全新基线"
+    );
     assert!(super::app_state::active_preset(&fx.root).unwrap().is_none());
     assert!(super::app_state::draft(&fx.root).unwrap().is_none());
     assert!(super::app_state::text_draft(&fx.root).unwrap().is_none());
 
     let store = fx.reload();
-    assert!(store.iter().all(|i| i.id != old_pid), "旧身份已从注册表移除");
+    assert!(
+        store.iter().all(|i| i.id != old_pid),
+        "旧身份已从注册表移除"
+    );
     let fresh = store
         .iter()
         .find(|i| i.id == result.new_identity_id)
@@ -650,20 +645,30 @@ fn legacy_replace_snapshots_old_and_installs_fresh_instance() {
 
 #[test]
 fn development_history_samples_cover_expected_structure_probe_classes() {
-    use preset::{PresetCompat, probe_preset_compat};
+    use preset::{probe_preset_compat, PresetCompat};
     let dir = repo_root().join("preset-data/development/delivery/mkp/presets/history");
     let read = |version: &str, name: &str| {
-        std::fs::read(dir.join(format!("legacy-v{version}")).join(name)).unwrap_or_else(|e| {
-            panic!("读样本失败 legacy-v{version}/{name}: {e}")
-        })
+        std::fs::read(dir.join(format!("legacy-v{version}")).join(name))
+            .unwrap_or_else(|e| panic!("读样本失败 legacy-v{version}/{name}: {e}"))
     };
     let kind = |version: &str, name: &str| probe_preset_compat(&read(version, name));
-    assert_eq!(kind("0.0.20.5", "A1_MINI-legacy-modified.toml"), PresetCompat::Compatible);
-    assert_eq!(kind("0.0.20.3", "A1_MINI-legacy-modified.toml"), PresetCompat::Compatible);
-    assert_eq!(kind("0.0.20.2", "A1_MINI-legacy-sparse.toml"), PresetCompat::Compatible);
+    assert_eq!(
+        kind("0.0.20.5", "A1_MINI-legacy-modified.toml"),
+        PresetCompat::Compatible
+    );
+    assert_eq!(
+        kind("0.0.20.3", "A1_MINI-legacy-modified.toml"),
+        PresetCompat::Compatible
+    );
+    assert_eq!(
+        kind("0.0.20.2", "A1_MINI-legacy-sparse.toml"),
+        PresetCompat::Compatible
+    );
     assert_eq!(
         kind("0.0.20.5", "A1_MINI-legacy-old-section.toml"),
-        PresetCompat::UnknownKey { key: "compat_probe".to_owned() }
+        PresetCompat::UnknownKey {
+            key: "compat_probe".to_owned()
+        }
     );
     assert!(matches!(
         kind("0.0.20.5", "A1_MINI-legacy-unknown-key.toml"),
@@ -735,9 +740,11 @@ fn lifecycle_download_modify_replace_compare_purge_keeps_tombstone() {
     assert_ne!(result.new_identity_id, old_pid, "新版不得复用旧 PID");
     assert_ne!(result.new_path, LOCAL, "新版必须落到新目录");
     assert!(fx.user.join(&result.new_path).is_file());
-    assert!(super::baseline::read_origin_bytes(&fx.root, &result.new_path)
-        .unwrap()
-        .is_some());
+    assert!(
+        super::baseline::read_origin_bytes(&fx.root, &result.new_path)
+            .unwrap()
+            .is_some()
+    );
     let store = fx.reload();
     assert!(store.iter().all(|i| i.id != old_pid));
     let new_ident = store
@@ -745,7 +752,10 @@ fn lifecycle_download_modify_replace_compare_purge_keeps_tombstone() {
         .find(|i| i.id == result.new_identity_id)
         .expect("新身份已登记");
     assert_eq!(new_ident.effective_binding(), UpdateBinding::Following);
-    assert_eq!(new_ident.logical_key.as_deref(), Some(fx.asset_key().as_str()));
+    assert_eq!(
+        new_ident.logical_key.as_deref(),
+        Some(fx.asset_key().as_str())
+    );
 
     // 4) 参数对比：回收站条目只读，可读正文与参数；新版是当前实例。
     let entries = super::recovery::list(&fx.root);
@@ -755,17 +765,18 @@ fn lifecycle_download_modify_replace_compare_purge_keeps_tombstone() {
         .join(&old_entry.id)
         .join(&old_entry.file_name);
     let old_bytes = std::fs::read(&recovery_file).unwrap();
-    assert_eq!(std::fs::read_to_string(&recovery_file).unwrap(), modified_text);
+    assert_eq!(
+        std::fs::read_to_string(&recovery_file).unwrap(),
+        modified_text
+    );
     assert!(old_entry.snapshot.remarks.get(LOCAL).map(String::as_str) == Some("我的备注"));
     assert!(old_entry.snapshot.history.contains_key(&hkey));
     let old_values =
         crate::presetdata::params::read_param_values(&modified_text, &fx.catalog.registry.params)
             .unwrap();
-    let new_values = crate::presetdata::params::read_param_values(
-        &fx.current_text,
-        &fx.catalog.registry.params,
-    )
-    .unwrap();
+    let new_values =
+        crate::presetdata::params::read_param_values(&fx.current_text, &fx.catalog.registry.params)
+            .unwrap();
     assert_ne!(
         old_values.get(KEY),
         new_values.get(KEY),
@@ -820,7 +831,10 @@ fn legacy_replace_failure_never_loses_the_old_file() {
         assert!(!err.message.is_empty());
         assert_eq!(fx.text(), old_text, "失败后旧版字节不变");
         assert_eq!(fx.local_files(), before_files, "失败后不残留新版文件");
-        assert!(super::recovery::list(&fx.root).is_empty(), "失败后回收站回滚");
+        assert!(
+            super::recovery::list(&fx.root).is_empty(),
+            "失败后回收站回滚"
+        );
         let store = fx.reload();
         assert!(
             store.iter().any(|i| i.id == old.id),

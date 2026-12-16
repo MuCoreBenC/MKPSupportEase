@@ -62,9 +62,8 @@ pub use registry::{
     EffectiveRange, MachineBounds, ParamEntry, RangeSource, Registry, load_param_registry,
 };
 pub use schema::{
-    PRESET_CONTRACT_EPOCH, PRESET_SCHEMA_EPOCH, PresetCompat,
-    SUPPORTED_PRESET_SCHEMA_VERSIONS, preset_contract_epoch, preset_schema_signature,
-    probe_preset_compat,
+    PRESET_CONTRACT_EPOCH, PRESET_SCHEMA_EPOCH, PresetCompat, SUPPORTED_PRESET_SCHEMA_VERSIONS,
+    preset_contract_epoch, preset_schema_signature, probe_preset_compat,
 };
 pub use write::{Edit, EditValue, KeySnapshot, apply_edits, snapshot};
 

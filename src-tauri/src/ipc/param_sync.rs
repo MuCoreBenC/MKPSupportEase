@@ -271,9 +271,7 @@ fn sync_at_with_content(
     let catalog = runtime::load_released_catalog(root)?;
     /* 分支隔离守卫：这份实例的更新线与当前激活分支不一致时，不读/不写云端更新 */
     let guard_identities = runtime::identity::load(root).unwrap_or_default();
-    if let Some(ident) =
-        runtime::identity::resolve_path(&guard_identities, path, None, None)
-    {
+    if let Some(ident) = runtime::identity::resolve_path(&guard_identities, path, None, None) {
         runtime::local_layout::ensure_current_branch(root, ident)?;
     }
 
@@ -1340,8 +1338,7 @@ fn apply_at_with_content(
             op.skip("param_decisions_recorded", "no_decisions");
         }
 
-        let repairs =
-            runtime::identity_ops::repair_identity_metadata(root, path, &mut identities);
+        let repairs = runtime::identity_ops::repair_identity_metadata(root, path, &mut identities);
         if !repairs.is_empty() {
             op.stage(
                 "metadata_repaired",

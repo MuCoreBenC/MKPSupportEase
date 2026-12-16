@@ -303,7 +303,9 @@ mod tests {
             file_name: "A1.toml".to_owned(),
             ..Default::default()
         };
-        id.aliases.content_ids.push("mkp/A1/STANDARD/old/sha".to_owned());
+        id.aliases
+            .content_ids
+            .push("mkp/A1/STANDARD/old/sha".to_owned());
         crate::runtime::identity::save(dir.path(), &[id]).unwrap();
         let (primary, fallback) = keys_for(
             dir.path(),

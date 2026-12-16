@@ -492,8 +492,7 @@ pub async fn replace_legacy_preset(
     })
     .await
     .map_err(|e| {
-        AppError::internal(messages::text("ui.runtime.replace.603", &[]))
-            .with_detail(e.to_string())
+        AppError::internal(messages::text("ui.runtime.replace.603", &[])).with_detail(e.to_string())
     })?
 }
 
@@ -763,9 +762,8 @@ pub async fn set_preset_source(
                         }
                     };
                     op.stage("source_probed", None);
-                    let mut source =
-                        runtime::source::make_source(mode, Some(&raw), probed.shape)?
-                            .with_resolved(&probed.bootstrap_url)?;
+                    let mut source = runtime::source::make_source(mode, Some(&raw), probed.shape)?
+                        .with_resolved(&probed.bootstrap_url)?;
                     source.branch = prev_branch.clone();
                     let prev_identity = runtime::source::current_identity(&root).ok().flatten();
                     if let Err(e) = runtime::app_state::set_preset_source(&root, source) {

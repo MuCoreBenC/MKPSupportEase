@@ -23,13 +23,10 @@ pub fn index_of_identity(
 ) -> Option<usize> {
     identity_id
         .and_then(|id| {
-            store
-                .iter()
-                .position(|x| x.id == id)
-                .or_else(|| {
-                    identity::lookup_id(store, id)
-                        .and_then(|resolved| store.iter().position(|x| x.id == resolved))
-                })
+            store.iter().position(|x| x.id == id).or_else(|| {
+                identity::lookup_id(store, id)
+                    .and_then(|resolved| store.iter().position(|x| x.id == resolved))
+            })
         })
         .or_else(|| {
             path.and_then(|p| {
@@ -61,10 +58,7 @@ pub fn set_update_binding(
         store[idx].ensure_scope_from_tail(tail.as_ref());
     }
     let current = store[idx].effective_binding();
-    let next = preset_binding::apply_operation(
-        current,
-        BindingOp::from_target(target),
-    )?;
+    let next = preset_binding::apply_operation(current, BindingOp::from_target(target))?;
     if next == UpdateBinding::Following && store[idx].upstream.is_none() {
         return Err(AppError::invalid_argument(messages::text(
             "ui.runtime.local.514",
@@ -209,12 +203,17 @@ pub fn record_source_switch(
             kind: "switch_source".to_owned(),
             at: now,
             client_version: Some(crate::runtime::structure::APP_VERSION.to_owned()),
-            client_build_kind: Some(crate::runtime::client_identity::current().as_str().to_owned()),
+            client_build_kind: Some(
+                crate::runtime::client_identity::current()
+                    .as_str()
+                    .to_owned(),
+            ),
             build_fingerprint: Some(crate::build_fingerprint()),
             path: Some(id.path.clone()),
-            cloud_file: latest.cloud_file.clone().or_else(|| {
-                id.upstream.as_ref().and_then(|u| u.remote_path.clone())
-            }),
+            cloud_file: latest
+                .cloud_file
+                .clone()
+                .or_else(|| id.upstream.as_ref().and_then(|u| u.remote_path.clone())),
             source_ref: Some(old.key()),
             catalog_id: track.catalog_id.clone().or(latest.catalog_id.clone()),
             revision: latest.revision.clone(),
@@ -316,9 +315,10 @@ pub fn repair_identity_metadata(
     path: &str,
     identities: &mut [PresetIdentity],
 ) -> Vec<MetadataRepair> {
-    let Some(ident) = identities.iter_mut().find(|x| {
-        x.path == path || x.aliases.paths.iter().any(|p| p == path)
-    }) else {
+    let Some(ident) = identities
+        .iter_mut()
+        .find(|x| x.path == path || x.aliases.paths.iter().any(|p| p == path))
+    else {
         return Vec::new();
     };
     let record = super::download_records::latest_for_path(root, path)
@@ -330,13 +330,23 @@ pub fn repair_identity_metadata(
         .iter()
         .filter(|t| t.kind == "download")
         .min_by_key(|t| t.at)
-        .map(|t| (t.at, t.client_version.clone(), t.client_build_kind.clone(), t.id.clone()));
+        .map(|t| {
+            (
+                t.at,
+                t.client_version.clone(),
+                t.client_build_kind.clone(),
+                t.id.clone(),
+            )
+        });
 
     if ident.fixed.download_record_id.is_none() {
-        let value = record
-            .as_ref()
-            .map(|r| r.id.clone())
-            .or_else(|| ident.transactions.iter().max_by_key(|t| t.at).map(|t| t.id.clone()));
+        let value = record.as_ref().map(|r| r.id.clone()).or_else(|| {
+            ident
+                .transactions
+                .iter()
+                .max_by_key(|t| t.at)
+                .map(|t| t.id.clone())
+        });
         if let Some(v) = value {
             ident.fixed.download_record_id = Some(v);
             out.push(MetadataRepair::DownloadRecord);
@@ -383,11 +393,7 @@ pub fn repair_identity_metadata(
         }
     }
     if ident.logical_key.is_none() {
-        if let Some(key) = ident
-            .upstream
-            .as_ref()
-            .and_then(|u| u.asset_key.clone())
-        {
+        if let Some(key) = ident.upstream.as_ref().and_then(|u| u.asset_key.clone()) {
             ident.logical_key = Some(key);
             out.push(MetadataRepair::LogicalKey);
         }

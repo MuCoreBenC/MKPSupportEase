@@ -76,10 +76,7 @@ pub fn parse_binding(raw: &str) -> Option<UpdateBinding> {
 }
 
 /// 供 IPC 薄适配：把转换错误映射为稳定错误。
-pub fn apply_operation(
-    current: UpdateBinding,
-    op: BindingOp,
-) -> Result<UpdateBinding, AppError> {
+pub fn apply_operation(current: UpdateBinding, op: BindingOp) -> Result<UpdateBinding, AppError> {
     transition(current, op)
         .map_err(|_| AppError::invalid_argument(messages::text("ui.runtime.local.519", &[])))
 }

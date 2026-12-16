@@ -33,7 +33,11 @@ pub fn current_track(
     identity: Option<&SourceIdentity>,
 ) -> Option<TrackKey> {
     let id = identity?;
-    TrackKey::of_parts(catalog_id, Some(id.repo.as_str()), Some(id.git_ref.as_str()))
+    TrackKey::of_parts(
+        catalog_id,
+        Some(id.repo.as_str()),
+        Some(id.git_ref.as_str()),
+    )
 }
 
 /// 按 `logical_key + track` 在身份账里查已有实例（忽略 platform；只认路径仍在的实例由调用方确认）。
