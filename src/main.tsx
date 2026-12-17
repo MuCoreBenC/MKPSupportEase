@@ -66,6 +66,29 @@ if (isGuide) document.documentElement.dataset.guide = '1'
 applyTheme(readStoredTheme())
 
 void (async () => {
+  const query = new URLSearchParams(window.location.search)
+  /*
+   * 客户端模态框预览（`/?modal=list` / `/?modal=<场景>`，dev-only）。
+   * 与 `?pp=` 分开：后处理那一屏已有自己的场景与调参台，这里不重复做。
+   */
+  if (import.meta.env.DEV && query.has('modal')) {
+    if (query.get('modal') === 'list') {
+      const [{ default: ModalPreviewIndex }, { hideBootSkeleton }] = await Promise.all([
+        import('./dev/ModalPreviewIndex'),
+        import('./app/bootSkeleton'),
+      ])
+      createRoot(host).render(<ModalPreviewIndex />)
+      hideBootSkeleton()
+      return
+    }
+    const [{ default: ModalPreview }, { hideBootSkeleton }] = await Promise.all([
+      import('./dev/ModalPreview'),
+      import('./app/bootSkeleton'),
+    ])
+    createRoot(host).render(<ModalPreview />)
+    hideBootSkeleton()
+    return
+  }
   /*
    * 后处理弹框的预览清单（`/?pp=list`，只在开发构建里）：那一屏在浏览器里到不了，
    * `mock.ts` 按 `?pp=<名字>` 造快照；清单页把全部场景列出来，省得记名字。

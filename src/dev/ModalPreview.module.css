@@ -1,0 +1,100 @@
+.scroll {
+  height: 100vh;
+  overflow: auto;
+}
+
+.page {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 40px 24px 64px;
+  color: var(--text-1);
+}
+
+.title {
+  margin: 0 0 6px;
+  font-size: 22px;
+}
+
+.lead {
+  margin: 0 0 24px;
+  color: var(--text-3);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.group {
+  margin: 0 0 26px;
+}
+
+.groupHead {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 0 0 10px;
+}
+
+.groupName {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.groupNote {
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.row {
+  display: block;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text-1);
+  text-decoration: none;
+  background: var(--panel);
+}
+
+.row:hover {
+  border-color: var(--accent);
+}
+
+.rowName {
+  font-size: 14px;
+}
+
+.rowNote {
+  margin-left: 10px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.rowUrl {
+  margin-top: 4px;
+  color: var(--text-3);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+}
+
+.placeholder {
+  max-width: 680px;
+  margin: 80px auto;
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+.back {
+  color: var(--accent);
+  text-decoration: none;
+  font-size: 13px;
+}
+
+.stage {
+  min-height: 100vh;
+}
