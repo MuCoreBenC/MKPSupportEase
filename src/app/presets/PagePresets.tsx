@@ -1070,6 +1070,8 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
       releaseVersion?: string | null
       fieldManifestPaths?: string[] | null
       clientKnownFields?: string[] | null
+      /** 更新决策：与外面详情卡同一派生，决定按钮说「更新」还是「重建来源」 */
+      updateDecision?: import('../../api/contract').UpdateDecision | null
     }
     syncFirst: boolean
     /** 从行上「未保存」徽章进来：弹窗打开后自己滚到第一条改动项 */
@@ -2040,7 +2042,13 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     op.skip('empty_apply', 'pending_changes_require_pick')
     op.stage('params_modal', { pending: pending.length })
     setParamModal({
-      target: { path: behind.path, fileName: behind.fileName, machineId, versionId },
+      target: {
+        path: behind.path,
+        fileName: behind.fileName,
+        machineId,
+        versionId,
+        updateDecision: behind.updateDecision ?? null,
+      },
       syncFirst: true,
       locateUnsaved: false,
     })
@@ -3823,6 +3831,8 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
         releaseVersion: row.releaseVersion ?? null,
         fieldManifestPaths: row.fieldManifestPaths ?? null,
         clientKnownFields: clientKnownFields ?? null,
+        /* 与详情卡同一派生：同一行上的 updateDecision，不另立判据 */
+        updateDecision: row.updateDecision ?? null,
       },
       syncFirst,
       locateUnsaved,
@@ -6298,8 +6308,15 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
                 releaseVersion: null,
                 fieldManifestPaths: null,
                 clientKnownFields: null,
+                updateDecision: null,
               }
             }
+            onRebuild={() => {
+              const path = paramModal?.target.path
+              setParamModal(null)
+              const local = data.local.find((f) => f.path === path)
+              if (local !== undefined) askReplaceLegacy(local, local.cloudFile ?? null)
+            }}
             openSyncOnStart={paramModal?.syncFirst ?? false}
             locateUnsaved={paramModal?.locateUnsaved ?? false}
             onClose={() => setParamModal(null)}

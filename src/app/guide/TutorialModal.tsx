@@ -16,6 +16,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import Modal from '../../components/modal/Modal'
+import AutoHeight from '../../components/motion/AutoHeight'
 import { MODAL_PRIORITY_NESTED } from '../../components/modal/modalSession'
 import ZoomLayer from '../../components/zoom/ZoomLayer'
 import { useT } from '../../i18n'
@@ -152,6 +153,8 @@ export default function TutorialModal({
         </>
       }
     >
+      {/* 翻页换图 / 换步骤条数：交给 AutoHeight 平滑换高 */}
+      <AutoHeight open>
       <div className={g.split}>
         {usable !== null && (
           /* 点小图 = 在这扇框里浮起来看大的（交互定式住在 `ZoomLayer`） */
@@ -181,6 +184,7 @@ export default function TutorialModal({
           {tutorial.note !== undefined && <p className={g.status}>{tr(tutorial.note)}</p>}
         </div>
       </div>
+      </AutoHeight>
     </Modal>
   )
 }

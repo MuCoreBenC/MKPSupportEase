@@ -44,6 +44,7 @@ import {
   type BackupTick,
 } from '../../api'
 import { HeadNote, Modal, PageToggle } from '../../components/modal'
+import AutoHeight from '../../components/motion/AutoHeight'
 import { msg, useT, type Text } from '../../i18n'
 import { Btn } from '../ui/Controls'
 import s from './BackupModal.module.css'
@@ -452,6 +453,8 @@ export default function BackupModal({ open, host = null, onClose }: BackupModalP
         )
       }
     >
+      {/* 备份页 ↔ 恢复页（两页高度不同）：交给 AutoHeight 平滑换高 */}
+      <AutoHeight open>
       <div className={s.body}>
         {fail !== null && <HeadNote text={fail} tone="error" />}
 
@@ -573,6 +576,7 @@ export default function BackupModal({ open, host = null, onClose }: BackupModalP
 
         {progress}
       </div>
+      </AutoHeight>
     </Modal>
   )
 }

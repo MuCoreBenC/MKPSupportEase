@@ -39,7 +39,11 @@ interface Props {
     releaseVersion?: string | null
     fieldManifestPaths?: string[] | null
     clientKnownFields?: string[] | null
+    /** 与预设详情卡同一派生：replaceLegacy 时按钮说「重建来源」并走替换流程 */
+    updateDecision?: import('../../api/contract').UpdateDecision | null
   }
+  /** replaceLegacy 时点「重建来源」：关掉参数页，交给预设页走替换流程 */
+  onRebuild?: () => void
   /**
    * 一进来就把「选择要更新的参数」那一屏打开（右键菜单那条直路用）。
    * ★ 那条路进页面时**顺手把云端新版字节取回来了**（见 `PageParams`）—— 用户已经
@@ -56,6 +60,7 @@ export default function PresetParamsModal({
   open,
   density,
   target,
+  onRebuild,
   openSyncOnStart = false,
   locateUnsaved = false,
   host = null,
@@ -88,6 +93,7 @@ export default function PresetParamsModal({
         density={density}
         embedded
         target={target}
+        onRebuild={onRebuild}
         openSyncOnStart={openSyncOnStart}
         locateUnsaved={locateUnsaved}
         /*

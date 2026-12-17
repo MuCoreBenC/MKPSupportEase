@@ -44,14 +44,18 @@
  * 不必让人自己在脑子里推一遍。
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useT, type StringKey } from '../../i18n'
 import { Modal } from '../../components/modal'
+import AutoHeight from '../../components/motion/AutoHeight'
+/* 底栏两颗按钮用全站那一套（胶囊圆角 + 同款 hover），不再自带一套方角皮 */
+import { Btn } from '../ui/Controls'
 /* 云端发布时刻是 ISO/UTC，副标题上要按本机时区写成「2026-11-10 17:19」—— 与预设页同一支格式化 */
 import { longStatText } from '../store/package'
 /* 勾选共用件（2026-10-17「统一全站的勾和框」）：行勾 / 全选那只原生绿勾换成墨色，
    半选（`indeterminate`）也由它现设 —— 见它头注释 */
 import { Check } from '../../components/check'
+import Icon from '../../components/Icon'
 import type { ParamDecision, ParamSyncEntry, PresetParamSync } from '../../api'
 import { valueText } from './useParams'
 import type { ParamDef } from './useParams'
@@ -101,6 +105,11 @@ interface Props {
    * **只写进草稿**，「保存」才落盘。
    */
   onDecide: (decisions: ParamDecision[]) => void
+  /**
+   * **0 项待处理时点「应用本版」**：交回空决定，保存后水位照样推到云端当前版。
+   * 缺它编译不过 —— 不允许这一屏只给「关闭」却让用户以为已经处理完。
+   */
+  onSettle: () => void
   onClose: () => void
 }
 
@@ -134,6 +143,64 @@ function groupOf(pending: ParamSyncEntry[]): {
   return groups
 }
 
+/**
+ * **这一版的变化**（两段式入口）：一个分组里两行，左边是类目、右边是结论、末尾是展开钮。
+ *
+ * 明细不在这一层 —— 点哪一行，由 `onToggle` 告诉外层展开哪一段：
+ *   · 参数值   → 全选 + 逐条勾选列表；
+ *   · 说明与字段 → 云端这一版改了注释 / 新增字段那一句。
+ * 这样一打开不会被几十条参数铺满，先看清"这一版改了哪几类"，再看某一类。
+ */
+function ChangesOverview({
+  count,
+  expanded,
+  compact,
+  onToggle,
+  tr,
+}: {
+  count: number
+  expanded: 'values' | 'notes' | null
+  /** 展开内容多、要把上面两张卡片压矮腾地方时为 true（由外层按内容量决定） */
+  compact: boolean
+  onToggle: (which: 'values' | 'notes') => void
+  tr: ReturnType<typeof useT>
+}) {
+  const card = (which: 'values' | 'notes', label: string, value: string, sub: string) => (
+    <button
+      type="button"
+      className={s.changeCard}
+      aria-expanded={expanded === which}
+      onClick={() => onToggle(which)}
+    >
+      <span className={s.changeCardTop}>
+        <span className={s.changeCardLabel}>{label}</span>
+      </span>
+      <span className={s.changeCardValue}>{value}</span>
+      <span className={s.changeCardSub}>{sub}</span>
+      <Icon name="chevron" size={14} className={s.changeChevron} />
+    </button>
+  )
+  return (
+    <div className={s.overview} data-compact={compact ? 'true' : undefined}>
+      <div className={s.overviewTitle}>{tr('params.sync.changeTitle')}</div>
+      <div className={s.changeCards}>
+        {card(
+          'values',
+          tr('params.sync.changeValue'),
+          count === 0 ? tr('params.sync.changeNone') : tr('params.sync.changeCount', { count }),
+          tr('params.sync.changeValueSub'),
+        )}
+        {card(
+          'notes',
+          tr('params.sync.changeNotes'),
+          tr('params.sync.changeUpdated'),
+          tr('params.sync.changeNotesSub'),
+        )}
+      </div>
+    </div>
+  )
+}
+
 export default function ParamSyncModal({
   open,
   sync,
@@ -142,6 +209,7 @@ export default function ParamSyncModal({
   hint = null,
   draftOf,
   onDecide,
+  onSettle,
   onClose,
 }: Props) {
   const tr = useT()
@@ -161,6 +229,38 @@ export default function ParamSyncModal({
     return [...rows.filter((e) => e.decided === 'adopt'), ...rows.filter((e) => e.decided !== 'adopt')]
   }, [sync])
   const [checked, setChecked] = useState<Record<string, boolean>>({})
+  /** 概览两行是入口：点哪一行才展开那一段明细，默认两段都收着 */
+  const [expanded, setExpanded] = useState<'values' | 'notes' | null>(null)
+  const toggleExpanded = (which: 'values' | 'notes') =>
+    setExpanded((cur) => (cur === which ? null : which))
+
+  /*
+   * 拖选：与预设列表同一套 —— 按下第一行就切换它，并把这一趟是"勾上"还是"取消"记进
+   * ref，拖过的行统一应用。走 ref 不走 state（pointermove 每一格都重渲染没必要）。
+   * 不用 setPointerCapture：那会把事件钉在起点行，别的行就收不到 enter。
+   */
+  const paintRef = useRef<{ shouldSelect: boolean; seen: Set<string> } | null>(null)
+  useEffect(() => {
+    const stop = () => {
+      paintRef.current = null
+    }
+    window.addEventListener('pointerup', stop)
+    window.addEventListener('pointercancel', stop)
+    return () => {
+      window.removeEventListener('pointerup', stop)
+      window.removeEventListener('pointercancel', stop)
+      paintRef.current = null
+    }
+  }, [])
+  const paintStart = (key: string, shouldSelect: boolean) => {
+    paintRef.current = { shouldSelect, seen: new Set([key]) }
+  }
+  const paintEnter = (key: string, setTo: boolean) => {
+    const paint = paintRef.current
+    if (paint === null || paint.seen.has(key)) return
+    paint.seen.add(key)
+    setChecked((cur) => ({ ...cur, [key]: setTo }))
+  }
 
   /*
    * 每次打开（或账本身换了）按默认规矩重来一遍：**已经表过态的照旧**（行上点过
@@ -203,6 +303,33 @@ export default function ParamSyncModal({
     }
     return e.local === null ? '—' : text(e.key, e.local)
   }
+  const releaseText =
+    sync === null
+      ? tr('params.sync.newRelease')
+      : (longStatText(sync.currentReleaseTime ?? undefined) ?? tr('params.sync.newRelease'))
+  /*
+   * 0 项待处理 ≠ 结清：只有云端正文在手、且版本确实前进了，「应用本版」才推得动水位。
+   * 拿不到正文（还在取）时不给这颗按钮 —— 那时点它等于空写一次。
+   */
+  const settleable = sync !== null && sync.cloudReady && sync.versionAdvanced
+  const changed = useMemo(
+    () => (sync?.entries ?? []).filter((e) => e.pending || e.decided !== null),
+    [sync],
+  )
+  /*
+   * 展开「参数值」且有逐条内容要列时，上方两张卡片压矮腾地方（高度过渡，不撑长）；
+   * 展开「说明与字段」时只有**有逐条明细**才压 —— 只有一句总说明时装得下，不压。
+   * 压不压只由"展开后有没有内容要摆"决定。
+   */
+  const notesHasDetail =
+    sync?.notes != null && (sync.notes.comments.length > 0 || sync.notes.addedFields.length > 0)
+  const compactCards =
+    (expanded === 'values' && (all > 0 || done.length > 0)) ||
+    (expanded === 'notes' && notesHasDetail)
+  const settleCurrent = () => {
+    onSettle()
+    onClose()
+  }
 
   /* 全选**只动没冲突那一组**：冲突与机器自己的数不替用户勾，也不因为全选被清掉 */
   const toggleAll = () => {
@@ -239,39 +366,24 @@ export default function ParamSyncModal({
   return (
     <Modal
       open={open}
-      /* 待选清零（从「更多」进来复查）时不再叫「去选择」—— 没有要选的东西 */
-      title={all === 0 && done.length > 0 ? tr('params.sync.titleView') : tr('params.sync.title')}
+      /* 没有要选的东西时不叫「去选择」 */
+      title={
+        all === 0 && done.length === 0
+          ? tr('params.sync.titleChanges')
+          : all === 0
+            ? tr('params.sync.titleView')
+            : tr('params.sync.title')
+      }
       subtitle={
-        /*
-         * 2026-10-13 口径：只有「本地 / 云端」（作者：「没有我的、没有官方这种说法」——
-         * 那个"官方"就是现在说的交付预设那一档）。
-         *
-         * ★ 2026-10-20 又砍一刀（作者：「那个副标题有没有说不要这么多文字呀」）：
-         *   原来那串「勾上的那几项改成云端新值，没勾的保持你现在用的值」是**重复**——
-         *   每一行右边都写着「确认后：X」，勾与不勾的结果一看就懂。副标题只留
-         *   「哪一版 + 改了几项」，一行说得完。
-         *
-         * 项数 = 还要选的 + 已经处理过的：这一版一共改了几项，不该因为处理过几项就变小。
-         */
         sync === null
           ? tr('params.sync.reading')
-          : tr('params.sync.summary', {
-              /* 发布时刻是 RFC3339/UTC：直接摆上去就是 `2026-11-10T17:19:31Z`，
-                 副标题一上来先念一串机器时间。按本机时区写成 `2026-11-10 17:19`。 */
-              release:
-                longStatText(sync.currentReleaseTime ?? undefined) ??
-                tr('params.sync.newRelease'),
-              count: all + done.length,
-            })
+          : all + done.length === 0
+            ? tr('params.sync.summaryNoChange', { release: releaseText })
+            : tr('params.sync.summary', { release: releaseText, count: all + done.length })
       }
-      /*
-       * **`md`（480px）打底 + 这一屏自己抬到 560**（2026-10-29 作者：「这个模态框可以再大
-       * 一点吧？现在有点小」）：2026-10-20 嫌 `lg` 的 680 太横，现在 480 又太小 ⇒ 取中间。
-       * 宽度档仍归 `md`，560 是 `.syncBox` 上的 `min-width`（见那个类的注释）。
-       * 高度不由框定 —— 交给列表区自己管（见 `.list` 的上下限），底栏永远贴着框底。
-       */
-      size="md"
-      boxClass={s.syncBox}
+      /* 与「下载/更新记录」等大框同一档；高度仍交给列表区自己管，底栏贴着框底 */
+      size="lg"
+      boxClass={expanded !== null ? `${s.syncBox} ${s.syncBoxWide}` : s.syncBox}
       host={host}
       closeOnScrim={false}
       /* 「一项都还没处理」那句只在真有待选时成立；复查态（待选 0）退回「关闭」 */
@@ -279,216 +391,283 @@ export default function ParamSyncModal({
       onClose={onClose}
       footer={
         <>
-          {/*
-           * **底栏左侧那句提示**（2026-10-20）：原来这一格是空的。
-           * 「暂不修改」是什么意思、0 项应用会发生什么，都写在这里 ——
-           * 不再靠页面底部那条一次性 toast（关了就看不到了）。
-           * 没有待选（从「更多」进来复查）时不摆 —— 那时只有"关掉"这一个动作。
-           */}
           {all > 0 && <span className={s.hint}>{hint ?? tr('params.sync.hint')}</span>}
-          <button type="button" className={s.ghost} onClick={onClose}>
-            {all > 0 ? tr('params.sync.later') : tr('params.sync.close')}
-          </button>
-          {all > 0 && (
-            <button
-              type="button"
-              className={s.primary}
-              disabled={fetching}
-              onClick={confirm}
-            >
-              {/* 数字 = 本次**采用**的项数；没勾的按保持原值一并处理完 */}
-              {chosen > 0
-                ? tr('params.sync.apply', { count: chosen })
-                : tr('params.sync.holdAll')}
-            </button>
+          {all > 0 ? (
+            <>
+              <Btn variant="ghost" onClick={onClose}>
+                {tr('params.sync.later')}
+              </Btn>
+              <Btn variant="primary" disabled={fetching} onClick={confirm}>
+                {/* 数字 = 本次**采用**的项数；没勾的按保持原值一并处理完 */}
+                {chosen > 0
+                  ? tr('params.sync.apply', { count: chosen })
+                  : tr('params.sync.holdAll')}
+              </Btn>
+            </>
+          ) : settleable ? (
+            /* 0 项时只留这一颗：右上角的 X 就是统一的关闭，底栏不再摆第二颗同义按钮 */
+            <Btn variant="primary" onClick={settleCurrent}>
+              {tr('params.sync.applyCurrent')}
+            </Btn>
+          ) : (
+            <Btn variant="ghost" onClick={onClose}>
+              {tr('params.sync.close')}
+            </Btn>
           )}
         </>
       }
     >
       {fetching ? (
         <p className={s.empty}>{tr('params.sync.loading')}</p>
-      ) : all === 0 && done.length === 0 ? (
-        <p className={s.empty}>{tr('params.sync.nothing')}</p>
       ) : (
         <>
-          {all > 0 && (
-            <div className={s.selectbar}>
-              <Check
-                ariaLabel={tr('params.sync.selectAll')}
-                className={s.checkLabel}
-                checked={selectable > 0 && cleanChosen === selectable}
-                indeterminate={cleanChosen > 0 && cleanChosen < selectable}
-                onChange={toggleAll}
-              >
-                {tr('params.sync.selectAll')}
-              </Check>
-              <span className={s.selHint}>
-                {tr('params.sync.chosen', { chosen, all })}
-              </span>
-            </div>
+          {/* 概览两行常驻；明细收在下面，点哪一行才展开哪一段 */}
+          {sync !== null && (
+            <ChangesOverview
+              count={changed.length}
+              expanded={expanded}
+              compact={compactCards}
+              onToggle={toggleExpanded}
+              tr={tr}
+            />
           )}
-
-          {/* 三组共用一个滚动区（一组一个滚动框的话，三项就能把弹窗撑成半屏） */}
-          <div className={s.list}>
-            {groups.map((g) => (
-              <div key={g.key} className={s.group}>
-                <div className={s.groupLabel} data-group={g.key}>
-                  {tr(g.label)}
+          {/* 0 项时"这一屏要做什么"是决定用的话，常驻；不折进明细里 */}
+          {!fetching && all === 0 && done.length === 0 && (
+            <p className={s.empty}>
+              {settleable ? tr('params.sync.nothing') : tr('params.sync.changeDetailNone')}
+            </p>
+          )}
+          <AutoHeight open={expanded === 'notes'}>
+            <div className={s.changeDetail}>
+              {sync?.notes !== undefined &&
+              sync.notes !== null &&
+              (sync.notes.comments.length > 0 || sync.notes.addedFields.length > 0) ? (
+                <div className={s.noteList}>
+                  {sync.notes.comments.map((c, i) => (
+                    <div key={`c-${c.key}-${i}`} className={s.noteRow}>
+                      <span className={s.noteTag}>{tr('params.sync.notesCommentTag')}</span>
+                      <span className={s.noteName}>{defOf(c.key)?.label ?? c.key}</span>
+                      <span className={s.noteVals}>
+                        <span className={s.oldVal}>{c.before === '' ? '—' : c.before}</span>
+                        <i className={s.arrow} aria-hidden="true">
+                          →
+                        </i>
+                        <span className={s.newVal}>{c.after === '' ? '—' : c.after}</span>
+                      </span>
+                    </div>
+                  ))}
+                  {sync.notes.addedFields.map((f) => (
+                    <div key={`f-${f}`} className={s.noteRow}>
+                      <span className={s.noteTag}>{tr('params.sync.notesAddedTag')}</span>
+                      <span className={s.noteName}>{defOf(f)?.label ?? f}</span>
+                    </div>
+                  ))}
                 </div>
-                <div className={s.rows}>
-                  {g.items.map((e) => {
-                    const def = defOf(e.key)
-                    const on = checked[e.key] === true
-                    const localText = e.local === null ? null : text(e.key, e.local)
-                    /* 「上次云端」用滚动记录；没有才退回水位那格（2026-10-31） */
-                    const cloudOld = e.origin ?? e.baselineOld
-                    return (
-                      <div key={e.key} className={on ? `${s.row} ${s.rowOn}` : s.row}>
-                        <Check
-                          ariaLabel={def?.label ?? e.key}
-                          checked={on}
-                          onChange={() => setChecked((cur) => ({ ...cur, [e.key]: !on }))}
-                        />
-                        <div className={s.what}>
-                          <div className={s.name}>
-                            {def?.label ?? e.key}
-                            {def?.unit !== undefined && <span className={s.unit}>{def.unit}</span>}
-                          </div>
-                          {/*
-                           * 三方值这一行：**标签是小的、值是大的**。
-                           * 旧值与新值分开着色 —— `0.00 mm → -5.00 mm` 连成一串时，
-                           * 谁是被换掉的那个、哪一个是云端新值，得读箭头两遍才认得出。
-                           */}
-                          <div className={s.vals}>
-                            {localText !== null && e.local !== cloudOld && (
-                              <>
-                                <span className={s.valsTag}>{tr('params.sync.local')}</span>{' '}
-                                <span className={s.local}>{localText}</span>
-                                <i className={s.dot} aria-hidden="true">
-                                  ·
-                                </i>
-                              </>
-                            )}
-                            {cloudOld !== null && e.cloudNew !== null ? (
-                              <>
-                                <span className={s.valsTag}>{tr('params.sync.cloud')}</span>{' '}
-                                <span className={s.oldVal}>{text(e.key, cloudOld)}</span>
-                                <i className={s.arrow} aria-hidden="true">
-                                  →
-                                </i>
-                                <span className={s.newVal}>{text(e.key, e.cloudNew)}</span>
-                              </>
-                            ) : (
-                              tr('params.sync.unknownCloud')
-                            )}
-                          </div>
-                        </div>
-                        {/* 「确认后」与参数名同一条基线；勾 / 不勾当场换值、也换这一格的轻重 */}
-                        <div className={s.after} data-on={on ? 'true' : 'false'}>
-                          <span className={s.afterLabel}>{tr('params.sync.after')}</span>
-                          <span className={s.afterVal}>{afterOf(e)}</span>
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              </div>
-            ))}
-
-            {/* 上次已处理的那几项：绿 = 收了的，灰 = 保持原样的 —— 排在最下面，不挡这一轮 */}
-            {done.length > 0 && (
-              <div className={s.group}>
-                <div className={s.groupLabel} data-group="done">
-                  {tr('params.sync.doneGroup')}
-                </div>
-                <div className={s.rows}>
-                  {done.map((e) => {
-                    const def = defOf(e.key)
-                    const adopted = e.decided === 'adopt'
-                    /* 「上次云端」用滚动记录；没有才退回水位那格（采用后它等于新值） */
-                    const before = e.origin ?? e.baselineOld
-                    return (
-                      <div
-                        key={e.key}
-                        className={adopted ? `${s.row} ${s.rowDone}` : s.row}
-                      >
-                        <span
-                          className={adopted ? s.doneMark : s.heldMark}
-                          aria-hidden="true"
-                        >
-                          {adopted ? '✓' : '—'}
-                        </span>
-                        <div className={s.what}>
-                          <div className={s.name}>
-                            {def?.label ?? e.key}
-                            {def?.unit !== undefined && <span className={s.unit}>{def.unit}</span>}
-                            <span className={adopted ? s.doneTag : s.heldTag}>
-                              {adopted
-                                ? tr('params.sync.adoptedShort')
-                                : tr('params.syncHold')}
-                            </span>
-                          </div>
-                          <div className={s.vals}>
-                            {e.cloudNew === null ? (
-                              tr('params.sync.unknownCloud')
-                            ) : adopted ? (
-                              <>
-                                {/* 采用过的那一行：云端旧值 → 云端新值（收的就是后者，绿） */}
-                                <span className={s.valsTag}>{tr('params.sync.cloud')}</span>{' '}
-                                {before !== null && before !== e.cloudNew && (
-                                  <>
-                                    <span className={s.oldVal}>{text(e.key, before)}</span>
-                                    <i className={s.arrow} aria-hidden="true">
-                                      →
-                                    </i>
-                                  </>
-                                )}
-                                <span className={s.doneNew}>{text(e.key, e.cloudNew)}</span>
-                              </>
-                            ) : (
-                              <>
-                                {/* 保持过的那一行：本地值 → 云端值 —— 拒绝的是哪个一眼看得出 */}
-                                <span className={s.valsTag}>{tr('params.sync.local')}</span>{' '}
-                                <span className={s.local}>
-                                  {e.local === null ? '—' : text(e.key, e.local)}
-                                </span>
-                                <i className={s.arrow} aria-hidden="true">
-                                  →
-                                </i>
-                                <span className={s.valsTag}>{tr('params.sync.cloud')}</span>{' '}
-                                <span className={s.newVal}>{text(e.key, e.cloudNew)}</span>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                        <div className={s.after} data-on={adopted ? 'true' : 'false'}>
-                          <span className={s.afterLabel}>{tr('params.sync.now')}</span>
-                          <span className={s.afterVal}>{afterOf(e)}</span>
-                          {/*
-                            保持过的那几项：**行上不再给回头路**，改在这里 ——
-                            点它把云端新值写进草稿（保存才落盘），这一屏随即关掉。
-                          */}
-                          {!adopted && (
-                            <button
-                              type="button"
-                              className={s.rowAdopt}
-                              disabled={e.cloudNew === null}
-                              onClick={() => {
-                                onDecide([{ paramKey: e.key, kind: 'adopt' }])
-                                onClose()
-                              }}
-                            >
-                              {tr('params.row.adoptShort')}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
+              ) : (
+                <p className={s.changeNote}>{tr('params.sync.changeDetailNotes')}</p>
+              )}
+            </div>
+          </AutoHeight>
+          <AutoHeight open={expanded === 'values'}>
+            <>
+            {/* 0 项时这一行也点得开，但要给一句回应 —— 别点开空着 */}
+            {all === 0 && done.length === 0 && (
+              <div className={s.changeDetail}>
+                <p className={s.changeNote}>{tr('params.sync.changeDetailNone')}</p>
               </div>
             )}
-          </div>
+            {all > 0 && (
+              <div className={s.selectbar}>
+                <Check
+                  ariaLabel={tr('params.sync.selectAll')}
+                  className={s.checkLabel}
+                  checked={selectable > 0 && cleanChosen === selectable}
+                  indeterminate={cleanChosen > 0 && cleanChosen < selectable}
+                  onChange={toggleAll}
+                >
+                  {tr('params.sync.selectAll')}
+                </Check>
+                <span className={s.selHint}>
+                  {tr('params.sync.chosen', { chosen, all })}
+                </span>
+              </div>
+            )}
+  
+            {/* 三组共用一个滚动区（一组一个滚动框的话，三项就能把弹窗撑成半屏） */}
+            <div className={s.list}>
+              {groups.map((g) => (
+                <div key={g.key} className={s.group}>
+                  <div className={s.groupLabel} data-group={g.key}>
+                    {tr(g.label)}
+                  </div>
+                  <div className={s.rows}>
+                    {g.items.map((e) => {
+                      const def = defOf(e.key)
+                      const on = checked[e.key] === true
+                      const localText = e.local === null ? null : text(e.key, e.local)
+                      /* 「上次云端」用滚动记录；没有才退回水位那格（2026-10-31） */
+                      const cloudOld = e.origin ?? e.baselineOld
+                      return (
+                        <div
+                          key={e.key}
+                          className={on ? `${s.row} ${s.rowOn}` : s.row}
+                          data-selected={on}
+                          /* 与预设列表同一套拖选：点住这一行往下滑，统一勾上 / 取消 */
+                          onPointerDown={(ev) => {
+                            const el = ev.target as HTMLElement
+                            if (el.closest('input') !== null) return
+                            paintStart(e.key, !on)
+                            setChecked((cur) => ({ ...cur, [e.key]: !on }))
+                          }}
+                          onPointerEnter={() => paintEnter(e.key, paintRef.current?.shouldSelect ?? on)}
+                        >
+                          {/* 勾选框那一路走自己的 onToggle，不让行上的拖选再切一次 */}
+                          <span onPointerDown={(ev) => ev.stopPropagation()}>
+                            <Check
+                              ariaLabel={def?.label ?? e.key}
+                              checked={on}
+                              onChange={() => setChecked((cur) => ({ ...cur, [e.key]: !on }))}
+                            />
+                          </span>
+                          <div className={s.what}>
+                            <div className={s.name}>
+                              {def?.label ?? e.key}
+                              {def?.unit !== undefined && <span className={s.unit}>{def.unit}</span>}
+                            </div>
+                            {/*
+                             * 三方值这一行：**标签是小的、值是大的**。
+                             * 当前值一律先摆出来（不只冲突项才显示）—— 用户要先看清
+                             * "我现在是多少"，再看云端旧值 → 新值，和右侧「确认后」对得上。
+                             */}
+                            <div className={s.vals}>
+                              {localText !== null && (
+                                <>
+                                  <span className={s.valsTag}>{tr('params.sync.local')}</span>{' '}
+                                  <span className={s.local}>{localText}</span>
+                                  <i className={s.dot} aria-hidden="true">
+                                    ·
+                                  </i>
+                                </>
+                              )}
+                              {cloudOld !== null && e.cloudNew !== null ? (
+                                <>
+                                  <span className={s.valsTag}>{tr('params.sync.cloud')}</span>{' '}
+                                  <span className={s.oldVal}>{text(e.key, cloudOld)}</span>
+                                  <i className={s.arrow} aria-hidden="true">
+                                    →
+                                  </i>
+                                  <span className={s.newVal}>{text(e.key, e.cloudNew)}</span>
+                                </>
+                              ) : (
+                                tr('params.sync.unknownCloud')
+                              )}
+                            </div>
+                          </div>
+                          {/* 「确认后」与参数名同一条基线；勾 / 不勾当场换值、也换这一格的轻重 */}
+                          <div className={s.after} data-on={on ? 'true' : 'false'}>
+                            <span className={s.afterLabel}>{tr('params.sync.after')}</span>
+                            <span className={s.afterVal}>{afterOf(e)}</span>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              ))}
+  
+              {/* 上次已处理的那几项：绿 = 收了的，灰 = 保持原样的 —— 排在最下面，不挡这一轮 */}
+              {done.length > 0 && (
+                <div className={s.group}>
+                  <div className={s.groupLabel} data-group="done">
+                    {tr('params.sync.doneGroup')}
+                  </div>
+                  <div className={s.rows}>
+                    {done.map((e) => {
+                      const def = defOf(e.key)
+                      const adopted = e.decided === 'adopt'
+                      /* 「上次云端」用滚动记录；没有才退回水位那格（采用后它等于新值） */
+                      const before = e.origin ?? e.baselineOld
+                      return (
+                        <div
+                          key={e.key}
+                          className={adopted ? `${s.row} ${s.rowDone}` : s.row}
+                        >
+                          <span className={adopted ? s.doneMark : s.heldMark}>
+                            <Icon name={adopted ? 'check' : 'min'} size={16} />
+                          </span>
+                          <div className={s.what}>
+                            <div className={s.name}>
+                              {def?.label ?? e.key}
+                              {def?.unit !== undefined && <span className={s.unit}>{def.unit}</span>}
+                              <span className={adopted ? s.doneTag : s.heldTag}>
+                                {adopted
+                                  ? tr('params.sync.adoptedShort')
+                                  : tr('params.syncHold')}
+                              </span>
+                            </div>
+                            <div className={s.vals}>
+                              {e.cloudNew === null ? (
+                                tr('params.sync.unknownCloud')
+                              ) : adopted ? (
+                                <>
+                                  {/* 采用过的那一行：云端旧值 → 云端新值（收的就是后者，绿） */}
+                                  <span className={s.valsTag}>{tr('params.sync.cloud')}</span>{' '}
+                                  {before !== null && before !== e.cloudNew && (
+                                    <>
+                                      <span className={s.oldVal}>{text(e.key, before)}</span>
+                                      <i className={s.arrow} aria-hidden="true">
+                                        →
+                                      </i>
+                                    </>
+                                  )}
+                                  <span className={s.doneNew}>{text(e.key, e.cloudNew)}</span>
+                                </>
+                              ) : (
+                                <>
+                                  {/* 保持过的那一行：本地值 → 云端值 —— 拒绝的是哪个一眼看得出 */}
+                                  <span className={s.valsTag}>{tr('params.sync.local')}</span>{' '}
+                                  <span className={s.local}>
+                                    {e.local === null ? '—' : text(e.key, e.local)}
+                                  </span>
+                                  <i className={s.arrow} aria-hidden="true">
+                                    →
+                                  </i>
+                                  <span className={s.valsTag}>{tr('params.sync.cloud')}</span>{' '}
+                                  <span className={s.newVal}>{text(e.key, e.cloudNew)}</span>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                          <div className={s.after} data-on={adopted ? 'true' : 'false'}>
+                            <span className={s.afterLabel}>{tr('params.sync.now')}</span>
+                            <span className={s.afterVal}>{afterOf(e)}</span>
+                            {/*
+                              保持过的那几项：**行上不再给回头路**，改在这里 ——
+                              点它把云端新值写进草稿（保存才落盘），这一屏随即关掉。
+                            */}
+                            {!adopted && (
+                              <button
+                                type="button"
+                                className={s.rowAdopt}
+                                disabled={e.cloudNew === null}
+                                onClick={() => {
+                                  onDecide([{ paramKey: e.key, kind: 'adopt' }])
+                                  onClose()
+                                }}
+                              >
+                                {tr('params.row.adoptShort')}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+            </>
+          </AutoHeight>
         </>
       )}
     </Modal>

@@ -88,6 +88,23 @@ pub struct ParamSyncEntryDto {
     pub origin: Option<String>,
 }
 
+/// 「说明与字段」变化里的一条注释改动。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ParamSyncCommentDto {
+    pub key: String,
+    pub before: String,
+    pub after: String,
+}
+
+/// 「说明与字段」这一类变化：注释改动 + 新增字段（无变化时整个字段为 `None`）。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresetParamSyncNotesDto {
+    pub comments: Vec<ParamSyncCommentDto>,
+    pub added_fields: Vec<String>,
+}
+
 /// 一份用户预设的「云端更新」总账。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -117,6 +134,8 @@ pub struct PresetParamSyncDto {
     /// 待处理条数（= `entries` 里 `pending` 的个数）
     pub pending_count: usize,
     pub entries: Vec<ParamSyncEntryDto>,
+    /// 「说明与字段」的变化明细（注释改动 / 新增字段）；没有或算不出时 `None`
+    pub notes: Option<PresetParamSyncNotesDto>,
 }
 
 /// 一条要落下去的决定。
@@ -297,6 +316,7 @@ fn sync_at_with_content(
             version_advanced: false,
             pending_count: 0,
             entries: Vec::new(),
+            notes: None,
         });
     }
     /*
@@ -346,8 +366,11 @@ fn sync_at_with_content(
 
     /* 要比的那几版：当前版（可能刚取回来）+ 逐项水位 / 来源记录指的那些 */
     let mut by_sha: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+    /* 同几版的原文留着 —— 「说明与字段」那一类变化要拿 baseline 原文与云端当前版原文比 */
+    let mut text_by_sha: BTreeMap<String, String> = BTreeMap::new();
     if let (Some(sha), Some(text)) = (current_sha256.as_deref(), cloud_text.as_deref()) {
         by_sha.insert(sha.to_owned(), param_alg::read_param_values(text, defs)?);
+        text_by_sha.insert(sha.to_owned(), text.to_owned());
     }
     for sha in param_sync::needed_shas(defs, &decisions, based_on_sha256) {
         if by_sha.contains_key(&sha) {
@@ -355,6 +378,7 @@ fn sync_at_with_content(
         }
         if let Some(text) = runtime::content::read(root, &sha)? {
             by_sha.insert(sha.clone(), param_alg::read_param_values(&text, defs)?);
+            text_by_sha.insert(sha, text);
         }
     }
 
@@ -370,6 +394,32 @@ fn sync_at_with_content(
         by_sha: &by_sha,
         origins: &origins,
     });
+
+    /*
+     * 「说明与字段」的那一类变化：用**上次处理到的那一版原文 → 云端当前版原文**比。
+     * 基准与逐项参数比用的是同一个（based_on_sha256）；两份原文缺一或内容一样就给 `None`
+     * （界面退回一句总说明），不编。
+     */
+    let notes = match (based_on_sha256, cloud_text.as_deref()) {
+        (Some(base_sha), Some(now_text)) => text_by_sha
+            .get(base_sha)
+            .filter(|base| base.as_str() != now_text)
+            .map(|base| param_alg::diff_notes(base, now_text, defs))
+            .filter(|d| !d.is_empty())
+            .map(|d| PresetParamSyncNotesDto {
+                comments: d
+                    .comments
+                    .into_iter()
+                    .map(|c| ParamSyncCommentDto {
+                        key: c.key,
+                        before: c.before,
+                        after: c.after,
+                    })
+                    .collect(),
+                added_fields: d.added_fields,
+            }),
+        _ => None,
+    };
 
     Ok(PresetParamSyncDto {
         path: path.to_owned(),
@@ -404,6 +454,7 @@ fn sync_at_with_content(
                 }
             })
             .collect(),
+        notes,
     })
 }
 
@@ -1640,6 +1691,7 @@ mod tests {
                 decided: None,
                 origin: origin.map(str::to_owned),
             }],
+            notes: None,
         }
     }
 
@@ -2190,6 +2242,36 @@ mod tests {
             source.history.len(),
             before_history + 1,
             "接整版 = **追加**一条（旧条目原样保留；2026-11-13 之前被覆盖成 1 条）"
+        );
+    }
+
+    /// **「说明与字段」的变化**：云端改了行尾注释、新增了一个字段 ⇒ 同步账里读得到明细
+    #[test]
+    fn notes_carry_comment_changes_and_added_fields() {
+        let w = World::new();
+        let edited = w
+            .current_text
+            .replacen(" # 笔尖偏移", " # 笔尖偏移（新版）", 1)
+            .replacen(
+                "[toolhead]\n",
+                "[toolhead]\ncloud_only_field = 1 # 云端新字段\n",
+                1,
+            );
+        assert_ne!(edited, w.current_text, "夹具必须真的改到正文");
+        w.publish_text(edited);
+
+        let sync = w.sync();
+        let notes = sync.notes.expect("这一版有说明/字段变化，该给明细");
+        assert!(
+            notes.comments.iter().any(|c| c.after.contains("新版")),
+            "注释改动要列出来：{notes:?}"
+        );
+        assert!(
+            notes
+                .added_fields
+                .iter()
+                .any(|k| k == "toolhead.cloud_only_field"),
+            "云端新增字段要列出来：{notes:?}"
         );
     }
 

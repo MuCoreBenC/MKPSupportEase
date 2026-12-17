@@ -5,6 +5,7 @@ import { api } from '../../api'
 import type { PresetTransaction } from '../../api/contract'
 import { useT } from '../../i18n'
 import Modal from '../../components/modal/Modal'
+import AutoHeight from '../../components/motion/AutoHeight'
 import { startOp } from '../log/op'
 import { clientTextOf, shaTextOf, versionTextOf } from './presetTransactionsModel'
 import { longStatText } from '../store/package'
@@ -85,6 +86,8 @@ export default function PresetTransactionsModal({
       host={host}
       onClose={onClose}
     >
+      {/* loading ↔ 时间线：条数不定，交给 AutoHeight 平滑换高 */}
+      <AutoHeight open>
       <div className={s.body}>
         {generatedText !== undefined && (
           <p className={s.generated}>
@@ -144,6 +147,7 @@ export default function PresetTransactionsModal({
           </ol>
         )}
       </div>
+      </AutoHeight>
     </Modal>
   )
 }

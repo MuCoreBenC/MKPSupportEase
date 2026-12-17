@@ -722,6 +722,8 @@ export interface Params {
    * 于是一次撤销能把整批退回来（作者：「就像批量修改，只算一次撤销一批」）。
    */
   applySyncDecisions: (decisions: ParamDecision[]) => void
+  /** 弹窗 0 项待处理时的「应用本版」：保存时交回空决定，水位照样推进 */
+  settleSync: () => void
   /** 行上「用新值」：采用这一项（只改草稿值，进撤销栈；保存才落盘） */
   adoptSync: (key: string) => void
   /** 行上「保持原样」：只记一条待落决定，值一个字不动 */
@@ -961,6 +963,11 @@ export function useParams(opts: UseParamsOptions = {}): Params {
   const presetPrefsRevision = usePresetPrefsRevision()
   /** 上一次那次读认的是哪一份文件 —— 换文件才丢云端表态，改偏好不该丢 */
   const syncPathRef = useRef<string | null>(null)
+  /*
+   * 0 项待处理时「应用本版」记的那一笔：保存时交回空决定，水位照样推进。
+   * 只活在草稿这一层 —— 没保存就没有写入，关窗自然丢掉。
+   */
+  const [syncSettle, setSyncSettle] = useState(false)
 
   /**
    * **保存**：把草稿提交成"本地预设"（云端线另存 / 用户线写回）。
@@ -971,7 +978,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
    * 定义在这里（早于 `save`）是为了让 `save` 在渲染期就能引用到它。
    */
   const commitDraft = useCallback(
-    (decisions: ParamDecision[] = [], path: string | null = null) => {
+    (decisions: ParamDecision[] = [], path: string | null = null, settle = false) => {
       const cur = editingPresetRef.current
       if (cur === null) {
         setSavedTone('bad')
@@ -1063,7 +1070,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
            * 失败要分得开：值已经存好了，只是"云端更新处理过没有"这一笔没落上 ——
            * 如实说，不回滚、不假装成功。表态表**留着**，让用户再点一次保存重试。
            */
-          if (decisions.length > 0 && path !== null) {
+          if ((decisions.length > 0 || settle) && path !== null) {
             setSyncBusy(true)
             const op = startOp({
               action: 'preset.update',
@@ -1075,6 +1082,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
                 op.end('ok')
                 setSync(v)
                 setSyncDecisions({})
+                setSyncSettle(false)
                 setFileReload((n) => n + 1)
                 deliveryMutated()
                 reopen()
@@ -2112,7 +2120,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
      * 本地这一层只是"这一屏看得到的已保存值"，真值在用户根 —— 两句状态由 `commitDraft` 写。
      * 云端表态跟着这一趟走（`commitDraft` 里先提交正文、再落决定）。
      */
-    commitDraft(decisions, localPath)
+    commitDraft(decisions, localPath, syncSettle)
     const nextSaved = new Map(saved)
     /*
      * **记下「上一次保存之前的值」**（2026-10-21）：这一批真的动了值的项，
@@ -2152,6 +2160,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
     savedBatches,
     sync,
     syncDecisions,
+    syncSettle,
     tr,
   ])
 
@@ -2696,7 +2705,10 @@ export function useParams(opts: UseParamsOptions = {}): Params {
    */
   useEffect(() => {
     /* 换了文件：上一份的云端表态不带过来（它认的是那一份的参数与那一版云端） */
-    if (syncPathRef.current !== localPath) setSyncDecisions({})
+    if (syncPathRef.current !== localPath) {
+      setSyncDecisions({})
+      setSyncSettle(false)
+    }
     syncPathRef.current = localPath
     if (localPath === null) {
       setSync(null)
@@ -2845,6 +2857,9 @@ export function useParams(opts: UseParamsOptions = {}): Params {
     [apply, syncByKey, tr],
   )
 
+  /** 弹窗「应用本版」：0 项待处理也要结清，保存时交回空决定 */
+  const settleSync = useCallback(() => setSyncSettle(true), [])
+
   /** 已表态、还没保存的项数（底栏 / 横幅那句「N 项待保存」） */
   const syncDirty = useMemo(() => {
     let n = 0
@@ -2950,6 +2965,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
     syncDraftOf,
     syncDirty,
     applySyncDecisions,
+    settleSync,
     adoptSync,
     holdSync,
     useMyValue,

@@ -1,27 +1,27 @@
 /*
  * 单个模态框的开发预览（`/?modal=<id>`，dev-only）。
- * 只摆真组件；需要真页面上下文的条目给说明，不伪造业务状态。
+ * 真组件优先；住在页面流程里的框用假数据摆一版同款版面，后处理仍走 ?pp=。
  */
-import type { ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import AboutModal from '../app/about/AboutModal'
 import GuideImageModal from '../app/guide/GuideImage'
 import ResliceNotice from '../app/guide/ResliceNotice'
 import TutorialModal from '../app/guide/TutorialModal'
 import { POSTPROC_TUTORIAL } from '../app/guide/postprocTutorial'
-import HistorySnapshotsModal from '../app/presets/HistorySnapshotsModal'
 import PlacementsModal from '../app/presets/PlacementsModal'
-import PresetTransactionsModal from '../app/presets/PresetTransactionsModal'
 import ReplaceLegacyModal from '../app/presets/ReplaceLegacyModal'
 import TextDiffModal from '../app/presets/TextDiffModal'
 import DebugPrefsModal from '../app/settings/DebugPrefsModal'
 import LogExportModal from '../app/settings/LogExportModal'
-import ResetPostprocDefaults from '../app/settings/ResetPostprocDefaults'
+import ParamSyncModal from '../app/params/ParamSyncModal'
+import { Btn } from '../app/ui/Controls'
+import { Modal } from '../components/modal'
+import { mockSceneOf, paramSyncDefOf, paramSyncMany, paramSyncZero } from './modalMocks'
 import s from './ModalPreview.module.css'
 import { resolveModalScene, type ModalScene } from './modalScenes'
 
 const noOp = () => {}
-const host = typeof document === 'undefined' ? null : document.body
 
 function Placeholder({ scene }: { scene: ModalScene }) {
   return (
@@ -51,7 +51,58 @@ function Placeholder({ scene }: { scene: ModalScene }) {
   )
 }
 
-function Live({ id, scene }: { id: string; scene: ModalScene }): ReactNode {
+function MockSceneModal({ id, host }: { id: string; host: HTMLElement | null }): ReactNode {
+  const spec = mockSceneOf(id)
+  if (spec === undefined) return null
+  const footer: ReactNode = (spec.footer ?? []).map((label, i, all) => (
+    <Btn key={`${label}-${i}`} variant={i === all.length - 1 ? 'primary' : 'ghost'} onClick={noOp}>
+      {label}
+    </Btn>
+  ))
+  return (
+    <Modal
+      open
+      title={spec.title}
+      subtitle={spec.subtitle}
+      size={spec.size ?? 'md'}
+      host={host}
+      onClose={noOp}
+      footer={footer}
+    >
+      <div className={s.mockBody}>
+        <span className={s.mockStamp}>mock 版面</span>
+        {spec.lead !== undefined && <p className={s.mockLead}>{spec.lead}</p>}
+        {spec.blocks.map((block, i) => (
+          <section className={s.mockBlock} key={i}>
+            {block.title !== undefined && <h3 className={s.mockBlockTitle}>{block.title}</h3>}
+            {block.note !== undefined && <p className={s.mockNote}>{block.note}</p>}
+            {block.rows !== undefined && (
+              <div className={s.mockRows}>
+                {block.rows.map((row, j) => (
+                  <div className={s.mockRow} key={j}>
+                    <span className={s.mockLabel}>{row.label}</span>
+                    {row.value !== undefined && <span className={s.mockValue}>{row.value}</span>}
+                    {row.badge !== undefined && (
+                      <span className={s.mockBadge} data-tone={row.tone ?? 'muted'}>
+                        {row.badge}
+                      </span>
+                    )}
+                    {row.note !== undefined && <span className={s.mockRowNote}>{row.note}</span>}
+                  </div>
+                ))}
+              </div>
+            )}
+            {block.code !== undefined && <pre className={s.mockCode}>{block.code}</pre>}
+          </section>
+        ))}
+      </div>
+    </Modal>
+  )
+}
+
+function Live({ id, scene, host }: { id: string; scene: ModalScene; host: HTMLElement | null }): ReactNode {
+  /* 替换框预览要点得动：点确认就切到完成态，看两张卡的连续位移 */
+  const [replaceDone, setReplaceDone] = useState(false)
   switch (id) {
     case 'about':
       return <AboutModal open onClose={noOp} />
@@ -78,13 +129,25 @@ function Live({ id, scene }: { id: string; scene: ModalScene }): ReactNode {
           oldModified={false}
           reasons={[]}
           busy={false}
-          result={null}
+          result={
+            replaceDone
+              ? {
+                  oldRecoveryId: 'rec_demo',
+                  oldModified: false,
+                  oldWasActive: true,
+                  newIdentityId: 'pid_demo',
+                  newPath: 'presets-local/A1_MINI/FAST261111/A1_MINI-fast.toml',
+                  newFileName: 'A1_MINI-fast.toml',
+                  newLayout: true,
+                }
+              : null
+          }
           error={null}
           host={host}
-          onConfirm={noOp}
-          onCancel={noOp}
+          onConfirm={() => setReplaceDone(true)}
+          onCancel={() => setReplaceDone(false)}
           onCompare={noOp}
-          onDone={noOp}
+          onDone={() => setReplaceDone(false)}
         />
       )
     case 'replace-legacy-done':
@@ -137,15 +200,6 @@ function Live({ id, scene }: { id: string; scene: ModalScene }): ReactNode {
           onClose={noOp}
         />
       )
-    case 'preset-transactions':
-      return (
-        <PresetTransactionsModal
-          open
-          host={host}
-          fileName="A1_MINI-fast.toml"
-          onClose={noOp}
-        />
-      )
     case 'placements':
       return (
         <PlacementsModal
@@ -154,46 +208,69 @@ function Live({ id, scene }: { id: string; scene: ModalScene }): ReactNode {
           host={host}
           onClose={noOp}
           onPlaced={noOp}
-          load={async () => ({ available: true, reason: null, dirs: [] })}
-          put={async () => ({ replaced: false, targets: 0 })}
+          load={async () => ({
+            available: true,
+            reason: null,
+            dirs: [
+              { slicer: 'bambu', account: 'default', path: '~/Bambu Studio/printer/A1 MINI', placed: true },
+              { slicer: 'bambu', account: 'work', path: '~/Bambu Studio/printer/A1 mini 工作', placed: false },
+              { slicer: 'orca', account: 'default', path: '~/OrcaSlicer/printer/A1 MINI', placed: false },
+            ],
+          })}
+          put={async () => ({ replaced: false, targets: 1 })}
           reveal={async () => {}}
-        />
-      )
-    case 'history-snapshots':
-      return (
-        <HistorySnapshotsModal
-          open
-          host={host}
-          releases={[]}
-          presets={[]}
-          onClose={noOp}
-          onFetch={async () => {}}
-          onSnapshotChange={noOp}
-          downloadedByFile={{}}
-          assetResolutions={{}}
-          clientVersion="0.0.20-preview.7"
         />
       )
     case 'debug-prefs':
       return <DebugPrefsModal open onClose={noOp} />
     case 'log-export':
       return <LogExportModal open host={host} onClose={noOp} />
-    case 'reset-postproc':
-      return <ResetPostprocDefaults host={host} />
+    case 'param-sync':
+      return (
+        <ParamSyncModal
+          open
+          sync={paramSyncMany}
+          defOf={paramSyncDefOf}
+          host={host}
+          onDecide={noOp}
+          onSettle={noOp}
+          onClose={noOp}
+        />
+      )
+    case 'param-sync-zero':
+      return (
+        <ParamSyncModal
+          open
+          sync={paramSyncZero}
+          defOf={paramSyncDefOf}
+          host={host}
+          onDecide={noOp}
+          onSettle={noOp}
+          onClose={noOp}
+        />
+      )
     default:
-      return <Placeholder scene={scene} />
+      return mockSceneOf(id) === undefined ? <Placeholder scene={scene} /> : <MockSceneModal id={id} host={host} />
   }
 }
 
 export default function ModalPreview() {
   const raw = new URLSearchParams(window.location.search).get('modal')
   const scene = resolveModalScene(raw)
+  /* 遮罩 portal 到左侧舞台本身，才不会被右侧场景面板盖住；首帧还没节点时退回 body */
+  const stageRef = useRef<HTMLDivElement>(null)
+  const [host, setHost] = useState<HTMLElement | null>(null)
+  useEffect(() => setHost(stageRef.current), [])
   if (scene === null) {
     return <Placeholder scene={{ id: 'unknown', name: '模态框预览', note: '找不到这个场景', group: 'flow' }} />
   }
   return (
-    <div className={s.stage}>
-      {scene.renderable === true ? <Live id={scene.id} scene={scene} /> : <Placeholder scene={scene} />}
+    <div className={s.stage} ref={stageRef}>
+      {scene.renderable === true ? (
+        <Live id={scene.id} scene={scene} host={host ?? document.body} />
+      ) : (
+        <Placeholder scene={scene} />
+      )}
     </div>
   )
 }

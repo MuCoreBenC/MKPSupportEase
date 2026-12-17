@@ -21,6 +21,7 @@ import { useEffect, useState } from 'react'
 import { api, errorText } from '../../api'
 import type { LogExport, LogPlan } from '../../api/contract'
 import Modal from '../../components/modal/Modal'
+import AutoHeight from '../../components/motion/AutoHeight'
 import { useT, type StringKey } from '../../i18n'
 import PathPill from '../shared/PathPill'
 import { Btn } from '../ui/Controls'
@@ -138,6 +139,8 @@ export default function LogExportModal({
         </>
       }
     >
+      {/* 清单 loading ↔ 实际行数：交给 AutoHeight 平滑换高 */}
+      <AutoHeight open>
       <div className={s.body}>
         <section className={s.block} aria-label={tr('settings.logExport.plan')}>
           <h3 className={s.blockHead}>{tr('settings.logExport.plan')}</h3>
@@ -214,6 +217,7 @@ export default function LogExportModal({
           )}
         </div>
       </div>
+      </AutoHeight>
     </Modal>
   )
 }

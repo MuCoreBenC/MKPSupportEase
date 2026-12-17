@@ -96,5 +96,128 @@
 }
 
 .stage {
+  position: relative;
   min-height: 100vh;
+  /* 右侧场景面板常驻 300px + 边距：舞台只占左边这一块，遮罩在它里面居中 */
+  width: calc(100% - 332px);
+  box-sizing: border-box;
+}
+
+/* 流程框的 mock 版面：只摆那一屏该有的行与状态，不接后端 */
+.mockBody {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--text-1);
+}
+
+.mockStamp {
+  align-self: flex-end;
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.mockLead {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: left;
+}
+
+.mockBlock {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.mockBlockTitle {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mockNote {
+  margin: 6px 0 0;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.55;
+  text-align: left;
+}
+
+.mockRows {
+  display: flex;
+  flex-direction: column;
+}
+
+.mockRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.mockRow:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.mockLabel {
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.mockValue {
+  justify-self: end;
+  color: var(--text-1);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  text-align: right;
+}
+
+.mockBadge {
+  justify-self: end;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.mockBadge[data-tone='accent'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.mockBadge[data-tone='warn'] {
+  background: var(--warn-soft, var(--accent-soft));
+  color: var(--warn-ink, var(--text-2));
+}
+
+.mockBadge[data-tone='danger'] {
+  background: var(--danger-soft, var(--accent-soft));
+  color: var(--danger-ink, var(--danger));
+}
+
+.mockRowNote {
+  grid-column: 1 / -1;
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.mockCode {
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--surface-sunken);
+  color: var(--text-1);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
 }

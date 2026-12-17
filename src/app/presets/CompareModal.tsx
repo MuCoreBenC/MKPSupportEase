@@ -3,7 +3,8 @@
  *
  * 标题栏与整块工作区沿用 `PresetParamsModal`（`Modal size="full" bodyFill`），
  * 顶部是 `CategoryPills` + 仅显示差异 + 加一份 + `SearchField`，正文按分区卡片排
- * 参数行；每行右侧按列并排 132px 值槽（`FieldControl` 同一套控件）。
+ * 参数行；每行右侧按列并排 132px 值槽（`FieldControl` 同一套控件）。值槽固定一行高，
+ * 采用按钮与值同排；编辑态的框不显示单位，只读态的值保留单位。
  *
  * 默认只读：点是某一列本地预设的值就进入那一列的编辑（其他列仍可点着切换）；
  * 回收站列只读，只作为对比来源。差异行整行淡琥珀底 + 左侧竖条。
@@ -22,6 +23,7 @@ import type {
   LocalPresetFile,
   RecoveryEntry,
   DeletedPresetRecord,
+  PresetDraftSummary,
 } from '../../api'
 import type { Density } from '../../hooks/useDensity'
 import { FieldControl, FieldLayer } from '../../components/field'
@@ -48,6 +50,9 @@ import s from './CompareModal.module.css'
 
 /** 最多同时比几份 —— 再多就摆不开了，也不符合"几个版本放一起看"这个用法 */
 const MAX_PICKED = 3
+
+/** 确认层里每份预设最多列几条改动，多了并成一行计数 */
+const MAX_CONFIRM_ITEMS = 6
 
 /** 对比来源：当前预设（可编辑）与回收站（只读来源，可把值采用到当前预设） */
 export interface CompareCandidate {
@@ -163,6 +168,11 @@ export default function CompareModal({
   const [expandedKey, setExpandedKey] = useState<string | null>(null)
   const [addOpen, setAddOpen] = useState(false)
   const addRef = useRef<HTMLDivElement>(null)
+  /** 保存确认层：点保存先看要写哪几份、改了什么，再提交 */
+  const [askSave, setAskSave] = useState(false)
+  /** 另有预设开着草稿时的那一份 —— 保存前先请用户处理，不然后端按 151 拒绝 */
+  const [saveConflict, setSaveConflict] = useState<PresetDraftSummary | null>(null)
+  const [otherBusy, setOtherBusy] = useState(false)
 
   const candidates = useMemo<CompareCandidate[]>(
     () => [
@@ -248,6 +258,9 @@ export default function CompareModal({
     setTabId('')
     setExpandedKey(null)
     setAddOpen(false)
+    setAskSave(false)
+    setSaveConflict(null)
+    setOtherBusy(false)
   }, [open])
 
   /*
@@ -272,6 +285,8 @@ export default function CompareModal({
       setOnlyDiff(false)
       setTabId('')
       setExpandedKey(null)
+      setAskSave(false)
+      setSaveConflict(null)
     }
     setPicked((cur) => {
       if (first) {
@@ -376,6 +391,15 @@ export default function CompareModal({
 
   const dirtyTotal = picked.reduce((n, p) => n + (isLocal(p) ? dirtyOf(p) : 0), 0)
   const localPicked = picked.some((p) => isLocal(p))
+  const saveTargets = useMemo(
+    () => picked.filter((p) => isLocal(p) && dirtyOf(p) > 0),
+    [picked, isLocal, dirtyOf],
+  )
+  const rowByKey = useMemo(() => {
+    const map = new Map<string, CompareRow>()
+    for (const row of model?.rows ?? []) map.set(row.key, row)
+    return map
+  }, [model])
 
   const allTabs = useMemo(
     () => (model === null ? [] : tabsForQuery(model, query, picked, valueAt)),
@@ -513,8 +537,86 @@ export default function CompareModal({
     setPast((p) => [...p, entry])
   }
 
+  const reloadPicked = useCallback(async () => {
+    const again = await Promise.all(
+      picked.map((key) =>
+        loadCandidate(key).catch(
+          (): PresetParamValues => ({
+            path: key,
+            fileName: nameOf(key),
+            values: {},
+            problem: t('presets.cmp.savedReloadFailed'),
+          }),
+        ),
+      ),
+    )
+    setLoaded((cur) => {
+      const next = { ...cur }
+      for (const v of again) next[v.path] = v
+      return next
+    })
+  }, [picked, loadCandidate, nameOf])
+
+  /**
+   * 只认**这张台子上摆着的**那几份：别处开着的草稿与本台无关，不拿来讲。
+   * 干净草稿没有可丢的改动；要写的那一份后端会复用，也不算冲突。
+   */
+  const conflictOf = useCallback(
+    (sum: PresetDraftSummary | null): PresetDraftSummary | null => {
+      if (sum === null || sum.state === 'clean') return null
+      const of = (p: string) =>
+        candidateOf(p)?.path === sum.path || nameOf(p) === sum.sourceFileName
+      return picked.some(of) && !saveTargets.some(of) ? sum : null
+    },
+    [picked, saveTargets, candidateOf, nameOf],
+  )
+
+  /** 点保存先开确认层：同时问清有没有别的草稿挡着这次写回 */
+  const beginSave = () => {
+    if (saveTargets.length === 0 || busy) return
+    setProblem(null)
+    void api.getPresetDraftSummary().then(
+      (sum) => {
+        setSaveConflict(conflictOf(sum))
+        setAskSave(true)
+      },
+      () => {
+        setSaveConflict(null)
+        setAskSave(true)
+      },
+    )
+  }
+
+  /** 在确认层里先处理挡路的那一份草稿，再回来存这次的 */
+  const resolveConflict = (how: 'save' | 'discard') => {
+    const target = saveConflict
+    if (target === null || otherBusy || busy) return
+    setOtherBusy(true)
+    setProblem(null)
+    void (async () => {
+      const err = await (how === 'save' ? api.commitPresetDraft() : api.discardPresetDraft()).then(
+        () => null,
+        (e: unknown) => errorText(e),
+      )
+      if (err !== null) {
+        setProblem(msg('presets.cmp.conflictFailed', { detail: err }))
+      } else {
+        onSaved(
+          t(
+            how === 'save' ? 'presets.cmp.savedOther' : 'presets.cmp.discardedOther',
+            { name: target.sourceFileName },
+          ),
+        )
+        await reloadPicked()
+        const sum = await api.getPresetDraftSummary().catch(() => null)
+        setSaveConflict(conflictOf(sum))
+      }
+      setOtherBusy(false)
+    })()
+  }
+
   const save = () => {
-    const targets = picked.filter((p) => isLocal(p) && dirtyOf(p) > 0)
+    const targets = saveTargets
     if (targets.length === 0) return
     setBusy(true)
     setProblem(null)
@@ -534,23 +636,7 @@ export default function CompareModal({
         if (err !== null) failed.push(`${nameOf(key)}：${err}`)
       }
       /* 写完**重读那几列**（与别处同一条规矩：界面显示的必须是盘上那份的真实读数） */
-      const again = await Promise.all(
-        picked.map((key) =>
-          loadCandidate(key).catch(
-            (): PresetParamValues => ({
-              path: key,
-              fileName: nameOf(key),
-              values: {},
-              problem: t('presets.cmp.savedReloadFailed'),
-            }),
-          ),
-        ),
-      )
-      setLoaded((cur) => {
-        const next = { ...cur }
-        for (const v of again) next[v.path] = v
-        return next
-      })
+      await reloadPicked()
       setBusy(false)
       if (failed.length === 0) {
         setDraft({})
@@ -832,8 +918,30 @@ export default function CompareModal({
                                     {value !== undefined ? roTextOf(row, value, tr) : ''}
                                   </span>
                                 )
+                              const adoptValue =
+                                editCol !== null &&
+                                editCol !== path &&
+                                differs &&
+                                value !== undefined &&
+                                isLocal(editCol) &&
+                                loaded[editCol]?.values[row.key] !== undefined
+                                  ? value
+                                  : undefined
                               return (
                                 <div key={path} className={s.slot}>
+                                  {adoptValue !== undefined && (
+                                    <button
+                                      type="button"
+                                      className={s.adopt}
+                                      data-debug-id="presets.compare.adopt"
+                                      data-tip={tr('presets.cmp.adoptFrom', {
+                                        name: nameOf(path),
+                                      })}
+                                      onClick={() => adopt(path, row.key, adoptValue)}
+                                    >
+                                      {tr('presets.cmp.adopt')}
+                                    </button>
+                                  )}
                                   {value === undefined ? (
                                     <span className={s.absent}>{tr('presets.cmp.na')}</span>
                                   ) : editing ? (
@@ -859,11 +967,6 @@ export default function CompareModal({
                                           }
                                           onChange={(next) => edit(path, row.key, next)}
                                         />
-                                        {row.def.field.control === 'number' &&
-                                          row.def.unit !== undefined &&
-                                          row.def.unit !== '' && (
-                                            <span className={s.editUnit}>{row.def.unit}</span>
-                                          )}
                                       </span>
                                     )
                                   ) : isLocal(path) ? (
@@ -885,24 +988,6 @@ export default function CompareModal({
                                       {roBody}
                                     </span>
                                   )}
-                                  {editCol !== null &&
-                                    editCol !== path &&
-                                    differs &&
-                                    value !== undefined &&
-                                    isLocal(editCol) &&
-                                    loaded[editCol]?.values[row.key] !== undefined && (
-                                      <button
-                                        type="button"
-                                        className={s.adopt}
-                                        data-debug-id="presets.compare.adopt"
-                                        data-tip={tr('presets.cmp.adoptFrom', {
-                                          name: nameOf(path),
-                                        })}
-                                        onClick={() => adopt(path, row.key, value)}
-                                      >
-                                        {tr('presets.cmp.adopt')}
-                                      </button>
-                                    )}
                                 </div>
                               )
                             })}
@@ -1017,7 +1102,7 @@ export default function CompareModal({
                 type="button"
                 className={s.primary}
                 data-debug-id="presets.compare.save"
-                onClick={save}
+                onClick={beginSave}
                 disabled={busy || dirtyTotal === 0}
               >
                 {busy ? tr('presets.cmp.saving') : tr('presets.cmp.save')}
@@ -1027,6 +1112,21 @@ export default function CompareModal({
         </footer>
       </>
     )
+
+  const saveGroups = saveTargets.map((path) => ({
+    path,
+    name: nameOf(path),
+    items: Object.entries(draft[path] ?? {}).map(([key, value]) => {
+      const row = rowByKey.get(key)
+      const from = loaded[path]?.values[key]
+      return {
+        key,
+        label: row?.def.label ?? key,
+        from: row !== undefined ? roTextOf(row, from, tr) : (from ?? tr('presets.cmp.na')),
+        to: row !== undefined ? roTextOf(row, value, tr) : value,
+      }
+    }),
+  }))
 
   return (
     <Modal
@@ -1044,6 +1144,88 @@ export default function CompareModal({
       <FieldLayer>
         <div className={s.page} data-density={density}>
           {body}
+          {askSave && (
+            <div className={s.sheetScrim} role="presentation" onClick={() => setAskSave(false)}>
+              <div
+                className={s.sheet}
+                role="dialog"
+                aria-label={t('params.save.aria')}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <h3 className={s.sheetTitle}>{tr('params.save.title')}</h3>
+                <p className={s.sheetText}>
+                  {tr('presets.cmp.saveLead', { files: saveTargets.length, count: dirtyTotal })}
+                </p>
+                {saveConflict !== null && (
+                  <div className={s.sheetConflict} role="alert">
+                    <p className={s.conflictLead}>{tr('presets.cmp.saveConflict')}</p>
+                    <p className={s.conflictName}>{saveConflict.sourceFileName}</p>
+                    <div className={s.conflictActs}>
+                      <button
+                        type="button"
+                        className={s.sheetGhost}
+                        disabled={otherBusy || busy}
+                        onClick={() => resolveConflict('save')}
+                      >
+                        {tr('presets.cmp.saveOther')}
+                      </button>
+                      <button
+                        type="button"
+                        className={s.sheetGhost}
+                        disabled={otherBusy || busy}
+                        onClick={() => resolveConflict('discard')}
+                      >
+                        {tr('presets.cmp.discardOther')}
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {saveGroups.map((g) => (
+                  <div key={g.path} className={s.sheetGroup}>
+                    <div className={s.sheetFileName} title={g.name}>
+                      {g.name}
+                    </div>
+                    <ul className={s.changeList}>
+                      {g.items.slice(0, MAX_CONFIRM_ITEMS).map((it) => (
+                        <li key={it.key} className={s.changeItem}>
+                          <span className={s.changeLabel}>{it.label}</span>
+                          <span className={s.changeArrow}>
+                            {it.from} → {it.to}
+                          </span>
+                        </li>
+                      ))}
+                      {g.items.length > MAX_CONFIRM_ITEMS && (
+                        <li className={s.changeMore}>
+                          {tr('params.save.more', { count: g.items.length - MAX_CONFIRM_ITEMS })}
+                        </li>
+                      )}
+                    </ul>
+                  </div>
+                ))}
+                <div className={s.sheetFoot}>
+                  <button
+                    type="button"
+                    className={s.sheetGhost}
+                    onClick={() => setAskSave(false)}
+                  >
+                    {tr('common.cancel')}
+                  </button>
+                  <button
+                    type="button"
+                    className={s.primary}
+                    disabled={saveConflict !== null || otherBusy || busy}
+                    data-debug-id="presets.compare.confirmsave"
+                    onClick={() => {
+                      setAskSave(false)
+                      save()
+                    }}
+                  >
+                    {tr('params.save.confirm')}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </FieldLayer>
     </Modal>

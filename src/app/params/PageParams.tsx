@@ -94,7 +94,11 @@ interface Props {
     releaseVersion?: string | null
     fieldManifestPaths?: string[] | null
     clientKnownFields?: string[] | null
+    /** 与预设详情卡同一派生：replaceLegacy 时按钮说「重建来源」并走替换流程 */
+    updateDecision?: import('../../api/contract').UpdateDecision | null
   }
+  /** replaceLegacy 时点「重建来源」：关掉参数页，交给预设页走替换流程 */
+  onRebuild?: () => void
   /** 一进来就把「选择要跟随的更新」那一屏打开 */
   openSyncOnStart?: boolean
   /** 从行上「未保存」徽章进来：打开后滚到第一条未保存的参数 */
@@ -277,11 +281,16 @@ export default function PageParams({
   density,
   embedded = false,
   target,
+  onRebuild,
   openSyncOnStart = false,
   locateUnsaved = false,
   gateEdit = false,
 }: Props) {
   const tr = useT()
+  /* 按钮文案与动作的唯一判据：与预设详情卡读同一个 updateDecision */
+  const isRebuild = target?.updateDecision === 'replaceLegacy'
+  const rebuildOr = (key: Parameters<typeof tr>[0]) =>
+    isRebuild ? tr('presets.table.detail.rebuild') : tr(key)
   /* `savedNote` / `gateNote` 存的是键：抬头那一格在渲染时摊开（换语言就重翻） */
   const say = useText()
   /* 标题栏两个借位槽（只有挂在模态框里才有值）—— hook 必须在所有 early return 之前调 */
@@ -1103,7 +1112,7 @@ export default function PageParams({
               setSyncOpen(true)
             }}
           >
-            {canRestore ? tr('params.sync.showDismissed') : tr('params.sync.view')}
+            {rebuildOr(canRestore ? 'params.sync.showDismissed' : 'params.sync.view')}
           </button>
         </div>,
       )
@@ -1507,13 +1516,18 @@ export default function PageParams({
                   /*
                    * 只读态点它 = 顺手进编辑模式再开面板 —— "处理更新"本来就是写操作，
                    * 用不着让用户先去找底栏那颗「进入编辑模式」。
+                   * replaceLegacy 走预设页那套替换流程，与详情卡那颗按钮同一个动作。
                    */
                   onClick={() => {
+                    if (isRebuild) {
+                      onRebuild?.()
+                      return
+                    }
                     if (ro) setEditMode(true)
                     setSyncOpen(true)
                   }}
                 >
-                  {tr('params.sync.title')}
+                  {rebuildOr('params.sync.title')}
                 </button>
               </SyncBanner>
             )}
@@ -1534,14 +1548,22 @@ export default function PageParams({
                 <button
                   type="button"
                   className={s.syncBarBtn}
-                  disabled={u.syncFetching}
+                  disabled={u.syncFetching && !isRebuild}
                   onClick={() => {
+                    if (isRebuild) {
+                      onRebuild?.()
+                      return
+                    }
                     if (ro) setEditMode(true)
                     /* 这一下才是"拿云端新版字节"那个动作：取回来再开那一屏 */
                     void u.fetchSync().then(() => setSyncOpen(true))
                   }}
                 >
-                  {u.syncFetching ? tr('params.sync.fetching') : tr('params.sync.title')}
+                  {isRebuild
+                    ? tr('presets.table.detail.rebuild')
+                    : u.syncFetching
+                      ? tr('params.sync.fetching')
+                      : tr('params.sync.title')}
                 </button>
               </SyncBanner>
             )}
@@ -2018,6 +2040,7 @@ export default function PageParams({
               defOf={u.defOf}
               draftOf={u.syncDraftOf}
               onDecide={u.applySyncDecisions}
+              onSettle={u.settleSync}
               onClose={() => setSyncOpen(false)}
             />,
             syncLayer,

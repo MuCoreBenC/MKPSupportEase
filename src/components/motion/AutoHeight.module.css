@@ -1,0 +1,36 @@
+/*
+ * 高度过渡容器与内容淡入。
+ * 时长与缓动和 ParamSyncModal 里卡片压缩（min-height 220ms）保持同一节奏 ——
+ * 两边一起走，模态框整体高度变化才是连续的一条曲线。
+ */
+.clip {
+  height: 0;
+  overflow: hidden;
+  transition: height 220ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.inner {
+  /* flow-root 防止子元素 margin 折叠到 .inner 外（offsetHeight 量不到那点边距） */
+  display: flow-root;
+  opacity: 0;
+  transform: translateY(-4px);
+  transition:
+    opacity 140ms ease,
+    transform 140ms ease;
+}
+
+.clip[data-open='true'] .inner {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 200ms ease 40ms,
+    transform 200ms ease 40ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .clip,
+  .inner,
+  .clip[data-open='true'] .inner {
+    transition: none;
+  }
+}

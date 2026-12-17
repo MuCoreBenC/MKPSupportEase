@@ -3498,6 +3498,17 @@ export interface ParamSyncEntry {
 }
 
 /**
+ * 「说明与字段」那一类变化（非参数值）：注释改了什么、新增了哪些字段。
+ * 云端没给这一格（旧后端 / 还没算）时为 `null`，界面退回一句总说明。
+ */
+export interface ParamSyncNotes {
+  /** 改动的注释：哪一项、改前 → 改后（空串 = 原本没有 / 现在没有） */
+  comments: { key: string; before: string; after: string }[]
+  /** 新增的字段（注册表键） */
+  addedFields: string[]
+}
+
+/**
  * 一份用户预设的「云端更新」总账。
  *
  * 三方 = **我这份文件 / 云端旧值（我上次处理到的那一版） / 云端当前最新版**。
@@ -3526,6 +3537,8 @@ export interface PresetParamSync {
   pendingCount: number
   /** 逐参数的四方账，顺序与参数定义一致 */
   entries: ParamSyncEntry[]
+  /** 「说明与字段」的变化明细（注释改动 / 新增字段）；缺省或 `null` 时界面退回一句总说明 */
+  notes?: ParamSyncNotes | null
 }
 
 /** 一条要落下去的决定 */

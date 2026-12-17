@@ -72,20 +72,23 @@ void (async () => {
    * 与 `?pp=` 分开：后处理那一屏已有自己的场景与调参台，这里不重复做。
    */
   if (import.meta.env.DEV && query.has('modal')) {
-    if (query.get('modal') === 'list') {
-      const [{ default: ModalPreviewIndex }, { hideBootSkeleton }] = await Promise.all([
-        import('./dev/ModalPreviewIndex'),
+    const [{ default: ModalPreview }, { default: ModalTuner }, { hideBootSkeleton }] =
+      await Promise.all([
+        import('./dev/ModalPreview'),
+        import('./dev/ModalTuner'),
         import('./app/bootSkeleton'),
       ])
-      createRoot(host).render(<ModalPreviewIndex />)
-      hideBootSkeleton()
+    /* `list` 不再铺一长列 —— 直接落到第一扇可渲染的框，右侧面板切场景 */
+    if (query.get('modal') === 'list') {
+      window.location.replace('/?modal=about')
       return
     }
-    const [{ default: ModalPreview }, { hideBootSkeleton }] = await Promise.all([
-      import('./dev/ModalPreview'),
-      import('./app/bootSkeleton'),
-    ])
-    createRoot(host).render(<ModalPreview />)
+    createRoot(host).render(
+      <>
+        <ModalPreview />
+        <ModalTuner />
+      </>,
+    )
     hideBootSkeleton()
     return
   }
