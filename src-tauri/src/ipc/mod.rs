@@ -47,6 +47,8 @@ pub mod history;
 /// **通用导入入口**（第十二层）：看落点（`stage_import`）与提交（`commit_import`）
 pub mod import;
 pub mod local;
+/// **导出日志时附带的最近几条后处理记录**（2026-12-17）：最近 3 条的三件套。
+pub mod log_reports;
 /// **逐参数「云端更新」的两条命令**（2026-10-09）：读三方账（我 / 云端旧值 / 云端新值）
 /// 与落采用·保持的决定。云端那一版默认值住在隐藏 baseline 里，用户看不见它。
 pub mod param_sync;

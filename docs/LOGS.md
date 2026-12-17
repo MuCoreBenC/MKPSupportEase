@@ -63,21 +63,33 @@ page  op_id  action  target  debug_id  stage  result  reason  data  detail
 ## 交给开发者
 
 设置页 →「数据与维护」→「导出日志」：一个 zip，默认落桌面。
+日志之外还带最近 3 条后处理记录的三件套 —— 光有"发生了什么"不够，开发者要复现
+还得看那一次吃了什么。不带 3MF：`_meta.json` 只存模型名不存路径，用户自己切片的
+那份根本拿不到。
 
 ```
-summary.txt                 版本 / 构建指纹 / 系统 / 数据根 / 语言与主题 / 日志日期范围
+summary.txt                 版本 / 构建指纹 / 系统 / 数据根 / 语言与主题 / 日志日期范围 / 附带统计与注记
 logs/supportease.log.<日期>
 logs/ui.log.<日期>
 logs/hook.log.<日期>
+reports/<记录 id>/<原文件名>   最近 3 条的三件套：两份 G-code + _meta.json，原样复制
+presets/<相对路径>              当前全部预设工作副本（user/presets-local/ 下）
+settings/app-state.json        设置真源（主题 / 语言 / 渠道 / 使用中预设等）
 ```
 
-脱敏（逐行、打包那一刻真做过）：
+每条 zip 条目的修改时间取**源文件自己的 mtime**（量不到就落回 zip 默认的 1980 哨兵），
+时间按本地墙钟写入 —— 与备份包同一个口径。
+
+脱敏（日志 / 预设 / 设置逐行、打包那一刻真做过）：
 
 - 家目录与用户名 → `~`（Windows 的反斜杠与正斜杠两种写法都认）
 - IPv4 / IPv6 → `x.x.x.x` / `[x:x::x]`（端口留着 —— 排查要认哪个口没通）
-- 不含预设文件、3MF、G-code、`app-state.json` 原文
+- 三件套原样复制，不改内容
+- 回收站与 baseline 是历史区，不算"预设文件"，不进包
 
 保留：预设名、机型名、错误码、命令名 —— 抹掉它们等于把要查的东西抹掉。
+
+压缩：日志、三件套、预设与设置用 Deflate 最高级别（level 9）。不引新依赖。
 
 没有日志可导时如实报 `E_LOG_EXPORT_002`，不产空包。
 

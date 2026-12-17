@@ -3,23 +3,24 @@
  *
  * # 它回答什么
  *
- * 用户遇到问题了要能干活：点开这一框，看见"会打包哪几份、做了哪些隐私处理"，
+ * 用户遇到问题了要能干活：点开这一框，看见"会打包哪几份日志、附带哪几次后处理"，
  * 确认之后落一个 zip 在桌面。成与不成**都留在框里**（与报告页那扇导出框同一条口径）：
  * 成功之后最要紧的下一步是"去那个文件夹里看看"，框一关路径就没了。
  *
  * # 三条纪律
  *
- * 1. **清单是后端给的**：份数、日期范围、大小全来自 `log_export_plan` 读的那棵目录，
+ * 1. **清单是后端给的**：份数、日期范围、附带条数全来自 `log_export_plan`，
  *    界面不自己算 —— 否则"框里写三份、包里只有两份"没有任何东西咬得住。
- * 2. **隐私处理写在框里**（作者点名要的）：用户有权知道交出去的那包里有什么、被处理过什么。
- * 3. **成了不关、不新增行**：落点胶囊那颗「更改位置」就地翻成「打开位置」，
- *    页脚左边多一句「已打包 N 份」—— 框高不变。
+ * 2. **三态就地切、不新增行**：确认 / 成功 / 失败三层叠在同一块里，只切 opacity；
+ *    落点胶囊那颗按钮就地换字，框高不变。图标与文案各两层，成功翻绿勾。
+ * 3. **隐私不摆到界面**：脱敏仍在后端逐行做，框里不再列明细。
  */
 
 import { useEffect, useState } from 'react'
 
 import { api, errorText } from '../../api'
 import type { LogExport, LogPlan } from '../../api/contract'
+import Icon from '../../components/Icon'
 import Modal from '../../components/modal/Modal'
 import AutoHeight from '../../components/motion/AutoHeight'
 import { useT, type StringKey } from '../../i18n'
@@ -108,6 +109,9 @@ export default function LogExportModal({
   const bytesOf = (stream: (typeof STREAMS)[number]): number =>
     plan === null ? 0 : plan.files.reduce((sum, f) => (f.stream === stream ? sum + f.bytes : sum), 0)
   const empty = plan !== null && plan.files.length === 0
+  /** 三态：同一对 DOM 只切 opacity，不卸载、不新增行 */
+  const phase: 'confirm' | 'done' | 'fail' =
+    done !== null ? 'done' : fail !== null ? 'fail' : 'confirm'
 
   return (
     <Modal
@@ -121,89 +125,102 @@ export default function LogExportModal({
       onClose={onClose}
       footer={
         <>
-          {done !== null && (
-            <span className={s.footNote}>
-              {tr('settings.logExport.done', { count: String(done.files) })}
-            </span>
-          )}
+          <span className={s.footNote} data-show={phase === 'done' ? 'true' : undefined}>
+            {tr('settings.logExport.done', { count: String(done?.files ?? 0) })}
+          </span>
           <Btn disabled={busy} onClick={onClose}>
-            {tr('common.cancel')}
+            {phase === 'done' ? tr('common.close') : tr('common.cancel')}
           </Btn>
-          <Btn
-            variant="accent"
-            disabled={busy || dir === '' || plan === null || empty}
-            onClick={confirm}
-          >
-            {busy ? tr('settings.logExport.exporting') : tr('settings.logExport.confirm')}
-          </Btn>
+          {phase !== 'done' && (
+            <Btn
+              variant="accent"
+              disabled={busy || dir === '' || plan === null || empty}
+              onClick={confirm}
+            >
+              {busy ? tr('settings.logExport.exporting') : tr('settings.logExport.confirm')}
+            </Btn>
+          )}
         </>
       }
     >
       {/* 清单 loading ↔ 实际行数：交给 AutoHeight 平滑换高 */}
       <AutoHeight open>
-      <div className={s.body}>
-        <section className={s.block} aria-label={tr('settings.logExport.plan')}>
-          <h3 className={s.blockHead}>{tr('settings.logExport.plan')}</h3>
-          {plan === null ? (
-            <p className={s.note}>{tr('settings.logExport.loading')}</p>
-          ) : (
-            <ul className={s.rows}>
-              {STREAMS.map((stream) => (
-                <li key={stream} className={s.row}>
-                  <span className={s.rowName}>{tr(ROW_KEY[stream])}</span>
+      <div className={s.body} data-phase={phase}>
+        {/* 结果层与清单层叠在同一块：只切 opacity，框高不变 */}
+        <div className={s.stage}>
+          <div className={s.confirmLayer} data-show={phase === 'confirm' ? 'true' : undefined}>
+            <section className={s.block} aria-label={tr('settings.logExport.plan')}>
+              <h3 className={s.blockHead}>{tr('settings.logExport.plan')}</h3>
+              {/*
+               * 骨架等高：plane 还没读到时也把 5 行连同值位摆出来（值位写 …）。
+               * 否则 loading 只有一行、数据到了变 5 行，AutoHeight 让整只框边开边长高。
+               */}
+              <ul className={s.rows}>
+                {STREAMS.map((stream) => (
+                  <li key={stream} className={s.row}>
+                    <span className={s.rowName}>{tr(ROW_KEY[stream])}</span>
+                    <span className={s.rowMeta}>
+                      {plan === null
+                        ? '…'
+                        : `${tr('settings.logExport.count', { count: String(countOf(stream)) })}${countOf(stream) > 0 ? ` · ${fmtBytes(bytesOf(stream))}` : ''}`}
+                    </span>
+                  </li>
+                ))}
+                <li className={s.row}>
+                  <span className={s.rowName}>{tr('settings.logExport.row.summary')}</span>
+                  <span className={s.rowMeta}>{plan === null ? '…' : tr('settings.logExport.single')}</span>
+                </li>
+                <li className={s.row}>
+                  <span className={s.rowName}>{tr('settings.logExport.row.reports')}</span>
                   <span className={s.rowMeta}>
-                    {tr('settings.logExport.count', { count: String(countOf(stream)) })}
-                    {countOf(stream) > 0 && ` · ${fmtBytes(bytesOf(stream))}`}
+                    {plan === null
+                      ? '…'
+                      : tr('settings.logExport.count', { count: String(plan.reportCount) })}
                   </span>
                 </li>
-              ))}
-              <li className={s.row}>
-                <span className={s.rowName}>{tr('settings.logExport.row.summary')}</span>
-                <span className={s.rowMeta}>{tr('settings.logExport.single')}</span>
-              </li>
-            </ul>
-          )}
-          {plan !== null && plan.from !== null && plan.to !== null && (
-            <p className={s.note}>
-              {tr('settings.logExport.range', { from: plan.from, to: plan.to })}
-            </p>
-          )}
-          <p className={s.note}>{tr('settings.logExport.retention')}</p>
-          {empty && <p className={s.note}>{tr('settings.logExport.empty')}</p>}
-          {planErr !== null && (
-            <p className={`${s.note} ${s.noteBad}`}>
-              {tr('settings.logExport.planFailed', { detail: planErr })}
-            </p>
-          )}
-        </section>
+              </ul>
+              <p className={`${s.note} ${plan === null ? s.skeletonNote : ''}`}>
+                {plan !== null && plan.from !== null && plan.to !== null
+                  ? tr('settings.logExport.range', { from: plan.from, to: plan.to })
+                  : '…'}
+              </p>
+              <p className={s.note}>{tr('settings.logExport.retention')}</p>
+              {empty && <p className={s.note}>{tr('settings.logExport.empty')}</p>}
+              {planErr !== null && (
+                <p className={`${s.note} ${s.noteBad}`}>
+                  {tr('settings.logExport.planFailed', { detail: planErr })}
+                </p>
+              )}
+            </section>
+          </div>
 
-        {/*
-         * 隐私处理（作者点名要写在框里）：四条都是**已经做过的处理**，
-         * 不是承诺 —— 打包那一刻逐行过 `obs::redact`。
-         */}
-        <section className={s.block} aria-label={tr('settings.logExport.privacy')}>
-          <h3 className={s.blockHead}>{tr('settings.logExport.privacy')}</h3>
-          <ul className={s.privacy}>
-            <li>{tr('settings.logExport.privacyHome')}</li>
-            <li>{tr('settings.logExport.privacyIp')}</li>
-            <li>{tr('settings.logExport.privacyFiles')}</li>
-            <li>{tr('settings.logExport.privacyKeep')}</li>
-          </ul>
-        </section>
-
-        {fail !== null && (
-          <p className={`${s.note} ${s.noteBad}`}>
-            {tr('settings.logExport.exportFailed', { detail: fail })}
-          </p>
-        )}
+          <div className={s.resultLayer} data-show={phase !== 'confirm' ? 'true' : undefined}>
+            {/* 图标两层叠加：成功绿勾，失败用同尺寸的文字徽记 */}
+            <span className={s.resultIcon}>
+              <span className={s.iconLayer} data-show={phase === 'done' ? 'true' : undefined} aria-hidden={phase !== 'done'}>
+                <Icon name="check" size={22} />
+              </span>
+              <span className={`${s.iconLayer} ${s.iconFail}`} data-show={phase === 'fail' ? 'true' : undefined} aria-hidden={phase !== 'fail'}>
+                !
+              </span>
+            </span>
+            {/* 文案两层：成 / 败 */}
+            <span className={s.resultText}>
+              <span className={s.textLayer} data-show={phase === 'done' ? 'true' : undefined} aria-hidden={phase !== 'done'}>
+                {tr('settings.logExport.done', { count: String(done?.files ?? 0) })}
+              </span>
+              <span className={`${s.textLayer} ${s.noteBad}`} data-show={phase === 'fail' ? 'true' : undefined} aria-hidden={phase !== 'fail'}>
+                {tr('settings.logExport.exportFailed', { detail: fail ?? '' })}
+              </span>
+            </span>
+          </div>
+        </div>
 
         {/*
          * 保存位置钉在下面（与报告页那扇导出框同一个位置）：清单在上、落点在下。
-         * 形状走共用件 `app/shared/PathPill` —— 两扇框里这一条必须是同一件东西。
-         * 成了之后写的是**包里那个 zip 的名字**，那颗按钮就地翻成「打开位置」。
+         * 形状走共用件 `app/shared/PathPill`。成了之后按钮就地翻成「打开位置」。
          */}
         <div className={s.foot}>
-          {/* 位置还没读到 ⇒ 摆一副同高的空架子：框身不会先矮后高（与报告页那条量尺同一个理由） */}
           {dir === '' ? (
             <PathPill gauge />
           ) : (

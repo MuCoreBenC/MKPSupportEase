@@ -2734,6 +2734,7 @@ export const mockApi: MkpApi = {
       bytes: files.reduce((sum, f) => sum + f.bytes, 0),
       from: day(2),
       to: day(0),
+      reportCount: 3,
     }
   },
 

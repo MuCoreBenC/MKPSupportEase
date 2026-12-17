@@ -6,13 +6,16 @@
 //! 第二样做出来：把 `logs/` 下三条流（应用 / 交互 / 后处理）脱敏后打成一个 zip，
 //! 再附一份 `summary.txt`（版本、构建指纹、系统、数据根、语言与主题）。
 //!
-//! # 三条口径
+//! # 四条口径
 //!
-//! 1. **只打包日志**：预设文件、3MF、G-code、`app-state.json` 原文一概不进包。
-//!    排查要的是"发生了什么"，不是用户的数据。
-//! 2. **先脱敏再落包**：家目录 → `~`、IP → `x.x.x.x`（[`crate::obs::redact`]）。
-//!    预设名与机型名**保留** —— 抹掉它们等于把要查的东西抹掉。
+//! 1. **日志 + 最近 3 条后处理记录 + 预设 + 设置**：三条日志流之外，还带上最近
+//!    3 条执行记录的三件套（见 [`super::log_reports`]）、当前全部预设工作副本与
+//!    `run/app-state.json` —— 开发者要复现问题，光看"发生了什么"不够，还得看
+//!    那一次吃了什么、用的哪份参数。不带 3MF（只存了模型名、拿不到文件）。
+//! 2. **先脱敏再落包**：家目录 → `~`、IP → `x.x.x.x`（[`crate::obs::redact`]），
+//!    日志 / 预设 / 设置都过同一道。预设名与机型名**保留** —— 抹掉等于抹掉线索。
 //! 3. **没有日志就如实报错**：`E_LOG_EXPORT_002`，不产一个空包糊弄人。
+//! 4. **包越小越好、时间不造假**：Deflate 最高级别；每条目的时间取源文件 mtime。
 //!
 //! # 交互记录走 `ui` 目标
 //!
@@ -21,6 +24,7 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use postprocess::diag::messages;
 use serde::{Deserialize, Serialize};
@@ -88,6 +92,8 @@ pub struct LogPlan {
     /// 有日志覆盖的日期范围（`from` / `to`），没有日志时两个都是 `null`
     pub from: Option<String>,
     pub to: Option<String>,
+    /// 会一并附带的后处理记录条数（0..=3）
+    pub report_count: usize,
 }
 
 /// 打完之后回给界面的那笔账。
@@ -147,10 +153,12 @@ fn log_dir(app: &AppHandle) -> Result<PathBuf, AppError> {
 pub fn log_export_plan(app: AppHandle) -> Result<LogPlan, AppError> {
     crate::ipc::traced("logExportPlan", |_| {
         let files = rotation::list(&log_dir(&app)?);
+        let attached = super::log_reports::collect(&app)?;
         Ok(LogPlan {
             bytes: files.iter().map(|f| f.bytes).sum(),
             from: files.first().map(|f| f.day.clone()),
             to: files.last().map(|f| f.day.clone()),
+            report_count: attached.report_count(),
             files: files
                 .into_iter()
                 .map(|f| LogFileInfo {
@@ -194,7 +202,14 @@ fn file_stamp() -> String {
 }
 
 /// `summary.txt` 的正文。**只写事实**：读不到的格子写"未知"，不猜。
-fn summary_text(app: &AppHandle, files: usize, from: Option<&str>, to: Option<&str>) -> String {
+fn summary_text(
+    app: &AppHandle,
+    files: usize,
+    from: Option<&str>,
+    to: Option<&str>,
+    reports: usize,
+    notes: &[String],
+) -> String {
     let home = app.path().home_dir().ok().map(|p| p.display().to_string());
     let scrub = |s: String| redact::scrub(&s, home.as_deref());
 
@@ -241,8 +256,10 @@ fn summary_text(app: &AppHandle, files: usize, from: Option<&str>, to: Option<&s
         from.unwrap_or("未知"),
         to.unwrap_or("未知")
     ));
-    out.push_str("脱敏：家目录替换为 ~，IP 地址替换为 x.x.x.x\n");
-    out.push_str("不含：预设文件、模型与 G-code、设置文件原文\n");
+    out.push_str(&format!("后处理记录：{reports} 条\n"));
+    for note in notes {
+        out.push_str(&format!("  - {note}\n"));
+    }
     out
 }
 
@@ -258,37 +275,129 @@ fn zip_err(e: zip::result::ZipError) -> AppError {
         .with_message_code(CODE_PACK)
 }
 
+/// 包里除日志/后处理外还带哪些文件：**当前全部预设工作副本 + 设置真源**。
+/// 返回 `包内名 → 盘上源路径`。回收站与 baseline 是历史区，不算"预设文件"，不带。
+/// 只列真实存在的文件；目录不存在 = 这一类暂时没有，不是错误。
+fn collect_extras(user_root: &Path, internal_root: &Path) -> Vec<(String, PathBuf)> {
+    let mut out = Vec::new();
+
+    /* 当前工作副本：local_files 已替我们过 resolve_in 闸（不读用户根外面的东西） */
+    for f in crate::runtime::local::local_files(user_root) {
+        if f.kind != Some("mkp_preset") {
+            continue;
+        }
+        let from = match crate::fsx::paths::resolve_in(user_root, &f.path) {
+            Ok(p) => p,
+            Err(_) => continue,
+        };
+        out.push((format!("presets/{}", f.path.trim_start_matches("presets-local/")), from));
+    }
+
+    /* 设置真源：没有独立 prefs.json，偏好全在 run/app-state.json */
+    let state = internal_root.join("run").join("app-state.json");
+    if state.is_file() {
+        out.push(("settings/app-state.json".to_owned(), state));
+    }
+    out
+}
+
+/// 文件 mtime → zip 条目的时间字段（本地墙钟，MS-DOS 那套不带时区）。
+/// 与 `runtime::backup::zip_time` 同一口径；这条链自己带一份，免得跨模块耦合。
+fn zip_time(t: SystemTime) -> Option<zip::DateTime> {
+    let local = time::OffsetDateTime::from(t).to_offset(crate::archive::now_local().offset());
+    zip::DateTime::from_date_and_time(
+        u16::try_from(local.year()).ok()?,
+        u8::from(local.month()),
+        local.day(),
+        local.hour(),
+        local.minute(),
+        local.second(),
+    )
+    .ok()
+}
+
+/// 一条 zip 条目的选项：压缩方式与时间都由源文件的实际字节决定。
+/// 量不到 mtime 就落回默认（1980 —— zip 的"没记时间"哨兵，不编一个假时间）。
+fn entry_options(path: &Path, method: zip::CompressionMethod, level: Option<i64>) -> zip::write::SimpleFileOptions {
+    let opts = zip::write::SimpleFileOptions::default()
+        .compression_method(method)
+        .compression_level(level);
+    match std::fs::metadata(path).ok().and_then(|m| m.modified().ok()).and_then(zip_time) {
+        Some(when) => opts.last_modified_time(when),
+        None => opts,
+    }
+}
+
 /// 真正打包的那一段（纯函数，判据直接调它 —— 不必造一个 `AppHandle`）。
 ///
 /// 写盘走全仓唯一出口 `fsx::atomic` 的流式那一档；每条日志**逐行脱敏**，
-/// 摘要原样写入（它自己就是按脱敏后的路径拼的）。
+/// 摘要原样写入（它自己就是按脱敏后的路径拼的）。附带三件套流式复制、
+/// 用最高级 Deflate；每条目的时间取源文件自己的 mtime。
 fn pack_zip(
     zip_path: &Path,
     logs: &Path,
     files: &[rotation::LogFile],
     summary: &str,
     home: Option<&str>,
+    attached: &super::log_reports::Attachments,
+    extras: &[(String, PathBuf)],
 ) -> Result<(), AppError> {
     crate::fsx::atomic::atomic_write_stream(zip_path, |file| {
         let mut zip = zip::ZipWriter::new(file);
-        let opts = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Deflated);
+        /* zip 3.0：level 逐条 entry 传，Deflate 收 0..=9；时间取各自源文件的 mtime */
+        let summary_opts = {
+            let opts = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated)
+                .compression_level(Some(9));
+            match zip_time(SystemTime::now()) {
+                Some(when) => opts.last_modified_time(when),
+                None => opts,
+            }
+        };
 
-        zip.start_file("summary.txt", opts).map_err(zip_err)?;
+        zip.start_file("summary.txt", summary_opts).map_err(zip_err)?;
         zip.write_all(summary.as_bytes()).map_err(io_err)?;
 
         for entry in files {
-            let raw = std::fs::read(logs.join(&entry.name)).map_err(io_err)?;
+            let from = logs.join(&entry.name);
+            let raw = std::fs::read(&from).map_err(io_err)?;
             let text = String::from_utf8_lossy(&raw);
             let mut body = String::with_capacity(raw.len());
             for line in text.lines() {
                 body.push_str(&redact::scrub(line, home));
                 body.push('\n');
             }
+            let opts = entry_options(&from, zip::CompressionMethod::Deflated, Some(9));
             zip.start_file(format!("logs/{}", entry.name), opts)
                 .map_err(zip_err)?;
             zip.write_all(body.as_bytes()).map_err(io_err)?;
         }
+
+        /* 最近几条后处理记录的三件套：原样复制，走流式，不整份进内存 */
+        for report in &attached.reports {
+            for part in &report.parts {
+                let opts = entry_options(&part.src, zip::CompressionMethod::Deflated, Some(9));
+                zip.start_file(format!("reports/{}/{}", report.id, part.name), opts)
+                    .map_err(zip_err)?;
+                let mut src = std::fs::File::open(&part.src).map_err(io_err)?;
+                std::io::copy(&mut src, &mut zip).map_err(io_err)?;
+            }
+        }
+
+        /* 预设工作副本 + 设置真源：逐行过同一道脱敏，家目录不出现在交出去的包里 */
+        for (name, from) in extras {
+            let raw = std::fs::read(from).map_err(io_err)?;
+            let text = String::from_utf8_lossy(&raw);
+            let mut body = String::with_capacity(raw.len());
+            for line in text.lines() {
+                body.push_str(&redact::scrub(line, home));
+                body.push('\n');
+            }
+            let opts = entry_options(from, zip::CompressionMethod::Deflated, Some(9));
+            zip.start_file(name, opts).map_err(zip_err)?;
+            zip.write_all(body.as_bytes()).map_err(io_err)?;
+        }
+
         zip.finish().map_err(zip_err)?;
         Ok(())
     })
@@ -325,16 +434,28 @@ pub async fn export_logs(app: AppHandle, dest_dir: String) -> Result<LogExport, 
                     .with_message_code(CODE_EMPTY));
             }
 
+            let attached = super::log_reports::collect(&app)?;
             let home = app.path().home_dir().ok().map(|p| p.display().to_string());
             let summary = summary_text(
                 &app,
                 files.len(),
                 files.first().map(|f| f.day.as_str()),
                 files.last().map(|f| f.day.as_str()),
+                attached.report_count(),
+                &attached.notes,
             );
             let zip_path = dir.join(format!("MKP-Logs-{}.zip", file_stamp()));
+            let extras = collect_extras(&crate::fsx::paths::user_root(&app)?, &crate::fsx::paths::internal_root(&app)?);
 
-            pack_zip(&zip_path, &logs, &files, &summary, home.as_deref())?;
+            pack_zip(
+                &zip_path,
+                &logs,
+                &files,
+                &summary,
+                home.as_deref(),
+                &attached,
+                &extras,
+            )?;
 
             let bytes = std::fs::metadata(&zip_path).map(|m| m.len()).unwrap_or(0);
             tracing::info!(path = %zip_path.display(), files = files.len(), bytes, "日志包打好了");
@@ -435,6 +556,8 @@ mod tests {
             &files,
             "版本：0.0.11\n",
             Some("/Users/wzy"),
+            &crate::ipc::log_reports::Attachments::default(),
+            &[],
         )
         .unwrap();
 
@@ -453,5 +576,75 @@ mod tests {
         assert!(body.contains("click ~/a.toml"), "家目录该变成 ~：{body}");
         assert!(body.contains("peer x.x.x.x:8787"), "IP 该打码：{body}");
         assert!(!body.contains("/Users/wzy"));
+    }
+
+    /// 附带内容按 `reports/<id>/…` 进包；每条目的时间是源文件 mtime，不是 1980。
+    #[test]
+    fn the_zip_holds_attached_reports_with_source_times() {
+        let d = tempfile::tempdir().unwrap();
+        let logs = d.path().join("logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        touch(&logs, "ui.log.2026-11-12", "ok\n");
+        let files = rotation::list(&logs);
+
+        let src = d.path().join("src.gcode");
+        std::fs::write(&src, "; 原件").unwrap();
+
+        /* 把三件套源文件的 mtime 拨到 2024-06-01 12:30:00（本地墙钟） */
+        let stamped = time::Date::from_calendar_date(2024, time::Month::June, 1)
+            .unwrap()
+            .with_time(time::Time::from_hms(12, 30, 0).unwrap())
+            .assume_offset(crate::archive::now_local().offset());
+        std::fs::File::open(&src)
+            .unwrap()
+            .set_times(std::fs::FileTimes::new().set_modified(SystemTime::from(stamped)))
+            .unwrap();
+
+        let mut attached = crate::ipc::log_reports::Attachments::default();
+        attached
+            .reports
+            .push(crate::ipc::log_reports::AttachedReport {
+                id: "63288.1_20261011_142431".to_owned(),
+                parts: vec![crate::ipc::report::ExportPart {
+                    kind: "original",
+                    src: src.clone(),
+                    name: "original.gcode".to_owned(),
+                }],
+            });
+
+        /* 附带的预设与设置：家目录该被替换 */
+        let preset = d.path().join("custom.toml");
+        std::fs::write(&preset, "path = \"/Users/wzy/models/a.3mf\"\n").unwrap();
+        let state = d.path().join("app-state.json");
+        std::fs::write(&state, "{\"dataRoot\":\"/Users/wzy\"}\n").unwrap();
+        let extras = vec![
+            ("presets/custom.toml".to_owned(), preset),
+            ("settings/app-state.json".to_owned(), state),
+        ];
+
+        let zip_path = d.path().join("MKP-Logs.zip");
+        pack_zip(&zip_path, &logs, &files, "版本：0.0.11\n", Some("/Users/wzy"), &attached, &extras).unwrap();
+
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&zip_path).unwrap()).unwrap();
+        let names: Vec<String> = (0..zip.len())
+            .map(|i| zip.by_index(i).unwrap().name().to_owned())
+            .collect();
+        assert!(names.contains(&"reports/63288.1_20261011_142431/original.gcode".to_owned()));
+        assert!(names.contains(&"presets/custom.toml".to_owned()));
+        assert!(names.contains(&"settings/app-state.json".to_owned()));
+
+        let mut preset_body = String::new();
+        std::io::Read::read_to_string(
+            &mut zip.by_name("presets/custom.toml").unwrap(),
+            &mut preset_body,
+        )
+        .unwrap();
+        assert!(preset_body.contains("~/models/a.3mf"), "预设该脱敏：{preset_body}");
+        assert!(!preset_body.contains("/Users/wzy"));
+
+        let entry = zip.by_name("reports/63288.1_20261011_142431/original.gcode").unwrap();
+        let dt = entry.last_modified().expect("条目该有 mtime");
+        assert_eq!((dt.year(), dt.month(), dt.day()), (2024, 6, 1));
+        assert_eq!((dt.hour(), dt.minute(), dt.second()), (12, 30, 0));
     }
 }

@@ -181,7 +181,7 @@ pub struct ReportDetail {
 }
 
 /// 扫一棵 `gcode_history` 树，收集全部记录（纯函数，判据与命令共用）。
-fn collect(dir: &std::path::Path) -> Vec<ReportSummary> {
+pub(crate) fn collect(dir: &std::path::Path) -> Vec<ReportSummary> {
     let mut out = Vec::new();
     let Ok(days) = std::fs::read_dir(dir) else {
         return out; // 树还没有 = 一条记录都没有（不是错误）
@@ -301,7 +301,7 @@ fn broken_summary(id: &str, day: &str, why: String) -> ReportSummary {
 ///
 /// `user_root` 会把缺失的子目录建齐（首启动就建），所以"还没有记录"是
 /// **空列表**而不是错误 —— 三态里的第一种（见模块头）。
-fn history_root(app: &AppHandle) -> Result<std::path::PathBuf, AppError> {
+pub(crate) fn history_root(app: &AppHandle) -> Result<std::path::PathBuf, AppError> {
     Ok(crate::fsx::paths::user_root(app)?.join(crate::fsx::paths::GCODE_HISTORY_DIR))
 }
 
@@ -453,7 +453,7 @@ fn localized_warnings_in(lang: messages::Lang, meta: &serde_json::Value) -> Vec<
 }
 
 /// 在整棵树里找 `<id>_meta.json`（id 全树唯一，文件名即 id）
-fn find_meta(dir: &std::path::Path, id: &str) -> Option<(std::path::PathBuf, String)> {
+pub(crate) fn find_meta(dir: &std::path::Path, id: &str) -> Option<(std::path::PathBuf, String)> {
     let days = std::fs::read_dir(dir).ok()?;
     for day in days.flatten() {
         if !day.path().is_dir() {
@@ -592,10 +592,10 @@ pub struct ReportExportPlan {
 
 /// 归档里真在盘上的一份源文件 + 它导出后叫什么。
 #[derive(Debug, Clone)]
-struct ExportPart {
-    kind: &'static str,
-    src: PathBuf,
-    name: String,
+pub(crate) struct ExportPart {
+    pub(crate) kind: &'static str,
+    pub(crate) src: PathBuf,
+    pub(crate) name: String,
 }
 
 /// 导出基名：`<模型名 或 归档名>_<切片时刻>`。
@@ -603,7 +603,7 @@ struct ExportPart {
 /// - 有模型名 ⇒ `<模型名>_<归档名尾巴上的时刻>`（`帕姆_20261011142431`）；
 /// - 没有（老记录 / 拿不到 3MF 名）⇒ **就用归档自己那串**（`63288.1_20261011142431`）——
 ///   不编名字、也不换一套（那串本来就是"这条记录"的稳定标识）。
-fn export_base(id: &str, model_name: Option<&str>) -> String {
+pub(crate) fn export_base(id: &str, model_name: Option<&str>) -> String {
     let Some(who) = model_name.map(sanitize_component).filter(|s| !s.is_empty()) else {
         return id.to_owned();
     };
@@ -669,7 +669,7 @@ fn check_id(id: &str) -> Result<(), AppError> {
 }
 
 /// 这一条记录的三件套里**真在盘上**的那些（顺序见 [`EXPORT_PARTS`]）。
-fn parts_of(day_dir: &Path, id: &str, base: &str) -> Vec<ExportPart> {
+pub(crate) fn parts_of(day_dir: &Path, id: &str, base: &str) -> Vec<ExportPart> {
     EXPORT_PARTS
         .iter()
         .filter_map(|(suffix, kind)| {
@@ -703,7 +703,7 @@ fn files_of(parts: &[ExportPart], day_dir: &Path, id: &str, base: &str) -> Vec<R
 ///
 /// 读不出来 / 没有这一格 ⇒ `None`：记录本身坏了也照样能导出（那三份文件与
 /// `_meta.json` 读不读得懂无关），基名回落到归档自己的名字。
-fn model_name_of(meta_path: &Path) -> Option<String> {
+pub(crate) fn model_name_of(meta_path: &Path) -> Option<String> {
     let text = std::fs::read_to_string(meta_path).ok()?;
     let value: serde_json::Value = serde_json::from_str(&text).ok()?;
     value
@@ -715,7 +715,7 @@ fn model_name_of(meta_path: &Path) -> Option<String> {
 }
 
 /// 一条记录在归档里的两处落点：**三件套住的那一天** + 它那份 `_meta.json`。
-fn record_paths(root: &Path, id: &str) -> Result<(PathBuf, PathBuf), AppError> {
+pub(crate) fn record_paths(root: &Path, id: &str) -> Result<(PathBuf, PathBuf), AppError> {
     let (meta_path, _day) = find_meta(root, id)
         .ok_or_else(|| AppError::not_found(messages::text("ui.ipc.report.135", &[("id", id)])))?;
     let day_dir = meta_path.parent().map(Path::to_path_buf).ok_or_else(|| {

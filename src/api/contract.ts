@@ -5657,8 +5657,8 @@ export interface MkpApi {
   logUiEvents(events: UiEvent[]): Promise<void>
 
   /**
-   * 打开导出框时读一次：包里会有什么（哪几份、多大、覆盖哪几天）。
-   * **不打包、不写盘**，只读 `logs/` 目录。
+   * 打开导出框时读一次：包里会有什么（哪几份、多大、覆盖哪几天、
+   * 附带几条后处理记录）。**不打包、不写盘**。
    */
   logExportPlan(): Promise<LogPlan>
 
@@ -5718,6 +5718,8 @@ export interface LogPlan {
   /** 有日志覆盖的第一天 / 最后一天；一份都没有时都是 `null` */
   from: string | null
   to: string | null
+  /** 会一并附带的后处理记录条数（0..3） */
+  reportCount: number
 }
 
 /** 一份打好的日志包。 */
