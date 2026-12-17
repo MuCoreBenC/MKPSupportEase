@@ -77,15 +77,42 @@
   color: var(--danger);
 }
 
-.item:hover,
-.item:focus-visible {
+/*
+ * 高亮分两份，互不覆盖（2026-12-18 重构）：
+ *   :focus / data-active —— 键盘选中态，走 --accent-soft / --danger-soft，全局键盘模式不碰；
+ *   :hover               —— 鼠标悬停态，走 --menu-hover / --menu-hover-danger，全局键盘模式压掉。
+ * 一项同时被键盘选中且被鼠标指着时，焦点态赢（后面的规则覆盖 hover），
+ * 于是「键盘上下」永远能看见自己走到哪。
+ */
+.item:focus,
+.item[data-active='true'] {
   outline: none;
   background: var(--accent-soft);
 }
 
-.danger:hover,
-.danger:focus-visible {
+.item:hover {
   outline: none;
+  background: var(--menu-hover);
+}
+
+.danger:focus,
+.danger[data-active='true'] {
+  outline: none;
+  background: var(--danger-soft);
+}
+
+.danger:hover {
+  outline: none;
+  background: var(--menu-hover-danger);
+}
+
+.item:focus:hover,
+.item[data-active='true']:hover {
+  background: var(--accent-soft);
+}
+
+.danger:focus:hover,
+.danger[data-active='true']:hover {
   background: var(--danger-soft);
 }
 

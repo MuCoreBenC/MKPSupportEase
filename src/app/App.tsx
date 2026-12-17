@@ -386,7 +386,7 @@ function PageSlot({
  * 键盘模式：键盘操作后冻结全站悬停反馈，鼠标一动就恢复。
  *
  * 标记打在 html 上，样式只认 html[data-input='keyboard'] 那条全局规则（global.css）：
- * 悬停背景变透明、:focus-visible 的焦点高亮保留。鼠标一动 / 按下 / 滚轮就清掉标记。
+ * 悬停高亮消失、键盘焦点高亮保留。鼠标一动 / 按下 / 滚轮就清掉标记。
  */
 function installKeyboardHoverMode(): () => void {
   const root = document.documentElement

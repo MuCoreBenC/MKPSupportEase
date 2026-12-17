@@ -119,6 +119,14 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
   const subRef = useRef<HTMLDivElement>(null)
   const [box, setBox] = useState<{ left: number; top: number } | null>(null)
   const [openSub, setOpenSub] = useState<OpenSub | null>(null)
+  /*
+   * 键盘选中项（与 DOM 焦点分开的那一事实）。
+   * 高亮认它、方向键改它；DOM 的 focus() 只是跟着走，好让 onKeyDown 接到键、读屏念到项。
+   * 不靠 :focus-visible —— WKWebView 里那套不稳定，鼠标点出来的焦点不一定算数。
+   */
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const activeRef = useRef<string | null>(null)
+  activeRef.current = activeId
   const openSubRef = useRef<OpenSub | null>(null)
   openSubRef.current = openSub
   const hoverTimer = useRef<number | null>(null)
@@ -158,6 +166,7 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
     if (!open) {
       setBox(null)
       setOpenSub(null)
+      setActiveId(null)
       clearHoverTimer()
       anchorRef.current = null
       const back = returnTo.current
@@ -236,8 +245,10 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
   useEffect(() => {
     if (openSub === null || !openSub.ready || !openSub.byKeyboard) return
     const first = enabledButtons(subRef.current)[0]
-    first?.focus()
-    // 只在键盘展开并量完位置那一刻聚焦一次
+    if (first === undefined) return
+    setActiveId(first.dataset.menuId ?? null)
+    first.focus()
+    // 只在键盘展开并量完位置那一刻做一次
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openSub?.ready, openSub?.itemId, openSub?.byKeyboard])
 
@@ -315,10 +326,24 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
     return () => document.removeEventListener('mousemove', onMove, true)
   }, [open, openSub, closeSub])
 
+  /* 定位完成：第一项既设为键盘选中态，也让 DOM 焦点跟过去（onKeyDown 挂在菜单上，
+     焦点必须在里面）。只在 box 从无到有那一刻做一次；条目刷新不抢用户已走到的位置。
+     ★ focus 连做两次（当下 + 下一帧）：行上的 triggerProps 也在抢焦点，一帧后补一次
+     才保证键盘打开时方向键一定打在菜单上，不会留在行上。 */
+  const focusedOnce = useRef(false)
   useEffect(() => {
-    if (!open || box === null) return
+    if (!open) {
+      focusedOnce.current = false
+      return
+    }
+    if (box === null || focusedOnce.current) return
     const first = ref.current?.querySelector<HTMLButtonElement>('button[data-on="1"]')
-    first?.focus()
+    if (first === null || first === undefined) return
+    focusedOnce.current = true
+    setActiveId(first.dataset.menuId ?? null)
+    first.focus()
+    const raf = requestAnimationFrame(() => first.focus())
+    return () => cancelAnimationFrame(raf)
   }, [box, open])
 
   if (!open || layer.el === null) return null
@@ -342,6 +367,8 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
   /** 二级菜单项的鼠标进入 / 离开（Hover Intent） */
   const onItemEnter = (e: ReactMouseEvent<HTMLButtonElement>, item: ContextMenuItem) => {
     scaleIcon(e.currentTarget, ICON_HOVER)
+    /* 鼠标走到哪一项，键盘选中态就跟过去 —— 两种输入方式共用一份 activeId */
+    setActiveId(e.currentTarget.dataset.menuId ?? null)
     const point: MenuPoint = { x: e.clientX, y: e.clientY }
     const cur = openSubRef.current
     /* 钉住期间悬停不改状态：鼠标路过别的一级项也不收、不切 */
@@ -412,19 +439,26 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
     clearHoverTimer()
   }
 
-  /** 方向键在能点的项之间走（禁用项和分隔线都跳过），Esc 关，Tab 不陷进去 */
+  /** 方向键走「键盘选中态」activeId，再让 DOM 焦点跟过去；Esc 关，Tab 不陷进去 */
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     const popEl = ref.current
     const subEl = subRef.current
     const cur = openSubRef.current
     const inSub = subEl !== null && subEl.contains(document.activeElement)
-    const focusedItem = (document.activeElement as HTMLElement | null)?.dataset?.menuId ?? null
+    /* 选中态是唯一真值；DOM 焦点只用来接键，不拿来反推选中是谁 */
+    const active = activeRef.current
+
+    const moveActiveTo = (id: string | null) => {
+      setActiveId(id)
+      const target = id === null ? null : buttonOf(inSub ? subEl : popEl, id)
+      target?.focus()
+    }
 
     if (e.key === 'Escape') {
       e.preventDefault()
       if (inSub && cur !== null) {
         closeSub()
-        buttonOf(popEl, cur.itemId)?.focus()
+        moveActiveTo(cur.itemId)
       } else if (cur !== null) {
         closeSub()
       } else {
@@ -433,7 +467,7 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
       return
     }
     if (e.key === 'ArrowRight' && !inSub) {
-      const item = items.find((i) => i.id === focusedItem)
+      const item = items.find((i) => i.id === active)
       if (item !== undefined && item.submenu !== undefined && item.disabled === undefined) {
         e.preventDefault()
         openSubmenu(item, true, null, true)
@@ -441,8 +475,8 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
       return
     }
     if (e.key === 'Enter' || e.key === ' ') {
-      if (!inSub && focusedItem !== null) {
-        const item = items.find((i) => i.id === focusedItem)
+      if (!inSub && active !== null) {
+        const item = items.find((i) => i.id === active)
         if (item !== undefined && item.submenu !== undefined && item.disabled === undefined) {
           e.preventDefault()
           openSubmenu(item, true, null, true)
@@ -453,7 +487,7 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
     if (e.key === 'ArrowLeft' && inSub && cur !== null) {
       e.preventDefault()
       closeSub()
-      buttonOf(popEl, cur.itemId)?.focus()
+      moveActiveTo(cur.itemId)
       return
     }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
@@ -462,10 +496,11 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
       (b) => inSub || !subEl?.contains(b),
     )
     if (btns.length === 0) return
-    const now = btns.findIndex((b) => b === document.activeElement)
+    /* 键盘打开子菜单后选中态要落到子项；active 不在这一层时从头开始 */
+    const now = btns.findIndex((b) => b.dataset.menuId === active)
     const step = e.key === 'ArrowDown' ? 1 : -1
     const next = now === -1 ? 0 : (now + step + btns.length) % btns.length
-    btns[next]?.focus()
+    moveActiveTo(btns[next]?.dataset.menuId ?? null)
   }
 
   const renderEntries = (list: ContextMenuEntry[], menuId: string, inSub: boolean) => (
@@ -481,6 +516,11 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
               className={entry.danger === true ? s.danger : s.item}
               data-on={entry.disabled === undefined ? '1' : '0'}
               data-menu-id={inSub ? `sub:${entry.id}` : entry.id}
+              data-active={
+                activeId !== null && activeId === (inSub ? `sub:${entry.id}` : entry.id)
+                  ? 'true'
+                  : undefined
+              }
               disabled={entry.disabled !== undefined}
               data-tip={entry.disabled}
               aria-haspopup={
