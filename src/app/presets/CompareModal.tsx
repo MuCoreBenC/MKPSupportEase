@@ -483,11 +483,27 @@ export default function CompareModal({
     setEditCol(key)
   }
 
+  /** 值又回到盘上那份就撤掉这一格：撤销/改回去不该留一条看不出差别的「改动」 */
+  const putCell = (
+    cur: Record<string, Record<string, string>>,
+    path: string,
+    paramKey: string,
+    value: string | undefined,
+  ) => {
+    const cell = { ...(cur[path] ?? {}) }
+    if (value === undefined || value === loaded[path]?.values[paramKey]) delete cell[paramKey]
+    else cell[paramKey] = value
+    const next = { ...cur }
+    if (Object.keys(cell).length === 0) delete next[path]
+    else next[path] = cell
+    return next
+  }
+
   const edit = (key: string, paramKey: string, next: string) => {
     if (!isLocal(key)) return
     const before = valueAt(key, paramKey)
     if (before === next) return
-    setDraft((cur) => ({ ...cur, [key]: { ...(cur[key] ?? {}), [paramKey]: next } }))
+    setDraft((cur) => putCell(cur, key, paramKey, next))
     pushUndo([{ path: key, key: paramKey, before, after: next }])
   }
 
@@ -499,10 +515,7 @@ export default function CompareModal({
     if (loaded[target]?.values[paramKey] === undefined) return
     const before = valueAt(target, paramKey)
     if (before === value) return
-    setDraft((cur) => ({
-      ...cur,
-      [target]: { ...(cur[target] ?? {}), [paramKey]: value },
-    }))
+    setDraft((cur) => putCell(cur, target, paramKey, value))
     pushUndo([{ path: target, key: paramKey, before, after: value }])
   }
 
@@ -510,13 +523,8 @@ export default function CompareModal({
     const entry = past[past.length - 1]
     if (entry === undefined) return
     setDraft((cur) => {
-      const next = { ...cur }
-      for (const { path, key, before } of entry) {
-        const cell = { ...(next[path] ?? {}) }
-        if (before === undefined) delete cell[key]
-        else cell[key] = before
-        next[path] = cell
-      }
+      let next = cur
+      for (const { path, key, before } of entry) next = putCell(next, path, key, before)
       return next
     })
     setPast((p) => p.slice(0, -1))
@@ -527,10 +535,8 @@ export default function CompareModal({
     const entry = future[future.length - 1]
     if (entry === undefined) return
     setDraft((cur) => {
-      const next = { ...cur }
-      for (const { path, key, after } of entry) {
-        next[path] = { ...(next[path] ?? {}), [key]: after }
-      }
+      let next = cur
+      for (const { path, key, after } of entry) next = putCell(next, path, key, after)
       return next
     })
     setFuture((f) => f.slice(0, -1))
