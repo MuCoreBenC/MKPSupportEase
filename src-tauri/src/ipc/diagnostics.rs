@@ -290,7 +290,10 @@ fn collect_extras(user_root: &Path, internal_root: &Path) -> Vec<(String, PathBu
             Ok(p) => p,
             Err(_) => continue,
         };
-        out.push((format!("presets/{}", f.path.trim_start_matches("presets-local/")), from));
+        out.push((
+            format!("presets/{}", f.path.trim_start_matches("presets-local/")),
+            from,
+        ));
     }
 
     /* 设置真源：没有独立 prefs.json，偏好全在 run/app-state.json */
@@ -318,11 +321,19 @@ fn zip_time(t: SystemTime) -> Option<zip::DateTime> {
 
 /// 一条 zip 条目的选项：压缩方式与时间都由源文件的实际字节决定。
 /// 量不到 mtime 就落回默认（1980 —— zip 的"没记时间"哨兵，不编一个假时间）。
-fn entry_options(path: &Path, method: zip::CompressionMethod, level: Option<i64>) -> zip::write::SimpleFileOptions {
+fn entry_options(
+    path: &Path,
+    method: zip::CompressionMethod,
+    level: Option<i64>,
+) -> zip::write::SimpleFileOptions {
     let opts = zip::write::SimpleFileOptions::default()
         .compression_method(method)
         .compression_level(level);
-    match std::fs::metadata(path).ok().and_then(|m| m.modified().ok()).and_then(zip_time) {
+    match std::fs::metadata(path)
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(zip_time)
+    {
         Some(when) => opts.last_modified_time(when),
         None => opts,
     }
@@ -355,7 +366,8 @@ fn pack_zip(
             }
         };
 
-        zip.start_file("summary.txt", summary_opts).map_err(zip_err)?;
+        zip.start_file("summary.txt", summary_opts)
+            .map_err(zip_err)?;
         zip.write_all(summary.as_bytes()).map_err(io_err)?;
 
         for entry in files {
@@ -445,7 +457,10 @@ pub async fn export_logs(app: AppHandle, dest_dir: String) -> Result<LogExport, 
                 &attached.notes,
             );
             let zip_path = dir.join(format!("MKP-Logs-{}.zip", file_stamp()));
-            let extras = collect_extras(&crate::fsx::paths::user_root(&app)?, &crate::fsx::paths::internal_root(&app)?);
+            let extras = collect_extras(
+                &crate::fsx::paths::user_root(&app)?,
+                &crate::fsx::paths::internal_root(&app)?,
+            );
 
             pack_zip(
                 &zip_path,
@@ -623,7 +638,16 @@ mod tests {
         ];
 
         let zip_path = d.path().join("MKP-Logs.zip");
-        pack_zip(&zip_path, &logs, &files, "版本：0.0.11\n", Some("/Users/wzy"), &attached, &extras).unwrap();
+        pack_zip(
+            &zip_path,
+            &logs,
+            &files,
+            "版本：0.0.11\n",
+            Some("/Users/wzy"),
+            &attached,
+            &extras,
+        )
+        .unwrap();
 
         let mut zip = zip::ZipArchive::new(std::fs::File::open(&zip_path).unwrap()).unwrap();
         let names: Vec<String> = (0..zip.len())
@@ -639,10 +663,15 @@ mod tests {
             &mut preset_body,
         )
         .unwrap();
-        assert!(preset_body.contains("~/models/a.3mf"), "预设该脱敏：{preset_body}");
+        assert!(
+            preset_body.contains("~/models/a.3mf"),
+            "预设该脱敏：{preset_body}"
+        );
         assert!(!preset_body.contains("/Users/wzy"));
 
-        let entry = zip.by_name("reports/63288.1_20261011_142431/original.gcode").unwrap();
+        let entry = zip
+            .by_name("reports/63288.1_20261011_142431/original.gcode")
+            .unwrap();
         let dt = entry.last_modified().expect("条目该有 mtime");
         assert_eq!((dt.year(), dt.month(), dt.day()), (2024, 6, 1));
         assert_eq!((dt.hour(), dt.minute(), dt.second()), (12, 30, 0));

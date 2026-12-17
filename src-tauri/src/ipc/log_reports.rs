@@ -60,7 +60,8 @@ pub(crate) fn collect(app: &AppHandle) -> Result<Attachments, AppError> {
 
         /* 一份文件都不在盘上 ⇒ 不占附带名额，并在摘要里说明 */
         if parts.is_empty() {
-            out.notes.push(format!("记录 {}：三件套不在盘上，未附带", sum.id));
+            out.notes
+                .push(format!("记录 {}：三件套不在盘上，未附带", sum.id));
             continue;
         }
         out.reports.push(AttachedReport { id: sum.id, parts });
@@ -85,7 +86,11 @@ mod tests {
         let day = d.path().join("2026-12-17");
         std::fs::create_dir_all(&day).unwrap();
         let id = "63288.1_20261011_142431";
-        std::fs::write(day.join(format!("{id}_meta.json")), r#"{"modelName":"帕姆"}"#).unwrap();
+        std::fs::write(
+            day.join(format!("{id}_meta.json")),
+            r#"{"modelName":"帕姆"}"#,
+        )
+        .unwrap();
         std::fs::write(day.join(format!("{id}_original.gcode")), "; 原件").unwrap();
 
         let model_name = report::model_name_of(&day.join(format!("{id}_meta.json")));
