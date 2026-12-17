@@ -1,13 +1,14 @@
 /*
  * 旧版预设替换更新（两阶段模态框）：
  *   阶段 1 确认：旧版预设 / 已修改提示 → 单按钮「移入回收站并更新」
- *   阶段 2 结果：旧版进回收站 → 新版安装到本地，提供「对比参数」入口
+ *   阶段 2 结果：两条完成项（旧版进回收站 / 新版装好），提供「对比参数」入口
  * 不自动关闭；旧版无修改时弱化警告与差异提示。
  */
 import type { ReactNode } from 'react'
 
 import type { ReplaceLegacyResult, UpdateReason } from '../../api'
 import Icon from '../../components/Icon'
+import { Btn } from '../../app/ui/Controls'
 import { Modal } from '../../components/modal'
 import { useT } from '../../i18n'
 import s from './ReplaceLegacyModal.module.css'
@@ -59,23 +60,66 @@ export default function ReplaceLegacyModal({
 
   const footer: ReactNode = done ? (
     <>
-      <button type="button" className={s.secondary} onClick={onDone}>
+      <Btn variant="ghost" onClick={onDone}>
         {tr('presets.replace.done')}
-      </button>
-      <button type="button" className={s.primary} onClick={onCompare}>
+      </Btn>
+      <Btn variant="primary" onClick={onCompare}>
         {tr('presets.replace.compare')}
-      </button>
+      </Btn>
     </>
   ) : (
     <>
-      <button type="button" className={s.secondary} disabled={busy} onClick={onCancel}>
+      <Btn disabled={busy} onClick={onCancel}>
         {tr('presets.replace.cancel')}
-      </button>
-      <button type="button" className={s.primary} disabled={busy} onClick={onConfirm}>
+      </Btn>
+      <Btn variant="primary" disabled={busy} onClick={onConfirm}>
         {busy ? tr('presets.replace.working') : tr('presets.replace.confirm')}
-      </button>
+      </Btn>
     </>
   )
+
+  /*
+   * 两张卡跨两态是同一对 DOM：位置与宽度由 CSS transition 过渡 ——
+   * 点确认后右卡先落到第二行，两张卡再一起长成整宽的两条完成项。
+   * 卡片里的图标与文案各叠两层，只做透明度切换 —— 字形不参与几何缩放。
+   */
+  const step = (which: 'trash' | 'install') => {
+    const isTrash = which === 'trash'
+    return (
+      <div key={which} className={s.stepCard} data-step={which}>
+        <span className={s.stepIcon}>
+          <span className={s.iconLayer} data-show={done ? undefined : 'true'} aria-hidden={done}>
+            <Icon name={isTrash ? 'trash' : 'download'} size={20} />
+          </span>
+          <span
+            className={`${s.iconLayer} ${s.iconDone}`}
+            data-show={done ? 'true' : undefined}
+            aria-hidden={!done}
+          >
+            <Icon name="check" size={15} />
+          </span>
+        </span>
+        <span className={s.stepText}>
+          <span className={s.textLayer} data-show={done ? undefined : 'true'} aria-hidden={done}>
+            <span className={s.stepTitle}>
+              {tr(isTrash ? 'presets.replace.flow.trash' : 'presets.replace.flow.download')}
+            </span>
+            <span className={s.stepSub}>
+              {tr(isTrash ? 'presets.replace.flow.trashSub' : 'presets.replace.flow.downloadSub')}
+            </span>
+          </span>
+          <span className={s.textLayer} data-show={done ? 'true' : undefined} aria-hidden={!done}>
+            <span className={s.stepTitle}>
+              {tr(isTrash ? 'presets.replace.step.trash' : 'presets.replace.step.install')}
+            </span>
+            <span className={s.stepSub}>
+              {tr(isTrash ? 'presets.replace.step.trashSub' : 'presets.replace.step.installSub')}
+            </span>
+          </span>
+        </span>
+      </div>
+    )
+  }
 
   return (
     <Modal
@@ -87,68 +131,42 @@ export default function ReplaceLegacyModal({
       onClose={busy ? () => {} : done ? onDone : onCancel}
       footer={footer}
     >
-      {done && result !== null ? (
-        <div className={s.result}>
-          <div className={s.fileLine}>
-            <span className={s.fileTag}>{tr('presets.replace.badge.downloaded')}</span>
-            <span className={s.fileName} data-tip={result.newFileName}>{result.newFileName}</span>
-          </div>
-          <div className={s.ask}>{tr('presets.replace.ask')}</div>
-          <div className={s.reason}>{tr('presets.replace.newInstalled')} · {tr('presets.replace.newMeta')}</div>
-          <div className={s.divider} />
-          <div className={s.flowRow}>
-            <div className={s.flowItem}>
-              <Icon name="trash" size={20} />
-              <span className={s.flowText}>
-                <span>{tr('presets.replace.flow.trash')}</span>
-                <span className={s.flowSub}>{tr('presets.replace.flow.trashSub')}</span>
-              </span>
-            </div>
-            <span className={s.flowArrowH}>→</span>
-            <div className={s.flowItem}>
-              <Icon name="download" size={20} />
-              <span className={s.flowText}>
-                <span>{tr('presets.replace.flow.download')}</span>
-                <span className={s.flowSub}>{tr('presets.replace.flow.downloadSub')}</span>
-              </span>
-            </div>
-          </div>
-          {oldModified && (
-            <div className={s.reason}>{tr('presets.replace.diffHint')}</div>
+      <div className={s.body} data-done={done ? 'true' : 'false'}>
+        <div className={s.fileLine}>
+          <span className={s.fileTag}>
+            {tr(done ? 'presets.replace.badge.downloaded' : 'presets.replace.badge.legacy')}
+          </span>
+          {!done && oldModified && (
+            <span className={s.fileTag}>{tr('presets.replace.badge.modified')}</span>
           )}
+          <span className={s.fileName} data-tip={done ? result?.newFileName : fileName}>
+            {done ? result?.newFileName : fileName}
+          </span>
         </div>
-      ) : (
-        <div className={s.confirm}>
-          <div className={s.fileLine}>
-            <span className={s.fileTag}>{tr('presets.replace.badge.legacy')}</span>
-            {oldModified && <span className={s.fileTag}>{tr('presets.replace.badge.modified')}</span>}
-            <span className={s.fileName} data-tip={fileName}>{fileName}</span>
-          </div>
-          <div className={s.ask}>{tr('presets.replace.ask')}</div>
-          <div className={s.reason}>
-            {reasonLines.length > 0 ? reasonLines.join(' ') : tr('presets.replace.desc')}
-          </div>
-          <div className={s.divider} />
-          <div className={s.flowRow}>
-            <div className={s.flowItem}>
-              <Icon name="trash" size={20} />
-              <span className={s.flowText}>
-                <span>{tr('presets.replace.flow.trash')}</span>
-                <span className={s.flowSub}>{tr('presets.replace.flow.trashSub')}</span>
-              </span>
-            </div>
-            <span className={s.flowArrowH}>→</span>
-            <div className={s.flowItem}>
-              <Icon name="download" size={20} />
-              <span className={s.flowText}>
-                <span>{tr('presets.replace.flow.download')}</span>
-                <span className={s.flowSub}>{tr('presets.replace.flow.downloadSub')}</span>
-              </span>
+
+        <div className={s.copy}>
+          <div className={s.copyLayer} data-show={done ? undefined : 'true'} aria-hidden={done}>
+            <div className={s.ask}>{tr('presets.replace.ask')}</div>
+            <div className={s.reason}>
+              {reasonLines.length > 0 ? reasonLines.join(' ') : tr('presets.replace.desc')}
             </div>
           </div>
-          {error !== null && <div className={s.error}>{tr('presets.replace.failed', { detail: error })}</div>}
+          <div className={s.copyLayer} data-show={done ? 'true' : undefined} aria-hidden={!done}>
+            <div className={s.ask}>{tr('presets.replace.step.trash')}</div>
+            <div className={s.reason}>{tr('presets.replace.noModified')}</div>
+          </div>
         </div>
-      )}
+
+        {/* 原子操作：没有箭头、没有先后顺序；两张卡布局换位置，看着它们自己走过去 */}
+        <div className={s.cards}>
+          {step('trash')}
+          {step('install')}
+        </div>
+
+        {!done && error !== null && (
+          <div className={s.error}>{tr('presets.replace.failed', { detail: error })}</div>
+        )}
+      </div>
     </Modal>
   )
 }
