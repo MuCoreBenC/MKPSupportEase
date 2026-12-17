@@ -3,6 +3,8 @@
  *
  * 目标：指针从一级项移向子菜单时，只要还在「通往子菜单的走廊」里，子菜单就不关；
  * 离开走廊或进入别的区域才关闭。不依赖固定关闭延迟。
+ *
+ * 子菜单向内压 `overlap` 时与触发项的矩形相交，走廊按两者边界的并集算。
  */
 
 export interface MenuPoint {
@@ -71,19 +73,23 @@ export function placeSubmenu(input: {
   submenu: { width: number; height: number }
   edge?: number
   gap?: number
+  /** 子菜单压住父菜单的宽度：向右展开时左缘从触发项右缘往回退这么多 */
+  overlap?: number
 }): SubmenuPlacement {
   const edge = input.edge ?? 6
   const gap = input.gap ?? 2
+  const overlap = input.overlap ?? 0
   const { trigger, pop, container, submenu } = input
+  const need = submenu.width + gap - overlap
   const roomRight = container.right - edge - trigger.right
   const roomLeft = trigger.left - (container.left + edge)
-  const rightFits = roomRight >= submenu.width + gap
-  const leftFits = roomLeft >= submenu.width + gap
+  const rightFits = roomRight >= need
+  const leftFits = roomLeft >= need
   const side: SubmenuSide = rightFits || !leftFits ? 'right' : 'left'
   const layerLeft =
     side === 'right'
-      ? trigger.right + gap
-      : trigger.left - gap - submenu.width
+      ? trigger.right + gap - overlap
+      : trigger.left - gap - submenu.width + overlap
   const minTop = container.top + edge
   const maxTop = Math.max(minTop, container.bottom - edge - submenu.height)
   const layerTop = Math.max(minTop, Math.min(trigger.top, maxTop))
@@ -110,24 +116,16 @@ export function inSafeCorridor(input: {
   const { pointer, anchor, trigger, submenu, side } = input
   if (pointInRect(pointer, trigger) || pointInRect(pointer, submenu)) return true
   const gap = input.gap ?? 8
-  const bridge: MenuRect =
-    side === 'right'
-      ? {
-          left: trigger.right - gap,
-          right: submenu.left + gap,
-          top: Math.min(trigger.top, submenu.top),
-          bottom: Math.max(trigger.bottom, submenu.bottom),
-          width: 0,
-          height: 0,
-        }
-      : {
-          left: submenu.right - gap,
-          right: trigger.left + gap,
-          top: Math.min(trigger.top, submenu.top),
-          bottom: Math.max(trigger.bottom, submenu.bottom),
-          width: 0,
-          height: 0,
-        }
+  const near = side === 'right' ? Math.min(trigger.right, submenu.left) : Math.min(submenu.right, trigger.left)
+  const far = side === 'right' ? Math.max(trigger.right, submenu.left) : Math.max(submenu.right, trigger.left)
+  const bridge: MenuRect = {
+    left: near - gap,
+    right: far + gap,
+    top: Math.min(trigger.top, submenu.top),
+    bottom: Math.max(trigger.bottom, submenu.bottom),
+    width: 0,
+    height: 0,
+  }
   if (pointInRect(pointer, { ...bridge, width: bridge.right - bridge.left, height: bridge.bottom - bridge.top })) {
     return true
   }

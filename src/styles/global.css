@@ -98,6 +98,15 @@ body {
 }
 
 /*
+ * 键盘模式（全局）：键盘操作后，静止鼠标留下的悬停背景让位给键盘焦点。
+ * WKWebView 里改 pointer-events 不会重算已经存在的 :hover，所以直接压掉背景色；
+ * :focus-visible 的焦点高亮保留。鼠标一动 / 按下 / 滚轮就由 App 清掉标记恢复。
+ */
+html[data-input='keyboard'] :hover:not(:focus-visible) {
+  background-color: transparent !important;
+}
+
+/*
  * ★★ 引导窗口（`?guide=1`）**必须真的透明**（2026-10-15）。
  *
  * 上面那条 `background` 是给**主窗口**铺的底 —— 主窗口自己也 `transparent`，

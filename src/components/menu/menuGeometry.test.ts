@@ -18,6 +18,18 @@ describe('二级菜单定位', () => {
     expect(place.top).toBe(trigger.top - pop.top)
   })
 
+  it('压住父菜单时向左退让，右侧所需空间相应变少', () => {
+    const place = placeSubmenu({
+      trigger,
+      pop,
+      container,
+      submenu: { width: 160, height: 120 },
+      overlap: 12,
+    })
+    expect(place.side).toBe('right')
+    expect(place.left).toBe(trigger.right - pop.left + 2 - 12)
+  })
+
   it('右侧放不下时翻到左侧', () => {
     const narrow = { ...container, right: 300, width: 300 }
     const place = placeSubmenu({

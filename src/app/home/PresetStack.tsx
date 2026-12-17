@@ -43,13 +43,18 @@ export interface PresetCopy {
  *   于是「已经下载过预设了，主按钮怎么还写着下载并使用」看起来自相矛盾 ——
  *   主按钮算的是**整个套餐**（MKP + 切片器配置），缺的是切片器那份，界面却看不见它。
  */
+/** 套餐里一份文件的状态，与 `homeState` 的 `FileState` 同一套词 */
+export type BundleCompanionState = 'ready' | 'stale' | 'missing' | 'failed' | 'unknown'
+
 export interface BundleCompanion {
   fileName: string
   /**
    * 盘上现状。`unknown` = 两张单子（已下载 / 漂移）还没回来 —— 这时**不摆标签**，
    * 不拿"判不了"冒充"未下载"（纪律②）。
+   * `failed` = 这次「下载并使用」里这一份取回失败；后端不记失败（事件账只收成功落盘），
+   * 所以它是页面内存里的事实，换 combo / 重下成功就撤掉。
    */
-  state: 'ready' | 'stale' | 'missing' | 'unknown'
+  state: BundleCompanionState
 }
 
 /** 配套文件盘上现状 → 标签键（`unknown` 不摆标签，故不进这张表） */
@@ -57,6 +62,7 @@ const COMPANION_STATE_KEY: Record<Exclude<BundleCompanion['state'], 'unknown'>, 
   ready: 'presets.tree.cloudState.downloaded',
   stale: 'presets.tree.updateState.update',
   missing: 'presets.tree.cloudState.pending',
+  failed: 'presets.tree.cloudState.downloadFailed',
 }
 
 interface PresetStackProps {

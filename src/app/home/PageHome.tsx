@@ -26,7 +26,7 @@ import SlideDeck, { type DeckHandle, type Sheet } from './SlideDeck'
 /* 教程入口：固定在底部「复制脚本」右边，只在"校准那几页"出现 */
 import { useGuideEntry } from './GuideEntry'
 import MachinePicker, { type Option, type Selection } from './MachinePicker'
-import { api, errorText, uiErrorOf } from '../../api'
+import { api, errorBrief, errorText, uiErrorOf } from '../../api'
 import type { CalibModel, PostProcessCommand, UiError } from '../../api'
 import { msg, useLocale, useText, useT, type StringKey, type Text } from '../../i18n'
 import { bi } from '../shared/dataLabel'
@@ -57,8 +57,9 @@ import { useCatalog } from './useCatalog'
 import BootFailure from './BootFailure'
 import { hideBootSkeleton, showBootSkeleton } from '../bootSkeleton'
 import { useBundleFiles } from './useBundleFiles'
+import { deriveHomeView } from './homeState'
 import PresetStack from './PresetStack'
-import type { BundleCompanion } from './PresetStack'
+import type { BundleCompanion, BundleCompanionState } from './PresetStack'
 import CalibPlate from '../calib/CalibPlate'
 import PresetPickerDrawer from '../params/PresetPickerDrawer'
 import type { PresetPickerRow } from '../params/PresetPickerDrawer'
@@ -774,6 +775,12 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
   const [applying, setApplying] = useState(false)
   const [applyError, setApplyError] = useState<string | null>(null)
   /*
+   * 这一趟「下载并使用」里取回失败的文件名。后端不记下载失败（事件账只收成功落盘，
+   * 批量下载的每份结局是一次性返回值），所以它是页面内存里的事实：换 combo、重新
+   * 取回成功、或别处把这份下到盘上之后就撤掉，不冒充盘上的长期状态。
+   */
+  const [failedFiles, setFailedFiles] = useState<Set<string>>(new Set())
+  /*
    * 投递面代次（`deliveryState`）：**任何页面**把交付文件写下 / 移出本机之后 +1，
    * 这里重拉那两份单子 —— 页签常驻，本页不重挂载，不订阅就永远拿着首读那一份
    * （2026-10-07 真机：预设页下了 BBS，回首页按钮还停在旧状态）。
@@ -825,13 +832,6 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
       }))
   }, [pickerRows, sel.model, sel.variant, usage])
 
-  /* 选中的那份正被底账用着（用户线按路径比） */
-  const pickedActive =
-    pickedCopy !== null &&
-    activeEntry !== null &&
-    activeEntry.origin === 'local' &&
-    activeEntry.path === pickedCopy.path
-
 
 
   const bundle = useBundleFiles(sel.model, sel.variant)
@@ -877,9 +877,17 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
       api.getStaleFiles().catch(() => []),
     ]).then(([downloaded, stale]) => {
       if (!alive) return
+      const downloadedNames = downloaded.map((f) => f.fileName)
+      const staleNames = stale.map((f) => f.fileName)
       setOnDisk({
-        downloaded: new Set(downloaded.map((f) => f.fileName)),
-        stale: new Set(stale.map((f) => f.fileName)),
+        downloaded: new Set(downloadedNames),
+        stale: new Set(staleNames),
+      })
+      /* 盘上真有了（本页重下或别页下过）⇒ 失败那口气撤掉，标签回到「已下载」 */
+      const landed = new Set([...downloadedNames, ...staleNames])
+      setFailedFiles((prev) => {
+        const next = new Set([...prev].filter((name) => !landed.has(name)))
+        return next.size === prev.size ? prev : next
       })
     })
     return () => {
@@ -888,50 +896,46 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
   }, [comboKey, deliveryRevision])
 
   /*
-   * 套餐这一批文件在盘上是什么样 —— 三态与「待下清单」都从这一处算。
-   *
-   * ★ 「在盘上」= **已下载 ∪ 漂移**：两张单子都只收**盘上真有**的文件
-   *   （`runtime::delivery::entries_in_status` 遍历目录登记再读盘：字节对得上进「下载区」，
-   *   对不上进「漂移」），**漂 ≠ 缺** —— 漂的那份是"在盘上但字节旧/坏了"。
-   *   把漂当成缺，就会把「更新并应用」说成「下载并应用」（探针逮到过）。
-   * ★ 待下 = 缺 ∪ 漂，**按文件名去重**（作者 2026-10-06 的纪律①）：同一份既缺又漂
-   *   （理论上不会，但别指望）只会下一次；实现上不许把两张单子各拼一段再连接。
-   * ★ `unknown` 是"判不了"，不是"全齐"（纪律②）—— 不许拿它当 ready。
+   * 首页状态**只在这一处派生**：套餐每份的状态、待下清单、主按钮的文案 / 禁用 / 动作，
+   * 全由 `homeState` 纯函数从真值 + 本次失败内存算出。页面不再各自判一套
+   * （之前散在 bundleState / bundleGap / gapLabelKey / actionTextKey / runAction 五处，
+   * 改一处漏一处，才有了那串「按钮写了下载并使用、点了却不下载」的返工）。
    */
-  const bundleState = useMemo(() => {
-    const files = bundle.files
-    if (files === null || bundle.problems.length > 0 || onDisk === null) {
-      return {
-        kind: 'unknown' as const,
-        todo: [] as string[],
-        missing: 0,
-        drift: 0,
-        /* 判不了时没有意义；调用方先看 `kind === 'unknown'`（见下面 defaultFileState） */
-        mkp: 'missing' as const,
-      }
-    }
-    const todo = new Set<string>()
-    let missing = 0
-    let drift = 0
-    /* 套餐里那份 MKP 自己的状态（「默认」那一行 / 主按钮要单独用到，`kind` 是整套餐的） */
-    let mkp: 'ready' | 'stale' | 'missing' = 'missing'
-    for (const f of files) {
-      const onDiskNow = onDisk.downloaded.has(f.fileName) || onDisk.stale.has(f.fileName)
-      const stale = onDiskNow && onDisk.stale.has(f.fileName)
-      if (f.kind === 'mkp_preset') mkp = !onDiskNow ? 'missing' : stale ? 'stale' : 'ready'
-      if (!onDiskNow) {
-        missing += 1
-        todo.add(f.fileName)
-        continue
-      }
-      if (stale) {
-        drift += 1
-        todo.add(f.fileName)
-      }
-    }
-    const kind = missing > 0 ? 'missing' : drift > 0 ? 'drift' : 'ready'
-    return { kind, todo: [...todo], missing, drift, mkp }
-  }, [bundle, onDisk])
+  const view = useMemo(
+    () =>
+      deriveHomeView({
+        files: bundle.files,
+        problems: bundle.problems,
+        presetFileName: bundle.presetFileName,
+        downloaded: onDisk?.downloaded ?? null,
+        stale: onDisk?.stale ?? null,
+        localTwin: localTwin !== null,
+        comboApplied,
+        selectedCustom,
+        hasPicked: pickedCopy !== null,
+        inUseStatus:
+          selectedCustom &&
+          activeEntry !== null &&
+          activeEntry.origin === 'local' &&
+          (pickedCopy === null || activeEntry.path === pickedCopy.path),
+        applying,
+        failedNames: failedFiles,
+      }),
+    [
+      bundle.files,
+      bundle.problems,
+      bundle.presetFileName,
+      onDisk,
+      localTwin,
+      comboApplied,
+      selectedCustom,
+      pickedCopy,
+      activeEntry,
+      applying,
+      failedFiles,
+    ],
+  )
+  const todo = view.todo
 
   /*
    * **「云端」那一行到底在不在手上** —— 按用户看得见的那份本机文件判：
@@ -941,91 +945,26 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
    * 2026-12-08 作者改判：两行同名却一个「已下载」一个「未下载」是两套口径打架，
    * 用户看到的本地文件就是"已经下载了"的证据，不再要求交付区也登记同名条目。
    */
-  const defaultCopyOnDisk = localTwin !== null
-
-  const defaultFileState: BundleCompanion['state'] =
-    bundleState.kind === 'unknown'
-      ? 'unknown'
-      : defaultCopyOnDisk
-        ? bundleState.mkp === 'stale'
-          ? 'stale'
-          : 'ready'
-        : bundleState.mkp === 'missing'
-          ? 'missing'
-          : 'stale'
-
-  /*
-   * 主按钮的「缺口」= 整个套餐 + 本机那份工作副本。`bundleState.kind` 只看交付面，
-   * 少了下面这一格就会在"本地副本被删"时还写「使用」（就是上面那条截图）。
-   */
-  const bundleGap: typeof bundleState.kind =
-    bundleState.kind === 'unknown'
-      ? 'unknown'
-      : bundleState.kind !== 'ready'
-        ? bundleState.kind
-        : defaultFileState === 'missing'
-          ? 'missing'
-          : 'ready'
-
-  /*
-   * **套餐里除 MKP 之外那几份**的盘上现状（2026-10-30，作者：「这一个不仅是包含这个
-   * 预设文件，它还包含了那个 JSON 对吧？……我觉得这个首页应该把那个切片器的也显示出来」）。
-   *
-   * 主按钮算的本来就是**整个套餐**（MKP 预设 + 切片器配置，见 `presets/bundles.toml`），
-   * 但此前上面只摆 MKP 一行 —— 预设页下过那份 TOML 之后回来看见"下载并使用"，
-   * 用户没法知道缺的是看不见的那份 JSON。这里照实摊开，状态与 `bundleState` 同一份账
-   * （已下载 / 漂移两张单子），不另算一套。
-   */
-  const companionRows = useMemo<BundleCompanion[]>(() => {
-    const files = bundle.files
-    if (files === null) return []
-    return files
-      .filter((f) => f.kind !== 'mkp_preset')
-      .map((f) => {
-        const state: BundleCompanion['state'] =
-          onDisk === null
-            ? 'unknown'
-            : onDisk.stale.has(f.fileName)
-              ? 'stale'
-              : onDisk.downloaded.has(f.fileName)
-                ? 'ready'
-                : 'missing'
-        return { fileName: f.fileName, state }
-      })
-  }, [bundle.files, onDisk])
-
-  /*
-   * 文案口径（作者 2026-10-17 第七轮）：「**下面的按钮从应用改成使用**」——
-   * 全站这件事的动词是「使用」（抽屉里那颗也叫「使用」、行上的状态叫「正在使用」），
-   * 这里原来叫「应用」，同一个动作两个词。
-   */
-  /*
-   * **主按钮该说哪句话**只由 `bundleGap` 答（整个套餐 + 本机那份工作副本，见上）。
-   * 存的是**字典键**而不是句子（2026-10-26）。
-   *
-   * 这里**不含**「正在使用 / 使用中」：那两档是"选中的那份文件"的事
-   *（`targetActive` / `applying`），在下面 `actionTextKey` 里判 —— 目标不同，
-   * 一句「使用」在两种情况下意思也不一样，别在这张表里混。
-   */
-  const gapLabelKey: StringKey =
-    bundleGap === 'unknown'
-      ? bundle.problems.length > 0
-        ? 'home.action.planMissing'
-        : 'home.action.loading'
-      : bundleGap === 'missing'
-        ? 'home.action.downloadUse'
-        : bundleGap === 'drift'
-          ? 'home.action.updateUse'
-          : 'home.action.use'
-  /* 主按钮的可用性在下面按「选中的那份文件」算（`actionOff`）——
-     combo 级的旧判据（`comboApplied || …`）不再直接使用，留着这一行只会误导。 */
+  /* 下面几行全部从同一份状态机派生，不再各自判：
+     「云端」那行的状态、配套文件那几行的状态。 */
+  const defaultFileState: BundleCompanionState = view.presetFileState
+  const companionRows: BundleCompanion[] = view.companions
 
   const applyCurrent = useCallback(async () => {
-    if (applying || bundleState.kind === 'unknown' || presetFile === null) return
+    if (applying || view.action.mode === 'none' || presetFile === null) return
     setApplying(true)
     setApplyError(null)
-    /* 预判：这一批里缺的与漂的（已去重）。空 = 全齐全新 —— 直接应用，一个字节都不重下 */
-    const todo = bundleState.todo
+    /* 待下清单来自状态机（缺 ∪ 漂去重，失败仍算缺）—— 不再在这里另算 */
+    /* 本趟 BBS 那份有没有没下成 —— MKP 仍可用时通知要照实说 */
+    let bbsFailed = false
+    /*
+     * 批量下载是**整批事务**：compat gate 一失败，整个 `downloadCatalogFiles` 抛错，
+     * 不是按份返回 outcome（日志：downloadCatalogFiles NOT_SUPPORTED）。mark 阶段
+     * 两档要分开：批量抛错 ⇒ 失败的是 todo 里那几份（本场景 = BBS 配置），
+     * fetch / apply 抛错 ⇒ 失败的是 MKP 本体。混了就会把 BBS 失败错记成 MKP，
+     * 首页那行徽章还是「未下载」。
+     */
+    let stage: 'batch' | 'preset' = 'preset'
     /*
      * ★ 2026-10-28（作者：「怎么我点了下载就出现……这个透明度通知感觉很劣质很廉价，
      *   通知都用右上角的吧，再也不需要下面的通知了」）：
@@ -1034,16 +973,29 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
      *   再浮一句就是重复；只报结果。
      */
     try {
+      /* 每趟先清上一趟的失败：这一趟成功下来的就不再是"下载失败" */
+      setFailedFiles(new Set())
       if (todo.length > 0) {
-        /* 逐份看结局：**任何一份没成就停下、不应用** —— 套餐缺一份就是没齐（不编成功） */
+        /*
+         * 逐份看结局，但**按份分流**（作者裁决）：MKP 那份没取回来 ⇒ 连正文都没有，
+         * 整趟停下、报错、不许使用；BBS 那份没取回来 ⇒ 记下来给那一行标「下载失败」，
+         * 但 MKP 照常取回并使用。不再用一句「套餐没下全」把两种失败抹平。
+         */
+        stage = 'batch'
         const outcomes = await api.downloadCatalogFiles(todo)
+        stage = 'preset'
         const failed = outcomes.filter((o) => !o.ok)
         if (failed.length > 0) {
-          throw new Error(
-            tr('home.note.partial', {
-              detail: failed.map((o) => `${o.fileName} (${o.message})`).join('; '),
-            }),
-          )
+          setFailedFiles(new Set(failed.map((o) => o.fileName)))
+          bbsFailed = failed.some((o) => o.fileName !== presetFile)
+          const mkpFailure = presetFile !== null && failed.some((o) => o.fileName === presetFile)
+          if (mkpFailure) {
+            throw new Error(
+              tr('home.note.partial', {
+                detail: failed.map((o) => `${o.fileName} (${o.message})`).join('; '),
+              }),
+            )
+          }
         }
       }
       /*
@@ -1071,25 +1023,39 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
       /* 做完了报一句结果（这一趟是"下载并应用"还是"只应用"） */
       notify({
         kind: 'ok',
-        title:
-          bundleGap === 'ready'
+        title: bbsFailed
+          ? msg('home.note.usedBbsFailed')
+          : view.action.key === 'home.action.use'
             ? msg('home.note.used')
-            : bundleGap === 'drift'
+            : view.action.key === 'home.action.updateUse'
               ? msg('home.note.updated')
               : msg('home.note.downloaded'),
       })
     } catch (e) {
       const msg = errorText(e)
-      /* 失败留痕两条路：列里那行红字（带 traceId、常驻）+ 右上角通知（点击必须有回声） */
+      /*
+       * 批量那一趟整批抛错 ⇒ 失败的是 todo 里的文件：BBS 那份标「下载失败」，
+       * MKP 那份标失败锁按钮；本场景 todo 只有 BBS，所以徽章才会变红。
+       * fetch / apply 那一趟抛错 ⇒ 失败的是 MKP 本体，标它并锁按钮。
+       * 通知与红字照旧，带 traceId，不编成功。
+       */
+      if (stage === 'batch') {
+        const batchFailed = todo.filter((name) => name !== presetFile)
+        setFailedFiles(new Set(batchFailed))
+        bbsFailed = batchFailed.length > 0
+      } else if (presetFile !== null) {
+        setFailedFiles(new Set([presetFile]))
+      }
       setApplyError(msg)
-      notify({ kind: 'bad', title: msg, ttl: 6000 })
+      /* 通知卡只摆人话：长码留在下面那行红字里（够宽、能复制、能对日志） */
+      notify({ kind: 'bad', title: errorBrief(e), ttl: 6000 })
     } finally {
       setApplying(false)
       /* 投递面广播：本页重读那两份单子（订阅在上面），**别的页**（预设页本地表 /
          BBS 交付面）也收得到 —— 成了一半也是变了，所以放在 finally 里 */
       deliveryMutated()
     }
-  }, [applying, bundleState, bundleGap, presetFile, tr])
+  }, [applying, view.action.key, view.action.mode, todo, presetFile, tr])
 
   /*
    * **用我选中的那份副本**（2026-10-17 晚）。
@@ -1119,55 +1085,34 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
   const applyPickedCopy = useCallback(() => applyCopy(pickedCopy), [applyCopy, pickedCopy])
 
   /*
-   * 那颗主按钮的**目标**与**文字**（2026-10-17 晚，两改）：
-   *   选中了某份副本 → 使用它；选的是「默认」→ 走原来那套（缺就下载、有就直接用）。
-   *
-   * ★★ 「正在使用」必须按**选中的那份文件**判，不能按 combo：
-   *   同一版本下 `A1-fast copy.toml` 在用着、而这里选的是「默认」那份 —— 按 combo 判会
-   *   显示「正在使用」并把按钮禁掉（作者截图：「默认那个也要可以应用呀」）。
-   */
-  const targetActive = pickedCopy !== null ? pickedActive : defaultActive
-  /*
    * 自己那条本地文件已经在使用中 ⇒ 底部只报状态，不再摆一颗点了没变化的「使用」。
    * 只有选了另一份本地文件时才回到「使用」，让它成为真正的切换动作。
+   * （这也是状态机的 `inUseStatus` 事实，同一份口径。）
    */
   const customInUse =
     selectedCustom &&
     activeEntry !== null &&
     activeEntry.origin === 'local' &&
     (pickedCopy === null || activeEntry.path === pickedCopy.path)
-  /* 云端行有同名本地副本 ⇒ 直接用它，不必再下载一遍 */
-  const useLocalTwin = localTwin !== null && !selectedCustom
-  const actionTextKey: StringKey = applying
-    ? 'home.action.applying'
-    : customInUse
-      ? 'home.action.inUseStatus'
-      : selectedCustom
-        ? 'home.action.use'
-        : targetActive
-          ? 'home.action.inUse'
-          : useLocalTwin || pickedCopy !== null
-            ? /* 本机已有那一份：不下载，直接设成正在使用 */
-              'home.action.use'
-            : gapLabelKey
+  /* 主按钮的文案 / 禁用 / 点击动作三项，全部由状态机一处给出 */
+  const actionTextKey: StringKey = view.action.key
   const actionText = tr(actionTextKey)
-  /* 已在使用中只是状态；自己那条本地文件没选中时也没有「使用」的目标 */
-  const actionOff = customInUse
-    ? true
-    : selectedCustom
-      ? applying || pickedCopy === null
-      : applying ||
-        targetActive ||
-        (!useLocalTwin && pickedCopy === null && bundleGap === 'unknown')
+  const actionOff = view.action.disabled
   const runAction = useCallback(() => {
-    if (!selectedCustom && localTwin !== null && pickedCopy === null) {
-      void applyCopy(localTwin)
-    } else if (pickedCopy === null) {
-      void applyCurrent()
-    } else {
-      void applyPickedCopy()
+    switch (view.action.mode) {
+      case 'copy':
+        if (localTwin !== null) void applyCopy(localTwin)
+        break
+      case 'picked':
+        void applyPickedCopy()
+        break
+      case 'current':
+        void applyCurrent()
+        break
+      case 'none':
+        break
     }
-  }, [selectedCustom, localTwin, pickedCopy, applyCopy, applyCurrent, applyPickedCopy])
+  }, [view.action.mode, localTwin, applyCopy, applyCurrent, applyPickedCopy])
 
   /** 已经拿到的那一份预设；还在等 / 失败时为 null —— 不回退到 mock 里的默认那份 */
   const presetInfo = preset.status === 'ready' ? preset.preset : null

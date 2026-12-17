@@ -219,6 +219,12 @@
   color: var(--accent-deep);
 }
 
+/* 「下载失败」——这次没取回来，和「还没下」分开说（红，危险档同一套） */
+.pickTag[data-state='failed'] {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
 .note {
   display: flex;
   align-items: center;

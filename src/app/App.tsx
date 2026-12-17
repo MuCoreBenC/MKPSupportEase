@@ -382,6 +382,37 @@ function PageSlot({
   )
 }
 
+/*
+ * 键盘模式：键盘操作后冻结全站悬停反馈，鼠标一动就恢复。
+ *
+ * 标记打在 html 上，样式只认 html[data-input='keyboard'] 那条全局规则（global.css）：
+ * 悬停背景变透明、:focus-visible 的焦点高亮保留。鼠标一动 / 按下 / 滚轮就清掉标记。
+ */
+function installKeyboardHoverMode(): () => void {
+  const root = document.documentElement
+  const clear = () => {
+    if (root.dataset.input === 'keyboard') delete root.dataset.input
+  }
+  const onKey = (e: KeyboardEvent) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return
+    root.dataset.input = 'keyboard'
+  }
+  const onPointerMove = () => clear()
+  const onPointerDown = () => clear()
+  const onWheel = () => clear()
+  document.addEventListener('keydown', onKey)
+  document.addEventListener('pointermove', onPointerMove)
+  document.addEventListener('pointerdown', onPointerDown, true)
+  document.addEventListener('wheel', onWheel, { passive: true })
+  return () => {
+    document.removeEventListener('keydown', onKey)
+    document.removeEventListener('pointermove', onPointerMove)
+    document.removeEventListener('pointerdown', onPointerDown, true)
+    document.removeEventListener('wheel', onWheel)
+    clear()
+  }
+}
+
 export default function App() {
   const rootRef = useRef<HTMLDivElement>(null)
   const density = useDensity(rootRef)
@@ -426,6 +457,7 @@ export default function App() {
    * 所以一条 effect 就够，不必逐处埋点（与上面置顶那条同一个理由）。
    */
   useEffect(() => installUiTracking(), [])
+  useEffect(() => installKeyboardHoverMode(), [])
   useEffect(() => {
     setUiPage(tab)
     track('tab', { to: tab })

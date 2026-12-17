@@ -3683,8 +3683,9 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
    *
    * # 图标由调用方给
    *
-   * 切片器那张表里这一项挂 `presets`（书签 = 一份工艺预设），MKP 那两张表不传 ——
-   * 那两张表里它永远不出现（见上），形状上也就不动它们。
+   * 会出现这一项的地方都挂 `presets`（书签 = 一份工艺预设）：切片器本地表，
+   * 以及切片器档的云端表（云端那批 .json 正是 BBS 工艺预设）。MKP 档整表都是
+   * toml，`bbsWhyNot` 恒有话说，这一项永远不出现，无需传。
    */
   const bbsEntries = (row: PresetTableRow, icon?: IconName): ContextMenuEntry[] => {
     if (bbsWhyNot(row) !== undefined) return []
@@ -3957,6 +3958,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
   /** 「参数对比」布局：先勾一份，再勾一份，底栏「对比」进台（也支持直接右键「多选…」选好再对比）。 */
   const compareEntry = (row: PresetTableRow): ContextMenuEntry => ({
     id: 'compare',
+    icon: 'compare',
     label: tr('presets.page.menu.compare'),
     onSelect: () => startCompareSelect(row),
   })
@@ -4026,7 +4028,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
             label: tr('presets.page.menu.copyLink'),
             onSelect: () => copyLink(row),
           },
-          ...bbsEntries(row),
+          ...bbsEntries(row, 'presets'),
         ] satisfies ContextMenuEntry[]
       }
       const label =
@@ -4059,13 +4061,18 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
           : undefined
       const disabled = whyNot ?? busyWhy('download', row.rowKey, action === 'update')
       return [
-        {
-          id: 'download',
-          icon: 'download',
-          label,
-          disabled,
-          onSelect: () => download(row),
-        },
+        /* BBS 工艺这一档的「下载」操作列那颗就够；右键只留「下载不放入」 */
+        ...(row.kind === 'bbs_profile'
+          ? []
+          : [
+              {
+                id: 'download',
+                icon: 'download',
+                label,
+                disabled,
+                onSelect: () => download(row),
+              },
+            ]),
         /*
          * **只落文件、不放进切片器**（同一个行级动作的另一种结果）。
          * 两件事都成立才列：这一行真有下载 / 更新可点（判据与上面那项同一条
@@ -4077,6 +4084,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
           ? [
               {
                 id: 'downloadOnly',
+                icon: 'download',
                 label: tr(
                   action === 'update'
                     ? 'presets.page.menu.updateNoPlace'
@@ -4096,7 +4104,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
           label: tr('presets.page.menu.copyLink'),
           onSelect: () => copyLink(row),
         },
-        ...bbsEntries(row),
+        ...bbsEntries(row, 'presets'),
       ]
     }
 
@@ -4139,7 +4147,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
             onSelect: () => runUse(row),
           }
       /*
-       * **「复制后处理脚本」**：抄的是**这一行**那一份（作者排它第二）。
+       * **「复制后处理脚本」**：抄的是**这一行**那一份，放在一级菜单。
        *
        * # 寻址：点名这一行的落点（`row.path`），不再按 (机型, 版本) 找
        *
@@ -4159,8 +4167,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
       const scriptWhyNot = stateOf(row).scriptWhyNot
       const scriptEntry: ContextMenuEntry = {
         id: 'script',
-        /* 挂图标（作者：「复制脚本的也需要图标」）—— 用 `copy`（两份纸）：
-           它本来就是为"复制"做的，现在归这一项；下面「复制」（复制文件）那一项空着 */
+        /* 两份纸 = 抄脚本；下面「复制文件」用 `fileCopy`，两者字形分开 */
         icon: 'copy',
         label: tr('presets.page.menu.copyScript'),
         disabled: scriptWhyNot,
@@ -4217,9 +4224,8 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
       /* 文件操作子菜单：编辑正文、复制脚本 / 文件、重命名、在访达中显示 */
       const fileOps: ContextMenuEntry[] = [
         ...(derived.canEdit
-          ? ([{ id: 'edit', label: tr(EDIT_TEXT.cell), onSelect: () => openEdit(row) }] satisfies ContextMenuEntry[])
+          ? ([{ id: 'edit', icon: 'doc', label: tr(EDIT_TEXT.cell), onSelect: () => openEdit(row) }] satisfies ContextMenuEntry[])
           : []),
-        scriptEntry,
         {
           id: 'copy',
           icon: 'fileCopy',
@@ -4322,9 +4328,8 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
       ]
 
       /*
-       * 一级菜单（2026-12-16 作者「右键菜单稍微压到一级」）：文件操作不再藏二级，
-       * 用一条分隔线成组平铺在一级；图标仍按「相邻交替」排布，条件项不抢图标。
-       * 分组：使用 → 参数/更新/对比 → 文件操作 → 移入回收站 → 更多。
+       * 一级菜单分组：使用 → 参数/更新/对比 → 文件操作（二级）→ 移入回收站 →
+       * 多选 / 更多（二级）。每一项都挂图标，条件项来不来都不影响其余行的图标槽。
        */
       return [
         useEntry,
@@ -4339,8 +4344,14 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
         ...updateEntries,
         ...(canCompare(row) ? [compareEntry(row)] : []),
         { separator: true },
-        ...fileOps,
-        { separator: true },
+        scriptEntry,
+        {
+          id: 'file',
+          icon: 'folder',
+          label: tr('presets.page.menu.group.file'),
+          submenu: fileOps,
+          onSelect: () => {},
+        },
         {
           id: 'remove',
           icon: 'trash',
@@ -4407,7 +4418,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
       ...(canCompare(row) ? [compareEntry(row)] : []),
       /* 同上：`satisfies` 是给条件表达式补上下文类型用的，不是装饰 */
       ...(canEdit
-        ? ([{ id: 'edit', label: tr(EDIT_TEXT.cell), onSelect: () => openEdit(row) }] satisfies ContextMenuEntry[])
+        ? ([{ id: 'edit', icon: 'doc', label: tr(EDIT_TEXT.cell), onSelect: () => openEdit(row) }] satisfies ContextMenuEntry[])
         : []),
       /*
        * 「打开所在文件夹」在这张表里是**两条**：切片器配置在磁盘上

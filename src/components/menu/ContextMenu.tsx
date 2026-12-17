@@ -23,11 +23,12 @@
  * 不可逆的确认由调用方用居中模态框问（预设页的 `removeAsk`）：
  * 位置固定、遮罩铺满内容区、Esc / 取消能退；菜单点完就关，不再挡路。
  *
- * # 二级子菜单（Hover Intent + 安全三角）
+ * # 二级子菜单（Hover Intent + 安全三角 + 点击钉住）
  *
- * 悬停带 `submenu` 的项经过约 110ms Hover Intent 才展开（键盘右方向键/回车立即展开并聚焦）；
- * 指针从一级项移向子菜单时按 `menuGeometry` 的安全走廊判断是否保持，离开走廊才关闭，
- * 不使用简单的关闭延迟；子菜单优先向右展开、右侧放不下翻到左侧。
+ * 悬停带 `submenu` 的项经过约 110ms Hover Intent 展开，指针离开安全走廊就关；
+ * 点击那一项（或键盘右方向键 / 回车）展开则钉住，鼠标移开也不收，
+ * 再点一次 / Esc / 左方向键 / 点外面才收。钉住时不设悬停锚点，走廊判据不参与。
+ * 子菜单优先向右展开、右侧放不下翻到左侧，并向内压住父菜单一段。
  *
  * # 图标悬停放大
  *
@@ -68,6 +69,9 @@ const ICON_MS = 160
 /** Hover Intent：悬停多久才展开二级菜单 */
 const SUBMENU_HOVER_MS = 110
 
+/** 二级菜单向内压住父菜单的宽度 */
+const SUBMENU_OVERLAP = 12
+
 interface OpenSub {
   itemId: string
   entries: ContextMenuEntry[]
@@ -76,6 +80,8 @@ interface OpenSub {
   top: number
   ready: boolean
   byKeyboard: boolean
+  /** 点击 / 键盘展开：不按悬停走廊关闭 */
+  pinned: boolean
 }
 
 function scaleIcon(row: HTMLElement | null, to: number): void {
@@ -211,6 +217,7 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
       submenu: { width: subEl.offsetWidth, height: subEl.offsetHeight },
       edge: EDGE,
       gap: 2,
+      overlap: SUBMENU_OVERLAP,
     })
     setOpenSub((latest) =>
       latest === null || latest.itemId !== cur.itemId
@@ -235,11 +242,11 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
   }, [openSub?.ready, openSub?.itemId, openSub?.byKeyboard])
 
   const openSubmenu = useCallback(
-    (item: ContextMenuItem, byKeyboard: boolean, anchor: MenuPoint | null) => {
+    (item: ContextMenuItem, byKeyboard: boolean, anchor: MenuPoint | null, pinned = false) => {
       if (item.submenu === undefined || item.submenu.length === 0) return
       clearHoverTimer()
-      if (!byKeyboard) anchorRef.current = anchor
-      else anchorRef.current = null
+      /* 钉住与键盘展开都没有悬停锚点：走廊判据不参与关闭 */
+      anchorRef.current = byKeyboard || pinned ? null : anchor
       const subEntries = item.submenu
       const firstActionable = subEntries.some(
         (e) => !isSeparator(e) && e.disabled === undefined,
@@ -255,6 +262,7 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
         top: 0,
         ready: false,
         byKeyboard,
+        pinned,
       })
     },
     [clearHoverTimer],
@@ -278,7 +286,7 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
     }
   }, [open])
 
-  /* 子菜单打开期间追踪指针：走廊内保持，离开走廊关闭 */
+  /* 悬停展开的子菜单：走廊内保持，离开走廊关闭；钉住的按显式动作收 */
   useEffect(() => {
     if (!open || openSub === null || !openSub.ready) return
     const onMove = (e: globalThis.MouseEvent) => {
@@ -290,9 +298,9 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
       if (triggerEl === null) return
       const pointer: MenuPoint = { x: e.clientX, y: e.clientY }
       const inTrigger = triggerEl.contains(e.target as Node)
-      if (inTrigger) anchorRef.current = pointer
-      /* 键盘展开没有鼠标锚点：不按几何关闭，交给方向键 / Esc / 点外面 */
-      if (anchorRef.current === null) return
+      if (inTrigger && !cur.pinned) anchorRef.current = pointer
+      /* 钉住 / 键盘展开没有鼠标锚点：交给再次点击 / 方向键 / Esc / 点外面 */
+      if (cur.pinned || anchorRef.current === null) return
       const ok = inSafeCorridor({
         pointer,
         anchor: anchorRef.current,
@@ -318,13 +326,13 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
   const pick = (item: ContextMenuItem) => {
     if (item.disabled !== undefined) return
     if (item.submenu !== undefined && item.submenu.length > 0) {
-      const triggerEl = buttonOf(ref.current, item.id)
-      const r = triggerEl?.getBoundingClientRect()
-      openSubmenu(
-        item,
-        false,
-        r !== undefined && r !== null ? { x: r.right, y: r.top + 8 } : null,
-      )
+      const cur = openSubRef.current
+      if (cur !== null && cur.itemId === item.id && cur.pinned) {
+        closeSub()
+        return
+      }
+      /* 点开即钉住：鼠标移开不收，再点一次才收 */
+      openSubmenu(item, false, null, true)
       return
     }
     onClose()
@@ -335,9 +343,11 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
   const onItemEnter = (e: ReactMouseEvent<HTMLButtonElement>, item: ContextMenuItem) => {
     scaleIcon(e.currentTarget, ICON_HOVER)
     const point: MenuPoint = { x: e.clientX, y: e.clientY }
+    const cur = openSubRef.current
+    /* 钉住期间悬停不改状态：鼠标路过别的一级项也不收、不切 */
+    if (cur?.pinned === true) return
     if (item.submenu !== undefined && item.submenu.length > 0) {
       if (item.disabled !== undefined) return
-      const cur = openSubRef.current
       if (cur !== null && cur.itemId === item.id) {
         anchorRef.current = point
         return
@@ -372,7 +382,6 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
       return
     }
     /* 无子菜单的一级项：已开着的子菜单若不在走廊里就关 */
-    const cur = openSubRef.current
     if (cur !== null) {
       const popEl = ref.current
       const subEl = subRef.current
@@ -398,13 +407,9 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
     if (item.submenu !== undefined && pendingItem.current === item.id) clearHoverTimer()
   }
 
-  /** 二级菜单自身悬停：清除等待中的一级展开计时 */
-  const onSubEnter = (e: ReactMouseEvent<HTMLElement>) => {
+  /** 二级菜单自身悬停：只清掉等待中的一级展开计时 */
+  const onSubEnter = () => {
     clearHoverTimer()
-    if (openSubRef.current?.byKeyboard === true && anchorRef.current === null) {
-      /* 鼠标进入键盘打开的子菜单：给一个锚点，之后离开走廊会正常关闭 */
-      anchorRef.current = { x: e.clientX, y: e.clientY }
-    }
   }
 
   /** 方向键在能点的项之间走（禁用项和分隔线都跳过），Esc 关，Tab 不陷进去 */
@@ -431,7 +436,7 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
       const item = items.find((i) => i.id === focusedItem)
       if (item !== undefined && item.submenu !== undefined && item.disabled === undefined) {
         e.preventDefault()
-        openSubmenu(item, true, null)
+        openSubmenu(item, true, null, true)
       }
       return
     }
@@ -440,7 +445,7 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
         const item = items.find((i) => i.id === focusedItem)
         if (item !== undefined && item.submenu !== undefined && item.disabled === undefined) {
           e.preventDefault()
-          openSubmenu(item, true, null)
+          openSubmenu(item, true, null, true)
         }
       }
       return

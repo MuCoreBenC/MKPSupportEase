@@ -894,12 +894,12 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* 「应用」按钮的失败说明（作者：不编成功）：errorText 的人话 + traceId，与项目红同值 */
+/* 「使用」按钮的失败说明（作者：不编成功）：errorText 的人话 + traceId，与全站失败同一档红 */
 .applyError {
   margin: 10px 0 0;
   font-size: 11.5px;
   line-height: 1.7;
-  color: #d13438;
+  color: var(--danger);
   font-variant-numeric: tabular-nums;
 }
 

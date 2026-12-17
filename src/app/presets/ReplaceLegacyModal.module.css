@@ -67,7 +67,7 @@
 }
 
 .error {
-  color: var(--danger-ink, var(--danger));
+  color: var(--danger);
   font-size: 12px;
   line-height: 1.5;
 }

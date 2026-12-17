@@ -81,14 +81,27 @@ impl Drop for DownloadGuard {
 /// 下载前的统一兼容闸：三个下载入口共用。索引就绪即严格模式，只放行
 /// 解析器选出的兼容版本；索引未就绪时回退（老目录照常工作）。
 /// 返回该文件的 AssetRelease（含实际版本/Tag），供来源记录追溯。
+/// 报错里点名是哪一类：`MKP 预设` / `切片器配置`，词从文案表来，内核不拼中文。
+/// 只放类型词不放文件名 —— 通知卡一行装不下整条长文件名；是哪一份由行 / 通知上下文说。
+fn file_kind_label(file: &runtime::catalog::CatalogFile) -> String {
+    match file.kind.as_str() {
+        runtime::catalog::kind::PRESET => messages::text("ui.ipc.catalog.kind.mkp", &[]),
+        runtime::catalog::kind::BBS_CONFIG => messages::text("ui.ipc.catalog.kind.slicer", &[]),
+        _ => file.kind.clone(),
+    }
+}
+
 pub(crate) fn gate_catalog_file(
     catalog: &runtime::Catalog,
     file: &runtime::catalog::CatalogFile,
 ) -> Result<Option<runtime::catalog::AssetRelease>, AppError> {
+    /* 报错要说清是哪一类没下成（MKP 预设还是切片器配置），不能只说「这份预设」 */
+    let label = file_kind_label(file);
+    let name = label.as_str();
     /* catalog 级兼容闸先于任何取字节：这一代目录本构建读不了就不下载。 */
     if runtime::asset_resolver::gate_catalog(catalog).is_err() {
         return Err(
-            AppError::not_supported(messages::text("ui.ipc.catalog.incompatible", &[]))
+            AppError::not_supported(messages::text("ui.ipc.catalog.incompatible", &[("name", name)]))
                 .with_message_code("E_CATALOG_INCOMPATIBLE_001"),
         );
     }
@@ -120,7 +133,7 @@ pub(crate) fn gate_catalog_file(
             if release.sha256 != expected {
                 return Err(AppError::not_supported(messages::text(
                     "ui.ipc.catalog.releaseMismatch",
-                    &[],
+                    &[("name", name)],
                 ))
                 .with_message_code("E_CATALOG_RELEASE_MISMATCH_001"));
             }
@@ -151,7 +164,8 @@ pub(crate) fn gate_catalog_file(
             } else {
                 ("ui.ipc.catalog.incompatible", "E_CATALOG_INCOMPATIBLE_001")
             };
-            Err(AppError::not_supported(messages::text(key, &[])).with_message_code(code))
+            Err(AppError::not_supported(messages::text(key, &[("name", name)]))
+                .with_message_code(code))
         }
     }
 }
@@ -2822,6 +2836,10 @@ mod tests {
             Some("E_CATALOG_RELEASE_UNAVAILABLE_001")
         );
         assert!(!err.message.contains("不支持当前客户端"));
+        /* 报错点名对象：MKP 预设 / 切片器配置不能混；只放类型词，不放长文件名 */
+        assert!(err.message.contains("MKP 预设"), "{}", err.message);
+        assert!(!err.message.contains("A1-fast.toml"), "{}", err.message);
+        assert!(err.message.len() < 40, "报错太长，通知卡装不下：{}", err.message);
     }
 
     #[test]
