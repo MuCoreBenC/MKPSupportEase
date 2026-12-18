@@ -95,7 +95,7 @@ export function judgeArtifactBoundary(filesInput, opts = {}) {
 
   /* R1 —— 交付目录既能由正式发布（带账本）提交，也能由普通同步（与源/生成器同批）提交；
          两样都没有才是测试残留。 */
-  if (delivery.length > 0 && ledger.length === 0 && source.length === 0 && !generator) {
+  if (delivery.length > 0 && ledger.length === 0 && source.length === 0 && !generator && opts.allowSnapshot !== true) {
     problems.push({
       id: 'R1',
       title: '交付目录变了，但源没变、发布账本也没变 —— 这批产物不是生成同步也不是正式发布',
@@ -189,6 +189,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const argv = process.argv.slice(2)
   const staged = argv.includes('--staged')
   const stdinMode = argv.includes('--stdin-files')
+  /* pre-commit 在 file-truth/data-spaces 通过之后运行：允许只有生成的交付/清单快照。 */
+  const allowSnapshot = argv.includes('--allow-snapshot')
   const baseArg = argv.indexOf('--base')
   const base = baseArg >= 0 ? (argv[baseArg + 1] ?? 'origin/main') : process.env.CHECK_BASE || 'origin/main'
   const allow = process.env.ALLOW_PRESET_ARTIFACTS === '1'
@@ -212,7 +214,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     process.exit(1)
   }
 
-  const judged = judgeArtifactBoundary(got.files)
+  const judged = judgeArtifactBoundary(got.files, { allowSnapshot })
   const { problems, counts } = judged
   const total = judged.files.length
 

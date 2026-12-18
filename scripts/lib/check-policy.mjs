@@ -343,7 +343,7 @@ export function planChecks({ mode, changedFiles = [], baseMissing = false } = {}
       steps = [
         cloneStep(STEP_DEFS['file-truth']),
         cloneStep(STEP_DEFS['data-spaces']),
-        cloneStep(STEP_DEFS['artifact-boundary'], { args: ['scripts/check-artifact-boundary.mjs', '--staged'] }),
+        cloneStep(STEP_DEFS['artifact-boundary'], { args: ['scripts/check-artifact-boundary.mjs', '--staged', '--allow-snapshot'] }),
       ]
     }
   } else if (mode === 'pre-push') {
