@@ -60,8 +60,11 @@
  * 源码登记（`src` / `../crates`）**保留**：build.rs 重跑只做几次 `git` 调用
  * （毫秒级）；只要它输出的 `GIT_COMMIT` 不变，cargo 就不会因此重编。
  *
- * 另两个"时刻会漂"的地方也一并登记：
- * - `.git/HEAD` / `.git/index`：切分支、暂存、提交后提交号要能反映出来；
+ * ★ 不再登记 `.git/HEAD` / `.git/index`（2026-12-18）：每次 `git add`/`git commit`/
+ *   `git status` 刷新 index 都会让 build.rs 重跑；当工作区 dirty 状态变化时
+ *   `GIT_COMMIT`（带 `-dirty` 后缀）随之变化，导致**与源码无关的全量重编译**——
+ *   只同步预设数据（生成物提交）也会每次都重编两分多钟。构建指纹的提交号只需在
+ *   源码/config 变化触发重建时更新；数据快照提交不应触发 Rust 代码重编。
  * - `Cargo.toml`：改了依赖或版本，指纹也该更新。
  */
 fn main() {
@@ -71,9 +74,7 @@ fn main() {
     /* 切档必须重编：同一条命令 + 缓存不能沿用上一次的构建类型。 */
     println!("cargo:rerun-if-env-changed=MKPSE_BUILD_KIND");
     println!("cargo:rerun-if-changed=../workbench/data-space.json");
-    println!("cargo:rerun-if-changed=../workbench/bootstrap.json");
-    println!("cargo:rerun-if-changed=../.git/HEAD");
-    println!("cargo:rerun-if-changed=../.git/index");
+    println!("cargo:rerun-if-changed=../workbench/data-spaces.json");
     println!("cargo:rerun-if-changed=Cargo.toml");
     // 源码也登记：build.rs 因此会随源码重跑（它只做几次 git 调用，毫秒级）。
     // **但它不再注入时间戳** —— 所以这个重跑不会让整个 crate 失效重编（见上）。
