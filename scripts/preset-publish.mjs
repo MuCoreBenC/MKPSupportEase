@@ -95,7 +95,7 @@ function printRemotes(states) {
 }
 
 function dirtyOutsideAllowed() {
-  const r = git(REPO, ['status', '--porcelain=v1', '-z', '--untracked-files=all'])
+  const r = git(REPO, ['status', '--porcelain=v1', '-z', '--untracked-files=all'], { raw: true })
   if (!r.ok) return []
   const allowed = [
     'preset-data/production/delivery/',

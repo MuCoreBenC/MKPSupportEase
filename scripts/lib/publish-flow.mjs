@@ -10,16 +10,17 @@
 import { spawnSync } from 'node:child_process'
 
 export function sh(repo, cmd, args, opts = {}) {
+  const { raw = false, ...spawnOpts } = opts
   const r = spawnSync(cmd, args, {
     cwd: repo,
     encoding: 'utf8',
     maxBuffer: 16 * 1024 * 1024,
-    ...opts,
+    ...spawnOpts,
   })
   return {
     ok: r.status === 0,
     status: r.status,
-    out: (r.stdout ?? '').trim(),
+    out: raw ? (r.stdout ?? '') : (r.stdout ?? '').trim(),
     err: (r.stderr ?? '').trim(),
   }
 }
