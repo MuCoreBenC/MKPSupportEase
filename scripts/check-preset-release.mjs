@@ -1,15 +1,21 @@
 #!/usr/bin/env node
 /**
- * 预设发布 PR 闸门的纯函数判定（M4）。
+ * 预设发布闸（Tag + 账本一致性，只读本地文件）。
  *
- * 普通代码 PR 不跑这些检查（由调用方按 changed files 决定是否调用）。
- * 本脚本只读本地文件，不联网、不写盘，输出逐项 pass/fail 与进程退出码。
+ * 口径（2026-12-18 普通同步 / 正式发布分离后）：
+ * - 账本自身的结构、Tag 唯一性、条目身份始终检查；
+ * - `--strict`（正式发布：`publish-tag.json` 同批变更时由 CI / 发布链路传入）：
+ *   账本摘要 `catalogHash` 必须等于当前 `catalog.json` 的摘要；
+ * - 不带 `--strict`（普通同步提交的「已生成、未发布」快照）：
+ *   允许目录摘要领先账本，只校验账本内部一致（catalogHash 与最新条目摘要一致），
+ *   并在输出里标注「目录为未发布生成快照」。不得要求修改 publish-tag / 建正式 Tag。
  *
- * 用法：node scripts/check-preset-release.mjs [--all]
- *   --all  即使没有 presets/** 变更也跑检查（本地自检用）
+ * 用法：node scripts/check-preset-release.mjs [--strict]
+ *   --all 保留为兼容写法（与不带参数等价：总是执行检查）
  */
 
 import { readFileSync, existsSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -21,17 +27,7 @@ const TAG_BOOK = join(PRODUCTION_ROOT, 'publish-tag.json')
 const CATALOG = join(DELIVERY, 'catalog.json')
 const LEGACY_BOOK = join(PRODUCTION_ROOT, 'publish-serial.json')
 
-let bad = 0
-const check = (name, ok, detail) => {
-  console.log(`  ${ok ? '✓' : '✗'} ${name}${detail ? ` —— ${detail}` : ''}`)
-  if (!ok) bad += 1
-}
-
-const changes = process.argv.slice(2)
-const forceAll = changes.includes('--all')
-const changed = changes.filter((a) => !a.startsWith('--'))
-
-/** 变更里是否命中预设发布路径（由 CI 传入 changed files）。 */
+/** 变更里是否命中预设发布相关路径（供测试 / 其他脚本使用；CLI 不靠它决定跑不跑）。 */
 export function isPresetRelease(changedFiles) {
   return changedFiles.some(
     (p) =>
@@ -44,7 +40,10 @@ export function isPresetRelease(changedFiles) {
   )
 }
 
-/** 纯函数：给定账本与目录文本，给出逐项判定。 */
+/**
+ * 纯函数：给定账本与目录文本，返回 [判据名, 是否通过, 说明] 列表。
+ * opts: { catalogDigest, strict, allowEmpty }
+ */
 export function judgePresetRelease(tagBookText, catalogText, opts = {}) {
   const out = []
   let book, catalog
@@ -65,8 +64,10 @@ export function judgePresetRelease(tagBookText, catalogText, opts = {}) {
   out.push(['账本代次为 2', book.tagSchema === 2, `实际 ${book.tagSchema}`])
   out.push(['无旧序号账本参与', opts.legacyAbsent !== false, 'publish-serial.json 不得被读取'])
 
-  const tags = Array.isArray(book.entries) ? book.entries.map((e) => e.tag) : []
+  const entries = Array.isArray(book.entries) ? book.entries : []
+  const tags = entries.map((e) => e.tag)
   out.push(['账本 Tag 唯一', new Set(tags).size === tags.length])
+
   const releases = Array.isArray(catalog.assetReleases) ? catalog.assetReleases : []
   const releaseTags = releases.map((r) => r.tag).filter(Boolean)
   out.push(['目录 Tag 唯一', new Set(releaseTags).size === releaseTags.length])
@@ -77,34 +78,65 @@ export function judgePresetRelease(tagBookText, catalogText, opts = {}) {
       out.push([`资产 ${r.assetKey ?? '?'} 身份完整`, false, 'tag / sha256 缺一不可'])
     }
   }
-  /* 账本没有任何正式 Tag = 还没发布过：catalogHash 是切换点的历史快照，
-     与当前目录未必同代，不作为发布闸判据。有 Tag 时才要求摘要一致。 */
-  if (tags.length > 0 && book.catalogHash) {
-    out.push(['账本摘要与目录一致', book.catalogHash === opts.catalogDigest, ''])
+
+  /* 账本内部一致：catalogHash 应记的是最新条目的摘要。 */
+  const latest = entries[entries.length - 1]
+  if (latest && book.catalogHash && latest.contentDigest) {
+    out.push([
+      '账本摘要与最新条目一致',
+      book.catalogHash === latest.contentDigest,
+      book.catalogHash === latest.contentDigest
+        ? ''
+        : `账本 ${String(book.catalogHash).slice(0, 12)} ≠ 最新条目 ${String(latest.contentDigest).slice(0, 12)}`,
+    ])
+  }
+
+  /* 账本与当前目录：正式发布必须同代；普通同步允许目录领先账本（已生成未发布）。 */
+  if (tags.length > 0 && book.catalogHash && opts.catalogDigest) {
+    const same = book.catalogHash === opts.catalogDigest
+    if (opts.strict) {
+      out.push(['账本摘要与目录一致', same, same ? '' : '正式发布必须账本与目录同代'])
+    } else if (same) {
+      out.push(['账本摘要与目录一致', true])
+    } else {
+      out.push([
+        '目录为未发布生成快照',
+        true,
+        `账本 ${String(book.catalogHash).slice(0, 12)} · 目录 ${String(opts.catalogDigest).slice(0, 12)}`,
+      ])
+    }
   }
   return out
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  console.log('\n预设发布闸门（Tag + SHA）\n')
-  if (!forceAll && !isPresetRelease(changed)) {
-    console.log('  非预设发布 PR（无 presets/** 变更）—— 跳过版本/Tag 检查\n')
-    process.exit(0)
+function main() {
+  const strict = process.argv.includes('--strict')
+  const bad = []
+  const check = (name, ok, detail) => {
+    console.log(`  ${ok ? '✓' : '✗'} ${name}${detail ? ` —— ${detail}` : ''}`)
+    if (!ok) bad.push(name)
   }
+  console.log('\n预设发布闸（Tag + 账本一致性）\n')
   check('旧序号账本不存在', !existsSync(LEGACY_BOOK))
   check('Tag 账本存在', existsSync(TAG_BOOK))
   check('目录存在', existsSync(CATALOG))
   if (existsSync(TAG_BOOK) && existsSync(CATALOG)) {
     const bookText = readFileSync(TAG_BOOK, 'utf8')
     const catalogText = readFileSync(CATALOG, 'utf8')
-    const { createHash } = await import('node:crypto')
     const digest = createHash('sha256').update(catalogText).digest('hex')
     const results = judgePresetRelease(bookText, catalogText, {
       catalogDigest: digest,
+      strict,
       allowEmpty: true,
     })
     for (const [name, ok, detail] of results) check(name, ok, detail)
   }
-  console.log(`\n${bad === 0 ? '✓ 预设发布闸门通过' : `✗ 预设发布闸门失败：${bad} 项`}\n`)
-  process.exit(bad === 0 ? 0 : 1)
+  console.log(
+    `\n${bad.length === 0 ? '✓ 预设发布闸通过' : `✗ 预设发布闸失败：${bad.length} 项`}${strict ? '（正式发布口径：账本与目录同代）' : ''}\n`,
+  )
+  process.exit(bad.length === 0 ? 0 : 1)
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  main()
 }

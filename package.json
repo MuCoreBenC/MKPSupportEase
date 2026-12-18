@@ -20,7 +20,7 @@
     "check:remotes": "node scripts/check-remote-parity.mjs",
     "repro:legacy:fixture": "node scripts/make-legacy-repro.mjs",
     "debug-ids": "node scripts/gen-debug-ids.mjs",
-    "lint": "eslint . && stylelint \"src/**/*.css\" && node scripts/check-locate.mjs && node scripts/check-release-readiness.mjs --static && node scripts/check-pr.mjs && node scripts/check-copy.mjs && node scripts/check-modal-layers.mjs && node scripts/check-no-factory-defaults.mjs && node scripts/check-window-config.mjs && node scripts/check-data-spaces.mjs && node scripts/check-file-truth.mjs && node scripts/check-catalog-compat.mjs && node scripts/check-debug-ids.mjs",
+    "lint": "eslint . && stylelint \"src/**/*.css\" && node scripts/check-locate.mjs && node scripts/check-release-readiness.mjs --static && node scripts/check-pr.mjs && node scripts/check-copy.mjs && node scripts/check-modal-layers.mjs && node scripts/check-no-factory-defaults.mjs && node scripts/check-window-config.mjs && node scripts/check-data-spaces.mjs && node scripts/check-file-truth.mjs && node scripts/check-catalog-compat.mjs && node scripts/check-debug-ids.mjs && npm run check:policy",
     "test": "vitest run",
     "qa": "node scripts/qa/run.mjs",
     "qa:legacy": "node scripts/qa/run.mjs --legacy",
@@ -49,8 +49,10 @@
     "check:web": "node scripts/check/run.mjs web",
     "check:rust": "node scripts/check/run.mjs rust",
     "check:rust-windows": "node scripts/check/run.mjs rust-windows",
+    "check:data": "node scripts/check/run.mjs data",
+    "check:full": "node scripts/check/run.mjs full",
     "check:build": "node scripts/check/run.mjs build",
-    "check:all": "node scripts/check/run.mjs all",
+    "check:policy": "node scripts/check-hook-policy.mjs && node --test scripts/check/check-policy.test.mjs",
     "check:i18n": "node scripts/check-i18n.mjs",
     "check:copy": "node scripts/check-copy.mjs",
     "probe:release-hook": "node scripts/check/release-hook-probe.mjs",
@@ -62,6 +64,7 @@
     "clean:target": "./scripts/clean-target.sh",
     "pr": "node scripts/pr.mjs",
     "ship": "node scripts/ship.mjs",
+    "preset:sync": "node scripts/preset-sync.mjs",
     "preset:publish": "node scripts/preset-publish.mjs"
   },
   "dependencies": {

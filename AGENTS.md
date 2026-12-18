@@ -23,10 +23,16 @@
   `mkp/presets/*.toml`、随包 `crates/preset/assets/presets/*.toml` 与
   `src-tauri/src/runtime/catalog.generated.json`；不许手工改交付目录和清单。
   交付空间只有 `production`：分支即隔离，不再有 development / testing 空间。
-- 唯一发布入口：`npm run preset:publish`（默认预演零写入；`--confirm` 生成→检查→提交→
-  快进推送当前功能分支；只允许功能分支，禁止 main / force）。
-- 闸：`check-file-truth.mjs`、`check-data-spaces.mjs` 等只读检查；`scripts/hooks/pre-commit`
-  闸⑧只检查、不自动生成/修改产物。生成器失败或检查失败就停，不许自动改生成物凑绿。
+- **两条链路彻底分离**（2026-12-18）：
+  - 普通预设同步 `npm run preset:sync`（默认预演零写入；`--confirm` 生成 → 只读数据/SHA 校验
+    → 提交「已生成、未发布」快照 → 快进推送当前功能分支）。它**不得**调用 `presets publish`、
+    **不得**修改 `preset-data/production/publish-tag.json`、不得建正式 Tag 或做正式发布审计。
+  - 正式预设发布唯一入口 `npm run preset:publish`（默认预演零写入；`--confirm` 走正式发布事务：
+    审计 → 写账本/Tag → 提交 → 快进推送当前功能分支；只允许功能分支，禁止 main / force）。
+    它不是 `preset:sync` 的某个参数，两者脚本与执行链独立；正式 Tag 只由它 / `ship` 推进。
+- 闸：`check-file-truth.mjs`、`check-data-spaces.mjs`、`check-artifact-boundary.mjs` 等只读检查；
+  `scripts/hooks/pre-commit` 闸⑧只检查、不自动生成/修改产物。生成器失败或检查失败就停，
+  不许自动改生成物凑绿。
 - AI 改过预设源 TOML / 交付字节后，必须同笔生成、对齐发布凭据（工作台「更新发布凭据」或
   `presets generate`）、跑 `presets verify`；不许手改 `manifest.json`，也不许把
   「凭据失效」当成可发布的正常状态。
@@ -98,11 +104,34 @@
 - 正式目录生成后必须自检 revision、补齐发布版本并推到两端 main 分支（见 `docs/PRESET-WORKFLOW.md` §2a）。
 - 双远端提交用 `npm run check:remotes` 只读核对；分歧就先对齐，不许 force push。
 
+**检查触发规则唯一来源是 `scripts/lib/check-policy.mjs`**（Hook / `preset:sync` / `run.mjs` /
+`ci-plan.mjs` 都消费它，别处不得再写第二套路径分类）：
+
+- 按**本次实际变更**判定（暂存区 / pre-push 本次推送范围 `remote_sha..local_sha` / PR diff）；
+  不许用 `origin/main...HEAD` 的分支累计历史决定检查范围。
+- 日常流程（pre-commit / pre-push / `preset:sync`）只允许快速白名单：
+  **不跑 `cargo test`、不调 `check:rust` / `check:web` / `check:full`、不碰 `presets publish`**。
+- 全量测试只在显式 `npm run check:full`（唯一全量入口；`check:all` 已退役）与 CI 运行。
+- 永久行为验收表（由 `scripts/check/check-policy.test.mjs` 与 `scripts/check-hook-policy.mjs`
+  持续验证，改动必须让它们仍绿）：
+
+| 修改内容 | 必须执行 | 不应该执行 |
+| --- | --- | --- |
+| 只改参数 / TOML | 生成、SHA、数据检查 | Rust 全量测试、正式发布 |
+| 改预设生成逻辑 | 生成器测试、数据检查 | 软件完整发版 |
+| 改 Rust 代码 | 相关 Rust 检查（fmt + 按 package 限定的 clippy） | 无条件重复全量测试 |
+| 改前端代码 | 相关前端检查 | 无关 Rust 检查 / 测试 |
+| PR 合并到 main | 完整集成检查 | — |
+| 正式交付 | 版本、Tag、发布审计（仅显式入口） | — |
+
 ```text
 presets check      # 结构 / 引用 / 交付约束
 presets diff       # 盘上与"真生成会写成什么"的差异
-presets generate   # 刷新交付产物（不推进发布序号）
+presets generate   # 刷新交付产物（不推进发布序号 / Tag）
 presets verify     # catalog / manifest / 账本 / SHA 一致性
+npm run preset:sync            # 日常同步：生成 + 数据校验 + 普通提交推送（不写账本）
+npm run preset:publish         # 正式发布：预演；--confirm 走正式发布事务
+npm run check:full             # 显式全量（web + rust 含 cargo test）；日常流程不得调用
 ```
 
 `diff` 有差异不算失败（退出码 0），但必须看过。
@@ -111,7 +140,8 @@ presets verify     # catalog / manifest / 账本 / SHA 一致性
 
 不许手改 `preset-data/production/delivery/catalog.json`、`manifest.json`、
 `preset-data/production/publish-tag.json`，也不许伪造 `revision` / `catalogId`。
-它们只由单一生成器与 `preset:publish` 发布事务产生。
+`catalog` / `manifest` 由单一生成器产生（普通同步 `preset:sync` 可提交生成未发布快照）；
+`publish-tag.json` 只由正式发布事务 `preset:publish` 产生。
 
 ## 3.5 三层生成物不许顺手带上
 
@@ -123,17 +153,19 @@ presets/…（唯一权威源）→ 单一生成器一次产出：
 ```
 
 - 测试时生成过、不想发 ⇒ `git restore`，别提交。
-- 真要发 ⇒ `npm run preset:publish -- --confirm`（生成 → 检查 → 目录与账本同一笔提交 → 快进推送功能分支）。
-- 闸：`npm run check:artifacts`（pre-push + CI）。预设正式发布只有 `preset:publish` 一条路；软件发版只有 `ship`。
+- 普通同步 `npm run preset:sync -- --confirm`（生成 → 数据校验 → 提交「生成未发布」快照 → 快进推送功能分支；交付与 `presets/` 源同批，`publish-tag.json` 不动）。
+- 真要正式发布 ⇒ `npm run preset:publish -- --confirm`（生成 → 检查 → 目录与账本同一笔提交 → 快进推送功能分支）。
+- 闸：`npm run check:artifacts`（pre-commit / pre-push 本次推送范围 + CI）。普通同步只有 `preset:sync` 一条路；正式预设发布只有 `preset:publish` 一条路；软件发版只有 `ship`。
 
 ## 4. 序号只由发布推进
 
-| 动作 | 推进 `publishSerial` |
+| 动作 | 推进 `publishSerial` / 正式 Tag |
 |---|---|
-| 改源 TOML / `presets generate` / `publish --dry-run` | 否 |
-| `presets publish` | 是（唯一一处） |
+| 改源 TOML / `presets generate` / `preset:sync` / `publish --dry-run` | 否 |
+| `presets publish`（仅经 `npm run preset:publish -- --confirm`） | 是（唯一一处） |
 
-"生成成功"≠"发布了"。不得因为检查通过、测试通过就升级为发布。
+"生成成功"≠"发布了"。`preset:sync` 只提交「已生成、未发布」快照，不推进发布身份；
+不得因为检查通过、测试通过就升级为发布。
 
 ## 4.5 软件版本（客户端 `.app`）
 
@@ -282,8 +314,13 @@ docs/PRESET-UPDATE-SPEC.md   「动作 × 决定 → 状态」的唯一规格
 
 ### 8.2 测试只跑改动相关的；全量要先问
 
-- 只跑对应模块的 `cargo test <模块>`、改到的文件的 eslint / tsc、相关的那几条 vitest。
-- 跑全量**先问**，并说清为什么非全量不可；跑完贴数字（`753 + 1271`），不要只说"绿了"。
+- 日常提交 / 推送 / 预设同步只跑快速白名单（由 `scripts/lib/check-policy.mjs` 决定）：
+  改 TOML 跑数据检查、改 Rust 只跑 fmt + 按 package 限定的 clippy、改前端跑相关前端检查。
+  不许把 `cargo test` / `check:rust` / `check:web` / `check:full` 加回 Hook 或普通脚本。
+- 全量测试只在显式 `npm run check:full` 或 CI 运行；AI 不得在普通流程自调 `check:full`。
+  跑全量**先问**，并说清为什么非全量不可；跑完贴数字（`753 + 1271`），不要只说"绿了"。
+- 定向验证仍可直接跑对应模块的 `cargo test <模块>`、改到的文件的 eslint / tsc、相关 vitest；
+  不得为了通过检查临时修改 Hook、跳过检查或删除失败记录。
 - 版本 / 发布 / 更新链的改动、交付前最后一次，按 §2 走全量。
 
 ### 8.3 临时文件放 `.scratch/`

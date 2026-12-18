@@ -579,22 +579,25 @@ GitHub 事后复制。反过来会产生"清单已宣告、Gitee 还没有包"�
 
 ---
 
-## 11. 推 PR 之前：先在本地跑一遍 CI 那几条
+## 11. 推 PR 之前：变更触发什么检查（唯一规则在 `scripts/lib/check-policy.mjs`）
 
-CI 的 rust job 会把 `cargo fmt --all -- --check` 与 `clippy -D warnings` 各跑一遍。这两样
-不打包、不跑测试，本地十几秒到一分钟就能出结论 —— 推到云端等三五分钟才发现"少一个换行"
-"测试里写了 `std::fs::write`"，代价全花在往返上。
+日常提交 / 推送只跑**本次实际变更**对应的快速白名单（钩子自动，不跑 `cargo test`）：
+pre-commit 看暂存区，pre-push 看 stdin 的 `remote_sha..local_sha`，不再看
+`origin/main...HEAD` 的分支累计历史。
 
-| 改动落在 | 推 PR 前跑 | 现在谁在跑 |
+| 改动落在 | 日常（pre-commit / pre-push）自动跑 | 什么时候跑全量 |
 |---|---|---|
-| `*.rs` / `Cargo.toml` / `Cargo.lock` | `npm run check:rust` | **pre-push 闸⑩自动跑**（只在本次推送范围动了 Rust 时） |
-| `src/**` 前端 | `npm run lint` | 人 / AI 手动 |
-| `presets/` 那三层生成物 | `npm run check:artifacts` | pre-push 闸⑧自动跑 |
-| 任何 | `npm test`（按改动范围挑） | 人 / AI 手动 |
-| 版本号 | `npm run version:check` | pre-push 闸⑨自动跑 |
+| `presets/**` / 交付产物 | 数据/SHA/产物边界只读检查（快速） | 显式 `npm run check:full` 或 CI 数据闸 |
+| `*.rs` / `Cargo.toml` / `Cargo.lock` | `cargo fmt --all --check` + 按受影响 package 限定的 `cargo clippy` + 寻址扫描 | CI 的 `check:rust` / 显式 `check:full`（含 `cargo test`） |
+| `src/**` 前端 | `tsc -b` + 变更文件的 eslint / stylelint | CI 的 `check:web`（lint / build） |
+| `scripts/**` / `.github/**` | Hook 策略扫描 + 策略自测（`check:policy`） | 显式 `npm run check:full` / CI |
+| 版本号文件 | `version.mjs check` | CI / `ship` |
 
-- **不要等 CI 红了才修格式。** 闸⑩ 与 CI 是同一份命令（`package.json` 的 `check:rust`），
-  本地红 == CI 红。改完再推，别拿 `ALLOW_RUST_CHECK=1` 混过去。
+- **不要等 CI 红了才修格式。** pre-push 的 Rust 静态检查与 CI 的 `fmt` / `clippy` 同一条命令口径，
+  改完再推，别拿 `ALLOW_RUST_CHECK=1` 混过去。
+- **全量测试只在显式 `npm run check:full`（唯一全量入口，`check:all` 已退役）与 CI 运行**；
+  `scripts/check-hook-policy.mjs` 会拦住把 `cargo test` / `check:rust` / `check:web` / `check:full`
+  加回 Hook 或普通脚本的改动。
 - **clippy 那条最常踩的**：测试里造文件也要走 `crate::fsx::atomic::atomic_write`。
   `clippy.toml` 把 `std::fs::write` / `File::create` 列进 `disallowed-methods`，
   全仓只有 `fsx/atomic.rs` 开一个洞。

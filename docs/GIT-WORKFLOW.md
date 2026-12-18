@@ -12,7 +12,7 @@
 
 ---
 
-## 1. 本地八道闸
+## 1. 本地闸门
 
 装法：`npm install` 会触发 `prepare` → `scripts/setup-hooks.mjs`，把 `core.hooksPath` 指到
 版本化的 `scripts/hooks`。**不是复制进 `.git/hooks`** —— 复制是单向快照，改了判据不重装就等于没改。
@@ -27,6 +27,24 @@
 | ⑤ | `pre-push` | tag 名与 `package.json` 不符 / 是轻量 tag / 不在 main 上 | `ALLOW_TAG_MISMATCH=1` |
 | ⑥ | `pre-commit` | 分支名没有 `feat/ fix/ refactor/ chore/ docs/ style/` 前缀 | `ALLOW_ANY_BRANCH=1` |
 | ⑦ | `pre-commit` | `.env*`、私钥（`*.pem` / `*.p12` / `id_rsa*`）、>2MB 的非 `public/` 文件 | `ALLOW_BIG_OR_SECRET=1` |
+| ⑧ | `pre-commit` / `pre-push` | 本次变更触发的快速检查（数据 / 产物边界等，由 `check-policy` 决定） | `ALLOW_PRESET_ARTIFACTS=1`（只放产物边界） |
+| ⑨ | `pre-push` | 版本号策略（`version.mjs check`） | 无 |
+| ⑩ | `pre-push` | 本次推送范围动了 Rust ⇒ fmt + 按 package 限定的 clippy（**不含 cargo test**） | `ALLOW_RUST_CHECK=1` |
+| ⑪ | `pre-push` | 界面文案（`check-copy.mjs`） | 无 |
+
+**变更触发规则唯一来源是 `scripts/lib/check-policy.mjs`**，Hook 只做安全闸 + 留痕，真正选检查的是
+`scripts/check/hook-gate.mjs`：
+
+- 范围只取**本次实际变更**：pre-commit 看暂存区；pre-push 读 stdin 的
+  `remote_sha..local_sha`（新分支按 `origin/main` 的 merge-base）。**不许用
+  `origin/main...HEAD` 的分支累计历史**决定检查范围。
+- 日常 Hook 只允许快速白名单：不跑 `cargo test`，不调 `check:rust` / `check:web` / `check:full`，
+  不进入 `presets publish` 正式发布事务。全量测试只在显式 `npm run check:full` 与 CI 运行。
+- 防回归：`scripts/check-hook-policy.mjs` 扫描 Hook / `preset:sync` / `package.json` 越权入口，
+  `scripts/check/check-policy.test.mjs` 验证四类模拟变更与推送范围；两者挂在 `npm run lint`
+  （`npm run check:policy`），改坏规则会当场红。
+- 每次执行打印 `[i/n] 阶段 运行中/完成 耗时 · 已通过/失败`、心跳（无输出时报进程仍在运行 +
+  已耗时 + 最近输出）与退出码；同一时间只允许一个检查任务（`.git/mkp-check-run.lock`）
 
 几条容易踩的细节：
 
@@ -125,30 +143,31 @@ npm run pr -- --merge   # 等 CI 全绿后 squash 合并
 （`rust-windows` 实测 20 分钟）。所以先在本地把所有能红的跑完，再推。
 
 ```bash
-# ① 本地把闸跑完（这一步省下的是整轮 CI，不是几分钟）
-cargo test --workspace                              # 默认 feature
-cargo test -p mkp-support-ease --features workbench # ★ 少了这条，CI 的 rust job 会红
-cargo clippy --workspace --all-targets
-cargo fmt --all --check
-npm run lint
-npm run presets -- check && npm run presets -- diff
+# ① 日常提交 / 推送的快速检查由 pre-commit / pre-push 自动按本次变更触发，
+#    不需要（也不允许）手动把全量测试接回日常流程。
+#    发布 / 交付前需要完整集成检查时（作者明确要求）才跑显式全量：
+npm run check:full
 
-# ② 提交（工作区必须干净，见 §4.3 的三道闸）
+# ② 改预设参数：普通同步（预演 → 确认；生成未发布快照，不改 publish-tag）
+npm run preset:sync            # 零写入预演
+npm run preset:sync -- --confirm
+
+# ③ 提交（工作区必须干净，见 §4.3 的三道闸）
 git add -A <路径>
 git commit -m "..."
 
-# ③ 要发数据就现在发 —— 它会自己 commit + push（见 §4.4）
-npm run presets -- publish --dry-run     # 先给人看
-npm run presets -- publish --confirm
+# ④ 要正式发布预设（推进正式 Tag / 账本）才走这个入口（见 §4.4）
+npm run preset:publish -- --dry-run
+npm run preset:publish -- --confirm
 
-# ④ 版本号 + 预览包
+# ⑤ 版本号 + 预览包
 npm run version:ensure
 git add version.toml package.json src-tauri/Cargo.toml src-tauri/tauri.conf.json Cargo.lock
 git commit -m "chore(version): 进待交付的预览号 x.y.z-preview.N"
 npm run tauri -- build
 node scripts/local-release.mjs
 
-# ⑤ 一次 push，然后建 PR / 合并
+# ⑥ 一次 push，然后建 PR / 合并
 git push -u origin HEAD
 npm run pr -- --merge
 ```
@@ -177,15 +196,16 @@ npm run pr -- --list        # 看还有哪些 PR 开着（收旧 PR 用）
 | `preview:build` 的第二次 | 号从 `preview.1` 自己变成 `preview.2` | 它读本地清单算"下一个待交付号"。**同一个号只编一次**；重编用 `npm run tauri -- build` + `node scripts/local-release.mjs` |
 | `presets publish` 自己推送 | 分支上凭空多一个提交、CI 多跑一轮 | 见 §4.4，把它排在最后一次 push 之前 |
 
-### 4.4 会自动提交 / 推送的三处
+### 4.4 会自动提交 / 推送的几处
 
 | 命令 | 提交 | 推送 | 建 PR |
 | --- | --- | --- | --- |
-| `presets publish --confirm` | 是 | **是** | 否（没配发布账户） |
+| `preset:sync --confirm` | 是（生成未发布快照，普通提交） | **是** | 否 |
+| `preset:publish --confirm`（经 `presets publish`） | 是（正式发布，写账本/Tag） | **是** | 否（没配发布账户） |
 | `preview:build` 的 `version:ensure` | 否 | 否 | 否 |
-| `release` | 是 | 是 | 是 |
+| `release` / `ship` | 是 | 是 | 是 |
 
-所以 `presets publish` **不能**当"攒批中的一步"：它推的那一下会把当前分支上
+所以 `preset:sync` / `preset:publish` **不能**当"攒批中的一步"：它们推的那一下会把当前分支上
 所有未推的提交一起带上去。要省轮次就把排在它后面的改动先做完，或者接受多一轮。
 
 ### 4.5 时间账（2026-11-12 实测；阶段耗时口径见 RELEASE-RUNBOOK §7）
@@ -200,8 +220,13 @@ npm run pr -- --list        # 看还有哪些 PR 开着（收旧 PR 用）
 | `tauri build`（增量） | 2–3m | |
 
 `ci.yml` 对同分支连续 push 开了 `cancel-in-progress` —— 旧的会取消，但**新的一轮从头跑**。
-另有变更分类：只动 `presets/delivery/` 或文档时跳过编译与测试（job 仍 success），
-所以纯数据发布很便宜。
+变更分类由 `scripts/check/ci-plan.mjs`（消费 `check-policy`）给出：
+- **PR**：只动预设数据 / 文档 ⇒ 跳过 Rust 编译与测试、跳过 web 全量，只跑数据检查与产物边界
+  （job 仍 success）；改 Rust ⇒ rust / rust-windows 跑完整 `check:rust`；改前端 / 脚本 ⇒ web 跑完整
+  `check:web`；
+- **push 到 main**：完整集成检查（web + rust + rust-windows 全跑）；
+- 预设发布闸：普通「生成未发布」快照（账本未动）按非严格口径通过；只有 `publish-tag.json`
+  同批变更（正式发布）才要求账本与目录同代。
 
 ## 4b. 版本号什么时候才用
 

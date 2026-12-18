@@ -79,18 +79,12 @@ fi
 SIZE_LIMIT=2097152 # 2 MiB
 secret_hits=
 big_hits=
-asset_source_staged=0
 
 saved_ifs=$IFS
 set -f # 关掉 glob，文件名里的 * ? [ ] 不能被展开
 IFS='
 '
 for f in $(git -c core.quotepath=false diff --cached --name-only --diff-filter=ACM); do
-  case "$f" in
-    presets/assets.toml|presets/assets/*|presets/machines/*|presets/bundles.toml)
-      asset_source_staged=1
-      ;;
-  esac
   base=${f##*/}
 
   case "$base" in
@@ -146,19 +140,16 @@ if [ -n "$secret_hits" ] || [ -n "$big_hits" ]; then
 fi
 
 # ---------- 闸⑧：产物与源一致性（只读检查，不偷偷生成/修改） ----------
-# 旧链的"提交时自动 sync 并 git add"已删除：生成器只由发布/生成命令运行，
-# 钩子只检查交付产物与 presets/ 源是否一致、结构是否合规。
-artifact_staged=$(git diff --cached --name-only 2>/dev/null \
-  | grep -Eq '^(presets/|preset-data/production/|crates/preset/assets/presets/|src-tauri/src/runtime/catalog\.generated\.json)' && echo 1 || echo 0)
-if [ "$artifact_staged" = "1" ]; then
+# 判据在 scripts/lib/check-policy.mjs（pre-commit 模式）：
+#   - 只有暂存区命中预设源 / 交付产物 / 生成物时才跑；
+#   - 只做只读数据检查（file-truth / data-spaces / 产物边界），不跑 Rust/Web 测试；
+#   - 生成器只由 `npm run preset:sync` / 正式发布命令运行，钩子不自动改盘。
+preset_gate_staged=$(git diff --cached --name-only 2>/dev/null \
+  | grep -Eq '^(presets/|preset-data/production/|crates/preset/assets/presets/|src-tauri/src/runtime/catalog\.generated\.json|workbench/built\.json)' && echo 1 || echo 0)
+if [ "$preset_gate_staged" = "1" ]; then
   if command -v node >/dev/null 2>&1; then
-    echo "  闸⑧：检测到交付/生成物改动，只读检查文件真相源与交付结构…" >&2
-    if ! node scripts/check-file-truth.mjs >&2; then
-      echo "  闸⑧：交付产物与 presets/ 源不一致 —— 先跑生成器 / preset:publish，禁止手改生成物。" >&2
-      fail=1
-    fi
-    if ! node scripts/check-data-spaces.mjs >&2; then
-      echo "  闸⑧：交付空间结构检查未通过。" >&2
+    if ! node scripts/check/hook-gate.mjs pre-commit; then
+      echo "  闸⑧：提交前的数据一致性检查未通过（不要手改生成物凑绿）。" >&2
       fail=1
     fi
   else

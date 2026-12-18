@@ -1,7 +1,9 @@
 > 2026-12-18 现行口径：唯一权威源 `presets/`，唯一正式交付面 `preset-data/production/delivery/`；
 > 单一生成器一次产出交付目录 + 随包产物；旧 `presets/delivery/`、`gen-catalog`、`sync-shared-assets`
-> 与 `workbench/bootstrap.json` 已退役。预设发布入口 `npm run preset:publish`（默认预演，`--confirm` 执行）。
-> 下文如仍有旧命令/旧路径描述，以本段为准。
+> 与 `workbench/bootstrap.json` 已退役。
+> 两条独立链路：普通预设同步 `npm run preset:sync`（生成 → 数据/SHA 校验 → 普通提交推送，**不改
+> `publish-tag.json` / 不建正式 Tag / 不做正式发布审计**）；正式预设发布 `npm run preset:publish`
+> （默认预演，`--confirm` 走正式发布事务）。下文如仍有旧命令/旧路径描述，以本段为准。
 
 # 预设工作流：改 TOML → 生成 → 发布
 
@@ -12,18 +14,20 @@
 
 ```text
 源文件改动        presets/*.toml（人 / AI 直接改）
-生成目录变化      presets generate —— 交付产物与 catalog 重算
-正式发布          presets publish —— 唯一推进 publishSerial 的动作
+生成目录变化      presets generate —— 交付产物与 catalog 重算（生成未发布）
+普通同步          npm run preset:sync —— 生成 + 校验 + 普通提交推送（不推进正式 Tag）
+正式发布          npm run preset:publish —— 走 presets publish，唯一推进 publishSerial / 正式 Tag
 ```
 
 改了源 TOML 而忘了生成，**不会**让程序宣称云端有新版本；生成完而没发布，
 **不会**让任何客户端看到新版本。这三件事在盘上是三个不同的状态。
+普通同步提交的「已生成、未发布」快照与正式发布是两个独立入口，不是同一个脚本的两个参数。
 
 > 只是要"编三个客户端试一下"，看 [`SOP-BUILD-THREE.md`](SOP-BUILD-THREE.md)，不在这条发布链上。
 
 ## 1. 命令
 
-| 命令 | 做什么 | 写盘 | 推进序号 | 退出码 |
+| 命令 | 做什么 | 写盘 | 推进序号 / Tag | 退出码 |
 |---|---|---|---|---|
 | `presets check` | 跑发布闸（结构 / 引用 / 交付约束） | 否 | 否 | 0 / 2 |
 | `presets generate [--all]` | 跑生成器、重算 catalog | 是 | **否** | 0 / 2 |
@@ -31,7 +35,9 @@
 | `presets credentials` | 按盘上真字节重写 manifest（与工作台按钮同一内核） | 是 | 否 | 0 / 1 |
 | `presets verify` | catalog / manifest / 账本 / SHA 一致性 | 否 | 否 | 0 / 1 |
 | `presets publish --dry-run` | 预演说会写成第几号 | **否** | 否 | 0 / 2 |
-| `presets publish` | 正式发布事务 | 是 | **是** | 0 / 1 / 2 |
+| `presets publish` | 正式发布事务（只经 `npm run preset:publish -- --confirm` 调用） | 是 | **是** | 0 / 1 / 2 |
+| `npm run preset:sync` | 普通同步：生成 → 数据/SHA 校验 → 提交生成未发布快照 → 快进推送（预演零写入，`--confirm` 执行） | 是（确认时） | **否** | 0 / 1 |
+| `npm run preset:publish` | 正式发布入口（预演零写入，`--confirm` 走正式发布事务） | 是（确认时） | **是** | 0 / 1 |
 | `npm run check:artifacts` | 产物边界：开发产物有没有混进正式交付 | 否 | 否 | 0 / 1 |
 
 - **stdout** 一行 JSON（脚本 / AI 解析），**stderr** 人话摘要。
@@ -53,12 +59,26 @@ cargo run --bin presets --features workbench -- publish
 1. 改 presets/ 下的源 TOML（随便改，AI 也一样）
 2. presets check        闸有没有红
 3. presets diff         哪些产物会变
-4. presets generate     需要时刷新（序号不动）
+4. presets generate     需要时刷新（序号 / Tag 不动）
 5. presets verify       盘上还自洽吗
 ```
 
+要提交这批「已生成、未发布」的改动，走独立入口：
+
+```bash
+npm run preset:sync              # 预演零写入（计划 + 待生成差异 + 工作区状态）
+npm run preset:sync -- --confirm # 生成 → 数据/SHA 校验 → 普通提交 → 快进推送当前功能分支
+```
+
+`preset:sync` 不调用 `presets publish`、不改 `publish-tag.json`、不建正式 Tag、不跑 Rust 全量测试；
+提交信息是普通同步语义。要推进正式 Tag / 发布账本，另走 `npm run preset:publish -- --confirm`。
+
+改生成器代码本身（`crates/preset/**`、`src-tauri/src/workbench/**`、`src-tauri/src/bin/presets.rs`）不在
+`preset:sync` 的白名单里：把生成器改动与它重新生成的产物放进同一笔普通提交，推送时会自动触发
+Rust 静态检查（fmt + clippy）与数据检查；生成器测试由 CI 的 `rust` job 跑。
+
 第 4 步之后 `catalog.json` 的 `revision` 会变（内容变了），但
-`publishSerial` **不变** —— 那正是"改了但没发"的盘上样子。
+`publishSerial` / 正式 Tag **不变** —— 那正是"改了但没发"的盘上样子。
 
 **改过预设字节（包括 AI 改 `presets/assets/**` / `presets/**/*.toml` 后生成）必须同笔做完
 第 4、5 步。** 工作台里盘上字节变了、`manifest.json` 的 SHA / size 没跟上，就会显示
@@ -83,6 +103,9 @@ cargo run --bin presets --features workbench -- publish
 `stale` 一格。不要靠删用户数据来证明下发成功。
 
 ## 3. 发布事务的状态顺序
+
+本节只属于**正式发布**（`npm run preset:publish -- --confirm` 调 `presets publish`）。
+普通同步 `npm run preset:sync` 不进入本事务：不写发布账本、不推进序号 / Tag、不做发布审计。
 
 ```text
 ⓪ 草稿干净？                       脏 ⇒ 拒（零副作用）

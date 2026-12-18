@@ -1,13 +1,17 @@
 /**
- * 预设发布 / 软件发版共用的发布流程辅助（只读检查、分支守卫、远端快进核对）。
+ * 发布流程共用辅助（分支守卫、远端状态、快进推送）。
  *
  * 约束：
  * - 只允许当前功能分支；拒绝 main 与 detached HEAD，不 force、不覆盖远端。
  * - 推送前核对远端分支是不是本地 HEAD 的祖先（缺对象时只 fetch 到 FETCH_HEAD）；
  *   不是祖先立即停止。
- * - 检查器只读：不自动修改生成物凑绿。
+ * - 推送走 `runner.runStep` 实时输出；不再用 spawnSync 整段缓冲等结束。
+ *
+ * 普通同步（`preset-sync.mjs`）与正式发布（`preset-publish.mjs`）只共用这里的
+ * 低层 git 查询/推送辅助；两条链路的入口、步骤计划、是否写账本完全分开。
  */
 import { spawnSync } from 'node:child_process'
+import { runStep } from './runner.mjs'
 
 export function sh(repo, cmd, args, opts = {}) {
   const { raw = false, ...spawnOpts } = opts
@@ -78,31 +82,24 @@ export function remoteStates(repo, branch, remotes = ['origin', 'gitee']) {
   })
 }
 
-export const READONLY_CHECKS = [
-  'scripts/check-data-spaces.mjs',
-  'scripts/check-file-truth.mjs',
-  'scripts/check-catalog-compat.mjs',
-  'scripts/check-release-source.mjs',
-]
-
-export function runReadonlyChecks(repo, checks = READONLY_CHECKS) {
-  return checks.map((script) => {
-    const r = sh(repo, 'node', [script])
-    return { script, ok: r.ok, out: r.out, err: r.err }
-  })
-}
-
-/** 推送前只允许快进；返回每个远端的结果（不 force）。 */
-export function pushFastForward(repo, branch, remotes = ['origin', 'gitee']) {
+/**
+ * 推送前只允许快进；每个远端流式输出（不 force）。
+ * 返回每个远端的结果数组（调用方 await）。
+ */
+export async function pushFastForward(repo, branch, remotes = ['origin', 'gitee'], opts = {}) {
   const results = []
-  for (const remote of remotes) {
+  const log = opts.log ?? ((s) => process.stderr.write(`${s}\n`))
+  for (let i = 0; i < remotes.length; i += 1) {
+    const remote = remotes[i]
     const got = remoteBranchHead(repo, remote, branch)
     if (!got.ok) {
       results.push({ remote, ok: false, detail: `读不到远端 ${remote}：${got.error}` })
+      log(`  ✗ 推送 ${remote}/${branch}：读不到远端（${got.error}）`)
       continue
     }
     if (got.head === headSha(repo)) {
       results.push({ remote, ok: true, detail: 'already up to date' })
+      log(`  ✓ 推送 ${remote}/${branch}：already up to date`)
       continue
     }
     if (got.head) {
@@ -111,6 +108,7 @@ export function pushFastForward(repo, branch, remotes = ['origin', 'gitee']) {
         const fetch = git(repo, ['fetch', '--no-tags', remote, `refs/heads/${branch}`])
         if (!fetch.ok) {
           results.push({ remote, ok: false, detail: `fetch 失败：${fetch.err || fetch.out}` })
+          log(`  ✗ 推送 ${remote}/${branch}：fetch 失败（${fetch.err || fetch.out}）`)
           continue
         }
       }
@@ -121,16 +119,26 @@ export function pushFastForward(repo, branch, remotes = ['origin', 'gitee']) {
           ok: false,
           detail: `远端 ${remote}/${branch} (${got.head.slice(0, 8)}) 不是本地 HEAD 的祖先 —— 拒绝覆盖`,
         })
+        log(`  ✗ 推送 ${remote}/${branch}：远端不是本地 HEAD 的祖先，拒绝覆盖`)
         continue
       }
     }
-    const push = git(repo, ['push', remote, `HEAD:refs/heads/${branch}`])
+    const r = await runStep(
+      {
+        id: `push-${remote}`,
+        label: `推送 ${remote}/${branch}`,
+        command: `git push ${remote} HEAD:refs/heads/${branch}`,
+        cmd: 'git',
+        args: ['push', remote, `HEAD:refs/heads/${branch}`],
+      },
+      { index: i + 1, total: remotes.length, cwd: repo, quiet: Boolean(opts.quiet), log },
+    )
     results.push({
       remote,
-      ok: push.ok,
-      detail: push.ok ? 'pushed (fast-forward)' : push.err || push.out,
+      ok: r.ok,
+      detail: r.ok ? 'pushed (fast-forward)' : r.lastOutput || `退出码 ${r.exitCode}`,
     })
-    if (!push.ok) break
+    if (!r.ok) break
   }
   return results
 }

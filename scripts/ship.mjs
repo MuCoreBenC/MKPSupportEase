@@ -77,7 +77,7 @@ const confirmed = args.includes('--confirm')
 function kernel(passArgs) {
   const out = execFileSync(
     'cargo',
-    ['run', '--quiet', '--bin', 'ship', '--features', 'workbench', '--', ...passArgs],
+    ['run', '--bin', 'ship', '--features', 'workbench', '--', ...passArgs],
     {
       cwd: REPO,
       encoding: 'utf8',
