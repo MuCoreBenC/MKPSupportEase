@@ -502,6 +502,7 @@ export const en: Record<StringKey, string> = {
   'settings.advanced.sourceLabel': 'Preset data source',
   'settings.advanced.branchLabel': 'Update branch',
   'settings.advanced.branchNote': 'Switching reads the catalog from the new branch and leaves local preset files untouched.',
+  'settings.advanced.branchDefault': 'Default branch',
   'settings.advanced.branchPlaceholder': 'Empty uses the default branch',
   'settings.advanced.branchApply': 'Switch branch',
   'settings.advanced.sourceNote': 'In mainland China, Gitee is more reliable.',

@@ -4065,6 +4065,12 @@ text_zh_tw = "資料來源地址只認 http:// 或 https://，填進來的是 {t
 text_ja = "データソースのアドレスは http:// または https:// のみ。入力されたのは {trimmed}"
 params = ["trimmed"]
 
+["ui.runtime.source.458"]
+text = "分支列表读不出来"
+text_en = "Cannot read the branch list"
+text_zh_tw = "讀不出分支列表"
+text_ja = "ブランチ一覧を読み取れません"
+
 ["ui.runtime.state.458"]
 text = "读不到使用中状态"
 text_en = "Cannot read the in-use state"

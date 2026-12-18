@@ -425,6 +425,7 @@ export const bridgeApi: MkpApi = {
   clearPresetSource: () => call('clearPresetSource', 'clear_preset_source'),
   setPresetBranch: (branch) =>
     call('setPresetBranch', 'set_preset_branch', { branch: branch ?? null }),
+  listPresetBranches: () => call('listPresetBranches', 'list_preset_branches'),
   /* 前端那两格偏好的出厂档（2026-11-18）：切片器 / 重新切片提示住在 localStorage，
      壳读不到 ⇒ 出厂值从 `presets/client-defaults.toml` 的 `[Client]` 段递过来 */
   getClientDefaults: () => call('getClientDefaults', 'get_client_defaults'),

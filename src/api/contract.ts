@@ -5142,6 +5142,9 @@ export interface MkpApi {
   /** 切换当前更新分支（与下载镜像分开） */
   setPresetBranch(branch: string | null): Promise<PresetSource>
 
+  /** 列出当前数据源远端仓库的分支（设置页「更新分支」下拉用） */
+  listPresetBranches(): Promise<string[]>
+
   /** 设置逻辑预设显示名（跨分支共享；不写实例文件） */
   setLogicalPresetName(logicalKey: string, name: string | null): Promise<{ displayName: string | null }>
 

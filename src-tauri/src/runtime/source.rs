@@ -797,6 +797,43 @@ pub fn current_identity(root: &Path) -> Result<Option<SourceIdentity>, AppError>
     Ok(super::source_identity::parse_identity(&url))
 }
 
+/// 列出当前源远端仓库的分支名（设置页「更新分支」下拉用）。
+///
+/// 内置 Gitee / GitHub 走各自公开 branches API；自建/自定义源没有统一接口，返回空列表。
+pub fn list_remote_branches(root: &Path) -> Result<Vec<String>, AppError> {
+    let Some(id) = current_identity(root)? else {
+        return Ok(Vec::new());
+    };
+    let url = match id.platform.as_str() {
+        "github" => format!(
+            "https://api.github.com/repos/{}/branches?per_page=100",
+            id.repo
+        ),
+        "gitee" => format!(
+            "https://gitee.com/api/v5/repos/{}/branches?per_page=100",
+            id.repo
+        ),
+        _ => return Ok(Vec::new()),
+    };
+    let bytes = real_fetch(&url, "branches.json")?;
+    parse_branch_names(&bytes)
+}
+
+/// 解析 branches API 的 JSON 数组（只取 `name`）。
+fn parse_branch_names(bytes: &[u8]) -> Result<Vec<String>, AppError> {
+    let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| {
+        AppError::corrupted(messages::text("ui.runtime.source.458", &[])).with_detail(e.to_string())
+    })?;
+    let arr = value.as_array().ok_or_else(|| {
+        AppError::corrupted(messages::text("ui.runtime.source.458", &[]))
+            .with_detail("响应不是 JSON 数组".to_owned())
+    })?;
+    Ok(arr
+        .iter()
+        .filter_map(|item| item.get("name").and_then(|n| n.as_str()).map(str::to_owned))
+        .collect())
+}
+
 /// 把入口解析成"远端在哪"。
 ///
 /// - 自定义（[`SourceEntry::Custom`]）：**探通时记下的那一份优先**

@@ -3822,6 +3822,10 @@ export const mockApi: MkpApi = {
     return null
   },
 
+  async listPresetBranches() {
+    return ['main', 'feat/preset-versioning-rework']
+  },
+
   async setPresetBranch(branch: string | null) {
     const base = (mockSource ?? {
       mode: 'gitee',

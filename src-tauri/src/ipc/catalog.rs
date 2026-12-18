@@ -927,6 +927,16 @@ pub async fn set_preset_branch(
     })
 }
 
+/// 列出当前数据源远端仓库的分支（设置页「更新分支」下拉用）。
+#[tauri::command]
+pub async fn list_preset_branches(app: AppHandle) -> Result<Vec<String>, AppError> {
+    traced("listPresetBranches", |_| {
+        let root = internal_root(&app)?;
+        runtime::online::require(&root)?;
+        runtime::source::list_remote_branches(&root)
+    })
+}
+
 /*
  * 「远端在哪」的解析（原来那个 `remote_base`）搬进了 `runtime::source`：
  * 第十七刀起入口有两种（手动根 / 内置 Bootstrap），解析要读 `source.json` ——

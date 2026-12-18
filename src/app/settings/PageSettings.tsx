@@ -585,6 +585,8 @@ export default function PageSettings({
   const [draft, setDraft] = useState('')
   /* 更新分支（与下载镜像分开）：留空 = 用镜像地址自带的分支 */
   const [branchDraft, setBranchDraft] = useState('')
+  /* 更新分支下拉的候选（当前数据源远端仓库的分支）；null = 读不到，退回手填输入框 */
+  const [branches, setBranches] = useState<string[] | null>(null)
   /*
    * 选「自定义地址」⇒ **光标直接落进输入框**：那一档选上只是展开、还没写盘，
    * 光标在那儿人才知道下一步是打字，而不是"点了一下什么都没发生"。
@@ -896,6 +898,27 @@ export default function PageSettings({
     void readOnline()
   }, [readOnline])
 
+  /*
+   * 更新分支的下拉候选：当前数据源是内置 Gitee / GitHub 时问后端要仓库分支；
+   * 自建 / 自定义源没有统一分支列表（后端回空数组），退回手填输入框。
+   * 失败不打断设置页：保持 null，控制权落回输入框。
+   */
+  useEffect(() => {
+    if (source?.mode === undefined || online === false) return
+    let alive = true
+    void api.listPresetBranches().then(
+      (list) => {
+        if (alive) setBranches(list)
+      },
+      () => {
+        if (alive) setBranches(null)
+      },
+    )
+    return () => {
+      alive = false
+    }
+  }, [source?.mode, online])
+
   /** 开关联网功能：立即落盘，写完拿回传值校准这一格。 */
   const pickOnline = async (next: boolean) => {
     if (onlineBusy) return
@@ -1052,6 +1075,25 @@ export default function PageSettings({
     } finally {
       setBusy(false)
     }
+  }
+
+  /** 切换更新分支（与下载镜像分开，只改读取来源的 ref，不动本地预设文件）。 */
+  const applyBranch = (value: string) => {
+    if (busy) return
+    setBusy(true)
+    setNote(null)
+    const next = value.trim() === '' ? null : value.trim()
+    void api.setPresetBranch(next).then(
+      (got) => {
+        setSource(got)
+        setBranchDraft(got?.branch ?? '')
+        setBusy(false)
+      },
+      (e: unknown) => {
+        setNote({ text: errorText(e), bad: true })
+        setBusy(false)
+      },
+    )
   }
 
   /*
@@ -1283,6 +1325,16 @@ export default function PageSettings({
   /* 生效的那一档不在选项里（源读不出来 / 演示后端没有内置源）⇒ 按第一项显示，
      不把 `github` 这种 id 原文露在触发器上 */
   const sourceShow = sourceOptions.some((o) => o.value === mode) ? mode : (sourceOptions[0]?.value ?? '')
+
+  /* 「更新分支」下拉：第一项是默认分支（空值 = 用镜像自带分支），后面是远端读到的分支；
+     当前分支不在列表里也补上，否则触发器会拿原文显示一个选项里没有的值 */
+  const branchOptions: FieldOption[] = [
+    { value: '', label: tr('settings.advanced.branchDefault') },
+    ...(branches ?? []).map((b) => ({ value: b, label: b })),
+    ...(branchDraft !== '' && !(branches ?? []).includes(branchDraft)
+      ? [{ value: branchDraft, label: branchDraft }]
+      : []),
+  ]
 
   /**
    * **换源之后广播一声**（2026-10-08 作者要求：地址保存即生效，**不许要求重启**）。
@@ -2225,37 +2277,31 @@ export default function PageSettings({
             </div>
           </div>
           <div className={s.ctl}>
-            <input
-              className={s.input}
-              value={branchDraft}
-              disabled={busy || online === false}
-              onChange={(e) => setBranchDraft(e.target.value)}
-              placeholder={tr('settings.advanced.branchPlaceholder')}
-              aria-label={tr('settings.advanced.branchLabel')}
-              data-debug-id="preset.source.branch"
-            />
-            <Btn
-              onClick={() => {
-                if (busy) return
-                setBusy(true)
-                setNote(null)
-                const next = branchDraft.trim() === '' ? null : branchDraft.trim()
-                void api.setPresetBranch(next).then(
-                  (got) => {
-                    setSource(got)
-                    setBranchDraft(got?.branch ?? '')
-                    setBusy(false)
-                  },
-                  (e: unknown) => {
-                    setNote({ text: errorText(e), bad: true })
-                    setBusy(false)
-                  },
-                )
-              }}
-              disabled={busy || online === false}
-            >
-              {tr('settings.advanced.branchApply')}
-            </Btn>
+            <span className={s.sourcePick} data-debug-id="preset.source.branch">
+              {branches !== null && branches.length > 0 ? (
+                <SelectField
+                  label={tr('settings.advanced.branchLabel')}
+                  options={branchOptions}
+                  value={branchDraft}
+                  disabled={busy || online === false}
+                  onChange={applyBranch}
+                />
+              ) : (
+                <input
+                  className={s.input}
+                  value={branchDraft}
+                  disabled={busy || online === false}
+                  onChange={(e) => setBranchDraft(e.target.value)}
+                  placeholder={tr('settings.advanced.branchPlaceholder')}
+                  aria-label={tr('settings.advanced.branchLabel')}
+                />
+              )}
+            </span>
+            {branches !== null && branches.length > 0 ? null : (
+              <Btn onClick={() => applyBranch(branchDraft)} disabled={busy || online === false}>
+                {tr('settings.advanced.branchApply')}
+              </Btn>
+            )}
           </div>
         </div>
 

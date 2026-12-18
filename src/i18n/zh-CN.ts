@@ -535,6 +535,7 @@ export const zhCN = {
   'settings.advanced.sourceLabel': '预设数据源',
   'settings.advanced.branchLabel': '更新分支',
   'settings.advanced.branchNote': '切换后按新分支读取目录，不影响本地预设文件。',
+  'settings.advanced.branchDefault': '默认分支',
   'settings.advanced.branchPlaceholder': '留空用默认分支',
   'settings.advanced.branchApply': '切换分支',
   'settings.advanced.sourceNote': '国内用 Gitee 更稳。',

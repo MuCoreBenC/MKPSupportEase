@@ -505,6 +505,7 @@ export const ja: Record<StringKey, string> = {
   'settings.advanced.sourceLabel': 'プリセットのデータソース',
   'settings.advanced.branchLabel': '更新ブランチ',
   'settings.advanced.branchNote': '切り替えると新しいブランチのカタログを読み込みます。ローカルのプリセットファイルは変わりません。',
+  'settings.advanced.branchDefault': '既定ブランチ',
   'settings.advanced.branchPlaceholder': '空欄で既定ブランチ',
   'settings.advanced.branchApply': 'ブランチを切替',
   'settings.advanced.sourceNote': '中国国内では Gitee が安定します。',

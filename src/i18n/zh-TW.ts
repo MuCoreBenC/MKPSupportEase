@@ -520,6 +520,7 @@ export const zhTW: Record<StringKey, string> = {
   'settings.advanced.sourceLabel': '預設資料來源',
   'settings.advanced.branchLabel': '更新分支',
   'settings.advanced.branchNote': '切換後按新分支讀取目錄，不影響本地預設檔案。',
+  'settings.advanced.branchDefault': '預設分支',
   'settings.advanced.branchPlaceholder': '留空用預設分支',
   'settings.advanced.branchApply': '切換分支',
   'settings.advanced.sourceNote': '中國境內用 Gitee 較穩定。',

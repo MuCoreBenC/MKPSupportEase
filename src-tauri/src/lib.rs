@@ -770,6 +770,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::catalog::get_preset_source,
         ipc::catalog::set_preset_source,
         ipc::catalog::set_preset_branch,
+        ipc::catalog::list_preset_branches,
         ipc::catalog::replace_legacy_preset,
         ipc::catalog::clear_preset_source,
         // 界面偏好（2026-10-12 深色模式那一刀）：主题（浅 / 深 / 跟随系统）——
@@ -1021,6 +1022,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::catalog::get_preset_source,
         ipc::catalog::set_preset_source,
         ipc::catalog::set_preset_branch,
+        ipc::catalog::list_preset_branches,
         ipc::catalog::replace_legacy_preset,
         ipc::catalog::clear_preset_source,
         // 界面偏好（2026-10-12）：主题 —— 与客户端那份清单一字不差
