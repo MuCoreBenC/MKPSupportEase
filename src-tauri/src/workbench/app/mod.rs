@@ -238,6 +238,7 @@ pub struct VerifyReport {
 pub fn verify_delivery(
     delivery_root: &std::path::Path,
     publish_root: &std::path::Path,
+    allow_unpublished: bool,
 ) -> Result<VerifyReport, AppError> {
     let mut report = VerifyReport::default();
     let catalog_path = delivery_root.join(self::delivery::NEW_CATALOG_FILE);
@@ -283,9 +284,11 @@ pub fn verify_delivery(
             }
         }
         Some(book) => {
-            if !book.matches_catalog(&bytes) {
+            if !book.matches_catalog(&bytes) && !allow_unpublished {
                 /* 账本只认 catalog 全文摘要：不匹配 = 生成过还没发布（常规中间态）。
-                序号已移除，不再拿号说事。 */
+                序号已移除，不再拿号说事。
+                功能分支普通同步（preset:sync）允许这种「已生成、尚未正式发布」快照；
+                正式发布后的严格校验才要求账本与目录同代。 */
                 report.problems.push(format!(
                     "目录已按当前源重算过，但还没发布（账本最新 Tag：{}）—— 发一次就同一代",
                     book.latest_tag.clone().unwrap_or_else(|| "无".to_owned())

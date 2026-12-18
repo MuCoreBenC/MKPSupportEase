@@ -80,6 +80,8 @@ fn run_cli() -> Result<i32, AppError> {
     let confirmed = rest.iter().any(|a| a == "--confirm");
     /* `publish --no-review`：只提交 + 推送当前分支，不建 PR/MR（脚本入口用）。 */
     let no_review = rest.iter().any(|a| a == "--no-review");
+    /* `verify --allow-unpublished`：功能分支普通同步允许「已生成、尚未正式发布」快照。 */
+    let allow_unpublished = rest.iter().any(|a| a == "--allow-unpublished");
     /* `reload --force`：确认丢弃影子树里未保存的编辑（2026-11-01） */
     let force = rest.iter().any(|a| a == "--force");
 
@@ -95,7 +97,7 @@ fn run_cli() -> Result<i32, AppError> {
         "generate" => cmd_generate(all),
         "credentials" => cmd_credentials(),
         "diff" => cmd_diff(),
-        "verify" => cmd_verify(),
+        "verify" => cmd_verify(allow_unpublished),
         "reload" => cmd_reload(force),
         "publish" => cmd_publish(dry_run, republish, confirmed, no_review),
         "normalize" => cmd_normalize(dry_run),
@@ -368,10 +370,10 @@ fn cmd_diff() -> Result<i32, AppError> {
 }
 
 /// **验证**：catalog / manifest / 账本 / SHA 一致性。**只读**。
-fn cmd_verify() -> Result<i32, AppError> {
+fn cmd_verify(allow_unpublished: bool) -> Result<i32, AppError> {
     let ctx = open_ctx()?;
     let root = delivery_root(&ctx);
-    let report = app_pkg::verify_delivery(&root, ctx.presets.root())?;
+    let report = app_pkg::verify_delivery(&root, ctx.presets.root(), allow_unpublished)?;
     let problems: Vec<String> = report.problems.clone();
     eprintln!(
         "{}：核对 {} 份文件",

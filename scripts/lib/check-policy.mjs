@@ -221,7 +221,7 @@ export function presetVerifyStep(kind = 'fast') {
     label: kind === 'fast' ? '校验交付一致性' : '正式发布·发布后校验',
     kind,
     cmd: 'node',
-    args: [...PRESET_CLI, 'verify'],
+    args: [...PRESET_CLI, 'verify', ...(kind === 'fast' ? ['--allow-unpublished'] : [])],
   }
 }
 
