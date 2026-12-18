@@ -1,9 +1,14 @@
 {
   "catalogSchema": 1,
-  "revision": "accca24755054875",
-  "catalogId": "support-ease",
-  "structureSignature": "2242174c52e8a9b6",
-  "sourceChannel": "official",
+  "revision": "add9f2bb69d63fd8",
+  "brands": [
+    {
+      "id": "Bambu Lab",
+      "name": "拓竹 (Bambu Lab)",
+      "nameEn": "Bambu Lab",
+      "logo": "bambu-lab-logo"
+    }
+  ],
   "machines": [
     {
       "id": "A1",
@@ -24,22 +29,22 @@
       "defaultPlateId": "single-latch-256",
       "dimensions": {
         "bedSize": {
-          "width": 260,
-          "depth": 255
+          "width": 260.0,
+          "depth": 255.0
         },
         "movementRange": {
-          "minX": -40,
-          "maxX": 260,
-          "minY": 0,
-          "maxY": 255,
-          "maxZ": 999
+          "minX": -40.0,
+          "maxX": 260.0,
+          "minY": 0.0,
+          "maxY": 255.0,
+          "maxZ": 999.0
         },
         "glueArea": {
-          "glueMinX": -40,
-          "glueMaxX": 260,
-          "glueMinY": 0,
-          "glueMaxY": 255,
-          "wipeX": 252
+          "glueMinX": -40.0,
+          "glueMaxX": 260.0,
+          "glueMinY": 0.0,
+          "glueMaxY": 255.0,
+          "wipeX": 252.0
         },
         "calibration": {
           "lShapeBaseX": 68.21,
@@ -53,7 +58,7 @@
           "zStartX": 68.21,
           "zStartY": 126.373
         },
-        "edgeZone": 10,
+        "edgeZone": 10.0,
         "flags": {
           "gcodeMarker": ";===== machine: A1",
           "hasSecondFan": false
@@ -136,22 +141,22 @@
       "defaultPlateId": "dual-latch-180",
       "dimensions": {
         "bedSize": {
-          "width": 180,
-          "depth": 180
+          "width": 180.0,
+          "depth": 180.0
         },
         "movementRange": {
-          "minX": -10,
-          "maxX": 180,
-          "minY": 0,
-          "maxY": 180,
-          "maxZ": 999
+          "minX": -10.0,
+          "maxX": 180.0,
+          "minY": 0.0,
+          "maxY": 180.0,
+          "maxZ": 999.0
         },
         "glueArea": {
-          "glueMinX": -10,
-          "glueMaxX": 180,
-          "glueMinY": 0,
-          "glueMaxY": 180,
-          "wipeX": 160
+          "glueMinX": -10.0,
+          "glueMaxX": 180.0,
+          "glueMinY": 0.0,
+          "glueMaxY": 180.0,
+          "wipeX": 160.0
         },
         "calibration": {
           "lShapeBaseX": 30.21,
@@ -165,7 +170,7 @@
           "zStartX": 30.21,
           "zStartY": 88.373
         },
-        "edgeZone": 10,
+        "edgeZone": 10.0,
         "flags": {
           "gcodeMarker": ";===== machine: A1 mini",
           "hasSecondFan": false
@@ -247,22 +252,22 @@
       "defaultPlateId": "single-latch-256",
       "dimensions": {
         "bedSize": {
-          "width": 256,
-          "depth": 256
+          "width": 256.0,
+          "depth": 256.0
         },
         "movementRange": {
-          "minX": 0,
-          "maxX": 255,
-          "minY": 0,
-          "maxY": 265,
-          "maxZ": 999
+          "minX": 0.0,
+          "maxX": 255.0,
+          "minY": 0.0,
+          "maxY": 265.0,
+          "maxZ": 999.0
         },
         "glueArea": {
-          "glueMinX": 0,
-          "glueMaxX": 255,
-          "glueMinY": 0,
-          "glueMaxY": 265,
-          "wipeX": 20
+          "glueMinX": 0.0,
+          "glueMaxX": 255.0,
+          "glueMinY": 0.0,
+          "glueMaxY": 265.0,
+          "wipeX": 20.0
         },
         "calibration": {
           "lShapeBaseX": 68.21,
@@ -276,7 +281,7 @@
           "zStartX": 68.21,
           "zStartY": 126.373
         },
-        "edgeZone": 10,
+        "edgeZone": 10.0,
         "flags": {
           "gcodeMarker": ";===== machine: P1",
           "hasSecondFan": true
@@ -305,48 +310,48 @@
         {
           "points": [
             [
-              0,
-              0
+              0.0,
+              0.0
             ],
             [
-              240,
-              0
+              240.0,
+              0.0
             ],
             [
-              240,
-              14
+              240.0,
+              14.0
             ],
             [
-              238,
-              14
+              238.0,
+              14.0
             ],
             [
-              238,
-              5
+              238.0,
+              5.0
             ],
             [
-              0,
-              5
+              0.0,
+              5.0
             ]
           ]
         },
         {
           "points": [
             [
-              0,
-              0
+              0.0,
+              0.0
             ],
             [
-              18,
-              0
+              18.0,
+              0.0
             ],
             [
-              18,
-              28
+              18.0,
+              28.0
             ],
             [
-              0,
-              28
+              0.0,
+              28.0
             ]
           ]
         }
@@ -374,22 +379,22 @@
       "defaultPlateId": "single-latch-256",
       "dimensions": {
         "bedSize": {
-          "width": 255,
-          "depth": 256
+          "width": 255.0,
+          "depth": 256.0
         },
         "movementRange": {
-          "minX": 0,
-          "maxX": 255,
-          "minY": 0,
-          "maxY": 265,
-          "maxZ": 999
+          "minX": 0.0,
+          "maxX": 255.0,
+          "minY": 0.0,
+          "maxY": 265.0,
+          "maxZ": 999.0
         },
         "glueArea": {
-          "glueMinX": 0,
-          "glueMaxX": 255,
-          "glueMinY": 0,
-          "glueMaxY": 265,
-          "wipeX": 20
+          "glueMinX": 0.0,
+          "glueMaxX": 255.0,
+          "glueMinY": 0.0,
+          "glueMaxY": 265.0,
+          "wipeX": 20.0
         },
         "calibration": {
           "lShapeBaseX": 68.21,
@@ -403,7 +408,7 @@
           "zStartX": 68.21,
           "zStartY": 126.373
         },
-        "edgeZone": 10,
+        "edgeZone": 10.0,
         "flags": {
           "gcodeMarker": ";===== machine: X1",
           "hasSecondFan": true
@@ -432,48 +437,48 @@
         {
           "points": [
             [
-              0,
-              0
+              0.0,
+              0.0
             ],
             [
-              240,
-              0
+              240.0,
+              0.0
             ],
             [
-              240,
-              14
+              240.0,
+              14.0
             ],
             [
-              238,
-              14
+              238.0,
+              14.0
             ],
             [
-              238,
-              5
+              238.0,
+              5.0
             ],
             [
-              0,
-              5
+              0.0,
+              5.0
             ]
           ]
         },
         {
           "points": [
             [
-              0,
-              0
+              0.0,
+              0.0
             ],
             [
-              18,
-              0
+              18.0,
+              0.0
             ],
             [
-              18,
-              28
+              18.0,
+              28.0
             ],
             [
-              0,
-              28
+              0.0,
+              28.0
             ]
           ]
         }
@@ -832,6 +837,14 @@
       ]
     }
   ],
+  "assetLqip": {
+    "guide-bambu-advanced": "data:image/webp;base64,UklGRhgDAABXRUJQVlA4TAsDAAAvF0ADEM1VICICHghgF9sIAIDvvfeSJC+566yhbXrr3W0bAwAAAAAAAAAAAAAAAAAAAAAAAAAAQtms21h17e7i5LRbuiYv773/tQMAAA+kKIFtAADg/N+/pFQpMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIBZF819DwT0jG4AAOD870veOlMrFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIDRvT85D8QwC1AEAOD8vx8ggN4CAASAAwAAOAgwAAAAAHgBAAEAAAAAHAAAsMAgAABcAAA7k2r8M/v/+zv4+NCPx26f3+kEIgAEAAUCqgBfvIi+h1jXnh191P8a/+LmY3rxef37qR9//zXZrQmqaNWsVZdr/V7qZ62LpQpUUeo0bepiravrrtvPp26uu36tnxk+bPNWv37fVz/vU7+fj++P+5zNOUqdgT7D9MnVydNnOH1G+ozS5zRKneFcJ3o9D96vR/j8OdH0u5A3gJmKPjv92fn0Fd0OIaImUAnSCaeTpKJSUekkc0WlkkwnUYmPTnRcCc8r0XRkOhy8BCchlXYfadvpGEKAIAQltKZHvKnREosgibw3ouQoKgYASQFAUIGKASUA3lWfsBM78Fuxr3gVgVplK7WICw4Sgiq8B+tyxEBWDBAAXIJPTGhGfmzxAsBFWl3RmOKKFxbsilchSWCBAwIUAFt00IPXCQMm0ScIACkUpBIUgGzQnKUThjQZYARA4apD8SZeUzZFJTqwKwetWCiPKQ0ACAAGusACAAHgKCe+BQPId+VwDlklKp04BLugTuwTDkgQlpUFlrAk67DehUXYIGxWNsUGyUpshE2TFUetxerJ6rC+D+sAWBdeNgzw4hhRhpWx3dF2XHdQhmGAIYwHhtVxu2M4uk7Hl+b0eLlke/y+4+cd3bAb2w37g/0/9j/2X9tVpyvbx4pd2a46/ec+vd7Tqz297LR/6/y09ffA55rfa94Nv1a8y3j9A+9d987NLc0te+6x7H3LnluaOz+899m7mL3Pna8ne1/M94d9AgA=",
+    "guide-bambu-devmode": "data:image/webp;base64,UklGRg4DAABXRUJQVlA4TAIDAAAvF0ADEM1VICICHgiAEtsKAID33t3lTlKrreu07TZjHQMAAAAAAAAAAAAAAAAAAAAAAAAAAGCa6tZZF+2A8H+btrnLvXspAADggRht4QkAAJz/d+77p4oBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKQ22z0eiFEThAgAwPl/75+9UiVwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFLtzjwPxDALUAQA4Py/HyCA3gIABIADAAA4CDAAAAAAeAEAAQAAAAAcAACwwCAAAFwAADuT+fjz/Pj+O/zvI9z+7b/P13iBSgQqSWALkIAQICTAQsq+NrVdvibhrP81/1zzMX/6XPz+1OPfXdM9NaUmmZpR86rpth6qxtQ9NaJGUnfUuGpGPa1aPP7q/f+33p5PvWw/B3xwvdXfn+/Vz/9T398fN7f7DM85Vo5OjskcSE4vckiOkaM4po6Vc5t1RnMd+/Vx4P71yD7ejp31ruQNEGcSrpXuunL2kq4TJlFCSYwJmIhJzxI0kayIFZOJmxV7rmTnip0VnRVCr5EkIvF7pd2Jr0jFVHQSQxzJiEiEQBsgWFHbkES1oSSqhQBomAAiCUlgAgMAWxoEhiBBkL1uRlnkrUEptlwhaJge5n2gYiB0DyyIhBZ9BOCKIJDI8aomyrWoMGJRexhoUIsTCQKNnqCACiCJOCMCFKDATOUTEgAJzTUCuOVDLBFHtAAQECIAgm4GtxI81san0RSAABJReDCwABJaXFSrPCIAV2gJQuIS/oc6cUokgBIWWWCFvYqusMha2Vw2Zx2LyQKLycLMMhuSDbF9F5sgmU28mAFexFAMMVrGxGQyBTOIKZIpGMe4ZFwNbaeLCe14fQWdjleK7drfg/4ctBvtxumGPqfN2hLN2qfoI31q+xwt2th21K7fd+/fT1f79Lant9391/3Ttr8Xfe70e+fcvfNVOfe3+1Y999u5m33u2rmr7lv2uUv7lt131X1L+y5z7sdxyzl3fXo39teXc3/s76M+AQ==",
+    "guide-bambu-menu": "data:image/webp;base64,UklGRtoDAABXRUJQVlA4TM4DAAAvFwAEEM1VICICHghgE90GAIDv7t295ulrZQYEA5BsrEuS9o0CAAAAAAAAAAAAAAAAAAAAAABgk2hHN7M22dqsaZr3Xu7u3r1391/TMQAAD8QwiJICAOD8v39m3iaqtrvLBQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGyck6yycEXte78HArtFKQIAcP7fd+5rUiwZ+wAACxNIAQAAAAAAAAAAAAAAAAAAAAAAAIYlkQAWzG7Iksr07vk9EAMeuhEAgPP//iingFlTAAAAgAEAAMAAGBbAkAEAeQoAAAAAFAQUAAAAGIA8AMBwc55xfwLBQhHNHxnODAECRApQAF5AECA0QIBIMVv558tB8p8hBM6DjZfzU799PvX75albvNy6FVu32ZY22WwXyzZd1c6XbbKWNpujjdfSpmtp07G08bx4n4yLt4HxInBmiCjD07tTv5692z6ma34WY/ZipBczfTbTx5N+Numfpv3jpH8Y1Uej+vtRfZTqcThGH47xOUp9DFKvEk8MQSF9OG1Szzf1+vt2fdlcby5P1339e11r+XOt2+ta17/Wuvr9s65u+3r9d1fn/2b9cp91cZ91ft/qYv++XN3Pl8X9fF13PndyIiQKtpPJn4r09kP641ecvN6W/OVQxOW+iMtDyb4/lNPLfem/3JU3r4ci325KU4o6KKYpoSmyKaIJq7XtICQgAkGHnKn69CfWX57j9vwU94/HuH86xsPXYzx8+x1/nh9j/fwS9v3/4AzBSFQkDMkQJfIqI44AxEC22I2p+vju+fxm+/CmfHxVPr3aPfyzO5/sPp/UH/6y2ydGsopQQhX7hpw4ASKBC0xKlyLm4ngtemuRrgFzCEM8TY5NPr9IG96WHI3trWmwSkScAAeCIJIoG+LRPqVSHFHA047m2dv1IR0bkDgi3TcoAIgYAA4UIeoiQy7wQQgoQOGpPQZ9XOpaBJxO9efQi5hAAfiHAYkmCHQcnIAERMGi3XfK/1dchyAc2KHQIGANwAGCQ9bwzDpmPUyDNDHdINuQbUltpDKyYzYhnyU3Te5DhpCAV8RMJI8iD7pQUEENDRGlJCiFLMKQH4phiiIKIAkkIFJzuGaPFruT1TRLcamwdFm2WZDlsXyzvCwtax+WkqWPrFr2rd5L7B4HgJAe349yX8jtxtx+6O2njJUeq2YsZfySMdfj2hzfZFy1x217LNtjKeMuc/ue3r6atzvz3so3IQGEo8WXkofC1JhGZrR6RiNzj6kwtUwl08i0Mo1Mg6ll1vJo8EU4ABFI4Bf4Af7+F/gBfoEEAA==",
+    "guide-bambu-script": "data:image/webp;base64,UklGRhQDAABXRUJQVlA4TAcDAAAvF0ADEM1VICICHgiAEtsKAIB3d8kll+233Vptl67dOh0DAAAAAAAAAAAAAAAAAAAAAAAAAABC6WY2VrW2kq6Vr12SXO7eu3YAAOCBFCVACgAAnP/7s3tckiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABA1F7tfA8ENI1SAADg/OfbfZdLFQgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABA3L1/dzyQoiSwEQCA838foAC9AQAoAA4AAOAggAEAAADABgAoAAAAAMABAAAFBgUAgAAAZCej4e/k+v/XvvaPPh/y51MtIAIAAQAFBFQB/HEI/g6xsmfTR732+B82X6MXj9n3q+9/7h7WHiYdt3rS6qe1p2s/1B4vHUvHpS8j6fFtz653v/y++vl19+P6uMaXxcfh7etz9fVXu8+faj3edZNT0aY6TXXT1UuX66VqoGqQrstAVXeuku/fBR+/JZ+fFUx/CvmAwk5HP66Yo1P1I00rhLBUvHT8dIJ0VDqRjporKh01HZWOUgmPK8FckceVIB0vHQ5OENaQpLofKXWqSQgBBGsM4kyIrSGErxFrWBJewxHHkjAAcBx8ADABCg4ACEXiP5xzKEGIEK5WThWqkgUDAA988Hfxiipe8YABgqA+xXRH/4CAgw99mFqtlVx5AQMACwbESlZ+QgBUFDTgMIHggDCBAYGkfnAb8QAqAAiQDBRnq6cg2MoAFbY6JbbVWtmIg4L3ohVC1li07Bq2oAX7X1AAoNBQVmVXFZgAAhm0q06i19WFDoUBUh0cJ/aJfKKYoicIAIzI7eZmC7O/dk92dXehri8byYZlRbIeVmGDqaWpbZJtwl5MWDxrAYCLfCMv4o24DnCRV3cu4hLuGXBZvYBLuLh7Tb263ppvzdvgTViUFyS/Vo3FnEvMgbOLk/ZM2pmU41I7LuVke2Z7n/neM6s9s+zOsjObzm/JV82fn/qd8WR4Zjhubc+bOYvumZuTmJP0Pi7pOS7pfRJz5ofnNXveZ89n5/lhz5f5PvIHAA==",
+    "guide-open-with-dark": "data:image/webp;base64,UklGRnoDAABXRUJQVlA4TG4DAAAvE8AFEM1VICICHggMFxsHAIDv30uWXJqkvXXHxtbNAFhv25gNAAAAAAAAAAAAAAAAAAAAAAAA2xgAju06tt7lrtvlJU2Tvv+lSQAA8ECKgiA3AADO//3Zm3SPJK1CAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFACCKoXe5m7/R5IURDkBgDA+b8/e7fphSNQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKBARAsNl52Z74EYcDERAACc//dfc8cAACBg8AQwDQAAAAAAAAAgAAAAD0DQAIwAAAgA4A4iDlEYVURavYQAEETAjAZAgQm8oXjgISTqeGuTbbud+1nmnd2cLqNL6XwanU+1S3WZ0sbaCDUEgCCqaNO8/rlXH1+/8md/8qfbZ/7SmT+keT12vszO79L8XvM6zW/TvE7zq1g9jgYqCC+nn+DsPPnWxo9zEXhP0eVMYaQzTQkpjhRqMpqCSD7SRZK2AXPhB8JrVJzq8//j+83t+RXkd8TXjzjLiEXEkphVNMR9xI6whMZX2HwLtVJBAGEmUiUaz0ooUSfxQNwRO8ISLeEI3xEPsBHaVsIM9GjcJr4NitSN+hu28EWiARAo2tK2NAlwUlhsi8UBLY7ocFQK0GsgSAucXMKVOGGgEEylgEFaBovWRckgABMNYNAECsywRAoBGCPASOFUhQamCMBYWmCQlnlurjTY4V/QFhijwElDuJaXf/96+vFP/vVyfkz5MWX3JT8u+TFlx2V2XJJjSo5Lcp+CR2kCnDRhntvy33+Lr5eLtawey2otq7W9WMvztT1Z22It2XOb36dobdLSADzFjdi/P9jfT93LKUiYxHEedB7MPETzkM0hvQy6Hf6/HJo5aEIK6MO15J/f7PdWjLhp/en2aw5X+03/c7+7vt7d/bgp97v2MqBAT6Kdh+s/T7dvv1QjylCOoRY1rCqDr9AGaRGkgF5abuRT/noU8/6G/W5/PdXXk9sCIKR4gRQETYEP6JV3J5cq49+OcX40xphsY3QyNozjhvNe/zu5KG8ABaYDh9+n/nuz/tpsfpz6K+k3Tb/p6IeNbDay3jb9gQNMUDw8lVPN7l62BUMhQ1lD1QxVDUPVDFWz3ctOOcETiocJ7nBU9sqf8jtR/pQ9HOEOExQABV7wgBtc4TKBK9zgAS8oAA==",
+    "guide-open-with-light": "data:image/webp;base64,UklGRooDAABXRUJQVlA4TH0DAAAvE8AFEM1VICICHgjwG+UEAIDf/3t779y7t8vttCWzYgHrHbKqCgAAAAAALRABSMTWHbQxAQAAAAAAMGeiLJ0t0C4pOVfv9rW77nvf7//u3Q4AgAdSoAQpAABw/u/P3M7ZXUmXAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQCCAgFDN3s413wMxXIJVAQA4/+/M7JtNi54AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIBE6Eq5szO/B2KgBjUAAHD+33tKAAAEJAB+syMAAAAAAAAAAAIALQDoBwAAANgGAIAAMFAc2wYOWNmulyAAIQCTEiEARpEMYA6U5wGQAlSIiNWGbLdqnlN7SHMPrcyQMtxlKFOGLZ432EashACEkJQ3w+bZc/adp5/Tfnz1w+O7v5+7H0jv0N/S9+i79A5d25xesl9nA1IINWHZZP30rN2T3p+2819r1dFSWku1e7Rt2gPaY9ojmj7k6T67JuuApRAESMMq7rXA/SWtt/jRXrNfWn4nf5EjMiKvkXUyJkhOWJAVSAIAgZS5xH8EKmpRUY+KJrFCJEREBIQQhkgQE0KCAAoSU0VKE4rVjLWMNayiiQoAFYSIIARQLiGChtAASwggAGYEUBroOMOB8FCiBK7m+IsBLDwEgGAGqAAoCckALAawIIDFkiFRAsSoZHgQADEDFAlQMor/32RGlNSTZIbMwAzMjRmYW8EZEMAMUfJzGX58uPz8dPHzZ3hMoz5lx1PWn7I+jfrN9sn2m+3Tvz5Nxw0CKN1jGX8/2N9fv8dyPpbzsX17bP3H9nPcBmP7M5ZsLNl9ujwXAlGAQmoxL5fp23++DQ6+EFwaLF2+dOOlu2iNbZ1ph/r1UG0HATKAwo9t+vWQ/E2NUq7jxoxb18OdddjcTpvbcHsd1vfTynaK1yFsHRSgQEbQusb7u+XbpVqa5VC12qoaKg6VSCVULapqmQoDKQUKUAgAKfWovF6V3y5mGyr7qbqfTGkIRYYSyABIkQcgIDw1ZPpc6+O0tuuHSxuPahtPSo29qLHHqF+iRu0xao/rCR9DJk8RpMh/n8u71F9zeMPLK44vOO5wnNvh5TmHNr3PhfyTAkXmCdNXzh95/8SrHvPW5a3s8qpd3s84T5jIDAoAM7mRyfHj+HZ8OT7nHF+Ob8cPmcgNzEABZvJH7uR3AbmTPzADCgA="
+  },
   "bundles": [
     {
       "id": "A1_STANDARD",
@@ -914,381 +927,6 @@
       "updatedAt": "2026-10-16"
     }
   ],
-  "files": [
-    {
-      "kind": "icon",
-      "fileName": "a1.svg",
-      "path": "assets/icons/a1.svg",
-      "remotePath": "presets/assets/icons/a1.svg",
-      "remoteRoot": "repo",
-      "machineId": "A1",
-      "versionId": "",
-      "sha256": "68024611b1c1aaf2ef0f0b3f2476f0e53ec78adade8770d89d6c8a350e0d9d83",
-      "size": 386
-    },
-    {
-      "kind": "icon",
-      "fileName": "a1_mini.svg",
-      "path": "assets/icons/a1_mini.svg",
-      "remotePath": "presets/assets/icons/a1_mini.svg",
-      "remoteRoot": "repo",
-      "machineId": "A1_MINI",
-      "versionId": "",
-      "sha256": "8cfe37d585d7604d2493a67469e11b4b699784120ff00989ef3338e45caa1046",
-      "size": 363
-    },
-    {
-      "kind": "icon",
-      "fileName": "p1s.svg",
-      "path": "assets/icons/p1s.svg",
-      "remotePath": "presets/assets/icons/p1s.svg",
-      "remoteRoot": "repo",
-      "machineId": "P1S",
-      "versionId": "",
-      "sha256": "87604671835eeccb73ac11196253e360756e4196382d6b93b48bed1d046db2f7",
-      "size": 324
-    },
-    {
-      "kind": "model",
-      "fileName": "MKP_support_test_models.3mf",
-      "path": "assets/models/MKP_support_test_models.3mf",
-      "remotePath": "presets/assets/models/MKP_support_test_models.3mf",
-      "remoteRoot": "repo",
-      "machineId": "",
-      "versionId": "",
-      "sha256": "2fd5eec666ebd4b9194ac03b7d8fdc6056ec326249645eb3b5e7c6fc82627522",
-      "size": 2975059
-    },
-    {
-      "kind": "model",
-      "fileName": "Precise_Calibration.3mf",
-      "path": "assets/models/Precise_Calibration.3mf",
-      "remotePath": "presets/assets/models/Precise_Calibration.3mf",
-      "remoteRoot": "repo",
-      "machineId": "",
-      "versionId": "",
-      "sha256": "93862ecd927361b695fea63115288a403d9f562f66c4d4a644a58bbd2308f26a",
-      "size": 387352
-    },
-    {
-      "kind": "model",
-      "fileName": "Precise_Calibration_ext.3mf",
-      "path": "assets/models/Precise_Calibration_ext.3mf",
-      "remotePath": "presets/assets/models/Precise_Calibration_ext.3mf",
-      "remoteRoot": "repo",
-      "machineId": "",
-      "versionId": "",
-      "sha256": "043e2f5b8c76c94851a3bbcc2523c5911524a9b4d97928d24a0e2c5e3ac73352",
-      "size": 182371
-    },
-    {
-      "kind": "model",
-      "fileName": "ZOffset_Calibration.3mf",
-      "path": "assets/models/ZOffset_Calibration.3mf",
-      "remotePath": "presets/assets/models/ZOffset_Calibration.3mf",
-      "remoteRoot": "repo",
-      "machineId": "",
-      "versionId": "",
-      "sha256": "a7ec8d54e2f9b51fffb73e7ec793882dd84b375d57af918cbb1e2a90f5608fe5",
-      "size": 290340
-    },
-    {
-      "kind": "model",
-      "fileName": "ZOffset_Calibration_ext.3mf",
-      "path": "assets/models/ZOffset_Calibration_ext.3mf",
-      "remotePath": "presets/assets/models/ZOffset_Calibration_ext.3mf",
-      "remoteRoot": "repo",
-      "machineId": "",
-      "versionId": "",
-      "sha256": "1320c3725b879f64217053bc4d3079e6bfb76395b1acc83f0ee1bc416ad79b2a",
-      "size": 160242
-    },
-    {
-      "kind": "model",
-      "fileName": "Calibration_Combined.3mf",
-      "path": "assets/models/Calibration_Combined.3mf",
-      "remotePath": "presets/assets/models/Calibration_Combined.3mf",
-      "remoteRoot": "repo",
-      "machineId": "",
-      "versionId": "",
-      "sha256": "7b4a38c9c72d7b775d0bf1c6d7f5d8603c124ba4046e61021087b2c4a20e7551",
-      "size": 335732
-    },
-    {
-      "kind": "bbs_config",
-      "fileName": "SupportEASE A1 0.2 0.10.json",
-      "path": "assets/bbs/Process/0.2mm/SupportEASE A1 0.2 0.10.json",
-      "remotePath": "presets/assets/bbs/Process/0.2mm/SupportEASE A1 0.2 0.10.json",
-      "remoteRoot": "repo",
-      "machineId": "A1",
-      "versionId": "",
-      "sha256": "c1ea9f765ebf519ea0b78fc3d92669485438d37bb82626e27d307108f9779485",
-      "size": 1344
-    },
-    {
-      "kind": "bbs_config",
-      "fileName": "SupportEASE A1 0.4 0.20.json",
-      "path": "assets/bbs/Process/0.4mm/SupportEASE A1 0.4 0.20.json",
-      "remotePath": "presets/assets/bbs/Process/0.4mm/SupportEASE A1 0.4 0.20.json",
-      "remoteRoot": "repo",
-      "machineId": "A1",
-      "versionId": "",
-      "sha256": "d803896236f0fdb9e5127997411825672f16500a3dc522826e9f30ea135590a4",
-      "size": 1372
-    },
-    {
-      "kind": "bbs_config",
-      "fileName": "SupportEASE A1 mini 0.2 0.10.json",
-      "path": "assets/bbs/Process/0.2mm/SupportEASE A1 mini 0.2 0.10.json",
-      "remotePath": "presets/assets/bbs/Process/0.2mm/SupportEASE A1 mini 0.2 0.10.json",
-      "remoteRoot": "repo",
-      "machineId": "A1_MINI",
-      "versionId": "",
-      "sha256": "4755fa3e863a74fffd6b940a8520129459a2347dbb5cb93b3fb17f9db36d6f47",
-      "size": 1355
-    },
-    {
-      "kind": "bbs_config",
-      "fileName": "SupportEASE A1 mini 0.4 0.20.json",
-      "path": "assets/bbs/Process/0.4mm/SupportEASE A1 mini 0.4 0.20.json",
-      "remotePath": "presets/assets/bbs/Process/0.4mm/SupportEASE A1 mini 0.4 0.20.json",
-      "remoteRoot": "repo",
-      "machineId": "A1_MINI",
-      "versionId": "",
-      "sha256": "3b38dd49568b72eb6ac82ca6179bc3afc0e5901b362300dcafb31730d5ae2eca",
-      "size": 1344
-    },
-    {
-      "kind": "bbs_config",
-      "fileName": "SupportEASE P1S 0.2 0.10.json",
-      "path": "assets/bbs/Process/0.2mm/SupportEASE P1S 0.2 0.10.json",
-      "remotePath": "presets/assets/bbs/Process/0.2mm/SupportEASE P1S 0.2 0.10.json",
-      "remoteRoot": "repo",
-      "machineId": "P1S",
-      "versionId": "",
-      "sha256": "d9f1bb9a3063197a1fd3c43e948f59830fab57eb13c39eeb942241d6593328a5",
-      "size": 1946
-    },
-    {
-      "kind": "bbs_config",
-      "fileName": "SupportEASE P1S 0.4 0.24.json",
-      "path": "assets/bbs/Process/0.4mm/SupportEASE P1S 0.4 0.24.json",
-      "remotePath": "presets/assets/bbs/Process/0.4mm/SupportEASE P1S 0.4 0.24.json",
-      "remoteRoot": "repo",
-      "machineId": "P1S",
-      "versionId": "",
-      "sha256": "5d2c50d7b18359889f228bf9cf781e20623a8ffddca35cf1ba099ca50eaece35",
-      "size": 1911
-    },
-    {
-      "kind": "bbs_config",
-      "fileName": "SupportEASE X1 0.2 0.10.json",
-      "path": "assets/bbs/Process/0.2mm/SupportEASE X1 0.2 0.10.json",
-      "remotePath": "presets/assets/bbs/Process/0.2mm/SupportEASE X1 0.2 0.10.json",
-      "remoteRoot": "repo",
-      "machineId": "X1C",
-      "versionId": "",
-      "sha256": "1878444ed25272f1ac11e41000d6e634e1a11fcf4ddb6abac0947b61913673a6",
-      "size": 1944
-    },
-    {
-      "kind": "bbs_config",
-      "fileName": "SupportEASE X1 0.4 0.24.json",
-      "path": "assets/bbs/Process/0.4mm/SupportEASE X1 0.4 0.24.json",
-      "remotePath": "presets/assets/bbs/Process/0.4mm/SupportEASE X1 0.4 0.24.json",
-      "remoteRoot": "repo",
-      "machineId": "X1C",
-      "versionId": "",
-      "sha256": "a05aca8e2ead6ab737632b98d97c417fe5dcfdfea541ed1fbc204e7afc0932b7",
-      "size": 1965
-    },
-    {
-      "kind": "guide",
-      "fileName": "open-with-light.rendered.webp",
-      "path": "assets/guides/open-with-light.rendered.webp",
-      "remotePath": "presets/assets/guides/open-with-light.rendered.webp",
-      "remoteRoot": "repo",
-      "machineId": "",
-      "versionId": "",
-      "sha256": "ec3b7073677bf55ca212f47db2ee72cae1a350efc1369aacc8e50b7a8080b775",
-      "size": 200766
-    },
-    {
-      "kind": "guide",
-      "fileName": "open-with-dark.rendered.webp",
-      "path": "assets/guides/open-with-dark.rendered.webp",
-      "remotePath": "presets/assets/guides/open-with-dark.rendered.webp",
-      "remoteRoot": "repo",
-      "machineId": "",
-      "versionId": "",
-      "sha256": "6d1b84a3507a3fc562cd4a009287455845dfca623598ae58b9cbdf8069e40236",
-      "size": 216134
-    },
-    {
-      "kind": "guide",
-      "fileName": "bambu-advanced.compressed.webp",
-      "path": "assets/guides/bambu-advanced.compressed.webp",
-      "remotePath": "presets/assets/guides/bambu-advanced.compressed.webp",
-      "remoteRoot": "repo",
-      "machineId": "",
-      "versionId": "",
-      "sha256": "fb8a36bc3e1682769d322824dbf427441e04cc512159a21e5c1e42378b1a45de",
-      "size": 188382
-    },
-    {
-      "kind": "guide",
-      "fileName": "bambu-script-box.rendered.webp",
-      "path": "assets/guides/bambu-script-box.rendered.webp",
-      "remotePath": "presets/assets/guides/bambu-script-box.rendered.webp",
-      "remoteRoot": "repo",
-      "machineId": "",
-      "versionId": "",
-      "sha256": "84e8d3d84e82cb84c56ca09af97a3cb00d6e8be7b0b163474cc0bd6d0b04b2fd",
-      "size": 33986
-    },
-    {
-      "kind": "guide",
-      "fileName": "bambu-devmode.rendered.webp",
-      "path": "assets/guides/bambu-devmode.rendered.webp",
-      "remotePath": "presets/assets/guides/bambu-devmode.rendered.webp",
-      "remoteRoot": "repo",
-      "machineId": "",
-      "versionId": "",
-      "sha256": "4760111658fe5e8e586fc5f21e86704312089054110d051886e0ac10638a5e92",
-      "size": 40090
-    },
-    {
-      "kind": "guide",
-      "fileName": "bambu-menu.rendered.frame.webp",
-      "path": "assets/guides/bambu-menu.rendered.frame.webp",
-      "remotePath": "presets/assets/guides/bambu-menu.rendered.frame.webp",
-      "remoteRoot": "repo",
-      "machineId": "",
-      "versionId": "",
-      "sha256": "a4431d818e5593d39e11eeef9c90bd61465d4949d36da066631666f69f9f20f9",
-      "size": 159052
-    },
-    {
-      "kind": "mkp_preset",
-      "fileName": "A1-standard.toml",
-      "path": "delivery/mkp/presets/A1-standard.toml",
-      "machineId": "A1",
-      "versionId": "STANDARD",
-      "sha256": "d8e996e0d576a9ba69be27a301ed63f174bf6014087f19d423390b94e9116fb5",
-      "size": 6909
-    },
-    {
-      "kind": "mkp_preset",
-      "fileName": "A1-fast260326.toml",
-      "path": "delivery/mkp/presets/A1-fast260326.toml",
-      "machineId": "A1",
-      "versionId": "FAST260326",
-      "sha256": "37da1b70815103917cfd07c7fedbf9b0f6b66bfe11e455e29d8683c3391502d5",
-      "size": 6914
-    },
-    {
-      "kind": "mkp_preset",
-      "fileName": "A1-fast261111.toml",
-      "path": "delivery/mkp/presets/A1-fast261111.toml",
-      "machineId": "A1",
-      "versionId": "FAST261111",
-      "sha256": "212ab6cd291737e5468d55031bf1b37367fe574aa223fc86ee9a70457c759e9f",
-      "size": 6916
-    },
-    {
-      "kind": "mkp_preset",
-      "fileName": "A1_MINI-standard.toml",
-      "path": "delivery/mkp/presets/A1_MINI-standard.toml",
-      "machineId": "A1_MINI",
-      "versionId": "STANDARD",
-      "sha256": "83f7c705241abc069f5880ec3caeaa2e81567946c97e95302f4d7732e37cb6d0",
-      "size": 6917
-    },
-    {
-      "kind": "mkp_preset",
-      "fileName": "A1_MINI-fast260326.toml",
-      "path": "delivery/mkp/presets/A1_MINI-fast260326.toml",
-      "machineId": "A1_MINI",
-      "versionId": "FAST260326",
-      "sha256": "5d7b7cdd7047b167f879c65cfc18f35fcc42afb7a5c762a4f16c38faeb6b0b08",
-      "size": 6917
-    },
-    {
-      "kind": "mkp_preset",
-      "fileName": "A1_MINI-fast261111.toml",
-      "path": "delivery/mkp/presets/A1_MINI-fast261111.toml",
-      "machineId": "A1_MINI",
-      "versionId": "FAST261111",
-      "sha256": "0562f4178e9461b29e40bde5088dfae5739cb44351bacc96eae85371e1f6f475",
-      "size": 6919
-    },
-    {
-      "kind": "mkp_preset",
-      "fileName": "P1S-lite.toml",
-      "path": "delivery/mkp/presets/P1S-lite.toml",
-      "machineId": "P1S",
-      "versionId": "LITE",
-      "sha256": "bd21fbf9199ff057d75f586f400cc7f08c216a25ffc1e41cf177df70a103010e",
-      "size": 7058
-    },
-    {
-      "kind": "mkp_preset",
-      "fileName": "X1C-lite.toml",
-      "path": "delivery/mkp/presets/X1C-lite.toml",
-      "machineId": "X1C",
-      "versionId": "LITE",
-      "sha256": "08139e861b2f9d70bc2ad85aeb9eb4f044d4af3a4aa78acbcb87b28dc8024562",
-      "size": 7058
-    }
-  ],
-  "generatedAtByFile": {
-    "A1-fast260326.toml": "2026-12-18T15:41:08+08:00",
-    "A1-fast261111.toml": "2026-12-18T15:41:08+08:00",
-    "A1-standard.toml": "2026-12-18T15:41:07+08:00",
-    "A1_MINI-fast260326.toml": "2026-12-18T15:41:08+08:00",
-    "A1_MINI-fast261111.toml": "2026-12-18T15:41:08+08:00",
-    "A1_MINI-standard.toml": "2026-12-18T15:41:08+08:00",
-    "P1S-lite.toml": "2026-12-18T15:41:08+08:00",
-    "X1C-lite.toml": "2026-12-18T15:41:08+08:00"
-  },
-  "assetReleases": [],
-  "compatibilityRules": [
-    {
-      "signature": "cb1080919d39b2bd",
-      "schemaVersion": 1,
-      "requiredCapabilities": [],
-      "minClient": "0.0.1",
-      "note": "第一代结构（2026-10-04）。\n\n`minClient` 写 0.0.1 是个事实陈述，不是偷懒：**这个项目还没有发布过任何正式客户端**\n——`src-tauri/Cargo.toml`、`tauri.conf.json`、根 `package.json` 三处都是 0.0.1，也没有\n发版流程。所以\"读得懂这一代的最老正式版\"就是它。\n\n结构上这一代是**新起点**：`catalog.path` 的基准从 `mkp/…` 改成**发布根 `presets/`**\n（第一刀，甲案）。那是一次**语义变化**——字段名与类型一个都没动，所以签名本身看不出它，\n是 `STRUCTURE_EPOCH = 1` 把它记下来的（`runtime::structure` 的模块头讲了为什么必须有人签字）。\n\n下一次结构变化时，这一条**不要改**：复制一份、换成新的签名，`minClient` 填那个**将要**\n发布的版本号。历史条目留着——它记录的是\"老客户端那时候读到的是哪一代\"。\n"
-    },
-    {
-      "signature": "2242174c52e8a9b6",
-      "schemaVersion": 2,
-      "requiredCapabilities": [],
-      "minClient": "0.0.6",
-      "maxClientExclusive": "0.0.21",
-      "previewMinClient": "0.0.6-preview.2",
-      "previewMaxClientExclusive": "0.0.20-preview.9",
-      "note": "第二代结构（2026-10-05，资源寻址改造，`docs/RESOURCE-ADDRESSING-ROADMAP.md`）。\n\n字段名与类型一个没动 —— 机器签名看不出这次变化，是 `STRUCTURE_EPOCH = 2` 记下的：\n交付目录 `presets/dist/` 改名 **`presets/delivery/`**（B 类 `catalog.path` 前缀随之从\n`dist/…` 变 `delivery/…`）；`release.json` 入住交付根；`source.json` 升级为\n**Source Manifest v2**（寻址规则声明，全相对引用 + `filesRoot`）。\n\n`minClient` 写 0.0.6 = 装有这代寻址的下一个正式客户端。老客户端（v0.0.4 / v0.0.5）\n的内置 bootstrap 地址指向旧 `presets/dist/source.json`，合并后 404 —— 按 §1③ 决策\n**有意搁浅**（作者机手动更新）。\n"
-    }
-  ],
-  "publishSerial": 2,
-  "publishedAt": "2026-11-30T13:36:51Z",
-  "brands": [
-    {
-      "id": "Bambu Lab",
-      "name": "拓竹 (Bambu Lab)",
-      "nameEn": "Bambu Lab",
-      "logo": "bambu-lab-logo"
-    }
-  ],
-  "assetLqip": {
-    "guide-bambu-advanced": "data:image/webp;base64,UklGRhgDAABXRUJQVlA4TAsDAAAvF0ADEM1VICICHghgF9sIAIDvvfeSJC+566yhbXrr3W0bAwAAAAAAAAAAAAAAAAAAAAAAAAAAQtms21h17e7i5LRbuiYv773/tQMAAA+kKIFtAADg/N+/pFQpMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIBZF819DwT0jG4AAOD870veOlMrFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIDRvT85D8QwC1AEAOD8vx8ggN4CAASAAwAAOAgwAAAAAHgBAAEAAAAAHAAAsMAgAABcAAA7k2r8M/v/+zv4+NCPx26f3+kEIgAEAAUCqgBfvIi+h1jXnh191P8a/+LmY3rxef37qR9//zXZrQmqaNWsVZdr/V7qZ62LpQpUUeo0bepiravrrtvPp26uu36tnxk+bPNWv37fVz/vU7+fj++P+5zNOUqdgT7D9MnVydNnOH1G+ozS5zRKneFcJ3o9D96vR/j8OdH0u5A3gJmKPjv92fn0Fd0OIaImUAnSCaeTpKJSUekkc0WlkkwnUYmPTnRcCc8r0XRkOhy8BCchlXYfadvpGEKAIAQltKZHvKnREosgibw3ouQoKgYASQFAUIGKASUA3lWfsBM78Fuxr3gVgVplK7WICw4Sgiq8B+tyxEBWDBAAXIJPTGhGfmzxAsBFWl3RmOKKFxbsilchSWCBAwIUAFt00IPXCQMm0ScIACkUpBIUgGzQnKUThjQZYARA4apD8SZeUzZFJTqwKwetWCiPKQ0ACAAGusACAAHgKCe+BQPId+VwDlklKp04BLugTuwTDkgQlpUFlrAk67DehUXYIGxWNsUGyUpshE2TFUetxerJ6rC+D+sAWBdeNgzw4hhRhpWx3dF2XHdQhmGAIYwHhtVxu2M4uk7Hl+b0eLlke/y+4+cd3bAb2w37g/0/9j/2X9tVpyvbx4pd2a46/ec+vd7Tqz297LR/6/y09ffA55rfa94Nv1a8y3j9A+9d987NLc0te+6x7H3LnluaOz+899m7mL3Pna8ne1/M94d9AgA=",
-    "guide-bambu-devmode": "data:image/webp;base64,UklGRg4DAABXRUJQVlA4TAIDAAAvF0ADEM1VICICHgiAEtsKAID33t3lTlKrreu07TZjHQMAAAAAAAAAAAAAAAAAAAAAAAAAAGCa6tZZF+2A8H+btrnLvXspAADggRht4QkAAJz/d+77p4oBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKQ22z0eiFEThAgAwPl/75+9UiVwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFLtzjwPxDALUAQA4Py/HyCA3gIABIADAAA4CDAAAAAAeAEAAQAAAAAcAACwwCAAAFwAADuT+fjz/Pj+O/zvI9z+7b/P13iBSgQqSWALkIAQICTAQsq+NrVdvibhrP81/1zzMX/6XPz+1OPfXdM9NaUmmZpR86rpth6qxtQ9NaJGUnfUuGpGPa1aPP7q/f+33p5PvWw/B3xwvdXfn+/Vz/9T398fN7f7DM85Vo5OjskcSE4vckiOkaM4po6Vc5t1RnMd+/Vx4P71yD7ejp31ruQNEGcSrpXuunL2kq4TJlFCSYwJmIhJzxI0kayIFZOJmxV7rmTnip0VnRVCr5EkIvF7pd2Jr0jFVHQSQxzJiEiEQBsgWFHbkES1oSSqhQBomAAiCUlgAgMAWxoEhiBBkL1uRlnkrUEptlwhaJge5n2gYiB0DyyIhBZ9BOCKIJDI8aomyrWoMGJRexhoUIsTCQKNnqCACiCJOCMCFKDATOUTEgAJzTUCuOVDLBFHtAAQECIAgm4GtxI81san0RSAABJReDCwABJaXFSrPCIAV2gJQuIS/oc6cUokgBIWWWCFvYqusMha2Vw2Zx2LyQKLycLMMhuSDbF9F5sgmU28mAFexFAMMVrGxGQyBTOIKZIpGMe4ZFwNbaeLCe14fQWdjleK7drfg/4ctBvtxumGPqfN2hLN2qfoI31q+xwt2th21K7fd+/fT1f79Lant9391/3Ttr8Xfe70e+fcvfNVOfe3+1Y999u5m33u2rmr7lv2uUv7lt131X1L+y5z7sdxyzl3fXo39teXc3/s76M+AQ==",
-    "guide-bambu-menu": "data:image/webp;base64,UklGRtoDAABXRUJQVlA4TM4DAAAvFwAEEM1VICICHghgE90GAIDv7t295ulrZQYEA5BsrEuS9o0CAAAAAAAAAAAAAAAAAAAAAABgk2hHN7M22dqsaZr3Xu7u3r1391/TMQAAD8QwiJICAOD8v39m3iaqtrvLBQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGyck6yycEXte78HArtFKQIAcP7fd+5rUiwZ+wAACxNIAQAAAAAAAAAAAAAAAAAAAAAAAIYlkQAWzG7Iksr07vk9EAMeuhEAgPP//iingFlTAAAAgAEAAMAAGBbAkAEAeQoAAAAAFAQUAAAAGIA8AMBwc55xfwLBQhHNHxnODAECRApQAF5AECA0QIBIMVv558tB8p8hBM6DjZfzU799PvX75albvNy6FVu32ZY22WwXyzZd1c6XbbKWNpujjdfSpmtp07G08bx4n4yLt4HxInBmiCjD07tTv5692z6ma34WY/ZipBczfTbTx5N+Numfpv3jpH8Y1Uej+vtRfZTqcThGH47xOUp9DFKvEk8MQSF9OG1Szzf1+vt2fdlcby5P1339e11r+XOt2+ta17/Wuvr9s65u+3r9d1fn/2b9cp91cZ91ft/qYv++XN3Pl8X9fF13PndyIiQKtpPJn4r09kP641ecvN6W/OVQxOW+iMtDyb4/lNPLfem/3JU3r4ci325KU4o6KKYpoSmyKaIJq7XtICQgAkGHnKn69CfWX57j9vwU94/HuH86xsPXYzx8+x1/nh9j/fwS9v3/4AzBSFQkDMkQJfIqI44AxEC22I2p+vju+fxm+/CmfHxVPr3aPfyzO5/sPp/UH/6y2ydGsopQQhX7hpw4ASKBC0xKlyLm4ngtemuRrgFzCEM8TY5NPr9IG96WHI3trWmwSkScAAeCIJIoG+LRPqVSHFHA047m2dv1IR0bkDgi3TcoAIgYAA4UIeoiQy7wQQgoQOGpPQZ9XOpaBJxO9efQi5hAAfiHAYkmCHQcnIAERMGi3XfK/1dchyAc2KHQIGANwAGCQ9bwzDpmPUyDNDHdINuQbUltpDKyYzYhnyU3Te5DhpCAV8RMJI8iD7pQUEENDRGlJCiFLMKQH4phiiIKIAkkIFJzuGaPFruT1TRLcamwdFm2WZDlsXyzvCwtax+WkqWPrFr2rd5L7B4HgJAe349yX8jtxtx+6O2njJUeq2YsZfySMdfj2hzfZFy1x217LNtjKeMuc/ue3r6atzvz3so3IQGEo8WXkofC1JhGZrR6RiNzj6kwtUwl08i0Mo1Mg6ll1vJo8EU4ABFI4Bf4Af7+F/gBfoEEAA==",
-    "guide-bambu-script": "data:image/webp;base64,UklGRhQDAABXRUJQVlA4TAcDAAAvF0ADEM1VICICHgiAEtsKAIB3d8kll+233Vptl67dOh0DAAAAAAAAAAAAAAAAAAAAAAAAAABC6WY2VrW2kq6Vr12SXO7eu3YAAOCBFCVACgAAnP/7s3tckiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABA1F7tfA8ENI1SAADg/OfbfZdLFQgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABA3L1/dzyQoiSwEQCA838foAC9AQAoAA4AAOAggAEAAADABgAoAAAAAMABAAAFBgUAgAAAZCej4e/k+v/XvvaPPh/y51MtIAIAAQAFBFQB/HEI/g6xsmfTR732+B82X6MXj9n3q+9/7h7WHiYdt3rS6qe1p2s/1B4vHUvHpS8j6fFtz653v/y++vl19+P6uMaXxcfh7etz9fVXu8+faj3edZNT0aY6TXXT1UuX66VqoGqQrstAVXeuku/fBR+/JZ+fFUx/CvmAwk5HP66Yo1P1I00rhLBUvHT8dIJ0VDqRjporKh01HZWOUgmPK8FckceVIB0vHQ5OENaQpLofKXWqSQgBBGsM4kyIrSGErxFrWBJewxHHkjAAcBx8ADABCg4ACEXiP5xzKEGIEK5WThWqkgUDAA988Hfxiipe8YABgqA+xXRH/4CAgw99mFqtlVx5AQMACwbESlZ+QgBUFDTgMIHggDCBAYGkfnAb8QAqAAiQDBRnq6cg2MoAFbY6JbbVWtmIg4L3ohVC1li07Bq2oAX7X1AAoNBQVmVXFZgAAhm0q06i19WFDoUBUh0cJ/aJfKKYoicIAIzI7eZmC7O/dk92dXehri8byYZlRbIeVmGDqaWpbZJtwl5MWDxrAYCLfCMv4o24DnCRV3cu4hLuGXBZvYBLuLh7Tb263ppvzdvgTViUFyS/Vo3FnEvMgbOLk/ZM2pmU41I7LuVke2Z7n/neM6s9s+zOsjObzm/JV82fn/qd8WR4Zjhubc+bOYvumZuTmJP0Pi7pOS7pfRJz5ofnNXveZ89n5/lhz5f5PvIHAA==",
-    "guide-open-with-dark": "data:image/webp;base64,UklGRnoDAABXRUJQVlA4TG4DAAAvE8AFEM1VICICHggMFxsHAIDv30uWXJqkvXXHxtbNAFhv25gNAAAAAAAAAAAAAAAAAAAAAAAA2xgAju06tt7lrtvlJU2Tvv+lSQAA8ECKgiA3AADO//3Zm3SPJK1CAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFACCKoXe5m7/R5IURDkBgDA+b8/e7fphSNQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKBARAsNl52Z74EYcDERAACc//dfc8cAACBg8AQwDQAAAAAAAAAgAAAAD0DQAIwAAAgA4A4iDlEYVURavYQAEETAjAZAgQm8oXjgISTqeGuTbbud+1nmnd2cLqNL6XwanU+1S3WZ0sbaCDUEgCCqaNO8/rlXH1+/8md/8qfbZ/7SmT+keT12vszO79L8XvM6zW/TvE7zq1g9jgYqCC+nn+DsPPnWxo9zEXhP0eVMYaQzTQkpjhRqMpqCSD7SRZK2AXPhB8JrVJzq8//j+83t+RXkd8TXjzjLiEXEkphVNMR9xI6whMZX2HwLtVJBAGEmUiUaz0ooUSfxQNwRO8ISLeEI3xEPsBHaVsIM9GjcJr4NitSN+hu28EWiARAo2tK2NAlwUlhsi8UBLY7ocFQK0GsgSAucXMKVOGGgEEylgEFaBovWRckgABMNYNAECsywRAoBGCPASOFUhQamCMBYWmCQlnlurjTY4V/QFhijwElDuJaXf/96+vFP/vVyfkz5MWX3JT8u+TFlx2V2XJJjSo5Lcp+CR2kCnDRhntvy33+Lr5eLtawey2otq7W9WMvztT1Z22It2XOb36dobdLSADzFjdi/P9jfT93LKUiYxHEedB7MPETzkM0hvQy6Hf6/HJo5aEIK6MO15J/f7PdWjLhp/en2aw5X+03/c7+7vt7d/bgp97v2MqBAT6Kdh+s/T7dvv1QjylCOoRY1rCqDr9AGaRGkgF5abuRT/noU8/6G/W5/PdXXk9sCIKR4gRQETYEP6JV3J5cq49+OcX40xphsY3QyNozjhvNe/zu5KG8ABaYDh9+n/nuz/tpsfpz6K+k3Tb/p6IeNbDay3jb9gQNMUDw8lVPN7l62BUMhQ1lD1QxVDUPVDFWz3ctOOcETiocJ7nBU9sqf8jtR/pQ9HOEOExQABV7wgBtc4TKBK9zgAS8oAA==",
-    "guide-open-with-light": "data:image/webp;base64,UklGRooDAABXRUJQVlA4TH0DAAAvE8AFEM1VICICHgjwG+UEAIDf/3t779y7t8vttCWzYgHrHbKqCgAAAAAALRABSMTWHbQxAQAAAAAAMGeiLJ0t0C4pOVfv9rW77nvf7//u3Q4AgAdSoAQpAABw/u/P3M7ZXUmXAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQCCAgFDN3s413wMxXIJVAQA4/+/M7JtNi54AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIBE6Eq5szO/B2KgBjUAAHD+33tKAAAEJAB+syMAAAAAAAAAAAIALQDoBwAAANgGAIAAMFAc2wYOWNmulyAAIQCTEiEARpEMYA6U5wGQAlSIiNWGbLdqnlN7SHMPrcyQMtxlKFOGLZ432EashACEkJQ3w+bZc/adp5/Tfnz1w+O7v5+7H0jv0N/S9+i79A5d25xesl9nA1IINWHZZP30rN2T3p+2819r1dFSWku1e7Rt2gPaY9ojmj7k6T67JuuApRAESMMq7rXA/SWtt/jRXrNfWn4nf5EjMiKvkXUyJkhOWJAVSAIAgZS5xH8EKmpRUY+KJrFCJEREBIQQhkgQE0KCAAoSU0VKE4rVjLWMNayiiQoAFYSIIARQLiGChtAASwggAGYEUBroOMOB8FCiBK7m+IsBLDwEgGAGqAAoCckALAawIIDFkiFRAsSoZHgQADEDFAlQMor/32RGlNSTZIbMwAzMjRmYW8EZEMAMUfJzGX58uPz8dPHzZ3hMoz5lx1PWn7I+jfrN9sn2m+3Tvz5Nxw0CKN1jGX8/2N9fv8dyPpbzsX17bP3H9nPcBmP7M5ZsLNl9ujwXAlGAQmoxL5fp23++DQ6+EFwaLF2+dOOlu2iNbZ1ph/r1UG0HATKAwo9t+vWQ/E2NUq7jxoxb18OdddjcTpvbcHsd1vfTynaK1yFsHRSgQEbQusb7u+XbpVqa5VC12qoaKg6VSCVULapqmQoDKQUKUAgAKfWovF6V3y5mGyr7qbqfTGkIRYYSyABIkQcgIDw1ZPpc6+O0tuuHSxuPahtPSo29qLHHqF+iRu0xao/rCR9DJk8RpMh/n8u71F9zeMPLK44vOO5wnNvh5TmHNr3PhfyTAkXmCdNXzh95/8SrHvPW5a3s8qpd3s84T5jIDAoAM7mRyfHj+HZ8OT7nHF+Ob8cPmcgNzEABZvJH7uR3AbmTPzADCgA="
-  },
   "registry": {
     "params": [
       {
@@ -1307,15 +945,15 @@
         "tomlComment": "回抽长度(mm)",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": -5,
+        "defaultValue": -5.0,
         "scope": "universal",
         "section": "toolhead",
         "layout": {
           "order": 0.8,
           "sectionId": "custom_gcode"
         },
-        "min": -50,
-        "max": 0,
+        "min": -50.0,
+        "max": 0.0,
         "step": 0.1,
         "unit": "mm",
         "parentKey": null,
@@ -1325,20 +963,20 @@
         "machineFilter": [],
         "deprecated": false,
         "machineVariants": {
-          "A1": -6,
-          "A1:FAST260326": -6,
-          "A1:FAST261111": -6,
-          "A1:STANDARD": -6,
-          "A1_MINI": -6,
-          "A1_MINI:FAST260326": -6,
-          "A1_MINI:FAST261111": -6,
-          "A1_MINI:STANDARD": -6,
-          "P1S": -6,
-          "P1S:LITE": -6,
-          "P2S": -6,
-          "P2S:STANDARD": -6,
-          "X1C": -6,
-          "X1C:LITE": -6
+          "A1": -6.0,
+          "A1:FAST260326": -6.0,
+          "A1:FAST261111": -6.0,
+          "A1:STANDARD": -6.0,
+          "A1_MINI": -6.0,
+          "A1_MINI:FAST260326": -6.0,
+          "A1_MINI:FAST261111": -6.0,
+          "A1_MINI:STANDARD": -6.0,
+          "P1S": -6.0,
+          "P1S:LITE": -6.0,
+          "P2S": -6.0,
+          "P2S:STANDARD": -6.0,
+          "X1C": -6.0,
+          "X1C:LITE": -6.0
         },
         "machineMinVariants": {},
         "machineMaxVariants": {},
@@ -1364,16 +1002,16 @@
         "tomlComment": "回抽速度(mm/s)",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 25,
+        "defaultValue": 25.0,
         "scope": "universal",
         "section": "toolhead",
         "layout": {
           "order": 0.9,
           "sectionId": "custom_gcode"
         },
-        "min": 1,
-        "max": 100,
-        "step": 1,
+        "min": 1.0,
+        "max": 100.0,
+        "step": 1.0,
         "unit": "mm/s",
         "parentKey": null,
         "showWhen": null,
@@ -1406,15 +1044,15 @@
         "tomlComment": "挤出长度(mm)",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 0,
+        "defaultValue": 0.0,
         "scope": "universal",
         "section": "toolhead",
         "layout": {
           "order": 2.4,
           "sectionId": "custom_gcode"
         },
-        "min": -50,
-        "max": 50,
+        "min": -50.0,
+        "max": 50.0,
         "step": 0.1,
         "unit": "mm",
         "parentKey": null,
@@ -1454,16 +1092,16 @@
         "tomlComment": "挤出速度(mm/s)",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 25,
+        "defaultValue": 25.0,
         "scope": "universal",
         "section": "toolhead",
         "layout": {
           "order": 3.4,
           "sectionId": "custom_gcode"
         },
-        "min": 1,
-        "max": 100,
-        "step": 1,
+        "min": 1.0,
+        "max": 100.0,
+        "step": 1.0,
         "unit": "mm/s",
         "parentKey": null,
         "showWhen": null,
@@ -1725,15 +1363,15 @@
         "tomlComment": "落笔等待位 X",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 0,
+        "defaultValue": 0.0,
         "scope": "machine_specific",
         "section": "toolhead",
         "layout": {
-          "order": 1,
+          "order": 1.0,
           "sectionId": "custom_gcode"
         },
-        "min": -20,
-        "max": 320,
+        "min": -20.0,
+        "max": 320.0,
         "step": 0.1,
         "unit": "mm",
         "parentKey": null,
@@ -1749,20 +1387,20 @@
         ],
         "deprecated": false,
         "machineVariants": {
-          "A1": 256,
-          "A1:FAST260326": 256,
-          "A1:FAST261111": 256,
-          "A1:STANDARD": 256,
-          "A1_MINI": 168,
-          "A1_MINI:FAST260326": 168,
-          "A1_MINI:FAST261111": 168,
-          "A1_MINI:STANDARD": 168,
-          "P1S": 20,
-          "P1S:LITE": 20,
-          "P2S": 20,
-          "P2S:STANDARD": 20,
-          "X1C": 20,
-          "X1C:LITE": 20
+          "A1": 256.0,
+          "A1:FAST260326": 256.0,
+          "A1:FAST261111": 256.0,
+          "A1:STANDARD": 256.0,
+          "A1_MINI": 168.0,
+          "A1_MINI:FAST260326": 168.0,
+          "A1_MINI:FAST261111": 168.0,
+          "A1_MINI:STANDARD": 168.0,
+          "P1S": 20.0,
+          "P1S:LITE": 20.0,
+          "P2S": 20.0,
+          "P2S:STANDARD": 20.0,
+          "X1C": 20.0,
+          "X1C:LITE": 20.0
         },
         "machineMinVariants": {},
         "machineMaxVariants": {},
@@ -1788,15 +1426,15 @@
         "tomlComment": "落笔等待位 Y",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 0,
+        "defaultValue": 0.0,
         "scope": "machine_specific",
         "section": "toolhead",
         "layout": {
           "order": 1.1,
           "sectionId": "custom_gcode"
         },
-        "min": -20,
-        "max": 320,
+        "min": -20.0,
+        "max": 320.0,
         "step": 0.1,
         "unit": "mm",
         "parentKey": null,
@@ -1812,12 +1450,12 @@
         ],
         "deprecated": false,
         "machineVariants": {
-          "P1S": 7,
-          "P1S:LITE": 7,
-          "P2S": 7,
-          "P2S:STANDARD": 7,
-          "X1C": 7,
-          "X1C:LITE": 7
+          "P1S": 7.0,
+          "P1S:LITE": 7.0,
+          "P2S": 7.0,
+          "P2S:STANDARD": 7.0,
+          "X1C": 7.0,
+          "X1C:LITE": 7.0
         },
         "machineMinVariants": {},
         "machineMaxVariants": {},
@@ -1843,15 +1481,15 @@
         "tomlComment": "落笔位 X",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 0,
+        "defaultValue": 0.0,
         "scope": "machine_specific",
         "section": "toolhead",
         "layout": {
           "order": 0.6,
           "sectionId": "custom_gcode"
         },
-        "min": -20,
-        "max": 320,
+        "min": -20.0,
+        "max": 320.0,
         "step": 0.1,
         "unit": "mm",
         "parentKey": null,
@@ -1867,20 +1505,20 @@
         ],
         "deprecated": false,
         "machineVariants": {
-          "A1": 267,
-          "A1:FAST260326": 267,
-          "A1:FAST261111": 267,
-          "A1:STANDARD": 267,
-          "A1_MINI": 182,
-          "A1_MINI:FAST260326": 185,
-          "A1_MINI:FAST261111": 182,
-          "A1_MINI:STANDARD": 185,
-          "P1S": 1,
-          "P1S:LITE": 1,
-          "P2S": 1,
-          "P2S:STANDARD": 1,
-          "X1C": 1,
-          "X1C:LITE": 1
+          "A1": 267.0,
+          "A1:FAST260326": 267.0,
+          "A1:FAST261111": 267.0,
+          "A1:STANDARD": 267.0,
+          "A1_MINI": 182.0,
+          "A1_MINI:FAST260326": 185.0,
+          "A1_MINI:FAST261111": 182.0,
+          "A1_MINI:STANDARD": 185.0,
+          "P1S": 1.0,
+          "P1S:LITE": 1.0,
+          "P2S": 1.0,
+          "P2S:STANDARD": 1.0,
+          "X1C": 1.0,
+          "X1C:LITE": 1.0
         },
         "machineMinVariants": {},
         "machineMaxVariants": {},
@@ -1906,16 +1544,16 @@
         "tomlComment": "落笔速度",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 0,
+        "defaultValue": 0.0,
         "scope": "machine_specific",
         "section": "toolhead",
         "layout": {
           "order": 0.7,
           "sectionId": "custom_gcode"
         },
-        "min": 0,
-        "max": 100000,
-        "step": 100,
+        "min": 0.0,
+        "max": 100000.0,
+        "step": 100.0,
         "unit": "mm/min",
         "parentKey": null,
         "showWhen": null,
@@ -1930,20 +1568,20 @@
         ],
         "deprecated": false,
         "machineVariants": {
-          "A1": 10000,
-          "A1:FAST260326": 10000,
-          "A1:FAST261111": 10000,
-          "A1:STANDARD": 10000,
-          "A1_MINI": 10000,
-          "A1_MINI:FAST260326": 10000,
-          "A1_MINI:FAST261111": 10000,
-          "A1_MINI:STANDARD": 10000,
-          "P1S": 300,
-          "P1S:LITE": 300,
-          "P2S": 300,
-          "P2S:STANDARD": 300,
-          "X1C": 300,
-          "X1C:LITE": 300
+          "A1": 10000.0,
+          "A1:FAST260326": 10000.0,
+          "A1:FAST261111": 10000.0,
+          "A1:STANDARD": 10000.0,
+          "A1_MINI": 10000.0,
+          "A1_MINI:FAST260326": 10000.0,
+          "A1_MINI:FAST261111": 10000.0,
+          "A1_MINI:STANDARD": 10000.0,
+          "P1S": 300.0,
+          "P1S:LITE": 300.0,
+          "P2S": 300.0,
+          "P2S:STANDARD": 300.0,
+          "X1C": 300.0,
+          "X1C:LITE": 300.0
         },
         "machineMinVariants": {},
         "machineMaxVariants": {},
@@ -1969,15 +1607,15 @@
         "tomlComment": "收笔等待位 X",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 0,
+        "defaultValue": 0.0,
         "scope": "machine_specific",
         "section": "toolhead",
         "layout": {
           "order": 5.4,
           "sectionId": "custom_gcode"
         },
-        "min": -20,
-        "max": 320,
+        "min": -20.0,
+        "max": 320.0,
         "step": 0.1,
         "unit": "mm",
         "parentKey": null,
@@ -1993,20 +1631,20 @@
         ],
         "deprecated": false,
         "machineVariants": {
-          "A1": 256,
-          "A1:FAST260326": 256,
-          "A1:FAST261111": 256,
-          "A1:STANDARD": 256,
-          "A1_MINI": 168,
-          "A1_MINI:FAST260326": 168,
-          "A1_MINI:FAST261111": 168,
-          "A1_MINI:STANDARD": 168,
-          "P1S": 246,
-          "P1S:LITE": 246,
-          "P2S": 246,
-          "P2S:STANDARD": 246,
-          "X1C": 246,
-          "X1C:LITE": 246
+          "A1": 256.0,
+          "A1:FAST260326": 256.0,
+          "A1:FAST261111": 256.0,
+          "A1:STANDARD": 256.0,
+          "A1_MINI": 168.0,
+          "A1_MINI:FAST260326": 168.0,
+          "A1_MINI:FAST261111": 168.0,
+          "A1_MINI:STANDARD": 168.0,
+          "P1S": 246.0,
+          "P1S:LITE": 246.0,
+          "P2S": 246.0,
+          "P2S:STANDARD": 246.0,
+          "X1C": 246.0,
+          "X1C:LITE": 246.0
         },
         "machineMinVariants": {},
         "machineMaxVariants": {},
@@ -2032,15 +1670,15 @@
         "tomlComment": "收笔等待位 Y",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 0,
+        "defaultValue": 0.0,
         "scope": "machine_specific",
         "section": "toolhead",
         "layout": {
           "order": 6.4,
           "sectionId": "custom_gcode"
         },
-        "min": -20,
-        "max": 320,
+        "min": -20.0,
+        "max": 320.0,
         "step": 0.1,
         "unit": "mm",
         "parentKey": null,
@@ -2056,12 +1694,12 @@
         ],
         "deprecated": false,
         "machineVariants": {
-          "P1S": 0,
-          "P1S:LITE": 0,
-          "P2S": 0,
-          "P2S:STANDARD": 0,
-          "X1C": 0,
-          "X1C:LITE": 0
+          "P1S": 0.0,
+          "P1S:LITE": 0.0,
+          "P2S": 0.0,
+          "P2S:STANDARD": 0.0,
+          "X1C": 0.0,
+          "X1C:LITE": 0.0
         },
         "machineMinVariants": {},
         "machineMaxVariants": {},
@@ -2087,15 +1725,15 @@
         "tomlComment": "收笔位 X",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 0,
+        "defaultValue": 0.0,
         "scope": "machine_specific",
         "section": "toolhead",
         "layout": {
           "order": 1.3,
           "sectionId": "custom_gcode"
         },
-        "min": -20,
-        "max": 320,
+        "min": -20.0,
+        "max": 320.0,
         "step": 0.1,
         "unit": "mm",
         "parentKey": null,
@@ -2111,20 +1749,20 @@
         ],
         "deprecated": false,
         "machineVariants": {
-          "A1": 274,
-          "A1:FAST260326": 271,
-          "A1:FAST261111": 274,
-          "A1:STANDARD": 271,
-          "A1_MINI": 189,
-          "A1_MINI:FAST260326": 189,
-          "A1_MINI:FAST261111": 189,
-          "A1_MINI:STANDARD": 189,
-          "P1S": 256,
-          "P1S:LITE": 256,
-          "P2S": 256,
-          "P2S:STANDARD": 256,
-          "X1C": 256,
-          "X1C:LITE": 256
+          "A1": 274.0,
+          "A1:FAST260326": 271.0,
+          "A1:FAST261111": 274.0,
+          "A1:STANDARD": 271.0,
+          "A1_MINI": 189.0,
+          "A1_MINI:FAST260326": 189.0,
+          "A1_MINI:FAST261111": 189.0,
+          "A1_MINI:STANDARD": 189.0,
+          "P1S": 256.0,
+          "P1S:LITE": 256.0,
+          "P2S": 256.0,
+          "P2S:STANDARD": 256.0,
+          "X1C": 256.0,
+          "X1C:LITE": 256.0
         },
         "machineMinVariants": {},
         "machineMaxVariants": {},
@@ -2150,16 +1788,16 @@
         "tomlComment": "收笔速度",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 0,
+        "defaultValue": 0.0,
         "scope": "machine_specific",
         "section": "toolhead",
         "layout": {
           "order": 1.4,
           "sectionId": "custom_gcode"
         },
-        "min": 0,
-        "max": 100000,
-        "step": 100,
+        "min": 0.0,
+        "max": 100000.0,
+        "step": 100.0,
         "unit": "mm/min",
         "parentKey": null,
         "showWhen": null,
@@ -2174,20 +1812,20 @@
         ],
         "deprecated": false,
         "machineVariants": {
-          "A1": 10000,
-          "A1:FAST260326": 10000,
-          "A1:FAST261111": 10000,
-          "A1:STANDARD": 10000,
-          "A1_MINI": 10000,
-          "A1_MINI:FAST260326": 10000,
-          "A1_MINI:FAST261111": 10000,
-          "A1_MINI:STANDARD": 10000,
-          "P1S": 6000,
-          "P1S:LITE": 6000,
-          "P2S": 6000,
-          "P2S:STANDARD": 6000,
-          "X1C": 6000,
-          "X1C:LITE": 6000
+          "A1": 10000.0,
+          "A1:FAST260326": 10000.0,
+          "A1:FAST261111": 10000.0,
+          "A1:STANDARD": 10000.0,
+          "A1_MINI": 10000.0,
+          "A1_MINI:FAST260326": 10000.0,
+          "A1_MINI:FAST261111": 10000.0,
+          "A1_MINI:STANDARD": 10000.0,
+          "P1S": 6000.0,
+          "P1S:LITE": 6000.0,
+          "P2S": 6000.0,
+          "P2S:STANDARD": 6000.0,
+          "X1C": 6000.0,
+          "X1C:LITE": 6000.0
         },
         "machineMinVariants": {},
         "machineMaxVariants": {},
@@ -2217,7 +1855,7 @@
         "scope": "universal",
         "section": "toolhead",
         "layout": {
-          "order": 0,
+          "order": 0.0,
           "sectionId": "pen_revitalization"
         },
         "min": null,
@@ -2276,11 +1914,11 @@
         "scope": "universal",
         "section": "toolhead",
         "layout": {
-          "order": 1,
+          "order": 1.0,
           "sectionId": "glue_params"
         },
-        "min": -1,
-        "max": 5,
+        "min": -1.0,
+        "max": 5.0,
         "step": 0.01,
         "unit": "mm",
         "parentKey": null,
@@ -2314,15 +1952,15 @@
         "tomlComment": "笔尖偏移",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 0,
+        "defaultValue": 0.0,
         "scope": "machine_specific",
         "section": "toolhead",
         "layout": {
-          "order": 149,
+          "order": 149.0,
           "sectionId": "space_offset"
         },
-        "min": -50,
-        "max": 50,
+        "min": -50.0,
+        "max": 50.0,
         "step": 0.05,
         "unit": "mm",
         "parentKey": null,
@@ -2340,7 +1978,7 @@
         "machineVariants": {
           "A1:FAST260326": -0.7,
           "A1:FAST261111": -0.8,
-          "A1:STANDARD": -1,
+          "A1:STANDARD": -1.0,
           "A1_MINI:FAST260326": -0.5,
           "A1_MINI:FAST261111": -0.9,
           "A1_MINI:STANDARD": -0.3,
@@ -2352,14 +1990,14 @@
           "X1C:LITE": -25.9
         },
         "machineMinVariants": {
-          "P1S:LITE": -50,
-          "P2S:STANDARD": -50,
-          "X1C:LITE": -50
+          "P1S:LITE": -50.0,
+          "P2S:STANDARD": -50.0,
+          "X1C:LITE": -50.0
         },
         "machineMaxVariants": {
-          "P1S:LITE": 50,
-          "P2S:STANDARD": 50,
-          "X1C:LITE": 50
+          "P1S:LITE": 50.0,
+          "P2S:STANDARD": 50.0,
+          "X1C:LITE": 50.0
         },
         "mergeGroup": "offset",
         "pinned": true,
@@ -2389,15 +2027,15 @@
         "tomlComment": "笔尖偏移",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 0,
+        "defaultValue": 0.0,
         "scope": "machine_specific",
         "section": "toolhead",
         "layout": {
-          "order": 150,
+          "order": 150.0,
           "sectionId": "space_offset"
         },
-        "min": -50,
-        "max": 50,
+        "min": -50.0,
+        "max": 50.0,
         "step": 0.05,
         "unit": "mm",
         "parentKey": null,
@@ -2416,25 +2054,25 @@
           "A1:FAST260326": 26.3,
           "A1:FAST261111": 24.4,
           "A1:STANDARD": 18.6,
-          "A1_MINI:FAST260326": 24,
-          "A1_MINI:FAST261111": 23,
+          "A1_MINI:FAST260326": 24.0,
+          "A1_MINI:FAST261111": 23.0,
           "A1_MINI:STANDARD": 18.1,
-          "P1S": 14,
-          "P1S:LITE": 14,
-          "P2S": 14,
-          "P2S:STANDARD": 14,
-          "X1C": 14,
-          "X1C:LITE": 14
+          "P1S": 14.0,
+          "P1S:LITE": 14.0,
+          "P2S": 14.0,
+          "P2S:STANDARD": 14.0,
+          "X1C": 14.0,
+          "X1C:LITE": 14.0
         },
         "machineMinVariants": {
-          "P1S:LITE": -50,
-          "P2S:STANDARD": -50,
-          "X1C:LITE": -50
+          "P1S:LITE": -50.0,
+          "P2S:STANDARD": -50.0,
+          "X1C:LITE": -50.0
         },
         "machineMaxVariants": {
-          "P1S:LITE": 50,
-          "P2S:STANDARD": 50,
-          "X1C:LITE": 50
+          "P1S:LITE": 50.0,
+          "P2S:STANDARD": 50.0,
+          "X1C:LITE": 50.0
         },
         "mergeGroup": "offset",
         "pinned": true,
@@ -2458,15 +2096,15 @@
         "tomlComment": "笔尖偏移",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 4,
+        "defaultValue": 4.0,
         "scope": "machine_specific",
         "section": "toolhead",
         "layout": {
-          "order": 200,
+          "order": 200.0,
           "sectionId": "space_offset"
         },
         "min": 0.5,
-        "max": 20,
+        "max": 20.0,
         "step": 0.05,
         "unit": "mm",
         "parentKey": null,
@@ -2482,14 +2120,14 @@
         ],
         "deprecated": false,
         "machineVariants": {
-          "A1": 4,
-          "A1:FAST260326": 4,
+          "A1": 4.0,
+          "A1:FAST260326": 4.0,
           "A1:FAST261111": 4.1,
-          "A1:STANDARD": 4,
-          "A1_MINI": 4,
-          "A1_MINI:FAST260326": 4,
+          "A1:STANDARD": 4.0,
+          "A1_MINI": 4.0,
+          "A1_MINI:FAST260326": 4.0,
           "A1_MINI:FAST261111": 4.1,
-          "A1_MINI:STANDARD": 4,
+          "A1_MINI:STANDARD": 4.0,
           "P1S": 1.1,
           "P1S:LITE": 1.1,
           "P2S": 1.1,
@@ -2498,14 +2136,14 @@
           "X1C:LITE": 1.1
         },
         "machineMinVariants": {
-          "P1S:LITE": 0,
-          "P2S:STANDARD": 0,
-          "X1C:LITE": 0
+          "P1S:LITE": 0.0,
+          "P2S:STANDARD": 0.0,
+          "X1C:LITE": 0.0
         },
         "machineMaxVariants": {
-          "P1S:LITE": 20,
-          "P2S:STANDARD": 20,
-          "X1C:LITE": 20
+          "P1S:LITE": 20.0,
+          "P2S:STANDARD": 20.0,
+          "X1C:LITE": 20.0
         },
         "mergeGroup": "offset",
         "pinned": true,
@@ -2529,16 +2167,16 @@
         "tomlComment": "预涂长度(mm) 范围:0~500",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 100,
+        "defaultValue": 100.0,
         "scope": "universal",
         "section": "toolhead",
         "layout": {
-          "order": 2,
+          "order": 2.0,
           "sectionId": "pen_revitalization"
         },
-        "min": 0,
-        "max": 500,
-        "step": 10,
+        "min": 0.0,
+        "max": 500.0,
+        "step": 10.0,
         "unit": "mm",
         "parentKey": "wiping.prime_enabled",
         "showWhen": {
@@ -2551,7 +2189,7 @@
         "machineFilter": [],
         "deprecated": false,
         "machineVariants": {
-          "A1:STANDARD": 50
+          "A1:STANDARD": 50.0
         },
         "machineMinVariants": {},
         "machineMaxVariants": {},
@@ -2577,16 +2215,16 @@
         "tomlComment": "涂胶速度限制 (mm/s)",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 70,
+        "defaultValue": 70.0,
         "scope": "universal",
         "section": "toolhead",
         "layout": {
-          "order": 100,
+          "order": 100.0,
           "sectionId": "motion"
         },
-        "min": 10,
-        "max": 500,
-        "step": 5,
+        "min": 10.0,
+        "max": 500.0,
+        "step": 5.0,
         "unit": "mm/s",
         "parentKey": null,
         "showWhen": null,
@@ -2595,10 +2233,10 @@
         "machineFilter": [],
         "deprecated": false,
         "machineVariants": {
-          "A1": 70,
-          "A1:FAST260326": 70,
-          "A1:FAST261111": 60,
-          "A1:STANDARD": 70
+          "A1": 70.0,
+          "A1:FAST260326": 70.0,
+          "A1:FAST261111": 60.0,
+          "A1:STANDARD": 70.0
         },
         "machineMinVariants": {},
         "machineMaxVariants": {},
@@ -2628,7 +2266,7 @@
         "scope": "machine_specific",
         "section": "wiping",
         "layout": {
-          "order": 1,
+          "order": 1.0,
           "sectionId": "machine_specific"
         },
         "min": null,
@@ -2673,7 +2311,7 @@
         "scope": "machine_specific",
         "section": "wiping",
         "layout": {
-          "order": 0,
+          "order": 0.0,
           "sectionId": "machine_specific"
         },
         "min": null,
@@ -2719,7 +2357,7 @@
         "scope": "machine_specific",
         "section": "wiping",
         "layout": {
-          "order": 2,
+          "order": 2.0,
           "sectionId": "machine_specific"
         },
         "min": null,
@@ -2760,16 +2398,16 @@
         "tomlComment": "圆盘错开角度(度) 范围:0~30",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 5,
+        "defaultValue": 5.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 41,
+          "order": 41.0,
           "sectionId": "disk_action"
         },
-        "min": 0,
-        "max": 30,
-        "step": 1,
+        "min": 0.0,
+        "max": 30.0,
+        "step": 1.0,
         "unit": "°",
         "parentKey": "wiping.disk_stagger_mode",
         "showWhen": {
@@ -2806,16 +2444,16 @@
         "tomlComment": "圆盘最大偏移角度(度) 范围:10~90",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 45,
+        "defaultValue": 45.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 42,
+          "order": 42.0,
           "sectionId": "disk_action"
         },
-        "min": 10,
-        "max": 90,
-        "step": 1,
+        "min": 10.0,
+        "max": 90.0,
+        "step": 1.0,
         "unit": "°",
         "parentKey": "wiping.disk_stagger_mode",
         "showWhen": {
@@ -2856,7 +2494,7 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 40,
+          "order": 40.0,
           "sectionId": "disk_action"
         },
         "min": null,
@@ -2927,7 +2565,7 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 43,
+          "order": 43.0,
           "sectionId": "disk_action"
         },
         "min": null,
@@ -2986,16 +2624,16 @@
         "tomlComment": "风扇速度 范围:0~255",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 255,
+        "defaultValue": 255.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 1,
+          "order": 1.0,
           "sectionId": "fan_control"
         },
-        "min": 0,
-        "max": 255,
-        "step": 1,
+        "min": 0.0,
+        "max": 255.0,
+        "step": 1.0,
         "unit": "0-255",
         "parentKey": null,
         "showWhen": null,
@@ -3032,7 +2670,7 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 31,
+          "order": 31.0,
           "sectionId": "safety_advanced"
         },
         "min": null,
@@ -3099,15 +2737,15 @@
         "tomlComment": "模型间/段间跳转Z抬升高度(mm) 范围:2~5",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 2,
+        "defaultValue": 2.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 2,
+          "order": 2.0,
           "sectionId": "z_lift"
         },
-        "min": 2,
-        "max": 5,
+        "min": 2.0,
+        "max": 5.0,
         "step": 0.5,
         "unit": "mm",
         "parentKey": null,
@@ -3145,12 +2783,12 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 2,
+          "order": 2.0,
           "sectionId": "glue_params"
         },
-        "min": 1,
-        "max": 10,
-        "step": 1,
+        "min": 1.0,
+        "max": 10.0,
+        "step": 1.0,
         "unit": "次",
         "parentKey": null,
         "showWhen": null,
@@ -3242,7 +2880,7 @@
         "tomlComment": "分组间隙(mm) 范围:0.5~10",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 1,
+        "defaultValue": 1.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
@@ -3250,7 +2888,7 @@
           "sectionId": "glue_params"
         },
         "min": 0.5,
-        "max": 10,
+        "max": 10.0,
         "step": 0.5,
         "unit": "mm",
         "parentKey": "wiping.glue_group_mode",
@@ -3362,9 +3000,9 @@
           "order": 2.71,
           "sectionId": "glue_params"
         },
-        "min": 5,
-        "max": 2000,
-        "step": 5,
+        "min": 5.0,
+        "max": 2000.0,
+        "step": 5.0,
         "unit": "mm",
         "parentKey": "wiping.glue_group_speed_mode",
         "showWhen": {
@@ -3408,9 +3046,9 @@
           "order": 2.72,
           "sectionId": "glue_params"
         },
-        "min": 5,
-        "max": 3000,
-        "step": 10,
+        "min": 5.0,
+        "max": 3000.0,
+        "step": 10.0,
         "unit": "mm",
         "parentKey": "wiping.glue_group_speed_mode",
         "showWhen": {
@@ -3454,9 +3092,9 @@
           "order": 2.73,
           "sectionId": "glue_params"
         },
-        "min": 10,
-        "max": 300,
-        "step": 5,
+        "min": 10.0,
+        "max": 300.0,
+        "step": 5.0,
         "unit": "mm/s",
         "parentKey": "wiping.glue_group_speed_mode",
         "showWhen": {
@@ -3567,8 +3205,8 @@
           "order": 2.81,
           "sectionId": "glue_params"
         },
-        "min": 0,
-        "max": 300,
+        "min": 0.0,
+        "max": 300.0,
         "step": 0.5,
         "unit": "s",
         "parentKey": "wiping.glue_group_wait_mode",
@@ -3676,9 +3314,9 @@
           "order": 2.83,
           "sectionId": "glue_params"
         },
-        "min": 5,
-        "max": 2000,
-        "step": 5,
+        "min": 5.0,
+        "max": 2000.0,
+        "step": 5.0,
         "unit": "mm",
         "parentKey": "wiping.glue_group_wait_mode",
         "showWhen": {
@@ -3722,9 +3360,9 @@
           "order": 2.84,
           "sectionId": "glue_params"
         },
-        "min": 5,
-        "max": 3000,
-        "step": 10,
+        "min": 5.0,
+        "max": 3000.0,
+        "step": 10.0,
         "unit": "mm",
         "parentKey": "wiping.glue_group_wait_by_length_mode",
         "showWhen": {
@@ -3768,8 +3406,8 @@
           "order": 2.85,
           "sectionId": "glue_params"
         },
-        "min": 0,
-        "max": 300,
+        "min": 0.0,
+        "max": 300.0,
         "step": 0.5,
         "unit": "s",
         "parentKey": "wiping.glue_group_wait_mode",
@@ -3807,16 +3445,16 @@
         "tomlComment": "涂胶稀疏比(%)",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 50,
+        "defaultValue": 50.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 9,
+          "order": 9.0,
           "sectionId": "glue_ironing"
         },
-        "min": 0,
-        "max": 100,
-        "step": 1,
+        "min": 0.0,
+        "max": 100.0,
+        "step": 1.0,
         "unit": null,
         "parentKey": null,
         "showWhen": null,
@@ -3849,11 +3487,11 @@
         "tomlComment": "热床后左角Z补偿 范围:-0.2~0.2",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 0,
+        "defaultValue": 0.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 4,
+          "order": 4.0,
           "sectionId": "glue_z_compensation"
         },
         "min": -0.2,
@@ -3895,11 +3533,11 @@
         "tomlComment": "热床后右角Z补偿 范围:-0.2~0.2",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 0,
+        "defaultValue": 0.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 5,
+          "order": 5.0,
           "sectionId": "glue_z_compensation"
         },
         "min": -0.2,
@@ -3941,11 +3579,11 @@
         "tomlComment": "热床前左角Z补偿 范围:-0.2~0.2",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 0,
+        "defaultValue": 0.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 2,
+          "order": 2.0,
           "sectionId": "glue_z_compensation"
         },
         "min": -0.2,
@@ -3987,11 +3625,11 @@
         "tomlComment": "热床前右角Z补偿 范围:-0.2~0.2",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 0,
+        "defaultValue": 0.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 3,
+          "order": 3.0,
           "sectionId": "glue_z_compensation"
         },
         "min": -0.2,
@@ -4037,7 +3675,7 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 0,
+          "order": 0.0,
           "sectionId": "glue_z_compensation"
         },
         "min": null,
@@ -4079,7 +3717,7 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 1,
+          "order": 1.0,
           "sectionId": "glue_z_compensation"
         },
         "min": null,
@@ -4138,11 +3776,11 @@
         "tomlComment": "涂胶面后左角Z补偿 范围:-0.1~0.1",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 0,
+        "defaultValue": 0.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 8,
+          "order": 8.0,
           "sectionId": "glue_z_compensation"
         },
         "min": -0.1,
@@ -4184,11 +3822,11 @@
         "tomlComment": "涂胶面后右角Z补偿 范围:-0.1~0.1",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 0,
+        "defaultValue": 0.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 9,
+          "order": 9.0,
           "sectionId": "glue_z_compensation"
         },
         "min": -0.1,
@@ -4230,11 +3868,11 @@
         "tomlComment": "涂胶面前左角Z补偿 范围:-0.1~0.1",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 0,
+        "defaultValue": 0.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 6,
+          "order": 6.0,
           "sectionId": "glue_z_compensation"
         },
         "min": -0.1,
@@ -4276,11 +3914,11 @@
         "tomlComment": "涂胶面前右角Z补偿 范围:-0.1~0.1",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 0,
+        "defaultValue": 0.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 7,
+          "order": 7.0,
           "sectionId": "glue_z_compensation"
         },
         "min": -0.1,
@@ -4322,15 +3960,15 @@
         "tomlComment": "涂胶Z抬升高度(mm) 范围:5~10",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 5,
+        "defaultValue": 5.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 0,
+          "order": 0.0,
           "sectionId": "z_lift"
         },
-        "min": 5,
-        "max": 10,
+        "min": 5.0,
+        "max": 10.0,
         "step": 0.5,
         "unit": "mm",
         "parentKey": null,
@@ -4364,15 +4002,15 @@
         "tomlComment": "前3层抬升高度(mm) 范围:6~10",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 6,
+        "defaultValue": 6.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 1,
+          "order": 1.0,
           "sectionId": "z_lift"
         },
-        "min": 6,
-        "max": 10,
+        "min": 6.0,
+        "max": 10.0,
         "step": 0.5,
         "unit": "mm",
         "parentKey": "wiping.glue_z_lift_height",
@@ -4414,7 +4052,7 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 3,
+          "order": 3.0,
           "sectionId": "glue_params"
         },
         "min": null,
@@ -4477,16 +4115,16 @@
         "tomlComment": "预涂胶速度自定义值(mm/s) 范围:10~300",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 70,
+        "defaultValue": 70.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 4,
+          "order": 4.0,
           "sectionId": "glue_params"
         },
-        "min": 10,
-        "max": 300,
-        "step": 1,
+        "min": 10.0,
+        "max": 300.0,
+        "step": 1.0,
         "unit": "mm/s",
         "parentKey": "wiping.bed_glue_speed_mode",
         "showWhen": {
@@ -4527,7 +4165,7 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 5,
+          "order": 5.0,
           "sectionId": "glue_params"
         },
         "min": null,
@@ -4590,16 +4228,16 @@
         "tomlComment": "段间横移速度自定义值(mm/s) 范围:10~300",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 70,
+        "defaultValue": 70.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 6,
+          "order": 6.0,
           "sectionId": "glue_params"
         },
-        "min": 10,
-        "max": 300,
-        "step": 1,
+        "min": 10.0,
+        "max": 300.0,
+        "step": 1.0,
         "unit": "mm/s",
         "parentKey": "wiping.glue_travel_speed_mode",
         "showWhen": {
@@ -4640,12 +4278,12 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 7,
+          "order": 7.0,
           "sectionId": "glue_params"
         },
-        "min": 30,
-        "max": 60,
-        "step": 1,
+        "min": 30.0,
+        "max": 60.0,
+        "step": 1.0,
         "unit": "°C",
         "parentKey": null,
         "showWhen": null,
@@ -4678,16 +4316,16 @@
         "tomlComment": "预涂胶等待时间(s) 范围:0~300",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 0,
+        "defaultValue": 0.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 8,
+          "order": 8.0,
           "sectionId": "glue_params"
         },
-        "min": 0,
-        "max": 300,
-        "step": 1,
+        "min": 0.0,
+        "max": 300.0,
+        "step": 1.0,
         "unit": "s",
         "parentKey": null,
         "showWhen": null,
@@ -4724,7 +4362,7 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 9,
+          "order": 9.0,
           "sectionId": "glue_params"
         },
         "min": null,
@@ -4791,12 +4429,12 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 10,
+          "order": 10.0,
           "sectionId": "glue_params"
         },
-        "min": 1,
-        "max": 50,
-        "step": 1,
+        "min": 1.0,
+        "max": 50.0,
+        "step": 1.0,
         "unit": "层",
         "parentKey": "wiping.tower_pen_wipe_mode",
         "showWhen": {
@@ -4837,7 +4475,7 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 10,
+          "order": 10.0,
           "sectionId": "wiping_method"
         },
         "min": null,
@@ -4892,16 +4530,16 @@
         "tomlComment": "熨烫覆盖率阈值(%) 范围:0~100",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 10,
+        "defaultValue": 10.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 3,
+          "order": 3.0,
           "sectionId": "glue_ironing"
         },
-        "min": 0,
-        "max": 100,
-        "step": 1,
+        "min": 0.0,
+        "max": 100.0,
+        "step": 1.0,
         "unit": "%",
         "parentKey": null,
         "showWhen": null,
@@ -4911,7 +4549,7 @@
             "labelEn": "Off",
             "labelJa": "オフ",
             "labelTw": "關閉",
-            "value": 0,
+            "value": 0.0,
             "deprecated": false
           },
           {
@@ -4919,7 +4557,7 @@
             "labelEn": "50% sparse",
             "labelJa": "50% 間引き",
             "labelTw": "稀疏一半",
-            "value": 50,
+            "value": 50.0,
             "deprecated": false
           },
           {
@@ -4927,7 +4565,7 @@
             "labelEn": "90% sparse",
             "labelJa": "90% 間引き",
             "labelTw": "稀疏 90%",
-            "value": 90,
+            "value": 90.0,
             "deprecated": false
           }
         ],
@@ -4963,11 +4601,11 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 1,
+          "order": 1.0,
           "sectionId": "glue_ironing"
         },
-        "min": 0,
-        "max": 100,
+        "min": 0.0,
+        "max": 100.0,
         "step": 0.1,
         "unit": "mm",
         "parentKey": "wiping.ironing_mode",
@@ -5009,7 +4647,7 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 0,
+          "order": 0.0,
           "sectionId": "glue_ironing"
         },
         "min": null,
@@ -5086,15 +4724,15 @@
         "tomlComment": "熨烫周边留白(mm) 范围:0~20",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 0,
+        "defaultValue": 0.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 4,
+          "order": 4.0,
           "sectionId": "glue_ironing"
         },
-        "min": 0,
-        "max": 20,
+        "min": 0.0,
+        "max": 20.0,
         "step": 0.5,
         "unit": "mm",
         "parentKey": null,
@@ -5132,7 +4770,7 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 5,
+          "order": 5.0,
           "sectionId": "glue_ironing"
         },
         "min": null,
@@ -5195,12 +4833,12 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 6,
+          "order": 6.0,
           "sectionId": "glue_ironing"
         },
-        "min": 0,
-        "max": 6,
-        "step": 1,
+        "min": 0.0,
+        "max": 6.0,
+        "step": 1.0,
         "unit": "条",
         "parentKey": null,
         "showWhen": null,
@@ -5248,15 +4886,15 @@
         "tomlComment": "涂胶边缘抬升(mm) 范围:0~20",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 0,
+        "defaultValue": 0.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
           "order": 6.5,
           "sectionId": "glue_ironing"
         },
-        "min": 0,
-        "max": 20,
+        "min": 0.0,
+        "max": 20.0,
         "step": 0.5,
         "unit": "mm",
         "parentKey": null,
@@ -5347,15 +4985,15 @@
         "tomlComment": "边缘带支撑免抬(mm) 范围:0~2",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 0,
+        "defaultValue": 0.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
           "order": 6.7,
           "sectionId": "glue_ironing"
         },
-        "min": 0,
-        "max": 2,
+        "min": 0.0,
+        "max": 2.0,
         "step": 0.05,
         "unit": "mm",
         "parentKey": null,
@@ -5435,7 +5073,7 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 8,
+          "order": 8.0,
           "sectionId": "glue_ironing"
         },
         "min": null,
@@ -5494,7 +5132,7 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 0,
+          "order": 0.0,
           "sectionId": "fan_control"
         },
         "min": null,
@@ -5536,7 +5174,7 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 50,
+          "order": 50.0,
           "sectionId": "tower_structure"
         },
         "min": null,
@@ -5607,7 +5245,7 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 1,
+          "order": 1.0,
           "sectionId": "pen_revitalization"
         },
         "min": null,
@@ -5651,7 +5289,7 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 6,
+          "order": 6.0,
           "sectionId": "pen_revitalization"
         },
         "min": null,
@@ -5710,16 +5348,16 @@
         "tomlComment": "润笔最小路径长度(mm) 范围:0~100",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 5,
+        "defaultValue": 5.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 3,
+          "order": 3.0,
           "sectionId": "pen_revitalization"
         },
-        "min": 0,
-        "max": 100,
-        "step": 1,
+        "min": 0.0,
+        "max": 100.0,
+        "step": 1.0,
         "unit": "mm",
         "parentKey": "wiping.prime_enabled",
         "showWhen": {
@@ -5760,7 +5398,7 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 5,
+          "order": 5.0,
           "sectionId": "pen_revitalization"
         },
         "min": null,
@@ -5823,12 +5461,12 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 4,
+          "order": 4.0,
           "sectionId": "pen_revitalization"
         },
-        "min": 0,
-        "max": 999,
-        "step": 1,
+        "min": 0.0,
+        "max": 999.0,
+        "step": 1.0,
         "unit": "层",
         "parentKey": "wiping.prime_enabled",
         "showWhen": {
@@ -5865,16 +5503,16 @@
         "tomlComment": "斜肋额外长度(mm) 范围:0~300",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 0,
+        "defaultValue": 0.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 53,
+          "order": 53.0,
           "sectionId": "tower_structure"
         },
-        "min": 0,
-        "max": 300,
-        "step": 1,
+        "min": 0.0,
+        "max": 300.0,
+        "step": 1.0,
         "unit": "mm",
         "parentKey": "wiping.outer_structure",
         "showWhen": {
@@ -5915,7 +5553,7 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 55,
+          "order": 55.0,
           "sectionId": "tower_structure"
         },
         "min": null,
@@ -5957,16 +5595,16 @@
         "tomlComment": "斜肋宽度(mm) 范围:0~300",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 8,
+        "defaultValue": 8.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 54,
+          "order": 54.0,
           "sectionId": "tower_structure"
         },
-        "min": 0,
-        "max": 300,
-        "step": 1,
+        "min": 0.0,
+        "max": 300.0,
+        "step": 1.0,
         "unit": "mm",
         "parentKey": "wiping.outer_structure",
         "showWhen": {
@@ -6003,15 +5641,15 @@
         "tomlComment": "鞘底扩展(mm) 范围:0~20",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 5,
+        "defaultValue": 5.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 58,
+          "order": 58.0,
           "sectionId": "tower_structure"
         },
-        "min": 0,
-        "max": 20,
+        "min": 0.0,
+        "max": 20.0,
         "step": 0.5,
         "unit": "mm",
         "parentKey": "wiping.outer_structure",
@@ -6053,12 +5691,12 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 60,
+          "order": 60.0,
           "sectionId": "tower_structure"
         },
-        "min": 1,
-        "max": 200,
-        "step": 1,
+        "min": 1.0,
+        "max": 200.0,
+        "step": 1.0,
         "unit": "层",
         "parentKey": "wiping.outer_structure",
         "showWhen": {
@@ -6095,16 +5733,16 @@
         "tomlComment": "鞘启用高度(mm) 范围:0~300",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 70,
+        "defaultValue": 70.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 57,
+          "order": 57.0,
           "sectionId": "tower_structure"
         },
-        "min": 0,
-        "max": 300,
-        "step": 5,
+        "min": 0.0,
+        "max": 300.0,
+        "step": 5.0,
         "unit": "mm",
         "parentKey": "wiping.outer_structure",
         "showWhen": {
@@ -6145,11 +5783,11 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 59,
+          "order": 59.0,
           "sectionId": "tower_structure"
         },
         "min": 0.2,
-        "max": 3,
+        "max": 3.0,
         "step": 0.1,
         "unit": "mm",
         "parentKey": "wiping.outer_structure",
@@ -6187,15 +5825,15 @@
         "tomlComment": "小特征因子 范围:0~2",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 1,
+        "defaultValue": 1.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 0,
+          "order": 0.0,
           "sectionId": "glue_params"
         },
         "min": 0.1,
-        "max": 2,
+        "max": 2.0,
         "step": 0.05,
         "unit": null,
         "parentKey": null,
@@ -6233,11 +5871,11 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 1,
+          "order": 1.0,
           "sectionId": "custom_1"
         },
         "min": 0.1,
-        "max": 3,
+        "max": 3.0,
         "step": 0.05,
         "unit": null,
         "parentKey": null,
@@ -6280,15 +5918,15 @@
         "tomlComment": "换笔脱层高度(mm) 范围:0.2~3",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 1,
+        "defaultValue": 1.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 2,
+          "order": 2.0,
           "sectionId": "z_lift"
         },
         "min": 0.2,
-        "max": 3,
+        "max": 3.0,
         "step": 0.1,
         "unit": "mm",
         "parentKey": null,
@@ -6326,7 +5964,7 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 34,
+          "order": 34.0,
           "sectionId": "safety_advanced"
         },
         "min": null,
@@ -6439,15 +6077,15 @@
         "tomlComment": "支撑体挤出倍率",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 1,
+        "defaultValue": 1.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 22,
+          "order": 22.0,
           "sectionId": "tower_position"
         },
         "min": 0.1,
-        "max": 3,
+        "max": 3.0,
         "step": 0.05,
         "unit": null,
         "parentKey": "wiping.have_wiping_components",
@@ -6461,20 +6099,20 @@
         "machineFilter": [],
         "deprecated": false,
         "machineVariants": {
-          "A1": 1,
-          "A1:FAST260326": 1,
-          "A1:FAST261111": 1,
-          "A1:STANDARD": 1,
-          "A1_MINI": 1,
-          "A1_MINI:FAST260326": 1,
-          "A1_MINI:FAST261111": 1,
-          "A1_MINI:STANDARD": 1,
-          "P1S": 1,
-          "P1S:LITE": 1,
-          "P2S": 1,
-          "P2S:STANDARD": 1,
-          "X1C": 1,
-          "X1C:LITE": 1
+          "A1": 1.0,
+          "A1:FAST260326": 1.0,
+          "A1:FAST261111": 1.0,
+          "A1:STANDARD": 1.0,
+          "A1_MINI": 1.0,
+          "A1_MINI:FAST260326": 1.0,
+          "A1_MINI:FAST261111": 1.0,
+          "A1_MINI:STANDARD": 1.0,
+          "P1S": 1.0,
+          "P1S:LITE": 1.0,
+          "P2S": 1.0,
+          "P2S:STANDARD": 1.0,
+          "X1C": 1.0,
+          "X1C:LITE": 1.0
         },
         "machineMinVariants": {},
         "machineMaxVariants": {},
@@ -6500,15 +6138,15 @@
         "tomlComment": "擦料塔首层流量 范围:0.5~2",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 1,
+        "defaultValue": 1.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 30,
+          "order": 30.0,
           "sectionId": "safety_advanced"
         },
         "min": 0.5,
-        "max": 2,
+        "max": 2.0,
         "step": 0.1,
         "unit": null,
         "parentKey": "wiping.have_wiping_components",
@@ -6561,16 +6199,16 @@
         "tomlComment": "涂胶面层速度",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 35,
+        "defaultValue": 35.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 33,
+          "order": 33.0,
           "sectionId": "safety_advanced"
         },
-        "min": 5,
-        "max": 200,
-        "step": 5,
+        "min": 5.0,
+        "max": 200.0,
+        "step": 5.0,
         "unit": "mm/s",
         "parentKey": "wiping.fast_tower_mode",
         "showWhen": {
@@ -6611,7 +6249,7 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 51,
+          "order": 51.0,
           "sectionId": "tower_structure"
         },
         "min": null,
@@ -6670,16 +6308,16 @@
         "tomlComment": "斜肋自定义打印速度",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 40,
+        "defaultValue": 40.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 52,
+          "order": 52.0,
           "sectionId": "tower_structure"
         },
-        "min": 5,
-        "max": 200,
-        "step": 5,
+        "min": 5.0,
+        "max": 200.0,
+        "step": 5.0,
         "unit": "mm/s",
         "parentKey": "wiping.tower_rib_speed",
         "showWhen": {
@@ -6720,11 +6358,11 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 36,
+          "order": 36.0,
           "sectionId": "safety_advanced"
         },
         "min": 0.3,
-        "max": 5,
+        "max": 5.0,
         "step": 0.1,
         "unit": "mm",
         "parentKey": "wiping.have_wiping_components",
@@ -6762,16 +6400,16 @@
         "tomlComment": "护套打印速度",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 40,
+        "defaultValue": 40.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 56,
+          "order": 56.0,
           "sectionId": "tower_structure"
         },
-        "min": 5,
-        "max": 200,
-        "step": 5,
+        "min": 5.0,
+        "max": 200.0,
+        "step": 5.0,
         "unit": "mm/s",
         "parentKey": "wiping.outer_structure",
         "showWhen": {
@@ -6808,16 +6446,16 @@
         "tomlComment": "离塔回抽速度(mm/s)",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 80,
+        "defaultValue": 80.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 37,
+          "order": 37.0,
           "sectionId": "safety_advanced"
         },
-        "min": 5,
-        "max": 200,
-        "step": 5,
+        "min": 5.0,
+        "max": 200.0,
+        "step": 5.0,
         "unit": "mm/s",
         "parentKey": "wiping.have_wiping_components",
         "showWhen": {
@@ -6854,16 +6492,16 @@
         "tomlComment": "塔刮擦速度(50~500mm/s)",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 200,
+        "defaultValue": 200.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 23,
+          "order": 23.0,
           "sectionId": "tower_position"
         },
-        "min": 50,
-        "max": 500,
-        "step": 10,
+        "min": 50.0,
+        "max": 500.0,
+        "step": 10.0,
         "unit": "mm/s",
         "parentKey": "wiping.have_wiping_components",
         "showWhen": {
@@ -6904,7 +6542,7 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 35,
+          "order": 35.0,
           "sectionId": "safety_advanced"
         },
         "min": null,
@@ -6975,7 +6613,7 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 2,
+          "order": 2.0,
           "sectionId": "glue_ironing"
         },
         "min": null,
@@ -7034,12 +6672,12 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 2,
+          "order": 2.0,
           "sectionId": "fan_control"
         },
-        "min": 0,
-        "max": 300,
-        "step": 1,
+        "min": 0.0,
+        "max": 300.0,
+        "step": 1.0,
         "unit": "秒",
         "parentKey": null,
         "showWhen": null,
@@ -7072,16 +6710,16 @@
         "tomlComment": "擦嘴塔X坐标(mm)",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 20,
+        "defaultValue": 20.0,
         "scope": "machine_specific",
         "section": "wiping",
         "layout": {
-          "order": 20,
+          "order": 20.0,
           "sectionId": "tower_position"
         },
-        "min": 10,
-        "max": 226,
-        "step": 1,
+        "min": 10.0,
+        "max": 226.0,
+        "step": 1.0,
         "unit": "mm",
         "parentKey": "wiping.have_wiping_components",
         "showWhen": {
@@ -7095,24 +6733,24 @@
         "deprecated": false,
         "machineVariants": {},
         "machineMinVariants": {
-          "A1:FAST260326": 10,
-          "A1:STANDARD": 10,
-          "A1_MINI:FAST260326": 10,
-          "A1_MINI:FAST261111": 10,
-          "A1_MINI:STANDARD": 10,
-          "P1S:LITE": 10,
-          "P2S:STANDARD": 10,
-          "X1C:LITE": 10
+          "A1:FAST260326": 10.0,
+          "A1:STANDARD": 10.0,
+          "A1_MINI:FAST260326": 10.0,
+          "A1_MINI:FAST261111": 10.0,
+          "A1_MINI:STANDARD": 10.0,
+          "P1S:LITE": 10.0,
+          "P2S:STANDARD": 10.0,
+          "X1C:LITE": 10.0
         },
         "machineMaxVariants": {
-          "A1:FAST260326": 226,
-          "A1:STANDARD": 226,
-          "A1_MINI:FAST260326": 150,
-          "A1_MINI:FAST261111": 150,
-          "A1_MINI:STANDARD": 150,
-          "P1S:LITE": 226,
-          "P2S:STANDARD": 226,
-          "X1C:LITE": 226
+          "A1:FAST260326": 226.0,
+          "A1:STANDARD": 226.0,
+          "A1_MINI:FAST260326": 150.0,
+          "A1_MINI:FAST261111": 150.0,
+          "A1_MINI:STANDARD": 150.0,
+          "P1S:LITE": 226.0,
+          "P2S:STANDARD": 226.0,
+          "X1C:LITE": 226.0
         },
         "mergeGroup": "wiper",
         "pinned": false,
@@ -7136,16 +6774,16 @@
         "tomlComment": "擦嘴塔Y坐标(mm)",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 20,
+        "defaultValue": 20.0,
         "scope": "machine_specific",
         "section": "wiping",
         "layout": {
-          "order": 21,
+          "order": 21.0,
           "sectionId": "tower_position"
         },
-        "min": 10,
-        "max": 226,
-        "step": 1,
+        "min": 10.0,
+        "max": 226.0,
+        "step": 1.0,
         "unit": "mm",
         "parentKey": "wiping.have_wiping_components",
         "showWhen": {
@@ -7159,22 +6797,22 @@
         "deprecated": false,
         "machineVariants": {},
         "machineMinVariants": {
-          "A1:FAST260326": 10,
-          "A1_MINI:FAST260326": 10,
-          "A1_MINI:FAST261111": 10,
-          "A1_MINI:STANDARD": 10,
-          "P1S:LITE": 10,
-          "P2S:STANDARD": 10,
-          "X1C:LITE": 10
+          "A1:FAST260326": 10.0,
+          "A1_MINI:FAST260326": 10.0,
+          "A1_MINI:FAST261111": 10.0,
+          "A1_MINI:STANDARD": 10.0,
+          "P1S:LITE": 10.0,
+          "P2S:STANDARD": 10.0,
+          "X1C:LITE": 10.0
         },
         "machineMaxVariants": {
-          "A1:FAST260326": 226,
-          "A1_MINI:FAST260326": 150,
-          "A1_MINI:FAST261111": 150,
-          "A1_MINI:STANDARD": 150,
-          "P1S:LITE": 226,
-          "P2S:STANDARD": 226,
-          "X1C:LITE": 226
+          "A1:FAST260326": 226.0,
+          "A1_MINI:FAST260326": 150.0,
+          "A1_MINI:FAST261111": 150.0,
+          "A1_MINI:STANDARD": 150.0,
+          "P1S:LITE": 226.0,
+          "P2S:STANDARD": 226.0,
+          "X1C:LITE": 226.0
         },
         "mergeGroup": "wiper",
         "pinned": false,
@@ -7198,16 +6836,16 @@
         "tomlComment": "擦嘴塔打印速度",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 200,
+        "defaultValue": 200.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 32,
+          "order": 32.0,
           "sectionId": "safety_advanced"
         },
-        "min": 10,
-        "max": 500,
-        "step": 10,
+        "min": 10.0,
+        "max": 500.0,
+        "step": 10.0,
         "unit": "mm/s",
         "parentKey": "wiping.fast_tower_mode",
         "showWhen": {
@@ -7248,7 +6886,7 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 1,
+          "order": 1.0,
           "sectionId": "calibration"
         },
         "min": null,
@@ -7307,7 +6945,7 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 2,
+          "order": 2.0,
           "sectionId": "calibration"
         },
         "min": null,
@@ -7362,16 +7000,16 @@
         "tomlComment": "离塔螺旋速度(mm/s)",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 90,
+        "defaultValue": 90.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 90,
+          "order": 90.0,
           "sectionId": "leave_tower_dev"
         },
-        "min": 10,
-        "max": 700,
-        "step": 10,
+        "min": 10.0,
+        "max": 700.0,
+        "step": 10.0,
         "unit": "mm/s",
         "parentKey": null,
         "showWhen": null,
@@ -7404,16 +7042,16 @@
         "tomlComment": "离塔中转速度(mm/s)",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 700,
+        "defaultValue": 700.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 97,
+          "order": 97.0,
           "sectionId": "leave_tower_dev"
         },
-        "min": 0,
-        "max": 2000,
-        "step": 10,
+        "min": 0.0,
+        "max": 2000.0,
+        "step": 10.0,
         "unit": "mm/s",
         "parentKey": null,
         "showWhen": null,
@@ -7446,16 +7084,16 @@
         "tomlComment": "离塔横跨加速度下限(mm/s²)",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 10000,
+        "defaultValue": 10000.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 91,
+          "order": 91.0,
           "sectionId": "leave_tower_dev"
         },
-        "min": 500,
-        "max": 30000,
-        "step": 500,
+        "min": 500.0,
+        "max": 30000.0,
+        "step": 500.0,
         "unit": "mm/s²",
         "parentKey": null,
         "showWhen": null,
@@ -7488,16 +7126,16 @@
         "tomlComment": "换笔小螺旋加速度(mm/s²)",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 10000,
+        "defaultValue": 10000.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 92,
+          "order": 92.0,
           "sectionId": "leave_tower_dev"
         },
-        "min": 500,
-        "max": 30000,
-        "step": 500,
+        "min": 500.0,
+        "max": 30000.0,
+        "step": 500.0,
         "unit": "mm/s²",
         "parentKey": null,
         "showWhen": null,
@@ -7534,11 +7172,11 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 93,
+          "order": 93.0,
           "sectionId": "leave_tower_dev"
         },
-        "min": 0,
-        "max": 3,
+        "min": 0.0,
+        "max": 3.0,
         "step": 0.001,
         "unit": "",
         "parentKey": null,
@@ -7576,11 +7214,11 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 94,
+          "order": 94.0,
           "sectionId": "leave_tower_dev"
         },
-        "min": 0,
-        "max": 3,
+        "min": 0.0,
+        "max": 3.0,
         "step": 0.001,
         "unit": "",
         "parentKey": null,
@@ -7618,12 +7256,12 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 95,
+          "order": 95.0,
           "sectionId": "leave_tower_dev"
         },
-        "min": 0,
-        "max": 0,
-        "step": 0,
+        "min": 0.0,
+        "max": 0.0,
+        "step": 0.0,
         "unit": "",
         "parentKey": null,
         "showWhen": null,
@@ -7677,11 +7315,11 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 96,
+          "order": 96.0,
           "sectionId": "leave_tower_dev"
         },
-        "min": 0,
-        "max": 3,
+        "min": 0.0,
+        "max": 3.0,
         "step": 0.01,
         "unit": "mm",
         "parentKey": null,
@@ -7707,7 +7345,7 @@
         "labelEn": "Offset",
         "labelJa": "オフセット",
         "labelTw": "偏移",
-        "order": 10,
+        "order": 10.0,
         "icon": "wrench",
         "sections": [
           {
@@ -7720,7 +7358,7 @@
             "descriptionEn": "Toolhead space offset parameters",
             "descriptionJa": "ツールヘッドの空間オフセットパラメータ",
             "descriptionTw": "工具頭空間偏移參數",
-            "order": 0
+            "order": 0.0
           },
           {
             "id": "motion",
@@ -7732,7 +7370,7 @@
             "descriptionEn": "Motion speed and extrusion parameters",
             "descriptionJa": "動作速度と押し出しのパラメータ",
             "descriptionTw": "運動速度與擠出參數",
-            "order": 1
+            "order": 1.0
           }
         ]
       },
@@ -7742,7 +7380,7 @@
         "labelEn": "Wiping",
         "labelJa": "ワイピング",
         "labelTw": "擦料",
-        "order": 20,
+        "order": 20.0,
         "icon": "layers",
         "sections": [
           {
@@ -7755,7 +7393,7 @@
             "descriptionEn": "Wipe method selection (tower / disc)",
             "descriptionJa": "ワイプ方式の選択（ワイプタワー / ディスクワイプ）",
             "descriptionTw": "擦料方式選擇（擦拭塔／圓盤擦拭）",
-            "order": 0
+            "order": 0.0
           },
           {
             "id": "tower_position",
@@ -7767,7 +7405,7 @@
             "descriptionEn": "Wipe tower position and printing parameters",
             "descriptionJa": "ワイプタワーの位置と印刷のパラメータ",
             "descriptionTw": "擦拭塔位置與列印參數",
-            "order": 1
+            "order": 1.0
           },
           {
             "id": "custom_1",
@@ -7779,7 +7417,7 @@
             "descriptionEn": null,
             "descriptionJa": null,
             "descriptionTw": null,
-            "order": 2
+            "order": 2.0
           },
           {
             "id": "safety_advanced",
@@ -7791,7 +7429,7 @@
             "descriptionEn": "Safety and advanced wipe tower parameters",
             "descriptionJa": "ワイプタワーの安全・詳細パラメータ",
             "descriptionTw": "擦拭塔安全與進階參數",
-            "order": 3
+            "order": 3.0
           },
           {
             "id": "disk_action",
@@ -7803,7 +7441,7 @@
             "descriptionEn": "Disc wiping motion control parameters",
             "descriptionJa": "ディスクワイプの動作制御パラメータ",
             "descriptionTw": "圓盤擦拭動作控制參數",
-            "order": 4
+            "order": 4.0
           },
           {
             "id": "tower_structure",
@@ -7815,7 +7453,7 @@
             "descriptionEn": "Wipe tower structural reinforcement parameters",
             "descriptionJa": "ワイプタワーの構造補強パラメータ",
             "descriptionTw": "擦拭塔結構加強參數",
-            "order": 5
+            "order": 5.0
           }
         ]
       },
@@ -7825,7 +7463,7 @@
         "labelEn": "Fan",
         "labelJa": "ファン",
         "labelTw": "風扇",
-        "order": 30,
+        "order": 30.0,
         "icon": "fan",
         "sections": [
           {
@@ -7838,7 +7476,7 @@
             "descriptionEn": "Temperature control and fan parameters",
             "descriptionJa": "温度制御とファンのパラメータ",
             "descriptionTw": "溫控與風扇參數",
-            "order": 0
+            "order": 0.0
           }
         ]
       },
@@ -7848,7 +7486,7 @@
         "labelEn": "Glue",
         "labelJa": "塗布",
         "labelTw": "塗膠",
-        "order": 40,
+        "order": 40.0,
         "icon": "paintbrush",
         "sections": [
           {
@@ -7861,7 +7499,7 @@
             "descriptionEn": "Support surface ironing and sparse glue parameters",
             "descriptionJa": "サポート面のアイロニングと間引き塗布のパラメータ",
             "descriptionTw": "支撐面熨燙與稀疏塗膠參數",
-            "order": 0
+            "order": 0.0
           },
           {
             "id": "glue_z_compensation",
@@ -7873,7 +7511,7 @@
             "descriptionEn": "Glue Z directional compensation parameters",
             "descriptionJa": "塗布の Z 方向補正パラメータ",
             "descriptionTw": "塗膠 Z 方向補償參數",
-            "order": 1
+            "order": 1.0
           }
         ]
       },
@@ -7883,7 +7521,7 @@
         "labelEn": "Switching",
         "labelJa": "切り替え",
         "labelTw": "切換",
-        "order": 50,
+        "order": 50.0,
         "icon": "terminal",
         "sections": [
           {
@@ -7896,7 +7534,7 @@
             "descriptionEn": "Custom G-code commands",
             "descriptionJa": "カスタム G-code 命令",
             "descriptionTw": "自訂 G-code 指令",
-            "order": 0
+            "order": 0.0
           }
         ]
       },
@@ -7906,7 +7544,7 @@
         "labelEn": "More",
         "labelJa": "その他",
         "labelTw": "更多",
-        "order": 60,
+        "order": 60.0,
         "icon": "sliders",
         "sections": [
           {
@@ -7919,7 +7557,7 @@
             "descriptionEn": "Priming and first-pen activation parameters",
             "descriptionJa": "プライミングと初回筆の活性化パラメータ",
             "descriptionTw": "潤筆與潤筆參數",
-            "order": 0
+            "order": 0.0
           },
           {
             "id": "glue_params",
@@ -7931,7 +7569,7 @@
             "descriptionEn": "Basic glue parameters",
             "descriptionJa": "塗布の基本パラメータ",
             "descriptionTw": "塗膠基礎參數",
-            "order": 1
+            "order": 1.0
           },
           {
             "id": "z_lift",
@@ -7943,7 +7581,7 @@
             "descriptionEn": "Z lift height parameters",
             "descriptionJa": "Z 軸リフト高さのパラメータ",
             "descriptionTw": "Z 軸抬升高度參數",
-            "order": 2
+            "order": 2.0
           },
           {
             "id": "calibration",
@@ -7955,7 +7593,7 @@
             "descriptionEn": "Calibration mode selection (machine independent)",
             "descriptionJa": "キャリブレーションモードの選択（機種共通）",
             "descriptionTw": "校準模式選擇（不分機型）",
-            "order": 3
+            "order": 3.0
           },
           {
             "id": "machine_specific",
@@ -7967,7 +7605,7 @@
             "descriptionEn": "Machine-specific parameters",
             "descriptionJa": "機種専用パラメータ",
             "descriptionTw": "機型專屬參數",
-            "order": 4
+            "order": 4.0
           }
         ]
       },
@@ -7977,7 +7615,7 @@
         "labelEn": "Internal",
         "labelJa": "内部パラメータ",
         "labelTw": "內部參數",
-        "order": 70,
+        "order": 70.0,
         "icon": "settings",
         "sections": [
           {
@@ -7990,7 +7628,7 @@
             "descriptionEn": "Low-level leave-tower and spiral motion parameters",
             "descriptionJa": "タワー離脱と螺旋の低レベル動作パラメータ",
             "descriptionTw": "離塔與螺旋的底層動作參數",
-            "order": 0
+            "order": 0.0
           }
         ]
       }
@@ -8713,13 +8351,13 @@
     {
       "id": "dual-latch-180",
       "name": "双卡舌 180",
-      "w": 184,
+      "w": 184.0,
       "d": 197.1,
       "frame": {
-        "x": 2,
-        "y": 8,
-        "w": 180,
-        "h": 180
+        "x": 2.0,
+        "y": 8.0,
+        "w": 180.0,
+        "h": 180.0
       },
       "bodyPath": "M2.0,6.0L182.0,6.0A2.0,2.0 0 0 1 184.0,8.0L184.0,190.0L2.0,190.0A2.0,2.0 0 0 1 0.0,188.0L0.0,8.0A2.0,2.0 0 0 1 2.0,6.0Z",
       "path": "M33.8,5.9L39.9,0.6A0.8,0.8 0 0 1 40.4,0.4L61.6,0.4A0.8,0.8 0 0 1 62.1,0.6L69.4,5.9A0.5,0.5 0 0 1 69.7,6.0L114.2,6.0A0.5,0.5 0 0 1 114.5,5.9L121.1,0.6A0.8,0.8 0 0 1 121.6,0.4L143.6,0.4A0.8,0.8 0 0 1 144.1,0.6L150.1,5.9A0.5,0.5 0 0 1 150.4,6.0L182.0,6.0A2.0,2.0 0 0 1 184.0,8.0L184.0,195.0L182.1,196.9A0.5,0.5 0 0 1 181.8,197.1L59.1,197.1A1.0,1.0 0 0 1 58.4,196.8L51.0,190.3A1.0,1.0 0 0 1 50.3,190.0L2.0,190.0A2.0,2.0 0 0 1 0.0,188.0L0.0,8.0A2.0,2.0 0 0 1 2.0,6.0L33.5,6.0A0.5,0.5 0 0 1 33.8,5.9ZM59.7,192.2L60.3,192.2A1.2,1.2 0 0 1 61.5,193.4L61.5,194.1A1.2,1.2 0 0 1 60.3,195.3L59.7,195.3A1.2,1.2 0 0 1 58.5,194.1L58.5,193.4A1.2,1.2 0 0 1 59.7,192.2ZM164.3,191.2L170.2,191.2L173.2,195.3L164.3,195.3L164.3,191.2ZM174.1,191.2L181.8,191.2L181.8,195.3L176.1,195.3L174.1,191.2Z"
@@ -8727,107 +8365,376 @@
     {
       "id": "single-latch-256",
       "name": "单卡舌 256",
-      "w": 258,
-      "d": 276,
+      "w": 258.0,
+      "d": 276.0,
       "frame": {
-        "x": 1,
+        "x": 1.0,
         "y": 8.5,
-        "w": 256,
-        "h": 256
+        "w": 256.0,
+        "h": 256.0
       },
       "bodyPath": "M7.5,8.0L250.5,8.0A7.5,7.5 0 0 1 258.0,15.5L258.0,266.0L6.0,266.0A6.0,6.0 0 0 1 0.0,260.0L0.0,15.5A7.5,7.5 0 0 1 7.5,8.0Z",
       "path": "M95.1,7.8L102.7,0.9A1.2,1.2 0 0 1 103.5,0.6L154.5,0.6A1.2,1.2 0 0 1 155.3,0.9L162.9,7.8A0.6,0.6 0 0 1 163.3,8.0L250.5,8.0A7.5,7.5 0 0 1 258.0,15.5L258.0,268.0A8.0,8.0 0 0 1 250.0,276.0L83.0,276.0A1.2,1.2 0 0 1 82.2,275.7L72.3,266.3A1.2,1.2 0 0 1 71.5,266.0L6.0,266.0A6.0,6.0 0 0 1 0.0,260.0L0.0,15.5A7.5,7.5 0 0 1 7.5,8.0L94.7,8.0A0.6,0.6 0 0 1 95.1,7.8ZM107.0,6.2L151.0,6.2L151.0,8.0L107.0,8.0L107.0,6.2ZM224.0,266.1L231.4,266.1L237.7,272.8L224.0,272.8L224.0,266.1ZM236.0,266.1L249.0,266.1L249.0,272.8L241.9,272.8L236.0,266.1Z"
     }
   ],
-  "minClientVersion": "0.0.6",
-  "assetSourceSnapshots": {
-    "delivery/mkp/presets/A1-fast260326.toml": {
-      "assetId": "a1-fast",
-      "logicalKey": "A1/FAST260326",
-      "repository": "mucorebenc/mkpsupportease",
-      "platform": "github",
-      "gitRef": "feat/preset-versioning-rework",
-      "commit": "d33eb925383b289ebb6e2f4363a0d505e08b8376",
-      "dirty": false,
-      "repoPath": "presets/delivery/mkp/presets/A1-fast260326.toml",
-      "sha256": "37da1b70815103917cfd07c7fedbf9b0f6b66bfe11e455e29d8683c3391502d5"
+  "files": [
+    {
+      "kind": "mkp_preset",
+      "fileName": "A1-standard.toml",
+      "path": "delivery/mkp/presets/A1-standard.toml",
+      "machineId": "A1",
+      "versionId": "STANDARD",
+      "sha256": "d8e996e0d576a9ba69be27a301ed63f174bf6014087f19d423390b94e9116fb5",
+      "size": 6909
     },
-    "delivery/mkp/presets/A1-fast261111.toml": {
-      "assetId": "a1-fastv3.3",
-      "logicalKey": "A1/FAST261111",
-      "repository": "mucorebenc/mkpsupportease",
-      "platform": "github",
-      "gitRef": "feat/preset-versioning-rework",
-      "commit": "d33eb925383b289ebb6e2f4363a0d505e08b8376",
-      "dirty": false,
-      "repoPath": "presets/delivery/mkp/presets/A1-fast261111.toml",
-      "sha256": "212ab6cd291737e5468d55031bf1b37367fe574aa223fc86ee9a70457c759e9f"
+    {
+      "kind": "mkp_preset",
+      "fileName": "A1-fast260326.toml",
+      "path": "delivery/mkp/presets/A1-fast260326.toml",
+      "machineId": "A1",
+      "versionId": "FAST260326",
+      "sha256": "37da1b70815103917cfd07c7fedbf9b0f6b66bfe11e455e29d8683c3391502d5",
+      "size": 6914
     },
-    "delivery/mkp/presets/A1-standard.toml": {
-      "assetId": "a1-standard",
-      "logicalKey": "A1/STANDARD",
-      "repository": "mucorebenc/mkpsupportease",
-      "platform": "github",
-      "gitRef": "feat/preset-versioning-rework",
-      "commit": "d33eb925383b289ebb6e2f4363a0d505e08b8376",
-      "dirty": false,
-      "repoPath": "presets/delivery/mkp/presets/A1-standard.toml",
-      "sha256": "d8e996e0d576a9ba69be27a301ed63f174bf6014087f19d423390b94e9116fb5"
+    {
+      "kind": "mkp_preset",
+      "fileName": "A1-fast261111.toml",
+      "path": "delivery/mkp/presets/A1-fast261111.toml",
+      "machineId": "A1",
+      "versionId": "FAST261111",
+      "sha256": "212ab6cd291737e5468d55031bf1b37367fe574aa223fc86ee9a70457c759e9f",
+      "size": 6916
     },
-    "delivery/mkp/presets/A1_MINI-fast260326.toml": {
-      "assetId": "a1_mini-fast",
-      "logicalKey": "A1_MINI/FAST260326",
-      "repository": "mucorebenc/mkpsupportease",
-      "platform": "github",
-      "gitRef": "feat/preset-versioning-rework",
-      "commit": "d33eb925383b289ebb6e2f4363a0d505e08b8376",
-      "dirty": false,
-      "repoPath": "presets/delivery/mkp/presets/A1_MINI-fast260326.toml",
-      "sha256": "5d7b7cdd7047b167f879c65cfc18f35fcc42afb7a5c762a4f16c38faeb6b0b08"
+    {
+      "kind": "mkp_preset",
+      "fileName": "A1_MINI-standard.toml",
+      "path": "delivery/mkp/presets/A1_MINI-standard.toml",
+      "machineId": "A1_MINI",
+      "versionId": "STANDARD",
+      "sha256": "83f7c705241abc069f5880ec3caeaa2e81567946c97e95302f4d7732e37cb6d0",
+      "size": 6917
     },
-    "delivery/mkp/presets/A1_MINI-fast261111.toml": {
-      "assetId": "a1_mini-fastv3.3",
-      "logicalKey": "A1_MINI/FAST261111",
-      "repository": "mucorebenc/mkpsupportease",
-      "platform": "github",
-      "gitRef": "feat/preset-versioning-rework",
-      "commit": "d33eb925383b289ebb6e2f4363a0d505e08b8376",
-      "dirty": false,
-      "repoPath": "presets/delivery/mkp/presets/A1_MINI-fast261111.toml",
-      "sha256": "0562f4178e9461b29e40bde5088dfae5739cb44351bacc96eae85371e1f6f475"
+    {
+      "kind": "mkp_preset",
+      "fileName": "A1_MINI-fast260326.toml",
+      "path": "delivery/mkp/presets/A1_MINI-fast260326.toml",
+      "machineId": "A1_MINI",
+      "versionId": "FAST260326",
+      "sha256": "5d7b7cdd7047b167f879c65cfc18f35fcc42afb7a5c762a4f16c38faeb6b0b08",
+      "size": 6917
     },
-    "delivery/mkp/presets/A1_MINI-standard.toml": {
-      "assetId": "a1_mini-standard",
-      "logicalKey": "A1_MINI/STANDARD",
-      "repository": "mucorebenc/mkpsupportease",
-      "platform": "github",
-      "gitRef": "feat/preset-versioning-rework",
-      "commit": "d33eb925383b289ebb6e2f4363a0d505e08b8376",
-      "dirty": false,
-      "repoPath": "presets/delivery/mkp/presets/A1_MINI-standard.toml",
-      "sha256": "83f7c705241abc069f5880ec3caeaa2e81567946c97e95302f4d7732e37cb6d0"
+    {
+      "kind": "mkp_preset",
+      "fileName": "A1_MINI-fast261111.toml",
+      "path": "delivery/mkp/presets/A1_MINI-fast261111.toml",
+      "machineId": "A1_MINI",
+      "versionId": "FAST261111",
+      "sha256": "0562f4178e9461b29e40bde5088dfae5739cb44351bacc96eae85371e1f6f475",
+      "size": 6919
     },
-    "delivery/mkp/presets/P1S-lite.toml": {
-      "assetId": "p1s-lite",
-      "logicalKey": "P1S/LITE",
-      "repository": "mucorebenc/mkpsupportease",
-      "platform": "github",
-      "gitRef": "feat/preset-versioning-rework",
-      "commit": "d33eb925383b289ebb6e2f4363a0d505e08b8376",
-      "dirty": false,
-      "repoPath": "presets/delivery/mkp/presets/P1S-lite.toml",
-      "sha256": "bd21fbf9199ff057d75f586f400cc7f08c216a25ffc1e41cf177df70a103010e"
+    {
+      "kind": "mkp_preset",
+      "fileName": "P1S-lite.toml",
+      "path": "delivery/mkp/presets/P1S-lite.toml",
+      "machineId": "P1S",
+      "versionId": "LITE",
+      "sha256": "bd21fbf9199ff057d75f586f400cc7f08c216a25ffc1e41cf177df70a103010e",
+      "size": 7058
     },
-    "delivery/mkp/presets/X1C-lite.toml": {
-      "assetId": "x1c-lite",
-      "logicalKey": "X1C/LITE",
-      "repository": "mucorebenc/mkpsupportease",
-      "platform": "github",
-      "gitRef": "feat/preset-versioning-rework",
-      "commit": "d33eb925383b289ebb6e2f4363a0d505e08b8376",
-      "dirty": false,
-      "repoPath": "presets/delivery/mkp/presets/X1C-lite.toml",
-      "sha256": "08139e861b2f9d70bc2ad85aeb9eb4f044d4af3a4aa78acbcb87b28dc8024562"
+    {
+      "kind": "mkp_preset",
+      "fileName": "X1C-lite.toml",
+      "path": "delivery/mkp/presets/X1C-lite.toml",
+      "machineId": "X1C",
+      "versionId": "LITE",
+      "sha256": "08139e861b2f9d70bc2ad85aeb9eb4f044d4af3a4aa78acbcb87b28dc8024562",
+      "size": 7058
+    },
+    {
+      "kind": "icon",
+      "fileName": "a1.svg",
+      "path": "assets/icons/a1.svg",
+      "remotePath": "presets/assets/icons/a1.svg",
+      "remoteRoot": "repo",
+      "machineId": "A1",
+      "versionId": "",
+      "sha256": "68024611b1c1aaf2ef0f0b3f2476f0e53ec78adade8770d89d6c8a350e0d9d83",
+      "size": 386
+    },
+    {
+      "kind": "icon",
+      "fileName": "a1_mini.svg",
+      "path": "assets/icons/a1_mini.svg",
+      "remotePath": "presets/assets/icons/a1_mini.svg",
+      "remoteRoot": "repo",
+      "machineId": "A1_MINI",
+      "versionId": "",
+      "sha256": "8cfe37d585d7604d2493a67469e11b4b699784120ff00989ef3338e45caa1046",
+      "size": 363
+    },
+    {
+      "kind": "icon",
+      "fileName": "p1s.svg",
+      "path": "assets/icons/p1s.svg",
+      "remotePath": "presets/assets/icons/p1s.svg",
+      "remoteRoot": "repo",
+      "machineId": "P1S",
+      "versionId": "",
+      "sha256": "87604671835eeccb73ac11196253e360756e4196382d6b93b48bed1d046db2f7",
+      "size": 324
+    },
+    {
+      "kind": "model",
+      "fileName": "MKP_support_test_models.3mf",
+      "path": "assets/models/MKP_support_test_models.3mf",
+      "remotePath": "presets/assets/models/MKP_support_test_models.3mf",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "2fd5eec666ebd4b9194ac03b7d8fdc6056ec326249645eb3b5e7c6fc82627522",
+      "size": 2975059
+    },
+    {
+      "kind": "model",
+      "fileName": "Precise_Calibration.3mf",
+      "path": "assets/models/Precise_Calibration.3mf",
+      "remotePath": "presets/assets/models/Precise_Calibration.3mf",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "93862ecd927361b695fea63115288a403d9f562f66c4d4a644a58bbd2308f26a",
+      "size": 387352
+    },
+    {
+      "kind": "model",
+      "fileName": "Precise_Calibration_ext.3mf",
+      "path": "assets/models/Precise_Calibration_ext.3mf",
+      "remotePath": "presets/assets/models/Precise_Calibration_ext.3mf",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "043e2f5b8c76c94851a3bbcc2523c5911524a9b4d97928d24a0e2c5e3ac73352",
+      "size": 182371
+    },
+    {
+      "kind": "model",
+      "fileName": "ZOffset_Calibration.3mf",
+      "path": "assets/models/ZOffset_Calibration.3mf",
+      "remotePath": "presets/assets/models/ZOffset_Calibration.3mf",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "a7ec8d54e2f9b51fffb73e7ec793882dd84b375d57af918cbb1e2a90f5608fe5",
+      "size": 290340
+    },
+    {
+      "kind": "model",
+      "fileName": "ZOffset_Calibration_ext.3mf",
+      "path": "assets/models/ZOffset_Calibration_ext.3mf",
+      "remotePath": "presets/assets/models/ZOffset_Calibration_ext.3mf",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "1320c3725b879f64217053bc4d3079e6bfb76395b1acc83f0ee1bc416ad79b2a",
+      "size": 160242
+    },
+    {
+      "kind": "model",
+      "fileName": "Calibration_Combined.3mf",
+      "path": "assets/models/Calibration_Combined.3mf",
+      "remotePath": "presets/assets/models/Calibration_Combined.3mf",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "7b4a38c9c72d7b775d0bf1c6d7f5d8603c124ba4046e61021087b2c4a20e7551",
+      "size": 335732
+    },
+    {
+      "kind": "bbs_config",
+      "fileName": "SupportEASE A1 0.2 0.10.json",
+      "path": "assets/bbs/Process/0.2mm/SupportEASE A1 0.2 0.10.json",
+      "remotePath": "presets/assets/bbs/Process/0.2mm/SupportEASE A1 0.2 0.10.json",
+      "remoteRoot": "repo",
+      "machineId": "A1",
+      "versionId": "",
+      "sha256": "c1ea9f765ebf519ea0b78fc3d92669485438d37bb82626e27d307108f9779485",
+      "size": 1344
+    },
+    {
+      "kind": "bbs_config",
+      "fileName": "SupportEASE A1 0.4 0.20.json",
+      "path": "assets/bbs/Process/0.4mm/SupportEASE A1 0.4 0.20.json",
+      "remotePath": "presets/assets/bbs/Process/0.4mm/SupportEASE A1 0.4 0.20.json",
+      "remoteRoot": "repo",
+      "machineId": "A1",
+      "versionId": "",
+      "sha256": "d803896236f0fdb9e5127997411825672f16500a3dc522826e9f30ea135590a4",
+      "size": 1372
+    },
+    {
+      "kind": "bbs_config",
+      "fileName": "SupportEASE A1 mini 0.2 0.10.json",
+      "path": "assets/bbs/Process/0.2mm/SupportEASE A1 mini 0.2 0.10.json",
+      "remotePath": "presets/assets/bbs/Process/0.2mm/SupportEASE A1 mini 0.2 0.10.json",
+      "remoteRoot": "repo",
+      "machineId": "A1_MINI",
+      "versionId": "",
+      "sha256": "4755fa3e863a74fffd6b940a8520129459a2347dbb5cb93b3fb17f9db36d6f47",
+      "size": 1355
+    },
+    {
+      "kind": "bbs_config",
+      "fileName": "SupportEASE A1 mini 0.4 0.20.json",
+      "path": "assets/bbs/Process/0.4mm/SupportEASE A1 mini 0.4 0.20.json",
+      "remotePath": "presets/assets/bbs/Process/0.4mm/SupportEASE A1 mini 0.4 0.20.json",
+      "remoteRoot": "repo",
+      "machineId": "A1_MINI",
+      "versionId": "",
+      "sha256": "3b38dd49568b72eb6ac82ca6179bc3afc0e5901b362300dcafb31730d5ae2eca",
+      "size": 1344
+    },
+    {
+      "kind": "bbs_config",
+      "fileName": "SupportEASE P1S 0.2 0.10.json",
+      "path": "assets/bbs/Process/0.2mm/SupportEASE P1S 0.2 0.10.json",
+      "remotePath": "presets/assets/bbs/Process/0.2mm/SupportEASE P1S 0.2 0.10.json",
+      "remoteRoot": "repo",
+      "machineId": "P1S",
+      "versionId": "",
+      "sha256": "d9f1bb9a3063197a1fd3c43e948f59830fab57eb13c39eeb942241d6593328a5",
+      "size": 1946
+    },
+    {
+      "kind": "bbs_config",
+      "fileName": "SupportEASE P1S 0.4 0.24.json",
+      "path": "assets/bbs/Process/0.4mm/SupportEASE P1S 0.4 0.24.json",
+      "remotePath": "presets/assets/bbs/Process/0.4mm/SupportEASE P1S 0.4 0.24.json",
+      "remoteRoot": "repo",
+      "machineId": "P1S",
+      "versionId": "",
+      "sha256": "5d2c50d7b18359889f228bf9cf781e20623a8ffddca35cf1ba099ca50eaece35",
+      "size": 1911
+    },
+    {
+      "kind": "bbs_config",
+      "fileName": "SupportEASE X1 0.2 0.10.json",
+      "path": "assets/bbs/Process/0.2mm/SupportEASE X1 0.2 0.10.json",
+      "remotePath": "presets/assets/bbs/Process/0.2mm/SupportEASE X1 0.2 0.10.json",
+      "remoteRoot": "repo",
+      "machineId": "X1C",
+      "versionId": "",
+      "sha256": "1878444ed25272f1ac11e41000d6e634e1a11fcf4ddb6abac0947b61913673a6",
+      "size": 1944
+    },
+    {
+      "kind": "bbs_config",
+      "fileName": "SupportEASE X1 0.4 0.24.json",
+      "path": "assets/bbs/Process/0.4mm/SupportEASE X1 0.4 0.24.json",
+      "remotePath": "presets/assets/bbs/Process/0.4mm/SupportEASE X1 0.4 0.24.json",
+      "remoteRoot": "repo",
+      "machineId": "X1C",
+      "versionId": "",
+      "sha256": "a05aca8e2ead6ab737632b98d97c417fe5dcfdfea541ed1fbc204e7afc0932b7",
+      "size": 1965
+    },
+    {
+      "kind": "guide",
+      "fileName": "open-with-light.rendered.webp",
+      "path": "assets/guides/open-with-light.rendered.webp",
+      "remotePath": "presets/assets/guides/open-with-light.rendered.webp",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "ec3b7073677bf55ca212f47db2ee72cae1a350efc1369aacc8e50b7a8080b775",
+      "size": 200766
+    },
+    {
+      "kind": "guide",
+      "fileName": "open-with-dark.rendered.webp",
+      "path": "assets/guides/open-with-dark.rendered.webp",
+      "remotePath": "presets/assets/guides/open-with-dark.rendered.webp",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "6d1b84a3507a3fc562cd4a009287455845dfca623598ae58b9cbdf8069e40236",
+      "size": 216134
+    },
+    {
+      "kind": "guide",
+      "fileName": "bambu-advanced.compressed.webp",
+      "path": "assets/guides/bambu-advanced.compressed.webp",
+      "remotePath": "presets/assets/guides/bambu-advanced.compressed.webp",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "fb8a36bc3e1682769d322824dbf427441e04cc512159a21e5c1e42378b1a45de",
+      "size": 188382
+    },
+    {
+      "kind": "guide",
+      "fileName": "bambu-script-box.rendered.webp",
+      "path": "assets/guides/bambu-script-box.rendered.webp",
+      "remotePath": "presets/assets/guides/bambu-script-box.rendered.webp",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "84e8d3d84e82cb84c56ca09af97a3cb00d6e8be7b0b163474cc0bd6d0b04b2fd",
+      "size": 33986
+    },
+    {
+      "kind": "guide",
+      "fileName": "bambu-devmode.rendered.webp",
+      "path": "assets/guides/bambu-devmode.rendered.webp",
+      "remotePath": "presets/assets/guides/bambu-devmode.rendered.webp",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "4760111658fe5e8e586fc5f21e86704312089054110d051886e0ac10638a5e92",
+      "size": 40090
+    },
+    {
+      "kind": "guide",
+      "fileName": "bambu-menu.rendered.frame.webp",
+      "path": "assets/guides/bambu-menu.rendered.frame.webp",
+      "remotePath": "presets/assets/guides/bambu-menu.rendered.frame.webp",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "a4431d818e5593d39e11eeef9c90bd61465d4949d36da066631666f69f9f20f9",
+      "size": 159052
     }
-  }
+  ],
+  "generatedAtByFile": {
+    "A1-fast260326.toml": "2026-12-18T15:41:08+08:00",
+    "A1-fast261111.toml": "2026-12-18T15:41:08+08:00",
+    "A1-standard.toml": "2026-12-18T15:41:07+08:00",
+    "A1_MINI-fast260326.toml": "2026-12-18T15:41:08+08:00",
+    "A1_MINI-fast261111.toml": "2026-12-18T15:41:08+08:00",
+    "A1_MINI-standard.toml": "2026-12-18T15:41:08+08:00",
+    "P1S-lite.toml": "2026-12-18T15:41:08+08:00",
+    "X1C-lite.toml": "2026-12-18T15:41:08+08:00"
+  },
+  "structureSignature": "2242174c52e8a9b6",
+  "minClientVersion": "0.0.6",
+  "sourceChannel": "official",
+  "assetReleases": [],
+  "compatibilityRules": [
+    {
+      "signature": "cb1080919d39b2bd",
+      "schemaVersion": 1,
+      "requiredCapabilities": [],
+      "minClient": "0.0.1",
+      "note": "第一代结构（2026-10-04）。\n\n`minClient` 写 0.0.1 是个事实陈述，不是偷懒：**这个项目还没有发布过任何正式客户端**\n——`src-tauri/Cargo.toml`、`tauri.conf.json`、根 `package.json` 三处都是 0.0.1，也没有\n发版流程。所以\"读得懂这一代的最老正式版\"就是它。\n\n结构上这一代是**新起点**：`catalog.path` 的基准从 `mkp/…` 改成**发布根 `presets/`**\n（第一刀，甲案）。那是一次**语义变化**——字段名与类型一个都没动，所以签名本身看不出它，\n是 `STRUCTURE_EPOCH = 1` 把它记下来的（`runtime::structure` 的模块头讲了为什么必须有人签字）。\n\n下一次结构变化时，这一条**不要改**：复制一份、换成新的签名，`minClient` 填那个**将要**\n发布的版本号。历史条目留着——它记录的是\"老客户端那时候读到的是哪一代\"。\n"
+    },
+    {
+      "signature": "2242174c52e8a9b6",
+      "schemaVersion": 2,
+      "requiredCapabilities": [],
+      "minClient": "0.0.6",
+      "maxClientExclusive": "0.0.21",
+      "previewMinClient": "0.0.6-preview.2",
+      "previewMaxClientExclusive": "0.0.20-preview.9",
+      "note": "第二代结构（2026-10-05，资源寻址改造，`docs/RESOURCE-ADDRESSING-ROADMAP.md`）。\n\n字段名与类型一个没动 —— 机器签名看不出这次变化，是 `STRUCTURE_EPOCH = 2` 记下的：\n旧交付体系（2026-12-18 已彻底退役；现行唯一交付面是 `preset-data/production/delivery/`）；`release.json` 入住交付根；`source.json` 升级为\n**Source Manifest v2**（寻址规则声明，全相对引用 + `filesRoot`）。\n\n`minClient` 写 0.0.6 = 装有这代寻址的下一个正式客户端。老客户端（v0.0.4 / v0.0.5）\n的内置 bootstrap 地址指向旧 `presets/dist/source.json`，合并后 404 —— 按 §1③ 决策\n**有意搁浅**（作者机手动更新）。\n"
+    }
+  ]
 }

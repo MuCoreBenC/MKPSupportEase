@@ -272,7 +272,7 @@ fn audit_embedded_catalog() -> Result<(), String> {
     Err("catalog.generated.json 与按当前 presets/ 重新构建出来的不一致".to_owned())
 }
 
-/// 内嵌目录文件在某个仓库根下的落点。`gen-catalog` / 生成第 5 步 / 这条修复动作
+/// 内嵌目录文件在某个仓库根下的落点。单一生成器 / 生成第 5 步 / 这条修复动作
 /// **同一个落点** —— 路径只在这一处拼，别再复写第三份。
 fn embedded_catalog_path_at(root: &std::path::Path) -> std::path::PathBuf {
     root.join("src-tauri/src/runtime/catalog.generated.json")
@@ -285,7 +285,7 @@ fn embedded_catalog_path() -> std::path::PathBuf {
 
 /// 内嵌目录的**修复动作**（检查卡那条待办上的「重新生成」按钮）。
 ///
-/// 与 `cargo run --bin gen-catalog` 的前半程同一条内核（`Catalog::build_from_repo`）——
+/// 与 `npm run presets -- generate --all` 的前半程同一条内核（`Catalog::build_from_repo`）——
 /// 作者的要求：这条待办得能在工作台里就地修掉，不许只剩「去终端敲命令」这一条路。
 ///
 /// **只写内嵌目录这一份**：交付面的 `catalog.json` 归 `wb_generate` / 发布事务，
@@ -854,7 +854,7 @@ pub(super) fn generate_with(
 
 /// 事务的**内芯**：给定会话与一份回执，按顺序把三组产物做出来。
 ///
-/// 三组各自的落点不同（`presets/delivery/`、`crates/preset/assets/presets/`、
+/// 三组各自的落点不同（`preset-data/production/delivery/`、`crates/preset/assets/presets/`、
 /// `crates/postprocess/tests/fixtures/presets/`），所以做不到文件系统级的"一次
 /// rename 全生效"；这里保证的是**同一份输入 + 同一个顺序 + 同一份回执**：
 /// 任何一步出错都会带着已完成的那几步一起出门（见 [`generate_with`] 的失败分支）。
@@ -889,7 +889,7 @@ fn generate_inner(
         rendered.push(render(&book, uid)?);
     }
 
-    /* ② 交付目录整批事务。落点是**真仓库**的 `presets/delivery/` ——
+    /* ② 交付目录整批事务。落点是**真仓库**的 `preset-data/production/delivery/` ——
      * 统一编辑事务之后 `presets` 从影子树加载，而产物是发布资产，必须落在
      * git 看得见的那棵树上。`require_clean` 已保证影子树 == 真仓库。
      *
@@ -1095,6 +1095,9 @@ fn generate_inner(
             embedded_json.as_bytes(),
         )?;
         receipt.step("embedded", true, format!("{} 份文件", embedded.files.len()));
+        /* 单一生成器收尾：manifest / source 与当前 catalog 同一代一次写出（生成不盖发布戳）。 */
+        super::delivery::write_generated_meta(&dist_root, &book)?;
+        receipt.step("meta", true, "manifest + source 已与目录同代");
     } else {
         receipt.step("assets", true, "跳过（临时会话）");
         receipt.step("baseline", true, "跳过（临时会话）");
@@ -1938,7 +1941,7 @@ fn resolve_publish(
     (Some(target), Some(hosting))
 }
 
-/// **旧发布壳**（第三刀上半及以前）：只把 `presets/delivery/` 定稿，不生成、不动 git。
+/// **旧发布壳**（第三刀上半及以前）：只把 `preset-data/production/delivery/` 定稿，不生成、不动 git。
 ///
 /// 已被 [`wb_publish`] 事务取代，**不再是前端入口**。留着它是因为它仍是"定稿"这一步的
 /// 可单测入口（发布事务内核走的是同一段 `publish_into`）。前端只用 `wb_publish`。
@@ -2880,7 +2883,7 @@ mod tests {
         let catalog = RuntimeCatalog::parse(
             &std::fs::read(
                 dir.path()
-                    .join("presets/delivery")
+                    .join("preset-data/production/delivery")
                     .join(crate::workbench::app::delivery::NEW_CATALOG_FILE),
             )
             .unwrap(),
@@ -2888,7 +2891,12 @@ mod tests {
         .unwrap();
         for f in &catalog.files {
             if let Some(sha) = &f.sha256 {
-                let bytes = std::fs::read(dir.path().join("presets").join(&f.path)).unwrap();
+                let on_disk = if f.remote_root.as_deref() == Some("repo") {
+                    dir.path().join(f.remote_path.as_deref().unwrap_or(&f.path))
+                } else {
+                    dir.path().join("preset-data/production").join(&f.path)
+                };
+                let bytes = std::fs::read(on_disk).unwrap();
                 assert_eq!(
                     preset::provenance::sha256_hex(&String::from_utf8_lossy(&bytes)),
                     *sha,
@@ -3120,9 +3128,7 @@ mod tests {
         let (dir, mut ctx) = fixture_ctx();
         generate_with(&mut ctx, &Scope::All, false).expect("首次生成");
 
-        let target = ctx
-            .real_root
-            .join(crate::workbench::paths::DELIVERY_SUBDIR)
+        let target = crate::workbench::paths::delivery_root_at(&ctx.real_root)
             .join(crate::workbench::paths::MKP_PRESETS_DIR)
             .join("A1-standard.toml");
         let first = std::fs::read(&target).expect("产物该在");
@@ -3151,9 +3157,7 @@ mod tests {
     fn force_regen_rewrites_even_when_nothing_changed() {
         let (_dir, mut ctx) = fixture_ctx();
         generate_with(&mut ctx, &Scope::All, false).expect("首次生成");
-        let target = ctx
-            .real_root
-            .join(crate::workbench::paths::DELIVERY_SUBDIR)
+        let target = crate::workbench::paths::delivery_root_at(&ctx.real_root)
             .join(crate::workbench::paths::MKP_PRESETS_DIR)
             .join("A1-standard.toml");
         let before = std::fs::read_to_string(&target).unwrap();
@@ -3171,9 +3175,7 @@ mod tests {
     fn a_real_change_writes_the_file_and_refreshes_the_timestamp() {
         let (_dir, mut ctx) = fixture_ctx();
         generate_with(&mut ctx, &Scope::All, false).expect("首次生成");
-        let target = ctx
-            .real_root
-            .join(crate::workbench::paths::DELIVERY_SUBDIR)
+        let target = crate::workbench::paths::delivery_root_at(&ctx.real_root)
             .join(crate::workbench::paths::MKP_PRESETS_DIR)
             .join("A1-standard.toml");
         let before = std::fs::read_to_string(&target).unwrap();
@@ -4280,7 +4282,7 @@ mod tests {
             crate::runtime::source::RELEASE_PREVIEW_FILE,
         ] {
             crate::fsx::atomic::atomic_write(
-                &dir.path().join("presets/delivery").join(rel),
+                &dir.path().join("preset-data/production/delivery").join(rel),
                 br#"{"version":"0.0.0"}"#,
             )
             .expect("补一份发布清单");
@@ -4358,7 +4360,11 @@ mod tests {
     #[test]
     fn finalize_preview_says_identity_failed_when_source_is_gone() {
         let (dir, ctx) = published_ctx();
-        std::fs::remove_file(dir.path().join("presets/delivery/source.json")).expect("删掉 source");
+        std::fs::remove_file(
+            dir.path()
+                .join("preset-data/production/delivery/source.json"),
+        )
+        .expect("删掉 source");
 
         let p = finalize_preview_with(&ctx).expect("检查得出");
 
@@ -4419,7 +4425,7 @@ mod tests {
         let untouched = |root: &std::path::Path| {
             let mut s = snapshot_tree(root);
             s.remove(&format!(
-                "presets/delivery/{}",
+                "preset-data/production/delivery/{}",
                 super::super::delivery::MANIFEST_FILE
             ));
             s

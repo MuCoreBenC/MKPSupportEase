@@ -126,7 +126,7 @@ mod tests {
             "https://x/main/preset-data/{SPACE}/delivery/source.json"
         )));
         assert!(!source_matches_space(
-            "https://x/main/presets/delivery/source.json"
+            "https://x/main/preset-data/development/delivery/source.json"
         ));
     }
 

@@ -1,4 +1,4 @@
-//! **发布账本** —— `presets/delivery/publish-tag.json`：这条线发过哪些 Tag。
+//! **发布账本** —— `preset-data/production/delivery/publish-tag.json`：这条线发过哪些 Tag。
 //!
 //! ```text
 //! { "tagSchema": 2, "catalogId": "support-ease", "latestTag": "preset-v0.19.1.8",
@@ -108,7 +108,18 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 pub fn book_path(delivery_root: &Path) -> PathBuf {
-    delivery_root.join(BOOK_FILE)
+    /* 发布账本是管理台账，不是客户端交付物：真实布局放在交付根父目录（production 根）。
+    测试夹具可能直接把临时目录当交付根（目录名不是 `delivery`），那就放它自己里面。 */
+    let is_delivery_dir = delivery_root
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n == "delivery");
+    let base = if is_delivery_dir {
+        delivery_root.parent().unwrap_or(delivery_root)
+    } else {
+        delivery_root
+    };
+    base.join(BOOK_FILE)
 }
 
 pub fn load(delivery_root: &Path) -> Result<Option<Book>, AppError> {
@@ -170,7 +181,7 @@ pub fn inspect(delivery_root: &Path, catalog_file: &str) -> Result<State, AppErr
 }
 
 pub const MAIN_REF: &str = "main";
-pub const MAIN_CATALOG_REL: &str = "presets/delivery/catalog.json";
+pub const MAIN_CATALOG_REL: &str = "preset-data/production/delivery/catalog.json";
 
 /// 远端主分支那份目录的最新正式 Tag。
 pub fn main_line_tag(git: &super::git::Git, branch: &str) -> Result<Option<String>, AppError> {

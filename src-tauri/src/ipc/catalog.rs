@@ -774,7 +774,7 @@ pub async fn set_preset_source(
                     // ★ 先探（交付根 / source.json / 仓库·分支页都认），**通了才落盘** ——
                     //   错地址留在设置里比"没配"更难查（0.0.2 的教训）。
                     // ★ 探通的那一份**一起存下来**：他贴的是分支页时，实际读的是
-                    //   `presets/delivery/source.json` —— 只存"分支页 + 形状"就等于让
+                    //   `preset-data/production/delivery/source.json` —— 只存"分支页 + 形状"就等于让
                     //   重启后再推一遍（2026-10-18 那份分支数据读不到，就是推不回来）。
                     let probed = match runtime::source::probe_custom(&raw) {
                         Ok(p) => p,

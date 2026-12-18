@@ -30,6 +30,7 @@ import { argv, exit } from 'node:process'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { WORKBENCH_TARGET } from './target-dirs.mjs'
+import { assertFeatureBranch } from './lib/publish-flow.mjs'
 
 const REPO = resolve(fileURLToPath(new URL('.', import.meta.url)), '..')
 
@@ -152,17 +153,18 @@ if (what === 'local') {
 }
 
 if (what === 'presets') {
-  execFileSync('npm', ['run', 'presets', '--', 'publish', '--dry-run'], {
-    cwd: REPO,
-    stdio: 'inherit',
-  })
-  if (!confirmed) die('预设真发也要人当次许可：加 --confirm', ['这一步会推进发布序号'])
-  execFileSync('npm', ['run', 'presets', '--', 'publish', '--confirm'], {
-    cwd: REPO,
-    stdio: 'inherit',
-  })
+  execFileSync('node', ['scripts/preset-publish.mjs'], { cwd: REPO, stdio: 'inherit' })
+  if (!confirmed) die('预设真发也要人当次许可：加 --confirm', ['这一步会生成、提交并快进推送当前功能分支'])
+  execFileSync('node', ['scripts/preset-publish.mjs', '--confirm'], { cwd: REPO, stdio: 'inherit' })
   ok('预设目录发了 —— 软件版本没动')
   exit(0)
+}
+
+/* 非 main 分支守卫：预设/软件发布都不允许从 main 直接操作（本阶段不碰 main）。 */
+try {
+  assertFeatureBranch(REPO)
+} catch (e) {
+  die(String(e.message ?? e))
 }
 
 /* stable / preview */

@@ -121,7 +121,7 @@ const MAX_ANCESTOR_HOPS: usize = 32;
 /// （不用派生、不会和源漂移、也没有第二套目录）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SourceKind {
-    /// **当前交付**：仓库里 `presets/delivery/` 那一份
+    /// **当前交付**：仓库里 `preset-data/production/delivery/` 那一份
     #[serde(rename = "delivery")]
     Delivery,
     /* 只有一条。`target/local-release/` 里有清单时，服务端**自动**叠上那层覆盖
@@ -149,8 +149,14 @@ impl SourceKind {
     /// （`source.json` / `catalog.json` / 交付文件照旧来自仓库那一份），
     /// 变的只有 `/delivery/release*.json` 那两份清单。
     fn derive(self, presets_root: &Path) -> Served {
+        /* 新布局：交付根在 <repo>/preset-data/production/delivery，filesRoot=".." 的锚点是
+        production 根；因此测试源服务要端 production 根，客户端填 `<地址>/delivery`。 */
+        let root = crate::workbench::paths::delivery_root_at(presets_root)
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| presets_root.to_path_buf());
         Served {
-            root: presets_root.to_path_buf(),
+            root,
             url: format!("{}/{}", origin(), DELIVERY_SUBDIR),
         }
     }
@@ -1493,11 +1499,12 @@ mod tests {
     #[test]
     fn the_source_serves_the_root_that_makes_files_addressable() {
         let presets = Path::new("/tmp/repo/presets");
+        let production = Path::new("/tmp/repo/preset-data/production");
 
         let d = SourceKind::Delivery.derive(presets);
         assert_eq!(
-            d.root, presets,
-            "交付那一份端的是**预设根**（filesRoot: \"..\" 得解得到那儿）"
+            d.root, production,
+            "交付那一份端的是 production 根（filesRoot: \"..\" 得解得到那儿）"
         );
         assert_eq!(
             d.url,
@@ -1515,8 +1522,8 @@ mod tests {
         let other = repo.join("some-other").join("presets");
         let a = SourceKind::Delivery.derive(&real);
         let b = SourceKind::Delivery.derive(&other);
-        assert_eq!(a.root, real);
-        assert_eq!(b.root, other);
+        assert_eq!(a.root, repo.join("preset-data/production"));
+        assert_eq!(b.root, repo.join("some-other/preset-data/production"));
         assert_ne!(a.root, b.root, "两份预设根必须端出两个不同的目录");
         /* 缺的那份标志文件也各说各的（界面据此告诉人"去哪儿生成"） */
         assert!(SourceKind::Delivery
@@ -1569,9 +1576,10 @@ mod tests {
     fn a_version_mismatch_is_spelled_out() {
         let d = tempfile::tempdir().unwrap();
         let presets = d.path().join("presets");
-        std::fs::create_dir_all(presets.join("delivery")).unwrap();
+        let delivery = d.path().join("preset-data/production/delivery");
+        std::fs::create_dir_all(&delivery).unwrap();
         crate::fsx::atomic::atomic_write(
-            &presets.join("delivery").join(LOCAL_RELEASE_MANIFESTS.0),
+            &delivery.join(LOCAL_RELEASE_MANIFESTS.0),
             br#"{"version":"0.0.10-preview.5"}"#,
         )
         .unwrap();

@@ -78,6 +78,8 @@ fn run_cli() -> Result<i32, AppError> {
     /* **人类确认位**（2026-11-05 硬约束）：真发布缺 `--confirm` 会被内核零副作用拒绝。
      * 只有人当次明确许可，AI / CI 才拿得到这个 flag。dry-run 不需要。 */
     let confirmed = rest.iter().any(|a| a == "--confirm");
+    /* `publish --no-review`：只提交 + 推送当前分支，不建 PR/MR（脚本入口用）。 */
+    let no_review = rest.iter().any(|a| a == "--no-review");
     /* `reload --force`：确认丢弃影子树里未保存的编辑（2026-11-01） */
     let force = rest.iter().any(|a| a == "--force");
 
@@ -95,7 +97,7 @@ fn run_cli() -> Result<i32, AppError> {
         "diff" => cmd_diff(),
         "verify" => cmd_verify(),
         "reload" => cmd_reload(force),
-        "publish" => cmd_publish(dry_run, republish, confirmed),
+        "publish" => cmd_publish(dry_run, republish, confirmed, no_review),
         "normalize" => cmd_normalize(dry_run),
         "follows-migrate" => cmd_follows_migrate(dry_run),
         "-h" | "--help" | "help" => {
@@ -406,7 +408,7 @@ fn cmd_verify() -> Result<i32, AppError> {
 ///
 /// # 为什么单独一条命令，而不是放进 `generate`
 ///
-/// `generate` 只碰**产物**（`presets/delivery/` 与 `crates/preset/assets/`），
+/// `generate` 只碰**产物**（`preset-data/production/delivery/` 与 `crates/preset/assets/`），
 /// **从不改源**。重排源文件是另一件事：它会把整份 `param_registry.toml` 重写一遍，
 /// 那个 diff 必须单独成一次提交，否则 review 时分不清"格式变了"与"数据变了"。
 ///
@@ -588,7 +590,12 @@ fn cmd_follows_migrate(dry_run: bool) -> Result<i32, AppError> {
 }
 
 /// **发布**：`--dry-run` 只说不写；不带就走正式事务。
-fn cmd_publish(dry_run: bool, republish: bool, confirmed: bool) -> Result<i32, AppError> {
+fn cmd_publish(
+    dry_run: bool,
+    republish: bool,
+    confirmed: bool,
+    no_review: bool,
+) -> Result<i32, AppError> {
     let mut ctx = open_ctx()?;
     /*
      * ★ 发布事务用 `TxOptions::default()` 的 dry_run / republish 开关 —— **与工作台同一个
@@ -598,6 +605,7 @@ fn cmd_publish(dry_run: bool, republish: bool, confirmed: bool) -> Result<i32, A
         dry_run,
         republish,
         confirmed,
+        open_review: !no_review,
         ..Default::default()
     };
     let target = app_pkg::resolve_target_opt(&ctx)?;

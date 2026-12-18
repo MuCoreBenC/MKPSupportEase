@@ -15,7 +15,7 @@
 //!    拼字符串会带进注入面，而这里的参数里有文件名。
 //! 2. ★ **只 stage 白名单路径**（[`STAGE_ALLOWLIST`]）。永不 `git add -A` ——
 //!    "这次发布"要提交的是**交付产物那一批**，把工作区里别的改动一起卷进去是事故。
-//!    这条口径与发布闸 ⑮ `git/clean`（排除 `presets/delivery/` 之外不许有脏）互为反面：
+//!    这条口径与发布闸 ⑮ `git/clean`（排除 `preset-data/production/delivery/` 之外不许有脏）互为反面：
 //!    ⑮ 保证"除产物外没有别的改动"，本模块保证"只提交那一批"。
 //!
 //! # 取不到 git 怎么办
@@ -32,40 +32,39 @@ use crate::error::AppError;
 /// 允许被 stage 的路径白名单（**相对仓库根**，前缀匹配）。
 ///
 /// ★ 这就是"这次发布提交什么"的**唯一答案**。想提交新东西？加到这份清单里来，
-/// 别在这里写 `-A`。交付产物 `presets/delivery/` 是主体；结构规则表与资产台账跟着
+/// 别在这里写 `-A`。交付产物 `preset-data/production/delivery/` 是主体；结构规则表与资产台账跟着
 /// 结构 / 资产变化走，一起提交。
-pub const STAGE_ALLOWLIST: [&str; 4] = [
-    "presets/delivery/",
+pub const STAGE_ALLOWLIST: [&str; 7] = [
+    "preset-data/production/delivery/",
+    "preset-data/production/publish-tag.json",
     "presets/structure-signatures.toml",
     "presets/assets.toml",
     // 生成台账（2026-10-06 状态机修正）：生成事务把记录直接写进 built.json，
     // 它与交付产物同代 —— 发布提交不含它的话，main 上永远缺台账，
     // 干净检出（CI）的「已生成」判据必红。
     "workbench/built.json",
+    // 单一生成器同时产出的随包产物：内核预设与随包 catalog 必须与交付目录同一代。
+    "crates/preset/assets/presets/",
+    "src-tauri/src/runtime/catalog.generated.json",
 ];
 
 /// **「发布软件版本」那条链**的 stage 白名单（第四刀）。
 ///
 /// ★ 两份清单**刻意分开**（两条链不混）：这里是"版本号那一笔 + `release.json`"，
-/// 上面那份是预设交付产物。**交付预设绝不会提交 `presets/delivery/release.json`**，
+/// 上面那份是预设交付产物。**交付预设绝不会提交 `preset-data/production/delivery/release.json`**，
 /// 反过来也不会 —— 各自只认识自己那一批，混入另一条链的产物进不去索引。
 ///
 /// 清单里每一条都是**派生或发布物**：`src-tauri/Cargo.toml` 是版本真值那一格，
-/// 其余三个是它的派生结果（见 [`super::version`]），`presets/delivery/release.json` 是
+/// 其余三个是它的派生结果（见 [`super::version`]），`preset-data/production/delivery/release.json` 是
 /// 上传成功后才写的发布信息（2026-10-05 起住交付根，总纲 §1②）。
 /// 源码（`src/**` / `src-tauri/src/**`）一个都不在里头。
-pub const RELEASE_STAGE_ALLOWLIST: [&str; 7] = [
+pub const RELEASE_STAGE_ALLOWLIST: [&str; 6] = [
     "src-tauri/Cargo.toml",
     "src-tauri/tauri.conf.json",
     "package.json",
     "Cargo.lock",
-    "presets/delivery/release.json",
-    // ★ 2026-11-06 真机：预览通道写的是 `release-preview.json`，它不在这张表里 ——
-    //   `stage_allowed_in` 把它过滤掉，于是"写好了但没 stage"，事务接着报
-    //   "没有变化，没有可提交的"，**清单 PR 开不出来**。两条通道各有一份清单，
-    //   这里就得两行；`release::tests` 有一条判据盯着"每个通道的落点都在表里"。
-    "presets/delivery/release-preview.json",
-    // preview 分支发布写 production 交付目录下的预览清单（靠文件名与正式清单区分）。
+    "preset-data/production/delivery/release.json",
+    // 两条通道各一份清单（靠文件名互不覆盖）；`release::tests` 盯着"每个通道的落点都在表里"。
     "preset-data/production/delivery/release-preview.json",
 ];
 
@@ -847,7 +846,7 @@ fn refspec_targets_main(refspec: &str) -> bool {
     refspec.rsplit_once(':').map_or(refspec, |(_, dst)| dst) == "refs/heads/main"
 }
 
-/// 路径在不在 stage 白名单里。**前缀匹配**（`presets/delivery/` 收下它下头的一切）。
+/// 路径在不在 stage 白名单里。**前缀匹配**（`preset-data/production/delivery/` 收下它下头的一切）。
 pub fn is_allowed(path: &str) -> bool {
     is_allowed_in(path, &STAGE_ALLOWLIST)
 }
@@ -985,8 +984,8 @@ mod tests {
     #[test]
     fn stage_paths_are_an_explicit_allowlist() {
         for ok in [
-            "presets/delivery/catalog.json",
-            "presets/delivery/mkp/presets/A1-standard.toml",
+            "preset-data/production/delivery/catalog.json",
+            "preset-data/production/delivery/mkp/presets/A1-standard.toml",
             "presets/structure-signatures.toml",
             "presets/assets.toml",
             // 生成台账（2026-10-06 状态机修正）：与交付产物同代，必须进发布提交
@@ -1009,14 +1008,18 @@ mod tests {
     }
 
     /// 白名单路径**是相对仓库根的前缀**，不是绝对路径（提交时 git 也按仓库根解释）。
-    /// 允许的两个前缀：交付产物（presets/）与生成台账（workbench/built.json）。
+    /// 允许的前缀：正式交付面 `preset-data/production/`、预设源 `presets/` 与生成台账 `workbench/`。
     #[test]
     fn the_allowlist_is_relative_to_the_repo_root() {
         for a in STAGE_ALLOWLIST {
             assert!(!a.starts_with('/'), "{a} 不该是绝对路径");
             assert!(
-                a.starts_with("presets/") || a.starts_with("workbench/"),
-                "{a} 既不是交付面也不是工作台账，不该在白名单里"
+                a.starts_with("preset-data/production/")
+                    || a.starts_with("presets/")
+                    || a.starts_with("workbench/")
+                    || a.starts_with("crates/preset/assets/presets/")
+                    || a == "src-tauri/src/runtime/catalog.generated.json",
+                "{a} 既不是交付面/生成产物也不是工作台账，不该在白名单里"
             );
         }
     }
@@ -1273,9 +1276,12 @@ mod tests {
 
         // 造两类文件：白名单里的（交付产物 + 生成台账）与白名单外的（源码）。
         // 走 `atomic_write`（clippy 对测试也生效，且与产品代码同一条写盘纪律）。
-        std::fs::create_dir_all(root.join("presets/delivery")).unwrap();
-        crate::fsx::atomic::atomic_write(&root.join("presets/delivery/catalog.json"), b"{}")
-            .unwrap();
+        std::fs::create_dir_all(root.join("preset-data/production/delivery")).unwrap();
+        crate::fsx::atomic::atomic_write(
+            &root.join("preset-data/production/delivery/catalog.json"),
+            b"{}",
+        )
+        .unwrap();
         std::fs::create_dir_all(root.join("workbench")).unwrap();
         crate::fsx::atomic::atomic_write(
             &root.join("workbench/built.json"),
@@ -1288,7 +1294,7 @@ mod tests {
         let git = Git::open(root);
         let staged = git
             .stage_allowed(&[
-                "presets/delivery/catalog.json".to_owned(),
+                "preset-data/production/delivery/catalog.json".to_owned(),
                 "workbench/built.json".to_owned(),
                 "src/lib.rs".to_owned(), // 意图混进来 —— 必须被第二道闸挡掉
             ])
@@ -1296,7 +1302,7 @@ mod tests {
         assert_eq!(
             staged,
             vec![
-                "presets/delivery/catalog.json".to_owned(),
+                "preset-data/production/delivery/catalog.json".to_owned(),
                 "workbench/built.json".to_owned(),
             ]
         );
@@ -1309,7 +1315,7 @@ mod tests {
             .output()
             .unwrap();
         let names = String::from_utf8_lossy(&out.stdout);
-        assert!(names.contains("presets/delivery/catalog.json"));
+        assert!(names.contains("preset-data/production/delivery/catalog.json"));
         assert!(
             names.contains("workbench/built.json"),
             "生成台账必须进发布提交（缺了它 main 就是产物新/台账旧）：{names}"

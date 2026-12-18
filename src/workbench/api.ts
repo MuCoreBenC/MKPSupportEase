@@ -128,7 +128,7 @@ export interface Roots {
   workbench: string
   /** 预设真相源（仓库里的 `presets/`） */
   presets: string
-  /** 交付产物目录（仓库里的 `presets/delivery/`） */
+  /** 交付产物目录（仓库里的 `preset-data/production/delivery/`） */
   delivery: string
 }
 
@@ -140,17 +140,7 @@ export interface Boot {
   detail: string | null
   /** 工作台子目录的职责（14.7）—— 谁写谁读、能不能当编辑对象，后端一句话说清 */
   storeDirs: { name: string; role: string }[]
-  /**
-   * 云端源（Bootstrap）地址：**发布产物发到哪**（`workbench/bootstrap.json`，入库）。
-   * null = 还没配 —— 客户端构建时就不会注入默认源（见 `src-tauri/build.rs`）。
-   * 改了要**重新构建客户端**才生效（编译期注入）；`wb_set_bootstrap` 写它
-   */
-  bootstrapUrl: string | null
-  /**
-   * 第二云端源（Gitee 镜像，国内直连）：与 `bootstrapUrl` 指向**同一份交付**的另一个仓库。
-   * null = 没配 —— 客户端构建不注入这一档，客户端界面也不出现它。各读各的，互不兜底
-   */
-  giteeBootstrapUrl: string | null
+
 }
 
 /* ---------- 整本 ---------- */
@@ -2117,7 +2107,7 @@ export interface DeliveryDiskFile {
 /**
  * `dev_source::SourceKind` —— 测试源端哪一份。
  *
- * - `delivery`：**当前交付**（`presets/delivery/`）—— 演"云端发了新**预设**"
+ * - `delivery`：**当前交付**（`preset-data/production/delivery/`）—— 演"云端发了新**预设**"
  * - `local-release`：**本地发布**（叠上 `target/local-release/` 里那份软件清单）——
  *   演"云端发了新**软件**"，客户端「检查更新」看到的就是那一版（2026-11-06 加）
  *
@@ -2907,7 +2897,7 @@ export interface AssetUsageView {
 /**
  * `assets::HashCheck` —— 盘上字节与**交付目录登记**的核对结果。
  *
- * 登记值只有一处：`presets/delivery/catalog.json` 的 `files[]`（发布 / 生成时对真字节
+ * 登记值只有一处：`preset-data/production/delivery/catalog.json` 的 `files[]`（发布 / 生成时对真字节
  * 算的那一份）。台账 `presets/assets.toml` 不存哈希 —— 那不是第二份真相，是没有。
  *
  * - `notInDelivery`：随包 / 图片类，目录不会登记它；
@@ -2939,7 +2929,7 @@ export interface AssetInspectView {
   created: string | null
   /** 文件最后修改时间（同上）。改了文件这一格会变，sha256 也跟着变 */
   modified: string | null
-  /** 交付目录 `presets/delivery/catalog.json` 登记的 SHA-256；没登记 = null */
+  /** 交付目录 `preset-data/production/delivery/catalog.json` 登记的 SHA-256；没登记 = null */
   registeredSha256: string | null
   /** 同上：登记的大小（字节） */
   registeredSize: number | null
@@ -2960,7 +2950,7 @@ export interface AssetInspectView {
   height: number | null
   /** 格式（小写扩展名：`webp` / `svg` / `3mf` / `json` / `toml`…） */
   format: string | null
-  /** 产物**相对仓库根**的一段（仅 `mkPreset`）：`presets/delivery/mkp/presets/<产物名>` */
+  /** 产物**相对仓库根**的一段（仅 `mkPreset`）：`preset-data/production/delivery/mkp/presets/<产物名>` */
   productPath: string | null
   /** **校准身份**（2026-10-19）：3MF 才有，其余 null。写完身份后重新拉一次就是最新值 */
   calibration: CalibrationStatus | null
@@ -3321,16 +3311,6 @@ export const wb = {
    * 缺回执 / 缺 tag 的行由后端给 `status`，前端不重算
    */
   releaseLedger: () => invoke<ReleaseLedger>('wb_release_ledger'),
-  /**
-   * 写云端源（Bootstrap）**双源**；返回存下去的规范化形状（仓库地址 → 默认发布入口的
-   * raw；blob 页转 raw；Gitee 是同一座桥）。`giteeUrl` 传 null / 空串 = 清除 Gitee 档。
-   * 两格一笔写全 —— 这一笔就是配置的全部真值
-   */
-  setBootstrap: (url: string, giteeUrl: string | null) =>
-    invoke<{ bootstrapUrl: string; giteeBootstrapUrl?: string | null }>('wb_set_bootstrap', {
-      url,
-      giteeUrl,
-    }),
   words: () => invoke<Words>('wb_words'),
 
   /** 默认配置：读 `presets/client-defaults.toml` 的两段（`[Prefs]` + `[Client]`，影子树优先） */
@@ -3833,7 +3813,7 @@ export const wb = {
    */
   serialStrip: () => invoke<TagStripView>('wb_tag_strip'),
   /**
-   * 页头那行序号的**云端**一格：现拉远端 `presets/delivery/catalog.json`。
+   * 页头那行序号的**云端**一格：现拉远端 `preset-data/production/delivery/catalog.json`。
    * 没配 / 拉不到都回 `state`，不抛错 —— 一格读数不该让整页弹框。
    */
   cloudTag: (platform: 'github' | 'gitee') =>
@@ -3904,7 +3884,7 @@ export const wb = {
   /** 当前交付进度（不阻塞） */
   previewProgress: () => invoke<PreviewProgress>('wb_preview_progress'),
 
-  /* 「发布快照」：只动 target/local-release 覆盖层，不碰 presets/delivery、不打 tag */
+  /* 「发布快照」：只动 target/local-release 覆盖层，不碰 preset-data/production/delivery、不打 tag */
   /** 当前快照状态（只读） */
   publishSnapshotStatus: () => invoke<PublishSnapshotStatus>('wb_publish_snapshot_status'),
   /** 拍一份当前状态的快照（已有快照会拒绝） */

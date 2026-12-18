@@ -6,6 +6,78 @@
   "version": "",
   "assets": [
     {
+      "id": "A1-standard.toml",
+      "resourceType": "mkp_preset",
+      "machineId": "A1",
+      "fileName": "A1-standard.toml",
+      "relativePath": "delivery/mkp/presets/A1-standard.toml",
+      "sha256": "d8e996e0d576a9ba69be27a301ed63f174bf6014087f19d423390b94e9116fb5",
+      "size": 6909
+    },
+    {
+      "id": "A1-fast260326.toml",
+      "resourceType": "mkp_preset",
+      "machineId": "A1",
+      "fileName": "A1-fast260326.toml",
+      "relativePath": "delivery/mkp/presets/A1-fast260326.toml",
+      "sha256": "37da1b70815103917cfd07c7fedbf9b0f6b66bfe11e455e29d8683c3391502d5",
+      "size": 6914
+    },
+    {
+      "id": "A1-fast261111.toml",
+      "resourceType": "mkp_preset",
+      "machineId": "A1",
+      "fileName": "A1-fast261111.toml",
+      "relativePath": "delivery/mkp/presets/A1-fast261111.toml",
+      "sha256": "212ab6cd291737e5468d55031bf1b37367fe574aa223fc86ee9a70457c759e9f",
+      "size": 6916
+    },
+    {
+      "id": "A1_MINI-standard.toml",
+      "resourceType": "mkp_preset",
+      "machineId": "A1_MINI",
+      "fileName": "A1_MINI-standard.toml",
+      "relativePath": "delivery/mkp/presets/A1_MINI-standard.toml",
+      "sha256": "83f7c705241abc069f5880ec3caeaa2e81567946c97e95302f4d7732e37cb6d0",
+      "size": 6917
+    },
+    {
+      "id": "A1_MINI-fast260326.toml",
+      "resourceType": "mkp_preset",
+      "machineId": "A1_MINI",
+      "fileName": "A1_MINI-fast260326.toml",
+      "relativePath": "delivery/mkp/presets/A1_MINI-fast260326.toml",
+      "sha256": "5d7b7cdd7047b167f879c65cfc18f35fcc42afb7a5c762a4f16c38faeb6b0b08",
+      "size": 6917
+    },
+    {
+      "id": "A1_MINI-fast261111.toml",
+      "resourceType": "mkp_preset",
+      "machineId": "A1_MINI",
+      "fileName": "A1_MINI-fast261111.toml",
+      "relativePath": "delivery/mkp/presets/A1_MINI-fast261111.toml",
+      "sha256": "0562f4178e9461b29e40bde5088dfae5739cb44351bacc96eae85371e1f6f475",
+      "size": 6919
+    },
+    {
+      "id": "P1S-lite.toml",
+      "resourceType": "mkp_preset",
+      "machineId": "P1S",
+      "fileName": "P1S-lite.toml",
+      "relativePath": "delivery/mkp/presets/P1S-lite.toml",
+      "sha256": "bd21fbf9199ff057d75f586f400cc7f08c216a25ffc1e41cf177df70a103010e",
+      "size": 7058
+    },
+    {
+      "id": "X1C-lite.toml",
+      "resourceType": "mkp_preset",
+      "machineId": "X1C",
+      "fileName": "X1C-lite.toml",
+      "relativePath": "delivery/mkp/presets/X1C-lite.toml",
+      "sha256": "08139e861b2f9d70bc2ad85aeb9eb4f044d4af3a4aa78acbcb87b28dc8024562",
+      "size": 7058
+    },
+    {
       "id": "a1-icon",
       "resourceType": "icon",
       "machineId": "A1",
@@ -88,7 +160,7 @@
     },
     {
       "id": "a1-bbs-02-010",
-      "resourceType": "slicerProfile",
+      "resourceType": "bbs_config",
       "machineId": "A1",
       "fileName": "SupportEASE A1 0.2 0.10.json",
       "relativePath": "assets/bbs/Process/0.2mm/SupportEASE A1 0.2 0.10.json",
@@ -97,7 +169,7 @@
     },
     {
       "id": "a1-bbs-04-020",
-      "resourceType": "slicerProfile",
+      "resourceType": "bbs_config",
       "machineId": "A1",
       "fileName": "SupportEASE A1 0.4 0.20.json",
       "relativePath": "assets/bbs/Process/0.4mm/SupportEASE A1 0.4 0.20.json",
@@ -106,7 +178,7 @@
     },
     {
       "id": "a1_mini-bbs-02-010",
-      "resourceType": "slicerProfile",
+      "resourceType": "bbs_config",
       "machineId": "A1_MINI",
       "fileName": "SupportEASE A1 mini 0.2 0.10.json",
       "relativePath": "assets/bbs/Process/0.2mm/SupportEASE A1 mini 0.2 0.10.json",
@@ -115,7 +187,7 @@
     },
     {
       "id": "a1_mini-bbs-04-020",
-      "resourceType": "slicerProfile",
+      "resourceType": "bbs_config",
       "machineId": "A1_MINI",
       "fileName": "SupportEASE A1 mini 0.4 0.20.json",
       "relativePath": "assets/bbs/Process/0.4mm/SupportEASE A1 mini 0.4 0.20.json",
@@ -124,7 +196,7 @@
     },
     {
       "id": "p1s-bbs-02-010",
-      "resourceType": "slicerProfile",
+      "resourceType": "bbs_config",
       "machineId": "P1S",
       "fileName": "SupportEASE P1S 0.2 0.10.json",
       "relativePath": "assets/bbs/Process/0.2mm/SupportEASE P1S 0.2 0.10.json",
@@ -133,7 +205,7 @@
     },
     {
       "id": "p1s-bbs-04-024",
-      "resourceType": "slicerProfile",
+      "resourceType": "bbs_config",
       "machineId": "P1S",
       "fileName": "SupportEASE P1S 0.4 0.24.json",
       "relativePath": "assets/bbs/Process/0.4mm/SupportEASE P1S 0.4 0.24.json",
@@ -142,7 +214,7 @@
     },
     {
       "id": "x1c-bbs-02-010",
-      "resourceType": "slicerProfile",
+      "resourceType": "bbs_config",
       "machineId": "X1C",
       "fileName": "SupportEASE X1 0.2 0.10.json",
       "relativePath": "assets/bbs/Process/0.2mm/SupportEASE X1 0.2 0.10.json",
@@ -151,7 +223,7 @@
     },
     {
       "id": "x1c-bbs-04-024",
-      "resourceType": "slicerProfile",
+      "resourceType": "bbs_config",
       "machineId": "X1C",
       "fileName": "SupportEASE X1 0.4 0.24.json",
       "relativePath": "assets/bbs/Process/0.4mm/SupportEASE X1 0.4 0.24.json",

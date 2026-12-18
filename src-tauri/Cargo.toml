@@ -85,10 +85,6 @@ required-features = ["workbench"]
 #   双击它也只会报错（它按仓库根有 `presets/` 的布局找文件）。
 #   挡到 workbench 那一档之后：跑生成器改成
 #   `cargo run --features workbench --bin gen-catalog`（发布构建不带这个 feature ⇒ 不进包）。
-[[bin]]
-name = "gen-catalog"
-path = "src/bin/gen-catalog.rs"
-required-features = ["workbench"]
 
 [build-dependencies]
 tauri-build = { version = "2.5.1", features = [] }

@@ -24,9 +24,8 @@ const OLD_ASSET_FIELDS = new Set([
 ])
 
 const targets = [
-  'presets/delivery/catalog.json',
-  'src-tauri/src/runtime/catalog.generated.json',
   'preset-data/production/delivery/catalog.json',
+  'src-tauri/src/runtime/catalog.generated.json',
 ]
 
 const problems = []

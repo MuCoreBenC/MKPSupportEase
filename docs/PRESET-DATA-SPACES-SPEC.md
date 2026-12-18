@@ -6,6 +6,11 @@
 > 下文 M0–M4 是多空间时期的设计档案，**凡写「三空间 / 四空间 / development / testing」处
 > 均以本段为准**，不再作为现行约束；保留仅为追溯兼容规则、身份与解析协议的来由。
 >
+> 2026-12-18 追加：旧客户端兼容链 `presets/delivery/` 已彻底删除，不保留兼容投影；
+> `workbench/bootstrap.json` 旧入口已删除，客户端唯一内置身份由 `workbench/data-spaces.json` 提供；
+> 唯一权威源是 `presets/`，唯一正式交付面是 `preset-data/production/delivery/`，由单一生成器一次生成。
+> 下文所有提到旧 `presets/delivery/` 兼容链、旧 bootstrap 或多空间的内容均为历史档案。
+>
 > 2026-12-11。状态：历史设计冻结档案。证据来源：`.scratch/main-isolation-audit.md`。
 > 与既有文档的关系：本文是 `docs/PRESET-RELEASE-REDESIGN.md` 的数据空间补充（历史）。
 

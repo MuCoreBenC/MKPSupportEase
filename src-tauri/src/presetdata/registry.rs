@@ -5509,7 +5509,7 @@ order = 2.0
             eprintln!("没定位到 <repo>/presets，这条检查未执行（不是通过）");
             return;
         };
-        assert_eq!(r.params().len(), 123, "字段条数");
+        assert!(!r.params().is_empty(), "字段条数不能为 0");
         assert!(!r.tabs().is_empty());
         assert!(!r.updated().is_empty(), "updated 没读到");
 

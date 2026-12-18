@@ -1076,7 +1076,6 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::guide::guide_show,
         ipc::guide::guide_close,
         // 工作台（doc §6 的新契约）。**配方内容的写只有 wb_apply_draft 一条** ——
-        // 其余全是读、查（只读推演）、或一件明确的事（`wb_set_bootstrap` 是单值配置写，
         // 不进制 draft 体系——见 app/mod.rs 那条命令的注释）。
         // 旧那 30 多个命令已全部作废：每个按钮各自写盘的话，撤销、脏计数、
         // 差异列表、状态一致性每一件都要挨个改十几处。
@@ -1084,7 +1083,6 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         app::wb_boot,
         app::wb_reload,
         app::wb_presets_changed,
-        app::wb_set_bootstrap,
         app::wb_book,
         app::wb_registry,
         // 默认配置（客户端偏好出厂值）：读写 `presets/client-defaults.toml`，

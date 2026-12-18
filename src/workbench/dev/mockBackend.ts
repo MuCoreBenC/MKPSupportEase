@@ -973,7 +973,7 @@ function mockSha(id: string): string {
 /**
  * `wb_asset_inspect` 的演示读数（第四刀）—— 与真机同形：
  * 普通资产指向**源文件**（`presets/assets/<path>`）、mkPreset 指向**产物**
- * （`presets/delivery/mkp/presets/A1-standard.toml`，一份已生成、一份还没）。
+ * （`preset-data/production/delivery/mkp/presets/A1-standard.toml`，一份已生成、一份还没）。
  * 文件不在的那一条给期望路径 + 空读数（照真机的口径）。
  */
 /**
@@ -1013,7 +1013,7 @@ function assetInspectOf(a: FixtureRef) {
     const fileName = `A1-${versionId.toLowerCase()}.toml`
     // 演示：一份产物已生成、一份还没 —— 与列表里的 buildState 同一套演示事实
     const exists = a.id === 'a1-standard'
-    const productPath = `presets/delivery/mkp/presets/${fileName}`
+    const productPath = `preset-data/production/delivery/mkp/presets/${fileName}`
     return {
       id: a.id, fileName, absPath: `C:\\dev\\${toWin(productPath)}`, exists,
       bytes: exists ? 4312 : null, sha256: exists ? mockSha(a.id) : null,
@@ -1089,10 +1089,6 @@ function bundleListOf(query: string | null) {
   }
 }
 
-/** 云端源（Bootstrap）：`wb_set_bootstrap` 写它（浏览器里存内存）。真机写 workbench/bootstrap.json */
-let mockBootstrap: string | null = null
-let mockGiteeBootstrap: string | null = null
-
 /**
  * **主题档位**（2026-10-16）：`get_theme` / `set_theme` 的桩。
  * `null` = 还没选过（= 跟随系统）—— 与真机同一个语义。浏览器里没有盘可落，
@@ -1112,8 +1108,6 @@ function mockBoot(): Json {
     problem: null,
     detail: null,
     storeDirs: STORE_DIRS,
-    bootstrapUrl: mockBootstrap,
-    giteeBootstrapUrl: mockGiteeBootstrap,
   }
 }
 
@@ -2958,7 +2952,7 @@ export function installMockBackend() {
           auditFailed: 0,
           generated: 9,
           unchanged: 0,
-          committedPaths: ['presets/delivery/', 'presets/structure-signatures.toml', 'presets/assets.toml'],
+          committedPaths: ['preset-data/production/delivery/', 'presets/structure-signatures.toml', 'presets/assets.toml'],
           review: {
             platform: 'github',
             number: 128,
@@ -3634,19 +3628,6 @@ export function installMockBackend() {
             '浏览器演示里起不了本地测试源 —— 真机上这颗会跑 npm run preset-source:dev，把选中的那一份交给它',
           traceId: 'mock',
         })
-      case 'wb_set_bootstrap': {
-        const url = String(args?.url ?? '').trim()
-        if (url === '') {
-          return Promise.reject({ code: 'INVALID', message: 'Bootstrap 地址是空的', traceId: 'mock' })
-        }
-        const giteeRaw = args?.giteeUrl
-        const giteeUrl = giteeRaw === null || giteeRaw === undefined ? null : String(giteeRaw).trim()
-        /* 演示桩不做 GitHub/Gitee 仓库地址 → raw 的规范化（那是真后端
-           `delivery::normalize_bootstrap_url` 的活）—— 存原样；真机存下去的是转好的 raw 直链 */
-        mockBootstrap = url
-        mockGiteeBootstrap = giteeUrl === '' ? null : giteeUrl
-        return Promise.resolve({ bootstrapUrl: mockBootstrap, giteeBootstrapUrl: mockGiteeBootstrap })
-      }
       case 'wb_reload':
         return Promise.resolve(mockBoot())
       /* 演示桩没有"盘"可看：永远说没变 */

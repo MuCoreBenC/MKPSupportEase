@@ -212,7 +212,7 @@ pub fn catalog_for_ui(root: &std::path::Path) -> Result<Catalog, crate::error::A
     Ok(released.with_missing_bundled_from(&embedded))
 }
 
-/// 随安装包走的那份 catalog —— 发布构建（`cargo run --bin gen-catalog`）的产物。
+/// 随安装包走的那份 catalog —— 发布构建（`npm run presets -- generate --all`）的产物。
 ///
 /// 编译期钉进二进制，运行时与仓库无关（用户机器上没有仓库）。它是不是最新的，
 /// 由 [`catalog::tests::embedded_matches_rebuild`] 那条判据守着：
@@ -384,7 +384,7 @@ mod tests {
     }
 
     /// 嵌进二进制的那份必须是当前源 + 交付产物能重新构建出来的那一份。
-    /// 改了源忘了跑 `gen-catalog`，这条就红 —— 它是层① → 层② 的失联报警。
+    /// 改了源忘了跑 单一生成器，这条就红 —— 它是层① → 层② 的失联报警。
     #[test]
     fn embedded_matches_rebuild() {
         let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -394,7 +394,7 @@ mod tests {
         assert_eq!(
             json.as_bytes(),
             EMBEDDED_CATALOG,
-            "仓库里的 catalog.generated.json 与重新构建的不一致 —— 跑一遍 `cargo run --bin gen-catalog`"
+            "仓库里的 catalog.generated.json 与重新构建的不一致 —— 跑一遍 `npm run presets -- generate --all`"
         );
     }
 

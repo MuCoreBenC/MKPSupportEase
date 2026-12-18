@@ -52,7 +52,7 @@
 //! # 没有地址时怎么办
 //!
 //! **如实说还没配置，不编一个 URL 出来假装能下。** 默认地址由构建方注入：
-//! 环境变量 `MKPSE_PRESET_SOURCE` > 工作台配置（`workbench/bootstrap.json`，
+//! 环境变量 `MKPSE_PRESET_SOURCE` > 工作台配置（`workbench/data-spaces.json` 编译期身份，
 //! 见 `src-tauri/build.rs`）—— 注入了才有默认值。正常构建内置的是**云端 Bootstrap**；
 //! "没配"只该发生在开发构建（既没注入也没手动指定）。
 
@@ -84,7 +84,7 @@ pub const CATALOG_FILE: &str = "catalog.json";
 ///
 /// ★ 它**不是预设数据**：是「有没有新版本的 SupportEase」这条**软件发布链**的信息源，
 /// 与"预设数据能不能读"是两件事。具体位置由 Source Manifest 的 `release` 声明
-/// （2026-10-05 起住交付根 `presets/delivery/` 里，与其他交付元数据同边界）。
+/// （2026-10-05 起住交付根 `preset-data/production/delivery/` 里，与其他交付元数据同边界）。
 pub const RELEASE_FILE: &str = "release.json";
 
 /// **预览版**软件发布信息的文件名（2026-11-05 双通道）。
@@ -109,9 +109,9 @@ const GITEE_BASE_URL: Option<&str> = option_env!("MKPSE_PRESET_SOURCE_GITEE");
 /// 自定义源的**三种形状**（作者 2026-10-05 / 2026-10-18 两次真机踩出来的）。
 ///
 /// ```text
-/// 交付目录        https://host/presets/delivery/              目录下就有 source.json
-/// Bootstrap       https://host/presets/delivery/source.json   寻址规则声明
-/// 仓库 / 分支页   https://github.com/<o>/<r>/tree/<分支>       按仓库约定找 presets/delivery
+/// 交付目录        https://host/preset-data/production/delivery/              目录下就有 source.json
+/// Bootstrap       https://host/preset-data/production/delivery/source.json   寻址规则声明
+/// 仓库 / 分支页   https://github.com/<o>/<r>/tree/<分支>       按仓库约定找 preset-data/production/delivery
 /// ```
 ///
 /// ★ **同一个"云端地址"，用户十有八九会填后两种**（他们看到的就是 `source.json`
@@ -227,7 +227,7 @@ pub struct PresetSource {
     /// 探通之后**实际读到 `source.json` 的那一份地址**（`custom` 才有）。
     ///
     /// ★ 为什么把"探出来的结果"也存下来：用户贴的可能是仓库 / 分支页
-    ///   （`…/tree/<ref>`），真正能读的那一份在 `presets/delivery/` 下面。只存
+    ///   （`…/tree/<ref>`），真正能读的那一份在 `preset-data/production/delivery/` 下面。只存
     ///   "形状 + 用户输入"就等于**再推一遍**，而推导是第二套判据 —— 推错一次
     ///   就是"设置页看着成、重启之后静默失灵"（2026-10-18 就是这一处没做好）。
     ///   存下它，解析时只有一个事实：**从这一份读的**。
@@ -537,9 +537,9 @@ fn web_url_to_raw_base(url: &str) -> String {
 /// ★ 只有一种输入需要它：用户贴的是**仓库页 / 分支页**（`…/tree/<ref>`）—— 他指到了
 ///   "哪一支"，没指到"交付目录"。这是客户端**唯一**一处"按约定猜路径"，
 ///   而且只对 `github.com` / `gitee.com` 的网页地址猜（自建源、raw 地址一律不猜）。
-/// ★ 约定值 = 本仓库的实际布局（`presets/delivery/source.json`），与工作台
+/// ★ 约定值 = 本仓库的实际布局（`preset-data/production/delivery/source.json`），与工作台
 ///   `delivery.rs` 认得的是同一份交付面。
-const REPO_DELIVERY_DIR: &str = "presets/delivery";
+const REPO_DELIVERY_DIR: &str = "preset-data/production/delivery";
 
 /// 交付目录**本身**的名字。填站点根 / 预设根时，`source.json` 在它下面那一层。
 const DELIVERY_DIR_NAME: &str = "delivery";
@@ -573,9 +573,9 @@ fn bootstrap_candidates(url: &str) -> Vec<(String, CustomShape)> {
     let base = normalize_base_url(trimmed).unwrap_or_else(|_| trimmed.to_owned());
     let mut out: Vec<(String, CustomShape)> = Vec::new();
     // ★ 贴的是仓库 / 分支页：真正那份 `source.json` 在仓库约定的交付目录里。
-    // 不试这一条，用户就只能自己摸到 `presets/delivery/` 那一层 —— 而他要的是
+    // 不试这一条，用户就只能自己摸到 `preset-data/production/delivery/` 那一层 —— 而他要的是
     // "我贴哪一支就读哪一支"（作者 2026-10-18：「支持分支，怎么这个也没做好」）。
-    // ★ 他已经指到交付目录本身（`…/presets/delivery`）或指着某个文件，就不再猜。
+    // ★ 他已经指到交付目录本身（`…/preset-data/production/delivery`）或指着某个文件，就不再猜。
     if from_web && !from_file_page && !trimmed.ends_with(REPO_DELIVERY_DIR) {
         out.push((repo_bootstrap_url(url), CustomShape::Repo));
     }
@@ -730,7 +730,7 @@ fn apply_branch_override(url: &str, branch: Option<&str>) -> String {
         .git_ref
         .split_once("/preset-data/")
         .map(|(_, rest)| format!("/preset-data/{rest}/source.json"))
-        .unwrap_or_else(|| "/presets/delivery/source.json".to_owned());
+        .unwrap_or_else(|| "/preset-data/production/delivery/source.json".to_owned());
     match id.platform.as_str() {
         "github" => format!(
             "https://raw.githubusercontent.com/{}/{branch}{tail}",
@@ -927,7 +927,7 @@ pub fn parse_manifest_at(url: &str, bytes: &[u8]) -> Result<ResolvedSource, AppE
 }
 
 /// Bootstrap 地址 → 它声明的交付根（= source.json 所在目录）。
-/// 发布闸⑯用它从 `workbench/bootstrap.json` 反推"客户端会认哪个交付根"。
+/// 发布闸⑯用它从 `workbench/data-spaces.json` 反推"客户端会认哪个交付根"。
 pub fn bootstrap_delivery_url(bootstrap_url: &str) -> Result<String, AppError> {
     directory_of(bootstrap_url)
 }
@@ -1027,13 +1027,15 @@ mod two_source_tests {
         );
         // 指到某个子目录也带上
         assert_eq!(
-            web_url_to_raw_base("https://github.com/o/r/tree/feat/x/presets/delivery"),
-            "https://raw.githubusercontent.com/o/r/feat/x/presets/delivery"
+            web_url_to_raw_base(
+                "https://github.com/o/r/tree/feat/x/preset-data/production/delivery"
+            ),
+            "https://raw.githubusercontent.com/o/r/feat/x/preset-data/production/delivery"
         );
         // blob 文件页 → 对应的 raw 文件（与工作台同一条）
         assert_eq!(
-            web_url_to_raw_base("https://github.com/o/r/blob/main/presets/delivery/source.json"),
-            "https://raw.githubusercontent.com/o/r/main/presets/delivery/source.json"
+            web_url_to_raw_base("https://github.com/o/r/blob/main/preset-data/production/delivery/source.json"),
+            "https://raw.githubusercontent.com/o/r/main/preset-data/production/delivery/source.json"
         );
         // Gitee：raw 与网页同域
         assert_eq!(
@@ -1045,7 +1047,7 @@ mod two_source_tests {
             "https://gitee.com/o/r/raw/main"
         );
         // ★ 已经是 raw / 别的 host ⇒ 原样（自建源不许被改坏）
-        let raw = "https://raw.githubusercontent.com/o/r/main/presets/delivery";
+        let raw = "https://raw.githubusercontent.com/o/r/main/preset-data/production/delivery";
         assert_eq!(web_url_to_raw_base(raw), raw);
         assert_eq!(
             web_url_to_raw_base("https://gitee.com/o/r/raw/main"),
@@ -1055,7 +1057,7 @@ mod two_source_tests {
         assert_eq!(web_url_to_raw_base(mine), mine);
     }
 
-    /// 分支页的候选表：**先按仓库约定**（`presets/delivery/`），再退仓库根
+    /// 分支页的候选表：**先按仓库约定**（`preset-data/production/delivery/`），再退仓库根
     /// —— 作者 2026-10-18 贴的就是 `…/tree/feat/dark-mode`，而 `source.json`
     /// 从来不在仓库根。
     #[test]
@@ -1064,7 +1066,7 @@ mod two_source_tests {
         assert_eq!(
             c.first().map(|(u, s)| (u.as_str(), *s)),
             Some((
-                "https://raw.githubusercontent.com/o/r/feat/x/presets/delivery/source.json",
+                "https://raw.githubusercontent.com/o/r/feat/x/preset-data/production/delivery/source.json",
                 CustomShape::Repo
             )),
             "该按 feat/x 先找约定的交付目录：{c:?}"
@@ -1075,7 +1077,9 @@ mod two_source_tests {
             "仓库根那条仍要兜着：{c:?}"
         );
         // 人指到子目录时**不许**再按约定往下钻（他指到哪就是哪）
-        let deep = bootstrap_candidates("https://github.com/o/r/tree/feat/x/presets/delivery");
+        let deep = bootstrap_candidates(
+            "https://github.com/o/r/tree/feat/x/preset-data/production/delivery",
+        );
         assert!(
             !deep.iter().any(|(_, s)| *s == CustomShape::Repo),
             "指到交付目录本身就不该再猜：{deep:?}"
@@ -1114,7 +1118,7 @@ mod two_source_tests {
         let d = dir();
         atomic_write(
             &source_file(d.path()),
-            br#"{"sourceSchema":1,"baseUrl":"https://example.com/presets/delivery/"}"#,
+            br#"{"sourceSchema":1,"baseUrl":"https://example.com/preset-data/production/delivery/"}"#,
         )
         .unwrap();
 
@@ -1122,7 +1126,7 @@ mod two_source_tests {
         assert_eq!(s.mode, SourceMode::Custom);
         assert_eq!(
             s.custom_url.as_deref(),
-            Some("https://example.com/presets/delivery")
+            Some("https://example.com/preset-data/production/delivery")
         );
         assert_eq!(
             s.custom_shape,
@@ -1184,7 +1188,7 @@ mod two_source_tests {
         // ★ 判据**不开端口**（客户端产品不许开端口，`check:zero-network` 守着那道闸）——
         //   形状判定做成"可注入的取字节"，就能在纯内存里跑完整条判定。
         let fetch = fake_fetch(&["delivery/source.json", "delivery/catalog.json"]);
-        let root_url = "https://mirror.example/presets/delivery";
+        let root_url = "https://mirror.example/preset-data/production/delivery";
 
         let root_probe = probe_custom_with(root_url, &fetch).expect("当目录该通");
         assert_eq!(root_probe.shape, CustomShape::Root);
@@ -1195,7 +1199,7 @@ mod two_source_tests {
         );
 
         // ★ 用户复制来的地址**本身带着 source.json**（0.0.2 真机就是这条路不通的）
-        let bootstrap_url = "https://mirror.example/presets/delivery/source.json";
+        let bootstrap_url = "https://mirror.example/preset-data/production/delivery/source.json";
         let boot_probe = probe_custom_with(bootstrap_url, &fetch).expect("当 source.json 也该通");
         assert_eq!(boot_probe.shape, CustomShape::Bootstrap);
         assert_eq!(boot_probe.bootstrap_url, bootstrap_url, "原样读，不改地址");
@@ -1203,7 +1207,7 @@ mod two_source_tests {
 
     /// ★ **分支页这一条走到底**（2026-10-18）：贴在客户端里的就是 `…/tree/<分支>`。
     ///
-    /// 要钉三件事：① 探通的那一份在 `presets/delivery/` 下面；② 探与读**共用同一份
+    /// 要钉三件事：① 探通的那一份在 `preset-data/production/delivery/` 下面；② 探与读**共用同一份
     /// 约定**（不是两处各算一遍）；③ 落盘带着"实际读的那一份"，重启之后的解析
     /// **不再按形状重推** —— 推不回来就是"设置页看着成、实际读的还是 main"。
     #[test]
@@ -1214,7 +1218,7 @@ mod two_source_tests {
         assert_eq!(probed.shape, CustomShape::Repo, "认成仓库 / 分支页");
         assert_eq!(
             probed.bootstrap_url,
-            "https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/feat/dark-mode/presets/delivery/source.json"
+            "https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/feat/dark-mode/preset-data/production/delivery/source.json"
         );
         assert_eq!(
             repo_bootstrap_url(page),
@@ -1242,7 +1246,7 @@ mod two_source_tests {
             Some(probed.bootstrap_url.as_str()),
             "实际读的那一份也要留着 —— 解析不该再推一遍"
         );
-        /* 探与记仍然复用同一份约定；但仓库页按约定落在旧 presets/delivery，
+        /* 探与记仍然复用同一份约定；但仓库页按约定落在旧 preset-data/production/delivery，
         M0 空间边界必须拒绝它当自定义源，不能越界读别的空间。 */
         assert!(
             current_entry(d.path()).is_err(),
@@ -1256,8 +1260,11 @@ mod two_source_tests {
         // 目录里什么都没有：原样与补文件名都要试、都要说清为什么
         let fetch = fake_fetch(&[]);
         // 地址本身带 source.json → 原样那条（补名去重后同一条）
-        let e = probe_custom_with("https://empty.example/presets/delivery/source.json", &fetch)
-            .unwrap_err();
+        let e = probe_custom_with(
+            "https://empty.example/preset-data/production/delivery/source.json",
+            &fetch,
+        )
+        .unwrap_err();
         let text = format!("{}{}", e.message, e.detail.unwrap_or_default());
         assert!(
             text.contains(SOURCE_FILE_NAME),
@@ -1335,7 +1342,7 @@ mod tests {
         let dir = root();
         let source = make_source(
             SourceMode::Custom,
-            Some("https://gitee.com/o/r/raw/main/presets/delivery/source.json"),
+            Some("https://gitee.com/o/r/raw/main/preset-data/production/delivery/source.json"),
             CustomShape::Unset,
         )
         .expect("写设置");
@@ -1354,7 +1361,7 @@ mod tests {
         else {
             return;
         };
-        let outside = "https://gitee.com/o/r/raw/main/presets/delivery/source.json";
+        let outside = "https://gitee.com/o/r/raw/main/preset-data/production/delivery/source.json";
         assert!(ensure_custom_in_space(outside, Some(&in_space)).is_ok());
         assert!(ensure_custom_in_space(&in_space, Some(outside)).is_err());
     }
@@ -1449,18 +1456,18 @@ mod tests {
     #[test]
     fn manifest_anchors_everything_at_its_own_directory() {
         let r = parse_manifest_at(
-            "https://raw.githubusercontent.com/o/r/main/presets/delivery/source.json",
+            "https://raw.githubusercontent.com/o/r/main/preset-data/production/delivery/source.json",
             br#"{"sourceSchema":2,"catalog":"catalog.json","filesRoot":".."}"#,
         )
         .expect("好档该解析得动");
         assert_eq!(
             r.catalog_url().expect("该推得出"),
-            "https://raw.githubusercontent.com/o/r/main/presets/delivery/catalog.json"
+            "https://raw.githubusercontent.com/o/r/main/preset-data/production/delivery/catalog.json"
         );
         // filesRoot ".." = 交付目录的上一层（发布根 presets/）
         assert_eq!(
             r.resolver.delivery_url(),
-            "https://raw.githubusercontent.com/o/r/main/presets/delivery"
+            "https://raw.githubusercontent.com/o/r/main/preset-data/production/delivery"
         );
     }
 
@@ -1468,13 +1475,13 @@ mod tests {
     #[test]
     fn release_url_comes_from_the_manifest_declaration() {
         let r = parse_manifest_at(
-            "https://host/a/presets/delivery/source.json",
+            "https://host/a/preset-data/production/delivery/source.json",
             br#"{"sourceSchema":2,"catalog":"catalog.json","release":"release.json","filesRoot":".."}"#,
         )
         .expect("好档该解析得动");
         assert_eq!(
             r.release_url().expect("声明了就该给"),
-            "https://host/a/presets/delivery/release.json"
+            "https://host/a/preset-data/production/delivery/release.json"
         );
         assert_eq!(
             r.release_preview_url().expect("可选格不该抛错"),
@@ -1490,14 +1497,14 @@ mod tests {
         for (host, want) in [
             (
                 "https://raw.githubusercontent.com/o/r/main",
-                "https://raw.githubusercontent.com/o/r/main/presets/delivery/release-preview.json",
+                "https://raw.githubusercontent.com/o/r/main/preset-data/production/delivery/release-preview.json",
             ),
             (
                 "https://gitee.com/o/r/raw/main",
-                "https://gitee.com/o/r/raw/main/presets/delivery/release-preview.json",
+                "https://gitee.com/o/r/raw/main/preset-data/production/delivery/release-preview.json",
             ),
         ] {
-            let r = parse_manifest_at(&format!("{host}/presets/delivery/source.json"), bytes)
+            let r = parse_manifest_at(&format!("{host}/preset-data/production/delivery/source.json"), bytes)
                 .expect("好档该解析得动");
             assert_eq!(
                 r.release_preview_url().expect("该给").as_deref(),

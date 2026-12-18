@@ -45,14 +45,14 @@
  *
  * `--local-release [目录]`（或 `PRESET_TEST_LOCAL_RELEASE`）打开一份**覆盖层**：
  * 请求 `/delivery/<名字>` 时**先在本地发布目录里找**，找到就用它，找不到才回落到
- * 仓库里的 `presets/delivery/`。默认目录是 `target/local-release`
+ * 仓库里的 `preset-data/production/delivery/`。默认目录是 `target/local-release`
  * （由 `scripts/local-release.mjs` 写）。
  *
  * 这样"测一次更新"不用发版：本地清单里那支 zip 就是刚编出来的 `.app.zip`，
  * 客户端照旧走 catalog / manifest / 寻址 / SHA / 下载 / 替换那条真链。
  *
  * ★ **只改响应，盘上一个字节不动**（与 `--bump-serial` 同一个口径）：
- *   `presets/delivery/release-preview.json` 是发过的产物，不许为了测试去改它。
+ *   `preset-data/production/delivery/release-preview.json` 是发过的产物，不许为了测试去改它。
  *
  * ★ **不引任何依赖**（`node:http` + `node:fs`）：它是个测试脚手架，不该进 package.json
  * 的依赖树，也不该被 `check-zero-network.mjs`（那份只扫 `src-tauri/src` 与 `src/api`）
@@ -75,9 +75,10 @@ const argOf = (name, fallback) => {
 
 const PORT = Number(argOf('--port', process.env.PRESET_TEST_PORT ?? 8787))
 const HOST = argOf('--host', '127.0.0.1')
-/* 端哪一份：`--root` 参数 → `PRESET_TEST_ROOT`（工作台换源走这一条）→ 仓库里的 presets */
+/* 端哪一份：`--root` 参数 → `PRESET_TEST_ROOT`（工作台换源走这一条）→ 仓库正式交付的发布根
+   （presets/ 的唯一正式交付面是 preset-data/production/delivery；filesRoot=".." 的上一级是 production） */
 const ROOT = resolve(
-  argOf('--root', process.env.PRESET_TEST_ROOT ?? join(HERE, '..', '..', 'presets')),
+  argOf('--root', process.env.PRESET_TEST_ROOT ?? join(HERE, '..', '..', 'preset-data', 'production')),
 )
 /* 开发渠道：显式声明 sourceChannel=development + 开发快照身份。
    旧 --bump-serial / PRESET_TEST_BUMP_SERIAL 已退役，不再存在。 */
@@ -208,7 +209,7 @@ server.listen(PORT, HOST, () => {
       console.log('')
       console.log('\u001b[33m⚠ 本地发布已就绪，但这次**没打开覆盖**\u001b[0m')
       console.log(`  ${DEFAULT_LOCAL_ROOT} 里有 ${manifest}，可是现在端的是仓库里那份`)
-      console.log('  presets/delivery/ —— 客户端「重新检查」看到的还是已发布的那一版。')
+      console.log('  preset-data/production/delivery/ —— 客户端「重新检查」看到的还是已发布的那一版。')
       console.log('  要测更新请这样起：npm run preset-source:dev -- --local-release')
       console.log('')
     }

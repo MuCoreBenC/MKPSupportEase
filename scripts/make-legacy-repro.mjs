@@ -42,7 +42,7 @@ execFileSync('tar', ['-x', '-C', out], { input: archive })
 
 const catalogPath = join(out, 'presets', 'delivery', 'catalog.json')
 if (!existsSync(catalogPath)) {
-  console.error('✗ 导出结果里没有 presets/delivery/catalog.json')
+  console.error('✗ 导出结果里没有 preset-data/production/delivery/catalog.json')
   process.exit(1)
 }
 const catalog = JSON.parse(readFileSync(catalogPath, 'utf8'))

@@ -2,7 +2,7 @@
  * 本机预设目录代次诊断（只读）。
  *
  * 用途：回答「我本机这份 catalog 是不是还停在旧代」。不删数据、不联网、不改盘。
- * 默认比本机数据根的 catalog.json 与仓库 presets/delivery/catalog.json。
+ * 默认比本机数据根的 catalog.json 与仓库 preset-data/production/delivery/catalog.json。
  *
  * 用法：
  *   node scripts/check-local-catalog.mjs
@@ -43,7 +43,7 @@ function revisionOf(path) {
 const root = process.cwd()
 const dataRoot = defaultDataRoot()
 const localPath = join(dataRoot, 'catalog.json')
-const sourcePath = resolve(root, sourceAt >= 0 ? argv[sourceAt + 1] : 'presets/delivery/catalog.json')
+const sourcePath = resolve(root, sourceAt >= 0 ? argv[sourceAt + 1] : 'preset-data/production/delivery/catalog.json')
 const localRevision = revisionOf(localPath)
 const sourceRevision = revisionOf(sourcePath)
 const readable = localRevision !== null && sourceRevision !== null

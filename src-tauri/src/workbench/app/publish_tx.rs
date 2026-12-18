@@ -826,7 +826,7 @@ fn run_inner(
     // ③½ **最终一致性核对**（发布事务的最后一道安全检查，不是第二套闸）：
     //    定稿刚按真实字节写下的 manifest / catalog 与交付根必须逐条对上、无残留。
     //    核对跑在 stage / commit 之前 —— 红了就 Err 短路，一个字节都不提交。
-    //    （清单刻意不含 ⑮ git/clean：定稿后的工作区理应带着 presets/delivery 的改动，
+    //    （清单刻意不含 ⑮ git/clean：定稿后的工作区理应带着 preset-data/production/delivery 的改动，
     //    那正是这次要提交的东西。见 `audit::finalize_consistency` 的文档。）
     let final_items = super::audit::finalize_consistency(&book, &root);
     let broken: Vec<String> = final_items
@@ -888,10 +888,13 @@ fn run_inner(
     // ★ 台账（built.json）必须进 commit：生成事务直接落盘的那份记录与交付产物同代，
     //   缺了它，main 上就是「产物新、台账旧」，干净检出（CI）的已生成判据必红。
     let candidates = vec![
-        "presets/delivery/".to_owned(),
+        "preset-data/production/delivery/".to_owned(),
+        "preset-data/production/publish-tag.json".to_owned(),
         "workbench/built.json".to_owned(),
         "presets/structure-signatures.toml".to_owned(),
         "presets/assets.toml".to_owned(),
+        "crates/preset/assets/presets/".to_owned(),
+        "src-tauri/src/runtime/catalog.generated.json".to_owned(),
     ];
     let staged = git.stage_allowed(&candidates)?;
     report.committed_paths = staged.clone();
@@ -1324,7 +1327,7 @@ pub enum MirrorStatus {
 /// PR 合并之后把主线数据同步一份到第二个云端源上 —— **幂等、不额外开 PR**。
 ///
 /// ★ 为什么这是一件必须单独报出来的事：客户端的数据源读的就是**仓库里的
-/// `presets/delivery/`**。所以"合进 GitHub 的 main"与"客户端读的那个源上的 main
+/// `preset-data/production/delivery/`**。所以"合进 GitHub 的 main"与"客户端读的那个源上的 main
 /// 也有这一版"是**两件事** —— 2026-10-06 的那次事故正是前者成了、后者没成，
 /// 而回执七步全绿（详见 `docs/PUBLISH-ARCHITECTURE.md` 与当日台账）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2058,7 +2061,7 @@ mod tests {
         .expect("读得到 publish_tx.rs");
         let prod = src.split("#[cfg(test)]").next().expect("有生产段");
         assert!(
-            prod.contains("\"presets/delivery/\".to_owned()")
+            prod.contains("\"preset-data/production/delivery/\".to_owned()")
                 && prod.contains("\"presets/structure-signatures.toml\".to_owned()"),
             "规则表和交付 Catalog 必须在同一笔发布提交里"
         );

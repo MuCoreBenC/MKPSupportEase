@@ -145,24 +145,24 @@ if [ -n "$secret_hits" ] || [ -n "$big_hits" ]; then
   fi
 fi
 
-# ---------- 闸⑧：工作台资产库 / 资产源变更必须同笔联动正式空间生成物 ----------
-# 只用同一个生成器（scripts/sync-shared-assets.mjs），不在钩子里复制一套 SHA / 路径规则。
-# 生成器失败时阻止提交；成功时把生成物补进本次提交，不留"源改了、目录没跟上"的半状态。
-
-if [ "$asset_source_staged" = "1" ]; then
+# ---------- 闸⑧：产物与源一致性（只读检查，不偷偷生成/修改） ----------
+# 旧链的"提交时自动 sync 并 git add"已删除：生成器只由发布/生成命令运行，
+# 钩子只检查交付产物与 presets/ 源是否一致、结构是否合规。
+artifact_staged=$(git diff --cached --name-only 2>/dev/null \
+  | grep -Eq '^(presets/|preset-data/production/|crates/preset/assets/presets/|src-tauri/src/runtime/catalog\.generated\.json)' && echo 1 || echo 0)
+if [ "$artifact_staged" = "1" ]; then
   if command -v node >/dev/null 2>&1; then
-    echo "  闸⑧：资产源已改，正在同步正式空间目录…" >&2
-    if ! node scripts/sync-shared-assets.mjs >&2; then
-      echo "  同步失败：生成物未更新，提交已拦下。" >&2
+    echo "  闸⑧：检测到交付/生成物改动，只读检查文件真相源与交付结构…" >&2
+    if ! node scripts/check-file-truth.mjs >&2; then
+      echo "  闸⑧：交付产物与 presets/ 源不一致 —— 先跑生成器 / preset:publish，禁止手改生成物。" >&2
       fail=1
-    else
-      git add -- \
-        preset-data/production/delivery/catalog.json \
-        preset-data/production/delivery/manifest.json
+    fi
+    if ! node scripts/check-data-spaces.mjs >&2; then
+      echo "  闸⑧：交付空间结构检查未通过。" >&2
+      fail=1
     fi
   else
-    echo "  闸⑧：这次提交改了资产源，但 PATH 里没有 node，无法自动同步。" >&2
-    echo "  先跑 npm run presets:sync-assets，再提交。" >&2
+    echo "  闸⑧：PATH 里没有 node，无法做交付一致性检查。" >&2
     fail=1
   fi
 fi

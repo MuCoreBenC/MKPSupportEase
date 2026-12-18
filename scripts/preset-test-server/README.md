@@ -81,7 +81,7 @@ npm run preset-source:dev -- --local-release
 3. 写 `release-preview.json`，`asset.url` 指向 `http://127.0.0.1:8787/delivery/<那支 zip>`。
 
 服务端带 `--local-release` 时对 `/delivery/<名字>` **先查这份目录**，查到就顶掉仓库里
-那一份 —— **只改响应，`presets/delivery/` 一个字节不动**。
+那一份 —— **只改响应，`preset-data/production/delivery/` 一个字节不动**。
 
 ★ **版本号默认取"包里那个版本的下一个预览号"**（`0.0.10-preview.2` → `preview.3`）。
 不这么干的话界面上一张卡都不会出现：客户端只摆**比当前构建新**的候选，而

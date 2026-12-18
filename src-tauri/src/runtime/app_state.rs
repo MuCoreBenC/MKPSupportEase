@@ -2114,7 +2114,7 @@ mod tests {
             root,
             crate::runtime::source::make_source(
                 crate::runtime::source::SourceMode::Custom,
-                Some("https://example.com/presets/delivery"),
+                Some("https://example.com/preset-data/production/delivery"),
                 crate::runtime::source::CustomShape::Unset,
             )
             .unwrap(),
@@ -3018,7 +3018,7 @@ mod tests {
         std::fs::create_dir_all(d.path().join("run")).unwrap();
         atomic_write(
             &d.path().join(paths::SOURCE_FILE),
-            br#"{"sourceSchema":1,"baseUrl":"https://example.com/presets/delivery/"}"#,
+            br#"{"sourceSchema":1,"baseUrl":"https://example.com/preset-data/production/delivery/"}"#,
         )
         .unwrap();
         let source = preset_source(d.path()).unwrap().expect("老档该读得出来");

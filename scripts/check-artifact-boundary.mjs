@@ -21,15 +21,15 @@
  * crates/preset/assets/presets/*.toml   ← include_str! 进内核，随包预设在客户端解析的就是它
  *     │ 工作台/CLI 生成
  *     ▼
- * presets/delivery/**（catalog / manifest / 9 份产物）  ← 客户端 Bootstrap 读的就是它
- *     │ gen-catalog
+ * preset-data/production/delivery/**（catalog / manifest / 9 份产物）  ← 客户端 Bootstrap 读的就是它
+ *     │ presets generate
  *     ▼
  * src-tauri/src/runtime/catalog.generated.json          ← 随包目录
  * ```
  *
  * 三层都是"机器写的"，但它们**住在 git 里**（必须住：客户端要按 URL 直接取）。
  * 于是实测中只有两道防线：人的记性，和 `.gitignore` 注释里那句
- * 「`presets/delivery/` 只由发布命令动它」—— 而后者**从来没有机器执行过**。
+ * 「`preset-data/production/delivery/` 只由发布命令动它」—— 而后者**从来没有机器执行过**。
  *
  * 这个脚本执行的就是那两句话。
  *
@@ -58,8 +58,8 @@ import { execFileSync } from 'node:child_process'
 
 /* ---------- 路径分类（唯一一批定义，改这里就够） ---------- */
 
-const DELIVERY = 'presets/delivery'
-const LEDGER = `${DELIVERY}/publish-tag.json`
+const DELIVERY = 'preset-data/production/delivery'
+const LEDGER = 'preset-data/production/publish-tag.json'
 const KERNEL_ARTIFACTS = ['crates/preset/assets/presets/', 'src-tauri/src/runtime/catalog.generated.json']
 
 /** 本该被 `.gitignore` 挡住、绝不能出现在提交里的路径 */
@@ -167,14 +167,14 @@ if (delivery.length > 0 && ledger.length === 0) {
     title: '交付目录变了，但发布账本没变 —— 这批产物不是发布产生的',
     files: delivery,
     why:
-      '`presets/delivery/` 的规则是「只由发布命令动它」（`.gitignore` 里写着，但一直没人执行）。\n' +
-      '    正式发布一定会写 `presets/delivery/publish-tag.json`；它没变，说明这些字节\n' +
+      '`preset-data/production/delivery/` 的规则是「只由发布命令动它」（`.gitignore` 里写着，但一直没人执行）。\n' +
+      '    正式发布一定会写 `preset-data/production/publish-tag.json`；它没变，说明这些字节\n' +
       '    是「生成」或测试留下的，而不是「发布」出来的。',
     fix:
       '两条路，选一条：\n' +
-      '      · 这是测试残留 ⇒ 还原：`git restore --staged --worktree presets/delivery`\n' +
-      '      · 这确实要发出去 ⇒ 走正式发布：`npm run presets -- publish`（分配序号并写账本，\n' +
-      '        它自己会把目录与账本放进同一笔提交）',
+      '      · 这是测试残留 ⇒ 还原：`git restore --staged --worktree preset-data/production/delivery`\n' +
+      '      · 这确实要发出去 ⇒ 走正式发布：`npm run preset:publish -- --confirm`（生成→检查→\n' +
+      '        写发布账本，并把交付目录与账本放进同一笔提交）',
   })
 }
 

@@ -2,7 +2,7 @@
 //!
 //! # 它是谁的产物
 //!
-//! 发布构建（`cargo run --bin gen-catalog`）从**层①**（`<repo>/presets` 的源 TOML +
+//! 发布构建（`npm run presets -- generate --all`）从**层①**（`<repo>/presets` 的源 TOML +
 //! `crates/preset/assets/presets` 的交付产物真字节）构建出来，落成
 //! `src/runtime/catalog.generated.json` 编进二进制（**层②**），首启释放进
 //! `<appDataDir>/catalog.json`（**层③**）。层③的运行时只读释放下来的那一份。
@@ -33,7 +33,7 @@
 //! 所以 `publishedAt` 由**发布侧写**（工作台 `write_catalog_json`，与 manifest 的
 //! `updated` 同一个戳），随目录字节走到每台客户端。两条边界：
 //!
-//! - **随包 bootstrap 目录不带它**：`gen-catalog` 的产物必须逐字节可复现
+//! - **随包 bootstrap 目录不带它**：单一生成器 的产物必须逐字节可复现
 //!   （`embedded_matches_rebuild` 钉着），而且"随包"没有发布事件 —— 编一个就是撒谎；
 //!   那种目录在界面上照实说「未知」；
 //! - **不进 revision 输入**：同内容重发指纹不变，检查更新不该被一次重发惊动；
@@ -138,7 +138,7 @@ pub struct Catalog {
     ///
     /// 路径、品牌、机型集合相同**都不证明**是同一条线（作者 2026-10-28）：两个独立目录
     /// 恰好长一样，也会是不同的演化。所以它只能由发布账本（
-    /// `presets/delivery/publish-tag.json`）持有并被抄进这里，不从别处推。
+    /// `preset-data/production/delivery/publish-tag.json`）持有并被抄进这里，不从别处推。
     ///
     /// **不进 [`revision_of`]**：与 `published_at` 同一条理由 —— 它不描述目录内容。
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -365,7 +365,7 @@ pub const REPO_ASSET_ROOT: &str = "presets/assets";
 
 /// **发布根**（`catalog.path` 的基准，即 Manifest 的 `filesRoot: ".."` 落点）—— 相对仓库根。
 ///
-/// ★ 2026-10-04 定：**发布根 = `presets/`**。交付根（`presets/delivery/`，source.json
+/// ★ 2026-10-04 定：**发布根 = `presets/`**。交付根（`preset-data/production/delivery/`，source.json
 /// 所在目录）是它的子目录；`catalog.path` 相对发布根，客户端由 Manifest 的
 /// `filesRoot` 声明跳出去 —— 锚点差异是 Resolver 的实现细节
 /// （`docs/RESOURCE-ADDRESSING-ROADMAP.md` §2.4）。
@@ -373,7 +373,7 @@ pub const REPO_PUBLISH_ROOT: &str = "presets";
 
 /// 资产在发布根下的第一段目录名：`assets/<台账 path>`。
 ///
-/// ★ **这一段不能省**：`baseUrl` = `.../presets/delivery/`，A 类资产在 `.../presets/assets/` ——
+/// ★ **这一段不能省**：`baseUrl` = `.../preset-data/production/delivery/`，A 类资产在 `.../presets/assets/` ——
 /// 兄弟目录，必须靠这个前缀跳到正确位置。见 `docs/PUBLISH-ARCHITECTURE.md` §2.2。
 const ASSET_PREFIX: &str = "assets";
 
@@ -473,7 +473,7 @@ fn kind_of_asset(asset_kind: crate::presetdata::AssetKind) -> Option<&'static st
 /// 所以只补这一段前缀，形状原样保留。
 ///
 /// ★ `assets/` 这一段不能省：客户端 `baseUrl` 锚在 `source.json` 所在目录
-/// （`presets/delivery/`），而 A 类资产在 `presets/assets/` —— 兄弟目录，故必须带
+/// （`preset-data/production/delivery/`），而 A 类资产在 `presets/assets/` —— 兄弟目录，故必须带
 /// `assets/` 才拼得对。见 `docs/PUBLISH-ARCHITECTURE.md` §2.2。
 fn asset_dest(asset_path: &str) -> String {
     format!("{ASSET_PREFIX}/{asset_path}")
@@ -749,7 +749,7 @@ impl Catalog {
     /// 从**层①**构建：`<repo>/presets`（源定义）+ `crates/preset/assets/presets`（交付产物真字节）。
     ///
     /// 产物字节取**入库**的那一份（`BUILTIN_PRESETS` 编进二进制的同一批文件）——
-    /// `presets/delivery/` 是本机 gitignore 掉的暂存，进不了 CI，不能当判据输入。
+    /// `preset-data/production/delivery/` 是本机 gitignore 掉的暂存，进不了 CI，不能当判据输入。
     /// 每个机型版本都必须配齐产物，缺一份就失败 —— 宁可红着，不让目录里出现
     /// 「版本在、文件没有」这种静默的坑（那正是要收掉的旧账）。
     pub fn build_from_repo(repo_root: &Path) -> Result<Catalog, AppError> {
@@ -787,6 +787,7 @@ impl Catalog {
         let rules = crate::runtime::structure::RuleTable::load_from_repo(repo_root)?;
         let mut catalog = catalog.finalize();
         catalog.apply_min_client(&rules);
+        catalog.source_channel = Some("official".to_owned());
         Ok(catalog)
     }
 
@@ -978,11 +979,14 @@ impl Catalog {
                 kind: kind.to_owned(),
                 path: asset_dest(&asset.path),
                 file_name,
+                /* 共享资产只有一份人工源（presets/assets/…），交付目录不复制副本；
+                远端取字节指回仓库唯一源。 */
+                remote_path: Some(format!("presets/assets/{}", asset.path)),
+                remote_root: Some("repo".to_owned()),
                 machine_id: asset.machine_id.clone().unwrap_or_default(),
                 version_id: String::new(),
                 sha256,
                 size,
-                ..Default::default()
             });
         }
 

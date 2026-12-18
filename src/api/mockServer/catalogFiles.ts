@@ -117,7 +117,7 @@ export function mockCatalogFiles(): RuntimeCatalogFile[] {
      * 「切片器配置 → 云端」——MKP 档**不列它**（2026-10-02 作者截图里混进 MKP 表的就有它）。
      *
      * ★ 2026-10-13 补齐到 **9 条**（文件名 / 落点 / 机型 / 字节数照真机那份
-     *   `presets/delivery/catalog.json` 逐条抄）—— 原来是 1 条，只为让预设页那张表有行。
+     *   `preset-data/production/delivery/catalog.json` 逐条抄）—— 原来是 1 条，只为让预设页那张表有行。
      *   现在它多了一个消费者：**工艺页的「MKP 工艺」档**（那 9 份减去已下载的，
      *   就是"还没下载"那几份灰着列出来的那一批）。条数不实，那一档在预览里就看不到东西。
      */

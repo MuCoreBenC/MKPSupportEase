@@ -1537,7 +1537,8 @@ mod tests {
             if f.kind != runtime::catalog::kind::PRESET {
                 continue;
             }
-            let Ok(bytes) = std::fs::read(repo_root().join("presets").join(&f.path)) else {
+            let Ok(bytes) = std::fs::read(repo_root().join("preset-data/production").join(&f.path))
+            else {
                 continue;
             };
             f.sha256 = Some(crate::runtime::catalog::hex(&Sha256::digest(&bytes)));
@@ -1564,7 +1565,8 @@ mod tests {
             .find(|f| f.kind == runtime::catalog::kind::PRESET)
             .expect("交付目录里至少一份预设");
         let text =
-            std::fs::read_to_string(repo_root().join("presets").join(&f.path)).expect("读交付预设");
+            std::fs::read_to_string(repo_root().join("preset-data/production").join(&f.path))
+                .expect("读交付预设");
         (f.file_name.clone(), text)
     }
 

@@ -18,7 +18,7 @@
  * target/local-release/release-preview.json    ← 指向 http://127.0.0.1:8787/delivery/<那支 zip>
  * ```
  *
- * 然后 `npm run preset-source:dev -- --local-release` 把 `presets/delivery` 端出来，
+ * 然后 `npm run preset-source:dev -- --local-release` 把 `preset-data/production/delivery` 端出来，
  * **并对 `release-preview.json` 做覆盖**（只改响应，盘上一个字节不动）。
  * 客户端把预设源切到 `http://127.0.0.1:8787/delivery`、点「重新检查」——
  * 它走的是 catalog / manifest / 寻址 / SHA / 下载 / 替换那一条**真链**，

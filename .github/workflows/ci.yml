@@ -11,7 +11,7 @@
 #
 # ## 2026-11-05：数据发布不陪跑 Rust 编译
 #
-# 「发布一批预设」改的是 `presets/delivery/` 下的产物字节：没有一行 Rust，没有一行 TS。
+# 「发布一批预设」改的是 `preset-data/production/delivery/` 下的产物字节：没有一行 Rust，没有一行 TS。
 # 让它等 macOS + Windows 两套 clippy/test，是在用错闸门（作者："为什么就发布一个预设，
 # 他就要走这么完整的 PR"）。所以每个重 job 先做一次**变更分类**：
 #
@@ -99,7 +99,7 @@ jobs:
           fi
           files=$(git diff --name-only "$base" HEAD)
           # 数据面：交付目录 / 文档 / 图片。**其余一切都算代码**（含 .github 与 scripts）
-          rest=$(printf '%s\n' "$files" | grep -vE '^(presets/delivery/|docs/)|\.(md|png|jpe?g|gif|svg|webp)$' || true)
+          rest=$(printf '%s\n' "$files" | grep -vE '^(preset-data/production/delivery/|docs/)|\.(md|png|jpe?g|gif|svg|webp)$' || true)
           if [ -z "$rest" ]; then
             echo "code=0" >> "$GITHUB_OUTPUT"
             echo "只动交付产物 / 文档 ⇒ 跳过 Rust 编译与测试"
@@ -168,7 +168,7 @@ jobs:
             exit 0
           fi
           files=$(git diff --name-only "$base" HEAD)
-          rest=$(printf '%s\n' "$files" | grep -vE '^(presets/delivery/|docs/)|\.(md|png|jpe?g|gif|svg|webp)$' || true)
+          rest=$(printf '%s\n' "$files" | grep -vE '^(preset-data/production/delivery/|docs/)|\.(md|png|jpe?g|gif|svg|webp)$' || true)
           if [ -z "$rest" ]; then
             echo "code=0" >> "$GITHUB_OUTPUT"
             echo "只动交付产物 / 文档 ⇒ 这台 Windows runner 不做编译"
@@ -219,7 +219,7 @@ jobs:
           base="${{ github.event.pull_request.base.sha }}"
           if [ -z "$base" ]; then echo "is_release=0" >> "$GITHUB_OUTPUT"; exit 0; fi
           changed=$(git diff --name-only "$base"...HEAD)
-          if printf '%s\n' "$changed" | grep -Eq '^presets/|^src-tauri/src/runtime/asset_|^scripts/preset-test-server/'; then
+          if printf '%s\n' "$changed" | grep -Eq '^presets/|^preset-data/production/|^src-tauri/src/runtime/asset_|^scripts/preset-test-server/'; then
             echo "is_release=1" >> "$GITHUB_OUTPUT"
           else
             echo "is_release=0" >> "$GITHUB_OUTPUT"

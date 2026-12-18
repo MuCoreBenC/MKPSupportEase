@@ -5,7 +5,7 @@
 //! | 格 | 读哪里 | 什么时候变 |
 //! | --- | --- | --- |
 //! | 开发中 | 盘上交付目录 + 账本（与 [`super::build::wb_publish_tag`] 同一份） | 只有正式发布才推 |
-//! | Gitee / GitHub | 远端 `main` 上 `presets/delivery/catalog.json` 的 正式 Tag | 推上去才变 |
+//! | Gitee / GitHub | 远端 `main` 上 `preset-data/production/delivery/catalog.json` 的 正式 Tag | 推上去才变 |
 //! | 本机 | 客户端下载落盘时写进文件尾部 `[mkp_source]` 的号（取最大的一份） | 再下载一次才变 |
 //!
 //! **读不到就如实说读不到**（`unconfigured` / `unreachable`），不编一个数 ——
@@ -58,7 +58,8 @@ pub fn wb_tag_strip() -> Result<TagStripView, AppError> {
     crate::ipc::traced("wb_tag_strip", |_| {
         /* 盘上最新 Tag：从交付目录的 catalog 读 assetReleases（目录已无序号）。 */
         let dev_tag = std::fs::read(
-            crate::workbench::paths::repo_root().join("presets/delivery/catalog.json"),
+            crate::workbench::paths::repo_root()
+                .join("preset-data/production/delivery/catalog.json"),
         )
         .ok()
         .and_then(|b| crate::runtime::Catalog::parse(b.as_slice()).ok())
@@ -258,19 +259,19 @@ mod tests {
         for (input, want) in [
             (
                 "https://github.com/o/r",
-                "https://raw.githubusercontent.com/o/r/main/presets/delivery/catalog.json",
+                "https://raw.githubusercontent.com/o/r/main/preset-data/production/delivery/catalog.json",
             ),
             (
                 "https://github.com/o/r.git",
-                "https://raw.githubusercontent.com/o/r/main/presets/delivery/catalog.json",
+                "https://raw.githubusercontent.com/o/r/main/preset-data/production/delivery/catalog.json",
             ),
             (
                 "https://gitee.com/o/r",
-                "https://gitee.com/o/r/raw/main/presets/delivery/catalog.json",
+                "https://gitee.com/o/r/raw/main/preset-data/production/delivery/catalog.json",
             ),
             (
                 "https://gitee.com/o/r.git",
-                "https://gitee.com/o/r/raw/main/presets/delivery/catalog.json",
+                "https://gitee.com/o/r/raw/main/preset-data/production/delivery/catalog.json",
             ),
         ] {
             assert_eq!(catalog_url(input).expect("地址合法"), want, "输入 {input}");
@@ -280,11 +281,13 @@ mod tests {
     /// 指到文件的地址（blob / raw）只换最后一段文件名。
     #[test]
     fn catalog_url_keeps_the_pinned_ref() {
-        let got = catalog_url("https://github.com/o/r/blob/feat-x/presets/delivery/source.json")
-            .expect("blob 页认得");
+        let got = catalog_url(
+            "https://github.com/o/r/blob/feat-x/preset-data/production/delivery/source.json",
+        )
+        .expect("blob 页认得");
         assert_eq!(
             got,
-            "https://raw.githubusercontent.com/o/r/feat-x/presets/delivery/catalog.json"
+            "https://raw.githubusercontent.com/o/r/feat-x/preset-data/production/delivery/catalog.json"
         );
     }
 

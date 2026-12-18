@@ -1,7 +1,7 @@
 //! 来源更新时间：交付快照最近一次**实际数据变更**的 Git 提交。
 //!
 //! 时间只随数据走，不随软件代码提交、服务器启动、软件编译或单纯重新生成 Catalog 而变。
-//! 事实源是 `presets/` 下真正参与 Catalog 构建的权威文件；旧交付产物 `presets/delivery/`
+//! 事实源是 `presets/` 下真正参与 Catalog 构建的权威文件；旧交付产物 `preset-data/production/delivery/`
 //! 与全部代码目录一律排除。
 //!
 //! 生成阶段算好（完整 commit SHA + 提交者时间）烘焙进 catalog，随交付快照下发，
@@ -16,7 +16,7 @@ use std::process::Command;
 /// 参与交付快照、决定来源更新时间的权威源（相对仓库根）。
 ///
 /// 与 `Presets::load_from` / `RuleTable::load_from_repo` 的实际读取集合一致，
-/// 不含 `presets/delivery/`（旧体系产物）、`catalog.generated.json`（编译产物）、
+/// 不含 `preset-data/production/delivery/`（旧体系产物）、`catalog.generated.json`（编译产物）、
 /// `src/` `scripts/` `src-tauri/`（软件代码）。
 pub const DATA_SOURCE_PATHS: &[&str] = &[
     "presets/brands.toml",
@@ -290,7 +290,7 @@ pub fn asset_snapshot(
 
 /// 给交付目录的每个 `files[]` 条目挂上来源快照（键 = `CatalogFile.path`）。
 ///
-/// 只记录仓库里真找得到的产物：先找交付产物 `presets/delivery/...`，再退回入库产物
+/// 只记录仓库里真找得到的产物：先找交付产物 `preset-data/production/delivery/...`，再退回入库产物
 /// `crates/preset/assets/presets/...`；资产 id 与逻辑键从 `catalog.assets` 对出来。
 pub fn attach_asset_snapshots(repo: &Path, catalog: &mut crate::runtime::catalog::Catalog) {
     let mut out: BTreeMap<String, AssetSourceSnapshot> = BTreeMap::new();
@@ -303,7 +303,8 @@ pub fn attach_asset_snapshots(repo: &Path, catalog: &mut crate::runtime::catalog
     }
     for f in &catalog.files {
         let rel = if f.kind == crate::runtime::catalog::kind::PRESET {
-            let product = Path::new("presets/delivery/mkp/presets").join(&f.file_name);
+            let product =
+                Path::new("preset-data/production/delivery/mkp/presets").join(&f.file_name);
             let bundled = Path::new("crates/preset/assets/presets").join(&f.file_name);
             if repo.join(&product).is_file() {
                 Some(product.to_string_lossy().replace('\\', "/"))

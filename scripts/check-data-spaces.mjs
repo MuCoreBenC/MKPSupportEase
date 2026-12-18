@@ -1,32 +1,26 @@
 /**
- * 交付空间自检（docs/PRESET-DATA-SPACES-SPEC.md §2/§3）。
+ * 交付空间自检（只读，docs/PRESET-DATA-SPACES-SPEC.md 现行口径）。
  *
- * 只有一个交付空间：`production`，对应 main 分支的 `preset-data/production/delivery/`。
- * 分支本身就是隔离，不再叠第二层「数据空间」。
- *
- * 只检查结构与隔离，不校验兼容性或发布身份（那是 M1/M2 的事）：
- * - production 的 delivery/mkp/assets 骨架与最小文件齐备；
- * - source.json 的 filesRoot=".."、catalog/manifest 声明存在；
- * - 不伪造 assetReleases，不引用已删除的旧空间路径；
- * - workbench/data-space.json 固定为 production；
- * - 旧 presets/delivery/ 与 .scratch/m0-data-spaces-before.sha256 一致（若该基线存在）。
- *
- * 用法：node scripts/check-data-spaces.mjs [--json]
+ * 只有一个正式交付面：`preset-data/production/delivery/`（唯一权威源在 `presets/`）。
+ * 只检查结构与隔离，不校验兼容性或发布身份（那是结构/一致性闸的事）：
+ * - 交付骨架、source.json 契约、catalogSchema、sourceChannel=official；
+ * - 旧 `presets/delivery/` 已彻底退役；
+ * - 不混入已删除的 development/testing 空间数据或占位文件；
+ * - workbench/data-space.json 固定 production；
+ * - 双源构建地址绑定 production/…/delivery/source.json。
  */
 import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { createHash } from 'node:crypto'
 
 const ROOT = process.cwd()
 const SPACE = 'production'
 const REMOVED_SPACES = ['development', 'testing']
 const results = []
 const check = (name, ok, detail = '') => results.push({ name, ok: Boolean(ok), detail })
+const readJson = (p) => JSON.parse(readFileSync(p, 'utf8'))
 
-function readJson(p) {
-  return JSON.parse(readFileSync(p, 'utf8'))
-}
 function walk(dir, out = []) {
+  if (!existsSync(dir)) return out
   for (const ent of readdirSync(dir)) {
     const p = join(dir, ent)
     if (statSync(p).isDirectory()) walk(p, out)
@@ -34,37 +28,52 @@ function walk(dir, out = []) {
   }
   return out
 }
-function sha256(buf) {
-  return createHash('sha256').update(buf).digest('hex')
-}
 
-/* 1. production 骨架 */
+/* 1. production 骨架：正式交付只留客户端真正消费的内容 */
 {
   const base = join(ROOT, 'preset-data', SPACE)
   const d = join(base, 'delivery')
-  check('production 目录骨架', ['delivery', 'mkp', 'assets'].every((n) => existsSync(join(base, n))))
-  const files = ['source.json', 'catalog.json', 'manifest.json', 'release.json', 'release-preview.json', 'publish-tag.json']
-  check('production 最小入口文件齐备', files.every((f) => existsSync(join(d, f))))
+  check('production 目录骨架', ['delivery', 'mkp', 'delivery/mkp/presets'].every((n) => existsSync(join(base, n))))
+  const must = ['source.json', 'catalog.json', 'manifest.json']
+  check('production 最小入口文件齐备', must.every((f) => existsSync(join(d, f))), must.join(','))
+  check('production 预设字节非空', walk(join(d, 'mkp', 'presets')).some((p) => p.endsWith('.toml')))
+  /* 孤儿占位文件不许留：真实 release 清单由 ship 写，缺失即可，存在必须是真实版本 */
+  for (const rel of ['release.json', 'release-preview.json']) {
+    const p = join(d, rel)
+    if (!existsSync(p)) continue
+    const v = readJson(p)
+    check(`${rel} 不是占位文件`, !String(v.version ?? '').startsWith('0.0.0-m0'), String(v.version))
+  }
+  check('delivery 不携带发布账本（账本在 production 根）', !existsSync(join(d, 'publish-tag.json')))
+  check('旧 presets/delivery 已退役', !existsSync(join(ROOT, 'presets', 'delivery')))
 }
 
-/* 2. source.json 契约 + catalog 最小占位 + 无已删空间的残留引用 */
+/* 2. source.json 契约 + catalog 结构 + 无已删空间的残留引用 */
 {
   const d = join(ROOT, 'preset-data', SPACE, 'delivery')
   const src = readJson(join(d, 'source.json'))
   check('production sourceSchema=2', src.sourceSchema === 2)
   check('production filesRoot=".."', src.filesRoot === '..')
-  check('production catalog/manifest 声明存在', Boolean(src.catalog && src.manifest) && existsSync(join(d, src.catalog)) && existsSync(join(d, src.manifest)))
+  check(
+    'production catalog/manifest 声明存在',
+    Boolean(src.catalog && src.manifest) && existsSync(join(d, src.catalog)) && existsSync(join(d, src.manifest)),
+  )
   const catalog = readJson(join(d, src.catalog))
   check('production catalogSchema=1', catalog.catalogSchema === 1)
   check(
-    'production files 非空（共享资产由唯一源生成）',
-    Array.isArray(catalog.files) && catalog.files.length > 0
+    'production files 非空',
+    Array.isArray(catalog.files) && catalog.files.length > 0,
   )
-  const releases = Array.isArray(catalog.assetReleases) ? catalog.assetReleases : []
   check(
-    'production assetReleases 为空（模型不进预设发布索引）',
-    Array.isArray(catalog.assetReleases) && releases.length === 0,
-    releases.length ? `${releases.length} 条` : undefined
+    'production sourceChannel=official',
+    catalog.sourceChannel === 'official',
+    String(catalog.sourceChannel),
+  )
+  check(
+    'production catalog 不含开发空间数据',
+    !String(catalog.revision ?? '').includes('dev-rev') &&
+      catalog.developmentRevision === undefined &&
+      catalog.sourceChannel !== 'development',
   )
   const blob = walk(join(ROOT, 'preset-data', SPACE)).map((p) => readFileSync(p, 'utf8')).join('\n')
   const leaked = REMOVED_SPACES.filter((s) => blob.includes(`preset-data/${s}/`))
@@ -92,22 +101,6 @@ const buildRs = readFileSync(join(ROOT, 'src-tauri', 'build.rs'), 'utf8')
 check('build.rs Gitee 分支名编码 %2F', buildRs.includes("tb.replace('/', \"%2F\")"))
 check('build.rs Gitee URL 使用编码分支', /gt_default = format!\([^\n]*\{gt_branch\}/.test(buildRs))
 check('build.rs 空间身份使用编码分支', buildRs.includes('to, tr, gt_branch, tp'))
-
-/* 4. 旧空间 SHA 基线（存在基线文件时才校验） */
-const baseline = join(ROOT, '.scratch', 'm0-data-spaces-before.sha256')
-if (existsSync(baseline)) {
-  const lines = readFileSync(baseline, 'utf8').trim().split('\n').filter(Boolean)
-  const bad = lines.filter((line) => {
-    const [want, rel] = line.split(/\s+/)
-    const p = join(ROOT, rel)
-    return !existsSync(p) || sha256(readFileSync(p)) !== want
-  })
-  check('旧 presets/delivery/ 逐文件 SHA 未变', bad.length === 0, `${bad.length} 处差异`)
-  const now = walk(join(ROOT, 'presets', 'delivery')).map((p) => p.slice(ROOT.length + 1)).sort()
-  check('旧空间文件数一致', now.length === lines.length, `${now.length} vs ${lines.length}`)
-} else {
-  check('旧空间 SHA 基线（本地缺基线，跳过）', true, 'CI 无可提交基线，按设计跳过严格比对')
-}
 
 const failed = results.filter((r) => !r.ok)
 if (process.argv.includes('--json')) {

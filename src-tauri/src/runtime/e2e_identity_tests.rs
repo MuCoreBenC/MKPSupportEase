@@ -54,7 +54,8 @@ fn catalog_with_shas() -> crate::runtime::catalog::Catalog {
         if f.kind != crate::runtime::catalog::kind::PRESET {
             continue;
         }
-        let Ok(bytes) = std::fs::read(repo_root().join("presets").join(&f.path)) else {
+        let Ok(bytes) = std::fs::read(repo_root().join("preset-data/production").join(&f.path))
+        else {
             continue;
         };
         f.sha256 = Some(crate::runtime::catalog::hex(&Sha256::digest(&bytes)));
@@ -101,8 +102,9 @@ impl Fx {
 
         let catalog = catalog_with_shas();
         let file = first_preset(&catalog);
-        let current_text = std::fs::read_to_string(repo_root().join("presets").join(&file.path))
-            .expect("读交付预设");
+        let current_text =
+            std::fs::read_to_string(repo_root().join("preset-data/production").join(&file.path))
+                .expect("读交付预设");
         let based_text = crate::presetdata::params::apply_param_edits(
             &current_text,
             &defs(),

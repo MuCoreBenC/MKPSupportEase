@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "2bf93f2fadf6afdc",
+  "revision": "a0545e567ba7a037",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -8441,6 +8441,8 @@
       "kind": "icon",
       "fileName": "a1.svg",
       "path": "assets/icons/a1.svg",
+      "remotePath": "presets/assets/icons/a1.svg",
+      "remoteRoot": "repo",
       "machineId": "A1",
       "versionId": ""
     },
@@ -8448,6 +8450,8 @@
       "kind": "icon",
       "fileName": "a1_mini.svg",
       "path": "assets/icons/a1_mini.svg",
+      "remotePath": "presets/assets/icons/a1_mini.svg",
+      "remoteRoot": "repo",
       "machineId": "A1_MINI",
       "versionId": ""
     },
@@ -8455,6 +8459,8 @@
       "kind": "icon",
       "fileName": "p1s.svg",
       "path": "assets/icons/p1s.svg",
+      "remotePath": "presets/assets/icons/p1s.svg",
+      "remoteRoot": "repo",
       "machineId": "P1S",
       "versionId": ""
     },
@@ -8462,6 +8468,8 @@
       "kind": "model",
       "fileName": "MKP_support_test_models.3mf",
       "path": "assets/models/MKP_support_test_models.3mf",
+      "remotePath": "presets/assets/models/MKP_support_test_models.3mf",
+      "remoteRoot": "repo",
       "machineId": "",
       "versionId": ""
     },
@@ -8469,6 +8477,8 @@
       "kind": "model",
       "fileName": "Precise_Calibration.3mf",
       "path": "assets/models/Precise_Calibration.3mf",
+      "remotePath": "presets/assets/models/Precise_Calibration.3mf",
+      "remoteRoot": "repo",
       "machineId": "",
       "versionId": ""
     },
@@ -8476,6 +8486,8 @@
       "kind": "model",
       "fileName": "Precise_Calibration_ext.3mf",
       "path": "assets/models/Precise_Calibration_ext.3mf",
+      "remotePath": "presets/assets/models/Precise_Calibration_ext.3mf",
+      "remoteRoot": "repo",
       "machineId": "",
       "versionId": ""
     },
@@ -8483,6 +8495,8 @@
       "kind": "model",
       "fileName": "ZOffset_Calibration.3mf",
       "path": "assets/models/ZOffset_Calibration.3mf",
+      "remotePath": "presets/assets/models/ZOffset_Calibration.3mf",
+      "remoteRoot": "repo",
       "machineId": "",
       "versionId": ""
     },
@@ -8490,6 +8504,8 @@
       "kind": "model",
       "fileName": "ZOffset_Calibration_ext.3mf",
       "path": "assets/models/ZOffset_Calibration_ext.3mf",
+      "remotePath": "presets/assets/models/ZOffset_Calibration_ext.3mf",
+      "remoteRoot": "repo",
       "machineId": "",
       "versionId": ""
     },
@@ -8497,6 +8513,8 @@
       "kind": "model",
       "fileName": "Calibration_Combined.3mf",
       "path": "assets/models/Calibration_Combined.3mf",
+      "remotePath": "presets/assets/models/Calibration_Combined.3mf",
+      "remoteRoot": "repo",
       "machineId": "",
       "versionId": ""
     },
@@ -8504,6 +8522,8 @@
       "kind": "bbs_config",
       "fileName": "SupportEASE A1 0.2 0.10.json",
       "path": "assets/bbs/Process/0.2mm/SupportEASE A1 0.2 0.10.json",
+      "remotePath": "presets/assets/bbs/Process/0.2mm/SupportEASE A1 0.2 0.10.json",
+      "remoteRoot": "repo",
       "machineId": "A1",
       "versionId": ""
     },
@@ -8511,6 +8531,8 @@
       "kind": "bbs_config",
       "fileName": "SupportEASE A1 0.4 0.20.json",
       "path": "assets/bbs/Process/0.4mm/SupportEASE A1 0.4 0.20.json",
+      "remotePath": "presets/assets/bbs/Process/0.4mm/SupportEASE A1 0.4 0.20.json",
+      "remoteRoot": "repo",
       "machineId": "A1",
       "versionId": ""
     },
@@ -8518,6 +8540,8 @@
       "kind": "bbs_config",
       "fileName": "SupportEASE A1 mini 0.2 0.10.json",
       "path": "assets/bbs/Process/0.2mm/SupportEASE A1 mini 0.2 0.10.json",
+      "remotePath": "presets/assets/bbs/Process/0.2mm/SupportEASE A1 mini 0.2 0.10.json",
+      "remoteRoot": "repo",
       "machineId": "A1_MINI",
       "versionId": ""
     },
@@ -8525,6 +8549,8 @@
       "kind": "bbs_config",
       "fileName": "SupportEASE A1 mini 0.4 0.20.json",
       "path": "assets/bbs/Process/0.4mm/SupportEASE A1 mini 0.4 0.20.json",
+      "remotePath": "presets/assets/bbs/Process/0.4mm/SupportEASE A1 mini 0.4 0.20.json",
+      "remoteRoot": "repo",
       "machineId": "A1_MINI",
       "versionId": ""
     },
@@ -8532,6 +8558,8 @@
       "kind": "bbs_config",
       "fileName": "SupportEASE P1S 0.2 0.10.json",
       "path": "assets/bbs/Process/0.2mm/SupportEASE P1S 0.2 0.10.json",
+      "remotePath": "presets/assets/bbs/Process/0.2mm/SupportEASE P1S 0.2 0.10.json",
+      "remoteRoot": "repo",
       "machineId": "P1S",
       "versionId": ""
     },
@@ -8539,6 +8567,8 @@
       "kind": "bbs_config",
       "fileName": "SupportEASE P1S 0.4 0.24.json",
       "path": "assets/bbs/Process/0.4mm/SupportEASE P1S 0.4 0.24.json",
+      "remotePath": "presets/assets/bbs/Process/0.4mm/SupportEASE P1S 0.4 0.24.json",
+      "remoteRoot": "repo",
       "machineId": "P1S",
       "versionId": ""
     },
@@ -8546,6 +8576,8 @@
       "kind": "bbs_config",
       "fileName": "SupportEASE X1 0.2 0.10.json",
       "path": "assets/bbs/Process/0.2mm/SupportEASE X1 0.2 0.10.json",
+      "remotePath": "presets/assets/bbs/Process/0.2mm/SupportEASE X1 0.2 0.10.json",
+      "remoteRoot": "repo",
       "machineId": "X1C",
       "versionId": ""
     },
@@ -8553,6 +8585,8 @@
       "kind": "bbs_config",
       "fileName": "SupportEASE X1 0.4 0.24.json",
       "path": "assets/bbs/Process/0.4mm/SupportEASE X1 0.4 0.24.json",
+      "remotePath": "presets/assets/bbs/Process/0.4mm/SupportEASE X1 0.4 0.24.json",
+      "remoteRoot": "repo",
       "machineId": "X1C",
       "versionId": ""
     },
@@ -8560,6 +8594,8 @@
       "kind": "guide",
       "fileName": "open-with-light.rendered.webp",
       "path": "assets/guides/open-with-light.rendered.webp",
+      "remotePath": "presets/assets/guides/open-with-light.rendered.webp",
+      "remoteRoot": "repo",
       "machineId": "",
       "versionId": "",
       "sha256": "ec3b7073677bf55ca212f47db2ee72cae1a350efc1369aacc8e50b7a8080b775",
@@ -8569,6 +8605,8 @@
       "kind": "guide",
       "fileName": "open-with-dark.rendered.webp",
       "path": "assets/guides/open-with-dark.rendered.webp",
+      "remotePath": "presets/assets/guides/open-with-dark.rendered.webp",
+      "remoteRoot": "repo",
       "machineId": "",
       "versionId": "",
       "sha256": "6d1b84a3507a3fc562cd4a009287455845dfca623598ae58b9cbdf8069e40236",
@@ -8578,6 +8616,8 @@
       "kind": "guide",
       "fileName": "bambu-advanced.compressed.webp",
       "path": "assets/guides/bambu-advanced.compressed.webp",
+      "remotePath": "presets/assets/guides/bambu-advanced.compressed.webp",
+      "remoteRoot": "repo",
       "machineId": "",
       "versionId": "",
       "sha256": "fb8a36bc3e1682769d322824dbf427441e04cc512159a21e5c1e42378b1a45de",
@@ -8587,6 +8627,8 @@
       "kind": "guide",
       "fileName": "bambu-script-box.rendered.webp",
       "path": "assets/guides/bambu-script-box.rendered.webp",
+      "remotePath": "presets/assets/guides/bambu-script-box.rendered.webp",
+      "remoteRoot": "repo",
       "machineId": "",
       "versionId": "",
       "sha256": "84e8d3d84e82cb84c56ca09af97a3cb00d6e8be7b0b163474cc0bd6d0b04b2fd",
@@ -8596,6 +8638,8 @@
       "kind": "guide",
       "fileName": "bambu-devmode.rendered.webp",
       "path": "assets/guides/bambu-devmode.rendered.webp",
+      "remotePath": "presets/assets/guides/bambu-devmode.rendered.webp",
+      "remoteRoot": "repo",
       "machineId": "",
       "versionId": "",
       "sha256": "4760111658fe5e8e586fc5f21e86704312089054110d051886e0ac10638a5e92",
@@ -8605,6 +8649,8 @@
       "kind": "guide",
       "fileName": "bambu-menu.rendered.frame.webp",
       "path": "assets/guides/bambu-menu.rendered.frame.webp",
+      "remotePath": "presets/assets/guides/bambu-menu.rendered.frame.webp",
+      "remoteRoot": "repo",
       "machineId": "",
       "versionId": "",
       "sha256": "a4431d818e5593d39e11eeef9c90bd61465d4949d36da066631666f69f9f20f9",
@@ -9376,6 +9422,7 @@
     ]
   },
   "minClientVersion": "0.0.6",
+  "sourceChannel": "official",
   "assetReleases": [],
   "compatibilityRules": [
     {
@@ -9434,7 +9481,7 @@
       "maxClientExclusive": "0.0.21",
       "previewMinClient": "0.0.6-preview.2",
       "previewMaxClientExclusive": "0.0.20-preview.9",
-      "note": "第二代结构（2026-10-05，资源寻址改造，`docs/RESOURCE-ADDRESSING-ROADMAP.md`）。\n\n字段名与类型一个没动 —— 机器签名看不出这次变化，是 `STRUCTURE_EPOCH = 2` 记下的：\n交付目录 `presets/dist/` 改名 **`presets/delivery/`**（B 类 `catalog.path` 前缀随之从\n`dist/…` 变 `delivery/…`）；`release.json` 入住交付根；`source.json` 升级为\n**Source Manifest v2**（寻址规则声明，全相对引用 + `filesRoot`）。\n\n`minClient` 写 0.0.6 = 装有这代寻址的下一个正式客户端。老客户端（v0.0.4 / v0.0.5）\n的内置 bootstrap 地址指向旧 `presets/dist/source.json`，合并后 404 —— 按 §1③ 决策\n**有意搁浅**（作者机手动更新）。\n"
+      "note": "第二代结构（2026-10-05，资源寻址改造，`docs/RESOURCE-ADDRESSING-ROADMAP.md`）。\n\n字段名与类型一个没动 —— 机器签名看不出这次变化，是 `STRUCTURE_EPOCH = 2` 记下的：\n旧交付体系（2026-12-18 已彻底退役；现行唯一交付面是 `preset-data/production/delivery/`）；`release.json` 入住交付根；`source.json` 升级为\n**Source Manifest v2**（寻址规则声明，全相对引用 + `filesRoot`）。\n\n`minClient` 写 0.0.6 = 装有这代寻址的下一个正式客户端。老客户端（v0.0.4 / v0.0.5）\n的内置 bootstrap 地址指向旧 `presets/dist/source.json`，合并后 404 —— 按 §1③ 决策\n**有意搁浅**（作者机手动更新）。\n"
     }
   ]
 }

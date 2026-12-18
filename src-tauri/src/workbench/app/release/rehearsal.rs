@@ -102,7 +102,7 @@ impl Fixture {
             &format!("{{\"name\":\"mkp-support-ease\",\"version\":\"{VERSION}\"}}\n"),
         );
         write(
-            &root.join("presets/delivery/release.json"),
+            &root.join("preset-data/production/delivery/release.json"),
             &manifest("0.0.15", &[]),
         );
         sh(&root, &["add", "-A"]);
@@ -164,7 +164,12 @@ impl Fixture {
             version,
             &assets.iter().map(|(a, _)| a.as_str()).collect::<Vec<_>>(),
         );
-        write(&self.root.join("presets/delivery/release.json"), &text);
+        write(
+            &self
+                .root
+                .join("preset-data/production/delivery/release.json"),
+            &text,
+        );
         sh(&self.root, &["add", "-A"]);
         sh(&self.root, &["commit", "-q", "-m", "manifest"]);
         sh(&self.root, &["push", "-q", "origin", "main"]);

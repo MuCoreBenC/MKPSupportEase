@@ -3,7 +3,7 @@
  * 资源寻址立法扫描：
  * ① `join_url(` 只许住在 `runtime/resolver`；
  * ② `catalog.files[].path` 的本地拼接只许走 `resolver::local_path`；
- * ③ 交付面 `presets/delivery/source.json` 禁止绝对 URL。
+ * ③ 交付面 `preset-data/production/delivery/source.json` 禁止绝对 URL。
  */
 
 import { readFileSync, readdirSync, statSync } from 'node:fs'
@@ -42,10 +42,10 @@ function scan(file) {
 
 walk(join(ROOT, 'src-tauri/src'))
 
-const source = join(ROOT, 'presets/delivery/source.json')
+const source = join(ROOT, 'preset-data/production/delivery/source.json')
 try {
   if (/https?:\/\//.test(readFileSync(source, 'utf8'))) {
-    bad.push('presets/delivery/source.json 含绝对 URL')
+    bad.push('preset-data/production/delivery/source.json 含绝对 URL')
   }
 } catch {
   /* 文件不存在由其它闸管；这里不重复报 */

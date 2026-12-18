@@ -196,7 +196,7 @@ fi
 #
 # ★ 基准用 `origin/main`：它可能比本地 `main` 旧一点，那只会让检查更宽松（少报），
 #   不会误伤；真正的兜底在 CI（那边 checkout 全历史、与 PR base 比）。
-boundary_paths=$(git diff --name-only "origin/main...HEAD" 2>/dev/null | grep -E '^(presets/|crates/preset/assets/presets/|src-tauri/src/runtime/catalog\.generated\.json)' || true)
+boundary_paths=$(git diff --name-only "origin/main...HEAD" 2>/dev/null | grep -E '^(presets/|preset-data/production/|crates/preset/assets/presets/|src-tauri/src/runtime/catalog\.generated\.json)' || true)
 if [ -n "$boundary_paths" ]; then
   if ALLOW_PRESET_ARTIFACTS="$ALLOW_PRESET_ARTIFACTS" npm run --silent check:artifacts; then
     :

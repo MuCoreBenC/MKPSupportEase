@@ -90,7 +90,7 @@ for (const dir of [userRoot, localRoot, join(dataRoot, 'run')]) {
 
 const basePath = join(
   ROOT,
-  'presets/delivery/mkp/presets/A1_MINI-standard.toml',
+  'preset-data/production/delivery/mkp/presets/A1_MINI-standard.toml',
 )
 if (!existsSync(basePath)) {
   console.error(`✗ 找不到基准预设：${basePath}`)

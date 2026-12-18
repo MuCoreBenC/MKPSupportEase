@@ -1,3 +1,8 @@
+> 2026-12-18 现行口径：唯一权威源 `presets/`，唯一正式交付面 `preset-data/production/delivery/`；
+> 单一生成器一次产出交付目录 + 随包产物；旧 `presets/delivery/`、`gen-catalog`、`sync-shared-assets`
+> 与 `workbench/bootstrap.json` 已退役。预设发布入口 `npm run preset:publish`（默认预演，`--confirm` 执行）。
+> 下文如仍有旧命令/旧路径描述，以本段为准。
+
 # 预设工作流：改 TOML → 生成 → 发布
 
 > 铁律在 `AGENTS.md`（精简、必须遵守）。这里是**怎么做**：命令、参数、数据来源、
@@ -90,7 +95,7 @@ cargo run --bin presets --features workbench -- publish
    账本不在 ⇒ 1（这条线第一次发布）
 ⑥ 发布身份闸（publish/identity）    换线 / 不前进 ⇒ 拒
 ⑦ 落地：manifest → catalog → source → **账本**（四份都在 stage 之前写完）
-⑧ stage 白名单（presets/delivery/ 等）★目录与账本进同一笔 commit★
+⑧ stage 白名单（preset-data/production/delivery/ 等）★目录与账本进同一笔 commit★
 ⑨ commit
 ⑩ push（失败 ⇒ 下一次重跑走"只补 push"）
 ⑪ PR / MR（已有回读容忍）
@@ -106,7 +111,7 @@ Gitee 凭证已登记在工作区，可以直接推；两边分叉时先 `git fe
 ### 为什么要"账本与目录同一笔 commit"
 
 一次发布写四份 JSON，它们不是一次原子提交。真正的原子性由 git 给：
-四份都在 `presets/delivery/` 下，一次 stage 收进同一笔 commit。
+四份都在 `preset-data/production/delivery/` 下，一次 stage 收进同一笔 commit。
 于是"目录说 43 号、账本说 42 号"这种半截状态要么根本没提交，
 要么被 `publish/identity` 拦住。
 
@@ -192,7 +197,7 @@ publishSerial 单调序号（只增不减；回滚也 +1）。**从 1 开始**�
 presets/…（源）
   → crates/preset/assets/presets/*.toml、src-tauri/src/runtime/catalog.generated.json
       （include_str! 编进客户端：随包预设解析的就是它）
-  → presets/delivery/**（catalog / manifest / 9 份产物；客户端 Bootstrap 读它）
+  → preset-data/production/delivery/**（catalog / manifest / 9 份产物；客户端 Bootstrap 读它）
 ```
 
 `npm run check:artifacts` 执行三条判据，**pre-push 与 CI 各一次**（`--no-verify` 绕不过远端）：
@@ -214,7 +219,7 @@ presets/…（源）
 `scripts/publish-presets.mjs` 与 `npm run publish:presets` **都已删除**（git 历史里还在）。
 它是**第二个生成出口**，而且不写发布账本 —— 两个理由都是硬伤：
 
-- 它**不生成**，只提交 `presets/delivery/` 的现存字节（测试残留会被原样发出去）；
+- 它**不生成**，只提交 `preset-data/production/delivery/` 的现存字节（测试残留会被原样发出去）；
 - 它**不写发布账本**，发出去的目录没有 `catalogId` / `publishSerial`，客户端会判
   `unverified` —— 谁都不提示更新。
 

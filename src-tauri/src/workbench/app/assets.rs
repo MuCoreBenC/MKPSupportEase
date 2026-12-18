@@ -219,7 +219,7 @@ pub struct AssetUsageView {
 ///
 /// 登记值的**唯一来源**是目录的 `files[]`（按真字节算），不再让台账 `assets.toml`
 /// 存哈希（那是交付物的属性，见文件头）。当前构建的数据空间目录优先；
-/// 没有新空间产物时才退回旧 `presets/delivery/catalog.json`，供历史工作区兼容。
+/// 没有新空间产物时才退回旧 `preset-data/production/delivery/catalog.json`，供历史工作区兼容。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum HashCheck {
@@ -262,7 +262,7 @@ pub struct AssetInspectView {
     /// 格式（小写扩展名：`webp` / `svg` / `3mf` / `json` / `toml`…）。
     /// 没有扩展名时 `None`
     pub format: Option<String>,
-    /// 产物**相对仓库根**的一段（仅 `mkPreset`）：`presets/delivery/mkp/presets/<产物名>`。
+    /// 产物**相对仓库根**的一段（仅 `mkPreset`）：`preset-data/production/delivery/mkp/presets/<产物名>`。
     /// 绝对的那一份在 [`Self::abs_path`]
     pub product_path: Option<String>,
     /// **校准身份**（2026-10-19）：`3MF` 才有，其余 `null`。
@@ -274,7 +274,7 @@ pub struct AssetInspectView {
     pub created: Option<String>,
     /// 文件**最后修改时间**（同上）。改了文件这一格会变，`sha256` 也跟着变
     pub modified: Option<String>,
-    /// 交付目录（`presets/delivery/catalog.json`）登记的那份 SHA-256。没登记 = `None`
+    /// 交付目录（`preset-data/production/delivery/catalog.json`）登记的那份 SHA-256。没登记 = `None`
     pub registered_sha256: Option<String>,
     /// 同上：登记的大小（字节）
     pub registered_size: Option<u64>,
@@ -2268,7 +2268,7 @@ fn target_of(
         let abs = paths::delivery_root_path()
             .join(paths::MKP_PRESETS_DIR)
             .join(&name);
-        // 相对那一段给界面看 / 给人复制：`presets/delivery/mkp/presets/<产物名>`
+        // 相对那一段给界面看 / 给人复制：`preset-data/production/delivery/mkp/presets/<产物名>`
         //
         // ★ **一律用 `/` 拼**：这一段是"仓库相对路径"，不是本机路径。
         // 直接 `PathBuf::join` + `display()` 的话，Windows 上会写出
@@ -2918,12 +2918,12 @@ mod tests {
         assert_eq!(v.file_name, "A1-standard.toml", "产物名 = 命名规则算出来的");
         assert_eq!(
             v.product_path.as_deref(),
-            Some("presets/delivery/mkp/presets/A1-standard.toml"),
+            Some("preset-data/production/delivery/mkp/presets/A1-standard.toml"),
             "相对仓库根那一段是给人看的 / 复制的"
         );
         assert!(
             std::path::Path::new(&v.abs_path)
-                .ends_with("presets/delivery/mkp/presets/A1-standard.toml"),
+                .ends_with("preset-data/production/delivery/mkp/presets/A1-standard.toml"),
             "绝对路径：{}",
             v.abs_path
         );

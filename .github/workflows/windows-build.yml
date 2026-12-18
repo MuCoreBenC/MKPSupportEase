@@ -27,7 +27,7 @@ on:
   push:
     branches: ['feat/**']
     paths-ignore:
-      - 'presets/delivery/**'
+      - 'preset-data/production/delivery/**'
       - 'docs/**'
       - '**/*.md'
 

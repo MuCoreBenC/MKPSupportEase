@@ -1,4 +1,4 @@
-//! **发布清单**（`presets/delivery/release.json` / `release-preview.json`）。
+//! **发布清单**（`preset-data/production/delivery/release.json` / `release-preview.json`）。
 //!
 //! # 三条纪律
 //!
@@ -20,7 +20,7 @@ use crate::runtime::release_info::{ReleaseAsset, ReleaseInfo, UpdateChannel};
 use super::platforms::{planned_artifacts, ArtifactFact, PRODUCT, TAG_PREFIX};
 
 /// 正式版清单落点。
-pub const RELEASE_INFO_REL: &str = "presets/delivery/release.json";
+pub const RELEASE_INFO_REL: &str = "preset-data/production/delivery/release.json";
 /// 预览版清单落点（与正式版同在 production 交付目录，靠文件名互不覆盖）。
 pub const RELEASE_PREVIEW_REL: &str = "preset-data/production/delivery/release-preview.json";
 
@@ -447,9 +447,6 @@ mod tests {
             preview.manifest_rel,
             "preset-data/production/delivery/release-preview.json"
         );
-        assert_ne!(
-            preview.manifest_rel,
-            "presets/delivery/release-preview.json"
-        );
+        assert_ne!(stable.manifest_rel, preview.manifest_rel);
     }
 }

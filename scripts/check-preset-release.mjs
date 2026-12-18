@@ -15,10 +15,11 @@ import { fileURLToPath } from 'node:url'
 
 const HERE = fileURLToPath(new URL('.', import.meta.url))
 const ROOT = join(HERE, '..')
-const DELIVERY = join(ROOT, 'presets', 'delivery')
-const TAG_BOOK = join(DELIVERY, 'publish-tag.json')
+const DELIVERY = join(ROOT, 'preset-data', 'production', 'delivery')
+const PRODUCTION_ROOT = join(ROOT, 'preset-data', 'production')
+const TAG_BOOK = join(PRODUCTION_ROOT, 'publish-tag.json')
 const CATALOG = join(DELIVERY, 'catalog.json')
-const LEGACY_BOOK = join(DELIVERY, 'publish-serial.json')
+const LEGACY_BOOK = join(PRODUCTION_ROOT, 'publish-serial.json')
 
 let bad = 0
 const check = (name, ok, detail) => {
@@ -36,6 +37,7 @@ export function isPresetRelease(changedFiles) {
     (p) =>
       p.startsWith('presets/') ||
       p === 'presets' ||
+      p.startsWith('preset-data/production/') ||
       p.includes('publish-tag.json') ||
       p.startsWith('src-tauri/src/runtime/asset_') ||
       p.startsWith('scripts/preset-test-server/'),

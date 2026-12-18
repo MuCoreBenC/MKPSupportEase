@@ -437,7 +437,7 @@ pub(super) fn finalize_checks(delivery_root: &std::path::Path) -> Vec<AuditItem>
 /// ★ 它**不是第二套发布闸**，三个固定：
 ///   · **时机固定** —— 只挂在定稿之后这一处，不是又一个可以随时跑的入口判定器；
 ///   · **清单固定** —— 就这三项，**刻意不含 ⑮ git/clean**：定稿后的工作区理应带着
-///     `presets/delivery/` 的改动，那正是这次要提交的东西，拿它拦自己又是死锁；
+///     `preset-data/production/delivery/` 的改动，那正是这次要提交的东西，拿它拦自己又是死锁；
 ///   · **语义固定** —— 红 = 内部错误或并发改动（定稿刚写下的账不该对不上），
 ///     调用方 Err 短路，绝不产生半截发布提交。
 pub(super) fn finalize_consistency(
@@ -888,18 +888,9 @@ fn registered_paths_reachable(
         presets,
         &delivery_root.join(delivery::MKP_PRESETS_DIR),
     );
-    let publish_root = match delivery_root.parent() {
-        Some(p) => p,
-        None => {
-            return item.fail(
-                "交付根没有父目录（发布根）—— 布局不对".to_owned(),
-                Vec::new(),
-            )
-        }
-    };
     let mut unreachable: Vec<String> = Vec::new();
     for f in &catalog.files {
-        if !publish_root.join(&f.path).is_file() {
+        if !delivery::catalog_file_on_disk(delivery_root, f).is_file() {
             unreachable.push(f.path.clone());
         }
     }
@@ -934,17 +925,13 @@ fn catalog_sha_size(delivery_root: &std::path::Path) -> AuditItem {
     let Ok(catalog) = serde_json::from_slice::<crate::runtime::catalog::Catalog>(&bytes) else {
         return item.fail("delivery/catalog.json 解析不出来".to_owned(), Vec::new());
     };
-    let publish_root = match delivery_root.parent() {
-        Some(p) => p,
-        None => return item.fail("交付根没有父目录".to_owned(), Vec::new()),
-    };
     let mut bad: Vec<String> = Vec::new();
     for f in &catalog.files {
         let (Some(want_sha), Some(want_size)) = (f.expected_sha(), f.expected_size()) else {
             bad.push(format!("{}（没登记 SHA / 大小）", f.path));
             continue;
         };
-        let Ok(got) = std::fs::read(publish_root.join(&f.path)) else {
+        let Ok(got) = std::fs::read(delivery::catalog_file_on_disk(delivery_root, f)) else {
             bad.push(format!("{}（文件不在）", f.path));
             continue;
         };
@@ -1074,12 +1061,7 @@ fn structure_gate(delivery_root: &std::path::Path) -> (AuditItem, Option<String>
         AuditSeverity::Blocker,
         "在 presets/structure-signatures.toml 里登记这一代的签名与最低客户端版本",
     );
-    let Some(publish_root) = delivery_root.parent() else {
-        return (
-            item.fail("交付根没有父目录 —— 定位不到发布根".to_owned(), Vec::new()),
-            None,
-        );
-    };
+    let publish_root = delivery::presets_root_of(delivery_root);
     let sample = match serde_json::from_slice::<serde_json::Value>(crate::runtime::EMBEDDED_CATALOG)
     {
         Ok(v) => v,
@@ -1097,7 +1079,7 @@ fn structure_gate(delivery_root: &std::path::Path) -> (AuditItem, Option<String>
     let epoch = structure::STRUCTURE_EPOCH;
     let rel = structure::RULES_REL_PATH.to_owned();
 
-    let rules = match structure::RuleTable::load(publish_root) {
+    let rules = match structure::RuleTable::load(&publish_root) {
         Ok(t) => t,
         Err(e) => {
             return (
@@ -1260,7 +1242,7 @@ fn source_correct(delivery_root: &std::path::Path) -> AuditItem {
 
 /// ⑯ **客户端视角 URL 对账**（`docs/RESOURCE-ADDRESSING-ROADMAP.md` §6.2）。
 ///
-/// 模拟真实客户端：`workbench/bootstrap.json` 的内置地址 → 交付根 → 交付根里的
+/// 模拟真实客户端：`workbench/data-spaces.json` 的内置地址 → 交付根 → 交付根里的
 /// Manifest → 用**生产 Resolver**（与客户端同一处实现）逐条拼 URL → 折回仓库
 /// 相对路径 → 与磁盘真实文件对账。catalog 全部条目 + 固定物（catalog / release /
 /// manifest / content/*）都过一遍。
@@ -1278,27 +1260,40 @@ fn client_url_reconciliation(
         AuditSeverity::Blocker,
         "锚点错位 = 发布出去的每个文件客户端都 404（见总纲 §7；修锚点，别修这条闸）",
     );
-    // ① 内置 bootstrap 地址（工作台配置；Gitee 与 GitHub 同内容，对账 GitHub 一份即可）
-    let bootstrap_path = repo_root.join("workbench").join("bootstrap.json");
-    let Ok(text) = std::fs::read_to_string(&bootstrap_path) else {
+    // ① 内置源地址：从 workbench/data-spaces.json 的 production/github 身份派生
+    //    （与 build.rs 编译期注入同一份配置；Gitee 与 GitHub 同路径，对账 GitHub 一份即可）。
+    let spaces_path = repo_root.join("workbench").join("data-spaces.json");
+    let Ok(text) = std::fs::read_to_string(&spaces_path) else {
         return item.fail(
-            format!("读不到 {} —— 内置源没配", bootstrap_path.display()),
+            format!("读不到 {} —— 内置源没配", spaces_path.display()),
             Vec::new(),
         );
     };
     let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else {
         return item.fail(
-            "workbench/bootstrap.json 不是合法 JSON".to_owned(),
+            "workbench/data-spaces.json 不是合法 JSON".to_owned(),
             Vec::new(),
         );
     };
-    let Some(bootstrap_url) = v.get("bootstrapUrl").and_then(|x| x.as_str()) else {
+    let Some(id) = v.pointer("/spaces/production/github") else {
         return item.fail(
-            "workbench/bootstrap.json 没有 bootstrapUrl".to_owned(),
+            "workbench/data-spaces.json 缺少 production/github 身份".to_owned(),
             Vec::new(),
         );
     };
-    let delivery_url = match crate::runtime::source::bootstrap_delivery_url(bootstrap_url) {
+    let (Some(owner), Some(repo), Some(branch), Some(path)) = (
+        id.get("owner").and_then(|x| x.as_str()),
+        id.get("repo").and_then(|x| x.as_str()),
+        id.get("branch").and_then(|x| x.as_str()),
+        id.get("path").and_then(|x| x.as_str()),
+    ) else {
+        return item.fail(
+            "workbench/data-spaces.json 的 production/github 身份不完整".to_owned(),
+            Vec::new(),
+        );
+    };
+    let bootstrap_url = format!("https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{path}");
+    let delivery_url = match crate::runtime::source::bootstrap_delivery_url(&bootstrap_url) {
         Ok(u) => u,
         Err(e) => return item.fail(e.message.clone(), Vec::new()),
     };
@@ -1331,6 +1326,10 @@ fn client_url_reconciliation(
         Ok(a) => a,
         Err(e) => return item.fail(e.message.clone(), Vec::new()),
     };
+    let repo_anchor = anchor_files
+        .strip_suffix("/preset-data/production")
+        .unwrap_or(&anchor_files)
+        .to_owned();
     // URL 是百分号编码过的；折回仓库路径要解回来（文件名实测有空格）
     let decode = |s: &str| -> String {
         let bytes = s.as_bytes();
@@ -1361,12 +1360,14 @@ fn client_url_reconciliation(
     {
         let check = |url: String, what: String, bad: &mut Vec<String>| {
             let repo_rel = if let Some(rest) = url.strip_prefix(&format!("{anchor_delivery}/")) {
-                format!("presets/delivery/{rest}")
+                format!("preset-data/production/delivery/{rest}")
             } else if let Some(rest) = url.strip_prefix(&format!("{anchor_files}/")) {
-                format!("presets/{rest}")
+                format!("preset-data/production/{rest}")
+            } else if let Some(rest) = url.strip_prefix(&format!("{repo_anchor}/")) {
+                rest.to_owned()
             } else {
                 bad.push(format!(
-                    "{what}：客户端会取 {url} —— 不落在仓库布局（交付根 / 发布根）内"
+                    "{what}：客户端会取 {url} —— 不落在仓库布局（交付目录 / 资产唯一源）内"
                 ));
                 return;
             };
@@ -1557,14 +1558,14 @@ fn manifest_correct_strict(delivery_root: &std::path::Path) -> AuditItem {
     }
 }
 
-/// ⑮ Git 工作区：**除 `presets/delivery/` 之外**没有别的改动，而且不在游离 HEAD 上。
+/// ⑮ Git 工作区：**除 `preset-data/production/delivery/` 之外**没有别的改动，而且不在游离 HEAD 上。
 ///
-/// `presets/delivery/` 必须排除 —— 它就是这次要提交的产物本身，拿它的未跟踪状态
+/// `preset-data/production/delivery/` 必须排除 —— 它就是这次要提交的产物本身，拿它的未跟踪状态
 /// 去拦自己的发布是个死锁 —— 同一口径也写在 `scripts/check-artifact-boundary.mjs` 里。
 ///
 /// 返回值第二部分 = 「这次发布会让 `presets/` 怎么变」的计数（新增/改动/删除，
 /// 弹窗顶上那三个数），**从原始 porcelain 状态码解析** —— 不许再从结论行反推。
-/// 口径：`presets/` 前缀**含 `presets/delivery/`**（交付物本身就是"发布会动它几份"
+/// 口径：`presets/` 前缀**含 `preset-data/production/delivery/`**（交付物本身就是"发布会动它几份"
 /// 要数的对象）；新增 = `?`/`A`，删除 = `D`，其余非空格 = 改动（含 `R`/`C`）。
 fn git_clean() -> (AuditItem, usize, usize, usize) {
     git_clean_at(&paths::repo_root())
@@ -1616,7 +1617,7 @@ fn git_clean_at(repo: &std::path::Path) -> (AuditItem, usize, usize, usize) {
         if code.starts_with('R') || code.starts_with('C') {
             tokens.next(); // 消费 origPath，不让它冒充独立条目
         }
-        if path.starts_with("presets/") {
+        if path.starts_with("presets/") || path.starts_with("preset-data/production/delivery/") {
             if code.contains('?') || code.contains('A') {
                 added += 1;
             } else if code.contains('D') {
@@ -1625,7 +1626,13 @@ fn git_clean_at(repo: &std::path::Path) -> (AuditItem, usize, usize, usize) {
                 changed += 1;
             }
         }
-        if !path.starts_with("presets/delivery/") {
+        /* 生成器产物本身就是这次要提交的东西：不拿它们的未提交状态拦发布自己。 */
+        let generated = path.starts_with("preset-data/production/delivery/")
+            || path.starts_with("preset-data/production/publish-tag.json")
+            || path.starts_with("crates/preset/assets/presets/")
+            || path == "src-tauri/src/runtime/catalog.generated.json"
+            || path == "workbench/built.json";
+        if !generated {
             outside.push(path);
         }
     }
@@ -1633,7 +1640,10 @@ fn git_clean_at(repo: &std::path::Path) -> (AuditItem, usize, usize, usize) {
     if !outside.is_empty() {
         return (
             item.fail(
-                format!("`presets/delivery/` 之外还有 {} 处改动", outside.len()),
+                format!(
+                    "`preset-data/production/delivery/` 之外还有 {} 处改动",
+                    outside.len()
+                ),
                 outside,
             ),
             counts.0,
@@ -2267,7 +2277,7 @@ mod tests {
     /// **发布时刻进目录**（2026-10-06）：发布写的 catalog.json 带 `publishedAt`，
     /// 而且与 manifest 的 `updated` 是**同一个戳** —— 一次发布事件只有一个时间，
     /// 客户端云端表的「时间」列（`catalog.publishedAt`）显示的就是它。
-    /// 随包 bootstrap 目录刻意不带这一格（`gen-catalog` 产物逐字节可复现），那是另一条路的裁决。
+    /// 随包 bootstrap 目录刻意不带这一格（单一生成器 产物逐字节可复现），那是另一条路的裁决。
     #[test]
     fn the_published_catalog_carries_the_publish_stamp() {
         let fx = Delivery::published();
@@ -2408,7 +2418,7 @@ mod tests {
         dir
     }
 
-    /// **场景 B**：`presets/delivery/` 之外的源码未提交 —— ⑮ 依旧是 Blocker，
+    /// **场景 B**：`preset-data/production/delivery/` 之外的源码未提交 —— ⑮ 依旧是 Blocker，
     /// 发布照样拦。这次修复只把交付账本挪到事务里，**不放宽源状态**。
     #[test]
     fn uncommitted_source_outside_dist_still_blocks_the_publish() {
@@ -2430,7 +2440,10 @@ mod tests {
                 "git {args:?} 失败"
             );
         };
-        write("presets/delivery/mkp/presets/A1-fast.toml", b"v1");
+        write(
+            "preset-data/production/delivery/mkp/presets/A1-fast.toml",
+            b"v1",
+        );
         write("src/lib.rs", b"code");
         git(&["add", "-A"]);
         git(&["commit", "-q", "-m", "baseline"]);
@@ -2456,7 +2469,7 @@ mod tests {
     }
 
     /// **场景 D**：弹窗那三个数 = **真实 Git 状态**。老实现恒 0/0/0：
-    /// 从结论行反推，而结论行剥掉了状态码、又按定义不含 `presets/delivery/`，双重错位。
+    /// 从结论行反推，而结论行剥掉了状态码、又按定义不含 `preset-data/production/delivery/`，双重错位。
     #[test]
     fn git_counts_reflect_real_presets_changes() {
         let dir = git_repo();
@@ -2478,9 +2491,18 @@ mod tests {
             );
         };
         // 基线：两份交付物 + 一份源 + 一份将被改名的交付物
-        write("presets/delivery/mkp/presets/A1-fast.toml", b"v1");
-        write("presets/delivery/mkp/presets/gone.toml", b"bye");
-        write("presets/delivery/mkp/presets/old-name.toml", b"old");
+        write(
+            "preset-data/production/delivery/mkp/presets/A1-fast.toml",
+            b"v1",
+        );
+        write(
+            "preset-data/production/delivery/mkp/presets/gone.toml",
+            b"bye",
+        );
+        write(
+            "preset-data/production/delivery/mkp/presets/old-name.toml",
+            b"old",
+        );
         write("presets/registry/param_registry.toml", b"v1");
         write("src/lib.rs", b"code");
         git(&["add", "-A"]);
@@ -2488,14 +2510,21 @@ mod tests {
 
         // 工作区：M 一份交付物、?? 新增一份源、D 删一份交付物、R 改名一份交付物、
         // M 一份无关源（只进 ⑮ 的红清单，不进计数）
-        write("presets/delivery/mkp/presets/A1-fast.toml", b"v2");
+        write(
+            "preset-data/production/delivery/mkp/presets/A1-fast.toml",
+            b"v2",
+        );
         write("presets/registry/new.toml", b"new");
         write("src/lib.rs", b"code v2");
-        std::fs::remove_file(dir.path().join("presets/delivery/mkp/presets/gone.toml")).unwrap();
+        std::fs::remove_file(
+            dir.path()
+                .join("preset-data/production/delivery/mkp/presets/gone.toml"),
+        )
+        .unwrap();
         git(&[
             "mv",
-            "presets/delivery/mkp/presets/old-name.toml",
-            "presets/delivery/mkp/presets/new-name.toml",
+            "preset-data/production/delivery/mkp/presets/old-name.toml",
+            "preset-data/production/delivery/mkp/presets/new-name.toml",
         ]);
 
         let (item, added, changed, removed) = git_clean_at(dir.path());
@@ -2508,8 +2537,8 @@ mod tests {
         assert!(
             item.affected_files
                 .iter()
-                .all(|p| !p.starts_with("presets/delivery/")),
-            "⑮ 的红清单仍排除 presets/delivery/（交付产物不拦自己）：{:?}",
+                .all(|p| !p.starts_with("preset-data/production/delivery/")),
+            "⑮ 的红清单仍排除 preset-data/production/delivery/（交付产物不拦自己）：{:?}",
             item.affected_files
         );
         assert!(

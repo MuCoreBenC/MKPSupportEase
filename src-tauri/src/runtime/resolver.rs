@@ -3,7 +3,7 @@
 //! # 三张牌照（`docs/RESOURCE-ADDRESSING-ROADMAP.md` §0）
 //!
 //! ```text
-//! 生成器：  "我把东西生产出来。"      → 唯一出口 presets/delivery/
+//! 生成器：  "我把东西生产出来。"      → 唯一出口 preset-data/production/delivery/
 //! Resolver："它在哪里？"             → 本模块
 //! 业务层：  "我要它。"               → 只说 ResourceRef，永不拼路径
 //! 下载器：  "好，我去拿。"（管道）    → Resolver 不管下载、缓存、重试、SHA
@@ -484,9 +484,9 @@ mod tests {
     }"#;
 
     const GITHUB_DELIVERY: &str =
-        "https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/presets/delivery";
+        "https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/preset-data/production/delivery";
     const GITEE_DELIVERY: &str =
-        "https://gitee.com/MuCoreBenC/MKPSupportEase/raw/main/presets/delivery";
+        "https://gitee.com/MuCoreBenC/MKPSupportEase/raw/main/preset-data/production/delivery";
 
     fn resolver_for(delivery: &str) -> SourceResolver {
         SourceResolver::from_bootstrap(delivery, DELIVERY_MANIFEST.as_bytes())
@@ -552,6 +552,12 @@ mod tests {
     #[test]
     fn golden_addresses_match_the_address_table() {
         let r = resolver_for(GITHUB_DELIVERY);
+        let shared = |kind: &str, path: &str, name: &str| {
+            let mut e = mk_entry(kind, path, name);
+            e.remote_path = Some(format!("presets/{}", path));
+            e.remote_root = Some("repo".to_owned());
+            e
+        };
 
         // —— MKP 预设（B 类：delivery/ 里面）——
         let addr = r
@@ -563,7 +569,7 @@ mod tests {
             .expect("该解析得出");
         assert_eq!(
             addr.remote(),
-            Some("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/presets/delivery/mkp/presets/A1-fast.toml")
+            Some("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/preset-data/production/delivery/mkp/presets/A1-fast.toml")
         );
         assert_eq!(
             addr.local(),
@@ -572,7 +578,7 @@ mod tests {
 
         // —— BBS / 图标 / 模型（A 类：assets/ 在 delivery 外面，filesRoot ".." 跳出去）——
         let bbs = r
-            .resolve(ResourceRef::Entry(&mk_entry(
+            .resolve(ResourceRef::Entry(&shared(
                 "bbs_config",
                 "assets/bbs/Process/0.2mm/MKPProcess A1 0.2 0.10.json",
                 "MKPProcess A1 0.2 0.10.json",
@@ -583,7 +589,7 @@ mod tests {
             Some("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/presets/assets/bbs/Process/0.2mm/MKPProcess%20A1%200.2%200.10.json")
         );
         let icon = r
-            .resolve(ResourceRef::Entry(&mk_entry(
+            .resolve(ResourceRef::Entry(&shared(
                 "icon",
                 "assets/icons/a1.svg",
                 "a1.svg",
@@ -594,7 +600,7 @@ mod tests {
             Some("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/presets/assets/icons/a1.svg")
         );
         let model = r
-            .resolve(ResourceRef::Entry(&mk_entry(
+            .resolve(ResourceRef::Entry(&shared(
                 "model",
                 "assets/models/Precise_Calibration.3mf",
                 "Precise_Calibration.3mf",
@@ -608,27 +614,27 @@ mod tests {
         // —— 交付元数据（锚 = 交付根自己）——
         assert_eq!(
             r.resolve(ResourceRef::Catalog).expect("该解析得出").remote(),
-            Some("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/presets/delivery/catalog.json")
+            Some("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/preset-data/production/delivery/catalog.json")
         );
         assert_eq!(
             r.resolve(ResourceRef::Manifest).expect("该解析得出").remote(),
-            Some("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/presets/delivery/manifest.json")
+            Some("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/preset-data/production/delivery/manifest.json")
         );
         assert_eq!(
             r.resolve(ResourceRef::Release).expect("该解析得出").remote(),
-            Some("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/presets/delivery/release.json")
+            Some("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/preset-data/production/delivery/release.json")
         );
         assert_eq!(
             r.resolve(ResourceRef::ReleasePreview)
                 .expect("该解析得出")
                 .remote(),
-            Some("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/presets/delivery/release-preview.json")
+            Some("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/preset-data/production/delivery/release-preview.json")
         );
         assert_eq!(
             r.resolve(ResourceRef::Content("machine_catalog.json"))
                 .expect("该解析得出")
                 .remote(),
-            Some("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/presets/delivery/content/machine_catalog.json")
+            Some("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/preset-data/production/delivery/content/machine_catalog.json")
         );
 
         // —— Gitee 镜像：同一份 Manifest，换 host 只换 host（相对引用的意义）——
@@ -641,11 +647,11 @@ mod tests {
             )))
             .expect("该解析得出")
             .remote(),
-            Some("https://gitee.com/MuCoreBenC/MKPSupportEase/raw/main/presets/delivery/mkp/presets/A1-fast.toml")
+            Some("https://gitee.com/MuCoreBenC/MKPSupportEase/raw/main/preset-data/production/delivery/mkp/presets/A1-fast.toml")
         );
         assert_eq!(
             g.resolve(ResourceRef::Release).expect("该解析得出").remote(),
-            Some("https://gitee.com/MuCoreBenC/MKPSupportEase/raw/main/presets/delivery/release.json")
+            Some("https://gitee.com/MuCoreBenC/MKPSupportEase/raw/main/preset-data/production/delivery/release.json")
         );
     }
 

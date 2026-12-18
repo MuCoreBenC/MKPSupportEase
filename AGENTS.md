@@ -6,7 +6,9 @@
 ## 1. 权威源在 `presets/`
 
 - 参数唯一来源是 `presets/` 下的源 TOML（机型 / 参数 / 套餐 / 资产）。
-- `presets/delivery/` 是生成产物；`crates/preset/assets/presets/` 是入库产物真字节。
+- **唯一正式交付面是 `preset-data/production/delivery/`**（全部由单一生成器从 `presets/` 一次产出）。
+- `crates/preset/assets/presets/` 与 `src-tauri/src/runtime/catalog.generated.json` 是同一次生成产出的随包产物。
+- 旧 `presets/delivery/` 交付链已彻底退役（2026-12-18），不保留兼容投影。
 - 可以直接改源 TOML，不必先开工作台；改完走 §2。
 - 只改产物不改源 ⇒ 下次生成会覆盖。`presets diff` 能看出"产物与源不同源"。
 
@@ -16,13 +18,15 @@
 - 不许在资产目录自造文件：`presets/assets/**` 里的交付字节必须在 `assets.toml` 有条目，
   SHA / size 只能由字节生成，不许手填。`guides/source/**`、`.anno.json`、`.DS_Store`
   是保留源稿；引导图的压缩 / 渲染派生稿只能从已登记成品名派生。
-- `assets.toml`、启用的 `machines/*.toml`、`bundles.toml` 一改，必须同笔更新
-  `preset-data/production/delivery/catalog.json` 与 `manifest.json`。
-  唯一同步出口是 `npm run presets:sync-assets`；不许手工改交付目录和清单。
+- `assets.toml`、启用的 `machines/*.toml`、`bundles.toml` 一改，必须通过单一生成器
+  重新生成正式的 `preset-data/production/delivery/{catalog,manifest,source}.json`、
+  `mkp/presets/*.toml`、随包 `crates/preset/assets/presets/*.toml` 与
+  `src-tauri/src/runtime/catalog.generated.json`；不许手工改交付目录和清单。
   交付空间只有 `production`：分支即隔离，不再有 development / testing 空间。
-- 闸：`check-file-truth.mjs`（`npm run lint`）拦未登记文件、手填摘要与半状态；
-  `scripts/hooks/pre-commit` 闸⑧检测资产源暂存后调用同一生成器并暂存生成物。
-  工作台资产库只是这张台账的编辑器，保存后仍需遵守这条同笔提交规则。
+- 唯一发布入口：`npm run preset:publish`（默认预演零写入；`--confirm` 生成→检查→提交→
+  快进推送当前功能分支；只允许功能分支，禁止 main / force）。
+- 闸：`check-file-truth.mjs`、`check-data-spaces.mjs` 等只读检查；`scripts/hooks/pre-commit`
+  闸⑧只检查、不自动生成/修改产物。生成器失败或检查失败就停，不许自动改生成物凑绿。
 - AI 改过预设源 TOML / 交付字节后，必须同笔生成、对齐发布凭据（工作台「更新发布凭据」或
   `presets generate`）、跑 `presets verify`；不许手改 `manifest.json`，也不许把
   「凭据失效」当成可发布的正常状态。
@@ -105,20 +109,22 @@ presets verify     # catalog / manifest / 账本 / SHA 一致性
 
 ## 3. 发布元数据只能由命令产生
 
-不许手改 `presets/delivery/catalog.json`、`manifest.json`、`publish-serial.json`，
-也不许伪造 `revision` / `publishSerial` / `catalogId`。它们只由 `presets generate`（沿用）
-与 `presets publish`（分配）产生。
+不许手改 `preset-data/production/delivery/catalog.json`、`manifest.json`、
+`preset-data/production/publish-tag.json`，也不许伪造 `revision` / `catalogId`。
+它们只由单一生成器与 `preset:publish` 发布事务产生。
 
 ## 3.5 三层生成物不许顺手带上
 
 ```text
-presets/…（源）→ crates/preset/assets/presets/*（include_str! 进客户端）
-              → presets/delivery/**（客户端 Bootstrap 读的那一份）
+presets/…（唯一权威源）→ 单一生成器一次产出：
+  preset-data/production/delivery/**（唯一正式交付面，客户端 bootstrap 读它）
+  crates/preset/assets/presets/*（include_str! 随包）
+  src-tauri/src/runtime/catalog.generated.json（随包 catalog）
 ```
 
 - 测试时生成过、不想发 ⇒ `git restore`，别提交。
-- 真要发 ⇒ `npm run presets -- publish`（分配序号 + 目录与账本同一笔提交）。
-- 闸：`npm run check:artifacts`（pre-push + CI）。正式发布只有 `presets publish` 一条路。
+- 真要发 ⇒ `npm run preset:publish -- --confirm`（生成 → 检查 → 目录与账本同一笔提交 → 快进推送功能分支）。
+- 闸：`npm run check:artifacts`（pre-push + CI）。预设正式发布只有 `preset:publish` 一条路；软件发版只有 `ship`。
 
 ## 4. 序号只由发布推进
 
@@ -176,7 +182,8 @@ presets/…（源）→ crates/preset/assets/presets/*（include_str! 进客户�
 ## 5. 发布前与发布时
 
 - 发布只 stage 白名单路径；无关改动不许混进来。
-- 先 `presets publish --dry-run`，把结果给人看，**等明确授权**再真发。
+- 先 `npm run preset:publish`（默认预演：检查 + 差异 + 远端状态，零写入），把结果给人看，
+  **等明确授权**再 `--confirm`。
 - 失败保留现场，按 `docs/PRESET-WORKFLOW.md` 处理；不许为"让它过去"而放宽闸门、改测试、
   手工补元数据。
 
@@ -186,7 +193,7 @@ presets/…（源）→ crates/preset/assets/presets/*（include_str! 进客户�
 
 | | 做什么 | tag | 安装包 | 写 `release.json` |
 |---|---|---|---|---|
-| **数据发布** `presets publish` | 预设目录换代、序号 +1 | 否 | 否 | 否 |
+| **数据发布** `npm run preset:publish` | 预设目录换代、发布身份/账本 | 否 | 否 | 否 |
 | **软件发版** `npm run ship` | 冻结源码 → 多平台构建 → 暂存 → 清单 PR → **最后封版打 tag** | 是（封版时） | 是 | 是 |
 
 - 代码里的确认位：`TxOptions.confirmed` / `ReleaseOptions.confirmed` 默认 `false`，

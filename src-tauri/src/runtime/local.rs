@@ -3969,7 +3969,7 @@ mod tests {
         let user = tempfile::tempdir().unwrap();
         let file = entry_bytes("A1-standard.toml", "涂胶宽度 = 1.0\n");
         let id = crate::runtime::source_identity::parse_identity(
-            "https://gitee.com/MuCoreBenC/MKPSupportEase/raw/main/presets/delivery/source.json",
+            "https://gitee.com/MuCoreBenC/MKPSupportEase/raw/main/preset-data/production/delivery/source.json",
         )
         .unwrap();
 

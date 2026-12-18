@@ -12,7 +12,7 @@
 //! ```
 //!
 //! 客户端从 `http://127.0.0.1:8787/delivery` 拿到的是**真编出来的包**，走的是 catalog /
-//! SHA / 下载 / 安装那条真链，只是"云端"在本机。`presets/delivery/` 一个字节不动，
+//! SHA / 下载 / 安装那条真链，只是"云端"在本机。`preset-data/production/delivery/` 一个字节不动，
 //! 不打 tag、不推远端、不建 Release。
 //!
 //! # 为什么必须收走编译产物
