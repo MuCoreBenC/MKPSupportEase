@@ -250,6 +250,15 @@ test('推送范围只算本次新推的提交，不算分支累计历史', () =>
     )
     assert.deepEqual(res.files, ['docs/c.md'])
     assert.equal(res.context, 'existing-branch')
+
+    // `git push origin HEAD:refs/heads/feat/x` 时 pre-push 的 local_ref 是 HEAD（实测），
+    // 分支判断必须看 remote_ref，否则变更范围会被误判为空、所有检查被跳过。
+    const viaHead = pushRangeFiles(
+      [{ localRef: 'HEAD', localSha: c, remoteRef: 'refs/heads/feat/x', remoteSha: b }],
+      { repo: r.dir },
+    )
+    assert.deepEqual(viaHead.files, ['docs/c.md'])
+    assert.equal(viaHead.context, 'existing-branch')
   } finally {
     r.cleanup()
   }

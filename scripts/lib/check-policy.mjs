@@ -509,7 +509,9 @@ export function pushRangeFiles(refs, opts = {}) {
       notes.push(`删除引用：${ref.remoteRef}`)
       continue
     }
-    if (!ref.localRef.startsWith('refs/heads/')) {
+    /* 目标引用才决定这是不是分支推送：`git push origin HEAD:refs/heads/x` 时
+       git 传进来的 local_ref 就是 "HEAD"，不能拿它判断（实测 2026-12-18）。 */
+    if (!ref.remoteRef.startsWith('refs/heads/')) {
       notes.push(`非分支引用（不按代码变更检查）：${ref.remoteRef}`)
       continue
     }
