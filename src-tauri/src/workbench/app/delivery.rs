@@ -2379,6 +2379,44 @@ pub fn write_generated_meta(delivery_root: &Path, book: &Book<'_>) -> Result<(),
     Ok(())
 }
 
+/// **普通同步快照的发布索引补齐**：目录已有正式索引（已发布过）时，按当前交付文件
+/// 补齐缺失/内容变化版本的 assetReleases，避免功能分支快照因索引缺项/旧 SHA 被下载闸拒绝。
+///
+/// 只更新目录内元数据：不读写发布账本、不改正式 Tag 账本、不创建真实 Git Tag；
+/// 未发布过的目录（没有 publishedAt 或索引为空）保持空索引，客户端走 IndexNotReady 回退。
+pub fn reconcile_asset_releases(delivery_root: &Path) -> Result<usize, AppError> {
+    let path = delivery_root.join(NEW_CATALOG_FILE);
+    let bytes = std::fs::read(&path)?;
+    let catalog = crate::runtime::Catalog::parse(&bytes)?;
+    let Some(published_at) = catalog.published_at.clone() else {
+        return Ok(0);
+    };
+    if catalog.asset_releases.is_empty() {
+        return Ok(0);
+    }
+    let commit_sha = catalog
+        .asset_releases
+        .iter()
+        .rev()
+        .find(|r| !r.commit_sha.is_empty())
+        .map(|r| r.commit_sha.clone())
+        .unwrap_or_default();
+    let before = catalog.asset_releases.clone();
+    let next = crate::runtime::asset_release::build_releases_for_publish(
+        &catalog,
+        &commit_sha,
+        &published_at,
+    );
+    if next == before {
+        return Ok(0);
+    }
+    let added = next.len().saturating_sub(before.len());
+    let mut updated = catalog;
+    updated.set_asset_releases(next);
+    crate::fsx::atomic::atomic_write(&path, updated.to_pretty_json()?.as_bytes())?;
+    Ok(added)
+}
+
 /// **只重算 catalog.json**（不动 manifest / source）—— [`publish_into`] 的目录那一半。
 ///
 /// 为什么生成也要它（作者 2026-10-03）：`wb_generate` 直接把新产物写进交付根，

@@ -82,6 +82,8 @@ fn run_cli() -> Result<i32, AppError> {
     let no_review = rest.iter().any(|a| a == "--no-review");
     /* `verify --allow-unpublished`：功能分支普通同步允许「已生成、尚未正式发布」快照。 */
     let allow_unpublished = rest.iter().any(|a| a == "--allow-unpublished");
+    /* `generate --reconcile-index`：普通同步补齐已发布目录的 assetReleases（不动账本/Tag）。 */
+    let reconcile_index = rest.iter().any(|a| a == "--reconcile-index");
     /* `reload --force`：确认丢弃影子树里未保存的编辑（2026-11-01） */
     let force = rest.iter().any(|a| a == "--force");
 
@@ -94,7 +96,7 @@ fn run_cli() -> Result<i32, AppError> {
             Ok(0)
         }
         "check" => cmd_check(),
-        "generate" => cmd_generate(all),
+        "generate" => cmd_generate(all, reconcile_index),
         "credentials" => cmd_credentials(),
         "diff" => cmd_diff(),
         "verify" => cmd_verify(allow_unpublished),
@@ -275,7 +277,7 @@ fn cmd_check() -> Result<i32, AppError> {
 }
 
 /// **生成**：跑生成器刷新交付产物与目录。**不推进发布序号**。
-fn cmd_generate(all: bool) -> Result<i32, AppError> {
+fn cmd_generate(all: bool, reconcile_index: bool) -> Result<i32, AppError> {
     let mut ctx = open_ctx()?;
     let scope = if all {
         app_pkg::Scope::All
@@ -285,6 +287,10 @@ fn cmd_generate(all: bool) -> Result<i32, AppError> {
     let report = app_pkg::generate(&mut ctx, &scope)?;
     // 生成之后重算目录（与工作台同一条：内容与目录不许各说一代）
     let root = delivery_root(&ctx);
+    let mut reconciled = 0usize;
+    if reconcile_index {
+        reconciled = app_pkg::delivery::reconcile_asset_releases(&root)?;
+    }
     let written = report.written.len();
     let unchanged = report.unchanged.len();
     let tag = publish_book::load(&root)?.and_then(|b| b.latest_tag);
@@ -301,8 +307,18 @@ fn cmd_generate(all: bool) -> Result<i32, AppError> {
             "written": report.written,
             "unchanged": report.unchanged,
             "skipped": report.skipped,
+            "reconciledReleases": reconciled,
             "publishTag": tag,
-            "summary": format!("新写 {written} 份、未变 {unchanged} 份；身份未推进"),
+            "summary": format!(
+                "新写 {written} 份、未变 {unchanged} 份；{}；身份未推进",
+                if reconcile_index && reconciled > 0 {
+                    format!("补齐发布索引 {reconciled} 条")
+                } else if reconcile_index {
+                    "发布索引已完整".to_owned()
+                } else {
+                    "未补发布索引".to_owned()
+                }
+            ),
         }),
         0,
     )

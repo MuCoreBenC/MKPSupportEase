@@ -357,10 +357,13 @@ fn base_of(client: &str) -> String {
 }
 
 /// 计算下一代的系列序号：沿用同基准已有版本的最大第四段 +1，没有则从 0 起。
-fn next_series(existing: &[AssetRelease], kind: AssetKind, key: &str, base: &str) -> u64 {
+///
+/// ★ 序号是 **Tag 命名空间全局** 的（见 [`build_releases_for_publish`]），不是按 asset_key
+///   各自从 0 起：Tag 不能重名，否则第二种资产会被「Tag 已存在」静默跳过发布索引。
+fn next_series(existing: &[AssetRelease], kind: AssetKind, base: &str) -> u64 {
     existing
         .iter()
-        .filter(|r| r.asset_kind == kind && r.asset_key == key)
+        .filter(|r| r.asset_kind == kind)
         .filter_map(|r| parse_mkp_version(&r.version))
         .filter(|(b, _)| *b == base)
         .map(|(_, n)| n)
@@ -393,11 +396,14 @@ pub fn tag_content_conflict<'a>(
 }
 
 /// 切片器同一天的下一个修订号：首条无后缀，第二条起 `.2`、`.3`。
-fn next_slicer_revision(existing: &[AssetRelease], key: &str, date: &str) -> Option<u32> {
+///
+/// ★ 与 MKP 同理，修订号在切片器 Tag 命名空间内全局递增（不按 asset_key 分开数），
+///   否则多机型会撞上同一个 `slicer-YYYYMMDD` Tag 并被静默跳过。
+fn next_slicer_revision(existing: &[AssetRelease], date: &str) -> Option<u32> {
     let mut max_rev = None;
     for r in existing
         .iter()
-        .filter(|r| r.asset_kind == AssetKind::Slicer && r.asset_key == key)
+        .filter(|r| r.asset_kind == AssetKind::Slicer)
     {
         let (d, rev) = parse_slicer_version(&r.version)?;
         if d == date {
@@ -452,7 +458,7 @@ pub fn build_releases_for_publish(
         if has_same_content(&out, AssetKind::Mkp, &key, &sha) {
             continue;
         }
-        let series = next_series(&out, AssetKind::Mkp, &key, &base);
+        let series = next_series(&out, AssetKind::Mkp, &base);
         let version = format!("{base}.{series}");
         let tag = tag_of(AssetKind::Mkp, &version);
         if out.iter().any(|r| r.tag == tag) {
@@ -487,7 +493,7 @@ pub fn build_releases_for_publish(
             /* 发布时间不可解析 ⇒ 不编造日期身份，也不拿 mtime 顶替。 */
             continue;
         };
-        let Some(rev) = next_slicer_revision(&out, &key, &date) else {
+        let Some(rev) = next_slicer_revision(&out, &date) else {
             continue;
         };
         let version = match rev {

@@ -211,7 +211,7 @@ export function presetGenerateStep(kind = 'fast') {
     label: kind === 'fast' ? '生成预设交付产物' : '正式发布·生成',
     kind,
     cmd: 'node',
-    args: [...PRESET_CLI, 'generate', '--all'],
+    args: [...PRESET_CLI, 'generate', '--all', ...(kind === 'fast' ? ['--reconcile-index'] : [])],
   }
 }
 
