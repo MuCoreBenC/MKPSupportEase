@@ -140,6 +140,7 @@ pub fn config_value(cfg: &TomlConfig, config_key: &str) -> Option<ConfigVal> {
         "GlueEdgeLift" => ConfigVal::F64(w.glue_edge_lift),
         "GlueEdgeSkipEnabled" => ConfigVal::Bool(w.glue_edge_skip_enabled.unwrap_or(false)),
         "GlueEdgeSkipMargin" => ConfigVal::F64(w.glue_edge_skip_margin),
+        "GlueContactRegionOnly" => ConfigVal::Bool(w.glue_contact_region_only),
         "PrimeTriggerLayers" => ConfigVal::I64(w.prime_trigger_layers),
         "PrimeEnabled" => ConfigVal::Bool(w.prime_enabled),
         "DiskStaggerMode" => ConfigVal::Str(w.disk_stagger_mode.clone()),

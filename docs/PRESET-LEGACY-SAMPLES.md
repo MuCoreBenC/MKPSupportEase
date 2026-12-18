@@ -1,12 +1,13 @@
-# 旧版 / 不兼容预设测试样本（development only）
+# 旧版 / 不兼容预设测试样本
 
-> 用途：实际下载历史批次或写入隔离数据根，验证「普通更新 / 移入回收站并更新 / 无法定位」的机械规则。
-> 全部仅存在于 development 空间或显式指定的隔离数据根；不改 `presets/delivery`、不碰真实用户数据。
+> 用途：写入显式指定的隔离数据根，验证「普通更新 / 移入回收站并更新 / 无法定位」的机械规则。
+> 样本配方在 `presets/development-fixtures/history-samples.json`（"development"只是通道名，不是数据空间），
+> 结构判据用的真实 TOML 在 `crates/preset/tests/fixtures/legacy-history/`。
+> 不改 `presets/delivery`、不碰真实用户数据；development 数据空间已删除。
 
-## 1. 历史预设版本弹窗里的样本
+## 1. 历史样本配方
 
-`presets/development-fixtures/history-samples.json` 定义样本，`scripts/make-development-snapshot.mjs` 生成到
-`preset-data/development/delivery`。打开「历史预设版本」弹窗可看到三个历史批次：
+`presets/development-fixtures/history-samples.json` 定义三个历史批次的样本配方：
 
 | 历史批次 | 说明 |
 | --- | --- |

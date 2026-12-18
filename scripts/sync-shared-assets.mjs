@@ -1,4 +1,4 @@
-/** 从唯一人工源同步共享资产到三个新架构空间。 */
+/** 从唯一人工源同步共享资产到正式交付空间。 */
 import { DATA_SPACES, syncSharedAssets } from './lib/shared-assets.mjs'
 
 const root = process.cwd()

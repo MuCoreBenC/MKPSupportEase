@@ -21,8 +21,8 @@ use super::platforms::{planned_artifacts, ArtifactFact, PRODUCT, TAG_PREFIX};
 
 /// 正式版清单落点。
 pub const RELEASE_INFO_REL: &str = "presets/delivery/release.json";
-/// 预览版清单落点（新架构 development 空间；与正式版**互不覆盖**）。
-pub const RELEASE_PREVIEW_REL: &str = "preset-data/development/delivery/release-preview.json";
+/// 预览版清单落点（与正式版同在 production 交付目录，靠文件名互不覆盖）。
+pub const RELEASE_PREVIEW_REL: &str = "preset-data/production/delivery/release-preview.json";
 
 /// **断代线**（M6）：从这一版起 `release.json` 的 URL 一律来自 Gitee Release。
 /// 与 `scripts/check-release-source.mjs` 里的那份副本必须同值。
@@ -36,8 +36,8 @@ pub fn info_rel(channel: UpdateChannel) -> &'static str {
     }
 }
 
-/// 发布的基底与落地配置。stable 钉 `origin/main`；preview 用当前工作分支，
-/// 清单写入 development 空间。两者都不写旧 `presets/delivery/release-preview.json`。
+/// 发布的基底与落地配置。stable 钉 `origin/main`；preview 用当前工作分支。
+/// 两份清单都落在 production 交付目录（靠文件名区分），不再有 development 空间。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReleaseBase {
     /// 冻结源码 / 清单读取的 git ref
@@ -62,7 +62,7 @@ pub fn release_base(channel: UpdateChannel, source_branch: &str) -> ReleaseBase 
         UpdateChannel::Preview => ReleaseBase {
             ref_name: source_branch.to_owned(),
             source_branch: source_branch.to_owned(),
-            space: "development",
+            space: "production",
             manifest_rel: RELEASE_PREVIEW_REL,
         },
     }
@@ -430,7 +430,7 @@ mod tests {
     }
 
     #[test]
-    fn preview_base_is_current_branch_and_development_space() {
+    fn preview_base_is_current_branch_and_production_space() {
         use crate::runtime::release_info::UpdateChannel;
 
         let stable = release_base(UpdateChannel::Stable, "feat/preset-versioning-rework");
@@ -441,11 +441,11 @@ mod tests {
         let preview = release_base(UpdateChannel::Preview, "feat/preset-versioning-rework");
         assert_eq!(preview.ref_name, "feat/preset-versioning-rework");
         assert_eq!(preview.source_branch, "feat/preset-versioning-rework");
-        assert_eq!(preview.space, "development");
+        assert_eq!(preview.space, "production");
         assert_eq!(preview.manifest_rel, RELEASE_PREVIEW_REL);
         assert_eq!(
             preview.manifest_rel,
-            "preset-data/development/delivery/release-preview.json"
+            "preset-data/production/delivery/release-preview.json"
         );
         assert_ne!(
             preview.manifest_rel,

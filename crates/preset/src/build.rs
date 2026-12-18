@@ -305,6 +305,7 @@ pub fn build(
     ir.glue.edge_lift = cfg.wiping.glue_edge_lift;
     ir.glue.edge_skip_enabled = cfg.wiping.glue_edge_skip_enabled;
     ir.glue.edge_skip_margin = cfg.wiping.glue_edge_skip_margin;
+    ir.glue.contact_region_only = cfg.wiping.glue_contact_region_only;
     ir.glue.sparse_ratio = cfg.wiping.glue_sparse_ratio;
     ir.glue.pass_count = cfg.wiping.glue_pass_count;
     if ir.glue.pass_count == 0 {

@@ -238,7 +238,7 @@ mod tests {
             &id(
                 "gitee",
                 "mucorebenc/mkpsupportease",
-                "feat/preset-versioning-rework/preset-data/development/delivery",
+                "feat/preset-versioning-rework/preset-data/production/delivery",
             ),
         )
         .unwrap();

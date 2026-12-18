@@ -119,6 +119,7 @@ pub const EDITABLE_KEYS: &[(&str, &str)] = &[
     ("wiping", "glue_edge_lift"),
     ("wiping", "glue_edge_skip_enabled"),
     ("wiping", "glue_edge_skip_margin"),
+    ("wiping", "glue_contact_region_only"),
     ("wiping", "prime_trigger_layers"),
     ("wiping", "prime_enabled"),
     ("wiping", "disk_stagger_mode"),

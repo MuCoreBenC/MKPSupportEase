@@ -58,6 +58,7 @@ disk_stagger_mode = "off" # 圆盘错开模式(off/on/auto)
 disk_stagger_swing_mode = "spiral" # 圆盘摆动模式(spiral/oscillate)
 fan_speed = 255 # 风扇速度 范围:0~255
 fast_tower_mode = "fast" # 擦料塔模式
+glue_contact_region_only = false # 仅在模型接触区域涂胶
 glue_edge_lift = 0.5 # 涂胶边缘抬升(mm) 范围:0~20
 glue_edge_lines = 1 # 边缘带条数 范围:0~6
 glue_edge_skip_enabled = false # 启用边缘带支撑免抬

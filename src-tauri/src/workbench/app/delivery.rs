@@ -3994,6 +3994,9 @@ mod tests {
             .expect("入库的交付面 catalog 读得出来");
         rebuilt.published_at = on_disk.published_at.clone();
         rebuilt.catalog_id = on_disk.catalog_id.clone();
+        /* 资产来源快照同样是 git 事件的痕迹（提交号 / 分支 / dirty），重建算不出。
+         * 与 published_at / catalog_id 同一口径：从入库那份补回，不参与一致性判定。 */
+        rebuilt.asset_source_snapshots = on_disk.asset_source_snapshots.clone();
         /* 交付面还要走同一道旧端兼容投影，否则测的是"未投影的重建"，与入库产物必差。 */
         rebuilt.project_for_delivery();
         assert_eq!(

@@ -3064,6 +3064,33 @@ pinned = false
 zeroSemantics = "LiteralZero"
 
 [[params]]
+key = "wiping.glue_contact_region_only"
+configKey = "GlueContactRegionOnly"
+tomlKey = "glue_contact_region_only"
+jsonKey = "glue_contact_region_only"
+label = "仅在模型接触区域涂胶"
+labelEn = "Glue only at model contact"
+labelJa = "モデル接触領域のみに塗布"
+labelTw = "僅在模型接觸區域塗膠"
+desc = "开启后只涂模型实际压住的支撑区域，不按顶部层数整层涂。"
+descEn = "On: glue only where the model presses the support, not whole top layers."
+descJa = "オンにすると、モデルが接するサポート領域のみに塗布し、上部の層数で一括塗布しません。"
+descTw = "開啟後只塗模型實際壓住的支撐區域，不按頂部層數整層塗。"
+tomlComment = "仅在模型接触区域涂胶"
+valueType = "bool"
+uiComponent = "switch"
+defaultValue = false
+scope = "universal"
+section = "wiping"
+layout = { "order" = 6.72, "sectionId" = "glue_ironing" }
+choices = []
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+zeroSemantics = "NotApplicable"
+
+[[params]]
 key = "wiping.min_support_interface_enabled"
 configKey = "MinSupportInterfaceEnabled"
 tomlKey = "min_support_interface_enabled"

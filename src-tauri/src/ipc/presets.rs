@@ -2019,9 +2019,9 @@ mod tests {
             "bundled 档不进客户端菜单"
         );
 
-        // —— 参数元信息：全部 122 条，含废弃 ——
+        // —— 参数元信息：全部 123 条，含废弃 ——
         let meta = param_meta_dto(&catalog);
-        assert_eq!(meta.len(), 122, "实测 122 条字段定义，一条不少");
+        assert_eq!(meta.len(), 123, "实测 123 条字段定义，一条不少");
         let offset_x = meta
             .iter()
             .find(|p| p.key == "toolhead.offset.x")

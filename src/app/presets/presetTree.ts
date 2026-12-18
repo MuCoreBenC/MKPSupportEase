@@ -670,8 +670,8 @@ export function identityRefOf(key: string | null | undefined): string | null {
 }
 
 /**
- * 详情里分支的短显：分支名后面跟着数据空间路径时只留分支部分。
- * `feat/x/preset-data/development/delivery` → `feat/x`；完整值仍由调用方保留供悬停。
+ * 详情里分支的短显：分支名后面跟着交付路径时只留分支部分。
+ * `feat/x/preset-data/production/delivery` → `feat/x`；完整值仍由调用方保留供悬停。
  */
 export function shortBranchOf(ref: string | null | undefined): string | null {
   if (!ref) return null

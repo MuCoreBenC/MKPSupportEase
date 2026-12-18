@@ -16,6 +16,7 @@
 )]
 
 mod classifier;
+mod contact_region;
 mod delete_wipe;
 mod edge_band;
 mod glue_block;
@@ -246,6 +247,17 @@ pub fn first_pass(
     if !material.effective_material.is_empty() {
         ir_data.filament.filament_type = material.effective_material;
     }
+
+    /* 仅接触区涂胶：涂胶写在层开头，此刻上层模型挤出还没扫到，
+     * 所以主扫描之前先看一遍全文，按层建挤出索引。开关关着则一行都不扫。 */
+    let contact_index = if ir_data.glue.contact_region_only {
+        Some(contact_region::build_index(
+            content,
+            ir_data.machine.nozzle_diameter,
+        ))
+    } else {
+        None
+    };
 
     let mut layer_height_index: HashMap<ZKey, LayerHeightIndex> = HashMap::new();
     let mut layer_feature_map: HashMap<ZKey, bool> = HashMap::new();
@@ -1375,7 +1387,29 @@ pub fn first_pass(
                     under_cfg.as_ref().map(|(grid, mm)| (grid, *mm)),
                 ))
             };
-            let layer_iface: &[String] = banded.as_deref().unwrap_or(&iface);
+            let base_iface: &[String] = banded.as_deref().unwrap_or(&iface);
+
+            /*
+             * 仅接触区涂胶：把本层涂胶段裁到真实接触区。开关关着时 base_iface 原样借用，
+             * 不改一个字节。底面涂胶是独立的一层，沿用未裁剪的 base，不受本开关影响。
+             *
+             * 查哪一层：涂胶写在层 N+1 开头、涂的是层 N 的支撑面，压住它的模型是
+             * N+1 层的挤出（current_layer_height）。实测 golden：N+1 层模型胶囊与
+             * 支撑面中心线距离在半线宽量级（有交集），N 层墙则相距 2–4mm（无交集）。
+             */
+            let clipped: Option<Vec<String>> = if ir_data.glue.contact_region_only {
+                let upper = contact_index
+                    .as_ref()
+                    .and_then(|idx| idx.get(&ZKey(current_layer_height)));
+                Some(contact_region::clip_iface(
+                    base_iface,
+                    upper,
+                    ir_data.machine.nozzle_diameter,
+                ))
+            } else {
+                None
+            };
+            let layer_iface: &[String] = clipped.as_deref().unwrap_or(base_iface);
 
             // 底面涂胶：主涂胶前深拷贝 iface（write_glue_lines 会改输入）
             let mut bottom_glue_iface_copy: Option<Vec<String>> = None;
@@ -1386,7 +1420,7 @@ pub fn first_pass(
                         .support_layer_z_set
                         .contains_key(&layer_key(last_layer_height - layer_thickness));
                 if !skip {
-                    bottom_glue_iface_copy = Some(layer_iface.to_vec());
+                    bottom_glue_iface_copy = Some(base_iface.to_vec());
                 }
             }
 

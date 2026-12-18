@@ -6,7 +6,7 @@
  *
  * 用法：
  *   node scripts/check-local-catalog.mjs
- *   node scripts/check-local-catalog.mjs --source preset-data/development/delivery/catalog.json
+ *   node scripts/check-local-catalog.mjs --source preset-data/production/delivery/catalog.json
  *   node scripts/check-local-catalog.mjs --json
  */
 import { existsSync, readFileSync } from 'node:fs'

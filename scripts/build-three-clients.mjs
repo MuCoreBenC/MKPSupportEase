@@ -53,7 +53,6 @@ if (has('--help') || has('-h')) {
   npm run build:three -- --dry-run          只打印计划
   npm run build:three -- --force            已存在也重编
   npm run build:three -- --only 7           只编其中一个号（断点续跑用）
-  npm run build:three -- --presets          编完顺手生成 development 测试预设
   npm run build:three -- --only 8 --features compat-probe-limited --out-name probe-limited-preview.8
                                             编一个结构能力真的不同的测试客户端`)
   process.exit(0)
@@ -193,10 +192,3 @@ try {
   console.log(`\n版本号已停回 ${from}`)
 }
 
-if (has('--presets')) {
-  console.log('\n== 生成 development 测试预设')
-  execFileSync('node', ['scripts/make-development-snapshot.mjs', '--from', from], {
-    cwd: ROOT,
-    stdio: 'inherit',
-  })
-}

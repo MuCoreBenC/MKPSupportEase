@@ -1,16 +1,14 @@
-//! 构建期唯一数据空间选择 + 运行时源覆盖校验（M0）。
+//! 构建期唯一数据空间 + 运行时源覆盖校验。
 //!
-//! `production` / `development` / `testing` 是**数据空间名**，不是资产身份，
-//! 也不参与兼容规则（见 docs/PRESET-DATA-SPACES-SPEC.md §1.2、§5）。
+//! 交付空间只有 `production`（main 分支的 `preset-data/production/delivery/`）；
+//! 分支本身就是隔离，不再叠第二层空间。空间名不是资产身份，也不参与兼容规则
+//! （见 docs/PRESET-DATA-SPACES-SPEC.md §1.2、§5）。
 //! 本模块暴露构建期选中的空间、源地址，并对运行时覆盖做**失败关闭**校验：
 //! 覆盖 URL 必须解析为 owner/repo/branch/path 四段并与当前空间的 GitHub
 //! 或 Gitee 身份完全一致，否则拒绝（不回退 bootstrap、不回退内置源）。
 
-/// 当前构建使用的数据空间（由 `build.rs::select_data_space()` 注入）。
-pub const SPACE: &str = match option_env!("MKPSE_DATA_SPACE") {
-    Some(s) => s,
-    None => "unconfigured",
-};
+/// 唯一交付空间：production（main 分支）。分支即隔离，不再叠第二层空间。
+pub const SPACE: &str = "production";
 
 /// 当前构建选中的 GitHub 源地址。
 pub fn preset_source() -> Option<&'static str> {
@@ -118,11 +116,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn space_is_one_of_three() {
-        assert!(matches!(
-            SPACE,
-            "production" | "development" | "testing" | "unconfigured"
-        ));
+    fn space_is_fixed_production() {
+        assert_eq!(SPACE, "production");
     }
 
     #[test]
@@ -137,15 +132,15 @@ mod tests {
 
     #[test]
     fn parses_github_branch_with_slash() {
-        let id = parse_url("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/feat/preset-versioning-rework/preset-data/development/delivery/source.json").unwrap();
-        assert_eq!(id.2, "feat/preset-versioning-rework");
-        assert_eq!(id.3, "preset-data/development/delivery/source.json");
+        let id = parse_url("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/feat/some-branch/preset-data/production/delivery/source.json").unwrap();
+        assert_eq!(id.2, "feat/some-branch");
+        assert_eq!(id.3, "preset-data/production/delivery/source.json");
     }
 
     #[test]
     fn parses_gitee_raw_shape() {
-        let id = parse_url("https://gitee.com/MuCoreBenC/MKPSupportEase/raw/testing/preset-data/testing/delivery/source.json").unwrap();
-        assert_eq!(id.2, "testing");
+        let id = parse_url("https://gitee.com/MuCoreBenC/MKPSupportEase/raw/main/preset-data/production/delivery/source.json").unwrap();
+        assert_eq!(id.2, "main");
     }
 
     #[test]

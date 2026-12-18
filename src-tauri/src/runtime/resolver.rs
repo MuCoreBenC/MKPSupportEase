@@ -522,7 +522,7 @@ mod tests {
 
     #[test]
     fn shared_repo_asset_uses_one_source_and_local_space_path() {
-        const DELIVERY: &str = "https://gitee.com/MuCoreBenC/MKPSupportEase/raw/feat%2Fpreset-versioning-rework/preset-data/development/delivery";
+        const DELIVERY: &str = "https://gitee.com/MuCoreBenC/MKPSupportEase/raw/feat%2Fpreset-versioning-rework/preset-data/production/delivery";
         let mut file = mk_entry(
             "model",
             "assets/models/MKP_support_test_models.3mf",

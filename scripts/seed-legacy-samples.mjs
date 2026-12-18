@@ -90,11 +90,10 @@ for (const dir of [userRoot, localRoot, join(dataRoot, 'run')]) {
 
 const basePath = join(
   ROOT,
-  'preset-data/development/delivery/mkp/presets/A1_MINI-standard.toml',
+  'presets/delivery/mkp/presets/A1_MINI-standard.toml',
 )
 if (!existsSync(basePath)) {
-  console.error(`✗ 找不到 development 基准预设：${basePath}`)
-  console.error('  先跑一次 node scripts/make-development-snapshot.mjs')
+  console.error(`✗ 找不到基准预设：${basePath}`)
   process.exit(1)
 }
 const baseText = readFileSync(basePath, 'utf8')

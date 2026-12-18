@@ -1,8 +1,8 @@
 /**
  * 共享交付资产的唯一生成出口。
  *
- * 人工源只有 `presets/assets.toml` + `presets/assets/**`；三个新架构空间
- * （production / development / testing）只写生成物，不反向读取彼此。
+ * 人工源只有 `presets/assets.toml` + `presets/assets/**`；交付空间只有
+ * `production` 一个，只写生成物，不反向读取源。
  * 下载型静态资产（模型 / 图标 / BBS 配置 / 引导图）只登记目录条目，字节从仓库唯一源取；
  * `bundled` 图片仍是随包资产，不进下载管道。
  */
@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { createHash } from 'node:crypto'
 import { basename, dirname, join } from 'node:path'
 
-export const DATA_SPACES = ['production', 'development', 'testing']
+export const DATA_SPACES = ['production']
 
 /** assets.toml type → catalog.files[].kind */
 const FILE_KIND = {

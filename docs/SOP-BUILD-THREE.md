@@ -77,7 +77,9 @@ target/local-clients/preview.<N>/SupportEase.app
 于是三个客户端各自只看到自己那批：起点只认第 1 批、+1 认 1+2、+2 认 2+3。
 基准（`<base>`）与三个号都从起点推导，换基准（`0.1.1-preview.4`）不用改代码。
 
-只写 `preset-data/development/**`；**不跑** `presets generate` / `presets publish`，不碰 production / testing。
+不再生成 development 测试预设快照（生成器已删）。需要在隔离数据根造旧版样本时，用
+`node scripts/seed-legacy-samples.mjs --data-root <隔离根>`；它不碰仓库交付目录。
+**不跑** `presets generate` / `presets publish`。
 
 ## 6. 版本号与发布
 

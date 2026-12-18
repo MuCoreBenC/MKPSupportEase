@@ -170,6 +170,9 @@ pub struct WipingConfig {
     /// 边缘带支撑免抬阈值（mm），仅在 `glue_edge_skip_enabled` 为真时生效；`0` 是合法阈值。
     #[serde(default)]
     pub glue_edge_skip_margin: f64,
+    /// 仅在模型接触区域涂胶。开启后按相邻层模型/支撑的带线宽交集裁剪涂胶段。
+    #[serde(default)]
+    pub glue_contact_region_only: bool,
     /// **已退役**（2026-11-16）：旧的「涂胶面四周向内收 mm」。
     ///
     /// 保留这一格只为**老预设文件读得进来**（`glue_inset = …` 不会变成未知键报错），

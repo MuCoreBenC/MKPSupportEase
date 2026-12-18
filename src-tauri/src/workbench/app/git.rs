@@ -65,8 +65,8 @@ pub const RELEASE_STAGE_ALLOWLIST: [&str; 7] = [
     //   "没有变化，没有可提交的"，**清单 PR 开不出来**。两条通道各有一份清单，
     //   这里就得两行；`release::tests` 有一条判据盯着"每个通道的落点都在表里"。
     "presets/delivery/release-preview.json",
-    // preview 分支发布写 development 空间；旧目录那两份清单不参与新发布。
-    "preset-data/development/delivery/release-preview.json",
+    // preview 分支发布写 production 交付目录下的预览清单（靠文件名与正式清单区分）。
+    "preset-data/production/delivery/release-preview.json",
 ];
 
 /// 一次 ref 推送的结果（**从 git 自己的推送摘要里读出来**，不另加网络往返）。

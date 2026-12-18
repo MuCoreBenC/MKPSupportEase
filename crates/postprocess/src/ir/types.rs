@@ -351,6 +351,10 @@ pub struct GlueIr {
     /// 边缘带支撑免抬阈值（mm），仅在开关为真时生效；`0` 是合法阈值。
     #[serde(default)]
     pub edge_skip_margin: f64,
+    /// 仅在模型接触区域涂胶。开启后按相邻层模型/支撑挤出路径的带线宽交集裁剪涂胶段，
+    /// 不受顶部接触面层数驱动；关闭时涂胶段原样输出。
+    #[serde(default)]
+    pub contact_region_only: bool,
     pub sparse_ratio: f64,
     pub pass_count: i64,
     /// 涂胶段分组模式：`global`（默认，组 bbox 迭代）/ `kernel`（顺序合并）。

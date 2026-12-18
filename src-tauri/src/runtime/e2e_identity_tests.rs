@@ -742,9 +742,9 @@ fn replace_and_converge_leave_one_identity_per_path() {
 }
 
 #[test]
-fn development_history_samples_cover_expected_structure_probe_classes() {
+fn history_samples_cover_expected_structure_probe_classes() {
     use preset::{probe_preset_compat, PresetCompat};
-    let dir = repo_root().join("preset-data/development/delivery/mkp/presets/history");
+    let dir = repo_root().join("crates/preset/tests/fixtures/legacy-history");
     let read = |version: &str, name: &str| {
         std::fs::read(dir.join(format!("legacy-v{version}")).join(name))
             .unwrap_or_else(|e| panic!("读样本失败 legacy-v{version}/{name}: {e}"))

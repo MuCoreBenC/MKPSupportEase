@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "9847a524263e6688",
+  "revision": "accca24755054875",
   "publishedAt": "2026-11-30T13:36:51Z",
   "brands": [
     {
@@ -5013,6 +5013,48 @@
         "serialization": null
       },
       {
+        "key": "wiping.glue_contact_region_only",
+        "configKey": "GlueContactRegionOnly",
+        "tomlKey": "glue_contact_region_only",
+        "jsonKey": "glue_contact_region_only",
+        "label": "仅在模型接触区域涂胶",
+        "labelEn": "Glue only at model contact",
+        "labelJa": "モデル接触領域のみに塗布",
+        "labelTw": "僅在模型接觸區域塗膠",
+        "desc": "开启后只涂模型实际压住的支撑区域，不按顶部层数整层涂。",
+        "descEn": "On: glue only where the model presses the support, not whole top layers.",
+        "descJa": "オンにすると、モデルが接するサポート領域のみに塗布し、上部の層数で一括塗布しません。",
+        "descTw": "開啟後只塗模型實際壓住的支撐區域，不按頂部層數整層塗。",
+        "tomlComment": "仅在模型接触区域涂胶",
+        "valueType": "bool",
+        "uiComponent": "switch",
+        "defaultValue": false,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 6.72,
+          "sectionId": "glue_ironing"
+        },
+        "min": null,
+        "max": null,
+        "step": null,
+        "unit": null,
+        "parentKey": null,
+        "showWhen": null,
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
+        "serialization": null
+      },
+      {
         "key": "wiping.min_support_interface_enabled",
         "configKey": "MinSupportInterfaceEnabled",
         "tomlKey": "min_support_interface_enabled",
@@ -7897,6 +7939,10 @@
                 "paramKey": "wiping.glue_edge_skip_margin"
               },
               {
+                "id": "item_wiping_glue_contact_region_only",
+                "paramKey": "wiping.glue_contact_region_only"
+              },
+              {
                 "id": "item_wiping_min_support_interface_enabled",
                 "paramKey": "wiping.min_support_interface_enabled"
               },
@@ -8339,8 +8385,8 @@
       "path": "delivery/mkp/presets/A1-standard.toml",
       "machineId": "A1",
       "versionId": "STANDARD",
-      "sha256": "817798f74d6bbfa00f798ef5cb5363869d45269a5385737d0c808847179afc05",
-      "size": 6843
+      "sha256": "d8e996e0d576a9ba69be27a301ed63f174bf6014087f19d423390b94e9116fb5",
+      "size": 6909
     },
     {
       "kind": "mkp_preset",
@@ -8348,8 +8394,8 @@
       "path": "delivery/mkp/presets/A1-fast260326.toml",
       "machineId": "A1",
       "versionId": "FAST260326",
-      "sha256": "a2c885a9ad64131ffb46914f762309ef5897d4255f62ffafc20e5d61aded36ad",
-      "size": 6848
+      "sha256": "37da1b70815103917cfd07c7fedbf9b0f6b66bfe11e455e29d8683c3391502d5",
+      "size": 6914
     },
     {
       "kind": "mkp_preset",
@@ -8357,8 +8403,8 @@
       "path": "delivery/mkp/presets/A1-fast261111.toml",
       "machineId": "A1",
       "versionId": "FAST261111",
-      "sha256": "5e69485a3865a03014d2f4a91554121863cec9aa8ebaa9332722eda921a5a648",
-      "size": 6850
+      "sha256": "212ab6cd291737e5468d55031bf1b37367fe574aa223fc86ee9a70457c759e9f",
+      "size": 6916
     },
     {
       "kind": "mkp_preset",
@@ -8366,8 +8412,8 @@
       "path": "delivery/mkp/presets/A1_MINI-standard.toml",
       "machineId": "A1_MINI",
       "versionId": "STANDARD",
-      "sha256": "e0bd26e3708c9d39bfcefd2f7b72f50438c7d174b93ead21394e74abdfc5d72c",
-      "size": 6851
+      "sha256": "83f7c705241abc069f5880ec3caeaa2e81567946c97e95302f4d7732e37cb6d0",
+      "size": 6917
     },
     {
       "kind": "mkp_preset",
@@ -8375,8 +8421,8 @@
       "path": "delivery/mkp/presets/A1_MINI-fast260326.toml",
       "machineId": "A1_MINI",
       "versionId": "FAST260326",
-      "sha256": "200af81c608c3ae6b4409f456691b8986912b0d7c1430689002e6d6ad29ccb10",
-      "size": 6851
+      "sha256": "5d7b7cdd7047b167f879c65cfc18f35fcc42afb7a5c762a4f16c38faeb6b0b08",
+      "size": 6917
     },
     {
       "kind": "mkp_preset",
@@ -8384,8 +8430,8 @@
       "path": "delivery/mkp/presets/A1_MINI-fast261111.toml",
       "machineId": "A1_MINI",
       "versionId": "FAST261111",
-      "sha256": "034210487e5a2ce3541e39ec7aeca18eee8f849cdb3adfe11a21426966fb3b5b",
-      "size": 6853
+      "sha256": "0562f4178e9461b29e40bde5088dfae5739cb44351bacc96eae85371e1f6f475",
+      "size": 6919
     },
     {
       "kind": "mkp_preset",
@@ -8393,8 +8439,8 @@
       "path": "delivery/mkp/presets/P1S-lite.toml",
       "machineId": "P1S",
       "versionId": "LITE",
-      "sha256": "71f89371151098351186f27bd53c6da07fe9c3b877450010e74cda33fdca71ca",
-      "size": 6992
+      "sha256": "bd21fbf9199ff057d75f586f400cc7f08c216a25ffc1e41cf177df70a103010e",
+      "size": 7058
     },
     {
       "kind": "mkp_preset",
@@ -8402,8 +8448,8 @@
       "path": "delivery/mkp/presets/X1C-lite.toml",
       "machineId": "X1C",
       "versionId": "LITE",
-      "sha256": "0e1668b942831f717a16116714e87b9080cd4450c53279665f4f7d4baf61a4c7",
-      "size": 6992
+      "sha256": "08139e861b2f9d70bc2ad85aeb9eb4f044d4af3a4aa78acbcb87b28dc8024562",
+      "size": 7058
     },
     {
       "kind": "icon",
@@ -8614,14 +8660,14 @@
     }
   ],
   "generatedAtByFile": {
-    "A1-fast260326.toml": "2026-12-14T22:44:26+08:00",
-    "A1-fast261111.toml": "2026-12-14T22:44:26+08:00",
-    "A1-standard.toml": "2026-12-14T22:44:26+08:00",
-    "A1_MINI-fast260326.toml": "2026-12-14T22:44:27+08:00",
-    "A1_MINI-fast261111.toml": "2026-12-14T22:44:27+08:00",
-    "A1_MINI-standard.toml": "2026-12-14T22:44:27+08:00",
-    "P1S-lite.toml": "2026-12-14T22:44:27+08:00",
-    "X1C-lite.toml": "2026-12-14T22:44:27+08:00"
+    "A1-fast260326.toml": "2026-12-18T15:41:08+08:00",
+    "A1-fast261111.toml": "2026-12-18T15:41:08+08:00",
+    "A1-standard.toml": "2026-12-18T15:41:07+08:00",
+    "A1_MINI-fast260326.toml": "2026-12-18T15:41:08+08:00",
+    "A1_MINI-fast261111.toml": "2026-12-18T15:41:08+08:00",
+    "A1_MINI-standard.toml": "2026-12-18T15:41:08+08:00",
+    "P1S-lite.toml": "2026-12-18T15:41:08+08:00",
+    "X1C-lite.toml": "2026-12-18T15:41:08+08:00"
   },
   "structureSignature": "2242174c52e8a9b6",
   "minClientVersion": "0.0.6",
@@ -8646,5 +8692,95 @@
       "previewMaxClientExclusive": "0.0.20-preview.9",
       "note": "第二代结构（2026-10-05，资源寻址改造，`docs/RESOURCE-ADDRESSING-ROADMAP.md`）。\n\n字段名与类型一个没动 —— 机器签名看不出这次变化，是 `STRUCTURE_EPOCH = 2` 记下的：\n交付目录 `presets/dist/` 改名 **`presets/delivery/`**（B 类 `catalog.path` 前缀随之从\n`dist/…` 变 `delivery/…`）；`release.json` 入住交付根；`source.json` 升级为\n**Source Manifest v2**（寻址规则声明，全相对引用 + `filesRoot`）。\n\n`minClient` 写 0.0.6 = 装有这代寻址的下一个正式客户端。老客户端（v0.0.4 / v0.0.5）\n的内置 bootstrap 地址指向旧 `presets/dist/source.json`，合并后 404 —— 按 §1③ 决策\n**有意搁浅**（作者机手动更新）。\n"
     }
-  ]
+  ],
+  "assetSourceSnapshots": {
+    "delivery/mkp/presets/A1-fast260326.toml": {
+      "assetId": "a1-fast",
+      "logicalKey": "A1/FAST260326",
+      "repository": "mucorebenc/mkpsupportease",
+      "platform": "github",
+      "gitRef": "feat/preset-versioning-rework",
+      "commit": "d33eb925383b289ebb6e2f4363a0d505e08b8376",
+      "dirty": false,
+      "repoPath": "presets/delivery/mkp/presets/A1-fast260326.toml",
+      "sha256": "37da1b70815103917cfd07c7fedbf9b0f6b66bfe11e455e29d8683c3391502d5"
+    },
+    "delivery/mkp/presets/A1-fast261111.toml": {
+      "assetId": "a1-fastv3.3",
+      "logicalKey": "A1/FAST261111",
+      "repository": "mucorebenc/mkpsupportease",
+      "platform": "github",
+      "gitRef": "feat/preset-versioning-rework",
+      "commit": "d33eb925383b289ebb6e2f4363a0d505e08b8376",
+      "dirty": false,
+      "repoPath": "presets/delivery/mkp/presets/A1-fast261111.toml",
+      "sha256": "212ab6cd291737e5468d55031bf1b37367fe574aa223fc86ee9a70457c759e9f"
+    },
+    "delivery/mkp/presets/A1-standard.toml": {
+      "assetId": "a1-standard",
+      "logicalKey": "A1/STANDARD",
+      "repository": "mucorebenc/mkpsupportease",
+      "platform": "github",
+      "gitRef": "feat/preset-versioning-rework",
+      "commit": "d33eb925383b289ebb6e2f4363a0d505e08b8376",
+      "dirty": false,
+      "repoPath": "presets/delivery/mkp/presets/A1-standard.toml",
+      "sha256": "d8e996e0d576a9ba69be27a301ed63f174bf6014087f19d423390b94e9116fb5"
+    },
+    "delivery/mkp/presets/A1_MINI-fast260326.toml": {
+      "assetId": "a1_mini-fast",
+      "logicalKey": "A1_MINI/FAST260326",
+      "repository": "mucorebenc/mkpsupportease",
+      "platform": "github",
+      "gitRef": "feat/preset-versioning-rework",
+      "commit": "d33eb925383b289ebb6e2f4363a0d505e08b8376",
+      "dirty": false,
+      "repoPath": "presets/delivery/mkp/presets/A1_MINI-fast260326.toml",
+      "sha256": "5d7b7cdd7047b167f879c65cfc18f35fcc42afb7a5c762a4f16c38faeb6b0b08"
+    },
+    "delivery/mkp/presets/A1_MINI-fast261111.toml": {
+      "assetId": "a1_mini-fastv3.3",
+      "logicalKey": "A1_MINI/FAST261111",
+      "repository": "mucorebenc/mkpsupportease",
+      "platform": "github",
+      "gitRef": "feat/preset-versioning-rework",
+      "commit": "d33eb925383b289ebb6e2f4363a0d505e08b8376",
+      "dirty": false,
+      "repoPath": "presets/delivery/mkp/presets/A1_MINI-fast261111.toml",
+      "sha256": "0562f4178e9461b29e40bde5088dfae5739cb44351bacc96eae85371e1f6f475"
+    },
+    "delivery/mkp/presets/A1_MINI-standard.toml": {
+      "assetId": "a1_mini-standard",
+      "logicalKey": "A1_MINI/STANDARD",
+      "repository": "mucorebenc/mkpsupportease",
+      "platform": "github",
+      "gitRef": "feat/preset-versioning-rework",
+      "commit": "d33eb925383b289ebb6e2f4363a0d505e08b8376",
+      "dirty": false,
+      "repoPath": "presets/delivery/mkp/presets/A1_MINI-standard.toml",
+      "sha256": "83f7c705241abc069f5880ec3caeaa2e81567946c97e95302f4d7732e37cb6d0"
+    },
+    "delivery/mkp/presets/P1S-lite.toml": {
+      "assetId": "p1s-lite",
+      "logicalKey": "P1S/LITE",
+      "repository": "mucorebenc/mkpsupportease",
+      "platform": "github",
+      "gitRef": "feat/preset-versioning-rework",
+      "commit": "d33eb925383b289ebb6e2f4363a0d505e08b8376",
+      "dirty": false,
+      "repoPath": "presets/delivery/mkp/presets/P1S-lite.toml",
+      "sha256": "bd21fbf9199ff057d75f586f400cc7f08c216a25ffc1e41cf177df70a103010e"
+    },
+    "delivery/mkp/presets/X1C-lite.toml": {
+      "assetId": "x1c-lite",
+      "logicalKey": "X1C/LITE",
+      "repository": "mucorebenc/mkpsupportease",
+      "platform": "github",
+      "gitRef": "feat/preset-versioning-rework",
+      "commit": "d33eb925383b289ebb6e2f4363a0d505e08b8376",
+      "dirty": false,
+      "repoPath": "presets/delivery/mkp/presets/X1C-lite.toml",
+      "sha256": "08139e861b2f9d70bc2ad85aeb9eb4f044d4af3a4aa78acbcb87b28dc8024562"
+    }
+  }
 }

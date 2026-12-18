@@ -223,24 +223,20 @@ fn main() {
     tauri_build::build()
 }
 
-/// 唯一的数据空间选择：env `MKPSE_DATA_SPACE` 优先，其次 `workbench/data-space.json`。
-/// 合法值只有 production / development / testing；缺值或非法值直接 panic（构建失败）。
+/// 唯一的数据空间：production（main 分支的 `preset-data/production/delivery/`）。
+/// 分支本身就是隔离，不再叠第二层空间；env / data-space.json 只允许 production，
+/// 其它值直接 panic（构建失败），不隐式回退、也不读旧 presets/delivery。
 fn select_data_space() -> &'static str {
-    let chosen = std::env::var("MKPSE_DATA_SPACE")
-        .ok()
-        .or_else(|| {
-            let text = std::fs::read_to_string("../workbench/data-space.json").ok()?;
-            let v: serde_json::Value = serde_json::from_str(&text).ok()?;
-            v.get("dataSpace")?.as_str().map(str::to_owned)
-        })
-        .unwrap_or_else(|| {
-            panic!("未配置数据空间：请设 MKPSE_DATA_SPACE 或 workbench/data-space.json 的 dataSpace（production/development/testing），不隐式回退")
-        });
-    match chosen.as_str() {
-        "production" => "production",
-        "development" => "development",
-        "testing" => "testing",
-        other => panic!("非法数据空间 '{other}'：只允许 production / development / testing"),
+    let chosen = std::env::var("MKPSE_DATA_SPACE").ok().or_else(|| {
+        let text = std::fs::read_to_string("../workbench/data-space.json").ok()?;
+        let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+        v.get("dataSpace")?.as_str().map(str::to_owned)
+    });
+    match chosen.as_deref() {
+        None | Some("production") => "production",
+        Some(other) => {
+            panic!("非法数据空间 '{other}'：只允许 production（分支即隔离，不再叠空间）")
+        }
     }
 }
 
@@ -343,12 +339,12 @@ mod tests {
 
     #[test]
     fn gitee_raw_url_decodes_branch_before_identity_check() {
-        let url = "https://gitee.com/MuCoreBenC/MKPSupportEase/raw/feat%2Fpreset-versioning-rework/preset-data/development/delivery/source.json";
+        let url = "https://gitee.com/MuCoreBenC/MKPSupportEase/raw/feat%2Fsome-branch/preset-data/production/delivery/source.json";
         let got = url_id(url).expect("gitee raw URL 应能解析");
         assert_eq!(got.0, "MuCoreBenC");
         assert_eq!(got.1, "MKPSupportEase");
-        assert_eq!(got.2, "feat/preset-versioning-rework", "分支必须解码后比对");
-        assert_eq!(got.3, "preset-data/development/delivery/source.json");
+        assert_eq!(got.2, "feat/some-branch", "分支必须解码后比对");
+        assert_eq!(got.3, "preset-data/production/delivery/source.json");
     }
 
     /* 构建类型只认声明；release 缺声明是错误，debug 才回落。 */

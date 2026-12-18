@@ -61,20 +61,20 @@ cargo run --bin presets --features workbench -- publish
 （两者同一段内核，只重写 `manifest.json`，不推进序号、不写 `source.json`、不提交），
 再跑 `presets verify`。**不许手改 manifest 蒙混过关**，也不许把"凭据失效"当成可以带病发布。
 
-### 2a. development 快照下发
+### 2a. 正式空间下发
 
-改过预设源后，development 数据不能只停在仓库里：
+改过预设源后，交付数据不能只停在仓库里。交付空间只有 `production`（main 分支的
+`preset-data/production/delivery/`），分支即隔离，不再有 development 快照：
 
 ```text
-1. presets generate --all
+1. presets generate
 2. presets:sync-assets
-3. node scripts/make-development-snapshot.mjs   ← 自检目录指纹与源交付目录一致、发布声明都有版本号
-4. node scripts/check-catalog-compat.mjs        ← preview 范围不得再被剔除
-5. 把 preset-data/development/delivery/** 同笔推到 GitHub 与 Gitee 的对应分支
-6. node scripts/check-local-catalog.mjs --source preset-data/development/delivery/catalog.json
+3. node scripts/check-catalog-compat.mjs        ← 交付 catalog 后向兼容
+4. 把 preset-data/production/delivery/** 同笔推到 GitHub 与 Gitee 的 main 分支
+5. node scripts/check-local-catalog.mjs --source preset-data/production/delivery/catalog.json
 ```
 
-只有远端目录 revision 与快照一致，才叫「下发完成」；本机是否跟上，用同一条诊断脚本看
+只有远端目录 revision 与本地一致，才叫「下发完成」；本机是否跟上，用同一条诊断脚本看
 `stale` 一格。不要靠删用户数据来证明下发成功。
 
 ## 3. 发布事务的状态顺序

@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "f883070e5e3173ea",
+  "revision": "2bf93f2fadf6afdc",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -5015,6 +5015,48 @@
         "serialization": null
       },
       {
+        "key": "wiping.glue_contact_region_only",
+        "configKey": "GlueContactRegionOnly",
+        "tomlKey": "glue_contact_region_only",
+        "jsonKey": "glue_contact_region_only",
+        "label": "仅在模型接触区域涂胶",
+        "labelEn": "Glue only at model contact",
+        "labelJa": "モデル接触領域のみに塗布",
+        "labelTw": "僅在模型接觸區域塗膠",
+        "desc": "开启后只涂模型实际压住的支撑区域，不按顶部层数整层涂。",
+        "descEn": "On: glue only where the model presses the support, not whole top layers.",
+        "descJa": "オンにすると、モデルが接するサポート領域のみに塗布し、上部の層数で一括塗布しません。",
+        "descTw": "開啟後只塗模型實際壓住的支撐區域，不按頂部層數整層塗。",
+        "tomlComment": "仅在模型接触区域涂胶",
+        "valueType": "bool",
+        "uiComponent": "switch",
+        "defaultValue": false,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 6.72,
+          "sectionId": "glue_ironing"
+        },
+        "min": null,
+        "max": null,
+        "step": null,
+        "unit": null,
+        "parentKey": null,
+        "showWhen": null,
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
+        "serialization": null
+      },
+      {
         "key": "wiping.min_support_interface_enabled",
         "configKey": "MinSupportInterfaceEnabled",
         "tomlKey": "min_support_interface_enabled",
@@ -7899,6 +7941,10 @@
                 "paramKey": "wiping.glue_edge_skip_margin"
               },
               {
+                "id": "item_wiping_glue_contact_region_only",
+                "paramKey": "wiping.glue_contact_region_only"
+              },
+              {
                 "id": "item_wiping_min_support_interface_enabled",
                 "paramKey": "wiping.min_support_interface_enabled"
               },
@@ -8566,14 +8612,14 @@
     }
   ],
   "generatedAtByFile": {
-    "A1-fast260326.toml": "2026-12-14T22:44:26+08:00",
-    "A1-fast261111.toml": "2026-12-14T22:44:26+08:00",
-    "A1-standard.toml": "2026-12-14T22:44:26+08:00",
-    "A1_MINI-fast260326.toml": "2026-12-14T22:44:27+08:00",
-    "A1_MINI-fast261111.toml": "2026-12-14T22:44:27+08:00",
-    "A1_MINI-standard.toml": "2026-12-14T22:44:27+08:00",
-    "P1S-lite.toml": "2026-12-14T22:44:27+08:00",
-    "X1C-lite.toml": "2026-12-14T22:44:27+08:00"
+    "A1-fast260326.toml": "2026-12-18T15:41:08+08:00",
+    "A1-fast261111.toml": "2026-12-18T15:41:08+08:00",
+    "A1-standard.toml": "2026-12-18T15:41:07+08:00",
+    "A1_MINI-fast260326.toml": "2026-12-18T15:41:08+08:00",
+    "A1_MINI-fast261111.toml": "2026-12-18T15:41:08+08:00",
+    "A1_MINI-standard.toml": "2026-12-18T15:41:08+08:00",
+    "P1S-lite.toml": "2026-12-18T15:41:08+08:00",
+    "X1C-lite.toml": "2026-12-18T15:41:08+08:00"
   },
   "structureSignature": "2242174c52e8a9b6",
   "fieldManifest": {

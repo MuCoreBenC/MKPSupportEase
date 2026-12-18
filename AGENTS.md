@@ -17,8 +17,9 @@
   SHA / size 只能由字节生成，不许手填。`guides/source/**`、`.anno.json`、`.DS_Store`
   是保留源稿；引导图的压缩 / 渲染派生稿只能从已登记成品名派生。
 - `assets.toml`、启用的 `machines/*.toml`、`bundles.toml` 一改，必须同笔更新
-  `preset-data/{production,development,testing}/delivery/catalog.json` 与 `manifest.json`。
-  唯一同步出口是 `npm run presets:sync-assets`；不许手工改三空间的目录和清单。
+  `preset-data/production/delivery/catalog.json` 与 `manifest.json`。
+  唯一同步出口是 `npm run presets:sync-assets`；不许手工改交付目录和清单。
+  交付空间只有 `production`：分支即隔离，不再有 development / testing 空间。
 - 闸：`check-file-truth.mjs`（`npm run lint`）拦未登记文件、手填摘要与半状态；
   `scripts/hooks/pre-commit` 闸⑧检测资产源暂存后调用同一生成器并暂存生成物。
   工作台资产库只是这张台账的编辑器，保存后仍需遵守这条同笔提交规则。
@@ -90,7 +91,7 @@
 ## 2. 验证
 
 - 本机目录代次用 `npm run check:local-catalog` 只读诊断；不要靠删用户数据证明下发成功。
-- development 快照生成后必须自检 revision、补齐发布版本并推到两端对应分支（见 `docs/PRESET-WORKFLOW.md` §2a）。
+- 正式目录生成后必须自检 revision、补齐发布版本并推到两端 main 分支（见 `docs/PRESET-WORKFLOW.md` §2a）。
 - 双远端提交用 `npm run check:remotes` 只读核对；分歧就先对齐，不许 force push。
 
 ```text
