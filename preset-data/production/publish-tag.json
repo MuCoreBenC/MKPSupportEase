@@ -5,10 +5,10 @@
   "entries": [
     {
       "tag": "preset-v0.0.1.0",
-      "contentDigest": "bfaa578834028e02c57e630e904c0d974c8c2a95349bfbb3b8d9f6cd2bbe6669",
-      "publishedAt": "2026-12-18T13:01:04Z"
+      "contentDigest": "f24bfdd7d7c0e3186a5c2d56964cf4d98291fdcfa6a5ff266e65539dc41412bd",
+      "publishedAt": "2026-12-18T13:37:02Z"
     }
   ],
-  "catalogHash": "bfaa578834028e02c57e630e904c0d974c8c2a95349bfbb3b8d9f6cd2bbe6669",
-  "commitSha": "9cdb43d4"
+  "catalogHash": "f24bfdd7d7c0e3186a5c2d56964cf4d98291fdcfa6a5ff266e65539dc41412bd",
+  "commitSha": "0d8e0a8c"
 }

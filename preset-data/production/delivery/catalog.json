@@ -1,7 +1,7 @@
 {
   "catalogSchema": 1,
   "revision": "2f6dfa96bbfbd62d",
-  "publishedAt": "2026-12-18T13:01:04Z",
+  "publishedAt": "2026-12-18T13:37:02Z",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -8725,7 +8725,7 @@
       "assetKind": "mkp",
       "assetKey": "A1/STANDARD",
       "tag": "preset-v0.0.6.0",
-      "commitSha": "9cdb43d4",
+      "commitSha": "0d8e0a8c",
       "version": "0.0.6.0",
       "baseClientVersion": "0.0.6",
       "compatibility": {
@@ -8735,27 +8735,27 @@
       },
       "sha256": "d8e996e0d576a9ba69be27a301ed63f174bf6014087f19d423390b94e9116fb5",
       "status": "active",
-      "publishedAt": "2026-12-18T13:01:04Z"
+      "publishedAt": "2026-12-18T13:37:02Z"
     },
     {
       "assetKind": "slicer",
       "assetKey": "A1",
       "tag": "slicer-20261218",
-      "commitSha": "9cdb43d4",
+      "commitSha": "0d8e0a8c",
       "version": "20261218",
       "sha256": "c1ea9f765ebf519ea0b78fc3d92669485438d37bb82626e27d307108f9779485",
       "status": "active",
-      "publishedAt": "2026-12-18T13:01:04Z"
+      "publishedAt": "2026-12-18T13:37:02Z"
     },
     {
       "assetKind": "slicer",
       "assetKey": "A1",
       "tag": "slicer-20261218.2",
-      "commitSha": "9cdb43d4",
+      "commitSha": "0d8e0a8c",
       "version": "20261218.2",
       "sha256": "d803896236f0fdb9e5127997411825672f16500a3dc522826e9f30ea135590a4",
       "status": "active",
-      "publishedAt": "2026-12-18T13:01:04Z"
+      "publishedAt": "2026-12-18T13:37:02Z"
     }
   ],
   "compatibilityRules": [
@@ -8770,47 +8770,6 @@
       "signature": "2242174c52e8a9b6",
       "schemaVersion": 2,
       "requiredCapabilities": [],
-      "baselineFields": [
-        "bedSize",
-        "bodyPath",
-        "brand",
-        "calibration",
-        "catalogSchema",
-        "configKey",
-        "d",
-        "defaultValue",
-        "desc",
-        "display",
-        "edgeZone",
-        "fileName",
-        "files",
-        "flags",
-        "frame",
-        "glueArea",
-        "id",
-        "jsonKey",
-        "key",
-        "kind",
-        "label",
-        "layout",
-        "machineId",
-        "movementRange",
-        "name",
-        "order",
-        "path",
-        "points",
-        "revision",
-        "scope",
-        "section",
-        "tomlComment",
-        "tomlKey",
-        "type",
-        "uiComponent",
-        "valueType",
-        "versionId",
-        "versions",
-        "w"
-      ],
       "minClient": "0.0.6",
       "maxClientExclusive": "0.0.21",
       "previewMinClient": "0.0.6-preview.2",
