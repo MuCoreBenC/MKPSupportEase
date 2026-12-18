@@ -1277,9 +1277,15 @@ mod tests {
     #[test]
     fn current_entry_accepts_custom_source_in_this_space() {
         let dir = root();
-        let url = "https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/feat/preset-versioning-rework/preset-data/development/delivery/source.json";
+        /* 跟随当前构建数据空间的内置源：测试不假设 space 是 development */
+        let Some(url) = crate::runtime::data_space::preset_source()
+            .or_else(crate::runtime::data_space::gitee_source)
+            .map(str::to_owned)
+        else {
+            return;
+        };
         let source =
-            make_source(SourceMode::Custom, Some(url), CustomShape::Unset).expect("写设置");
+            make_source(SourceMode::Custom, Some(&url), CustomShape::Unset).expect("写设置");
         app_state::set_preset_source(dir.path(), source).expect("落盘");
         match current_entry(dir.path()).unwrap().expect("自定义源应生效") {
             SourceEntry::Custom { url: got, .. } => assert_eq!(got, url),
@@ -1305,10 +1311,15 @@ mod tests {
 
     #[test]
     fn custom_source_checks_the_resolved_address() {
-        let in_space = "https://gitee.com/MuCoreBenC/MKPSupportEase/raw/feat%2Fpreset-versioning-rework/preset-data/development/delivery/source.json";
+        let Some(in_space) = crate::runtime::data_space::preset_source()
+            .or_else(crate::runtime::data_space::gitee_source)
+            .map(str::to_owned)
+        else {
+            return;
+        };
         let outside = "https://gitee.com/o/r/raw/main/presets/delivery/source.json";
-        assert!(ensure_custom_in_space(outside, Some(in_space)).is_ok());
-        assert!(ensure_custom_in_space(in_space, Some(outside)).is_err());
+        assert!(ensure_custom_in_space(outside, Some(&in_space)).is_ok());
+        assert!(ensure_custom_in_space(&in_space, Some(outside)).is_err());
     }
 
     /// 存进去再读出来必须还是那份——这条看着弱，但它钉的是"写的那套格式就是读的那套"

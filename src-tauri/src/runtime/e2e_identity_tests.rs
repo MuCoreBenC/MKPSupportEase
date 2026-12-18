@@ -21,8 +21,17 @@ use super::source_identity::SourceIdentity;
 
 const LOCAL: &str = "presets-local/A1.toml";
 const KEY: &str = "toolhead.offset.x";
-const GH_URL: &str = "https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/feat/preset-versioning-rework/preset-data/development/delivery/source.json";
-const GT_URL: &str = "https://gitee.com/MuCoreBenC/MKPSupportEase/raw/feat/preset-versioning-rework/preset-data/development/delivery/source.json";
+/// 当前构建数据空间的 GitHub 源（由 build.rs 按 workbench 配置注入）。
+/// 测试不写死 development 地址：数据空间切成 production 后自写源会被
+/// `data_space::validate_override` 拒掉（要求 owner/repo/branch/path 全匹配）。
+fn gh_url() -> &'static str {
+    crate::runtime::data_space::preset_source().expect("构建应注入 GitHub 源")
+}
+
+/// 同上，Gitee 源。
+fn gt_url() -> &'static str {
+    crate::runtime::data_space::gitee_source().expect("构建应注入 Gitee 源")
+}
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -125,7 +134,7 @@ impl Fx {
         )
         .unwrap();
 
-        let _ = write_source(&root, GH_URL);
+        let _ = write_source(&root, gh_url());
         Self {
             _dir: dir,
             root,
@@ -254,7 +263,7 @@ impl Fx {
 #[test]
 fn binding_three_states_and_operation_matrix_keep_pid() {
     let fx = Fx::new();
-    let id = fx.install_download(&fx.set_source(GH_URL), &fx.based_text);
+    let id = fx.install_download(&fx.set_source(gh_url()), &fx.based_text);
     let original_bytes = fx.text();
     let logical = id.logical_key.clone();
     let track = id.track.clone();
@@ -319,7 +328,7 @@ fn binding_three_states_and_operation_matrix_keep_pid() {
 #[test]
 fn copy_then_change_attribution_stays_independent_after_restart() {
     let fx = Fx::new();
-    let source = fx.set_source(GH_URL);
+    let source = fx.set_source(gh_url());
     let mother = fx.install_download(&source, &fx.based_text);
 
     /* 复制：新文件 + 新 PID + 自身逻辑键 local:<pid> + based_on 谱系 + 默认 Detached */
@@ -420,12 +429,12 @@ fn copy_then_change_attribution_stays_independent_after_restart() {
 #[test]
 fn mirror_switch_reuses_pid_and_records_fetch_source() {
     let mut fx = Fx::new();
-    let gh = fx.set_source(GH_URL);
+    let gh = fx.set_source(gh_url());
     let id = fx.install_download(&gh, &fx.based_text);
     let original_path = id.path.clone();
 
     /* 切镜像：同一更新线不同 platform 不新建文件/目录/pid，并追加 switch_source 事务 */
-    let gt = fx.set_source(GT_URL);
+    let gt = fx.set_source(gt_url());
     let added = identity_ops::record_source_switch(&fx.root, Some(&gh), Some(&gt)).unwrap();
     assert_eq!(added, 1, "同线镜像切换记一条来源切换事务");
     let after_switch = fx.reload().pop().unwrap();
@@ -479,7 +488,7 @@ fn mirror_switch_reuses_pid_and_records_fetch_source() {
 
     /* 切回 GitHub 再发一版再更新：仍同一 pid，fetch_source 回到 GitHub */
     fx.publish("-9");
-    let _ = fx.set_source(GH_URL);
+    let _ = fx.set_source(gh_url());
     let added_back = identity_ops::record_source_switch(&fx.root, Some(&gt), Some(&gh)).unwrap();
     assert_eq!(added_back, 1);
     crate::ipc::param_sync::apply_for_e2e(
@@ -514,10 +523,15 @@ fn mirror_switch_reuses_pid_and_records_fetch_source() {
 #[test]
 fn branch_isolation_blocks_cross_branch_update_and_keeps_instances_separate() {
     let fx = Fx::new();
-    let gh = fx.set_source(GH_URL);
+    let gh = fx.set_source(gh_url());
     let id = fx.install_download(&gh, &fx.based_text);
 
     /* 同逻辑预设再摆一个不同分支实例：可共存，不被当成同一实例 */
+    let other_branch = if gh.git_ref == "main" {
+        "other-branch".to_owned()
+    } else {
+        "main".to_owned()
+    };
     let mut other = id.clone();
     other.id = "pid_other_branch".to_owned();
     other.path = "presets-local/other-branch/A1.toml".to_owned();
@@ -525,7 +539,7 @@ fn branch_isolation_blocks_cross_branch_update_and_keeps_instances_separate() {
     other.track = TrackKey::of_parts(
         fx.catalog.catalog_id.as_deref(),
         Some(&gh.repo),
-        Some("main"),
+        Some(&other_branch),
     );
     other.logical_key = Some(fx.asset_key());
     let mut store = fx.reload();
@@ -554,7 +568,7 @@ fn branch_isolation_blocks_cross_branch_update_and_keeps_instances_separate() {
     let other = SourceIdentity {
         platform: gh.platform.clone(),
         repo: gh.repo.clone(),
-        git_ref: "main".to_owned(),
+        git_ref: other_branch.clone(),
     };
     let based_sha = crate::runtime::provenance::sha256_hex(&fx.based_text);
     let other_text = fx.write_version_tail(&other, &fx.based_text, &based_sha);
@@ -587,7 +601,7 @@ fn branch_isolation_blocks_cross_branch_update_and_keeps_instances_separate() {
 #[test]
 fn legacy_replace_snapshots_old_and_installs_fresh_instance() {
     let fx = Fx::new();
-    let source = fx.set_source(GH_URL);
+    let source = fx.set_source(gh_url());
     let old = fx.install_download(&source, &fx.based_text);
     let old_text = fx.text();
     let old_pid = old.id.clone();
@@ -672,7 +686,7 @@ fn legacy_replace_snapshots_old_and_installs_fresh_instance() {
 #[test]
 fn replace_and_converge_leave_one_identity_per_path() {
     let fx = Fx::new();
-    let source = fx.set_source(GH_URL);
+    let source = fx.set_source(gh_url());
     let old = fx.install_download(&source, &fx.based_text);
 
     /* 历史影子：同路径另一条 live 身份（旧漏洞留下的形状：别名里还互相指向） */
@@ -787,7 +801,7 @@ fn development_history_samples_cover_expected_structure_probe_classes() {
 #[test]
 fn lifecycle_download_modify_replace_compare_purge_keeps_tombstone() {
     let fx = Fx::new();
-    let source = fx.set_source(GH_URL);
+    let source = fx.set_source(gh_url());
     // 1) 云端下载：旧清单实例（模拟旧下载），带身份与基线。
     let old = fx.install_download(&source, &fx.based_text);
     let old_pid = old.id.clone();
@@ -897,7 +911,7 @@ fn lifecycle_download_modify_replace_compare_purge_keeps_tombstone() {
 fn legacy_replace_failure_never_loses_the_old_file() {
     for fail_after in [1usize, 2, 3] {
         let fx = Fx::new();
-        let source = fx.set_source(GH_URL);
+        let source = fx.set_source(gh_url());
         let old = fx.install_download(&source, &fx.based_text);
         let old_text = fx.text();
         let before_files = fx.local_files();
