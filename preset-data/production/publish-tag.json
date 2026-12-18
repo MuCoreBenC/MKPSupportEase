@@ -1,0 +1,14 @@
+{
+  "tagSchema": 2,
+  "catalogId": "support-ease",
+  "latestTag": "preset-v0.0.1.0",
+  "entries": [
+    {
+      "tag": "preset-v0.0.1.0",
+      "contentDigest": "bfaa578834028e02c57e630e904c0d974c8c2a95349bfbb3b8d9f6cd2bbe6669",
+      "publishedAt": "2026-12-18T13:01:04Z"
+    }
+  ],
+  "catalogHash": "bfaa578834028e02c57e630e904c0d974c8c2a95349bfbb3b8d9f6cd2bbe6669",
+  "commitSha": "9cdb43d4"
+}
