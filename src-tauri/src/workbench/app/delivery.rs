@@ -2166,8 +2166,6 @@ pub fn plan_publish(
     new_catalog.published_at = Some(meta.stamp.clone());
     /* 正式交付面的空间身份由生成/发布规则统一写出（与 catalog_from_artifacts 同口径）。 */
     new_catalog.source_channel = Some("official".to_owned());
-    /* 身份盖章后走同一道旧端兼容投影，后续写出与候选集重算逐字节一致。 */
-    new_catalog.project_for_delivery();
 
     /*
      * **最低客户端版本只有一个来源**：结构规则表（`presets/structure-signatures.toml`）
@@ -2181,6 +2179,8 @@ pub fn plan_publish(
      */
     let rules = crate::runtime::structure::RuleTable::load(&presets_root)?;
     new_catalog.apply_min_client(&rules);
+    /* 规则填完后再走旧端兼容投影：与生成器 catalog_from_artifacts 的顺序一致，候选集逐字节稳定。 */
+    new_catalog.project_for_delivery();
     /* 正式发布索引：在 revision 快照进 PublishPlan 之前填入，索引进 revision_of，
     写盘的 catalog 与账本记的是同一代。commitSha 用父提交（与账本滞后一代同口径）。 */
     let releases = crate::runtime::asset_release::build_releases_for_publish(
