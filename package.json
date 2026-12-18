@@ -65,6 +65,7 @@
     "ship": "node scripts/ship.mjs"
   },
   "dependencies": {
+    "@radix-ui/react-menu": "^2.3.0",
     "@tauri-apps/api": "2.12.1",
     "@tauri-apps/plugin-dialog": "^2.8.1",
     "react": "18.3.1",

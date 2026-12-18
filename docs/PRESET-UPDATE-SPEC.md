@@ -22,6 +22,8 @@
 | 下载版本旧于当前发布，但字节相同 | `basedOn = current`、来源 release 版本旧于当前 release 版本 | 内容一致 | — | `presetTree.ts` `updateStatusOf`（按来源资产键查当前发布，只比发布版本，不改内容判据） |
 | 已是最新 | `basedOn = current`、没有更靠后的当前发布 | 已是最新 | — | 同上 |
 | 别的分支下载的那份 | `basedOn = elsewhere` | 不同分支，不比较 | — | `runtime/local.rs` `judge_against` ①½（ref 不同） |
+| 别的分支，打开看参数（只读） | `basedOn = elsewhere`、`fetch = false` | 不同分支，不比较 | — | `ipc/param_sync.rs::sync_at_with_content` 只读调用不过分支闸 |
+| 别的分支，取回云端字节或落决定 | `basedOn = elsewhere`、`fetch = true` 或落决定 | 不同分支，不比较 | — | `ipc/param_sync.rs::reject_if_elsewhere` 报 `E_PRESET_BRANCH_001`；判据只问 `based_on == Elsewhere` |
 | 云端比本机旧 | `basedOn = newer` | 云端比本机旧 | — | 同上 ③（`cloud_serial < source_serial`） |
 | 正式源目录自相矛盾 | `basedOn = inconsistent`（`sourceChannel = official`） | 云端数据异常 | — | 同上（同序号、字节却不同；仅正式源，开发源不算异常） |
 | 开发快照前进（同源同 ref 同 catalogId，`dev_rev` 与目录 `developmentRevision` 不等） | `basedOn = outdated` | 有新版本 | **更新** | `runtime/local.rs`（`dev_snapshot_outdated` 分支，不再判 `unverified`） |
@@ -158,7 +160,7 @@ release version + 该版发布时间；「当前发布」按**来源资产键**�
 | 一、主份与副本 | 同上 → `describe('主份与副本')` |
 | 二、改归属（永久脱离） | 同上 → `describe('永久脱离')`；`src-tauri/src/runtime/provenance.rs` → `detached_marker_survives_all_rewrites`；`src-tauri/src/ipc/param_sync.rs` → `adopting_keeps_the_origin_and_the_old_history`（加标记断言） |
 | 三、逐项更新 | `src-tauri/src/ipc/param_sync.rs` → `holding_everything_settles_the_update`、`scenario_c_holding_keeps_my_value`、`scenario_d_adopting_writes_the_new_value_and_retires_the_flag` |
-| 三、分支隔离 | `src/app/presets/presetTree.test.ts` → `describe('分支隔离')`（见 `docs/` 的预设页说明） |
+| 三、分支隔离 | `src-tauri/src/runtime/e2e_identity_tests.rs` → `branch_isolation_blocks_cross_branch_update_and_keeps_instances_separate`；`src/app/presets/presetTree.test.ts` → `describe('来源隔离')`（`elsewhere → none`） |
 
 ## 五、改行为怎么做
 
@@ -197,7 +199,7 @@ release version + 该版发布时间；「当前发布」按**来源资产键**�
 - 复制 / 导入默认 `detached`；下载原件默认 `following`；旧 `own_attribution` 只读兼容并折算为 `detached`。
 - 修改机型 / 版本不写新的永久脱离标记，不改变自身逻辑键、`based_on`、更新线或绑定状态。
 - 旧 `copiesFollowCloud` 全局偏好仅作为旧数据未迁移绑定时的兼容默认，新模型以每实例绑定为唯一真源。
-- 切换镜像不改绑定状态与 PID；同一更新线镜像复用同一实例；不同分支独立实例且跨分支更新被后端拒绝。
+- 切换镜像不改绑定状态与 PID；同一更新线镜像复用同一实例；不同分支独立实例，跨分支只在取回云端字节 / 落决定时被后端拒绝（`based_on = Elsewhere`），只读三方账照常放行。
 
 ## 更新决策机械规则（2026-12-16 第三轮）
 

@@ -46,7 +46,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { CSSProperties, ReactNode, Ref } from 'react'
+import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode, Ref } from 'react'
 
 import { api } from '../../api'
 import type { GuideImageSource } from '../assets/guideAsset'
@@ -198,6 +198,8 @@ export function GuideFigure({
   big = false,
   innerRef,
   onBroken,
+  onRequestZoom,
+  zoomBtnRef,
 }: {
   figure: GuideFigureSpec
   big?: boolean
@@ -205,6 +207,14 @@ export function GuideFigure({
   innerRef?: Ref<HTMLDivElement>
   /** 图真的画不出来时知会一声；状态仍留在图块里，不再整块隐藏 */
   onBroken?: () => void
+  /**
+   * 传了才让这图能点开看大（放大层里那张不传）。
+   * ★ **没图（等待位 / 取不到）时整块不可点** —— 点"重试"那下也不该把空块放大：
+   *   放大按钮只在真有图时才挂，事件就不会从重试冒泡到放大。
+   */
+  onRequestZoom?: () => void
+  /** 放大层收起时量"缩回哪里"的那颗按钮 —— 与 `onRequestZoom` 一起传 */
+  zoomBtnRef?: Ref<HTMLButtonElement>
 }) {
   const isDark = useIsDark()
   const tr = useT()
@@ -212,7 +222,13 @@ export function GuideFigure({
   const { display, retry } = useGuideImage(source)
   const warning = display.phase === 'failed' || display.phase === 'stale'
 
-  return (
+  /* 重试是图块里的另一颗按钮，点它只重试，绝不能冒泡把图放大 */
+  const retryOnly = (e: ReactMouseEvent) => {
+    e.stopPropagation()
+    retry()
+  }
+
+  const frame = (
     <div className={s.frame} ref={innerRef} data-phase={display.phase}>
       {display.src !== null && (
         <img
@@ -232,7 +248,7 @@ export function GuideFigure({
           ) : (
             <span className={s.stageNote}>
               {tr('guide.asset.failed')}
-              <button type="button" className={s.retry} onClick={retry}>
+              <button type="button" className={s.retry} onClick={retryOnly}>
                 {tr('guide.asset.retry')}
               </button>
             </span>
@@ -244,7 +260,7 @@ export function GuideFigure({
         <span className={`${s.stateTag} ${warning ? s.stateWarn : ''}`}>
           {display.phase === 'stale' ? tr('guide.asset.stale') : tr('guide.asset.failed')}
           {warning && (
-            <button type="button" className={s.retry} onClick={retry}>
+            <button type="button" className={s.retry} onClick={retryOnly}>
               {tr('guide.asset.retry')}
             </button>
           )}
@@ -270,6 +286,21 @@ export function GuideFigure({
           </span>
         ))}
     </div>
+  )
+
+  /* 没图 / 放大层里那张：不挂放大按钮，纯画框 */
+  if (onRequestZoom === undefined || display.src === null) return frame
+
+  return (
+    <button
+      ref={zoomBtnRef}
+      type="button"
+      className={s.figBtn}
+      onClick={() => onRequestZoom()}
+      aria-label={tr('guide.zoomAria', { alt: figure.alt })}
+    >
+      {frame}
+    </button>
   )
 }
 
@@ -349,21 +380,16 @@ export default function GuideImageModal({
         */}
       <div className={s.split}>
         {usable !== null && (
-          /* 图可点（小窗里它只剩 ~200px 宽，用户要能点开看大的）—— 皮扒干净，只留"能点"。
-             ★ 不摆"点一下放大"那种提示（作者 2026-10-16：不要出现那个提示）；能点的意思
-             由光标（`cursor: zoom-in`）与那一下过渡自己说。 */
-          <button
-            ref={figBtnRef}
-            type="button"
-            className={s.figBtn}
-            onClick={() => {
+          /* 放大按钮由 `GuideFigure` 只在真有图时挂上：没图（等待位 / 重试）点不动，
+             重试那下也不会冒泡把空块放大。 */
+          <GuideFigure
+            figure={usable}
+            onRequestZoom={() => {
               fromRef.current = figBtnRef.current?.getBoundingClientRect() ?? null
               setZoom(true)
             }}
-            aria-label={tr('guide.zoomAria', { alt: usable.alt })}
-          >
-            <GuideFigure figure={usable} />
-          </button>
+            zoomBtnRef={figBtnRef}
+          />
         )}
         <div className={s.side}>
           <p className={s.status}>{status}</p>

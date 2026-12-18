@@ -124,7 +124,10 @@ fn replace_impl(
 ) -> Result<ReplaceLegacyResult, AppError> {
     super::local::check_local_prefix(old_path)?;
     let old_text = super::local::read_text(user_root, old_path)?;
-    let old_identity = identity::identity_of_path(root, old_path).ok().flatten();
+    let old_tail = super::provenance::parse(&old_text);
+    let old_identity = identity::identity_of_path(root, old_path, old_tail.as_ref())
+        .ok()
+        .flatten();
     let old_id = old_identity.as_ref().map(|i| i.id.clone());
     let source = super::source::current_identity(root)
         .ok()
@@ -415,9 +418,7 @@ fn replace_impl(
     }
 
     /* ④ 清理旧工作区账目（旧版已完整在回收站；此步尽力而为，不丢失任何一方）。 */
-    if let Some(old_id) = old_id.as_deref() {
-        let _ = identity::remove_by_id(root, old_id);
-    }
+    let _ = identity::remove_identity(root, old_path, old_id.as_deref(), Some(&new_id));
     if old_path != new_path {
         let _ = super::source_ledger::remove(root, old_path);
     }

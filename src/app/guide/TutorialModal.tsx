@@ -157,19 +157,16 @@ export default function TutorialModal({
       <AutoHeight open>
       <div className={g.split}>
         {usable !== null && (
-          /* 点小图 = 在这扇框里浮起来看大的（交互定式住在 `ZoomLayer`） */
-          <button
-            ref={figBtnRef}
-            type="button"
-            className={g.figBtn}
-            onClick={() => {
+          /* 放大按钮由 `GuideFigure` 只在真有图时挂上：没图（等待位 / 重试）点不动，
+             重试那下也不会冒泡把空块放大（交互定式住在 `ZoomLayer`）。 */
+          <GuideFigure
+            figure={usable}
+            onRequestZoom={() => {
               fromRef.current = figBtnRef.current?.getBoundingClientRect() ?? null
               setZoom(true)
             }}
-            aria-label={tr('guide.zoomAria', { alt: usable.alt })}
-          >
-            <GuideFigure figure={usable} />
-          </button>
+            zoomBtnRef={figBtnRef}
+          />
         )}
         <div className={g.side}>
           <p className={g.status}>{tr(tutorial.lead)}</p>

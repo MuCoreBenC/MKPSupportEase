@@ -2461,7 +2461,7 @@ export const ja: Record<StringKey, string> = {
   'params.sync.basedOn': '（このファイルは {time} の版から来ています）',
   'params.sync.peekHint': ' — 右側をクリックすると変更箇所を確認できます',
   'params.sync.fetching': '更新中…',
-  'params.sync.error': 'このクラウド更新を読み取れません：{detail}',
+  'params.sync.error': '{detail}',
   'params.noMkpFile': 'このバージョンには MKP プリセットファイルが未設定です — 変更はどのファイルにも保存されません（この画面内のみ）',
   'params.noMatch': '一致するパラメーターがありません。別の語句でお試しください',
   'params.restoreDefaults': '既定値に戻す',

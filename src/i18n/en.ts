@@ -2465,7 +2465,7 @@ export const en: Record<StringKey, string> = {
   'params.sync.basedOn': '(your copy came from the {time} release)',
   'params.sync.peekHint': '— click the button to see what changed first',
   'params.sync.fetching': 'Updating…',
-  'params.sync.error': 'Could not read the cloud update: {detail}',
+  'params.sync.error': '{detail}',
   'params.noMkpFile': 'This version has no MKP preset file — changes are not saved anywhere (this screen only)',
   'params.noMatch': 'No parameter matches — try another word',
   'params.restoreDefaults': 'Restore defaults',

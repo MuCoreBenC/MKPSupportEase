@@ -2387,7 +2387,10 @@ pub async fn delete_local_preset(app: AppHandle, path: String) -> Result<(), App
                 sha,
             )
         });
-        let identity = runtime::identity::identity_of_path(&root, &path)
+        let tail = runtime::local::read_text(&user_root, &path)
+            .ok()
+            .and_then(|t| runtime::provenance::parse(&t));
+        let identity = runtime::identity::identity_of_path(&root, &path, tail.as_ref())
             .ok()
             .flatten();
         let snapshot = runtime::recovery::snapshot_of(
@@ -2437,7 +2440,12 @@ pub async fn delete_local_preset(app: AppHandle, path: String) -> Result<(), App
                 runtime::history::clear(&root, key)?;
             }
             /* 身份从注册表移走（快照已随回收条目保存；恢复时放回同一个 ID） */
-            let _ = runtime::identity::remove_identity(&root, &path);
+            let _ = runtime::identity::remove_identity(
+                &root,
+                &path,
+                identity.as_ref().map(|i| i.id.as_str()),
+                None,
+            );
             Ok(())
         })();
 

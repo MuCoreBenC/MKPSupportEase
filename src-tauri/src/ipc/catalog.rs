@@ -100,10 +100,11 @@ pub(crate) fn gate_catalog_file(
     let name = label.as_str();
     /* catalog 级兼容闸先于任何取字节：这一代目录本构建读不了就不下载。 */
     if runtime::asset_resolver::gate_catalog(catalog).is_err() {
-        return Err(
-            AppError::not_supported(messages::text("ui.ipc.catalog.incompatible", &[("name", name)]))
-                .with_message_code("E_CATALOG_INCOMPATIBLE_001"),
-        );
+        return Err(AppError::not_supported(messages::text(
+            "ui.ipc.catalog.incompatible",
+            &[("name", name)],
+        ))
+        .with_message_code("E_CATALOG_INCOMPATIBLE_001"));
     }
     /*
      * 发布索引只管**版本资产**（MKP 预设 / 切片器预设）。存储策略与版本类型
@@ -164,8 +165,10 @@ pub(crate) fn gate_catalog_file(
             } else {
                 ("ui.ipc.catalog.incompatible", "E_CATALOG_INCOMPATIBLE_001")
             };
-            Err(AppError::not_supported(messages::text(key, &[("name", name)]))
-                .with_message_code(code))
+            Err(
+                AppError::not_supported(messages::text(key, &[("name", name)]))
+                    .with_message_code(code),
+            )
         }
     }
 }
@@ -2839,7 +2842,11 @@ mod tests {
         /* 报错点名对象：MKP 预设 / 切片器配置不能混；只放类型词，不放长文件名 */
         assert!(err.message.contains("MKP 预设"), "{}", err.message);
         assert!(!err.message.contains("A1-fast.toml"), "{}", err.message);
-        assert!(err.message.len() < 40, "报错太长，通知卡装不下：{}", err.message);
+        assert!(
+            err.message.len() < 40,
+            "报错太长，通知卡装不下：{}",
+            err.message
+        );
     }
 
     #[test]

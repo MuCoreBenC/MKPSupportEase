@@ -141,10 +141,6 @@
   --accent: #20b25a;
   --accent-deep: #17924a;
   --accent-soft: rgba(32, 178, 90, 0.12);
-  /* 悬停高亮专用：与焦点高亮 --accent-soft / --danger-soft 分开，
-     键盘模式只压这一份（见 global.css），不会连键盘选中态一起灭掉 */
-  --menu-hover: rgba(32, 178, 90, 0.12);
-  --menu-hover-danger: rgba(200, 69, 60, 0.1);
   --accent-line: #b6e3c6;
 
   /*
@@ -495,8 +491,6 @@
   --accent: #2f9e5b;
   --accent-deep: #279050;
   --accent-soft: rgba(47, 158, 91, 0.18);
-  --menu-hover: rgba(47, 158, 91, 0.18);
-  --menu-hover-danger: rgba(200, 69, 60, 0.16);
   --accent-line: rgba(47, 158, 91, 0.45);
 
   /*

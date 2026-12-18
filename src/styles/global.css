@@ -98,17 +98,6 @@ body {
 }
 
 /*
- * 键盘模式（全局）：键盘操作后，鼠标悬停高亮消失，键盘选中态照常显示。
- * 悬停高亮走专用的 --menu-hover / --menu-hover-danger（tokens.css），与焦点高亮
- * --accent-soft / --danger-soft 分开 —— 这里只压前者，绝不碰后者与元素底色。
- * 鼠标一动 / 按下 / 滚轮就由 App 清掉标记，悬停高亮随即恢复。
- */
-html[data-input='keyboard'] :hover {
-  --menu-hover: transparent;
-  --menu-hover-danger: transparent;
-}
-
-/*
  * ★★ 引导窗口（`?guide=1`）**必须真的透明**（2026-10-15）。
  *
  * 上面那条 `background` 是给**主窗口**铺的底 —— 主窗口自己也 `transparent`，

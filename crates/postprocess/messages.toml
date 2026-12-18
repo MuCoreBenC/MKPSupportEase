@@ -5936,12 +5936,12 @@ note = "set_preset_update_binding 收到非法绑定词"
 
 ["ui.runtime.local.522"]
 code = "E_PRESET_BRANCH_001"
-text = "这份预设属于另一个更新分支，当前分支不能直接修改或更新它"
-text_en = "This preset belongs to another update branch; it cannot be modified or updated from the current branch"
-text_zh_tw = "這份預設屬於另一個更新分支，目前分支不能直接修改或更新它"
-text_ja = "このプリセットは別の更新ブランチに属しているため、現在のブランチからは変更・更新できません"
+text = "这份预设没有可用的云端更新"
+text_en = "No cloud update is available for this preset"
+text_zh_tw = "這份預設沒有可用的雲端更新"
+text_ja = "このプリセットには利用可能なクラウド更新がありません"
 params = []
-note = "跨分支写入/更新被后端分支守卫拒绝"
+note = "based_on = Elsewhere 时，取回云端字节 / 落决定被后端拒绝；只读三方账放行"
 
 ["ui.runtime.local.523"]
 code = "E_PRESET_TRACK_001"

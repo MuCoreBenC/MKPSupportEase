@@ -3614,7 +3614,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
       target: row.fileName,
       debugId: 'preset.list.use',
     })
-    data.apply(row.fileName, row.path, row.identityId ?? row.contentId ?? null, op.id).then(
+    data.apply(row.fileName, row.path, row.contentId ?? null, op.id).then(
       () => {
         leave('use', row.rowKey)
         op.end('ok')
@@ -4064,7 +4064,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
         /* BBS 工艺这一档的「下载」操作列那颗就够；右键只留「下载不放入」 */
         ...(row.kind === 'bbs_profile'
           ? []
-          : [
+          : ([
               {
                 id: 'download',
                 icon: 'download',
@@ -4072,7 +4072,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
                 disabled,
                 onSelect: () => download(row),
               },
-            ]),
+            ] satisfies ContextMenuEntry[])),
         /*
          * **只落文件、不放进切片器**（同一个行级动作的另一种结果）。
          * 两件事都成立才列：这一行真有下载 / 更新可点（判据与上面那项同一条
@@ -4081,7 +4081,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
          * 词跟着上面那一项走（下载 / 更新），用户不用猜这一项对应哪个动作。
          */
         ...(action !== 'none' && row.kind === 'bbs_profile'
-          ? [
+          ? ([
               {
                 id: 'downloadOnly',
                 icon: 'download',
@@ -4093,7 +4093,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
                 disabled: busyWhy('download', row.rowKey, action === 'update'),
                 onSelect: () => download(row, { place: false }),
               },
-            ]
+            ] satisfies ContextMenuEntry[])
           : []),
         /* 见 `goLocal`。云端表一味只读 —— "我这一份怎么样"永远在**本地表**那一侧，
            所以这里给一条过去的路，省得先抬头去点顶上那个「本地/云端」分段。 */

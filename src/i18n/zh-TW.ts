@@ -2497,7 +2497,7 @@ export const zhTW: Record<StringKey, string> = {
   'params.sync.basedOn': '（你這份是從 {time} 那版來的）',
   'params.sync.peekHint': '—— 點右邊先看看它改了哪幾項',
   'params.sync.fetching': '正在更新…',
-  'params.sync.error': '雲端更新這一條讀不出來：{detail}',
+  'params.sync.error': '{detail}',
   'params.noMkpFile': '這個版本沒配 MKP 預設檔案 —— 改動不會儲存在任何檔案裡（只在這一屏）',
   'params.noMatch': '沒有匹配的參數，換個詞試試',
   'params.restoreDefaults': '還原預設值',

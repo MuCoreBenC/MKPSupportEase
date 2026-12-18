@@ -3,10 +3,9 @@
 //!
 //! 口径：
 //! - 同一逻辑预设 + 同一更新线（忽略镜像 platform）共用一个本地实例（pid + 路径）；
-//! - 不同更新线（分支 / 仓库 / 发布线）是独立实例，跨分支读写/更新必须被拒绝；
+//! - 不同更新线（分支 / 仓库 / 发布线）是独立实例；跨分支的云端读写由
+//!   `ipc::param_sync` 按 `runtime::local::based_on = Elsewhere` 拦，只读三方账照常放行；
 //! - 目录只是分配结果，身份始终从身份账推导，不靠目录名反猜。
-
-use std::path::Path;
 
 use postprocess::diag::messages;
 
@@ -107,41 +106,6 @@ pub fn validate_track_target(
         )));
     }
     Ok(())
-}
-
-/// 当前分支守卫：实例属于某条更新线时，必须与当前激活源的更新线（repo + ref）一致；
-/// 缺一侧（本地导入 / 无源配置）不拦。跨分支操作必须显式走别的入口。
-pub fn ensure_current_branch(root: &Path, identity: &PresetIdentity) -> Result<(), AppError> {
-    let Some(own) = identity.track.as_ref() else {
-        return Ok(());
-    };
-    let cloud = super::source::current_identity(root).ok().flatten();
-    let Some(cloud) = cloud.as_ref() else {
-        return Ok(());
-    };
-    let cloud_track = TrackKey::of_parts(
-        own.catalog_id.as_deref(),
-        Some(cloud.repo.as_str()),
-        Some(cloud.git_ref.as_str()),
-    );
-    let Some(cloud_track) = cloud_track else {
-        return Ok(());
-    };
-    let same = match (own.repo.as_deref(), own.git_ref.as_deref()) {
-        (Some(a), Some(b)) => {
-            a.eq_ignore_ascii_case(cloud_track.repo.as_deref().unwrap_or(""))
-                && b == cloud_track.git_ref.as_deref().unwrap_or("")
-        }
-        _ => true,
-    };
-    if same {
-        Ok(())
-    } else {
-        Err(AppError::invalid_argument(messages::text(
-            "ui.runtime.local.522",
-            &[],
-        )))
-    }
 }
 
 /// 这份实例的更新线是否与给定更新线一致（忽略 platform / 只比 catalogId+repo+ref）。

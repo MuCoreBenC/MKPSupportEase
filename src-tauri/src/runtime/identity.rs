@@ -969,7 +969,10 @@ pub fn merge_identity_from_tail(
     }
     identity.file_name = file_name.to_owned();
     if let Some(key) = content_id_hint {
-        push_unique(&mut identity.aliases.content_ids, key, MAX_CONTENT_ALIASES);
+        /* 稳定身份 id 不是内容别名：写进去会让「按别名找身份」命中错误那条 */
+        if !key.starts_with(ID_PREFIX) {
+            push_unique(&mut identity.aliases.content_ids, key, MAX_CONTENT_ALIASES);
+        }
     }
     let _ = merge_fixed(&mut identity.fixed, tail, now);
     identity.ensure_scope_from_tail(tail);
@@ -1045,10 +1048,17 @@ pub fn ensure_for_file(
     content_id_hint: Option<&str>,
     now: u64,
 ) -> MergeOutcome {
-    if let Some(idx) = identities
-        .iter()
-        .position(|x| resolve_path(std::slice::from_ref(x), path, tail, content_id_hint).is_some())
-    {
+    /*
+     * 整本账一次解析，不逐条 `from_ref` 试：`resolve_path` 的第一优先是文件尾
+     * `identity_id` 锚点，逐条试会让前一条的旧别名先命中，把锚点指向的那一条挤掉。
+     * 真机出过这个：`active.identityId` 落到了别名条目，而本地行按文件尾锚点解析，
+     * 两边 IDs 对不上 ⇒ 行上不显示「在用」（顶部 pill 只认 fileName，所以照常亮）。
+     */
+    if let Some(hit) = resolve_path(identities, path, tail, content_id_hint) {
+        let idx = identities
+            .iter()
+            .position(|x| x.id == hit.id)
+            .expect("resolve_path 只从这本账里取");
         return merge_identity_from_tail(
             &mut identities[idx],
             catalog,
@@ -1083,6 +1093,97 @@ pub fn ensure_for_file(
     }
 }
 
+/// 收敛 live 身份账（读本地列表时自愈，守住不变量）：
+/// 1. 同一路径只留**一条** live 身份 —— 文件尾 `identity_id` 锚点那条；没有锚点就留事务最多的
+///    那条。其余同路径影子把它的事务并进保留者后删除；
+/// 2. 任一 live 身份 `id` 不得出现在任何身份的 `aliases.content_ids` 里（旧数据里混进来的
+///    pid 别名一并清掉）；
+/// 3. 盘上已不存在、又没有锚点认领的死条目清掉。
+///
+/// `files` 是本次扫盘得到的本地文件表（含解析后的文件尾来源记录）。返回是否有改动。
+pub fn converge_identities(
+    store: &mut Vec<PresetIdentity>,
+    files: &[crate::runtime::local::LocalFile],
+) -> bool {
+    let before = serde_json::to_string(store).unwrap_or_default();
+
+    let anchors: std::collections::HashMap<&str, &str> = files
+        .iter()
+        .filter_map(|f| {
+            f.source
+                .as_ref()
+                .and_then(|s| s.identity_id.as_deref())
+                .map(|id| (f.path.as_str(), id))
+        })
+        .collect();
+
+    /* 1) 同路径多条：合并到保留者 */
+    let mut by_path: std::collections::BTreeMap<String, Vec<usize>> =
+        std::collections::BTreeMap::new();
+    for (i, x) in store.iter().enumerate() {
+        by_path.entry(x.path.clone()).or_default().push(i);
+    }
+    let mut drop_idx = std::collections::BTreeSet::new();
+    for (path, idxs) in &by_path {
+        if idxs.len() < 2 {
+            continue;
+        }
+        let keep = anchors
+            .get(path.as_str())
+            .and_then(|a| idxs.iter().copied().find(|&i| store[i].id == *a))
+            .or_else(|| {
+                idxs.iter()
+                    .copied()
+                    .max_by_key(|&i| (store[i].transactions.len(), usize::MAX - i))
+            })
+            .unwrap_or(idxs[0]);
+        for &i in idxs {
+            if i == keep {
+                continue;
+            }
+            let other = store[i].clone();
+            let dst = &mut store[keep];
+            for tx in other.transactions {
+                dst.append_transaction(tx);
+            }
+            for c in other.aliases.content_ids {
+                if !c.starts_with(ID_PREFIX) {
+                    push_unique(&mut dst.aliases.content_ids, &c, MAX_CONTENT_ALIASES);
+                }
+            }
+            for p in other.aliases.paths {
+                push_unique(&mut dst.aliases.paths, &p, MAX_PATH_ALIASES);
+            }
+            drop_idx.insert(i);
+        }
+    }
+    if !drop_idx.is_empty() {
+        let mut kept = Vec::with_capacity(store.len() - drop_idx.len());
+        for (i, x) in store.iter().enumerate() {
+            if !drop_idx.contains(&i) {
+                kept.push(x.clone());
+            }
+        }
+        *store = kept;
+    }
+
+    /* 2) 身份 id（pid_ / 任一 live id）不是内容别名，统一清掉 */
+    let live_ids: std::collections::HashSet<String> = store.iter().map(|x| x.id.clone()).collect();
+    for x in store.iter_mut() {
+        x.aliases
+            .content_ids
+            .retain(|c| !live_ids.contains(c) && !c.starts_with(ID_PREFIX));
+    }
+
+    /* 3) 盘上不存在的路径、也没有锚点认领的死条目清掉 */
+    let live_paths: std::collections::HashSet<&str> =
+        files.iter().map(|f| f.path.as_str()).collect();
+    let anchor_ids: std::collections::HashSet<&str> = anchors.values().copied().collect();
+    store.retain(|x| live_paths.contains(x.path.as_str()) || anchor_ids.contains(x.id.as_str()));
+
+    serde_json::to_string(store).unwrap_or_default() != before
+}
+
 /// 批量对账：本地预设列表 / 详情读到的时候调一次，一次落盘。
 ///
 /// `hints` 是 `path → 旧 contentId`（前端旧键别名）。没有身份的旧文件会在这一步补发
@@ -1108,6 +1209,7 @@ pub fn reconcile_local_files(
             now,
         );
     }
+    let _ = converge_identities(store, files);
     store.len() != before || serde_json::to_string(store).unwrap_or_default() != before_json
 }
 
@@ -1184,12 +1286,17 @@ pub fn canonical_key(root: &Path, key: &str) -> Option<String> {
     }
 }
 
-/// 检查身份账里是否已有某路径（供改名 / 复制）
-pub fn identity_of_path(root: &Path, path: &str) -> Result<Option<PresetIdentity>, AppError> {
+/// 检查身份账里是否已有某路径（供改名 / 复制）。
+///
+/// 与 [`resolve_path`] 同一口径：文件尾 `identity_id` 锚点优先，其次内容别名，再次路径。
+/// 不再 `find(path)` 取第一条 —— 同一路径有多条 live 身份时，第一条不一定是锚点那条。
+pub fn identity_of_path(
+    root: &Path,
+    path: &str,
+    tail: Option<&SourceProvenance>,
+) -> Result<Option<PresetIdentity>, AppError> {
     let identities = load(root)?;
-    Ok(identities
-        .into_iter()
-        .find(|x| x.path == path || x.aliases.paths.iter().any(|p| p == path)))
+    Ok(resolve_path(&identities, path, tail, None).cloned())
 }
 
 /// 改名：同一身份换路径，旧路径进别名；不换 ID。
@@ -1208,19 +1315,35 @@ pub fn rename_path(root: &Path, from: &str, to: &str, file_name: &str) -> Result
     Ok(())
 }
 
-/// 删除：身份与别名一起移出注册表（回收站记录由 recovery 管；恢复时 `restore_identity` 放回）。
-pub fn remove_identity(root: &Path, path: &str) -> Result<Option<PresetIdentity>, AppError> {
+/// 删除：把**所有**与这条路径绑定的 live 身份一起移出注册表（canonical path 等于它，
+/// 或 id 是文件尾锚点那条）。别名路径只是历史回退，不参与「这条路径当前归谁」的判定。
+/// 同一路径只该有一条身份；只删第一条会留下影子（回收站记录由 recovery 管；恢复时放回）。
+///
+/// `keep_id`：替换更新时新身份可能装在同一路径上（同目录同文件名），保留它不动。
+pub fn remove_identity(
+    root: &Path,
+    path: &str,
+    anchor_id: Option<&str>,
+    keep_id: Option<&str>,
+) -> Result<Vec<PresetIdentity>, AppError> {
     let _guard = write_lock();
     let mut identities = load(root)?;
-    let hit = identities
-        .iter()
-        .position(|x| x.path == path || x.aliases.paths.iter().any(|p| p == path));
-    let Some(idx) = hit else {
-        return Ok(None);
-    };
-    let removed = identities.remove(idx);
+    let mut removed = Vec::new();
+    identities.retain(|x| {
+        let keep = keep_id.is_some_and(|k| x.id == k);
+        let hit = !keep && (x.path == path || anchor_id.is_some_and(|a| x.id == a));
+        if hit {
+            removed.push(x.clone());
+            false
+        } else {
+            true
+        }
+    });
+    if removed.is_empty() {
+        return Ok(removed);
+    }
     save(root, &identities)?;
-    Ok(Some(removed))
+    Ok(removed)
 }
 
 /// 恢复 / 复制：写入或替换一条身份；复制件是新 ID（母本 ID 进 fixed）。
@@ -1348,6 +1471,44 @@ mod tests {
             }),
             ..SourceProvenance::default()
         }
+    }
+
+    #[test]
+    fn file_tail_anchor_beats_an_earlier_entry_alias() {
+        let cat = catalog_with(vec![]);
+        let path = "presets-local/A1-fast.toml";
+        let mut store = vec![
+            PresetIdentity {
+                id: "pid_alias".to_owned(),
+                path: path.to_owned(),
+                file_name: "A1-fast.toml".to_owned(),
+                aliases: super::IdentityAliases {
+                    content_ids: vec!["pid_anchor".to_owned()],
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            PresetIdentity {
+                id: "pid_anchor".to_owned(),
+                path: path.to_owned(),
+                file_name: "A1-fast.toml".to_owned(),
+                ..Default::default()
+            },
+        ];
+        let mut tail = tail_with("aaa", None);
+        tail.identity_id = Some("pid_anchor".to_owned());
+
+        let out = ensure_for_file(
+            &mut store,
+            &cat,
+            path,
+            "A1-fast.toml",
+            Some(&tail),
+            None,
+            10,
+        );
+        assert_eq!(out.identity_id, "pid_anchor", "文件尾锚点认的那一条才对");
+        assert_eq!(store.len(), 2, "不该新建第三条身份");
     }
 
     #[test]
@@ -1524,6 +1685,170 @@ mod tests {
         let before = store[0].id.clone();
         let _ = &mut store;
         assert_eq!(before, "pid_x");
+    }
+
+    fn local_file_with_anchor(
+        path: &str,
+        anchor: Option<&str>,
+    ) -> crate::runtime::local::LocalFile {
+        crate::runtime::local::LocalFile {
+            path: path.to_owned(),
+            file_name: path.rsplit('/').next().unwrap_or(path).to_owned(),
+            size: 0,
+            modified_unix: None,
+            kind: Some(crate::runtime::catalog::kind::PRESET),
+            source: anchor.map(|id| SourceProvenance {
+                identity_id: Some(id.to_owned()),
+                ..SourceProvenance::default()
+            }),
+            machine: None,
+            variant: None,
+            state: None,
+            state_detail: None,
+            sha256: None,
+            generated_at: None,
+        }
+    }
+
+    #[test]
+    fn converge_merges_same_path_shadow_into_anchor_and_strips_pid_aliases() {
+        let p = "presets-local/A1-fast.toml";
+        let mut store = vec![
+            PresetIdentity {
+                id: "pid_shadow".to_owned(),
+                path: p.to_owned(),
+                transactions: vec![PresetTransaction {
+                    id: "dl-old".to_owned(),
+                    kind: "download".to_owned(),
+                    at: 10,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+            PresetIdentity {
+                id: "pid_anchor".to_owned(),
+                path: p.to_owned(),
+                aliases: IdentityAliases {
+                    content_ids: vec![
+                        "mkp/A1-fast.toml/test-v1/aaa".to_owned(),
+                        "pid_shadow".to_owned(),
+                    ],
+                    ..Default::default()
+                },
+                transactions: vec![PresetTransaction {
+                    id: "dl-new".to_owned(),
+                    kind: "download".to_owned(),
+                    at: 20,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+        ];
+        let files = vec![local_file_with_anchor(p, Some("pid_anchor"))];
+        assert!(converge_identities(&mut store, &files));
+        assert_eq!(store.len(), 1, "同路径只留锚点那一条");
+        assert_eq!(store[0].id, "pid_anchor");
+        assert_eq!(
+            store[0].transactions.len(),
+            2,
+            "影子的历史事务并进锚点，不丢"
+        );
+        assert!(
+            !store[0]
+                .aliases
+                .content_ids
+                .iter()
+                .any(|c| c == "pid_shadow"),
+            "live 身份的 id 不得住在别名里"
+        );
+        assert!(store[0]
+            .aliases
+            .content_ids
+            .iter()
+            .any(|c| c == "mkp/A1-fast.toml/test-v1/aaa"));
+    }
+
+    #[test]
+    fn converge_removes_orphans_but_keeps_anchored() {
+        let p = "presets-local/A1-fast.toml";
+        let mut store = vec![
+            PresetIdentity {
+                id: "pid_live".to_owned(),
+                path: p.to_owned(),
+                ..Default::default()
+            },
+            PresetIdentity {
+                id: "pid_dead".to_owned(),
+                path: "presets-local/gone.toml".to_owned(),
+                ..Default::default()
+            },
+        ];
+        let files = vec![local_file_with_anchor(p, Some("pid_live"))];
+        assert!(converge_identities(&mut store, &files));
+        assert_eq!(store.len(), 1);
+        assert_eq!(store[0].id, "pid_live");
+    }
+
+    #[test]
+    fn remove_identity_clears_all_identities_bound_to_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let p = "presets-local/A1-fast.toml";
+        save(
+            root,
+            &[
+                PresetIdentity {
+                    id: "pid_anchor".to_owned(),
+                    path: p.to_owned(),
+                    ..Default::default()
+                },
+                PresetIdentity {
+                    id: "pid_shadow".to_owned(),
+                    path: p.to_owned(),
+                    ..Default::default()
+                },
+                PresetIdentity {
+                    id: "pid_other".to_owned(),
+                    path: "presets-local/B.toml".to_owned(),
+                    ..Default::default()
+                },
+            ],
+        )
+        .unwrap();
+        let removed = remove_identity(root, p, Some("pid_anchor"), None).unwrap();
+        assert_eq!(removed.len(), 2, "同路径两条一起清");
+        let left = load(root).unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].id, "pid_other");
+    }
+
+    #[test]
+    fn remove_identity_keeps_the_new_identity_on_same_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let p = "presets-local/A1-fast.toml";
+        save(
+            root,
+            &[
+                PresetIdentity {
+                    id: "pid_old".to_owned(),
+                    path: p.to_owned(),
+                    ..Default::default()
+                },
+                PresetIdentity {
+                    id: "pid_new".to_owned(),
+                    path: p.to_owned(),
+                    ..Default::default()
+                },
+            ],
+        )
+        .unwrap();
+        let removed = remove_identity(root, p, Some("pid_old"), Some("pid_new")).unwrap();
+        assert_eq!(removed.len(), 1);
+        assert_eq!(removed[0].id, "pid_old");
+        let left = load(root).unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].id, "pid_new");
     }
 
     #[test]

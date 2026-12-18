@@ -3319,13 +3319,25 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
       for (const k of [f.contentId ?? null, f.path, ...(f.legacyKeys ?? [])]) {
         if (k !== null && k !== '' && !legacyKeys.includes(k)) legacyKeys.push(k)
       }
+      /*
+       * 稳定身份优先，旧键经别名回退（AGENTS.md §1.5 / PRESET-UPDATE-SPEC）。
+       * 真机踩过：`active.identityId` 被别名抢写成同路径另一条，而文件尾锚点解析出的
+       * 行 identityId 是另一条 —— 只比 identityId 就落空，行上不显示「在用」，
+       * 顶部 pill（只认 fileName）却亮着。所以三支都要试，任意一支命中即算在用。
+       */
       const live =
         canApply &&
-        (active?.identityId !== null && active?.identityId !== undefined && identityId !== null
-          ? active.identityId === identityId
-          : active?.contentId !== null && active?.contentId !== undefined
-            ? active.contentId === f.contentId || legacyKeys.includes(active.contentId)
-            : active?.path === f.path)
+        (active !== null &&
+          ((active.identityId !== null &&
+            active.identityId !== undefined &&
+            identityId !== null &&
+            active.identityId === identityId) ||
+           (active.contentId !== null &&
+            active.contentId !== undefined &&
+            (active.contentId === identityId ||
+              active.contentId === f.contentId ||
+              legacyKeys.includes(active.contentId))) ||
+           active.path === f.path))
       /* 来源记录里的来源，现在对应哪台机型的哪一版（人话）。认不出就不写 */
       const source =
         f.basedOnMachineId === null || f.basedOnVersionId === null

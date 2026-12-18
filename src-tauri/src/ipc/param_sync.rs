@@ -42,9 +42,10 @@
 //!
 //! # 云端当前版的字节：只在本机找，除非明确要求取回来
 //!
-//! `fetch_missing` 是调用方给的开关。界面在**打开某一份预设时**可以传 `true`
-//! （"我愿意等一下，把云端新版取回来看个清楚"），列表页那种一屏几十行的读一律
+//! `fetch_missing` 是调用方给的开关：只有用户**明确要取回云端字节**（点「更新」/
+//! 「选择要更新的参数」）才传 `true`；打开一份预设、列表页那种一屏几十行的读一律
 //! `false` —— 铁律是**启动零网络**，读命令不许偷偷发请求。
+//! 跨分支闸也只认 `true`：只读三方账不拦，真正取字节 / 落决定才拦。
 
 use postprocess::diag::messages;
 
@@ -280,6 +281,33 @@ fn sync_at(
     sync_at_with_content(root, user, path, fetch, None)
 }
 
+/// 跨分支闸（2026-12-18）：判据只有 `runtime::local::based_on` 的 `Elsewhere` ——
+/// 与列表徽章「不同分支，不比较」同一个出口，不再自比一份 track。
+///
+/// 只在**真正要读写云端**时过闸：`getPresetParamSync(fetch=true)` 取字节前、
+/// `applyPresetParamDecisions` 落决定前。`fetch=false` 的只读三方账照常放行 ——
+/// 打开参数页不等于去找更新，也不等于要改文件。
+fn reject_if_elsewhere(
+    root: &std::path::Path,
+    catalog: &Catalog,
+    source: Option<&SourceProvenance>,
+) -> Result<(), AppError> {
+    let cloud = runtime::source::current_identity(root).ok().flatten();
+    let judge = runtime::local::Judge {
+        catalog,
+        cloud: cloud.as_ref(),
+        space: crate::runtime::data_space::SPACE,
+    };
+    let verdict = runtime::local::based_on(&judge, source);
+    if verdict.based_on == runtime::local::BasedOn::Elsewhere {
+        return Err(AppError::invalid_argument(messages::text(
+            "ui.runtime.local.522",
+            &[],
+        )));
+    }
+    Ok(())
+}
+
 fn sync_at_with_content(
     root: &std::path::Path,
     user: &std::path::Path,
@@ -288,14 +316,12 @@ fn sync_at_with_content(
     content_id: Option<&str>,
 ) -> Result<PresetParamSyncDto, AppError> {
     let catalog = runtime::load_released_catalog(root)?;
-    /* 分支隔离守卫：这份实例的更新线与当前激活分支不一致时，不读/不写云端更新 */
-    let guard_identities = runtime::identity::load(root).unwrap_or_default();
-    if let Some(ident) = runtime::identity::resolve_path(&guard_identities, path, None, None) {
-        runtime::local_layout::ensure_current_branch(root, ident)?;
-    }
-
     let text = runtime::local::read_text(user, path)?;
     let source = runtime::provenance::parse(&text);
+    /* 取云端字节前才过跨分支闸；只读这一条不拦 */
+    if fetch {
+        reject_if_elsewhere(root, &catalog, source.as_ref())?;
+    }
     /*
      * 改过归属的那一份永久脱离云端：这里不取云端字节、不逐项比较，
      * 只把当前归属照实交给界面（详情右上角自己说「已改归属，不比较」）。
@@ -783,6 +809,16 @@ pub(crate) fn sync_for_e2e(
     sync_at(root, user, path, false)
 }
 
+/// 同上，但**明确取云端字节**（`fetch=true`）—— 跨分支闸在这一支拦。
+#[cfg(test)]
+pub(crate) fn sync_fetch_for_e2e(
+    root: &std::path::Path,
+    user: &std::path::Path,
+    path: &str,
+) -> Result<PresetParamSyncDto, AppError> {
+    sync_at(root, user, path, true)
+}
+
 /// 供端到端回归测试直接调用核心更新写入逻辑（决定列表 + 实际取数来源如实落账）。
 #[cfg(test)]
 pub(crate) fn apply_for_e2e(
@@ -822,6 +858,12 @@ fn apply_at_with_content(
         }
         _ => {}
     }
+
+    /* 落决定 = 写云端更新：与取字节同一道跨分支闸，判据只从 based_on 派生 */
+    let guard_catalog = runtime::load_released_catalog(root)?;
+    let guard_text = runtime::local::read_text(user, path)?;
+    let guard_source = runtime::provenance::parse(&guard_text);
+    reject_if_elsewhere(root, &guard_catalog, guard_source.as_ref())?;
 
     /* 先读一份总账：采用需要"云端新值"，水位需要"云端当前版是谁" —— 两者都在里面 */
     let before = sync_at_with_content(root, user, path, false, content_id)?;

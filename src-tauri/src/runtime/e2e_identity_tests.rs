@@ -112,6 +112,13 @@ impl Fx {
                 f.size = Some(current_text.len() as u64);
             }
         }
+        /*
+         * 目录带一份开发快照身份（完整 SHA 串）：development 空间下 `based_on`
+         * 走的是快照身份那条路，缺了它任何来源都只能落 `Unverified`，
+         * 跨分支判据（ref 不同）就永远到不了 `Elsewhere`。
+         */
+        on_disk.development_revision =
+            Some("dev-rev-0123456789abcdef0123456789abcdef01234567".into());
         crate::fsx::atomic::atomic_write(
             &root.join("catalog.json"),
             on_disk.to_pretty_json().unwrap().as_bytes(),
@@ -153,6 +160,7 @@ impl Fx {
             catalog: self.catalog.catalog_id.clone(),
             revision: Some(self.catalog.revision.clone()),
             asset_key: Some(self.asset_key()),
+            dev_rev: self.catalog.development_revision.clone(),
             ..preset::model::SourceRef::default()
         };
         let origin = preset::model::SourceRef {
@@ -539,23 +547,41 @@ fn branch_isolation_blocks_cross_branch_update_and_keeps_instances_separate() {
     assert_ne!(resolved.id, "pid_other_branch");
     assert!(local_layout::same_track(&resolved, &current_track));
 
-    /* 把当前实例的更新线改到另一个分支：后端同步/更新必须拒绝（分支守卫） */
-    let mut store = fx.reload();
-    store.iter_mut().find(|x| x.id == id.id).unwrap().track = TrackKey::of_parts(
-        fx.catalog.catalog_id.as_deref(),
-        Some(&gh.repo),
-        Some("main"),
-    );
-    identity::save(&fx.root, &store).unwrap();
-    let err = crate::ipc::param_sync::sync_for_e2e(&fx.root, &fx.user, LOCAL).unwrap_err();
+    /*
+     * 文件尾的来源记录改成另一分支（当前源仍是 gh）⇒ `based_on = Elsewhere`。
+     * 跨分支判据只有这一处；改身份账的 track 不再影响判定。
+     */
+    let other = SourceIdentity {
+        platform: gh.platform.clone(),
+        repo: gh.repo.clone(),
+        git_ref: "main".to_owned(),
+    };
+    let based_sha = crate::runtime::provenance::sha256_hex(&fx.based_text);
+    let other_text = fx.write_version_tail(&other, &fx.based_text, &based_sha);
+    crate::fsx::atomic::atomic_write(&fx.user.join(LOCAL), other_text.as_bytes()).unwrap();
+
+    let catalog = crate::runtime::load_released_catalog(&fx.root).unwrap();
+    let judge = super::local::Judge {
+        catalog: &catalog,
+        cloud: Some(&gh),
+        space: crate::runtime::data_space::SPACE,
+    };
+    let tail = super::provenance::parse(&fx.text()).unwrap();
+    let verdict = super::local::based_on(&judge, Some(&tail));
+    assert_eq!(verdict.based_on, super::local::BasedOn::Elsewhere);
+
+    /* 只读三方账（fetch=false）照常放行：打开参数页不是去找更新 */
+    let read = crate::ipc::param_sync::sync_for_e2e(&fx.root, &fx.user, LOCAL).unwrap();
+    assert!(!read.own_attribution);
+
+    /* 真正要碰云端：取回字节与落决定都被同一道闸拦住 */
+    let err = crate::ipc::param_sync::sync_fetch_for_e2e(&fx.root, &fx.user, LOCAL).unwrap_err();
     assert_eq!(err.code, crate::error::ErrorCode::InvalidArgument);
-    assert!(err.message.contains("更新分支"));
+    assert!(err.message.contains("云端更新"));
+    let before = std::fs::read(fx.user.join(LOCAL)).unwrap();
     let err = crate::ipc::param_sync::apply_for_e2e(&fx.root, &fx.user, LOCAL, &[]).unwrap_err();
     assert_eq!(err.code, crate::error::ErrorCode::InvalidArgument);
-    assert_eq!(
-        std::fs::read(fx.user.join(LOCAL)).unwrap(),
-        std::fs::read(fx.user.join(LOCAL)).unwrap()
-    );
+    assert_eq!(std::fs::read(fx.user.join(LOCAL)).unwrap(), before);
 }
 
 #[test]
@@ -641,6 +667,64 @@ fn legacy_replace_snapshots_old_and_installs_fresh_instance() {
     assert_eq!(fresh.path, result.new_path);
     assert_eq!(fresh.logical_key.as_deref(), Some(fx.asset_key().as_str()));
     assert_eq!(fresh.effective_binding(), UpdateBinding::Following);
+}
+
+#[test]
+fn replace_and_converge_leave_one_identity_per_path() {
+    let fx = Fx::new();
+    let source = fx.set_source(GH_URL);
+    let old = fx.install_download(&source, &fx.based_text);
+
+    /* 历史影子：同路径另一条 live 身份（旧漏洞留下的形状：别名里还互相指向） */
+    let mut shadow = old.clone();
+    shadow.id = "pid_shadow_same_path".to_owned();
+    shadow.transactions.clear();
+    shadow.aliases.content_ids.push(old.id.clone());
+    let mut store = fx.reload();
+    store.push(shadow);
+    identity::save(&fx.root, &store).unwrap();
+
+    /* 替换更新：旧路径绑定的身份（含影子）全清，同路径只剩新身份 */
+    let result = super::preset_replace::replace_with_cloud_text(
+        &fx.root,
+        &fx.user,
+        LOCAL,
+        &fx.catalog,
+        &fx.file,
+        &fx.current_text,
+    )
+    .unwrap();
+    let after = fx.reload();
+    let bound: Vec<_> = after.iter().filter(|x| x.path == result.new_path).collect();
+    assert_eq!(bound.len(), 1, "新路径只剩一条 live 身份");
+    assert_eq!(bound[0].id, result.new_identity_id);
+    assert!(
+        after.iter().all(|x| x.id != old.id),
+        "旧身份与影子都从注册表移走"
+    );
+
+    /* 读取时收敛同样守住不变量：同路径只留锚点、pid 别名清掉、死条目清掉 */
+    let mut dirty = fx.reload();
+    let mut extra = bound[0].clone();
+    extra.id = "pid_extra_shadow".to_owned();
+    dirty.push(extra);
+    dirty.push(super::identity::PresetIdentity {
+        id: "pid_dead".to_owned(),
+        path: "presets-local/gone.toml".to_owned(),
+        ..Default::default()
+    });
+    let files = super::local::local_files(&fx.user);
+    assert!(super::identity::converge_identities(&mut dirty, &files));
+    let path_hits: Vec<_> = dirty.iter().filter(|x| x.path == result.new_path).collect();
+    assert_eq!(path_hits.len(), 1);
+    assert_eq!(path_hits[0].id, result.new_identity_id);
+    assert!(dirty.iter().all(|x| x.id != "pid_dead"));
+    assert!(
+        dirty
+            .iter()
+            .all(|x| !x.aliases.content_ids.iter().any(|c| c.starts_with("pid_"))),
+        "任何身份都不得把别的 pid 当旧键别名"
+    );
 }
 
 #[test]

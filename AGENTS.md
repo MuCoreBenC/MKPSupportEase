@@ -50,6 +50,10 @@
   精确匹配不到保持 unknown。下载流水只作事务历史；旧 `compatibility` 字段不参与运行期判定。
 - **`contentId`（含哈希）不再是稳定键**：行键 / 置顶 / 备注 / 用量 / 使用中 / 决定账认
   `identityId`，旧键经身份别名回退。
+- **身份账不变量（2026-12-18）**：live 身份账里同一 `path` 只能有一条身份；任何 live 身份的
+  `id` 不得出现在另一条身份的 `aliases.content_ids` 里。判据统一走 `resolve_path`（文件尾
+  `identity_id` 锚点优先）；删除 / 重建按「路径 + 锚点」清掉绑定的全部身份（替换时保留新 ID），
+  读本地列表时由 `reconcile_local_files → converge_identities` 收敛（影子并入锚点、清 pid 别名与死条目）。
 - **更新状态三层独立**：版本发现（`UpdateState.none/available/blocked`）、兼容性判断（后端 `latestVersion/latestCompat/要求范围/lastCompatibleVersion`）、执行能力（`UpdateAction` 派生）互不替代；不得删除 `fallbackBlockedBy` 保护，不得用“不兼容”隐藏“有更新”。
 - **下载/更新历史单一真源 = `PresetIdentity.transactions`**：每次成功下载/更新（含零项、部分更新）同原子事务追加；`download-records.json` 仅旧数据迁移且新流程停写；文件尾 download 戳仅来源凭据；`preset_events.json` 只记交付区事件；参数修改历史独立。详情“最近事务”读最新事务，“最初下载时间”只认最早 download 事务。
 

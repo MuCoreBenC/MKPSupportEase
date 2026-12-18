@@ -1057,4 +1057,17 @@ describe('稳定身份键不随内容哈希变化', () => {
     }
     expect(after.rowKey).toBe(before.rowKey)
   })
+
+  it('指针 identityId 落到同路径别名条目时，仍按文件尾锚点认出在用', () => {
+    const input = inputOf(fileOf('mkp/A1/FAST/v1/oldsha'))
+    const active = input.active as NonNullable<typeof input.active>
+    /* 真机形状：identityId 指到别名条目，contentId 槽里留着文件尾锚点那条 */
+    input.active = {
+      ...active,
+      identityId: 'pid_alias_entry',
+      contentId: 'pid_stable',
+    }
+    const row = localRows(((k: string) => k) as Tr, input).rows[0]
+    expect(row.live).toBe(true)
+  })
 })

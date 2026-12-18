@@ -2533,7 +2533,7 @@ export const zhCN = {
   'params.sync.basedOn': '（你这份是从 {time} 那版来的）',
   'params.sync.peekHint': '—— 点右边先看看它改了哪几项',
   'params.sync.fetching': '正在更新…',
-  'params.sync.error': '云端更新这一条读不出来：{detail}',
+  'params.sync.error': '{detail}',
   'params.noMkpFile': '这个版本没配 MKP 预设文件 —— 改动不会保存在任何文件里（只在这一屏）',
   'params.noMatch': '没有匹配的参数，换个词试试',
   'params.restoreDefaults': '恢复默认值',
