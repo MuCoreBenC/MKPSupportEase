@@ -291,6 +291,87 @@ fn support_face_over_model_uses_inter_model_lift_for_edge() {
     );
 }
 
+/// 同一层同时有 Support interface 与 Support ironing 时，最终走熨烫路径的行
+/// 凭 SupportIroning 来源免除压模型抬升；只有 Support interface 的对照层仍抬到模型档。
+#[test]
+fn ironing_source_exempts_model_lift_end_to_end() {
+    fn fixture(with_ironing: bool) -> Vec<String> {
+        let mut v: Vec<String> = [
+            "; CHANGE_LAYER",
+            "; Z_HEIGHT: 0.4",
+            "; FEATURE: Support interface",
+            "; LINE_WIDTH: 0.42",
+            "G1 X0 Y0 E1.0",
+            "G1 X10 Y0 E1.0",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        if with_ironing {
+            v.extend(
+                ["; FEATURE: Support ironing", "G1 X0 Y0 E0", "G1 X10 Y0 E0"]
+                    .iter()
+                    .map(|s| s.to_string()),
+            );
+        }
+        v.extend(
+            [
+                "; FEATURE: Inner wall",
+                "G1 X0 Y0 E1.0",
+                "G1 X10 Y0 E1.0",
+                "; CHANGE_LAYER",
+                "; Z_HEIGHT: 0.5",
+                "; layer num/total_layer_count: 2/4",
+                "; CHANGE_LAYER",
+                "; Z_HEIGHT: 0.6",
+                "; FEATURE: Bottom surface",
+                "G1 X0 Y0 E1.0",
+                "G1 X10 Y0 E1.0",
+            ]
+            .iter()
+            .map(|s| s.to_string()),
+        );
+        v
+    }
+
+    let zs = |with_ironing: bool| -> Vec<f64> {
+        let mut ir = base_ir();
+        ir.ironing.use_path = true;
+        ir.ironing.mode = "auto".to_string();
+        ir.ironing.coverage_threshold = 10.0;
+        ir.glue.contact_region_only = true;
+        ir.glue.edge_lines = 0;
+        ir.glue.edge_lift = 0.0;
+        let out = run(&fixture(with_ironing), &mut ir);
+        let blocks = paint_blocks(&out);
+        assert_eq!(blocks.len(), 1, "应发一个涂胶块: {out:?}");
+        blocks[0]
+            .iter()
+            .filter_map(|l| {
+                l.trim()
+                    .strip_prefix("G1 Z")
+                    .and_then(|v| v.parse::<f64>().ok())
+            })
+            .collect()
+    };
+
+    let ironing_zs = zs(true);
+    assert!(
+        ironing_zs.contains(&0.4),
+        "熨烫来源应落回 Land(0.4): {ironing_zs:?}"
+    );
+    assert!(
+        !ironing_zs.contains(&2.5),
+        "熨烫来源不应抬到模型档(2.5): {ironing_zs:?}"
+    );
+
+    let interface_zs = zs(false);
+    assert!(
+        interface_zs.contains(&2.5),
+        "只有 Support interface 的对照层必须保留模型保护(2.5): {interface_zs:?}"
+    );
+}
+
 #[test]
 fn switch_off_matches_baseline_and_keeps_whole_support_face() {
     let content = golden_content();

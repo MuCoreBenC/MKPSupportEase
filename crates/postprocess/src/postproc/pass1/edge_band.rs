@@ -52,6 +52,7 @@
 use crate::gcode::{MARKER_ZJUMP_INTERNAL, MARKER_ZJUMP_START};
 
 use super::arc_geom::{Curve, Pt, parse_motion};
+use super::path_source::PathSource;
 
 /// 一段路径里某一行的边缘几何事实（与 `PathBlock::lines` 一一对应）。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -62,18 +63,35 @@ pub(crate) struct EdgeFact {
     pub under_support_ok: bool,
 }
 
-/// 结构化路径块：G-code 行 + 行级边缘事实。
+/// 结构化路径块：G-code 行 + 行级边缘事实 + 行级路径来源。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct PathBlock {
     pub lines: Vec<String>,
     pub edge: Vec<EdgeFact>,
+    pub source: Vec<PathSource>,
 }
 
 impl PathBlock {
-    /// 原样保留输入行，边缘事实全为默认（不抬）。
+    /// 原样保留输入行，边缘事实全为默认（不抬），来源默认 `Other`（不豁免）。
+    #[cfg(test)]
     pub(crate) fn unchanged(lines: &[String]) -> Self {
         Self {
             edge: vec![EdgeFact::default(); lines.len()],
+            source: vec![PathSource::Other; lines.len()],
+            lines: lines.to_vec(),
+        }
+    }
+
+    /// 原样保留输入行与逐行来源（长度必须一致）。
+    pub(crate) fn unchanged_sourced(lines: &[String], source: &[PathSource]) -> Self {
+        assert_eq!(
+            lines.len(),
+            source.len(),
+            "PathBlock 来源长度必须与行数一致"
+        );
+        Self {
+            edge: vec![EdgeFact::default(); lines.len()],
+            source: source.to_vec(),
             lines: lines.to_vec(),
         }
     }
@@ -91,9 +109,10 @@ impl PathBlock {
     }
 
     /// 把另一个块（行数相同）的边缘事实接到自己的行上（clip 等只改行的阶段用）。
-    pub(crate) fn push_line(&mut self, line: String, fact: EdgeFact) {
+    pub(crate) fn push_line(&mut self, line: String, fact: EdgeFact, source: PathSource) {
         self.lines.push(line);
         self.edge.push(fact);
+        self.source.push(source);
     }
 }
 
@@ -627,43 +646,76 @@ fn estimate_pitch(moves: &[Move]) -> f64 {
 /// `under` = （上一层支撑覆盖, 余量阈值 mm）：给了就再叠一条判据 ——
 /// 这一小段整段都离支撑边界 ≥ 阈值 ⇒ `under_support_ok = true`（免去边缘抬升）。
 /// 只覆盖「本来要抬」的段，不新增抬升；是否真的降为落笔档由决策层决定。
+#[cfg(test)]
 pub(crate) fn apply(
     iface: &[String],
     lines: i64,
     lift: f64,
     under: Option<(&UnderGrid, f64)>,
 ) -> PathBlock {
-    apply_impl(iface, lines, lift, under, false)
+    let source = vec![PathSource::Other; iface.len()];
+    apply_impl(iface, &source, lines, lift, under, false)
+}
+
+/// 与 [`apply`] 同口径，但带入调用方的逐行路径来源（熨烫 / 支撑面 / 兜底）。
+pub(crate) fn apply_sourced(
+    iface: &[String],
+    source: &[PathSource],
+    lines: i64,
+    lift: f64,
+    under: Option<(&UnderGrid, f64)>,
+) -> PathBlock {
+    apply_impl(iface, source, lines, lift, under, false)
 }
 
 /// 接触区开启时用：与 [`apply`] 同口径，但整块没有「里面」的单元（单线环/极短段）
 /// 不抬到 raised Z —— 否则整条线都在抬高档，实际没有低位涂胶。
+#[cfg(test)]
 pub(crate) fn apply_contact(
     iface: &[String],
     lines: i64,
     lift: f64,
     under: Option<(&UnderGrid, f64)>,
 ) -> PathBlock {
-    apply_impl(iface, lines, lift, under, true)
+    let source = vec![PathSource::Other; iface.len()];
+    apply_impl(iface, &source, lines, lift, under, true)
+}
+
+/// 接触区开启时的带来源版本。
+pub(crate) fn apply_contact_sourced(
+    iface: &[String],
+    source: &[PathSource],
+    lines: i64,
+    lift: f64,
+    under: Option<(&UnderGrid, f64)>,
+) -> PathBlock {
+    apply_impl(iface, source, lines, lift, under, true)
 }
 
 fn apply_impl(
     iface: &[String],
+    source: &[PathSource],
     lines: i64,
     lift: f64,
     under: Option<(&UnderGrid, f64)>,
     skip_thin: bool,
 ) -> PathBlock {
+    assert_eq!(
+        iface.len(),
+        source.len(),
+        "apply 来源长度必须与 iface 行数一致"
+    );
     if lines <= 0 || lift <= 0.0 || iface.is_empty() {
-        return PathBlock::unchanged(iface);
+        return PathBlock::unchanged_sourced(iface, source);
     }
     let moves = collect_moves(iface);
     if moves.len() < 2 {
-        return PathBlock::unchanged(iface);
+        return PathBlock::unchanged_sourced(iface, source);
     }
     let Some(grid) = EdgeGrid::build(&moves) else {
-        return PathBlock::unchanged(iface);
+        return PathBlock::unchanged_sourced(iface, source);
     };
+    let source_at = |idx: usize| source.get(idx).copied().unwrap_or(PathSource::Other);
 
     let debug_dir = debug_target();
 
@@ -675,6 +727,7 @@ fn apply_impl(
     let mut out = PathBlock {
         lines: Vec::with_capacity(iface.len()),
         edge: Vec::with_capacity(iface.len()),
+        source: Vec::with_capacity(iface.len()),
     };
 
     /*
@@ -699,20 +752,20 @@ fn apply_impl(
 
     for (idx, line) in iface.iter().enumerate() {
         let Some(&mi) = by_line.get(&idx) else {
-            out.push_line(line.clone(), EdgeFact::default());
+            out.push_line(line.clone(), EdgeFact::default(), source_at(idx));
             continue;
         };
         if skip_thin {
             let r = run_of_line.get(idx).copied().unwrap_or(0);
             if run_len.get(r).copied().unwrap_or(0.0) <= SHORT_RUN_MM {
-                out.push_line(line.clone(), EdgeFact::default());
+                out.push_line(line.clone(), EdgeFact::default(), source_at(idx));
                 continue;
             }
         }
         let m = &moves[mi];
         let pieces = split_edge_pieces(m, &grid, lines, skip_thin);
         if pieces.is_empty() {
-            out.push_line(line.clone(), EdgeFact::default());
+            out.push_line(line.clone(), EdgeFact::default(), source_at(idx));
             continue;
         }
         for p in pieces {
@@ -731,6 +784,7 @@ fn apply_impl(
                     on_edge: p.edge,
                     under_support_ok: under_ok,
                 },
+                source_at(idx),
             );
         }
     }
@@ -1239,6 +1293,45 @@ mod tests {
         assert_eq!(debug_target(), Some(dir));
         set_dump_root(None);
         assert_eq!(debug_target(), None, "关掉之后必须回到「不写」");
+    }
+
+    #[test]
+    fn sourced_split_inherits_per_line_source() {
+        let input = rect(40.0, 40.0, 100.0, 100.0);
+        let sources = vec![PathSource::SupportIroning; input.len()];
+        let out = apply_sourced(&input, &sources, 2, 1.5, None);
+        assert!(out.lines.len() > input.len(), "边缘带应切开线段");
+        assert_eq!(out.lines.len(), out.source.len());
+        assert_eq!(out.edge.len(), out.source.len());
+        assert!(
+            out.source.iter().all(|s| *s == PathSource::SupportIroning),
+            "切段后每条子段必须继承原行来源: {:?}",
+            out.source
+        );
+
+        let mixed = vec![
+            PathSource::SupportInterface,
+            PathSource::SupportIroning,
+            PathSource::Fallback,
+        ];
+        let out = apply_sourced(
+            &[
+                "G1 X0 Y0 E1".to_string(),
+                "G1 X40 Y0 E1".to_string(),
+                "G1 X40 Y40 E1".to_string(),
+            ],
+            &mixed,
+            2,
+            1.5,
+            None,
+        );
+        assert_eq!(out.lines.len(), out.source.len());
+        assert!(out.edge.len() == out.source.len());
+        assert!(
+            out.source.iter().all(|s| mixed.contains(s)),
+            "输出来源只能来自对应输入来源: {:?}",
+            out.source
+        );
     }
 
     #[test]

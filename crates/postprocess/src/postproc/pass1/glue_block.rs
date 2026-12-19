@@ -31,6 +31,7 @@ use super::glue_height::{
 };
 use super::glue_pacing::{group_feed_mm_min, group_wait_ms};
 use super::model_iface::{IfaceBbox, total_path_length};
+use super::path_source::PathSource;
 use super::scan::{find_seg_start_cmd, parse_xy_from_g1, strip_z_and_e};
 use super::stages::{MkpStage, stage_comment_line};
 use super::support_face::FaceMap;
@@ -378,6 +379,7 @@ fn build_move_facts(block: &PathBlock, model_flags: &[bool]) -> Vec<MoveFacts> {
                 on_edge: ef.on_edge,
                 under_support_ok: ef.under_support_ok,
                 over_model: model_flags.get(i).copied().unwrap_or(false),
+                source: block.source.get(i).copied().unwrap_or(PathSource::Other),
             }
         })
         .collect()
@@ -955,7 +957,8 @@ pub(crate) fn restore_fan_state(sink: &mut LineSink, ir_data: &Ir, machine_type:
 fn split_block_by_zjump(block: &PathBlock) -> Vec<PathBlock> {
     let mut segments: Vec<PathBlock> = Vec::new();
     let mut current = PathBlock::default();
-    for (line, fact) in block.lines.iter().zip(block.edge.iter()) {
+    let source_at = |i: usize| block.source.get(i).copied().unwrap_or(PathSource::Other);
+    for (i, (line, fact)) in block.lines.iter().zip(block.edge.iter()).enumerate() {
         if line.contains(crate::gcode::MARKER_ZJUMP_START) {
             if !current.is_empty() {
                 segments.push(current);
@@ -963,7 +966,7 @@ fn split_block_by_zjump(block: &PathBlock) -> Vec<PathBlock> {
             current = PathBlock::default();
             continue;
         }
-        current.push_line(line.clone(), *fact);
+        current.push_line(line.clone(), *fact, source_at(i));
     }
     if !current.is_empty() {
         segments.push(current);
@@ -1842,6 +1845,7 @@ mod continuity_tests {
                     on_edge: ef.on_edge,
                     under_support_ok: ef.under_support_ok,
                     over_model: false,
+                    source: block.source.get(i).copied().unwrap_or(PathSource::Other),
                 }
             })
             .collect()
@@ -2436,6 +2440,111 @@ mod continuity_tests {
             flags[0],
             "半圆弧经过模型线 y=2，真实弧采样应判压模型（按弦会漏判）"
         );
+    }
+
+    /// 端到端：同一条压模型涂胶路径，只有 SupportIroning 来源免发模型档；
+    /// SupportInterface / Fallback / Other 都保留模型保护（不改变其他高度规则）。
+    #[test]
+    fn ironing_source_exempts_model_lift_in_glue_emitter() {
+        let content: Vec<String> = [
+            "; Z_HEIGHT: 0.2",
+            "; FEATURE: Inner wall",
+            "; LINE_WIDTH: 0.42",
+            "G1 X10 Y12 E1.0",
+            "G1 X14 Y12 E1.0",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let idx = super::super::contact_region::build_index(&content, 0.4);
+        let lines = vec![
+            "G1 X10 Y12 E0.001".to_string(),
+            "G1 X14 Y12 E0.001".to_string(),
+        ];
+        for (source, want_model) in [
+            (PathSource::SupportIroning, false),
+            (PathSource::SupportInterface, true),
+            (PathSource::Fallback, true),
+            (PathSource::Other, true),
+        ] {
+            let mut ir = swap_ir();
+            ir.glue.contact_region_only = true;
+            ir.glue.edge_lines = 0;
+            ir.glue.edge_lift = 0.0;
+            ir.prime.enabled = false;
+            let block = PathBlock {
+                lines: lines.clone(),
+                edge: vec![super::super::edge_band::EdgeFact::default(); lines.len()],
+                source: vec![source; lines.len()],
+            };
+            let mut sink = LineSink::default();
+            let mut stats = crate::postproc::pass1::ProcessStats::default();
+            let features = HashMap::new();
+            emit_glue_block(
+                &mut sink,
+                &block,
+                None,
+                Some(&idx),
+                &mut ir,
+                0.4,
+                0.2,
+                "A1",
+                &features,
+                &mut stats,
+            )
+            .expect("emit_glue_block 失败");
+            let zs: Vec<f64> = sink
+                .lines
+                .iter()
+                .filter_map(|l| {
+                    l.trim()
+                        .strip_prefix("G1 Z")
+                        .and_then(|v| v.parse::<f64>().ok())
+                })
+                .collect();
+            let land = glue_nozzle_z(&ir, 0.2, PenZ::Landed);
+            let model = glue_nozzle_z(&ir, 0.4, PenZ::Hop);
+            if want_model {
+                assert!(
+                    zs.iter().any(|z| (z - model).abs() < 1e-6),
+                    "source={source:?} 应保留模型档 {model}: {zs:?}"
+                );
+            } else {
+                assert!(
+                    zs.iter().any(|z| (z - land).abs() < 1e-6),
+                    "Support ironing 应落回 Land {land}: {zs:?}"
+                );
+                assert!(
+                    !zs.iter().any(|z| (z - model).abs() < 1e-6),
+                    "Support ironing 不应发模型档 {model}: {zs:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn split_block_keeps_sources_aligned() {
+        let block = PathBlock {
+            lines: vec![
+                "G1 X0 Y0 E1".to_string(),
+                ";ZJUMP_START".to_string(),
+                "G1 X5 Y0 E1".to_string(),
+            ],
+            edge: vec![Default::default(); 3],
+            source: vec![
+                PathSource::SupportIroning,
+                PathSource::Other,
+                PathSource::SupportInterface,
+            ],
+        };
+        let segs = split_block_by_zjump(&block);
+        assert_eq!(segs.len(), 2);
+        assert_eq!(segs[0].source, vec![PathSource::SupportIroning]);
+        assert_eq!(segs[1].source, vec![PathSource::SupportInterface]);
+        for seg in &segs {
+            assert_eq!(seg.lines.len(), seg.edge.len());
+            assert_eq!(seg.lines.len(), seg.source.len());
+        }
     }
 
     #[test]

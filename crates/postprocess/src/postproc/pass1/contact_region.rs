@@ -37,6 +37,7 @@ use crate::gcode::{MARKER_ZJUMP_START, extract_coord, format_float, has_slicer_c
 
 use super::ZKey;
 use super::arc_geom::{ArcPath, Curve, from_gcode};
+use super::path_source::PathSource;
 
 /// 采样步长（mm）。与 `edge_band` 同一量级，足够抓住接触区边界。
 const SAMPLE_MM: f64 = 0.1;
@@ -483,18 +484,38 @@ pub(crate) fn below_material_is_model(
 }
 
 /// 裁剪涂胶候选段。`support_z` 是支撑面所在层（涂胶块的 `last_layer_height`）。
+#[cfg(test)]
 pub(crate) fn clip_iface(
     iface: &[String],
     index: &ContactIndex,
     support_z: f64,
     nozzle_diameter: f64,
 ) -> Vec<String> {
+    let sources = vec![PathSource::Other; iface.len()];
+    clip_iface_with_sources(iface, &sources, index, support_z, nozzle_diameter).0
+}
+
+/// 带逐行来源的 [`clip_iface`]：原行与子弧继承来源，插入的跳转/空走为 `Other`。
+pub(crate) fn clip_iface_with_sources(
+    iface: &[String],
+    sources: &[PathSource],
+    index: &ContactIndex,
+    support_z: f64,
+    nozzle_diameter: f64,
+) -> (Vec<String>, Vec<PathSource>) {
+    assert_eq!(
+        iface.len(),
+        sources.len(),
+        "clip_iface 来源长度必须与行数一致"
+    );
     if iface.is_empty() {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     }
     let items = parse_items(iface);
     let support_half = index.support_half(support_z, nozzle_diameter);
+    let source_at = |idx: usize| sources.get(idx).copied().unwrap_or(PathSource::Other);
     let mut out = Vec::with_capacity(iface.len());
+    let mut out_source = Vec::with_capacity(iface.len());
     /* 上一行是落着笔的接触挤出：下一段若从 t=0 接着，可不抬笔直接续画 */
     let mut open = false;
     /*
@@ -512,9 +533,11 @@ pub(crate) fn clip_iface(
                     open = false;
                 }
                 out.push(iface[i].clone());
+                out_source.push(source_at(i));
             }
             Item::Travel { to } => {
                 out.push(iface[i].clone());
+                out_source.push(source_at(i));
                 out_pen = Some(*to);
             }
             Item::Extrude(m) => {
@@ -528,9 +551,12 @@ pub(crate) fn clip_iface(
                     let from = m.curve.from();
                     if out_pen.is_some_and(|p| dist(p, from) > 1e-3) {
                         out.push(MARKER_ZJUMP_START.to_string());
+                        out_source.push(PathSource::Other);
                         out.push(travel_move(from));
+                        out_source.push(PathSource::Other);
                     }
                     out.push(iface[i].clone());
+                    out_source.push(source_at(i));
                     out_pen = Some(m.curve.to());
                     open = true;
                     continue;
@@ -540,9 +566,12 @@ pub(crate) fn clip_iface(
                     let start = point_at(m, t0);
                     if !(open && t0 <= EPS_T) {
                         out.push(MARKER_ZJUMP_START.to_string());
+                        out_source.push(PathSource::Other);
                         out.push(travel_move(start));
+                        out_source.push(PathSource::Other);
                     }
                     out.push(m.curve.sub_move_line(t0, t1, e_part));
+                    out_source.push(source_at(i));
                     out_pen = Some(point_at(m, t1));
                     open = t1 >= 1.0 - EPS_T;
                 }
@@ -550,9 +579,10 @@ pub(crate) fn clip_iface(
         }
     }
     if !kept_any {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     }
-    out
+    debug_assert_eq!(out.len(), out_source.len());
+    (out, out_source)
 }
 
 fn point_at(m: &Move, t: f64) -> (f64, f64) {
@@ -848,6 +878,37 @@ mod tests {
             !out[full_pos - 1].contains(MARKER_ZJUMP_START)
                 && out[full_pos - 1].starts_with("G1 X"),
             "完整接触行前不应再补跳转/空走: {out:?}"
+        );
+    }
+
+    /// 逐行来源在裁剪后保持对齐：原行/子弧继承来源，插入的跳转与空走为 Other。
+    #[test]
+    fn clip_keeps_per_line_sources_aligned() {
+        let m = Capsule::new((5.0, 0.0), (10.0, 0.0), 0.21);
+        let idx = index_with(0.2, 0.21, 0.4, vec![m]);
+        let iface = vec!["G1 X0 Y0".to_string(), "G1 X10 Y0 E1.0".to_string()];
+        let sources = vec![PathSource::SupportInterface, PathSource::SupportIroning];
+        let (out, out_sources) = clip_iface_with_sources(&iface, &sources, &idx, 0.2, 0.4);
+        assert_eq!(out.len(), out_sources.len());
+        assert_eq!(out_sources[0], PathSource::SupportInterface);
+        let sub_pos = out
+            .iter()
+            .position(|l| l.contains("E0.5"))
+            .expect("部分接触子线输出");
+        assert_eq!(
+            out_sources[sub_pos],
+            PathSource::SupportIroning,
+            "子弧/子线必须继承原移动来源"
+        );
+        assert_eq!(
+            out_sources[sub_pos - 1],
+            PathSource::Other,
+            "插入的空走不能冒充涂胶来源"
+        );
+        assert_eq!(
+            out_sources[sub_pos - 2],
+            PathSource::Other,
+            "插入的跳转标记来源必须是 Other"
         );
     }
 

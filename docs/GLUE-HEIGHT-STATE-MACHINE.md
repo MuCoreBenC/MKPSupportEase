@@ -1,8 +1,9 @@
-# 涂胶高度统一状态机（2026-12-19）
+# 涂胶高度统一状态机（2026-12-19，2026-12-20 补路径连续性/行级来源）
 
-> 状态：**已落地（M1–M4）并完成三份 51968.2 样本逐块验收（M5）**。
+> 状态：**已落地（M1–M4）并完成三份 51968.2 样本逐块验收（M5）；2026-12-20 补两项独立修复：
+> 转移空走保留 G2/G3 圆弧 + clip_iface 完整保留补走线，以及行级 `PathSource` 仅对 Support ironing 免除 over_model。**
 > 本文是涂胶高度判据、参数相互影响与测试口径的唯一说明；实现改动集中在
-> `crates/postprocess/src/postproc/pass1/{arc_geom,edge_band,contact_region,glue_height,glue_block,mod,support_face}.rs`，
+> `crates/postprocess/src/postproc/pass1/{arc_geom,edge_band,contact_region,delete_wipe,glue_height,glue_block,mod,model_iface,path_source,support_face}.rs`，
 > 参数分组在 `presets/registry/param_registry.toml` + `presets/layout_schema.toml` 的 `glue_height` 组。
 
 ## 1. 为什么要重做
@@ -85,15 +86,17 @@ stateDiagram-v2
 | 普通支撑（内部） | 开启 | Land |
 | 支撑边缘 | 关闭 | Edge Lift |
 | 支撑边缘 | 开启且离下方支撑边界 ≥ 余量 | Land |
-| 压着模型 | 关闭 | Model Lift |
-| 压着模型 | 开启 | Model Lift |
-| 压着模型且属于边缘 | 任意 | Model Lift（模型优先） |
+| 压着模型（Support interface / fallback / other 来源） | 关闭 | Model Lift |
+| 压着模型（Support interface / fallback / other 来源） | 开启 | Model Lift |
+| 压着模型（Support ironing 来源） | 任意 | 不进入 Model Lift；仍按边缘带给出 Edge Lift 或 Land |
+| 压着模型且属于边缘（非熨烫来源） | 任意 | Model Lift（模型优先） |
 | 段间空驶 | 任意 | Hop |
 | 空驶结束进入涂胶 | 任意 | 恢复该段决策目标档 |
 | 边缘带关闭（条数 ≤ 0 或抬起高度 ≤ 0）且未压模型 | 任意 | Land |
 | 接触区关闭（无接触索引，无压模型事实） | 任意 | 仅 Land / Edge Lift |
 
 对应代码：`glue_height.rs` 的 `decide_target` 与 `tests::decision_table_is_mechanical` 等单测逐格断言。
+**来源豁免边界**：只有 `PathSource::SupportIroning` 通过 `exempt_from_model_lift()` 免除 `over_model`；`SupportInterface`、`Fallback`、`Other` 都继续执行模型保护。来源是**逐行**属性，不按层、不按模型组、不按整个 iface 统一豁免。
 
 ## 5. 参数相互影响矩阵
 
@@ -136,6 +139,14 @@ stateDiagram-v2
 - 接触区裁剪 `contact_region.rs` 复用统一 `Curve`，圆弧裁剪与子弧 I/J 重算口径不变。
 - 支撑面面片 `support_face::face_of_segment` 改按真实曲线采样归类。
 
+### 6.3.1 路径连续性与行级来源（2026-12-20）
+- **转移空走后的圆弧保留**：`delete_wipe` / `delete_wipe_continuous` 的 `after_travel` 分支原来只认 `G1 XY E`，会把 Support ironing 的 `G2/G3`（含 `E0`）整段删掉，下一条 G1 的起点便接在转移空走终点，形成跨面假斜线。现在 `G1/G2/G3` 带 XY 且带 `E` 的移动都结束 `after_travel` 并进入通用处理保留。
+- **clip_iface 输出笔位守卫**：`contact_region::clip_iface` 维护 `out_pen`；完整保留一行前若 `out_pen` 与该行真实起点 `m.curve.from()` 不一致（>1e-3mm），先补 `MARKER_ZJUMP_START` + `travel_move(from)` 再输出原行；部分裁剪与空走同步更新 `out_pen`；连续路径不额外插空走。
+- **行级来源 `PathSource`**（`path_source.rs`）：`SupportIroning`（`Support ironing`/`Ironing` 的 `iface_ironing`）、`SupportInterface`（`Support interface` 的 `iface`/`iface_moisture`）、`Fallback`（`iface_fallback`）、`Other`（标记、空走、插入行、默认安全值）。
+  - `model_iface::build_per_model_iface_with_sources` 按组返回逐行来源（moisture 组 SupportInterface、ironing 组 SupportIroning、组间标记 Other），不按层统一贴标签。
+  - `PathBlock { lines, edge, source }` 三组等长；`edge_band::apply_sourced` / `apply_contact_sourced` 切段时子段继承原行来源；`clip_iface_with_sources` 保留/子弧继承来源、补出的 travel/marker 为 Other。
+  - `glue_block::split_block_by_zjump`、sparse 过滤与 `MoveFacts` 保持对齐；`MoveFacts.source` 进入 `decide_target`，仅 `SupportIroning` 免除 `over_model`，不改变 EdgeLift/Hop/Land 决策。
+
 ### 6.4 发射器（`glue_block.rs`）
 - 逐行 `MoveFacts` 由 `PathBlock.edge` + `model_flags` 合成；目标由 `decide_target` 纯函数给出。
 - `write_glue_lines` 只做：遇到涂胶行 → `reach_for_glue(target)` → 发线；遇到空走/跳转 → `emit_travel_run`（只进 Hop）→ 结束后 `reach_for_glue(next_glue_target)`；不再有 `pen_is_up` / `pending_raise` / `cur_raised`。
@@ -146,28 +157,33 @@ stateDiagram-v2
 ## 7. 验收与测试（M5）
 
 ### 7.1 自动化测试
-- 单测（`cargo test -p mkpse-postprocess --lib`，共 508 条）：
-  - `glue_height::tests`：决策表穷举、支撑免抬不取消模型档、边缘带关闭不关闭模型档、接触区关闭边界、Hop→ModelLift 数值相同仍恢复涂胶速度、空驶与涂胶高度独立；
-  - `edge_band::tests`：圆弧切段路径连续且总长守恒、只有圆弧的闭环进入边缘网格、假弦回归；
-  - `glue_block` 测试：压模型标记按真实圆弧采样（半圆弧经过模型线，按弦会漏判）；
+- 单测（`cargo test -p mkpse-postprocess --lib`，共 518 条）：
+  - `glue_height::tests`：决策表穷举、支撑免抬不取消模型档、边缘带关闭不关闭模型档、接触区关闭边界、Hop→ModelLift 数值相同仍恢复涂胶速度、空驶与涂胶高度独立、Support ironing 免除 over_model 但保留边缘档、非熨烫来源保留模型保护；
+  - `edge_band::tests`：圆弧切段路径连续且总长守恒、只有圆弧的闭环进入边缘网格、假弦回归、逐行来源切段继承；
+  - `glue_block` 测试：压模型标记按真实圆弧采样（半圆弧经过模型线，按弦会漏判）、端到端 `emit_glue_block` 仅 SupportIroning 免发模型档而 SupportInterface/Fallback/Other 保留模型档、`split_block_by_zjump` 来源对齐；
+  - `model_iface::tests`：逐模型混合合并的逐行来源（SupportInterface / SupportIroning / Other）；
+  - `contact_region::tests`：输出笔位守卫、连续完整行不多发空走、部分裁剪后接完整行、裁剪后来源对齐；
+  - `delete_wipe::tests`：WIPE_END 转移空走后保留 G2/G3（含 Support ironing E0）圆弧（普通版 + 连续版）；
   - 原有 174902/183934/51968 相关判据在带样本时继续运行。
-- 集成：`glue_contact_region`（13 条全绿，含关闭态 golden 逐字节 sha `4633a3…`）、`golden_g1/g2/g3`、`glue_refill`、`glue_paint_clearance` 全绿。
+- 集成：`glue_contact_region`（14 条全绿，含关闭态 golden 逐字节 sha `4633a3…` 与 `ironing_source_exempts_model_lift_end_to_end`）、`golden_g1/g2/g3`、`glue_refill`、`glue_paint_clearance` 全绿。
 - 真实样本逐块验收：`MKP_HEIGHT_SAMPLES=1 cargo test -p mkpse-postprocess --test glue_real_samples_height -- --nocapture`
-  （目录可用 `MKP_HEIGHT_SAMPLE_DIR` 指定；缺样本自动跳过）。期望分布（移动行按最近 `G1 Z` 计）：
+  （目录可用 `MKP_HEIGHT_SAMPLE_DIR` / `MKP_HEIGHT_SAMPLE_DIR_1220` 指定；缺样本自动跳过）。期望分布（移动行按最近 `G1 Z` 计）：
 
 | 样本 | z=1.3 | z=1.5 | z=1.7 | z=2.3 |
 | --- | --- | --- | --- | --- |
-| 223005（边缘开/免抬关） | 5.15×6, 5.65×19, 7.4×2 | 5.35×2, 5.85×18, 7.6×2 | 5.55×7, 6.05×20, 7.8×2 | 6.15×31, 8.4×6 |
-| 223324（免抬开 0.05） | 5.15×25, 7.4×2 | 5.35×20, 7.6×2 | 5.55×27, 7.8×2 | 6.15×31, 8.4×6 |
-| 223613（边缘关） | 5.15×19, 7.4×2 | 5.35×16, 7.6×2 | 5.55×19, 7.8×2 | 6.15×31, 8.4×6 |
+| 223005（边缘开/免抬关） | 5.15×6, 5.65×19, 7.4×2 | 5.35×2, 5.85×18, 7.6×2 | 5.55×7, 6.05×20, 7.8×2 | 6.15×31, 8.4×7 |
+| 223324（免抬开 0.05） | 5.15×25, 7.4×2 | 5.35×20, 7.6×2 | 5.55×27, 7.8×2 | 6.15×31, 8.4×7 |
+| 223613（边缘关） | 5.15×19, 7.4×2 | 5.35×16, 7.6×2 | 5.55×19, 7.8×2 | 6.15×31, 8.4×7 |
 
 其中 7.4/7.6/7.8/8.4 的行均为段间空驶（Hop），不是涂胶移动停在 Hop；三份设置下空驶高度一致。
+`2026-12-20` 对照（`001652` 熨烫开 / `002008` 熨烫关）：paint 块均 18 个，高于 Land 的涂胶行均为 0；001652 `z=2.7` 块原从空走点 `(127.825,92.473)` 直连 `(126.254,85.291)` 的 7.3mm 假斜线已变为 `G2 X125.585 Y108.621` 接 `G1 X125.354 Y108.291`。
 
 ### 7.2 关键修复对照
 - 旧假斜线坐标 `X119.335 Y108.918`、`X119.237 Y109.064` 在三份新产物中均消失；
 - 223005 z=1.7 的边界弧由旧 7.8（弦近似误判压模型）回到 6.05（边缘档）；
 - 223324/223613 的 z=1.5 / z=2.3 圆弧不再停在 7.6/8.4，落回 5.35/6.15；
-- 223613 关掉边缘带后的涂胶高度分布与 223324（支撑免抬）一致，不再因 `edge_lift=0` 改变空驶/落笔逻辑。
+- 223613 关掉边缘带后的涂胶高度分布与 223324（支撑免抬）一致，不再因 `edge_lift=0` 改变空驶/落笔逻辑；
+- 2026-12-20 追加：`delete_wipe` 修复后 001652 原先 3 条压模型的高胶线（22280/22281/24284）消失（高胶线 3→0）；clip_iface 输出笔位守卫兜底完整保留行；五份样本在来源豁免前后输出一致（0 条 ModelLift 涂胶行），来源豁免由 `ironing_source_exempts_model_lift_end_to_end` 夹具单独证明（SupportIroning 落回 Land，SupportInterface 对照层仍抬到 ModelLift）。
 
 ## 8. 前端参数分组
 
@@ -182,8 +198,9 @@ stateDiagram-v2
 - 注册表/布局为源，生成物由 `npm run presets -- generate --all` 刷新；mock 演示快照不参与构建。
 
 ## 9. 不变量（改代码前先看）
-- 目标档只由 `decide_target` 决定；别处不得再按 Z 数值反推目标或写第二套判据。
-- `PenController` 状态迁移只能走 `lift_for_travel / go_hop / reach / force`；不得按 Z 数值判断「是否抬起」。
+- 目标档只由 `decide_target` 决定；别处不得再按 Z 数值反推目标或写第二套判据。仅 `PathSource::SupportIroning` 可经 `exempt_from_model_lift()` 取消 `over_model`；不得按层/模型组/整份 iface 统一豁免，`SupportInterface` 与 `Fallback` 必须继续受模型保护。
+- `PathBlock.lines / edge / source` 必须等长且同步切段；插入的跳转、空走一律 `PathSource::Other`（不豁免）。
 - 边缘带只输出结构化 `PathBlock`；不得恢复 `;EDGE_RAISE / ;EDGE_NORMAL` 文本标记传递高度。
 - 任何消费 G2/G3 的几何判定都必须走 `Curve` 采样；禁止再按起终点弦近似。
-- 空涂胶块修复与验收（`glue_contact_region.rs` 810–934 行）保持独立，不随高度重构改写。
+- 转移空走后的 G2/G3 涂胶弧（含 Support ironing E0）必须保留；`clip_iface` 完整保留移动前必须确认输出笔位等于 `m.curve.from()`，不一致先补 travel，不允许连接旧笔位与新终点的虚假直线。
+- 空涂胶块修复与验收（`glue_contact_region.rs` 相关用例）保持独立，不随高度/来源重构改写。

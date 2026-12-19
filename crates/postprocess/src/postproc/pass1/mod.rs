@@ -27,6 +27,7 @@ mod glue_pacing;
 mod ironing_facts;
 pub(crate) mod metadata;
 mod model_iface;
+mod path_source;
 mod scan;
 mod stages;
 mod support_face;
@@ -57,6 +58,7 @@ use crate::postproc::path_role::{PathFact, PathOrigin};
 
 use classifier::{LineClass, classify_line};
 use glue_block::emit_glue_block;
+use path_source::{PathSource, uniform_sources};
 use scan::{
     detect_variable_layer_height, find_prev_position_cmd, layer_height_range, strip_e_from_g1,
     trim_end_idx_before_wipe, trim_end_idx_before_wipe_with_arcs,
@@ -320,6 +322,7 @@ pub fn first_pass(
     let mut start_pos_cmd_fallback = String::new();
     let mut start_pos_cmd_ironing = String::new();
     let mut iface: Vec<String> = Vec::new();
+    let mut iface_source: Vec<PathSource> = Vec::new();
     let mut iface_moisture: Vec<String> = Vec::new();
     let mut iface_fallback: Vec<String> = Vec::new();
     let mut iface_ironing: Vec<String> = Vec::new();
@@ -866,6 +869,7 @@ pub fn first_pass(
                 if end_idx > start_idx {
                     if !iface.is_empty() {
                         iface.push(crate::gcode::MARKER_ZJUMP_START.to_string());
+                        iface_source.push(PathSource::Other);
                     }
                     let iface_slice =
                         delete_wipe::strip_skippable_blocks(&content[start_idx..end_idx]);
@@ -880,13 +884,16 @@ pub fn first_pass(
                         dw_result = with_pos;
                     }
                     start_pos_cmd = String::new();
+                    let dw_sources = uniform_sources(&dw_result, PathSource::SupportInterface);
                     iface.extend(dw_result);
+                    iface_source.extend(dw_sources);
                 }
                 if check_validity_interface_set(&iface) {
                     act_flag = true;
                     valid_count += 1;
                 } else {
                     iface.clear();
+                    iface_source.clear();
                     iface_moisture.clear();
                     copy_flag_moisture = false;
                     copy_flag_fallback = false;
@@ -925,6 +932,7 @@ pub fn first_pass(
                 if end_idx > start_idx {
                     if !iface.is_empty() {
                         iface.push(crate::gcode::MARKER_ZJUMP_START.to_string());
+                        iface_source.push(PathSource::Other);
                     }
                     let slice = &content[start_idx..end_idx];
                     let mut dw_result = if ir_data.machine.min_support_interface_enabled {
@@ -938,13 +946,16 @@ pub fn first_pass(
                         dw_result = with_pos;
                     }
                     start_pos_cmd = String::new();
+                    let dw_sources = uniform_sources(&dw_result, PathSource::SupportInterface);
                     iface.extend(dw_result);
+                    iface_source.extend(dw_sources);
                 }
                 if check_validity_interface_set(&iface) {
                     act_flag = true;
                     valid_count += 1;
                 } else {
                     iface.clear();
+                    iface_source.clear();
                     iface_moisture.clear();
                     copy_flag_moisture = false;
                     copy_flag_fallback = false;
@@ -1018,6 +1029,7 @@ pub fn first_pass(
                 if end_idx > start_idx {
                     if !iface.is_empty() {
                         iface.push(crate::gcode::MARKER_ZJUMP_START.to_string());
+                        iface_source.push(PathSource::Other);
                     }
                     let slice = &content[start_idx..end_idx];
                     let mut dw_result = if ir_data.machine.min_support_interface_enabled {
@@ -1031,13 +1043,16 @@ pub fn first_pass(
                         dw_result = with_pos;
                     }
                     start_pos_cmd = String::new();
+                    let dw_sources = uniform_sources(&dw_result, PathSource::SupportInterface);
                     iface.extend(dw_result);
+                    iface_source.extend(dw_sources);
                 }
                 if check_validity_interface_set(&iface) {
                     act_flag = true;
                     valid_count += 1;
                 } else {
                     iface.clear();
+                    iface_source.clear();
                     invalid_count += 1;
                 }
             }
@@ -1113,6 +1128,7 @@ pub fn first_pass(
             if end_idx > start_idx {
                 if !iface.is_empty() {
                     iface.push(crate::gcode::MARKER_ZJUMP_START.to_string());
+                    iface_source.push(PathSource::Other);
                 }
                 let iface_slice = delete_wipe::strip_skippable_blocks(&content[start_idx..end_idx]);
                 let mut dw_result = if ir_data.machine.min_support_interface_enabled {
@@ -1126,13 +1142,16 @@ pub fn first_pass(
                     dw_result = with_pos;
                 }
                 start_pos_cmd = String::new();
+                let dw_sources = uniform_sources(&dw_result, PathSource::SupportInterface);
                 iface.extend(dw_result);
+                iface_source.extend(dw_sources);
             }
             if check_validity_interface_set(&iface) {
                 act_flag = true;
                 valid_count += 1;
             } else {
                 iface.clear();
+                iface_source.clear();
                 invalid_count += 1;
             }
         }
@@ -1200,6 +1219,7 @@ pub fn first_pass(
                 if !has_ironing_data || iface_ironing.is_empty() {
                     if !iface_moisture.is_empty() {
                         iface = iface_moisture.clone();
+                        iface_source = uniform_sources(&iface, PathSource::SupportInterface);
                         layer_path = IroningLayerPath::Moisture;
                         if !xy_moisture_command.is_empty() {
                             last_xy_command = xy_moisture_command.clone();
@@ -1208,18 +1228,21 @@ pub fn first_pass(
                     tracing::info!("无熨烫特征数据，使用支撑面路径");
                 } else if ir_data.ironing.coverage_threshold == 0.0 {
                     if !iface_moisture.is_empty() {
-                        let (lines, merge) = model_iface::build_per_model_iface(
-                            &iface_ironing,
-                            &iface_moisture,
-                            0.0,
-                            ir_data.ironing.suppress_expand,
-                            &ir_data.ironing.suppress_expand_mode,
-                        );
+                        let (lines, lines_source, merge) =
+                            model_iface::build_per_model_iface_with_sources(
+                                &iface_ironing,
+                                &iface_moisture,
+                                0.0,
+                                ir_data.ironing.suppress_expand,
+                                &ir_data.ironing.suppress_expand_mode,
+                            );
                         iface = lines;
+                        iface_source = lines_source;
                         ironing_facts.record_merge(merge);
                         tracing::info!("熨烫覆盖阈值=0，按区域混合熨烫/支撑面");
                     } else {
                         iface = model_iface::convert_internal_jumps(&iface_ironing);
+                        iface_source = uniform_sources(&iface, PathSource::SupportIroning);
                         tracing::info!("熨烫覆盖阈值=0，无支撑面数据，直接使用熨烫面");
                     }
                     layer_path = IroningLayerPath::Ironing;
@@ -1228,14 +1251,16 @@ pub fn first_pass(
                     }
                 } else {
                     if !iface_moisture.is_empty() {
-                        let (lines, merge) = model_iface::build_per_model_iface(
-                            &iface_ironing,
-                            &iface_moisture,
-                            ir_data.ironing.coverage_threshold,
-                            ir_data.ironing.suppress_expand,
-                            &ir_data.ironing.suppress_expand_mode,
-                        );
+                        let (lines, lines_source, merge) =
+                            model_iface::build_per_model_iface_with_sources(
+                                &iface_ironing,
+                                &iface_moisture,
+                                ir_data.ironing.coverage_threshold,
+                                ir_data.ironing.suppress_expand,
+                                &ir_data.ironing.suppress_expand_mode,
+                            );
                         iface = lines;
+                        iface_source = lines_source;
                         ironing_facts.record_merge(merge);
                         layer_path = IroningLayerPath::Ironing;
                         tracing::info!(
@@ -1244,10 +1269,12 @@ pub fn first_pass(
                         );
                     } else if has_fallback_data {
                         iface = iface_fallback.clone();
+                        iface_source = uniform_sources(&iface, PathSource::Fallback);
                         layer_path = IroningLayerPath::Fallback;
                         tracing::info!("无支撑面数据但有回退数据，使用回退路径");
                     } else {
                         iface = model_iface::convert_internal_jumps(&iface_ironing);
+                        iface_source = uniform_sources(&iface, PathSource::SupportIroning);
                         layer_path = IroningLayerPath::Ironing;
                         tracing::info!("无支撑面数据且无回退数据，使用熨烫面");
                     }
@@ -1261,6 +1288,7 @@ pub fn first_pass(
             } else if has_ironing_feature && ir_data.ironing.mode == "off" {
                 if !iface_moisture.is_empty() {
                     iface = iface_moisture.clone();
+                    iface_source = uniform_sources(&iface, PathSource::SupportInterface);
                     layer_path = IroningLayerPath::Moisture;
                 }
                 iface_moisture.clear();
@@ -1275,17 +1303,20 @@ pub fn first_pass(
             {
                 if ir_data.ironing.coverage_threshold == 0.0 {
                     if !iface_moisture.is_empty() {
-                        let (lines, merge) = model_iface::build_per_model_iface(
-                            &iface_ironing,
-                            &iface_moisture,
-                            0.0,
-                            ir_data.ironing.suppress_expand,
-                            &ir_data.ironing.suppress_expand_mode,
-                        );
+                        let (lines, lines_source, merge) =
+                            model_iface::build_per_model_iface_with_sources(
+                                &iface_ironing,
+                                &iface_moisture,
+                                0.0,
+                                ir_data.ironing.suppress_expand,
+                                &ir_data.ironing.suppress_expand_mode,
+                            );
                         iface = lines;
+                        iface_source = lines_source;
                         ironing_facts.record_merge(merge);
                     } else {
                         iface = model_iface::convert_internal_jumps(&iface_ironing);
+                        iface_source = uniform_sources(&iface, PathSource::SupportIroning);
                     }
                     layer_path = IroningLayerPath::Ironing;
                     if !xy_moisture_command.is_empty() {
@@ -1293,21 +1324,25 @@ pub fn first_pass(
                     }
                 } else {
                     if !iface_moisture.is_empty() {
-                        let (lines, merge) = model_iface::build_per_model_iface(
-                            &iface_ironing,
-                            &iface_moisture,
-                            ir_data.ironing.coverage_threshold,
-                            ir_data.ironing.suppress_expand,
-                            &ir_data.ironing.suppress_expand_mode,
-                        );
+                        let (lines, lines_source, merge) =
+                            model_iface::build_per_model_iface_with_sources(
+                                &iface_ironing,
+                                &iface_moisture,
+                                ir_data.ironing.coverage_threshold,
+                                ir_data.ironing.suppress_expand,
+                                &ir_data.ironing.suppress_expand_mode,
+                            );
                         iface = lines;
+                        iface_source = lines_source;
                         ironing_facts.record_merge(merge);
                         layer_path = IroningLayerPath::Ironing;
                     } else if has_fallback_data {
                         iface = iface_fallback.clone();
+                        iface_source = uniform_sources(&iface, PathSource::Fallback);
                         layer_path = IroningLayerPath::Fallback;
                     } else {
                         iface = model_iface::convert_internal_jumps(&iface_ironing);
+                        iface_source = uniform_sources(&iface, PathSource::SupportIroning);
                         layer_path = IroningLayerPath::Ironing;
                     }
                     if !xy_moisture_command.is_empty() {
@@ -1318,6 +1353,7 @@ pub fn first_pass(
             } else if !ir_data.ironing.use_path && has_ironing_feature {
                 if !iface_moisture.is_empty() {
                     iface = iface_moisture.clone();
+                    iface_source = uniform_sources(&iface, PathSource::SupportInterface);
                     layer_path = IroningLayerPath::Moisture;
                 }
                 iface_moisture.clear();
@@ -1328,6 +1364,7 @@ pub fn first_pass(
             } else if ir_data.ironing.mode != "off" && saved_inconsistent_count > 5 {
                 if !iface_moisture.is_empty() {
                     iface = iface_moisture.clone();
+                    iface_source = uniform_sources(&iface, PathSource::SupportInterface);
                     layer_path = IroningLayerPath::Moisture;
                 }
                 iface_moisture.clear();
@@ -1339,6 +1376,7 @@ pub fn first_pass(
                 sink.push_str(";Warning, Too low extrusion for ironing segment.");
                 if !iface_moisture.is_empty() {
                     iface = iface_moisture.clone();
+                    iface_source = uniform_sources(&iface, PathSource::SupportInterface);
                     layer_path = IroningLayerPath::Moisture;
                 }
                 if !xy_moisture_command.is_empty() {
@@ -1348,6 +1386,7 @@ pub fn first_pass(
             } else {
                 if !iface_moisture.is_empty() {
                     iface = iface_moisture.clone();
+                    iface_source = uniform_sources(&iface, PathSource::SupportInterface);
                     layer_path = IroningLayerPath::Moisture;
                     if !xy_moisture_command.is_empty() {
                         last_xy_command = xy_moisture_command.clone();
@@ -1361,6 +1400,7 @@ pub fn first_pass(
                 && (ir_data.ironing.mode != "off" || has_ironing_feature)
             {
                 iface = iface_fallback.clone();
+                iface_source = uniform_sources(&iface, PathSource::Fallback);
                 layer_path = IroningLayerPath::Fallback;
                 if !xy_moisture_command.is_empty() {
                     last_xy_command = xy_moisture_command.clone();
@@ -1407,14 +1447,16 @@ pub fn first_pass(
             let banded: Option<edge_band::PathBlock> = if iface.is_empty() {
                 None
             } else {
-                Some(edge_band::apply(
+                Some(edge_band::apply_sourced(
                     &iface,
+                    &iface_source,
                     ir_data.glue.edge_lines,
                     ir_data.glue.edge_lift,
                     under_ref,
                 ))
             };
-            let base_block = banded.unwrap_or_else(|| edge_band::PathBlock::unchanged(&iface));
+            let base_block = banded
+                .unwrap_or_else(|| edge_band::PathBlock::unchanged_sourced(&iface, &iface_source));
             let base_iface: &edge_band::PathBlock = &base_block;
 
             /*
@@ -1429,8 +1471,9 @@ pub fn first_pass(
                 let idx = contact_index
                     .as_ref()
                     .expect("仅在模型接触区域涂胶开启时预扫描索引必已建立");
-                let clipped = contact_region::clip_iface(
+                let (clipped, clipped_source) = contact_region::clip_iface_with_sources(
                     &iface,
+                    &iface_source,
                     idx,
                     last_layer_height,
                     ir_data.machine.nozzle_diameter,
@@ -1439,8 +1482,9 @@ pub fn first_pass(
                     edge_band::PathBlock::empty()
                 } else {
                     layer_faces = support_face::FaceMap::build(idx, last_layer_height);
-                    edge_band::apply_contact(
+                    edge_band::apply_contact_sourced(
                         &clipped,
+                        &clipped_source,
                         ir_data.glue.edge_lines,
                         ir_data.glue.edge_lift,
                         under_ref,
@@ -1532,6 +1576,7 @@ pub fn first_pass(
             );
 
             iface.clear();
+            iface_source.clear();
             last_xy_command_fe_flag = true;
         }
 
