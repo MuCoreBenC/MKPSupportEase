@@ -324,6 +324,11 @@ pub struct ZCompCorners {
 
 /// 旧 IR / TOML 里没有 `SwapHopHeight` 时按 1.0 处理 —— 与加参数之前的硬编码一致，
 /// 这样用户手上那些老预设文件不会被判成 Corrupted。
+/// 小面积段低位长度上限默认值（mm）。
+fn default_small_area_dwell_max_length() -> f64 {
+    2.0
+}
+
 fn default_swap_hop_height() -> f64 {
     1.0
 }
@@ -394,6 +399,12 @@ pub struct GlueIr {
     /// 长组等待与线性最大值（s）。
     #[serde(default)]
     pub group_wait_long_seconds: f64,
+    /// 小面积涂胶段在低位（正常落笔高度）停留的秒数；`0` = 关（不输出 G4）。
+    #[serde(default)]
+    pub small_area_dwell_seconds: f64,
+    /// 判「小面积段」的低位涂胶长度上限（mm）；`0` 按默认 2.0 处理。
+    #[serde(default = "default_small_area_dwell_max_length")]
+    pub small_area_dwell_max_length: f64,
     pub z_lift_height: f64,
     pub z_lift_height_first_layers: f64,
     pub inter_model_lift_height: f64,

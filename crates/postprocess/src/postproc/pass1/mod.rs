@@ -28,6 +28,7 @@ pub(crate) mod metadata;
 mod model_iface;
 mod scan;
 mod stages;
+mod support_face;
 mod validity;
 
 pub use ironing_facts::IroningFacts;
@@ -1415,6 +1416,8 @@ pub fn first_pass(
              * 开关关着时保持原有顺序与 base_iface 原样，输出逐字节不变。
              * 底面涂胶是独立的一层，沿用未裁剪的 base_iface，不受本开关影响。
              */
+            /* 支撑面面片（只由接触区开启路径使用；关闭时保持 None，输出零差异） */
+            let mut layer_faces: Option<support_face::FaceMap> = None;
             let clipped_banded: Option<Vec<String>> = if ir_data.glue.contact_region_only {
                 let idx = contact_index
                     .as_ref()
@@ -1428,7 +1431,8 @@ pub fn first_pass(
                 Some(if clipped.is_empty() {
                     clipped
                 } else {
-                    edge_band::apply(
+                    layer_faces = support_face::FaceMap::build(idx, last_layer_height);
+                    edge_band::apply_contact(
                         &clipped,
                         ir_data.glue.edge_lines,
                         ir_data.glue.edge_lift,
@@ -1457,6 +1461,7 @@ pub fn first_pass(
             emit_glue_block(
                 &mut sink,
                 layer_iface,
+                layer_faces.as_ref(),
                 ir_data,
                 current_layer_height,
                 last_layer_height,
@@ -1471,6 +1476,7 @@ pub fn first_pass(
                 emit_glue_block(
                     &mut buf,
                     &bottom_copy,
+                    None,
                     ir_data,
                     last_layer_height,
                     last_layer_height - layer_thickness,

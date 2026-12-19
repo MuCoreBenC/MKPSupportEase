@@ -160,6 +160,8 @@ pub fn config_value(cfg: &TomlConfig, config_key: &str) -> Option<ConfigVal> {
         "GlueGroupWaitThreshold" => ConfigVal::F64(w.glue_group_wait_threshold),
         "GlueGroupWaitLinearEnd" => ConfigVal::F64(w.glue_group_wait_linear_end),
         "GlueGroupWaitLongSeconds" => ConfigVal::F64(w.glue_group_wait_long_seconds),
+        "GlueSmallAreaDwellSeconds" => ConfigVal::F64(w.glue_small_area_dwell_seconds),
+        "GlueSmallAreaDwellMaxLength" => ConfigVal::F64(w.glue_small_area_dwell_max_length),
         "GlueZLiftHeight" => ConfigVal::F64(w.glue_z_lift_height),
         "GlueZLiftHeightFirstLayers" => ConfigVal::F64(w.glue_z_lift_height_first_layers),
         "BedGlueSpeedMode" => ConfigVal::Str(w.bed_glue_speed_mode.clone()),

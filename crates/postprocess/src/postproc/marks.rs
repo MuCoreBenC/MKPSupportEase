@@ -98,9 +98,40 @@ pub fn group_begin(
     feed_mm_min: f64,
     wait_ms: i64,
 ) -> String {
-    format!(
-        ";MKP_GROUP_BEGIN v=1 id={id} occ={occ} of={total} run={run_start}-{run_end} len={length_mm:.3} feed={feed_mm_min:.3} wait_ms={wait_ms}"
+    group_begin_with_face(
+        id,
+        occ,
+        total,
+        run_start,
+        run_end,
+        length_mm,
+        feed_mm_min,
+        wait_ms,
+        None,
     )
+}
+
+/// 同 [`group_begin`]，面片对照开启时追加向后兼容的可选 ` face=<id>`（整组同属一张
+/// 支撑面面片时才有；旧 reader 忽略该键）。
+#[allow(clippy::too_many_arguments)]
+pub fn group_begin_with_face(
+    id: usize,
+    occ: usize,
+    total: usize,
+    run_start: usize,
+    run_end: usize,
+    length_mm: f64,
+    feed_mm_min: f64,
+    wait_ms: i64,
+    face: Option<usize>,
+) -> String {
+    let base = format!(
+        ";MKP_GROUP_BEGIN v=1 id={id} occ={occ} of={total} run={run_start}-{run_end} len={length_mm:.3} feed={feed_mm_min:.3} wait_ms={wait_ms}"
+    );
+    match face {
+        Some(f) => format!("{base} face={f}"),
+        None => base,
+    }
 }
 
 /// `;MKP_GROUP_END v=1 id=<id> occ=<n>`。

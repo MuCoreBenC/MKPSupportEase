@@ -55,17 +55,17 @@ const Z_EPS: f64 = 1e-9;
 /// 一条带线宽的挤出段（胶囊）。端点为中心线，半径为半线宽。
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Capsule {
-    from: (f64, f64),
-    to: (f64, f64),
-    half_width: f64,
-    min_x: f64,
-    max_x: f64,
-    min_y: f64,
-    max_y: f64,
+    pub(crate) from: (f64, f64),
+    pub(crate) to: (f64, f64),
+    pub(crate) half_width: f64,
+    pub(crate) min_x: f64,
+    pub(crate) max_x: f64,
+    pub(crate) min_y: f64,
+    pub(crate) max_y: f64,
 }
 
 impl Capsule {
-    fn new(from: (f64, f64), to: (f64, f64), half_width: f64) -> Self {
+    pub(crate) fn new(from: (f64, f64), to: (f64, f64), half_width: f64) -> Self {
         Self {
             from,
             to,
@@ -147,6 +147,15 @@ impl ContactIndex {
             .map(|l| l.support_half_width)
             .unwrap_or(default_half);
         half.max(nozzle_diameter / 2.0)
+    }
+
+    /// 支撑面层 `support_z` 上全部支撑材料胶囊（Support interface / ironing / body 等）。
+    pub(crate) fn support_capsules(&self, support_z: f64) -> Option<&[Capsule]> {
+        let layer = self.by_z.get(&ZKey(support_z))?;
+        if layer.support.is_empty() {
+            return None;
+        }
+        Some(&layer.support)
     }
 }
 

@@ -40,6 +40,9 @@ import { UNDER_KINDS, UNDER_MATERIAL_KINDS, buildUnder, layerIndexBelow, layerSt
 import type { UnderCoverage } from '../../src/app/glueLab/under'
 import { classifySupportLayer } from '../../src/app/glueLab/projection'
 import type { ProjectionResult } from '../../src/app/glueLab/projection'
+import { heightPieces, heightStats } from '../../src/app/glueLab/height'
+import { buildLayerFaces } from '../../src/app/glueLab/faces'
+import type { FaceAssignment } from '../../src/app/glueLab/faces'
 import { CodePanel } from './code'
 import type { CodeAction } from './code'
 import { onThemeChange, palette } from './theme'
@@ -102,6 +105,14 @@ const state = {
   projection: false,
   /** 投影对照按层缓存（换文件时清） */
   projectionCache: new Map<number, ProjectionResult | null>(),
+  /** 高度着色：按低/中/高三档显示，并统计低位涂胶占比 */
+  heightMode: false,
+  /** 隐藏抬高：只显示低位（正常落笔）涂胶 */
+  hideRaised: false,
+  /** 支撑面面片标识叠加 */
+  faceView: false,
+  /** 面片按层缓存（换文件时清） */
+  faceCache: new Map<number, FaceAssignment | null>(),
   /** 层视图里选中的段（块内下标）；与 `layerPickGroup` 二选一 */
   layerPick: null as number | null,
   /** 层视图里选中的整组（组下标）：点组头时整组一起亮 */
@@ -195,6 +206,9 @@ const el = {
   lnext: $('lnext'),
   lglue: $('lglue'),
   lproj: $('lproj'),
+  lheight: $('lheight'),
+  lhide: $('lhide'),
+  lface: $('lface'),
   groups: $('groups'),
   groupsSum: $('groups-sum'),
   groupsList: $('groups-list'),
@@ -370,6 +384,7 @@ function loadTextSync(name: string, text: string, meta?: unknown, original?: Ori
   const print = parsePrintFromLines(state.textLines)
   state.print = print
   state.projectionCache.clear()
+  state.faceCache.clear()
   /* 认不出的 `; FEATURE:` 不给它单开一格，折进「其它」那张；一格都没有就不显示 */
   el.layerOther.classList.toggle('hidden', print.unknown.length === 0)
   /* 对象下拉：全部 + 每个 `label id`；只有 0 号（不属于任何模型的移动）时不显示 */
@@ -1508,6 +1523,25 @@ function refreshLayerView(refit = false): void {
       state.projectionCache.set(index, projection)
     }
   }
+  /* 高度着色：按低/中/高三档给当前块的移动分色；隐藏抬高时只留低位 */
+  const height =
+    state.heightMode && block !== null
+      ? {
+          pieces: heightPieces(block, state.hideRaised),
+          stats: heightStats(block),
+          hideRaised: state.hideRaised,
+        }
+      : null
+  /* 支撑面面片：当前层支撑材料连通面片，按层缓存 */
+  let faces: FaceAssignment | null = null
+  if (state.faceView && print !== null && index >= 0) {
+    if (state.faceCache.has(index)) {
+      faces = state.faceCache.get(index) ?? null
+    } else {
+      faces = buildLayerFaces(print, index)
+      state.faceCache.set(index, faces)
+    }
+  }
 
   if (state.layerPick !== null && (entry === null || state.layerPick >= entry.segs.length)) {
     state.layerPick = null
@@ -1530,6 +1564,8 @@ function refreshLayerView(refit = false): void {
       hasBlock: block !== null,
       projectionActive: state.projection,
       projection,
+      height,
+      faces,
     },
     refit,
   )
@@ -1586,7 +1622,9 @@ function renderGroups(): void {
     name.textContent = group.outside === true ? '面外' : `组 ${group.index + 1}`
     const meta = document.createElement('span')
     meta.className = 'grp-meta'
-    meta.textContent = `${group.members.length} 块 · ${group.lengthMm.toFixed(2)} mm`
+    meta.textContent = `${group.members.length} 块 · ${group.lengthMm.toFixed(2)} mm${
+      group.face != null ? ` · 面 ${group.face + 1}` : ''
+    }`
     header.append(swatch, name, meta)
     /* 注释档才有速度和停留；速度和组末 G4 都从产物里读 */
     const pace: string[] = []
@@ -1788,6 +1826,29 @@ el.lproj.addEventListener('click', () => {
   state.projection = !state.projection
   el.lproj.setAttribute('aria-pressed', state.projection ? 'true' : 'false')
   el.lproj.classList.toggle('on', state.projection)
+  refreshLayerView()
+})
+el.lheight.addEventListener('click', () => {
+  state.heightMode = !state.heightMode
+  el.lheight.setAttribute('aria-pressed', state.heightMode ? 'true' : 'false')
+  el.lheight.classList.toggle('on', state.heightMode)
+  refreshLayerView()
+})
+el.lhide.addEventListener('click', () => {
+  state.hideRaised = !state.hideRaised
+  el.lhide.setAttribute('aria-pressed', state.hideRaised ? 'true' : 'false')
+  el.lhide.classList.toggle('on', state.hideRaised)
+  if (!state.heightMode) {
+    state.heightMode = true
+    el.lheight.setAttribute('aria-pressed', 'true')
+    el.lheight.classList.add('on')
+  }
+  refreshLayerView()
+})
+el.lface.addEventListener('click', () => {
+  state.faceView = !state.faceView
+  el.lface.setAttribute('aria-pressed', state.faceView ? 'true' : 'false')
+  el.lface.classList.toggle('on', state.faceView)
   refreshLayerView()
 })
 el.lmode.addEventListener('click', (e) => {

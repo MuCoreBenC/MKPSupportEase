@@ -41,6 +41,8 @@ export interface LabMove {
    * 段内短跳转也是空走，但它不抬 Z，光看 `level` 分不出来。
    */
   travel: boolean
+  /** 原始行是 G2/G3 圆弧（产物里 E 已剥，lab 只按端点弦长近似） */
+  arc?: boolean
 }
 
 export interface LabSegment {
@@ -69,6 +71,8 @@ export interface LabBlock {
   note: string | null
   /** 产物里内核写的组标记（`;MKP_STAGE: GlueGroup`）；旧产物没有就是空数组 */
   groupMarks: GroupMark[]
+  /** 块内「小面积低位停留」G4 次数（只统计，不产生移动/分段） */
+  dwellCount: number
 }
 
 /** 内核在产物里打的组标记 */
@@ -92,6 +96,8 @@ export interface GroupMark {
   of: number
   /** 本次 run 覆盖的内核段区间，例如 `3-5`；旧标记记 null */
   run: string | null
+  /** 面片对照：整组同属一张支撑面面片时的面片 id（可选键 `face=`）；没有记 null */
+  face?: number | null
 }
 
 const BLOCK_BEGIN = ';MKP_BEGIN paint'
@@ -124,6 +130,7 @@ interface RawMove {
   to: Point
   z: number
   travel: boolean
+  arc: boolean
 }
 
 /** 产物全文 → 涂胶块（没有 `;MKP_BEGIN paint` 时返回空数组） */
@@ -136,6 +143,7 @@ export function parseBlocksFromLines(lines: readonly string[]): LabBlock[] {
   const blocks: LabBlock[] = []
   let beginLine = -1
   let raws: RawMove[] | null = null
+  let dwellCount = 0
   /*
    * 笔的位置跨块连续：一块结束时笔停在哪，下一块的段首空走就从哪起。
    * `hasPos` 为假时**不编造起点** —— 与内核 `collect_moves` 一致（第一处 XY 自己
@@ -167,14 +175,22 @@ export function parseBlocksFromLines(lines: readonly string[]): LabBlock[] {
       raws = []
       humanMarks = []
       protocolMarks = []
+      dwellCount = 0
+      /* 产物换笔 prep 里的 M204 S10000 不该漏进涂胶块：块首默认按涂胶（非空走）起步 */
+      travelMode = false
+      continue
+    }
+    if (raws && t.startsWith('G4 P') && t.includes('小面积低位停留')) {
+      dwellCount += 1
       continue
     }
     if (t.startsWith(BLOCK_END)) {
       if (raws) {
         const marks = protocolMarks.length > 0 ? protocolMarks : humanMarks
-        blocks.push(finishBlock(blocks.length, beginLine, i, layerZ, raws, marks))
+        blocks.push(finishBlock(blocks.length, beginLine, i, layerZ, raws, marks, dwellCount))
       }
       raws = null
+      dwellCount = 0
       continue
     }
     /* 机器可读事务协议：`;MKP_GROUP_BEGIN v=1 id=3 occ=1 of=4 …` */
@@ -185,6 +201,7 @@ export function parseBlocksFromLines(lines: readonly string[]): LabBlock[] {
       const len = /len=([\d.]+)/.exec(t)
       const feed = /feed=([\d.]+)/.exec(t)
       const wait = /wait_ms=(\d+)/.exec(t)
+      const face = /face=(\d+)/.exec(t)
       protocolMarks.push({
         line: i,
         kind: 'begin',
@@ -196,6 +213,7 @@ export function parseBlocksFromLines(lines: readonly string[]): LabBlock[] {
         occ: occ ? Number(occ[1]) : 1,
         of: of ? Number(of[1]) : 0,
         run: /run=(\d+-\d+)/.exec(t)?.[1] ?? null,
+        face: face ? Number(face[1]) : null,
       })
       continue
     }
@@ -213,6 +231,7 @@ export function parseBlocksFromLines(lines: readonly string[]): LabBlock[] {
         occ: occ ? Number(occ[1]) : 1,
         of: 0,
         run: null,
+        face: null,
       })
       continue
     }
@@ -232,6 +251,7 @@ export function parseBlocksFromLines(lines: readonly string[]): LabBlock[] {
         occ: 1,
         of: 0,
         run: null,
+        face: null,
       })
       continue
     }
@@ -249,6 +269,7 @@ export function parseBlocksFromLines(lines: readonly string[]): LabBlock[] {
         occ: 1,
         of: head ? Number(head[2]) : 0,
         run: null,
+        face: null,
       }
       currentFeeds = []
       humanMarks.push(currentGroup)
@@ -288,7 +309,8 @@ export function parseBlocksFromLines(lines: readonly string[]): LabBlock[] {
     if (nx !== null) x = nx
     if (ny !== null) y = ny
     hasPos = true
-    if (raws) raws.push({ line: i, from, to: { x, y }, z, travel: travelMode })
+    const arc = t.startsWith('G2 ') || t.startsWith('G3 ')
+    if (raws) raws.push({ line: i, from, to: { x, y }, z, travel: travelMode, arc })
   }
   return blocks
 }
@@ -306,6 +328,7 @@ function finishBlock(
   layerZ: number | null,
   raws: RawMove[],
   groupMarks: GroupMark[],
+  dwellCount: number,
 ): LabBlock {
   const levels = [...new Set(raws.map((m) => m.z))].sort((a, b) => a - b)
   const normalZ = levels.length > 0 ? levels[0] : null
@@ -333,6 +356,7 @@ function finishBlock(
           ? 'raised'
           : 'up',
     travel: m.travel,
+    arc: m.arc,
   }))
 
   const segments: LabSegment[] = []
@@ -356,6 +380,7 @@ function finishBlock(
     bbox: landedBBox(moves),
     note,
     groupMarks,
+    dwellCount,
   }
 }
 

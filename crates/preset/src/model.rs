@@ -229,6 +229,12 @@ pub struct WipingConfig {
     /// 长组等待与线性最大值（s）。
     #[serde(default)]
     pub glue_group_wait_long_seconds: f64,
+    /// 小面积涂胶段低位停留秒数（0 = 关）。
+    #[serde(default)]
+    pub glue_small_area_dwell_seconds: f64,
+    /// 小面积段低位长度上限（mm，0 回落默认 2.0）。
+    #[serde(default)]
+    pub glue_small_area_dwell_max_length: f64,
     #[serde(default)]
     pub min_hop_distance: f64,
     #[serde(default)]

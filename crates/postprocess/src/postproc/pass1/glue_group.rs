@@ -19,6 +19,8 @@ pub(crate) struct GlueGroup {
     pub(crate) members: Vec<usize>,
     pub(crate) bbox: IfaceBbox,
     pub(crate) length_mm: f64,
+    /// 整组都落在同一张支撑面面片上时的面片 id（否则 `None`）
+    pub(crate) face: Option<usize>,
 }
 
 /// 按 `mode` 分组；未知模式按 `global` 处理，避免空串把行为退回旧口径。
@@ -36,6 +38,118 @@ pub(crate) fn group_segments(
         return group_kernel(&boxes, lengths, gap_mm);
     }
     group_global(&boxes, lengths, gap_mm)
+}
+
+/// 面片优先、兼容原分组：先按原 `mode`/`gap` 分组，再把**纯同一面片**的基础组
+/// 合并到该面片的组里（只增加合并、不拆分原组；混面/无面片的组原样保留）。
+pub(crate) fn group_segments_with_faces(
+    segments: &[Vec<String>],
+    lengths: &[f64],
+    faces: &[Option<usize>],
+    mode: &str,
+    gap_mm: f64,
+) -> Vec<GlueGroup> {
+    let base = group_segments(segments, lengths, mode, gap_mm);
+    if base.is_empty() {
+        return base;
+    }
+    /* 每个基础组是否「纯同一面片」：所有成员都有面片且一致 */
+    let base_face: Vec<Option<usize>> = base
+        .iter()
+        .map(|g| {
+            let mut face: Option<usize> = None;
+            for &m in &g.members {
+                let f = faces.get(m).copied().flatten()?;
+                match face {
+                    None => face = Some(f),
+                    Some(prev) if prev == f => {}
+                    Some(_) => return None,
+                }
+            }
+            face
+        })
+        .collect();
+    let n = base.len();
+    let mut parent: Vec<usize> = (0..n).collect();
+    fn find(parent: &mut [usize], mut x: usize) -> usize {
+        while parent[x] != x {
+            parent[x] = parent[parent[x]];
+            x = parent[x];
+        }
+        x
+    }
+    let mut face_first: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
+    for (gi, face) in base_face.iter().enumerate() {
+        let Some(f) = *face else { continue };
+        match face_first.get(&f) {
+            Some(&other) => {
+                let ra = find(&mut parent, gi);
+                let rb = find(&mut parent, other);
+                if ra != rb {
+                    parent[rb] = ra;
+                }
+            }
+            None => {
+                face_first.insert(f, gi);
+            }
+        }
+    }
+    let mut buckets: std::collections::BTreeMap<usize, Vec<usize>> =
+        std::collections::BTreeMap::new();
+    for gi in 0..n {
+        let root = find(&mut parent, gi);
+        buckets.entry(root).or_default().push(gi);
+    }
+    let mut out: Vec<GlueGroup> = buckets
+        .into_values()
+        .map(|group_ids| {
+            let mut members: Vec<usize> = Vec::new();
+            let mut bbox: Option<IfaceBbox> = None;
+            let mut length_mm = 0.0;
+            for gi in &group_ids {
+                let g = &base[*gi];
+                for &m in &g.members {
+                    members.push(m);
+                }
+                bbox = Some(match bbox {
+                    Some(b) => merge_bbox(b, g.bbox),
+                    None => g.bbox,
+                });
+                length_mm += g.length_mm;
+            }
+            members.sort_unstable();
+            /* 合并后的组面片：所有成员都有且同为一面片才有 */
+            let mut face: Option<usize> = None;
+            let mut pure = true;
+            for &m in &members {
+                match faces.get(m).copied().flatten() {
+                    Some(f) => match face {
+                        None => face = Some(f),
+                        Some(prev) if prev == f => {}
+                        Some(_) => {
+                            pure = false;
+                            break;
+                        }
+                    },
+                    None => {
+                        pure = false;
+                        break;
+                    }
+                }
+            }
+            let Some(bbox) = bbox else {
+                unreachable!("基础组至少一个成员");
+            };
+            GlueGroup {
+                members,
+                bbox,
+                length_mm,
+                face: if pure { face } else { None },
+            }
+        })
+        .collect();
+    out.sort_by_key(|g| g.members.first().copied().unwrap_or(0));
+    out
 }
 
 /// 只算**带 E 的 G1 移动**的 bbox（不含段首回位空走）。
@@ -95,6 +209,7 @@ fn group_kernel(boxes: &[IfaceBbox], lengths: &[f64], gap_mm: f64) -> Vec<GlueGr
             members: vec![i],
             bbox: *b,
             length_mm: lengths.get(i).copied().unwrap_or(0.0),
+            face: None,
         });
     }
     groups
@@ -162,6 +277,7 @@ fn group_global(boxes: &[IfaceBbox], lengths: &[f64], gap_mm: f64) -> Vec<GlueGr
                 members,
                 bbox,
                 length_mm,
+                face: None,
             }
         })
         .collect();
@@ -233,5 +349,28 @@ mod tests {
         let segs = vec![seg(0.0, 0.0, 10.0, 10.0), seg(5.0, 5.0, 15.0, 15.0)];
         let groups = group_segments(&segs, &[1.0, 1.0], "", 1.0);
         assert_eq!(groups.len(), 1);
+    }
+
+    #[test]
+    fn face_priority_merges_groups_on_same_support_face() {
+        /* A、B、C 相隔很远各自成基础组；A 与 C 同属面片 1 ⇒ 面片优先合并，B 单独 */
+        let segs = vec![
+            seg(0.0, 0.0, 10.0, 10.0),
+            seg(50.0, 0.0, 60.0, 10.0),
+            seg(100.0, 0.0, 110.0, 10.0),
+        ];
+        let lens = vec![1.0, 2.0, 3.0];
+        let faces = [Some(1), Some(0), Some(1)];
+        let groups = group_segments_with_faces(&segs, &lens, &faces, "global", 1.0);
+        assert_eq!(groups.len(), 2, "{groups:?}");
+        assert_eq!(groups[0].members, vec![0, 2]);
+        assert_eq!(groups[0].face, Some(1));
+        assert_eq!(groups[0].length_mm, 4.0);
+        assert_eq!(groups[1].members, vec![1]);
+        assert_eq!(groups[1].face, Some(0));
+        /* 没有面片地图时保持原分组/原 face=None */
+        let plain = group_segments(&segs, &lens, "global", 1.0);
+        assert_eq!(plain.len(), 3);
+        assert!(plain.iter().all(|g| g.face.is_none()));
     }
 }

@@ -2060,6 +2060,72 @@ pinned = false
 zeroSemantics = "Unknown"
 
 [[params]]
+key = "wiping.glue_small_area_dwell_seconds"
+configKey = "GlueSmallAreaDwellSeconds"
+tomlKey = "glue_small_area_dwell_seconds"
+jsonKey = "glue_small_area_dwell_seconds"
+label = "小面积低位停留"
+labelEn = "Small-area low dwell"
+labelJa = "小面積の低位置停止"
+labelTw = "小面積低位停留"
+desc = "很小面积的涂胶段在低位正常落笔处停留的秒数（0 = 不停）。"
+descEn = "Dwell seconds at the low point for very small glue segments (0 = off)."
+descJa = "極小面積の塗布セグメントを低い位置で止める秒数（0 = 無効）。"
+descTw = "很小面積的塗膠段在低位正常落筆處停留的秒數（0 = 不停）。"
+tomlComment = "小面积低位停留秒数(s) 范围:0~10"
+valueType = "float"
+uiComponent = "number"
+defaultValue = 0
+scope = "universal"
+section = "wiping"
+layout = { "order" = 2.86, "sectionId" = "glue_params" }
+min = 0
+max = 10
+step = 0.1
+unit = "s"
+choices = []
+parentKey = "wiping.glue_contact_region_only"
+showWhen = { "key" = "wiping.glue_contact_region_only", "op" = "eq", "value" = true }
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+zeroSemantics = "Unknown"
+
+[[params]]
+key = "wiping.glue_small_area_dwell_max_length"
+configKey = "GlueSmallAreaDwellMaxLength"
+tomlKey = "glue_small_area_dwell_max_length"
+jsonKey = "glue_small_area_dwell_max_length"
+label = "小面积判定长度"
+labelEn = "Small-area length limit"
+labelJa = "小面積判定長さ"
+labelTw = "小面積判定長度"
+desc = "低位涂胶长度不超过这个值（mm）的段才算小面积段；0 回落默认 2.0。"
+descEn = "Segments whose low-position glue length is at most this value (mm) count as small; 0 falls back to 2.0."
+descJa = "低い位置の塗布長がこの値（mm）以下の区間を小面積とみなします。0 は既定の 2.0 に戻ります。"
+descTw = "低位塗膠長度不超過這個值（mm）的段才算小面積段；0 回落預設 2.0。"
+tomlComment = "小面积判定长度(mm) 范围:0~50"
+valueType = "float"
+uiComponent = "number"
+defaultValue = 2
+scope = "universal"
+section = "wiping"
+layout = { "order" = 2.87, "sectionId" = "glue_params" }
+min = 0
+max = 50
+step = 0.5
+unit = "mm"
+choices = []
+parentKey = "wiping.glue_contact_region_only"
+showWhen = { "key" = "wiping.glue_contact_region_only", "op" = "eq", "value" = true }
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+zeroSemantics = "Unknown"
+
+[[params]]
 key = "wiping.glue_sparse_ratio"
 configKey = "GlueSparseRatio"
 tomlKey = "glue_sparse_ratio"

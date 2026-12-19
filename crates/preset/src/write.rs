@@ -139,6 +139,8 @@ pub const EDITABLE_KEYS: &[(&str, &str)] = &[
     ("wiping", "glue_group_wait_threshold"),
     ("wiping", "glue_group_wait_linear_end"),
     ("wiping", "glue_group_wait_long_seconds"),
+    ("wiping", "glue_small_area_dwell_seconds"),
+    ("wiping", "glue_small_area_dwell_max_length"),
     ("wiping", "min_hop_distance"),
     ("wiping", "prime_min_path_length"),
     ("wiping", "prime_per_model"),

@@ -57,6 +57,10 @@ const MIN_LONG_MM: f64 = 1.2;
 const MAX_PITCH_GAP_MM: f64 = 3.0;
 /// 样本少于这个数就回落名义线距（界面 / 转储里要看得出「回落」）。
 const MIN_PITCH_SAMPLES: usize = 6;
+/// 接触区口径（`apply_contact`）里，单段（两个 `;ZJUMP_START` 之间）路径总长
+/// ≤ 这个值（mm）时不做边缘抬升：被切碎的极短段整段留在正常落笔档（低位），
+/// 否则每条微段首尾都被抬到 raised Z，低位只剩 0.0x mm 甚至为 0（实际没涂到）。
+const SHORT_RUN_MM: f64 = 2.0;
 
 /// 一条带坐标的 `G1` 移动，`line` 是它在输入里的行号。
 struct Move {
@@ -79,6 +83,8 @@ struct EdgeGrid {
     comp: Vec<u32>,
     /// 每个连通块的**短边**（mm）—— 百分比的分母
     comp_short: Vec<f64>,
+    /// 每个连通块内部离边界最远的距离（mm）：`<= band` 说明整块没有「里面」
+    comp_max_edge: Vec<f64>,
     /// 到最近「没涂胶格子」的距离（单位：1/3 格，3-4 倒角的整数权重）
     dist: Vec<u32>,
     /// 这一层实测的线距（mm）—— 带宽 = 条数 × 它
@@ -246,6 +252,18 @@ impl EdgeGrid {
             }
         }
 
+        let mut comp_max_edge: Vec<f64> = vec![0.0; next_id as usize];
+        for i in 0..covered.len() {
+            let id = comp[i] as usize;
+            if id == 0 {
+                continue;
+            }
+            let ed = (dist[i] as f64 / 3.0 * cell - cell).max(0.0);
+            if ed > comp_max_edge[id] {
+                comp_max_edge[id] = ed;
+            }
+        }
+
         Some(EdgeGrid {
             x0,
             y0,
@@ -254,6 +272,7 @@ impl EdgeGrid {
             ny,
             comp,
             comp_short,
+            comp_max_edge,
             dist,
             pitch: estimate_pitch(moves),
         })
@@ -314,8 +333,25 @@ impl EdgeGrid {
 
     /// 这个点算不算边缘带。
     fn is_edge(&self, p: (f64, f64), lines: i64) -> bool {
-        let band = self.band_mm(self.face_short(p), lines);
-        band > 0.0 && self.edge_distance(p) < band
+        self.is_edge_with(p, lines, false)
+    }
+
+    /// `skip_thin`：整块没有「里面」（最远距离都没到带宽）时不抬 —— 单线/极短段
+    /// 整条被抬到 raised Z 就等于没落胶（接触区开启时启用）。
+    fn is_edge_with(&self, p: (f64, f64), lines: i64, skip_thin: bool) -> bool {
+        let Some(i) = self.cell_of(p) else {
+            return false;
+        };
+        let id = self.comp[i] as usize;
+        let short = self.comp_short.get(id).copied().unwrap_or(0.0);
+        let band = self.band_mm(short, lines);
+        if band <= 0.0 {
+            return false;
+        }
+        if skip_thin && self.comp_max_edge.get(id).copied().unwrap_or(0.0) < band {
+            return false;
+        }
+        self.edge_distance(p) < band
     }
 }
 
@@ -515,6 +551,27 @@ pub(crate) fn apply(
     lift: f64,
     under: Option<(&UnderGrid, f64)>,
 ) -> Vec<String> {
+    apply_impl(iface, lines, lift, under, false)
+}
+
+/// 接触区开启时用：与 [`apply`] 同口径，但整块没有「里面」的单元（单线环/极短段）
+/// 不抬到 raised Z —— 否则整条线都在抬高档，实际没有低位涂胶。
+pub(crate) fn apply_contact(
+    iface: &[String],
+    lines: i64,
+    lift: f64,
+    under: Option<(&UnderGrid, f64)>,
+) -> Vec<String> {
+    apply_impl(iface, lines, lift, under, true)
+}
+
+fn apply_impl(
+    iface: &[String],
+    lines: i64,
+    lift: f64,
+    under: Option<(&UnderGrid, f64)>,
+    skip_thin: bool,
+) -> Vec<String> {
     if lines <= 0 || lift <= 0.0 || iface.is_empty() {
         return iface.to_vec();
     }
@@ -537,6 +594,26 @@ pub(crate) fn apply(
     /* 当前发射端的落笔档：`false` = 正常，`true` = 抬高。只在切换处插标记 */
     let mut raised = false;
 
+    /*
+     * 接触区口径：按 `;ZJUMP_START` 切出与发射端一致的段，统计每段实际路径长度；
+     * 极短段整段不抬（见 [`SHORT_RUN_MM`]）。关闭口径（skip_thin=false）不算不改。
+     */
+    let mut run_of_line: Vec<usize> = vec![0; iface.len()];
+    let mut run_len: Vec<f64> = vec![0.0];
+    if skip_thin {
+        let mut cur_run = 0usize;
+        for (idx, line) in iface.iter().enumerate() {
+            if line.contains(crate::gcode::MARKER_ZJUMP_START) {
+                run_len.push(0.0);
+                cur_run = run_len.len() - 1;
+            }
+            if let Some(&mi) = by_line.get(&idx) {
+                run_len[cur_run] += dist(moves[mi].from, moves[mi].to);
+            }
+            run_of_line[idx] = cur_run;
+        }
+    }
+
     for (idx, line) in iface.iter().enumerate() {
         /*
          * 段边界要**重新声明**一次档位。
@@ -553,8 +630,15 @@ pub(crate) fn apply(
             out.push(line.clone());
             continue;
         };
+        if skip_thin {
+            let r = run_of_line.get(idx).copied().unwrap_or(0);
+            if run_len.get(r).copied().unwrap_or(0.0) <= SHORT_RUN_MM {
+                out.push(line.clone());
+                continue;
+            }
+        }
         let m = &moves[mi];
-        let pieces = split_edge_pieces(m, &grid, lines);
+        let pieces = split_edge_pieces(m, &grid, lines, skip_thin);
         if pieces.is_empty() {
             out.push(line.clone());
             continue;
@@ -725,22 +809,22 @@ struct Piece {
 }
 
 /// 把一条移动按「边缘 / 里面」切成若干段（可能整段都是一种）。
-fn split_edge_pieces(m: &Move, grid: &EdgeGrid, lines: i64) -> Vec<Piece> {
+fn split_edge_pieces(m: &Move, grid: &EdgeGrid, lines: i64, skip_thin: bool) -> Vec<Piece> {
     let len = dist(m.from, m.to);
     if len <= 1e-9 {
         return Vec::new();
     }
     let steps = ((len / SAMPLE_MM).ceil() as usize).clamp(1, 4000);
     let mut pieces: Vec<Piece> = Vec::new();
-    let mut prev_edge = grid.is_edge(m.from, lines);
+    let mut prev_edge = grid.is_edge_with(m.from, lines, skip_thin);
     let mut start_t = 0.0;
     let mut prev_t = 0.0;
     for k in 1..=steps {
         let t = k as f64 / steps as f64;
-        let e = grid.is_edge(lerp(m.from, m.to, t), lines);
+        let e = grid.is_edge_with(lerp(m.from, m.to, t), lines, skip_thin);
         if e != prev_edge {
             /* 交界落在 [prev_t, t] 里：二分找精确一点的位置 */
-            let cross = bisect(m.from, m.to, prev_t, t, prev_edge, grid, lines);
+            let cross = bisect(m.from, m.to, prev_t, t, prev_edge, grid, lines, skip_thin);
             pieces.push(Piece {
                 t0: start_t,
                 t1: cross,
@@ -761,6 +845,7 @@ fn split_edge_pieces(m: &Move, grid: &EdgeGrid, lines: i64) -> Vec<Piece> {
     pieces
 }
 
+#[allow(clippy::too_many_arguments)]
 fn bisect(
     a: (f64, f64),
     b: (f64, f64),
@@ -769,11 +854,12 @@ fn bisect(
     edge_lo: bool,
     grid: &EdgeGrid,
     lines: i64,
+    skip_thin: bool,
 ) -> f64 {
     let (mut lo, mut hi) = (t0, t1);
     for _ in 0..20 {
         let mid = (lo + hi) / 2.0;
-        if grid.is_edge(lerp(a, b, mid), lines) == edge_lo {
+        if grid.is_edge_with(lerp(a, b, mid), lines, skip_thin) == edge_lo {
             lo = mid;
         } else {
             hi = mid;
@@ -1173,6 +1259,65 @@ mod tests {
             out.iter().filter(|l| l.starts_with("G1 X")).count(),
             input.len(),
             "路径一段不少"
+        );
+    }
+
+    /// 接触区开启时：整块没有「里面」的单线环（或极短段）不再整条抬到 raised Z，
+    /// 否则 6.15/6.65 只有高档、实际低位涂胶量为 0；关闭口径（apply）保持原样。
+    #[test]
+    fn thin_single_line_ring_is_not_raised_in_contact_mode() {
+        let input = lines(&[
+            "G1 X100 Y100 E0.04",
+            "G1 X110 Y100 E0.03",
+            "G1 X110 Y110 E0.04",
+            "G1 X100 Y110 E0.03",
+            "G1 X100 Y100 E0.04",
+        ]);
+        let off = apply(&input, 1, 0.5, None);
+        assert!(
+            off.iter().any(|l| l == MARKER_EDGE_RAISE),
+            "关闭口径：单线环照旧整圈算边缘"
+        );
+        let on = apply_contact(&input, 1, 0.5, None);
+        assert!(
+            !on.iter()
+                .any(|l| l == MARKER_EDGE_RAISE || l == MARKER_EDGE_NORMAL),
+            "接触区口径：没有里面的单线环不抬，整条留在正常落笔档: {on:?}"
+        );
+    }
+
+    /// 接触区口径：整段路径 ≤ `SHORT_RUN_MM` 的极短段不做边缘抬升（整段留在正常档，
+    /// 避免 0.0x mm 微段被 raised Z 吞掉）；关闭口径仍按原边缘带判。
+    #[test]
+    fn short_run_is_not_raised_in_contact_mode() {
+        let input = lines(&[
+            "G1 X100 Y100 E0.04",
+            "G1 X100.4 Y100 E0.03",
+            "G1 X100.4 Y100.4 E0.04",
+            "G1 X100 Y100.4 E0.03",
+            "G1 X100 Y100 E0.03",
+        ]);
+        let off = apply(&input, 1, 0.5, None);
+        assert!(
+            off.iter().any(|l| l == MARKER_EDGE_RAISE),
+            "关闭口径照旧：短环仍算边缘"
+        );
+        let on = apply_contact(&input, 1, 0.5, None);
+        assert_eq!(
+            on, input,
+            "接触区口径：≤{SHORT_RUN_MM}mm 的短段整段不抬、不切"
+        );
+    }
+
+    /// 接触区口径下，长面仍保留边缘抬升 / 内部不抬（短段免边缘不误伤大面）。
+    #[test]
+    fn long_face_keeps_edge_in_contact_mode() {
+        let input = rect(40.0, 40.0, 100.0, 100.0);
+        let out = apply_contact(&input, 2, 1.5, None);
+        assert!(out.iter().any(|l| l == MARKER_EDGE_RAISE), "长面外沿要抬");
+        assert!(
+            out.iter().any(|l| l == MARKER_EDGE_NORMAL),
+            "长面内部要落回"
         );
     }
 

@@ -360,6 +360,13 @@ pub fn build(
         ir.glue.group_wait_linear_end = reg_float(&defaults, "GlueGroupWaitLinearEnd", 250.0);
     }
     ir.glue.group_wait_long_seconds = cfg.wiping.glue_group_wait_long_seconds.max(0.0);
+    /* 小面积低位停留：秒数 0 = 关；长度上限 0 回落注册表默认 2.0 */
+    ir.glue.small_area_dwell_seconds = cfg.wiping.glue_small_area_dwell_seconds.max(0.0);
+    ir.glue.small_area_dwell_max_length = cfg.wiping.glue_small_area_dwell_max_length;
+    if ir.glue.small_area_dwell_max_length <= 0.0 {
+        ir.glue.small_area_dwell_max_length =
+            reg_float(&defaults, "GlueSmallAreaDwellMaxLength", 2.0);
+    }
     ir.glue.z_lift_height = cfg.wiping.glue_z_lift_height;
     ir.glue.z_lift_height_first_layers = cfg.wiping.glue_z_lift_height_first_layers;
     if ir.glue.z_lift_height_first_layers == 0.0 {

@@ -16,6 +16,8 @@
 import type { BBox, PrintKind, PrintModel } from '../../src/app/glueLab/parse'
 import type { ProjectionClass, ProjectionResult } from '../../src/app/glueLab/projection'
 import { describeProjection } from '../../src/app/glueLab/projection'
+import type { FaceAssignment } from '../../src/app/glueLab/faces'
+import type { HeightPiece, HeightStats } from '../../src/app/glueLab/height'
 import type { SegGroup, SegInfo } from '../../src/app/glueLab/groups'
 import { PRINT_KINDS } from '../../src/app/glueLab/parse'
 import { HIGHLIGHT_CHANNELS, highlightColor, isAbsoluteSegment } from './highlight'
@@ -50,6 +52,14 @@ export interface LayerViewData {
   projectionActive?: boolean
   /** 投影对照结果：当前层支撑面按正上方第一材料层分类；`null` = 这一层没有支撑路径/没开 */
   projection?: ProjectionResult | null
+  /** 高度着色：低/中/高三档路径与低位占比统计 */
+  height?: {
+    pieces: HeightPiece[]
+    stats: HeightStats
+    hideRaised: boolean
+  } | null
+  /** 支撑面面片标识叠加（当前层支撑材料连通面片） */
+  faces?: FaceAssignment | null
 }
 
 /** 组色板：12 色循环，首色青蓝；都避开背景的灰蓝 */
@@ -403,6 +413,7 @@ export class ViewLayer {
     }
 
     this.drawGrid(p.grid)
+    if (d.faces != null) this.drawFaceOverlay(d, p)
     if (d.projection != null) {
       /* 投影对照：底层淡色画上方第一材料层，中层画当前支撑面层按上方材料三色分类 */
       this.drawProjectionAbove(d, p)
@@ -414,17 +425,171 @@ export class ViewLayer {
       this.drawProjectionHud(d, p)
     } else {
       this.drawModels(d, p)
-      this.drawSegments(d)
-      this.drawHighlights(d)
-      this.drawLabels(d)
-      this.drawHud(d, p.dim, p.text)
-      if (d.projectionActive === true) {
-        this.drawProjectionHint('这一层没有支撑面路径，无法投影对照', p.dim)
+      if (d.height != null) {
+        this.drawHeightPieces(d, p)
+        this.drawHud(d, p.dim, p.text)
+        this.drawHeightHud(d, p)
+      } else {
+        this.drawSegments(d)
+        this.drawHighlights(d)
+        this.drawLabels(d)
+        this.drawHud(d, p.dim, p.text)
+        if (d.projectionActive === true) {
+          this.drawProjectionHint('这一层没有支撑面路径，无法投影对照', p.dim)
+        }
       }
     }
     if (!d.hasBlock) this.drawCenterText('这一层没有涂胶面', p.dim)
 
     this.onScale(100 / this.scale)
+  }
+
+  /** 面片叠加：当前层支撑材料按面片同色，并在每片 bbox 左上标「面 N」 */
+  private drawFaceOverlay(d: LayerViewData, p: Palette): void {
+    const faces = d.faces
+    if (faces == null) return
+    const { ctx } = this
+    ctx.save()
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    ctx.lineWidth = 2.2
+    ctx.globalAlpha = 0.78
+    for (const s of faces.strokes) {
+      ctx.strokeStyle = groupColor(s.face)
+      const [ax, ay] = this.toScreen(s.from.x, s.from.y)
+      const [bx, by] = this.toScreen(s.to.x, s.to.y)
+      ctx.beginPath()
+      ctx.moveTo(ax, ay)
+      ctx.lineTo(bx, by)
+      ctx.stroke()
+    }
+    ctx.globalAlpha = 1
+    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace'
+    ctx.textBaseline = 'bottom'
+    ctx.textAlign = 'left'
+    for (const patch of faces.patches) {
+      const [px, py] = this.toScreen(patch.bbox.minX, patch.bbox.maxY)
+      if (px < -200 || py < -200 || px > this.w + 200 || py > this.h + 200) continue
+      const label = `面 ${patch.id + 1} · ${patch.strokeCount}线 · ${patch.lengthMm.toFixed(1)}mm`
+      const width = ctx.measureText(label).width + 8
+      ctx.fillStyle = 'rgba(14, 17, 22, 0.78)'
+      ctx.beginPath()
+      ctx.roundRect(px, py - 16, width, 15, 3)
+      ctx.fill()
+      ctx.fillStyle = groupColor(patch.id)
+      ctx.fillText(label, px + 4, py - 3)
+    }
+    ctx.restore()
+    void p
+  }
+
+  /** 高度着色：low 绿 / raised 橙 / high 蓝（虚线淡） */
+  private drawHeightPieces(d: LayerViewData, p: Palette): void {
+    const h = d.height
+    if (h == null) return
+    const { ctx } = this
+    ctx.save()
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    const pass: { cls: HeightPiece['cls']; color: string; width: number; dash: number[]; alpha: number }[] =
+      [
+        { cls: 'high', color: p.blue, width: 1.1, dash: [4, 3], alpha: 0.35 },
+        { cls: 'raised', color: p.amber, width: 2.0, dash: [], alpha: 0.9 },
+        { cls: 'low', color: p.green, width: 2.8, dash: [], alpha: 0.98 },
+      ]
+    for (const o of pass) {
+      ctx.strokeStyle = o.color
+      ctx.lineWidth = o.width
+      ctx.setLineDash(o.dash)
+      ctx.globalAlpha = o.alpha
+      for (const piece of h.pieces) {
+        if (piece.cls !== o.cls) continue
+        ctx.beginPath()
+        for (let i = 0; i < piece.points.length; i += 1) {
+          const pt = piece.points[i]!
+          const [px, py] = this.toScreen(pt.x, pt.y)
+          if (i === 0) ctx.moveTo(px, py)
+          else ctx.lineTo(px, py)
+        }
+        ctx.stroke()
+      }
+    }
+    ctx.restore()
+  }
+
+  /** 高度着色右上角面板：低位/边缘抬升/跳转统计与占比 */
+  private drawHeightHud(d: LayerViewData, p: Palette): void {
+    const h = d.height
+    if (h == null) return
+    const { ctx } = this
+    const title = h.hideRaised ? '高度着色 · 仅低位（已隐藏抬高）' : '高度着色'
+    const rows: { color: string; dash: boolean; text: string }[] = [
+      { color: p.green, dash: false, text: `低位正常落笔 ${h.stats.lowMm.toFixed(2)} mm` },
+      { color: p.amber, dash: false, text: `边缘抬升 ${h.stats.raisedMm.toFixed(2)} mm` },
+      { color: p.blue, dash: true, text: `跳转/平飞 ${h.stats.highMm.toFixed(2)} mm` },
+      {
+        color: p.text,
+        dash: false,
+        text: `低位占落笔 ${(h.stats.lowRatio * 100).toFixed(1)}%`,
+      },
+      {
+        color: p.text,
+        dash: false,
+        text: `小面积低段 ${h.stats.smallLowRuns} 个（≤2.0mm）`,
+      },
+      {
+        color: p.text,
+        dash: false,
+        text: `低位停留 ${h.stats.dwellCount} 次`,
+      },
+    ]
+    ctx.save()
+    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace'
+    ctx.textBaseline = 'top'
+    ctx.textAlign = 'left'
+    let maxW = ctx.measureText(title).width
+    for (const r of rows) maxW = Math.max(maxW, 16 + ctx.measureText(r.text).width)
+    const pad = 8
+    const rowH = 15
+    const panelW = Math.ceil(maxW) + pad * 2
+    const panelH = pad * 2 + 16 + rows.length * rowH
+    const x0 = Math.max(8, this.w - panelW - 10)
+    const y0 = 10
+    ctx.fillStyle = p.bg1
+    ctx.globalAlpha = 0.92
+    ctx.beginPath()
+    ctx.roundRect(x0, y0, panelW, panelH, 6)
+    ctx.fill()
+    ctx.globalAlpha = 1
+    ctx.strokeStyle = p.line
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    ctx.roundRect(x0, y0, panelW, panelH, 6)
+    ctx.stroke()
+    let y = y0 + pad
+    ctx.fillStyle = p.text
+    ctx.fillText(title, x0 + pad, y)
+    y += 16
+    for (const r of rows) {
+      if (r.dash) {
+        ctx.strokeStyle = r.color
+        ctx.lineWidth = 2
+        ctx.setLineDash([3, 2])
+        ctx.beginPath()
+        const sy = y + 6
+        ctx.moveTo(x0 + pad, sy)
+        ctx.lineTo(x0 + pad + 10, sy)
+        ctx.stroke()
+        ctx.setLineDash([])
+      } else {
+        ctx.fillStyle = r.color
+        ctx.fillRect(x0 + pad, y + 4, 10, 4)
+      }
+      ctx.fillStyle = p.dim
+      ctx.fillText(r.text, x0 + pad + 16, y)
+      y += rowH
+    }
+    ctx.restore()
   }
 
   private drawGrid(color: string): void {

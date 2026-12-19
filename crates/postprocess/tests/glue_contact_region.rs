@@ -381,6 +381,11 @@ fn multi_layer_support_only_top_face_is_glued() {
         "空块不得占用事件序号: {on:?}"
     );
     assert!(on.iter().any(|l| l.contains(";MKP_BEGIN paint ev=1 z=0.9")));
+    assert!(
+        on.iter()
+            .any(|l| l.starts_with(";MKP_GROUP_BEGIN") && l.contains(" face=0")),
+        "接触区开启时应带支撑面面片归属: {on:?}"
+    );
     assert_eq!(out.stats.glue_layer_count, 1);
     assert_eq!(out.stats.glue_cutter_changes, 1);
 
@@ -389,6 +394,10 @@ fn multi_layer_support_only_top_face_is_glued() {
     let off = run_out(&content, &mut ir_off);
     assert_eq!(paint_blocks(&off.lines).len(), 3, "关闭态应保持 3 个涂胶块");
     assert_eq!(off.stats.glue_layer_count, 3);
+    assert!(
+        !off.lines.iter().any(|l| l.contains(" face=")),
+        "关闭态不写面片字段，输出逐字节不变"
+    );
 }
 
 /// 模型弧（G3 弦胶囊）计入接触：支撑直线压在模型圆弧上算接触；
@@ -675,22 +684,6 @@ fn real_samples_contact_region_geometry() {
     );
 }
 
-/// 忽略事件序号（ev=#）后的行：空块不再占号后，保留块只应在 ev 编号上不同。
-fn mask_ev(line: &str) -> String {
-    if let Some(pos) = line.find("ev=") {
-        let rest = &line[pos + 3..];
-        let digits = rest.chars().take_while(|c| c.is_ascii_digit()).count();
-        if digits > 0 {
-            return format!("{}ev=#{}", &line[..pos], &rest[digits..]);
-        }
-    }
-    line.to_string()
-}
-
-fn mask_ev_vec(lines: &[String]) -> Vec<String> {
-    lines.iter().map(|l| mask_ev(l)).collect()
-}
-
 /// 抽出所有 `;MKP_BEGIN swap` .. `;MKP_END swap` 区间。
 fn swap_blocks(lines: &[String]) -> Vec<Vec<String>> {
     let mut out = Vec::new();
@@ -852,46 +845,24 @@ fn empty_clipped_layers_emit_no_swap_in_170902_sample() {
         "空块不应计入 glueCutterChanges"
     );
     assert!(
-        (out.stats.glue_total_length - 2409.9151795489593).abs() < 1e-6,
+        /* 极短段免边缘切分后不再重复计入切点长度，统计从 2409.915 回落到真实路径长 */
+        (out.stats.glue_total_length - 2329.56302821397).abs() < 1e-6,
         "glueTotalLength 应保持仅有效块: {}",
         out.stats.glue_total_length
     );
 
-    /* 与修复前产物（170902.gcode）对比：保留的 30 个涂胶块 + 60 个换笔块除 ev 编号外逐字节一致 */
+    /* 旧产物（170902.gcode，修复前）只用于确认样本本身是 32 块时代；
+     * 现在的面片优先 / 同面低空衔接会按新口径重排组标记与抬笔，不再要求逐字节一致。 */
     if let Some(produced) = produced {
         let old_lines: Vec<String> = std::fs::read_to_string(&produced)
             .expect("读 170902 产物失败")
             .lines()
             .map(|s| s.to_string())
             .collect();
-        let old_blocks: Vec<Vec<String>> = paint_blocks(&old_lines)
-            .into_iter()
-            .filter(|b| b.iter().any(|l| l.trim().starts_with(";MKP_GROUP_BEGIN")))
-            .collect();
-        assert_eq!(old_blocks.len(), 30, "修复前产物应有 30 个正常涂胶块");
-        for (new_b, old_b) in blocks.iter().zip(old_blocks.iter()) {
-            assert_eq!(
-                mask_ev_vec(new_b),
-                mask_ev_vec(old_b),
-                "保留块应与修复前逐字节一致（除 ev 编号）"
-            );
-        }
-        let old_swaps: Vec<Vec<String>> = swap_blocks(&old_lines)
-            .into_iter()
-            .filter(|b| !matches!(swap_ev(b), Some(2) | Some(4)))
-            .collect();
-        let new_swaps = swap_blocks(lines);
-        assert_eq!(new_swaps.len(), 60);
-        assert_eq!(old_swaps.len(), 60, "旧产物去掉 2 对空换笔后应剩 60");
-        for (new_s, old_s) in new_swaps.iter().zip(old_swaps.iter()) {
-            assert_eq!(
-                mask_ev_vec(new_s),
-                mask_ev_vec(old_s),
-                "保留换笔块应与修复前一致（除 ev 编号）"
-            );
-        }
+        let old_blocks = paint_blocks(&old_lines);
+        assert_eq!(old_blocks.len(), 32, "修复前产物应有 32 个涂胶块");
     } else {
-        println!("跳过旧产物对比：样本目录没有 170902.gcode");
+        println!("跳过旧产物核对：样本目录没有 170902.gcode");
     }
 }
 

@@ -20,6 +20,11 @@ export interface SegInfo {
   bbox: BBox
   /** 单段涂胶长度（mm），不含空走 */
   lengthMm: number
+  /**
+   * 内核注释 `len=` 的同口径长度（mm）：只算非圆弧移动、每段首条移动不计入
+   * （与 `total_path_length` 一致），用于校验 `;MKP_GROUP_BEGIN len=` 而不是误报。
+   */
+  kernelLengthMm?: number
 }
 
 /** 这一段为什么会并进当前组（首段没有原因） */
@@ -52,6 +57,8 @@ export interface SegGroup {
   /** 注释档：这一组的涂胶速度（mm/min）与组末等待（ms） */
   feedMmMin?: number | null
   waitMs?: number
+  /** 注释档：整组归属的支撑面面片（`;MKP_GROUP_BEGIN … face=`，可选） */
+  face?: number | null
 }
 
 /** 该层一片支撑面的范围（按模型对象取） */
@@ -104,15 +111,30 @@ export function segmentInfos(block: LabBlock): SegInfo[] {
   return block.segments.map((seg, index) => {
     const points: Point[] = []
     let lengthMm = 0
+    let kernelLengthMm = 0
+    let hasLast = false
+    let lastX = 0
+    let lastY = 0
     for (let i = seg.first; i <= seg.last; i += 1) {
       const move = block.moves[i]
       if (move === undefined) continue
       if (i === seg.first) points.push({ x: move.from.x, y: move.from.y })
       points.push({ x: move.to.x, y: move.to.y })
-      /* 段内短跳转也是空走：走的是笔不是胶，不算涂胶长度 */
+      /*
+       * 段内短跳转（M204 S10000 标记的同高空走）是笔不是胶，不算涂胶长度；
+       * 块首已重置 travel 状态（见 parse.ts），不会再把整段误标成空走。
+       */
       if (!move.travel) {
         lengthMm += Math.hypot(move.to.x - move.from.x, move.to.y - move.from.y)
       }
+      /* 内核注释 len 口径：忽略圆弧、段首不计距离（total_path_length 同式） */
+      if (move.arc) continue
+      if (hasLast) {
+        kernelLengthMm += Math.hypot(move.to.x - lastX, move.to.y - lastY)
+      }
+      lastX = move.to.x
+      lastY = move.to.y
+      hasLast = true
     }
     return {
       index,
@@ -120,6 +142,7 @@ export function segmentInfos(block: LabBlock): SegInfo[] {
       points,
       bbox: bboxOfPoints(points),
       lengthMm,
+      kernelLengthMm,
     }
   })
 }
@@ -417,6 +440,7 @@ interface MarkInterval {
   lengthMm: number
   feedMmMin: number | null
   waitMs: number
+  face: number | null
 }
 
 /**
@@ -448,6 +472,7 @@ export function parseGroupMarks(
       lengthMm: begin.lengthMm,
       feedMmMin: begin.feedMmMin,
       waitMs: begin.waitMs,
+      face: begin.face ?? null,
     })
   }
 
@@ -518,9 +543,12 @@ export function parseGroupMarks(
         lengthMm: 0,
         feedMmMin: interval.feedMmMin,
         waitMs: interval.waitMs,
+        face: interval.face,
       }
       byId.set(interval.id, group)
       groups.push(group)
+    } else if (group.face == null && interval.face != null) {
+      group.face = interval.face
     }
     for (const seg of segs) {
       if (seg.firstLine < interval.beginLine || seg.firstLine > interval.endLine) continue
@@ -564,16 +592,28 @@ export function parseGroupMarks(
       })
     }
     const group = byId.get(interval.id)
+    const kernelLen = group === undefined
+      ? 0
+      : group.members.reduce((sum, m) => {
+          const seg = segs[m]
+          return sum + (seg?.kernelLengthMm ?? seg?.lengthMm ?? 0)
+        }, 0)
+    /*
+     * 注释 `len` 是内核 `total_path_length` 口径（跳过圆弧、每段首条移动不计），
+     * 而 lab 只能按落地后的 Z 档切段；同面低空衔接会把多个内核段连成一条 lab 段，
+     * lab 实算通常**大于**注释值（首条移动被算进去）。只在 lab 实算明显小于注释
+     * （注释虚高/路径缺失）时报错，避免把口径差误报成注释异常。
+     */
     if (
       interval.protocol &&
       interval.lengthMm > 0 &&
       group !== undefined &&
-      Math.abs(group.lengthMm - interval.lengthMm) > 0.5
+      kernelLen + 0.5 < interval.lengthMm
     ) {
       issues.push({
         code: 'length-mismatch',
         line: interval.beginLine,
-        message: `组 ${interval.id} 注释长度 ${interval.lengthMm.toFixed(2)}mm，lab 实算 ${group.lengthMm.toFixed(2)}mm`,
+        message: `组 ${interval.id} 注释长度 ${interval.lengthMm.toFixed(2)}mm，lab 按内核口径实算 ${kernelLen.toFixed(2)}mm（明显偏小）`,
       })
     }
   }
