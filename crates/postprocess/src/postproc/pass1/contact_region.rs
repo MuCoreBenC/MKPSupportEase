@@ -351,6 +351,7 @@ fn is_model_feature(line: &str) -> bool {
     const MODEL_FEATURES: &[&str] = &[
         "Outer wall",
         "Inner wall",
+        "Overhang wall",
         "Internal solid infill",
         "Internal infill",
         "Sparse infill",
@@ -1151,5 +1152,28 @@ mod tests {
     fn parse_num_reads_leading_dot() {
         assert_eq!(parse_num("; LINE_WIDTH: .42"), Some(0.42));
         assert_eq!(parse_num("; Z_HEIGHT: 0.76"), Some(0.76));
+    }
+
+    #[test]
+    fn overhang_wall_counts_as_model_for_contact() {
+        assert!(is_model_feature("; FEATURE: Overhang wall"));
+        let content: Vec<String> = [
+            "; Z_HEIGHT: 0.4",
+            "; FEATURE: Overhang wall",
+            "; LINE_WIDTH: 0.42",
+            "G1 X0 Y0 E1.0",
+            "G1 X10 Y0 E1.0",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let idx = build_index(&content, 0.4);
+        let layer = idx.by_z.get(&ZKey(0.4)).expect("模型层");
+        assert!(!layer.model.is_empty(), "Overhang wall 必须收录为模型胶囊");
+        let iface = vec!["G1 X0 Y0 E1.0".to_string(), "G1 X10 Y0 E1.0".to_string()];
+        let sources = vec![PathSource::SupportInterface; iface.len()];
+        let (out, out_src) = clip_iface_with_sources(&iface, &sources, &idx, 0.2, 0.4);
+        assert_eq!(out, iface, "Overhang wall 上方压住的支撑面应保留");
+        assert_eq!(out_src, sources);
     }
 }

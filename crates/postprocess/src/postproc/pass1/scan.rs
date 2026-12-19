@@ -133,9 +133,10 @@ pub(crate) fn strip_z_and_e(cmd: &str) -> String {
     cmd
 }
 
-/// `trimEndIdxBeforeWipe`（pass1_emit.go:233）：段末若有 WIPE_START 则截到它，
-/// 否则截到最后一条挤出移动之后；都不命中则原样返回 end_idx。
-/// 只认 `G1` 挤出（关闭态逐字节口径）。
+/// `trimEndIdxBeforeWipe`（pass1_emit.go:233）：只截断**位于最后一条挤出移动之后**
+/// 的段尾 `WIPE_START`；特征内部夹在挤出路径之间的 wipe 不能截断后续路径。
+/// 否则同一特征里的多个子路径会被整段丢弃（例如支撑面在多岛之间带 wipe 时）。
+/// 关闭口径只认 `G1` 挤出；接触区口径另认 `G2/G3` 带非负 E 的圆弧。
 pub(crate) fn trim_end_idx_before_wipe(
     content: &[String],
     start_idx: usize,
@@ -144,7 +145,7 @@ pub(crate) fn trim_end_idx_before_wipe(
     trim_end_idx_impl(content, start_idx, end_idx, false)
 }
 
-/// 同 [`trim_end_idx_before_wipe`]，但把 `G2/G3` 带 E 的圆弧也算作挤出移动
+/// 同 [`trim_end_idx_before_wipe`]，但把 `G2/G3` 带非负 E 的圆弧也算作挤出移动
 /// （接触区开启时用：否则以圆弧收尾的支撑面段会被截掉尾部圆弧）。
 pub(crate) fn trim_end_idx_before_wipe_with_arcs(
     content: &[String],
@@ -160,6 +161,19 @@ fn trim_end_idx_impl(
     end_idx: usize,
     include_arcs: bool,
 ) -> usize {
+    let mut last_print_idx: Option<usize> = None;
+    for j in (start_idx..end_idx).rev() {
+        let trimmed = content[j].trim();
+        let is_print = trimmed.starts_with("G1 ")
+            || (include_arcs && (trimmed.starts_with("G2 ") || trimmed.starts_with("G3 ")));
+        if is_print
+            && (trimmed.contains('X') || trimmed.contains('Y'))
+            && super::arc_geom::extract_e(trimmed).is_some_and(|e| e >= 0.0)
+        {
+            last_print_idx = Some(j);
+            break;
+        }
+    }
     let mut wipe_idx: Option<usize> = None;
     for j in (start_idx..end_idx).rev() {
         if content[j].contains("WIPE_START") {
@@ -167,23 +181,14 @@ fn trim_end_idx_impl(
             break;
         }
     }
-    if let Some(w) = wipe_idx {
-        return w;
+    match (wipe_idx, last_print_idx) {
+        /* 只有尾随 wipe（位于最后挤出之后）才截断；内部 wipe 保留后续全部挤出。 */
+        (Some(w), Some(p)) if w > p => w,
+        (Some(_), Some(p)) => p + 1,
+        (Some(w), None) => w,
+        (None, Some(p)) => p + 1,
+        (None, None) => end_idx,
     }
-    let mut last_print_idx: Option<usize> = None;
-    for j in (start_idx..end_idx).rev() {
-        let trimmed = content[j].trim();
-        let is_print = trimmed.starts_with("G1 ")
-            || (include_arcs && (trimmed.starts_with("G2 ") || trimmed.starts_with("G3 ")));
-        if is_print && trimmed.contains(" E") && (trimmed.contains('X') || trimmed.contains('Y')) {
-            last_print_idx = Some(j);
-            break;
-        }
-    }
-    if let Some(p) = last_print_idx {
-        return p + 1;
-    }
-    end_idx
 }
 
 /// `isSupportRelatedFeature` 的直通（pass1_emit.go 同名私有包装）。
@@ -249,5 +254,75 @@ mod tests {
         /* 层数太少 ⇒ 没有范围（界面退回标称值） */
         assert_eq!(layer_height_range(&[0.2, 0.4]), None);
         assert_eq!(layer_height_range(&[]), None);
+    }
+
+    fn lines(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// 特征内部的 WIPE_START 后仍有挤出移动：不能截断，后续路径必须保留。
+    #[test]
+    fn trim_keeps_extrusions_after_internal_wipe() {
+        let content = lines(&[
+            "; FEATURE: Support interface",
+            "G1 X0 Y0 E0.1",
+            "; WIPE_START",
+            "G1 X1 Y0 E-.1",
+            "; WIPE_END",
+            "G1 X5 Y0 E0.2",
+            "G1 X9 Y9 F42000",
+        ]);
+        let end = content.len();
+        assert_eq!(
+            trim_end_idx_before_wipe(&content, 0, end),
+            6,
+            "内部 wipe 后的 G1 挤出必须保留（尾部空走截掉）"
+        );
+        assert_eq!(
+            trim_end_idx_before_wipe_with_arcs(&content, 0, end),
+            6,
+            "接触区口径同样不能截在内部 wipe"
+        );
+    }
+
+    /// 真正位于最后挤出之后的段尾 wipe 仍按原逻辑截断。
+    #[test]
+    fn trim_still_cuts_trailing_wipe() {
+        let content = lines(&[
+            "G1 X0 Y0 E0.1",
+            "G1 X5 Y0 E0.2",
+            "; WIPE_START",
+            "G1 X1 Y0 E-.1",
+            "; WIPE_END",
+            "G1 E-.02",
+        ]);
+        assert_eq!(
+            trim_end_idx_before_wipe(&content, 0, content.len()),
+            2,
+            "尾随 wipe 起点应被截断"
+        );
+    }
+
+    /// G2/G3 只在接触区口径算挤出；负 E 的 wipe 行不能充当最后挤出。
+    #[test]
+    fn trim_arc_extrusion_respects_include_arcs() {
+        let content = lines(&[
+            "G1 X0 Y0 E0.1",
+            "; WIPE_START",
+            "G1 X1 Y0 E-.1",
+            "; WIPE_END",
+            "G2 X4 Y0 I2 J0 E0.1",
+        ]);
+        let end = content.len();
+        assert_eq!(
+            trim_end_idx_before_wipe_with_arcs(&content, 0, end),
+            end,
+            "接触区口径下尾随圆弧挤出应保留"
+        );
+        assert_eq!(
+            trim_end_idx_before_wipe(&content, 0, end),
+            1,
+            "关闭口径只认 G1，仍按内部 wipe 截断"
+        );
     }
 }

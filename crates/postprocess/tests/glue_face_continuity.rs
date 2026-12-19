@@ -356,7 +356,8 @@ fn face_priority_and_low_travel_in_174902_sample() {
 }
 
 /// 支撑面下方/同层有模型时，边缘抬升与段间平飞改用模型间抬升档（7.4），
-/// 而不是只用 land+EdgeLift（5.65）。
+/// 而不是只用 land+EdgeLift（5.65）。固定用 223005（边缘带开、免抬关），
+/// 避免目录里其它设置不同的 51968 样本导致断言口径漂移。
 #[test]
 fn support_face_over_model_uses_higher_lift_in_51968_2_sample() {
     if std::env::var("MKP_CONTACT_SAMPLES").ok().as_deref() != Some("1") {
@@ -369,28 +370,15 @@ fn support_face_over_model_uses_higher_lift_in_51968_2_sample() {
                 "/Users/wzy/Library/Application Support/SupportEase/user/gcode_history/2026-12-19",
             )
         });
-    let mut original: Option<PathBuf> = None;
-    let mut meta: Option<PathBuf> = None;
-    if let Ok(read) = std::fs::read_dir(&dir) {
-        for entry in read.filter_map(|e| e.ok()) {
-            let path = entry.path();
-            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-                continue;
-            };
-            if name.contains("51968.2") && name.ends_with("_original.gcode") {
-                original = Some(path);
-            } else if name.contains("51968.2") && name.ends_with("_meta.json") {
-                meta = Some(path);
-            }
-        }
-    }
-    let (Some(original), Some(meta)) = (original, meta) else {
+    let original = dir.join("51968.2_20261219_223005_original.gcode");
+    let meta = dir.join("51968.2_20261219_223005_meta.json");
+    if !original.exists() || !meta.exists() {
         println!(
-            "跳过：样本目录缺少 51968.2（original + meta）: {}",
+            "跳过：样本目录缺少 223005（original + meta）: {}",
             dir.display()
         );
         return;
-    };
+    }
     let meta_json: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&meta).expect("读 meta 失败"))
             .expect("meta JSON 解析失败");
@@ -405,14 +393,18 @@ fn support_face_over_model_uses_higher_lift_in_51968_2_sample() {
     let on = run_ir(&content, &mut ir);
     let block = block_by_paint_z(&on, 1.3).expect("应有 paint z=1.3 块");
 
+    let edge_active = ir.glue.edge_lines > 0
+        && ir.glue.edge_lift > 0.0
+        && ir.glue.edge_skip_enabled != Some(true);
+    assert!(edge_active, "223005 应启用边缘带（免抬关）");
     let hop = count_line(&block, "G1 Z7.4");
     let edge = count_line(&block, "G1 Z5.65");
     assert!(
-        hop >= 2,
-        "支撑面下方/同层有模型时应出现模型间抬升档 7.4：hop={hop} edge={edge}"
+        (1..=4).contains(&hop),
+        "支撑面下方/同层有模型时应出现模型间抬升档 7.4，但不能整段全抬：hop={hop} edge={edge}"
     );
     assert!(
-        edge <= 6,
+        edge >= 2 && edge > hop,
         "段间平飞不应整段抬到 7.4，低位/边缘档仍应占多数：hop={hop} edge={edge}"
     );
     assert!(
@@ -422,12 +414,9 @@ fn support_face_over_model_uses_higher_lift_in_51968_2_sample() {
         "面片标记应保留: {block:?}"
     );
 
-    /* 抬升只落在少数几条：既有逐点涂胶命中，也有前导空走命中，不能整段全抬 */
-    assert!(
-        hop <= 4 && edge >= 2,
-        "抬升档应只占少数：hop={hop} edge={edge}"
-    );
-    println!("51968.2 paint z=1.3: 7.4×{hop} 5.65×{edge}");
+    /* 2026-12-20 修复内部 wipe 截断后，支撑面路径大幅恢复，边缘档计数随之增加；
+     * 这里的口径是「模型间抬升只落在极少数空走，边缘/低位仍是主体」。 */
+    println!("223005 paint z=1.3: 7.4×{hop} 5.65×{edge}");
 }
 
 /// 221741 样本：第三段前导空走穿过模型，必须抬到模型间档；不能整段全抬。

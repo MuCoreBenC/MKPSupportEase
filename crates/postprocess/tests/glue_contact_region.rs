@@ -372,6 +372,63 @@ fn ironing_source_exempts_model_lift_end_to_end() {
     );
 }
 
+/// 支撑面特征内部 WIPE_START 之后还有第二个岛，且上方模型特征为 Overhang wall：
+/// 两个岛都必须保留，不能截在内部 wipe，也不能漏掉 Overhang wall 覆盖区。
+#[test]
+fn support_face_internal_wipe_and_overhang_wall_are_both_kept() {
+    let content: Vec<String> = [
+        "; CHANGE_LAYER",
+        "; Z_HEIGHT: 0.4",
+        "; FEATURE: Support interface",
+        "; LINE_WIDTH: 0.42",
+        "G1 X0 Y0 E1.0",
+        "G1 X10 Y0 E1.0",
+        "; WIPE_START",
+        "G1 X9 Y0 E-.1",
+        "; WIPE_END",
+        "G1 E-.02 F1800",
+        "G1 X10 Y10 Z0.5",
+        "G1 Z0.4",
+        "G1 E.4 F1800",
+        "G1 X10 Y10 E1.0",
+        "G1 X0 Y10 E1.0",
+        "; CHANGE_LAYER",
+        "; Z_HEIGHT: 0.5",
+        "; layer num/total_layer_count: 2/4",
+        "; CHANGE_LAYER",
+        "; Z_HEIGHT: 0.6",
+        "; FEATURE: Overhang wall",
+        "; LINE_WIDTH: 0.42",
+        "G1 X0 Y0 E1.0",
+        "G1 X10 Y0 E1.0",
+        "G1 X10 Y10 E1.0",
+        "G1 X0 Y10 E1.0",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+
+    for contact_on in [true, false] {
+        let mut ir = base_ir();
+        ir.glue.contact_region_only = contact_on;
+        ir.glue.edge_lines = 0;
+        ir.glue.edge_lift = 0.0;
+        ir.machine.min_support_interface_enabled = true;
+        let out = run(&content, &mut ir);
+        let blocks = paint_blocks(&out);
+        assert_eq!(blocks.len(), 1, "应发一个涂胶块（contact_on={contact_on}）");
+        let coords = block_xy(&blocks[0]);
+        assert!(
+            coords.iter().any(|&(_, y)| y.abs() < 0.5),
+            "第一个岛应保留（contact_on={contact_on}）: {coords:?}"
+        );
+        assert!(
+            coords.iter().any(|&(_, y)| (y - 10.0).abs() < 0.5),
+            "内部 wipe 后的第二个岛应保留（contact_on={contact_on}）: {coords:?}"
+        );
+    }
+}
+
 #[test]
 fn switch_off_matches_baseline_and_keeps_whole_support_face() {
     let content = golden_content();

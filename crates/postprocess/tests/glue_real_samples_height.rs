@@ -264,23 +264,40 @@ fn three_51968_2_samples_have_clean_arc_paths_and_expected_heights() {
             "{stem} z=1.7 7.8 只应是段间空驶: {h17:?}"
         );
 
-        /* 5) z=2.3：涂胶弧按 Land(6.15)；段间空驶统一 Hop(8.4)，三种设置结果一致。 */
+        /* 5) z=2.3：涂胶弧按 Land(6.15)，边缘带开启时外沿抬到 Edge(6.65)；
+         *    段间空驶统一 Hop(8.4)，三种设置结果一致。 */
         let b23 = block_by_paint_z(&blocks, 2.3).expect("应有 paint z=2.3 块");
         let h23 = move_height_hist(b23);
+        let allowed23: &[&str] = if edge_active {
+            &["6.15", "6.65", "8.4", "?"]
+        } else {
+            &["6.15", "8.4", "?"]
+        };
         assert!(
-            keys(&h23).iter().all(|k| ["6.15", "8.4", "?"].contains(k)),
+            keys(&h23).iter().all(|k| allowed23.contains(k)),
             "{stem} z=2.3 非法高度: {h23:?}"
         );
+        if edge_active {
+            assert!(
+                h23.get("6.65").copied().unwrap_or(0) > 0,
+                "{stem} z=2.3 边缘抬升应生效: {h23:?}"
+            );
+        } else {
+            assert!(
+                !h23.contains_key("6.65"),
+                "{stem} z=2.3 不应出现边缘抬升: {h23:?}"
+            );
+        }
         assert_eq!(
             h23.get("8.4").copied().unwrap_or(0),
-            7,
+            1,
             "{stem} z=2.3 段间空驶数应一致: {h23:?}"
         );
         assert!(
             h23.get("6.15").copied().unwrap_or(0) >= 20,
             "{stem} z=2.3 绝大多数涂胶移动应落在 Land: {h23:?}"
         );
-        assert_z(b23, "G1 X120.921 Y105.93", 8.4, "z=2.3 段间空驶", stem);
+        assert_z(b23, "G1 X125.91 Y115.051", 8.4, "z=2.3 段间空驶", stem);
         println!("{stem}: 18 块 · z=1.3 {h13:?} · z=1.5 {h15:?} · z=1.7 {h17:?} · z=2.3 {h23:?}");
     }
 
@@ -327,6 +344,8 @@ fn high_glue_moves(block: &[String]) -> usize {
 
 /// 2026-12-20 两份对照（001652 熨烫开 / 002008 熨烫关）：
 /// 被转移空走丢掉的熨烫圆弧必须保留，不能再从旧空走点直连到下一条 G1 终点。
+/// 注：Overhang wall 纳入模型白名单后，z=1.1 块有 1 条 Support interface 路径
+/// 因同层 Overhang wall 触发模型保护（SupportInterface 不休眠），属于预期保护。
 #[test]
 fn twelve_twenty_samples_keep_ironing_arcs_without_fake_diagonals() {
     if std::env::var("MKP_HEIGHT_SAMPLES").ok().as_deref() != Some("1") {
@@ -344,7 +363,16 @@ fn twelve_twenty_samples_keep_ironing_arcs_without_fake_diagonals() {
         let blocks = paint_blocks(&out);
         assert_eq!(blocks.len(), 18, "{stem}: paint 块数应为 18");
         let high: usize = blocks.iter().map(|b| high_glue_moves(b)).sum();
-        assert_eq!(high, 0, "{stem}: 不应有高于 Land 的涂胶行");
+        assert_eq!(
+            high, 1,
+            "{stem}: 只应有 Overhang wall 触发的那 1 条 Support interface 模型保护行"
+        );
+        let b11 = block_by_paint_z(&blocks, 1.1).expect("应有 paint z=1.1 块");
+        assert_eq!(high_glue_moves(b11), 1);
+        assert!(
+            b11.iter().any(|l| l.contains("G1 X120.759 Y115.789")),
+            "{stem}: 应保留 Overhang wall 旁受保护的 Support interface 行"
+        );
 
         if stem.ends_with("001652") {
             let b27 = block_by_paint_z(&blocks, 2.7).expect("应有 paint z=2.7 块");
@@ -376,4 +404,115 @@ fn twelve_twenty_samples_keep_ironing_arcs_without_fake_diagonals() {
         "没有可用样本: {}",
         dir.display()
     );
+}
+
+struct GlueStats {
+    moves: usize,
+    len: f64,
+    bbox: Option<(f64, f64, f64, f64)>,
+    heights: std::collections::BTreeMap<String, usize>,
+}
+
+/// 只统计涂胶移动（速度 ≤ 10000）的数量、弦长、XY 包围盒与高度分布。
+fn glue_stats(block: &[String]) -> GlueStats {
+    let mut moves = 0usize;
+    let mut len = 0.0f64;
+    let mut pen: Option<(f64, f64)> = None;
+    let (mut min_x, mut max_x, mut min_y, mut max_y) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+    let mut heights = std::collections::BTreeMap::new();
+    let mut z: Option<f64> = None;
+    let mut f: Option<f64> = None;
+    for t in block.iter().skip(1) {
+        if let Some(v) = t.strip_prefix("G1 Z") {
+            z = v.parse().ok();
+        } else if let Some(v) = t.strip_prefix("G1 F") {
+            f = v.parse().ok();
+        } else if (t.starts_with("G1 ") || t.starts_with("G2 ") || t.starts_with("G3 "))
+            && t.contains('X')
+            && t.contains('Y')
+        {
+            let mut x = None;
+            let mut y = None;
+            for tok in t.split_whitespace() {
+                if let Some(v) = tok.strip_prefix('X') {
+                    x = v.parse::<f64>().ok();
+                } else if let Some(v) = tok.strip_prefix('Y') {
+                    y = v.parse::<f64>().ok();
+                }
+            }
+            let (Some(x), Some(y)) = (x, y) else { continue };
+            if f.is_some_and(|v| v <= 10000.0) {
+                moves += 1;
+                if let Some(p) = pen {
+                    len += ((x - p.0).powi(2) + (y - p.1).powi(2)).sqrt();
+                }
+                pen = Some((x, y));
+                min_x = min_x.min(x);
+                max_x = max_x.max(x);
+                min_y = min_y.min(y);
+                max_y = max_y.max(y);
+                if let Some(zv) = z {
+                    *heights.entry(format!("{zv:.2}")).or_insert(0) += 1;
+                }
+            } else {
+                pen = None;
+            }
+        }
+    }
+    GlueStats {
+        moves,
+        len,
+        bbox: (moves > 0).then_some((min_x, max_x, min_y, max_y)),
+        heights,
+    }
+}
+
+/// 013134 目标层：支撑面特征内含 WIPE_START 后仍有大量路径，且上方模型外轮廓是
+/// Overhang wall。修复 trim_end_idx 与模型白名单后，z=1.3 块应从仅中心两个小岛
+/// 恢复到模型接触区范围内的支撑面（含 SI #1/#2 后半段与外圈）。
+#[test]
+fn sample_013134_recovers_outer_support_face() {
+    if std::env::var("MKP_HEIGHT_SAMPLES").ok().as_deref() != Some("1") {
+        return;
+    }
+    let dir = sample_dir_1220();
+    let stem = "51968.2_20261220_013134";
+    let Some((content, mut ir)) = read_case(&dir, stem) else {
+        println!("跳过：缺少样本 {stem} @ {}", dir.display());
+        return;
+    };
+    let out = run_ir(&content, &mut ir);
+    let blocks = paint_blocks(&out);
+    assert_eq!(blocks.len(), 18, "{stem}: 应有 18 个 paint 块");
+    let b13 = block_by_paint_z(&blocks, 1.3).expect("应有 paint z=1.3 块");
+    let stats = glue_stats(b13);
+    assert!(
+        stats.moves >= 150,
+        "z=1.3 涂胶移动应恢复（旧 45 条）: moves={} heights={:?}",
+        stats.moves,
+        stats.heights
+    );
+    assert!(
+        stats.len >= 35.0,
+        "z=1.3 涂胶长度应恢复（旧约 10.4mm）: len={:.2}",
+        stats.len
+    );
+    let (min_x, max_x, min_y, max_y) = stats.bbox.expect("应有涂胶移动");
+    assert!(
+        min_x <= 113.0 && max_x >= 123.5 && min_y <= 84.7 && max_y >= 99.7,
+        "z=1.3 涂胶包围盒应覆盖模型接触区与外圈: ({min_x:.3},{max_x:.3},{min_y:.3},{max_y:.3})"
+    );
+    let keys: Vec<&str> = stats.heights.keys().map(String::as_str).collect();
+    assert!(
+        keys.iter().all(|k| ["5.15", "5.65"].contains(k)),
+        "z=1.3 涂胶高度应只有 Land/EdgeLift: {:?}",
+        stats.heights
+    );
+    assert!(stats.heights.get("5.65").copied().unwrap_or(0) > 0);
+    for needle in ["X123.168 Y", "X112.987 Y", "X113.741 Y96"] {
+        assert!(
+            b13.iter().any(|l| l.contains(needle)),
+            "z=1.3 块应恢复被截断/外圈路径 {needle}"
+        );
+    }
 }
