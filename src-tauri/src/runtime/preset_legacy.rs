@@ -98,17 +98,11 @@ pub fn detect(
     if path != expected {
         return Some(LegacyReason::OldLayout);
     }
-    if identity
-        .logical_key
-        .as_deref()
-        .is_some_and(|k| k.starts_with("local:"))
-        && tail
-            .and_then(|p| p.latest_version().or(p.origin.as_ref()))
-            .and_then(|v| v.asset_key.as_deref())
-            .is_none()
-    {
-        return Some(LegacyReason::IncompleteSource);
-    }
+    /*
+     * 到这里资产键、更新线与目录布局都已对上。文件尾缺 `asset_key` 但身份
+     * `current_version` 已给出同一份资产键时，只是可修复的来源记录缺字段
+     * （普通更新 / 下载时补齐），不是旧版来源不完整。
+     */
     None
 }
 
@@ -280,6 +274,30 @@ mod tests {
         assert_eq!(detect(Some(&new), None, &new.path, "A1.toml"), None);
         let copy = identity("copy", "presets-local/branch/A1.toml", "local:pid_1");
         assert_eq!(detect(Some(&copy), None, &copy.path, "A1.toml"), None);
+    }
+
+    #[test]
+    fn complete_identity_with_sparse_tail_is_not_legacy() {
+        let mut id = identity(
+            "download",
+            "presets-local/A1_MINI/COMPAT/main/A1.toml",
+            "local:pid_1",
+        );
+        id.logical_key = Some("local:pid_1".to_owned());
+        let tail = SourceProvenance {
+            identity_id: Some("pid_1".to_owned()),
+            origin: Some(preset::model::SourceRef {
+                kind: Some("download".to_owned()),
+                file: Some("delivery/mkp/presets/A1.toml".to_owned()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert_eq!(
+            detect(Some(&id), Some(&tail), &id.path, "A1.toml"),
+            None,
+            "身份已完整、仅文件尾缺 asset_key 时是可修复元数据，不是旧版来源不完整"
+        );
     }
 
     #[test]

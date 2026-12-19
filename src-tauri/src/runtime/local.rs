@@ -558,7 +558,23 @@ fn judge_against(judge: &Judge<'_>, source: Option<&SourceProvenance>) -> Verdic
     let source_tag = version
         .and_then(|v| v.release_tag.as_deref())
         .or_else(|| origin.and_then(|o| o.release_tag.as_deref()));
-    let cloud_tags = judge.catalog.asset_tags();
+    /*
+     * 只比较**当前资产自己**的 Tag 集合：目录里其他机型 / 版本资产发布了更高版本，
+     * 不代表这一份有新版本。来源记录里没有 asset_key 的老文件回落到当前目录文件对应资产。
+     */
+    let asset_key = version
+        .and_then(|v| v.asset_key.clone())
+        .or_else(|| origin.and_then(|o| o.asset_key.clone()))
+        .unwrap_or_else(|| {
+            if file.version_id.is_empty() {
+                file.machine_id.clone()
+            } else {
+                format!("{}/{}", file.machine_id, file.version_id)
+            }
+        });
+    let asset_kind =
+        super::catalog::release_kind(&file.kind).unwrap_or(super::catalog::AssetKind::Mkp);
+    let cloud_tags = judge.catalog.asset_tags_for(asset_kind, &asset_key);
 
     /*
      * ①½ **源身份不同 ⇒ 不比较**（2026-10-28 复审补上的一道）。
@@ -1728,51 +1744,28 @@ pub fn render_cloud_as_new(
     file: &CatalogFile,
     download: Option<preset::model::DownloadStamp>,
 ) -> String {
-    let dev_rev = line
-        .filter(|l| l.is_development())
-        .and_then(|l| l.dev_rev.clone());
-    let identity_kind = if dev_rev.is_some() {
-        Some("mkp-dev".to_owned())
-    } else {
-        release.map(|r| match super::asset_release::parse_identity(&r.tag) {
-            Some(id) => id.kind().to_owned(),
-            None => "mkp-formal".to_owned(),
-        })
-    };
-    /* 完整 commit SHA 从开发快照身份串里取；摘要前缀不是合法身份，不写来源记录。 */
-    let snapshot_sha = dev_rev
-        .as_deref()
-        .and_then(|rev| rev.strip_prefix(super::asset_release::DEV_REV_PREFIX))
-        .filter(|sha| super::asset_release::is_full_sha(sha))
-        .map(str::to_owned);
-    let source_ref = SourceRef {
-        file: Some(file.path.clone()),
-        platform: identity.map(|i| i.platform.clone()),
-        repo: identity.map(|i| i.repo.clone()),
-        branch: identity.map(|i| i.git_ref.clone()),
-        at: line.and_then(|l| l.published_at.clone()),
-        generated_at: line.and_then(|l| l.generated_at.clone()),
-        sha256: Some(source_record::sha256_hex(cloud_text)),
-        catalog: line.map(|l| l.catalog_id.clone()),
-        release_tag: release.map(|r| r.tag.clone()),
-        release_version: release.map(|r| r.version.clone()),
-        content_digest: release.map(|r| r.sha256.clone()),
-        asset_kind: release.map(|_| "mkp".to_owned()),
-        asset_key: release.map(|r| r.asset_key.clone()),
-        identity_kind,
-        dev_rev,
-        snapshot_sha,
-        ..SourceRef::default()
-    };
-    source_record::copy_with_download(
-        cloud_text,
-        SourceRef {
-            kind: Some("download".to_owned()),
-            ..source_ref.clone()
-        },
-        source_ref,
-        download,
-    )
+    let catalog = Catalog::default();
+    let ctx = super::release_context::ReleaseContext::resolve(
+        &catalog, line, release, file, identity, download, cloud_text,
+    );
+    ctx.render(cloud_text, &file.path)
+}
+
+/// 与 [`render_cloud_as_new`] 同一实现，额外给出目录用于校验发布上下文。
+pub fn render_cloud_with_context(
+    catalog: &Catalog,
+    cloud_text: &str,
+    identity: Option<&SourceIdentity>,
+    line: Option<&CatalogLine>,
+    release: Option<&crate::runtime::catalog::AssetRelease>,
+    file: &CatalogFile,
+    download: Option<preset::model::DownloadStamp>,
+) -> (super::release_context::ReleaseContext, String) {
+    let ctx = super::release_context::ReleaseContext::resolve(
+        catalog, line, release, file, identity, download, cloud_text,
+    );
+    let body = ctx.render(cloud_text, &file.path);
+    (ctx, body)
 }
 
 /// 把旧摘要身份的本地副本重绑到当前开发快照。
@@ -2568,7 +2561,17 @@ mod tests {
                 .asset_releases
                 .push(crate::runtime::catalog::AssetRelease {
                     asset_kind: crate::runtime::catalog::AssetKind::Mkp,
-                    asset_key: "A1".to_owned(),
+                    asset_key: catalog
+                        .files
+                        .first()
+                        .map(|f| {
+                            if f.version_id.is_empty() {
+                                f.machine_id.clone()
+                            } else {
+                                format!("{}/{}", f.machine_id, f.version_id)
+                            }
+                        })
+                        .unwrap_or_else(|| "A1/STANDARD".to_owned()),
                     field_manifest: None,
                     source_path: None,
                     size: None,
@@ -4187,6 +4190,82 @@ mod tests {
         assert_eq!(
             owner_of_path(&catalog, root.path(), "presets-local/missing.toml"),
             (None, None)
+        );
+    }
+
+    /// 别的资产发布更高版本，不得把当前资产判成「云端有新版本」。
+    #[test]
+    fn other_assets_newer_release_does_not_affect_this_asset() {
+        let text = "云端当前版";
+        let mut catalog = catalog_with(vec![entry_bytes("A1-standard.toml", text)]);
+        stamp(&mut catalog, 5);
+        let mut other = catalog
+            .asset_releases
+            .first()
+            .expect("至少一条发布")
+            .clone();
+        other.asset_key = "P1S/LITE".to_owned();
+        other.tag = "preset-v0.0.6.6".to_owned();
+        other.version = "0.0.6.6".to_owned();
+        catalog.asset_releases.push(other);
+
+        let gh = github();
+        let unchanged = source_verdict(
+            &judge(&catalog, Some(&gh)),
+            Some(&record_of(&source_at(5, text))),
+            Some(&gh),
+        );
+        assert_eq!(
+            unchanged.based_on,
+            BasedOn::Current,
+            "当前资产云端版本与本地一致、内容 SHA 一致 => Current"
+        );
+
+        /* 当前资产自己更高且字节不同 => Outdated（可更新） */
+        let mut newer_bytes = catalog_with(vec![entry_bytes("A1-standard.toml", "云端新版")]);
+        stamp(&mut newer_bytes, 6);
+        let outdated = source_verdict(
+            &judge(&newer_bytes, Some(&gh)),
+            Some(&record_of(&source_at(5, text))),
+            Some(&gh),
+        );
+        assert_eq!(outdated.based_on, BasedOn::Outdated);
+    }
+
+    #[test]
+    fn old_006_source_sees_new_0020_series_as_outdated_not_newer() {
+        let old = "旧 0.0.6.5 正文";
+        let new = "新 0.0.20.0 正文";
+        let mut catalog = catalog_with(vec![entry_bytes("A1-standard.toml", new)]);
+        stamp(&mut catalog, 5);
+        let mut old_release = catalog.asset_releases.last().unwrap().clone();
+        old_release.version = "0.0.6.5".to_owned();
+        old_release.tag = "preset-v0.0.6.5".to_owned();
+        old_release.sha256 = source_record::sha256_hex(old);
+        catalog.asset_releases.push(old_release);
+        let mut new_release = catalog.asset_releases.last().unwrap().clone();
+        new_release.version = "0.0.20.0".to_owned();
+        new_release.tag = "preset-v0.0.20.0".to_owned();
+        new_release.sha256 = source_record::sha256_hex(new);
+        catalog.asset_releases.push(new_release);
+
+        let gh = github();
+        let source = SourceRef {
+            file: Some("delivery/mkp/presets/A1-standard.toml".to_owned()),
+            sha256: Some(source_record::sha256_hex(old)),
+            catalog: Some("support-ease".to_owned()),
+            release_tag: Some("preset-v0.0.6.5".to_owned()),
+            ..SourceRef::default()
+        };
+        let verdict = source_verdict(
+            &judge(&catalog, Some(&gh)),
+            Some(&record_of(&source)),
+            Some(&gh),
+        );
+        assert_eq!(
+            verdict.based_on,
+            BasedOn::Outdated,
+            "旧 0.0.6.x 来源在云端新增 0.0.20.x 后仍应判可更新，不能判云端比本机旧"
         );
     }
 }

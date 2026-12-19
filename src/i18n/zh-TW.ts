@@ -563,6 +563,7 @@ export const zhTW: Record<StringKey, string> = {
   // ---- 首頁 ----
   'home.picker.list': '預設清單',
   'home.action.applying': '使用中…',
+  'home.action.downloading': '下載中…',
   'home.action.inUse': '正在使用',
   'home.action.inUseStatus': '使用中',
   'home.action.planMissing': '預設未設定',
@@ -1720,6 +1721,7 @@ export const zhTW: Record<StringKey, string> = {
   'presets.history.done': '已下載',
   'presets.history.doneVersion': '已下載 {version}',
   'presets.history.fetched': '已下載 {name} · {version}',
+  'presets.history.legacyDate': '舊日期記錄',
   'presets.page.refresh.tip': '重新整理雲端目錄，不會下載預設',
   'presets.page.refresh.running': '檢查中…',
   'presets.page.refresh.same': '已是最新',

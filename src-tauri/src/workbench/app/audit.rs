@@ -191,20 +191,10 @@ impl PublishAudit {
 /// 与 `wb_publish` 共用同一个会话上下文（`with_ctx`），所以「闸里看到的」与
 /// 「发布时会写出去的」是同一份数据 —— 不存在"检查的是一个状态、发布的是另一个"。
 ///
-/// 定号基准读 `origin/<main>` 这个**远端跟踪引用**（`git show`，本地就有，不联网）；
-/// 真发布那一刻会先 fetch 一次再定号，所以这里报的是"按现在手上这份远端"的第几号。
+/// 定号基准只读**当前分支盘上的账本与目录索引**（不依赖 `origin/main`）：
+/// 功能分支是正常发布分支，不需要合并/切换 main 才能确定下一版本。
 pub fn publish_audit() -> Result<PublishAudit, AppError> {
-    with_ctx(|ctx| audit_with(ctx, main_tag_now()))
-}
-
-/// 远端主分支那份目录的最新正式 Tag（读不到 = `None`）。
-pub(super) fn main_tag_now() -> Option<String> {
-    super::publish_book::main_line_tag(
-        &super::git::Git::at_repo_root(),
-        super::publish_book::MAIN_REF,
-    )
-    .ok()
-    .flatten()
+    with_ctx(audit_with)
 }
 
 /// 十五项的**锁无关内核**：给一份会话就算，自己不取锁。
@@ -213,10 +203,7 @@ pub(super) fn main_tag_now() -> Option<String> {
 /// 事务跑在 `with_ctx` 里，而 `with_ctx` 的锁**不可重入** —— 回头调那个"会自己取锁"的
 /// 入口就是自锁，表现是**主线程挂死**（不是报错；2026-10-04 真机上就是这么卡死的）。
 /// 与 `build::preview_with` / `generate_with` 同一条纪律，`publish_tx` 的源码扫描判据钉住它。
-pub(super) fn audit_with(
-    ctx: &super::Ctx,
-    main_tag: Option<String>,
-) -> Result<PublishAudit, AppError> {
+pub(super) fn audit_with(ctx: &super::Ctx) -> Result<PublishAudit, AppError> {
     let (c, d, _) = state(ctx)?;
     // 装渲染器：审计里的"产物是否跟上"用的就是 `build_state`（2026-11-01）
     let probe = super::build::renderer_for(ctx);
@@ -318,10 +305,10 @@ pub(super) fn audit_with(
      * 一回事：工作区干净时它恒为 0，可目录身份 / 账本 / manifest 定稿照样要变。
      * 所以另给一组**真的在描述本次发布**的数：谁、第几号、账本是新建还是沿用。
      *
-     * 只读：`inspect` 读账本与 catalog，`next_with_main` 是纯算术 —— 预演与真发走同一处
-     * 分配，所以这里说"第 1 号"，真发就一定是第 1 号。
+     * 只读：`inspect` 读当前分支账本与目录，`next_publish_tag` 是纯算术 —— 预演与真发走同一处
+     * 分配，所以这里说"下一号"，真发就一定是这一号。
      */
-    let plan = identity_plan(&delivery_root, main_tag);
+    let plan = identity_plan(&delivery_root);
     let (catalog_id, publish_tag, ledger_exists, nothing_to_publish) = (
         plan.catalog_id,
         plan.next_tag,
@@ -350,11 +337,10 @@ pub(super) fn audit_with(
 
 /* ---------- 交付定稿检查（②）与序号预演共用 ---------- */
 
-/// 「下一次正式发布会写成第几号」—— 发布闸与交付定稿检查**同一处算法**。
+/// 「下一次正式发布会写成哪个 Tag」—— 发布闸与交付定稿检查**同一处算法**。
 ///
-/// 纯读：`inspect` 读账本与 catalog，`next_with_main` 是纯算术。**不分配、不落盘**。
-///
-/// `main_tag` = 远端主分支那份目录的最新 Tag（`None` = 读不到，退回本机账本口径）。
+/// 纯读：`inspect` 读账本与 catalog，`next_publish_tag` 是纯算术。**不分配、不落盘**。
+/// 基准只来自当前分支的账本与目录索引，不读 `origin/main`。
 pub(super) struct IdentityPlan {
     pub catalog_id: String,
     pub next_tag: Option<String>,
@@ -367,11 +353,9 @@ pub(super) struct IdentityPlan {
     pub pending_publish: bool,
 }
 
-pub(super) fn identity_plan(
-    delivery_root: &std::path::Path,
-    main_tag: Option<String>,
-) -> IdentityPlan {
+pub(super) fn identity_plan(delivery_root: &std::path::Path) -> IdentityPlan {
     use super::publish_book::State;
+    let planned = super::publish_book::next_publish_tag(delivery_root);
     match super::publish_book::inspect(delivery_root, super::delivery::NEW_CATALOG_FILE) {
         Ok(state) => {
             let identity = super::delivery::PublishIdentity::inherit_from(delivery_root);
@@ -379,7 +363,7 @@ pub(super) fn identity_plan(
             match state {
                 State::NoBook => IdentityPlan {
                     catalog_id: super::publish_book::DEFAULT_LINE.to_owned(),
-                    next_tag: main_tag,
+                    next_tag: planned,
                     ledger_exists: false,
                     nothing_to_publish: false,
                     ledger_out_of_step: false,
@@ -387,7 +371,7 @@ pub(super) fn identity_plan(
                 },
                 State::InSync(b) => IdentityPlan {
                     catalog_id: b.catalog_id.clone(),
-                    next_tag: b.latest_tag.clone().or(main_tag),
+                    next_tag: planned.or(b.latest_tag),
                     ledger_exists: true,
                     nothing_to_publish: identity.catalog_id.is_some() && on_disk.is_some(),
                     ledger_out_of_step: false,
@@ -397,7 +381,7 @@ pub(super) fn identity_plan(
                     /* 账本 hash 对不上盘上目录 ⇒ 生成过、还没发布，常规中间态 */
                     IdentityPlan {
                         catalog_id: b.catalog_id.clone(),
-                        next_tag: b.latest_tag.clone().or(main_tag),
+                        next_tag: planned.or(b.latest_tag),
                         ledger_exists: true,
                         nothing_to_publish: false,
                         ledger_out_of_step: false,
@@ -408,7 +392,7 @@ pub(super) fn identity_plan(
         }
         Err(_) => IdentityPlan {
             catalog_id: String::new(),
-            next_tag: None,
+            next_tag: planned,
             ledger_exists: false,
             nothing_to_publish: false,
             ledger_out_of_step: true,
@@ -1558,10 +1542,12 @@ fn manifest_correct_strict(delivery_root: &std::path::Path) -> AuditItem {
     }
 }
 
-/// ⑮ Git 工作区：**除 `preset-data/production/delivery/` 之外**没有别的改动，而且不在游离 HEAD 上。
+/// ⑮ Git 工作区：**除发布产物白名单之外**没有别的改动，而且不在游离 HEAD 上。
 ///
-/// `preset-data/production/delivery/` 必须排除 —— 它就是这次要提交的产物本身，拿它的未跟踪状态
-/// 去拦自己的发布是个死锁 —— 同一口径也写在 `scripts/check-artifact-boundary.mjs` 里。
+/// 发布产物白名单与发布提交 stage 的白名单共用 [`super::git::STAGE_ALLOWLIST`]
+/// （`preset-data/production/delivery/` 等就是这次要提交的产物本身，拿它们的未跟踪状态
+/// 去拦自己的发布是个死锁）。检查目的不是限制分支：功能分支是正常发布分支；
+/// 它只确保本发布提交不会把无关源码改动卷进来。
 ///
 /// 返回值第二部分 = 「这次发布会让 `presets/` 怎么变」的计数（新增/改动/删除，
 /// 弹窗顶上那三个数），**从原始 porcelain 状态码解析** —— 不许再从结论行反推。
@@ -1577,7 +1563,7 @@ fn git_clean_at(repo: &std::path::Path) -> (AuditItem, usize, usize, usize) {
         "git/clean",
         "Git 工作区干净",
         AuditSeverity::Blocker,
-        "把无关改动提交或收起来；从 main 起发（一次性分支由发布流程自己建）",
+        "把无关改动先提交或收起来（当前功能分支即可，不需要切到 main）；发布提交只包含发布产物",
     );
     let branch = git(repo, &["symbolic-ref", "--short", "HEAD"]);
     let dirty = git(
@@ -1626,13 +1612,9 @@ fn git_clean_at(repo: &std::path::Path) -> (AuditItem, usize, usize, usize) {
                 changed += 1;
             }
         }
-        /* 生成器产物本身就是这次要提交的东西：不拿它们的未提交状态拦发布自己。 */
-        let generated = path.starts_with("preset-data/production/delivery/")
-            || path.starts_with("preset-data/production/publish-tag.json")
-            || path.starts_with("crates/preset/assets/presets/")
-            || path == "src-tauri/src/runtime/catalog.generated.json"
-            || path == "workbench/built.json";
-        if !generated {
+        /* 生成器产物/发布产物本身就是这次要提交的东西：不拿它们的未提交状态拦发布自己。
+         * 与发布提交的 `STAGE_ALLOWLIST` 共用同一份白名单，避免审计和 stage 口径漂移。 */
+        if !super::git::is_allowed(&path) {
             outside.push(path);
         }
     }
@@ -1641,7 +1623,7 @@ fn git_clean_at(repo: &std::path::Path) -> (AuditItem, usize, usize, usize) {
         return (
             item.fail(
                 format!(
-                    "`preset-data/production/delivery/` 之外还有 {} 处改动",
+                    "发布产物白名单之外还有 {} 处改动（非发布产物需先提交/收起，当前功能分支即可）",
                     outside.len()
                 ),
                 outside,
@@ -1653,7 +1635,7 @@ fn git_clean_at(repo: &std::path::Path) -> (AuditItem, usize, usize, usize) {
     }
     (
         item.pass(format!(
-            "在 `{}` 上，除交付产物外没有别的改动",
+            "在功能分支 `{}` 上，除发布产物外没有别的改动",
             branch.trim()
         )),
         counts.0,

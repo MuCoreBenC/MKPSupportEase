@@ -131,7 +131,7 @@ export default function GenHistoryModal({ onClose }: Props) {
                   ))}
                 </div>
                 <div className={h.meta}>
-                  {/* 生成**不分配号**：这一格是当时沿用的那一号（老回执没有 ⇒ 照实写未记录） */}
+                  {/* 生成**不分配 Tag**：这一格是当时沿用的 Tag（老回执没有 ⇒ 照实写未记录） */}
                   <span>
                     {r.publishTag
                       ? `Tag 沿用 ${r.publishTag}`

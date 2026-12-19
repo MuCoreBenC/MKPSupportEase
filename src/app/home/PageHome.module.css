@@ -901,6 +901,9 @@
   line-height: 1.7;
   color: var(--danger);
   font-variant-numeric: tabular-nums;
+  /* 错误原文里可能带长 URL：任意断点换行，不撑破内容区 */
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 /*

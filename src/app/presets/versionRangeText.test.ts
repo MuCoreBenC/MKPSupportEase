@@ -6,6 +6,16 @@ describe('compareReleaseVersions', () => {
     expect(compareReleaseVersions('0.0.20.8', '0.0.20.6')).toBeGreaterThan(0)
     expect(compareReleaseVersions('0.0.20.6', '0.0.20.8')).toBeLessThan(0)
     expect(compareReleaseVersions('0.0.20.8', '0.0.20.8')).toBe(0)
+    expect(compareReleaseVersions('0.0.20.10', '0.0.20.9')).toBeGreaterThan(0)
+  })
+
+  it('新语义系列置顶，旧 0.0.6.x 与旧日期记录保留其后', () => {
+    expect(compareReleaseVersions('0.0.20.0', '0.0.6.7')).toBeGreaterThan(0)
+    expect(compareReleaseVersions('0.0.6.7', '0.0.20.0')).toBeLessThan(0)
+    expect(compareReleaseVersions('0.0.20.0', '20261218.8')).toBeGreaterThan(0)
+    expect(compareReleaseVersions('20261218.8', '0.0.20.0')).toBeLessThan(0)
+    expect(compareReleaseVersions('20261218.2', '20261218')).toBeGreaterThan(0)
+    expect(compareReleaseVersions('20261218', '20261218.2')).toBeLessThan(0)
   })
 })
 

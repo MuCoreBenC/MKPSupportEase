@@ -152,7 +152,7 @@ pub use self::publish_tx::{PublishStage, PublishTarget, TxOptions};
 pub fn audit_check(ctx: &Ctx) -> Result<PublishAudit, AppError> {
     /* 定号基准与工作台同一处取（`origin/main` 的远端跟踪引用，不联网）：
      * 两个入口报的"第几号"必须一样，否则 `presets publish --dry-run` 与闸会各说一套。 */
-    self::audit::audit_with(ctx, self::audit::main_tag_now())
+    self::audit::audit_with(ctx)
 }
 
 /// 更新发布凭据：按盘上真字节重写 manifest。CLI 与工作台按钮共用同一段内核。

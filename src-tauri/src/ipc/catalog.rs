@@ -252,16 +252,49 @@ fn release_for_history(
     current_file: &runtime::catalog::CatalogFile,
     asset_key: &str,
     release_version: Option<&str>,
-) -> Option<runtime::catalog::AssetRelease> {
-    release_version
-        .and_then(|v| {
-            catalog
-                .asset_releases
-                .iter()
-                .find(|r| r.version == v && r.asset_key == asset_key)
-        })
-        .cloned()
-        .or_else(|| gate_catalog_file(catalog, current_file).ok().flatten())
+) -> Result<Option<runtime::catalog::AssetRelease>, AppError> {
+    if let Some(v) = release_version {
+        if let Some(hit) = catalog
+            .asset_releases
+            .iter()
+            .find(|r| r.version == v && r.asset_key == asset_key)
+        {
+            return Ok(Some(hit.clone()));
+        }
+    }
+    /* 目录兼容闸 / 发布索引校验失败必须如实报错：以前 `.ok().flatten()` 把错误吞成
+     * `None`，下游就会写出一份缺 assetKey / releaseTag 的残缺来源记录。 */
+    gate_catalog_file(catalog, current_file)
+}
+
+/// **目录就绪**：当前 released catalog 必须是当前源这一支、且有发布线 / 发布时刻 / 发布索引。
+///
+/// - 盘上目录已签好且就是当前源释放的 ⇒ 直接复用（不联网）；
+/// - 换了分支 / 换了源 / 盘上还是随包空身份目录 ⇒ 先从当前源取一次目录并原子释放。
+fn ensure_catalog_ready(root: &Path) -> Result<runtime::Catalog, AppError> {
+    let catalog = runtime::load_released_catalog(root)?;
+    let signed = runtime::release::catalog_is_signed(&catalog);
+    let current_key = runtime::source::current_identity(root)?.map(|i| i.key());
+    let marker = runtime::release::released_catalog_source(root);
+    /* 来源记录缺失 / 不一致都不能证明盘上目录就是当前源这一支的 ⇒ 先刷新一次。 */
+    let same_source = matches!((&marker, &current_key), (Some(m), Some(k)) if m == k);
+    if signed && same_source {
+        return Ok(catalog);
+    }
+    runtime::online::require(root)?;
+    let resolved = runtime::source::resolve_source(root)?;
+    let catalog_url = resolved.catalog_url()?;
+    let key = current_key
+        .or_else(|| runtime::source_identity::parse_identity(&catalog_url).map(|id| id.key()));
+    let Some(key) = key else {
+        return Err(AppError::not_implemented(messages::text(
+            "ui.runtime.source.452",
+            &[],
+        )));
+    };
+    let bytes = runtime::net::get_catalog(&catalog_url)?;
+    runtime::release::release_catalog_bytes(root, &bytes, &key)?;
+    runtime::load_released_catalog(root)
 }
 
 /// 事务方式的云端取回提交：构造 TxItem 并走统一事务引擎（单资产）。
@@ -397,9 +430,17 @@ fn commit_ledger_only_via_tx(
     stamp: &runtime::source_ledger::CatalogStamp<'_>,
     source_sha: Option<&str>,
     _record: &runtime::download_records::DownloadRecord,
+    ctx: Option<&runtime::release_context::ReleaseContext>,
 ) -> Result<runtime::download_tx::TxOutcome, AppError> {
-    let current_text = String::from_utf8_lossy(&current_bytes);
-    let tail = runtime::provenance::parse(&current_text);
+    let current_text = String::from_utf8_lossy(&current_bytes).into_owned();
+    /* 幂等支也可能碰上来源记录缺字段的旧下载件：有完整上下文就顺手补齐尾部。 */
+    let repaired = ctx.and_then(|c| c.repair_tail(&current_text));
+    let (bytes_to_write, write_user_file) = match repaired {
+        Some(text) => (text.into_bytes(), true),
+        None => (current_bytes, false),
+    };
+    let tail_text = String::from_utf8_lossy(&bytes_to_write).into_owned();
+    let tail = runtime::provenance::parse(&tail_text);
     let mut store = runtime::identity::load(internal_root)?;
     let merge = runtime::identity::ensure_for_file(
         &mut store,
@@ -423,10 +464,10 @@ fn commit_ledger_only_via_tx(
         vec![runtime::download_tx::TxItem::content(
             rel.to_owned(),
             Some(current_sha.clone()),
-            current_bytes.clone(),
-            current_bytes,
+            bytes_to_write.clone(),
+            bytes_to_write,
             Some(ledger),
-            false,
+            write_user_file,
         )
         .with_identity(new_identity)],
     )
@@ -445,7 +486,7 @@ pub async fn replace_legacy_preset(
             let root = internal_root(&handle)?;
             let user = crate::fsx::paths::user_root(&handle)?;
             runtime::online::require(&root)?;
-            let catalog = runtime::load_released_catalog(&root)?;
+            let catalog = ensure_catalog_ready(&root)?;
             let old_text = runtime::local::read_text(&user, &path)?;
             let tail = runtime::provenance::parse(&old_text);
             let provenance = runtime::source_ledger::provenance_of(&root, &path);
@@ -587,6 +628,7 @@ mod m7_fault_tests {
             &stamp,
             None,
             &record,
+            None,
         )
         .unwrap();
         assert!(abs.is_file(), "幂等支事务完成后既有文件必须还在");
@@ -911,6 +953,21 @@ pub async fn set_preset_branch(
         let expected = runtime::source::SourceMode::parse(source.mode.wire())
             .unwrap_or(runtime::source::DEFAULT_MODE);
         debug_assert_eq!(expected, source.mode);
+        /*
+         * 先把新分支的目录解析出来并原子释放，成功之后才保存分支设置。
+         * 任何一步失败都停在旧源：不允许出现"设置指向新分支、盘上还是旧目录"的半切换。
+         */
+        runtime::online::require(&root)?;
+        let resolved = runtime::source::resolve_source_for(&root, &source)?;
+        let catalog_url = resolved.catalog_url()?;
+        let key = runtime::source::identity_of_source(&source)
+            .map(|id| id.key())
+            .or_else(|| runtime::source_identity::parse_identity(&catalog_url).map(|id| id.key()))
+            .ok_or_else(|| {
+                AppError::not_implemented(messages::text("ui.runtime.source.452", &[]))
+            })?;
+        let bytes = runtime::net::get_catalog(&catalog_url)?;
+        runtime::release::release_catalog_bytes(&root, &bytes, &key)?;
         let prev_identity = runtime::source::current_identity(&root).ok().flatten();
         runtime::app_state::set_preset_source(&root, source)?;
         let next_identity = runtime::source::current_identity(&root).ok().flatten();
@@ -1076,7 +1133,7 @@ pub async fn download_runtime_file(
                 let root = internal_root(&app)?;
                 /* 联网功能关着 ⇒ 一个字节都不出网（见 runtime::online） */
                 runtime::online::require(&root)?;
-                let catalog = runtime::load_released_catalog(&root)?;
+                let catalog = ensure_catalog_ready(&root)?;
                 /* 事务开始时固定身份：取字节与发回执用同一份快照 */
                 let context = runtime::download::context_of(&root, &catalog)?;
                 let file = catalog
@@ -1315,7 +1372,7 @@ pub async fn download_runtime_files(
             let root = internal_root(&app)?;
             /* 联网功能关着 ⇒ 一个字节都不出网（见 runtime::online） */
             runtime::online::require(&root)?;
-            let catalog = runtime::load_released_catalog(&root)?;
+            let catalog = ensure_catalog_ready(&root)?;
             /* 一批共用同一份身份快照：中途换源不影响这一批 */
             let context = runtime::download::context_of(&root, &catalog)?;
 
@@ -1570,10 +1627,8 @@ pub async fn fetch_cloud_preset(
             target,
             |_, op| {
                 let root = internal_root(&app_handle)?;
-                /* 联网功能关着 ⇒ 一个字节都不出网（见 runtime::online） */
-                runtime::online::require(&root)?;
                 let user = crate::fsx::paths::user_root(&app_handle)?;
-                let catalog = runtime::load_released_catalog(&root)?;
+                let catalog = ensure_catalog_ready(&root)?;
                 /* 索引与当前目录对一次：共享 SHA 直接认、目录里已经没有的 path 退出索引 */
                 if let Err(e) = runtime::delivery_index::sync(&root, &catalog) {
                     tracing::warn!("目录索引没对上当前目录（不影响下载）：{e}");
@@ -1599,7 +1654,7 @@ pub async fn fetch_cloud_preset(
                     current_file,
                     &asset_key,
                     release_version.as_deref(),
-                );
+                )?;
                 let mut file = current_file.clone();
                 if let Some(r) = release.as_ref() {
                     if let Some(path) = r.source_path.as_ref() {
@@ -1684,16 +1739,28 @@ pub async fn fetch_cloud_preset(
                     .with_message_code("E_CATALOG_FETCH_BUSY_001")
                 })?;
 
+                /* 目标落点提前算：复用交付区缓存只在本地预设缺失时才允许。 */
+                let target = crate::fsx::paths::resolve_in(&user, &rel)?;
+                let created = !target.is_file();
                 /*
-                 * ★ 显式下载 = **真实联网取当前云端版**（2026-10-29 作者口径）。
-                 *
-                 * 不再有"盘上恰好有同 SHA 就复用"这条捷径：网络失败直接报错，绝不降级成
-                 * 旧内容；取回来的字节 SHA/大小与目录登记值不一致由 `deliver` 拒绝落盘。
-                 * 存储去重只发生在 `content/` 这一层（同 SHA 写一次），与"下没下过"无关。
+                 * 本地预设已被删（移入回收站 / 清空）后重新取回：交付区若还留有与
+                 * 目录登记 SHA / 大小一致的有效副本，直接复用其内容重新落本地文件；
+                 * 缓存缺失或对不上才真实联网取云端版（失败直接报错，不降级成旧内容）。
                  */
-                if let Err(e) = deliver_cloud_bytes(&root, &file) {
-                    op.fail_with("cloud_fetched", &e);
-                    return Err(e);
+                let reused_cache = delivery_cache_is_usable(&root, &file);
+                if reused_cache {
+                    tracing::info!(
+                        file = %file.file_name,
+                        sha = file.sha256.as_deref().unwrap_or("-"),
+                        created,
+                        "复用交付区有效副本"
+                    );
+                } else {
+                    runtime::online::require(&root)?;
+                    if let Err(e) = deliver_cloud_bytes(&root, &file) {
+                        op.fail_with("cloud_fetched", &e);
+                        return Err(e);
+                    }
                 }
                 op.stage(
                     "cloud_fetched",
@@ -1742,6 +1809,25 @@ pub async fn fetch_cloud_preset(
                     published_at: tag_published_at.as_deref(),
                 };
                 let source_sha = file.expected_sha();
+                /* 写入前校验发布上下文完整：缺任何必填字段都明确阻断，不写残缺来源记录。 */
+                let release_ctx = runtime::release_context::ReleaseContext::resolve(
+                    &catalog,
+                    line.as_ref(),
+                    release.as_ref(),
+                    &file,
+                    identity.as_ref(),
+                    None,
+                    "",
+                );
+                let missing = release_ctx.missing_fields();
+                if !missing.is_empty() {
+                    return Err(AppError::not_supported(messages::text(
+                        "ui.ipc.catalog.catalogNotReady",
+                        &[],
+                    ))
+                    .with_message_code("E_CATALOG_NOT_READY_001")
+                    .with_detail(format!("缺少发布上下文字段：{missing:?}")));
+                }
                 /*
                  * 事务开始时固定身份：后面写文件尾记录、落分支目录、发回执都用这一份，
                  * 不再各读一次盘（当年就是各读一次、两处的根还不一样）。
@@ -1756,9 +1842,7 @@ pub async fn fetch_cloud_preset(
                     }),
                     catalog_revision: catalog.revision.clone(),
                 };
-                /* branch_dir / rel 已在占锁前算好，这里直接复用 */
-                let target = crate::fsx::paths::resolve_in(&user, &rel)?;
-                let created = !target.is_file();
+                /* branch_dir / rel / target / created 已在占锁前算好，这里直接复用 */
                 /*
                  * 目标被「用户改过归属」的那份占着：绝不能覆盖。直接走下面那条
                  * 「撞名另存」分支落一份新的，连问框都不弹 —— 改过的那份是用户自己的文件。
@@ -1879,6 +1963,15 @@ pub async fn fetch_cloud_preset(
                         source_sha.unwrap_or_default(),
                         "preset",
                     );
+                    let repair_ctx = runtime::release_context::ReleaseContext::resolve(
+                        &catalog,
+                        line.as_ref(),
+                        release.as_ref(),
+                        &file,
+                        identity.as_ref(),
+                        Some(download_stamp_of(&record)),
+                        "",
+                    );
                     let tx = commit_ledger_only_via_tx(
                         &root,
                         &user,
@@ -1891,6 +1984,7 @@ pub async fn fetch_cloud_preset(
                         &stamp,
                         source_sha,
                         &record,
+                        Some(&repair_ctx),
                     )?;
                     op.skip("local_file_committed", "local_already_current");
                     op.stage("download_tx", None);
@@ -1979,6 +2073,30 @@ pub(crate) fn deliver_cloud_bytes(
     let remote = runtime::net::RemoteSource::new(resolved.resolver.clone(), &forward);
     runtime::delivery::deliver(root, file, &remote)?;
     Ok(())
+}
+
+/// 交付区里已有**与目录登记逐字节一致**的有效副本时可复用其内容（文件已落、SHA / 大小都对）。
+/// 只在本地预设缺失、需要重新落一份时用；缓存不完整或摘要不对就返回 `false` 走网络。
+fn delivery_cache_is_usable(root: &Path, file: &runtime::catalog::CatalogFile) -> bool {
+    let Some(expected) = file.expected_sha() else {
+        return false;
+    };
+    let Some(entry) = runtime::delivery_index::entry(root, &file.path) else {
+        return false;
+    };
+    if !entry.sha256.eq_ignore_ascii_case(expected) {
+        return false;
+    }
+    let Some(bytes) = runtime::content::read_bytes(root, &entry.sha256) else {
+        return false;
+    };
+    if !runtime::download_tx::hex_sha256(&bytes).eq_ignore_ascii_case(expected) {
+        return false;
+    }
+    if file.size.is_some_and(|size| bytes.len() as u64 != size) {
+        return false;
+    }
+    true
 }
 
 /// 水位发货。**Channel 关了（调用方已经不再听）不是错误** —— 记一行 debug 就够，
@@ -2598,7 +2716,8 @@ pub async fn check_remote_update(app: AppHandle) -> Result<RemoteUpdateDto, AppE
             /* 联网功能关着 ⇒ 连目录都不问（见 runtime::online） */
             runtime::online::require(&root)?;
             let resolved = runtime::source::resolve_source(&root)?;
-            let bytes = runtime::net::get_catalog(&resolved.catalog_url()?)?;
+            let catalog_url = resolved.catalog_url()?;
+            let bytes = runtime::net::get_catalog(&catalog_url)?;
             let remote = runtime::Catalog::parse(&bytes)?;
             let local = runtime::load_released_catalog(&root)?;
             let r = runtime::update::check(&local, &remote);
@@ -2643,7 +2762,8 @@ pub async fn apply_remote_update(app: AppHandle) -> Result<String, AppError> {
             /* 联网功能关着 ⇒ 不换目录（见 runtime::online） */
             runtime::online::require(&root)?;
             let resolved = runtime::source::resolve_source(&root)?;
-            let bytes = runtime::net::get_catalog(&resolved.catalog_url()?)?;
+            let catalog_url = resolved.catalog_url()?;
+            let bytes = runtime::net::get_catalog(&catalog_url)?;
             let remote = runtime::Catalog::parse(&bytes)?;
 
             /* 先判定再落盘：读不懂就整次拒绝，盘上那份目录一个字节都不动。
@@ -2671,13 +2791,15 @@ pub async fn apply_remote_update(app: AppHandle) -> Result<String, AppError> {
                     .with_detail(e.to_string())
             })?;
 
-            let report = runtime::release::release_bytes(&root, &bytes)?;
+            let source_key = runtime::source::current_identity(&root)?
+                .map(|id| id.key())
+                .or_else(|| {
+                    runtime::source_identity::parse_identity(&catalog_url).map(|id| id.key())
+                })
+                .unwrap_or_else(|| catalog_url.clone());
+            let report = runtime::release::release_catalog_bytes(&root, &bytes, &source_key)?;
 
-            /* 索引按新目录收口（换代只换索引，不动内容），随后按引用清理内容仓库。
-            这两步是**附加信息**：失败只告警 —— 目录已经换好，这里红了不该让用户以为没换。 */
-            if let Err(e) = runtime::delivery_index::sync(&root, &remote) {
-                tracing::warn!("目录索引收口失败（不影响这一次换代）：{e}");
-            }
+            /* 索引按新目录收口 / 来源记录已在 release_catalog_bytes 完成，随后按引用清理内容仓库。 */
             match runtime::content::gc(&root) {
                 Ok(0) => {}
                 Ok(n) => tracing::info!(removed = n, "换代后清理了没人引用的云端原文"),
@@ -3181,6 +3303,7 @@ mod history_force_tests {
 
         /* 当前客户端是 preview.8：旧版声明不含它，强制下载仍选中旧版 */
         let picked = release_for_history(&catalog, &file, "A1/STANDARD", Some("0.0.20.7"))
+            .unwrap()
             .expect("历史版本要能按版本号点名取回");
         assert_eq!(picked.version, "0.0.20.7");
         assert_eq!(
@@ -3193,6 +3316,212 @@ mod history_force_tests {
             Some("delivery/mkp/presets/history/v7/A1-standard.toml")
         );
         /* 点名的版本不存在 ⇒ 不猜一个旧版 */
-        assert!(release_for_history(&catalog, &file, "A1/STANDARD", Some("9.9.9")).is_none());
+        assert!(
+            release_for_history(&catalog, &file, "A1/STANDARD", Some("9.9.9"))
+                .ok()
+                .flatten()
+                .is_none()
+        );
+    }
+}
+
+#[cfg(test)]
+mod delivery_cache_tests {
+    use super::delivery_cache_is_usable;
+    use crate::runtime::catalog::{kind, CatalogFile};
+    use crate::runtime::{content, delivery_index};
+
+    fn file(sha: &str, size: u64) -> CatalogFile {
+        CatalogFile {
+            kind: kind::PRESET.to_owned(),
+            file_name: "A1-fast.toml".to_owned(),
+            path: "delivery/mkp/presets/A1-fast.toml".to_owned(),
+            machine_id: "A1".to_owned(),
+            version_id: "FAST".to_owned(),
+            sha256: Some(sha.to_owned()),
+            size: Some(size),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn reusable_only_when_delivery_index_and_content_match_catalog() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let text = "[toolhead]\noffset_x = 1.0\n";
+        let sha = crate::runtime::download_tx::hex_sha256(text.as_bytes());
+        content::ensure(root, &sha, text.as_bytes()).unwrap();
+        delivery_index::record_content(
+            root,
+            kind::PRESET,
+            "delivery/mkp/presets/A1-fast.toml",
+            &sha,
+            Some(text.len() as u64),
+        )
+        .unwrap();
+        let good = file(&sha, text.len() as u64);
+        assert!(delivery_cache_is_usable(root, &good));
+
+        /* 目录期望值变了（缓存不是当前版）或大小对不上 ⇒ 不复用，走网络 */
+        assert!(!delivery_cache_is_usable(
+            root,
+            &file("other", text.len() as u64)
+        ));
+        assert!(!delivery_cache_is_usable(
+            root,
+            &file(&sha, text.len() as u64 + 1)
+        ));
+
+        /* 内容文件丢失 ⇒ 不复用 */
+        std::fs::remove_file(content::content_path(root, &sha)).unwrap();
+        assert!(!delivery_cache_is_usable(root, &good));
+    }
+}
+
+#[cfg(test)]
+mod download_state_regression_tests {
+    use super::*;
+    use crate::runtime::catalog::{kind, AssetKind, Catalog, CatalogFile, ReleaseStatus};
+    use crate::runtime::identity;
+
+    #[test]
+    fn fresh_download_writes_complete_tail_and_derives_current_state() {
+        let body = "[toolhead]\noffset_x = 1.0\n";
+        let sha = runtime::download_tx::hex_sha256(body.as_bytes());
+        let catalog = Catalog {
+            catalog_schema: runtime::catalog::CATALOG_SCHEMA,
+            revision: "rev-branch".to_owned(),
+            catalog_id: Some("support-ease".to_owned()),
+            published_at: Some("2026-12-18T00:00:00Z".to_owned()),
+            source_channel: Some("official".to_owned()),
+            files: vec![CatalogFile {
+                kind: kind::PRESET.to_owned(),
+                file_name: "A1-fast.toml".to_owned(),
+                path: "delivery/mkp/presets/A1-fast.toml".to_owned(),
+                machine_id: "A1".to_owned(),
+                version_id: "FAST".to_owned(),
+                sha256: Some(sha.clone()),
+                size: Some(body.len() as u64),
+                ..Default::default()
+            }],
+            asset_releases: vec![runtime::catalog::AssetRelease {
+                asset_kind: AssetKind::Mkp,
+                asset_key: "A1/FAST".to_owned(),
+                tag: "preset-v0.0.20.8".to_owned(),
+                commit_sha: "commit".to_owned(),
+                version: "0.0.20.8".to_owned(),
+                sha256: sha.clone(),
+                published_at: "2026-12-18T00:00:00Z".to_owned(),
+                status: ReleaseStatus::Active,
+                compatibility: None,
+                base_client_version: None,
+                field_manifest: None,
+                source_path: None,
+                size: None,
+                target_client_versions: vec![],
+                content_kind: String::new(),
+                required_fields: vec![],
+                client_version_range: None,
+                required_structure_signature: None,
+            }],
+            ..Default::default()
+        };
+        let file = &catalog.files[0];
+        let release = &catalog.asset_releases[0];
+        let source = runtime::source_identity::SourceIdentity {
+            platform: "github".to_owned(),
+            repo: "o/r".to_owned(),
+            git_ref: "main".to_owned(),
+        };
+        let line = runtime::local::CatalogLine::of(&catalog).unwrap();
+        let stamp = runtime::source_ledger::CatalogStamp {
+            catalog_id: catalog.catalog_id.as_deref(),
+            release_tag: Some(release.tag.as_str()),
+            release_version: Some(release.version.as_str()),
+            source_channel: catalog.source_channel.as_deref(),
+            client_version: Some(runtime::structure::APP_VERSION),
+            build_fingerprint: None,
+            matched_release_version: Some(release.version.as_str()),
+            fallback_from_version: None,
+            fallback_reason: None,
+            revision: &catalog.revision,
+            published_at: Some(release.published_at.as_str()),
+        };
+        let record = download_record_for(
+            &catalog,
+            file,
+            Some(release),
+            "presets-local/A1/FAST/main/A1-fast.toml",
+            Some(&source),
+            Some(&release.published_at),
+            &sha,
+            "preset",
+        );
+        let ctx = runtime::release_context::ReleaseContext::resolve(
+            &catalog,
+            Some(&line),
+            Some(release),
+            file,
+            Some(&source),
+            Some(download_stamp_of(&record)),
+            body,
+        );
+        let _ = stamp;
+        assert!(ctx.is_complete(), "{:?}", ctx.missing_fields());
+        let rendered = ctx.render(body, &file.path);
+        let tail = runtime::provenance::parse(&rendered).unwrap();
+        let version = tail.latest_version().unwrap();
+        assert_eq!(version.asset_key.as_deref(), Some("A1/FAST"));
+        assert_eq!(version.release_tag.as_deref(), Some("preset-v0.0.20.8"));
+        assert_eq!(version.release_version.as_deref(), Some("0.0.20.8"));
+        assert_eq!(version.catalog.as_deref(), Some("support-ease"));
+        assert!(version.asset_kind.is_some());
+        assert!(version.content_digest.is_some());
+
+        let layout = runtime::branch_dir::track_layout_dir("A1", "FAST", "main").unwrap();
+        let rel = format!("{}/{layout}/A1-fast.toml", crate::fsx::paths::LOCAL_DIR);
+        let mut store = Vec::new();
+        identity::ensure_for_file(
+            &mut store,
+            &catalog,
+            &rel,
+            "A1-fast.toml",
+            Some(&tail),
+            None,
+            1,
+        );
+        assert_eq!(
+            runtime::preset_legacy::detect(store.first(), Some(&tail), &rel, "A1-fast.toml"),
+            None,
+            "刚下载的完整件不能判成旧版来源不完整"
+        );
+        let content = preset::PresetCompat::Compatible;
+        let state =
+            runtime::preset_state::derive_preset_state(&runtime::preset_state::PresetStateInput {
+                identities: &store,
+                path: &rel,
+                file_name: "A1-fast.toml",
+                tail: Some(&tail),
+                content_id_hint: None,
+                content: &content,
+                catalog: &catalog,
+                cloud: Some(&source),
+                space: crate::runtime::data_space::SPACE,
+                record: None,
+                provenance: None,
+                repairs: vec![],
+                copies_follow: false,
+            });
+        assert_eq!(
+            state.status,
+            runtime::preset_state::PresetStatus::Current,
+            "刚下载后应立即是当前版本"
+        );
+        assert_eq!(
+            state.primary_action,
+            runtime::preset_state::PresetAction::None
+        );
+        assert_eq!(state.local_version.as_deref(), Some("0.0.20.8"));
+        assert!(!state.legacy);
     }
 }

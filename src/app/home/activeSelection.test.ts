@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
 import type { ActivePreset, Machine } from '../../api/contract'
-import { activeIdentityOf, selectionFromActive, withCurrentOption } from './activeSelection'
+import {
+  activeIdentityOf,
+  EMPTY_SELECTION,
+  selectionForActive,
+  selectionFromActive,
+  withCurrentOption,
+} from './activeSelection'
 
 const machines: Machine[] = [
   {
@@ -50,5 +56,14 @@ describe('当前生效身份', () => {
     expect(withCurrentOption([{ id: 'test', label: 'test' }], 'test', 'test')).toEqual([
       { id: 'test', label: 'test' },
     ])
+  })
+
+  it('没有使用中的预设时选择为空（删了就没有使用了）', () => {
+    expect(selectionForActive(machines, null)).toEqual(EMPTY_SELECTION)
+    expect(selectionForActive(machines, active('A1_MINI', 'FAST260326'))).toEqual({
+      brand: 'bambu',
+      model: 'A1_MINI',
+      variant: 'FAST260326',
+    })
   })
 })

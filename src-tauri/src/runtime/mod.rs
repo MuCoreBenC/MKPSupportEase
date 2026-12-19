@@ -111,12 +111,16 @@ pub mod preset_legacy;
 pub mod preset_replace;
 /// **四层身份口径**：逻辑预设 / 更新线 / 数据源镜像 / 本地实例（含更新绑定）。
 pub mod preset_scope;
+/// **统一预设状态机**：状态 / 主动作 / 原因 / 展示事实的唯一派生入口。
+pub mod preset_state;
 /// **更新决策**（普通更新 / 移入回收站替换 / 无法定位）：机械规则唯一出口。
 pub mod preset_update_policy;
 /// **来源记录**（用户那份是从哪份云端、哪一版拷出来改的）—— 写在文件头注释里
 pub mod provenance;
 pub mod recovery;
 pub mod release;
+/// **发布上下文**：一次写入对应的来源字段唯一解析与完整性校验
+pub mod release_context;
 /// **软件发布信息**（`release.json`）：「有没有新版本的 SupportEase」这条链的信息源。
 /// 与预设数据（catalog）**两条链**——不进 catalog / manifest，不参与发布闸（作者定死）。
 pub mod release_info;

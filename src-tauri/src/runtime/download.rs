@@ -145,7 +145,8 @@ pub fn download_log_line(
     let target = tx
         .and_then(|t| t.target(&file.path))
         .map(|t| format!("{:?}", t.payload))
-        .unwrap_or_else(|| "Unknown".to_owned());
+        .or_else(|| receipt.map(|r| r.path.clone()))
+        .unwrap_or_else(|| file.path.clone());
     let transaction = match tx {
         Some(t) if t.targets.iter().all(|target| target.verified) => "Committed",
         Some(_) => "Failed",

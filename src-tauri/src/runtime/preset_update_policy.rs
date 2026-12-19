@@ -74,6 +74,8 @@ pub enum MetadataRepair {
     IdentityAlias,
     LogicalKey,
     Upstream,
+    /// 文件尾来源记录缺字段（身份已完整时的可修复缺项）
+    SourceRecord,
 }
 
 impl MetadataRepair {
@@ -90,6 +92,7 @@ impl MetadataRepair {
         MetadataRepair::IdentityAlias,
         MetadataRepair::LogicalKey,
         MetadataRepair::Upstream,
+        MetadataRepair::SourceRecord,
     ];
 
     pub fn as_str(&self) -> &'static str {
@@ -105,6 +108,7 @@ impl MetadataRepair {
             MetadataRepair::IdentityAlias => "identityAlias",
             MetadataRepair::LogicalKey => "logicalKey",
             MetadataRepair::Upstream => "upstream",
+            MetadataRepair::SourceRecord => "sourceRecord",
         }
     }
 }

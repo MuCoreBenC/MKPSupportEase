@@ -170,7 +170,7 @@ pub struct PublishTagView {
     pub catalog_id: String,
     /// 已发布的最新 Tag；`None` = 这条线还没发布过
     pub serial: Option<String>,
-    /// 下一次发布拟用的 Tag（取自远端主分支或本机账本）
+    /// 下一次发布拟用的 Tag（取自当前分支本机账本与目录索引）
     pub next_tag: Option<String>,
     /// 账本与盘上目录是不是同一代
     pub in_sync: bool,
@@ -209,7 +209,7 @@ pub(super) fn publish_tag_at(root: &std::path::Path) -> Result<PublishTagView, A
     };
     Ok(PublishTagView {
         catalog_id,
-        next_tag: tag.clone(),
+        next_tag: super::publish_book::next_publish_tag(root),
         serial: tag,
         in_sync,
     })
@@ -2247,7 +2247,7 @@ pub(super) fn finalize_preview_with(ctx: &super::Ctx) -> Result<FinalizePreview,
     let identity_failed = checks
         .iter()
         .any(|i| i.status == super::audit::AuditStatus::Fail);
-    let plan = super::audit::identity_plan(&delivery, None);
+    let plan = super::audit::identity_plan(&delivery);
     /* 三件事分开说：身份坏了 / 凭据落后 / 只是还没发布。凭据落后比"待发布"更该先说 ——
     它有一颗粒按钮能当场修。 */
     let state_word = if identity_failed {
@@ -4313,7 +4313,7 @@ mod tests {
             p.issues.iter().map(|i| i.id.clone()).collect::<Vec<_>>()
         );
         assert_eq!(p.tag_on_disk.as_deref(), Some("preset-v0.0.1.1"));
-        assert_eq!(p.tag_next_publish.as_deref(), Some("preset-v0.0.1.1"));
+        assert_eq!(p.tag_next_publish.as_deref(), Some("preset-v0.0.20.0"));
         let m = p.manifest.expect("定稿后的 manifest 该算得出来");
         assert_eq!(m.state, DiffState::Unchanged, "刚定稿：manifest 会原样重写");
         assert_eq!(m.changed_entries, 0);
@@ -4353,7 +4353,7 @@ mod tests {
                     && e.before_sha256.as_deref() != Some(e.sha256.as_str())),
             "逐条要能看出新旧 sha"
         );
-        assert_eq!(p.tag_next_publish.as_deref(), Some("preset-v0.0.1.1"));
+        assert_eq!(p.tag_next_publish.as_deref(), Some("preset-v0.0.20.0"));
     }
 
     /// source 不在 ⇒ 「身份检查未通过」（复用发布闸 ⑬，不另写判据）。
@@ -4468,7 +4468,7 @@ mod tests {
         );
         assert_eq!(
             out.preview.tag_next_publish.as_deref(),
-            Some("preset-v0.0.1.1")
+            Some("preset-v0.0.20.0")
         );
     }
 
@@ -4556,7 +4556,7 @@ mod tests {
         let view = publish_tag_at(&delivery).expect("只读视图算得出");
         assert_eq!(view.catalog_id, "support-ease");
         assert_eq!(view.serial.as_deref(), Some("preset-v0.0.1.16"));
-        assert_eq!(view.next_tag.as_deref(), Some("preset-v0.0.1.16"));
+        assert_eq!(view.next_tag.as_deref(), Some("preset-v0.0.20.0"));
         assert!(view.in_sync, "同代与否只认 catalog_hash，不认内部号");
     }
 
@@ -4574,7 +4574,7 @@ mod tests {
         let delivery = crate::workbench::paths::delivery_root_at(ctx.real_root());
         let view = publish_tag_at(&delivery).expect("已发布的夹具");
         assert_eq!(view.serial.as_deref(), Some("preset-v0.0.1.1"));
-        assert_eq!(view.next_tag.as_deref(), Some("preset-v0.0.1.1"));
+        assert_eq!(view.next_tag.as_deref(), Some("preset-v0.0.20.0"));
         assert!(view.in_sync, "账本 hash 与盘上目录逐字节一致");
 
         /* 生成**不分配号**：回执抄的是沿用的那一号，生成之后序号也不动 */

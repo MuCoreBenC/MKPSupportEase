@@ -509,7 +509,7 @@ export default function PublishGateModal({
           report.stage === 'blockedAudit'
             ? '停在发布检查，没有写入。'
             : report.stage === 'noChange'
-              ? '没有要发的东西，序号没推进。'
+              ? '没有要发的东西，发布 Tag 没推进。'
               : `本轮走到「${steps.filter((x) => x.state === 'done').length}/${steps.length}」步`
         }
         closeOnScrim={false}
@@ -547,18 +547,18 @@ export default function PublishGateModal({
                 </button>
               )}
             {/*
-              **内容没变也可以显式再发一版**（发到分支自测要一个号）。
-              `republish` 是内核的用户显式逃生口：只涨号、字节不动；默认那条路照旧不涨号。
+              **内容没变也可以显式再发一版**（发到分支自测要一个 Tag）。
+              `republish` 是内核的用户显式逃生口：只推进发布 Tag、字节不动；默认那条路照旧不推进。
             */}
             {report.stage === 'noChange' && (
               <button
                 type="button"
                 className={c.btn}
                 disabled={busy || mergeBusy || refreshBusy || syncBusy}
-                title="内容不变，只把序号 +1。"
+                title="内容不变，只把发布 Tag +1。"
                 onClick={() => void publish({ republish: true })}
               >
-                {busy ? '发布中…' : '仍然发一版（序号 +1）'}
+                {busy ? '发布中…' : '仍然发一版（发布 Tag +1）'}
               </button>
             )}
             <button type="button" className={c.btn} onClick={onClose} disabled={mergeBusy}>
@@ -604,7 +604,7 @@ export default function PublishGateModal({
               {report.stage === 'blockedAudit'
                 ? '停在发布检查，没有写入，也就没有变化清单。'
                 : report.stage === 'noChange'
-                  ? '没有变化清单 —— 这一代与已发布的那一号逐字节相同'
+                  ? '没有变化清单 —— 这一代与已发布的发布 Tag 逐字节相同'
                   : '这一轮没走到生成，拿不到变化清单'}
             </p>
           ) : (
@@ -662,11 +662,10 @@ export default function PublishGateModal({
           {report.stage === 'noChange' ? (
             <>
               <p className={s.blockLine}>
-                审计过了、也生成过了，但盘上这一代与已发布的 {report.catalogId ?? '这条线'} 第{' '}
-                {report.publishTag ?? '—'} 号逐字节相同 —— 没有提交、没有推送，序号也没动。
+                审计过了、也生成过了，但盘上这一代与已发布的 {report.catalogId ?? '这条线'} {report.publishTag ?? '—'} 逐字节相同 —— 没有提交、没有推送，发布 Tag 也没动。
               </p>
               <p className={s.blockLine}>
-                要发一版只涨号的用页脚那颗按钮：只涨号、不改字节，待处理项不会复活。
+                要发一版只推进发布 Tag 的用页脚那颗按钮：只涨 Tag、不改字节，待处理项不会复活。
               </p>
             </>
           ) : (
@@ -700,7 +699,7 @@ export default function PublishGateModal({
              */}
             这一版是{' '}
             {!report.publishTag ? (
-              <>第几号未知（这次没走到分配）</>
+              <>发布 Tag 未知（这次没走到分配）</>
             ) : (
               <b>
                 {report.catalogId ?? '未知'} {report.publishTag}
@@ -836,7 +835,7 @@ export default function PublishGateModal({
              *   拿不到就明说拿不到，别让界面在那儿漏字。
              */}
             {!audit.catalogId || !audit.publishTag ? (
-              <>读不到发布号。</>
+              <>读不到发布 Tag。</>
             ) : audit.nothingToPublish === true ? (
               /*
                * ★ **没有要发的东西**（2026-10-29 作者：「我一点击它就要变成 2 了，那不是
@@ -847,9 +846,9 @@ export default function PublishGateModal({
               <>
                 这一代与已发布的{' '}
                 <b>
-                  {audit.identityNow ?? audit.catalogId} 第 {audit.tagNow ?? '—'} 号
+                  {audit.catalogId} {audit.tagNow ?? '—'}
                 </b>{' '}
-                逐字节相同，<b>没有要发的东西</b>，序号不会推进。
+                逐字节相同，<b>没有要发的东西</b>，发布 Tag 不会推进。
               </>
             ) : (
               <>
@@ -858,11 +857,11 @@ export default function PublishGateModal({
                   {audit.catalogId} {audit.publishTag}
                 </b>
                 {/* 目录现在有没有身份：老目录是"无 → 有"，读的人要能看出这是一次换代 */}
-                {!audit.identityNow || !(audit.tagNow != null && audit.tagNow > 0) ? (
-                  <>第一次发布，会给目录盖上发布号。</>
+                {!audit.identityNow || !audit.tagNow ? (
+                  <>第一次发布，会给目录盖上发布 Tag。</>
                 ) : (
                   <>
-                    （目录现在是 {audit.identityNow} 第 {audit.tagNow} 号）
+                    （目录现在是 {audit.identityNow} {audit.tagNow}）
                   </>
                 )}
                 {/* 账本是新建还是沿用：首次发布会多出一个文件，值得让人知道 */}

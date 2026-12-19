@@ -543,6 +543,7 @@ export const en: Record<StringKey, string> = {
   // ---- 首页 ----
   'home.picker.list': 'Preset list',
   'home.action.applying': 'Using…',
+  'home.action.downloading': 'Downloading…',
   'home.action.inUse': 'In use',
   'home.action.inUseStatus': 'In use',
   'home.action.planMissing': 'Preset not configured',
@@ -1696,6 +1697,7 @@ export const en: Record<StringKey, string> = {
   'presets.history.done': 'Downloaded',
   'presets.history.doneVersion': 'Downloaded {version}',
   'presets.history.fetched': 'Downloaded {name} · {version}',
+  'presets.history.legacyDate': 'Legacy date record',
   'presets.page.refresh.tip': 'Reload the cloud catalog; no presets are downloaded',
   'presets.page.refresh.running': 'Checking…',
   'presets.page.refresh.same': 'Up to date',

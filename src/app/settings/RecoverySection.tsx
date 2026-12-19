@@ -108,6 +108,7 @@ export default function RecoverySection({
     void api.purgeRecovery(entry.id).then(
       () => {
         setBusy(null)
+        deliveryMutated()
         load()
       },
       (e: unknown) => {

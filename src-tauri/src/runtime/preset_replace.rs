@@ -224,14 +224,26 @@ fn replace_impl(
         client_build: Some(super::client_identity::current().as_str().to_owned()),
         at: Some(stamp),
     };
-    let rendered = super::local::render_cloud_as_new(
-        cloud_text,
-        Some(&source),
+    let release_ctx = super::release_context::ReleaseContext::resolve(
+        catalog,
         line.as_ref(),
         release.as_ref(),
         file,
-        Some(download_stamp),
+        Some(&source),
+        Some(download_stamp.clone()),
+        cloud_text,
     );
+    if !catalog.asset_tags().is_empty() && !release_ctx.is_complete() {
+        return Err(
+            AppError::not_supported(messages::text("ui.ipc.catalog.catalogNotReady", &[]))
+                .with_message_code("E_CATALOG_NOT_READY_001")
+                .with_detail(format!(
+                    "缺少发布上下文字段：{:?}",
+                    release_ctx.missing_fields()
+                )),
+        );
+    }
+    let rendered = release_ctx.render(cloud_text, &file.path);
     let tail = super::provenance::parse(&rendered);
     let new_id = identity::new_id();
     let mut new_identity = PresetIdentity {

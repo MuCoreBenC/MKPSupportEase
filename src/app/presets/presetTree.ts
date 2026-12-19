@@ -102,6 +102,7 @@ import type {
   PresetAssetRelease,
   LocalPresetFile,
   LocalPresetIdentity,
+  PresetStateView,
   VersionFiles,
 } from '../../api'
 import type { Locale, StringKey, Tr } from '../../i18n'
@@ -873,7 +874,66 @@ export const UNVERIFIED_WHY: Record<UnverifiedReason, StringKey> = {
  * 它**不看时间**：谁新谁旧由 `basedOn`（Rust 侧 `catalogId + serial + SHA + ref`）回答。
  * 「云端当前」那一行**永久显示**（不跟有没有新版走）；这里只回答动作给不给。
  */
+/**
+ * 后端统一状态机 → 行的状态文案与动作。
+ * 前端不再自行组合 basedOn / updateDecision / legacy。
+ */
+function backendRowState(state: PresetStateView): CloudRowState {
+  const none = {
+    text: null,
+    action: 'none',
+    warn: false,
+    hint: null,
+  } as const
+  const act = state.primaryAction === 'update' || state.primaryAction === 'rebuild' ? 'update' : 'none'
+  switch (state.status) {
+    case 'notDownloaded':
+      return { ...none, text: 'presets.tree.cloudLocal.none', action: 'download' }
+    case 'current':
+      return { ...none, text: 'presets.tree.cloudLocal.has' }
+    case 'outdated':
+      return { ...none, text: 'presets.tree.cloudLocal.stale', action: act }
+    case 'unchanged':
+      return { ...none, text: 'presets.tree.cloudLocal.unchanged', action: act }
+    case 'cloudOlder':
+      return { ...none, text: 'presets.tree.cloudLocal.newer' }
+    case 'elsewhere':
+      return { ...none, text: 'presets.tree.cloudLocal.elsewhere' }
+    case 'ownAttribution':
+      return { ...none, text: 'presets.tree.cloudLocal.ownAttribution' }
+    case 'paused':
+      return { ...none, text: 'presets.tree.cloudLocal.paused' }
+    case 'detached':
+      return { ...none, text: 'presets.tree.cloudLocal.detached' }
+    case 'replaceLegacy':
+      return { ...none, text: 'presets.tree.cloudLocal.rebuild', action: 'update' }
+    case 'cannotLocate': {
+      const reason = state.unverifiedReason as UnverifiedReason | null
+      return {
+        ...none,
+        text: (reason !== null ? UNVERIFIED_WHY[reason] : undefined) ?? 'presets.tree.unverified.noReason',
+        action: 'update',
+      }
+    }
+    case 'inconsistent':
+      return { ...none, text: 'presets.tree.cloudLocal.inconsistent', warn: true }
+    case 'unverified': {
+      const reason = state.unverifiedReason as UnverifiedReason | null
+      return {
+        ...none,
+        text: (reason !== null ? UNVERIFIED_WHY[reason] : undefined) ?? 'presets.tree.unverified.noReason',
+        warn: reason === 'catalog_without_identity',
+        action: act,
+      }
+    }
+    default:
+      return { ...none }
+  }
+}
+
 function updateStatusCore(row: {
+  /** 后端统一状态机结果；有它时只读它 */
+  derivedState?: PresetStateView
   basedOn?: BasedOn
   localState?: CloudLocalState
   basedOnFacts?: BasedOnFacts
@@ -897,6 +957,9 @@ function updateStatusCore(row: {
     hint: null,
   } as const
   if (row.localState === undefined) return { ...none }
+
+  /* 后端统一状态机优先：状态 / 动作来自同一份派生结果。 */
+  if (row.derivedState) return backendRowState(row.derivedState)
 
   /* 我这儿一份都没有 ⇒ 「下载」。与 basedOn 无关：没有那份文件就谈不上基于哪一版。 */
   if (row.localState === 'none') {
@@ -1054,6 +1117,7 @@ export interface UpdateModel {
 }
 
 export interface UpdateModelInput {
+  derivedState?: PresetStateView
   basedOn?: BasedOn
   localState?: CloudLocalState
   basedOnFacts?: BasedOnFacts
@@ -1166,6 +1230,7 @@ export function deriveUpdateModelOf(
  * **不改写更新状态本身的说法**（有新版仍有新版），也不拿兼容结论反推更新关系。
  */
 export function updateStatusOf(row: {
+  derivedState?: PresetStateView
   basedOn?: BasedOn
   localState?: CloudLocalState
   basedOnFacts?: BasedOnFacts
@@ -2077,6 +2142,8 @@ export interface PresetRowBase {
   updateBinding?: import('../../api/contract').PresetUpdateBinding | null
   /** 所属更新线（ignoring mirror） */
   track?: import('../../api/contract').PresetTrackKey | null
+  /** 后端统一状态机派生的唯一状态视图（与切片器档的 `presetState` 分开） */
+  derivedState?: PresetStateView
   /** 旧版目录 / 不完整来源（不自动迁移；更新走替换流程） */
   legacy?: boolean
   legacyReason?: string | null
@@ -3368,6 +3435,7 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
         upstream: f.upstream ?? null,
         updateBinding: f.updateBinding ?? null,
         track: f.track ?? null,
+        derivedState: f.presetState,
         legacy: f.legacy === true,
         legacyReason: f.legacyReason ?? null,
         legacyModified: f.legacyModified === true,
@@ -4028,6 +4096,8 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
       sha256: string | null
       /** 认领者的溯源视图（版本 / 下载客户端 / 改过没） */
       situation: LocalSituation | undefined
+      /** 认领者的统一状态机结果（云端行与本地行同源） */
+      derivedState: PresetStateView | undefined
     }
   >()
   if (kind === 'mkp') {
@@ -4072,6 +4142,7 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
         obtainedUnix: f.obtainedUnix,
         sha256: f.sha256,
         situation: f.situation,
+        derivedState: f.presetState,
       })
     }
   }
@@ -4328,6 +4399,7 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
         /* MKP 档的那一问（切片器档是 `undefined`，它照旧读 `presetState`） */
         /* 同一个判据：云端行也用后端那一格 BasedOn（与本地行同一条规则） */
         basedOn: claim?.basedOn,
+        derivedState: claim?.derivedState,
         localState: localStateOf(p.fileName),
       } satisfies PresetCloudRow
       return [row]

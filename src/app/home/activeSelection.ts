@@ -21,8 +21,18 @@
  * （[`activeForSelection`]）。
  */
 
+import { useEffect, useRef, useState } from 'react'
+import type { Dispatch, SetStateAction } from 'react'
+
 import type { ActivePreset, Machine } from '../../api/contract'
 import type { Option, Selection } from './MachinePicker'
+
+/** 没有选择 / 没有使用中的预设：三级全空 */
+export const EMPTY_SELECTION: Selection = { brand: null, model: null, variant: null }
+
+function sameSelection(a: Selection, b: Selection): boolean {
+  return a.brand === b.brand && a.model === b.model && a.variant === b.variant
+}
 
 /**
  * 当前生效预设的**显示身份**：三个状态，一处派生。
@@ -129,4 +139,49 @@ export function localActiveForSelection(
 ): ActivePreset | null {
   const hit = activeForSelection(entry, model, variant)
   return hit !== null && hit.origin === 'local' ? hit : null
+}
+
+/** 底账 → 页面三级选择：没有使用中的预设就是空选择（删了就没有使用了）。 */
+export function selectionForActive(machines: Machine[], entry: ActivePreset | null): Selection {
+  return selectionFromActive(machines, entry) ?? EMPTY_SELECTION
+}
+
+export interface ActiveSelectionSync {
+  selection: Selection
+  setSelection: Dispatch<SetStateAction<Selection>>
+  /** 同步闸门满足过一次（首屏骨架据此放行；此前不把"还没读到"当"没有使用"） */
+  synced: boolean
+}
+
+/**
+ * 首页 / 校准页共用：把「使用中」底账同步成页面三级选择。
+ *
+ * - 底账有值 → 反填机型 / 版本；
+ * - 底账从有到无（删除 / 撤销使用中那份）→ 清空残留选择，页面回到"没有使用"；
+ * - 用户自己浏览出来、底账本来就没有值的选择不动（浏览不等于使用）。
+ */
+export function useActiveSelection(
+  machines: Machine[],
+  entry: ActivePreset | null,
+  gate: boolean,
+): ActiveSelectionSync {
+  const [selection, setSelection] = useState<Selection>(EMPTY_SELECTION)
+  const [synced, setSynced] = useState(false)
+  const hadActive = useRef(false)
+  useEffect(() => {
+    if (!gate) return
+    if (entry === null) {
+      if (hadActive.current) {
+        setSelection((prev) => (sameSelection(prev, EMPTY_SELECTION) ? prev : EMPTY_SELECTION))
+      }
+      hadActive.current = false
+      setSynced(true)
+      return
+    }
+    hadActive.current = true
+    const next = selectionForActive(machines, entry)
+    setSelection((prev) => (sameSelection(prev, next) ? prev : next))
+    setSynced(true)
+  }, [gate, machines, entry])
+  return { selection, setSelection, synced }
 }

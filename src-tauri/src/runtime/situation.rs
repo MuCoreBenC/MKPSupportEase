@@ -85,6 +85,7 @@ pub fn local_facts_with(
 
     let preset_version = version
         .and_then(|v| v.preset_version.clone())
+        .or_else(|| version.and_then(|v| v.release_version.clone()))
         .or_else(|| latest_tx.and_then(|t| t.after_release_version.clone()))
         .or_else(|| record.as_ref().and_then(|r| r.preset_version.clone()))
         .or_else(|| {
@@ -519,5 +520,33 @@ mod tests {
         );
         assert!(!facts.missing.contains(&"clientVersion"));
         assert!(!facts.missing.contains(&"downloadRecord"));
+    }
+
+    #[test]
+    fn local_version_falls_back_to_identity_release_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let ident = PresetIdentity {
+            id: "pid_v".to_owned(),
+            path: "presets-local/A1.toml".to_owned(),
+            file_name: "A1.toml".to_owned(),
+            current_version: Some(crate::runtime::identity::VersionAttrs {
+                release_version: Some("0.0.20.8".to_owned()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let tail = tail_with(None);
+        let facts = local_facts_with(
+            root,
+            "presets-local/A1.toml",
+            Some("body"),
+            Some(&tail),
+            Some(&ident),
+            None,
+        )
+        .unwrap();
+        assert_eq!(facts.preset_version.as_deref(), Some("0.0.20.8"));
+        assert!(!facts.missing.contains(&"presetVersion"));
     }
 }

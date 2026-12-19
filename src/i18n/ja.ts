@@ -546,6 +546,7 @@ export const ja: Record<StringKey, string> = {
   // ---- 首页 ----
   'home.picker.list': 'プリセット一覧',
   'home.action.applying': '適用中…',
+  'home.action.downloading': 'ダウンロード中…',
   'home.action.inUse': '使用中',
   'home.action.inUseStatus': '使用中',
   'home.action.planMissing': 'プリセット未設定',
@@ -1696,6 +1697,7 @@ export const ja: Record<StringKey, string> = {
   'presets.history.done': 'ダウンロード済み',
   'presets.history.doneVersion': '{version} をダウンロード済み',
   'presets.history.fetched': '{name} · {version} をダウンロードしました',
+  'presets.history.legacyDate': '旧日付の記録',
   'presets.page.refresh.tip': 'クラウドの一覧を再読み込みします（プリセットはダウンロードしません）',
   'presets.page.refresh.running': '確認中…',
   'presets.page.refresh.same': '最新です',

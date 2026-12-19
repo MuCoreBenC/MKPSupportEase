@@ -485,3 +485,70 @@ describe('历史发布派生', () => {
     expect(state.compatible).toBe(false)
   })
 })
+
+
+describe('统一状态视图驱动', () => {
+  it('后端状态为 rebuild 时，即使旧 basedOn=current 也显示重建来源并给更新入口', () => {
+    const facts = derivePresetActionOf(
+      row({
+        scope: 'local',
+        origin: 'local',
+        basedOn: 'current',
+        derivedState: {
+          status: 'replaceLegacy',
+          primaryAction: 'rebuild',
+          reasons: ['incompleteSource'],
+          versionRelation: 'current',
+          localVersion: '0.0.20.8',
+          sourceVersion: '0.0.20.8',
+          sourceIdentity: null,
+          cloudSource: null,
+          catalogRevision: 'r1',
+          releaseTag: null,
+          releaseVersion: '0.0.20.8',
+          unverifiedReason: null,
+          compatibility: 'compatible',
+          metadataRepairs: [],
+          legacy: true,
+          cloudFile: 'A1.toml',
+        },
+      }),
+      false,
+    )
+    expect(facts.status.text).toBe('presets.tree.cloudLocal.rebuild')
+    expect(facts.status.action).toBe('update')
+    expect(facts.needsUpdate).toBe(true)
+  })
+
+  it('后端状态为 current 时，不再因为旧 updateDecision 误显示重建来源', () => {
+    const facts = derivePresetActionOf(
+      row({
+        scope: 'local',
+        origin: 'local',
+        basedOn: 'current',
+        updateDecision: 'replaceLegacy',
+        derivedState: {
+          status: 'current',
+          primaryAction: 'none',
+          reasons: [],
+          versionRelation: 'current',
+          localVersion: '0.0.20.8',
+          sourceVersion: '0.0.20.8',
+          sourceIdentity: null,
+          cloudSource: null,
+          catalogRevision: 'r1',
+          releaseTag: 'preset-v0.0.20.8',
+          releaseVersion: '0.0.20.8',
+          unverifiedReason: null,
+          compatibility: 'compatible',
+          metadataRepairs: ['sourceRecord'],
+          legacy: false,
+          cloudFile: 'A1.toml',
+        },
+      }),
+      false,
+    )
+    expect(facts.status.text).toBe('presets.tree.cloudLocal.has')
+    expect(facts.needsUpdate).toBe(false)
+  })
+})

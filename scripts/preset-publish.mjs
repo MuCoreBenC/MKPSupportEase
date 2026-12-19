@@ -10,7 +10,7 @@
  * - 普通日常改动走独立入口 `npm run preset:sync`（生成 + 数据校验 + 普通提交推送），
  *   两者不共享脚本，也不是同一个脚本的模式开关；
  * - 任一步失败立即停止并指出环节，不自动改生成物凑绿；
- * - 只允许当前功能分支，禁止 main / force push，不操作远端 main。
+ * - 功能分支是正常发布分支：不要求切到 main / 合并 main，禁止在 main 上直接操作、禁止 force push。
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -74,6 +74,7 @@ function catalogs() {
 function dirtyOutsideAllowed() {
   const r = git(REPO, ['status', '--porcelain=v1', '-z', '--untracked-files=all'], { raw: true })
   if (!r.ok) return []
+  /* 与 src-tauri/src/workbench/app/git.rs::STAGE_ALLOWLIST 保持同一份（测试会核对）。 */
   const allowed = [
     'preset-data/production/delivery/',
     'preset-data/production/publish-tag.json',
@@ -171,7 +172,7 @@ async function preview(branch) {
 
   const dirty = git(REPO, ['status', '--porcelain']).out.split('\n').filter(Boolean)
   line('')
-  line(`  工作区改动：${dirty.length} 处（发布前除生成产物外必须是干净树）`)
+  line(`  工作区改动：${dirty.length} 处（当前功能分支即可发布；非发布产物改动需先提交，发布提交只包含发布产物）`)
 
   if (!(checksPlan.ok && diffStep.ok)) {
     fail('预演未通过：先修复上面的红项（检查器不会替你改生成物）')
@@ -246,7 +247,7 @@ async function publish(branch) {
 
   console.log('\n【远端最终状态】')
   printRemotes(remoteStates(REPO, branch, remotes))
-  console.log(`\n✓ 预设正式发布完成：${branch} 已快进同步（未触碰 main）\n`)
+  console.log(`\n✓ 预设正式发布完成：${branch} 已快进同步（只推送当前功能分支）\n`)
 }
 
 async function main() {

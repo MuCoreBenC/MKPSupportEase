@@ -219,6 +219,8 @@ pub struct LocalPresetFileDto {
     pub metadata_repairs: Vec<runtime::preset_update_policy::MetadataRepair>,
     /// 「这份是哪一版、谁下的、改过没」—— 只聚合事实，更新与兼容在别处判
     pub situation: LocalSituationDto,
+    /// 统一状态机派生结果（状态 / 主动作 / 原因 / 展示事实的唯一出口）
+    pub preset_state: runtime::preset_state::PresetStateView,
 }
 
 fn latest_records_by_path(
@@ -301,6 +303,7 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
         let root = crate::fsx::paths::user_root(&app)?;
         let internal = internal_root(&app)?;
         let catalog = runtime::load_released_catalog(&internal)?;
+        let copies_follow = runtime::app_state::copies_follow_cloud(&internal)?;
         /*
          * **源身份**（2026-10-27）：当前这个源是谁 + 账上见过它什么样 + 每份副本建的时候
          * 哪个源在生效。三样都是一次读、整批复用 —— 别在每份文件里各读一遍账。
@@ -451,6 +454,23 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
                 let legacy = assessment.legacy;
                 let trusted_cloud = assessment.cloud_file;
                 let policy = assessment.decision;
+                let state = runtime::preset_state::derive_preset_state(
+                    &runtime::preset_state::PresetStateInput {
+                        identities: &identities,
+                        path: &f.path,
+                        file_name: &f.file_name,
+                        tail: f.source.as_ref(),
+                        content_id_hint: hint,
+                        content: &content_compat,
+                        catalog: &catalog,
+                        cloud: cloud.as_ref(),
+                        space: crate::runtime::data_space::SPACE,
+                        record,
+                        provenance: entry,
+                        repairs: policy.repairs.clone(),
+                        copies_follow,
+                    },
+                );
                 let updates_content = f.kind == Some(runtime::catalog::kind::PRESET);
                 let legacy_modified = if legacy.is_some() {
                     match runtime::baseline::read_origin_bytes(&internal, &f.path)
@@ -470,7 +490,10 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
                     false
                 };
                 LocalPresetFileDto {
-                    based_on: verdict.based_on.as_str().to_owned(),
+                    based_on: state
+                        .version_relation
+                        .clone()
+                        .unwrap_or_else(|| verdict.based_on.as_str().to_owned()),
                     own_attribution: verdict.facts.own_attribution,
                     source_machine_id: verdict.facts.source_machine.clone(),
                     source_version_id: verdict.facts.source_variant.clone(),
@@ -484,7 +507,10 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
                         cloud_published_at: verdict.facts.cloud_published_at,
                         cloud_sha256: verdict.facts.cloud_sha256,
                         source_catalog: verdict.facts.source_catalog,
-                        source_release_version: verdict.facts.source_release_version,
+                        source_release_version: state
+                            .source_version
+                            .clone()
+                            .or_else(|| verdict.facts.source_release_version.clone()),
                         identity_kind: f
                             .source
                             .as_ref()
@@ -574,11 +600,27 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
                             }
                             keys
                         }),
-                    legacy: legacy.is_some(),
-                    legacy_reason: legacy.map(|r| r.as_str().to_owned()),
+                    legacy: state.legacy,
+                    legacy_reason: if state.legacy {
+                        state
+                            .reasons
+                            .iter()
+                            .find(|r| *r == "oldLayout" || *r == "incompleteSource")
+                            .cloned()
+                    } else {
+                        None
+                    },
                     legacy_modified,
                     update_decision: if updates_content {
-                        policy.decision
+                        match state.status {
+                            runtime::preset_state::PresetStatus::ReplaceLegacy => {
+                                runtime::preset_update_policy::UpdateDecision::ReplaceLegacy
+                            }
+                            runtime::preset_state::PresetStatus::CannotLocate => {
+                                runtime::preset_update_policy::UpdateDecision::CannotLocate
+                            }
+                            _ => runtime::preset_update_policy::UpdateDecision::NormalUpdate,
+                        }
                     } else {
                         runtime::preset_update_policy::UpdateDecision::NormalUpdate
                     },
@@ -594,6 +636,7 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
                         Vec::new()
                     },
                     situation: local.into(),
+                    preset_state: state,
                     path: f.path,
                     file_name: f.file_name,
                     size: f.size,

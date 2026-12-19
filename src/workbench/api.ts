@@ -1131,13 +1131,13 @@ export interface GenerationReceipt {
   publishTag?: string | null
 }
 
-/** `build::PublishTagView` —— 当前发布序号（只读，不分配） */
+/** `build::PublishTagView` —— 当前发布 Tag（只读，不分配） */
 export interface PublishTagView {
   catalogId: string
-  /** 已经发出去的号；`null` = 这条线还没发布过 */
-  serial: number | null
-  /** 下一次发布会拿到的号 */
-  nextTag: number
+  /** 已经发出去的 Tag；`null` = 这条线还没发布过 */
+  serial: string | null
+  /** 下一次发布会拿到的 Tag；`null` = 没有任何目录/账本信号 */
+  nextTag: string | null
   /** 账本与盘上目录是不是同一代 */
   inSync: boolean
 }
@@ -1350,16 +1350,16 @@ export interface PublishAudit {
   filesAdded: number
   filesChanged: number
   filesRemoved: number
-  /** 这一代要写的发布线（`support-ease`）。空串 = 账本读不出来，说不出第几号 */
+  /** 这一代要写的发布线（`support-ease`）。空串 = 账本读不出来，说不出 Tag */
   catalogId: string
-  /** 这一代要写的序号（第几号）。0 = 读不出来 */
+  /** 这一代要写的正式 Tag；`null` = 读不出来 */
   publishTag: string | null
   /** 发布账本现在存在吗 —— `false` = 首次发布，会新建一本 */
   ledgerExists: boolean
   /** 目录现在的发布线（`null` = 老目录 / 还没发过，这次会从"无"变成"有"） */
   identityNow: string | null
-  /** 目录现在的序号 */
-  tagNow: number | null
+  /** 目录现在的正式 Tag */
+  tagNow: string | null
   /**
    * **什么都不用发**：盘上这一代与已发布的那一号完全相同（账本说"同一代"）。
    *

@@ -34,6 +34,11 @@ interface Snapshot {
   releases: PresetAssetRelease[]
 }
 
+/** 旧切片器日期身份（`YYYYMMDD[.N]`）：保留原样，不伪造新语义版本。 */
+function isLegacyDateVersion(version: string): boolean {
+  return /^\d{8}(?:\.\d+)?$/.test(version.trim())
+}
+
 const key = (p: { machineId: string; versionId: string }) => `${p.machineId}/${p.versionId}`
 
 export default function HistorySnapshotsModal({
@@ -145,6 +150,9 @@ export default function HistorySnapshotsModal({
             >
               <strong>{snap.version}</strong>
               <span>{snap.publishedAt ? (longStatText(snap.publishedAt) ?? snap.publishedAt) : '—'}</span>
+              {isLegacyDateVersion(snap.version) && (
+                <span className={s.snapLegacy}>{tr('presets.history.legacyDate')}</span>
+              )}
             </button>
           ))}
           {snapshots.length === 0 && <p className={s.empty}>{tr('presets.history.empty')}</p>}

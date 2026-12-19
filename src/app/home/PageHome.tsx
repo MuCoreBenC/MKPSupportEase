@@ -41,7 +41,7 @@ import {
   activeForSelection,
   activeIdentityOf,
   localActiveForSelection,
-  selectionFromActive,
+  useActiveSelection,
   withCurrentOption,
 } from './activeSelection'
 import { notify } from '../notify/notify'
@@ -103,8 +103,6 @@ import { slicerArgsOf, useSlicerAppPref, useSlicerPref } from '../shared/slicer'
 import { SlicerPickView } from '../shared/SlicerPickView'
 import ModelCacheRow from '../shared/ModelCacheRow'
 import p from './PageHome.module.css'
-
-const EMPTY: Selection = { brand: null, model: null, variant: null }
 
 /*
  * 板子的配色**跟着应用主题走**（2026-10-12 深色模式那一刀落地）——
@@ -195,7 +193,6 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
 
   /* 分级揭示的淡入时长：面板里调（产品仓里是常量 FADE_MS） */
   const { fadeMs } = useDevDefaults()
-  const [sel, setSel] = useState<Selection>(EMPTY)
 
   /** `name` 存键（`msg`）：这个弹窗会一直开着，换语言时框里那几句话得跟着翻 */
   /* 版本清单随状态走：三档（二合一 / 改版 / 原版）在两页是同一份
@@ -246,6 +243,7 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
    * 这里同帧换基准 —— 不需要回页签对账（第一轮的补丁已拆，见 docs/APP-STATE.md）。
    */
   const activeEntry = useActivePreset()
+  const activeReady = useActivePresetReady()
   /*
    * 「正在用哪一台 / 哪一版」只在这一处派生：目录里查得到就用目录的显示名，
    * 用户自己改的归属（如 `test`）就照文件头写下来的显示。三级选择、标题、选项都读它。
@@ -255,6 +253,19 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
     [catalog.machines, activeEntry],
   )
   /*
+   * ★★ **首屏闸门** + 三级选择同步（首页 / 校准页共用 `useActiveSelection`）：
+   *   - `activeReady`（AppState 落地了，null 才真的表示"没有"）与 `catalog.attempted`
+   *     （目录那一趟读完了）都到齐才放行骨架，避免先闪一帧欢迎页再换成正式版面；
+   *   - 底账有值 → 反填三级；底账被撤（删除 / 撤销使用中那份）→ 清空选择，回到欢迎页；
+   *   - `catalog.failed` 不放行：目录没读到不等于没有机型，交给 BootFailure。
+   */
+  const selectionGate = activeReady && catalog.attempted && !catalog.failed
+  const {
+    selection: sel,
+    setSelection: setSel,
+    synced: hydrated,
+  } = useActiveSelection(catalog.machines, activeEntry, selectionGate)
+  /*
    * 只对**当前正在看的那一条**自己改过归属的预设特殊处理：它是本机文件，
    * 不对应目录套餐。底账还指着它、但用户切到别的目录版本时，这里必须回到普通套餐界面。
    */
@@ -262,33 +273,6 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
     activeIdentity.phase === 'custom' &&
     sel.model === activeIdentity.machineId &&
     sel.variant === activeIdentity.versionId
-  /*
-   * ★★ **首屏闸门**（2026-10-31，作者逐帧截图点的那一下）：
-   *   启动 / Reload 时先闪一帧欢迎页（「MKP をかんたんに始める」），数据回来才换成
-   *   A1 正式版面 —— 根因就是下面这个 effect 之前，`sel` 一律是空的三级，而空三级
-   *   在渲染那一侧等于"用户没选过机型"。
-   *
-   * 判据只有两处（都是**真值**，页面不另算一套）：
-   *   `activeReady`       AppState 那一份落地了（`appState.loaded`；null 在里面才真的表示"没有"）
-   *   `catalog.attempted` 机型目录那一趟读完了（成功 / 失败 / 超时都算）
-   *
-   * 两件都到齐才敢让首页落地：**先在这一帧把 `sel` 和 `hydrated` 一起设掉**
-   * （同一个 effect、React 会合并成一次提交），于是"闸门打开"与"三级选择已是 A1"
-   * 发生在同一帧，中间不会再有欢迎页那一拍。
-   *
-   * ★ 读**失败**（`catalog.failed`）时不放行：那时目录是空的，放行就等于把"没读到"
-   *   当成"没机型"，又回到欢迎页 —— 那正是这次要消灭的错误中间态。失败留在启动画面，
-   *   由那一层的「重试」重新拉一次。
-   */
-  const activeReady = useActivePresetReady()
-  const [hydrated, setHydrated] = useState(false)
-  useEffect(() => {
-    if (!activeReady || !catalog.attempted || catalog.failed) return
-    const next = selectionFromActive(catalog.machines, activeEntry)
-    if (next !== null) setSel(next)
-    /* 就绪之后这一条继续生效：预设页 / 抽屉换了「使用中」，这里照样同帧换基准 */
-    if (!hydrated) setHydrated(true)
-  }, [activeReady, catalog.attempted, catalog.failed, activeEntry, catalog.machines, hydrated])
 
   // ---------- 预设：选哪一份由 sel 定；取件、等待、失败三态都在 usePreset 里 ----------
   const preset = usePreset(sel)
@@ -302,15 +286,17 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
    *
    *   写在这里是因为这一页常驻挂：`activeEntry` 一变（换机型 / 换预设）它就跟上，
    *   下次冷启动第一帧就是对的。**不参与任何业务判断**，读不到也不影响任何东西。
+   *   使用中被撤（删除 / 撤销）时一并清掉，下次冷启动不再摆旧机型剪影。
    */
   useEffect(() => {
-    if (activeEntry === null) return
+    if (!activeReady) return
     try {
-      localStorage.setItem('mkpse.boot.machine', activeEntry.machineId)
+      if (activeEntry === null) localStorage.removeItem('mkpse.boot.machine')
+      else localStorage.setItem('mkpse.boot.machine', activeEntry.machineId)
     } catch {
       /* 存储被禁（隐私模式）：那就让骨架空着，绝不猜一台给用户看 */
     }
-  }, [activeEntry])
+  }, [activeEntry, activeReady])
 
 
 
@@ -548,7 +534,7 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
           })
       }
     },
-    [sel, activeForSel],
+    [sel, activeForSel, setSel],
   )
 
   /* ---------- 三级的清单：数据源是契约（getMachines），不再是手编表 ---------- */
@@ -638,7 +624,7 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
       }
       activateFile(row.fileName, row.ref)
     },
-    [catalog.machines, sel.model, sel.variant],
+    [catalog.machines, sel.model, sel.variant, setSel],
   )
 
   /*
@@ -772,7 +758,8 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
    *   判不了（套餐没拿到 / 清单还没回来）= `unknown`：卡住，**不许**滑进「使用」。
    *   盘的现状与预设页同一套账（下载清单 + 漂移清单）；失败说人话，不编成功。
    */
-  const [applying, setApplying] = useState(false)
+  const [applyStage, setApplyStage] = useState<'download' | 'use' | null>(null)
+  const applying = applyStage !== null
   const [applyError, setApplyError] = useState<string | null>(null)
   /*
    * 这一趟「下载并使用」里取回失败的文件名。后端不记下载失败（事件账只收成功落盘，
@@ -919,6 +906,7 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
           activeEntry.origin === 'local' &&
           (pickedCopy === null || activeEntry.path === pickedCopy.path),
         applying,
+        applyingStage: applyStage ?? undefined,
         failedNames: failedFiles,
       }),
     [
@@ -932,10 +920,17 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
       pickedCopy,
       activeEntry,
       applying,
+      applyStage,
       failedFiles,
     ],
   )
   const todo = view.todo
+  /*
+   * 批量下载只处理套餐里**别的**文件（切片器配置那一类）；
+   * MKP 预设永远由下面 `fetchCloudPreset` 单独负责（它会先复用交付区有效缓存，
+   * 没有缓存才联网），避免本地预设被删后批量这步又去网上下载一遍。
+   */
+  const batchTodo = todo.filter((name) => name !== presetFile)
 
   /*
    * **「云端」那一行到底在不在手上** —— 按用户看得见的那份本机文件判：
@@ -952,7 +947,7 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
 
   const applyCurrent = useCallback(async () => {
     if (applying || view.action.mode === 'none' || presetFile === null) return
-    setApplying(true)
+    setApplyStage(todo.length > 0 ? 'download' : 'use')
     setApplyError(null)
     /* 待下清单来自状态机（缺 ∪ 漂去重，失败仍算缺）—— 不再在这里另算 */
     /* 本趟 BBS 那份有没有没下成 —— MKP 仍可用时通知要照实说 */
@@ -975,14 +970,14 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
     try {
       /* 每趟先清上一趟的失败：这一趟成功下来的就不再是"下载失败" */
       setFailedFiles(new Set())
-      if (todo.length > 0) {
+      if (batchTodo.length > 0) {
         /*
          * 逐份看结局，但**按份分流**（作者裁决）：MKP 那份没取回来 ⇒ 连正文都没有，
          * 整趟停下、报错、不许使用；BBS 那份没取回来 ⇒ 记下来给那一行标「下载失败」，
          * 但 MKP 照常取回并使用。不再用一句「套餐没下全」把两种失败抹平。
          */
         stage = 'batch'
-        const outcomes = await api.downloadCatalogFiles(todo)
+        const outcomes = await api.downloadCatalogFiles(batchTodo)
         stage = 'preset'
         const failed = outcomes.filter((o) => !o.ok)
         if (failed.length > 0) {
@@ -1017,6 +1012,8 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
        * （切片器配置那一类）。
        */
       const fetched = await api.fetchCloudPreset(presetFile)
+      /* 文件已在盘上，接下来只是把它设成使用中 */
+      setApplyStage('use')
       /* 本仓术语就是 `preset / local`（来源只有这两条线，见契约 ActiveOrigin） */
       await api.applyActivePreset(fetched.fileName, 'local', fetched.path)
       appStateMutated()
@@ -1040,7 +1037,7 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
        * 通知与红字照旧，带 traceId，不编成功。
        */
       if (stage === 'batch') {
-        const batchFailed = todo.filter((name) => name !== presetFile)
+        const batchFailed = batchTodo
         setFailedFiles(new Set(batchFailed))
         bbsFailed = batchFailed.length > 0
       } else if (presetFile !== null) {
@@ -1050,12 +1047,12 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
       /* 通知卡只摆人话：长码留在下面那行红字里（够宽、能复制、能对日志） */
       notify({ kind: 'bad', title: errorBrief(e), ttl: 6000 })
     } finally {
-      setApplying(false)
+      setApplyStage(null)
       /* 投递面广播：本页重读那两份单子（订阅在上面），**别的页**（预设页本地表 /
          BBS 交付面）也收得到 —— 成了一半也是变了，所以放在 finally 里 */
       deliveryMutated()
     }
-  }, [applying, view.action.key, view.action.mode, todo, presetFile, tr])
+  }, [applying, view.action.key, view.action.mode, todo, batchTodo, presetFile, tr])
 
   /*
    * **用我选中的那份副本**（2026-10-17 晚）。
@@ -1066,7 +1063,7 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
   const applyCopy = useCallback(
     async (copy: { fileName: string; path: string } | null) => {
       if (copy === null || applying) return
-      setApplying(true)
+      setApplyStage('use')
       setApplyError(null)
       try {
         await api.applyActivePreset(copy.fileName, 'local', copy.path)
@@ -1077,7 +1074,7 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
         setApplyError(msg)
         notify({ kind: 'bad', title: msg, ttl: 6000 })
       } finally {
-        setApplying(false)
+        setApplyStage(null)
       }
     },
     [applying],

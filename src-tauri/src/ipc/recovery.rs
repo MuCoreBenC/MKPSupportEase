@@ -145,11 +145,112 @@ pub async fn restore_local_preset(app: AppHandle, id: String) -> Result<String, 
     })
 }
 
+/// 这份回收文件尾部来源记录指向的云端文件名（`[mkp_source]` 的 file 尾巴）。
+fn tail_cloud_file(root: &Path, entry: &RecoveryEntry) -> Option<String> {
+    let text = std::fs::read_to_string(recovery_file_path(root, entry)).ok()?;
+    let tail = runtime::provenance::parse(&text)?;
+    tail.latest_version()
+        .or(tail.origin.as_ref())
+        .and_then(|r| r.file.as_deref())
+        .and_then(|f| f.rsplit('/').next())
+        .map(str::to_owned)
+}
+
+/// 回收条目对应的云端文件名（来源账优先，身份与文件尾兜底）。
+fn recovery_cloud_file(root: &Path, entry: &RecoveryEntry) -> Option<String> {
+    entry
+        .provenance
+        .as_ref()
+        .and_then(|p| p.cloud_file.clone())
+        .or_else(|| identity_of(entry).and_then(|i| i.fixed.cloud_file.clone()))
+        .or_else(|| tail_cloud_file(root, entry))
+}
+
+/// 本地现存的预设文件是否仍引用这个云端文件（来源记录尾部 file 名）。
+fn provenance_mentions_cloud_file(p: &preset::model::SourceProvenance, cloud_file: &str) -> bool {
+    let same_file = |r: &preset::model::SourceRef| {
+        r.file
+            .as_deref()
+            .and_then(|f| f.rsplit('/').next())
+            .is_some_and(|name| name == cloud_file)
+    };
+    p.latest_version().is_some_and(same_file)
+        || p.origin.as_ref().is_some_and(same_file)
+        || p.history.iter().any(same_file)
+}
+
+/// 永久删除一条回收记录后，回收它独占的交付区缓存引用：
+/// - 本地仍有文件引用同一云端文件 → 保留；
+/// - 回收站里仍有条目引用 → 保留；
+/// - 都没有 → 从 `delivery-index.json` 移除该 path，并让 `content::gc` 按引用清理内容；
+///
+/// 交付缓存与本地预设、回收站三条生命周期独立；只有最后一个引用消失才清。
+fn cleanup_delivery_cache_for(
+    root: &Path,
+    user: &Path,
+    entry: &RecoveryEntry,
+    known_cloud_file: Option<&str>,
+) {
+    let Some(cloud_file) = known_cloud_file
+        .map(str::to_owned)
+        .or_else(|| recovery_cloud_file(root, entry))
+    else {
+        return;
+    };
+    let sha = entry
+        .provenance
+        .as_ref()
+        .and_then(|p| p.source_sha256.clone());
+    let index = runtime::delivery_index::load(root);
+    let candidates: Vec<String> = index
+        .files
+        .iter()
+        .filter(|(path, e)| {
+            path.rsplit('/').next() == Some(cloud_file.as_str())
+                && sha
+                    .as_deref()
+                    .map_or(true, |s| s.eq_ignore_ascii_case(&e.sha256))
+        })
+        .map(|(path, _)| path.clone())
+        .collect();
+    if candidates.is_empty() {
+        return;
+    }
+    let other_recovery = recovery::list(root).iter().any(|e| {
+        e.id != entry.id && recovery_cloud_file(root, e).as_deref() == Some(cloud_file.as_str())
+    });
+    let local_ref = runtime::local::local_files(user).iter().any(|f| {
+        runtime::local::read_text(user, &f.path)
+            .ok()
+            .and_then(|text| runtime::provenance::parse(&text))
+            .is_some_and(|tail| provenance_mentions_cloud_file(&tail, &cloud_file))
+    });
+    if other_recovery || local_ref {
+        return;
+    }
+    for path in candidates {
+        if let Err(e) = runtime::delivery_index::remove(root, &path) {
+            tracing::warn!(error = %e.message, path = %path, "清回收站时移除交付缓存索引失败");
+        }
+    }
+    if let Err(e) = runtime::content::gc(root) {
+        tracing::warn!(error = %e.message, "清回收站时清理内容仓库失败（不影响回收站本身）");
+    }
+}
+
 #[tauri::command]
 pub async fn purge_recovery(app: AppHandle, id: String) -> Result<(), AppError> {
     traced("purgeRecovery", |_| {
         let root = internal_root(&app)?;
-        recovery::purge(&root, &id)
+        let user = user_root(&app)?;
+        let entry = recovery::read(&root, &id)?;
+        /* 回收目录删掉后就读不到文件尾了：云文件名必须在 purge 之前算好。 */
+        let cloud_file = entry.as_ref().and_then(|e| recovery_cloud_file(&root, e));
+        recovery::purge(&root, &id)?;
+        if let Some(entry) = entry.as_ref() {
+            cleanup_delivery_cache_for(&root, &user, entry, cloud_file.as_deref());
+        }
+        Ok(())
     })
 }
 
@@ -157,7 +258,14 @@ pub async fn purge_recovery(app: AppHandle, id: String) -> Result<(), AppError> 
 pub async fn empty_recovery(app: AppHandle) -> Result<usize, AppError> {
     traced("emptyRecovery", |_| {
         let root = internal_root(&app)?;
-        recovery::empty(&root)
+        let user = user_root(&app)?;
+        let entries = recovery::list(&root);
+        for entry in &entries {
+            let cloud_file = recovery_cloud_file(&root, entry);
+            recovery::purge(&root, &entry.id)?;
+            cleanup_delivery_cache_for(&root, &user, entry, cloud_file.as_deref());
+        }
+        Ok(entries.len())
     })
 }
 
@@ -246,4 +354,82 @@ pub async fn remove_deleted_preset(app: AppHandle, id: String) -> Result<bool, A
         let root = internal_root(&app)?;
         runtime::deleted_presets::remove(&root, &id)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runtime::source_ledger::LocalProvenance;
+
+    fn seed_delivery_cache(root: &Path, text: &str) -> String {
+        let sha = runtime::download_tx::hex_sha256(text.as_bytes());
+        runtime::content::ensure(root, &sha, text.as_bytes()).unwrap();
+        runtime::delivery_index::record_content(
+            root,
+            "mkp_preset",
+            "delivery/mkp/presets/A1-fast.toml",
+            &sha,
+            Some(text.len() as u64),
+        )
+        .unwrap();
+        sha
+    }
+
+    fn entry(sha: &str) -> RecoveryEntry {
+        let provenance: LocalProvenance = serde_json::from_value(serde_json::json!({
+            "path": "presets-local/A1-fast.toml",
+            "kind": "download",
+            "cloudFile": "A1-fast.toml",
+            "sourceSha256": sha,
+            "at": 1
+        }))
+        .unwrap();
+        RecoveryEntry {
+            id: "r-test".to_owned(),
+            path: "presets-local/A1-fast.toml".to_owned(),
+            file_name: "A1-fast.toml".to_owned(),
+            deleted_at: 1,
+            provenance: Some(provenance),
+            has_origin: false,
+            preset_identity: None,
+            snapshot: Default::default(),
+        }
+    }
+
+    #[test]
+    fn purge_removes_unreferenced_delivery_cache_but_keeps_live_reference() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let user = root.join("user");
+        std::fs::create_dir_all(user.join("presets-local")).unwrap();
+        let sha = seed_delivery_cache(root, "body");
+        let e = entry(&sha);
+
+        /* 本地仍有同名来源文件引用 ⇒ 缓存不动 */
+        let version = preset::model::SourceRef {
+            file: Some("delivery/mkp/presets/A1-fast.toml".to_owned()),
+            ..Default::default()
+        };
+        let text = runtime::provenance::copy_from_cloud("body", version.clone(), version);
+        crate::fsx::atomic::atomic_write(&user.join("presets-local/B.toml"), text.as_bytes())
+            .unwrap();
+        cleanup_delivery_cache_for(root, &user, &e, None);
+        assert!(
+            runtime::delivery_index::entry(root, "delivery/mkp/presets/A1-fast.toml").is_some(),
+            "还有本地文件引用同一云端文件时保留缓存"
+        );
+
+        /* 本地引用消失 ⇒ 索引条目移除、内容按引用清理 */
+        std::fs::remove_file(user.join("presets-local/B.toml")).unwrap();
+        cleanup_delivery_cache_for(root, &user, &e, None);
+        assert!(
+            runtime::delivery_index::entry(root, "delivery/mkp/presets/A1-fast.toml").is_none(),
+            "回收站永久删除后，无任何引用的交付缓存应被清理"
+        );
+        /*
+         * 内容仓库里的字节由 content::gc 按保留期 / 份数阈值异步回收（刚写入的新字节
+         * 不立刻删）；这里不把「没立刻消失」当成失败。
+         */
+        let _ = sha;
+    }
 }

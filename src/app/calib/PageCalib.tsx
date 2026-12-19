@@ -39,7 +39,7 @@ import { useT, type StringKey } from '../../i18n'
 import {
   activeForSelection,
   localActiveForSelection,
-  selectionFromActive,
+  useActiveSelection,
 } from '../home/activeSelection'
 import { activateFile, useActivePreset, useActivePresetReady } from '../state/appState'
 import { useCatalog } from '../home/useCatalog'
@@ -54,7 +54,6 @@ import {
 } from './calibAxes'
 import { presetForCalibration, useCalibration } from './useCalibration'
 import { usePreset } from './usePreset'
-import type { Selection } from '../home/MachinePicker'
 import CalibReadings from './CalibReadings'
 /* 测试模型那一屏的合影：**界面自带素材**（不进 Catalog / Delivery）。
    与首页第五步用的是同一张，取图那一步（浅 / 深两张）收在 `heroPileSource` 里 */
@@ -76,8 +75,6 @@ import s from './PageCalib.module.css'
 /* ★ 这两个是**生成器里的键**（`THEMES['浅色' | '深色']`），不是界面上给人看的字 ——
    它必须原样是中文，换语言也不能动。界面上的说法另走 `calib.theme.*`。 */
 const PLATE_THEME_OF = { dark: '深色', light: '浅色' } as { dark: string; light: string }
-
-const EMPTY: Selection = { brand: null, model: null, variant: null }
 
 type Step = 'z' | 'xy' | 'models'
 
@@ -174,40 +171,29 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
   /* 测试模型那张合影：白件在深底上要暗一档，所以深浅各一张位图（见 heroPile.ts） */
   const pile = heroPileSource(isDark)
   const [step, setStep] = useState<Step>(initialStep ?? 'z')
-  const [sel, setSel] = useState<Selection>(EMPTY)
-  /* 「先回『选择机型』……」只在没有基准**成为事实**之后才许出现 ——
-     挂载初期选择还在路上（目录/底账没回来），这时候那句提示是错的建议，
-     而且数据一到它又得消失，页脚就这么闪一下。 */
-  const [noSelection, setNoSelection] = useState(false)
 
   const catalog = useCatalog()
 
   /*
-   * 对准「正在使用的那一条」（AppState 的 activePreset 格）—— 与首页同一套反填。
-   * 底账从唯一客户端订阅：应用 / 撤销 / 删除一发生这里同帧换基准，
-   * 不需要回页签对账（第一轮的 selCache + 回页签补丁已拆，见 docs/APP-STATE.md）。
-   * 首读没落地前不动选择 —— 那时的 null 是"还没读到"，不是"没有已应用"。
+   * 对准「正在使用的那一条」（AppState 的 activePreset 格）—— 与首页共用
+   * `useActiveSelection`：底账有值反填、底账被撤（删除 / 撤销使用中那份）清空，
+   * 不拿旧基准冒充。`synced` 之前不把"还没读到"当"没有选择"。
    */
   const activeEntry = useActivePreset()
   const activeReady = useActivePresetReady()
-  useEffect(() => {
-    if (!activeReady || catalog.machines.length === 0) return
-    const next = selectionFromActive(catalog.machines, activeEntry)
-    if (next !== null) {
-      setSel(next)
-    } else {
-      /* 底账里没有已应用：残留的选择一并撤掉，别拿旧基准冒充 */
-      setSel((prev) => (prev.model === null ? prev : EMPTY))
-      setNoSelection(true)
-    }
-  }, [activeReady, activeEntry, catalog.machines])
-
-  /* 真选上了就撤掉「没有基准」那句 */
-  useEffect(() => {
-    if (sel.model !== null && sel.variant !== null) {
-      setNoSelection(false)
-    }
-  }, [sel])
+  const {
+    selection: sel,
+    setSelection: setSel,
+    synced,
+  } = useActiveSelection(
+    catalog.machines,
+    activeEntry,
+    activeReady && catalog.machines.length > 0,
+  )
+  /* 「先回『选择机型』……」只在没有基准**成为事实**之后才许出现 ——
+     挂载初期选择还在路上（目录/底账没回来），这时候那句提示是错的建议，
+     而且数据一到它又得消失，页脚就这么闪一下。 */
+  const noSelection = synced && sel.model === null
 
   /*
    * **校准的基准**只认「正在使用 + 本机那份」（与首页两张校准卡同一条判据，
@@ -472,7 +458,7 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
       }
       activateFile(row.fileName, row.ref)
     },
-    [catalog.machines, dirty, sel.model, sel.variant],
+    [catalog.machines, dirty, sel.model, sel.variant, setSel],
   )
 
   const plate = step === 'models' ? null : PLATE[step]

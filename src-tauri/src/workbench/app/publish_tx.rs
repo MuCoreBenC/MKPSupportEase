@@ -254,35 +254,16 @@ fn push_once(
     }
 }
 
-/// **预演**：说清"真发会写出什么、第几号"，但**一个字节都不写**。
+/// **预演**：说清"真发会写出什么、下一号"，但**一个字节都不写**。
 ///
-/// 只读三处：账本（[`publish_book::inspect`] 已在调用方读过）、盘上 catalog、
+/// 只读三处：当前分支账本（[`publish_book::inspect`] 已在调用方读过）、盘上 catalog、
 /// 内存里那份 `Book`。`plan_publish` 用 ==**生成前**== 的 delivery 算一遍 ——
-/// 所以它给出的差异是"和现在盘上相比"，与真发布前的样子一致；不 generate，
+/// 所以它给出的差异是"和现在盘上相比"，与真发前的样子一致；不 generate，
 /// 也就不存在"预演顺手把产物刷新了"。
-/// 定号基准：远端主分支上那一号，以及读它时出的错（读不到才降级到本机账本）。
-///
-/// 打包成一个结构，是为了让预演与真发拿到的是**同一份**判断，
-/// 也免得 [`plan_only`] 的参数表长到看不清哪个是哪个。
-struct MainBasis<'a> {
-    tag: Option<String>,
-    error: Option<&'a str>,
-}
-
-/// 由主分支最新 Tag 派生下一个 preset Tag：`preset-v0.19.1.8` → `preset-v0.19.1.9`。
-/// 无主分支 Tag 时用 `preset-v0.0.1.0` 作第一条。只解析 Tag 自身的系列序号，不读旧账本。
-fn next_preset_tag(main_tag: Option<&str>) -> String {
-    let Some(tag) = main_tag else {
-        return "preset-v0.0.1.0".to_owned();
-    };
-    let core = tag.strip_prefix("preset-v").unwrap_or(tag);
-    let parts: Vec<&str> = core.split('.').collect();
-    if parts.len() == 4 {
-        if let Ok(n) = parts[3].parse::<u64>() {
-            return format!("preset-v{}.{}.{}.{}", parts[0], parts[1], parts[2], n + 1);
-        }
-    }
-    format!("preset-v{core}.1")
+/// 定号基准只来自当前分支的账本与目录索引（不依赖 `origin/main`）。
+fn planned_next_tag(root: &std::path::Path) -> String {
+    super::publish_book::next_publish_tag(root)
+        .unwrap_or_else(|| crate::runtime::asset_release::next_line_tag(std::iter::empty()))
 }
 
 fn plan_only(
@@ -292,10 +273,7 @@ fn plan_only(
     passed: usize,
     failed: usize,
     opts: &TxOptions,
-    main: &MainBasis<'_>,
 ) -> Result<PublishTxReport, AppError> {
-    let main_tag = main.tag.as_deref();
-    let main_error = main.error;
     let (c, d, _) = state(ctx)?;
     // 装渲染器：发布要判"产物是否跟上源"，走的是 `build_state`（2026-11-01）
     let probe = super::build::renderer_for(ctx);
@@ -305,14 +283,14 @@ fn plan_only(
         .map(|p| p.join("assets"))
         .unwrap_or_else(|| root.to_path_buf());
 
-    /* 预演只报"下一次的正式 Tag"（与真发同一处口径：主分支 Tag 的系列序号 +1）。 */
+    /* 预演只报“下一次的正式 Tag”（与真发同一处口径：统一版本规划）。 */
+    let planned = planned_next_tag(root);
     let (line, next_tag) = match &book_state {
-        super::publish_book::State::NoBook => (
-            super::publish_book::DEFAULT_LINE.to_owned(),
-            next_preset_tag(main_tag),
-        ),
+        super::publish_book::State::NoBook => {
+            (super::publish_book::DEFAULT_LINE.to_owned(), planned)
+        }
         super::publish_book::State::InSync(b) | super::publish_book::State::Stale(b) => {
-            (b.catalog_id.clone(), next_preset_tag(main_tag))
+            (b.catalog_id.clone(), planned)
         }
     };
 
@@ -407,11 +385,6 @@ fn plan_only(
             ));
             if bytes_same && !first {
                 s.push_str("。字节没变 —— 这次要发的是目录身份 / 发布戳 / 账本的更新");
-            }
-            if let Some(err) = main_error {
-                s.push_str(&format!(
-                    "。读不到远端主分支（{err}），这个号是按本机账本算的 —— 主分支可能已经更靠前"
-                ));
             }
             s.push_str("。（演练：未写入任何文件）");
             s
@@ -589,34 +562,16 @@ fn run_inner(
     }
 
     /*
-     * ⓪½ **定号基准**：远端主分支上那一号（作者 2026-12-07：「发布的时候比主分支的
-     * 多一个」）。这里先 fetch 一次 —— 不 fetch 的 `origin/main` 是上次拉到的样子，
-     * 拿它定号会定小一个号。
+     * ⓪½ **定号基准**：只读当前功能分支盘上的发布账本与目录索引（不依赖 `origin/main`）。
+     * 功能分支是正常发布分支，不需要合并/切换 main，也不需要先 fetch 主分支才能定下一版本。
      *
-     * 拉不到就**降级**到本机账本（`Book::next_after`），并在回执里把那句话说出去；
-     * 不因为一次网络抖动把整次发布挡在门口（后面的 push 会自己再报一次）。
-     *
-     * ★ **预演不 fetch**（`--dry-run` 的承诺是零写入，fetch 也会动 `.git/refs`）：
-     * 它读的是上次 fetch 到的 `origin/main`，与真发那一刻可能差一次推送；
-     * 真发自己会先 fetch，所以"预演说第几号、真发就第几号"这条只在同一网络状态下成立。
+     * 预演（`--dry-run`）保持零写入；真发同样按当前分支账本/目录定号，两者同一口径。
      */
-    let git = super::git::Git::at_repo_root();
-    let fetched = if opts.dry_run {
-        Ok(())
-    } else {
-        git.fetch("origin")
-    };
-    let (main_tag, main_error) = match fetched
-        .and_then(|()| super::publish_book::main_line_tag(&git, super::publish_book::MAIN_REF))
-    {
-        Ok(v) => (v, None),
-        Err(e) => (None, Some(e.to_string())),
-    };
 
     // ① 审计：唯一入口判定器（与工作台界面的闸、cargo test 判据同一个函数）。
     //    ★ 调**锁无关内核** `audit_with`，不是 `publish_audit` —— 事务跑在 `with_ctx_mut` 里，
     //    那个入口会再取一次（不可重入的）锁 = 自锁挂死（2026-10-04 真机卡死的根因）。
-    let audit = super::audit::audit_with(ctx, main_tag.clone())?;
+    let audit = super::audit::audit_with(ctx)?;
     let passed = audit
         .items
         .iter()
@@ -686,18 +641,7 @@ fn run_inner(
      * 盘上一个字节都不动（判据见 `fault_tests::f9`）。
      */
     if opts.dry_run {
-        return plan_only(
-            ctx,
-            &root,
-            book_state,
-            passed,
-            failed,
-            opts,
-            &MainBasis {
-                tag: main_tag.clone(),
-                error: main_error.as_deref(),
-            },
-        );
+        return plan_only(ctx, &root, book_state, passed, failed, opts);
     }
 
     let before = catalog_fingerprints(&root.join(super::delivery::NEW_CATALOG_FILE));
@@ -757,27 +701,23 @@ fn run_inner(
     })?;
 
     /*
-     * ★ **分配这一代的发布序号**（唯一分配点，`publish_book` 文件头有完整规则）。
+     * ★ **分配这一代的发布 Tag**（唯一分配点，`publish_book` 文件头有完整规则）。
      *
-     * - 基准是**远端主分支上那一号 + 1**（`main_serial`，上面 fetch 完读的）；
-     * - 读不到主分支才降级：`max(本机账本, 盘上 catalog) + 1`
-     *   （盘上更大说明上次写到 catalog 就断了，那一号已经露出去了，绝不复用）；
-     * - 账本不在、主分支也读不到 = 这条线第一次发布，`1` 号。
+     * - 依据只有**当前分支盘上的发布账本 + 目录索引**（不读 `origin/main`）；
+     * - 新版本系列从当前客户端版本基准起递增，旧账本 entries 原样保留；
+     * - 没有账本/目录信号时 `next_publish_tag` 返回未知，不编旧 `preset-v0.0.1.0`。
      *
      * ★ 生成**不走到这里**（`generate_with` 沿用盘上身份，见 `delivery::write_catalog_json`），
      * 所以"改了 TOML 又生成一遍"不会白白吃掉一个号。
      */
-    /* 正式 Tag 从主分支最新 Tag 派生（系列序号 +1），不读任何旧序号字段。 */
+    /* 正式 Tag 由统一版本规划得出（当前分支账本/目录；新序列从当前客户端基准递增）。 */
+    let next_tag = planned_next_tag(&root);
     let identity = match &book_state {
-        super::publish_book::State::NoBook => super::delivery::PublishIdentity::new_line(
-            super::publish_book::DEFAULT_LINE,
-            next_preset_tag(main_tag.as_deref()),
-        ),
+        super::publish_book::State::NoBook => {
+            super::delivery::PublishIdentity::new_line(super::publish_book::DEFAULT_LINE, next_tag)
+        }
         super::publish_book::State::InSync(b) | super::publish_book::State::Stale(b) => {
-            super::delivery::PublishIdentity::new_line(
-                b.catalog_id.clone(),
-                next_preset_tag(main_tag.as_deref()),
-            )
+            super::delivery::PublishIdentity::new_line(b.catalog_id.clone(), next_tag)
         }
     };
 
@@ -791,21 +731,24 @@ fn run_inner(
         super::audit::assert_release_identity(&book_state, line, Some(disk))?;
     }
 
+    let git = match repo_root.as_deref() {
+        Some(root) => super::git::Git::open(root),
+        None => super::git::Git::at_repo_root(),
+    };
+    /*
+     * **sourceCommit**：本次发布所基于的源码提交（发布开始时 HEAD）。
+     * 发布提交由本事务在它之上创建，因此这里记录的是发布提交的父提交；
+     * 发布提交自身（publishCommit）不可能写进同一笔 commit 的目录/账本里（自引用），
+     * 继续记在发布回执 / publish-history / git 历史中。工作区发布前已要求干净，
+     * 所以 HEAD 就是生成这些产物的源码快照。
+     */
+    let source_commit = git.rev_parse("HEAD").ok().filter(|s| !s.trim().is_empty());
     let meta = super::delivery::PublishMeta {
         stamp: crate::workbench::clock::now_iso8601(),
         channel: "stable".to_owned(),
         version: String::new(),
         identity: Some(identity.clone()),
-        /*
-         * **上一代**那一代目录落库的提交（只读、不联网）。写在账本里只做事后对账：
-         * 这一代自己的 sha 要 commit 之后才存在，而账本必须与目录同笔提交 ⇒ 只能滞后一代。
-         * 读不出来（没有 git / 第一次发布）就照实留空，不编。
-         */
-        commit_sha: super::git::Git::at_repo_root().last_commit_touching(&format!(
-            "{}/{}",
-            super::delivery::DELIVERY_DIR_REL,
-            super::delivery::NEW_CATALOG_FILE
-        )),
+        commit_sha: source_commit,
     };
     /*
      * ★ **落地**：manifest → catalog → source → 账本，一次跑完，且**全都在下面 stage 之前**。
@@ -877,10 +820,6 @@ fn run_inner(
     };
 
     // ④ 本地 git：白名单 stage → commit → push。
-    let git = match repo_root {
-        Some(root) => super::git::Git::open(root),
-        None => super::git::Git::at_repo_root(),
-    };
     let branch = git.branch()?;
     report.branch = Some(branch.clone());
 
@@ -903,7 +842,7 @@ fn run_inner(
      * ★ **"上一笔 commit 还没推出去"的幂等恢复**（2026-10-28）。
      *
      * 场景：上次 commit 成功、push 失败（断网 / token 过期 / 远端拒绝）。这时本地 HEAD
-     * 已经带着正式 Tag 的目录与账本，只是远端主分支还停在上一代 Tag。
+     * 已经带着正式 Tag 的目录与账本，只是远端当前功能分支还停在上一代 Tag。
      *
      * 若照常往下走，会出现两件事都很糟：
      * - 内容没变 ⇒ `!has_staged()` ⇒ 回"产物无变化"，**账本却已经是 N** —— 用户以为没发成，

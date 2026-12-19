@@ -205,7 +205,7 @@ pub struct AssetRelease {
     pub asset_key: String,
     /// 正式身份：`preset-v…` / `slicer-v…`
     pub tag: String,
-    /// Tag 对应的提交身份，便于追溯
+    /// 该版本发布时所基于的源码提交（sourceCommit，发布提交的父提交），便于追溯
     pub commit_sha: String,
     /// 可读版本号，如 `0.19.1.8` / `3`
     pub version: String,
@@ -574,6 +574,19 @@ impl Catalog {
         self.asset_releases
             .iter()
             .filter(|r| !r.tag.is_empty())
+            .map(|r| r.tag.clone())
+            .collect()
+    }
+
+    /// **当前资产自己的**正式 Tag 集合（版本判定只能用这一格；别的资产升级不代表这份有新版本）。
+    pub fn asset_tags_for(
+        &self,
+        kind: AssetKind,
+        asset_key: &str,
+    ) -> std::collections::BTreeSet<String> {
+        self.asset_releases
+            .iter()
+            .filter(|r| r.asset_kind == kind && r.asset_key == asset_key && !r.tag.is_empty())
             .map(|r| r.tag.clone())
             .collect()
     }

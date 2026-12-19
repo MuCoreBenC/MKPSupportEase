@@ -51,18 +51,54 @@ function compare(a: SemVer, b: SemVer): number {
   return a.pre.seq === b.pre.seq ? 0 : a.pre.seq > b.pre.seq ? 1 : -1
 }
 
+function semanticParts(raw: string): number[] | null {
+  const core = raw.trim().replace(/^v/, '').split('-')[0]
+  const parts = core.split('.')
+  if (parts.length < 3 || parts.length > 4) return null
+  const nums = parts.map((p) => (/^\d+$/.test(p) ? Number(p) : NaN))
+  if (nums.some((n) => !Number.isFinite(n))) return null
+  return nums
+}
+
+/** 旧切片器日期版本：`YYYYMMDD` 或 `YYYYMMDD.N` */
+function legacyDateParts(raw: string): { date: string; rev: number } | null {
+  const [date, revRaw] = raw.trim().split('.')
+  if (date === undefined || !/^\d{8}$/.test(date)) return null
+  const month = Number(date.slice(4, 6))
+  const day = Number(date.slice(6, 8))
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null
+  if (revRaw === undefined) return { date, rev: 1 }
+  if (!/^\d+$/.test(revRaw)) return null
+  return { date, rev: Number(revRaw) }
+}
+
 /**
- * 发布版本先后（0.0.20.6 < 0.0.20.8）。
+ * 发布版本先后（0.0.20.6 < 0.0.20.8，0.0.20.x > 0.0.6.x）。
  *
- * 预设资产用四段数字，客户端版本用三段 + `-preview.N`；两套都按数字段比，
- * 不按字符串排。认不出来返回 0，绝不猜一个方向。
+ * 预设资产用四段语义数字，客户端版本用三段 + `-preview.N`；旧切片器日期版本
+ * （`20261218[.N]`）保留原身份但排在语义系列之后，不混进新语义序列。
+ * 认不出来返回 0，绝不猜一个方向。
  */
 export function compareReleaseVersions(a: string, b: string): number {
-  const left = a.trim().replace(/^v/, '').split('-')[0].split('.')
-  const right = b.trim().replace(/^v/, '').split('-')[0].split('.')
-  if (left.length < 3 || right.length < 3) return 0
-  const numsL = left.map((p) => (/^\d+$/.test(p) ? Number(p) : NaN))
-  const numsR = right.map((p) => (/^\d+$/.test(p) ? Number(p) : NaN))
+  const semL = semanticParts(a)
+  const semR = semanticParts(b)
+  if (semL !== null && semR !== null) {
+    for (let i = 0; i < Math.max(semL.length, semR.length); i++) {
+      const diff = (semL[i] ?? 0) - (semR[i] ?? 0)
+      if (diff !== 0) return diff > 0 ? 1 : -1
+    }
+    return 0
+  }
+  if (semL !== null && semR === null) return legacyDateParts(b) === null ? 0 : 1
+  if (semL === null && semR !== null) return legacyDateParts(a) === null ? 0 : -1
+  const dateL = legacyDateParts(a)
+  const dateR = legacyDateParts(b)
+  if (dateL !== null && dateR !== null) {
+    if (dateL.date !== dateR.date) return dateL.date > dateR.date ? 1 : -1
+    return dateL.rev === dateR.rev ? 0 : dateL.rev > dateR.rev ? 1 : -1
+  }
+  const numsL = a.trim().replace(/^v/, '').split('.').map((p) => (/^\d+$/.test(p) ? Number(p) : NaN))
+  const numsR = b.trim().replace(/^v/, '').split('.').map((p) => (/^\d+$/.test(p) ? Number(p) : NaN))
   if (numsL.some((n) => !Number.isFinite(n)) || numsR.some((n) => !Number.isFinite(n))) return 0
   for (let i = 0; i < Math.max(numsL.length, numsR.length); i++) {
     const diff = (numsL[i] ?? 0) - (numsR[i] ?? 0)

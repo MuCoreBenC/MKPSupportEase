@@ -6003,3 +6003,12 @@ text_ja = "このプリセットはソースの再構築が不要です。更新
 params = []
 note = "替换入口收到 NormalUpdate 决策时拒绝；客户端会自动接普通更新，这一句只作兜底"
 
+
+["ui.ipc.catalog.catalogNotReady"]
+code = "E_CATALOG_NOT_READY_001"
+text = "云端目录还没准备好（缺少发布身份或发布索引），请先刷新目录"
+text_en = "The cloud catalog isn't ready yet (missing release identity or release index); refresh the catalog first"
+text_zh_tw = "雲端目錄還沒準備好（缺少發布身分或發布索引），請先重新整理目錄"
+text_ja = "クラウドカタログの準備ができていません（リリース ID またはリリース索引が欠けています）。先にカタログを更新してください"
+params = []
+note = "下载 / 切换分支 / 替换前目录缺少签约上下文；拒绝写残缺来源记录"

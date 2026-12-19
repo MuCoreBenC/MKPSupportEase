@@ -4,7 +4,7 @@
 //! { "tagSchema": 2, "catalogId": "support-ease", "latestTag": "preset-v0.19.1.8",
 //!   "entries": [ { "tag": "...", "contentDigest": "<sha256>", "publishedAt": "..." } ],
 //!   "catalogHash": "<catalog.json 全文 sha256>",
-//!   "commitSha": "<上一代目录落库的提交>" }
+//!   "commitSha": "<本次发布所基于的源码提交（发布提交的父提交）>" }
 //! ```
 //!
 //! 身份是 Tag，完整性是 SHA。**没有序号、没有兼容 getter、不读旧格式**。
@@ -47,6 +47,8 @@ pub struct Book {
     pub entries: Vec<TagEntry>,
     #[serde(default)]
     pub catalog_hash: String,
+    /// 本次发布所基于的源码提交（发布提交的父提交；功能分支干净工作区时为 HEAD）。
+    /// 不记录发布提交自身（自引用），发布提交见发布回执 / publish-history。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commit_sha: Option<String>,
 }
@@ -180,32 +182,81 @@ pub fn inspect(delivery_root: &Path, catalog_file: &str) -> Result<State, AppErr
     })
 }
 
-pub const MAIN_REF: &str = "main";
-pub const MAIN_CATALOG_REL: &str = "preset-data/production/delivery/catalog.json";
-
-/// 远端主分支那份目录的最新正式 Tag。
-pub fn main_line_tag(git: &super::git::Git, branch: &str) -> Result<Option<String>, AppError> {
-    let Some(text) = git.file_at(&format!("origin/{branch}"), MAIN_CATALOG_REL)? else {
-        return Ok(None);
-    };
-    tag_of_catalog(&text)
-}
-
-/// 目录 JSON 里的最新 Tag（assetReleases[].tag 字典序最大）。
+/// 目录 JSON 里的最新 Tag —— 按**版本身份**（语义版本 > 旧日期版本）取最大，
+/// 不拿字符串字典序（`0.0.6.5` 字典序会压过 `0.0.20.0`）。
 pub fn tag_of_catalog(text: &str) -> Result<Option<String>, AppError> {
     let value: serde_json::Value = serde_json::from_str(text).map_err(|e| {
-        AppError::corrupted("主分支那份 catalog.json 不是合法 JSON").with_detail(e.to_string())
+        AppError::corrupted("目录 catalog.json 不是合法 JSON").with_detail(e.to_string())
     })?;
     Ok(value
         .get("assetReleases")
         .and_then(serde_json::Value::as_array)
         .and_then(|a| {
             a.iter()
-                .filter_map(|r| r.get("tag").and_then(serde_json::Value::as_str))
-                .filter(|t| !t.is_empty())
-                .max()
-                .map(str::to_owned)
+                .filter_map(|r| {
+                    let tag = r.get("tag").and_then(serde_json::Value::as_str)?;
+                    if tag.is_empty() {
+                        return None;
+                    }
+                    let version = r
+                        .get("version")
+                        .and_then(serde_json::Value::as_str)
+                        .or_else(|| {
+                            tag.strip_prefix("preset-v")
+                                .or_else(|| tag.strip_prefix("slicer-v"))
+                                .or_else(|| tag.strip_prefix("slicer-"))
+                        })
+                        .unwrap_or(tag);
+                    Some((tag, version))
+                })
+                .max_by(|a, b| crate::runtime::asset_release::compare_versions_any(a.1, b.1))
+                .map(|(tag, _)| tag.to_owned())
         }))
+}
+
+/// **下一次正式发布将写入的行级 Tag**：保留旧账本历史，新系列从当前客户端版本基准起
+/// 与目录资产批次版本对齐（`preset-v0.0.20.N`），不再回退旧的 `preset-v0.0.1.0`。
+///
+/// ★ 定号依据只有**当前分支盘上的账本 + 目录索引**，不依赖 `origin/main`
+/// （功能分支是正常发布分支，不需要先合并 main 才能定下一版本）。
+/// 无任何目录/账本信号时返回 `None`（真正未知，不编一个号）。
+pub fn next_publish_tag(delivery_root: &Path) -> Option<String> {
+    let book = load(delivery_root).ok().flatten();
+    let catalog = std::fs::read(delivery_root.join("catalog.json"))
+        .ok()
+        .and_then(|b| crate::runtime::Catalog::parse(&b).ok());
+    if book.is_none() && catalog.is_none() {
+        return None;
+    }
+    let mut seen: Vec<String> = Vec::new();
+    if let Some(book) = book.as_ref() {
+        seen.extend(book.entries.iter().map(|e| e.tag.clone()));
+        if let Some(t) = book.latest_tag.as_ref() {
+            if !seen.contains(t) {
+                seen.push(t.clone());
+            }
+        }
+    }
+    /* 目录里已算出本代批次版本且账本还没记上 ⇒ 发布它就是这一号（与资产条目对齐）。 */
+    if let Some(cat) = catalog.as_ref() {
+        if let Some(version) = crate::runtime::asset_release::next_batch_version(cat) {
+            let candidate = crate::runtime::asset_release::tag_of(
+                crate::runtime::catalog::AssetKind::Mkp,
+                &version,
+            );
+            if !seen.iter().any(|t| t == &candidate) {
+                return Some(candidate);
+            }
+        }
+    }
+    /* 其余情况（同批次仅元数据变化 / 准备下一批）在当前基准系列内递增。 */
+    let mut all_tags = seen;
+    if let Some(cat) = catalog.as_ref() {
+        all_tags.extend(cat.asset_releases.iter().map(|r| r.tag.clone()));
+    }
+    Some(crate::runtime::asset_release::next_line_tag(
+        all_tags.iter().map(String::as_str),
+    ))
 }
 
 #[cfg(test)]
@@ -269,5 +320,87 @@ mod tests {
             tag_of_catalog(json).unwrap().as_deref(),
             Some("preset-v0.21.1.0")
         );
+    }
+
+    #[test]
+    fn tag_of_catalog_ranks_semver_above_old_and_date_tags() {
+        let json = r#"{"assetReleases":[
+            {"tag":"preset-v0.0.6.5","version":"0.0.6.5"},
+            {"tag":"slicer-20261218.9","version":"20261218.9"},
+            {"tag":"preset-v0.0.20.0","version":"0.0.20.0"},
+            {"tag":"slicer-v0.0.20.1","version":"0.0.20.1"}
+        ]}"#;
+        assert_eq!(
+            tag_of_catalog(json).unwrap().as_deref(),
+            Some("slicer-v0.0.20.1"),
+            "新语义版本排在最前，不被旧 0.0.6 或日期串的字典序误导"
+        );
+    }
+
+    #[test]
+    fn next_publish_tag_preserves_old_history_and_starts_new_series() {
+        let d = tmp();
+        let mut book = Book::new_line(DEFAULT_LINE);
+        book.record("preset-v0.0.1.0", "old-digest", "2026-12-18T00:00:00Z")
+            .unwrap();
+        save(d.path(), &book).unwrap();
+
+        let next = next_publish_tag(d.path()).expect("有账本信号");
+        assert_eq!(next, "preset-v0.0.20.0", "旧系列不参与递增，新系列从 0 起");
+
+        book.catalog_hash = "h1".to_owned();
+        book.record(&next, "h1", "2026-12-19T00:00:00Z").unwrap();
+        save(d.path(), &book).unwrap();
+        let reloaded = load(d.path()).unwrap().unwrap();
+        assert!(
+            reloaded.entries.iter().any(|e| e.tag == "preset-v0.0.1.0"),
+            "旧账本条目保留"
+        );
+        assert!(reloaded.entries.iter().any(|e| e.tag == "preset-v0.0.20.0"));
+        assert_eq!(
+            next_publish_tag(d.path()).as_deref(),
+            Some("preset-v0.0.20.1"),
+            "同一新系列内继续递增"
+        );
+    }
+
+    #[test]
+    fn next_publish_tag_uses_existing_unbooked_catalog_batch() {
+        let d = tmp();
+        let mut book = Book::new_line(DEFAULT_LINE);
+        book.record("preset-v0.0.1.0", "old", "t1").unwrap();
+        save(d.path(), &book).unwrap();
+        let catalog = serde_json::json!({
+            "catalogSchema": 1,
+            "revision": "r1",
+            "catalogId": "support-ease",
+            "publishedAt": "2026-12-19T00:00:00Z",
+            "files": [],
+            "assetReleases": [{
+                "assetKind": "mkp",
+                "assetKey": "A1/FAST",
+                "tag": "preset-v0.0.20.0",
+                "version": "0.0.20.0",
+                "commitSha": "c",
+                "sha256": "s",
+                "publishedAt": "2026-12-19T00:00:00Z"
+            }]
+        });
+        crate::fsx::atomic::atomic_write(
+            &d.path().join("catalog.json"),
+            serde_json::to_vec(&catalog).unwrap().as_slice(),
+        )
+        .unwrap();
+        assert_eq!(
+            next_publish_tag(d.path()).as_deref(),
+            Some("preset-v0.0.20.0"),
+            "同步快照已生成的新批次 Tag，账本尚未记上时发布这一号而不是跳号"
+        );
+    }
+
+    #[test]
+    fn next_publish_tag_is_unknown_without_any_signal() {
+        let d = tmp();
+        assert_eq!(next_publish_tag(d.path()), None);
     }
 }

@@ -1361,15 +1361,15 @@ function mockAudit(): Json {
     filesAdded: 12,
     filesChanged: 3,
     filesRemoved: 0,
-    /* 演示桩：假装这条线已经发到第 6 号，这一次是第 7 号 */
+    /* 演示桩：当前目录是 preset-v0.0.20.0，这次会写成 preset-v0.0.20.1 */
     catalogId: 'support-ease',
-    publishTag: "preset-v0.0.1.7",
+    publishTag: 'preset-v0.0.20.1',
     ledgerExists: true,
     identityNow: 'support-ease',
-    tagNow: 6,
-    /* 桩里假装这次真有变化（演示"第 7 号"那条路；noChange 那条路要真后端才验得到） */
+    tagNow: 'preset-v0.0.20.0',
+    /* 桩里假装这次真有变化（noChange 那条路要真后端才验得到） */
     nothingToPublish: false,
-    minVersion: '0.0.1',
+    minVersion: '0.0.6',
     canPublish: !items.some((i) => i.severity === 'blocker' && i.status === 'fail'),
   }
 }

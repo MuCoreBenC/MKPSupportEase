@@ -2047,7 +2047,14 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
         fileName: behind.fileName,
         machineId,
         versionId,
-        updateDecision: behind.updateDecision ?? null,
+        updateDecision:
+          behind.presetState !== undefined
+            ? behind.presetState.primaryAction === 'rebuild'
+              ? 'replaceLegacy'
+              : behind.presetState.status === 'cannotLocate'
+                ? 'cannotLocate'
+                : 'normalUpdate'
+            : (behind.updateDecision ?? null),
       },
       syncFirst: true,
       locateUnsaved: false,
@@ -2084,6 +2091,12 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
 
   /** 后端机械决策优先；旧后端/演示缺这一格时退回旧 `legacy` 口径。 */
   const updateDecisionOf = (local: LocalPresetFile): 'normalUpdate' | 'replaceLegacy' | 'cannotLocate' => {
+    /* 后端统一状态机优先：动作与原因只认这一份结论。 */
+    if (local.presetState !== undefined) {
+      if (local.presetState.primaryAction === 'rebuild') return 'replaceLegacy'
+      if (local.presetState.status === 'cannotLocate') return 'cannotLocate'
+      return 'normalUpdate'
+    }
     if (local.updateDecision === 'replaceLegacy' || local.updateDecision === 'cannotLocate') {
       return local.updateDecision
     }
@@ -3832,8 +3845,15 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
         releaseVersion: row.releaseVersion ?? null,
         fieldManifestPaths: row.fieldManifestPaths ?? null,
         clientKnownFields: clientKnownFields ?? null,
-        /* 与详情卡同一派生：同一行上的 updateDecision，不另立判据 */
-        updateDecision: row.updateDecision ?? null,
+        /* 与详情卡同一派生：统一状态机的动作，不另立判据 */
+        updateDecision:
+          row.derivedState !== undefined
+            ? row.derivedState.primaryAction === 'rebuild'
+              ? 'replaceLegacy'
+              : row.derivedState.status === 'cannotLocate'
+                ? 'cannotLocate'
+                : 'normalUpdate'
+            : (row.updateDecision ?? null),
       },
       syncFirst,
       locateUnsaved,
@@ -4268,7 +4288,10 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
           : row.origin === 'local' && row.updateBinding === 'paused'
             ? [
                 ...(row.sourceAssetKey != null &&
-                (row.basedOn === 'outdated' || row.basedOn === 'unchanged')
+                (row.derivedState !== undefined
+                  ? row.derivedState.status === 'outdated' ||
+                    row.derivedState.status === 'unchanged'
+                  : row.basedOn === 'outdated' || row.basedOn === 'unchanged')
                   ? ([
                       {
                         id: 'pausedNewVersion',

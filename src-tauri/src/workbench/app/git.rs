@@ -1007,6 +1007,32 @@ mod tests {
         }
     }
 
+    /// ★ CLI 正式发布脚本里的产物白名单必须与 [`STAGE_ALLOWLIST`] 逐条一致 ——
+    /// 两处各写一份，不钉住就会漂移（一边放行、一边拦截，功能分支发布时先卡自己）。
+    #[test]
+    fn cli_publish_allowlist_matches_stage_allowlist() {
+        let script =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/preset-publish.mjs");
+        let text = std::fs::read_to_string(script).expect("读得到 preset-publish.mjs");
+        let start = text
+            .find("const allowed = [")
+            .expect("脚本里应有 allowed 白名单");
+        let rest = &text[start..];
+        let end = rest.find(']').expect("白名单应有闭合 ]");
+        let entries: Vec<&str> = rest[..end]
+            .lines()
+            .filter_map(|line| {
+                let t = line.trim();
+                t.strip_prefix('\'').and_then(|s| s.split('\'').next())
+            })
+            .collect();
+        assert_eq!(
+            entries,
+            STAGE_ALLOWLIST.to_vec(),
+            "CLI 发布产物白名单与工作台 STAGE_ALLOWLIST 不一致"
+        );
+    }
+
     /// 白名单路径**是相对仓库根的前缀**，不是绝对路径（提交时 git 也按仓库根解释）。
     /// 允许的前缀：正式交付面 `preset-data/production/`、预设源 `presets/` 与生成台账 `workbench/`。
     #[test]

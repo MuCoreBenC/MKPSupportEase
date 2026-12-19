@@ -1586,6 +1586,50 @@ export type MetadataRepair =
   | 'identityAlias'
   | 'logicalKey'
   | 'upstream'
+  | 'sourceRecord'
+
+/** 后端统一状态机（`runtime::preset_state`）的状态枚举 */
+export type PresetStateStatus =
+  | 'notDownloaded'
+  | 'current'
+  | 'outdated'
+  | 'unchanged'
+  | 'cloudOlder'
+  | 'elsewhere'
+  | 'unverified'
+  | 'ownAttribution'
+  | 'paused'
+  | 'detached'
+  | 'replaceLegacy'
+  | 'cannotLocate'
+  | 'inconsistent'
+
+/** 唯一主操作：下载 / 更新 / 重建来源 / 无 */
+export type PresetPrimaryAction = 'none' | 'download' | 'update' | 'rebuild'
+
+/**
+ * 后端统一派生的预设状态视图。
+ * 前端只按它做文案与按钮映射，不再自行拼 basedOn / updateDecision / legacy。
+ */
+export interface PresetStateView {
+  status: PresetStateStatus
+  primaryAction: PresetPrimaryAction
+  /** 稳定原因码（contentIncompatible / oldLayout / incompleteSource/未确认原因等） */
+  reasons: string[]
+  versionRelation: BasedOn | null
+  localVersion: string | null
+  sourceVersion: string | null
+  sourceIdentity: string | null
+  cloudSource: string | null
+  catalogRevision: string | null
+  releaseTag: string | null
+  releaseVersion: string | null
+  unverifiedReason: string | null
+  compatibility: string | null
+  metadataRepairs: MetadataRepair[]
+  legacy: boolean
+  cloudFile: string | null
+}
 
 export interface LocalPresetFile {
   /** 相对**用户根**的路径（`presets-local/A1-fast.toml`）—— 读正文 / 应用时把它交回来 */
@@ -1693,6 +1737,8 @@ export interface LocalPresetFile {
   updateBinding?: PresetUpdateBinding
   /** 所属更新线（忽略镜像） */
   track?: PresetTrackKey | null
+  /** 后端统一状态机派生的唯一状态视图 */
+  presetState?: PresetStateView
   /** 旧布局 / 不完整来源的云端下载原件（不自动迁移；更新走替换流程） */
   legacy?: boolean
   /** `oldLayout` / `incompleteSource` */

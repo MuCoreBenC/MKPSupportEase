@@ -10,6 +10,24 @@
 > 铁律在 `AGENTS.md`（精简、必须遵守）。这里是**怎么做**：命令、参数、数据来源、
 > 发布事务的状态顺序、失败恢复与验收。两份不同步时，以 `AGENTS.md` 的约束为准。
 
+## 0.1 版本体系：保留旧系列，新发布走 0.0.20.x
+
+- 版本号代表发布身份，日期只是发布附属信息。
+- 旧 `0.0.6.x` 预设资产、旧 Tag、旧 `slicer-YYYYMMDD[.N]` 日期记录全部原样保留，不删除、不覆盖、不迁移。
+- 新发布基准取当前客户端版本系列（`APP_VERSION` 的 `major.minor.patch`，现为 `0.0.20`），不再取
+  `minClientVersion`（`0.0.6` 只是结构兼容下限，不冒充发布版本）。
+- 一次发布里所有内容变化的资产共享同一批次版本 `0.0.20.N`：MKP 为 `preset-v0.0.20.N`，
+  切片器为 `slicer-v0.0.20.N`；新版本不再生成日期型 Tag。
+- `assetReleases` 只追加、不删旧条目；`publish-tag.json` 保留旧 entries，新系列从
+  `preset-v0.0.20.0` 起递增。普通同步（`reconcile_asset_releases`）与正式发布共用同一规划规则。
+- 客户端历史按版本号从新到旧排序：新语义系列置顶，旧 `0.0.6.x` 其次，旧日期记录保留原标签并排最后。
+- 功能分支是正常发布分支：执行 `preset:publish` 不需要切到或合并 `main`；下一版本只依据当前分支的
+  发布账本与 `catalog.json` 决定，不依赖 `origin/main`。发布提交只包含发布产物白名单（见
+  `git::STAGE_ALLOWLIST`），不会夹带源码改动。
+- `assetReleases[].commitSha` / `publish-tag.json.commitSha` 的语义是 **sourceCommit**：本次发布所基于的
+  源码提交（发布开始时 HEAD，也就是发布提交的父提交）；发布提交自身（publishCommit）记在发布回执 /
+  `publish-history.json` / git 历史里，不写进同一笔提交的目录或账本（自引用无法表示）。
+
 ## 0. 三件事，别混
 
 ```text

@@ -749,12 +749,17 @@ pub fn current_entry(root: &Path) -> Result<Option<SourceEntry>, AppError> {
     }
 
     let stored = super::app_state::preset_source(root)?;
-    let mode = stored.as_ref().map_or(DEFAULT_MODE, |s| s.mode);
-    let branch = stored.as_ref().and_then(|s| s.branch.clone());
+    entry_for_source(stored.as_ref())
+}
+
+/// 按一份选中的源设置算入口（不读盘、不保存）。
+fn entry_for_source(stored: Option<&PresetSource>) -> Result<Option<SourceEntry>, AppError> {
+    let mode = stored.map_or(DEFAULT_MODE, |s| s.mode);
+    let branch = stored.and_then(|s| s.branch.clone());
     if mode == SourceMode::Custom {
         return match stored {
             Some(s) => {
-                let Some(url) = s.custom_url else {
+                let Some(url) = s.custom_url.clone() else {
                     // 选了自定义却没地址 = 用户删了输入框里的字。**不静默回落**到默认源：
                     // 那会让界面显示"用 Gitee"、实际连的是别的地方。
                     return Ok(None);
@@ -777,6 +782,15 @@ pub fn current_entry(root: &Path) -> Result<Option<SourceEntry>, AppError> {
     Ok(mode.builtin_url().map(|url| SourceEntry::Bootstrap {
         url: apply_branch_override(url, branch.as_deref()),
     }))
+}
+
+/// **候选源解析**：切换分支 / 换源前，用「还没保存的那份设置」解析地址并探通，
+/// 成功后由调用方原子落盘；失败时盘上旧源不动。
+pub fn resolve_source_for(root: &Path, source: &PresetSource) -> Result<ResolvedSource, AppError> {
+    let entry = entry_for_source(Some(source))?
+        .ok_or_else(|| AppError::not_implemented(messages::text("ui.runtime.source.452", &[])))?;
+    let resolved = resolve_entry(entry)?.with_mode(source.mode);
+    Ok(resolved.with_internal_root(root))
 }
 
 /// **当前生效的源身份**（`平台#仓库@分支` 那个结构的原身）。
@@ -878,6 +892,16 @@ pub fn resolve_source(root: &Path) -> Result<ResolvedSource, AppError> {
     let mode = current_mode(root)?;
     let resolved = resolve_entry(entry)?.with_mode(mode);
     Ok(resolved.with_internal_root(root))
+}
+
+/// 当前源（未保存候选）的身份 —— 与 [`current_identity`] 同一套判据，不读盘。
+pub fn identity_of_source(source: &PresetSource) -> Option<SourceIdentity> {
+    let entry = entry_for_source(Some(source)).ok().flatten()?;
+    let url = match entry {
+        SourceEntry::Bootstrap { url } => url,
+        SourceEntry::Custom { url, resolved, .. } => resolved.unwrap_or(url),
+    };
+    super::source_identity::parse_identity(&url)
 }
 
 /// **探一次当前这个源**：解析入口 + 真去取一次 catalog。

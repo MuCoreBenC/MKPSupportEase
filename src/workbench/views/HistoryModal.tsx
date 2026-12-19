@@ -224,7 +224,7 @@ export default function HistoryModal({ onClose }: Props) {
                     )}
                   </div>
                   <div className={h.meta}>
-                    {/* 那一次发的是第几号（2026-10-29）：老记录没有这两格 ⇒ 照实不显示。
+                    {/* 那一次发的正式 Tag：老记录没有这两格 ⇒ 照实不显示。
                         「16 → 17」一起摆：只看一个数答不了「这次往前走了没有」 */}
                     {r.publishTag && (
                       <span>

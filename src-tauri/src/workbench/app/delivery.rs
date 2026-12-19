@@ -109,7 +109,7 @@ pub use crate::workbench::paths::{MKP_DIR, MKP_PRESETS_DIR};
 /// **交付根相对发布根的位置**（`preset-data/production/delivery`）。
 ///
 /// 单独具名是因为它不只用于"拼路径"：git 那一层要按它判断
-/// 「HEAD 这笔动过交付目录没有」（幂等恢复）与「上一代是哪一笔」（账本 `commit_sha`）。
+/// 「HEAD 这笔动过交付目录没有」（幂等恢复）与「本次发布基于哪一笔源码提交」（账本 `commit_sha`）。
 /// 两处各写一遍字面量就迟早会有一处漏改。
 pub const DELIVERY_DIR_REL: &str = crate::workbench::paths::DELIVERY_DIR_REL;
 
@@ -1929,10 +1929,11 @@ pub struct PublishMeta {
     /// `publish_tx` 从账本取了号再填进来。传进来的是**已经分配好的**号，
     /// 交付层不自己数数 —— 分配只有一处（见 `publish_book` 文件头）。
     pub identity: Option<PublishIdentity>,
-    /// **上一代**目录落库的那一笔提交（`git log -1 -- preset-data/production/delivery/catalog.json`）。
+    /// **sourceCommit**：本次发布所基于的源码提交（发布开始时 HEAD，完整 SHA）。
     ///
-    /// 只写进账本、只做事后对账 —— 幂等恢复**不读它**（读 `head_touches` + `InSync`），
-    /// 所以它滞后一代、缺失、甚至写错，都不会让发布判据误判。
+    /// 发布事务随后会在它之上创建发布提交（publishCommit），因此这里记录的是发布提交的父提交。
+    /// 只写进目录索引 / 账本，只做事后追溯 —— 幂等恢复**不读它**（读 `head_touches` + `InSync`），
+    /// 所以它缺失、甚至写错，都不会让发布判据误判。
     /// `None` = 第一次发布 / 读不出 git（都照实留空，不编一个 sha）。
     pub commit_sha: Option<String>,
 }
@@ -1995,7 +1996,7 @@ pub struct PublishPlan {
     pub files: usize,
     /// 这一代的目录内容指纹（= `catalog.revision` 的快照，方便回执与账本同源取用）。
     pub revision: String,
-    /// **上一代**（不是这一代）目录落库的那一笔提交 —— 账本只记这个，见
+    /// **sourceCommit**：本次发布所基于的源码提交 —— 见
     /// [`PublishMeta::commit_sha`] 与 `publish_book::Book::commit_sha`。
     pub commit_sha: Option<String>,
 }
@@ -2166,6 +2167,15 @@ pub fn plan_publish(
     new_catalog.published_at = Some(meta.stamp.clone());
     /* 正式交付面的空间身份由生成/发布规则统一写出（与 catalog_from_artifacts 同口径）。 */
     new_catalog.source_channel = Some("official".to_owned());
+    /*
+     * **发布索引只追加、不丢历史**：盘上已有的 assetReleases（旧 0.0.6.x、旧日期切片器
+     * 版本以及之前新系列的批次）必须原样带入，再由 build_releases_for_publish 追加本代批次。
+     */
+    if let Ok(old_bytes) = std::fs::read(delivery_root.join(NEW_CATALOG_FILE)) {
+        if let Ok(old) = crate::runtime::Catalog::parse(&old_bytes) {
+            new_catalog.asset_releases = old.asset_releases;
+        }
+    }
 
     /*
      * **最低客户端版本只有一个来源**：结构规则表（`presets/structure-signatures.toml`）
@@ -2182,7 +2192,7 @@ pub fn plan_publish(
     /* 规则填完后再走旧端兼容投影：与生成器 catalog_from_artifacts 的顺序一致，候选集逐字节稳定。 */
     new_catalog.project_for_delivery();
     /* 正式发布索引：在 revision 快照进 PublishPlan 之前填入，索引进 revision_of，
-    写盘的 catalog 与账本记的是同一代。commitSha 用父提交（与账本滞后一代同口径）。 */
+    写盘的 catalog 与账本记的是同一代。commitSha 用 sourceCommit（发布提交的父提交，即发布开始时 HEAD）。 */
     let releases = crate::runtime::asset_release::build_releases_for_publish(
         &new_catalog,
         meta.commit_sha.as_deref().unwrap_or_default(),
@@ -2394,12 +2404,18 @@ pub fn reconcile_asset_releases(delivery_root: &Path) -> Result<usize, AppError>
     if catalog.asset_releases.is_empty() {
         return Ok(0);
     }
-    let commit_sha = catalog
-        .asset_releases
-        .iter()
-        .rev()
-        .find(|r| !r.commit_sha.is_empty())
-        .map(|r| r.commit_sha.clone())
+    let commit_sha = super::git::Git::at_repo_root()
+        .rev_parse("HEAD")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            catalog
+                .asset_releases
+                .iter()
+                .rev()
+                .find(|r| !r.commit_sha.is_empty())
+                .map(|r| r.commit_sha.clone())
+        })
         .unwrap_or_default();
     let before = catalog.asset_releases.clone();
     let next = crate::runtime::asset_release::build_releases_for_publish(
@@ -4635,5 +4651,64 @@ mod tests {
             "比较不了就该报错，不能当成已生成"
         );
         assert!(delivery_status(&env.delivery, &env.book()).is_err());
+    }
+
+    #[test]
+    fn reconcile_keeps_old_releases_and_appends_new_0020_batch() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let old = crate::runtime::asset_release::make_release(
+            crate::runtime::catalog::AssetKind::Mkp,
+            "A1/FAST",
+            "0.0.6.5",
+            "preset-v0.0.6.5",
+            "old",
+            "sha-a",
+            "2026-12-18T00:00:00Z",
+            Some("0.0.6".to_owned()),
+            None,
+        );
+        let file = crate::runtime::catalog::CatalogFile {
+            kind: crate::runtime::catalog::kind::PRESET.to_owned(),
+            file_name: "A1-fast.toml".to_owned(),
+            path: "delivery/mkp/presets/A1-fast.toml".to_owned(),
+            machine_id: "A1".to_owned(),
+            version_id: "FAST".to_owned(),
+            sha256: Some("sha-a".to_owned()),
+            size: Some(10),
+            ..Default::default()
+        };
+        let catalog = crate::runtime::Catalog {
+            catalog_schema: crate::runtime::catalog::CATALOG_SCHEMA,
+            revision: "r1".to_owned(),
+            published_at: Some("2026-12-18T00:00:00Z".to_owned()),
+            files: vec![file],
+            asset_releases: vec![old.clone()],
+            ..Default::default()
+        };
+        crate::fsx::atomic::atomic_write(
+            &root.join("catalog.json"),
+            catalog.to_pretty_json().unwrap().as_bytes(),
+        )
+        .unwrap();
+        let added = super::reconcile_asset_releases(root).unwrap();
+        assert_eq!(added, 1, "旧内容相同也要为新系列建立 0.0.20.0 基线");
+        let after =
+            crate::runtime::Catalog::parse(&std::fs::read(root.join("catalog.json")).unwrap())
+                .unwrap();
+        assert!(
+            after.asset_releases.contains(&old),
+            "旧 0.0.6.x 条目原样保留"
+        );
+        let base = crate::runtime::asset_release::current_release_base();
+        assert!(after
+            .asset_releases
+            .iter()
+            .any(|r| r.version == format!("{base}.0") && r.tag == format!("preset-v{base}.0")));
+        assert_eq!(
+            super::reconcile_asset_releases(root).unwrap(),
+            0,
+            "同代重复同步不再追加"
+        );
     }
 }

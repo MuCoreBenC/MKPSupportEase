@@ -230,7 +230,7 @@ fn f10_a_catalog_that_outran_the_book_is_pending_publish() {
     let dir = tmp();
     write_catalog(dir.path(), Some("preset-v0.0.1.43"), "rev-43");
     write_book(dir.path(), "preset-v0.0.1.42", "rev-42", b"{}");
-    let plan = super::audit::identity_plan(dir.path(), None);
+    let plan = super::audit::identity_plan(dir.path());
     assert!(plan.pending_publish, "hash 对不上 ⇒ 生成过还没发布");
     assert!(!plan.ledger_out_of_step, "不是错代");
 }

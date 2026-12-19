@@ -8,7 +8,8 @@
  * 按钮文案、禁用、点击动作、行标签、待下清单**全部从这里派生**，页面不再另判一套。
  * 判定表按序、互斥：
  *
- *   进行中                    → 「使用中…」        禁用
+ *   下载进行中                → 「下载中…」        禁用
+ *   应用进行中                → 「使用中…」        禁用
  *   选中的副本正在用          → 「使用中」          禁用
  *   选了另一份副本            → 「使用」            目标 = 那份副本
  *   底账正指这个 combo        → 「正在使用」        禁用
@@ -55,6 +56,8 @@ export interface HomeFacts {
   /** 选中的本地副本正是底账那份（只报状态，不摆能点的「使用」） */
   inUseStatus: boolean
   applying: boolean
+  /** 进行中时在做什么：取文件 / 应用（缺省按应用算） */
+  applyingStage?: 'download' | 'use'
   /** 本次尝试里取回失败的文件名；不落账、不参与持久状态 */
   failedNames: ReadonlySet<string>
 }
@@ -89,19 +92,26 @@ function known(facts: HomeFacts): boolean {
 export function deriveHomeView(facts: HomeFacts): HomeView {
   const ready = known(facts)
   const files = facts.files ?? []
+  const downloaded = facts.downloaded ?? new Set<string>()
+  const stale = facts.stale ?? new Set<string>()
   const presetFile =
     files.find((file) => file.kind === 'mkp_preset')?.fileName ?? facts.presetFileName
 
   const fileState = (fileName: string): FileState => {
     if (!ready) return 'unknown'
     if (facts.failedNames.has(fileName)) return 'failed'
-    if (facts.stale.has(fileName)) return 'stale'
-    if (facts.downloaded.has(fileName)) return 'ready'
     /*
-     * MKP 那份按用户看得见的本机副本判：改名 / 手动放进来的也算已下载
-     * （作者 2026-12-08 改判，两行同名却一个已下载一个未下载是两套口径打架）。
+     * MKP 那份的「已下载」= 用户实际拥有的本地预设存在（`localTwin`），
+     * 不再拿交付区缓存冒充：删掉本地预设后即使缓存还在，也回到待下载。
+     * 缓存只负责让下一次下载 / 使用时少走网络（后端按有效 SHA 复用）。
      */
-    if (fileName === presetFile && facts.localTwin) return 'ready'
+    if (fileName === presetFile) {
+      if (!facts.localTwin) return 'missing'
+      if (stale.has(fileName)) return 'stale'
+      return 'ready'
+    }
+    if (stale.has(fileName)) return 'stale'
+    if (downloaded.has(fileName)) return 'ready'
     return 'missing'
   }
 
@@ -127,7 +137,11 @@ export function deriveHomeView(facts: HomeFacts): HomeView {
 
   let action: HomeAction
   if (facts.applying) {
-    action = { key: 'home.action.applying', disabled: true, mode: 'none' }
+    action = {
+      key: facts.applyingStage === 'download' ? 'home.action.downloading' : 'home.action.applying',
+      disabled: true,
+      mode: 'none',
+    }
   } else if (facts.inUseStatus) {
     action = { key: 'home.action.inUseStatus', disabled: true, mode: 'none' }
   } else if (facts.selectedCustom) {

@@ -2,7 +2,8 @@
  * 发布流程共用辅助（分支守卫、远端状态、快进推送）。
  *
  * 约束：
- * - 只允许当前功能分支；拒绝 main 与 detached HEAD，不 force、不覆盖远端。
+ * - 功能分支是正常发布分支，不需要切到 main / 合并 main；拒绝 main 与 detached HEAD，
+ *   不 force、不覆盖远端。
  * - 推送前核对远端分支是不是本地 HEAD 的祖先（缺对象时只 fetch 到 FETCH_HEAD）；
  *   不是祖先立即停止。
  * - 推送走 `runner.runStep` 实时输出；不再用 spawnSync 整段缓冲等结束。
@@ -43,10 +44,10 @@ export function assertFeatureBranch(repo, { allowMain = false } = {}) {
   const branch = currentBranch(repo)
   if (!branch) throw new Error('当前不在分支上（detached HEAD），拒绝发布')
   if (branch === 'main' && !allowMain) {
-    throw new Error('只允许当前功能分支：禁止在 main 上发布/提交（不碰 main）')
+    throw new Error('请在功能分支上发布（不需要切到 main；main 仅由 PR 推进）')
   }
   if (!/^(feat|fix|refactor|chore|docs|style)\//.test(branch) && !allowMain) {
-    throw new Error(`分支 ${branch} 没有合法功能分支前缀，拒绝发布`)
+    throw new Error(`分支 ${branch} 没有合法功能分支前缀（功能分支是正常发布分支），拒绝发布`)
   }
   return branch
 }

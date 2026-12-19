@@ -61,6 +61,7 @@ export function derivePresetActionOf(
     const detached = isDetachedCopy(row, copiesFollow)
     const paused = row.updateBinding === 'paused'
     const input = {
+      derivedState: row.derivedState,
       basedOn: row.basedOn,
       basedOnFacts: row.basedOnFacts,
       currentReleaseVersion: row.currentReleaseVersion,
@@ -81,21 +82,29 @@ export function derivePresetActionOf(
     }
     const status = updateStatusOf(input)
     const updateModel = deriveUpdateModelOf(input, clientVersion)
+    const decisionsFromBackend = row.derivedState !== undefined
     const replaceLegacy =
       row.scope === 'local' &&
-      row.updateDecision === 'replaceLegacy' &&
+      (decisionsFromBackend
+        ? row.derivedState?.primaryAction === 'rebuild'
+        : row.updateDecision === 'replaceLegacy') &&
       !detached &&
       updateModel.state.kind !== 'blocked'
     const cannotLocateDecision =
       row.scope === 'local' &&
-      row.updateDecision === 'cannotLocate' &&
+      (decisionsFromBackend
+        ? row.derivedState?.status === 'cannotLocate'
+        : row.updateDecision === 'cannotLocate') &&
       !detached &&
       updateModel.state.kind !== 'blocked'
     const pausedNewVersion =
       row.scope === 'local' &&
-      row.updateBinding === 'paused' &&
+      (row.derivedState?.status === 'paused' || row.updateBinding === 'paused') &&
       !row.ownAttribution &&
-      (row.basedOn === 'outdated' || row.basedOn === 'unchanged')
+      (row.derivedState?.status === 'outdated' ||
+        row.derivedState?.status === 'unchanged' ||
+        row.basedOn === 'outdated' ||
+        row.basedOn === 'unchanged')
     return {
       status,
       action: status.action,
