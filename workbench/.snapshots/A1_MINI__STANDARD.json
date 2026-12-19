@@ -53,6 +53,8 @@
   "wiping.glue_group_wait_threshold": 100,
   "wiping.glue_inter_model_lift_height": 2.0,
   "wiping.glue_pass_count": 1,
+  "wiping.glue_small_area_dwell_max_length": 2,
+  "wiping.glue_small_area_dwell_seconds": 0,
   "wiping.glue_sparse_ratio": 50.0,
   "wiping.glue_travel_speed": 70.0,
   "wiping.glue_travel_speed_mode": "follow",
