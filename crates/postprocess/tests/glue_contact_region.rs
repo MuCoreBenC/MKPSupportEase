@@ -210,6 +210,87 @@ fn run_fixture(content: &[String], on: bool) -> Vec<String> {
     run(content, &mut ir)
 }
 
+/// 支撑面矩形（保证有「里面」，边缘带会插 EDGE 标记）；`same_layer_model` 决定
+/// 支撑面层自身是否也压着模型（Overhang wall）。上方 z=0.6 的模型提供接触区。
+fn fixture_edge_lift(same_layer_model: bool) -> Vec<String> {
+    let mut out: Vec<String> = [
+        "; CHANGE_LAYER",
+        "; Z_HEIGHT: 0.4",
+        "; FEATURE: Support interface",
+        "; LINE_WIDTH: 0.42",
+        "G1 X0 Y0 E1.0",
+        "G1 X10 Y0 E1.0",
+        "G1 X10 Y0.4 E1.0",
+        "G1 X0 Y0.4 E1.0",
+        "G1 X0 Y0.8 E1.0",
+        "G1 X10 Y0.8 E1.0",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    if same_layer_model {
+        out.extend(
+            ["; FEATURE: Inner wall", "G1 X0 Y0 E1.0", "G1 X10 Y0 E1.0"]
+                .iter()
+                .map(|s| s.to_string()),
+        );
+    }
+    out.extend(
+        [
+            "; CHANGE_LAYER",
+            "; Z_HEIGHT: 0.5",
+            "; layer num/total_layer_count: 2/4",
+            "; CHANGE_LAYER",
+            "; Z_HEIGHT: 0.6",
+            "; FEATURE: Bottom surface",
+            "G1 X0 Y0 E1.0",
+            "G1 X10 Y0 E1.0",
+        ]
+        .iter()
+        .map(|s| s.to_string()),
+    );
+    out
+}
+
+fn run_edge_lift_fixture(same_layer_model: bool) -> Vec<String> {
+    let mut ir = base_ir();
+    ir.glue.contact_region_only = true;
+    ir.glue.edge_lines = 1;
+    ir.glue.edge_lift = 0.5;
+    let content = fixture_edge_lift(same_layer_model);
+    run(&content, &mut ir)
+}
+
+#[test]
+fn support_face_over_model_uses_inter_model_lift_for_edge() {
+    let zs_of = |on: &[String]| -> Vec<f64> {
+        let blocks = paint_blocks(on);
+        assert_eq!(blocks.len(), 1, "夹具应只发一个涂胶块: {on:?}");
+        blocks[0]
+            .iter()
+            .filter_map(|l| {
+                let t = l.trim();
+                t.strip_prefix("G1 Z").and_then(|v| v.parse::<f64>().ok())
+            })
+            .collect()
+    };
+    /* 支撑面层自身压着模型：land=0.4 / EdgeLift=0.5 / Hop=0.5+2=2.5 */
+    let zs = zs_of(&run_edge_lift_fixture(true));
+    assert!(zs.contains(&2.5), "下方/同层有模型时应抬到模型间档: {zs:?}");
+    assert!(!zs.contains(&0.9), "不应再用 0.5mm 的边缘抬升: {zs:?}");
+
+    /* 下方无模型：保持原 EdgeLift 档 */
+    let zs_plain = zs_of(&run_edge_lift_fixture(false));
+    assert!(
+        zs_plain.contains(&0.9),
+        "下方无模型时仍用 land+EdgeLift: {zs_plain:?}"
+    );
+    assert!(
+        !zs_plain.contains(&2.5),
+        "下方无模型时不该冒出模型间抬升档: {zs_plain:?}"
+    );
+}
+
 #[test]
 fn switch_off_matches_baseline_and_keeps_whole_support_face() {
     let content = golden_content();
@@ -559,6 +640,10 @@ fn real_samples_contact_region_geometry() {
             .unwrap_or_default()
             .to_string();
         let is_multi_layer_sample = file_name.contains("153248") || file_name.contains("170902");
+        /* 只有这几个样本登记了精确 bbox；其它模型的坐标范围不该套用同一组断言 */
+        let has_known_bbox = ["153248", "170902", "174902", "183934"]
+            .iter()
+            .any(|p| file_name.contains(p));
         /* 按 paint z 对齐：整层被裁空的块现在不再发射，on 可能比 off 少块 */
         let on_by_z: std::collections::HashMap<String, &Vec<String>> = on_blocks
             .iter()
@@ -593,15 +678,17 @@ fn real_samples_contact_region_geometry() {
             if (z - 1.1).abs() < 1e-6 {
                 /* z=1.0 支撑面：接触模型在 z=1.2（Bottom surface x59.2–78.8, y96.0–119.3） */
                 assert!(!on_xy.is_empty(), "z=1.1 块不应被清空: {path:?}");
-                let (min_x, max_x, min_y, max_y) = bbox(&on_xy);
-                assert!(
-                    min_x > 57.5 && max_x < 80.0,
-                    "x 超出接触区: {min_x}..{max_x}"
-                );
-                assert!(
-                    min_y > 94.0 && max_y < 121.0,
-                    "y 超出接触区: {min_y}..{max_y}"
-                );
+                if has_known_bbox {
+                    let (min_x, max_x, min_y, max_y) = bbox(&on_xy);
+                    assert!(
+                        min_x > 57.5 && max_x < 80.0,
+                        "x 超出接触区: {min_x}..{max_x}"
+                    );
+                    assert!(
+                        min_y > 94.0 && max_y < 121.0,
+                        "y 超出接触区: {min_y}..{max_y}"
+                    );
+                }
                 assert!(
                     on_xy.len() < off_xy.len(),
                     "接触区应小于整面: on={} off={}",
@@ -613,15 +700,17 @@ fn real_samples_contact_region_geometry() {
             if (z - 2.6).abs() < 1e-6 {
                 /* z=2.5 支撑面：接触区在 z=2.7 模型范围内（x≈97–122, y≈81–121） */
                 assert!(!on_xy.is_empty(), "z=2.6 块不应被清空: {path:?}");
-                let (min_x, max_x, min_y, max_y) = bbox(&on_xy);
-                assert!(
-                    min_x > 95.5 && max_x < 123.0,
-                    "x 超出支撑面: {min_x}..{max_x}"
-                );
-                assert!(
-                    min_y > 80.5 && max_y < 122.5,
-                    "y 超出支撑面: {min_y}..{max_y}"
-                );
+                if has_known_bbox {
+                    let (min_x, max_x, min_y, max_y) = bbox(&on_xy);
+                    assert!(
+                        min_x > 95.5 && max_x < 123.0,
+                        "x 超出支撑面: {min_x}..{max_x}"
+                    );
+                    assert!(
+                        min_y > 80.5 && max_y < 122.5,
+                        "y 超出支撑面: {min_y}..{max_y}"
+                    );
+                }
                 assert!(
                     on_xy.len() < off_xy.len(),
                     "应比整面小: on={} off={}",

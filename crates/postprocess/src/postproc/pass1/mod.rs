@@ -1462,6 +1462,7 @@ pub fn first_pass(
                 &mut sink,
                 layer_iface,
                 layer_faces.as_ref(),
+                contact_index.as_ref(),
                 ir_data,
                 current_layer_height,
                 last_layer_height,
@@ -1476,6 +1477,7 @@ pub fn first_pass(
                 emit_glue_block(
                     &mut buf,
                     &bottom_copy,
+                    None,
                     None,
                     ir_data,
                     last_layer_height,

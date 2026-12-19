@@ -22,6 +22,7 @@ use crate::postproc::marks;
 use crate::postproc::path_role::{PathFact, PathOrigin};
 
 use super::LineSink;
+use super::contact_region::{ContactIndex, below_material_is_model};
 use super::glue_group::{group_segments, group_segments_with_faces};
 use super::glue_pacing::{group_feed_mm_min, group_wait_ms};
 use super::model_iface::{IfaceBbox, split_iface_by_model, total_path_length};
@@ -160,6 +161,10 @@ fn emit_jump_run(
     /* 落在「正常落笔高度」之上的额外高度（mm）。边缘带那一段用 `Glue.EdgeLift`：
     笔在贴近边界时离面更高，XY/Z 有偏差也不会刮到模型。 */
     extra_land_lift: f64,
+    /* 下一段涂胶各移动是否压着模型（逐点判定，不能整段一起抬） */
+    model_flags: &[bool],
+    /* 压着模型的移动改用这个抬升档（模型间抬升 2.0mm） */
+    model_lift_z: f64,
 ) -> Result<(usize, f64, f64, f64), PostprocError> {
     let lift_height = ir_data.glue.inter_model_lift_height;
     let mut cur_z = glue_nozzle_z(ir_data, current_layer_height, PenZ::Hop);
@@ -261,8 +266,17 @@ fn emit_jump_run(
      * 于是那条贴着边的涂胶段笔下得太低（2026-11-16 实测漏判的那一段就是这个原因）。
      */
     let lift = match upcoming_edge_raise(lines, i) {
-        Some(true) => ir_data.glue.edge_lift.max(0.0),
-        Some(false) => 0.0,
+        Some((true, marker_idx)) => {
+            let over_model = next_glue_line(lines, marker_idx + 1)
+                .and_then(|gi| model_flags.get(gi).copied())
+                .unwrap_or(false);
+            if over_model {
+                model_lift_z - glue_nozzle_z(ir_data, last_layer_height, PenZ::Landed)
+            } else {
+                ir_data.glue.edge_lift.max(0.0)
+            }
+        }
+        Some((false, _)) => 0.0,
         None => extra_land_lift,
     };
     let landed_z = glue_nozzle_z(ir_data, last_layer_height, PenZ::Landed) + lift;
@@ -279,17 +293,17 @@ fn emit_jump_run(
 /// 途中允许穿过空行、其余注释、空走与嵌套的跳转标记 —— 那些都不改变"这一段是抬是落"。
 /// 一旦遇到真正的移动行（带 E 或不是空走）就收手：那说明标记不在这趟里，
 /// 交给调用方沿用上一次的状态（`None`）。
-fn upcoming_edge_raise(lines: &[String], from: usize) -> Option<bool> {
-    for line in lines.iter().skip(from) {
+fn upcoming_edge_raise(lines: &[String], from: usize) -> Option<(bool, usize)> {
+    for (i, line) in lines.iter().enumerate().skip(from) {
         let t = line.trim();
         if t.is_empty() || t.starts_with("; FEATURE") || t.starts_with(";FEATURE") {
             continue;
         }
         if t.contains(crate::gcode::MARKER_EDGE_RAISE) {
-            return Some(true);
+            return Some((true, i));
         }
         if t.contains(crate::gcode::MARKER_EDGE_NORMAL) {
-            return Some(false);
+            return Some((false, i));
         }
         if t.contains(crate::gcode::MARKER_ZJUMP_START)
             || t.contains(crate::gcode::MARKER_ZJUMP_INTERNAL)
@@ -385,6 +399,83 @@ fn leading_travel_run(seg: &[String]) -> Option<(String, usize)> {
         break;
     }
     Some((seg[end].trim().to_string(), end + 1))
+}
+
+/// 段内每一条移动是否落在「支撑面层自身或向下第一个有材料层」的模型上（同层模型优先）。
+/// 返回与 `seg` 等长的标记数组：只有真正压着模型的那几条才用模型间抬升档，
+/// 其余仍用 0.5mm 边缘抬升 —— 不能整段一起抬，否则其余低位涂胶点会被抬掉。
+fn segment_below_model_flags(
+    seg: &[String],
+    index: Option<&ContactIndex>,
+    support_z: f64,
+    support_half: f64,
+    start_xy: Option<(f64, f64)>,
+) -> Vec<bool> {
+    let mut flags = vec![false; seg.len()];
+    let Some(index) = index else {
+        return flags;
+    };
+    /* 上一段终点作为本段前导空走的起点：否则第一段移动会被当成零长度、漏判整条 travel */
+    let mut last: Option<(f64, f64)> = start_xy;
+    for (line_idx, line) in seg.iter().enumerate() {
+        let t = line.trim();
+        if !(t.starts_with("G1 ") || t.starts_with("G2 ") || t.starts_with("G3 "))
+            || t.starts_with("G1 F")
+        {
+            continue;
+        }
+        let bytes = t.as_bytes();
+        let x = crate::gcode::extract_coord(bytes, b'X');
+        let y = crate::gcode::extract_coord(bytes, b'Y');
+        if x.is_none() && y.is_none() {
+            continue;
+        }
+        let to = (
+            x.unwrap_or_else(|| last.map(|p| p.0).unwrap_or(0.0)),
+            y.unwrap_or_else(|| last.map(|p| p.1).unwrap_or(0.0)),
+        );
+        let from = last.unwrap_or(to);
+        let len = ((to.0 - from.0).powi(2) + (to.1 - from.1).powi(2)).sqrt();
+        let steps = ((len / 0.5).ceil() as usize).clamp(1, 64);
+        for k in 0..=steps {
+            let r = k as f64 / steps as f64;
+            let p = (from.0 + (to.0 - from.0) * r, from.1 + (to.1 - from.1) * r);
+            if below_material_is_model(p, index, support_z, support_half) {
+                flags[line_idx] = true;
+                break;
+            }
+        }
+        last = Some(to);
+    }
+    flags
+}
+
+/// 段内最后一条 XY 移动终点（给下一段的前导空走当起点）。
+fn last_xy_of_segment(seg: &[String]) -> Option<(f64, f64)> {
+    for line in seg.iter().rev() {
+        let t = line.trim();
+        if !(t.starts_with("G1 ") || t.starts_with("G2 ") || t.starts_with("G3 "))
+            || t.starts_with("G1 F")
+        {
+            continue;
+        }
+        let bytes = t.as_bytes();
+        let x = crate::gcode::extract_coord(bytes, b'X');
+        let y = crate::gcode::extract_coord(bytes, b'Y');
+        if x.is_some() || y.is_some() {
+            return Some((x.unwrap_or(0.0), y.unwrap_or(0.0)));
+        }
+    }
+    None
+}
+
+/// 从 `from` 往后找第一条带 E 的涂胶移动（跳过标记/空走/状态行）。
+fn next_glue_line(lines: &[String], from: usize) -> Option<usize> {
+    lines.iter().enumerate().skip(from).find_map(|(i, l)| {
+        let t = l.trim();
+        let is_move = t.starts_with("G1 ") || t.starts_with("G2 ") || t.starts_with("G3 ");
+        (is_move && !t.starts_with("G1 F") && t.contains(" E")).then_some(i)
+    })
 }
 
 /// 段首第一条涂胶（带 E 的移动）会落在哪一档：看它之前所有 `;EDGE_RAISE`/`;EDGE_NORMAL`
@@ -486,6 +577,9 @@ fn write_glue_lines(
     last_layer_height: f64,
     start_z: f64,
     skip_leading: usize,
+    raised_z: f64,
+    model_flags: &[bool],
+    model_lift_z: f64,
     dwell_ms: Option<i64>,
 ) -> Result<(), PostprocError> {
     use crate::gcode::MARKER_MICRO_LIFT;
@@ -592,20 +686,25 @@ fn write_glue_lines(
      */
     let land_z = glue_nozzle_z(ir_data, last_layer_height, PenZ::Landed);
     /*
-     * 边缘带：「贴边那一段」的落笔高度 = 正常落笔 + `Glue.EdgeLift`。
+     * 边缘带：「贴边那一段」的落笔高度由调用方给定（正常落笔 + EdgeLift，
+     * 或支撑面下方/同层有模型时的模型间抬升档）。
      * 标记由 `pass1::edge_band` 插在路径里（`;EDGE_RAISE` / `;EDGE_NORMAL`），一段不删。
      */
-    let edge_lift = ir_data.glue.edge_lift.max(0.0);
-    let raised_z = land_z + edge_lift;
-    /* 下一次落笔多抬多少：抬着落 vs 正常落 */
-    let edge_land_lift = |raise: bool| if raise { edge_lift } else { 0.0 };
     /* 下一次落笔要不要抬（跨过一次跳转也保持，标记插在跳转之前） */
     let mut pending_raise = false;
+    /* 下一次落笔抬到哪一档：默认边缘抬升；压着模型的那条才用模型间抬升 */
+    let mut pending_raise_z = raised_z;
     /* 现在笔停在哪一档（只有笔落着的时候才有意义） */
     let mut pen_z = start_z;
     /* 「抬着」的判据要把边缘带那一档也算成"落着"：
     否则从边缘带跳出去时不会抬到平飞高度，会贴着面飞 */
-    let pen_is_up = |z: f64| z > land_z + edge_lift + 1e-6;
+    let has_model_lift = model_flags.iter().any(|b| *b);
+    let up_threshold = if has_model_lift {
+        model_lift_z
+    } else {
+        raised_z
+    };
+    let pen_is_up = |z: f64| z > up_threshold + 1e-6;
     /* 进入这一段时笔可能已经停在抬高档上（同面片区间的低空衔接，不再是 Up）；
     同步 cur_raised，后面的 EDGE_NORMAL 才会记得落回 normal */
     let mut cur_raised = start_z > land_z + 1e-6;
@@ -635,6 +734,13 @@ fn write_glue_lines(
             pending_raise = false;
         }
     }
+    if pending_raise {
+        pending_raise_z = next_glue_line(lines, skip_leading.min(lines.len()))
+            .and_then(|gi| model_flags.get(gi).copied())
+            .filter(|b| *b)
+            .map(|_| model_lift_z)
+            .unwrap_or(raised_z);
+    }
     let mut emitted_move = skip_leading > 0;
     let mut idx = skip_leading;
     while idx < lines.len() {
@@ -648,6 +754,11 @@ fn write_glue_lines(
         笔落着就当场改高度；笔抬着则由下面这次落笔读 `pending_raise` 决定落多高。 */
         if il.contains(MARKER_EDGE_RAISE) {
             pending_raise = true;
+            pending_raise_z = next_glue_line(lines, idx + 1)
+                .and_then(|gi| model_flags.get(gi).copied())
+                .filter(|b| *b)
+                .map(|_| model_lift_z)
+                .unwrap_or(raised_z);
             flush_low_dwell(
                 sink,
                 dwell_ms,
@@ -656,8 +767,8 @@ fn write_glue_lines(
                 pen_z <= land_z + 1e-6,
             );
             if !pen_is_up(pen_z) && !cur_raised {
-                sink.push_str(&format!("G1 Z{}", format_z(raised_z)));
-                pen_z = raised_z;
+                sink.push_str(&format!("G1 Z{}", format_z(pending_raise_z)));
+                pen_z = pending_raise_z;
                 cur_raised = true;
             }
             idx += 1;
@@ -706,7 +817,13 @@ fn write_glue_lines(
                 current_layer_height,
                 last_layer_height,
                 pen_is_up(pen_z),
-                edge_land_lift(pending_raise),
+                if pending_raise {
+                    pending_raise_z - land_z
+                } else {
+                    0.0
+                },
+                model_flags,
+                model_lift_z,
             )?;
             prev_x = lx;
             prev_y = ly;
@@ -755,7 +872,13 @@ fn write_glue_lines(
                 current_layer_height,
                 last_layer_height,
                 pen_is_up(pen_z),
-                edge_land_lift(pending_raise),
+                if pending_raise {
+                    pending_raise_z - land_z
+                } else {
+                    0.0
+                },
+                model_flags,
+                model_lift_z,
             )?;
             prev_x = lx;
             prev_y = ly;
@@ -800,7 +923,13 @@ fn write_glue_lines(
                 current_layer_height,
                 last_layer_height,
                 pen_is_up(pen_z),
-                edge_land_lift(pending_raise),
+                if pending_raise {
+                    pending_raise_z - land_z
+                } else {
+                    0.0
+                },
+                model_flags,
+                model_lift_z,
             )?;
             prev_x = lx;
             prev_y = ly;
@@ -838,7 +967,13 @@ fn write_glue_lines(
                 current_layer_height,
                 last_layer_height,
                 pen_is_up(pen_z),
-                edge_land_lift(pending_raise),
+                if pending_raise {
+                    pending_raise_z - land_z
+                } else {
+                    0.0
+                },
+                model_flags,
+                model_lift_z,
             )?;
             prev_x = lx;
             prev_y = ly;
@@ -856,7 +991,11 @@ fn write_glue_lines(
             emitted_move = true;
             // 抬着走过来、终于遇到涂胶行 ⇒ 先落再涂
             if pen_is_up(pen_z) && il.contains(" E") {
-                let target = if pending_raise { raised_z } else { land_z };
+                let target = if pending_raise {
+                    pending_raise_z
+                } else {
+                    land_z
+                };
                 sink.push_str(&format!("G1 Z{}", format_z(target)));
                 sink.push_str(&format!(
                     "G1 F{}",
@@ -868,6 +1007,28 @@ fn write_glue_lines(
             /* 这一段在低位涂了胶：记下「离开低位前要停一次」 */
             if il.contains(" E") && !pen_is_up(pen_z) && pen_z <= land_z + 1e-6 {
                 dwell_armed = true;
+            }
+            /*
+             * 逐点抬高：同一 EDGE_RAISE 区间里也可能只有一小段压着模型。
+             * 进入/离开模型区都当场切档，不整段一起抬（否则其余低位涂胶点被抬掉）。
+             */
+            if il.contains(" E") {
+                let over_model = model_flags.get(idx).copied().unwrap_or(false);
+                if over_model
+                    && model_lift_z > raised_z + 1e-6
+                    && (pen_z - model_lift_z).abs() > 1e-6
+                    && pen_z > land_z + 1e-6
+                {
+                    sink.push_str(&format!("G1 Z{}", format_z(model_lift_z)));
+                    pen_z = model_lift_z;
+                } else if !over_model
+                    && model_lift_z > raised_z + 1e-6
+                    && (pen_z - model_lift_z).abs() < 1e-6
+                {
+                    let back = if pending_raise { raised_z } else { land_z };
+                    sink.push_str(&format!("G1 Z{}", format_z(back)));
+                    pen_z = back;
+                }
             }
             let mut glue_line = il.clone();
             if glue_line.contains(" E") {
@@ -1137,6 +1298,7 @@ pub(crate) fn emit_glue_block(
     sink: &mut LineSink,
     iface: &[String],
     faces: Option<&FaceMap>,
+    contact_index: Option<&ContactIndex>,
     ir_data: &mut Ir,
     current_layer_height: f64,
     last_layer_height: f64,
@@ -1262,6 +1424,28 @@ pub(crate) fn emit_glue_block(
     let face_of_active: Vec<Option<usize>> = active_segments
         .iter()
         .map(|seg| faces.and_then(|fm| fm.face_of_segment(seg)))
+        .collect();
+    /* 支撑面层自身/下方压着模型的段：段间平飞与边缘抬升改用模型间抬升档 */
+    let support_half = contact_index
+        .map(|idx| idx.support_half(last_layer_height, ir_data.machine.nozzle_diameter))
+        .unwrap_or(0.0);
+    let below_model_flags_of_active: Vec<Vec<bool>> = active_segments
+        .iter()
+        .enumerate()
+        .map(|(i, seg)| {
+            let start_xy = if i > 0 {
+                last_xy_of_segment(&active_segments[i - 1])
+            } else {
+                None
+            };
+            segment_below_model_flags(
+                seg,
+                contact_index,
+                last_layer_height,
+                support_half,
+                start_xy,
+            )
+        })
         .collect();
     let groups = match faces {
         Some(_) => group_segments_with_faces(
@@ -1414,6 +1598,23 @@ pub(crate) fn emit_glue_block(
         // 回位结束时笔**实际**在哪一格（喷嘴 Z）。发射层据此判断要不要再抬。
         let land_z = glue_nozzle_z(ir_data, last_layer_height, PenZ::Landed);
         let mut start_z = land_z;
+        let edge_lift = ir_data.glue.edge_lift.max(0.0);
+        let model_flags = below_model_flags_of_active
+            .get(active_idx)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let edge_raised_z = land_z + edge_lift;
+        let model_lift_z = glue_nozzle_z(ir_data, current_layer_height, PenZ::Hop);
+        /* 段间平飞：只有前导空走本身压着模型时才抬到模型间档，其余仍走边缘抬升 */
+        let travel_over_model = model_flags
+            .iter()
+            .take(skip_leading.min(model_flags.len()))
+            .any(|b| *b);
+        let seg_raised_z = if travel_over_model && edge_lift > 0.0 {
+            model_lift_z
+        } else {
+            edge_raised_z
+        };
         if !seg_start_cmd.is_empty() {
             let repos_cmd = strip_z_and_e(&seg_start_cmd);
             /*
@@ -1458,12 +1659,9 @@ pub(crate) fn emit_glue_block(
                 let same_face = active_idx > 0
                     && face_of_active.get(active_idx).copied().flatten().is_some()
                     && face_of_active.get(active_idx) == face_of_active.get(active_idx - 1);
-                let low_travel = same_face && ir_data.glue.edge_lift > 0.0;
-                let edge_lift = ir_data.glue.edge_lift.max(0.0);
+                let low_travel = same_face && edge_lift > 0.0;
                 if low_travel {
-                    let raised_z =
-                        glue_nozzle_z(ir_data, last_layer_height, PenZ::Landed) + edge_lift;
-                    let land_z = glue_nozzle_z(ir_data, last_layer_height, PenZ::Landed);
+                    let raised_z = seg_raised_z;
                     let first_raised = first_land_raised(seg);
                     sink.push_str(&format!(
                         "G1 F{}",
@@ -1566,8 +1764,8 @@ pub(crate) fn emit_glue_block(
              * （2026-11-17 实测：涂胶段抬到 11.13、润笔段还在 10.63）。
              */
             let prime_iface = seg;
-            /* 抬高档与 `write_glue_lines` 同一套：正常落笔 + `Glue.EdgeLift` */
-            let revit_raised_z = land_z + ir_data.glue.edge_lift.max(0.0);
+            /* 抬高档与 `write_glue_lines` 同一套：下方/同层有模型时用模型间抬升档 */
+            let revit_raised_z = edge_raised_z;
             let mut revit_z = land_z;
             for line in prime_iface {
                 let t = line.trim();
@@ -1783,6 +1981,9 @@ pub(crate) fn emit_glue_block(
             last_layer_height,
             start_z,
             skip_leading,
+            seg_raised_z,
+            model_flags,
+            model_lift_z,
             low_dwell_ms,
         )?;
 
@@ -1849,6 +2050,9 @@ pub(crate) fn emit_glue_block(
                 last_layer_height,
                 glue_nozzle_z(ir_data, last_layer_height, PenZ::Landed),
                 0,
+                seg_raised_z,
+                model_flags,
+                model_lift_z,
                 None,
             )?;
         }
@@ -2042,6 +2246,9 @@ mod continuity_tests {
             LAST_LAYER_Z,
             glue_nozzle_z(&ir, LAST_LAYER_Z, PenZ::Landed),
             0,
+            glue_nozzle_z(&ir, LAST_LAYER_Z, PenZ::Landed) + ir.glue.edge_lift.max(0.0),
+            &[],
+            glue_nozzle_z(&ir, LAST_LAYER_Z, PenZ::Landed) + ir.glue.edge_lift.max(0.0),
             None,
         )
         .expect("write_glue_lines 失败");
@@ -2290,6 +2497,7 @@ mod continuity_tests {
             &mut sink,
             &iface,
             None,
+            None,
             &mut ir,
             LAYER_Z,
             LAST_LAYER_Z,
@@ -2371,6 +2579,7 @@ mod continuity_tests {
         emit_glue_block(
             &mut sink,
             &iface,
+            None,
             None,
             &mut ir,
             LAYER_Z,
@@ -2463,6 +2672,7 @@ mod continuity_tests {
                 &mut sink,
                 &iface,
                 None,
+                None,
                 &mut ir,
                 LAYER_Z,
                 LAST_LAYER_Z,
@@ -2530,6 +2740,7 @@ mod continuity_tests {
         emit_glue_block(
             &mut sink,
             &iface,
+            None,
             None,
             &mut ir,
             LAYER_Z,
@@ -2602,6 +2813,9 @@ mod continuity_tests {
             LAST_LAYER_Z,
             glue_nozzle_z(&ir, LAST_LAYER_Z, PenZ::Landed),
             0,
+            glue_nozzle_z(&ir, LAST_LAYER_Z, PenZ::Landed) + ir.glue.edge_lift.max(0.0),
+            &[],
+            glue_nozzle_z(&ir, LAST_LAYER_Z, PenZ::Landed) + ir.glue.edge_lift.max(0.0),
             Some(100),
         )
         .expect("write_glue_lines 失败");

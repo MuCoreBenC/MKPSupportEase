@@ -468,6 +468,34 @@ fn above_material_is_model(
     false
 }
 
+/// 采样点 p 所在支撑面层（含同层）向下第一个有材料的层：是模型 → true；
+/// 是支撑（支撑叠支撑）→ false；该层该点无材料则继续向下；全高无材料 → false。
+///
+/// 与 [`above_material_is_model`] 同口径：每层先查模型、再查支撑，同层模型优先；
+/// 膨胀半径沿用支撑面的半宽，供发射端判断「支撑面下方/同层压着模型」时用更高抬升档。
+pub(crate) fn below_material_is_model(
+    p: (f64, f64),
+    index: &ContactIndex,
+    support_z: f64,
+    support_half: f64,
+) -> bool {
+    for &z in index.sorted_z.iter().rev() {
+        if z > support_z + Z_EPS {
+            continue;
+        }
+        let Some(layer) = index.by_z.get(&ZKey(z)) else {
+            continue;
+        };
+        if touches_capsules(p, &layer.model, layer.model_bbox, support_half) {
+            return true;
+        }
+        if touches_capsules(p, &layer.support, layer.support_bbox, support_half) {
+            return false;
+        }
+    }
+    false
+}
+
 /// 裁剪涂胶候选段。`support_z` 是支撑面所在层（涂胶块的 `last_layer_height`）。
 pub(crate) fn clip_iface(
     iface: &[String],
@@ -983,6 +1011,55 @@ mod tests {
             "Support ironing 的 E0 也是支撑材料"
         );
         assert!(sup.model.is_empty());
+    }
+
+    fn index_with_layers(entries: Vec<(f64, ExtrusionLayer)>) -> ContactIndex {
+        let mut by_z = HashMap::new();
+        for (z, layer) in entries {
+            by_z.insert(ZKey(z), layer);
+        }
+        let mut sorted_z: Vec<f64> = by_z.keys().map(|k| k.0).collect();
+        sorted_z.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        ContactIndex { by_z, sorted_z }
+    }
+
+    #[test]
+    fn below_material_prefers_model_on_same_layer() {
+        let cap = Capsule::new((0.0, 0.0), (10.0, 0.0), 0.21);
+        let mut same = support_layer(vec![cap], 0.21);
+        same.push_model(cap);
+        let idx = index_with_layers(vec![(0.2, model_layer(vec![cap], 0.21)), (0.4, same)]);
+        assert!(
+            below_material_is_model((5.0, 0.0), &idx, 0.4, 0.21),
+            "支撑面层自身既有模型又有支撑时模型优先"
+        );
+    }
+
+    #[test]
+    fn below_material_scans_down_until_model_or_support() {
+        let cap = Capsule::new((0.0, 0.0), (10.0, 0.0), 0.21);
+        let elsewhere = Capsule::new((20.0, 0.0), (30.0, 0.0), 0.21);
+        let sup = support_layer(vec![cap], 0.21);
+        let idx = index_with_layers(vec![
+            (0.2, model_layer(vec![cap], 0.21)),
+            (0.4, support_layer(vec![elsewhere], 0.21)),
+        ]);
+        assert!(
+            below_material_is_model((5.0, 0.0), &idx, 0.4, 0.21),
+            "支撑面层该点没有材料、下一层是模型 ⇒ 判为下方有模型"
+        );
+        let idx_sup = index_with_layers(vec![(0.2, support_layer(vec![cap], 0.21)), (0.4, sup)]);
+        assert!(
+            !below_material_is_model((5.0, 0.0), &idx_sup, 0.4, 0.21),
+            "下方也是支撑 ⇒ 支撑叠支撑，不启用高抬升"
+        );
+    }
+
+    #[test]
+    fn below_material_no_lower_material_is_false() {
+        let cap = Capsule::new((0.0, 0.0), (10.0, 0.0), 0.21);
+        let idx = index_with_layers(vec![(0.4, support_layer(vec![cap], 0.21))]);
+        assert!(!below_material_is_model((5.0, 0.0), &idx, 0.4, 0.21));
     }
 
     #[test]

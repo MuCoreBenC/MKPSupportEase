@@ -354,3 +354,141 @@ fn face_priority_and_low_travel_in_174902_sample() {
         100.0 * low32 / total32
     );
 }
+
+/// 支撑面下方/同层有模型时，边缘抬升与段间平飞改用模型间抬升档（7.4），
+/// 而不是只用 land+EdgeLift（5.65）。
+#[test]
+fn support_face_over_model_uses_higher_lift_in_51968_2_sample() {
+    if std::env::var("MKP_CONTACT_SAMPLES").ok().as_deref() != Some("1") {
+        return;
+    }
+    let dir = std::env::var("MKP_CONTACT_SAMPLE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| {
+            PathBuf::from(
+                "/Users/wzy/Library/Application Support/SupportEase/user/gcode_history/2026-12-19",
+            )
+        });
+    let mut original: Option<PathBuf> = None;
+    let mut meta: Option<PathBuf> = None;
+    if let Ok(read) = std::fs::read_dir(&dir) {
+        for entry in read.filter_map(|e| e.ok()) {
+            let path = entry.path();
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if name.contains("51968.2") && name.ends_with("_original.gcode") {
+                original = Some(path);
+            } else if name.contains("51968.2") && name.ends_with("_meta.json") {
+                meta = Some(path);
+            }
+        }
+    }
+    let (Some(original), Some(meta)) = (original, meta) else {
+        println!(
+            "跳过：样本目录缺少 51968.2（original + meta）: {}",
+            dir.display()
+        );
+        return;
+    };
+    let meta_json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&meta).expect("读 meta 失败"))
+            .expect("meta JSON 解析失败");
+    let mut ir: Ir = serde_json::from_value(meta_json["detail"]["snapshot"]["ir"].clone())
+        .expect("51968.2 meta 的 IR 快照反序列化失败");
+    assert!(ir.glue.contact_region_only, "51968.2 应开启接触区裁剪");
+    let content: Vec<String> = std::fs::read_to_string(&original)
+        .expect("读 51968.2_original 失败")
+        .lines()
+        .map(|s| s.to_string())
+        .collect();
+    let on = run_ir(&content, &mut ir);
+    let block = block_by_paint_z(&on, 1.3).expect("应有 paint z=1.3 块");
+
+    let hop = count_line(&block, "G1 Z7.4");
+    let edge = count_line(&block, "G1 Z5.65");
+    assert!(
+        hop >= 2,
+        "支撑面下方/同层有模型时应出现模型间抬升档 7.4：hop={hop} edge={edge}"
+    );
+    assert!(
+        edge <= 6,
+        "段间平飞不应整段抬到 7.4，低位/边缘档仍应占多数：hop={hop} edge={edge}"
+    );
+    assert!(
+        block
+            .iter()
+            .any(|l| l.starts_with(";MKP_GROUP_BEGIN") && l.contains(" face=0")),
+        "面片标记应保留: {block:?}"
+    );
+
+    /* 抬升只落在少数几条：既有逐点涂胶命中，也有前导空走命中，不能整段全抬 */
+    assert!(
+        hop <= 4 && edge >= 2,
+        "抬升档应只占少数：hop={hop} edge={edge}"
+    );
+    println!("51968.2 paint z=1.3: 7.4×{hop} 5.65×{edge}");
+}
+
+/// 221741 样本：第三段前导空走穿过模型，必须抬到模型间档；不能整段全抬。
+#[test]
+fn leading_travel_over_model_uses_higher_lift_in_221741_sample() {
+    if std::env::var("MKP_CONTACT_SAMPLES").ok().as_deref() != Some("1") {
+        return;
+    }
+    let dir = std::env::var("MKP_CONTACT_SAMPLE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| {
+            PathBuf::from(
+                "/Users/wzy/Library/Application Support/SupportEase/user/gcode_history/2026-12-19",
+            )
+        });
+    let mut original: Option<PathBuf> = None;
+    let mut meta: Option<PathBuf> = None;
+    if let Ok(read) = std::fs::read_dir(&dir) {
+        for entry in read.filter_map(|e| e.ok()) {
+            let path = entry.path();
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if name.contains("221741") && name.ends_with("_original.gcode") {
+                original = Some(path);
+            } else if name.contains("221741") && name.ends_with("_meta.json") {
+                meta = Some(path);
+            }
+        }
+    }
+    let (Some(original), Some(meta)) = (original, meta) else {
+        println!(
+            "跳过：样本目录缺少 221741（original + meta）: {}",
+            dir.display()
+        );
+        return;
+    };
+    let meta_json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&meta).expect("读 meta 失败"))
+            .expect("meta JSON 解析失败");
+    let mut ir: Ir = serde_json::from_value(meta_json["detail"]["snapshot"]["ir"].clone())
+        .expect("221741 meta 的 IR 快照反序列化失败");
+    let content: Vec<String> = std::fs::read_to_string(&original)
+        .expect("读 221741_original 失败")
+        .lines()
+        .map(|s| s.to_string())
+        .collect();
+    let on = run_ir(&content, &mut ir);
+    let block = block_by_paint_z(&on, 1.3).expect("应有 paint z=1.3 块");
+    let at = block
+        .iter()
+        .position(|l| l.trim() == "G1 X114.372 Y114.9")
+        .expect("问题前导空走应仍在输出中");
+    let z = block[..at]
+        .iter()
+        .rev()
+        .find(|l| l.trim().starts_with("G1 Z"))
+        .expect("前导空走前应有 Z 档");
+    assert_eq!(
+        z.trim(),
+        "G1 Z7.4",
+        "穿过模型的前导空走应抬到 7.4，而不是 5.65"
+    );
+}
