@@ -2052,6 +2052,7 @@ export const en: Record<StringKey, string> = {
   'presets.tree.origin.localCopy': 'Local · {name}',
   'presets.tree.origin.backup': 'Backup',
   'presets.tree.origin.localCopyTitle': 'Copied from {name} (click to locate the original)',
+  'presets.tree.origin.localCopyDetachedTitle': 'Copied from {name}; the original was deleted, so this copy now stands alone',
   'presets.tree.origin.localCopyGone': 'Local (the source file is gone)',
   'presets.tree.origin.unknownCloud': 'Unknown (no source was recorded)',
   'presets.tree.origin.unknownCloudTitle': 'No origin recorded at download; only that it came from the cloud.',

@@ -169,6 +169,9 @@ pub struct LocalPresetFileDto {
     pub provenance_kind: Option<String>,
     /// 拷贝的母本（相对用户根路径）。下载 / 导入 / 没记 ⇒ `null`
     pub origin_path: Option<String>,
+    /// 母本已删除：副本永久独立（`origin_path` / `origin_name` 只留作只读历史）
+    #[serde(default)]
+    pub origin_detached: bool,
     /// 上面那条路径里的**文件名**（界面直接显示用）
     pub origin_name: Option<String>,
     /// 这份对应的云端目录文件名（认亲用；目录换路径也还认得出）
@@ -332,6 +335,26 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
          * 旧来路账只剩给 DTO 的展示字段用（provenanceKind / originPath / contentId…），
          * **不参与 `based_on` 判定** —— 判定只认文件尾 `[mkp_source]`。
          */
+        let files = runtime::local::local_files(&root);
+        /*
+         * 母本已不在盘上的副本落永久脱离标记（外删 / 旧数据兜底）：先对账再读来路账，
+         * 同一趟把对应身份绑定落到 `Detached`。写失败不挡列表读取。
+         */
+        let disk_paths: std::collections::HashSet<String> =
+            files.iter().map(|f| f.path.clone()).collect();
+        let detached_now =
+            match runtime::source_ledger::reconcile_detached_lineage(&internal, &disk_paths) {
+                Ok(paths) => paths,
+                Err(e) => {
+                    tracing::warn!(error = %e.message, "来路账脱离对账没写进去（不影响读取）");
+                    Vec::new()
+                }
+            };
+        if !detached_now.is_empty() {
+            if let Err(e) = runtime::identity_ops::detach_paths(&internal, &detached_now) {
+                tracing::warn!(error = %e.message, "脱离副本的身份绑定没写进去（不影响读取）");
+            }
+        }
         let provenance = runtime::source_ledger::load_provenance(&internal);
         let by_path = runtime::source_ledger::index_by_path(&provenance);
         let judge = runtime::local::Judge {
@@ -339,7 +362,6 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
             cloud: cloud.as_ref(),
             space: crate::runtime::data_space::SPACE,
         };
-        let files = runtime::local::local_files(&root);
         /*
          * 稳定身份对账：批量读一次身份账，给旧文件补发稳定 ID、收集旧 contentId 别名、
          * 按精确版本声明补全当前版本属性；一次落盘。写失败只警告，不挡列表读取。
@@ -564,6 +586,7 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
                     version_id: owner_version,
                     provenance_kind: entry.map(|e| e.kind.as_str().to_owned()),
                     origin_path: entry.and_then(|e| e.origin_path.clone()),
+                    origin_detached: entry.is_some_and(|e| e.lineage_detached),
                     origin_name: entry.and_then(|e| {
                         e.origin_path
                             .as_deref()
@@ -2467,8 +2490,12 @@ pub async fn delete_local_preset(app: AppHandle, path: String) -> Result<(), App
                 runtime::app_state::clear_text_draft(&root)?;
                 state_cleared = true;
             }
-            /* 来源账同步移除：不删的话，同路径下一份手工放的文件会继承旧来源 */
-            runtime::source_ledger::remove(&root, &path)?;
+            /* 来源账同步移除：不删的话，同路径下一份手工放的文件会继承旧来源；
+            以这份为母本的直接副本同时永久独立（只保留只读历史） */
+            let detached = runtime::source_ledger::remove(&root, &path)?;
+            if !detached.is_empty() {
+                let _ = runtime::identity_ops::detach_paths(&root, &detached);
+            }
             /* 备注 / 参数决定与来源 / 修改历史：先由快照保底，再清 live 账 */
             for key in snapshot.remarks.keys() {
                 runtime::remarks::remove(&user_root, key)?;

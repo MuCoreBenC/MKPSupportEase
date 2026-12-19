@@ -2080,6 +2080,7 @@ export const zhTW: Record<StringKey, string> = {
   'presets.tree.origin.localCopy': '本機 · {name}',
   'presets.tree.origin.backup': '備份',
   'presets.tree.origin.localCopyTitle': '從 {name} 複製（點擊定位原件）',
+  'presets.tree.origin.localCopyDetachedTitle': '從 {name} 複製；原件已刪除，副本已獨立',
   'presets.tree.origin.localCopyGone': '本機（母本已經找不到了）',
   'presets.tree.origin.unknownCloud': '未知（當時沒有記錄來源）',
   'presets.tree.origin.unknownCloudTitle': '下載時沒有記錄來源，只知它來自雲端。',

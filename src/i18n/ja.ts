@@ -2050,6 +2050,7 @@ export const ja: Record<StringKey, string> = {
   'presets.tree.origin.localCopy': 'ローカル · {name}',
   'presets.tree.origin.backup': 'バックアップ',
   'presets.tree.origin.localCopyTitle': '{name} から複製（クリックで元ファイルへ）',
+  'presets.tree.origin.localCopyDetachedTitle': '{name} から複製；元ファイルは削除済みで、このコピーは独立しています',
   'presets.tree.origin.localCopyGone': 'ローカル（原本が見つかりません）',
   'presets.tree.origin.unknownCloud': '不明（取得時の記録がありません）',
   'presets.tree.origin.unknownCloudTitle': '取得時の記録がなく、クラウド由来であることだけ分かります。',

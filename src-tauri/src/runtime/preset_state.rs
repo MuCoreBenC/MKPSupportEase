@@ -231,21 +231,23 @@ pub fn derive_preset_state(input: &PresetStateInput<'_>) -> PresetStateView {
         });
 
     let binding = identity.map(|i| i.effective_binding());
-    let detached = match binding {
-        Some(UpdateBinding::Detached) => true,
-        Some(UpdateBinding::Paused) | Some(UpdateBinding::Following) => false,
-        None => {
-            !input.copies_follow
-                && (input
-                    .tail
-                    .and_then(|p| p.origin.as_ref())
-                    .and_then(|o| o.kind.as_deref())
-                    .is_some_and(|k| matches!(k, "copy" | "duplicate" | "import"))
-                    || identity
-                        .and_then(|i| i.fixed.origin_kind.as_deref())
-                        .is_some_and(|k| matches!(k, "copy" | "duplicate" | "import")))
-        }
-    };
+    let lineage_detached = input.provenance.is_some_and(|p| p.lineage_detached);
+    let detached = lineage_detached
+        || match binding {
+            Some(UpdateBinding::Detached) => true,
+            Some(UpdateBinding::Paused) | Some(UpdateBinding::Following) => false,
+            None => {
+                !input.copies_follow
+                    && (input
+                        .tail
+                        .and_then(|p| p.origin.as_ref())
+                        .and_then(|o| o.kind.as_deref())
+                        .is_some_and(|k| matches!(k, "copy" | "duplicate" | "import"))
+                        || identity
+                            .and_then(|i| i.fixed.origin_kind.as_deref())
+                            .is_some_and(|k| matches!(k, "copy" | "duplicate" | "import")))
+            }
+        };
     let paused = binding == Some(UpdateBinding::Paused);
     let own_attribution = verdict.facts.own_attribution;
     let decision = policy.decision;
@@ -442,5 +444,48 @@ mod tests {
         assert!(state.legacy);
         assert_eq!(state.status, PresetStatus::ReplaceLegacy);
         assert_eq!(state.primary_action, PresetAction::Rebuild);
+    }
+
+    /// 母本删除后的副本（lineage_detached）：按独立本地预设派生，不被旧 copiesFollow 开关拉回跟随
+    #[test]
+    fn detached_lineage_forces_detached_state() {
+        let cat = catalog();
+        let path = "presets-local/A1/STANDARD/main/A1.toml";
+        let mut ident = identity("A1/STANDARD", "0.0.20.8");
+        ident.update_binding = Some(UpdateBinding::Following);
+        let content = PresetCompat::Compatible;
+        let stamp = crate::runtime::source_ledger::CatalogStamp {
+            catalog_id: Some("support-ease"),
+            release_tag: Some("preset-v0.0.20.8"),
+            release_version: Some("0.0.20.8"),
+            source_channel: Some("official"),
+            client_version: None,
+            build_fingerprint: None,
+            matched_release_version: None,
+            fallback_from_version: None,
+            fallback_reason: None,
+            revision: "r1",
+            published_at: None,
+        };
+        let mut provenance =
+            crate::runtime::source_ledger::make_download_entry(path, None, "A1.toml", &stamp, None);
+        provenance.lineage_detached = true;
+        let state = derive_preset_state(&PresetStateInput {
+            identities: &[ident],
+            path,
+            file_name: "A1.toml",
+            tail: None,
+            content_id_hint: None,
+            content: &content,
+            catalog: &cat,
+            cloud: None,
+            space: "production",
+            record: None,
+            provenance: Some(&provenance),
+            repairs: vec![],
+            copies_follow: true,
+        });
+        assert_eq!(state.status, PresetStatus::Detached);
+        assert_eq!(state.primary_action, PresetAction::None);
     }
 }

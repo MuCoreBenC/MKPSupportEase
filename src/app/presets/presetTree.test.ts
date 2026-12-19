@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import type { AssetResolution, LocalPresetFile } from '../../api/contract'
+import type { ActivePreset, AssetResolution, LocalPresetFile } from '../../api/contract'
 import type { Tr } from '../../i18n'
 import type { PresetRowBase, PresetRowsInput } from './presetTree'
 import { derivePresetStateOf } from './presetDerivedState'
@@ -10,7 +10,9 @@ import {
   downloadedReleasesByFileOf,
   familyLayoutOf,
   filterCountsOf,
+  localInUsePathsOf,
   localRows,
+  originCellOf,
   isDetachedCopy,
   isMainCopy,
   keyOfSourceFilter,
@@ -554,6 +556,117 @@ describe('族视图（A）', () => {
     expect(old?.meta?.depth).toBe(2)
     expect(old?.meta?.tagName).toBeNull()
     expect(old?.meta?.last).toBe(true)
+  })
+
+  it('母本删除后副本永久独立：不缩进母本下、不挂母本签、同路径新文件也不重新认亲', () => {
+    const detached = {
+      ...row('A1 copy.toml', 'A1.toml'),
+      originDetached: true,
+    }
+    const out = familyLayoutOf([row('A1.toml'), detached])
+    expect(out.map((x) => [x.row.fileName, x.meta?.depth, x.meta?.tagName])).toEqual([
+      ['A1.toml', 0, null],
+      ['A1 copy.toml', 0, null],
+    ])
+    /* 重新下载到同一路径的新原件：已脱离副本仍平铺，不再挂回 */
+    const outAgain = familyLayoutOf([row('A1.toml'), detached, row('A1 copy2.toml', 'A1 copy.toml')])
+    expect(outAgain.map((x) => [x.row.fileName, x.meta?.depth])).toEqual([
+      ['A1.toml', 0],
+      ['A1 copy.toml', 0],
+      ['A1 copy2.toml', 1],
+    ])
+  })
+})
+
+/*
+ * 本地行的「在用」判定：全局只能有一份在用；母本与内容哈希相同的副本不能同时点亮。
+ */
+describe('本地行的在用判定', () => {
+  const active = (over: Partial<ActivePreset>): ActivePreset => ({
+    origin: 'local',
+    fileName: 'A1.toml',
+    path: 'presets-local/A1.toml',
+    contentId: 'sha_same',
+    identityId: 'pid_mother',
+    sha256: 'x',
+    machineId: 'A1',
+    versionId: 'FAST',
+    intact: true,
+    ...over,
+  })
+  const candidates = [
+    {
+      path: 'presets-local/A1.toml',
+      canApply: true,
+      identityId: 'pid_mother',
+      contentId: 'sha_same',
+      legacyKeys: ['sha_same', 'presets-local/A1.toml'],
+    },
+    {
+      path: 'presets-local/A1 copy.toml',
+      canApply: true,
+      identityId: 'pid_copy',
+      contentId: 'sha_same',
+      legacyKeys: ['sha_same', 'presets-local/A1 copy.toml'],
+    },
+  ]
+
+  it('同 contentId 的母本与副本：只点亮母本', () => {
+    expect([...localInUsePathsOf(candidates, active({}))]).toEqual([
+      'presets-local/A1.toml',
+    ])
+  })
+
+  it('副本被使用时只点亮副本，母本不跟着亮', () => {
+    expect([
+      ...localInUsePathsOf(
+        candidates,
+        active({ identityId: 'pid_copy', path: 'presets-local/A1 copy.toml' }),
+      ),
+    ]).toEqual(['presets-local/A1 copy.toml'])
+  })
+
+  it('旧指针既无身份也无路径：同内容候选不唯一时不点亮（不双亮）', () => {
+    expect(
+      localInUsePathsOf(candidates, active({ identityId: null, path: null })),
+    ).toEqual(new Set())
+  })
+
+  it('旧指针只有路径：按路径精确匹配一份', () => {
+    expect([
+      ...localInUsePathsOf(
+        candidates,
+        active({ identityId: null, path: 'presets-local/A1 copy.toml' }),
+      ),
+    ]).toEqual(['presets-local/A1 copy.toml'])
+  })
+})
+
+describe('副本独立', () => {
+  it('已脱离副本按独立本地预设派生：即使绑定写着跟随也不跟随云端', () => {
+    const row = {
+      scope: 'local',
+      kind: 'mkp_preset',
+      provenanceKind: 'copy',
+      originDetached: true,
+      updateBinding: 'following',
+      basedOn: 'current',
+    } as never
+    expect(isDetachedCopy(row, true)).toBe(true)
+  })
+
+  it('已脱离副本来源只留只读历史，不再提供定位母本', () => {
+    const cell = originCellOf(((k: string, p?: Record<string, string>) => (p?.name ? `${k}:${p.name}` : k)) as Tr, {
+      origin: 'local',
+      kind: 'mkp_preset',
+      provenanceKind: 'copy',
+      originPath: 'presets-local/A1.toml',
+      originName: 'A1.toml',
+      originDetached: true,
+    } as never)
+    expect(cell.text).toBe('presets.tree.origin.backup')
+    expect(cell.title).toContain('A1.toml')
+    expect(cell.locate).toBeUndefined()
   })
 })
 

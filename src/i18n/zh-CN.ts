@@ -2115,6 +2115,7 @@ export const zhCN = {
   'presets.tree.origin.localCopy': '本地 · {name}',
   'presets.tree.origin.backup': '备份',
   'presets.tree.origin.localCopyTitle': '从 {name} 复制（点击定位原件）',
+  'presets.tree.origin.localCopyDetachedTitle': '从 {name} 复制；原件已删除，副本已独立',
   'presets.tree.origin.localCopyGone': '本地（母本已经找不到了）',
   'presets.tree.origin.unknownCloud': '未知（当时没有记录来源）',
   'presets.tree.origin.unknownCloudTitle': '下载时没有记录来源，只知它来自云端。',

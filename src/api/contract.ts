@@ -1709,6 +1709,11 @@ export interface LocalPresetFile {
   provenanceKind: 'download' | 'copy' | 'import' | 'unknown' | null
   /** 拷贝的母本（相对用户根路径）。下载 / 导入 / 没记 ⇒ `null` */
   originPath: string | null
+  /**
+   * 母本已删除：副本永久独立。`originPath` / `originName` 只留作只读历史，
+   * 不再参与挂树、认亲、状态派生与更新跟随。
+   */
+  originDetached?: boolean
   /** 上面那条路径里的**文件名**（界面直接显示用） */
   originName: string | null
   /** 这份对应的云端目录文件名（认亲用；目录换路径也还认得出） */

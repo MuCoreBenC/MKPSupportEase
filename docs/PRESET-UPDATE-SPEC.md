@@ -35,6 +35,7 @@
 | 历史字节在目录与发布索引都查不到 | `basedOn = unverified`、`unverifiedReason = not_in_catalog` | 无法确认：这一版已不在云端目录 | — | `runtime/local.rs::judge_against`（没有可验证的历史发布身份，不许猜成旧版） |
 | 在用预设当前读不出来 | 被动巡检发现本地文件解析失败（语法坏 / 缺字段 / 类型不符） | 提示"这份预设读不出来，请从云端重新下载" | — | `usePresetData.ts` 的 `localPresetUnreadable`；只有远端目录代次真的超出客户端能力时才用 `needsNewerClient` 指向软件更新 |
 | 用户自己拷出来的独立一份 | `detached` | 本地副本 | — | `presetTree.ts`（开关关着时不跟云端算账） |
+| 母本已删除，副本永久独立 | `originDetached = true`（来路账 `lineage_detached`） | 独立本地预设（按普通本地件走统一派生，不跟云端更新） | — | `source_ledger::remove` / 列表对账落标记；`preset_state` 强制 `detached`；`presetTree.ts` `isDetachedCopy` |
 | 用户改过归属的那份不再认领 | `ownAttribution = true`（原主份已脱离） | 未下载 | **下载** | 主份认领门：`presetTree.ts` `isMainCopy` + `ipc/local.rs` `get_local_preset_index` |
 | 切片器档 · 本机没有 | `presetState = missing`（或没登记） | 不画这一档 | **下载** + 右键「下载不放入」 | `presetTree.ts` `slicerCloudActionOf` |
 | 切片器档 · 有旧版 / 认不出 | `presetState = old / tampered` | 不画这一档 | **更新** + 右键「更新不放入」 | 同上 |
@@ -160,6 +161,7 @@ release version + 该版发布时间；「当前发布」按**来源资产键**�
 | 一、历史版本 / 最后兼容版 | 同上 → `describe('历史版本与最后兼容版')`（含 `fallbackBlockedBy` 与实际下载版本分离）；`src-tauri/src/runtime/local.rs` → `historical_release_is_known_old_version`、`unknown_when_the_source_cannot_be_resolved` |
 | 一、同字节但发布版本不同 | 同上 → `describe('内容一致')`（stable v6 / 当前 v8） |
 | 一、主份与副本 | 同上 → `describe('主份与副本')` |
+| 一、母本删除后副本独立 / 唯一在用 | `src/app/presets/presetTree.test.ts` → `describe('副本独立')`、`describe('本地行的在用判定')`；`src-tauri/src/runtime/source_ledger.rs` → `remove_marks_direct_copies_detached`、`repath_keeps_detached_history_frozen`；`src-tauri/src/runtime/preset_state.rs` → `detached_lineage_forces_detached_state` |
 | 二、改归属（永久脱离） | 同上 → `describe('永久脱离')`；`src-tauri/src/runtime/provenance.rs` → `detached_marker_survives_all_rewrites`；`src-tauri/src/ipc/param_sync.rs` → `adopting_keeps_the_origin_and_the_old_history`（加标记断言） |
 | 三、逐项更新 | `src-tauri/src/ipc/param_sync.rs` → `holding_everything_settles_the_update`、`scenario_c_holding_keeps_my_value`、`scenario_d_adopting_writes_the_new_value_and_retires_the_flag` |
 | 三、同 SHA 新 Release 推进版本身份 | `src-tauri/src/ipc/param_sync.rs` → `same_sha_new_release_advances_identity_history_and_settles_update`、`same_version_uses_release_identity_when_both_sides_have_tag`、`version_identity_advanced_sees_new_tag_with_same_sha`；`src-tauri/src/runtime/identity.rs` → `same_sha_new_release_tag_replaces_current_version`、`exact_release_prefers_release_identity_over_identical_sha` |

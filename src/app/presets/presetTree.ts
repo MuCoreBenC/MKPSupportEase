@@ -284,6 +284,26 @@ export function originCellOf(tr: Tr, row: PresetTableRow): OriginCell {
      * 摆在了最显眼的位置，而用户此刻要读的是"这份是不是我要用的"。
      */
     if (kind === 'copy') {
+      if (row.originDetached === true) {
+        if (row.originName) {
+          return {
+            text: tr('presets.tree.origin.backup'),
+            ref: null,
+            title: tr('presets.tree.origin.localCopyDetachedTitle', {
+              name: row.originName,
+            }),
+            full,
+            why: null,
+          }
+        }
+        return {
+          text: tr(ORIGIN_TEXT.local),
+          ref: null,
+          title: tr('presets.tree.origin.localCopyGone'),
+          full,
+          why: tr('presets.tree.origin.localCopyGone'),
+        }
+      }
       if (row.originName) {
         return {
           text: tr('presets.tree.origin.backup'),
@@ -1442,6 +1462,8 @@ export const PARAMS_TEXT = {
  */
 export function isDetachedCopy(row: PresetTableRow, copiesFollow: boolean): boolean {
   if (row.scope !== 'local') return false
+  /* 母本已删除：副本永久独立（只读历史保留），不受每实例绑定与旧全局开关影响 */
+  if (row.originDetached === true) return true
   /* 后端每实例更新绑定是唯一真源：Following 才跟随；Paused / Detached 都不跟随 */
   if (row.updateBinding === 'paused' || row.updateBinding === 'detached') return true
   if (row.updateBinding === 'following') return false
@@ -2431,6 +2453,8 @@ export interface PresetLocalRow extends PresetRowBase {
   provenanceKind?: 'download' | 'copy' | 'import' | 'unknown' | null
   /** 拷贝的母本路径（相对用户根）。没有是 `null` */
   originPath?: string | null
+  /** 母本已删除：副本永久独立（`originPath` / `originName` 只作只读历史） */
+  originDetached?: boolean
   /** 拷贝的母本**文件名**（界面直接显示）。没有是 `null` */
   originName?: string | null
   /** 这份对应的云端目录文件名（认亲用；目录换路径也还认得出） */
@@ -3125,6 +3149,7 @@ export interface FamilyInputRow {
   pinned: boolean
   originPath?: string | null
   originName?: string | null
+  originDetached?: boolean
 }
 
 const stemOfFileName = (fileName: string): string => {
@@ -3141,6 +3166,7 @@ export function familyLayoutOf<T extends FamilyInputRow>(
   for (const row of rows) byPath.set(row.path, row)
 
   const motherOf = (row: T): T | null => {
+    if (row.originDetached === true) return null
     const origin = row.originPath
     if (origin === null || origin === undefined || origin === '') return null
     return byPath.get(origin) ?? null
@@ -3210,8 +3236,10 @@ export function familyLayoutOf<T extends FamilyInputRow>(
       const mother = motherOf(item.row)
       let tagName: string | null = null
       if (isLead) {
-        /* 块首还带着母本（被钉走 / 母本不在这一档）⇒ 必须说清是谁的副本 */
-        const motherName = mother?.fileName ?? item.row.originName ?? null
+        /* 块首还带着母本（被钉走 / 母本不在这一档）⇒ 必须说清是谁的副本；已脱离只读历史不挂签 */
+        const motherName =
+          mother?.fileName ??
+          (item.row.originDetached === true ? null : (item.row.originName ?? null))
         if (motherName !== null && motherName !== '') tagName = stemOfFileName(motherName)
       } else if (item.depth >= 2 && mother !== null) {
         const motherStem = stemOfFileName(mother.fileName)
@@ -3347,6 +3375,62 @@ export function localByCombo(local: LocalPresetFile[]): Map<string, LocalPresetF
  * 那句话在「改归属」落地那天就过期了，而**没人跟着改筛**，于是筛 A1 mini 时 A1 / XC
  * 的文件照旧满屏（作者 2026-10-08 实测）。现在按归属筛（见最后那个 `.filter`）。
  */
+/** 本地行「在用」判定的一行输入。 */
+export interface LocalInUseCandidate {
+  path: string
+  canApply: boolean
+  identityId: string | null
+  contentId: string | null
+  legacyKeys: string[]
+}
+
+/**
+ * 本地表里**哪一份在用** —— 返回值最多只有一个路径（全局唯一「在用」）。
+ *
+ * 规则：
+ *   · 行与指针都有稳定身份时只认 `identityId` 相等，不再拿 `contentId` / 路径兜底；
+ *   · 旧数据缺身份时先按 `path` 精确匹配（同一张本地表里路径唯一）；
+ *   · 指针既无身份也无路径时才用旧 `contentId` 匹配，候选不唯一就不点亮（宁可不标，也不双亮）。
+ */
+export function localInUsePathsOf(
+  rows: readonly LocalInUseCandidate[],
+  active: ActivePreset | null,
+): Set<string> {
+  if (active === null) return new Set()
+  const eligible = rows.filter((r) => r.canApply)
+  const pickOne = (hits: readonly LocalInUseCandidate[]): Set<string> =>
+    hits.length > 0 ? new Set([hits[0].path]) : new Set()
+  const activeIdentity = active.identityId ?? null
+  if (activeIdentity !== null && activeIdentity !== '') {
+    const byIdentity = eligible.filter(
+      (r) => r.identityId !== null && r.identityId === activeIdentity,
+    )
+    if (byIdentity.length > 0) return pickOne(byIdentity)
+    /* 旧指针 / 别名回退：同路径精确匹配一次（路径唯一，不会双亮） */
+    if (active.path !== null && active.path !== '') {
+      const byPath = eligible.filter((r) => r.path === active.path)
+      if (byPath.length > 0) return pickOne(byPath)
+    }
+    /* 旧指针把文件尾锚点身份存在 contentId 槽里：只认 identityId 精确相等，不拿内容哈希比对 */
+    const anchor = active.contentId ?? null
+    if (anchor !== null && anchor !== '') {
+      return pickOne(eligible.filter((r) => r.identityId === anchor))
+    }
+    return new Set()
+  }
+  if (active.path !== null && active.path !== '') {
+    return pickOne(eligible.filter((r) => r.path === active.path))
+  }
+  const contentId = active.contentId ?? null
+  if (contentId !== null && contentId !== '') {
+    const byContent = eligible.filter(
+      (r) => r.contentId === contentId || r.legacyKeys.includes(contentId),
+    )
+    return byContent.length === 1 ? new Set([byContent[0].path]) : new Set()
+  }
+  return new Set()
+}
+
 function localHalf(input: PresetRowsInput): PresetLocalRow[] {
   const {
     machines,
@@ -3371,40 +3455,38 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
   for (const f of localPresetFiles) {
     nameCounts.set(f.fileName, (nameCounts.get(f.fileName) ?? 0) + 1)
   }
-  return localPresetFiles
-    .filter((f) => f.kind === null || matchesKind(kind, f.kind))
+  const filtered = localPresetFiles.filter(
+    (f) => f.kind === null || matchesKind(kind, f.kind),
+  )
+  const legacyKeysOf = (f: LocalPresetFile): string[] => {
+    const keys: string[] = []
+    for (const k of [f.contentId ?? null, f.path, ...(f.legacyKeys ?? [])]) {
+      if (k !== null && k !== '' && !keys.includes(k)) keys.push(k)
+    }
+    return keys
+  }
+  const inUsePaths = localInUsePathsOf(
+    filtered.map((f) => ({
+      path: f.path,
+      canApply: f.kind === 'mkp_preset',
+      identityId: f.identityId ?? null,
+      contentId: f.contentId ?? null,
+      legacyKeys: legacyKeysOf(f),
+    })),
+    active,
+  )
+  return filtered
     .map((f): PresetLocalRow => {
       /*
        * 本地文件**也能被使用**（第七层）：只有认得出是 MKP 预设（`.toml`）的才行 ——
        * `.json` 那几份（bbs / orca 分不出）不是预设，使用它们无从谈起。
-       * 「在用」认的是**唯一底账**里的那一条：路径就是这一份（底账只指向本地文件）。
+       * 「在用」认的是**唯一底账**里的那一条，按 [`localInUsePathsOf`] 的唯一判定。
        */
       const canApply = f.kind === 'mkp_preset'
       const identityId = f.identityId ?? null
       const stableKey = identityId ?? f.contentId ?? f.path
-      const legacyKeys: string[] = []
-      for (const k of [f.contentId ?? null, f.path, ...(f.legacyKeys ?? [])]) {
-        if (k !== null && k !== '' && !legacyKeys.includes(k)) legacyKeys.push(k)
-      }
-      /*
-       * 稳定身份优先，旧键经别名回退（AGENTS.md §1.5 / PRESET-UPDATE-SPEC）。
-       * 真机踩过：`active.identityId` 被别名抢写成同路径另一条，而文件尾锚点解析出的
-       * 行 identityId 是另一条 —— 只比 identityId 就落空，行上不显示「在用」，
-       * 顶部 pill（只认 fileName）却亮着。所以三支都要试，任意一支命中即算在用。
-       */
-      const live =
-        canApply &&
-        (active !== null &&
-          ((active.identityId !== null &&
-            active.identityId !== undefined &&
-            identityId !== null &&
-            active.identityId === identityId) ||
-           (active.contentId !== null &&
-            active.contentId !== undefined &&
-            (active.contentId === identityId ||
-              active.contentId === f.contentId ||
-              legacyKeys.includes(active.contentId))) ||
-           active.path === f.path))
+      const legacyKeys = legacyKeysOf(f)
+      const live = inUsePaths.has(f.path)
       /* 来源记录里的来源，现在对应哪台机型的哪一版（人话）。认不出就不写 */
       const source =
         f.basedOnMachineId === null || f.basedOnVersionId === null
@@ -3542,6 +3624,7 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
         /* 来路账：「来源」与「云端发布时刻」两格的数据（见 `originCellOf`） */
         provenanceKind: f.provenanceKind,
         originPath: f.originPath,
+        originDetached: f.originDetached === true,
         originName: f.originName,
         cloudFile: f.cloudFile,
         versionPublishedAt: f.versionPublishedAt,

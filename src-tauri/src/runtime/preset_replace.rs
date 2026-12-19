@@ -73,7 +73,11 @@ fn rollback_old(root: &Path, user_root: &Path, recovery_id: &str) -> Result<(), 
 
 fn remove_installed_new(root: &Path, user_root: &Path, rel: &str, new_id: &str) {
     let _ = identity::remove_by_id(root, new_id);
-    let _ = super::source_ledger::remove(root, rel);
+    let _ = super::source_ledger::remove(root, rel).map(|detached| {
+        if !detached.is_empty() {
+            let _ = super::identity_ops::detach_paths(root, &detached);
+        }
+    });
     if let Ok(p) = crate::fsx::paths::resolve_in(user_root, rel) {
         let _ = std::fs::remove_file(p);
     }
@@ -428,7 +432,11 @@ fn replace_impl(
     /* ④ 清理旧工作区账目（旧版已完整在回收站；此步尽力而为，不丢失任何一方）。 */
     let _ = identity::remove_identity(root, old_path, old_id.as_deref(), Some(&new_id));
     if old_path != new_path {
-        let _ = super::source_ledger::remove(root, old_path);
+        let _ = super::source_ledger::remove(root, old_path).map(|detached| {
+            if !detached.is_empty() {
+                let _ = super::identity_ops::detach_paths(root, &detached);
+            }
+        });
     }
     let mut decision_keys: BTreeSet<&String> = BTreeSet::new();
     decision_keys.extend(snapshot.param_decisions.keys());

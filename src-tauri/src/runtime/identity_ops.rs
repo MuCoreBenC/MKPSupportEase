@@ -280,6 +280,32 @@ pub fn apply_copy_scope(
     }
 }
 
+/// 母本被删除后把直接副本的身份绑定落到 `Detached`（永久独立，不跟随云端更新）。
+/// 只改身份账，不动文件字节；返回实际改动的身份数。
+pub fn detach_paths(root: &Path, paths: &[String]) -> Result<usize, AppError> {
+    if paths.is_empty() {
+        return Ok(0);
+    }
+    let mut store = identity::load(root).unwrap_or_default();
+    let mut changed = 0usize;
+    for path in paths {
+        let hit_id = identity::resolve_path(&store, path, None, None).map(|x| x.id.clone());
+        let Some(id) = hit_id else {
+            continue;
+        };
+        if let Some(entry) = store.iter_mut().find(|x| x.id == id) {
+            if entry.update_binding != Some(UpdateBinding::Detached) {
+                entry.update_binding = Some(UpdateBinding::Detached);
+                changed += 1;
+            }
+        }
+    }
+    if changed > 0 {
+        identity::save(root, &store)?;
+    }
+    Ok(changed)
+}
+
 /// 按当前目录与源配置查「同一逻辑预设 + 同一更新线」的已有本地实例。
 /// 用于下载/跨镜像复用前解析：存在则复用同一 pid/路径，不产生第二份文件。
 pub fn find_existing_instance(
@@ -435,5 +461,22 @@ mod tests {
         let lineage = copy.based_on.unwrap();
         assert_eq!(lineage.logical_key.as_deref(), Some("A1_MINI/COMPAT_DELBC"));
         assert_eq!(lineage.mother_identity_id.as_deref(), Some("pid_mother"));
+    }
+
+    #[test]
+    fn detach_paths_sets_detached_binding() {
+        let root = tempfile::tempdir().unwrap();
+        let store = vec![PresetIdentity {
+            id: "pid_copy".to_owned(),
+            path: "presets-local/A copy.toml".to_owned(),
+            update_binding: Some(UpdateBinding::Following),
+            ..Default::default()
+        }];
+        identity::save(root.path(), &store).unwrap();
+        let path = "presets-local/A copy.toml".to_owned();
+        assert_eq!(detach_paths(root.path(), &[path.clone()]).unwrap(), 1);
+        let after = identity::load(root.path()).unwrap();
+        assert_eq!(after[0].update_binding, Some(UpdateBinding::Detached));
+        assert_eq!(detach_paths(root.path(), &[path]).unwrap(), 0);
     }
 }

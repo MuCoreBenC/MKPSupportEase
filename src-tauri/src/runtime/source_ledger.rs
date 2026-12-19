@@ -119,6 +119,9 @@ pub struct LocalProvenance {
     /// 拷贝的母本（相对用户根）。下载 / 导入没有
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin_path: Option<String>,
+    /// 母本已删除：副本永久独立（`origin_path` 只作只读历史，不再挂树 / 认亲 / 派生）
+    #[serde(default)]
+    pub lineage_detached: bool,
     /// 云端目录里的文件名（认亲用：目录换路径也还认得出是同一份）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cloud_file: Option<String>,
@@ -338,6 +341,7 @@ pub fn make_download_entry(
         kind: OriginKind::Download,
         identity: identity.cloned(),
         origin_path: None,
+        lineage_detached: false,
         cloud_file: Some(cloud_file.to_owned()),
         catalog_id: stamp.catalog_id.map(str::to_owned),
         release_tag: stamp.release_tag.map(str::to_owned),
@@ -384,6 +388,7 @@ pub fn record_baseline(
             .and_then(|e| e.identity.clone())
             .or_else(|| identity.cloned()),
         origin_path: previous.as_ref().and_then(|e| e.origin_path.clone()),
+        lineage_detached: previous.as_ref().is_some_and(|e| e.lineage_detached),
         cloud_file: previous
             .as_ref()
             .and_then(|e| e.cloud_file.clone())
@@ -435,6 +440,7 @@ pub fn record_copy(
         kind: OriginKind::Copy,
         identity: mother.and_then(|e| e.identity.clone()),
         origin_path: Some(mother_path.to_owned()),
+        lineage_detached: false,
         cloud_file: mother.and_then(|e| e.cloud_file.clone()),
         catalog_id: mother.and_then(|e| e.catalog_id.clone()),
         release_tag: mother.and_then(|e| e.release_tag.clone()),
@@ -469,6 +475,7 @@ pub fn record_import(root: &Path, path: &str) -> Result<(), AppError> {
         kind: OriginKind::Import,
         identity: None,
         origin_path: None,
+        lineage_detached: false,
         cloud_file: None,
         catalog_id: None,
         release_tag: None,
@@ -501,13 +508,13 @@ pub fn copy_paths(root: &Path) -> std::collections::HashSet<String> {
 }
 
 /// 文件改名时把条目一起挪：自己改了名 `path` 跟走，母本改了名 `originPath` 跟走
-/// （账记的是历史，路径是现在）。
+/// （账记的是历史，路径是现在）。已脱离的副本不再跟着母本改名改写（只读历史定格）。
 pub fn repath(root: &Path, from: &str, to: &str) -> Result<(), AppError> {
     let _guard = write_lock();
     let mut entries = load_provenance(root);
     if !entries
         .iter()
-        .any(|e| e.path == from || e.origin_path.as_deref() == Some(from))
+        .any(|e| e.path == from || (e.origin_path.as_deref() == Some(from) && !e.lineage_detached))
     {
         return Ok(());
     }
@@ -515,26 +522,62 @@ pub fn repath(root: &Path, from: &str, to: &str) -> Result<(), AppError> {
         if e.path == from {
             e.path = to.to_owned();
         }
-        if e.origin_path.as_deref() == Some(from) {
+        if e.origin_path.as_deref() == Some(from) && !e.lineage_detached {
             e.origin_path = Some(to.to_owned());
         }
     }
     save(&copies_path(root), &CopiesLedger { entries })
 }
 
-/// 这份用户文件不在了：把它的来路整条移除。
+/// 这份用户文件不在了：把它的来路整条移除，并把**以它作母本的直接副本**标成永久独立
+/// （`origin_path` 保留为只读历史）。返回本次新脱离的副本路径。
 ///
-/// 不删的话，下一次同路径出现一份**手工放进来**的文件会继承旧的来源账 ——
+/// 不删母本条目的话，下一次同路径出现一份**手工放进来**的文件会继承旧的来源账 ——
 /// 那是"元数据复活"，与 delivery 复活是同一类错误。
-pub fn remove(root: &Path, path: &str) -> Result<(), AppError> {
+pub fn remove(root: &Path, path: &str) -> Result<Vec<String>, AppError> {
     let _guard = write_lock();
     let mut entries = load_provenance(root);
+    let mut detached: Vec<String> = Vec::new();
+    for e in &mut entries {
+        if e.origin_path.as_deref() == Some(path) && !e.lineage_detached {
+            e.lineage_detached = true;
+            detached.push(e.path.clone());
+        }
+    }
     let before = entries.len();
     entries.retain(|e| e.path != path);
-    if entries.len() == before {
-        return Ok(());
+    let removed = entries.len() != before;
+    if removed || !detached.is_empty() {
+        save(&copies_path(root), &CopiesLedger { entries })?;
     }
-    save(&copies_path(root), &CopiesLedger { entries })
+    Ok(detached)
+}
+
+/// 列表对账：盘上已经找不到母本的未脱离副本补落永久脱离标记。返回本次新脱离的副本路径。
+pub fn reconcile_detached_lineage(
+    root: &Path,
+    existing_paths: &std::collections::HashSet<String>,
+) -> Result<Vec<String>, AppError> {
+    let _guard = write_lock();
+    let mut entries = load_provenance(root);
+    let mut detached: Vec<String> = Vec::new();
+    for e in &mut entries {
+        if e.lineage_detached {
+            continue;
+        }
+        let Some(origin) = e.origin_path.as_deref() else {
+            continue;
+        };
+        if origin.is_empty() || existing_paths.contains(origin) {
+            continue;
+        }
+        e.lineage_detached = true;
+        detached.push(e.path.clone());
+    }
+    if !detached.is_empty() {
+        save(&copies_path(root), &CopiesLedger { entries })?;
+    }
+    Ok(detached)
 }
 
 /// 从回收站恢复：把删那一刻的来路原样写回（同路径先清掉旧的，避免两份）。
@@ -768,5 +811,140 @@ mod tests {
         /* 空账之上还能正常记账（坏档不挡路） */
         note_seen(root.path(), &gh(), None, "rev-a").unwrap();
         assert_eq!(load_notes(root.path()).len(), 1);
+    }
+
+    /// 删除母本：直接副本落永久脱离，只读母本路径仍保留；副本的副本不跟着升级脱离
+    #[test]
+    fn remove_marks_direct_copies_detached() {
+        let root = tempfile::tempdir().unwrap();
+        let mother = "presets-local/A1.toml";
+        record_download(
+            root.path(),
+            mother,
+            Some(&gh()),
+            "A1.toml",
+            &stamp(),
+            Some("sha-a"),
+        )
+        .unwrap();
+        let m = provenance_of(root.path(), mother).unwrap();
+        let child = "presets-local/A1 copy.toml";
+        record_copy(root.path(), child, mother, Some(&m)).unwrap();
+        let c = provenance_of(root.path(), child).unwrap();
+        let grand = "presets-local/A1 copy 2.toml";
+        record_copy(root.path(), grand, child, Some(&c)).unwrap();
+
+        let detached = remove(root.path(), mother).unwrap();
+        assert_eq!(detached, vec![child.to_owned()]);
+        assert!(provenance_of(root.path(), mother).is_none());
+        let after = provenance_of(root.path(), child).unwrap();
+        assert!(after.lineage_detached, "直接副本落脱离标记");
+        assert_eq!(
+            after.origin_path.as_deref(),
+            Some(mother),
+            "母本路径保留为只读历史"
+        );
+        assert!(
+            !provenance_of(root.path(), grand).unwrap().lineage_detached,
+            "副本的副本直接母本仍在，不升级脱离"
+        );
+
+        /* 重新下载同路径同名文件：副本仍脱离，不重新认亲 */
+        record_download(
+            root.path(),
+            mother,
+            Some(&gh()),
+            "A1.toml",
+            &stamp(),
+            Some("sha-b"),
+        )
+        .unwrap();
+        assert!(provenance_of(root.path(), child).unwrap().lineage_detached);
+        /* 恢复母本快照：不得清除副本的脱离标记 */
+        restore(root.path(), &m).unwrap();
+        assert!(provenance_of(root.path(), child).unwrap().lineage_detached);
+    }
+
+    /// 已脱离副本的只读母本路径不随母本改名改写；未脱离副本照旧跟随
+    #[test]
+    fn repath_keeps_detached_history_frozen() {
+        let root = tempfile::tempdir().unwrap();
+        let mother = "presets-local/A1.toml";
+        record_download(
+            root.path(),
+            mother,
+            Some(&gh()),
+            "A1.toml",
+            &stamp(),
+            Some("sha-a"),
+        )
+        .unwrap();
+        let m = provenance_of(root.path(), mother).unwrap();
+        let detached_child = "presets-local/A1 copy.toml";
+        record_copy(root.path(), detached_child, mother, Some(&m)).unwrap();
+        remove(root.path(), mother).unwrap();
+        /* 同路径重新下载一份新原件：新副本是跟着新原件的，旧副本已脱离 */
+        record_download(
+            root.path(),
+            mother,
+            Some(&gh()),
+            "A1.toml",
+            &stamp(),
+            Some("sha-b"),
+        )
+        .unwrap();
+        let m2 = provenance_of(root.path(), mother).unwrap();
+        let attached_child = "presets-local/A1 copy 2.toml";
+        record_copy(root.path(), attached_child, mother, Some(&m2)).unwrap();
+        repath(root.path(), mother, "presets-local/B1.toml").unwrap();
+
+        assert_eq!(
+            provenance_of(root.path(), detached_child)
+                .unwrap()
+                .origin_path
+                .as_deref(),
+            Some(mother),
+            "已脱离副本的母本历史定格"
+        );
+        assert_eq!(
+            provenance_of(root.path(), attached_child)
+                .unwrap()
+                .origin_path
+                .as_deref(),
+            Some("presets-local/B1.toml"),
+            "未脱离副本跟着母本改名"
+        );
+    }
+
+    /// 列表对账：盘上找不到母本的未脱离副本落脱离标记
+    #[test]
+    fn reconcile_marks_copies_with_missing_mothers_detached() {
+        let root = tempfile::tempdir().unwrap();
+        let mother = "presets-local/A1.toml";
+        record_download(
+            root.path(),
+            mother,
+            Some(&gh()),
+            "A1.toml",
+            &stamp(),
+            Some("sha-a"),
+        )
+        .unwrap();
+        let m = provenance_of(root.path(), mother).unwrap();
+        let gone = "presets-local/Gone.toml";
+        record_copy(root.path(), gone, "presets-local/Gone-mother.toml", None).unwrap();
+        let child = "presets-local/A1 copy.toml";
+        record_copy(root.path(), child, mother, Some(&m)).unwrap();
+
+        let existing: std::collections::HashSet<String> =
+            [mother.to_owned(), child.to_owned()].into_iter().collect();
+        let detached = reconcile_detached_lineage(root.path(), &existing).unwrap();
+        assert_eq!(detached, vec![gone.to_owned()]);
+        assert!(provenance_of(root.path(), gone).unwrap().lineage_detached);
+        assert!(!provenance_of(root.path(), child).unwrap().lineage_detached);
+        /* 幂等：第二次不再返回 */
+        assert!(reconcile_detached_lineage(root.path(), &existing)
+            .unwrap()
+            .is_empty());
     }
 }
