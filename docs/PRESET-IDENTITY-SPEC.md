@@ -62,9 +62,10 @@
 ### 3.2 当前版本属性（`current_version`，版本变化整体替换）
 
 - `versionKey`：`sourceSha256` / `assetKey` / `releaseTag` / `releaseVersion` /
-  `devRev` / `snapshotSha` / `catalogId`。只有可证实字段一致才认定同一版本：
-  优先云端原文 SHA；否则开发快照身份（`devRev` + `snapshotSha`）；否则资产键 +
-  精确版本号 / Tag。
+  `devRev` / `snapshotSha` / `catalogId`。区分内容与版本身份：正式发布双方都带
+  Release Tag / 版本号时按发布身份判同版（Tag 或版本号不同即不同版，即使内容 SHA
+  相同；双方都有 SHA 时再核对内容一致）；开发快照按 `devRev` + `snapshotSha`；
+  任一侧缺发布身份（旧记录 / 残缺履历）才回退云端原文 SHA / 资产键 + 精确版本号。
 - 版本展示与来源事实：`presetVersion` / `releaseTag` / `releaseVersion` / `catalogId` /
   `revision` / `publishedAt` / `sourceSha256` / `generatedAt` / `assetKey` /
   `identityKind` / `devRev` / `snapshotSha`
@@ -108,8 +109,9 @@
 3. **版本身份变化**（本地更新接受新版 / 重新下载）：整套替换 `current_version`；
    新版本没有精确声明的兼容快照就置空，**不沿用旧版本快照**。
 4. **兼容快照只做精确匹配**（`identity::exact_release_of_source` / `current_compat`）：
-   - 云端原文 SHA 优先（同 SHA 且资产键一致；`sourcePath` 严格匹配优先）；
-   - 没 SHA 时只认资产键 + 精确版本号 / Tag；
+   - 有 Release Tag / 版本号时优先按发布身份 + 资产键 +（带 SHA 时）SHA 匹配，同资产同 SHA
+     的多条 Release 按 Tag / 版本消歧义；
+   - 缺发布身份时退回云端原文 SHA（同 SHA 且资产键一致；`sourcePath` 严格匹配优先）；
    - 多条同时命中或匹配不到 ⇒ 不猜，保持 `compatibilitySnapshot` 缺失 / 兼容 `unknown`；
    - **绝不按资产键取当前最新规则顶替旧版本**。
 

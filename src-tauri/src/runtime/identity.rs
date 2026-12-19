@@ -179,8 +179,55 @@ impl VersionKey {
         }
     }
 
-    /// 两个版本身份是不是同一版。缺失的可证实字段不算“相等”。
+    /// 两个版本身份是不是同一版。
+    ///
+    /// 正式发布要区分「内容」与「版本身份」：双方都带 Release Tag / 版本号时按
+    /// 发布身份判同版（Tag 或版本号不同即不同版，即使内容 SHA 相同）；双方都有
+    /// SHA 时再核对内容一致。任一侧缺发布身份（旧记录 / 残缺履历）才回退到
+    /// SHA / 资产键 + Tag 的旧口径，避免不完整记录把已有完整身份降级。
     pub fn same_version(&self, other: &Self) -> bool {
+        if let (Some(a), Some(b)) = (non_empty(&self.asset_key), non_empty(&other.asset_key)) {
+            if a != b {
+                return false;
+            }
+        }
+        let my_tag = non_empty(&self.release_tag);
+        let their_tag = non_empty(&other.release_tag);
+        let my_ver = non_empty(&self.release_version);
+        let their_ver = non_empty(&other.release_version);
+        let my_release = my_tag.is_some() || my_ver.is_some();
+        let their_release = their_tag.is_some() || their_ver.is_some();
+        if my_release && their_release {
+            let tag_same = match (my_tag, their_tag) {
+                (Some(a), Some(b)) => a == b,
+                _ => false,
+            };
+            let ver_same = match (my_ver, their_ver) {
+                (Some(a), Some(b)) => a == b,
+                _ => false,
+            };
+            let identity_same = match (
+                my_tag.is_some() && their_tag.is_some(),
+                my_ver.is_some() && their_ver.is_some(),
+            ) {
+                (true, true) => tag_same && ver_same,
+                (true, false) => tag_same,
+                (false, true) => ver_same,
+                /* 一边只有 Tag、另一边只有版本号：无法证实同一发布身份 */
+                (false, false) => false,
+            };
+            if !identity_same {
+                return false;
+            }
+            if let (Some(a), Some(b)) = (
+                non_empty(&self.source_sha256),
+                non_empty(&other.source_sha256),
+            ) {
+                return a.eq_ignore_ascii_case(b);
+            }
+            return true;
+        }
+        /* 至少一侧缺正式发布身份：开发快照 / 旧记录按原有口径回退 */
         match (&self.source_sha256, &other.source_sha256) {
             (Some(a), Some(b)) if !a.is_empty() && !b.is_empty() => {
                 return a.eq_ignore_ascii_case(b);
@@ -217,6 +264,10 @@ impl VersionKey {
             _ => false,
         }
     }
+}
+
+fn non_empty(value: &Option<String>) -> Option<&str> {
+    value.as_deref().filter(|s| !s.is_empty())
 }
 
 /// 当前版本属性。版本键变化时整体替换。
@@ -724,19 +775,33 @@ fn release_matches_source(
             }
         }
     }
+    let src_tag = source.release_tag.as_deref().filter(|s| !s.is_empty());
+    let src_version = source.release_version.as_deref().filter(|s| !s.is_empty());
+    /*
+     * 有发布身份时先按 Tag / 版本号定位这一版：同资产同 SHA 可以对应多条
+     * Release（例如换版本号但字节未变），只按 SHA 会说不清。带 SHA 时仍核对
+     * 内容，Tag 与字节对不上不算同一版。
+     */
+    if src_tag.is_some() || src_version.is_some() {
+        if let Some(t) = src_tag {
+            if release.tag != t {
+                return false;
+            }
+        }
+        if let Some(v) = src_version {
+            if release.version != v {
+                return false;
+            }
+        }
+        if let Some(sha) = sha.filter(|s| !s.is_empty()) {
+            return release.sha256.eq_ignore_ascii_case(sha);
+        }
+        return true;
+    }
     if let Some(sha) = sha.filter(|s| !s.is_empty()) {
         return release.sha256.eq_ignore_ascii_case(sha);
     }
-    // 没有云端原文 SHA 时：只认资产键 + 精确版本号 / Tag
-    let by_tag = source
-        .release_tag
-        .as_deref()
-        .is_some_and(|t| !t.is_empty() && release.tag == t);
-    let by_version = source
-        .release_version
-        .as_deref()
-        .is_some_and(|v| !v.is_empty() && release.version == v);
-    by_tag || by_version
+    false
 }
 
 /// **精确版本匹配**：只找这一版的发布声明；找不到就 None（绝不按资产键取最新）。
@@ -1649,6 +1714,128 @@ mod tests {
                 .unwrap(),
             saved.as_ref().unwrap()
         );
+    }
+
+    fn tail_with_release(sha: &str, tag: Option<&str>, version: Option<&str>) -> SourceProvenance {
+        let mut tail = tail_with(sha, None);
+        let hist = SourceRef {
+            kind: Some("download".to_owned()),
+            file: Some("delivery/mkp/presets/A1-fast.toml".to_owned()),
+            sha256: Some(sha.to_owned()),
+            asset_key: Some("A1/FAST".to_owned()),
+            catalog: Some("support-ease".to_owned()),
+            release_tag: tag.map(str::to_owned),
+            release_version: version.map(str::to_owned),
+            ..SourceRef::default()
+        };
+        tail.history = vec![hist];
+        tail
+    }
+
+    #[test]
+    fn same_sha_new_release_tag_replaces_current_version() {
+        let cat = catalog_with(vec![
+            release("0.0.6.5", "preset-v0.0.6.5", "same", Some(2)),
+            release("0.0.20.0", "preset-v0.0.20.0", "same", Some(2)),
+        ]);
+        let mut store = Vec::new();
+        let old = tail_with_release("same", Some("preset-v0.0.6.5"), Some("0.0.6.5"));
+        ensure_for_file(
+            &mut store,
+            &cat,
+            "presets-local/A1-fast.toml",
+            "A1-fast.toml",
+            Some(&old),
+            None,
+            10,
+        );
+        assert_eq!(
+            store[0]
+                .current_version
+                .as_ref()
+                .unwrap()
+                .preset_version
+                .as_deref(),
+            Some("0.0.6.5")
+        );
+
+        let new = tail_with_release("same", Some("preset-v0.0.20.0"), Some("0.0.20.0"));
+        let out = ensure_for_file(
+            &mut store,
+            &cat,
+            "presets-local/A1-fast.toml",
+            "A1-fast.toml",
+            Some(&new),
+            None,
+            20,
+        );
+        assert!(
+            out.version_replaced,
+            "同 SHA 换 Release Tag 必须当作不同版本"
+        );
+        assert!(out.compat_present);
+        let cur = store[0].current_version.as_ref().unwrap();
+        assert_eq!(cur.preset_version.as_deref(), Some("0.0.20.0"));
+        assert_eq!(cur.release_tag.as_deref(), Some("preset-v0.0.20.0"));
+        assert_eq!(cur.release_version.as_deref(), Some("0.0.20.0"));
+        assert_eq!(cur.source_sha256.as_deref(), Some("same"));
+    }
+
+    #[test]
+    fn exact_release_prefers_release_identity_over_identical_sha() {
+        let cat = catalog_with(vec![
+            release("0.0.6.5", "preset-v0.0.6.5", "same", Some(2)),
+            release("0.0.20.0", "preset-v0.0.20.0", "same", Some(2)),
+        ]);
+        let mut src = SourceRef {
+            file: Some("delivery/mkp/presets/A1-fast.toml".to_owned()),
+            sha256: Some("same".to_owned()),
+            asset_key: Some("A1/FAST".to_owned()),
+            release_tag: Some("preset-v0.0.20.0".to_owned()),
+            release_version: Some("0.0.20.0".to_owned()),
+            ..SourceRef::default()
+        };
+        let hit = exact_release_of_source(&cat, &src).expect("按发布身份应唯一命中");
+        assert_eq!(hit.tag, "preset-v0.0.20.0");
+        assert_eq!(hit.version, "0.0.20.0");
+
+        // 没有发布身份时仍按 SHA 找；两条同 SHA 说不清就返回 None，不猜
+        src.release_tag = None;
+        src.release_version = None;
+        assert!(exact_release_of_source(&cat, &src).is_none());
+    }
+
+    #[test]
+    fn legacy_tail_without_release_tag_does_not_downgrade_current_version() {
+        let cat = catalog_with(vec![
+            release("0.0.6.5", "preset-v0.0.6.5", "same", Some(2)),
+            release("0.0.20.0", "preset-v0.0.20.0", "same", Some(2)),
+        ]);
+        let mut store = Vec::new();
+        let tagged = tail_with_release("same", Some("preset-v0.0.20.0"), Some("0.0.20.0"));
+        ensure_for_file(
+            &mut store,
+            &cat,
+            "presets-local/A1-fast.toml",
+            "A1-fast.toml",
+            Some(&tagged),
+            None,
+            10,
+        );
+        let legacy = tail_with("same", None);
+        let out = ensure_for_file(
+            &mut store,
+            &cat,
+            "presets-local/A1-fast.toml",
+            "A1-fast.toml",
+            Some(&legacy),
+            None,
+            20,
+        );
+        assert!(!out.version_replaced);
+        let cur = store[0].current_version.as_ref().unwrap();
+        assert_eq!(cur.preset_version.as_deref(), Some("0.0.20.0"));
+        assert_eq!(cur.release_tag.as_deref(), Some("preset-v0.0.20.0"));
     }
 
     #[test]

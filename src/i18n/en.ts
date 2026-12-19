@@ -1488,7 +1488,7 @@ export const en: Record<StringKey, string> = {
   'presets.page.link.fetchFailed': 'Could not get the download link: {detail}',
   'presets.page.update.noLocalMatch': 'Couldn’t update {name}: no matching file on this device',
   'presets.page.update.cloudNotReady': 'Couldn’t update {name}: the new cloud version isn’t available yet',
-  'presets.page.update.zeroPending': 'Updated {name}',
+  'presets.page.update.zeroPending': 'Synced {name} to the latest version',
   'presets.page.update.zeroPendingNoLine':
     'Applied the current cloud content to {name}. This release line has no release identity yet, so the baseline cannot be recorded — this prompt will go away after one real publish',
   'presets.page.update.unknownAttribution': 'Couldn’t update {name}: machine or version unknown',

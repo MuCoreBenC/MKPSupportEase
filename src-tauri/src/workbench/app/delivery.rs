@@ -889,6 +889,10 @@ fn catalog_from_artifacts(
             catalog.asset_releases = old.asset_releases;
         }
     }
+    /* ★ `project_for_delivery()` 会清掉 assets[].variants 等指纹输入；必须在这里重算，
+     * 否则生成候选的 revision 停留在投影前，而发布定稿的 `set_asset_releases()` 算的是
+     * 投影后 —— 两边同一份源却永远差一个 revision，工作台一直报 catalog.json 待更新。 */
+    catalog.refresh_revision();
     Ok(catalog)
 }
 
@@ -4214,6 +4218,44 @@ mod tests {
         assert!(
             candidate_set(&env.delivery, &book).is_ok(),
             "确定性硬闸放行"
+        );
+    }
+
+    /// 生成候选与发布定稿必须算出同一个 revision：投影前后各算一次会让
+    /// 工作台永远报 `catalog.json` 待更新（revision 差一位，其它字节全一样）。
+    #[test]
+    fn candidate_catalog_revision_matches_publish_finalization() {
+        let env = CandidateEnv::new();
+        generate_transaction(
+            &env.delivery,
+            &env.trash,
+            &env.asset_root,
+            &env.book(),
+            "baseline",
+            None,
+            false,
+        )
+        .expect("首次生成");
+
+        let on_disk = crate::runtime::Catalog::parse(
+            &std::fs::read(env.delivery.join(NEW_CATALOG_FILE)).unwrap(),
+        )
+        .unwrap();
+        let meta = PublishMeta {
+            stamp: "2026-12-19T00:00:00Z".to_owned(),
+            channel: "stable".to_owned(),
+            version: String::new(),
+            identity: Some(PublishIdentity::new_line(
+                "support-ease",
+                "preset-v0.0.20.0",
+            )),
+            commit_sha: Some("c".to_owned()),
+        };
+        let plan = plan_publish(&env.delivery, &env.asset_root, &env.book(), &meta)
+            .expect("发布定稿算得出");
+        assert_eq!(
+            plan.catalog.revision, on_disk.revision,
+            "生成候选与发布定稿必须同一指纹，否则工作台会一直显示 catalog.json 待更新"
         );
     }
 

@@ -13,6 +13,7 @@
     "build:workbench": "tsc -b && vite build --mode workbench",
     "tauri:workbench": "node scripts/tauri-workbench.mjs",
     "tauri:workbench:dev": "node scripts/tauri-workbench.mjs dev",
+    "tauri:workbench:dev:watch": "node scripts/tauri-workbench-watch.mjs",
     "tauri:workbench:build": "node scripts/tauri-workbench.mjs build",
     "preview": "vite preview",
     "check:layers": "node scripts/check-modal-layers.mjs",

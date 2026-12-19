@@ -1512,7 +1512,7 @@ export const zhTW: Record<StringKey, string> = {
   'presets.page.link.fetchFailed': '取不到下載連結：{detail}',
   'presets.page.update.noLocalMatch': '沒更新 {name}：本機找不到對應檔案',
   'presets.page.update.cloudNotReady': '沒更新 {name}：雲端新版還沒取到',
-  'presets.page.update.zeroPending': '已更新 {name}',
+  'presets.page.update.zeroPending': '已同步到最新版本 {name}',
   'presets.page.update.zeroPendingNoLine':
     '已按雲端內容處理完 {name}。這條發布線還沒有發布身份，暫時記不下基線 —— 做完一次正式發布後就不會再提示了',
   'presets.page.update.unknownAttribution': '沒更新 {name}：認不出機型和版本',

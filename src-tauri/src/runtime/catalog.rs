@@ -1125,6 +1125,12 @@ impl Catalog {
         self.revision = revision_of(self);
     }
 
+    /// 在 `project_for_delivery()` 等会改动指纹输入的操作之后重算 `revision`。
+    /// 生成候选与发布定稿必须都走这一步，否则同一份源会算出两个不同的指纹。
+    pub fn refresh_revision(&mut self) {
+        self.revision = revision_of(self);
+    }
+
     /* ---------- 消费端的只读访问面（ipc/presets 的九条命令从这里出数） ---------- */
 
     /// 按 ID 找机型。**别名不走这里** —— 别名是外部叫法，不是主键

@@ -59,7 +59,9 @@
 
 **本地更新写身份属性与事务（2026-12-15/16）**：`apply_preset_param_decisions` 成功接受新版时同步更新
 `run/preset-identities.json` 的 `current_version`（版本变化整套替换、同版本只补空；兼容快照
-按新版本精确发布声明生成）；用户文件、身份账、来源账、草稿/决定账、原文镜像同一条
+按新版本精确发布声明生成）；**内容相同但云端 Release Tag / 版本号前进的新版本也推进本地版本身份**
+（来源履历写完整 Tag / 版本号 / SHA，身份按发布身份换版，正文不变；更新事务同时记录新版本来源，
+不能只追加事务不更新身份与履历）；用户文件、身份账、来源账、草稿/决定账、原文镜像同一条
 `utxn::atomically` 事务。旧版本的兼容快照不会被沿用；精确声明匹配不到时保持 unknown。
 稳定身份 ID 不随内容哈希变化。
 
@@ -160,6 +162,7 @@ release version + 该版发布时间；「当前发布」按**来源资产键**�
 | 一、主份与副本 | 同上 → `describe('主份与副本')` |
 | 二、改归属（永久脱离） | 同上 → `describe('永久脱离')`；`src-tauri/src/runtime/provenance.rs` → `detached_marker_survives_all_rewrites`；`src-tauri/src/ipc/param_sync.rs` → `adopting_keeps_the_origin_and_the_old_history`（加标记断言） |
 | 三、逐项更新 | `src-tauri/src/ipc/param_sync.rs` → `holding_everything_settles_the_update`、`scenario_c_holding_keeps_my_value`、`scenario_d_adopting_writes_the_new_value_and_retires_the_flag` |
+| 三、同 SHA 新 Release 推进版本身份 | `src-tauri/src/ipc/param_sync.rs` → `same_sha_new_release_advances_identity_history_and_settles_update`、`same_version_uses_release_identity_when_both_sides_have_tag`、`version_identity_advanced_sees_new_tag_with_same_sha`；`src-tauri/src/runtime/identity.rs` → `same_sha_new_release_tag_replaces_current_version`、`exact_release_prefers_release_identity_over_identical_sha` |
 | 三、分支隔离 | `src-tauri/src/runtime/e2e_identity_tests.rs` → `branch_isolation_blocks_cross_branch_update_and_keeps_instances_separate`；`src/app/presets/presetTree.test.ts` → `describe('来源隔离')`（`elsewhere → none`） |
 
 ## 五、改行为怎么做

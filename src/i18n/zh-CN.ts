@@ -1544,7 +1544,7 @@ export const zhCN = {
   'presets.page.link.fetchFailed': '取不到下载链接：{detail}',
   'presets.page.update.noLocalMatch': '没更新 {name}：本机找不到对应文件',
   'presets.page.update.cloudNotReady': '没更新 {name}：云端新版还没取到',
-  'presets.page.update.zeroPending': '已更新 {name}',
+  'presets.page.update.zeroPending': '已同步到最新版本 {name}',
   'presets.page.update.zeroPendingNoLine':
     '已按云端内容处理完 {name}。这条发布线还没有发布身份，暂时记不下基线 —— 做完一次正式发布后就不会再提示了',
   'presets.page.update.unknownAttribution': '没更新 {name}：认不出机型和版本',

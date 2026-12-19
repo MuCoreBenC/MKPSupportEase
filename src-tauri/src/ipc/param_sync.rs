@@ -447,16 +447,22 @@ fn sync_at_with_content(
         _ => None,
     };
 
+    let cloud_release = cloud.and_then(|f| runtime::asset_resolver::release_of_file(&catalog, f));
+    let version_advanced = version_identity_advanced(
+        source.as_ref(),
+        cloud_release.as_ref(),
+        catalog.development_revision.as_deref(),
+        based_on_sha256,
+        current_sha256.as_deref(),
+    );
+
     Ok(PresetParamSyncDto {
         path: path.to_owned(),
         file_name,
         machine_id: owner_machine,
         version_id: owner_version,
         cloud_file_name: cloud.map(|f| f.file_name.clone()),
-        version_advanced: matches!(
-            (based_on_sha256, current_sha256.as_deref()),
-            (Some(b), Some(c)) if b != c
-        ),
+        version_advanced,
         current_sha256,
         based_on_release_time,
         current_release_time,
@@ -592,10 +598,88 @@ fn owner_of(
     }
 }
 
+/// 云端这一版相对本地来源记录是不是「换版」。
+///
+/// Release Tag / 版本号是版本身份，SHA 只判内容：同资产同 SHA 也可以是一个新
+/// Release（例如只换了版本号）。任一方缺发布身份时回退原有 SHA 比较；开发快照
+/// 按 `dev_rev` 比较，缺则同样回退 SHA。
+fn version_identity_advanced(
+    source: Option<&SourceProvenance>,
+    cloud_release: Option<&runtime::catalog::AssetRelease>,
+    cloud_dev_rev: Option<&str>,
+    based_on_sha256: Option<&str>,
+    current_sha256: Option<&str>,
+) -> bool {
+    let latest = source.and_then(|p| p.latest_version());
+    let origin = source.and_then(|p| p.origin.as_ref());
+    let src_tag = latest
+        .and_then(|v| v.release_tag.as_deref())
+        .or_else(|| origin.and_then(|o| o.release_tag.as_deref()))
+        .filter(|s| !s.is_empty());
+    let src_version = latest
+        .and_then(|v| v.release_version.as_deref())
+        .or_else(|| origin.and_then(|o| o.release_version.as_deref()))
+        .filter(|s| !s.is_empty());
+    let src_dev = latest
+        .and_then(|v| v.dev_rev.as_deref())
+        .or_else(|| origin.and_then(|o| o.dev_rev.as_deref()))
+        .filter(|s| !s.is_empty());
+    let src_sha = latest
+        .and_then(|v| v.sha256.as_deref().or(v.content_digest.as_deref()))
+        .or_else(|| origin.and_then(|o| o.sha256.as_deref().or(o.content_digest.as_deref())))
+        .or(based_on_sha256.filter(|s| !s.is_empty()))
+        .filter(|s| !s.is_empty());
+    let cloud_tag = cloud_release
+        .map(|r| r.tag.as_str())
+        .filter(|s| !s.is_empty());
+    let cloud_version = cloud_release
+        .map(|r| r.version.as_str())
+        .filter(|s| !s.is_empty());
+    let cloud_dev = cloud_dev_rev.filter(|s| !s.is_empty());
+    let sha_differs = match (src_sha, current_sha256.filter(|s| !s.is_empty())) {
+        (Some(a), Some(b)) => !a.eq_ignore_ascii_case(b),
+        _ => false,
+    };
+
+    let src_release = src_tag.is_some() || src_version.is_some();
+    let cloud_release_id = cloud_tag.is_some() || cloud_version.is_some();
+    if src_release && cloud_release_id {
+        let mut compared = false;
+        let mut differs = false;
+        if let (Some(a), Some(b)) = (src_tag, cloud_tag) {
+            compared = true;
+            if a != b {
+                differs = true;
+            }
+        }
+        if let (Some(a), Some(b)) = (src_version, cloud_version) {
+            compared = true;
+            if a != b {
+                differs = true;
+            }
+        }
+        if compared {
+            return differs || sha_differs;
+        }
+    }
+    if let (Some(a), Some(b)) = (src_dev, cloud_dev) {
+        if a != b {
+            return true;
+        }
+        return sha_differs;
+    }
+    sha_differs
+}
+
+fn non_empty_str(value: &Option<String>) -> Option<&str> {
+    value.as_deref().filter(|s| !s.is_empty())
+}
+
 /// 两条记录是不是**同一版云端**（判「这一版已经接受过」，避免重复记履历）。
 ///
-/// 比的是版本身份：发布线 + 序号 + 修订 + 原文摘要。**不比时间** —— `at` 只做展示，
-/// 不是身份（AGENTS.md §6：同一判据不许两个源）。
+/// 比的是版本身份：正式发布优先按 Release Tag / 版本号 + 发布线 + 原文摘要
+/// （修订与构建类型不是版本身份，不因它们重记）；开发快照与缺发布身份的旧记录
+/// 保持原有逐字段比较。**不比时间** —— `at` 只做展示，不是身份（AGENTS.md §6）。
 fn same_version(a: &SourceRef, b: &SourceRef) -> bool {
     fn same_opt(x: Option<&String>, y: Option<&String>) -> bool {
         match (x, y) {
@@ -605,6 +689,30 @@ fn same_version(a: &SourceRef, b: &SourceRef) -> bool {
             // 宁可按「没接受过」多记一条 —— 多记是照实，少记是篡改履历。
             _ => false,
         }
+    }
+    fn sha_of(s: &SourceRef) -> Option<&String> {
+        if non_empty_str(&s.sha256).is_some() {
+            s.sha256.as_ref()
+        } else {
+            s.content_digest.as_ref()
+        }
+    }
+    let a_tag = non_empty_str(&a.release_tag);
+    let b_tag = non_empty_str(&b.release_tag);
+    let a_ver = non_empty_str(&a.release_version);
+    let b_ver = non_empty_str(&b.release_version);
+    if (a_tag.is_some() || a_ver.is_some()) && (b_tag.is_some() || b_ver.is_some()) {
+        let release_same = match ((a_tag, b_tag), (a_ver, b_ver)) {
+            ((Some(x), Some(y)), (Some(p), Some(q))) => {
+                x.eq_ignore_ascii_case(y) && p.eq_ignore_ascii_case(q)
+            }
+            ((Some(x), Some(y)), _) => x.eq_ignore_ascii_case(y),
+            (_, (Some(x), Some(y))) => x.eq_ignore_ascii_case(y),
+            _ => false,
+        };
+        return release_same
+            && same_opt(a.catalog.as_ref(), b.catalog.as_ref())
+            && same_opt(sha_of(a), sha_of(b));
     }
     same_opt(a.release_tag.as_ref(), b.release_tag.as_ref())
         && same_opt(a.catalog.as_ref(), b.catalog.as_ref())
@@ -988,6 +1096,8 @@ fn apply_at_with_content(
         .next()
         .unwrap_or(&cloud_path)
         .to_owned();
+    /* 这一趟接受的发布身份：履历、身份、事务都写同一份，别只给事务用。 */
+    let target_release = runtime::asset_resolver::release_of_cloud_file(&catalog, &cloud_file);
     // 来源记录身份：新履历写实际取字节的来源（见下），旧履历保持原样。
     let previous = runtime::provenance::parse(&local_text);
     let identity_of_prev = previous
@@ -1014,6 +1124,26 @@ fn apply_at_with_content(
             crate::runtime::asset_release::is_full_sha(sha).then(|| r.to_owned())
         });
         let is_dev = dev_rev.is_some();
+        let cloud_asset_key = catalog
+            .files
+            .iter()
+            .find(|f| f.file_name == cloud_file)
+            .map(|f| f.asset_key())
+            .filter(|k| !k.is_empty());
+        let asset_key = target_release
+            .as_ref()
+            .map(|r| r.asset_key.clone())
+            .or(cloud_asset_key);
+        let identity_kind = if is_dev {
+            Some("mkp-dev".to_owned())
+        } else {
+            target_release.as_ref().map(|r| {
+                match crate::runtime::asset_release::parse_identity(&r.tag) {
+                    Some(id) => id.kind().to_owned(),
+                    None => "mkp-formal".to_owned(),
+                }
+            })
+        };
         let version = SourceRef {
             file: Some(cloud_path),
             /* 新履历写**实际取字节的来源**（当前镜像）；旧履历保持原样 */
@@ -1037,13 +1167,28 @@ fn apply_at_with_content(
                 catalog.published_at.clone()
             },
             sha256: Some(current_sha.clone()),
+            content_digest: Some(current_sha.clone()),
             catalog: catalog.catalog_id.clone(),
             revision: Some(catalog.revision.clone()),
-            identity_kind: if is_dev {
-                Some("mkp-dev".to_owned())
-            } else {
+            /* 正式发布写清这一版的 Tag / 版本号 / 资产身份：同字节换版本号时
+            based_on 与身份合并都靠它们推进版本，不能只看 SHA。 */
+            release_tag: if is_dev {
                 None
+            } else {
+                target_release.as_ref().map(|r| r.tag.clone())
             },
+            release_version: if is_dev {
+                None
+            } else {
+                target_release.as_ref().map(|r| r.version.clone())
+            },
+            asset_kind: if is_dev {
+                None
+            } else {
+                target_release.as_ref().map(|_| "mkp".to_owned())
+            },
+            asset_key: asset_key.filter(|_| !is_dev),
+            identity_kind,
             dev_rev: dev_rev.clone(),
             snapshot_sha: dev_rev.and_then(|r| {
                 r.strip_prefix("dev-rev-")
@@ -1124,7 +1269,6 @@ fn apply_at_with_content(
      */
     let tx_id = runtime::identity::new_transaction_id();
     let tx_at = runtime::identity::now_unix();
-    let target_release = runtime::asset_resolver::release_of_cloud_file(&catalog, &cloud_file);
     let before_ver = previous
         .as_ref()
         .and_then(|p| p.latest_version())
@@ -2683,6 +2827,266 @@ mod tests {
             after.text,
             runtime::provenance::strip_for_compare(&w.local_text()),
             "值没改的草稿要跟随新正文，不再拦更新"
+        );
+    }
+
+    #[test]
+    fn same_version_uses_release_identity_when_both_sides_have_tag() {
+        let a = SourceRef {
+            release_tag: Some("preset-v0.0.20.0".to_owned()),
+            release_version: Some("0.0.20.0".to_owned()),
+            catalog: Some("support-ease".to_owned()),
+            revision: Some("rev-1".to_owned()),
+            sha256: Some("same".to_owned()),
+            identity_kind: Some("mkp-formal".to_owned()),
+            ..SourceRef::default()
+        };
+        let b = SourceRef {
+            revision: Some("rev-2".to_owned()),
+            identity_kind: None,
+            ..a.clone()
+        };
+        assert!(
+            same_version(&a, &b),
+            "同一 Release 不因修订/构建类型不同重记"
+        );
+        let old = SourceRef {
+            release_tag: Some("preset-v0.0.6.5".to_owned()),
+            release_version: Some("0.0.6.5".to_owned()),
+            ..a.clone()
+        };
+        assert!(
+            !same_version(&a, &old),
+            "同 SHA 不同 Release Tag 是两个版本"
+        );
+    }
+
+    #[test]
+    fn version_identity_advanced_sees_new_tag_with_same_sha() {
+        let tail = SourceProvenance {
+            origin: Some(SourceRef {
+                release_tag: Some("preset-v0.0.6.5".to_owned()),
+                release_version: Some("0.0.6.5".to_owned()),
+                sha256: Some("same".to_owned()),
+                ..SourceRef::default()
+            }),
+            history: vec![SourceRef {
+                sha256: Some("same".to_owned()),
+                ..SourceRef::default()
+            }],
+            ..SourceProvenance::default()
+        };
+        let cloud = crate::runtime::catalog::AssetRelease {
+            asset_kind: crate::runtime::catalog::AssetKind::Mkp,
+            asset_key: "A1/FAST".to_owned(),
+            tag: "preset-v0.0.20.0".to_owned(),
+            commit_sha: "c".to_owned(),
+            version: "0.0.20.0".to_owned(),
+            base_client_version: None,
+            compatibility: None,
+            field_manifest: None,
+            source_path: None,
+            sha256: "same".to_owned(),
+            size: None,
+            target_client_versions: vec![],
+            content_kind: String::new(),
+            required_fields: vec![],
+            client_version_range: None,
+            required_structure_signature: None,
+            status: crate::runtime::catalog::ReleaseStatus::Active,
+            published_at: "2026-12-19T03:47:31Z".to_owned(),
+        };
+        assert!(
+            version_identity_advanced(Some(&tail), Some(&cloud), None, Some("same"), Some("same"),),
+            "脏履历缺 Tag 时回退到 origin 的旧 Tag，仍要认出云端换版"
+        );
+    }
+
+    #[test]
+    fn same_sha_new_release_advances_identity_history_and_settles_update() {
+        let w = World::new();
+        let key = format!("{}/{}", w.cloud_machine, w.cloud_version);
+        let cloud_label = format!("delivery/mkp/presets/{}", w.cloud_name);
+        let old_tag = "preset-v0.0.6.5";
+        let new_tag = "preset-v0.0.20.0";
+        let old_version = "0.0.6.5";
+        let new_version = "0.0.20.0";
+
+        let identity = runtime::source::current_identity(&w.root)
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| crate::runtime::source_identity::SourceIdentity {
+                platform: "github".to_owned(),
+                repo: "mucoreben/mkpsupportease".to_owned(),
+                git_ref: "main".to_owned(),
+            });
+        let old_ref = SourceRef {
+            file: Some(cloud_label.clone()),
+            platform: Some(identity.platform.clone()),
+            repo: Some(identity.repo.clone()),
+            branch: Some(identity.git_ref.clone()),
+            at: Some("2026-12-18T13:37:02Z".to_owned()),
+            sha256: Some(w.current_sha.clone()),
+            catalog: Some("support-ease".to_owned()),
+            revision: Some("rev-old".to_owned()),
+            release_tag: Some(old_tag.to_owned()),
+            release_version: Some(old_version.to_owned()),
+            asset_kind: Some("mkp".to_owned()),
+            asset_key: Some(key.clone()),
+            identity_kind: Some("mkp-formal".to_owned()),
+            content_digest: Some(w.current_sha.clone()),
+            ..SourceRef::default()
+        };
+        let local_text = runtime::provenance::copy_from_cloud(
+            &w.current_text,
+            SourceRef {
+                kind: Some("download".to_owned()),
+                ..old_ref.clone()
+            },
+            old_ref.clone(),
+        );
+        crate::fsx::atomic::atomic_write(&w.user.join(LOCAL), local_text.as_bytes()).unwrap();
+
+        let mut cat = catalog_with_shas();
+        cat.catalog_id = Some("support-ease".to_owned());
+        cat.published_at = Some("2026-12-19T04:36:11Z".to_owned());
+        for f in cat.files.iter_mut() {
+            if f.file_name == w.cloud_name {
+                f.sha256 = Some(w.current_sha.clone());
+                f.size = Some(w.current_text.len() as u64);
+            }
+        }
+        cat.asset_releases.retain(|r| r.asset_key != key);
+        for (ver, tag, at) in [
+            (old_version, old_tag, "2026-12-18T13:37:02Z"),
+            (new_version, new_tag, "2026-12-19T03:47:31Z"),
+        ] {
+            cat.asset_releases
+                .push(crate::runtime::catalog::AssetRelease {
+                    asset_kind: crate::runtime::catalog::AssetKind::Mkp,
+                    asset_key: key.clone(),
+                    tag: tag.to_owned(),
+                    commit_sha: "c".to_owned(),
+                    version: ver.to_owned(),
+                    base_client_version: None,
+                    compatibility: Some(crate::runtime::catalog::Compatibility {
+                        schema_version: 2,
+                        required_capabilities: vec![],
+                        client_version_hint: None,
+                    }),
+                    field_manifest: None,
+                    source_path: Some(cloud_label.clone()),
+                    sha256: w.current_sha.clone(),
+                    size: Some(w.current_text.len() as u64),
+                    target_client_versions: vec![],
+                    content_kind: String::new(),
+                    required_fields: vec![],
+                    client_version_range: None,
+                    required_structure_signature: None,
+                    status: crate::runtime::catalog::ReleaseStatus::Active,
+                    published_at: at.to_owned(),
+                });
+        }
+        crate::fsx::atomic::atomic_write(
+            &w.root.join("catalog.json"),
+            cat.to_pretty_json().unwrap().as_bytes(),
+        )
+        .unwrap();
+
+        let old_tail = runtime::provenance::parse(&local_text);
+        let mut store = runtime::identity::load(&w.root).unwrap_or_default();
+        runtime::identity::ensure_for_file(
+            &mut store,
+            &cat,
+            LOCAL,
+            "本地 A1.toml",
+            old_tail.as_ref(),
+            None,
+            100,
+        );
+        runtime::identity::save(&w.root, &store).unwrap();
+
+        let before = w.sync();
+        assert_eq!(before.pending_count, 0, "同字节没有待处理参数：{before:?}");
+        assert!(
+            before.version_advanced,
+            "同 SHA 换 Release Tag 在参数页也要认作换版"
+        );
+
+        let before_body = runtime::provenance::strip_for_compare(&w.local_text());
+        let before_history = runtime::provenance::parse(&w.local_text())
+            .expect("来源记录还在")
+            .history
+            .len();
+        let _ = apply_at(&w.root, &w.user, LOCAL, &[]).unwrap();
+
+        let after = w.sync();
+        assert_eq!(after.pending_count, 0);
+        assert!(!after.version_advanced, "来源履历推进后不再挂换版");
+
+        let after_text = w.local_text();
+        assert_eq!(
+            runtime::provenance::strip_for_compare(&after_text),
+            before_body,
+            "正文内容一个字不改"
+        );
+        let after_tail = runtime::provenance::parse(&after_text).expect("来源记录还在");
+        assert_eq!(
+            after_tail.history.len(),
+            before_history + 1,
+            "追加一条带完整新版本身份的履历"
+        );
+        let latest = after_tail.latest_version().expect("最新一条履历");
+        assert_eq!(latest.release_tag.as_deref(), Some(new_tag));
+        assert_eq!(latest.release_version.as_deref(), Some(new_version));
+        assert_eq!(latest.sha256.as_deref(), Some(w.current_sha.as_str()));
+        assert_eq!(latest.asset_key.as_deref(), Some(key.as_str()));
+
+        let identities = runtime::identity::load(&w.root).unwrap();
+        let ident = identities
+            .iter()
+            .find(|i| i.path == LOCAL)
+            .expect("身份还在");
+        let cur = ident.current_version.as_ref().expect("当前版本属性");
+        assert_eq!(cur.preset_version.as_deref(), Some(new_version));
+        assert_eq!(cur.release_tag.as_deref(), Some(new_tag));
+        assert_eq!(cur.release_version.as_deref(), Some(new_version));
+        assert_eq!(cur.source_sha256.as_deref(), Some(w.current_sha.as_str()));
+        assert!(
+            cur.compatibility.is_some(),
+            "新 Release 的兼容声明要被精确取到"
+        );
+        let tx = ident.latest_transaction().expect("更新事务");
+        assert_eq!(tx.kind, "update");
+        assert_eq!(tx.after_release_version.as_deref(), Some(new_version));
+        assert_eq!(tx.after_release_tag.as_deref(), Some(new_tag));
+
+        let verdict = runtime::local::based_on(
+            &runtime::local::Judge {
+                catalog: &cat,
+                cloud: None,
+                space: crate::runtime::data_space::SPACE,
+            },
+            Some(&after_tail),
+        );
+        assert_eq!(
+            verdict.based_on,
+            runtime::local::BasedOn::Current,
+            "更新后状态必须是已是最新"
+        );
+
+        let history_after_first = after_tail.history.len();
+        let body_after_first = runtime::provenance::strip_for_compare(&after_text);
+        let _ = apply_at(&w.root, &w.user, LOCAL, &[]).unwrap();
+        let again = runtime::provenance::parse(&w.local_text()).expect("来源记录还在");
+        assert_eq!(
+            again.history.len(),
+            history_after_first,
+            "同一版再次应用不重复追加履历"
+        );
+        assert_eq!(
+            runtime::provenance::strip_for_compare(&w.local_text()),
+            body_after_first
         );
     }
 

@@ -1489,7 +1489,7 @@ export const ja: Record<StringKey, string> = {
   'presets.page.link.fetchFailed': 'ダウンロードリンクを取得できません：{detail}',
   'presets.page.update.noLocalMatch': '{name} を更新できません：この端末に対応ファイルがありません',
   'presets.page.update.cloudNotReady': '{name} を更新できません：クラウドの新版を取得できていません',
-  'presets.page.update.zeroPending': '{name} を更新しました',
+  'presets.page.update.zeroPending': '{name} を最新バージョンに同期しました',
   'presets.page.update.zeroPendingNoLine': '{name} をクラウドの内容で処理しました。この公開ラインには公開識別がなく、基準を記録できません — 正式な公開を 1 回行えば表示されなくなります',
   'presets.page.update.unknownAttribution': '{name} を更新できません：機種とバージョンを判別できません',
   'presets.page.update.askPick': '{name}：クラウドの変更 {count} 件を選択してください',
