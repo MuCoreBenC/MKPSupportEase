@@ -190,9 +190,9 @@ function removeWhyNotOf(tr: Tr, row: PresetTableRow): string | undefined {
 import { useFileImport } from '../import/useFileImport'
 import { useDevPreview } from '../dev/useDevPreview'
 import { usePresetUsage } from '../state/usePresetUsage'
-/* 设置页那一格「复制出来的也跟着云端更新」：本地行画不画「有新版」看它（2026-10-20） */
-/* 「下载之后自动使用」（2026-11-18）：云端表那颗「下载」取回之后接不接着走「使用」 */
-import { deliveryMutated, useAutoUseAfterDownload, useCopiesFollowCloud } from '../state/deliveryState'
+/* 设置页那一格的唯一状态源：「复制出来的也跟着云端更新」与「下载之后自动使用」 */
+import { deliveryMutated } from '../state/deliveryState'
+import { presetPrefEnabled, usePresetPref } from '../state/presetPrefs'
 import { useActionGuard } from './useActionGuard'
 /* 「正文草稿被别处作废」那一嗓子（参数页保存时发）：编辑器还开着就按新内容重开 */
 import {
@@ -803,7 +803,12 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
    * 关着时复制 / 导入出来的那几份**不挂「有新版」** —— 作者：
    * 「我设置里面没开，它就不应该把那些复制出来的也显示……它就只显示那一个」。
    */
-  const copiesFollowCloud = useCopiesFollowCloud()
+  const copiesPref = usePresetPref('copiesFollowCloud')
+  /*
+   * 读不到 / 读失败时不猜它会跟随云端：只按「不跟随」保守展示（不把 false 写回偏好）。
+   * 真正的设置错误在设置页那一行照实显示。
+   */
+  const copiesFollowCloud = presetPrefEnabled(copiesPref)
   /* 页面级派生出口：所有入口拿同一份状态，不各自从 row 拼条件 */
   const stateOf = (row: PresetTableRow) =>
     derivePresetStateOf(tr, row, copiesFollowCloud, appVersion)
@@ -821,7 +826,12 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
    * 设置页「下载后自动使用」（2026-11-18，出厂开）：云端表 MKP 那一行点「下载」之后，
    * 取回本机就接着设为使用中 —— 与首页那颗「下载并使用」的第二步同一件事。
    */
-  const autoUseAfterDownload = useAutoUseAfterDownload()
+  const autoUsePref = usePresetPref('autoUseAfterDownload')
+  /*
+   * 只有明确读到「开」才在下载后自动设为使用中；还没读到 / 读失败时**不自动动**
+   * （不拿出厂 true 猜一个副作用），同一份状态也在设置页照实显示。
+   */
+  const autoUseAfterDownload = presetPrefEnabled(autoUsePref)
   const [note, setNote] = useState<Note | null>(null)
   /*
    * 「云端」那一颗刷新现在**自己说话**（作者 2026-11-11）：图标 →（变宽）检查中… →

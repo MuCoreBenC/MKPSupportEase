@@ -77,6 +77,7 @@
 
 import {
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -107,6 +108,7 @@ import { checkSoftwareUpdateNow, useSoftwareUpdate } from '../shared/softwareUpd
 import { currentClientVersion, useClientIdentity, useClientVersion } from '../shared/clientVersion'
 import { clientBuildLabelOf } from '../shared/clientBuildLabel'
 /* 自绘下拉共用件（#33）：项目里的下拉一律用它，原生 `<select>` 一个不留 */
+import { ModalOwnerContext } from '../../components/modal/modalSession'
 import { SelectField } from '../../components/field'
 import type { FieldOption } from '../../components/field'
 /* 圆钮开关共用件：设置页的布尔项**一律**用它。
@@ -568,6 +570,11 @@ export default function PageSettings({
    */
   onReplayGuide?: () => void
 } = {}) {
+  /*
+   * 页签外壳是常驻挂载（`PageSlot` 只切 `data-hidden`）：这一页「打开时才读 / 才联网」
+   * 的时机不能挂在首次挂载上，得看自己现在是不是在前台。
+   */
+  const pageActive = useContext(ModalOwnerContext).active
   const [source, setSource] = useState<PresetSource | null>(null)
   const [loadErr, setLoadErr] = useState<string | null>(null)
   /*
@@ -770,9 +777,28 @@ export default function PageSettings({
     }
   }, [setAddrHistory])
 
+  /** 切回这一页时的轻刷新：只更新源的真值，不动正在输入的地址草稿与展开状态 */
+  const refreshSource = useCallback(async () => {
+    try {
+      const got = await api.getPresetSource()
+      setSource(got)
+      setLoadErr(null)
+    } catch (e) {
+      setSource(null)
+      setLoadErr(errorText(e))
+    }
+  }, [])
+
+  const sourceLoadedRef = useRef(false)
+  const sourceResetSeenRef = useRef(clientPrefsRevision)
   useEffect(() => {
-    void read()
-  }, [read, clientPrefsRevision])
+    if (!pageActive) return
+    const full = !sourceLoadedRef.current || sourceResetSeenRef.current !== clientPrefsRevision
+    sourceResetSeenRef.current = clientPrefsRevision
+    sourceLoadedRef.current = true
+    if (full) void read()
+    else void refreshSource()
+  }, [pageActive, clientPrefsRevision, read, refreshSource])
 
   /*
    * **换界面语言 ⇒ 数据源那几句重新要一次**（2026-11-09）。
@@ -787,6 +813,7 @@ export default function PageSettings({
   const locale = useLocale()
   const localeSeen = useRef(locale)
   useEffect(() => {
+    if (!pageActive) return
     if (localeSeen.current === locale) return
     localeSeen.current = locale
     void api.getPresetSource().then(
@@ -797,7 +824,7 @@ export default function PageSettings({
       /* 读不到就留着旧的那一份 —— 名字语言不对，好过整块变成"读不出来" */
       () => {},
     )
-  }, [locale])
+  }, [locale, pageActive])
 
   /*
    * 软件更新：**只在打开这一页时问一次**（铁律 2：更新检查不在启动 / 首屏路径）。
@@ -836,8 +863,9 @@ export default function PageSettings({
    */
   const sourceRevision = useSourceRevision()
   useEffect(() => {
+    if (!pageActive) return
     void checkUpdate()
-  }, [checkUpdate, sourceRevision])
+  }, [checkUpdate, sourceRevision, pageActive])
 
   /*
    * 自动清理那一格：**只在打开这一页时读一次**（它不参与首屏，也不联网）。
@@ -855,8 +883,9 @@ export default function PageSettings({
   }, [])
 
   useEffect(() => {
+    if (!pageActive) return
     void readAutoClean()
-  }, [readAutoClean, clientPrefsRevision])
+  }, [readAutoClean, clientPrefsRevision, pageActive])
 
   /** 自动检查那一格：打开这一页时读一次（不联网）。 */
   const readAutoCheckUpdate = useCallback(async () => {
@@ -870,8 +899,9 @@ export default function PageSettings({
   }, [])
 
   useEffect(() => {
+    if (!pageActive) return
     void readAutoCheckUpdate()
-  }, [readAutoCheckUpdate, clientPrefsRevision])
+  }, [readAutoCheckUpdate, clientPrefsRevision, pageActive])
 
   /** 联网功能那一格：打开这一页时读一次（不联网）。 */
   const readOnline = useCallback(async () => {
@@ -885,8 +915,9 @@ export default function PageSettings({
   }, [])
 
   useEffect(() => {
+    if (!pageActive) return
     void readOnline()
-  }, [readOnline, clientPrefsRevision])
+  }, [readOnline, clientPrefsRevision, pageActive])
 
   /*
    * 更新分支的下拉候选：当前数据源是内置 Gitee / GitHub 时问后端要仓库分支；
@@ -894,6 +925,7 @@ export default function PageSettings({
    * 失败不打断设置页：保持 null，控制权落回输入框。
    */
   useEffect(() => {
+    if (!pageActive) return
     if (source?.mode === undefined || online === false) return
     let alive = true
     void api.listPresetBranches().then(
@@ -907,7 +939,7 @@ export default function PageSettings({
     return () => {
       alive = false
     }
-  }, [source?.mode, online])
+  }, [source?.mode, online, pageActive])
 
   /** 开关联网功能：立即落盘，写完拿回传值校准这一格。 */
   const pickOnline = async (next: boolean) => {
@@ -939,8 +971,9 @@ export default function PageSettings({
   }, [])
 
   useEffect(() => {
+    if (!pageActive) return
     void readUpdateChannel()
-  }, [readUpdateChannel])
+  }, [readUpdateChannel, pageActive])
 
   /** 换渠道：落盘成功才移动选中；失败保持盘上那一档并说明原因。 */
   const pickChannel = async (next: 'stable' | 'preview') => {

@@ -29,6 +29,7 @@ import type { Density } from '../../hooks/useDensity'
 import { FieldControl, FieldLayer } from '../../components/field'
 import { Tip } from '../../components/tooltip'
 import { useSourceRevision } from '../state/deliveryState'
+import { draftShowsUnsaved, draftViewOf } from '../state/draftSummary'
 import CategoryPills from '../params/CategoryPills'
 import SearchField from '../params/SearchField'
 import Highlight from '../params/highlight'
@@ -569,7 +570,7 @@ export default function CompareModal({
    */
   const conflictOf = useCallback(
     (sum: PresetDraftSummary | null): PresetDraftSummary | null => {
-      if (sum === null || sum.state === 'clean') return null
+      if (sum === null || !draftShowsUnsaved(draftViewOf(sum))) return null
       const of = (p: string) =>
         candidateOf(p)?.path === sum.path || nameOf(p) === sum.sourceFileName
       return picked.some(of) && !saveTargets.some(of) ? sum : null
@@ -586,9 +587,11 @@ export default function CompareModal({
         setSaveConflict(conflictOf(sum))
         setAskSave(true)
       },
-      () => {
+      (e: unknown) => {
+        /* 读不到有没有别的草稿挡路 ⇒ 不往下走：不能拿读失败当"没有冲突"去覆盖别的草稿 */
         setSaveConflict(null)
-        setAskSave(true)
+        setAskSave(false)
+        setProblem(msg('presets.cmp.conflictFailed', { detail: errorText(e) }))
       },
     )
   }
@@ -614,8 +617,14 @@ export default function CompareModal({
           ),
         )
         await reloadPicked()
-        const sum = await api.getPresetDraftSummary().catch(() => null)
-        setSaveConflict(conflictOf(sum))
+        try {
+          const sum = await api.getPresetDraftSummary()
+          setSaveConflict(conflictOf(sum))
+        } catch (e: unknown) {
+          /* 处理完挡路草稿后重新核对失败：关掉确认层并报原因，不让它当作"无冲突"放行 */
+          setAskSave(false)
+          setProblem(msg('presets.cmp.conflictFailed', { detail: errorText(e) }))
+        }
       }
       setOtherBusy(false)
     })()

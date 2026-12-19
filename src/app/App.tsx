@@ -467,14 +467,15 @@ export default function App() {
    */
   const unsaved = useUnsavedDraft()
   useEffect(() => {
-    if (!unsaved.dirty) return
+    /* 只能确认 `clean` 才放行：`dirty` 与 `unknown`（无法比对 / 读失败）都拦 */
+    if (unsaved.kind === 'clean') return
     const guard = (e: BeforeUnloadEvent) => {
       e.preventDefault()
       e.returnValue = ''
     }
     window.addEventListener('beforeunload', guard)
     return () => window.removeEventListener('beforeunload', guard)
-  }, [unsaved.dirty])
+  }, [unsaved.kind])
 
   /*
    * 预设页右键「在 BBS 预设查看器中打开」要跨页带一个目标过去。

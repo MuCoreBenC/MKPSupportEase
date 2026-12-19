@@ -33,9 +33,9 @@ import { appStateMutated } from '../state/appState'
 import {
   clientPrefsResetMutated,
   deliveryMutated,
-  presetPrefsMutated,
   sourceMutated,
 } from '../state/deliveryState'
+import { presetPrefsMutated, reloadPresetPrefs } from '../state/presetPrefs'
 import { usePostprocPrefs } from '../state/usePostprocPrefs'
 import { Btn } from '../ui/Controls'
 import ts from '../presets/TextDiffModal.module.css'
@@ -240,11 +240,12 @@ export default function ResetPostprocDefaults({ host }: { host: HTMLElement | nu
       setOpen(false)
       /*
        * 盘上的偏好换过了，逐条广播让还挂着的组件当场重读（不再整窗重载）：
-       * 主题 / 语言走 AppState，预设三档走 `presetPrefsMutated`（两页都把代次
-       * 放进重读 effect 依赖），数据源链走 `sourceMutated` / `deliveryMutated`，
+       * 主题 / 语言走 AppState，预设三档先整份重读快照再广播代次（预设页与参数页
+       * 据此重读本地文件 / 身份账本），数据源链走 `sourceMutated` / `deliveryMutated`，
        * 设置页自己那几格只读一次的格走 `clientPrefsResetMutated`。
        */
       appStateMutated()
+      void reloadPresetPrefs()
       presetPrefsMutated()
       sourceMutated()
       deliveryMutated()

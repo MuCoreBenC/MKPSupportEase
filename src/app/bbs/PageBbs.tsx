@@ -39,8 +39,8 @@ import BbsSearchBox from './BbsSearchBox'
 import BbsTabs from './BbsTabs'
 import { buildBbsPanel, resolveActivePage } from './bbsPanel'
 import { normalizeQuery } from './bbsSearch'
-import { reasonText, MODEL_ALL } from './bbsSource'
-import type { BbsPickSource } from './bbsSource'
+import { reasonText, resolveBbsTarget } from './bbsSource'
+import type { BbsPickSource, BbsTargetPick } from './bbsSource'
 import { coverage } from './bbsToggleRules'
 import Icon from '../../components/Icon'
 import { useSessionState } from '../shared/useSessionState'
@@ -183,8 +183,19 @@ export default function PageBbs({ density, pending, onNeedDownload }: Props) {
    * 那是"复刻 BBS 界面"这一页该有的样子；改的只是**由谁来决定用哪一套**。
    */
   const light = !useIsDark()
-  /* 只记「这次会话看到哪」的：筛选档位、搜索词、当前页、抽屉开合 */
-  const [target, setTarget] = useSessionState('bbs.target', MODEL_ALL)
+  /*
+   * 只记「这次会话看到哪」的：筛选档位、搜索词、当前页、抽屉开合。
+   * 机型档位只记用户选过的那一下（绑定当时选中的预设 key）；当前显示哪一档由
+   * `resolveBbsTarget` 派生 —— 换预设自动跟新预设的 target，不再靠 effect 回写。
+   */
+  const [targetPick, setTargetPick] = useSessionState<BbsTargetPick | null>('bbs.target', null)
+  const target = resolveBbsTarget(targetPick, preset.currentKey, preset.current?.target)
+  const setTarget = useCallback(
+    (next: string) => {
+      setTargetPick({ key: preset.currentKey, target: next })
+    },
+    [preset.currentKey, setTargetPick],
+  )
   const [query, setQuery] = useSessionState('bbs.query', '')
   const [page, setPage] = useSessionState<string | null>('bbs.page', null)
   const [drawerOpen, setDrawerOpen] = useSessionState('bbs.drawer', true)
@@ -311,12 +322,6 @@ export default function PageBbs({ density, pending, onNeedDownload }: Props) {
    */
   const readOnly = true
   const [localNote, setLocalNote] = useState('')
-
-  /* 选中项换了：筛选档位跟着它走，否则你会在一个筛不到它的列表里找不到当前那一项 */
-  useEffect(() => {
-    if (preset.current?.target) setTarget(preset.current.target)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [preset.currentKey])
 
   /*
    * 预设页右键带过来的目标。按**文件名**在清单里找（两页的数据源不是同一份，

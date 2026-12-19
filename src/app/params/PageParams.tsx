@@ -328,7 +328,7 @@ export default function PageParams({
   const autoEditConsumedRef = useRef(false)
   useEffect(() => {
     if (autoEditConsumedRef.current) return
-    if (gateEdit !== true || u.draftOnDisk !== true) return
+    if (gateEdit !== true || u.draftOnDisk.kind === 'clean') return
     autoEditConsumedRef.current = true
     setEditMode(true)
   }, [gateEdit, u.draftOnDisk])

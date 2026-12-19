@@ -27,8 +27,8 @@
  * - **这一档读不出来**：当作关 —— 宁可少抄一次，也不凭猜的去动用户的剪贴板。
  */
 
-import { api } from '../../api'
 import type { ActivePreset } from '../../api/contract'
+import { ensurePresetPrefsLoaded, presetPrefEnabled } from '../state/presetPrefs'
 
 import { copyPostProcessScript } from './copyScript'
 
@@ -56,22 +56,18 @@ export function autoCopyOnUse(prev: ActivePreset | null, next: ActivePreset | nu
   /* 撤销使用（next = null，上一行已收）与"同一份再点一次"都不动剪贴板 */
   if (before === after) return
 
-  void api.getAutoCopyScript().then(
-    (on) => {
-      if (!on) return
-      /*
-       * 点名那一份（`path` / 机型+版本）：应用命令刚刚才把它设成使用中，
-       * 这里**不再按"当前使用的那一套"去猜** —— 猜的版本在并发切换时会抄到别人身上。
-       */
-      void copyPostProcessScript({
-        machineId: next.machineId,
-        versionId: next.versionId,
-        path: next.path ?? undefined,
-        fileName: next.fileName,
-      })
-    },
-    () => {
-      /* 读不出这一档 = 当作关：这一条只是"顺手抄一下"，不该反过来打扰用户 */
-    },
-  )
+  /* 与设置页 / 预设页读同一份共享偏好快照：只有明确知道「开」才顺手抄 */
+  void ensurePresetPrefsLoaded().then((prefs) => {
+    if (!presetPrefEnabled(prefs.autoCopyScript)) return
+    /*
+     * 点名那一份（`path` / 机型+版本）：应用命令刚刚才把它设成使用中，
+     * 这里**不再按"当前使用的那一套"去猜** —— 猜的版本在并发切换时会抄到别人身上。
+     */
+    void copyPostProcessScript({
+      machineId: next.machineId,
+      versionId: next.versionId,
+      path: next.path ?? undefined,
+      fileName: next.fileName,
+    })
+  })
 }

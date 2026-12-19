@@ -60,18 +60,17 @@ import { activePresetSnapshot, appStateMutated, useActivePreset } from '../state
 import {
   deliveryMutated,
   deliveryRevisionNow,
-  useCopiesFollowCloud,
   useDeliveryRevision,
-  usePresetPrefsRevision,
   useSourceRevision,
 } from '../state/deliveryState'
+import { presetPrefEnabled, usePresetPref, usePresetPrefsRevision } from '../state/presetPrefs'
 import { draftMutated, useDraftRevision } from '../state/draftState'
+import { draftShowsUnsaved, draftViewOf } from '../state/draftSummary'
 import type {
   ActivePreset,
   CopyToSlicerOutcome,
   ArchivedFile,
   CommittedDraft,
-  DraftEditState,
   DownloadOutcome,
   DownloadReceipt,
   DownloadTick,
@@ -224,11 +223,7 @@ export interface PresetData {
    * 来源是 `api.getPresetDraftSummary()`；参数页那边一动值就广播（`draftState`）。
    */
   draftPath: string | null
-  /**
-   * **草稿改没改的统一状态**（后端 `DraftEditState`）—— 更新守卫读它，
-   * 与参数页底栏同一口径；只有 `changed` / `unverifiable` 才拦更新。
-   */
-  draftState: DraftEditState
+
   /**
    * **备注覆盖账**（`api.getPresetRemarks()`，键 = 文件身份）：用户改过的副标题。
    * **只有本地表读它**（云端表只读工作台那句 —— 本地改动不许影响云端显示）：
@@ -750,7 +745,6 @@ export function usePresetData(importRevision = 0): PresetData {
    * 不做这件事的话，用户在参数页改完切回来，标记还停在旧样子上。
    */
   const [draftPath, setDraftPath] = useState<string | null>(null)
-  const [draftState, setDraftState] = useState<DraftEditState>('absent')
   /*
    * **身份账本**（a04）：哪几份本地文件跟云端有关系（只有"从云端下载"建条目）。
    * 云端行那三态（未获取 / 本地已有 / 有新版）与「更新」找要更新的是哪一份，
@@ -1055,12 +1049,8 @@ export function usePresetData(importRevision = 0): PresetData {
       setLocalPresets(localPresets)
       setLocalIndex(index)
       setRemarks(marks)
-      setDraftPath(
-        draft !== null && (draft.state === 'changed' || draft.state === 'unverifiable')
-          ? (draft.path ?? null)
-          : null,
-      )
-      setDraftState(draft?.state ?? 'absent')
+      const draftView = draftViewOf(draft)
+      setDraftPath(draftShowsUnsaved(draftView) ? draftView.path : null)
 
       if (!alive) return
       await applyTree(treeRead)
@@ -1237,15 +1227,11 @@ export function usePresetData(importRevision = 0): PresetData {
       /* 改没改只认后端那格 `state`：`begin_preset_edit` 一打开就写出草稿文件，
          "只打开过、一个字没改"是 `clean` —— 那枚橙点不会误亮。 */
       .then((d) => {
-        setDraftPath(
-          d !== null && (d.state === 'changed' || d.state === 'unverifiable')
-            ? (d.path ?? null)
-            : null,
-        )
-        setDraftState(d?.state ?? 'absent')
+        const view = draftViewOf(d)
+        setDraftPath(draftShowsUnsaved(view) ? view.path : null)
       })
       .catch(() => {
-        /* 读不到就保持上一眼看到的 —— 一个标记不值得把列表带崩 */
+        /* 读失败保留上一眼看到的标记 —— 不把未知当成没有草稿去清掉它 */
       })
   }, [draftRevision, ready])
 
@@ -1746,7 +1732,6 @@ export function usePresetData(importRevision = 0): PresetData {
     local: localPresets,
     localIndex,
     draftPath,
-    draftState,
     active,
     slicerCopied,
     refreshLocal,
@@ -1999,8 +1984,9 @@ export function usePresetPage(data: PresetData): PresetPage {
   /* 两张表要措辞（行上的「下载区 mkp · …」那种），所以这一层也要取当前语言 */
   const tr = useT()
   const locale = useLocale()
-  /* 复制件是否跟云端：统计条与所有动作入口共用这一格 */
-  const copiesFollowCloud = useCopiesFollowCloud()
+  /* 复制件是否跟云端：同一份共享快照；读不到/读失败时按「不跟随」保守派生（不写回偏好） */
+  const copiesPref = usePresetPref('copiesFollowCloud')
+  const copiesFollowCloud = presetPrefEnabled(copiesPref)
   /*
    * 搜索词与两条分段控件都记在会话里：切到参数页对一眼再回来，不该复位成「MKP / 本地」
    * 并把搜索词清空（见 useSessionState 的理由）。默认落在 MKP + 本地 —— 用户打开这一页

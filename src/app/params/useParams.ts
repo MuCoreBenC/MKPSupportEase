@@ -62,9 +62,16 @@ import { fieldInRelease } from './paramCapability'
 import {
   deliveryMutated,
   useDeliveryRevision,
-  usePresetPrefsRevision,
   useSourceRevision,
 } from '../state/deliveryState'
+import { usePresetPrefsRevision } from '../state/presetPrefs'
+import {
+  DRAFT_CLEAN,
+  draftReadFailed,
+  draftShowsUnsaved,
+  draftViewOf,
+  type DraftView,
+} from '../state/draftSummary'
 import type {
   ActiveOrigin,
   CatalogParamDef,
@@ -580,7 +587,7 @@ export interface Params {
    * 打开时页面据此**直接进编辑模式**（与「编辑文件」抽屉 `reused && dirty` 同一条口径）：
    * 作者：「我没保存的时候关闭它应该是记住着……它一样还是保留着那个编辑模式的」。
    */
-  draftOnDisk: boolean
+  draftOnDisk: DraftView
   /** 保存后那份用户文件的路径（`presets-local/…`），用来在页面提示"存到哪了" */
   saveResult: string | null
   /**
@@ -851,14 +858,12 @@ export function useParams(opts: UseParamsOptions = {}): Params {
   /** patch 失败的字段；非空时保存是硬失败，不允许“看似已保存”。 */
   const [failedKeys, setFailedKeys] = useState<string[]>([])
   /**
-   * 盘上这份草稿**真改过**没有（后端摘要的 `dirty`）—— 2026-10-19。
+   * 盘上这份草稿的三态判定（`draftSummary.ts` 唯一口径）：clean / dirty / unknown。
    *
-   * 页面拿它决定"重开时要不要直接进编辑模式"：与兄弟链「编辑文件」抽屉
-   * （`PagePresets.tsx` 的 `unsaved = draft.reused && draft.dirty`）同一条口径，
-   * 也是作者 2026-10-16 的原话「下次打开这个模态框，它里面还是显示编辑模式……好的提示、
-   * 或者通知，就是说刚才那些修改还没保存、没生效」。
+   * 页面拿它决定"重开时要不要直接进编辑模式"（非 clean 就保留草稿视图；
+   * 不确定时也不冒充干净，且不据此丢掉草稿）。
    */
-  const [draftOnDisk, setDraftOnDisk] = useState(false)
+  const [draftOnDisk, setDraftOnDisk] = useState<DraftView>(DRAFT_CLEAN)
   /** 当前编辑目标的记号（会话缓存的钥匙）；`beginPresetEdit` 回来才落 */
   const sessionKeyRef = useRef<string | null>(null)
   /**
@@ -1011,7 +1016,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
            */
           deliveryMutated()
           /* 存完了 ⇒ 这一份盘上不再有"改过没保存"的草稿（重开不该再自动进编辑模式） */
-          setDraftOnDisk(false)
+          setDraftOnDisk(DRAFT_CLEAN)
 
           /*
            * ★ **存完要重开草稿**（2026-10-17 真机那两条红字的正解）。
@@ -2259,10 +2264,11 @@ export function useParams(opts: UseParamsOptions = {}): Params {
     if (dirtyKeys.length === 0) {
       /* 「放弃并退出」= 这一屏的表态一个都不算数（云端更新仍然挂着） */
       setSyncDecisions({})
-      if (!draftOnDisk) return
+      /* 只能确认确实有一份可比对的草稿才丢：读失败（state=null）不算 */
+      if (!draftShowsUnsaved(draftOnDisk)) return
       void api.discardPresetDraft().then(
         () => {
-          setDraftOnDisk(false)
+          setDraftOnDisk(DRAFT_CLEAN)
           setSavedTone('ok')
           setSavedNote(msg('params.saved.discarded'))
           broadcastDraftNow()
@@ -2281,7 +2287,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
      */
     setSyncDecisions({})
     /* 回写干净了 ⇒ 盘上那份草稿也不再算脏（重开这一屏不该再自动进编辑模式） */
-    setDraftOnDisk(false)
+    setDraftOnDisk(DRAFT_CLEAN)
     /* 「取消」是"一锤子"：当场广播 —— 全退回已保存值之后那枚橙点该立刻灭 */
     broadcastDraftNow()
   }, [apply, broadcastDraftNow, dirtyKeys, draftOnDisk, savedValueOf, tr])
@@ -2526,11 +2532,12 @@ export function useParams(opts: UseParamsOptions = {}): Params {
   useEffect(() => {
     if (editingTarget === null) {
       setEditingPreset(null)
-      setDraftOnDisk(false)
+      setDraftOnDisk(DRAFT_CLEAN)
       return
     }
     let alive = true
     setDraftError(null)
+    setDraftOnDisk(DRAFT_CLEAN)
     void api
       .beginPresetEdit(
         editingTarget.fileName,
@@ -2616,18 +2623,20 @@ export function useParams(opts: UseParamsOptions = {}): Params {
           void api.getPresetDraftSummary().then(
             (s) => {
               if (!alive) return
-              setDraftOnDisk(
+              const view = draftViewOf(s)
+              const matched =
                 d.reused === true &&
-                  s !== null &&
-                  (s.state === 'changed' || s.state === 'unverifiable') &&
-                  s.origin === d.origin &&
-                  (d.origin === 'local'
-                    ? s.path === d.path
-                    : s.sourceFileName === d.sourceFileName),
-              )
+                s !== null &&
+                s.origin === d.origin &&
+                (d.origin === 'local'
+                  ? s.path === d.path
+                  : s.sourceFileName === d.sourceFileName)
+              setDraftOnDisk(matched ? view : DRAFT_CLEAN)
             },
-            () => {
-              if (alive) setDraftOnDisk(false)
+            (e: unknown) => {
+              if (!alive) return
+              /* 读失败 / 不知道有没有草稿：不冒充「干净」，留 unknown 给守卫与放弃动作 */
+              setDraftOnDisk(d.reused === true ? draftReadFailed(errorText(e)) : DRAFT_CLEAN)
             },
           )
         },
@@ -2635,7 +2644,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
           if (!alive) return
           setEditingPreset(null)
           setDraftError(errorText(e))
-          setDraftOnDisk(false)
+          setDraftOnDisk(DRAFT_CLEAN)
         },
       )
     return () => {
