@@ -2,7 +2,7 @@
 # variant: standard
 # preset_tag: unpublished
 # schema_version: 2
-# generated_at: 2026-12-18T15:41:08+08:00
+# generated_at: 2026-12-19T20:46:01+08:00
 
 [toolhead]
 # 落笔 G-code
@@ -82,6 +82,8 @@ glue_group_wait_seconds = 2 # 等待秒数(s) 范围:0~300
 glue_group_wait_threshold = 100 # 等待长度(mm) 范围:5~2000
 glue_inter_model_lift_height = 2 # 模型间/段间跳转Z抬升高度(mm) 范围:2~5
 glue_pass_count = 1 # 涂胶次数 范围:1~10
+glue_small_area_dwell_max_length = 2 # 小面积判定长度(mm) 范围:0~50
+glue_small_area_dwell_seconds = 0 # 小面积低位停留秒数(s) 范围:0~10
 glue_sparse_ratio = 50 # 涂胶稀疏比(%)
 glue_travel_speed = 70 # 段间横移速度自定义值(mm/s) 范围:10~300
 glue_travel_speed_mode = "follow" # 段间横移速度(follow/glue/custom)

@@ -1,7 +1,7 @@
 {
   "catalogSchema": 1,
-  "revision": "2f6dfa96bbfbd62d",
-  "publishedAt": "2026-12-19T04:36:11Z",
+  "revision": "6eec356ae3c36a0c",
+  "publishedAt": "2026-12-19T12:48:42Z",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -3416,6 +3416,98 @@
           "key": "wiping.glue_group_wait_mode",
           "op": "eq",
           "value": "auto"
+        },
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
+        "serialization": null
+      },
+      {
+        "key": "wiping.glue_small_area_dwell_seconds",
+        "configKey": "GlueSmallAreaDwellSeconds",
+        "tomlKey": "glue_small_area_dwell_seconds",
+        "jsonKey": "glue_small_area_dwell_seconds",
+        "label": "小面积低位停留",
+        "labelEn": "Small-area low dwell",
+        "labelJa": "小面積の低位置停止",
+        "labelTw": "小面積低位停留",
+        "desc": "很小面积的涂胶段在低位正常落笔处停留的秒数（0 = 不停）。",
+        "descEn": "Dwell seconds at the low point for very small glue segments (0 = off).",
+        "descJa": "極小面積の塗布セグメントを低い位置で止める秒数（0 = 無効）。",
+        "descTw": "很小面積的塗膠段在低位正常落筆處停留的秒數（0 = 不停）。",
+        "tomlComment": "小面积低位停留秒数(s) 范围:0~10",
+        "valueType": "float",
+        "uiComponent": "number",
+        "defaultValue": 0,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 2.86,
+          "sectionId": "glue_params"
+        },
+        "min": 0.0,
+        "max": 10.0,
+        "step": 0.1,
+        "unit": "s",
+        "parentKey": "wiping.glue_contact_region_only",
+        "showWhen": {
+          "key": "wiping.glue_contact_region_only",
+          "op": "eq",
+          "value": true
+        },
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
+        "serialization": null
+      },
+      {
+        "key": "wiping.glue_small_area_dwell_max_length",
+        "configKey": "GlueSmallAreaDwellMaxLength",
+        "tomlKey": "glue_small_area_dwell_max_length",
+        "jsonKey": "glue_small_area_dwell_max_length",
+        "label": "小面积判定长度",
+        "labelEn": "Small-area length limit",
+        "labelJa": "小面積判定長さ",
+        "labelTw": "小面積判定長度",
+        "desc": "低位涂胶长度不超过这个值（mm）的段才算小面积段；0 回落默认 2.0。",
+        "descEn": "Segments whose low-position glue length is at most this value (mm) count as small; 0 falls back to 2.0.",
+        "descJa": "低い位置の塗布長がこの値（mm）以下の区間を小面積とみなします。0 は既定の 2.0 に戻ります。",
+        "descTw": "低位塗膠長度不超過這個值（mm）的段才算小面積段；0 回落預設 2.0。",
+        "tomlComment": "小面积判定长度(mm) 范围:0~50",
+        "valueType": "float",
+        "uiComponent": "number",
+        "defaultValue": 2,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 2.87,
+          "sectionId": "glue_params"
+        },
+        "min": 0.0,
+        "max": 50.0,
+        "step": 0.5,
+        "unit": "mm",
+        "parentKey": "wiping.glue_contact_region_only",
+        "showWhen": {
+          "key": "wiping.glue_contact_region_only",
+          "op": "eq",
+          "value": true
         },
         "choices": [],
         "variantMode": null,
@@ -8193,6 +8285,14 @@
                 "paramKey": "wiping.glue_group_wait_long_seconds"
               },
               {
+                "id": "item_wiping_glue_small_area_dwell_seconds",
+                "paramKey": "wiping.glue_small_area_dwell_seconds"
+              },
+              {
+                "id": "item_wiping_glue_small_area_dwell_max_length",
+                "paramKey": "wiping.glue_small_area_dwell_max_length"
+              },
+              {
                 "id": "item_wiping_bed_glue_speed_mode",
                 "paramKey": "wiping.bed_glue_speed_mode"
               },
@@ -8385,8 +8485,8 @@
       "path": "delivery/mkp/presets/A1-standard.toml",
       "machineId": "A1",
       "versionId": "STANDARD",
-      "sha256": "d8e996e0d576a9ba69be27a301ed63f174bf6014087f19d423390b94e9116fb5",
-      "size": 6909
+      "sha256": "801d2414bb01d9c828db5496905f74c28a9f814eed0afdc4ee8e7a4ad43d5a1b",
+      "size": 7065
     },
     {
       "kind": "mkp_preset",
@@ -8394,8 +8494,8 @@
       "path": "delivery/mkp/presets/A1-fast260326.toml",
       "machineId": "A1",
       "versionId": "FAST260326",
-      "sha256": "37da1b70815103917cfd07c7fedbf9b0f6b66bfe11e455e29d8683c3391502d5",
-      "size": 6914
+      "sha256": "c11a377e554e650a9ea50f97388be6ee35e42d6c40ff18385e5f6ec3881b0a6e",
+      "size": 7070
     },
     {
       "kind": "mkp_preset",
@@ -8403,8 +8503,8 @@
       "path": "delivery/mkp/presets/A1-fast261111.toml",
       "machineId": "A1",
       "versionId": "FAST261111",
-      "sha256": "212ab6cd291737e5468d55031bf1b37367fe574aa223fc86ee9a70457c759e9f",
-      "size": 6916
+      "sha256": "3651b583d52b333cbc032589e1b3b250a135c0b5d67156904dab3d5797abbf64",
+      "size": 7072
     },
     {
       "kind": "mkp_preset",
@@ -8412,8 +8512,8 @@
       "path": "delivery/mkp/presets/A1_MINI-standard.toml",
       "machineId": "A1_MINI",
       "versionId": "STANDARD",
-      "sha256": "83f7c705241abc069f5880ec3caeaa2e81567946c97e95302f4d7732e37cb6d0",
-      "size": 6917
+      "sha256": "68ac2ec5fc3dfe5c53ddbf2cbf883727d8c63fdfb0ad2996629dd68e7c40520b",
+      "size": 7073
     },
     {
       "kind": "mkp_preset",
@@ -8421,8 +8521,8 @@
       "path": "delivery/mkp/presets/A1_MINI-fast260326.toml",
       "machineId": "A1_MINI",
       "versionId": "FAST260326",
-      "sha256": "5d7b7cdd7047b167f879c65cfc18f35fcc42afb7a5c762a4f16c38faeb6b0b08",
-      "size": 6917
+      "sha256": "80e34ec3014df1668d1ef35a11327a34af25351d21ffdb531c6c7d1f79b303f5",
+      "size": 7073
     },
     {
       "kind": "mkp_preset",
@@ -8430,8 +8530,8 @@
       "path": "delivery/mkp/presets/A1_MINI-fast261111.toml",
       "machineId": "A1_MINI",
       "versionId": "FAST261111",
-      "sha256": "0562f4178e9461b29e40bde5088dfae5739cb44351bacc96eae85371e1f6f475",
-      "size": 6919
+      "sha256": "b426fa5373021b5459606e2fa41c885c1a0e99deffcb67fe70aa5ce2392f147a",
+      "size": 7075
     },
     {
       "kind": "mkp_preset",
@@ -8439,8 +8539,8 @@
       "path": "delivery/mkp/presets/P1S-lite.toml",
       "machineId": "P1S",
       "versionId": "LITE",
-      "sha256": "bd21fbf9199ff057d75f586f400cc7f08c216a25ffc1e41cf177df70a103010e",
-      "size": 7058
+      "sha256": "9bd03a86374a7c7781262f46d3ce3ab29e28c10a19271b604ffe8aac51fabd47",
+      "size": 7214
     },
     {
       "kind": "mkp_preset",
@@ -8448,8 +8548,8 @@
       "path": "delivery/mkp/presets/X1C-lite.toml",
       "machineId": "X1C",
       "versionId": "LITE",
-      "sha256": "08139e861b2f9d70bc2ad85aeb9eb4f044d4af3a4aa78acbcb87b28dc8024562",
-      "size": 7058
+      "sha256": "90a8ee08818f856a6c8aa6d8a80ebe875803f8534ccee0241914e897b05a359e",
+      "size": 7214
     },
     {
       "kind": "icon",
@@ -8706,14 +8806,14 @@
     }
   ],
   "generatedAtByFile": {
-    "A1-fast260326.toml": "2026-12-18T15:41:08+08:00",
-    "A1-fast261111.toml": "2026-12-18T15:41:08+08:00",
-    "A1-standard.toml": "2026-12-18T15:41:07+08:00",
-    "A1_MINI-fast260326.toml": "2026-12-18T15:41:08+08:00",
-    "A1_MINI-fast261111.toml": "2026-12-18T15:41:08+08:00",
-    "A1_MINI-standard.toml": "2026-12-18T15:41:08+08:00",
-    "P1S-lite.toml": "2026-12-18T15:41:08+08:00",
-    "X1C-lite.toml": "2026-12-18T15:41:08+08:00"
+    "A1-fast260326.toml": "2026-12-19T20:46:01+08:00",
+    "A1-fast261111.toml": "2026-12-19T20:46:01+08:00",
+    "A1-standard.toml": "2026-12-19T20:46:01+08:00",
+    "A1_MINI-fast260326.toml": "2026-12-19T20:46:01+08:00",
+    "A1_MINI-fast261111.toml": "2026-12-19T20:46:01+08:00",
+    "A1_MINI-standard.toml": "2026-12-19T20:46:01+08:00",
+    "P1S-lite.toml": "2026-12-19T20:46:01+08:00",
+    "X1C-lite.toml": "2026-12-19T20:46:01+08:00"
   },
   "structureSignature": "2242174c52e8a9b6",
   "minClientVersion": "0.0.6",
@@ -9056,6 +9156,134 @@
       "sha256": "08139e861b2f9d70bc2ad85aeb9eb4f044d4af3a4aa78acbcb87b28dc8024562",
       "status": "active",
       "publishedAt": "2026-12-19T03:47:31Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1/STANDARD",
+      "tag": "preset-v0.0.20.1",
+      "commitSha": "0600c9f26182fc791714b46fcf334e6462d2b903",
+      "version": "0.0.20.1",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.6"
+      },
+      "sha256": "801d2414bb01d9c828db5496905f74c28a9f814eed0afdc4ee8e7a4ad43d5a1b",
+      "status": "active",
+      "publishedAt": "2026-12-19T12:48:42Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1/FAST260326",
+      "tag": "preset-v0.0.20.1",
+      "commitSha": "0600c9f26182fc791714b46fcf334e6462d2b903",
+      "version": "0.0.20.1",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.6"
+      },
+      "sha256": "c11a377e554e650a9ea50f97388be6ee35e42d6c40ff18385e5f6ec3881b0a6e",
+      "status": "active",
+      "publishedAt": "2026-12-19T12:48:42Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1/FAST261111",
+      "tag": "preset-v0.0.20.1",
+      "commitSha": "0600c9f26182fc791714b46fcf334e6462d2b903",
+      "version": "0.0.20.1",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.6"
+      },
+      "sha256": "3651b583d52b333cbc032589e1b3b250a135c0b5d67156904dab3d5797abbf64",
+      "status": "active",
+      "publishedAt": "2026-12-19T12:48:42Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/STANDARD",
+      "tag": "preset-v0.0.20.1",
+      "commitSha": "0600c9f26182fc791714b46fcf334e6462d2b903",
+      "version": "0.0.20.1",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.6"
+      },
+      "sha256": "68ac2ec5fc3dfe5c53ddbf2cbf883727d8c63fdfb0ad2996629dd68e7c40520b",
+      "status": "active",
+      "publishedAt": "2026-12-19T12:48:42Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/FAST260326",
+      "tag": "preset-v0.0.20.1",
+      "commitSha": "0600c9f26182fc791714b46fcf334e6462d2b903",
+      "version": "0.0.20.1",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.6"
+      },
+      "sha256": "80e34ec3014df1668d1ef35a11327a34af25351d21ffdb531c6c7d1f79b303f5",
+      "status": "active",
+      "publishedAt": "2026-12-19T12:48:42Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/FAST261111",
+      "tag": "preset-v0.0.20.1",
+      "commitSha": "0600c9f26182fc791714b46fcf334e6462d2b903",
+      "version": "0.0.20.1",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.6"
+      },
+      "sha256": "b426fa5373021b5459606e2fa41c885c1a0e99deffcb67fe70aa5ce2392f147a",
+      "status": "active",
+      "publishedAt": "2026-12-19T12:48:42Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "P1S/LITE",
+      "tag": "preset-v0.0.20.1",
+      "commitSha": "0600c9f26182fc791714b46fcf334e6462d2b903",
+      "version": "0.0.20.1",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.6"
+      },
+      "sha256": "9bd03a86374a7c7781262f46d3ce3ab29e28c10a19271b604ffe8aac51fabd47",
+      "status": "active",
+      "publishedAt": "2026-12-19T12:48:42Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "X1C/LITE",
+      "tag": "preset-v0.0.20.1",
+      "commitSha": "0600c9f26182fc791714b46fcf334e6462d2b903",
+      "version": "0.0.20.1",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.6"
+      },
+      "sha256": "90a8ee08818f856a6c8aa6d8a80ebe875803f8534ccee0241914e897b05a359e",
+      "status": "active",
+      "publishedAt": "2026-12-19T12:48:42Z"
     }
   ],
   "compatibilityRules": [

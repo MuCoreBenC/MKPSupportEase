@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "a0545e567ba7a037",
+  "revision": "6601aed5c0a4bc1b",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -3418,6 +3418,98 @@
           "key": "wiping.glue_group_wait_mode",
           "op": "eq",
           "value": "auto"
+        },
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
+        "serialization": null
+      },
+      {
+        "key": "wiping.glue_small_area_dwell_seconds",
+        "configKey": "GlueSmallAreaDwellSeconds",
+        "tomlKey": "glue_small_area_dwell_seconds",
+        "jsonKey": "glue_small_area_dwell_seconds",
+        "label": "小面积低位停留",
+        "labelEn": "Small-area low dwell",
+        "labelJa": "小面積の低位置停止",
+        "labelTw": "小面積低位停留",
+        "desc": "很小面积的涂胶段在低位正常落笔处停留的秒数（0 = 不停）。",
+        "descEn": "Dwell seconds at the low point for very small glue segments (0 = off).",
+        "descJa": "極小面積の塗布セグメントを低い位置で止める秒数（0 = 無効）。",
+        "descTw": "很小面積的塗膠段在低位正常落筆處停留的秒數（0 = 不停）。",
+        "tomlComment": "小面积低位停留秒数(s) 范围:0~10",
+        "valueType": "float",
+        "uiComponent": "number",
+        "defaultValue": 0,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 2.86,
+          "sectionId": "glue_params"
+        },
+        "min": 0.0,
+        "max": 10.0,
+        "step": 0.1,
+        "unit": "s",
+        "parentKey": "wiping.glue_contact_region_only",
+        "showWhen": {
+          "key": "wiping.glue_contact_region_only",
+          "op": "eq",
+          "value": true
+        },
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
+        "serialization": null
+      },
+      {
+        "key": "wiping.glue_small_area_dwell_max_length",
+        "configKey": "GlueSmallAreaDwellMaxLength",
+        "tomlKey": "glue_small_area_dwell_max_length",
+        "jsonKey": "glue_small_area_dwell_max_length",
+        "label": "小面积判定长度",
+        "labelEn": "Small-area length limit",
+        "labelJa": "小面積判定長さ",
+        "labelTw": "小面積判定長度",
+        "desc": "低位涂胶长度不超过这个值（mm）的段才算小面积段；0 回落默认 2.0。",
+        "descEn": "Segments whose low-position glue length is at most this value (mm) count as small; 0 falls back to 2.0.",
+        "descJa": "低い位置の塗布長がこの値（mm）以下の区間を小面積とみなします。0 は既定の 2.0 に戻ります。",
+        "descTw": "低位塗膠長度不超過這個值（mm）的段才算小面積段；0 回落預設 2.0。",
+        "tomlComment": "小面积判定长度(mm) 范围:0~50",
+        "valueType": "float",
+        "uiComponent": "number",
+        "defaultValue": 2,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 2.87,
+          "sectionId": "glue_params"
+        },
+        "min": 0.0,
+        "max": 50.0,
+        "step": 0.5,
+        "unit": "mm",
+        "parentKey": "wiping.glue_contact_region_only",
+        "showWhen": {
+          "key": "wiping.glue_contact_region_only",
+          "op": "eq",
+          "value": true
         },
         "choices": [],
         "variantMode": null,
@@ -8195,6 +8287,14 @@
                 "paramKey": "wiping.glue_group_wait_long_seconds"
               },
               {
+                "id": "item_wiping_glue_small_area_dwell_seconds",
+                "paramKey": "wiping.glue_small_area_dwell_seconds"
+              },
+              {
+                "id": "item_wiping_glue_small_area_dwell_max_length",
+                "paramKey": "wiping.glue_small_area_dwell_max_length"
+              },
+              {
                 "id": "item_wiping_bed_glue_speed_mode",
                 "paramKey": "wiping.bed_glue_speed_mode"
               },
@@ -8658,14 +8758,14 @@
     }
   ],
   "generatedAtByFile": {
-    "A1-fast260326.toml": "2026-12-18T15:41:08+08:00",
-    "A1-fast261111.toml": "2026-12-18T15:41:08+08:00",
-    "A1-standard.toml": "2026-12-18T15:41:07+08:00",
-    "A1_MINI-fast260326.toml": "2026-12-18T15:41:08+08:00",
-    "A1_MINI-fast261111.toml": "2026-12-18T15:41:08+08:00",
-    "A1_MINI-standard.toml": "2026-12-18T15:41:08+08:00",
-    "P1S-lite.toml": "2026-12-18T15:41:08+08:00",
-    "X1C-lite.toml": "2026-12-18T15:41:08+08:00"
+    "A1-fast260326.toml": "2026-12-19T20:46:01+08:00",
+    "A1-fast261111.toml": "2026-12-19T20:46:01+08:00",
+    "A1-standard.toml": "2026-12-19T20:46:01+08:00",
+    "A1_MINI-fast260326.toml": "2026-12-19T20:46:01+08:00",
+    "A1_MINI-fast261111.toml": "2026-12-19T20:46:01+08:00",
+    "A1_MINI-standard.toml": "2026-12-19T20:46:01+08:00",
+    "P1S-lite.toml": "2026-12-19T20:46:01+08:00",
+    "X1C-lite.toml": "2026-12-19T20:46:01+08:00"
   },
   "structureSignature": "2242174c52e8a9b6",
   "fieldManifest": {
