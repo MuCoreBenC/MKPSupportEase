@@ -2,15 +2,20 @@
 //!
 //! # 层关系
 //!
-//! 涂胶写在层 N+1 的开头、涂的是层 N 的支撑面；压住支撑面的模型底面可能在更上方的层
-//! （Top Z distance 与可变层高会隔出一个或多个空层/过渡层）。所以不能按涂胶块所在层查
-//! 模型，而是以支撑面层 `support_z` 为基准，在 Z 更高的层里向上找**第一个与支撑路径
-//! 真实接触的模型层**；找不到则整层不涂（没有模型接触的支撑面不涂胶）。
+//! 涂胶写在层 N+1 的开头、涂的是层 N 的支撑面。以支撑面层 `support_z` 为基准，
+//! 沿 Z 向上逐层找**第一个有材料的层**（模型或支撑都算材料）：
+//!
+//! - 该层在该点是模型 → 按模型胶囊与该点的带线宽距离判定接触（保留 / 切开）；
+//! - 该层在该点是支撑（支撑叠支撑：多层支撑面、支撑界面或支撑体）→ 不涂；
+//! - 上方没有任何材料（Top Z distance / 可变层高隔出的空层，或全高都无挤出）→ 不涂。
+//!
+//! 同一层内既有模型又有支撑（交错层）时模型优先（先查模型胶囊再查支撑胶囊）。
+//! 这样多层支撑面（支撑 interface 连续叠几层）只有最顶上那一层接触模型的支撑面会涂胶。
 //!
 //! # 判据
 //!
 //! ```text
-//! 接触区 = 上层模型挤出（含 G2/G3 圆弧）∩ 支撑挤出路径（G1 直线与 G2/G3 圆弧）
+//! 接触区 = 第一个有材料层上的模型挤出（含 G2/G3 圆弧）∩ 支撑挤出路径（直线与圆弧）
 //! ```
 //!
 //! 挤出线自身有线宽：中心线采样点到模型胶囊（直线胶囊 / 圆弧弦胶囊）的距离
@@ -73,44 +78,57 @@ impl Capsule {
     }
 }
 
-/// 一层的挤出事实：模型胶囊（判定用）+ 支撑线宽（膨胀半径用）+ 模型总 bbox。
+/// 一层的挤出事实：模型胶囊与支撑胶囊（判定用）+ 支撑线宽（膨胀半径用）+ 各自总 bbox。
 pub(crate) struct ExtrusionLayer {
     pub(crate) model: Vec<Capsule>,
+    pub(crate) support: Vec<Capsule>,
     support_half_width: f64,
     /// 模型胶囊总包围盒 `(min_x, max_x, min_y, max_y)`；无模型时为 `None`。
-    bbox: Option<(f64, f64, f64, f64)>,
+    model_bbox: Option<(f64, f64, f64, f64)>,
+    /// 支撑胶囊总包围盒；无支撑挤出时为 `None`。
+    support_bbox: Option<(f64, f64, f64, f64)>,
 }
 
 impl ExtrusionLayer {
     fn new(support_half_width: f64) -> Self {
         Self {
             model: Vec::new(),
+            support: Vec::new(),
             support_half_width,
-            bbox: None,
+            model_bbox: None,
+            support_bbox: None,
         }
     }
 
-    fn push(&mut self, capsule: Capsule) {
-        /* 层 bbox 把胶囊半宽也包进去：早退比较只需再膨胀 support_half */
-        let reach = capsule.half_width;
-        let (min_x, max_x, min_y, max_y) = (
-            capsule.min_x - reach,
-            capsule.max_x + reach,
-            capsule.min_y - reach,
-            capsule.max_y + reach,
-        );
-        let (min_x, max_x, min_y, max_y) = match self.bbox {
-            Some(b) => (
-                b.0.min(min_x),
-                b.1.max(max_x),
-                b.2.min(min_y),
-                b.3.max(max_y),
-            ),
-            None => (min_x, max_x, min_y, max_y),
-        };
-        self.bbox = Some((min_x, max_x, min_y, max_y));
+    fn push_model(&mut self, capsule: Capsule) {
+        extend_bbox(&mut self.model_bbox, &capsule);
         self.model.push(capsule);
     }
+
+    fn push_support(&mut self, capsule: Capsule) {
+        extend_bbox(&mut self.support_bbox, &capsule);
+        self.support.push(capsule);
+    }
+}
+
+/// 把胶囊（连半宽）并进层的包围盒：早退比较只需再膨胀 support_half。
+fn extend_bbox(bbox: &mut Option<(f64, f64, f64, f64)>, capsule: &Capsule) {
+    let reach = capsule.half_width;
+    let (min_x, max_x, min_y, max_y) = (
+        capsule.min_x - reach,
+        capsule.max_x + reach,
+        capsule.min_y - reach,
+        capsule.max_y + reach,
+    );
+    *bbox = Some(match *bbox {
+        Some(b) => (
+            b.0.min(min_x),
+            b.1.max(max_x),
+            b.2.min(min_y),
+            b.3.max(max_y),
+        ),
+        None => (min_x, max_x, min_y, max_y),
+    });
 }
 
 /// 按 Z 排好序的层挤出索引（预扫描一遍全文建立）。
@@ -134,8 +152,9 @@ impl ContactIndex {
 
 /// 预扫描一层层挤出，建按层索引。仅在开关开启时调用。
 ///
-/// G1 与 G2/G3 挤出都进模型胶囊：圆弧按 [`ARC_CHORD_MM`] 弦采样成若干胶囊；
-/// 支撑侧只统计线宽（膨胀半径用）。所有带 XY 的 G1/G2/G3 移动都推进笔位（含空走），
+/// 模型与支撑都按同一套口径入胶囊（G1 与 G2/G3 挤出；圆弧按 [`ARC_CHORD_MM`] 弦采样）：
+/// 模型白名单特征记 `model`，`Support*` 记 `support`（含 Support ironing 的 E0）。
+/// 支撑线宽另计均值供膨胀半径用。所有带 XY 的 G1/G2/G3 移动都推进笔位（含空走），
 /// 无 XY 的 Z 螺旋弧不推进 XY 笔位。
 pub(crate) fn build_index(content: &[String], nozzle_diameter: f64) -> ContactIndex {
     let default_half = nozzle_diameter * 1.1 / 2.0;
@@ -179,23 +198,32 @@ pub(crate) fn build_index(content: &[String], nozzle_diameter: f64) -> ContactIn
         let x = extract_coord(bytes, b'X');
         let y = extract_coord(bytes, b'Y');
         let e = extract_e(t);
+        /* 带非负 E 的移动是材料（Support ironing 的 E0 也算）；无 E 或负 E 是空走/退刀 */
+        let material = e.is_some_and(|v| v >= 0.0);
         let extruding = e.is_some_and(|v| v > 0.0);
+        let facts = MaterialFacts {
+            z,
+            default_half,
+            line_width,
+            in_support,
+            in_model,
+            extruding,
+            material,
+        };
 
         if is_arc {
             let clockwise = t.starts_with("G2 ");
             let Some(from) = pen else {
                 let (Some(x), Some(y)) = (x, y) else { continue };
                 pen = Some((x, y));
-                if extruding {
-                    if in_support {
-                        add_support_width(&mut support_widths, z, line_width);
-                    } else if in_model {
-                        layers
-                            .entry(ZKey(z))
-                            .or_insert_with(|| ExtrusionLayer::new(default_half))
-                            .push(Capsule::new((x, y), (x, y), line_width / 2.0));
-                    }
-                }
+                record_material(
+                    &mut layers,
+                    &mut support_widths,
+                    facts,
+                    (x, y),
+                    (x, y),
+                    None,
+                );
                 continue;
             };
             let i = extract_coord(bytes, b'I');
@@ -206,24 +234,7 @@ pub(crate) fn build_index(content: &[String], nozzle_diameter: f64) -> ContactIn
                 .map(|a| a.end)
                 .unwrap_or((x.unwrap_or(from.0), y.unwrap_or(from.1)));
             pen = Some(end);
-            if !extruding {
-                continue;
-            }
-            if in_support {
-                add_support_width(&mut support_widths, z, line_width);
-            } else if in_model {
-                let layer = layers
-                    .entry(ZKey(z))
-                    .or_insert_with(|| ExtrusionLayer::new(default_half));
-                match arc {
-                    Some(a) => {
-                        for (a0, a1) in a.chords(ARC_CHORD_MM, ARC_MAX_SEGMENTS) {
-                            layer.push(Capsule::new(a0, a1, line_width / 2.0));
-                        }
-                    }
-                    None => layer.push(Capsule::new(from, end, line_width / 2.0)),
-                }
-            }
+            record_material(&mut layers, &mut support_widths, facts, from, end, arc);
             continue;
         }
 
@@ -231,17 +242,7 @@ pub(crate) fn build_index(content: &[String], nozzle_diameter: f64) -> ContactIn
             continue;
         };
         pen = Some(to);
-        if !extruding {
-            continue;
-        }
-        if in_support {
-            add_support_width(&mut support_widths, z, line_width);
-        } else if in_model {
-            layers
-                .entry(ZKey(z))
-                .or_insert_with(|| ExtrusionLayer::new(default_half))
-                .push(Capsule::new(from, to, line_width / 2.0));
-        }
+        record_material(&mut layers, &mut support_widths, facts, from, to, None);
     }
 
     for (key, (sum, count)) in support_widths {
@@ -258,6 +259,71 @@ pub(crate) fn build_index(content: &[String], nozzle_diameter: f64) -> ContactIn
     ContactIndex {
         by_z: layers,
         sorted_z,
+    }
+}
+
+/// 记一层挤出事实需要的上下文（随行变化）。
+struct MaterialFacts {
+    z: f64,
+    default_half: f64,
+    line_width: f64,
+    in_support: bool,
+    in_model: bool,
+    extruding: bool,
+    material: bool,
+}
+
+/// 按当前特征类型把一条挤出移动记进对应层（模型白名单 → model；Support* → support）。
+fn record_material(
+    layers: &mut HashMap<ZKey, ExtrusionLayer>,
+    support_widths: &mut HashMap<ZKey, (f64, usize)>,
+    facts: MaterialFacts,
+    from: (f64, f64),
+    to: (f64, f64),
+    arc: Option<ArcPath>,
+) {
+    let half = facts.line_width / 2.0;
+    if facts.in_support {
+        if facts.extruding {
+            add_support_width(support_widths, facts.z, facts.line_width);
+        }
+        if facts.material {
+            let layer = layers
+                .entry(ZKey(facts.z))
+                .or_insert_with(|| ExtrusionLayer::new(facts.default_half));
+            push_curve(layer, true, from, to, arc, half);
+        }
+    } else if facts.in_model && facts.extruding {
+        let layer = layers
+            .entry(ZKey(facts.z))
+            .or_insert_with(|| ExtrusionLayer::new(facts.default_half));
+        push_curve(layer, false, from, to, arc, half);
+    }
+}
+
+fn push_curve(
+    layer: &mut ExtrusionLayer,
+    support: bool,
+    from: (f64, f64),
+    to: (f64, f64),
+    arc: Option<ArcPath>,
+    half: f64,
+) {
+    let mut push = |a: (f64, f64), b: (f64, f64)| {
+        let capsule = Capsule::new(a, b, half);
+        if support {
+            layer.push_support(capsule);
+        } else {
+            layer.push_model(capsule);
+        }
+    };
+    match arc {
+        Some(a) => {
+            for (a0, a1) in a.chords(ARC_CHORD_MM, ARC_MAX_SEGMENTS) {
+                push(a0, a1);
+            }
+        }
+        None => push(from, to),
     }
 }
 
@@ -366,42 +432,16 @@ fn parse_items(iface: &[String]) -> Vec<Item> {
     items
 }
 
-/// 向上找第一个与 iface 有真实几何接触的模型层。
-fn contact_layer<'a>(
-    items: &[Item],
-    index: &'a ContactIndex,
+/// 采样点 p 正上方（Z 更高的层）第一个有材料的层：是模型 → true；是支撑 / 无材料 → false。
+///
+/// 每层先查模型胶囊、再查支撑胶囊：同层既有模型又有支撑（交错层）时模型优先。
+/// 在该层该点没有任何材料（空层 / 其它对象区域）时继续向上找。
+fn above_material_is_model(
+    p: (f64, f64),
+    index: &ContactIndex,
     support_z: f64,
     support_half: f64,
-) -> Option<&'a ExtrusionLayer> {
-    let mut bbox: Option<(f64, f64, f64, f64)> = None;
-    for item in items {
-        if let Item::Extrude(m) = item {
-            let (min_x, max_x, min_y, max_y) = match &m.curve {
-                Curve::Line => (
-                    m.from.0.min(m.to.0),
-                    m.from.0.max(m.to.0),
-                    m.from.1.min(m.to.1),
-                    m.from.1.max(m.to.1),
-                ),
-                Curve::Arc(a) => (
-                    a.center.0 - a.radius,
-                    a.center.0 + a.radius,
-                    a.center.1 - a.radius,
-                    a.center.1 + a.radius,
-                ),
-            };
-            bbox = Some(match bbox {
-                Some(b) => (
-                    b.0.min(min_x),
-                    b.1.max(max_x),
-                    b.2.min(min_y),
-                    b.3.max(max_y),
-                ),
-                None => (min_x, max_x, min_y, max_y),
-            });
-        }
-    }
-    let (iface_min_x, iface_max_x, iface_min_y, iface_max_y) = bbox?;
+) -> bool {
     for &z in &index.sorted_z {
         if z <= support_z + Z_EPS {
             continue;
@@ -409,28 +449,14 @@ fn contact_layer<'a>(
         let Some(layer) = index.by_z.get(&ZKey(z)) else {
             continue;
         };
-        if layer.model.is_empty() {
-            continue;
+        if touches_capsules(p, &layer.model, layer.model_bbox, support_half) {
+            return true;
         }
-        let Some((min_x, max_x, min_y, max_y)) = layer.bbox else {
-            continue;
-        };
-        if iface_max_x < min_x - support_half
-            || iface_min_x > max_x + support_half
-            || iface_max_y < min_y - support_half
-            || iface_min_y > max_y + support_half
-        {
-            continue;
-        }
-        for item in items {
-            if let Item::Extrude(m) = item {
-                if !contact_intervals(m, layer, support_half).is_empty() {
-                    return Some(layer);
-                }
-            }
+        if touches_capsules(p, &layer.support, layer.support_bbox, support_half) {
+            return false;
         }
     }
-    None
+    false
 }
 
 /// 裁剪涂胶候选段。`support_z` 是支撑面所在层（涂胶块的 `last_layer_height`）。
@@ -445,12 +471,10 @@ pub(crate) fn clip_iface(
     }
     let items = parse_items(iface);
     let support_half = index.support_half(support_z, nozzle_diameter);
-    let Some(layer) = contact_layer(&items, index, support_z, support_half) else {
-        return Vec::new();
-    };
     let mut out = Vec::with_capacity(iface.len());
     /* 上一行是落着笔的接触挤出：下一段若从 t=0 接着，可不抬笔直接续画 */
     let mut open = false;
+    let mut kept_any = false;
     for (i, item) in items.iter().enumerate() {
         match item {
             Item::Raw { zjump } => {
@@ -461,7 +485,12 @@ pub(crate) fn clip_iface(
             }
             Item::Travel => out.push(iface[i].clone()),
             Item::Extrude(m) => {
-                let ranges = contact_intervals(m, layer, support_half);
+                let ranges = contact_intervals(m, index, support_z, support_half);
+                if ranges.is_empty() {
+                    open = false;
+                    continue;
+                }
+                kept_any = true;
                 if ranges.len() == 1 && ranges[0].0 <= EPS_T && ranges[0].1 >= 1.0 - EPS_T {
                     out.push(iface[i].clone());
                     open = true;
@@ -480,11 +509,11 @@ pub(crate) fn clip_iface(
                     }
                     open = t1 >= 1.0 - EPS_T;
                 }
-                if ranges.is_empty() {
-                    open = false;
-                }
             }
         }
+    }
+    if !kept_any {
+        return Vec::new();
     }
     out
 }
@@ -497,13 +526,18 @@ fn point_at(m: &Move, t: f64) -> (f64, f64) {
 }
 
 /// 一条挤出移动上落在接触区的参数区间列表（已按 t 升序、互不重叠）。
-fn contact_intervals(m: &Move, layer: &ExtrusionLayer, support_half: f64) -> Vec<(f64, f64)> {
+fn contact_intervals(
+    m: &Move,
+    index: &ContactIndex,
+    support_z: f64,
+    support_half: f64,
+) -> Vec<(f64, f64)> {
     let len = match &m.curve {
         Curve::Line => dist(m.from, m.to),
         Curve::Arc(a) => a.len,
     };
     if len <= 1e-9 {
-        return if touches_model(m.from, layer, support_half) {
+        return if above_material_is_model(m.from, index, support_z, support_half) {
             vec![(0.0, 1.0)]
         } else {
             Vec::new()
@@ -512,14 +546,14 @@ fn contact_intervals(m: &Move, layer: &ExtrusionLayer, support_half: f64) -> Vec
     let at = |t: f64| point_at(m, t);
     let steps = ((len / SAMPLE_MM).ceil() as usize).clamp(1, MAX_SAMPLES);
     let mut ranges = Vec::new();
-    let mut prev = touches_model(at(0.0), layer, support_half);
+    let mut prev = above_material_is_model(at(0.0), index, support_z, support_half);
     let mut start = 0.0;
     for k in 1..=steps {
         let t = k as f64 / steps as f64;
-        let cur = touches_model(at(t), layer, support_half);
+        let cur = above_material_is_model(at(t), index, support_z, support_half);
         if cur != prev {
             let lo = (k - 1) as f64 / steps as f64;
-            let cross = bisect(&at, lo, t, prev, layer, support_half);
+            let cross = bisect(&at, lo, t, prev, index, support_z, support_half);
             if prev {
                 ranges.push((start, cross));
             }
@@ -533,12 +567,17 @@ fn contact_intervals(m: &Move, layer: &ExtrusionLayer, support_half: f64) -> Vec
     ranges
 }
 
-/// 采样点是否落在任一模型胶囊内（含支撑半宽的膨胀）。
-fn touches_model(p: (f64, f64), layer: &ExtrusionLayer, support_half: f64) -> bool {
-    if layer.model.is_empty() {
+/// 采样点是否落在任一胶囊内（含支撑半宽的膨胀）。
+fn touches_capsules(
+    p: (f64, f64),
+    capsules: &[Capsule],
+    bbox: Option<(f64, f64, f64, f64)>,
+    support_half: f64,
+) -> bool {
+    if capsules.is_empty() {
         return false;
     }
-    if let Some((min_x, max_x, min_y, max_y)) = layer.bbox {
+    if let Some((min_x, max_x, min_y, max_y)) = bbox {
         if p.0 < min_x - support_half
             || p.0 > max_x + support_half
             || p.1 < min_y - support_half
@@ -547,7 +586,7 @@ fn touches_model(p: (f64, f64), layer: &ExtrusionLayer, support_half: f64) -> bo
             return false;
         }
     }
-    layer.model.iter().any(|m| {
+    capsules.iter().any(|m| {
         let reach = m.half_width + support_half;
         if p.0 < m.min_x - reach
             || p.0 > m.max_x + reach
@@ -565,13 +604,14 @@ fn bisect<P: Fn(f64) -> (f64, f64)>(
     t0: f64,
     t1: f64,
     was_inside: bool,
-    layer: &ExtrusionLayer,
+    index: &ContactIndex,
+    support_z: f64,
     support_half: f64,
 ) -> f64 {
     let (mut lo, mut hi) = (t0, t1);
     for _ in 0..BISECT_STEPS {
         let mid = (lo + hi) / 2.0;
-        if touches_model(point_at(mid), layer, support_half) == was_inside {
+        if above_material_is_model(point_at(mid), index, support_z, support_half) == was_inside {
             lo = mid;
         } else {
             hi = mid;
@@ -648,10 +688,18 @@ fn parse_num(line: &str) -> Option<f64> {
 mod tests {
     use super::*;
 
-    fn layer(model: Vec<Capsule>, support_half: f64) -> ExtrusionLayer {
+    fn model_layer(model: Vec<Capsule>, support_half: f64) -> ExtrusionLayer {
         let mut l = ExtrusionLayer::new(support_half);
         for c in model {
-            l.push(c);
+            l.push_model(c);
+        }
+        l
+    }
+
+    fn support_layer(support: Vec<Capsule>, support_half: f64) -> ExtrusionLayer {
+        let mut l = ExtrusionLayer::new(support_half);
+        for c in support {
+            l.push_support(c);
         }
         l
     }
@@ -666,7 +714,7 @@ mod tests {
         let mut sup = ExtrusionLayer::new(support_half);
         sup.support_half_width = support_half;
         by_z.insert(ZKey(support_z), sup);
-        by_z.insert(ZKey(model_z), layer(model, support_half));
+        by_z.insert(ZKey(model_z), model_layer(model, support_half));
         ContactIndex {
             by_z,
             sorted_z: vec![support_z, model_z],
@@ -687,8 +735,8 @@ mod tests {
     fn centerlines_apart_but_extrusion_areas_overlap() {
         /* 两条平行线相隔 0.30mm；各自半宽 0.21mm ⇒ 中心线不相交但胶囊重叠 */
         let m = Capsule::new((0.0, 0.15), (10.0, 0.15), 0.21);
-        let l = layer(vec![m], 0.21);
-        let ranges = contact_intervals(&line_move((0.0, 0.0), (10.0, 0.0), 1.0), &l, 0.21);
+        let idx = index_with(0.2, 0.21, 0.4, vec![m]);
+        let ranges = contact_intervals(&line_move((0.0, 0.0), (10.0, 0.0), 1.0), &idx, 0.2, 0.21);
         assert_eq!(ranges.len(), 1);
         assert!(ranges[0].0 <= EPS_T && ranges[0].1 >= 1.0 - EPS_T);
     }
@@ -696,16 +744,18 @@ mod tests {
     #[test]
     fn far_apart_means_no_contact() {
         let m = Capsule::new((0.0, 3.0), (10.0, 3.0), 0.21);
-        let l = layer(vec![m], 0.21);
-        assert!(contact_intervals(&line_move((0.0, 0.0), (10.0, 0.0), 1.0), &l, 0.21).is_empty());
+        let idx = index_with(0.2, 0.21, 0.4, vec![m]);
+        assert!(
+            contact_intervals(&line_move((0.0, 0.0), (10.0, 0.0), 1.0), &idx, 0.2, 0.21).is_empty()
+        );
     }
 
     #[test]
     fn partial_overlap_yields_one_interval() {
         /* 模型只压住支撑段右半：x ∈ [5,10] */
         let m = Capsule::new((5.0, 0.0), (10.0, 0.0), 0.21);
-        let l = layer(vec![m], 0.21);
-        let ranges = contact_intervals(&line_move((0.0, 0.0), (10.0, 0.0), 1.0), &l, 0.21);
+        let idx = index_with(0.2, 0.21, 0.4, vec![m]);
+        let ranges = contact_intervals(&line_move((0.0, 0.0), (10.0, 0.0), 1.0), &idx, 0.2, 0.21);
         assert_eq!(ranges.len(), 1);
         /* 模型端点 x=5、两半宽合计 0.42 ⇒ 接触从 x≈4.58 起，归一化 t≈0.458 */
         assert!(ranges[0].0 > 0.45 && ranges[0].0 < 0.5, "{ranges:?}");
@@ -716,8 +766,8 @@ mod tests {
     fn two_separate_model_regions_yield_two_intervals() {
         let m1 = Capsule::new((0.0, 0.0), (2.0, 0.0), 0.21);
         let m2 = Capsule::new((8.0, 0.0), (10.0, 0.0), 0.21);
-        let l = layer(vec![m1, m2], 0.21);
-        let ranges = contact_intervals(&line_move((0.0, 0.0), (10.0, 0.0), 1.0), &l, 0.21);
+        let idx = index_with(0.2, 0.21, 0.4, vec![m1, m2]);
+        let ranges = contact_intervals(&line_move((0.0, 0.0), (10.0, 0.0), 1.0), &idx, 0.2, 0.21);
         assert_eq!(ranges.len(), 2, "{ranges:?}");
     }
 
@@ -749,15 +799,15 @@ mod tests {
     }
 
     #[test]
-    fn contact_layer_skips_gap_and_unrelated_layers() {
+    fn above_material_skips_gap_and_unrelated_layers() {
         /* 支撑面 z=0.4：z=0.5 是无关竖条（x20-30），z=0.6 才是压在支撑面上的模型 */
         let mut by_z = HashMap::new();
         by_z.insert(ZKey(0.4), ExtrusionLayer::new(0.21));
         let mut unrelated = ExtrusionLayer::new(0.21);
-        unrelated.push(Capsule::new((20.0, 0.0), (30.0, 0.0), 0.21));
+        unrelated.push_model(Capsule::new((20.0, 0.0), (30.0, 0.0), 0.21));
         by_z.insert(ZKey(0.5), unrelated);
         let mut model = ExtrusionLayer::new(0.21);
-        model.push(Capsule::new((5.0, 0.0), (10.0, 0.0), 0.21));
+        model.push_model(Capsule::new((5.0, 0.0), (10.0, 0.0), 0.21));
         by_z.insert(ZKey(0.6), model);
         let idx = ContactIndex {
             by_z,
@@ -770,6 +820,56 @@ mod tests {
             !out.iter()
                 .any(|s| s == "G1 X0 Y0 E1.00000" || s == "G1 X10 Y0 E1.00000")
         );
+    }
+
+    #[test]
+    fn multi_layer_support_only_top_layer_is_glued() {
+        /* 多层支撑面（Support interface 连续叠在 z=0.4/0.6/0.8，同坐标 x0..10），
+         * 模型底面在 z=1.0 只覆盖 x5..10：只有 z=0.8（最顶支撑面）会涂胶。 */
+        let mut by_z = HashMap::new();
+        for z in [0.4, 0.6, 0.8] {
+            let mut l = support_layer(vec![Capsule::new((0.0, 0.0), (10.0, 0.0), 0.21)], 0.21);
+            l.support_half_width = 0.21;
+            by_z.insert(ZKey(z), l);
+        }
+        let mut model = ExtrusionLayer::new(0.21);
+        model.push_model(Capsule::new((5.0, 0.0), (10.0, 0.0), 0.21));
+        by_z.insert(ZKey(1.0), model);
+        let idx = ContactIndex {
+            by_z,
+            sorted_z: vec![0.4, 0.6, 0.8, 1.0],
+        };
+        let iface = vec!["G1 X0 Y0".to_string(), "G1 X10 Y0 E1.0".to_string()];
+
+        /* z=0.4、z=0.6 的上面第一个材料层仍是支撑（支撑叠支撑）⇒ 整层不涂 */
+        let at_04 = clip_iface(&iface, &idx, 0.4, 0.4);
+        assert!(at_04.is_empty(), "z=0.4 是下层支撑不应涂: {at_04:?}");
+        let at_06 = clip_iface(&iface, &idx, 0.6, 0.4);
+        assert!(at_06.is_empty(), "z=0.6 是下层支撑不应涂: {at_06:?}");
+
+        /* z=0.8 的上面是 z=1.0 模型（覆盖 x5..10）⇒ 只保留接触段 */
+        let at_08 = clip_iface(&iface, &idx, 0.8, 0.4);
+        assert!(at_08.iter().any(|s| s.contains("E0.5")), "{at_08:?}");
+    }
+
+    #[test]
+    fn mixed_layer_prefers_model_over_support() {
+        /* z=0.4 同一层既有模型（x5..8）又有支撑（x0..10）：模型优先 */
+        let mut by_z = HashMap::new();
+        by_z.insert(ZKey(0.2), ExtrusionLayer::new(0.21));
+        let mut mixed = ExtrusionLayer::new(0.21);
+        mixed.push_support(Capsule::new((0.0, 0.0), (10.0, 0.0), 0.21));
+        mixed.push_model(Capsule::new((5.0, 0.0), (8.0, 0.0), 0.21));
+        by_z.insert(ZKey(0.4), mixed);
+        let idx = ContactIndex {
+            by_z,
+            sorted_z: vec![0.2, 0.4],
+        };
+        let ranges = contact_intervals(&line_move((0.0, 0.0), (10.0, 0.0), 1.0), &idx, 0.2, 0.21);
+        assert_eq!(ranges.len(), 1, "{ranges:?}");
+        /* 模型 x5..8 两端各膨胀 0.42 ⇒ x≈4.58..8.42（t≈0.458..0.842） */
+        assert!(ranges[0].0 > 0.45 && ranges[0].0 < 0.47, "{ranges:?}");
+        assert!(ranges[0].1 > 0.83 && ranges[0].1 < 0.85, "{ranges:?}");
     }
 
     #[test]
@@ -845,12 +945,35 @@ mod tests {
         let idx = build_index(&content, 0.4);
         let sup = idx.by_z.get(&ZKey(0.2)).expect("支撑层");
         assert!(sup.model.is_empty());
+        assert!(!sup.support.is_empty(), "支撑挤出应记进 support 胶囊");
         let model_layer = idx.by_z.get(&ZKey(0.4)).expect("模型层");
         assert!(model_layer.model.len() > 2, "圆弧应采样成多段胶囊");
-        let (min_x, max_x, min_y, max_y) = model_layer.bbox.expect("bbox");
+        assert!(model_layer.support.is_empty());
+        let (min_x, max_x, min_y, max_y) = model_layer.model_bbox.expect("bbox");
         assert!(min_x <= 0.01 && max_x >= 9.99, "{min_x}..{max_x}");
         /* G3 从 (0,0) 逆时针到 (10,0) 经下半圆 */
         assert!(min_y <= -4.8 && max_y >= -0.01, "{min_y}..{max_y}");
+    }
+
+    #[test]
+    fn build_index_records_support_ironing_e0_as_support() {
+        let content: Vec<String> = [
+            "; Z_HEIGHT: 0.2",
+            "; LINE_WIDTH: 0.42",
+            "; FEATURE: Support ironing",
+            "G1 X0 Y0 E0",
+            "G1 X10 Y0 E0",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let idx = build_index(&content, 0.4);
+        let sup = idx.by_z.get(&ZKey(0.2)).expect("支撑层");
+        assert!(
+            !sup.support.is_empty(),
+            "Support ironing 的 E0 也是支撑材料"
+        );
+        assert!(sup.model.is_empty());
     }
 
     #[test]

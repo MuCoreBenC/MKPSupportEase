@@ -302,6 +302,68 @@ fn gap_layer_skipped_and_only_contact_segment_kept() {
     );
 }
 
+/// 多层支撑面（Support interface 连续叠三层，同区域）+ 顶上模型：
+/// 只有最顶那层（直接接触模型）的涂胶块保留；下面两层（支撑叠支撑）整块清空。
+#[test]
+fn multi_layer_support_only_top_face_is_glued() {
+    let content: Vec<String> = [
+        "; CHANGE_LAYER",
+        "; Z_HEIGHT: 0.4",
+        "; FEATURE: Support interface",
+        "; LINE_WIDTH: 0.42",
+        "G1 X0 Y0 E1.0",
+        "G1 X10 Y0 E1.0",
+        "; CHANGE_LAYER",
+        "; Z_HEIGHT: 0.5",
+        "; layer num/total_layer_count: 2/8",
+        "; CHANGE_LAYER",
+        "; Z_HEIGHT: 0.6",
+        "; FEATURE: Support interface",
+        "; LINE_WIDTH: 0.42",
+        "G1 X0 Y0 E1.0",
+        "G1 X10 Y0 E1.0",
+        "; CHANGE_LAYER",
+        "; Z_HEIGHT: 0.7",
+        "; layer num/total_layer_count: 4/8",
+        "; CHANGE_LAYER",
+        "; Z_HEIGHT: 0.8",
+        "; FEATURE: Support interface",
+        "; LINE_WIDTH: 0.42",
+        "G1 X0 Y0 E1.0",
+        "G1 X10 Y0 E1.0",
+        "; CHANGE_LAYER",
+        "; Z_HEIGHT: 0.9",
+        "; layer num/total_layer_count: 6/8",
+        "; CHANGE_LAYER",
+        "; Z_HEIGHT: 1.0",
+        "; FEATURE: Outer wall",
+        "; LINE_WIDTH: 0.42",
+        "G1 X5 Y0 E1.0",
+        "G1 X10 Y0 E1.0",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let on = run_fixture(&content, true);
+    let blocks = paint_blocks(&on);
+    assert_eq!(blocks.len(), 3, "三层支撑面各发一个涂胶块: {on:?}");
+    for block in &blocks {
+        let z = paint_z(block).expect("块内有 paint z");
+        let xy = paint_glue_xy(block);
+        if z < 0.85 {
+            assert!(
+                xy.is_empty(),
+                "paint z={z} 的下层支撑面（上方仍是支撑）不应涂胶: {xy:?}"
+            );
+        } else {
+            assert!(!xy.is_empty(), "paint z={z} 的最顶支撑面应保留接触段");
+            for (x, _) in &xy {
+                assert!(*x >= 4.4 && *x <= 10.01, "只应保留接触区: x={x}");
+            }
+        }
+    }
+}
+
 /// 模型弧（G3 弦胶囊）计入接触：支撑直线压在模型圆弧上算接触；
 /// 支撑圆弧只保留接触区子弧、重算 I/J、E 按弧长分摊、非接触直线被删。
 #[test]
@@ -457,6 +519,12 @@ fn real_samples_contact_region_geometry() {
         let on_blocks = paint_blocks(&on);
         assert_eq!(off_blocks.len(), on_blocks.len(), "开关不改变涂胶层数");
 
+        let is_multi_layer_sample = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.contains("153248"));
+        let mut multilayer_support_empty = 0usize;
+        let mut multilayer_top_kept = false;
         let mut z11_checked = false;
         let mut z26_checked = false;
         let mut off_total = 0usize;
@@ -467,6 +535,28 @@ fn real_samples_contact_region_geometry() {
             let on_xy = paint_glue_xy(nb);
             off_total += off_xy.len();
             on_total += on_xy.len();
+            /* 多层支撑面样本（153248）：paint z=0.7 / z=0.9 涂的下层支撑面（z=0.6/0.8，
+             * 上方仍是同区域 Support interface）不应涂胶；paint z=1.1（z=1.0 支撑面，
+             * 上方是 z=1.2 模型底面）保留涂胶。 */
+            if is_multi_layer_sample && ((z - 0.7).abs() < 1e-6 || (z - 0.9).abs() < 1e-6) {
+                assert!(
+                    !off_xy.is_empty(),
+                    "关闭态 paint z={z} 应有整面涂胶（夹具前提）: {path:?}"
+                );
+                assert!(
+                    on_xy.is_empty(),
+                    "多层支撑面下层（paint z={z}）不应涂胶，却保留 {} 点: {path:?}",
+                    on_xy.len()
+                );
+                multilayer_support_empty += 1;
+            }
+            if is_multi_layer_sample && (z - 1.1).abs() < 1e-6 {
+                assert!(
+                    !on_xy.is_empty(),
+                    "最顶支撑面 paint z=1.1 应保留涂胶: {path:?}"
+                );
+                multilayer_top_kept = true;
+            }
             if (z - 1.1).abs() < 1e-6 {
                 /* z=1.0 支撑面：接触模型在 z=1.2（Bottom surface x59.2–78.8, y96.0–119.3） */
                 assert!(!on_xy.is_empty(), "z=1.1 块不应被清空: {path:?}");
@@ -512,6 +602,16 @@ fn real_samples_contact_region_geometry() {
                 consecutive_z_only(nb),
                 0,
                 "paint z={z} 出现无 XY 的连续 Z 升降"
+            );
+        }
+        if is_multi_layer_sample {
+            assert_eq!(
+                multilayer_support_empty, 2,
+                "153248 应检查 z=0.7 与 z=0.9 两个下层支撑面块: {path:?}"
+            );
+            assert!(
+                multilayer_top_kept,
+                "153248 的最顶支撑面（paint z=1.1）应保留涂胶: {path:?}"
             );
         }
         if !(z11_checked && z26_checked) {

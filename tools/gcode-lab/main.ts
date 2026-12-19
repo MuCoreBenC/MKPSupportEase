@@ -38,6 +38,8 @@ import { estimatePitch } from '../../src/app/glueLab/pitch'
 import type { PitchEstimate } from '../../src/app/glueLab/pitch'
 import { UNDER_KINDS, UNDER_MATERIAL_KINDS, buildUnder, layerIndexBelow, layerStrokes, minMarginOfMove } from '../../src/app/glueLab/under'
 import type { UnderCoverage } from '../../src/app/glueLab/under'
+import { classifySupportLayer } from '../../src/app/glueLab/projection'
+import type { ProjectionResult } from '../../src/app/glueLab/projection'
 import { CodePanel } from './code'
 import type { CodeAction } from './code'
 import { onThemeChange, palette } from './theme'
@@ -96,6 +98,10 @@ const state = {
   layerColor: 'raw' as LayerColorMode,
   /** 层视图只在有涂胶的层之间跳 */
   glueOnly: false,
+  /** 层视图的「投影对照」开关：当前层支撑面正上方的第一材料层是模型还是支撑 */
+  projection: false,
+  /** 投影对照按层缓存（换文件时清） */
+  projectionCache: new Map<number, ProjectionResult | null>(),
   /** 层视图里选中的段（块内下标）；与 `layerPickGroup` 二选一 */
   layerPick: null as number | null,
   /** 层视图里选中的整组（组下标）：点组头时整组一起亮 */
@@ -188,6 +194,7 @@ const el = {
   lprev: $('lprev'),
   lnext: $('lnext'),
   lglue: $('lglue'),
+  lproj: $('lproj'),
   groups: $('groups'),
   groupsSum: $('groups-sum'),
   groupsList: $('groups-list'),
@@ -362,6 +369,7 @@ function loadTextSync(name: string, text: string, meta?: unknown, original?: Ori
   renderBlocks()
   const print = parsePrintFromLines(state.textLines)
   state.print = print
+  state.projectionCache.clear()
   /* 认不出的 `; FEATURE:` 不给它单开一格，折进「其它」那张；一格都没有就不显示 */
   el.layerOther.classList.toggle('hidden', print.unknown.length === 0)
   /* 对象下拉：全部 + 每个 `label id`；只有 0 号（不属于任何模型的移动）时不显示 */
@@ -1490,6 +1498,16 @@ function refreshLayerView(refit = false): void {
    * 那个值就是模型坐标。只在展示时平移，缓存与分组仍按原坐标算。
    */
   const segs = entry === null ? [] : entry.segs.map(shiftSegToModel)
+  /* 投影对照：当前层（支撑面层）按正上方第一材料层分类；纯函数 + 按层缓存 */
+  let projection: ProjectionResult | null = null
+  if (state.projection && print !== null && index >= 0) {
+    if (state.projectionCache.has(index)) {
+      projection = state.projectionCache.get(index) ?? null
+    } else {
+      projection = classifySupportLayer(print, index)
+      state.projectionCache.set(index, projection)
+    }
+  }
 
   if (state.layerPick !== null && (entry === null || state.layerPick >= entry.segs.length)) {
     state.layerPick = null
@@ -1510,6 +1528,8 @@ function refreshLayerView(refit = false): void {
       groupOf: entry?.groupOf ?? new Int32Array(0),
       mode: state.layerColor,
       hasBlock: block !== null,
+      projectionActive: state.projection,
+      projection,
     },
     refit,
   )
@@ -1763,6 +1783,12 @@ el.lglue.addEventListener('click', () => {
   state.glueOnly = !state.glueOnly
   el.lglue.setAttribute('aria-pressed', state.glueOnly ? 'true' : 'false')
   el.lglue.classList.toggle('on', state.glueOnly)
+})
+el.lproj.addEventListener('click', () => {
+  state.projection = !state.projection
+  el.lproj.setAttribute('aria-pressed', state.projection ? 'true' : 'false')
+  el.lproj.classList.toggle('on', state.projection)
+  refreshLayerView()
 })
 el.lmode.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest('button')
