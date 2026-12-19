@@ -213,3 +213,31 @@ export function useAutoUseAfterDownload(): boolean {
   }, [revision])
   return on
 }
+
+/* ---------- 客户端偏好整体重置代次（「恢复默认」） ---------- */
+
+let clientPrefsResetRevision = 0
+const clientPrefsResetListeners = new Set<() => void>()
+
+/**
+ * 客户端那几格偏好被整体清回"没选过"（设置页「恢复默认」）。
+ * 设置页自己那些只在挂载时读一次的格（数据源 / 自动清理 / 自动检查更新 / 联网）
+ * 靠这条代次重读；主题 / 语言由 `appStateMutated()`，预设偏好由 `presetPrefsMutated()`。
+ */
+export function clientPrefsResetMutated(): void {
+  clientPrefsResetRevision += 1
+  for (const listener of clientPrefsResetListeners) listener()
+}
+
+/** 客户端偏好重置代次。放进 effect 依赖里：变了就重读盘上那一格 */
+export function useClientPrefsResetRevision(): number {
+  return useSyncExternalStore(
+    (listener) => {
+      clientPrefsResetListeners.add(listener)
+      return () => {
+        clientPrefsResetListeners.delete(listener)
+      }
+    },
+    () => clientPrefsResetRevision,
+  )
+}

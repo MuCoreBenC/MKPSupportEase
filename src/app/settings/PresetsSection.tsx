@@ -28,7 +28,7 @@ import { useEffect, useState } from 'react'
 
 import { api, errorText } from '../../api'
 import { msg, useText, useT, type Text, type StringKey } from '../../i18n'
-import { presetPrefsMutated } from '../state/deliveryState'
+import { presetPrefsMutated, usePresetPrefsRevision } from '../state/deliveryState'
 import { Switch } from '../../components/switch'
 import { Tip } from '../../components/tooltip'
 import { SectionHead } from './SectionHead'
@@ -67,12 +67,14 @@ function BoolRow({
 }) {
   const tr = useT()
   const say = useText()
+  const resetRevision = usePresetPrefsRevision()
   const [on, setOn] = useState<boolean | null>(null)
   /** 存键（`msg`）：这一格会一直挂着，换语言得跟着换字 */
   const [err, setErr] = useState<Text | null>(null)
 
   /*
-   * 进设置页读一次。★ 后端回的是**解析后的 boolean** —— 盘上"没选过"是 null，
+   * 读盘上这一格（首挂 + 恢复默认 / 别处写入广播后重读）。
+   * 后端回的是**解析后的 boolean** —— 盘上"没选过"是 null，
    * "没选过按哪一档解释"是后端的事，这里不拿 null 去猜（与自动清理那条同一条口径）。
    */
   useEffect(() => {
@@ -88,7 +90,7 @@ function BoolRow({
     return () => {
       alive = false
     }
-  }, [read, tr])
+  }, [read, tr, resetRevision])
 
   const save = (next: boolean) => {
     /* 乐观更新：开关先跟着手指走 */

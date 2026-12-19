@@ -34,7 +34,7 @@ import { autoCopyOnUse } from '../postprocess/autoCopy'
  * 主题那一句（档位 + 系统深浅 ⇒ 是不是深色 ⇒ 落 `<html data-theme>`）住在
  * `./theme`：**引导窗口也要用同一句**，而它跑不起这一整个模块（见那个文件头）。
  */
-import { applyTheme, prefersDark } from './theme'
+import { applyTheme, prefersDark, readStoredTheme, resolveDark } from './theme'
 
 /** 与 Rust 侧 `ipc::APP_STATE_EVENT` 同名（两边没有编译器，靠这里对齐） */
 const APP_STATE_EVENT = 'app-state-changed'
@@ -266,9 +266,8 @@ function getSystemDark(): boolean {
 export function useIsDark(): boolean {
   const pref = useThemePref()
   const systemDark = useSyncExternalStore(subscribeSystemDark, getSystemDark)
-  if (pref === 'dark') return true
-  if (pref === 'light') return false
-  return systemDark
+  /* 读盘还没落地时与 `applyTheme(null)` 落地的底色同源：用首帧记下的那一档 */
+  return resolveDark(pref ?? readStoredTheme(), systemDark)
 }
 
 /**

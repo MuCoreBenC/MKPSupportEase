@@ -59,7 +59,7 @@ import CalibReadings from './CalibReadings'
    与首页第五步用的是同一张，取图那一步（浅 / 深两张）收在 `heroPileSource` 里 */
 import { heroPileSource } from '../assets/hero/heroPile'
 import { useIsDark } from '../state/appState'
-import { slicerArgsOf, useSlicerAppPref, useSlicerPref } from '../shared/slicer'
+import { currentSlicerArgs } from '../shared/slicer'
 import { SlicerPickView } from '../shared/SlicerPickView'
 /* 药丸宽度那套"弹簧 + 果冻"（2026-11-11 搬到共用，预设页刷新按钮也用同一套） */
 import { islandWidth, MIN_DELTA } from '../shared/springWidth'
@@ -257,10 +257,6 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
   const pillFileName = calibActive?.fileName ?? null
 
   const [opening, setOpening] = useState<OpeningModel | null>(null)
-  /* 打开模型用哪个切片软件：就是设置页那一格的默认值 —— 框里选了立即写回（见 slicerArgsOf） */
-  const [defaultSlicer, setDefaultSlicer] = useSlicerPref()
-  /* 设置页「其他应用…」指定的那个 —— 选着它时随 openModel 把路径带给壳（见 slicerArgsOf） */
-  const [slicerApp] = useSlicerAppPref()
   const [pending, setPending] = useState<Step | null>(null)
   /** 待确认"要不要丢掉草稿再换"的那一行（null = 没在问） */
   const [presetAsk, setPresetAsk] = useState<PresetPickerRow | null>(null)
@@ -330,7 +326,7 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
   const openCachedModel = () => {
     if (opening === null) return
     setModelBusy(true)
-    api.openModel(opening.id, slicerArgsOf(defaultSlicer, slicerApp)).then(
+    api.openModel(opening.id, currentSlicerArgs()).then(
       () => {
         setModelBusy(false)
         setOpening(null)
@@ -359,11 +355,10 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
     setModelBusy(true)
     setModelErr(null)
     const id = opening.id
-    const slicerArgs = slicerArgsOf(defaultSlicer, slicerApp)
     void (async () => {
       try {
         await api.downloadCatalogFile(modelInfo.fileName)
-        await api.openModel(id, slicerArgs)
+        await api.openModel(id, currentSlicerArgs())
         setModelBusy(false)
         setOpening(null)
       } catch (e) {
@@ -891,7 +886,7 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
             onChange={(next) => setOpening({ ...opening, id: next })}
           />
           {/* 用哪个打开：与设置页同一份下拉，这里选了立即生效（也能当场从磁盘挑一个） */}
-          <SlicerPickView value={defaultSlicer} onChange={setDefaultSlicer} />
+          <SlicerPickView />
           {/*
            * ★ 2026-10-19：错误搬进**标题右边那一格**（`HeadNote`，与后处理 / 导出 /
            *   重切提示同一个件）。原来它和"本机有没有缓存"共用这行 `.note` 挤在框身里：

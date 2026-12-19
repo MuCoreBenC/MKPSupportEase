@@ -90,21 +90,18 @@ import type { LocalePref, PresetSource, ThemePref } from '../../api/contract'
 import { useStickyState } from '../../hooks/useStickyState'
 import { msg, useLocale, useText, useT, type StringKey, type Text } from '../../i18n'
 /* 换源广播（2026-10-08）：保存即生效、不许要求重启 —— 两个代次都只回答"要不要重读" */
-import { deliveryMutated, sourceMutated, useSourceRevision } from '../state/deliveryState'
+import {
+  deliveryMutated,
+  sourceMutated,
+  useClientPrefsResetRevision,
+  useSourceRevision,
+} from '../state/deliveryState'
 /* AppState 客户端：主题 / 语言这两格从它读；写完再兜底刷一次（浏览器 mock 没有事件通道） */
 import { appStateMutated, useLocalePref, useThemePref } from '../state/appState'
 /* 界面动作记录：开关 / 主题 / 语言 / 更新渠道与那枚翻转插画（2026-11-12） */
 import { track } from '../log/track'
 import { startOp } from '../log/op'
-import {
-  SLICER_CHOOSE,
-  slicerOptionsOf,
-  systemSlicerLine,
-  useSlicerAppPref,
-  useSlicerPref,
-  useSystemSlicerApp,
-  type SlicerId,
-} from '../shared/slicer'
+import { SLICER_CHOOSE, selectSlicer, useSlicerView } from '../shared/slicer'
 /* 更新会话那一份事实（与标题栏指示器共用同一个快照；2026-11-06 合并两处入口） */
 import { checkSoftwareUpdateNow, useSoftwareUpdate } from '../shared/softwareUpdate'
 import { currentClientVersion, useClientIdentity, useClientVersion } from '../shared/clientVersion'
@@ -511,6 +508,9 @@ function SideNav({
  */
 type Mode = 'github' | 'gitee' | 'custom'
 
+/** 数据源还没读到（加载中 / 读失败）时下拉里唯一那一项：只显示状态，不是可选的档 */
+const SOURCE_UNREAD = '__unread'
+
 /**
  * 主题三档（`light` / `dark` / `system`）—— 与后端 `ThemePref` 一一对应，**id 是契约**。
  * 顺序就是摆出来的顺序：「跟随系统」在最前（没选过时生效的就是它）。
@@ -571,10 +571,9 @@ export default function PageSettings({
   const [source, setSource] = useState<PresetSource | null>(null)
   const [loadErr, setLoadErr] = useState<string | null>(null)
   /*
-   * 下拉里打勾的那一条 = **盘上生效的那一档**（没选过 = 出厂那个内置源）。
-   * 它只在**写成功**时移动：打勾的那个，就必须真的在用哪一个。
+   * 下拉里打勾的那一条不是第二份 state —— 直接由盘上生效的 `source.mode` 派生
+   * （读不到 / 还没读到时不猜一档，下拉只显示「读不出来 / 还没配置」并禁用）。
    */
-  const [mode, setMode] = useState<Mode>('github')
   /*
    * 自定义输入区**展不展开**（纯界面状态，与打勾分开）。
    *
@@ -639,8 +638,9 @@ export default function PageSettings({
    * 而两张卡都可能摆进度条，不记就分不清该把进度画在哪张卡上。
    */
   const [pendingChannel, setPendingChannel] = useState<'stable' | 'preview' | null>(null)
-  /* 「更新渠道」那一格选的是哪一路（2026-11-10）：候选只画选中的那一个 */
-  const [channelPick, setChannelPick] = useState<'stable' | 'preview'>('stable')
+  /* 「更新渠道」那一格选的是哪一路：null = 还没从盘上读到 / 读失败（不猜第一档） */
+  const [channelPick, setChannelPick] = useState<'stable' | 'preview' | null>(null)
+  const [channelBusy, setChannelBusy] = useState(false)
   const [installing, setInstalling] = useState(false)
 
 
@@ -665,23 +665,15 @@ export default function PageSettings({
   const tr = useT()
   /* 存在 state 里的那句回执（备份 / 换源）：渲染时再翻 */
   const say = useText()
+  /* 「恢复默认」清完客户端偏好后靠这条代次重读本页只读一次的几格（不再整窗重载） */
+  const clientPrefsRevision = useClientPrefsResetRevision()
 
   /*
-   * 切片（「切片」那一块）：默认用哪个切片软件打开模型。纯前端偏好 ——
-   * 落 localStorage（`shared/slicer`），不走 AppState：壳将来打开模型时由前端
-   * 把这个值随 `openModel` 调用带给它。选上**立即生效**（与主题同一条口径）。
-   *
-   * ★ 2026-10-13 第二刀：还多一条「其他应用…」—— 走系统对话框从磁盘挑一个
-   * （`slicerApp` 是它的记录，挑中才写、取消不写）。`slicerBusy` 防连点。
+   * 切片（「切片与引导」那一块）：默认用哪个切片软件打开模型。
+   * 统一由 `shared/slicer` 的状态机与派生给出 —— 设置页与两个「打开模型」框读同一份，
+   * 选上立即生效（写回 localStorage）。「其他应用…」走系统对话框，挑中才写、取消不写。
    */
-  const [slicer, setSlicer] = useSlicerPref()
-  const [slicerApp, setSlicerApp] = useSlicerAppPref()
-  /*
-   * 「跟随系统默认」到底指谁（2026-10-16）：问壳要一次系统真值（macOS LaunchServices /
-   * Windows 注册表），挂在下拉下面那行小字里 —— 那一档名字里没有应用名，光看认不出来。
-   * 问不出来给 `null` ⇒ 那行不摆（回落原来那句话术，不编一个名字）。
-   */
-  const systemApp = useSystemSlicerApp()
+  const slicerView = useSlicerView()
   const [slicerBusy, setSlicerBusy] = useState(false)
   const [slicerErr, setSlicerErr] = useState<Text | null>(null)
   /* 「去系统里改…」那一颗：点了会弹一个系统窗口/框，防连点 */
@@ -759,8 +751,6 @@ export default function PageSettings({
       const got = await api.getPresetSource()
       setSource(got)
       setBranchDraft(got?.branch ?? '')
-      /* 初值跟着生效值走：选了自定义 = 自定义那一档；其余 = 出厂默认那个内置源 */
-      setMode((got?.mode ?? 'github') as Mode)
       /* 生效的就是自定义 ⇒ 输入区跟着展开（地址一并填进去，见下一行） */
       setCustomOpen(got?.mode === 'custom')
       setDraft(got?.mode === 'custom' ? (got?.address ?? '') : '')
@@ -782,7 +772,7 @@ export default function PageSettings({
 
   useEffect(() => {
     void read()
-  }, [read])
+  }, [read, clientPrefsRevision])
 
   /*
    * **换界面语言 ⇒ 数据源那几句重新要一次**（2026-11-09）。
@@ -866,7 +856,7 @@ export default function PageSettings({
 
   useEffect(() => {
     void readAutoClean()
-  }, [readAutoClean])
+  }, [readAutoClean, clientPrefsRevision])
 
   /** 自动检查那一格：打开这一页时读一次（不联网）。 */
   const readAutoCheckUpdate = useCallback(async () => {
@@ -881,7 +871,7 @@ export default function PageSettings({
 
   useEffect(() => {
     void readAutoCheckUpdate()
-  }, [readAutoCheckUpdate])
+  }, [readAutoCheckUpdate, clientPrefsRevision])
 
   /** 联网功能那一格：打开这一页时读一次（不联网）。 */
   const readOnline = useCallback(async () => {
@@ -896,7 +886,7 @@ export default function PageSettings({
 
   useEffect(() => {
     void readOnline()
-  }, [readOnline])
+  }, [readOnline, clientPrefsRevision])
 
   /*
    * 更新分支的下拉候选：当前数据源是内置 Gitee / GitHub 时问后端要仓库分支；
@@ -936,14 +926,15 @@ export default function PageSettings({
     }
   }
 
-  /** 更新渠道：打开这一页时读一次盘上那一格（不联网）。 */
+  /** 更新渠道：打开这一页时读一次盘上那一格（不联网）；读失败保持未读到，不猜正式版。 */
   const readUpdateChannel = useCallback(async () => {
     try {
       const got = await api.getUpdateChannel()
       setChannelPick(got === 'preview' ? 'preview' : 'stable')
       setChannelErr(null)
     } catch {
-      /* 读不回来就按默认（正式版）显示，不挡整页 —— 下一次点选会重新落盘 */
+      setChannelPick(null)
+      setChannelErr(msg('settings.advanced.readFailed'))
     }
   }, [])
 
@@ -951,14 +942,14 @@ export default function PageSettings({
     void readUpdateChannel()
   }, [readUpdateChannel])
 
-  /** 换渠道：先亮选中态，再落盘；写失败退回原来那一档并说明原因。 */
+  /** 换渠道：落盘成功才移动选中；失败保持盘上那一档并说明原因。 */
   const pickChannel = async (next: 'stable' | 'preview') => {
-    const prev = channelPick
-    if (prev === next) return
-    setChannelPick(next)
+    if (channelPick === null || channelPick === next || channelBusy) return
+    setChannelBusy(true)
     setChannelErr(null)
     try {
-      await api.setUpdateChannel(next)
+      const got = await api.setUpdateChannel(next)
+      setChannelPick(got === 'preview' ? 'preview' : 'stable')
       /* 换路时后端把上一路的 pendingUpdate 作废了 —— 重问一次快照，胶囊不挂着旧结论 */
       await refreshUpdate()
       /* 渠道切换 = 软件更新链与预设源链都重问一次；两个动作互不挡。 */
@@ -967,8 +958,9 @@ export default function PageSettings({
       deliveryMutated()
       void syncCatalog().catch(() => {})
     } catch (e) {
-      setChannelPick(prev)
       setChannelErr(msg('settings.history.writeFailed', { detail: errorText(e) }))
+    } finally {
+      setChannelBusy(false)
     }
   }
 
@@ -1033,40 +1025,38 @@ export default function PageSettings({
    * 换到内置源成功 ⇒ 自定义输入区收起（那一档已经不是"正在改的东西"了）。
    */
   const pick = async (next: Mode) => {
+    if (next !== 'github' && next !== 'gitee' && next !== 'custom') return
     setNote(null)
     if (next === 'custom') {
       setCustomOpen(true)
       setDraftFocus((n) => n + 1)
       return
     }
-    if (busy) return
+    if (busy || source === null) return
     const op = startOp({
       action: 'preset.source.switch',
       target: next,
       debugId: 'preset.source.selector',
     })
     setBusy(true)
-    setMode(next)
     try {
       const got = await api.setPresetSource(next, null, op.id)
       if (got === null) {
         /* 演示后端没有内置源（真机必有）：选内置 = 回到"没配"，如实照做 */
         setSource(null)
-        setMode(next)
         setCustomOpen(false)
         sourceChanged()
         op.end('ok', 'unconfigured')
         return
       }
       setSource(got)
-      setMode(got.mode as Mode)
       setCustomOpen(false)
       setNote({ text: msg('settings.advanced.switched', { label: got.label }) })
       await afterSourceChanged()
       op.end('ok', undefined, { modeAfter: got.mode })
     } catch (e) {
       op.end('failed', 'source_switch_failed')
-      setMode((source?.mode as Mode | undefined) ?? 'github')
+      /* 写失败不动打勾：它永远跟着盘上生效的 source 走 */
       setNote({
         text: msg('settings.advanced.switchFailed', { label: effectiveLabel }),
         bad: true,
@@ -1174,25 +1164,21 @@ export default function PageSettings({
   }
 
   /*
-   * 「切片」那格的下拉（2026-10-13 第二刀）：内置档选上**立即生效**（与主题同一条口径）；
-   * 「其他应用…」是动作项 —— 走系统对话框挑一个（`api.pickSlicerApp`），挑中 = 存下
-   * 并切到「自定义」。**取消（`null`）什么都不写** —— 值没动过，共用件选完自己关弹层，
-   * 不需要"恢复"代码。
+   * 「切片」那格的下拉：内置档选上立即生效；「其他应用…」是动作项，走系统对话框挑一个，
+   * 挑中 = 存下并切到自定义，取消（`null`）什么都不写。动作本身在 `shared/slicer`，
+   * 与「打开模型」框共用一个出口；这里只管禁用与报错。
    */
   const pickSlicer = (raw: string) => {
+    if (slicerBusy) return
+    setSlicerErr(null)
     if (raw !== SLICER_CHOOSE) {
-      setSlicer(raw as SlicerId)
+      void selectSlicer(raw)
       return
     }
-    if (slicerBusy) return
     setSlicerBusy(true)
-    setSlicerErr(null)
     void (async () => {
       try {
-        const app = await api.pickSlicerApp()
-        if (app === null) return
-        setSlicerApp(app)
-        setSlicer('custom')
+        await selectSlicer(raw)
       } catch (e) {
         setSlicerErr(msg('settings.slicer.pickFailed', { detail: errorText(e) }))
       } finally {
@@ -1284,27 +1270,9 @@ export default function PageSettings({
           : source.address
         : source.label
 
-  /* 单选显示的永远是**盘上真账**：还没选过（null）时按"跟随系统"那一档显示 */
-  const currentTheme: ThemePref = theme ?? 'system'
-
-  /* 语言同理：没选过 = 跟随系统（`null` 与 `'system'` 只在盘上分得开） */
-  const currentLocale: LocalePref = localePref ?? 'system'
-
-  /* 切片下拉的选项：内置 + 已指定 + 最后那条动作项（共用件 `SelectField` 要的形状） */
-  const slicerList: FieldOption[] = [
-    ...slicerOptionsOf(tr, slicerApp, systemApp),
-    {
-      value: SLICER_CHOOSE,
-      label: tr('settings.slicer.other'),
-      note: tr('settings.slicer.otherNote'),
-    },
-  ]
-  /* 选着"你从磁盘指定的"时的那个应用（其余档 `null`） */
-  const slicerCustom = slicer === 'custom' ? slicerApp : null
-  /* `custom` 但记录不在（清过缓存）：按跟随系统显示 —— 值不在选项里时触发器显示原值，更难懂 */
-  const slicerShow: SlicerId = slicer === 'custom' && slicerCustom === null ? 'system' : slicer
-  /* 「跟随系统默认」在这台机器上指谁那一句（问不到 = `null` ⇒ 那行不摆） */
-  const slicerSystem = systemSlicerLine(tr, systemApp)
+  /* 单选只认**盘上真账**：`null` = 这一趟还没读到，不冒充「跟随系统」（不勾任何一档） */
+  const currentTheme: ThemePref | null = theme
+  const currentLocale: LocalePref | null = localePref
 
   /*
    * 数据源下拉的选项：两个云端源（名字由内核给）+ 最后一档自定义。
@@ -1314,17 +1282,32 @@ export default function PageSettings({
    *   越出行边界的同时，还把左边的「当前：…」压成一条窄缝。下拉的触发器定宽，
    *   长名字在框里省略号解决；哪一条是出厂默认挂在 `note` 上（原来在 `data-tip` 尾巴）。
    */
-  const sourceOptions: FieldOption[] = [
-    ...(source?.builtin ?? []).map((b) => ({
-      value: b.id,
-      label: b.label,
-      note: b.id === source?.defaultMode ? tr('settings.advanced.defaultTag').trim() : undefined,
-    })),
-    { value: 'custom', label: tr('settings.advanced.customLabel') },
-  ]
-  /* 生效的那一档不在选项里（源读不出来 / 演示后端没有内置源）⇒ 按第一项显示，
-     不把 `github` 这种 id 原文露在触发器上 */
-  const sourceShow = sourceOptions.some((o) => o.value === mode) ? mode : (sourceOptions[0]?.value ?? '')
+  const sourceOptions: FieldOption[] =
+    source === null
+      ? [
+          {
+            value: SOURCE_UNREAD,
+            label:
+              loadErr !== null
+                ? tr('settings.advanced.readFailed')
+                : tr('settings.advanced.unconfigured'),
+          },
+        ]
+      : [
+          ...(source.builtin ?? []).map((b) => ({
+            value: b.id,
+            label: b.label,
+            note: b.id === source.defaultMode ? tr('settings.advanced.defaultTag').trim() : undefined,
+          })),
+          { value: 'custom', label: tr('settings.advanced.customLabel') },
+        ]
+  /* 打勾的那一档只由盘上的 `source.mode` 给出；源没读到时不猜档 */
+  const sourceShow =
+    source === null
+      ? SOURCE_UNREAD
+      : sourceOptions.some((o) => o.value === source.mode)
+        ? source.mode
+        : (sourceOptions[0]?.value ?? SOURCE_UNREAD)
 
   /* 「更新分支」下拉：第一项是默认分支（空值 = 用镜像自带分支），后面是远端读到的分支；
      当前分支不在列表里也补上，否则触发器会拿原文显示一个选项里没有的值 */
@@ -1412,8 +1395,7 @@ export default function PageSettings({
     try {
       const got = await api.setPresetSource('custom', address, op.id)
       setSource(got)
-      /* 写进去了才把勾落在自定义上（写之前那个勾一直停在生效的那一档） */
-      setMode('custom')
+      /* 写进去了 `source.mode` 才是 custom，勾自然跟着落过去（不从点击提前改） */
       setCustomOpen(true)
       /* 地址生效了还要**当场把目录同步过来** —— 不然界面停在旧目录直到重启 */
       await afterSourceChanged()
@@ -1696,7 +1678,7 @@ export default function PageSettings({
                 <span className={s.updateIdle}>{tr('settings.update.checking')}</span>
               ) : channelHasUpdate ? (
                 <span className={s.updateFresh}>{tr('settings.update.hasNew')}</span>
-              ) : upd !== null && upd.checked.ok ? (
+              ) : channelPick !== null && upd !== null && upd.checked.ok ? (
                 /* 「已是最新」是**好消息**（作者 2026-10-05：字体要绿的）；
                    「没查到」才是灰的（不是坏消息，是不知道）。
                    ★ 只有 `checked.ok` 才配说"已是最新"：失败 / 从没查过都算"不知道"。
@@ -1854,6 +1836,7 @@ export default function PageSettings({
                   type="button"
                   role="radio"
                   aria-checked={channelPick === c.id}
+                  disabled={channelPick === null || channelBusy}
                   onClick={() => {
                     track('update.channel', { to: c.id })
                     void pickChannel(c.id)
@@ -2007,9 +1990,9 @@ export default function PageSettings({
              * 两个"框"抢同一块地方、没有主次。现在它退成**说明尾巴上的一条文字链接**：
              * 句子还在这行里，动作缩到最小。
              */}
-            {slicerShow === 'system' && (
+            {slicerView.shown === 'system' && (
               <p className={s.slicerHint}>
-                {slicerSystem}
+                {slicerView.systemLine}
                 <button
                   type="button"
                   className={s.inlineLink}
@@ -2020,11 +2003,11 @@ export default function PageSettings({
                 </button>
               </p>
             )}
-            {slicerCustom !== null && (
+            {slicerView.customApp !== null && (
               <p className={s.slicerHint}>
                 {tr('settings.slicer.customHandoff', {
-                  name: slicerCustom.name,
-                  path: slicerCustom.path,
+                  name: slicerView.customApp.name,
+                  path: slicerView.customApp.path,
                 })}
               </p>
             )}
@@ -2035,8 +2018,8 @@ export default function PageSettings({
             <span className={s.slicerPick}>
               <SelectField
                 label={tr('settings.slicer.label')}
-                options={slicerList}
-                value={slicerShow}
+                options={slicerView.options}
+                value={slicerView.shown}
                 disabled={slicerBusy}
                 onChange={pickSlicer}
               />
@@ -2261,7 +2244,7 @@ export default function PageSettings({
                 label={tr('settings.advanced.sourceLabel')}
                 options={sourceOptions}
                 value={sourceShow}
-                disabled={busy || online === false}
+                disabled={busy || online === false || source === null}
                 onChange={(v) => void pick(v as Mode)}
               />
             </span>

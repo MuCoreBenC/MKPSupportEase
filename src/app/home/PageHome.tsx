@@ -99,7 +99,7 @@ import { usePreset } from '../calib/usePreset'
 import { heroPileSource } from '../assets/hero/heroPile'
 
 import { useIsDark } from '../state/appState'
-import { slicerArgsOf, useSlicerAppPref, useSlicerPref } from '../shared/slicer'
+import { currentSlicerArgs } from '../shared/slicer'
 import { SlicerPickView } from '../shared/SlicerPickView'
 import ModelCacheRow from '../shared/ModelCacheRow'
 import p from './PageHome.module.css'
@@ -208,10 +208,6 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
   /* 打开模型那一步的错：留**整条**（人话 + 稳定码）—— 内容区那块"怎么办"按码出现
      （见 StaleCatalogHelp 抬头：目录过期要人重启，文件真坏要人重下，只有码分得清） */
   const [modelErr, setModelErr] = useState<UiError | null>(null)
-  /* 打开模型用哪个切片软件：默认在设置页那格；模态框里可临时换（勾「仅这一次」就不写回） */
-  const [defaultSlicer, setDefaultSlicer] = useSlicerPref()
-  /* 设置页「其他应用…」指定的那个 —— 选着它时随 openModel 把路径带给壳（见 slicerArgsOf） */
-  const [slicerApp] = useSlicerAppPref()
   const [pending, setPending] = useState<{ from: number; to: number } | null>(null)
   /* 预设抽屉要换一份、但本页有未保存草稿时，先把要换的那**一行**记下来等确认。
      ★ 记整行（含文件名 + 路径），不是只记 `机型/版本` —— 确认后要与「使用」走同一条
@@ -382,7 +378,7 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
   const openCachedModel = () => {
     if (openModel === null) return
     setModelBusy(true)
-    api.openModel(openModel.id, slicerArgsOf(defaultSlicer, slicerApp)).then(
+    api.openModel(openModel.id, currentSlicerArgs()).then(
       () => {
         setModelBusy(false)
         setOpenModel(null)
@@ -400,11 +396,10 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
     setModelBusy(true)
     setModelErr(null)
     const id = openModel.id
-    const slicerArgs = slicerArgsOf(defaultSlicer, slicerApp)
     void (async () => {
       try {
         await api.downloadCatalogFile(modelInfo.fileName)
-        await api.openModel(id, slicerArgs)
+        await api.openModel(id, currentSlicerArgs())
         setModelBusy(false)
         setOpenModel(null)
       } catch (e) {
@@ -1924,7 +1919,7 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
             onChange={(next) => setOpenModel({ ...openModel, id: next })}
           />
           {/* 用哪个打开：与设置页同一份下拉，这里选了立即生效（也能当场从磁盘挑一个） */}
-          <SlicerPickView value={defaultSlicer} onChange={setDefaultSlicer} />
+          <SlicerPickView />
           {/* 错误进标题右边那一格（`HeadNote`，与校准页那颗同一套 —— 见那边那段长注释：
               一句话的错误不该住进框身，它会把框撑高、还和正常状态一个颜色） */}
           {modelErr !== null && <HeadNote text={modelErr.text} tone="error" />}

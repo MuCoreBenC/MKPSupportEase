@@ -28,9 +28,17 @@ import type { ThemePref } from '../../api/contract'
 /** 系统此刻是不是深色（webview 的真值）。 */
 export const prefersDark = window.matchMedia('(prefers-color-scheme: dark)')
 
-/** 档位 + 系统深浅 ⇒ 到底是不是深色。`null` = 用户还没选过 ⇒ 按「跟随系统」。 */
-export function resolveDark(pref: ThemePref | null): boolean {
-  return pref === 'dark' || (pref !== 'light' && prefersDark.matches)
+/**
+ * 档位 + 系统深浅 ⇒ 到底是不是深色。
+ * `systemDark` 默认取 webview 的 `prefers-color-scheme` 真值；调用方要订阅系统深浅
+ * 变化时把它自己的那一份传进来 —— 判据仍只在这里写一遍。
+ * `null` = 还没选过 / 这一趟还没读到 ⇒ 按「跟随系统」。
+ */
+export function resolveDark(
+  pref: ThemePref | null,
+  systemDark: boolean = prefersDark.matches,
+): boolean {
+  return pref === 'dark' || (pref !== 'light' && systemDark)
 }
 
 /**

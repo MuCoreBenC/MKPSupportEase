@@ -29,6 +29,13 @@ import { Modal } from '../../components/modal'
 import { Tip } from '../../components/tooltip'
 import { useT } from '../../i18n'
 import type { StringKey, Tr } from '../../i18n'
+import { appStateMutated } from '../state/appState'
+import {
+  clientPrefsResetMutated,
+  deliveryMutated,
+  presetPrefsMutated,
+  sourceMutated,
+} from '../state/deliveryState'
 import { usePostprocPrefs } from '../state/usePostprocPrefs'
 import { Btn } from '../ui/Controls'
 import ts from '../presets/TextDiffModal.module.css'
@@ -232,11 +239,16 @@ export default function ResetPostprocDefaults({ host }: { host: HTMLElement | nu
       setBusy(false)
       setOpen(false)
       /*
-       * 盘上的偏好换过了：主题 / 语言 / 预设三档 / 数据源那些组件只在挂载时读一次，
-       * 不重载就会继续显示旧档（作者 2026-11-18：「很多都没恢复」看的就是这个）。
-       * 整窗重载是唯一一处能保证整页都对上盘的办法，与备份恢复那颗同一条做法。
+       * 盘上的偏好换过了，逐条广播让还挂着的组件当场重读（不再整窗重载）：
+       * 主题 / 语言走 AppState，预设三档走 `presetPrefsMutated`（两页都把代次
+       * 放进重读 effect 依赖），数据源链走 `sourceMutated` / `deliveryMutated`，
+       * 设置页自己那几格只读一次的格走 `clientPrefsResetMutated`。
        */
-      window.setTimeout(() => window.location.reload(), 400)
+      appStateMutated()
+      presetPrefsMutated()
+      sourceMutated()
+      deliveryMutated()
+      clientPrefsResetMutated()
     })()
   }
 
