@@ -368,7 +368,7 @@ enum Item {
     /// 非移动行（注释、marker、M204、`G1 F..` 等）：原样输出；含 ZJUMP 标记时复位续画标志。
     Raw { zjump: bool },
     /// 无挤出移动（空走 / 退刀）：原样输出，笔位已在预处理中推进。
-    Travel,
+    Travel { to: (f64, f64) },
     /// 带 E 的挤出移动（直线或圆弧）。
     Extrude(Move),
 }
@@ -421,7 +421,7 @@ fn parse_items(iface: &[String]) -> Vec<Item> {
         /* 带 E 且非负的移动是涂胶路径（Support ironing 的 `E0` 也在此列）；无 E 或负 E 是空走/退刀 */
         match e.filter(|v| *v >= 0.0) {
             Some(e) => items.push(Item::Extrude(Move { from, e, curve })),
-            None => items.push(Item::Travel),
+            None => items.push(Item::Travel { to: end }),
         }
     }
     items
@@ -497,6 +497,13 @@ pub(crate) fn clip_iface(
     let mut out = Vec::with_capacity(iface.len());
     /* 上一行是落着笔的接触挤出：下一段若从 t=0 接着，可不抬笔直接续画 */
     let mut open = false;
+    /*
+     * 输出笔位：只看已经真正写进 out 的移动。被裁掉的挤出会改变 open，
+     * 但不会改变输出笔位；完整保留一行前必须确认输出笔位就在它的真实起点，
+     * 否则前面的圆弧被裁掉后，这条 G1 会从旧笔位直接连到新终点（虚假斜线）。
+     * 坐标按 G-code 三位小数格式落盘，容差取 1e-3 mm。
+     */
+    let mut out_pen: Option<(f64, f64)> = None;
     let mut kept_any = false;
     for (i, item) in items.iter().enumerate() {
         match item {
@@ -506,7 +513,10 @@ pub(crate) fn clip_iface(
                 }
                 out.push(iface[i].clone());
             }
-            Item::Travel => out.push(iface[i].clone()),
+            Item::Travel { to } => {
+                out.push(iface[i].clone());
+                out_pen = Some(*to);
+            }
             Item::Extrude(m) => {
                 let ranges = contact_intervals(m, index, support_z, support_half);
                 if ranges.is_empty() {
@@ -515,7 +525,13 @@ pub(crate) fn clip_iface(
                 }
                 kept_any = true;
                 if ranges.len() == 1 && ranges[0].0 <= EPS_T && ranges[0].1 >= 1.0 - EPS_T {
+                    let from = m.curve.from();
+                    if out_pen.is_some_and(|p| dist(p, from) > 1e-3) {
+                        out.push(MARKER_ZJUMP_START.to_string());
+                        out.push(travel_move(from));
+                    }
                     out.push(iface[i].clone());
+                    out_pen = Some(m.curve.to());
                     open = true;
                     continue;
                 }
@@ -527,6 +543,7 @@ pub(crate) fn clip_iface(
                         out.push(travel_move(start));
                     }
                     out.push(m.curve.sub_move_line(t0, t1, e_part));
+                    out_pen = Some(point_at(m, t1));
                     open = t1 >= 1.0 - EPS_T;
                 }
             }
@@ -792,6 +809,46 @@ mod tests {
         let iface = vec!["G1 X10 Y0 E1.00000".to_string()];
         let out = clip_iface(&iface, &idx, 0.2, 0.4);
         assert_eq!(out, iface);
+    }
+
+    /// 空走后的完整接触行：输出笔位与 m.from 一致，不得多插一段跳转/空走。
+    #[test]
+    fn clip_full_kept_after_travel_is_byte_identical() {
+        let m = Capsule::new((0.0, 0.0), (10.0, 0.0), 0.21);
+        let idx = index_with(0.2, 0.21, 0.4, vec![m]);
+        let iface = vec!["G1 X0 Y0".to_string(), "G1 X10 Y0 E1.0".to_string()];
+        let out = clip_iface(&iface, &idx, 0.2, 0.4);
+        assert_eq!(out, iface, "笔位已对齐时不应额外插入空走/跳转");
+    }
+
+    /// 部分接触后紧接完整接触：笔位随子线终点更新，后续完整行不再重复补空走。
+    #[test]
+    fn clip_partial_then_full_keep_joins_without_extra_jump() {
+        let m1 = Capsule::new((5.0, 0.0), (10.0, 0.0), 0.21);
+        let m2 = Capsule::new((10.0, 0.0), (10.0, 5.0), 0.21);
+        let idx = index_with(0.2, 0.21, 0.4, vec![m1, m2]);
+        let iface = vec![
+            "G1 X0 Y0".to_string(),
+            "G1 X10 Y0 E1.0".to_string(),
+            "G1 X10 Y5 E1.0".to_string(),
+        ];
+        let out = clip_iface(&iface, &idx, 0.2, 0.4);
+        assert_eq!(
+            out.iter()
+                .filter(|l| l.contains(MARKER_ZJUMP_START))
+                .count(),
+            1,
+            "只应为首条部分接触行补一次跳转: {out:?}"
+        );
+        let full_pos = out
+            .iter()
+            .position(|l| l == "G1 X10 Y5 E1.0")
+            .expect("完整接触行保留");
+        assert!(
+            !out[full_pos - 1].contains(MARKER_ZJUMP_START)
+                && out[full_pos - 1].starts_with("G1 X"),
+            "完整接触行前不应再补跳转/空走: {out:?}"
+        );
     }
 
     #[test]

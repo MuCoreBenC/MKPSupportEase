@@ -1,7 +1,8 @@
-//! 真实样本逐块验收（51968.2 三份：223005 / 223324 / 223613）。
+//! 真实样本逐块验收（51968.2 三份：223005 / 223324 / 223613；2026-12-20 对照：001652 / 002008）。
 //!
 //! 运行：`MKP_HEIGHT_SAMPLES=1 cargo test -p mkpse-postprocess --test glue_real_samples_height -- --nocapture`
-//! 样本目录可用 `MKP_HEIGHT_SAMPLE_DIR` 覆盖（缺省 `~/Library/Application Support/SupportEase/user/gcode_history/2026-12-19`）。
+//! 样本目录可用 `MKP_HEIGHT_SAMPLE_DIR` / `MKP_HEIGHT_SAMPLE_DIR_1220` 覆盖
+//! （缺省 `~/Library/Application Support/SupportEase/user/gcode_history/2026-12-19` 与 `/2026-12-20`）。
 //! 缺样本时跳过，不阻塞 CI。
 //!
 //! 验收口径与 `docs/GLUE-HEIGHT-STATE-MACHINE.md` 的机械性决策表一致：
@@ -26,6 +27,16 @@ fn sample_dir() -> PathBuf {
         .unwrap_or_else(|_| {
             PathBuf::from(
                 "/Users/wzy/Library/Application Support/SupportEase/user/gcode_history/2026-12-19",
+            )
+        })
+}
+
+fn sample_dir_1220() -> PathBuf {
+    std::env::var("MKP_HEIGHT_SAMPLE_DIR_1220")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| {
+            PathBuf::from(
+                "/Users/wzy/Library/Application Support/SupportEase/user/gcode_history/2026-12-20",
             )
         })
 }
@@ -262,7 +273,7 @@ fn three_51968_2_samples_have_clean_arc_paths_and_expected_heights() {
         );
         assert_eq!(
             h23.get("8.4").copied().unwrap_or(0),
-            6,
+            7,
             "{stem} z=2.3 段间空驶数应一致: {h23:?}"
         );
         assert!(
@@ -275,6 +286,93 @@ fn three_51968_2_samples_have_clean_arc_paths_and_expected_heights() {
 
     assert!(
         checked > 0 || std::env::var("MKP_HEIGHT_SAMPLE_DIR").is_ok(),
+        "没有可用样本: {}",
+        dir.display()
+    );
+}
+
+/// 一份 paint 块里真正落在 Land 之上的涂胶行数（按速度区分涂胶与空走）。
+fn high_glue_moves(block: &[String]) -> usize {
+    let Some(hdr) = block.first() else {
+        return 0;
+    };
+    let Some(zc) = hdr
+        .split("z=")
+        .nth(1)
+        .and_then(|s| s.split_whitespace().next())
+        .and_then(|s| s.parse::<f64>().ok())
+    else {
+        return 0;
+    };
+    let land = zc + 3.85;
+    let mut z: Option<f64> = None;
+    let mut f: Option<f64> = None;
+    let mut high = 0;
+    for t in block.iter().skip(1) {
+        if let Some(v) = t.strip_prefix("G1 Z") {
+            z = v.parse().ok();
+        } else if let Some(v) = t.strip_prefix("G1 F") {
+            f = v.parse().ok();
+        } else if (t.starts_with("G1 ") || t.starts_with("G2 ") || t.starts_with("G3 "))
+            && t.contains('X')
+            && t.contains('Y')
+            && f.is_some_and(|v| v <= 10000.0)
+            && z.is_some_and(|v| v - land > 0.01)
+        {
+            high += 1;
+        }
+    }
+    high
+}
+
+/// 2026-12-20 两份对照（001652 熨烫开 / 002008 熨烫关）：
+/// 被转移空走丢掉的熨烫圆弧必须保留，不能再从旧空走点直连到下一条 G1 终点。
+#[test]
+fn twelve_twenty_samples_keep_ironing_arcs_without_fake_diagonals() {
+    if std::env::var("MKP_HEIGHT_SAMPLES").ok().as_deref() != Some("1") {
+        return;
+    }
+    let dir = sample_dir_1220();
+    let mut checked = 0;
+    for stem in ["51968.2_20261220_001652", "51968.2_20261220_002008"] {
+        let Some((content, mut ir)) = read_case(&dir, stem) else {
+            println!("跳过：缺少样本 {stem} @ {}", dir.display());
+            continue;
+        };
+        let out = run_ir(&content, &mut ir);
+        checked += 1;
+        let blocks = paint_blocks(&out);
+        assert_eq!(blocks.len(), 18, "{stem}: paint 块数应为 18");
+        let high: usize = blocks.iter().map(|b| high_glue_moves(b)).sum();
+        assert_eq!(high, 0, "{stem}: 不应有高于 Land 的涂胶行");
+
+        if stem.ends_with("001652") {
+            let b27 = block_by_paint_z(&blocks, 2.7).expect("应有 paint z=2.7 块");
+            let arc_pos = b27
+                .iter()
+                .position(|l| l.trim().starts_with("G2 X125.585 Y108.621"))
+                .expect("被转移空走丢掉的 G2 熨烫圆弧应恢复输出");
+            let g1_pos = b27
+                .iter()
+                .position(|l| l.trim().starts_with("G1 X125.354 Y108.291"))
+                .expect("后续 G1 应保留");
+            assert!(
+                arc_pos < g1_pos,
+                "G2 圆弧必须先于后续 G1 输出: arc={arc_pos} g1={g1_pos}"
+            );
+            assert!(
+                b27[g1_pos - 1].starts_with("G2 X125.585 Y108.621"),
+                "G1 前应紧接真实圆弧，而不是从空走点直连: {}",
+                b27[g1_pos - 1]
+            );
+            assert!(
+                !b27[g1_pos - 1].starts_with("G1 X126.925 Y115.473"),
+                "不得从旧空走点直连新终点"
+            );
+        }
+    }
+    assert!(
+        checked > 0 || std::env::var("MKP_HEIGHT_SAMPLE_DIR_1220").is_ok(),
         "没有可用样本: {}",
         dir.display()
     );
