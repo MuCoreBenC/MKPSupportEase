@@ -149,11 +149,7 @@ impl Fx {
     }
 
     fn asset_key(&self) -> String {
-        if self.file.version_id.is_empty() {
-            self.file.machine_id.clone()
-        } else {
-            format!("{}/{}", self.file.machine_id, self.file.version_id)
-        }
+        self.file.asset_key()
     }
 
     fn set_source(&self, url: &str) -> SourceIdentity {

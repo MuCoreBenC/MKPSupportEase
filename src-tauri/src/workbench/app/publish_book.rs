@@ -203,7 +203,6 @@ pub fn tag_of_catalog(text: &str) -> Result<Option<String>, AppError> {
                         .and_then(serde_json::Value::as_str)
                         .or_else(|| {
                             tag.strip_prefix("preset-v")
-                                .or_else(|| tag.strip_prefix("slicer-v"))
                                 .or_else(|| tag.strip_prefix("slicer-"))
                         })
                         .unwrap_or(tag);
@@ -326,14 +325,14 @@ mod tests {
     fn tag_of_catalog_ranks_semver_above_old_and_date_tags() {
         let json = r#"{"assetReleases":[
             {"tag":"preset-v0.0.6.5","version":"0.0.6.5"},
-            {"tag":"slicer-20261218.9","version":"20261218.9"},
+            {"tag":"slicer-20261219.2","version":"20261219.2"},
             {"tag":"preset-v0.0.20.0","version":"0.0.20.0"},
-            {"tag":"slicer-v0.0.20.1","version":"0.0.20.1"}
+            {"tag":"slicer-20261218.9","version":"20261218.9"}
         ]}"#;
         assert_eq!(
             tag_of_catalog(json).unwrap().as_deref(),
-            Some("slicer-v0.0.20.1"),
-            "新语义版本排在最前，不被旧 0.0.6 或日期串的字典序误导"
+            Some("preset-v0.0.20.0"),
+            "MKP 语义版本排在最前，不被旧 0.0.6 或日期串的字典序误导"
         );
     }
 

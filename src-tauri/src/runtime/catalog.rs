@@ -203,7 +203,7 @@ pub enum ReleaseStatus {
 pub struct AssetRelease {
     pub asset_kind: AssetKind,
     pub asset_key: String,
-    /// 正式身份：`preset-v…` / `slicer-v…`
+    /// 正式身份：MKP 为 `preset-v…`，切片器为 `slicer-YYYYMMDD[.N]`
     pub tag: String,
     /// 该版本发布时所基于的源码提交（sourceCommit，发布提交的父提交），便于追溯
     pub commit_sha: String,
@@ -565,6 +565,21 @@ impl CatalogFile {
     pub fn expected_size(&self) -> Option<u64> {
         self.size
     }
+
+    /// 资产发布索引里的唯一键。
+    ///
+    /// - MKP 预设：`机型/版本`（如 `A1/STANDARD`）；
+    /// - 切片器配置：**每份配置文件独立身份**，用 `fileName`（目录保证唯一），
+    ///   不再按 `machine_id` 合并——同一机型的 0.2/0.4 两份配置必须各自有版本身份。
+    pub fn asset_key(&self) -> String {
+        if self.kind == kind::BBS_CONFIG {
+            self.file_name.clone()
+        } else if self.version_id.is_empty() {
+            self.machine_id.clone()
+        } else {
+            format!("{}/{}", self.machine_id, self.version_id)
+        }
+    }
 }
 
 impl Catalog {
@@ -587,6 +602,30 @@ impl Catalog {
         self.asset_releases
             .iter()
             .filter(|r| r.asset_kind == kind && r.asset_key == asset_key && !r.tag.is_empty())
+            .map(|r| r.tag.clone())
+            .collect()
+    }
+
+    /// 切片器文件对应的 Tag 集合：新条目按独立文件键匹配；旧日期历史按
+    /// `machine_id + 内容 SHA`（当前文件或来源记录里的 SHA）只读匹配，
+    /// 避免同一机型的两份配置互相串版本，也兼容旧本地来源记录。
+    pub fn slicer_asset_tags_for(
+        &self,
+        file: &CatalogFile,
+        source_sha: Option<&str>,
+    ) -> std::collections::BTreeSet<String> {
+        let key = file.asset_key();
+        let current_sha = file.expected_sha();
+        self.asset_releases
+            .iter()
+            .filter(|r| {
+                r.asset_kind == AssetKind::Slicer
+                    && !r.tag.is_empty()
+                    && (r.asset_key == key
+                        || (r.asset_key == file.machine_id
+                            && (current_sha.is_some_and(|s| r.sha256 == s)
+                                || source_sha.is_some_and(|s| r.sha256 == s))))
+            })
             .map(|r| r.tag.clone())
             .collect()
     }

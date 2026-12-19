@@ -702,13 +702,7 @@ fn asset_key_of(catalog: &Catalog, source: &SourceRef) -> Option<String> {
             let name = file.rsplit('/').next().unwrap_or(file);
             catalog.files.iter().find(|f| f.file_name == name)
         });
-    hit.map(|f| {
-        if f.version_id.is_empty() {
-            f.machine_id.clone()
-        } else {
-            format!("{}/{}", f.machine_id, f.version_id)
-        }
-    })
+    hit.map(CatalogFile::asset_key)
 }
 
 fn release_matches_source(

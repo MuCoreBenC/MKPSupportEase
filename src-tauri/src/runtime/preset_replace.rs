@@ -261,11 +261,7 @@ fn replace_impl(
         None,
         now,
     );
-    let asset_key = if file.version_id.is_empty() {
-        file.machine_id.clone()
-    } else {
-        format!("{}/{}", file.machine_id, file.version_id)
-    };
+    let asset_key = file.asset_key();
     new_identity.logical_key = Some(asset_key.clone());
     new_identity.update_binding = Some(UpdateBinding::Following);
     if new_identity.fixed.origin_kind.is_none() {

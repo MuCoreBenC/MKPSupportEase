@@ -61,15 +61,7 @@ impl ReleaseContext {
         };
         let asset_key = release
             .map(|r| r.asset_key.clone())
-            .or_else(|| {
-                if file.machine_id.is_empty() {
-                    None
-                } else if file.version_id.is_empty() {
-                    Some(file.machine_id.clone())
-                } else {
-                    Some(format!("{}/{}", file.machine_id, file.version_id))
-                }
-            })
+            .or_else(|| Some(file.asset_key()))
             .filter(|k| !k.is_empty());
         let source_sha256 = file
             .expected_sha()

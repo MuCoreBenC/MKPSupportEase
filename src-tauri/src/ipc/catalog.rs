@@ -115,11 +115,38 @@ pub(crate) fn gate_catalog_file(
     let Some(asset_kind) = runtime::catalog::release_kind(&file.kind) else {
         return Ok(None);
     };
-    let asset_key = if file.version_id.is_empty() {
-        file.machine_id.clone()
-    } else {
-        format!("{}/{}", file.machine_id, file.version_id)
-    };
+    if asset_kind == runtime::catalog::AssetKind::Slicer {
+        /* 切片器每份配置按独立文件键查发布；旧日期历史用 SHA 落到对应文件。
+         * 不再走按 machine_id 的合并解析，避免同机型 0.2/0.4 两份配置互相顶替。 */
+        if !catalog
+            .asset_releases
+            .iter()
+            .any(|r| r.asset_kind == runtime::catalog::AssetKind::Slicer)
+        {
+            return Ok(None);
+        }
+        let Some(release) = runtime::asset_resolver::release_of_file(catalog, file) else {
+            return Err(AppError::not_supported(messages::text(
+                "ui.ipc.catalog.releaseUnavailable",
+                &[("name", name)],
+            ))
+            .with_message_code("E_CATALOG_RELEASE_UNAVAILABLE_001"));
+        };
+        let expected = release
+            .source_path
+            .as_ref()
+            .map(|_| release.sha256.clone())
+            .unwrap_or_else(|| file.sha256.clone().unwrap_or_default());
+        if release.sha256 != expected {
+            return Err(AppError::not_supported(messages::text(
+                "ui.ipc.catalog.releaseMismatch",
+                &[("name", name)],
+            ))
+            .with_message_code("E_CATALOG_RELEASE_MISMATCH_001"));
+        }
+        return Ok(Some(release));
+    }
+    let asset_key = file.asset_key();
     match runtime::asset_resolver::gate_download_resolution(catalog, asset_kind, &asset_key) {
         Ok(resolution) => {
             let release = resolution.chosen.clone().expect("gate checked chosen");
@@ -193,11 +220,7 @@ fn download_record_for(
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let preset_id = if file.version_id.is_empty() {
-        file.machine_id.clone()
-    } else {
-        format!("{}/{}", file.machine_id, file.version_id)
-    };
+    let preset_id = file.asset_key();
     DownloadRecord {
         id: runtime::download_records::new_id(RecordKind::Transaction, rel, content_sha),
         kind: RecordKind::Transaction,
@@ -254,11 +277,18 @@ fn release_for_history(
     release_version: Option<&str>,
 ) -> Result<Option<runtime::catalog::AssetRelease>, AppError> {
     if let Some(v) = release_version {
-        if let Some(hit) = catalog
-            .asset_releases
-            .iter()
-            .find(|r| r.version == v && r.asset_key == asset_key)
-        {
+        let kind = runtime::catalog::release_kind(&current_file.kind);
+        if let Some(hit) = catalog.asset_releases.iter().find(|r| {
+            if r.version != v {
+                return false;
+            }
+            if kind == Some(runtime::catalog::AssetKind::Slicer) {
+                /* 切片器日期修订号全局唯一；旧历史键是 machine_id、新键是 fileName。 */
+                r.asset_kind == runtime::catalog::AssetKind::Slicer
+            } else {
+                r.asset_key == asset_key
+            }
+        }) {
             return Ok(Some(hit.clone()));
         }
     }
@@ -1644,11 +1674,7 @@ pub async fn fetch_cloud_preset(
                         ))
                     })?;
                 /* 历史版本强制下载：按调用方指定的 release 取字节；不兼容只警告，不在这里拦。 */
-                let asset_key = if current_file.version_id.is_empty() {
-                    current_file.machine_id.clone()
-                } else {
-                    format!("{}/{}", current_file.machine_id, current_file.version_id)
-                };
+                let asset_key = current_file.asset_key();
                 let release = release_for_history(
                     &catalog,
                     current_file,

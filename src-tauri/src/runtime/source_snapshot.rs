@@ -325,11 +325,7 @@ pub fn attach_asset_snapshots(repo: &Path, catalog: &mut crate::runtime::catalog
         };
         let Some(rel) = rel else { continue };
         let logical_key = if f.kind == crate::runtime::catalog::kind::PRESET {
-            if f.version_id.is_empty() {
-                Some(f.machine_id.clone())
-            } else {
-                Some(format!("{}/{}", f.machine_id, f.version_id))
-            }
+            Some(f.asset_key())
         } else {
             None
         };

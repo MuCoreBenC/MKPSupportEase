@@ -565,16 +565,16 @@ fn judge_against(judge: &Judge<'_>, source: Option<&SourceProvenance>) -> Verdic
     let asset_key = version
         .and_then(|v| v.asset_key.clone())
         .or_else(|| origin.and_then(|o| o.asset_key.clone()))
-        .unwrap_or_else(|| {
-            if file.version_id.is_empty() {
-                file.machine_id.clone()
-            } else {
-                format!("{}/{}", file.machine_id, file.version_id)
-            }
-        });
+        .unwrap_or_else(|| file.asset_key());
     let asset_kind =
         super::catalog::release_kind(&file.kind).unwrap_or(super::catalog::AssetKind::Mkp);
-    let cloud_tags = judge.catalog.asset_tags_for(asset_kind, &asset_key);
+    let cloud_tags = if asset_kind == super::catalog::AssetKind::Slicer {
+        judge
+            .catalog
+            .slicer_asset_tags_for(file, facts.source_sha256.as_deref())
+    } else {
+        judge.catalog.asset_tags_for(asset_kind, &asset_key)
+    };
 
     /*
      * ①½ **源身份不同 ⇒ 不比较**（2026-10-28 复审补上的一道）。
@@ -640,12 +640,25 @@ fn judge_against(judge: &Judge<'_>, source: Option<&SourceProvenance>) -> Verdic
     let forward = cloud_tags
         .iter()
         .any(|t| match (tag_version(t), src_version.as_deref()) {
-            (Some(v), Some(src))
-                if super::asset_release::parse_mkp_version(&v).is_some()
-                    && super::asset_release::parse_mkp_version(src).is_some() =>
-            {
-                super::asset_release::compare_version(super::catalog::AssetKind::Mkp, &v, src)
-                    == std::cmp::Ordering::Greater
+            (Some(v), Some(src)) => {
+                if asset_kind == super::catalog::AssetKind::Slicer {
+                    /* 切片器按日期 + 修订号比较，不再误用 MKP 语义比较。 */
+                    super::asset_release::compare_version(
+                        super::catalog::AssetKind::Slicer,
+                        &v,
+                        src,
+                    ) == std::cmp::Ordering::Greater
+                } else if super::asset_release::parse_mkp_version(&v).is_some()
+                    && super::asset_release::parse_mkp_version(src).is_some()
+                {
+                    super::asset_release::compare_version(super::catalog::AssetKind::Mkp, &v, src)
+                        == std::cmp::Ordering::Greater
+                } else {
+                    match (tail_num(t), tail_num(src_tag)) {
+                        (Some(a), Some(b)) => a > b,
+                        _ => t != src_tag,
+                    }
+                }
             }
             _ => match (tail_num(t), tail_num(src_tag)) {
                 (Some(a), Some(b)) => a > b,
@@ -2564,13 +2577,7 @@ mod tests {
                     asset_key: catalog
                         .files
                         .first()
-                        .map(|f| {
-                            if f.version_id.is_empty() {
-                                f.machine_id.clone()
-                            } else {
-                                format!("{}/{}", f.machine_id, f.version_id)
-                            }
-                        })
+                        .map(|f| f.asset_key())
                         .unwrap_or_else(|| "A1/STANDARD".to_owned()),
                     field_manifest: None,
                     source_path: None,
@@ -4230,6 +4237,86 @@ mod tests {
             Some(&gh),
         );
         assert_eq!(outdated.based_on, BasedOn::Outdated);
+    }
+
+    #[test]
+    fn slicer_date_versions_drive_update_by_date_not_semantic_priority() {
+        use crate::runtime::asset_release::make_release;
+        use crate::runtime::catalog::{kind, AssetKind, CatalogFile};
+
+        let old_body = "旧切片器配置";
+        let new_body = "新切片器配置";
+        let old_sha = source_record::sha256_hex(old_body);
+        let new_sha = source_record::sha256_hex(new_body);
+        let file = CatalogFile {
+            kind: kind::BBS_CONFIG.to_owned(),
+            file_name: "SupportEASE A1 0.2.json".to_owned(),
+            path: "assets/bbs/SupportEASE A1 0.2.json".to_owned(),
+            machine_id: "A1".to_owned(),
+            version_id: String::new(),
+            sha256: Some(new_sha.clone()),
+            size: Some(new_body.len() as u64),
+            ..Default::default()
+        };
+        let old_release = make_release(
+            AssetKind::Slicer,
+            "A1",
+            "20261218",
+            "slicer-20261218",
+            "old",
+            old_sha.clone(),
+            "2026-12-18T00:00:00Z",
+            None,
+            None,
+        );
+        let new_release = make_release(
+            AssetKind::Slicer,
+            "SupportEASE A1 0.2.json",
+            "20261219",
+            "slicer-20261219",
+            "new",
+            new_sha,
+            "2026-12-19T00:00:00Z",
+            None,
+            None,
+        );
+        let mut catalog = Catalog {
+            catalog_schema: crate::runtime::catalog::CATALOG_SCHEMA,
+            revision: "test".to_owned(),
+            catalog_id: Some("support-ease".to_owned()),
+            files: vec![file],
+            asset_releases: vec![old_release, new_release],
+            ..Default::default()
+        };
+        let source = SourceRef {
+            file: Some("assets/bbs/SupportEASE A1 0.2.json".to_owned()),
+            sha256: Some(old_sha),
+            catalog: Some("support-ease".to_owned()),
+            release_tag: Some("slicer-20261218".to_owned()),
+            release_version: Some("20261218".to_owned()),
+            ..SourceRef::default()
+        };
+        let gh = github();
+        let verdict = source_verdict(
+            &judge(&catalog, Some(&gh)),
+            Some(&record_of(&source)),
+            Some(&gh),
+        );
+        assert_eq!(
+            verdict.based_on,
+            BasedOn::Outdated,
+            "切片器日期版本按日期前进，不能被语义版本优先规则压住"
+        );
+
+        /* 云端还没有新日期版本时，旧来源仍是 Current */
+        catalog.asset_releases.pop();
+        catalog.files[0].sha256 = Some(source_record::sha256_hex(old_body));
+        let current = source_verdict(
+            &judge(&catalog, Some(&gh)),
+            Some(&record_of(&source)),
+            Some(&gh),
+        );
+        assert_eq!(current.based_on, BasedOn::Current);
     }
 
     #[test]

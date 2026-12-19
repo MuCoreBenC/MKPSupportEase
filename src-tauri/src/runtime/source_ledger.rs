@@ -125,7 +125,7 @@ pub struct LocalProvenance {
     /// 下载那一刻目录的 `catalogId`
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub catalog_id: Option<String>,
-    /// 这一份的正式 Tag（`preset-v*` / `slicer-v*`）—— 新身份体系的来源真值
+    /// 这一份的正式 Tag（`preset-v*` / `slicer-YYYYMMDD[.N]`）—— 来源身份真值
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release_tag: Option<String>,
     /// 这一份的资产版本（`0.19.1.8` / 切片器序号）

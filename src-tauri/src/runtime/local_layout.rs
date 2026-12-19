@@ -90,11 +90,7 @@ pub fn validate_track_target(
         if f.kind != crate::runtime::catalog::kind::PRESET {
             continue;
         }
-        let key = if f.version_id.is_empty() {
-            f.machine_id.clone()
-        } else {
-            format!("{}/{}", f.machine_id, f.version_id)
-        };
+        let key = f.asset_key();
         if key.eq_ignore_ascii_case(asset_key) {
             hits += 1;
         }

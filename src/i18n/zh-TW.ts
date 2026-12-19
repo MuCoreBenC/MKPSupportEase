@@ -1721,7 +1721,7 @@ export const zhTW: Record<StringKey, string> = {
   'presets.history.done': '已下載',
   'presets.history.doneVersion': '已下載 {version}',
   'presets.history.fetched': '已下載 {name} · {version}',
-  'presets.history.legacyDate': '舊日期記錄',
+  'presets.history.dateVersion': '日期版本',
   'presets.page.refresh.tip': '重新整理雲端目錄，不會下載預設',
   'presets.page.refresh.running': '檢查中…',
   'presets.page.refresh.same': '已是最新',

@@ -151,7 +151,7 @@ export default function HistorySnapshotsModal({
               <strong>{snap.version}</strong>
               <span>{snap.publishedAt ? (longStatText(snap.publishedAt) ?? snap.publishedAt) : '—'}</span>
               {isLegacyDateVersion(snap.version) && (
-                <span className={s.snapLegacy}>{tr('presets.history.legacyDate')}</span>
+                <span className={s.snapLegacy}>{tr('presets.history.dateVersion')}</span>
               )}
             </button>
           ))}

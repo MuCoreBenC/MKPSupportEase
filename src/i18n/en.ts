@@ -1697,7 +1697,7 @@ export const en: Record<StringKey, string> = {
   'presets.history.done': 'Downloaded',
   'presets.history.doneVersion': 'Downloaded {version}',
   'presets.history.fetched': 'Downloaded {name} · {version}',
-  'presets.history.legacyDate': 'Legacy date record',
+  'presets.history.dateVersion': 'Date version',
   'presets.page.refresh.tip': 'Reload the cloud catalog; no presets are downloaded',
   'presets.page.refresh.running': 'Checking…',
   'presets.page.refresh.same': 'Up to date',

@@ -611,11 +611,31 @@ pub fn release_of_file(
         /* 固定资产不进发布索引；来源记录该如实说“没有版本身份”。 */
         return None;
     };
-    let asset_key = if file.version_id.is_empty() {
-        file.machine_id.clone()
-    } else {
-        format!("{}/{}", file.machine_id, file.version_id)
-    };
+    if kind == super::catalog::AssetKind::Slicer {
+        /* 切片器每份配置独立键（fileName）；旧日期历史仍按 machine_id 存键，
+         * 用内容 SHA 匹配到对应文件，避免同一机型两份配置串版本。 */
+        let key = file.asset_key();
+        let current_sha = file.expected_sha();
+        return catalog
+            .asset_releases
+            .iter()
+            .filter(|r| {
+                r.asset_kind == kind
+                    && r.status == super::catalog::ReleaseStatus::Active
+                    && (r.asset_key == key
+                        || (r.asset_key == file.machine_id
+                            && current_sha.is_some_and(|s| r.sha256 == s)))
+            })
+            .max_by(|a, b| {
+                super::asset_release::compare_version(
+                    super::catalog::AssetKind::Slicer,
+                    &a.version,
+                    &b.version,
+                )
+            })
+            .cloned();
+    }
+    let asset_key = file.asset_key();
     super::asset_release::newest_active(&catalog.asset_releases, kind, &asset_key, |_| true)
         .cloned()
 }

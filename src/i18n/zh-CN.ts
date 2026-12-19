@@ -1754,7 +1754,7 @@ export const zhCN = {
   'presets.history.done': '已下载',
   'presets.history.doneVersion': '已下载 {version}',
   'presets.history.fetched': '已下载 {name} · {version}',
-  'presets.history.legacyDate': '旧日期记录',
+  'presets.history.dateVersion': '日期版本',
   'presets.page.refresh.tip': '刷新云端目录，不会下载预设',
   'presets.page.refresh.running': '检查中…',
   'presets.page.refresh.same': '已是最新',
