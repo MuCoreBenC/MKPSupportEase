@@ -474,7 +474,10 @@ mod tests {
         }];
         identity::save(root.path(), &store).unwrap();
         let path = "presets-local/A copy.toml".to_owned();
-        assert_eq!(detach_paths(root.path(), &[path.clone()]).unwrap(), 1);
+        assert_eq!(
+            detach_paths(root.path(), std::slice::from_ref(&path)).unwrap(),
+            1
+        );
         let after = identity::load(root.path()).unwrap();
         assert_eq!(after[0].update_binding, Some(UpdateBinding::Detached));
         assert_eq!(detach_paths(root.path(), &[path]).unwrap(), 0);
