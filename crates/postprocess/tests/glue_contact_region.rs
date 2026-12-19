@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use postprocess::diag::CancelToken;
 use postprocess::ir::Ir;
 use postprocess::postproc::cancel::DEFAULT_CANCEL_CHECK_INTERVAL;
-use postprocess::postproc::pass1::first_pass;
+use postprocess::postproc::pass1::{Pass1Output, first_pass};
 use sha2::{Digest, Sha256};
 
 /// 完整 IR 基线：用 golden fixture（含机型尺寸边界），避免默认 0 边界触发越界误判。
@@ -31,7 +31,7 @@ fn golden_content() -> Vec<String> {
     text.lines().map(|s| s.to_string()).collect()
 }
 
-fn run(content: &[String], ir: &mut Ir) -> Vec<String> {
+fn run_out(content: &[String], ir: &mut Ir) -> Pass1Output {
     common::install_tables();
     let toml_machine = ir.machine.machine_type.clone();
     let mut progress = |_pct: f64, _msg: String| {};
@@ -44,7 +44,10 @@ fn run(content: &[String], ir: &mut Ir) -> Vec<String> {
         DEFAULT_CANCEL_CHECK_INTERVAL,
     )
     .expect("first_pass 失败")
-    .lines
+}
+
+fn run(content: &[String], ir: &mut Ir) -> Vec<String> {
+    run_out(content, ir).lines
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -303,7 +306,8 @@ fn gap_layer_skipped_and_only_contact_segment_kept() {
 }
 
 /// 多层支撑面（Support interface 连续叠三层，同区域）+ 顶上模型：
-/// 只有最顶那层（直接接触模型）的涂胶块保留；下面两层（支撑叠支撑）整块清空。
+/// 只有最顶那层（直接接触模型）保留涂胶块；下面两层（支撑叠支撑）整层裁空后
+/// 不再发射换笔/涂胶标记，不占用统计与事件序号。关闭开关时三层仍照常发射。
 #[test]
 fn multi_layer_support_only_top_face_is_glued() {
     let content: Vec<String> = [
@@ -344,24 +348,47 @@ fn multi_layer_support_only_top_face_is_glued() {
     .iter()
     .map(|s| s.to_string())
     .collect();
-    let on = run_fixture(&content, true);
-    let blocks = paint_blocks(&on);
-    assert_eq!(blocks.len(), 3, "三层支撑面各发一个涂胶块: {on:?}");
-    for block in &blocks {
-        let z = paint_z(block).expect("块内有 paint z");
-        let xy = paint_glue_xy(block);
-        if z < 0.85 {
-            assert!(
-                xy.is_empty(),
-                "paint z={z} 的下层支撑面（上方仍是支撑）不应涂胶: {xy:?}"
-            );
-        } else {
-            assert!(!xy.is_empty(), "paint z={z} 的最顶支撑面应保留接触段");
-            for (x, _) in &xy {
-                assert!(*x >= 4.4 && *x <= 10.01, "只应保留接触区: x={x}");
-            }
-        }
+
+    let mut ir = base_ir();
+    ir.glue.contact_region_only = true;
+    let out = run_out(&content, &mut ir);
+    let on = &out.lines;
+    let blocks = paint_blocks(on);
+    assert_eq!(
+        blocks.len(),
+        1,
+        "只有最顶支撑面有有效段，空块不应发射: {on:?}"
+    );
+    let block = &blocks[0];
+    assert_eq!(paint_z(block), Some(0.9));
+    let xy = paint_glue_xy(block);
+    assert!(!xy.is_empty(), "最顶支撑面应保留接触段");
+    for (x, _) in &xy {
+        assert!(*x >= 4.4 && *x <= 10.01, "只应保留接触区: x={x}");
     }
+    /* 空层不产生换笔 / 胶开始 / paint 标记，事件序号不跳号 */
+    assert_eq!(
+        on.iter().filter(|l| l.contains(";MKP_BEGIN swap")).count(),
+        2,
+        "只应剩最顶块的一对换笔: {on:?}"
+    );
+    assert_eq!(
+        on.iter().filter(|l| l.contains(";Glueing Started")).count(),
+        1
+    );
+    assert!(
+        !on.iter().any(|l| l.contains("ev=2")),
+        "空块不得占用事件序号: {on:?}"
+    );
+    assert!(on.iter().any(|l| l.contains(";MKP_BEGIN paint ev=1 z=0.9")));
+    assert_eq!(out.stats.glue_layer_count, 1);
+    assert_eq!(out.stats.glue_cutter_changes, 1);
+
+    /* 关闭开关：三层照常发三个块，空块修复不影响关闭态 */
+    let mut ir_off = base_ir();
+    let off = run_out(&content, &mut ir_off);
+    assert_eq!(paint_blocks(&off.lines).len(), 3, "关闭态应保持 3 个涂胶块");
+    assert_eq!(off.stats.glue_layer_count, 3);
 }
 
 /// 模型弧（G3 弦胶囊）计入接触：支撑直线压在模型圆弧上算接触；
@@ -517,46 +544,43 @@ fn real_samples_contact_region_geometry() {
 
         let off_blocks = paint_blocks(&off);
         let on_blocks = paint_blocks(&on);
-        assert_eq!(off_blocks.len(), on_blocks.len(), "开关不改变涂胶层数");
-
-        let is_multi_layer_sample = path
+        let file_name = path
             .file_name()
             .and_then(|n| n.to_str())
-            .is_some_and(|n| n.contains("153248"));
-        let mut multilayer_support_empty = 0usize;
-        let mut multilayer_top_kept = false;
+            .unwrap_or_default()
+            .to_string();
+        let is_multi_layer_sample = file_name.contains("153248") || file_name.contains("170902");
+        /* 按 paint z 对齐：整层被裁空的块现在不再发射，on 可能比 off 少块 */
+        let on_by_z: std::collections::HashMap<String, &Vec<String>> = on_blocks
+            .iter()
+            .filter_map(|b| paint_z(b).map(|z| (format!("{z:.3}"), b)))
+            .collect();
+        let mut missing: Vec<f64> = Vec::new();
         let mut z11_checked = false;
         let mut z26_checked = false;
         let mut off_total = 0usize;
         let mut on_total = 0usize;
-        for (ob, nb) in off_blocks.iter().zip(on_blocks.iter()) {
-            let Some(z) = paint_z(nb) else { continue };
+        for ob in &off_blocks {
+            let Some(z) = paint_z(ob) else { continue };
             let off_xy = paint_glue_xy(ob);
-            let on_xy = paint_glue_xy(nb);
             off_total += off_xy.len();
+            let lower_support_layer =
+                is_multi_layer_sample && ((z - 0.7).abs() < 1e-6 || (z - 0.9).abs() < 1e-6);
+            let Some(nb) = on_by_z.get(&format!("{z:.3}")).copied() else {
+                missing.push(z);
+                if lower_support_layer {
+                    assert!(
+                        !off_xy.is_empty(),
+                        "关闭态 paint z={z} 应有整面涂胶（夹具前提）: {path:?}"
+                    );
+                }
+                continue;
+            };
+            if lower_support_layer {
+                panic!("多层支撑面下层（paint z={z}）已裁空，不应再发射涂胶块: {path:?}");
+            }
+            let on_xy = paint_glue_xy(nb);
             on_total += on_xy.len();
-            /* 多层支撑面样本（153248）：paint z=0.7 / z=0.9 涂的下层支撑面（z=0.6/0.8，
-             * 上方仍是同区域 Support interface）不应涂胶；paint z=1.1（z=1.0 支撑面，
-             * 上方是 z=1.2 模型底面）保留涂胶。 */
-            if is_multi_layer_sample && ((z - 0.7).abs() < 1e-6 || (z - 0.9).abs() < 1e-6) {
-                assert!(
-                    !off_xy.is_empty(),
-                    "关闭态 paint z={z} 应有整面涂胶（夹具前提）: {path:?}"
-                );
-                assert!(
-                    on_xy.is_empty(),
-                    "多层支撑面下层（paint z={z}）不应涂胶，却保留 {} 点: {path:?}",
-                    on_xy.len()
-                );
-                multilayer_support_empty += 1;
-            }
-            if is_multi_layer_sample && (z - 1.1).abs() < 1e-6 {
-                assert!(
-                    !on_xy.is_empty(),
-                    "最顶支撑面 paint z=1.1 应保留涂胶: {path:?}"
-                );
-                multilayer_top_kept = true;
-            }
             if (z - 1.1).abs() < 1e-6 {
                 /* z=1.0 支撑面：接触模型在 z=1.2（Bottom surface x59.2–78.8, y96.0–119.3） */
                 assert!(!on_xy.is_empty(), "z=1.1 块不应被清空: {path:?}");
@@ -604,14 +628,29 @@ fn real_samples_contact_region_geometry() {
                 "paint z={z} 出现无 XY 的连续 Z 升降"
             );
         }
+        /* 空块不应残留：发射出来的每个 paint 块都必须有涂胶组 */
+        for nb in &on_blocks {
+            assert!(
+                nb.iter().any(|l| l.trim().starts_with(";MKP_GROUP_BEGIN")),
+                "paint 块内没有涂胶组（空块残留）: {path:?}"
+            );
+        }
         if is_multi_layer_sample {
             assert_eq!(
-                multilayer_support_empty, 2,
-                "153248 应检查 z=0.7 与 z=0.9 两个下层支撑面块: {path:?}"
+                missing.len(),
+                2,
+                "多层支撑样本应恰好少掉 z=0.7 / z=0.9 两个空块（实际 missing={missing:?}）: {path:?}"
             );
             assert!(
-                multilayer_top_kept,
-                "153248 的最顶支撑面（paint z=1.1）应保留涂胶: {path:?}"
+                missing.iter().any(|z| (z - 0.7).abs() < 1e-6)
+                    && missing.iter().any(|z| (z - 0.9).abs() < 1e-6),
+                "缺失块应为 paint z=0.7 与 z=0.9: {missing:?}"
+            );
+        } else if !missing.is_empty() {
+            /* 个别样本在 base_ir 下整层裁空也属正常：空块不再发射，只把缺失层打出来 */
+            println!(
+                "样本 {}: 开启后整层裁空的块不再发射: {missing:?}",
+                path.display()
             );
         }
         if !(z11_checked && z26_checked) {
@@ -634,6 +673,226 @@ fn real_samples_contact_region_geometry() {
         checked > 0 || std::env::var("MKP_CONTACT_SAMPLE_DIR").is_ok(),
         "没有可用样本"
     );
+}
+
+/// 忽略事件序号（ev=#）后的行：空块不再占号后，保留块只应在 ev 编号上不同。
+fn mask_ev(line: &str) -> String {
+    if let Some(pos) = line.find("ev=") {
+        let rest = &line[pos + 3..];
+        let digits = rest.chars().take_while(|c| c.is_ascii_digit()).count();
+        if digits > 0 {
+            return format!("{}ev=#{}", &line[..pos], &rest[digits..]);
+        }
+    }
+    line.to_string()
+}
+
+fn mask_ev_vec(lines: &[String]) -> Vec<String> {
+    lines.iter().map(|l| mask_ev(l)).collect()
+}
+
+/// 抽出所有 `;MKP_BEGIN swap` .. `;MKP_END swap` 区间。
+fn swap_blocks(lines: &[String]) -> Vec<Vec<String>> {
+    let mut out = Vec::new();
+    let mut cur: Option<Vec<String>> = None;
+    for l in lines {
+        let t = l.trim();
+        if t.starts_with(";MKP_BEGIN swap") {
+            cur = Some(vec![l.clone()]);
+            continue;
+        }
+        if t.starts_with(";MKP_END swap") {
+            if let Some(mut block) = cur.take() {
+                block.push(l.clone());
+                out.push(block);
+            }
+            continue;
+        }
+        if let Some(block) = cur.as_mut() {
+            block.push(l.clone());
+        }
+    }
+    out
+}
+
+fn swap_ev(block: &[String]) -> Option<i64> {
+    let first = block.first()?.trim();
+    first
+        .strip_prefix(";MKP_BEGIN swap ev=")?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()
+}
+
+/// 空涂胶块修复（真实样本 170902 + 对应 IR 快照）：
+/// - 被裁空的两层（paint z=0.7 / z=0.9）不再发射换笔 / 挂笔 / paint / Lift-z / 卸笔；
+/// - 其余 30 个正常涂胶块与修复前的产物逐字节一致（仅 ev 重新连续编号）；
+/// - 无空块残留：每个 paint 块都有涂胶组；swap 标记成对且与 paint 同号；
+/// - stats 只算 30 个有效块；关闭开关的输出与修复前基线逐字节一致（见 `.scratch` 手动核对，
+///   本测试内对同一 original + 关闭态只做确定性检查）。
+#[test]
+fn empty_clipped_layers_emit_no_swap_in_170902_sample() {
+    if std::env::var("MKP_CONTACT_SAMPLES").ok().as_deref() != Some("1") {
+        return;
+    }
+    let dir = std::env::var("MKP_CONTACT_SAMPLE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| {
+            PathBuf::from(
+                "/Users/wzy/Library/Application Support/SupportEase/user/gcode_history/2026-12-19",
+            )
+        });
+    let mut original: Option<PathBuf> = None;
+    let mut meta: Option<PathBuf> = None;
+    let mut produced: Option<PathBuf> = None;
+    if let Ok(read) = std::fs::read_dir(&dir) {
+        for entry in read.filter_map(|e| e.ok()) {
+            let path = entry.path();
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if name.contains("170902") && name.ends_with("_original.gcode") {
+                original = Some(path);
+            } else if name.contains("170902") && name.ends_with("_meta.json") {
+                meta = Some(path);
+            } else if name.contains("170902")
+                && name.ends_with(".gcode")
+                && !name.ends_with("_original.gcode")
+            {
+                produced = Some(path);
+            }
+        }
+    }
+    let (Some(original), Some(meta)) = (original, meta) else {
+        println!(
+            "跳过：样本目录缺少 170902（original + meta）: {}",
+            dir.display()
+        );
+        return;
+    };
+    let meta_json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&meta).expect("读 meta 失败"))
+            .expect("meta JSON 解析失败");
+    let ir_value = meta_json["detail"]["snapshot"]["ir"].clone();
+    let mut ir: Ir = serde_json::from_value(ir_value).expect("170902 meta 的 IR 快照反序列化失败");
+    assert!(ir.glue.contact_region_only, "170902 应开启接触区裁剪");
+    let content: Vec<String> = std::fs::read_to_string(&original)
+        .expect("读 170902_original 失败")
+        .lines()
+        .map(|s| s.to_string())
+        .collect();
+    let out = run_out(&content, &mut ir);
+    let lines = &out.lines;
+
+    let blocks = paint_blocks(lines);
+    assert_eq!(
+        blocks.len(),
+        30,
+        "170902 应只剩 30 个有效涂胶块（空块不再发射）"
+    );
+    for b in &blocks {
+        let z = paint_z(b).expect("块内有 paint z");
+        assert!(
+            (z - 0.7).abs() > 1e-6 && (z - 0.9).abs() > 1e-6,
+            "空层 paint z={z} 不应再发射任何标记"
+        );
+        assert!(
+            b.iter().any(|l| l.trim().starts_with(";MKP_GROUP_BEGIN")),
+            "paint z={z} 块内必须有涂胶组"
+        );
+    }
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|l| l.contains(";MKP_BEGIN swap"))
+            .count(),
+        60,
+        "30 个有效块各一对换笔（原 32 对里有 2 对空换笔）"
+    );
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|l| l.contains(";Glueing Started"))
+            .count(),
+        30
+    );
+    let paint_evs: Vec<i64> = lines
+        .iter()
+        .filter_map(|l| {
+            let t = l.trim();
+            t.strip_prefix(";MKP_BEGIN paint ev=")?
+                .split_whitespace()
+                .next()?
+                .parse()
+                .ok()
+        })
+        .collect();
+    assert_eq!(
+        paint_evs,
+        (1..=30).collect::<Vec<_>>(),
+        "事件序号应连续 1..=30，不因空块跳号"
+    );
+    let swap_evs: Vec<i64> = swap_blocks(lines)
+        .iter()
+        .filter_map(|b| swap_ev(b))
+        .collect();
+    assert_eq!(swap_evs.len(), 60);
+    let expected_swap_evs: Vec<i64> = paint_evs.iter().flat_map(|&e| [e, e]).collect();
+    assert_eq!(
+        swap_evs, expected_swap_evs,
+        "swap 与 paint 的 ev 应逐块成对一致"
+    );
+    assert_eq!(
+        out.stats.glue_layer_count, 30,
+        "空块不应计入 glueLayerCount"
+    );
+    assert_eq!(
+        out.stats.glue_cutter_changes, 30,
+        "空块不应计入 glueCutterChanges"
+    );
+    assert!(
+        (out.stats.glue_total_length - 2409.9151795489593).abs() < 1e-6,
+        "glueTotalLength 应保持仅有效块: {}",
+        out.stats.glue_total_length
+    );
+
+    /* 与修复前产物（170902.gcode）对比：保留的 30 个涂胶块 + 60 个换笔块除 ev 编号外逐字节一致 */
+    if let Some(produced) = produced {
+        let old_lines: Vec<String> = std::fs::read_to_string(&produced)
+            .expect("读 170902 产物失败")
+            .lines()
+            .map(|s| s.to_string())
+            .collect();
+        let old_blocks: Vec<Vec<String>> = paint_blocks(&old_lines)
+            .into_iter()
+            .filter(|b| b.iter().any(|l| l.trim().starts_with(";MKP_GROUP_BEGIN")))
+            .collect();
+        assert_eq!(old_blocks.len(), 30, "修复前产物应有 30 个正常涂胶块");
+        for (new_b, old_b) in blocks.iter().zip(old_blocks.iter()) {
+            assert_eq!(
+                mask_ev_vec(new_b),
+                mask_ev_vec(old_b),
+                "保留块应与修复前逐字节一致（除 ev 编号）"
+            );
+        }
+        let old_swaps: Vec<Vec<String>> = swap_blocks(&old_lines)
+            .into_iter()
+            .filter(|b| !matches!(swap_ev(b), Some(2) | Some(4)))
+            .collect();
+        let new_swaps = swap_blocks(lines);
+        assert_eq!(new_swaps.len(), 60);
+        assert_eq!(old_swaps.len(), 60, "旧产物去掉 2 对空换笔后应剩 60");
+        for (new_s, old_s) in new_swaps.iter().zip(old_swaps.iter()) {
+            assert_eq!(
+                mask_ev_vec(new_s),
+                mask_ev_vec(old_s),
+                "保留换笔块应与修复前一致（除 ev 编号）"
+            );
+        }
+    } else {
+        println!("跳过旧产物对比：样本目录没有 170902.gcode");
+    }
 }
 
 fn bbox(points: &[(f64, f64)]) -> (f64, f64, f64, f64) {

@@ -999,6 +999,19 @@ pub(crate) fn emit_glue_block(
     _layer_feature_map: &HashMap<ZKey, bool>,
     stats: &mut super::ProcessStats,
 ) -> Result<(), PostprocError> {
+    /*
+     * 先按既有的分段 + active 口径判断有没有真正带挤出的涂胶段：整层被裁空
+     * （只剩注释 / 标记 / 空走）时直接跳过整块 —— 不写换笔与涂胶标记、不挂卸笔、
+     * 不动统计与事件序号；有效段存在时保持原有发射流程一个字节不动。
+     */
+    let segments = split_iface_by_model(iface);
+    let active: Vec<usize> = (0..segments.len())
+        .filter(|&i| segments[i].iter().any(|l| l.contains(" E")))
+        .collect();
+    if active.is_empty() {
+        return Ok(());
+    }
+
     // MKP 标记协议 v1：本块的事件序号。glue_cutter_changes 在下面 +1，这里先读，
     // 三个区间共享同一个值。最终 ev 会在 marks::finalize 里按落盘行序重编号。
     let ev = stats.glue_cutter_changes + 1;
@@ -1084,7 +1097,6 @@ pub(crate) fn emit_glue_block(
     sink.push_str(";Glueing Started");
     sink.push_str(&stage_comment_line(MkpStage::GlueStart, ""));
     sink.push_str(&marks::paint_begin(ev, current_layer_height));
-    let segments = split_iface_by_model(iface);
 
     stats.glue_cutter_changes += 1;
     stats.glue_layer_count += 1;
@@ -1096,9 +1108,6 @@ pub(crate) fn emit_glue_block(
      * 段的分组：`glue.group_mode` 选 global（默认）/ kernel，间隙 `glue.group_gap`。
      * 组只用来插标记与后续配速/等待，**段顺序与发射结构一个字节不动**。
      */
-    let active: Vec<usize> = (0..segments.len())
-        .filter(|&i| segments[i].iter().any(|l| l.contains(" E")))
-        .collect();
     let active_segments: Vec<Vec<String>> = active.iter().map(|&i| segments[i].clone()).collect();
     let active_lengths: Vec<f64> = active_segments
         .iter()
