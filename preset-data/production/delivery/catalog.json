@@ -1,7 +1,7 @@
 {
   "catalogSchema": 1,
   "revision": "2f6dfa96bbfbd62d",
-  "publishedAt": "2026-12-19T03:47:31Z",
+  "publishedAt": "2026-12-19T04:36:11Z",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -9054,86 +9054,6 @@
         "clientVersionHint": "0.0.6"
       },
       "sha256": "08139e861b2f9d70bc2ad85aeb9eb4f044d4af3a4aa78acbcb87b28dc8024562",
-      "status": "active",
-      "publishedAt": "2026-12-19T03:47:31Z"
-    },
-    {
-      "assetKind": "slicer",
-      "assetKey": "A1",
-      "tag": "slicer-v0.0.20.0",
-      "commitSha": "2204464d549ec11d6d79de7bcbe9c0c2430e80a0",
-      "version": "0.0.20.0",
-      "sha256": "c1ea9f765ebf519ea0b78fc3d92669485438d37bb82626e27d307108f9779485",
-      "status": "active",
-      "publishedAt": "2026-12-19T03:47:31Z"
-    },
-    {
-      "assetKind": "slicer",
-      "assetKey": "A1",
-      "tag": "slicer-v0.0.20.0",
-      "commitSha": "2204464d549ec11d6d79de7bcbe9c0c2430e80a0",
-      "version": "0.0.20.0",
-      "sha256": "d803896236f0fdb9e5127997411825672f16500a3dc522826e9f30ea135590a4",
-      "status": "active",
-      "publishedAt": "2026-12-19T03:47:31Z"
-    },
-    {
-      "assetKind": "slicer",
-      "assetKey": "A1_MINI",
-      "tag": "slicer-v0.0.20.0",
-      "commitSha": "2204464d549ec11d6d79de7bcbe9c0c2430e80a0",
-      "version": "0.0.20.0",
-      "sha256": "4755fa3e863a74fffd6b940a8520129459a2347dbb5cb93b3fb17f9db36d6f47",
-      "status": "active",
-      "publishedAt": "2026-12-19T03:47:31Z"
-    },
-    {
-      "assetKind": "slicer",
-      "assetKey": "A1_MINI",
-      "tag": "slicer-v0.0.20.0",
-      "commitSha": "2204464d549ec11d6d79de7bcbe9c0c2430e80a0",
-      "version": "0.0.20.0",
-      "sha256": "3b38dd49568b72eb6ac82ca6179bc3afc0e5901b362300dcafb31730d5ae2eca",
-      "status": "active",
-      "publishedAt": "2026-12-19T03:47:31Z"
-    },
-    {
-      "assetKind": "slicer",
-      "assetKey": "P1S",
-      "tag": "slicer-v0.0.20.0",
-      "commitSha": "2204464d549ec11d6d79de7bcbe9c0c2430e80a0",
-      "version": "0.0.20.0",
-      "sha256": "d9f1bb9a3063197a1fd3c43e948f59830fab57eb13c39eeb942241d6593328a5",
-      "status": "active",
-      "publishedAt": "2026-12-19T03:47:31Z"
-    },
-    {
-      "assetKind": "slicer",
-      "assetKey": "P1S",
-      "tag": "slicer-v0.0.20.0",
-      "commitSha": "2204464d549ec11d6d79de7bcbe9c0c2430e80a0",
-      "version": "0.0.20.0",
-      "sha256": "5d2c50d7b18359889f228bf9cf781e20623a8ffddca35cf1ba099ca50eaece35",
-      "status": "active",
-      "publishedAt": "2026-12-19T03:47:31Z"
-    },
-    {
-      "assetKind": "slicer",
-      "assetKey": "X1C",
-      "tag": "slicer-v0.0.20.0",
-      "commitSha": "2204464d549ec11d6d79de7bcbe9c0c2430e80a0",
-      "version": "0.0.20.0",
-      "sha256": "1878444ed25272f1ac11e41000d6e634e1a11fcf4ddb6abac0947b61913673a6",
-      "status": "active",
-      "publishedAt": "2026-12-19T03:47:31Z"
-    },
-    {
-      "assetKind": "slicer",
-      "assetKey": "X1C",
-      "tag": "slicer-v0.0.20.0",
-      "commitSha": "2204464d549ec11d6d79de7bcbe9c0c2430e80a0",
-      "version": "0.0.20.0",
-      "sha256": "a05aca8e2ead6ab737632b98d97c417fe5dcfdfea541ed1fbc204e7afc0932b7",
       "status": "active",
       "publishedAt": "2026-12-19T03:47:31Z"
     }
