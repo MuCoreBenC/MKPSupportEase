@@ -15,6 +15,7 @@
     clippy::if_same_then_else
 )]
 
+mod arc_geom;
 mod classifier;
 mod contact_region;
 mod delete_wipe;
@@ -58,7 +59,7 @@ use classifier::{LineClass, classify_line};
 use glue_block::emit_glue_block;
 use scan::{
     detect_variable_layer_height, find_prev_position_cmd, layer_height_range, strip_e_from_g1,
-    trim_end_idx_before_wipe,
+    trim_end_idx_before_wipe, trim_end_idx_before_wipe_with_arcs,
 };
 use validity::check_validity_interface_set;
 
@@ -250,7 +251,8 @@ pub fn first_pass(
 
     /* 仅接触区涂胶：涂胶写在层开头，此刻上层模型挤出还没扫到，
      * 所以主扫描之前先看一遍全文，按层建挤出索引。开关关着则一行都不扫。 */
-    let contact_index = if ir_data.glue.contact_region_only {
+    let contact_region_only = ir_data.glue.contact_region_only;
+    let contact_index = if contact_region_only {
         Some(contact_region::build_index(
             content,
             ir_data.machine.nozzle_diameter,
@@ -356,6 +358,15 @@ pub fn first_pass(
             ir_data.machine.min_y = dims.movement_range.min_y;
             ir_data.machine.glue_max_y = dims.glue_area.glue_max_y;
             tracing::info!(machine = toml_machine, "机型维度填充（toml）");
+        }
+    }
+
+    /// 段末截断：接触区开启时把圆弧挤出也算作最后一条挤出移动。
+    fn trim_end_idx(content: &[String], start: usize, end: usize, include_arcs: bool) -> usize {
+        if include_arcs {
+            trim_end_idx_before_wipe_with_arcs(content, start, end)
+        } else {
+            trim_end_idx_before_wipe(content, start, end)
         }
     }
 
@@ -765,8 +776,12 @@ pub fn first_pass(
                 }
             }
             if !scan::is_support_related_feature(trimmed) {
-                end_idx_moisture =
-                    trim_end_idx_before_wipe(content, start_idx_moisture, end_idx_moisture);
+                end_idx_moisture = trim_end_idx(
+                    content,
+                    start_idx_moisture,
+                    end_idx_moisture,
+                    contact_region_only,
+                );
             }
             if end_idx_moisture > start_idx_moisture {
                 if !iface_moisture.is_empty() {
@@ -801,8 +816,12 @@ pub fn first_pass(
                 }
             }
             if !scan::is_support_related_feature(trimmed) {
-                end_idx_fallback =
-                    trim_end_idx_before_wipe(content, start_idx_fallback, end_idx_fallback);
+                end_idx_fallback = trim_end_idx(
+                    content,
+                    start_idx_fallback,
+                    end_idx_fallback,
+                    contact_region_only,
+                );
             }
             if end_idx_fallback > start_idx_fallback {
                 let slice = &content[start_idx_fallback..end_idx_fallback];
@@ -836,7 +855,7 @@ pub fn first_pass(
             }
             if !act_flag {
                 let mut end_idx = i;
-                end_idx = trim_end_idx_before_wipe(content, start_idx, end_idx);
+                end_idx = trim_end_idx(content, start_idx, end_idx, contact_region_only);
                 if end_idx > start_idx {
                     if !iface.is_empty() {
                         iface.push(crate::gcode::MARKER_ZJUMP_START.to_string());
@@ -894,7 +913,7 @@ pub fn first_pass(
                     }
                 }
                 if !scan::is_support_related_feature(trimmed) {
-                    end_idx = trim_end_idx_before_wipe(content, start_idx, end_idx);
+                    end_idx = trim_end_idx(content, start_idx, end_idx, contact_region_only);
                 }
                 if end_idx > start_idx {
                     if !iface.is_empty() {
@@ -1082,7 +1101,7 @@ pub fn first_pass(
                 }
             }
             if !scan::is_support_related_feature(trimmed) {
-                end_idx = trim_end_idx_before_wipe(content, start_idx, end_idx);
+                end_idx = trim_end_idx(content, start_idx, end_idx, contact_region_only);
             }
             if end_idx > start_idx {
                 if !iface.is_empty() {
@@ -1124,7 +1143,7 @@ pub fn first_pass(
                 }
             }
             if !scan::is_support_related_feature(trimmed) {
-                end_idx = trim_end_idx_before_wipe(content, start_idx_ironing, end_idx);
+                end_idx = trim_end_idx(content, start_idx_ironing, end_idx, contact_region_only);
             }
             if end_idx > start_idx_ironing {
                 if !iface_ironing.is_empty() {
@@ -1377,6 +1396,7 @@ pub fn first_pass(
             } else {
                 None
             };
+            let under_ref = under_cfg.as_ref().map(|(grid, mm)| (grid, *mm));
             let banded: Option<Vec<String>> = if iface.is_empty() {
                 None
             } else {
@@ -1384,32 +1404,41 @@ pub fn first_pass(
                     &iface,
                     ir_data.glue.edge_lines,
                     ir_data.glue.edge_lift,
-                    under_cfg.as_ref().map(|(grid, mm)| (grid, *mm)),
+                    under_ref,
                 ))
             };
             let base_iface: &[String] = banded.as_deref().unwrap_or(&iface);
 
             /*
-             * 仅接触区涂胶：把本层涂胶段裁到真实接触区。开关关着时 base_iface 原样借用，
-             * 不改一个字节。底面涂胶是独立的一层，沿用未裁剪的 base，不受本开关影响。
-             *
-             * 查哪一层：涂胶写在层 N+1 开头、涂的是层 N 的支撑面，压住它的模型是
-             * N+1 层的挤出（current_layer_height）。实测 golden：N+1 层模型胶囊与
-             * 支撑面中心线距离在半线宽量级（有交集），N 层墙则相距 2–4mm（无交集）。
+             * 仅接触区涂胶：先按支撑面层（last_layer_height）向上找真实接触的模型层裁剪，
+             * 再让边缘带在保留路径上插标记；被删段不再留下 EDGE 标记与空的 Z 升降。
+             * 开关关着时保持原有顺序与 base_iface 原样，输出逐字节不变。
+             * 底面涂胶是独立的一层，沿用未裁剪的 base_iface，不受本开关影响。
              */
-            let clipped: Option<Vec<String>> = if ir_data.glue.contact_region_only {
-                let upper = contact_index
+            let clipped_banded: Option<Vec<String>> = if ir_data.glue.contact_region_only {
+                let idx = contact_index
                     .as_ref()
-                    .and_then(|idx| idx.get(&ZKey(current_layer_height)));
-                Some(contact_region::clip_iface(
-                    base_iface,
-                    upper,
+                    .expect("仅在模型接触区域涂胶开启时预扫描索引必已建立");
+                let clipped = contact_region::clip_iface(
+                    &iface,
+                    idx,
+                    last_layer_height,
                     ir_data.machine.nozzle_diameter,
-                ))
+                );
+                Some(if clipped.is_empty() {
+                    clipped
+                } else {
+                    edge_band::apply(
+                        &clipped,
+                        ir_data.glue.edge_lines,
+                        ir_data.glue.edge_lift,
+                        under_ref,
+                    )
+                })
             } else {
                 None
             };
-            let layer_iface: &[String] = clipped.as_deref().unwrap_or(base_iface);
+            let layer_iface: &[String] = clipped_banded.as_deref().unwrap_or(base_iface);
 
             // 底面涂胶：主涂胶前深拷贝 iface（write_glue_lines 会改输入）
             let mut bottom_glue_iface_copy: Option<Vec<String>> = None;

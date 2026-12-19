@@ -135,10 +135,30 @@ pub(crate) fn strip_z_and_e(cmd: &str) -> String {
 
 /// `trimEndIdxBeforeWipe`（pass1_emit.go:233）：段末若有 WIPE_START 则截到它，
 /// 否则截到最后一条挤出移动之后；都不命中则原样返回 end_idx。
+/// 只认 `G1` 挤出（关闭态逐字节口径）。
 pub(crate) fn trim_end_idx_before_wipe(
     content: &[String],
     start_idx: usize,
     end_idx: usize,
+) -> usize {
+    trim_end_idx_impl(content, start_idx, end_idx, false)
+}
+
+/// 同 [`trim_end_idx_before_wipe`]，但把 `G2/G3` 带 E 的圆弧也算作挤出移动
+/// （接触区开启时用：否则以圆弧收尾的支撑面段会被截掉尾部圆弧）。
+pub(crate) fn trim_end_idx_before_wipe_with_arcs(
+    content: &[String],
+    start_idx: usize,
+    end_idx: usize,
+) -> usize {
+    trim_end_idx_impl(content, start_idx, end_idx, true)
+}
+
+fn trim_end_idx_impl(
+    content: &[String],
+    start_idx: usize,
+    end_idx: usize,
+    include_arcs: bool,
 ) -> usize {
     let mut wipe_idx: Option<usize> = None;
     for j in (start_idx..end_idx).rev() {
@@ -153,10 +173,9 @@ pub(crate) fn trim_end_idx_before_wipe(
     let mut last_print_idx: Option<usize> = None;
     for j in (start_idx..end_idx).rev() {
         let trimmed = content[j].trim();
-        if trimmed.starts_with("G1 ")
-            && trimmed.contains(" E")
-            && (trimmed.contains('X') || trimmed.contains('Y'))
-        {
+        let is_print = trimmed.starts_with("G1 ")
+            || (include_arcs && (trimmed.starts_with("G2 ") || trimmed.starts_with("G3 ")));
+        if is_print && trimmed.contains(" E") && (trimmed.contains('X') || trimmed.contains('Y')) {
             last_print_idx = Some(j);
             break;
         }

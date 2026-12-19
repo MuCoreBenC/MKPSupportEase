@@ -1,18 +1,20 @@
 //! 「仅在模型接触区域涂胶」端到端验收。
 //!
 //! 判据分两层：
-//! 1. 合成夹具驱动 `first_pass`，覆盖 7 项验收里的几何/层数/开关行为；
-//! 2. 真实样本（桌面两份 `.gcode`）经 `MKP_CONTACT_SAMPLES=1` 打开后做开关前后差异对比。
-//!    样本不在仓库内，CI 默认跳过，避免把桌面路径绑进测试。
+//! 1. 合成夹具驱动 `first_pass`：层 gap（模型在支撑面上方隔空层）、圆弧裁剪与 E 分摊、
+//!    EDGE 标记无空 Z 升降、无模型不涂、关闭态逐字节基线；
+//! 2. 真实样本（`MKP_CONTACT_SAMPLES=1` 打开，CI 默认跳过）：z=1.0 支撑面（paint z=1.1 块）
+//!    的接触区重现、z=2.6 块按几何裁剪。
 
 mod common;
 
-use std::path::Path;
+use std::path::PathBuf;
 
 use postprocess::diag::CancelToken;
 use postprocess::ir::Ir;
 use postprocess::postproc::cancel::DEFAULT_CANCEL_CHECK_INTERVAL;
 use postprocess::postproc::pass1::first_pass;
+use sha2::{Digest, Sha256};
 
 /// 完整 IR 基线：用 golden fixture（含机型尺寸边界），避免默认 0 边界触发越界误判。
 fn base_ir() -> Ir {
@@ -45,85 +47,164 @@ fn run(content: &[String], ir: &mut Ir) -> Vec<String> {
     .lines
 }
 
-fn paint_lines(lines: &[String]) -> Vec<String> {
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// 抽出所有 `;MKP_BEGIN paint` .. `;MKP_END paint` 区间（每层一个块）。
+fn paint_blocks(lines: &[String]) -> Vec<Vec<String>> {
     let mut out = Vec::new();
-    let mut in_paint = false;
+    let mut cur: Option<Vec<String>> = None;
     for l in lines {
         let t = l.trim();
         if t.contains(";MKP_BEGIN paint") {
-            in_paint = true;
+            /* 把开始行也收进块里：`paint_z` 从它读 z */
+            cur = Some(vec![l.clone()]);
             continue;
         }
         if t.contains(";MKP_END paint") {
-            in_paint = false;
+            if let Some(block) = cur.take() {
+                out.push(block);
+            }
             continue;
         }
-        if !in_paint {
-            continue;
-        }
-        if (t.starts_with("G1 ") || t.starts_with("G2 ") || t.starts_with("G3 "))
-            && (t.contains('X') || t.contains('Y'))
-        {
-            out.push(l.clone());
+        if let Some(block) = cur.as_mut() {
+            block.push(l.clone());
         }
     }
     out
 }
 
-/// 统计 `;MKP_BEGIN paint` 之后的挤出坐标，用来判"哪些 XY 被涂到"。
-fn paint_xy(lines: &[String]) -> Vec<(f64, f64)> {
-    let mut out = Vec::new();
-    let mut in_paint = false;
-    for l in lines {
+/// 块内 `;MKP_BEGIN paint` 标出的 z 值。
+fn paint_z(block: &[String]) -> Option<f64> {
+    let mut z = None;
+    for l in block {
         let t = l.trim();
-        if t.contains(";MKP_BEGIN paint") {
-            in_paint = true;
+        if let Some(rest) = t.strip_prefix(";MKP_BEGIN paint") {
+            for tok in rest.split_whitespace() {
+                if let Some(v) = tok.strip_prefix("z=") {
+                    z = v.parse().ok();
+                }
+            }
+        }
+    }
+    z
+}
+
+/// 块内所有带 XY 的 G1/G2/G3 坐标（含回位/空走）。
+fn block_xy(block: &[String]) -> Vec<(f64, f64)> {
+    let mut out = Vec::new();
+    for l in block {
+        let t = l.trim();
+        if !(t.starts_with("G1 ") || t.starts_with("G2 ") || t.starts_with("G3 ")) {
             continue;
         }
-        if t.contains(";MKP_END paint") {
-            in_paint = false;
-            continue;
-        }
-        if !in_paint || !(t.starts_with("G1 ") || t.starts_with("G2 ") || t.starts_with("G3 ")) {
-            continue;
-        }
-        // 发射端会把 E 从涂胶行剥掉，所以带不带 E 的 XY 移动都算涂胶坐标。
         let b = t.as_bytes();
-        let x = postprocess::gcode::extract_coord(b, b'X');
-        let y = postprocess::gcode::extract_coord(b, b'Y');
-        if let (Some(x), Some(y)) = (x, y) {
+        if let (Some(x), Some(y)) = (
+            postprocess::gcode::extract_coord(b, b'X'),
+            postprocess::gcode::extract_coord(b, b'Y'),
+        ) {
             out.push((x, y));
         }
     }
     out
 }
 
-/// 合成夹具：层 N 有一张支撑面（X0→10 的一条线），层 N+1 只在 X5→10 有模型墙。
-/// 顶部接触面层数参数不参与内核判定，这里用 2 层支撑面验证"不按层数整层涂"。
-fn contact_fixture() -> Vec<String> {
-    vec![
-        "; HEADER_BLOCK_START".to_string(),
-        "; BambuStudio 02.09.02.65".to_string(),
-        "; HEADER_BLOCK_END".to_string(),
-        // 层 0.20：模型墙压在 X5→10
-        "; CHANGE_LAYER".to_string(),
-        "; Z_HEIGHT: 0.2".to_string(),
-        "; LINE_WIDTH: 0.42".to_string(),
-        "; FEATURE: Outer wall".to_string(),
-        "G1 X5 Y0 E1.0".to_string(),
-        "G1 X10 Y0 E1.0".to_string(),
-        // 层 0.40：支撑面 X0→10，切片器整张都交给涂胶
-        "; CHANGE_LAYER".to_string(),
-        "; Z_HEIGHT: 0.4".to_string(),
-        "; LINE_WIDTH: 0.42".to_string(),
-        "; FEATURE: Support interface".to_string(),
-        "G1 X0 Y0 E1.0".to_string(),
-        "G1 X10 Y0 E1.0".to_string(),
-        // 层 0.60：空的一层，触发上面那层涂胶发射
-        "; CHANGE_LAYER".to_string(),
-        "; Z_HEIGHT: 0.6".to_string(),
-        "G1 X20 Y20".to_string(),
-    ]
+/// 块内所有落笔高度（最低 Z 档）上的 XY 移动 `(x, y)`；空走/回位不算。
+fn paint_glue_xy(block: &[String]) -> Vec<(f64, f64)> {
+    let zs: Vec<f64> = block
+        .iter()
+        .filter_map(|l| {
+            let t = l.trim();
+            t.strip_prefix("G1 Z").and_then(|r| r.parse::<f64>().ok())
+        })
+        .collect();
+    let Some(&land) = zs.iter().min_by(|a, b| a.partial_cmp(b).unwrap()) else {
+        return Vec::new();
+    };
+    let mut cur_z = f64::NAN;
+    let mut out = Vec::new();
+    for l in block {
+        let t = l.trim();
+        if let Some(rest) = t.strip_prefix("G1 Z") {
+            if let Ok(v) = rest.parse::<f64>() {
+                cur_z = v;
+            }
+            continue;
+        }
+        if !(t.starts_with("G1 ") || t.starts_with("G2 ") || t.starts_with("G3 ")) {
+            continue;
+        }
+        if cur_z.is_nan() || cur_z > land + 0.6 {
+            continue;
+        }
+        let b = t.as_bytes();
+        let Some(x) = postprocess::gcode::extract_coord(b, b'X') else {
+            continue;
+        };
+        let Some(y) = postprocess::gcode::extract_coord(b, b'Y') else {
+            continue;
+        };
+        out.push((x, y));
+    }
+    out
+}
+
+fn paint_xy(lines: &[String]) -> Vec<(f64, f64)> {
+    let mut out = Vec::new();
+    for block in paint_blocks(lines) {
+        out.extend(paint_glue_xy(&block));
+    }
+    out
+}
+
+fn paint_lines(lines: &[String]) -> Vec<String> {
+    paint_blocks(lines).into_iter().flatten().collect()
+}
+
+/// 块内连续两条非注释行都是 `G1 Z` 的次数（裁剪后残留孤儿 EDGE 标记的标志）。
+fn consecutive_z_only(block: &[String]) -> usize {
+    let mut prev_z = false;
+    let mut count = 0;
+    for l in block {
+        let t = l.trim();
+        if t.is_empty() || t.starts_with(';') {
+            continue;
+        }
+        let is_z = t.starts_with("G1 Z")
+            || (t.starts_with("G1 ") && t.contains(" Z") && !t.contains('X') && !t.contains('Y'));
+        if is_z && prev_z {
+            count += 1;
+        }
+        prev_z = is_z;
+    }
+    count
+}
+
+/// 合成夹具的最小层结构：支撑面在 z=0.4，涂胶在 z=0.5 层发射。
+fn fixture_with_model(model_layer: &str) -> Vec<String> {
+    let head = [
+        "; CHANGE_LAYER",
+        "; Z_HEIGHT: 0.4",
+        "; FEATURE: Support interface",
+        "; LINE_WIDTH: 0.42",
+        "G1 X0 Y0 E1.0",
+        "G1 X10 Y0 E1.0",
+        "; CHANGE_LAYER",
+        "; Z_HEIGHT: 0.5",
+        "; layer num/total_layer_count: 2/4",
+        "; CHANGE_LAYER",
+        "; Z_HEIGHT: 0.6",
+    ];
+    let mut out: Vec<String> = head.iter().map(|s| s.to_string()).collect();
+    out.extend(model_layer.lines().map(|s| s.to_string()));
+    out
+}
+
+fn run_fixture(content: &[String], on: bool) -> Vec<String> {
+    let mut ir = base_ir();
+    ir.glue.contact_region_only = on;
+    run(content, &mut ir)
 }
 
 #[test]
@@ -132,9 +213,19 @@ fn switch_off_matches_baseline_and_keeps_whole_support_face() {
     let mut ir = base_ir();
     let off = run(&content, &mut ir);
     assert!(!off.is_empty(), "基线不应为空");
-    assert!(
-        !paint_xy(&off).is_empty(),
-        "golden 基线应产生涂胶坐标（判据没空转）"
+    assert!(!paint_xy(&off).is_empty(), "golden 基线应产生涂胶坐标");
+}
+
+#[test]
+fn switch_off_golden_first_pass_is_byte_identical() {
+    let content = golden_content();
+    let mut ir = base_ir();
+    let off = run(&content, &mut ir);
+    let joined: String = off.join("\n");
+    let sha = hex(&Sha256::digest(joined.as_bytes()));
+    assert_eq!(
+        sha, "4633a3596aa5fa1f5865a60fa76b991c3629bd254361940e976ab5cf2bbd897f",
+        "关闭态 first_pass 输出必须与改动前逐字节一致"
     );
 }
 
@@ -150,96 +241,210 @@ fn switch_on_drops_non_contact_part_of_same_support_face() {
     let off_xy = paint_xy(&off);
     let on_xy = paint_xy(&on);
     assert!(!off_xy.is_empty(), "关闭版应有涂胶");
-    // 涂胶行不应增加；真实件上接触区更小 ⇒ 点数应减少（允许每层模型全覆盖的退化：相等）
     assert!(
         on_xy.len() <= off_xy.len(),
         "开启只涂接触区({})不应多于关闭整面({})",
         on_xy.len(),
         off_xy.len()
     );
-    println!(
-        "golden 开关对比：关闭涂胶点 {}，开启 {}",
-        off_xy.len(),
-        on_xy.len()
-    );
-}
-
-#[test]
-fn no_model_above_means_no_glue() {
-    let v = vec![
-        "; BambuStudio 02.09.02.65".to_string(),
-        "; CHANGE_LAYER".to_string(),
-        "; Z_HEIGHT: 0.2".to_string(),
-        "; LINE_WIDTH: 0.42".to_string(),
-        "; FEATURE: Support interface".to_string(),
-        "G1 X0 Y0 E1.0".to_string(),
-        "G1 X10 Y0 E1.0".to_string(),
-        "; CHANGE_LAYER".to_string(),
-        "; Z_HEIGHT: 0.4".to_string(),
-        "G1 X20 Y20".to_string(),
-    ];
-
-    let mut ir = base_ir();
-    ir.glue.contact_region_only = true;
-    let out = run(&v, &mut ir);
-    assert!(
-        paint_xy(&out).is_empty(),
-        "上层无模型时不应产生涂胶坐标: {:?}",
-        paint_xy(&out)
-    );
+    assert!(!on_xy.is_empty(), "接触层存在时开启后仍应有涂胶");
 }
 
 #[test]
 fn switch_on_is_deterministic() {
-    let content = contact_fixture();
-    let mut ir1 = base_ir();
-    ir1.glue.contact_region_only = true;
-    let mut ir2 = base_ir();
-    ir2.glue.contact_region_only = true;
-    assert_eq!(run(&content, &mut ir1), run(&content, &mut ir2));
+    let content = fixture_with_model("; FEATURE: Outer wall\nG1 X5 Y0 E1.0\nG1 X10 Y0 E1.0\n");
+    let a = run_fixture(&content, true);
+    let b = run_fixture(&content, true);
+    assert_eq!(a, b);
 }
 
-/// 验收 3：层数参数（1/2/3）不参与内核判定，裁剪只由相邻层几何决定。
-/// 内核 `Ir` 里没有 `support_interface_top_layers` 字段——它是切片器参数；
-/// 这里用同一份 G-code + 开关开，证明结果既确定又只取决于模型/支撑几何。
 #[test]
 fn top_layer_count_does_not_drive_clipping() {
     let content = golden_content();
     let mut ir = base_ir();
     ir.glue.contact_region_only = true;
-    let base = run(&content, &mut ir);
+    let first = run(&content, &mut ir);
 
-    // 同一份输入、同一个开关，重复跑结果一致（层数改不了它，因为没有该参数）
     let mut ir2 = base_ir();
     ir2.glue.contact_region_only = true;
-    assert_eq!(base, run(&content, &mut ir2));
+    assert_eq!(first, run(&content, &mut ir2));
 
-    // 开关关闭时整面涂胶点数更多，证明裁剪确实由几何而非固定层数决定
     let mut ir_off = base_ir();
     let off = run(&content, &mut ir_off);
     assert!(
-        paint_xy(&off).len() > paint_xy(&base).len(),
+        paint_xy(&off).len() > paint_xy(&first).len(),
         "几何裁剪应少于整面涂胶"
     );
 }
 
-/// 真实样本：开关开/关的涂胶坐标差异。样本在桌面、非仓库资产，默认跳过。
+/// 层 relation：支撑面在 z=0.4；z=0.5 是无关竖条（不接触）；z=0.6 模型只压在 X5..10。
+/// 旧逻辑查 z=0.5 会整段丢失；新逻辑向上找到 z=0.6，只保留 X5..10（含半线宽膨胀）。
 #[test]
-fn real_samples_contact_region_diff() {
+fn gap_layer_skipped_and_only_contact_segment_kept() {
+    let content = fixture_with_model("; FEATURE: Outer wall\nG1 X5 Y0 E1.0\nG1 X10 Y0 E1.0\n");
+    let on = run_fixture(&content, true);
+    let blocks = paint_blocks(&on);
+    assert_eq!(blocks.len(), 1, "应发射一层涂胶块: {on:?}");
+    let xy = paint_glue_xy(&blocks[0]);
+    assert!(!xy.is_empty(), "接触区应保留涂胶: {:?}", blocks[0]);
+    /* 保留段从 x≈4.58 起（模型端点 5 减两半宽 0.42），到 x=10 止 */
+    for (x, y) in &xy {
+        assert!(*x >= 4.4, "不应保留非接触左段: x={x}");
+        assert!(*x <= 10.01, "x 超出: {x}");
+        assert!(y.abs() < 1e-9, "y={y}");
+    }
+    /* 回位/空走落到保留段起点：模型端点 5 减模型半宽 0.21 与支撑半宽 0.21 ⇒ x≈4.58 */
+    let all = block_xy(&blocks[0]);
+    let min_x = all.iter().map(|(x, _)| *x).fold(f64::INFINITY, f64::min);
+    assert!(
+        (min_x - 4.58).abs() < 0.08,
+        "保留段起点应从接触边界 x≈4.58 开始（不是整段 0..10）: min_x={min_x}, all={all:?}"
+    );
+}
+
+/// 模型弧（G3 弦胶囊）计入接触：支撑直线压在模型圆弧上算接触；
+/// 支撑圆弧只保留接触区子弧、重算 I/J、E 按弧长分摊、非接触直线被删。
+#[test]
+fn arc_paths_participate_in_contact_and_clipping() {
+    let content: Vec<String> = [
+        "; CHANGE_LAYER",
+        "; Z_HEIGHT: 0.4",
+        "; FEATURE: Support interface",
+        "; LINE_WIDTH: 0.42",
+        "G1 X0 Y0 E0.01",
+        "G1 X2 Y0 E0.01",
+        /* 半圆：(2,0) → (6,0)，圆心 (4,0)，G3 逆时针经底部 (4,-2) */
+        "G3 X6 Y0 I2 J0 E1.0",
+        "; CHANGE_LAYER",
+        "; Z_HEIGHT: 0.5",
+        "; layer num/total_layer_count: 2/4",
+        "; CHANGE_LAYER",
+        "; Z_HEIGHT: 0.6",
+        "; FEATURE: Outer wall",
+        "; LINE_WIDTH: 0.42",
+        /* 模型竖线穿过弧底 (4,-2)：只接触弧底部一小段 */
+        "G1 X4 Y-3 E1.0",
+        "G1 X4 Y-1 E1.0",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let on = run_fixture(&content, true);
+    let blocks = paint_blocks(&on);
+    assert_eq!(blocks.len(), 1, "{on:?}");
+    let block = &blocks[0];
+    let joined = block.join("\n");
+    let arcs: Vec<&str> = block
+        .iter()
+        .map(|l| l.trim())
+        .filter(|t| t.starts_with("G2 ") || t.starts_with("G3 "))
+        .collect();
+    assert_eq!(arcs.len(), 1, "应保留且只保留一条子弧: {joined}");
+    let arc = arcs[0];
+    assert!(
+        arc.contains(" I") && arc.contains(" J"),
+        "子弧需带 I/J: {arc}"
+    );
+    assert!(!arc.contains("E1.00000"), "子弧 E 应按弧长分摊: {arc}");
+    /* 子弧端点在弧底附近（x≈4, y≈-1.6..-2.4） */
+    let b = arc.as_bytes();
+    let ex = postprocess::gcode::extract_coord(b, b'X').expect("X");
+    let ey = postprocess::gcode::extract_coord(b, b'Y').expect("Y");
+    assert!((3.4..=4.6).contains(&ex), "子弧终点 x={ex} arc={arc}");
+    assert!((-2.4..=-1.5).contains(&ey), "子弧终点 y={ey} arc={arc}");
+    /* 非接触的直线段被删：落笔坐标只应出现在弧底附近（x≈3.6..4.4, y≈-2.4..-1.6） */
+    let glue = paint_glue_xy(block);
+    assert!(!glue.is_empty(), "应保留弧底接触段: {joined}");
+    for (x, y) in &glue {
+        assert!(
+            (3.3..=4.7).contains(x) && (-2.5..=-1.4).contains(y),
+            "非接触的支撑直线不应保留: ({x}, {y}) in {joined}"
+        );
+    }
+}
+
+/// 开启 EdgeLift 时，被删段不能留下孤儿 EDGE 标记 → paint 块内无连续 `G1 Z` 空升降。
+#[test]
+fn edge_band_marks_do_not_leave_empty_z_flips() {
+    let content = fixture_with_model("; FEATURE: Outer wall\nG1 X8 Y0 E1.0\nG1 X10 Y0 E1.0\n");
+    let mut ir = base_ir();
+    ir.glue.contact_region_only = true;
+    ir.glue.edge_lines = 1;
+    ir.glue.edge_lift = 0.5;
+    let on = run(&content, &mut ir);
+    let blocks = paint_blocks(&on);
+    assert_eq!(blocks.len(), 1, "{on:?}");
+    let flips = consecutive_z_only(&blocks[0]);
+    assert_eq!(
+        flips,
+        0,
+        "裁剪后不应留下无 XY 的连续 Z 升降 ({} 处):\n{}",
+        flips,
+        blocks[0].join("\n")
+    );
+}
+
+#[test]
+fn no_model_above_means_no_glue() {
+    let content: Vec<String> = [
+        "; CHANGE_LAYER",
+        "; Z_HEIGHT: 0.4",
+        "; FEATURE: Support interface",
+        "; LINE_WIDTH: 0.42",
+        "G1 X0 Y0 E1.0",
+        "G1 X10 Y0 E1.0",
+        "; CHANGE_LAYER",
+        "; Z_HEIGHT: 0.5",
+        "; layer num/total_layer_count: 2/3",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let on = run_fixture(&content, true);
+    assert!(
+        paint_xy(&on).is_empty(),
+        "上层无模型时不应产生涂胶: {:?}",
+        paint_xy(&on)
+    );
+}
+
+/// 真实样本：`MKP_CONTACT_SAMPLES=1` 打开；样本目录用 `MKP_CONTACT_SAMPLE_DIR` 指定
+/// （缺省沿用桌面旧路径）。检查 paint z=1.1 块（z=1.0 支撑面）重新出现接触区涂胶、
+/// 且 z=2.6 块（z=2.5 支撑面）按几何裁剪而不是整块保留/整块清空。
+#[test]
+fn real_samples_contact_region_geometry() {
     if std::env::var("MKP_CONTACT_SAMPLES").ok().as_deref() != Some("1") {
         return;
     }
-    let samples = [
-        "/Users/wzy/Desktop/MKP-导出报告/MKP_support_test_models_20261218112723/MKP_support_test_models_20261218112723.gcode",
-        "/Users/wzy/Desktop/MKP-导出报告/MKP_support_test_models_20261218135921/MKP_support_test_models_20261218135921.gcode",
-    ];
+    let mut samples: Vec<PathBuf> = Vec::new();
+    if let Ok(dir) = std::env::var("MKP_CONTACT_SAMPLE_DIR") {
+        let mut found: Vec<PathBuf> = std::fs::read_dir(&dir)
+            .expect("读样本目录失败")
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.ends_with("_original.gcode"))
+            })
+            .collect();
+        found.sort();
+        samples = found;
+    } else {
+        samples.push(PathBuf::from(
+            "/Users/wzy/Desktop/MKP-导出报告/MKP_support_test_models_20261218112723/MKP_support_test_models_20261218112723.gcode",
+        ));
+        samples.push(PathBuf::from(
+            "/Users/wzy/Desktop/MKP-导出报告/MKP_support_test_models_20261218135921/MKP_support_test_models_20261218135921.gcode",
+        ));
+    }
+    let mut checked = 0;
     for path in samples {
-        if !Path::new(path).is_file() {
+        if !path.is_file() {
             continue;
         }
-        let text = std::fs::read_to_string(path).expect("读真实样本失败");
+        let text = std::fs::read_to_string(&path).expect("读真实样本失败");
         let content: Vec<String> = text.lines().map(|s| s.to_string()).collect();
-        if content.len() < 10000 {
+        if content.len() < 10_000 {
             continue;
         }
         let mut ir_off = base_ir();
@@ -248,19 +453,99 @@ fn real_samples_contact_region_diff() {
         ir_on.glue.contact_region_only = true;
         let on = run(&content, &mut ir_on);
 
+        let off_blocks = paint_blocks(&off);
+        let on_blocks = paint_blocks(&on);
+        assert_eq!(off_blocks.len(), on_blocks.len(), "开关不改变涂胶层数");
+
+        let mut z11_checked = false;
+        let mut z26_checked = false;
+        let mut off_total = 0usize;
+        let mut on_total = 0usize;
+        for (ob, nb) in off_blocks.iter().zip(on_blocks.iter()) {
+            let Some(z) = paint_z(nb) else { continue };
+            let off_xy = paint_glue_xy(ob);
+            let on_xy = paint_glue_xy(nb);
+            off_total += off_xy.len();
+            on_total += on_xy.len();
+            if (z - 1.1).abs() < 1e-6 {
+                /* z=1.0 支撑面：接触模型在 z=1.2（Bottom surface x59.2–78.8, y96.0–119.3） */
+                assert!(!on_xy.is_empty(), "z=1.1 块不应被清空: {path:?}");
+                let (min_x, max_x, min_y, max_y) = bbox(&on_xy);
+                assert!(
+                    min_x > 57.5 && max_x < 80.0,
+                    "x 超出接触区: {min_x}..{max_x}"
+                );
+                assert!(
+                    min_y > 94.0 && max_y < 121.0,
+                    "y 超出接触区: {min_y}..{max_y}"
+                );
+                assert!(
+                    on_xy.len() < off_xy.len(),
+                    "接触区应小于整面: on={} off={}",
+                    on_xy.len(),
+                    off_xy.len()
+                );
+                z11_checked = true;
+            }
+            if (z - 2.6).abs() < 1e-6 {
+                /* z=2.5 支撑面：接触区在 z=2.7 模型范围内（x≈97–122, y≈81–121） */
+                assert!(!on_xy.is_empty(), "z=2.6 块不应被清空: {path:?}");
+                let (min_x, max_x, min_y, max_y) = bbox(&on_xy);
+                assert!(
+                    min_x > 95.5 && max_x < 123.0,
+                    "x 超出支撑面: {min_x}..{max_x}"
+                );
+                assert!(
+                    min_y > 80.5 && max_y < 122.5,
+                    "y 超出支撑面: {min_y}..{max_y}"
+                );
+                assert!(
+                    on_xy.len() < off_xy.len(),
+                    "应比整面小: on={} off={}",
+                    on_xy.len(),
+                    off_xy.len()
+                );
+                z26_checked = true;
+            }
+            /* 每块不应有连续 G1 Z 空升降 */
+            assert_eq!(
+                consecutive_z_only(nb),
+                0,
+                "paint z={z} 出现无 XY 的连续 Z 升降"
+            );
+        }
+        if !(z11_checked && z26_checked) {
+            println!("跳过样本（缺少 z=1.1 / z=2.6 涂胶块）: {}", path.display());
+            continue;
+        }
+        assert!(
+            on_total * 4 > off_total,
+            "开启后涂胶不应只剩一小部分: on={on_total} off={off_total}"
+        );
         let off_paint = paint_lines(&off).len();
         let on_paint = paint_lines(&on).len();
-        assert!(off_paint > 0, "样本 {path} 基线应产生涂胶");
-        assert!(
-            on_paint <= off_paint,
-            "样本 {path} 开启后涂胶行不应增加：off={off_paint} on={on_paint}"
-        );
         println!(
-            "样本 {}：开关关闭涂胶行 {}，开启 {}（减少 {}）",
-            Path::new(path).file_name().unwrap().to_string_lossy(),
-            off_paint,
-            on_paint,
-            off_paint - on_paint
+            "样本 {}: 关闭涂胶行 {off_paint}，开启 {on_paint}",
+            path.display()
         );
+        checked += 1;
     }
+    assert!(
+        checked > 0 || std::env::var("MKP_CONTACT_SAMPLE_DIR").is_ok(),
+        "没有可用样本"
+    );
+}
+
+fn bbox(points: &[(f64, f64)]) -> (f64, f64, f64, f64) {
+    let mut min_x = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    for (x, y) in points {
+        min_x = min_x.min(*x);
+        max_x = max_x.max(*x);
+        min_y = min_y.min(*y);
+        max_y = max_y.max(*y);
+    }
+    (min_x, max_x, min_y, max_y)
 }
