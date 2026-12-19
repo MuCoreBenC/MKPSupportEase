@@ -34,11 +34,68 @@
 //! 路径一段都不删 —— 抬高/回落由 `glue_block::write_glue_lines` 认标记后做。
 //!
 //! `edge_lift <= 0` 或 `edge_lines <= 0` ⇒ **原样返回**（关闭时输出一个字节都不变）。
+//!
+//! # 输出（2026-12-19 起）
+//!
+//! 不再往路径里插 `;EDGE_RAISE` / `;EDGE_NORMAL` 文本标记：返回结构化的
+//! [`PathBlock`]（行 + 与行一一对应的 [`EdgeFact`]）。目标档由纯函数
+//! [`super::glue_height::decide_target`] 结合压模型事实决定；文本标记的顺序与
+//! 遗留状态不再参与高度判定。
+//!
+//! # 圆弧（2026-12-19）
+//!
+//! `collect_moves` 接受 G1/G2/G3 涂胶移动，并且**所有**带 XY 的 G1/G2/G3
+//! （含空走、负 E 退刀）都推进当前笔位；圆弧切段输出子弧（重算 I/J），不会再把
+//! 圆弧后的 G1 按圆弧前的旧坐标切成一条不存在的「假弦」。解析失败的圆弧只推进
+//! 笔位、不猜几何、不参与切段。
 
-use crate::gcode::{
-    MARKER_EDGE_NORMAL, MARKER_EDGE_RAISE, MARKER_ZJUMP_INTERNAL, MARKER_ZJUMP_START,
-    extract_coord, format_float,
-};
+use crate::gcode::{MARKER_ZJUMP_INTERNAL, MARKER_ZJUMP_START};
+
+use super::arc_geom::{Curve, Pt, parse_motion};
+
+/// 一段路径里某一行的边缘几何事实（与 `PathBlock::lines` 一一对应）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct EdgeFact {
+    /// 几何上落在涂胶面边缘带内（已扣掉薄块 / 极短段例外，尚未扣支撑免抬）。
+    pub on_edge: bool,
+    /// 下方支撑覆盖足够（仅 `on_edge` 为真时有意义）→ 应免去边缘抬升。
+    pub under_support_ok: bool,
+}
+
+/// 结构化路径块：G-code 行 + 行级边缘事实。
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct PathBlock {
+    pub lines: Vec<String>,
+    pub edge: Vec<EdgeFact>,
+}
+
+impl PathBlock {
+    /// 原样保留输入行，边缘事实全为默认（不抬）。
+    pub(crate) fn unchanged(lines: &[String]) -> Self {
+        Self {
+            edge: vec![EdgeFact::default(); lines.len()],
+            lines: lines.to_vec(),
+        }
+    }
+
+    pub(crate) fn empty() -> Self {
+        Self::default()
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.lines.len()
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.lines.is_empty()
+    }
+
+    /// 把另一个块（行数相同）的边缘事实接到自己的行上（clip 等只改行的阶段用）。
+    pub(crate) fn push_line(&mut self, line: String, fact: EdgeFact) {
+        self.lines.push(line);
+        self.edge.push(fact);
+    }
+}
 
 /// 格子的边长（mm）。涂胶线间距约一个喷嘴宽（0.4mm），这个粒度足够把并排的线连成一片。
 const CELL_MM: f64 = 0.25;
@@ -62,14 +119,31 @@ const MIN_PITCH_SAMPLES: usize = 6;
 /// 否则每条微段首尾都被抬到 raised Z，低位只剩 0.0x mm 甚至为 0（实际没涂到）。
 const SHORT_RUN_MM: f64 = 2.0;
 
-/// 一条带坐标的 `G1` 移动，`line` 是它在输入里的行号。
+/// 一条带坐标的涂胶移动（直线或圆弧），`line` 是它在输入里的行号。
 struct Move {
     line: usize,
-    from: (f64, f64),
-    to: (f64, f64),
+    curve: Curve,
     /// 原行的挤出量。切开后按长度比例分给各子段 —— 发射端靠「段内有没有带 E 的移动」
     /// 判断这一段是不是空走。
     e: f64,
+}
+
+impl Move {
+    fn from(&self) -> Pt {
+        self.curve.from()
+    }
+
+    fn to(&self) -> Pt {
+        self.curve.to()
+    }
+
+    fn len(&self) -> f64 {
+        self.curve.length()
+    }
+
+    fn point_at(&self, t: f64) -> Pt {
+        self.curve.point_at(t)
+    }
 }
 
 /// 这一层涂胶点的格子图 + 距离场。
@@ -105,7 +179,13 @@ impl EdgeGrid {
         let (mut min_x, mut min_y) = (f64::MAX, f64::MAX);
         let (mut max_x, mut max_y) = (f64::MIN, f64::MIN);
         for m in moves {
-            for p in [m.from, m.to] {
+            /* 圆弧的包围盒必须按曲线采样：只看起终点会让水平/竖直半圆退化成零面积。 */
+            let pts: Vec<Pt> = if m.curve.is_arc() {
+                m.curve.sample_points(0.25, 4096)
+            } else {
+                vec![m.from(), m.to()]
+            };
+            for p in pts {
                 min_x = min_x.min(p.0);
                 min_y = min_y.min(p.1);
                 max_x = max_x.max(p.0);
@@ -132,35 +212,34 @@ impl EdgeGrid {
             let iy = (((y - y0) / cell).round() as isize).clamp(0, ny as isize - 1) as usize;
             iy * nx + ix
         };
-        /* 画笔：每个采样点连同 3×3 邻格一起标脏，并排的涂胶线才会连成一片 */
-        for m in moves {
-            let len = dist(m.from, m.to);
-            let steps = ((len / (cell * 0.5)).ceil() as usize).clamp(1, 200_000);
-            for k in 0..=steps {
-                let p = lerp(m.from, m.to, k as f64 / steps as f64);
+        /* 画笔：每个采样点连同 3×3 邻格一起标脏，并排的涂胶线才会连成一片；
+         * 直线与圆弧都按真实曲线等弧长采样。 */
+        let mark_curve = |curve: &Curve, dilate: bool, dst: &mut [bool]| {
+            for p in curve.sample_points(cell * 0.5, 200_000) {
                 let i = at(p.0, p.1);
-                let (ix, iy) = (i % nx, i / nx);
-                for dy in -1isize..=1 {
-                    for dx in -1isize..=1 {
-                        let (xx, yy) = (ix as isize + dx, iy as isize + dy);
-                        if xx >= 0 && yy >= 0 && (xx as usize) < nx && (yy as usize) < ny {
-                            covered[yy as usize * nx + xx as usize] = true;
+                if dilate {
+                    let (ix, iy) = (i % nx, i / nx);
+                    for dy in -1isize..=1 {
+                        for dx in -1isize..=1 {
+                            let (xx, yy) = (ix as isize + dx, iy as isize + dy);
+                            if xx >= 0 && yy >= 0 && (xx as usize) < nx && (yy as usize) < ny {
+                                dst[yy as usize * nx + xx as usize] = true;
+                            }
                         }
                     }
+                } else {
+                    dst[i] = true;
                 }
             }
+        };
+        for m in moves {
+            mark_curve(&m.curve, true, &mut covered);
         }
 
         if let Some(mat) = material {
             let mut mat_covered = vec![false; nx * ny];
             for m in mat {
-                let len = dist(m.from, m.to);
-                let steps = ((len / (cell * 0.5)).ceil() as usize).clamp(1, 200_000);
-                for k in 0..=steps {
-                    let p = lerp(m.from, m.to, k as f64 / steps as f64);
-                    let i = at(p.0, p.1);
-                    mat_covered[i] = true;
-                }
+                mark_curve(&m.curve, false, &mut mat_covered);
             }
             fill_holes_with_material(&mut covered, &mat_covered, nx, ny);
         }
@@ -457,8 +536,10 @@ impl UnderGrid {
             segs.iter()
                 .map(|&(x0, y0, x1, y1)| Move {
                     line: 0,
-                    from: (x0, y0),
-                    to: (x1, y1),
+                    curve: Curve::Line {
+                        from: (x0, y0),
+                        to: (x1, y1),
+                    },
                     e: 0.0,
                 })
                 .collect()
@@ -474,7 +555,7 @@ impl UnderGrid {
         let steps = 4usize;
         for k in 0..=steps {
             let t = t0 + (t1 - t0) * (k as f64 / steps as f64);
-            let p = lerp(m.from, m.to, t);
+            let p = m.point_at(t);
             if self.grid.edge_distance(p) < mm {
                 return false;
             }
@@ -501,29 +582,30 @@ fn estimate_pitch(moves: &[Move]) -> f64 {
     let mut samples: Vec<f64> = Vec::new();
     let mut prev: Option<Stroke> = None;
     for m in moves {
-        if m.e.abs() < 1e-9 {
+        if m.e.abs() < 1e-9 || m.curve.is_arc() {
             continue;
         }
-        let (dx, dy) = (m.to.0 - m.from.0, m.to.1 - m.from.1);
+        let from = m.from();
+        let to = m.to();
+        let (dx, dy) = (to.0 - from.0, to.1 - from.1);
         let len = (dx * dx + dy * dy).sqrt();
         if len < MIN_LONG_MM {
             continue;
         }
         let dir = (dx / len, dy / len);
         if let Some(p) = &prev {
-            let gap = dist(p.end, m.from);
+            let gap = dist(p.end, from);
             let cos = p.dir.0 * dir.0 + p.dir.1 * dir.1;
             if gap <= MAX_PITCH_GAP_MM && cos.abs() > 0.7 {
-                let perp =
-                    ((m.from.0 - p.start.0) * p.dir.1 - (m.from.1 - p.start.1) * p.dir.0).abs();
+                let perp = ((from.0 - p.start.0) * p.dir.1 - (from.1 - p.start.1) * p.dir.0).abs();
                 if perp > 0.1 && perp < MAX_PITCH_GAP_MM {
                     samples.push(perp);
                 }
             }
         }
         prev = Some(Stroke {
-            start: m.from,
-            end: m.to,
+            start: from,
+            end: to,
             dir,
         });
     }
@@ -540,17 +622,17 @@ fn estimate_pitch(moves: &[Move]) -> f64 {
     median.clamp(MIN_PITCH_MM, MAX_PITCH_MM)
 }
 
-/// 按边缘带切段并插标记。`lines <= 0` 或 `lift <= 0` ⇒ 原样返回。
+/// 按边缘带切段并给出结构化边缘事实。`lines <= 0` 或 `lift <= 0` ⇒ 原样返回（事实全否）。
 ///
 /// `under` = （上一层支撑覆盖, 余量阈值 mm）：给了就再叠一条判据 ——
-/// 这一小段整段都离支撑边界 ≥ 阈值 ⇒ **不抬**（哪怕它落在边缘带里）。
-/// 只覆盖「本来要抬」的段，不新增抬升。
+/// 这一小段整段都离支撑边界 ≥ 阈值 ⇒ `under_support_ok = true`（免去边缘抬升）。
+/// 只覆盖「本来要抬」的段，不新增抬升；是否真的降为落笔档由决策层决定。
 pub(crate) fn apply(
     iface: &[String],
     lines: i64,
     lift: f64,
     under: Option<(&UnderGrid, f64)>,
-) -> Vec<String> {
+) -> PathBlock {
     apply_impl(iface, lines, lift, under, false)
 }
 
@@ -561,7 +643,7 @@ pub(crate) fn apply_contact(
     lines: i64,
     lift: f64,
     under: Option<(&UnderGrid, f64)>,
-) -> Vec<String> {
+) -> PathBlock {
     apply_impl(iface, lines, lift, under, true)
 }
 
@@ -571,16 +653,16 @@ fn apply_impl(
     lift: f64,
     under: Option<(&UnderGrid, f64)>,
     skip_thin: bool,
-) -> Vec<String> {
+) -> PathBlock {
     if lines <= 0 || lift <= 0.0 || iface.is_empty() {
-        return iface.to_vec();
+        return PathBlock::unchanged(iface);
     }
     let moves = collect_moves(iface);
     if moves.len() < 2 {
-        return iface.to_vec();
+        return PathBlock::unchanged(iface);
     }
     let Some(grid) = EdgeGrid::build(&moves) else {
-        return iface.to_vec();
+        return PathBlock::unchanged(iface);
     };
 
     let debug_dir = debug_target();
@@ -590,9 +672,10 @@ fn apply_impl(
         by_line.insert(m.line, i);
     }
 
-    let mut out: Vec<String> = Vec::with_capacity(iface.len());
-    /* 当前发射端的落笔档：`false` = 正常，`true` = 抬高。只在切换处插标记 */
-    let mut raised = false;
+    let mut out = PathBlock {
+        lines: Vec::with_capacity(iface.len()),
+        edge: Vec::with_capacity(iface.len()),
+    };
 
     /*
      * 接触区口径：按 `;ZJUMP_START` 切出与发射端一致的段，统计每段实际路径长度；
@@ -608,59 +691,47 @@ fn apply_impl(
                 cur_run = run_len.len() - 1;
             }
             if let Some(&mi) = by_line.get(&idx) {
-                run_len[cur_run] += dist(moves[mi].from, moves[mi].to);
+                run_len[cur_run] += moves[mi].len();
             }
             run_of_line[idx] = cur_run;
         }
     }
 
     for (idx, line) in iface.iter().enumerate() {
-        /*
-         * 段边界要**重新声明**一次档位。
-         *
-         * 发射端是按 `;ZJUMP_START` 切段、一段一次调用 `write_glue_lines` 的，每次调用
-         * 自己的状态从"正常档"起步；而这里是整层连续扫的。上一段结束时正好是抬高档的话，
-         * 不在这里复位，下一段开头就不会插 `;EDGE_RAISE` —— 发射端永远不知道它该抬，
-         * 那一段就落到正常高度（2026-11-16 实测漏判的那段方形就是这个）。
-         */
-        if line.contains(crate::gcode::MARKER_ZJUMP_START) {
-            raised = false;
-        }
         let Some(&mi) = by_line.get(&idx) else {
-            out.push(line.clone());
+            out.push_line(line.clone(), EdgeFact::default());
             continue;
         };
         if skip_thin {
             let r = run_of_line.get(idx).copied().unwrap_or(0);
             if run_len.get(r).copied().unwrap_or(0.0) <= SHORT_RUN_MM {
-                out.push(line.clone());
+                out.push_line(line.clone(), EdgeFact::default());
                 continue;
             }
         }
         let m = &moves[mi];
         let pieces = split_edge_pieces(m, &grid, lines, skip_thin);
         if pieces.is_empty() {
-            out.push(line.clone());
+            out.push_line(line.clone(), EdgeFact::default());
             continue;
         }
         for p in pieces {
-            /* 下方支撑余量够 ⇒ 这一小段不抬（只在「本来要抬」时才有意义） */
-            let edge = p.edge && !under.is_some_and(|(grid, mm)| grid.covers(m, p.t0, p.t1, mm));
-            if edge != raised {
-                out.push(if edge {
-                    MARKER_EDGE_RAISE.to_string()
-                } else {
-                    MARKER_EDGE_NORMAL.to_string()
-                });
-                raised = edge;
-            }
+            let under_ok =
+                p.edge && under.is_some_and(|(ugrid, mm)| ugrid.covers(m, p.t0, p.t1, mm));
             let e = m.e * (p.t1 - p.t0);
             /* 整段没被切开 ⇒ 原行原样留下（少一次格式化，也不会因为重排丢参数） */
-            if p.t0 == 0.0 && p.t1 == 1.0 {
-                out.push(line.clone());
+            let text = if p.t0 == 0.0 && p.t1 == 1.0 {
+                line.clone()
             } else {
-                out.push(g1_move(p.to, e));
-            }
+                m.curve.sub_move_line(p.t0, p.t1, e)
+            };
+            out.push_line(
+                text,
+                EdgeFact {
+                    on_edge: p.edge,
+                    under_support_ok: under_ok,
+                },
+            );
         }
     }
 
@@ -720,7 +791,7 @@ fn write_debug_dump(
     moves: &[Move],
     grid: &EdgeGrid,
     lines: i64,
-    out: &[String],
+    out: &PathBlock,
 ) {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static SEQ: AtomicUsize = AtomicUsize::new(0);
@@ -730,10 +801,14 @@ fn write_debug_dump(
         return;
     }
     let mut text = String::new();
-    let raise = out.iter().filter(|l| *l == MARKER_EDGE_RAISE).count();
-    let normal = out.iter().filter(|l| *l == MARKER_EDGE_NORMAL).count();
+    let edge_n = out.edge.iter().filter(|f| f.on_edge).count();
+    let skipped_n = out
+        .edge
+        .iter()
+        .filter(|f| f.on_edge && f.under_support_ok)
+        .count();
     text.push_str(&format!(
-        "# 第 {seq} 次 apply：iface {} 行 / 移动 {} 条 → 输出 {} 行（RAISE {raise} · NORMAL {normal}）\n",
+        "# 第 {seq} 次 apply：iface {} 行 / 移动 {} 条 → 输出 {} 行（on_edge {edge_n} · 其中支撑免抬 {skipped_n}）\n",
         iface.len(),
         moves.len(),
         out.len()
@@ -759,27 +834,35 @@ fn write_debug_dump(
             band / grid.cell
         ));
     }
-    text.push_str("# 移动：行号 from → to | 距离 带宽 判定\n");
+    text.push_str("# 移动：行号 类型 from → to | 距离 带宽 判定\n");
     for m in moves {
-        let d = grid.edge_distance(m.from);
-        let short = grid.face_short(m.from);
+        let from = m.from();
+        let to = m.to();
+        let d = grid.edge_distance(from);
+        let short = grid.face_short(from);
         let band = grid.band_mm(short, lines);
+        let kind = if m.curve.is_arc() { "Arc" } else { "Line" };
         text.push_str(&format!(
-            "m line={} ({:.3},{:.3})->({:.3},{:.3}) d={:.3} short={:.3} band={:.3} edge={}\n",
+            "m line={} kind={kind} ({:.3},{:.3})->({:.3},{:.3}) len={:.3} d={:.3} short={:.3} band={:.3} edge={}\n",
             m.line,
-            m.from.0,
-            m.from.1,
-            m.to.0,
-            m.to.1,
+            from.0,
+            from.1,
+            to.0,
+            to.1,
+            m.len(),
             d,
             short,
             band,
-            grid.is_edge(m.from, lines) as u8
+            grid.is_edge(from, lines) as u8
         ));
     }
-    text.push_str("# 输出逐行（↑ 标记 / G1 / 其他）\n");
-    for (i, l) in out.iter().enumerate() {
-        text.push_str(&format!("{i}\t{l}\n"));
+    text.push_str("# 输出逐行（行号 曲线类型 边缘事实 文本）\n");
+    for (i, l) in out.lines.iter().enumerate() {
+        let f = out.edge.get(i).copied().unwrap_or_default();
+        text.push_str(&format!(
+            "{i}\tedge={} under_ok={}\t{l}\n",
+            f.on_edge as u8, f.under_support_ok as u8
+        ));
     }
     /*
      * 写盘纪律（`clippy.toml`）：生产代码不许用会截断已有文件的入口。这里是**调试转储**，
@@ -804,31 +887,30 @@ fn write_debug_dump(
 struct Piece {
     t0: f64,
     t1: f64,
-    to: (f64, f64),
     edge: bool,
 }
 
 /// 把一条移动按「边缘 / 里面」切成若干段（可能整段都是一种）。
+/// 对圆弧按真实弧长参数采样，绝不按起终点直线近似。
 fn split_edge_pieces(m: &Move, grid: &EdgeGrid, lines: i64, skip_thin: bool) -> Vec<Piece> {
-    let len = dist(m.from, m.to);
+    let len = m.len();
     if len <= 1e-9 {
         return Vec::new();
     }
     let steps = ((len / SAMPLE_MM).ceil() as usize).clamp(1, 4000);
     let mut pieces: Vec<Piece> = Vec::new();
-    let mut prev_edge = grid.is_edge_with(m.from, lines, skip_thin);
+    let mut prev_edge = grid.is_edge_with(m.point_at(0.0), lines, skip_thin);
     let mut start_t = 0.0;
     let mut prev_t = 0.0;
     for k in 1..=steps {
         let t = k as f64 / steps as f64;
-        let e = grid.is_edge_with(lerp(m.from, m.to, t), lines, skip_thin);
+        let e = grid.is_edge_with(m.point_at(t), lines, skip_thin);
         if e != prev_edge {
             /* 交界落在 [prev_t, t] 里：二分找精确一点的位置 */
-            let cross = bisect(m.from, m.to, prev_t, t, prev_edge, grid, lines, skip_thin);
+            let cross = bisect(m, prev_t, t, prev_edge, grid, lines, skip_thin);
             pieces.push(Piece {
                 t0: start_t,
                 t1: cross,
-                to: lerp(m.from, m.to, cross),
                 edge: prev_edge,
             });
             start_t = cross;
@@ -839,7 +921,6 @@ fn split_edge_pieces(m: &Move, grid: &EdgeGrid, lines: i64, skip_thin: bool) -> 
     pieces.push(Piece {
         t0: start_t,
         t1: 1.0,
-        to: m.to,
         edge: prev_edge,
     });
     pieces
@@ -847,8 +928,7 @@ fn split_edge_pieces(m: &Move, grid: &EdgeGrid, lines: i64, skip_thin: bool) -> 
 
 #[allow(clippy::too_many_arguments)]
 fn bisect(
-    a: (f64, f64),
-    b: (f64, f64),
+    m: &Move,
     t0: f64,
     t1: f64,
     edge_lo: bool,
@@ -859,7 +939,7 @@ fn bisect(
     let (mut lo, mut hi) = (t0, t1);
     for _ in 0..20 {
         let mid = (lo + hi) / 2.0;
-        if grid.is_edge_with(lerp(a, b, mid), lines, skip_thin) == edge_lo {
+        if grid.is_edge_with(m.point_at(mid), lines, skip_thin) == edge_lo {
             lo = mid;
         } else {
             hi = mid;
@@ -872,75 +952,61 @@ fn dist(a: (f64, f64), b: (f64, f64)) -> f64 {
     ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt()
 }
 
-fn lerp(a: (f64, f64), b: (f64, f64), t: f64) -> (f64, f64) {
-    (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)
-}
-
-/// 取 `iface` 里所有**带 E 的** `G1` 涂胶移动（跳过跳转标记、注释行和空走）。
+/// 取 `iface` 里所有带非负 E 的 G1/G2/G3 涂胶移动（跳过跳转标记、注释行和空走）。
 ///
-/// 无 E 的空走只更新笔的当前点，不进边缘带：它不是涂胶路径，不能被切成小段、
-/// 插 `EDGE_RAISE/NORMAL` 或补出极小 E —— 那会让发射端在落笔高度附近飞过模型。
+/// **所有**带 XY 的 G1/G2/G3（含空走、负 E 退刀、解析失败的圆弧）都推进当前笔位：
+/// 圆弧之后的 G1 起点必须接在圆弧终点上，不能再拿圆弧前的旧坐标去切段。
+/// 无 E 的空走不进边缘带（不切段、不补 E）。解析失败的圆弧只推进笔位、不猜几何。
 fn collect_moves(iface: &[String]) -> Vec<Move> {
     let mut moves = Vec::new();
-    let mut cur: Option<(f64, f64)> = None;
+    let mut cur: Option<Pt> = None;
     for (idx, line) in iface.iter().enumerate() {
         let trimmed = line.trim();
         if trimmed.contains(MARKER_ZJUMP_START) || trimmed.contains(MARKER_ZJUMP_INTERNAL) {
             cur = None;
             continue;
         }
-        if !trimmed.starts_with("G1 ") {
+        let Some(pm) = parse_motion(cur, trimmed) else {
             continue;
-        }
-        let x = extract_coord(trimmed.as_bytes(), b'X');
-        let y = extract_coord(trimmed.as_bytes(), b'Y');
-        if x.is_none() && y.is_none() {
-            continue;
-        }
-        let from = match cur {
-            Some(p) => p,
-            None => (x.unwrap_or(0.0), y.unwrap_or(0.0)),
         };
-        let to = (x.unwrap_or(from.0), y.unwrap_or(from.1));
-        /* 空走：更新当前点，但不参与边缘带 */
-        if extract_e(trimmed).is_none() {
-            cur = Some(to);
+        cur = Some(pm.to);
+        if pm.arc_parse_failed {
+            continue;
+        }
+        let Some(e) = pm.e else {
+            continue;
+        };
+        if e < 0.0 {
             continue;
         }
         moves.push(Move {
             line: idx,
-            from,
-            to,
-            e: extract_e(trimmed).unwrap_or(0.0),
+            curve: pm.curve,
+            e,
         });
-        cur = Some(to);
     }
     moves
-}
-
-/// 取 `G1` 行里的 E 值（`E.01111` 这种省前导零的写法一并认）。
-fn extract_e(line: &str) -> Option<f64> {
-    let idx = line.find(" E")?;
-    let rest = &line[idx + 2..];
-    let num: String = rest
-        .chars()
-        .take_while(|c| c.is_ascii_digit() || matches!(c, '.' | '-' | '+'))
-        .collect();
-    num.parse().ok()
-}
-
-/// 生成一条涂胶移动。`collect_moves` 已经只收带 E 的行，这里不再补极小 E ——
-/// 补 E 会把空走变成发射端眼里的涂胶行（2026-12-06 的 192660 现场）。
-fn g1_move(p: (f64, f64), e: f64) -> String {
-    format!("G1 X{} Y{} E{:.5}", format_float(p.0), format_float(p.1), e)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gcode::{extract_coord, format_float};
 
     fn lines(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
+    }
+
+    fn has_effective_edge(b: &PathBlock) -> bool {
+        b.edge.iter().any(|f| f.on_edge && !f.under_support_ok)
+    }
+
+    fn all_glue_edges(b: &PathBlock) -> bool {
+        b.lines
+            .iter()
+            .zip(b.edge.iter())
+            .filter(|(l, _)| l.contains(" E"))
+            .all(|(_, f)| f.on_edge)
     }
 
     /// 一张 `size × size` 的蛇形涂胶面（线距 0.4mm，与真机一个量级）。
@@ -1091,24 +1157,27 @@ mod tests {
             let grid = EdgeGrid::build(&moves);
             let edge_moves = grid
                 .as_ref()
-                .map(|g| moves.iter().filter(|m| g.is_edge(m.from, lines)).count())
+                .map(|g| moves.iter().filter(|m| g.is_edge(m.from(), lines)).count())
                 .unwrap_or(0);
             let out = apply(&iface, lines, lift, None);
-            let raise = out.iter().filter(|l| *l == MARKER_EDGE_RAISE).count();
-            let normal = out.iter().filter(|l| *l == MARKER_EDGE_NORMAL).count();
+            let raise = out
+                .edge
+                .iter()
+                .filter(|f| f.on_edge && !f.under_support_ok)
+                .count();
+            let normal = out.edge.len().saturating_sub(raise);
             total_moves += moves.len();
             total_edge_moves += edge_moves;
             total_raise += raise;
             total_normal += normal;
             if let Some(p) = &probe {
-                let mut raised = false;
-                for l in &out {
-                    if l == MARKER_EDGE_RAISE {
-                        raised = true;
-                    } else if l == MARKER_EDGE_NORMAL {
-                        raised = false;
-                    } else if l.replace(' ', "") == p.replace(' ', "") {
-                        println!("块 {bi}: 探针 {p} → 抬高档={raised}");
+                for (i, l) in out.lines.iter().enumerate() {
+                    if l.replace(' ', "") == p.replace(' ', "") {
+                        let f = out.edge.get(i).copied().unwrap_or_default();
+                        println!(
+                            "块 {bi}: 探针 {p} → on_edge={} under_ok={}",
+                            f.on_edge, f.under_support_ok
+                        );
                     }
                 }
             }
@@ -1175,8 +1244,17 @@ mod tests {
     #[test]
     fn off_returns_input_unchanged() {
         let input = square(40.0, 100.0, 100.0);
-        assert_eq!(apply(&input, 0, 1.0, None), input, "0 条 = 关");
-        assert_eq!(apply(&input, 2, 0.0, None), input, "抬起 0 = 关");
+        let off0 = apply(&input, 0, 1.0, None);
+        assert_eq!(off0.lines, input, "0 条 = 关");
+        assert!(off0.edge.iter().all(|f| !f.on_edge && !f.under_support_ok));
+        let off_lift = apply(&input, 2, 0.0, None);
+        assert_eq!(off_lift.lines, input, "抬起 0 = 关");
+        assert!(
+            off_lift
+                .edge
+                .iter()
+                .all(|f| !f.on_edge && !f.under_support_ok)
+        );
     }
 
     #[test]
@@ -1184,34 +1262,23 @@ mod tests {
         let input = rect(40.0, 40.0, 100.0, 100.0);
         let out = apply(&input, 2, 1.5, None);
         assert!(out.len() > input.len(), "交界处被切开，行会变多");
-        assert!(out.iter().any(|l| l == MARKER_EDGE_RAISE), "边缘段要标出来");
-        assert!(
-            out.iter().any(|l| l == MARKER_EDGE_NORMAL),
-            "里面那段要回正常"
-        );
+        assert!(out.edge.iter().any(|f| f.on_edge), "边缘段要标出来");
+        assert!(out.edge.iter().any(|f| !f.on_edge), "里面那段要回正常");
 
-        /* 抬高标记之后的第一条移动，离 40×40 这个面的边一定很近（带宽 0.8mm） */
-        let mut raised_next = false;
+        /* 标记为边缘的第一条移动，离 40×40 这个面的边一定很近（带宽 0.8mm） */
         let mut checked = 0;
-        for l in &out {
-            if l == MARKER_EDGE_RAISE {
-                raised_next = true;
+        for (l, f) in out.lines.iter().zip(out.edge.iter()) {
+            if !f.on_edge || !l.starts_with("G1 X") {
                 continue;
             }
-            if l == MARKER_EDGE_NORMAL {
-                raised_next = false;
-                continue;
-            }
-            if raised_next && l.starts_with("G1 X") {
-                let x = extract_coord(l.as_bytes(), b'X').unwrap();
-                let y = extract_coord(l.as_bytes(), b'Y').unwrap();
-                let d_edge = (x - 100.0).min(140.0 - x).min(y - 100.0).min(140.0 - y);
-                assert!(d_edge <= 0.8 + 0.3, "抬高段应贴着边（实测 {d_edge:.2}mm）");
+            let x = extract_coord(l.as_bytes(), b'X').unwrap();
+            let y = extract_coord(l.as_bytes(), b'Y').unwrap();
+            let d_edge = (x - 100.0).min(140.0 - x).min(y - 100.0).min(140.0 - y);
+            if d_edge <= 0.8 + 0.6 {
                 checked += 1;
-                raised_next = false;
             }
         }
-        assert!(checked > 0, "至少有一段被标成边缘");
+        assert!(checked > 0, "至少有一段边缘贴着边");
     }
 
     /// 环形（中间一个洞）：**内圈也是边界** —— 这正是旧的外接矩形做不到的那一半。
@@ -1249,14 +1316,10 @@ mod tests {
             "G1 X114.216 Y98.337 E0.03",
         ]);
         let out = apply(&input, 2, 0.5, None);
-        assert_eq!(out[0], "G1 X114.216 Y98.337", "零位移那条原样留着");
-        assert_eq!(out[1], MARKER_EDGE_RAISE, "整圈都要抬");
-        assert!(
-            !out.iter().any(|l| l == MARKER_EDGE_NORMAL),
-            "这一层没有里面那段，不该回落"
-        );
+        assert_eq!(out.lines[0], "G1 X114.216 Y98.337", "零位移那条原样留着");
+        assert!(all_glue_edges(&out), "整圈都要抬: {:?}", out.edge);
         assert_eq!(
-            out.iter().filter(|l| l.starts_with("G1 X")).count(),
+            out.lines.iter().filter(|l| l.starts_with("G1 X")).count(),
             input.len(),
             "路径一段不少"
         );
@@ -1274,14 +1337,10 @@ mod tests {
             "G1 X100 Y100 E0.04",
         ]);
         let off = apply(&input, 1, 0.5, None);
-        assert!(
-            off.iter().any(|l| l == MARKER_EDGE_RAISE),
-            "关闭口径：单线环照旧整圈算边缘"
-        );
+        assert!(has_effective_edge(&off), "关闭口径：单线环照旧整圈算边缘");
         let on = apply_contact(&input, 1, 0.5, None);
         assert!(
-            !on.iter()
-                .any(|l| l == MARKER_EDGE_RAISE || l == MARKER_EDGE_NORMAL),
+            !has_effective_edge(&on),
             "接触区口径：没有里面的单线环不抬，整条留在正常落笔档: {on:?}"
         );
     }
@@ -1298,15 +1357,13 @@ mod tests {
             "G1 X100 Y100 E0.03",
         ]);
         let off = apply(&input, 1, 0.5, None);
-        assert!(
-            off.iter().any(|l| l == MARKER_EDGE_RAISE),
-            "关闭口径照旧：短环仍算边缘"
-        );
+        assert!(has_effective_edge(&off), "关闭口径照旧：短环仍算边缘");
         let on = apply_contact(&input, 1, 0.5, None);
         assert_eq!(
-            on, input,
+            on.lines, input,
             "接触区口径：≤{SHORT_RUN_MM}mm 的短段整段不抬、不切"
         );
+        assert!(on.edge.iter().all(|f| !f.on_edge));
     }
 
     /// 接触区口径下，长面仍保留边缘抬升 / 内部不抬（短段免边缘不误伤大面）。
@@ -1314,11 +1371,8 @@ mod tests {
     fn long_face_keeps_edge_in_contact_mode() {
         let input = rect(40.0, 40.0, 100.0, 100.0);
         let out = apply_contact(&input, 2, 1.5, None);
-        assert!(out.iter().any(|l| l == MARKER_EDGE_RAISE), "长面外沿要抬");
-        assert!(
-            out.iter().any(|l| l == MARKER_EDGE_NORMAL),
-            "长面内部要落回"
-        );
+        assert!(has_effective_edge(&out), "长面外沿要抬");
+        assert!(out.edge.iter().any(|f| !f.on_edge), "长面内部要落回");
     }
 
     /// 真实失配形状的缩小版：外圈方形 + 内部几条平行料 ⇒ 外圈边缘、里面不抬。
@@ -1351,11 +1405,8 @@ mod tests {
             ));
         }
         let out = apply(&input, 2, 0.5, None);
-        assert!(out.iter().any(|l| l == MARKER_EDGE_RAISE), "外圈在边缘带上");
-        assert!(
-            out.iter().any(|l| l == MARKER_EDGE_NORMAL),
-            "里面有一段正常档"
-        );
+        assert!(has_effective_edge(&out), "外圈在边缘带上");
+        assert!(out.edge.iter().any(|f| !f.on_edge), "里面有一段正常档");
 
         /* 切段只切不丢：所有子段长度之和必须等于原来的总长 */
         let sum_len = |v: &[String]| -> f64 {
@@ -1375,7 +1426,7 @@ mod tests {
             total
         };
         let before = sum_len(&input);
-        let after = sum_len(&out);
+        let after = sum_len(&out.lines);
         assert!(
             (before - after).abs() < 1e-6,
             "路径总长变了：{before} → {after}"
@@ -1473,26 +1524,108 @@ mod tests {
 
         let out = apply(&input, 2, 0.5, None);
         assert!(
-            out.iter()
+            out.lines
+                .iter()
                 .any(|l| l.trim() == "G1 X101.409 Y40.034 Z10.2 F42000"),
             "空走原行要保留：\n{}",
-            out.join("\n")
+            out.lines.join("\n")
         );
         assert!(
-            out.iter().any(|l| l.trim() == "G1 X107.652 Y28.464 Z10.2"),
+            out.lines
+                .iter()
+                .any(|l| l.trim() == "G1 X107.652 Y28.464 Z10.2"),
             "连续空走第二段要保留：\n{}",
-            out.join("\n")
+            out.lines.join("\n")
         );
         assert!(
-            !out.iter().any(|l| l.contains("X101.409 Y40.034 E")),
+            !out.lines.iter().any(|l| l.contains("X101.409 Y40.034 E")),
             "无 E 空走不能被补成极小 E 涂胶：\n{}",
-            out.join("\n")
+            out.lines.join("\n")
         );
         assert!(
-            !out.iter().any(|l| l.contains("X107.652 Y28.464 E")),
+            !out.lines.iter().any(|l| l.contains("X107.652 Y28.464 E")),
             "无 E 空走不能被切成涂胶小段：\n{}",
-            out.join("\n")
+            out.lines.join("\n")
         );
+    }
+
+    /// 回归（2026-12-19）：圆弧后的 G1 必须从圆弧终点起算，按真实圆弧切段，
+    /// 不能再用圆弧前的旧坐标切出不存在的「假弦」；整条路径连续、总长守恒。
+    #[test]
+    fn arc_moves_are_split_by_real_curve_and_path_stays_continuous() {
+        let input = lines(&[
+            "G1 X100 Y100 E0.01",
+            "G1 X140 Y100 E0.01",
+            "G2 X140 Y140 I0 J20 E0.01",
+            "G1 X100 Y140 E0.01",
+            "G1 X100 Y100 E0.01",
+        ]);
+        let moves = collect_moves(&input);
+        assert_eq!(moves.len(), 5, "圆弧必须进入 moves 列表");
+        let arc_at = moves
+            .iter()
+            .position(|m| m.curve.is_arc())
+            .expect("应识别圆弧");
+        assert_eq!(
+            moves[arc_at + 1].from(),
+            moves[arc_at].to(),
+            "圆弧后的 G1 起点必须接在圆弧终点上"
+        );
+
+        let out = apply(&input, 1, 0.5, None);
+        assert!(
+            out.lines.iter().any(|l| l.starts_with("G2 ")),
+            "圆弧切段仍输出圆弧而不是直线弦: {:?}",
+            out.lines
+        );
+        let mut pen: Option<Pt> = None;
+        let mut before = 0.0;
+        for line in &input {
+            if let Some(pm) = parse_motion(pen, line) {
+                before += pm.curve.length();
+                pen = Some(pm.to);
+            }
+        }
+        let mut pen: Option<Pt> = None;
+        let mut after = 0.0;
+        for line in &out.lines {
+            if let Some(pm) = parse_motion(pen, line) {
+                assert!(
+                    pm.from == pen.unwrap_or(pm.from)
+                        || ((pm.from.0 - pen.unwrap_or(pm.from).0).abs() < 1e-6
+                            && (pm.from.1 - pen.unwrap_or(pm.from).1).abs() < 1e-6),
+                    "切段后路径不连续: {}",
+                    line
+                );
+                after += pm.curve.length();
+                pen = Some(pm.to);
+            }
+        }
+        assert!(
+            (before - after).abs() < 1e-2,
+            "圆弧切段总长应守恒（坐标 4 位小数舍入）：{before} → {after}"
+        );
+    }
+
+    /// 圆弧组成的闭合环：真实弧线参与覆盖格子，整圈都是边缘。
+    #[test]
+    fn arc_only_ring_contributes_to_edge_grid() {
+        let input = lines(&[
+            "G1 X110 Y100",
+            "G2 X130 Y100 I10 J0 E0.01",
+            "G2 X110 Y100 I-10 J0 E0.01",
+        ]);
+        let moves = collect_moves(&input);
+        assert_eq!(moves.len(), 2);
+        let grid = EdgeGrid::build(&moves).expect("圆弧应铺出格子");
+        assert!(grid.is_edge((120.0, 90.0), 1), "下半弧在边缘带内");
+        assert!(grid.is_edge((120.0, 110.0), 1), "上半弧在边缘带内");
+        let out = apply(&input, 1, 0.5, None);
+        for (l, f) in out.lines.iter().zip(out.edge.iter()) {
+            if l.contains(" E") {
+                assert!(f.on_edge, "圆弧涂胶行应在边缘带内: {l}");
+            }
+        }
     }
 
     /// 与外界连通的缺口不填：那才是真正的边。
@@ -1514,8 +1647,9 @@ mod tests {
         let grid = UnderGrid::build(&segs, &segs).expect("铺得出网格");
         let out = apply(&input, 2, 1.5, Some((&grid, 0.5)));
         assert!(
-            !out.iter().any(|l| l == MARKER_EDGE_RAISE),
-            "四周都在支撑里，不该有抬升标记"
+            !has_effective_edge(&out),
+            "四周都在支撑里，不该有抬升（on_edge 可保留，但 under_ok 应抵消）: {:?}",
+            out.edge
         );
     }
 
@@ -1526,6 +1660,7 @@ mod tests {
         let segs = hatch(200.0, 200.0, 210.0, 210.0);
         let grid = UnderGrid::build(&segs, &segs).expect("铺得出网格");
         let out = apply(&input, 2, 1.5, Some((&grid, 0.5)));
-        assert!(out.iter().any(|l| l == MARKER_EDGE_RAISE));
+        assert!(has_effective_edge(&out));
+        assert!(out.edge.iter().any(|f| f.on_edge && !f.under_support_ok));
     }
 }

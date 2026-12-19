@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "6eec356ae3c36a0c",
+  "revision": "1c58d0977b634e5c",
   "publishedAt": "2026-12-19T12:51:34Z",
   "brands": [
     {
@@ -2727,14 +2727,14 @@
         "configKey": "GlueInterModelLiftHeight",
         "tomlKey": "glue_inter_model_lift_height",
         "jsonKey": "glue_inter_model_lift_height",
-        "label": "涂胶区域间Z轴抬升高度",
-        "labelEn": "Z lift between glue areas",
-        "labelJa": "塗布領域間の Z リフト",
-        "labelTw": "塗膠區域間 Z 軸抬升高度",
-        "desc": "换涂胶区域和段间跳转时的抬笔高度。",
-        "descEn": "Pen lift height when switching glue areas and jumping between segments.",
-        "descJa": "塗布領域の切り替えや区間間の移動でペンを上げる高さ。",
-        "descTw": "換塗膠區域和段間跳轉時的抬筆高度。",
+        "label": "模型间与空驶抬升高度",
+        "labelEn": "Model and travel lift height",
+        "labelJa": "モデル間と移動のリフト高さ",
+        "labelTw": "模型間與空駛抬升高度",
+        "desc": "压模型保护和段间空驶共用的抬笔净空高度。",
+        "descEn": "Pen clearance shared by model-over lift and travel between segments.",
+        "descJa": "モデル上の保護と区間間の移動で共有するペンの逃げ高さ。",
+        "descTw": "壓模型保護和段間空駛共用的抬筆淨空高度。",
         "tomlComment": "模型间/段间跳转Z抬升高度(mm) 范围:2~5",
         "valueType": "float",
         "uiComponent": "number",
@@ -2742,8 +2742,8 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 2.0,
-          "sectionId": "z_lift"
+          "order": 6.0,
+          "sectionId": "glue_height"
         },
         "min": 2.0,
         "max": 5.0,
@@ -4915,10 +4915,10 @@
         "labelEn": "Edge band lines",
         "labelJa": "エッジ帯の本数",
         "labelTw": "邊緣帶條數",
-        "desc": "贴边那几段抬笔，按最靠外的涂胶线条数算，0 关闭。",
+        "desc": "贴边最靠外的几条涂胶线抬笔，按条数算，0 关闭。",
         "descEn": "Lift the pen on the outermost glue lines, counted in lines; 0 turns it off.",
         "descJa": "最も外側の塗布线から数本ぶんペンを持ち上げます。0 で無効。",
-        "descTw": "貼邊那幾段抬筆，按最外側的塗膠線條數算，0 關閉。",
+        "descTw": "貼邊最靠外的幾條塗膠線抬筆，按條數算，0 關閉。",
         "tomlComment": "边缘带条数 范围:0~6",
         "valueType": "int",
         "uiComponent": "number",
@@ -4926,8 +4926,8 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 6.0,
-          "sectionId": "glue_ironing"
+          "order": 2.0,
+          "sectionId": "glue_height"
         },
         "min": 0.0,
         "max": 6.0,
@@ -4983,8 +4983,8 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 6.5,
-          "sectionId": "glue_ironing"
+          "order": 3.0,
+          "sectionId": "glue_height"
         },
         "min": 0.0,
         "max": 20.0,
@@ -5029,10 +5029,10 @@
         "labelEn": "Enable edge support skip",
         "labelJa": "エッジ帯のサポートスキップを有効にする",
         "labelTw": "啟用邊緣帶支撐免抬",
-        "desc": "开启后按余量阈值跳过支撑面的抬笔。",
-        "descEn": "On: skip the lift over supports by the margin threshold.",
-        "descJa": "オンにすると余量しきい値でサポート面の持ち上げをスキップします。",
-        "descTw": "開啟後按餘量閾值跳過支撐面的抬筆。",
+        "desc": "下方支撑够远时免抬边缘段，不取消压模型抬升。",
+        "descEn": "Skips edge lift over supported areas; never cancels model lift.",
+        "descJa": "サポートが十分離れていればエッジの持ち上げを省略。モデルの持ち上げは解除しません。",
+        "descTw": "下方支撐夠遠時免抬邊緣段，不取消壓模型抬升。",
         "tomlComment": "启用边缘带支撑免抬",
         "valueType": "bool",
         "uiComponent": "switch",
@@ -5040,8 +5040,8 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 6.65,
-          "sectionId": "glue_ironing"
+          "order": 4.0,
+          "sectionId": "glue_height"
         },
         "min": null,
         "max": null,
@@ -5071,10 +5071,10 @@
         "labelEn": "Edge support skip margin",
         "labelJa": "エッジ帯サポートスキップの余量",
         "labelTw": "邊緣帶支撐免抬餘量",
-        "desc": "开关开启时才生效；0 是合法阈值，不再表示跟随旧设置。",
-        "descEn": "Active only when the switch is on; 0 is a real threshold, not 'follow previous'.",
-        "descJa": "スイッチがオンのときだけ有効。0 は実数値のしきい値で、旧設定に従うではありません。",
-        "descTw": "開關開啟時才生效；0 是合法閾值，不再表示跟隨舊設定。",
+        "desc": "开关开启时生效；离下方支撑边界超过这个值才免抬，0 也生效。",
+        "descEn": "Active when the switch is on; skip only beyond this distance from the support edge; 0 is valid.",
+        "descJa": "スイッチがオンのとき有効。サポート境界からこの距離を超えたときだけ省略し、0 も有効。",
+        "descTw": "開關開啟時生效；離下方支撐邊界超過這個值才免抬，0 也生效。",
         "tomlComment": "边缘带支撑免抬(mm) 范围:0~2",
         "valueType": "float",
         "uiComponent": "number",
@@ -5082,15 +5082,19 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 6.7,
-          "sectionId": "glue_ironing"
+          "order": 5.0,
+          "sectionId": "glue_height"
         },
         "min": 0.0,
         "max": 2.0,
         "step": 0.05,
         "unit": "mm",
-        "parentKey": null,
-        "showWhen": null,
+        "parentKey": "wiping.glue_edge_skip_enabled",
+        "showWhen": {
+          "key": "wiping.glue_edge_skip_enabled",
+          "op": "eq",
+          "value": true
+        },
         "choices": [],
         "variantMode": null,
         "machineFilter": [],
@@ -5113,10 +5117,10 @@
         "labelEn": "Glue only at model contact",
         "labelJa": "モデル接触領域のみに塗布",
         "labelTw": "僅在模型接觸區域塗膠",
-        "desc": "开启后只涂模型实际压住的支撑区域，不按顶部层数整层涂。",
-        "descEn": "On: glue only where the model presses the support, not whole top layers.",
-        "descJa": "オンにすると、モデルが接するサポート領域のみに塗布し、上部の層数で一括塗布しません。",
-        "descTw": "開啟後只塗模型實際壓住的支撐區域，不按頂部層數整層塗。",
+        "desc": "开启后只涂模型压住的支撑区域，并启用压模型抬升。",
+        "descEn": "On: glue only where the model presses support, and enable model-over lift.",
+        "descJa": "オンにするとモデルが接するサポートのみ塗布し、モデル上の持ち上げ判定も有効になります。",
+        "descTw": "開啟後只塗模型壓住的支撐區域，並啟用壓模型抬升。",
         "tomlComment": "仅在模型接触区域涂胶",
         "valueType": "bool",
         "uiComponent": "switch",
@@ -5124,8 +5128,8 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 6.72,
-          "sectionId": "glue_ironing"
+          "order": 1.0,
+          "sectionId": "glue_height"
         },
         "min": null,
         "max": null,
@@ -7595,6 +7599,18 @@
             "order": 0.0
           },
           {
+            "id": "glue_height",
+            "label": "涂胶高度与避让",
+            "labelEn": "Glue height and avoidance",
+            "labelJa": "塗布高さと回避",
+            "labelTw": "塗膠高度與避讓",
+            "description": "落笔、边缘抬升、压模型抬升与空驶高度；支撑免抬只取消边缘档。",
+            "descriptionEn": "Land, edge, model and travel heights; support skip only cancels edge lift.",
+            "descriptionJa": "着地・エッジ・モデル・移動の高さ。サポートスキップはエッジのみ解除。",
+            "descriptionTw": "落筆、邊緣抬升、壓模型抬升與空駛高度；支撐免抬只取消邊緣檔。",
+            "order": 0.5
+          },
+          {
             "id": "glue_z_compensation",
             "label": "涂胶方向补偿",
             "labelEn": "Glue Z compensation",
@@ -8015,6 +8031,28 @@
                 "paramKey": "wiping.ironing_keepout_mode"
               },
               {
+                "id": "item_wiping_min_support_interface_enabled",
+                "paramKey": "wiping.min_support_interface_enabled"
+              },
+              {
+                "id": "item_wiping_glue_sparse_ratio",
+                "paramKey": "wiping.glue_sparse_ratio"
+              }
+            ],
+            "component": null,
+            "showWhen": null,
+            "layout": null,
+            "width": null,
+            "visible": null
+          },
+          {
+            "id": "glue_height",
+            "items": [
+              {
+                "id": "item_wiping_glue_contact_region_only",
+                "paramKey": "wiping.glue_contact_region_only"
+              },
+              {
                 "id": "item_wiping_glue_edge_lines",
                 "paramKey": "wiping.glue_edge_lines"
               },
@@ -8031,16 +8069,8 @@
                 "paramKey": "wiping.glue_edge_skip_margin"
               },
               {
-                "id": "item_wiping_glue_contact_region_only",
-                "paramKey": "wiping.glue_contact_region_only"
-              },
-              {
-                "id": "item_wiping_min_support_interface_enabled",
-                "paramKey": "wiping.min_support_interface_enabled"
-              },
-              {
-                "id": "item_wiping_glue_sparse_ratio",
-                "paramKey": "wiping.glue_sparse_ratio"
+                "id": "item_wiping_glue_inter_model_lift_height",
+                "paramKey": "wiping.glue_inter_model_lift_height"
               }
             ],
             "component": null,
@@ -8341,10 +8371,6 @@
               {
                 "id": "item_wiping_glue_z_lift_height_first_layers",
                 "paramKey": "wiping.glue_z_lift_height_first_layers"
-              },
-              {
-                "id": "item_wiping_glue_inter_model_lift_height",
-                "paramKey": "wiping.glue_inter_model_lift_height"
               },
               {
                 "id": "item_wiping_swap_hop_height",

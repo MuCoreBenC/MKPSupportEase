@@ -13,6 +13,7 @@
 
 use std::collections::HashMap;
 
+use super::arc_geom::parse_motion;
 use super::contact_region::{Capsule, ContactIndex};
 
 /// 同面判据的额外容差（mm）：浮点误差与打印网格的细缝。
@@ -187,36 +188,20 @@ impl FaceMap {
         None
     }
 
-    /// 一段涂胶（emit 段内的 G-code 行）归属的面片：沿线采样取众数；落空返回 `None`。
+    /// 一段涂胶（emit 段内的 G-code 行）归属的面片：沿真实曲线（直线/圆弧）采样取众数；落空返回 `None`。
     pub(crate) fn face_of_segment(&self, lines: &[String]) -> Option<usize> {
         let mut counts: HashMap<usize, usize> = HashMap::new();
         let mut pen: Option<(f64, f64)> = None;
         for line in lines {
-            let t = line.trim();
-            if !(t.starts_with("G1 ") || t.starts_with("G2 ") || t.starts_with("G3 "))
-                || t.starts_with("G1 F")
-            {
+            let Some(pm) = parse_motion(pen, line.trim()) else {
+                continue;
+            };
+            pen = Some(pm.to);
+            if pm.arc_parse_failed {
                 continue;
             }
-            let bytes = t.as_bytes();
-            let x = crate::gcode::extract_coord(bytes, b'X');
-            let y = crate::gcode::extract_coord(bytes, b'Y');
-            if x.is_none() && y.is_none() {
-                continue;
-            }
-            let to = (
-                x.unwrap_or_else(|| pen.map(|p| p.0).unwrap_or(0.0)),
-                y.unwrap_or_else(|| pen.map(|p| p.1).unwrap_or(0.0)),
-            );
-            let from = pen.unwrap_or(to);
-            pen = Some(to);
-            let len = ((to.0 - from.0).powi(2) + (to.1 - from.1).powi(2)).sqrt();
-            let steps = ((len / SAMPLE_MM).ceil() as usize).clamp(1, 512);
-            for k in 0..=steps {
-                let t = k as f64 / steps as f64;
-                let px = from.0 + (to.0 - from.0) * t;
-                let py = from.1 + (to.1 - from.1) * t;
-                if let Some(fid) = self.patch_at(px, py) {
+            for p in pm.curve.sample_points(SAMPLE_MM, 512) {
+                if let Some(fid) = self.patch_at(p.0, p.1) {
                     *counts.entry(fid).or_insert(0) += 1;
                 }
             }

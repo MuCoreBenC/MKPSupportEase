@@ -22,6 +22,7 @@ mod delete_wipe;
 mod edge_band;
 mod glue_block;
 mod glue_group;
+mod glue_height;
 mod glue_pacing;
 mod ironing_facts;
 pub(crate) mod metadata;
@@ -50,9 +51,7 @@ pub(crate) use glue_block::{
 use std::collections::HashMap;
 
 use crate::diag::PostprocError;
-use crate::gcode::{
-    extract_coord, format_e, has_slicer_comment_prefix, match_slicer_comment, math_round,
-};
+use crate::gcode::{format_e, has_slicer_comment_prefix, match_slicer_comment, math_round};
 use crate::ir::{Ir, num_strip};
 use crate::postproc::path_role::{PathFact, PathOrigin};
 
@@ -196,6 +195,9 @@ pub struct Pass1Output {
 ///
 /// 层首没有笔位时起点取终点本身（零长度）：不编造「从床原点走来」的那一段。
 /// 两个轴都给不出坐标时返回 `None`（这条移动不参与覆盖）。
+/// 生产路径 2026-12-19 起由 [`arc_geom::parse_motion`] 统一推进（含圆弧）；
+/// 这里只保留给单测验证直线笔位口径。
+#[cfg(test)]
 fn step_pen(
     pen: Option<(f64, f64)>,
     x: Option<f64>,
@@ -569,21 +571,25 @@ pub fn first_pass(
             in_support = crate::gcode::is_support_material_feature(trimmed);
         }
         if edge_skip_enabled && class == LineClass::Motion && !trimmed.contains("G1 F") {
-            let bytes = trimmed.as_bytes();
-            let x = extract_coord(bytes, b'X');
-            let y = extract_coord(bytes, b'Y');
-            let e = extract_coord(bytes, b'E');
             /*
-             * 笔位每一条移动都推进（含空走）；只有挤出（E>0）才铺覆盖。
-             *
-             * 两件事必须分开：位置记录的是「笔在哪」，覆盖记录的是「哪里落过料」。
-             * 合在一起就会拿空走之前的旧位置当下一段的起点，凭空连出并不存在的覆盖。
+             * 笔位每一条 G1/G2/G3 平面移动都推进（含空走）；只有挤出（E>0）才铺覆盖。
+             * 圆弧按真实弧线等弧长采样成若干小段写进覆盖（不再拿起终点当直线），
+             * 否则下方支撑覆盖会把圆弧下面算错。
              */
-            if let Some((from, to)) = step_pen(pen_xy, x, y) {
-                if e.is_some_and(|v| v > 0.0) {
-                    layer_moves.push((from.0, from.1, to.0, to.1, in_support));
+            if let Some(pm) = arc_geom::parse_motion(pen_xy, trimmed) {
+                pen_xy = Some(pm.to);
+                if pm.e.is_some_and(|v| v > 0.0) {
+                    if pm.curve.is_arc() && !pm.arc_parse_failed {
+                        let pts = pm.curve.sample_points(0.25, 4000);
+                        for w in pts.windows(2) {
+                            layer_moves.push((w[0].0, w[0].1, w[1].0, w[1].1, in_support));
+                        }
+                    } else if (pm.to.0 - pm.from.0).abs() > 1e-9
+                        || (pm.to.1 - pm.from.1).abs() > 1e-9
+                    {
+                        layer_moves.push((pm.from.0, pm.from.1, pm.to.0, pm.to.1, in_support));
+                    }
                 }
-                pen_xy = Some(to);
             }
         }
 
@@ -1398,7 +1404,7 @@ pub fn first_pass(
                 None
             };
             let under_ref = under_cfg.as_ref().map(|(grid, mm)| (grid, *mm));
-            let banded: Option<Vec<String>> = if iface.is_empty() {
+            let banded: Option<edge_band::PathBlock> = if iface.is_empty() {
                 None
             } else {
                 Some(edge_band::apply(
@@ -1408,17 +1414,18 @@ pub fn first_pass(
                     under_ref,
                 ))
             };
-            let base_iface: &[String] = banded.as_deref().unwrap_or(&iface);
+            let base_block = banded.unwrap_or_else(|| edge_band::PathBlock::unchanged(&iface));
+            let base_iface: &edge_band::PathBlock = &base_block;
 
             /*
              * 仅接触区涂胶：先按支撑面层（last_layer_height）向上找真实接触的模型层裁剪，
-             * 再让边缘带在保留路径上插标记；被删段不再留下 EDGE 标记与空的 Z 升降。
+             * 再让边缘带在保留路径上给出结构化边缘事实；被删段不再留下空的 Z 升降。
              * 开关关着时保持原有顺序与 base_iface 原样，输出逐字节不变。
              * 底面涂胶是独立的一层，沿用未裁剪的 base_iface，不受本开关影响。
              */
             /* 支撑面面片（只由接触区开启路径使用；关闭时保持 None，输出零差异） */
             let mut layer_faces: Option<support_face::FaceMap> = None;
-            let clipped_banded: Option<Vec<String>> = if ir_data.glue.contact_region_only {
+            let clipped_banded: Option<edge_band::PathBlock> = if ir_data.glue.contact_region_only {
                 let idx = contact_index
                     .as_ref()
                     .expect("仅在模型接触区域涂胶开启时预扫描索引必已建立");
@@ -1429,7 +1436,7 @@ pub fn first_pass(
                     ir_data.machine.nozzle_diameter,
                 );
                 Some(if clipped.is_empty() {
-                    clipped
+                    edge_band::PathBlock::empty()
                 } else {
                     layer_faces = support_face::FaceMap::build(idx, last_layer_height);
                     edge_band::apply_contact(
@@ -1442,10 +1449,10 @@ pub fn first_pass(
             } else {
                 None
             };
-            let layer_iface: &[String] = clipped_banded.as_deref().unwrap_or(base_iface);
+            let layer_iface: &edge_band::PathBlock = clipped_banded.as_ref().unwrap_or(base_iface);
 
             // 底面涂胶：主涂胶前深拷贝 iface（write_glue_lines 会改输入）
-            let mut bottom_glue_iface_copy: Option<Vec<String>> = None;
+            let mut bottom_glue_iface_copy: Option<edge_band::PathBlock> = None;
             if ir_data.state.glue_bottom_enabled && last_layer_height > 0.0 {
                 let skip = ir_data.state.glue_bottom_dedup_mode == "dedup"
                     && ir_data
@@ -1453,7 +1460,7 @@ pub fn first_pass(
                         .support_layer_z_set
                         .contains_key(&layer_key(last_layer_height - layer_thickness));
                 if !skip {
-                    bottom_glue_iface_copy = Some(base_iface.to_vec());
+                    bottom_glue_iface_copy = Some(base_iface.clone());
                 }
             }
 

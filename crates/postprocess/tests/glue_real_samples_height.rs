@@ -1,0 +1,281 @@
+//! 真实样本逐块验收（51968.2 三份：223005 / 223324 / 223613）。
+//!
+//! 运行：`MKP_HEIGHT_SAMPLES=1 cargo test -p mkpse-postprocess --test glue_real_samples_height -- --nocapture`
+//! 样本目录可用 `MKP_HEIGHT_SAMPLE_DIR` 覆盖（缺省 `~/Library/Application Support/SupportEase/user/gcode_history/2026-12-19`）。
+//! 缺样本时跳过，不阻塞 CI。
+//!
+//! 验收口径与 `docs/GLUE-HEIGHT-STATE-MACHINE.md` 的机械性决策表一致：
+//! - 圆弧后的 G1 从圆弧真实终点起算，旧产物的两条假斜线消失；
+//! - 边缘抬起只受「边缘带开 + 未被支撑免抬抵消」决定；
+//! - 压模型判定按真实圆弧采样，不再把边界弧误抬到模型间档；
+//! - 段间空驶统一 Hop，空驶结束进入涂胶必须落回该段目标档（不能停在 Hop）；
+//! - 关掉边缘带（EdgeLines=0/EdgeLift=0）不再让后续圆弧悬空。
+
+use std::path::{Path, PathBuf};
+
+use postprocess::diag::CancelToken;
+use postprocess::ir::Ir;
+use postprocess::postproc::cancel::DEFAULT_CANCEL_CHECK_INTERVAL;
+use postprocess::postproc::pass1::first_pass;
+
+mod common;
+
+fn sample_dir() -> PathBuf {
+    std::env::var("MKP_HEIGHT_SAMPLE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| {
+            PathBuf::from(
+                "/Users/wzy/Library/Application Support/SupportEase/user/gcode_history/2026-12-19",
+            )
+        })
+}
+
+fn read_case(dir: &Path, stem: &str) -> Option<(Vec<String>, Ir)> {
+    let original = dir.join(format!("{stem}_original.gcode"));
+    let meta = dir.join(format!("{stem}_meta.json"));
+    if !original.is_file() || !meta.is_file() {
+        return None;
+    }
+    let content: Vec<String> = std::fs::read_to_string(&original)
+        .ok()?
+        .lines()
+        .map(|s| s.to_string())
+        .collect();
+    let meta_json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&meta).ok()?).ok()?;
+    let ir: Ir = serde_json::from_value(meta_json["detail"]["snapshot"]["ir"].clone()).ok()?;
+    Some((content, ir))
+}
+
+fn run_ir(content: &[String], ir: &mut Ir) -> Vec<String> {
+    common::install_tables();
+    let toml_machine = ir.machine.machine_type.clone();
+    let mut progress = |_pct: f64, _msg: String| {};
+    first_pass(
+        content,
+        ir,
+        &toml_machine,
+        &mut progress,
+        &CancelToken::new(),
+        DEFAULT_CANCEL_CHECK_INTERVAL,
+    )
+    .expect("first_pass 失败")
+    .lines
+}
+
+fn paint_blocks(lines: &[String]) -> Vec<Vec<String>> {
+    let mut out = Vec::new();
+    let mut cur: Option<Vec<String>> = None;
+    for l in lines {
+        let t = l.trim();
+        if t.starts_with(";MKP_BEGIN paint") {
+            cur = Some(vec![l.clone()]);
+            continue;
+        }
+        if t.starts_with(";MKP_END paint") {
+            if let Some(b) = cur.take() {
+                out.push(b);
+            }
+            continue;
+        }
+        if let Some(b) = cur.as_mut() {
+            b.push(l.clone());
+        }
+    }
+    out
+}
+
+fn block_by_paint_z(blocks: &[Vec<String>], z: f64) -> Option<&Vec<String>> {
+    let needle = format!("z={z}");
+    blocks.iter().find(|b| {
+        b.first()
+            .is_some_and(|l| l.starts_with(";MKP_BEGIN paint") && l.contains(&needle))
+    })
+}
+
+/// 块内每条会动的 G1/G2/G3 行按其最近一次 `G1 Z` 计数的分布。
+fn move_height_hist(block: &[String]) -> std::collections::BTreeMap<String, usize> {
+    let mut hist = std::collections::BTreeMap::new();
+    let mut cur_z = String::from("?");
+    for l in block {
+        let t = l.trim();
+        if let Some(v) = t.strip_prefix("G1 Z") {
+            cur_z = v.to_string();
+        } else if (t.starts_with("G1 ") || t.starts_with("G2 ") || t.starts_with("G3 "))
+            && !t.starts_with("G1 F")
+        {
+            *hist.entry(cur_z.clone()).or_default() += 1;
+        }
+    }
+    hist
+}
+
+fn keys(hist: &std::collections::BTreeMap<String, usize>) -> Vec<&str> {
+    hist.keys().map(String::as_str).collect()
+}
+
+/// 某条 XY 行实际执行的 Z（最近一次 `G1 Z`）。
+fn z_at(block: &[String], needle: &str) -> Option<f64> {
+    let mut z = None;
+    for l in block {
+        let t = l.trim();
+        if let Some(v) = t.strip_prefix("G1 Z") {
+            if let Ok(v) = v.parse::<f64>() {
+                z = Some(v);
+            }
+        } else if t.contains(needle) {
+            return z;
+        }
+    }
+    None
+}
+
+fn assert_z(block: &[String], needle: &str, want: f64, what: &str, stem: &str) {
+    let got = z_at(block, needle);
+    assert!(
+        got.is_some_and(|z| (z - want).abs() < 1e-6),
+        "{stem}: {what} ({needle}) 应为 Z={want}，实际 {got:?}"
+    );
+}
+
+#[test]
+fn three_51968_2_samples_have_clean_arc_paths_and_expected_heights() {
+    if std::env::var("MKP_HEIGHT_SAMPLES").ok().as_deref() != Some("1") {
+        return;
+    }
+    let dir = sample_dir();
+    let mut checked = 0;
+
+    for stem in [
+        "51968.2_20261219_223005",
+        "51968.2_20261219_223324",
+        "51968.2_20261219_223613",
+    ] {
+        let Some((content, mut ir)) = read_case(&dir, stem) else {
+            println!("跳过：缺少样本 {stem} @ {}", dir.display());
+            continue;
+        };
+        let edge_on = ir.glue.edge_lines > 0 && ir.glue.edge_lift > 0.0;
+        let skip_on = ir.glue.edge_skip_enabled == Some(true);
+        let edge_active = edge_on && !skip_on;
+
+        let out = run_ir(&content, &mut ir);
+        checked += 1;
+
+        /* 1) 圆弧后的 G1 不能再被按旧坐标切成假弦（旧产物里的两条斜线）。 */
+        for phantom in ["X119.335 Y108.918", "X119.237 Y109.064"] {
+            assert!(
+                !out.iter().any(|l| l.contains(phantom)),
+                "{stem}: 不应再出现假斜线 {phantom}"
+            );
+        }
+
+        let blocks = paint_blocks(&out);
+        assert_eq!(
+            blocks.len(),
+            18,
+            "{stem}: paint 块数应与 glueLayerCount 一致"
+        );
+
+        /* 2) z=1.3：允许的高度只有 land(5.15)/edge(5.65)/Hop(7.4)；
+         *    免抬开或边缘带关时不得出现 5.65；Hop 只允许段间空驶，最多 2 条。 */
+        let b13 = block_by_paint_z(&blocks, 1.3).expect("应有 paint z=1.3 块");
+        let h13 = move_height_hist(b13);
+        assert!(
+            keys(&h13)
+                .iter()
+                .all(|k| ["5.15", "5.65", "7.4", "?"].contains(k)),
+            "{stem} z=1.3 非法高度: {h13:?}"
+        );
+        if edge_active {
+            assert!(
+                h13.get("5.65").copied().unwrap_or(0) > 0,
+                "{stem} z=1.3 边缘抬升应生效: {h13:?}"
+            );
+        } else {
+            assert!(
+                !h13.contains_key("5.65"),
+                "{stem} z=1.3 不应出现边缘抬升: {h13:?}"
+            );
+        }
+        assert!(
+            h13.get("7.4").copied().unwrap_or(0) <= 2,
+            "{stem} z=1.3 7.4 只应是段间空驶: {h13:?}"
+        );
+
+        /* 3) z=1.5：跳转后弧段不能停在 Hop(7.6)；允许 land/edge/Hop，Hop ≤ 2。 */
+        let b15 = block_by_paint_z(&blocks, 1.5).expect("应有 paint z=1.5 块");
+        let h15 = move_height_hist(b15);
+        assert!(
+            keys(&h15)
+                .iter()
+                .all(|k| ["5.35", "5.85", "7.6", "?"].contains(k)),
+            "{stem} z=1.5 非法高度: {h15:?}"
+        );
+        if edge_active {
+            assert!(
+                h15.get("5.85").copied().unwrap_or(0) > 0,
+                "{stem} z=1.5 边缘抬升应生效: {h15:?}"
+            );
+        } else {
+            assert!(
+                !h15.contains_key("5.85"),
+                "{stem} z=1.5 不应出现边缘抬升: {h15:?}"
+            );
+        }
+        assert!(
+            h15.get("7.6").copied().unwrap_or(0) <= 2,
+            "{stem} z=1.5 7.6 只应是段间空驶: {h15:?}"
+        );
+
+        /* 4) z=1.7：旧弦误判的边界弧不再被顶到 7.8；7.8 只允许段间空驶 ≤ 2。 */
+        let b17 = block_by_paint_z(&blocks, 1.7).expect("应有 paint z=1.7 块");
+        let h17 = move_height_hist(b17);
+        assert!(
+            keys(&h17)
+                .iter()
+                .all(|k| ["5.55", "6.05", "7.8", "?"].contains(k)),
+            "{stem} z=1.7 非法高度: {h17:?}"
+        );
+        if edge_active {
+            assert!(
+                h17.get("6.05").copied().unwrap_or(0) > 0,
+                "{stem} z=1.7 边缘抬升应生效: {h17:?}"
+            );
+        } else {
+            assert!(
+                !h17.contains_key("6.05"),
+                "{stem} z=1.7 不应出现边缘抬升: {h17:?}"
+            );
+        }
+        assert!(
+            h17.get("7.8").copied().unwrap_or(0) <= 2,
+            "{stem} z=1.7 7.8 只应是段间空驶: {h17:?}"
+        );
+
+        /* 5) z=2.3：涂胶弧按 Land(6.15)；段间空驶统一 Hop(8.4)，三种设置结果一致。 */
+        let b23 = block_by_paint_z(&blocks, 2.3).expect("应有 paint z=2.3 块");
+        let h23 = move_height_hist(b23);
+        assert!(
+            keys(&h23).iter().all(|k| ["6.15", "8.4", "?"].contains(k)),
+            "{stem} z=2.3 非法高度: {h23:?}"
+        );
+        assert_eq!(
+            h23.get("8.4").copied().unwrap_or(0),
+            6,
+            "{stem} z=2.3 段间空驶数应一致: {h23:?}"
+        );
+        assert!(
+            h23.get("6.15").copied().unwrap_or(0) >= 20,
+            "{stem} z=2.3 绝大多数涂胶移动应落在 Land: {h23:?}"
+        );
+        assert_z(b23, "G1 X120.921 Y105.93", 8.4, "z=2.3 段间空驶", stem);
+        println!("{stem}: 18 块 · z=1.3 {h13:?} · z=1.5 {h15:?} · z=1.7 {h17:?} · z=2.3 {h23:?}");
+    }
+
+    assert!(
+        checked > 0 || std::env::var("MKP_HEIGHT_SAMPLE_DIR").is_ok(),
+        "没有可用样本: {}",
+        dir.display()
+    );
+}

@@ -36,7 +36,7 @@ use std::collections::HashMap;
 use crate::gcode::{MARKER_ZJUMP_START, extract_coord, format_float, has_slicer_comment_prefix};
 
 use super::ZKey;
-use super::arc_geom::{ArcPath, from_gcode};
+use super::arc_geom::{ArcPath, Curve, from_gcode};
 
 /// 采样步长（mm）。与 `edge_band` 同一量级，足够抓住接触区边界。
 const SAMPLE_MM: f64 = 0.1;
@@ -373,18 +373,10 @@ enum Item {
     Extrude(Move),
 }
 
-enum Curve {
-    Line,
-    Arc(ArcPath),
-}
-
 struct Move {
     from: (f64, f64),
-    to: (f64, f64),
     e: f64,
     curve: Curve,
-    /// 圆弧方向（G2 顺时针）；直线恒 false。
-    clockwise: bool,
 }
 
 fn parse_items(iface: &[String]) -> Vec<Item> {
@@ -413,28 +405,22 @@ fn parse_items(iface: &[String]) -> Vec<Item> {
         let from = pen.unwrap_or(to);
         let e = extract_e(t);
         let mut end = to;
-        let mut curve = Curve::Line;
-        let mut clockwise = false;
+        let mut curve: Option<Curve> = None;
         if is_arc {
-            clockwise = t.starts_with("G2 ");
+            let clockwise = t.starts_with("G2 ");
             let i = extract_coord(bytes, b'I');
             let j = extract_coord(bytes, b'J');
             let turns = extract_coord(bytes, b'P');
             if let Some(arc) = from_gcode(from, x, y, i, j, clockwise, turns) {
                 end = arc.end;
-                curve = Curve::Arc(arc);
+                curve = Some(Curve::Arc(arc));
             }
         }
+        let curve = curve.unwrap_or(Curve::Line { from, to: end });
         pen = Some(end);
         /* 带 E 且非负的移动是涂胶路径（Support ironing 的 `E0` 也在此列）；无 E 或负 E 是空走/退刀 */
         match e.filter(|v| *v >= 0.0) {
-            Some(e) => items.push(Item::Extrude(Move {
-                from,
-                to: end,
-                e,
-                curve,
-                clockwise,
-            })),
+            Some(e) => items.push(Item::Extrude(Move { from, e, curve })),
             None => items.push(Item::Travel),
         }
     }
@@ -540,10 +526,7 @@ pub(crate) fn clip_iface(
                         out.push(MARKER_ZJUMP_START.to_string());
                         out.push(travel_move(start));
                     }
-                    match &m.curve {
-                        Curve::Arc(a) => out.push(a.sub_move_line(t0, t1, e_part, m.clockwise)),
-                        Curve::Line => out.push(g1_move(point_at(m, t1), e_part)),
-                    }
+                    out.push(m.curve.sub_move_line(t0, t1, e_part));
                     open = t1 >= 1.0 - EPS_T;
                 }
             }
@@ -556,10 +539,7 @@ pub(crate) fn clip_iface(
 }
 
 fn point_at(m: &Move, t: f64) -> (f64, f64) {
-    match &m.curve {
-        Curve::Line => lerp(m.from, m.to, t),
-        Curve::Arc(a) => a.point_at(t),
-    }
+    m.curve.point_at(t)
 }
 
 /// 一条挤出移动上落在接触区的参数区间列表（已按 t 升序、互不重叠）。
@@ -569,10 +549,7 @@ fn contact_intervals(
     support_z: f64,
     support_half: f64,
 ) -> Vec<(f64, f64)> {
-    let len = match &m.curve {
-        Curve::Line => dist(m.from, m.to),
-        Curve::Arc(a) => a.len,
-    };
+    let len = m.curve.length();
     if len <= 1e-9 {
         return if above_material_is_model(m.from, index, support_z, support_half) {
             vec![(0.0, 1.0)]
@@ -677,10 +654,6 @@ fn dist(a: (f64, f64), b: (f64, f64)) -> f64 {
     ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt()
 }
 
-fn lerp(a: (f64, f64), b: (f64, f64), t: f64) -> (f64, f64) {
-    (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)
-}
-
 fn point_seg_dist(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
     let vx = b.0 - a.0;
     let vy = b.1 - a.1;
@@ -694,10 +667,6 @@ fn point_seg_dist(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
 
 fn travel_move(p: (f64, f64)) -> String {
     format!("G1 X{} Y{}", format_float(p.0), format_float(p.1))
-}
-
-fn g1_move(p: (f64, f64), e: f64) -> String {
-    format!("G1 X{} Y{} E{:.5}", format_float(p.0), format_float(p.1), e)
 }
 
 /// 取 `G1`/`G2`/`G3` 行里的 E 值（`E.01111` 省前导零的写法一并认），与 `edge_band::extract_e` 同口径。
@@ -761,10 +730,8 @@ mod tests {
     fn line_move(from: (f64, f64), to: (f64, f64), e: f64) -> Move {
         Move {
             from,
-            to,
             e,
-            curve: Curve::Line,
-            clockwise: false,
+            curve: Curve::Line { from, to },
         }
     }
 

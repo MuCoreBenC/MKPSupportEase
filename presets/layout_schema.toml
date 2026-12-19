@@ -219,6 +219,21 @@ id = 'item_wiping_ironing_keepout_mode'
 paramKey = 'wiping.ironing_keepout_mode'
 
 [[tabs.sections.items]]
+id = 'item_wiping_min_support_interface_enabled'
+paramKey = 'wiping.min_support_interface_enabled'
+
+[[tabs.sections.items]]
+id = 'item_wiping_glue_sparse_ratio'
+paramKey = 'wiping.glue_sparse_ratio'
+
+[[tabs.sections]]
+id = 'glue_height'
+
+[[tabs.sections.items]]
+id = 'item_wiping_glue_contact_region_only'
+paramKey = 'wiping.glue_contact_region_only'
+
+[[tabs.sections.items]]
 id = 'item_wiping_glue_edge_lines'
 paramKey = 'wiping.glue_edge_lines'
 
@@ -235,16 +250,8 @@ id = 'item_wiping_glue_edge_skip_margin'
 paramKey = 'wiping.glue_edge_skip_margin'
 
 [[tabs.sections.items]]
-id = 'item_wiping_glue_contact_region_only'
-paramKey = 'wiping.glue_contact_region_only'
-
-[[tabs.sections.items]]
-id = 'item_wiping_min_support_interface_enabled'
-paramKey = 'wiping.min_support_interface_enabled'
-
-[[tabs.sections.items]]
-id = 'item_wiping_glue_sparse_ratio'
-paramKey = 'wiping.glue_sparse_ratio'
+id = 'item_wiping_glue_inter_model_lift_height'
+paramKey = 'wiping.glue_inter_model_lift_height'
 
 [[tabs.sections]]
 id = 'glue_z_compensation'
@@ -506,10 +513,6 @@ paramKey = 'wiping.glue_z_lift_height'
 [[tabs.sections.items]]
 id = 'item_wiping_glue_z_lift_height_first_layers'
 paramKey = 'wiping.glue_z_lift_height_first_layers'
-
-[[tabs.sections.items]]
-id = 'item_wiping_glue_inter_model_lift_height'
-paramKey = 'wiping.glue_inter_model_lift_height'
 
 [[tabs.sections.items]]
 id = 'item_wiping_swap_hop_height'
