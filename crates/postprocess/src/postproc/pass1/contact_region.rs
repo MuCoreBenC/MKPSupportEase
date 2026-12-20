@@ -3,11 +3,15 @@
 //! # 层关系
 //!
 //! 涂胶写在层 N+1 的开头、涂的是层 N 的支撑面。以支撑面层 `support_z` 为基准，
-//! 沿 Z 向上逐层找**第一个有材料的层**（模型或支撑都算材料）：
+//! 沿 Z 向上在接触窗口 [`MAX_ABOVE_GAP_MM`] 内逐层找**第一个有材料的层**（模型或支撑都算材料）：
 //!
 //! - 该层在该点是模型 → 按模型胶囊与该点的带线宽距离判定接触（保留 / 切开）；
 //! - 该层在该点是支撑（支撑叠支撑：多层支撑面、支撑界面或支撑体）→ 不涂；
-//! - 上方没有任何材料（Top Z distance / 可变层高隔出的空层，或全高都无挤出）→ 不涂。
+//! - 窗口内没有任何材料（Top Z distance / 可变层高隔出的空层，或全高都无挤出）→ 不涂。
+//!
+//! 支撑层按支撑面覆盖判定：查询半径叠加 [`SUPPORT_FACE_FILL_MM`]，稀疏支撑网格与
+//! 树状支撑的空隙算支撑面，不会把该层当成空层跳过；支撑界面 / 筏层不管设几层、
+//! 在底部还是顶部，都按同一条规则逐层判定。
 //!
 //! 同一层内既有模型又有支撑（交错层）时模型优先（先查模型胶囊再查支撑胶囊）。
 //! 这样多层支撑面（支撑 interface 连续叠几层）只有最顶上那一层接触模型的支撑面会涂胶。
@@ -52,6 +56,12 @@ const ARC_CHORD_MM: f64 = 0.25;
 const ARC_MAX_SEGMENTS: usize = 512;
 /// Z 层比较的浮点容差。
 const Z_EPS: f64 = 1e-9;
+/// 支撑面判定填充半径（mm）：稀疏支撑网格（默认线距 2.5–2.9mm）与树状支撑的空隙
+/// 按支撑面看待，不因采样点落在空隙把该层当成空层跳过。
+const SUPPORT_FACE_FILL_MM: f64 = 1.5;
+/// 上方接触窗口（mm）：沿 Z 向上最多只找这么高；超过窗口视为上方没有模型。
+/// 允许跳过 Top Z distance / 变层高隔出的空层，但不穿过大段空层找到远处模型。
+const MAX_ABOVE_GAP_MM: f64 = 2.0;
 
 /// 一条带线宽的挤出段（胶囊）。端点为中心线，半径为半线宽。
 #[derive(Clone, Copy, Debug)]
@@ -585,10 +595,15 @@ fn parse_items(iface: &[String]) -> Vec<Item> {
     items
 }
 
-/// 采样点 p 正上方（Z 更高的层）第一个有材料的层：是模型 → true；是支撑 / 无材料 → false。
+/// 采样点 p 正上方（Z 更高的层）接触窗口内第一个有材料的层：是模型 → true；
+/// 是支撑面 / 窗口内无材料 → false。
 ///
-/// 每层先查模型胶囊、再查支撑胶囊：同层既有模型又有支撑（交错层）时模型优先。
-/// 在该层该点没有任何材料（空层 / 其它对象区域）时继续向上找。
+/// 每层先查模型胶囊、再查支撑面：同层既有模型又有支撑（交错层）时模型优先。
+/// 支撑层（Support / Support interface / Support transition / Support ironing，
+/// 不管底部 / 顶部界面几层）按支撑面覆盖判定：查询半径叠加 [`SUPPORT_FACE_FILL_MM`]，
+/// 稀疏支撑网格与树状支撑的空隙也算支撑面，不再把该层当成空层跳过。
+/// 只向上找 [`MAX_ABOVE_GAP_MM`] 以内：允许跳过 Top Z distance / 变层高隔出的空层，
+/// 但不穿过大段空层找到远处模型。
 fn above_material_is_model(
     p: (f64, f64),
     index: &ContactIndex,
@@ -599,13 +614,16 @@ fn above_material_is_model(
         if z <= support_z + Z_EPS {
             continue;
         }
+        if z - support_z > MAX_ABOVE_GAP_MM + Z_EPS {
+            break;
+        }
         let Some(layer) = index.by_z.get(&ZKey(z)) else {
             continue;
         };
         if layer.touches_model(p, support_half) {
             return true;
         }
-        if layer.touches_support(p, support_half) {
+        if layer.touches_support(p, support_half + SUPPORT_FACE_FILL_MM) {
             return false;
         }
     }
@@ -820,22 +838,8 @@ pub(crate) fn classify_glue_point(
         rel.nearest_support = sup;
         rel.nearest_model = modl.or(inflated);
     }
-    /* 上方第一层材料：诊断用（正常接触面，不构成抬高理由）。 */
-    for &z in &index.sorted_z {
-        if z <= support_z + 1e-9 {
-            continue;
-        }
-        let Some(layer) = index.by_z.get(&ZKey(z)) else {
-            continue;
-        };
-        if layer.nearest_model(p, z, 0.0).is_some() {
-            rel.model_above = true;
-            break;
-        }
-        if layer.nearest_support(p, z, 0.0).is_some() {
-            break;
-        }
-    }
+    /* 上方第一层材料：与裁剪判定同口径（支撑面按覆盖区域、限接触窗口），诊断用。 */
+    rel.model_above = above_material_is_model(p, index, support_z, support_half);
     /* 下方第一层有材料的层（严格低于支撑面层）。 */
     for &z in index.sorted_z.iter().rev() {
         if z >= support_z - 1e-9 {
@@ -2056,5 +2060,169 @@ mod tests {
             to: (4.95, 0.0),
         };
         assert!(curve_has_glue_conflict(&really_over, &idx, 0.4, 0.21));
+    }
+
+    /* ---------- 上方支撑面与接触窗口（2026-12-20） ---------- */
+
+    fn line_iface() -> Vec<String> {
+        vec!["G1 X0 Y0".to_string(), "G1 X10 Y0 E1.0".to_string()]
+    }
+
+    #[test]
+    fn sparse_support_gap_counts_as_support_face() {
+        /* 支撑面 z=0.2；上方 z=0.32 是稀疏支撑网格（两条平行线 y=±1.45，线距 2.9mm），
+         * 采样点 (5,0) 落在网格空隙里；z=0.6 的模型在接触窗口内，
+         * 但上方第一层材料是支撑面 → 不涂。 */
+        let mut by_z = HashMap::new();
+        by_z.insert(
+            ZKey(0.2),
+            support_layer(vec![Capsule::new((0.0, 0.0), (10.0, 0.0), 0.21)], 0.21),
+        );
+        by_z.insert(
+            ZKey(0.32),
+            support_layer(
+                vec![
+                    Capsule::new((0.0, 1.45), (10.0, 1.45), 0.21),
+                    Capsule::new((0.0, -1.45), (10.0, -1.45), 0.21),
+                ],
+                0.21,
+            ),
+        );
+        by_z.insert(
+            ZKey(0.6),
+            model_layer(vec![Capsule::new((0.0, 0.0), (10.0, 0.0), 0.21)], 0.21),
+        );
+        let idx = ContactIndex {
+            by_z,
+            sorted_z: vec![0.2, 0.32, 0.6],
+        };
+        let out = clip_iface(&line_iface(), &idx, 0.2, 0.4);
+        assert!(
+            out.is_empty(),
+            "上方支撑网格空隙应算支撑面，不应涂胶: {out:?}"
+        );
+    }
+
+    #[test]
+    fn multi_layer_interface_only_top_layer_contacts_model() {
+        /* Support interface 连续叠 N 层（2 层 / 5 层同一规则）：只有最顶层上方是模型时涂胶，
+         * 其余层上方仍是支撑界面 → 不涂。 */
+        for n in [2usize, 5] {
+            let mut by_z = HashMap::new();
+            let mut zs = Vec::new();
+            for i in 0..n {
+                let z = 0.2 + 0.12 * i as f64;
+                let mut l = support_layer(vec![Capsule::new((0.0, 0.0), (10.0, 0.0), 0.21)], 0.21);
+                l.support_half_width = 0.21;
+                by_z.insert(ZKey(z), l);
+                zs.push(z);
+            }
+            let model_z = 0.2 + 0.12 * n as f64;
+            by_z.insert(
+                ZKey(model_z),
+                model_layer(vec![Capsule::new((0.0, 0.0), (10.0, 0.0), 0.21)], 0.21),
+            );
+            zs.push(model_z);
+            let idx = ContactIndex { by_z, sorted_z: zs };
+            for &z in &idx.sorted_z[..n - 1] {
+                let out = clip_iface(&line_iface(), &idx, z, 0.4);
+                assert!(
+                    out.is_empty(),
+                    "N={n} z={z} 上方仍是支撑界面，不应涂: {out:?}"
+                );
+            }
+            let top = idx.sorted_z[n - 1];
+            let out = clip_iface(&line_iface(), &idx, top, 0.4);
+            assert!(
+                !out.is_empty(),
+                "N={n} 最顶层上方是模型，应保留涂胶: {out:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn tree_support_off_axis_and_far_model_drops_glue() {
+        /* 树状支撑树干倾斜：z=0.32 支撑在别处（x=8..10），涂胶点 (5,0) 上方没有支撑面；
+         * 模型在 z=5.0（超出接触窗口）→ 上方没有模型，不涂。 */
+        let mut by_z = HashMap::new();
+        by_z.insert(
+            ZKey(0.2),
+            support_layer(vec![Capsule::new((0.0, 0.0), (10.0, 0.0), 0.21)], 0.21),
+        );
+        by_z.insert(
+            ZKey(0.32),
+            support_layer(vec![Capsule::new((8.0, 0.0), (10.0, 0.0), 0.21)], 0.21),
+        );
+        by_z.insert(
+            ZKey(5.0),
+            model_layer(vec![Capsule::new((0.0, 0.0), (10.0, 0.0), 0.21)], 0.21),
+        );
+        let idx = ContactIndex {
+            by_z,
+            sorted_z: vec![0.2, 0.32, 5.0],
+        };
+        let out = clip_iface(&line_iface(), &idx, 0.2, 0.4);
+        assert!(out.is_empty(), "远处模型不在接触窗口内，不应涂: {out:?}");
+    }
+
+    #[test]
+    fn near_model_within_contact_window_is_glued() {
+        /* 支撑面 z=0.2，中间隔空层，模型 z=0.56（差 0.36mm 在接触窗口内）→ 涂。 */
+        let mut by_z = HashMap::new();
+        by_z.insert(
+            ZKey(0.2),
+            support_layer(vec![Capsule::new((0.0, 0.0), (10.0, 0.0), 0.21)], 0.21),
+        );
+        by_z.insert(
+            ZKey(0.56),
+            model_layer(vec![Capsule::new((0.0, 0.0), (10.0, 0.0), 0.21)], 0.21),
+        );
+        let idx = ContactIndex {
+            by_z,
+            sorted_z: vec![0.2, 0.56],
+        };
+        let out = clip_iface(&line_iface(), &idx, 0.2, 0.4);
+        assert!(!out.is_empty(), "接触窗口内的模型应保留涂胶: {out:?}");
+    }
+
+    #[test]
+    fn model_above_diag_matches_clip_rule() {
+        /* 上方紧邻模型（窗口内）→ model_above=true。 */
+        let sup = Capsule::new((0.0, 0.0), (10.0, 0.0), 0.21);
+        let idx = sup_and_model(
+            vec![sup],
+            vec![],
+            None,
+            Some(vec![Capsule::new((0.0, 0.0), (10.0, 0.0), 0.21)]),
+        );
+        let rel = classify_glue_point((5.0, 0.0), &idx, 0.4, 0.21);
+        assert!(rel.model_above, "上方 z=0.6 模型在窗口内应判 model_above");
+
+        /* 上方是稀疏支撑网格（空隙点），再上方才有模型 → model_above=false。 */
+        let mut by_z = HashMap::new();
+        by_z.insert(
+            ZKey(0.4),
+            support_layer(vec![Capsule::new((0.0, 0.0), (10.0, 0.0), 0.21)], 0.21),
+        );
+        by_z.insert(
+            ZKey(0.6),
+            support_layer(
+                vec![
+                    Capsule::new((0.0, 1.45), (10.0, 1.45), 0.21),
+                    Capsule::new((0.0, -1.45), (10.0, -1.45), 0.21),
+                ],
+                0.21,
+            ),
+        );
+        by_z.insert(
+            ZKey(0.8),
+            model_layer(vec![Capsule::new((0.0, 0.0), (10.0, 0.0), 0.21)], 0.21),
+        );
+        let idx = ContactIndex {
+            by_z,
+            sorted_z: vec![0.4, 0.6, 0.8],
+        };
+        let rel = classify_glue_point((5.0, 0.0), &idx, 0.4, 0.21);
+        assert!(!rel.model_above, "上方是支撑面，model_above 应为 false");
     }
 }

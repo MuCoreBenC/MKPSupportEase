@@ -1,7 +1,8 @@
 //! 51968.7 大样本（38MB / 147 万行 / 32 万圆弧）回归：
 //! - pass1 接触区预扫描必须汇报进度（不再卡在 16%）；
 //! - pass1 子阶段耗时落进 `StepTiming.phases`；
-//! - 加空间索引后输出与样本归档结果（剔除 `;SupportEase` 诊断注释）逐字节一致。
+//! - 涂胶块 / 换笔段 / 擦料塔层高随接触区裁剪变化，对照归档产物只断言
+//!   裁剪只减不增与标记成对（归档是裁剪口径收紧前生成的，不再逐字节对照）。
 //!
 //! 样本不在本机时跳过（写死仓库外路径只用于作者机器验收，不进 CI 判据）。
 
@@ -85,7 +86,8 @@ fn big_sample_pass1_reports_contact_index_progress_and_keeps_output_identical() 
         p1.phase_timings
     );
 
-    /* 2) 整链输出对照：剔除归档产物里的 `;SupportEase` 注释后必须逐字节相同 */
+    /* 2) 整链输出自检：涂胶块/换笔段/擦料塔层高随接触区裁剪变化，
+     * 对照归档产物只断言裁剪只减不增、标记成对（不再逐字节对照）。 */
     let dir_tmp = tempfile::tempdir().expect("临时目录");
     let work = dir_tmp.path().join("input.gcode");
     std::fs::copy(&original, &work).expect("复制输入");
@@ -130,44 +132,58 @@ fn big_sample_pass1_reports_contact_index_progress_and_keeps_output_identical() 
     );
     let new_out = std::fs::read_to_string(&work).expect("读产物");
     let old_out = std::fs::read_to_string(&archived_output).expect("读归档产物");
-    let stripped_old: String = old_out
-        .lines()
-        .filter(|l| !l.trim_start().starts_with(";SupportEase "))
-        .collect::<Vec<_>>()
-        .join("\n")
-        + "\n";
-    /*
-     * 归档产物是钩子跑的（宿主偏好里的下降/抬起速度覆盖不在 meta 的 IR 快照里），
-     * 所以只忽略 M204/G1 F 这类**纯速度行**；几何路径、Z 档、胶线裁剪与分组必须逐行一致。
-     */
-    let geometry_sig = |text: &str| -> Vec<String> {
-        text.lines()
-            .filter(|l| {
-                let t = l.trim();
-                !t.starts_with("M204 ") && !t.starts_with("G1 F")
-            })
-            .map(str::to_string)
-            .collect()
+    let paint_stats = |text: &str| -> (usize, usize) {
+        let mut blocks = 0usize;
+        let mut segs = 0usize;
+        let mut in_paint = false;
+        for line in text.lines() {
+            let t = line.trim();
+            if t.starts_with(";MKP_BEGIN paint") {
+                in_paint = true;
+                blocks += 1;
+            } else if t.starts_with(";MKP_END paint") {
+                in_paint = false;
+            } else if in_paint
+                && t.starts_with(";MKP_GROUP_BEGIN")
+                && let Some(run) = t
+                    .split("run=")
+                    .nth(1)
+                    .and_then(|s| s.split_whitespace().next())
+                && let Some((a, b)) = run.split_once('-')
+                && let (Ok(a), Ok(b)) = (a.parse::<usize>(), b.parse::<usize>())
+            {
+                segs += b.saturating_sub(a) + 1;
+            }
+        }
+        (blocks, segs)
     };
-    let new_sig = geometry_sig(&new_out);
-    let old_sig = geometry_sig(&stripped_old);
-    if new_sig != old_sig {
-        let at = new_sig
-            .iter()
-            .zip(old_sig.iter())
-            .position(|(a, b)| a != b)
-            .unwrap_or(new_sig.len().min(old_sig.len()));
-        eprintln!(
-            "geometry diff at {} (new {} lines, old {} lines): new={:?} old={:?}",
-            at + 1,
-            new_sig.len(),
-            old_sig.len(),
-            new_sig.get(at),
-            old_sig.get(at)
+    let (new_blocks, new_segs) = paint_stats(&new_out);
+    let (old_blocks, old_segs) = paint_stats(&old_out);
+    eprintln!("paint blocks/segs: new={new_blocks}/{new_segs} old={old_blocks}/{old_segs}");
+    assert!(new_blocks > 0, "裁剪后应仍有涂胶块");
+    assert!(
+        new_blocks <= old_blocks && new_segs <= old_segs,
+        "接触区裁剪只能减少涂胶块/段: new={new_blocks}/{new_segs} old={old_blocks}/{old_segs}"
+    );
+    assert!(
+        new_segs < old_segs,
+        "接触区裁剪应确实减少涂胶段: new={new_segs} old={old_segs}"
+    );
+    for (open, close) in [
+        (";MKP_BEGIN paint", ";MKP_END paint"),
+        (";MKP_BEGIN swap", ";MKP_END swap"),
+    ] {
+        let opens = new_out
+            .lines()
+            .filter(|l| l.trim().starts_with(open))
+            .count();
+        let closes = new_out
+            .lines()
+            .filter(|l| l.trim().starts_with(close))
+            .count();
+        assert_eq!(
+            opens, closes,
+            "{open} 与 {close} 必须成对: {opens} vs {closes}"
         );
     }
-    assert_eq!(
-        new_sig, old_sig,
-        "优化后几何输出应与样本归档（剔除诊断注释与纯速度行）逐字节一致"
-    );
 }
