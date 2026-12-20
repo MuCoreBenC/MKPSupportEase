@@ -823,6 +823,9 @@ pub struct PrefsIr {
     /// 涂胶前热床预热温度（°C），仅在 `custom_bed_glue_preheat_temp_enabled` 为真时生效。
     #[serde(default)]
     pub bed_glue_preheat_temp_c: f64,
+    /// 预涂胶完成后等待多久再开始第一层（秒）；0 = 不等待。
+    #[serde(default)]
+    pub bed_glue_wait_seconds: f64,
     /// **智能塔位置**（2026-11-04 换成三档）：模型与擦料塔相撞时怎么办。
     ///
     /// - [`TowerRelocateModeIr::Ask`]（**出厂档**，2026-11-04 作者定：软件装好就是"问"）：

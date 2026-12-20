@@ -2226,7 +2226,10 @@ mod tests {
                 version: String::new(),
                 identity: Some(delivery::PublishIdentity::new_line(
                     "support-ease",
-                    "preset-v0.0.1.1",
+                    format!(
+                        "preset-v{}.0",
+                        crate::runtime::asset_release::current_release_base()
+                    ),
                 )),
                 /* 夹具里没有 git ⇒ 没有"上一代是哪一笔"可说 */
                 commit_sha: None,

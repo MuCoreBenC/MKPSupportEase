@@ -155,7 +155,11 @@ pub fn config_value(cfg: &TomlConfig, config_key: &str) -> Option<ConfigVal> {
         "GlueGroupSpeedLinearEnd" => ConfigVal::F64(w.glue_group_speed_linear_end),
         "GlueGroupSpeedLong" => ConfigVal::F64(w.glue_group_speed_long),
         "GlueGroupWaitMode" => ConfigVal::Str(w.glue_group_wait_mode.clone()),
+        "GlueGroupWaitEnabled" => ConfigVal::Bool(w.glue_group_wait_enabled.unwrap_or(false)),
         "GlueGroupWaitSeconds" => ConfigVal::F64(w.glue_group_wait_seconds),
+        "GlueGroupWaitByLengthEnabled" => {
+            ConfigVal::Bool(w.glue_group_wait_by_length_enabled.unwrap_or(false))
+        }
         "GlueGroupWaitByLengthMode" => ConfigVal::Str(w.glue_group_wait_by_length_mode.clone()),
         "GlueGroupWaitThreshold" => ConfigVal::F64(w.glue_group_wait_threshold),
         "GlueGroupWaitLinearEnd" => ConfigVal::F64(w.glue_group_wait_linear_end),

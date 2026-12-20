@@ -1919,7 +1919,7 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
             onChange={(next) => setOpenModel({ ...openModel, id: next })}
           />
           {/* 用哪个打开：与设置页同一份下拉，这里选了立即生效（也能当场从磁盘挑一个） */}
-          <SlicerPickView />
+          <SlicerPickView tourAnchor="open-model-slicer" />
           {/* 错误进标题右边那一格（`HeadNote`，与校准页那颗同一套 —— 见那边那段长注释：
               一句话的错误不该住进框身，它会把框撑高、还和正常状态一个颜色） */}
           {modelErr !== null && <HeadNote text={modelErr.text} tone="error" />}

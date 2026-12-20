@@ -2358,7 +2358,8 @@ pub(super) fn update_credentials_with(ctx: &mut super::Ctx) -> Result<Credential
         stamp: clock::now_iso8601(),
         channel: field("channel").unwrap_or_else(|| PUBLISH_CHANNEL.to_owned()),
         version: field("version").unwrap_or_default(),
-        identity: None,
+        /* 只算清单需要的号，不写 catalog / 账本 */
+        identity: Some(preview_identity(&delivery)),
         commit_sha: None,
     };
     let plan = super::delivery::plan_publish(&delivery, &asset_root, &book, &meta)?;
@@ -2471,6 +2472,20 @@ fn entry_diff(old: Option<&Value>, manifest: &Value) -> (Vec<FinalizeEntry>, usi
     (entries, changed)
 }
 
+/// 预览 / 定稿清单时用的目录身份：按**下一次正式发布**的号预演。
+///
+/// 预览不写入盘上的身份，只让 `plan_publish` 的批次 Tag 与发布事务用同一个号；
+/// 内容变了时沿用旧号会被 release 索引判定成不同代，预览就算不出来。
+fn preview_identity(delivery: &std::path::Path) -> super::delivery::PublishIdentity {
+    let plan = super::audit::identity_plan(delivery);
+    match plan.next_tag {
+        Some(tag) if !plan.catalog_id.is_empty() => {
+            super::delivery::PublishIdentity::new_line(plan.catalog_id, tag)
+        }
+        _ => super::delivery::PublishIdentity::inherit_from(delivery),
+    }
+}
+
 /// 定稿会把 `manifest.json` 写成什么：`plan_publish` 纯算一遍，再与盘上那份做行级差。
 ///
 /// `stamp` / `channel` / `version` **沿用盘上那份**：真定稿那一刻 `updated` 会被时钟改写，
@@ -2495,8 +2510,8 @@ fn manifest_preview(
         stamp: field("updated").unwrap_or_default(),
         channel: field("channel").unwrap_or_else(|| PUBLISH_CHANNEL.to_owned()),
         version: field("version").unwrap_or_default(),
-        /* **不分配号**：沿用盘上那一代（`plan_publish` 只读它，不写账本） */
-        identity: None,
+        /* 预演下一次发布的号：只算不落，不改盘上身份与账本 */
+        identity: Some(preview_identity(delivery)),
         commit_sha: None,
     };
     let plan = super::delivery::plan_publish(delivery, asset_root, book, &meta)?;
@@ -4252,6 +4267,14 @@ mod tests {
         out
     }
 
+    /// 当前版本基准线上的第 `serial` 号发布 Tag（随客户端版本自动对齐，不写死旧系列）。
+    fn line_tag(serial: u64) -> String {
+        format!(
+            "preset-v{}.{serial}",
+            crate::runtime::asset_release::current_release_base()
+        )
+    }
+
     /// 一份"已经发布过"的会话：生成 → 定稿（manifest / catalog / source / 账本全齐）。
     fn published_ctx() -> (tempfile::TempDir, Ctx) {
         let (dir, mut ctx) = fixture_ctx();
@@ -4269,7 +4292,7 @@ mod tests {
                 version: String::new(),
                 identity: Some(super::super::delivery::PublishIdentity::new_line(
                     "support-ease",
-                    "preset-v0.0.1.1",
+                    line_tag(0),
                 )),
                 commit_sha: None,
             };
@@ -4312,8 +4335,8 @@ mod tests {
             "刚定稿只该剩下口径差异那一类：{:?}",
             p.issues.iter().map(|i| i.id.clone()).collect::<Vec<_>>()
         );
-        assert_eq!(p.tag_on_disk.as_deref(), Some("preset-v0.0.1.1"));
-        assert_eq!(p.tag_next_publish.as_deref(), Some("preset-v0.0.20.0"));
+        assert_eq!(p.tag_on_disk, Some(line_tag(0)));
+        assert_eq!(p.tag_next_publish, Some(line_tag(1)));
         let m = p.manifest.expect("定稿后的 manifest 该算得出来");
         assert_eq!(m.state, DiffState::Unchanged, "刚定稿：manifest 会原样重写");
         assert_eq!(m.changed_entries, 0);
@@ -4353,7 +4376,7 @@ mod tests {
                     && e.before_sha256.as_deref() != Some(e.sha256.as_str())),
             "逐条要能看出新旧 sha"
         );
-        assert_eq!(p.tag_next_publish.as_deref(), Some("preset-v0.0.20.0"));
+        assert_eq!(p.tag_next_publish, Some(line_tag(1)));
     }
 
     /// source 不在 ⇒ 「身份检查未通过」（复用发布闸 ⑬，不另写判据）。
@@ -4462,14 +4485,11 @@ mod tests {
             "可修的那条该消失"
         );
         assert_eq!(
-            out.preview.tag_on_disk.as_deref(),
-            Some("preset-v0.0.1.1"),
+            out.preview.tag_on_disk,
+            Some(line_tag(0)),
             "身份不推进（这一笔不是发布）"
         );
-        assert_eq!(
-            out.preview.tag_next_publish.as_deref(),
-            Some("preset-v0.0.20.0")
-        );
+        assert_eq!(out.preview.tag_next_publish, Some(line_tag(1)));
     }
 
     /// **定稿算不出来时，可修的那一条也不许消失**。
@@ -4548,15 +4568,14 @@ mod tests {
         let book = std::fs::read_to_string(&book_path).expect("读账本");
         crate::fsx::atomic::atomic_write(
             &book_path,
-            book.replace("preset-v0.0.1.1", "preset-v0.0.1.16")
-                .as_bytes(),
+            book.replace(&line_tag(0), &line_tag(16)).as_bytes(),
         )
         .expect("写账本");
 
         let view = publish_tag_at(&delivery).expect("只读视图算得出");
         assert_eq!(view.catalog_id, "support-ease");
-        assert_eq!(view.serial.as_deref(), Some("preset-v0.0.1.16"));
-        assert_eq!(view.next_tag.as_deref(), Some("preset-v0.0.20.0"));
+        assert_eq!(view.serial, Some(line_tag(16)));
+        assert_eq!(view.next_tag, Some(line_tag(17)));
         assert!(view.in_sync, "同代与否只认 catalog_hash，不认内部号");
     }
 
@@ -4573,25 +4592,18 @@ mod tests {
         let (_dir, mut ctx) = published_ctx();
         let delivery = crate::workbench::paths::delivery_root_at(ctx.real_root());
         let view = publish_tag_at(&delivery).expect("已发布的夹具");
-        assert_eq!(view.serial.as_deref(), Some("preset-v0.0.1.1"));
-        assert_eq!(view.next_tag.as_deref(), Some("preset-v0.0.20.0"));
+        assert_eq!(view.serial, Some(line_tag(0)));
+        assert_eq!(view.next_tag, Some(line_tag(1)));
         assert!(view.in_sync, "账本 hash 与盘上目录逐字节一致");
 
         /* 生成**不分配号**：回执抄的是沿用的那一号，生成之后序号也不动 */
         let report = generate_with(&mut ctx, &Scope::All, false).expect("再生成一次");
         let receipt = report.receipt.expect("该有回执");
-        assert_eq!(
-            receipt.publish_tag.as_deref(),
-            Some("preset-v0.0.1.1"),
-            "生成沿用身份"
-        );
+        assert_eq!(receipt.publish_tag, Some(line_tag(0)), "生成沿用身份");
         assert_eq!(receipt.catalog_id.as_deref(), Some("support-ease"));
         assert_eq!(
-            publish_tag_at(&delivery)
-                .expect("再看一眼")
-                .serial
-                .as_deref(),
-            Some("preset-v0.0.1.1"),
+            publish_tag_at(&delivery).expect("再看一眼").serial,
+            Some(line_tag(0)),
             "生成不推进身份"
         );
     }

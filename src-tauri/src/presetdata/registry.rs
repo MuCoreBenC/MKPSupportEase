@@ -4919,7 +4919,6 @@ order = 2.0
             "wiping.glue_pass_count",
             "wiping.prime_trigger_layers",
             "wiping.sheath_converge_layers",
-            "wiping.user_dry_time",
         ] {
             let p = reg.param(key).unwrap_or_else(|| panic!("{key} 在"));
             assert!(
@@ -5515,7 +5514,7 @@ order = 2.0
 
         // 一条普通数值字段：单位、范围、步进、界面归属
         let p = r.param("toolhead.MKP_retract").expect("回抽长度必须在");
-        assert_eq!(p.label, "回抽长度");
+        assert_eq!(p.label, "收笔回抽：长度");
         assert_eq!(p.toml_key, "MKP_retract");
         assert_eq!(p.unit.as_deref(), Some("mm"));
         assert_eq!(p.min, Some(-50.0));

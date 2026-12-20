@@ -74,8 +74,8 @@ fn the_only_source_actually_carries_the_registry() {
         "真源参数被读漏了，实测 {} 条",
         reg.params.len()
     );
-    // c888a5e 在工作台里删掉了 settings tab（分组结构编辑），实测基线同步成 7。
-    assert_eq!(reg.tabs.len(), 7, "真源应有 7 个 [[tabs]]（实测基线）");
+    // 页签结构：偏移与高度 / 擦料 / 涂胶 / 切换 / 更多 / 内部参数。
+    assert_eq!(reg.tabs.len(), 6, "真源应有 6 个 [[tabs]]（实测基线）");
 
     // 指纹：`wiping.disk_stagger_swing_mode` 在我们那份里是 `select`、来源仓库那份是
     // `segmented` —— 读到 `select` 就证明读到的是**我们那份**，不是来源仓库那份。

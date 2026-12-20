@@ -38,6 +38,36 @@ export interface Placement {
 export const TIP_GAP = 12
 /** 提示条离视口边缘至少这么远 */
 export const TIP_MARGIN = 8
+/** 引导高亮环相对目标外扩多少（裙边），描边圆角也按同一圈外扩 */
+export const RING_PAD = 4
+
+/**
+ * 解析 `border-radius` 的计算值：`8px` → 8，`999px` → 999，`50%` → Infinity（全圆）。
+ * 空值 / 0 / 非法 → 0。
+ */
+export function parseRadius(raw: string): number {
+  const trimmed = raw.trim()
+  if (trimmed === '') return 0
+  if (trimmed.endsWith('%')) return Number.POSITIVE_INFINITY
+  const n = Number.parseFloat(trimmed)
+  return Number.isFinite(n) && n > 0 ? n : 0
+}
+
+/**
+ * 引导高亮环自己的圆角：**跟随目标控件自身的形状**，外扩 `RING_PAD` 后半径同步加大；
+ * 胶囊（999px / 50%）或圆角 ≥ 半高按全圆算（半高 + 外扩）。
+ *
+ * 不能按高度统一取半高/封顶：下拉框是 `r-sm`（8px）的圆角矩形，胶囊按钮才是全圆；
+ * 包按钮的 `<span data-tour>` 自身没有圆角，传进来的必须是内层真实控件的圆角。
+ */
+export function ringRadius(targetRadius: number, height: number): number {
+  const half = height / 2
+  const inner =
+    !Number.isFinite(targetRadius) || targetRadius >= half
+      ? half
+      : Math.max(0, targetRadius)
+  return Math.round(inner + RING_PAD)
+}
 
 /** 兜底的尝试顺序 */
 const ORDER: readonly TipSide[] = ['right', 'left', 'bottom', 'top']

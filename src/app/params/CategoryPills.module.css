@@ -70,8 +70,14 @@
   height: var(--cat-icon);
 }
 
-.pill:hover {
+.pill:hover:not(:disabled) {
   color: var(--text-1);
+}
+
+/* 锁在某一分类时其余胶囊不可点（`/dev` 开发者模式） */
+.pill:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 /* 校准页 .tab[data-on] 同款：嵌白 + 8% 小阴影 */

@@ -707,11 +707,6 @@ impl<'a> Ctx<'a> {
             }
             self.write_lines(&wipe_moves);
 
-            // UserDryTime 等待移到 Prime 之前
-            if self.ir_data.wiping.user_dry_time != 0 {
-                self.write_line(";User Dry Time Activated");
-                self.write_line(&format!("G4 P{}", self.ir_data.wiping.user_dry_time * 1000));
-            }
             // 无塔路径的回填由 pass1 在 `;Prepare for next tower` 后写出，
             // 这里再补一笔就成了双份 E；只有塔路径在这里回填。
             if self.pen_change_flag {

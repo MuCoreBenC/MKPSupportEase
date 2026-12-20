@@ -492,6 +492,23 @@ function firstDetail(summary: ReportSummary, r: FixtureRow): ReportDetail {
         detailLines: stepLinesOf('write', r, 1241690, 27.3),
       },
     ],
+    diagnostics: {
+      schemaVersion: 1,
+      status: 'ok',
+      file: '42952.1_20261010_111711_diag.json',
+      sha256: '9b2f5c1e0a7d4b3f8c6e1a9d0b7c5e2f4a8d1c3b6e9f0a2d5c7b8e1f3a4c6d8',
+      blocks: 4,
+      moves: 186,
+    },
+    ironing: {
+      blocks: 4,
+      removed: 0,
+      maxESum: 6.42,
+      layersIroning: 18,
+      layersMoisture: 2,
+      layersFallback: 0,
+      minCoverage: 35,
+    },
     glue: {
       glueTotalLength: 9350.845588078173,
       gluePenSwitches: 30,

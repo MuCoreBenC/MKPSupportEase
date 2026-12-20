@@ -37,6 +37,8 @@ interface Props {
   disabled?: boolean
   /** cell 档用 sm */
   size?: 'sm' | 'md'
+  /** 挂在触发器上的操作引导锚点（`data-tour`，见 `app/onboard/tours.ts`） */
+  tourAnchor?: string
   onChange: (next: string) => void
 }
 
@@ -65,6 +67,7 @@ export default function SelectField({
   value,
   disabled = false,
   size = 'md',
+  tourAnchor,
   onChange,
 }: Props) {
   const [open, setOpen] = useState(false)
@@ -147,6 +150,7 @@ export default function SelectField({
         type="button"
         className={disabled ? s.triggerOff : s.trigger}
         data-size={size}
+        data-tour={tourAnchor}
         aria-label={label}
         aria-haspopup="listbox"
         aria-expanded={open}

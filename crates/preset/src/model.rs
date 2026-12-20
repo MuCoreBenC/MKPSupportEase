@@ -116,6 +116,8 @@ pub struct WipingConfig {
     pub wiper_y: f64,
     pub wipetower_speed: f64,
     pub nozzle_cooling_flag: bool,
+    /// 保留字段：旧预设可能带这一格；已并入「涂胶后等待」，不再参与计算或写出。
+    #[serde(default)]
     pub user_dry_time: i64,
     pub support_extrusion_multiplier: f64,
     #[serde(default)]
@@ -213,13 +215,19 @@ pub struct WipingConfig {
     /// 长组速度（mm/s）；`0` 取注册表默认。
     #[serde(default)]
     pub glue_group_speed_long: f64,
-    /// 组等待模式：`off` / `on` / `auto`；空串按 `off`。
+    /// 旧的组末等待档位：保留只为旧预设能读入；新预设用显式开关。
     #[serde(default)]
     pub glue_group_wait_mode: String,
-    /// `on` 档的固定秒数。
+    /// 涂胶后等待总开关。缺字段（None）时按旧 `glue_group_wait_mode` 推导。
+    #[serde(default)]
+    pub glue_group_wait_enabled: Option<bool>,
+    /// 固定秒数，也是按组长范围时短组的基础等待。
     #[serde(default)]
     pub glue_group_wait_seconds: f64,
-    /// `auto` 档的算法：`threshold` / `linear`；空串按 `threshold`。
+    /// 按组长范围：开关。缺字段（None）时按旧 `glue_group_wait_mode == "auto"` 推导。
+    #[serde(default)]
+    pub glue_group_wait_by_length_enabled: Option<bool>,
+    /// 按组长范围时的算法：`threshold` / `linear`；空串按 `threshold`。
     #[serde(default)]
     pub glue_group_wait_by_length_mode: String,
     /// 等待阈值与线性起点（mm）；`0` 取注册表默认。
@@ -257,23 +265,23 @@ pub struct WipingConfig {
     /// 下降到支撑面的 Z 速度（mm/s）；0 回落默认 50。
     #[serde(default)]
     pub glue_z_descend_speed: f64,
-    /* ---- 预涂胶（2026-11-05 新增，作者：预涂胶速度/段间横移/预热温度/等待/擦笔占位） ---- */
-    /// 预涂胶速度档：`follow`（跟随机型移动速度）/ `glue`（涂胶速度限制）/ `custom`。
+    /* ---- 预涂胶（旧预设兼容字段）---- */
+    /// 保留字段：旧预设的预涂胶速度档；设置页已接管走笔速度。
     #[serde(default)]
     pub bed_glue_speed_mode: String,
-    /// `custom` 档下的速度（mm/s）。
+    /// 保留字段：旧预设的预涂胶自定义速度。
     #[serde(default)]
     pub bed_glue_speed: f64,
-    /// 段间横移速度档：同上三档。
+    /// 保留字段：旧预设的段间横移速度档。
     #[serde(default)]
     pub glue_travel_speed_mode: String,
-    /// `custom` 档下的段间横移速度（mm/s）。
+    /// 保留字段：旧预设的段间横移自定义速度。
     #[serde(default)]
     pub glue_travel_speed: f64,
-    /// 涂胶前热床预热温度（°C）—— 原来是写死的 50。
+    /// 保留字段：旧预设的预涂胶预热温度；设置页已接管。
     #[serde(default)]
     pub bed_glue_preheat_temp: f64,
-    /// 涂完胶、笔抬起之后先停多久（秒）；0 = 不停。
+    /// 保留字段：旧预设的预涂胶后等待时间；设置页已接管。
     #[serde(default)]
     pub bed_glue_wait_seconds: f64,
     /// 擦笔模式：`off` / `auto` / `custom`。**预留参数，当前版本不产生动作。**

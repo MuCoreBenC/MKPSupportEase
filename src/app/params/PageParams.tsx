@@ -466,9 +466,15 @@ export default function PageParams({
   const searching = searchTerm.trim() !== ''
   /** `/dev` 是开发者参数的唯一入口：普通搜索不列 internal 里那几项 */
   const devMode = searchTerm.trim().toLowerCase() === '/dev'
-  /* 退出开发者模式时，当前分类不能停在已经藏起来的 internal 上 */
+  /* 进出开发者模式时对齐当前分类：进入锁到 internal，退出不能停在已藏起来的 internal 上 */
   useEffect(() => {
-    if (!devMode && categoryId === 'internal') {
+    if (devMode) {
+      if (categoryId !== 'internal' && u.tabs.some((t) => t.id === 'internal')) {
+        setCategoryId('internal')
+      }
+      return
+    }
+    if (categoryId === 'internal') {
       const first = u.tabs.find((t) => t.id !== 'internal')
       if (first !== undefined) setCategoryId(first.id)
     }
@@ -1426,6 +1432,7 @@ export default function PageParams({
                 tabs={devMode ? u.tabs : u.tabs.filter((t) => t.id !== 'internal')}
                 current={categoryId}
                 dirty={u.dirtyTabs}
+                lockedId={devMode ? 'internal' : undefined}
                 /*
                  * 点分类**不清搜索**（作者：「点击了 tab 之后，搜索就被清空了，
                  * 那我还需要搜索的记录」）。原来这里写的是 `setQuery(''); setCategoryId(id)`

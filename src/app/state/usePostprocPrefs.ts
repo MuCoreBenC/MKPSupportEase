@@ -208,6 +208,7 @@ export function usePostprocPrefs(): PostprocPrefsApi {
             wire.customBedGluePreheatTempEnabled ??
             before.resolved.customBedGluePreheatTempEnabled,
           bedGluePreheatTempC: wire.bedGluePreheatTempC ?? before.resolved.bedGluePreheatTempC,
+          bedGlueWaitSeconds: wire.bedGlueWaitSeconds ?? before.resolved.bedGlueWaitSeconds,
           forceCalibrationMode:
             wire.forceCalibrationMode ?? before.resolved.forceCalibrationMode,
           autoTowerPosition: wire.autoTowerPosition ?? before.resolved.autoTowerPosition,

@@ -92,6 +92,11 @@ export function sourceMutated(): void {
   for (const listener of sourceListeners) listener()
 }
 
+/** 数据源代次（同步读）。测试与写完立即重读的调用方用它记账 */
+export function sourceRevisionNow(): number {
+  return sourceRevision
+}
+
 /** 数据源代次。放进 effect 依赖里：变了就按新地址重来一遍 */
 export function useSourceRevision(): number {
   return useSyncExternalStore(
@@ -103,6 +108,19 @@ export function useSourceRevision(): number {
     },
     () => sourceRevision,
   )
+}
+
+/**
+ * **数据源变了之后的唯一广播口**（换镜像 / 自定义地址 / 更新分支都走这里）。
+ *
+ * `sourceMutated()` 让预设页按新源重来一遍（恢复"本次运行只检查一次"那道闸、重读来源身份
+ * 与目录）；`deliveryMutated()` 让所有读投递面的页面重读。更新分支改的是同一份
+ * `PresetSource` 的 ref，来源身份会变，所以与换镜像同一条广播 —— 漏发就会看到
+ * 设置里换了分支、预设页「当前来源」还挂着旧分支（2026-12-21 作者截图）。
+ */
+export function sourceChanged(): void {
+  sourceMutated()
+  deliveryMutated()
 }
 
 /* ---------- 客户端偏好整体重置代次（「恢复默认」） ---------- */

@@ -2,10 +2,14 @@ updated = "2026-12-19 20:49:14"
 
 [[tabs]]
 id = "offset"
-label = "偏移"
-labelEn = "Offset"
-labelJa = "オフセット"
-labelTw = "偏移"
+label = "偏移与高度"
+labelEn = "Offsets & heights"
+labelJa = "オフセットと高さ"
+labelTw = "偏移與高度"
+description = "笔尖偏移、涂胶高度与避让、方向补偿与 Z 轴抬升。"
+descriptionEn = "Pen offsets, glue heights/avoidance, Z-direction compensation and Z lift."
+descriptionJa = "ペンオフセット、塗布高さと回避、Z 補正、Z リフト。"
+descriptionTw = "筆尖偏移、塗膠高度與避讓、方向補償與 Z 軸抬升。"
 order = 10.0
 icon = "wrench"
 
@@ -32,6 +36,42 @@ descriptionEn = "Motion speed and extrusion parameters"
 descriptionJa = "動作速度と押し出しのパラメータ"
 descriptionTw = "運動速度與擠出參數"
 order = 1.0
+
+[[tabs.sections]]
+id = "glue_height"
+label = "涂胶高度与避让"
+labelEn = "Glue height and avoidance"
+labelJa = "塗布高さと回避"
+labelTw = "塗膠高度與避讓"
+description = "涂胶高度、边缘避让、小面积停留与段间抬升。"
+descriptionEn = "Glue heights, edge avoidance, small-area dwell and segment lift."
+descriptionJa = "塗布高さ、エッジ回避、小面積の停止、区間リフト。"
+descriptionTw = "塗膠高度、邊緣避讓、小面積停留與段間抬升。"
+order = 2.0
+
+[[tabs.sections]]
+id = "glue_z_compensation"
+label = "涂胶方向补偿"
+labelEn = "Glue Z compensation"
+labelJa = "塗布 Z 補正"
+labelTw = "塗膠方向補償"
+description = "涂胶 Z 方向补偿参数"
+descriptionEn = "Glue Z directional compensation parameters"
+descriptionJa = "塗布の Z 方向補正パラメータ"
+descriptionTw = "塗膠 Z 方向補償參數"
+order = 3.0
+
+[[tabs.sections]]
+id = "z_lift"
+label = "Z轴抬升"
+labelEn = "Z lift"
+labelJa = "Z 軸リフト"
+labelTw = "Z 軸抬升"
+description = "Z 轴抬升高度参数"
+descriptionEn = "Z lift height parameters"
+descriptionJa = "Z 軸リフト高さのパラメータ"
+descriptionTw = "Z 軸抬升高度參數"
+order = 4.0
 
 [[tabs]]
 id = "wiping"
@@ -110,26 +150,17 @@ descriptionJa = "ワイプタワーの構造補強パラメータ"
 descriptionTw = "擦拭塔結構加強參數"
 order = 5.0
 
-[[tabs]]
-id = "fan"
-label = "风扇"
-labelEn = "Fan"
-labelJa = "ファン"
-labelTw = "風扇"
-order = 30.0
-icon = "fan"
-
 [[tabs.sections]]
-id = "fan_control"
-label = "温控与风扇"
-labelEn = "Temperature and fan"
-labelJa = "温度制御とファン"
-labelTw = "溫控與風扇"
-description = "温控与风扇参数"
-descriptionEn = "Temperature control and fan parameters"
-descriptionJa = "温度制御とファンのパラメータ"
-descriptionTw = "溫控與風扇參數"
-order = 0.0
+id = "tower_pen_wipe"
+label = "塔上擦笔（预留）"
+labelEn = "Tower pen wipe (reserved)"
+labelJa = "タワー上のペン拭き（予約）"
+labelTw = "塔上擦筆（預留）"
+description = "在擦料塔上清洁笔头的预留参数，当前版本不产生动作。"
+descriptionEn = "Reserved pen-tip cleaning on the wipe tower; no action in this version."
+descriptionJa = "ワイプタワーでペン先を拭う予約パラメータ。現バージョンでは動作しません。"
+descriptionTw = "在擦拭塔上清潔筆頭的預留參數，目前版本不產生動作。"
+order = 6.0
 
 [[tabs]]
 id = "glue"
@@ -137,7 +168,7 @@ label = "涂胶"
 labelEn = "Glue"
 labelJa = "塗布"
 labelTw = "塗膠"
-order = 40.0
+order = 30.0
 icon = "paintbrush"
 
 [[tabs.sections]]
@@ -153,28 +184,64 @@ descriptionTw = "支撐面熨燙與稀疏塗膠參數"
 order = 0.0
 
 [[tabs.sections]]
-id = "glue_height"
-label = "涂胶高度与避让"
-labelEn = "Glue height and avoidance"
-labelJa = "塗布高さと回避"
-labelTw = "塗膠高度與避讓"
-description = "落笔、边缘抬升、压模型抬升与空驶高度；支撑免抬只取消边缘档。"
-descriptionEn = "Land, edge, model and travel heights; support skip only cancels edge lift."
-descriptionJa = "着地・エッジ・モデル・移動の高さ。サポートスキップはエッジのみ解除。"
-descriptionTw = "落筆、邊緣抬升、壓模型抬升與空駛高度；支撐免抬只取消邊緣檔。"
+id = "fan_control"
+label = "温控与风扇"
+labelEn = "Temperature and fan"
+labelJa = "温度制御とファン"
+labelTw = "溫控與風扇"
+description = "涂胶时开风扇与风扇强度。"
+descriptionEn = "Fan while gluing and its PWM strength."
+descriptionJa = "塗布中のファンと PWM 強さ。"
+descriptionTw = "塗膠時開風扇與風扇強度。"
 order = 0.5
 
 [[tabs.sections]]
-id = "glue_z_compensation"
-label = "涂胶方向补偿"
-labelEn = "Glue Z compensation"
-labelJa = "塗布 Z 補正"
-labelTw = "塗膠方向補償"
-description = "涂胶 Z 方向补偿参数"
-descriptionEn = "Glue Z directional compensation parameters"
-descriptionJa = "塗布の Z 方向補正パラメータ"
-descriptionTw = "塗膠 Z 方向補償參數"
+id = "pen_revitalization"
+label = "润笔"
+labelEn = "Priming"
+labelJa = "プライミング"
+labelTw = "潤筆"
+description = "润笔参数"
+descriptionEn = "Priming and first-pen activation parameters"
+descriptionJa = "プライミングと初回筆の活性化パラメータ"
+descriptionTw = "潤筆與潤筆參數"
 order = 1.0
+
+[[tabs.sections]]
+id = "glue_grouping"
+label = "涂胶分组"
+labelEn = "Glue grouping"
+labelJa = "塗布グループ"
+labelTw = "塗膠分組"
+description = "涂胶段如何并组，以及分组变速。"
+descriptionEn = "How glue segments are grouped, and per-group speed."
+descriptionJa = "塗布セグメントのグループ化とグループ別速度。"
+descriptionTw = "塗膠段如何併組，以及分組變速。"
+order = 2.0
+
+[[tabs.sections]]
+id = "glue_wait"
+label = "涂胶后等待"
+labelEn = "Post-glue pause"
+labelJa = "塗布後の待機"
+labelTw = "塗膠後等待"
+description = "每组涂完抬笔后停多久等胶粘住；可固定秒数，也可按组长范围延长。"
+descriptionEn = "Pause after each glue group so the glue can set; fixed seconds, optionally scaled by group length."
+descriptionJa = "各グループを塗り終えてから待つ秒数。固定またはグループ長で調整できます。"
+descriptionTw = "每組塗完抬筆後停多久讓膠貼住；可固定秒數，也可按組長範圍延長。"
+order = 3.0
+
+[[tabs.sections]]
+id = "glue_params"
+label = "涂胶基础"
+labelEn = "Glue basics"
+labelJa = "塗布の基本"
+labelTw = "塗膠基礎"
+description = "小特征速度系数、涂胶遍数等基础参数。"
+descriptionEn = "Basic glue settings such as the small-feature speed factor and pass count."
+descriptionJa = "小特徴の速度係数や塗布回数などの基本パラメータ。"
+descriptionTw = "小特徵速度係數、塗膠遍數等基礎參數。"
+order = 4.0
 
 [[tabs]]
 id = "gcode"
@@ -182,7 +249,7 @@ label = "切换"
 labelEn = "Switching"
 labelJa = "切り替え"
 labelTw = "切換"
-order = 50.0
+order = 40.0
 icon = "terminal"
 
 [[tabs.sections]]
@@ -203,44 +270,8 @@ label = "更多"
 labelEn = "More"
 labelJa = "その他"
 labelTw = "更多"
-order = 60.0
+order = 50.0
 icon = "sliders"
-
-[[tabs.sections]]
-id = "pen_revitalization"
-label = "润笔"
-labelEn = "Priming"
-labelJa = "プライミング"
-labelTw = "潤筆"
-description = "润笔参数"
-descriptionEn = "Priming and first-pen activation parameters"
-descriptionJa = "プライミングと初回筆の活性化パラメータ"
-descriptionTw = "潤筆與潤筆參數"
-order = 0.0
-
-[[tabs.sections]]
-id = "glue_params"
-label = "涂胶参数"
-labelEn = "Glue parameters"
-labelJa = "塗布パラメータ"
-labelTw = "塗膠參數"
-description = "涂胶基础参数"
-descriptionEn = "Basic glue parameters"
-descriptionJa = "塗布の基本パラメータ"
-descriptionTw = "塗膠基礎參數"
-order = 1.0
-
-[[tabs.sections]]
-id = "z_lift"
-label = "Z轴抬升"
-labelEn = "Z lift"
-labelJa = "Z 軸リフト"
-labelTw = "Z 軸抬升"
-description = "Z 轴抬升高度参数"
-descriptionEn = "Z lift height parameters"
-descriptionJa = "Z 軸リフト高さのパラメータ"
-descriptionTw = "Z 軸抬升高度參數"
-order = 2.0
 
 [[tabs.sections]]
 id = "calibration"
@@ -252,7 +283,7 @@ description = "校准模式选择（不分机型）"
 descriptionEn = "Calibration mode selection (machine independent)"
 descriptionJa = "キャリブレーションモードの選択（機種共通）"
 descriptionTw = "校準模式選擇（不分機型）"
-order = 3.0
+order = 0.0
 
 [[tabs.sections]]
 id = "machine_specific"
@@ -264,7 +295,7 @@ description = "机型专属参数"
 descriptionEn = "Machine-specific parameters"
 descriptionJa = "機種専用パラメータ"
 descriptionTw = "機型專屬參數"
-order = 4.0
+order = 1.0
 
 [[tabs]]
 id = "internal"
@@ -272,7 +303,7 @@ label = "内部参数"
 labelEn = "Internal"
 labelJa = "内部パラメータ"
 labelTw = "內部參數"
-order = 70.0
+order = 60.0
 icon = "settings"
 
 [[tabs.sections]]
@@ -286,6 +317,7 @@ descriptionEn = "Low-level leave-tower and spiral motion parameters"
 descriptionJa = "タワー離脱と螺旋の低レベル動作パラメータ"
 descriptionTw = "離塔與螺旋的底層動作參數"
 order = 0.0
+
 
 [[params]]
 key = "toolhead.MKP_retract"
@@ -1272,7 +1304,7 @@ descTw = "塗膠前先重複塗這麼長。"
 tomlComment = "预涂长度(mm) 范围:0~500"
 valueType = "float"
 uiComponent = "number"
-defaultValue = 100.0
+defaultValue = 50.0
 scope = "universal"
 section = "toolhead"
 layout = { "order" = 2.0, "sectionId" = "pen_revitalization" }
@@ -1281,19 +1313,18 @@ max = 500.0
 step = 10.0
 unit = "mm"
 parentKey = "wiping.prime_enabled"
-showWhen = { "key" = "wiping.prime_enabled", "op" = "eq", "value" = true }
-choices = []
-deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
 zeroSemantics = "Unknown"
 
+[params.showWhen]
+key = "wiping.prime_enabled"
+op = "eq"
+value = true
+
 [params.machineVariants]
 "A1:STANDARD" = 50.0
-
-[params.follows]
-"A1:STANDARD" = false
 
 [[params]]
 key = "toolhead.speed_limit"
@@ -1311,7 +1342,7 @@ descTw = "塗膠筆的移動速度，太快會塗不勻。"
 tomlComment = "涂胶速度限制 (mm/s)"
 valueType = "float"
 uiComponent = "number"
-defaultValue = 70.0
+defaultValue = 50.0
 scope = "universal"
 section = "toolhead"
 layout = { "order" = 100.0, "sectionId" = "motion" }
@@ -1325,13 +1356,12 @@ pinned = true
 zeroSemantics = "Unset"
 
 [params.machineVariants]
-"A1" = 70.0
-"A1:STANDARD" = 70.0
-"A1:FAST260326" = 70.0
-"A1:FAST261111" = 60.0
-
-[params.follows]
-"A1:FAST261111" = false
+"A1" = 50.0
+"A1:STANDARD" = 50.0
+"A1:FAST260326" = 50.0
+"A1:FAST261111" = 50.0
+P1S = 50.0
+"P1S:LITE" = 50.0
 
 [[params]]
 key = "wiping.disable_3rd_layer_clog_detect"
@@ -1550,9 +1580,9 @@ configKey = "FanSpeed"
 tomlKey = "fan_speed"
 jsonKey = "fan_speed"
 label = "风扇强度（PWM）"
-labelEn = "Fan speed"
-labelJa = "ファン速度"
-labelTw = "風扇速度"
+labelEn = "Fan strength (PWM)"
+labelJa = "ファン強さ（PWM）"
+labelTw = "風扇強度（PWM）"
 desc = "冷却风扇的强度，0–255，越大风越大。"
 descEn = "Fan PWM speed (0-255); sets how much cooling air moves."
 descJa = "ファンの PWM 速度（0〜255）。冷却風量を決めます。"
@@ -1654,7 +1684,7 @@ uiComponent = "number"
 defaultValue = 70
 scope = "universal"
 section = "wiping"
-layout = { "order" = 2.88, "sectionId" = "glue_params" }
+layout = { "order" = 3.0, "sectionId" = "z_lift" }
 min = 5
 max = 500
 step = 5
@@ -1685,7 +1715,7 @@ uiComponent = "number"
 defaultValue = 50
 scope = "universal"
 section = "wiping"
-layout = { "order" = 2.89, "sectionId" = "glue_params" }
+layout = { "order" = 4.0, "sectionId" = "z_lift" }
 min = 0
 max = 500
 step = 5
@@ -1716,7 +1746,7 @@ uiComponent = "number"
 defaultValue = 1
 scope = "universal"
 section = "wiping"
-layout = { "order" = 2.0, "sectionId" = "glue_params" }
+layout = { "order" = 1.0, "sectionId" = "glue_params" }
 min = 1.0
 max = 10.0
 step = 1.0
@@ -1747,7 +1777,7 @@ uiComponent = "select"
 defaultValue = "global"
 scope = "universal"
 section = "wiping"
-layout = { "order" = 2.5, "sectionId" = "glue_params" }
+layout = { "order" = 0.0, "sectionId" = "glue_grouping" }
 choices = [ { "label" = "全局聚类", "labelEn" = "Global", "labelJa" = "グローバル", "labelTw" = "全域", "value" = "global", "deprecated" = false }, { "label" = "顺序合并", "labelEn" = "Sequential", "labelJa" = "順次", "labelTw" = "順序", "value" = "kernel", "deprecated" = false } ]
 deprecated = false
 machineMinVariants = {  }
@@ -1774,7 +1804,7 @@ uiComponent = "number"
 defaultValue = 1.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 2.6, "sectionId" = "glue_params" }
+layout = { "order" = 1.0, "sectionId" = "glue_grouping" }
 min = 0.5
 max = 10.0
 step = 0.5
@@ -1807,7 +1837,7 @@ uiComponent = "select"
 defaultValue = "off"
 scope = "universal"
 section = "wiping"
-layout = { "order" = 2.7, "sectionId" = "glue_params" }
+layout = { "order" = 2.0, "sectionId" = "glue_grouping" }
 choices = [ { "label" = "关闭", "labelEn" = "Off", "labelJa" = "オフ", "labelTw" = "關閉", "value" = "off", "deprecated" = false }, { "label" = "两档", "labelEn" = "Two steps", "labelJa" = "2段階", "labelTw" = "兩檔", "value" = "threshold", "deprecated" = false }, { "label" = "线性", "labelEn" = "Linear", "labelJa" = "リニア", "labelTw" = "線性", "value" = "linear", "deprecated" = false } ]
 deprecated = false
 machineMinVariants = {  }
@@ -1834,7 +1864,7 @@ uiComponent = "number"
 defaultValue = 50
 scope = "universal"
 section = "wiping"
-layout = { "order" = 2.71, "sectionId" = "glue_params" }
+layout = { "order" = 2.1, "sectionId" = "glue_grouping" }
 min = 5
 max = 2000
 step = 5
@@ -1867,7 +1897,7 @@ uiComponent = "number"
 defaultValue = 200
 scope = "universal"
 section = "wiping"
-layout = { "order" = 2.72, "sectionId" = "glue_params" }
+layout = { "order" = 2.2, "sectionId" = "glue_grouping" }
 min = 5
 max = 3000
 step = 10
@@ -1900,7 +1930,7 @@ uiComponent = "number"
 defaultValue = 90
 scope = "universal"
 section = "wiping"
-layout = { "order" = 2.73, "sectionId" = "glue_params" }
+layout = { "order" = 2.3, "sectionId" = "glue_grouping" }
 min = 10
 max = 300
 step = 5
@@ -1915,26 +1945,26 @@ pinned = false
 zeroSemantics = "Unknown"
 
 [[params]]
-key = "wiping.glue_group_wait_mode"
-configKey = "GlueGroupWaitMode"
-tomlKey = "glue_group_wait_mode"
-jsonKey = "glue_group_wait_mode"
-label = "组末等待：方式"
-labelEn = "Group pause"
-labelJa = "グループ待機"
-labelTw = "組末等待"
-desc = "每组涂完、抬笔后要不要停一下等胶粘住：关闭 = 不等；开启 = 固定等待；自动 = 按组长短决定等多久。"
-descEn = "How long the pen pauses after each group, letting the glue settle."
-descJa = "各グループを塗り終えてから待つ時間です。"
-descTw = "每組塗完抬筆後停多久，讓膠貼住。"
-tomlComment = "组末等待(off/on/auto)"
-valueType = "string"
-uiComponent = "select"
-defaultValue = "off"
+key = "wiping.glue_group_wait_enabled"
+configKey = "GlueGroupWaitEnabled"
+tomlKey = "glue_group_wait_enabled"
+jsonKey = "glue_group_wait_enabled"
+label = "涂胶后等待：开关"
+labelEn = "Post-glue pause"
+labelJa = "塗布後の待機"
+labelTw = "塗膠後等待"
+desc = "每组涂完、抬笔后停一下等胶粘住。关闭时不等；打开后可以设置固定秒数，并按组长范围延长。"
+descEn = "Pause after each glue group so the glue can set. Off means no pause; on uses the fixed seconds and can scale by group length."
+descJa = "各グループを塗り終えてから接着剤が落ち着くまで待ちます。オフは待機なし、オンでは固定秒数とグループ長による調整が使えます。"
+descTw = "每組塗完抬筆後停一下讓膠黏住。關閉不等；開啟後可設定固定秒數，並按組長範圍延長。"
+tomlComment = "涂胶后等待(开关)"
+valueType = "bool"
+uiComponent = "switch"
+defaultValue = false
 scope = "universal"
 section = "wiping"
-layout = { "order" = 2.8, "sectionId" = "glue_params" }
-choices = [ { "label" = "关闭", "labelEn" = "Off", "labelJa" = "オフ", "labelTw" = "關閉", "value" = "off", "deprecated" = false }, { "label" = "开启", "labelEn" = "On", "labelJa" = "オン", "labelTw" = "開啟", "value" = "on", "deprecated" = false }, { "label" = "自动", "labelEn" = "Auto", "labelJa" = "自動", "labelTw" = "自動", "value" = "auto", "deprecated" = false } ]
+layout = { "order" = 0.0, "sectionId" = "glue_wait" }
+choices = []
 deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
@@ -1946,57 +1976,86 @@ key = "wiping.glue_group_wait_seconds"
 configKey = "GlueGroupWaitSeconds"
 tomlKey = "glue_group_wait_seconds"
 jsonKey = "glue_group_wait_seconds"
-label = "组末等待：固定秒数"
-labelEn = "Pause seconds"
-labelJa = "待機秒数"
-labelTw = "等待秒數"
-desc = "每组涂完后固定停多少秒。选『开启』时使用这个值。"
-descEn = "Pause after each group, in seconds."
-descJa = "各グループを塗り終えてから待つ秒数です。"
-descTw = "每組塗完停這麼久，單位秒。"
-tomlComment = "等待秒数(s) 范围:0~300"
+label = "涂胶后等待：固定秒数"
+labelEn = "Fixed pause"
+labelJa = "固定待機秒数"
+labelTw = "固定等待秒數"
+desc = "打开后每组固定停多少秒；开启『按组长范围』时作为短组的基础等待。"
+descEn = "Fixed pause after each group when enabled; also the base pause for short groups when scaling by length."
+descJa = "有効時、各グループの基本待機秒数。グループ長調整オン時は短い組の基準値にもなります。"
+descTw = "開啟後每組固定停的秒數；開啟「按組長範圍」時作為短組的基礎等待。"
+tomlComment = "涂胶后等待固定秒数(s) 范围:0~300"
 valueType = "float"
 uiComponent = "number"
 defaultValue = 2
 scope = "universal"
 section = "wiping"
-layout = { "order" = 2.81, "sectionId" = "glue_params" }
+layout = { "order" = 1.0, "sectionId" = "glue_wait" }
 min = 0
 max = 300
 step = 0.5
 unit = "s"
 choices = []
-parentKey = "wiping.glue_group_wait_mode"
-showWhen = { "key" = "wiping.glue_group_wait_mode", "op" = "eq", "value" = "on" }
+parentKey = "wiping.glue_group_wait_enabled"
+showWhen = { "key" = "wiping.glue_group_wait_enabled", "op" = "eq", "value" = true }
 deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
-zeroSemantics = "Unknown"
+zeroSemantics = "LiteralZero"
+
+[[params]]
+key = "wiping.glue_group_wait_by_length_enabled"
+configKey = "GlueGroupWaitByLengthEnabled"
+tomlKey = "glue_group_wait_by_length_enabled"
+jsonKey = "glue_group_wait_by_length_enabled"
+label = "按组长范围：开关"
+labelEn = "Scale by group length"
+labelJa = "グループ長で調整"
+labelTw = "按組長範圍"
+desc = "打开后按组的总长度在固定秒数与最长秒数之间调整；关闭时每个组都统一等固定秒数。"
+descEn = "When on, adjusts the pause by total group length between the fixed and longest seconds; when off every group waits the fixed seconds."
+descJa = "オンにするとグループ総長に応じて固定秒数から最長秒数まで調整します。オフは全グループ固定秒数です。"
+descTw = "開啟後按組總長在固定秒數與最長秒數間調整；關閉時每組統一等待固定秒數。"
+tomlComment = "按组长范围(开关)"
+valueType = "bool"
+uiComponent = "switch"
+defaultValue = false
+scope = "universal"
+section = "wiping"
+layout = { "order" = 2.0, "sectionId" = "glue_wait" }
+choices = []
+parentKey = "wiping.glue_group_wait_enabled"
+showWhen = { "key" = "wiping.glue_group_wait_enabled", "op" = "eq", "value" = true }
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+zeroSemantics = "NotApplicable"
 
 [[params]]
 key = "wiping.glue_group_wait_by_length_mode"
 configKey = "GlueGroupWaitByLengthMode"
 tomlKey = "glue_group_wait_by_length_mode"
 jsonKey = "glue_group_wait_by_length_mode"
-label = "自动等待：计算方式"
-labelEn = "Pause rule"
-labelJa = "待機の決め方"
-labelTw = "等待演算法"
-desc = "『组末等待：方式』选自动时，按什么方式算等待时间：两档 = 长度超过起点后直接用最长秒数；线性 = 从起点到满等长度逐渐变长。"
-descEn = "Auto pause: two steps or continuous by group length."
-descJa = "自動待機を2段階にするか連続にするか。"
-descTw = "自動檔按總長分兩檔還是連續變化。"
+label = "按组长范围：计算方式"
+labelEn = "Length rule"
+labelJa = "グループ長の計算方式"
+labelTw = "按組長範圍：計算方式"
+desc = "按组长范围时怎么算等待时间：两档 = 超过起点长度就等最长秒数；线性 = 从起点长度到满等长度逐步变长；短组都按固定秒数。"
+descEn = "How the length-scaled pause is chosen: short groups use the fixed pause; two steps jumps to the longest pause past the start length; linear grows from there to the full length."
+descJa = "短い組は固定秒数、起点長を超えると最長秒数（2段階）、または満等長まで徐々に増やします（リニア）。"
+descTw = "按組長範圍時怎麼算等待時間：短組用固定秒數；兩檔＝超過起點長度就等最長秒數；線性＝從起點長度到滿等長度逐步變長。"
 tomlComment = "等待算法(threshold/linear)"
 valueType = "string"
 uiComponent = "select"
 defaultValue = "threshold"
 scope = "universal"
 section = "wiping"
-layout = { "order" = 2.82, "sectionId" = "glue_params" }
+layout = { "order" = 3.0, "sectionId" = "glue_wait" }
 choices = [ { "label" = "两档", "labelEn" = "Two steps", "labelJa" = "2段階", "labelTw" = "兩檔", "value" = "threshold", "deprecated" = false }, { "label" = "线性", "labelEn" = "Linear", "labelJa" = "リニア", "labelTw" = "線性", "value" = "linear", "deprecated" = false } ]
-parentKey = "wiping.glue_group_wait_mode"
-showWhen = { "key" = "wiping.glue_group_wait_mode", "op" = "eq", "value" = "auto" }
+parentKey = "wiping.glue_group_wait_by_length_enabled"
+showWhen = { "key" = "wiping.glue_group_wait_by_length_enabled", "op" = "eq", "value" = true }
 deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
@@ -2008,28 +2067,28 @@ key = "wiping.glue_group_wait_threshold"
 configKey = "GlueGroupWaitThreshold"
 tomlKey = "glue_group_wait_threshold"
 jsonKey = "glue_group_wait_threshold"
-label = "自动等待：起点长度"
-labelEn = "Pause length"
-labelJa = "待機長さ"
-labelTw = "等待長度"
-desc = "组的总长度超过这个值（毫米）才开始增加等待时间。"
-descEn = "Groups longer than this start to pause, in millimetres."
-descJa = "グループ長さがこれを超えると待機します。"
-descTw = "組總長超過這個值才開始等，單位毫米。"
+label = "按组长范围：起点长度"
+labelEn = "Start length"
+labelJa = "起点の長さ"
+labelTw = "起點長度"
+desc = "组总长超过这个值（毫米）后，两档直接跳到最长秒数，线性从这里开始变长。"
+descEn = "Groups longer than this (mm) jump to the longest pause in two-step mode, or start growing in linear mode."
+descJa = "グループ総長がこの値（mm）を超えると、2段階では最長秒数に切り替わり、リニアではここから伸び始めます。"
+descTw = "組總長超過這個值（mm）後，兩檔直接跳到最長秒數，線性從這裡開始變長。"
 tomlComment = "等待长度(mm) 范围:5~2000"
 valueType = "float"
 uiComponent = "number"
 defaultValue = 100
 scope = "universal"
 section = "wiping"
-layout = { "order" = 2.83, "sectionId" = "glue_params" }
+layout = { "order" = 4.0, "sectionId" = "glue_wait" }
 min = 5
 max = 2000
 step = 5
 unit = "mm"
 choices = []
-parentKey = "wiping.glue_group_wait_mode"
-showWhen = { "key" = "wiping.glue_group_wait_mode", "op" = "eq", "value" = "auto" }
+parentKey = "wiping.glue_group_wait_by_length_enabled"
+showWhen = { "key" = "wiping.glue_group_wait_by_length_enabled", "op" = "eq", "value" = true }
 deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
@@ -2041,21 +2100,21 @@ key = "wiping.glue_group_wait_linear_end"
 configKey = "GlueGroupWaitLinearEnd"
 tomlKey = "glue_group_wait_linear_end"
 jsonKey = "glue_group_wait_linear_end"
-label = "自动等待：满等长度"
-labelEn = "Full pause at"
+label = "按组长范围：满等长度"
+labelEn = "Full length"
 labelJa = "最大待機長さ"
 labelTw = "滿等長度"
-desc = "组的总长度达到这个值（毫米）时等到最长时间。只用于线性方式。"
-descEn = "Groups this long reach the longest pause, in millimetres."
-descJa = "グループ長さがここに達すると最長の待機になります。"
-descTw = "組總長到這裡等到最長秒數，單位毫米。"
+desc = "组的总长度达到这个值（毫米）时等到最长秒数。只用于线性方式。"
+descEn = "Groups this long (mm) reach the longest pause. Used in linear mode only."
+descJa = "グループ総長がこの値（mm）に達すると最長秒数になります。リニアモード専用です。"
+descTw = "組總長達到這個值（mm）時等到最長秒數，只用於線性方式。"
 tomlComment = "满等长度(mm) 范围:5~3000"
 valueType = "float"
 uiComponent = "number"
 defaultValue = 250
 scope = "universal"
 section = "wiping"
-layout = { "order" = 2.84, "sectionId" = "glue_params" }
+layout = { "order" = 5.0, "sectionId" = "glue_wait" }
 min = 5
 max = 3000
 step = 10
@@ -2074,28 +2133,28 @@ key = "wiping.glue_group_wait_long_seconds"
 configKey = "GlueGroupWaitLongSeconds"
 tomlKey = "glue_group_wait_long_seconds"
 jsonKey = "glue_group_wait_long_seconds"
-label = "自动等待：最长秒数"
-labelEn = "Long group pause"
-labelJa = "長い組の待機"
-labelTw = "長組等待"
-desc = "自动等待时最长等多久（秒）；线性方式的终点也用它。"
-descEn = "Pause for long groups and the maximum of the linear rule, in seconds."
-descJa = "大きい塗布の待機秒数。リニアの最大値でもあります。"
-descTw = "大片塗膠等這麼久，也是線性檔的最大值，單位秒。"
+label = "按组长范围：最长秒数"
+labelEn = "Longest pause"
+labelJa = "最長待機秒数"
+labelTw = "最長等待秒數"
+desc = "按组长范围时最长等多久（秒）；两档超过起点直接用这个值，线性到满等长度也用它。"
+descEn = "Longest pause in seconds when scaling by group length; jumps here past the start length in two-step mode and reaches it at full length in linear mode."
+descJa = "グループ長で調整するときの最長待機秒数。2段階では起点長を超えるとこの値になり、リニアでは満等長でこの値に達します。"
+descTw = "按組長範圍時最長等多久（秒）；兩檔超過起點直接用這個值，線性到滿等長度也用它。"
 tomlComment = "长组等待(s) 范围:0~300"
 valueType = "float"
 uiComponent = "number"
 defaultValue = 5
 scope = "universal"
 section = "wiping"
-layout = { "order" = 2.85, "sectionId" = "glue_params" }
+layout = { "order" = 6.0, "sectionId" = "glue_wait" }
 min = 0
 max = 300
 step = 0.5
 unit = "s"
 choices = []
-parentKey = "wiping.glue_group_wait_mode"
-showWhen = { "key" = "wiping.glue_group_wait_mode", "op" = "eq", "value" = "auto" }
+parentKey = "wiping.glue_group_wait_by_length_enabled"
+showWhen = { "key" = "wiping.glue_group_wait_by_length_enabled", "op" = "eq", "value" = true }
 deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
@@ -2121,7 +2180,7 @@ uiComponent = "number"
 defaultValue = 0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 2.86, "sectionId" = "glue_params" }
+layout = { "order" = 7.0, "sectionId" = "glue_height" }
 min = 0
 max = 10
 step = 0.1
@@ -2154,7 +2213,7 @@ uiComponent = "number"
 defaultValue = 2
 scope = "universal"
 section = "wiping"
-layout = { "order" = 2.87, "sectionId" = "glue_params" }
+layout = { "order" = 8.0, "sectionId" = "glue_height" }
 min = 0
 max = 50
 step = 0.5
@@ -2583,213 +2642,50 @@ pinned = false
 zeroSemantics = "Unknown"
 
 [[params]]
-key = "wiping.bed_glue_speed_mode"
-configKey = "BedGlueSpeedMode"
-tomlKey = "bed_glue_speed_mode"
-jsonKey = "bed_glue_speed_mode"
-label = "预涂胶速度：来源"
-labelEn = "Pre-print glue speed"
-labelJa = "予備塗布速度"
-labelTw = "預塗膠速度"
-desc = "涂胶前在热床上预涂胶时的速度来源：跟随机型 = 用机型的默认速度；用涂胶速度 = 跟『涂胶移动速度』一致；自定义 = 用下面的自定义速度。"
-descEn = "Follow the machine, reuse the glue speed, or enter your own."
-descJa = "機種に追従、塗布速度を使う、自分で入力、から選びます。"
-descTw = "跟隨機型、用塗膠速度，或自己填。"
-tomlComment = "预涂胶速度(follow/glue/custom)"
-valueType = "string"
-uiComponent = "select"
-defaultValue = "follow"
-scope = "universal"
-section = "wiping"
-layout = { "order" = 3.0, "sectionId" = "glue_params" }
-choices = [ { "label" = "跟随机型", "labelEn" = "Follow machine", "labelJa" = "機種に追従", "labelTw" = "跟隨機型", "value" = "follow", "deprecated" = false }, { "label" = "涂胶速度", "labelEn" = "Glue speed", "labelJa" = "塗布速度", "labelTw" = "塗膠速度", "value" = "glue", "deprecated" = false }, { "label" = "自定义", "labelEn" = "Custom", "labelJa" = "カスタム", "labelTw" = "自訂", "value" = "custom", "deprecated" = false } ]
-deprecated = false
-machineMinVariants = {  }
-machineMaxVariants = {  }
-pinned = false
-zeroSemantics = "NotApplicable"
-
-[[params]]
-key = "wiping.bed_glue_speed"
-configKey = "BedGlueSpeed"
-tomlKey = "bed_glue_speed"
-jsonKey = "bed_glue_speed"
-label = "预涂胶速度：自定义"
-labelEn = "Pre-print glue speed (custom)"
-labelJa = "予備塗布速度（カスタム）"
-labelTw = "預塗膠速度（自訂）"
-desc = "预涂胶自己填的速度（mm/s）。只在『预涂胶速度：来源』选自定义时生效。"
-descEn = "Only applies when Custom is selected."
-descJa = "「カスタム」を選んだときだけ有効です。"
-descTw = "只在選「自訂」時生效。"
-tomlComment = "预涂胶速度自定义值(mm/s) 范围:10~300"
-valueType = "float"
-uiComponent = "number"
-defaultValue = 70.0
-scope = "universal"
-section = "wiping"
-layout = { "order" = 4.0, "sectionId" = "glue_params" }
-min = 10.0
-max = 300.0
-step = 1.0
-unit = "mm/s"
-parentKey = "wiping.bed_glue_speed_mode"
-showWhen = { "key" = "wiping.bed_glue_speed_mode", "op" = "eq", "value" = "custom" }
-choices = []
-deprecated = false
-machineMinVariants = {  }
-machineMaxVariants = {  }
-pinned = false
-zeroSemantics = "Unset"
-
-[[params]]
-key = "wiping.glue_travel_speed_mode"
-configKey = "GlueTravelSpeedMode"
-tomlKey = "glue_travel_speed_mode"
-jsonKey = "glue_travel_speed_mode"
-label = "段间横移速度：来源"
-labelEn = "Segment travel speed"
-labelJa = "区間移動速度"
-labelTw = "段間橫移速度"
-desc = "涂胶段之间横着移动（笔不抬起）时的速度来源：跟随机型、用涂胶速度，或自定义。"
-descEn = "Speed of moving between glue segments with the pen still down."
-descJa = "ペンを上げずに塗布区間の間を移動する速度。"
-descTw = "塗膠段之間移動的速度，筆不抬起。"
-tomlComment = "段间横移速度(follow/glue/custom)"
-valueType = "string"
-uiComponent = "select"
-defaultValue = "follow"
-scope = "universal"
-section = "wiping"
-layout = { "order" = 5.0, "sectionId" = "glue_params" }
-choices = [ { "label" = "跟随机型", "labelEn" = "Follow machine", "labelJa" = "機種に追従", "labelTw" = "跟隨機型", "value" = "follow", "deprecated" = false }, { "label" = "涂胶速度", "labelEn" = "Glue speed", "labelJa" = "塗布速度", "labelTw" = "塗膠速度", "value" = "glue", "deprecated" = false }, { "label" = "自定义", "labelEn" = "Custom", "labelJa" = "カスタム", "labelTw" = "自訂", "value" = "custom", "deprecated" = false } ]
-deprecated = false
-machineMinVariants = {  }
-machineMaxVariants = {  }
-pinned = false
-zeroSemantics = "NotApplicable"
-
-[[params]]
-key = "wiping.glue_travel_speed"
-configKey = "GlueTravelSpeed"
-tomlKey = "glue_travel_speed"
-jsonKey = "glue_travel_speed"
-label = "段间横移速度：自定义"
-labelEn = "Segment travel speed (custom)"
-labelJa = "区間移動速度（カスタム）"
-labelTw = "段間橫移速度（自訂）"
-desc = "段间横移自己填的速度（mm/s）。只在『段间横移速度：来源』选自定义时生效。"
-descEn = "Only applies when Custom is selected."
-descJa = "「カスタム」を選んだときだけ有効です。"
-descTw = "只在選「自訂」時生效。"
-tomlComment = "段间横移速度自定义值(mm/s) 范围:10~300"
-valueType = "float"
-uiComponent = "number"
-defaultValue = 70.0
-scope = "universal"
-section = "wiping"
-layout = { "order" = 6.0, "sectionId" = "glue_params" }
-min = 10.0
-max = 300.0
-step = 1.0
-unit = "mm/s"
-parentKey = "wiping.glue_travel_speed_mode"
-showWhen = { "key" = "wiping.glue_travel_speed_mode", "op" = "eq", "value" = "custom" }
-choices = []
-deprecated = false
-machineMinVariants = {  }
-machineMaxVariants = {  }
-pinned = false
-zeroSemantics = "Unset"
-
-[[params]]
-key = "wiping.bed_glue_preheat_temp"
-configKey = "BedGluePreheatTemp"
-tomlKey = "bed_glue_preheat_temp"
-jsonKey = "bed_glue_preheat_temp"
-label = "涂胶前热床温度"
-labelEn = "Bed preheat temperature"
-labelJa = "塗布前のベッド予熱温度"
-labelTw = "塗膠前熱床預熱溫度"
-desc = "涂胶前先把热床降到多少度（30–60℃），防止胶水堵在笔尖。"
-descEn = "Drops the bed to this temperature before gluing, so glue does not clog the pen tip on a hot bed."
-descJa = "塗布前にベッドをこの温度まで下げます。高温のベッドで塗ると接着剤がペン先に詰まるためです。"
-descTw = "塗膠前把熱床降到這個溫度，避免在熱床塗膠時膠水堵在筆尖。"
-tomlComment = "涂胶前热床预热温度(°C) 范围:30~60"
-valueType = "int"
-uiComponent = "number"
-defaultValue = 50
-scope = "universal"
-section = "wiping"
-layout = { "order" = 7.0, "sectionId" = "glue_params" }
-min = 30
-max = 60
-step = 1
-unit = "°C"
-choices = []
-deprecated = false
-machineMinVariants = {  }
-machineMaxVariants = {  }
-pinned = false
-zeroSemantics = "Unset"
-
-[[params]]
-key = "wiping.bed_glue_wait_seconds"
-configKey = "BedGlueWaitSeconds"
-tomlKey = "bed_glue_wait_seconds"
-jsonKey = "bed_glue_wait_seconds"
-label = "预涂胶后等待时间"
-labelEn = "Wait after pre-gluing"
-labelJa = "予備塗布後の待機時間"
-labelTw = "預塗膠等待時間"
-desc = "预涂胶完成后等多久再开始打第一层（秒）；填 0 表示不等待。"
-descEn = "How long to wait after the pen lifts before the first layer; 0 waits not at all."
-descJa = "塗布してペンを上げてから最初の層を印刷するまでの待ち時間。0 は待ちません。"
-descTw = "塗完抬起後等多久再打第一層，0 不等。"
-tomlComment = "预涂胶等待时间(s) 范围:0~300"
-valueType = "float"
-uiComponent = "number"
-defaultValue = 0.0
-scope = "universal"
-section = "wiping"
-layout = { "order" = 8.0, "sectionId" = "glue_params" }
-min = 0.0
-max = 300.0
-step = 1.0
-unit = "s"
-choices = []
-deprecated = false
-machineMinVariants = {  }
-machineMaxVariants = {  }
-pinned = false
-zeroSemantics = "NoEffect"
-
-[[params]]
 key = "wiping.tower_pen_wipe_mode"
 configKey = "TowerPenWipeMode"
 tomlKey = "tower_pen_wipe_mode"
 jsonKey = "tower_pen_wipe_mode"
-label = "塔上擦笔：模式（预留）"
-labelEn = "Pen wipe mode"
-labelJa = "ペン拭きモード"
-labelTw = "擦筆模式"
+label = "塔上擦笔：开关（预留）"
+labelEn = "Pen wipe switch (reserved)"
+labelJa = "ペン拭きスイッチ（予約）"
+labelTw = "擦筆開關（預留）"
 desc = "预留参数，当前版本不生效：用于在擦料塔上清洁笔头。它和润笔不同，润笔是重复涂一段。"
-descEn = "Wipe the glue pen on the wipe tower (reserved parameter, no action in this version). Not the same as priming: priming re-extrudes an extra length, wiping cleans the tip"
-descJa = "ワイプタワーで塗布ペンを拭きます（予約パラメータ、現バージョンでは動作しません）。プライミングとは別物です"
-descTw = "在擦拭塔上擦淨膠筆（預留參數，目前版本不產生動作）。注意與「潤筆」不同：潤筆是多重複塗一段距離，擦筆是清潔筆頭"
+descEn = "Reserved parameter, inactive in this version: cleans the pen tip on the wipe tower. Different from priming, which re-extrudes an extra length."
+descJa = "予約パラメータで、現バージョンでは動作しません。ワイプタワー上でペン先を拭うためのもので、余分に塗り直すプライミングとは別物です。"
+descTw = "預留參數，目前版本不生效：用於在擦拭塔上清潔筆頭。它和潤筆不同，潤筆是多重複塗一段。"
 tomlComment = "擦笔模式(off/auto/custom)"
 valueType = "string"
 uiComponent = "select"
-defaultValue = "off"
+defaultValue = 'off'
 scope = "universal"
 section = "wiping"
-layout = { "order" = 9.0, "sectionId" = "glue_params" }
-choices = [ { "label" = "关闭", "labelEn" = "Off", "labelJa" = "オフ", "labelTw" = "關閉", "value" = "off", "deprecated" = false }, { "label" = "自动", "labelEn" = "Auto", "labelJa" = "自動", "labelTw" = "自動", "value" = "auto", "deprecated" = false }, { "label" = "自定义", "labelEn" = "Custom", "labelJa" = "カスタム", "labelTw" = "自訂", "value" = "custom", "deprecated" = false } ]
-deprecated = false
+layout = { "order" = 0.0, "sectionId" = "tower_pen_wipe" }
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
 zeroSemantics = "NotApplicable"
+
+[[params.choices ]]
+value = 'off'
+label = "关闭"
+labelEn = "Off"
+labelJa = "オフ"
+labelTw = "關閉"
+
+[[params.choices ]]
+value = 'auto'
+label = "自动"
+labelEn = "Auto"
+labelJa = "自動"
+labelTw = "自動"
+
+[[params.choices ]]
+value = 'custom'
+label = "自定义"
+labelEn = "Custom"
+labelJa = "カスタム"
+labelTw = "自訂"
 
 [[params]]
 key = "wiping.tower_pen_wipe_interval"
@@ -2810,7 +2706,7 @@ uiComponent = "number"
 defaultValue = 5
 scope = "universal"
 section = "wiping"
-layout = { "order" = 10.0, "sectionId" = "glue_params" }
+layout = { "order" = 1.0, "sectionId" = "tower_pen_wipe" }
 min = 1
 max = 50
 step = 1
@@ -2931,34 +2827,45 @@ descTw = "關閉移除；開啟保留；自動依擠出閾值判斷。"
 tomlComment = "熨烫模式: off=始终移除, on=始终保留, auto=自动判断"
 valueType = "string"
 uiComponent = "segmented"
-defaultValue = "off"
+defaultValue = 'auto'
 scope = "universal"
 section = "wiping"
 layout = { "order" = 0.0, "sectionId" = "glue_ironing" }
-choices = [{ "label" = "关闭", "labelEn" = "Off", "labelJa" = "オフ", "labelTw" = "關閉", "value" = "off", "deprecated" = false }, { "label" = "开启", "labelEn" = "On", "labelJa" = "オン", "labelTw" = "開啟", "value" = "on", "deprecated" = false }, { "label" = "自动", "labelEn" = "Auto", "labelJa" = "自動", "labelTw" = "自動", "value" = "auto", "deprecated" = false }]
-deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
 zeroSemantics = "NotApplicable"
 
-[params.machineVariants]
-"A1" = 'auto'
-"A1:STANDARD" = "auto"
-A1_MINI = 'auto'
-"A1_MINI:STANDARD" = 'auto'
-P1S = 'auto'
-"P1S:LITE" = 'off'
-"P2S:STANDARD" = 'auto'
-P2S = 'auto'
-"X1C:LITE" = 'off'
-"A1_MINI:FAST260326" = 'auto'
-"A1_MINI:FAST261111" = "auto"
-"A1:FAST260326" = 'auto'
-"A1:FAST261111" = "auto"
+[[params.choices ]]
+value = 'off'
+label = "关闭"
+labelEn = "Off"
+labelJa = "オフ"
+labelTw = "關閉"
 
-[params.follows]
-"P1S:LITE" = false
+[[params.choices ]]
+value = 'on'
+label = "开启"
+labelEn = "On"
+labelJa = "オン"
+labelTw = "開啟"
+
+[[params.choices ]]
+value = 'auto'
+label = "自动"
+labelEn = "Auto"
+labelJa = "自動"
+labelTw = "自動"
+
+[params.machineVariants]
+P1S = 'auto'
+"P1S:LITE" = 'auto'
+"X1C:LITE" = 'auto'
+X1C = 'auto'
+A1 = 'auto'
+"A1:STANDARD" = 'auto'
+"A1:FAST260326" = 'auto'
+"A1:FAST261111" = 'auto'
 
 [[params]]
 key = "wiping.ironing_keepout"
@@ -3187,13 +3094,13 @@ configKey = "NozzleCoolingFlag"
 tomlKey = "nozzle_cooling_flag"
 jsonKey = "nozzle_cooling_flag"
 label = "涂胶时开风扇"
-labelEn = "Cool nozzle while gluing"
-labelJa = "塗布中のノズル冷却"
-labelTw = "塗膠期間降溫"
+labelEn = "Fan while gluing"
+labelJa = "塗布中にファンを回す"
+labelTw = "塗膠時開風扇"
 desc = "打开后涂胶期间开风扇吹风，让胶干得更快。"
 descEn = "Runs the fan while gluing so the glue dries faster."
-descJa = "塗布中にファンを回し、接着剤を早く乾かします。"
-descTw = "塗膠時是否開風扇，讓膠水乾得更快。"
+descJa = "オンのとき、塗布中にファンを回して接着剤を早く乾かします。"
+descTw = "開啟後塗膠期間開風扇吹風，讓膠水乾得更快。"
 tomlComment = "涂胶期间是否降温"
 valueType = "bool"
 uiComponent = "switch"
@@ -3242,14 +3149,14 @@ key = "wiping.prime_enabled"
 configKey = "PrimeEnabled"
 tomlKey = "prime_enabled"
 jsonKey = "prime_enabled"
-label = "润笔：开关"
-labelEn = "Enable priming"
-labelJa = "プライミングを有効化"
-labelTw = "啟用潤筆"
-desc = "润笔的总开关。关闭后跟润笔有关的设置会一起隐藏。"
-descEn = "Master switch for priming the pen; off hides every priming parameter."
-descJa = "慣らし塗りの総合スイッチ。オフにすると関連パラメーターも隠れます。"
-descTw = "潤筆總開關，關掉後相關參數一起隱藏。"
+label = "润笔（重复一段）：开关"
+labelEn = "Priming (repeat a pass): switch"
+labelJa = "プライミング（もう一段塗る）：スイッチ"
+labelTw = "潤筆（重複一段）：開關"
+desc = "润笔的总开关，间隔一定层数没涂胶就在下次涂胶时重复一段。关闭后跟润笔有关的设置会一起隐藏。"
+descEn = "Master switch for priming. After a set number of layers without gluing, repeats a short pass on the next glue run. Off hides all priming settings."
+descJa = "プライミングの総合スイッチ。一定層数塗布が無いと、次の塗布時にもう一段だけ繰り返します。オフにすると関連設定も隠れます。"
+descTw = "潤筆的總開關，間隔一定層數沒塗膠時，下次塗膠會重複一段。關閉後相關設定會一起隱藏。"
 tomlComment = "润笔总开关"
 valueType = "bool"
 uiComponent = "switch"
@@ -3257,8 +3164,6 @@ defaultValue = true
 scope = "universal"
 section = "wiping"
 layout = { "order" = 1.0, "sectionId" = "pen_revitalization" }
-choices = []
-deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
@@ -3682,14 +3587,14 @@ pinned = false
 zeroSemantics = "Unknown"
 
 [params.machineVariants]
-"A1" = 0.75
-A1_MINI = 0.75
-"A1_MINI:STANDARD" = 0.75
-"A1:STANDARD" = 0.75
-"A1_MINI:FAST260326" = 0.75
-"A1_MINI:FAST261111" = 0.75
-"A1:FAST260326" = 0.75
-"A1:FAST261111" = 0.75
+"A1" = 0.7
+A1_MINI = 0.7
+"A1_MINI:STANDARD" = 0.7
+"A1:STANDARD" = 0.7
+"A1_MINI:FAST260326" = 0.7
+"A1_MINI:FAST261111" = 0.7
+"A1:FAST260326" = 0.7
+"A1:FAST261111" = 0.7
 
 [[params]]
 key = "wiping.swap_hop_height"
@@ -4070,7 +3975,6 @@ machineMaxVariants = {  }
 pinned = false
 zeroSemantics = "Unset"
 
-
 [[params]]
 key = "wiping.tower_travel_speed"
 configKey = "TowerTravelSpeed"
@@ -4159,37 +4063,6 @@ machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
 zeroSemantics = "NotApplicable"
-
-[[params]]
-key = "wiping.user_dry_time"
-configKey = "UserDryTime"
-tomlKey = "user_dry_time"
-jsonKey = "user_dry_time"
-label = "涂胶后：额外干燥时间"
-labelEn = "Extra drying time"
-labelJa = "追加乾燥時間"
-labelTw = "額外乾燥時間"
-desc = "涂胶完成后额外多等几秒，让胶水干一点（秒）。"
-descEn = "Extra seconds after gluing so the glue can dry."
-descJa = "塗布後に数秒待ち、接着剤を乾かします。"
-descTw = "塗膠後多等幾秒，讓膠水乾。"
-tomlComment = "额外干燥时间"
-valueType = "int"
-uiComponent = "number"
-defaultValue = 0
-scope = "universal"
-section = "wiping"
-layout = { "order" = 2.0, "sectionId" = "fan_control" }
-min = 0.0
-max = 300.0
-step = 1.0
-unit = "秒"
-choices = []
-deprecated = false
-machineMinVariants = {  }
-machineMaxVariants = {  }
-pinned = false
-zeroSemantics = "Unknown"
 
 [[params]]
 key = "wiping.wiper_x"
@@ -4337,16 +4210,29 @@ descTw = "原版不能用新的校準檔，新版可以用新的校準檔以及�
 tomlComment = "Z校准模式(original=原版,new=新版)"
 valueType = "string"
 uiComponent = "segmented"
-defaultValue = "new"
+defaultValue = 'new'
 scope = "universal"
 section = "wiping"
 layout = { "order" = 2.0, "sectionId" = "calibration" }
-choices = [{ "label" = "原版", "labelEn" = "Original", "labelJa" = "オリジナル", "labelTw" = "原版", "value" = "original", "deprecated" = false }, { "label" = "新版", "labelEn" = "New", "labelJa" = "新版", "labelTw" = "新版", "value" = "new", "deprecated" = false }]
-deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
 zeroSemantics = "NotApplicable"
+
+[[params.choices ]]
+value = 'new'
+label = "新版"
+labelEn = "New"
+labelJa = "新版"
+labelTw = "新版"
+
+[[params.choices ]]
+value = 'original'
+label = "原版"
+labelEn = "Original"
+labelJa = "オリジナル"
+labelTw = "原版"
+deprecated = true
 
 [[params]]
 key = "wiping.tower_spiral_lift_speed"

@@ -69,6 +69,7 @@ const RESET_PATCH = {
   xyCalibrationDwellSec: null,
   bedGlueEnabled: null,
   bedGlueAllModels: null,
+  bedGlueWaitSeconds: null,
   autoTowerPosition: null,
 } as const
 
@@ -93,6 +94,7 @@ const ITEMS: { key: keyof PostprocPrefsView['factory']; label: StringKey }[] = [
   { key: 'endStageRetractEnabled', label: 'settings.postproc.endRetract' },
   { key: 'bedGlueEnabled', label: 'settings.glue.enable' },
   { key: 'bedGlueAllModels', label: 'settings.glue.allModels' },
+  { key: 'bedGlueWaitSeconds', label: 'settings.glue.wait' },
   { key: 'autoTowerPosition', label: 'settings.postproc.tower' },
 ]
 

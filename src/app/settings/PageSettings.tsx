@@ -93,6 +93,7 @@ import { msg, useLocale, useText, useT, type StringKey, type Text } from '../../
 /* 换源广播（2026-10-08）：保存即生效、不许要求重启 —— 两个代次都只回答"要不要重读" */
 import {
   deliveryMutated,
+  sourceChanged,
   sourceMutated,
   useClientPrefsResetRevision,
   useSourceRevision,
@@ -1111,6 +1112,9 @@ export default function PageSettings({
         setSource(got)
         setBranchDraft(got?.branch ?? '')
         setBusy(false)
+        /* 换分支改的是同一份数据源的 ref：与换镜像同一条统一广播（见 `deliveryState` 的 `sourceChanged`），
+           预设页的来源身份 / 来源筛选与各页目录才会跟着新分支重读 */
+        sourceChanged()
       },
       (e: unknown) => {
         setNote({ text: errorText(e), bad: true })
@@ -1351,18 +1355,6 @@ export default function PageSettings({
       ? [{ value: branchDraft, label: branchDraft }]
       : []),
   ]
-
-  /**
-   * **换源之后广播一声**（2026-10-08 作者要求：地址保存即生效，**不许要求重启**）。
-   *
-   * 做两件事：`sourceMutated()` 让预设页**按新地址重来一遍**（包括允许后台再检查一次
-   * 目录 —— 那道"本次运行只检查一次"的刹由收方复位）；`deliveryMutated()` 让所有读
-   * 投递面的页面按新目录重读。两个都只是代次，不携带数据。
-   */
-  const sourceChanged = () => {
-    sourceMutated()
-    deliveryMutated()
-  }
 
   /**
    * 换源之后**立刻把目录同步一次**（2026-10-30 作者实测：应用完新地址，首页还停在旧目录

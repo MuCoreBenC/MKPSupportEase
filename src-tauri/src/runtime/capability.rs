@@ -94,13 +94,11 @@ pub const CONSUMED_VERIFIED: &[&str] = &[
     "toolhead.pen_mount_speed",
     "toolhead.pen_unmount_x",
     "toolhead.pen_unmount_speed",
-    "toolhead.glue_z_offset",
     "toolhead.prime_length",
     "wiping.wiper_x",
     "wiping.wiper_y",
     "wiping.wipetower_speed",
     "wiping.have_wiping_components",
-    "wiping.user_dry_time",
 ];
 
 /// 进程内算一次：随包目录解析、注册表取 key、字段清单反射，都是只读。

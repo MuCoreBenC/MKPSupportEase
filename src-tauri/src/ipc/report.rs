@@ -126,6 +126,9 @@ pub struct ReportDetail {
     /// 熨烫组（`detail.ironing`，2026-11-15）：判据的事后事实（块数 / 删了几块 /
     /// 最大一块的挤出合计 / 各路径的层数 / 最小覆盖率）。旧记录没有 ⇒ `null` ⇒ 整组不摆。
     pub ironing: Option<serde_json::Value>,
+    /// **涂胶诊断摘要**（`_meta.json` 顶层 `diagnostics`，2026-12-20）：状态 / 文件 / 块数 /
+    /// 移动数 / 写盘失败说明。旧记录没有 ⇒ `null` ⇒ 不摆诊断那几行。
+    pub diagnostics: Option<serde_json::Value>,
     /// 擦料塔组（`detail.tower`）。
     pub tower: Option<serde_json::Value>,
     /// **校准件身份证据链**（`detail.calibration`）：原始模型 / 3MF 标记 / 判读 / 实测包围盒 /
@@ -542,6 +545,7 @@ fn detail_of(summary: ReportSummary, meta: &serde_json::Value) -> ReportDetail {
             .and_then(|v| v.as_f64()),
         glue: detail.and_then(|d| d.get("glue")).cloned(),
         ironing: detail.and_then(|d| d.get("ironing")).cloned(),
+        diagnostics: meta.get("diagnostics").cloned(),
         tower: detail.and_then(|d| d.get("tower")).cloned(),
         calibration: detail.and_then(|d| d.get("calibration")).cloned(),
         actions: detail.and_then(|d| d.get("actions")).cloned(),
@@ -1491,6 +1495,14 @@ mod tests {
             warning_count: 0,
         };
         let meta = serde_json::json!({
+            "diagnostics": {
+                "schemaVersion": 1,
+                "status": "ok",
+                "file": "x_20261011_100000_diag.json",
+                "sha256": "abc",
+                "blocks": 3,
+                "moves": 12
+            },
             "detail": {
                 "estimatedPrintSeconds": 2952.9109519850203,
                 "glue": {"glueTotalLength": 9350.845588078173},
@@ -1512,6 +1524,10 @@ mod tests {
             d.slicer.unwrap()["machinePresetName"],
             "Bambu Lab A1 mini 0.4 nozzle"
         );
+        let diag = d.diagnostics.expect("涂胶诊断摘要要透传");
+        assert_eq!(diag["status"], "ok");
+        assert_eq!(diag["blocks"], 3);
+        assert_eq!(diag["moves"], 12);
 
         /* 校准那一格：报告页靠 `verdict` 判"这是校准件"、靠 `measured` 画位置图、
         靠 `mode` / `profileId` 在结论里写识别结果 —— 四格都要原样带出来 */
@@ -1525,6 +1541,7 @@ mod tests {
         let old = serde_json::json!({"detail": {"stats": {}}});
         let d = detail_of(summary, &old);
         assert!(d.glue.is_none() && d.tower.is_none() && d.slicer.is_none());
+        assert!(d.diagnostics.is_none(), "旧记录没有 diagnostics 摘要");
         assert!(d.calibration.is_none(), "普通模型 / 旧记录没有这一格");
         assert!(d.estimated_print_seconds.is_none());
     }

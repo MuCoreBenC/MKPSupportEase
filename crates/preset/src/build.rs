@@ -341,11 +341,24 @@ pub fn build(
     if ir.glue.group_speed_long <= 0.0 {
         ir.glue.group_speed_long = reg_float(&defaults, "GlueGroupSpeedLong", 90.0);
     }
-    /* 组等待：空串按 off / threshold */
-    ir.glue.group_wait_mode = if cfg.wiping.glue_group_wait_mode.is_empty() {
+    /*
+     * 组等待：新预设走显式开关（总开关 + 按组长范围开关）；
+     * 旧预设没有这两格时按旧 `glue_group_wait_mode` 推导，行为不变。
+     */
+    let wait_enabled = cfg.wiping.glue_group_wait_enabled.unwrap_or(matches!(
+        cfg.wiping.glue_group_wait_mode.as_str(),
+        "on" | "auto"
+    ));
+    let wait_by_length = cfg
+        .wiping
+        .glue_group_wait_by_length_enabled
+        .unwrap_or(cfg.wiping.glue_group_wait_mode == "auto");
+    ir.glue.group_wait_mode = if !wait_enabled {
         "off".to_string()
+    } else if wait_by_length {
+        "auto".to_string()
     } else {
-        cfg.wiping.glue_group_wait_mode.clone()
+        "on".to_string()
     };
     ir.glue.group_wait_seconds = cfg.wiping.glue_group_wait_seconds.max(0.0);
     ir.glue.group_wait_by_length_mode = if cfg.wiping.glue_group_wait_by_length_mode.is_empty() {
@@ -1310,6 +1323,40 @@ mod tests {
                 .glue
                 .edge_skip_enabled,
             Some(false)
+        );
+    }
+
+    /// 组等待开关：新预设走显式开关；旧预设没有开关时按旧 mode 推导。
+    #[test]
+    fn group_wait_switch_replaces_legacy_mode() {
+        let wait_of = |text: &str| {
+            let cfg: TomlConfig = toml::from_str(text).unwrap();
+            build(&cfg, None, CalibrationExecMode::Fallback)
+                .unwrap()
+                .glue
+                .group_wait_mode
+        };
+        assert_eq!(wait_of("[wiping]\nglue_group_wait_mode = \"on\"\n"), "on");
+        assert_eq!(
+            wait_of("[wiping]\nglue_group_wait_mode = \"auto\"\n"),
+            "auto"
+        );
+        assert_eq!(wait_of("[wiping]\nglue_group_wait_mode = \"off\"\n"), "off");
+        assert_eq!(
+            wait_of("[wiping]\nglue_group_wait_enabled = false\nglue_group_wait_mode = \"on\"\n"),
+            "off",
+            "新开关显式关闭时不许被旧档拉起"
+        );
+        assert_eq!(
+            wait_of("[wiping]\nglue_group_wait_enabled = true\n"),
+            "on",
+            "开关开、按组长范围关 ⇒ 所有组固定秒数"
+        );
+        assert_eq!(
+            wait_of(
+                "[wiping]\nglue_group_wait_enabled = true\nglue_group_wait_by_length_enabled = true\n"
+            ),
+            "auto"
         );
     }
 

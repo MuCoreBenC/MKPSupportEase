@@ -111,6 +111,7 @@ import type {
   ReportPipelineStep,
   ReportExportPlan,
   ReportGlueFacts,
+  ReportDiagnosticsFacts,
   ReportIroningFacts,
   ReportCalibrationFacts,
   ReportDebugFacts,
@@ -833,56 +834,110 @@ function glueGroup(tr: Tr, glue: ReportGlueFacts): Group | null {
 }
 
 /**
- * 支撑面熨烫组（键与 `detail.ironing` 同名）—— 判据的**事后事实**。
+ * 涂胶诊断与支撑面熨烫组（`detail.diagnostics` + `detail.ironing`）—— 判据的**事后事实**。
  *
  * 这一组回答的是「这一盘支撑面熨烫到底判了什么」：按切片器打的小块（`M1031 S1 …`）各判各的，
- * 一张大面会被切成几十块 —— 所以「面数」与「最大一面」必须并排看，只看其中之一会误判。
+ * 一张大面会被切成几十块 —— 所以「面数」与「最大一块」必须并排看，只看其中之一会误判。
  *
  * ★ 上限不另存一份：借切片工艺组已经摊开的 `ironingThreshold`（同一件事只说一处）。
- * ★ 一整盘都没有支撑面熨烫、也没走过支撑面 / 支撑体 ⇒ 整组不摆（一排 0 是噪音）。
+ * ★ 切片器没开支撑面熨烫（`slicerIroningEnabled=false` 或 `ironingMode='off'`）时
+ *   只写明「切片器关闭」，不摆一排 0；开了（或旧记录没留开关但事实存在）才摊统计。
+ * ★ 涂胶诊断摘要（`_meta.json` diagnostics）也并在这组里，只摆状态与总数。
  */
 function ironingGroup(
   tr: Tr,
   f: ReportIroningFacts,
   threshold: number | undefined,
+  diag: ReportDiagnosticsFacts | null | undefined,
+  slicer: ReportSlicerFacts | null | undefined,
 ): Group | null {
-  const nothing =
-    (f.blocks ?? 0) === 0 &&
-    (f.layersIroning ?? 0) === 0 &&
-    (f.layersMoisture ?? 0) === 0 &&
-    (f.layersFallback ?? 0) === 0
-  if (nothing) return null
-  const blocks = (v: number | undefined): string =>
-    v === undefined ? '—' : tr('report.ironing.unit.blocks', { n: fmtNum(v) })
-  const layers = (v: number | undefined): string =>
-    v === undefined ? '—' : tr('report.ironing.unit.layers', { n: fmtNum(v) })
-  const maxE =
-    f.maxESum === undefined || f.maxESum === null
-      ? '—'
-      : threshold === undefined
-        ? `${fmtNum(f.maxESum)} mm`
-        : `${fmtNum(f.maxESum)} mm · ${tr('report.slicer.threshold', { v: fmtNum(threshold) })}`
-  const cells: [string, string][] = [
-    [tr('report.ironing.blocks'), blocks(f.blocks)],
-    [tr('report.ironing.removed'), blocks(f.removed)],
-    [tr('report.ironing.maxE'), maxE],
-    [tr('report.ironing.layersIroning'), layers(f.layersIroning)],
-    [tr('report.ironing.layersMoisture'), layers(f.layersMoisture)],
-    [tr('report.ironing.layersFallback'), layers(f.layersFallback)],
-    [
-      tr('report.ironing.minCoverage'),
-      f.minCoverage === undefined || f.minCoverage === null
+  const hasIroningData =
+    f.blocks !== undefined ||
+    f.removed !== undefined ||
+    f.maxESum !== undefined ||
+    f.layersIroning !== undefined ||
+    f.layersMoisture !== undefined ||
+    f.layersFallback !== undefined ||
+    f.minCoverage !== undefined
+  const hasDiag = diag !== undefined && diag !== null
+  const slicerKnown =
+    slicer !== null &&
+    slicer !== undefined &&
+    (slicer.slicerIroningEnabled !== undefined || slicer.ironingMode !== undefined)
+  const slicerOff =
+    slicer?.slicerIroningEnabled === false || slicer?.ironingMode === 'off'
+  if (!hasDiag && !slicerKnown && !hasIroningData) return null
+  const cells: [string, string][] = []
+  const sumParts: string[] = []
+  /* 涂胶高度判定诊断摘要（`_meta.json` diagnostics）：只摆状态与总数，完整过程在 `_diag.json` */
+  if (hasDiag) {
+    const statusText =
+      diag.status === undefined
         ? '—'
-        : `${fmtNum(f.minCoverage)} %`,
-    ],
-  ]
-  const sum = [
-    f.blocks === undefined ? null : tr('report.ironing.unit.blocks', { n: fmtNum(f.blocks) }),
-    f.removed === undefined ? null : tr('report.ironing.sumRemoved', { n: fmtNum(f.removed) }),
-  ]
-    .filter((x): x is string => x !== null)
-    .join(' · ')
-  return { id: 'ironing', title: tr('report.ironing.title'), sum, cells }
+        : diag.status === 'ok'
+          ? tr('report.diag.statusOk')
+          : diag.status === 'failed'
+            ? tr('report.diag.statusFailed')
+            : diag.status === 'unavailable'
+              ? tr('report.diag.statusUnavailable')
+              : diag.status
+    cells.push([tr('report.diag.status'), statusText])
+    cells.push([
+      tr('report.diag.blocks'),
+      diag.blocks === undefined ? '—' : tr('report.diag.unit.blocks', { n: fmtNum(diag.blocks) }),
+    ])
+    cells.push([
+      tr('report.diag.moves'),
+      diag.moves === undefined ? '—' : tr('report.diag.unit.moves', { n: fmtNum(diag.moves) }),
+    ])
+    if (diag.detail !== undefined && diag.detail !== '') {
+      cells.push([tr('report.diag.detail'), diag.detail])
+    }
+    if (diag.blocks !== undefined) {
+      sumParts.push(tr('report.diag.sumBlocks', { n: fmtNum(diag.blocks) }))
+    }
+  }
+  if (slicerKnown) {
+    cells.push([
+      tr('report.ironing.slicer'),
+      slicerOff ? tr('report.ironing.slicerOff') : tr('report.ironing.slicerOn'),
+    ])
+  }
+  if (slicerOff) {
+    sumParts.push(tr('report.ironing.slicerOff'))
+  } else if (hasIroningData) {
+    const blocks = (v: number | undefined): string =>
+      v === undefined ? '—' : tr('report.ironing.unit.blocks', { n: fmtNum(v) })
+    const layers = (v: number | undefined): string =>
+      v === undefined ? '—' : tr('report.ironing.unit.layers', { n: fmtNum(v) })
+    const maxE =
+      f.maxESum === undefined || f.maxESum === null
+        ? '—'
+        : threshold === undefined
+          ? `${fmtNum(f.maxESum)} mm`
+          : `${fmtNum(f.maxESum)} mm · ${tr('report.slicer.threshold', { v: fmtNum(threshold) })}`
+    cells.push(
+      [tr('report.ironing.blocks'), blocks(f.blocks)],
+      [tr('report.ironing.removed'), blocks(f.removed)],
+      [tr('report.ironing.maxE'), maxE],
+      [tr('report.ironing.layersIroning'), layers(f.layersIroning)],
+      [tr('report.ironing.layersMoisture'), layers(f.layersMoisture)],
+      [tr('report.ironing.layersFallback'), layers(f.layersFallback)],
+      [
+        tr('report.ironing.minCoverage'),
+        f.minCoverage === undefined || f.minCoverage === null
+          ? '—'
+          : `${fmtNum(f.minCoverage)} %`,
+      ],
+    )
+    if (f.blocks !== undefined) {
+      sumParts.push(tr('report.ironing.unit.blocks', { n: fmtNum(f.blocks) }))
+    }
+    if (f.removed !== undefined) {
+      sumParts.push(tr('report.ironing.sumRemoved', { n: fmtNum(f.removed) }))
+    }
+  }
+  return { id: 'ironing', title: tr('report.ironing.title'), sum: sumParts.join(' · '), cells }
 }
 
 /**
@@ -1319,9 +1374,20 @@ function buildGroups(
     const g = glueGroup(tr, detail.glue)
     if (g !== null) groups.push(g)
   }
-  /* 支撑面熨烫：判据的事后事实（块 / 判掉 / 最大一块 / 路径层数）。上限借切片工艺组那一格 */
-  if (detail.ironing !== undefined && detail.ironing !== null) {
-    const g = ironingGroup(tr, detail.ironing, detail.slicer?.ironingThreshold)
+  /* 支撑面熨烫：判据的事后事实（块 / 剔除 / 最大一块 / 路径层数）；涂胶诊断摘要也并在这组里。
+     切片器熨烫开关也在这一组里说清（没开就写「切片器关闭」），所以 slicer 存在时也交给它判。 */
+  if (
+    (detail.ironing !== undefined && detail.ironing !== null) ||
+    (detail.diagnostics !== undefined && detail.diagnostics !== null) ||
+    (detail.slicer !== undefined && detail.slicer !== null)
+  ) {
+    const g = ironingGroup(
+      tr,
+      detail.ironing ?? {},
+      detail.slicer?.ironingThreshold,
+      detail.diagnostics,
+      detail.slicer,
+    )
     if (g !== null) groups.push(g)
   }
   /*

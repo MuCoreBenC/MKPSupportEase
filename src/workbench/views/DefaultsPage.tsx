@@ -110,6 +110,7 @@ const GROUPS: EditGroup[] = [
           'BedGlueSpeedMmS',
           'CustomBedGluePreheatTempEnabled',
           'BedGluePreheatTempC',
+          'BedGlueWaitSeconds',
         ],
       },
     ],
@@ -148,6 +149,7 @@ const NUM_META: Record<string, { unit: string; step: number; min: number; max: n
   XyCalibrationDwellSec: { unit: '秒', step: 1, min: 1, max: 3 },
   BedGlueSpeedMmS: { unit: 'mm/s', step: 1, min: 0, max: 100 },
   BedGluePreheatTempC: { unit: '°C', step: 1, min: 0, max: 60 },
+  BedGlueWaitSeconds: { unit: '秒', step: 1, min: 0, max: 300 },
 }
 
 /**

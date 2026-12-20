@@ -68,6 +68,7 @@ pub fn apply_to_ir(ir: &mut Ir, prefs: &ResolvedPostprocPrefs) {
     ir.prefs.bed_glue_speed_mm_s = prefs.bed_glue_speed_mm_s;
     ir.prefs.custom_bed_glue_preheat_temp_enabled = prefs.custom_bed_glue_preheat_temp_enabled;
     ir.prefs.bed_glue_preheat_temp_c = prefs.bed_glue_preheat_temp_c;
+    ir.prefs.bed_glue_wait_seconds = prefs.bed_glue_wait_seconds;
     ir.prefs.auto_tower_position = tower_mode_to_ir(prefs.auto_tower_position);
 
     /* 底面涂胶实际生效的那一格在 `state`（见模块头那条"特例"） */
@@ -158,6 +159,10 @@ mod tests {
         );
         assert_eq!(kernel.bed_glue_enabled, client.bed_glue_enabled);
         assert_eq!(kernel.bed_glue_all_models, client.bed_glue_all_models);
+        assert!(
+            (kernel.bed_glue_wait_seconds - client.bed_glue_wait_seconds).abs() < 1e-9,
+            "预涂胶后等待出厂值两端不一致"
+        );
         assert_eq!(
             kernel.auto_tower_position,
             tower_mode_to_ir(client.auto_tower_position)
@@ -278,6 +283,7 @@ mod tests {
             bed_glue_speed_mm_s: 44.0,
             custom_bed_glue_preheat_temp_enabled: true,
             bed_glue_preheat_temp_c: 38.0,
+            bed_glue_wait_seconds: 12.5,
             /* 强制校准模式**不进 IR**：它只在钩子那一步参与"这一盘是什么校准件"的定案
              * （`decide_calibration`），管线里没有对应的格 —— 写进来是给人看的。 */
             force_calibration_mode: false,
@@ -320,6 +326,7 @@ mod tests {
         assert_eq!(ir.prefs.bed_glue_speed_mm_s, 44.0);
         assert!(ir.prefs.custom_bed_glue_preheat_temp_enabled);
         assert_eq!(ir.prefs.bed_glue_preheat_temp_c, 38.0);
+        assert_eq!(ir.prefs.bed_glue_wait_seconds, 12.5);
         assert_eq!(
             ir.prefs.auto_tower_position,
             TowerRelocateModeIr::Auto,

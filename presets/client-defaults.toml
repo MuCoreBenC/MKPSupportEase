@@ -34,6 +34,8 @@ CustomBedGlueSpeedEnabled = false
 BedGlueSpeedMmS = 0
 CustomBedGluePreheatTempEnabled = false
 BedGluePreheatTempC = 0
+# 预涂胶完成后等待多久再开始第一层（秒）；0 = 不等待
+BedGlueWaitSeconds = 0
 AutoTowerPosition = "ask"
 
 # 客户端壳自己的偏好 —— **不进 G-code**，读者是客户端（`runtime::client_defaults`）。

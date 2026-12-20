@@ -16,7 +16,7 @@ import {
   stepAt,
   withProgress,
 } from './engine'
-import { TIP_GAP, clampToView, placeTip } from './placement'
+import { TIP_GAP, clampToView, parseRadius, placeTip, ringRadius } from './placement'
 import { TOURS } from './tours'
 
 const VIEW = { width: 1080, height: 628 }
@@ -107,5 +107,24 @@ describe('placeTip', () => {
     )
     expect(at.top).toBeGreaterThanOrEqual(8)
     expect(at.top + TIP.height).toBeLessThanOrEqual(VIEW.height - 8)
+  })
+})
+
+describe('ringRadius（描边跟随控件自身形状）', () => {
+  it('圆角矩形按自身圆角 + 外扩：下拉框 r-sm 8px → 12px', () => {
+    expect(parseRadius('8px')).toBe(8)
+    expect(ringRadius(parseRadius('8px'), 32)).toBe(12)
+    expect(ringRadius(parseRadius('12px'), 40)).toBe(16)
+  })
+
+  it('胶囊按钮（999px / 50%）按半高 + 外扩成全圆', () => {
+    expect(ringRadius(parseRadius('999px'), 34)).toBe(21)
+    expect(ringRadius(parseRadius('50%'), 36)).toBe(22)
+  })
+
+  it('读不到 / 无圆角不崩，只留外扩', () => {
+    expect(parseRadius('')).toBe(0)
+    expect(parseRadius('0px')).toBe(0)
+    expect(ringRadius(0, 34)).toBe(4)
   })
 })

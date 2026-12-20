@@ -1890,7 +1890,9 @@ pub(crate) fn emit_glue_block(
         sink.push_str(&offset_result);
         sink.push_str(";Prepare for next tower");
         if ir_data.wiping.nozzle_cooling {
-            if ir_data.wiping.user_dry_time != 0 {
+            /* 有涂胶后等待时不用等喷嘴降到换笔温度：等待期间它会自然降温。 */
+            let wait_on = !matches!(ir_data.glue.group_wait_mode.as_str(), "" | "off");
+            if wait_on {
                 sink.push_str(&format!(
                     "M104 S{:.0}",
                     ir_data.toolhead.nozzle_switch_temperature

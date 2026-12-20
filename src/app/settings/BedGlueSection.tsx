@@ -164,6 +164,26 @@ export default function BedGlueSection({ nested = false }: { nested?: boolean })
               </span>
             </div>
           )}
+
+          <div className={`${s.field} ${s.fieldRow} ${s.rowSub}`}>
+            <div className={s.fieldText}>
+              <div className={s.fieldTitle}>
+                {tr('settings.glue.wait')}
+                <Tip text={tr('settings.glue.waitNote')} />
+              </div>
+            </div>
+            <span className={s.numBox}>
+              <NumberField
+                label={tr('settings.glue.wait')}
+                unit={tr('settings.calib.seconds')}
+                value={r.bedGlueWaitSeconds}
+                min={prefs.limits.bedGlueWaitSeconds.min}
+                max={prefs.limits.bedGlueWaitSeconds.max}
+                step={1}
+                onChange={(next) => void set({ bedGlueWaitSeconds: next }, on)}
+              />
+            </span>
+          </div>
         </>
       )}
 

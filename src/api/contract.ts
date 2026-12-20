@@ -389,6 +389,23 @@ export interface ReportIroningFacts {
   minCoverage?: number | null
 }
 
+/**
+ * 涂胶高度判定诊断摘要（`_meta.json` 顶层 `diagnostics`，2026-12-20）。
+ *
+ * 完整判定过程在同目录 `<id>_diag.json`；报告页只摆这一份摘要（状态 / 块数 / 移动数）。
+ */
+export interface ReportDiagnosticsFacts {
+  schemaVersion?: number
+  /** `ok` / `failed` / `unavailable` */
+  status?: string
+  file?: string
+  sha256?: string
+  blocks?: number
+  moves?: number
+  /** 写诊断失败时的原因 */
+  detail?: string
+}
+
 /** 擦料塔组（`detail.tower`） */
 export interface ReportTowerFacts {
   towerLayers?: number
@@ -707,6 +724,8 @@ export interface ReportDetail {
   glue?: ReportGlueFacts | null
   /** 熨烫组（判据的事后事实；旧记录 / 失败记录没有 ⇒ `null`，整组不摆） */
   ironing?: ReportIroningFacts | null
+  /** 涂胶诊断摘要（旧记录没有 ⇒ `null`，不摆诊断行） */
+  diagnostics?: ReportDiagnosticsFacts | null
   /** 擦料塔组 */
   tower?: ReportTowerFacts | null
   /** 切片工艺组 */
@@ -3303,10 +3322,12 @@ export interface ResolvedPostprocPrefs {
   customBedGlueSpeedEnabled: boolean
   /** 预涂胶速度（mm/s），仅当 `customBedGlueSpeedEnabled` 为真时生效 */
   bedGlueSpeedMmS: number
-  /** 自定义预热温度开关；关时走预设 */
+  /** 自定义预热温度开关；关时用默认 50°C */
   customBedGluePreheatTempEnabled: boolean
   /** 预热温度（°C），仅当 `customBedGluePreheatTempEnabled` 为真时生效 */
   bedGluePreheatTempC: number
+  /** 预涂胶完成后等待多久再打第一层（秒）；0 = 不等待 */
+  bedGlueWaitSeconds: number
   /**
    * **强制校准模式**：不看 3MF 里那条身份，只按模型实测外形认校准件。
    *
@@ -3378,6 +3399,8 @@ export interface PostprocPrefsWire {
   /** 自定义预热温度开关；`null` = 回出厂（关） */
   customBedGluePreheatTempEnabled?: boolean | null
   bedGluePreheatTempC?: number | null
+  /** 预涂胶后等待时间（秒）；`null` = 回出厂（0） */
+  bedGlueWaitSeconds?: number | null
   /** **强制校准模式**：`null` = 回到出厂档（关） */
   forceCalibrationMode?: boolean | null
   /** **智能塔位置**（2026-11-04 三档）：`null` = 回到出厂档（`off`） */
@@ -3468,6 +3491,7 @@ export interface PostprocPrefsView {
     bedGlueSpeedMmS: number
     customBedGluePreheatTempEnabled: boolean
     bedGluePreheatTempC: number
+    bedGlueWaitSeconds: number
     autoTowerPosition: string
   }
   /** 量程来自后端，界面**不另写一份** */
@@ -3479,6 +3503,7 @@ export interface PostprocPrefsView {
     underSupport: { min: number; max: number }
     bedGlueSpeedMmS: { min: number; max: number }
     bedGluePreheatTempC: { min: number; max: number }
+    bedGlueWaitSeconds: { min: number; max: number }
   }
 }
 

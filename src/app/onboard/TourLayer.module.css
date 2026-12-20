@@ -9,7 +9,8 @@
 .layer {
   position: fixed;
   inset: 0;
-  /* 全站层表里那一档 97：压过模态框（40）与框里的放大层（95），仍低于标题栏 */
+  /* 全站层表里那一档 89：压过模态框（40），低于 FieldLayer（90） ——
+     弹窗里下拉菜单展开时菜单在上，引导圈不压选项；也低于通知（96）与标题栏 */
   z-index: var(--z-tour);
   pointer-events: none;
 }

@@ -247,6 +247,12 @@ const EDITABLE: &[Spec] = &[
         label: "预热温度",
         kind: Kind::Number,
     },
+    Spec {
+        section: Section::Prefs,
+        key: "BedGlueWaitSeconds",
+        label: "预涂胶后等待时间",
+        kind: Kind::Number,
+    },
     /* ---- 预设 ---- */
     Spec {
         section: Section::Client,
@@ -370,6 +376,7 @@ fn value_of_prefs(prefs: &postprocess::ir::PrefsIr, key: &str) -> Option<Value> 
             Value::Bool(prefs.custom_bed_glue_preheat_temp_enabled)
         }
         "BedGluePreheatTempC" => Value::from(prefs.bed_glue_preheat_temp_c),
+        "BedGlueWaitSeconds" => Value::from(prefs.bed_glue_wait_seconds),
         "AutoTowerPosition" => Value::String(
             match prefs.auto_tower_position {
                 TowerRelocateModeIr::Off => "off",

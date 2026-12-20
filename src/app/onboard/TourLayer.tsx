@@ -26,19 +26,32 @@ import { useT } from '../../i18n'
 import { findAnchor, topModal } from './dom'
 import { advance, finish, isRunning, progressIn, stepAt } from './engine'
 import { setTourProgress, useOnboardPref, useTourMap } from './onboardPref'
-import { clampToView, placeTip } from './placement'
+import { clampToView, parseRadius, placeTip, ringRadius, RING_PAD } from './placement'
 import { TOURS } from './tours'
 import type { TourDef } from './types'
 import s from './TourLayer.module.css'
 
 /**
- * 高亮那圈比目标外扩多少 —— **裙边**，不是贴纸。
+ * 高亮那圈比目标外扩多少 —— **裙边**，不是贴纸（常量在 `placement.ts`，那里也测圆角）。
  *
  * 作者 2026-11-30：「它不应该是紧贴着的，它应该首先对齐我的按钮……然后稍微向外扩一点点，
  * 出现那种描边，就像 skirt」。所以是"先把矩形对准控件（每帧现量，控件一动就跟着动），
  * 再整体外扩 4px 画一条细线" —— 紧贴在按钮边上那条会被按钮自己的绿色吞掉，看着像描歪了。
  */
-const RING_PAD = 4
+
+/**
+ * 目标**真正画出来的控件**的圆角：包装层（如 `<span data-tour>` 包着 `<Btn>`）自身没有圆角时，
+ * 往里找第一个有圆角的元素 —— 不然胶囊按钮会被描成方框（作者 2026-12-21 当场指出）。
+ */
+function targetRadiusOf(el: HTMLElement): number {
+  const own = parseRadius(getComputedStyle(el).borderTopLeftRadius)
+  if (own > 0) return own
+  for (const node of el.querySelectorAll<HTMLElement>('*')) {
+    const r = parseRadius(getComputedStyle(node).borderTopLeftRadius)
+    if (r > 0) return r
+  }
+  return 0
+}
 
 export default function TourLayer() {
   const tr = useT()
@@ -75,6 +88,8 @@ export default function TourLayer() {
     let running = false
     let current: HTMLElement | null = null
     let currentVariant: string | undefined
+    /** 当前锚点自身的圆角（px；百分比按全圆处理）—— 换元素时读一次，外扩后按它自己的形状描边 */
+    let currentRadius = 0
 
     /** 逐帧：重新找锚点 → 不可达就收手，可达就把环与卡片摆上去 */
     const tick = () => {
@@ -90,6 +105,7 @@ export default function TourLayer() {
       if (el !== current) {
         current = el
         setAnchor(el)
+        currentRadius = targetRadiusOf(el)
       }
       /* 状态档可能比元素晚一步就位（先出"正在查"，再出"已有缓存"） */
       const v = el.dataset.tourVariant
@@ -107,8 +123,8 @@ export default function TourLayer() {
         ring.style.height = `${h}px`
         ring.style.left = `${Math.round(r.left - RING_PAD)}px`
         ring.style.top = `${Math.round(r.top - RING_PAD)}px`
-        /* 圆角跟着目标高度走：药丸控件就是全圆（按钮、胶囊），大块内容封顶 20px */
-        ring.style.borderRadius = `${Math.min(Math.round(r.height / 2) + RING_PAD, 20)}px`
+        /* 描边跟随控件自己的圆角（外扩 RING_PAD 后半径同加）：药丸控件全圆，下拉框按它的 r-sm */
+        ring.style.borderRadius = `${ringRadius(currentRadius, r.height)}px`
         /* 第一次量到位置才显形（此前它落在 0,0，见 CSS 那条 `visibility`） */
         if (ring.dataset.placed !== 'true') ring.dataset.placed = 'true'
       }

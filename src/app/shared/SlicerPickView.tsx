@@ -16,7 +16,7 @@ import { SLICER_CHOOSE, selectSlicer, useSlicerView } from './slicer'
 import s from './slicer.module.css'
 import o from './modelOpen.module.css'
 
-export function SlicerPickView() {
+export function SlicerPickView({ tourAnchor }: { tourAnchor?: string }) {
   const tr = useT()
   const view = useSlicerView()
   /*
@@ -54,6 +54,7 @@ export function SlicerPickView() {
           <SelectField
             label={tr('slicer.pickLabel')}
             size="sm"
+            tourAnchor={tourAnchor}
             disabled={busy}
             value={view.shown}
             options={view.options}

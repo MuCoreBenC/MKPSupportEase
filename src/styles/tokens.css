@@ -16,6 +16,9 @@
   --z-modal-scrim: 40;
   --z-shell-inner-shadow: 60;
   --z-params-modal: 70;
+  /* 引导层压过模态框（40）与框内层，但**低于 FieldLayer（90）** —— 弹窗里的下拉菜单展开时
+     菜单要盖在引导圈和气泡上，否则圈会把选项压住 */
+  --z-tour: 89;
   --z-field-layer: 90;
   --z-zoom-page: 91;
   --z-postprocess: 92;
@@ -24,7 +27,6 @@
   --z-window-controls: 94;
   --z-zoom-elevated: 95;
   --z-notification: 96;
-  --z-tour: 97;
   --z-titlebar: 99999;
   /* morph 飞行期间压过标题栏；落位后由 data-morph-phase 降回 --z-postprocess */
   --z-morph-frame: 100000;
@@ -148,14 +150,14 @@
    * 浅色三档：主按钮绿底白字；普通按钮中性面+主文字；危险红底白字。
    */
   --btn-primary-bg: #17924a;
-  --btn-primary-fg: #ffffff;
+  --btn-primary-fg: #fff;
   --btn-primary-hover: #127a3d;
   --btn-secondary-bg: #eceff1;
   --btn-secondary-fg: #1a2128;
   --btn-secondary-border: rgba(16, 24, 32, 0.12);
   --btn-secondary-hover: #dfe4e8;
   --btn-danger-bg: #c0453e;
-  --btn-danger-fg: #ffffff;
+  --btn-danger-fg: #fff;
   --btn-danger-hover: #d9544c;
 
   /* 弹窗规范：统一中圆角 + 标题/内容/操作区间距（4px 网格） */
@@ -498,14 +500,14 @@
    * 深色三档：主按钮绿底白字（修历史黑字）；普通按钮深灰底白字；危险红底白字。
    */
   --btn-primary-bg: #2f9e5b;
-  --btn-primary-fg: #ffffff;
+  --btn-primary-fg: #fff;
   --btn-primary-hover: #37b068;
   --btn-secondary-bg: #3a3a3a;
-  --btn-secondary-fg: #ffffff;
+  --btn-secondary-fg: #fff;
   --btn-secondary-border: rgba(255, 255, 255, 0.1);
   --btn-secondary-hover: #474747;
   --btn-danger-bg: #c0453e;
-  --btn-danger-fg: #ffffff;
+  --btn-danger-fg: #fff;
   --btn-danger-hover: #e2685e;
 
   /* 弹窗规范：深色光晕比浅色略强，磨砂面盖在窗底上 */

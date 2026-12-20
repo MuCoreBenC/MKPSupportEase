@@ -418,6 +418,9 @@ pub struct PostprocPrefs {
     /// 涂胶前热床预热温度（°C），仅当 `custom_bed_glue_preheat_temp_enabled` 为真时生效。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bed_glue_preheat_temp_c: Option<f64>,
+    /// 预涂胶完成后等待多久再开始第一层（秒）；0 = 不等待。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bed_glue_wait_seconds: Option<f64>,
     /// **强制校准模式**（2026-11-12）：不看 3MF 里那条身份，只按模型实测外形认校准件。
     ///
     /// 用途是"手上只有模型文件、不是从我们这里下的"那一类 —— 3MF 里没有
@@ -644,6 +647,10 @@ impl PostprocPrefs {
                 .bed_glue_preheat_temp_c
                 .unwrap_or(d.bed_glue_preheat_temp_c)
                 .clamp(BED_GLUE_PREHEAT_TEMP_C_MIN, BED_GLUE_PREHEAT_TEMP_C_MAX),
+            bed_glue_wait_seconds: self
+                .bed_glue_wait_seconds
+                .unwrap_or(d.bed_glue_wait_seconds)
+                .clamp(BED_GLUE_WAIT_SECONDS_MIN, BED_GLUE_WAIT_SECONDS_MAX),
             force_calibration_mode: self
                 .force_calibration_mode
                 .unwrap_or(c.force_calibration_mode),
@@ -724,6 +731,10 @@ pub const BED_GLUE_SPEED_MM_S_MAX: f64 = 100.0;
 pub const BED_GLUE_PREHEAT_TEMP_C_DEFAULT: f64 = 0.0;
 pub const BED_GLUE_PREHEAT_TEMP_C_MIN: f64 = 0.0;
 pub const BED_GLUE_PREHEAT_TEMP_C_MAX: f64 = 60.0;
+/// 预涂胶后等待时间（秒）：0 表示不等待，是真实数值。
+pub const BED_GLUE_WAIT_SECONDS_DEFAULT: f64 = 0.0;
+pub const BED_GLUE_WAIT_SECONDS_MIN: f64 = 0.0;
+pub const BED_GLUE_WAIT_SECONDS_MAX: f64 = 300.0;
 
 /// 开始阶段收笔在原版抬 Z 之上再补抬的相对高度（mm）的**出厂值镜像**与量程。
 ///
@@ -827,6 +838,7 @@ pub struct ResolvedPostprocPrefs {
     /// 自定义预热温度开关（见 [`PostprocPrefs::custom_bed_glue_preheat_temp_enabled`]）
     pub custom_bed_glue_preheat_temp_enabled: bool,
     pub bed_glue_preheat_temp_c: f64,
+    pub bed_glue_wait_seconds: f64,
     /// **强制校准模式**：只看外形认校准件（见 [`PostprocPrefs::force_calibration_mode`]）
     pub force_calibration_mode: bool,
     /// 撞塔三档（见 [`TowerRelocateMode`]）：`Off` / `Auto` / `Ask`

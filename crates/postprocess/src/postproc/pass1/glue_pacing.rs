@@ -48,9 +48,9 @@ pub(crate) fn group_feed_mm_min(
 /// 组末等待（毫秒）。`0` 表示不写 `G4`。
 ///
 /// - `off`：不等；
-/// - `on`：所有组等 `fixed_sec`；
-/// - `auto` + `threshold`：`len > threshold` 等 `long_sec`，否则不等；
-/// - `auto` + `linear`：`threshold..linear_end` 从 0 线性升到 `long_sec`。
+/// - `on`：所有组等 `fixed_sec`（按组长范围关闭时的强制固定等待）；
+/// - `auto` + `threshold`：`len <= threshold` 等 `fixed_sec`，否则等 `long_sec`；
+/// - `auto` + `linear`：`threshold..linear_end` 从 `fixed_sec` 线性升到 `long_sec`。
 pub(crate) fn group_wait_ms(
     len_mm: f64,
     mode: &str,
@@ -65,19 +65,19 @@ pub(crate) fn group_wait_ms(
         "auto" => match by_len_mode {
             "linear" => {
                 if len_mm <= threshold_mm {
-                    0.0
+                    fixed_sec
                 } else if linear_end_mm <= threshold_mm || len_mm >= linear_end_mm {
                     long_sec
                 } else {
                     let t = (len_mm - threshold_mm) / (linear_end_mm - threshold_mm);
-                    long_sec * t
+                    fixed_sec + (long_sec - fixed_sec) * t
                 }
             }
             _ => {
                 if len_mm > threshold_mm {
                     long_sec
                 } else {
-                    0.0
+                    fixed_sec
                 }
             }
         },
@@ -162,10 +162,6 @@ mod tests {
             group_wait_ms(999.0, "on", "threshold", 0.0, 100.0, 250.0, 5.0),
             0
         );
-        assert_eq!(
-            group_wait_ms(10.0, "auto", "threshold", 2.0, 100.0, 250.0, 5.0),
-            0
-        );
     }
 
     #[test]
@@ -181,10 +177,10 @@ mod tests {
     }
 
     #[test]
-    fn wait_auto_threshold_and_linear() {
+    fn wait_auto_uses_fixed_as_base_and_long_as_max() {
         assert_eq!(
             group_wait_ms(100.0, "auto", "threshold", 2.0, 100.0, 250.0, 5.0),
-            0
+            2000
         );
         assert_eq!(
             group_wait_ms(100.1, "auto", "threshold", 2.0, 100.0, 250.0, 5.0),
@@ -192,7 +188,7 @@ mod tests {
         );
         assert_eq!(
             group_wait_ms(150.0, "auto", "linear", 2.0, 100.0, 200.0, 5.0),
-            2500
+            3500
         );
         assert_eq!(
             group_wait_ms(200.0, "auto", "linear", 2.0, 100.0, 200.0, 5.0),
