@@ -1540,6 +1540,7 @@ export const zhCN = {
   'report.export.zip': '导出时启用压缩',
   'report.export.zipHint': '打包成 zip 保存',
   'report.export.copyPath': '复制路径',
+  'report.export.copyBriefTip': '复制处理后文件路径（其余文件在同目录、同名前缀）',
   'report.export.copied': '已复制',
   'report.export.reveal': '定位文件位置',
   'report.export.failReveal': '定位失败：',

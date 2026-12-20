@@ -1489,6 +1489,7 @@ export const en: Record<StringKey, string> = {
   'report.export.zip': 'Compress on export',
   'report.export.zipHint': 'Save as a zip',
   'report.export.copyPath': 'Copy path',
+  'report.export.copyBriefTip': 'Copy processed file path (other files share the folder and prefix)',
   'report.export.copied': 'Copied',
   'report.export.reveal': 'Show file location',
   'report.export.failReveal': 'Could not show the location: ',

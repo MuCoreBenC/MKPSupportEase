@@ -1490,6 +1490,7 @@ export const ja: Record<StringKey, string> = {
   'report.export.zip': '書き出し時に圧縮',
   'report.export.zipHint': 'zip にまとめて保存',
   'report.export.copyPath': 'パスをコピー',
+  'report.export.copyBriefTip': '処理後のファイルパスをコピー（他のファイルは同じフォルダ・同じ接頭辞）',
   'report.export.copied': 'コピーしました',
   'report.export.reveal': 'ファイルの場所を開く',
   'report.export.failReveal': '場所を開けませんでした：',

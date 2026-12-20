@@ -124,10 +124,16 @@ const KIND_LABEL: Record<ReportExportKind, StringKey> = {
 }
 
 /**
- * 「量尺」要摆几行 —— **跟着三件套的份数走**（以后加一份就自动多一行，不会漏）。
+ * 清单默认露出的行数：超过 3 行就在清单区域里滚动，框身高度始终按 3 行算。
+ * 量尺也跟着摆 3 行，保证打开任何一条记录时框的尺寸（含标题栏位置）都不变。
+ */
+const LIST_VISIBLE_ROWS = 3
+
+/**
+ * 「量尺」要摆几行 —— 跟清单默认露出的行数一致。
  * 见下面 `.gauge`：它撑起的是"终态该有多高"，不是内容。
  */
-const GAUGE_ROWS = Object.keys(KIND_LABEL)
+const GAUGE_ROWS = Array.from({ length: LIST_VISIBLE_ROWS }, (_, i) => i)
 
 /** 撑开行盒的那一格空白（`&nbsp;`）：空 span 没有行盒、高度是 0，量尺就白摆了 */
 const NBSP = '\u00a0'
@@ -303,8 +309,9 @@ export default function ExportModal({ open, id, preload, onClose }: ExportModalP
   }
   /** 「导出时启用压缩」：默认开，用户关过一次就记住（见 `STORAGE.clientReportExportZip`） */
   const [zip, setZip] = useStickyState<boolean>(STORAGE.clientReportExportZip, true)
-  /** 刚复制过哪一份的路径（1.4 秒后自己熄掉，那颗小按钮上就一句「已复制」） */
-  const [copied, setCopied] = useState<ReportExportKind | null>(null)
+  /** 刚复制过哪一份的路径（1.4 秒后自己熄掉，那颗小按钮上就一句「已复制」）；
+   *  `'brief'` = 页脚那颗「复制路径」（只复制处理后文件那一条代表路径） */
+  const [copied, setCopied] = useState<ReportExportKind | 'brief' | null>(null)
   /**
    * 刚成功的那一下**先僵一会儿**（2026-11-04 作者的原话：连点几次导出，「突然成功就点击到了
    * 完成按钮，模态框就关闭了，糟糕的体验」）。
@@ -555,6 +562,30 @@ export default function ExportModal({ open, id, preload, onClose }: ExportModalP
   }
 
   /**
+   * 页脚那颗「复制路径」：只抄**处理后文件**那一条代表路径。
+   *
+   * 五份归档文件共用同一个目录与基名（`<基名>.gcode` / `_original.gcode` / `_meta.json` …），
+   * 给 AI 一条处理后文件路径，其余几份按同目录同名前后缀就能找到；不用一次贴五长串。
+   */
+  const copyBriefPath = () => {
+    if (plan === null) return
+    const target =
+      plan.files.find((f) => f.kind === 'processed') ??
+      plan.files.find((f) => f.exists) ??
+      plan.files[0]
+    if (target === undefined) return
+    void api.copyText(target.path).then(
+      () => {
+        setCopied('brief')
+        window.setTimeout(() => setCopied((now) => (now === 'brief' ? null : now)), 1400)
+      },
+      () => {
+        /* 复制不了就算了 —— 信息页每份路径都能拖选 / 单份复制 */
+      },
+    )
+  }
+
+  /**
    * 信息页那颗「定位」：**不导出**，直接让系统文件管理器选中归档里的那一份。
    *
    * 路径由后端自己算（前端只给 `id + kind`）—— 与「打开位置」同一条纪律：
@@ -716,7 +747,8 @@ export default function ExportModal({ open, id, preload, onClose }: ExportModalP
         <>
           {/*
            * 左下角那一簇：**翻页那颗「信息」** 恒定在最左（`margin-right: auto`），
-           * 成了之后「已导出 N 个文件」跟在它右边 —— 两态页脚高度不变（按钮撑着）。
+           * 紧挨着是「复制路径」（只抄处理后文件那一条代表路径，方便贴给 AI 找同目录的
+           * 其余归档），成了之后「已导出 N 个文件」跟在右边 —— 两态页脚高度不变（按钮撑着）。
            */}
           <span className={s.footLeft}>
             {/* 翻页小钮走共用件（`PageToggle`）：钮上写"点它会去哪一页"，
@@ -726,6 +758,32 @@ export default function ExportModal({ open, id, preload, onClose }: ExportModalP
               pressed={tab === 'info'}
               onClick={() => chooseTab(tab === 'files' ? 'info' : 'files')}
             />
+            {/* 只抄一条代表路径：处理后文件；同目录其余文件按基名前缀就能找到 */}
+            <button
+              type="button"
+              className={s.copyBtn}
+              data-done={copied === 'brief'}
+              disabled={plan === null}
+              aria-label={tr('report.export.copyPath')}
+              data-tip={tr('report.export.copyBriefTip')}
+              onClick={copyBriefPath}
+            >
+              <Icon name={copied === 'brief' ? 'check' : 'copy'} size={12} />
+              <span className={s.copyLabel}>
+                <span
+                  className={copied === 'brief' ? s.copyGhost : undefined}
+                  aria-hidden={copied === 'brief'}
+                >
+                  {tr('report.export.copyPath')}
+                </span>
+                <span
+                  className={copied === 'brief' ? undefined : s.copyGhost}
+                  aria-hidden={copied !== 'brief'}
+                >
+                  {tr('report.export.copied')}
+                </span>
+              </span>
+            </button>
             {exported && (
               <span className={s.footNote}>
                 {/*
@@ -826,8 +884,8 @@ export default function ExportModal({ open, id, preload, onClose }: ExportModalP
         <div className={s.gauge} aria-hidden="true">
           <div className={s.pageTop}>
             <ul className={s.fileList}>
-              {GAUGE_ROWS.map((kind) => (
-                <li key={kind} className={s.fileItem}>
+              {GAUGE_ROWS.map((row) => (
+                <li key={row} className={s.fileItem}>
                   <span className={s.fileIcon} />
                   <span className={s.fileMeta}>
                     {/* 空 span 没有行盒（高度 0），一格 `&nbsp;` 才撑得出与真行一样的高度。

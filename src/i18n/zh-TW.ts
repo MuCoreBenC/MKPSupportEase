@@ -1508,6 +1508,7 @@ export const zhTW: Record<StringKey, string> = {
   'report.export.zip': '匯出時啟用壓縮',
   'report.export.zipHint': '打包成 zip 儲存',
   'report.export.copyPath': '複製路徑',
+  'report.export.copyBriefTip': '複製處理後檔案路徑（其餘檔案在同目錄、同名前綴）',
   'report.export.copied': '已複製',
   'report.export.reveal': '定位檔案位置',
   'report.export.failReveal': '定位失敗：',
