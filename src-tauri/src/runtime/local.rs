@@ -616,60 +616,16 @@ fn judge_against(judge: &Judge<'_>, source: Option<&SourceProvenance>) -> Verdic
         return verdict!(BasedOn::Elsewhere, None);
     }
 
-    /* ③ 发布顺序：按 Tag 身份判，不用序号。
-    来源 Tag 不在云端集合 ⇒ 来源比云端新 ⇒ `Newer`（不把用户往回带）；
-    来源 Tag 在集合、且集合只有它 ⇒ 同代；
-    来源 Tag 在集合、云端还有更新 Tag ⇒ 发布前进。
-    缺 Tag 就说不清，不编。 */
-    let Some(src_tag) = source_tag else {
-        return unknown!("no_release_tag");
-    };
-    if cloud_tags.is_empty() {
-        return unknown!("catalog_without_identity");
-    }
-    if !cloud_tags.contains(src_tag) {
-        return verdict!(BasedOn::Newer, None);
-    }
-    /* 来源 Tag 是不是云端最新的那个：是 ⇒ 同代；不是 ⇒ 云端已经往前发了。
-    Tag 形如 preset-v<base>.<n>，末尾数字即系列序号（同一客户端系列内可比）。 */
-    /* Tag 带 `preset-v` 前缀：先取可读版本号再比，不能拿整串当版本号。 */
-    let tag_version = |t: &str| super::asset_release::parse_identity(t).map(|id| id.version());
-    let src_version = tag_version(src_tag);
-    /* 旧式三段 Tag（`preset-v0.0.42`）没有版本语义，只按末段序号比。 */
-    let tail_num = |t: &str| t.rsplit('.').next().and_then(|s| s.parse::<u64>().ok());
-    let forward = cloud_tags
-        .iter()
-        .any(|t| match (tag_version(t), src_version.as_deref()) {
-            (Some(v), Some(src)) => {
-                if asset_kind == super::catalog::AssetKind::Slicer {
-                    /* 切片器按日期 + 修订号比较，不再误用 MKP 语义比较。 */
-                    super::asset_release::compare_version(
-                        super::catalog::AssetKind::Slicer,
-                        &v,
-                        src,
-                    ) == std::cmp::Ordering::Greater
-                } else if super::asset_release::parse_mkp_version(&v).is_some()
-                    && super::asset_release::parse_mkp_version(src).is_some()
-                {
-                    super::asset_release::compare_version(super::catalog::AssetKind::Mkp, &v, src)
-                        == std::cmp::Ordering::Greater
-                } else {
-                    match (tail_num(t), tail_num(src_tag)) {
-                        (Some(a), Some(b)) => a > b,
-                        _ => t != src_tag,
-                    }
-                }
-            }
-            _ => match (tail_num(t), tail_num(src_tag)) {
-                (Some(a), Some(b)) => a > b,
-                /* 认不出 Tag 形状：不是一个 Tag 就当云端往前走了 */
-                _ => t != src_tag,
-            },
-        });
-
     /*
-     * ④ 内容：来源记的是**它当时基于的那一版**的摘要，不是这份文件现在的字节
-     *   （用户改过的东西必然与云端不同，拿它比只会得出"永远不一样"这种废话）。
+     * ③/④ **云端为权威（2026-12-20 收口）**：同一条发布线、同一个源下，只比较
+     * “来源那一版的云端原文 SHA”与“当前云端文件的 SHA”。
+     *
+     * - 内容相同 ⇒ `Current`（若云端 Tag 确实前进，则为 `Unchanged`，仅影响文案）；
+     * - 内容不同 ⇒ 一律 `Outdated`（允许更新到云端最新）。
+     *
+     * 不再用来源 Tag 是否在云端集合、同 Tag 异内容、版本号回退、云端历史条目缺失
+     * 等历史异常去判 `Newer` / `Inconsistent` 挡住更新 —— 之前云端误标 `.2` 后
+     * 本地留下 `.2` 来源，目录修复为 `.3/.4` 就被误判成“云端比本机旧”，根因就是这条。
      */
     let same_content = match (facts.source_sha256.as_deref(), file.expected_sha()) {
         (Some(a), Some(b)) => a == b,
@@ -679,33 +635,54 @@ fn judge_against(judge: &Judge<'_>, source: Option<&SourceProvenance>) -> Verdic
          */
         _ => return unknown!("no_sha"),
     };
-
-    if !forward {
-        if same_content {
-            return verdict!(BasedOn::Current, None);
-        }
-        /*
-         * 同一 Tag 异字节：按数据源通道分叉（预设版本体系 Spec §4.4）。
-         * - official：同一 Tag 指向两种内容 ⇒ `Inconsistent`（数据坏了，不进更新流程）。
-         * - development：开发快照同修订换了内容 ⇒ 正常 `Outdated`，可更新。
-         */
-        let is_dev = judge.catalog.source_channel.as_deref() == Some("development");
-        return verdict!(
-            if is_dev {
-                BasedOn::Outdated
-            } else {
-                BasedOn::Inconsistent
-            },
-            None
-        );
+    if !same_content {
+        return verdict!(BasedOn::Outdated, None);
     }
 
-    /* 云端 Tag 集合前进：发布确实往前走了。但对**这一份**来说，还可能什么都没变 */
+    /* 内容相同：只在来源与云端 Tag 都可读且云端确实前进时，文案区分成 Unchanged */
+    let forward = source_tag.is_some_and(|src_tag| {
+        if cloud_tags.is_empty() {
+            return false;
+        }
+        let tag_version = |t: &str| super::asset_release::parse_identity(t).map(|id| id.version());
+        let src_version = tag_version(src_tag);
+        let tail_num = |t: &str| t.rsplit('.').next().and_then(|s| s.parse::<u64>().ok());
+        cloud_tags
+            .iter()
+            .any(|t| match (tag_version(t), src_version.as_deref()) {
+                (Some(v), Some(src)) => {
+                    if asset_kind == super::catalog::AssetKind::Slicer {
+                        super::asset_release::compare_version(
+                            super::catalog::AssetKind::Slicer,
+                            &v,
+                            src,
+                        ) == std::cmp::Ordering::Greater
+                    } else if super::asset_release::parse_mkp_version(&v).is_some()
+                        && super::asset_release::parse_mkp_version(src).is_some()
+                    {
+                        super::asset_release::compare_version(
+                            super::catalog::AssetKind::Mkp,
+                            &v,
+                            src,
+                        ) == std::cmp::Ordering::Greater
+                    } else {
+                        match (tail_num(t), tail_num(src_tag)) {
+                            (Some(a), Some(b)) => a > b,
+                            _ => t != src_tag,
+                        }
+                    }
+                }
+                _ => match (tail_num(t), tail_num(src_tag)) {
+                    (Some(a), Some(b)) => a > b,
+                    _ => t != src_tag,
+                },
+            })
+    });
     verdict!(
-        if same_content {
+        if forward {
             BasedOn::Unchanged
         } else {
-            BasedOn::Outdated
+            BasedOn::Current
         },
         None,
     )
@@ -2706,7 +2683,7 @@ mod tests {
         let gh = github();
         let gt = gitee();
 
-        /* 镜像落后一版：云端 39 号、我基于 42 号 ⇒ 云端较旧，不给更新 */
+        /* 镜像落后一版：云端 39 号、我基于 42 号 ⇒ 仍以云端为准，可更新（内容不同） */
         let mut behind = catalog_with(vec![entry_bytes("A1-standard.toml", "云端第二版")]);
         stamp(&mut behind, 39);
         let v = source_verdict(
@@ -2716,13 +2693,10 @@ mod tests {
         );
         assert_eq!(
             v.based_on,
-            BasedOn::Newer,
-            "Gitee 落后 ⇒ 云端较旧（不能被它的 publishedAt 骗成新版）"
+            BasedOn::Outdated,
+            "云端历史版本号落后但内容不同 ⇒ 云端为权威，给更新"
         );
-        assert!(
-            !v.based_on.allows_update(),
-            "云端较旧就不给「更新」—— 那是把用户往回带"
-        );
+        assert!(v.based_on.allows_update(), "不再因历史版本号异常挡住更新");
         assert_eq!(
             v.facts.cloud_source.as_deref(),
             Some("gitee#o/r@main"),
@@ -2793,8 +2767,7 @@ mod tests {
         );
 
         /*
-         * 同一序号、字节却不同 —— 正常不可能。出现了就是有人手工改过发布目录，
-         * 或者两个不同目录共用了身份：报异常，**不进更新流程**。
+         * 同一序号、字节却不同 —— 历史发布目录出错时也以云端为准：给更新。
          */
         let mut same_serial = catalog_with(vec![entry_bytes("A1-standard.toml", "云端第一版")]);
         stamp(&mut same_serial, 43);
@@ -2805,10 +2778,13 @@ mod tests {
         );
         assert_eq!(
             conflict.based_on,
-            BasedOn::Inconsistent,
-            "正式源同一条线同一个序号，内容却变了 —— 发布目录不唯一"
+            BasedOn::Outdated,
+            "同号异内容不再挡住更新，云端为权威"
         );
-        assert!(!conflict.based_on.allows_update(), "自相矛盾时不许更新");
+        assert!(
+            conflict.based_on.allows_update(),
+            "历史异常时也必须允许更新到云端"
+        );
 
         /* 同样的同号异字节，但数据源显式声明 development ⇒ 正常更新，不报异常。 */
         let mut dev = catalog_with(vec![entry_bytes("A1-standard.toml", "云端第一版")]);
@@ -2863,15 +2839,69 @@ mod tests {
             "目录没说是哪条线 —— 比不了"
         );
 
-        /* Tag 认不出（老来源记录没写 release_tag）⇒ 同样 Unverified */
-        let half = record_of(&SourceRef {
+        /* 来源记录没写 release_tag：不再因缺 Tag 判 Unverified/Newer，按内容比较 */
+        let half_same = record_of(&SourceRef {
             release_tag: None,
             ..source_at(43, "云端第一版")
         });
         assert_eq!(
-            source_verdict(&judge(&identified, Some(&gh)), Some(&half), Some(&gh)).based_on,
-            BasedOn::Unverified
+            source_verdict(&judge(&identified, Some(&gh)), Some(&half_same), Some(&gh)).based_on,
+            BasedOn::Current,
+            "缺来源 Tag 但内容与云端一致 ⇒ 当前版，不是异常"
         );
+        let half_diff = record_of(&SourceRef {
+            release_tag: None,
+            ..source_at(43, "旧内容")
+        });
+        let v_diff = source_verdict(&judge(&identified, Some(&gh)), Some(&half_diff), Some(&gh));
+        assert_eq!(
+            v_diff.based_on,
+            BasedOn::Outdated,
+            "缺来源 Tag 且内容不同 ⇒ 仍可更新到云端"
+        );
+        assert!(v_diff.based_on.allows_update());
+    }
+
+    /// 复现 2026-12-20 云端误标 `.2` 后本地留下 `.2` 来源、云端只有 `.3/.4` 的场景：
+    /// 来源 Tag 不在云端资产条目集合（甚至资产条目全缺失）也绝不能判 Newer/Unverified 挡更新。
+    #[test]
+    fn missing_source_tag_or_asset_entries_never_block_cloud_update() {
+        let gh = github();
+        let mut catalog = catalog_with(vec![entry_bytes("A1-standard.toml", "云端新版")]);
+        stamp(&mut catalog, 4);
+        /* 模拟云端历史里丢失 .2 条目：只剩 .1/.3/.4 */
+        catalog.asset_releases.retain(|r| r.tag != "preset-v0.0.2");
+        let src = source_at(2, "云端旧版"); /* 本地来源 Tag 不在云端集合，内容也不同 */
+        let v = source_verdict(
+            &judge(&catalog, Some(&gh)),
+            Some(&record_of(&src)),
+            Some(&gh),
+        );
+        assert_eq!(v.based_on, BasedOn::Outdated, "来源 Tag 缺失不能判云端旧");
+        assert!(v.based_on.allows_update(), "必须允许更新到云端");
+
+        /* 来源 Tag 缺失但内容已经与云端一致 ⇒ 不报更新也不报云端旧 */
+        let same = source_at(2, "云端新版");
+        let v_same = source_verdict(
+            &judge(&catalog, Some(&gh)),
+            Some(&record_of(&same)),
+            Some(&gh),
+        );
+        assert!(
+            matches!(v_same.based_on, BasedOn::Current | BasedOn::Unchanged),
+            "内容相同应为当前/无变化，实际 {:?}",
+            v_same.based_on
+        );
+
+        /* 云端资产条目被全部删掉/历史缺失，但当前目录文件仍在且内容不同 ⇒ 可更新 */
+        catalog.asset_releases.clear();
+        let v_empty = source_verdict(
+            &judge(&catalog, Some(&gh)),
+            Some(&record_of(&src)),
+            Some(&gh),
+        );
+        assert_eq!(v_empty.based_on, BasedOn::Outdated);
+        assert!(v_empty.based_on.allows_update());
     }
 
     /// **用户改过的派生文件仍按来源记录判**（不按文件自己的字节）。
