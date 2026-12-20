@@ -329,6 +329,10 @@ fn default_small_area_dwell_max_length() -> f64 {
     2.0
 }
 
+fn default_glue_z_lift_speed() -> f64 {
+    70.0
+}
+
 fn default_swap_hop_height() -> f64 {
     1.0
 }
@@ -408,6 +412,9 @@ pub struct GlueIr {
     pub z_lift_height: f64,
     pub z_lift_height_first_layers: f64,
     pub inter_model_lift_height: f64,
+    /// 向上抬升（Z 向上）速度（mm/s）；`0` 回落默认 70。下降仍用涂胶速度。
+    #[serde(default = "default_glue_z_lift_speed")]
+    pub z_lift_speed: f64,
     /* ---- 预涂胶（2026-11-05）---- */
     /// 预涂胶速度档：`follow` / `glue` / `custom`（空串按 `follow`，见 `bed_glue::glue_feed_of`）。
     #[serde(default)]

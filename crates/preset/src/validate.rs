@@ -164,6 +164,7 @@ pub fn config_value(cfg: &TomlConfig, config_key: &str) -> Option<ConfigVal> {
         "GlueSmallAreaDwellMaxLength" => ConfigVal::F64(w.glue_small_area_dwell_max_length),
         "GlueZLiftHeight" => ConfigVal::F64(w.glue_z_lift_height),
         "GlueZLiftHeightFirstLayers" => ConfigVal::F64(w.glue_z_lift_height_first_layers),
+        "GlueZLiftSpeed" => ConfigVal::F64(w.glue_z_lift_speed),
         "BedGlueSpeedMode" => ConfigVal::Str(w.bed_glue_speed_mode.clone()),
         "BedGlueSpeed" => ConfigVal::F64(w.bed_glue_speed),
         "GlueTravelSpeedMode" => ConfigVal::Str(w.glue_travel_speed_mode.clone()),

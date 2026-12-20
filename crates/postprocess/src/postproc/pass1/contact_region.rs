@@ -459,13 +459,32 @@ fn above_material_is_model(
 /// 采样点 p 所在支撑面层（含同层）向下第一个有材料的层：是模型 → true；
 /// 是支撑（支撑叠支撑）→ false；该层该点无材料则继续向下；全高无材料 → false。
 ///
-/// 与 [`above_material_is_model`] 同口径：每层先查模型、再查支撑，同层模型优先；
-/// 膨胀半径沿用支撑面的半宽，供发射端判断「支撑面下方/同层压着模型」时用更高抬升档。
+/// 宽口径：膨胀半径沿用支撑面的半宽，供**空驶/跨越**判断是否经过模型
+/// （同层、下层、旁边模型都算）。
 pub(crate) fn below_material_is_model(
     p: (f64, f64),
     index: &ContactIndex,
     support_z: f64,
     support_half: f64,
+) -> bool {
+    below_material_impl(p, index, support_z, support_half)
+}
+
+/// 收紧口径：只判断胶线中心点是否与模型胶囊**实际重叠**（不再叠加支撑半宽膨胀），
+/// 避免把旁边的模型墙误判成“压模型”而让正常支撑面涂胶悬空。
+pub(crate) fn below_material_is_glue_over_model(
+    p: (f64, f64),
+    index: &ContactIndex,
+    support_z: f64,
+) -> bool {
+    below_material_impl(p, index, support_z, 0.0)
+}
+
+fn below_material_impl(
+    p: (f64, f64),
+    index: &ContactIndex,
+    support_z: f64,
+    extra_half: f64,
 ) -> bool {
     for &z in index.sorted_z.iter().rev() {
         if z > support_z + Z_EPS {
@@ -474,10 +493,10 @@ pub(crate) fn below_material_is_model(
         let Some(layer) = index.by_z.get(&ZKey(z)) else {
             continue;
         };
-        if touches_capsules(p, &layer.model, layer.model_bbox, support_half) {
+        if touches_capsules(p, &layer.model, layer.model_bbox, extra_half) {
             return true;
         }
-        if touches_capsules(p, &layer.support, layer.support_bbox, support_half) {
+        if touches_capsules(p, &layer.support, layer.support_bbox, extra_half) {
             return false;
         }
     }

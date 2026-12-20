@@ -654,7 +654,7 @@ pub(crate) fn apply(
     under: Option<(&UnderGrid, f64)>,
 ) -> PathBlock {
     let source = vec![PathSource::Other; iface.len()];
-    apply_impl(iface, &source, lines, lift, under, false)
+    apply_impl(iface, &source, lines, lift, under, true)
 }
 
 /// 与 [`apply`] 同口径，但带入调用方的逐行路径来源（熨烫 / 支撑面 / 兜底）。
@@ -665,7 +665,7 @@ pub(crate) fn apply_sourced(
     lift: f64,
     under: Option<(&UnderGrid, f64)>,
 ) -> PathBlock {
-    apply_impl(iface, source, lines, lift, under, false)
+    apply_impl(iface, source, lines, lift, under, true)
 }
 
 /// 接触区开启时用：与 [`apply`] 同口径，但整块没有「里面」的单元（单线环/极短段）
@@ -1394,12 +1394,10 @@ mod tests {
         assert!((grid.band_mm(grid.face_short((100.5, 120.0)), 2) - 0.8).abs() < 1e-9);
     }
 
-    /// 实测漏判的形状：**只由外边界构成的一圈**（8.7×5.8 的方形闭合环）。
-    ///
-    /// 环上任何一点离「没涂胶」都在半格以内 ⇒ 整圈都该是边缘。这条钉住
-    /// 「一圈纯边界也算边缘」，防止再退化成"必须有填充才判得出"。
+    /// **只由外边界构成的一圈**（8.7×5.8 方形闭合环，没有「里面」）：
+    /// 统一按小面口径处理，不算边缘（不再区分接触区开关）。
     #[test]
-    fn closed_boundary_ring_is_all_edge() {
+    fn closed_boundary_ring_without_interior_is_not_edge() {
         let input = lines(&[
             /* 段首那条空走（切片器的习惯）：零位移，原样保留，不该因此丢掉标记 */
             "G1 X114.216 Y98.337",
@@ -1410,7 +1408,11 @@ mod tests {
         ]);
         let out = apply(&input, 2, 0.5, None);
         assert_eq!(out.lines[0], "G1 X114.216 Y98.337", "零位移那条原样留着");
-        assert!(all_glue_edges(&out), "整圈都要抬: {:?}", out.edge);
+        assert!(
+            !all_glue_edges(&out),
+            "单线闭合环没有里面，不算边缘: {:?}",
+            out.edge
+        );
         assert_eq!(
             out.lines.iter().filter(|l| l.starts_with("G1 X")).count(),
             input.len(),
@@ -1418,10 +1420,10 @@ mod tests {
         );
     }
 
-    /// 接触区开启时：整块没有「里面」的单线环（或极短段）不再整条抬到 raised Z，
-    /// 否则 6.15/6.65 只有高档、实际低位涂胶量为 0；关闭口径（apply）保持原样。
+    /// 整块没有「里面」的单线环（或极短段）不再整条抬到 raised Z：
+    /// 所有口径都不算边缘、整条留在正常落笔档。
     #[test]
-    fn thin_single_line_ring_is_not_raised_in_contact_mode() {
+    fn thin_single_line_ring_is_not_raised() {
         let input = lines(&[
             "G1 X100 Y100 E0.04",
             "G1 X110 Y100 E0.03",
@@ -1430,7 +1432,10 @@ mod tests {
             "G1 X100 Y100 E0.04",
         ]);
         let off = apply(&input, 1, 0.5, None);
-        assert!(has_effective_edge(&off), "关闭口径：单线环照旧整圈算边缘");
+        assert!(
+            !has_effective_edge(&off),
+            "关闭口径：没有里面的单线环也不抬: {off:?}"
+        );
         let on = apply_contact(&input, 1, 0.5, None);
         assert!(
             !has_effective_edge(&on),
@@ -1438,10 +1443,10 @@ mod tests {
         );
     }
 
-    /// 接触区口径：整段路径 ≤ `SHORT_RUN_MM` 的极短段不做边缘抬升（整段留在正常档，
-    /// 避免 0.0x mm 微段被 raised Z 吞掉）；关闭口径仍按原边缘带判。
+    /// 整段路径 ≤ `SHORT_RUN_MM` 的极短段不做边缘抬升：
+    /// 不管边缘带/接触区开关开不开，整段留在正常档。
     #[test]
-    fn short_run_is_not_raised_in_contact_mode() {
+    fn short_run_is_not_raised_in_all_modes() {
         let input = lines(&[
             "G1 X100 Y100 E0.04",
             "G1 X100.4 Y100 E0.03",
@@ -1450,12 +1455,9 @@ mod tests {
             "G1 X100 Y100 E0.03",
         ]);
         let off = apply(&input, 1, 0.5, None);
-        assert!(has_effective_edge(&off), "关闭口径照旧：短环仍算边缘");
+        assert!(!has_effective_edge(&off), "短段在任何口径下都不抬");
         let on = apply_contact(&input, 1, 0.5, None);
-        assert_eq!(
-            on.lines, input,
-            "接触区口径：≤{SHORT_RUN_MM}mm 的短段整段不抬、不切"
-        );
+        assert_eq!(on.lines, input, "≤{SHORT_RUN_MM}mm 的短段整段不抬、不切");
         assert!(on.edge.iter().all(|f| !f.on_edge));
     }
 
@@ -1716,7 +1718,7 @@ mod tests {
         let out = apply(&input, 1, 0.5, None);
         for (l, f) in out.lines.iter().zip(out.edge.iter()) {
             if l.contains(" E") {
-                assert!(f.on_edge, "圆弧涂胶行应在边缘带内: {l}");
+                assert!(!f.on_edge, "单线圆弧环没有里面，不判边缘: {l}");
             }
         }
     }

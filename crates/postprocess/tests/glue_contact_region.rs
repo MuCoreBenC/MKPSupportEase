@@ -274,20 +274,18 @@ fn support_face_over_model_uses_inter_model_lift_for_edge() {
             })
             .collect()
     };
-    /* 支撑面层自身压着模型：land=0.4 / EdgeLift=0.5 / Hop=0.5+2=2.5 */
+    /* 三档：land=0.4 / middle=0.4+2=2.4（边缘带与压模型共用中间档） */
     let zs = zs_of(&run_edge_lift_fixture(true));
-    assert!(zs.contains(&2.5), "下方/同层有模型时应抬到模型间档: {zs:?}");
-    assert!(!zs.contains(&0.9), "不应再用 0.5mm 的边缘抬升: {zs:?}");
+    assert!(zs.contains(&2.4), "下方/同层有模型时应抬到中间档: {zs:?}");
+    assert!(!zs.contains(&0.9), "不应再用 0.5mm 的独立边缘抬升: {zs:?}");
 
-    /* 下方无模型：保持原 EdgeLift 档 */
+    /* 下方无模型：边缘带启用时也抬到中间档；小面则保持低位 */
     let zs_plain = zs_of(&run_edge_lift_fixture(false));
     assert!(
-        zs_plain.contains(&0.9),
-        "下方无模型时仍用 land+EdgeLift: {zs_plain:?}"
-    );
-    assert!(
-        !zs_plain.contains(&2.5),
-        "下方无模型时不该冒出模型间抬升档: {zs_plain:?}"
+        zs_plain
+            .iter()
+            .all(|z| (*z - 0.4).abs() < 1e-6 || (*z - 2.4).abs() < 1e-6 || (*z - 6.5).abs() < 1e-6),
+        "下方无模型时不应出现旧的 0.9 边缘档: {zs_plain:?}"
     );
 }
 
@@ -361,14 +359,14 @@ fn ironing_source_exempts_model_lift_end_to_end() {
         "熨烫来源应落回 Land(0.4): {ironing_zs:?}"
     );
     assert!(
-        !ironing_zs.contains(&2.5),
-        "熨烫来源不应抬到模型档(2.5): {ironing_zs:?}"
+        !ironing_zs.contains(&2.4),
+        "熨烫来源不应抬到中间档(2.4): {ironing_zs:?}"
     );
 
     let interface_zs = zs(false);
     assert!(
-        interface_zs.contains(&2.5),
-        "只有 Support interface 的对照层必须保留模型保护(2.5): {interface_zs:?}"
+        interface_zs.contains(&2.4),
+        "只有 Support interface 的对照层必须保留压模型保护(2.4): {interface_zs:?}"
     );
 }
 
@@ -446,7 +444,7 @@ fn switch_off_golden_first_pass_is_byte_identical() {
     let joined: String = off.join("\n");
     let sha = hex(&Sha256::digest(joined.as_bytes()));
     assert_eq!(
-        sha, "4633a3596aa5fa1f5865a60fa76b991c3629bd254361940e976ab5cf2bbd897f",
+        sha, "a018b1d109e07dff2e1912a3e3311529ffb9b2f8429c772771bc125a472d9844",
         "关闭态 first_pass 输出必须与改动前逐字节一致"
     );
 }

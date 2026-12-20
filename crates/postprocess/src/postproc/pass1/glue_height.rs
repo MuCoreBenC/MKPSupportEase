@@ -1,49 +1,38 @@
-//! **涂胶高度决策与显式状态机**（2026-12-19）。
+//! **涂胶三档高度与显式状态机**（2026-12-20）。
 //!
-//! 把涂胶落笔高度从「前一段留下的状态 + 文本标记 + Z 数值比较」里拆出来，分两层：
+//! 高度只有三档：
+//! 1. 涂胶高度 `Land`：层顶 + 工具头 Z 偏移（不再叠加额外“涂胶 Z 微调”下压）；
+//! 2. 中间抬升 `Middle`：涂胶高度 + `InterModelLiftHeight`（2~3mm），
+//!    供压模型、边缘带、段间/跨模型空驶共用；
+//! 3. 安全平飞 `Travel`：收笔/换笔/装笔使用的计算高度，状态机里只作为 `Travel/Hop` 之外的
+//!    换笔安全高度，不参与涂胶目标选择。
 //!
-//! 1. [`decide_target`]：纯函数。只读这一条移动的几何事实与高度参数，输出绝对目标档；
-//!    不看笔当前高度、不看前一条路径、不看标记历史。同一事实必得同一结果。
-//! 2. [`PenController`]：显式状态机。只负责「从当前状态到目标状态要不要发一次 Z」，
-//!    不参与决定目标。空驶只进入 `Hop`（或块首的 `Travel`），进入涂胶必须 [`reach`] 到
-//!    决策层给出的目标档；即使 `Hop` 与 `ModelLift` 数值相同，状态也必须切换。
+//! 分层：
+//! 1. [`decide_target`]：纯函数。只看这一条移动的几何事实与开关，输出唯一目标档；
+//! 2. [`PenController`]：显式状态机。只负责「从当前状态到目标状态要不要发一次 Z」。
 //!
-//! # 高度优先级（机械性口径）
-//!
-//! | 几何状态 | 支撑免抬 | 结果 |
-//! | --- | --- | --- |
-//! | 压着模型 | 关闭 / 开启 | [`GlueTarget::ModelLift`] |
-//! | 支撑边缘 | 关闭 | [`GlueTarget::EdgeLift`] |
-//! | 支撑边缘 | 开启且余量足够 | [`GlueTarget::Land`] |
-//! | 普通支撑 / 其余 | 任意 | [`GlueTarget::Land`] |
-//!
-//! 支撑免抬只抵消边缘抬升，不参与模型判定的否决；边缘带关闭（条数或抬起高度 ≤ 0）
-//! 只关闭边缘档，也不关闭模型档。
+//! 优先级：真实压模型（非熨烫来源）> 边缘带（未被支撑免抬抵消）> 正常落笔。
+//! 边缘带启用时也用 `Middle`，不再有独立的边缘抬高高度档。
 
 use super::path_source::PathSource;
 
-/// 落笔高度的三档目标（`Travel` 只属于笔的状态，不是涂胶目标）。
+/// 涂胶目标档：只有低位与中间抬升两档（安全高度属于笔的 Travel 状态）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum GlueTarget {
     Land,
-    EdgeLift,
-    ModelLift,
+    Middle,
 }
 
-/// 决定目标档所需的高度参数（与 IR 解耦，测试可直接构造）。
+/// 决定目标档所需参数（与 IR 解耦，测试可直接构造）。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct HeightParams {
-    /// 边缘带是否启用：`edge_lines > 0 && edge_lift > 0`。
+    /// 边缘带是否启用：`edge_lines > 0`（高度统一为 Middle）。
     pub edge_band_enabled: bool,
-    /// 边缘抬起高度（mm）。
-    pub edge_lift: f64,
-    /// 模型间净空（mm）。
-    pub inter_model_lift_height: f64,
     /// 是否存在接触索引（仅接触区涂胶开启时为真）；关闭时没有压模型事实。
     pub model_lift_enabled: bool,
 }
 
-/// 一条路径移动的几何事实。只放「这段路在哪里」的事实，不含高度或历史状态。
+/// 一条路径移动的几何事实。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct MoveFacts {
     /// 是否是带非负 E 的涂胶移动（G1/G2/G3；Support ironing 的 E0 也算）。
@@ -52,24 +41,25 @@ pub(crate) struct MoveFacts {
     pub on_edge: bool,
     /// 下方支撑覆盖是否足够（含余量）→ 应免去边缘抬升。
     pub under_support_ok: bool,
-    /// 是否压着模型（支撑面层自身或向下第一个有材料层的模型，同层模型优先）。
-    pub over_model: bool,
-    /// 这一条移动的路径来源；仅 `SupportIroning` 免除 `over_model` 压模型判断。
+    /// 胶线是否真正压着模型（收紧口径：实际重叠，不退让到旁边模型墙）。
+    pub glue_over_model: bool,
+    /// 空驶/跨越是否经过模型（较宽口径：同层、下层、旁边模型都算）。
+    pub travel_over_model: bool,
+    /// 这一条移动的路径来源；仅 `SupportIroning` 免除压模型抬升。
     pub source: PathSource,
 }
 
 /// **纯函数**：由几何事实与参数给出唯一目标档。
-///
-/// 优先级固定：压模型 > 边缘带（未被支撑免抬抵消）> 正常落笔。
 pub(crate) fn decide_target(facts: &MoveFacts, params: &HeightParams) -> GlueTarget {
     if !facts.is_glue {
         return GlueTarget::Land;
     }
-    if params.model_lift_enabled && facts.over_model && !facts.source.exempt_from_model_lift() {
-        return GlueTarget::ModelLift;
+    if params.model_lift_enabled && facts.glue_over_model && !facts.source.exempt_from_model_lift()
+    {
+        return GlueTarget::Middle;
     }
     if params.edge_band_enabled && facts.on_edge && !facts.under_support_ok {
-        return GlueTarget::EdgeLift;
+        return GlueTarget::Middle;
     }
     GlueTarget::Land
 }
@@ -77,12 +67,11 @@ pub(crate) fn decide_target(facts: &MoveFacts, params: &HeightParams) -> GlueTar
 /// 各档对应的喷嘴 Z（已含笔偏移，单位与 G-code 一致）。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct GlueHeights {
+    /// 涂胶高度 = 支撑面层顶 + 工具头 Z 偏移。
     pub land_z: f64,
-    pub edge_z: f64,
-    pub model_z: f64,
-    /// 段间空驶/跳转档。数值上当前与 `model_z` 相同（共用模型间净空），但状态独立。
-    pub hop_z: f64,
-    /// 换笔/收笔平飞档。
+    /// 中间抬升 = 涂胶高度 + `inter_model_lift_height`（与 Hop 数值相同，状态独立）。
+    pub middle_z: f64,
+    /// 换笔/装笔/收笔安全高度（现有计算，不参与涂胶目标选择）。
     pub travel_z: f64,
 }
 
@@ -90,8 +79,7 @@ impl GlueHeights {
     pub(crate) fn target_z(&self, target: GlueTarget) -> f64 {
         match target {
             GlueTarget::Land => self.land_z,
-            GlueTarget::EdgeLift => self.edge_z,
-            GlueTarget::ModelLift => self.model_z,
+            GlueTarget::Middle => self.middle_z,
         }
     }
 }
@@ -133,15 +121,15 @@ impl PenController {
         self.state
     }
 
-    /// 只在笔不在空驶高度时抬到 `Hop`；已经在 `Hop` 或 `Travel` 就不动。
+    /// 只在笔不在空驶高度时抬到 `Hop`（= `Middle`）；已经在 `Hop` 或 `Travel` 就不动。
     pub(crate) fn lift_for_travel(&mut self) -> Option<f64> {
         match self.state {
             PenState::Hop | PenState::Travel => None,
             PenState::Landed(_) => {
                 self.state = PenState::Hop;
-                if (self.z - self.heights.hop_z).abs() > Z_EPS {
-                    self.z = self.heights.hop_z;
-                    Some(self.heights.hop_z)
+                if (self.z - self.heights.middle_z).abs() > Z_EPS {
+                    self.z = self.heights.middle_z;
+                    Some(self.heights.middle_z)
                 } else {
                     None
                 }
@@ -149,12 +137,12 @@ impl PenController {
         }
     }
 
-    /// 强制进入段间空驶档 `Hop`（同高度也从 Trans 态改记为 Hop）。
+    /// 强制进入段间空驶档 `Hop`（同高度也从其它状态改记为 Hop）。
     pub(crate) fn go_hop(&mut self) -> Option<f64> {
         self.state = PenState::Hop;
-        if (self.z - self.heights.hop_z).abs() > Z_EPS {
-            self.z = self.heights.hop_z;
-            Some(self.heights.hop_z)
+        if (self.z - self.heights.middle_z).abs() > Z_EPS {
+            self.z = self.heights.middle_z;
+            Some(self.heights.middle_z)
         } else {
             None
         }
@@ -162,8 +150,8 @@ impl PenController {
 
     /// **进入涂胶**：无条件切到 `Landed(target)`。
     ///
-    /// 即使当前是 `Hop` 且 `hop_z == model_z`（数值相同），也把状态改为 `Landed(ModelLift)`
-    /// 并返回 `entered_from_travel = true`，调用方据此恢复涂胶速度；不允许沿用 Hop 状态
+    /// 即使当前是 `Hop` 且数值相同，也把状态改为 `Landed(Middle)` 并返回
+    /// `entered_from_travel = true`，调用方据此恢复涂胶速度；不允许沿用 Hop 状态
     /// 让后续圆弧继续悬空。
     pub(crate) fn reach(&mut self, target: GlueTarget) -> ReachResult {
         let entered_from_travel = !matches!(self.state, PenState::Landed(_));
@@ -196,18 +184,17 @@ mod tests {
     fn params(edge: bool, model: bool) -> HeightParams {
         HeightParams {
             edge_band_enabled: edge,
-            edge_lift: 0.5,
-            inter_model_lift_height: 2.0,
             model_lift_enabled: model,
         }
     }
 
-    fn facts(on_edge: bool, under_ok: bool, over_model: bool) -> MoveFacts {
+    fn facts(on_edge: bool, under_ok: bool, glue_over_model: bool) -> MoveFacts {
         MoveFacts {
             is_glue: true,
             on_edge,
             under_support_ok: under_ok,
-            over_model,
+            glue_over_model,
+            travel_over_model: false,
             source: PathSource::Other,
         }
     }
@@ -215,10 +202,8 @@ mod tests {
     fn heights() -> GlueHeights {
         GlueHeights {
             land_z: 5.55,
-            edge_z: 6.05,
-            model_z: 7.8,
-            hop_z: 7.8,
-            travel_z: 11.8,
+            middle_z: 7.55,
+            travel_z: 11.55,
         }
     }
 
@@ -227,13 +212,13 @@ mod tests {
         let p = params(true, true);
         let cases = [
             (false, false, false, GlueTarget::Land),
-            (false, false, true, GlueTarget::ModelLift),
-            (true, false, false, GlueTarget::EdgeLift),
-            (true, false, true, GlueTarget::ModelLift),
+            (false, false, true, GlueTarget::Middle),
+            (true, false, false, GlueTarget::Middle),
+            (true, false, true, GlueTarget::Middle),
             (true, true, false, GlueTarget::Land),
-            (true, true, true, GlueTarget::ModelLift),
+            (true, true, true, GlueTarget::Middle),
             (false, true, false, GlueTarget::Land),
-            (false, true, true, GlueTarget::ModelLift),
+            (false, true, true, GlueTarget::Middle),
         ];
         for (edge, under_ok, model, want) in cases {
             let got = decide_target(&facts(edge, under_ok, model), &p);
@@ -256,7 +241,7 @@ mod tests {
             f.source = source;
             assert_eq!(
                 decide_target(&f, &p),
-                GlueTarget::ModelLift,
+                GlueTarget::Middle,
                 "非熨烫来源仍须保留压模型保护: {source:?}"
             );
         }
@@ -266,16 +251,16 @@ mod tests {
         assert_eq!(
             decide_target(&ironing, &p),
             GlueTarget::Land,
-            "Support ironing 来源免除 over_model 压模型档"
+            "Support ironing 来源免除压模型档"
         );
 
-        /* 熨烫豁免只针对 over_model，不能顺带取消边缘抬升/支撑免抬。 */
+        /* 熨烫豁免只针对压模型，不能顺带取消边缘抬升/支撑免抬。 */
         let mut ironing_edge = facts(true, false, true);
         ironing_edge.source = PathSource::SupportIroning;
         assert_eq!(
             decide_target(&ironing_edge, &p),
-            GlueTarget::EdgeLift,
-            "熨烫贴边仍按 EdgeLift"
+            GlueTarget::Middle,
+            "熨烫贴边仍按边缘带到 Middle"
         );
 
         let mut ironing_edge_skipped = facts(true, true, true);
@@ -299,7 +284,7 @@ mod tests {
         for under_ok in [false, true] {
             assert_eq!(
                 decide_target(&facts(true, under_ok, true), &p),
-                GlueTarget::ModelLift,
+                GlueTarget::Middle,
                 "压模型不能被支撑免抬取消 (under_ok={under_ok})"
             );
         }
@@ -311,12 +296,12 @@ mod tests {
         assert_eq!(
             decide_target(&facts(true, false, false), &p),
             GlueTarget::Land,
-            "边缘带关闭只取消 EdgeLift"
+            "边缘带关闭只取消边缘抬升"
         );
         assert_eq!(
             decide_target(&facts(false, false, true), &p),
-            GlueTarget::ModelLift,
-            "边缘带关闭不能关闭 ModelLift"
+            GlueTarget::Middle,
+            "边缘带关闭不能关闭模型压模型抬升"
         );
     }
 
@@ -330,7 +315,7 @@ mod tests {
         );
         assert_eq!(
             decide_target(&facts(true, false, false), &p),
-            GlueTarget::EdgeLift
+            GlueTarget::Middle
         );
     }
 
@@ -349,12 +334,12 @@ mod tests {
     fn reach_from_hop_restores_target_even_when_numeric_equal() {
         let h = heights();
         let mut pen = PenController::new(PenState::Travel, h.travel_z, h);
-        assert_eq!(pen.go_hop(), Some(h.hop_z));
+        assert_eq!(pen.go_hop(), Some(h.middle_z));
         assert_eq!(pen.state(), PenState::Hop);
 
-        /* Hop 与 ModelLift 数值相同：仍必须按状态切换并恢复涂胶速度 */
-        let r = pen.reach(GlueTarget::ModelLift);
-        assert_eq!(pen.state(), PenState::Landed(GlueTarget::ModelLift));
+        /* Hop 与 Middle 数值相同：仍必须按状态切换并恢复涂胶速度 */
+        let r = pen.reach(GlueTarget::Middle);
+        assert_eq!(pen.state(), PenState::Landed(GlueTarget::Middle));
         assert_eq!(r.z, None, "数值相同不必重复发 Z");
         assert!(r.entered_from_travel, "必须告知调用方恢复涂胶速度 F");
 
@@ -368,17 +353,20 @@ mod tests {
     #[test]
     fn travel_and_glue_heights_are_independent() {
         let h = heights();
-        let mut pen = PenController::new(PenState::Landed(GlueTarget::EdgeLift), h.edge_z, h);
-        assert_eq!(pen.lift_for_travel(), Some(h.hop_z));
-        assert_eq!(pen.state(), PenState::Hop);
-        assert_eq!(pen.lift_for_travel(), None, "已经在 Hop 不重复抬");
-        let r = pen.reach(GlueTarget::EdgeLift);
-        assert_eq!(r.z, Some(h.edge_z), "空驶结束必须落回目标档");
-        assert_eq!(pen.state(), PenState::Landed(GlueTarget::EdgeLift));
+        let mut pen = PenController::new(PenState::Landed(GlueTarget::Middle), h.middle_z, h);
         assert_eq!(
             pen.lift_for_travel(),
-            Some(h.hop_z),
-            "离开涂胶去空驶要回 Hop"
+            None,
+            "已在 Middle（Hop 同高）不重复抬"
+        );
+        assert_eq!(pen.state(), PenState::Hop);
+        let r = pen.reach(GlueTarget::Middle);
+        assert_eq!(r.z, None);
+        assert_eq!(pen.state(), PenState::Landed(GlueTarget::Middle));
+        assert_eq!(
+            pen.lift_for_travel(),
+            None,
+            "离开 Middle 涂胶回 Hop 数值相同、不重复发 Z"
         );
     }
 }

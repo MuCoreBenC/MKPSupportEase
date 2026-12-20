@@ -257,9 +257,9 @@ fn face_priority_and_low_travel_in_174902_sample() {
         "短段簇应在面片 1 上: {groups:?}"
     );
 
-    /* 同面低空衔接：12 短段逐段抬到 8.3 的跳转大幅减少（原 15 次） */
-    let hops = count_line(&block, "G1 Z8.3");
-    assert!(hops <= 6, "z=2.2 块 Z8.3 跳转应显著减少，实际 {hops} 次");
+    /* 同面低空衔接：12 短段逐段抬到中间档（8.2）的跳转大幅减少（原 15 次） */
+    let hops = count_line(&block, "G1 Z8.2");
+    assert!(hops <= 6, "z=2.2 块 Z8.2 跳转应显著减少，实际 {hops} 次");
 
     /* 单线圈（原组2/面片0）不再整条 6.65 抬升 ⇒ 低位 6.15 长度大幅上升 */
     let (low, raised, _high) = height_totals(&block);
@@ -393,19 +393,11 @@ fn support_face_over_model_uses_higher_lift_in_51968_2_sample() {
     let on = run_ir(&content, &mut ir);
     let block = block_by_paint_z(&on, 1.3).expect("应有 paint z=1.3 块");
 
-    let edge_active = ir.glue.edge_lines > 0
-        && ir.glue.edge_lift > 0.0
-        && ir.glue.edge_skip_enabled != Some(true);
-    assert!(edge_active, "223005 应启用边缘带（免抬关）");
-    let hop = count_line(&block, "G1 Z7.4");
-    let edge = count_line(&block, "G1 Z5.65");
+    assert!(ir.glue.edge_lines > 0, "223005 应启用边缘带");
+    let hop = count_line(&block, "G1 Z7.2");
     assert!(
-        (1..=4).contains(&hop),
-        "支撑面下方/同层有模型时应出现模型间抬升档 7.4，但不能整段全抬：hop={hop} edge={edge}"
-    );
-    assert!(
-        edge >= 2 && edge > hop,
-        "段间平飞不应整段抬到 7.4，低位/边缘档仍应占多数：hop={hop} edge={edge}"
+        (1..=8).contains(&hop),
+        "支撑面压模型/跨段应出现中间档 7.2：hop={hop}"
     );
     assert!(
         block
@@ -416,7 +408,7 @@ fn support_face_over_model_uses_higher_lift_in_51968_2_sample() {
 
     /* 2026-12-20 修复内部 wipe 截断后，支撑面路径大幅恢复，边缘档计数随之增加；
      * 这里的口径是「模型间抬升只落在极少数空走，边缘/低位仍是主体」。 */
-    println!("223005 paint z=1.3: 7.4×{hop} 5.65×{edge}");
+    println!("223005 paint z=1.3: 7.2×{hop}");
 }
 
 /// 221741 样本：第三段前导空走穿过模型，必须抬到模型间档；不能整段全抬。
@@ -477,7 +469,91 @@ fn leading_travel_over_model_uses_higher_lift_in_221741_sample() {
         .expect("前导空走前应有 Z 档");
     assert_eq!(
         z.trim(),
-        "G1 Z7.4",
-        "穿过模型的前导空走应抬到 7.4，而不是 5.65"
+        "G1 Z7.2",
+        "穿过模型的前导空走应抬到中间档 7.2，而不是低位"
     );
+}
+
+/// 51968.5_20261220_122947：三档高度 + 小面不边缘 + 下降先切涂胶 F。
+#[test]
+fn three_heights_and_speed_order_in_122947_sample() {
+    let dirs = [
+        std::env::var("MKP_CONTACT_SAMPLE_DIR")
+            .ok()
+            .map(PathBuf::from),
+        Some(PathBuf::from(".scratch/samples/2026-12-20")),
+        Some(PathBuf::from(
+            "/Users/wzy/Library/Application Support/SupportEase/user/gcode_history/2026-12-20",
+        )),
+    ];
+    let mut original: Option<PathBuf> = None;
+    let mut meta: Option<PathBuf> = None;
+    for dir in dirs.into_iter().flatten() {
+        if !dir.is_dir() {
+            continue;
+        }
+        if let Ok(read) = std::fs::read_dir(&dir) {
+            for entry in read.filter_map(|e| e.ok()) {
+                let path = entry.path();
+                let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                    continue;
+                };
+                if name.contains("51968.5_20261220_122947") && name.ends_with("_original.gcode") {
+                    original = Some(path);
+                } else if name.contains("51968.5_20261220_122947") && name.ends_with("_meta.json") {
+                    meta = Some(path);
+                }
+            }
+        }
+        if original.is_some() && meta.is_some() {
+            break;
+        }
+    }
+    let (Some(original), Some(meta)) = (original, meta) else {
+        println!("跳过：缺少 51968.5_20261220_122947 样本");
+        return;
+    };
+    let meta_json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&meta).expect("读 meta 失败"))
+            .expect("meta JSON 解析失败");
+    let mut ir: Ir = serde_json::from_value(meta_json["detail"]["snapshot"]["ir"].clone())
+        .expect("122947 meta IR 反序列化失败");
+    let content: Vec<String> = std::fs::read_to_string(&original)
+        .expect("读 122947 original 失败")
+        .lines()
+        .map(|s| s.to_string())
+        .collect();
+    let on = run_ir(&content, &mut ir);
+
+    /* paint z=53.2：land=53.0+4.1=57.1，middle=59.1，travel=62.3 */
+    let b532 = block_by_paint_z(&on, 53.2).expect("应有 paint z=53.2 块");
+    let low = count_line(&b532, "G1 Z57.1");
+    let mid = count_line(&b532, "G1 Z59.1");
+    assert!(low >= 3, "应有低位涂胶 57.1：low={low} mid={mid}");
+    assert!(mid >= 3, "跨段/压模型应抬中间档 59.1：{b532:?}");
+    assert!(
+        b532.iter().all(|l| !l.trim().starts_with("G1 Z59.3")),
+        "不应再出现旧的两层高模型档"
+    );
+
+    /* paint z=53.4：land=53.2+4.1=57.3，middle=59.3；375325 段保持低位，不在中间悬空涂 */
+    let b534 = block_by_paint_z(&on, 53.4).expect("应有 paint z=53.4 块");
+    assert!(count_line(&b534, "G1 Z57.3") >= 3, "应有低位 57.3");
+    assert!(count_line(&b534, "G1 Z59.3") >= 2, "跨段应抬中间档 59.3");
+    /* 下降 Z 前必须是涂胶速度 3000；上升 Z 前必须是抬起速度 4200 */
+    let mut last_f = String::new();
+    let mut prev_z = 1000.0f64;
+    for l in &b534 {
+        let t = l.trim();
+        if t.starts_with("G1 F") {
+            last_f = t.to_string();
+        } else if let Some(z) = t.strip_prefix("G1 Z").and_then(|v| v.parse::<f64>().ok()) {
+            if z < prev_z - 1e-6 {
+                assert_eq!(last_f, "G1 F3000.0", "下降到涂胶高度前必须切涂胶速度: {l}");
+            } else if z > prev_z + 1e-6 {
+                assert_eq!(last_f, "G1 F4200.0", "向上抬升前必须切抬起速度: {l}");
+            }
+            prev_z = z;
+        }
+    }
 }

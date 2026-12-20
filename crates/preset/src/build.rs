@@ -114,7 +114,7 @@ pub fn build(
     // 源 G-code 里的 `; nozzle_temperature = …` 由 pass1 刮取覆盖这里；
     // 预置阶段先置 0 是占位，不是最终温度。
     ir.toolhead.nozzle_switch_temperature = 0.0;
-    ir.toolhead.glue_z_offset = cfg.toolhead.glue_z_offset;
+    ir.toolhead.glue_z_offset = 0.0;
     ir.toolhead.prime_length = cfg.toolhead.prime_length;
     if ir.toolhead.prime_length == 0.0 {
         ir.toolhead.prime_length = reg_float(&defaults, "PrimeLength", 100.0);
@@ -288,7 +288,8 @@ pub fn build(
     }
 
     // ---- Glue ----
-    ir.glue.z_offset = cfg.toolhead.glue_z_offset;
+    /* 已退役的「涂胶 Z 微调」不再生效：涂胶高度直接用工具头 ZOffset */
+    ir.glue.z_offset = 0.0;
     /*
      * 边缘带：新键是「靠外几条」，旧键是「占短边的百分比」，已退役。
      *
@@ -302,7 +303,8 @@ pub fn build(
     } else {
         0
     };
-    ir.glue.edge_lift = cfg.wiping.glue_edge_lift;
+    /* 边缘带高度统一走 Middle；退役字段不再生效 */
+    ir.glue.edge_lift = 0.0;
     ir.glue.edge_skip_enabled = cfg.wiping.glue_edge_skip_enabled;
     ir.glue.edge_skip_margin = cfg.wiping.glue_edge_skip_margin;
     ir.glue.contact_region_only = cfg.wiping.glue_contact_region_only;
@@ -376,6 +378,10 @@ pub fn build(
     ir.glue.inter_model_lift_height = cfg.wiping.glue_inter_model_lift_height;
     if ir.glue.inter_model_lift_height == 0.0 {
         ir.glue.inter_model_lift_height = reg_float(&defaults, "GlueInterModelLiftHeight", 2.0);
+    }
+    ir.glue.z_lift_speed = cfg.wiping.glue_z_lift_speed;
+    if ir.glue.z_lift_speed <= 0.0 {
+        ir.glue.z_lift_speed = reg_float(&defaults, "GlueZLiftSpeed", 70.0);
     }
     /* 换笔脱层高度：0 当「没写」处理，回落注册表默认 1.0 —— 与上面三条同一条规矩 */
     ir.glue.swap_hop_height = cfg.wiping.swap_hop_height;
@@ -1271,7 +1277,10 @@ mod tests {
         .unwrap();
         let ir = build(&cfg, None, CalibrationExecMode::Fallback).unwrap();
         assert_eq!(ir.glue.edge_lines, 3);
-        assert!((ir.glue.edge_lift - 1.5).abs() < f64::EPSILON);
+        assert!(
+            ir.glue.edge_lift.abs() < f64::EPSILON,
+            "边缘带高度统一走中间档，旧的 edge_lift 不再生效"
+        );
         assert_eq!(ir.glue.edge_skip_enabled, Some(true));
         assert!((ir.glue.edge_skip_margin - 0.75).abs() < f64::EPSILON);
     }
@@ -1307,7 +1316,7 @@ mod tests {
             toml::from_str("[wiping]\nglue_edge_percent = 10\nglue_edge_lift = 0.5\n").unwrap();
         let ir = build(&cfg, None, CalibrationExecMode::Fallback).unwrap();
         assert_eq!(ir.glue.edge_lines, DEFAULT_EDGE_LINES);
-        assert!((ir.glue.edge_lift - 0.5).abs() < f64::EPSILON);
+        assert!(ir.glue.edge_lift.abs() < f64::EPSILON);
     }
 
     /// 两个都是 0（出厂那 9 份预设就是这样）：关。

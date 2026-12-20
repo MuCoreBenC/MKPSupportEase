@@ -82,6 +82,7 @@ pub struct ToolheadConfig {
     pub first_pen_revitalization_flag: bool,
     #[serde(default)]
     pub l803_leak_prevent_flag: bool,
+    /// **已退役**：旧“涂胶高度微调/额外下压”。保留只为老预设能读入，不再参与高度计算或写出。
     #[serde(default)]
     pub glue_z_offset: f64,
     #[serde(default)]
@@ -161,7 +162,8 @@ pub struct WipingConfig {
     /// 它的值不再参与任何计算，也不会被写出。
     #[serde(default)]
     pub glue_edge_percent: f64,
-    /// 边缘带上涂胶段的落笔抬高（mm）。`0` = 关。
+    /// **已退役**：旧边缘抬高高度（mm）。保留只为老预设能读入，不再参与高度计算或写出；
+    /// 边缘带启用时统一使用中间抬升高度。
     #[serde(default)]
     pub glue_edge_lift: f64,
     /// 边缘带支撑免抬开关。缺字段（`None`）表示老预设，由旧设置推导，见 `apply_to_ir`。
@@ -249,6 +251,9 @@ pub struct WipingConfig {
     pub glue_z_lift_height_first_layers: f64,
     #[serde(default)]
     pub glue_inter_model_lift_height: f64,
+    /// 向上抬升速度（mm/s）；0 回落默认 70。下降仍用涂胶速度。
+    #[serde(default)]
+    pub glue_z_lift_speed: f64,
     /* ---- 预涂胶（2026-11-05 新增，作者：预涂胶速度/段间横移/预热温度/等待/擦笔占位） ---- */
     /// 预涂胶速度档：`follow`（跟随机型移动速度）/ `glue`（涂胶速度限制）/ `custom`。
     #[serde(default)]

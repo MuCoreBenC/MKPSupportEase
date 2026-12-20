@@ -26,7 +26,6 @@ G92 E0
 G1 F30000
 """
 first_pen_revitalization_flag = false # 首层塔上预出胶
-glue_z_offset = -0.05 # 涂胶Z偏移(mm) 范围:-5~2
 MKP_extrude = 0 # 挤出长度(mm)
 MKP_extrude_speed = 25 # 挤出速度(mm/s)
 MKP_extrude_spread = false # 挤出分摊到擦料移动(开关)
@@ -59,7 +58,6 @@ disk_stagger_swing_mode = "spiral" # 圆盘摆动模式(spiral/oscillate)
 fan_speed = 255 # 风扇速度 范围:0~255
 fast_tower_mode = "fast" # 擦料塔模式
 glue_contact_region_only = false # 仅在模型接触区域涂胶
-glue_edge_lift = 0.5 # 涂胶边缘抬升(mm) 范围:0~20
 glue_edge_lines = 1 # 边缘带条数 范围:0~6
 glue_edge_skip_enabled = false # 启用边缘带支撑免抬
 glue_edge_skip_margin = 0 # 边缘带支撑免抬(mm) 范围:0~2
@@ -75,7 +73,7 @@ glue_group_wait_long_seconds = 5 # 长组等待(s) 范围:0~300
 glue_group_wait_mode = "off" # 组末等待(off/on/auto)
 glue_group_wait_seconds = 2 # 等待秒数(s) 范围:0~300
 glue_group_wait_threshold = 100 # 等待长度(mm) 范围:5~2000
-glue_inter_model_lift_height = 2 # 模型间/段间跳转Z抬升高度(mm) 范围:2~5
+glue_inter_model_lift_height = 2 # 中间抬升高度(mm) 范围:2~5
 glue_pass_count = 1 # 涂胶次数 范围:1~10
 glue_small_area_dwell_max_length = 2 # 小面积判定长度(mm) 范围:0~50
 glue_small_area_dwell_seconds = 0 # 小面积低位停留秒数(s) 范围:0~10
@@ -93,6 +91,7 @@ glue_z_compensation_patch_fl = 0 # 涂胶面前左角Z补偿 范围:-0.1~0.1
 glue_z_compensation_patch_fr = 0 # 涂胶面前右角Z补偿 范围:-0.1~0.1
 glue_z_lift_height = 5 # 涂胶Z抬升高度(mm) 范围:5~10
 glue_z_lift_height_first_layers = 6 # 前3层抬升高度(mm) 范围:6~10
+glue_z_lift_speed = 70 # 抬起速度(mm/s) 范围:5~500
 have_wiping_components = "tower" # 使用擦嘴塔而非擦嘴组件
 ironing_coverage_threshold = 10 # 熨烫覆盖率阈值(%) 范围:0~100
 ironing_e_sum_limit = 7.9 # 熨烫挤出上限(mm) 范围:0~100

@@ -1451,7 +1451,7 @@ pub fn first_pass(
                     &iface,
                     &iface_source,
                     ir_data.glue.edge_lines,
-                    ir_data.glue.edge_lift,
+                    1.0,
                     under_ref,
                 ))
             };
@@ -1486,7 +1486,7 @@ pub fn first_pass(
                         &clipped,
                         &clipped_source,
                         ir_data.glue.edge_lines,
-                        ir_data.glue.edge_lift,
+                        1.0,
                         under_ref,
                     )
                 })
