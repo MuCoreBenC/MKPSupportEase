@@ -1,0 +1,135 @@
+{
+ "slices": [
+  {
+   "id": "history-glue",
+   "title": "用户历史产物：首个涂胶组（019/019 段）",
+   "note": "切片 4421–4556 行；来自本机 SupportEase 产物历史，含换笔收尾、首个涂胶组（run=1-19）与擦嘴。只读提取，不复制整份文件。",
+   "source": {
+    "file": "<SupportEase 用户数据>/user/gcode_history/2026-12-20/51968.2_20261220_024314.gcode",
+    "lineStart": 4421,
+    "lineEnd": 4556,
+    "totalLines": 482377,
+    "lineCount": 136,
+    "adapted": true,
+    "adaptedNote": "页面上的路径/代码是按参数语义改编后的演示，不是重新跑内核的产物；源文件为提取时的历史产物，已随历史轮换清理，切片内容保留。"
+   },
+   "flags": {
+    "hasGlueGroup": true,
+    "hasSupportIroning": false,
+    "hasSupportInterface": false,
+    "hasTower": false,
+    "hasSwap": true,
+    "hasFan": true
+   },
+   "gCodeLines": 120,
+   "ranges": [
+    {
+     "id": "swap",
+     "label": "换笔收尾",
+     "lineStart": 4421,
+     "lineEnd": 4426
+    },
+    {
+     "id": "glue",
+     "label": "涂胶组 1（段 1–19）",
+     "lineStart": 4427,
+     "lineEnd": 4549
+    },
+    {
+     "id": "post",
+     "label": "擦嘴与收笔",
+     "lineStart": 4550,
+     "lineEnd": 4556
+    }
+   ],
+   "file": "gcode-slices/history-glue.json"
+  },
+  {
+   "id": "layer-0.6",
+   "title": "第 6 层（0.6 mm）：支撑面熨烫 + 涂胶组 + 擦料塔",
+   "note": "切片 4881–5654 行；一层内同时有支撑面涂胶、熨烫面、换笔、涂胶组 1–3 与擦料塔片。",
+   "source": {
+    "file": ".scratch/134706_new_on.gcode",
+    "lineStart": 4881,
+    "lineEnd": 5654,
+    "totalLines": 80027,
+    "lineCount": 774,
+    "adapted": true,
+    "adaptedNote": "页面上的路径/代码是按参数语义改编后的演示，不是重新跑内核的产物；坐标与原文保留不自造。"
+   },
+   "flags": {
+    "hasGlueGroup": true,
+    "hasSupportIroning": true,
+    "hasSupportInterface": true,
+    "hasTower": true,
+    "hasSwap": true,
+    "hasFan": true
+   },
+   "gCodeLines": 579,
+   "ranges": [
+    {
+     "id": "interface1",
+     "label": "支撑面涂胶段 1（候选被留白跳过）",
+     "lineStart": 4881,
+     "lineEnd": 4942
+    },
+    {
+     "id": "ironing1",
+     "label": "熨烫面段 1",
+     "lineStart": 4943,
+     "lineEnd": 4993
+    },
+    {
+     "id": "support1",
+     "label": "支撑本体 1（演示忽略）",
+     "lineStart": 4994,
+     "lineEnd": 5049
+    },
+    {
+     "id": "interface2",
+     "label": "支撑面涂胶段 2（候选被留白跳过）",
+     "lineStart": 5050,
+     "lineEnd": 5143
+    },
+    {
+     "id": "support2",
+     "label": "支撑本体 2（演示忽略）",
+     "lineStart": 5144,
+     "lineEnd": 5195
+    },
+    {
+     "id": "ironing2",
+     "label": "熨烫面段 2",
+     "lineStart": 5196,
+     "lineEnd": 5323
+    },
+    {
+     "id": "swap",
+     "label": "换笔与落笔",
+     "lineStart": 5324,
+     "lineEnd": 5352
+    },
+    {
+     "id": "glue",
+     "label": "涂胶组 1–3",
+     "lineStart": 5353,
+     "lineEnd": 5558
+    },
+    {
+     "id": "post",
+     "label": "收笔与准备",
+     "lineStart": 5559,
+     "lineEnd": 5590
+    },
+    {
+     "id": "tower",
+     "label": "擦料塔片",
+     "lineStart": 5591,
+     "lineEnd": 5654
+    }
+   ],
+   "file": "gcode-slices/layer-0.6.json"
+  }
+ ],
+ "generatedAt": "2026-12-20T05:48:40.274Z"
+}

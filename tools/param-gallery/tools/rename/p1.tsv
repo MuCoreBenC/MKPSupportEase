@@ -1,0 +1,43 @@
+toolhead.MKP_retract	收笔回抽：长度	gauge	retract	收笔时把笔里的料往回抽多少（填负数，例如 -10；越负抽得越多）。胶水漏得多时可以把数值调得更负一些。0 的含义注册表没写明，先按默认值用。	-
+toolhead.MKP_retract_speed	收笔回抽：速度	gauge	retract	往回抽料那一下的速度（mm/s）。太快容易咬住料，太慢容易拉丝，不建议随意改。	-
+toolhead.MKP_extrude	收笔补料：长度	gauge	retract	收笔抽料后补回多少料（毫米）；填 0 会自动按『回抽长度 + 0.5』计算。平时只改『收笔回抽：长度』即可，这里会自动跟着变。	-
+toolhead.MKP_extrude_speed	收笔补料：速度	gauge	retract	补回料那一下的速度（mm/s）。不建议设太快，容易挤不匀。	-
+toolhead.MKP_extrude_spread	补料分摊到擦料路	switch	retract	打开后，补回的料会分摊到擦料塔上的擦料移动里，不在笔尖原地堆成一团。	-
+toolhead.MKP_retract_at	回抽时机	enum	-	选择在换笔的哪一步回抽：起飞前、到达等待位时，或换笔完成之后。	-
+toolhead.custom_mount_gcode	落笔：自定义指令	template	-	落笔时发给机器的 G-code 指令，可以用 [AUTO] 让软件填入动作。不懂 G-code 就不要改。	-
+toolhead.custom_unmount_gcode	收笔：自定义指令	template	-	收笔时发给机器的 G-code 指令，可以用 [AUTO] 让软件填入动作。不懂 G-code 就不要改。	-
+toolhead.pen_mount_wait_x	落笔准备位：X	gauge	-	落笔前笔架先去这个 X 位置预备（毫米）。	-
+toolhead.pen_mount_wait_y	落笔准备位：Y	gauge	-	落笔前笔架先去这个 Y 位置预备（毫米）。A 系列不用它，保持 0 即可。	-
+toolhead.pen_mount_x	落笔判定位：X	gauge	-	机器走到这个 X 位置才认为笔落好了（毫米）。一般用默认值，没测试过不建议改。	-
+toolhead.pen_mount_speed	落笔到位：速度	gauge	-	移动到落笔位这一段的移动速度。不建议修改。	-
+toolhead.pen_unmount_wait_x	收笔准备位：X	gauge	-	收笔前笔架先去这个 X 位置预备（毫米）。	-
+toolhead.pen_unmount_wait_y	收笔准备位：Y	gauge	-	收笔前笔架先去这个 Y 位置预备（毫米）。A 系列不用它，保持 0 即可。	-
+toolhead.pen_unmount_x	收笔判定位：X	gauge	-	机器走到这个 X 位置才认为笔收好了（毫米）。一般用默认值，没测试过不建议改。	-
+toolhead.pen_unmount_speed	收笔到位：速度	gauge	-	移动到收笔位这一段的移动速度。不建议修改。	-
+toolhead.first_pen_revitalization_flag	首层预出胶（塔上）	switch	-	打开后，第一层开始涂胶前先在擦料塔上让胶笔出一点胶。只在启用擦料塔时有用。	当前切片是第 6 层，不能演示首层；需要首层切片。
+toolhead.glue_z_offset	涂胶高度微调	height	raise	涂胶时让笔尖再往下压多少（毫米，正数压得更低，负数抬高）。作用类似直接微调 Z，通常只需小幅调整。	-
+toolhead.offset.x	笔尖偏移：X	path	offset	笔尖相对喷嘴往右偏多少（毫米，正数向右）。用来补偿笔和喷嘴没对齐的问题。	-
+toolhead.offset.y	笔尖偏移：Y	path	offset	笔尖相对喷嘴往前偏多少（毫米，正数向前）。	-
+toolhead.offset.z	笔尖偏移：Z	height	raise	笔尖比喷嘴高多少（毫米，正数抬高）。不能填负数，也别设太小，否则会印错层。	-
+toolhead.prime_length	润笔长度	gauge	prime	润笔时先在擦料塔上多走多长的路（毫米）。0 表示不重复走。	-
+toolhead.speed_limit	涂胶移动速度	gauge	speed	涂胶时笔移动的速度（mm/s）。速度太快容易涂不匀。	-
+wiping.disable_3rd_layer_clog_detect	禁用第三层裹头检测	switch	-	打开后跳过第三层的裹头检测。只对 i3 结构的 A 系列机型有效。	-
+wiping.disable_front_cover_alarm	禁用前盖脱落报警	switch	-	打开后不再提醒前盖脱落。只对 X1/P1 系列，属于非官方做法，是否真有效不确定。	-
+wiping.disable_timelapse	禁用延时摄影	switch	-	打开后不要在打印过程中拍延时摄影。只对 i3 结构的 A 系列机型有效。	-
+wiping.disk_stagger_angle	圆盘错开：每层加转角度	gauge	-	圆盘擦拭时，每层多转多少度（0–30°）。	-
+wiping.disk_stagger_max_angle	圆盘错开：最大摆动角度	gauge	-	圆盘摆动最多能到多少度（10–90°）。	-
+wiping.disk_stagger_mode	圆盘错开：启用方式	enum	-	圆盘要不要错开转：关闭 = 不转；开启 = 每层都错开；自动 = 层高较小时才错开。	-
+wiping.disk_stagger_swing_mode	圆盘错开：摆动方式	enum	-	圆盘怎么摆：『旋转楼梯』一直朝一个方向累加；『锯齿摆动』摆到头再往回摆。	需要圆盘擦拭模式的产物切片。
+wiping.fan_speed	风扇强度（PWM）	gauge	-	冷却风扇的强度，0–255，越大风越大。	-
+wiping.fast_tower_mode	擦料塔：层高与擦嘴方式	enum	-	选择擦料塔的层高和擦嘴方式：快速 = 用较大层高快速打完；跟随模型 = 跟模型层高走；自定义 = 用下面的自定义设置。	-
+wiping.glue_inter_model_lift_height	跨模型/空走：抬笔高度	height	raise	跨模型移动或涂胶段之间空走时，把笔抬高多少（毫米）。抬得太低会碰到已打好的模型。	-
+wiping.glue_pass_count	涂胶遍数	gauge	passes	同一块地方涂几遍。多涂几遍能防止漏涂，但耗时更久。	-
+wiping.glue_group_mode	涂胶分组：方式	enum	-	怎么把涂胶段并成组：全局聚类 = 按包围盒之间的间隙并组；内核顺序合并 = 按涂胶段的先后顺序合并。	-
+wiping.glue_group_gap	涂胶分组：并组间隙	gauge	-	两段涂胶相距小于这个间隙（毫米）时并成一组。只在『涂胶分组：方式』选全局聚类时有效。	-
+wiping.glue_group_speed_mode	分组变速：方式	enum	-	按每组涂胶的总长度改变移动速度：关闭 = 不变速；两档 = 长度超过起点后换成长组速度；线性 = 从起点到满速长度逐渐变快。	-
+wiping.glue_group_speed_threshold	分组变速：起点长度	gauge	-	组的总长度超过这个值（毫米）才开始换用『长组速度』。	-
+wiping.glue_group_speed_linear_end	分组变速：满速长度	gauge	-	组的总长度达到这个值（毫米）时达到『长组速度』。只用于线性变速。	-
+wiping.glue_group_speed_long	分组变速：长组速度	gauge	-	大片涂胶组的移动速度（mm/s）。可以比普通涂胶速度快一些。	-
+wiping.glue_group_wait_mode	组末等待：方式	enum	-	每组涂完、抬笔后要不要停一下等胶粘住：关闭 = 不等；开启 = 固定等待；自动 = 按组长短决定等多久。	-
+wiping.glue_group_wait_seconds	组末等待：固定秒数	gauge	wait	每组涂完后固定停多少秒。选『开启』时使用这个值。	-
+wiping.glue_group_wait_by_length_mode	自动等待：计算方式	enum	-	『组末等待：方式』选自动时，按什么方式算等待时间：两档 = 长度超过起点后直接用最长秒数；线性 = 从起点到满等长度逐渐变长。	-

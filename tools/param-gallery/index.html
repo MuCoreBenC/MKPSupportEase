@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>参数示例图 · 全部 125 项参数</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<div class="page">
+
+  <header class="hero">
+    <div class="hero-eyebrow">MKP 参数示例图 · 全量 125 项</div>
+    <h1>125 个参数，换成看懂的名字，配一张会动的图</h1>
+    <p class="hero-sub">每个参数都用「小学生也能懂的新名字（括号里是原名）」和新描述讲清楚；能作用在路径或高度上的参数，还能在卡片里切到「真实 G-code」，用本机真实产物切片按参数语义回放（改编示意，不是重跑内核）。</p>
+    <div class="hero-meta">
+      <span class="meta-chip">改名对照表：RENAME-MAP.md</span>
+      <span class="meta-chip">真实 G-code 切片 × 2</span>
+      <span class="meta-chip">示意图 + 2D / 3D / 层视图</span>
+      <span class="meta-chip">本轮不改注册表 / 后处理</span>
+    </div>
+  </header>
+
+  <nav class="toolbar" id="toolbar" aria-label="参数分类与筛选">
+    <div class="group-tabs" id="group-tabs" role="tablist" aria-label="参数分区"></div>
+    <div class="toolbar-row">
+      <label class="search-box">
+        <span class="search-icon" aria-hidden="true"></span>
+        <input id="search" type="search" autocomplete="off" spellcheck="false" placeholder="搜新名字、原名或参数 key（全部分组）">
+      </label>
+      <div class="shape-filters" id="shape-filters" role="group" aria-label="按演示形态筛选"></div>
+    </div>
+    <div class="toolbar-meta">
+      <span id="result-count"></span>
+      <span class="toolbar-note">0 的含义按注册表 zeroSemantics 标注 · 点卡片右上角可切「真实 G-code」（仅可演示项）</span>
+    </div>
+  </nav>
+
+  <main id="sections" class="sections" aria-live="polite"></main>
+
+  <footer class="foot">
+    <p>示例图页面在 <code>tools/param-gallery/</code>（已纳入 git），未接入客户端；新名字 / 新描述只写在页面与 <code>RENAME-MAP.md</code>，确认后再决定是否同步 <code>presets/registry/param_registry.toml</code> 与客户端文案。</p>
+    <p>真实 G-code 切片来自本机只读文件（<code>.scratch/134706_new_on.gcode</code> 4881–5654 行、SupportEase 用户产物历史的 <code>51968.2_20261220_024314.gcode</code> 4421–4556 行），切片与清单里的来源路径已去掉个人绝对路径；页面上的改动是按参数语义改编的示意，不是重新跑内核产物。</p>
+    <p>3D 视图需本地服务：<code>node tools/param-gallery/serve.mjs</code> → <code>http://localhost:8765</code>；直接双击打开时 3D 自动降级并提示。</p>
+  </footer>
+
+</div>
+
+<script src="./diagrams.js"></script>
+<script src="./edge-scene.js"></script>
+<script src="./gcode-parse.js"></script>
+<script src="./gcode-demos.js"></script>
+<script src="./gcode-scene3d.js"></script>
+<script src="./gcode-viewer.js"></script>
+<script src="./data/gallery-data.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>

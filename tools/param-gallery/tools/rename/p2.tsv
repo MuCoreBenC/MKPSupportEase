@@ -1,0 +1,43 @@
+wiping.glue_group_wait_threshold	自动等待：起点长度	gauge	-	组的总长度超过这个值（毫米）才开始增加等待时间。	-
+wiping.glue_group_wait_linear_end	自动等待：满等长度	gauge	-	组的总长度达到这个值（毫米）时等到最长时间。只用于线性方式。	-
+wiping.glue_group_wait_long_seconds	自动等待：最长秒数	gauge	wait	自动等待时最长等多久（秒）；线性方式的终点也用它。	-
+wiping.glue_small_area_dwell_seconds	小面积停留：秒数	gauge	-	很小的涂胶段在低位停多久不动（秒）。注册表原文写 0 = 不停。	需要面积/小面判定数据的产物切片才能演示停顿。
+wiping.glue_small_area_dwell_max_length	小面积判定：长度	gauge	-	低位涂胶长度不超过多少毫米才算『小面积段』。注册表原文写 0 会按 2.0 毫米算。	-
+wiping.glue_sparse_ratio	小喷嘴涂胶：保留比例	path	sparse	小喷嘴（≤0.3 毫米）涂胶时，保留多少比例的移动：数值越大保留越多（100 = 全部保留，50 = 隔一条留一条，10 = 大约只留十分之一）；填 0 也等于全部保留。注意：注册表原说明把大小写反了（写『100 只留首尾』），程序实际按这里写的效果工作。	先决定改注册表描述还是改抽样公式，再统一口径。
+wiping.glue_z_compensation_bed_bl	热床补偿：后左角	height	zcomp	热床后左角的高度补偿（毫米）：负数往下压，正数往上抬。只在开了『涂胶高度补偿：开关』并选『热床范围』时生效。	-
+wiping.glue_z_compensation_bed_br	热床补偿：后右角	height	zcomp	热床后右角的高度补偿（毫米）：负数往下压，正数往上抬。只在开了『涂胶高度补偿：开关』并选『热床范围』时生效。	-
+wiping.glue_z_compensation_bed_fl	热床补偿：前左角	height	zcomp	热床前左角的高度补偿（毫米）：负数往下压，正数往上抬。只在开了『涂胶高度补偿：开关』并选『热床范围』时生效。	-
+wiping.glue_z_compensation_bed_fr	热床补偿：前右角	height	zcomp	热床前右角的高度补偿（毫米）：负数往下压，正数往上抬。只在开了『涂胶高度补偿：开关』并选『热床范围』时生效。	-
+wiping.glue_z_compensation_enabled	涂胶高度补偿：开关	switch	zcomp	（已停用）打开后按四个角的补偿值微调涂胶高度，用来解决某些方向涂不上胶的问题。旧预设仍会读取这个值。	-
+wiping.glue_z_compensation_mode	涂胶高度补偿：作用范围	enum	zcomp	补偿按多大的范围算：热床范围 = 整张床按四角补偿；涂胶面范围 = 每块涂胶区域各自按四角补偿。	-
+wiping.glue_z_compensation_patch_bl	涂胶面补偿：后左角	height	zcomp	涂胶区域后左角的高度补偿（毫米）：负数往下压，正数往上抬。选『涂胶面范围』时生效。	-
+wiping.glue_z_compensation_patch_br	涂胶面补偿：后右角	height	zcomp	涂胶区域后右角的高度补偿（毫米）：负数往下压，正数往上抬。选『涂胶面范围』时生效。	-
+wiping.glue_z_compensation_patch_fl	涂胶面补偿：前左角	height	zcomp	涂胶区域前左角的高度补偿（毫米）：负数往下压，正数往上抬。选『涂胶面范围』时生效。	-
+wiping.glue_z_compensation_patch_fr	涂胶面补偿：前右角	height	zcomp	涂胶区域前右角的高度补偿（毫米）：负数往下压，正数往上抬。选『涂胶面范围』时生效。	-
+wiping.glue_z_lift_height	涂胶前后：抬笔高度	height	raise	每次开始和结束涂胶时，笔要抬到多高（毫米）。前 3 层会用『前 3 层：抬笔高度』替代。	-
+wiping.glue_z_lift_height_first_layers	前 3 层：抬笔高度	height	raise	前 3 层涂胶前后抬笔的高度（毫米），防止换笔时碰到热床；它叠加在普通抬笔高度之上。	-
+wiping.bed_glue_speed_mode	预涂胶速度：来源	enum	-	涂胶前在热床上预涂胶时的速度来源：跟随机型 = 用机型的默认速度；用涂胶速度 = 跟『涂胶移动速度』一致；自定义 = 用下面的自定义速度。	-
+wiping.bed_glue_speed	预涂胶速度：自定义	gauge	speed	预涂胶自己填的速度（mm/s）。只在『预涂胶速度：来源』选自定义时生效。	-
+wiping.glue_travel_speed_mode	段间横移速度：来源	enum	-	涂胶段之间横着移动（笔不抬起）时的速度来源：跟随机型、用涂胶速度，或自定义。	-
+wiping.glue_travel_speed	段间横移速度：自定义	gauge	speed	段间横移自己填的速度（mm/s）。只在『段间横移速度：来源』选自定义时生效。	-
+wiping.bed_glue_preheat_temp	涂胶前热床温度	gauge	-	涂胶前先把热床降到多少度（30–60℃），防止胶水堵在笔尖。	-
+wiping.bed_glue_wait_seconds	预涂胶后等待时间	gauge	-	预涂胶完成后等多久再开始打第一层（秒）。注册表原文写 0 = 不等待。	-
+wiping.tower_pen_wipe_mode	塔上擦笔：开关（暂未生效）	text	-	预留参数，当前版本不做动作：原本打算在擦料塔上清洁笔头。它不是『润笔』，润笔是重复涂一段。	-
+wiping.tower_pen_wipe_interval	塔上擦笔：间隔层数（暂未生效）	text	-	预留参数，当前版本不做动作：如果以后支持擦笔，每多少层擦一次。	-
+wiping.have_wiping_components	擦料方式	enum	-	用什么东西擦料：擦料塔，或圆盘擦拭。圆盘擦拭还是测试功能，已不可用。	-
+wiping.ironing_coverage_threshold	熨烫覆盖率下限	gauge	ironing	熨烫面至少要覆盖到百分之多少才用熨烫；低于这个比例的块会改回普通支撑面涂胶。数值越小越容易保留熨烫；需要『支撑面熨烫』不是关闭才生效。	-
+wiping.ironing_e_sum_limit	单块熨烫挤出上限	gauge	ironing	一块熨烫面挤出的料超过这个量（毫米）就不再熨烫这块，改回支撑面涂胶。数值越大越宽松；需要『支撑面熨烫』不是关闭才生效。	-
+wiping.ironing_mode	支撑面熨烫：开关	enum	ironing	决定支撑面要不要用熨烫：关闭 = 不用熨烫，直接按普通支撑面涂胶；开启 = 使用熨烫路径；自动 = 由挤出量等阈值自动判断。	-
+wiping.ironing_keepout	熨烫留白：宽度	path	keepout	熨烫面旁边的支撑面留出多宽不涂胶（毫米）。数字越大避开的范围越大；0 = 关闭。需要先启用『支撑面熨烫』。	-
+wiping.ironing_keepout_mode	熨烫留白：计算方式	enum	keepout	留白的范围怎么算：整块外扩 = 熨烫面的外框四边各向外扩『留白宽度』；按中心取框 = 以熨烫面的中心为中心，做一个半边长等于留白宽度的方框（可能比熨烫面大，也可能更小）。	-
+wiping.glue_edge_lines	边缘抬笔：圈数	height	edge	靠边的几圈涂胶线会被抬笔（填条数）。数字越大，抬笔范围越宽；0 = 关闭。要和『边缘抬笔：高度』一起大于 0 才生效。	-
+wiping.glue_edge_lift	边缘抬笔：高度	height	edge	属于边缘带的线段照常涂胶，只是落笔时再抬高这么多（毫米）。0 = 关闭。要和『边缘抬笔：圈数』一起大于 0 才生效。	-
+wiping.glue_edge_skip_enabled	边缘免抬：启用	switch	-	打开后，如果边缘带下方已经有足够远的支撑，就不用抬笔。它不会取消遇到模型时的抬笔保护。	需要下方支撑几何或产物注释才能演示免抬。
+wiping.glue_edge_skip_margin	边缘免抬：最小余量	gauge	-	下方支撑超过这个余量（毫米）才免于抬笔；填 0 也会生效，不是关闭。	需要下方支撑几何或产物注释才能演示免抬。
+wiping.glue_contact_region_only	仅涂模型接触区域	switch	-	打开后只在被模型压住的支撑区域涂胶，并启用遇到模型就抬笔的保护。	需要模型接触区域数据或产物注释才能演示。
+wiping.min_support_interface_enabled	过滤过小的支撑涂胶面	switch	-	打开后忽略面积太小的支撑涂胶面，避免无效的小点涂胶浪费时间。	需要模型支撑面数据才能演示过滤。
+wiping.nozzle_cooling_flag	涂胶时开风扇	switch	-	打开后涂胶期间开风扇吹风，让胶干得更快。	-
+wiping.outer_structure	擦料塔结构：加强方式	enum	-	擦料塔外圈加什么加强：不加只用底边（brim）、加斜肋外墙，或加护套。	需要含斜肋/护套结构的产物切片。
+wiping.prime_enabled	润笔：开关	switch	prime	润笔的总开关。关闭后跟润笔有关的设置会一起隐藏。	-
+wiping.prime_every_layer	润笔：每层都润	switch	-	打开后每层涂胶前都润笔；它和『润笔：触发间隔层数』不能用同一个设置，二者只能选一个。	需要多层产物切片才能演示触发层。
+wiping.prime_min_path_length	润笔：最短路径要求	gauge	-	一段涂胶路径短于这个长度（毫米）就不润笔。	-
