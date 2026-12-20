@@ -994,6 +994,7 @@ pub fn run(
                 // 这一笔在身份探测之前（预设都读不出来）⇒ 空探测："没有身份"是事实，
                 // 不是"没去查"。
                 &postprocess::gcode::IdentityProbe::default(),
+                None,
             );
             return Err(err);
         }
@@ -1106,6 +1107,7 @@ pub fn run(
                 relocation.as_ref(),
                 model_map_from(&content, Some(&ir)),
                 &identity_probe,
+                None,
             );
             return Err(err);
         }
@@ -1161,6 +1163,7 @@ pub fn run(
                     relocation.as_ref(),
                     model_map_from(&content, Some(&ir)),
                     &identity_probe,
+                    None,
                 );
                 return Err(err);
             }
@@ -1206,6 +1209,7 @@ pub fn run(
                         relocation.as_ref(),
                         model_map_from(&content, Some(&ir)),
                         &identity_probe,
+                        None,
                     );
                     return Err(err);
                 }
@@ -1238,6 +1242,7 @@ pub fn run(
                     relocation.as_ref(),
                     model_map_from(&content, Some(&ir)),
                     &identity_probe,
+                    None,
                 );
                 return Err(err);
             }
@@ -1371,6 +1376,7 @@ pub fn run(
             relocation.as_ref(),
             model_map_from(&content, Some(&ir)),
             &identity_probe,
+            None,
         );
         return Err(err);
     }
@@ -1437,6 +1443,7 @@ pub fn run(
                         relocation.as_ref(),
                         model_map_from(&content, Some(&ir)),
                         &identity_probe,
+                        None,
                     );
                     return Err(err);
                 }
@@ -1477,6 +1484,11 @@ pub fn run(
         inner: sink,
         current: None,
         done: Vec::new(),
+    };
+    let progress_trace = ProgressTrace::new();
+    let mut tracked_steps = TrackingSink {
+        inner: &mut steps,
+        trace: Arc::clone(&progress_trace),
     };
     /*
      * 调试那一问（2026-11-11）：开跑前问「这一趟测哪些动作」。
@@ -1579,10 +1591,12 @@ pub fn run(
                 trace: trace_config.clone(),
             },
             ask,
-            &mut steps,
+            &mut tracked_steps,
             cancel,
         )
     };
+    /* 进度事件间隔摘要（成功 / 失败两条路都写进记录；不打断、不改变退出码）。 */
+    let progress_timing = Some(progress_trace.summary());
     /* 问句那一侧的记账**先取出来**：下面失败 / 成功两条路都要用它（挑句子、写归档） */
     relocation = tower_ask.as_mut().and_then(ChannelTowerAsk::take_record);
     let done = match outcome {
@@ -1647,6 +1661,7 @@ pub fn run(
                 relocation.as_ref(),
                 model_map,
                 &identity_probe,
+                progress_timing,
             );
             return Err(e);
         }
@@ -1674,6 +1689,7 @@ pub fn run(
             postproc_prefs
                 .as_ref()
                 .is_some_and(|p| p.force_calibration_mode),
+            progress_timing,
         );
     }
 
@@ -1799,6 +1815,7 @@ fn archive_success(
     identity: &postprocess::gcode::IdentityProbe,
     // 强制校准模式是宿主偏好、内核 IR 里没有，归档这一层补进报告事实
     force_calibration_mode: bool,
+    progress_timing: Option<crate::archive::ProgressTimingRecord>,
 ) {
     // 延后模式下：输出的复制与 sha 都交给界面进程 —— 这条路上只写记录，不碰那 26MB。
     let deferred = done.print_time.is_none();
@@ -2078,6 +2095,7 @@ fn archive_success(
         relocation: relocation.cloned(),
         kernel_snapshot: Some(kernel_snapshot),
         diagnostics: Some(diagnostics),
+        progress_timing,
         detail,
     };
     if let Err(e) = crate::archive::write_meta(paths, &meta) {
@@ -2219,6 +2237,8 @@ fn archive_failure(
     // 校准件身份探测结果。**失败也要留**（作者："不能只在成功时产生"）——
     // 身份冲突就把两边的原值留在记录里，那正是复盘要看的东西。
     identity: &postprocess::gcode::IdentityProbe,
+    // 进度事件间隔 / 长等待摘要（管线还没开跑就失败的出口给 None）。
+    progress_timing: Option<crate::archive::ProgressTimingRecord>,
 ) {
     let Some(paths) = archived else { return };
     let error = conclusion_line(err);
@@ -2367,6 +2387,7 @@ fn archive_failure(
         relocation: relocation.cloned(),
         kernel_snapshot: Some(kernel_snapshot),
         diagnostics: Some(diagnostics),
+        progress_timing,
         detail: Detail {
             /* 失败 / 取消那趟没有后处理动作可记；报告页这 10 行用 `—` 占位 */
             actions: None,
@@ -2792,7 +2813,8 @@ impl ProgressSink for ChannelSink<'_> {
             message: event.message,
         };
         self.last_step = Some(payload.step.clone());
-        self.watch.touch();
+        self.watch
+            .note(payload.step.as_str(), payload.fraction_in_step);
         self.client
             .send(&crate::hook_ipc::FromHook::Progress(payload));
     }
@@ -2821,6 +2843,7 @@ impl StepRecorder<'_> {
                 message,
                 elapsed_ms: started_at.elapsed().as_millis() as u64,
                 status,
+                phases: Vec::new(),
                 /* 失败路径没有 `DetailFacts`（那要等整链成功），小字整组不写
                 —— 页面口径「没给就不摆」 */
                 detail: None,
@@ -2850,6 +2873,99 @@ impl ProgressSink for StepRecorder<'_> {
             self.settle(PipelineStatus::Complete);
             self.current = Some((event.step, event.message.clone(), std::time::Instant::now()));
         }
+        self.inner.emit(event);
+    }
+}
+
+/// 进度事件间隔统计（内存态，归档时变成 `_meta.json` 的 `progressTiming`）。
+struct ProgressTrace {
+    state: Mutex<ProgressTraceState>,
+}
+
+#[derive(Default)]
+struct ProgressTraceState {
+    events: u64,
+    last: Option<(Instant, String, Option<f32>)>,
+    longest_gap_ms: u64,
+    longest_gap_step: Option<String>,
+    longest_gap_fraction: Option<f32>,
+    stalls: Vec<crate::archive::ProgressStallFact>,
+}
+
+impl ProgressTrace {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            state: Mutex::new(ProgressTraceState::default()),
+        })
+    }
+
+    fn note(&self, step: &str, fraction: Option<f32>) {
+        self.note_at(Instant::now(), step, fraction);
+    }
+
+    fn note_at(&self, now: Instant, step: &str, fraction: Option<f32>) {
+        let mut s = self.state.lock().expect("锁没坏");
+        if let Some((prev_at, prev_step, prev_fraction)) = s.last.clone() {
+            let gap_ms = now.duration_since(prev_at).as_millis() as u64;
+            if gap_ms > s.longest_gap_ms {
+                s.longest_gap_ms = gap_ms;
+                s.longest_gap_step = Some(prev_step.clone());
+                s.longest_gap_fraction = prev_fraction;
+            }
+            if gap_ms >= WATCHDOG_WARN.as_millis() as u64 {
+                s.stalls.push(crate::archive::ProgressStallFact {
+                    step: prev_step,
+                    waited_ms: gap_ms,
+                    fraction: prev_fraction,
+                });
+            }
+        }
+        s.events += 1;
+        s.last = Some((now, step.to_owned(), fraction));
+    }
+
+    fn summary(&self) -> crate::archive::ProgressTimingRecord {
+        self.summary_at(Instant::now())
+    }
+
+    fn summary_at(&self, now: Instant) -> crate::archive::ProgressTimingRecord {
+        let mut s = self.state.lock().expect("锁没坏");
+        /* 收尾时把「最后一条事件之后一直没动」的尾巴也算进最长空窗（用户按停止/看门狗
+        取消时就卡在这段空白里）。 */
+        if let Some((prev_at, prev_step, prev_fraction)) = s.last.clone() {
+            let gap_ms = now.duration_since(prev_at).as_millis() as u64;
+            if gap_ms > s.longest_gap_ms {
+                s.longest_gap_ms = gap_ms;
+                s.longest_gap_step = Some(prev_step.clone());
+                s.longest_gap_fraction = prev_fraction;
+            }
+            if gap_ms >= WATCHDOG_WARN.as_millis() as u64 {
+                s.stalls.push(crate::archive::ProgressStallFact {
+                    step: prev_step,
+                    waited_ms: gap_ms,
+                    fraction: prev_fraction,
+                });
+            }
+        }
+        crate::archive::ProgressTimingRecord {
+            events: s.events,
+            longest_gap_ms: s.longest_gap_ms,
+            longest_gap_step: s.longest_gap_step.clone(),
+            longest_gap_fraction: s.longest_gap_fraction,
+            stalls: s.stalls.clone(),
+        }
+    }
+}
+
+/// 把内核进度出口包一层：先记时间戳/步骤/比例，再转发给原有 sink。
+struct TrackingSink<'a> {
+    inner: &'a mut dyn ProgressSink,
+    trace: Arc<ProgressTrace>,
+}
+
+impl ProgressSink for TrackingSink<'_> {
+    fn emit(&mut self, event: ProgressEvent) {
+        self.trace.note(event.step.id(), event.fraction_in_step);
         self.inner.emit(event);
     }
 }
@@ -3119,6 +3235,8 @@ impl TowerAsk for ChannelTowerAsk<'_> {
 /// 看门狗：整趟最多跑多久；多久没有任何进展就当卡住（照成熟版：30 分钟 / 10 分钟）。
 const WATCHDOG_TOTAL: Duration = Duration::from_secs(30 * 60);
 const WATCHDOG_IDLE: Duration = Duration::from_secs(10 * 60);
+/// 连续多久没有任何新进度就先**提醒/记录**（不取消；2 分钟；用户确认口径）。
+const WATCHDOG_WARN: Duration = Duration::from_secs(2 * 60);
 /// 看门狗多久看一次（它只是"偶尔抬头看一眼" —— 真正的取消仍走内核那条协作线）。
 const WATCHDOG_TICK: Duration = Duration::from_secs(5);
 
@@ -3153,6 +3271,8 @@ pub fn watchdog_verdict(
 /// 这一趟"还在动吗"的那点状态（进度出口报平安，看门狗读它）。
 pub struct Watch {
     last: Mutex<Instant>,
+    /// 最后一条进度的步骤 / 步内比例（早警日志要说明停在哪一步）。
+    current: Mutex<Option<(String, Option<f32>)>>,
     /// 看门狗叫停的理由（**键 + 参数**，与作业失败共用那张表）。
     reason: Mutex<Option<Reason>>,
 }
@@ -3161,12 +3281,18 @@ impl Watch {
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
             last: Mutex::new(Instant::now()),
+            current: Mutex::new(None),
             reason: Mutex::new(None),
         })
     }
 
-    fn touch(&self) {
+    fn note(&self, step: &str, fraction: Option<f32>) {
         *self.last.lock().expect("锁没坏") = Instant::now();
+        *self.current.lock().expect("锁没坏") = Some((step.to_owned(), fraction));
+    }
+
+    fn current(&self) -> Option<(String, Option<f32>)> {
+        self.current.lock().expect("锁没坏").clone()
     }
 
     fn last(&self) -> Instant {
@@ -3185,6 +3311,15 @@ impl Watch {
     }
 }
 
+/// 看门狗是否需要为此轮「无进度」记录早警日志（同一段无进度只提醒一次）。
+fn should_warn_stall(
+    idle: Duration,
+    last_progress: Instant,
+    warned_for_last: Option<Instant>,
+) -> bool {
+    idle >= WATCHDOG_WARN && warned_for_last != Some(last_progress)
+}
+
 /// 看门狗那一圈：到点就**请求取消**并留下理由（界面据此说清是哪一种停）。
 ///
 /// 两种叫停各自**有自己的码**（`E_SYS_STALLED_001` / `E_SYS_TIMEOUT_001`）：
@@ -3194,18 +3329,31 @@ impl Watch {
 fn spawn_watchdog(watch: Arc<Watch>, cancel: CancelToken) {
     std::thread::spawn(move || {
         let started = Instant::now();
+        let mut warned_for_last: Option<Instant> = None;
         loop {
             std::thread::sleep(WATCHDOG_TICK);
             if cancel.is_cancelled() {
                 return; // 已经有人叫停了（用户按的 / Ctrl-C），不用再看
             }
-            let verdict = watchdog_verdict(
-                Instant::now(),
-                started,
-                watch.last(),
-                WATCHDOG_IDLE,
-                WATCHDOG_TOTAL,
-            );
+            let last = watch.last();
+            let idle = Instant::now().duration_since(last);
+            /* 早警：连续 2 分钟无新进度只记日志，不取消（用户 2026-12-20 确认口径）。 */
+            if should_warn_stall(idle, last, warned_for_last) {
+                let (step, fraction) = match watch.current() {
+                    Some((step, fraction)) => (step, fraction),
+                    None => ("unknown".to_owned(), None),
+                };
+                tracing::warn!(
+                    step = %step,
+                    fraction = ?fraction,
+                    idle_secs = idle.as_secs(),
+                    "后处理已连续 {} 秒没有新进度，仍在继续运行",
+                    idle.as_secs()
+                );
+                warned_for_last = Some(last);
+            }
+            let verdict =
+                watchdog_verdict(Instant::now(), started, last, WATCHDOG_IDLE, WATCHDOG_TOTAL);
             let reason = match verdict {
                 WatchdogVerdict::Fine => continue,
                 WatchdogVerdict::Idle => Reason::new(keys::STALLED)
@@ -4256,6 +4404,7 @@ mod tests {
             None,
             None,
             &postprocess::gcode::IdentityProbe::default(),
+            None,
         );
 
         let raw = std::fs::read_to_string(&paths.meta).expect("读回记录");
@@ -4355,6 +4504,7 @@ mod tests {
             message: String::new(),
             elapsed_ms: 1,
             status,
+            phases: Vec::new(),
             detail: None,
             detail_lines: None,
         })
@@ -4376,6 +4526,7 @@ mod tests {
             None,
             None,
             &postprocess::gcode::IdentityProbe::default(),
+            None,
         );
 
         let text = std::fs::read_to_string(&paths.meta).expect("读回记录");
@@ -4546,6 +4697,47 @@ mod tests {
             WatchdogVerdict::Overrun,
             "超过整趟上限：哪怕刚刚还有进度也收手"
         );
+    }
+
+    #[test]
+    fn early_stall_warning_fires_once_per_gap_without_cancelling() {
+        let t0 = Instant::now();
+        let last = t0 + Duration::from_secs(10);
+        assert!(!should_warn_stall(Duration::from_secs(119), last, None));
+        assert!(should_warn_stall(WATCHDOG_WARN, last, None));
+        assert!(!should_warn_stall(
+            WATCHDOG_WARN + Duration::from_secs(30),
+            last,
+            Some(last)
+        ));
+        /* 看门狗判据本身没变：2 分钟早警不触发取消，10 分钟无进度才 Idle */
+        assert_eq!(
+            watchdog_verdict(
+                t0 + Duration::from_secs(130),
+                t0,
+                last,
+                WATCHDOG_IDLE,
+                WATCHDOG_TOTAL
+            ),
+            WatchdogVerdict::Fine
+        );
+    }
+
+    #[test]
+    fn progress_trace_records_longest_gap_and_stall_windows() {
+        let trace = ProgressTrace::new();
+        let t0 = Instant::now();
+        trace.note_at(t0, "pass1", Some(0.5));
+        trace.note_at(t0 + Duration::from_secs(10), "pass1", Some(0.55));
+        trace.note_at(t0 + Duration::from_secs(130), "pass1", Some(0.6));
+        let summary = trace.summary_at(t0 + Duration::from_secs(140));
+        assert_eq!(summary.events, 3);
+        assert_eq!(summary.longest_gap_ms, 120_000);
+        assert_eq!(summary.longest_gap_step.as_deref(), Some("pass1"));
+        assert_eq!(summary.longest_gap_fraction, Some(0.55));
+        assert_eq!(summary.stalls.len(), 1, "120 秒空窗应记一条早警现场");
+        assert_eq!(summary.stalls[0].step, "pass1");
+        assert_eq!(summary.stalls[0].waited_ms, 120_000);
     }
 
     /// 造一条挪塔记录（只给这三句的判据用）

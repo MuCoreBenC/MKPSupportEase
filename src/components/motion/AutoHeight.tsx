@@ -3,8 +3,10 @@
  *
  * 外层 `.clip` 是一个可收成 0 高度的容器：
  *   · `open` 翻转 → 高度在 0 ↔ 内容实际高度之间过渡；
- *   · `open` 不变、但内容自己变高变矮（loading → 列表、切页）→ ResizeObserver 量到
- *     新旧差，也从旧高度过渡到新高度。
+ *   · `open` 不变、但内容自己变高变矮（loading → 列表、切页）→ 在提交那一帧
+ *     先用上一次的高度把容器钉住（layout effect 同步，抢在绘制之前），下一帧再
+ *     过渡到新高度 —— 只从旧高走到新高，不会先跳成新高度再弹回旧高度。
+ *   · ResizeObserver 兜住不经过 React 重渲染的高度变化（图片 / 字体 / 动画）。
  * 每次过渡结束回到 `auto`，之后内容再变不会被旧像素锁住。
  * 内层 `.inner` 负责淡入；收起时整段 `inert`，Tab 与点击都进不去。
  *
@@ -30,53 +32,71 @@ interface Props {
 }
 
 export default function AutoHeight({ open, children, className, innerRef }: Props) {
-  const ownRef = useRef<HTMLDivElement>(null)
+  const clipRef = useRef<HTMLDivElement>(null)
+  const innerRefOwn = useRef<HTMLDivElement>(null)
   const [height, setHeight] = useState<number | 'auto'>(() => (open ? 'auto' : 0))
   const firstRender = useRef(true)
   const prevOpen = useRef(open)
   const animating = useRef(false)
+  /** 上一次已经落定的内容高度：内容变高变矮时拿它当过渡起点 */
+  const lastHeight = useRef(0)
 
+  /*
+   * 每次提交都看一眼内容高度：变了就**在绘制之前**把容器钉回旧高度，再在下一帧
+   * 过渡到新高度。放在 layout effect 是为了同步刷新（抢在浏览器绘制之前）；
+   * 交给 ResizeObserver 事后补会让第一帧先落到新高度（先变矮再变高）。
+   */
   useLayoutEffect(() => {
-    const inner = ownRef.current
+    const inner = innerRefOwn.current
     if (inner === null) return
-    /* 收起态的内容不可聚焦 / 点不中（inert 在元素属性上，跟着 open 写） */
     ;(inner as HTMLElement & { inert?: boolean }).inert = !open
 
+    const next = inner.offsetHeight
     if (firstRender.current) {
       firstRender.current = false
       prevOpen.current = open
+      lastHeight.current = next
       setHeight(open ? 'auto' : 0)
       return
     }
-    if (open === prevOpen.current) return
-    prevOpen.current = open
-    animating.current = true
-
-    if (open) {
-      /* 打开：0 → 内容实际高度；过渡结束回 auto */
-      setHeight(inner.offsetHeight)
-    } else {
-      /* 收起：先把当前高度钉成像素值，否则 `auto → 0` 没有过渡起点 */
-      const cur = inner.offsetHeight
-      setHeight(cur)
+    if (open !== prevOpen.current) {
+      prevOpen.current = open
+      animating.current = true
+      lastHeight.current = next
+      if (open) {
+        setHeight(next)
+      } else {
+        /* 收起：先把当前高度钉成像素值，否则 `auto → 0` 没有过渡起点 */
+        setHeight(clipRef.current?.offsetHeight ?? next)
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => setHeight(0))
+        })
+      }
+      return
+    }
+    if (!open) return
+    if (next !== lastHeight.current) {
+      const prev = lastHeight.current
+      lastHeight.current = next
+      animating.current = true
+      setHeight(prev)
+      /* 两帧：先让旧高度真的落成一帧，再给新高度，CSS 过渡才有起点 */
       requestAnimationFrame(() => {
-        requestAnimationFrame(() => setHeight(0))
+        requestAnimationFrame(() => setHeight(next))
       })
     }
-  }, [open])
+  }, [open, children])
 
-  /* open 不变、内容自己变高变矮：也从旧高度过渡到新高度 */
+  /* 不经过 React 重渲染的高度变化（图片 / 字体 / 动画）：同样从旧高过渡到新高 */
   useEffect(() => {
-    const inner = ownRef.current
+    const inner = innerRefOwn.current
     if (inner === null || typeof ResizeObserver === 'undefined') return
-    let last = inner.offsetHeight
     const observer = new ResizeObserver(() => {
       const next = inner.offsetHeight
-      const prev = last
-      last = next
+      const prev = lastHeight.current
       if (next === prev || !open || animating.current) return
+      lastHeight.current = next
       animating.current = true
-      /* 先钉旧值，再在下一帧给新值 —— 两帧同栈会被 React 合成一次渲染 */
       setHeight(prev)
       requestAnimationFrame(() => {
         requestAnimationFrame(() => setHeight(next))
@@ -94,6 +114,7 @@ export default function AutoHeight({ open, children, className, innerRef }: Prop
 
   return (
     <div
+      ref={clipRef}
       className={className === undefined ? s.clip : `${s.clip} ${className}`}
       data-open={open ? 'true' : 'false'}
       style={{ height }}
@@ -101,7 +122,7 @@ export default function AutoHeight({ open, children, className, innerRef }: Prop
     >
       <div
         ref={(el) => {
-          ;(ownRef as { current: HTMLDivElement | null }).current = el
+          ;(innerRefOwn as { current: HTMLDivElement | null }).current = el
           if (typeof innerRef === 'function') innerRef(el)
           else if (innerRef !== undefined) {
             ;(innerRef as { current: HTMLDivElement | null }).current = el

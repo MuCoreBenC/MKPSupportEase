@@ -58,6 +58,13 @@
 `detail.snapshot` 原有的 `params`（全量参数表）与 `ir`（IR 终态）继续保留；
 `presetSha256` 与产物文件头 `paramSnapshot=` / 诊断 JSON `paramSnapshotId` 同源。
 
+2026-12-20 同日新增的进度/耗时可选字段（旧记录缺键照旧不显示）：
+
+- `pipeline[].phases[]`：步内子阶段耗时，当前 pass1 提供 `contact-index` / `main-scan` /
+  `glue-prepare` / `glue-emit`（`{ id, elapsedMs }`）；
+- 顶层 `progressTiming`：`{ events, longestGapMs, longestGapStep, longestGapFraction, stalls[] }`，
+  记录进度事件最长空窗与 2 分钟早警现场（见 [`PROGRESS-ETA-STALL.md`](PROGRESS-ETA-STALL.md)）。
+
 ### 2.2 快照包内容与格式
 
 由 `src-tauri/build.rs` 在编译期收集，`include_bytes!(env!("OUT_DIR")/kernel-src.tar.gz")`

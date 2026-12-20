@@ -2168,3 +2168,44 @@
 .footWarn {
   color: var(--danger);
 }
+
+/* ---------- 清理执行记录：按天列表（沿用上面 .recItem 那套卡片） ---------- */
+
+/* 开启「保留最近 3 天」后被保留的那几行弱化，一眼看出这一趟动的是哪几行 */
+.cleanKept {
+  opacity: 0.55;
+}
+
+.cleanSide {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.cleanSize {
+  font-size: var(--fs-label);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cleanTag {
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: var(--fs-label);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+/* 框底那级「清理整个软件的数据」：与上面隔一道发丝线，读成二级入口 */
+.cleanWhole {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 2px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}

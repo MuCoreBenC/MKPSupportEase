@@ -91,6 +91,42 @@ impl Capsule {
     }
 }
 
+/// 空间格子边长（mm）。索引按胶囊实际占用 bbox（已含 half_width）入格；查询时按
+/// 查询点 ± extra_half 的格子范围取候选，再按精确胶囊距离过滤 —— 与线性扫描结果一致。
+const GRID_CELL_MM: f64 = 2.0;
+
+#[derive(Default)]
+struct CapsuleGrid {
+    cells: HashMap<(i32, i32), Vec<u32>>,
+    /// 所有胶囊的 bbox 是否已被索引（空层也是空表）。
+    built: bool,
+}
+
+fn cell_of(v: f64) -> i32 {
+    (v / GRID_CELL_MM).floor() as i32
+}
+
+fn cell_range(min: f64, max: f64) -> (i32, i32) {
+    (cell_of(min), cell_of(max))
+}
+
+impl CapsuleGrid {
+    fn build(capsules: &[Capsule]) -> Self {
+        let mut cells: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
+        for (i, c) in capsules.iter().enumerate() {
+            let pad = c.half_width;
+            let (cx0, cx1) = cell_range(c.min_x - pad, c.max_x + pad);
+            let (cy0, cy1) = cell_range(c.min_y - pad, c.max_y + pad);
+            for cy in cy0..=cy1 {
+                for cx in cx0..=cx1 {
+                    cells.entry((cx, cy)).or_default().push(i as u32);
+                }
+            }
+        }
+        Self { cells, built: true }
+    }
+}
+
 /// 一层的挤出事实：模型胶囊与支撑胶囊（判定用）+ 支撑线宽（膨胀半径用）+ 各自总 bbox。
 pub(crate) struct ExtrusionLayer {
     pub(crate) model: Vec<Capsule>,
@@ -100,6 +136,8 @@ pub(crate) struct ExtrusionLayer {
     model_bbox: Option<(f64, f64, f64, f64)>,
     /// 支撑胶囊总包围盒；无支撑挤出时为 `None`。
     support_bbox: Option<(f64, f64, f64, f64)>,
+    model_grid: CapsuleGrid,
+    support_grid: CapsuleGrid,
 }
 
 impl ExtrusionLayer {
@@ -110,6 +148,8 @@ impl ExtrusionLayer {
             support_half_width,
             model_bbox: None,
             support_bbox: None,
+            model_grid: CapsuleGrid::default(),
+            support_grid: CapsuleGrid::default(),
         }
     }
 
@@ -121,6 +161,11 @@ impl ExtrusionLayer {
     fn push_support(&mut self, capsule: Capsule) {
         extend_bbox(&mut self.support_bbox, &capsule);
         self.support.push(capsule);
+    }
+
+    fn build_grids(&mut self) {
+        self.model_grid = CapsuleGrid::build(&self.model);
+        self.support_grid = CapsuleGrid::build(&self.support);
     }
 }
 
@@ -178,7 +223,27 @@ impl ContactIndex {
 /// 模型白名单特征记 `model`，`Support*` 记 `support`（含 Support ironing 的 E0）。
 /// 支撑线宽另计均值供膨胀半径用。所有带 XY 的 G1/G2/G3 移动都推进笔位（含空走），
 /// 无 XY 的 Z 螺旋弧不推进 XY 笔位。
+#[cfg(test)]
 pub(crate) fn build_index(content: &[String], nozzle_diameter: f64) -> ContactIndex {
+    let cancel = crate::diag::CancelToken::new();
+    build_index_with_progress(
+        content,
+        nozzle_diameter,
+        &mut |_frac, _msg| {},
+        &cancel,
+        std::time::Duration::from_secs(3600),
+    )
+    .expect("测试用 build_index 不可被取消")
+}
+
+/// 与 [`build_index`] 同口径，但每 1% 汇报一次进度并响应取消（pass1 的 16% 长冻就是这里）。
+pub(crate) fn build_index_with_progress(
+    content: &[String],
+    nozzle_diameter: f64,
+    progress: &mut dyn FnMut(f64, String),
+    cancel: &crate::diag::CancelToken,
+    cancel_check_interval: std::time::Duration,
+) -> Result<ContactIndex, crate::diag::PostprocError> {
     let default_half = nozzle_diameter * 1.1 / 2.0;
     let mut layers: HashMap<ZKey, ExtrusionLayer> = HashMap::new();
     let mut support_widths: HashMap<ZKey, (f64, usize)> = HashMap::new();
@@ -189,8 +254,25 @@ pub(crate) fn build_index(content: &[String], nozzle_diameter: f64) -> ContactIn
     let mut in_model = false;
     let mut feature: &'static str = "unknown";
     let mut pen: Option<(f64, f64)> = None;
+    let content_len = content.len().max(1);
+    let mut last_progress: i64 = -1;
+    let mut cancel_checker = crate::postproc::cancel::CancelChecker::with_interval(
+        std::time::Instant::now(),
+        cancel_check_interval,
+    );
 
     for (line_idx, line) in content.iter().enumerate() {
+        cancel_checker.check(cancel, std::time::Instant::now())?;
+        if line_idx % 1000 == 0 {
+            let pct = (line_idx as f64 / content_len as f64 * 100.0) as i64;
+            if pct != last_progress {
+                progress(
+                    line_idx as f64 / content_len as f64,
+                    format!("接触区索引: {pct}%"),
+                );
+                last_progress = pct;
+            }
+        }
         let t = line.trim();
         let source_line = line_idx as u32 + 1;
         if has_slicer_comment_prefix(t, "Z_HEIGHT: ") {
@@ -280,13 +362,16 @@ pub(crate) fn build_index(content: &[String], nozzle_diameter: f64) -> ContactIn
                 .support_half_width = (sum / count as f64) / 2.0;
         }
     }
+    for layer in layers.values_mut() {
+        layer.build_grids();
+    }
     let mut sorted_z: Vec<f64> = layers.keys().map(|k| k.0).collect();
     sorted_z.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     sorted_z.dedup_by(|a, b| (*a - *b).abs() <= Z_EPS);
-    ContactIndex {
+    Ok(ContactIndex {
         by_z: layers,
         sorted_z,
-    }
+    })
 }
 
 /// 记一层挤出事实需要的上下文（随行变化）。
@@ -517,10 +602,10 @@ fn above_material_is_model(
         let Some(layer) = index.by_z.get(&ZKey(z)) else {
             continue;
         };
-        if touches_capsules(p, &layer.model, layer.model_bbox, support_half) {
+        if layer.touches_model(p, support_half) {
             return true;
         }
-        if touches_capsules(p, &layer.support, layer.support_bbox, support_half) {
+        if layer.touches_support(p, support_half) {
             return false;
         }
     }
@@ -554,10 +639,10 @@ fn below_material_impl(
         let Some(layer) = index.by_z.get(&ZKey(z)) else {
             continue;
         };
-        if touches_capsules(p, &layer.model, layer.model_bbox, extra_half) {
+        if layer.touches_model(p, extra_half) {
             return true;
         }
-        if touches_capsules(p, &layer.support, layer.support_bbox, extra_half) {
+        if layer.touches_support(p, extra_half) {
             return false;
         }
     }
@@ -620,6 +705,9 @@ impl Default for GluePointRelation {
 }
 
 fn layer_at(index: &ContactIndex, z: f64) -> Option<&ExtrusionLayer> {
+    if let Some(layer) = index.by_z.get(&ZKey(z)) {
+        return Some(layer);
+    }
     index
         .sorted_z
         .iter()
@@ -630,18 +718,22 @@ fn layer_at(index: &ContactIndex, z: f64) -> Option<&ExtrusionLayer> {
 fn nearest_hit(
     p: (f64, f64),
     capsules: &[Capsule],
+    grid: &CapsuleGrid,
     layer_z: f64,
     extra_half: f64,
 ) -> Option<CapsuleHit> {
+    if capsules.is_empty() {
+        return None;
+    }
     let mut best: Option<CapsuleHit> = None;
-    for m in capsules {
+    let mut consider = |m: &Capsule| {
         let reach = m.half_width + extra_half;
         if p.0 < m.min_x - reach
             || p.0 > m.max_x + reach
             || p.1 < m.min_y - reach
             || p.1 > m.max_y + reach
         {
-            continue;
+            return;
         }
         let d = point_seg_dist(p, m.from, m.to);
         let better = match best {
@@ -657,8 +749,57 @@ fn nearest_hit(
                 half_width: m.half_width,
             });
         }
+    };
+    if grid.built {
+        let (cx0, cx1) = cell_range(p.0 - extra_half, p.0 + extra_half);
+        let (cy0, cy1) = cell_range(p.1 - extra_half, p.1 + extra_half);
+        for cy in cy0..=cy1 {
+            for cx in cx0..=cx1 {
+                if let Some(list) = grid.cells.get(&(cx, cy)) {
+                    for &idx in list {
+                        if let Some(m) = capsules.get(idx as usize) {
+                            consider(m);
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        for m in capsules {
+            consider(m);
+        }
     }
     best
+}
+
+impl ExtrusionLayer {
+    fn nearest_model(&self, p: (f64, f64), layer_z: f64, extra_half: f64) -> Option<CapsuleHit> {
+        nearest_hit(p, &self.model, &self.model_grid, layer_z, extra_half)
+    }
+
+    fn nearest_support(&self, p: (f64, f64), layer_z: f64, extra_half: f64) -> Option<CapsuleHit> {
+        nearest_hit(p, &self.support, &self.support_grid, layer_z, extra_half)
+    }
+
+    fn touches_model(&self, p: (f64, f64), extra_half: f64) -> bool {
+        touches_capsules(
+            p,
+            &self.model,
+            &self.model_grid,
+            self.model_bbox,
+            extra_half,
+        )
+    }
+
+    fn touches_support(&self, p: (f64, f64), extra_half: f64) -> bool {
+        touches_capsules(
+            p,
+            &self.support,
+            &self.support_grid,
+            self.support_bbox,
+            extra_half,
+        )
+    }
 }
 
 /// 单点局部材料关系：只读同层/下方/上方的实际胶囊，不叠加支撑半宽膨胀。
@@ -670,9 +811,9 @@ pub(crate) fn classify_glue_point(
 ) -> GluePointRelation {
     let mut rel = GluePointRelation::default();
     if let Some(layer) = layer_at(index, support_z) {
-        let sup = nearest_hit(p, &layer.support, support_z, 0.0);
-        let modl = nearest_hit(p, &layer.model, support_z, 0.0);
-        let inflated = nearest_hit(p, &layer.model, support_z, support_half);
+        let sup = layer.nearest_support(p, support_z, 0.0);
+        let modl = layer.nearest_model(p, support_z, 0.0);
+        let inflated = layer.nearest_model(p, support_z, support_half);
         rel.support_same = sup.is_some();
         rel.model_same = modl.is_some();
         rel.near_model_inflated = inflated.is_some() && modl.is_none();
@@ -687,11 +828,11 @@ pub(crate) fn classify_glue_point(
         let Some(layer) = index.by_z.get(&ZKey(z)) else {
             continue;
         };
-        if nearest_hit(p, &layer.model, z, 0.0).is_some() {
+        if layer.nearest_model(p, z, 0.0).is_some() {
             rel.model_above = true;
             break;
         }
-        if nearest_hit(p, &layer.support, z, 0.0).is_some() {
+        if layer.nearest_support(p, z, 0.0).is_some() {
             break;
         }
     }
@@ -703,14 +844,14 @@ pub(crate) fn classify_glue_point(
         let Some(layer) = index.by_z.get(&ZKey(z)) else {
             continue;
         };
-        if let Some(hit) = nearest_hit(p, &layer.model, z, 0.0) {
+        if let Some(hit) = layer.nearest_model(p, z, 0.0) {
             rel.model_below = true;
             if rel.nearest_model.is_none() {
                 rel.nearest_model = Some(hit);
             }
             break;
         }
-        if let Some(hit) = nearest_hit(p, &layer.support, z, 0.0) {
+        if let Some(hit) = layer.nearest_support(p, z, 0.0) {
             rel.support_below = true;
             if rel.nearest_support.is_none() {
                 rel.nearest_support = Some(hit);
@@ -754,8 +895,8 @@ pub(crate) struct GlueRun {
 /// 只判冲突与否的快路径（不给诊断填上方/最近命中详情）。
 fn point_conflict(p: (f64, f64), index: &ContactIndex, support_z: f64) -> bool {
     if let Some(layer) = layer_at(index, support_z) {
-        let same_support = nearest_hit(p, &layer.support, support_z, 0.0).is_some();
-        let same_model = nearest_hit(p, &layer.model, support_z, 0.0).is_some();
+        let same_support = layer.nearest_support(p, support_z, 0.0).is_some();
+        let same_model = layer.nearest_model(p, support_z, 0.0).is_some();
         if same_support || same_model {
             /* 同层模型实际占位（不论支撑是否也在）⇒ 冲突；只有支撑 ⇒ 不冲突 */
             return same_model;
@@ -768,10 +909,10 @@ fn point_conflict(p: (f64, f64), index: &ContactIndex, support_z: f64) -> bool {
         let Some(layer) = index.by_z.get(&ZKey(z)) else {
             continue;
         };
-        if nearest_hit(p, &layer.model, z, 0.0).is_some() {
+        if layer.nearest_model(p, z, 0.0).is_some() {
             return true;
         }
-        if nearest_hit(p, &layer.support, z, 0.0).is_some() {
+        if layer.nearest_support(p, z, 0.0).is_some() {
             return false;
         }
     }
@@ -1021,6 +1162,7 @@ fn contact_intervals(
 fn touches_capsules(
     p: (f64, f64),
     capsules: &[Capsule],
+    grid: &CapsuleGrid,
     bbox: Option<(f64, f64, f64, f64)>,
     support_half: f64,
 ) -> bool {
@@ -1036,7 +1178,7 @@ fn touches_capsules(
             return false;
         }
     }
-    capsules.iter().any(|m| {
+    let hit = |m: &Capsule| {
         let reach = m.half_width + support_half;
         if p.0 < m.min_x - reach
             || p.0 > m.max_x + reach
@@ -1046,7 +1188,27 @@ fn touches_capsules(
             return false;
         }
         point_seg_dist(p, m.from, m.to) <= reach
-    })
+    };
+    if grid.built {
+        let (cx0, cx1) = cell_range(p.0 - support_half, p.0 + support_half);
+        let (cy0, cy1) = cell_range(p.1 - support_half, p.1 + support_half);
+        for cy in cy0..=cy1 {
+            for cx in cx0..=cx1 {
+                if let Some(list) = grid.cells.get(&(cx, cy)) {
+                    for &idx in list {
+                        if let Some(m) = capsules.get(idx as usize) {
+                            if hit(m) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        false
+    } else {
+        capsules.iter().any(hit)
+    }
 }
 
 fn bisect<P: Fn(f64) -> (f64, f64)>(
@@ -1541,6 +1703,125 @@ mod tests {
     fn parse_num_reads_leading_dot() {
         assert_eq!(parse_num("; LINE_WIDTH: .42"), Some(0.42));
         assert_eq!(parse_num("; Z_HEIGHT: 0.76"), Some(0.76));
+    }
+
+    #[test]
+    fn build_index_reports_progress_and_honors_cancel() {
+        /* 1500 行足够跨过 1% 进度点；内容本身是普通挤出段 */
+        let mut content = vec![
+            "; Z_HEIGHT: 0.4".to_string(),
+            "; FEATURE: Support interface".to_string(),
+            "; LINE_WIDTH: 0.42".to_string(),
+            "G1 X0 Y0 E1.0".to_string(),
+        ];
+        for i in 1..1500 {
+            content.push(format!("G1 X{} Y0 E1.0", i as f64 * 0.01));
+        }
+        let cancel = crate::diag::CancelToken::new();
+        let mut seen: Vec<(f64, String)> = Vec::new();
+        let idx = build_index_with_progress(
+            &content,
+            0.4,
+            &mut |frac, msg| seen.push((frac, msg)),
+            &cancel,
+            std::time::Duration::from_secs(3600),
+        )
+        .expect("未取消时应完成");
+        assert!(!idx.by_z.is_empty());
+        assert!(seen.len() >= 2, "应汇报多次进度: {seen:?}");
+        assert!(seen.iter().all(|(f, _)| (0.0..=1.0).contains(f)));
+        assert!(seen.windows(2).all(|w| w[0].0 <= w[1].0), "进度不得倒退");
+
+        /* 已取消的 token + 0 间隔 ⇒ 进入扫描即返回 Cancelled */
+        let cancelled = crate::diag::CancelToken::new();
+        cancelled.cancel();
+        let err = build_index_with_progress(
+            &content,
+            0.4,
+            &mut |_, _| {},
+            &cancelled,
+            std::time::Duration::ZERO,
+        )
+        .err()
+        .expect("取消后应中断");
+        assert!(matches!(err, crate::diag::PostprocError::Cancelled { .. }));
+    }
+
+    #[test]
+    fn capsule_grid_matches_bruteforce_queries() {
+        let content: Vec<String> = [
+            "; Z_HEIGHT: 0.4",
+            "; FEATURE: Support interface",
+            "; LINE_WIDTH: 0.42",
+            "G1 X0 Y0 E1.0",
+            "G1 X10 Y0 E1.0",
+            "G1 X10 Y10 E1.0",
+            "; FEATURE: Outer wall",
+            "; LINE_WIDTH: 0.42",
+            "G1 X2 Y-1 E0.3",
+            "G1 X2 Y3 E0.3",
+            "G1 X6 Y3 E0.3",
+            "G3 X8 Y3 I1 J0 E0.3",
+            "; Z_HEIGHT: 0.6",
+            "; FEATURE: Support interface",
+            "G1 X0 Y0 E0.2",
+            "G1 X10 Y0 E0.2",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let cancel = crate::diag::CancelToken::new();
+        let idx = build_index_with_progress(
+            &content,
+            0.4,
+            &mut |_, _| {},
+            &cancel,
+            std::time::Duration::from_secs(3600),
+        )
+        .expect("build");
+        let layer = idx.by_z.get(&ZKey(0.4)).expect("0.4 层");
+        assert!(!layer.model_grid.cells.is_empty());
+        assert!(!layer.support_grid.cells.is_empty());
+
+        let brute_nearest =
+            |p: (f64, f64), caps: &[Capsule], extra: f64| -> Option<(f64, u32, &'static str)> {
+                let mut best: Option<(f64, u32, &'static str)> = None;
+                for m in caps {
+                    let reach = m.half_width + extra;
+                    let d = point_seg_dist(p, m.from, m.to);
+                    let better = match best {
+                        Some(b) => d < b.0,
+                        None => true,
+                    };
+                    if d <= reach && better {
+                        best = Some((d, m.source_line, m.feature));
+                    }
+                }
+                best
+            };
+        for gx in 0..40 {
+            for gy in 0..30 {
+                let p = (gx as f64 * 0.27 - 0.5, gy as f64 * 0.39 - 0.8);
+                for extra in [0.0, 0.21, 0.43] {
+                    let got = nearest_hit(p, &layer.model, &layer.model_grid, 0.4, extra);
+                    let want = brute_nearest(p, &layer.model, extra);
+                    assert_eq!(got.is_some(), want.is_some(), "点 {p:?} extra={extra}");
+                    if let (Some(g), Some(w)) = (got, want) {
+                        assert!((g.distance - w.0).abs() < 1e-9);
+                        assert_eq!(g.source_line, w.1);
+                    }
+                    assert_eq!(
+                        layer.touches_model(p, extra),
+                        want.is_some(),
+                        "touches_model 点 {p:?} extra={extra}"
+                    );
+                    let got_s = nearest_hit(p, &layer.support, &layer.support_grid, 0.4, extra);
+                    let want_s = brute_nearest(p, &layer.support, extra);
+                    assert_eq!(got_s.is_some(), want_s.is_some());
+                    assert_eq!(layer.touches_support(p, extra), want_s.is_some());
+                }
+            }
+        }
     }
 
     #[test]

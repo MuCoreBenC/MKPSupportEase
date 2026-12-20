@@ -43,6 +43,11 @@ pub const MAX_RECORDS: usize = 20;
 /// 特别大的模型照样能把盘吃掉；只留空间的话，条目大小一变，能回查的份数就没准了。
 pub const MAX_BYTES: u64 = 250 * 1024 * 1024;
 
+/// 「保留最近 3 天」里的 3：设置页「清理数据」框里那颗开关的一档。
+///
+/// 口径是**日历日**（含今天）：保留最近 3 个日期目录（今天 / 昨天 / 前天），更早的清掉。
+pub const KEEP_RECENT_DAYS: u32 = 3;
+
 /// 双限保留策略。阈值是**内部常量**，不出现在界面（界面上只有一个开关）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Retention {
@@ -59,8 +64,10 @@ impl Default for Retention {
     }
 }
 
-/// 清完那一下的账。给日志与判据看，**不给界面看**（静默）。
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// 清完那一下的账。给日志与判据看，**不给界面看**（静默）；
+/// 设置页「清理数据」框那一趟直接把它当回执返回。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PruneReport {
     /// 留下来的记录条数
     pub kept_records: usize,
@@ -139,6 +146,40 @@ fn collect(history_root: &Path) -> Vec<Record> {
         .collect()
 }
 
+/// 删掉一整条记录：返回（是否全部删成功, 删掉的字节数），并把碰过的日期目录记进 `touched`。
+fn remove_record(record: &Record, touched: &mut BTreeMap<PathBuf, ()>) -> (bool, u64) {
+    let mut all_gone = true;
+    let mut gone_bytes: u64 = 0;
+    for (path, size) in &record.files {
+        match std::fs::remove_file(path) {
+            Ok(()) => gone_bytes += size,
+            /* 另一个进程刚删掉（启动那次与跑完那次撞上）：**当成功**，不报错 */
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => gone_bytes += size,
+            Err(e) => {
+                all_gone = false;
+                tracing::warn!(
+                    path = %path.display(),
+                    detail = %e,
+                    "清理执行记录：这个文件没删掉"
+                );
+            }
+        }
+        if let Some(dir) = path.parent() {
+            touched.insert(dir.to_path_buf(), ());
+        }
+    }
+    (all_gone, gone_bytes)
+}
+
+/// 回收删空的日期目录。非空（还留着记录）/ 已不在都当没事 —— 只是"回收拾"。
+fn remove_empty_dirs(touched: &BTreeMap<PathBuf, ()>) {
+    for dir in touched.keys() {
+        if let Err(e) = std::fs::remove_dir(dir) {
+            tracing::debug!(dir = %dir.display(), detail = %e, "日期目录没回收（还留着记录或已不在）");
+        }
+    }
+}
+
 /// 对一棵 `gcode_history` 树做双限清理：**新的先留**，条数或总占用任一超标就把更旧的
 /// 整条三件套删掉，最后回收被清空的日期目录。
 ///
@@ -167,26 +208,7 @@ pub fn prune(history_root: &Path, policy: Retention) -> Result<PruneReport, AppE
             continue;
         }
 
-        let mut all_gone = true;
-        let mut gone_bytes: u64 = 0;
-        for (path, size) in &record.files {
-            match std::fs::remove_file(path) {
-                Ok(()) => gone_bytes += size,
-                /* 另一个进程刚删掉（启动那次与跑完那次撞上）：**当成功**，不报错 */
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => gone_bytes += size,
-                Err(e) => {
-                    all_gone = false;
-                    tracing::warn!(
-                        path = %path.display(),
-                        detail = %e,
-                        "自动清理：这个文件没删掉"
-                    );
-                }
-            }
-            if let Some(dir) = path.parent() {
-                touched.insert(dir.to_path_buf(), ());
-            }
-        }
+        let (all_gone, gone_bytes) = remove_record(record, &mut touched);
         /* 整条都真删掉了才记这一笔账（删一半的记录不冒充"已清"） */
         if all_gone {
             report.removed_records += 1;
@@ -194,14 +216,131 @@ pub fn prune(history_root: &Path, policy: Retention) -> Result<PruneReport, AppE
         }
     }
 
-    /* 清空的日期目录回收。非空（还留着记录）/ 已不在都当没事 —— 只是"回收拾" */
-    for dir in touched.keys() {
-        if let Err(e) = std::fs::remove_dir(dir) {
-            tracing::debug!(dir = %dir.display(), detail = %e, "日期目录没回收（还留着记录或已不在）");
+    remove_empty_dirs(&touched);
+    Ok(report)
+}
+
+/// 一条日期目录的占用（设置页「清理数据」框里的清单行）。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DayUsage {
+    /// 日期目录名（`YYYY-MM-DD`）
+    pub day: String,
+    /// 这一天的记录条数
+    pub records: usize,
+    /// 这一天的文件总字节
+    pub bytes: u64,
+    /// 按「保留最近 3 天」这一档算，这一天是否保留
+    pub keep: bool,
+}
+
+/// 执行记录占用总览：按日期目录分组，日期从新到旧。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryUsage {
+    pub records: usize,
+    pub bytes: u64,
+    /// 「保留最近 N 天」的 N —— 界面拿它当开关开启时要传回去的数，不自己猜
+    pub keep_days: u32,
+    pub days: Vec<DayUsage>,
+}
+
+/// 今天（本地日期）。「保留最近 N 天」按日历日算，含今天。
+fn today_local() -> time::Date {
+    crate::archive::now_local().date()
+}
+
+/// 日期目录名（`YYYY-MM-DD`）→ 日期；认不出来的名字没有日期（`None`）。
+fn parse_day(name: &str) -> Option<time::Date> {
+    let fmt = time::macros::format_description!("[year]-[month]-[day]");
+    time::Date::parse(name, fmt).ok()
+}
+
+/// 日期目录落在「最近 `keep_days` 天」里吗（含今天；`0` = 一天都不保留）。
+///
+/// 认不出日期的目录当作旧数据（与 [`collect`] 的排序键同一口径：没有时间 = 最旧）。
+fn is_recent_day(day: &str, today: time::Date, keep_days: u32) -> bool {
+    if keep_days == 0 {
+        return false;
+    }
+    let Some(date) = parse_day(day) else {
+        return false;
+    };
+    let cutoff = today.to_julian_day() - (keep_days as i32 - 1);
+    date.to_julian_day() >= cutoff
+}
+
+/// 扫一棵 `gcode_history` 树：按日期目录汇总占用，日期从新到旧。
+fn usage_at(history_root: &Path, today: time::Date) -> HistoryUsage {
+    let records = collect(history_root);
+    let mut by_day: BTreeMap<String, (usize, u64)> = BTreeMap::new();
+    for record in &records {
+        let slot = by_day.entry(record.key.0.clone()).or_insert((0, 0));
+        slot.0 += 1;
+        slot.1 = slot.1.saturating_add(record.bytes);
+    }
+    let mut days: Vec<DayUsage> = by_day
+        .into_iter()
+        .map(|(day, (records, bytes))| DayUsage {
+            keep: is_recent_day(&day, today, KEEP_RECENT_DAYS),
+            day,
+            records,
+            bytes,
+        })
+        .collect();
+    /* 按时间排：新的在前（与报告页列表同一个方向），"最近 3 天"那几行一眼落在最上面 */
+    days.sort_by(|a, b| b.day.cmp(&a.day));
+    HistoryUsage {
+        records: days.iter().map(|d| d.records).sum(),
+        bytes: days.iter().map(|d| d.bytes).sum(),
+        keep_days: KEEP_RECENT_DAYS,
+        days,
+    }
+}
+
+/// 执行记录占用总览（设置页「清理数据」框用）。
+pub fn usage(history_root: &Path) -> HistoryUsage {
+    usage_at(history_root, today_local())
+}
+
+/// 清理执行记录（设置页「清理数据」框的默认清理）：
+///
+/// - `keep_recent_days = None` ⇒ 删掉全部执行记录；
+/// - `Some(n)` ⇒ 保留最近 n 个日历日（含今天），只删更早的（`n = 0` 等同不保留）。
+///
+/// 与自动清理同一条口径：整条记录的文件一起删、清空的日期目录回收、不认识的文件不动。
+fn clear_at(
+    history_root: &Path,
+    keep_recent_days: Option<u32>,
+    today: time::Date,
+) -> Result<PruneReport, AppError> {
+    let records = collect(history_root);
+    let mut report = PruneReport::default();
+    let mut touched: BTreeMap<PathBuf, ()> = BTreeMap::new();
+    for record in &records {
+        let keep = keep_recent_days
+            .map(|n| n > 0 && is_recent_day(&record.key.0, today, n))
+            .unwrap_or(false);
+        if keep {
+            report.kept_records += 1;
+            continue;
+        }
+        let (all_gone, gone_bytes) = remove_record(record, &mut touched);
+        if all_gone {
+            report.removed_records += 1;
+            report.removed_bytes += gone_bytes;
         }
     }
-
+    remove_empty_dirs(&touched);
     Ok(report)
+}
+
+/// 清理执行记录（`keep_recent_days` 给了就保留最近 n 天，`None` = 全清）。
+pub fn clear_older_than(
+    history_root: &Path,
+    keep_recent_days: Option<u32>,
+) -> Result<PruneReport, AppError> {
+    clear_at(history_root, keep_recent_days, today_local())
 }
 
 /// 界面进程（有 `AppHandle`）的入口：读开关 → 开着才清。
@@ -593,5 +732,119 @@ mod tests {
             .iter()
             .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("gcode"))
             .count()
+    }
+
+    fn date(y: i32, m: u8, d: u8) -> time::Date {
+        let month = time::Month::try_from(m).unwrap();
+        time::Date::from_calendar_date(y, month, d).unwrap()
+    }
+
+    /// 占用清单：按日期目录汇总、新的在前，「最近 3 天」的行带保留标记。
+    #[test]
+    fn usage_lists_days_newest_first_and_marks_recent_three_as_kept() {
+        let d = tempfile::tempdir().unwrap();
+        write_record(
+            d.path(),
+            "2026-12-20",
+            &base("a", "2026-12-20", "010000"),
+            10,
+        );
+        write_record(
+            d.path(),
+            "2026-12-20",
+            &base("b", "2026-12-20", "020000"),
+            10,
+        );
+        write_record(
+            d.path(),
+            "2026-12-18",
+            &base("c", "2026-12-18", "010000"),
+            10,
+        );
+        write_record(
+            d.path(),
+            "2026-12-17",
+            &base("d", "2026-12-17", "010000"),
+            10,
+        );
+
+        let got = usage_at(d.path(), date(2026, 12, 20));
+        assert_eq!(got.records, 4);
+        assert_eq!(got.bytes, 4 * (20 + 2));
+        assert_eq!(got.keep_days, KEEP_RECENT_DAYS);
+        let days: Vec<&str> = got.days.iter().map(|x| x.day.as_str()).collect();
+        assert_eq!(days, vec!["2026-12-20", "2026-12-18", "2026-12-17"]);
+        assert!(got.days[0].keep, "今天保留");
+        assert!(got.days[1].keep, "前天也在最近 3 天里");
+        assert!(!got.days[2].keep, "大前天不在最近 3 天里");
+        assert_eq!(got.days[0].records, 2);
+        assert_eq!(got.days[0].bytes, 2 * (20 + 2));
+    }
+
+    /// 空树 / 没有目录 ⇒ 全零，不是错误。
+    #[test]
+    fn usage_of_a_missing_tree_is_all_zero() {
+        let d = tempfile::tempdir().unwrap();
+        let got = usage_at(&d.path().join("gcode_history"), date(2026, 12, 20));
+        assert_eq!(got.records, 0);
+        assert_eq!(got.bytes, 0);
+        assert!(got.days.is_empty());
+    }
+
+    /// 开关开着（保留最近 3 天）⇒ 只删更早的日期目录，最近 3 天一条不动。
+    #[test]
+    fn clearing_with_keep_recent_three_days_drops_only_older_days() {
+        let d = tempfile::tempdir().unwrap();
+        for day in [
+            "2026-12-20",
+            "2026-12-19",
+            "2026-12-18",
+            "2026-12-17",
+            "2026-12-10",
+        ] {
+            write_record(d.path(), day, &base("m", day, "010000"), 8);
+        }
+        let report = clear_at(d.path(), Some(KEEP_RECENT_DAYS), date(2026, 12, 20)).unwrap();
+        assert_eq!(report.kept_records, 3);
+        assert_eq!(report.removed_records, 2);
+        assert_eq!(report.removed_bytes, 2 * (16 + 2));
+        for kept in ["2026-12-20", "2026-12-19", "2026-12-18"] {
+            let file = d
+                .path()
+                .join(kept)
+                .join(format!("{}.gcode", base("m", kept, "010000")));
+            assert!(file.is_file(), "{kept} 落在最近 3 天里，不该被删");
+        }
+        for gone in ["2026-12-17", "2026-12-10"] {
+            assert!(!d.path().join(gone).exists(), "{gone} 清空后日期目录该回收");
+        }
+    }
+
+    /// 开关关着（不给保留天数）⇒ 全部执行记录清掉；记录之外的杂物不动。
+    #[test]
+    fn clearing_without_keep_days_removes_every_record_but_leaves_unrelated_files() {
+        let d = tempfile::tempdir().unwrap();
+        write_record(
+            d.path(),
+            "2026-12-20",
+            &base("a", "2026-12-20", "010000"),
+            4,
+        );
+        write_record(
+            d.path(),
+            "2026-12-17",
+            &base("b", "2026-12-17", "010000"),
+            4,
+        );
+        std::fs::write(d.path().join("2026-12-20").join("notes.txt"), b"keep").unwrap();
+
+        let report = clear_at(d.path(), None, date(2026, 12, 20)).unwrap();
+        assert_eq!(report.removed_records, 2);
+        assert_eq!(report.kept_records, 0);
+        assert!(!d.path().join("2026-12-17").exists());
+        assert!(
+            d.path().join("2026-12-20").join("notes.txt").is_file(),
+            "不是记录的文件不许动"
+        );
     }
 }

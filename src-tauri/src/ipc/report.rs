@@ -138,8 +138,10 @@ pub struct ReportDetail {
     pub actions: Option<serde_json::Value>,
     /// 切片工艺组（`detail.slicer`）。
     pub slicer: Option<serde_json::Value>,
-    /// 管线各步计时（`pipeline`：id / elapsedMs / message / status）
+    /// 管线各步计时（`pipeline`：id / elapsedMs / message / status / phases）
     pub pipeline: Vec<serde_json::Value>,
+    /// 进度事件间隔 / 长等待摘要（`progressTiming`；旧记录没有 ⇒ `None`）
+    pub progress_timing: Option<serde_json::Value>,
     /// **处理这一盘的内核**（`_meta.json` 顶层 `kernel`，2026-12-06）：版本 / 提交 /
     /// 编译时刻，写记录那一刻定格 —— 用户装了新版之后它也不会跟着变。
     ///
@@ -309,6 +311,33 @@ pub(crate) fn history_root(app: &AppHandle) -> Result<std::path::PathBuf, AppErr
 #[tauri::command]
 pub fn get_report_list(app: AppHandle) -> Result<Vec<ReportSummary>, AppError> {
     traced("getReportList", |_| Ok(collect(&history_root(&app)?)))
+}
+
+/// 执行记录的占用总览（设置页「清理数据」框用）：总量 + 按日期目录从新到旧的清单。
+///
+/// 只读、不碰盘 —— 开关「保留最近 3 天」的 `keep` 标记由后端同一份口径算好
+/// （与 [`clear_report_history`] 共用 [`crate::retention`] 那一个判据），界面不另算一套。
+#[tauri::command]
+pub fn get_report_history_usage(
+    app: AppHandle,
+) -> Result<crate::retention::HistoryUsage, AppError> {
+    traced("getReportHistoryUsage", |_| {
+        Ok(crate::retention::usage(&history_root(&app)?))
+    })
+}
+
+/// 清理执行记录（设置页「清理数据」框的默认清理）。
+///
+/// `keep_recent_days = None` ⇒ 全部执行记录清掉；给了数 ⇒ 保留最近 N 个日历日（含今天）。
+/// 整条记录一起删（与自动清理同一条口径），不删预设 / 偏好，清完**不退出程序**。
+#[tauri::command]
+pub fn clear_report_history(
+    app: AppHandle,
+    keep_recent_days: Option<u32>,
+) -> Result<crate::retention::PruneReport, AppError> {
+    traced("clearReportHistory", |_| {
+        crate::retention::clear_older_than(&history_root(&app)?, keep_recent_days)
+    })
 }
 
 /// 一条记录的详情。`id` 是 [`ReportSummary::id`] 那个值。
@@ -524,6 +553,7 @@ fn detail_of(summary: ReportSummary, meta: &serde_json::Value) -> ReportDetail {
             .and_then(|v| v.as_array())
             .cloned()
             .unwrap_or_default(),
+        progress_timing: meta.get("progressTiming").cloned(),
         kernel: kernel_fact_in(meta),
         warnings: localized_warnings_in(messages::current(), meta),
         collision: meta.get("collision").cloned(),

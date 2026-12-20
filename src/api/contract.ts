@@ -138,6 +138,23 @@ export interface ReportPipelineStep {
    * 回落 `detail`（当年那句中文，**不会复译**）。
    */
   detailLines?: { key: string; args?: Record<string, string> }[]
+  /** 步内子阶段耗时（2026-12-20 可选新增；当前 pass1 提供） */
+  phases?: ReportPipelinePhase[]
+}
+
+/** 管线某一步内部的子阶段耗时（如 pass1 的 contact-index / main-scan / glue-emit） */
+export interface ReportPipelinePhase {
+  id: string
+  elapsedMs?: number
+}
+
+/** 进度事件间隔 / 长等待摘要（`_meta.json` 顶层 `progressTiming`，旧记录没有） */
+export interface ReportProgressTiming {
+  events?: number
+  longestGapMs?: number
+  longestGapStep?: string
+  longestGapFraction?: number
+  stalls?: { step: string; waitedMs: number; fraction?: number }[]
 }
 
 /** 一个轴对齐框（mm，机器坐标） */
@@ -553,6 +570,38 @@ export interface ReportSummary {
   warningCount: number
 }
 
+/** 一个日期目录的执行记录占用（设置页「清理数据」框里的清单行） */
+export interface ReportHistoryDay {
+  /** 日期目录名（`YYYY-MM-DD`） */
+  day: string
+  records: number
+  bytes: number
+  /** 按「保留最近 3 天」这一档，这一天是否保留（后端算好，界面不另算） */
+  keep: boolean
+}
+
+/** 执行记录占用总览：总量 + 按日期从新到旧的清单 */
+export interface ReportHistoryUsage {
+  records: number
+  bytes: number
+  /** 「保留最近 N 天」的 N（界面开关开启时原样传回后端） */
+  keepDays: number
+  days: ReportHistoryDay[]
+}
+
+/** 清理执行记录那一下的回执 */
+export interface ReportClearResult {
+  keptRecords: number
+  removedRecords: number
+  removedBytes: number
+}
+
+/** 数据根的只读占用统计（清理整个软件的数据那一页用） */
+export interface DataUsage {
+  root: string
+  bytes: number
+}
+
 /**
  * **这一趟的参数快照**（2026-10-21，作者：「我当时切片的时候的 TOML 和 IR 识别到的
  * 对照一下看有没有错误的」）。
@@ -690,6 +739,8 @@ export interface ReportDetail {
    */
   snapshot?: ReportSnapshot | null
   pipeline: ReportPipelineStep[]
+  /** 进度事件间隔 / 长等待摘要（旧记录没有 ⇒ null） */
+  progressTiming?: ReportProgressTiming | null
   /**
    * **碰撞那一趟的事实**（2026-10-18，`_meta.json` 顶层 `collision`）。
    *
@@ -4898,6 +4949,20 @@ export interface MkpApi {
   getReportDetail(id: string): Promise<ReportDetail>
 
   /**
+   * 执行记录的占用总览（设置页「清理数据」框的默认清理用）：
+   * 总量 + 按日期目录从新到旧的清单，`keep` 标记由后端按「保留最近 3 天」算好。
+   */
+  getReportHistoryUsage(): Promise<ReportHistoryUsage>
+
+  /**
+   * 清理执行记录（设置页「清理数据」框的默认清理）。
+   *
+   * `keepRecentDays` 不给（`null`）= 清掉全部执行记录；给了数（3）= 保留最近 N 个
+   * 日历日（含今天），只清更早的。整条记录一起删，预设与偏好不动，清完**不退出程序**。
+   */
+  clearReportHistory(keepRecentDays: number | null): Promise<ReportClearResult>
+
+  /**
    * 「导出执行报告」的计划（三件套的文件名 + 默认落点 + 缺哪几份）。
    * 点开导出框时读一次；`id` 不认识 ⇒ `NOT_FOUND`。
    */
@@ -5277,19 +5342,21 @@ export interface MkpApi {
    */
   openPresetFolder(): Promise<string>
 
-  /** 清理确认框用：只读返回会被删掉的数据根绝对路径，不创建目录。 */
-  getDataRoot(): Promise<string>
+  /** 清理整个软件的数据那一页用：只读返回数据根绝对路径与整棵树占用（字节）。 */
+  getDataUsage(): Promise<DataUsage>
 
   /**
-   * **清理数据**（2026-11-01，作者：「还有一个清理数据的，就是只清理不卸载」）：
+   * **清理整个软件的数据**（2026-11-01，作者：「还有一个清理数据的，就是只清理不卸载」）：
    * 把 `AppData` 那一整棵树删掉（预设、云端原文、归档、回收站、执行记录、偏好、日志），
    * **程序本体留着**，然后退出。
    *
+   * ★ 这是「清理数据」框里**二级入口**（清理整个软件的数据）那一页的动作；
+   *   框的默认清理是 [`MkpApi.clearReportHistory`]（只清执行记录，不退出程序）。
    * ★ 不可逆。清完**一定退出** —— 状态文件被删了，进程要是继续活着，界面上
    *   那个"当前状态"下一次任何写都会把刚清掉的文件原样写回去（= 清了个寂寞）。
    * ★ 失败**原样报错**（detail 里带 `E_SYS_CLEAR_DATA_001`）。
    *
-   * 界面必须**两段式确认**之后再调它（与卸载同一颗 3 秒回退的按钮）。
+   * 界面必须**两段式确认**之后再调它（先进入二级页，再按红色确认键）。
    */
   clearAppData(): Promise<void>
 

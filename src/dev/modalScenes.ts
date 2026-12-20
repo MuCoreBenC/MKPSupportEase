@@ -39,7 +39,7 @@ export const MODAL_SCENES: ModalScene[] = [
   { id: 'export-report', name: '导出报告', note: '文件清单与落点', group: 'mocked', renderable: true },
   { id: 'snapshot-params', name: '快照参数', note: '参数 + IR 两栏', group: 'mocked', renderable: true },
   { id: 'write-back-preset', name: '写回预设', note: '调试值写回用户预设', group: 'mocked', renderable: true },
-  { id: 'clear-data', name: '清理数据确认', note: '删整棵数据根并退出', group: 'mocked', renderable: true },
+  { id: 'clear-data', name: '清理数据确认', note: '按日期清理执行记录', group: 'mocked', renderable: true },
   { id: 'uninstall', name: '卸载确认', note: '可勾选一并删数据', group: 'mocked', renderable: true },
   { id: 'picker-drawer', name: '预设抽屉', note: '参数 / 首页 / 校准共用的选预设抽屉', group: 'mocked', renderable: true },
   { id: 'history-drawer', name: '历史抽屉', note: '参数页的历史版本抽屉', group: 'mocked', renderable: true },

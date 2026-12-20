@@ -124,6 +124,7 @@ import type {
   ReportSummary,
 } from '../../api'
 import { POSTPROCESS_FINISHED, POSTPROCESS_PRINT_TIME } from '../postprocess/events'
+import { REPORT_HISTORY_CLEARED } from './historyEvents'
 import NoteBar from '../shared/NoteBar'
 import type { Note } from '../shared/note'
 import { Btn } from '../ui/Controls'
@@ -409,6 +410,19 @@ function argText(name: string, value: string, tr: Tr): string {
     return tr(value === 'inPlace' ? 'report.value.inPlace' : 'report.value.newFile')
   }
   return value
+}
+
+/** 步内子阶段的稳定 id → 字典键（认不出的 id 原样显示）。 */
+const PHASE_NAME_KEYS: Record<string, StringKey> = {
+  'contact-index': 'report.phase.contactIndex',
+  'main-scan': 'report.phase.mainScan',
+  'glue-prepare': 'report.phase.gluePrepare',
+  'glue-emit': 'report.phase.glueEmit',
+}
+
+function phaseNameText(tr: Tr, id: string): string {
+  const key = PHASE_NAME_KEYS[id]
+  return key === undefined ? id : tr(key)
 }
 
 /** 一步的小字：新记录按字典渲染，老记录原样摆当年那句话 */
@@ -1498,7 +1512,10 @@ function buildGroups(
   groups.push({
     id: 'pipeline',
     title: tr('report.g.pipeline'),
-    sum: tr('report.pipeline.sum', { n: detail.pipeline.length, ms: pipeMs.toFixed(0) }),
+    sum: tr('report.pipeline.sum', {
+      n: detail.pipeline.length,
+      ms: pipeMs.toFixed(0),
+    }),
     cells: [],
   })
 
@@ -2066,6 +2083,16 @@ export default function PageReport({
       for (const off of offs) off()
     }
   }, [read, reloadDetail, locale])
+
+  /*
+   * 设置页「清理数据」清过执行记录之后会发一声（`REPORT_HISTORY_CLEARED`）：
+   * 这一页是常驻挂载的，不重读的话切回来还摆着已经删掉的记录。
+   */
+  useEffect(() => {
+    const onCleared = () => read(true)
+    window.addEventListener(REPORT_HISTORY_CLEARED, onCleared)
+    return () => window.removeEventListener(REPORT_HISTORY_CLEARED, onCleared)
+  }, [read])
 
   /*
    * 导出计划**在选中那一条时就读**（不是等按了「导出」才读）。
@@ -2792,6 +2819,7 @@ export default function PageReport({
                             {g.lines !== undefined ? (
                               <WarnLines lines={g.lines} />
                             ) : g.id === 'pipeline' ? (
+                              <>
                               <ol className={s.steps}>
                                 {detail.pipeline.map((step, i) => (
                                   <li key={i} className={s.step}>
@@ -2816,9 +2844,35 @@ export default function PageReport({
                                         {stepDetailText(step, tr)}
                                       </span>
                                     )}
+                                    {step.phases !== undefined && step.phases.length > 0 && (
+                                      <span className={s.stepDetail}>
+                                        {step.phases
+                                          .map(
+                                            (phase) =>
+                                              `${phaseNameText(tr, phase.id)} ${elapsedText(tr, phase.elapsedMs ?? null)}`,
+                                          )
+                                          .join(' · ')}
+                                      </span>
+                                    )}
                                   </li>
                                 ))}
                               </ol>
+                              {detail.progressTiming?.longestGapMs !== undefined && (
+                                <span className={s.stepDetail}>
+                                  {tr('report.pipeline.longestGap', {
+                                    dur: elapsedText(tr, detail.progressTiming.longestGapMs),
+                                    step:
+                                      detail.progressTiming.longestGapStep !== undefined
+                                        ? stepName(tr, detail.progressTiming.longestGapStep, 0)
+                                        : '—',
+                                  })}
+                                  {detail.progressTiming.stalls !== undefined &&
+                                  detail.progressTiming.stalls.length > 0
+                                    ? ` · ${tr('report.pipeline.stalls', { n: detail.progressTiming.stalls.length })}`
+                                    : ''}
+                                </span>
+                              )}
+                              </>
                             ) : g.id === 'relocation-map' ? (
                               detail.relocation?.before != null ? (
                                 <RelocationBoards

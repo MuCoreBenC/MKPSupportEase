@@ -177,18 +177,19 @@ const MOCK_SCENES: Record<string, MockSceneSpec> = {
   },
   'clear-data': {
     title: '清理数据',
-    subtitle: '删除整个数据根并退出',
-    lead: '这会删掉当前用户数据根里的所有文件，之后无法恢复。',
+    subtitle: '按日期清理执行记录，可保留最近 3 天',
+    lead: '不清预设与偏好；清理整个软件的数据在框底二级入口。',
     blocks: [
       {
         rows: [
-          { label: '数据根', value: '~/Library/Application Support/SupportEase/user' },
-          { label: '当前预设', value: '12 份' },
-          { label: '回收站', value: '3 份' },
+          { label: '执行记录占用', value: '471.2 MB · 29 条' },
+          { label: '保留最近 3 天', value: '开', note: '保留最近 3 个日期目录' },
+          { label: '2026-12-20', value: '32.4 MB · 8 条' },
+          { label: '2026-12-17', value: '91.8 MB · 9 条' },
         ],
       },
     ],
-    footer: ['取消', '清理并退出'],
+    footer: ['取消', '清理执行记录'],
   },
   uninstall: {
     title: '卸载 SupportEase',

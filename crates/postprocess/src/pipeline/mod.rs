@@ -38,7 +38,9 @@ pub mod debug;
 pub mod hooks;
 pub mod progress;
 
-pub use progress::{NoProgress, ProgressEvent, ProgressSink, STEPS, Step, StepTiming};
+pub use progress::{
+    NoProgress, ProgressEvent, ProgressSink, STEPS, Step, StepPhaseTiming, StepTiming,
+};
 
 use std::path::{Path, PathBuf};
 
@@ -852,6 +854,7 @@ fn run(
     )?;
     let final_tower_height = p1.stats.max_z_height;
     let mut pass1_stats = p1.stats.clone();
+    timer.set_phases(Step::Pass1, p1.phase_timings.clone());
 
     // ---- step 9: pass2（消耗式吃 Pass1Output）----
     checkpoint(cancel)?;
@@ -1202,6 +1205,8 @@ struct StepTimer<'a> {
     timings: Vec<StepTiming>,
     /// 当前步：`(步骤, 入点时刻, 该步最后一条消息)`。
     current: Option<(Step, std::time::Instant, String)>,
+    /// 各步由内核上报的子阶段耗时（如 pass1 的接触区索引/主扫描）。
+    phases: std::collections::HashMap<Step, Vec<StepPhaseTiming>>,
 }
 
 impl<'a> StepTimer<'a> {
@@ -1211,6 +1216,7 @@ impl<'a> StepTimer<'a> {
             // 步骤数上界 = STEPS.len()，账本一次分配到位
             timings: Vec::with_capacity(STEPS.len()),
             current: None,
+            phases: std::collections::HashMap::new(),
         }
     }
 
@@ -1225,6 +1231,13 @@ impl<'a> StepTimer<'a> {
         self.current = Some((step, std::time::Instant::now(), message.to_string()));
     }
 
+    /// 给当前步挂上子阶段耗时（在内核子步骤完成、下一步 `begin` 之前调用）。
+    fn set_phases(&mut self, step: Step, phases: Vec<StepPhaseTiming>) {
+        if !phases.is_empty() {
+            self.phases.insert(step, phases);
+        }
+    }
+
     /// 结算当前步。幂等：`current` 取走之后再调不会重复记账。
     fn settle(&mut self) {
         if let Some((step, started, message)) = self.current.take() {
@@ -1232,6 +1245,7 @@ impl<'a> StepTimer<'a> {
                 step,
                 elapsed_ms: started.elapsed().as_millis() as u64,
                 message,
+                phases: self.phases.remove(&step).unwrap_or_default(),
             });
         }
     }

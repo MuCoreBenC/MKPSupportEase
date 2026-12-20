@@ -739,6 +739,9 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         // 报告页：后处理执行报告与历史（读 gcode_history 的真账 + 一处导出写）
         ipc::report::get_report_list,
         ipc::report::get_report_detail,
+        // 设置页「清理数据」：执行记录占用统计与清记录（默认清理，不退出程序）
+        ipc::report::get_report_history_usage,
+        ipc::report::clear_report_history,
         ipc::report::get_report_export_plan,
         ipc::report::export_report_archive,
         // 导出之后那颗「打开位置」：打开系统文件管理器，落在**后端自己算出来的**那个目录
@@ -818,9 +821,9 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         // 壳读不到，所以出厂值从 `presets/client-defaults.toml` 的 `[Client]` 段递过去
         ipc::prefs::get_client_defaults,
         ipc::app::open_preset_folder,
-        // 清理确认框要显示的数据根（只读，不新建目录）
-        ipc::app::get_data_root,
-        // 清理数据（只清不卸）/ 卸载（可点名连数据一起清）—— 两条都清完就退
+        // 清理确认框要显示的数据根与整棵树占用（只读）
+        ipc::app::get_data_usage,
+        // 清理整个软件的数据（框里的二级入口）/ 卸载（可点名连数据一起清）—— 两条都清完就退
         ipc::app::clear_app_data,
         ipc::app::uninstall,
         ipc::prefs::set_postproc_prefs,
@@ -995,6 +998,8 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         // 报告页（与上面那份清单一字不差）
         ipc::report::get_report_list,
         ipc::report::get_report_detail,
+        ipc::report::get_report_history_usage,
+        ipc::report::clear_report_history,
         ipc::report::get_report_export_plan,
         ipc::report::export_report_archive,
         ipc::report::reveal_report_export,
@@ -1064,7 +1069,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::prefs::get_client_defaults,
         ipc::app::open_preset_folder,
         // 清理数据 / 卸载 —— 与上面那份清单一字不差
-        ipc::app::get_data_root,
+        ipc::app::get_data_usage,
         ipc::app::clear_app_data,
         ipc::app::uninstall,
         ipc::prefs::set_postproc_prefs,

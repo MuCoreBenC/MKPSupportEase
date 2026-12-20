@@ -297,6 +297,15 @@ pub fn invocation() -> Invocation {
     }
 }
 
+/// 管线步骤内部的子阶段耗时（当前 pass1 提供：`contact-index` / `main-scan` /
+/// `glue-prepare` / `glue-emit`）。
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StepPhaseFact {
+    pub id: &'static str,
+    pub elapsed_ms: u64,
+}
+
 /// 一条管线步骤的账。
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -306,6 +315,9 @@ pub struct PipelineStep {
     pub message: String,
     pub elapsed_ms: u64,
     pub status: PipelineStatus,
+    /// 步内子阶段耗时（新增可选键；旧记录没有 ⇒ 空数组不进 JSON）。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub phases: Vec<StepPhaseFact>,
     /// 这一步自报的多行事实（照旧版 `pipeline[].detail` 的形状：`\n` 分行，
     /// 报告页在步骤名下铺小字）。没有素材的步不写这个键。
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -348,6 +360,14 @@ impl PipelineStep {
             message: t.message.clone(),
             elapsed_ms: t.elapsed_ms,
             status,
+            phases: t
+                .phases
+                .iter()
+                .map(|p| StepPhaseFact {
+                    id: p.id,
+                    elapsed_ms: p.elapsed_ms,
+                })
+                .collect(),
             detail,
             detail_lines,
         }
@@ -804,6 +824,33 @@ pub struct DiagnosticsRecord {
 }
 
 /// 一份执行记录（`_meta.json`）。
+/// 一次无进度等待（看门狗早警 / 收尾汇总用）。
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgressStallFact {
+    pub step: String,
+    pub waited_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fraction: Option<f32>,
+}
+
+/// 本次处理的进度间隔统计（新增可选键；旧记录没有）。
+///
+/// 用于事后优化：`longestGapMs` 是全过程中相邻两条真实进度事件之间最长的空窗，
+/// `stalls` 是达到 2 分钟早警阈值时留下的现场（步骤 / 当时比例 / 已等待时长）。
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgressTimingRecord {
+    pub events: u64,
+    pub longest_gap_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub longest_gap_step: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub longest_gap_fraction: Option<f32>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub stalls: Vec<ProgressStallFact>,
+}
+
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Meta {
@@ -905,6 +952,9 @@ pub struct Meta {
     /// 本次处理的涂胶高度判定诊断（2026-12-20；旧记录没有此键）。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub diagnostics: Option<DiagnosticsRecord>,
+    /// 进度事件间隔 / 长等待摘要（2026-12-20；旧记录没有此键）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub progress_timing: Option<ProgressTimingRecord>,
     pub detail: Detail,
 }
 
@@ -2199,6 +2249,7 @@ mod tests {
                 message: "正在读取文件...".into(),
                 elapsed_ms: 96,
                 status: PipelineStatus::Complete,
+                phases: Vec::new(),
                 detail: Some("读取 909465 行".into()),
                 detail_lines: Some(vec![StepLine {
                     key: "report.line.readLines",
@@ -2228,6 +2279,7 @@ mod tests {
             boundary: None,
             kernel_snapshot: None,
             diagnostics: None,
+            progress_timing: None,
             detail: Detail {
                 actions: None,
                 debug: None,
@@ -2298,6 +2350,54 @@ mod tests {
         );
         assert!(v["detail"]["tower"]["towerLayers"].is_number());
         assert!(v["detail"]["slicer"]["nozzleDiameter"].is_number());
+    }
+
+    #[test]
+    fn pipeline_phases_and_progress_timing_serialize_as_optional_additions() {
+        let step = PipelineStep {
+            id: "pass1",
+            message: "第一遍扫描: 99%".into(),
+            elapsed_ms: 3074,
+            status: PipelineStatus::Complete,
+            phases: vec![
+                StepPhaseFact {
+                    id: "contact-index",
+                    elapsed_ms: 646,
+                },
+                StepPhaseFact {
+                    id: "glue-emit",
+                    elapsed_ms: 119,
+                },
+            ],
+            detail: None,
+            detail_lines: None,
+        };
+        let v = serde_json::to_value(&step).unwrap();
+        assert_eq!(v["phases"][0]["id"], "contact-index");
+        assert_eq!(v["phases"][0]["elapsedMs"], 646);
+        /* 没有子阶段的步骤不写空数组（旧记录形态不变） */
+        let old = PipelineStep {
+            phases: Vec::new(),
+            ..step
+        };
+        let ov = serde_json::to_value(&old).unwrap();
+        assert!(ov.get("phases").is_none());
+
+        let timing = ProgressTimingRecord {
+            events: 3,
+            longest_gap_ms: 120_000,
+            longest_gap_step: Some("pass1".into()),
+            longest_gap_fraction: Some(0.16),
+            stalls: vec![ProgressStallFact {
+                step: "pass1".into(),
+                waited_ms: 120_000,
+                fraction: Some(0.16),
+            }],
+        };
+        let tv = serde_json::to_value(&timing).unwrap();
+        assert_eq!(tv["longestGapMs"], 120_000);
+        assert_eq!(tv["longestGapStep"], "pass1");
+        assert_eq!(tv["stalls"][0]["waitedMs"], 120_000);
     }
 
     /// **内核三格是这一刻跑着的那一个**：版本取 `Cargo.toml` 唯一真值，
@@ -2408,6 +2508,7 @@ mod tests {
             relocation: None,
             kernel_snapshot: None,
             diagnostics: None,
+            progress_timing: None,
             detail: Detail {
                 actions: None,
                 debug: None,

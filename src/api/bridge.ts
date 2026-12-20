@@ -495,10 +495,11 @@ export const bridgeApi: MkpApi = {
   /* 重置后处理状态（设置页那一颗按钮）：先让钩子别等，再清界面状态 */
   resetPostProcessState: () => call('resetPostProcessState', 'reset_post_process_state'),
   /* 应用本体那三条（2026-10-17 两条 / 2026-11-01 加「清理数据」）：
-     「预设位置」打开目录；「清理数据」删数据、本体留着；「卸载」删本体、
-     `cleanData` 点名时连数据一起删。清理与卸载后端都是**删完就退**。 */
+     「预设位置」打开目录；「清理数据」框默认清执行记录（不退出），
+     框里二级入口才调 `clearAppData` 删整棵树并退出；「卸载」删本体、
+     `cleanData` 点名时连数据一起删（同样删完就退）。 */
   openPresetFolder: () => call('openPresetFolder', 'open_preset_folder'),
-  getDataRoot: () => call('getDataRoot', 'get_data_root'),
+  getDataUsage: () => call('getDataUsage', 'get_data_usage'),
   clearAppData: () => call<void>('clearAppData', 'clear_app_data'),
   uninstall: (cleanData) => call<void>('uninstall', 'uninstall', { cleanData }),
   /* 界面语言（2026-10-25）：落 locale 格；只换文案，不动任何业务判据 */
@@ -609,6 +610,9 @@ export const bridgeApi: MkpApi = {
   /* ——— 报告页：后处理执行报告与历史（读 gcode_history 的真账 + 一处导出写）——— */
   getReportList: () => call('getReportList', 'get_report_list'),
   getReportDetail: (id) => call('getReportDetail', 'get_report_detail', { id }),
+  getReportHistoryUsage: () => call('getReportHistoryUsage', 'get_report_history_usage'),
+  clearReportHistory: (keepRecentDays) =>
+    call('clearReportHistory', 'clear_report_history', { keepRecentDays }),
   getReportExportPlan: (id) => call('getReportExportPlan', 'get_report_export_plan', { id }),
   exportReportArchive: (id, dir, compress, overwrite) =>
     call('exportReportArchive', 'export_report_archive', { id, dir, compress, overwrite }),

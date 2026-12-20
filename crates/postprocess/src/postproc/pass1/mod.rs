@@ -188,6 +188,8 @@ pub struct Pass1Output {
     pub lines: Vec<String>,
     pub stats: ProcessStats,
     pub layer_index: HashMap<ZKey, LayerHeightIndex>,
+    /// pass1 内部子阶段耗时（接触区索引 / 主扫描 / 涂胶裁剪 / 涂胶发射）。
+    pub phase_timings: Vec<crate::pipeline::StepPhaseTiming>,
 }
 
 /// 笔从 `pen` 走到一条 `G0/G1` 的落点，返回（起点, 终点）。
@@ -256,16 +258,26 @@ pub fn first_pass(
     }
 
     /* 仅接触区涂胶：涂胶写在层开头，此刻上层模型挤出还没扫到，
-     * 所以主扫描之前先看一遍全文，按层建挤出索引。开关关着则一行都不扫。 */
+     * 所以主扫描之前先看一遍全文，按层建挤出索引。开关关着则一行都不扫。
+     * 这一遍在 150 万行/30 万圆弧的大文件上会花数秒~数十秒，必须回报进度并支持取消。 */
     let contact_region_only = ir_data.glue.contact_region_only;
+    let contact_index_started = std::time::Instant::now();
     let contact_index = if contact_region_only {
-        Some(contact_region::build_index(
+        let mut index_progress = |fraction: f64, message: String| {
+            /* 接触区索引占 pass1 步内进度的前半段（0..50%），主扫描占后半段。 */
+            progress(fraction.clamp(0.0, 1.0) * 50.0, message);
+        };
+        Some(contact_region::build_index_with_progress(
             content,
             ir_data.machine.nozzle_diameter,
-        ))
+            &mut index_progress,
+            cancel,
+            cancel_check_interval,
+        )?)
     } else {
         None
     };
+    let contact_index_ms = contact_index_started.elapsed().as_millis() as u64;
 
     let mut layer_height_index: HashMap<ZKey, LayerHeightIndex> = HashMap::new();
     let mut layer_feature_map: HashMap<ZKey, bool> = HashMap::new();
@@ -340,6 +352,9 @@ pub fn first_pass(
     let mut last_progress: i64 = -1;
     let mut z_height_values: Vec<f64> = Vec::new();
     let mut pending_lines: Vec<String> = Vec::new();
+    let mut glue_prepare_ms: u64 = 0;
+    let mut glue_emit_ms: u64 = 0;
+    let main_loop_started = std::time::Instant::now();
 
     let content_len = content.len();
 
@@ -524,7 +539,11 @@ pub fn first_pass(
         if i % 500 == 0 {
             let progress_pct = i as f64 / content_len as f64 * 100.0;
             if progress_pct as i64 != last_progress {
-                progress(progress_pct, format!("第一遍扫描: {:.0}%", progress_pct));
+                /* 主扫描占 pass1 步内进度的后半段（50..100%），前 50% 留给接触区预扫描。 */
+                progress(
+                    50.0 + progress_pct * 0.5,
+                    format!("第一遍扫描: {:.0}%", progress_pct),
+                );
                 last_progress = progress_pct as i64;
             }
         }
@@ -1431,6 +1450,7 @@ pub fn first_pass(
              * 边缘带支撑免抬：上一层支撑铺一张填过孔的覆盖图，余量够的段不让它抬。
              * 开关与阈值由 `edge_skip_params` 一处定案，`0` 是真实阈值。
              */
+            let glue_prepare_started = std::time::Instant::now();
             let under_cfg = if edge_skip_enabled && !prev_moves.is_empty() {
                 let support: Vec<(f64, f64, f64, f64)> = prev_moves
                     .iter()
@@ -1495,6 +1515,8 @@ pub fn first_pass(
                 None
             };
             let layer_iface: &edge_band::PathBlock = clipped_banded.as_ref().unwrap_or(base_iface);
+            glue_prepare_ms =
+                glue_prepare_ms.saturating_add(glue_prepare_started.elapsed().as_millis() as u64);
 
             // 底面涂胶：主涂胶前深拷贝 iface（write_glue_lines 会改输入）
             let mut bottom_glue_iface_copy: Option<edge_band::PathBlock> = None;
@@ -1510,6 +1532,7 @@ pub fn first_pass(
             }
 
             // 主涂胶
+            let glue_emit_started = std::time::Instant::now();
             emit_glue_block(
                 &mut sink,
                 layer_iface,
@@ -1546,6 +1569,8 @@ pub fn first_pass(
                         lines: buf.lines,
                     });
             }
+            glue_emit_ms =
+                glue_emit_ms.saturating_add(glue_emit_started.elapsed().as_millis() as u64);
 
             /* 原文空走行推算出来的笔尖定位点，角色是 GlueTravel：只算坐标，不判边界 */
             let pre_glue_xy = crate::postproc::offset::process_gcode_offset(
@@ -1659,10 +1684,36 @@ pub fn first_pass(
         stats.layer_height_max = max;
     }
 
+    let main_loop_ms = main_loop_started.elapsed().as_millis() as u64;
+    let main_scan_ms = main_loop_ms.saturating_sub(glue_prepare_ms.saturating_add(glue_emit_ms));
+    let mut phase_timings = Vec::new();
+    if contact_index_ms > 0 {
+        phase_timings.push(crate::pipeline::StepPhaseTiming {
+            id: "contact-index",
+            elapsed_ms: contact_index_ms,
+        });
+    }
+    phase_timings.push(crate::pipeline::StepPhaseTiming {
+        id: "main-scan",
+        elapsed_ms: main_scan_ms,
+    });
+    if glue_prepare_ms > 0 {
+        phase_timings.push(crate::pipeline::StepPhaseTiming {
+            id: "glue-prepare",
+            elapsed_ms: glue_prepare_ms,
+        });
+    }
+    if glue_emit_ms > 0 {
+        phase_timings.push(crate::pipeline::StepPhaseTiming {
+            id: "glue-emit",
+            elapsed_ms: glue_emit_ms,
+        });
+    }
     Ok(Pass1Output {
         lines: sink.lines,
         stats,
         layer_index: layer_height_index,
+        phase_timings,
     })
 }
 

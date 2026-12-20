@@ -59,7 +59,55 @@ fn preset_folder(app: &AppHandle) -> Result<PathBuf, AppError> {
     Ok(dir)
 }
 
-/// **清理数据**（2026-11-01，作者：「还有一个清理数据的，就是只清理不卸载」）：
+/// 数据根的只读占用统计（清理确认框用）：路径 + 整棵树当前占多少字节。
+///
+/// 界面拿它显示「数据根：… · 占用 …」，用户看得见清掉能腾出多少空间再决定。
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DataUsage {
+    pub root: String,
+    pub bytes: u64,
+}
+
+/// 递归数一棵树的实际文件字节（不跟符号链接；读不进去的条目跳过，不为一个坏项失败）。
+fn dir_bytes(path: &Path) -> u64 {
+    fn walk(dir: &Path) -> u64 {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return 0;
+        };
+        let mut sum: u64 = 0;
+        for entry in entries.flatten() {
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            if ft.is_symlink() {
+                continue;
+            }
+            if ft.is_dir() {
+                sum = sum.saturating_add(walk(&entry.path()));
+            } else if ft.is_file() {
+                if let Ok(meta) = entry.metadata() {
+                    sum = sum.saturating_add(meta.len());
+                }
+            }
+        }
+        sum
+    }
+    walk(path)
+}
+
+#[tauri::command]
+pub fn get_data_usage(app: AppHandle) -> Result<DataUsage, AppError> {
+    traced("getDataUsage", |_| {
+        let root = crate::fsx::paths::internal_root(&app)?;
+        Ok(DataUsage {
+            bytes: dir_bytes(&root),
+            root: root.display().to_string(),
+        })
+    })
+}
+
+/// **清理整个软件的数据**（2026-11-01，作者：「还有一个清理数据的，就是只清理不卸载」）：
 /// 把 `AppData` 那一整棵树删掉（预设、云端原文、归档、回收站、执行记录、备份账、
 /// 状态文件、日志），**程序本体留着**，然后退出。
 ///
@@ -70,6 +118,11 @@ fn preset_folder(app: &AppHandle) -> Result<PathBuf, AppError> {
 /// `catalog.json`（目录副本）。留着其中任何一样，"清理"就是不彻底 —— 用户重开发现
 /// 使用中指针还指着一份已经不存在的预设，比清空更难解释。
 ///
+/// # 与「清理执行记录」的分工（2026-12-20）
+///
+/// 「清理数据」框的默认清理是「清理执行记录」（只删 `user/gcode_history`，程序不退）；
+/// 这一条是框里的二级入口「清理整个软件的数据」，删整棵树并退出。
+///
 /// # 与「卸载」的分工
 ///
 /// 卸载删程序本体、默认不碰数据；这一条删数据、不碰本体。两条都**清完就退**。
@@ -78,13 +131,6 @@ fn preset_folder(app: &AppHandle) -> Result<PathBuf, AppError> {
 ///
 /// 原样报错带码（`E_SYS_CLEAR_DATA_001`）—— 删了一半比完全不删更难查，
 /// 所以不静默、也不假装成功。
-#[tauri::command]
-pub fn get_data_root(app: AppHandle) -> Result<String, AppError> {
-    Ok(crate::fsx::paths::internal_root(&app)?
-        .display()
-        .to_string())
-}
-
 #[tauri::command]
 pub async fn clear_app_data(app: AppHandle) -> Result<(), AppError> {
     traced("clearAppData", |_| {
@@ -247,4 +293,22 @@ fn macos_app_bundle(exe: &Path) -> Result<PathBuf, AppError> {
             AppError::io(messages::text("ui.ipc.app.037", &[]))
                 .with_detail(format!("E_SYS_UNINSTALL_001 {}", exe.display()))
         })
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::disallowed_methods)]
+
+    use super::*;
+
+    /// 占用统计把嵌套文件都算进去；不存在的目录算 0（不是错误）。
+    #[test]
+    fn dir_bytes_counts_nested_files() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("a/b")).unwrap();
+        std::fs::write(d.path().join("top.bin"), vec![b'x'; 10]).unwrap();
+        std::fs::write(d.path().join("a/b/deep.bin"), vec![b'y'; 20]).unwrap();
+        assert_eq!(dir_bytes(d.path()), 30);
+        assert_eq!(dir_bytes(&d.path().join("missing")), 0);
+    }
 }

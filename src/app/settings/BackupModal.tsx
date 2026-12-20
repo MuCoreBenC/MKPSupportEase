@@ -47,6 +47,7 @@ import { HeadNote, Modal, PageToggle } from '../../components/modal'
 import AutoHeight from '../../components/motion/AutoHeight'
 import { msg, useT, type Text } from '../../i18n'
 import { Btn } from '../ui/Controls'
+import { sizeText } from './sizeText'
 import s from './BackupModal.module.css'
 
 /** 恢复成功之后等多久再整窗重载（让"恢复完了"那句话来得及被看见） */
@@ -88,18 +89,6 @@ function PickCard({
       </span>
     </button>
   )
-}
-
-/**
- * 字节数写成人话（`5.2 MB`）。
- *
- * 备份能到几百 MB（执行归档三件套），所以到 GB 也往上走 —— 一位小数够了。
- */
-function sizeText(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`
-  return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`
 }
 
 /**

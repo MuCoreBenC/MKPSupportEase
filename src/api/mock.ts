@@ -19,6 +19,47 @@ import type { MaterialFacts, ReportBoundary } from './contract'
  */
 const demoLanded = new Set<string>()
 
+/**
+ * 演示用执行记录占用（设置页「清理数据」框预览）：日期相对今天生成，
+ * 最近 3 天里三条 + 更早两条 —— 开关切来切去时能看出保留 / 清理的分界。
+ * 清理从这份内存表里删，刷新页面回到初始。
+ */
+const demoHistorySeed = (): { day: string; records: number; bytes: number }[] => {
+  const dayOf = (back: number) => {
+    const d = new Date()
+    d.setDate(d.getDate() - back)
+    const p = (n: number) => String(n).padStart(2, '0')
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+  }
+  const rows: [number, number, number][] = [
+    [0, 8, 162 * 1024 * 1024],
+    [1, 5, 121 * 1024 * 1024],
+    [2, 3, 74 * 1024 * 1024],
+    [5, 9, 198 * 1024 * 1024],
+    [9, 4, 86 * 1024 * 1024],
+  ]
+  return rows.map(([back, records, bytes]) => ({ day: dayOf(back), records, bytes }))
+}
+const DEMO_KEEP_DAYS = 3
+let demoHistoryDays: { day: string; records: number; bytes: number }[] | null = null
+const demoHistory = () => (demoHistoryDays ??= demoHistorySeed())
+const demoHistoryUsage = () => {
+  const now = new Date()
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const days = demoHistory()
+    .map((row) => {
+      const diff = Math.round((today - new Date(`${row.day}T00:00:00`).getTime()) / 86_400_000)
+      return { ...row, keep: diff >= 0 && diff <= DEMO_KEEP_DAYS - 1 }
+    })
+    .sort((a, b) => (a.day < b.day ? 1 : -1))
+  return {
+    records: days.reduce((sum, d) => sum + d.records, 0),
+    bytes: days.reduce((sum, d) => sum + d.bytes, 0),
+    keepDays: DEMO_KEEP_DAYS,
+    days,
+  }
+}
+
 /*
  * **探针用的假后处理快照**（2026-10-18）。
  *
@@ -3458,6 +3499,29 @@ export const mockApi: MkpApi = {
     return reportDetail(id)
   },
 
+  /* 设置页「清理数据」框预览：演示用占用表（不碰真的 gcode_history） */
+  async getReportHistoryUsage() {
+    return demoHistoryUsage()
+  },
+
+  async clearReportHistory(keepRecentDays) {
+    const usage = demoHistoryUsage()
+    const keep = new Set(
+      keepRecentDays !== null && keepRecentDays > 0
+        ? usage.days.filter((d) => d.keep).map((d) => d.day)
+        : [],
+    )
+    const all = demoHistory()
+    const kept = all.filter((row) => keep.has(row.day))
+    const removed = all.filter((row) => !keep.has(row.day))
+    demoHistoryDays = kept
+    return {
+      keptRecords: kept.reduce((sum, r) => sum + r.records, 0),
+      removedRecords: removed.reduce((sum, r) => sum + r.records, 0),
+      removedBytes: removed.reduce((sum, r) => sum + r.bytes, 0),
+    }
+  },
+
   async getReportExportPlan(id) {
     return reportExportPlan(id)
   },
@@ -4149,8 +4213,11 @@ export const mockApi: MkpApi = {
     return '/Users/you/Library/Application Support/MKPSupportEase/presets-local'
   },
 
-  async getDataRoot() {
-    return '/Users/you/Library/Application Support/MKPSupportEase'
+  async getDataUsage() {
+    return {
+      root: '/Users/you/Library/Application Support/SupportEase',
+      bytes: demoHistoryUsage().bytes + 12 * 1024 * 1024,
+    }
   },
 
   async clearAppData() {

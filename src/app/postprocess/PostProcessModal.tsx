@@ -68,6 +68,14 @@ import { percentOf, stepName } from './steps'
 import { forgetChip, getChipRect, hasChipRect } from './morph'
 import { Dots, OutcomeGlyph } from './PostProcessChip'
 import { SETTLE_MS, useSmoothPercent } from './useSmoothPercent'
+import {
+  PROGRESS_IDLE_MS,
+  PROGRESS_STALL_MS,
+  estimateProgress,
+  formatSecondsParts,
+  recordProgressPoint,
+} from './progressEstimate'
+import type { ProgressEstimate, ProgressPoint } from './progressEstimate'
 import type { PostProcessRunView } from './usePostProcessRun'
 import { RelocateMaps, RelocateNote } from './RelocatePanel'
 import MaterialMismatchNote from './MaterialMismatchNote'
@@ -284,19 +292,29 @@ function printTimeText(sec: number): string {
 }
 
 /**
- * 「预计还需」：拿**已经跑了多久**按全局完成度外推。
- *
- * 起点只有"这一趟的开场事件被这一侧看见过"时才准（窗口开在半路 ⇒ 没有起点 ⇒ 不摆这一格，
- * 编一个比空着糟）；完成度太低时外推值会离谱（1% 时乘以 99），所以低于 5% 也不摆。
+ * 进度右侧那句话（2026-12-20 改版）：
+ * - 正常用**近期真实速率**估算「还需」；
+ * - 连续 15 秒没有新进度 → 改说「当前步骤已用时」，不再让剩余时间越等越长；
+ * - 连续 2 分钟没有新进度 → 说「仍在处理当前步骤，已等待 …」（不打断，看门狗 10 分钟才兜底取消）。
  */
-function etaText(sinceMs: number | null, percent: number): string | null {
-  if (sinceMs === null || percent < 5) return null
-  const left = ((Date.now() - sinceMs) * (100 - percent)) / percent
-  if (!Number.isFinite(left) || left <= 0) return null
-  const sec = Math.round(left / 1000)
+function progressStatusText(percent: number, est: ProgressEstimate): string | null {
+  const parts = formatSecondsParts
+  if (est.stalledMs >= PROGRESS_STALL_MS) {
+    const { m, s, sec } = parts(est.stalledMs)
+    return m > 0
+      ? t('postproc.progress.stalledMin', { m, s })
+      : t('postproc.progress.stalledSec', { n: sec })
+  }
+  if (est.stalledMs >= PROGRESS_IDLE_MS) {
+    const { m, s, sec } = parts(est.stepElapsedMs)
+    return m > 0
+      ? t('postproc.progress.stepElapsedMin', { m, s })
+      : t('postproc.progress.stepElapsedSec', { n: sec })
+  }
+  if (est.etaMs === null || percent < 5) return null
+  const { m, s, sec } = parts(est.etaMs)
   if (sec < 60) return t('postproc.eta.sec', { n: sec })
-  const m = Math.floor(sec / 60)
-  return t('postproc.eta.minSec', { m, s: sec - m * 60 })
+  return t('postproc.eta.minSec', { m, s: m > 0 ? s : 0 })
 }
 
 /* ---- 两组带题 facts（定稿的读数区：题名行 = 色点 + 题 + 发丝线） ---- */
@@ -1277,6 +1295,42 @@ export default function PostProcessModal({
 
   const finished = run?.finished ?? null
   const running = run !== null && finished === null
+  const progressPercent =
+    run?.progress == null ? 0 : percentOf(run.progress.step, run.progress.fractionInStep)
+
+  /* 进度时间线：只在真实百分比/步骤变化时记点；每秒 tick 用最新时间算 ETA 与停滞时长。 */
+  const paceRef = useRef<{
+    runKey: number | null
+    step: string | null
+    stepStartedAt: number
+    lastProgressAt: number | null
+    points: ProgressPoint[]
+  }>({ runKey: null, step: null, stepStartedAt: 0, lastProgressAt: null, points: [] })
+  useEffect(() => {
+    if (!running) return
+    const now = Date.now()
+    const step = run?.progress?.step ?? null
+    const p = paceRef.current
+    if (p.runKey !== view.sinceMs) {
+      p.runKey = view.sinceMs
+      p.step = step
+      p.stepStartedAt = now
+      p.lastProgressAt = now
+      p.points = recordProgressPoint([], now, progressPercent)
+      return
+    }
+    if (p.step !== step) {
+      p.step = step
+      p.stepStartedAt = now
+      /* 换步本身就是一次真实进展（哪怕边界处百分比相同，例如 54→54） */
+      p.lastProgressAt = now
+    }
+    const last = p.points[p.points.length - 1]
+    if (last === undefined || Math.abs(last.percent - progressPercent) > 1e-9) {
+      p.points = recordProgressPoint(p.points, now, progressPercent)
+      p.lastProgressAt = now
+    }
+  }, [running, progressPercent, run?.progress?.step, view.sinceMs])
   /**
    * 内核留下的警告（这一趟跑完才有）。
    *
@@ -1617,8 +1671,7 @@ export default function PostProcessModal({
 
   if (run === null || view.dismissed) return null
 
-  const percent =
-    run.progress === null ? 0 : percentOf(run.progress.step, run.progress.fractionInStep)
+  const percent = progressPercent
   /*
    * **条子不往回跳**（2026-10-18 作者：「我点击之后它又从 0% 开始了，没有从中断的
    * 百分比继续」）。
@@ -1630,7 +1683,15 @@ export default function PostProcessModal({
    * `max`，不是伪造）。
    */
   const shownPercent = answering === null ? percent : Math.max(percent, answering.from)
-  const eta = running ? etaText(view.sinceMs, percent) : null
+  const nowForPace = Date.now()
+  const paceEstimate = estimateProgress(
+    paceRef.current.points,
+    nowForPace,
+    percent,
+    paceRef.current.lastProgressAt,
+    paceRef.current.stepStartedAt === 0 ? nowForPace : paceRef.current.stepStartedAt,
+  )
+  const eta = running ? progressStatusText(percent, paceEstimate) : null
   const facts = run.facts
   /** 耗材情形那一问 / 那份归档（显示层只消费内核事实） */
   const materialFacts: MaterialFacts | null = facts?.materialFacts ?? null
