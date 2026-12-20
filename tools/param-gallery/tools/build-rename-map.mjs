@@ -166,7 +166,7 @@ async function main() {
   lines.push('## 说明');
   lines.push('');
   lines.push('- 本表与 `tools/param-gallery/` 示例图已纳入 git（`tools/param-gallery/RENAME-MAP.md`）；确认后再决定是否同步到 `presets/registry/param_registry.toml` 的 `label` / `desc` 与客户端文案。');
-  lines.push('- `涂胶稀疏比` 一项继续带矛盾说明：`glue_block.rs` 的 `step = 100 / ratio` 与注册表描述「100 只留首尾」相反，页面与演示按实现画。');
+  lines.push('- `小喷嘴涂胶：保留比例` 按内核 `glue_block.rs` 的 `step = 100 / ratio` 实现命名和解释（数值越大保留越多、0 也全留）；若以后改抽样公式为「越大越稀」，需同步改名称与描述。');
   lines.push('- 预留/停用参数保留建卡，文案标注「暂不生效」/「已停用」，不为了整齐而删除。');
   lines.push('');
 

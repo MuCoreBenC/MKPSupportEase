@@ -1,6 +1,6 @@
-toolhead.MKP_retract	收笔回抽：长度	gauge	retract	收笔时把笔里的料往回抽多少（填负数，例如 -10；越负抽得越多）。胶水漏得多时可以把数值调得更负一些。0 的含义注册表没写明，先按默认值用。	-
+toolhead.MKP_retract	收笔回抽：长度	gauge	retract	收笔时把笔里的料往回抽多少（填负数，例如 -10；越负抽得越多）。胶水漏得多时可以把数值调得更负一些。	-
 toolhead.MKP_retract_speed	收笔回抽：速度	gauge	retract	往回抽料那一下的速度（mm/s）。太快容易咬住料，太慢容易拉丝，不建议随意改。	-
-toolhead.MKP_extrude	收笔补料：长度	gauge	retract	收笔抽料后补回多少料（毫米）；填 0 会自动按『回抽长度 + 0.5』计算。平时只改『收笔回抽：长度』即可，这里会自动跟着变。	-
+toolhead.MKP_extrude	收笔补料：长度	gauge	retract	收笔抽料后补回多少料（毫米）；填 0 会自动按『收笔回抽：长度』的绝对值 + 0.5 计算。平时只改『收笔回抽：长度』即可，这里会自动跟着变。	-
 toolhead.MKP_extrude_speed	收笔补料：速度	gauge	retract	补回料那一下的速度（mm/s）。不建议设太快，容易挤不匀。	-
 toolhead.MKP_extrude_spread	补料分摊到擦料路	switch	retract	打开后，补回的料会分摊到擦料塔上的擦料移动里，不在笔尖原地堆成一团。	-
 toolhead.MKP_retract_at	回抽时机	enum	-	选择在换笔的哪一步回抽：起飞前、到达等待位时，或换笔完成之后。	-
@@ -32,7 +32,7 @@ wiping.fan_speed	风扇强度（PWM）	gauge	-	冷却风扇的强度，0–255�
 wiping.fast_tower_mode	擦料塔：层高与擦嘴方式	enum	-	选择擦料塔的层高和擦嘴方式：快速 = 用较大层高快速打完；跟随模型 = 跟模型层高走；自定义 = 用下面的自定义设置。	-
 wiping.glue_inter_model_lift_height	跨模型/空走：抬笔高度	height	raise	跨模型移动或涂胶段之间空走时，把笔抬高多少（毫米）。抬得太低会碰到已打好的模型。	-
 wiping.glue_pass_count	涂胶遍数	gauge	passes	同一块地方涂几遍。多涂几遍能防止漏涂，但耗时更久。	-
-wiping.glue_group_mode	涂胶分组：方式	enum	-	怎么把涂胶段并成组：全局聚类 = 按包围盒之间的间隙并组；内核顺序合并 = 按涂胶段的先后顺序合并。	-
+wiping.glue_group_mode	涂胶分组：方式	enum	-	怎么把涂胶段并成组：全局聚类 = 按涂胶段外框之间的空隙并组；顺序合并 = 按涂胶段出现的先后顺序并组。	-
 wiping.glue_group_gap	涂胶分组：并组间隙	gauge	-	两段涂胶相距小于这个间隙（毫米）时并成一组。只在『涂胶分组：方式』选全局聚类时有效。	-
 wiping.glue_group_speed_mode	分组变速：方式	enum	-	按每组涂胶的总长度改变移动速度：关闭 = 不变速；两档 = 长度超过起点后换成长组速度；线性 = 从起点到满速长度逐渐变快。	-
 wiping.glue_group_speed_threshold	分组变速：起点长度	gauge	-	组的总长度超过这个值（毫米）才开始换用『长组速度』。	-
