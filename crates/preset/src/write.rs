@@ -147,6 +147,7 @@ pub const EDITABLE_KEYS: &[(&str, &str)] = &[
     ("wiping", "glue_z_lift_height_first_layers"),
     ("wiping", "glue_inter_model_lift_height"),
     ("wiping", "glue_z_lift_speed"),
+    ("wiping", "glue_z_descend_speed"),
     ("wiping", "bed_glue_speed_mode"),
     ("wiping", "bed_glue_speed"),
     ("wiping", "glue_travel_speed_mode"),

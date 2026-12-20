@@ -460,7 +460,7 @@ fn flush_low_dwell(
     }
 }
 
-/// 涂胶速度（mm/min）：笔尖下降与涂胶 XY 共用这个 F。
+/// 涂胶速度（mm/min）：涂胶 XY 用这个 F。
 fn glue_feed_mm_min(ir_data: &Ir) -> f64 {
     ir_data.toolhead.max_speed * ir_data.wiping.small_feature_factor
 }
@@ -470,7 +470,17 @@ fn travel_feed_mm_min(ir_data: &Ir) -> f64 {
     ir_data.machine.travel_speed * super::MM_PER_MINUTE
 }
 
-/// 向上抬升 Z 的速度（mm/min）：独立参数 `Glue.ZLiftSpeed`，0 回落空驶速度。
+/// 下降到支撑面的 Z 速度（mm/min）：独立参数 `Glue.ZDescendSpeed`（mm/s），0 跟随涂胶速度。
+fn descend_feed_mm_min(ir_data: &Ir) -> f64 {
+    let speed = ir_data.glue.z_descend_speed;
+    if speed > 0.0 {
+        speed * super::MM_PER_MINUTE
+    } else {
+        glue_feed_mm_min(ir_data)
+    }
+}
+
+/// 离开支撑面向上的抬起 Z 速度（mm/min）：独立参数 `Glue.ZLiftSpeed`，0 回落空驶速度。
 fn lift_feed_mm_min(ir_data: &Ir) -> f64 {
     let speed = ir_data.glue.z_lift_speed;
     if speed > 0.0 {
@@ -505,14 +515,31 @@ fn hop_for_travel(sink: &mut LineSink, pen: &mut PenController, ir_data: &Ir) {
     emit_travel_f(sink, ir_data);
 }
 
-/// 进入涂胶目标档：先切涂胶速度 F 再下降（避免继承空驶 F42000），随后涂胶 XY 共用同一 F。
-fn reach_for_glue(sink: &mut LineSink, pen: &mut PenController, target: GlueTarget, ir_data: &Ir) {
-    let reach = pen.reach(target);
-    if reach.z.is_some() || reach.entered_from_travel {
-        sink.push_str(&format!("G1 F{}", format_speed(glue_feed_mm_min(ir_data))));
+/// 发一次 Z 移动：向下用下降速度、向上用抬起速度；若随后要在目标高度涂胶，
+/// 与涂胶速度不同则切回涂胶速度。
+fn emit_z_with_speed(sink: &mut LineSink, ir_data: &Ir, from_z: f64, to_z: f64) {
+    let z_feed = if to_z < from_z - 1e-9 {
+        descend_feed_mm_min(ir_data)
+    } else {
+        lift_feed_mm_min(ir_data)
+    };
+    sink.push_str(&format!("G1 F{}", format_speed(z_feed)));
+    sink.push_str(&format!("G1 Z{}", format_z(to_z)));
+    let glue = glue_feed_mm_min(ir_data);
+    if (z_feed - glue).abs() > 1e-6 {
+        emit_glue_f(sink, ir_data);
     }
+}
+
+/// 进入涂胶目标档：按方向切对应的 Z 速度（下降用下降速度、向上用抬起速度），
+/// 移动完成后恢复涂胶速度给 XY 涂胶用（与 Z 速度相同则不重复发 F）。
+fn reach_for_glue(sink: &mut LineSink, pen: &mut PenController, target: GlueTarget, ir_data: &Ir) {
+    let before = pen.current_z();
+    let reach = pen.reach(target);
     if let Some(z) = reach.z {
-        sink.push_str(&format!("G1 Z{}", format_z(z)));
+        emit_z_with_speed(sink, ir_data, before, z);
+    } else if reach.entered_from_travel {
+        emit_glue_f(sink, ir_data);
     }
 }
 
@@ -1433,8 +1460,7 @@ pub(crate) fn emit_glue_block(
             let prime_iface = seg;
             let mut revit_target = first_glue_target(seg_facts, &params);
             let mut revit_z = heights.target_z(revit_target);
-            emit_glue_f(sink, ir_data);
-            sink.push_str(&format!("G1 Z{}", format_z(revit_z)));
+            emit_z_with_speed(sink, ir_data, pen.current_z(), revit_z);
             let mut target_length = ir_data.prime.length;
             if target_length < 20.0 {
                 target_length = 100.0;
@@ -1452,9 +1478,10 @@ pub(crate) fn emit_glue_block(
                         let tz = decide_target(f, &params);
                         let z = heights.target_z(tz);
                         if tz != revit_target || (revit_z - z).abs() > 1e-9 {
+                            let from_z = revit_z;
                             revit_target = tz;
                             revit_z = z;
-                            sink.push_str(&format!("G1 Z{}", format_z(revit_z)));
+                            emit_z_with_speed(sink, ir_data, from_z, revit_z);
                         }
                     }
                 }
@@ -2572,6 +2599,51 @@ mod continuity_tests {
         assert!(
             !emit(&iface).iter().any(|l| l.starts_with("G4 P")),
             "dwell_ms=None 时不输出 G4"
+        );
+    }
+
+    #[test]
+    fn descend_and_lift_speeds_are_independent() {
+        let mut ir = test_ir();
+        ir.toolhead.max_speed = 3000.0; /* 50 mm/s */
+        ir.wiping.small_feature_factor = 1.0;
+        ir.glue.z_descend_speed = 30.0; /* F1800 */
+        ir.glue.z_lift_speed = 80.0; /* F4800 */
+        let heights = test_heights(&ir);
+        let mut pen = PenController::new(PenState::Travel, heights.travel_z, heights);
+        let mut sink = LineSink::default();
+        /* 从空驶高度下降到涂胶高度：下降用 descend，随后恢复涂胶 F */
+        reach_for_glue(&mut sink, &mut pen, GlueTarget::Land, &ir);
+        assert_eq!(
+            sink.lines,
+            vec![
+                "G1 F1800.0".to_string(),
+                format!("G1 Z{}", format_z(heights.land_z)),
+                "G1 F3000.0".to_string(),
+            ]
+        );
+        /* 从低位抬到中间档：向上用 lift，随后恢复涂胶 F */
+        sink.lines.clear();
+        reach_for_glue(&mut sink, &mut pen, GlueTarget::Middle, &ir);
+        assert_eq!(
+            sink.lines,
+            vec![
+                "G1 F4800.0".to_string(),
+                format!("G1 Z{}", format_z(heights.middle_z)),
+                "G1 F3000.0".to_string(),
+            ]
+        );
+        /* 0 = 跟随涂胶速度，不重复发 F */
+        ir.glue.z_descend_speed = 0.0;
+        let mut pen2 = PenController::new(PenState::Travel, heights.travel_z, heights);
+        let mut sink2 = LineSink::default();
+        reach_for_glue(&mut sink2, &mut pen2, GlueTarget::Land, &ir);
+        assert_eq!(
+            sink2.lines,
+            vec![
+                "G1 F3000.0".to_string(),
+                format!("G1 Z{}", format_z(heights.land_z)),
+            ]
         );
     }
 }

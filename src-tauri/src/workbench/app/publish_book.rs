@@ -221,41 +221,14 @@ pub fn tag_of_catalog(text: &str) -> Result<Option<String>, AppError> {
 /// 无任何目录/账本信号时返回 `None`（真正未知，不编一个号）。
 pub fn next_publish_tag(delivery_root: &Path) -> Option<String> {
     let book = load(delivery_root).ok().flatten();
-    let catalog = std::fs::read(delivery_root.join("catalog.json"))
-        .ok()
-        .and_then(|b| crate::runtime::Catalog::parse(&b).ok());
+    let raw = std::fs::read(delivery_root.join("catalog.json")).ok();
+    let catalog = raw
+        .as_deref()
+        .and_then(|b| crate::runtime::Catalog::parse(b).ok());
     if book.is_none() && catalog.is_none() {
         return None;
     }
-    let mut seen: Vec<String> = Vec::new();
-    if let Some(book) = book.as_ref() {
-        seen.extend(book.entries.iter().map(|e| e.tag.clone()));
-        if let Some(t) = book.latest_tag.as_ref() {
-            if !seen.contains(t) {
-                seen.push(t.clone());
-            }
-        }
-    }
-    /* 目录里已算出本代批次版本且账本还没记上 ⇒ 发布它就是这一号（与资产条目对齐）。 */
-    if let Some(cat) = catalog.as_ref() {
-        if let Some(version) = crate::runtime::asset_release::next_batch_version(cat) {
-            let candidate = crate::runtime::asset_release::tag_of(
-                crate::runtime::catalog::AssetKind::Mkp,
-                &version,
-            );
-            if !seen.iter().any(|t| t == &candidate) {
-                return Some(candidate);
-            }
-        }
-    }
-    /* 其余情况（同批次仅元数据变化 / 准备下一批）在当前基准系列内递增。 */
-    let mut all_tags = seen;
-    if let Some(cat) = catalog.as_ref() {
-        all_tags.extend(cat.asset_releases.iter().map(|r| r.tag.clone()));
-    }
-    Some(crate::runtime::asset_release::next_line_tag(
-        all_tags.iter().map(String::as_str),
-    ))
+    super::release_state::derive(book.as_ref(), catalog.as_ref(), raw.as_deref()).next_publish_tag
 }
 
 #[cfg(test)]
@@ -401,5 +374,51 @@ mod tests {
     fn next_publish_tag_is_unknown_without_any_signal() {
         let d = tmp();
         assert_eq!(next_publish_tag(d.path()), None);
+    }
+
+    #[test]
+    fn next_publish_tag_never_goes_backwards_when_catalog_lags() {
+        let d = tmp();
+        let base = crate::runtime::asset_release::current_release_base();
+        let mut book = Book::new_line(DEFAULT_LINE);
+        book.record(format!("preset-v{base}.1"), "h1", "t1")
+            .unwrap();
+        book.record(format!("preset-v{base}.5"), "h5", "t5")
+            .unwrap();
+        save(d.path(), &book).unwrap();
+        /* 目录索引停在 .1 且文件内容已变 ⇒ next_batch_version 会算出 .2（旧号） */
+        let catalog = serde_json::json!({
+            "catalogSchema": 1,
+            "revision": "r1",
+            "catalogId": "support-ease",
+            "publishedAt": "2026-12-20T00:00:00Z",
+            "files": [{
+                "kind": "mkp_preset",
+                "fileName": "A1-fast.toml",
+                "path": "delivery/mkp/presets/A1-fast.toml",
+                "machineId": "A1",
+                "versionId": "FAST",
+                "sha256": "m-new"
+            }],
+            "assetReleases": [{
+                "assetKind": "mkp",
+                "assetKey": "A1/FAST",
+                "tag": format!("preset-v{base}.1"),
+                "version": format!("{base}.1"),
+                "commitSha": "c",
+                "sha256": "m-old",
+                "publishedAt": "2026-12-20T00:00:00Z"
+            }]
+        });
+        crate::fsx::atomic::atomic_write(
+            &d.path().join("catalog.json"),
+            serde_json::to_vec(&catalog).unwrap().as_slice(),
+        )
+        .unwrap();
+        assert_eq!(
+            next_publish_tag(d.path()).as_deref(),
+            Some(format!("preset-v{base}.6").as_str()),
+            "账本已到 .5 时目录算出的 .2 是旧号，必须继续递增到 .6，不能倒退回旧号"
+        );
     }
 }

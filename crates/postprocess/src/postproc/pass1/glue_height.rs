@@ -121,6 +121,10 @@ impl PenController {
         self.state
     }
 
+    pub(crate) fn current_z(&self) -> f64 {
+        self.z
+    }
+
     /// 只在笔不在空驶高度时抬到 `Hop`（= `Middle`）；已经在 `Hop` 或 `Travel` 就不动。
     pub(crate) fn lift_for_travel(&mut self) -> Option<f64> {
         match self.state {

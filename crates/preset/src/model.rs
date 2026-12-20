@@ -251,9 +251,12 @@ pub struct WipingConfig {
     pub glue_z_lift_height_first_layers: f64,
     #[serde(default)]
     pub glue_inter_model_lift_height: f64,
-    /// 向上抬升速度（mm/s）；0 回落默认 70。下降仍用涂胶速度。
+    /// 离开支撑面向上的抬起速度（mm/s）；0 回落默认 70。
     #[serde(default)]
     pub glue_z_lift_speed: f64,
+    /// 下降到支撑面的 Z 速度（mm/s）；0 回落默认 50。
+    #[serde(default)]
+    pub glue_z_descend_speed: f64,
     /* ---- 预涂胶（2026-11-05 新增，作者：预涂胶速度/段间横移/预热温度/等待/擦笔占位） ---- */
     /// 预涂胶速度档：`follow`（跟随机型移动速度）/ `glue`（涂胶速度限制）/ `custom`。
     #[serde(default)]

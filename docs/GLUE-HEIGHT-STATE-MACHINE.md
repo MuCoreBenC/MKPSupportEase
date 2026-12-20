@@ -1,6 +1,6 @@
 # 涂胶高度统一状态机（2026-12-19，2026-12-20 补路径连续性/行级来源，2026-12-20 三档收敛）
 
-> **2026-12-20 起三档化（以此为准）**：`GlueTarget` 收敛为 `Land` / `Middle`；`GlueHeights` 为 `land_z` / `middle_z` / `travel_z`。`Land = 支撑层顶 + toolhead.z_offset`（不再叠加 `glue_z_offset` 下压）；`Middle = Land + inter_model_lift_height`（压模型、边缘带、段间/跨模型空驶共用）；`Travel` 沿用现有安全高度计算。旧的 `EdgeLift` / `ModelLift` 独立高度与 `EdgeLift` 参数退役；`glue_height.rs` 的 `decide_target` 只看 `glue_over_model`（收紧口径）与边缘带/支撑免抬。下方 2026-12-19 的 `EdgeLift/ModelLift` 描述为历史记录。
+> **2026-12-20 起三档化（以此为准）**：`GlueTarget` 收敛为 `Land` / `Middle`；`GlueHeights` 为 `land_z` / `middle_z` / `travel_z`。`Land = 支撑层顶 + toolhead.z_offset`（不再叠加 `glue_z_offset` 下压）；`Middle = Land + inter_model_lift_height`（压模型、边缘带、段间/跨模型空驶共用）；`Travel` 沿用现有安全高度计算。旧的 `EdgeLift` / `ModelLift` 独立高度与 `EdgeLift` 参数退役；`glue_height.rs` 的 `decide_target` 只看 `glue_over_model`（收紧口径）与边缘带/支撑免抬。速度拆为两个独立参数：`Glue.ZDescendSpeed`（下降到支撑面，默认 50=涂胶速度，0=跟随涂胶速度）与 `Glue.ZLiftSpeed`（离开支撑面向上的抬起速度，默认 70）。下方 2026-12-19 的 `EdgeLift/ModelLift` 描述为历史记录。
 
 > 状态：**已落地（M1–M4）并完成三份 51968.2 样本逐块验收（M5）；2026-12-20 补两项独立修复：
 > 转移空走保留 G2/G3 圆弧 + clip_iface 完整保留补走线，以及行级 `PathSource` 仅对 Support ironing 免除 over_model。**

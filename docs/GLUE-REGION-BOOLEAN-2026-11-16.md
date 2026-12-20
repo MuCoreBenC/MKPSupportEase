@@ -127,7 +127,7 @@
 - **涂胶三档高度（2026-12-20）**：高度统一收敛为三档——① 涂胶高度 `Land` = 支撑层顶 + 工具头 `ZOffset`（去掉已退役的 `toolhead.glue_z_offset` 额外下压，旧预设仍可读但不生效）；② 中间抬升 `Middle` = `Land + Glue.InterModelLiftHeight`（建议 2~3mm），压模型、边缘带与段间/跨模型空驶共用；③ 安全平飞 `Travel` = 收笔/换笔/装笔用的计算高度（沿用 `ZLiftHeight` / 前 3 层叠加）。塔到模型的高度 `tower.safe_z_offset` 独立沿用。旧的独立 `EdgeLift` 高度档退役，长面边缘带启用时抬到 `Middle`。
 - **小面永不判边缘**：`edge_band` 的 ≤2.0mm 极短段与「没有里面」的薄块/单线环判据与开关无关——无论接触区或边缘带开关开不开都不算边缘、留在低位；长面外沿仍抬到 `Middle`。
 - **压模型与跨模型空驶拆口径**：涂胶行用收紧口径（胶线中心线与模型胶囊真实重叠才抬 `Middle`，避免旁边模型墙让正常小接触面悬空）；空驶/跨越用宽口径（同层、下层、旁边模型都算），段间/组间空驶一律先抬到 `Middle` 再横移。`PathSource::SupportIroning` 仍免压模型抬升。
-- **下降/抬起速度**：下降 Z 前先切涂胶速度 F（不再继承空驶 F42000）；新增参数 `wiping.glue_z_lift_speed`（`Glue.ZLiftSpeed`，mm/s，默认 70）用于所有向上抬升 Z，随后横移再切回空驶速度。
+- **下降/抬起速度**：新增 `wiping.glue_z_descend_speed`（`Glue.ZDescendSpeed`，mm/s，默认 50=当前涂胶速度，0=跟随涂胶速度），用于所有向下到支撑面/涂胶高度的 Z 移动；新增 `wiping.glue_z_lift_speed`（`Glue.ZLiftSpeed`，mm/s，默认 70）用于离开支撑面向上的抬起 Z；Z 移动完成后按需切回涂胶速度，随后横移再切回空驶速度。
 - **小面积低位停留（2026-12-19）**：新增 `wiping.glue_small_area_dwell_seconds`（默认 0 = 关，单位秒）与 `wiping.glue_small_area_dwell_max_length`（默认 2.0mm）。仅在接触区开启且秒数 > 0 时，对「低位（normal 档）涂胶长度 ≤ 上限」的小段，在最后一个低位涂胶点、离开低位（抬笔/跳转/段尾）之前输出 `G4 P<毫秒> ; 小面积低位停留 <秒>s`；笔保持低位不先抬，组末等待仍按原「先抬再等」语义。默认 0 与关闭开关时输出逐字节不变。
 - **lab 高度着色与面片标识**：`glueLab/height.ts` 按 normal/raised/up 分 low/raised/high 并统计低位占比；`glueLab/faces.ts` 用同一连通口径画当前层支撑面面片（同面同色 + 编号）；`tools/gcode-lab` 层视图新增「高度着色 / 隐藏抬高 / 面片」按钮。`parse.ts` 在 `;MKP_BEGIN paint` 处重置 travel 状态（修掉 `M204 S10000` 跨块粘滞导致长度 0.00mm），`segmentInfos` 增加内核注释同口径 `kernelLengthMm`，`parseGroupMarks` 只在 lab 实算明显小于注释时报 length-mismatch（消除误报的「注释异常」）。
 - **内缩量未加**：本开关只用半线宽判接触，没加 XY 校准误差的内缩——那是 §9 的未决项，需要时另开参数。模型包围盒外扩一圈的功能本轮**先不做参数**，按用户选择先修上述两项基础问题；未来方向是参数默认 `0`，可选读取当前层支撑线宽或自定义外扩量。

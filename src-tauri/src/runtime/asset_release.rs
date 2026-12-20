@@ -537,6 +537,22 @@ pub fn build_releases_for_publish(
     commit_sha: &str,
     published_at: &str,
 ) -> Vec<AssetRelease> {
+    build_releases_for_publish_with_tag(catalog, commit_sha, published_at, None)
+}
+
+/// 与 [`build_releases_for_publish`] 同口径，但允许传入发布事务**已分配的批次 Tag**。
+///
+/// 发布链必须用它：`assigned_tag` 来自账本+目录统一规划（例如账本已到 `.2`、目录只到
+/// `.1`，本次发布是 `.3`），catalog 的 `assetReleases` 必须使用同一个号，不能自己按
+/// 目录 max+1 再算一遍（那样会落后 `号` 甚至覆盖旧批次）。
+/// - 只接受严格大于现有 MKP 系列最大值的 `assigned_tag`；否则自动回退到当前 catalog
+///   的下一个系列（永不覆盖、永不回退）。
+pub fn build_releases_for_publish_with_tag(
+    catalog: &super::catalog::Catalog,
+    commit_sha: &str,
+    published_at: &str,
+    assigned_tag: Option<&str>,
+) -> Vec<AssetRelease> {
     use super::catalog::{AssetKind, CatalogFile};
 
     let base = current_release_base();
@@ -578,14 +594,26 @@ pub fn build_releases_for_publish(
         })
         .collect();
     if !changed_mkp.is_empty() {
-        let series = next_series_for_base(&out, &base);
-        let version = format!("{base}.{series}");
+        /* 优先用发布事务已分配的 Tag；但它必须严格大于现有系列最大值（防覆盖/防回退）。 */
+        let max_series = next_series_for_base(&out, &base).saturating_sub(1);
+        let assigned_version = assigned_tag
+            .and_then(|t| t.strip_prefix(MKP_TAG_PREFIX))
+            .filter(|v| parse_mkp_version(v).is_some_and(|(b, n)| b == base && n > max_series));
+        let (version, tag) = match assigned_version {
+            Some(v) => (v.to_owned(), tag_of(AssetKind::Mkp, v)),
+            None => {
+                let series = next_series_for_base(&out, &base);
+                let version = format!("{base}.{series}");
+                let tag = tag_of(AssetKind::Mkp, &version);
+                (version, tag)
+            }
+        };
         for (key, sha) in changed_mkp {
             out.push(make_release(
                 AssetKind::Mkp,
                 key,
                 version.clone(),
-                tag_of(AssetKind::Mkp, &version),
+                tag.clone(),
                 commit_sha,
                 sha,
                 published_at,
@@ -1256,5 +1284,54 @@ mod tests {
             compare_version(Mkp, "0.0.20.8", "0.0.20.8"),
             std::cmp::Ordering::Equal
         );
+    }
+
+    #[test]
+    fn assigned_tag_is_used_and_never_moves_backwards() {
+        use crate::runtime::catalog::{kind, Catalog, CatalogFile};
+        let base = current_release_base();
+        let file = CatalogFile {
+            kind: kind::PRESET.to_owned(),
+            file_name: "A1-fast.toml".to_owned(),
+            path: "delivery/mkp/presets/A1-fast.toml".to_owned(),
+            machine_id: "A1".to_owned(),
+            version_id: "FAST".to_owned(),
+            sha256: Some("m-new".to_owned()),
+            size: Some(10),
+            ..Default::default()
+        };
+        let mut c = Catalog {
+            files: vec![file],
+            ..Default::default()
+        };
+        c.asset_releases = vec![make_release(
+            AssetKind::Mkp,
+            "A1/FAST",
+            format!("{base}.0"),
+            tag_of(AssetKind::Mkp, &format!("{base}.0")),
+            "c0",
+            "m-old",
+            "t0",
+            Some(base.clone()),
+            None,
+        )];
+        let assigned = format!("preset-v{base}.3");
+        let out = build_releases_for_publish_with_tag(&c, "c1", "t1", Some(&assigned));
+        let new_rel = out
+            .iter()
+            .find(|r| r.asset_kind == AssetKind::Mkp && r.sha256 == "m-new")
+            .expect("应追加新内容条目");
+        assert_eq!(new_rel.tag, assigned, "发布事务分配的 Tag 必须原样写进目录");
+        assert_eq!(new_rel.version, format!("{base}.3"));
+
+        /* 传入旧号（等于现有 max）必须被拒绝并自动往后推进，不能覆盖旧批次 */
+        let stale = format!("preset-v{base}.0");
+        let out2 = build_releases_for_publish_with_tag(&c, "c1", "t1", Some(&stale));
+        let new_rel2 = out2
+            .iter()
+            .find(|r| r.asset_kind == AssetKind::Mkp && r.sha256 == "m-new")
+            .expect("应追加新内容条目");
+        assert_eq!(new_rel2.version, format!("{base}.1"));
+        assert_ne!(new_rel2.tag, stale);
     }
 }

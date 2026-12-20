@@ -383,6 +383,10 @@ pub fn build(
     if ir.glue.z_lift_speed <= 0.0 {
         ir.glue.z_lift_speed = reg_float(&defaults, "GlueZLiftSpeed", 70.0);
     }
+    ir.glue.z_descend_speed = cfg.wiping.glue_z_descend_speed;
+    if ir.glue.z_descend_speed <= 0.0 {
+        ir.glue.z_descend_speed = reg_float(&defaults, "GlueZDescendSpeed", 50.0);
+    }
     /* 换笔脱层高度：0 当「没写」处理，回落注册表默认 1.0 —— 与上面三条同一条规矩 */
     ir.glue.swap_hop_height = cfg.wiping.swap_hop_height;
     if ir.glue.swap_hop_height <= 0.0 {

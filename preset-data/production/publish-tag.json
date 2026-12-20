@@ -25,10 +25,10 @@
     },
     {
       "tag": "preset-v0.0.20.3",
-      "contentDigest": "2425160de233b154a12d4bfd25dab647e16986cfce137b7357c92f1aa6315cb4",
+      "contentDigest": "d1746d9ae9f5bde379c23cca47a200fbc8b8908790f2b29b2c2b162be837cdc4",
       "publishedAt": "2026-12-20T07:36:51Z"
     }
   ],
-  "catalogHash": "2425160de233b154a12d4bfd25dab647e16986cfce137b7357c92f1aa6315cb4",
+  "catalogHash": "d1746d9ae9f5bde379c23cca47a200fbc8b8908790f2b29b2c2b162be837cdc4",
   "commitSha": "c193e2eb4d24b9c360cf9cc2f311cf0d142f151b"
 }

@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "8cdc836bc64e0571",
+  "revision": "462e88a6a82574d2",
   "publishedAt": "2026-12-20T07:36:51Z",
   "brands": [
     {
@@ -2727,15 +2727,15 @@
         "configKey": "GlueZLiftSpeed",
         "tomlKey": "glue_z_lift_speed",
         "jsonKey": "glue_z_lift_speed",
-        "label": "抬起速度",
-        "labelEn": "Lift speed",
-        "labelJa": "持ち上げ速度",
-        "labelTw": "抬起速度",
-        "desc": "笔向上抬起的 Z 速度（毫米/秒）。可以设得比下降快；下降使用涂胶速度。",
-        "descEn": "Z speed when lifting the pen (mm/s). Can be faster than descending; descending uses the glue speed.",
-        "descJa": "ペンを持ち上げる Z 速度（mm/s）。下降は塗布速度を使います。",
-        "descTw": "筆向上抬起的 Z 速度（毫米/秒）。可設得比下降快；下降使用塗膠速度。",
-        "tomlComment": "抬起速度(mm/s) 范围:5~500",
+        "label": "离开支撑面：抬起速度",
+        "labelEn": "Lift-off speed",
+        "labelJa": "支持面から離れる持ち上げ速度",
+        "labelTw": "離開支撐面：抬起速度",
+        "desc": "笔离开支撑面、向上抬起的 Z 速度（毫米/秒）。可设得比下降到支撑面的速度更快。",
+        "descEn": "Z speed when the pen lifts upward off the support surface (mm/s). Can be faster than the descent-to-support speed.",
+        "descJa": "支持面から離れてペンを持ち上げる Z 速度（mm/s）。支持面へ下降する速度より速くできます。",
+        "descTw": "筆離開支撐面、向上抬起的 Z 速度（毫米/秒）。可設得比下降到支撐面的速度快。",
+        "tomlComment": "离开支撑面：抬起速度(mm/s) 范围:5~500",
         "valueType": "float",
         "uiComponent": "number",
         "defaultValue": 70,
@@ -2746,6 +2746,48 @@
           "sectionId": "glue_params"
         },
         "min": 5.0,
+        "max": 500.0,
+        "step": 5.0,
+        "unit": "mm/s",
+        "parentKey": null,
+        "showWhen": null,
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
+        "serialization": null
+      },
+      {
+        "key": "wiping.glue_z_descend_speed",
+        "configKey": "GlueZDescendSpeed",
+        "tomlKey": "glue_z_descend_speed",
+        "jsonKey": "glue_z_descend_speed",
+        "label": "下降到支撑面：速度",
+        "labelEn": "Descent-to-support speed",
+        "labelJa": "支持面への下降速度",
+        "labelTw": "下降到支撐面：速度",
+        "desc": "笔从上方下降到支撑面（涂胶面）的 Z 速度（毫米/秒）。设为 0 时跟随涂胶速度。",
+        "descEn": "Z speed when descending from above onto the support surface (mm/s). 0 follows the glue speed.",
+        "descJa": "上方から支持面（塗布面）へ下降する Z 速度（mm/s）。0 は塗布速度に従います。",
+        "descTw": "筆從上方下降到支撐面（塗膠面）的 Z 速度（毫米/秒）。設為 0 時跟隨塗膠速度。",
+        "tomlComment": "下降到支撑面速度(mm/s) 范围:0~500",
+        "valueType": "float",
+        "uiComponent": "number",
+        "defaultValue": 50,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 2.89,
+          "sectionId": "glue_params"
+        },
+        "min": 0.0,
         "max": 500.0,
         "step": 5.0,
         "unit": "mm/s",
@@ -8262,6 +8304,10 @@
                 "paramKey": "wiping.glue_z_lift_speed"
               },
               {
+                "id": "item_wiping_glue_z_descend_speed",
+                "paramKey": "wiping.glue_z_descend_speed"
+              },
+              {
                 "id": "item_wiping_bed_glue_speed_mode",
                 "paramKey": "wiping.bed_glue_speed_mode"
               },
@@ -8450,8 +8496,8 @@
       "path": "delivery/mkp/presets/A1-standard.toml",
       "machineId": "A1",
       "versionId": "STANDARD",
-      "sha256": "7e6a04aeb0f87ce5bf3bb8efeb964ad70cb8750cf488d0b43d820a696c379dff",
-      "size": 6993
+      "sha256": "490297b656ca639667fcc3931fb094e897a0e7b772c3b26fb1315b075cc11061",
+      "size": 7083
     },
     {
       "kind": "mkp_preset",
@@ -8459,8 +8505,8 @@
       "path": "delivery/mkp/presets/A1-fast260326.toml",
       "machineId": "A1",
       "versionId": "FAST260326",
-      "sha256": "353f1b2f8976bc4273c38f6545869fd0cf6a931f6198cbc9cb650576bbe3d6af",
-      "size": 6998
+      "sha256": "659a6675ad130ee3f403570ad0f283b78cfce1b8f70d0f31329a39719d008369",
+      "size": 7088
     },
     {
       "kind": "mkp_preset",
@@ -8468,8 +8514,8 @@
       "path": "delivery/mkp/presets/A1-fast261111.toml",
       "machineId": "A1",
       "versionId": "FAST261111",
-      "sha256": "d3857bc6a819a79967cbde6b50310baa47079556792e2db73d88af23740f2507",
-      "size": 7000
+      "sha256": "c1c1736b4ec56d886a85cbbff1cf219a0b58d5f8f1b06b6c7fa953a1892495bc",
+      "size": 7090
     },
     {
       "kind": "mkp_preset",
@@ -8477,8 +8523,8 @@
       "path": "delivery/mkp/presets/A1_MINI-standard.toml",
       "machineId": "A1_MINI",
       "versionId": "STANDARD",
-      "sha256": "d9cdbf639644cad549d585d24acc16d9b52285a74d2a08703c31ae17bcfff954",
-      "size": 7001
+      "sha256": "e17cc24ff23f979995255444ee1dd1953d2184528719fa511b765a10075713c0",
+      "size": 7091
     },
     {
       "kind": "mkp_preset",
@@ -8486,8 +8532,8 @@
       "path": "delivery/mkp/presets/A1_MINI-fast260326.toml",
       "machineId": "A1_MINI",
       "versionId": "FAST260326",
-      "sha256": "76863000b679751d0875fb1cc72a4055712a04dc52d952715115d7b27d431c61",
-      "size": 7001
+      "sha256": "8b9ad80f6d427b4162c0d8493396407591b793695dda942a802af4559421b31b",
+      "size": 7091
     },
     {
       "kind": "mkp_preset",
@@ -8495,8 +8541,8 @@
       "path": "delivery/mkp/presets/A1_MINI-fast261111.toml",
       "machineId": "A1_MINI",
       "versionId": "FAST261111",
-      "sha256": "8ada2761801fab6774a42498fcbaa884afae5381a7365e0a6fe2495cccfdd396",
-      "size": 7003
+      "sha256": "5a319f2f9052704dc3eb840f30ee2c16cd25e5cc2c590a07a1dc7086902d6b9d",
+      "size": 7093
     },
     {
       "kind": "mkp_preset",
@@ -8504,8 +8550,8 @@
       "path": "delivery/mkp/presets/P1S-lite.toml",
       "machineId": "P1S",
       "versionId": "LITE",
-      "sha256": "a0fcbde4f6c7af2255bb11b5702740920e1d8fbe4a6f3303505d0dd45744b131",
-      "size": 7142
+      "sha256": "5e65d1f1fd86051eed4eaeaaa92b403f3df4b07c372dd7de4518ac5ace9d3c64",
+      "size": 7232
     },
     {
       "kind": "mkp_preset",
@@ -8513,8 +8559,8 @@
       "path": "delivery/mkp/presets/X1C-lite.toml",
       "machineId": "X1C",
       "versionId": "LITE",
-      "sha256": "c2cab732429ce4af731fbd2e92e9d8cf8d928e9d5c4448da063135fb743edc17",
-      "size": 7142
+      "sha256": "30745bae51a6c80a9eb52573b0bf084d4f7057bee8d8b2bf5e6e8d448b2b9482",
+      "size": 7232
     },
     {
       "kind": "icon",
@@ -9253,9 +9299,9 @@
     {
       "assetKind": "mkp",
       "assetKey": "A1/STANDARD",
-      "tag": "preset-v0.0.20.2",
+      "tag": "preset-v0.0.20.3",
       "commitSha": "c193e2eb4d24b9c360cf9cc2f311cf0d142f151b",
-      "version": "0.0.20.2",
+      "version": "0.0.20.3",
       "baseClientVersion": "0.0.20",
       "compatibility": {
         "schemaVersion": 2,
@@ -9269,9 +9315,9 @@
     {
       "assetKind": "mkp",
       "assetKey": "A1/FAST260326",
-      "tag": "preset-v0.0.20.2",
+      "tag": "preset-v0.0.20.3",
       "commitSha": "c193e2eb4d24b9c360cf9cc2f311cf0d142f151b",
-      "version": "0.0.20.2",
+      "version": "0.0.20.3",
       "baseClientVersion": "0.0.20",
       "compatibility": {
         "schemaVersion": 2,
@@ -9285,9 +9331,9 @@
     {
       "assetKind": "mkp",
       "assetKey": "A1/FAST261111",
-      "tag": "preset-v0.0.20.2",
+      "tag": "preset-v0.0.20.3",
       "commitSha": "c193e2eb4d24b9c360cf9cc2f311cf0d142f151b",
-      "version": "0.0.20.2",
+      "version": "0.0.20.3",
       "baseClientVersion": "0.0.20",
       "compatibility": {
         "schemaVersion": 2,
@@ -9301,9 +9347,9 @@
     {
       "assetKind": "mkp",
       "assetKey": "A1_MINI/STANDARD",
-      "tag": "preset-v0.0.20.2",
+      "tag": "preset-v0.0.20.3",
       "commitSha": "c193e2eb4d24b9c360cf9cc2f311cf0d142f151b",
-      "version": "0.0.20.2",
+      "version": "0.0.20.3",
       "baseClientVersion": "0.0.20",
       "compatibility": {
         "schemaVersion": 2,
@@ -9317,9 +9363,9 @@
     {
       "assetKind": "mkp",
       "assetKey": "A1_MINI/FAST260326",
-      "tag": "preset-v0.0.20.2",
+      "tag": "preset-v0.0.20.3",
       "commitSha": "c193e2eb4d24b9c360cf9cc2f311cf0d142f151b",
-      "version": "0.0.20.2",
+      "version": "0.0.20.3",
       "baseClientVersion": "0.0.20",
       "compatibility": {
         "schemaVersion": 2,
@@ -9333,9 +9379,9 @@
     {
       "assetKind": "mkp",
       "assetKey": "A1_MINI/FAST261111",
-      "tag": "preset-v0.0.20.2",
+      "tag": "preset-v0.0.20.3",
       "commitSha": "c193e2eb4d24b9c360cf9cc2f311cf0d142f151b",
-      "version": "0.0.20.2",
+      "version": "0.0.20.3",
       "baseClientVersion": "0.0.20",
       "compatibility": {
         "schemaVersion": 2,
@@ -9349,9 +9395,9 @@
     {
       "assetKind": "mkp",
       "assetKey": "P1S/LITE",
-      "tag": "preset-v0.0.20.2",
+      "tag": "preset-v0.0.20.3",
       "commitSha": "c193e2eb4d24b9c360cf9cc2f311cf0d142f151b",
-      "version": "0.0.20.2",
+      "version": "0.0.20.3",
       "baseClientVersion": "0.0.20",
       "compatibility": {
         "schemaVersion": 2,
@@ -9365,9 +9411,9 @@
     {
       "assetKind": "mkp",
       "assetKey": "X1C/LITE",
-      "tag": "preset-v0.0.20.2",
+      "tag": "preset-v0.0.20.3",
       "commitSha": "c193e2eb4d24b9c360cf9cc2f311cf0d142f151b",
-      "version": "0.0.20.2",
+      "version": "0.0.20.3",
       "baseClientVersion": "0.0.20",
       "compatibility": {
         "schemaVersion": 2,

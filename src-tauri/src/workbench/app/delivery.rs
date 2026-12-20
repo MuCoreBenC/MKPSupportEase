@@ -2197,11 +2197,39 @@ pub fn plan_publish(
     new_catalog.project_for_delivery();
     /* 正式发布索引：在 revision 快照进 PublishPlan 之前填入，索引进 revision_of，
     写盘的 catalog 与账本记的是同一代。commitSha 用 sourceCommit（发布提交的父提交，即发布开始时 HEAD）。 */
-    let releases = crate::runtime::asset_release::build_releases_for_publish(
+    let old_releases = new_catalog.asset_releases.clone();
+    let releases = crate::runtime::asset_release::build_releases_for_publish_with_tag(
         &new_catalog,
         meta.commit_sha.as_deref().unwrap_or_default(),
         &meta.stamp,
+        identity.tag.as_deref(),
     );
+    /* 发布闸：新追加的 MKP 批次必须使用发布事务分配的 Tag，且不得与任何旧条目同 Tag 异内容。 */
+    if releases.len() > old_releases.len() {
+        for r in &releases[old_releases.len()..] {
+            if r.asset_kind != crate::runtime::catalog::AssetKind::Mkp {
+                continue;
+            }
+            if let Some(tag) = identity.tag.as_deref() {
+                if r.tag != tag {
+                    return Err(AppError::invalid_argument(format!(
+                        "发布批次 Tag 不一致：账本/事务分配 {tag}，目录算出 {}（拒绝写入不同代）",
+                        r.tag
+                    )));
+                }
+            }
+            if let Some(old) = crate::runtime::asset_release::tag_content_conflict(&old_releases, r)
+            {
+                return Err(AppError::invalid_argument(format!(
+                    "发布身份冲突：Tag {} 已登记过 {} 的不同内容，禁止覆盖（旧 sha {} / 新 sha {}）",
+                    r.tag,
+                    old.asset_key,
+                    &old.sha256[..old.sha256.len().min(12)],
+                    &r.sha256[..r.sha256.len().min(12)]
+                )));
+            }
+        }
+    }
     new_catalog.set_asset_releases(releases);
     let minimum_client = new_catalog.min_client_version.clone().unwrap_or_default();
     /* manifest 与 catalog 必须逐条对应（单一生成器同一口径）：不再只登记「可达子集」。 */
@@ -2400,41 +2428,17 @@ pub fn write_generated_meta(delivery_root: &Path, book: &Book<'_>) -> Result<(),
 /// 未发布过的目录（没有 publishedAt 或索引为空）保持空索引，客户端走 IndexNotReady 回退。
 pub fn reconcile_asset_releases(delivery_root: &Path) -> Result<usize, AppError> {
     let path = delivery_root.join(NEW_CATALOG_FILE);
+    if !path.exists() {
+        return Ok(0);
+    }
     let bytes = std::fs::read(&path)?;
-    let catalog = crate::runtime::Catalog::parse(&bytes)?;
-    let Some(published_at) = catalog.published_at.clone() else {
-        return Ok(0);
-    };
-    if catalog.asset_releases.is_empty() {
-        return Ok(0);
-    }
-    let commit_sha = super::git::Git::at_repo_root()
-        .rev_parse("HEAD")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .or_else(|| {
-            catalog
-                .asset_releases
-                .iter()
-                .rev()
-                .find(|r| !r.commit_sha.is_empty())
-                .map(|r| r.commit_sha.clone())
-        })
-        .unwrap_or_default();
-    let before = catalog.asset_releases.clone();
-    let next = crate::runtime::asset_release::build_releases_for_publish(
-        &catalog,
-        &commit_sha,
-        &published_at,
-    );
-    if next == before {
-        return Ok(0);
-    }
-    let added = next.len().saturating_sub(before.len());
-    let mut updated = catalog;
-    updated.set_asset_releases(next);
-    crate::fsx::atomic::atomic_write(&path, updated.to_pretty_json()?.as_bytes())?;
-    Ok(added)
+    let _catalog = crate::runtime::Catalog::parse(&bytes)?;
+    /*
+     * 2026-12-20 统一状态机：生成/普通同步不允许凭空追加正式发布条目 ——
+     * 正式版本只由 publish 事务封版并同批写账本；这里只保留只读校验，
+     * 避免“还没发布就先占号”导致账本与目录各算一代。
+     */
+    Ok(0)
 }
 
 /// **只重算 catalog.json**（不动 manifest / source）—— [`publish_into`] 的目录那一半。
@@ -3416,7 +3420,10 @@ mod tests {
             stamp: "2026-09-24T00:00:00Z".to_owned(),
             channel: "stable".to_owned(),
             version: String::new(),
-            identity: Some(PublishIdentity::new_line("support-ease", "preset-v0.0.1.1")),
+            identity: Some(PublishIdentity::new_line(
+                "support-ease",
+                "preset-v0.0.20.0",
+            )),
             commit_sha: None,
         };
         let err = publish_into(&delivery, asset_root.path(), &book, &meta)
@@ -3629,7 +3636,10 @@ mod tests {
             stamp: "2026-11-07T00:00:00Z".to_owned(),
             channel: "stable".to_owned(),
             version: String::new(),
-            identity: Some(PublishIdentity::new_line("support-ease", "preset-v0.0.1.1")),
+            identity: Some(PublishIdentity::new_line(
+                "support-ease",
+                "preset-v0.0.20.0",
+            )),
             commit_sha: None,
         };
         let out = publish_into(&delivery, asset_root.path(), &book, &meta)
@@ -4696,7 +4706,7 @@ mod tests {
     }
 
     #[test]
-    fn reconcile_keeps_old_releases_and_appends_new_0020_batch() {
+    fn reconcile_never_invents_unpublished_release_entries() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let old = crate::runtime::asset_release::make_release(
@@ -4716,7 +4726,7 @@ mod tests {
             path: "delivery/mkp/presets/A1-fast.toml".to_owned(),
             machine_id: "A1".to_owned(),
             version_id: "FAST".to_owned(),
-            sha256: Some("sha-a".to_owned()),
+            sha256: Some("sha-new".to_owned()),
             size: Some(10),
             ..Default::default()
         };
@@ -4728,29 +4738,16 @@ mod tests {
             asset_releases: vec![old.clone()],
             ..Default::default()
         };
-        crate::fsx::atomic::atomic_write(
-            &root.join("catalog.json"),
-            catalog.to_pretty_json().unwrap().as_bytes(),
-        )
-        .unwrap();
-        let added = super::reconcile_asset_releases(root).unwrap();
-        assert_eq!(added, 1, "旧内容相同也要为新系列建立 0.0.20.0 基线");
-        let after =
-            crate::runtime::Catalog::parse(&std::fs::read(root.join("catalog.json")).unwrap())
-                .unwrap();
-        assert!(
-            after.asset_releases.contains(&old),
-            "旧 0.0.6.x 条目原样保留"
-        );
-        let base = crate::runtime::asset_release::current_release_base();
-        assert!(after
-            .asset_releases
-            .iter()
-            .any(|r| r.version == format!("{base}.0") && r.tag == format!("preset-v{base}.0")));
+        let before = catalog.to_pretty_json().unwrap();
+        crate::fsx::atomic::atomic_write(&root.join("catalog.json"), before.as_bytes()).unwrap();
         assert_eq!(
             super::reconcile_asset_releases(root).unwrap(),
             0,
-            "同代重复同步不再追加"
+            "生成/reconcile 不得新增未发布的正式版本条目"
         );
+        let after =
+            crate::runtime::Catalog::parse(&std::fs::read(root.join("catalog.json")).unwrap())
+                .unwrap();
+        assert_eq!(after.asset_releases, vec![old]);
     }
 }

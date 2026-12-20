@@ -468,6 +468,10 @@ id = 'item_wiping_glue_z_lift_speed'
 paramKey = 'wiping.glue_z_lift_speed'
 
 [[tabs.sections.items]]
+id = 'item_wiping_glue_z_descend_speed'
+paramKey = 'wiping.glue_z_descend_speed'
+
+[[tabs.sections.items]]
 id = 'item_wiping_bed_glue_speed_mode'
 paramKey = 'wiping.bed_glue_speed_mode'
 

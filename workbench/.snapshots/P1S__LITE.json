@@ -64,6 +64,7 @@
   "wiping.glue_z_compensation_patch_br": 0.0,
   "wiping.glue_z_compensation_patch_fl": 0.0,
   "wiping.glue_z_compensation_patch_fr": 0.0,
+  "wiping.glue_z_descend_speed": 50,
   "wiping.glue_z_lift_height": 5.0,
   "wiping.glue_z_lift_height_first_layers": 6.0,
   "wiping.glue_z_lift_speed": 70,

@@ -2,7 +2,7 @@
 # variant: fast260326
 # preset_tag: unpublished
 # schema_version: 2
-# generated_at: 2026-12-20T15:13:15+08:00
+# generated_at: 2026-12-20T16:40:44+08:00
 
 [toolhead]
 # 落笔 G-code
@@ -90,9 +90,10 @@ glue_z_compensation_patch_bl = 0 # 涂胶面后左角Z补偿 范围:-0.1~0.1
 glue_z_compensation_patch_br = 0 # 涂胶面后右角Z补偿 范围:-0.1~0.1
 glue_z_compensation_patch_fl = 0 # 涂胶面前左角Z补偿 范围:-0.1~0.1
 glue_z_compensation_patch_fr = 0 # 涂胶面前右角Z补偿 范围:-0.1~0.1
+glue_z_descend_speed = 50 # 下降到支撑面速度(mm/s) 范围:0~500
 glue_z_lift_height = 5 # 涂胶Z抬升高度(mm) 范围:5~10
 glue_z_lift_height_first_layers = 6 # 前3层抬升高度(mm) 范围:6~10
-glue_z_lift_speed = 70 # 抬起速度(mm/s) 范围:5~500
+glue_z_lift_speed = 70 # 离开支撑面：抬起速度(mm/s) 范围:5~500
 have_wiping_components = "tower" # 使用擦嘴塔而非擦嘴组件
 ironing_coverage_threshold = 10 # 熨烫覆盖率阈值(%) 范围:0~100
 ironing_e_sum_limit = 7.9 # 熨烫挤出上限(mm) 范围:0~100

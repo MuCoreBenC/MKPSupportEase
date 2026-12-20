@@ -412,9 +412,12 @@ pub struct GlueIr {
     pub z_lift_height: f64,
     pub z_lift_height_first_layers: f64,
     pub inter_model_lift_height: f64,
-    /// 向上抬升（Z 向上）速度（mm/s）；`0` 回落默认 70。下降仍用涂胶速度。
+    /// 向上抬升（离开支撑面）的 Z 速度（mm/s）；`0` 回落默认 70。
     #[serde(default = "default_glue_z_lift_speed")]
     pub z_lift_speed: f64,
+    /// 下降到支撑面的 Z 速度（mm/s）；`0` = 跟随涂胶速度（兼容老 IR）。
+    #[serde(default)]
+    pub z_descend_speed: f64,
     /* ---- 预涂胶（2026-11-05）---- */
     /// 预涂胶速度档：`follow` / `glue` / `custom`（空串按 `follow`，见 `bed_glue::glue_feed_of`）。
     #[serde(default)]
