@@ -52,6 +52,7 @@ import { localizeMachines } from '../shared/dataLabel'
 import type {
   CatalogAsset,
   CatalogGroup,
+  CatalogTutorial,
   Machine,
   PresetFileInfo,
   RuntimeCatalogBrand,
@@ -80,6 +81,8 @@ export interface Catalog {
    * 拉不到就是空数组 ⇒ 那一处引导不出图（缺图一路往下落，不白屏）。
    */
   groups: CatalogGroup[]
+  /** 图片教程（标题 / 步骤 / 有序图片页，四语文案随目录下发）。老目录没有就是空数组 */
+  tutorials: CatalogTutorial[]
   /** 引导图的模糊占位（资产 id → data URL）。老目录没有就是空字典 */
   assetLqip: Record<string, string>
   /**
@@ -133,6 +136,7 @@ let catalogCache: CatalogState = {
   assets: [],
   brands: [],
   groups: [],
+  tutorials: [],
   assetLqip: {},
   attempted: false,
   failed: false,
@@ -210,6 +214,7 @@ export function useCatalog(): Catalog {
         patch.assets = w.value.assets ?? []
         patch.brands = w.value.brands ?? []
         patch.groups = w.value.groups ?? []
+        patch.tutorials = w.value.tutorials ?? []
         patch.assetLqip = w.value.assetLqip ?? {}
       } else {
         /* 这一趟拉不到照旧空着：三级选择不显形（不摆假选项），大图回落内置字标。 */

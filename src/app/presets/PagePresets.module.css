@@ -1547,6 +1547,36 @@
   -webkit-user-select: none;
 }
 
+/* 关联云端预设那一行：组合框（可下拉选 / 手输）+ 右侧「自动」钮 */
+.rebindField {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rebindAuto {
+  flex: none;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: transparent;
+  font: inherit;
+  font-size: var(--fs-label);
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.rebindAuto:hover:not(:disabled) {
+  border-color: var(--text-2);
+  color: var(--text-1);
+}
+
+.rebindAuto:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 /*
  * 「恢复默认名」（2026-10-20）：住在**底栏左侧**的幽灵按钮（作者：「应该加到这个左下角呀，
  * 做成那种幽灵按钮吧」）。`margin-right: auto` 把它推到左边、两根按钮留在右边。

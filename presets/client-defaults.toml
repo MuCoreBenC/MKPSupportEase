@@ -29,11 +29,9 @@ ZCalibrationDwellSec = 2
 XyCalibrationDwellSec = 3
 BedGlueEnabled = false
 BedGlueAllModels = false
-# 自定义开关关闭时走预设速度与 M190；开启时才用下面的数值（0 不是「跟随」）
-CustomBedGlueSpeedEnabled = false
-BedGlueSpeedMmS = 0
-CustomBedGluePreheatTempEnabled = false
-BedGluePreheatTempC = 0
+# 预涂胶走笔速度（mm/s，量程 5–100）与涂胶前热床预热温度（°C，量程 1–70），始终生效
+BedGlueSpeedMmS = 30
+BedGluePreheatTempC = 30
 # 预涂胶完成后等待多久再开始第一层（秒）；0 = 不等待
 BedGlueWaitSeconds = 0
 AutoTowerPosition = "ask"

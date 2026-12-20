@@ -811,6 +811,14 @@ export default function PageParams({
     u.sync?.basedOnReleaseTime != null
       ? (longStatText(u.sync.basedOnReleaseTime) ?? u.sync.basedOnReleaseTime)
       : ''
+  /** 本地 / 云端预设版本号（`0.0.20.7 → 0.0.20.8`）：两边都有才这么摆，缺任一边退回上面的时间句 */
+  const syncVersionLine =
+    u.sync?.basedOnReleaseVersion != null && u.sync?.currentReleaseVersion != null
+      ? tr('params.sync.versions', {
+          local: u.sync.basedOnReleaseVersion,
+          cloud: u.sync.currentReleaseVersion,
+        })
+      : null
 
   /*
    * 「忽略这次的云端更新」—— **只藏横幅，不丢数据**。
@@ -1546,10 +1554,16 @@ export default function PageParams({
             {u.pendingCount === 0 && u.syncNeedsFetch && !syncDismissed && (
               <SyncBanner onDismiss={dismissSync}>
                 <span className={s.syncBarText}>
-                  {tr('params.sync.newVersion')}
-                  {basedOnTimeText === ''
-                    ? ''
-                    : tr('params.sync.basedOn', { time: basedOnTimeText })}
+                  {syncVersionLine !== null ? (
+                    syncVersionLine
+                  ) : (
+                    <>
+                      {tr('params.sync.newVersion')}
+                      {basedOnTimeText === ''
+                        ? ''
+                        : tr('params.sync.basedOn', { time: basedOnTimeText })}
+                    </>
+                  )}
                   <span className={s.syncBarHint}>{tr('params.sync.peekHint')}</span>
                 </span>
                 <button
@@ -1570,7 +1584,7 @@ export default function PageParams({
                     ? tr('presets.table.detail.rebuild')
                     : u.syncFetching
                       ? tr('params.sync.fetching')
-                      : tr('params.sync.title')}
+                      : tr('params.sync.goUpdate')}
                 </button>
               </SyncBanner>
             )}

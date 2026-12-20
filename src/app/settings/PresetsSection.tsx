@@ -1,11 +1,15 @@
 /*
- * 设置页「预设」那一块：预设页怎么算 / 替不替用户做下一步的三格偏好。
+ * 设置页「预设」那一块：预设页怎么算 / 替不替用户做下一步的两格偏好。
  *   ① **下载之后自动使用**（出厂 = 开）—— 在云端点「下载」之后直接设为使用中
- *   ② **复制出来的那一份跟不跟云端更新**（出厂 = 关）
- *   ③ **使用之后自动复制后处理脚本**（出厂 = 开）—— 换了「使用中」那一份就把它的
+ *   ② **使用之后自动复制后处理脚本**（出厂 = 开）—— 换了「使用中」那一份就把它的
  *      后处理命令抄进剪贴板
  *
- * 读写都走 `state/presetPrefs` 的唯一共享快照：状态页三行、预设页、参数页读同一份；
+ * 「副本跟随云端更新」那一格已撤（2026-12-21 作者：「那这个按钮就没什么用了」）——
+ * 复制 / 导入默认就是独立的（`apply_copy_scope` 写 `Detached`），是否跟云由每实例
+ * 绑定状态机管（暂停 / 恢复 / 重新绑定都在预设页右键），不再用全局开关表达。
+ * 旧偏好字段 `copiesFollowCloud` 只留给未迁移的旧数据做兼容读，界面不再出现。
+ *
+ * 读写都走 `state/presetPrefs` 的唯一共享快照：状态页这几行、预设页、参数页读同一份；
  * 还没读到 / 读失败时状态里是真的 loading / error（不猜初值、不冒充出厂），
  * 写入成功才更新快照并广播 `presetPrefsMutated()`。
  *
@@ -100,11 +104,6 @@ export default function PresetsSection() {
         label="settings.presets.autoUse"
         note="settings.presets.autoUseNote"
         prefKey="autoUseAfterDownload"
-      />
-      <BoolRow
-        label="settings.presets.copies"
-        note="settings.presets.copiesNote"
-        prefKey="copiesFollowCloud"
       />
       <BoolRow
         label="settings.presets.autoCopy"

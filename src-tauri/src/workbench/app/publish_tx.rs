@@ -832,6 +832,7 @@ fn run_inner(
         "workbench/built.json".to_owned(),
         "presets/structure-signatures.toml".to_owned(),
         "presets/assets.toml".to_owned(),
+        "presets/tutorials.toml".to_owned(),
         "crates/preset/assets/presets/".to_owned(),
         "src-tauri/src/runtime/catalog.generated.json".to_owned(),
     ];

@@ -1166,6 +1166,9 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         // 即时落盘、回一份新清单。作者要的是"像台账那样的管理器"，不是靠文件名算
         app::assets::wb_set_group,
         app::assets::wb_remove_group,
+        // 「图片教程」：模态框教程的标题 / 步骤 / 有序图片页（`presets/tutorials.toml`，四语）
+        app::tutorials::wb_tutorials_read,
+        app::tutorials::wb_tutorials_write,
         // 「标注台」（2026-10-16）：图上那些框的**源稿** —— 与图同层、随仓库走、不进交付目录。
         // 前端只给资产 id，落点由后端从台账派生（读不到 = 还没拖过，合法，不是错误）
         app::annotation::wb_anno_read,

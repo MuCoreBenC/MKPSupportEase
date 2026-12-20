@@ -25,6 +25,7 @@ pub const DATA_SOURCE_PATHS: &[&str] = &[
     "presets/plates",
     "presets/assets.toml",
     "presets/assets",
+    "presets/tutorials.toml",
     "presets/bundles.toml",
     "presets/registry",
     "presets/layout_schema.toml",

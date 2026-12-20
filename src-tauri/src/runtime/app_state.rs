@@ -406,16 +406,10 @@ pub struct PostprocPrefs {
     /// 热床涂胶是**只涂擦料塔位置**（`false`，出厂）还是**所有模型首层都涂**（`true`）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bed_glue_all_models: Option<bool>,
-    /// 自定义预涂胶走笔速度开关。缺字段时按历史数值推导（> 0 ⇒ 开），避免旧盘失效。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub custom_bed_glue_speed_enabled: Option<bool>,
-    /// 热床预涂胶走笔速度（mm/s），仅当 `custom_bed_glue_speed_enabled` 为真时生效。
+    /// 热床预涂胶走笔速度（mm/s，量程 5–100、出厂 30），始终生效。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bed_glue_speed_mm_s: Option<f64>,
-    /// 自定义涂胶前预热温度开关。缺字段时按历史数值推导（> 0 ⇒ 开）。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub custom_bed_glue_preheat_temp_enabled: Option<bool>,
-    /// 涂胶前热床预热温度（°C），仅当 `custom_bed_glue_preheat_temp_enabled` 为真时生效。
+    /// 涂胶前热床预热温度（°C，量程 1–70、出厂 30），始终生效。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bed_glue_preheat_temp_c: Option<f64>,
     /// 预涂胶完成后等待多久再开始第一层（秒）；0 = 不等待。
@@ -627,22 +621,10 @@ impl PostprocPrefs {
                 .clamp(XY_DWELL_MIN, XY_DWELL_MAX),
             bed_glue_enabled: self.bed_glue_enabled.unwrap_or(d.bed_glue_enabled),
             bed_glue_all_models: self.bed_glue_all_models.unwrap_or(d.bed_glue_all_models),
-            /* 旧盘没有开关字段：历史数值 > 0 时推导开关为开，保留改前行为；
-             * 新盘显式给了开关则以开关为准，数值 0 不再表示「跟随」。 */
-            custom_bed_glue_speed_enabled: self
-                .custom_bed_glue_speed_enabled
-                .unwrap_or(self.bed_glue_speed_mm_s.unwrap_or(d.bed_glue_speed_mm_s) > 0.0),
             bed_glue_speed_mm_s: self
                 .bed_glue_speed_mm_s
                 .unwrap_or(d.bed_glue_speed_mm_s)
                 .clamp(BED_GLUE_SPEED_MM_S_MIN, BED_GLUE_SPEED_MM_S_MAX),
-            custom_bed_glue_preheat_temp_enabled: self
-                .custom_bed_glue_preheat_temp_enabled
-                .unwrap_or(
-                    self.bed_glue_preheat_temp_c
-                        .unwrap_or(d.bed_glue_preheat_temp_c)
-                        > 0.0,
-                ),
             bed_glue_preheat_temp_c: self
                 .bed_glue_preheat_temp_c
                 .unwrap_or(d.bed_glue_preheat_temp_c)
@@ -724,13 +706,14 @@ pub const UNDER_SUPPORT_MM_DEFAULT: f64 = 0.5;
 pub const UNDER_SUPPORT_MM_MIN: f64 = 0.0;
 pub const UNDER_SUPPORT_MM_MAX: f64 = 2.0;
 
-/// 热床预涂胶自定义值的出厂镜像与量程；是否覆盖预设由布尔开关决定，不再用 0 当哨兵。
-pub const BED_GLUE_SPEED_MM_S_DEFAULT: f64 = 0.0;
-pub const BED_GLUE_SPEED_MM_S_MIN: f64 = 0.0;
+/// 热床预涂胶走笔速度的出厂镜像与量程（mm/s，5–100，出厂 30），始终生效。
+pub const BED_GLUE_SPEED_MM_S_DEFAULT: f64 = 30.0;
+pub const BED_GLUE_SPEED_MM_S_MIN: f64 = 5.0;
 pub const BED_GLUE_SPEED_MM_S_MAX: f64 = 100.0;
-pub const BED_GLUE_PREHEAT_TEMP_C_DEFAULT: f64 = 0.0;
-pub const BED_GLUE_PREHEAT_TEMP_C_MIN: f64 = 0.0;
-pub const BED_GLUE_PREHEAT_TEMP_C_MAX: f64 = 60.0;
+/// 涂胶前热床预热温度的出厂镜像与量程（°C，1–70，出厂 30），始终生效。
+pub const BED_GLUE_PREHEAT_TEMP_C_DEFAULT: f64 = 30.0;
+pub const BED_GLUE_PREHEAT_TEMP_C_MIN: f64 = 1.0;
+pub const BED_GLUE_PREHEAT_TEMP_C_MAX: f64 = 70.0;
 /// 预涂胶后等待时间（秒）：0 表示不等待，是真实数值。
 pub const BED_GLUE_WAIT_SECONDS_DEFAULT: f64 = 0.0;
 pub const BED_GLUE_WAIT_SECONDS_MIN: f64 = 0.0;
@@ -832,11 +815,9 @@ pub struct ResolvedPostprocPrefs {
     pub xy_calibration_dwell_sec: i64,
     pub bed_glue_enabled: bool,
     pub bed_glue_all_models: bool,
-    /// 自定义速度开关（见 [`PostprocPrefs::custom_bed_glue_speed_enabled`]）
-    pub custom_bed_glue_speed_enabled: bool,
+    /// 预涂胶走笔速度（mm/s，5–100、出厂 30），始终生效
     pub bed_glue_speed_mm_s: f64,
-    /// 自定义预热温度开关（见 [`PostprocPrefs::custom_bed_glue_preheat_temp_enabled`]）
-    pub custom_bed_glue_preheat_temp_enabled: bool,
+    /// 涂胶前热床预热温度（°C，1–70、出厂 30），始终生效
     pub bed_glue_preheat_temp_c: f64,
     pub bed_glue_wait_seconds: f64,
     /// **强制校准模式**：只看外形认校准件（见 [`PostprocPrefs::force_calibration_mode`]）

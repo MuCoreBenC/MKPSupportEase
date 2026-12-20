@@ -500,15 +500,28 @@ export default function App() {
    * 「切片器配置 → 云端」那一栏（下载在那儿）。
    *
    * 与 `openBbs` 同一个形状：**跨页跳转的出口由外壳给**，页面只把"我要去"交出去；
-   * `nonce` 同样是"再点一次也要重新触发"。带的那点意图（切到切片器那一栏）
-   * 由预设页自己认（见 `PagePresets` 的 `pending`）。
+   * `nonce` 同样是"再点一次也要重新触发"。带的那点意图（切到切片器那一栏 /
+   * 定位到某一文件）由预设页自己认（见 `PagePresets` 的 `pending`）。
    */
-  const [pendingPresets, setPendingPresets] = useState<{ nonce: number } | null>(null)
+  const [pendingPresets, setPendingPresets] = useState<{
+    nonce: number
+    /** 要定位的那一份本地文件名（首页版本胶囊跳转）；不填 = 旧的「切片器 → 云端」意图 */
+    locate?: string
+  } | null>(null)
 
   const openPresetsForSlicer = useCallback(() => {
     setPendingPresets((prev) => ({ nonce: (prev?.nonce ?? 0) + 1 }))
     switchTab('preset')
   }, [switchTab])
+
+  /** 首页版本胶囊 → 预设页并定位到当前这份预设（清筛选后滚动 + 闪行，见 `PagePresets`） */
+  const openPresetAt = useCallback(
+    (fileName: string) => {
+      setPendingPresets((prev) => ({ nonce: (prev?.nonce ?? 0) + 1, locate: fileName }))
+      switchTab('preset')
+    },
+    [switchTab],
+  )
 
   /*
    * 「重看引导」（设置页那一颗）：清掉走完的进度 → 换到首页 → 落到校准那一步。
@@ -718,9 +731,7 @@ export default function App() {
       <DevPreviewTabs onTab={switchTab} />
       {/* 通用导入入口（第十二层）包在最外层：拖拽事件要落在外壳上、重名那一格要盖全窗 */}
       <FileImportProvider>
-        {/* 浮层层要在最外面：它给所有弹出物提供挂载点与坐标基准 */}
-        <FieldLayer>
-          <TopTabs
+        <TopTabs
             tabs={tabs}
             active={tab}
             onChange={onTopTab}
@@ -747,6 +758,11 @@ export default function App() {
            * 高度、也不用问平台（两平台的外壳结构本来就一样，见 `App.module.css` 的 `.stage`）。
            */}
           <div className={s.stage}>
+            {/*
+             * 浮层层住在内容区里（不是整扇窗）：它的 `.layer` 是 `inset: 0`，于是自动等于
+             * **标题栏以下** —— 右键菜单 / 下拉的碰撞边距也据此算，菜单不会压到标题栏。
+             */}
+            <FieldLayer>
             {/* 导入结果 / 重名那一格（2026-10-13 起是模态框，不再是标签栏下面那条横幅）：
                 有结果才出现；遮罩跟着 `.stage` 走 —— 与其它模态框同一条中线 */}
             <ImportBanner />
@@ -754,7 +770,7 @@ export default function App() {
 
             <main className={s.body}>
               <PageSlot hidden={tab !== 'machine'} owner="machine">
-                <PageHome density={density} pendingGuide={pendingGuide} />
+                <PageHome density={density} pendingGuide={pendingGuide} onOpenPreset={openPresetAt} />
               </PageSlot>
               <PageSlot hidden={tab !== 'preset'} page="presets" owner="preset" layout="list">
                 <PagePresets
@@ -795,8 +811,8 @@ export default function App() {
               onRegisterCollapse={registerPostProcessCollapse}
               onCollapseStart={cancelTabSwitchCollapse}
             />
-          </div>
-        </FieldLayer>
+          </FieldLayer>
+        </div>
       </FileImportProvider>
       </DevPreviewProvider>
 

@@ -43,6 +43,20 @@ const fallbackDisplay = (id: string): string => id.trim()
 const MOCK_SHOT_B64 =
   'UklGRiIAAABXRUJQVlA4TBYAAAAvAAAAAAfQ//73gIiJ7n8AAAA='
 
+/* 「图片教程」桩：内存里一份同形夹具（形状 = `TutorialsView`，文字只带中文底稿） */
+let MOCK_TUTORIALS_STATE: Json[] = [
+  {
+    id: 'postproc',
+    name: '后处理脚本怎么填',
+    platform: 'macos',
+    title: '后处理脚本怎么填',
+    lead: '切片软件不会自己跑后处理，要在这个框里填一次命令。',
+    note: '也可以在首选项里打开「开发者模式」',
+    steps: [{ text: '回本软件点「复制脚本」' }, { text: '切片软件里切到「工艺」，点「高级」', note: '普通模式看不到这一项' }],
+    pages: [{ asset: 'guide-bambu-advanced', step: 2, caption: 'Bambu Studio 准备页：「工艺」那一行的「高级」开关' }],
+  },
+]
+
 
 /* ---------- 词表（照抄 domain/wording.rs 的字面量） ---------- */
 
@@ -2577,6 +2591,14 @@ export function installMockBackend() {
         if (at < 0) return Promise.reject({ code: 'NOT_FOUND', message: `没有分组 ${args?.id}`, traceId: 'mock' })
         GROUPS.splice(at, 1)
         return Promise.resolve(assetListOf(null, null, null, null, null, null, null, null))
+      }
+      /* 「图片教程」：桩只记内存里的整份条目，不校验、不落盘 */
+      case 'wb_tutorials_read':
+        return Promise.resolve({ path: 'presets/tutorials.toml', tutorials: MOCK_TUTORIALS_STATE })
+      case 'wb_tutorials_write': {
+        const next = args?.tutorials
+        if (Array.isArray(next)) MOCK_TUTORIALS_STATE = next as Json[]
+        return Promise.resolve({ path: 'presets/tutorials.toml', tutorials: MOCK_TUTORIALS_STATE })
       }
       /* 「标注台」的源稿（2026-10-16）。演示后端没有文件系统 ⇒ 存在这一份内存表里，
          行为与后端对齐：读不到就是 `null`（合法）、坏值整次拒绝、落点从资产路径派生 */

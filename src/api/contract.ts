@@ -2584,6 +2584,58 @@ export interface CatalogGroup {
   members: CatalogGroupMember[]
 }
 
+/**
+ * 图片教程的一页（`presets/tutorials.toml` 的 `[[tutorials.pages]]`）。
+ *
+ * 序号 = 在 `pages` 里的位置 + 1；`asset` 指台账里的引导图资产 id。
+ * 文案四语言：中文打底，`captionEn` / `captionJa` / `captionTw` 留空回落中文。
+ */
+export interface CatalogTutorialPage {
+  asset: string
+  /** 对应第几步（1 起，指向 `steps`）；缺省 = 这页没有对应步骤 */
+  step?: number
+  caption: string
+  captionEn?: string
+  captionJa?: string
+  captionTw?: string
+}
+
+/** 编号步骤的一条：正文 + 可选小字（四语同上） */
+export interface CatalogTutorialStep {
+  text: string
+  textEn?: string
+  textJa?: string
+  textTw?: string
+  note?: string
+  noteEn?: string
+  noteJa?: string
+  noteTw?: string
+}
+
+/** 一扇模态框图片教程（`presets/tutorials.toml` 的一条） */
+export interface CatalogTutorial {
+  /** 客户端按 id 取（`postproc` / `material`） */
+  id: string
+  /** 工作台里显示的名字（不进弹窗标题） */
+  name: string
+  /** 只在对应平台露图：`macos` / `windows`；缺省 = 所有平台 */
+  platform?: string
+  title: string
+  titleEn?: string
+  titleJa?: string
+  titleTw?: string
+  lead: string
+  leadEn?: string
+  leadJa?: string
+  leadTw?: string
+  note?: string
+  noteEn?: string
+  noteJa?: string
+  noteTw?: string
+  steps: CatalogTutorialStep[]
+  pages: CatalogTutorialPage[]
+}
+
 /** 资产类型：MKP 按客户端兼容性选择，切片器直接取最新 */
 export type PresetAssetKind = 'mkp' | 'slicer'
 /** 发布状态：撤回版本保留历史，但不参与推荐 */
@@ -2751,6 +2803,11 @@ export interface RuntimeCatalog {
    * 缺了就是「不知道哪张是哪张」⇒ 那一处引导不出图（缺图一路往下落，不白屏）。
    */
   groups?: CatalogGroup[]
+  /**
+   * **图片教程**（`presets/tutorials.toml`）：标题 / 步骤 / 有序图片页，四语文案随目录下发。
+   * 老目录没有这一格 ⇒ 空（教程文字回落到缺省提示，不白屏）。
+   */
+  tutorials?: CatalogTutorial[]
   /**
    * 引导图的极小占位图：资产 id → `data:image/webp;base64,…`。
    * 老目录没有这一格 ⇒ 空（缺图时照旧往下落，不白屏）。
@@ -3318,13 +3375,9 @@ export interface ResolvedPostprocPrefs {
   xyCalibrationDwellSec: number
   bedGlueEnabled: boolean
   bedGlueAllModels: boolean
-  /** 自定义预涂胶速度开关；关时走预设 */
-  customBedGlueSpeedEnabled: boolean
-  /** 预涂胶速度（mm/s），仅当 `customBedGlueSpeedEnabled` 为真时生效 */
+  /** 预涂胶速度（mm/s，5–100），始终生效 */
   bedGlueSpeedMmS: number
-  /** 自定义预热温度开关；关时用默认 50°C */
-  customBedGluePreheatTempEnabled: boolean
-  /** 预热温度（°C），仅当 `customBedGluePreheatTempEnabled` 为真时生效 */
+  /** 预热温度（°C，1–70），始终生效 */
   bedGluePreheatTempC: number
   /** 预涂胶完成后等待多久再打第一层（秒）；0 = 不等待 */
   bedGlueWaitSeconds: number
@@ -3393,11 +3446,7 @@ export interface PostprocPrefsWire {
   xyCalibrationDwellSec?: number | null
   bedGlueEnabled?: boolean | null
   bedGlueAllModels?: boolean | null
-  /** 自定义速度开关；`null` = 回出厂（关） */
-  customBedGlueSpeedEnabled?: boolean | null
   bedGlueSpeedMmS?: number | null
-  /** 自定义预热温度开关；`null` = 回出厂（关） */
-  customBedGluePreheatTempEnabled?: boolean | null
   bedGluePreheatTempC?: number | null
   /** 预涂胶后等待时间（秒）；`null` = 回出厂（0） */
   bedGlueWaitSeconds?: number | null
@@ -3487,9 +3536,7 @@ export interface PostprocPrefsView {
     glueBottomEnabled: boolean
     bedGlueEnabled: boolean
     bedGlueAllModels: boolean
-    customBedGlueSpeedEnabled: boolean
     bedGlueSpeedMmS: number
-    customBedGluePreheatTempEnabled: boolean
     bedGluePreheatTempC: number
     bedGlueWaitSeconds: number
     autoTowerPosition: string
@@ -3652,8 +3699,12 @@ export interface PresetParamSync {
   cloudFileName: string | null
   /** 我这份当初基于的那一版云端的发布时间（给人看的） */
   basedOnReleaseTime: string | null
+  /** 我这份当初基于的那一版云端预设版本号（`0.0.20.7`）；来源记录没记 / 旧记录 ⇒ `null` */
+  basedOnReleaseVersion: string | null
   /** 云端当前版的发布时间（给人看的）。拿不到是 `null` */
   currentReleaseTime: string | null
+  /** 云端当前版的预设版本号（`0.0.20.8`）；认不出 / 无发布条目 ⇒ `null` */
+  currentReleaseVersion: string | null
   /** 云端当前版的字节**在本机可用**（可用就能逐项比） */
   cloudReady: boolean
   /** 用户改过机型 / 版本 ⇒ 永久脱离：不比较、不给逐项采用入口 */

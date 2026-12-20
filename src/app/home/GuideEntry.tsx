@@ -20,20 +20,29 @@
 
 import { useMemo, useState, type ReactNode } from 'react'
 
-import { useT } from '../../i18n'
+import { useLocale, useT } from '../../i18n'
 import TutorialModal from '../guide/TutorialModal'
-import { POSTPROC_TUTORIAL, postprocTutorialFigures } from '../guide/postprocTutorial'
+import {
+  localizeTutorial,
+  tutorialById,
+  tutorialFigures,
+} from '../guide/tutorials'
 import type { Capsule } from './CardFrame'
 import { useCatalog } from './useCatalog'
 
+/** 客户端按 id 取的那一条教程（源 `presets/tutorials.toml`） */
+const POSTPROC_TUTORIAL_ID = 'postproc'
+
 export function useGuideEntry(visible: boolean): { capsule: Capsule | null; modal: ReactNode } {
   const tr = useT()
+  const locale = useLocale()
   const [open, setOpen] = useState(false)
   const catalog = useCatalog()
+  const tutorial = tutorialById(catalog.tutorials, POSTPROC_TUTORIAL_ID)
 
   const capsule = useMemo<Capsule | null>(
     () =>
-      visible
+      visible && tutorial !== null
         ? {
             label: tr('home.guideEntry'),
             title: tr('home.guideEntry.tip'),
@@ -41,17 +50,25 @@ export function useGuideEntry(visible: boolean): { capsule: Capsule | null; moda
             onClick: () => setOpen(true),
           }
         : null,
-    [visible, tr],
+    [visible, tr, tutorial],
   )
 
-  const modal = (
-    <TutorialModal
-      open={open}
-      tutorial={POSTPROC_TUTORIAL}
-      figures={postprocTutorialFigures(catalog.assets, catalog.catalogFiles, catalog.assetLqip)}
-      onClose={() => setOpen(false)}
-    />
-  )
+  const view = tutorial === null ? null : localizeTutorial(tutorial, locale)
+  const modal =
+    tutorial === null || view === null ? null : (
+      <TutorialModal
+        open={open}
+        tutorial={view}
+        figures={tutorialFigures(
+          tutorial,
+          view,
+          catalog.assets,
+          catalog.catalogFiles,
+          catalog.assetLqip,
+        )}
+        onClose={() => setOpen(false)}
+      />
+    )
 
   return { capsule, modal }
 }

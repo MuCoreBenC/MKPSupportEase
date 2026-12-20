@@ -116,17 +116,12 @@
 
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ContextMenuApi } from '../../components/menu'
-/* a03：归属控件用 FieldPopover 做可输入 + 可选的自定义组合框（替代原生 select/datalist） */
-import { FieldPopover } from '../../components/field'
+/* 可输入 + 可选的组合框（机型 / 预设类型与「关联云端预设」同一件） */
+import ComboField, { type ComboOption } from './ComboField'
 /* 展开详情卡头那一枚文件图标（2026-10-10，参考稿的绿色文档图标 —— 本项目走描边风格） */
 import Icon from '../../components/Icon'
-/* 组合框那颗下拉箭头走**共享那一颗**（`ui.selectCaret`）：本页别处的图标在
-   `components/Icon`，但箭头要和报告页 / 参数卡 / 历史抽屉是同一颗形状 —— 两个图标集
-   并存是既有的债（见 `app/shell/icons` 头注释），箭头这一处先统一 */
-import Chevron from '../shell/icons'
 /* 多选那一列的两颗框（表头全选 / 行勾选）走共用件 —— 全站勾与框的唯一出口 */
 import Check from '../../components/check/Check'
-import ui from '../ui/ui.module.css'
 import { useT, type StringKey } from '../../i18n'
 /* 「在文件夹中打开」那颗的文案键（mac 说访达、Windows 说文件夹）与右键菜单同一条 */
 import { REVEAL_LABEL_KEY } from '../../hooks/usePlatform'
@@ -1694,28 +1689,38 @@ export default function PresetTable({
                        */
                       row.live ? (
                         /*
-                         * 正在使用（2026-10-10 第二轮）：**disabled 的同一颗按钮**。
+                         * 正在使用（2026-10-21 改）：与「使用」同一颗元素，**悬停 / 聚焦时文案换成
+                         * 「编辑」并可直接点** —— 打开修改参数的模态框（与展开详情「修改参数」
+                         * 同一个 `onParams`）。平时仍是那颗淡绿凹下的「在用」。
                          *
-                         * 以前这里是一个 `<span>「使用中」`——它落在行点击里，点它会把行展开
-                         * （作者：「我点击它不要有任何反应，不要说点击了就展开」）。现在：
-                         *   · 它是 button → 行点击那一关（`closest('button')`）直接放过；
-                         *   · `disabled` → 点它什么也不发生；
-                         *   · 与「使用」是**同一颗元素的两个状态** → 切换由 CSS transition
-                         *     过渡过去（背景 / 字色 / 阴影），不再是两个节点硬切。
-                         * 样式：外阴影=凸起（使用）/ 内阴影=凹下（使用中）—— 见 `.useBtn`。
+                         * 之前它 `disabled`（点它没反应、也不展开行）；现在可点，仍靠
+                         * button 身份放过行点击（`closest('button')`），点不到行展开。
                          */
-                        <button type="button" className={s.useBtn} data-live="true" disabled>
+                        <button
+                          type="button"
+                          className={s.useBtn}
+                          data-live="true"
+                          data-debug-id="preset.list.edit"
+                          aria-label={tr(PARAMS_TEXT.open)}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            onParams(row)
+                          }}
+                        >
                           {/*
                             两个状态**同宽**（作者 2026-10-29：「use 和 in use 导致按钮宽度不一样，
                             我有强迫症」）：`In use` 比 `Use` 长，硬切就一宽一窄。
-                            办法是全仓那条老规矩 —— **隐形副本撑宽**：两段字叠在同一个网格格里，
-                            `在用` 那一份 `visibility: hidden` 只占宽度。中文两字本来就一样宽，
-                            英文/日文/将来任何语种都不会再跳。
+                            办法是全仓那条老规矩 —— **隐形副本撑宽**：三段字叠在同一个网格格里，
+                            `在用` 那一份 `visibility: hidden` 只占宽度；悬停时「在用」换成「编辑」，
+                            宽度由它撑住不跳（见 `.useEdit` 那几条）。
                           */}
                           <span className={s.useGhost} aria-hidden>
                             {tr(ASSET_USE_TEXT.on)}
                           </span>
-                          <span>{tr(ASSET_USE_TEXT.on)}</span>
+                          <span className={s.useLive}>{tr(ASSET_USE_TEXT.on)}</span>
+                          <span className={s.useEdit} aria-hidden>
+                            {tr('presets.edit.open')}
+                          </span>
                         </button>
                       ) : row.origin === 'local' && row.kind !== 'mkp_preset' ? (
                         <span className={s.actNone}>
@@ -2938,105 +2943,6 @@ function RemarkBand(props: {
         </div>
       </div>
     </div>
-  )
-}
-
-/* ——————————————————————————————————————————————————————————————
- * 组合框（可输入 + 可选）。a03：机型与版本统一用这一件，
- * 替代原生 select 与黑色原生 datalist 弹层；候选浮层走 FieldPopover。
- * —————————————————————————————————————————————————————————————— */
-
-/** 一条候选：`value` = 选中后填入（写进文件头的值） */
-interface ComboOption {
-  value: string
-  /** 主行 */
-  title: string
-  /** 主行右侧小字 */
-  right?: string
-  /** 第二行描述 */
-  sub?: string
-}
-
-function ComboField(props: {
-  value: string
-  onValue: (next: string) => void
-  options: ComboOption[]
-  placeholder?: string
-}) {
-  const wrapRef = useRef<HTMLSpanElement>(null)
-  const [open, setOpen] = useState(false)
-  const tr = useT()
-  const cur = props.value.trim()
-  const pick = (v: string) => {
-    props.onValue(v)
-    setOpen(false)
-  }
-  return (
-    <span className={s.comboHold} ref={wrapRef}>
-      <input
-        className={s.comboInput}
-        value={props.value}
-        placeholder={props.placeholder}
-       
-        onFocus={() => setOpen(true)}
-        onChange={(e) => {
-          props.onValue(e.target.value)
-          /* 自己填值时收起候选：浮层会压住下面的「保存」，自定义值就存不了 */
-          setOpen(false)
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') setOpen(false)
-        }}
-      />
-      {/* 展开候选的小箭头：在锚点（wrap）内部，点击不会被浮层当成外部点击关掉 */}
-      <button
-        type="button"
-        className={s.comboCaret}
-        tabIndex={-1}
-        aria-label={tr('presets.table.combo.expandAria')}
-       
-        onClick={() => {
-          setOpen((v) => !v)
-          wrapRef.current?.querySelector('input')?.focus()
-        }}
-      >
-        <Chevron name="chevronDown" size={12} className={ui.selectCaret} data-on={open} />
-      </button>
-      {open && (
-        <FieldPopover
-          anchor={wrapRef.current}
-          matchWidth
-          onClose={() => setOpen(false)}
-        >
-          <div className={s.comboMenu}>
-            {props.options.length === 0 && (
-              <p className={s.comboEmpty}>{tr('presets.table.combo.empty')}</p>
-            )}
-            {props.options.map((o) => (
-              <button
-                key={o.value}
-                type="button"
-                className={s.comboItem}
-                data-on={o.value === cur}
-               
-                onClick={() => pick(o.value)}
-              >
-                <span className={s.comboCheck} aria-hidden>
-                  <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.5 6.2l2.4 2.4 4.6-5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
-                </span>
-                <span className={s.comboText}>
-                  <span className={s.comboTitle}>{o.title}</span>
-                  {o.sub !== undefined && <span className={s.comboSub}>{o.sub}</span>}
-                </span>
-                {o.right !== undefined && (
-                  <span className={s.comboRight}>{o.right}</span>
-                )}
-              </button>
-            ))}
-          </div>
-        </FieldPopover>
-      )}
-    </span>
   )
 }
 

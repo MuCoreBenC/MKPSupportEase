@@ -104,7 +104,6 @@ const CLIENT_ITEMS: { key: keyof ClientPrefsSlice; label: StringKey }[] = [
   { key: 'locale', label: 'settings.locale.label' },
   { key: 'autoCleanHistory', label: 'settings.history.label' },
   { key: 'autoCheckUpdate', label: 'settings.update.autoCheck' },
-  { key: 'copiesFollowCloud', label: 'settings.presets.copies' },
   { key: 'autoCopyScript', label: 'settings.presets.autoCopy' },
   { key: 'autoUseAfterDownload', label: 'settings.presets.autoUse' },
   { key: 'source', label: 'settings.advanced.sourceLabel' },

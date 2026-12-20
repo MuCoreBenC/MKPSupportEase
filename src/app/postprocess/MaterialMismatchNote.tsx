@@ -5,18 +5,23 @@
 
 import { useState } from 'react'
 
-import { useT } from '../../i18n'
+import { useLocale, useT } from '../../i18n'
 import type { MaterialFacts } from '../../api/contract'
-import {
-  MATERIAL_TUTORIAL,
-  materialTutorialFigures,
-} from '../guide/postprocTutorial'
+import { useCatalog } from '../home/useCatalog'
+import { localizeTutorial, tutorialById, tutorialFigures } from '../guide/tutorials'
 import TutorialModal from '../guide/TutorialModal'
 import s from './MaterialMismatchNote.module.css'
 
+/** 客户端按 id 取的那一条教程（源 `presets/tutorials.toml`） */
+const MATERIAL_TUTORIAL_ID = 'material'
+
 export default function MaterialMismatchNote({ facts }: { facts: MaterialFacts }) {
   const tr = useT()
+  const locale = useLocale()
+  const catalog = useCatalog()
   const [guideOpen, setGuideOpen] = useState(false)
+  const tutorial = tutorialById(catalog.tutorials, MATERIAL_TUTORIAL_ID)
+  const view = tutorial === null ? null : localizeTutorial(tutorial, locale)
   const interfaceOff = facts.interfaceSlot == null || facts.interfaceSlot === 0
   const interfaceSlot = facts.slots.find((slot) => slot.slot === facts.interfaceSlot)
   const interfaceName = interfaceSlot?.profileName || interfaceSlot?.materialType || tr('postproc.material.unknown')
@@ -41,16 +46,26 @@ export default function MaterialMismatchNote({ facts }: { facts: MaterialFacts }
       </p>
       <p className={s.line}>{tr('postproc.material.noteRule')}</p>
       <p className={s.line}>{tr('postproc.material.noteFind')}</p>
-      <button type="button" className={s.guideBtn} onClick={() => setGuideOpen(true)}>
-        {tr('postproc.material.guide')}
-      </button>
-      <TutorialModal
-        open={guideOpen}
-        tutorial={MATERIAL_TUTORIAL}
-        figures={materialTutorialFigures()}
-        host={typeof document === 'undefined' ? null : document.body}
-        onClose={() => setGuideOpen(false)}
-      />
+      {tutorial !== null && view !== null && (
+        <>
+          <button type="button" className={s.guideBtn} onClick={() => setGuideOpen(true)}>
+            {tr('postproc.material.guide')}
+          </button>
+          <TutorialModal
+            open={guideOpen}
+            tutorial={view}
+            figures={tutorialFigures(
+              tutorial,
+              view,
+              catalog.assets,
+              catalog.catalogFiles,
+              catalog.assetLqip,
+            )}
+            host={typeof document === 'undefined' ? null : document.body}
+            onClose={() => setGuideOpen(false)}
+          />
+        </>
+      )}
     </div>
   )
 }

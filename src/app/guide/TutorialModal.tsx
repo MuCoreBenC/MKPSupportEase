@@ -1,15 +1,14 @@
 /*
  * **教程框**（2026-11-30）：左边是截图页（可翻页、点开看大），右边是编号步骤。
  *
- * # 与 `GuideImageModal` 什么关系
+ * # 数据从哪来
  *
- * 那个是"一处引导，一张图、一两步"（改 .3mf 打开方式）。这一扇是"一段教程，可能好几页图"：
- * 图区多一颗页脚翻页钮，其余骨架（图左文右、点小图放大、缺图整块不画）**同一套**——
- * 样式直接复用 `GuideImage.module.css`，不另造一套边距与字号。
+ * 文案与图片页来自 catalog 的 `tutorials`（源 `presets/tutorials.toml`，四语言分别维护）。
+ * 调用方负责按 id 取教程、按当前语言摊成 `TutorialViewDef`，再把有序页面换成 `figures`。
  *
  * # 缺图
  *
- * `figures` 为空 ⇒ **整块图区不画**，文字列自己占满（作者 2026-11-30：先占空）。
+ * `figures` 为空 ⇒ **整块图区不画**，文字列自己占满。
  * 图取不到（地址在、字节 404）同样整块不画 —— 不留灰块、不留裂图。
  */
 
@@ -23,7 +22,7 @@ import { useT } from '../../i18n'
 import { Btn } from '../ui/Controls'
 import { GuideFigure, type GuideFigureSpec } from './GuideImage'
 import { prefetchGuideImages } from './guideImageStore'
-import type { TutorialDef } from './postprocTutorial'
+import type { TutorialViewDef } from './tutorials'
 import g from './GuideImage.module.css'
 import s from './TutorialModal.module.css'
 
@@ -55,7 +54,7 @@ export default function TutorialModal({
   onClose,
 }: {
   open: boolean
-  tutorial: TutorialDef
+  tutorial: TutorialViewDef
   /** 一页一张；空数组 = 这一段还没有图（只显示文字） */
   figures: readonly GuideFigureSpec[]
   /** 遮罩宿主；嵌在别的模态框里时交给外层 DOM，避免缩成内层小框 */
@@ -92,7 +91,7 @@ export default function TutorialModal({
   return (
     <Modal
       open={open}
-      title={tr(tutorial.title)}
+      title={tutorial.title}
       size="lg"
       host={host}
       modalPriority={MODAL_PRIORITY_NESTED}
@@ -169,16 +168,16 @@ export default function TutorialModal({
           />
         )}
         <div className={g.side}>
-          <p className={g.status}>{tr(tutorial.lead)}</p>
+          <p className={g.status}>{tutorial.lead}</p>
           <ol className={g.steps}>
-            {tutorial.steps.map((step) => (
-              <li key={step.text} className={g.step}>
-                <span className={g.stepText}>{tr(step.text)}</span>
-                {step.note !== undefined && <em className={g.stepNote}>{tr(step.note)}</em>}
+            {tutorial.steps.map((step, i) => (
+              <li key={`${i}-${step.text}`} className={g.step}>
+                <span className={g.stepText}>{step.text}</span>
+                {step.note !== undefined && <em className={g.stepNote}>{step.note}</em>}
               </li>
             ))}
           </ol>
-          {tutorial.note !== undefined && <p className={g.status}>{tr(tutorial.note)}</p>}
+          {tutorial.note !== undefined && <p className={g.status}>{tutorial.note}</p>}
         </div>
       </div>
       </AutoHeight>

@@ -576,6 +576,19 @@ describe('族视图（A）', () => {
       ['A1 copy2.toml', 1],
     ])
   })
+
+  it('已设为独立（detached）的副本不缩进：和母本平级、不挂母本签；仍跟随时照旧缩进', () => {
+    const out = familyLayoutOf([
+      row('A1.toml'),
+      { ...row('A1 copy.toml', 'A1.toml'), updateBinding: 'detached' as const },
+      { ...row('夜班.toml', 'A1.toml'), updateBinding: 'following' as const },
+    ])
+    const byName = new Map(out.map((x) => [x.row.fileName, x]))
+    expect(byName.get('A1 copy.toml')?.meta?.depth).toBe(0)
+    expect(byName.get('A1 copy.toml')?.meta?.tagName).toBeNull()
+    expect(byName.get('A1 copy.toml')?.meta?.lead).toBe(true)
+    expect(byName.get('夜班.toml')?.meta?.depth).toBe(1)
+  })
 })
 
 /*

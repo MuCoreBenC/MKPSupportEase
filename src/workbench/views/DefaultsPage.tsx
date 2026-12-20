@@ -106,9 +106,7 @@ const GROUPS: EditGroup[] = [
         keys: [
           'BedGlueEnabled',
           'BedGlueAllModels',
-          'CustomBedGlueSpeedEnabled',
           'BedGlueSpeedMmS',
-          'CustomBedGluePreheatTempEnabled',
           'BedGluePreheatTempC',
           'BedGlueWaitSeconds',
         ],
@@ -147,8 +145,8 @@ const NUM_META: Record<string, { unit: string; step: number; min: number; max: n
   CalibrationSafeLiftMm: { unit: 'mm', step: 1, min: 6, max: 20 },
   ZCalibrationDwellSec: { unit: '秒', step: 1, min: 1, max: 20 },
   XyCalibrationDwellSec: { unit: '秒', step: 1, min: 1, max: 3 },
-  BedGlueSpeedMmS: { unit: 'mm/s', step: 1, min: 0, max: 100 },
-  BedGluePreheatTempC: { unit: '°C', step: 1, min: 0, max: 60 },
+  BedGlueSpeedMmS: { unit: 'mm/s', step: 1, min: 5, max: 100 },
+  BedGluePreheatTempC: { unit: '°C', step: 1, min: 1, max: 70 },
   BedGlueWaitSeconds: { unit: '秒', step: 1, min: 0, max: 300 },
 }
 

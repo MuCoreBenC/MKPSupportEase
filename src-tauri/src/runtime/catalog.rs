@@ -85,6 +85,10 @@ pub struct Catalog {
     /// 与 `assets` 同一类东西：进 catalog = 云端可消费 ⇒ 改组不用重编客户端。
     #[serde(default)]
     pub groups: Vec<crate::presetdata::Group>,
+    /// **图片教程**（`presets/tutorials.toml`）：标题 / 步骤 / 有序图片页，四语文案随目录下发。
+    /// 客户端 TutorialModal 只按 id 取，不认识文案在代码里的哪个键。
+    #[serde(default)]
+    pub tutorials: Vec<crate::presetdata::Tutorial>,
     /// 引导图的极小占位图：资产 id → `data:image/webp;base64,…`。
     ///
     /// 由生成时按资产真字节生成，随目录下发；客户端只拿它铺底，不拿它当成品图。
@@ -766,6 +770,27 @@ impl Catalog {
             }
         }
         /*
+         * **教程也只补空位**：老目录还没有这一格（或这一条教程）时，随包那份能提供；
+         * ② 里已有的 id 一个字不动。补之前看它在补完后的 assets 里全找得到。
+         */
+        for t in &embedded.tutorials {
+            if out
+                .tutorials
+                .iter()
+                .any(|x| x.id.eq_ignore_ascii_case(&t.id))
+            {
+                continue;
+            }
+            let all_present = t.pages.iter().all(|p| {
+                out.assets
+                    .iter()
+                    .any(|a| a.id.eq_ignore_ascii_case(p.asset.trim()))
+            });
+            if all_present {
+                out.tutorials.push(t.clone());
+            }
+        }
+        /*
          * **机型的图位也要兜底**（2026-10-30 作者：「随包的到底受不受云端的影响？
          * 云端的比较旧、随包的比较新，会被覆盖吗」）。
          *
@@ -1054,6 +1079,7 @@ impl Catalog {
                 一起退出（作者口径 2026-11-07）。源文件照留，只是不进目录。 */
                 assets: presets.delivery_assets().into_iter().cloned().collect(),
                 groups: presets.assets.groups().to_vec(),
+                tutorials: presets.tutorials.items().to_vec(),
                 asset_lqip,
                 bundles: presets.delivery_bundles().into_iter().cloned().collect(),
                 registry: CatalogRegistry {
@@ -1220,6 +1246,8 @@ fn revision_of(catalog: &Catalog) -> String {
         /// ★ 分组也在指纹里：改组（换成员）必须是"检查更新看得见"的一次变化 ——
         /// 不然云端换了组，客户端比 `revision` 说"已是最新"，那套图就一直是旧的
         groups: &'a [crate::presetdata::Group],
+        /// 教程同样在指纹里：改了文案 / 步骤 / 页序，客户端检查更新必须看得见
+        tutorials: &'a [crate::presetdata::Tutorial],
         asset_lqip: &'a BTreeMap<String, String>,
         bundles: &'a [Bundle],
         registry: &'a CatalogRegistry,
@@ -1252,6 +1280,7 @@ fn revision_of(catalog: &Catalog) -> String {
         machines: &catalog.machines,
         assets: &catalog.assets,
         groups: &catalog.groups,
+        tutorials: &catalog.tutorials,
         asset_lqip: &catalog.asset_lqip,
         bundles: &catalog.bundles,
         registry: &catalog.registry,

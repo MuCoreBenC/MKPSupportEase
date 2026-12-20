@@ -123,9 +123,15 @@ pub struct PresetParamSyncDto {
     /// 「我这份当初基于的那一版」发布时刻：来源记录里有就用（用户接受某一版时写的是
     /// 目录 `publishedAt`），否则取来路账（下载那一刻定格）。都没有 ⇒ `None`。
     pub based_on_release_time: Option<String>,
+    /// 「我这份当初基于的那一版」预设版本号（`0.0.20.7`）：来源记录履历最后一条的
+    /// `release_version`。没记 / 旧记录 ⇒ `None`（不拿时间或客户端版本顶）。
+    pub based_on_release_version: Option<String>,
     /// 「云端当前这一版」的发布时刻 = 当前目录的 `catalog.publishedAt`。
     /// 认不出云端文件 ⇒ `None`。
     pub current_release_time: Option<String>,
+    /// 「云端当前这一版」的预设版本号（目录 asset release 的 `version`，如 `0.0.20.8`）。
+    /// 认不出云端文件 / 没有发布条目 ⇒ `None`。
+    pub current_release_version: Option<String>,
     /// 云端当前版的字节**在本机可用**（读得到就能逐项比）
     pub cloud_ready: bool,
     /// 用户改过机型 / 版本 ⇒ 永久脱离：不给逐项采用入口，也不比较
@@ -336,7 +342,9 @@ fn sync_at_with_content(
             cloud_file_name: None,
             current_sha256: None,
             based_on_release_time: None,
+            based_on_release_version: None,
             current_release_time: None,
+            current_release_version: None,
             cloud_ready: false,
             own_attribution: true,
             version_advanced: false,
@@ -354,6 +362,7 @@ fn sync_at_with_content(
      */
     let latest = source.as_ref().and_then(|p| p.latest_version());
     let based_on_release_time = latest.and_then(|v| v.at.clone());
+    let based_on_release_version = latest.and_then(|v| v.release_version.clone());
     let based_on_sha256 = latest
         .and_then(|v| v.sha256.as_deref())
         .map(str::to_ascii_lowercase);
@@ -465,7 +474,9 @@ fn sync_at_with_content(
         version_advanced,
         current_sha256,
         based_on_release_time,
+        based_on_release_version,
         current_release_time,
+        current_release_version: cloud_release.as_ref().map(|r| r.version.clone()),
         cloud_ready: cloud_text.is_some(),
         own_attribution: false,
         pending_count,
@@ -1863,7 +1874,9 @@ mod tests {
             version_id: None,
             cloud_file_name: None,
             based_on_release_time: None,
+            based_on_release_version: None,
             current_release_time: None,
+            current_release_version: None,
             current_sha256: Some("sha-b".to_owned()),
             cloud_ready: true,
             own_attribution: false,

@@ -57,10 +57,12 @@ import {
   type AnnoPoolEntry,
   type AssetView,
   type GroupView,
+  type Tutorial,
 } from '../api'
 import { annotateBus } from '../annotateBus'
 import { assetsBus } from '../assetsBus'
-import { tierRank, tierTag } from '../guideTier'
+import { tutorialsBus } from '../tutorialsBus'
+import { tierRank } from '../guideTier'
 import { toasts } from '../c14/toast'
 import c from '../c14.module.css'
 import { usePageActions } from '../pageActions'
@@ -71,6 +73,7 @@ import ui from '../../app/ui/ui.module.css'
 import ModalC14 from '../c14/ModalC14'
 import GroupManagerModal from './GroupManagerModal'
 import AnnoPoolModal from './AnnoPoolModal'
+import TutorialCopyModal, { type CopyTarget } from './TutorialCopyModal'
 import ImageZoom from '../components/ImageZoom'
 import s from './AnnotatePage.module.css'
 
@@ -587,6 +590,9 @@ export default function AnnotatePage() {
   const [poolOpen, setPoolOpen] = useState(false)
   const [pool, setPool] = useState<AnnoPoolEntry[]>([])
   const [poolBusy, setPoolBusy] = useState(false)
+  /** 图片教程（选图卡片上显示每页说明 + 对应步骤，并可就地编辑中文底稿） */
+  const [tutorials, setTutorials] = useState<Tutorial[]>([])
+  const [copyTarget, setCopyTarget] = useState<CopyTarget | null>(null)
   /** 「导出／导入（给开发用）」那一行展不展开（默认收起 —— 作者「我不理解，我不知道怎么用」） */
   const [ioOpen, setIoOpen] = useState(false)
 
@@ -759,6 +765,47 @@ export default function AnnotatePage() {
       })
       .catch((e: unknown) => toasts.push(`资产清单没读出来：${errText(e)}`))
   }, [assetsRev])
+
+  /* 图片教程：读一份中文底稿（与资产无关的独立命令；教程页 / 就地编辑改完通过教程总线重取） */
+  const tutorialsRev = useSyncExternalStore(tutorialsBus.subscribe, tutorialsBus.get)
+  useEffect(() => {
+    void wb
+      .tutorialsRead()
+      .then((v) => setTutorials(v.tutorials))
+      .catch((e: unknown) => toasts.push(`图片教程没读出来：${errText(e)}`))
+  }, [tutorialsRev])
+
+  /** 资产 id → 它在教程里的那一页（序号 / 说明 / 对应步骤），选图卡片照它显示 */
+  const pageCopy = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        tutorial: Tutorial
+        pageIndex: number
+        pageNo: number
+        caption: string
+        stepNo: number | null
+        stepText: string | null
+      }
+    >()
+    for (const t of tutorials) {
+      t.pages.forEach((p, idx) => {
+        const key = p.asset.toLowerCase()
+        if (map.has(key)) return
+        const stepNo = p.step ?? null
+        const step = stepNo !== null ? t.steps[stepNo - 1] : undefined
+        map.set(key, {
+          tutorial: t,
+          pageIndex: idx,
+          pageNo: idx + 1,
+          caption: p.caption,
+          stepNo: step !== undefined ? stepNo : null,
+          stepText: step !== undefined ? step.text : null,
+        })
+      })
+    }
+    return map
+  }, [tutorials])
 
   const imgAssets = useMemo(
     () => (assets ?? []).filter((a) => /\.(png|jpe?g|webp|gif|svg)$/i.test(a.path)),
@@ -2439,7 +2486,7 @@ export default function AnnotatePage() {
       <ModalC14
         open={pickerOpen}
         title="选一张图"
-        subtitle="同一组的图按深色 / 浅色分档排，每张各有一份标注。"
+        subtitle="同一组的图按深色 / 浅色分档排，每张各有一份标注；卡片上的序号与教程页序一致，并列出该页说明与对应步骤。"
         size="lg"
         onClose={() => setPickerOpen(false)}
         headerExtra={
@@ -2469,31 +2516,54 @@ export default function AnnotatePage() {
                 </span>
               </h3>
               <div className={s.pickGrid}>
-                {g.items.map(({ a, role, no }) => (
-                  <button
-                    key={a.id}
-                    type="button"
-                    className={s.pickCard}
-                    data-on={a.id === src?.key ? 'yes' : 'no'}
-                    onClick={() => {
-                      pick(sourceOf(a))
-                      setPickerOpen(false)
-                    }}
-                  >
-                    <span className={s.pickThumb}>
-                      <img src={assetUrl(a.url)} alt="" loading="lazy" draggable={false} />
-                      {/* 档内序号：深色一排 1、2、3，浅色另数一排 —— 不混着数 */}
-                      {g.items.length > 1 && (
-                        <span className={`${s.pickNo} ${c.tnum}`}>
-                          {tierTag(role)}
-                          {no}
+                {g.items.map(({ a }, idx) => {
+                  const copy = pageCopy.get(a.id.toLowerCase())
+                  return (
+                    <div
+                      key={a.id}
+                      className={s.pickCard}
+                      data-on={a.id === src?.key ? 'yes' : 'no'}
+                    >
+                      <button
+                        type="button"
+                        className={s.pickOpen}
+                        onClick={() => {
+                          pick(sourceOf(a))
+                          setPickerOpen(false)
+                        }}
+                      >
+                        <span className={s.pickThumb}>
+                          <img src={assetUrl(a.url)} alt="" loading="lazy" draggable={false} />
+                          {/* 整组统一序号：与教程页序 / 客户端「第 n 页」同一套数 */}
+                          <span className={`${s.pickNo} ${c.tnum}`}>{idx + 1}</span>
                         </span>
+                        <span className={s.pickCardName}>{a.display}</span>
+                        {copy !== undefined && (
+                          <span className={s.pickMeta}>
+                            <span className={s.pickCaption}>{copy.caption}</span>
+                            {copy.stepText !== null && (
+                              <span className={s.pickStep}>
+                                步骤 {copy.stepNo} · {copy.stepText}
+                              </span>
+                            )}
+                          </span>
+                        )}
+                      </button>
+                      {copy !== undefined && (
+                        <button
+                          type="button"
+                          className={s.pickEdit}
+                          onClick={() =>
+                            setCopyTarget({ tutorial: copy.tutorial, pageIndex: copy.pageIndex })
+                          }
+                        >
+                          编辑文案
+                        </button>
                       )}
-                    </span>
-                    <span className={s.pickCardName}>{a.display}</span>
-                    {a.id === src?.key && <span className={s.pickNow}>当前</span>}
-                  </button>
-                ))}
+                      {a.id === src?.key && <span className={s.pickNow}>当前</span>}
+                    </div>
+                  )
+                })}
               </div>
             </section>
           ))}
@@ -2528,6 +2598,15 @@ export default function AnnotatePage() {
         onUse={useAnno}
         onRename={renameAnno}
         onRemove={removeAnno}
+      />
+
+      {/* 选图卡片上的「编辑文案」：改这一页说明 + 对应步骤的中文底稿，整份写回教程源 */}
+      <TutorialCopyModal
+        open={copyTarget !== null}
+        target={copyTarget}
+        tutorials={tutorials}
+        onSaved={(next) => setTutorials(next)}
+        onClose={() => setCopyTarget(null)}
       />
     </div>
   )

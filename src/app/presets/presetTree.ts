@@ -3150,6 +3150,8 @@ export interface FamilyInputRow {
   originPath?: string | null
   originName?: string | null
   originDetached?: boolean
+  /** 已独立（detached）的副本不缩进在母本下：它看着就是一份独立预设（2026-12-21 作者） */
+  updateBinding?: 'following' | 'paused' | 'detached' | null
 }
 
 const stemOfFileName = (fileName: string): string => {
@@ -3165,8 +3167,13 @@ export function familyLayoutOf<T extends FamilyInputRow>(
   const byPath = new Map<string, T>()
   for (const row of rows) byPath.set(row.path, row)
 
+  /** 这一行是不是「独立的」：母本已删（originDetached）或已设为独立（updateBinding=detached）。
+      独立的那行不缩进在母本下，也不挂母本签 —— 看着就是一份独立预设。 */
+  const independentOf = (row: T): boolean =>
+    row.originDetached === true || row.updateBinding === 'detached'
+
   const motherOf = (row: T): T | null => {
-    if (row.originDetached === true) return null
+    if (independentOf(row)) return null
     const origin = row.originPath
     if (origin === null || origin === undefined || origin === '') return null
     return byPath.get(origin) ?? null
@@ -3236,10 +3243,10 @@ export function familyLayoutOf<T extends FamilyInputRow>(
       const mother = motherOf(item.row)
       let tagName: string | null = null
       if (isLead) {
-        /* 块首还带着母本（被钉走 / 母本不在这一档）⇒ 必须说清是谁的副本；已脱离只读历史不挂签 */
+        /* 块首还带着母本（被钉走 / 母本不在这一档）⇒ 必须说清是谁的副本；已脱离/独立的行不挂签 */
         const motherName =
           mother?.fileName ??
-          (item.row.originDetached === true ? null : (item.row.originName ?? null))
+          (independentOf(item.row) ? null : (item.row.originName ?? null))
         if (motherName !== null && motherName !== '') tagName = stemOfFileName(motherName)
       } else if (item.depth >= 2 && mother !== null) {
         const motherStem = stemOfFileName(mother.fileName)

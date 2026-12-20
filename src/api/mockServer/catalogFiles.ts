@@ -66,6 +66,52 @@ export function mockGuideSha(assetId: string): string {
   return fakeSha(`guide:${assetId}`)
 }
 
+/**
+ * 浏览器演示用的图片教程（真形状；文字与 `presets/tutorials.toml` 一致，只带中文底稿——
+ * 其余三册缺译时客户端按规矩回落中文）。
+ */
+export const MOCK_TUTORIALS = [
+  {
+    id: 'postproc',
+    name: '后处理脚本怎么填',
+    platform: 'macos',
+    title: '后处理脚本怎么填',
+    lead: '切片软件不会自己跑后处理，要在这个框里填一次命令。',
+    note: '也可以在首选项里打开「开发者模式」',
+    steps: [
+      { text: '回本软件点「复制脚本」' },
+      { text: '切片软件里切到「工艺」，点「高级」', note: '普通模式看不到这一项' },
+      { text: '参数列表拉到底，切到「其他」' },
+      { text: '找到「后处理脚本」，把命令粘进去' },
+    ],
+    pages: [
+      {
+        asset: 'guide-bambu-advanced',
+        step: 2,
+        caption: 'Bambu Studio 准备页：「工艺」那一行的「高级」开关',
+      },
+      {
+        asset: 'guide-bambu-script',
+        step: 4,
+        caption: '「其他」页签拉到最底：「后处理脚本」空框',
+      },
+      { asset: 'guide-bambu-menu', caption: 'macOS 菜单栏里 Bambu Studio 的「设置…」' },
+      { asset: 'guide-bambu-devmode', caption: '首选项「其他」页：「开发者模式」开关' },
+    ],
+  },
+  {
+    id: 'material',
+    name: '筏层耗材设置',
+    title: '筏层耗材设置',
+    lead: '给每个模型单独设置支撑/筏层界面用的耗材。',
+    steps: [
+      { text: '选中模型 → 支撑 → 支撑/筏层界面。' },
+      { text: '把这一项改成该模型主体用的那一槽。' },
+    ],
+    pages: [],
+  },
+] as const
+
 export function mockCatalogFiles(): RuntimeCatalogFile[] {
   return [
     {

@@ -8,7 +8,7 @@ import AboutModal from '../app/about/AboutModal'
 import GuideImageModal from '../app/guide/GuideImage'
 import ResliceNotice from '../app/guide/ResliceNotice'
 import TutorialModal from '../app/guide/TutorialModal'
-import { POSTPROC_TUTORIAL } from '../app/guide/postprocTutorial'
+import type { TutorialViewDef } from '../app/guide/tutorials'
 import PlacementsModal from '../app/presets/PlacementsModal'
 import ReplaceLegacyModal from '../app/presets/ReplaceLegacyModal'
 import TextDiffModal from '../app/presets/TextDiffModal'
@@ -22,6 +22,20 @@ import s from './ModalPreview.module.css'
 import { resolveModalScene, type ModalScene } from './modalScenes'
 
 const noOp = () => {}
+
+/* 开发预览用的假教程：形状与真数据一致，文字是占位 */
+const PREVIEW_TUTORIAL: TutorialViewDef = {
+  title: '后处理脚本怎么填',
+  lead: '切片软件不会自己跑后处理，要在这个框里填一次命令。',
+  steps: [
+    { text: '回本软件点「复制脚本」' },
+    { text: '切片软件里切到「工艺」，点「高级」', note: '普通模式看不到这一项' },
+    { text: '参数列表拉到底，切到「其他」' },
+    { text: '找到「后处理脚本」，把命令粘进去' },
+  ],
+  note: '也可以在首选项里打开「开发者模式」',
+  pages: [],
+}
 
 function Placeholder({ scene }: { scene: ModalScene }) {
   return (
@@ -107,7 +121,7 @@ function Live({ id, scene, host }: { id: string; scene: ModalScene; host: HTMLEl
     case 'about':
       return <AboutModal open onClose={noOp} />
     case 'tutorial':
-      return <TutorialModal open tutorial={POSTPROC_TUTORIAL} figures={[]} host={host} onClose={noOp} />
+      return <TutorialModal open tutorial={PREVIEW_TUTORIAL} figures={[]} host={host} onClose={noOp} />
     case 'guide-image':
       return (
         <GuideImageModal

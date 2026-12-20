@@ -168,9 +168,14 @@ interface PageHomeProps {
    * `nonce` 让"连点两下"也能再跳一次（值没变时 effect 不会重跑）。
    */
   pendingGuide?: { nonce: number } | null
+  /**
+   * 版本胶囊「快拆版261111 ›」→ 预设页并定位到这一份（作者 2026-12-21）。
+   * 跳转出口由外壳给（页签状态住在那儿），本页只把文件名交出去。
+   */
+  onOpenPreset?: (fileName: string) => void
 }
 
-export default function PageHome({ density, pendingGuide }: PageHomeProps) {
+export default function PageHome({ density, pendingGuide, onOpenPreset }: PageHomeProps) {
   /* 这一页所有用户能读到的字都走字典（2026-10-26） */
   const tr = useT()
   const say = useText()
@@ -1295,8 +1300,18 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
                 <button
                   type="button"
                   className={p.variant}
-                  onClick={() => deckRef.current?.jumpTo(1)}
-                  data-tip={tr('home.entry.changeTitle')}
+                  onClick={() => {
+                    if (displayName !== null && displayName !== '' && onOpenPreset !== undefined) {
+                      onOpenPreset(displayName)
+                    } else {
+                      deckRef.current?.jumpTo(1)
+                    }
+                  }}
+                  data-tip={
+                    displayName !== null && displayName !== '' && onOpenPreset !== undefined
+                      ? tr('home.entry.locatePreset')
+                      : tr('home.entry.changeTitle')
+                  }
                 >
                   {variantName ?? entryLabel}
                   <span aria-hidden="true">›</span>
@@ -1760,6 +1775,7 @@ export default function PageHome({ density, pendingGuide }: PageHomeProps) {
       dirty,
       displayName,
       displayPath,
+      onOpenPreset,
       draft,
       drop,
       entryLabel,

@@ -811,16 +811,10 @@ pub struct PrefsIr {
     pub bed_glue_enabled: bool,
     /// 热床涂胶是只涂擦料塔位置（false）还是所有模型首层（true）。
     pub bed_glue_all_models: bool,
-    /// 「预涂胶走笔速度」这一格是否由设置值覆盖预设；关时走预设链路。
-    #[serde(default)]
-    pub custom_bed_glue_speed_enabled: bool,
-    /// 预涂胶走笔速度（mm/s），仅在 `custom_bed_glue_speed_enabled` 为真时生效。
+    /// 预涂胶走笔速度（mm/s，量程 5–100、出厂 30），始终生效。
     #[serde(default)]
     pub bed_glue_speed_mm_s: f64,
-    /// 「涂胶前热床预热温度」这一格是否由设置值覆盖预设；关时走预设链路。
-    #[serde(default)]
-    pub custom_bed_glue_preheat_temp_enabled: bool,
-    /// 涂胶前热床预热温度（°C），仅在 `custom_bed_glue_preheat_temp_enabled` 为真时生效。
+    /// 涂胶前热床预热温度（°C，量程 1–70、出厂 30），始终生效。
     #[serde(default)]
     pub bed_glue_preheat_temp_c: f64,
     /// 预涂胶完成后等待多久再开始第一层（秒）；0 = 不等待。

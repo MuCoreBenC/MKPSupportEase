@@ -1,0 +1,120 @@
+/*
+ * **图片教程的客户端读取层**（数据在 `presets/tutorials.toml` → catalog `tutorials`）。
+ *
+ * 文案四语言分别存在 catalog 里：中文打底，`En` / `Ja` / `Tw` 选当前语言、留空回落中文。
+ * 这里只做两件事：
+ *   ① 按 id 找到教程，把选中的语言摊成 `TutorialViewDef`（TutorialModal 直接渲染）；
+ *   ② 把有序页面映射成 `GuideFigureSpec`（一页一张，图仍走资产 id → guideAsset）。
+ */
+
+import type {
+  CatalogAsset,
+  CatalogTutorial,
+  CatalogTutorialPage,
+  RuntimeCatalogFile,
+} from '../../api/contract'
+import type { Locale } from '../../i18n'
+import { PLATFORM } from '../../hooks/usePlatform'
+import { buildGuideIndex, guideImageSourceOf } from '../assets/guideAsset'
+import type { GuideFigureSpec } from './GuideImage'
+
+/** 一页：图 + 当前语言的说明 */
+export interface TutorialPageView {
+  page: CatalogTutorialPage
+  /** 序号（1 起，与教程页脚「第 n 页，共 m 页」同一条） */
+  no: number
+  caption: string
+}
+
+/** 摊成当前语言之后的教程（TutorialModal 只认这一份） */
+export interface TutorialViewDef {
+  title: string
+  lead: string
+  steps: readonly { text: string; note?: string }[]
+  note?: string
+  pages: readonly TutorialPageView[]
+}
+
+type Trio = { en?: string; ja?: string; tw?: string }
+
+function pickLang(locale: Locale, base: string, t: Trio): string {
+  const cand =
+    locale === 'en' ? t.en : locale === 'ja' ? t.ja : locale === 'zh-TW' ? t.tw : base
+  return cand !== undefined && cand.trim() !== '' ? cand : base
+}
+
+/** 按 id 找教程（大小写不敏感）；找不到给 null，调用方自己决定怎么降级 */
+export function tutorialById(
+  tutorials: readonly CatalogTutorial[],
+  id: string,
+): CatalogTutorial | null {
+  const want = id.toLowerCase()
+  return tutorials.find((t) => t.id.toLowerCase() === want) ?? null
+}
+
+/** 一页的说明（已按当前语言挑好） */
+export function tutorialPageCaption(page: CatalogTutorialPage, locale: Locale): string {
+  return pickLang(locale, page.caption, {
+    en: page.captionEn,
+    ja: page.captionJa,
+    tw: page.captionTw,
+  })
+}
+
+/** 摊开一条教程（当前语言；缺译回落中文） */
+export function localizeTutorial(t: CatalogTutorial, locale: Locale): TutorialViewDef {
+  const steps = t.steps.map((s) => {
+    const note = s.note === undefined
+      ? undefined
+      : pickLang(locale, s.note, { en: s.noteEn, ja: s.noteJa, tw: s.noteTw })
+    return {
+      text: pickLang(locale, s.text, { en: s.textEn, ja: s.textJa, tw: s.textTw }),
+      ...(note !== undefined && note.trim() !== '' ? { note } : {}),
+    }
+  })
+  const baseNote = t.note
+  const note = baseNote === undefined
+    ? undefined
+    : pickLang(locale, baseNote, { en: t.noteEn, ja: t.noteJa, tw: t.noteTw })
+  return {
+    title: pickLang(locale, t.title, { en: t.titleEn, ja: t.titleJa, tw: t.titleTw }),
+    lead: pickLang(locale, t.lead, { en: t.leadEn, ja: t.leadJa, tw: t.leadTw }),
+    steps,
+    ...(note !== undefined && note.trim() !== '' ? { note } : {}),
+    pages: t.pages.map((page, i) => ({
+      page,
+      no: i + 1,
+      caption: tutorialPageCaption(page, locale),
+    })),
+  }
+}
+
+/** 一页的图（资产 id → guideAsset 索引）；取不到的页跳过，整条都没有就返回空数组 */
+const NO_FIGURES: readonly GuideFigureSpec[] = []
+
+export function tutorialFigures(
+  tutorial: CatalogTutorial,
+  view: TutorialViewDef,
+  assets: CatalogAsset[],
+  files: RuntimeCatalogFile[],
+  lqip: Record<string, string>,
+): readonly GuideFigureSpec[] {
+  if (tutorial.platform === 'macos' && PLATFORM !== 'macos') return NO_FIGURES
+  if (tutorial.platform === 'windows' && PLATFORM !== 'windows') return NO_FIGURES
+  if (view.pages.length === 0) return NO_FIGURES
+  const index = buildGuideIndex(assets, files, lqip)
+  const out: GuideFigureSpec[] = []
+  for (const { page, caption } of view.pages) {
+    const image = guideImageSourceOf(index, page.asset)
+    if (image === null) continue
+    out.push({
+      light: image,
+      dark: image,
+      alt: caption,
+      marks: [],
+      /* 台账那条 `path` 是成品图：框已经在像素里，不叠画 */
+      rendered: true,
+    })
+  }
+  return out
+}

@@ -2855,6 +2855,59 @@ export interface AnnoView {
   renderedImage: string
 }
 
+/** `presetdata::tutorials::TutorialPage` —— 图片教程的一页（序号 = 数组位置 + 1） */
+export interface TutorialPage {
+  /** 台账里 `type = 'guide'` 的资产 id */
+  asset: string
+  /** 对应第几步（1 起，指向 steps）；缺省 = 没有对应步骤 */
+  step?: number
+  caption: string
+  captionEn?: string
+  captionJa?: string
+  captionTw?: string
+}
+
+/** `presetdata::tutorials::TutorialStep` —— 编号步骤（正文 + 可选小字） */
+export interface TutorialStep {
+  text: string
+  textEn?: string
+  textJa?: string
+  textTw?: string
+  note?: string
+  noteEn?: string
+  noteJa?: string
+  noteTw?: string
+}
+
+/** `presetdata::tutorials::Tutorial` —— 一扇模态框图片教程（四语文案） */
+export interface Tutorial {
+  id: string
+  /** 工作台里显示的名字 */
+  name: string
+  /** 只在对应平台露图：`macos` / `windows`；缺省 = 所有平台 */
+  platform?: string
+  title: string
+  titleEn?: string
+  titleJa?: string
+  titleTw?: string
+  lead: string
+  leadEn?: string
+  leadJa?: string
+  leadTw?: string
+  note?: string
+  noteEn?: string
+  noteJa?: string
+  noteTw?: string
+  steps: TutorialStep[]
+  pages: TutorialPage[]
+}
+
+/** `workbench::app::tutorials::TutorialsView` */
+export interface TutorialsView {
+  path: string
+  tutorials: Tutorial[]
+}
+
 /** `annotation::RenderedShot` —— 「生成预览」烘出来的一张（**没落盘**，只回字节） */
 export interface RenderedShot {
   /** 输入用哪张原图（相对资产根） */
@@ -3565,6 +3618,13 @@ export const wb = {
 
   annoWrite: (assetId: string, doc: AnnoDoc, displayScale: number) =>
     invoke<AnnoView>('wb_anno_write', { assetId, doc, displayScale }),
+
+  /** 「图片教程」：读 `presets/tutorials.toml`（整份，含四语言原文） */
+  tutorialsRead: () => invoke<TutorialsView>('wb_tutorials_read'),
+
+  /** 「图片教程」：整份替换写回源文件（校验失败一个字节都不写） */
+  tutorialsWrite: (tutorials: Tutorial[]) =>
+    invoke<TutorialsView>('wb_tutorials_write', { tutorials }),
 
   /**
    * 「生成预览」—— 按 `displayScale`（**参考显示比例**，同上）烘一张成品图，

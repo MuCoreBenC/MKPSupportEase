@@ -239,6 +239,7 @@ import TextDiffModal from './TextDiffModal'
 import PresetScopeBar from './PresetScopeBar'
 import PresetStatusPill, { PresetSlicerPill } from './PresetStatusPill'
 import PresetTable from './PresetTable'
+import ComboField from './ComboField'
 import {
   ARCHIVE_DRAWER,
   ARCHIVE_TIME,
@@ -408,7 +409,11 @@ interface Props {
    *
    * 与 `PageBbs` 那一侧的 `pending`（预设页 → 工艺页）同一个形状：`nonce` 管"再点一次也要重新触发"。
    */
-  pending?: { nonce: number } | null
+  pending?: {
+    nonce: number
+    /** 要定位的那一份本地文件名（首页版本胶囊跳转）；不填 = 切片器 → 云端 */
+    locate?: string
+  } | null
 }
 
 /* 四档同一句（与参数页搜索框同一条规矩）：跨任何分界，框里的字都不换。
@@ -700,6 +705,16 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
    */
   useEffect(() => {
     if (presetsIntent === null) return
+    if (pending?.locate !== undefined) {
+      /* 首页版本胶囊跳过来：落到本地 MKP 表并清掉筛选（不然目标行可能被筛没）；
+         等本地数据到位的那一拍由下面 `pendingLocate` 那条 effect 滚过去闪一下 */
+      page.setKind('mkp')
+      page.setScope('local')
+      page.setQuery('')
+      data.pickMachine('')
+      page.setSourceFilter('all')
+      return
+    }
     page.setKind('slicer')
     page.setScope('cloud')
     page.setQuery('')
@@ -1746,6 +1761,34 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
   }
 
   /*
+   * **首页版本胶囊跳过来的定位**（`pending.locate`）：目标行是那一份本地预设。
+   * 数据可能还没读回来（懒加载后首次挂载 / 刚切到本页）—— 等 `data.local` 里找得到它
+   * 再滚过去闪一下；找不到就停在清完筛选的本地 MKP 表上（不猜一个行键，同 `goLocal`）。
+   * 一次跳转只闪一下（按 `nonce` 记账，同一次跳转里 `data.local` 变几次都不重复闪）。
+   */
+  const pendingLocate = pending?.locate ?? null
+  const pendingLocateNonce = pending?.nonce ?? null
+  const pendingLocateSeen = useRef<number | null>(null)
+  useEffect(() => {
+    if (pendingLocateNonce === null || pendingLocate === null) {
+      pendingLocateSeen.current = null
+      return
+    }
+    if (pendingLocateSeen.current === pendingLocateNonce) return
+    const file = data.local.find((f) => f.fileName === pendingLocate)
+    if (file === undefined) return
+    pendingLocateSeen.current = pendingLocateNonce
+    /* 行键按「全部机型」那一档算（与 `locateRow` 同一条规则） */
+    const rowKey = `local::${file.identityId ?? file.contentId ?? file.path}`
+    window.setTimeout(() => {
+      const row = rootRef.current?.querySelector(
+        `tr[data-rowkey="${CSS.escape(rowKey)}"]`,
+      ) as HTMLElement | null
+      if (row !== null) flashRow(row)
+    }, 60)
+  }, [pendingLocateNonce, pendingLocate, data.local])
+
+  /*
    * **来源定位**（「复制自 X」那一格点过来）：切到来源所在的表（local / cloud、
    * 必要时换类型档）、清掉机型筛选与搜索词（不然目标行可能被筛没）、
    * 滚过去亮一下 —— 用户要的是"看见我从哪复制来的"，缺一步都到不了那个效果。
@@ -2133,12 +2176,24 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
       .finally(() => leave('update', row.rowKey))
   }
 
-  /** 切换「跟随上游更新」：只改后端绑定状态（Following ↔ Paused），保留来源、参数与历史。 */
+  /** 切换云端更新：只改后端绑定状态（Following ↔ Paused），保留来源、参数与历史。 */
   const toggleFollowUpstream = (row: PresetTableRow) => {
     menu.close()
     const target = row.updateBinding === 'following' ? 'paused' : 'following'
     api
       .setPresetUpdateBinding(row.identityId ?? null, row.path ?? null, target)
+      .then(
+        () => void data.refreshLocal(),
+        (e: unknown) => setNote({ text: errorText(e), bad: true }),
+      )
+  }
+
+  /** 设为独立预设（`detached`）：解除与云端的更新关系 —— 文件、参数、来源记录都不动，只是不再检查/提示云端更新。
+      非独立两档都能进来（跟随时直接设为独立，暂停时同样）；反过来要再跟云端走「关联云端预设…」。 */
+  const makeIndependent = (row: PresetTableRow) => {
+    menu.close()
+    api
+      .setPresetUpdateBinding(row.identityId ?? null, row.path ?? null, 'detached')
       .then(
         () => void data.refreshLocal(),
         (e: unknown) => setNote({ text: errorText(e), bad: true }),
@@ -4259,7 +4314,13 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
         },
       ]
 
-      /* 三态绑定动作：Following 暂停跟随 / Paused 恢复跟随 / Detached 重新绑定 */
+      /* 三态云端更新动作：跟随时可暂停或设为独立；暂停时可恢复或设为独立；独立时可关联云端预设 */
+      const detachEntry: ContextMenuEntry = {
+        id: 'detachFollow',
+        icon: 'close',
+        label: tr('presets.page.menu.detachFollow'),
+        onSelect: () => makeIndependent(row),
+      }
       const bindingEntry: ContextMenuEntry[] =
         row.origin === 'local' && row.updateBinding === 'following'
           ? [
@@ -4269,6 +4330,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
                 label: tr('presets.page.menu.pauseFollow'),
                 onSelect: () => toggleFollowUpstream(row),
               },
+              detachEntry,
             ]
           : row.origin === 'local' && row.updateBinding === 'paused'
             ? [
@@ -4293,12 +4355,13 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
                   label: tr('presets.page.menu.resumeFollow'),
                   onSelect: () => toggleFollowUpstream(row),
                 },
+                detachEntry,
               ]
             : row.origin === 'local' && row.updateBinding === 'detached'
               ? [
                   {
                     id: 'rebindUpstream',
-                    icon: 'swap',
+                    icon: 'link',
                     label: tr('presets.page.menu.rebindUpstream'),
                     onSelect: () => openRebind(row),
                   },
@@ -4620,11 +4683,12 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
 
   /*
    * 历史预设版本不占工具栏：只在右键菜单最末一项出现（页脚那句「右键看更多」是唯一线索）。
-   * 它不属于某一行，所以三档行菜单共用这一项；挂 history 图标，和其余菜单项一致。
+   * 它不属于某一行，三档行菜单共用这一项；但**本地表不露**（2026-12-21 作者：
+   * 「本地不要显示历史预设版本」—— 历史版本是云端目录的归档，本地行点它没有对应）。
    */
   const menuEntriesOf = (row: PresetTableRow | null): ContextMenuEntry[] => {
     const items = entriesOf(row)
-    if (row === null) return items
+    if (row === null || row.scope === 'local') return items
     return [
       ...items,
       { separator: true },
@@ -4952,7 +5016,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     </div>
   ) : null
 
-  /* 重新绑定上游的候选：本页两张表里出现过的目录资产键（去重） */
+  /* 关联云端预设的候选：本页两张表里出现过的目录资产键（去重）；下拉可选、也能手填 */
   const rebindAssetKeys = [
     ...new Set(
       [...page.cloud.rows, ...page.local.rows]
@@ -4960,6 +5024,21 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
         .filter((k): k is string => k !== null && k !== undefined && k !== ''),
     ),
   ].sort()
+  const rebindOptions = rebindAssetKeys.map((key) => ({ value: key, title: key }))
+  /*
+   * 「自动」要填的那一格：取这份预设的**直接父级**（`originPath` 指向的母本行）
+   * 现在对应的云端预设键。只认直接父级，不向上找祖父级；父级不在表里 / 没有资产键
+   * 就没有可自动填的（按钮禁用，不猜）。
+   */
+  const rebindAutoKey = (() => {
+    const row = rebindAsk?.row
+    if (row === null || row === undefined) return null
+    const origin = row.originPath ?? null
+    if (origin === null || origin === '') return null
+    const parent = page.local.rows.find((r) => r.path === origin)
+    const key = parent?.sourceAssetKey ?? null
+    return key !== null && key !== '' ? key : null
+  })()
 
   return (
     <div ref={mountPage} className={s.page} data-density={density}>
@@ -5562,29 +5641,31 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
             {rebindAsk !== null && (
               <div className={s.renameForm}>
                 <p className={s.editNote}>{tr('presets.rebind.desc')}</p>
-                <div className={s.renameField}>
-                  <input
-                    className={s.renameInput}
+                <div className={s.rebindField}>
+                  <ComboField
                     value={rebindAsk.value}
-                    list="rebind-asset-keys"
-                    spellCheck={false}
-                    placeholder={tr('presets.rebind.placeholder')}
-                    aria-label={tr('presets.rebind.label')}
-                    autoFocus
-                    onChange={(e) =>
-                      setRebindAsk((cur) =>
-                        cur === null ? cur : { ...cur, value: e.target.value, error: null },
-                      )
+                    onValue={(v) =>
+                      setRebindAsk((cur) => (cur === null ? cur : { ...cur, value: v, error: null }))
                     }
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') confirmRebind()
-                    }}
+                    options={rebindOptions}
+                    placeholder={tr('presets.rebind.placeholder')}
+                    ariaLabel={tr('presets.rebind.label')}
+                    autoFocus
+                    onEnter={confirmRebind}
                   />
-                  <datalist id="rebind-asset-keys">
-                    {rebindAssetKeys.map((k) => (
-                      <option key={k} value={k} />
-                    ))}
-                  </datalist>
+                  <button
+                    type="button"
+                    className={s.rebindAuto}
+                    disabled={rebindAutoKey === null || rebindAsk.busy}
+                    onClick={() => {
+                      if (rebindAutoKey === null) return
+                      setRebindAsk((cur) =>
+                        cur === null ? cur : { ...cur, value: rebindAutoKey, error: null },
+                      )
+                    }}
+                  >
+                    {tr('presets.rebind.auto')}
+                  </button>
                 </div>
                 {rebindAsk.error !== null && (
                   <p className={s.editErr}>

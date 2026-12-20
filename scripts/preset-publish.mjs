@@ -80,6 +80,7 @@ function dirtyOutsideAllowed() {
     'preset-data/production/publish-tag.json',
     'presets/structure-signatures.toml',
     'presets/assets.toml',
+    'presets/tutorials.toml',
     'workbench/built.json',
     'crates/preset/assets/presets/',
     'src-tauri/src/runtime/catalog.generated.json',

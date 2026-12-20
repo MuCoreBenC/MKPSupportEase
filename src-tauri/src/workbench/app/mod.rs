@@ -128,9 +128,10 @@ pub mod render;
 /// 参数台 v2 的只读数据面（2026-11-02）。**与旧 `wb_matrix` 并行存在**，
 /// 旧命令一个字节不改；新页只走这一条。见 `docs/WORKBENCH-SHEET-V2-PROTOCOL.md`。
 pub mod sheet;
+pub mod tag_strip;
 /// 「生成与发布」页头那行序号：开发中 / Gitee / GitHub / 本机。四格各读各的，
 /// 云端两格现拉远端目录，读不到就说读不到（见该文件头）
-pub mod tag_strip;
+pub mod tutorials;
 
 /// **发布身份的故障注入判据**（2026-10-28）：中断 / 重发 / 回滚 / 换线 / 坏账本。
 /// 见该文件头那张表 —— 咬的就是"出错时也必须说得清"。
@@ -961,6 +962,7 @@ const COMMAND_LABELS: &[(&str, &str)] = &[
     ("wb_frame_apply", "加投影并采用"),
     ("wb_set_asset_variant", "切换资产变体"),
     ("wb_set_calibration_identity", "改校准身份"),
+    ("wb_tutorials_write", "改图片教程"),
     ("wb_set_group", "改资产分组"),
     ("wb_remove_group", "删除资产分组"),
     ("wb_set_param_meta", "改参数定义"),
@@ -7316,11 +7318,14 @@ mod tests {
     fn every_editing_command_goes_through_the_edit_ledger() {
         // 走 `txn` 那一套栈（见 `TXN_EDIT_COMMANDS`），不是 `ctx.history`：
         // 标注那几条都是"源稿 JSON + 成品 webp"一趟写，文件清单从渲染结果里拿
+        // `wb_tutorials_write` 与标注源稿同一条路线：页本身登记 `usePageActions` 自管保存，
+        // 整份 `tutorials.toml` 直接写进仓库真源（同时对齐影子 / 基准），不进草稿账。
         const EXEMPT: &[&str] = &[
             "wb_anno_write",
             "wb_anno_use",
             "wb_anno_rename",
             "wb_anno_remove",
+            "wb_tutorials_write",
         ];
 
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/workbench/app");

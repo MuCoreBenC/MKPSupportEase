@@ -64,9 +64,7 @@ pub fn apply_to_ir(ir: &mut Ir, prefs: &ResolvedPostprocPrefs) {
     ir.prefs.xy_calibration_dwell_sec = prefs.xy_calibration_dwell_sec;
     ir.prefs.bed_glue_enabled = prefs.bed_glue_enabled;
     ir.prefs.bed_glue_all_models = prefs.bed_glue_all_models;
-    ir.prefs.custom_bed_glue_speed_enabled = prefs.custom_bed_glue_speed_enabled;
     ir.prefs.bed_glue_speed_mm_s = prefs.bed_glue_speed_mm_s;
-    ir.prefs.custom_bed_glue_preheat_temp_enabled = prefs.custom_bed_glue_preheat_temp_enabled;
     ir.prefs.bed_glue_preheat_temp_c = prefs.bed_glue_preheat_temp_c;
     ir.prefs.bed_glue_wait_seconds = prefs.bed_glue_wait_seconds;
     ir.prefs.auto_tower_position = tower_mode_to_ir(prefs.auto_tower_position);
@@ -111,10 +109,12 @@ pub fn apply_to_ir(ir: &mut Ir, prefs: &ResolvedPostprocPrefs) {
 mod tests {
     use super::*;
     use crate::runtime::app_state::{
-        PostprocPrefs, BEGIN_STAGE_RETRACT_Z_LIFT_DEFAULT, BEGIN_STAGE_RETRACT_Z_LIFT_MAX,
-        BEGIN_STAGE_RETRACT_Z_LIFT_MIN, CALIBRATION_SAFE_LIFT_MM_DEFAULT,
-        CALIBRATION_SAFE_LIFT_MM_MAX, CALIBRATION_SAFE_LIFT_MM_MIN, UNDER_SUPPORT_MM_DEFAULT,
-        XY_DWELL_DEFAULT, Z_DWELL_DEFAULT,
+        PostprocPrefs, BED_GLUE_PREHEAT_TEMP_C_DEFAULT, BED_GLUE_PREHEAT_TEMP_C_MAX,
+        BED_GLUE_PREHEAT_TEMP_C_MIN, BED_GLUE_SPEED_MM_S_DEFAULT, BED_GLUE_SPEED_MM_S_MAX,
+        BED_GLUE_SPEED_MM_S_MIN, BEGIN_STAGE_RETRACT_Z_LIFT_DEFAULT,
+        BEGIN_STAGE_RETRACT_Z_LIFT_MAX, BEGIN_STAGE_RETRACT_Z_LIFT_MIN,
+        CALIBRATION_SAFE_LIFT_MM_DEFAULT, CALIBRATION_SAFE_LIFT_MM_MAX,
+        CALIBRATION_SAFE_LIFT_MM_MIN, UNDER_SUPPORT_MM_DEFAULT, XY_DWELL_DEFAULT, Z_DWELL_DEFAULT,
     };
 
     /// ★★★ **两份出厂档必须一致**：两边现在都读 `presets/client-defaults.toml`，
@@ -160,6 +160,14 @@ mod tests {
         assert_eq!(kernel.bed_glue_enabled, client.bed_glue_enabled);
         assert_eq!(kernel.bed_glue_all_models, client.bed_glue_all_models);
         assert!(
+            (kernel.bed_glue_speed_mm_s - client.bed_glue_speed_mm_s).abs() < 1e-9,
+            "预涂胶速度出厂值两端不一致"
+        );
+        assert!(
+            (kernel.bed_glue_preheat_temp_c - client.bed_glue_preheat_temp_c).abs() < 1e-9,
+            "预热温度出厂值两端不一致"
+        );
+        assert!(
             (kernel.bed_glue_wait_seconds - client.bed_glue_wait_seconds).abs() < 1e-9,
             "预涂胶后等待出厂值两端不一致"
         );
@@ -188,6 +196,56 @@ mod tests {
         assert_eq!(
             kernel.calibration_safe_lift_mm, CALIBRATION_SAFE_LIFT_MM_DEFAULT as f64,
             "校准抬升出厂值两端不一致"
+        );
+        assert_eq!(
+            kernel.bed_glue_speed_mm_s, BED_GLUE_SPEED_MM_S_DEFAULT,
+            "预涂胶速度出厂值与镜像常量不一致"
+        );
+        assert_eq!(
+            kernel.bed_glue_preheat_temp_c, BED_GLUE_PREHEAT_TEMP_C_DEFAULT,
+            "预热温度出厂值与镜像常量不一致"
+        );
+    }
+
+    /// 预热温度的量程也必须两端一致：界面画的是客户端这一份，内核夹的是它自己那份。
+    #[test]
+    fn the_glue_preheat_range_agrees_with_the_kernel() {
+        use postprocess::pipeline::bed_glue::{
+            BED_GLUE_PREHEAT_TEMP_MAX_C, BED_GLUE_PREHEAT_TEMP_MIN_C,
+        };
+
+        assert_eq!(
+            BED_GLUE_PREHEAT_TEMP_MIN_C, BED_GLUE_PREHEAT_TEMP_C_MIN,
+            "预热温度下限两端不一致"
+        );
+        assert_eq!(
+            BED_GLUE_PREHEAT_TEMP_MAX_C, BED_GLUE_PREHEAT_TEMP_C_MAX,
+            "预热温度上限两端不一致"
+        );
+        assert!(
+            (BED_GLUE_PREHEAT_TEMP_C_MIN..=BED_GLUE_PREHEAT_TEMP_C_MAX)
+                .contains(&BED_GLUE_PREHEAT_TEMP_C_DEFAULT),
+            "预热温度出厂值必须落在 1–70 里"
+        );
+    }
+
+    /// 预涂胶速度的量程也必须两端一致：界面画的是客户端这一份，内核夹的是它自己那份。
+    #[test]
+    fn the_glue_speed_range_agrees_with_the_kernel() {
+        use postprocess::pipeline::bed_glue::{BED_GLUE_SPEED_MAX_MM_S, BED_GLUE_SPEED_MIN_MM_S};
+
+        assert_eq!(
+            BED_GLUE_SPEED_MIN_MM_S, BED_GLUE_SPEED_MM_S_MIN,
+            "预涂胶速度下限两端不一致"
+        );
+        assert_eq!(
+            BED_GLUE_SPEED_MAX_MM_S, BED_GLUE_SPEED_MM_S_MAX,
+            "预涂胶速度上限两端不一致"
+        );
+        assert!(
+            (BED_GLUE_SPEED_MM_S_MIN..=BED_GLUE_SPEED_MM_S_MAX)
+                .contains(&BED_GLUE_SPEED_MM_S_DEFAULT),
+            "预涂胶速度出厂值必须落在 5–100 里"
         );
     }
 
@@ -279,9 +337,7 @@ mod tests {
             xy_calibration_dwell_sec: 9,
             bed_glue_enabled: true,
             bed_glue_all_models: true,
-            custom_bed_glue_speed_enabled: true,
             bed_glue_speed_mm_s: 44.0,
-            custom_bed_glue_preheat_temp_enabled: true,
             bed_glue_preheat_temp_c: 38.0,
             bed_glue_wait_seconds: 12.5,
             /* 强制校准模式**不进 IR**：它只在钩子那一步参与"这一盘是什么校准件"的定案
@@ -322,9 +378,7 @@ mod tests {
         assert_eq!(ir.prefs.xy_calibration_dwell_sec, 9);
         assert!(ir.prefs.bed_glue_enabled);
         assert!(ir.prefs.bed_glue_all_models);
-        assert!(ir.prefs.custom_bed_glue_speed_enabled);
         assert_eq!(ir.prefs.bed_glue_speed_mm_s, 44.0);
-        assert!(ir.prefs.custom_bed_glue_preheat_temp_enabled);
         assert_eq!(ir.prefs.bed_glue_preheat_temp_c, 38.0);
         assert_eq!(ir.prefs.bed_glue_wait_seconds, 12.5);
         assert_eq!(

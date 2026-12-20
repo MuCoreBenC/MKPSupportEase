@@ -70,6 +70,7 @@ import { sheetWrites } from './sheet/writeQueue'
 import BundlesPage from './views/BundlesPage'
 import AssetsPage from './views/AssetsPage'
 import AnnotatePage from './views/AnnotatePage'
+import TutorialsPage from './views/TutorialsPage'
 import BuildPage from './views/BuildPage'
 import DefaultsPage from './views/DefaultsPage'
 import SettingsPage from './views/SettingsPage'
@@ -154,6 +155,18 @@ const NAV: NavItem[] = [
       <>
         <path d="M4 8.5V6.5A2.5 2.5 0 0 1 6.5 4h2M15.5 4h2A2.5 2.5 0 0 1 20 6.5v2M20 15.5v2a2.5 2.5 0 0 1-2.5 2.5h-2M8.5 20h-2A2.5 2.5 0 0 1 4 17.5v-2" />
         <rect x="9" y="9" width="6" height="6" rx="1" />
+      </>
+    ),
+  },
+  /* 图片 + 文字行 = 模态框图片教程（标题 / 步骤 / 有序图片页，四语文案） */
+  {
+    id: 'tutorials',
+    label: '图片教程',
+    icon: (
+      <>
+        <rect x="3.5" y="5" width="17" height="14" rx="1.5" />
+        <path d="M7.5 9.5h9M7.5 13h6M7.5 16h4" />
+        <circle cx="17" cy="8.5" r="1" />
       </>
     ),
   },
@@ -1221,6 +1234,8 @@ export function WorkbenchApp() {
         return '文件登记、被谁引用；改动先进草稿。'
       case 'annotate':
         return '在图上拖框，每张图各存一份标注。'
+      case 'tutorials':
+        return '客户端弹窗教程：标题、步骤、每页图与四语文案。'
       case 'defaults':
         return '改新装默认值；重新构建客户端后才生效。'
       case 'settings':
@@ -1256,6 +1271,8 @@ export function WorkbenchApp() {
       case 'annotate':
         /* 这一页不读整本 / 词表，骨架基本见不到；给一具形状对得上的占位（见 renderPage 的门） */
         return <PageSkeleton layout="cols" cards={2} rows={6} label="标注台正在加载" />
+      case 'tutorials':
+        return <PageSkeleton layout="cols" cards={2} rows={6} label="图片教程正在加载" />
       case 'defaults':
         return <PageSkeleton layout="flow" cards={3} rows={5} label="默认配置正在加载" />
       case 'settings':
@@ -1273,6 +1290,9 @@ export function WorkbenchApp() {
        ★ 它自己往页头登记那一槽（`usePageActions('annotate', …)`）—— 外壳按"页对不对得上"筛，
          非激活页即使被冻结复用也不会污染页头。 */
     if (id === 'annotate') return <AnnotatePage />
+    /* 图片教程同理：读 `presets/tutorials.toml` 与资产清单（两条独立命令），
+       切图 / 保存由页面自己登记页头那一槽（`usePageActions('tutorials', …)`） */
+    if (id === 'tutorials') return <TutorialsPage onGoto={goto} />
     /* 数据没到先给骨架（不再黑屏）—— 见 skeletonFor 的注 */
     if (!book || !words) return skeletonFor(id)
     switch (id) {
