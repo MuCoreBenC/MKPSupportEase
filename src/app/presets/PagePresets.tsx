@@ -319,49 +319,33 @@ function RefreshSpin({ busy }: { busy: boolean }) {
 }
 
 /**
- * 刷新那一颗的四种回执（**长在按钮自己身上**，见 `refreshCloud` / `refreshLocal`）。
+ * 刷新那一颗的四种回执（**长在按钮自己身上**，见 `refreshAll`）。
  *
- *   `busy`   正在取 —— 图标转着，胶囊上写「检查中… / 读取中…」
- *   `same`   本机这一侧没变化 —— 「已是最新 / 已刷新」
- *   `synced` 云端目录换过了 —— 「已更新」（本地档不产这一档）
+ *   `busy`   正在取 —— 图标转着，胶囊上写「刷新中…」
+ *   `same`   本地与云端都没变化 —— 「已刷新」
+ *   `synced` 云端目录换过了 —— 「已更新」
  *   `failed` 读失败 —— 「刷新失败」，原因在页脚那条
  *
- * 本地档只扫盘，不发网络、不做广播：多个客户端各改各的，手动刷新就够。
+ * 同一颗按钮同时刷新本地盘与云端目录，本地 / 云端两页签共用这一套状态。
  */
 type RefreshPhase = 'idle' | 'busy' | 'same' | 'synced' | 'failed'
 
 /** 每档在胶囊上写哪一句：都是短句 —— 它紧挨着「本地 │ 云端」，不抢第二排的位 */
-const REFRESH_LABEL_KEY: Record<
-  PresetScopeAxis,
-  Record<Exclude<RefreshPhase, 'idle'>, StringKey>
-> = {
-  cloud: {
-    busy: 'presets.page.refresh.running',
-    same: 'presets.page.refresh.same',
-    synced: 'presets.page.refresh.synced',
-    failed: 'presets.page.refresh.failedShort',
-  },
-  local: {
-    busy: 'presets.page.refreshLocal.running',
-    same: 'presets.page.refreshLocal.same',
-    synced: 'presets.page.refreshLocal.same',
-    failed: 'presets.page.refresh.failedShort',
-  },
+const REFRESH_LABEL_KEY: Record<Exclude<RefreshPhase, 'idle'>, StringKey> = {
+  busy: 'presets.page.refresh.running',
+  same: 'presets.page.refresh.same',
+  synced: 'presets.page.refresh.synced',
+  failed: 'presets.page.refresh.failedShort',
 }
 
 /**
- * 胶囊上那**四条候选文案**。
- *
- * 四条都画、只有当前那条可见（其余 `opacity: 0` 叠在同一格里，见 CSS 的
- * `.tbRefreshLabel`）—— 格子取最长那句，于是「检查中…」换成「已是最新」时
- * **一个像素都不跳**（作者 2026-11-11：「3 个字和 4 个字就差一点点的宽度，
- * 它还要变，我不喜欢这种」）。同一套做法见 `PresetScopeBar` 的 `.optText`。
+ * 胶囊上那**四条候选文案**。四条都画、只有当前那条可见（其余 `opacity: 0` 叠在同一格里，见 CSS 的
+ * `.tbRefreshLabel`）—— 格子取最长那句，于是「刷新中…」换成「已刷新」时
+ * **一个像素都不跳**。同一套做法见 `PresetScopeBar` 的 `.optText`。
  *
  * 换档时两条**交叉淡化**（旧的淡出、新的淡入，120ms）—— 不是"啪"地替换掉。
  */
-const REFRESH_LABEL_KEYS: readonly StringKey[] = [
-  ...new Set(Object.values(REFRESH_LABEL_KEY).flatMap((keys) => Object.values(keys))),
-]
+const REFRESH_LABEL_KEYS: readonly StringKey[] = Object.values(REFRESH_LABEL_KEY)
 
 /** 文案 → 它在胶囊里的第几格（交叉淡化按它找那两个孩子） */
 const REFRESH_LABEL_INDEX = new Map<StringKey, number>(
@@ -385,10 +369,10 @@ const REFRESH_WIDTH_MS = 260
 const MIN_WIDTH_DELTA = 0.5
 
 /**
- * 去重窗口：**10 秒内再点只重演回执，不再问云端**。
+ * 去重窗口：**10 秒内再点只重演云端这边的结果，不再问云端**；本地盘仍重新扫。
  *
  * 作者 2026-11-11：「有的人就是喜欢点一下这个刷新动画看一看」—— 看动画可以，
- * 不能每点一下都真发一趟网络。只有成功的结局（已是最新 / 已更新）进这个窗口；
+ * 不能每点一下都真发一趟网络。只有成功的结局（已刷新 / 已更新）进这个窗口；
  * 失败不缓存，再点就是真重试。
  */
 const REFRESH_DEDUPE_MS = 10_000
@@ -851,7 +835,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
   const refreshLabelRef = useRef<HTMLSpanElement | null>(null)
   /** 上一档那句文案：换档时拿它找"淡出的是哪一句"（交叉淡化，见 layout effect） */
   const refreshLabelPrevRef = useRef<StringKey | null>(null)
-  /** 上一次真跑成功的那一趟（时刻 + 结局）：10 秒内的重复点击直接复用它，不再联网 */
+  /** 上一次真跑成功的那一趟（时刻 + 结局）：10 秒内的重复点击直接复用云端结局，不再问云端 */
   const refreshLastRef = useRef<{ at: number; outcome: 'same' | 'synced' } | null>(null)
   /** 点了几次：只认**最新那一次**的结局（「检查中」再点一下会重新问，旧那趟作废） */
   const refreshGenRef = useRef(0)
@@ -859,17 +843,16 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
   const refreshAnimRef = useRef<Animation | null>(null)
 
   /*
-   * 按钮是**切到「云端」才画出来**的：它一出现就把静止宽记下来。
+   * 按钮在两个页签一直画着：挂载时把静止宽记下来。
    *
    * ★ 不这么做的话，第一次展开时 `refreshWidthRef` 还是 `null`（那个 layout effect
-   *   只在档位变的时候跑，按钮出现那一刻它不会跑）⇒ 没有起点，弹簧直接变成"啪"地
-   *   一下变宽 —— 作者 2026-11-11 报的「第一次根本没有动画」就是这一条。
+   *   只在档位变的时候跑）⇒ 没有起点，弹簧直接变成"啪"地一下变宽 ——
+   *   作者 2026-11-11 报的「第一次根本没有动画」就是这一条。
    */
   const setRefreshBtn = useCallback((el: HTMLButtonElement | null) => {
     refreshBtnRef.current = el
     if (el === null) {
-      /* 按钮收起来了（切走 / 换档）：交叉淡化的"上一句"也一起忘掉 ——
-         否则下次出现时它会拿旧键去找一个刚挂载、还没亮过的孩子，闪一下 */
+      /* 按钮卸载：交叉淡化的"上一句"也一起忘掉，下次挂载时别拿旧键找新孩子 */
       refreshLabelPrevRef.current = null
       return
     }
@@ -905,8 +888,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
      * "宽度要不要演"的判断**之前**。
      */
     const label = refreshLabelRef.current
-    const nextKey =
-      refreshPhase === 'idle' ? null : REFRESH_LABEL_KEY[page.scope][refreshPhase]
+    const nextKey = refreshPhase === 'idle' ? null : REFRESH_LABEL_KEY[refreshPhase]
     const prevKey = refreshLabelPrevRef.current
     if (!reduce && label !== null && nextKey !== null && prevKey !== null && prevKey !== nextKey) {
       const kids = label.children
@@ -952,7 +934,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
         /* 被下一段顶掉了：`data-closing` 由它管，这里不动 */
       },
     )
-  }, [page.scope, refreshPhase])
+  }, [refreshPhase])
 
   /*
    * **点空白 / 点别处就收起来**（作者 2026-11-11）。
@@ -970,13 +952,6 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     document.addEventListener('pointerdown', onDown, true)
     return () => document.removeEventListener('pointerdown', onDown, true)
   }, [refreshPhase])
-
-  /* 换档时上一侧的回执不能跟过来（云端「已是最新」变成本地「已刷新」是两回事） */
-  useEffect(() => {
-    window.clearTimeout(refreshHoldRef.current)
-    setRefreshPhase('idle')
-    refreshLastRef.current = null
-  }, [page.scope])
 
   /* 卸载时把定时器与那段动画带走 */
   useEffect(
@@ -4669,23 +4644,23 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
   }
 
   /*
-   * 「云端」表那一颗**手动刷新**（2026-11-11）。
+   * 预设页那一颗**手动刷新**：本地盘与云端目录一起刷新，两个页签共用这一颗。
    *
    * 自动检查一整个运行期只走一次（进入预设页那一刻），用户在工作台发了新版之后
-   * 不重启就看不到 —— 这一颗把那趟再走一遍。**只换目录，不下载任何预设文件**。
-   * 只在「云端」那一页出现：本地表与云端账无关，摆一颗在那儿会让人以为点了也会变。
+   * 不重启就看不到 —— 这一颗把本地扫盘与云端检查都再走一遍。
+   * **只换目录，不下载任何预设文件**；本地那半只扫盘。
    *
    * ★ 回执**长在按钮自己身上**（作者 2026-11-11：页脚那条太不显眼，「按钮变宽显示最新」）：
-   *   点下去圆钮变宽成胶囊、说「检查中…」，回来换成「已是最新 / 已更新」，留一会儿再收回
+   *   点下去圆钮变宽成胶囊、说「刷新中…」，回来换成「已刷新 / 已更新」，留一会儿再收回
    *   图标。失败**照旧进页脚**：那一格才是放原因的地方，胶囊上只写「刷新失败」四个字。
    *   「远端读不懂」不归这颗按钮 —— 它由页脚那条「需升级」说。
    */
-  const refreshCloud = (): void => {
+  const refreshAll = (): void => {
     /*
      * ★ **检查中不许再点**（作者 2026-11-11：「刷新中的时候不应该我点击」）：
      * 点了没反应，也没有按压动画。
      *
-     * 回执那一档（已是最新 / 已更新 / 刷新失败）**可以点** —— 再问一遍，
+     * 回执那一档（已刷新 / 已更新 / 刷新失败）**可以点** —— 再问一遍，
      * `refreshGenRef` 记代次，旧那趟回来对不上就作废，不会把新结果盖回去。
      */
     if (refreshPhase === 'busy') return
@@ -4702,29 +4677,23 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
       refreshHoldRef.current = window.setTimeout(run, Math.max(0, REFRESH_MIN_BUSY_MS - elapsed))
     }
 
-    /* 去重窗口内：把上一次的回执再演一遍，**不联网**（见 `REFRESH_DEDUPE_MS`） */
+    /* 云端那半在去重窗口内复用上次成功结局，不再发网络；本地那半每次都重新扫盘 */
     const cached = refreshLastRef.current
-    if (cached !== null && now - cached.at < REFRESH_DEDUPE_MS) {
-      setRefreshPhase('busy')
-      afterExpand(() => {
-        setRefreshPhase(cached.outcome)
-        holdRefresh()
-      })
-      return
-    }
+    const reuseCloud = cached !== null && now - cached.at < REFRESH_DEDUPE_MS
+    const cloud = reuseCloud ? Promise.resolve(cached.outcome) : data.refreshCatalog()
 
     const gen = ++refreshGenRef.current
     setRefreshPhase('busy')
-    void data.refreshCatalog().then(
-      (outcome) => {
+    void Promise.all([data.refreshLocal(), data.refreshSlicerCopied(), cloud]).then(
+      ([, , outcome]) => {
         if (gen !== refreshGenRef.current) return
         if (outcome === 'unreadable') {
           refreshLastRef.current = null
           afterExpand(() => setRefreshPhase('idle'))
           return
         }
-        /* 成功那一趟记下时刻：10 秒内再点直接复用，动画照演、网络不再发 */
-        refreshLastRef.current = { at: performance.now(), outcome }
+        /* 成功那一趟记下时刻：10 秒内再点直接复用云端结局，动画照演、网络不再发 */
+        if (!reuseCloud) refreshLastRef.current = { at: performance.now(), outcome }
         afterExpand(() => {
           setRefreshPhase(outcome)
           /* 固定从回执出现算起 4 秒（点空白会提前收，见那条 document 监听） */
@@ -4736,40 +4705,6 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
         /* 失败不进去重窗口：再点就是要真重试 */
         refreshLastRef.current = null
         /* 原因（后端原话）只有页脚说得下 —— 胶囊只答"这一下成了没有" */
-        setNote({ text: msg('presets.page.refresh.failed', { detail: errorText(e) }), bad: true })
-        afterExpand(() => {
-          setRefreshPhase('failed')
-          holdRefresh(REFRESH_HOLD_MS + 800)
-        })
-      },
-    )
-  }
-
-  /*
-   * 本地那一颗与云端同一套状态机、同一套按钮，只是**只读本机、不发网络**：
-   * 多个客户端同时改预设时不做广播，用户需要的时候点它扫一次盘就够。
-   */
-  const refreshLocal = (): void => {
-    if (refreshPhase === 'busy') return
-    stopRefreshHold()
-    refreshStartRef.current = performance.now()
-    const gen = ++refreshGenRef.current
-    setRefreshPhase('busy')
-    const afterExpand = (run: () => void): void => {
-      const elapsed = performance.now() - refreshStartRef.current
-      window.clearTimeout(refreshHoldRef.current)
-      refreshHoldRef.current = window.setTimeout(run, Math.max(0, REFRESH_MIN_BUSY_MS - elapsed))
-    }
-    void Promise.all([data.refreshLocal(), data.refreshSlicerCopied()]).then(
-      () => {
-        if (gen !== refreshGenRef.current) return
-        afterExpand(() => {
-          setRefreshPhase('same')
-          holdRefresh()
-        })
-      },
-      (e: unknown) => {
-        if (gen !== refreshGenRef.current) return
         setNote({ text: msg('presets.page.refresh.failed', { detail: errorText(e) }), bad: true })
         afterExpand(() => {
           setRefreshPhase('failed')
@@ -4794,7 +4729,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
           className={s.tbRefresh}
           /* 打开那几档才变宽（CSS 那边 width:auto + 胶囊内衬） */
           data-open={refreshPhase === 'idle' ? undefined : true}
-          onClick={page.scope === 'cloud' ? refreshCloud : refreshLocal}
+          onClick={refreshAll}
           /*
            * **不用 `disabled` 属性**（作者 2026-11-11）：一 disabled 连 hover / pointerleave
            * 都收不到，胶囊收回的时机就全乱了。检查中只挂 `aria-disabled` + 点击直接 return，
@@ -4811,16 +4746,8 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
           onPointerCancel={() => pressUp(refreshSlotRef.current)}
           /* 平时只有图标（作者 2026-11-11）：话留给悬停与读屏 —— `tip` 说清它做什么，
              `action` 给读屏一个短名字（那句长话当按钮名会被念一长串） */
-          title={tr(
-            page.scope === 'cloud'
-              ? 'presets.page.refresh.tip'
-              : 'presets.page.refreshLocal.tip',
-          )}
-          aria-label={tr(
-            page.scope === 'cloud'
-              ? 'presets.page.refresh.action'
-              : 'presets.page.refreshLocal.action',
-          )}
+          title={tr('presets.page.refresh.tip')}
+          aria-label={tr('presets.page.refresh.action')}
           aria-busy={refreshPhase === 'busy'}
         >
           {/*
@@ -4836,7 +4763,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
              */
             <span ref={refreshLabelRef} className={s.tbRefreshLabel} aria-live="polite">
               {REFRESH_LABEL_KEYS.map((key) => {
-                const on = key === REFRESH_LABEL_KEY[page.scope][refreshPhase]
+                const on = key === REFRESH_LABEL_KEY[refreshPhase]
                 return (
                   <span key={key} data-on={on || undefined} aria-hidden={on ? undefined : true}>
                     {tr(key)}
@@ -5063,7 +4990,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
             onKind={setKind}
             onScope={setScope}
           >
-            {/* 两档都有一颗刷新：云端重新问目录，本地只重扫盘（见 `refreshCloud` / `refreshLocal`） */}
+            {/* 两档共用一颗刷新：同时重扫本地盘并重新检查云端目录（见 `refreshAll`） */}
             {refreshNode}
             {/* 历史预设版本收进右键菜单，不占工具栏：它不是日常动作，只给知道入口的人用 */}
 
@@ -5560,7 +5487,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
             presets={data.delivery.presets}
             onClose={() => setHistoryOpen(false)}
             onFetch={(fileName, releaseVersion) => data.fetchCloud(fileName, false, releaseVersion)}
-            onSnapshotChange={() => refreshCloud()}
+            onSnapshotChange={() => void data.refreshCatalog().catch(() => {})}
             downloadedByFile={downloadedByFile}
             assetResolutions={data.delivery.assetResolutions}
             clientVersion={appVersion}
