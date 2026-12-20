@@ -18,8 +18,14 @@
  * 高亮由 `data-highlighted` 驱动，键盘移动焦点后鼠标悬停那一项自然失去高亮 ——
  * 不再需要自己维护 activeId / 悬停变量。
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { CSSProperties, ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type {
+  CSSProperties,
+  KeyboardEvent as ReactKeyboardEvent,
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
+  ReactNode,
+} from 'react'
 import * as Menu from '@radix-ui/react-menu'
 import Icon from '../Icon'
 import { useFieldLayer } from '../field'
@@ -42,6 +48,108 @@ const MENU_GAP = 4
 
 /** 二级菜单与父菜单的横向重叠（压进父菜单约 10px） */
 const SUBMENU_SIDE_OFFSET = -10
+
+type Place = { side: 'bottom' | 'top'; align: 'start' | 'end' }
+
+/**
+ * 只认「同一项上先 pointerdown、再 pointerup」。
+ *
+ * Radix 的 MenuItem 在 pointerup 时，如果发现该项没有收到 pointerdown，会主动补一次
+ * click（node_modules/@radix-ui/react-menu/dist/index.mjs:438-440）。右键在行上按下、
+ * 菜单随后出现在光标附近时，抬起那一下会命中这条 fallback，变成「只有抬起也算点击」。
+ */
+function armPointerDown(e: ReactPointerEvent<HTMLElement>): void {
+  if (e.button === 0) e.currentTarget.dataset.pressArmed = '1'
+}
+
+function disarmPointer(e: ReactPointerEvent<HTMLElement> | ReactKeyboardEvent<HTMLElement>): void {
+  delete e.currentTarget.dataset.pressArmed
+}
+
+/** Enter/Space 在 Radix 里也是 currentTarget.click()，给它补一次 armed，别被 pointerup 守卫误伤 */
+function armKeyboard(e: ReactKeyboardEvent<HTMLElement>): void {
+  if (e.key === 'Enter' || e.key === ' ') e.currentTarget.dataset.pressArmed = '1'
+  else disarmPointer(e)
+}
+
+function guardPointerUp(e: ReactPointerEvent<HTMLElement>): void {
+  const armed = e.currentTarget.dataset.pressArmed === '1'
+  if (!armed || e.button !== 0) {
+    disarmPointer(e)
+    e.preventDefault() // 拦住 Radix 的 pointerup → click 补偿
+    return
+  }
+  // 按下/抬起成对：保留 armed 给随后的 click；click 里再清掉
+}
+
+function guardClick(e: ReactMouseEvent<HTMLElement>): void {
+  // Enter/Space 由 armKeyboard 打标；pointerup-only 没有标记，在这里拦掉
+  const armed = e.currentTarget.dataset.pressArmed === '1'
+  delete e.currentTarget.dataset.pressArmed
+  if (!armed) e.preventDefault()
+}
+
+/** 按条目数预估菜单尺寸：只为在挂载前定方向，不参与绘制 */
+function estimatedMenuSize(entries: ContextMenuEntry[]): { w: number; h: number } {
+  let h = 8 // .scroll 的上下 padding
+  let labels = 0
+  for (const entry of entries) {
+    if (isSeparator(entry)) {
+      h += 9 // 1px 分隔线 + 上下各 4px margin
+      continue
+    }
+    h += 30
+    for (const ch of entry.label) labels += ch.charCodeAt(0) < 128 ? 7 : 14
+  }
+  const w = Math.max(168, Math.min(284, 8 + 20 + 24 + labels))
+  return { w, h }
+}
+
+/** 在菜单落盘前算出方向：初始渲染就带着最终 side/align，不让 Radix 先摆错再跳 */
+function initialPlace(at: ContextMenuPoint | null, host: HTMLElement | null, entries: ContextMenuEntry[]): Place {
+  if (at === null || host === null) return { side: 'bottom', align: 'start' }
+  const r = host.getBoundingClientRect()
+  const zoom = host.offsetWidth > 0 && r.width / host.offsetWidth > 0
+    ? r.width / host.offsetWidth
+    : 1
+  const size = estimatedMenuSize(entries)
+  const maxHView = Math.max(120, host.clientHeight - EDGE * 2) * zoom
+  const menuW = size.w * zoom
+  const menuH = Math.min(size.h * zoom, maxHView)
+  const gap = MENU_GAP * zoom
+  const topEdge = r.top + EDGE * zoom
+  const bottomEdge = r.bottom - EDGE * zoom
+  const leftEdge = r.left + EDGE * zoom
+  const rightEdge = r.right - EDGE * zoom
+  const below = bottomEdge - at.y - gap
+  const above = at.y - topEdge - gap
+  const fitsBelow = menuH <= below
+  const fitsAbove = menuH <= above
+  const side: Place['side'] = fitsBelow
+    ? 'bottom'
+    : fitsAbove
+      ? 'top'
+      : above > below
+        ? 'top'
+        : 'bottom'
+  const right = rightEdge - at.x - gap
+  const left = at.x - leftEdge - gap
+  const verticalFits = fitsBelow || fitsAbove
+  const startOk = menuW <= right
+  const endOk = menuW <= left
+  const align: Place['align'] = !verticalFits
+    ? endOk || left >= right
+      ? 'end'
+      : 'start'
+    : startOk
+      ? 'start'
+      : endOk
+        ? 'end'
+        : left > right
+          ? 'end'
+          : 'start'
+  return { side, align }
+}
 
 /** 浮层内容自己的滚轮不穿透到页面：能滚就滚自己，到头或不能滚就吞掉 */
 function useWheelGuard(ref: { current: HTMLElement | null }, active: boolean): void {
@@ -163,118 +271,32 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
   useWheelGuard(contentRef, open)
   /* 菜单的安全区域是 FieldLayer 所在的内容区（标题栏以下），不是整扇窗：
      collisionPadding 把安全边距换算成相对视口的四边内缩，Radix 的翻边与
-     平移都据此计算，菜单不会压到标题栏或窗口边。 */
-  const [pad, setPad] = useState({ top: EDGE, right: EDGE, bottom: EDGE, left: EDGE })
-  /* 内容区自己的可用高度（CSS 像素）—— 菜单最多长到这么高，超过才滚动 */
-  const [boundH, setBoundH] = useState(0)
-  /* 方向算好之前先藏着：否则菜单会先按上一次（或默认右下）的方向露出半帧再跳到正确位置 —— 闪一下 */
-  const [placed, setPlaced] = useState(false)
-  /*
-   * 菜单从鼠标哪一侧展开（2026-12-21 作者：「不只是往下往右，可以往左往上呀」）：
-   * 下面放得下才向下，否则向上；右边放得下才向右，否则向左 —— 这样鼠标点只在菜单
-   * 外侧角落附近，而不是因为整体被平移而压在菜单项上误触。
-   * 两侧都不够时取空间大的一侧，再由 Radix 的 shift（`collisionStrategy="shift"`）平移进内容区。
-   */
-  const [place, setPlace] = useState<{ side: 'bottom' | 'top'; align: 'start' | 'end' }>({
-    side: 'bottom',
-    align: 'start',
-  })
-
-  useLayoutEffect(() => {
-    if (!open || at === null || layer.el === null) {
-      setPlaced(false)
-      return
-    }
+     平移都据此计算，菜单不会压到标题栏或窗口边。
+     几何只在一次打开时算一次；父页重渲染换掉 entries 数组也不能改已落盘的方向。 */
+  const entriesRef = useRef(entries)
+  entriesRef.current = entries
+  const geometry = useMemo(() => {
     const host = layer.el
-    const r = host.getBoundingClientRect()
-    const nextPad = {
-      top: r.top + EDGE,
-      right: window.innerWidth - r.right + EDGE,
-      bottom: window.innerHeight - r.bottom + EDGE,
-      left: r.left + EDGE,
-    }
-    setPad((prev) =>
-      prev.top === nextPad.top &&
-      prev.right === nextPad.right &&
-      prev.bottom === nextPad.bottom &&
-      prev.left === nextPad.left
-        ? prev
-        : nextPad,
-    )
-    const nextH = host.clientHeight
-    setBoundH((prev) => (prev === nextH ? prev : nextH))
-
-    /*
-     * 量菜单自己的尺寸，决定朝哪边展开。菜单内容由 Radix portal + Presence 挂进
-     * `layer.el`，第一次 layout 时可能还没落盘 —— 所以这里做成「量不到就下一帧再量」，
-     * 不依赖 React ref（组合 ref 在某些渲染时序里也还没赋上）。
-     */
-    const computePlace = (): boolean => {
-      const el = layer.el?.querySelector('[data-radix-menu-content]') as HTMLElement | null
-      if (el === null || el === undefined) {
-        setPlaced(false)
-        return false
+    if (!open || at === null || host === null) {
+      return {
+        pad: { top: EDGE, right: EDGE, bottom: EDGE, left: EDGE },
+        boundH: 0,
+        place: { side: 'bottom', align: 'start' } as Place,
       }
-      const zoom = host.offsetWidth > 0 ? r.width / host.offsetWidth : 1
-      const mr = el.getBoundingClientRect()
-      const maxHView = Math.max(120, host.clientHeight - EDGE * 2) * (zoom > 0 ? zoom : 1)
-      const menuW = mr.width
-      const menuH = Math.min(mr.height, maxHView)
-      const gap = MENU_GAP * (zoom > 0 ? zoom : 1)
-      const topEdge = r.top + EDGE * (zoom > 0 ? zoom : 1)
-      const bottomEdge = r.bottom - EDGE * (zoom > 0 ? zoom : 1)
-      const leftEdge = r.left + EDGE * (zoom > 0 ? zoom : 1)
-      const rightEdge = r.right - EDGE * (zoom > 0 ? zoom : 1)
-      const below = bottomEdge - at.y - gap
-      const above = at.y - topEdge - gap
-      const fitsBelow = menuH <= below
-      const fitsAbove = menuH <= above
-      const side = fitsBelow
-        ? 'bottom'
-        : fitsAbove
-          ? 'top'
-          : above > below
-            ? 'top'
-            : 'bottom'
-      const right = rightEdge - at.x - gap
-      const left = at.x - leftEdge - gap
-      /*
-       * 水平避让（2026-12-21 作者：「一松手就点上了，它往左避让可以吗？」）：
-       * 菜单在竖向已经放不下、必须上下压过鼠标那一行时，**优先整个放到鼠标左侧**
-       * （`align='end'`，菜单右缘离鼠标 `gap`），鼠标在菜单外面就不会松手误触；
-       * 左边不够再退回右侧（`start`）。竖向放得下时按空间选右/左。
-       */
-      const verticalFits = fitsBelow || fitsAbove
-      const startOk = menuW <= right
-      const endOk = menuW <= left
-      const align = !verticalFits
-        ? endOk || left >= right
-          ? 'end'
-          : 'start'
-        : startOk
-          ? 'start'
-          : endOk
-            ? 'end'
-            : left > right
-              ? 'end'
-              : 'start'
-      setPlace((prev) =>
-        prev.side === side && prev.align === align ? prev : { side, align },
-      )
-      /* 方向定好后才显形（与上面的 setPlace 同一批提交，不会先露旧位置） */
-      setPlaced(true)
-      return true
     }
-    let raf = 0
-    if (!computePlace()) {
-      raf = window.requestAnimationFrame(() => {
-        computePlace()
-      })
+    const r = host.getBoundingClientRect()
+    return {
+      pad: {
+        top: r.top + EDGE,
+        right: window.innerWidth - r.right + EDGE,
+        bottom: window.innerHeight - r.bottom + EDGE,
+        left: r.left + EDGE,
+      },
+      boundH: host.clientHeight,
+      place: initialPlace(at, host, entriesRef.current),
     }
-    return () => {
-      if (raf !== 0) window.cancelAnimationFrame(raf)
-    }
-  }, [open, at, entries, layer.el])
+  }, [open, at, layer.el])
+  const { pad, boundH, place } = geometry
 
   /* 同层只留一个浮层：登记自己，顺手关掉上一个（下拉开着时右键，下拉该消失） */
   useEffect(() => {
@@ -336,6 +358,13 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
           data-menu-id={item.id}
           disabled={item.disabled !== undefined}
           data-tip={item.disabled}
+          onPointerDown={armPointerDown}
+          onPointerUp={guardPointerUp}
+          onPointerCancel={disarmPointer}
+          onPointerLeave={disarmPointer}
+          onKeyDown={armKeyboard}
+          onKeyUp={disarmPointer}
+          onClick={guardClick}
           onSelect={() => {
             onClose()
             item.onSelect()
@@ -386,23 +415,11 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
            */
           collisionStrategy="shift"
           sticky="always"
-          /* 方向测量完之前先藏着，避免第一次右键闪一下 / 先露在旧位置（见 CSS 的 data-ready） */
-          data-ready={placed ? 'true' : 'false'}
-          /*
-           * 圆角 / 投影 / 显隐除了 CSS 那份之外，**内联再写一遍**（2026-12-21）：
-           * 作者那边 WebView 里 CSS 版的 `border-radius` / `box-shadow` 没画出来（直角、无投影），
-           * 且旧的 `corner-shape: squircle` 可能还留在缓存的 CSS 里 —— 内联值能盖住它，
-           * 保证任何 WebView / 缓存状态下都是圆角 + 投影。`corner-shape: round` 显式压掉 squircle。
-           */
+          /* 圆角 / 投影只走 .pop 的 CSS；不再先藏后显、不再内联覆盖（见 ContextMenu.module.css） */
           style={
-            {
-              borderRadius: '24px',
-              boxShadow: 'var(--shadow-lift, 0 18px 50px rgb(20 32 45 / 0.12))',
-              visibility: placed ? 'visible' : 'hidden',
-              ...(boundH > 0
-                ? { '--ctx-menu-max-h': `${Math.max(120, boundH - EDGE * 2)}px` }
-                : {}),
-            } as unknown as CSSProperties
+            (boundH > 0
+              ? { '--ctx-menu-max-h': `${Math.max(120, boundH - EDGE * 2)}px` }
+              : undefined) as CSSProperties | undefined
           }
         >
           {/* 滚动放在内层：外框只负责圆角 / 投影 / 背景，不再和 `overflow-y:auto` 同一个元素

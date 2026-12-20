@@ -53,11 +53,6 @@
   border-radius: inherit;
 }
 
-/* 方向测量完之前先藏着（`ContextMenu.tsx` 的 `placed`） */
-.pop[data-ready='false'] {
-  visibility: hidden;
-}
-
 .list {
   display: flex;
   flex-direction: column;
