@@ -5033,7 +5033,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
   const rebindAutoKey = (() => {
     const row = rebindAsk?.row
     if (row === null || row === undefined) return null
-    const origin = row.originPath ?? null
+    const origin = row.scope === 'local' ? (row.originPath ?? null) : null
     if (origin === null || origin === '') return null
     const parent = page.local.rows.find((r) => r.path === origin)
     const key = parent?.sourceAssetKey ?? null
