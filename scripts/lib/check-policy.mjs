@@ -330,11 +330,15 @@ const PRESET_DATA_KEYS = ['presetSource', 'presetDelivery', 'presetGenerated', '
 
 export const FAST_MODES = new Set(['pre-commit', 'pre-push', 'preset-sync'])
 
-export function planChecks({ mode, changedFiles = [], baseMissing = false } = {}) {
+export function planChecks({ mode, changedFiles = [], baseMissing = false, deletedFiles = [] } = {}) {
   const c = classifyChanges(changedFiles)
+  // 删除的文件仍算「本次变更」（产物边界要知道），但不能喂给 eslint/stylelint：
+  // 它们已不在工作区，传给检查器只会报 "No files matching the pattern"。
+  const deleted = new Set(deletedFiles.map(norm))
+  const lintableWeb = c.web.filter((p) => !deleted.has(p))
   const data = hasAny(c, PRESET_DATA_KEYS)
   const rust = c.rust.length > 0
-  const web = c.web.length > 0
+  const web = lintableWeb.length > 0
   const tooling = c.tooling.length > 0
   let steps = []
 
@@ -355,7 +359,7 @@ export function planChecks({ mode, changedFiles = [], baseMissing = false } = {}
     if (tooling) steps.push(cloneStep(STEP_DEFS['policy-tests']))
     if (data) steps.push(...fastDataSteps().map((s) => (s.id === 'artifact-boundary' ? { ...s, bypassEnv: 'ALLOW_PRESET_ARTIFACTS' } : s)))
     if (rust) steps.push(...fastRustSteps(c.rust))
-    if (web) steps.push(...fastWebSteps(c.web))
+    if (web) steps.push(...fastWebSteps(lintableWeb))
   } else if (mode === 'preset-sync') {
     steps = [presetGenerateStep('fast'), ...readonlyCheckSteps('fast'), presetVerifyStep('fast')]
   } else if (mode === 'preset-publish') {
@@ -487,6 +491,7 @@ export function pushRangeFiles(refs, opts = {}) {
   const repo = opts.repo ?? process.cwd()
   const git = opts.git ?? defaultGit(repo)
   const files = new Set()
+  const deletedFiles = new Set()
   const contexts = []
   const notes = []
   const gitOut = (args) => {
@@ -529,13 +534,16 @@ export function pushRangeFiles(refs, opts = {}) {
     }
 
     let diff = null
+    let deleted = null
     if (base) {
       diff = gitOut(['diff', '--name-only', '--diff-filter=ACDMRTUXB', base, ref.localSha])
+      deleted = gitOut(['diff', '--name-only', '--diff-filter=D', base, ref.localSha])
     }
     if (diff === null) {
       base = EMPTY_TREE
       context = 'no-base'
       diff = gitOut(['diff', '--name-only', '--diff-filter=ACDMRTUXB', EMPTY_TREE, ref.localSha])
+      deleted = gitOut(['diff', '--name-only', '--diff-filter=D', EMPTY_TREE, ref.localSha])
     }
     if (diff === null) throw new Error(`算不出推送范围：${ref.localRef} ${ref.localSha}`)
     if (!contexts.includes(context)) contexts.push(context)
@@ -543,10 +551,15 @@ export function pushRangeFiles(refs, opts = {}) {
       const p = norm(line)
       if (p) files.add(p)
     }
+    for (const line of (deleted ?? '').split(/\r?\n/)) {
+      const p = norm(line)
+      if (p) deletedFiles.add(p)
+    }
   }
 
   return {
     files: [...files].sort(),
+    deletedFiles: [...deletedFiles].sort(),
     contexts,
     context: contexts.length === 1 ? contexts[0] : contexts.length ? 'mixed' : 'none',
     notes,

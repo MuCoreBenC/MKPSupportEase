@@ -62,6 +62,7 @@ async function main() {
   }
 
   let changedFiles = []
+  let deletedFiles = []
   let title = 'pre-commit · 提交前数据检查'
   let extraNotes = []
   if (mode === 'pre-commit') {
@@ -72,6 +73,7 @@ async function main() {
     if (refs.length === 0) return 0
     const scope = pushRangeFiles(refs, { repo: REPO })
     changedFiles = scope.files
+    deletedFiles = scope.deletedFiles
     title = `pre-push · 本次推送范围（${scope.context}）`
     extraNotes = scope.notes
     const c = classifyChanges(changedFiles)
@@ -86,7 +88,7 @@ async function main() {
     process.stderr.write(`  推送范围：${summary}\n`)
   }
 
-  const steps = planChecks({ mode, changedFiles }).map((step) => {
+  const steps = planChecks({ mode, changedFiles, deletedFiles }).map((step) => {
     if (mode === 'pre-push' && step.id === 'artifact-boundary') {
       return { ...step, input: `${changedFiles.join('\n')}\n` }
     }

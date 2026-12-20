@@ -119,6 +119,19 @@ test('改前端代码：只触发前端相关检查，不跑无关 Rust 检查',
   assert.equal(hasText(steps, /file-truth|data-spaces/), false)
 })
 
+test('删除的前端文件不喂给 eslint / stylelint', () => {
+  const steps = planChecks({
+    mode: 'pre-push',
+    changedFiles: ['src/app/App.tsx', 'src/app/guide/postprocTutorial.ts', 'src/styles/old.css'],
+    deletedFiles: ['src/app/guide/postprocTutorial.ts', 'src/styles/old.css'],
+  })
+  const eslint = steps.find((s) => s.id === 'web-eslint')
+  const stylelint = steps.find((s) => s.id === 'web-stylelint')
+  assert.ok(eslint)
+  assert.deepEqual(eslint.args, ['node_modules/eslint/bin/eslint.js', 'src/app/App.tsx'])
+  assert.equal(stylelint, undefined)
+})
+
 test('工具类变更（scripts / package.json / .github）不按前端源码触发 tsc，但跑策略自测', () => {
   const steps = planChecks({ mode: 'pre-push', changedFiles: ['package.json', '.github/workflows/ci.yml', 'scripts/check/run.mjs'] })
   assert.ok(steps.some((s) => s.id === 'policy-tests'))
