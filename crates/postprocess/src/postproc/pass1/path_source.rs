@@ -25,6 +25,16 @@ impl PathSource {
     pub(crate) fn exempt_from_model_lift(self) -> bool {
         matches!(self, PathSource::SupportIroning)
     }
+
+    /// 稳定短名（诊断 JSON / 注释用）。
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            PathSource::Other => "Other",
+            PathSource::SupportIroning => "SupportIroning",
+            PathSource::SupportInterface => "SupportInterface",
+            PathSource::Fallback => "Fallback",
+        }
+    }
 }
 
 /// 整段同源路径的来源向量：标记行（跳转 / 微抬）统一 `Other`，其余用 `src`。

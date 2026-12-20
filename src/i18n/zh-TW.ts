@@ -1461,6 +1461,8 @@ export const zhTW: Record<StringKey, string> = {
   'report.export.kindOriginal': '原始檔案',
   'report.export.kindProcessed': '處理後檔案',
   'report.export.kindMeta': 'JSON 元資料',
+  'report.export.kindKernelSrc': '核心原始碼快照',
+  'report.export.kindDiag': '塗膠診斷記錄',
   'report.export.done': '已匯出 {n} 個檔案',
   'report.export.finish': '完成',
   'report.export.cancel': '取消',

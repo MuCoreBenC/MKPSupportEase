@@ -119,6 +119,8 @@ const KIND_LABEL: Record<ReportExportKind, StringKey> = {
   original: 'report.export.kindOriginal',
   processed: 'report.export.kindProcessed',
   meta: 'report.export.kindMeta',
+  kernelSrc: 'report.export.kindKernelSrc',
+  diag: 'report.export.kindDiag',
 }
 
 /**
@@ -193,6 +195,18 @@ const PAPER_SHAPE = (
 const KIND_ICON: Record<ReportExportKind, ReactNode> = {
   original: PAPER_SHAPE,
   processed: PAPER_SHAPE,
+  kernelSrc: (
+    <>
+      {PAPER_SHAPE}
+      <path d="M8 11h8M8 14h8M8 17h5" />
+    </>
+  ),
+  diag: (
+    <>
+      {PAPER_SHAPE}
+      <path d="M8 11h8M8 14h8M8 17h5" />
+    </>
+  ),
   meta: (
     <>
       {PAPER_SHAPE}
@@ -697,6 +711,7 @@ export default function ExportModal({ open, id, preload, onClose }: ExportModalP
       size="md"
       title={tr('report.export.title')}
       onClose={onClose}
+      bodyClass={s.host}
       footer={
         <>
           {/*

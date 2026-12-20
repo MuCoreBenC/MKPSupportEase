@@ -557,3 +557,83 @@ fn three_heights_and_speed_order_in_122947_sample() {
         }
     }
 }
+
+/// 51968.5_20261220_154505：同层小外墙环只让真正重叠的局部子段留在 Middle，
+/// 长涂胶线回到 Land 57.3（不再整行悬空）；支撑面与模型实际占位同时存在且不重叠处是 Land。
+#[test]
+fn local_material_relation_splits_only_true_overlap_in_51968_5_sample() {
+    let dir = PathBuf::from(
+        "/Users/wzy/Library/Application Support/SupportEase/user/gcode_history/2026-12-20",
+    );
+    let original = dir.join("51968.5_20261220_154505_original.gcode");
+    let meta = dir.join("51968.5_20261220_154505_meta.json");
+    if !original.exists() || !meta.exists() {
+        println!("跳过：缺少 51968.5_20261220_154505 样本");
+        return;
+    }
+    let meta_json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&meta).expect("读 meta 失败"))
+            .expect("meta JSON 解析失败");
+    let mut ir: Ir = serde_json::from_value(meta_json["detail"]["snapshot"]["ir"].clone())
+        .expect("154505 meta IR 反序列化失败");
+    let content: Vec<String> = std::fs::read_to_string(&original)
+        .expect("读 154505 original 失败")
+        .lines()
+        .map(|s| s.to_string())
+        .collect();
+    let on = run_ir(&content, &mut ir);
+    let b534 = block_by_paint_z(&on, 53.4).expect("应有 paint z=53.4 块");
+    let low = count_line(&b534, "G1 Z57.3");
+    let mid = count_line(&b534, "G1 Z59.3");
+    let mut by_z: HashMap<String, (usize, f64)> = HashMap::new();
+    let mut z = 1000.0f64;
+    let mut feed = 0.0f64;
+    let mut px = 0.0f64;
+    let mut py = 0.0f64;
+    for l in &b534 {
+        let t = l.trim();
+        if let Some(f) = t.strip_prefix("G1 F").and_then(|v| v.parse::<f64>().ok()) {
+            feed = f;
+            continue;
+        }
+        if let Some(v) = t.strip_prefix("G1 Z").and_then(|v| v.parse::<f64>().ok()) {
+            z = v;
+            continue;
+        }
+        if !(t.starts_with("G1 ") || t.starts_with("G2 ") || t.starts_with("G3 "))
+            || !(t.contains('X') || t.contains('Y'))
+        {
+            continue;
+        }
+        let b = t.as_bytes();
+        let x = postprocess::gcode::extract_coord(b, b'X').unwrap_or(px);
+        let y = postprocess::gcode::extract_coord(b, b'Y').unwrap_or(py);
+        let len = (x - px).hypot(y - py);
+        px = x;
+        py = y;
+        if (feed - 3000.0).abs() > 1.0 {
+            continue;
+        }
+        let e = by_z.entry(format!("{z:.1}")).or_insert((0, 0.0));
+        e.0 += 1;
+        e.1 += len;
+    }
+    /* 长线大部分应在 Land；Middle 只留给真实重叠的局部子段（不再整行悬空） */
+    let land_len = by_z.get("57.3").map(|(_, l)| *l).unwrap_or(0.0);
+    let middle_len = by_z.get("59.3").map(|(_, l)| *l).unwrap_or(0.0);
+    let land_moves = by_z.get("57.3").map(|(n, _)| *n).unwrap_or(0);
+    let middle_moves = by_z.get("59.3").map(|(n, _)| *n).unwrap_or(0);
+    assert!(low >= 3, "应有低位 57.3：low={low} mid={mid}");
+    assert!(
+        land_moves >= 10,
+        "原先整行悬空的胶线应拆出多条 Land 子段：{by_z:?}"
+    );
+    assert!(
+        middle_moves > 0,
+        "真正与同层模型占位重叠的局部子段仍应保留 Middle：{by_z:?}"
+    );
+    assert!(
+        land_len > middle_len,
+        "多数涂胶长度应在 Land，而不是整行悬空：land={land_len:.2} middle={middle_len:.2}"
+    );
+}

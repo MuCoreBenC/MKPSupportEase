@@ -22,9 +22,9 @@ use crate::postproc::marks;
 use crate::postproc::path_role::{PathFact, PathOrigin};
 
 use super::LineSink;
-use super::arc_geom::{Pt, parse_motion};
+use super::arc_geom::{Pt, extract_e, parse_motion};
 use super::contact_region::{
-    ContactIndex, below_material_is_glue_over_model, below_material_is_model,
+    ContactIndex, below_material_is_model, classify_glue_runs, curve_has_glue_conflict,
 };
 use super::edge_band::PathBlock;
 use super::glue_group::{group_segments, group_segments_with_faces};
@@ -32,6 +32,7 @@ use super::glue_height::{
     GlueHeights, GlueTarget, HeightParams, MoveFacts, PenController, PenState, decide_target,
 };
 use super::glue_pacing::{group_feed_mm_min, group_wait_ms};
+use super::glue_trace::{self, MoveRecordInput};
 use super::model_iface::{IfaceBbox, total_path_length};
 use super::path_source::PathSource;
 use super::scan::{find_seg_start_cmd, parse_xy_from_g1, strip_z_and_e};
@@ -344,22 +345,85 @@ fn segment_model_flags(
         };
         last = Some(pm.to);
         if pm.arc_parse_failed {
-            continue;
-        }
-        for p in pm.curve.sample_points(0.5, 4096) {
-            if !glue_flags[line_idx] && below_material_is_glue_over_model(p, index, support_z) {
+            /* 解析失败 = 材料关系未知：保守按压模型处理 */
+            if line_is_glue(t) {
                 glue_flags[line_idx] = true;
             }
+            continue;
+        }
+        if line_is_glue(t) {
+            if curve_has_glue_conflict(&pm.curve, index, support_z, support_half) {
+                glue_flags[line_idx] = true;
+            }
+        }
+        for p in pm.curve.sample_points(0.5, 4096) {
             if !travel_flags[line_idx] && below_material_is_model(p, index, support_z, support_half)
             {
                 travel_flags[line_idx] = true;
-            }
-            if glue_flags[line_idx] && travel_flags[line_idx] {
                 break;
             }
         }
     }
     (glue_flags, travel_flags)
+}
+
+/// 这一行是不是带非负 E 的涂胶移动（G1/G2/G3；Support ironing 的 E0 也算）。
+fn line_is_glue(t: &str) -> bool {
+    let is_move = t.starts_with("G1 ") || t.starts_with("G2 ") || t.starts_with("G3 ");
+    is_move && !t.starts_with("G1 F") && extract_e(t).is_some_and(|v| v >= 0.0)
+}
+
+/// **按局部材料关系拆分涂胶移动（2026-12-20）**。
+///
+/// 同一条直线 / 圆弧沿曲线 0.1mm 采样，冲突段与非冲突段在这里就分开成子移动，
+/// 各自携带原来的 `EdgeFact` / `PathSource`；后续 `decide_target` 逐行决策即可。
+/// - 整条同目标、或来源是 `SupportIroning`（豁免压模型）⇒ 原行原样保留（逐字节不变）；
+/// - 直线重算端点、圆弧重算相对新起点的 I/J、E 按弧长/参数比例分摊（复用 `arc_geom`）。
+fn split_segments_for_local_heights(
+    blocks: Vec<PathBlock>,
+    index: Option<&ContactIndex>,
+    support_z: f64,
+    support_half: f64,
+) -> Vec<PathBlock> {
+    let Some(index) = index else {
+        return blocks;
+    };
+    blocks
+        .into_iter()
+        .map(|block| {
+            let mut out = PathBlock::default();
+            let mut pen: Option<Pt> = None;
+            for (i, line) in block.lines.iter().enumerate() {
+                let t = line.trim();
+                let edge = block.edge.get(i).copied().unwrap_or_default();
+                let source = block.source.get(i).copied().unwrap_or(PathSource::Other);
+                let Some(pm) = parse_motion(pen, t) else {
+                    out.push_line(line.clone(), edge, source);
+                    continue;
+                };
+                pen = Some(pm.to);
+                if pm.arc_parse_failed || !line_is_glue(t) || source.exempt_from_model_lift() {
+                    out.push_line(line.clone(), edge, source);
+                    continue;
+                }
+                let runs = classify_glue_runs(&pm.curve, index, support_z, support_half);
+                let has_conflict = runs.iter().any(|r| r.conflict);
+                let has_clean = runs.iter().any(|r| !r.conflict);
+                if runs.len() <= 1 || !(has_conflict && has_clean) {
+                    out.push_line(line.clone(), edge, source);
+                    continue;
+                }
+                let e = pm.e.unwrap_or(0.0);
+                for r in &runs {
+                    let e_part = e * (r.t1 - r.t0);
+                    glue_trace::mark_split_curve(pm.curve.sub_curve(r.t0, r.t1));
+                    let sub = pm.curve.sub_move_line(r.t0, r.t1, e_part);
+                    out.push_line(sub, edge, source);
+                }
+            }
+            out
+        })
+        .collect()
 }
 
 /// 段内最后一条平面移动（G1/G2/G3）的终点；圆弧按真实端点推进。
@@ -568,6 +632,9 @@ fn write_glue_lines(
     params: &HeightParams,
     pen: &mut PenController,
     dwell_ms: Option<i64>,
+    contact_index: Option<&ContactIndex>,
+    support_z: f64,
+    support_half: f64,
 ) -> Result<(), PostprocError> {
     use crate::gcode::MARKER_MICRO_LIFT;
     use crate::gcode::{MARKER_ZJUMP_INTERNAL, MARKER_ZJUMP_START};
@@ -673,6 +740,15 @@ fn write_glue_lines(
     let dwell_ms = dwell_ms.filter(|ms| *ms > 0);
     let mut dwell_armed = false;
     let mut dwell_done = false;
+    /* 诊断用笔位：跟踪本段实际发出的移动（含空走），给局部材料判定还原曲线起点。 */
+    let mut diag_pen: Option<Pt> = if skip_leading > 0 {
+        lines.get(skip_leading - 1).and_then(|l| {
+            let (x, y, ok) = parse_xy_from_g1(l.trim());
+            ok.then_some((x, y))
+        })
+    } else {
+        None
+    };
 
     /*
      * 段尾的多余空走：最后一条涂胶行之后的空走没有任何用处（收笔由 `;Glueing Finished`
@@ -727,6 +803,7 @@ fn write_glue_lines(
             if let (Some(x), Some(y)) = (lx, ly) {
                 prev_x = x;
                 prev_y = y;
+                diag_pen = Some((x, y));
             }
             let target = next_glue_target(facts, next, params);
             reach_for_glue(sink, pen, target, ir_data);
@@ -753,6 +830,7 @@ fn write_glue_lines(
             if let (Some(x), Some(y)) = (lx, ly) {
                 prev_x = x;
                 prev_y = y;
+                diag_pen = Some((x, y));
             }
             let target = next_glue_target(facts, next, params);
             reach_for_glue(sink, pen, target, ir_data);
@@ -764,14 +842,67 @@ fn write_glue_lines(
         if is_move_cmd && !il.contains("G1 F") {
             emitted_move = true;
             let fact = facts.get(idx).copied().unwrap_or_default();
+            let mut diag_comment: Option<String> = None;
             if fact.is_glue {
                 let target = decide_target(&fact, params);
+                if glue_trace::is_active() {
+                    let pm = parse_motion(diag_pen, &il);
+                    if let Some(pm) = pm {
+                        diag_pen = Some(pm.to);
+                        let runs = if let (Some(idx), false) = (contact_index, pm.arc_parse_failed)
+                        {
+                            classify_glue_runs(&pm.curve, idx, support_z, support_half)
+                        } else {
+                            Vec::new()
+                        };
+                        let reason = if let Some(r) = runs.iter().find(|r| r.conflict) {
+                            if fact.source.exempt_from_model_lift() {
+                                "support_ironing_exempt"
+                            } else {
+                                r.reason
+                            }
+                        } else if target == GlueTarget::Middle {
+                            if params.edge_band_enabled && fact.on_edge && !fact.under_support_ok {
+                                "edge_band"
+                            } else if fact.glue_over_model {
+                                "model_unknown_conservative"
+                            } else {
+                                "height_lift"
+                            }
+                        } else if runs.is_empty() {
+                            if contact_index.is_none() {
+                                "contact_region_off"
+                            } else {
+                                "model_or_parse_unknown"
+                            }
+                        } else {
+                            runs[0].reason
+                        };
+                        let move_id = glue_trace::record_move(MoveRecordInput {
+                            source: fact.source.label(),
+                            curve: pm.curve,
+                            target: target.label(),
+                            reason,
+                            runs: &runs,
+                        });
+                        if !move_id.is_empty() && glue_trace::embed_enabled() {
+                            diag_comment = Some(format!(
+                                ";SupportEase move={move_id} target={} reason={reason}",
+                                target.label()
+                            ));
+                        }
+                    }
+                }
                 if target != GlueTarget::Land && pen.state() == PenState::Landed(GlueTarget::Land) {
                     flush_low_dwell(sink, dwell_ms, &mut dwell_armed, &mut dwell_done, true);
                 }
                 reach_for_glue(sink, pen, target, ir_data);
                 if target == GlueTarget::Land {
                     dwell_armed = true;
+                }
+            } else if glue_trace::is_active() {
+                if let Some(pm) = parse_motion(diag_pen, &il) {
+                    diag_pen = Some(pm.to);
                 }
             }
             let mut glue_line = il.clone();
@@ -811,6 +942,9 @@ fn write_glue_lines(
                     crate::gcode::OffsetMode::Normal,
                     ir_data,
                 )?;
+                if let Some(comment) = diag_comment.as_deref() {
+                    sink.push_str(comment);
+                }
                 sink.push_str(&processed);
             }
         } else if il.contains("M204") {
@@ -1175,6 +1309,27 @@ pub(crate) fn emit_glue_block(
     sink.push_str(&stage_comment_line(MkpStage::GlueStart, ""));
     sink.push_str(&marks::paint_begin(ev, current_layer_height));
 
+    /* 三档高度：Land（层顶+ZOffset）/ Middle（Land+InterModelLiftHeight）/ Travel（安全平飞） */
+    let land_z = glue_nozzle_z(ir_data, last_layer_height, PenZ::Landed);
+    let middle_z = land_z + ir_data.glue.inter_model_lift_height.max(0.0);
+    let travel_z = extended_travel_z(ir_data, current_layer_height);
+    let block_id = glue_trace::begin_block(
+        ev as u64,
+        current_layer_height,
+        last_layer_height,
+        land_z,
+        middle_z,
+        travel_z,
+    );
+    if glue_trace::embed_enabled() {
+        sink.push_str(&format!(
+            ";SupportEase block={block_id} ev={ev} z={} land={} middle={}",
+            format_z(current_layer_height),
+            format_z(land_z),
+            format_z(middle_z)
+        ));
+    }
+
     stats.glue_cutter_changes += 1;
     stats.glue_layer_count += 1;
     for seg in &segments {
@@ -1185,7 +1340,16 @@ pub(crate) fn emit_glue_block(
      * 段的分组：`glue.group_mode` 选 global（默认）/ kernel，间隙 `glue.group_gap`。
      * 组只用来插标记与后续配速/等待，**段顺序与发射结构一个字节不动**。
      */
-    let active_segments: Vec<PathBlock> = active.iter().map(|&i| segments[i].clone()).collect();
+    /* 支撑面层自身/下方压着模型的段：逐点判定（胶线收紧、空驶放宽） */
+    let support_half = contact_index
+        .map(|idx| idx.support_half(last_layer_height, ir_data.machine.nozzle_diameter))
+        .unwrap_or(0.0);
+    let active_segments: Vec<PathBlock> = split_segments_for_local_heights(
+        active.iter().map(|&i| segments[i].clone()).collect(),
+        contact_index,
+        last_layer_height,
+        support_half,
+    );
     let active_lines: Vec<Vec<String>> = active_segments.iter().map(|s| s.lines.clone()).collect();
     let active_lengths: Vec<f64> = active_lines.iter().map(|s| total_path_length(s)).collect();
     /* 每段归属的支撑面面片（只来自支撑面层；无面片地图时不改原分组与输出） */
@@ -1193,10 +1357,6 @@ pub(crate) fn emit_glue_block(
         .iter()
         .map(|seg| faces.and_then(|fm| fm.face_of_segment(&seg.lines)))
         .collect();
-    /* 支撑面层自身/下方压着模型的段：逐点判定（胶线收紧、空驶放宽） */
-    let support_half = contact_index
-        .map(|idx| idx.support_half(last_layer_height, ir_data.machine.nozzle_diameter))
-        .unwrap_or(0.0);
     let model_flags_of_active: Vec<(Vec<bool>, Vec<bool>)> = active_segments
         .iter()
         .enumerate()
@@ -1318,10 +1478,6 @@ pub(crate) fn emit_glue_block(
         .collect();
     let saved_max_speed = ir_data.toolhead.max_speed;
 
-    /* 三档高度：Land（层顶+ZOffset）/ Middle（Land+InterModelLiftHeight）/ Travel（安全平飞） */
-    let land_z = glue_nozzle_z(ir_data, last_layer_height, PenZ::Landed);
-    let middle_z = land_z + ir_data.glue.inter_model_lift_height.max(0.0);
-    let travel_z = extended_travel_z(ir_data, current_layer_height);
     let heights = GlueHeights {
         land_z,
         middle_z,
@@ -1618,6 +1774,9 @@ pub(crate) fn emit_glue_block(
             &params,
             &mut pen,
             low_dwell_ms,
+            contact_index,
+            last_layer_height,
+            support_half,
         )?;
 
         for pass_idx in 1..ir_data.glue.pass_count {
@@ -1652,6 +1811,9 @@ pub(crate) fn emit_glue_block(
                 &params,
                 &mut pen,
                 None,
+                contact_index,
+                last_layer_height,
+                support_half,
             )?;
         }
 
@@ -1683,6 +1845,7 @@ pub(crate) fn emit_glue_block(
 
     /* 恢复进入前的涂胶速度，后面的层与其它逻辑还按原值走 */
     ir_data.toolhead.max_speed = saved_max_speed;
+    glue_trace::end_block();
 
     sink.push_str(";Glueing Finished");
     sink.push_str(&stage_comment_line(MkpStage::GlueEnd, ""));
@@ -1873,7 +2036,7 @@ mod continuity_tests {
         let mut pen =
             PenController::new(PenState::Landed(GlueTarget::Land), heights.land_z, heights);
         write_glue_lines(
-            &mut sink, &mut lines, &mut facts, &ir, 0, &params, &mut pen, None,
+            &mut sink, &mut lines, &mut facts, &ir, 0, &params, &mut pen, None, None, 0.0, 0.0,
         )
         .expect("write_glue_lines 失败");
         sink.lines
@@ -2583,6 +2746,9 @@ mod continuity_tests {
             &params,
             &mut pen,
             Some(100),
+            None,
+            0.0,
+            0.0,
         )
         .expect("write_glue_lines 失败");
         let out = sink.lines;
@@ -2645,5 +2811,56 @@ mod continuity_tests {
                 format!("G1 Z{}", format_z(heights.land_z)),
             ]
         );
+    }
+
+    /// 连续多段路径：只拆真正与模型同层重叠的那一段，干净段原样保留，
+    /// 子段继承 source/edge，E 按区间分摊后总和不变。
+    #[test]
+    fn local_split_keeps_continuous_clean_segments_and_preserves_total_e() {
+        use crate::postproc::pass1::contact_region::build_index;
+        let content: Vec<String> = [
+            "; Z_HEIGHT: 0.4",
+            "; LINE_WIDTH: 0.42",
+            "; FEATURE: Support interface",
+            "G1 X0 Y0 E1.0",
+            "G1 X10 Y0 E1.0",
+            "; FEATURE: Outer wall",
+            "G1 X5 Y-1 E0.2",
+            "G1 X5 Y1 E0.2",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let idx = build_index(&content, 0.4);
+        let mut block = PathBlock::default();
+        let src = PathSource::SupportInterface;
+        for line in ["G1 X0 Y0", "G1 X4 Y0 E0.4", "G1 X6 Y0 E0.2"] {
+            block.push_line(
+                line.to_string(),
+                crate::postproc::pass1::edge_band::EdgeFact::default(),
+                src,
+            );
+        }
+        let out = split_segments_for_local_heights(vec![block], Some(&idx), 0.4, 0.21);
+        assert_eq!(out.len(), 1);
+        /* 1 条空走 + 1 条干净段 + 第二段拆成 3 段 = 5 行 */
+        assert_eq!(out[0].lines.len(), 5, "{:?}", out[0].lines);
+        assert_eq!(out[0].lines[0], "G1 X0 Y0");
+        assert_eq!(out[0].lines[1], "G1 X4 Y0 E0.4", "干净的整段原样保留");
+        assert!(
+            out[0].lines[2].starts_with("G1 X4.79"),
+            "{:?}",
+            out[0].lines
+        );
+        assert!(
+            out[0].lines[3].starts_with("G1 X5.21"),
+            "{:?}",
+            out[0].lines
+        );
+        assert!(out[0].lines[4].starts_with("G1 X6"), "{:?}", out[0].lines);
+        let e_sum: f64 = out[0].lines.iter().filter_map(|l| extract_e(l)).sum();
+        assert!((e_sum - 0.6).abs() < 1e-6, "E 总和必须守恒: {e_sum}");
+        assert!(out[0].source.iter().all(|s| *s == src));
+        assert_eq!(out[0].source.len(), out[0].lines.len());
     }
 }

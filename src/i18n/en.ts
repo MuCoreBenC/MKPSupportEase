@@ -1442,6 +1442,8 @@ export const en: Record<StringKey, string> = {
   'report.export.kindOriginal': 'Original file',
   'report.export.kindProcessed': 'Processed file',
   'report.export.kindMeta': 'JSON metadata',
+  'report.export.kindKernelSrc': 'Kernel source snapshot',
+  'report.export.kindDiag': 'Glue diagnostics',
   'report.export.done': 'Exported {n} files',
   'report.export.finish': 'Done',
   'report.export.cancel': 'Cancel',

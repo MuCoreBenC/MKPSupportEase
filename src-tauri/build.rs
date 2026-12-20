@@ -80,8 +80,12 @@ fn main() {
     // **但它不再注入时间戳** —— 所以这个重跑不会让整个 crate 失效重编（见上）。
     println!("cargo:rerun-if-changed=src");
     println!("cargo:rerun-if-changed=../crates");
+    println!("cargo:rerun-if-changed=../Cargo.toml");
+    println!("cargo:rerun-if-changed=../Cargo.lock");
+    println!("cargo:rerun-if-changed=../rust-toolchain.toml");
     emit_build_fingerprint();
     emit_build_kind();
+    emit_kernel_snapshot();
 
     /* M0：唯一数据空间选择。env 优先，其次 workbench/data-space.json；
     两处都没有 / 非法值 ⇒ 构建失败，绝不隐式回退到旧 presets/delivery，
@@ -222,6 +226,250 @@ fn main() {
     );
 
     tauri_build::build()
+}
+
+/// 编译期内核源码快照（2026-12-20）。
+///
+/// # 为什么要刻进二进制
+///
+/// 每次后处理都要留下当时实际参与处理的内核源码，将来才能「同一份输入 + 同一份参数 +
+/// 同一份内核」重跑出逐字节一致的结果。二进制运行时不能回仓库读（AGENTS §1.7），
+/// 所以源码在编译期收集、确定性压缩、`include_bytes!` 带进二进制；运行时只做写出与校验。
+///
+/// # 收什么、不收什么
+///
+/// - 收：内核与钩子调用链的 Rust 源码（`crates/postprocess/src`、`crates/preset/src`、
+///   `src-tauri/src` 去掉 workbench / bin）、它们的 `Cargo.toml`、工作区 `Cargo.toml` /
+///   `Cargo.lock` / `rust-toolchain.toml`，以及源码里 `include_str!` 的少量文本
+///   （消息表 / 塔模板 / 注册表 / 默认参数）；
+/// - 工作区未提交修改：`git diff HEAD` 的补丁正文与哈希，随包保存（未跟踪源码文件本身
+///   就在上面的文件集合里，所以脏工作取出来就是当时真实状态）；
+/// - 不收：`target/`、`node_modules/`、模型/图片/前端资源/`preset-data/` 交付物与 EMB
+///   等无关内容。
+///
+/// # 确定性
+///
+/// 文件按路径排序；gzip 头写死 mtime=0（`GzBuilder::mtime(0)`），同一份源码得到同一份
+/// 字节与同一个 `snapshotId`。内容没变时 `rustc-env` 不变，不会额外触发重编。
+#[allow(clippy::disallowed_methods)] // 构建脚本写 OUT_DIR：`.part` 原子写在 cargo 构建脚本里不可用（也不该走运行期写盘模块）
+fn emit_kernel_snapshot() {
+    use sha2::{Digest, Sha256};
+    use std::io::Write;
+    use std::path::{Path, PathBuf};
+
+    let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
+    let root = manifest_dir
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| manifest_dir.clone());
+
+    fn sha256_hex(bytes: &[u8]) -> String {
+        let mut h = Sha256::new();
+        h.update(bytes);
+        format!("{:x}", h.finalize())
+    }
+
+    fn walk_rs(dir: &Path, base: &Path, out: &mut Vec<(String, PathBuf)>, skip: &[&str]) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let mut items: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+        items.sort();
+        for path in items {
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if path.is_dir() {
+                if skip.contains(&name) {
+                    continue;
+                }
+                walk_rs(&path, base, out, skip);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+                if let Ok(rel) = path.strip_prefix(base) {
+                    out.push((rel.to_string_lossy().replace('\\', "/"), path.clone()));
+                }
+            }
+        }
+    }
+
+    let mut files: Vec<(String, PathBuf)> = Vec::new();
+    for rel in [
+        "Cargo.toml",
+        "Cargo.lock",
+        "rust-toolchain.toml",
+        "src-tauri/Cargo.toml",
+        "src-tauri/build.rs",
+        "crates/postprocess/Cargo.toml",
+        "crates/postprocess/messages.toml",
+        "crates/postprocess/templates/tower_layer.gcode",
+        "crates/preset/Cargo.toml",
+        "presets/client-defaults.toml",
+        "presets/registry/param_registry.toml",
+    ] {
+        let p = root.join(rel);
+        if p.is_file() {
+            files.push((rel.to_string(), p));
+        }
+    }
+    walk_rs(&root.join("crates/postprocess/src"), &root, &mut files, &[]);
+    walk_rs(&root.join("crates/preset/src"), &root, &mut files, &[]);
+    walk_rs(
+        &root.join("src-tauri/src"),
+        &root,
+        &mut files,
+        &["workbench", "bin"],
+    );
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    files.dedup_by(|a, b| a.0 == b.0);
+
+    let git = |args: &[&str]| -> Option<String> {
+        let out = std::process::Command::new("git")
+            .args(args)
+            .current_dir(&root)
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        Some(String::from_utf8_lossy(&out.stdout).to_string())
+    };
+    let commit = git(&["rev-parse", "--short", "HEAD"])
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "unknown".to_owned());
+    let dirty = git(&[
+        "status",
+        "--porcelain",
+        "--",
+        "crates",
+        "src-tauri",
+        "Cargo.toml",
+        "Cargo.lock",
+        "rust-toolchain.toml",
+        "presets",
+    ])
+    .map(|s| !s.trim().is_empty())
+    .unwrap_or(false);
+    let diff_paths = [
+        "crates/postprocess",
+        "crates/preset",
+        "src-tauri/src",
+        "src-tauri/Cargo.toml",
+        "src-tauri/build.rs",
+        "Cargo.toml",
+        "Cargo.lock",
+        "rust-toolchain.toml",
+        "presets/client-defaults.toml",
+        "presets/registry/param_registry.toml",
+    ];
+    let mut diff_args: Vec<&str> = vec!["diff", "--no-color", "--no-ext-diff", "HEAD", "--"];
+    diff_args.extend(diff_paths.iter().copied());
+    let patch = git(&diff_args).unwrap_or_default();
+    let patch = patch
+        .replace("\r\n", "\n")
+        .trim_end_matches('\n')
+        .to_string()
+        + "\n";
+    let diff_sha = if patch.trim().is_empty() {
+        String::new()
+    } else {
+        sha256_hex(patch.as_bytes())
+    };
+
+    // 读入文件 + 逐文件哈希
+    let mut entries: Vec<(String, Vec<u8>, String)> = Vec::new();
+    for (rel, path) in &files {
+        let Ok(bytes) = std::fs::read(path) else {
+            continue;
+        };
+        let sha = sha256_hex(&bytes);
+        entries.push((rel.clone(), bytes, sha));
+    }
+    // 快照身份：commit + 逐文件 path/sha + 未提交补丁哈希。文件内容变了身份必变。
+    let mut id_hasher = Sha256::new();
+    id_hasher.update(commit.as_bytes());
+    id_hasher.update([0u8]);
+    id_hasher.update(diff_sha.as_bytes());
+    for (rel, _, sha) in &entries {
+        id_hasher.update(rel.as_bytes());
+        id_hasher.update([0u8]);
+        id_hasher.update(sha.as_bytes());
+        id_hasher.update(b"\n");
+    }
+    let snapshot_id = format!("{:x}", id_hasher.finalize());
+
+    // payload：文件按顺序直连；header 记 offset/size/sha
+    let mut payload: Vec<u8> = Vec::new();
+    let mut header_files: Vec<serde_json::Value> = Vec::new();
+    for (rel, bytes, sha) in &entries {
+        let offset = payload.len();
+        payload.extend_from_slice(bytes);
+        header_files.push(serde_json::json!({
+            "path": rel,
+            "size": bytes.len(),
+            "sha256": sha,
+            "offset": offset,
+        }));
+    }
+    let patch_offset = payload.len();
+    if !patch.trim().is_empty() {
+        payload.extend_from_slice(patch.as_bytes());
+    }
+    let build_kind = std::env::var("MKPSE_BUILD_KIND").unwrap_or_else(|_| "dev".to_owned());
+    let header = serde_json::json!({
+        "schemaVersion": 1,
+        "snapshotId": snapshot_id,
+        "commit": commit,
+        "version": std::env::var("CARGO_PKG_VERSION").unwrap_or_default(),
+        "buildKind": build_kind,
+        "dirty": dirty,
+        "diffSha256": diff_sha,
+        "uncommittedPatch": {
+            "offset": patch_offset,
+            "size": patch.len(),
+            "sha256": if patch.trim().is_empty() { String::new() } else { sha256_hex(patch.as_bytes()) },
+        },
+        "files": header_files,
+    });
+    let header_bytes = serde_json::to_vec(&header).unwrap_or_else(|_| b"{}".to_vec());
+    let magic = b"MKPSEKSRC1\n";
+    let mut bundle: Vec<u8> =
+        Vec::with_capacity(magic.len() + 8 + header_bytes.len() + payload.len());
+    bundle.extend_from_slice(magic);
+    bundle.extend_from_slice(&(header_bytes.len() as u64).to_le_bytes());
+    bundle.extend_from_slice(&header_bytes);
+    bundle.extend_from_slice(&payload);
+
+    // 确定性 gzip：mtime 固定为 0
+    let mut encoder = flate2::GzBuilder::new()
+        .mtime(0)
+        .write(Vec::new(), flate2::Compression::default());
+    encoder
+        .write_all(&bundle)
+        .expect("写入内核源码快照缓冲失败");
+    let gz = encoder.finish().expect("压缩内核源码快照失败");
+    let gz_sha = sha256_hex(&gz);
+    let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap_or_default());
+    let out_path = out_dir.join("kernel-src.tar.gz");
+    if std::fs::write(&out_path, &gz).is_err() {
+        // 写不出就让构建失败：快照是判据的一部分，不静默产出缺快照的二进制
+        panic!("写不出内核源码快照: {}", out_path.display());
+    }
+    println!("cargo:rustc-env=MKPSE_KERNEL_SNAPSHOT_ID={snapshot_id}");
+    println!("cargo:rustc-env=MKPSE_KERNEL_SNAPSHOT_SHA256={gz_sha}");
+    println!(
+        "cargo:rustc-env=MKPSE_KERNEL_SNAPSHOT_FILES={}",
+        entries.len()
+    );
+    println!("cargo:rustc-env=MKPSE_KERNEL_SNAPSHOT_COMMIT={commit}");
+    println!("cargo:rustc-env=MKPSE_KERNEL_SNAPSHOT_DIRTY={dirty}");
+    println!("cargo:rustc-env=MKPSE_KERNEL_SNAPSHOT_DIFF_SHA256={diff_sha}");
+    println!(
+        "cargo:rustc-env=MKPSE_KERNEL_SNAPSHOT_VERSION={}",
+        std::env::var("CARGO_PKG_VERSION").unwrap_or_default()
+    );
+    println!(
+        "cargo:rustc-env=MKPSE_KERNEL_SNAPSHOT_BUILD_KIND={}",
+        std::env::var("MKPSE_BUILD_KIND").unwrap_or_else(|_| "dev".to_owned())
+    );
 }
 
 /// 唯一的数据空间：production（main 分支的 `preset-data/production/delivery/`）。

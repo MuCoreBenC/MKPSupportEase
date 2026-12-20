@@ -91,6 +91,9 @@ tauri-build = { version = "2.5.1", features = [] }
 # build.rs 要读工作台配置（`workbench/bootstrap.json`）把云端源注入二进制 ——
 # 那是仓库里唯一一处"发布到哪"的真相（见 build.rs 头注释）
 serde_json.workspace = true
+# 编译期内核源码快照：确定性 gzip + 逐文件 SHA-256（两者都已在工作区依赖树里，不新增包）
+flate2.workspace = true
+sha2.workspace = true
 
 # 后厨工作台（B03）。**不在 default 里**是这一整套隔离的根：不带这个 feature 编译时，
 # src 下的 workbench 子树连编译都不会被碰，给用户的二进制里搜不到任何工作台命令名。
@@ -170,6 +173,9 @@ sysinfo = { version = "0.33", default-features = false, features = ["system"], o
 # 指纹（`presetdata::resolve::Layers::fingerprint`）与预设体摘要都要它。
 # 它本来就在依赖图里（tauri-codegen 在编译期用它），所以这里的成本是零。
 sha2.workspace = true
+# 内核源码快照解包（`kernel_snapshot::decode`，只读诊断/测试）与 build.rs 压缩同一条依赖；
+# 本来就在依赖树里（`crates/postprocess` 已直连），不新增包。
+flate2.workspace = true
 
 # **唯一的 HTTP 客户端**（第二圈：把「下载」从本地目录源换成真远端源）。
 #

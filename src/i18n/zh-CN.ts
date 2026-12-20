@@ -1480,6 +1480,8 @@ export const zhCN = {
   'report.export.kindOriginal': '原始文件',
   'report.export.kindProcessed': '处理后文件',
   'report.export.kindMeta': 'JSON 元数据',
+  'report.export.kindKernelSrc': '内核源码快照',
+  'report.export.kindDiag': '涂胶诊断记录',
   'report.export.done': '已导出 {n} 个文件',
   'report.export.finish': '完成',
   'report.export.cancel': '取消',

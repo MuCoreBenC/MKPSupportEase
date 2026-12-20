@@ -136,8 +136,10 @@ const EXPORT_SUFFIX: Record<ReportExportKind, string> = {
   original: '_original.gcode',
   processed: '.gcode',
   meta: '_meta.json',
+  kernelSrc: '_kernel-src.tar.gz',
+  diag: '_diag.json',
 }
-const EXPORT_KINDS: ReportExportKind[] = ['original', 'processed', 'meta']
+const EXPORT_KINDS: ReportExportKind[] = ['original', 'processed', 'meta', 'kernelSrc', 'diag']
 
 /** 归档里那一天的目录（真机上是 `<数据根>/gcode_history/<日>/`） */
 function archiveDay(): string {

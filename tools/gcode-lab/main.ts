@@ -41,6 +41,8 @@ import type { UnderCoverage } from '../../src/app/glueLab/under'
 import { classifySupportLayer } from '../../src/app/glueLab/projection'
 import type { ProjectionResult } from '../../src/app/glueLab/projection'
 import { heightPieces, heightStats } from '../../src/app/glueLab/height'
+import { diagForMoveLine, movesByOutputLine, parseDiag } from '../../src/app/glueLab/diag'
+import type { DiagMove, GlueDiagDoc } from '../../src/app/glueLab/diag'
 import { buildLayerFaces } from '../../src/app/glueLab/faces'
 import type { FaceAssignment } from '../../src/app/glueLab/faces'
 import { CodePanel } from './code'
@@ -139,6 +141,10 @@ const state = {
   originalLines: null as string[] | null,
   originalIndex: null as LineIndex | null,
   diff: null as LineAlignment | null,
+  /** 涂胶高度判定诊断（`_diag.json`）；没有就是 `null` */
+  diagDoc: null as GlueDiagDoc | null,
+  /** 输出行号（1 基）→ 诊断移动 */
+  diagByLine: new Map<number, DiagMove>(),
 }
 
 const el = {
@@ -327,6 +333,8 @@ async function loadText(name: string, text: string, meta?: unknown, original?: O
 }
 
 function loadTextSync(name: string, text: string, meta?: unknown, original?: OriginalPiece): void {
+  state.diagDoc = null
+  state.diagByLine = new Map()
   state.textLines = splitLines(text)
   state.rawBlocks = parseBlocksFromLines(state.textLines)
   state.lineIndex = indexLines(state.textLines, state.rawBlocks)
@@ -762,6 +770,19 @@ function renderFaces(): void {
   el.faces.innerHTML = rows.join('') || '<div class="empty">这一块没有落笔面</div>'
 }
 
+function applyDiagText(text: string): void {
+  try {
+    state.diagDoc = parseDiag(text)
+    state.diagByLine = movesByOutputLine(state.diagDoc)
+    el.offNote.textContent = `已读诊断 · ${state.diagDoc.totals.moves} 条移动`
+  } catch (err) {
+    state.diagDoc = null
+    state.diagByLine = new Map()
+    el.offNote.textContent = `诊断读不出来：${String(err)}`
+  }
+  renderDetail()
+}
+
 function renderDetail(): void {
   /* 层视图的右栏归组清单 */
   if (state.view === 'layer') return
@@ -775,6 +796,16 @@ function renderDetail(): void {
   const counts = countLevels(block)
   el.detailTitle.textContent = `逐条诊断 · #${state.index}`
   el.detailSub.textContent = `${block.segments.length} 段`
+  const diagBlockMoves = state.diagDoc
+    ? state.diagDoc.blocks
+        .flatMap((b) => b.moves)
+        .filter((m) => m.outputLines.some((ln) => ln >= block.beginLine + 1 && ln <= block.endLine + 1))
+    : []
+  const diagLine = state.diagDoc
+    ? diagBlockMoves.length > 0
+      ? `诊断记录 <b>${diagBlockMoves.length}</b> 条 · Middle ${diagBlockMoves.filter((m) => m.target === 'Middle').length}<br />`
+      : `诊断记录：本块没有对应条目<br />`
+    : ''
   const bad = mismatchCount(block)
   const under = underCounts(block)
   const underLine = !underOn()
@@ -785,6 +816,7 @@ function renderDetail(): void {
   let html = `<div class="summary">
     落笔 <b>${counts.normal + counts.raised}</b> 条（正常 ${counts.normal} · 抬 ${counts.raised}）<br />
     判定不一致 <b>${bad}</b> 条<br />
+    ${diagLine}
     ${underLine}
     ${block.note ? `<span style="color:#d29922">${block.note}</span>` : ''}
   </div>`
@@ -866,6 +898,21 @@ function moveRows(m: LabMove, index: number): string {
    */
   const suggest = !pred ? '正常' : state.trustUnder && enough ? '不必抬' : '抬起'
   const enoughTone = !underOn() ? 'muted' : enough ? '' : 'bad'
+  const dm = state.diagDoc ? diagForMoveLine(state.diagByLine, m.line) : undefined
+  const diagRows = dm
+    ? `<dt>诊断目标</dt><dd class="${dm.target === 'Middle' ? 'bad' : ''}">${dm.target} · ${escapeHtml(dm.reason)}</dd>
+    <dt>诊断来源</dt><dd>${escapeHtml(dm.source)}${dm.split ? ' · 拆分' : ''}${dm.origLine !== null ? ` · 原行 ${dm.origLine}` : ''}</dd>
+    <dt>局部判定</dt><dd>${dm.localRuns
+      .map((r) => {
+        const hit = r.nearestModel
+          ? `模型 ${r.nearestModel.feature}#${r.nearestModel.sourceLine} @${r.nearestModel.distanceMm.toFixed(3)}mm`
+          : r.nearestSupport
+            ? `支撑 ${r.nearestSupport.feature}#${r.nearestSupport.sourceLine}`
+            : '无材料'
+        return `${r.t0.toFixed(2)}–${r.t1.toFixed(2)} ${r.target} ${escapeHtml(r.reason)}（${hit}）`
+      })
+      .join('<br />')}</dd>`
+    : ''
   return `<dl class="kv">
     <dt>行号</dt><dd>${m.line + 1}</dd>
     <dt>起点</dt><dd>${fmt(m.from.x)}, ${fmt(m.from.y)}</dd>
@@ -878,7 +925,12 @@ function moveRows(m: LabMove, index: number): string {
     <dt>距边界</dt><dd>${fmt(d)}mm</dd>
     <dt>面短边</dt><dd>#${field ? field.faceId(m.from) : 0} ${fmt(short)}mm</dd>
     <dt>带宽</dt><dd>${fmt(band)}mm</dd>
+    ${diagRows}
   </dl>`
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
 /* ---------------- 底部 Z 阶梯 ---------------- */
@@ -2060,6 +2112,7 @@ window.addEventListener('drop', async (e) => {
       ? files.find((f) => isOriginalName(f.name))
       : files.find((f) => pairsWithOriginal(gcode.name, f.name))
   const metaFile = files.find((f) => /_meta\.json$/i.test(f.name))
+  const diagFile = files.find((f) => /_diag\.json$/i.test(f.name))
 
   if (gcode) {
     let meta: unknown
@@ -2073,6 +2126,12 @@ window.addEventListener('drop', async (e) => {
     const original =
       originalFile === undefined ? undefined : { name: originalFile.name, text: await originalFile.text() }
     await loadText(gcode.name, await gcode.text(), meta, original)
+    if (diagFile !== undefined) applyDiagText(await diagFile.text())
+    return
+  }
+
+  if (diagFile !== undefined && originalFile === undefined && metaFile === undefined) {
+    applyDiagText(await diagFile.text())
     return
   }
 
@@ -2137,6 +2196,13 @@ if (preset) {
       const meta = await fetchMeta(metaPathOf(preset))
       const original = await fetchOriginal(originalPathOf(preset))
       await loadText(preset.split('/').pop() ?? preset, text, meta, original)
+      try {
+        const diagPath = preset.replace(/\.gcode$/i, '_diag.json')
+        const r = await fetch(diagPath)
+        if (r.ok) applyDiagText(await r.text())
+      } catch {
+        /* 没有侧车诊断也能正常看 G-code */
+      }
     })
     .catch((err: unknown) => {
       el.file.textContent = `读不到 ${preset}：${String(err)}`

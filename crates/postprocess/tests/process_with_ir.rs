@@ -94,6 +94,7 @@ fn run_in_place(with_ir: bool) -> Vec<u8> {
                 ir,
                 output_path: None, // 原地
                 calibration: Default::default(),
+                trace: None,
             },
             None,
             &mut sink,

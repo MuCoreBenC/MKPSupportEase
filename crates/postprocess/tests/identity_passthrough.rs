@@ -172,6 +172,7 @@ fn the_tower_ask_wrapper_passes_the_identity_through() {
             ir: z_new_ir(&raw),
             output_path: None,
             calibration: Mode::ZOffset,
+            trace: None,
         },
         &work,
         |req| process_with_ir_with_tower_ask(req, None, &mut sink, &cancel),
@@ -195,6 +196,7 @@ fn the_deferred_wrapper_with_ask_passes_the_identity_through() {
             ir: z_new_ir(&raw),
             output_path: None,
             calibration: Mode::ZOffset,
+            trace: None,
         },
         &work,
         |req| {
@@ -223,6 +225,7 @@ fn no_identity_means_no_calibration_branch() {
             ir: z_new_ir(&raw),
             output_path: None,
             calibration: Mode::None, // 普通模型
+            trace: None,
         },
         None,
         &mut sink,
@@ -280,6 +283,7 @@ fn direct_calibration_drops_unload_even_when_not_suppressed() {
             ir,
             output_path: None,
             calibration: Mode::ZOffset,
+            trace: None,
         },
         None,
         &mut sink,

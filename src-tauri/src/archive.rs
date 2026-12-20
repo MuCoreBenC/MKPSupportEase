@@ -38,7 +38,7 @@ use time::OffsetDateTime;
 
 use crate::error::AppError;
 
-/// 一次归档的三件套落点（原件 / 产物 / 执行记录）。
+/// 一次归档的落点（原件 / 产物 / 执行记录 + 内核源码快照 + 诊断记录）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArchivePaths {
     /// 处理前的原文件副本（[`begin`] 写）。
@@ -47,6 +47,10 @@ pub struct ArchivePaths {
     pub output: PathBuf,
     /// 执行记录（[`write_meta`] 写）。
     pub meta: PathBuf,
+    /// 编译期内核源码快照（[`crate::kernel_snapshot::write_to`] 写）。
+    pub kernel_src: PathBuf,
+    /// 涂胶高度判定诊断记录（JSON；成功 / 失败都写）。
+    pub diag: PathBuf,
 }
 
 /// 归档根：`<用户根>/gcode_history`。`None` = 这台机器上没有数据根
@@ -98,27 +102,36 @@ fn with_suffix(base: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(s)
 }
 
-/// 三件套的文件名后缀 —— 字面量**只许有这一处**（[`begin`] 拼它，
+/// 一条记录的文件名后缀 —— 字面量**只许有这一处**（[`begin`] 拼它，
 /// 自动清理 [`crate::retention`] 按它把散文件归回同一条记录）。
 pub const ORIGINAL_SUFFIX: &str = "_original.gcode";
 /// 见 [`ORIGINAL_SUFFIX`]。判据顺序有讲究：`_original.gcode` 也以 `.gcode` 结尾，
 /// 所以要**先长的后短的**（[`record_base`]）。
 pub const OUTPUT_SUFFIX: &str = ".gcode";
+/// 见 [`ORIGINAL_SUFFIX`]。内核源码快照（确定性 gzip）。
+pub const KERNEL_SRC_SUFFIX: &str = "_kernel-src.tar.gz";
+/// 见 [`ORIGINAL_SUFFIX`]。涂胶高度判定诊断记录（JSON）。
+pub const DIAG_SUFFIX: &str = "_diag.json";
 /// 见 [`ORIGINAL_SUFFIX`]。
 pub const META_SUFFIX: &str = "_meta.json";
 
-/// 三件套里任意一个文件名 → 这条记录的公共前缀（基名）。不是三件套的名字 ⇒ `None`。
+/// 记录里任意一个文件名 → 这条记录的公共前缀（基名）。不是记录文件 ⇒ `None`。
 ///
 /// 自动清理拿它把同一条记录的几个文件**归回一组**（删就整条删）——
 /// 与 [`base_path`] 拼出来的是同一份后缀，不是第二处自拼的字符串。
 pub fn record_base(file_name: &str) -> Option<&str> {
-    if let Some(base) = file_name.strip_suffix(ORIGINAL_SUFFIX) {
-        return Some(base);
+    for suffix in [
+        ORIGINAL_SUFFIX,
+        KERNEL_SRC_SUFFIX,
+        DIAG_SUFFIX,
+        META_SUFFIX,
+        OUTPUT_SUFFIX,
+    ] {
+        if let Some(base) = file_name.strip_suffix(suffix) {
+            return Some(base);
+        }
     }
-    if let Some(base) = file_name.strip_suffix(META_SUFFIX) {
-        return Some(base);
-    }
-    file_name.strip_suffix(OUTPUT_SUFFIX)
+    None
 }
 
 /// 处理前：建齐目录并把**原件**写进归档。
@@ -136,6 +149,8 @@ pub fn begin(
         original: with_suffix(&base, ORIGINAL_SUFFIX),
         output: with_suffix(&base, OUTPUT_SUFFIX),
         meta: with_suffix(&base, META_SUFFIX),
+        kernel_src: with_suffix(&base, KERNEL_SRC_SUFFIX),
+        diag: with_suffix(&base, DIAG_SUFFIX),
     };
     if let Some(dir) = paths.original.parent() {
         std::fs::create_dir_all(dir).map_err(|e| {
@@ -169,6 +184,29 @@ pub fn archive_output(paths: &ArchivePaths, output: &Path) -> Result<(), AppErro
 /// 写执行记录（成功 / 失败 / 取消都走它）。
 pub fn write_meta(paths: &ArchivePaths, meta: &Meta) -> Result<(), AppError> {
     crate::fsx::atomic::atomic_write_json(&paths.meta, meta)
+}
+
+/// 写涂胶高度判定诊断记录（成功 / 失败 / 取消都走它）。
+pub fn write_diagnostics(paths: &ArchivePaths, json: &str) -> Result<(), AppError> {
+    crate::fsx::atomic::atomic_write(&paths.diag, json.as_bytes())
+}
+
+/// 参数快照标识：预设 TOML 原文的 SHA-256（与 G-code 文件头里那格同源）。
+///
+/// 只认原文内容，不读当前盘上预设；同一次处理里钩子在进管线前算一次、
+/// 归档写 `detail.snapshot.presetSha256` 时再算一次，两边输入是同一份文本。
+pub fn preset_text_sha256(text: &str) -> String {
+    let mut h = sha2::Sha256::new();
+    h.update(text.as_bytes());
+    format!("{:x}", h.finalize())
+}
+
+impl ParamSnapshot {
+    /// 给参数快照补上预设原文标识（`presetSha256`）。
+    pub fn with_preset_sha256(mut self, text: Option<&str>) -> Self {
+        self.preset_sha256 = text.map(preset_text_sha256);
+        self
+    }
 }
 
 /// **最近一次处理用的是哪个切片器进程**（2026-10-20）—— 引导层认"我刚才切的那一份"
@@ -463,6 +501,9 @@ pub struct ParamSnapshot {
     /// 「报告页面能看到这些对应的错误」）—— 缺项不报错，但结果一定不是用户想的那样。
     #[serde(default)]
     pub missing: Vec<String>,
+    /// 预设原文 SHA-256（参数快照标识；与输出 G-code 文件头 `paramSnapshot=` 同一格）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preset_sha256: Option<String>,
 }
 
 /// 文件事实 + 统计 + 打印时间（报告页详情区的那几块）。
@@ -674,6 +715,94 @@ impl KernelStamp {
     }
 }
 
+/// **内核源码快照记录**（`_meta.json` 顶层 `kernelSnapshot`，2026-12-20）。
+///
+/// 只加不改：旧记录没有这一格 ⇒ 读到 `None` ⇒ 报告页/复现工具按"没有快照"处理。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KernelSnapshotRecord {
+    pub available: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file_count: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dirty: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub diff_sha256: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub build_kind: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unavailable_reason: Option<String>,
+}
+
+impl KernelSnapshotRecord {
+    /// 由编译期快照身份 + 记录目录里的文件名组装。
+    pub fn from_current(file: Option<String>) -> Self {
+        let info = crate::kernel_snapshot::KernelSnapshotInfo::current();
+        Self {
+            available: info.available,
+            id: info.id,
+            sha256: info.sha256,
+            file,
+            size_bytes: info.size_bytes,
+            file_count: info.file_count,
+            commit: info.commit,
+            dirty: info.dirty,
+            diff_sha256: info.diff_sha256,
+            version: info.version,
+            build_kind: info.build_kind,
+            unavailable_reason: info.unavailable_reason,
+        }
+    }
+
+    pub fn unavailable(reason: String) -> Self {
+        Self {
+            available: false,
+            id: None,
+            sha256: None,
+            file: None,
+            size_bytes: None,
+            file_count: None,
+            commit: None,
+            dirty: None,
+            diff_sha256: None,
+            version: None,
+            build_kind: None,
+            unavailable_reason: Some(reason),
+        }
+    }
+}
+
+/// **涂胶高度诊断记录**（`_meta.json` 顶层 `diagnostics`，2026-12-20）。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagnosticsRecord {
+    pub schema_version: u32,
+    /// `ok` / `failed` / `unavailable`
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blocks: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub moves: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
 /// 一份执行记录（`_meta.json`）。
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -770,6 +899,12 @@ pub struct Meta {
      * 而要画的恰恰是被裁掉的那一部分。别的失败 / 成功记录一律 `null`。
      */
     pub boundary: Option<BoundaryRecord>,
+    /// 本次处理的内核源码快照（2026-12-20；旧记录没有此键）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kernel_snapshot: Option<KernelSnapshotRecord>,
+    /// 本次处理的涂胶高度判定诊断（2026-12-20；旧记录没有此键）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub diagnostics: Option<DiagnosticsRecord>,
     pub detail: Detail,
 }
 
@@ -899,6 +1034,7 @@ impl ReportFacts<'_> {
             params,
             ir,
             missing: self.preset_missing.to_vec(),
+            preset_sha256: None,
         })
     }
 
@@ -1586,6 +1722,10 @@ mod tests {
             .ends_with("63288.1_20261009_220851_original.gcode"));
         assert!(paths.output.ends_with("63288.1_20261009_220851.gcode"));
         assert!(paths.meta.ends_with("63288.1_20261009_220851_meta.json"));
+        assert!(paths
+            .kernel_src
+            .ends_with("63288.1_20261009_220851_kernel-src.tar.gz"));
+        assert!(paths.diag.ends_with("63288.1_20261009_220851_diag.json"));
         assert_eq!(
             std::fs::read_to_string(&paths.original).unwrap(),
             "G1 X1\n",
@@ -1602,6 +1742,8 @@ mod tests {
             format!("{base}_original.gcode"),
             format!("{base}.gcode"),
             format!("{base}_meta.json"),
+            format!("{base}_kernel-src.tar.gz"),
+            format!("{base}_diag.json"),
         ] {
             assert_eq!(record_base(&name), Some(base), "{name} 归不回同一条记录");
         }
@@ -2084,6 +2226,8 @@ mod tests {
             relocation: None,
             /* 成功记录没有越界几何 */
             boundary: None,
+            kernel_snapshot: None,
+            diagnostics: None,
             detail: Detail {
                 actions: None,
                 debug: None,
@@ -2262,6 +2406,8 @@ mod tests {
             /* 这一段钉的是"旧记录"那一档：越界几何那一格是后来才有的 ⇒ `null` */
             boundary: None,
             relocation: None,
+            kernel_snapshot: None,
+            diagnostics: None,
             detail: Detail {
                 actions: None,
                 debug: None,

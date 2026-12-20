@@ -23,24 +23,42 @@
  *
  *   现在改成**内容与"量尺"同住一格**（grid 同格叠放）：
  *   量尺（`ExportModal.tsx` 里那个 `s.gauge`）是一副与终态同构、看不见的空架子，
- *   于是这一块的高度永远 = 三行文件 + 保存位置胶囊，**与"有没有读到计划"无关**，
+ *   于是这一块的高度永远 = 文件清单 + 保存位置胶囊，**与"有没有读到计划"无关**，
  *   而且跟着 `--fs-body` / `--fs-label` 的 `clamp()` 一起伸缩 —— 任何窗口宽度都对齐。
  *
  *   为什么不用写死的 `min-height`：那两个字号都是 `clamp(…vw…)`，写死像素只会在
  *   某个窗口宽度上刚好合适，别的宽度上照样差几像素。
  *
  *   ★ 量尺是**常驻**的，所以档案里只有两份（失败那一次没有「处理后的文件」）时，
- *     框身也会保持三行的高度、底下多一小截空白 —— 这是"高度固定"的代价，
+ *     框身也会保持满清单的高度、底下多一小截空白 —— 这是"高度固定"的代价，
  *     与文件头第 3 条「框的大小一动不动」同一条口径，别再想把它按内容收回去。
+ *
+ * ★★ 2026-12-20 小窗口（作者截图：清单加到五件套后，小窗口下文件被底栏压住）：
+ *   外层框身（`.host`）收成竖条 + 藏住溢出，内层 `.body` 占满剩下的高度；
+ *   `.pageTop` 是唯一可滚的一截（`overflow-y: auto; min-height: 0`），
+ *   `.pageFoot` 钉在下沿。窗口够高时与原来完全一样（不滚、高度由量尺撑住）；
+ *   窗口不够高时清单自己滚，压缩开关 / 保存位置 / 底栏不再互相叠压。
  */
+/* `.host.host` 压过共用 Modal 的 `.body`（那里对 md 档写的是 `overflow: visible`） */
+.host.host {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 /* 量尺与真正的内容叠在同一格 ⇒ 这一格取两者中**较高**的那个，框因此不会先矮后高 */
 .body > * {
   grid-area: 1 / 1;
+  min-height: 0;
 }
 
 /*
@@ -55,13 +73,19 @@
  */
 .page {
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
-/* 上面那一截：清单（或"正在读导出清单…"）。短了也不缩，空白全给这一截吃掉 */
+/* 上面那一截：清单（或"正在读导出清单…"）。短了也不缩，空白全给这一截吃掉；
+   小窗口里它是唯一可滚的一截，底下一簇不动 */
 .pageTop {
   min-width: 0;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /*
@@ -74,6 +98,7 @@
  */
 .pageFoot {
   margin-top: auto;
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -96,6 +121,7 @@
   pointer-events: none;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 /* ---- 成的那一屏：不加一条新行，就着已有的几格说成功（见文件头第 3 条） ---- */

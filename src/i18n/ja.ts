@@ -1443,6 +1443,8 @@ export const ja: Record<StringKey, string> = {
   'report.export.kindOriginal': '元のファイル',
   'report.export.kindProcessed': '処理後のファイル',
   'report.export.kindMeta': 'JSON メタデータ',
+  'report.export.kindKernelSrc': 'カーネルソーススナップショット',
+  'report.export.kindDiag': '接着診断記録',
   'report.export.done': '{n} ファイルを書き出しました',
   'report.export.finish': '完了',
   'report.export.cancel': 'キャンセル',

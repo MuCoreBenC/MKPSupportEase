@@ -122,6 +122,7 @@ fn run_chain(preset_path: &Path, tag: &str) -> String {
             ir,
             output_path: None,
             calibration: Default::default(),
+            trace: None,
         },
         None,
         &mut NoProgress,

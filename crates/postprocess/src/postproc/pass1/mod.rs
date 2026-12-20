@@ -24,6 +24,7 @@ mod glue_block;
 mod glue_group;
 mod glue_height;
 mod glue_pacing;
+pub mod glue_trace;
 mod ironing_facts;
 pub(crate) mod metadata;
 mod model_iface;

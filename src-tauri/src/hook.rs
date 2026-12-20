@@ -151,6 +151,8 @@ pub(crate) mod keys {
     pub const ARCHIVE_FACT_FAILED: &str = "hook.archive_fact_failed";
     pub const ARCHIVE_SHA_FAILED: &str = "hook.archive_sha_failed";
     pub const ARCHIVE_META_FAILED: &str = "hook.archive_meta_failed";
+    pub const ARCHIVE_SNAPSHOT_FAILED: &str = "hook.archive_snapshot_failed";
+    pub const ARCHIVE_DIAG_FAILED: &str = "hook.archive_diag_failed";
     pub const LINE_FAILED: &str = "hook.line.failed";
     pub const LINE_FAILED_NOCODE: &str = "hook.line.failed_nocode";
     pub const LINE_STOPPED: &str = "hook.line.stopped";
@@ -198,6 +200,8 @@ const ALL_KEYS: &[&str] = &[
     keys::ARCHIVE_FACT_FAILED,
     keys::ARCHIVE_SHA_FAILED,
     keys::ARCHIVE_META_FAILED,
+    keys::ARCHIVE_SNAPSHOT_FAILED,
+    keys::ARCHIVE_DIAG_FAILED,
     keys::LINE_FAILED,
     keys::LINE_FAILED_NOCODE,
     keys::LINE_STOPPED,
@@ -1529,6 +1533,19 @@ pub fn run(
         None
     };
     postprocess::postproc::pass1::set_edge_dump_root(dump_dir);
+    /* 诊断采集 + G-code 内嵌注释（2026-12-20）：只在有归档记录时开启，身份随请求带进管线。 */
+    let trace_config = archived.as_ref().map(|paths| {
+        let preset_text = std::fs::read_to_string(&job.toml).unwrap_or_default();
+        postprocess::postproc::pass1::glue_trace::TraceOptions {
+            record_id: record_id_of(paths),
+            kernel_version: crate::runtime::structure::APP_VERSION.to_owned(),
+            kernel_commit: crate::GIT_COMMIT.to_owned(),
+            kernel_snapshot_id: crate::kernel_snapshot::SNAPSHOT_ID.to_owned(),
+            param_snapshot_id: (!preset_text.is_empty())
+                .then(|| crate::archive::preset_text_sha256(&preset_text)),
+            embed_diag: true,
+        }
+    });
     let outcome = if defer_print_time {
         pipeline::process_with_ir_deferred_print_time_with_tower_ask(
             IrProcessRequest {
@@ -1541,6 +1558,7 @@ pub fn run(
                     .copied()
                     .unwrap_or(calibration::Mode::None),
                 calibrations: calib_modes.clone(),
+                trace: trace_config.clone(),
             },
             ask,
             &mut steps,
@@ -1558,6 +1576,7 @@ pub fn run(
                     .copied()
                     .unwrap_or(calibration::Mode::None),
                 calibrations: calib_modes.clone(),
+                trace: trace_config.clone(),
             },
             ask,
             &mut steps,
@@ -1783,6 +1802,76 @@ fn archive_success(
 ) {
     // 延后模式下：输出的复制与 sha 都交给界面进程 —— 这条路上只写记录，不碰那 26MB。
     let deferred = done.print_time.is_none();
+    /* 五件套：内核源码快照 + 涂胶高度诊断（2026-12-20）。失败只降级为警告，不改变退出码。 */
+    let kernel_snapshot = match crate::kernel_snapshot::write_to(&paths.kernel_src) {
+        Ok(()) => crate::archive::KernelSnapshotRecord::from_current(Some(file_name_of(
+            &paths.kernel_src,
+        ))),
+        Err(e) => {
+            warnings.push(messages::MessageRef::new(
+                keys::ARCHIVE_SNAPSHOT_FAILED,
+                &[("detail", &e.to_string())],
+            ));
+            crate::archive::KernelSnapshotRecord::unavailable(e.to_string())
+        }
+    };
+    let diagnostics = match done.glue_diag.as_ref() {
+        Some(doc) => match serde_json::to_string(doc) {
+            Ok(json) => {
+                let sha = postprocess::pipeline::sha256_hex(json.as_bytes());
+                match crate::archive::write_diagnostics(paths, &json) {
+                    Ok(()) => crate::archive::DiagnosticsRecord {
+                        schema_version: doc.schema_version,
+                        status: "ok".into(),
+                        file: Some(file_name_of(&paths.diag)),
+                        sha256: Some(sha),
+                        blocks: Some(doc.totals.blocks),
+                        moves: Some(doc.totals.moves),
+                        detail: None,
+                    },
+                    Err(e) => {
+                        warnings.push(messages::MessageRef::new(
+                            keys::ARCHIVE_DIAG_FAILED,
+                            &[("detail", &e.to_string())],
+                        ));
+                        crate::archive::DiagnosticsRecord {
+                            schema_version: doc.schema_version,
+                            status: "failed".into(),
+                            file: None,
+                            sha256: None,
+                            blocks: Some(doc.totals.blocks),
+                            moves: Some(doc.totals.moves),
+                            detail: Some(e.to_string()),
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                warnings.push(messages::MessageRef::new(
+                    keys::ARCHIVE_DIAG_FAILED,
+                    &[("detail", &e.to_string())],
+                ));
+                crate::archive::DiagnosticsRecord {
+                    schema_version: doc.schema_version,
+                    status: "failed".into(),
+                    file: None,
+                    sha256: None,
+                    blocks: Some(doc.totals.blocks),
+                    moves: Some(doc.totals.moves),
+                    detail: Some(e.to_string()),
+                }
+            }
+        },
+        None => crate::archive::DiagnosticsRecord {
+            schema_version: 1,
+            status: "unavailable".into(),
+            file: None,
+            sha256: None,
+            blocks: None,
+            moves: None,
+            detail: Some("diagnostic trace was not enabled".into()),
+        },
+    };
     let output_file = if deferred {
         None
     } else {
@@ -1932,7 +2021,9 @@ fn archive_success(
             Some(a)
         },
         /* 参数快照：预设 TOML 那一刻的值 + IR 终态（见 `archive::ParamSnapshot`） */
-        snapshot: facts.snapshot(),
+        snapshot: facts
+            .snapshot()
+            .map(|s| s.with_preset_sha256(preset_text.as_deref())),
         /* 调试那一趟的参数 —— 普通那趟是 `None`，这一格就缺键 */
         debug: done.debug.as_ref().map(|d| crate::archive::DebugFacts {
             wait_x: d.wait_x,
@@ -1985,6 +2076,8 @@ fn archive_success(
         boundary: None,
         /* 挪过塔就记一笔（成功那趟也可能挪过 —— 那正是"挪完复检通过"） */
         relocation: relocation.cloned(),
+        kernel_snapshot: Some(kernel_snapshot),
+        diagnostics: Some(diagnostics),
         detail,
     };
     if let Err(e) = crate::archive::write_meta(paths, &meta) {
@@ -2129,6 +2222,76 @@ fn archive_failure(
 ) {
     let Some(paths) = archived else { return };
     let error = conclusion_line(err);
+    /* 失败 / 取消也留下五件套里的快照与最小诊断（没有跑出涂胶块 ⇒ blocks 为空）。 */
+    let kernel_snapshot = match crate::kernel_snapshot::write_to(&paths.kernel_src) {
+        Ok(()) => crate::archive::KernelSnapshotRecord::from_current(Some(file_name_of(
+            &paths.kernel_src,
+        ))),
+        Err(e) => {
+            tracing::warn!(error = %e, "内核源码快照写入失败（失败/取消那一条）");
+            crate::archive::KernelSnapshotRecord::unavailable(e.to_string())
+        }
+    };
+    let diagnostics = {
+        let preset_text = std::fs::read_to_string(&job.toml).unwrap_or_default();
+        let opts = postprocess::postproc::pass1::glue_trace::TraceOptions {
+            record_id: record_id_of(paths),
+            kernel_version: crate::runtime::structure::APP_VERSION.to_owned(),
+            kernel_commit: crate::GIT_COMMIT.to_owned(),
+            kernel_snapshot_id: crate::kernel_snapshot::SNAPSHOT_ID.to_owned(),
+            param_snapshot_id: (!preset_text.is_empty())
+                .then(|| crate::archive::preset_text_sha256(&preset_text)),
+            embed_diag: false,
+        };
+        let input_sha = facts.map(|f| f.input_sha256.as_str()).unwrap_or("");
+        let status = if cancelled { "cancelled" } else { "failed" };
+        let doc = postprocess::postproc::pass1::glue_trace::failure_doc(
+            &opts,
+            input_sha,
+            status,
+            Some(&error),
+        );
+        match serde_json::to_string(&doc) {
+            Ok(json) => {
+                let sha = postprocess::pipeline::sha256_hex(json.as_bytes());
+                match crate::archive::write_diagnostics(paths, &json) {
+                    Ok(()) => crate::archive::DiagnosticsRecord {
+                        schema_version: doc.schema_version,
+                        status: "ok".into(),
+                        file: Some(file_name_of(&paths.diag)),
+                        sha256: Some(sha),
+                        blocks: Some(0),
+                        moves: Some(0),
+                        detail: None,
+                    },
+                    Err(e) => {
+                        tracing::warn!(error = %e, "涂胶诊断写入失败（失败/取消那一条）");
+                        crate::archive::DiagnosticsRecord {
+                            schema_version: doc.schema_version,
+                            status: "failed".into(),
+                            file: None,
+                            sha256: None,
+                            blocks: Some(0),
+                            moves: Some(0),
+                            detail: Some(e.to_string()),
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "涂胶诊断序列化失败（失败/取消那一条）");
+                crate::archive::DiagnosticsRecord {
+                    schema_version: doc.schema_version,
+                    status: "failed".into(),
+                    file: None,
+                    sha256: None,
+                    blocks: Some(0),
+                    moves: Some(0),
+                    detail: Some(e.to_string()),
+                }
+            }
+        }
+    };
     /*
      * **每一步的小字**（2026-11-04）：跑完的那几步从同一份事实里摊出来
      * （`step_detail_lines` 与成功那趟同一个出口）。停在这一步的不摊 —— 那一步的
@@ -2202,6 +2365,8 @@ fn archive_failure(
         /* 越界那一趟的几何挂在错误上（`HookError::boundary`）—— 与结算消息同一份 */
         boundary: err.boundary().cloned(),
         relocation: relocation.cloned(),
+        kernel_snapshot: Some(kernel_snapshot),
+        diagnostics: Some(diagnostics),
         detail: Detail {
             /* 失败 / 取消那趟没有后处理动作可记；报告页这 10 行用 `—` 占位 */
             actions: None,
@@ -4068,6 +4233,8 @@ mod tests {
             original: dir.path().join("a_original.gcode"),
             output: dir.path().join("a_out.gcode"),
             meta: dir.path().join("a_meta.json"),
+            kernel_src: dir.path().join("a_kernel-src.tar.gz"),
+            diag: dir.path().join("a_diag.json"),
         };
         let err = HookError::stopped(
             Reason::new(keys::MISMATCH_STOPPED)
@@ -4106,6 +4273,19 @@ mod tests {
                 .contains("W_CFG_MISMATCH_001"),
             "原句照旧留着（老读者 / 日志还要看）：{raw}"
         );
+        /* 五件套：失败/取消也留下内核源码快照与最小诊断 JSON */
+        assert_eq!(
+            meta["kernelSnapshot"]["available"], true,
+            "失败也写内核快照: {raw}"
+        );
+        assert!(paths.kernel_src.is_file(), "内核源码快照文件应已写出");
+        assert_eq!(meta["diagnostics"]["status"], "ok");
+        assert!(paths.diag.is_file(), "失败诊断 JSON 应已写出");
+        let diag: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&paths.diag).expect("读诊断"))
+                .expect("诊断是 JSON");
+        assert_eq!(diag["status"], "cancelled");
+        assert_eq!(diag["blocks"].as_array().map(Vec::len), Some(0));
     }
 
     /// **失败那一条也要把"已经读到的东西"写进记录**（2026-11-04）。
@@ -4133,6 +4313,8 @@ mod tests {
             original: dir.path().join("a_original.gcode"),
             output: dir.path().join("a_out.gcode"),
             meta: dir.path().join("a_meta.json"),
+            kernel_src: dir.path().join("a_kernel-src.tar.gz"),
+            diag: dir.path().join("a_diag.json"),
         };
 
         let mut ir = postprocess::ir::Ir::default();

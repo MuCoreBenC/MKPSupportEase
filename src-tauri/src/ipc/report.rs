@@ -538,15 +538,17 @@ fn detail_of(summary: ReportSummary, meta: &serde_json::Value) -> ReportDetail {
 
 /* ===================== 导出（本模块唯一的写口） ===================== */
 
-/// 三件套的**后缀 + 机器名**（顺序 = 界面上从上往下 = 归档落盘顺序）。
+/// 记录五件套的**后缀 + 机器名**（顺序 = 界面上从上往下）。
 ///
-/// 后缀与 [`crate::archive::begin`] 那三个一一对应（那边是 `with_suffix(&base, …)`）：
-/// 同一条记录在归档里叫 `<id>_original.gcode` / `<id>.gcode` / `<id>_meta.json`，
-/// 于是"给一条记录配齐三件套"这件事只是把后缀换个人称。
-const EXPORT_PARTS: [(&str, &str); 3] = [
+/// 后缀与 [`crate::archive`] 的后缀常量一一对应：同一条记录在归档里叫
+/// `<id>_original.gcode` / `<id>.gcode` / `<id>_meta.json` / `<id>_kernel-src.tar.gz` /
+/// `<id>_diag.json`；老记录没有后两份 ⇒ 计划里照列、`exists=false`。
+const EXPORT_PARTS: [(&str, &str); 5] = [
     ("_original.gcode", "original"),
     (".gcode", "processed"),
     ("_meta.json", "meta"),
+    ("_kernel-src.tar.gz", "kernelSrc"),
+    ("_diag.json", "diag"),
 ];
 
 /// 导出计划里的一份文件。`kind` 是**机器名**（`original` / `processed` / `meta`），
@@ -1549,6 +1551,8 @@ mod tests {
         };
         std::fs::write(day.join(format!("{id}_meta.json")), meta).unwrap();
         std::fs::write(day.join(format!("{id}_original.gcode")), "; 原件").unwrap();
+        std::fs::write(day.join(format!("{id}_kernel-src.tar.gz")), b"gz").unwrap();
+        std::fs::write(day.join(format!("{id}_diag.json")), "{}").unwrap();
         if with_output {
             std::fs::write(day.join(format!("{id}.gcode")), "; 处理后").unwrap();
         }
@@ -1602,25 +1606,33 @@ mod tests {
 
         record(dir.path(), "ok_20261011_142431", None, true);
         let parts = parts_of(&day, "ok_20261011_142431", "ok_20261011_142431");
-        assert_eq!(parts.len(), 3);
+        assert_eq!(parts.len(), 5);
         let files = files_of(&parts, &day, "ok_20261011_142431", "ok_20261011_142431");
-        assert_eq!(files.len(), 3);
-        assert!(files.iter().all(|f| f.exists), "三份都在盘上");
+        assert_eq!(files.len(), 5);
+        assert!(files.iter().all(|f| f.exists), "五份都在盘上");
         assert_eq!(files[1].name, "ok_20261011_142431.gcode");
 
         let failed = "63288.1_20261011_142431";
         record(dir.path(), failed, Some("帕姆"), false);
         let parts = parts_of(&day, failed, "帕姆_20261011142431");
-        assert_eq!(parts.len(), 2);
+        assert_eq!(parts.len(), 4);
         let files = files_of(&parts, &day, failed, "帕姆_20261011142431");
-        assert_eq!(files.len(), 3, "计划恒报三份");
+        assert_eq!(files.len(), 5, "计划恒报五份（失败时缺产物）");
         assert_eq!(
             files.iter().map(|f| (f.kind, f.exists)).collect::<Vec<_>>(),
-            vec![("original", true), ("processed", false), ("meta", true)],
+            vec![
+                ("original", true),
+                ("processed", false),
+                ("meta", true),
+                ("kernelSrc", true),
+                ("diag", true),
+            ],
         );
         assert_eq!(files[0].name, "帕姆_20261011142431_original.gcode");
         assert_eq!(files[1].name, "帕姆_20261011142431.gcode");
         assert_eq!(files[2].name, "帕姆_20261011142431_meta.json");
+        assert_eq!(files[3].name, "帕姆_20261011142431_kernel-src.tar.gz");
+        assert_eq!(files[4].name, "帕姆_20261011142431_diag.json");
         /* 缺的那份也带着"它本该在哪儿"—— 信息页那一行要能复制这串路径 */
         assert!(files[1].path.ends_with("63288.1_20261011_142431.gcode"));
     }
@@ -1638,7 +1650,7 @@ mod tests {
         let target = out.path().join("帕姆_20261011142431");
         let written = copy_parts(&day, &parts, &target, false).unwrap();
 
-        assert_eq!(written.len(), 3);
+        assert_eq!(written.len(), 5);
         assert_eq!(
             std::fs::read_to_string(target.join("帕姆_20261011142431.gcode")).unwrap(),
             "; 处理后"
@@ -1698,7 +1710,7 @@ mod tests {
         std::fs::write(target.join("用户自己的笔记.txt"), "别动我").unwrap();
 
         let written = copy_parts(&day, &parts, &target, true).unwrap();
-        assert_eq!(written.len(), 3);
+        assert_eq!(written.len(), 5);
         assert_eq!(
             std::fs::read_to_string(target.join("帕姆_20261011142431.gcode")).unwrap(),
             "; 处理后"
@@ -1814,7 +1826,7 @@ mod tests {
 
         let file = std::fs::File::open(&written[0]).unwrap();
         let mut archive = zip::ZipArchive::new(file).unwrap();
-        assert_eq!(archive.len(), 3);
+        assert_eq!(archive.len(), 5);
         let mut names: Vec<String> = (0..archive.len())
             .map(|i| archive.by_index(i).unwrap().name().to_owned())
             .collect();
@@ -1823,6 +1835,8 @@ mod tests {
             names,
             vec![
                 format!("{base}.gcode"),
+                format!("{base}_diag.json"),
+                format!("{base}_kernel-src.tar.gz"),
                 format!("{base}_meta.json"),
                 format!("{base}_original.gcode"),
             ]
@@ -1879,6 +1893,8 @@ mod tests {
         assert_eq!(export_suffix("original"), Some("_original.gcode"));
         assert_eq!(export_suffix("processed"), Some(".gcode"));
         assert_eq!(export_suffix("meta"), Some("_meta.json"));
+        assert_eq!(export_suffix("kernelSrc"), Some("_kernel-src.tar.gz"));
+        assert_eq!(export_suffix("diag"), Some("_diag.json"));
         for bad in ["", "..", "processed/../../x", "ORIGINAL"] {
             assert_eq!(export_suffix(bad), None, "{bad:?} 该被拦下");
         }

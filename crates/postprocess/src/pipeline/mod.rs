@@ -114,6 +114,8 @@ pub struct IrProcessRequest {
     ///
     /// 空 = 退回上面那格单值。单块场景两者等价，保留单值是让旧调用点一个字都不用改。
     pub calibrations: Vec<crate::postproc::calibration::Mode>,
+    /// 涂胶高度判定诊断采集（2026-12-20）。`None` = 不采集、不写注释（库调用与判据默认）。
+    pub trace: Option<crate::postproc::pass1::glue_trace::TraceOptions>,
 }
 
 impl Default for IrProcessRequest {
@@ -124,6 +126,7 @@ impl Default for IrProcessRequest {
             output_path: None,
             calibration: crate::postproc::calibration::Mode::None,
             calibrations: Vec::new(),
+            trace: None,
         }
     }
 }
@@ -173,6 +176,8 @@ struct Job<'a> {
     /// 这一盘要跑哪几块校准 —— **调用方定案**，管线只消费（见 [`IrProcessRequest::calibration`]）。
     /// 顺序即执行顺序；空 = 不比。单块盘长度为 1。
     calibration: Vec<Mode>,
+    /// 诊断采集选项（`None` = 关闭）。
+    trace: Option<crate::postproc::pass1::glue_trace::TraceOptions>,
 }
 
 /// 处理产物（printtime 只填字段，不作为 transform）。
@@ -204,6 +209,8 @@ pub struct ProcessResult {
     /// 非校准件那一趟恒为空。管线自己不消费它 —— 它是给执行记录的证据：
     /// 原来这些值在 `resolve_profile` 之后就被消费掉了，成功那趟一个字都不出门。
     pub calibration_receipt: Vec<crate::postproc::calibration::CalibrationReceipt>,
+    /// 涂胶高度判定诊断（请求带 `trace` 时才有；`None` = 本次未采集）。
+    pub glue_diag: Option<crate::postproc::pass1::glue_trace::GlueDiagDoc>,
 }
 
 /// 出口事实集 —— **只搬运，不新算**。
@@ -430,6 +437,7 @@ pub fn process_with_ir_with_tower_ask(
             /* ★ 透传 —— **这是 SupportEase 的正式主链**（`hook.rs` 非延后那一支）。
             写死空列表等于把校准件当普通模型跑，且不会有任何报错。 */
             calibration,
+            trace: request.trace,
         },
         sink,
         cancel,
@@ -470,6 +478,7 @@ pub fn process_with_ir_deferred_print_time_with_tower_ask(
             /* ★ 透传 —— SupportEase 正式主链的另一支（`defer_print_time` 为真的那次）。
             "打印时间延后算"与"这是什么校准件"是两件事，别顺手把后者也置空。 */
             calibration,
+            trace: request.trace,
         },
         sink,
         cancel,
@@ -502,6 +511,7 @@ pub fn process_with_cancel_interval(
             compute_print_time: true,
             tower_ask: None,
             calibration: Vec::new(),
+            trace: None,
         },
         sink,
         cancel,
@@ -525,6 +535,7 @@ fn run(
         compute_print_time,
         tower_ask,
         calibration: calib_modes,
+        trace,
     } = job;
 
     /* 单值消费点（碰撞检测、涂胶边界、报告标题）用第一块校准；多块的真跑在
@@ -575,6 +586,11 @@ fn run(
         .lines()
         .map(|l| l.trim_end_matches('\r').to_string())
         .collect();
+    /* 涂胶高度诊断采集：只在调用方明确带 `trace` 时开启（默认关闭，输出逐字节不变）。 */
+    let trace_opts = trace;
+    let _trace_guard = trace_opts
+        .as_ref()
+        .map(|opts| crate::postproc::pass1::glue_trace::start_capture(opts.clone(), &content));
 
     // ---- step 2: config —— 读 TOML（结构 = Ir）+ 覆盖项 + 机型归一 ----
     // 与来源的唯一结构性差异：这里**没有**预设读取、两层校验与 1,130 行映射。
@@ -1021,6 +1037,31 @@ fn run(
     // 写盘前硬闸：成品一旦在收尾下潜就整批失败，原文件与 .part 都不碰。
     check_final_tail_no_dive(&out_lines)?;
 
+    /* 诊断：结尾把文件头 `;SupportEase` 注释插到最前面（纯注释，独立命名空间），
+     * 然后按移动注释回填最终输出行号。开关关闭时这里什么都不动。 */
+    let mut glue_diag = None;
+    if let Some(opts) = trace_opts.as_ref() {
+        if opts.embed_diag {
+            let header2 = format!(
+                ";SupportEase record={} input_sha256={} param_snapshot={} schema={}",
+                opts.record_id,
+                input_sha256,
+                opts.param_snapshot_id.as_deref().unwrap_or("-"),
+                crate::postproc::pass1::glue_trace::SCHEMA_VERSION
+            );
+            let header1 = format!(
+                ";SupportEase kernel={} commit={} snapshot={}",
+                opts.kernel_version, opts.kernel_commit, opts.kernel_snapshot_id
+            );
+            out_lines.insert(0, header2);
+            out_lines.insert(0, header1);
+        }
+        if let Some(mut doc) = crate::postproc::pass1::glue_trace::finish_capture(&input_sha256) {
+            crate::postproc::pass1::glue_trace::map_output_lines(&mut doc, &out_lines);
+            glue_diag = Some(doc);
+        }
+    }
+
     let final_output_path = match &output_path {
         Some(p) if p != &gcode_path => p.clone(),
         _ => gcode_path.clone(),
@@ -1108,6 +1149,7 @@ fn run(
         actions,
         header_facts: header,
         calibration_receipt: calib_receipts,
+        glue_diag,
     })
 }
 

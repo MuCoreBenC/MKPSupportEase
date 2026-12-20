@@ -5,8 +5,11 @@
 > 状态：**已落地（M1–M4）并完成三份 51968.2 样本逐块验收（M5）；2026-12-20 补两项独立修复：
 > 转移空走保留 G2/G3 圆弧 + clip_iface 完整保留补走线，以及行级 `PathSource` 仅对 Support ironing 免除 over_model。**
 > 本文是涂胶高度判据、参数相互影响与测试口径的唯一说明；实现改动集中在
-> `crates/postprocess/src/postproc/pass1/{arc_geom,edge_band,contact_region,delete_wipe,glue_height,glue_block,mod,model_iface,path_source,support_face}.rs`，
+> `crates/postprocess/src/postproc/pass1/{arc_geom,edge_band,contact_region,delete_wipe,glue_height,glue_block,mod,model_iface,path_source,support_face,glue_trace}.rs`，
 > 参数分组在 `presets/registry/param_registry.toml` + `presets/layout_schema.toml` 的 `glue_height` 组。
+>
+> **2026-12-20 第二批（局部材料关系判定 + 移动子段拆分）**：原来的「同层先查 model ⇒ 算压模型」
+> 与「一行任一采样点命中 ⇒ 整行 Middle」已退役；现行判定见 §10（修订了 §4 表格里压模型一行的口径）。
 
 ## 1. 为什么要重做
 
@@ -206,3 +209,74 @@ stateDiagram-v2
 - 任何消费 G2/G3 的几何判定都必须走 `Curve` 采样；禁止再按起终点弦近似。
 - 转移空走后的 G2/G3 涂胶弧（含 Support ironing E0）必须保留；`clip_iface` 完整保留移动前必须确认输出笔位等于 `m.curve.from()`，不一致先补 travel，不允许连接旧笔位与新终点的虚假直线。
 - 空涂胶块修复与验收（`glue_contact_region.rs` 相关用例）保持独立，不随高度/来源重构改写。
+
+## 10. 局部材料关系判定与移动子段拆分（2026-12-20 第二批）
+
+### 10.1 为什么换掉「同层先查 model」
+
+`51968.5_20261220_154505` 的 `paint z=53.4` 块暴露了旧口径的两个问题：
+
+1. `below_material_impl` 在同一层**先查 model 再查 support**：支撑面层（53.2）上的小 `Outer wall`
+   环（原行 329054–329105 / 330467–330524，宽 0.42、半宽 0.21）与 `Support interface` 涂胶路径
+   在 XY 上真实相交，于是一个采样点碰到模型就覆盖了同位置实际存在的支撑胶囊，整条支撑面路径
+   被判压模型；
+2. `segment_model_flags` 按「一行任一采样点命中 ⇒ 整行 `glue_over_model=true`」汇总，一条
+   0.8–1.6mm 的胶线只要擦到边界就整行升到 `Middle`，即使绝大部分在支撑上。
+
+**不能简单把同层查询顺序翻成「support 优先」**：支撑与模型确实同层重叠时仍要如实识别，
+真正压在模型上的路径（如 `51968.2` 的两条压模型胶线、`221741` 穿过模型的前导空走）也不能被放低。
+
+### 10.2 局部事实（每个采样点，`contact_region::classify_glue_point`）
+
+只读**实际胶囊半宽**（`model_half = line_width/2`、`support_half = 实测支撑半宽`），不叠加膨胀：
+
+| 字段 | 含义 |
+|---|---|
+| `support_same` | 支撑面层（`support_z`）同层有支撑胶囊实际覆盖该点 |
+| `model_same` | 支撑面层同层有模型胶囊实际覆盖该点 |
+| `model_below` / `support_below` | 严格低于 `support_z` 的第一层有材料层，在该点的是模型还是支撑（实际半宽命中） |
+| `model_above` | 高于 `support_z` 的第一层有材料层在该点是模型（正常接触面，**仅诊断，不触发抬升**） |
+| `near_model_inflated` | 只落在模型胶囊的膨胀带（`model_half + support_half`）内、不在实际占位内（**仅提示，不算冲突**） |
+| `nearest_model` / `nearest_support` | 最近命中胶囊的层 / 特征 / 原始行号 / 距离 / 半宽 |
+| `conflict` + `reason` | 是否触发 `Middle` 及稳定理由码 |
+
+### 10.3 机械性规则表
+
+| 同层支撑实际覆盖 | 同层模型实际覆盖 | 下方第一层材料 | 局部目标 | reason |
+|---|---|---|---|---|
+| 有 | 无 | 任意 | Land | `on_support` |
+| 有 | 有 | 任意 | **Middle** | `model_same_height_overlap` |
+| 无 | 有 | 任意 | **Middle** | `model_same_height` |
+| 无 | 无 | 模型 | **Middle** | `model_below` |
+| 无 | 无 | 支撑 | Land | `support_below` |
+| 无 | 无 | 无材料 | Land | `no_material` |
+| 解析失败 / 几何未知 | — | — | **Middle（保守）** | 由 `segment_model_flags` 直接置冲突 |
+
+- 只在膨胀邻域内命中：`near_model_inflated=true` 写进诊断，目标仍按上表（通常是 `on_support` → Land）。
+- 上方模型（`model_above`）是支撑面要接触的 overhang，不是障碍；不参与冲突。
+- `PathSource::SupportIroning` 仍按 §4 豁免模型冲突（`decide_target` 不变）。
+
+### 10.4 局部汇总 → 移动子段
+
+1. `segment_model_flags` 逐行调用 `curve_has_glue_conflict`：**只看曲线内部采样点（不含两端点）**，
+   避免把刚拆出来、端点正好贴在冲突边界上的干净子段又判回 Middle；
+2. `split_segments_for_local_heights` 对每条涂胶移动按 0.1mm 采样 + 20 次二分求 `t` 边界
+   （`classify_glue_runs`），得到同目标区间；同时存在冲突与干净区间时，用 `Curve::sub_move_line`
+   拆成多条子移动（直线重算端点、圆弧重算相对新起点的 I/J、E 按弧长/参数比例分摊），原 `EdgeFact`
+   与 `PathSource` 继承；`SupportIroning` 行不拆；
+3. 后续仍走原有逐行 `decide_target` → `PenController`：几何层只负责分类，状态机只负责执行。
+   同一原始行拆成不同高度时，会在子段交界处原地发 `G1 F4200 / G1 Z… / G1 F3000`（不产生横移）；
+4. 每一行/每一子段的判定（含局部命中材料、原行号、输出行号）写入 `_diag.json`，
+   `embed_diag` 开启时同时在 G-code 里写 `;SupportEase block=/move=` 注释；详见
+   [`KERNEL-SNAPSHOT-DIAG.md`](KERNEL-SNAPSHOT-DIAG.md)。
+
+### 10.5 51968.5 样本验收
+
+`51968.5_20261220_154505` 的 `paint z=53.4` 块（`glue_face_continuity.rs`）：
+
+- 原 10 段中，`375549–375559` / `375575–375588` 不再整行停在 `Middle 59.3`：长线拆成
+  Land 子段 + 真正与同层模型外墙实际占位重叠的局部 Middle 子段；
+- 该块涂胶长度分布：Land 约 6.22mm（20 条子移动）> Middle 约 4.80mm（10 条子移动）；
+  纯支撑/仅膨胀邻近处全部 Land，真实重叠处仍保留 Middle；
+- `51968.2`（2 条压模型胶线 + 1 条前导空走）与 `221741`（前导空走穿模型）判据保持；
+- 关闭 `contact_region_only` 时 `split_segments_for_local_heights` 不执行，输出逐字节不变。

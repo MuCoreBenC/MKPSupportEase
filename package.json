@@ -59,6 +59,7 @@
     "probe:release-hook": "node scripts/check/release-hook-probe.mjs",
     "translations:todo": "node scripts/stale-translations.mjs",
     "glue:check": "node scripts/glue-check.mjs",
+    "kernel:verify": "node scripts/kernel-snapshot-verify.mjs",
     "bambu:layers": "node scripts/bambu-layers.mjs",
     "preview:deliver": "node scripts/cargo-workbench.mjs run -q --bin preview --features workbench -- deliver",
     "preview:recover": "node scripts/cargo-workbench.mjs run -q --bin preview --features workbench -- recover",

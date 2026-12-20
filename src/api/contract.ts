@@ -744,7 +744,7 @@ export interface ReportDetail {
  * 中文说明（「原始文件（改动前的备份）」那三句）住界面这一侧 —— 后端不写界面的话，
  * 与 `ErrorCode` 那条纪律同一条。
  */
-export type ReportExportKind = 'original' | 'processed' | 'meta'
+export type ReportExportKind = 'original' | 'processed' | 'meta' | 'kernelSrc' | 'diag'
 
 /**
  * 「文件与校验」三行里**哪一行**（[`MkpApi.revealReportPath`] 的 `role`）。

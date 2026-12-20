@@ -63,6 +63,10 @@ pub(crate) struct Capsule {
     pub(crate) max_x: f64,
     pub(crate) min_y: f64,
     pub(crate) max_y: f64,
+    /// 产出这条胶囊的特征名（诊断用：`Outer wall` / `Support interface` …）。
+    pub(crate) feature: &'static str,
+    /// 产出这条胶囊的原始 G-code 行号（1 基；诊断用，0 = 未记录）。
+    pub(crate) source_line: u32,
 }
 
 impl Capsule {
@@ -75,7 +79,15 @@ impl Capsule {
             max_x: from.0.max(to.0),
             min_y: from.1.min(to.1),
             max_y: from.1.max(to.1),
+            feature: "unknown",
+            source_line: 0,
         }
+    }
+
+    pub(crate) fn with_origin(mut self, feature: &'static str, source_line: u32) -> Self {
+        self.feature = feature;
+        self.source_line = source_line;
+        self
     }
 }
 
@@ -175,10 +187,12 @@ pub(crate) fn build_index(content: &[String], nozzle_diameter: f64) -> ContactIn
     let mut in_support = false;
     /* feature 注释只出现在段首，挤出行本身不带它 —— 必须记住当前段的类型 */
     let mut in_model = false;
+    let mut feature: &'static str = "unknown";
     let mut pen: Option<(f64, f64)> = None;
 
-    for line in content {
+    for (line_idx, line) in content.iter().enumerate() {
         let t = line.trim();
+        let source_line = line_idx as u32 + 1;
         if has_slicer_comment_prefix(t, "Z_HEIGHT: ") {
             if let Some(n) = parse_num(t) {
                 z = n;
@@ -197,6 +211,7 @@ pub(crate) fn build_index(content: &[String], nozzle_diameter: f64) -> ContactIn
         if has_slicer_comment_prefix(t, "FEATURE: ") {
             in_support = crate::gcode::is_support_material_feature(t);
             in_model = is_model_feature(t);
+            feature = feature_label(t);
             continue;
         }
         let is_arc = t.starts_with("G2 ") || t.starts_with("G3 ");
@@ -219,6 +234,8 @@ pub(crate) fn build_index(content: &[String], nozzle_diameter: f64) -> ContactIn
             in_model,
             extruding,
             material,
+            feature,
+            source_line,
         };
 
         if is_arc {
@@ -281,6 +298,8 @@ struct MaterialFacts {
     in_model: bool,
     extruding: bool,
     material: bool,
+    feature: &'static str,
+    source_line: u32,
 }
 
 /// 按当前特征类型把一条挤出移动记进对应层（模型白名单 → model；Support* → support）。
@@ -301,16 +320,35 @@ fn record_material(
             let layer = layers
                 .entry(ZKey(facts.z))
                 .or_insert_with(|| ExtrusionLayer::new(facts.default_half));
-            push_curve(layer, true, from, to, arc, half);
+            push_curve(
+                layer,
+                true,
+                from,
+                to,
+                arc,
+                half,
+                facts.feature,
+                facts.source_line,
+            );
         }
     } else if facts.in_model && facts.extruding {
         let layer = layers
             .entry(ZKey(facts.z))
             .or_insert_with(|| ExtrusionLayer::new(facts.default_half));
-        push_curve(layer, false, from, to, arc, half);
+        push_curve(
+            layer,
+            false,
+            from,
+            to,
+            arc,
+            half,
+            facts.feature,
+            facts.source_line,
+        );
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn push_curve(
     layer: &mut ExtrusionLayer,
     support: bool,
@@ -318,9 +356,11 @@ fn push_curve(
     to: (f64, f64),
     arc: Option<ArcPath>,
     half: f64,
+    feature: &'static str,
+    source_line: u32,
 ) {
     let mut push = |a: (f64, f64), b: (f64, f64)| {
-        let capsule = Capsule::new(a, b, half);
+        let capsule = Capsule::new(a, b, half).with_origin(feature, source_line);
         if support {
             layer.push_support(capsule);
         } else {
@@ -335,6 +375,37 @@ fn push_curve(
         }
         None => push(from, to),
     }
+}
+
+/// `; FEATURE: X` → 稳定短标签（诊断里直接给人看）。
+fn feature_label(line: &str) -> &'static str {
+    const LABELS: &[&str] = &[
+        "Outer wall",
+        "Inner wall",
+        "Overhang wall",
+        "Internal solid infill",
+        "Internal infill",
+        "Sparse infill",
+        "Top surface",
+        "Bottom surface",
+        "Floating vertical shell",
+        "Gap infill",
+        "Support interface",
+        "Support transition",
+        "Support ironing",
+        "Support",
+        "Bridge",
+        "Bridge infill",
+        "Ironing",
+        "Prime tower",
+        "Custom",
+    ];
+    for label in LABELS {
+        if has_slicer_comment_prefix(line, &format!("FEATURE: {label}")) {
+            return label;
+        }
+    }
+    "other"
 }
 
 fn add_support_width(widths: &mut HashMap<ZKey, (f64, usize)>, z: f64, line_width: f64) {
@@ -470,16 +541,6 @@ pub(crate) fn below_material_is_model(
     below_material_impl(p, index, support_z, support_half)
 }
 
-/// 收紧口径：只判断胶线中心点是否与模型胶囊**实际重叠**（不再叠加支撑半宽膨胀），
-/// 避免把旁边的模型墙误判成“压模型”而让正常支撑面涂胶悬空。
-pub(crate) fn below_material_is_glue_over_model(
-    p: (f64, f64),
-    index: &ContactIndex,
-    support_z: f64,
-) -> bool {
-    below_material_impl(p, index, support_z, 0.0)
-}
-
 fn below_material_impl(
     p: (f64, f64),
     index: &ContactIndex,
@@ -501,6 +562,314 @@ fn below_material_impl(
         }
     }
     false
+}
+
+/// **局部材料关系判定（2026-12-20）**。
+///
+/// 取代「同层先查 model 就算压模型」「一个采样点命中整条线抬高」两套粗规则：
+/// 在一个采样点上区分：
+/// - 支撑面层**实际占位**（胶囊半宽，不再加膨胀余量）有没有支撑 / 模型；
+/// - 模型在支撑面层以下第一层材料里是不是模型；
+/// - 模型在支撑面层以上（正常接触面，不是障碍）；
+/// - 只是落在模型胶囊的膨胀邻域里（仅作诊断提示，不触发抬高）。
+///
+/// 冲突（→ `Middle`）只有三种：同层真实重叠、同层只有模型没有支撑、无支撑且下方为模型。
+/// 支撑面实际覆盖且没有同层模型实际占位 ⇒ `Land`。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct CapsuleHit {
+    pub layer_z: f64,
+    pub feature: &'static str,
+    pub source_line: u32,
+    pub distance: f64,
+    pub half_width: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct GluePointRelation {
+    pub support_same: bool,
+    pub model_same: bool,
+    pub model_below: bool,
+    pub support_below: bool,
+    pub model_above: bool,
+    /// 最近的实际命中（模型/支撑）；诊断用。
+    pub nearest_support: Option<CapsuleHit>,
+    pub nearest_model: Option<CapsuleHit>,
+    /// 只落在模型胶囊的膨胀带里（`model_half + support_half` 内，但不在实际半宽内）。
+    pub near_model_inflated: bool,
+    /// 是否触发模型抬升（`Middle`）。
+    pub conflict: bool,
+    /// 稳定理由码（写进诊断 JSON 与 `;SupportEase` 注释）。
+    pub reason: &'static str,
+}
+
+impl Default for GluePointRelation {
+    fn default() -> Self {
+        Self {
+            support_same: false,
+            model_same: false,
+            model_below: false,
+            support_below: false,
+            model_above: false,
+            nearest_support: None,
+            nearest_model: None,
+            near_model_inflated: false,
+            conflict: false,
+            reason: "unclassified",
+        }
+    }
+}
+
+fn layer_at(index: &ContactIndex, z: f64) -> Option<&ExtrusionLayer> {
+    index
+        .sorted_z
+        .iter()
+        .find(|zz| (**zz - z).abs() <= 1e-6)
+        .and_then(|zz| index.by_z.get(&ZKey(*zz)))
+}
+
+fn nearest_hit(
+    p: (f64, f64),
+    capsules: &[Capsule],
+    layer_z: f64,
+    extra_half: f64,
+) -> Option<CapsuleHit> {
+    let mut best: Option<CapsuleHit> = None;
+    for m in capsules {
+        let reach = m.half_width + extra_half;
+        if p.0 < m.min_x - reach
+            || p.0 > m.max_x + reach
+            || p.1 < m.min_y - reach
+            || p.1 > m.max_y + reach
+        {
+            continue;
+        }
+        let d = point_seg_dist(p, m.from, m.to);
+        let better = match best {
+            Some(b) => d < b.distance,
+            None => true,
+        };
+        if d <= reach && better {
+            best = Some(CapsuleHit {
+                layer_z,
+                feature: m.feature,
+                source_line: m.source_line,
+                distance: d,
+                half_width: m.half_width,
+            });
+        }
+    }
+    best
+}
+
+/// 单点局部材料关系：只读同层/下方/上方的实际胶囊，不叠加支撑半宽膨胀。
+pub(crate) fn classify_glue_point(
+    p: (f64, f64),
+    index: &ContactIndex,
+    support_z: f64,
+    support_half: f64,
+) -> GluePointRelation {
+    let mut rel = GluePointRelation::default();
+    if let Some(layer) = layer_at(index, support_z) {
+        let sup = nearest_hit(p, &layer.support, support_z, 0.0);
+        let modl = nearest_hit(p, &layer.model, support_z, 0.0);
+        let inflated = nearest_hit(p, &layer.model, support_z, support_half);
+        rel.support_same = sup.is_some();
+        rel.model_same = modl.is_some();
+        rel.near_model_inflated = inflated.is_some() && modl.is_none();
+        rel.nearest_support = sup;
+        rel.nearest_model = modl.or(inflated);
+    }
+    /* 上方第一层材料：诊断用（正常接触面，不构成抬高理由）。 */
+    for &z in &index.sorted_z {
+        if z <= support_z + 1e-9 {
+            continue;
+        }
+        let Some(layer) = index.by_z.get(&ZKey(z)) else {
+            continue;
+        };
+        if nearest_hit(p, &layer.model, z, 0.0).is_some() {
+            rel.model_above = true;
+            break;
+        }
+        if nearest_hit(p, &layer.support, z, 0.0).is_some() {
+            break;
+        }
+    }
+    /* 下方第一层有材料的层（严格低于支撑面层）。 */
+    for &z in index.sorted_z.iter().rev() {
+        if z >= support_z - 1e-9 {
+            continue;
+        }
+        let Some(layer) = index.by_z.get(&ZKey(z)) else {
+            continue;
+        };
+        if let Some(hit) = nearest_hit(p, &layer.model, z, 0.0) {
+            rel.model_below = true;
+            if rel.nearest_model.is_none() {
+                rel.nearest_model = Some(hit);
+            }
+            break;
+        }
+        if let Some(hit) = nearest_hit(p, &layer.support, z, 0.0) {
+            rel.support_below = true;
+            if rel.nearest_support.is_none() {
+                rel.nearest_support = Some(hit);
+            }
+            break;
+        }
+    }
+    if rel.support_same && rel.model_same {
+        rel.conflict = true;
+        rel.reason = "model_same_height_overlap";
+    } else if rel.support_same {
+        rel.conflict = false;
+        rel.reason = "on_support";
+    } else if rel.model_same {
+        rel.conflict = true;
+        rel.reason = "model_same_height";
+    } else if rel.model_below {
+        rel.conflict = true;
+        rel.reason = "model_below";
+    } else if rel.support_below {
+        rel.conflict = false;
+        rel.reason = "support_below";
+    } else {
+        rel.conflict = false;
+        rel.reason = "no_material";
+    }
+    rel
+}
+
+/// 曲线上一段同目标区间。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct GlueRun {
+    pub t0: f64,
+    pub t1: f64,
+    pub conflict: bool,
+    pub reason: &'static str,
+    pub relation: GluePointRelation,
+    pub sample_count: usize,
+}
+
+/// 只判冲突与否的快路径（不给诊断填上方/最近命中详情）。
+fn point_conflict(p: (f64, f64), index: &ContactIndex, support_z: f64) -> bool {
+    if let Some(layer) = layer_at(index, support_z) {
+        let same_support = nearest_hit(p, &layer.support, support_z, 0.0).is_some();
+        let same_model = nearest_hit(p, &layer.model, support_z, 0.0).is_some();
+        if same_support || same_model {
+            /* 同层模型实际占位（不论支撑是否也在）⇒ 冲突；只有支撑 ⇒ 不冲突 */
+            return same_model;
+        }
+    }
+    for &z in index.sorted_z.iter().rev() {
+        if z >= support_z - 1e-9 {
+            continue;
+        }
+        let Some(layer) = index.by_z.get(&ZKey(z)) else {
+            continue;
+        };
+        if nearest_hit(p, &layer.model, z, 0.0).is_some() {
+            return true;
+        }
+        if nearest_hit(p, &layer.support, z, 0.0).is_some() {
+            return false;
+        }
+    }
+    false
+}
+
+/// 沿曲线 0.1mm 采样 + 二分求冲突边界，得到同目标区间列表。
+pub(crate) fn classify_glue_runs(
+    curve: &Curve,
+    index: &ContactIndex,
+    support_z: f64,
+    support_half: f64,
+) -> Vec<GlueRun> {
+    let len = curve.length();
+    if len <= 1e-9 {
+        let rel = classify_glue_point(curve.from(), index, support_z, support_half);
+        return vec![GlueRun {
+            t0: 0.0,
+            t1: 1.0,
+            conflict: rel.conflict,
+            reason: rel.reason,
+            relation: rel,
+            sample_count: 1,
+        }];
+    }
+    let steps = ((len / 0.1).ceil() as usize).clamp(2, 4096);
+    let at_conflict = |t: f64| point_conflict(curve.point_at(t), index, support_z);
+    let mut ranges: Vec<(f64, f64, bool, usize)> = Vec::new();
+    let mut prev = at_conflict(0.0);
+    let mut start = 0.0f64;
+    let mut count = 1usize;
+    for k in 1..=steps {
+        let t = k as f64 / steps as f64;
+        let cur = at_conflict(t);
+        count += 1;
+        if cur != prev {
+            let mut lo = (k - 1) as f64 / steps as f64;
+            let mut hi = t;
+            for _ in 0..20 {
+                let mid = (lo + hi) / 2.0;
+                if at_conflict(mid) == prev {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            let cross = (lo + hi) / 2.0;
+            ranges.push((start, cross, prev, count));
+            start = cross;
+            prev = cur;
+            count = 1;
+        }
+    }
+    ranges.push((start, 1.0, prev, count));
+    ranges
+        .into_iter()
+        .map(|(t0, t1, conflict, sample_count)| {
+            let mid = classify_glue_point(
+                curve.point_at(((t0 + t1) / 2.0).clamp(0.0, 1.0)),
+                index,
+                support_z,
+                support_half,
+            );
+            GlueRun {
+                t0,
+                t1,
+                conflict,
+                reason: mid.reason,
+                relation: mid,
+                sample_count,
+            }
+        })
+        .collect()
+}
+
+/// 整条曲线内部是否有一个采样点触发模型冲突（给 `MoveFacts.glue_over_model` 用）。
+///
+/// **只看内部、不看端点**：拆分后的干净子段两端正好贴在冲突边界上，把端点算进去
+/// 会让刚拆出来的 Land 子段又被端点边界重新判成 Middle（2026-12-20 实测）。
+pub(crate) fn curve_has_glue_conflict(
+    curve: &Curve,
+    index: &ContactIndex,
+    support_z: f64,
+    _support_half: f64,
+) -> bool {
+    let len = curve.length();
+    if len <= 1e-9 {
+        return point_conflict(curve.from(), index, support_z);
+    }
+    let steps = ((len / 0.1).ceil() as usize).clamp(2, 4096);
+    for k in 1..steps {
+        let t = k as f64 / steps as f64;
+        if point_conflict(curve.point_at(t), index, support_z) {
+            return true;
+        }
+    }
+    /* 极短段（或 0.1mm 内出现又结束的冲突）看中点 */
+    point_conflict(curve.point_at(0.5), index, support_z)
 }
 
 /// 裁剪涂胶候选段。`support_z` 是支撑面所在层（涂胶块的 `last_layer_height`）。
@@ -760,6 +1129,7 @@ fn parse_num(line: &str) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::postproc::pass1::arc_geom::parse_motion;
 
     fn model_layer(model: Vec<Capsule>, support_half: f64) -> ExtrusionLayer {
         let mut l = ExtrusionLayer::new(support_half);
@@ -1194,5 +1564,216 @@ mod tests {
         let (out, out_src) = clip_iface_with_sources(&iface, &sources, &idx, 0.2, 0.4);
         assert_eq!(out, iface, "Overhang wall 上方压住的支撑面应保留");
         assert_eq!(out_src, sources);
+    }
+
+    /* ---------- 局部材料关系判定（2026-12-20） ---------- */
+
+    fn sup_and_model(
+        support: Vec<Capsule>,
+        model: Vec<Capsule>,
+        below: Option<(bool, Vec<Capsule>)>,
+        above: Option<Vec<Capsule>>,
+    ) -> ContactIndex {
+        let mut same = support_layer(support, 0.21);
+        for c in model {
+            same.push_model(c);
+        }
+        let mut layers = vec![(0.4, same)];
+        if let Some((is_model, caps)) = below {
+            layers.push((
+                0.2,
+                if is_model {
+                    model_layer(caps, 0.21)
+                } else {
+                    support_layer(caps, 0.21)
+                },
+            ));
+        }
+        if let Some(caps) = above {
+            layers.push((0.6, model_layer(caps, 0.21)));
+        }
+        index_with_layers(layers)
+    }
+
+    #[test]
+    fn local_rule_on_support_only_is_land() {
+        let sup = Capsule::new((0.0, 0.0), (10.0, 0.0), 0.21);
+        let idx = sup_and_model(vec![sup], vec![], None, None);
+        let rel = classify_glue_point((5.0, 0.0), &idx, 0.4, 0.21);
+        assert!(rel.support_same && !rel.model_same && !rel.conflict);
+        assert_eq!(rel.reason, "on_support");
+    }
+
+    #[test]
+    fn local_rule_inflation_only_is_land_but_flagged_for_diagnostics() {
+        let sup = Capsule::new((0.0, 0.0), (10.0, 0.0), 0.21);
+        /* 模型墙在 y=0.25：半宽 0.21 外（不是真实占位），但在膨胀邻域 0.42 内 */
+        let wall = Capsule::new((0.0, 0.25), (10.0, 0.25), 0.21);
+        let idx = sup_and_model(vec![sup], vec![wall], None, None);
+        let rel = classify_glue_point((5.0, 0.0), &idx, 0.4, 0.21);
+        assert!(rel.support_same && !rel.model_same);
+        assert!(rel.near_model_inflated, "只有膨胀带命中应留诊断痕迹");
+        assert!(!rel.conflict, "只是邻近膨胀范围不能算压模型");
+        assert_eq!(rel.reason, "on_support");
+    }
+
+    #[test]
+    fn local_rule_same_layer_true_overlap_is_middle() {
+        let sup = Capsule::new((0.0, 0.0), (10.0, 0.0), 0.21);
+        let wall = Capsule::new((0.0, 0.1), (10.0, 0.1), 0.21);
+        let idx = sup_and_model(vec![sup], vec![wall], None, None);
+        let rel = classify_glue_point((5.0, 0.0), &idx, 0.4, 0.21);
+        assert!(rel.support_same && rel.model_same && rel.conflict);
+        assert_eq!(rel.reason, "model_same_height_overlap");
+        assert_eq!(rel.nearest_model.expect("命中").feature, "unknown");
+    }
+
+    #[test]
+    fn local_rule_model_same_layer_without_support_is_middle() {
+        let wall = Capsule::new((0.0, 0.0), (10.0, 0.0), 0.21);
+        let idx = sup_and_model(vec![], vec![wall], None, None);
+        let rel = classify_glue_point((5.0, 0.0), &idx, 0.4, 0.21);
+        assert!(!rel.support_same && rel.model_same && rel.conflict);
+        assert_eq!(rel.reason, "model_same_height");
+    }
+
+    #[test]
+    fn local_rule_no_support_and_model_below_is_middle() {
+        let cap = Capsule::new((0.0, 0.0), (10.0, 0.0), 0.21);
+        let idx = sup_and_model(vec![], vec![], Some((true, vec![cap])), None);
+        let rel = classify_glue_point((5.0, 0.0), &idx, 0.4, 0.21);
+        assert!(!rel.support_same && rel.model_below && rel.conflict);
+        assert_eq!(rel.reason, "model_below");
+    }
+
+    #[test]
+    fn local_rule_no_support_but_support_below_stays_land() {
+        let cap = Capsule::new((0.0, 0.0), (10.0, 0.0), 0.21);
+        let idx = sup_and_model(vec![], vec![], Some((false, vec![cap])), None);
+        let rel = classify_glue_point((5.0, 0.0), &idx, 0.4, 0.21);
+        assert!(rel.support_below && !rel.conflict);
+        assert_eq!(rel.reason, "support_below");
+    }
+
+    #[test]
+    fn local_rule_model_above_is_contact_not_conflict() {
+        let sup = Capsule::new((0.0, 0.0), (10.0, 0.0), 0.21);
+        let overhang = Capsule::new((0.0, 0.0), (10.0, 0.0), 0.21);
+        let idx = sup_and_model(vec![sup], vec![], None, Some(vec![overhang]));
+        let rel = classify_glue_point((5.0, 0.0), &idx, 0.4, 0.21);
+        assert!(rel.model_above && rel.support_same && !rel.conflict);
+    }
+
+    #[test]
+    fn local_runs_split_line_into_clean_overlap_clean() {
+        let sup = Capsule::new((0.0, 0.0), (10.0, 0.0), 0.21);
+        /* 模型占位在 x=4..6 附近 */
+        let wall = Capsule::new((4.0, 0.0), (6.0, 0.0), 0.21);
+        let idx = sup_and_model(vec![sup], vec![wall], None, None);
+        let curve = Curve::Line {
+            from: (0.0, 0.0),
+            to: (10.0, 0.0),
+        };
+        let runs = classify_glue_runs(&curve, &idx, 0.4, 0.21);
+        assert_eq!(runs.len(), 3, "应拆成 干净/重叠/干净 三段: {runs:?}");
+        assert!(!runs[0].conflict && runs[1].conflict && !runs[2].conflict);
+        assert!((runs[0].t0 - 0.0).abs() < 1e-9);
+        assert!((runs[2].t1 - 1.0).abs() < 1e-9);
+        assert!(
+            (runs[1].t0 - 0.379).abs() < 0.03,
+            "边界按真实半宽: {:?}",
+            runs[1]
+        );
+        assert!((runs[1].t1 - 0.621).abs() < 0.03);
+    }
+
+    #[test]
+    fn local_runs_split_arc_and_sub_move_keeps_arc_geometry() {
+        /* 支撑弧：从 (0,0) G3 到 (10,0)，圆心 (5,0)、半径 5，走下半圆（经 (5,-5)） */
+        let supports = vec![Capsule::new((0.0, 0.0), (10.0, 0.0), 4.0)];
+        let wall = Capsule::new((5.0, -5.2), (5.0, -4.8), 0.21);
+        let idx = sup_and_model(supports, vec![wall], None, None);
+        let arc = from_gcode(
+            (0.0, 0.0),
+            Some(10.0),
+            Some(0.0),
+            Some(5.0),
+            Some(0.0),
+            false,
+            None,
+        )
+        .expect("圆弧");
+        let curve = Curve::Arc(arc);
+        let runs = classify_glue_runs(&curve, &idx, 0.4, 0.21);
+        assert_eq!(runs.len(), 3, "圆弧也应拆成 干净/重叠/干净: {runs:?}");
+        assert!(!runs[0].conflict && runs[1].conflict && !runs[2].conflict);
+        let sub = curve.sub_move_line(runs[1].t0, runs[1].t1, 0.03);
+        assert!(sub.starts_with("G3 "), "子段仍应是 G3 圆弧: {sub}");
+        assert!(
+            sub.contains(" I") && sub.contains(" J"),
+            "子弧重算相对新起点的 I/J: {sub}"
+        );
+        let p_end = curve.point_at(runs[1].t1);
+        let parsed = parse_motion(Some(curve.point_at(runs[1].t0)), &sub).expect("子弧可解析");
+        assert!((parsed.to.0 - p_end.0).abs() < 1e-3 && (parsed.to.1 - p_end.1).abs() < 1e-3);
+    }
+
+    #[test]
+    fn local_runs_multiple_disjoint_crossings_and_short_lines() {
+        let sup = Capsule::new((0.0, 0.0), (20.0, 0.0), 0.21);
+        let walls = vec![
+            Capsule::new((4.0, 0.0), (5.0, 0.0), 0.21),
+            Capsule::new((10.0, 0.0), (11.0, 0.0), 0.21),
+        ];
+        let idx = sup_and_model(vec![sup], walls, None, None);
+        let curve = Curve::Line {
+            from: (0.0, 0.0),
+            to: (15.0, 0.0),
+        };
+        let runs = classify_glue_runs(&curve, &idx, 0.4, 0.21);
+        assert_eq!(
+            runs.len(),
+            5,
+            "两处分离重叠 → 干净/冲突/干净/冲突/干净: {runs:?}"
+        );
+        let flags: Vec<bool> = runs.iter().map(|r| r.conflict).collect();
+        assert_eq!(flags, vec![false, true, false, true, false]);
+
+        /* 极短段：整段在冲突里 / 整段在干净里都不猜 */
+        let short_in = Curve::Line {
+            from: (4.4, 0.0),
+            to: (4.5, 0.0),
+        };
+        let r_in = classify_glue_runs(&short_in, &idx, 0.4, 0.21);
+        assert_eq!(r_in.len(), 1);
+        assert!(r_in[0].conflict);
+        let short_out = Curve::Line {
+            from: (7.0, 0.0),
+            to: (8.0, 0.0),
+        };
+        let r_out = classify_glue_runs(&short_out, &idx, 0.4, 0.21);
+        assert_eq!(r_out.len(), 1);
+        assert!(!r_out[0].conflict);
+    }
+
+    #[test]
+    fn curve_conflict_ignores_boundary_endpoint_only() {
+        /* 模型胶囊从 x=5 起、半宽 0.21；线终点正好落在胶囊边界 4.79 上 */
+        let sup = Capsule::new((0.0, 0.0), (10.0, 0.0), 0.21);
+        let wall = Capsule::new((5.0, 0.0), (7.0, 0.0), 0.21);
+        let idx = sup_and_model(vec![sup], vec![wall], None, None);
+        let clean = Curve::Line {
+            from: (0.0, 0.0),
+            to: (4.79, 0.0),
+        };
+        assert!(
+            !curve_has_glue_conflict(&clean, &idx, 0.4, 0.21),
+            "端点恰在冲突边界、内部全干净：不能把整条子段重新判成压模型"
+        );
+        let really_over = Curve::Line {
+            from: (0.0, 0.0),
+            to: (4.95, 0.0),
+        };
+        assert!(curve_has_glue_conflict(&really_over, &idx, 0.4, 0.21));
     }
 }

@@ -288,6 +288,35 @@ mod tests {
         std::fs::write(dir.join(format!("{base}_meta.json")), b"{}").unwrap();
     }
 
+    /// 新五件套的后两件（内核源码快照 / 诊断 JSON）也要跟着整条清理。
+    #[test]
+    fn snapshot_and_diag_files_are_grouped_and_pruned_with_the_record() {
+        let d = tempfile::tempdir().unwrap();
+        let day = d.path().join("2026-12-20");
+        std::fs::create_dir_all(&day).unwrap();
+        for i in 0..3u32 {
+            let b = base("m", "2026-12-20", &format!("12000{i}"));
+            write_record(d.path(), "2026-12-20", &b, 8);
+            std::fs::write(day.join(format!("{b}_kernel-src.tar.gz")), b"gz").unwrap();
+            std::fs::write(day.join(format!("{b}_diag.json")), b"{}").unwrap();
+        }
+        let report = prune(
+            d.path(),
+            Retention {
+                max_records: 2,
+                max_bytes: u64::MAX,
+            },
+        )
+        .unwrap();
+        assert_eq!(report.removed_records, 1);
+        let oldest = base("m", "2026-12-20", "120000");
+        assert!(!day.join(format!("{oldest}_kernel-src.tar.gz")).exists());
+        assert!(!day.join(format!("{oldest}_diag.json")).exists());
+        let newest = base("m", "2026-12-20", "120002");
+        assert!(day.join(format!("{newest}_kernel-src.tar.gz")).exists());
+        assert!(day.join(format!("{newest}_diag.json")).exists());
+    }
+
     /// 排序键只认尾部那一刻；认不出的名字没有时间（垫底）。
     #[test]
     fn only_the_trailing_timestamp_counts_as_the_sort_key() {

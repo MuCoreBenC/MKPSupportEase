@@ -2364,6 +2364,7 @@ dependencies = [
  "arboard",
  "core-foundation",
  "ctrlc",
+ "flate2",
  "image",
  "mkpse-postprocess",
  "mkpse-preset",

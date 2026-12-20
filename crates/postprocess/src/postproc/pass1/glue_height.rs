@@ -23,6 +23,16 @@ pub(crate) enum GlueTarget {
     Middle,
 }
 
+impl GlueTarget {
+    /// 诊断 JSON / `;SupportEase` 注释里的稳定短名。
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            GlueTarget::Land => "Land",
+            GlueTarget::Middle => "Middle",
+        }
+    }
+}
+
 /// 决定目标档所需参数（与 IR 解耦，测试可直接构造）。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct HeightParams {

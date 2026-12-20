@@ -68,7 +68,8 @@ src-tauri/                Rust 侧
 │                         state / release / local / lineage / recovery / usage / postproc_prefs
 ├── src/ipc/              命令面：mod（校准三件）/ presets / local / catalog / import / report / recovery …
 ├── src/hook*.rs          后处理钩子（`--Toml/--Gcode` 那一趟）+ 钩子与界面的通道
-├── src/archive.rs        执行归档三件套（报告页读它）
+├── src/archive.rs        执行归档五件套（原件/产物/meta/内核源码快照/涂胶诊断；报告页读 meta）
+├── src/kernel_snapshot.rs 编译期内核源码快照（build.rs 嵌入；运行时只写出与校验，不读仓库）
 ├── src/workbench/        工作台后端（生成 / 发布闸 / 沙箱）；`bin/presets.rs` 与它同一段代码
 ├── clippy.toml           禁用直接写盘的方法
 └── capabilities/         权限（core:default + dialog:allow-open 一条）

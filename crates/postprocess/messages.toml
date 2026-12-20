@@ -607,6 +607,22 @@ text_zh_tw = "執行記錄沒寫成（{detail}）。G-code 已經處理好了。
 text_ja = "実行記録を書き込めませんでした（{detail}）。G-code の処理は完了しています。"
 params = ["detail"]
 
+["hook.archive_snapshot_failed"]
+code = "W_ARCHIVE_SNAPSHOT_001"
+text = "内核源码快照没能写进执行记录（{detail}）。G-code 已经处理好了。"
+text_en = "The kernel source snapshot could not be stored with the run record ({detail}). The G-code was processed fine."
+text_zh_tw = "內核原始碼快照沒能寫進執行記錄（{detail}）。G-code 已經處理好了。"
+text_ja = "カーネルのソーススナップショットを実行記録に保存できませんでした（{detail}）。G-code の処理は完了しています。"
+params = ["detail"]
+
+["hook.archive_diag_failed"]
+code = "W_ARCHIVE_DIAG_001"
+text = "涂胶高度诊断记录没能写成（{detail}）。G-code 已经处理好了。"
+text_en = "The glue-height diagnostics record could not be written ({detail}). The G-code was processed fine."
+text_zh_tw = "塗膠高度診斷記錄沒能寫成（{detail}）。G-code 已經處理好了。"
+text_ja = "塗布高さ診断記録を書き込めませんでした（{detail}）。G-code の処理は完了しています。"
+params = ["detail"]
+
 # ---------------------------------------------------------------- 结论行的框子
 
 # 切片器那一行（stderr）与界面那一屏共用同一个「原因」，但**框子**分开写：
