@@ -81,6 +81,15 @@ fn line_xy(line: &str) -> Option<[f64; 2]> {
     x.zip(y).map(|(x, y)| [x, y])
 }
 
+/// 带 XY 终点的移动指令：G0/G1 直线、G2/G3 弧线；坐标解析仍由 `line_xy` 负责。
+fn is_xy_move(trimmed: &str) -> bool {
+    let Some(rest) = trimmed.strip_prefix('G') else {
+        return false;
+    };
+    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    matches!(digits.parse::<u8>(), Ok(0..=3))
+}
+
 fn cross2(a: [f64; 2], b: [f64; 2], c: [f64; 2]) -> f64 {
     (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
 }
@@ -130,6 +139,8 @@ fn is_support_purge_feature(trimmed: &str) -> bool {
 }
 
 /// 从当前层剩余原行里挑一段支撑体外圈短段；不消费输入，不碰支撑面/熨烫。
+/// `prev` 是支撑体特征内上一条带 XY 的移动行（G0/G1/G2/G3）终点，弧线终点就是其后
+/// 直线的起点；只有 `G1 X` 且 E>0 的直线行进入候选（落点块只写直线）。
 fn select_support_purge_segment(
     remaining: &VecDeque<String>,
     layer_z: f64,
@@ -155,17 +166,18 @@ fn select_support_purge_segment(
             prev = None;
             continue;
         }
-        if !in_support_body || !t.starts_with("G1 X") {
+        if !in_support_body || !is_xy_move(t) {
             continue;
         }
         let Some(xy) = line_xy(t) else {
             continue;
         };
+        let linear_extrude = t.starts_with("G1 X");
         let Some(e) = crate::gcode::get_e_value(t) else {
             prev = Some(xy);
             continue;
         };
-        if e <= 0.0 {
+        if !linear_extrude || e <= 0.0 {
             prev = Some(xy);
             continue;
         }

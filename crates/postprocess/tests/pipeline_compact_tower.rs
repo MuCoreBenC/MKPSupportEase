@@ -84,6 +84,17 @@ fn collide_gcode_with_model_and_max_z(
 
 /// 每层在模型后都有一段支撑体短边；第 5 / 45 层同时是换笔层（塔块在那里打印）。
 fn support_purge_gcode() -> String {
+    support_purge_gcode_with_support(&[
+        "G1 X90 Y90",
+        "G1 X90 Y95 E0.06",
+        "G1 X95 Y95 E0.05",
+        "G1 X95 Y90 E0.05",
+        "G1 X90 Y90 E0.05",
+    ])
+}
+
+/// 同 [`support_purge_gcode`]，支撑体段走线换成给定的行。
+fn support_purge_gcode_with_support(support_lines: &[&str]) -> String {
     let mut lines: Vec<String> = vec![
         "; enable_wrapping_detection = 0".into(),
         "; extruder_clearance_dist_to_rod = 56.5".into(),
@@ -116,11 +127,7 @@ fn support_purge_gcode() -> String {
         lines.push("G1 X60 Y50 E0.5".into());
         lines.push("G1 X62 Y50 E0.5".into());
         lines.push("; FEATURE: Support body".into());
-        lines.push("G1 X90 Y90".into());
-        lines.push("G1 X90 Y95 E0.06".into());
-        lines.push("G1 X95 Y95 E0.05".into());
-        lines.push("G1 X95 Y90 E0.05".into());
-        lines.push("G1 X90 Y90 E0.05".into());
+        lines.extend(support_lines.iter().map(|s| (*s).to_string()));
     }
     lines.join("\n") + "\n"
 }
@@ -668,6 +675,73 @@ fn support_purge_also_accepts_bambu_support_feature() {
     let block: Vec<&str> = text[at..].lines().take(12).collect();
     assert!(block.iter().any(|l| l.trim() == "; FEATURE: Support"));
     assert!(!block.iter().any(|l| l.contains("Support interface")));
+}
+
+#[test]
+fn support_purge_does_not_pair_across_arc() {
+    // 弧后的 G1 只有 0.2mm 微动；不能拿弧前 G1 终点与它配成 2.2mm 假段。
+    let gcode = support_purge_gcode_with_support(&[
+        "G1 X90 Y90",
+        "G1 X90 Y95 E0.06",
+        "G2 X92 Y95 I1 J0 E0.05",
+        "G1 X92.2 Y95 E0.0005",
+    ]);
+    let mut ir = config_ir();
+    ir.tower.no_sparse_support_purge = true;
+    let res = run_with_ir("purge-arc-skip", ir, &gcode, TowerRelocateModeIr::Auto)
+        .expect("自动档应找到安全位置");
+    let text = std::fs::read_to_string(&res.output_path).expect("读输出");
+    let at = text
+        .find(";Support purge landing")
+        .expect("真实支撑直线段仍应触发落点");
+    let block: Vec<&str> = text[at..].lines().take(9).collect();
+    assert!(
+        block
+            .iter()
+            .any(|l| l.contains("G1 X90.0 Y93.0") && l.contains("E.036")),
+        "应选真实 5mm 直线段的前 3mm（(90,90)→(90,93), E.036）：{block:?}"
+    );
+    assert!(
+        !block
+            .iter()
+            .any(|l| l.contains("X92.2") || l.contains("E.0005")),
+        "弧后 0.2mm 微动行不能与弧前点配成落点：{block:?}"
+    );
+}
+
+#[test]
+fn support_purge_uses_arc_end_as_segment_start() {
+    // 弧后接 5mm 真直线：落点起点取弧终点 (92,90)，不能从弧前点 (90,90) 跨弧起算。
+    let gcode = support_purge_gcode_with_support(&[
+        "G1 X90 Y90",
+        "G2 X92 Y90 I1 J0 E0.05",
+        "G1 X97 Y90 E0.10",
+    ]);
+    let mut ir = config_ir();
+    ir.tower.no_sparse_support_purge = true;
+    let res = run_with_ir("purge-arc-start", ir, &gcode, TowerRelocateModeIr::Auto)
+        .expect("自动档应找到安全位置");
+    let text = std::fs::read_to_string(&res.output_path).expect("读输出");
+    let at = text
+        .find(";Support purge landing")
+        .expect("弧后的真实直线段应触发落点");
+    let block: Vec<&str> = text[at..].lines().take(9).collect();
+    assert!(
+        block.iter().any(|l| l.starts_with("G1 X92.0 Y90.0 Z")),
+        "落点起点应是弧终点 (92,90)，不是弧前点 (90,90)：{block:?}"
+    );
+    assert!(
+        block
+            .iter()
+            .any(|l| l.contains("X95.0 Y90.0") && l.contains("E.06")),
+        "落点应取弧后 5mm 直线的前 3mm（(92,90)→(95,90), E.06）：{block:?}"
+    );
+    assert!(
+        !block
+            .iter()
+            .any(|l| l.contains("X93.0 Y90.0") || l.contains("E.04286")),
+        "落点不能从弧前点跨弧起算：{block:?}"
+    );
 }
 
 #[test]
