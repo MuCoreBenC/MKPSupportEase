@@ -42,9 +42,15 @@ import s from './ResliceNotice.module.css'
 export default function ResliceNotice({
   open,
   onClose,
+  host = null,
 }: {
   open: boolean
   onClose: () => void
+  /**
+   * 遮罩挂到哪一层。嵌在「修改参数」全屏框里时，宿主给外层内容区（参数框的兄弟节点），
+   * 幕才铺满顶栏以下整块、不被框的圆角裁住；不传就原地渲染，供校准页那类无外壳的页面用。
+   */
+  host?: HTMLElement | null
 }) {
   const tr = useT()
   const [busy, setBusy] = useState(false)
@@ -87,6 +93,7 @@ export default function ResliceNotice({
     <Modal
       open={open}
       size="sm"
+      host={host}
       title={tr('guide.savedTitle')}
       subtitle={tr('guide.savedSubtitle')}
       /* 收屏工具提示：是否再提示已交给下面那个共用开关决定，不再写死"还会再问" */

@@ -765,6 +765,10 @@
   cursor: pointer;
 }
 
+.primary:hover:not(:disabled) {
+  background: var(--btn-primary-hover, var(--accent));
+}
+
 .primary:disabled {
   background: var(--surface-sunken);
   color: var(--text-3);
@@ -938,6 +942,11 @@
   font-size: var(--fs-body);
   color: var(--text-2);
   cursor: pointer;
+}
+
+.ghost:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent-deep);
 }
 
 .danger {

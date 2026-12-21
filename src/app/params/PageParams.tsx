@@ -369,11 +369,13 @@ export default function PageParams({
    */
   const [syncOpen, setSyncOpen] = useState(openSyncOnStart)
   /**
-   * 「选择要更新的参数」那一屏的宿主层（2026-10-20）。
+   * 这一页所有"要盖住整块内容区"的弹层的宿主层：选择要更新的参数、保存确认、
+   * 恢复默认值确认、切机型 / 换文件确认、保存成功那一句。
    *
-   * 点 `.page` 的**父节点**（在「修改参数」模态框里就是 `.paramsLayer`）——
-   * 遮罩挂在那儿才铺满整块内容区、不被框的圆角裁掉；`fallback` 是独立页那一档
-   * （没有父层时退回 `.page` 自己，与原来是同一处）。
+   * 取 `.page` 的**父节点**：嵌在「修改参数」框里时是框的 `.body`（不是带 `position:relative`
+   * 的 `.page`）——幕挂在这儿，定位祖先就是外层框的 `.scrim`，`inset:0` 铺满顶栏以下整块，
+   * 不被参数框的圆角裁掉；`fallback` 是独立页那一档（没有父层时退回 `.page` 自己）。
+   * 首帧宿主未就绪时各弹层靠 `syncLayer !== null` 守卫。
    */
   const [syncLayer, setSyncLayer] = useState<HTMLElement | null>(null)
   const mountSyncLayer = useCallback((el: HTMLDivElement | null) => {
@@ -1824,79 +1826,84 @@ export default function PageParams({
           )}
         </footer>
 
-        {/* 切机型确认：有未保存改动时先问 */}
-        {u.pendingCombo !== null && (
-          <div className={s.scrim} role="presentation" onClick={u.cancelPending}>
-            <div
-              className={s.sheet}
-              role="dialog"
-              aria-label={tr('params.discard')}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <h3 className={s.sheetTitle}>
-                {tr('params.switchCombo.title', {
-                  machine: u.pendingCombo.machineId,
-                  version: u.pendingCombo.versionId,
-                })}
-              </h3>
-              <p className={s.sheetText}>
-                {tr('params.switchCombo.bodyPre')}
-                <b>{tr('params.switchCombo.bodyCount', { count: u.dirtyCount })}</b>
-                {tr('params.switchCombo.bodyPost')}
-              </p>
-              <div className={s.sheetFoot}>
-                <button type="button" className={s.ghost} onClick={u.cancelPending}>
-                  {tr('common.cancel')}
-                </button>
-                <button type="button" className={s.danger} onClick={u.confirmPending}>
-                  {tr('params.switchCombo.discard')}
-                </button>
+        {/* 切机型确认：有未保存改动时先问。幕挂外层内容区，不嵌在参数框里。 */}
+        {u.pendingCombo !== null && syncLayer !== null &&
+          createPortal(
+            <div className={s.scrim} role="presentation" onClick={u.cancelPending}>
+              <div
+                className={s.sheet}
+                role="dialog"
+                aria-label={tr('params.discard')}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <h3 className={s.sheetTitle}>
+                  {tr('params.switchCombo.title', {
+                    machine: u.pendingCombo.machineId,
+                    version: u.pendingCombo.versionId,
+                  })}
+                </h3>
+                <p className={s.sheetText}>
+                  {tr('params.switchCombo.bodyPre')}
+                  <b>{tr('params.switchCombo.bodyCount', { count: u.dirtyCount })}</b>
+                  {tr('params.switchCombo.bodyPost')}
+                </p>
+                <div className={s.sheetFoot}>
+                  <button type="button" className={s.ghost} onClick={u.cancelPending}>
+                    {tr('common.cancel')}
+                  </button>
+                  <button type="button" className={s.danger} onClick={u.confirmPending}>
+                    {tr('params.switchCombo.discard')}
+                  </button>
+                </div>
               </div>
-            </div>
-          </div>
-        )}
+            </div>,
+            syncLayer,
+          )}
 
         {/*
          * 换一份预设的确认（按文件那条路，2026-10-14）。
          * 与上面"切机型"那格分开：那个按 combo 说，这个说得清是**哪一份文件**
          *（同一 combo 下有几份时，只有这一格答得出用户点的是哪份）。
          */}
-        {u.pendingFile !== null && (
-          <div className={s.scrim} role="presentation" onClick={u.cancelPending}>
-            <div
-              className={s.sheet}
-              role="dialog"
-              aria-label={tr('params.discard')}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <h3 className={s.sheetTitle}>
-                {tr('params.switchFile.title', { file: u.pendingFile.fileName })}
-              </h3>
-              <p className={s.sheetText}>
-                {tr('params.switchCombo.bodyPre')}
-                <b>{tr('params.switchCombo.bodyCount', { count: u.dirtyCount })}</b>
-                {tr('params.switchCombo.bodyPost')}
-              </p>
-              <div className={s.sheetFoot}>
-                <button type="button" className={s.ghost} onClick={u.cancelPending}>
-                  {tr('common.cancel')}
-                </button>
-                <button type="button" className={s.danger} onClick={u.confirmPendingFile}>
-                  {tr('params.switchCombo.discard')}
-                </button>
+        {u.pendingFile !== null && syncLayer !== null &&
+          createPortal(
+            <div className={s.scrim} role="presentation" onClick={u.cancelPending}>
+              <div
+                className={s.sheet}
+                role="dialog"
+                aria-label={tr('params.discard')}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <h3 className={s.sheetTitle}>
+                  {tr('params.switchFile.title', { file: u.pendingFile.fileName })}
+                </h3>
+                <p className={s.sheetText}>
+                  {tr('params.switchCombo.bodyPre')}
+                  <b>{tr('params.switchCombo.bodyCount', { count: u.dirtyCount })}</b>
+                  {tr('params.switchCombo.bodyPost')}
+                </p>
+                <div className={s.sheetFoot}>
+                  <button type="button" className={s.ghost} onClick={u.cancelPending}>
+                    {tr('common.cancel')}
+                  </button>
+                  <button type="button" className={s.danger} onClick={u.confirmPendingFile}>
+                    {tr('params.switchCombo.discard')}
+                  </button>
+                </div>
               </div>
-            </div>
-          </div>
-        )}
+            </div>,
+            syncLayer,
+          )}
 
-        {askRestore && (
-          <div className={s.scrim} role="presentation" onClick={() => setAskRestore(false)}>
-            <div
-              className={`${s.sheet} ${s.sheetWide}`}
-              role="dialog"
-              aria-label={tr('params.restoreDefaults')}
-              onClick={(e) => e.stopPropagation()}
-            >
+        {askRestore && syncLayer !== null &&
+          createPortal(
+            <div className={s.scrim} role="presentation" onClick={() => setAskRestore(false)}>
+              <div
+                className={`${s.sheet} ${s.sheetWide}`}
+                role="dialog"
+                aria-label={tr('params.restoreDefaults')}
+                onClick={(e) => e.stopPropagation()}
+              >
               <h3 className={s.sheetTitle}>{tr('params.restoreDefaults')}</h3>
               {restoreSnap === null ? (
                 <p className={s.sheetText}>{tr('params.restore.none')}</p>
@@ -1949,17 +1956,19 @@ export default function PageParams({
                 </button>
               </div>
             </div>
-          </div>
-        )}
+            </div>,
+            syncLayer,
+          )}
 
-        {askSave && (
-          <div className={s.scrim} role="presentation" onClick={() => setAskSave(false)}>
-            <div
-              className={s.sheet}
-              role="dialog"
-              aria-label={tr('params.save.aria')}
-              onClick={(e) => e.stopPropagation()}
-            >
+        {askSave && syncLayer !== null &&
+          createPortal(
+            <div className={s.scrim} role="presentation" onClick={() => setAskSave(false)}>
+              <div
+                className={s.sheet}
+                role="dialog"
+                aria-label={tr('params.save.aria')}
+                onClick={(e) => e.stopPropagation()}
+              >
               <h3 className={s.sheetTitle}>{tr('params.save.title')}</h3>
               {/*
                 落点按**编辑目标**说（A1 统一口径，与 Rust 侧 `commit_preset_draft` 的两条
@@ -2065,8 +2074,9 @@ export default function PageParams({
                 </button>
               </div>
             </div>
-          </div>
-        )}
+            </div>,
+            syncLayer,
+          )}
         {/*
           「选择要更新的参数」那一屏（原「选择要跟随的更新」）。
 
@@ -2168,8 +2178,11 @@ export default function PageParams({
       )}
 
       {/* 保存成功之后那一句提问（2026-10-15）：切片器不会自己知道参数变了，
-          要不要把"回它那边换一下板子类型"指给用户看。关掉只是这一次的决定。 */}
-      {u.resliceAsk && <ResliceNotice open onClose={u.dismissReslice} />}
+          要不要把"回它那边换一下板子类型"指给用户看。关掉只是这一次的决定。
+          宿主给外层内容区：幕铺满顶栏以下整块，不嵌在参数框里。 */}
+      {u.resliceAsk && (
+        <ResliceNotice open onClose={u.dismissReslice} host={syncLayer} />
+      )}
     </div>
   )
 }
