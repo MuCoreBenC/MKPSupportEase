@@ -728,8 +728,32 @@ fn noz_extent(params: &CompactClearanceParams) -> (f64, f64) {
     (nozzle_limit, body_limit)
 }
 
-fn box_contains(b: &Box4, x: f64, y: f64) -> bool {
-    x >= b.x_min && x <= b.x_max && y >= b.y_min && y <= b.y_max
+/// 栅格格子代表的整块方块（`x±cell/2, y±cell/2`）。
+/// 模型高度按整格记录，碰撞判定按**整格方块**与扫掠范围求交/求距，不用中心点：
+/// 中心点会把与扫掠带只差半格的模型边角漏掉（190 文件里高模型边缘 0.27mm 的实例）。
+fn cell_touches_box(x: f64, y: f64, cell: f64, b: &Box4) -> bool {
+    let h = cell * 0.5;
+    x + h >= b.x_min && x - h <= b.x_max && y + h >= b.y_min && y - h <= b.y_max
+}
+
+/// 格方块到轴对齐矩形的最小欧氏距离（忽略格中心到矩形的减法误差）。
+fn cell_dist_to_rect(x: f64, y: f64, cell: f64, r: &Box4) -> f64 {
+    let h = cell * 0.5;
+    let dx = if x + h < r.x_min {
+        r.x_min - (x + h)
+    } else if x - h > r.x_max {
+        x - h - r.x_max
+    } else {
+        0.0
+    };
+    let dy = if y + h < r.y_min {
+        r.y_min - (y + h)
+    } else if y - h > r.y_max {
+        y - h - r.y_max
+    } else {
+        0.0
+    };
+    (dx * dx + dy * dy).sqrt()
 }
 
 /// 分层档 `part` 字符串 → 稳定静态标签。
@@ -743,24 +767,29 @@ fn layer_part(part: &str) -> &'static str {
 }
 
 /// 某个格子按塔位置分到的档与允许上升高度（唯一出口：事实判定与挪塔复检共用）。
+/// 分层轮廓走整格方块（保守半格）；无分层表的旧口径保持点判定，不改旧行为。
 fn cell_threshold(
     x: f64,
     y: f64,
+    cell: f64,
     geometry: &CompactTowerGeometry,
     params: &CompactClearanceParams,
 ) -> (f64, &'static str) {
     let (nozzle_limit, body_limit) = noz_extent(params);
-    if dist_to_rect(x, y, &geometry.hull) < nozzle_limit {
-        return (0.0, "nozzle");
-    }
     if !geometry.head_layers.is_empty() {
+        if cell_dist_to_rect(x, y, cell, &geometry.hull) < nozzle_limit {
+            return (0.0, "nozzle");
+        }
         let mut best = (params.lid_height, "lid");
         for l in &geometry.head_layers {
-            if l.from_z < best.0 && box_contains(&l.sweep, x, y) {
+            if l.from_z < best.0 && cell_touches_box(x, y, cell, &l.sweep) {
                 best = (l.from_z, layer_part(&l.part));
             }
         }
         return best;
+    }
+    if dist_to_rect(x, y, &geometry.hull) < nozzle_limit {
+        return (0.0, "nozzle");
     }
     if dist_to_rect(x, y, &geometry.body_base) < body_limit {
         (params.nozzle_height, "toolhead")
@@ -815,12 +844,14 @@ pub fn state_collides_at(
     let (bed, cell) = (state.bed, state.cell);
     let (cols, rows) = (state.cols, state.rows);
     if !geometry.head_layers.is_empty() {
-        /* 喷嘴圈：与 hull 的真实距离判（圆角范围，不能退化成矩形）。 */
+        let half = cell * 0.5;
+        let half_diag = half * std::f64::consts::SQRT_2;
+        /* 喷嘴圈：格方块到 hull 的最小距离（整格保守，不会漏边）。 */
         let nz_box = Box4 {
-            x_min: geometry.hull.x_min - nozzle_limit,
-            x_max: geometry.hull.x_max + nozzle_limit,
-            y_min: geometry.hull.y_min - nozzle_limit,
-            y_max: geometry.hull.y_max + nozzle_limit,
+            x_min: geometry.hull.x_min - nozzle_limit - half_diag,
+            x_max: geometry.hull.x_max + nozzle_limit + half_diag,
+            y_min: geometry.hull.y_min - nozzle_limit - half_diag,
+            y_max: geometry.hull.y_max + nozzle_limit + half_diag,
         };
         if let Some((c0, c1, r0, r1)) = grid_span(&nz_box, &bed, cell, cols, rows) {
             for r in r0..=r1 {
@@ -832,18 +863,24 @@ pub fn state_collides_at(
                         continue;
                     }
                     let cx = bed.x_min + (c as f64 + 0.5) * cell;
-                    if dist_to_rect(cx, cy, &geometry.hull) < nozzle_limit {
+                    if cell_dist_to_rect(cx, cy, cell, &geometry.hull) < nozzle_limit {
                         return true;
                     }
                 }
             }
         }
-        /* 各分层档：在自己的长方形扫掠范围内逐格看 `w` 是否超过该档高度。 */
+        /* 各分层档：扫掠范围外扩半格，再按整格方块与矩形求交看 `w` 是否超过该档高度。 */
         for l in &geometry.head_layers {
             if l.from_z >= params.lid_height {
                 continue;
             }
-            let Some((c0, c1, r0, r1)) = grid_span(&l.sweep, &bed, cell, cols, rows) else {
+            let expanded = Box4 {
+                x_min: l.sweep.x_min - half,
+                x_max: l.sweep.x_max + half,
+                y_min: l.sweep.y_min - half,
+                y_max: l.sweep.y_max + half,
+            };
+            let Some((c0, c1, r0, r1)) = grid_span(&expanded, &bed, cell, cols, rows) else {
                 continue;
             };
             for r in r0..=r1 {
@@ -854,7 +891,7 @@ pub fn state_collides_at(
                         continue;
                     }
                     let cx = bed.x_min + (c as f64 + 0.5) * cell;
-                    if box_contains(&l.sweep, cx, cy) {
+                    if cell_touches_box(cx, cy, cell, &l.sweep) {
                         return true;
                     }
                 }
@@ -944,7 +981,7 @@ pub fn evaluate_collision(
                 continue;
             }
             let cx = state.bed.x_min + (c as f64 + 0.5) * state.cell;
-            let (threshold, part) = cell_threshold(cx, cy, geometry, params);
+            let (threshold, part) = cell_threshold(cx, cy, state.cell, geometry, params);
             if w <= threshold + CLEARANCE_EPS {
                 continue;
             }

@@ -280,8 +280,30 @@ export interface ViewFrame {
 function axisSpanOf(facts: CompactTowerCollisionFacts, axis: OrthoAxis): [number, number] {
   const pr = printableBoxOf(facts)
   const span = axis === 'x' ? pr.xMax - pr.xMin : pr.yMax - pr.yMin
-  const pad = Math.max(8, span * 0.035)
+  /* 留足文字安全边：图框每边多留 ~9% 行程，标签缩小后不再贴边截断。 */
+  const pad = Math.max(14, span * 0.09)
   return axis === 'x' ? [pr.xMin - pad, pr.xMax + pad] : [pr.yMin - pad, pr.yMax + pad]
+}
+
+/** 按估算文字宽度把标签夹在 [lo, hi] 内（中文 1em、ASCII 0.56em；fontSize 与 CSS 一致）。 */
+export function estimateTextWidth(text: string, fontSize: number): number {
+  let w = 0
+  for (const ch of [...text]) w += ch.charCodeAt(0) > 0xff ? fontSize : fontSize * 0.56
+  return w
+}
+
+export function fitLabelX(
+  x: number,
+  text: string,
+  fontSize: number,
+  anchor: 'start' | 'middle' | 'end',
+  lo: number,
+  hi: number,
+): number {
+  const tw = estimateTextWidth(text, fontSize)
+  if (anchor === 'start') return Math.min(Math.max(x, lo), Math.max(lo, hi - tw))
+  if (anchor === 'end') return Math.max(Math.min(x, hi), Math.min(hi, lo + tw))
+  return Math.min(Math.max(x, lo + tw / 2), Math.max(lo + tw / 2, hi - tw / 2))
 }
 
 function viewZOf(facts: CompactTowerCollisionFacts): [number, number] {
@@ -293,7 +315,7 @@ function viewZOf(facts: CompactTowerCollisionFacts): [number, number] {
     block !== null ? nozzleZ + block.topZ : 0,
     finite(facts.compactedTopZ) ? facts.compactedTopZ : 0,
   )
-  return [-12, top + 8]
+  return [-14, top + 14]
 }
 
 export function frontFrameOf(facts: CompactTowerCollisionFacts): ViewFrame {
@@ -310,13 +332,14 @@ export function leftFrameOf(facts: CompactTowerCollisionFacts): ViewFrame {
 
 /** X 轴横杆在各视图里的水平范围与移动范围（虚线用）。 */
 export interface RodGeometry {
-  /** 横杆自身在当前喷嘴位置处的水平截面（正视 = X 长度；左视 = Y 厚度；俯视 = X 长度） */
+  /** 横杆自身在当前喷嘴位置处的水平截面（正视 = X 长度；左视 = Y 厚度） */
   barH: [number, number]
   /** 横杆在正/左视里的水平扫掠范围（正视 = X 长度；左视 = 随喷嘴 Y 移动后的范围） */
   sweepH: [number, number]
-  /** 俯视：横杆在 Y 向两个极端位置的厚度区间 */
-  lowH: [number, number] | null
-  highH: [number, number] | null
+  /** 俯视：一根横杆当前所在 Y 区间（塔中心 + 相对喷嘴偏移） */
+  topBarY: [number, number]
+  /** 俯视：横杆随喷嘴在塔足迹内移动的 Y 范围（上下虚线边界） */
+  topSweepY: [number, number]
   /** 正/左视：横杆当前 Z 区间与上下扫掠 Z 区间 */
   currentZ: [number, number]
   sweepZ: [number, number]
@@ -331,13 +354,15 @@ export function rodGeometryOf(facts: CompactTowerCollisionFacts, axis: OrthoAxis
   const [, cy] = towerCenterOf(facts)
   const nozzleZ = nozzleZOf(facts)
   const barY: [number, number] = [cy + ROD_REL_Y[0], cy + ROD_REL_Y[1]]
-  const lowH: [number, number] = [hullY0 + ROD_REL_Y[0], hullY0 + ROD_REL_Y[1]]
-  const highH: [number, number] = [hullY1 + ROD_REL_Y[0], hullY1 + ROD_REL_Y[1]]
+  const topSweepY: [number, number] = [
+    hullY0 + ROD_REL_Y[0],
+    hullY1 + ROD_REL_Y[1],
+  ]
   return {
     barH: axis === 'x' ? [pr.xMin, pr.xMax] : barY,
-    sweepH: axis === 'x' ? [pr.xMin, pr.xMax] : [lowH[0], highH[1]],
-    lowH,
-    highH,
+    sweepH: axis === 'x' ? [pr.xMin, pr.xMax] : topSweepY,
+    topBarY: barY,
+    topSweepY,
     currentZ: [nozzleZ + ROD_REL_Z[0], nozzleZ + ROD_REL_Z[1]],
     sweepZ: [ROD_REL_Z[0], nozzleZ + ROD_REL_Z[1]],
   }

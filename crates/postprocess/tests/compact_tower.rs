@@ -356,6 +356,120 @@ fn same_y_beside_tower_beyond_shroud_is_safe_with_model_profile() {
 }
 
 #[test]
+fn model_growing_after_tower_stops_is_not_a_collision() {
+    /* 用户口径（2026-12-21）：只在真正打压缩塔的那些层，检查当时模型已打印高度是否比塔高
+     * 超过杆净空；塔先停、之后模型继续长高（这里长到 60mm）不应再算碰撞。 */
+    let ir = tower_ir();
+    let layers: Vec<(f64, f64)> = (1..=300).map(|i| (i as f64 * 0.2, 0.2)).collect();
+    /* 涂胶/打塔只在最早两层（z=0.6/1.0），之后不再打塔；模型继续打到 60mm。 */
+    let glue = [2usize, 4];
+    let model = [((150.0, 85.0), (152.0, 85.0))];
+    let lines = synthetic_lines(&layers, &model, &glue);
+    let sched = ct::plan_compact_schedule(&lines, &ir);
+    let retained: Vec<usize> = sched
+        .layers
+        .iter()
+        .filter(|l| l.retained && !l.slices.is_empty())
+        .map(|l| l.index)
+        .collect();
+    assert!(!retained.is_empty() && retained.iter().all(|&i| i <= 4));
+    let printable = ct::clearance::printable_of(&lines, &ir);
+    let state = ct::clearance::build_clearance_state(&lines, &sched, printable);
+    let params = ct::parse_header_clearance(&lines, &ir).expect("头部净空字段齐全");
+    let geom = ct::tower_geometry(&ir, sched.final_top_z, &params, printable);
+    let idx = 85usize * state.cols + 150usize;
+    assert!(
+        state.final_top[idx] > 50.0,
+        "最终模型高度应到 60mm：{}",
+        state.final_top[idx]
+    );
+    assert!(
+        (state.w[idx] as f64) < params.rod_height,
+        "打塔层时模型还不高，W 应远小于杆净空：{}",
+        state.w[idx]
+    );
+    assert!(ct::clearance::evaluate_collision(&state, &geom, &params, &sched, printable).is_none());
+    assert!(!ct::clearance::state_collides_at(
+        &state,
+        &ir,
+        sched.final_top_z,
+        &params,
+        printable,
+        [20.0, 20.0]
+    ));
+}
+
+#[test]
+fn cell_touching_beam_sweep_by_fraction_is_detected_and_relocation_avoids_it() {
+    /* 190 文件同型：模型格中心在 beam sweep 下沿之外不足半格，但格子方块（1mm）压进扫掠带。
+     * 旧实现只看格中心会漏；现在整格求交必须判为 X 杆碰撞。 */
+    let ir = tower_ir();
+    let layers: Vec<(f64, f64)> = (1..=300).map(|i| (i as f64 * 0.2, 0.2)).collect();
+    let glue = [10usize, 290];
+    let base_lines = synthetic_lines(&layers, &[], &glue);
+    let sched0 = ct::plan_compact_schedule(&base_lines, &ir);
+    let params = ct::parse_header_clearance(&base_lines, &ir).expect("头部净空字段齐全");
+    let printable = ct::clearance::printable_of(&base_lines, &ir);
+    let geom0 = ct::tower_geometry(&ir, sched0.final_top_z, &params, printable);
+    let beam = geom0
+        .head_layers
+        .iter()
+        .find(|l| l.id == "beam")
+        .expect("A1 有 beam 档");
+    let cy = (beam.sweep.y_min - 0.5).floor() + 0.5;
+    assert!(
+        cy < beam.sweep.y_min && cy + 0.5 > beam.sweep.y_min,
+        "构造的格子中心应在 sweep 外、格子方块压进 sweep：cy={cy}, y_min={}",
+        beam.sweep.y_min
+    );
+
+    let model = [((150.0, cy), (152.0, cy))];
+    let lines = synthetic_lines(&layers, &model, &glue);
+    let sched = ct::plan_compact_schedule(&lines, &ir);
+    let state = ct::clearance::build_clearance_state(&lines, &sched, printable);
+    let geom = ct::tower_geometry(&ir, sched.final_top_z, &params, printable);
+    let c = 150usize;
+    let r = cy.floor() as usize;
+    let w = state.w[r * state.cols + c] as f64;
+    assert!(w > params.rod_height, "该格模型上升 {w} 应超过杆高");
+
+    assert!(
+        ct::clearance::state_collides_at(
+            &state,
+            &ir,
+            sched.final_top_z,
+            &params,
+            printable,
+            [20.0, 20.0]
+        ),
+        "整格方块压进 beam sweep 应判撞"
+    );
+    let facts = ct::clearance::evaluate_collision(&state, &geom, &params, &sched, printable)
+        .expect("整格方块压进 beam sweep 应生成碰撞事实");
+    assert_eq!(facts.worst.part, "rod");
+
+    // 自动找安全位也必须避开这格（且返回位置要过同一个 evaluate_collision 复检）。
+    let occ = postprocess::postproc::disk::collision::occupancy_of(&[], &printable);
+    let pos = ct::find_safe_position(&ir, &state, &occ, sched.final_top_z, &params, printable)
+        .expect("盘上还有安全位");
+    assert!(!ct::clearance::state_collides_at(
+        &state,
+        &ir,
+        sched.final_top_z,
+        &params,
+        printable,
+        pos
+    ));
+    let mut probe = ir.clone();
+    probe.wiping.wiper_x = pos[0];
+    probe.wiping.wiper_y = pos[1];
+    let geom2 = ct::tower_geometry(&probe, sched.final_top_z, &params, printable);
+    assert!(
+        ct::clearance::evaluate_collision(&state, &geom2, &params, &sched, printable).is_none()
+    );
+}
+
+#[test]
 fn relocation_finds_a_safe_spot_and_avoids_model() {
     let layers: Vec<(f64, f64)> = (1..=50).map(|i| (i as f64 * 0.2, 0.2)).collect();
     let near = [((66.0, 45.0), (68.0, 45.0))];

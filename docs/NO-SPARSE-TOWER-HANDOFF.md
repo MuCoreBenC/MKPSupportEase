@@ -54,10 +54,10 @@
     `bodyRing` / `rodBand` 改写为主工具头档（导风罩）与 X 横梁扫掠框，旧界面也能画对大体范围。
 - **图示重做（2026-12-21 第二轮修订：只留热床板与净空相关轮廓，不画机身）**：
   - 顶视图（`CompactTowerTopView.tsx`）：热床板 + 浅网格；蓝色长方形**工具头范围**（主工具头档，
-    旧归档退回 `bodyRing`）；**X 轴横杆**改用虚线画杆本身（实测 Y 厚 22mm × 板宽长）在 Y 向的两个
-    极端位置 + 两端连线，表示它的移动范围，不再铺大面积半透明带；模型改成更浅的中性灰（与蓝色
-    工具头区分）；碰撞红区、真实塔形、挪塔实线箭头与建议塔位保留；新增**喷嘴点**与**笔尖点**
-    （相差 `front_extra` = `toolhead.offset_y`，−Y 前侧）及偏移标注；去掉机身外轮廓、热端内框。
+    旧归档退回 `bodyRing`）；**X 轴横杆**改为**一根**实线横杆（实测 Y 厚 22mm × 板宽长）并在其上/下
+    用虚线框标出它在塔足迹内的移动范围，不再画上下两根重复横杆或大面积半透明带；模型改成更浅的
+    中性灰（与蓝色工具头区分）；碰撞红区、真实塔形、挪塔实线箭头与建议塔位保留；保留**喷嘴点**与
+    **笔尖点**（相差 `front_extra` = `toolhead.offset_y`，−Y 前侧）及偏移标注；去掉机身外轮廓、热端内框。
   - 正视图（`CompactTowerFrontView.tsx`，X-Z）与左侧视图（`CompactTowerSideView.tsx`，Y-Z）：
     只画热床板/热床、塔、模型真实高度剪影（`frontProfile` / `sideProfile`）、碰撞红块；
     单个长方形工具头块（`headLayers` 合并外包，`orthoView.toolheadBlockOf`）；X 轴横杆与它的
@@ -69,6 +69,15 @@
   - 放大层统一用不透明卡片底（`.zoomedPanel` 走 `--bg-1`、`.zoomedView` 同底包圆角），不再出现
     透明叠在报告页上的观感；`orthoView.ts` 负责剪影/红块/塔块/工具头块/外框/横杆几何/点偏移，
     `machineOutline.ts` 已删除（不画机身）。
+  - 标签/留白（2026-12-21 第三轮）：正/左视外框每边留白 `max(14mm, 行程*9%)`、上下各留 14mm，
+    顶视标签按估算文字宽度夹在可打印区内；标签字号统一 6px，放大卡片上限 1040px、内边距 16px；
+    `orthoView.fitLabelX` 防止贴边截断。
+  - 碰撞/挪塔修复（2026-12-21 第三轮，用户 20:38 文件）：`ClearanceState` 的 1mm 格代表整格方块，
+    分层档/喷嘴圈改用**格方块**与扫掠矩形求交/求最小距离（不再只判格中心，漏掉边缘 0.27mm 的
+    高模型边角）；`prepare_compact_tower` 调 `find_safe_position` 改传压缩塔高 `compact_tower_height`
+    而不是 `p1.stats.max_z_height`(141)，候选搜索与复检同一几何；新增回归用例
+    `cell_touching_beam_sweep_by_fraction_is_detected_and_relocation_avoids_it` 与
+    `model_growing_after_tower_stops_is_not_a_collision`（塔停后模型继续长高不算撞，锁住逐保留层口径）。
   - 事实新增 `frontProfile` / `sideProfile`（`Vec<[f64; 2]>`，serde default）：从 `ClearanceState.final_top`
     （只含模型）按 X 列 / Y 行取最高 Z，压成 ≤120 点折线（空列保留 0 当基线）；无模型/旧归档为空；
     仅命中碰撞时计算一次。

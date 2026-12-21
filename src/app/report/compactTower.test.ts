@@ -21,6 +21,7 @@ import {
 } from './compactTower'
 import {
   fallbackModelBlocks,
+  fitLabelX,
   frontFrameOf,
   leftFrameOf,
   modelProfileOf,
@@ -261,18 +262,28 @@ describe('无稀疏层图示 · 正交视图与机身轮廓', () => {
     expect(p).toEqual({ xMin: 0, xMax: 256, yMin: 0, yMax: 256 })
   })
 
-  it('正/左视外框包含模型、塔、工具头与 X 横杆，且留出空白', () => {
+  it('正/左视外框包含模型、塔、工具头与 X 横杆，且留出足够空白', () => {
     const front = frontFrameOf(facts)
     const left = leftFrameOf(facts)
-    expect(front.a0).toBeLessThan(0)
-    expect(front.a1).toBeGreaterThan(256)
-    expect(left.a0).toBeLessThan(0)
-    expect(left.a1).toBeGreaterThan(256)
+    // 9% 行程留白（256 * 0.09 ≈ 23mm），避免文字贴边截断
+    expect(front.a0).toBeLessThanOrEqual(-23)
+    expect(front.a1).toBeGreaterThanOrEqual(279)
+    expect(left.a0).toBeLessThanOrEqual(-23)
+    expect(left.a1).toBeGreaterThanOrEqual(279)
     expect(front.z0).toBeLessThan(0)
-    // 塔高 36.1 + 工具头 23.6+62 = 121.7 / 实际高出 103.3+36.1=139.4 / 模型 141
-    expect(front.z1).toBeGreaterThan(141)
+    // 塔高 36.1 + 工具头 23.6+62 = 121.7 / 实际高出 103.3+36.1=139.4 / 模型 141 + 14 留白
+    expect(front.z1).toBeGreaterThan(150)
     expect(left.z0).toBe(front.z0)
     expect(left.z1).toBe(front.z1)
+  })
+
+  it('标签按估算宽度夹在图框内，左/右/居中都不会越界', () => {
+    expect(fitLabelX(-5, '工具头范围 +4.0 mm', 6, 'start', 0, 100)).toBe(0)
+    expect(fitLabelX(99, '工具头范围 +4.0 mm', 6, 'start', 0, 100)).toBeLessThan(0 + 100)
+    expect(fitLabelX(110, '工具头范围 +4.0 mm', 6, 'end', 0, 100)).toBe(100)
+    expect(fitLabelX(-5, '工具头范围 +4.0 mm', 6, 'end', 0, 100)).toBeGreaterThan(40)
+    expect(fitLabelX(50, '工具头', 6, 'middle', 0, 100)).toBe(50)
+    expect(fitLabelX(-99, '工具头', 6, 'middle', 0, 100)).toBeGreaterThanOrEqual(9)
   })
 
   it('工具头合并成单个长方形块（相对喷嘴），X 横杆用实测厚度与移动范围', () => {
@@ -288,13 +299,18 @@ describe('无稀疏层图示 · 正交视图与机身轮廓', () => {
     const rodFront = rodGeometryOf(facts, 'x')
     expect(rodFront.barH).toEqual([0, 256])
     expect(rodFront.sweepH).toEqual([0, 256])
+    const cy = (20 + 54.08) / 2
+    expect(rodFront.topBarY[0]).toBeCloseTo(cy + 35.2, 5)
+    expect(rodFront.topBarY[1]).toBeCloseTo(cy + 57.1, 5)
+    expect(rodFront.topSweepY[0]).toBeCloseTo(17.57 + 35.2, 5)
+    expect(rodFront.topSweepY[1]).toBeCloseTo(56.51 + 57.1, 5)
     expect(rodFront.currentZ).toEqual([36.1 + 26, 36.1 + 52])
     expect(rodFront.sweepZ).toEqual([26, 36.1 + 52])
     const rodLeft = rodGeometryOf(facts, 'y')
-    expect(rodLeft.barH[0]).toBeCloseTo((20 + 54.08) / 2 + 35.2, 5)
-    expect(rodLeft.barH[1]).toBeCloseTo((20 + 54.08) / 2 + 57.1, 5)
-    expect(rodLeft.lowH?.[0]).toBeCloseTo(17.57 + 35.2, 5)
-    expect(rodLeft.highH?.[1]).toBeCloseTo(56.51 + 57.1, 5)
+    expect(rodLeft.barH[0]).toBeCloseTo(cy + 35.2, 5)
+    expect(rodLeft.barH[1]).toBeCloseTo(cy + 57.1, 5)
+    expect(rodLeft.sweepH).toEqual(rodFront.topSweepY)
+    expect(rodLeft.topBarY).toEqual(rodLeft.barH)
     expect(rodLeft.sweepZ).toEqual(rodFront.sweepZ)
   })
 

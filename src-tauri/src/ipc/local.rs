@@ -2351,6 +2351,7 @@ pub async fn copy_local_preset(
                     ..Default::default()
                 },
             };
+            let with_id = runtime::provenance::with_identity_id(&with_mother, &merge.identity_id);
             if let Some(id) = store.iter_mut().find(|x| x.id == merge.identity_id) {
                 if id.fixed.mother_identity_id.is_none() {
                     id.fixed.mother_identity_id = mother_id;
@@ -2370,12 +2371,12 @@ pub async fn copy_local_preset(
                     ),
                     build_fingerprint: Some(crate::build_fingerprint()),
                     path: Some(done.path.clone()),
+                    file_size: Some(with_id.len() as u64),
                     copy: Some(copy_snapshot),
                     binding: None,
                     rebind: None,
                 });
             }
-            let with_id = runtime::provenance::with_identity_id(&with_mother, &merge.identity_id);
             crate::fsx::atomic::atomic_write(&copied, with_id.as_bytes())?;
             runtime::identity::save(&internal, &store)?;
 

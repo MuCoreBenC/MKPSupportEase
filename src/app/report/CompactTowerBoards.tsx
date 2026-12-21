@@ -268,10 +268,10 @@ export default function CompactTowerBoards({
             title={tr('compact.top.title')}
             legend={topLegend}
             zoomWidth={{
-              width: `min(86vw, calc(78vh * ${(() => {
+              width: `min(88vw, calc(78vh * ${(() => {
                 const [a, b] = topAspect.split(' / ').map(Number)
                 return (a / b).toFixed(4)
-              })()}), 960px)`,
+              })()}), 1040px)`,
             }}
             aspect={topAspect}
             renderView={(zoomed) => (
@@ -291,10 +291,10 @@ export default function CompactTowerBoards({
             title={tr('compact.front.title')}
             legend={orthoLegend}
             zoomWidth={{
-              width: `min(86vw, calc(78vh * ${(() => {
+              width: `min(88vw, calc(78vh * ${(() => {
                 const [a, b] = frontAspect.split(' / ').map(Number)
                 return (a / b).toFixed(4)
-              })()}), 960px)`,
+              })()}), 1040px)`,
             }}
             aspect={frontAspect}
             renderView={(zoomed) => (
@@ -307,10 +307,10 @@ export default function CompactTowerBoards({
             title={tr('compact.left.title')}
             legend={orthoLegend}
             zoomWidth={{
-              width: `min(86vw, calc(78vh * ${(() => {
+              width: `min(88vw, calc(78vh * ${(() => {
                 const [a, b] = leftAspect.split(' / ').map(Number)
                 return (a / b).toFixed(4)
-              })()}), 960px)`,
+              })()}), 1040px)`,
             }}
             aspect={leftAspect}
             renderView={(zoomed) => (

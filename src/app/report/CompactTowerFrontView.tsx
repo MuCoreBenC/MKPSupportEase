@@ -9,6 +9,7 @@ import type { CompactTowerCollisionFacts } from '../../api'
 import { useT } from '../../i18n'
 import {
   fallbackModelBlocks,
+  fitLabelX,
   frontFrameOf,
   modelProfileOf,
   nozzleZOf,
@@ -157,48 +158,65 @@ export default function CompactTowerFrontView({
         />
       )}
 
-      {/* 标注 */}
-      {tower !== null && (
-        <text
-          className={s.svgLabel}
-          x={sx(tower.h0)}
-          y={Math.max(8, sy(tower.z1) - 2)}
-          textAnchor="start"
-        >
-          {tr('compact.side.towerBlock', { h: (facts.compactedTopZ ?? tower.z1).toFixed(1) })}
-        </text>
-      )}
-      {head !== null && (
-        <text
-          className={s.svgLabel}
-          x={sx(tx + head.rx1)}
-          y={Math.max(8, sy(nozzleZ + head.topZ) + 8)}
-          textAnchor="end"
-        >
-          {tr('compact.ortho.headLabel')}
-        </text>
-      )}
-      <text
-        className={s.svgLabelRod}
-        x={sx(rod.barH[0]) + 2}
-        y={Math.max(8, sy(rod.currentZ[0]) + 7)}
-        textAnchor="start"
-      >
-        {tr('compact.ortho.rodLabel')}
-      </text>
-      {zoomed && (
-        <text
-          className={s.svgLabelHit}
-          x={sx(tx + (head?.rx1 ?? 30)) + 2}
-          y={Math.max(8, sy(nozzleZ + (facts.worst?.maxRise ?? 0)) + 8)}
-          textAnchor="start"
-        >
-          {tr('compact.ortho.frontHit', {
-            h: (facts.worst?.maxRise ?? 0).toFixed(2),
-            v: (facts.worst?.allowedRise ?? 0).toFixed(2),
-          })}
-        </text>
-      )}
+      {/* 标注（字号 6px，夹在留白内防截断） */}
+      {tower !== null && (() => {
+        const label = tr('compact.side.towerBlock', {
+          h: (facts.compactedTopZ ?? tower.z1).toFixed(1),
+        })
+        return (
+          <text
+            className={s.svgLabel}
+            x={fitLabelX(sx(tower.h0), label, 6, 'start', 2, W - 2)}
+            y={Math.max(9, sy(tower.z1) - 3)}
+            textAnchor="start"
+          >
+            {label}
+          </text>
+        )
+      })()}
+      {head !== null && (() => {
+        const label = tr('compact.ortho.headLabel')
+        const midX = sx(tx + (head.rx0 + head.rx1) / 2)
+        return (
+          <text
+            className={s.svgLabel}
+            x={fitLabelX(midX, label, 6, 'middle', 2, W - 2)}
+            y={Math.max(9, sy(nozzleZ + head.topZ) - 3)}
+            textAnchor="middle"
+          >
+            {label}
+          </text>
+        )
+      })()}
+      {(() => {
+        const label = tr('compact.ortho.rodLabel')
+        return (
+          <text
+            className={s.svgLabelRod}
+            x={fitLabelX(4, label, 6, 'start', 2, W - 2)}
+            y={Math.max(9, sy(rod.currentZ[1]) - 3)}
+            textAnchor="start"
+          >
+            {label}
+          </text>
+        )
+      })()}
+      {zoomed && (() => {
+        const label = tr('compact.ortho.frontHit', {
+          h: (facts.worst?.maxRise ?? 0).toFixed(2),
+          v: (facts.worst?.allowedRise ?? 0).toFixed(2),
+        })
+        return (
+          <text
+            className={s.svgLabelHit}
+            x={fitLabelX(W - 2, label, 6, 'end', 2, W - 2)}
+            y={Math.max(9, sy(nozzleZ + (facts.worst?.maxRise ?? 0)) + 8)}
+            textAnchor="end"
+          >
+            {label}
+          </text>
+        )
+      })()}
     </svg>
   )
 }

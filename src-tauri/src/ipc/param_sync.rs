@@ -1496,6 +1496,17 @@ fn apply_at_with_content(
                     None
                 }
             });
+        let previous_source = ident
+            .transactions
+            .iter()
+            .filter(|t| t.kind == "download" || t.kind == "update")
+            .max_by(|a, b| (a.at, &a.id).cmp(&(b.at, &b.id)))
+            .and_then(|t| {
+                t.fetch_source
+                    .clone()
+                    .or_else(|| t.source_ref.clone())
+            })
+            .or_else(|| source_ref.clone());
         let tx = runtime::identity::PresetTransaction {
             id: tx_id.clone(),
             kind: "update".to_owned(),
@@ -1511,6 +1522,7 @@ fn apply_at_with_content(
             published_at: catalog.published_at.clone(),
             before_sha256: Some(runtime::download_tx::hex_sha256(local_text.as_bytes())),
             after_sha256: Some(runtime::download_tx::hex_sha256(next.as_bytes())),
+            after_size: Some(next.len() as u64),
             source_sha256: Some(current_sha.clone()),
             before_release_version: before_ver.release_version.clone(),
             after_release_version: target_release
@@ -1531,7 +1543,7 @@ fn apply_at_with_content(
             partial: remaining > 0,
             logical_key: ident.logical_key.clone(),
             track: ident.track.clone(),
-            origin_source: source_ref.clone(),
+            origin_source: previous_source,
             fetch_source: fetch_identity.as_ref().map(|i| i.key()),
             update_detail: Some(update_detail),
         };

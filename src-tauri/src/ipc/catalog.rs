@@ -396,6 +396,7 @@ fn commit_fetch_via_tx(
         published_at: record.published_at.clone(),
         before_sha256: old_sha.clone(),
         after_sha256: Some(after_sha.clone()),
+        after_size: Some(user_bytes.len() as u64),
         source_sha256: Some(record.content_sha256.clone()),
         before_release_version: before_version
             .as_ref()
@@ -860,18 +861,9 @@ pub async fn set_preset_source(
                     let mut source = runtime::source::make_source(mode, Some(&raw), probed.shape)?
                         .with_resolved(&probed.bootstrap_url)?;
                     source.branch = prev_branch.clone();
-                    let prev_identity = runtime::source::current_identity(&root).ok().flatten();
                     if let Err(e) = runtime::app_state::set_preset_source(&root, source) {
                         op.fail_with("source_saved", &e);
                         return Err(e);
-                    }
-                    let next_identity = runtime::source::current_identity(&root).ok().flatten();
-                    if let Err(e) = runtime::identity_ops::record_source_switch(
-                        &root,
-                        prev_identity.as_ref(),
-                        next_identity.as_ref(),
-                    ) {
-                        tracing::warn!(error = %e.message, "来源切换事务没记进去（不影响切换本身）");
                     }
                     op.stage(
                         "source_saved",
@@ -909,18 +901,9 @@ pub async fn set_preset_source(
             let mut source =
                 runtime::source::make_source(mode, None, runtime::source::CustomShape::Unset)?;
             source.branch = prev_branch.clone();
-            let prev_identity = runtime::source::current_identity(&root).ok().flatten();
             if let Err(e) = runtime::app_state::set_preset_source(&root, source) {
                 op.fail_with("source_saved", &e);
                 return Err(e);
-            }
-            let next_identity = runtime::source::current_identity(&root).ok().flatten();
-            if let Err(e) = runtime::identity_ops::record_source_switch(
-                &root,
-                prev_identity.as_ref(),
-                next_identity.as_ref(),
-            ) {
-                tracing::warn!(error = %e.message, "来源切换事务没记进去（不影响切换本身）");
             }
             op.stage(
                 "source_saved",
@@ -999,16 +982,7 @@ pub async fn set_preset_branch(
             })?;
         let bytes = runtime::net::get_catalog(&catalog_url)?;
         runtime::release::release_catalog_bytes(&root, &bytes, &key)?;
-        let prev_identity = runtime::source::current_identity(&root).ok().flatten();
         runtime::app_state::set_preset_source(&root, source)?;
-        let next_identity = runtime::source::current_identity(&root).ok().flatten();
-        if let Err(e) = runtime::identity_ops::record_source_switch(
-            &root,
-            prev_identity.as_ref(),
-            next_identity.as_ref(),
-        ) {
-            tracing::warn!(error = %e.message, "来源切换事务没记进去（不影响切换本身）");
-        }
         super::notify_app_state(&app);
         source_dto(&root)?
             .ok_or_else(|| AppError::internal(messages::text("ui.ipc.catalog.053", &[])))

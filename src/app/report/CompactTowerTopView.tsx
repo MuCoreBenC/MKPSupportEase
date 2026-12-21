@@ -158,22 +158,33 @@ export default function CompactTowerTopView({
   const legacyBodyRect = boundsOfPoly(facts.bodyRing)
   const headRect = layers.length > 0 ? primaryRect : legacyBodyRect
 
-  /* X 轴横杆：虚线画杆自身（宽度×长度）与 Y 向移动范围的两个极端位置 */
+  /* X 轴横杆：只有一根（杆自身宽×长）；上/下虚线框表示它在塔足迹内的移动范围 */
   const rod = rodGeometryOf(facts, 'x')
   const rodX0 = rod.barH[0]
   const rodX1 = rod.barH[1]
-  const rodBars = [rod.lowH, rod.highH].filter((b): b is [number, number] => b !== null)
-  const rodRangeTop = Math.max(...rodBars.map((b) => b[1]))
-  const rodRangeBottom = Math.min(...rodBars.map((b) => b[0]))
+  const rodSweepY = rod.topSweepY
+  const rodBarY = rod.topBarY
 
   /* 喷嘴点 / 笔尖点（差一个偏移值） */
   const touch = touchPointsOf(facts)
   const nozzlePt = bedPt(touch.nozzle[0], touch.nozzle[1])
   const penPt = bedPt(touch.pen[0], touch.pen[1])
 
-  const clampLabelX = (x: number) => {
-    const pad = 4
-    return Math.min(Math.max(x, printableRect.x + pad), printableRect.x + printableRect.w - pad)
+  /* 按文字估算宽度把标签夹在热床可打印区内，避免贴边被裁掉（中文按 1em，ASCII 按 0.56em）。 */
+  const clampLabelX = (
+    x: number,
+    anchor: 'start' | 'middle' | 'end',
+    text: string,
+    fontSize = 7,
+  ) => {
+    const pad = 3
+    const lo = printableRect.x + pad
+    const hi = printableRect.x + printableRect.w - pad
+    let tw = 0
+    for (const ch of [...text]) tw += ch.charCodeAt(0) > 0xff ? fontSize : fontSize * 0.56
+    if (anchor === 'start') return Math.min(Math.max(x, lo), Math.max(lo, hi - tw))
+    if (anchor === 'end') return Math.max(Math.min(x, hi), Math.min(hi, lo + tw))
+    return Math.min(Math.max(x, lo + tw / 2), Math.max(lo + tw / 2, hi - tw / 2))
   }
 
   /* 挪塔 / 建议塔位 */
@@ -198,12 +209,18 @@ export default function CompactTowerTopView({
   const candArrow =
     candCenterScreen !== null ? arrowOf(oldCenterScreen, candCenterScreen) : null
 
+  const headRangeLabel = tr('compact.top.toolheadRange', {
+    h: (primary?.fromZ ?? facts.clearance.nozzleHeight ?? 4).toFixed(1),
+  })
   const renderHeadBox = () => {
     if (headRect === null) return null
     const r = boxRect(headRect)
     if (r.w <= 0 || r.h <= 0) return null
     const ly = Math.min(
-      Math.max(printableRect.y + 10, r.y + 11),
+      Math.max(
+        printableRect.y + 10,
+        r.y + (r.h < 22 ? Math.max(4, r.h - 4) : 11),
+      ),
       printableRect.y + printableRect.h - 4,
     )
     return (
@@ -211,13 +228,11 @@ export default function CompactTowerTopView({
         <rect className={s.headRange} x={r.x} y={r.y} width={r.w} height={r.h} rx={2} />
         <text
           className={s.svgLabel}
-          x={clampLabelX(r.x + r.w - 3)}
+          x={clampLabelX(r.x + r.w - 3, 'end', headRangeLabel)}
           y={ly}
           textAnchor="end"
         >
-          {tr('compact.top.toolheadRange', {
-            h: (primary?.fromZ ?? facts.clearance.nozzleHeight ?? 4).toFixed(1),
-          })}
+          {headRangeLabel}
         </text>
       </g>
     )
@@ -293,45 +308,51 @@ export default function CompactTowerTopView({
         })}
       </g>
 
-      {/* X 轴横杆：两端的杆位（宽×长）用虚线画，连线表示 Y 向移动范围 */}
+      {/* X 轴横杆：一根实线横杆 + 上下虚线框标出移动范围 */}
       <g>
-        {rodBars.map((b, i) => {
-          const r = boxRect({ xMin: rodX0, xMax: rodX1, yMin: b[0], yMax: b[1] })
+        {(() => {
+          const sweep = boxRect({
+            xMin: rodX0,
+            xMax: rodX1,
+            yMin: rodSweepY[0],
+            yMax: rodSweepY[1],
+          })
+          const bar = boxRect({
+            xMin: rodX0,
+            xMax: rodX1,
+            yMin: rodBarY[0],
+            yMax: rodBarY[1],
+          })
+          const rodLabel = tr('compact.ortho.rodLabel')
           return (
-            <rect
-              key={`rod${i}`}
-              className={s.rodBar}
-              x={r.x}
-              y={r.y}
-              width={r.w}
-              height={r.h}
-              rx={1}
-            />
-          )
-        })}
-        {rodRangeTop > rodRangeBottom &&
-          [rodX0, rodX1].map((x, i) => {
-            const [x0, yTop] = bedPt(x, rodRangeTop)
-            const [, yBot] = bedPt(x, rodRangeBottom)
-            return (
-              <line
-                key={`rodspan${i}`}
+            <>
+              <rect
                 className={s.rodSweep}
-                x1={x0}
-                y1={yTop}
-                x2={x0}
-                y2={yBot}
+                x={sweep.x}
+                y={sweep.y}
+                width={sweep.w}
+                height={sweep.h}
+                rx={1}
               />
-            )
-          })}
-        <text
-          className={s.svgLabelRod}
-          x={clampLabelX(printableRect.x + printableRect.w - 4)}
-          y={Math.max(8, bedPt(rodX0, rodRangeTop)[1] - 3)}
-          textAnchor="end"
-        >
-          {tr('compact.ortho.rodLabel')}
-        </text>
+              <rect
+                className={s.rodBar}
+                x={bar.x}
+                y={bar.y}
+                width={bar.w}
+                height={bar.h}
+                rx={1}
+              />
+              <text
+                className={s.svgLabelRod}
+                x={clampLabelX(printableRect.x + printableRect.w - 4, 'end', rodLabel, 6)}
+                y={Math.max(printableRect.y + 10, sweep.y - 3)}
+                textAnchor="end"
+              >
+                {rodLabel}
+              </text>
+            </>
+          )
+        })()}
       </g>
 
       {/* 模型真实轮廓（中性灰） */}
@@ -418,14 +439,19 @@ export default function CompactTowerTopView({
         {touch.offset > 0 && (
           <>
             <circle className={s.penPoint} cx={penPt[0]} cy={penPt[1]} r={2.7} />
-            <text
-              className={s.svgLabel}
-              x={clampLabelX(tower.x + tower.w + 4)}
-              y={(nozzlePt[1] + penPt[1]) / 2 + 2}
-              textAnchor="start"
-            >
-              {tr('compact.top.offsetValue', { v: touch.offset.toFixed(1) })}
-            </text>
+            {(() => {
+              const offsetLabel = tr('compact.top.offsetValue', { v: touch.offset.toFixed(1) })
+              return (
+                <text
+                  className={s.svgLabel}
+                  x={clampLabelX(tower.x + tower.w + 4, 'start', offsetLabel)}
+                  y={(nozzlePt[1] + penPt[1]) / 2 + 2}
+                  textAnchor="start"
+                >
+                  {offsetLabel}
+                </text>
+              )
+            })()}
           </>
         )}
       </g>
@@ -456,24 +482,30 @@ export default function CompactTowerTopView({
               <polygon className={s.relocArrow} points={relocArrow.head} />
             </>
           )}
-          <text
-            className={s.svgLabel}
-            x={tower.x}
-            y={Math.max(8, tower.y - 2)}
-            textAnchor="start"
-          >
-            {tr('compact.top.legendOld')}
-          </text>
+          {(() => {
+            const oldLabel = tr('compact.top.legendOld')
+            return (
+              <text
+                className={s.svgLabel}
+                x={clampLabelX(tower.x, 'start', oldLabel)}
+                y={Math.max(printableRect.y + 10, tower.y - 2)}
+                textAnchor="start"
+              >
+                {oldLabel}
+              </text>
+            )
+          })()}
           {(() => {
             const r = plusBox(towerBox, relocDelta[0], relocDelta[1])
+            const newLabel = tr('compact.top.legendNew')
             return (
               <text
                 className={`${s.svgLabel} ${s.svgLabelNew}`}
-                x={r.x}
-                y={Math.max(8, r.y - 2)}
+                x={clampLabelX(r.x, 'start', newLabel)}
+                y={Math.max(printableRect.y + 10, r.y - 2)}
                 textAnchor="start"
               >
-                {tr('compact.top.legendNew')}
+                {newLabel}
               </text>
             )
           })()}
@@ -501,14 +533,15 @@ export default function CompactTowerTopView({
           )}
           {(() => {
             const r = plusBox(towerBox, candDelta[0], candDelta[1])
+            const candLabel = tr('compact.top.legendCandidate')
             return (
               <text
                 className={`${s.svgLabel} ${s.svgLabelCandidate}`}
-                x={r.x}
-                y={Math.max(8, r.y - 2)}
+                x={clampLabelX(r.x, 'start', candLabel)}
+                y={Math.max(printableRect.y + 10, r.y - 2)}
                 textAnchor="start"
               >
-                {tr('compact.top.legendCandidate')}
+                {candLabel}
               </text>
             )
           })()}

@@ -892,14 +892,8 @@ fn run(
 
     /* ---- 无稀疏层：pass1 后、pass2 前规划压缩塔并做独立严格碰撞检查 / 询问或挪塔 ---- */
     checkpoint(cancel)?;
-    let (compact_schedule, no_sparse_tower) = prepare_compact_tower(
-        &content,
-        &mut p1.lines,
-        &mut ir,
-        final_tower_height,
-        compact_ask,
-        cancel,
-    )?;
+    let (compact_schedule, no_sparse_tower) =
+        prepare_compact_tower(&content, &mut p1.lines, &mut ir, compact_ask, cancel)?;
 
     // ---- step 9: pass2（消耗式吃 Pass1Output）----
     checkpoint(cancel)?;
@@ -1262,7 +1256,6 @@ fn prepare_compact_tower(
     content: &[String],
     pass1_lines: &mut Vec<String>,
     ir: &mut Ir,
-    final_tower_height: f64,
     compact_ask: Option<&mut dyn crate::postproc::compact_tower::CompactTowerAsk>,
     cancel: &CancelToken,
 ) -> Result<
@@ -1319,7 +1312,7 @@ fn prepare_compact_tower(
         ir,
         &state,
         &occupancy,
-        final_tower_height,
+        compact_tower_height,
         &params,
         printable,
     );

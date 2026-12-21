@@ -468,27 +468,21 @@ fn mirror_switch_reuses_pid_and_records_fetch_source() {
     let id = fx.install_download(&gh, &fx.based_text);
     let original_path = id.path.clone();
 
-    /* 切镜像：同一更新线不同 platform 不新建文件/目录/pid，并追加 switch_source 事务 */
+    /* 切镜像：同一更新线不同 platform 不新建文件/目录/pid，也不单独记切换记录 */
     let gt = fx.set_source(gt_url());
-    let added = identity_ops::record_source_switch(&fx.root, Some(&gh), Some(&gt)).unwrap();
-    assert_eq!(added, 1, "同线镜像切换记一条来源切换事务");
     let after_switch = fx.reload().pop().unwrap();
     assert_eq!(after_switch.id, id.id);
     assert_eq!(after_switch.path, original_path);
     assert_eq!(fx.local_files().len(), 1, "切镜像不产生第二份文件");
-    let switch_tx = after_switch
-        .transactions
-        .iter()
-        .find(|t| t.kind == "switch_source")
-        .expect("switch_source 事务");
-    assert_eq!(switch_tx.origin_source.as_deref(), Some(gh.key().as_str()));
-    assert_eq!(switch_tx.fetch_source.as_deref(), Some(gt.key().as_str()));
-    assert_eq!(
-        switch_tx.logical_key.as_deref(),
-        Some(fx.asset_key().as_str())
+    assert!(
+        after_switch
+            .transactions
+            .iter()
+            .all(|t| t.kind != "switch_source"),
+        "仅切换来源不产生独立记录"
     );
 
-    /* 从 Gitee 更新：仍是同一 pid/路径，新履历与事务记 Gitee 为实际取数来源 */
+    /* 从 Gitee 更新：仍是同一 pid/路径；更新事务记上次实际来源 → 本次实际来源 */
     crate::ipc::param_sync::apply_for_e2e(
         &fx.root,
         &fx.user,
@@ -512,6 +506,7 @@ fn mirror_switch_reuses_pid_and_records_fetch_source() {
         .expect("update 事务");
     assert_eq!(update_tx.fetch_source.as_deref(), Some(gt.key().as_str()));
     assert_eq!(update_tx.origin_source.as_deref(), Some(gh.key().as_str()));
+    assert!(update_tx.after_size.is_some(), "更新事务记录文件大小");
     let text = fx.text();
     let src = super::provenance::parse(&text).unwrap();
     let latest = src.latest_version().unwrap();
@@ -522,11 +517,9 @@ fn mirror_switch_reuses_pid_and_records_fetch_source() {
     );
     assert_eq!(latest.branch.as_deref(), Some(gt.git_ref.as_str()));
 
-    /* 切回 GitHub 再发一版再更新：仍同一 pid，fetch_source 回到 GitHub */
+    /* 切回 GitHub 再发一版再更新：仍同一 pid，来源变化仍记在这条更新事务上 */
     fx.publish("-9");
     let _ = fx.set_source(gh_url());
-    let added_back = identity_ops::record_source_switch(&fx.root, Some(&gt), Some(&gh)).unwrap();
-    assert_eq!(added_back, 1);
     crate::ipc::param_sync::apply_for_e2e(
         &fx.root,
         &fx.user,
@@ -542,6 +535,13 @@ fn mirror_switch_reuses_pid_and_records_fetch_source() {
     assert_eq!(final_id.id, id.id);
     assert_eq!(final_id.path, original_path);
     assert_eq!(fx.local_files().len(), 1, "来回切镜像始终只有一份本地文件");
+    assert!(
+        final_id
+            .transactions
+            .iter()
+            .all(|t| t.kind != "switch_source"),
+        "来回切镜像不产生独立记录"
+    );
     let last_update = final_id
         .transactions
         .iter()
@@ -549,6 +549,7 @@ fn mirror_switch_reuses_pid_and_records_fetch_source() {
         .find(|t| t.kind == "update")
         .unwrap();
     assert_eq!(last_update.fetch_source.as_deref(), Some(gh.key().as_str()));
+    assert_eq!(last_update.origin_source.as_deref(), Some(gt.key().as_str()));
     let latest = super::provenance::parse(&fx.text())
         .unwrap()
         .latest_version()

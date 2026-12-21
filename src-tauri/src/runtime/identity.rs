@@ -384,6 +384,9 @@ pub struct PresetTransaction {
     /// 操作后本地文件整份字节 SHA
     #[serde(default)]
     pub after_sha256: Option<String>,
+    /// 操作后本地文件字节数（旧事务没有 ⇒ None）
+    #[serde(default)]
+    pub after_size: Option<u64>,
     /// 云端原文 SHA-256（与本地文件 SHA 分开）
     #[serde(default)]
     pub source_sha256: Option<String>,
@@ -413,7 +416,7 @@ pub struct PresetTransaction {
     /// 本次事务所属的更新线
     #[serde(default)]
     pub track: Option<TrackKey>,
-    /// 这份文件最初来源（旧平台的来源记录）
+    /// 更新事务：上一次实际取数来源（旧平台记录）；下载事务：这份文件最初来源
     #[serde(default)]
     pub origin_source: Option<String>,
     /// 本次真正取字节的数据源（`平台#仓库@ref`）；来源切换 / 更新必须如实记录
@@ -557,6 +560,9 @@ pub struct PresetFileEvent {
     pub build_fingerprint: Option<String>,
     #[serde(default)]
     pub path: Option<String>,
+    /// 事件发生时本地文件字节数（拿不到 ⇒ None）
+    #[serde(default)]
+    pub file_size: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copy: Option<PresetCopySnapshot>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -827,6 +833,7 @@ fn legacy_transaction_of(
         published_at: rec.published_at.clone(),
         before_sha256: None,
         after_sha256: Some(rec.content_sha256.clone()),
+        after_size: None,
         source_sha256: Some(rec.content_sha256.clone()),
         before_release_version: None,
         after_release_version: rec.preset_version.clone(),

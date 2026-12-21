@@ -1,5 +1,5 @@
-//! **不依赖 AppHandle 的身份操作服务**：绑定切换、显式重新绑定、镜像实例复用、
-//! 来源切换事务与分支守卫。IPC 命令只做薄适配，测试直接调用这里。
+//! **不依赖 AppHandle 的身份操作服务**：绑定切换、显式重新绑定、镜像实例复用与分支守卫。
+//! IPC 命令只做薄适配，测试直接调用这里。
 
 use std::path::Path;
 
@@ -10,7 +10,7 @@ use crate::error::AppError;
 use super::catalog::Catalog;
 use super::identity::{
     self, PresetBindingChange, PresetCopySnapshot, PresetFileEvent, PresetIdentity,
-    PresetRebindChange, PresetTransaction,
+    PresetRebindChange,
 };
 use super::local_layout;
 use super::preset_binding::{self, BindingOp};
@@ -50,6 +50,12 @@ fn client_event_fields() -> (Option<String>, Option<String>, Option<String>) {
         ),
         Some(crate::build_fingerprint()),
     )
+}
+
+fn file_size_of(user_root: &Path, rel: &str) -> Option<u64> {
+    std::fs::metadata(user_root.join(rel))
+        .ok()
+        .map(|m| m.len())
 }
 
 /// 当前实例的 Git 来源三元组：`(source_ref, platform, repo, git_ref)`。
@@ -119,6 +125,7 @@ fn new_file_event(id: &PresetIdentity, kind: &str, at: u64) -> PresetFileEvent {
         client_build_kind,
         build_fingerprint,
         path: Some(id.path.clone()),
+        file_size: None,
         copy: None,
         binding: None,
         rebind: None,
@@ -178,6 +185,7 @@ pub fn set_update_binding(
     if current != next {
         let at = identity::now_unix();
         let mut event = new_file_event(&store[idx], "binding", at);
+        event.file_size = file_size_of(user_root, &target_path);
         event.binding = Some(PresetBindingChange {
             from: current,
             to: next,
@@ -288,6 +296,7 @@ pub fn rebind_upstream(
     let (source_ref, platform, repo, git_ref) = upstream_fields(entry.upstream.as_ref());
     let at = identity::now_unix();
     let mut event = new_file_event(entry, "rebind", at);
+    event.file_size = file_size_of(user_root, &target_path);
     event.rebind = Some(PresetRebindChange {
         from_binding: old_binding,
         to_binding: next_binding,
@@ -303,94 +312,6 @@ pub fn rebind_upstream(
     entry.append_event(event);
     identity::save(root, &store)?;
     Ok(store[idx].clone())
-}
-
-/// 来源切换事务：同一更新线（repo + ref 相同）只换了镜像 platform 时，给该线的
-/// Following 实例追加 `switch_source` 事务（不改字节、不改 pid）。
-///
-/// 不同更新线（分支 / 仓库变化）或同一镜像不记；返回新增事务数。
-pub fn record_source_switch(
-    root: &Path,
-    previous: Option<&SourceIdentity>,
-    next: Option<&SourceIdentity>,
-) -> Result<usize, AppError> {
-    let (Some(old), Some(new)) = (previous, next) else {
-        return Ok(0);
-    };
-    if old.key() == new.key() {
-        return Ok(0);
-    }
-    /* 只记录同仓库同分支的镜像切换；换分支是另一个操作 */
-    if !old.repo.eq_ignore_ascii_case(&new.repo) || old.git_ref != new.git_ref {
-        return Ok(0);
-    }
-    let catalog = crate::runtime::load_released_catalog(root).ok();
-    let catalog_id = catalog.as_ref().and_then(|c| c.catalog_id.clone());
-    let track = TrackKey::of_parts(catalog_id.as_deref(), Some(&new.repo), Some(&new.git_ref));
-    let Some(track) = track else {
-        return Ok(0);
-    };
-    let mut store = identity::load(root).unwrap_or_default();
-    let now = identity::now_unix();
-    let mut changed = 0usize;
-    for id in store.iter_mut() {
-        if id.effective_binding() != UpdateBinding::Following {
-            continue;
-        }
-        if !local_layout::same_track(id, &track) {
-            continue;
-        }
-        let latest = id.latest_transaction().cloned().unwrap_or_default();
-        let tx = PresetTransaction {
-            id: identity::new_transaction_id(),
-            kind: "switch_source".to_owned(),
-            at: now,
-            client_version: Some(crate::runtime::structure::APP_VERSION.to_owned()),
-            client_build_kind: Some(
-                crate::runtime::client_identity::current()
-                    .as_str()
-                    .to_owned(),
-            ),
-            build_fingerprint: Some(crate::build_fingerprint()),
-            path: Some(id.path.clone()),
-            cloud_file: latest
-                .cloud_file
-                .clone()
-                .or_else(|| id.upstream.as_ref().and_then(|u| u.remote_path.clone())),
-            source_ref: Some(old.key()),
-            catalog_id: track.catalog_id.clone().or(latest.catalog_id.clone()),
-            revision: latest.revision.clone(),
-            published_at: latest.published_at.clone(),
-            before_sha256: None,
-            after_sha256: None,
-            source_sha256: id
-                .current_version
-                .as_ref()
-                .and_then(|v| v.source_sha256.clone())
-                .or(latest.source_sha256.clone()),
-            before_release_version: latest.before_release_version.clone(),
-            after_release_version: latest.after_release_version.clone(),
-            before_release_tag: latest.before_release_tag.clone(),
-            after_release_tag: latest.after_release_tag.clone(),
-            compatibility_source: latest.compatibility_source.clone(),
-            compatibility_contract_hash: latest.compatibility_contract_hash.clone(),
-            legacy_record_id: None,
-            legacy_kind: None,
-            partial: false,
-            logical_key: id.logical_key.clone(),
-            track: id.track.clone(),
-            origin_source: Some(old.key()),
-            fetch_source: Some(new.key()),
-            update_detail: None,
-        };
-        if id.append_transaction(tx) {
-            changed += 1;
-        }
-    }
-    if changed > 0 {
-        identity::save(root, &store)?;
-    }
-    Ok(changed)
 }
 
 /// 复制 / 导入后的身份范围写入（纯内存，供 IPC 与测试共用）：

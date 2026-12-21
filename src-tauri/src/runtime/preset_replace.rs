@@ -300,6 +300,7 @@ fn replace_impl(
             .or_else(|| catalog.published_at.clone()),
         before_sha256: None,
         after_sha256: Some(after_sha.clone()),
+        after_size: Some(user_bytes.len() as u64),
         source_sha256: Some(source_sha.clone()),
         before_release_version: None,
         after_release_version: new_identity
