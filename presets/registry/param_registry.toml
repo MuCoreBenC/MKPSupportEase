@@ -3744,6 +3744,233 @@ pinned = false
 zeroSemantics = "NotApplicable"
 
 [[params]]
+key = "wiping.tower_no_sparse_support_balcony"
+configKey = "TowerNoSparseSupportBalcony"
+tomlKey = "tower_no_sparse_support_balcony"
+jsonKey = "tower_no_sparse_support_balcony"
+label = "无稀疏层：离塔叠小阳台"
+labelEn = "No sparse tower: stepped balcony"
+labelJa = "スパース層なし：離塔バルコニー"
+labelTw = "無稀疏層：離塔疊小陽台"
+desc = "开启后，无稀疏层离塔回模型前会在支撑体外轮廓下方提前叠出短台阶小阳台；关闭则只在离塔层打印那一条回擦线。"
+descEn = "Builds a short stepped balcony below the support-body edge before leaving the tower. When off, only the single wipe line is printed on the leaving layer."
+descJa = "オフにすると離塔レイヤーで 1 本のワイプ線だけを印刷します。オンにするとサポート体外縁の下層に短い段差のバルコニーを作ります。"
+descTw = "關閉時只在離塔層列印那一條回擦線；開啟時會在支撐體外緣下層預先疊出短台階小陽台。"
+tomlComment = "无稀疏层离塔叠小阳台"
+valueType = "bool"
+uiComponent = "switch"
+defaultValue = true
+scope = "universal"
+section = "wiping"
+layout = { "order" = 34.71, "sectionId" = "safety_advanced" }
+parentKey = "wiping.have_wiping_components"
+showWhen = { "key" = "wiping.tower_no_sparse_support_purge", "op" = "eq", "value" = true }
+choices = []
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+zeroSemantics = "NotApplicable"
+
+[[params]]
+key = "wiping.tower_no_sparse_support_balcony_layers"
+configKey = "TowerNoSparseSupportBalconyLayers"
+tomlKey = "tower_no_sparse_support_balcony_layers"
+jsonKey = "tower_no_sparse_support_balcony_layers"
+label = "小阳台层数"
+labelEn = "Balcony layers"
+labelJa = "バルコニー層数"
+labelTw = "小陽台層數"
+desc = "向下提前叠几层小阳台（2~5 层）；层数越多台阶横向越宽。"
+descEn = "How many lower layers build the stepped balcony (2-5); more layers make the stepped footprint wider."
+descJa = "下層に何層分の段差バルコニーを作るか（2〜5 層）。層数が多いほど横方向に広くなります。"
+descTw = "向下提前疊幾層小陽台（2~5 層）；層數越多台階橫向越寬。"
+tomlComment = "小阳台层数 范围:2~5"
+valueType = "int"
+uiComponent = "number"
+defaultValue = 5
+scope = "universal"
+section = "wiping"
+layout = { "order" = 34.72, "sectionId" = "safety_advanced" }
+min = 2.0
+max = 5.0
+step = 1.0
+unit = "层"
+parentKey = "wiping.have_wiping_components"
+showWhen = { "key" = "wiping.tower_no_sparse_support_balcony", "op" = "eq", "value" = true }
+choices = []
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+zeroSemantics = "Unknown"
+
+[[params]]
+key = "wiping.tower_no_sparse_support_balcony_length"
+configKey = "TowerNoSparseSupportBalconyLength"
+tomlKey = "tower_no_sparse_support_balcony_length"
+jsonKey = "tower_no_sparse_support_balcony_length"
+label = "小阳台外伸长度（mm）"
+labelEn = "Balcony outward length (mm)"
+labelJa = "バルコニーの外への長さ (mm)"
+labelTw = "小陽台外伸長度（mm）"
+desc = "小阳台最顶层从支撑墙面往外的最大外伸长度；底层按比例从短到长过渡到该值。"
+descEn = "Maximum outward reach of the top balcony layer from the support wall; lower layers taper up to this value."
+descJa = "最上層のバルコニーがサポート壁から外へ伸びる最大長さ。下層はこの値に向けて短く段階的に伸びます。"
+descTw = "小陽台最頂層從支撐牆面往外的最大外伸長度；底層按比例由短到長過渡到該值。"
+tomlComment = "小阳台外伸长度 范围:0.3~3"
+valueType = "float"
+uiComponent = "number"
+defaultValue = 2.0
+scope = "universal"
+section = "wiping"
+layout = { "order" = 34.73, "sectionId" = "safety_advanced" }
+min = 0.3
+max = 3.0
+step = 0.1
+unit = "mm"
+parentKey = "wiping.have_wiping_components"
+showWhen = { "key" = "wiping.tower_no_sparse_support_balcony", "op" = "eq", "value" = true }
+choices = []
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+zeroSemantics = "Unknown"
+
+[[params]]
+key = "wiping.tower_no_sparse_support_balcony_inside"
+configKey = "TowerNoSparseSupportBalconyInside"
+tomlKey = "tower_no_sparse_support_balcony_inside"
+jsonKey = "tower_no_sparse_support_balcony_inside"
+label = "小阳台向支撑内起笔长度（mm）"
+labelEn = "Balcony inward start length (mm)"
+labelJa = "バルコニーのサポート内への入り長さ (mm)"
+labelTw = "小陽台向支撐內起筆長度（mm）"
+desc = "每条阳台径向臂从支撑墙面向支撑内部穿入的长度，用来保证和支撑体粘牢；0 表示从墙面起笔。"
+descEn = "How far each balcony arm starts inside the support body across the wall to anchor firmly; 0 starts at the wall."
+descJa = "各バルコニー腕がサポート壁を越えて内部へ入り込む長さ。0 なら壁面から開始します。"
+descTw = "每條陽台徑向臂從支撐牆面向支撐內部穿入的長度，用來與支撐體黏牢；0 表示從牆面起筆。"
+tomlComment = "小阳台向支撑内起笔长度 范围:0~3"
+valueType = "float"
+uiComponent = "number"
+defaultValue = 0.3
+scope = "universal"
+section = "wiping"
+layout = { "order" = 34.74, "sectionId" = "safety_advanced" }
+min = 0.0
+max = 3.0
+step = 0.05
+unit = "mm"
+parentKey = "wiping.have_wiping_components"
+showWhen = { "key" = "wiping.tower_no_sparse_support_balcony", "op" = "eq", "value" = true }
+choices = []
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+zeroSemantics = "Unknown"
+
+[[params]]
+key = "wiping.tower_no_sparse_support_wipe_length"
+configKey = "TowerNoSparseSupportWipeLength"
+tomlKey = "tower_no_sparse_support_wipe_length"
+jsonKey = "tower_no_sparse_support_wipe_length"
+label = "离塔擦料线外伸长度（mm）"
+labelEn = "Leave wipe line outward length (mm)"
+labelJa = "離塔ワイプ線の外への長さ (mm)"
+labelTw = "離塔擦料線外伸長度（mm）"
+desc = "离塔回擦那条单线从支撑墙面向外伸出的长度；关闭小阳台时也只打这一条。"
+descEn = "Outward length of the single leave-wipe line from the support wall; this is also the only line printed when the balcony is off."
+descJa = "離塔ワイプ単線がサポート壁から外へ伸びる長さ。バルコニーをオフにしてもこの 1 本だけ印刷します。"
+descTw = "離塔回擦那條單線從支撐牆面向外伸出的長度；關閉小陽台時也只列印這一條。"
+tomlComment = "离塔擦料线外伸长度 范围:0.3~3"
+valueType = "float"
+uiComponent = "number"
+defaultValue = 2.0
+scope = "universal"
+section = "wiping"
+layout = { "order" = 34.75, "sectionId" = "safety_advanced" }
+min = 0.3
+max = 3.0
+step = 0.1
+unit = "mm"
+parentKey = "wiping.have_wiping_components"
+showWhen = { "key" = "wiping.tower_no_sparse_support_purge", "op" = "eq", "value" = true }
+choices = []
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+zeroSemantics = "Unknown"
+
+[[params]]
+key = "wiping.tower_no_sparse_support_wipe_inside"
+configKey = "TowerNoSparseSupportWipeInside"
+tomlKey = "tower_no_sparse_support_wipe_inside"
+jsonKey = "tower_no_sparse_support_wipe_inside"
+label = "离塔擦料线向支撑内起笔长度（mm）"
+labelEn = "Leave wipe line inward start length (mm)"
+labelJa = "離塔ワイプ線のサポート内への入り長さ (mm)"
+labelTw = "離塔擦料線向支撐內起筆長度（mm）"
+desc = "离塔那条单线从支撑墙面向支撑内部穿入的长度，让擦料线也能挂进支撑体；0 表示从墙面起笔。"
+descEn = "How far the single leave-wipe line starts inside the support body across the wall; 0 starts at the wall."
+descJa = "離塔ワイプ単線がサポート壁を越えて内部へ入り込む長さ。0 なら壁面から開始します。"
+descTw = "離塔那條單線從支撐牆面向支撐內部穿入的長度，讓擦料線也能掛進支撐體；0 表示從牆面起筆。"
+tomlComment = "离塔擦料线向支撑内起笔长度 范围:0~3"
+valueType = "float"
+uiComponent = "number"
+defaultValue = 0.3
+scope = "universal"
+section = "wiping"
+layout = { "order" = 34.76, "sectionId" = "safety_advanced" }
+min = 0.0
+max = 3.0
+step = 0.05
+unit = "mm"
+parentKey = "wiping.have_wiping_components"
+showWhen = { "key" = "wiping.tower_no_sparse_support_purge", "op" = "eq", "value" = true }
+choices = []
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+zeroSemantics = "Unknown"
+
+[[params]]
+key = "wiping.tower_no_sparse_support_min_height"
+configKey = "TowerNoSparseSupportMinHeight"
+tomlKey = "tower_no_sparse_support_min_height"
+jsonKey = "tower_no_sparse_support_min_height"
+label = "离塔落点最小高出塔高（mm）"
+labelEn = "Minimum height above tower for leave landing (mm)"
+labelJa = "離塔着地の最小タワー高さ差 (mm)"
+labelTw = "離塔落點最小高出塔高（mm）"
+desc = "目标层顶比当前压缩擦料塔顶高出至少这么多毫米才插入阳台/回擦；高度接近时 Z 移动短且足够快，不需要插入（0 表示不限制）。"
+descEn = "Only insert the balcony/wipe when the target layer top is at least this many mm above the current compacted tower top; when close enough the short Z travel is fast enough without it (0 disables the limit)."
+descJa = "対象レイヤー上面が現在の圧縮タワー上面よりこの値以上高い場合にのみバルコニー/ワイプを挿入します（0 で無制限）。"
+descTw = "目標層頂比當前壓縮擦拭塔頂高出至少這麼多 mm 才插入陽台/回擦；高度接近時 Z 移動短且夠快，不需要插入（0 表示不限制）。"
+tomlComment = "离塔落点最小高出塔高 范围:0~100"
+valueType = "float"
+uiComponent = "number"
+defaultValue = 20.0
+scope = "universal"
+section = "wiping"
+layout = { "order" = 34.77, "sectionId" = "safety_advanced" }
+min = 0.0
+max = 100.0
+step = 0.5
+unit = "mm"
+parentKey = "wiping.have_wiping_components"
+showWhen = { "key" = "wiping.tower_no_sparse_support_purge", "op" = "eq", "value" = true }
+choices = []
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+zeroSemantics = "Unknown"
+
+[[params]]
 key = "wiping.tower_no_sparse_support_wipe_pick"
 configKey = "TowerNoSparseSupportWipePick"
 tomlKey = "tower_no_sparse_support_wipe_pick"

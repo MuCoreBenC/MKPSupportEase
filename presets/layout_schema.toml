@@ -198,6 +198,34 @@ id = "item_wiping_tower_no_sparse_support_purge"
 paramKey = "wiping.tower_no_sparse_support_purge"
 
 [[tabs.sections.items]]
+id = "item_wiping_tower_no_sparse_support_balcony"
+paramKey = "wiping.tower_no_sparse_support_balcony"
+
+[[tabs.sections.items]]
+id = "item_wiping_tower_no_sparse_support_balcony_layers"
+paramKey = "wiping.tower_no_sparse_support_balcony_layers"
+
+[[tabs.sections.items]]
+id = "item_wiping_tower_no_sparse_support_balcony_length"
+paramKey = "wiping.tower_no_sparse_support_balcony_length"
+
+[[tabs.sections.items]]
+id = "item_wiping_tower_no_sparse_support_balcony_inside"
+paramKey = "wiping.tower_no_sparse_support_balcony_inside"
+
+[[tabs.sections.items]]
+id = "item_wiping_tower_no_sparse_support_wipe_length"
+paramKey = "wiping.tower_no_sparse_support_wipe_length"
+
+[[tabs.sections.items]]
+id = "item_wiping_tower_no_sparse_support_wipe_inside"
+paramKey = "wiping.tower_no_sparse_support_wipe_inside"
+
+[[tabs.sections.items]]
+id = "item_wiping_tower_no_sparse_support_min_height"
+paramKey = "wiping.tower_no_sparse_support_min_height"
+
+[[tabs.sections.items]]
 id = "item_wiping_tower_no_sparse_support_wipe_pick"
 paramKey = "wiping.tower_no_sparse_support_wipe_pick"
 

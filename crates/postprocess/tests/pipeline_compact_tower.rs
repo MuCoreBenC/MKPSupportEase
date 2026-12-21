@@ -24,6 +24,8 @@ fn config_ir() -> Ir {
     let mut ir = postprocess::config::load(&path).expect("配置夹具可读");
     ir.tower.use_towers = true;
     ir.tower.no_sparse_layers = true;
+    // 夹具离塔层高度很低（0.8~9.2mm），显式关掉最低塔高差过滤；阈值另有用例验证。
+    ir.tower.no_sparse_support_min_height = 0.0;
     ir.wiping.outer_structure = "brim".to_string();
     ir.wiping.wiper_x = 20.0;
     ir.wiping.wiper_y = 20.0;
@@ -612,7 +614,7 @@ fn support_balcony_steps(text: &str) -> Vec<(f64, f64, usize)> {
         let mut ext_moves = 0usize;
         for l in lines.iter().skip(i + 1) {
             let t = l.trim();
-            if t == ";Support balcony step" || t.starts_with("G92 E") {
+            if t == ";Support balcony step" || (ext_moves > 0 && t.starts_with("; FEATURE:")) {
                 break;
             }
             if t.starts_with("G1 X")
@@ -623,6 +625,12 @@ fn support_balcony_steps(text: &str) -> Vec<(f64, f64, usize)> {
             {
                 min_x = min_x.min(x);
                 ext_moves += 1;
+            } else if ext_moves > 0
+                && t.starts_with("G1 E-")
+                && !t.contains('X')
+                && !t.contains('Y')
+            {
+                break;
             }
         }
         out.push((z, min_x, ext_moves));
@@ -649,7 +657,7 @@ fn support_balcony_builds_steps_and_wipes_on_top() {
     let steps = support_balcony_steps(&text);
     assert_eq!(steps.len(), 10);
     // 第一组：层 0.2..1.0 自下而上并排径向短臂 1..5 条（越上层横向越宽、外伸从
-    // 0.55 增到 1.83mm）；挤出段数：1 条臂=1 段，≥2 条=外侧 U(3 段)+内侧臂(i-2 段)=i+1。
+    // 0.55 增到配置长度 2.0mm）；挤出段数：1 条臂=1 段，≥2 条=外侧 U(3 段)+内侧臂(i-2)=i+1。
     let first: Vec<(f64, f64, usize)> = steps
         .iter()
         .copied()
@@ -658,7 +666,7 @@ fn support_balcony_builds_steps_and_wipes_on_top() {
     assert_eq!(first.len(), 5, "第一组台阶 z=0.2..1.0：{steps:?}");
     for (i, (z, min_x, ext_moves)) in first.iter().enumerate() {
         let want_z = 0.2 * (i + 1) as f64;
-        let reach = 0.55 + 0.32 * i as f64;
+        let reach = 0.55 + (2.0 - 0.55) * i as f64 / 4.0;
         let want_x = 90.0 - reach;
         assert!(
             (*z - want_z).abs() < 1e-4,
@@ -678,51 +686,58 @@ fn support_balcony_builds_steps_and_wipes_on_top() {
         );
     }
 
-    // 检查最底一层台阶块（1 条径向短臂）：从支撑体内 x=90.5 起笔穿过墙面(90)伸到 x=89.45。
+    // 检查最底一层台阶块（1 条径向短臂）：从支撑内 x=90.3 起笔穿过墙面(90)伸到 x=89.45。
     let at = text.find(";Support balcony step").expect("应有台阶");
-    let block: Vec<&str> = text[at..].lines().take(16).collect();
+    let block: Vec<&str> = text[at..].lines().take(14).collect();
     assert_eq!(block[0], ";Support balcony step");
-    assert_eq!(block[1], "; FEATURE: Support body");
-    assert_eq!(block[2], "G1 E-0.02000 F1800");
-    assert_eq!(block[3], "G1 Z0.9 F9000.0");
-    assert_eq!(block[4], "G1 X90.5 Y92.4 F9000.0");
-    assert_eq!(block[5], "G1 Z0.2 F9000.0");
-    assert_eq!(block[6], "G1 E0.02000 F1800");
-    assert!(block[7].starts_with("G1 X89.45 Y92.4 E"));
-    assert_eq!(block[8], "G1 E-0.02000 F1800");
-    assert_eq!(block[9], "G1 Z0.9 F9000.0");
-    assert_eq!(block[10], "G1 X62.0 Y50.0 F9000.0");
-    assert_eq!(block[11], "G1 Z0.2 F9000.0");
-    assert_eq!(block[12], "G1 E0.02000 F1800");
-    assert_eq!(block[13], "G92 E.5");
-    // 原支撑体特征行与走线不变。
-    assert_eq!(block[14], "; FEATURE: Support body");
-    assert_eq!(block[15], "G1 X90 Y90");
+    assert!(block[1].starts_with(";MKP: balcony step 1/1 z=0.2 arms=1 inside=0.3 reach=0.55"));
+    assert_eq!(block[2], "; FEATURE: Support body");
+    assert_eq!(block[3], "G1 X90.3 Y92.4 F9000.0");
+    assert_eq!(block[4], "G1 Z0.2 F9000.0");
+    assert_eq!(block[5], "G1 E.02 F1800");
+    assert!(block[6].starts_with("G1 X89.45 Y92.4 E"));
+    assert_eq!(block[7], "G1 E-.02 F1800");
+    assert_eq!(block[8], "G1 Z0.9 F9000.0");
+    assert_eq!(block[9], "G1 X62.0 Y50.0 F9000.0");
+    assert_eq!(block[10], "G1 Z0.2 F9000.0");
+    assert_eq!(block[11], "G1 E.02 F1800");
+    assert_eq!(block[12], "; FEATURE: Support body");
+    assert_eq!(block[13], "G1 X90 Y90");
+    assert!(
+        !text.lines().any(|l| l.starts_with("G92 E.5")),
+        "相对 E 不应写旧式 G92 还原"
+    );
 
-    // 顶层回擦：落在最顶层台阶（5 条臂，外缘 1.83mm）顶上。
+    // 顶层擦料线：起点在支撑内 x=90.3、终点在墙外 x=88.0（总长 0.3+2.0）。
     let at = text.find(";Support purge landing").expect("应有回擦");
-    let block: Vec<&str> = text[at..].lines().take(11).collect();
-    assert_eq!(
-        block,
-        vec![
-            ";Support purge landing",
-            "; FEATURE: Support body",
-            "G1 F9000.0",
-            "G1 X90.0 Y92.4 Z1.9",
-            "G1 Z1.2",
-            "G92 E0",
-            "G1 X88.17 Y92.4 E.02691 F12000.0",
-            "G1 E-0.02000 F1800",
-            "G1 X90.0 Y92.4 F9000.0",
-            "G1 Z1.9",
-            "G92 E92",
-        ],
-        "离塔层应在阳台顶上做短线回擦：{block:?}"
+    let block: Vec<&str> = text[at..].lines().take(12).collect();
+    assert_eq!(block[0], ";Support purge landing");
+    assert_eq!(block[1], "; FEATURE: Support body");
+    assert!(
+        block[2].contains("start=(90.3,92.4) end=(88.0,92.4)"),
+        "擦料线应从支撑内到墙外：{block:?}"
     );
     assert!(
-        ((90.0_f64 - 88.17).hypot(92.4 - 92.4) - 1.83).abs() < 0.01,
-        "顶层回擦应贴最顶层台阶外缘（约 1.83mm）"
+        block.iter().any(|l| l.starts_with("G1 X90.3 Y92.4 Z")),
+        "应先到支撑内起点：{block:?}"
     );
+    assert!(
+        block.contains(&"G1 Z1.2 F9000.0"),
+        "应降到目标层：{block:?}"
+    );
+    assert!(
+        block
+            .iter()
+            .any(|l| l.contains("G1 X88.0 Y92.4 E") && l.contains("F12000.0")),
+        "应挤到墙外终点：{block:?}"
+    );
+    assert!(
+        block
+            .iter()
+            .any(|l| l.starts_with("G1 X90.3 Y92.4 F9000.0")),
+        "应退回起点再抬 Z：{block:?}"
+    );
+    assert!(!block.iter().any(|l| l.starts_with("G92 E")));
     assert!(!block.iter().any(|l| l.contains("Support interface")));
 
     // 开关关闭（默认）逐字不插入；无支撑体 / 关闭无稀疏层也不插入。
@@ -781,6 +796,84 @@ fn with_support_lead_in(gcode: &str) -> String {
 }
 
 #[test]
+fn support_balcony_off_prints_only_single_wipe_line() {
+    let gcode = support_purge_gcode();
+    let mut ir = config_ir();
+    ir.tower.no_sparse_support_purge = true;
+    ir.tower.no_sparse_support_balcony = false;
+    ir.tower.no_sparse_support_wipe_length = 1.5;
+    ir.tower.no_sparse_support_wipe_inside = 0.4;
+    let res = run_with_ir("balcony-off", ir, &gcode, TowerRelocateModeIr::Auto)
+        .expect("自动档应找到安全位置");
+    let text = std::fs::read_to_string(&res.output_path).expect("读输出");
+    assert!(!text.contains(";Support balcony step"), "关阳台不应有台阶");
+    assert_eq!(text.matches(";Support purge landing").count(), 2);
+    let at = text.find(";Support purge landing").expect("应有回擦");
+    let block: Vec<&str> = text[at..].lines().take(12).collect();
+    assert!(
+        block[2].contains("start=(90.4,92.4) end=(88.5,92.4)"),
+        "单线也应按参数从支撑内起笔：{block:?}"
+    );
+    assert!(
+        block.iter().any(|l| l.starts_with("G1 X90.4 Y92.4 Z")),
+        "应到支撑内起点：{block:?}"
+    );
+    assert!(
+        block
+            .iter()
+            .any(|l| l.contains("G1 X88.5 Y92.4 E") && l.contains("F12000.0")),
+        "应向外挤到配置长度：{block:?}"
+    );
+    assert!(!block.iter().any(|l| l.starts_with("G92 E")));
+}
+
+#[test]
+fn support_balcony_custom_params_change_layers_length_and_inside() {
+    let gcode = support_purge_gcode();
+    let mut ir = config_ir();
+    ir.tower.no_sparse_support_purge = true;
+    ir.tower.no_sparse_support_balcony_layers = 3;
+    ir.tower.no_sparse_support_balcony_length = 2.0;
+    ir.tower.no_sparse_support_balcony_inside = 0.5;
+    ir.tower.no_sparse_support_wipe_length = 1.5;
+    ir.tower.no_sparse_support_wipe_inside = 0.4;
+    let res = run_with_ir("balcony-custom", ir, &gcode, TowerRelocateModeIr::Auto)
+        .expect("自动档应找到安全位置");
+    let text = std::fs::read_to_string(&res.output_path).expect("读输出");
+    assert_eq!(
+        text.matches(";Support balcony step").count(),
+        6,
+        "两个离塔层各按配置叠 3 层"
+    );
+    for needle in [
+        ";MKP: balcony step 1/1 z=0.6 arms=1 inside=0.5 reach=0.55",
+        ";MKP: balcony step 1/1 z=0.8 arms=2 inside=0.5 reach=1.275",
+        ";MKP: balcony step 1/1 z=1.0 arms=3 inside=0.5 reach=2.0",
+    ] {
+        assert!(text.contains(needle), "缺少参数化台阶注释 {needle}");
+    }
+    let at = text.find(";Support purge landing").expect("应有回擦");
+    let block: Vec<&str> = text[at..].lines().take(8).collect();
+    assert!(
+        block[2].contains("start=(90.4,92.4) end=(88.5,92.4)"),
+        "单线长度/内嵌应使用参数：{block:?}"
+    );
+}
+
+#[test]
+fn support_balcony_min_height_skips_low_layers() {
+    let gcode = support_purge_gcode();
+    let mut ir = config_ir();
+    ir.tower.no_sparse_support_purge = true;
+    ir.tower.no_sparse_support_min_height = 100.0;
+    let res = run_with_ir("balcony-min-height", ir, &gcode, TowerRelocateModeIr::Auto)
+        .expect("自动档应找到安全位置");
+    let text = std::fs::read_to_string(&res.output_path).expect("读输出");
+    assert!(!text.contains(";Support balcony step"));
+    assert!(!text.contains(";Support purge landing"));
+}
+
+#[test]
 fn support_balcony_inserts_before_support_lead_in() {
     let gcode = with_support_lead_in(&support_purge_gcode());
     let mut ir = config_ir();
@@ -799,41 +892,40 @@ fn support_balcony_inserts_before_support_lead_in() {
         .iter()
         .position(|l| *l == ";Support balcony step")
         .expect("首层应有台阶块");
-    let block_end = lines[block_start..]
+    // 原接近段已并入状态机：回抽/前缀/抬安全 Z 在台阶前，Mark 之后直接打台阶。
+    assert_eq!(lines[block_start - 4], "G1 E-.4 F1800");
+    assert_eq!(lines[block_start - 3], "M204 S10000");
+    assert_eq!(lines[block_start - 2], "G17");
+    assert_eq!(lines[block_start - 1], "G1 Z0.9 F9000.0");
+    assert!(lines[block_start + 1].starts_with(";MKP: balcony step 1/1"));
+    assert_eq!(lines[block_start + 2], "; FEATURE: Support body");
+    assert_eq!(lines[block_start + 3], "G1 X90.3 Y92.4 F9000.0");
+    assert_eq!(lines[block_start + 4], "G1 Z0.2 F9000.0");
+    assert_eq!(lines[block_start + 5], "G1 E.4 F1800");
+    assert!(lines[block_start + 6].starts_with("G1 X89.45 Y92.4 E"));
+    assert_eq!(lines[block_start + 7], "G1 E-.4 F1800");
+    assert_eq!(lines[block_start + 8], "G1 Z0.9 F9000.0");
+    // 最后一步直接到原支撑接近段目标 (90,90)、原降 Z、原恢复挤出，再原 FEATURE。
+    let arrival_at = lines
         .iter()
-        .position(|l| l.starts_with("G92 E"))
-        .map(|i| block_start + i)
-        .expect("台阶块应以 G92 E 收尾");
-    assert_eq!(
-        lines[block_start + 2],
-        "G1 E-.4 F1800",
-        "台阶块应沿用原支撑接近段的回抽量"
+        .position(|l| *l == "G1 X90.0 Y90.0 F9000.0")
+        .expect("应直接到原支撑接近点");
+    assert!(arrival_at > block_start);
+    assert_eq!(lines[arrival_at + 1], "G1 Z0.2");
+    assert_eq!(lines[arrival_at + 2], "G1 E.4 F1800");
+    assert_eq!(lines[arrival_at + 3], "; FEATURE: Support body");
+    assert!(
+        !lines.iter().any(|l| l.contains("G1 X90 Y90 Z0.6")),
+        "原接近段走线不应再残留：{lines:?}"
     );
     assert!(
-        lines[block_start..block_end].contains(&"G1 E.4 F1800"),
-        "台阶块内应用同等恢复挤出量再打印"
+        !lines.contains(&"G1 X62.0 Y50.0 F9000.0"),
+        "不应回上一特征终点：{lines:?}"
     );
     assert!(
-        !lines[..block_start]
-            .iter()
-            .any(|l| l.contains("G1 X90 Y90 Z0.6")),
-        "支撑接近走线应被移到台阶块之后：{lines:?}"
+        !lines.iter().any(|l| l.starts_with("G92 E")),
+        "相对 E 不应写多余 G92：{lines:?}"
     );
-    let lead: Vec<&str> = lines[block_end + 1..block_end + 8].to_vec();
-    assert_eq!(
-        lead,
-        vec![
-            "G1 E-.4 F1800",
-            "M204 S10000",
-            "G17",
-            "G3 Z0.6 I.1 J.1 P1 F42000",
-            "G1 X90 Y90 Z0.6",
-            "G1 Z0.2",
-            "G1 E.4 F1800",
-        ],
-        "被移出的接近段应原样接在台阶块后、原 FEATURE 前"
-    );
-    assert_eq!(lines[block_end + 8], "; FEATURE: Support body");
 }
 
 #[test]
@@ -850,7 +942,8 @@ fn support_balcony_also_accepts_bambu_support_feature() {
     assert!(text.contains(";Support purge landing"));
     let at = text.find(";Support purge landing").expect("回擦");
     let block: Vec<&str> = text[at..].lines().take(12).collect();
-    assert!(block.iter().any(|l| l.contains("G1 E-0.02000 F1800")));
+    assert!(block.iter().any(|l| l.starts_with(";MKP: leave wipe")));
+    assert!(block.iter().any(|l| l.starts_with("G1 E-")));
     assert!(!block.iter().any(|l| l.contains("Support interface")));
 }
 

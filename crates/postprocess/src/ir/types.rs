@@ -152,6 +152,28 @@ pub struct TowerIr {
     /// 只在 `no_sparse_layers` 开启时生效，旧 IR 缺键 = 关。
     #[serde(default)]
     pub no_sparse_support_purge: bool,
+    /// 是否在离塔层下方叠小阳台（`wiping.tower_no_sparse_support_balcony`）；
+    /// 关闭时只保留离塔单线。旧 IR 缺键 = 开。
+    #[serde(default = "default_no_sparse_support_balcony")]
+    pub no_sparse_support_balcony: bool,
+    /// 小阳台向下叠的层数（2~5）。旧 IR 缺键 = 5。
+    #[serde(default = "default_no_sparse_support_balcony_layers")]
+    pub no_sparse_support_balcony_layers: i64,
+    /// 小阳台最顶层外伸长度（mm）。旧 IR 缺键 = 2.0。
+    #[serde(default = "default_no_sparse_support_balcony_length")]
+    pub no_sparse_support_balcony_length: f64,
+    /// 小阳台每条径向臂向支撑内起笔长度（mm）。旧 IR 缺键 = 0.3。
+    #[serde(default = "default_no_sparse_support_balcony_inside")]
+    pub no_sparse_support_balcony_inside: f64,
+    /// 离塔单条回擦线向外长度（mm）。旧 IR 缺键 = 2.0。
+    #[serde(default = "default_no_sparse_support_wipe_length")]
+    pub no_sparse_support_wipe_length: f64,
+    /// 离塔单条回擦线向支撑内起笔长度（mm）。旧 IR 缺键 = 0.3。
+    #[serde(default = "default_no_sparse_support_wipe_inside")]
+    pub no_sparse_support_wipe_inside: f64,
+    /// 目标层高出当前压缩擦料塔顶多少 mm 才插入（默认 20.0）。
+    #[serde(default = "default_no_sparse_support_min_height")]
+    pub no_sparse_support_min_height: f64,
     /// 离塔回擦选点方式（`wiping.tower_no_sparse_support_wipe_pick`）：
     /// `near_large`（默认）/ `largest_outer` / `nearest`；旧 IR 缺键 = 默认。
     #[serde(default)]
@@ -220,6 +242,27 @@ fn default_leave_transfer_speed() -> f64 {
 }
 fn default_return_prime() -> f64 {
     0.4
+}
+fn default_no_sparse_support_balcony() -> bool {
+    true
+}
+fn default_no_sparse_support_balcony_layers() -> i64 {
+    5
+}
+fn default_no_sparse_support_balcony_length() -> f64 {
+    2.0
+}
+fn default_no_sparse_support_balcony_inside() -> f64 {
+    0.3
+}
+fn default_no_sparse_support_wipe_length() -> f64 {
+    2.0
+}
+fn default_no_sparse_support_wipe_inside() -> f64 {
+    0.3
+}
+fn default_no_sparse_support_min_height() -> f64 {
+    20.0
 }
 fn default_swap_spiral_accel() -> f64 {
     10000.0

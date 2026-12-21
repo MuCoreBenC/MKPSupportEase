@@ -15,36 +15,19 @@ use crate::gcode::math_round;
 use crate::postproc::compact_tower::CompactSchedule;
 use crate::postproc::disk::collision::Box4;
 use crate::postproc::pass1::arc_geom::{ParsedMotion, parse_motion};
-use crate::postproc::tower::{TOWER_FINAL_RETRACT, TOWER_FINAL_RETRACT_SPEED, TowerBBox};
+use crate::postproc::tower::TowerBBox;
 
-/// 每条径向臂从支撑墙中心线向内的起笔长度（穿进支撑体，保证粘连）。
-pub(super) const INNER_OVERLAP_MM: f64 = 0.50;
-pub(super) const LINE_SPACING_MM: f64 = 0.38;
-const LINE_WIDTH_MM: f64 = 0.42;
+/// 每条径向臂在墙外保留的最小起笔基准外伸（按配置长度从底层线性过渡到顶层）。
 const BASE_REACH_MM: f64 = 0.55;
-const STEP_REACH_MM: f64 = 0.32;
-const MAX_STEPS: usize = 5;
-const MIN_STEPS: usize = 2;
+pub(super) const LINE_SPACING_MM: f64 = 0.38;
+pub(super) const LINE_WIDTH_MM: f64 = 0.42;
+const MAX_LAYERS: usize = 5;
+const MIN_LAYERS: usize = 2;
 const MAX_SPAN_MM: f64 = 1.8;
-/// 最大台阶（满 5 层）外缘到墙点的距离。
-const MAX_REACH_MM: f64 = BASE_REACH_MM + (MAX_STEPS as f64 - 1.0) * STEP_REACH_MM;
-/// 最大台阶（满 5 层）并排臂的外侧半宽（含线宽）。
-const MAX_HALF_SPAN_MM: f64 =
-    (MAX_STEPS as f64 - 1.0) * 0.5 * LINE_SPACING_MM + LINE_WIDTH_MM * 0.5;
 /// 台阶实际 footprint 外再留的安全空域（侧向/前向）。
 const FOOTPRINT_CLEARANCE_MM: f64 = 0.90;
-const FOOTPRINT_HALF_MM: f64 = MAX_HALF_SPAN_MM + FOOTPRINT_CLEARANCE_MM;
 const OUTWARD_X_LO_MM: f64 = 0.35;
-const OUTWARD_X_HI_MM: f64 = MAX_REACH_MM + FOOTPRINT_CLEARANCE_MM;
-/// 非支撑特征（模型/支撑面/过渡/熨烫）从支撑内起笔点到墙外 footprint 都要避开。
-const MODEL_X_LO_MM: f64 = -INNER_OVERLAP_MM - 0.15;
-const INNER_LO_MM: f64 = -1.60;
 const INNER_HI_MM: f64 = -0.15;
-const INNER_HALF_MM: f64 = if MAX_HALF_SPAN_MM > 0.60 {
-    MAX_HALF_SPAN_MM
-} else {
-    0.60
-};
 const SAMPLE_STEP_MM: f64 = 0.4;
 const SMOOTH_WINDOW_MM: f64 = 2.4;
 const MAX_STEP_TURN_DEG: f64 = 15.0;
@@ -53,7 +36,6 @@ const WALL_NEAR_MM: f64 = 0.80;
 const WALL_ANGLE_SIN: f64 = 0.207_911_692_4; // sin(12°)
 /// 外侧开阔度探测：沿外法线前向扇形测到最近障碍的距离上限。
 const OPEN_PROBE_MAX_MM: f64 = 10.0;
-const OPEN_BEAM_HALF_MM: f64 = FOOTPRINT_HALF_MM;
 const MIN_OPEN_CLEARANCE_MM: f64 = 4.0;
 /// 阳台竖直邻域：上方和底台阶下方都要避开模型/支撑面。
 const ABOVE_WINDOW_MM: f64 = 0.8;
@@ -67,9 +49,86 @@ const WIPE_AVOID_HALF_MM: f64 = 0.35;
 const GRID_CELL_MM: f64 = 2.0;
 const GRID_MARGIN_MM: f64 = 0.9;
 
-/// 第 `line_count` 层（并排 `line_count` 条径向短臂）对应的最外端离墙距离。
-pub(super) fn step_reach(line_count: usize) -> f64 {
-    BASE_REACH_MM + (line_count.max(1) as f64 - 1.0) * STEP_REACH_MM
+/// 小阳台/回擦线的运行时可调参数（来自 `Ir.tower` 的无稀疏层落点字段）。
+#[derive(Debug, Clone, Copy)]
+pub(super) struct SupportParams {
+    pub balcony_enabled: bool,
+    pub layers: usize,
+    pub balcony_length: f64,
+    pub balcony_inside: f64,
+    pub wipe_length: f64,
+    pub wipe_inside: f64,
+    pub min_height: f64,
+}
+
+impl SupportParams {
+    pub fn from_tower(t: &crate::ir::TowerIr) -> Self {
+        let len_or = |v: f64, default: f64| {
+            if v > 0.0 { v.clamp(0.3, 3.0) } else { default }
+        };
+        Self {
+            balcony_enabled: t.no_sparse_support_balcony,
+            layers: t
+                .no_sparse_support_balcony_layers
+                .clamp(MIN_LAYERS as i64, MAX_LAYERS as i64) as usize,
+            balcony_length: len_or(t.no_sparse_support_balcony_length, 2.0),
+            balcony_inside: t.no_sparse_support_balcony_inside.clamp(0.0, 3.0),
+            wipe_length: len_or(t.no_sparse_support_wipe_length, 2.0),
+            wipe_inside: t.no_sparse_support_wipe_inside.clamp(0.0, 3.0),
+            min_height: t.no_sparse_support_min_height.max(0.0),
+        }
+    }
+}
+
+/// 由参数派生的候选空域检查范围（footprint 随层数/长度/内嵌深度动态变化）。
+#[derive(Debug, Clone, Copy)]
+struct Geometry {
+    footprint_half: f64,
+    outward_x_hi: f64,
+    model_x_lo: f64,
+    inner_lo: f64,
+    inner_half: f64,
+    open_beam_half: f64,
+}
+
+impl Geometry {
+    fn new(params: &SupportParams) -> Self {
+        let balcony_half = if params.balcony_enabled {
+            line_span_half(params.layers)
+        } else {
+            0.0
+        };
+        let max_half = balcony_half.max(LINE_WIDTH_MM * 0.5);
+        let max_reach = if params.balcony_enabled {
+            params.balcony_length.max(params.wipe_length)
+        } else {
+            params.wipe_length
+        };
+        let max_inside = if params.balcony_enabled {
+            params.balcony_inside.max(params.wipe_inside)
+        } else {
+            params.wipe_inside
+        };
+        let footprint_half = max_half + FOOTPRINT_CLEARANCE_MM;
+        Self {
+            footprint_half,
+            outward_x_hi: max_reach + FOOTPRINT_CLEARANCE_MM,
+            model_x_lo: -(max_inside + 0.15),
+            inner_lo: -(max_inside.max(1.6)),
+            inner_half: balcony_half.max(0.60),
+            open_beam_half: footprint_half,
+        }
+    }
+}
+
+/// 第 `line_count` 条臂（自下而上 1..=k）的外伸：底层取基准小外伸，顶层等于配置长度。
+fn step_reach_for(line_count: usize, total_layers: usize, top_reach: f64) -> f64 {
+    let k = total_layers.max(1);
+    let base = BASE_REACH_MM.min(top_reach);
+    if k <= 1 {
+        return top_reach;
+    }
+    base + (top_reach - base) * (line_count.max(1) as f64 - 1.0) / (k as f64 - 1.0)
 }
 
 /// 第 `j` 条臂在墙切线方向上的中心偏移（关于中心线对称）。
@@ -116,8 +175,12 @@ pub(super) struct BalconyStep {
     pub point: [f64; 2],
     pub normal: [f64; 2],
     pub tangent: [f64; 2],
-    /// 本层并排的沿墙短线数量（自下而上 1、2、3…）。
+    /// 本层并排的径向短臂数量（自下而上 1、2、3…）。
     pub line_count: usize,
+    /// 本层最外端离墙距离（mm，按配置长度逐层过渡）。
+    pub reach: f64,
+    /// 本层每条臂向支撑内起笔长度（mm，来自参数）。
+    pub inside: f64,
     pub flow_per_mm: f64,
 }
 
@@ -125,16 +188,6 @@ pub(super) struct BalconyStep {
 pub(super) struct BalconyPlan {
     pub steps_by_layer: HashMap<i64, Vec<BalconyStep>>,
     pub wipes_by_layer: HashMap<i64, WipeSegment>,
-}
-
-/// 回擦收尾的极小回抽（沿用离塔收尾口径）。
-pub(super) fn retract_line() -> String {
-    format!("G1 E-{TOWER_FINAL_RETRACT:.5} F{TOWER_FINAL_RETRACT_SPEED}")
-}
-
-/// 恢复回抽（与 [`retract_line`] 数额一致）。
-pub(super) fn unretract_line() -> String {
-    format!("G1 E{TOWER_FINAL_RETRACT:.5} F{TOWER_FINAL_RETRACT_SPEED}")
 }
 
 fn z_height_of(line: &str) -> Option<f64> {
@@ -562,6 +615,7 @@ fn model_zone_clear(
     p: [f64; 2],
     n: [f64; 2],
     t: [f64; 2],
+    geom: &Geometry,
     scratch: &mut Vec<u32>,
 ) -> bool {
     !segments_hit_zone_filter(
@@ -569,9 +623,9 @@ fn model_zone_clear(
         p,
         n,
         t,
-        MODEL_X_LO_MM,
-        OUTWARD_X_HI_MM,
-        FOOTPRINT_HALF_MM,
+        geom.model_x_lo,
+        geom.outward_x_hi,
+        geom.footprint_half,
         false,
         true,
         scratch,
@@ -606,9 +660,10 @@ fn inner_support_ok(
     p: [f64; 2],
     n: [f64; 2],
     t: [f64; 2],
+    geom: &Geometry,
     scratch: &mut Vec<u32>,
 ) -> bool {
-    let zone = zone_corners(p, n, t, INNER_LO_MM, INNER_HI_MM, INNER_HALF_MM);
+    let zone = zone_corners(p, n, t, geom.inner_lo, INNER_HI_MM, geom.inner_half);
     if extras_hit_zone(extras, &zone) {
         return false;
     }
@@ -617,9 +672,9 @@ fn inner_support_ok(
         p,
         n,
         t,
-        INNER_LO_MM,
+        geom.inner_lo,
         INNER_HI_MM,
-        INNER_HALF_MM,
+        geom.inner_half,
         true,
         scratch,
     )
@@ -632,6 +687,7 @@ fn footprint_free(
     p: [f64; 2],
     n: [f64; 2],
     t: [f64; 2],
+    geom: &Geometry,
     scratch: &mut Vec<u32>,
 ) -> bool {
     zone_free(
@@ -641,8 +697,8 @@ fn footprint_free(
         n,
         t,
         OUTWARD_X_LO_MM,
-        OUTWARD_X_HI_MM,
-        FOOTPRINT_HALF_MM,
+        geom.outward_x_hi,
+        geom.footprint_half,
         scratch,
     )
 }
@@ -656,6 +712,7 @@ fn above_layers_clear(
     p: [f64; 2],
     n: [f64; 2],
     t: [f64; 2],
+    geom: &Geometry,
     scratch: &mut Vec<u32>,
 ) -> bool {
     let mut j = ti + 1;
@@ -668,7 +725,7 @@ fn above_layers_clear(
         if layer.z > lz + ABOVE_WINDOW_MM {
             break;
         }
-        if !footprint_free(layer, &extras[j], p, n, t, scratch) {
+        if !footprint_free(layer, &extras[j], p, n, t, geom, scratch) {
             return false;
         }
         j += 1;
@@ -685,13 +742,14 @@ fn vertical_model_clear(
     p: [f64; 2],
     n: [f64; 2],
     t: [f64; 2],
+    geom: &Geometry,
     scratch: &mut Vec<u32>,
 ) -> bool {
     let z_lo = z_bottom - BELOW_WINDOW_MM;
     let z_hi = lz + ABOVE_WINDOW_MM;
     let mut j = layers.partition_point(|layer| layer.z < z_lo - 1e-6);
     while j < layers.len() && layers[j].z <= z_hi + 1e-6 {
-        if !model_zone_clear(&layers[j], p, n, t, scratch) {
+        if !model_zone_clear(&layers[j], p, n, t, geom, scratch) {
             return false;
         }
         j += 1;
@@ -705,10 +763,12 @@ fn forward_clearance(
     p: [f64; 2],
     n: [f64; 2],
     t: [f64; 2],
+    geom: &Geometry,
     scratch: &mut Vec<u32>,
 ) -> f64 {
     let x_start = OUTWARD_X_LO_MM;
-    let corners = zone_corners(p, n, t, x_start, OPEN_PROBE_MAX_MM, OPEN_BEAM_HALF_MM);
+    let beam_half = geom.open_beam_half;
+    let corners = zone_corners(p, n, t, x_start, OPEN_PROBE_MAX_MM, beam_half);
     let mut minx = f64::INFINITY;
     let mut miny = f64::INFINITY;
     let mut maxx = f64::NEG_INFINITY;
@@ -735,12 +795,12 @@ fn forward_clearance(
         let dy = y1 - y0;
         let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
         if dy.abs() < 1e-12 {
-            if y0.abs() > OPEN_BEAM_HALF_MM {
+            if y0.abs() > beam_half {
                 continue;
             }
         } else {
-            let ta = (-OPEN_BEAM_HALF_MM - y0) / dy;
-            let tb = (OPEN_BEAM_HALF_MM - y0) / dy;
+            let ta = (-beam_half - y0) / dy;
+            let tb = (beam_half - y0) / dy;
             lo = lo.max(ta.min(tb));
             hi = hi.min(ta.max(tb));
             if lo > hi {
@@ -772,11 +832,12 @@ fn outward_openness(
     p: [f64; 2],
     n: [f64; 2],
     t: [f64; 2],
+    geom: &Geometry,
     scratch: &mut Vec<u32>,
 ) -> f64 {
-    let mut best = forward_clearance(&layers[ti], p, n, t, scratch);
+    let mut best = forward_clearance(&layers[ti], p, n, t, geom, scratch);
     for &idx in step_indices {
-        best = best.min(forward_clearance(&layers[idx], p, n, t, scratch));
+        best = best.min(forward_clearance(&layers[idx], p, n, t, geom, scratch));
     }
     let mut j = ti + 1;
     while j < layers.len() {
@@ -788,7 +849,7 @@ fn outward_openness(
         if layer.z > lz + ABOVE_WINDOW_MM {
             break;
         }
-        best = best.min(forward_clearance(layer, p, n, t, scratch));
+        best = best.min(forward_clearance(layer, p, n, t, geom, scratch));
         j += 1;
     }
     best
@@ -969,9 +1030,17 @@ fn environment_ok(
     t: [f64; 2],
     printable: &Box4,
     tower: &TowerBBox,
+    geom: &Geometry,
     scratch: &mut Vec<u32>,
 ) -> bool {
-    let zone = zone_corners(p, n, t, OUTWARD_X_LO_MM, OUTWARD_X_HI_MM, FOOTPRINT_HALF_MM);
+    let zone = zone_corners(
+        p,
+        n,
+        t,
+        OUTWARD_X_LO_MM,
+        geom.outward_x_hi,
+        geom.footprint_half,
+    );
     for c in &zone {
         if c[0] < printable.x_min + PRINTABLE_MARGIN_MM
             || c[0] > printable.x_max - PRINTABLE_MARGIN_MM
@@ -1011,17 +1080,17 @@ fn environment_ok(
         n,
         t,
         OUTWARD_X_LO_MM,
-        OUTWARD_X_HI_MM,
-        FOOTPRINT_HALF_MM,
+        geom.outward_x_hi,
+        geom.footprint_half,
         false,
         scratch,
     ) {
         return false;
     }
-    if !model_zone_clear(layer, p, n, t, scratch) {
+    if !model_zone_clear(layer, p, n, t, geom, scratch) {
         return false;
     }
-    inner_support_ok(layer, extras, p, n, t, scratch)
+    inner_support_ok(layer, extras, p, n, t, geom, scratch)
 }
 
 struct Feasible {
@@ -1031,7 +1100,8 @@ struct Feasible {
     n: [f64; 2],
     t: [f64; 2],
     k: usize,
-    steps: Vec<(usize, f64, usize)>, // (layer_idx, z, line_count)
+    /// (layer_idx, z, line_count, reach)
+    steps: Vec<(usize, f64, usize, f64)>,
 }
 
 fn find_balcony_steps(
@@ -1043,44 +1113,48 @@ fn find_balcony_steps(
     n: [f64; 2],
     t: [f64; 2],
     turn: f64,
+    params: &SupportParams,
+    geom: &Geometry,
     scratch: &mut Vec<u32>,
 ) -> Option<Feasible> {
     let mut steps: Vec<(usize, f64)> = Vec::new();
-    let mut j = 1usize;
-    while ti >= j && steps.len() < MAX_STEPS {
-        let low_idx = ti - j;
-        let low = layers.get(low_idx)?;
-        if lz - low.z > MAX_SPAN_MM {
-            break;
-        }
-        if !wall_near(low, p, t, scratch) {
+    if params.balcony_enabled {
+        let mut j = 1usize;
+        while ti >= j && steps.len() < params.layers {
+            let low_idx = ti - j;
+            let low = layers.get(low_idx)?;
+            if lz - low.z > MAX_SPAN_MM {
+                break;
+            }
+            if !wall_near(low, p, t, scratch) {
+                j += 1;
+                continue;
+            }
+            if !footprint_free(low, &extras[low_idx], p, n, t, geom, scratch) {
+                break;
+            }
+            if !model_zone_clear(low, p, n, t, geom, scratch) {
+                break;
+            }
+            if !inner_support_ok(low, &extras[low_idx], p, n, t, geom, scratch) {
+                break;
+            }
+            steps.push((low_idx, low.z));
             j += 1;
-            continue;
         }
-        if !footprint_free(low, &extras[low_idx], p, n, t, scratch) {
-            break;
+        if steps.len() < MIN_LAYERS {
+            return None;
         }
-        if !model_zone_clear(low, p, n, t, scratch) {
-            break;
-        }
-        if !inner_support_ok(low, &extras[low_idx], p, n, t, scratch) {
-            break;
-        }
-        steps.push((low_idx, low.z));
-        j += 1;
     }
-    if steps.len() < MIN_STEPS {
+    if !above_layers_clear(layers, extras, ti, lz, p, n, t, geom, scratch) {
         return None;
     }
-    if !above_layers_clear(layers, extras, ti, lz, p, n, t, scratch) {
-        return None;
-    }
-    let z_bottom = steps.last()?.1;
-    if !vertical_model_clear(layers, lz, z_bottom, p, n, t, scratch) {
+    let z_bottom = steps.last().map(|&(_, z)| z).unwrap_or(lz);
+    if !vertical_model_clear(layers, lz, z_bottom, p, n, t, geom, scratch) {
         return None;
     }
     let step_indices: Vec<usize> = steps.iter().map(|&(li, _)| li).collect();
-    let openness = outward_openness(layers, ti, lz, &step_indices, p, n, t, scratch);
+    let openness = outward_openness(layers, ti, lz, &step_indices, p, n, t, geom, scratch);
     if openness < MIN_OPEN_CLEARANCE_MM {
         return None;
     }
@@ -1088,7 +1162,11 @@ fn find_balcony_steps(
     let out_steps = steps
         .iter()
         .enumerate()
-        .map(|(idx, &(li, sz))| (li, sz, k - idx))
+        .map(|(idx, &(li, sz))| {
+            let line_count = k - idx;
+            let reach = step_reach_for(line_count, k, params.balcony_length);
+            (li, sz, line_count, reach)
+        })
         .collect();
     Some(Feasible {
         openness,
@@ -1111,22 +1189,25 @@ fn feasible_better(a: &Feasible, b: &Feasible) -> bool {
         .is_lt()
 }
 
-/// 预规划所有离塔层的阳台台阶与顶层回擦。
+/// 预规划所有离塔层的阳台台阶与回擦线。
 pub(super) fn build_balcony_plan(
     lines: &[String],
     compact: &CompactSchedule,
     printable: &Box4,
     tower: &TowerBBox,
+    params: &SupportParams,
 ) -> BalconyPlan {
     let (layers, z_index) = parse_layers(lines);
     let mut plan = BalconyPlan::default();
     if layers.is_empty() {
         return plan;
     }
+    let geom = Geometry::new(params);
     let mut extras: Vec<Vec<[[f64; 2]; 4]>> = vec![Vec::new(); layers.len()];
     let mut scratch: Vec<u32> = Vec::new();
     let targets: Vec<(usize, f64)> = compact
         .retained_after_base()
+        .filter(|cl| cl.top_z - cl.tower_top_z + 1e-6 >= params.min_height)
         .filter_map(|cl| {
             z_index
                 .get(&z_key(cl.top_z))
@@ -1163,6 +1244,7 @@ pub(super) fn build_balcony_plan(
                             t,
                             printable,
                             tower,
+                            &geom,
                             &mut scratch,
                         ) {
                             continue;
@@ -1176,6 +1258,8 @@ pub(super) fn build_balcony_plan(
                             n,
                             t,
                             turn,
+                            params,
+                            &geom,
                             &mut scratch,
                         ) {
                             feasible.push(f);
@@ -1196,21 +1280,24 @@ pub(super) fn build_balcony_plan(
             continue;
         };
         let flow_target = target_layer.support_flow;
-        let top_reach = step_reach(best.k);
+        let wipe_start = [
+            best.p[0] - best.n[0] * params.wipe_inside,
+            best.p[1] - best.n[1] * params.wipe_inside,
+        ];
         let wipe_end = [
-            best.p[0] + best.n[0] * top_reach,
-            best.p[1] + best.n[1] * top_reach,
+            best.p[0] + best.n[0] * params.wipe_length,
+            best.p[1] + best.n[1] * params.wipe_length,
         ];
         plan.wipes_by_layer.insert(
             z_key(lz),
             WipeSegment {
-                start: best.p,
+                start: wipe_start,
                 end: wipe_end,
                 layer_z: lz,
-                purge_e: math_round(flow_target * top_reach, 5),
+                purge_e: math_round(flow_target * (params.wipe_inside + params.wipe_length), 5),
             },
         );
-        for &(li, sz, line_count) in &best.steps {
+        for &(li, sz, line_count, reach) in &best.steps {
             let flow = layers[li].support_flow;
             plan.steps_by_layer
                 .entry(z_key(sz))
@@ -1221,14 +1308,16 @@ pub(super) fn build_balcony_plan(
                     normal: best.n,
                     tangent: best.t,
                     line_count,
+                    reach,
+                    inside: params.balcony_inside,
                     flow_per_mm: flow,
                 });
             extras[li].push(zone_corners(
                 best.p,
                 best.n,
                 best.t,
-                -INNER_OVERLAP_MM,
-                step_reach(line_count),
+                -params.balcony_inside,
+                reach,
                 line_span_half(line_count) + 0.30,
             ));
         }
@@ -1236,8 +1325,8 @@ pub(super) fn build_balcony_plan(
             best.p,
             best.n,
             best.t,
-            0.0,
-            top_reach,
+            -params.wipe_inside,
+            params.wipe_length,
             WIPE_AVOID_HALF_MM,
         ));
     }
@@ -1367,23 +1456,35 @@ mod tests {
         }
     }
 
+    fn default_params() -> SupportParams {
+        SupportParams {
+            balcony_enabled: true,
+            layers: 5,
+            balcony_length: 2.0,
+            balcony_inside: 0.3,
+            wipe_length: 2.0,
+            wipe_inside: 0.3,
+            min_height: 0.0,
+        }
+    }
+
     #[test]
     fn plans_balcony_steps_and_top_wipe() {
         let lines = fixture_lines(Extra::None);
         let layers: Vec<f64> = (1..=10).map(|i| i as f64 * 0.2).collect();
         let schedule = schedule_with_target(&layers, 1.2);
-        let plan = build_balcony_plan(&lines, &schedule, &box4(), &tower());
+        let params = default_params();
+        let plan = build_balcony_plan(&lines, &schedule, &box4(), &tower(), &params);
         let wipe = plan
             .wipes_by_layer
             .get(&z_key(1.2))
-            .expect("目标层应有顶层回擦");
+            .expect("目标层应有回擦线");
         let len = (wipe.end[0] - wipe.start[0]).hypot(wipe.end[1] - wipe.start[1]);
         assert!(
-            (len - step_reach(5)).abs() < 0.01,
-            "顶层回擦应等于最顶层台阶外缘：{len} vs {}",
-            step_reach(5)
+            (len - (params.wipe_inside + params.wipe_length)).abs() < 0.01,
+            "回擦线总长应=内嵌+外伸：{len}"
         );
-        // 下方 5 层 0.2..1.0 各有一级台阶，自下而上并排短线 1、2、3、4、5 条。
+        // 下方 5 层 0.2..1.0 各有一级台阶；自下而上线数 1..5、外伸从底到配置长度。
         for (i, z) in (1..=5).map(|i| (i, i as f64 * 0.2)) {
             let steps = plan
                 .steps_by_layer
@@ -1391,6 +1492,13 @@ mod tests {
                 .unwrap_or_else(|| panic!("z={z} 应有台阶"));
             assert_eq!(steps.len(), 1);
             assert_eq!(steps[0].line_count, i);
+            assert!((steps[0].inside - params.balcony_inside).abs() < 1e-9);
+            let want_reach = step_reach_for(i, 5, params.balcony_length);
+            assert!(
+                (steps[0].reach - want_reach).abs() < 1e-9,
+                "z={z} reach={} 期望 {want_reach}",
+                steps[0].reach
+            );
         }
         assert_eq!(plan.steps_by_layer.len(), 5);
     }
@@ -1399,11 +1507,80 @@ mod tests {
     fn needs_at_least_two_lower_support_layers() {
         let lines = fixture_lines(Extra::None);
         let layers: Vec<f64> = (1..=10).map(|i| i as f64 * 0.2).collect();
-        // 目标层 0.4 下面只有一层 0.2，凑不够 2 层 → 不规划。
+        // 目标层 0.4 下面只有一层 0.2，开阳台凑不够 2 层 → 不规划。
         let schedule = schedule_with_target(&layers, 0.4);
-        let plan = build_balcony_plan(&lines, &schedule, &box4(), &tower());
+        let plan = build_balcony_plan(&lines, &schedule, &box4(), &tower(), &default_params());
         assert!(plan.wipes_by_layer.is_empty());
         assert!(plan.steps_by_layer.is_empty());
+    }
+
+    #[test]
+    fn balcony_off_plans_only_single_wipe_without_lower_layers() {
+        let lines = fixture_lines(Extra::None);
+        let layers: Vec<f64> = (1..=10).map(|i| i as f64 * 0.2).collect();
+        let schedule = schedule_with_target(&layers, 0.4);
+        let params = SupportParams {
+            balcony_enabled: false,
+            balcony_inside: 0.0,
+            wipe_length: 1.5,
+            wipe_inside: 0.4,
+            ..default_params()
+        };
+        let plan = build_balcony_plan(&lines, &schedule, &box4(), &tower(), &params);
+        assert!(plan.steps_by_layer.is_empty());
+        let wipe = plan
+            .wipes_by_layer
+            .get(&z_key(0.4))
+            .expect("关阳台后即使没有下层支撑也应规划单线");
+        let len = (wipe.end[0] - wipe.start[0]).hypot(wipe.end[1] - wipe.start[1]);
+        assert!((len - 1.9).abs() < 0.01, "单线总长=0.4+1.5：{len}");
+    }
+
+    #[test]
+    fn custom_balcony_layers_and_length_are_respected() {
+        let lines = fixture_lines(Extra::None);
+        let layers: Vec<f64> = (1..=10).map(|i| i as f64 * 0.2).collect();
+        let schedule = schedule_with_target(&layers, 1.2);
+        let params = SupportParams {
+            layers: 3,
+            balcony_length: 2.0,
+            balcony_inside: 0.5,
+            wipe_length: 1.5,
+            wipe_inside: 0.4,
+            ..default_params()
+        };
+        let plan = build_balcony_plan(&lines, &schedule, &box4(), &tower(), &params);
+        assert_eq!(plan.steps_by_layer.len(), 3);
+        for (i, z) in (1..=3).map(|i| (i, i as f64 * 0.2 + 0.4)) {
+            let step = &plan.steps_by_layer[&z_key(z)][0];
+            assert_eq!(step.line_count, i);
+            assert!((step.inside - 0.5).abs() < 1e-9);
+            assert!((step.reach - step_reach_for(i, 3, 2.0)).abs() < 1e-9);
+        }
+        let wipe = &plan.wipes_by_layer[&z_key(1.2)];
+        let len = (wipe.end[0] - wipe.start[0]).hypot(wipe.end[1] - wipe.start[1]);
+        assert!((len - 1.9).abs() < 0.01);
+    }
+
+    #[test]
+    fn skips_layers_close_to_compacted_tower_height() {
+        let lines = fixture_lines(Extra::None);
+        let layers: Vec<f64> = (1..=10).map(|i| i as f64 * 0.2).collect();
+        let schedule = schedule_with_target(&layers, 1.2);
+        let params = SupportParams {
+            min_height: 20.0,
+            ..default_params()
+        };
+        let plan = build_balcony_plan(&lines, &schedule, &box4(), &tower(), &params);
+        assert!(plan.wipes_by_layer.is_empty());
+        assert!(plan.steps_by_layer.is_empty());
+
+        let params = SupportParams {
+            min_height: 1.2,
+            ..default_params()
+        };
+        let plan = build_balcony_plan(&lines, &schedule, &box4(), &tower(), &params);
+        assert!(plan.wipes_by_layer.contains_key(&z_key(1.2)));
     }
 
     #[test]
@@ -1411,7 +1588,7 @@ mod tests {
         let lines = fixture_lines(Extra::BlockLeftWall);
         let layers: Vec<f64> = (1..=10).map(|i| i as f64 * 0.2).collect();
         let schedule = schedule_with_target(&layers, 1.2);
-        let plan = build_balcony_plan(&lines, &schedule, &box4(), &tower());
+        let plan = build_balcony_plan(&lines, &schedule, &box4(), &tower(), &default_params());
         let wipe = plan
             .wipes_by_layer
             .get(&z_key(1.2))
@@ -1435,7 +1612,7 @@ mod tests {
         let lines = fixture_lines(Extra::ModelAboveLeft);
         let layers: Vec<f64> = (1..=10).map(|i| i as f64 * 0.2).collect();
         let schedule = schedule_with_target(&layers, 1.2);
-        let plan = build_balcony_plan(&lines, &schedule, &box4(), &tower());
+        let plan = build_balcony_plan(&lines, &schedule, &box4(), &tower(), &default_params());
         let wipe = plan
             .wipes_by_layer
             .get(&z_key(1.2))
@@ -1479,7 +1656,7 @@ mod tests {
         }
         let layers = vec![0.2, 0.4, 0.6, 0.8, 1.0, 1.1, 1.2, 1.4, 1.6, 1.8, 2.0];
         let schedule = schedule_with_target(&layers, 1.2);
-        let plan = build_balcony_plan(&lines, &schedule, &box4(), &tower());
+        let plan = build_balcony_plan(&lines, &schedule, &box4(), &tower(), &default_params());
         let wipe = plan
             .wipes_by_layer
             .get(&z_key(1.2))

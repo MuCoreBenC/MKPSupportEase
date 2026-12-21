@@ -2,7 +2,7 @@
 # variant: standard
 # preset_tag: unpublished
 # schema_version: 2
-# generated_at: 2026-12-21T22:46:26+08:00
+# generated_at: 2026-12-22T03:09:18+08:00
 
 [toolhead]
 # 落笔 G-code
@@ -119,7 +119,14 @@ tower_glue_layer_speed = 35 # 涂胶面层速度
 tower_leave_transfer_speed = 700 # 离塔中转速度(mm/s)
 tower_leave_wipe_speed = 80 # 离塔回抽速度(mm/s)
 tower_no_sparse_layers = false # 擦料塔无稀疏层（实验性）
+tower_no_sparse_support_balcony = true # 无稀疏层离塔叠小阳台
+tower_no_sparse_support_balcony_inside = 0.3 # 小阳台向支撑内起笔长度 范围:0~3
+tower_no_sparse_support_balcony_layers = 5 # 小阳台层数 范围:2~5
+tower_no_sparse_support_balcony_length = 2 # 小阳台外伸长度 范围:0.3~3
+tower_no_sparse_support_min_height = 20 # 离塔落点最小高出塔高 范围:0~100
 tower_no_sparse_support_purge = false # 无稀疏层离塔落点优化（实验性）
+tower_no_sparse_support_wipe_inside = 0.3 # 离塔擦料线向支撑内起笔长度 范围:0~3
+tower_no_sparse_support_wipe_length = 2 # 离塔擦料线外伸长度 范围:0.3~3
 tower_no_sparse_support_wipe_pick = "near_large" # 无稀疏层离塔回擦选点方式（实验性）
 tower_pen_wipe_interval = 5 # 擦笔间隔层数 范围:1~50
 tower_pen_wipe_mode = "off" # 擦笔模式(off/auto/custom)

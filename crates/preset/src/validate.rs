@@ -214,6 +214,19 @@ pub fn config_value(cfg: &TomlConfig, config_key: &str) -> Option<ConfigVal> {
         "TowerSmoothTransition" => ConfigVal::Bool(w.tower_smooth_transition),
         "TowerNoSparseLayers" => ConfigVal::Bool(w.tower_no_sparse_layers),
         "TowerNoSparseSupportPurge" => ConfigVal::Bool(w.tower_no_sparse_support_purge),
+        "TowerNoSparseSupportBalcony" => ConfigVal::Bool(w.tower_no_sparse_support_balcony),
+        "TowerNoSparseSupportBalconyLayers" => {
+            ConfigVal::I64(w.tower_no_sparse_support_balcony_layers)
+        }
+        "TowerNoSparseSupportBalconyLength" => {
+            ConfigVal::F64(w.tower_no_sparse_support_balcony_length)
+        }
+        "TowerNoSparseSupportBalconyInside" => {
+            ConfigVal::F64(w.tower_no_sparse_support_balcony_inside)
+        }
+        "TowerNoSparseSupportWipeLength" => ConfigVal::F64(w.tower_no_sparse_support_wipe_length),
+        "TowerNoSparseSupportWipeInside" => ConfigVal::F64(w.tower_no_sparse_support_wipe_inside),
+        "TowerNoSparseSupportMinHeight" => ConfigVal::F64(w.tower_no_sparse_support_min_height),
         "TowerNoSparseSupportWipePick" => {
             ConfigVal::Str(w.tower_no_sparse_support_wipe_pick.clone())
         }
@@ -421,6 +434,58 @@ mod tests {
         zero_wiper.wiping.wiper_x = 0.0;
         validate_config(&zero_wiper).expect("wiper_x = 0 与今天一致：第一层不管");
         validate_against_registry(&zero_wiper, &reg, "A1", None).expect("零值豁免");
+    }
+
+    #[test]
+    fn tower_no_sparse_support_new_params_ranges_from_registry() {
+        let reg = load_param_registry();
+        let cfg = cfg_from(
+            "tower_no_sparse_support_balcony = true\n\
+             tower_no_sparse_support_balcony_layers = 3\n\
+             tower_no_sparse_support_balcony_length = 2.0\n\
+             tower_no_sparse_support_balcony_inside = 0.3\n\
+             tower_no_sparse_support_wipe_length = 2.0\n\
+             tower_no_sparse_support_wipe_inside = 0.3\n\
+             tower_no_sparse_support_min_height = 20.0\n",
+        );
+        validate_against_registry(&cfg, &reg, "A1", None).expect("边界内参数应通过");
+
+        let mut bad = cfg_from("");
+        bad.wiping.tower_no_sparse_support_balcony_layers = 6;
+        assert_eq!(
+            msg(validate_against_registry(&bad, &reg, "A1", None).unwrap_err()),
+            "param wiping.tower_no_sparse_support_balcony_layers value 6 is out of range [2, 5]"
+        );
+        let mut bad = cfg_from("");
+        bad.wiping.tower_no_sparse_support_balcony_length = 3.1;
+        assert_eq!(
+            msg(validate_against_registry(&bad, &reg, "A1", None).unwrap_err()),
+            "param wiping.tower_no_sparse_support_balcony_length value 3.1 is out of range [0.3, 3]"
+        );
+        let mut bad = cfg_from("");
+        bad.wiping.tower_no_sparse_support_balcony_inside = -0.1;
+        assert_eq!(
+            msg(validate_against_registry(&bad, &reg, "A1", None).unwrap_err()),
+            "param wiping.tower_no_sparse_support_balcony_inside value -0.1 is out of range [0, 3]"
+        );
+        let mut bad = cfg_from("");
+        bad.wiping.tower_no_sparse_support_wipe_length = 0.2;
+        assert!(
+            validate_against_registry(&bad, &reg, "A1", None).is_err(),
+            "擦料线长度低于 0.3 应被拒"
+        );
+        let mut bad = cfg_from("");
+        bad.wiping.tower_no_sparse_support_wipe_inside = 3.1;
+        assert!(
+            validate_against_registry(&bad, &reg, "A1", None).is_err(),
+            "擦料线内嵌超过 3 应被拒"
+        );
+        let mut bad = cfg_from("");
+        bad.wiping.tower_no_sparse_support_min_height = 101.0;
+        assert!(
+            validate_against_registry(&bad, &reg, "A1", None).is_err(),
+            "最小高出塔高超过 100 应被拒"
+        );
     }
 
     /// 原来第一层写死区间的那 5 个键，现在由**注册表**拦 —— 断言的是「拦得住」，换的是「谁拦的」。

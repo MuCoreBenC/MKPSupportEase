@@ -14,6 +14,7 @@
 )]
 
 mod revitalization;
+mod support_machine;
 mod support_wipe;
 
 use std::collections::{HashMap, VecDeque};
@@ -54,19 +55,6 @@ pub const TOWER_COLLISION_MAX_KEEP_LAYERS: i64 = 20;
 pub(crate) const TOWER_COLLISION_TARGET_Z_RANGE: f64 = 0.8;
 pub(crate) const TOWER_HEIGHT_COMP_OFFSET: f64 = 2.0;
 
-fn line_xy(line: &str) -> Option<[f64; 2]> {
-    let mut x = None;
-    let mut y = None;
-    for tok in line.split_whitespace() {
-        if let Some(v) = tok.strip_prefix('X') {
-            x = v.parse::<f64>().ok();
-        } else if let Some(v) = tok.strip_prefix('Y') {
-            y = v.parse::<f64>().ok();
-        }
-    }
-    x.zip(y).map(|(x, y)| [x, y])
-}
-
 /// 离塔落点只认支撑体：Bambu 官方输出写 `Support`，部分别的切片器写 `Support body`；
 /// `Support interface` / `Support transition` / `Support ironing` / `Ironing` 全部排除。
 fn is_support_purge_feature(trimmed: &str) -> bool {
@@ -74,286 +62,6 @@ fn is_support_purge_feature(trimmed: &str) -> bool {
         .strip_prefix("; FEATURE:")
         .or_else(|| trimmed.strip_prefix(";FEATURE:"));
     rest.is_some_and(|rest| matches!(rest.trim(), "Support" | "Support body"))
-}
-
-/// 从最近写出的行里恢复切片器的绝对 E 坐标：G92 优先，其次最近的带 E 运动。
-fn saved_absolute_e(recent: &VecDeque<String>) -> f64 {
-    for line in recent.iter().rev() {
-        let t = line.trim();
-        if t.starts_with("G92") {
-            if let Some(&e) = num_strip(t).first() {
-                return e;
-            }
-        }
-        if let Some(e) = crate::gcode::get_e_value(t) {
-            return e;
-        }
-    }
-    0.0
-}
-
-/// 在支撑体外缘写一段外伸回擦：去程少量挤出、极小回抽、沿原路退回、抬安全 Z，
-/// 随后把绝对 E 坐标还给切片器原值。
-fn write_support_wipe(ctx: &mut Ctx, seg: &support_wipe::WipeSegment, safe_z: f64) {
-    let saved_e = saved_absolute_e(&ctx.recent_lines);
-    let travel_f = ctx.ir_data.machine.travel_speed * MM_PER_MINUTE;
-    let print_f = if ctx.ir_data.machine.support_interface_speed > 0.0 {
-        ctx.ir_data.machine.support_interface_speed * MM_PER_MINUTE
-    } else {
-        ctx.ir_data.wiping.tower_print_speed * MM_PER_MINUTE
-    };
-    let fx = crate::gcode::format_float(seg.start[0]);
-    let fy = crate::gcode::format_float(seg.start[1]);
-    ctx.write_line(";Support purge landing");
-    ctx.write_line("; FEATURE: Support body");
-    ctx.write_line(&format!("G1 F{}", format_speed(travel_f)));
-    ctx.write_line(&format!("G1 X{fx} Y{fy} Z{}", format_z(safe_z)));
-    ctx.write_line(&format!("G1 Z{}", format_z(seg.layer_z)));
-    ctx.write_line("G92 E0");
-    ctx.write_line(&format!(
-        "G1 X{} Y{} E{} F{}",
-        crate::gcode::format_float(seg.end[0]),
-        crate::gcode::format_float(seg.end[1]),
-        crate::gcode::format_e_value(seg.purge_e),
-        format_speed(print_f)
-    ));
-    ctx.write_line(&support_wipe::retract_line());
-    ctx.write_line(&format!("G1 X{fx} Y{fy} F{}", format_speed(travel_f)));
-    ctx.write_line(&format!("G1 Z{}", format_z(safe_z)));
-    ctx.write_line(&format!("G92 E{}", crate::gcode::format_e_value(saved_e)));
-}
-
-/// 最近一条带 XY 的移动行终点（用于把插入块结束后喷嘴送回原特征起点）。
-fn last_xy_from_recent(recent: &VecDeque<String>) -> Option<[f64; 2]> {
-    for line in recent.iter().rev() {
-        let t = line.trim();
-        if t.starts_with("G0 ")
-            || t.starts_with("G1 ")
-            || t.starts_with("G2 ")
-            || t.starts_with("G3 ")
-        {
-            if let Some(xy) = line_xy(t) {
-                return Some(xy);
-            }
-        }
-    }
-    None
-}
-
-const SUPPORT_LEAD_IN_SCAN_LIMIT: usize = 24;
-
-fn is_pure_e_line(t: &str) -> Option<f64> {
-    let starts = t.starts_with("G1 E") || t.starts_with("G1E");
-    if starts && !t.contains('X') && !t.contains('Y') {
-        return crate::gcode::get_e_value(t);
-    }
-    None
-}
-
-fn is_support_lead_in_line(line: &str) -> bool {
-    let t = line.trim();
-    if t.is_empty() || t.starts_with(';') {
-        return false;
-    }
-    if t.starts_with("M204 ") || t == "G17" {
-        return true;
-    }
-    if is_pure_e_line(t).is_some() {
-        return true;
-    }
-    if t.starts_with("G3 Z") || t.starts_with("G3Z") {
-        return true;
-    }
-    if (t.starts_with("G1 Z")
-        || t.starts_with("G1Z")
-        || t.starts_with("G0 Z")
-        || t.starts_with("G0Z"))
-        && !t.contains('X')
-        && !t.contains('Y')
-    {
-        return true;
-    }
-    if (t.starts_with("G1 X") || t.starts_with("G1X"))
-        && !t.contains('E')
-        && (t.contains(" Z") || t.contains("Z"))
-    {
-        return true;
-    }
-    false
-}
-
-/// 新支撑特征前往往已经写出了接近走线（回抽/M204/G17/G3 Z 抬升/横移/降 Z/恢复挤出）。
-/// 把这段尾部从输出里拿出来，等阳台台阶写完后再原样补回，避免“先到支撑起点干点一下、
-/// 又离开去画小阳台、最后再回来打印”。
-fn take_support_lead_in(ctx: &mut Ctx) -> Vec<String> {
-    let mut count = 0usize;
-    let mut has_retract = false;
-    let mut has_travel = false;
-    for line in ctx.sink.lines.iter().rev().take(SUPPORT_LEAD_IN_SCAN_LIMIT) {
-        if !is_support_lead_in_line(line) {
-            break;
-        }
-        let t = line.trim();
-        if is_pure_e_line(t).is_some_and(|e| e < -1e-4) {
-            has_retract = true;
-        }
-        if (t.starts_with("G1 X") || t.starts_with("G1X")) && t.contains('Z') {
-            has_travel = true;
-        }
-        count += 1;
-    }
-    if count == 0 || !has_retract || !has_travel {
-        return Vec::new();
-    }
-    let popped = ctx.sink.lines.split_off(ctx.sink.lines.len() - count);
-    let recent_n = count.min(ctx.recent_lines.len());
-    for _ in 0..recent_n {
-        ctx.recent_lines.pop_back();
-    }
-    popped
-}
-
-/// 从被移走的支撑接近段里取切片器的回抽/恢复挤出两行，供阳台块内部抬 Z 空走时沿用。
-fn lead_in_retract_pair(lines: &[String]) -> Option<(String, String)> {
-    let mut retract: Option<(f64, String)> = None;
-    let mut unretract: Option<(f64, String)> = None;
-    for line in lines {
-        let t = line.trim();
-        if let Some(e) = is_pure_e_line(t) {
-            if e < -1e-4 && retract.is_none() {
-                retract = Some((e, line.clone()));
-            } else if e > 1e-4 && unretract.is_none() {
-                unretract = Some((e, line.clone()));
-            }
-        }
-    }
-    match (retract, unretract) {
-        (Some((r, rs)), Some((u, us))) if (r + u).abs() < 1e-4 => Some((rs, us)),
-        _ => None,
-    }
-}
-
-/// 在某层 `; FEATURE: Support` 之前插入小阳台台阶：每层从支撑体内部起笔，沿外法线
-/// 打印 1、2、3… 条并排径向短臂，外侧两臂在外端用沿墙短线封口成 U 形（内侧臂补齐为肋）；
-/// 结束后回到原特征起点并恢复回抽/E 坐标，原行随后照原顺序写出。
-fn write_balcony_steps(
-    ctx: &mut Ctx,
-    steps: &[support_wipe::BalconyStep],
-    retract: Option<&str>,
-    unretract: Option<&str>,
-) {
-    if steps.is_empty() {
-        return;
-    }
-    let Some(resume) = last_xy_from_recent(&ctx.recent_lines) else {
-        return;
-    };
-    let saved_e = saved_absolute_e(&ctx.recent_lines);
-    let travel_f = ctx.ir_data.machine.travel_speed * MM_PER_MINUTE;
-    let print_f = if ctx.ir_data.machine.support_interface_speed > 0.0 {
-        ctx.ir_data.machine.support_interface_speed * MM_PER_MINUTE
-    } else {
-        ctx.ir_data.wiping.tower_print_speed * MM_PER_MINUTE
-    };
-    let safe_offset = ctx.ir_data.tower.safe_z_offset;
-    let layer_z = ctx.current_layer_height;
-    let safe_z = layer_z + safe_offset;
-    let travel_s = format_speed(travel_f);
-    let print_s = format_speed(print_f);
-    let retract_line = retract
-        .map(str::to_string)
-        .unwrap_or_else(support_wipe::retract_line);
-    let unretract_line = unretract
-        .map(str::to_string)
-        .unwrap_or_else(support_wipe::unretract_line);
-    ctx.write_line(";Support balcony step");
-    ctx.write_line("; FEATURE: Support body");
-    ctx.write_line(&retract_line);
-    ctx.write_line(&format!("G1 Z{} F{}", format_z(safe_z), travel_s));
-    for step in steps {
-        let p = step.point;
-        let n = step.normal;
-        let t = step.tangent;
-        let reach = support_wipe::step_reach(step.line_count);
-        let at = |dist: f64, side: f64| -> [f64; 2] {
-            [
-                p[0] + n[0] * dist + t[0] * side,
-                p[1] + n[1] * dist + t[1] * side,
-            ]
-        };
-        let n_arms = step.line_count.max(1);
-        let mut subpaths: Vec<Vec<[f64; 2]>> = Vec::new();
-        if n_arms == 1 {
-            subpaths.push(vec![
-                at(-support_wipe::INNER_OVERLAP_MM, 0.0),
-                at(reach, 0.0),
-            ]);
-        } else {
-            let left = support_wipe::arm_offset(0, n_arms);
-            let right = support_wipe::arm_offset(n_arms - 1, n_arms);
-            subpaths.push(vec![
-                at(-support_wipe::INNER_OVERLAP_MM, left),
-                at(reach, left),
-                at(reach, right),
-                at(-support_wipe::INNER_OVERLAP_MM, right),
-            ]);
-            for j in 1..n_arms - 1 {
-                let off = support_wipe::arm_offset(j, n_arms);
-                subpaths.push(vec![
-                    at(-support_wipe::INNER_OVERLAP_MM, off),
-                    at(reach, off),
-                ]);
-            }
-        }
-        let Some(first) = subpaths.first().and_then(|sub| sub.first()) else {
-            continue;
-        };
-        ctx.write_line(&format!(
-            "G1 X{} Y{} F{}",
-            crate::gcode::format_float(first[0]),
-            crate::gcode::format_float(first[1]),
-            travel_s
-        ));
-        ctx.write_line(&format!("G1 Z{} F{}", format_z(step.layer_z), travel_s));
-        ctx.write_line(&unretract_line);
-        for (idx, sub) in subpaths.iter().enumerate() {
-            if idx > 0 {
-                let Some(start) = sub.first() else {
-                    continue;
-                };
-                // 后续内侧臂起点都在支撑体内部；该层支撑尚未打印，同层短空走过去。
-                ctx.write_line(&format!(
-                    "G1 X{} Y{} F{}",
-                    crate::gcode::format_float(start[0]),
-                    crate::gcode::format_float(start[1]),
-                    travel_s
-                ));
-            }
-            for pair in sub.windows(2) {
-                let (a, b) = (pair[0], pair[1]);
-                let len = (b[0] - a[0]).hypot(b[1] - a[1]);
-                let e = math_round(step.flow_per_mm * len, 5);
-                ctx.write_line(&format!(
-                    "G1 X{} Y{} E{} F{}",
-                    crate::gcode::format_float(b[0]),
-                    crate::gcode::format_float(b[1]),
-                    crate::gcode::format_e_value(e),
-                    print_s
-                ));
-            }
-        }
-        ctx.write_line(&retract_line);
-        ctx.write_line(&format!("G1 Z{} F{}", format_z(safe_z), travel_s));
-    }
-    ctx.write_line(&format!(
-        "G1 X{} Y{} F{}",
-        crate::gcode::format_float(resume[0]),
-        crate::gcode::format_float(resume[1]),
-        travel_s
-    ));
-    ctx.write_line(&format!("G1 Z{} F{}", format_z(layer_z), travel_s));
-    ctx.write_line(&unretract_line);
-    ctx.write_line(&format!("G92 E{}", crate::gcode::format_e_value(saved_e)));
 }
 
 /// 塔片层高上限：0.7 × 喷嘴（0.4 → 0.28、0.2 → 0.14）。
@@ -1180,8 +888,13 @@ pub fn second_pass_with_schedule(
         if let Some(schedule) = compact.filter(|_| ir_data.tower.no_sparse_support_purge) {
             let printable =
                 crate::postproc::compact_tower::clearance::printable_of(&pass1_lines, ir_data);
-            let plan =
-                support_wipe::build_balcony_plan(&pass1_lines, schedule, &printable, &tower_bbox);
+            let plan = support_wipe::build_balcony_plan(
+                &pass1_lines,
+                schedule,
+                &printable,
+                &tower_bbox,
+                &support_wipe::SupportParams::from_tower(&ir_data.tower),
+            );
             (plan.steps_by_layer, plan.wipes_by_layer)
         } else {
             (HashMap::new(), HashMap::new())
@@ -2138,14 +1851,11 @@ pub fn second_pass_with_schedule(
                 /* 实验开关：无稀疏层离塔回模型前，在当前层支撑体外缘做一段外伸回擦；
                  * 只认 Support / Support body，延伸段避开整层挤出线与塔框，找不到合法点
                  * 就保持原路径。用 `remaining` 预读，**不消费**任何输入行。 */
-                let mut purge_changed_feature = false;
-                if ctx.compact.is_some() && ctx.ir_data.tower.no_sparse_support_purge {
-                    let key = support_wipe::z_key(ctx.current_layer_height);
-                    if let Some(seg) = ctx.balcony_wipes.remove(&key) {
-                        write_support_wipe(&mut ctx, &seg, safe_z);
-                        purge_changed_feature = true;
-                    }
-                }
+                let purge_changed_feature = ctx.compact.is_some()
+                    && ctx.ir_data.tower.no_sparse_support_purge
+                    && ctx
+                        .balcony_wipes
+                        .contains_key(&support_wipe::z_key(ctx.current_layer_height));
                 ctx.write_line(&format!(
                     "; LAYER_HEIGHT: {}",
                     format_python_float(ctx.local_thickness)
@@ -2321,7 +2031,6 @@ pub fn second_pass_with_schedule(
         // 记账。marker 到 `;Prepare for next tower` 的行距由切片器决定，不设窗口。
         let h_rising_nozzle = trimmed.contains(crate::gcode::MARKER_RISING_NOZZLE);
         // 支撑体特征注释行：小阳台台阶插在这一行之前（原行走完会重新声明 `; FEATURE:`）。
-        let h_support_feature = is_support_purge_feature(trimmed);
         // 加速度下限那一处要在 `line` 被移动之后用，值先取出来。
         let m204_value = if trimmed.starts_with("M204 S") {
             num_strip(trimmed).first().copied()
@@ -2376,25 +2085,6 @@ pub fn second_pass_with_schedule(
                 let with_f = format!("{out_line} F{}", crate::gcode::format_speed_int(speed));
                 ctx.write_line(&with_f);
                 continue;
-            }
-            if h_support_feature
-                && ctx.compact.is_some()
-                && ctx.ir_data.tower.no_sparse_support_purge
-            {
-                let key = support_wipe::z_key(ctx.current_layer_height);
-                if let Some(steps) = ctx.balcony_steps.remove(&key) {
-                    let lead_in = take_support_lead_in(&mut ctx);
-                    let retract_pair = lead_in_retract_pair(&lead_in);
-                    write_balcony_steps(
-                        &mut ctx,
-                        &steps,
-                        retract_pair.as_ref().map(|(r, _)| r.as_str()),
-                        retract_pair.as_ref().map(|(_, u)| u.as_str()),
-                    );
-                    for line in &lead_in {
-                        ctx.write_line(line);
-                    }
-                }
             }
             ctx.write_line_owned(out_line);
         }
@@ -2566,8 +2256,25 @@ pub fn second_pass_with_schedule(
     }
 
     let tower_height = ctx.last_tower_z;
+    let travel_f = ctx.ir_data.machine.travel_speed * MM_PER_MINUTE;
+    let print_f = if ctx.ir_data.machine.support_interface_speed > 0.0 {
+        ctx.ir_data.machine.support_interface_speed * MM_PER_MINUTE
+    } else {
+        ctx.ir_data.wiping.tower_print_speed * MM_PER_MINUTE
+    };
+    let style = support_machine::Style {
+        travel_f,
+        print_f,
+        safe_z_offset: ctx.ir_data.tower.safe_z_offset,
+    };
+    let mut lines = std::mem::take(&mut ctx.sink.lines);
+    if ctx.compact.is_some() && ctx.ir_data.tower.no_sparse_support_purge {
+        let steps = std::mem::take(&mut ctx.balcony_steps);
+        let wipes = std::mem::take(&mut ctx.balcony_wipes);
+        lines = support_machine::rewrite(lines, steps, wipes, &style);
+    }
     Ok(Pass2Output {
-        lines: ctx.sink.lines,
+        lines,
         tower_height,
     })
 }

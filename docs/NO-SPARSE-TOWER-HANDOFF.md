@@ -14,18 +14,35 @@
   开启后在每个离塔层（无稀疏塔保留层）的当前层支撑体（Bambu 官方输出特征名是 `Support`，
   部分别的切片器是 `Support body`；绝不碰 `Support interface` / `Support transition` /
   `Support ironing` / `Ironing`）外轮廓上找一段平缓、无尖角/凹陷且**朝外开阔**的边界点，
-  往下在同位置寻找 2~5 个还有支撑体墙的层，逐层叠出从支撑内长出的 U/V 形倒金字塔短台阶：
-  每层沿外法线打印 1、2、3… 条并排径向短臂（线距 0.38mm），每条臂都从支撑墙中心线向内
-  0.5mm 起笔、穿墙向外短伸；外侧两臂在外端用沿墙短线封口成 U 形，内侧臂补齐为肋；自下而上
-  横向渐宽，外伸从底层 0.55mm 递增到满 5 层 1.83mm。离塔层在中心线上沿最顶层台阶外缘做短回擦
-  （少量挤出 → 与离塔收尾同口径的 `G1 E-0.02000 F1800` 极小回抽 → 原路退回 → 抬安全 Z →
-  `G92 E` 还原）。选点要求阳台 footprint（含支撑内起笔点，半宽随 5 臂展宽到 1.87mm）外扩
-  0.9mm 范围内无任何挤出线；模型/支撑面/过渡/熨烫在底台阶下方 0.8mm 到目标层上方 0.8mm 的
-  整个竖直区间内都不得进入墙点与 footprint 邻域，并优先选择前向开放度更大的最外侧位置；
-  规划时同时避开已规划阳台、塔框与可打印边界。支撑特征前的接近段（回抽 / M204 / G17 / G3 Z 抬升 /
-  横移 / 降 Z / 恢复挤出）会先取出，台阶块写在接近段之前并沿用其中的回抽/恢复挤出量，块后再把
-  接近段原样补回并恢复原特征起点/高度/E 状态，避免先到支撑起点空点一下再离开画 U 再回来打印。
-  找不到合适位置或下方不足 2 层时保持原路径，不报错、不强落模型。
+  向下按参数寻找最多 `balcony_layers` 个同位置还有支撑体墙的层（开阳台时至少 2 层），逐层叠出
+  从支撑内长出的 U/V 形倒金字塔短台阶：每层沿外法线打印 1、2、3… 条并排径向短臂（线距 0.38mm），
+  每条臂向支撑内起笔 `balcony_inside`（默认 0.3mm）、穿墙向外短伸；外侧两臂在外端用沿墙短线封口
+  成 U 形，内侧臂补齐为肋；底层外伸 0.55mm（若配置更短则取配置值）线性递增到最顶层
+  `balcony_length`（默认 2.0mm）。离塔层做单条回擦线：从支撑内 `wipe_inside`（默认 0.3mm）起笔、
+  穿过墙面到墙外 `wipe_length`（默认 2.0mm），少量挤出后回抽、原路退回、抬安全 Z。
+  选点要求动态 footprint（最大臂展/长度/起笔内嵌再加 0.9mm 余量）无任何挤出线；模型/支撑面/过渡/
+  熨烫在底台阶下方 0.8mm 到目标层上方 0.8mm 的整个竖直区间内都不得进入墙点与 footprint 邻域，
+  并优先选择前向开放度更大的最外侧位置；同时避开已规划阳台、塔框与可打印边界。
+  触发条件：目标层顶 `top_z` 减去当前压缩擦料塔顶 `tower_top_z` 达到
+  `tower_no_sparse_support_min_height`（默认 20mm，0 表示不限制）才规划；高度接近时 Z 移动足够短，
+  直接跳过保持原路径。
+- **写入改为行流模态状态机**（`pass2/support_machine.rs`）：单遍扫描 pass2 最终行序列，维护
+  XY/Z、M82/M83 与 E、回抽状态和当前 feature；把支撑接近段（回抽 / M204 / G17 / G3 Z / 空走 /
+  降 Z / 恢复挤出）缓冲成语义 token。命中带台阶的 Support 特征时改写成一次连续行程：回抽一次 →
+  抬到安全 Z → 逐个访问本层所有台阶目标（起笔内嵌、参数化外伸、U 形封口；保留
+  `;Support balcony step` 与 `;MKP: balcony step i/n ...` 注释）→ 直接从最后一步安全 Z 空走到
+  原接近段落点 → 复用原降 Z/恢复挤出 → 原 Support 打印；不再回上一特征位置、不写多余降 Z/
+  恢复挤出/G92。M83 相对 E 下回抽/恢复挤出配对平衡；M82 绝对 E 维护坐标并在段尾用 G92 还原逻辑 E。
+  无接近段的合成输入走最小 fallback（仍保留明确注释）。离塔单线也由同一状态机在
+  `;Leaving Wiping Tower` 后按模态状态插入（保留 `;Support purge landing` 与 `;MKP: leave wipe ...`）。
+- 新参数（默认值/范围与注册表、`WipingConfig`、`TowerIr` 一致，老预设/旧 IR 缺键按默认）：
+  - `wiping.tower_no_sparse_support_balcony`：bool，默认 true；关掉只打印离塔单线。
+  - `wiping.tower_no_sparse_support_balcony_layers`：int，默认 5，范围 2~5。
+  - `wiping.tower_no_sparse_support_balcony_length`：float，默认 2.0mm，范围 0.3~3.0。
+  - `wiping.tower_no_sparse_support_balcony_inside`：float，默认 0.3mm，范围 0~3.0。
+  - `wiping.tower_no_sparse_support_wipe_length`：float，默认 2.0mm，范围 0.3~3.0。
+  - `wiping.tower_no_sparse_support_wipe_inside`：float，默认 0.3mm，范围 0~3.0。
+  - `wiping.tower_no_sparse_support_min_height`：float，默认 20.0mm，范围 0~100。
 - 原 `wiping.tower_no_sparse_support_wipe_pick`（「离塔回擦选点方式」）参数暂保留在参数页/预设里
   兼容老预设，当前小阳台规划不读取它（选点改为按边界平缓度与支撑连续性自动挑）。
 - 开启后：
@@ -271,20 +288,24 @@ OrcaSlicer 的 Extruder Clearance。
   坐标重定位：双轴/单轴、小数位与注释保留、带 E 不动、缺标记、零位移、底涂块列表；新增
   工具头前侧净空：offset 23/27 只向下多伸 offset、0/负值与对称几何等价、杆带/喷嘴圈不变、
   前侧扩展带内模型判 toolhead 碰撞且挪塔搜索避开）。
-- `cargo test -p mkpse-postprocess --test pipeline_compact_tower` → 13 passed（关档停下、自动挪塔、
+- `cargo test -p mkpse-postprocess --test pipeline_compact_tower` → 16 passed（关档停下、自动挪塔、
   询问挪塔/拒绝；自动挪塔后每条 `;Prepare for next tower` 前锚点落在新塔位附近、全篇带 E 的
   G1 无跨床长段、擦嘴段切塔特征并恢复切片器特征；Y 偏移 23 下前侧扩展区碰撞/自动挪塔
   复检通过、无偏移同布局不撞；rib / brim / sheath 三档塔内 `;Ascend from compacted wipe`、
   斜肋/护套 `;Safe Z` 均不超过压缩塔顶 + 安全余量，而 `;Leaving Wiping Tower` 仍抬到模型层高；
-  离塔小阳台实验开关：两个离塔层各提前 5 层叠台阶（每层从支撑内 0.5mm 起笔的并排径向短臂
-  1..5 条、外端 U 形封口，外伸 0.55→1.83mm），顶层中心线短回擦 1.83mm + 小回抽 + 原路退回 +
-  抬安全 Z + G92 E 还原；支撑接近段（回抽/抬升/横移/降 Z/恢复挤出）移到台阶块之后原样补回；
-  Bambu `Feature: Support` 与 `Support body` 均命中；左侧被模型墙堵住时换边、不穿墙；
-  关开关 / 关无稀疏层 / 无支撑体均不插）。
-- `cargo test -p mkpse-postprocess --lib support_wipe` → 6 passed（U 形短臂+顶层回擦规划、下方不足两层不规划、
-  被堵换边、上方模型避让、夹层模型避让、区域裁剪/矩形相交）。
-- 真实样本 209 个离塔层规划出 95 个回擦、154 个台阶块（阳台竖直邻域模型/支撑面避让收紧后，
-  靠近模型上方/夹层的点位被换到外侧或跳过）；00:09 小样本 29 个离塔层规划出 1 个回擦、4 个台阶块。
+  离塔小阳台：两个离塔层各提前 5 层叠台阶（状态机改写支撑接近段，最后直接到原支撑落点，
+  不回旧位置/不写 G92），顶层参数化单线从支撑内到墙外；关阳台只出单线；自定义层数/长度/
+  起笔内嵌生效；最小高出塔高阈值跳过；Bambu `Feature: Support` 与 `Support body` 均命中；
+  左侧被模型墙堵住时换边、不穿墙；关开关 / 关无稀疏层 / 无支撑体均不插）。
+- `cargo test -p mkpse-postprocess --lib support_wipe` → 9 passed（参数化 U 形短臂+单线规划、
+  关阳台无下层支撑也规划单线、自定义层数/长度/内嵌、塔高阈值、下方不足两层不规划、被堵换边、
+  上方/夹层模型避让、区域裁剪/矩形相交）。
+- `cargo test -p mkpse-postprocess --lib support_machine` → 6 passed（标准接近段改写无回旧位置/无 G92、
+  非 Support 逐字不变、无接近段 fallback、同层多台阶、M82 绝对 E 还原、离塔单线相对 E）。
+- 真实样本默认参数（阳台开、5 层、长度 2.0/内嵌 0.3、单线 2.0/内嵌 0.3、最小高出塔高 20mm）：
+  大样本 209 个离塔层规划出 61 个回擦、215 个台阶块（低于 20mm 高度差的层被阈值跳过）；
+  00:09 小样本 29 个离塔层因高度差不足 20mm 全部跳过（0 回擦/0 台阶块），符合高度接近不需插入的口径。
+- `cargo test -p mkpse-preset --lib` → 87 passed（含新参数缺省值与注册表范围校验）。
 - 原版回归：`golden_g2`、`pipeline_tower_ask`、`glue_refill`（默认关逐字节）通过；
   `mkp-support-ease` 的 `hook` / `hook_ipc` / `archive` / `ipc::report` / `presetdata::registry` 通过。
 - 预设产物：`npm run presets -- generate --all` 完成，`npm run presets -- diff` 无差异；
