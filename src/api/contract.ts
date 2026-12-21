@@ -354,6 +354,18 @@ export interface CompactClearanceParams {
   nozzleHeight: number
   spiralReach: number
   zHop: number
+  /** 改装工具头在 −Y 前侧额外伸出的净空（= toolhead.offset_y + 占位余量）；旧归档缺省按 0 */
+  frontExtra?: number
+}
+
+/** 塔的真实外形参数（与旧碰撞事实 `collision.tower` 同形） */
+export interface CompactTowerShape {
+  outerStructure: string
+  bodyMm?: number
+  ribWidth?: number
+  ribExtraLength?: number
+  ribFilletWall?: boolean
+  sheathBaseExpand?: number
 }
 
 export interface CompactLayerSample {
@@ -397,6 +409,8 @@ export interface CompactTowerCollisionFacts {
   nozzleRing: [number, number][]
   bodyRing: [number, number][]
   rodBand: ReportBox4
+  /** 擦料塔外形（旧归档缺省 ⇒ 图示退回快照解析/矩形兜底） */
+  towerShape?: CompactTowerShape | null
   printable: ReportBox4
   clearance: CompactClearanceParams
   worst: CompactCollisionDetail

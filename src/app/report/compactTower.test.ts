@@ -1,11 +1,19 @@
 import { describe, expect, it } from 'vitest'
 
+import type { CompactTowerShape, ReportSnapshot } from '../../api'
 import type { StringKey } from '../../i18n'
 import { en } from '../../i18n/en'
 import { ja } from '../../i18n/ja'
 import { zhCN } from '../../i18n/zh-CN'
 import { zhTW } from '../../i18n/zh-TW'
-import { partKey, shiftOf } from './compactTower'
+import {
+  TOWER_BODY_MM,
+  partKey,
+  resolveTowerLook,
+  shiftOf,
+  towerLookFromShape,
+  towerLookOf,
+} from './compactTower'
 
 describe('无稀疏层图示 · 碰撞部件到文案键', () => {
   it('四个部件各有一句，未知/空值不硬套', () => {
@@ -30,6 +38,74 @@ describe('无稀疏层图示 · 挪塔/建议塔位位移', () => {
     expect(shiftOf([20, 20], [180, 180])).toEqual([160, 160])
     expect(shiftOf([10, 10], [10, 4.5])).toEqual([0, -5.5])
     expect(shiftOf([10, 10], [31.5, 10])).toEqual([21.5, 0])
+  })
+})
+
+describe('无稀疏层图示 · 塔形解析（复用 TowerCoreSvg）', () => {
+  it('事实里带 towerShape 时按真实外形解析', () => {
+    const shape: CompactTowerShape = {
+      outerStructure: 'rib',
+      bodyMm: 19.58,
+      ribWidth: 8,
+      ribExtraLength: 1.2,
+      ribFilletWall: true,
+    }
+    expect(towerLookFromShape(shape)).toEqual({
+      outer: 'rib',
+      bodyMm: 19.58,
+      ribWidth: 8,
+      ribExtraLength: 1.2,
+      ribFilletWall: true,
+    })
+    expect(towerLookFromShape({ outerStructure: 'unknown' })).toBeNull()
+    expect(towerLookFromShape(null)).toBeNull()
+    expect(towerLookFromShape({ outerStructure: 'brim' })?.bodyMm).toBe(TOWER_BODY_MM)
+  })
+
+  it('快照 IR 读 PascalCase；IR 缺字段时用 params 兜底', () => {
+    const snap = {
+      params: {},
+      ir: {
+        Wiping: { OuterStructure: 'rib' },
+        Rib: { Width: 8, ExtraLength: 0, FilletWall: true },
+      },
+    } as unknown as ReportSnapshot
+    expect(towerLookOf(snap)).toEqual({
+      outer: 'rib',
+      bodyMm: TOWER_BODY_MM,
+      ribWidth: 8,
+      ribExtraLength: 0,
+      ribFilletWall: true,
+    })
+
+    const fromParams = {
+      params: {
+        'wiping.outer_structure': 'sheath',
+        'wiping.rib_width': '3',
+        'wiping.rib_extra_length': '1.5',
+        'wiping.rib_fillet_wall': 'true',
+      },
+      ir: {},
+    } as unknown as ReportSnapshot
+    expect(towerLookOf(fromParams)).toEqual({
+      outer: 'sheath',
+      bodyMm: TOWER_BODY_MM,
+      ribWidth: 3,
+      ribExtraLength: 1.5,
+      ribFilletWall: true,
+    })
+    expect(towerLookOf({ params: {}, ir: {} } as unknown as ReportSnapshot)).toBeNull()
+    expect(towerLookOf(null)).toBeNull()
+  })
+
+  it('事实优先于快照；都没有 ⇒ 无塔形（退回矩形兜底）', () => {
+    const snap = {
+      params: {},
+      ir: { Wiping: { OuterStructure: 'rib' }, Rib: { Width: 8 } },
+    } as unknown as ReportSnapshot
+    expect(resolveTowerLook({ outerStructure: 'brim' }, snap)?.outer).toBe('brim')
+    expect(resolveTowerLook(null, snap)?.outer).toBe('rib')
+    expect(resolveTowerLook(null, null)).toBeNull()
   })
 })
 

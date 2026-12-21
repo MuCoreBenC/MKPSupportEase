@@ -105,13 +105,21 @@ for (const env of THEMES) {
      * 槽高必须等于两栏事实的自然高度（多出来那截就是作者说的"留空太多"）。
      */
     if (s.name === 'relocate' || s.name === 'warn' || s.name === 'glue') {
+      /*
+       * 只对**当前页真有两栏事实表**的屏比对：挪塔询问屏默认页是「说明」页
+       * （`.relocateNote`，没有 `.groups`）—— 旧判据把「说明页槽高 - 0」当成留空
+       * 报 140px 假失败。当前页没挂 `.groups` 就跳过这一项（框高仍由上面的主判据管）。
+       */
       const slot = await page.evaluate(() => {
         const box = document.querySelector('[class*="relocateSlot"]')
         const groups = box?.querySelector('[class*="groups"]')
+        if (box == null || groups == null) return null
         const h = (el) => (el === null || el === undefined ? 0 : el.getBoundingClientRect().height)
         return { slot: Math.round(h(box)), groups: Math.round(h(groups)) }
       })
-      extras.push({ env: env.name, name: `${s.name}-slot-vs-facts`, gap: slot.slot - slot.groups })
+      if (slot !== null) {
+        extras.push({ env: env.name, name: `${s.name}-slot-vs-facts`, gap: slot.slot - slot.groups })
+      }
     }
 
     /*

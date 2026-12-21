@@ -15,7 +15,7 @@ import type {
 } from '../../api'
 import TowerCoreSvg from '../params/TowerCoreSvg'
 import { useT } from '../../i18n'
-import { shiftOf } from './compactTower'
+import { resolveTowerLook, shiftOf } from './compactTower'
 import s from './CompactTowerBoards.module.css'
 
 type Pt = [number, number]
@@ -44,38 +44,6 @@ const BODY_MM = 19.58
 const TOWER_CORE_PX = 44
 const BRIM_LOOP_COUNT = 5
 const GRID = 6
-
-function rec(v: unknown): Record<string, unknown> | null {
-  return typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : null
-}
-
-function num(v: unknown): number | null {
-  return typeof v === 'number' && Number.isFinite(v) ? v : null
-}
-
-interface TowerLook {
-  outer: 'brim' | 'rib' | 'sheath'
-  ribWidth: number
-  ribExtraLength: number
-  ribFilletWall: boolean
-}
-
-function towerLookOf(snapshot: ReportSnapshot | null | undefined): TowerLook | null {
-  const ir = rec(snapshot?.ir)
-  if (ir === null) return null
-  const wiping = rec(ir.Wiping)
-  const rib = rec(ir.Rib)
-  if (wiping === null && rib === null) return null
-  const rawOuter = wiping?.OuterStructure
-  const outer: TowerLook['outer'] =
-    rawOuter === 'rib' || rawOuter === 'sheath' ? rawOuter : 'brim'
-  return {
-    outer,
-    ribWidth: num(rib?.Width) ?? 0,
-    ribExtraLength: num(rib?.ExtraLength) ?? 0,
-    ribFilletWall: rib?.FilletWall === true,
-  }
-}
 
 function polyPath(pts: Pt[], map: (x: number, y: number) => Pt): string {
   if (pts.length === 0) return ''
@@ -150,12 +118,13 @@ export default function CompactTowerTopView({
   }
   const plusBox = (b: Box, dx: number, dy: number) => boxRect(shiftBox(b, dx, dy))
   const printableRect = boxRect(printable)
-  const look = towerLookOf(snapshot)
+  const look = resolveTowerLook(facts.towerShape, snapshot)
   const tower = boxRect(towerBox)
   const towerW = Math.max(0, towerBox.xMax - towerBox.xMin)
   const towerH = Math.max(0, towerBox.yMax - towerBox.yMin)
-  const expand = Math.max(0, (Math.min(towerW, towerH) - BODY_MM) / 2)
-  const vm = TOWER_CORE_PX / BODY_MM
+  const bodyMm = look?.bodyMm ?? BODY_MM
+  const expand = Math.max(0, (Math.min(towerW, towerH) - bodyMm) / 2)
+  const vm = TOWER_CORE_PX / (bodyMm > 0 ? bodyMm : BODY_MM)
   const vbGuard = 2
   const vbOffset = -expand * vm - vbGuard
   const vbSize = TOWER_CORE_PX + expand * vm * 2 + vbGuard * 2
@@ -305,7 +274,7 @@ export default function CompactTowerTopView({
             vbSize={vbSize}
             vm={vm}
             brimLoopCount={BRIM_LOOP_COUNT}
-            labelScale={0.34}
+            labelScale={zoomed ? 0.34 : 0.42}
             className={s.towerCore}
           />
         </svg>

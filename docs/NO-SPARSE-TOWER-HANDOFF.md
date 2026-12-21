@@ -49,14 +49,31 @@
     - 喷嘴圈内（距塔壳 `< 3.8mm`）允许上升 0；
     - 工具头圈内（`< bodyRadius - 0.2`）允许上升不超过 `nozzle_height`；
     - 远处在杆 Y 带内允许上升不超过 `height_to_rod`，否则不超过 `height_to_lid`。
+    - **改装工具头前侧 Y 偏移**：预设 `[toolhead] offset_y`（IR `ir.toolhead.y_offset`）是喷嘴到
+      笔尖/挂件的 −Y 前侧（俯视图下方）距离，工具头不是原厂对称包络。`front_extra =
+      ir.toolhead.y_offset.max(0.0) + TOOLHEAD_FRONT_EXTRA_MARGIN_MM`，其中
+      `TOOLHEAD_FRONT_EXTRA_MARGIN_MM` 先硬编码 **`0.0`** 占位（以后要加余量只改这一处）。
+      `CompactClearanceParams.front_extra`（serde default，旧归档按 0）进事实；
+      `tower_geometry` 保留 `hull` 不变，新增 `body_base`（只把 `hull.y_min` 下移
+      `front_extra`），`body_ring = rounded_rect_polygon(&body_base, half_body)`，
+      `cell_threshold` / `state_collides_at` 的工具头档统一改用 `dist_to_rect(..., &body_base)`；
+      **−Y 前侧按「原有半净空 + offset_y」多伸，后侧 / X 向 / 喷嘴圈 / X 杆扫掠带 / 上盖不变**，
+      偏移为 0 或负值时与旧对称几何完全等价；挪塔自动/询问复检随之自动生效。
   - `relocate.rs`：在可摆放区（打印区扣 `edgeZone`）内由粗到细搜索最近安全塔位；候选先过原版
     占用格 / 禁区约束，再过 `state_collides_at`。
 - `crates/postprocess/src/postproc/pass2/mod.rs`：
   - 新增 `second_pass_with_schedule`（旧 `second_pass` 仍传 `None`）；
   - 开关打开时只按 schedule 输出保留层塔片，跳过稀疏层；`nominal_tower_height` / `last_tower_z`
     统一为压缩塔顶；
-  - 塔片入口拆分 XY 横移与 Z（先到塔上方再降）；回塔擦嘴与 Shielding 擦完后先抬到
-    `current_layer_height + safe_z_offset` 再横移。
+  - 塔片入口拆分 XY 横移与 Z（先到塔上方再降）；**塔内抬升只按压缩塔顶算、离开塔回模型
+    仍抬到模型层高**（`current_layer_height + safe_z_offset`，由 `;Leaving Wiping Tower` 负责）：
+    - 回塔擦嘴段后的 `;Ascend from compacted wipe` 抬到 `nominal_tower_height + safe_z_offset`
+      （旧实现误用 `current_layer_height`，在无稀疏层下抬到模型层高，如 135.5 → 33.8）；
+    - 斜肋/护套生成时传 `tower_safe_base = if compact { slice_z } else { current_layer_height }`
+      作为 `next_model_z`，使 `;Safe Z` = 压缩片高 + 安全余量（旧实现取 max(片高, 模型层)，
+      把塔内斜肋起笔抬到模型层高，如 135.5 → 34.0）；brim/rib/sheath 三种外结构同口径；
+    - 离开塔回模型的 `G1 X.. Y.. Z{layer_top_z + safe_z_offset}` 保持不变（跨过模型所必需），
+      如 135.5 仍保留；关闭开关时不进入任何 compact 分支，输出逐字节不变。
 - `crates/postprocess/src/pipeline/mod.rs`：pass1 之后、pass2 之前 `prepare_compact_tower` 做规划、
   严格碰撞检查与三档处理；新增 `process_with_ir_with_tower_asks` /
   `process_with_ir_deferred_print_time_with_tower_asks`（旧入口保持签名）。
@@ -76,8 +93,9 @@
 ### 3.2 归档 / 钩子 / 前端
 
 - `_meta.json` 顶层新键 `noSparseTower`（`CompactTowerRecord`）：
-  `enabled/applied/skipReason/layersTotal/layersRetained/layersSkipped/firstLayerZ/compactedTopZ/layers/
-  collision/relocation`；失败时随错误带出并归档。
+`enabled/applied/skipReason/layersTotal/layersRetained/layersSkipped/firstLayerZ/compactedTopZ/layers/
+collision/relocation`；失败时随错误带出并归档。`collision` 事实新增可选 `towerShape`（与旧碰撞
+`collision.tower` 同形，后端 `CompactTowerGeometry.tower_shape` 生成，serde default 兼容旧归档）。
 - `hook_ipc.rs`：新增 `QKIND_NO_SPARSE_TOWER`、`QuestionPayload.compact`（独立几何载荷）、
   `FinishedPayload.noSparseTower`；`ask_with_compact`。
 - `hook.rs`：`ChannelCompactAsk` 实现 `CompactTowerAsk`；失败按记录映射
@@ -89,8 +107,15 @@
     `CollisionMap.tsx` 改为复用，渲染行为不变。
   - `src/app/report/CompactTowerTopView.tsx`：俯视图 —— 打印板 `Plate` SVG 轮廓为底（含板体轮廓、
     边缘余量环、网格；无板规格退回圆角矩形热床），叠加 X 杆扫掠带、模型真实轮廓、越界模型区、
-    工具头/喷嘴净空圈、塔足迹与真实塔形（`TowerCoreSvg`，缺塔形参数回退琥珀矩形）、冲突点；
+    工具头/喷嘴净空圈、塔足迹与真实塔形（复用原 `TowerCoreSvg`：塔身黄/十字/「塔」字/斜肋/brim/
+    护套，参数与 `CollisionMap` 同款；仅拿不到塔形数据时回退琥珀矩形）、冲突点；
     有 `relocation` 时画原塔位虚框、新塔位与旧→新箭头；询问屏画建议塔位虚框与箭头。
+  - 塔形数据来源（`src/app/report/compactTower.ts` 的 `resolveTowerLook`）：优先事实 `towerShape`
+    （弹窗、报告新旧记录都带），否则回退报告快照 `snapshot.ir.Wiping/Rib`，IR 缺字段再用
+    `snapshot.params` 的 `wiping.outer_structure` / `wiping.rib_width` / `wiping.rib_extra_length` /
+    `wiping.rib_fillet_wall` 兜底；都没有才退回矩形。`src/api/contract.ts` 已同步可选
+    `towerShape` 与 `clearance.frontExtra`；`src/api/mock.ts` 的 `compact-ask` / `compact-fail`
+    事实补上 `towerShape`（rib）与前侧扩展后的 `bodyRing`，预览与报告页同一套塔形。
   - `src/app/report/CompactTowerSideView.tsx`：侧面高度剖视 —— 面向普通用户：床面基线、
     压缩塔块、模型块、降到塔顶的喷嘴示意、X 杆允许线、上盖净空线、允许上升线/实际高出标注、
     碰撞层文字；高度轴只留 0 / 塔顶 / 模型顶三个刻度。
@@ -149,11 +174,15 @@ OrcaSlicer 的 Extruder Clearance。
 
 ## 5. 验证记录
 
-- `cargo test -p mkpse-postprocess --test compact_tower` → 10 passed（含 `rebase_tower_anchors`
-  坐标重定位：双轴/单轴、小数位与注释保留、带 E 不动、缺标记、零位移、底涂块列表）。
-- `cargo test -p mkpse-postprocess --test pipeline_compact_tower` → 6 passed（关档停下、自动挪塔、
-  询问挪塔/拒绝；新增自动挪塔后每条 `;Prepare for next tower` 前锚点落在新塔位附近、
-  全篇带 E 的 G1 无跨床长段、擦嘴段切塔特征并恢复切片器特征）。
+- `cargo test -p mkpse-postprocess --test compact_tower` → 12 passed（含 `rebase_tower_anchors`
+  坐标重定位：双轴/单轴、小数位与注释保留、带 E 不动、缺标记、零位移、底涂块列表；新增
+  工具头前侧净空：offset 23/27 只向下多伸 offset、0/负值与对称几何等价、杆带/喷嘴圈不变、
+  前侧扩展带内模型判 toolhead 碰撞且挪塔搜索避开）。
+- `cargo test -p mkpse-postprocess --test pipeline_compact_tower` → 8 passed（关档停下、自动挪塔、
+  询问挪塔/拒绝；自动挪塔后每条 `;Prepare for next tower` 前锚点落在新塔位附近、全篇带 E 的
+  G1 无跨床长段、擦嘴段切塔特征并恢复切片器特征；新增 Y 偏移 23 下前侧扩展区碰撞/自动挪塔
+  复检通过、无偏移同布局不撞；新增 rib / brim / sheath 三档塔内 `;Ascend from compacted wipe`、
+  斜肋/护套 `;Safe Z` 均不超过压缩塔顶 + 安全余量，而 `;Leaving Wiping Tower` 仍抬到模型层高）。
 - `cargo test -p mkpse-postprocess --lib diag::` → 29 passed（新消息码/占位符/全语言）。
 - `cargo clippy -p mkpse-postprocess --all-targets -- -D warnings`、`mkpse-preset`、`mkp-support-ease` 通过。
 - 原版回归：`golden_g2`、`pipeline_tower_ask`、`glue_refill`（默认关逐字节）通过；
@@ -170,11 +199,17 @@ OrcaSlicer 的 Extruder Clearance。
 - 弹窗等高探针：`scripts/probes/pp-modal-height.mjs` 已加入 `compact-ask` / `compact-fail`；
   `compact-fail` 的标题按真实弹窗改为「后处理结果」。
   浅色 1200 与深色 1080 两档实测：`result` / `relocate` / `compact-ask` / `compact-fail` 均为 500×412，
-  等高不跳动。脚本当前整体退出码为 1，唯一失败项是 `relocate` 的 `slot-vs-facts`（gap 140），
-  属于旧「智能塔位置」挪塔弹窗的既有留空、与本功能无关（本次未改该屏）。
+  等高不跳动。`extras` 的 slot-vs-facts 检查改为只在当前页确实挂了两栏事实表（`.groups`）时比对
+  （挪塔询问屏默认是 `RelocateNote` 说明页，没有 `.groups`，旧判据把整页 140px 误算成留空）；
+  修正后脚本整体退出码 0（`ok: true`）。
 - 图示放大层走查（dev server + playwright）：`?pp=compact-ask` 与 `?pp=compact-fail` 三幅图
   逐个点击放大、滚轮缩放、Esc 收起均通过。走查发现放大层走 portal 到 body、不在 `.wrap` 里，
   `--ct-*` 配色变量没落到 `.zoomed`，放大图里板/塔/模型退成默认黑色；已把 `.zoomed` 加进
   配色变量的两档作用域（浅色 / 深色）。
-- 前端新增 `src/app/report/compactTower.test.ts`（`partKey` / `shiftOf` 纯判据 + 三视角与净空
-  文案四语非空与占位符一致）；`vitest run src/app/report src/app/postprocess src/api` 12 文件 72 条通过。
+- 前端新增 `src/app/report/compactTower.test.ts`（`partKey` / `shiftOf` / 塔形解析 `towerLookFromShape` /
+  `towerLookOf` / `resolveTowerLook` 纯判据 + 三视角与净空文案四语非空与占位符一致）；
+  `vitest run src/app/report src/app/postprocess src/api` 12 文件 75 条通过。
+- 无稀疏层抬升修复（2026-12-21 真机 `51968.14_20261221_141300.gcode` 第 226089–226103、
+  226162–226173 等 182 个保留层）：修复后塔内不再出现 `Z135.5` 这类模型层高；
+  擦嘴后抬升按压缩塔顶 + 安全余量（约 33.8）、斜肋/护套 Safe Z 按压缩片高 + 安全余量（约 34.0）；
+  `;Leaving Wiping Tower` 仍保留模型层高 + 安全余量（135.5，跨回模型所必需）。

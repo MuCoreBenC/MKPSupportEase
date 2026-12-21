@@ -743,10 +743,12 @@ impl<'a> Ctx<'a> {
                 "G1 F{}",
                 format_speed(self.ir_data.machine.travel_speed * MM_PER_MINUTE)
             ));
-            /* 无稀疏层：擦嘴发生在压缩塔顶（远低于模型层顶），擦完必须先在塔上方
-             * 抬回安全高度，后续横移才不会贴着模型走。 */
+            /* 无稀疏层：擦嘴发生在压缩塔顶（远低于模型层顶）。擦完只在塔上方抬到
+             * 「压缩塔顶 + 安全余量」——后面是塔内动作（下一片塔片），不需要抬到
+             * 模型层高；真正离开塔回模型时由 `;Leaving Wiping Tower` 的 Z 负责抬到
+             * 模型层高 + 安全余量。 */
             if self.compact.is_some() {
-                let safe_z = self.current_layer_height + self.ir_data.tower.safe_z_offset;
+                let safe_z = self.nominal_tower_height + self.ir_data.tower.safe_z_offset;
                 self.write_line(&format!(
                     "G1 Z{} ;Ascend from compacted wipe",
                     format_z(safe_z)
@@ -1692,6 +1694,14 @@ pub fn second_pass_with_schedule(
                         },
                         _ => {}
                     }
+                    /* 无稀疏层：塔片与斜肋/护套都落在压缩塔顶；塔内空驶的 Safe Z
+                     * 只按压缩后的当前片高算。`next_model_z` 是非压缩档用来兜住
+                     * 「塔片落后模型层」的模型层顶，压缩档传当前片高即可。 */
+                    let tower_safe_base = if ctx.compact.is_some() {
+                        slice_z
+                    } else {
+                        ctx.current_layer_height
+                    };
                     if should_gen_sheath {
                         let sheath_lines = tower::generate_sheath_gcode(
                             ctx.ir_data.tower.layer_count,
@@ -1711,7 +1721,7 @@ pub fn second_pass_with_schedule(
                             ctx.ir_data.sheath.wall_width,
                             final_tower_height,
                             1.0,
-                            ctx.current_layer_height,
+                            tower_safe_base,
                             ctx.ir_data.tower.safe_z_offset,
                             ctx.tower_bbox.min_x,
                             ctx.tower_bbox.min_y,
@@ -1751,7 +1761,7 @@ pub fn second_pass_with_schedule(
                             ctx.ir_data.rib.bottom_fill_style.as_str(),
                             (ctx.ir_data.machine.min_x + ctx.ir_data.machine.max_x) / 2.0,
                             (ctx.ir_data.machine.min_y + ctx.ir_data.machine.max_y) / 2.0,
-                            ctx.current_layer_height,
+                            tower_safe_base,
                             ctx.ir_data.tower.safe_z_offset,
                             ctx.tower_bbox.min_x,
                             ctx.tower_bbox.min_y,

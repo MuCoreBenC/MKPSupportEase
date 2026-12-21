@@ -316,6 +316,133 @@ fn rebase_tower_anchors_translates_only_anchor_lines_and_keeps_format() {
     assert_eq!(zero[0], "G1 X31.49 Y21.68");
 }
 
+fn clearance_with_y_offset(
+    y_offset: f64,
+) -> (
+    ct::CompactClearanceParams,
+    ct::CompactTowerGeometry,
+    postprocess::postproc::disk::collision::Box4,
+) {
+    let mut ir = tower_ir();
+    ir.toolhead.y_offset = y_offset;
+    let layers: Vec<(f64, f64)> = (1..=50).map(|i| (i as f64 * 0.2, 0.2)).collect();
+    let lines = synthetic_lines(&layers, &[], &[5, 40]);
+    let params = ct::parse_header_clearance(&lines, &ir).expect("头部净空字段齐全");
+    let printable = ct::clearance::printable_of(&lines, &ir);
+    let geom = ct::tower_geometry(&ir, 10.0, &params, printable);
+    (params, geom, printable)
+}
+
+fn poly_bounds(poly: &[[f64; 2]]) -> (f64, f64, f64, f64) {
+    poly.iter().fold(
+        (
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ),
+        |(x0, x1, y0, y1), p| (x0.min(p[0]), x1.max(p[0]), y0.min(p[1]), y1.max(p[1])),
+    )
+}
+
+#[test]
+fn toolhead_front_extra_adds_y_offset_only_on_front_side() {
+    let (p0, g0, _) = clearance_with_y_offset(0.0);
+    let (p23, g23, _) = clearance_with_y_offset(23.0);
+    let (p27, g27, _) = clearance_with_y_offset(27.0);
+    let (p_neg, g_neg, _) = clearance_with_y_offset(-5.0);
+    let margin = ct::clearance::TOOLHEAD_FRONT_EXTRA_MARGIN_MM;
+    assert!(margin.abs() < 1e-9, "占位余量常量当前先固定 0");
+    assert!((p0.front_extra).abs() < 1e-9);
+    assert!((p23.front_extra - (23.0 + margin)).abs() < 1e-9);
+    assert!((p27.front_extra - (27.0 + margin)).abs() < 1e-9);
+    assert!((p_neg.front_extra).abs() < 1e-9, "负偏移不额外扩展");
+
+    // 0 / 负偏移与旧对称几何完全一致。
+    assert_eq!(g0.body_base, g0.hull);
+    assert_eq!(g_neg.body_base, g_neg.hull);
+
+    // 只动 −Y 下沿，其余三边不动。
+    assert!((g23.body_base.y_min - (g23.hull.y_min - p23.front_extra)).abs() < 1e-9);
+    assert_eq!(g23.body_base.y_max, g23.hull.y_max);
+    assert_eq!(g23.body_base.x_min, g23.hull.x_min);
+    assert_eq!(g23.body_base.x_max, g23.hull.x_max);
+    assert_eq!(g27.body_base.y_max, g27.hull.y_max);
+    assert!(
+        (g27.body_base.y_min - (g23.body_base.y_min - 4.0)).abs() < 1e-9,
+        "offset 27 比 23 再多伸 4mm"
+    );
+
+    // 杆带与喷嘴圈完全不受 Y 偏移影响。
+    let rod_expected_min = g23.hull.y_min - p23.rod_distance * 0.5;
+    let rod_expected_max = g23.hull.y_max + p23.rod_distance * 0.5;
+    assert!((g23.rod_band.y_min - rod_expected_min).abs() < 1e-9);
+    assert!((g23.rod_band.y_max - rod_expected_max).abs() < 1e-9);
+    assert_eq!(g23.rod_band, g0.rod_band);
+    assert_eq!(g23.nozzle_ring, g0.nozzle_ring);
+
+    // 工具头净空圈：比对称圈只向下多伸 front_extra。
+    let (x0, x1, y0, _) = poly_bounds(&g0.body_ring);
+    let (bx0, bx1, by0, by1) = poly_bounds(&g23.body_ring);
+    assert!((x0 - bx0).abs() < 1e-6 && (x1 - bx1).abs() < 1e-6);
+    assert!(
+        (by1 - poly_bounds(&g0.body_ring).3).abs() < 1e-6,
+        "后侧不变"
+    );
+    assert!(
+        (y0 - by0 - p23.front_extra).abs() < 1e-6,
+        "前侧多伸出 front_extra"
+    );
+}
+
+#[test]
+fn front_extension_catches_model_below_tower_and_relocation_avoids_it() {
+    let layers: Vec<(f64, f64)> = (1..=50).map(|i| (i as f64 * 0.2, 0.2)).collect();
+    /* 塔在 (100,100)：塔壳下沿约 97.6；工具头净空距离约 72.8，Y=18 落在
+     * 「旧对称圈外（79.6 > 72.8）、Y 偏移后前侧圈内（56.6 < 72.8）」。 */
+    let segment = [((115.0, 18.0), (117.0, 18.0))];
+    let mut ir = tower_ir();
+    ir.wiping.wiper_x = 100.0;
+    ir.wiping.wiper_y = 100.0;
+    ir.toolhead.y_offset = 23.0;
+    let lines = synthetic_lines(&layers, &segment, &[5, 40]);
+    let sched = ct::plan_compact_schedule(&lines, &ir);
+    let params = ct::parse_header_clearance(&lines, &ir).expect("头部净空字段齐全");
+    let printable = ct::clearance::printable_of(&lines, &ir);
+    let state = ct::clearance::build_clearance_state(&lines, &sched, printable);
+    let geom = ct::tower_geometry(&ir, 10.0, &params, printable);
+    let facts = ct::clearance::evaluate_collision(&state, &geom, &params, &sched, printable)
+        .expect("前侧扩展带里的模型应判工具头碰撞");
+    assert_eq!(facts.worst.part, "toolhead");
+    assert!(facts.offenders.iter().any(|o| o.part == "toolhead"));
+    assert!(ct::clearance::state_collides_at(
+        &state,
+        &ir,
+        10.0,
+        &params,
+        printable,
+        [100.0, 100.0]
+    ));
+
+    // 同一模型、同一塔位，没有 Y 偏移时落在旧对称净空圈外 ⇒ 不撞。
+    let mut ir0 = ir.clone();
+    ir0.toolhead.y_offset = 0.0;
+    let params0 = ct::parse_header_clearance(&lines, &ir0).expect("头部净空字段齐全");
+    let geom0 = ct::tower_geometry(&ir0, 10.0, &params0, printable);
+    assert!(
+        ct::clearance::evaluate_collision(&state, &geom0, &params0, &sched, printable).is_none()
+    );
+
+    // 挪塔搜索同样按新形状复检，必须避开前侧扩展区。
+    let occ = postprocess::postproc::disk::collision::occupancy_of(&[], &printable);
+    let pos = ct::find_safe_position(&ir, &state, &occ, 10.0, &params, printable)
+        .expect("板上应当还有安全位置");
+    assert!(pos != [100.0, 100.0]);
+    assert!(!ct::clearance::state_collides_at(
+        &state, &ir, 10.0, &params, printable, pos
+    ));
+}
+
 #[test]
 fn rebase_tower_anchors_also_covers_bottom_glue_entries() {
     let ir = tower_ir();

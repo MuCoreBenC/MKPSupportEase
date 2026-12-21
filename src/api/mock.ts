@@ -335,12 +335,20 @@ function devPostProcessRun(raw?: string): PostProcessRun | null {
       [15.67, 58.41],
     ],
     bodyRing: [
-      [0, 0],
-      [92.9, 0],
+      [0, -23],
+      [92.9, -23],
       [92.9, 92.9],
       [0, 92.9],
     ],
     rodBand: { xMin: 0, xMax: 256, yMin: -10.68, yMax: 84.76 },
+    towerShape: {
+      outerStructure: 'rib',
+      bodyMm: 19.58,
+      ribWidth: 8,
+      ribExtraLength: 0,
+      ribFilletWall: true,
+      sheathBaseExpand: 5,
+    },
     printable: { xMin: 0, xMax: 256, yMin: 0, yMax: 256 },
     clearance: {
       nozzleConeRadius: 4,
@@ -351,6 +359,7 @@ function devPostProcessRun(raw?: string): PostProcessRun | null {
       nozzleHeight: 4.76,
       spiralReach: 2.434,
       zHop: 0.4,
+      frontExtra: 23,
     },
     worst: {
       part: 'toolhead',

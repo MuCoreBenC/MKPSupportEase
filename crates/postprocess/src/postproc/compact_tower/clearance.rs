@@ -3,7 +3,8 @@
 //! 规则移植自上游 `Print.cpp` 的 `CompactedTowerZone/Clearance`：
 //!
 //! - 塔足迹先按螺旋进出包络外扩，再分别派生「喷嘴锥净空圈」「工具头本体净空圈」
-//!   与「X 杆扫掠 Y 带」；
+//!   与「X 杆扫掠 Y 带」；改装工具头（笔偏移）只让工具头本体圈在 −Y 前侧多伸
+//!   一段 `offset_y + 占位余量`，后侧 / 左右 / 杆带 / 喷嘴圈不变；
 //! - 逐层用**实际已打印模型几何**判 `rise = 模型高度 - 该层压缩塔顶`：
 //!   - 喷嘴圈内允许上升 0；
 //!   - 工具头圈内允许上升不超过 `min(远档, nozzle_height)`（等价于 `nozzle_height`）；
@@ -19,8 +20,9 @@ use serde::{Deserialize, Serialize};
 use crate::gcode::markers;
 use crate::ir::Ir;
 use crate::postproc::compact_tower::schedule::CompactSchedule;
-use crate::postproc::disk::collision::Box4;
+use crate::postproc::disk::collision::{Box4, TowerShape};
 use crate::postproc::tower::calculate_tower_bbox;
+use crate::postproc::tower::constants::{TOWER_INNER_BOUND, TOWER_OUTER_BOUND};
 
 /// Bambu/Orca 的 `MAX_OUTER_NOZZLE_RADIUS`（喷嘴锥净空半径，mm）。
 pub const NOZZLE_CONE_RADIUS: f64 = 4.0;
@@ -50,7 +52,15 @@ pub struct CompactClearanceParams {
     pub spiral_reach: f64,
     /// 头部声明的 `z_hop`（mm，取最大值）。
     pub z_hop: f64,
+    /// 改装工具头在 −Y 前侧额外伸出的净空（mm）：`toolhead.offset_y` + 占位余量。
+    /// 旧归档缺这一格按 0 处理（对称口径）。
+    #[serde(default)]
+    pub front_extra: f64,
 }
+
+/// 工具头前侧（−Y）额外余量占位（mm）。先硬编码 0：当前前侧只需叠加 `offset_y`，
+/// 以后要加安全余量改这里一处即可。
+pub const TOOLHEAD_FRONT_EXTRA_MARGIN_MM: f64 = 0.0;
 
 /// 塔的净空几何（机器坐标，mm）。
 #[derive(Debug, Clone, PartialEq)]
@@ -59,12 +69,17 @@ pub struct CompactTowerGeometry {
     pub tower_bbox: Box4,
     /// 含螺旋进出包络后的矩形（所有净空圈/杆带的底）。
     pub hull: Box4,
+    /// 工具头本体的基框：`hull` 仅在 −Y 前侧下移 `front_extra`。
+    /// `body_ring` 与工具头档距离判定都以它为基底。
+    pub body_base: Box4,
     /// 喷嘴净空圈（圆角矩形多边形）。
     pub nozzle_ring: Vec<[f64; 2]>,
     /// 工具头本体净空圈（圆角矩形多边形）。
     pub body_ring: Vec<[f64; 2]>,
     /// X 杆扫掠带（横跨可打印区 X 全宽）。
     pub rod_band: Box4,
+    /// 塔的真实外形参数（frontend `TowerCoreSvg` 画塔身/斜肋/护套用）。
+    pub tower_shape: TowerShape,
 }
 
 /// 保留层采样（高度剖视图 / 摘要）。
@@ -127,6 +142,9 @@ pub struct CompactTowerCollisionFacts {
     pub nozzle_ring: Vec<[f64; 2]>,
     pub body_ring: Vec<[f64; 2]>,
     pub rod_band: Box4,
+    /// 塔的外形参数（旧归档缺这一格 ⇒ `None`，图示退回快照或无塔形兜底）。
+    #[serde(default)]
+    pub tower_shape: Option<TowerShape>,
     pub printable: Box4,
     pub clearance: CompactClearanceParams,
     pub worst: CompactCollisionDetail,
@@ -267,6 +285,7 @@ pub fn parse_header_clearance(lines: &[String], ir: &Ir) -> Result<CompactCleara
         nozzle_height: nozzle_height.unwrap_or(0.0),
         spiral_reach,
         z_hop: zhop,
+        front_extra: ir.toolhead.y_offset.max(0.0) + TOOLHEAD_FRONT_EXTRA_MARGIN_MM,
     })
 }
 
@@ -327,19 +346,36 @@ pub fn tower_geometry(
     let half_nozzle = 0.5 * (params.nozzle_cone_radius - CLEARANCE_SLACK).max(0.0);
     let half_body = 0.5 * (params.body_radius - CLEARANCE_SLACK).max(0.0);
     let nozzle_ring = rounded_rect_polygon(&hull, half_nozzle, 5);
-    let body_ring = rounded_rect_polygon(&hull, half_body, 5);
+    /* 改装工具头只在 −Y 前侧多伸：基框下沿下移 front_extra，其余三边与 hull 一致。 */
+    let body_base = Box4 {
+        x_min: hull.x_min,
+        x_max: hull.x_max,
+        y_min: hull.y_min - params.front_extra.max(0.0),
+        y_max: hull.y_max,
+    };
+    let body_ring = rounded_rect_polygon(&body_base, half_body, 5);
     let rod_band = Box4 {
         x_min: printable.x_min,
         x_max: printable.x_max,
         y_min: hull.y_min - params.rod_distance * 0.5,
         y_max: hull.y_max + params.rod_distance * 0.5,
     };
+    let tower_shape = TowerShape {
+        outer_structure: ir.wiping.outer_structure.clone(),
+        body_mm: TOWER_OUTER_BOUND - TOWER_INNER_BOUND,
+        rib_width: ir.rib.width,
+        rib_extra_length: ir.rib.extra_length,
+        rib_fillet_wall: ir.rib.fillet_wall,
+        sheath_base_expand: ir.sheath.base_expand,
+    };
     CompactTowerGeometry {
         tower_bbox: bbox,
         hull,
+        body_base,
         nozzle_ring,
         body_ring,
         rod_band,
+        tower_shape,
     }
 }
 
@@ -614,10 +650,10 @@ fn cell_threshold(
     params: &CompactClearanceParams,
 ) -> (f64, &'static str) {
     let (nozzle_limit, body_limit) = noz_extent(params);
-    let d = dist_to_rect(x, y, &geometry.hull);
-    if d < nozzle_limit {
+    let d_nozzle = dist_to_rect(x, y, &geometry.hull);
+    if d_nozzle < nozzle_limit {
         (0.0, "nozzle")
-    } else if d < body_limit {
+    } else if dist_to_rect(x, y, &geometry.body_base) < body_limit {
         (params.nozzle_height, "toolhead")
     } else if y >= geometry.rod_band.y_min && y <= geometry.rod_band.y_max {
         (params.rod_height, "rod")
@@ -660,19 +696,19 @@ pub fn state_collides_at(
             }
         }
     }
-    let x0 = (((geometry.hull.x_min - body_limit - bed.x_min) / cell)
+    let x0 = (((geometry.body_base.x_min - body_limit - bed.x_min) / cell)
         .floor()
         .max(0.0) as usize)
         .min(state.cols.saturating_sub(1));
-    let x1 = (((geometry.hull.x_max + body_limit - bed.x_min) / cell)
+    let x1 = (((geometry.body_base.x_max + body_limit - bed.x_min) / cell)
         .floor()
         .max(0.0) as usize)
         .min(state.cols.saturating_sub(1));
-    let by0 = (((geometry.hull.y_min - body_limit - bed.y_min) / cell)
+    let by0 = (((geometry.body_base.y_min - body_limit - bed.y_min) / cell)
         .floor()
         .max(0.0) as usize)
         .min(state.rows.saturating_sub(1));
-    let by1 = (((geometry.hull.y_max + body_limit - bed.y_min) / cell)
+    let by1 = (((geometry.body_base.y_max + body_limit - bed.y_min) / cell)
         .floor()
         .max(0.0) as usize)
         .min(state.rows.saturating_sub(1));
@@ -685,11 +721,12 @@ pub fn state_collides_at(
                 continue;
             }
             let cx = bed.x_min + (c as f64 + 0.5) * cell;
-            let d = dist_to_rect(cx, cy, &geometry.hull);
-            if d < nozzle_limit {
+            if dist_to_rect(cx, cy, &geometry.hull) < nozzle_limit {
                 return true;
             }
-            if d < body_limit && w > params.nozzle_height + CLEARANCE_EPS {
+            if dist_to_rect(cx, cy, &geometry.body_base) < body_limit
+                && w > params.nozzle_height + CLEARANCE_EPS
+            {
                 return true;
             }
         }
@@ -887,6 +924,7 @@ pub fn evaluate_collision(
         nozzle_ring: geometry.nozzle_ring.clone(),
         body_ring: geometry.body_ring.clone(),
         rod_band: geometry.rod_band,
+        tower_shape: Some(geometry.tower_shape.clone()),
         printable,
         clearance: params.clone(),
         worst: worst_detail,

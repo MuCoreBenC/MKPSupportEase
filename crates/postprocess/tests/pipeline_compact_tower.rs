@@ -31,8 +31,8 @@ fn config_ir() -> Ir {
     ir
 }
 
-/// 50 层：只有第 5 / 45 层是支撑界面（换笔/涂胶层），模型一直贴在塔右侧 60..62mm。
-fn collide_gcode() -> String {
+/// 50 层：只有第 5 / 45 层是支撑界面（换笔/涂胶层），模型一直画在指定位置。
+fn collide_gcode_with_model(mx1: f64, my1: f64, mx2: f64, my2: f64) -> String {
     let mut lines: Vec<String> = vec![
         "; enable_wrapping_detection = 0".into(),
         "; extruder_clearance_dist_to_rod = 56.5".into(),
@@ -42,6 +42,7 @@ fn collide_gcode() -> String {
         "; nozzle_height = 4.76".into(),
         "; z_hop = 0.4".into(),
         "; printable_area = 0x0,256x0,256x256,0x256".into(),
+        "; max_z_height: 10".into(),
         "; config_block_end".into(),
     ];
     for i in 1..=50 {
@@ -63,12 +64,46 @@ fn collide_gcode() -> String {
         } else {
             lines.push("; FEATURE: Outer wall".into());
             lines.push(format!("G1 Z{z:.3}"));
-            lines.push("G1 X60 Y50".into());
-            lines.push("G1 X60 Y50 E0.5".into());
-            lines.push("G1 X62 Y50 E0.5".into());
+            lines.push(format!("G1 X{mx1} Y{my1}"));
+            lines.push(format!("G1 X{mx1} Y{my1} E0.5"));
+            lines.push(format!("G1 X{mx2} Y{my2} E0.5"));
         }
     }
     lines.join("\n") + "\n"
+}
+
+/// 50 层：只有第 5 / 45 层是支撑界面（换笔/涂胶层），模型一直贴在塔右侧 60..62mm。
+fn collide_gcode() -> String {
+    collide_gcode_with_model(60.0, 50.0, 62.0, 50.0)
+}
+
+fn run_with_ir(
+    tag: &str,
+    mut ir: Ir,
+    gcode: &str,
+    mode: TowerRelocateModeIr,
+) -> Result<pipeline::ProcessResult, PostprocError> {
+    let input = std::env::temp_dir().join(format!("mkpse-compact-{tag}.gcode"));
+    let output = std::env::temp_dir().join(format!("mkpse-compact-{tag}-out.gcode"));
+    let _ = std::fs::remove_file(&output);
+    std::fs::write(&input, gcode).expect("写输入");
+    ir.prefs.auto_tower_position = mode;
+    let mut sink = Sink;
+    let cancel = CancelToken::new();
+    pipeline::process_with_ir_with_tower_asks(
+        IrProcessRequest {
+            gcode_path: input,
+            ir,
+            output_path: Some(output),
+            calibration: Default::default(),
+            calibrations: Vec::new(),
+            trace: None,
+        },
+        None,
+        None,
+        &mut sink,
+        &cancel,
+    )
 }
 
 fn run(
@@ -323,6 +358,137 @@ fn ask_mode_uses_candidate_and_reports_verified() {
     let rel = rec.relocation.expect("有挪塔记录");
     assert_eq!(rel.choice, "relocate");
     assert_eq!(rel.verified, Some(true));
+}
+
+#[test]
+fn y_offset_front_clearance_triggers_collision_and_auto_relocation_avoids_it() {
+    // 塔在 (60,120)，模型在塔前侧 (75,33)：避开支撑界面那几条涂胶测试点，
+    // 且离塔壳约 84.6mm——旧对称净空 72.8 之外，加 Y 偏移 23 后新前侧净
+    // 空要 95.8mm 才安全，所以会落在新的前侧工具头净空之内。
+    let gcode = collide_gcode_with_model(75.0, 33.0, 77.0, 33.0);
+    let mut ir = config_ir();
+    ir.wiping.wiper_x = 60.0;
+    ir.wiping.wiper_y = 120.0;
+    ir.toolhead.y_offset = 23.0;
+
+    let err = match run_with_ir("yoff-off", ir.clone(), &gcode, TowerRelocateModeIr::Off) {
+        Ok(_) => panic!("前侧扩展带里的模型应触发碰撞并关档停下"),
+        Err(e) => e,
+    };
+    assert_eq!(err.code(), "E_NO_SPARSE_TOWER_002");
+    let rec = err.no_sparse_record().expect("失败要带归档记录");
+    let crash = rec.collision.as_ref().expect("应带碰撞事实");
+    assert_eq!(crash.worst.part, "toolhead");
+    assert!(crash.offenders.iter().any(|o| o.part == "toolhead"));
+
+    // 同一位置、同一模型，没有 Y 偏移时在旧圈外 ⇒ 不撞、不额外挪塔。
+    let mut ir0 = ir.clone();
+    ir0.toolhead.y_offset = 0.0;
+    run_with_ir("yoff-zero", ir0, &gcode, TowerRelocateModeIr::Auto).expect("无 Y 偏移应直接成功");
+
+    // 有 Y 偏移时自动档要找安全位置并复检通过。
+    let res = run_with_ir("yoff-auto", ir, &gcode, TowerRelocateModeIr::Auto)
+        .expect("前侧偏移下自动档应挪塔到安全位置");
+    let rec = res.no_sparse_tower.expect("成功也带记录");
+    let rel = rec.relocation.expect("应记录挪塔");
+    assert_eq!(rel.choice, "auto");
+    assert_eq!(rel.verified, Some(true));
+    assert!(rel.moved_mm > 0.0);
+}
+
+fn z_of_line(line: &str) -> Option<f64> {
+    for tok in line.split_whitespace() {
+        if let Some(v) = tok.strip_prefix('Z').and_then(|s| s.parse::<f64>().ok()) {
+            return Some(v);
+        }
+    }
+    None
+}
+
+#[test]
+fn compact_internal_lifts_stay_low_while_leaving_tower_lifts_to_model() {
+    for outer in ["rib", "brim", "sheath"] {
+        let mut ir = config_ir();
+        ir.wiping.outer_structure = outer.to_string();
+        ir.rib.width = 8.0;
+        ir.rib.extra_length = 0.0;
+        let safe_offset = ir.tower.safe_z_offset;
+        let res = run_with_ir(
+            &format!("auto-lifts-{outer}"),
+            ir,
+            &collide_gcode(),
+            TowerRelocateModeIr::Auto,
+        )
+        .expect("自动档应找到安全位置");
+        let rec = res.no_sparse_tower.clone().expect("成功也带记录");
+        let top = rec.compacted_top_z;
+        let text = std::fs::read_to_string(&res.output_path).expect("读输出");
+
+        let mut in_tower_block = false;
+        let mut ascend_count = 0usize;
+        let mut safe_z_count = 0usize;
+        let mut leaving_z: Vec<f64> = Vec::new();
+        let mut internal_high: Vec<String> = Vec::new();
+        let limit = top + safe_offset.max(0.6) + 0.01;
+        for line in text.lines() {
+            let t = line.trim();
+            if t.contains(";Prepare for next tower") {
+                in_tower_block = true;
+                continue;
+            }
+            if t.contains(";Ascend from compacted wipe") {
+                ascend_count += 1;
+            }
+            if t.contains(";Safe Z") {
+                safe_z_count += 1;
+            }
+            if !in_tower_block {
+                continue;
+            }
+            if t.contains(";Leaving Wiping Tower") {
+                if let Some(z) = z_of_line(t) {
+                    leaving_z.push(z);
+                }
+                in_tower_block = false;
+                continue;
+            }
+            if let Some(z) = z_of_line(t)
+                && z > limit
+            {
+                internal_high.push(format!("{z} <- {t}"));
+            }
+        }
+        assert!(
+            internal_high.is_empty(),
+            "[{outer}] 塔内动作不应抬到模型层高（压缩塔顶 {top}，安全余量 {safe_offset}）：{internal_high:?}"
+        );
+        assert!(
+            ascend_count >= 2,
+            "[{outer}] 每个保留层都应有擦嘴后的抬升：{ascend_count}"
+        );
+        assert!(
+            safe_z_count >= 1,
+            "[{outer}] 应生成塔内 Safe Z：{safe_z_count}"
+        );
+        if outer == "rib" {
+            assert!(
+                text.contains("; === Diagonal Rib Start ==="),
+                "rib 档应生成斜肋"
+            );
+        }
+        if outer == "sheath" || outer == "brim" {
+            assert!(
+                text.contains("; === Trapezoidal Sheath Start ==="),
+                "{outer} 档应生成护套/brim 段"
+            );
+        }
+        assert_eq!(leaving_z.len(), 2, "[{outer}] 第 5 / 45 层各一条离塔回模型");
+        let max_leaving = leaving_z.iter().copied().fold(0.0f64, f64::max);
+        assert!(
+            max_leaving > top + 5.0,
+            "[{outer}] 离开塔回模型仍必须抬到模型层高：leaving={max_leaving} top={top}"
+        );
+    }
 }
 
 #[test]
