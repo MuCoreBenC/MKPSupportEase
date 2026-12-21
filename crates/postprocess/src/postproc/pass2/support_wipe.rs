@@ -1,46 +1,55 @@
-//! 离塔支撑外伸回擦：几何选点（纯函数，不碰输出流）。
+//! 离塔支撑小阳台与顶层回擦（纯规划，不碰输出流）。
 //!
-//! 选点口径：当前层 `Support`/`Support body` 的挤出线聚类成支撑块 → 每块凸包角点 →
-//! 角点朝外（必要时朝内）外伸 `WIPE_LENGTH_MM`；延伸段避开整层所有挤出线、塔框与
-//! 可打印边界。找不到合法点返回 `None`（保持原路径）。
+//! 口径：在每个离塔层（无稀疏塔保留层）的当前层 `Support`/`Support body` 外轮廓上
+//! 找一段平缓、无尖角/凹陷的边界点，往下找 2~5 个同位置还有支撑体墙的层，逐层向外
+//! 叠出小阳台（斜角默认按 3mm 目标外伸折算，最缓 10°）；顶层（离塔层）在阳台顶上
+//! 做外伸回擦。所有延伸段避开整层挤出线、已规划阳台、塔框与可打印边界。
 
-use std::collections::{HashMap, VecDeque};
+#![allow(clippy::too_many_arguments)]
+
+use std::collections::HashMap;
 
 use crate::gcode::math_round;
+use crate::postproc::compact_tower::CompactSchedule;
 use crate::postproc::disk::collision::Box4;
 use crate::postproc::pass1::arc_geom::{ParsedMotion, parse_motion};
 use crate::postproc::tower::{TOWER_FINAL_RETRACT, TOWER_FINAL_RETRACT_SPEED, TowerBBox};
 
-pub(super) const WIPE_LENGTH_MM: f64 = 3.0;
-const START_TRIM_MM: f64 = 0.5;
-const CLEARANCE_MM: f64 = 0.35;
-const CLUSTER_GAP_MM: f64 = 0.8;
-const SCAN_LIMIT: usize = 20_000;
-const CLUSTER_CELL_MM: f64 = 1.5;
-const OBSTACLE_CELL_MM: f64 = 2.0;
-const PRINTABLE_MARGIN_MM: f64 = 0.5;
-const MIN_CLUSTER_AREA_MM2: f64 = 5.0;
-/// 「块面大」口径：面积至少达到候选里最大簇的这一比例。
-const LARGE_CLUSTER_RATIO: f64 = 0.25;
+pub(super) const INNER_OVERLAP_MM: f64 = 0.35;
+pub(super) const LINE_SPACING_MM: f64 = 0.42;
+const R_TARGET_MM: f64 = 3.0;
+const W_HALF_MM: f64 = 0.60;
+const CLEAR_OUT_MM: f64 = 0.30;
+const INNER_LO_MM: f64 = -2.0;
+const INNER_HI_MM: f64 = -0.20;
+const SAMPLE_STEP_MM: f64 = 0.4;
+const SMOOTH_WINDOW_MM: f64 = 2.4;
+const MAX_STEP_TURN_DEG: f64 = 15.0;
+const MAX_TOTAL_TURN_DEG: f64 = 110.0;
+const WALL_NEAR_MM: f64 = 0.80;
+const WALL_ANGLE_SIN: f64 = 0.207_911_692_4; // sin(12°)
+const MAX_STEPS: usize = 5;
+const MIN_STEPS: usize = 2;
+const MAX_SPAN_MM: f64 = 1.8;
+const MIN_ANGLE_DEG: f64 = 10.0;
+const DEFAULT_LAYER_DZ_MM: f64 = 0.2;
 const DEFAULT_FLOW_PER_MM: f64 = 0.03;
 const FLOW_MIN_PER_MM: f64 = 0.005;
 const FLOW_MAX_PER_MM: f64 = 0.08;
+const PRINTABLE_MARGIN_MM: f64 = 0.5;
+const TOWER_CLEARANCE_MM: f64 = 0.5;
+const PATCH_AVOID_HALF_MM: f64 = 0.30;
+const WIPE_AVOID_HALF_MM: f64 = 0.25;
+const GRID_CELL_MM: f64 = 2.0;
+const GRID_MARGIN_MM: f64 = 0.9;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum WipePick {
-    NearestLarge,
-    LargestOuter,
-    Nearest,
+fn default_flow() -> f64 {
+    DEFAULT_FLOW_PER_MM
 }
 
-impl WipePick {
-    pub(super) fn from_param(value: &str) -> Self {
-        match value.trim() {
-            "nearest" => Self::Nearest,
-            "largest_outer" => Self::LargestOuter,
-            _ => Self::NearestLarge,
-        }
-    }
+/// 图层 z 归类键：比较/查表统一按 1e-4 mm 取整，避免浮点尾巴。
+pub(super) fn z_key(z: f64) -> i64 {
+    (z * 10_000.0).round() as i64
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -49,6 +58,7 @@ pub(super) struct ObstacleSeg {
     pub ay: f64,
     pub bx: f64,
     pub by: f64,
+    pub support: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -59,9 +69,30 @@ pub(super) struct WipeSegment {
     pub purge_e: f64,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(super) struct BalconyStep {
+    pub layer_z: f64,
+    pub point: [f64; 2],
+    pub normal: [f64; 2],
+    pub tangent: [f64; 2],
+    pub reach: f64,
+    pub flow_per_mm: f64,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct BalconyPlan {
+    pub steps_by_layer: HashMap<i64, Vec<BalconyStep>>,
+    pub wipes_by_layer: HashMap<i64, WipeSegment>,
+}
+
 /// 回擦收尾的极小回抽（沿用离塔收尾口径）。
 pub(super) fn retract_line() -> String {
     format!("G1 E-{TOWER_FINAL_RETRACT:.5} F{TOWER_FINAL_RETRACT_SPEED}")
+}
+
+/// 恢复回抽（与 [`retract_line`] 数额一致）。
+pub(super) fn unretract_line() -> String {
+    format!("G1 E{TOWER_FINAL_RETRACT:.5} F{TOWER_FINAL_RETRACT_SPEED}")
 }
 
 fn z_height_of(line: &str) -> Option<f64> {
@@ -72,6 +103,10 @@ fn z_height_of(line: &str) -> Option<f64> {
         }
     }
     None
+}
+
+fn is_feature_line(line: &str) -> bool {
+    line.starts_with("; FEATURE:") || line.starts_with(";FEATURE:")
 }
 
 fn motion_points(motion: &ParsedMotion) -> Vec<(f64, f64)> {
@@ -85,26 +120,128 @@ fn motion_points(motion: &ParsedMotion) -> Vec<(f64, f64)> {
     }
 }
 
-fn append_points_segments(segs: &mut Vec<ObstacleSeg>, pts: &[(f64, f64)]) {
-    for pair in pts.windows(2) {
-        let (a, b) = (pair[0], pair[1]);
-        if (a.0 - b.0).abs() > 1e-9 || (a.1 - b.1).abs() > 1e-9 {
-            segs.push(ObstacleSeg {
-                ax: a.0,
-                ay: a.1,
-                bx: b.0,
-                by: b.1,
-            });
+fn median_flow(mut values: Vec<f64>) -> f64 {
+    let mut filtered: Vec<f64> = values
+        .iter()
+        .copied()
+        .filter(|v| (FLOW_MIN_PER_MM..=FLOW_MAX_PER_MM).contains(v))
+        .collect();
+    if filtered.is_empty() {
+        filtered = values.drain(..).filter(|v| *v > 0.0).collect();
+    }
+    if filtered.is_empty() {
+        return default_flow();
+    }
+    filtered.sort_by(|a, b| a.total_cmp(b));
+    filtered[filtered.len() / 2]
+}
+
+struct SegmentGrid {
+    map: HashMap<(i32, i32), Vec<u32>>,
+}
+
+impl SegmentGrid {
+    fn build(segs: &[ObstacleSeg]) -> Self {
+        let mut map: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
+        for (idx, seg) in segs.iter().enumerate() {
+            let minx = seg.ax.min(seg.bx) - GRID_MARGIN_MM;
+            let maxx = seg.ax.max(seg.bx) + GRID_MARGIN_MM;
+            let miny = seg.ay.min(seg.by) - GRID_MARGIN_MM;
+            let maxy = seg.ay.max(seg.by) + GRID_MARGIN_MM;
+            let x0 = (minx / GRID_CELL_MM).floor() as i32;
+            let x1 = (maxx / GRID_CELL_MM).floor() as i32;
+            let y0 = (miny / GRID_CELL_MM).floor() as i32;
+            let y1 = (maxy / GRID_CELL_MM).floor() as i32;
+            for cx in x0..=x1 {
+                for cy in y0..=y1 {
+                    map.entry((cx, cy)).or_default().push(idx as u32);
+                }
+            }
+        }
+        Self { map }
+    }
+
+    fn query_bbox(&self, minx: f64, miny: f64, maxx: f64, maxy: f64, out: &mut Vec<u32>) {
+        out.clear();
+        let x0 = (minx / GRID_CELL_MM).floor() as i32;
+        let x1 = (maxx / GRID_CELL_MM).floor() as i32;
+        let y0 = (miny / GRID_CELL_MM).floor() as i32;
+        let y1 = (maxy / GRID_CELL_MM).floor() as i32;
+        for cx in x0..=x1 {
+            for cy in y0..=y1 {
+                if let Some(list) = self.map.get(&(cx, cy)) {
+                    out.extend_from_slice(list);
+                }
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+    }
+}
+
+struct LayerBuilder {
+    z: f64,
+    obstacles: Vec<ObstacleSeg>,
+    support_polys: Vec<Vec<[f64; 2]>>,
+    cur_poly: Vec<[f64; 2]>,
+    flow_vals: Vec<f64>,
+}
+
+impl LayerBuilder {
+    fn new(z: f64) -> Self {
+        Self {
+            z,
+            obstacles: Vec::new(),
+            support_polys: Vec::new(),
+            cur_poly: Vec::new(),
+            flow_vals: Vec::new(),
+        }
+    }
+
+    fn flush_poly(&mut self) {
+        if self.cur_poly.len() >= 2 {
+            let poly = std::mem::take(&mut self.cur_poly);
+            self.support_polys.push(poly);
+        } else {
+            self.cur_poly.clear();
+        }
+    }
+
+    fn finish(mut self) -> LayerGeo {
+        self.flush_poly();
+        let grid = SegmentGrid::build(&self.obstacles);
+        let support_flow = median_flow(std::mem::take(&mut self.flow_vals));
+        LayerGeo {
+            z: self.z,
+            obstacles: self.obstacles,
+            grid,
+            support_polys: self.support_polys,
+            support_flow,
         }
     }
 }
 
-/// 预扫整份 pass1 行：按 `; Z_HEIGHT:` 分层收集该层全部挤出线段（弧按 0.4mm 弦展开）。
-pub(crate) fn collect_layer_obstacles(lines: &[String]) -> HashMap<u64, Vec<ObstacleSeg>> {
-    let mut map: HashMap<u64, Vec<ObstacleSeg>> = HashMap::new();
-    let mut cur_z: Option<f64> = None;
+struct LayerGeo {
+    z: f64,
+    obstacles: Vec<ObstacleSeg>,
+    grid: SegmentGrid,
+    support_polys: Vec<Vec<[f64; 2]>>,
+    support_flow: f64,
+}
+
+fn parse_layers(lines: &[String]) -> (Vec<LayerGeo>, HashMap<i64, usize>) {
+    let mut layers: Vec<LayerGeo> = Vec::new();
+    let mut current: Option<LayerBuilder> = None;
     let mut pos: Option<(f64, f64)> = None;
     let mut relative = false;
+    let mut in_support = false;
+
+    let push_layer = |current: &mut Option<LayerBuilder>, layers: &mut Vec<LayerGeo>| {
+        if let Some(layer) = current.take() {
+            layers.push(layer.finish());
+        }
+    };
+
     for raw in lines {
         let t = raw.trim();
         if t == "G90" || t.starts_with("G90 ") {
@@ -116,7 +253,18 @@ pub(crate) fn collect_layer_obstacles(lines: &[String]) -> HashMap<u64, Vec<Obst
             continue;
         }
         if let Some(z) = z_height_of(t) {
-            cur_z = Some(z);
+            push_layer(&mut current, &mut layers);
+            current = Some(LayerBuilder::new(z));
+            in_support = false;
+            continue;
+        }
+        if let Some(layer) = current.as_mut() {
+            if is_feature_line(t) {
+                layer.flush_poly();
+                in_support = super::is_support_purge_feature(t);
+                continue;
+            }
+        } else {
             continue;
         }
         if relative {
@@ -126,658 +274,910 @@ pub(crate) fn collect_layer_obstacles(lines: &[String]) -> HashMap<u64, Vec<Obst
             continue;
         };
         pos = Some(motion.to);
-        let Some(e) = motion.e else {
+        let extruding = motion.e.is_some_and(|e| e > 0.0);
+        let Some(layer) = current.as_mut() else {
             continue;
         };
-        if e <= 0.0 {
-            continue;
-        }
-        let Some(z) = cur_z else {
-            continue;
-        };
-        let pts = motion_points(&motion);
-        if pts.len() < 2 {
-            continue;
-        }
-        let out = map.entry(z.to_bits()).or_default();
-        append_points_segments(out, &pts);
-    }
-    map
-}
-
-fn collect_support(remaining: &VecDeque<String>) -> (Vec<ObstacleSeg>, Vec<f64>) {
-    let mut segs: Vec<ObstacleSeg> = Vec::new();
-    let mut flows: Vec<f64> = Vec::new();
-    let mut in_support_body = false;
-    let mut pos: Option<(f64, f64)> = None;
-    let mut scanned = 0usize;
-    for raw in remaining {
-        scanned += 1;
-        if scanned > SCAN_LIMIT {
-            break;
-        }
-        let t = raw.trim();
-        if super::match_slicer_comment(t, "Z_HEIGHT: ") {
-            break;
-        }
-        if super::has_slicer_comment_prefix(t, "FEATURE:") {
-            in_support_body = super::is_support_purge_feature(t);
-            continue;
-        }
-        let Some(motion) = parse_motion(pos, t) else {
-            continue;
-        };
-        pos = Some(motion.to);
-        if !in_support_body {
-            continue;
-        }
-        let Some(e) = motion.e else {
-            continue;
-        };
-        if e <= 0.0 {
+        if !extruding {
+            if in_support {
+                layer.flush_poly();
+            }
             continue;
         }
         let pts = motion_points(&motion);
         if pts.len() < 2 {
             continue;
         }
-        append_points_segments(&mut segs, &pts);
-        let mut len = 0.0;
+        let mut total_len = 0.0;
         for pair in pts.windows(2) {
-            len += (pair[1].0 - pair[0].0).hypot(pair[1].1 - pair[0].1);
+            let (a, b) = (pair[0], pair[1]);
+            let len = (b.0 - a.0).hypot(b.1 - a.1);
+            total_len += len;
+            if len < 1e-9 {
+                continue;
+            }
+            layer.obstacles.push(ObstacleSeg {
+                ax: a.0,
+                ay: a.1,
+                bx: b.0,
+                by: b.1,
+                support: in_support,
+            });
         }
-        if len > 0.05 {
-            flows.push(e / len);
-        }
-    }
-    (segs, flows)
-}
-
-struct Dsu(Vec<usize>);
-
-impl Dsu {
-    fn new(n: usize) -> Self {
-        Self((0..n).collect())
-    }
-
-    fn find(&mut self, mut x: usize) -> usize {
-        while self.0[x] != x {
-            self.0[x] = self.0[self.0[x]];
-            x = self.0[x];
-        }
-        x
-    }
-
-    fn union(&mut self, a: usize, b: usize) {
-        let ra = self.find(a);
-        let rb = self.find(b);
-        if ra != rb {
-            self.0[rb] = ra;
-        }
-    }
-}
-
-fn cluster_segments(segs: &[ObstacleSeg]) -> Vec<Vec<ObstacleSeg>> {
-    type CellPoint = (f64, f64, usize);
-    let n = segs.len();
-    let mut dsu = Dsu::new(n);
-    let mut grid: HashMap<(i32, i32), Vec<CellPoint>> = HashMap::new();
-    for (sid, s) in segs.iter().enumerate() {
-        let len = (s.bx - s.ax).hypot(s.by - s.ay);
-        let steps = ((len / 0.5).ceil() as usize).max(1);
-        for k in 0..=steps {
-            let t = k as f64 / steps as f64;
-            let px = s.ax + (s.bx - s.ax) * t;
-            let py = s.ay + (s.by - s.ay) * t;
-            let cell = (
-                (px / CLUSTER_CELL_MM).floor() as i32,
-                (py / CLUSTER_CELL_MM).floor() as i32,
-            );
-            grid.entry(cell).or_default().push((px, py, sid));
-        }
-    }
-    let gap2 = CLUSTER_GAP_MM * CLUSTER_GAP_MM;
-    for (&(cx, cy), items) in &grid {
-        for dx in -1..=1 {
-            for dy in -1..=1 {
-                let Some(other) = grid.get(&(cx + dx, cy + dy)) else {
-                    continue;
-                };
-                for &(px, py, sid) in items {
-                    for &(qx, qy, osid) in other {
-                        if sid != osid && (px - qx).powi(2) + (py - qy).powi(2) <= gap2 {
-                            dsu.union(sid, osid);
-                        }
+        if in_support {
+            if total_len > 0.05 {
+                if let Some(e) = motion.e {
+                    layer.flow_vals.push(e / total_len);
+                }
+            }
+            let first = [pts[0].0, pts[0].1];
+            let fresh = match layer.cur_poly.last() {
+                None => true,
+                Some(last) => (last[0] - first[0]).hypot(last[1] - first[1]) > 0.05,
+            };
+            if fresh {
+                layer.flush_poly();
+                layer.cur_poly.push(first);
+            }
+            for p in &pts[1..] {
+                let q = [p.0, p.1];
+                if let Some(last) = layer.cur_poly.last() {
+                    if (last[0] - q[0]).hypot(last[1] - q[1]) <= 1e-9 {
+                        continue;
                     }
                 }
+                layer.cur_poly.push(q);
             }
         }
     }
-    let mut groups: HashMap<usize, Vec<ObstacleSeg>> = HashMap::new();
-    for (sid, s) in segs.iter().enumerate() {
-        let root = dsu.find(sid);
-        groups.entry(root).or_default().push(*s);
-    }
-    groups.into_values().collect()
+    push_layer(&mut current, &mut layers);
+    let z_index = layers
+        .iter()
+        .enumerate()
+        .map(|(i, l)| (z_key(l.z), i))
+        .collect();
+    (layers, z_index)
 }
 
-fn cross2(a: [f64; 2], b: [f64; 2], c: [f64; 2]) -> f64 {
-    (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+fn zone_corners(
+    p: [f64; 2],
+    n: [f64; 2],
+    t: [f64; 2],
+    x_lo: f64,
+    x_hi: f64,
+    half: f64,
+) -> [[f64; 2]; 4] {
+    let pt = |x: f64, y: f64| [p[0] + n[0] * x + t[0] * y, p[1] + n[1] * x + t[1] * y];
+    [
+        pt(x_lo, -half),
+        pt(x_hi, -half),
+        pt(x_hi, half),
+        pt(x_lo, half),
+    ]
 }
 
-fn convex_hull(mut pts: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
-    pts.sort_by(|a, b| a[0].total_cmp(&b[0]).then_with(|| a[1].total_cmp(&b[1])));
-    pts.dedup_by(|a, b| (a[0] - b[0]).abs() < 1e-4 && (a[1] - b[1]).abs() < 1e-4);
-    if pts.len() < 3 {
-        return pts;
-    }
-    let mut lower: Vec<[f64; 2]> = Vec::new();
-    for &p in &pts {
-        while lower.len() >= 2 && cross2(lower[lower.len() - 2], lower[lower.len() - 1], p) <= 0.0 {
-            lower.pop();
+fn rects_overlap(a: &[[f64; 2]; 4], b: &[[f64; 2]; 4]) -> bool {
+    for poly in [a, b] {
+        for i in 0..4 {
+            let p1 = poly[i];
+            let p2 = poly[(i + 1) % 4];
+            let axis = [-(p2[1] - p1[1]), p2[0] - p1[0]];
+            let (amin, amax) = project(a, axis);
+            let (bmin, bmax) = project(b, axis);
+            if amax < bmin - 1e-7 || bmax < amin - 1e-7 {
+                return false;
+            }
         }
-        lower.push(p);
     }
-    let mut upper: Vec<[f64; 2]> = Vec::new();
-    for &p in pts.iter().rev() {
-        while upper.len() >= 2 && cross2(upper[upper.len() - 2], upper[upper.len() - 1], p) <= 0.0 {
-            upper.pop();
+    true
+}
+
+fn project(poly: &[[f64; 2]; 4], axis: [f64; 2]) -> (f64, f64) {
+    let mut lo = f64::INFINITY;
+    let mut hi = f64::NEG_INFINITY;
+    for p in poly {
+        let v = p[0] * axis[0] + p[1] * axis[1];
+        lo = lo.min(v);
+        hi = hi.max(v);
+    }
+    (lo, hi)
+}
+
+fn clip_segment_to_zone(
+    x0: f64,
+    y0: f64,
+    x1: f64,
+    y1: f64,
+    x_lo: f64,
+    x_hi: f64,
+    half: f64,
+) -> bool {
+    let dx = x1 - x0;
+    let dy = y1 - y0;
+    let mut t0 = 0.0_f64;
+    let mut t1 = 1.0_f64;
+    let checks = [
+        (-dx, x0 - x_lo),
+        (dx, x_hi - x0),
+        (-dy, y0 + half),
+        (dy, half - y0),
+    ];
+    for (pp, qq) in checks {
+        if pp.abs() < 1e-12 {
+            if qq < 0.0 {
+                return false;
+            }
+            continue;
         }
-        upper.push(p);
+        let r = qq / pp;
+        if pp < 0.0 {
+            if r > t1 {
+                return false;
+            }
+            if r > t0 {
+                t0 = r;
+            }
+        } else {
+            if r < t0 {
+                return false;
+            }
+            if r < t1 {
+                t1 = r;
+            }
+        }
     }
-    lower.pop();
-    upper.pop();
-    lower.extend(upper);
-    let mut area2 = 0.0;
-    for k in 0..lower.len() {
-        let a = lower[k];
-        let b = lower[(k + 1) % lower.len()];
-        area2 += a[0] * b[1] - b[0] * a[1];
-    }
-    if area2 < 0.0 {
-        lower.reverse();
-    }
-    lower
+    t0 <= t1
 }
 
-fn polygon_area(hull: &[[f64; 2]]) -> f64 {
-    if hull.len() < 3 {
-        return 0.0;
-    }
-    let mut s = 0.0;
-    for k in 0..hull.len() {
-        let a = hull[k];
-        let b = hull[(k + 1) % hull.len()];
-        s += a[0] * b[1] - b[0] * a[1];
-    }
-    s.abs() / 2.0
+fn seg_hits_zone(
+    seg: &ObstacleSeg,
+    p: [f64; 2],
+    n: [f64; 2],
+    t: [f64; 2],
+    x_lo: f64,
+    x_hi: f64,
+    half: f64,
+) -> bool {
+    let local = |x: f64, y: f64| {
+        let dx = x - p[0];
+        let dy = y - p[1];
+        (dx * n[0] + dy * n[1], dx * t[0] + dy * t[1])
+    };
+    let (x0, y0) = local(seg.ax, seg.ay);
+    let (x1, y1) = local(seg.bx, seg.by);
+    clip_segment_to_zone(x0, y0, x1, y1, x_lo, x_hi, half)
 }
 
-fn seg_point_dist(px: f64, py: f64, s: &ObstacleSeg) -> f64 {
-    let dx = s.bx - s.ax;
-    let dy = s.by - s.ay;
+fn segments_hit_zone(
+    layer: &LayerGeo,
+    p: [f64; 2],
+    n: [f64; 2],
+    t: [f64; 2],
+    x_lo: f64,
+    x_hi: f64,
+    half: f64,
+    support_only: bool,
+    scratch: &mut Vec<u32>,
+) -> bool {
+    let corners = zone_corners(p, n, t, x_lo, x_hi, half);
+    let mut minx = f64::INFINITY;
+    let mut miny = f64::INFINITY;
+    let mut maxx = f64::NEG_INFINITY;
+    let mut maxy = f64::NEG_INFINITY;
+    for c in corners {
+        minx = minx.min(c[0]);
+        maxx = maxx.max(c[0]);
+        miny = miny.min(c[1]);
+        maxy = maxy.max(c[1]);
+    }
+    layer.grid.query_bbox(minx, miny, maxx, maxy, scratch);
+    for &idx in scratch.iter() {
+        let Some(seg) = layer.obstacles.get(idx as usize) else {
+            continue;
+        };
+        if support_only && !seg.support {
+            continue;
+        }
+        if seg_hits_zone(seg, p, n, t, x_lo, x_hi, half) {
+            return true;
+        }
+    }
+    false
+}
+
+fn extras_hit_zone(extras: &[[[f64; 2]; 4]], zone: &[[f64; 2]; 4]) -> bool {
+    extras.iter().any(|rect| rects_overlap(rect, zone))
+}
+
+fn zone_free(
+    layer: &LayerGeo,
+    extras: &[[[f64; 2]; 4]],
+    p: [f64; 2],
+    n: [f64; 2],
+    t: [f64; 2],
+    x_lo: f64,
+    x_hi: f64,
+    half: f64,
+    scratch: &mut Vec<u32>,
+) -> bool {
+    let zone = zone_corners(p, n, t, x_lo, x_hi, half);
+    if extras_hit_zone(extras, &zone) {
+        return false;
+    }
+    !segments_hit_zone(layer, p, n, t, x_lo, x_hi, half, false, scratch)
+}
+
+fn inner_support_ok(
+    layer: &LayerGeo,
+    extras: &[[[f64; 2]; 4]],
+    p: [f64; 2],
+    n: [f64; 2],
+    t: [f64; 2],
+    scratch: &mut Vec<u32>,
+) -> bool {
+    let zone = zone_corners(p, n, t, INNER_LO_MM, INNER_HI_MM, W_HALF_MM);
+    if extras_hit_zone(extras, &zone) {
+        return false;
+    }
+    segments_hit_zone(
+        layer,
+        p,
+        n,
+        t,
+        INNER_LO_MM,
+        INNER_HI_MM,
+        W_HALF_MM,
+        true,
+        scratch,
+    )
+}
+
+fn point_seg_dist(p: [f64; 2], seg: &ObstacleSeg) -> f64 {
+    let dx = seg.bx - seg.ax;
+    let dy = seg.by - seg.ay;
     let l2 = dx * dx + dy * dy;
     if l2 <= 1e-12 {
-        return (px - s.ax).hypot(py - s.ay);
+        return (p[0] - seg.ax).hypot(p[1] - seg.ay);
     }
-    let t = (((px - s.ax) * dx + (py - s.ay) * dy) / l2).clamp(0.0, 1.0);
-    (px - (s.ax + t * dx)).hypot(py - (s.ay + t * dy))
+    let tt = (((p[0] - seg.ax) * dx + (p[1] - seg.ay) * dy) / l2).clamp(0.0, 1.0);
+    (p[0] - (seg.ax + tt * dx)).hypot(p[1] - (seg.ay + tt * dy))
 }
 
-fn seg_seg_dist(a: &ObstacleSeg, b: &ObstacleSeg) -> f64 {
-    let d1x = a.bx - a.ax;
-    let d1y = a.by - a.ay;
-    let d2x = b.bx - b.ax;
-    let d2y = b.by - b.ay;
-    let denom = d1x * d2y - d1y * d2x;
-    if denom.abs() > 1e-12 {
-        let t = ((b.ax - a.ax) * d2y - (b.ay - a.ay) * d2x) / denom;
-        let u = ((b.ax - a.ax) * d1y - (b.ay - a.ay) * d1x) / denom;
-        if (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u) {
-            return 0.0;
-        }
-    }
-    seg_point_dist(a.ax, a.ay, b)
-        .min(seg_point_dist(a.bx, a.by, b))
-        .min(seg_point_dist(b.ax, b.ay, a))
-        .min(seg_point_dist(b.bx, b.by, a))
-}
-
-fn seg_hits_expanded_box(a: [f64; 2], b: [f64; 2], tower: &TowerBBox, expand: f64) -> bool {
-    let x_min = tower.min_x - expand;
-    let x_max = tower.max_x + expand;
-    let y_min = tower.min_y - expand;
-    let y_max = tower.max_y + expand;
-    let inside = |p: [f64; 2]| p[0] >= x_min && p[0] <= x_max && p[1] >= y_min && p[1] <= y_max;
-    if inside(a) || inside(b) {
-        return true;
-    }
-    let stub = ObstacleSeg {
-        ax: a[0],
-        ay: a[1],
-        bx: b[0],
-        by: b[1],
-    };
-    let edges = [
-        ObstacleSeg {
-            ax: x_min,
-            ay: y_min,
-            bx: x_max,
-            by: y_min,
-        },
-        ObstacleSeg {
-            ax: x_max,
-            ay: y_min,
-            bx: x_max,
-            by: y_max,
-        },
-        ObstacleSeg {
-            ax: x_max,
-            ay: y_max,
-            bx: x_min,
-            by: y_max,
-        },
-        ObstacleSeg {
-            ax: x_min,
-            ay: y_max,
-            bx: x_min,
-            by: y_min,
-        },
-    ];
-    edges.iter().any(|edge| seg_seg_dist(&stub, edge) < 1e-9)
-}
-
-struct ObstacleGrid<'a> {
-    cell: f64,
-    map: HashMap<(i32, i32), Vec<usize>>,
-    segs: &'a [ObstacleSeg],
-}
-
-impl<'a> ObstacleGrid<'a> {
-    fn new(segs: &'a [ObstacleSeg]) -> Self {
-        let cell = OBSTACLE_CELL_MM;
-        let mut map: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
-        for (idx, s) in segs.iter().enumerate() {
-            let minx = s.ax.min(s.bx) - CLEARANCE_MM;
-            let maxx = s.ax.max(s.bx) + CLEARANCE_MM;
-            let miny = s.ay.min(s.by) - CLEARANCE_MM;
-            let maxy = s.ay.max(s.by) + CLEARANCE_MM;
-            for cx in (minx / cell).floor() as i32..=(maxx / cell).floor() as i32 {
-                for cy in (miny / cell).floor() as i32..=(maxy / cell).floor() as i32 {
-                    map.entry((cx, cy)).or_default().push(idx);
-                }
-            }
-        }
-        Self { cell, map, segs }
-    }
-
-    fn nearby(&self, a: [f64; 2], b: [f64; 2]) -> Vec<usize> {
-        let cell = self.cell;
-        let minx = a[0].min(b[0]) - CLEARANCE_MM;
-        let maxx = a[0].max(b[0]) + CLEARANCE_MM;
-        let miny = a[1].min(b[1]) - CLEARANCE_MM;
-        let maxy = a[1].max(b[1]) + CLEARANCE_MM;
-        let mut seen: Vec<usize> = Vec::new();
-        for cx in (minx / cell).floor() as i32..=(maxx / cell).floor() as i32 {
-            for cy in (miny / cell).floor() as i32..=(maxy / cell).floor() as i32 {
-                if let Some(list) = self.map.get(&(cx, cy)) {
-                    for &idx in list {
-                        if !seen.contains(&idx) {
-                            seen.push(idx);
-                        }
-                    }
-                }
-            }
-        }
-        seen
-    }
-}
-
-struct Candidate {
-    cluster: usize,
-    area: f64,
-    p0: [f64; 2],
-    p1: [f64; 2],
-    near_d: f64,
-    far_d: f64,
-}
-
-fn pick_by_key(
-    candidates: &[Candidate],
-    better: impl Fn(&Candidate, &Candidate) -> std::cmp::Ordering,
-) -> Option<&Candidate> {
-    let mut best: Option<&Candidate> = None;
-    for c in candidates {
-        match best {
-            None => best = Some(c),
-            Some(b) if better(c, b).is_lt() => best = Some(c),
-            _ => {}
-        }
-    }
-    best
-}
-
-fn cmp_near(a: &Candidate, b: &Candidate) -> std::cmp::Ordering {
-    a.near_d
-        .total_cmp(&b.near_d)
-        .then_with(|| b.area.total_cmp(&a.area))
-        .then_with(|| a.p0[0].total_cmp(&b.p0[0]))
-        .then_with(|| a.p0[1].total_cmp(&b.p0[1]))
-}
-
-fn select_candidate<'a>(
-    pick: WipePick,
-    candidates: &'a [Candidate],
-    cluster_areas: &[f64],
-) -> Option<&'a Candidate> {
-    if candidates.is_empty() {
-        return None;
-    }
-    match pick {
-        WipePick::Nearest => pick_by_key(candidates, cmp_near),
-        WipePick::LargestOuter => {
-            let mut best_cluster: Option<usize> = None;
-            for c in candidates {
-                let better = match best_cluster {
-                    None => true,
-                    Some(ci) => cluster_areas[c.cluster] > cluster_areas[ci],
-                };
-                if better {
-                    best_cluster = Some(c.cluster);
-                }
-            }
-            let ci = best_cluster?;
-            let of_cluster: Vec<&Candidate> =
-                candidates.iter().filter(|c| c.cluster == ci).collect();
-            let mut best: Option<&Candidate> = None;
-            for c in of_cluster {
-                let better = match best {
-                    None => true,
-                    Some(b) => {
-                        c.far_d.total_cmp(&b.far_d).is_gt()
-                            || (c.far_d == b.far_d && cmp_near(c, b).is_lt())
-                    }
-                };
-                if better {
-                    best = Some(c);
-                }
-            }
-            best
-        }
-        WipePick::NearestLarge => {
-            let max_area = candidates
-                .iter()
-                .map(|c| c.area)
-                .fold(f64::NEG_INFINITY, f64::max);
-            let threshold = (max_area * LARGE_CLUSTER_RATIO).max(MIN_CLUSTER_AREA_MM2);
-            let mut best: Option<&Candidate> = None;
-            for c in candidates.iter().filter(|c| c.area >= threshold) {
-                match best {
-                    None => best = Some(c),
-                    Some(b) if cmp_near(c, b).is_lt() => best = Some(c),
-                    _ => {}
-                }
-            }
-            best
-        }
-    }
-}
-
-/// 在当前层剩余原行里选支撑外缘一点与朝外（或朝内）方向。
-pub(super) fn select_support_wipe(
-    remaining: &VecDeque<String>,
-    layer_z: f64,
-    near: [f64; 2],
-    obstacles: &[ObstacleSeg],
-    printable: &Box4,
-    tower: &TowerBBox,
-    pick: WipePick,
-) -> Option<WipeSegment> {
-    let (support_segs, flow_vals) = collect_support(remaining);
-    if support_segs.is_empty() {
-        return None;
-    }
-    let mut flow_values: Vec<f64> = flow_vals
-        .iter()
-        .copied()
-        .filter(|v| (FLOW_MIN_PER_MM..=FLOW_MAX_PER_MM).contains(v))
-        .collect();
-    if flow_values.is_empty() {
-        flow_values = flow_vals.into_iter().filter(|v| *v > 0.0).collect();
-    }
-    if flow_values.is_empty() {
-        flow_values.push(DEFAULT_FLOW_PER_MM);
-    }
-    flow_values.sort_by(|a, b| a.total_cmp(b));
-    let flow = flow_values[flow_values.len() / 2];
-
-    let clusters = cluster_segments(&support_segs);
-    let grid = ObstacleGrid::new(obstacles);
-    let is_free = |p0: [f64; 2], d: [f64; 2]| -> bool {
-        let p1 = [p0[0] + d[0] * WIPE_LENGTH_MM, p0[1] + d[1] * WIPE_LENGTH_MM];
-        for p in [p0, p1] {
-            if p[0] < printable.x_min + PRINTABLE_MARGIN_MM
-                || p[0] > printable.x_max - PRINTABLE_MARGIN_MM
-                || p[1] < printable.y_min + PRINTABLE_MARGIN_MM
-                || p[1] > printable.y_max - PRINTABLE_MARGIN_MM
-            {
-                return false;
-            }
-        }
-        let a = [p0[0] + d[0] * START_TRIM_MM, p0[1] + d[1] * START_TRIM_MM];
-        if seg_hits_expanded_box(a, p1, tower, CLEARANCE_MM) {
-            return false;
-        }
-        let stub = ObstacleSeg {
-            ax: a[0],
-            ay: a[1],
-            bx: p1[0],
-            by: p1[1],
+fn wall_near(layer: &LayerGeo, p: [f64; 2], t: [f64; 2], scratch: &mut Vec<u32>) -> bool {
+    let r = WALL_NEAR_MM;
+    layer
+        .grid
+        .query_bbox(p[0] - r, p[1] - r, p[0] + r, p[1] + r, scratch);
+    for &idx in scratch.iter() {
+        let Some(seg) = layer.obstacles.get(idx as usize) else {
+            continue;
         };
-        for idx in grid.nearby(a, p1) {
-            if seg_seg_dist(&stub, &grid.segs[idx]) < CLEARANCE_MM {
-                return false;
-            }
-        }
-        true
-    };
-
-    let mut cluster_areas: Vec<f64> = Vec::with_capacity(clusters.len());
-    let mut candidates: Vec<Candidate> = Vec::new();
-    for (ci, csegs) in clusters.iter().enumerate() {
-        let mut pts: Vec<[f64; 2]> = Vec::new();
-        for s in csegs {
-            pts.push([s.ax, s.ay]);
-            pts.push([s.bx, s.by]);
-        }
-        let hull = convex_hull(pts);
-        let area = polygon_area(&hull);
-        cluster_areas.push(area);
-        if hull.len() < 3 {
+        if !seg.support {
             continue;
         }
-        let cx = hull.iter().map(|p| p[0]).sum::<f64>() / hull.len() as f64;
-        let cy = hull.iter().map(|p| p[1]).sum::<f64>() / hull.len() as f64;
-        let n = hull.len();
-        for vi in 0..n {
-            let v = hull[vi];
-            let pv = hull[(vi + n - 1) % n];
-            let nv = hull[(vi + 1) % n];
-            let Some(n1) = edge_outward_normal(pv, v) else {
-                continue;
-            };
-            let Some(n2) = edge_outward_normal(v, nv) else {
-                continue;
-            };
-            let bx = n1[0] + n2[0];
-            let by = n1[1] + n2[1];
-            let bl = bx.hypot(by);
-            if bl < 1e-9 {
-                continue;
-            }
-            let mut bis = [bx / bl, by / bl];
-            if (v[0] - cx) * bis[0] + (v[1] - cy) * bis[1] < 0.0 {
-                bis = [-bis[0], -bis[1]];
-            }
-            let dirs = [bis, n1, n2, [-bis[0], -bis[1]]];
-            let mut seen: Vec<[f64; 2]> = Vec::new();
-            for d in dirs {
-                let dl = d[0].hypot(d[1]);
-                if dl < 1e-9 {
-                    continue;
-                }
-                let d = [d[0] / dl, d[1] / dl];
-                if seen.iter().any(|s| d[0] * s[0] + d[1] * s[1] > 0.999) {
-                    continue;
-                }
-                seen.push(d);
-                if !is_free(v, d) {
-                    continue;
-                }
-                let p1 = [v[0] + d[0] * WIPE_LENGTH_MM, v[1] + d[1] * WIPE_LENGTH_MM];
-                candidates.push(Candidate {
-                    cluster: ci,
-                    area,
-                    p0: v,
-                    p1,
-                    near_d: (v[0] - near[0]).hypot(v[1] - near[1]),
-                    far_d: (v[0] - cx).hypot(v[1] - cy),
-                });
-                break;
-            }
+        let ex = seg.bx - seg.ax;
+        let ey = seg.by - seg.ay;
+        let len = ex.hypot(ey);
+        if len < 1e-9 {
+            continue;
+        }
+        if (t[0] * ey - t[1] * ex).abs() / len > WALL_ANGLE_SIN {
+            continue;
+        }
+        if point_seg_dist(p, seg) <= r {
+            return true;
         }
     }
-    let chosen = select_candidate(pick, &candidates, &cluster_areas)?;
-    Some(WipeSegment {
-        start: chosen.p0,
-        end: chosen.p1,
-        layer_z,
-        purge_e: math_round(flow * WIPE_LENGTH_MM, 5),
+    false
+}
+
+fn cumulative_lengths(poly: &[[f64; 2]]) -> Vec<f64> {
+    let mut cum = Vec::with_capacity(poly.len());
+    let mut total = 0.0;
+    cum.push(0.0);
+    for pair in poly.windows(2) {
+        total += (pair[1][0] - pair[0][0]).hypot(pair[1][1] - pair[0][1]);
+        cum.push(total);
+    }
+    cum
+}
+
+fn point_at(poly: &[[f64; 2]], cum: &[f64], s: f64) -> [f64; 2] {
+    if s <= 0.0 {
+        return poly[0];
+    }
+    let total = *cum.last().unwrap_or(&0.0);
+    if s >= total {
+        return poly[poly.len() - 1];
+    }
+    // cum 单调递增；找最后一个 cum <= s 的段
+    let mut lo = 0usize;
+    let mut hi = cum.len() - 1;
+    while lo + 1 < hi {
+        let mid = (lo + hi) / 2;
+        if cum[mid] <= s {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let seg = cum[hi] - cum[lo];
+    if seg <= 1e-12 {
+        return poly[lo];
+    }
+    let t = (s - cum[lo]) / seg;
+    [
+        poly[lo][0] + (poly[hi][0] - poly[lo][0]) * t,
+        poly[lo][1] + (poly[hi][1] - poly[lo][1]) * t,
+    ]
+}
+
+fn point_tangent_at(poly: &[[f64; 2]], cum: &[f64], s: f64) -> Option<([f64; 2], [f64; 2])> {
+    if poly.len() < 2 {
+        return None;
+    }
+    let total = *cum.last()?;
+    let s = s.clamp(0.0, total);
+    let mut idx = 0usize;
+    while idx + 2 < poly.len() && cum[idx + 1] <= s {
+        idx += 1;
+    }
+    if idx + 1 >= poly.len() {
+        idx = poly.len() - 2;
+    }
+    let seg = cum[idx + 1] - cum[idx];
+    if seg <= 1e-12 {
+        return None;
+    }
+    let f = ((s - cum[idx]) / seg).clamp(0.0, 1.0);
+    let a = poly[idx];
+    let b = poly[idx + 1];
+    let p = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+    let t = [(b[0] - a[0]) / seg, (b[1] - a[1]) / seg];
+    Some((p, t))
+}
+
+fn window_points(poly: &[[f64; 2]], cum: &[f64], lo: f64, hi: f64) -> Vec<[f64; 2]> {
+    let mut pts = Vec::with_capacity(8);
+    pts.push(point_at(poly, cum, lo));
+    for (k, &c) in cum.iter().enumerate() {
+        if c > lo + 1e-9 && c < hi - 1e-9 {
+            pts.push(poly[k]);
+        }
+    }
+    pts.push(point_at(poly, cum, hi));
+    pts
+}
+
+fn window_turns(poly: &[[f64; 2]], cum: &[f64], lo: f64, hi: f64) -> Vec<f64> {
+    let pts = window_points(poly, cum, lo, hi);
+    let mut turns = Vec::new();
+    let mut prev: Option<[f64; 2]> = None;
+    for pair in pts.windows(2) {
+        let dx = pair[1][0] - pair[0][0];
+        let dy = pair[1][1] - pair[0][1];
+        let len = dx.hypot(dy);
+        if len < 1e-6 {
+            continue;
+        }
+        let d = [dx / len, dy / len];
+        if let Some(pv) = prev {
+            let cr = pv[0] * d[1] - pv[1] * d[0];
+            let dt = pv[0] * d[0] + pv[1] * d[1];
+            turns.push(cr.atan2(dt));
+        }
+        prev = Some(d);
+    }
+    turns
+}
+
+fn smooth_turn(poly: &[[f64; 2]], cum: &[f64], s: f64) -> Option<f64> {
+    let total = *cum.last()?;
+    if s < SMOOTH_WINDOW_MM || total - s < SMOOTH_WINDOW_MM {
+        return None;
+    }
+    let lo = s - SMOOTH_WINDOW_MM;
+    let hi = s + SMOOTH_WINDOW_MM;
+    let turns = window_turns(poly, cum, lo, hi);
+    if turns.is_empty() {
+        return Some(0.0);
+    }
+    let max_turn = turns.iter().fold(0.0_f64, |m, a| m.max(a.abs()));
+    if max_turn.to_degrees() > MAX_STEP_TURN_DEG {
+        return None;
+    }
+    let total_turn: f64 = turns.iter().sum();
+    if total_turn.abs().to_degrees() > MAX_TOTAL_TURN_DEG {
+        return None;
+    }
+    let lt: f64 = window_turns(poly, cum, lo, s).iter().sum();
+    let rt: f64 = window_turns(poly, cum, s, hi).iter().sum();
+    let eps = 0.8_f64.to_radians();
+    if lt.abs() > eps && rt.abs() > eps && (lt > 0.0) != (rt > 0.0) {
+        return None;
+    }
+    Some(total_turn.abs())
+}
+
+fn environment_ok(
+    layer: &LayerGeo,
+    extras: &[[[f64; 2]; 4]],
+    p: [f64; 2],
+    n: [f64; 2],
+    t: [f64; 2],
+    printable: &Box4,
+    tower: &TowerBBox,
+    scratch: &mut Vec<u32>,
+) -> bool {
+    let zone = zone_corners(p, n, t, CLEAR_OUT_MM, R_TARGET_MM, W_HALF_MM);
+    for c in &zone {
+        if c[0] < printable.x_min + PRINTABLE_MARGIN_MM
+            || c[0] > printable.x_max - PRINTABLE_MARGIN_MM
+            || c[1] < printable.y_min + PRINTABLE_MARGIN_MM
+            || c[1] > printable.y_max - PRINTABLE_MARGIN_MM
+        {
+            return false;
+        }
+    }
+    let tower_box = [
+        [
+            tower.min_x - TOWER_CLEARANCE_MM,
+            tower.min_y - TOWER_CLEARANCE_MM,
+        ],
+        [
+            tower.max_x + TOWER_CLEARANCE_MM,
+            tower.min_y - TOWER_CLEARANCE_MM,
+        ],
+        [
+            tower.max_x + TOWER_CLEARANCE_MM,
+            tower.max_y + TOWER_CLEARANCE_MM,
+        ],
+        [
+            tower.min_x - TOWER_CLEARANCE_MM,
+            tower.max_y + TOWER_CLEARANCE_MM,
+        ],
+    ];
+    if rects_overlap(&zone, &tower_box) {
+        return false;
+    }
+    if extras_hit_zone(extras, &zone) {
+        return false;
+    }
+    if segments_hit_zone(
+        layer,
+        p,
+        n,
+        t,
+        CLEAR_OUT_MM,
+        R_TARGET_MM,
+        W_HALF_MM,
+        false,
+        scratch,
+    ) {
+        return false;
+    }
+    inner_support_ok(layer, extras, p, n, t, scratch)
+}
+
+struct Feasible {
+    turn: f64,
+    p: [f64; 2],
+    n: [f64; 2],
+    t: [f64; 2],
+    reach: f64,
+    steps: Vec<(usize, f64, f64)>, // (layer_idx, z, reach)
+}
+
+fn find_balcony_steps(
+    layers: &[LayerGeo],
+    extras: &[Vec<[[f64; 2]; 4]>],
+    ti: usize,
+    lz: f64,
+    p: [f64; 2],
+    n: [f64; 2],
+    t: [f64; 2],
+    turn: f64,
+    scratch: &mut Vec<u32>,
+) -> Option<Feasible> {
+    let mut steps: Vec<(usize, f64)> = Vec::new();
+    let mut z_ref: Option<f64> = None;
+    let mut j = 1usize;
+    while ti >= j {
+        let low_idx = ti - j;
+        let low = layers.get(low_idx)?;
+        if lz - low.z > MAX_SPAN_MM {
+            break;
+        }
+        if !wall_near(low, p, t, scratch) {
+            j += 1;
+            continue;
+        }
+        if steps.len() >= MAX_STEPS {
+            z_ref = Some(low.z);
+            break;
+        }
+        if !zone_free(
+            low,
+            &extras[low_idx],
+            p,
+            n,
+            t,
+            CLEAR_OUT_MM,
+            R_TARGET_MM,
+            W_HALF_MM,
+            scratch,
+        ) {
+            break;
+        }
+        if !inner_support_ok(low, &extras[low_idx], p, n, t, scratch) {
+            break;
+        }
+        steps.push((low_idx, low.z));
+        j += 1;
+    }
+    if steps.len() < MIN_STEPS {
+        return None;
+    }
+    let z_bottom = steps.last()?.1;
+    let z_ref = z_ref.unwrap_or(z_bottom - DEFAULT_LAYER_DZ_MM);
+    let z_top = steps.first()?.1;
+    let height = z_top - z_ref;
+    if height <= 0.05 {
+        return None;
+    }
+    let alpha = (height / R_TARGET_MM)
+        .atan()
+        .max(MIN_ANGLE_DEG.to_radians());
+    let tan_a = alpha.tan();
+    let reach = (height / tan_a).min(R_TARGET_MM);
+    if reach < 0.2 {
+        return None;
+    }
+    let mut out_steps = Vec::with_capacity(steps.len());
+    for &(li, sz) in &steps {
+        let x = (sz - z_ref) / tan_a;
+        if x <= 0.05 || x > R_TARGET_MM + 1e-4 {
+            return None;
+        }
+        out_steps.push((li, sz, x.min(R_TARGET_MM)));
+    }
+    Some(Feasible {
+        turn,
+        p,
+        n,
+        t,
+        reach,
+        steps: out_steps,
     })
 }
 
-fn edge_outward_normal(a: [f64; 2], b: [f64; 2]) -> Option<[f64; 2]> {
-    let ex = b[0] - a[0];
-    let ey = b[1] - a[1];
-    let len = ex.hypot(ey);
-    if len < 1e-9 {
-        return None;
+fn feasible_better(a: &Feasible, b: &Feasible) -> bool {
+    a.turn
+        .total_cmp(&b.turn)
+        .then_with(|| b.steps.len().cmp(&a.steps.len()))
+        .then_with(|| b.reach.total_cmp(&a.reach))
+        .then_with(|| a.p[0].total_cmp(&b.p[0]))
+        .then_with(|| a.p[1].total_cmp(&b.p[1]))
+        .is_lt()
+}
+
+/// 预规划所有离塔层的阳台台阶与顶层回擦。
+pub(super) fn build_balcony_plan(
+    lines: &[String],
+    compact: &CompactSchedule,
+    printable: &Box4,
+    tower: &TowerBBox,
+) -> BalconyPlan {
+    let (layers, z_index) = parse_layers(lines);
+    let mut plan = BalconyPlan::default();
+    if layers.is_empty() {
+        return plan;
     }
-    Some([ey / len, -ex / len])
+    let mut extras: Vec<Vec<[[f64; 2]; 4]>> = vec![Vec::new(); layers.len()];
+    let mut scratch: Vec<u32> = Vec::new();
+    let targets: Vec<(usize, f64)> = compact
+        .retained_after_base()
+        .filter_map(|cl| {
+            z_index
+                .get(&z_key(cl.top_z))
+                .map(|&idx| (idx, layers[idx].z))
+        })
+        .collect();
+
+    for (ti, lz) in targets {
+        let Some(target_layer) = layers.get(ti) else {
+            continue;
+        };
+        let mut feasible: Vec<Feasible> = Vec::new();
+        for poly in &target_layer.support_polys {
+            if poly.len() < 2 {
+                continue;
+            }
+            let cum = cumulative_lengths(poly);
+            let total = *cum.last().unwrap_or(&0.0);
+            if total < 2.0 * SMOOTH_WINDOW_MM + 0.8 {
+                continue;
+            }
+            let mut s = SMOOTH_WINDOW_MM;
+            while s <= total - SMOOTH_WINDOW_MM {
+                if let (Some((p, t)), Some(turn)) =
+                    (point_tangent_at(poly, &cum, s), smooth_turn(poly, &cum, s))
+                {
+                    for sgn in [1.0_f64, -1.0_f64] {
+                        let n = [-t[1] * sgn, t[0] * sgn];
+                        if !environment_ok(
+                            target_layer,
+                            &extras[ti],
+                            p,
+                            n,
+                            t,
+                            printable,
+                            tower,
+                            &mut scratch,
+                        ) {
+                            continue;
+                        }
+                        if let Some(f) = find_balcony_steps(
+                            &layers,
+                            &extras,
+                            ti,
+                            lz,
+                            p,
+                            n,
+                            t,
+                            turn,
+                            &mut scratch,
+                        ) {
+                            feasible.push(f);
+                        }
+                    }
+                }
+                s += SAMPLE_STEP_MM;
+            }
+        }
+        let best = feasible.into_iter().reduce(|best, cand| {
+            if feasible_better(&cand, &best) {
+                cand
+            } else {
+                best
+            }
+        });
+        let Some(best) = best else {
+            continue;
+        };
+        let flow_target = target_layer.support_flow;
+        let wipe_end = [
+            best.p[0] + best.n[0] * best.reach,
+            best.p[1] + best.n[1] * best.reach,
+        ];
+        plan.wipes_by_layer.insert(
+            z_key(lz),
+            WipeSegment {
+                start: best.p,
+                end: wipe_end,
+                layer_z: lz,
+                purge_e: math_round(flow_target * best.reach, 5),
+            },
+        );
+        for (li, sz, reach) in &best.steps {
+            let flow = layers[*li].support_flow;
+            plan.steps_by_layer
+                .entry(z_key(*sz))
+                .or_default()
+                .push(BalconyStep {
+                    layer_z: *sz,
+                    point: best.p,
+                    normal: best.n,
+                    tangent: best.t,
+                    reach: *reach,
+                    flow_per_mm: flow,
+                });
+            extras[*li].push(zone_corners(
+                best.p,
+                best.n,
+                best.t,
+                -INNER_OVERLAP_MM,
+                *reach,
+                PATCH_AVOID_HALF_MM,
+            ));
+        }
+        extras[ti].push(zone_corners(
+            best.p,
+            best.n,
+            best.t,
+            -0.05,
+            best.reach,
+            WIPE_AVOID_HALF_MM,
+        ));
+    }
+    plan
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::postproc::compact_tower::CompactLayer;
+    use crate::postproc::tower::TowerSlice;
 
-    fn remaining(lines: &[&str]) -> VecDeque<String> {
-        let mut out = VecDeque::new();
-        out.push_back("; FEATURE: Support body".to_string());
-        for line in lines {
-            out.push_back((*line).to_string());
-        }
-        out.push_back("; Z_HEIGHT: 1.4".to_string());
-        out
-    }
-
-    fn obstacles_of(lines: &[&str]) -> Vec<ObstacleSeg> {
-        let mut full: Vec<String> = vec!["; Z_HEIGHT: 1.2".to_string()];
-        full.push("; FEATURE: Support body".to_string());
-        full.extend(lines.iter().map(|l| (*l).to_string()));
-        collect_layer_obstacles(&full)
-            .remove(&1.2f64.to_bits())
-            .unwrap_or_default()
-    }
-
-    #[test]
-    fn pick_modes_choose_different_clusters() {
-        let lines = [
-            // 小簇（面积 4）：只有 nearest 会选
-            "G1 X65 Y95",
-            "G1 X67 Y95 E0.05",
-            "G1 X67 Y97 E0.05",
-            "G1 X65 Y97 E0.05",
-            "G1 X65 Y95 E0.05",
-            // 中等簇（面积 100）：near_large 会选
-            "G1 X85 Y105",
-            "G1 X95 Y105 E0.1",
-            "G1 X95 Y115 E0.1",
-            "G1 X85 Y115 E0.1",
-            "G1 X85 Y105 E0.1",
-            // 最大不规则簇：largest_outer 会选
-            "G1 X100 Y90",
-            "G1 X115 Y90 E0.15",
-            "G1 X115 Y100 E0.15",
-            "G1 X110 Y110 E0.15",
-            "G1 X100 Y110 E0.15",
-            "G1 X100 Y90 E0.15",
+    fn layer_lines(z: f64, blocked: bool) -> Vec<String> {
+        let mut lines = vec![
+            "; CHANGE_LAYER".to_string(),
+            format!("; Z_HEIGHT: {z}"),
+            "; LAYER_HEIGHT: 0.2".to_string(),
+            "; FEATURE: Outer wall".to_string(),
+            format!("G1 Z{z:.3}"),
+            "G1 X60 Y50".to_string(),
+            "G1 X60 Y50 E0.5".to_string(),
+            "G1 X62 Y50 E0.5".to_string(),
         ];
-        let lines = remaining(&lines);
-        let obstacles = obstacles_of(&[
-            "G1 X65 Y95",
-            "G1 X67 Y95 E0.05",
-            "G1 X67 Y97 E0.05",
-            "G1 X65 Y97 E0.05",
-            "G1 X65 Y95 E0.05",
-            "G1 X85 Y105",
-            "G1 X95 Y105 E0.1",
-            "G1 X95 Y115 E0.1",
-            "G1 X85 Y115 E0.1",
-            "G1 X85 Y105 E0.1",
-            "G1 X100 Y90",
-            "G1 X115 Y90 E0.15",
-            "G1 X115 Y100 E0.15",
-            "G1 X110 Y110 E0.15",
-            "G1 X100 Y110 E0.15",
-            "G1 X100 Y90 E0.15",
-        ]);
-        let printable = Box4 {
+        if blocked {
+            lines.push("G1 X88.5 Y90".to_string());
+            lines.push("G1 X88.5 Y95 E0.5".to_string());
+        }
+        lines.extend(
+            [
+                "; FEATURE: Support body",
+                "G1 X90 Y90",
+                "G1 X90 Y95 E0.06",
+                "G1 X95 Y95 E0.05",
+                "G1 X95 Y90 E0.05",
+                "G1 X90 Y90 E0.05",
+                "G1 X90.8 Y90.8",
+                "G1 X90.8 Y94.2 E0.05",
+                "G1 X94.2 Y94.2 E0.05",
+                "G1 X94.2 Y90.8 E0.05",
+                "G1 X90.8 Y90.8 E0.05",
+            ]
+            .iter()
+            .map(|s| (*s).to_string()),
+        );
+        lines
+    }
+
+    fn fixture_lines(blocked: bool) -> Vec<String> {
+        let mut lines: Vec<String> = vec![
+            "; enable_wrapping_detection = 0".to_string(),
+            "; printable_area = 0x0,256x0,256x256,0x256".to_string(),
+            "; config_block_end".to_string(),
+        ];
+        for i in 1..=10 {
+            lines.extend(layer_lines(i as f64 * 0.2, blocked));
+        }
+        lines
+    }
+
+    fn schedule_with_target(layers: &[f64], target: f64) -> CompactSchedule {
+        let mut schedule = CompactSchedule {
+            first_layer_z: layers.first().copied().unwrap_or(0.0),
+            final_top_z: layers.last().copied().unwrap_or(0.0),
+            layers: Vec::new(),
+            retained_layers: 0,
+            skipped_layers: 0,
+            has_glue_event: true,
+        };
+        let mut prev = 0.0;
+        for (i, &z) in layers.iter().enumerate() {
+            let thickness = if i == 0 { z } else { z - prev };
+            let retained = (z - target).abs() < 1e-4 || i == 0;
+            let slices = if retained && i > 0 {
+                vec![TowerSlice {
+                    z: 0.0,
+                    height: 1.0,
+                }]
+            } else {
+                Vec::new()
+            };
+            schedule.layers.push(CompactLayer {
+                index: i,
+                top_z: z,
+                thickness,
+                retained,
+                tower_start_z: 0.0,
+                tower_top_z: 0.0,
+                slices,
+            });
+            if retained {
+                schedule.retained_layers += 1;
+            } else {
+                schedule.skipped_layers += 1;
+            }
+            prev = z;
+        }
+        schedule
+    }
+
+    fn box4() -> Box4 {
+        Box4 {
             x_min: 0.0,
-            x_max: 256.0,
+            x_max: 180.0,
             y_min: 0.0,
-            y_max: 256.0,
-        };
-        let tower = TowerBBox {
-            min_x: 0.0,
-            min_y: 0.0,
-            max_x: 2.0,
-            max_y: 2.0,
-        };
-        let near = [50.0, 120.0];
-        let select = |pick: WipePick| {
-            select_support_wipe(&lines, 1.2, near, &obstacles, &printable, &tower, pick)
-                .expect("有合法候选")
-        };
-        let nearest = select(WipePick::Nearest);
+            y_max: 180.0,
+        }
+    }
+
+    fn tower() -> TowerBBox {
+        TowerBBox {
+            min_x: 20.0,
+            min_y: 20.0,
+            max_x: 30.0,
+            max_y: 30.0,
+        }
+    }
+
+    #[test]
+    fn plans_balcony_steps_and_top_wipe() {
+        let lines = fixture_lines(false);
+        let layers: Vec<f64> = (1..=10).map(|i| i as f64 * 0.2).collect();
+        let schedule = schedule_with_target(&layers, 1.2);
+        let plan = build_balcony_plan(&lines, &schedule, &box4(), &tower());
+        let wipe = plan
+            .wipes_by_layer
+            .get(&z_key(1.2))
+            .expect("目标层应有顶层回擦");
+        let len = (wipe.end[0] - wipe.start[0]).hypot(wipe.end[1] - wipe.start[1]);
+        assert!((len - 3.0).abs() < 0.01, "顶层回擦应有 3mm 外伸：{len}");
+        // 下方 5 层 0.2..1.0 各有一级台阶，最外伸从 0.6 递增到 3.0。
+        for (i, z) in (1..=5).map(|i| (i, i as f64 * 0.2)) {
+            let steps = plan
+                .steps_by_layer
+                .get(&z_key(z))
+                .unwrap_or_else(|| panic!("z={z} 应有台阶"));
+            assert_eq!(steps.len(), 1);
+            let want = 0.6 * i as f64;
+            assert!(
+                (steps[0].reach - want).abs() < 0.02,
+                "z={z} 台阶外伸={} 期望 {want}",
+                steps[0].reach
+            );
+        }
+        assert_eq!(plan.steps_by_layer.len(), 5);
+    }
+
+    #[test]
+    fn needs_at_least_two_lower_support_layers() {
+        let lines = fixture_lines(false);
+        let layers: Vec<f64> = (1..=10).map(|i| i as f64 * 0.2).collect();
+        // 目标层 0.4 下面只有一层 0.2，凑不够 2 层 → 不规划。
+        let schedule = schedule_with_target(&layers, 0.4);
+        let plan = build_balcony_plan(&lines, &schedule, &box4(), &tower());
+        assert!(plan.wipes_by_layer.is_empty());
+        assert!(plan.steps_by_layer.is_empty());
+    }
+
+    #[test]
+    fn avoids_blocked_side() {
+        let lines = fixture_lines(true);
+        let layers: Vec<f64> = (1..=10).map(|i| i as f64 * 0.2).collect();
+        let schedule = schedule_with_target(&layers, 1.2);
+        let plan = build_balcony_plan(&lines, &schedule, &box4(), &tower());
+        let wipe = plan
+            .wipes_by_layer
+            .get(&z_key(1.2))
+            .expect("左侧被堵后应换到其他边");
         assert!(
-            (65.0..=67.0).contains(&nearest.start[0]) && (95.0..=97.0).contains(&nearest.start[1]),
-            "nearest 应选离塔最近的小簇角：{:?}",
-            nearest.start
+            wipe.start[0] > 89.0 && wipe.end[0] > 89.0,
+            "回擦不能朝被模型墙堵住的左侧：{:?} -> {:?}",
+            wipe.start,
+            wipe.end
         );
-        let near_large = select(WipePick::NearestLarge);
+        assert_eq!(plan.steps_by_layer.len(), 5);
         assert!(
-            (85.0..=95.0).contains(&near_large.start[0])
-                && (105.0..=115.0).contains(&near_large.start[1]),
-            "near_large 过滤小簇后应选中等簇角：{:?}",
-            near_large.start
-        );
-        let largest = select(WipePick::LargestOuter);
-        assert!(
-            (100.0..=115.0).contains(&largest.start[0])
-                && (90.0..=110.0).contains(&largest.start[1]),
-            "largest_outer 应选最大簇角：{:?}",
-            largest.start
+            plan.steps_by_layer
+                .values()
+                .all(|steps| { steps.iter().all(|s| s.point[0] > 89.0) })
         );
     }
 
     #[test]
-    fn from_param_defaults_to_near_large() {
-        assert_eq!(WipePick::from_param(""), WipePick::NearestLarge);
-        assert_eq!(WipePick::from_param("near_large"), WipePick::NearestLarge);
-        assert_eq!(
-            WipePick::from_param("largest_outer"),
-            WipePick::LargestOuter
-        );
-        assert_eq!(WipePick::from_param("nearest"), WipePick::Nearest);
+    fn clipping_and_overlap_helpers() {
+        // 线段穿过局部矩形返回 true；完全在外返回 false。
+        assert!(clip_segment_to_zone(0.5, 0.0, 4.0, 0.0, 0.0, 3.0, 0.5));
+        assert!(!clip_segment_to_zone(0.5, 1.0, 4.0, 1.0, 0.0, 3.0, 0.5));
+        // 两个轴对齐矩形相交/分离。
+        let a = zone_corners([0.0, 0.0], [1.0, 0.0], [0.0, 1.0], 0.0, 2.0, 1.0);
+        let b = zone_corners([1.0, 0.0], [1.0, 0.0], [0.0, 1.0], 0.0, 2.0, 1.0);
+        let c = zone_corners([3.0, 0.0], [1.0, 0.0], [0.0, 1.0], 0.0, 2.0, 1.0);
+        assert!(rects_overlap(&a, &b));
+        assert!(!rects_overlap(&a, &c));
     }
 }

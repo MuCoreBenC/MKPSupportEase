@@ -82,7 +82,8 @@ fn collide_gcode_with_model_and_max_z(
     lines.join("\n") + "\n"
 }
 
-/// 每层在模型后都有一段支撑体短边；第 5 / 45 层同时是换笔层（塔块在那里打印）。
+/// 每层在模型后有一段方框支撑体（外圈 + 内圈，便于在支撑壁外挂小阳台）；
+/// 第 5 / 45 层同时是换笔层（塔块在那里打印）。
 fn support_purge_gcode() -> String {
     support_purge_gcode_with_support(&[
         "G1 X90 Y90",
@@ -90,6 +91,11 @@ fn support_purge_gcode() -> String {
         "G1 X95 Y95 E0.05",
         "G1 X95 Y90 E0.05",
         "G1 X90 Y90 E0.05",
+        "G1 X90.8 Y90.8",
+        "G1 X90.8 Y94.2 E0.05",
+        "G1 X94.2 Y94.2 E0.05",
+        "G1 X94.2 Y90.8 E0.05",
+        "G1 X90.8 Y90.8 E0.05",
     ])
 }
 
@@ -588,17 +594,105 @@ fn compact_rib_expansion_uses_compacted_tower_height() {
     );
 }
 
+/// 收集输出里每个 `;Support balcony step` 块：返回 (所在层 z, 该块正向挤出的最小 X)。
+fn support_balcony_steps(text: &str) -> Vec<(f64, f64)> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut cur_z: Option<f64> = None;
+    let mut out = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        let t = line.trim();
+        if let Some(rest) = t.strip_prefix("; Z_HEIGHT:") {
+            cur_z = rest.trim().parse::<f64>().ok();
+        }
+        if t != ";Support balcony step" {
+            continue;
+        }
+        let Some(z) = cur_z else { continue };
+        let mut min_x = f64::INFINITY;
+        for l in lines.iter().skip(i).take(12) {
+            let t = l.trim();
+            if t.starts_with("G1 X")
+                && t.contains('E')
+                && !t.contains("E-")
+                && let Some(tok) = t.split_whitespace().find(|w| w.starts_with('X'))
+                && let Ok(x) = tok[1..].parse::<f64>()
+            {
+                min_x = min_x.min(x);
+            }
+        }
+        out.push((z, min_x));
+    }
+    out
+}
+
 #[test]
-fn support_purge_wipes_outward_retracts_and_returns() {
+fn support_balcony_builds_steps_and_wipes_on_top() {
     let gcode = support_purge_gcode();
     let mut ir = config_ir();
     ir.tower.no_sparse_support_purge = true;
     let res = run_with_ir("purge-on", ir, &gcode, TowerRelocateModeIr::Auto)
         .expect("自动档应找到安全位置");
     let text = std::fs::read_to_string(&res.output_path).expect("读输出");
-    let at = text
-        .find(";Support purge landing")
-        .expect("开启开关且当前层有支撑体时应插入落点");
+    // 两个离塔层（z=1.2 / 9.2）各 5 层台阶 + 顶层 1 次回擦。
+    assert_eq!(
+        text.matches(";Support balcony step").count(),
+        10,
+        "两个离塔层各应提前 5 层叠台阶"
+    );
+    assert_eq!(text.matches(";Support purge landing").count(), 2);
+
+    let steps = support_balcony_steps(&text);
+    assert_eq!(steps.len(), 10);
+    // 第一组：层 0.2..1.0 的台阶最外 X 逐层外伸 0.6mm（89.4 → 87.0）。
+    let first: Vec<(f64, f64)> = steps
+        .iter()
+        .copied()
+        .filter(|(z, _)| *z <= 1.0001)
+        .collect();
+    assert_eq!(first.len(), 5, "第一组台阶 z=0.2..1.0：{steps:?}");
+    for (i, (z, min_x)) in first.iter().enumerate() {
+        let want_z = 0.2 * (i + 1) as f64;
+        let want_x = 89.4 - 0.6 * i as f64;
+        assert!(
+            (*z - want_z).abs() < 1e-4,
+            "第 {} 层台阶 z={z} 期望 {want_z}",
+            i + 1
+        );
+        assert!(
+            (min_x - want_x).abs() < 0.01,
+            "z={z} 台阶最外 X={min_x} 期望 {want_x}"
+        );
+    }
+
+    // 检查最底一层台阶块的前后文与状态恢复。
+    let at = text.find(";Support balcony step").expect("应有台阶");
+    let block: Vec<&str> = text[at..].lines().take(17).collect();
+    assert_eq!(block[0], ";Support balcony step");
+    assert_eq!(block[1], "; FEATURE: Support body");
+    assert_eq!(block[2], "G1 E-0.02000 F1800");
+    assert_eq!(block[3], "G1 Z0.9 F9000.0");
+    assert_eq!(block[4], "G1 X90.35 Y92.19 F9000.0");
+    assert_eq!(block[5], "G1 Z0.2 F9000.0");
+    assert_eq!(block[6], "G1 E0.02000 F1800");
+    assert!(block[7].starts_with("G1 X89.4 Y92.19 E"));
+    assert!(block[8].starts_with("G1 X89.4 Y92.61 E"));
+    assert!(block[9].starts_with("G1 X90.35 Y92.61 E"));
+    assert_eq!(block[10], "G1 E-0.02000 F1800");
+    assert_eq!(block[11], "G1 Z0.9 F9000.0");
+    assert_eq!(block[12], "G1 X62.0 Y50.0 F9000.0");
+    assert_eq!(block[13], "G1 Z0.2 F9000.0");
+    assert_eq!(block[14], "G1 E0.02000 F1800");
+    assert_eq!(block[15], "G92 E.5");
+    // 原支撑体特征行与走线不变。
+    assert_eq!(block[16], "; FEATURE: Support body");
+    assert_eq!(
+        text[at..].lines().nth(17),
+        Some("G1 X90 Y90"),
+        "原支撑体走线应紧跟在插入块后"
+    );
+
+    // 顶层回擦：落在阳台顶上，从墙点外伸 3mm，挤出/小回抽/退回/抬 Z/E 还原。
+    let at = text.find(";Support purge landing").expect("应有回擦");
     let block: Vec<&str> = text[at..].lines().take(11).collect();
     assert_eq!(
         block,
@@ -606,30 +700,28 @@ fn support_purge_wipes_outward_retracts_and_returns() {
             ";Support purge landing",
             "; FEATURE: Support body",
             "G1 F9000.0",
-            "G1 X90.0 Y95.0 Z1.9",
+            "G1 X90.0 Y92.4 Z1.9",
             "G1 Z1.2",
             "G92 E0",
-            "G1 X87.879 Y97.121 E.03 F12000.0",
+            "G1 X87.0 Y92.4 E.04412 F12000.0",
             "G1 E-0.02000 F1800",
-            "G1 X90.0 Y95.0 F9000.0",
+            "G1 X90.0 Y92.4 F9000.0",
             "G1 Z1.9",
             "G92 E92",
         ],
-        "应沿最近外角外伸 3mm 挤出、极小回抽、原路退回并抬 Z：{block:?}"
+        "离塔层应在阳台顶上外伸 3mm 回擦：{block:?}"
     );
     assert!(
-        ((87.879_f64 - 90.0).hypot(97.121_f64 - 95.0) - 3.0).abs() < 0.01,
-        "外伸段应约 3mm"
+        ((90.0_f64 - 87.0).hypot(92.4 - 92.4) - 3.0).abs() < 0.01,
+        "顶层回擦外伸应约 3mm"
     );
-    assert!(
-        !block.iter().any(|l| l.contains("Support interface")),
-        "绝不能落在支撑面"
-    );
+    assert!(!block.iter().any(|l| l.contains("Support interface")));
 
-    // 开关关闭（默认）逐字不插入；无支持体的输入即便开关打开也保持原路径。
+    // 开关关闭（默认）逐字不插入；无支撑体 / 关闭无稀疏层也不插入。
     let off = run_with_ir("purge-off", config_ir(), &gcode, TowerRelocateModeIr::Auto)
         .expect("自动档应找到安全位置");
     let off_text = std::fs::read_to_string(&off.output_path).expect("读输出");
+    assert!(!off_text.contains(";Support balcony step"));
     assert!(!off_text.contains(";Support purge landing"));
 
     let mut no_support_ir = config_ir();
@@ -642,6 +734,7 @@ fn support_purge_wipes_outward_retracts_and_returns() {
     )
     .expect("自动档应找到安全位置");
     let no_support_text = std::fs::read_to_string(&no_support.output_path).expect("读输出");
+    assert!(!no_support_text.contains(";Support balcony step"));
     assert!(!no_support_text.contains(";Support purge landing"));
 
     let mut closed_ir = config_ir();
@@ -650,11 +743,12 @@ fn support_purge_wipes_outward_retracts_and_returns() {
     let closed = run_with_ir("purge-closed", closed_ir, &gcode, TowerRelocateModeIr::Auto)
         .expect("关闭无稀疏层时仍应成功");
     let closed_text = std::fs::read_to_string(&closed.output_path).expect("读输出");
+    assert!(!closed_text.contains(";Support balcony step"));
     assert!(!closed_text.contains(";Support purge landing"));
 }
 
 #[test]
-fn support_purge_also_accepts_bambu_support_feature() {
+fn support_balcony_also_accepts_bambu_support_feature() {
     // Bambu 官方无稀疏层输出把支撑体写成 `FEATURE: Support`（不是 Support body）；
     // 仍必须排除 `Support interface` / `Support transition` 等。
     let gcode = support_purge_gcode().replace("; FEATURE: Support body", "; FEATURE: Support");
@@ -663,90 +757,45 @@ fn support_purge_also_accepts_bambu_support_feature() {
     let res = run_with_ir("purge-bambu-support", ir, &gcode, TowerRelocateModeIr::Auto)
         .expect("自动档应找到安全位置");
     let text = std::fs::read_to_string(&res.output_path).expect("读输出");
-    let at = text
-        .find(";Support purge landing")
-        .expect("Bambu Support 特征也应触发落点");
-    let block: Vec<&str> = text[at..].lines().take(14).collect();
+    assert!(text.contains(";Support balcony step"));
+    assert!(text.contains(";Support purge landing"));
+    let at = text.find(";Support purge landing").expect("回擦");
+    let block: Vec<&str> = text[at..].lines().take(12).collect();
     assert!(block.iter().any(|l| l.contains("G1 E-0.02000 F1800")));
-    assert!(block.iter().any(|l| l.trim() == "; FEATURE: Support"));
     assert!(!block.iter().any(|l| l.contains("Support interface")));
 }
 
 #[test]
-fn support_purge_avoids_model_material() {
-    // 在最近角 (90,95) 外侧放模型横线 y=96（x 85..92），挡住朝外/朝上延伸；
-    // 落点不能穿线，应换成不撞线的方向（朝左）。
+fn support_balcony_avoids_blocked_side() {
+    // 在支撑体左侧 x=88.5 立一条模型墙（y=90..95），把左侧外伸区堵住；
+    // 小阳台必须换到别的边，不能穿过模型墙。
     let gcode = support_purge_gcode().replace(
         "; FEATURE: Support body",
-        "G1 X85 Y96\nG1 X92 Y96 E0.5\n; FEATURE: Support body",
+        "G1 X88.5 Y90\nG1 X88.5 Y95 E0.5\n; FEATURE: Support body",
     );
     let mut ir = config_ir();
     ir.tower.no_sparse_support_purge = true;
     let res = run_with_ir("purge-avoid", ir, &gcode, TowerRelocateModeIr::Auto)
         .expect("自动档应找到安全位置");
     let text = std::fs::read_to_string(&res.output_path).expect("读输出");
-    let at = text
-        .find(";Support purge landing")
-        .expect("仍有合法方向可擦");
-    let block: Vec<&str> = text[at..].lines().take(11).collect();
-    assert_eq!(block[3], "G1 X90.0 Y95.0 Z1.9", "起点仍是最近角");
-    assert_eq!(
-        block[6], "G1 X87.0 Y95.0 E.03 F12000.0",
-        "朝外斜线和朝上方向被模型挡住，应选朝左的合法方向：{block:?}"
-    );
-    assert!(
-        !block.iter().any(|l| l.contains("X87.879 Y97.121")),
-        "不能选穿过模型线的方向：{block:?}"
-    );
-}
-
-#[test]
-fn support_purge_can_extend_into_hollow_when_outward_blocked() {
-    // 默认支撑方框内部是空腔；在 (90,95) 角外侧用两条模型线挡住朝外、朝上、朝左，
-    // 只剩朝方框内部空腔的方向可走。
-    let gcode = support_purge_gcode().replace(
-        "; FEATURE: Support body",
-        "G1 X85 Y96\nG1 X92 Y96 E0.5\nG1 X88.5 Y90\nG1 X88.5 Y100 E0.5\n; FEATURE: Support body",
-    );
-    let mut ir = config_ir();
-    ir.tower.no_sparse_support_purge = true;
-    let res = run_with_ir("purge-inward", ir, &gcode, TowerRelocateModeIr::Auto)
-        .expect("自动档应找到安全位置");
-    let text = std::fs::read_to_string(&res.output_path).expect("读输出");
-    let at = text
-        .find(";Support purge landing")
-        .expect("空腔方向合法时应落入空腔");
-    let block: Vec<&str> = text[at..].lines().take(11).collect();
-    assert_eq!(block[3], "G1 X90.0 Y95.0 Z1.9");
-    assert_eq!(
-        block[6], "G1 X92.121 Y92.879 E.03 F12000.0",
-        "外面全被挡住时应朝空腔内部外伸：{block:?}"
-    );
-}
-
-#[test]
-fn support_purge_reads_pick_mode_from_ir() {
-    // 单簇方形支撑在三种选点方式下都能落点（具体选点差异见 support_wipe 单元测试）。
-    let gcode = support_purge_gcode();
-    for (mode, tag) in [
-        ("near_large", "pick-near-large"),
-        ("largest_outer", "pick-largest"),
-        ("nearest", "pick-nearest"),
-    ] {
-        let mut ir = config_ir();
-        ir.tower.no_sparse_support_purge = true;
-        ir.tower.no_sparse_support_wipe_pick = mode.to_string();
-        let res =
-            run_with_ir(tag, ir, &gcode, TowerRelocateModeIr::Auto).expect("自动档应找到安全位置");
-        let text = std::fs::read_to_string(&res.output_path).expect("读输出");
-        assert!(
-            text.contains(";Support purge landing"),
-            "模式 {mode} 应触发回擦块"
-        );
-        assert!(
-            text.contains("G1 E-0.02000 F1800"),
-            "模式 {mode} 应带极小回抽"
-        );
+    assert!(text.contains(";Support balcony step"), "其他边仍应可做阳台");
+    assert!(text.contains(";Support purge landing"), "其他边仍应可回擦");
+    // 所有台阶与回擦的正向挤出都不能落进被堵的左侧（x < 89）。
+    for line in text.lines() {
+        let t = line.trim();
+        if !(t.starts_with("G1 X") && t.contains('E') && !t.contains("E-")) {
+            continue;
+        }
+        // 只看插入块附近的坐标（支撑体本身的走线 x>=90）。
+        let Some(tok) = t.split_whitespace().find(|w| w.starts_with('X')) else {
+            continue;
+        };
+        let Ok(x) = tok[1..].parse::<f64>() else {
+            continue;
+        };
+        if t.contains("F12000.0") {
+            assert!(x > 89.0, "阳台/回擦挤出不能穿进左侧模型墙：{line}");
+        }
     }
 }
 

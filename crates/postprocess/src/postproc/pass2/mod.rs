@@ -123,6 +123,95 @@ fn write_support_wipe(ctx: &mut Ctx, seg: &support_wipe::WipeSegment, safe_z: f6
     ctx.write_line(&format!("G92 E{}", crate::gcode::format_e_value(saved_e)));
 }
 
+/// 最近一条带 XY 的移动行终点（用于把插入块结束后喷嘴送回原特征起点）。
+fn last_xy_from_recent(recent: &VecDeque<String>) -> Option<[f64; 2]> {
+    for line in recent.iter().rev() {
+        let t = line.trim();
+        if t.starts_with("G0 ")
+            || t.starts_with("G1 ")
+            || t.starts_with("G2 ")
+            || t.starts_with("G3 ")
+        {
+            if let Some(xy) = line_xy(t) {
+                return Some(xy);
+            }
+        }
+    }
+    None
+}
+
+/// 在某层 `; FEATURE: Support` 之前插入小阳台台阶：每层一个 U 形双线小平台，
+/// 结束后回到原特征起点并恢复回抽/E 坐标，原行随后照原顺序写出。
+fn write_balcony_steps(ctx: &mut Ctx, steps: &[support_wipe::BalconyStep]) {
+    if steps.is_empty() {
+        return;
+    }
+    let Some(resume) = last_xy_from_recent(&ctx.recent_lines) else {
+        return;
+    };
+    let saved_e = saved_absolute_e(&ctx.recent_lines);
+    let travel_f = ctx.ir_data.machine.travel_speed * MM_PER_MINUTE;
+    let print_f = if ctx.ir_data.machine.support_interface_speed > 0.0 {
+        ctx.ir_data.machine.support_interface_speed * MM_PER_MINUTE
+    } else {
+        ctx.ir_data.wiping.tower_print_speed * MM_PER_MINUTE
+    };
+    let safe_offset = ctx.ir_data.tower.safe_z_offset;
+    let layer_z = ctx.current_layer_height;
+    let safe_z = layer_z + safe_offset;
+    let travel_s = format_speed(travel_f);
+    let print_s = format_speed(print_f);
+    ctx.write_line(";Support balcony step");
+    ctx.write_line("; FEATURE: Support body");
+    ctx.write_line(&support_wipe::retract_line());
+    ctx.write_line(&format!("G1 Z{} F{}", format_z(safe_z), travel_s));
+    for step in steps {
+        let half = support_wipe::LINE_SPACING_MM * 0.5;
+        let p = step.point;
+        let n = step.normal;
+        let t = step.tangent;
+        let at = |x: f64, y: f64| -> [f64; 2] {
+            [p[0] + n[0] * x + t[0] * y, p[1] + n[1] * x + t[1] * y]
+        };
+        let p0 = at(-support_wipe::INNER_OVERLAP_MM, -half);
+        let p1 = at(step.reach, -half);
+        let p2 = at(step.reach, half);
+        let p3 = at(-support_wipe::INNER_OVERLAP_MM, half);
+        let seg_len = |a: [f64; 2], b: [f64; 2]| (b[0] - a[0]).hypot(b[1] - a[1]);
+        let e1 = math_round(step.flow_per_mm * seg_len(p0, p1), 5);
+        let e2 = math_round(step.flow_per_mm * seg_len(p1, p2), 5);
+        let e3 = math_round(step.flow_per_mm * seg_len(p2, p3), 5);
+        ctx.write_line(&format!(
+            "G1 X{} Y{} F{}",
+            crate::gcode::format_float(p0[0]),
+            crate::gcode::format_float(p0[1]),
+            travel_s
+        ));
+        ctx.write_line(&format!("G1 Z{} F{}", format_z(step.layer_z), travel_s));
+        ctx.write_line(&support_wipe::unretract_line());
+        for (next, e) in [(p1, e1), (p2, e2), (p3, e3)] {
+            ctx.write_line(&format!(
+                "G1 X{} Y{} E{} F{}",
+                crate::gcode::format_float(next[0]),
+                crate::gcode::format_float(next[1]),
+                crate::gcode::format_e_value(e),
+                print_s
+            ));
+        }
+        ctx.write_line(&support_wipe::retract_line());
+        ctx.write_line(&format!("G1 Z{} F{}", format_z(safe_z), travel_s));
+    }
+    ctx.write_line(&format!(
+        "G1 X{} Y{} F{}",
+        crate::gcode::format_float(resume[0]),
+        crate::gcode::format_float(resume[1]),
+        travel_s
+    ));
+    ctx.write_line(&format!("G1 Z{} F{}", format_z(layer_z), travel_s));
+    ctx.write_line(&support_wipe::unretract_line());
+    ctx.write_line(&format!("G92 E{}", crate::gcode::format_e_value(saved_e)));
+}
+
 /// 塔片层高上限：0.7 × 喷嘴（0.4 → 0.28、0.2 → 0.14）。
 ///
 /// 这也是切片器自己的层高上限 —— 一片再厚就不该一次打出来。
@@ -505,10 +594,10 @@ struct Ctx<'a> {
     pending_finish_lines: Vec<String>,
     cached_layer_lines: Vec<CachedLine>,
     future_collision_layers: Vec<FutureCollisionLayer>,
-    /// 可打印区（预扫描头部 `printable_area`；缺失时退回机型范围）。
-    printable: crate::postproc::disk::collision::Box4,
-    /// 按层收集的整层挤出线段（离塔回擦避让用；开关关闭时为空表）。
-    layer_obstacles: HashMap<u64, Vec<support_wipe::ObstacleSeg>>,
+    /// 小阳台台阶计划：按层 z（[`support_wipe::z_key`]）查该层要插入的台阶。
+    balcony_steps: HashMap<i64, Vec<support_wipe::BalconyStep>>,
+    /// 离塔回擦计划：按离塔层 z（[`support_wipe::z_key`]）查顶层回擦段。
+    balcony_wipes: HashMap<i64, support_wipe::WipeSegment>,
 
     /// 切片器原文当前生效的 `; FEATURE:` 名（MKP 自己写的塔块 `Inner wall` 不进这里）。
     ///
@@ -922,12 +1011,6 @@ pub fn second_pass_with_schedule(
         layer_index,
         ..
     } = p1;
-    let printable = crate::postproc::compact_tower::clearance::printable_of(&pass1_lines, ir_data);
-    let layer_obstacles = if compact.is_some() && ir_data.tower.no_sparse_support_purge {
-        support_wipe::collect_layer_obstacles(&pass1_lines)
-    } else {
-        HashMap::new()
-    };
     let mut cancel_checker = crate::postproc::cancel::CancelChecker::with_interval(
         std::time::Instant::now(),
         cancel_check_interval,
@@ -949,6 +1032,16 @@ pub fn second_pass_with_schedule(
         ir_data.machine.nozzle_diameter,
         ir_data.machine.first_layer_height,
     );
+    let (balcony_steps, balcony_wipes) =
+        if let Some(schedule) = compact.filter(|_| ir_data.tower.no_sparse_support_purge) {
+            let printable =
+                crate::postproc::compact_tower::clearance::printable_of(&pass1_lines, ir_data);
+            let plan =
+                support_wipe::build_balcony_plan(&pass1_lines, schedule, &printable, &tower_bbox);
+            (plan.steps_by_layer, plan.wipes_by_layer)
+        } else {
+            (HashMap::new(), HashMap::new())
+        };
 
     // 预扫描：涂胶事件标记 + 全部涂胶层顶 + 按层收集未来碰撞墙体
     let mut has_glue_event = false;
@@ -1082,8 +1175,8 @@ pub fn second_pass_with_schedule(
         cached_layer_lines,
         slicer_feature: None,
         future_collision_layers,
-        printable,
-        layer_obstacles,
+        balcony_steps,
+        balcony_wipes,
     };
     // 首层底盘（`first_layer_tower_flag` 那一块）打到的 Z 就是塔的起点。
     ctx.nominal_tower_height = ctx.ir_data.machine.first_layer_height;
@@ -1903,28 +1996,8 @@ pub fn second_pass_with_schedule(
                  * 就保持原路径。用 `remaining` 预读，**不消费**任何输入行。 */
                 let mut purge_changed_feature = false;
                 if ctx.compact.is_some() && ctx.ir_data.tower.no_sparse_support_purge {
-                    let near = line_xy(&leaving)
-                        .unwrap_or([ctx.ir_data.wiping.wiper_x, ctx.ir_data.wiping.wiper_y]);
-                    let key = ctx.current_layer_height.to_bits();
-                    let selected = {
-                        let obstacles: &[support_wipe::ObstacleSeg] = ctx
-                            .layer_obstacles
-                            .get(&key)
-                            .map(|v| v.as_slice())
-                            .unwrap_or(&[]);
-                        support_wipe::select_support_wipe(
-                            &remaining,
-                            ctx.current_layer_height,
-                            near,
-                            obstacles,
-                            &ctx.printable,
-                            &ctx.tower_bbox,
-                            support_wipe::WipePick::from_param(
-                                &ctx.ir_data.tower.no_sparse_support_wipe_pick,
-                            ),
-                        )
-                    };
-                    if let Some(seg) = selected {
+                    let key = support_wipe::z_key(ctx.current_layer_height);
+                    if let Some(seg) = ctx.balcony_wipes.remove(&key) {
                         write_support_wipe(&mut ctx, &seg, safe_z);
                         purge_changed_feature = true;
                     }
@@ -2103,6 +2176,8 @@ pub fn second_pass_with_schedule(
         // 回填标志的唯一置位处：pass1 在取笔块里写出这条 marker，主循环逐行遇到它时
         // 记账。marker 到 `;Prepare for next tower` 的行距由切片器决定，不设窗口。
         let h_rising_nozzle = trimmed.contains(crate::gcode::MARKER_RISING_NOZZLE);
+        // 支撑体特征注释行：小阳台台阶插在这一行之前（原行走完会重新声明 `; FEATURE:`）。
+        let h_support_feature = is_support_purge_feature(trimmed);
         // 加速度下限那一处要在 `line` 被移动之后用，值先取出来。
         let m204_value = if trimmed.starts_with("M204 S") {
             num_strip(trimmed).first().copied()
@@ -2157,6 +2232,15 @@ pub fn second_pass_with_schedule(
                 let with_f = format!("{out_line} F{}", crate::gcode::format_speed_int(speed));
                 ctx.write_line(&with_f);
                 continue;
+            }
+            if h_support_feature
+                && ctx.compact.is_some()
+                && ctx.ir_data.tower.no_sparse_support_purge
+            {
+                let key = support_wipe::z_key(ctx.current_layer_height);
+                if let Some(steps) = ctx.balcony_steps.remove(&key) {
+                    write_balcony_steps(&mut ctx, &steps);
+                }
             }
             ctx.write_line_owned(out_line);
         }

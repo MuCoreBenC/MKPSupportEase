@@ -11,18 +11,16 @@
 - 实验开关：`wiping.tower_no_sparse_support_purge`（配置键 `TowerNoSparseSupportPurge`，
   TOML `tower_no_sparse_support_purge`），中文名「擦料塔：无稀疏层优化离塔落点（实验性）」，
   默认 **`false`**，参数页紧跟无稀疏层开关、仅其开启时显示；老预设 / 老 IR 缺键按关。
-  开启后只在无稀疏层塔块写完、离塔回模型前，预读当前层支撑体（Bambu 官方输出特征名是 `Support`，
+  开启后在每个离塔层（无稀疏塔保留层）的当前层支撑体（Bambu 官方输出特征名是 `Support`，
   部分别的切片器是 `Support body`；绝不碰 `Support interface` / `Support transition` /
-  `Support ironing` / `Ironing`），把本层支撑体挤出线聚类成块取凸包角点，避开整层所有挤出线、
-  塔框与可打印边界后，沿角点朝外（被挡住时可朝空腔内侧）外伸 3mm 挤出少量，再按离塔收尾同口径做
-  `G1 E-0.02000 F1800` 极小回抽，原路退回起点、抬安全 Z 后把绝对 E 坐标还给切片器；
-  找不到合法点保持原路径，不报错、不强落模型。
-- 回擦选点方式：`wiping.tower_no_sparse_support_wipe_pick`（配置键 `TowerNoSparseSupportWipePick`，
-  TOML `tower_no_sparse_support_wipe_pick`），中文名「擦料塔：离塔回擦选点方式（实验性）」，
-  默认 `near_large`，可选 `largest_outer` / `nearest`；仅 `tower_no_sparse_support_purge` 开启时显示；
-  老预设 / 老 IR 缺键按 `near_large`。`near_large`：面积 ≥ 候选最大簇 25%（且 ≥5mm²）的簇里
-  离离塔点最近的合法角；`largest_outer`：最大簇里离簇心最远的合法角；`nearest`：所有合法角里
-  离离塔点最近的。
+  `Support ironing` / `Ironing`）外轮廓上找一段平缓、无尖角/凹陷的边界点，往下在同位置寻找
+  2~5 个还有支撑体墙的层，逐层往墙外叠 U 形双线小台阶（按目标外伸 3mm 折算斜面，最缓 10°，
+  两层时约 2.27mm，其余 3.0mm），并在离塔层于最顶层台阶上做外伸回擦（少量挤出 → 与离塔收尾同口径的
+  `G1 E-0.02000 F1800` 极小回抽 → 原路退回 → 抬安全 Z → `G92 E` 还原）。台阶块插在对应层的
+  `; FEATURE: Support...` 行之前并恢复原特征起点/高度/E 状态；规划时避开整层挤出线、已规划阳台、
+  塔框与可打印边界。找不到合适位置或下方不足 2 层时保持原路径，不报错、不强落模型。
+- 原 `wiping.tower_no_sparse_support_wipe_pick`（「离塔回擦选点方式」）参数暂保留在参数页/预设里
+  兼容老预设，当前小阳台规划不读取它（选点改为按边界平缓度与支撑连续性自动挑）。
 - 开启后：
   - 只在有换笔/涂胶事件的层（含底面涂胶层）保留并打印塔片；没有换笔/涂胶的层（稀疏层）不打印塔片。
   - 首层底盘固定保留；塔高只按保留层自身的层厚累加（压缩塔顶）。
@@ -266,19 +264,17 @@ OrcaSlicer 的 Extruder Clearance。
   坐标重定位：双轴/单轴、小数位与注释保留、带 E 不动、缺标记、零位移、底涂块列表；新增
   工具头前侧净空：offset 23/27 只向下多伸 offset、0/负值与对称几何等价、杆带/喷嘴圈不变、
   前侧扩展带内模型判 toolhead 碰撞且挪塔搜索避开）。
-- `cargo test -p mkpse-postprocess --test pipeline_compact_tower` → 14 passed（关档停下、自动挪塔、
+- `cargo test -p mkpse-postprocess --test pipeline_compact_tower` → 12 passed（关档停下、自动挪塔、
   询问挪塔/拒绝；自动挪塔后每条 `;Prepare for next tower` 前锚点落在新塔位附近、全篇带 E 的
   G1 无跨床长段、擦嘴段切塔特征并恢复切片器特征；Y 偏移 23 下前侧扩展区碰撞/自动挪塔
   复检通过、无偏移同布局不撞；rib / brim / sheath 三档塔内 `;Ascend from compacted wipe`、
   斜肋/护套 `;Safe Z` 均不超过压缩塔顶 + 安全余量，而 `;Leaving Wiping Tower` 仍抬到模型层高；
-  离塔回擦实验开关：支撑体角点外伸 3mm 挤出、`G1 E-0.02000 F1800` 极小回抽、原路退回、抬安全 Z、
-  G92 E 还原、`;Support purge landing` 标记；避让模型线、外挡时朝空腔内侧、Bambu `Feature: Support`
-  与 `Support body` 都命中且排除支撑面 / 过渡 / 熨烫；关开关 / 关无稀疏层 / 无支撑体均不插入；
-  IR 选点方式参数贯通）。
-- `cargo test -p mkpse-postprocess --lib support_wipe` → 2 passed（三策略选点差异、参数默认值）。
-- `cargo test -p mkpse-postprocess --test compact_tower` → 19 passed。
-- `cargo test -p mkpse-preset` → 4 passed。
-- `cargo clippy -p mkpse-postprocess -p mkpse-preset --all-targets -- -D warnings` 通过。
+  离塔小阳台实验开关：两个离塔层各提前 5 层叠台阶（0.2→1.0 层顶外伸 89.4→87.0 逐级 +0.6mm），
+  顶层台阶顶回擦 3mm + 小回抽 + 原路退回 + 抬安全 Z + G92 E 还原；Bambu `Feature: Support` 与
+  `Support body` 均命中；左侧被模型墙堵住时换边、不穿墙；关开关 / 关无稀疏层 / 无支撑体均不插）。
+- `cargo test -p mkpse-postprocess --lib support_wipe` → 4 passed（台阶+顶层回擦规划、下方不足两层不规划、
+  被堵换边、区域裁剪/矩形相交）。
+- 真实样本 209 个离塔层（其中 23 层该层无支撑体）规划出 166 个回擦、237 个台阶块，规划耗时约 0.4s。
 - 原版回归：`golden_g2`、`pipeline_tower_ask`、`glue_refill`（默认关逐字节）通过；
   `mkp-support-ease` 的 `hook` / `hook_ipc` / `archive` / `ipc::report` / `presetdata::registry` 通过。
 - 预设产物：`npm run presets -- generate --all` 完成，`npm run presets -- diff` 无差异；
