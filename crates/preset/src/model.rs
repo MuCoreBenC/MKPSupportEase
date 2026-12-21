@@ -356,6 +356,9 @@ pub struct WipingConfig {
     /// 打开，参数页也是这么显示的；预设没写就只能按默认读，两处才说同一句话。
     #[serde(default = "default_tower_smooth_transition")]
     pub tower_smooth_transition: bool,
+    /// 擦料塔无稀疏层（实验性）。缺这一行（老预设）= 关。
+    #[serde(default)]
+    pub tower_no_sparse_layers: bool,
     #[serde(default)]
     pub tower_wipe_mode: String,
     #[serde(default)]

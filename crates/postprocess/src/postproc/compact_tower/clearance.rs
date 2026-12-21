@@ -1,0 +1,1165 @@
+//! **独立紧凑塔净空检测**（与 `disk/collision.rs` 的原版检测互不影响）。
+//!
+//! 规则移植自上游 `Print.cpp` 的 `CompactedTowerZone/Clearance`：
+//!
+//! - 塔足迹先按螺旋进出包络外扩，再分别派生「喷嘴锥净空圈」「工具头本体净空圈」
+//!   与「X 杆扫掠 Y 带」；
+//! - 逐层用**实际已打印模型几何**判 `rise = 模型高度 - 该层压缩塔顶`：
+//!   - 喷嘴圈内允许上升 0；
+//!   - 工具头圈内允许上升不超过 `min(远档, nozzle_height)`（等价于 `nozzle_height`）；
+//!   - 远处若与杆 Y 带重叠允许上升不超过 `height_to_rod`，否则不超过 `height_to_lid`。
+//!
+//! 关键净空参数**只从 G-code 头部读**，缺一项就报错（上层转成 `E_NO_SPARSE_TOWER_001`），
+//! 不猜默认值。模型障碍用 1mm 栅格记录每格最高已打印 Z；判定用
+//! `W(格) = max_保留层(该层之前已打印高度 - 该层压缩塔顶)` 一次扫描预计算，
+//! 挪塔候选搜索与最终事实共用同一份 `W`。
+
+use serde::{Deserialize, Serialize};
+
+use crate::gcode::markers;
+use crate::ir::Ir;
+use crate::postproc::compact_tower::schedule::CompactSchedule;
+use crate::postproc::disk::collision::Box4;
+use crate::postproc::tower::calculate_tower_bbox;
+
+/// Bambu/Orca 的 `MAX_OUTER_NOZZLE_RADIUS`（喷嘴锥净空半径，mm）。
+pub const NOZZLE_CONE_RADIUS: f64 = 4.0;
+/// 双轮廓各让 0.1mm 的舍入余量（与上游 `compacted_tower_half_clearance` 同义）。
+pub const CLEARANCE_SLACK: f64 = 0.2;
+/// 判定用的极小容差（严格大于才算撞）。
+const CLEARANCE_EPS: f64 = 1e-4;
+const GRID_MAX_SIDE: f64 = 256.0;
+
+/// 头部读到的工具头 / X 杆 / 上盖净空参数（进事实与图示）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CompactClearanceParams {
+    /// 喷嘴锥半径（固定 4.0，与上游 `MAX_OUTER_NOZZLE_RADIUS` 同值）。
+    pub nozzle_cone_radius: f64,
+    /// 工具头本体半径（`extruder_clearance_max_radius`）。
+    pub body_radius: f64,
+    /// X 杆离喷嘴的垂直高度（`extruder_clearance_height_to_rod`）。
+    pub rod_height: f64,
+    /// 喷嘴到滑杆的水平偏移（`extruder_clearance_dist_to_rod`，Y 带每侧取一半）。
+    pub rod_distance: f64,
+    /// 上盖离喷嘴的垂直高度（`extruder_clearance_height_to_lid`）。
+    pub lid_height: f64,
+    /// 喷嘴锥高度（`nozzle_height`）：矮物体例外与本体档上限。
+    pub nozzle_height: f64,
+    /// 螺旋进出包络（mm）。
+    pub spiral_reach: f64,
+    /// 头部声明的 `z_hop`（mm，取最大值）。
+    pub z_hop: f64,
+}
+
+/// 塔的净空几何（机器坐标，mm）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct CompactTowerGeometry {
+    /// 塔的实际判据包围盒（左下角 = `wiper_x`/`wiper_y`）。
+    pub tower_bbox: Box4,
+    /// 含螺旋进出包络后的矩形（所有净空圈/杆带的底）。
+    pub hull: Box4,
+    /// 喷嘴净空圈（圆角矩形多边形）。
+    pub nozzle_ring: Vec<[f64; 2]>,
+    /// 工具头本体净空圈（圆角矩形多边形）。
+    pub body_ring: Vec<[f64; 2]>,
+    /// X 杆扫掠带（横跨可打印区 X 全宽）。
+    pub rod_band: Box4,
+}
+
+/// 保留层采样（高度剖视图 / 摘要）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CompactLayerSample {
+    pub layer_index: usize,
+    /// 本层模型层顶 Z。
+    pub layer_z: f64,
+    /// 本层回塔擦嘴/进入塔片时下探到的压缩塔顶 Z（此前塔高）。
+    pub tower_z: f64,
+    /// 本层塔片打完后压缩塔顶 Z。
+    pub tower_top_z: f64,
+    /// 判定时已打印模型的最高 Z。
+    pub model_top_z: f64,
+    pub collided: bool,
+    /// `nozzle` / `toolhead` / `rod` / `lid`；没撞为 `None`。
+    pub part: Option<String>,
+    pub allowed_rise: Option<f64>,
+    pub max_rise: Option<f64>,
+}
+
+/// 越界障碍（一个连通块）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CompactOffender {
+    /// `nozzle` / `toolhead` / `rod` / `lid`
+    pub part: String,
+    pub layer_index: usize,
+    pub layer_z: f64,
+    pub tower_z: f64,
+    pub allowed_rise: f64,
+    pub max_rise: f64,
+    pub excess: f64,
+    pub cell_count: usize,
+    /// 连通块轮廓（凸包，≤24 边，机器坐标）。
+    pub outline: Vec<[f64; 2]>,
+}
+
+/// 最坏的一处碰撞（标量摘要，给弹窗表格用）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CompactCollisionDetail {
+    pub part: String,
+    pub layer_index: usize,
+    pub layer_z: f64,
+    pub tower_z: f64,
+    pub allowed_rise: f64,
+    pub max_rise: f64,
+    pub excess: f64,
+    pub cell_count: usize,
+}
+
+/// 碰撞事实（写归档 + 画两幅图，全部来自这一趟的真实几何）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CompactTowerCollisionFacts {
+    pub tower_bbox: Box4,
+    pub tower_hull: Vec<[f64; 2]>,
+    pub nozzle_ring: Vec<[f64; 2]>,
+    pub body_ring: Vec<[f64; 2]>,
+    pub rod_band: Box4,
+    pub printable: Box4,
+    pub clearance: CompactClearanceParams,
+    pub worst: CompactCollisionDetail,
+    pub offenders: Vec<CompactOffender>,
+    /// 板上全部模型轮廓（上下文用；连通块凸包，最多 12 块）。
+    pub model_polygons: Vec<Vec<[f64; 2]>>,
+    /// 冲突格中心采样（≤200 点）。
+    pub conflict_points: Vec<[f64; 2]>,
+    pub total_layers: usize,
+    pub model_max_z: f64,
+    pub compacted_top_z: f64,
+    pub layers: Vec<CompactLayerSample>,
+}
+
+/// 预扫描出的模型高度状态。`w` 与塔位置无关，挪塔搜索与最终事实共用。
+#[derive(Debug, Clone)]
+pub struct ClearanceState {
+    pub bed: Box4,
+    pub cell: f64,
+    pub cols: usize,
+    pub rows: usize,
+    /// 每个格子的 `max_保留层(之前已打印高度 - 该层压缩塔顶)`，负值截成 0。
+    pub w: Vec<f32>,
+    /// `w` 取到最大值的那一层（`layer_index`）。
+    pub w_layer: Vec<u32>,
+    /// 整份 G-code 打完后每格的最高已打印 Z（画模型轮廓）。
+    pub final_top: Vec<f32>,
+    pub row_max_w: Vec<f32>,
+    pub global_max_w: f32,
+    pub model_polygons: Vec<Vec<[f64; 2]>>,
+    pub model_max_z: f64,
+    pub layer_meta: Vec<LayerMeta>,
+}
+
+#[derive(Debug, Clone)]
+pub struct LayerMeta {
+    pub layer_index: usize,
+    pub layer_z: f64,
+    pub tower_z: f64,
+    pub tower_top_z: f64,
+    pub model_top_z: f64,
+}
+
+pub type CompactRelocationGrid = ClearanceState;
+
+/// 从 G-code 头部读净空参数；缺任一必填项返回缺失键列表。
+pub fn parse_header_clearance(lines: &[String], ir: &Ir) -> Result<CompactClearanceParams, String> {
+    let mut dist_to_rod: Option<f64> = None;
+    let mut height_to_rod: Option<f64> = None;
+    let mut height_to_lid: Option<f64> = None;
+    let mut max_radius: Option<f64> = None;
+    let mut nozzle_height: Option<f64> = None;
+    let mut z_hop: Option<f64> = None;
+    let mut lift_height: Option<f64> = None;
+
+    for (i, raw) in lines.iter().enumerate() {
+        if i > 250 {
+            break;
+        }
+        let s = raw.trim();
+        if !s.starts_with(';') {
+            continue;
+        }
+        if s.contains("config_block_end") {
+            break;
+        }
+        if dist_to_rod.is_none() {
+            dist_to_rod = header_f64(s, "extruder_clearance_dist_to_rod");
+        }
+        if height_to_rod.is_none() {
+            height_to_rod = header_f64(s, "extruder_clearance_height_to_rod");
+        }
+        if height_to_lid.is_none() {
+            height_to_lid = header_f64(s, "extruder_clearance_height_to_lid");
+        }
+        if max_radius.is_none() {
+            max_radius = header_f64(s, "extruder_clearance_max_radius");
+        }
+        if nozzle_height.is_none() {
+            nozzle_height = header_f64(s, "nozzle_height");
+        }
+        if z_hop.is_none() {
+            z_hop = header_f64_list_max(s, "z_hop");
+        }
+        if lift_height.is_none() {
+            lift_height = header_f64(s, "prime_tower_lift_height");
+        }
+    }
+
+    let mut missing: Vec<&str> = Vec::new();
+    if dist_to_rod.is_none() {
+        missing.push("extruder_clearance_dist_to_rod");
+    }
+    if height_to_rod.is_none() {
+        missing.push("extruder_clearance_height_to_rod");
+    }
+    if height_to_lid.is_none() {
+        missing.push("extruder_clearance_height_to_lid");
+    }
+    if max_radius.is_none() {
+        missing.push("extruder_clearance_max_radius");
+    }
+    if nozzle_height.is_none() {
+        missing.push("nozzle_height");
+    }
+    if z_hop.is_none() {
+        missing.push("z_hop");
+    }
+    if !missing.is_empty() {
+        return Err(missing.join(", "));
+    }
+    let mut zhop = z_hop.unwrap_or(0.0);
+    if let Some(lift) = lift_height.filter(|&v| v > 0.0) {
+        zhop = zhop.max(lift);
+    }
+    let leave = ir
+        .tower
+        .leave(ir.machine.nozzle_diameter, ir.machine.typical_layer_height);
+    let mut si = leave.swap_spiral_i.unwrap_or(0.0);
+    let mut sj = leave.swap_spiral_j.unwrap_or(0.0);
+    if si <= 0.0 {
+        si = 0.706;
+    }
+    if sj <= 0.0 {
+        sj = 0.991;
+    }
+    let spiral_radius = (si * si + sj * sj).sqrt();
+    // 上游：螺旋圆心离起点一个半径，整圆最多外扩 2R。
+    let spiral_reach = 2.0 * spiral_radius;
+    Ok(CompactClearanceParams {
+        nozzle_cone_radius: NOZZLE_CONE_RADIUS,
+        body_radius: max_radius.unwrap_or(0.0),
+        rod_height: height_to_rod.unwrap_or(0.0),
+        rod_distance: dist_to_rod.unwrap_or(0.0),
+        lid_height: height_to_lid.unwrap_or(0.0),
+        nozzle_height: nozzle_height.unwrap_or(0.0),
+        spiral_reach,
+        z_hop: zhop,
+    })
+}
+
+fn header_f64(line: &str, key: &str) -> Option<f64> {
+    let rest = line.strip_prefix(';')?.trim_start();
+    let rest = rest.strip_prefix(key)?;
+    let rest = rest.trim_start().strip_prefix('=')?;
+    rest.trim().parse::<f64>().ok()
+}
+
+fn header_f64_list_max(line: &str, key: &str) -> Option<f64> {
+    let rest = line.strip_prefix(';')?.trim_start();
+    let rest = rest.strip_prefix(key)?;
+    let rest = rest.trim_start().strip_prefix('=')?;
+    let mut best: Option<f64> = None;
+    for tok in rest.trim().split(',') {
+        if let Ok(v) = tok.trim().parse::<f64>() {
+            best = Some(match best {
+                Some(b) => b.max(v),
+                None => v,
+            });
+        }
+    }
+    best
+}
+
+/// 按当前 `wiper_x/y` 与塔高算出塔框、净空圈与杆带。
+pub fn tower_geometry(
+    ir: &Ir,
+    final_tower_height: f64,
+    params: &CompactClearanceParams,
+    printable: Box4,
+) -> CompactTowerGeometry {
+    let local = calculate_tower_bbox(
+        &ir.wiping.outer_structure,
+        ir.sheath.base_expand,
+        ir.rib.extra_length,
+        ir.rib.width,
+        final_tower_height,
+        ir.machine.nozzle_diameter,
+        ir.machine.first_layer_height,
+    );
+    let bbox = Box4 {
+        x_min: ir.wiping.wiper_x,
+        x_max: ir.wiping.wiper_x + local.width(),
+        y_min: ir.wiping.wiper_y,
+        y_max: ir.wiping.wiper_y + local.height(),
+    };
+    let hull = expand_box(&bbox, params.spiral_reach);
+    let half_nozzle = 0.5 * (params.nozzle_cone_radius - CLEARANCE_SLACK).max(0.0);
+    let half_body = 0.5 * (params.body_radius - CLEARANCE_SLACK).max(0.0);
+    let nozzle_ring = rounded_rect_polygon(&hull, half_nozzle, 5);
+    let body_ring = rounded_rect_polygon(&hull, half_body, 5);
+    let rod_band = Box4 {
+        x_min: printable.x_min,
+        x_max: printable.x_max,
+        y_min: hull.y_min - params.rod_distance * 0.5,
+        y_max: hull.y_max + params.rod_distance * 0.5,
+    };
+    CompactTowerGeometry {
+        tower_bbox: bbox,
+        hull,
+        nozzle_ring,
+        body_ring,
+        rod_band,
+    }
+}
+
+/// 扫描 pass1 行序列构建模型高度栅格与 `W` 表。
+pub fn build_clearance_state(
+    lines: &[String],
+    schedule: &CompactSchedule,
+    bed: Box4,
+) -> ClearanceState {
+    let width = (bed.x_max - bed.x_min).max(1e-6);
+    let height = (bed.y_max - bed.y_min).max(1e-6);
+    let cell = (width.max(height) / GRID_MAX_SIDE).max(1.0);
+    let cols = ((width / cell).ceil() as usize).max(1);
+    let rows = ((height / cell).ceil() as usize).max(1);
+    let n = cols * rows;
+    let mut top = vec![0f32; n];
+    let mut w = vec![0f32; n];
+    let mut w_layer = vec![0u32; n];
+
+    let mut layer_meta: Vec<LayerMeta> = Vec::new();
+    let mut cur_layer: Option<usize> = None;
+    let mut layer_seq: usize = 0;
+    let mut in_glue_block = false;
+
+    let mut abs_xy = true;
+    let mut x = f64::NAN;
+    let mut y = f64::NAN;
+    let mut running_model_top = 0.0f64;
+
+    for raw in lines {
+        let t = raw.trim();
+        if t.is_empty() {
+            continue;
+        }
+        if t.starts_with(';') {
+            if crate::gcode::match_slicer_comment(t, "Z_HEIGHT: ") {
+                /* 本层开始：`top` 刚好只有前面各层已打印的模型。塔片在本层模型之前
+                 * 打印/擦嘴，所以保留层就用此刻（不含本层）的模型高度并进 W，再记层采样。 */
+                let idx = layer_seq;
+                layer_seq += 1;
+                cur_layer = Some(idx);
+                in_glue_block = false;
+                x = f64::NAN;
+                y = f64::NAN;
+                let retained_layer = schedule
+                    .layer(idx)
+                    .filter(|cl| idx > 0 && cl.retained && !cl.slices.is_empty());
+                if let Some(cl) = retained_layer {
+                    for i in 0..n {
+                        let h = top[i] as f64;
+                        if h > 0.0 {
+                            let rise = (h - cl.tower_start_z).max(0.0) as f32;
+                            if rise > w[i] {
+                                w[i] = rise;
+                                w_layer[i] = idx as u32;
+                            }
+                        }
+                    }
+                    layer_meta.push(LayerMeta {
+                        layer_index: idx,
+                        layer_z: cl.top_z,
+                        tower_z: cl.tower_start_z,
+                        tower_top_z: cl.tower_top_z,
+                        model_top_z: running_model_top,
+                    });
+                }
+                continue;
+            }
+            if t.contains(markers::MARKER_PRE_GLUE)
+                || t.contains(";MKP_BEGIN swap")
+                || t.contains(";MKP_BEGIN paint")
+            {
+                in_glue_block = true;
+            }
+            if t.contains(crate::gcode::MARKER_PREPARE_NEXT_TOWER) || t.contains(";MKP_END paint") {
+                in_glue_block = false;
+            }
+            continue;
+        }
+        if in_glue_block || crate::gcode::virtual_extrude::is_tagged(raw) {
+            continue;
+        }
+        let Some(idx) = cur_layer else {
+            continue;
+        };
+        let z = match schedule.layer(idx) {
+            Some(l) => l.top_z,
+            None => continue,
+        };
+
+        let code = t.split(';').next().unwrap_or("").trim();
+        let mut it = code.split_whitespace();
+        let Some(cmd) = it.next() else { continue };
+        if cmd == "G90" {
+            abs_xy = true;
+            continue;
+        }
+        if cmd == "G91" {
+            abs_xy = false;
+            continue;
+        }
+        if cmd == "G92" {
+            for tok in it {
+                if let Some(v) = tok.strip_prefix('X').and_then(|v| v.parse::<f64>().ok()) {
+                    x = v;
+                }
+                if let Some(v) = tok.strip_prefix('Y').and_then(|v| v.parse::<f64>().ok()) {
+                    y = v;
+                }
+            }
+            continue;
+        }
+        if !matches!(cmd, "G0" | "G1" | "G2" | "G3") {
+            continue;
+        }
+        let mut nx: Option<f64> = None;
+        let mut ny: Option<f64> = None;
+        let mut extrudes = false;
+        for tok in it {
+            let (axis, rest) = tok.split_at(1);
+            match axis {
+                "X" => nx = rest.parse::<f64>().ok(),
+                "Y" => ny = rest.parse::<f64>().ok(),
+                "E" => {
+                    if matches!(rest.parse::<f64>(), Ok(e) if e > 0.0) {
+                        extrudes = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let old_x = x;
+        let old_y = y;
+        if let Some(v) = nx {
+            x = if abs_xy {
+                v
+            } else {
+                if x.is_nan() { v } else { x + v }
+            };
+        }
+        if let Some(v) = ny {
+            y = if abs_xy {
+                v
+            } else {
+                if y.is_nan() { v } else { y + v }
+            };
+        }
+        if !extrudes || x.is_nan() || y.is_nan() {
+            continue;
+        }
+        let from = if old_x.is_nan() || old_y.is_nan() {
+            (x, y)
+        } else {
+            (old_x, old_y)
+        };
+        mark_grid_line(&mut top, &bed, cell, cols, rows, from, (x, y), z);
+        if z > running_model_top {
+            running_model_top = z;
+        }
+    }
+
+    let final_top = top.clone();
+    let mut row_max_w = vec![0f32; rows];
+    let mut global_max_w = 0f32;
+    for r in 0..rows {
+        let mut m = 0f32;
+        for c in 0..cols {
+            let v = w[r * cols + c];
+            if v > m {
+                m = v;
+            }
+        }
+        row_max_w[r] = m;
+        if m > global_max_w {
+            global_max_w = m;
+        }
+    }
+    let poly_cell = final_top_polygons(&final_top, &bed, cell, cols, rows);
+    let model_max_z = final_top
+        .iter()
+        .fold(0.0f32, |a, &b| if b > a { b } else { a }) as f64;
+    ClearanceState {
+        bed,
+        cell,
+        cols,
+        rows,
+        w,
+        w_layer,
+        final_top,
+        row_max_w,
+        global_max_w,
+        model_polygons: poly_cell,
+        model_max_z,
+        layer_meta,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn mark_grid_line(
+    top: &mut [f32],
+    bed: &Box4,
+    cell: f64,
+    cols: usize,
+    rows: usize,
+    from: (f64, f64),
+    to: (f64, f64),
+    z: f64,
+) {
+    let ax = ((from.0 - bed.x_min) / cell).floor() as i32;
+    let ay = ((from.1 - bed.y_min) / cell).floor() as i32;
+    let bx = ((to.0 - bed.x_min) / cell).floor() as i32;
+    let by = ((to.1 - bed.y_min) / cell).floor() as i32;
+    let dx = (bx - ax).abs();
+    let sx = if ax < bx { 1 } else { -1 };
+    let dy = -(by - ay).abs();
+    let sy = if ay < by { 1 } else { -1 };
+    let mut err = dx + dy;
+    let (mut x, mut y) = (ax, ay);
+    let zf = z as f32;
+    loop {
+        if x >= 0 && y >= 0 && (x as usize) < cols && (y as usize) < rows {
+            let i = y as usize * cols + x as usize;
+            if zf > top[i] {
+                top[i] = zf;
+            }
+        }
+        if x == bx && y == by {
+            break;
+        }
+        let e2 = 2 * err;
+        if e2 >= dy {
+            err += dy;
+            x += sx;
+        }
+        if e2 <= dx {
+            err += dx;
+            y += sy;
+        }
+    }
+}
+
+/// 栅格到距离塔外壳 `hull` 的距离（到矩形的欧氏距离）。
+fn dist_to_rect(x: f64, y: f64, hull: &Box4) -> f64 {
+    let dx = if x < hull.x_min {
+        hull.x_min - x
+    } else if x > hull.x_max {
+        x - hull.x_max
+    } else {
+        0.0
+    };
+    let dy = if y < hull.y_min {
+        hull.y_min - y
+    } else if y > hull.y_max {
+        y - hull.y_max
+    } else {
+        0.0
+    };
+    (dx * dx + dy * dy).sqrt()
+}
+
+fn noz_extent(params: &CompactClearanceParams) -> (f64, f64) {
+    let nozzle_limit = (params.nozzle_cone_radius - CLEARANCE_SLACK).max(0.0);
+    let body_limit = (params.body_radius - CLEARANCE_SLACK).max(nozzle_limit);
+    (nozzle_limit, body_limit)
+}
+
+/// 某个格子按塔位置分到的档与允许上升高度。
+fn cell_threshold(
+    x: f64,
+    y: f64,
+    geometry: &CompactTowerGeometry,
+    params: &CompactClearanceParams,
+) -> (f64, &'static str) {
+    let (nozzle_limit, body_limit) = noz_extent(params);
+    let d = dist_to_rect(x, y, &geometry.hull);
+    if d < nozzle_limit {
+        (0.0, "nozzle")
+    } else if d < body_limit {
+        (params.nozzle_height, "toolhead")
+    } else if y >= geometry.rod_band.y_min && y <= geometry.rod_band.y_max {
+        (params.rod_height, "rod")
+    } else {
+        (params.lid_height, "lid")
+    }
+}
+
+/// 平移候选塔位后是否**存在**碰撞（挪塔搜索用的快速判定）。
+pub fn state_collides_at(
+    state: &ClearanceState,
+    ir: &Ir,
+    final_tower_height: f64,
+    params: &CompactClearanceParams,
+    printable: Box4,
+    candidate: [f64; 2],
+) -> bool {
+    if (state.global_max_w as f64) > params.lid_height + CLEARANCE_EPS {
+        return true;
+    }
+    let mut probe = ir.clone();
+    probe.wiping.wiper_x = candidate[0];
+    probe.wiping.wiper_y = candidate[1];
+    let geometry = tower_geometry(&probe, final_tower_height, params, printable);
+    let (nozzle_limit, body_limit) = noz_extent(params);
+    let (bed, cell) = (state.bed, state.cell);
+    // X 杆 Y 带：逐行看行最大值（覆盖整条 X 轴）。
+    if geometry.rod_band.y_max >= bed.y_min && geometry.rod_band.y_min <= bed.y_max {
+        let y0 = (((geometry.rod_band.y_min - bed.y_min) / cell)
+            .floor()
+            .max(0.0) as usize)
+            .min(state.rows.saturating_sub(1));
+        let y1 = (((geometry.rod_band.y_max - bed.y_min) / cell)
+            .floor()
+            .max(0.0) as usize)
+            .min(state.rows.saturating_sub(1));
+        for r in y0..=y1 {
+            if (state.row_max_w[r] as f64) > params.rod_height + CLEARANCE_EPS {
+                return true;
+            }
+        }
+    }
+    let x0 = (((geometry.hull.x_min - body_limit - bed.x_min) / cell)
+        .floor()
+        .max(0.0) as usize)
+        .min(state.cols.saturating_sub(1));
+    let x1 = (((geometry.hull.x_max + body_limit - bed.x_min) / cell)
+        .floor()
+        .max(0.0) as usize)
+        .min(state.cols.saturating_sub(1));
+    let by0 = (((geometry.hull.y_min - body_limit - bed.y_min) / cell)
+        .floor()
+        .max(0.0) as usize)
+        .min(state.rows.saturating_sub(1));
+    let by1 = (((geometry.hull.y_max + body_limit - bed.y_min) / cell)
+        .floor()
+        .max(0.0) as usize)
+        .min(state.rows.saturating_sub(1));
+    for r in by0..=by1 {
+        let cy = bed.y_min + (r as f64 + 0.5) * cell;
+        for c in x0..=x1 {
+            let idx = r * state.cols + c;
+            let w = state.w[idx] as f64;
+            if w <= CLEARANCE_EPS {
+                continue;
+            }
+            let cx = bed.x_min + (c as f64 + 0.5) * cell;
+            let d = dist_to_rect(cx, cy, &geometry.hull);
+            if d < nozzle_limit {
+                return true;
+            }
+            if d < body_limit && w > params.nozzle_height + CLEARANCE_EPS {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// 对给定塔位生成完整碰撞事实；没撞返回 `None`。
+pub fn evaluate_collision(
+    state: &ClearanceState,
+    geometry: &CompactTowerGeometry,
+    params: &CompactClearanceParams,
+    schedule: &CompactSchedule,
+    printable: Box4,
+) -> Option<CompactTowerCollisionFacts> {
+    let n = state.cols * state.rows;
+    let mut offender_mask = vec![false; n];
+    let mut offender_w = vec![0f32; n];
+    let mut hit_layer = vec![u32::MAX; n];
+    let mut hit_part = vec![0u8; n]; // 1 nozzle,2 toolhead,3 rod,4 lid
+    let mut hit_allowed = vec![0f32; n];
+    let mut by_layer_max: std::collections::HashMap<usize, (f64, String, f64, f64)> =
+        std::collections::HashMap::new();
+    let mut worst: Option<(CompactCollisionDetail, Vec<[f64; 2]>)> = None;
+    let mut any = false;
+
+    for r in 0..state.rows {
+        let cy = state.bed.y_min + (r as f64 + 0.5) * state.cell;
+        for c in 0..state.cols {
+            let idx = r * state.cols + c;
+            let w = state.w[idx] as f64;
+            if w <= CLEARANCE_EPS {
+                continue;
+            }
+            let cx = state.bed.x_min + (c as f64 + 0.5) * state.cell;
+            let (threshold, part) = cell_threshold(cx, cy, geometry, params);
+            if w <= threshold + CLEARANCE_EPS {
+                continue;
+            }
+            any = true;
+            offender_mask[idx] = true;
+            offender_w[idx] = w as f32;
+            let layer = state.w_layer[idx] as usize;
+            hit_layer[idx] = layer as u32;
+            hit_part[idx] = match part {
+                "nozzle" => 1,
+                "toolhead" => 2,
+                "rod" => 3,
+                _ => 4,
+            };
+            hit_allowed[idx] = threshold as f32;
+            let excess = w - threshold;
+            let entry = by_layer_max
+                .entry(layer)
+                .or_insert((0.0, String::new(), 0.0, 0.0));
+            if excess > entry.0 {
+                *entry = (excess, part.to_string(), threshold, w);
+            }
+            let better = match &worst {
+                Some((w_detail, _)) => excess > w_detail.excess + 1e-9,
+                None => true,
+            };
+            if better {
+                let detail = CompactCollisionDetail {
+                    part: part.to_string(),
+                    layer_index: layer,
+                    layer_z: schedule.layer(layer).map_or(0.0, |l| l.top_z),
+                    tower_z: schedule.layer(layer).map_or(0.0, |l| l.tower_start_z),
+                    allowed_rise: threshold,
+                    max_rise: w,
+                    excess,
+                    cell_count: 0,
+                };
+                worst = Some((detail, vec![[cx, cy]]));
+            } else {
+                match worst.as_mut() {
+                    Some((detail, pts))
+                        if (excess - detail.excess).abs() <= 1e-9 && pts.len() < 64 =>
+                    {
+                        pts.push([cx, cy]);
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    if !any {
+        return None;
+    }
+
+    // 连通块 → 越界障碍轮廓（最多 8 块，按最大超限排序）。
+    let components = grid_components(&offender_mask, state.cols, state.rows);
+    let mut offenders: Vec<CompactOffender> = Vec::new();
+    let mut all_conflict_cells: Vec<(usize, f64)> = Vec::new();
+    for comp in &components {
+        let mut best_idx = comp[0];
+        let mut max_excess = 0.0f64;
+        for &idx in comp {
+            let ex = offender_w[idx] as f64 - hit_allowed[idx] as f64;
+            if ex > max_excess {
+                max_excess = ex;
+                best_idx = idx;
+            }
+        }
+        let layer = hit_layer[best_idx] as usize;
+        let part = match hit_part[best_idx] {
+            1 => "nozzle",
+            2 => "toolhead",
+            3 => "rod",
+            _ => "lid",
+        };
+        let outline = component_outline(comp, &state.bed, state.cell, state.cols);
+        offenders.push(CompactOffender {
+            part: part.to_string(),
+            layer_index: layer,
+            layer_z: schedule.layer(layer).map_or(0.0, |l| l.top_z),
+            tower_z: schedule.layer(layer).map_or(0.0, |l| l.tower_start_z),
+            allowed_rise: hit_allowed[best_idx] as f64,
+            max_rise: offender_w[best_idx] as f64,
+            excess: max_excess,
+            cell_count: comp.len(),
+            outline,
+        });
+        for &idx in comp {
+            all_conflict_cells.push((idx, offender_w[idx] as f64));
+        }
+    }
+    offenders.sort_by(|a, b| {
+        b.excess
+            .partial_cmp(&a.excess)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then(b.cell_count.cmp(&a.cell_count))
+    });
+    offenders.truncate(8);
+
+    all_conflict_cells.sort_by(|a, b| {
+        (b.1 - a.1)
+            .partial_cmp(&0.0)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let mut conflict_points: Vec<[f64; 2]> = Vec::new();
+    if !all_conflict_cells.is_empty() {
+        let total = all_conflict_cells.len();
+        let step = (total / 200).max(1);
+        for &(idx, _) in all_conflict_cells.iter().step_by(step) {
+            let c = idx % state.cols;
+            let r = idx / state.cols;
+            conflict_points.push([
+                state.bed.x_min + (c as f64 + 0.5) * state.cell,
+                state.bed.y_min + (r as f64 + 0.5) * state.cell,
+            ]);
+            if conflict_points.len() >= 200 {
+                break;
+            }
+        }
+    }
+
+    // 层采样：保留层全部在 `layer_meta`；合并本几何下的命中结果，封顶 200。
+    let mut samples: Vec<CompactLayerSample> = Vec::with_capacity(state.layer_meta.len());
+    for m in &state.layer_meta {
+        let hit = by_layer_max.get(&m.layer_index);
+        let mut sample = CompactLayerSample {
+            layer_index: m.layer_index,
+            layer_z: m.layer_z,
+            tower_z: m.tower_z,
+            tower_top_z: m.tower_top_z,
+            model_top_z: m.model_top_z,
+            collided: false,
+            part: None,
+            allowed_rise: None,
+            max_rise: None,
+        };
+        if let Some((_, part, allowed, max_rise)) = hit {
+            sample.collided = true;
+            sample.part = Some(part.clone());
+            sample.allowed_rise = Some(*allowed);
+            sample.max_rise = Some(*max_rise);
+        } else {
+            sample.max_rise = Some((m.model_top_z - m.tower_z).max(0.0));
+        }
+        samples.push(sample);
+    }
+    let samples = sample_layers(samples, 200);
+
+    let (mut worst_detail, mut worst_points) = worst.take().unwrap_or_default();
+    worst_detail.cell_count = all_conflict_cells.len();
+    if worst_points.is_empty() {
+        worst_points = conflict_points.iter().take(32).copied().collect();
+    }
+    let _ = worst_points;
+
+    Some(CompactTowerCollisionFacts {
+        tower_bbox: geometry.tower_bbox,
+        tower_hull: rect_polygon(&geometry.hull),
+        nozzle_ring: geometry.nozzle_ring.clone(),
+        body_ring: geometry.body_ring.clone(),
+        rod_band: geometry.rod_band,
+        printable,
+        clearance: params.clone(),
+        worst: worst_detail,
+        offenders,
+        model_polygons: state.model_polygons.clone(),
+        conflict_points,
+        total_layers: schedule.layers.len(),
+        model_max_z: state.model_max_z,
+        compacted_top_z: schedule.final_top_z,
+        layers: samples,
+    })
+}
+
+/// 保留层采样：有碰撞事实时直接用事实里的（含碰撞标注），否则按 `state.layer_meta`
+/// 生成一份「没撞」的完整高度曲线采样。
+pub fn layer_samples_for_record(
+    state: &ClearanceState,
+    facts: Option<&CompactTowerCollisionFacts>,
+) -> Vec<CompactLayerSample> {
+    if let Some(f) = facts {
+        return f.layers.clone();
+    }
+    let samples: Vec<CompactLayerSample> = state
+        .layer_meta
+        .iter()
+        .map(|m| CompactLayerSample {
+            layer_index: m.layer_index,
+            layer_z: m.layer_z,
+            tower_z: m.tower_z,
+            tower_top_z: m.tower_top_z,
+            model_top_z: m.model_top_z,
+            collided: false,
+            part: None,
+            allowed_rise: None,
+            max_rise: Some((m.model_top_z - m.tower_z).max(0.0)),
+        })
+        .collect();
+    sample_layers(samples, 200)
+}
+
+pub fn collision_detail(facts: &CompactTowerCollisionFacts) -> String {
+    let w = &facts.worst;
+    format!(
+        "part={}, layer={}, layerZ={:.2}mm, towerZ={:.2}mm, allowedRise={:.2}mm, maxRise={:.2}mm",
+        w.part, w.layer_index, w.layer_z, w.tower_z, w.allowed_rise, w.max_rise
+    )
+}
+
+fn sample_layers(samples: Vec<CompactLayerSample>, cap: usize) -> Vec<CompactLayerSample> {
+    if samples.len() <= cap {
+        return samples;
+    }
+    let n = samples.len();
+    let mut keep = vec![false; n];
+    keep[0] = true;
+    keep[n - 1] = true;
+    let mut picks = Vec::new();
+    for k in 1..cap.saturating_sub(1) {
+        let idx = k * (n - 1) / (cap - 1).max(1);
+        picks.push(idx);
+    }
+    // 碰撞层优先：抽样落在非碰撞层而区间里有碰撞层时，换成碰撞层。
+    for k in 0..picks.len() {
+        let idx = picks[k];
+        if samples[idx].collided {
+            keep[idx] = true;
+            continue;
+        }
+        let next_idx = if k + 1 < picks.len() {
+            picks[k + 1]
+        } else {
+            n - 1
+        };
+        if let Some(hit) = (idx + 1..next_idx).find(|&j| samples[j].collided) {
+            keep[hit] = true;
+            picks[k] = hit;
+        } else {
+            keep[idx] = true;
+        }
+    }
+    // 仍未覆盖到的碰撞层（超过 40 个时等距抽 40 个）。
+    let mut missing: Vec<usize> = (0..n)
+        .filter(|&i| samples[i].collided && !keep[i])
+        .collect();
+    if !missing.is_empty() {
+        let step = (missing.len() / 40).max(1);
+        let chosen: Vec<usize> = missing.iter().step_by(step).copied().collect();
+        for i in chosen {
+            keep[i] = true;
+        }
+        missing.clear();
+    }
+    samples
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| keep[*i])
+        .map(|(_, s)| s)
+        .collect()
+}
+
+fn grid_components(mask: &[bool], cols: usize, rows: usize) -> Vec<Vec<usize>> {
+    let mut out: Vec<Vec<usize>> = Vec::new();
+    let mut seen = vec![false; mask.len()];
+    let mut stack: Vec<usize> = Vec::new();
+    for r in 0..rows {
+        for c in 0..cols {
+            let idx = r * cols + c;
+            if !mask[idx] || seen[idx] {
+                continue;
+            }
+            seen[idx] = true;
+            stack.push(idx);
+            let mut cells = Vec::new();
+            while let Some(i) = stack.pop() {
+                cells.push(i);
+                let x = i % cols;
+                let y = i / cols;
+                let neigh = [
+                    if x > 0 { Some(i - 1) } else { None },
+                    if x + 1 < cols { Some(i + 1) } else { None },
+                    if y > 0 { Some(i - cols) } else { None },
+                    if y + 1 < rows { Some(i + cols) } else { None },
+                ];
+                for n in neigh.into_iter().flatten() {
+                    if mask[n] && !seen[n] {
+                        seen[n] = true;
+                        stack.push(n);
+                    }
+                }
+            }
+            out.push(cells);
+        }
+    }
+    out
+}
+
+fn component_outline(cells: &[usize], bed: &Box4, cell: f64, cols: usize) -> Vec<[f64; 2]> {
+    let mut pts: Vec<[f64; 2]> = Vec::with_capacity(cells.len() * 4);
+    for &idx in cells {
+        let c = (idx % cols) as f64;
+        let r = (idx / cols) as f64;
+        let x0 = bed.x_min + c * cell;
+        let y0 = bed.y_min + r * cell;
+        pts.push([x0, y0]);
+        pts.push([x0 + cell, y0]);
+        pts.push([x0 + cell, y0 + cell]);
+        pts.push([x0, y0 + cell]);
+    }
+    simplify_polygon(crate::postproc::disk::wipe::convex_hull(&pts), 24)
+}
+
+fn final_top_polygons(
+    top: &[f32],
+    bed: &Box4,
+    cell: f64,
+    cols: usize,
+    rows: usize,
+) -> Vec<Vec<[f64; 2]>> {
+    let mask: Vec<bool> = top.iter().map(|&v| v > 0.0).collect();
+    let mut comps = grid_components(&mask, cols, rows);
+    comps.sort_by_key(|c| std::cmp::Reverse(c.len()));
+    comps.truncate(12);
+    comps
+        .iter()
+        .map(|c| component_outline(c, bed, cell, cols))
+        .collect()
+}
+
+fn expand_box(b: &Box4, amount: f64) -> Box4 {
+    if amount <= 0.0 {
+        return *b;
+    }
+    Box4 {
+        x_min: b.x_min - amount,
+        x_max: b.x_max + amount,
+        y_min: b.y_min - amount,
+        y_max: b.y_max + amount,
+    }
+}
+
+pub(crate) fn rect_polygon(b: &Box4) -> Vec<[f64; 2]> {
+    vec![
+        [b.x_min, b.y_min],
+        [b.x_max, b.y_min],
+        [b.x_max, b.y_max],
+        [b.x_min, b.y_max],
+    ]
+}
+
+/// 矩形外扩 `radius` 的圆角矩形多边形（顺时针，段数够画图不毛糙）。
+pub(crate) fn rounded_rect_polygon(b: &Box4, radius: f64, seg: usize) -> Vec<[f64; 2]> {
+    if radius <= 1e-9 {
+        return rect_polygon(b);
+    }
+    let seg = seg.max(2);
+    let corners = [
+        (b.x_max - radius, b.y_max - radius, 0.0f64),
+        (
+            b.x_min + radius,
+            b.y_max - radius,
+            std::f64::consts::FRAC_PI_2,
+        ),
+        (b.x_min + radius, b.y_min + radius, std::f64::consts::PI),
+        (
+            b.x_max - radius,
+            b.y_min + radius,
+            3.0 * std::f64::consts::FRAC_PI_2,
+        ),
+    ];
+    let mut out = Vec::with_capacity(4 * (seg + 1));
+    for (cx, cy, start) in corners {
+        for i in 0..=seg {
+            let a = start + (std::f64::consts::FRAC_PI_2) * (i as f64 / seg as f64);
+            out.push([cx + radius * a.cos(), cy + radius * a.sin()]);
+        }
+    }
+    out
+}
+
+fn simplify_polygon(points: Vec<[f64; 2]>, max_points: usize) -> Vec<[f64; 2]> {
+    let mut pts = points;
+    while pts.len() > max_points && pts.len() > 3 {
+        let n = pts.len();
+        let mut best = 0usize;
+        let mut best_score = f64::INFINITY;
+        for i in 0..n {
+            let a = pts[(i + n - 1) % n];
+            let b = pts[i];
+            let c = pts[(i + 1) % n];
+            let cross = ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs();
+            if cross < best_score {
+                best_score = cross;
+                best = i;
+            }
+        }
+        pts.remove(best);
+    }
+    pts
+}
+
+/// `bed`（可打印区）按 `printable_area_of` 或机型范围取；与 `disk::collision` 同口径。
+pub fn printable_of(lines: &[String], ir: &Ir) -> Box4 {
+    match crate::postproc::disk::collision::printable_area_of(lines) {
+        Some(b) => b,
+        None => Box4 {
+            x_min: ir.machine.min_x,
+            x_max: ir.machine.max_x,
+            y_min: ir.machine.min_y,
+            y_max: ir.machine.max_y,
+        },
+    }
+}
+
+/// 未用到但保留给诊断与测试的常量（与上游 `PRINTABLE` 同义）。
+pub const _CLEARANCE_SLACK_MM: f64 = CLEARANCE_SLACK;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rounded_ring_covers_expected_extent() {
+        let b = Box4 {
+            x_min: 10.0,
+            x_max: 30.0,
+            y_min: 10.0,
+            y_max: 30.0,
+        };
+        let ring = rounded_rect_polygon(&expand_box(&b, 2.0), 1.9, 4);
+        assert!(ring.len() >= 16);
+        let min_x = ring.iter().fold(f64::INFINITY, |a, p| a.min(p[0]));
+        assert!((min_x - 10.1).abs() < 1e-6, "min_x={min_x}");
+    }
+
+    #[test]
+    fn dist_to_rect_is_zero_inside_and_euclidean_outside() {
+        let b = Box4 {
+            x_min: 0.0,
+            x_max: 10.0,
+            y_min: 0.0,
+            y_max: 10.0,
+        };
+        assert_eq!(dist_to_rect(5.0, 5.0, &b), 0.0);
+        assert_eq!(dist_to_rect(13.0, 14.0, &b), 5.0);
+    }
+}

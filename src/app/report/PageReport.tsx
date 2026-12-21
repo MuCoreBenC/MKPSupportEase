@@ -143,6 +143,7 @@ import CalibrationPlate from './CalibrationPlate'
 import { boundaryNumbering, moveDistanceMm } from './boundaryNumbering'
 import { showsTowerGroup } from './towerVisibility'
 import RelocationBoards from './RelocationBoards'
+import CompactTowerBoards from './CompactTowerBoards'
 import { SETTINGS_TARGET_TOWER } from '../settings/targets'
 import type { SettingsTargetId } from '../settings/targets'
 import { useDevPreview } from '../dev/useDevPreview'
@@ -516,6 +517,14 @@ const GROUP_SHAPES: Record<string, ReactNode> = {
       <rect x="2.5" y="7" width="7" height="10" rx="1.4" />
       <rect x="14.5" y="7" width="7" height="10" rx="1.4" />
       <path d="M10.3 12h3.2M11.9 10.6l1.5 1.4-1.5 1.4" />
+    </>
+  ),
+  /* 「无稀疏层」：一座压缩塔 + 上下两道高度线 */
+  'no-sparse': (
+    <>
+      <rect x="5" y="10.5" width="6" height="9" rx="1.2" />
+      <path d="M4 7.5h18M4 17.5h18" />
+      <path d="M15 6l3 3-3 3" />
     </>
   ),
   pipeline: (
@@ -1571,6 +1580,122 @@ function buildGroups(
         cells: [],
       })
     }
+  }
+
+  /* 无稀疏层（2026-12-21）：独立分组，不与旧「碰撞位置」「塔位变化」混在一起 */
+  if (detail.noSparseTower != null) {
+    const rec = detail.noSparseTower
+    const noSparseCells: [string, string][] = []
+    const partKey = (part: string | undefined | null): StringKey | null => {
+      switch (part) {
+        case 'nozzle':
+          return 'compact.part.nozzle'
+        case 'toolhead':
+          return 'compact.part.toolhead'
+        case 'rod':
+          return 'compact.part.rod'
+        case 'lid':
+          return 'compact.part.lid'
+        default:
+          return null
+      }
+    }
+    const partText = (part: string | undefined | null): string => {
+      const k = partKey(part)
+      return k === null ? (part ?? '—') : tr(k)
+    }
+    if (!rec.applied) {
+      const reasonKey = (() => {
+        switch (rec.skipReason) {
+          case 'no-tower':
+            return 'report.noSparse.skip.no-tower' as StringKey
+          case 'no-glue':
+            return 'report.noSparse.skip.no-glue' as StringKey
+          case 'calibration':
+            return 'report.noSparse.skip.calibration' as StringKey
+          case 'timelapse-smooth':
+            return 'report.noSparse.skip.timelapse-smooth' as StringKey
+          case 'wrapping-detection':
+            return 'report.noSparse.skip.wrapping-detection' as StringKey
+          case 'print-sequence':
+            return 'report.noSparse.skip.print-sequence' as StringKey
+          case 'no-layers':
+            return 'report.noSparse.skip.no-layers' as StringKey
+          default:
+            return 'report.noSparse.skip.other' as StringKey
+        }
+      })()
+      noSparseCells.push([
+        tr('report.noSparse.summary'),
+        tr('report.noSparse.skipped', { reason: tr(reasonKey) }),
+      ])
+    } else {
+      noSparseCells.push([
+        tr('report.noSparse.summary'),
+        tr('report.noSparse.applied', {
+          retained: String(rec.layersRetained),
+          skipped: String(rec.layersSkipped),
+          top: rec.compactedTopZ.toFixed(2),
+        }),
+      ])
+      noSparseCells.push([tr('report.noSparse.retained'), String(rec.layersRetained)])
+      noSparseCells.push([tr('report.noSparse.skippedLayers'), String(rec.layersSkipped)])
+      noSparseCells.push([
+        tr('report.noSparse.topZ'),
+        `${rec.compactedTopZ.toFixed(2)} mm`,
+      ])
+      if (rec.collision != null) {
+        const worst = rec.collision.worst
+        noSparseCells.push([
+          tr('report.noSparse.collision'),
+          tr('report.noSparse.worst', {
+            part: partText(worst.part),
+            layer: String(worst.layerIndex),
+            allowed: worst.allowedRise.toFixed(2),
+            rise: worst.maxRise.toFixed(2),
+          }),
+        ])
+        if (rec.relocation != null) {
+          const r = rec.relocation
+          const to = r.to ?? r.from
+          const verified =
+            r.verified === true
+              ? tr('report.noSparse.verifiedOk')
+              : r.verified === false
+                ? tr('report.noSparse.verifiedFail')
+                : '—'
+          const choiceKey = `compact.choice.${r.choice}` as StringKey
+          noSparseCells.push([
+            tr('report.noSparse.relocationLabel'),
+            tr('report.noSparse.relocation', {
+              choice: tr(choiceKey),
+              fromX: r.from[0].toFixed(1),
+              fromY: r.from[1].toFixed(1),
+              toX: to[0].toFixed(1),
+              toY: to[1].toFixed(1),
+              moved: r.movedMm.toFixed(1),
+              verified,
+            }),
+          ])
+        } else {
+          noSparseCells.push([tr('report.noSparse.relocation'), tr('report.noSparse.relocationNone')])
+        }
+      } else {
+        noSparseCells.push([tr('report.noSparse.collision'), tr('report.noSparse.noCollision')])
+      }
+    }
+    groups.push({
+      id: 'no-sparse',
+      title: tr('report.g.noSparse'),
+      sum: rec.applied
+        ? tr('report.noSparse.applied', {
+            retained: String(rec.layersRetained),
+            skipped: String(rec.layersSkipped),
+            top: rec.compactedTopZ.toFixed(2),
+          })
+        : tr('report.noSparse.summary'),
+      cells: noSparseCells,
+    })
   }
 
   /* 管线计时：一步一行，步里的多行细节跟着 */
@@ -3047,6 +3172,12 @@ export default function PageReport({
                                     modelMap={detail.modelMap}
                                     slicerTower={detail.tower?.slicerTower}
                                   />
+                                )}
+                                {/* 无稀疏层碰撞：专属两幅图（俯视图 + 高度剖视图），与旧碰撞分开 */}
+                                {g.id === 'no-sparse' && detail.noSparseTower?.collision != null && (
+                                  <div className={s.noSparseBoards}>
+                                    <CompactTowerBoards facts={detail.noSparseTower.collision} />
+                                  </div>
                                 )}
                                 {/* 校准件：同一块画布，画真实外形与实测包围盒。
                                     多块盘（Z + XY 同盘）把各块的实测框画在**同一张**上 ——

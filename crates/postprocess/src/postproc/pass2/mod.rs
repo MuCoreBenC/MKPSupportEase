@@ -371,6 +371,8 @@ struct Ctx<'a> {
     sink: LineSink,
     recent_lines: VecDeque<String>,
     ir_data: &'a mut Ir,
+    /// 无稀疏层调度（开关打开且场景适用时由管线传入；`None` = 原路径一字不动）。
+    compact: Option<&'a crate::postproc::compact_tower::CompactSchedule>,
     toml_machine: &'a str,
     last_key: f64,
     tower_bbox: tower::TowerBBox,
@@ -726,6 +728,15 @@ impl<'a> Ctx<'a> {
                 "G1 F{}",
                 format_speed(self.ir_data.machine.travel_speed * MM_PER_MINUTE)
             ));
+            /* 无稀疏层：擦嘴发生在压缩塔顶（远低于模型层顶），擦完必须先在塔上方
+             * 抬回安全高度，后续横移才不会贴着模型走。 */
+            if self.compact.is_some() {
+                let safe_z = self.current_layer_height + self.ir_data.tower.safe_z_offset;
+                self.write_line(&format!(
+                    "G1 Z{} ;Ascend from compacted wipe",
+                    format_z(safe_z)
+                ));
+            }
         }
 
         // Phase 4：tower wiping + 恢复挤出后写入圆盘绘制段与退出段
@@ -788,6 +799,32 @@ pub fn second_pass(
     pass2_stats: &mut ProcessStats,
     cancel: &crate::diag::CancelToken,
     cancel_check_interval: std::time::Duration,
+) -> Result<Pass2Output, PostprocError> {
+    second_pass_with_schedule(
+        p1,
+        ir_data,
+        final_tower_height,
+        toml_machine,
+        progress,
+        pass2_stats,
+        cancel,
+        cancel_check_interval,
+        None,
+    )
+}
+
+/// 带无稀疏层调度的第二遍扫描（`compact = None` 时与 [`second_pass`] 逐字节相同）。
+#[allow(clippy::too_many_arguments)]
+pub fn second_pass_with_schedule(
+    p1: Pass1Output,
+    ir_data: &mut Ir,
+    final_tower_height: f64,
+    toml_machine: &str,
+    progress: &mut dyn FnMut(f64, String),
+    pass2_stats: &mut ProcessStats,
+    cancel: &crate::diag::CancelToken,
+    cancel_check_interval: std::time::Duration,
+    compact: Option<&crate::postproc::compact_tower::CompactSchedule>,
 ) -> Result<Pass2Output, PostprocError> {
     let Pass1Output {
         lines: pass1_lines,
@@ -905,6 +942,7 @@ pub fn second_pass(
         sink: LineSink::default(),
         recent_lines: VecDeque::new(),
         ir_data,
+        compact,
         toml_machine,
         last_key,
         tower_bbox,
@@ -1308,58 +1346,81 @@ pub fn second_pass(
             )?;
         }
 
-        if trimmed.contains("; update layer progress")
+        let compact_tower_slices = match ctx.compact {
+            Some(sched) => {
+                if trimmed.contains("; update layer progress")
+                    && ctx.ir_data.tower.use_towers
+                    && !ctx.first_layer_tower_flag
+                    && ctx.layer_seq > 0
+                {
+                    sched
+                        .layer(ctx.layer_seq)
+                        .filter(|l| l.retained && !l.slices.is_empty())
+                        .map(|l| l.slices.clone())
+                } else {
+                    None
+                }
+            }
+            None => None,
+        };
+        let old_tower_fire = ctx.compact.is_none()
+            && trimmed.contains("; update layer progress")
             && ctx.ir_data.tower.use_towers
             && !ctx.first_layer_tower_flag
             && ctx.current_layer_height != ctx.ir_data.machine.first_layer_height
-            && tower::plan::prints_at_layer(last_glue_z, ctx.layer_z())
-        {
+            && tower::plan::prints_at_layer(last_glue_z, ctx.layer_z());
+        if old_tower_fire || compact_tower_slices.is_some() {
             let layer_top_z = ctx.layer_z();
             let bounds = tower_slice_bounds(ctx.ir_data.machine.nozzle_diameter);
-            // 最后一层差得再少也要打（塔跟到件顶）；塔停的那一层同样要补满到层顶。
-            let must_reach = ctx.layer_seq + 1 >= ctx.layer_z_literals.len()
-                || tower::plan::must_reach_at(last_glue_z, layer_top_z);
-            // 本层就是某个涂胶层的层顶：这一层必定出塔片。平滑档片高不薄于下限、
-            // 相邻片高逐档过渡，压不下时塔顶略高于层顶。
-            let is_glue_layer = glue_tops
-                .iter()
-                .any(|g| (g - layer_top_z).abs() <= tower::plan::GLUE_STOP_EPS);
-            // 塔顶之后最近的那个涂胶层顶：合片靠它算「离收口还有多远」。
-            let next_glue = glue_tops
-                .iter()
-                .copied()
-                .find(|&g| g > ctx.last_tower_z + tower::plan::SLICE_EPS);
-            let reach_top = is_glue_layer || must_reach;
-            // 塔自己决定这一层怎么长：细层并到下一层，超上限的层拆成几片
-            // （见 `tower::plan`）。模型只负责报层顶，不负责说这一片多厚。
-            //
-            // 三选一：平滑过渡（片高逐级走，见 `tower::plan::plan_smooth`）只在合片档
-            // 里生效；跟随模型 / 自定义·最小层高照旧一层一片。
-            let slices = if tower_uses_converge(
-                ctx.ir_data.tower.fast_mode.as_str(),
-                ctx.ir_data.tower.custom_layer_height.as_str(),
-            ) {
-                if ctx.ir_data.tower.smooth_transition {
-                    tower::plan_smooth(
-                        ctx.last_tower_z,
-                        layer_top_z,
-                        ctx.last_tower_h,
-                        &glue_tops,
-                        reach_top,
-                        bounds,
-                        tower_smooth_max_step(ctx.ir_data.machine.nozzle_diameter),
-                    )
-                } else {
-                    tower::plan_converge(
-                        ctx.last_tower_z,
-                        layer_top_z,
-                        next_glue,
-                        reach_top,
-                        bounds,
-                    )
+            let slices = match compact_tower_slices {
+                Some(s) => s,
+                None => {
+                    // 最后一层差得再少也要打（塔跟到件顶）；塔停的那一层同样要补满到层顶。
+                    let must_reach = ctx.layer_seq + 1 >= ctx.layer_z_literals.len()
+                        || tower::plan::must_reach_at(last_glue_z, layer_top_z);
+                    // 本层就是某个涂胶层的层顶：这一层必定出塔片。平滑档片高不薄于下限、
+                    // 相邻片高逐档过渡，压不下时塔顶略高于层顶。
+                    let is_glue_layer = glue_tops
+                        .iter()
+                        .any(|g| (g - layer_top_z).abs() <= tower::plan::GLUE_STOP_EPS);
+                    // 塔顶之后最近的那个涂胶层顶：合片靠它算「离收口还有多远」。
+                    let next_glue = glue_tops
+                        .iter()
+                        .copied()
+                        .find(|&g| g > ctx.last_tower_z + tower::plan::SLICE_EPS);
+                    let reach_top = is_glue_layer || must_reach;
+                    // 塔自己决定这一层怎么长：细层并到下一层，超上限的层拆成几片
+                    // （见 `tower::plan`）。模型只负责报层顶，不负责说这一片多厚。
+                    //
+                    // 三选一：平滑过渡（片高逐级走，见 `tower::plan::plan_smooth`）只在合片档
+                    // 里生效；跟随模型 / 自定义·最小层高照旧一层一片。
+                    if tower_uses_converge(
+                        ctx.ir_data.tower.fast_mode.as_str(),
+                        ctx.ir_data.tower.custom_layer_height.as_str(),
+                    ) {
+                        if ctx.ir_data.tower.smooth_transition {
+                            tower::plan_smooth(
+                                ctx.last_tower_z,
+                                layer_top_z,
+                                ctx.last_tower_h,
+                                &glue_tops,
+                                reach_top,
+                                bounds,
+                                tower_smooth_max_step(ctx.ir_data.machine.nozzle_diameter),
+                            )
+                        } else {
+                            tower::plan_converge(
+                                ctx.last_tower_z,
+                                layer_top_z,
+                                next_glue,
+                                reach_top,
+                                bounds,
+                            )
+                        }
+                    } else {
+                        tower::plan_layer(ctx.last_tower_z, layer_top_z, bounds, must_reach)
+                    }
                 }
-            } else {
-                tower::plan_layer(ctx.last_tower_z, layer_top_z, bounds, must_reach)
             };
             if !slices.is_empty() {
                 // 判据读「本层开始时的值」：`switch_tower_type` 每出一片自增一次，
@@ -1386,7 +1447,14 @@ pub fn second_pass(
                         "G1 F{}",
                         format_speed(ctx.ir_data.machine.travel_speed * MM_PER_MINUTE)
                     ));
-                    ctx.write_line(&format!("{} Z{}", processed, format_z(safe_z)));
+                    if ctx.compact.is_some() {
+                        /* 压缩塔：先在当前（模型）高度横移到塔上方，再在塔上方下探/抬到
+                         * safe_z；绝不在模型上方直接写低 Z（Bambu crash guard 同义）。 */
+                        ctx.write_line(&processed);
+                        ctx.write_line(&format!("G1 Z{}", format_z(safe_z)));
+                    } else {
+                        ctx.write_line(&format!("{} Z{}", processed, format_z(safe_z)));
+                    }
                     ctx.write_line("; FEATURE: Inner wall");
                     ctx.write_line("; LINE_WIDTH: 0.42");
                     ctx.write_line(&format!(
@@ -2068,6 +2136,14 @@ pub fn second_pass(
                 0.0,
                 crate::gcode::OffsetMode::Normal,
             )?;
+            /* 无稀疏层：Shielding/擦嘴同样发生在压缩塔顶；擦完先回安全高度再横移。 */
+            if ctx.compact.is_some() {
+                let safe_z = ctx.current_layer_height + ctx.ir_data.tower.safe_z_offset;
+                ctx.write_line(&format!(
+                    "G1 Z{} ;Ascend from compacted wipe",
+                    format_z(safe_z)
+                ));
+            }
         }
 
         if let Some(lift_z) = lift_z_first {

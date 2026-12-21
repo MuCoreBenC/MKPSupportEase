@@ -175,6 +175,8 @@ struct Job<'a> {
     /// 生命周期只活在本文件里：几张嘴（CLI / 钩子 / 判据）都是**并列入口**，
     /// `IrProcessRequest` 那个按值传的公开结构体一个字都不用动。
     tower_ask: Option<&'a mut dyn TowerAsk>,
+    /// 无稀疏层撞了之后问谁（`None` = 不问；开关关着时不会被读）。
+    compact_ask: Option<&'a mut dyn crate::postproc::compact_tower::CompactTowerAsk>,
     /// 这一盘要跑哪几块校准 —— **调用方定案**，管线只消费（见 [`IrProcessRequest::calibration`]）。
     /// 顺序即执行顺序；空 = 不比。单块盘长度为 1。
     calibration: Vec<Mode>,
@@ -213,6 +215,8 @@ pub struct ProcessResult {
     pub calibration_receipt: Vec<crate::postproc::calibration::CalibrationReceipt>,
     /// 涂胶高度判定诊断（请求带 `trace` 时才有；`None` = 本次未采集）。
     pub glue_diag: Option<crate::postproc::pass1::glue_trace::GlueDiagDoc>,
+    /// 无稀疏层这一趟的记录（开关关着为 `None`）。
+    pub no_sparse_tower: Option<crate::postproc::compact_tower::CompactTowerRecord>,
 }
 
 /// 出口事实集 —— **只搬运，不新算**。
@@ -428,6 +432,18 @@ pub fn process_with_ir_with_tower_ask(
     sink: &mut dyn ProgressSink,
     cancel: &CancelToken,
 ) -> Result<ProcessResult, PostprocError> {
+    process_with_ir_with_tower_asks(request, ask, None, sink, cancel)
+}
+
+/// 同 [`process_with_ir_with_tower_ask`]，但同时带「无稀疏层碰撞」的独立问句通道
+/// （原版 `TowerAsk` 与新 `CompactTowerAsk` 互不替代；旧入口只把新通道置 `None`）。
+pub fn process_with_ir_with_tower_asks<'a>(
+    request: IrProcessRequest,
+    ask: Option<&'a mut dyn TowerAsk>,
+    compact_ask: Option<&'a mut dyn crate::postproc::compact_tower::CompactTowerAsk>,
+    sink: &mut dyn ProgressSink,
+    cancel: &CancelToken,
+) -> Result<ProcessResult, PostprocError> {
     let calibration = request.calibration_modes();
     run(
         Job {
@@ -436,6 +452,7 @@ pub fn process_with_ir_with_tower_ask(
             ir_source: IrSource::Prebuilt(Box::new(request.ir)),
             compute_print_time: true,
             tower_ask: ask,
+            compact_ask,
             /* ★ 透传 —— **这是 SupportEase 的正式主链**（`hook.rs` 非延后那一支）。
             写死空列表等于把校准件当普通模型跑，且不会有任何报错。 */
             calibration,
@@ -469,6 +486,17 @@ pub fn process_with_ir_deferred_print_time_with_tower_ask(
     sink: &mut dyn ProgressSink,
     cancel: &CancelToken,
 ) -> Result<ProcessResult, PostprocError> {
+    process_with_ir_deferred_print_time_with_tower_asks(request, ask, None, sink, cancel)
+}
+
+/// 同 [`process_with_ir_deferred_print_time_with_tower_ask`]，带无稀疏层独立问句通道。
+pub fn process_with_ir_deferred_print_time_with_tower_asks<'a>(
+    request: IrProcessRequest,
+    ask: Option<&'a mut dyn TowerAsk>,
+    compact_ask: Option<&'a mut dyn crate::postproc::compact_tower::CompactTowerAsk>,
+    sink: &mut dyn ProgressSink,
+    cancel: &CancelToken,
+) -> Result<ProcessResult, PostprocError> {
     let calibration = request.calibration_modes();
     run(
         Job {
@@ -477,6 +505,7 @@ pub fn process_with_ir_deferred_print_time_with_tower_ask(
             ir_source: IrSource::Prebuilt(Box::new(request.ir)),
             compute_print_time: false,
             tower_ask: ask,
+            compact_ask,
             /* ★ 透传 —— SupportEase 正式主链的另一支（`defer_print_time` 为真的那次）。
             "打印时间延后算"与"这是什么校准件"是两件事，别顺手把后者也置空。 */
             calibration,
@@ -512,6 +541,7 @@ pub fn process_with_cancel_interval(
             },
             compute_print_time: true,
             tower_ask: None,
+            compact_ask: None,
             calibration: Vec::new(),
             trace: None,
         },
@@ -536,6 +566,7 @@ fn run(
         ir_source,
         compute_print_time,
         tower_ask,
+        compact_ask,
         calibration: calib_modes,
         trace,
     } = job;
@@ -856,6 +887,17 @@ fn run(
     let mut pass1_stats = p1.stats.clone();
     timer.set_phases(Step::Pass1, p1.phase_timings.clone());
 
+    /* ---- 无稀疏层：pass1 后、pass2 前规划压缩塔并做独立严格碰撞检查 / 询问或挪塔 ---- */
+    checkpoint(cancel)?;
+    let (compact_schedule, no_sparse_tower) = prepare_compact_tower(
+        &content,
+        &p1.lines,
+        &mut ir,
+        final_tower_height,
+        compact_ask,
+        cancel,
+    )?;
+
     // ---- step 9: pass2（消耗式吃 Pass1Output）----
     checkpoint(cancel)?;
     timer.begin(Step::Pass2, "第二遍扫描：应用修改...");
@@ -868,7 +910,7 @@ fn run(
         });
     };
     let mut pass2_stats = crate::postproc::pass1::ProcessStats::default();
-    let p2 = crate::postproc::pass2::second_pass(
+    let p2 = crate::postproc::pass2::second_pass_with_schedule(
         p1,
         &mut ir,
         final_tower_height,
@@ -877,6 +919,7 @@ fn run(
         &mut pass2_stats,
         cancel,
         cancel_check_interval,
+        compact_schedule.as_ref(),
     )?;
     let tower_height = p2.tower_height;
     let mut out_lines = p2.lines;
@@ -1153,7 +1196,230 @@ fn run(
         header_facts: header,
         calibration_receipt: calib_receipts,
         glue_diag,
+        no_sparse_tower,
     })
+}
+
+fn compact_record(
+    schedule: &crate::postproc::compact_tower::CompactSchedule,
+    state: &crate::postproc::compact_tower::ClearanceState,
+    collision: Option<crate::postproc::compact_tower::CompactTowerCollisionFacts>,
+    relocation: Option<crate::postproc::compact_tower::CompactTowerRelocation>,
+) -> crate::postproc::compact_tower::CompactTowerRecord {
+    let layers = crate::postproc::compact_tower::clearance::layer_samples_for_record(
+        state,
+        collision.as_ref(),
+    );
+    crate::postproc::compact_tower::CompactTowerRecord {
+        enabled: true,
+        applied: true,
+        skip_reason: None,
+        layers_total: schedule.layers.len(),
+        /* 对外口径：保留层数不含首层底盘（底盘固定打，不是「换笔/涂胶层」） */
+        layers_retained: schedule.retained_layers.saturating_sub(1),
+        layers_skipped: schedule.skipped_layers,
+        first_layer_z: schedule.first_layer_z,
+        compacted_top_z: schedule.final_top_z,
+        layers,
+        collision,
+        relocation,
+    }
+}
+
+fn compact_stop_record(
+    schedule: &crate::postproc::compact_tower::CompactSchedule,
+    state: &crate::postproc::compact_tower::ClearanceState,
+    facts: crate::postproc::compact_tower::CompactTowerCollisionFacts,
+    current: [f64; 2],
+    choice: &str,
+    to: Option<[f64; 2]>,
+) -> crate::postproc::compact_tower::CompactTowerRecord {
+    let moved_mm = match to {
+        Some(p) => ((p[0] - current[0]).powi(2) + (p[1] - current[1]).powi(2)).sqrt(),
+        None => 0.0,
+    };
+    let relocation = crate::postproc::compact_tower::CompactTowerRelocation {
+        choice: choice.to_string(),
+        from: current,
+        to,
+        moved_mm,
+        verified: if to.is_some() { Some(false) } else { None },
+        before: Some(facts.clone()),
+    };
+    compact_record(schedule, state, Some(facts), Some(relocation))
+}
+
+/// 无稀疏层：pass1 后、pass2 前的规划 + 独立严格碰撞检查 + 询问/自动挪塔。
+fn prepare_compact_tower(
+    content: &[String],
+    pass1_lines: &[String],
+    ir: &mut Ir,
+    final_tower_height: f64,
+    compact_ask: Option<&mut dyn crate::postproc::compact_tower::CompactTowerAsk>,
+    cancel: &CancelToken,
+) -> Result<
+    (
+        Option<crate::postproc::compact_tower::CompactSchedule>,
+        Option<crate::postproc::compact_tower::CompactTowerRecord>,
+    ),
+    PostprocError,
+> {
+    use crate::postproc::compact_tower as ct;
+    if !ir.tower.no_sparse_layers {
+        return Ok((None, None));
+    }
+    let skipped = |reason: &str| {
+        Some(ct::CompactTowerRecord {
+            enabled: true,
+            applied: false,
+            skip_reason: Some(reason.to_string()),
+            ..Default::default()
+        })
+    };
+    match ct::schedule::compact_gate(pass1_lines, ir) {
+        ct::schedule::CompactGate::Ok => {}
+        ct::schedule::CompactGate::Skip(reason) => return Ok((None, skipped(reason))),
+    }
+    let schedule = ct::schedule::plan_compact_schedule(pass1_lines, ir);
+    if schedule.layers.is_empty() {
+        return Ok((None, skipped("no-layers")));
+    }
+    let params = ct::parse_header_clearance(content, ir)
+        .map_err(|missing| PostprocError::NoSparseHeader { missing })?;
+    let printable = ct::clearance::printable_of(content, ir);
+    let state = ct::clearance::build_clearance_state(pass1_lines, &schedule, printable);
+    let geometry = ct::clearance::tower_geometry(ir, final_tower_height, &params, printable);
+    let collision =
+        ct::clearance::evaluate_collision(&state, &geometry, &params, &schedule, printable);
+    let Some(facts) = collision else {
+        let record = compact_record(&schedule, &state, None, None);
+        return Ok((Some(schedule), Some(record)));
+    };
+    let current = [ir.wiping.wiper_x, ir.wiping.wiper_y];
+    let detail = ct::clearance::collision_detail(&facts);
+    if matches!(ir.prefs.auto_tower_position, TowerRelocateModeIr::Off) {
+        let record = compact_stop_record(&schedule, &state, facts, current, "off", None);
+        return Err(PostprocError::NoSparseCollision {
+            code: "E_NO_SPARSE_TOWER_002",
+            message: detail,
+            record: Box::new(record),
+        });
+    }
+    let occupancy = crate::postproc::disk::collision::occupancy_of(content, &printable);
+    let candidate = ct::find_safe_position(
+        ir,
+        &state,
+        &occupancy,
+        final_tower_height,
+        &params,
+        printable,
+    );
+    let mut asker = compact_ask;
+    let (outcome, choice) = match (ir.prefs.auto_tower_position, candidate) {
+        (TowerRelocateModeIr::Auto, Some(pos)) => (ct::CompactTowerAskOutcome::Moved(pos), "auto"),
+        (TowerRelocateModeIr::Auto, None) => {
+            let record =
+                compact_stop_record(&schedule, &state, facts, current, "unavailable", None);
+            return Err(PostprocError::NoSparseCollision {
+                code: "E_NO_SPARSE_TOWER_003",
+                message: detail,
+                record: Box::new(record),
+            });
+        }
+        (_, _) => {
+            let Some(asker_ref) = asker.as_mut() else {
+                let record =
+                    compact_stop_record(&schedule, &state, facts, current, "unavailable", None);
+                return Err(PostprocError::NoSparseCollision {
+                    code: "E_NO_SPARSE_TOWER_002",
+                    message: detail,
+                    record: Box::new(record),
+                });
+            };
+            if cancel.is_cancelled() {
+                return Err(PostprocError::Cancelled {
+                    message: "用户已取消后处理".to_string(),
+                });
+            }
+            let outcome = (*asker_ref).ask(&facts, candidate, current);
+            (outcome, "relocate")
+        }
+    };
+    match outcome {
+        ct::CompactTowerAskOutcome::Declined => {
+            let record = compact_stop_record(&schedule, &state, facts, current, "model", None);
+            Err(PostprocError::NoSparseCollision {
+                code: "E_NO_SPARSE_TOWER_002",
+                message: detail,
+                record: Box::new(record),
+            })
+        }
+        ct::CompactTowerAskOutcome::TimedOut => {
+            let record = compact_stop_record(&schedule, &state, facts, current, "timeout", None);
+            Err(PostprocError::NoSparseCollision {
+                code: "E_NO_SPARSE_TOWER_002",
+                message: detail,
+                record: Box::new(record),
+            })
+        }
+        ct::CompactTowerAskOutcome::Cancelled => Err(PostprocError::Cancelled {
+            message: "用户已取消后处理".to_string(),
+        }),
+        ct::CompactTowerAskOutcome::Failed { message } => {
+            Err(PostprocError::Processing { message })
+        }
+        ct::CompactTowerAskOutcome::Moved([nx, ny]) => {
+            let moved = [nx, ny];
+            let moved_mm = ((nx - current[0]).powi(2) + (ny - current[1]).powi(2)).sqrt();
+            ir.wiping.wiper_x = nx;
+            ir.wiping.wiper_y = ny;
+            let geometry2 =
+                ct::clearance::tower_geometry(ir, final_tower_height, &params, printable);
+            let after = ct::clearance::evaluate_collision(
+                &state, &geometry2, &params, &schedule, printable,
+            );
+            let original = crate::postproc::disk::detect_tower_collision(content, ir);
+            if after.is_some() || original.has_collision {
+                let after_detail = match &after {
+                    Some(f) => ct::clearance::collision_detail(f),
+                    None => format!(
+                        "original tower collision: conflicts={}",
+                        original.conflict_count
+                    ),
+                };
+                if let Some(a) = asker.as_mut() {
+                    (*a).verified(after.as_ref());
+                }
+                let relocation = ct::CompactTowerRelocation {
+                    choice: choice.to_string(),
+                    from: current,
+                    to: Some(moved),
+                    moved_mm,
+                    verified: Some(false),
+                    before: Some(facts.clone()),
+                };
+                let record = compact_record(&schedule, &state, Some(facts), Some(relocation));
+                return Err(PostprocError::NoSparseCollision {
+                    code: "E_NO_SPARSE_TOWER_003",
+                    message: after_detail,
+                    record: Box::new(record),
+                });
+            }
+            if let Some(a) = asker.as_mut() {
+                (*a).verified(None);
+            }
+            let relocation = ct::CompactTowerRelocation {
+                choice: choice.to_string(),
+                from: current,
+                to: Some(moved),
+                moved_mm,
+                verified: Some(true),
+                before: Some(facts.clone()),
+            };
+            let record = compact_record(&schedule, &state, Some(facts), Some(relocation));
+            Ok((Some(schedule), Some(record)))
+        }
+    }
 }
 
 /// 一块校准用哪份几何：多块盘优先用它自己的分段盒子，认不出来才退回整盘口径。

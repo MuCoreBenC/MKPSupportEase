@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "428a16d391ccb46e",
+  "revision": "a6ae5c34047b5abf",
   "publishedAt": "2026-12-20T16:47:34Z",
   "brands": [
     {
@@ -5960,6 +5960,52 @@
         "serialization": null
       },
       {
+        "key": "wiping.tower_no_sparse_layers",
+        "configKey": "TowerNoSparseLayers",
+        "tomlKey": "tower_no_sparse_layers",
+        "jsonKey": "tower_no_sparse_layers",
+        "label": "擦料塔：无稀疏层（实验性）",
+        "labelEn": "No sparse tower layers (experimental)",
+        "labelJa": "スパース層なし（実験的）",
+        "labelTw": "無稀疏層（實驗性）",
+        "desc": "启用后，没有换笔或涂胶动作的层不再打印擦料塔，有换笔或涂胶的层会下探到压缩后的塔顶打印。开启后需确保擦料塔周边与上方不会碰到模型；软件会检查碰撞并在需要时询问是否挪塔。",
+        "descEn": "Skips the wipe tower on layers without a pen swap or glue action; on layers that have one, the nozzle descends to the compacted tower height. The software checks for collisions and can ask to relocate the tower.",
+        "descJa": "ペン交換や塗布のない層ではワイプタワーを印刷せず、ペン交換・塗布のある層では圧縮されたタワー高さまで下降して印刷します。衝突をチェックし、必要に応じてタワーの移動を確認します。",
+        "descTw": "啟用後，沒有換筆或塗膠動作的層不再列印擦拭塔，有換筆或塗膠的層會下降至壓縮後的塔頂列印。開啟後軟體會檢查碰撞並在需要時詢問是否移動擦拭塔。",
+        "tomlComment": "擦料塔无稀疏层（实验性）",
+        "valueType": "bool",
+        "uiComponent": "switch",
+        "defaultValue": false,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 34.6,
+          "sectionId": "safety_advanced"
+        },
+        "min": null,
+        "max": null,
+        "step": null,
+        "unit": null,
+        "parentKey": "wiping.have_wiping_components",
+        "showWhen": {
+          "key": "wiping.have_wiping_components",
+          "op": "eq",
+          "value": "tower"
+        },
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
+        "serialization": null
+      },
+      {
         "key": "wiping.tower_extrude_ratio",
         "configKey": "TowerExtrudeRatio",
         "tomlKey": "tower_extrude_ratio",
@@ -7775,6 +7821,10 @@
                 "paramKey": "wiping.tower_smooth_transition"
               },
               {
+                "id": "item_wiping_tower_no_sparse_layers",
+                "paramKey": "wiping.tower_no_sparse_layers"
+              },
+              {
                 "id": "item_wiping_tower_wipe_mode",
                 "paramKey": "wiping.tower_wipe_mode"
               },
@@ -8296,8 +8346,8 @@
       "path": "delivery/mkp/presets/A1-standard.toml",
       "machineId": "A1",
       "versionId": "STANDARD",
-      "sha256": "37011b580da2bb146b226282addd46615c6ebf47499172f84870544e15981ad0",
-      "size": 6696
+      "sha256": "b68fd3e47f47d5634c86c63aa0cdc6285d448ed39a2554b448c9dd8e3d10a57d",
+      "size": 6766
     },
     {
       "kind": "mkp_preset",
@@ -8305,8 +8355,8 @@
       "path": "delivery/mkp/presets/A1-fast260326.toml",
       "machineId": "A1",
       "versionId": "FAST260326",
-      "sha256": "730c66c3541d5ba420dd3db04b0a4153bb86ee079e7600439547c2568fd229ff",
-      "size": 6700
+      "sha256": "3fc0c0fe13e8b2caf6c87ddb226c6b5c9a6e317a61ef2ab3437f96bfa414c7a1",
+      "size": 6770
     },
     {
       "kind": "mkp_preset",
@@ -8314,8 +8364,8 @@
       "path": "delivery/mkp/presets/A1-fast261111.toml",
       "machineId": "A1",
       "versionId": "FAST261111",
-      "sha256": "3bb3d2da4ccbd73413ea0b70cc40f9b58e057858910597964254397666a88b5f",
-      "size": 6702
+      "sha256": "e6735e543614516db56c628a99702290081d60f23dfcc8e7b0722dbeb97e6244",
+      "size": 6772
     },
     {
       "kind": "mkp_preset",
@@ -8323,8 +8373,8 @@
       "path": "delivery/mkp/presets/A1_MINI-standard.toml",
       "machineId": "A1_MINI",
       "versionId": "STANDARD",
-      "sha256": "5416899011ba2ae327d66e5fdc923159e7649bdafabe55b2afc682d854c17e1e",
-      "size": 6703
+      "sha256": "de97fbb8b8cf667b3e9ec7b755ec527623e6012386b0e2a4525c9f3035f549e1",
+      "size": 6773
     },
     {
       "kind": "mkp_preset",
@@ -8332,8 +8382,8 @@
       "path": "delivery/mkp/presets/A1_MINI-fast260326.toml",
       "machineId": "A1_MINI",
       "versionId": "FAST260326",
-      "sha256": "fbcecdbf95f8e0da491efad48e59b1a4d8e38f7c1b094c6d7197534a3fe746f5",
-      "size": 6703
+      "sha256": "6e27ea0a74b793623e6b141c17a57becc7e8e91260138d7c9303af99d40963e8",
+      "size": 6773
     },
     {
       "kind": "mkp_preset",
@@ -8341,8 +8391,8 @@
       "path": "delivery/mkp/presets/A1_MINI-fast261111.toml",
       "machineId": "A1_MINI",
       "versionId": "FAST261111",
-      "sha256": "f5dfb5cc485c98a7c3a7a111e56a5ca50e5d304f05d7f7350ba91c67db6c8504",
-      "size": 6705
+      "sha256": "2c73f0c8bd19865bd00c8725dcda52fbb6c748739a36fce1dd140cd4e2d9f6a2",
+      "size": 6775
     },
     {
       "kind": "mkp_preset",
@@ -8350,8 +8400,8 @@
       "path": "delivery/mkp/presets/P1S-lite.toml",
       "machineId": "P1S",
       "versionId": "LITE",
-      "sha256": "da3a187e32284347f118556af2b961e1888b7566e27370dff15fd15c63d427e7",
-      "size": 6846
+      "sha256": "da4efa852210c0b09051951bb911bc6bc7a14a9acb40b1ae21844e5c81bc7d31",
+      "size": 6916
     },
     {
       "kind": "mkp_preset",
@@ -8359,8 +8409,8 @@
       "path": "delivery/mkp/presets/X1C-lite.toml",
       "machineId": "X1C",
       "versionId": "LITE",
-      "sha256": "8f3d8e078300385117b73a66d68f0d7a228982a11bb7566eb1acf53f958453e1",
-      "size": 6846
+      "sha256": "ad6fc08df4caba3fc2be61a0bfbf1b4363e34d4aa4497ccfd091c91091b35a3a",
+      "size": 6916
     },
     {
       "kind": "icon",

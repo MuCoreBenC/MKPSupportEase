@@ -1,0 +1,49 @@
+.note {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text, #e5e7eb);
+}
+
+.title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.worst {
+  margin: 0;
+  color: #f59e0b;
+  line-height: 1.45;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 3px 8px;
+  margin: 0;
+}
+
+.grid dt {
+  color: var(--muted, #9ca3af);
+}
+
+.grid dd {
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.ask {
+  margin: 0;
+  line-height: 1.45;
+  color: var(--muted, #9ca3af);
+}
+
+.countdown {
+  margin: 0;
+  color: var(--muted, #9ca3af);
+  font-size: 11px;
+}

@@ -190,6 +190,10 @@ id = "item_wiping_tower_smooth_transition"
 paramKey = "wiping.tower_smooth_transition"
 
 [[tabs.sections.items]]
+id = "item_wiping_tower_no_sparse_layers"
+paramKey = "wiping.tower_no_sparse_layers"
+
+[[tabs.sections.items]]
 id = "item_wiping_tower_wipe_mode"
 paramKey = "wiping.tower_wipe_mode"
 

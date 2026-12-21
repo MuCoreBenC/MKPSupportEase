@@ -2331,6 +2331,39 @@
       "zeroSemantics": "NotApplicable"
     },
     {
+      "configKey": "TowerNoSparseLayers",
+      "defaultValue": false,
+      "desc": "启用后，没有换笔或涂胶动作的层不再打印擦料塔，有换笔或涂胶的层会下探到压缩后的塔顶打印。开启后需确保擦料塔周边与上方不会碰到模型；软件会检查碰撞并在需要时询问是否挪塔。",
+      "jsonKey": "tower_no_sparse_layers",
+      "key": "wiping.tower_no_sparse_layers",
+      "label": "擦料塔：无稀疏层（实验性）",
+      "layout": {
+        "order": 34.6,
+        "sectionId": "safety_advanced"
+      },
+      "mergeable": true,
+      "parentKey": "wiping.have_wiping_components",
+      "scope": "universal",
+      "section": "wiping",
+      "selectable": true,
+      "showWhen": {
+        "key": "wiping.have_wiping_components",
+        "op": "eq",
+        "value": "tower"
+      },
+      "tomlComment": "擦料塔无稀疏层（实验性）",
+      "tomlKey": "tower_no_sparse_layers",
+      "uiComponent": "switch",
+      "valueType": "bool",
+      "labelEn": "No sparse tower layers (experimental)",
+      "descEn": "Skips the wipe tower on layers without a pen swap or glue action; on layers that have one, the nozzle descends to the compacted tower height. The software checks for collisions and can ask to relocate the tower.",
+      "labelJa": "スパース層なし（実験的）",
+      "labelTw": "無稀疏層（實驗性）",
+      "descJa": "ペン交換や塗布のない層ではワイプタワーを印刷せず、ペン交換・塗布のある層では圧縮されたタワー高さまで下降して印刷します。衝突をチェックし、必要に応じてタワーの移動を確認します。",
+      "descTw": "啟用後，沒有換筆或塗膠動作的層不再列印擦拭塔，有換筆或塗膠的層會下降至壓縮後的塔頂列印。開啟後軟體會檢查碰撞並在需要時詢問是否移動擦拭塔。",
+      "zeroSemantics": "NotApplicable"
+    },
+    {
       "configKey": "TowerExtrudeRatio",
       "defaultValue": 1,
       "desc": "擦料塔出胶量比例，值越大出胶越多。会被处理器动态计算覆盖",

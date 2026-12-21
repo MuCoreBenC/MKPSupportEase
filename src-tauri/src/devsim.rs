@@ -576,6 +576,7 @@ fn finish(
             calib_choice: calib_choice.map(std::string::ToString::to_string),
             /* 这一档不演挪塔（要演就走真问句那一档）—— 与真钩子"没挪"同一个形状 */
             relocation: None,
+            no_sparse_tower: None,
             geo: None,
             /* 越界几何只在失败那两档有（见下面的 `finished_payload`） */
             boundary: None,
@@ -592,6 +593,7 @@ fn finished_payload(err: &HookError, stage: &str, elapsed_ms: u64) -> FinishedPa
         calib_choice: None,
         /* 失败那两档：撞塔记录挂在错误上（`err.relocation()`），与真钩子同一个取法 */
         relocation: err.relocation().cloned(),
+        no_sparse_tower: err.no_sparse().cloned(),
         /* 演出档不摆画布几何（真钩子那边由 `err.collision()` 给） */
         geo: None,
         /* 越界几何照真钩子的取法（演出那条 Fail 档带着它） */

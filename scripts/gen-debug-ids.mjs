@@ -38,6 +38,11 @@ const AREAS = [
     page: '设置',
     feature: '预设数据来源',
   },
+  {
+    prefix: 'src/app/report/',
+    page: '报告',
+    feature: '处理结果报告与图示',
+  },
 ]
 
 /** 命名：小写点段，至少两段；纯数字段（序号）禁止 */

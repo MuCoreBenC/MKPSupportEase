@@ -2,7 +2,7 @@
 # variant: standard
 # preset_tag: unpublished
 # schema_version: 2
-# generated_at: 2026-12-20T23:35:35+08:00
+# generated_at: 2026-12-21T04:43:37+08:00
 
 [toolhead]
 # 落笔 G-code
@@ -122,6 +122,7 @@ tower_first_layer_flow = 1.2 # 擦料塔首层流量 范围:0.5~2
 tower_glue_layer_speed = 35 # 涂胶面层速度
 tower_leave_transfer_speed = 700 # 离塔中转速度(mm/s)
 tower_leave_wipe_speed = 80 # 离塔回抽速度(mm/s)
+tower_no_sparse_layers = false # 擦料塔无稀疏层（实验性）
 tower_pen_wipe_interval = 5 # 擦笔间隔层数 范围:1~50
 tower_pen_wipe_mode = "off" # 擦笔模式(off/auto/custom)
 tower_rib_speed = "follow" # 斜肋打印速度模式

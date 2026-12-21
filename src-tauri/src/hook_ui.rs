@@ -1013,6 +1013,7 @@ impl HookView {
                 calib_choice: None,
                 /* 重置收场：没有挪塔这回事，也没有越界几何 */
                 relocation: None,
+                no_sparse_tower: None,
                 geo: None,
                 boundary: None,
             },
@@ -1149,6 +1150,7 @@ impl crate::devsim::Sink for PreviewSink {
                     .collect(),
                 geo: None, /* 开发台这两问没有画布几何（挪塔那一问才有） */
                 fields: Vec::new(),
+                compact: None,
             },
         )));
         let until = self.ask_wait.map(|w| std::time::Instant::now() + w);
@@ -1201,6 +1203,7 @@ impl crate::devsim::Sink for PreviewSink {
                 ],
                 geo: Some(geo),
                 fields: Vec::new(),
+                compact: None,
             },
         )));
         let until = self.ask_wait.map(|w| std::time::Instant::now() + w);
@@ -1235,6 +1238,7 @@ impl crate::devsim::Sink for PreviewSink {
                 choices: Vec::new(),
                 geo: None,
                 fields: Vec::new(),
+                compact: None,
             },
         )));
         let until = self.ask_wait.map(|w| std::time::Instant::now() + w);
@@ -1411,6 +1415,7 @@ mod tests {
                     choices: Vec::new(),
                     geo: None,
                     fields: Vec::new(),
+                    compact: None,
                 }),
                 finished: None,
                 preview: false,
@@ -1441,6 +1446,7 @@ mod tests {
             result: None,
             calib_choice: None,
             relocation: None,
+            no_sparse_tower: None,
             geo: None,
             /* 这一条只验结论存进快照；越界几何另有一条过线判据 */
             boundary: None,
@@ -1532,6 +1538,7 @@ mod tests {
                     choices: Vec::new(),
                     geo: None,
                     fields: Vec::new(),
+                    compact: None,
                 }),
                 ..Shared::default()
             };
@@ -1559,6 +1566,7 @@ mod tests {
             choices: Vec::new(),
             geo: None,
             fields: Vec::new(),
+            compact: None,
         };
 
         let first = q("machine-mismatch", 1_763_000_000_000);

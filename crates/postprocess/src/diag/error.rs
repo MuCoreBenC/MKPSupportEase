@@ -103,6 +103,17 @@ pub enum PostprocError {
     /// `large_enum_variant` / `result_large_err` 当场红）。装箱之后变体回到指针大小。
     Collision { facts: Box<CollisionFacts> },
 
+    /// 无稀疏层：G-code 头部缺少必需的净空参数（`E_NO_SPARSE_TOWER_001`）。
+    NoSparseHeader { missing: String },
+
+    /// 无稀疏层碰撞 / 挪塔失败（`E_NO_SPARSE_TOWER_002` 撞了 / `E_NO_SPARSE_TOWER_003`
+    /// 板上无可挪位置或挪完仍撞）。`record` 带完整归档事实（含图示几何）。
+    NoSparseCollision {
+        code: &'static str,
+        message: String,
+        record: Box<crate::postproc::compact_tower::CompactTowerRecord>,
+    },
+
     /// 校准生成/插入失败，`E_CAL_FAILED_001`。
     Calibration { message: String },
 
@@ -186,6 +197,8 @@ impl PostprocError {
             Self::MissingMachine { .. } => "E_CFG_PARSE_001",
             Self::InvalidConfig { .. } => "E_CFG_INVALID_001",
             Self::Collision { .. } => "E_GCODE_COLLISION_001",
+            Self::NoSparseHeader { .. } => "E_NO_SPARSE_TOWER_001",
+            Self::NoSparseCollision { code, .. } => code,
             Self::Calibration { .. } => "E_CAL_FAILED_001",
             Self::CalibrationMismatch { code, .. } => code,
             Self::Processing { .. } => "E_GCODE_FAILED_001",
@@ -216,6 +229,8 @@ impl PostprocError {
             Self::MissingMachine { path } => vec![("path", path.clone())],
             Self::InvalidConfig { message } => vec![("detail", message.clone())],
             Self::Collision { .. } => Vec::new(),
+            Self::NoSparseHeader { missing } => vec![("missing", missing.clone())],
+            Self::NoSparseCollision { message, .. } => vec![("detail", message.clone())],
             Self::Calibration { message } => vec![("detail", message.clone())],
             Self::CalibrationMismatch { message, .. } => vec![("diagnostics", message.clone())],
             Self::Processing { message } => vec![("detail", message.clone())],
@@ -255,6 +270,14 @@ impl PostprocError {
     pub fn collision_facts(&self) -> Option<&CollisionFacts> {
         match self {
             Self::Collision { facts } => Some(facts.as_ref()),
+            _ => None,
+        }
+    }
+
+    /// 无稀疏层这一趟的归档记录（只有 `NoSparseCollision` 会带）。
+    pub fn no_sparse_record(&self) -> Option<&crate::postproc::compact_tower::CompactTowerRecord> {
+        match self {
+            Self::NoSparseCollision { record, .. } => Some(record.as_ref()),
             _ => None,
         }
     }
@@ -308,6 +331,14 @@ mod tests {
             },
             PostprocError::Collision {
                 facts: Box::new(CollisionFacts::default()),
+            },
+            PostprocError::NoSparseHeader {
+                missing: "nozzle_height".into(),
+            },
+            PostprocError::NoSparseCollision {
+                code: "E_NO_SPARSE_TOWER_002",
+                message: "toolhead@12.3".into(),
+                record: Box::new(crate::postproc::compact_tower::CompactTowerRecord::default()),
             },
             PostprocError::Calibration {
                 message: "cal".into(),

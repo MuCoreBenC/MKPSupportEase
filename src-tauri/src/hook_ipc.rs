@@ -144,6 +144,18 @@ pub struct QuestionPayload {
     /// 答复时把改后的值一并带回来（见 `ToHook::Answer::values`）。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fields: Vec<QuestionField>,
+    /// **无稀疏层碰撞那一问的图示几何**（独立于旧 `geo`；别的问没有 ⇒ `None`）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compact: Option<CompactTowerQuestionPayload>,
+}
+
+/// 无稀疏层碰撞问句的几何（与原版 `RelocateGeoPayload` 分开，不共享语义）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompactTowerQuestionPayload {
+    pub collision: postprocess::postproc::compact_tower::CompactTowerCollisionFacts,
+    pub candidate: Option<[f64; 2]>,
+    pub current: [f64; 2],
 }
 
 /// 一问里的一个数值输入框（见 [`QuestionPayload::fields`]）。
@@ -197,6 +209,8 @@ pub const QKIND_CALIBRATION_MODE: &str = "calibration-mode";
 pub const QKIND_CALIBRATION_NOT_A_MODEL: &str = "calibration-not-a-model";
 /// 模型与擦料塔相撞：自动把塔挪到不撞的位置 / 自己去挪模型（2026-10-18）
 pub const QKIND_TOWER_RELOCATION: &str = "tower-relocation";
+/// 无稀疏层压缩后的擦料塔撞了：自动挪塔 / 自己去挪模型（独立问句类型）。
+pub const QKIND_NO_SPARSE_TOWER: &str = "no-sparse-tower";
 /// 耗材情形提醒（2026-12-09）：多槽或筏层界面材料与主体不同，停下 / 强制继续。
 pub const QKIND_MATERIAL_NOTICE: &str = "material-notice";
 /// 调试那一问（2026-11-11）：开跑前选「这一趟测哪些动作」。
@@ -350,6 +364,9 @@ pub struct FinishedPayload {
     /// 不各算一份）。别的失败 / 成功 = `null` ⇒ 那一页不摆。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub boundary: Option<crate::archive::BoundaryRecord>,
+    /// **无稀疏层这一趟的记录**（成功 / 失败都带；开关关着 / 没走到 = `None`）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_sparse_tower: Option<postprocess::postproc::compact_tower::CompactTowerRecord>,
 }
 
 /// **结果读数** —— 成功那一趟的几格读数（界面「结果 · 成功」要摆的）。
@@ -848,6 +865,28 @@ impl Client {
             on_timeout,
             geo,
             Vec::new(),
+            None,
+        )
+        .map(|a| a.id)
+    }
+
+    /// 同 [`Self::ask`]，带无稀疏层碰撞的图示几何（独立载荷，不混旧 `geo`）。
+    pub fn ask_with_compact(
+        &self,
+        question_kind: &str,
+        question: &str,
+        choices: Vec<QuestionChoice>,
+        on_timeout: &str,
+        compact: Option<CompactTowerQuestionPayload>,
+    ) -> Option<String> {
+        self.ask_answer(
+            question_kind,
+            question,
+            choices,
+            on_timeout,
+            None,
+            Vec::new(),
+            compact,
         )
         .map(|a| a.id)
     }
@@ -864,9 +903,18 @@ impl Client {
         on_timeout: &str,
         fields: Vec<QuestionField>,
     ) -> Option<Answer> {
-        self.ask_answer(question_kind, question, choices, on_timeout, None, fields)
+        self.ask_answer(
+            question_kind,
+            question,
+            choices,
+            on_timeout,
+            None,
+            fields,
+            None,
+        )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn ask_answer(
         &self,
         question_kind: &str,
@@ -875,6 +923,7 @@ impl Client {
         on_timeout: &str,
         geo: Option<RelocateGeoPayload>,
         fields: Vec<QuestionField>,
+        compact: Option<CompactTowerQuestionPayload>,
     ) -> Option<Answer> {
         /* ★ 要问了：静默档也得把界面叫起来（进度可以没人看，问题不能没人答）。
         已经在听的话这一句什么都不做。 */
@@ -891,6 +940,7 @@ impl Client {
             choices,
             geo,
             fields,
+            compact,
         };
         /* 落盘 + socket 双写：socket 正常时界面照样即时弹；socket 那一秒的缝里，
         界面读快照时会从这份盘把问句捞回来（见 `PendingQuestion`）。 */
@@ -1243,6 +1293,7 @@ mod tests {
                 choices: Vec::new(),
                 geo: None,
                 fields: Vec::new(),
+                compact: None,
             })),
             /* 带选项表的那一问（2026-10-17 新增的校准件那一问就是这种） */
             FromHook::Question(Box::new(QuestionPayload {
@@ -1265,6 +1316,7 @@ mod tests {
                 ],
                 geo: None,
                 fields: Vec::new(),
+                compact: None,
             })),
             FromHook::DeferPrintTime {
                 record_id: "r1".to_owned(),
@@ -1283,6 +1335,7 @@ mod tests {
                 result: None,
                 calib_choice: None,
                 relocation: None,
+                no_sparse_tower: None,
                 geo: None,
                 boundary: None,
             })),
@@ -1300,6 +1353,7 @@ mod tests {
                 result: None,
                 calib_choice: None,
                 relocation: None,
+                no_sparse_tower: None,
                 geo: None,
                 boundary: Some(crate::archive::BoundaryRecord {
                     limit: postprocess::postproc::disk::collision::Box4 {
@@ -1402,6 +1456,7 @@ mod tests {
             result: None,
             calib_choice: None,
             relocation: None,
+            no_sparse_tower: None,
             geo: None,
             boundary: None,
         })));

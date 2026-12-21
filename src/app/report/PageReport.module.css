@@ -1867,3 +1867,8 @@
   display: inline-flex;
   align-items: center;
 }
+
+/* 无稀疏层碰撞两幅图（2026-12-21）：独立于旧碰撞位置那一块 */
+.noSparseBoards {
+  margin-top: 10px;
+}

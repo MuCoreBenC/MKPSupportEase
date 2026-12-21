@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "70b2ccc77b9c7f6a",
+  "revision": "668d8aeaded9769e",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -5962,6 +5962,52 @@
         "serialization": null
       },
       {
+        "key": "wiping.tower_no_sparse_layers",
+        "configKey": "TowerNoSparseLayers",
+        "tomlKey": "tower_no_sparse_layers",
+        "jsonKey": "tower_no_sparse_layers",
+        "label": "擦料塔：无稀疏层（实验性）",
+        "labelEn": "No sparse tower layers (experimental)",
+        "labelJa": "スパース層なし（実験的）",
+        "labelTw": "無稀疏層（實驗性）",
+        "desc": "启用后，没有换笔或涂胶动作的层不再打印擦料塔，有换笔或涂胶的层会下探到压缩后的塔顶打印。开启后需确保擦料塔周边与上方不会碰到模型；软件会检查碰撞并在需要时询问是否挪塔。",
+        "descEn": "Skips the wipe tower on layers without a pen swap or glue action; on layers that have one, the nozzle descends to the compacted tower height. The software checks for collisions and can ask to relocate the tower.",
+        "descJa": "ペン交換や塗布のない層ではワイプタワーを印刷せず、ペン交換・塗布のある層では圧縮されたタワー高さまで下降して印刷します。衝突をチェックし、必要に応じてタワーの移動を確認します。",
+        "descTw": "啟用後，沒有換筆或塗膠動作的層不再列印擦拭塔，有換筆或塗膠的層會下降至壓縮後的塔頂列印。開啟後軟體會檢查碰撞並在需要時詢問是否移動擦拭塔。",
+        "tomlComment": "擦料塔无稀疏层（实验性）",
+        "valueType": "bool",
+        "uiComponent": "switch",
+        "defaultValue": false,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 34.6,
+          "sectionId": "safety_advanced"
+        },
+        "min": null,
+        "max": null,
+        "step": null,
+        "unit": null,
+        "parentKey": "wiping.have_wiping_components",
+        "showWhen": {
+          "key": "wiping.have_wiping_components",
+          "op": "eq",
+          "value": "tower"
+        },
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
+        "serialization": null
+      },
+      {
         "key": "wiping.tower_extrude_ratio",
         "configKey": "TowerExtrudeRatio",
         "tomlKey": "tower_extrude_ratio",
@@ -7777,6 +7823,10 @@
                 "paramKey": "wiping.tower_smooth_transition"
               },
               {
+                "id": "item_wiping_tower_no_sparse_layers",
+                "paramKey": "wiping.tower_no_sparse_layers"
+              },
+              {
                 "id": "item_wiping_tower_wipe_mode",
                 "paramKey": "wiping.tower_wipe_mode"
               },
@@ -8569,14 +8619,14 @@
     }
   ],
   "generatedAtByFile": {
-    "A1-fast260326.toml": "2026-12-20T23:35:35+08:00",
-    "A1-fast261111.toml": "2026-12-20T23:35:35+08:00",
-    "A1-standard.toml": "2026-12-20T23:35:35+08:00",
-    "A1_MINI-fast260326.toml": "2026-12-20T23:35:35+08:00",
-    "A1_MINI-fast261111.toml": "2026-12-20T23:35:35+08:00",
-    "A1_MINI-standard.toml": "2026-12-20T23:35:35+08:00",
-    "P1S-lite.toml": "2026-12-20T23:35:35+08:00",
-    "X1C-lite.toml": "2026-12-20T23:35:35+08:00"
+    "A1-fast260326.toml": "2026-12-21T04:43:37+08:00",
+    "A1-fast261111.toml": "2026-12-21T04:43:37+08:00",
+    "A1-standard.toml": "2026-12-21T04:43:37+08:00",
+    "A1_MINI-fast260326.toml": "2026-12-21T04:43:37+08:00",
+    "A1_MINI-fast261111.toml": "2026-12-21T04:43:37+08:00",
+    "A1_MINI-standard.toml": "2026-12-21T04:43:37+08:00",
+    "P1S-lite.toml": "2026-12-21T04:43:37+08:00",
+    "X1C-lite.toml": "2026-12-21T04:43:37+08:00"
   },
   "structureSignature": "2242174c52e8a9b6",
   "fieldManifest": {

@@ -136,6 +136,13 @@ pub(crate) mod keys {
     pub const CHOICE_MATERIAL_FORCE: &str = "hook.choice_material_force";
     /// 板上根本没有不撞的塔位 ⇒ 停下
     pub const TOWER_RELOCATE_UNAVAILABLE: &str = "hook.tower_relocate_unavailable";
+    /* 无稀疏层（2026-12-21）：压缩塔撞了之后的问句 / 成功 / 停下，全部独立于旧碰撞 */
+    pub const NO_SPARSE_QUESTION: &str = "hook.no_sparse_question";
+    pub const NO_SPARSE_DONE: &str = "hook.no_sparse_done";
+    pub const NO_SPARSE_RELOCATED_OK: &str = "hook.no_sparse_relocated_ok";
+    pub const NO_SPARSE_STOPPED: &str = "hook.no_sparse_stopped";
+    pub const NO_SPARSE_UNAVAILABLE: &str = "hook.no_sparse_unavailable";
+    pub const NO_SPARSE_STILL: &str = "hook.no_sparse_still";
     /* 校准件那一趟的两种成功结论（`print` = 打印件保留 / `direct` = 去掉打印件）——
      * 界面与报告读同一组键，见 `hook::calib_done_line` */
     pub const CALIB_DONE_PRINT: &str = "hook.calib_done_print";
@@ -313,6 +320,8 @@ pub struct HookError {
     ///   它本来就该跟原因一起走。`Box` 的理由同 `collision`：撑大 `HookError` 会让
     ///   每个 `Result<Outcome, HookError>` 一起变大（clippy `result_large_err`）。
     relocation: Option<Box<crate::archive::RelocationRecord>>,
+    /// **无稀疏层这一趟的记录**（开/关档与归档都读它）。
+    no_sparse: Option<Box<postprocess::postproc::compact_tower::CompactTowerRecord>>,
     /// **越界那一趟的俯视几何**（2026-11-19；只有 `E_GCODE_BOUNDARY_00x` 有）。
     ///
     /// 与 `collision` / `relocation` 同一档、同一条理由：它是"为什么没成"的一部分，
@@ -333,6 +342,7 @@ impl HookError {
             reason,
             collision: None,
             relocation: None,
+            no_sparse: None,
             boundary: None,
             boundary_subject: None,
             boundary_limit: None,
@@ -346,6 +356,7 @@ impl HookError {
             reason,
             collision: None,
             relocation: None,
+            no_sparse: None,
             boundary: None,
             boundary_subject: None,
             boundary_limit: None,
@@ -362,6 +373,7 @@ impl HookError {
             reason,
             collision: None,
             relocation: None,
+            no_sparse: None,
             boundary: None,
             boundary_subject: None,
             boundary_limit: None,
@@ -387,6 +399,19 @@ impl HookError {
     /// 撞塔那一趟的挪塔记录（没走到那一步 ⇒ `None`）。
     pub fn relocation(&self) -> Option<&crate::archive::RelocationRecord> {
         self.relocation.as_ref().map(|b| b.as_ref())
+    }
+
+    /// 无稀疏层这一趟的记录（没走到/开关关着 ⇒ `None`）。
+    pub fn no_sparse(&self) -> Option<&postprocess::postproc::compact_tower::CompactTowerRecord> {
+        self.no_sparse.as_ref().map(|b| b.as_ref())
+    }
+
+    pub fn with_no_sparse(
+        mut self,
+        record: postprocess::postproc::compact_tower::CompactTowerRecord,
+    ) -> Self {
+        self.no_sparse = Some(Box::new(record));
+        self
     }
 
     /// 把越界那一趟的几何挂上来（链式构造；`None` 原样返回）。
@@ -457,6 +482,7 @@ impl From<PostprocError> for HookError {
             other => {
                 /* 碰撞那一份事实**原样搭过来**（它不在文案里，只能在转换这一层接住） */
                 let collision = other.collision_facts().cloned().map(Box::new);
+                let no_sparse = other.no_sparse_record().cloned().map(Box::new);
                 /* 越界判的是模型还是涂胶路径：决定俯视图要不要画笔尖那一层 */
                 let boundary_subject = match &other {
                     PostprocError::Boundary { subject, .. } => Some(*subject),
@@ -480,6 +506,7 @@ impl From<PostprocError> for HookError {
                     .fold(Reason::new(key), |r, (name, value)| r.with(name, value));
                 let mut e = HookError::failed(reason);
                 e.collision = collision;
+                e.no_sparse = no_sparse;
                 e.boundary_subject = boundary_subject;
                 e.boundary_limit = boundary_limit;
                 e.boundary_point = boundary_point;
@@ -621,6 +648,8 @@ pub struct Outcome {
     /// **挪塔记录**（2026-10-18）：这一趟挪过塔就是 `Some`（`verified` 一定是 `true` ——
     /// 挪完仍撞那一趟走的是错误出口）。结论句与归档都读它。
     pub relocation: Option<crate::archive::RelocationRecord>,
+    /// 无稀疏层这一趟的记录（开关关着 / 没走这条路 = `None`）。
+    pub no_sparse_tower: Option<postprocess::postproc::compact_tower::CompactTowerRecord>,
 }
 
 /// 一条"待补全的打印时间"。
@@ -707,6 +736,87 @@ fn tower_failure_error(
     let mut err = HookError::failed(reason);
     err.collision = Some(Box::new(facts));
     err
+}
+
+/// **无稀疏层碰撞的三句停下文案**（与旧撞塔同构：按这一趟的记录挑键）。
+fn compact_failure_error(
+    record: &postprocess::postproc::compact_tower::CompactTowerRecord,
+) -> HookError {
+    let reason = match record.relocation.as_ref() {
+        Some(rel) if rel.verified == Some(false) => {
+            let to = rel.to.unwrap_or(rel.from);
+            Reason::new(keys::NO_SPARSE_STILL)
+                .with("fromX", format!("{:.1}", rel.from[0]))
+                .with("fromY", format!("{:.1}", rel.from[1]))
+                .with("toX", format!("{:.1}", to[0]))
+                .with("toY", format!("{:.1}", to[1]))
+                .with("moved", format!("{:.1}", rel.moved_mm))
+        }
+        Some(rel) if rel.choice == "unavailable" => Reason::new(keys::NO_SPARSE_UNAVAILABLE),
+        _ => Reason::new(keys::NO_SPARSE_STOPPED),
+    };
+    HookError::failed(reason).with_no_sparse(record.clone())
+}
+
+/// 无稀疏层碰撞的问句通道（独立于旧 [`ChannelTowerAsk`]；记录由管线生成并随错误/结果带出）。
+struct ChannelCompactAsk<'a> {
+    client: &'a crate::hook_ipc::Client,
+    cancel: &'a CancelToken,
+}
+
+impl postprocess::postproc::compact_tower::CompactTowerAsk for ChannelCompactAsk<'_> {
+    fn ask(
+        &mut self,
+        facts: &postprocess::postproc::compact_tower::CompactTowerCollisionFacts,
+        candidate: Option<[f64; 2]>,
+        current: [f64; 2],
+    ) -> postprocess::postproc::compact_tower::CompactTowerAskOutcome {
+        use crate::hook_ipc::{
+            QuestionChoice, CHOICE_MODEL, CHOICE_RELOCATE, CHOICE_STOP, QKIND_NO_SPARSE_TOWER,
+        };
+        use postprocess::postproc::compact_tower::CompactTowerAskOutcome;
+        let mut choices = Vec::new();
+        if candidate.is_some() {
+            choices.push(QuestionChoice {
+                id: CHOICE_RELOCATE.to_owned(),
+                label: Reason::new(keys::CHOICE_TOWER_RELOCATE).text(),
+                hint: Some(Reason::new(keys::CHOICE_TOWER_RELOCATE_HINT).text()),
+                accent: true,
+            });
+        }
+        choices.push(QuestionChoice {
+            id: CHOICE_MODEL.to_owned(),
+            label: Reason::new(keys::CHOICE_TOWER_MODEL).text(),
+            hint: Some(Reason::new(keys::CHOICE_TOWER_MODEL_HINT).text()),
+            accent: false,
+        });
+        let payload = crate::hook_ipc::CompactTowerQuestionPayload {
+            collision: facts.clone(),
+            candidate,
+            current,
+        };
+        let question = Reason::new(keys::NO_SPARSE_QUESTION).text();
+        let answer = self.client.ask_with_compact(
+            QKIND_NO_SPARSE_TOWER,
+            &question,
+            choices,
+            CHOICE_STOP,
+            Some(payload),
+        );
+        if self.cancel.is_cancelled() {
+            return CompactTowerAskOutcome::Cancelled;
+        }
+        let relocated = answer.as_deref() == Some(CHOICE_RELOCATE) && candidate.is_some();
+        if relocated {
+            if let Some(pos) = candidate {
+                return CompactTowerAskOutcome::Moved(pos);
+            }
+        }
+        match answer {
+            None => CompactTowerAskOutcome::TimedOut,
+            Some(_) => CompactTowerAskOutcome::Declined,
+        }
+    }
 }
 
 /// 机型不匹配时怎么处置。
@@ -1511,7 +1621,21 @@ pub fn run(
         }
     }
 
+    /*
+     * **无稀疏层的问句通道**（与旧撞塔并列，互不替代）：开关开着且 `ask` 档会在
+     * pass1 之后、pass2 之前问；`auto`/`off` 档管线不调 `ask`。
+     */
+    let mut compact_ask = if ir.tower.no_sparse_layers {
+        ui.client()
+            .map(|client| ChannelCompactAsk { client, cancel })
+    } else {
+        None
+    };
     let ask: Option<&mut dyn TowerAsk> = tower_ask.as_mut().map(|a| a as &mut dyn TowerAsk);
+    let compact_ask_dyn: Option<&mut dyn postprocess::postproc::compact_tower::CompactTowerAsk> =
+        compact_ask
+            .as_mut()
+            .map(|a| a as &mut dyn postprocess::postproc::compact_tower::CompactTowerAsk);
     /*
      * 模型俯视几何**在 IR 被搬进管线之前**算好（2026-10-27）：管线按值收 IR，
      * 搬走之后就再也借不到了。成功那趟另有一份（取自 IR 终态），这里这份只给
@@ -1559,7 +1683,7 @@ pub fn run(
         }
     });
     let outcome = if defer_print_time {
-        pipeline::process_with_ir_deferred_print_time_with_tower_ask(
+        pipeline::process_with_ir_deferred_print_time_with_tower_asks(
             IrProcessRequest {
                 gcode_path: job.gcode.clone(),
                 ir,
@@ -1573,11 +1697,12 @@ pub fn run(
                 trace: trace_config.clone(),
             },
             ask,
+            compact_ask_dyn,
             &mut steps,
             cancel,
         )
     } else {
-        pipeline::process_with_ir_with_tower_ask(
+        pipeline::process_with_ir_with_tower_asks(
             IrProcessRequest {
                 gcode_path: job.gcode.clone(),
                 ir,
@@ -1591,6 +1716,7 @@ pub fn run(
                 trace: trace_config.clone(),
             },
             ask,
+            compact_ask_dyn,
             &mut tracked_steps,
             cancel,
         )
@@ -1614,6 +1740,10 @@ pub fn run(
                     但界面要画"本来想挪到哪"） */
                     e = tower_failure_error(record, facts).with_relocation(record.clone());
                 }
+            }
+            /* 无稀疏层碰撞：挑 W_ 文案（记录从内核错误里带出来；图示在报告/失败屏） */
+            if let Some(record) = e.no_sparse().cloned() {
+                e = compact_failure_error(&record).with_no_sparse(record);
             }
             /* 越界那一趟：把几何挂到错误上 —— 归档与结算消息**读同一份**，
             不在这里各算一遍（`model_pieces_beyond` 要扫全文） */
@@ -1696,6 +1826,7 @@ pub fn run(
     /* 结果读数先摘下来（下面 `done` 被逐格搬走：warnings / output_path 都是 move）——
      * 它就是界面「结果 · 成功」那几格，值全取自内核产物，见 `result_facts` */
     let result = result_facts(&done);
+    let no_sparse_tower = done.no_sparse_tower.clone();
 
     let mut warnings = done.warnings;
     warnings.extend(archive_warnings);
@@ -1744,6 +1875,7 @@ pub fn run(
         result,
         calib_choice,
         relocation,
+        no_sparse_tower,
     })
 }
 
@@ -2093,6 +2225,7 @@ fn archive_success(
         boundary: None,
         /* 挪过塔就记一笔（成功那趟也可能挪过 —— 那正是"挪完复检通过"） */
         relocation: relocation.cloned(),
+        no_sparse_tower: done.no_sparse_tower.clone(),
         kernel_snapshot: Some(kernel_snapshot),
         diagnostics: Some(diagnostics),
         progress_timing,
@@ -2385,6 +2518,7 @@ fn archive_failure(
         /* 越界那一趟的几何挂在错误上（`HookError::boundary`）—— 与结算消息同一份 */
         boundary: err.boundary().cloned(),
         relocation: relocation.cloned(),
+        no_sparse_tower: err.no_sparse().cloned(),
         kernel_snapshot: Some(kernel_snapshot),
         diagnostics: Some(diagnostics),
         progress_timing,
@@ -3398,24 +3532,54 @@ fn finished_payload(
              * 用户读到的结论必须提到"塔被挪了"，否则他只会记得自己点过一颗按钮。
              * 挪完仍撞那一趟走的是错误出口（另一个码），到不了这里。
              */
-            message: match out.relocation.as_ref().filter(|r| r.verified == Some(true)) {
-                Some(r) => messages::text(
-                    keys::TOWER_RELOCATED_OK,
-                    &[
-                        ("fromX", &format!("{:.1}", r.from[0])),
-                        ("fromY", &format!("{:.1}", r.from[1])),
-                        (
-                            "toX",
-                            &format!("{:.1}", r.to.map(|t| t[0]).unwrap_or(r.from[0])),
+            message: match out.no_sparse_tower.as_ref() {
+                Some(rec) if rec.applied => {
+                    match rec.relocation.as_ref().filter(|r| r.verified == Some(true)) {
+                        Some(r) => messages::text(
+                            keys::NO_SPARSE_RELOCATED_OK,
+                            &[
+                                ("fromX", &format!("{:.1}", r.from[0])),
+                                ("fromY", &format!("{:.1}", r.from[1])),
+                                (
+                                    "toX",
+                                    &format!("{:.1}", r.to.map(|t| t[0]).unwrap_or(r.from[0])),
+                                ),
+                                (
+                                    "toY",
+                                    &format!("{:.1}", r.to.map(|t| t[1]).unwrap_or(r.from[1])),
+                                ),
+                                ("moved", &format!("{:.1}", r.moved_mm)),
+                            ],
                         ),
-                        (
-                            "toY",
-                            &format!("{:.1}", r.to.map(|t| t[1]).unwrap_or(r.from[1])),
+                        None => messages::text(
+                            keys::NO_SPARSE_DONE,
+                            &[
+                                ("retained", &rec.layers_retained.to_string()),
+                                ("skipped", &rec.layers_skipped.to_string()),
+                                ("top", &format!("{:.2}", rec.compacted_top_z)),
+                            ],
                         ),
-                        ("moved", &format!("{:.1}", r.moved_mm.unwrap_or(0.0))),
-                    ],
-                ),
-                None => success_line(&out.output, out.elapsed_ms),
+                    }
+                }
+                _ => match out.relocation.as_ref().filter(|r| r.verified == Some(true)) {
+                    Some(r) => messages::text(
+                        keys::TOWER_RELOCATED_OK,
+                        &[
+                            ("fromX", &format!("{:.1}", r.from[0])),
+                            ("fromY", &format!("{:.1}", r.from[1])),
+                            (
+                                "toX",
+                                &format!("{:.1}", r.to.map(|t| t[0]).unwrap_or(r.from[0])),
+                            ),
+                            (
+                                "toY",
+                                &format!("{:.1}", r.to.map(|t| t[1]).unwrap_or(r.from[1])),
+                            ),
+                            ("moved", &format!("{:.1}", r.moved_mm.unwrap_or(0.0))),
+                        ],
+                    ),
+                    None => success_line(&out.output, out.elapsed_ms),
+                },
             },
             code: None,
             stage,
@@ -3435,6 +3599,7 @@ fn finished_payload(
             geo: None,
             /* 越界几何只有失败那两条边界码才有 —— 这一格恒 `null` */
             boundary: None,
+            no_sparse_tower: out.no_sparse_tower.clone(),
         },
         Err(err) => {
             /* 原因与码分家：界面把原因摆正中、码摆小字。
@@ -3489,6 +3654,7 @@ fn finished_payload(
                                 .unwrap_or(facts.tower_bbox.y_min),
                         ],
                     }),
+                no_sparse_tower: err.no_sparse().cloned(),
             }
         }
     }

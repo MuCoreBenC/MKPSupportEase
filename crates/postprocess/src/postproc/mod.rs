@@ -17,6 +17,7 @@ pub mod bbs_viewer;
 pub mod calib_models;
 pub mod calibration;
 pub mod cancel;
+pub mod compact_tower;
 pub mod disk;
 pub mod geom;
 pub mod head_facts;

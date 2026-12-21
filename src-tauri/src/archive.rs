@@ -928,6 +928,9 @@ pub struct Meta {
     pub collision: Option<postprocess::postproc::disk::collision::CollisionFacts>,
     /// **挪塔记录**（2026-10-18）：走到了那一问才有，别的一律 `null`。
     pub relocation: Option<RelocationRecord>,
+    /// **无稀疏层擦料塔记录**（顶层 `noSparseTower`）：开关关着 / 没走这条路 ⇒ 不写这个键。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub no_sparse_tower: Option<postprocess::postproc::compact_tower::CompactTowerRecord>,
     /// **模型俯视几何**（2026-10-27）：报告页擦料塔那一栏的俯视图拿它画"模型在板上
     /// 占哪一块"—— 与碰撞那一屏同一套画法、同一个来源（内核 `model_map_facts`）。
     ///
@@ -2275,6 +2278,7 @@ mod tests {
                 forbidden_zones: Vec::new(),
             }),
             relocation: None,
+            no_sparse_tower: None,
             /* 成功记录没有越界几何 */
             boundary: None,
             kernel_snapshot: None,
@@ -2506,6 +2510,7 @@ mod tests {
             /* 这一段钉的是"旧记录"那一档：越界几何那一格是后来才有的 ⇒ `null` */
             boundary: None,
             relocation: None,
+            no_sparse_tower: None,
             kernel_snapshot: None,
             diagnostics: None,
             progress_timing: None,

@@ -107,6 +107,30 @@ text_zh_tw = "模型與擦料塔的位置冲突：挪開模型或換一個擦料
 text_ja = "モデルとパージタワーの位置が衝突しています：モデルを動かすか、パージタワーの位置を変えてからスライスしてください"
 slicer = "模型与擦料塔的位置冲突 —— 回切片器挪开模型再切一次"
 
+["E_NO_SPARSE_TOWER_001"]
+text = "G-code 头部缺少无稀疏层碰撞检测需要的净空参数：{missing}。请用带这些字段的切片器版本重新导出"
+text_en = "The G-code header is missing clearance fields required by the no-sparse-layers collision check: {missing}. Re-export with a slicer version that writes them"
+text_zh_tw = "G-code 頭部缺少無稀疏層碰撞檢測需要的淨空參數：{missing}。請用帶這些欄位的切片器版本重新匯出"
+text_ja = "G-code ヘッダーにスパース層なし衝突チェック用のクリアランス項目がありません：{missing}。これらの項目を書き出すスライサー版で再出力してください"
+params = ["missing"]
+note = "缺头部净空参数直接报错，不猜默认值"
+
+["E_NO_SPARSE_TOWER_002"]
+text = "无稀疏层后的擦料塔会与已打印模型碰撞（{detail}）。请挪开模型、调整擦料塔位置，或关闭「无稀疏层」"
+text_en = "With no sparse layers the wipe tower would collide with the printed model ({detail}). Move the model, adjust the tower position, or turn off \"No sparse tower layers\""
+text_zh_tw = "無稀疏層後的擦料塔會與已列印模型碰撞（{detail}）。請挪開模型、調整擦料塔位置，或關閉「無稀疏層」"
+text_ja = "スパース層なしのパージタワーが印刷済みモデルと衝突します（{detail}）。モデルを動かすか、タワー位置を調整するか、「スパース層なし」をオフにしてください"
+params = ["detail"]
+note = "新严格碰撞检测阻止输出"
+
+["E_NO_SPARSE_TOWER_003"]
+text = "无稀疏层碰撞后挪塔仍不安全（{detail}）。请挪开模型、调整擦料塔位置，或关闭「无稀疏层」"
+text_en = "Moving the wipe tower is not enough for the no-sparse-layers clearance ({detail}). Move the model, adjust the tower position, or turn off \"No sparse tower layers\""
+text_zh_tw = "無稀疏層碰撞後挪塔仍不安全（{detail}）。請挪開模型、調整擦料塔位置，或關閉「無稀疏層」"
+text_ja = "スパース層なしのクリアランスを満たすようタワーを移動できません（{detail}）。モデルを動かすか、タワー位置を調整するか、「スパース層なし」をオフにしてください"
+params = ["detail"]
+note = "板上没有安全位置 / 挪塔复检仍撞"
+
 # 建议那句（2026-10-18）—— **同一件事的三种处置**，码分开排，旧号一个不动。
 # 谁挑这句：`postproc::disk::CollisionResult::advice` 按 `collision_type` 分档。
 # 数字是"至少挪多少"（内核那边已经按 0.1mm 向上取整过）。
@@ -6028,3 +6052,50 @@ text_zh_tw = "雲端目錄還沒準備好（缺少發布身分或發布索引）
 text_ja = "クラウドカタログの準備ができていません（リリース ID またはリリース索引が欠けています）。先にカタログを更新してください"
 params = []
 note = "下载 / 切换分支 / 替换前目录缺少签约上下文；拒绝写残缺来源记录"
+
+
+# ---------------------------------------------------------------- 无稀疏层（2026-12-21）
+["hook.no_sparse_question"]
+code = "Q_NO_SPARSE_TOWER_001"
+text = "无稀疏层压缩后的擦料塔会与已打印模型碰撞，是否自动调整擦料塔位置？"
+text_en = "With no sparse layers the wipe tower would collide with the printed model. Move the tower automatically?"
+text_zh_tw = "無稀疏層壓縮後的擦料塔會與已列印模型碰撞，是否自動調整擦料塔位置？"
+text_ja = "スパース層なしのパージタワーが印刷済みモデルと衝突します。パージタワーの位置を自動で調整しますか？"
+
+["hook.no_sparse_done"]
+code = "N_NO_SPARSE_TOWER_001"
+text = "已按无稀疏层压缩擦料塔：保留 {retained} 层、跳过 {skipped} 层，压缩后塔顶 {top}mm"
+text_en = "Wipe tower compacted with no sparse layers: kept {retained} layers, skipped {skipped}, compacted top {top}mm"
+text_zh_tw = "已按無稀疏層壓縮擦料塔：保留 {retained} 層、跳過 {skipped} 層，壓縮後塔頂 {top}mm"
+text_ja = "スパース層なしでパージタワーを圧縮しました：{retained} 層を保持、{skipped} 層をスキップ、圧縮後の塔頂 {top}mm"
+params = ["retained", "skipped", "top"]
+
+["hook.no_sparse_relocated_ok"]
+code = "N_NO_SPARSE_TOWER_002"
+text = "无稀疏层碰撞后已把擦料塔从 X{fromX} Y{fromY} 挪到 X{toX} Y{toY}（{moved} mm），复检没有冲突"
+text_en = "After the no-sparse-layers collision the wipe tower moved from X{fromX} Y{fromY} to X{toX} Y{toY} ({moved} mm); recheck passed"
+text_zh_tw = "無稀疏層碰撞後已把擦料塔從 X{fromX} Y{fromY} 移到 X{toX} Y{toY}（{moved} mm），複檢沒有衝突"
+text_ja = "スパース層なしの衝突後、パージタワーを X{fromX} Y{fromY} から X{toX} Y{toY} へ移動しました（{moved} mm）。再検査は問題なし"
+params = ["fromX", "fromY", "toX", "toY", "moved"]
+
+["hook.no_sparse_stopped"]
+code = "W_NO_SPARSE_TOWER_001"
+text = "无稀疏层压缩后的擦料塔与模型碰撞：已停止本趟处理（详见报告页图示）"
+text_en = "The compacted wipe tower collides with the model: this run stopped (see the report diagrams)"
+text_zh_tw = "無稀疏層壓縮後的擦料塔與模型碰撞：已停止本趟處理（詳見報告頁圖示）"
+text_ja = "スパース層なしで圧縮したパージタワーがモデルと衝突しました：この処理を停止しました（レポートの図を参照）"
+
+["hook.no_sparse_unavailable"]
+code = "W_NO_SPARSE_TOWER_002"
+text = "无稀疏层压缩后的擦料塔撞了模型，且板上找不到安全的新塔位：已停止（详见报告页图示）"
+text_en = "The compacted wipe tower collides with the model and no safe tower position exists on the plate: stopped (see the report diagrams)"
+text_zh_tw = "無稀疏層壓縮後的擦料塔撞了模型，且板上找不到安全的新塔位：已停止（詳見報告頁圖示）"
+text_ja = "スパース層なしで圧縮したパージタワーがモデルと衝突し、プレート上に安全なタワー位置がありません：停止しました（レポートの図を参照）"
+
+["hook.no_sparse_still"]
+code = "W_NO_SPARSE_TOWER_003"
+text = "无稀疏层碰撞后已把擦料塔从 X{fromX} Y{fromY} 挪到 X{toX} Y{toY}（{moved} mm），但复检仍不安全：已停止（详见报告页图示）"
+text_en = "Moved the wipe tower from X{fromX} Y{fromY} to X{toX} Y{toY} ({moved} mm) after the no-sparse-layers collision, but the recheck is still unsafe: stopped (see the report diagrams)"
+text_zh_tw = "無稀疏層碰撞後已把擦料塔從 X{fromX} Y{fromY} 移到 X{toX} Y{toY}（{moved} mm），但複檢仍不安全：已停止（詳見報告頁圖示）"
+text_ja = "スパース層なしの衝突後、パージタワーを X{fromX} Y{fromY} から X{toX} Y{toY} へ移動しました（{moved} mm）が、再検査も安全ではありません：停止しました（レポートの図を参照）"
+params = ["fromX", "fromY", "toX", "toY", "moved"]

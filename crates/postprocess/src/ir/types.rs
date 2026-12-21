@@ -143,6 +143,10 @@ pub struct TowerIr {
     /// 塔片层高逐级过渡（`wiping.tower_smooth_transition`）：相邻两片只差一档，
     /// 见 `tower::plan::plan_smooth`。只在合片档（快速 / 自定义·自适应或最大）里生效。
     pub smooth_transition: bool,
+    /// 擦料塔无稀疏层（`wiping.tower_no_sparse_layers`）：只在换笔/涂胶层打印塔片，
+    /// 塔高按保留层累加压缩；旧 IR 缺键 = 关。
+    #[serde(default)]
+    pub no_sparse_layers: bool,
     /// 离塔螺旋的进给（mm/s）。原版切片器是 90（F5400），本程序旧值 700（F42000）。
     #[serde(default = "default_spiral_lift_speed")]
     pub spiral_lift_speed: f64,

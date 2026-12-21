@@ -212,6 +212,7 @@ pub fn config_value(cfg: &TomlConfig, config_key: &str) -> Option<ConfigVal> {
         "TowerRibSpeedValue" => ConfigVal::F64(w.tower_rib_speed_value),
         "TowerCustomLayerHeight" => ConfigVal::Str(w.tower_custom_layer_height.clone()),
         "TowerSmoothTransition" => ConfigVal::Bool(w.tower_smooth_transition),
+        "TowerNoSparseLayers" => ConfigVal::Bool(w.tower_no_sparse_layers),
         "TowerWipeMode" => ConfigVal::Str(w.tower_wipe_mode.clone()),
         "TowerSafeZOffset" => ConfigVal::F64(w.tower_safe_z_offset),
         "TowerLeaveWipeSpeed" => ConfigVal::F64(w.tower_leave_wipe_speed),

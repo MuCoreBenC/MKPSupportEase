@@ -37,6 +37,8 @@ const SCREENS = [
   /* 开了热床预涂胶那一屏：同一套"警告 ↔ 信息"，框高也不许变 */
   { name: 'glue', query: '?pp=glue', title: '后处理结果' },
   { name: 'relocate', query: '?pp=relocate', title: '后处理进度' },
+  { name: 'compact-ask', query: '?pp=compact-ask', title: '后处理进度' },
+  { name: 'compact-fail', query: '?pp=compact-fail', title: '后处理结果' },
   { name: 'mismatch', query: '?pp=mismatch', title: '后处理进度' },
 ]
 

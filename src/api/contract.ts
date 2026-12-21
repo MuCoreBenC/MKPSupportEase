@@ -343,6 +343,101 @@ export interface ReportCollision {
   arrowVec?: [number, number]
 }
 
+/* ---------- 无稀疏层擦料塔（2026-12-21，独立于原版碰撞） ---------- */
+
+export interface CompactClearanceParams {
+  nozzleConeRadius: number
+  bodyRadius: number
+  rodHeight: number
+  rodDistance: number
+  lidHeight: number
+  nozzleHeight: number
+  spiralReach: number
+  zHop: number
+}
+
+export interface CompactLayerSample {
+  layerIndex: number
+  layerZ: number
+  towerZ: number
+  towerTopZ: number
+  modelTopZ: number
+  collided: boolean
+  part?: 'nozzle' | 'toolhead' | 'rod' | 'lid' | string | null
+  allowedRise?: number | null
+  maxRise?: number | null
+}
+
+export interface CompactOffender {
+  part: 'nozzle' | 'toolhead' | 'rod' | 'lid' | string
+  layerIndex: number
+  layerZ: number
+  towerZ: number
+  allowedRise: number
+  maxRise: number
+  excess: number
+  cellCount: number
+  outline: [number, number][]
+}
+
+export interface CompactCollisionDetail {
+  part: 'nozzle' | 'toolhead' | 'rod' | 'lid' | string
+  layerIndex: number
+  layerZ: number
+  towerZ: number
+  allowedRise: number
+  maxRise: number
+  excess: number
+  cellCount: number
+}
+
+export interface CompactTowerCollisionFacts {
+  towerBbox: ReportBox4
+  towerHull: [number, number][]
+  nozzleRing: [number, number][]
+  bodyRing: [number, number][]
+  rodBand: ReportBox4
+  printable: ReportBox4
+  clearance: CompactClearanceParams
+  worst: CompactCollisionDetail
+  offenders: CompactOffender[]
+  modelPolygons: [number, number][][]
+  conflictPoints: [number, number][]
+  totalLayers: number
+  modelMaxZ: number
+  compactedTopZ: number
+  layers: CompactLayerSample[]
+}
+
+export interface CompactTowerRelocation {
+  choice: 'auto' | 'relocate' | 'model' | 'timeout' | 'unavailable' | 'off' | string
+  from: [number, number]
+  to?: [number, number] | null
+  movedMm: number
+  verified?: boolean | null
+  before?: CompactTowerCollisionFacts | null
+}
+
+export interface CompactTowerRecord {
+  enabled: boolean
+  applied: boolean
+  skipReason?: string | null
+  layersTotal: number
+  layersRetained: number
+  layersSkipped: number
+  firstLayerZ: number
+  compactedTopZ: number
+  layers: CompactLayerSample[]
+  collision?: CompactTowerCollisionFacts | null
+  relocation?: CompactTowerRelocation | null
+}
+
+export interface CompactTowerQuestionPayload {
+  collision: CompactTowerCollisionFacts
+  candidate?: [number, number] | null
+  current: [number, number]
+}
+
 /** 涂胶组（`detail.glue`）—— 键名与旧版 `_meta.json` 的 `detail` 同名 */
 export interface ReportGlueFacts {
   glueTotalLength?: number
@@ -794,6 +889,8 @@ export interface ReportDetail {
    * 与 `collision` 同一套判空口径（`!= null`）。
    */
   relocation?: RelocationRecord | null
+  /** **无稀疏层擦料塔记录**（`_meta.json` 顶层 `noSparseTower`）；关着 / 旧记录 = `null` */
+  noSparseTower?: CompactTowerRecord | null
   /**
    * 这一趟的警告，**已经按现在这套语言说好**（2026-11-09）。
    *
@@ -3836,6 +3933,8 @@ export interface PostProcessQuestion {
    * 答复时把改后的值一并带回（`answerPostProcess` 的第三个参数）。
    */
   fields?: PostProcessQuestionField[]
+  /** 无稀疏层碰撞那一问的图示几何（独立于旧 `geo`） */
+  compact?: CompactTowerQuestionPayload | null
 }
 
 /** 问句里的一个数值输入框（与 Rust `hook_ipc::QuestionField` 逐字对齐） */
@@ -3947,6 +4046,8 @@ export interface PostProcessFinished {
    * 别的失败 / 成功 ⇒ `null`，那一页不摆（与从前一字不差）。
    */
   boundary?: ReportBoundary | null
+  /** **无稀疏层这一趟的记录**（成功 / 失败都带）；开关关着 = 缺省 */
+  noSparseTower?: CompactTowerRecord | null
   /**
    * **结果读数**（那一屏「结果」几扇要摆的读数：指标条 + 擦料与胶水消耗那几格）。
    *

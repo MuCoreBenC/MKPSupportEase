@@ -8,7 +8,12 @@ import {
 import { resolvePpScene } from '../dev/ppScenes'
 import { t } from '../i18n'
 import { NotImplementedError } from './errors'
-import type { MaterialFacts, ReportBoundary } from './contract'
+import type {
+  CompactTowerCollisionFacts,
+  CompactTowerRecord,
+  MaterialFacts,
+  ReportBoundary,
+} from './contract'
 
 /**
  * 演示环境里"已经落过的导出落点"（2026-11-04）。
@@ -311,6 +316,121 @@ function devPostProcessRun(raw?: string): PostProcessRun | null {
       forbiddenZones: [],
       adviceCode: 'E_GCODE_COLLISION_002',
       adviceText: t('mock.advice.collision'),
+    },
+  }
+
+  /** 无稀疏层碰撞（2026-12-21）：独立于旧撞塔的几何与记录，只用于 `?pp=compact-*` 预览 */
+  const compactFacts: CompactTowerCollisionFacts = {
+    towerBbox: { xMin: 20, xMax: 54.08, yMin: 20, yMax: 54.08 },
+    towerHull: [
+      [17.57, 17.57],
+      [56.51, 17.57],
+      [56.51, 56.51],
+      [17.57, 56.51],
+    ],
+    nozzleRing: [
+      [15.67, 15.67],
+      [58.41, 15.67],
+      [58.41, 58.41],
+      [15.67, 58.41],
+    ],
+    bodyRing: [
+      [0, 0],
+      [92.9, 0],
+      [92.9, 92.9],
+      [0, 92.9],
+    ],
+    rodBand: { xMin: 0, xMax: 256, yMin: -10.68, yMax: 84.76 },
+    printable: { xMin: 0, xMax: 256, yMin: 0, yMax: 256 },
+    clearance: {
+      nozzleConeRadius: 4,
+      bodyRadius: 73,
+      rodHeight: 25,
+      rodDistance: 56.5,
+      lidHeight: 256,
+      nozzleHeight: 4.76,
+      spiralReach: 2.434,
+      zHop: 0.4,
+    },
+    worst: {
+      part: 'toolhead',
+      layerIndex: 45,
+      layerZ: 9.2,
+      towerZ: 0.4,
+      allowedRise: 4.76,
+      maxRise: 8.8,
+      excess: 4.04,
+      cellCount: 14,
+    },
+    offenders: [
+      {
+        part: 'toolhead',
+        layerIndex: 45,
+        layerZ: 9.2,
+        towerZ: 0.4,
+        allowedRise: 4.76,
+        maxRise: 8.8,
+        excess: 4.04,
+        cellCount: 14,
+        outline: [
+          [59, 39],
+          [73, 38],
+          [74, 56],
+          [60, 57],
+        ],
+      },
+    ],
+    modelPolygons: [
+      [
+        [36, 34],
+        [100, 30],
+        [108, 70],
+        [84, 100],
+        [40, 96],
+      ],
+      [
+        [59, 39],
+        [73, 38],
+        [74, 56],
+        [60, 57],
+      ],
+    ],
+    conflictPoints: [
+      [60.5, 40.5],
+      [62.5, 45.5],
+      [64.5, 50.5],
+      [60.5, 52.5],
+    ],
+    totalLayers: 50,
+    modelMaxZ: 10,
+    compactedTopZ: 0.6,
+    layers: [
+      { layerIndex: 5, layerZ: 1.2, towerZ: 0.2, towerTopZ: 0.4, modelTopZ: 1.0, collided: false, maxRise: 0.8 },
+      { layerIndex: 45, layerZ: 9.2, towerZ: 0.4, towerTopZ: 0.6, modelTopZ: 8.8, collided: true, part: 'toolhead', allowedRise: 4.76, maxRise: 8.4 },
+    ],
+  }
+  const compactRecord: CompactTowerRecord = {
+    enabled: true,
+    applied: true,
+    skipReason: null,
+    layersTotal: 50,
+    layersRetained: 2,
+    layersSkipped: 43,
+    firstLayerZ: 0.2,
+    compactedTopZ: 0.6,
+    layers: compactFacts.layers,
+    collision: compactFacts,
+    relocation: null,
+  }
+  const compactFailRecord: CompactTowerRecord = {
+    ...compactRecord,
+    relocation: {
+      choice: 'unavailable',
+      from: [20, 20],
+      to: null,
+      movedMm: 0,
+      verified: null,
+      before: compactFacts,
     },
   }
 
@@ -761,6 +881,43 @@ function devPostProcessRun(raw?: string): PostProcessRun | null {
       question: null,
       finished: failedFinished(t('mock.pp.collision'), 'E_GCODE_COLLISION_001', {
         geo: relocateGeo,
+      }),
+    }
+  }
+
+  /* 无稀疏层（2026-12-21）：独立问句类型与独立图示，不与旧撞塔混 */
+  if (which === 'compact-ask') {
+    return {
+      ...base,
+      finished: null,
+      question: {
+        questionKind: 'no-sparse-tower',
+        text: t('mock.ask.compact'),
+        deadlineUnixMs: Date.now() + 110_000,
+        choices: [
+          {
+            id: 'relocate',
+            label: t('mock.ask.relocate'),
+            hint: t('mock.ask.relocateHint'),
+            accent: true,
+          },
+          {
+            id: 'model',
+            label: t('mock.ask.stopModel'),
+            hint: t('mock.ask.stopModelHint'),
+            accent: false,
+          },
+        ],
+        compact: { collision: compactFacts, candidate: [180, 180], current: [20, 20] },
+      },
+    }
+  }
+  if (which === 'compact-fail') {
+    return {
+      ...base,
+      question: null,
+      finished: failedFinished(t('mock.pp.compactCollision'), 'W_NO_SPARSE_TOWER_002', {
+        noSparseTower: compactFailRecord,
       }),
     }
   }

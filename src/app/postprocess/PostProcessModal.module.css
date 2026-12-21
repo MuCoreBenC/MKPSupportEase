@@ -1219,3 +1219,13 @@
 /* （深色里也不给这一屏的按钮另换一副面：按钮皮肤是全站那一套，深浅由 token 管 ——
    见文件上半段那条"不再有自己的按钮皮肤"。） */
 
+
+/* 无稀疏层碰撞两幅图（2026-12-21）：与 hero 同一口定高 104（见 metrics.ts 的 HERO_H） */
+.compactMapsLead {
+  height: 104px;
+  overflow: hidden;
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  width: 100%;
+}

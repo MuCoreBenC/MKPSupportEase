@@ -173,6 +173,9 @@ pub struct ReportDetail {
     /// **挪塔记录**（`_meta.json` 顶层 `relocation`，2026-10-18）——
     /// 用户选了什么 / 从哪挪到哪 / 挪了多少 / 复检过没过。别的记录一律 `null`。
     pub relocation: Option<serde_json::Value>,
+    /// **无稀疏层擦料塔记录**（`_meta.json` 顶层 `noSparseTower`）——
+    /// 开关关着 / 旧记录一律 `null`。
+    pub no_sparse_tower: Option<serde_json::Value>,
     /// 这一趟的警告，**按现在这套语言说**（2026-11-09）。
     ///
     /// 记录里存的是指代（`warningRefs`：键 + 参数），不是句子 —— 切了语言再翻
@@ -564,6 +567,7 @@ fn detail_of(summary: ReportSummary, meta: &serde_json::Value) -> ReportDetail {
         model_map: meta.get("modelMap").cloned(),
         boundary: meta.get("boundary").cloned(),
         relocation: meta.get("relocation").cloned(),
+        no_sparse_tower: meta.get("noSparseTower").cloned(),
         invocation: meta.get("invocation").cloned(),
         preset_path: str_at("presetPath"),
         gcode_path: str_at("gcodePath"),

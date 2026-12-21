@@ -220,6 +220,7 @@ pub fn build(
     ir.tower.custom_layer_height =
         normalize_tower_custom_layer_height(&cfg.wiping.tower_custom_layer_height).to_string();
     ir.tower.smooth_transition = cfg.wiping.tower_smooth_transition;
+    ir.tower.no_sparse_layers = cfg.wiping.tower_no_sparse_layers;
     let mut tower_wipe_mode = cfg.wiping.tower_wipe_mode.clone();
     if tower_wipe_mode.is_empty() {
         tower_wipe_mode = reg_string(&defaults, "TowerWipeMode", "auto");

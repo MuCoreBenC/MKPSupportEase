@@ -78,6 +78,8 @@ import {
 import type { ProgressEstimate, ProgressPoint } from './progressEstimate'
 import type { PostProcessRunView } from './usePostProcessRun'
 import { RelocateMaps, RelocateNote } from './RelocatePanel'
+import CompactTowerBoards from '../report/CompactTowerBoards'
+import CompactTowerNote from './CompactTowerPanel'
 import MaterialMismatchNote from './MaterialMismatchNote'
 import s from './PostProcessModal.module.css'
 
@@ -1725,6 +1727,20 @@ export default function PostProcessModal({
     run.question.questionKind === 'tower-relocation' &&
     run.question.geo?.collision != null
 
+  /** **无稀疏层碰撞那一问**：独立问句类型 + 独立图示载荷（不混旧 `geo`） */
+  const isAskingCompact =
+    showAsk &&
+    run.question !== null &&
+    run.question.questionKind === 'no-sparse-tower' &&
+    run.question.compact?.collision != null
+
+  /** **无稀疏层碰撞失败**：记录里带着碰撞事实（与旧 `E_GCODE_COLLISION_001` 分开） */
+  const isCompactFail =
+    finished !== null &&
+    !finished.ok &&
+    !finished.cancelled &&
+    finished.noSparseTower?.collision != null
+
   /**
    * **这一趟挪塔的账**（2026-11-04）：问句带着的那份，或者结算消息带回来的那份。
    *
@@ -1823,11 +1839,13 @@ export default function PostProcessModal({
   const warnPages: PageTab[] = hasNotice ? ['warn'] : []
   const pages: PageTab[] = isBoundaryFail
     ? [...materialPages, 'note', 'fail', ...warnPages]
-    : isCollisionFail
-      ? [...materialPages, 'fail', 'note', ...warnPages]
+    : isCompactFail
+      ? [...materialPages, 'note', 'fail', ...warnPages]
+      : isCollisionFail
+        ? [...materialPages, 'fail', 'note', ...warnPages]
       : isDebugResult
         ? [...materialPages, 'note', 'facts', ...warnPages]
-        : showsRelocateMaps
+        : showsRelocateMaps || isAskingCompact
           ? [...materialPages, 'facts', 'note', ...warnPages]
           : hasMaterialNotice
             ? ['facts', 'materialNote', ...warnPages]
@@ -1842,7 +1860,7 @@ export default function PostProcessModal({
    *   那一屏因此**不摆翻页钮**（摆了也翻不动，见页脚那段）。
    *   别的屏一律按 `pageTab`（默认 `facts` = 信息）。
    */
-  const wantTab: PageTab = isAskingRelocate
+  const wantTab: PageTab = isAskingRelocate || isAskingCompact
     ? 'note'
     : isDebug
       ? debugFactsOpen ? 'facts' : 'note'
@@ -1984,7 +2002,11 @@ export default function PostProcessModal({
      * 容器、高度跟 hero 那一带对齐），文案挪到下面"原本两栏事实"的位置（可翻页，
      * 见下面的 `pageTab`）。几何没带出来（旧钩子 / 解析丢格）就退回三行字。
      */
-    lead = isAskingRelocate ? (
+    lead = isAskingCompact ? (
+      <div className={s.compactMapsLead} key="compactAskMaps">
+        <CompactTowerBoards facts={run.question.compact!.collision} compact />
+      </div>
+    ) : isAskingRelocate ? (
       <RelocateMaps
         question={run.question}
         record={movedRelocation}
@@ -2141,7 +2163,13 @@ export default function PostProcessModal({
        * ★ 没有几何（不是撞塔 / 老回执）⇒ 说明页仍是红卡，不许摆两张空板。
        */
       lead =
-        activeTab === 'note' && finished.geo != null ? (
+        activeTab === 'note' && finished.noSparseTower?.collision != null ? (
+          <div ref={leadBoxRef} className={s.leadSlot} key="leadCompactMaps">
+            <div className={s.compactMapsLead}>
+              <CompactTowerBoards facts={finished.noSparseTower.collision} compact />
+            </div>
+          </div>
+        ) : activeTab === 'note' && finished.geo != null ? (
           <div ref={leadBoxRef} className={s.leadSlot} key="leadFailMaps">
             <RelocateMaps
               question={null}
@@ -2189,7 +2217,14 @@ export default function PostProcessModal({
     )
 
   /* 一页一个正文，页表决定翻页顺序；新增页只在 pageBodies 里加一条 */
-  const failureNote: ReactNode = isAskingRelocate && run.question !== null ? (
+  const failureNote: ReactNode = isAskingCompact && run.question !== null ? (
+    <CompactTowerNote
+      question={run.question}
+      countdown={countdownText(run.question.deadlineUnixMs)}
+    />
+  ) : isCompactFail && finished != null && finished.noSparseTower != null ? (
+    <CompactTowerNote record={finished.noSparseTower} />
+  ) : isAskingRelocate && run.question !== null ? (
     <RelocateNote
       question={run.question}
       countdown={countdownText(run.question.deadlineUnixMs)}
@@ -2283,7 +2318,7 @@ export default function PostProcessModal({
                 tip={tr('postproc.page.current', { page: tr(debugToggle.label) })}
                 onClick={() => setDebugFactsOpen((open) => !open)}
               />
-            ) : pages.length > 1 && nextTab !== null && !isAskingRelocate ? (
+            ) : pages.length > 1 && nextTab !== null && !isAskingRelocate && !isAskingCompact ? (
               <PageToggle
                 label={tr(tabMeta[activeTab].label)}
                 ariaLabel={tr('postproc.page.current', { page: tr(tabMeta[activeTab].label) })}
