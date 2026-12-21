@@ -755,6 +755,87 @@ fn support_balcony_builds_steps_and_wipes_on_top() {
     assert!(!closed_text.contains(";Support purge landing"));
 }
 
+fn with_support_lead_in(gcode: &str) -> String {
+    let mut out = String::new();
+    let mut cur_z = 0.0_f64;
+    for line in gcode.lines() {
+        if let Some(rest) = line.trim().strip_prefix("G1 Z")
+            && let Ok(z) = rest
+                .split_whitespace()
+                .next()
+                .unwrap_or(rest)
+                .parse::<f64>()
+        {
+            cur_z = z;
+        }
+        if line.trim() == "; FEATURE: Support body" {
+            let safe = cur_z + 0.4;
+            out.push_str(&format!(
+                "G1 E-.4 F1800\nM204 S10000\nG17\nG3 Z{safe:.1} I.1 J.1 P1 F42000\nG1 X90 Y90 Z{safe:.1}\nG1 Z{cur_z:.1}\nG1 E.4 F1800\n"
+            ));
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
+#[test]
+fn support_balcony_inserts_before_support_lead_in() {
+    let gcode = with_support_lead_in(&support_purge_gcode());
+    let mut ir = config_ir();
+    ir.tower.no_sparse_support_purge = true;
+    let res = run_with_ir("purge-lead-in", ir, &gcode, TowerRelocateModeIr::Auto)
+        .expect("自动档应找到安全位置");
+    let text = std::fs::read_to_string(&res.output_path).expect("读输出");
+    let start = text.find("; Z_HEIGHT: 0.2").expect("首层");
+    let end = text[start..]
+        .find("; CHANGE_LAYER")
+        .map(|i| start + i)
+        .unwrap_or(text.len());
+    let seg = &text[start..end];
+    let lines: Vec<&str> = seg.lines().collect();
+    let block_start = lines
+        .iter()
+        .position(|l| *l == ";Support balcony step")
+        .expect("首层应有台阶块");
+    let block_end = lines[block_start..]
+        .iter()
+        .position(|l| l.starts_with("G92 E"))
+        .map(|i| block_start + i)
+        .expect("台阶块应以 G92 E 收尾");
+    assert_eq!(
+        lines[block_start + 2],
+        "G1 E-.4 F1800",
+        "台阶块应沿用原支撑接近段的回抽量"
+    );
+    assert!(
+        lines[block_start..block_end].contains(&"G1 E.4 F1800"),
+        "台阶块内应用同等恢复挤出量再打印"
+    );
+    assert!(
+        !lines[..block_start]
+            .iter()
+            .any(|l| l.contains("G1 X90 Y90 Z0.6")),
+        "支撑接近走线应被移到台阶块之后：{lines:?}"
+    );
+    let lead: Vec<&str> = lines[block_end + 1..block_end + 8].to_vec();
+    assert_eq!(
+        lead,
+        vec![
+            "G1 E-.4 F1800",
+            "M204 S10000",
+            "G17",
+            "G3 Z0.6 I.1 J.1 P1 F42000",
+            "G1 X90 Y90 Z0.6",
+            "G1 Z0.2",
+            "G1 E.4 F1800",
+        ],
+        "被移出的接近段应原样接在台阶块后、原 FEATURE 前"
+    );
+    assert_eq!(lines[block_end + 8], "; FEATURE: Support body");
+}
+
 #[test]
 fn support_balcony_also_accepts_bambu_support_feature() {
     // Bambu 官方无稀疏层输出把支撑体写成 `FEATURE: Support`（不是 Support body）；

@@ -140,10 +140,108 @@ fn last_xy_from_recent(recent: &VecDeque<String>) -> Option<[f64; 2]> {
     None
 }
 
+const SUPPORT_LEAD_IN_SCAN_LIMIT: usize = 24;
+
+fn is_pure_e_line(t: &str) -> Option<f64> {
+    let starts = t.starts_with("G1 E") || t.starts_with("G1E");
+    if starts && !t.contains('X') && !t.contains('Y') {
+        return crate::gcode::get_e_value(t);
+    }
+    None
+}
+
+fn is_support_lead_in_line(line: &str) -> bool {
+    let t = line.trim();
+    if t.is_empty() || t.starts_with(';') {
+        return false;
+    }
+    if t.starts_with("M204 ") || t == "G17" {
+        return true;
+    }
+    if is_pure_e_line(t).is_some() {
+        return true;
+    }
+    if t.starts_with("G3 Z") || t.starts_with("G3Z") {
+        return true;
+    }
+    if (t.starts_with("G1 Z")
+        || t.starts_with("G1Z")
+        || t.starts_with("G0 Z")
+        || t.starts_with("G0Z"))
+        && !t.contains('X')
+        && !t.contains('Y')
+    {
+        return true;
+    }
+    if (t.starts_with("G1 X") || t.starts_with("G1X"))
+        && !t.contains('E')
+        && (t.contains(" Z") || t.contains("Z"))
+    {
+        return true;
+    }
+    false
+}
+
+/// 新支撑特征前往往已经写出了接近走线（回抽/M204/G17/G3 Z 抬升/横移/降 Z/恢复挤出）。
+/// 把这段尾部从输出里拿出来，等阳台台阶写完后再原样补回，避免“先到支撑起点干点一下、
+/// 又离开去画小阳台、最后再回来打印”。
+fn take_support_lead_in(ctx: &mut Ctx) -> Vec<String> {
+    let mut count = 0usize;
+    let mut has_retract = false;
+    let mut has_travel = false;
+    for line in ctx.sink.lines.iter().rev().take(SUPPORT_LEAD_IN_SCAN_LIMIT) {
+        if !is_support_lead_in_line(line) {
+            break;
+        }
+        let t = line.trim();
+        if is_pure_e_line(t).is_some_and(|e| e < -1e-4) {
+            has_retract = true;
+        }
+        if (t.starts_with("G1 X") || t.starts_with("G1X")) && t.contains('Z') {
+            has_travel = true;
+        }
+        count += 1;
+    }
+    if count == 0 || !has_retract || !has_travel {
+        return Vec::new();
+    }
+    let popped = ctx.sink.lines.split_off(ctx.sink.lines.len() - count);
+    let recent_n = count.min(ctx.recent_lines.len());
+    for _ in 0..recent_n {
+        ctx.recent_lines.pop_back();
+    }
+    popped
+}
+
+/// 从被移走的支撑接近段里取切片器的回抽/恢复挤出两行，供阳台块内部抬 Z 空走时沿用。
+fn lead_in_retract_pair(lines: &[String]) -> Option<(String, String)> {
+    let mut retract: Option<(f64, String)> = None;
+    let mut unretract: Option<(f64, String)> = None;
+    for line in lines {
+        let t = line.trim();
+        if let Some(e) = is_pure_e_line(t) {
+            if e < -1e-4 && retract.is_none() {
+                retract = Some((e, line.clone()));
+            } else if e > 1e-4 && unretract.is_none() {
+                unretract = Some((e, line.clone()));
+            }
+        }
+    }
+    match (retract, unretract) {
+        (Some((r, rs)), Some((u, us))) if (r + u).abs() < 1e-4 => Some((rs, us)),
+        _ => None,
+    }
+}
+
 /// 在某层 `; FEATURE: Support` 之前插入小阳台台阶：每层从支撑体内部起笔，沿外法线
 /// 打印 1、2、3… 条并排径向短臂，外侧两臂在外端用沿墙短线封口成 U 形（内侧臂补齐为肋）；
 /// 结束后回到原特征起点并恢复回抽/E 坐标，原行随后照原顺序写出。
-fn write_balcony_steps(ctx: &mut Ctx, steps: &[support_wipe::BalconyStep]) {
+fn write_balcony_steps(
+    ctx: &mut Ctx,
+    steps: &[support_wipe::BalconyStep],
+    retract: Option<&str>,
+    unretract: Option<&str>,
+) {
     if steps.is_empty() {
         return;
     }
@@ -162,9 +260,15 @@ fn write_balcony_steps(ctx: &mut Ctx, steps: &[support_wipe::BalconyStep]) {
     let safe_z = layer_z + safe_offset;
     let travel_s = format_speed(travel_f);
     let print_s = format_speed(print_f);
+    let retract_line = retract
+        .map(str::to_string)
+        .unwrap_or_else(support_wipe::retract_line);
+    let unretract_line = unretract
+        .map(str::to_string)
+        .unwrap_or_else(support_wipe::unretract_line);
     ctx.write_line(";Support balcony step");
     ctx.write_line("; FEATURE: Support body");
-    ctx.write_line(&support_wipe::retract_line());
+    ctx.write_line(&retract_line);
     ctx.write_line(&format!("G1 Z{} F{}", format_z(safe_z), travel_s));
     for step in steps {
         let p = step.point;
@@ -211,7 +315,7 @@ fn write_balcony_steps(ctx: &mut Ctx, steps: &[support_wipe::BalconyStep]) {
             travel_s
         ));
         ctx.write_line(&format!("G1 Z{} F{}", format_z(step.layer_z), travel_s));
-        ctx.write_line(&support_wipe::unretract_line());
+        ctx.write_line(&unretract_line);
         for (idx, sub) in subpaths.iter().enumerate() {
             if idx > 0 {
                 let Some(start) = sub.first() else {
@@ -238,7 +342,7 @@ fn write_balcony_steps(ctx: &mut Ctx, steps: &[support_wipe::BalconyStep]) {
                 ));
             }
         }
-        ctx.write_line(&support_wipe::retract_line());
+        ctx.write_line(&retract_line);
         ctx.write_line(&format!("G1 Z{} F{}", format_z(safe_z), travel_s));
     }
     ctx.write_line(&format!(
@@ -248,7 +352,7 @@ fn write_balcony_steps(ctx: &mut Ctx, steps: &[support_wipe::BalconyStep]) {
         travel_s
     ));
     ctx.write_line(&format!("G1 Z{} F{}", format_z(layer_z), travel_s));
-    ctx.write_line(&support_wipe::unretract_line());
+    ctx.write_line(&unretract_line);
     ctx.write_line(&format!("G92 E{}", crate::gcode::format_e_value(saved_e)));
 }
 
@@ -2279,7 +2383,17 @@ pub fn second_pass_with_schedule(
             {
                 let key = support_wipe::z_key(ctx.current_layer_height);
                 if let Some(steps) = ctx.balcony_steps.remove(&key) {
-                    write_balcony_steps(&mut ctx, &steps);
+                    let lead_in = take_support_lead_in(&mut ctx);
+                    let retract_pair = lead_in_retract_pair(&lead_in);
+                    write_balcony_steps(
+                        &mut ctx,
+                        &steps,
+                        retract_pair.as_ref().map(|(r, _)| r.as_str()),
+                        retract_pair.as_ref().map(|(_, u)| u.as_str()),
+                    );
+                    for line in &lead_in {
+                        ctx.write_line(line);
+                    }
                 }
             }
             ctx.write_line_owned(out_line);
