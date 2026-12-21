@@ -83,6 +83,45 @@ pub fn display_stamp(now: OffsetDateTime) -> String {
     now.format(fmt).unwrap_or_default()
 }
 
+/// 同一份 G-code 多次切片的**短尾号**（4 位大写字母/数字，36^4 ≈ 168 万种）。
+///
+/// 同一个模型反复切片时切片器临时文件名相同（如 `.51968.14.gcode`），报告列表与
+/// 后处理窗口都会重名、无法对照日志/归档。用本次开始时刻的纳秒做一次混合散列，
+/// 取 4 位 base36；同一趟的 Hello / 归档记录 / 报告摘要都用同一个值。
+pub fn run_tag_at(now: OffsetDateTime) -> String {
+    const ALPHABET: &[u8; 36] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    let mut x = now.unix_timestamp_nanos() as u64;
+    x ^= x >> 33;
+    x = x.wrapping_mul(0xff51afd7ed558ccd);
+    x ^= x >> 33;
+    x = x.wrapping_mul(0xc4ceb9fe1a85ec53);
+    x ^= x >> 33;
+    let mut v = x % 1_679_616; // 36^4
+    let mut out = [b'0'; 4];
+    for slot in out.iter_mut().rev() {
+        *slot = ALPHABET[(v % 36) as usize];
+        v /= 36;
+    }
+    out.iter().map(|&b| b as char).collect()
+}
+
+/// 给输入文件名加短尾号：`.51968.14.gcode` → `.51968.14-7K2Q.gcode`。
+///
+/// 尾号加在扩展名之前（不改扩展名，仍是合法的 `.gcode` 显示名）；原临时文件路径不动。
+pub fn display_gcode_name(input: &Path, tag: &str) -> String {
+    let name = input
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if name.is_empty() || tag.is_empty() {
+        return name;
+    }
+    match name.rfind('.') {
+        Some(dot) if dot > 0 => format!("{}-{}{}", &name[..dot], tag, &name[dot..]),
+        _ => format!("{name}-{tag}"),
+    }
+}
+
 /// 三件套的公共前缀（**纯函数**，判据直接咬它）：
 /// `<history_root>/<YYYY-MM-DD>/<剔点原名>_<YYYYMMDD_HHMMSS>`。
 pub fn base_path(history_root: &Path, input: &Path, now: OffsetDateTime) -> PathBuf {
@@ -863,6 +902,10 @@ pub struct Meta {
     pub machine_type: String,
     pub preset_path: String,
     pub gcode_path: String,
+    /// **报告/窗口里显示的 G-code 名**：原名末尾加 4 位短尾号（`.51968.14-7K2Q.gcode`）。
+    /// 旧记录没有这一格 ⇒ 读口退回 `gcodePath` 的文件名（原样不改）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gcode_display_name: Option<String>,
     /// **3MF 模型名**（`帕姆.3mf` → `帕姆`）—— 钩子在 G-code 还在切片器临时目录里时
     /// 从旁边的 `origin.txt` / 同名 zip / `_temp_1.config` 取（三级兜底，见
     /// `postprocess::gcode::model_name`），过了那一刻就永远拿不到了。
@@ -2226,6 +2269,7 @@ mod tests {
             machine_type: "A1".into(),
             preset_path: "/p/A1-fastv3.3.toml".into(),
             gcode_path: "/tmp/.63288.1.gcode".into(),
+            gcode_display_name: None,
             model_name: Some("帕姆".into()),
             slicer_pid: Some(4242),
             build: Some("client · abc1234 · 编译于 2026-11-08 11:10:23 +08:00".into()),
@@ -2472,6 +2516,31 @@ mod tests {
         assert_eq!(display_stamp(now), "2026-10-09 22:08:51");
     }
 
+    /// 显示名短尾号：4 位大写字母/数字；同一模型两次切片尾号不同；加在扩展名前。
+    #[test]
+    fn display_gcode_name_gets_a_short_unique_tag() {
+        let a = datetime!(2026-12-21 12:58:51 +8);
+        let b = a + time::Duration::milliseconds(137);
+        let ta = run_tag_at(a);
+        let tb = run_tag_at(b);
+        assert_eq!(ta.len(), 4);
+        assert!(ta
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit()));
+        assert_ne!(ta, tb, "相邻两次切片的尾号必须不同");
+
+        assert_eq!(
+            display_gcode_name(Path::new("/tmp/.51968.14.gcode"), "7K2Q"),
+            ".51968.14-7K2Q.gcode"
+        );
+        assert_eq!(
+            display_gcode_name(Path::new("plain.gcode"), "A0BC"),
+            "plain-A0BC.gcode"
+        );
+        assert_eq!(display_gcode_name(Path::new("noext"), "A0BC"), "noext-A0BC");
+        assert_eq!(display_gcode_name(Path::new(""), "A0BC"), "");
+    }
+
     /// 记录写盘后能被读回来（原子写的闭环）。
     #[test]
     fn write_meta_round_trips() {
@@ -2487,6 +2556,7 @@ mod tests {
             machine_type: String::new(),
             preset_path: String::new(),
             gcode_path: "/tmp/x.gcode".into(),
+            gcode_display_name: None,
             // 三级兜底都没拿到 ⇒ 落 null（**不是缺键**：报告页读口按同一把尺子取它）
             model_name: None,
             slicer_pid: Some(99),

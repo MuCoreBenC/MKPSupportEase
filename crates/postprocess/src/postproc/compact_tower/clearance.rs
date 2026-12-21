@@ -182,15 +182,17 @@ pub fn parse_header_clearance(lines: &[String], ir: &Ir) -> Result<CompactCleara
     let mut z_hop: Option<f64> = None;
     let mut lift_height: Option<f64> = None;
 
-    for (i, raw) in lines.iter().enumerate() {
-        if i > 250 {
-            break;
-        }
+    for raw in lines {
         let s = raw.trim();
-        if !s.starts_with(';') {
+        if s.is_empty() {
             continue;
         }
-        if s.contains("config_block_end") {
+        if !s.starts_with(';') {
+            // 头部的 HEADER / CONFIG 块都是注释；碰到第一行实体 G-code 即止。
+            break;
+        }
+        let lower = s.to_ascii_lowercase();
+        if lower.contains("config_block_end") || lower.contains("executable_block_start") {
             break;
         }
         if dist_to_rod.is_none() {
@@ -269,18 +271,26 @@ pub fn parse_header_clearance(lines: &[String], ir: &Ir) -> Result<CompactCleara
 }
 
 fn header_f64(line: &str, key: &str) -> Option<f64> {
-    let rest = line.strip_prefix(';')?.trim_start();
-    let rest = rest.strip_prefix(key)?;
-    let rest = rest.trim_start().strip_prefix('=')?;
+    let rest = header_value(line, key)?;
     rest.trim().parse::<f64>().ok()
 }
 
-fn header_f64_list_max(line: &str, key: &str) -> Option<f64> {
+/// 头部 `; key = value` 的取值：键名必须精确命中，不能把 `z_hop_types` 当成 `z_hop`。
+fn header_value<'a>(line: &'a str, key: &str) -> Option<&'a str> {
     let rest = line.strip_prefix(';')?.trim_start();
     let rest = rest.strip_prefix(key)?;
+    let next = rest.chars().next()?;
+    if next != '=' && !next.is_whitespace() {
+        return None;
+    }
     let rest = rest.trim_start().strip_prefix('=')?;
+    Some(rest.trim())
+}
+
+fn header_f64_list_max(line: &str, key: &str) -> Option<f64> {
+    let rest = header_value(line, key)?;
     let mut best: Option<f64> = None;
-    for tok in rest.trim().split(',') {
+    for tok in rest.split(',') {
         if let Ok(v) = tok.trim().parse::<f64>() {
             best = Some(match best {
                 Some(b) => b.max(v),

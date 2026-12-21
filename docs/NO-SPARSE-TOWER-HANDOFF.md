@@ -17,8 +17,8 @@
   - 撞了之后按现有「智能塔位置」三档处理：`off` 停下、`auto` 自动挪塔、`ask` 先问；
     挪塔候选必须同时通过新净空规则与原版约束（占用格 / 可摆放区 / 禁区）复检；无安全位置或复检仍撞就停下。
   - 失败 / 询问都走独立通道与新文案码，并带 `noSparseTower` 记录进入 `_meta.json` 与报告页。
-- 图示：报告页与失败/询问弹窗各有一组**独立分组**的两幅图（俯视图 + 高度剖视图），
-  专属配色为琥珀橙 / 青 / 紫，与旧碰撞红色体系分开。
+- 图示：报告页与失败/询问弹窗各有一组**独立分组**的三视角图（俯视图 / 侧面高度剖视 / 高度对比卡），
+  沿用现有报告页与 `CollisionMap` 的配色（板绿、塔琥珀、模型灰、碰撞红），可点击放大。
 
 ## 2. 上游参考（2026-12-21 浅克隆到 `.scratch/upstream/`，不提交）
 
@@ -38,8 +38,9 @@
 
 - `crates/postprocess/src/postproc/compact_tower/`
   - `schedule.rs`：门控（开关、`use_towers`、校准、按层、平滑延时摄影 `timelapse_type=1`、包裹检测、
-    无涂胶事件）与纯规划；一层一记录，保留层用 `tower::plan::plan_layer` 从上一压缩塔顶长到
-    “上一塔顶 + 本层层厚”（超 `tower_slice_bounds` 上限自动拆片）。
+    无涂胶事件；头部配置读到 `CONFIG_BLOCK_END` / `EXECUTABLE_BLOCK_START`（大小写都认）或第一行
+    实体 G-code 为止，不设固定 200 行上限）与纯规划；一层一记录，保留层用
+    `tower::plan::plan_layer` 从上一压缩塔顶长到“上一塔顶 + 本层层厚”（超 `tower_slice_bounds` 上限自动拆片）。
   - `clearance.rs`：从 G-code 头部读 6 项净空字段（`extruder_clearance_dist_to_rod`、
     `height_to_rod`、`height_to_lid`、`max_radius`、`nozzle_height`、`z_hop/-list`，缺一项报
     `E_NO_SPARSE_TOWER_001` 并列出缺失键）；按 1mm 栅格扫出每格已打印模型高度；在每个保留层
@@ -59,6 +60,15 @@
 - `crates/postprocess/src/pipeline/mod.rs`：pass1 之后、pass2 之前 `prepare_compact_tower` 做规划、
   严格碰撞检查与三档处理；新增 `process_with_ir_with_tower_asks` /
   `process_with_ir_deferred_print_time_with_tower_asks`（旧入口保持签名）。
+- 挪塔后坐标同步（`compact_tower::rebase_tower_anchors`）：`prepare_compact_tower` 接收可变
+  `pass1_lines`，实际挪塔且位移非零时，把每条 `;Prepare for next tower` 紧邻前的塔位定位 G1
+  （带 X/Y、无 E，保留原小数位与尾注）按 `(dx, dy)` 平移，并同步改写
+  `ir.state.bottom_glue_entries[].lines`。不挪塔或关闭开关时不走此分支（逐个字节不变）。
+  这样 pass2 的擦嘴移动从新塔位出发，不再产生跨热床长移动，回填分摊（`spread_extrude`）
+  也不会给跨床空驶挂上 `E`。
+- 擦嘴段特征上下文（`pass2/mod.rs`）：无稀疏层（`self.compact.is_some()`）时，回塔擦嘴
+  段前写 `; FEATURE: Inner wall`（与塔片同档内墙色），段尾恢复 `slicer_feature`；
+  关闭开关时不进入此分支。Bambu 预览不再按上一层模型特征（每层不同）给擦嘴挤出线上色。
 - 错误码与文案：`crates/postprocess/messages.toml` 新增
   `E_NO_SPARSE_TOWER_001/002/003`、`Q_NO_SPARSE_TOWER_001`、
   `N_NO_SPARSE_TOWER_001/002`、`W_NO_SPARSE_TOWER_001/002/003`。
@@ -73,21 +83,77 @@
 - `hook.rs`：`ChannelCompactAsk` 实现 `CompactTowerAsk`；失败按记录映射
   `W_NO_SPARSE_TOWER_001/002/003`；成功消息使用 `N_NO_SPARSE_TOWER_*`。
 - `archive.rs` / `ipc/report.rs` / `contract.ts`：`noSparseTower` 透传到报告。
-- 图示：
-  - `src/app/report/CompactTowerBoards.tsx`：俯视图（模型轮廓、塔体/包络、喷嘴圈、工具头圈、
-    X 杆扫掠带、越界区、冲突点）+ 高度剖视图（模型高度、压缩塔顶曲线、喷嘴/杆危险线、碰撞层）。
-  - `PageReport.tsx` 新增独立分组 `no-sparse`；`PostProcessModal.tsx` 新增无稀疏层问句/失败分支，
-    失败默认落在说明页直接展示两幅图；`CompactTowerPanel.tsx` 负责说明与倒计时。
+- 图示（三视角、可点击放大）：
+  - `src/app/report/plateWorld.ts`：从 `CollisionMap.tsx` 抽出的打印板规格查询与缓存
+    （`plateWorldOnce` / `useMachinePlate`，按机型 `defaultPlateId` 取 `Plate`，认数据源代次）；
+    `CollisionMap.tsx` 改为复用，渲染行为不变。
+  - `src/app/report/CompactTowerTopView.tsx`：俯视图 —— 打印板 `Plate` SVG 轮廓为底（含板体轮廓、
+    边缘余量环、网格；无板规格退回圆角矩形热床），叠加 X 杆扫掠带、模型真实轮廓、越界模型区、
+    工具头/喷嘴净空圈、塔足迹与真实塔形（`TowerCoreSvg`，缺塔形参数回退琥珀矩形）、冲突点；
+    有 `relocation` 时画原塔位虚框、新塔位与旧→新箭头；询问屏画建议塔位虚框与箭头。
+  - `src/app/report/CompactTowerSideView.tsx`：侧面高度剖视 —— 面向普通用户：床面基线、
+    压缩塔块、模型块、降到塔顶的喷嘴示意、X 杆允许线、上盖净空线、允许上升线/实际高出标注、
+    碰撞层文字；高度轴只留 0 / 塔顶 / 模型顶三个刻度。
+  - `src/app/report/CompactTowerCompareView.tsx`：高度对比卡 —— 大号数字与对比条展示
+    「允许上升 vs 实际高出」，一句人话结论与碰撞部件/层号，列出本机四项净空参数。
+  - `CompactTowerBoards.tsx`：三视角容器，每幅图包在按钮里点击打开 `ZoomLayer`
+    （`createPortal` 到 body；弹窗内 `elevated` 压过模态框；滚轮/捏合缩放、拖动、Esc 关闭），
+    每幅图独立图例，支持 `compact` 缩略图档；报告页与询问/失败弹窗共用。
+  - `PageReport.tsx` 的 `no-sparse` 分组传 `machineType` / `record` / `snapshot`；
+    `PostProcessModal.tsx` 询问/失败屏传 `machineType` 与 `record`（询问屏另传 `candidate`），
+    失败默认落在说明页直接展示三视角图；`CompactTowerPanel.tsx` 说明页补通俗解释与本机净空表。
+  - 配色沿用现有报告页/`CollisionMap` 体系：板绿底描边、塔琥珀、模型中性灰、碰撞红、
+    X 杆扫掠带低饱和青蓝、净空圈灰紫虚线；全部走 CSS 变量，适配浅色/深色。
+  - 文案：`src/i18n/{zh-CN,zh-TW,en,ja}.ts` 新增视图标题、图例、通俗标注、净空、放大按钮四语；
+    `src/dev/ppScenes.ts` 与 `src/api/mock.ts` 更新 `?pp=compact-ask` / `?pp=compact-fail` 场景。
 - 参数：`presets/registry/param_registry.toml`、`presets/layout_schema.toml`、
   `crates/preset/src/{model,build,validate,write}.rs`、IR `TowerIr.no_sparse_layers`（serde 默认 false）；
   产物由 `npm run presets -- generate --all` 重新生成（随包预设、测试夹具、交付快照、mock 注册表同步）。
 - 开发预览：`?pp=compact-ask` / `?pp=compact-fail`（`src/dev/ppScenes.ts`、`src/api/mock.ts`）；
   `scripts/probes/pp-modal-height.mjs` 已加入两屏等高校验清单。
 
-## 4. 验证记录
+## 4. 机型与净空（官方调研）
 
-- `cargo test -p mkpse-postprocess --test compact_tower` → 6 passed。
-- `cargo test -p mkpse-postprocess --test pipeline_compact_tower` → 5 passed（关档停下、自动挪塔、询问挪塔/拒绝）。
+调研日期：2026-12-21。对象是 Bambu Studio 的 No sparse layers（无稀疏层擦料塔）与
+OrcaSlicer 的 Extruder Clearance。
+
+- [Bambu Studio 2.8.2.60 版本说明](https://wiki.bambulab.com/zh/software/bambu-studio/release/release-note-2-8-2-60)
+  （英文：[Public Release Note](https://wiki.bambulab.com/en/software/bambu-studio/release/release-note-2-8-2-60)）：
+  只在开发者模式里把它列为实验性选项，说明该功能要求擦料塔与模型保持合适的相对位置，
+  回模型时更长的 Z 轴移动可能增加渗料或拉丝。**全文没有 P1/P2 等机型的禁用列表、
+  固件门槛或“模型超过 X mm 禁用”的高度阈值。**
+- [OrcaSlicer Wiki · Extruder Clearance](https://www.orcaslicer.com/wiki/printer_settings/basic%20information/printer_basic_information_extruder_clearance)：
+  明确 `extruder_clearance_dist_to_rod` 同时决定逐件打印的安全距与**无稀疏层擦料塔的
+  X 杆扫掠带**；`extruder_clearance_height_to_rod` / `extruder_clearance_height_to_lid` /
+  `extruder_clearance_max_radius` / `nozzle_height` 是机型自身的净空参数。
+- 官方机型配置值示例（`height_to_lid` / `height_to_rod` / `max_radius` / `dist_to_rod`）：
+
+| 机型 | 上盖净空 | X 杆净空 | 工具头最大半径 | 杆距 |
+| --- | --- | --- | --- | --- |
+| P1P / P1S / X1C（继承父配置） | 90 mm | 见继承档 | 68 mm | 见继承档 |
+| P2S | 141.5 mm | 32.5 mm | 72 mm | 36.5 mm |
+| A1 | 256 mm | 25 mm | 73 mm | 56.5 mm |
+| A1 mini | 180 mm | — | — | — |
+| H2D | 201 mm | 47.4 mm | 96 mm | 50 mm |
+
+- 结论：**没有官方“P1/P2 超过某高度就禁用无稀疏层”的规定。** 本功能判定碰撞时
+  直接读 G-code 头部的 `extruder_clearance_*` / `nozzle_height`（缺项报
+  `E_NO_SPARSE_TOWER_001`），按各机型实际净空逐层判；封闭机型（P1P/P1S/X1C 等）
+  盖板与工具头净空更小、更容易被判为碰撞，因此触发挪塔/停下，而不是被硬性禁用。
+- 界面做法（不修改预设源 / 注册表，避免不必要的发布链变动）：
+  - 侧面剖视图与高度对比卡显示本机四项净空（上盖净空 / X 杆净空 / 工具头半径 / 喷嘴高度）；
+  - `CompactTowerPanel` 说明页补通俗解释与净空表；
+  - 净空表下用一句提示说明「P1P / P1S / X1C 等封闭机型净空更小，更容易被判为碰撞」。
+  - 示例（`?pp=compact-fail` 的 mock 与 A1 档）：允许上升 4.76 mm、实际高出 103.30 mm，
+    第 653 层（Z 139.4 mm）撞工具头。
+
+## 5. 验证记录
+
+- `cargo test -p mkpse-postprocess --test compact_tower` → 10 passed（含 `rebase_tower_anchors`
+  坐标重定位：双轴/单轴、小数位与注释保留、带 E 不动、缺标记、零位移、底涂块列表）。
+- `cargo test -p mkpse-postprocess --test pipeline_compact_tower` → 6 passed（关档停下、自动挪塔、
+  询问挪塔/拒绝；新增自动挪塔后每条 `;Prepare for next tower` 前锚点落在新塔位附近、
+  全篇带 E 的 G1 无跨床长段、擦嘴段切塔特征并恢复切片器特征）。
 - `cargo test -p mkpse-postprocess --lib diag::` → 29 passed（新消息码/占位符/全语言）。
 - `cargo clippy -p mkpse-postprocess --all-targets -- -D warnings`、`mkpse-preset`、`mkp-support-ease` 通过。
 - 原版回归：`golden_g2`、`pipeline_tower_ask`、`glue_refill`（默认关逐字节）通过；
@@ -102,6 +168,13 @@
   `check-data-spaces`、`check-copy`、`check:policy`、`vitest run src/app/report src/app/postprocess src/api` 通过。
   全仓 `npm run lint` 在既有 `src/app/settings/BackupModal.module.css` 的重复选择器处被 stylelint 挡住（非本功能改动）。
 - 弹窗等高探针：`scripts/probes/pp-modal-height.mjs` 已加入 `compact-ask` / `compact-fail`；
-  `compact-fail` 的标题按真实弹窗改为「后处理结果」（此前探针一直等「后处理进度」而超时）。
+  `compact-fail` 的标题按真实弹窗改为「后处理结果」。
   浅色 1200 与深色 1080 两档实测：`result` / `relocate` / `compact-ask` / `compact-fail` 均为 500×412，
-  等高不跳动；完整探针脚本仍需在有 dev server 的终端跑一遍收口。
+  等高不跳动。脚本当前整体退出码为 1，唯一失败项是 `relocate` 的 `slot-vs-facts`（gap 140），
+  属于旧「智能塔位置」挪塔弹窗的既有留空、与本功能无关（本次未改该屏）。
+- 图示放大层走查（dev server + playwright）：`?pp=compact-ask` 与 `?pp=compact-fail` 三幅图
+  逐个点击放大、滚轮缩放、Esc 收起均通过。走查发现放大层走 portal 到 body、不在 `.wrap` 里，
+  `--ct-*` 配色变量没落到 `.zoomed`，放大图里板/塔/模型退成默认黑色；已把 `.zoomed` 加进
+  配色变量的两档作用域（浅色 / 深色）。
+- 前端新增 `src/app/report/compactTower.test.ts`（`partKey` / `shiftOf` 纯判据 + 三视角与净空
+  文案四语非空与占位符一致）；`vitest run src/app/report src/app/postprocess src/api` 12 文件 72 条通过。

@@ -1003,6 +1003,16 @@ pub fn run(
     ui: UiLine<'_>,
 ) -> Result<Outcome, HookError> {
     let started = Instant::now();
+    /* 记账起点（本地时刻）：归档记录里的 `startedAt` 与显示名短尾号用同一个时刻，
+    这样 Hello（窗口右上角）、归档 meta、报告列表说的是同一个名字。 */
+    let started_at = crate::archive::now_local();
+    let run_tag = crate::archive::run_tag_at(started_at);
+    let gcode_display_name = crate::archive::display_gcode_name(&job.gcode, &run_tag);
+    tracing::info!(
+        gcode = %gcode_display_name,
+        tag = %run_tag,
+        "这一趟的显示名（报告列表 / 后处理窗口右上角 / 归档 meta 同一串）"
+    );
     /* 挪塔这一趟的记录（2026-10-18）：走到那一问才填；成功 / 失败都随归档落盘。
     声明放最前面 —— 早退的那几处（预设错 / 机型不匹配 / 校准超时）也要能传它。 */
     let mut relocation: Option<crate::archive::RelocationRecord> = None;
@@ -1023,7 +1033,7 @@ pub fn run(
         hello_sent = true;
         ui.send(crate::hook_ipc::FromHook::Hello {
             preset_name: file_name_of(&job.toml),
-            gcode_name: file_name_of(&job.gcode),
+            gcode_name: gcode_display_name.clone(),
             facts,
         });
     };
@@ -1054,10 +1064,6 @@ pub fn run(
             ));
         }
     };
-
-    // 记账起点（本地时刻）：归档记录里的 `startedAt`。读文件之后、干活之前 ——
-    // 口径是「这一趟从哪一刻开始」，不是进程启动时刻。
-    let started_at = crate::archive::now_local();
 
     // 归档第一笔：**原件先备份**。原地覆盖模式下原文件会被处理后的内容盖掉，
     // 这一笔是它唯一的副本。失败只降级成警告：产物优先（见 `crate::archive` 模块头）。
@@ -2196,6 +2202,10 @@ fn archive_success(
         machine_type: machine.to_string(),
         preset_path: job.toml.display().to_string(),
         gcode_path: job.gcode.display().to_string(),
+        gcode_display_name: Some(crate::archive::display_gcode_name(
+            &job.gcode,
+            &crate::archive::run_tag_at(started_at),
+        )),
         // 3MF 模型名：内核在 parse 步取的那一格（G-code 还在临时目录里时读的）。
         // 失败了也有 —— 见 `archive_failure`。
         model_name: done.header_facts.model_name.clone(),
@@ -2471,6 +2481,10 @@ fn archive_failure(
         machine_type: machine.to_string(),
         preset_path: job.toml.display().to_string(),
         gcode_path: job.gcode.display().to_string(),
+        gcode_display_name: Some(crate::archive::display_gcode_name(
+            &job.gcode,
+            &crate::archive::run_tag_at(started_at),
+        )),
         // 失败 / 取消没有 IR 终态（没有 `HeaderFacts`），模型名**单独取一次** ——
         // G-code 还在切片器临时目录里，这一格照样拿得到（列表里那条失败记录也该有它）。
         model_name: postprocess::gcode::model_name(&job.gcode),
@@ -4676,6 +4690,7 @@ mod tests {
         })
         .collect();
 
+        let started_at = time::OffsetDateTime::now_utc();
         let err = HookError::stopped(Reason::new(keys::MISMATCH_STOPPED));
         archive_failure(
             &Some(paths.clone()),
@@ -4684,7 +4699,7 @@ mod tests {
             &err,
             false,
             raw.len() as u64,
-            time::OffsetDateTime::now_utc(),
+            started_at,
             std::time::Instant::now(),
             pipeline,
             None,
@@ -4697,6 +4712,17 @@ mod tests {
 
         let text = std::fs::read_to_string(&paths.meta).expect("读回记录");
         let meta: serde_json::Value = serde_json::from_str(&text).expect("记录是 JSON");
+        let want_display =
+            crate::archive::display_gcode_name(&job.gcode, &crate::archive::run_tag_at(started_at));
+        assert_eq!(
+            meta["gcodeDisplayName"].as_str(),
+            Some(want_display.as_str()),
+            "归档里的显示名要与开场 Hello 用同一条尾号规则：{text}"
+        );
+        assert!(
+            want_display.ends_with(".gcode") && want_display.contains('-'),
+            "显示名保留扩展名并带短尾号：{want_display}"
+        );
 
         /* ① 切片那一组：开着跑之前就认定的四格 */
         assert_eq!(meta["detail"]["slicer"]["filamentType"], "PETG", "{text}");

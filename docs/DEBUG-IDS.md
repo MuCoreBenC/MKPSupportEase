@@ -36,7 +36,9 @@
 | `presets.compare.removecolumn` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | CompareModal | `src/app/presets/CompareModal.tsx` | 847 |
 | `presets.compare.save` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | CompareModal | `src/app/presets/CompareModal.tsx` | 1119 |
 | `presets.compare.undo` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | CompareModal | `src/app/presets/CompareModal.tsx` | 1090 |
-| `presets.page.select.compare` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PagePresets | `src/app/presets/PagePresets.tsx` | 4981 |
-| `report.compact.boards` | 处理结果报告与图示 | 报告 | CompactTowerBoards | `src/app/report/CompactTowerBoards.tsx` | 188 |
-| `report.compact.height` | 处理结果报告与图示 | 报告 | HeightChart | `src/app/report/CompactTowerBoards.tsx` | 140 |
-| `report.compact.top` | 处理结果报告与图示 | 报告 | TopMap | `src/app/report/CompactTowerBoards.tsx` | 83 |
+| `presets.page.select.compare` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PagePresets | `src/app/presets/PagePresets.tsx` | 4995 |
+| `report.compact.boards` | 处理结果报告与图示 | 报告 | CompactTowerBoards | `src/app/report/CompactTowerBoards.tsx` | 237 |
+| `report.compact.compare` | 处理结果报告与图示 | 报告 | CompactTowerBoards | `src/app/report/CompactTowerBoards.tsx` | 270 |
+| `report.compact.side` | 处理结果报告与图示 | 报告 | CompactTowerBoards | `src/app/report/CompactTowerBoards.tsx` | 260 |
+| `report.compact.top` | 处理结果报告与图示 | 报告 | CompactTowerBoards | `src/app/report/CompactTowerBoards.tsx` | 239 |
+| `report.compact.zoom` | 处理结果报告与图示 | 报告 | ZoomFigure | `src/app/report/CompactTowerBoards.tsx` | 91 |

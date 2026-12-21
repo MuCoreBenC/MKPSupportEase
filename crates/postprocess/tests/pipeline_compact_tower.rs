@@ -54,6 +54,7 @@ fn collide_gcode() -> String {
         if i == 5 || i == 45 {
             lines.push("; FEATURE: Support interface".into());
             lines.push(format!("G1 Z{z:.3}"));
+            lines.push("G1 X90 Y90".into());
             lines.push("G1 X90 Y90 E0.5".into());
             lines.push("G1 X110 Y90 E0.5".into());
             lines.push("G1 X110 Y110 E0.5".into());
@@ -62,6 +63,7 @@ fn collide_gcode() -> String {
         } else {
             lines.push("; FEATURE: Outer wall".into());
             lines.push(format!("G1 Z{z:.3}"));
+            lines.push("G1 X60 Y50".into());
             lines.push("G1 X60 Y50 E0.5".into());
             lines.push("G1 X62 Y50 E0.5".into());
         }
@@ -130,7 +132,7 @@ impl CompactTowerAsk for FakeAsk {
 fn default_off_switch_is_byte_identical_and_has_no_record() {
     let mut ir = config_ir();
     ir.tower.no_sparse_layers = false;
-    let input = std::env::temp_dir().join("mkpse-compact-off.gcode");
+    let input = std::env::temp_dir().join("mkpse-compact-off-switch-in.gcode");
     let out_on = std::env::temp_dir().join("mkpse-compact-off-on.gcode");
     let out_off = std::env::temp_dir().join("mkpse-compact-off-off.gcode");
     let _ = std::fs::remove_file(&out_on);
@@ -189,6 +191,122 @@ fn auto_mode_relocates_and_rechecks_clean() {
     assert_eq!(rel.verified, Some(true));
     assert!(rel.to.is_some());
     assert!(rel.moved_mm > 0.0);
+}
+
+fn xy_of_g1(line: &str) -> Option<(f64, f64)> {
+    let mut x = None;
+    let mut y = None;
+    for tok in line.split_whitespace() {
+        if let Some(v) = tok.strip_prefix('X').and_then(|s| s.parse::<f64>().ok()) {
+            x = Some(v);
+        }
+        if let Some(v) = tok.strip_prefix('Y').and_then(|s| s.parse::<f64>().ok()) {
+            y = Some(v);
+        }
+    }
+    match (x, y) {
+        (Some(x), Some(y)) => Some((x, y)),
+        _ => None,
+    }
+}
+
+#[test]
+fn auto_relocation_rebases_anchors_and_keeps_wipe_moves_short() {
+    let res = run("auto-anchors", TowerRelocateModeIr::Auto, None).expect("自动档应找到安全位置");
+    let rec = res.no_sparse_tower.clone().expect("成功也要带记录");
+    let rel = rec.relocation.clone().expect("应记录挪塔");
+    let to = rel.to.expect("挪到的位置");
+    let text = std::fs::read_to_string(&res.output_path).expect("读输出");
+    let lines: Vec<&str> = text.lines().collect();
+    let ir = config_ir();
+    let bbox = postprocess::postproc::tower::calculate_tower_bbox(
+        &ir.wiping.outer_structure,
+        ir.sheath.base_expand,
+        ir.rib.extra_length,
+        ir.rib.width,
+        10.0,
+        ir.machine.nozzle_diameter,
+        ir.machine.first_layer_height,
+    );
+    let expect_anchor = (20.0 + to[0] - bbox.min_x, 10.19 + to[1] - bbox.min_y);
+    let old_anchor = (
+        20.0 + rel.from[0] - bbox.min_x,
+        10.19 + rel.from[1] - bbox.min_y,
+    );
+    let markers: Vec<usize> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.trim().contains(";Prepare for next tower"))
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(markers.len(), 2, "保留层 5/45 各一条 Prepare 标记");
+    for &m in &markers {
+        let anchor_line = lines[m - 1];
+        assert!(
+            anchor_line.starts_with("G1 "),
+            "锚点应是 G1 定位行: {anchor_line}"
+        );
+        let (ax, ay) = xy_of_g1(anchor_line).expect("锚点要带 X/Y");
+        assert!(
+            (ax - expect_anchor.0).abs() < 0.02,
+            "X 应在挪后塔位附近: {ax} vs {}",
+            expect_anchor.0
+        );
+        assert!(
+            (ay - expect_anchor.1).abs() < 0.02,
+            "Y 应在挪后塔位附近: {ay} vs {}",
+            expect_anchor.1
+        );
+        let old_gap = ((ax - old_anchor.0).powi(2) + (ay - old_anchor.1).powi(2)).sqrt();
+        assert!(old_gap > 20.0, "旧塔位坐标不应残留: gap={old_gap}");
+
+        // 标记后到抬回安全高度之间是擦嘴段：先切塔特征色、末尾恢复切片器特征。
+        let end = (m + 1..lines.len())
+            .find(|&i| lines[i].contains(";Ascend from compacted wipe"))
+            .expect("擦嘴段结束后应抬回安全高度");
+        let seg = &lines[m + 1..=end];
+        let feat_inner = seg
+            .iter()
+            .position(|l| l.trim() == "; FEATURE: Inner wall")
+            .expect("擦嘴段前应切到塔特征 Inner wall");
+        let feat_restore = seg
+            .iter()
+            .rposition(|l| l.trim() == "; FEATURE: Support interface")
+            .expect("擦嘴段后应恢复切片器当前特征");
+        assert!(feat_inner < feat_restore);
+        let mut prev = (ax, ay);
+        for line in seg {
+            if let Some((x, y)) = xy_of_g1(line) {
+                let step = ((x - prev.0).powi(2) + (y - prev.1).powi(2)).sqrt();
+                assert!(
+                    step < 30.0,
+                    "擦嘴段不应出现跨床长移动 ({step:.1}mm): {line}"
+                );
+                if line.contains('E') {
+                    assert!(step < 30.0, "擦嘴带 E 移动不应跨床: {line}");
+                }
+                prev = (x, y);
+            }
+        }
+    }
+
+    // 全篇扫描：带 E 的 G1 移动不应有跨床长段（首句回填分摊挂在擦嘴移动上）。
+    let mut prev: Option<(f64, f64)> = None;
+    for line in &lines {
+        if !line.starts_with("G1 ") {
+            continue;
+        }
+        let Some((x, y)) = xy_of_g1(line) else {
+            continue;
+        };
+        if let Some((px, py)) = prev {
+            let step = ((x - px).powi(2) + (y - py).powi(2)).sqrt();
+            if line.contains('E') {
+                assert!(step < 30.0, "带 E 长移动 {step:.1}mm: {line}");
+            }
+        }
+        prev = Some((x, y));
+    }
 }
 
 #[test]

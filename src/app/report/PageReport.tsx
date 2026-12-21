@@ -3173,10 +3173,15 @@ export default function PageReport({
                                     slicerTower={detail.tower?.slicerTower}
                                   />
                                 )}
-                                {/* 无稀疏层碰撞：专属两幅图（俯视图 + 高度剖视图），与旧碰撞分开 */}
+                                {/* 无稀疏层碰撞：三视角图示（俯视 / 侧面高度 / 高度对比），与旧碰撞分开 */}
                                 {g.id === 'no-sparse' && detail.noSparseTower?.collision != null && (
                                   <div className={s.noSparseBoards}>
-                                    <CompactTowerBoards facts={detail.noSparseTower.collision} />
+                                    <CompactTowerBoards
+                                      facts={detail.noSparseTower.collision}
+                                      machineType={detail.summary.machineType}
+                                      record={detail.noSparseTower}
+                                      snapshot={detail.snapshot}
+                                    />
                                   </div>
                                 )}
                                 {/* 校准件：同一块画布，画真实外形与实测包围盒。

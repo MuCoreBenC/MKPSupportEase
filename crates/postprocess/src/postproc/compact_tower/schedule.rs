@@ -59,9 +59,10 @@ impl CompactSchedule {
 
 /// 门控：解析头部里会影响「无稀疏层」安全性的那几格。
 ///
-/// 缺失字段按「未开启 / 按层」处理（老 G-code 不一定写全）；只读前 `; config_block_end`
-/// 或前 200 行，避免把机身宏里的字符串当成配置值。返回 `Skip(reason)` 时调用方应
-/// 完整走旧路径并把 `reason` 记进 `noSparseTower.skipReason`。
+/// 缺失字段按「未开启 / 按层」处理（老 G-code 不一定写全）；从文件头读到
+/// `CONFIG_BLOCK_END`（大小写都认）或第一行实体 G-code 为止，不设固定行数上限
+/// （新版切片器的配置项更多，字段可能远在第 200 行之后）。返回 `Skip(reason)` 时
+/// 调用方应完整走旧路径并把 `reason` 记进 `noSparseTower.skipReason`。
 pub fn compact_gate(lines: &[String], ir: &Ir) -> CompactGate {
     if !ir.tower.no_sparse_layers {
         return CompactGate::Skip("switch-off");
@@ -101,15 +102,16 @@ impl HeaderFlags {
             enable_wrapping_detection: None,
             print_sequence: None,
         };
-        for (i, raw) in lines.iter().enumerate() {
-            if i > 200 {
-                break;
-            }
+        for raw in lines {
             let s = raw.trim();
-            if !s.starts_with(';') {
+            if s.is_empty() {
                 continue;
             }
-            if s.contains("config_block_end") {
+            if !s.starts_with(';') {
+                break;
+            }
+            let lower = s.to_ascii_lowercase();
+            if lower.contains("config_block_end") || lower.contains("executable_block_start") {
                 break;
             }
             if let Some(v) = header_value(s, "timelapse_type") {
@@ -129,6 +131,10 @@ impl HeaderFlags {
 fn header_value<'a>(line: &'a str, key: &str) -> Option<&'a str> {
     let rest = line.strip_prefix(';')?.trim_start();
     let rest = rest.strip_prefix(key)?;
+    let next = rest.chars().next()?;
+    if next != '=' && !next.is_whitespace() {
+        return None;
+    }
     let rest = rest.trim_start().strip_prefix('=')?;
     Some(rest.trim())
 }

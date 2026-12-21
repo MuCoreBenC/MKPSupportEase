@@ -875,7 +875,7 @@ fn run(
             message: msg,
         });
     };
-    let p1 = crate::postproc::pass1::first_pass(
+    let mut p1 = crate::postproc::pass1::first_pass(
         &content,
         &mut ir,
         &toml_machine,
@@ -891,7 +891,7 @@ fn run(
     checkpoint(cancel)?;
     let (compact_schedule, no_sparse_tower) = prepare_compact_tower(
         &content,
-        &p1.lines,
+        &mut p1.lines,
         &mut ir,
         final_tower_height,
         compact_ask,
@@ -1252,7 +1252,7 @@ fn compact_stop_record(
 /// 无稀疏层：pass1 后、pass2 前的规划 + 独立严格碰撞检查 + 询问/自动挪塔。
 fn prepare_compact_tower(
     content: &[String],
-    pass1_lines: &[String],
+    pass1_lines: &mut Vec<String>,
     ir: &mut Ir,
     final_tower_height: f64,
     compact_ask: Option<&mut dyn crate::postproc::compact_tower::CompactTowerAsk>,
@@ -1276,18 +1276,18 @@ fn prepare_compact_tower(
             ..Default::default()
         })
     };
-    match ct::schedule::compact_gate(pass1_lines, ir) {
+    match ct::schedule::compact_gate(pass1_lines.as_slice(), ir) {
         ct::schedule::CompactGate::Ok => {}
         ct::schedule::CompactGate::Skip(reason) => return Ok((None, skipped(reason))),
     }
-    let schedule = ct::schedule::plan_compact_schedule(pass1_lines, ir);
+    let schedule = ct::schedule::plan_compact_schedule(pass1_lines.as_slice(), ir);
     if schedule.layers.is_empty() {
         return Ok((None, skipped("no-layers")));
     }
     let params = ct::parse_header_clearance(content, ir)
         .map_err(|missing| PostprocError::NoSparseHeader { missing })?;
     let printable = ct::clearance::printable_of(content, ir);
-    let state = ct::clearance::build_clearance_state(pass1_lines, &schedule, printable);
+    let state = ct::clearance::build_clearance_state(pass1_lines.as_slice(), &schedule, printable);
     let geometry = ct::clearance::tower_geometry(ir, final_tower_height, &params, printable);
     let collision =
         ct::clearance::evaluate_collision(&state, &geometry, &params, &schedule, printable);
@@ -1407,6 +1407,15 @@ fn prepare_compact_tower(
             }
             if let Some(a) = asker.as_mut() {
                 (*a).verified(None);
+            }
+            /* 挪塔后：pass1 已按旧塔位生成的定位行（主涂胶与底面涂胶两处）随新塔位平移，
+             * 否则 pass2 从旧塔位横移到新塔位，首句还会被回填分摊挂上 E。 */
+            let (dx, dy) = (nx - current[0], ny - current[1]);
+            if dx != 0.0 || dy != 0.0 {
+                ct::rebase_tower_anchors(pass1_lines, dx, dy);
+                for entry in &mut ir.state.bottom_glue_entries {
+                    ct::rebase_tower_anchors(&mut entry.lines, dx, dy);
+                }
             }
             let relocation = ct::CompactTowerRelocation {
                 choice: choice.to_string(),

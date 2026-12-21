@@ -108,12 +108,12 @@ text_ja = "モデルとパージタワーの位置が衝突しています：モ
 slicer = "模型与擦料塔的位置冲突 —— 回切片器挪开模型再切一次"
 
 ["E_NO_SPARSE_TOWER_001"]
-text = "G-code 头部缺少无稀疏层碰撞检测需要的净空参数：{missing}。请用带这些字段的切片器版本重新导出"
-text_en = "The G-code header is missing clearance fields required by the no-sparse-layers collision check: {missing}. Re-export with a slicer version that writes them"
-text_zh_tw = "G-code 頭部缺少無稀疏層碰撞檢測需要的淨空參數：{missing}。請用帶這些欄位的切片器版本重新匯出"
-text_ja = "G-code ヘッダーにスパース層なし衝突チェック用のクリアランス項目がありません：{missing}。これらの項目を書き出すスライサー版で再出力してください"
+text = "无稀疏层碰撞检测无法进行：G-code 头部配置块缺少净空参数 {missing}。这些参数由切片器的机型/工艺配置写入 G-code，不是 MKP 预设项（更新预设不能补齐）。请换用会写出这些字段的切片器/机型配置重新切片，或在「修改参数」里关闭「擦料塔：无稀疏层」后再处理"
+text_en = "The no-sparse-layers collision check cannot run: the G-code header config block is missing clearance fields {missing}. These fields come from the slicer machine/process profile, not from an MKP preset (updating the preset cannot add them). Re-slice with a slicer/profile that writes them, or turn off the no-sparse-layers tower switch in Edit parameters and run again"
+text_zh_tw = "無稀疏層碰撞檢測無法進行：G-code 頭部設定區塊缺少淨空參數 {missing}。這些參數由切片器的機型/工藝設定寫入 G-code，不是 MKP 預設項目（更新預設無法補齊）。請換用會寫出這些欄位的切片器/機型設定重新切片，或在「修改參數」裡關閉「擦拭塔：無稀疏層」後再處理"
+text_ja = "スパース層なしの衝突チェックを実行できません：G-code ヘッダーの設定ブロックにクリアランス項目 {missing} がありません。これらはスライサーの機種・プロセス設定が書き込むもので、MKP プリセットの項目ではありません（プリセットを更新しても補えません）。これらの項目を書き出すスライサー/機種設定で再スライスするか、「パラメータ編集」で「スパース層なし」をオフにしてから再実行してください"
 params = ["missing"]
-note = "缺头部净空参数直接报错，不猜默认值"
+note = "缺头部净空参数直接报错，不猜默认值；说明字段来自切片器 G-code 头部而非 MKP 预设"
 
 ["E_NO_SPARSE_TOWER_002"]
 text = "无稀疏层后的擦料塔会与已打印模型碰撞（{detail}）。请挪开模型、调整擦料塔位置，或关闭「无稀疏层」"

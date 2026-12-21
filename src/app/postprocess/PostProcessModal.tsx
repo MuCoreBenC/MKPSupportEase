@@ -2004,7 +2004,12 @@ export default function PostProcessModal({
      */
     lead = isAskingCompact ? (
       <div className={s.compactMapsLead} key="compactAskMaps">
-        <CompactTowerBoards facts={run.question.compact!.collision} compact />
+        <CompactTowerBoards
+          facts={run.question.compact!.collision}
+          machineType={run.facts?.presetMachine ?? null}
+          candidate={run.question.compact!.candidate ?? null}
+          compact
+        />
       </div>
     ) : isAskingRelocate ? (
       <RelocateMaps
@@ -2166,7 +2171,12 @@ export default function PostProcessModal({
         activeTab === 'note' && finished.noSparseTower?.collision != null ? (
           <div ref={leadBoxRef} className={s.leadSlot} key="leadCompactMaps">
             <div className={s.compactMapsLead}>
-              <CompactTowerBoards facts={finished.noSparseTower.collision} compact />
+              <CompactTowerBoards
+                facts={finished.noSparseTower.collision}
+                machineType={run.facts?.presetMachine ?? null}
+                record={finished.noSparseTower}
+                compact
+              />
             </div>
           </div>
         ) : activeTab === 'note' && finished.geo != null ? (

@@ -697,6 +697,14 @@ impl<'a> Ctx<'a> {
                 && self.ir_data.gcode.mkp_extrude_spread
                 && self.ir_data.gcode.mkp_extrude > 0.0
                 && wipe_moves.len() > 1;
+            /* 无稀疏层：擦嘴段发生在回塔路上，之前刚离开模型段；不切 FEATURE 的话
+             * 这批带 E 的擦嘴移动会被 Bambu 预览按上一层模型特征上色（每层不同）。
+             * 切到塔片同一档内墙色，段尾把切片器当前特征还回去。 */
+            let tower_feature =
+                self.compact.is_some() && self.slicer_feature.as_deref() != Some("Inner wall");
+            if tower_feature {
+                self.write_line("; FEATURE: Inner wall");
+            }
             if spread {
                 /* 挂上 E 之后这几句已经是挤出移动：先按回填速度走，
                  * 不然就是拿 200 mm/s 的塔空走速度甩过去、让 E 轴去顶固件限速。
@@ -723,6 +731,13 @@ impl<'a> Ctx<'a> {
                     ));
                 }
                 self.pen_change_flag = false;
+            }
+            if tower_feature {
+                if let Some(feat) = self.slicer_feature.clone() {
+                    if feat != "Inner wall" {
+                        self.write_line(&format!("; FEATURE: {feat}"));
+                    }
+                }
             }
             self.write_line(&format!(
                 "G1 F{}",

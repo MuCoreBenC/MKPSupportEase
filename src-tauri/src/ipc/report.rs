@@ -264,11 +264,13 @@ fn summarize(path: &std::path::Path, id: &str, day: &str) -> ReportSummary {
         .and_then(|v| v.as_array())
         .map(Vec::len)
         .unwrap_or(0);
-    let gcode_name = str_at("gcodePath").map(|p| {
-        std::path::Path::new(&p)
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or(p)
+    let gcode_name = str_at("gcodeDisplayName").or_else(|| {
+        str_at("gcodePath").map(|p| {
+            std::path::Path::new(&p)
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or(p)
+        })
     });
     ReportSummary {
         id: id.to_owned(),
@@ -1353,6 +1355,33 @@ mod tests {
         assert_eq!(r.elapsed_ms, Some(2719));
         assert!(r.ok);
         assert_eq!(r.warning_count, 1);
+    }
+
+    /// 新记录带 `gcodeDisplayName` ⇒ 摘要与报告都用带短尾号的名字，不再退回原路径文件名。
+    #[test]
+    fn display_name_overrides_the_raw_gcode_basename() {
+        let dir = tempfile::tempdir().unwrap();
+        let day = dir.path().join("2026-12-21");
+        std::fs::create_dir_all(&day).unwrap();
+        let meta = r#"{
+            "schemaVersion": 2,
+            "startedAt": "2026-12-21 12:58:51",
+            "finishedAt": "2026-12-21 12:58:53",
+            "elapsedMs": 2000,
+            "presetName": "A1_MINI-fast261111.toml",
+            "machineType": "A1_MINI",
+            "gcodePath": "C:/tmp/.51968.14.gcode",
+            "gcodeDisplayName": ".51968.14-7K2Q.gcode",
+            "modelName": "MKP_support_test_models",
+            "warnings": [],
+            "error": null
+        }"#;
+        std::fs::write(day.join("51968.14_20261221_125851_meta.json"), meta).unwrap();
+        let rows = collect(dir.path());
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].gcode_name.as_deref(), Some(".51968.14-7K2Q.gcode"));
+        // 原路径不动：文件行/导出仍能定位到那一份原件
+        assert!(rows[0].id.ends_with("_20261221_125851"));
     }
 
     /// 老记录（`modelName` 缺键或落 null）⇒ `None`，不 panic、不编名字。

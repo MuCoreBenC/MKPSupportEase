@@ -162,6 +162,66 @@ fn missing_header_clearance_is_a_named_error() {
 }
 
 #[test]
+fn clearance_fields_after_long_config_block_are_found() {
+    // 新版 BambuStudio（02.09.02.65）配置块按字母序排到 650 行左右：
+    // nozzle_height 在 376 行、z_hop 在 648 行，不能被固定行数上限截断。
+    let ir = tower_ir();
+    let mut lines = vec![
+        "; HEADER_BLOCK_START".to_string(),
+        "; BambuStudio 02.09.02.65".to_string(),
+        "; HEADER_BLOCK_END".to_string(),
+        "; CONFIG_BLOCK_START".to_string(),
+    ];
+    for i in 0..300 {
+        lines.push(format!("; filler_{i} = 0"));
+    }
+    lines.push("; extruder_clearance_dist_to_rod = 56.5".into());
+    lines.push("; extruder_clearance_height_to_lid = 180".into());
+    lines.push("; extruder_clearance_height_to_rod = 25".into());
+    lines.push("; extruder_clearance_max_radius = 73".into());
+    for i in 0..120 {
+        lines.push(format!("; filler_b_{i} = 0"));
+    }
+    lines.push("; nozzle_height = 4.76".into());
+    for i in 0..240 {
+        lines.push(format!("; filler_c_{i} = 0"));
+    }
+    lines.push("; z_hop_types = Auto Lift".into());
+    lines.push("; z_hop = 0.4".into());
+    lines.push("; CONFIG_BLOCK_END".into());
+    lines.push("; EXECUTABLE_BLOCK_START".into());
+    lines.push("G1 X0 Y0".into());
+    lines.push("; nozzle_height = 99".into());
+
+    let p = ct::parse_header_clearance(&lines, &ir).expect("长配置块里的字段必须读到");
+    assert!((p.nozzle_height - 4.76).abs() < 1e-9);
+    assert!((p.z_hop - 0.4).abs() < 1e-9);
+    assert!((p.body_radius - 73.0).abs() < 1e-9);
+    assert!((p.rod_height - 25.0).abs() < 1e-9);
+    assert!((p.lid_height - 180.0).abs() < 1e-9);
+}
+
+#[test]
+fn gate_reads_late_header_flags_until_uppercase_config_end() {
+    let mut ir = tower_ir();
+    ir.tower.no_sparse_layers = true;
+    let mut lines = vec!["; CONFIG_BLOCK_START".to_string()];
+    for i in 0..600 {
+        lines.push(format!("; filler_{i} = 0"));
+    }
+    lines.push("; timelapse_type = 1".into());
+    lines.push("; CONFIG_BLOCK_END".into());
+    lines.push("G1 X0 Y0".into());
+    lines.push("; timelapse_type = 0".into());
+    lines.push(";Rising Nozzle a little".into());
+    lines.push(";MKP_BEGIN paint ev=1 z=0.2".into());
+    assert_eq!(
+        ct::schedule::compact_gate(&lines, &ir),
+        ct::schedule::CompactGate::Skip("timelapse-smooth")
+    );
+}
+
+#[test]
 fn model_near_the_tower_is_a_toolhead_collision() {
     // 50 层 0.2 = 10mm 高的模型紧贴塔右侧（X=60，距塔壳 2.96 左右）。
     let layers: Vec<(f64, f64)> = (1..=50).map(|i| (i as f64 * 0.2, 0.2)).collect();
@@ -211,4 +271,75 @@ fn relocation_finds_a_safe_spot_and_avoids_model() {
     assert!(!ct::clearance::state_collides_at(
         &state, &ir, 10.0, &params, printable, pos
     ));
+}
+
+#[test]
+fn rebase_tower_anchors_translates_only_anchor_lines_and_keeps_format() {
+    let mut lines: Vec<String> = vec![
+        "G1 X10 Y10 E1.0".into(),
+        ";Prepare for next tower".into(),
+        "G1 X31.49 Y21.68 ; old anchor".into(),
+        ";Prepare for next tower".into(),
+        "G1 X20.0 Y10.19".into(),
+        ";Prepare for next tower".into(),
+        "G1 X5.5".into(),
+        ";Prepare for next tower".into(),
+        "G1 Y7.25 ; only y".into(),
+        ";Prepare for next tower".into(),
+        "G1 X1 Y2 E0.5".into(),
+        ";Prepare for next tower".into(),
+        ";Prepare for next tower".into(),
+    ];
+    let changed = ct::rebase_tower_anchors(&mut lines, 10.0, -5.5);
+    assert_eq!(changed, 4);
+    assert_eq!(lines[0], "G1 X10 Y10 E1.0", "带 E 的移动不是锚点");
+    assert_eq!(
+        lines[2], "G1 X41.49 Y16.18 ; old anchor",
+        "双轴 + 注释 + 小数位保留"
+    );
+    assert_eq!(lines[4], "G1 X30.0 Y4.69", "一位/两位小数各自保留");
+    assert_eq!(lines[6], "G1 X15.5", "只平移存在的轴");
+    assert_eq!(lines[8], "G1 Y1.75 ; only y");
+    assert_eq!(lines[10], "G1 X1 Y2 E0.5", "带 E 的行不动");
+    // 没有 marker、没有锚点、或位移为零时一条不改。
+    let mut missing = vec![
+        "G1 X31.49 Y21.68".to_string(),
+        "; something else".to_string(),
+    ];
+    assert_eq!(ct::rebase_tower_anchors(&mut missing, 10.0, 10.0), 0);
+    assert_eq!(missing[0], "G1 X31.49 Y21.68");
+    let mut zero = vec![
+        "G1 X31.49 Y21.68".to_string(),
+        ";Prepare for next tower".to_string(),
+    ];
+    assert_eq!(ct::rebase_tower_anchors(&mut zero, 0.0, 0.0), 0);
+    assert_eq!(zero[0], "G1 X31.49 Y21.68");
+}
+
+#[test]
+fn rebase_tower_anchors_also_covers_bottom_glue_entries() {
+    let ir = tower_ir();
+    let mut entries = vec![
+        postprocess::ir::BottomGlueEntry {
+            target_z: 0.4,
+            lines: vec![
+                "G1 X12 Y8".into(),
+                "G1 X31.49 Y21.68".into(),
+                ";Prepare for next tower".into(),
+                "M109 S200".into(),
+            ],
+        },
+        postprocess::ir::BottomGlueEntry {
+            target_z: 0.8,
+            lines: vec!["G1 X31.49 Y21.68".into(), ";Prepare for next tower".into()],
+        },
+    ];
+    let _ = ir;
+    let (dx, dy) = (120.5, 80.25);
+    for e in &mut entries {
+        ct::rebase_tower_anchors(&mut e.lines, dx, dy);
+    }
+    assert_eq!(entries[0].lines[0], "G1 X12 Y8", "底涂块里的非锚点行不动");
+    assert_eq!(entries[0].lines[1], "G1 X151.99 Y101.93");
+    assert_eq!(entries[1].lines[0], "G1 X151.99 Y101.93");
 }
