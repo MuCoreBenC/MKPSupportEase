@@ -9,7 +9,6 @@ import type {
 } from '../../api/contract'
 import { useLocale, useT } from '../../i18n'
 import Modal from '../../components/modal/Modal'
-import AutoHeight from '../../components/motion/AutoHeight'
 import Icon from '../../components/Icon'
 import { startOp } from '../log/op'
 import { longStatText } from '../store/package'
@@ -132,8 +131,7 @@ export default function PresetTransactionsModal({
       host={host}
       onClose={onClose}
     >
-      <AutoHeight open>
-        <div className={s.body}>
+      <div className={s.body}>
           {!loading && history !== null && (
             <div className={s.summaryBox} data-debug-id="preset.history.summary">
               <div className={s.summaryGrid}>
@@ -237,19 +235,17 @@ export default function PresetTransactionsModal({
                               className={s.chevron}
                             />
                           </button>
-                          <AutoHeight open={openRow}>
+                          {openRow && (
                             <div className={s.entryDetail} data-debug-id="preset.history.detail">
-                              {openRow && (
-                                <PresetHistoryDetail
-                                  entry={entry}
-                                  locale={locale}
-                                  tr={tr}
-                                  onLocate={onLocate}
-                                  fallbackFileSize={summary?.fileSize ?? null}
-                                />
-                              )}
+                              <PresetHistoryDetail
+                                entry={entry}
+                                locale={locale}
+                                tr={tr}
+                                onLocate={onLocate}
+                                fallbackFileSize={summary?.fileSize ?? null}
+                              />
                             </div>
-                          </AutoHeight>
+                          )}
                         </li>
                       )
                     })}
@@ -258,8 +254,7 @@ export default function PresetTransactionsModal({
               ))}
             </div>
           )}
-        </div>
-      </AutoHeight>
+      </div>
     </Modal>
   )
 }

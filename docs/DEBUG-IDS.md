@@ -16,14 +16,14 @@
 | `preset.detail.source` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 2032, 2253 |
 | `preset.detail.update` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 2318 |
 | `preset.detail.update.blocked` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 2337 |
-| `preset.history.detail` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTransactionsModal | `src/app/presets/PresetTransactionsModal.tsx` | 241 |
-| `preset.history.list` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTransactionsModal | `src/app/presets/PresetTransactionsModal.tsx` | 206 |
-| `preset.history.locate` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | LocateControl | `src/app/presets/PresetHistoryDetail.tsx` | 77 |
-| `preset.history.locate.clone` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTransactionsModal | `src/app/presets/PresetTransactionsModal.tsx` | 170 |
-| `preset.history.param` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | UpdateItemRow | `src/app/presets/PresetHistoryDetail.tsx` | 152 |
-| `preset.history.row` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTransactionsModal | `src/app/presets/PresetTransactionsModal.tsx` | 225 |
-| `preset.history.summary` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTransactionsModal | `src/app/presets/PresetTransactionsModal.tsx` | 138 |
-| `preset.history.update` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | UpdateDetailBlock | `src/app/presets/PresetHistoryDetail.tsx` | 222 |
+| `preset.history.detail` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTransactionsModal | `src/app/presets/PresetTransactionsModal.tsx` | 239 |
+| `preset.history.list` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTransactionsModal | `src/app/presets/PresetTransactionsModal.tsx` | 204 |
+| `preset.history.locate` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | LocateControl | `src/app/presets/PresetHistoryDetail.tsx` | 78 |
+| `preset.history.locate.clone` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTransactionsModal | `src/app/presets/PresetTransactionsModal.tsx` | 168 |
+| `preset.history.param` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | UpdateItemRow | `src/app/presets/PresetHistoryDetail.tsx` | 153 |
+| `preset.history.row` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTransactionsModal | `src/app/presets/PresetTransactionsModal.tsx` | 223 |
+| `preset.history.summary` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTransactionsModal | `src/app/presets/PresetTransactionsModal.tsx` | 136 |
+| `preset.history.update` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | UpdateDetailBlock | `src/app/presets/PresetHistoryDetail.tsx` | 229 |
 | `preset.list.download` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | CloudLocalAction | `src/app/presets/PresetTable.tsx` | 288 |
 | `preset.list.download` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 1862 |
 | `preset.list.edit` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 1703 |
@@ -43,7 +43,7 @@
 | `presets.compare.removecolumn` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | CompareModal | `src/app/presets/CompareModal.tsx` | 847 |
 | `presets.compare.save` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | CompareModal | `src/app/presets/CompareModal.tsx` | 1119 |
 | `presets.compare.undo` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | CompareModal | `src/app/presets/CompareModal.tsx` | 1090 |
-| `presets.page.select.compare` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PagePresets | `src/app/presets/PagePresets.tsx` | 5016 |
+| `presets.page.select.compare` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PagePresets | `src/app/presets/PagePresets.tsx` | 5018 |
 | `report.compact.boards` | 处理结果报告与图示 | 报告 | CompactTowerBoards | `src/app/report/CompactTowerBoards.tsx` | 243 |
 | `report.compact.front` | 处理结果报告与图示 | 报告 | CompactTowerBoards | `src/app/report/CompactTowerBoards.tsx` | 289 |
 | `report.compact.side` | 处理结果报告与图示 | 报告 | CompactTowerBoards | `src/app/report/CompactTowerBoards.tsx` | 305 |

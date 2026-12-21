@@ -101,6 +101,13 @@ import {
   readParamSession,
   writeParamSession,
 } from './paramSessionCache'
+import {
+  historyIdentityOf,
+  historyKeyOf,
+  historyWritePayload,
+  normalizeHistoryBook,
+  promoteDanglingDrafts,
+} from './paramHistoryState'
 
 /**
  * 参数编辑器的两种打开方式。
@@ -121,6 +128,7 @@ export interface UseParamsOptions {
     machineId: string
     versionId: string
     contentId?: string | null
+    identityId?: string | null
     releaseVersion?: string | null
     fieldManifestPaths?: string[] | null
     clientKnownFields?: string[] | null
@@ -246,6 +254,21 @@ export interface HistoryGroup {
    * `null` = 未保存那一段（还没有"落盘时刻"可言）。
    */
   atUnix: number | null
+}
+
+/** 整本修改历史的落盘/内存快照 */
+interface HistorySnapshot {
+  log: HistoryEntry[]
+  batches: number
+  prevSaved: Record<string, string>
+}
+
+/** 一次历史写盘目标（稳定 key + 后端 alias 参数） */
+interface HistoryWriteContext {
+  origin: ActiveOrigin
+  id: string
+  contentId: string | null
+  key: string
 }
 
 /**
@@ -760,6 +783,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
   const pinnedMachine = opts.target?.machineId ?? null
   const pinnedVersion = opts.target?.versionId ?? null
   const pinnedContentId = opts.target?.contentId ?? null
+  const pinnedIdentityId = opts.target?.identityId ?? null
   const pinnedManifest = opts.target?.fieldManifestPaths ?? undefined
   const pinned = pinnedPath !== null && pinnedFileName !== null
   /*
@@ -818,6 +842,105 @@ export function useParams(opts: UseParamsOptions = {}): Params {
   const [future, setFuture] = useState<EditStep[]>([])
   const [log, setLog] = useState<HistoryEntry[]>([])
   const [seq, setSeq] = useState(0)
+  const [historyReady, setHistoryReady] = useState<{ key: string; writable: boolean } | null>(
+    null,
+  )
+  const historyReadyRef = useRef(historyReady)
+  historyReadyRef.current = historyReady
+  /** 上一次读取/接管的稳定历史钥匙（同一钥匙不重读，重读不会把刚保存的状态冲掉） */
+  const lastHistoryKeyRef = useRef<string | null>(null)
+  /** 本地历史变更代次：读回比它旧就丢弃，避免旧书覆盖刚编辑/保存的新状态 */
+  const historyMutationRef = useRef(0)
+  /** 读到盘上那本时的代次：只有本次会话没动过历史时，才把读进来的悬空 draft 当旧乱账校正 */
+  const historyLoadedMutationRef = useRef(0)
+  /** 尚未落盘的防抖写快照（卸载/换目标/保存时立即 flush） */
+  const pendingHistoryWriteRef = useRef<{
+    ctx: HistoryWriteContext
+    snapshot: HistorySnapshot
+    timerId: number | null
+  } | null>(null)
+  /** 云端线另存为用户线新文件时，把已保存的整本历史交接给新目标 */
+  const pendingHistoryHandoffRef = useRef<{
+    path: string
+    fileName: string
+    snapshot: HistorySnapshot
+  } | null>(null)
+  const historyLatestRef = useRef<HistorySnapshot>({ log: [], batches: 0, prevSaved: {} })
+  /** 历史写盘串行链：同一份文件整本写回，禁止旧请求后完成覆盖新状态 */
+  const historyWriteChainRef = useRef<Promise<void>>(Promise.resolve())
+
+  const enqueueHistoryWrite = useCallback(
+    (ctx: HistoryWriteContext, snapshot: HistorySnapshot) => {
+      /* 空快照不写：避免换目标过渡帧/空读回把旧文件的历史本清掉；真正清空走 clearPresetHistory */
+      if (
+        snapshot.log.length === 0 &&
+        snapshot.batches === 0 &&
+        Object.keys(snapshot.prevSaved).length === 0
+      ) {
+        return
+      }
+      const payload = historyWritePayload<HistoryItem, HistoryEntry>({
+        batches: snapshot.batches,
+        prevSaved: snapshot.prevSaved,
+        log: snapshot.log,
+        nowSec: nowSec(),
+      })
+      historyWriteChainRef.current = historyWriteChainRef.current
+        .catch(() => {})
+        .then(() =>
+          api.putPresetHistory(ctx.origin, ctx.id, payload, ctx.contentId).catch(() => {
+            /* 写不进去不挡着改值 —— 历史是"记着"，不是"能不能改"的闸 */
+          }),
+        )
+    },
+    [],
+  )
+
+  const flushPendingHistoryWrite = useCallback(() => {
+    const pending = pendingHistoryWriteRef.current
+    if (pending === null) return
+    if (pending.timerId !== null) window.clearTimeout(pending.timerId)
+    pendingHistoryWriteRef.current = null
+    enqueueHistoryWrite(pending.ctx, pending.snapshot)
+  }, [enqueueHistoryWrite])
+
+  const flushHistorySnapshotNow = useCallback(
+    (ctx: HistoryWriteContext, snapshot: HistorySnapshot) => {
+      const pending = pendingHistoryWriteRef.current
+      if (pending !== null) {
+        if (pending.timerId !== null) window.clearTimeout(pending.timerId)
+        pendingHistoryWriteRef.current = null
+      }
+      enqueueHistoryWrite(ctx, snapshot)
+    },
+    [enqueueHistoryWrite],
+  )
+
+  const scheduleHistoryWrite = useCallback(
+    (ctx: HistoryWriteContext, snapshot: HistorySnapshot) => {
+      const pending = pendingHistoryWriteRef.current
+      if (pending !== null && pending.timerId !== null) window.clearTimeout(pending.timerId)
+      const timerId = window.setTimeout(() => {
+        const cur = pendingHistoryWriteRef.current
+        if (cur === null || cur.timerId !== timerId) return
+        pendingHistoryWriteRef.current = null
+        enqueueHistoryWrite(cur.ctx, cur.snapshot)
+      }, 600)
+      pendingHistoryWriteRef.current = { ctx, snapshot, timerId }
+    },
+    [enqueueHistoryWrite],
+  )
+
+  /**
+   * 卸载时把还没到 600ms 的那一笔立即写掉 —— 保存后立刻关弹窗/重开不再丢历史。
+   */
+  useEffect(
+    () => () => {
+      flushPendingHistoryWrite()
+    },
+    [flushPendingHistoryWrite],
+  )
+
   const [savedNote, setSavedNote] = useState<Text | null>(null)
   /*
    * 那一句回执的**语气**（`ok` / `warn` / `bad`）。从前是页面拿 `startsWith('保存失败')`
@@ -843,6 +966,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
     origin: ActiveOrigin
     path: string | null
     contentId?: string | null
+    identityId?: string | null
   } | null>(null)
   /**
    * 编辑目标的**当前值**（渲染期同步一份）。
@@ -864,6 +988,8 @@ export function useParams(opts: UseParamsOptions = {}): Params {
    * 不确定时也不冒充干净，且不据此丢掉草稿）。
    */
   const [draftOnDisk, setDraftOnDisk] = useState<DraftView>(DRAFT_CLEAN)
+  /** 草稿状态是否已经判定完（未判定前不把历史里的 draft 条目当旧乱账升级） */
+  const [draftStateReady, setDraftStateReady] = useState(false)
   /** 当前编辑目标的记号（会话缓存的钥匙）；`beginPresetEdit` 回来才落 */
   const sessionKeyRef = useRef<string | null>(null)
   /**
@@ -1030,30 +1156,41 @@ export function useParams(opts: UseParamsOptions = {}): Params {
            * 用户线写的还是它自己），于是"保存 → 接着改 → 再保存"是一条不断的链。
            */
           const reopen = () => {
+            const cur = editingPresetRef.current
             const next: {
               fileName: string
               origin: ActiveOrigin
               path: string | null
               contentId?: string | null
+              identityId?: string | null
             } = {
               fileName: done.fileName,
               origin: 'local',
               path: done.path,
+              contentId: cur?.origin === 'local' ? cur.contentId : undefined,
+              identityId: cur?.identityId ?? pinnedIdentityId ?? null,
             }
             setEditingPreset(next)
             /*
-             * 存完之后这一份的身份可能换了（云端线另存出来的那一份现在是**用户线**的了）
-             * ⇒ 历史账本跟着换到新钥匙上：**先认下新钥匙**，别让"读那一本"的 effect
-             * 再去读一次（那会把刚保存的这批记录从界面上冲掉）。
+             * 用户线写回自己：稳定历史 key 不变，**不要**再碰 lastHistoryKeyRef /
+             * historyReady —— 之前用路径拼出的伪 key 会让读 effect 重读旧书并把刚保存的
+             * 记录冲回「未保存」，还会取消保存后的写盘定时器。
+             *
+             * 云端线另存为用户线新文件：key 会换到新文件；把已保存的整本历史交给
+             * 新目标显式迁移，禁止新目标空书覆盖刚保存的记录。
              */
-            const nextKey = `local:${next.path ?? next.fileName}`
-            lastHistoryKeyRef.current = nextKey
-            setHistoryReady({ key: nextKey, writable: true })
+            if (cur !== null && cur.origin !== 'local') {
+              pendingHistoryHandoffRef.current = {
+                path: done.path,
+                fileName: done.fileName,
+                snapshot: historyLatestRef.current,
+              }
+            }
             void api.beginPresetEdit(
               next.fileName,
               next.origin,
               next.path ?? undefined,
-              undefined,
+              next.contentId ?? undefined,
             ).then(
               () => setDraftError(null),
               (err: unknown) => setDraftError(errorText(err)),
@@ -1115,7 +1252,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
         },
       )
     },
-    [broadcastDraftNow],
+    [broadcastDraftNow, pinnedIdentityId],
   )
 
   /*
@@ -1562,26 +1699,31 @@ export function useParams(opts: UseParamsOptions = {}): Params {
    * 钉住模式（右键某一行的参数模态框）由调用方点名，**不看**那张表 ——
    * 用户点的是哪一份就编哪一份，与「当前应用」、与 combo 都不再有关系。
    */
-  const editingTarget = useMemo(() => {
-    if (pinnedPath !== null && pinnedFileName !== null) {
-      return {
-        fileName: pinnedFileName,
-        origin: 'local' as ActiveOrigin,
-        path: pinnedPath,
-        contentId: pinnedContentId,
-      }
-    }
+  const pinnedEditingTarget = useMemo(
+    () =>
+      pinnedPath !== null && pinnedFileName !== null
+        ? {
+            fileName: pinnedFileName,
+            origin: 'local' as ActiveOrigin,
+            path: pinnedPath,
+            contentId: pinnedContentId,
+            identityId: pinnedIdentityId,
+          }
+        : null,
+    [pinnedContentId, pinnedFileName, pinnedIdentityId, pinnedPath],
+  )
+  const comboEditingTarget = useMemo(() => {
     if (catalog === null || machineId === '' || versionId === '') return null
     const hit = catalog.editTargetByCombo.get(`${machineId}:${versionId}`)
-    return hit === undefined
-      ? null
-      : {
-          ...hit,
-          contentId:
-            localPresets.find((f) => f.path === hit.path && f.fileName === hit.fileName)
-              ?.contentId ?? null,
-        }
-  }, [catalog, machineId, pinnedFileName, pinnedPath, versionId])
+    if (hit === undefined) return null
+    const row = localPresets.find((f) => f.path === hit.path && f.fileName === hit.fileName)
+    return {
+      ...hit,
+      contentId: row?.identityId ?? row?.contentId ?? null,
+      identityId: row?.identityId ?? null,
+    }
+  }, [catalog, localPresets, machineId, versionId])
+  const editingTarget = pinnedEditingTarget ?? comboEditingTarget
 
   /** 这一轮编辑的对象是**本地那份**（有路径）—— 云端线 / 认不出则不是 */
   const editingLocal = editingTarget !== null && editingTarget.origin === 'local'
@@ -1818,6 +1960,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
         { patch, before, logId: id, syncBefore: syncDecisions, syncAfter: nextSync },
       ])
       setFuture([]) // 新动作把「重做」那一支剪掉，撤销栈的通例
+      historyMutationRef.current += 1
       setLog([
         ...log,
         {
@@ -1913,6 +2056,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
     setSyncDecisions(step.syncBefore ?? {})
     setPast(past.slice(0, -1))
     setFuture([...future, step])
+    historyMutationRef.current += 1
     setLog(log.map((e) => (e.id === step.logId ? { ...e, state: 'undone' } : e)))
     setSavedNote(null)
     /* 撤销也要落进草稿 TOML（否则关掉再回来，"撤了的那一步"又回来了）—— 一次批量 */
@@ -1935,6 +2079,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
     setSyncDecisions(step.syncAfter ?? {})
     setFuture(future.slice(0, -1))
     setPast([...past, step])
+    historyMutationRef.current += 1
     setLog(log.map((e) => (e.id === step.logId ? { ...e, state: 'draft' } : e)))
     setSavedNote(null)
     /* 重做同样要落进草稿 TOML —— 同样一次批量 */
@@ -1963,6 +2108,13 @@ export function useParams(opts: UseParamsOptions = {}): Params {
       : editingPreset.origin === 'local'
         ? (editingPreset.path ?? editingPreset.fileName)
         : editingPreset.fileName
+  const identityIdByPath = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const f of localPresets) {
+      if (f.identityId) map.set(`${f.path}|${f.fileName}`, f.identityId)
+    }
+    return map
+  }, [localPresets])
   const contentIdByPath = useMemo(() => {
     const map = new Map<string, string>()
     for (const f of localPresets) {
@@ -1970,15 +2122,35 @@ export function useParams(opts: UseParamsOptions = {}): Params {
     }
     return map
   }, [localPresets])
+  const localRowKey =
+    historyId === null || editingPreset === null
+      ? null
+      : `${editingPreset.path ?? historyId}|${editingPreset.fileName}`
   const historyContentId: string | null =
     pinnedContentId ??
-    (historyId === null || editingPreset === null
+    (localRowKey === null
       ? null
-      : contentIdByPath.get(`${historyId}|${editingPreset.fileName}`) ?? null)
-  const historyKeyText: string | null =
+      : (identityIdByPath.get(localRowKey) ??
+        contentIdByPath.get(localRowKey) ??
+        editingPreset?.identityId ??
+        null))
+  const historyStableIdentity =
     historyOrigin === null || historyId === null
       ? null
-      : `${historyOrigin}:${historyContentId ?? historyId}`
+      : historyIdentityOf({
+          origin: historyOrigin,
+          path: historyOrigin === 'local' ? historyId : null,
+          fileName: editingPreset?.fileName ?? historyId,
+          identityId:
+            pinnedIdentityId ??
+            editingPreset?.identityId ??
+            (localRowKey === null ? null : identityIdByPath.get(localRowKey) ?? null),
+          contentId: historyContentId,
+        })
+  const historyKeyText: string | null =
+    historyOrigin === null || historyStableIdentity === null
+      ? null
+      : historyKeyOf(historyOrigin, historyStableIdentity)
 
   /** 当前这一份文件的「上一次保存之前的值」表（参数 key → 保存前的已保存值） */
   const prevSaved: Record<string, string> = useMemo(
@@ -1992,83 +2164,221 @@ export function useParams(opts: UseParamsOptions = {}): Params {
     [prevSaved],
   )
 
-  /** 读完了哪一本（`writable: false` = 读不出来 ⇒ **一个字都不许写回去**，免得把盘上那本冲了） */
-  const [historyReady, setHistoryReady] = useState<{ key: string; writable: boolean } | null>(null)
-  /** 上一次读的是哪一本（同 key 不重读 —— 重读会把刚改的冲掉） */
-  const lastHistoryKeyRef = useRef<string | null>(null)
-
-  /* 读：换了一份文件（或第一次打开这一份）就读它那一本 */
+  /* 读：换了一份文件（或第一次打开这一份）就读它那一本；同一稳定 key 不重读 */
   useEffect(() => {
+    const pending = pendingHistoryWriteRef.current
+    if (pending !== null && pending.ctx.key !== historyKeyText) flushPendingHistoryWrite()
     if (historyOrigin === null || historyId === null || historyKeyText === null) return
     if (lastHistoryKeyRef.current === historyKeyText) return
     lastHistoryKeyRef.current = historyKeyText
+
+    const handoff = pendingHistoryHandoffRef.current
+    if (
+      handoff !== null &&
+      historyOrigin === 'local' &&
+      (historyId === handoff.path || editingPreset?.fileName === handoff.fileName)
+    ) {
+      pendingHistoryHandoffRef.current = null
+      const ctx: HistoryWriteContext = {
+        origin: historyOrigin,
+        id: historyId,
+        contentId: historyContentId,
+        key: historyKeyText,
+      }
+      const ready = { key: historyKeyText, writable: true }
+      historyReadyRef.current = ready
+      setHistoryReady(ready)
+      setLog(handoff.snapshot.log)
+      setBatchesByCombo((prev) => new Map(prev).set(at, handoff.snapshot.batches))
+      setPrevSavedByFile((prev) => ({
+        ...prev,
+        [historyKeyText]: handoff.snapshot.prevSaved,
+      }))
+      historyLatestRef.current = handoff.snapshot
+      historyLoadedMutationRef.current = historyMutationRef.current
+      enqueueHistoryWrite(ctx, handoff.snapshot)
+      return
+    }
+
     let alive = true
+    const mutationAtStart = historyMutationRef.current
     void api
       .getPresetHistory(historyOrigin, historyId, historyContentId)
       .then((book) => {
         if (!alive) return
-        setLog(
-          book.entries.map((e) => ({
-            id: e.id,
-            no: e.no,
-            action: e.action,
-            state: e.state,
-            batch: e.batch,
-            tsUnix: e.tsUnix,
-            ...(e.fromSync === true ? { fromSync: true } : {}),
-            items: e.items.map((i) => ({
-              key: i.key,
-              /* 读回也过一次修尾闸：旧账本里已经有 `3.8000000000000003` 那种值（2026-10-21），
-                 显示、历史「还原」、下次整本写回都从这儿干净 */
-              from: formatNum(i.from, null),
-              to: formatNum(i.to, null),
-              label: i.label,
-              tab: i.tab,
-              section: i.section,
-              unit: i.unit,
-            })),
+        const ready = { key: historyKeyText, writable: true }
+        historyReadyRef.current = ready
+        setHistoryReady(ready)
+        /* 本地已经先改/存过历史 ⇒ 旧书不能盖回内存里的新状态 */
+        if (historyMutationRef.current !== mutationAtStart) return
+        const mapped = book.entries.map((e) => ({
+          id: e.id,
+          no: e.no,
+          action: e.action,
+          state: e.state,
+          batch: e.batch,
+          tsUnix: e.tsUnix,
+          ...(e.fromSync === true ? { fromSync: true } : {}),
+          items: e.items.map((i) => ({
+            key: i.key,
+            /* 读回也过一次修尾闸：旧账本里已经有 `3.8000000000000003` 那种值（2026-10-21），
+               显示、历史「还原」、下次整本写回都从这儿干净 */
+            from: formatNum(i.from, null),
+            to: formatNum(i.to, null),
+            label: i.label,
+            tab: i.tab,
+            section: i.section,
+            unit: i.unit,
           })),
-        )
-        setPrevSavedByFile((p) => ({ ...p, [historyKeyText]: book.prevSaved ?? {} }))
-        setSeq(book.entries.reduce((n, e) => Math.max(n, e.id), 0))
-        setBatchesByCombo((prev) => new Map(prev).set(at, book.batches))
-        setHistoryReady({ key: historyKeyText, writable: true })
+        }))
+        const normalized = normalizeHistoryBook({
+          batches: book.batches ?? 0,
+          entries: mapped,
+          prevSaved: book.prevSaved ?? {},
+        })
+        setLog(normalized.entries)
+        setPrevSavedByFile((p) => ({ ...p, [historyKeyText]: normalized.prevSaved }))
+        setSeq(normalized.entries.reduce((n, e) => Math.max(n, e.id), 0))
+        setBatchesByCombo((prev) => new Map(prev).set(at, normalized.batches))
+        historyLatestRef.current = {
+          log: normalized.entries,
+          batches: normalized.batches,
+          prevSaved: normalized.prevSaved,
+        }
+        historyLoadedMutationRef.current = mutationAtStart
       })
       .catch(() => {
         /* 读不出来 = 不写（静默）：界面照样能改值，只是这一本暂时不落到盘上 */
-        if (alive) setHistoryReady({ key: historyKeyText, writable: false })
+        if (!alive) return
+        const ready = { key: historyKeyText, writable: false }
+        historyReadyRef.current = ready
+        setHistoryReady(ready)
       })
     return () => {
       alive = false
     }
-  }, [at, historyId, historyKeyText, historyOrigin])
+  }, [
+    at,
+    editingPreset?.fileName,
+    enqueueHistoryWrite,
+    flushPendingHistoryWrite,
+    historyContentId,
+    historyId,
+    historyKeyText,
+    historyOrigin,
+  ])
 
-  /* 写：改一条 / 撤销一条 / 保存一次之后整本写回（600ms 合批，连着敲几下只写一次） */
+  /*
+   * 写：改一条 / 撤销一条 / 保存一次之后整本写回（普通编辑 600ms 合批）。
+   * 保存、清空、换目标与卸载走立即 flush（见 save / clearHistory / flushPendingHistoryWrite），
+   * 不再因 key 变化或卸载把待写快照取消掉。
+   */
   useEffect(() => {
-    if (historyOrigin === null || historyId === null || historyKeyText === null) return
-    if (historyReady === null || historyReady.key !== historyKeyText || !historyReady.writable) return
-    const timer = window.setTimeout(() => {
-      void api
-        .putPresetHistory(historyOrigin, historyId, {
-          batches: savedBatches,
-          prevSaved,
-          entries: log.map((e) => ({
-            id: e.id,
-            no: e.no,
-            action: e.action,
-            state: e.state,
-            batch: e.batch,
-            tsUnix: e.tsUnix ?? nowSec(),
-            fromSync: e.fromSync === true,
-            items: e.items,
-          })),
-        }, historyContentId)
-        .catch(() => {
-          /* 写不进去不挡着改值 —— 历史是"记着"，不是"能不能改"的闸 */
-        })
-    }, 600)
-    return () => window.clearTimeout(timer)
-  }, [historyId, historyKeyText, historyOrigin, historyReady, log, prevSaved, savedBatches])
+    const ctx: HistoryWriteContext | null =
+      historyOrigin !== null && historyId !== null && historyKeyText !== null
+        ? {
+            origin: historyOrigin,
+            id: historyId,
+            contentId: historyContentId,
+            key: historyKeyText,
+          }
+        : null
+    if (ctx === null) return
+    const pending = pendingHistoryWriteRef.current
+    if (pending !== null && pending.ctx.key !== ctx.key) flushPendingHistoryWrite()
+    if (historyReady === null || historyReady.key !== ctx.key || !historyReady.writable) return
+    /* 空账本（切目标过渡帧 / 刚清空 / 从未编辑）不排写；清空由 clearHistory 直接落盘 */
+    if (log.length === 0 && savedBatches === 0) return
+    const snapshot: HistorySnapshot = { log, batches: savedBatches, prevSaved }
+    historyLatestRef.current = snapshot
+    scheduleHistoryWrite(ctx, snapshot)
+    return () => {
+      const cur = pendingHistoryWriteRef.current
+      if (cur !== null && cur.ctx.key === ctx.key && cur.timerId !== null) {
+        window.clearTimeout(cur.timerId)
+        cur.timerId = null
+      }
+    }
+  }, [
+    flushPendingHistoryWrite,
+    historyContentId,
+    historyId,
+    historyKeyText,
+    historyOrigin,
+    historyReady,
+    log,
+    prevSaved,
+    savedBatches,
+    scheduleHistoryWrite,
+  ])
+
+  /*
+   * 旧乱账自愈：等草稿状态明确判完，若这份文件实际没有任何未保存改动，而历史里还
+   * 挂着旧竞态留下的 batch=null「未保存」条目，把它们归入下一已保存批次。
+   * 真正有草稿改动（draft 非空 / dirty / unknown）绝不升级。
+   */
+  useEffect(() => {
+    if (
+      historyOrigin === null ||
+      historyId === null ||
+      historyKeyText === null ||
+      historyReady === null ||
+      historyReady.key !== historyKeyText ||
+      !historyReady.writable
+    ) {
+      return
+    }
+    if (!draftStateReady || draftOnDisk.kind !== 'clean') return
+    if (pendingHistoryHandoffRef.current !== null) return
+    /* 本次会话里用户已经编辑/撤销/保存过历史：不把当前 draft 段当旧乱账升级 */
+    if (historyMutationRef.current !== historyLoadedMutationRef.current) return
+    /* 切换目标的过渡帧里 editingPreset 可能还是上一份；对不上就不做自愈判断 */
+    const matchesTarget =
+      editingPreset !== null &&
+      editingTarget !== null &&
+      editingPreset.origin === editingTarget.origin &&
+      (editingTarget.origin === 'local'
+        ? editingPreset.path === editingTarget.path
+        : editingPreset.fileName === editingTarget.fileName)
+    if (!matchesTarget) return
+    const hasDraft = Object.keys(draft).some((key) =>
+      isDirtyValue(draft[key], savedValueOf(key)),
+    )
+    if (hasDraft) return
+    const promoted = promoteDanglingDrafts(log, savedBatches)
+    if (!promoted.changed) return
+    historyMutationRef.current += 1
+    historyLoadedMutationRef.current = historyMutationRef.current
+    setLog(promoted.entries)
+    setBatchesByCombo((prev) => new Map(prev).set(at, promoted.batches))
+    const snapshot: HistorySnapshot = {
+      log: promoted.entries,
+      batches: promoted.batches,
+      prevSaved,
+    }
+    historyLatestRef.current = snapshot
+    flushHistorySnapshotNow(
+      { origin: historyOrigin, id: historyId, contentId: historyContentId, key: historyKeyText },
+      snapshot,
+    )
+  }, [
+    at,
+    draft,
+    draftOnDisk,
+    draftStateReady,
+    editingPreset,
+    editingTarget,
+    flushHistorySnapshotNow,
+    historyContentId,
+    historyId,
+    historyKeyText,
+    historyOrigin,
+    historyReady,
+    log,
+    prevSaved,
+    savedBatches,
+    savedValueOf,
+  ])
 
   /**
    * 保存：草稿并进已保存层、清撤销栈、日志里那批草稿条目转成「已保存」。
@@ -2126,12 +2436,6 @@ export function useParams(opts: UseParamsOptions = {}): Params {
         })
       }
     }
-    /*
-     * **先落盘**：把草稿提交成"本地预设"（云端线另存 / 用户线写回，后端 `commit_preset_draft`）。
-     * 本地这一层只是"这一屏看得到的已保存值"，真值在用户根 —— 两句状态由 `commitDraft` 写。
-     * 云端表态跟着这一趟走（`commitDraft` 里先提交正文、再落决定）。
-     */
-    commitDraft(decisions, localPath, syncSettle)
     const nextSaved = new Map(saved)
     /*
      * **记下「上一次保存之前的值」**（2026-10-21）：这一批真的动了值的项，
@@ -2144,15 +2448,48 @@ export function useParams(opts: UseParamsOptions = {}): Params {
       const before = savedValueOf(key)
       if (value !== before) nextPrev[key] = formatNum(before, null)
     }
+    const batch = savedBatches + 1
+    const nextLog = log.map((e) =>
+      e.state === 'draft' ? { ...e, state: 'saved' as const, batch } : e,
+    )
+    const savedSnapshot: HistorySnapshot = {
+      log: nextLog,
+      batches: batch,
+      prevSaved: nextPrev,
+    }
+    historyMutationRef.current += 1
+    historyLatestRef.current = savedSnapshot
     if (historyKeyText !== null)
       setPrevSavedByFile((p) => ({ ...p, [historyKeyText]: nextPrev }))
-    const batch = savedBatches + 1
+    /*
+     * **保存后的历史立即落盘**：不走 600ms 防抖、也不怕随后的 reopen / 卸载把定时器
+     * 取消 —— 保存完立刻关窗或重开，盘上也是「已保存、带批次」的整本。
+     */
+    const ctx: HistoryWriteContext | null =
+      historyOrigin !== null && historyId !== null && historyKeyText !== null
+        ? {
+            origin: historyOrigin,
+            id: historyId,
+            contentId: historyContentId,
+            key: historyKeyText,
+          }
+        : null
+    const ready = historyReadyRef.current
+    if (ctx !== null && ready !== null && ready.key === ctx.key && ready.writable) {
+      flushHistorySnapshotNow(ctx, savedSnapshot)
+    }
     setSaved(nextSaved)
     setBatchesByCombo(new Map(batchesByCombo).set(at, batch))
     setDraft({})
     setPast([])
     setFuture([])
-    setLog(log.map((e) => (e.state === 'draft' ? { ...e, state: 'saved', batch } : e)))
+    setLog(nextLog)
+    /*
+     * **先落盘**：把草稿提交成"本地预设"（云端线另存 / 用户线写回，后端 `commit_preset_draft`）。
+     * 本地这一层只是"这一屏看得到的已保存值"，真值在用户根 —— 两句状态由 `commitDraft` 写。
+     * 云端表态跟着这一趟走（`commitDraft` 里先提交正文、再落决定）。
+     */
+    commitDraft(decisions, localPath, syncSettle)
   }, [
     at,
     batchesByCombo,
@@ -2162,7 +2499,11 @@ export function useParams(opts: UseParamsOptions = {}): Params {
     draft,
     draftError,
     failedKeys,
+    flushHistorySnapshotNow,
+    historyContentId,
+    historyId,
     historyKeyText,
+    historyOrigin,
     localPath,
     log,
     prevSaved,
@@ -2228,6 +2569,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
       setDraft({})
       setPast([])
       setFuture([])
+      historyMutationRef.current += 1
       setLog([])
       setSeq(0)
       setSavedNote(null)
@@ -2539,11 +2881,13 @@ export function useParams(opts: UseParamsOptions = {}): Params {
     if (editingTarget === null) {
       setEditingPreset(null)
       setDraftOnDisk(DRAFT_CLEAN)
+      setDraftStateReady(false)
       return
     }
     let alive = true
     setDraftError(null)
     setDraftOnDisk(DRAFT_CLEAN)
+    setDraftStateReady(false)
     void api
       .beginPresetEdit(
         editingTarget.fileName,
@@ -2559,8 +2903,15 @@ export function useParams(opts: UseParamsOptions = {}): Params {
             origin: d.origin,
             path: d.path,
             contentId: d.contentId ?? editingTarget?.contentId,
+            identityId: editingTarget?.identityId ?? pinnedIdentityId ?? null,
           })
-          const key = paramTargetKey(d.origin, d.path, d.sourceFileName, d.contentId ?? editingTarget?.contentId)
+          const key = paramTargetKey(
+            d.origin,
+            d.path,
+            d.sourceFileName,
+            d.contentId ?? editingTarget?.contentId,
+            editingTarget?.identityId ?? pinnedIdentityId ?? null,
+          )
           sessionKeyRef.current = key
           /*
            * ★ **会话缓存**（2026-10-19）：`reused` = 后端按"同一份"认到了上次那份草稿。
@@ -2638,11 +2989,13 @@ export function useParams(opts: UseParamsOptions = {}): Params {
                   ? s.path === d.path
                   : s.sourceFileName === d.sourceFileName)
               setDraftOnDisk(matched ? view : DRAFT_CLEAN)
+              setDraftStateReady(true)
             },
             (e: unknown) => {
               if (!alive) return
               /* 读失败 / 不知道有没有草稿：不冒充「干净」，留 unknown 给守卫与放弃动作 */
               setDraftOnDisk(d.reused === true ? draftReadFailed(errorText(e)) : DRAFT_CLEAN)
+              setDraftStateReady(true)
             },
           )
         },
@@ -2651,12 +3004,13 @@ export function useParams(opts: UseParamsOptions = {}): Params {
           setEditingPreset(null)
           setDraftError(errorText(e))
           setDraftOnDisk(DRAFT_CLEAN)
+          setDraftStateReady(false)
         },
       )
     return () => {
       alive = false
     }
-  }, [editingTarget, broadcastDraftSoon])
+  }, [editingTarget, broadcastDraftSoon, pinnedIdentityId])
 
   /*
    * **离开时把这一屏的内存状态落进会话缓存**（2026-10-19）。
@@ -2944,18 +3298,32 @@ export function useParams(opts: UseParamsOptions = {}): Params {
     historyByBatch,
     historyItemCount: historyByBatch.reduce((n, g) => n + g.items.length, 0),
     clearHistory: useCallback(() => {
+      historyMutationRef.current += 1
+      const pending = pendingHistoryWriteRef.current
+      if (pending !== null) {
+        if (pending.timerId !== null) window.clearTimeout(pending.timerId)
+        pendingHistoryWriteRef.current = null
+      }
       setLog([])
       setSeq(0)
       setBatchesByCombo((prev) => new Map(prev).set(at, 0))
+      historyLatestRef.current = { log: [], batches: 0, prevSaved: {} }
       /* 「上一次保存之前的值」跟着账本走 —— 清历史一并清 */
       if (historyKeyText !== null) setPrevSavedByFile((p) => ({ ...p, [historyKeyText]: {} }))
       /* 盘上那本也要清（作者口径：历史是一直留着的，只有这一颗按钮能清掉它） */
       if (historyOrigin !== null && historyId !== null) {
-        void api.clearPresetHistory(historyOrigin, historyId, historyContentId).catch(() => {
-          /* 清不掉就照界面上的"已清空"走 —— 下一次写回会再试一次 */
-        })
+        const origin = historyOrigin
+        const id = historyId
+        const contentId = historyContentId
+        historyWriteChainRef.current = historyWriteChainRef.current
+          .catch(() => {})
+          .then(() =>
+            api.clearPresetHistory(origin, id, contentId).catch(() => {
+              /* 清不掉就照界面上的"已清空"走 —— 下一次写回会再试一次 */
+            }),
+          )
       }
-    }, [at, historyId, historyKeyText, historyOrigin]),
+    }, [at, historyContentId, historyId, historyKeyText, historyOrigin]),
     savedBatches,
     revertEntry,
     requestCombo,

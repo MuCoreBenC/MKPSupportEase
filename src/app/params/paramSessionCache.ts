@@ -62,7 +62,8 @@ export const paramTargetKey = (
   path: string | null,
   fileName: string,
   contentId?: string | null,
-): string => `${origin}:${contentId ?? path ?? fileName}`
+  identityId?: string | null,
+): string => `${origin}:${identityId ?? contentId ?? path ?? fileName}`
 
 export function readParamSession(key: string): ParamSession | null {
   return cache.get(key) ?? null

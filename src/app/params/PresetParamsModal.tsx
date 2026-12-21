@@ -21,6 +21,7 @@
  * 悬着的问题，也就不会出现"我到底在改谁"。关掉就回到他刚才看的那张表。
  */
 
+import { useEffect, useState } from 'react'
 import { Modal } from '../../components/modal'
 import type { Density } from '../../hooks/useDensity'
 import { useT } from '../../i18n'
@@ -71,6 +72,17 @@ export default function PresetParamsModal({
   onClose,
 }: Props) {
   const tr = useT()
+  /*
+   * 修改历史抽屉开着时，暂时隐藏外层这个关闭 ×：用户顺手想点抽屉右上角的 ×
+   * 容易误触到外层把整个「修改参数」关掉。Esc 也让给抽屉先关。
+   */
+  const [historyOpen, setHistoryOpen] = useState(false)
+  useEffect(() => {
+    if (!open) setHistoryOpen(false)
+  }, [open])
+  useEffect(() => {
+    setHistoryOpen(false)
+  }, [target.path, target.contentId, target.identityId])
   const titleText =
     target.releaseVersion !== null && target.releaseVersion !== undefined && target.releaseVersion !== ''
       ? tr('params.modal.titleWithVersion', { version: target.releaseVersion })
@@ -90,6 +102,8 @@ export default function PresetParamsModal({
       /* 框里有没保存的改动（草稿在盘上）—— 手滑点一下遮罩不该把关掉变成丢东西 */
       closeOnScrim={false}
       closeTitle={tr('params.modal.closeTitle')}
+      hideClose={historyOpen}
+      closeOnEsc={!historyOpen}
       onClose={onClose}
     >
       {/*
@@ -104,6 +118,7 @@ export default function PresetParamsModal({
         onRebuild={onRebuild}
         openSyncOnStart={openSyncOnStart}
         locateUnsaved={locateUnsaved}
+        onHistoryOpenChange={setHistoryOpen}
         /*
          * **打开先只读**（2026-10-16）：进编辑模式才动得了 —— 与参数对比台、
          * 编辑文件模态框同一个框架（只读 → 进编辑 → 撤销/重做/退出/保存）。

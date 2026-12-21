@@ -5,8 +5,6 @@
   flex-direction: column;
   gap: 10px;
   min-height: 220px;
-  max-height: 560px;
-  overflow-y: auto;
   padding: 2px 2px 4px;
 }
 
@@ -113,15 +111,7 @@
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   background: var(--card-face);
-  transition:
-    border-color 120ms ease,
-    background 120ms ease;
-}
-
-.item:hover,
-.item:focus-within {
-  border-color: var(--line-strong);
-  background: var(--surface-sunken);
+  transition: border-color 120ms ease;
 }
 
 .item[data-open='true'] {
@@ -135,16 +125,23 @@
   width: 100%;
   padding: 9px 11px;
   border: 0;
-  border-radius: inherit;
+  border-radius: calc(var(--r-sm) - 1px);
   background: transparent;
   color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
+  transition: background 120ms ease;
 }
 
+.item[data-open='true'] .entryButton {
+  border-radius: calc(var(--r-sm) - 1px) calc(var(--r-sm) - 1px) 0 0;
+}
+
+.entryButton:hover,
 .entryButton:focus-visible {
   outline: none;
+  background: var(--hover-1);
 }
 
 .kind {
@@ -281,16 +278,59 @@
 .summaryCard {
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   gap: 2px;
+  width: 100%;
   padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   background: var(--surface-sunken);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background 120ms ease;
+}
+
+.summaryCard:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+
+.summaryCard:not(:disabled):hover,
+.summaryCard:not(:disabled):focus-visible {
+  outline: none;
+  border-color: var(--line-strong);
+  background: var(--hover-1);
+}
+
+.summaryCard[data-open='true'] {
+  border-color: var(--accent);
+}
+
+.summaryCardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .summaryCardLabel {
   color: var(--text-3);
   font-size: 11px;
+}
+
+.summaryChevron {
+  flex: none;
+  color: var(--text-3);
+  transition: transform 140ms ease;
+}
+
+.summaryCard[data-open='true'] .summaryChevron {
+  transform: rotate(90deg);
+  color: var(--accent);
 }
 
 .summaryCardValue {

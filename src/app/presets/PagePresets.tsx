@@ -2100,6 +2100,8 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
         fileName: behind.fileName,
         machineId,
         versionId,
+        contentId: behind.identityId ?? behind.contentId ?? null,
+        identityId: behind.identityId ?? null,
         updateDecision:
           behind.presetState !== undefined
             ? behind.presetState.primaryAction === 'rebuild'

@@ -108,6 +108,8 @@ interface Props {
   openSyncOnStart?: boolean
   /** 从行上「未保存」徽章进来：打开后滚到第一条未保存的参数 */
   locateUnsaved?: boolean
+  /** 修改历史抽屉开/关（外层模态框据此暂时隐藏自己的关闭 × 并让 Esc 先关抽屉） */
+  onHistoryOpenChange?: (open: boolean) => void
   /**
    * **编辑模式闸**（2026-10-16，作者：「不管是对比还是那个修改参数，他们的那个
    * 编辑模式布局几乎都要一样」）：true 时**打开先只读**（控件全体降成纯文本值，
@@ -289,6 +291,7 @@ export default function PageParams({
   onRebuild,
   openSyncOnStart = false,
   locateUnsaved = false,
+  onHistoryOpenChange,
   gateEdit = false,
 }: Props) {
   const tr = useT()
@@ -353,6 +356,10 @@ export default function PageParams({
   }, [query])
   const [historyOpen, setHistoryOpen] = useState(false)
   const [historyMode, setHistoryMode] = useState<DrawerMode>('float')
+  /* 上报历史抽屉开关：外层模态框据此暂时隐藏自己的关闭 ×，Esc 先关抽屉 */
+  useEffect(() => {
+    onHistoryOpenChange?.(historyOpen)
+  }, [historyOpen, onHistoryOpenChange])
   /* 默认「逐项」（一项一行）；另一档「整批」是一次保存一行、一次退整段 */
   const [historyView, setHistoryView] = useState<HistoryView>('item')
   const [expandedDetailKey, setExpandedDetailKey] = useState<string | null>(null)

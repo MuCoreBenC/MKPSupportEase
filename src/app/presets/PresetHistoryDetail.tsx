@@ -1,5 +1,6 @@
 /* 文件记录弹窗的展开详情：更新逐项选择、复制来源、绑定/重绑与事务元数据。 */
 
+import { useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Locale, Tr } from '../../i18n'
 import type {
@@ -218,24 +219,54 @@ function UpdateDetailBlock({
   const groups = updateDetailGroups(detail)
   const hasNotes = updateNotesHasDetail(detail)
   const count = detail.items.length
+  /* 默认两段都收起：展开一条记录时不再一上来就铺满参数行与说明字段 */
+  const [openSection, setOpenSection] = useState<'params' | 'notes' | null>(null)
+  const canParams = groups.length > 0
+  const canNotes = hasNotes && detail.notes != null
+  const toggle = (section: 'params' | 'notes') =>
+    setOpenSection((cur) => (cur === section ? null : section))
   return (
     <div className={s.detailBlock} data-debug-id="preset.history.update">
       <div className={s.sectionTitle}>{tr('params.sync.changeTitle')}</div>
       <div className={s.summaryCards}>
-        <div className={s.summaryCard}>
-          <span className={s.summaryCardLabel}>{tr('params.sync.changeValue')}</span>
+        <button
+          type="button"
+          className={s.summaryCard}
+          data-open={openSection === 'params'}
+          aria-expanded={openSection === 'params'}
+          disabled={!canParams}
+          onClick={() => {
+            if (canParams) toggle('params')
+          }}
+        >
+          <span className={s.summaryCardHead}>
+            <span className={s.summaryCardLabel}>{tr('params.sync.changeValue')}</span>
+            {canParams && <Icon name="chevron" size={13} className={s.summaryChevron} />}
+          </span>
           <span className={s.summaryCardValue}>
             {count === 0
               ? tr('params.sync.changeNone')
               : tr('params.sync.changeCount', { count })}
           </span>
-        </div>
-        <div className={s.summaryCard}>
-          <span className={s.summaryCardLabel}>{tr('params.sync.changeNotes')}</span>
+        </button>
+        <button
+          type="button"
+          className={s.summaryCard}
+          data-open={openSection === 'notes'}
+          aria-expanded={openSection === 'notes'}
+          disabled={!canNotes}
+          onClick={() => {
+            if (canNotes) toggle('notes')
+          }}
+        >
+          <span className={s.summaryCardHead}>
+            <span className={s.summaryCardLabel}>{tr('params.sync.changeNotes')}</span>
+            {canNotes && <Icon name="chevron" size={13} className={s.summaryChevron} />}
+          </span>
           <span className={s.summaryCardValue}>
             {hasNotes ? tr('params.sync.changeUpdated') : tr('params.sync.changeNone')}
           </span>
-        </div>
+        </button>
       </div>
       {detail.totalPending > 0 && (
         <div className={s.selectionSummary}>
@@ -251,19 +282,20 @@ function UpdateDetailBlock({
           {tr('presets.transactions.detail.partialRemaining', { count: detail.remaining })}
         </p>
       )}
-      {groups.map((g) => (
-        <div key={g.key} className={s.group}>
-          <div className={s.groupLabel} data-group={g.key}>
-            {tr(g.label)}
+      {openSection === 'params' &&
+        groups.map((g) => (
+          <div key={g.key} className={s.group}>
+            <div className={s.groupLabel} data-group={g.key}>
+              {tr(g.label)}
+            </div>
+            <div className={s.paramRows}>
+              {g.items.map((item) => (
+                <UpdateItemRow key={item.key} item={item} locale={locale} tr={tr} />
+              ))}
+            </div>
           </div>
-          <div className={s.paramRows}>
-            {g.items.map((item) => (
-              <UpdateItemRow key={item.key} item={item} locale={locale} tr={tr} />
-            ))}
-          </div>
-        </div>
-      ))}
-      {hasNotes && detail.notes != null && (
+        ))}
+      {openSection === 'notes' && canNotes && detail.notes != null && (
         <div className={s.notesBlock}>
           {detail.notes.comments.map((c, i) => (
             <div key={`c-${c.key}-${i}`} className={s.noteRow}>
