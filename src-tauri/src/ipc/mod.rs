@@ -38,9 +38,6 @@ pub mod catalog;
 /// **交互记录 + 导出日志**（2026-11-12）：界面动作进 `ui.log`；设置页那一行把三条日志流
 /// 脱敏后打成一个 zip（附 `summary.txt`）交给开发者排查。见模块头。
 pub mod diagnostics;
-/// **屏幕引导**（2026-10-15）：改了参数之后，把"回切片器换一下板子类型"那一步
-/// **指给用户看**（只读坐标 + 引导窗口）。不替用户点、不改切片器任何参数。
-pub mod guide;
 /// **修改历史的两条命令**（2026-10-17）：一份文件一本账，盘上留着 ——
 /// 重开软件还在（读 `get_preset_history` / 写 `put_preset_history` / 清 `clear_preset_history`）
 pub mod history;

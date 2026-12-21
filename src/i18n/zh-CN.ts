@@ -1188,7 +1188,6 @@ export const zhCN = {
   'mock.preview.noArchive': '浏览器预览里没有归档区，读不到这份旧版本的正文 —— 用桌面版（跑过一次更新）就能看',
   'mock.user.pathRequired': '用自己那份要给出它在用户根里的路径（presets-local/…）',
   'mock.preview.noRemoteCatalog': '浏览器预览里没有远端目录 —— 目录更新是桌面版自动做的事，这里不用管',
-  'mock.dev.noScreenGuide': '开发台里没有屏幕引导：它要读切片器窗口的坐标（真机上才有）',
   'mock.demo.updateFlow': '演示：应用内更新的进度、暂停与重启安装。',
   'mock.err.notFound': '找不到 {path}',
   'mock.edit.noSectionItem': '演示正文里没有 [{section}].{key} —— 这一项改不动',
@@ -2035,23 +2034,20 @@ export const zhCN = {
   'postproc.chip.okAria': '后处理完成：{message}',
   'postproc.chip.notOkAria': '后处理失败：{message}',
 
-  /* 引导（重切片提示 / 图片引导 / 屏幕引导卡）（2026-10-26） */
+  /* 引导（重切片提示 / 图片引导） */
 
   // ---- 引导 ----
   'guide.savedTitle': '参数已保存',
   'guide.savedSubtitle': '重新切片后才会生效',
   'guide.closeTitle': '关闭',
   'guide.close': '关闭',
-  'guide.view': '查看引导',
-  'guide.reguide': '重新引导',
+  'guide.viewTutorial': '查看教程',
   'guide.body1.pre': '在 Bambu Studio 中',
   'guide.body1.strong': '重新切片',
   'guide.body1.post': '，以应用新参数。',
   'guide.body2.pre': '「切片」没反应或变灰时，先',
   'guide.body2.strong': '切到另一块打印板',
   'guide.body2.post': '，再切回来。',
-  'guide.cannotShow': '无法显示引导',
-  'guide.shown': '引导卡已显示在切片器上',
   'guide.dontShow': '以后不再显示（可在「设置 → 引导」里重新打开）',
   'guide.zoomClose': '收起放大图',
   'guide.ok': '知道了',
@@ -2060,9 +2056,6 @@ export const zhCN = {
   'guide.asset.failed': '图没取到',
   'guide.asset.stale': '显示上一张',
   'guide.asset.retry': '重试',
-  'guide.card.lead': '参数已修改，重新切片后生效',
-  'guide.card.leadTitle':
-    '切片结果的有效性 = PartPlate::m_slice_result_valid（切片器进程内存里的状态，不在盘上）',
 
   /* 应用内操作引导（2026-11-30）：贴目标按钮的悬浮提示 + 左上角教程入口 */
   'onboard.skip': '跳过',

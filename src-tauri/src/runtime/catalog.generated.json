@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "b2d4bc19bc46c075",
+  "revision": "547a1e8306bd626f",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -919,6 +919,43 @@
           "captionTw": "偏好設定「其他」頁：「開發者模式」開關"
         }
       ]
+    },
+    {
+      "id": "reslice",
+      "name": "重新切片让参数生效",
+      "title": "重新切片让参数生效",
+      "titleEn": "Re-slice to apply the changes",
+      "titleJa": "再スライスして反映",
+      "titleTw": "重新切片讓參數生效",
+      "lead": "参数已经写进预设文件，但切片器不会自己知道 —— 要回它那边重新切片一次。",
+      "leadEn": "The parameters are saved, but the slicer does not know yet — re-slice once to apply them.",
+      "leadJa": "パラメーターは保存されましたが、スライサーはまだ知りません。もう一度スライスしてください。",
+      "leadTw": "參數已經寫進預設檔，但切片軟體不會自己知道 —— 要回它那邊重新切片一次。",
+      "note": "如果「切片」没反应或变灰，先切到另一块打印板，再切回来。",
+      "noteEn": "If “Slice” does nothing or is greyed out, switch to another plate and back.",
+      "noteJa": "「スライス」が反応しない・灰色の場合は、別のプレートに切り替えて戻ってください。",
+      "noteTw": "如果「切片」沒反應或變灰，先切到另一塊列印板，再切回來。",
+      "steps": [
+        {
+          "text": "回到 Bambu Studio，打开同一个打印板",
+          "textEn": "Back in Bambu Studio, open the same plate",
+          "textJa": "Bambu Studio に戻り、同じプレートを開く",
+          "textTw": "回到 Bambu Studio，開啟同一個列印板"
+        },
+        {
+          "text": "在「工艺」里选你刚改过的那份参数",
+          "textEn": "In “Process”, pick the preset you just changed",
+          "textJa": "「プロセス」で変更したプリセットを選ぶ",
+          "textTw": "在「工藝」裡選你剛改過的那份參數"
+        },
+        {
+          "text": "点「切片」，用新参数重新生成 G-code",
+          "textEn": "Click “Slice” to generate a new G-code with the new parameters",
+          "textJa": "「スライス」をクリックして新しい G-code を生成",
+          "textTw": "點「切片」，用新參數重新產生 G-code"
+        }
+      ],
+      "pages": []
     },
     {
       "id": "material",

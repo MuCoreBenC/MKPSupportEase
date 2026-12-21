@@ -23,7 +23,7 @@ export const MODAL_SCENES: ModalScene[] = [
   { id: 'about', name: '关于', note: '版本 / 构建 / 提交信息', group: 'mocked', renderable: true },
   { id: 'tutorial', name: '教程', note: '图左文右，可翻页；这里用纯文字', group: 'simple', renderable: true },
   { id: 'guide-image', name: '图片引导', note: '一句状态 + 步骤；这里用无图态', group: 'simple', renderable: true },
-  { id: 'reslice-notice', name: '重新切片提醒', note: '保存成功后的引导问句', group: 'mocked', renderable: true },
+  { id: 'reslice-notice', name: '重新切片提醒', note: '保存成功后的提示 + 教程入口', group: 'mocked', renderable: true },
   { id: 'replace-legacy', name: '重建来源 · 确认', note: '旧版替换确认态', group: 'simple', renderable: true },
   { id: 'replace-legacy-done', name: '重建来源 · 完成', note: '替换结果 + 对比入口', group: 'simple', renderable: true },
   { id: 'text-diff', name: '参数文本差异', note: '左右逐行对比 + 编辑底栏', group: 'simple', renderable: true },

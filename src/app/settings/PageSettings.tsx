@@ -119,8 +119,7 @@ import { Switch } from '../../components/switch'
 /* 自绘提示气泡（2026-10-30）：替代原生 `title` —— 形状与避让都是自己的，
    Windows / WebView2 上看不会变成另一副样子。设置页的说明一律用它。 */
 import { Tip } from '../../components/tooltip'
-/* 「去系统里改…」那一处的**图片引导**（2026-10-16）：图 + 框 + 两步，见它们的头注。
-   ★ 与 `guide/GuideCard` 那扇"屏幕引导"是两件事（那个贴到切片器窗口上指）。 */
+/* 「去系统里改…」那一处的**图片引导**（2026-10-16）：图 + 框 + 两步，见它们的头注。 */
 import GuideImageModal from '../guide/GuideImage'
 /* 后处理偏好那几块（2026-10-17）：各自一个文件，迁页时整块搬走即可 */
 import PostprocModeSection from './PostprocModeSection'

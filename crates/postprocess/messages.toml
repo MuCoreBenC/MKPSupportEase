@@ -1359,12 +1359,6 @@ text_en = "This file is being fetched; please wait"
 text_zh_tw = "這份正在取回，請稍候"
 text_ja = "このファイルを取得中です。お待ちください"
 
-["ui.ipc.guide.081"]
-text = "建不出引导窗口"
-text_en = "Cannot create the guide window"
-text_zh_tw = "建不出引導窗口"
-text_ja = "ガイドウィンドウを作成できません"
-
 ["ui.ipc.history.082"]
 text = "历史只认两条线（local / preset），传来的是“{origin}”"
 text_en = "History only knows two lanes (local / preset); got “{origin}”"
@@ -5637,66 +5631,6 @@ params = ["rel"]
 # 这几句是散在代码里没搬的。**日志 / CLI / 开发台 / `AppError.detail` 不在此列** ——
 # 那些是给开发看的，保持中文（作者 2026-11-08：「只是开发者看的话就不需要多语言了」）。
 
-["ui.guide.unavailable"]
-text = "屏幕引导只在 macOS / Windows 上有（要读切片器的窗口坐标）"
-text_en = "On-screen guidance is only available on macOS and Windows (it reads the slicer's window geometry)"
-text_zh_tw = "螢幕引導只在 macOS / Windows 上有（要讀切片器的視窗座標）"
-text_ja = "画面ガイドは macOS / Windows でのみ利用できます（スライサーのウィンドウ座標を読み取ります）"
-
-["ui.guide.no_ax_permission"]
-text = "还没有辅助功能权限：打开「系统设置 → 隐私与安全性 → 辅助功能」，把 SupportEase 勾上"
-text_en = "Accessibility permission is not granted yet: open System Settings → Privacy & Security → Accessibility and turn SupportEase on"
-text_zh_tw = "還沒有輔助使用權限：打開「系統設定 → 隱私權與安全性 → 輔助使用」，把 SupportEase 勾選"
-text_ja = "アクセシビリティ権限がありません：「システム設定 → プライバシーとセキュリティ → アクセシビリティ」で SupportEase をオンにしてください"
-
-["ui.guide.slicer_not_running"]
-text = "没看到切片器在跑 —— 先打开 Bambu Studio，再点「查看引导」"
-text_en = "The slicer does not seem to be running — open Bambu Studio first, then click “View guide”"
-text_zh_tw = "沒看到切片器在執行 —— 先打開 Bambu Studio，再點「查看引導」"
-text_ja = "スライサーが起動していないようです —— 先に Bambu Studio を開いてから「ガイドを見る」を押してください"
-
-["ui.guide.window_unreadable"]
-text = "读不到切片器的窗口（它可能正在启动，稍等一下再试）"
-text_en = "Cannot read the slicer window (it may still be starting; try again in a moment)"
-text_zh_tw = "讀不到切片器的視窗（它可能正在啟動，稍等一下再試）"
-text_ja = "スライサーのウィンドウを取得できません（起動中かもしれません。少し待って再試行してください）"
-
-["ui.guide.no_project_window"]
-text = "切片器没有打开的工程窗口"
-text_en = "The slicer has no project window open"
-text_zh_tw = "切片器沒有開啟的工程視窗"
-text_ja = "スライサーに開いているプロジェクトウィンドウがありません"
-
-["ui.guide.window_pos_unreadable"]
-text = "读不到窗口位置"
-text_en = "Cannot read the window position"
-text_zh_tw = "讀不到視窗位置"
-text_ja = "ウィンドウの位置を取得できません"
-
-["ui.guide.window_size_unreadable"]
-text = "读不到窗口大小"
-text_en = "Cannot read the window size"
-text_zh_tw = "讀不到視窗大小"
-text_ja = "ウィンドウのサイズを取得できません"
-
-["ui.guide.control_unreadable"]
-text = "读不到窗口里的控件"
-text_en = "Cannot read the controls inside the window"
-text_zh_tw = "讀不到視窗裡的控件"
-text_ja = "ウィンドウ内のコントロールを取得できません"
-
-["ui.guide.bed_type_missing"]
-text = "在窗口里没找到板子类型的位置（切片器界面换过了？）—— 这一版的引导暂时指不了"
-text_en = "Could not find the build-plate control in the window (has the slicer UI changed?) — guidance cannot point at it in this version"
-text_zh_tw = "在視窗裡沒找到板子類型的位置（切片器介面換過了？）—— 這一版的引導暫時指不了"
-text_ja = "ウィンドウ内にプレート種類の位置が見つかりません（スライサーの UI が変わった？）—— このバージョンのガイドでは指し示せません"
-
-["ui.guide.control_mismatch"]
-text = "挑出来的控件对不上（不该发生）"
-text_en = "The selected control does not match (this should not happen)"
-text_zh_tw = "挑出來的控件對不上（不該發生）"
-text_ja = "選択したコントロールが一致しません（本来起きないはずです）"
-
 ["ui.runtime.path.empty"]
 text = "路径是空的"
 text_en = "The path is empty"
@@ -5803,24 +5737,6 @@ text = "要字符串"
 text_en = "text"
 text_zh_tw = "要字串"
 text_ja = "文字列"
-
-["ui.guide.no_project_window_open"]
-text = "切片器没有打开的工程窗口 —— 先打开一个工程，再点「查看引导」"
-text_en = "The slicer has no project window open — open a project first, then click “View guide”"
-text_zh_tw = "切片器沒有開啟的工程視窗 —— 先開啟一個工程，再點「查看引導」"
-text_ja = "スライサーに開いているプロジェクトウィンドウがありません —— 先にプロジェクトを開いてから「ガイドを見る」を押してください"
-
-["ui.guide.all_minimized"]
-text = "切片器在跑，但它的窗口都最小化了 —— 先还原 Bambu Studio 的窗口，再点「查看引导」"
-text_en = "The slicer is running but all of its windows are minimised — restore the Bambu Studio window first, then click “View guide”"
-text_zh_tw = "切片器在執行，但它的視窗都最小化了 —— 先還原 Bambu Studio 的視窗，再點「查看引導」"
-text_ja = "スライサーは起動していますが、ウィンドウがすべて最小化されています —— Bambu Studio のウィンドウを元に戻してから「ガイドを見る」を押してください"
-
-["ui.guide.window_minimized"]
-text = "切片器窗口最小化了 —— 先还原它，再点「查看引导」"
-text_en = "The slicer window is minimised — restore it first, then click “View guide”"
-text_zh_tw = "切片器視窗最小化了 —— 先還原它，再點「查看引導」"
-text_ja = "スライサーのウィンドウが最小化されています —— 元に戻してから「ガイドを見る」を押してください"
 
 # ---- 调试那一问（2026-11-11）----
 ["hook.question_debug_plan"]

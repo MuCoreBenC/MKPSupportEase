@@ -1149,7 +1149,6 @@ export const en: Record<StringKey, string> = {
   'mock.preview.noArchive': 'The browser preview has no archive area, so this old version’s body cannot be read — the desktop app can show it after one update.',
   'mock.user.pathRequired': 'To use your own copy, give its path under the user root (presets-local/…).',
   'mock.preview.noRemoteCatalog': 'The browser preview has no remote catalog — catalog updates are handled by the desktop app; nothing to do here.',
-  'mock.dev.noScreenGuide': 'No on-screen guide in the dev bench: it needs the slicer window coordinates (only available on a real machine).',
   'mock.demo.updateFlow': 'Demo: in-app update progress, pause, and restart-to-install.',
   'mock.err.notFound': 'Not found: {path}',
   'mock.edit.noSectionItem': 'The demo body has no [{section}].{key} — this item cannot be changed',
@@ -1981,8 +1980,7 @@ export const en: Record<StringKey, string> = {
   'guide.closeTitle':
     'Close',
   'guide.close': 'Close',
-  'guide.view': 'Show guide',
-  'guide.reguide': 'Guide again',
+  'guide.viewTutorial': 'View tutorial',
   'guide.body1.pre': 'In Bambu Studio, ',
   'guide.body1.strong': 'slice again',
   'guide.body1.post': ' to apply the new parameters.',
@@ -1990,8 +1988,6 @@ export const en: Record<StringKey, string> = {
     'If Slice does nothing or is greyed out, ',
   'guide.body2.strong': 'switch to another plate',
   'guide.body2.post': ' and back.',
-  'guide.cannotShow': 'Can’t show the guide',
-  'guide.shown': 'Guide shown over the slicer',
   'guide.dontShow': 'Don’t show again (you can turn it back on in Settings → Guides)',
   'guide.zoomClose': 'Close zoomed image',
   'guide.ok': 'Got it',
@@ -2000,9 +1996,6 @@ export const en: Record<StringKey, string> = {
   'guide.asset.failed': 'Image unavailable',
   'guide.asset.stale': 'Showing previous image',
   'guide.asset.retry': 'Retry',
-  'guide.card.lead': 'Parameters changed. Re-slice to apply.',
-  'guide.card.leadTitle':
-    'Slice validity = PartPlate::m_slice_result_valid (in the slicer’s memory, not on disk)',
 
   'onboard.skip': 'Skip',
   'onboard.skipTip': 'End this guide',

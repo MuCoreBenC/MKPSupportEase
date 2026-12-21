@@ -17,18 +17,6 @@ pub mod archive;
 /// **参数分流**：切片器（BambuStudio）带 `--Toml/--Gcode` 调我们时走钩子，否则开界面
 /// （见 [`args::Mode`]）。它是本程序"一个可执行物两种角色"的那半张脸。
 pub mod args;
-/// **屏幕引导的取数口**（macOS）：读切片器窗口与「板子类型」控件的屏幕坐标。
-/// **只读** —— 箭头怎么画是界面的事，这里只回答"在哪"。
-/// 为什么用 Accessibility 而不是固定偏移、以及那条实测判据，都写在模块头里。
-pub mod ax;
-/// **切片器窗口的跟随信号**（macOS）：注册 AX 通知（移动 / 缩放 / 最小化 /
-/// 还原 / 换最前窗），切片器自己 push 过来 —— **不起定时器**。
-/// 卡片该不该露脸、该挪到哪，由 [`ipc::guide::sync`] 收到通知后重算。
-///
-/// ★ 只有 macOS 有这一份（`#![cfg(target_os = "macos")]`）；别的平台编译期就
-/// 没有这个模块，调用点因此要用 `cfg` 挡一下（见 `ipc::guide`）。
-#[cfg(target_os = "macos")]
-pub mod ax_watch;
 /// **进程启动的运行时数据初始化**：界面与钩子共用一份，凭据由 [`boot::Runtime`] 表达。
 pub mod boot;
 pub mod chrome;
@@ -78,7 +66,7 @@ pub mod obs;
 /// 命令面挂在 `ipc` 上，解析逻辑住在这里，工作台也直接用它。
 /// **我是被谁拉起来的**（2026-10-20）：后处理钩子是被**那一趟切片的 Bambu Studio**
 /// 拉起来的 ⇒ 父进程号 = "最后处理用的是哪个切片器"的唯一不靠猜的答案。
-/// 记进执行记录（`archive::Meta::slicer_pid`），引导层据此认"我刚才切的那一份"。
+/// 记进执行记录（`archive::Meta::slicer_pid`）。
 pub mod parent;
 pub mod presetdata;
 /// **起子进程时不弹控制台窗口**（Windows）：`powershell` / `cmd` 那几处一律走 `.quiet()`。
@@ -102,21 +90,6 @@ pub mod runtime;
 /// ★ 只有 Windows 需要判（macOS 用系统自带的 WKWebView）。
 #[cfg(target_os = "windows")]
 pub mod webview2;
-/// **切片器窗口的跟随信号**（Windows）：细定时回读（700ms 一次本地窗口列表查询 +
-/// 键比较，没变就返回）—— macOS 是"AX 推送 + 兜底回读"，这里没有等价的轻量推送，
-/// 直接用同一频率的回读当唯一信号（为什么这不算"频繁的轮询"，见模块头）。
-///
-/// ★ 只有 Windows 有这一份（`#![cfg(target_os = "windows")]`）；调用点要用
-/// `cfg` 挡一下（见 `ipc::guide`）。
-#[cfg(target_os = "windows")]
-pub mod win_watch;
-/// **切片器窗口被谁盖住了**：问 CoreGraphics 的窗口列表（**按层序从前往后**）。
-/// 用来判"别的软件压上来了 ⇒ 卡片该收起来" —— 用**层级**而不是 AX 的"焦点"。
-/// ★ 底下的窗口列表 API：macOS 是 CoreGraphics，Windows 是 `EnumWindows` 的 z 序
-/// （`mod mac` / `mod win` 在文件里各自 cfg）；其它平台 `slicer_window` 恒 `None`，
-/// 调用点见 `ipc::guide`。
-pub mod zorder;
-
 // 工作台（B03）。**默认构建里下面这一行不成立**，所以 `src/workbench/` 整个子树连编译
 // 都不会被碰，给用户的二进制里搜不到任何 `wb_` 命令。
 // 设计来源见 git 历史（旧 spec：.comate/specs/b03-backstage-workbench/doc.md §4，2026-10-11 删）
@@ -833,11 +806,6 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::window_layout::set_pin,
         ipc::window_layout::apply_pin,
         ipc::window_layout::set_compact,
-        // 屏幕引导（2026-10-15）：改了参数之后，把"回切片器换一下板子类型"那一步
-        // **指给用户看**。只读切片器窗口与控件的屏幕坐标，不替用户点、不改任何参数。
-        ipc::guide::locate_bed_type_control,
-        ipc::guide::guide_show,
-        ipc::guide::guide_close,
         // ★ **应用内更新 + 打开外链**（第五刀）—— 2026-10-09 补进客户端清单：
         // 这七条原来只在工作台那份里，正式客户端点「检查更新 / 下载安装」全落到
         // NOT_IMPLEMENTED（X-01）。与下面那份清单一字不差。
@@ -1078,11 +1046,6 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::window_layout::set_pin,
         ipc::window_layout::apply_pin,
         ipc::window_layout::set_compact,
-        // 屏幕引导（2026-10-15）：改了参数之后，把"回切片器换一下板子类型"那一步
-        // **指给用户看**。只读切片器窗口与控件的屏幕坐标，不替用户点、不改任何参数。
-        ipc::guide::locate_bed_type_control,
-        ipc::guide::guide_show,
-        ipc::guide::guide_close,
         // 工作台（doc §6 的新契约）。**配方内容的写只有 wb_apply_draft 一条** ——
         // 不进制 draft 体系——见 app/mod.rs 那条命令的注释）。
         // 旧那 30 多个命令已全部作废：每个按钮各自写盘的话，撤销、脏计数、

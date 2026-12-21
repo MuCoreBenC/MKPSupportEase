@@ -210,7 +210,7 @@ NSVisualEffectView。
 **现在的解法是自己裁**（2026-10-15 第六版）：给 `window.contentView` 挂 `CALayer`
 圆角 + **连续曲率**（CALayer 默认是普通圆弧，贴在一起看得出"不是 mac 那种圆"）
 + `masksToBounds` —— **只裁，不铺色**。窗口是**不透明**的
-（`transparent: false`；只有引导卡片那扇小窗才需要透明），界面底由 CSS 画满整扇窗
+（`transparent: false`），界面底由 CSS 画满整扇窗
 （`App.module.css` 的 `.shell` 渐变 + `global.css` 的 `body` 渐变），
 原生侧一个颜色都不画。`macOSPrivateApi: true` 仍要留（红绿灯那套要用）。
 

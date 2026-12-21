@@ -72,6 +72,19 @@ export function mockGuideSha(assetId: string): string {
  */
 export const MOCK_TUTORIALS = [
   {
+    id: 'reslice',
+    name: '重新切片让参数生效',
+    title: '重新切片让参数生效',
+    lead: '参数已经写进预设文件，但切片器不会自己知道 —— 要回它那边重新切片一次。',
+    note: '如果「切片」没反应或变灰，先切到另一块打印板，再切回来。',
+    steps: [
+      { text: '回到 Bambu Studio，打开同一个打印板' },
+      { text: '在「工艺」里选你刚改过的那份参数' },
+      { text: '点「切片」，用新参数重新生成 G-code' },
+    ],
+    pages: [],
+  },
+  {
     id: 'postproc',
     name: '后处理脚本怎么填',
     platform: 'macos',

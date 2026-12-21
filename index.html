@@ -4,26 +4,17 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>SupportEase</title>
-    <!--
-      引导窗口（`?guide=1`，Rust 侧 `ipc::guide::guide_show` 现开的那一扇）用的是**同一个
-      index.html**。它只有一张 354×180 的小卡，不该看见主窗口那具骨架 —— 这里在样式表
-      之前先把判据挂到 `html` 上（`main.tsx` 里那一句是模块加载之后才跑的，太晚）。
-    -->
     <script>
-      if (new URLSearchParams(location.search).get('guide') === '1') {
-        document.documentElement.dataset.guide = '1'
-      } else {
-        /*
-         * 骨架在屏上这段时间，**真标题栏也让位**（2026-12-06 作者：「我希望它标题栏和
-         * 内容是同时的，要不然就一起慢，要不然就一起快」）。
-         *
-         * 真标题栏比首页内容先挂上来；不藏的话，骨架还没收，顶栏已经换成真的了 ——
-         * 看起来就是"上面快、下面慢"。判据放在这里（先于样式表），
-         * 收起骨架的同一刻由 `src/app/bootSkeleton.ts` 摘掉：两边同进同退。
-         * 样式在 `TopTabs.module.css` 的 `html[data-booting] .bar`（那里有为什么不写 display）。
-         */
-        document.documentElement.dataset.booting = '1'
-      }
+      /*
+       * 骨架在屏上这段时间，**真标题栏也让位**（2026-12-06 作者：「我希望它标题栏和
+       * 内容是同时的，要不然就一起慢，要不然就一起快」）。
+       *
+       * 真标题栏比首页内容先挂上来；不藏的话，骨架还没收，顶栏已经换成真的了 ——
+       * 看起来就是"上面快、下面慢"。判据放在这里（先于样式表），
+       * 收起骨架的同一刻由 `src/app/bootSkeleton.ts` 摘掉：两边同进同退。
+       * 样式在 `TopTabs.module.css` 的 `html[data-booting] .bar`（那里有为什么不写 display）。
+       */
+      document.documentElement.dataset.booting = '1'
       /*
        * 目标平台：这具骨架要按平台决定「右边画不画窗口键」（见下面样式里那段）。
        * 必须在样式之前挂到 `html` 上 —— 这段 HTML 比任何 JS 都先到，晚一步就会先闪一帧
@@ -62,22 +53,6 @@
       html,
       body {
         background: linear-gradient(135deg, #f7f9fa 0%, #eceff1 100%);
-      }
-
-      /*
-       * ★★★ 引导窗口（`?guide=1`）**整扇窗必须透明** —— 上面那条把 `html` 也铺满了，
-       * 而 `html` 的底色是画在**整块画布**上的：只把 `body` 那条收掉（`global.css` 里
-       * 原来只写了 `html[data-guide] body`）照样看得见一片灰。
-       *
-       * 症状（2026-10-20 作者截图）：卡片旁边那圈"灰底"其实就是这层渐变
-       * （#f7f9fa → #eceff1），箭头是白的，压在上面等于没有。
-       *
-       * 判据在 head 里那段脚本已经挂好了（先于这行样式），所以这里直接按它收口；
-       * 选择器比下面的 `@media (prefers-color-scheme: dark)` 那条更具体，深色也一起管住。
-       */
-      html[data-guide],
-      html[data-guide] body {
-        background: none;
       }
 
       body {
@@ -759,11 +734,6 @@
        * 但是我发现它没有了」）。真首页那道抽屉是「下一张卡」露出来的一角，窄窗一样在；
        * 骨架跟着藏掉，两边就对不上了。
        */
-
-      /* 引导窗口不显示这具骨架（见 head 里那段脚本） */
-      html[data-guide] #boot {
-        display: none;
-      }
 
       @media (prefers-color-scheme: dark) {
         html,

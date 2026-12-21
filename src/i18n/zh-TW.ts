@@ -1172,7 +1172,6 @@ export const zhTW: Record<StringKey, string> = {
   'mock.preview.noArchive': '瀏覽器預覽裡沒有歸檔區，讀不到這份舊版本的正文 —— 用桌面版（跑過一次更新）就能看',
   'mock.user.pathRequired': '用自己那份要給出它在使用者根裡的路径（presets-local/…）',
   'mock.preview.noRemoteCatalog': '瀏覽器預覽裡沒有遠端目錄 —— 目錄更新是桌面版自動做的事，這裡不用管',
-  'mock.dev.noScreenGuide': '開發台裡沒有螢幕引導：它要讀切片器視窗的座標（真機上才有）',
   'mock.demo.updateFlow': '示範：應用內更新的進度、暫停與重新啟動安裝。',
   'mock.err.notFound': '找不到 {path}',
   'mock.edit.noSectionItem': '示範正文裡沒有 [{section}].{key} —— 這一項改不動',
@@ -1998,23 +1997,20 @@ export const zhTW: Record<StringKey, string> = {
   'postproc.chip.okAria': '後處理完成：{message}',
   'postproc.chip.notOkAria': '後處理失敗：{message}',
 
-  /* 引導（重切片提示 / 圖片引導 / 螢幕引導卡）（2026-10-26） */
+  /* 引導（重切片提示 / 圖片引導） */
 
   // ---- 引導 ----
   'guide.savedTitle': '參數已儲存',
   'guide.savedSubtitle': '重新切片後才會生效',
   'guide.closeTitle': '關閉',
   'guide.close': '關閉',
-  'guide.view': '查看引導',
-  'guide.reguide': '重新引導',
+  'guide.viewTutorial': '查看教程',
   'guide.body1.pre': '在 Bambu Studio 中',
   'guide.body1.strong': '重新切片',
   'guide.body1.post': '，以套用新參數。',
   'guide.body2.pre': '「切片」沒反應或變灰時，先',
   'guide.body2.strong': '切到另一塊列印板',
   'guide.body2.post': '，再切回來。',
-  'guide.cannotShow': '無法顯示引導',
-  'guide.shown': '引導卡已顯示在切片器上',
   'guide.dontShow': '以後不再顯示（可在「設定 → 引導」裡重新開啟）',
   'guide.zoomClose': '收起放大圖',
   'guide.ok': '知道了',
@@ -2023,9 +2019,6 @@ export const zhTW: Record<StringKey, string> = {
   'guide.asset.failed': '圖沒取到',
   'guide.asset.stale': '顯示上一張',
   'guide.asset.retry': '重試',
-  'guide.card.lead': '參數已修改，重新切片後生效',
-  'guide.card.leadTitle':
-    '切片結果的有效性 = PartPlate::m_slice_result_valid（切片器進程記憶體裡的狀態，不在盤上）',
 
   /* 應用內操作引導（2026-11-30） */
   'onboard.skip': '跳過',
