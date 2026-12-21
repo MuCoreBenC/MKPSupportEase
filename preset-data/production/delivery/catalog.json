@@ -1,7 +1,7 @@
 {
   "catalogSchema": 1,
-  "revision": "10084b60e3ea112c",
-  "publishedAt": "2026-12-21T02:50:19Z",
+  "revision": "7cfc6fb1fad1e322",
+  "publishedAt": "2026-12-21T10:17:30Z",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -8754,14 +8754,14 @@
     }
   ],
   "generatedAtByFile": {
-    "A1-fast260326.toml": "2026-12-21T16:30:00+08:00",
-    "A1-fast261111.toml": "2026-12-21T16:30:00+08:00",
-    "A1-standard.toml": "2026-12-21T16:30:00+08:00",
-    "A1_MINI-fast260326.toml": "2026-12-21T16:30:00+08:00",
-    "A1_MINI-fast261111.toml": "2026-12-21T16:30:00+08:00",
-    "A1_MINI-standard.toml": "2026-12-21T16:30:00+08:00",
-    "P1S-lite.toml": "2026-12-21T16:30:00+08:00",
-    "X1C-lite.toml": "2026-12-21T16:30:00+08:00"
+    "A1-fast260326.toml": "2026-12-21T17:13:48+08:00",
+    "A1-fast261111.toml": "2026-12-21T17:13:48+08:00",
+    "A1-standard.toml": "2026-12-21T17:13:48+08:00",
+    "A1_MINI-fast260326.toml": "2026-12-21T17:13:48+08:00",
+    "A1_MINI-fast261111.toml": "2026-12-21T17:13:48+08:00",
+    "A1_MINI-standard.toml": "2026-12-21T17:13:48+08:00",
+    "P1S-lite.toml": "2026-12-21T17:13:48+08:00",
+    "X1C-lite.toml": "2026-12-21T17:13:48+08:00"
   },
   "structureSignature": "2242174c52e8a9b6",
   "minClientVersion": "0.0.6",
@@ -9744,6 +9744,134 @@
       "sha256": "ad6fc08df4caba3fc2be61a0bfbf1b4363e34d4aa4497ccfd091c91091b35a3a",
       "status": "active",
       "publishedAt": "2026-12-21T02:50:19Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1/STANDARD",
+      "tag": "preset-v0.0.20.7",
+      "commitSha": "e73cc3fba5127c3061aa21a6202b485672905941",
+      "version": "0.0.20.7",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.6"
+      },
+      "sha256": "88803137480203a1050ff7bc953049f58ccd8600dafcf6a4bbca19145b09110e",
+      "status": "active",
+      "publishedAt": "2026-12-21T10:17:30Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1/FAST260326",
+      "tag": "preset-v0.0.20.7",
+      "commitSha": "e73cc3fba5127c3061aa21a6202b485672905941",
+      "version": "0.0.20.7",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.6"
+      },
+      "sha256": "6651c505dc940012f2f6f4ec7bf1b0e4609183619d01f4fd15275c3769443047",
+      "status": "active",
+      "publishedAt": "2026-12-21T10:17:30Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1/FAST261111",
+      "tag": "preset-v0.0.20.7",
+      "commitSha": "e73cc3fba5127c3061aa21a6202b485672905941",
+      "version": "0.0.20.7",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.6"
+      },
+      "sha256": "99eccb3b12bcea9a14306dbcdfa651bf0ef3f73951e4a11bdcd8b80777efbc7c",
+      "status": "active",
+      "publishedAt": "2026-12-21T10:17:30Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/STANDARD",
+      "tag": "preset-v0.0.20.7",
+      "commitSha": "e73cc3fba5127c3061aa21a6202b485672905941",
+      "version": "0.0.20.7",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.6"
+      },
+      "sha256": "8f2c2b7d49a934bdf5d4e49610cdbbed77f46962f6f28ab00a03973c3169baf8",
+      "status": "active",
+      "publishedAt": "2026-12-21T10:17:30Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/FAST260326",
+      "tag": "preset-v0.0.20.7",
+      "commitSha": "e73cc3fba5127c3061aa21a6202b485672905941",
+      "version": "0.0.20.7",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.6"
+      },
+      "sha256": "3456840507fe19d75be16b4b056a2cde3e25197fc8819d7565733c1d716cf852",
+      "status": "active",
+      "publishedAt": "2026-12-21T10:17:30Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/FAST261111",
+      "tag": "preset-v0.0.20.7",
+      "commitSha": "e73cc3fba5127c3061aa21a6202b485672905941",
+      "version": "0.0.20.7",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.6"
+      },
+      "sha256": "3ae7a08d4bb3f758336dff599414c6dfaa4bbaa90cfe99602e847e8e8407e023",
+      "status": "active",
+      "publishedAt": "2026-12-21T10:17:30Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "P1S/LITE",
+      "tag": "preset-v0.0.20.7",
+      "commitSha": "e73cc3fba5127c3061aa21a6202b485672905941",
+      "version": "0.0.20.7",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.6"
+      },
+      "sha256": "c07ab74ab87a248dc386612da4789331fd9b606fd65afc61c12492a94c66e680",
+      "status": "active",
+      "publishedAt": "2026-12-21T10:17:30Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "X1C/LITE",
+      "tag": "preset-v0.0.20.7",
+      "commitSha": "e73cc3fba5127c3061aa21a6202b485672905941",
+      "version": "0.0.20.7",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.6"
+      },
+      "sha256": "7faf1151601f441390e8d52606025a59c64cdc89ad1a278682c22bac2533abfe",
+      "status": "active",
+      "publishedAt": "2026-12-21T10:17:30Z"
     }
   ],
   "compatibilityRules": [
