@@ -8,6 +8,12 @@
 - 开关：`wiping.tower_no_sparse_layers`（配置键 `TowerNoSparseLayers`，TOML `tower_no_sparse_layers`），
   中文名「擦料塔：无稀疏层（实验性）」，默认 **`false`**；老预设 / 老 IR 缺键按关处理。
   开关关着时新调度与改写一条都不执行，原有 golden 输出不变。
+- 实验开关：`wiping.tower_no_sparse_support_purge`（配置键 `TowerNoSparseSupportPurge`，
+  TOML `tower_no_sparse_support_purge`），中文名「擦料塔：无稀疏层优化离塔落点（实验性）」，
+  默认 **`false`**，参数页紧跟无稀疏层开关、仅其开启时显示；老预设 / 老 IR 缺键按关。
+  开启后只在无稀疏层塔块写完、离塔回模型前，预读当前层 `Support body` 支撑体（绝不碰支撑面 /
+  过渡 / 熨烫），选一段外圈短边做约 3mm 少量挤出并清掉喷嘴残留，随后把绝对 E 坐标还给切片器；
+  找不到支撑体外圈段时保持原路径，不报错、不强落模型。
 - 开启后：
   - 只在有换笔/涂胶事件的层（含底面涂胶层）保留并打印塔片；没有换笔/涂胶的层（稀疏层）不打印塔片。
   - 首层底盘固定保留；塔高只按保留层自身的层厚累加（压缩塔顶）。
@@ -186,22 +192,26 @@ OrcaSlicer 的 Extruder Clearance。
 
 ## 5. 验证记录
 
-- `cargo test -p mkpse-postprocess --test compact_tower` → 12 passed（含 `rebase_tower_anchors`
+- `cargo test -p mkpse-postprocess --test compact_tower` → 13 passed（含 `rebase_tower_anchors`
   坐标重定位：双轴/单轴、小数位与注释保留、带 E 不动、缺标记、零位移、底涂块列表；新增
   工具头前侧净空：offset 23/27 只向下多伸 offset、0/负值与对称几何等价、杆带/喷嘴圈不变、
   前侧扩展带内模型判 toolhead 碰撞且挪塔搜索避开）。
-- `cargo test -p mkpse-postprocess --test pipeline_compact_tower` → 8 passed（关档停下、自动挪塔、
+- `cargo test -p mkpse-postprocess --test pipeline_compact_tower` → 10 passed（关档停下、自动挪塔、
   询问挪塔/拒绝；自动挪塔后每条 `;Prepare for next tower` 前锚点落在新塔位附近、全篇带 E 的
   G1 无跨床长段、擦嘴段切塔特征并恢复切片器特征；新增 Y 偏移 23 下前侧扩展区碰撞/自动挪塔
   复检通过、无偏移同布局不撞；新增 rib / brim / sheath 三档塔内 `;Ascend from compacted wipe`、
-  斜肋/护套 `;Safe Z` 均不超过压缩塔顶 + 安全余量，而 `;Leaving Wiping Tower` 仍抬到模型层高）。
+  斜肋/护套 `;Safe Z` 均不超过压缩塔顶 + 安全余量，而 `;Leaving Wiping Tower` 仍抬到模型层高；
+  新增离塔落点实验开关：`Support body` 外圈短段挤出、`;Support purge landing` 标记、G92 E 还原、
+  关开关 / 关无稀疏层 / 无支撑体时均不插入）。
 - `cargo test -p mkpse-postprocess --lib diag::` → 29 passed（新消息码/占位符/全语言）。
 - `cargo clippy -p mkpse-postprocess --all-targets -- -D warnings`、`mkpse-preset`、`mkp-support-ease` 通过。
 - 原版回归：`golden_g2`、`pipeline_tower_ask`、`glue_refill`（默认关逐字节）通过；
   `mkp-support-ease` 的 `hook` / `hook_ipc` / `archive` / `ipc::report` / `presetdata::registry` 通过。
 - 预设产物：`npm run presets -- generate --all` 完成，`npm run presets -- diff` 无差异；
   `presets check` 仅 `git/clean` 阻断（工作区未提交），`presets verify` 提示“已按当前源重算但未发布”
-  （按约定不执行发布命令）。
+  （按约定不执行发布命令）。新参数已随 `generate --all` 写入 9 份预设、`catalog.json`、
+  `src-tauri` 随包目录、workbench 快照与 mock 注册表；`presets diff` 无差异，
+  `check-catalog-compat` 通过。
 - 夹具：`tests/fixtures/config/A1.toml` 用 ignored 派生器按 `build9/A1-standard.json` 刷新，
   写入 `NoSparseLayers = false` 并补齐此前已有的字段漂移；`pipeline` / `pipeline_compact_tower` 通过。
 - 前端：`npx tsc -b --force`、改动文件 eslint、改动 CSS stylelint、`npm run check:i18n`、

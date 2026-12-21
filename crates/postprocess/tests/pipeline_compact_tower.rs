@@ -82,6 +82,49 @@ fn collide_gcode_with_model_and_max_z(
     lines.join("\n") + "\n"
 }
 
+/// 每层在模型后都有一段支撑体短边；第 5 / 45 层同时是换笔层（塔块在那里打印）。
+fn support_purge_gcode() -> String {
+    let mut lines: Vec<String> = vec![
+        "; enable_wrapping_detection = 0".into(),
+        "; extruder_clearance_dist_to_rod = 56.5".into(),
+        "; extruder_clearance_height_to_lid = 256".into(),
+        "; extruder_clearance_height_to_rod = 25".into(),
+        "; extruder_clearance_max_radius = 73".into(),
+        "; nozzle_height = 4.76".into(),
+        "; z_hop = 0.4".into(),
+        "; printable_area = 0x0,256x0,256x256,0x256".into(),
+        "; max_z_height: 10".into(),
+        "; config_block_end".into(),
+    ];
+    for i in 1..=50 {
+        let z = i as f64 * 0.2;
+        lines.push("; CHANGE_LAYER".into());
+        lines.push(format!("; Z_HEIGHT: {z}"));
+        lines.push("; LAYER_HEIGHT: 0.2".into());
+        lines.push(format!("; layer num/total_layer_count: {i}/50"));
+        lines.push("; update layer progress".into());
+        if i == 5 || i == 45 {
+            lines.push("; FEATURE: Support interface".into());
+            lines.push(format!("G1 Z{z:.3}"));
+            lines.push("G1 X90 Y90".into());
+            lines.push("G1 X90 Y90 E0.5".into());
+            lines.push("G1 X110 Y90 E0.5".into());
+        }
+        lines.push("; FEATURE: Outer wall".into());
+        lines.push(format!("G1 Z{z:.3}"));
+        lines.push("G1 X60 Y50".into());
+        lines.push("G1 X60 Y50 E0.5".into());
+        lines.push("G1 X62 Y50 E0.5".into());
+        lines.push("; FEATURE: Support body".into());
+        lines.push("G1 X90 Y90".into());
+        lines.push("G1 X90 Y95 E0.06".into());
+        lines.push("G1 X95 Y95 E0.05".into());
+        lines.push("G1 X95 Y90 E0.05".into());
+        lines.push("G1 X90 Y90 E0.05".into());
+    }
+    lines.join("\n") + "\n"
+}
+
 /// 50 层：只有第 5 / 45 层是支撑界面（换笔/涂胶层），模型一直贴在塔右侧 60..62mm。
 fn collide_gcode() -> String {
     collide_gcode_with_model(60.0, 50.0, 62.0, 50.0)
@@ -536,6 +579,75 @@ fn compact_rib_expansion_uses_compacted_tower_height() {
         extra_len < 0.1,
         "压缩塔高下不应按 141mm 再加长斜肋：{rib_line}"
     );
+}
+
+#[test]
+fn support_purge_lands_on_support_body_and_restores_e() {
+    let gcode = support_purge_gcode();
+    let mut ir = config_ir();
+    ir.tower.no_sparse_support_purge = true;
+    let res = run_with_ir("purge-on", ir, &gcode, TowerRelocateModeIr::Auto)
+        .expect("自动档应找到安全位置");
+    let text = std::fs::read_to_string(&res.output_path).expect("读输出");
+    let at = text
+        .find(";Support purge landing")
+        .expect("开启开关且当前层有支撑体时应插入落点");
+    let before = &text[..at];
+    let parse_e = |line: &str| -> Option<f64> {
+        let tok = line.split_whitespace().find(|t| t.starts_with('E'))?;
+        tok[1..].parse::<f64>().ok()
+    };
+    let saved_e = before
+        .lines()
+        .rev()
+        .find_map(parse_e)
+        .expect("塔块前应已有绝对 E");
+    let block: Vec<&str> = text[at..].lines().take(12).collect();
+    assert!(
+        block.iter().any(|l| l.trim() == "; FEATURE: Support body"),
+        "落点必须声明支撑体特征"
+    );
+    assert!(
+        !block.iter().any(|l| l.contains("Support interface")),
+        "绝不能落在支撑面"
+    );
+    assert!(
+        block.iter().any(|l| {
+            let t = l.trim();
+            t.starts_with("G1 X") && t.contains("Y90.0") && t.contains("E.03")
+        }),
+        "应在支撑体短边上做约 3mm 少量挤出：{block:?}"
+    );
+    assert!(
+        block.iter().any(|l| l.trim() == format!("G92 E{saved_e}")),
+        "必须把绝对 E 还给切片器原值：saved_e={saved_e}, block={block:?}"
+    );
+
+    // 开关关闭（默认）逐字不插入；无支持体的输入即便开关打开也保持原路径。
+    let off = run_with_ir("purge-off", config_ir(), &gcode, TowerRelocateModeIr::Auto)
+        .expect("自动档应找到安全位置");
+    let off_text = std::fs::read_to_string(&off.output_path).expect("读输出");
+    assert!(!off_text.contains(";Support purge landing"));
+
+    let mut no_support_ir = config_ir();
+    no_support_ir.tower.no_sparse_support_purge = true;
+    let no_support = run_with_ir(
+        "purge-no-support",
+        no_support_ir,
+        &collide_gcode(),
+        TowerRelocateModeIr::Auto,
+    )
+    .expect("自动档应找到安全位置");
+    let no_support_text = std::fs::read_to_string(&no_support.output_path).expect("读输出");
+    assert!(!no_support_text.contains(";Support purge landing"));
+
+    let mut closed_ir = config_ir();
+    closed_ir.tower.no_sparse_layers = false;
+    closed_ir.tower.no_sparse_support_purge = true;
+    let closed = run_with_ir("purge-closed", closed_ir, &gcode, TowerRelocateModeIr::Auto)
+        .expect("关闭无稀疏层时仍应成功");
+    let closed_text = std::fs::read_to_string(&closed.output_path).expect("读输出");
+    assert!(!closed_text.contains(";Support purge landing"));
 }
 
 #[test]

@@ -359,6 +359,9 @@ pub struct WipingConfig {
     /// 擦料塔无稀疏层（实验性）。缺这一行（老预设）= 关。
     #[serde(default)]
     pub tower_no_sparse_layers: bool,
+    /// 无稀疏层离塔落点优化（实验性）。缺这一行（老预设）= 关。
+    #[serde(default)]
+    pub tower_no_sparse_support_purge: bool,
     #[serde(default)]
     pub tower_wipe_mode: String,
     #[serde(default)]

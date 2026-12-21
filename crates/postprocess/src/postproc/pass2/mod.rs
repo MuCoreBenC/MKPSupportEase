@@ -53,6 +53,211 @@ pub const TOWER_COLLISION_MAX_KEEP_LAYERS: i64 = 20;
 pub(crate) const TOWER_COLLISION_TARGET_Z_RANGE: f64 = 0.8;
 pub(crate) const TOWER_HEIGHT_COMP_OFFSET: f64 = 2.0;
 
+/// 无稀疏层离塔落点：只取支撑体上一小段，避免把回模型路径拉长。
+const SUPPORT_PURGE_MIN_LEN_MM: f64 = 2.0;
+const SUPPORT_PURGE_MAX_LEN_MM: f64 = 8.0;
+const SUPPORT_PURGE_TARGET_LEN_MM: f64 = 3.0;
+const SUPPORT_PURGE_SCAN_LIMIT: usize = 20_000;
+const SUPPORT_PURGE_MAX_POINTS: usize = 512;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct SupportPurgeSegment {
+    start: [f64; 2],
+    end: [f64; 2],
+    layer_z: f64,
+    purge_e: f64,
+}
+
+fn line_xy(line: &str) -> Option<[f64; 2]> {
+    let mut x = None;
+    let mut y = None;
+    for tok in line.split_whitespace() {
+        if let Some(v) = tok.strip_prefix('X') {
+            x = v.parse::<f64>().ok();
+        } else if let Some(v) = tok.strip_prefix('Y') {
+            y = v.parse::<f64>().ok();
+        }
+    }
+    x.zip(y).map(|(x, y)| [x, y])
+}
+
+fn cross2(a: [f64; 2], b: [f64; 2], c: [f64; 2]) -> f64 {
+    (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+}
+
+fn convex_hull(mut pts: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
+    pts.sort_by(|a, b| {
+        a[0].partial_cmp(&b[0])
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a[1].partial_cmp(&b[1]).unwrap_or(std::cmp::Ordering::Equal))
+    });
+    pts.dedup_by(|a, b| (a[0] - b[0]).abs() < 1e-6 && (a[1] - b[1]).abs() < 1e-6);
+    if pts.len() < 3 {
+        return pts;
+    }
+    let mut lower: Vec<[f64; 2]> = Vec::new();
+    for &p in &pts {
+        while lower.len() >= 2 && cross2(lower[lower.len() - 2], lower[lower.len() - 1], p) <= 0.0 {
+            lower.pop();
+        }
+        lower.push(p);
+    }
+    let mut upper: Vec<[f64; 2]> = Vec::new();
+    for &p in pts.iter().rev() {
+        while upper.len() >= 2 && cross2(upper[upper.len() - 2], upper[upper.len() - 1], p) <= 0.0 {
+            upper.pop();
+        }
+        upper.push(p);
+    }
+    lower.pop();
+    upper.pop();
+    lower.extend(upper);
+    lower
+}
+
+fn point_on_hull(p: [f64; 2], hull: &[[f64; 2]]) -> bool {
+    hull.iter()
+        .any(|q| (p[0] - q[0]).abs() < 1e-6 && (p[1] - q[1]).abs() < 1e-6)
+}
+
+/// 从当前层剩余原行里挑一段支撑体外圈短段；不消费输入，不碰支撑面/熨烫。
+fn select_support_purge_segment(
+    remaining: &VecDeque<String>,
+    layer_z: f64,
+    near: [f64; 2],
+) -> Option<SupportPurgeSegment> {
+    let mut in_support_body = false;
+    let mut prev: Option<[f64; 2]> = None;
+    let mut candidates: Vec<([f64; 2], [f64; 2], f64)> = Vec::new();
+    let mut scanned = 0usize;
+    for raw in remaining {
+        scanned += 1;
+        if scanned > SUPPORT_PURGE_SCAN_LIMIT || candidates.len() >= SUPPORT_PURGE_MAX_POINTS {
+            break;
+        }
+        let t = raw.trim();
+        if match_slicer_comment(t, "Z_HEIGHT: ") {
+            break;
+        }
+        if has_slicer_comment_prefix(t, "FEATURE:") {
+            // 只认严格 Support body；其它 FEATURE（尤其 Support interface / ironing）
+            // 一律关闭采集，绝不把支撑面当落点。
+            in_support_body = has_slicer_comment_prefix(t, "FEATURE: Support body");
+            prev = None;
+            continue;
+        }
+        if !in_support_body || !t.starts_with("G1 X") {
+            continue;
+        }
+        let Some(xy) = line_xy(t) else {
+            continue;
+        };
+        let Some(e) = crate::gcode::get_e_value(t) else {
+            prev = Some(xy);
+            continue;
+        };
+        if e <= 0.0 {
+            prev = Some(xy);
+            continue;
+        }
+        if let Some(p) = prev {
+            let len = ((xy[0] - p[0]).powi(2) + (xy[1] - p[1]).powi(2)).sqrt();
+            if (SUPPORT_PURGE_MIN_LEN_MM..=SUPPORT_PURGE_MAX_LEN_MM).contains(&len) {
+                candidates.push((p, xy, e));
+            }
+        }
+        prev = Some(xy);
+    }
+    if candidates.is_empty() {
+        return None;
+    }
+    let mut hull_points: Vec<[f64; 2]> = Vec::new();
+    for (a, b, _) in &candidates {
+        hull_points.push(*a);
+        hull_points.push(*b);
+    }
+    let hull = convex_hull(hull_points);
+    let mut best: Option<(f64, f64, f64, SupportPurgeSegment)> = None;
+    for (a, b, e) in candidates {
+        let len = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+        if len <= 0.0 {
+            continue;
+        }
+        let outer = if point_on_hull(a, &hull) && point_on_hull(b, &hull) {
+            0.0
+        } else if point_on_hull(a, &hull) || point_on_hull(b, &hull) {
+            0.5
+        } else {
+            1.0
+        };
+        let near_d = ((a[0] - near[0]).powi(2) + (a[1] - near[1]).powi(2)).sqrt();
+        let target = SUPPORT_PURGE_TARGET_LEN_MM.min(len);
+        let ratio = target / len;
+        let end = [a[0] + (b[0] - a[0]) * ratio, a[1] + (b[1] - a[1]) * ratio];
+        let seg = SupportPurgeSegment {
+            start: a,
+            end,
+            layer_z,
+            purge_e: math_round(e * ratio, 5),
+        };
+        let key = (outer, len, near_d);
+        if best
+            .as_ref()
+            .is_none_or(|(bo, bl, bd, _)| key < (*bo, *bl, *bd))
+        {
+            best = Some((outer, len, near_d, seg));
+        }
+    }
+    best.map(|(_, _, _, seg)| seg)
+}
+
+/// 从最近写出的行里恢复切片器的绝对 E 坐标：G92 优先，其次最近的带 E 运动。
+fn saved_absolute_e(recent: &VecDeque<String>) -> f64 {
+    for line in recent.iter().rev() {
+        let t = line.trim();
+        if t.starts_with("G92") {
+            if let Some(&e) = num_strip(t).first() {
+                return e;
+            }
+        }
+        if let Some(e) = crate::gcode::get_e_value(t) {
+            return e;
+        }
+    }
+    0.0
+}
+
+/// 在支撑体外圈写一小段带挤出的落点，随后把绝对 E 坐标还给切片器原值。
+fn write_support_purge(ctx: &mut Ctx, seg: &SupportPurgeSegment, safe_z: f64) {
+    let saved_e = saved_absolute_e(&ctx.recent_lines);
+    let travel_f = ctx.ir_data.machine.travel_speed * MM_PER_MINUTE;
+    let print_f = if ctx.ir_data.machine.support_interface_speed > 0.0 {
+        ctx.ir_data.machine.support_interface_speed * MM_PER_MINUTE
+    } else {
+        ctx.ir_data.wiping.tower_print_speed * MM_PER_MINUTE
+    };
+    ctx.write_line(";Support purge landing");
+    ctx.write_line("; FEATURE: Support body");
+    ctx.write_line(&format!("G1 F{}", format_speed(travel_f)));
+    ctx.write_line(&format!(
+        "G1 X{} Y{} Z{}",
+        crate::gcode::format_float(seg.start[0]),
+        crate::gcode::format_float(seg.start[1]),
+        format_z(safe_z)
+    ));
+    ctx.write_line(&format!("G1 Z{}", format_z(seg.layer_z)));
+    ctx.write_line("G92 E0");
+    ctx.write_line(&format!(
+        "G1 X{} Y{} E{} F{}",
+        crate::gcode::format_float(seg.end[0]),
+        crate::gcode::format_float(seg.end[1]),
+        crate::gcode::format_e_value(seg.purge_e),
+        format_speed(print_f)
+    ));
+    ctx.write_line(&format!("G1 Z{}", format_z(safe_z)));
+    ctx.write_line(&format!("G92 E{}", crate::gcode::format_e_value(saved_e)));
+}
+
 /// 塔片层高上限：0.7 × 喷嘴（0.4 → 0.28、0.2 → 0.14）。
 ///
 /// 这也是切片器自己的层高上限 —— 一片再厚就不该一次打出来。
@@ -1816,6 +2021,20 @@ pub fn second_pass_with_schedule(
                     leaving,
                     format_z(safe_z)
                 ));
+                /* 实验开关：无稀疏层离塔回模型前，在当前层支撑体外圈做一小段落点，
+                 * 清掉长距离横移后喷嘴上的残留；只认 Support body，找不到就保持原路径。
+                 * 用 `remaining` 预读，**不消费**任何输入行。 */
+                let mut purge_changed_feature = false;
+                if ctx.compact.is_some() && ctx.ir_data.tower.no_sparse_support_purge {
+                    let near = line_xy(&leaving)
+                        .unwrap_or([ctx.ir_data.wiping.wiper_x, ctx.ir_data.wiping.wiper_y]);
+                    if let Some(seg) =
+                        select_support_purge_segment(&remaining, ctx.current_layer_height, near)
+                    {
+                        write_support_purge(&mut ctx, &seg, safe_z);
+                        purge_changed_feature = true;
+                    }
+                }
                 ctx.write_line(&format!(
                     "; LAYER_HEIGHT: {}",
                     format_python_float(ctx.local_thickness)
@@ -1834,7 +2053,7 @@ pub fn second_pass_with_schedule(
                 // 预览里模型支撑被染成内墙黄，`切片结果` 面板的内墙占比也跟着虚高。
                 // 这里补一条，位置就是 Bambu 自己会写的那一处（塔块之后、原文第一段之前）。
                 if let Some(feat) = ctx.slicer_feature.clone() {
-                    if feat != "Inner wall" {
+                    if purge_changed_feature || feat != "Inner wall" {
                         ctx.write_line(&format!("; FEATURE: {feat}"));
                     }
                 }

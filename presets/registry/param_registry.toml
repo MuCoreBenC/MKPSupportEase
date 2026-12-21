@@ -3715,6 +3715,35 @@ pinned = false
 zeroSemantics = "NotApplicable"
 
 [[params]]
+key = "wiping.tower_no_sparse_support_purge"
+configKey = "TowerNoSparseSupportPurge"
+tomlKey = "tower_no_sparse_support_purge"
+jsonKey = "tower_no_sparse_support_purge"
+label = "擦料塔：无稀疏层优化离塔落点（实验性）"
+labelEn = "No sparse tower: optimize leave landing (experimental)"
+labelJa = "スパース層なし：離塔後の落下点を最適化（実験的）"
+labelTw = "無稀疏層：優化離塔落點（實驗性）"
+desc = "开启后，无稀疏层离塔回模型前，会在当前层支撑体外圈做一小段带挤出的落点，清掉喷嘴残留；不会落在支撑面或模型上。找不到支撑体时保持原路径。"
+descEn = "When enabled, makes a short extruded landing on the current layer's support-body perimeter before returning from the tower to the model, clearing nozzle residue. It never lands on the support interface or the model; without a support body the original path is kept."
+descJa = "有効にすると、スパース層なしでタワーからモデルへ戻る前に、現在のレイヤーのサポート体の外縁で短い挤出を行い、ノズル付着物を取り除きます。サポート面やモデルには着地しません。サポート体がなければ元の経路を維持します。"
+descTw = "啟用後，無稀疏層離塔回模型前，會在當前層支撐體外圈做一小段帶擠出的落點，清掉噴嘴殘留；不會落在支撐面或模型上。找不到支撐體時保持原路徑。"
+tomlComment = "无稀疏层离塔落点优化（实验性）"
+valueType = "bool"
+uiComponent = "switch"
+defaultValue = false
+scope = "universal"
+section = "wiping"
+layout = { "order" = 34.7, "sectionId" = "safety_advanced" }
+parentKey = "wiping.have_wiping_components"
+showWhen = { "key" = "wiping.tower_no_sparse_layers", "op" = "eq", "value" = true }
+choices = []
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+zeroSemantics = "NotApplicable"
+
+[[params]]
 key = "wiping.tower_extrude_ratio"
 configKey = "TowerExtrudeRatio"
 tomlKey = "tower_extrude_ratio"

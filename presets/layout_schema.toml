@@ -194,6 +194,10 @@ id = "item_wiping_tower_no_sparse_layers"
 paramKey = "wiping.tower_no_sparse_layers"
 
 [[tabs.sections.items]]
+id = "item_wiping_tower_no_sparse_support_purge"
+paramKey = "wiping.tower_no_sparse_support_purge"
+
+[[tabs.sections.items]]
 id = "item_wiping_tower_wipe_mode"
 paramKey = "wiping.tower_wipe_mode"
 
