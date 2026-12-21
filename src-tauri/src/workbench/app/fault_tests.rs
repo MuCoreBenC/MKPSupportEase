@@ -234,3 +234,62 @@ fn f10_a_catalog_that_outran_the_book_is_pending_publish() {
     assert!(plan.pending_publish, "hash 对不上 ⇒ 生成过还没发布");
     assert!(!plan.ledger_out_of_step, "不是错代");
 }
+
+/// **资源类发布不占预设批次号（2026-12-22）**：
+/// 没有新预设 Tag 的身份（`new_resource`）落盘时，账本只追加一条资源修订摘要；
+/// `latestTag` 保持上一个预设批次；目录与账本仍判同一代；同摘要再记幂等。
+#[test]
+fn f11_resource_publish_records_revision_without_bumping_preset_tag() {
+    let dir = tmp();
+    let delivery = dir.path().join("delivery");
+    std::fs::create_dir_all(&delivery).unwrap();
+    let cat = crate::runtime::Catalog {
+        catalog_id: Some(publish_book::DEFAULT_LINE.to_owned()),
+        revision: "rev-old".to_owned(),
+        published_at: Some("2026-10-28T00:00:00Z".to_owned()),
+        ..Default::default()
+    };
+    let old_text = cat.to_pretty_json().unwrap();
+    crate::fsx::atomic::atomic_write(
+        &delivery.join(super::delivery::NEW_CATALOG_FILE),
+        old_text.as_bytes(),
+    )
+    .unwrap();
+    let mut old_book = Book::new_line(publish_book::DEFAULT_LINE);
+    old_book.catalog_hash = publish_book::sha256_hex(old_text.as_bytes());
+    old_book
+        .record("preset-v0.0.20.9", "rev-old", "2026-10-28T00:00:00Z")
+        .unwrap();
+    publish_book::save(&delivery, &old_book).unwrap();
+
+    let plan = super::delivery::PublishPlan {
+        catalog: cat,
+        manifest: serde_json::json!({"manifestVersion":3}),
+        identity: super::delivery::PublishIdentity::new_resource(publish_book::DEFAULT_LINE),
+        assets_copied: 0,
+        presets: 0,
+        files: 0,
+        revision: "rev-new".to_owned(),
+        commit_sha: Some("abc".to_owned()),
+    };
+    plan.write(&delivery).unwrap();
+    let book = publish_book::load(&delivery).unwrap().unwrap();
+    assert_eq!(
+        book.latest_tag.as_deref(),
+        Some("preset-v0.0.20.9"),
+        "资源修订不推进预设批次号"
+    );
+    assert_eq!(book.resource_revisions.len(), 1);
+    assert_eq!(book.resource_revisions[0].content_digest, book.catalog_hash);
+    assert!(
+        matches!(
+            publish_book::inspect(&delivery, super::delivery::NEW_CATALOG_FILE).unwrap(),
+            State::InSync(_)
+        ),
+        "资源修订后目录仍判已封版"
+    );
+    /* 同一资源摘要再记幂等 */
+    let mut b2 = publish_book::load(&delivery).unwrap().unwrap();
+    assert!(!b2.record_resource_revision(b2.catalog_hash.clone(), "t2"));
+    assert_eq!(b2.resource_revisions.len(), 1);
+}

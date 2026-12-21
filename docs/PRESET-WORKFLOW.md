@@ -36,7 +36,9 @@
 源文件改动        presets/*.toml（人 / AI 直接改）
 生成目录变化      presets generate —— 交付产物与 catalog 重算（生成未发布）
 普通同步          npm run preset:sync —— 生成 + 校验 + 普通提交推送（不推进正式 Tag）
-正式发布          npm run preset:publish —— 走 presets publish，唯一推进 publishSerial / 正式 Tag
+正式发布          npm run preset:publish —— 走 presets publish，唯一推进预设批次号
+                  · 参数类（MKP 预设内容变了）→ preset-v0.0.20.N +1
+                  · 资源类（引导图 / 教程 / 资产 / 切片器）→ 放行，不占预设批次号（账本记资源修订）
 ```
 
 改了源 TOML 而忘了生成，**不会**让程序宣称云端有新版本；生成完而没发布，

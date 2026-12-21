@@ -35,6 +35,14 @@ pub struct TagEntry {
     pub published_at: String,
 }
 
+/// 一次**资源类发布**的修订记录（不占预设批次号，只记目录全文摘要与时间）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceRevision {
+    pub content_digest: String,
+    pub published_at: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Book {
@@ -45,6 +53,9 @@ pub struct Book {
     pub latest_tag: Option<String>,
     #[serde(default)]
     pub entries: Vec<TagEntry>,
+    /// 资源类发布的修订历史（只追加；不改 `latestTag`，不占预设批次号）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resource_revisions: Vec<ResourceRevision>,
     #[serde(default)]
     pub catalog_hash: String,
     /// 本次发布所基于的源码提交（发布提交的父提交；功能分支干净工作区时为 HEAD）。
@@ -60,6 +71,7 @@ impl Book {
             catalog_id: catalog_id.into(),
             latest_tag: None,
             entries: Vec::new(),
+            resource_revisions: Vec::new(),
             catalog_hash: String::new(),
             commit_sha: None,
         }
@@ -99,6 +111,54 @@ impl Book {
         });
         self.latest_tag = Some(tag);
         Ok(true)
+    }
+
+    /// 登记一次资源类发布：只记目录全文摘要与时间，**不动 `latestTag`、不占预设批次号**。
+    /// 同一摘要重复记录是幂等的（返回 `false`）。
+    pub fn record_resource_revision(
+        &mut self,
+        digest: impl Into<String>,
+        published_at: impl Into<String>,
+    ) -> bool {
+        let digest = digest.into();
+        if self
+            .resource_revisions
+            .last()
+            .is_some_and(|r| r.content_digest == digest)
+        {
+            return false;
+        }
+        self.resource_revisions.push(ResourceRevision {
+            content_digest: digest,
+            published_at: published_at.into(),
+        });
+        true
+    }
+
+    /// 最近一次发布的摘要（预设批次条目或资源修订，取时间上最后登记的那个）。
+    pub fn last_published_digest(&self) -> Option<&str> {
+        let tag_at = self.entries.last().map(|e| e.published_at.as_str());
+        let res_at = self
+            .resource_revisions
+            .last()
+            .map(|r| r.published_at.as_str());
+        match (tag_at, res_at) {
+            (Some(t), Some(r)) => {
+                if self.resource_revisions.last().is_some() && r >= t {
+                    self.resource_revisions
+                        .last()
+                        .map(|x| x.content_digest.as_str())
+                } else {
+                    self.entries.last().map(|x| x.content_digest.as_str())
+                }
+            }
+            (Some(_), None) => self.entries.last().map(|x| x.content_digest.as_str()),
+            (None, Some(_)) => self
+                .resource_revisions
+                .last()
+                .map(|x| x.content_digest.as_str()),
+            (None, None) => None,
+        }
     }
 }
 
@@ -220,6 +280,12 @@ pub fn tag_of_catalog(text: &str) -> Result<Option<String>, AppError> {
 /// （功能分支是正常发布分支，不需要先合并 main 才能定下一版本）。
 /// 无任何目录/账本信号时返回 `None`（真正未知，不编一个号）。
 pub fn next_publish_tag(delivery_root: &Path) -> Option<String> {
+    release_plan(delivery_root).and_then(|s| s.next_publish_tag)
+}
+
+/// **统一发布派生**（账本 + 盘上目录 → 变更分类 + 下一号）：发布事务 / 预演 / 审计
+/// 都从这里读，禁止各处自己判断「参数类还是资源类」。
+pub fn release_plan(delivery_root: &Path) -> Option<super::release_state::ReleaseState> {
     let book = load(delivery_root).ok().flatten();
     let raw = std::fs::read(delivery_root.join("catalog.json")).ok();
     let catalog = raw
@@ -228,7 +294,11 @@ pub fn next_publish_tag(delivery_root: &Path) -> Option<String> {
     if book.is_none() && catalog.is_none() {
         return None;
     }
-    super::release_state::derive(book.as_ref(), catalog.as_ref(), raw.as_deref()).next_publish_tag
+    Some(super::release_state::derive(
+        book.as_ref(),
+        catalog.as_ref(),
+        raw.as_deref(),
+    ))
 }
 
 #[cfg(test)]
@@ -265,6 +335,25 @@ mod tests {
         b.record("preset-v0.19.1.0", "abc", "t1").unwrap();
         assert!(b.record("preset-v0.19.1.0", "def", "t2").is_err());
         assert_eq!(b.entries.len(), 1);
+    }
+
+    #[test]
+    fn resource_revision_keeps_latest_preset_tag_and_is_idempotent() {
+        let mut b = Book::new_line(DEFAULT_LINE);
+        b.record("preset-v0.0.20.9", "preset-digest", "t9").unwrap();
+        assert!(b.record_resource_revision("res-1", "t10"));
+        assert!(!b.record_resource_revision("res-1", "t11"), "同摘要幂等");
+        assert_eq!(b.latest_tag.as_deref(), Some("preset-v0.0.20.9"));
+        assert_eq!(b.resource_revisions.len(), 1);
+        let text = serde_json::to_string(&b).unwrap();
+        let back: Book = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, b);
+        /* 老账本（没有 resourceRevisions 字段）照常能读 */
+        let old: Book = serde_json::from_str(
+            r#"{"tagSchema":2,"catalogId":"support-ease","latestTag":"preset-v0.0.20.9","entries":[],"catalogHash":""}"#,
+        )
+        .unwrap();
+        assert!(old.resource_revisions.is_empty());
     }
 
     #[test]

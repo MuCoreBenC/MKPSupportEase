@@ -678,6 +678,8 @@ fn cmd_publish(
                 ),
             "stage": report.stage,
             "publishTag": report.publish_tag,
+            "releaseKind": report.release_kind,
+            "presetTag": report.preset_tag,
             "catalogId": report.catalog_id,
             "revision": report.revision,
             "commit": report.commit,

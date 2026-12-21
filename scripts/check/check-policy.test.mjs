@@ -392,6 +392,22 @@ test('预设发布闸：普通同步允许目录领先账本；正式发布（st
   })
   const broken = judgePresetRelease(brokenBook, catalog, { catalogDigest: 'aaa', strict: false, allowEmpty: true })
   assert.ok(broken.some(([name, ok]) => name === '账本摘要与最新条目一致' && !ok))
+
+  /* 资源类发布：账本只追加 resourceRevisions（不占 preset Tag），catalogHash 记该修订摘要也判同代 */
+  const resourceBook = JSON.stringify({
+    tagSchema: 2,
+    catalogId: 'support-ease',
+    latestTag: 'preset-v1',
+    entries: [{ tag: 'preset-v1', contentDigest: 'aaa', publishedAt: '2026-12-18T00:00:00Z' }],
+    resourceRevisions: [{ contentDigest: 'bbb', publishedAt: '2026-12-22T00:00:00Z' }],
+    catalogHash: 'bbb',
+  })
+  const resource = judgePresetRelease(resourceBook, catalog, {
+    catalogDigest: 'bbb',
+    strict: true,
+    allowEmpty: true,
+  })
+  assert.ok(resource.every(([, ok]) => ok), JSON.stringify(resource.filter(([, ok]) => !ok)))
 })
 
 /* ---------------- 静态越权扫描与防回归 ---------------- */

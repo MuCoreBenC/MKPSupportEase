@@ -79,15 +79,24 @@ export function judgePresetRelease(tagBookText, catalogText, opts = {}) {
     }
   }
 
-  /* 账本内部一致：catalogHash 应记的是最新条目的摘要。 */
+  /*
+   * 账本内部一致：catalogHash 应记的是最新一次发布的摘要 ——
+   * 预设批次条目的 digest，或最近一条**资源修订**的 digest（资源发布不占预设 Tag）。
+   */
   const latest = entries[entries.length - 1]
-  if (latest && book.catalogHash && latest.contentDigest) {
+  const resourceRevisions = Array.isArray(book.resourceRevisions) ? book.resourceRevisions : []
+  const latestResource = resourceRevisions[resourceRevisions.length - 1]
+  const digests = [latest?.contentDigest, latestResource?.contentDigest].filter(Boolean)
+  if (digests.length > 0 && book.catalogHash) {
+    const ok = digests.includes(book.catalogHash)
     out.push([
       '账本摘要与最新条目一致',
-      book.catalogHash === latest.contentDigest,
-      book.catalogHash === latest.contentDigest
+      ok,
+      ok
         ? ''
-        : `账本 ${String(book.catalogHash).slice(0, 12)} ≠ 最新条目 ${String(latest.contentDigest).slice(0, 12)}`,
+        : `账本 ${String(book.catalogHash).slice(0, 12)} ≠ 最新发布摘要 ${digests
+            .map((d) => String(d).slice(0, 12))
+            .join(' / ')}`,
     ])
   }
 

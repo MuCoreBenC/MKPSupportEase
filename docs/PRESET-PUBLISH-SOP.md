@@ -6,8 +6,13 @@
 
 - 客户端版本保持 `version.toml = 0.0.20-preview.7`，发布预设不动客户端版本。
 - 预设批次版本只有**正式发布 `preset:publish`** 才封版并写入账本 `publish-tag.json`；`presets generate` / 改参数 / 改文案只刷新工作内容，**不推进版本号、不新增正式发布条目**（`generate/reconcile` 不再私自追加 `assetReleases`）。
-- 统一派生（`workbench::app::release_state`）：已封版历史只认账本 entries + latestTag；未发布的草稿沿用当前号；下一号只按当前系列最大号严格 +1，绝不回退、绝不复用已封版号。
-- 账本与目录必须同号：发布事务分配的 Tag 会同时写入账本和新追加的 `assetReleases`；同 Tag 异内容直接拒绝发布（禁止覆盖）。
+- **机械变更分类（2026-12-22）**：统一派生在 `workbench::app::release_state::derive`（`ReleaseChange = Params / Resources / None`，判据 `runtime::asset_release::mkp_content_changed`）：
+  - **参数类**（本轮有 MKP 预设内容变化）：分配下一个 `preset-v{base}.{n}`，账本 entries 追加正常条目、`assetReleases` 追加新 MKP 批次；
+  - **资源类**（只动引导图 / 教程 / 资产 / 切片器配置等，MKP 预设字节没变）：**放行但不占预设批次号** —— 不分配新 Tag，账本追加一条 `resourceRevisions`（contentDigest + publishedAt），`latestTag` 保持上一个预设批次；目录 `revision` / `publishedAt` / manifest 正常刷新，客户端靠目录内容变化拉新资源，预设行不出现更新；
+  - **无变化**：沿用 `NoChange`（零写入；`--republish` 才重盖一次戳）。
+  - 发布事务 / 预演 / 审计 / `verify` 全部读这一份派生，不得各处另判。
+- 已封版历史只认账本 entries + latestTag（`resourceRevisions` 不改它）；未发布的草稿沿用当前号；下一号只按当前系列最大号严格 +1，绝不回退、绝不复用已封版号。已发出的 `preset-v0.0.20.9`（资源类）不追溯，下一次参数类发布为 `.10`。
+- 账本与目录必须同代：`catalogHash` 记最近一次预设或资源修订的 catalog 全文摘要；同 Tag 异内容仍直接拒绝（禁止覆盖）。
 - 发布只允许在功能分支上做；脚本会断言 feature branch、禁止 main、禁止 force push。
 
 ## 发布前检查

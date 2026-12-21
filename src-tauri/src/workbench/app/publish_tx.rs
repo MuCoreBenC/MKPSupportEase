@@ -156,8 +156,16 @@ pub struct PublishTxReport {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub changed_files: Vec<FileChange>,
     /// **这一代的正式 Tag**。审计没过 / 预演时可能还没确定 —— 如实省掉，不编。
+    /// 资源类发布不分配新预设批次号，这里如实为 `None`。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub publish_tag: Option<String>,
+    /// 本次发布的机械分类：`params`（参数类，批次号 +1）/ `resources`（资源类，不占预设号）/
+    /// `none`（无变化）。没走到分配时为 `None`。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub release_kind: Option<String>,
+    /// 本次发布之后的预设批次号（参数类 = 新号；资源类 = 仍停在上一个预设批次号）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preset_tag: Option<String>,
     /// 这条发布线是谁（`catalogId`）。同上，没分配就省掉
     #[serde(skip_serializing_if = "Option::is_none")]
     pub catalog_id: Option<String>,
@@ -266,6 +274,27 @@ fn planned_next_tag(root: &std::path::Path) -> String {
         .unwrap_or_else(|| crate::runtime::asset_release::next_line_tag(std::iter::empty()))
 }
 
+/// 统一派生出来的「本次发布类别」（参数类 / 资源类 / 无变化）：
+/// `republish` 时把「内容没变」当参数类重盖一次戳（沿用现有语义：只涨 Tag、不改字节）。
+fn effective_change(
+    root: &std::path::Path,
+    republish: bool,
+) -> (
+    super::release_state::ReleaseChange,
+    Option<super::release_state::ReleaseState>,
+) {
+    use super::release_state::ReleaseChange;
+    let state = super::publish_book::release_plan(root);
+    let mut change = state
+        .as_ref()
+        .map(|s| s.change)
+        .unwrap_or(ReleaseChange::Params);
+    if republish && change == ReleaseChange::None {
+        change = ReleaseChange::Params;
+    }
+    (change, state)
+}
+
 fn plan_only(
     ctx: &mut Ctx,
     root: &std::path::Path,
@@ -283,18 +312,33 @@ fn plan_only(
         .map(|p| p.join("assets"))
         .unwrap_or_else(|| root.to_path_buf());
 
-    /* 预演只报“下一次的正式 Tag”（与真发同一处口径：统一版本规划）。 */
-    let planned = planned_next_tag(root);
-    let (line, next_tag) = match &book_state {
-        super::publish_book::State::NoBook => {
-            (super::publish_book::DEFAULT_LINE.to_owned(), planned)
-        }
+    /* 预演与真发同一处口径：统一发布派生给出「参数类 / 资源类 / 无变化」与预设批次号。 */
+    use super::release_state::ReleaseChange;
+    let (change, planned_state) = effective_change(root, opts.republish);
+    let line = match &book_state {
+        super::publish_book::State::NoBook => super::publish_book::DEFAULT_LINE.to_owned(),
         super::publish_book::State::InSync(b) | super::publish_book::State::Stale(b) => {
-            (b.catalog_id.clone(), planned)
+            b.catalog_id.clone()
         }
     };
+    let latest_preset_tag = planned_state
+        .as_ref()
+        .and_then(|s| s.latest_published.clone())
+        .or_else(|| super::delivery::PublishIdentity::inherit_from(root).tag);
+    let next_tag = if change == ReleaseChange::Params {
+        planned_state
+            .as_ref()
+            .and_then(|s| s.next_publish_tag.clone())
+            .unwrap_or_else(|| planned_next_tag(root))
+    } else {
+        String::new()
+    };
 
-    let identity = super::delivery::PublishIdentity::new_line(line.clone(), next_tag.clone());
+    let identity = if change == ReleaseChange::Params {
+        super::delivery::PublishIdentity::new_line(line.clone(), next_tag.clone())
+    } else {
+        super::delivery::PublishIdentity::new_resource(line.clone())
+    };
     let meta = super::delivery::PublishMeta {
         stamp: crate::workbench::clock::now_iso8601(),
         channel: "stable".to_owned(),
@@ -349,6 +393,12 @@ fn plan_only(
                         changes: None,
                         changed_files: Vec::new(),
                         publish_tag: Some(tag),
+                        release_kind: Some(
+                            super::release_state::ReleaseChange::None
+                                .as_str()
+                                .to_owned(),
+                        ),
+                        preset_tag: super::delivery::PublishIdentity::inherit_from(root).tag,
                         catalog_id: Some(b.catalog_id.clone()),
                     });
                 }
@@ -375,7 +425,14 @@ fn plan_only(
         summary: {
             let first = matches!(book_state, super::publish_book::State::NoBook);
             let bytes_same = changes.added + changes.changed + changes.removed == 0;
-            let mut s = format!("预演：这次会把目录写成 {line} 的 {next_tag}");
+            let mut s = if change == ReleaseChange::Params {
+                format!("预演：这次会把目录写成 {line} 的 {next_tag}")
+            } else {
+                format!(
+                    "预演：本次是资源修订 —— 不占用预设批次号（预设批次仍 {}）",
+                    latest_preset_tag.as_deref().unwrap_or("未发布")
+                )
+            };
             if first {
                 s.push_str("（现在还没有发布身份 —— 第一次盖章，并新建发布账本）");
             }
@@ -393,7 +450,17 @@ fn plan_only(
         revision: Some(plan.revision.clone()),
         changes: Some(changes),
         changed_files,
-        publish_tag: Some(next_tag),
+        publish_tag: if change == ReleaseChange::Params {
+            Some(next_tag.clone())
+        } else {
+            None
+        },
+        release_kind: Some(change.as_str().to_owned()),
+        preset_tag: if change == ReleaseChange::Params {
+            Some(next_tag)
+        } else {
+            latest_preset_tag
+        },
         catalog_id: Some(line),
     })
 }
@@ -600,6 +667,8 @@ fn run_inner(
             changes: None,
             changed_files: Vec::new(),
             publish_tag: None,
+            release_kind: None,
+            preset_tag: None,
             catalog_id: None,
         });
     }
@@ -683,7 +752,13 @@ fn run_inner(
                     revision: None,
                     changes: None,
                     changed_files: Vec::new(),
-                    publish_tag: Some(tag),
+                    publish_tag: Some(tag.clone()),
+                    release_kind: Some(
+                        super::release_state::ReleaseChange::None
+                            .as_str()
+                            .to_owned(),
+                    ),
+                    preset_tag: Some(tag),
                     catalog_id: Some(b.catalog_id.clone()),
                 });
             }
@@ -710,14 +785,45 @@ fn run_inner(
      * ★ 生成**不走到这里**（`generate_with` 沿用盘上身份，见 `delivery::write_catalog_json`），
      * 所以"改了 TOML 又生成一遍"不会白白吃掉一个号。
      */
-    /* 正式 Tag 由统一版本规划得出（当前分支账本/目录；新序列从当前客户端基准递增）。 */
-    let next_tag = planned_next_tag(&root);
+    /*
+     * ★ **本次发布的类别与预设批次号**（唯一来源：`release_state::derive`）：
+     *   - 参数类（MKP 预设内容有变化）⇒ 分配下一个 `preset-v{base}.{n}`；
+     *   - 资源类（只动引导图 / 教程 / 资产 / 切片器）⇒ 放行，不占预设批次号；
+     *   - `--republish` 在「字节没变」时沿用旧语义：参数类重盖一次戳。
+     */
+    use super::release_state::ReleaseChange;
+    let (change, planned_state) = effective_change(&root, opts.republish);
+    let latest_preset_tag = planned_state
+        .as_ref()
+        .and_then(|s| s.latest_published.clone())
+        .or_else(|| super::delivery::PublishIdentity::inherit_from(&root).tag);
+    let next_tag = if change == ReleaseChange::Params {
+        Some(
+            planned_state
+                .as_ref()
+                .and_then(|s| s.next_publish_tag.clone())
+                .unwrap_or_else(|| planned_next_tag(&root)),
+        )
+    } else {
+        None
+    };
     let identity = match &book_state {
-        super::publish_book::State::NoBook => {
-            super::delivery::PublishIdentity::new_line(super::publish_book::DEFAULT_LINE, next_tag)
-        }
+        super::publish_book::State::NoBook => match &next_tag {
+            Some(tag) => super::delivery::PublishIdentity::new_line(
+                super::publish_book::DEFAULT_LINE,
+                tag.clone(),
+            ),
+            None => {
+                super::delivery::PublishIdentity::new_resource(super::publish_book::DEFAULT_LINE)
+            }
+        },
         super::publish_book::State::InSync(b) | super::publish_book::State::Stale(b) => {
-            super::delivery::PublishIdentity::new_line(b.catalog_id.clone(), next_tag)
+            match &next_tag {
+                Some(tag) => {
+                    super::delivery::PublishIdentity::new_line(b.catalog_id.clone(), tag.clone())
+                }
+                None => super::delivery::PublishIdentity::new_resource(b.catalog_id.clone()),
+            }
         }
     };
 
@@ -726,9 +832,10 @@ fn run_inner(
      *
      * 这一条专门拦"有人手工改过账本 / 并行发了两次 / 换了线"：
      * 序号一旦错代，客户端就再也分不出新旧 —— 那比"没发成"严重得多。
+     * 资源类发布没有新预设 Tag，只校验发布线一致。
      */
-    if let (Some(line), Some(disk)) = (&identity.catalog_id, identity.tag.as_deref()) {
-        super::audit::assert_release_identity(&book_state, line, Some(disk))?;
+    if let Some(line) = &identity.catalog_id {
+        super::audit::assert_release_identity(&book_state, line, identity.tag.as_deref())?;
     }
 
     let git = match repo_root.as_deref() {
@@ -789,8 +896,18 @@ fn run_inner(
     }
 
     // 状态条那一句里就把「改了什么」说清（"7 步全绿"答不了"我改了哪几份"）
+    let preset_tag = identity.tag.clone().or_else(|| latest_preset_tag.clone());
+    let change_note = if change == ReleaseChange::Resources {
+        format!(
+            "本次是资源修订（不占用预设批次号，预设批次仍 {}）。",
+            preset_tag.as_deref().unwrap_or("未发布")
+        )
+    } else {
+        String::new()
+    };
     let summary = format!(
-        "已生成 {} 份、定稿 {} 份产物。本次变化：新增 {} · 修改 {} · 删除 {} · 未变化 {}。",
+        "{}已生成 {} 份、定稿 {} 份产物。本次变化：新增 {} · 修改 {} · 删除 {} · 未变化 {}。",
+        change_note,
         gen.written.len(),
         out.files,
         changes.added,
@@ -814,8 +931,10 @@ fn run_inner(
         revision: Some(delivered.revision.clone()),
         changes: Some(changes),
         changed_files,
-        // 这一代的正式 Tag —— 客户端身份唯一依据
+        // 这一代的正式 Tag —— 客户端身份唯一依据（资源修订不分配新 Tag）
         publish_tag: identity.tag.clone(),
+        release_kind: Some(change.as_str().to_owned()),
+        preset_tag,
         catalog_id: identity.catalog_id.clone(),
     };
 

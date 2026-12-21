@@ -157,12 +157,17 @@ presets/…（唯一权威源）→ 单一生成器一次产出：
 - 真要正式发布 ⇒ `npm run preset:publish -- --confirm`（生成 → 检查 → 目录与账本同一笔提交 → 快进推送功能分支）。
 - 闸：`npm run check:artifacts`（pre-commit / pre-push 本次推送范围 + CI）。普通同步只有 `preset:sync` 一条路；正式预设发布只有 `preset:publish` 一条路；软件发版只有 `ship`。
 
-## 4. 序号只由发布推进
+## 4. 序号只由发布推进（参数类才占号）
 
-| 动作 | 推进 `publishSerial` / 正式 Tag |
+| 动作 | 推进预设批次号 `preset-v…` |
 |---|---|
 | 改源 TOML / `presets generate` / `preset:sync` / `publish --dry-run` | 否 |
-| `presets publish`（仅经 `npm run preset:publish -- --confirm`） | 是（唯一一处） |
+| `presets publish`（仅经 `npm run preset:publish -- --confirm`），本轮 **MKP 预设内容有变化**（参数类） | 是（+1，唯一一处） |
+| `presets publish`，本轮只动 **资源类**（引导图 / 教程 / 资产 / 切片器配置等，MKP 预设字节没变） | 否（放行：刷新目录内容与发布戳，账本记一条资源修订摘要） |
+
+机械分类只在 `workbench::app::release_state::derive` 派生（判据
+`runtime::asset_release::mkp_content_changed`），发布事务 / 预演 / 审计 / 校验都读这一份；
+资源类发布不分配新 `preset-v…`，客户端靠目录 `revision` 变化拿到新图/教程，预设行不出现更新。
 
 "生成成功"≠"发布了"。`preset:sync` 只提交「已生成、未发布」快照，不推进发布身份；
 不得因为检查通过、测试通过就升级为发布。

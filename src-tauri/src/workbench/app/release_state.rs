@@ -30,17 +30,54 @@ pub enum ReleasePhase {
     Draft,
 }
 
+/// **本次发布的机械分类**（统一派生，所有消费方只读这一份）：
+///
+/// - `Params`：MKP 预设内容有变化（[`crate::runtime::asset_release::mkp_content_changed`]）
+///   ⇒ 分配下一个 `preset-v{base}.{n}`，账本追加正常条目；
+/// - `Resources`：本轮只动了资源（引导图 / 教程 / 资产 / 切片器配置等）⇒ 放行，
+///   不占预设批次号，账本记一条资源修订摘要；
+/// - `None`：盘上这一代与已发布那一代逐字节相同（事务会判 `NoChange`）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReleaseChange {
+    None,
+    Params,
+    Resources,
+}
+
+impl ReleaseChange {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ReleaseChange::None => "none",
+            ReleaseChange::Params => "params",
+            ReleaseChange::Resources => "resources",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReleaseState {
     pub phase: ReleasePhase,
+    /// 本次发布按内容机械分类出来的类别。
+    pub change: ReleaseChange,
     /// 已封版历史（账本 entries + latestTag；无账本时退化为目录已有 Tag）。
     pub sealed_tags: Vec<String>,
     /// 已封版历史里最新的 Tag（按版本语义比较，不按字典序）。
     pub latest_published: Option<String>,
     /// 目录里未入账、且正好等于下一号的候选（草稿沿用中的版本）。
     pub draft_candidate: Option<String>,
-    /// 现在正式发布会使用的下一号；没有任何信号时为 None。
+    /// 下一次参数类发布将使用的号；没有任何信号时为 None。
+    /// （资源类发布不占用这个号 —— 见 [`ReleaseState::planned_tag_for`]。）
     pub next_publish_tag: Option<String>,
+}
+
+impl ReleaseState {
+    /// 本次发布**实际会写入的预设批次号**：只有参数类才分配；资源类 / 无变化返回 `None`。
+    pub fn planned_tag(&self) -> Option<&str> {
+        match self.change {
+            ReleaseChange::Params => self.next_publish_tag.as_deref(),
+            _ => None,
+        }
+    }
 }
 
 fn max_tag<'a>(tags: impl IntoIterator<Item = &'a str>) -> Option<String> {
@@ -139,8 +176,21 @@ pub fn derive(
         (Some(_), None) => ReleasePhase::Draft,
     };
 
+    let change = match (phase, catalog) {
+        (ReleasePhase::Draft, Some(c)) => {
+            if crate::runtime::asset_release::mkp_content_changed(c) {
+                ReleaseChange::Params
+            } else {
+                ReleaseChange::Resources
+            }
+        }
+        (ReleasePhase::Draft, None) => ReleaseChange::Resources,
+        _ => ReleaseChange::None,
+    };
+
     ReleaseState {
         phase,
+        change,
         sealed_tags,
         latest_published,
         draft_candidate,
@@ -256,5 +306,70 @@ mod tests {
         let cat = Catalog::default();
         let st = derive(Some(&book), Some(&cat), Some(bytes));
         assert_eq!(st.phase, ReleasePhase::Clean);
+        assert_eq!(st.change, ReleaseChange::None);
+        assert_eq!(st.planned_tag(), None, "没有变化就不分配批次号");
+    }
+
+    fn preset_file(key: (&str, &str), sha: &str) -> crate::runtime::catalog::CatalogFile {
+        let mut f = crate::runtime::catalog::CatalogFile::new(
+            crate::runtime::catalog::kind::PRESET,
+            format!("delivery/mkp/presets/{}-{}.toml", key.0, key.1),
+            format!("{}-{}.toml", key.0, key.1),
+        );
+        f.machine_id = key.0.to_owned();
+        f.version_id = key.1.to_owned();
+        f.sha256 = Some(sha.to_owned());
+        f
+    }
+
+    fn guide_file(sha: &str) -> crate::runtime::catalog::CatalogFile {
+        let mut f =
+            crate::runtime::catalog::CatalogFile::new("guide", "assets/guides/x.webp", "x.webp");
+        f.sha256 = Some(sha.to_owned());
+        f
+    }
+
+    #[test]
+    fn mkp_content_change_is_params_and_allocates_next_tag() {
+        let base = crate::runtime::asset_release::current_release_base();
+        let old_tag = format!("preset-v{base}.8");
+        let new_tag = format!("preset-v{base}.9");
+        let mut book = Book::new_line("support-ease");
+        book.record(&old_tag, "d8", "t8").unwrap();
+        let cat = Catalog {
+            asset_releases: vec![mkp(&old_tag, &format!("{base}.8"), "A1/FAST", "old-sha")],
+            files: vec![preset_file(("A1", "FAST"), "new-sha")],
+            ..Default::default()
+        };
+        let st = derive(Some(&book), Some(&cat), Some(b"draft"));
+        assert_eq!(st.phase, ReleasePhase::Draft);
+        assert_eq!(st.change, ReleaseChange::Params);
+        assert_eq!(st.planned_tag(), Some(new_tag.as_str()));
+        assert_eq!(st.next_publish_tag.as_deref(), Some(new_tag.as_str()));
+    }
+
+    #[test]
+    fn resource_only_change_is_resources_and_does_not_consume_tag() {
+        let base = crate::runtime::asset_release::current_release_base();
+        let tag = format!("preset-v{base}.8");
+        let mut book = Book::new_line("support-ease");
+        book.record(&tag, "d8", "t8").unwrap();
+        let cat = Catalog {
+            asset_releases: vec![mkp(&tag, &format!("{base}.8"), "A1/FAST", "same-sha")],
+            files: vec![
+                preset_file(("A1", "FAST"), "same-sha"),
+                guide_file("new-guide-sha"),
+            ],
+            ..Default::default()
+        };
+        let st = derive(Some(&book), Some(&cat), Some(b"draft"));
+        assert_eq!(st.phase, ReleasePhase::Draft);
+        assert_eq!(st.change, ReleaseChange::Resources);
+        assert_eq!(st.planned_tag(), None, "资源类发布不占用预设批次号");
+        assert_eq!(
+            st.next_publish_tag.as_deref(),
+            Some(format!("preset-v{base}.9").as_str()),
+            "但下一个参数类发布仍从 .8 之后继续"
+        );
     }
 }

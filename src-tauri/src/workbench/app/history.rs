@@ -412,6 +412,8 @@ mod tests {
             changes: None,
             changed_files: Vec::new(),
             publish_tag: Some("preset-v0.0.1.7".to_owned()),
+            release_kind: Some("params".to_owned()),
+            preset_tag: Some("preset-v0.0.1.7".to_owned()),
             catalog_id: Some("support-ease".to_owned()),
         };
         let r = PublishRecord::from_report(&report, "2026-10-04T14:02:00+08:00".to_owned());

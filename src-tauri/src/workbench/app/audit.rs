@@ -158,8 +158,10 @@ pub struct PublishAudit {
      */
     /// 这一代要写的发布线（`support-ease`）。空串 = 账本坏了，读不出来
     pub catalog_id: String,
-    /// 这一代要写的正式 Tag。读不出来 = `None`
+    /// 这一代要写的正式 Tag。读不出来 = `None`（资源类发布不分配新预设批次号）
     pub publish_tag: Option<String>,
+    /// 统一派生出的本次发布类别：`params` / `resources` / `none`。
+    pub release_kind: String,
     /// 发布账本**现在**存在吗 —— `false` = 首次发布，会新建一本
     pub ledger_exists: bool,
     /// 目录**现在**的发布线（`None` = 老目录 / 还没发过，这次会从"无"变成"有"）
@@ -309,9 +311,10 @@ pub(super) fn audit_with(ctx: &super::Ctx) -> Result<PublishAudit, AppError> {
      * 分配，所以这里说"下一号"，真发就一定是这一号。
      */
     let plan = identity_plan(&delivery_root);
-    let (catalog_id, publish_tag, ledger_exists, nothing_to_publish) = (
+    let (catalog_id, publish_tag, release_kind, ledger_exists, nothing_to_publish) = (
         plan.catalog_id,
         plan.next_tag,
+        plan.release_kind,
         plan.ledger_exists,
         plan.nothing_to_publish,
     );
@@ -328,6 +331,7 @@ pub(super) fn audit_with(ctx: &super::Ctx) -> Result<PublishAudit, AppError> {
         can_publish,
         catalog_id,
         publish_tag,
+        release_kind,
         ledger_exists,
         identity_now: identity_now.catalog_id,
         tag_now: identity_now.tag,
@@ -344,6 +348,8 @@ pub(super) fn audit_with(ctx: &super::Ctx) -> Result<PublishAudit, AppError> {
 pub(super) struct IdentityPlan {
     pub catalog_id: String,
     pub next_tag: Option<String>,
+    /// 统一派生出的本次发布类别：`params` / `resources` / `none`。
+    pub release_kind: String,
     pub ledger_exists: bool,
     /// 同一代 + 已有身份 ⇒ 发与不发没有区别（事务会判 `NoChange`）
     pub nothing_to_publish: bool,
@@ -355,7 +361,13 @@ pub(super) struct IdentityPlan {
 
 pub(super) fn identity_plan(delivery_root: &std::path::Path) -> IdentityPlan {
     use super::publish_book::State;
-    let planned = super::publish_book::next_publish_tag(delivery_root);
+    let release = super::publish_book::release_plan(delivery_root);
+    let planned = release.as_ref().and_then(|s| s.next_publish_tag.clone());
+    let release_kind = release
+        .as_ref()
+        .map(|s| s.change.as_str())
+        .unwrap_or("params")
+        .to_owned();
     match super::publish_book::inspect(delivery_root, super::delivery::NEW_CATALOG_FILE) {
         Ok(state) => {
             let identity = super::delivery::PublishIdentity::inherit_from(delivery_root);
@@ -364,6 +376,7 @@ pub(super) fn identity_plan(delivery_root: &std::path::Path) -> IdentityPlan {
                 State::NoBook => IdentityPlan {
                     catalog_id: super::publish_book::DEFAULT_LINE.to_owned(),
                     next_tag: planned,
+                    release_kind,
                     ledger_exists: false,
                     nothing_to_publish: false,
                     ledger_out_of_step: false,
@@ -372,6 +385,7 @@ pub(super) fn identity_plan(delivery_root: &std::path::Path) -> IdentityPlan {
                 State::InSync(b) => IdentityPlan {
                     catalog_id: b.catalog_id.clone(),
                     next_tag: planned.or(b.latest_tag),
+                    release_kind,
                     ledger_exists: true,
                     nothing_to_publish: identity.catalog_id.is_some() && on_disk.is_some(),
                     ledger_out_of_step: false,
@@ -382,6 +396,7 @@ pub(super) fn identity_plan(delivery_root: &std::path::Path) -> IdentityPlan {
                     IdentityPlan {
                         catalog_id: b.catalog_id.clone(),
                         next_tag: planned.or(b.latest_tag),
+                        release_kind,
                         ledger_exists: true,
                         nothing_to_publish: false,
                         ledger_out_of_step: false,
@@ -393,6 +408,7 @@ pub(super) fn identity_plan(delivery_root: &std::path::Path) -> IdentityPlan {
         Err(_) => IdentityPlan {
             catalog_id: String::new(),
             next_tag: planned,
+            release_kind,
             ledger_exists: false,
             nothing_to_publish: false,
             ledger_out_of_step: true,

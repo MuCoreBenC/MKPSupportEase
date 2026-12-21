@@ -2034,9 +2034,12 @@ impl PublishPlan {
                 });
             ledger.catalog_hash = crate::workbench::app::publish_book::sha256_hex(text.as_bytes());
             ledger.commit_sha = self.commit_sha.clone();
+            let stamp = self.catalog.published_at.clone().unwrap_or_default();
             if let Some(tag) = &self.identity.tag {
-                let stamp = self.catalog.published_at.clone().unwrap_or_default();
                 ledger.record(tag.clone(), ledger.catalog_hash.clone(), stamp)?;
+            } else {
+                /* 资源类发布：不占预设批次号，只记一条资源修订摘要。 */
+                ledger.record_resource_revision(ledger.catalog_hash.clone(), stamp);
             }
             crate::workbench::app::publish_book::save(delivery_root, &ledger)?;
         }
@@ -2228,6 +2231,21 @@ pub fn plan_publish(
                     &r.sha256[..r.sha256.len().min(12)]
                 )));
             }
+        }
+    }
+    /*
+     * 资源类发布（没有新预设批次 Tag）不得顺手盖出新的 MKP 批次条目 ——
+     * 分类由 release_state 统一派生；这条是交付层的防御性核对。
+     */
+    if identity.tag.is_none() {
+        if let Some(r) = releases.iter().find(|r| {
+            r.asset_kind == crate::runtime::catalog::AssetKind::Mkp
+                && !old_releases.iter().any(|o| o == *r)
+        }) {
+            return Err(AppError::internal(format!(
+                "无新预设批次 Tag 的发布产生了 MKP 批次条目（{} {}）；参数类变更必须分配新号",
+                r.asset_key, r.tag
+            )));
         }
     }
     new_catalog.set_asset_releases(releases);
@@ -2523,6 +2541,14 @@ impl PublishIdentity {
         Self {
             catalog_id: Some(catalog_id.into()),
             tag: Some(tag.into()),
+        }
+    }
+
+    /// 资源类发布：有发布线身份，但不分配新的预设批次 Tag。
+    pub fn new_resource(catalog_id: impl Into<String>) -> Self {
+        Self {
+            catalog_id: Some(catalog_id.into()),
+            tag: None,
         }
     }
 }

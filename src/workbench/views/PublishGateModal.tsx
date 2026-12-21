@@ -698,7 +698,15 @@ export default function PublishGateModal({
              * 以前回执里只有 `revision` 前 8 位，翻遍界面都看不到"第几号"。
              */}
             这一版是{' '}
-            {!report.publishTag ? (
+            {report.releaseKind === 'resources' ? (
+              <>
+                <b>资源修订</b> —— 不占用预设批次号（预设批次仍{' '}
+                <b>
+                  {report.catalogId ?? '未知'} {report.presetTag ?? '—'}
+                </b>
+                ）
+              </>
+            ) : !report.publishTag ? (
               <>发布 Tag 未知（这次没走到分配）</>
             ) : (
               <b>
@@ -834,7 +842,15 @@ export default function PublishGateModal({
              *   `undefined === ''` 是 false，于是渲染出「写成 第 号」这种半句话。
              *   拿不到就明说拿不到，别让界面在那儿漏字。
              */}
-            {!audit.catalogId || !audit.publishTag ? (
+            {audit.releaseKind === 'resources' ? (
+              <>
+                本次是<b>资源修订</b> —— 不占用预设批次号（预设批次仍{' '}
+                <b>
+                  {audit.catalogId} {audit.tagNow ?? '—'}
+                </b>
+                ），只刷新目录内容与发布戳。
+              </>
+            ) : !audit.catalogId || !audit.publishTag ? (
               <>读不到发布 Tag。</>
             ) : audit.nothingToPublish === true ? (
               /*

@@ -473,6 +473,39 @@ pub fn next_line_tag<'a>(existing_tags: impl IntoIterator<Item = &'a str>) -> St
     tag_of(AssetKind::Mkp, &format!("{base}.{n}"))
 }
 
+/// **本轮是否有 MKP 预设内容变化** —— 发布分类（参数类 / 资源类）的唯一机械判据。
+///
+/// 判据：`catalog.files` 里有任一 `mkp_preset` 文件的 sha 在当前基准系列的
+/// `assetReleases` 中没出现过 ⇒ 参数类（要分配新 `preset-v{base}.{n}`）；
+/// 否则只动了引导图 / 教程 / 资产 / 切片器配置等 ⇒ 资源类（不占预设批次号）。
+pub fn mkp_content_changed(catalog: &super::catalog::Catalog) -> bool {
+    !changed_mkp_files(catalog).is_empty()
+}
+
+/// 本轮需要盖新批次条目的 MKP 预设：`(assetKey, sha256)`（按目录里的文件顺序）。
+pub fn changed_mkp_files(catalog: &super::catalog::Catalog) -> Vec<(String, String)> {
+    let base = current_release_base();
+    catalog
+        .files
+        .iter()
+        .filter(|f| f.kind == super::catalog::kind::PRESET)
+        .filter_map(|f| {
+            let key = f.asset_key();
+            let sha = f.sha256.clone().unwrap_or_default();
+            if has_same_content_in_base_series(
+                &catalog.asset_releases,
+                AssetKind::Mkp,
+                &key,
+                &sha,
+                &base,
+            ) {
+                return None;
+            }
+            Some((key, sha))
+        })
+        .collect()
+}
+
 /// 当前目录在下一轮发布中会用的 **MKP 批次版本**（供发布闸 / 发布事务定同一号）：
 /// - 只有 MKP 内容需要生成新批次条目 ⇒ 返回下一个 `0.0.20.N`；
 /// - MKP 没有内容变化（包括只改切片器）⇒ 返回当前基准系列已有的最新 MKP 版本（没有则 `None`）。
@@ -480,17 +513,7 @@ pub fn next_line_tag<'a>(existing_tags: impl IntoIterator<Item = &'a str>) -> St
 /// 切片器日期版本完全独立，不参与这里的批次版本决策。
 pub fn next_batch_version(catalog: &super::catalog::Catalog) -> Option<String> {
     let base = current_release_base();
-    let mkp_changed = catalog.files.iter().any(|f| {
-        f.kind == super::catalog::kind::PRESET
-            && !has_same_content_in_base_series(
-                &catalog.asset_releases,
-                AssetKind::Mkp,
-                &f.asset_key(),
-                f.sha256.as_deref().unwrap_or_default(),
-                &base,
-            )
-    });
-    if mkp_changed {
+    if mkp_content_changed(catalog) {
         return Some(format!(
             "{base}.{}",
             next_series_for_base(&catalog.asset_releases, &base)
@@ -571,28 +594,13 @@ pub fn build_releases_for_publish_with_tag(
     /* 清掉当前功能分支未投入使用、已被推翻的切片器语义版本试验记录；旧日期历史原样保留。 */
     out.retain(|r| !(r.asset_kind == AssetKind::Slicer && r.tag.starts_with("slicer-v")));
 
-    let mkp_files: Vec<&CatalogFile> = catalog
-        .files
-        .iter()
-        .filter(|f| f.kind == super::catalog::kind::PRESET)
-        .collect();
     let slicer_files: Vec<&CatalogFile> = catalog
         .files
         .iter()
         .filter(|f| f.kind == super::catalog::kind::BBS_CONFIG)
         .collect();
 
-    let changed_mkp: Vec<(String, String)> = mkp_files
-        .iter()
-        .filter_map(|f| {
-            let key = f.asset_key();
-            let sha = f.sha256.clone().unwrap_or_default();
-            if has_same_content_in_base_series(&out, AssetKind::Mkp, &key, &sha, &base) {
-                return None;
-            }
-            Some((key, sha))
-        })
-        .collect();
+    let changed_mkp = changed_mkp_files(catalog);
     if !changed_mkp.is_empty() {
         /* 优先用发布事务已分配的 Tag；但它必须严格大于现有系列最大值（防覆盖/防回退）。 */
         let max_series = next_series_for_base(&out, &base).saturating_sub(1);

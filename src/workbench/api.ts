@@ -1352,8 +1352,10 @@ export interface PublishAudit {
   filesRemoved: number
   /** 这一代要写的发布线（`support-ease`）。空串 = 账本读不出来，说不出 Tag */
   catalogId: string
-  /** 这一代要写的正式 Tag；`null` = 读不出来 */
+  /** 这一代要写的正式 Tag；`null` = 读不出来（资源类发布不分配新预设批次号） */
   publishTag: string | null
+  /** 统一派生出的本次发布类别：`params` / `resources` / `none` */
+  releaseKind?: 'params' | 'resources' | 'none' | null
   /** 发布账本现在存在吗 —— `false` = 首次发布，会新建一本 */
   ledgerExists: boolean
   /** 目录现在的发布线（`null` = 老目录 / 还没发过，这次会从"无"变成"有"） */
@@ -1472,8 +1474,12 @@ export interface PublishTxReport {
   summary: string
   /** 本次发布时刻（= 写进目录 `publishedAt` 的那一个）。审计没过 = null */
   publishedAt?: string | null
-  /** **这一代是第几号**（`catalog.publishTag`）。审计没过 / 预演前可能没有 */
+  /** **这一代是第几号**（`catalog.publishTag`）。审计没过 / 预演前可能没有；资源类发布为 null */
   publishTag?: string | null
+  /** 本次发布的机械分类：`params` / `resources` / `none` */
+  releaseKind?: 'params' | 'resources' | 'none' | null
+  /** 本次发布之后的预设批次号（资源类发布保持上一个批次号） */
+  presetTag?: string | null
   /** 这条发布线是谁（`catalogId`） */
   catalogId?: string | null
   /** 本次发布的目录指纹（交付面 catalog 的 `revision`）。没走到生成 = null */
