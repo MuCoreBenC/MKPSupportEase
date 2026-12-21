@@ -7,6 +7,7 @@ import type {
   PresetFileHistoryPresetRef,
   PresetFileHistorySummary,
   PresetRebindChange,
+  PresetTrackKey,
   PresetTransaction,
   PresetUpdateAddedField,
   PresetUpdateDetail,
@@ -18,6 +19,7 @@ import { clientBuildLabelOf } from '../shared/clientBuildLabel'
 import { displayDecimals, formatNum } from '../../components/field/value'
 import type { ParamChangeGroup } from '../params/paramChangeGroups'
 import { groupOf } from '../params/paramChangeGroups'
+import { sizeTextOf } from './presetTree'
 
 export function clientTextOf(tx: PresetTransaction, tr: Tr): string {
   const build = clientBuildLabelOf(tx.clientBuildKind, tx.clientVersion, tr)
@@ -59,6 +61,15 @@ export interface HistoryDayGroup {
   entries: PresetFileHistoryEntry[]
 }
 
+/** 旧版本残留的独立来源切换事务（仅内部流水）不作为文件记录展示。 */
+export function visibleHistoryEntries(
+  entries: PresetFileHistoryEntry[],
+): PresetFileHistoryEntry[] {
+  return entries.filter(
+    (entry) => !(entry.entryType === 'transaction' && entry.kind === 'switch_source'),
+  )
+}
+
 /** 按本地自然日分组；日期与组内条目都最新在前。 */
 export function groupByLocalDay(entries: PresetFileHistoryEntry[]): HistoryDayGroup[] {
   const sorted = [...entries].sort((a, b) => (b.at !== a.at ? b.at - a.at : b.id.localeCompare(a.id)))
@@ -80,7 +91,6 @@ export function groupByLocalDay(entries: PresetFileHistoryEntry[]): HistoryDayGr
 export type HistoryKind =
   | 'download'
   | 'update'
-  | 'switch_source'
   | 'copy'
   | 'pause'
   | 'resume'
@@ -103,7 +113,7 @@ export function bindingKindOf(change: PresetBindingChange | null | undefined): H
 
 export function historyKindOf(entry: PresetFileHistoryEntry): HistoryKind {
   if (entry.entryType === 'transaction') {
-    if (entry.kind === 'download' || entry.kind === 'update' || entry.kind === 'switch_source') {
+    if (entry.kind === 'download' || entry.kind === 'update') {
       return entry.kind
     }
     return 'unknown'
@@ -117,7 +127,6 @@ export function historyKindOf(entry: PresetFileHistoryEntry): HistoryKind {
 const KIND_LABEL: Record<HistoryKind, StringKey> = {
   download: 'presets.transactions.type.download',
   update: 'presets.transactions.type.update',
-  switch_source: 'presets.transactions.type.switchSource',
   copy: 'presets.transactions.type.copy',
   pause: 'presets.transactions.type.pause',
   resume: 'presets.transactions.type.resume',
@@ -201,6 +210,161 @@ export function sourcePartsOfEvent(entry: PresetFileHistoryEntry): SourceParts {
   return { platform: null, repo: null, gitRef: null, raw: null }
 }
 
+export function formatTrackOf(
+  track: PresetTrackKey | null | undefined,
+  fallback?: string | null,
+): string | null {
+  if (track != null) {
+    const head =
+      track.catalogId != null && track.catalogId !== '' ? `${track.catalogId} · ` : ''
+    if (track.repo != null || track.gitRef != null) {
+      return `${head}${track.repo ?? '—'} @ ${track.gitRef ?? '—'}`
+    }
+  }
+  return fallback ?? null
+}
+
+/** 完整日期时间 `YYYY-MM-DD HH:mm`（本地时区）。 */
+export function historyStampOf(seconds: number): string {
+  return `${localDayKey(seconds)} ${localTimeOf(seconds)}`
+}
+
+/** 事务实际取数源（fetchSource 优先，回退 sourceRef / track）。 */
+export function sourcePartsOfTransaction(tx: PresetTransaction): SourceParts {
+  const actualRaw = tx.fetchSource ?? tx.sourceRef ?? tx.originSource ?? null
+  const parsed = parseSourceRef(actualRaw)
+  const fallback = parseSourceRef(tx.sourceRef ?? tx.originSource)
+  return {
+    platform: parsed.platform ?? fallback.platform,
+    repo: parsed.repo ?? tx.track?.repo ?? fallback.repo,
+    gitRef: parsed.gitRef ?? tx.track?.gitRef ?? fallback.gitRef,
+    raw: actualRaw ?? fallback.raw,
+  }
+}
+
+/** 更新事务里前后实际来源不同 ⇒ 在更新详情里展示「来源切换」。 */
+export function sourceTransitionOfTransaction(
+  tx: PresetTransaction,
+): { from: string; to: string } | null {
+  if (tx.kind !== 'update') return null
+  const from = tx.originSource ?? tx.sourceRef ?? null
+  const to = tx.fetchSource ?? null
+  if (from == null || to == null || from === to) return null
+  return { from, to }
+}
+
+/** 文件大小：优先这条记录自带的字节数，旧记录回退当前文件大小。 */
+export function entryFileSizeOf(
+  entry: PresetFileHistoryEntry,
+  fallback: number | null | undefined,
+): number | null {
+  if (entry.transaction?.afterSize != null) return entry.transaction.afterSize
+  if (entry.event?.fileSize != null) return entry.event.fileSize
+  return fallback ?? null
+}
+
+export function fileSizeTextOf(size: number | null | undefined): string | null {
+  return size == null ? null : sizeTextOf(size)
+}
+
+/* ---------- 来源摘要（智能分类，不输出「未记录」占位） ---------- */
+
+export type HistorySourceKind = 'copy' | 'cloud' | 'import' | 'unknown'
+
+export interface HistorySummaryModel {
+  sourceKind: HistorySourceKind
+  /** 没有克隆源名时用来解释来源方式的文案 key */
+  sourceModeKey: StringKey | null
+  cloneName: string | null
+  cloneRef: PresetFileHistoryPresetRef | null
+  cloudAsset: string | null
+  upstreamAsset: string | null
+  trackText: string | null
+  platform: string | null
+  repo: string | null
+  gitRef: string | null
+  fileSize: number | null
+}
+
+function baseNameOf(path: string | null | undefined): string | null {
+  if (path == null || path.trim() === '') return null
+  const base = path.split(/[/\\]/).pop() ?? ''
+  return base === '' ? null : base
+}
+
+function nonEmpty(value: string | null | undefined): string | null {
+  return value != null && value.trim() !== '' ? value : null
+}
+
+export function summaryModelOf(
+  summary: PresetFileHistorySummary | null | undefined,
+): HistorySummaryModel {
+  const origin = (summary?.originKind ?? '').trim().toLowerCase()
+  const prov = (summary?.provenanceKind ?? '').trim().toLowerCase()
+  const based = summary?.basedOn ?? null
+  const cloneRef = summary?.cloneSource ?? null
+  const copyHint =
+    cloneRef != null ||
+    origin === 'copy' ||
+    origin === 'duplicate' ||
+    (based != null && (based.motherIdentityId != null || based.motherPath != null))
+  let sourceKind: HistorySourceKind = 'unknown'
+  if (copyHint) sourceKind = 'copy'
+  else if (origin === 'import' || prov === 'import') sourceKind = 'import'
+  else if (origin === 'download' || origin === 'builtin' || prov === 'download') {
+    sourceKind = 'cloud'
+  } else if (summary != null && based == null && nonEmpty(summary.upstream?.assetKey) != null) {
+    sourceKind = 'cloud'
+  }
+
+  let cloneName: string | null = null
+  if (sourceKind === 'copy') {
+    cloneName =
+      nonEmpty(cloneRef?.fileName) ??
+      baseNameOf(based?.motherPath) ??
+      nonEmpty(based?.upstreamAssetKey) ??
+      (based?.logicalKey != null && !based.logicalKey.startsWith('local:')
+        ? nonEmpty(based.logicalKey)
+        : null)
+  }
+  const upstreamAsset =
+    sourceKind === 'copy'
+      ? (nonEmpty(summary?.upstream?.assetKey) ?? nonEmpty(based?.upstreamAssetKey))
+      : null
+  const cloudAsset =
+    sourceKind === 'cloud'
+      ? (nonEmpty(summary?.upstream?.assetKey) ??
+        (summary?.logicalKey != null && !summary.logicalKey.startsWith('local:')
+          ? nonEmpty(summary.logicalKey)
+          : null))
+      : null
+  const sourceModeKey: StringKey | null =
+    sourceKind === 'cloud'
+      ? 'presets.transactions.summary.sourceCloud'
+      : sourceKind === 'import'
+        ? 'presets.transactions.summary.sourceImport'
+        : sourceKind === 'copy' && cloneName == null
+          ? 'presets.transactions.summary.sourceCopy'
+          : null
+  const parts = sourcePartsOfSummary(summary)
+  const platform = nonEmpty(parts.platform)
+  const repo = nonEmpty(parts.repo)
+  const gitRef = nonEmpty(parts.gitRef)
+  return {
+    sourceKind,
+    sourceModeKey,
+    cloneName,
+    cloneRef,
+    cloudAsset,
+    upstreamAsset,
+    trackText: formatTrackOf(summary?.track ?? null, summary?.upstream?.track ?? null),
+    platform,
+    repo,
+    gitRef,
+    fileSize: summary?.fileSize ?? null,
+  }
+}
+
 export function bindingTextOf(binding: string | null | undefined, tr: Tr): string {
   if (binding === 'following') return tr('presets.transactions.binding.following')
   if (binding === 'paused') return tr('presets.transactions.binding.paused')
@@ -226,11 +390,6 @@ export function entrySummaryOf(entry: PresetFileHistoryEntry, tr: Tr): string {
     if (kind === 'update') return versionTextOf(tx, tr)
     if (kind === 'download') {
       return tx.sourceRef ?? tx.cloudFile ?? tr('presets.transactions.unknown')
-    }
-    if (kind === 'switch_source') {
-      return `${parseSourceRef(tx.sourceRef).raw ?? '—'} → ${
-        parseSourceRef(tx.fetchSource).raw ?? '—'
-      }`
     }
     return tr('presets.transactions.type.unknown')
   }

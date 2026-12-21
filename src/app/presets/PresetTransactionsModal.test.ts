@@ -7,16 +7,23 @@ import type {
 } from '../../api/contract'
 import {
   clientTextOf,
+  entryFileSizeOf,
   entrySummaryOf,
+  fileSizeTextOf,
   formatUpdateValue,
   groupByLocalDay,
   historyKindOf,
+  historyStampOf,
   localDayKey,
   localTimeOf,
   parseSourceRef,
   shaTextOf,
+  sourcePartsOfTransaction,
+  sourceTransitionOfTransaction,
+  summaryModelOf,
   updateDetailGroups,
   versionTextOf,
+  visibleHistoryEntries,
 } from './presetTransactionsModel'
 
 const tr = ((k: string, vars?: Record<string, string | number>) => {
@@ -91,15 +98,78 @@ describe('文件记录按日分组与事件类型', () => {
     expect(localTimeOf(d2)).toBe('08:05')
   })
 
-  it('来源切换识别为 switch_source，不再落成下载', () => {
-    const e = entry({
+  it('旧账里的独立来源切换记录不进入文件记录列表', () => {
+    const sw = entry({
       entryType: 'transaction',
       id: 'tx-sw',
       kind: 'switch_source',
-      transaction: { id: 'tx-sw', kind: 'switch_source', at: 1, sourceRef: 'gitee#o/r@main', fetchSource: 'github#o/r@main' },
+      transaction: {
+        id: 'tx-sw',
+        kind: 'switch_source',
+        at: 2,
+        sourceRef: 'gitee#o/r@main',
+        fetchSource: 'github#o/r@main',
+      },
     })
-    expect(historyKindOf(e)).toBe('switch_source')
-    expect(entrySummaryOf(e, tr)).toBe('gitee#o/r@main → github#o/r@main')
+    const up = entry({
+      entryType: 'transaction',
+      id: 'tx-up',
+      kind: 'update',
+      transaction: { id: 'tx-up', kind: 'update', at: 1, fetchSource: 'github#o/r@main' },
+    })
+    expect(visibleHistoryEntries([sw, up]).map((e) => e.id)).toEqual(['tx-up'])
+    expect(groupByLocalDay(visibleHistoryEntries([sw, up]))).toHaveLength(1)
+  })
+
+  it('更新事务的前后来源不同才算来源切换，且只在更新详情里展示', () => {
+    const move = entry({
+      entryType: 'transaction',
+      id: 'tx-move',
+      kind: 'update',
+      transaction: {
+        id: 'tx-move',
+        kind: 'update',
+        at: 10,
+        originSource: 'github#o/r@main',
+        fetchSource: 'gitee#o/r@main',
+        track: { catalogId: 'support-ease', repo: 'o/r', gitRef: 'main' },
+      },
+    })
+    expect(sourceTransitionOfTransaction(move.transaction!)).toEqual({
+      from: 'github#o/r@main',
+      to: 'gitee#o/r@main',
+    })
+    expect(sourcePartsOfTransaction(move.transaction!)).toMatchObject({
+      platform: 'gitee',
+      repo: 'o/r',
+      gitRef: 'main',
+    })
+    const same = entry({
+      entryType: 'transaction',
+      id: 'tx-same',
+      kind: 'update',
+      transaction: {
+        id: 'tx-same',
+        kind: 'update',
+        at: 11,
+        originSource: 'gitee#o/r@main',
+        fetchSource: 'gitee#o/r@main',
+      },
+    })
+    expect(sourceTransitionOfTransaction(same.transaction!)).toBeNull()
+    const download = entry({
+      entryType: 'transaction',
+      id: 'tx-dl',
+      kind: 'download',
+      transaction: {
+        id: 'tx-dl',
+        kind: 'download',
+        at: 12,
+        originSource: 'github#o/r@main',
+        fetchSource: 'gitee#o/r@main',
+      },
+    })
+    expect(sourceTransitionOfTransaction(download.transaction!)).toBeNull()
   })
 
   it('绑定事件区分暂停、恢复、独立与母本删除自动独立', () => {
@@ -143,6 +213,94 @@ describe('文件记录按日分组与事件类型', () => {
     })
     expect(historyKindOf(rebind)).toBe('rebind')
     expect(entrySummaryOf(rebind, tr)).toBe('presets.transactions.summary.rebindTo:A1_MINI/FAST')
+  })
+})
+
+describe('来源摘要与文件大小', () => {
+  it('云端下载原版：不显示克隆源，改用云端下载原版/云端资产说明', () => {
+    const model = summaryModelOf({
+      originKind: 'download',
+      provenanceKind: 'download',
+      updateBinding: 'following',
+      upstream: { assetKey: 'A1_MINI/FAST261111', track: 't' },
+      track: { catalogId: 'support-ease', repo: 'mu/mkpsupportease', gitRef: 'feat/x' },
+      sourceRef: 'gitee#mu/mkpsupportease@feat/x',
+      platform: 'gitee',
+      repo: 'mu/mkpsupportease',
+      gitRef: 'feat/x',
+      fileSize: 2048,
+    })
+    expect(model.sourceKind).toBe('cloud')
+    expect(model.sourceModeKey).toBe('presets.transactions.summary.sourceCloud')
+    expect(model.cloneName).toBeNull()
+    expect(model.upstreamAsset).toBeNull()
+    expect(model.cloudAsset).toBe('A1_MINI/FAST261111')
+    expect(model.platform).toBe('gitee')
+    expect(model.fileSize).toBe(2048)
+    expect(fileSizeTextOf(model.fileSize)).toBe('2.0 KB')
+  })
+
+  it('复制件显示克隆源与上游资产；导入件只说明导入', () => {
+    const copy = summaryModelOf({
+      originKind: 'copy',
+      basedOn: {
+        motherIdentityId: 'pid_mother',
+        motherPath: 'presets-local/A1_MINI-fast261111.toml',
+        upstreamAssetKey: 'A1_MINI/FAST261111',
+      },
+      cloneSource: {
+        identityId: 'pid_mother',
+        fileName: 'A1_MINI-fast261111.toml',
+        path: 'presets-local/A1_MINI-fast261111.toml',
+        locatable: true,
+      },
+      upstream: { assetKey: 'A1_MINI/FAST261111' },
+      fileSize: 512,
+    })
+    expect(copy.sourceKind).toBe('copy')
+    expect(copy.sourceModeKey).toBeNull()
+    expect(copy.cloneName).toBe('A1_MINI-fast261111.toml')
+    expect(copy.upstreamAsset).toBe('A1_MINI/FAST261111')
+    expect(copy.cloudAsset).toBeNull()
+    expect(fileSizeTextOf(copy.fileSize)).toBe('512 B')
+
+    const imp = summaryModelOf({ originKind: 'import', fileSize: null })
+    expect(imp.sourceKind).toBe('import')
+    expect(imp.sourceModeKey).toBe('presets.transactions.summary.sourceImport')
+    expect(imp.cloneName).toBeNull()
+    expect(imp.upstreamAsset).toBeNull()
+    expect(imp.cloudAsset).toBeNull()
+  })
+
+  it('旧数据无法判断来源时不强造克隆源/上游，字段为空由界面省略', () => {
+    const model = summaryModelOf({})
+    expect(model.sourceKind).toBe('unknown')
+    expect(model.sourceModeKey).toBeNull()
+    expect(model.cloneName).toBeNull()
+    expect(model.cloudAsset).toBeNull()
+    expect(model.upstreamAsset).toBeNull()
+    expect(model.platform).toBeNull()
+    expect(model.repo).toBeNull()
+    expect(model.gitRef).toBeNull()
+  })
+
+  it('文件大小优先记录自身快照，旧记录回退当前文件大小；时间显示完整日期', () => {
+    const update = entry({
+      entryType: 'transaction',
+      kind: 'update',
+      transaction: { id: 'tx', kind: 'update', at: 1, afterSize: 1024 },
+    })
+    expect(entryFileSizeOf(update, 4096)).toBe(1024)
+    const old = entry({
+      entryType: 'transaction',
+      kind: 'update',
+      transaction: { id: 'tx-old', kind: 'update', at: 1 },
+    })
+    expect(entryFileSizeOf(old, 4096)).toBe(4096)
+    const copy = entry({ kind: 'copy', event: { id: 'ev', kind: 'copy', at: 1, fileSize: 777 } })
+    expect(entryFileSizeOf(copy, 4096)).toBe(777)
+    const at = atLocal(2026, 12, 21, 15, 32)
+    expect(historyStampOf(at)).toBe('2026-12-21 15:32')
   })
 })
 

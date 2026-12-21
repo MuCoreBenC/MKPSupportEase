@@ -355,7 +355,7 @@ pub struct PresetIdentity {
 #[serde(rename_all = "camelCase")]
 pub struct PresetTransaction {
     pub id: String,
-    /// `download` / `update` / `switch_source`
+    /// `download` / `update`（旧账可能含 `switch_source`，不作为文件记录展示）
     #[serde(default)]
     pub kind: String,
     #[serde(default)]

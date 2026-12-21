@@ -486,7 +486,7 @@ const MOCK_SCENES: Record<string, MockSceneSpec> = {
   },
   'preset-transactions': {
     title: '文件记录',
-    subtitle: 'A1_MINI-fast.toml · 共 5 条',
+    subtitle: 'A1_MINI-fast.toml · 共 4 条',
     blocks: [
       {
         title: '2026-12-21 · 3 条',
@@ -497,13 +497,12 @@ const MOCK_SCENES: Record<string, MockSceneSpec> = {
         ],
       },
       {
-        title: '2026-12-20 · 2 条',
+        title: '2026-12-20 · 1 条',
         rows: [
           { label: '18:30', value: '跟随更新 ← 独立预设', badge: '恢复更新', tone: 'accent' },
-          { label: '17:21', value: 'gitee#mu/mkpsupportease@feat/x → github#mu/mkpsupportease@feat/x', badge: '切换来源', tone: 'accent' },
         ],
       },
-      { note: '点记录展开详情：更新显示逐项采用/保持，复制与绑定显示来源、上游与 Git 分支。' },
+      { note: '点记录展开详情：更新显示逐项采用/保持与来源切换，复制与绑定显示来源、上游与 Git 分支；摘要按云端原版/复制/导入智能展示。' },
     ],
     footer: ['关闭'],
   },

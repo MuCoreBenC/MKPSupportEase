@@ -53,9 +53,7 @@ fn client_event_fields() -> (Option<String>, Option<String>, Option<String>) {
 }
 
 fn file_size_of(user_root: &Path, rel: &str) -> Option<u64> {
-    std::fs::metadata(user_root.join(rel))
-        .ok()
-        .map(|m| m.len())
+    std::fs::metadata(user_root.join(rel)).ok().map(|m| m.len())
 }
 
 /// 当前实例的 Git 来源三元组：`(source_ref, platform, repo, git_ref)`。
@@ -598,6 +596,7 @@ mod tests {
             ..Default::default()
         }];
         identity::save(root, &store).unwrap();
+        crate::fsx::atomic::atomic_write(&root.join("presets-local/A.toml"), b"abc").unwrap();
         set_update_binding(root, root, Some("pid_follow"), None, UpdateBinding::Paused).unwrap();
         set_update_binding(
             root,
@@ -619,6 +618,7 @@ mod tests {
             })
             .expect("暂停事件");
         assert_eq!(paused.kind, "binding");
+        assert_eq!(paused.file_size, Some(3), "绑定事件记录当时文件大小");
         assert_eq!(
             paused.client_version.as_deref(),
             Some(crate::runtime::structure::APP_VERSION)

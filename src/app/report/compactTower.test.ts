@@ -198,11 +198,11 @@ describe('无稀疏层图示 · 正交视图与机身轮廓', () => {
     ],
     compactedTopZ: 36.1,
     modelMaxZ: 141,
-    clearance: { nozzleConeRadius: 4, bodyRadius: 73, rodHeight: 25, rodDistance: 56.5, lidHeight: 256, nozzleHeight: 4.76, spiralReach: 2.4, zHop: 0.4, frontExtra: 23 },
+    clearance: { nozzleConeRadius: 4, bodyRadius: 73, rodHeight: 20, rodDistance: 56.5, lidHeight: 256, nozzleHeight: 4.76, spiralReach: 2.4, zHop: 0.4, frontExtra: 23 },
     worst: { part: 'toolhead', layerIndex: 653, layerZ: 139.4, towerZ: 36.1, allowedRise: 4, maxRise: 103.3, excess: 99.3, cellCount: 14 },
     headLayers: [
       { id: 'shroud', part: 'toolhead', fromZ: 4, sweep: { xMin: -11.43, xMax: 84.01, yMin: -22.93, yMax: 127.51 } },
-      { id: 'beam', part: 'rod', fromZ: 25, sweep: { xMin: 0, xMax: 256, yMin: 52.77, yMax: 113.61 } },
+      { id: 'beam', part: 'rod', fromZ: 20, sweep: { xMin: 0, xMax: 256, yMin: 52.77, yMax: 113.61 } },
     ],
     modelPolygons: [
       [

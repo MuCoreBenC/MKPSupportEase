@@ -1501,11 +1501,7 @@ fn apply_at_with_content(
             .iter()
             .filter(|t| t.kind == "download" || t.kind == "update")
             .max_by(|a, b| (a.at, &a.id).cmp(&(b.at, &b.id)))
-            .and_then(|t| {
-                t.fetch_source
-                    .clone()
-                    .or_else(|| t.source_ref.clone())
-            })
+            .and_then(|t| t.fetch_source.clone().or_else(|| t.source_ref.clone()))
             .or_else(|| source_ref.clone());
         let tx = runtime::identity::PresetTransaction {
             id: tx_id.clone(),

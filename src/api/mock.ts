@@ -345,7 +345,7 @@ function devPostProcessRun(raw?: string): PostProcessRun | null {
       { id: 'hotend', part: 'nozzle', fromZ: 1.9, sweep: { xMin: 13.07, xMax: 61.01, yMin: 13.07, yMax: 66.01 } },
       { id: 'shroud', part: 'toolhead', fromZ: 4.0, sweep: { xMin: -11.43, xMax: 84.01, yMin: -22.93, yMax: 127.51 } },
       { id: 'body', part: 'toolhead', fromZ: 23.6, sweep: { xMin: -10.33, xMax: 82.21, yMin: -21.03, yMax: 121.21 } },
-      { id: 'beam', part: 'rod', fromZ: 25, sweep: { xMin: 0, xMax: 256, yMin: 52.77, yMax: 113.61 } },
+      { id: 'beam', part: 'rod', fromZ: 20, sweep: { xMin: 0, xMax: 256, yMin: 52.77, yMax: 113.61 } },
     ],
     frontProfile: [
       [0, 0],
@@ -383,7 +383,7 @@ function devPostProcessRun(raw?: string): PostProcessRun | null {
     clearance: {
       nozzleConeRadius: 4,
       bodyRadius: 73,
-      rodHeight: 25,
+      rodHeight: 20,
       rodDistance: 56.5,
       lidHeight: 256,
       nozzleHeight: 4.76,

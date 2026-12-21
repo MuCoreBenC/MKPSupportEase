@@ -39,10 +39,14 @@
   | `hotend` | `nozzle` | 1.9 | −4.5…4.5 / −4.5…9.5 |
   | `shroud` | `toolhead` | 4.0 | −29.0…27.5 / −17.5…71.0 |
   | `body` | `toolhead` | 23.6 | −27.9…25.7 / −15.6…64.7 |
-  | `beam` | `rod` | 头部 `height_to_rod`（25） | 板宽全宽 / +35.2…+57.1（相对喷嘴的横梁 Y） |
+  | `beam` | `rod` | 头部 `height_to_rod` 封顶 **20**（头部 25 留 5mm 容错） | 板宽全宽 / +35.2…+57.1（相对喷嘴的横梁 Y） |
   - 来源：`/Users/wzy/projects/machine-motion` 的 A1 mini / A1 GLB 皮肤（`carriage.glb`、
     `hotend.glb`、`beam.glb`），以喷嘴针尖为原点、0.5mm 栅格投影取每格最低高度；
     两台差 1mm 来自 `MINI_SEAT_DZ = -1`，表内取更严一侧；3D 模型是外观级近似，**真机实测后改表校准**。
+  - **X 杆容错（2026-12-21 第三轮）**：头部 `extruder_clearance_height_to_rod = 25` 实际按 **20mm** 判
+    （`parse_header_clearance` 里 `rod_height = min(原始值, 20)`；头部若声明更小值仍取更小值），
+    多留 5mm 容错；影响分层 `beam` 档、旧单档杆带判定、事实 `clearance.rodHeight` / `headLayers.beam.fromZ`
+    与图示显示；回归用例 `rod_height_caps_at_20mm_and_margin_catches_23mm_rise`。
   - 与旧口径的差别：导风罩（低处最宽的一档）前后不对称（前 17.5 / 后 71），左右 29/27.5，
     正面和侧面比旧 72.8mm 圆环省空间；X 横梁在喷嘴后方 35.2…57.1（与 `dist_to_rod = 56.5` 交叉验证），
     不再对称覆盖塔前后；近塔 1.9mm 起有热端档，比旧喷嘴圈更贴近实物。
@@ -113,7 +117,7 @@
     `W(格) = max_保留层 rise`（挪塔搜索与最终事实共用这一张表）。
     - 喷嘴圈内（距塔壳 `< 3.8mm`）允许上升 0；
     - 工具头圈内（`< bodyRadius - 0.2`）允许上升不超过 `nozzle_height`；
-    - 远处在杆 Y 带内允许上升不超过 `height_to_rod`，否则不超过 `height_to_lid`。
+    - 远处在杆 Y 带内允许上升不超过 `height_to_rod`（有效值封顶 20mm：头部常见 25 留 5mm 容错；`clearance::ROD_HEIGHT_CAP_MM`），否则不超过 `height_to_lid`。
     - 以上单档圆环口径现仅用于**没有模型分层表的机型**；A1 mini / A1 走 §3.3 的分层长方形轮廓。
     - **改装工具头前侧 Y 偏移**：预设 `[toolhead] offset_y`（IR `ir.toolhead.y_offset`）是喷嘴到
       笔尖/挂件的 −Y 前侧（俯视图下方）距离，工具头不是原厂对称包络。`front_extra =

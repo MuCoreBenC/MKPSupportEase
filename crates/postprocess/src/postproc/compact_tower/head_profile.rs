@@ -22,8 +22,9 @@
 //! - 导风罩高度取两台共用 **4.0mm**（A1 的 5.0 与 mini 的 4.0 只差 CAD 落座修正
 //!   `MINI_SEAT_DZ = -1`，同一套工具头；取更严的一侧，也与 G-code 头部声明的
 //!   `nozzle_height = 4.76` 同一量级）。
-//! - X 横梁阈值仍用头部声明的 `extruder_clearance_height_to_rod`（25mm，比模型实测
-//!   的 26.1 更严）；表里只记水平位置，与 `dist_to_rod = 56.5` 对得上（57.1）。
+//! - X 横梁阈值用头部声明的 `extruder_clearance_height_to_rod`，但有效值封顶 **20mm**
+//!   （头部 25mm 再留 5mm 容错；`clearance::ROD_HEIGHT_CAP_MM`）；表里只记水平位置，
+//!   与 `dist_to_rod = 56.5` 对得上（57.1）。
 //! - **不确定性**：3D 模型尺寸来自 machine-motion 的外观级装配，作者口径是「尽可能
 //!   偏向真实、但不完全可信」。表是集中可调的唯一一处：真机量完改这里即可。
 //! - 打印笔架（`printrig_*`）的 −Y 前伸不入表，沿用既有 `toolhead.offset_y` →

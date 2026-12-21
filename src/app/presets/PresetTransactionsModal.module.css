@@ -128,11 +128,6 @@
   border-color: var(--accent);
 }
 
-.item[data-kind='update'],
-.item[data-kind='copy'] {
-  border-left: 3px solid var(--accent);
-}
-
 .entryButton {
   display: flex;
   align-items: center;
@@ -169,8 +164,7 @@
 .kind[data-kind='update'],
 .kind[data-kind='copy'],
 .kind[data-kind='resume'],
-.kind[data-kind='rebind'],
-.kind[data-kind='switch_source'] {
+.kind[data-kind='rebind'] {
   background: var(--accent-soft);
   color: var(--accent);
 }
@@ -257,6 +251,14 @@
 .mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 11px;
+}
+
+.sourceTransition {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px;
+  overflow-wrap: anywhere;
 }
 
 .goneNote {

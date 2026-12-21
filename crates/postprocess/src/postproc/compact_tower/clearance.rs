@@ -8,7 +8,7 @@
 //! - 逐层用**实际已打印模型几何**判 `rise = 模型高度 - 该层压缩塔顶`：
 //!   - 喷嘴圈内允许上升 0；
 //!   - 工具头圈内允许上升不超过 `min(远档, nozzle_height)`（等价于 `nozzle_height`）；
-//!   - 远处若与杆 Y 带重叠允许上升不超过 `height_to_rod`，否则不超过 `height_to_lid`。
+//!   - 远处若与杆 Y 带重叠允许上升不超过有效杆净空（头部 `height_to_rod` 封顶 20mm，25→20 留 5mm 容错），否则不超过 `height_to_lid`。
 //!
 //! 关键净空参数**只从 G-code 头部读**，缺一项就报错（上层转成 `E_NO_SPARSE_TOWER_001`），
 //! 不猜默认值。模型障碍用 1mm 栅格记录每格最高已打印 Z；判定用
@@ -45,7 +45,7 @@ pub struct CompactClearanceParams {
     pub nozzle_cone_radius: f64,
     /// 工具头本体半径（`extruder_clearance_max_radius`）。
     pub body_radius: f64,
-    /// X 杆离喷嘴的垂直高度（`extruder_clearance_height_to_rod`）。
+    /// X 杆离喷嘴的垂直高度（`extruder_clearance_height_to_rod`，有效值封顶 20mm 留 5mm 容错）。
     pub rod_height: f64,
     /// 喷嘴到滑杆的水平偏移（`extruder_clearance_dist_to_rod`，Y 带每侧取一半）。
     pub rod_distance: f64,
@@ -220,6 +220,15 @@ pub struct LayerMeta {
 
 pub type CompactRelocationGrid = ClearanceState;
 
+/// X 轴横杆有效净空上限（用户 2026-12-21：A1 mini 头部 `height_to_rod = 25` 偏极限，
+/// 统一按 20mm 判、留 5mm 容错；头部若声明更小值仍取更小值）。
+pub const ROD_HEIGHT_CAP_MM: f64 = 20.0;
+
+/// X 杆有效允许上升高度：头部声明值与 20mm 容错上限取更严。
+pub fn effective_rod_height(header_height_to_rod: f64) -> f64 {
+    header_height_to_rod.min(ROD_HEIGHT_CAP_MM)
+}
+
 /// 从 G-code 头部读净空参数；缺任一必填项返回缺失键列表。
 pub fn parse_header_clearance(lines: &[String], ir: &Ir) -> Result<CompactClearanceParams, String> {
     let mut dist_to_rod: Option<f64> = None;
@@ -309,7 +318,7 @@ pub fn parse_header_clearance(lines: &[String], ir: &Ir) -> Result<CompactCleara
     Ok(CompactClearanceParams {
         nozzle_cone_radius: NOZZLE_CONE_RADIUS,
         body_radius: max_radius.unwrap_or(0.0),
-        rod_height: height_to_rod.unwrap_or(0.0),
+        rod_height: effective_rod_height(height_to_rod.unwrap_or(0.0)),
         rod_distance: dist_to_rod.unwrap_or(0.0),
         lid_height: height_to_lid.unwrap_or(0.0),
         nozzle_height: nozzle_height.unwrap_or(0.0),
@@ -444,7 +453,7 @@ fn build_head_layers(
             }
         })
         .collect();
-    /* X 横梁横跨可打印区全宽，Y 相对喷嘴固定在实测区间；高度用头部声明的 rod_height。 */
+    /* X 横梁横跨可打印区全宽，Y 相对喷嘴固定在实测区间；高度用头部声明封顶后的有效 rod_height（≤20mm）。 */
     let (beam_y0, beam_y1) = profile.beam_y;
     out.push(CompactHeadLayer {
         id: "beam".to_string(),

@@ -1701,7 +1701,7 @@ export interface LocalSituation {
 /** 一次成功的下载或更新事务（`PresetIdentity.transactions`）。 */
 export interface PresetTransaction {
   id: string
-  /** `download` / `update` / `switch_source` */
+  /** `download` / `update`（旧账可能含 `switch_source`，历史列表会过滤） */
   kind: string
   at: number
   clientVersion?: string | null
@@ -1715,6 +1715,8 @@ export interface PresetTransaction {
   publishedAt?: string | null
   beforeSha256?: string | null
   afterSha256?: string | null
+  /** 操作后本地文件字节数（旧事务缺失） */
+  afterSize?: number | null
   sourceSha256?: string | null
   beforeReleaseVersion?: string | null
   afterReleaseVersion?: string | null
@@ -1845,6 +1847,8 @@ export interface PresetFileEvent {
   clientBuildKind?: string | null
   buildFingerprint?: string | null
   path?: string | null
+  /** 事件发生时本地文件字节数（拿不到为 null） */
+  fileSize?: number | null
   copy?: PresetCopySnapshot | null
   binding?: PresetBindingChange | null
   rebind?: PresetRebindChange | null
@@ -1872,6 +1876,10 @@ export interface PresetFileHistorySummary {
   repo?: string | null
   gitRef?: string | null
   provenanceKind?: string | null
+  /** 身份固定属性记录的来源方式：download / copy / import 等 */
+  originKind?: string | null
+  /** 当前本地文件字节数 */
+  fileSize?: number | null
   obtainedUnix?: number | null
 }
 

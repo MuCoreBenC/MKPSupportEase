@@ -197,7 +197,7 @@ fn clearance_fields_after_long_config_block_are_found() {
     assert!((p.nozzle_height - 4.76).abs() < 1e-9);
     assert!((p.z_hop - 0.4).abs() < 1e-9);
     assert!((p.body_radius - 73.0).abs() < 1e-9);
-    assert!((p.rod_height - 25.0).abs() < 1e-9);
+    assert!((p.rod_height - 20.0).abs() < 1e-9);
     assert!((p.lid_height - 180.0).abs() < 1e-9);
 }
 
@@ -235,9 +235,9 @@ fn model_near_the_tower_is_a_toolhead_collision() {
     assert!(facts.offenders.iter().any(|o| o.part == "toolhead"));
     assert!(!facts.conflict_points.is_empty());
     assert!(facts.layers.iter().any(|l| l.collided));
-    // 分层事实：热端 / 导风罩 / 本体 / X 横梁四档都在，扫掠范围是长方形。
+    // 分层事实：按 from_z 升序，X 横梁 20mm 现排在工具头本体 23.6mm 之前。
     let ids: Vec<&str> = facts.head_layers.iter().map(|l| l.id.as_str()).collect();
-    assert_eq!(ids, vec!["hotend", "shroud", "body", "beam"]);
+    assert_eq!(ids, vec!["hotend", "shroud", "beam", "body"]);
     let shroud = facts.head_layers.iter().find(|l| l.id == "shroud").unwrap();
     assert!((shroud.from_z - 4.0).abs() < 1e-9);
     assert!(shroud.sweep.x_min <= 66.0 && shroud.sweep.x_max >= 68.0);
@@ -298,9 +298,42 @@ fn hotend_layer_is_tighter_than_shroud_near_the_tower() {
 }
 
 #[test]
+fn rod_height_caps_at_20mm_and_margin_catches_23mm_rise() {
+    // 头部声明 25mm 统一按 20mm 判（留 5mm 容错）；若头部本身更小则取更小值。
+    assert!((ct::clearance::effective_rod_height(25.0) - 20.0).abs() < 1e-9);
+    assert!((ct::clearance::effective_rod_height(15.0) - 15.0).abs() < 1e-9);
+    assert!((ct::clearance::ROD_HEIGHT_CAP_MM - 20.0).abs() < 1e-9);
+
+    // 130 层 0.2 = 26mm：模型在 X 横梁 Y 带内，打塔层时已打印到约 24mm，
+    // 比塔高 + 20mm 大、比旧 25mm 小 ⇒ 按 20mm 必须判撞。
+    let layers: Vec<(f64, f64)> = (1..=130).map(|i| (i as f64 * 0.2, 0.2)).collect();
+    let rod_model = [((150.0, 85.0), (152.0, 85.0))];
+    let (ir, sched, params, state, printable) =
+        clearance_state_for(&layers, &[10, 120], &rod_model);
+    assert!((params.rod_height - 20.0).abs() < 1e-9);
+    let geom = ct::tower_geometry(&ir, sched.final_top_z, &params, printable);
+    let facts = ct::clearance::evaluate_collision(&state, &geom, &params, &sched, printable)
+        .expect("高于 20mm 容错线应判 X 杆碰撞");
+    assert_eq!(facts.worst.part, "rod");
+    assert!((facts.worst.allowed_rise - 20.0).abs() < 1e-9);
+    assert!(
+        facts.worst.max_rise > 20.0 && facts.worst.max_rise < 25.0,
+        "此例高于 20 但低于旧 25：{}",
+        facts.worst.max_rise
+    );
+    assert!(
+        facts
+            .head_layers
+            .iter()
+            .find(|l| l.id == "beam")
+            .is_some_and(|l| (l.from_z - 20.0).abs() < 1e-9)
+    );
+}
+
+#[test]
 fn far_model_in_rod_band_is_a_rod_collision_but_lid_band_is_safe() {
     // 150 层 0.2 = 30mm：X 远、Y 落在 X 横梁相对喷嘴的实测区间（+35.2…+57.1）内 ⇒
-    // 撞 X 杆（杆高 25mm，来自头部声明值）。
+    // 撞 X 杆（有效杆高 20mm，头部 25mm 留 5mm 容错）。
     let layers: Vec<(f64, f64)> = (1..=150).map(|i| (i as f64 * 0.2, 0.2)).collect();
     let rod_model = [((150.0, 85.0), (152.0, 85.0))];
     let (ir, sched, params, state, printable) =
@@ -309,6 +342,7 @@ fn far_model_in_rod_band_is_a_rod_collision_but_lid_band_is_safe() {
     let facts = ct::clearance::evaluate_collision(&state, &geom, &params, &sched, printable)
         .expect("应当判定为 X 杆碰撞");
     assert_eq!(facts.worst.part, "rod");
+    assert!((facts.worst.allowed_rise - 20.0).abs() < 1e-9);
 
     // Y 在横梁区间之外（Y=180、Y=40 在塔的同一 Y 带但不在横梁后方）⇒ 上盖高度 256，安全。
     for y in [180.0, 40.0] {

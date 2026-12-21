@@ -708,6 +708,8 @@ pub struct PresetHistorySummaryDto {
     pub repo: Option<String>,
     pub git_ref: Option<String>,
     pub provenance_kind: Option<String>,
+    pub origin_kind: Option<String>,
+    pub file_size: Option<u64>,
     pub obtained_unix: Option<u64>,
 }
 
@@ -812,6 +814,8 @@ fn empty_history_summary() -> PresetHistorySummaryDto {
         repo: None,
         git_ref: None,
         provenance_kind: None,
+        origin_kind: None,
+        file_size: None,
         obtained_unix: None,
     }
 }
@@ -879,20 +883,44 @@ pub async fn get_preset_file_history(
                 let ident = &identities[idx];
                 let (source_ref, platform, repo, git_ref) =
                     runtime::identity_ops::lineage_fields(ident);
-                let clone_source = ident.based_on.as_ref().and_then(|b| {
-                    if b.mother_identity_id.is_none() && b.mother_path.is_none() {
-                        None
-                    } else {
-                        Some(resolve_history_ref(
-                            &identities,
-                            &user_root,
-                            b.mother_identity_id.as_deref(),
-                            b.mother_path.as_deref(),
-                            None,
-                        ))
-                    }
-                });
+                let clone_source = ident
+                    .based_on
+                    .as_ref()
+                    .and_then(|b| {
+                        if b.mother_identity_id.is_none() && b.mother_path.is_none() {
+                            None
+                        } else {
+                            Some(resolve_history_ref(
+                                &identities,
+                                &user_root,
+                                b.mother_identity_id.as_deref(),
+                                b.mother_path.as_deref(),
+                                None,
+                            ))
+                        }
+                    })
+                    .or_else(|| {
+                        /* 旧数据缺 based_on 时，用最近一条复制事件的来源快照兜底 */
+                        ident
+                            .events
+                            .iter()
+                            .filter(|e| e.kind == "copy")
+                            .max_by(|a, b| (a.at, &a.id).cmp(&(b.at, &b.id)))
+                            .and_then(|e| e.copy.as_ref())
+                            .map(|c| {
+                                resolve_history_ref(
+                                    &identities,
+                                    &user_root,
+                                    c.source_identity_id.as_deref(),
+                                    c.source_path.as_deref(),
+                                    c.source_file_name.as_deref(),
+                                )
+                            })
+                    });
                 let prov = runtime::source_ledger::provenance_of(&internal, &ident.path);
+                let file_size = std::fs::metadata(user_root.join(&ident.path))
+                    .ok()
+                    .map(|m| m.len());
                 let summary = PresetHistorySummaryDto {
                     identity_id: Some(ident.id.clone()),
                     path: Some(ident.path.clone()),
@@ -908,10 +936,16 @@ pub async fn get_preset_file_history(
                     repo,
                     git_ref,
                     provenance_kind: prov.as_ref().map(|p| p.kind.as_str().to_owned()),
+                    origin_kind: ident.fixed.origin_kind.clone(),
+                    file_size,
                     obtained_unix: prov.map(|p| p.at),
                 };
                 let mut entries: Vec<PresetHistoryEntryDto> = Vec::new();
                 for tx in ident.transactions_desc() {
+                    /* 旧版本残留的独立来源切换事务属于内部流水，不作为文件记录展示 */
+                    if tx.kind == "switch_source" {
+                        continue;
+                    }
                     entries.push(PresetHistoryEntryDto {
                         entry_type: "transaction".to_owned(),
                         id: tx.id.clone(),

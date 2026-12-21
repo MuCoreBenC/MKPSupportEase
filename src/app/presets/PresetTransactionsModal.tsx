@@ -19,12 +19,14 @@ import {
   bindingTextOf,
   canExpandEntry,
   entrySummaryOf,
+  fileSizeTextOf,
   groupByLocalDay,
   historyKindLabelKey,
   historyKindOf,
   isLocatableRef,
   localTimeOf,
-  sourcePartsOfSummary,
+  summaryModelOf,
+  visibleHistoryEntries,
 } from './presetTransactionsModel'
 import s from './PresetTransactionsModal.module.css'
 
@@ -37,16 +39,6 @@ interface Props {
   generatedText?: string | null
   onLocate?: (ref: PresetFileHistoryPresetRef) => void
   onClose: () => void
-}
-
-function formatTrackOf(track: PresetFileHistory['summary']['track'], fallback: string | null): string | null {
-  if (track != null) {
-    const head = track.catalogId != null && track.catalogId !== '' ? `${track.catalogId} · ` : ''
-    if (track.repo != null || track.gitRef != null) {
-      return `${head}${track.repo ?? '—'} @ ${track.gitRef ?? '—'}`
-    }
-  }
-  return fallback
 }
 
 export default function PresetTransactionsModal({
@@ -109,30 +101,22 @@ export default function PresetTransactionsModal({
     }
   }, [open, identityId, path, fileName])
 
-  const entries = useMemo(() => history?.entries ?? [], [history])
+  const entries = useMemo(() => visibleHistoryEntries(history?.entries ?? []), [history])
   const groups = useMemo(() => groupByLocalDay(entries), [entries])
   const summary = history?.summary ?? null
-  const parts = sourcePartsOfSummary(summary)
-  const unrecorded = tr('presets.transactions.detail.unrecorded')
-  const cloneSource = summary?.cloneSource ?? null
-  const cloneName =
-    cloneSource?.fileName ??
-    summary?.basedOn?.upstreamAssetKey ??
-    summary?.basedOn?.logicalKey ??
-    null
-  const upstreamAsset =
-    summary?.upstream?.assetKey ?? summary?.basedOn?.upstreamAssetKey ?? null
-  const trackText = formatTrackOf(summary?.track ?? null, summary?.upstream?.track ?? null)
+  const model = useMemo(() => summaryModelOf(summary), [summary])
+  const fileSizeText = fileSizeTextOf(model.fileSize)
+  const cloneSource = model.cloneRef
 
   const toggle = (entry: PresetFileHistoryEntry) => {
     if (!canExpandEntry(entry)) return
     setExpandedId((cur) => (cur === entry.id ? null : entry.id))
   }
 
-  const summaryCell = (label: string, value: string | null, key?: string) => (
+  const summaryCell = (label: string, value: string, key?: string) => (
     <div className={s.sumCell} key={key ?? label}>
       <span className={s.key}>{label}</span>
-      <span className={s.val}>{value ?? unrecorded}</span>
+      <span className={s.val}>{value}</span>
     </div>
   )
 
@@ -163,37 +147,53 @@ export default function PresetTransactionsModal({
                     </span>
                   </div>
                 )}
-                {summaryCell(
-                  tr('presets.transactions.summary.currentBinding'),
-                  summary?.updateBinding != null
-                    ? bindingTextOf(summary.updateBinding, tr)
-                    : null,
+                {fileSizeText != null &&
+                  summaryCell(tr('presets.transactions.detail.fileSize'), fileSizeText)}
+                {summary?.updateBinding != null &&
+                  summaryCell(
+                    tr('presets.transactions.summary.currentBinding'),
+                    bindingTextOf(summary.updateBinding, tr),
+                  )}
+                {model.sourceModeKey != null &&
+                  summaryCell(tr('presets.transactions.summary.sourceMode'), tr(model.sourceModeKey))}
+                {model.sourceKind === 'copy' && model.cloneName != null && (
+                  <div className={s.sumCell}>
+                    <span className={s.key}>{tr('presets.transactions.summary.cloneSource')}</span>
+                    <span className={`${s.val} ${s.inlineCell}`}>
+                      <span>{model.cloneName}</span>
+                      {cloneSource != null &&
+                        isLocatableRef(cloneSource) &&
+                        onLocate !== undefined && (
+                          <button
+                            type="button"
+                            className={s.locateBtn}
+                            data-debug-id="preset.history.locate.clone"
+                            onClick={() => onLocate(cloneSource)}
+                          >
+                            <Icon name="target" size={13} />
+                            {tr('presets.transactions.detail.locate')}
+                          </button>
+                        )}
+                      {cloneSource != null && !isLocatableRef(cloneSource) && (
+                        <span className={s.goneNote}>
+                          {tr('presets.transactions.detail.sourceGone')}
+                        </span>
+                      )}
+                    </span>
+                  </div>
                 )}
-                <div className={s.sumCell}>
-                  <span className={s.key}>{tr('presets.transactions.summary.cloneSource')}</span>
-                  <span className={`${s.val} ${s.inlineCell}`}>
-                    <span>{cloneName ?? unrecorded}</span>
-                    {cloneSource != null && isLocatableRef(cloneSource) && onLocate !== undefined && (
-                      <button
-                        type="button"
-                        className={s.locateBtn}
-                        data-debug-id="preset.history.locate.clone"
-                        onClick={() => onLocate(cloneSource)}
-                      >
-                        <Icon name="target" size={13} />
-                        {tr('presets.transactions.detail.locate')}
-                      </button>
-                    )}
-                  </span>
-                </div>
-                {summaryCell(
-                  tr('presets.transactions.detail.upstream'),
-                  upstreamAsset,
-                )}
-                {summaryCell(tr('presets.transactions.detail.track'), trackText)}
-                {summaryCell(tr('presets.transactions.detail.platform'), parts.platform)}
-                {summaryCell(tr('presets.transactions.detail.repo'), parts.repo)}
-                {summaryCell(tr('presets.transactions.detail.gitRef'), parts.gitRef)}
+                {model.upstreamAsset != null &&
+                  summaryCell(tr('presets.transactions.detail.upstream'), model.upstreamAsset)}
+                {model.cloudAsset != null &&
+                  summaryCell(tr('presets.transactions.summary.cloudAsset'), model.cloudAsset)}
+                {model.trackText != null &&
+                  summaryCell(tr('presets.transactions.detail.track'), model.trackText)}
+                {model.platform != null &&
+                  summaryCell(tr('presets.transactions.detail.platform'), model.platform)}
+                {model.repo != null &&
+                  summaryCell(tr('presets.transactions.detail.repo'), model.repo)}
+                {model.gitRef != null &&
+                  summaryCell(tr('presets.transactions.detail.gitRef'), model.gitRef)}
               </div>
             </div>
           )}
@@ -245,6 +245,7 @@ export default function PresetTransactionsModal({
                                   locale={locale}
                                   tr={tr}
                                   onLocate={onLocate}
+                                  fallbackFileSize={summary?.fileSize ?? null}
                                 />
                               )}
                             </div>

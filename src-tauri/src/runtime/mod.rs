@@ -72,7 +72,7 @@ pub mod format_check;
 pub mod history;
 /// **预设稳定身份账**（`run/preset-identities.json`）：不随内容哈希变的 ID + 固定/版本属性。
 pub mod identity;
-/// **身份操作服务**（无 AppHandle）：绑定切换、重新绑定、来源切换事务、镜像实例解析。
+/// **身份操作服务**（无 AppHandle）：绑定切换、重新绑定、镜像实例解析。
 pub mod identity_ops;
 /// **通用文件导入入口**（第十二层）：外部文件怎么安全地进入应用 —— 拖拽 / 文件选择器
 /// 共用这一层，Preset 只是第一个消费者。与云端线 / 用户线都分开：

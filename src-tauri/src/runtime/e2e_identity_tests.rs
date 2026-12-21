@@ -549,7 +549,10 @@ fn mirror_switch_reuses_pid_and_records_fetch_source() {
         .find(|t| t.kind == "update")
         .unwrap();
     assert_eq!(last_update.fetch_source.as_deref(), Some(gh.key().as_str()));
-    assert_eq!(last_update.origin_source.as_deref(), Some(gt.key().as_str()));
+    assert_eq!(
+        last_update.origin_source.as_deref(),
+        Some(gt.key().as_str())
+    );
     let latest = super::provenance::parse(&fx.text())
         .unwrap()
         .latest_version()
