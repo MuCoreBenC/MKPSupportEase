@@ -453,19 +453,28 @@ variants = ['guides/bambu-menu.rendered.webp']
 # 保存参数后那段「重新切片让参数生效」教程的两页：
 # 第 1 页 = 展开打印板类型下拉菜单（框出打印板类型、增稳低温打印板）；
 # 第 2 页 = 切到增稳低温后右上「切片单盘」按钮亮起。
-# `path` 指成品图；原图在 `guides/source/`、标注源稿在 `annotations/`。
+# `path` 指最终交付的那一份（烧框 → 加投影圆角阴影 → 有损压缩）；
+# 原图在 `guides/source/`、标注源稿在 `annotations/`，其余派生放 `variants` 留档。
 
 [[assets]]
 id = 'guide-reslice-plate-menu-dark'
 type = 'guide'
 name = '展开打印板下拉菜单'
-path = 'guides/reslice-plate-menu-dark.rendered.webp'
+path = 'guides/reslice-plate-menu-dark.compressed.webp'
+variants = [
+  'guides/reslice-plate-menu-dark.rendered.frame.webp',
+  'guides/reslice-plate-menu-dark.rendered.webp',
+]
 
 [[assets]]
 id = 'guide-reslice-plate-switch-dark'
 type = 'guide'
 name = '切到另一块打印板后按钮亮起'
-path = 'guides/reslice-plate-switch-dark.rendered.webp'
+path = 'guides/reslice-plate-switch-dark.compressed.webp'
+variants = [
+  'guides/reslice-plate-switch-dark.rendered.frame.webp',
+  'guides/reslice-plate-switch-dark.rendered.webp',
+]
 
 [[groups]]
 id = 'open-with'

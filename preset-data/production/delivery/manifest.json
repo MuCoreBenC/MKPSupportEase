@@ -1,7 +1,7 @@
 {
   "manifestVersion": 3,
   "channel": "stable",
-  "updated": "2026-12-21T17:35:16Z",
+  "updated": "2026-12-21T18:23:14Z",
   "minimumClient": "0.0.6",
   "version": "",
   "assets": [
@@ -288,19 +288,19 @@
       "id": "guide-reslice-plate-menu-dark",
       "resourceType": "guide",
       "machineId": "",
-      "fileName": "reslice-plate-menu-dark.rendered.webp",
-      "relativePath": "assets/guides/reslice-plate-menu-dark.rendered.webp",
-      "sha256": "d74b5b74c4e69687f7cd7abd3d061afad4c3c87cf07be1550684220d7707c5dd",
-      "size": 377670
+      "fileName": "reslice-plate-menu-dark.compressed.webp",
+      "relativePath": "assets/guides/reslice-plate-menu-dark.compressed.webp",
+      "sha256": "673f095b1c67d886fe581bd9599e213a85a7e08dae2a49f7d94009388e073cdf",
+      "size": 51830
     },
     {
       "id": "guide-reslice-plate-switch-dark",
       "resourceType": "guide",
       "machineId": "",
-      "fileName": "reslice-plate-switch-dark.rendered.webp",
-      "relativePath": "assets/guides/reslice-plate-switch-dark.rendered.webp",
-      "sha256": "cf1b34b27470c1e8ea2939ff6af1640cb61c9a9236c81c61fb58811802f1ddc4",
-      "size": 287214
+      "fileName": "reslice-plate-switch-dark.compressed.webp",
+      "relativePath": "assets/guides/reslice-plate-switch-dark.compressed.webp",
+      "sha256": "1c3c143c56e436ebf117033b4f075d074bbe645fa63ebd76a1a403ac202e6320",
+      "size": 43204
     }
   ]
 }

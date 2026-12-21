@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "020fa9c77e46cce7",
+  "revision": "fa985d8a78d583fa",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -805,15 +805,23 @@
       "id": "guide-reslice-plate-menu-dark",
       "type": "guide",
       "name": "展开打印板下拉菜单",
-      "path": "guides/reslice-plate-menu-dark.rendered.webp",
-      "delivery": "download"
+      "path": "guides/reslice-plate-menu-dark.compressed.webp",
+      "delivery": "download",
+      "variants": [
+        "guides/reslice-plate-menu-dark.rendered.frame.webp",
+        "guides/reslice-plate-menu-dark.rendered.webp"
+      ]
     },
     {
       "id": "guide-reslice-plate-switch-dark",
       "type": "guide",
       "name": "切到另一块打印板后按钮亮起",
-      "path": "guides/reslice-plate-switch-dark.rendered.webp",
-      "delivery": "download"
+      "path": "guides/reslice-plate-switch-dark.compressed.webp",
+      "delivery": "download",
+      "variants": [
+        "guides/reslice-plate-switch-dark.rendered.frame.webp",
+        "guides/reslice-plate-switch-dark.rendered.webp"
+      ]
     }
   ],
   "groups": [
@@ -1043,8 +1051,8 @@
     "guide-bambu-script": "data:image/webp;base64,UklGRhQDAABXRUJQVlA4TAcDAAAvF0ADEM1VICICHgiAEtsKAIB3d8kll+233Vptl67dOh0DAAAAAAAAAAAAAAAAAAAAAAAAAABC6WY2VrW2kq6Vr12SXO7eu3YAAOCBFCVACgAAnP/7s3tckiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABA1F7tfA8ENI1SAADg/OfbfZdLFQgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABA3L1/dzyQoiSwEQCA838foAC9AQAoAA4AAOAggAEAAADABgAoAAAAAMABAAAFBgUAgAAAZCej4e/k+v/XvvaPPh/y51MtIAIAAQAFBFQB/HEI/g6xsmfTR732+B82X6MXj9n3q+9/7h7WHiYdt3rS6qe1p2s/1B4vHUvHpS8j6fFtz653v/y++vl19+P6uMaXxcfh7etz9fVXu8+faj3edZNT0aY6TXXT1UuX66VqoGqQrstAVXeuku/fBR+/JZ+fFUx/CvmAwk5HP66Yo1P1I00rhLBUvHT8dIJ0VDqRjporKh01HZWOUgmPK8FckceVIB0vHQ5OENaQpLofKXWqSQgBBGsM4kyIrSGErxFrWBJewxHHkjAAcBx8ADABCg4ACEXiP5xzKEGIEK5WThWqkgUDAA988Hfxiipe8YABgqA+xXRH/4CAgw99mFqtlVx5AQMACwbESlZ+QgBUFDTgMIHggDCBAYGkfnAb8QAqAAiQDBRnq6cg2MoAFbY6JbbVWtmIg4L3ohVC1li07Bq2oAX7X1AAoNBQVmVXFZgAAhm0q06i19WFDoUBUh0cJ/aJfKKYoicIAIzI7eZmC7O/dk92dXehri8byYZlRbIeVmGDqaWpbZJtwl5MWDxrAYCLfCMv4o24DnCRV3cu4hLuGXBZvYBLuLh7Tb263ppvzdvgTViUFyS/Vo3FnEvMgbOLk/ZM2pmU41I7LuVke2Z7n/neM6s9s+zOsjObzm/JV82fn/qd8WR4Zjhubc+bOYvumZuTmJP0Pi7pOS7pfRJz5ofnNXveZ89n5/lhz5f5PvIHAA==",
     "guide-open-with-dark": "data:image/webp;base64,UklGRnoDAABXRUJQVlA4TG4DAAAvE8AFEM1VICICHggMFxsHAIDv30uWXJqkvXXHxtbNAFhv25gNAAAAAAAAAAAAAAAAAAAAAAAA2xgAju06tt7lrtvlJU2Tvv+lSQAA8ECKgiA3AADO//3Zm3SPJK1CAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFACCKoXe5m7/R5IURDkBgDA+b8/e7fphSNQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKBARAsNl52Z74EYcDERAACc//dfc8cAACBg8AQwDQAAAAAAAAAgAAAAD0DQAIwAAAgA4A4iDlEYVURavYQAEETAjAZAgQm8oXjgISTqeGuTbbud+1nmnd2cLqNL6XwanU+1S3WZ0sbaCDUEgCCqaNO8/rlXH1+/8md/8qfbZ/7SmT+keT12vszO79L8XvM6zW/TvE7zq1g9jgYqCC+nn+DsPPnWxo9zEXhP0eVMYaQzTQkpjhRqMpqCSD7SRZK2AXPhB8JrVJzq8//j+83t+RXkd8TXjzjLiEXEkphVNMR9xI6whMZX2HwLtVJBAGEmUiUaz0ooUSfxQNwRO8ISLeEI3xEPsBHaVsIM9GjcJr4NitSN+hu28EWiARAo2tK2NAlwUlhsi8UBLY7ocFQK0GsgSAucXMKVOGGgEEylgEFaBovWRckgABMNYNAECsywRAoBGCPASOFUhQamCMBYWmCQlnlurjTY4V/QFhijwElDuJaXf/96+vFP/vVyfkz5MWX3JT8u+TFlx2V2XJJjSo5Lcp+CR2kCnDRhntvy33+Lr5eLtawey2otq7W9WMvztT1Z22It2XOb36dobdLSADzFjdi/P9jfT93LKUiYxHEedB7MPETzkM0hvQy6Hf6/HJo5aEIK6MO15J/f7PdWjLhp/en2aw5X+03/c7+7vt7d/bgp97v2MqBAT6Kdh+s/T7dvv1QjylCOoRY1rCqDr9AGaRGkgF5abuRT/noU8/6G/W5/PdXXk9sCIKR4gRQETYEP6JV3J5cq49+OcX40xphsY3QyNozjhvNe/zu5KG8ABaYDh9+n/nuz/tpsfpz6K+k3Tb/p6IeNbDay3jb9gQNMUDw8lVPN7l62BUMhQ1lD1QxVDUPVDFWz3ctOOcETiocJ7nBU9sqf8jtR/pQ9HOEOExQABV7wgBtc4TKBK9zgAS8oAA==",
     "guide-open-with-light": "data:image/webp;base64,UklGRooDAABXRUJQVlA4TH0DAAAvE8AFEM1VICICHgjwG+UEAIDf/3t779y7t8vttCWzYgHrHbKqCgAAAAAALRABSMTWHbQxAQAAAAAAMGeiLJ0t0C4pOVfv9rW77nvf7//u3Q4AgAdSoAQpAABw/u/P3M7ZXUmXAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQCCAgFDN3s413wMxXIJVAQA4/+/M7JtNi54AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIBE6Eq5szO/B2KgBjUAAHD+33tKAAAEJAB+syMAAAAAAAAAAAIALQDoBwAAANgGAIAAMFAc2wYOWNmulyAAIQCTEiEARpEMYA6U5wGQAlSIiNWGbLdqnlN7SHMPrcyQMtxlKFOGLZ432EashACEkJQ3w+bZc/adp5/Tfnz1w+O7v5+7H0jv0N/S9+i79A5d25xesl9nA1IINWHZZP30rN2T3p+2819r1dFSWku1e7Rt2gPaY9ojmj7k6T67JuuApRAESMMq7rXA/SWtt/jRXrNfWn4nf5EjMiKvkXUyJkhOWJAVSAIAgZS5xH8EKmpRUY+KJrFCJEREBIQQhkgQE0KCAAoSU0VKE4rVjLWMNayiiQoAFYSIIARQLiGChtAASwggAGYEUBroOMOB8FCiBK7m+IsBLDwEgGAGqAAoCckALAawIIDFkiFRAsSoZHgQADEDFAlQMor/32RGlNSTZIbMwAzMjRmYW8EZEMAMUfJzGX58uPz8dPHzZ3hMoz5lx1PWn7I+jfrN9sn2m+3Tvz5Nxw0CKN1jGX8/2N9fv8dyPpbzsX17bP3H9nPcBmP7M5ZsLNl9ujwXAlGAQmoxL5fp23++DQ6+EFwaLF2+dOOlu2iNbZ1ph/r1UG0HATKAwo9t+vWQ/E2NUq7jxoxb18OdddjcTpvbcHsd1vfTynaK1yFsHRSgQEbQusb7u+XbpVqa5VC12qoaKg6VSCVULapqmQoDKQUKUAgAKfWovF6V3y5mGyr7qbqfTGkIRYYSyABIkQcgIDw1ZPpc6+O0tuuHSxuPahtPSo29qLHHqF+iRu0xao/rCR9DJk8RpMh/n8u71F9zeMPLK44vOO5wnNvh5TmHNr3PhfyTAkXmCdNXzh95/8SrHvPW5a3s8qpd3s84T5jIDAoAM7mRyfHj+HZ8OT7nHF+Ob8cPmcgNzEABZvJH7uR3AbmTPzADCgA=",
-    "guide-reslice-plate-menu-dark": "data:image/webp;base64,UklGRnYDAABXRUJQVlA4TGoDAAAvF0AEEM1VICICHgjQEuQGAID3/8zOzN0md3eXk1UASotSCgCgAAAAAAAAAAAAAAAAAAAAAAAAUhRQTSKxaeqyZmf//PmbUgAAPBD8LrgNAIDz//2/d7ncJWubURW1AoMZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMYKlWYJ1+otd+97fw8Efw1uAwDg/H//9+7uIkka17ZjAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABgNgW7OmvUgv3/f+kd93N53KxanLGv7+PXx+v5X4+fw8fd83qUKwm6KCx4TVCkvra8duttrj5SvVruDmo5UnUeitb89rN93D3DbpLXFlru2E2KVUczVoLmtlLuDOdawelrqtXFLaJJZmLXfT+Pv0+9dLvt+DGGp8q8PXGp8yPzj25I48RvbDjP0BCvRzOS5/Xt4uP16zvQSsetvN9y9P6VjdrgcRYGd9Vn2RPzoG8qw8E2fyRnmjOJE7RBJum/+6O8zGDIvZ4/205HlHwC6CYi2I4D9CJHX/t/7tny+p0hzhln77vrqpuIWtXeZN8vGMn0xRueXh580tD9gAQwCTCEiirE54waAlyjBKlxKqeC303JVsqtUtvb2n1z90/arNAoILCCgYwCYT0RZZPzwcl6fD4e8wlXHicaJ+IGFYNvH8dP71/PzwcBxjGInR+eJcXxmqBYmhgYKZGixFSwmJqBEmEVSQLss4Td92091h2u8n5ilPpZ7nes55rG2E3WNQlM3VZi51VRCcsUDFCmYMAdvhNv/crMfXxqvhADYVpKyMt9bP39iEj0jEHq7RBnmJkAMDAbOwBtG9tsCHK+/cXVBWU4OZ1OcuZBh9EEUIqyy4geIKApXicvPlwZ9T+mNeu261Qm01iihX2rL1Zcy5Yy615lJZXjCAYfVs583vof8Vc3UfRc0WQRjCoIHBZg2XWTLmjHXJsAxYbPcwWANKGnJ7K/UltLhaarfUIX2we9sDDBqZIEQNa5hNzd4QmFSkBVVkGil/cP7cMZ7sIzrBCR3RXkoSQg0ABACghioYKIzoh7jDjw1Oou0B22x91JAIhtjgiLrfBWimYQBhwDtsgQu8irK07vqZ/n3E6zVeru9hWpFF0IY5Py4Cig2ADRgiOMzAtg91ws/3cP6/OV22p8u/eP2ktTHmEFUD",
-    "guide-reslice-plate-switch-dark": "data:image/webp;base64,UklGRggDAABXRUJQVlA4TPwCAAAvF0AEEM1VICICHgjQEuQGAID3/8zcbi69u+zGuZYCoRQAAIACAAAAAAAAAAAAAAAAAAAAAIBCkYIGKWkvaS6b2Z35//9ZCgAAD8QwinYCAOD8v//ce9/2ErZRGAkgMQEAAAAAAAAAAAAAAAAAAAAAAAAAACCgICBqmvd65/weiFEXLAUAwPl/57+zPbbtxYagpQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSQVRPM/dEfnv3R//sMD6kuU8/fg5//77u6+fz6/T07CVJxBFSi+Tq9d/X799pnnYc0/1x/nAvjy82Et5efLuXsZZJL5dddrruftmavTmunDonGc2QGc2H/ckenndjfbpep+s+Tsc6NpcZ6ciSR359+vT95e3H1y/T4wvM7Zwvc93dcndbH5u9tTPb+9u/z58fXr7ef/v2+OVtebrbWMjktqacXfeZ7w67W3KaOLKpuNKPazN234aEgmkY0eOQ09F8GwgqKJdXLIogqVgp5VQbL2SoGlhJAbVgjdvSZEnKGNmXJymkndb27NiGhl3h+j++PcL1RIH/U8SgBHChrGo1yabjSsfFt0f/61f/8wf9/i1rVyksFFQdQNXJVlKCMXlk2hbG9NvExEWTcjqePn58eH59fHj/d+SsZ9qzvogAGEPBqlKjouqtJ4y2ss1yvr2/v+npCGGqiBYWFHCtsGme4XZiXaJCiaw1BMNpnuzjs95wYwdcHFeQs7rLef32wDFxTG8O7KTPpIIwKMGrCmgFAzgqYMo171Pvn+LQxWZU06qG0oTaVpx3fvPCmxhQYKDCdpa7Xs5r3s3bbnnbOS3qKVpvnQaEiwgACZXj3bT21f8Jcy1z5jmtzPE5aIhUAU5CGjeJjj0DbWgPdBouZ/z3yIaEFl+8pdVYDDTzmryJjTkwysBY68itDtUdh5zfGYAAEBPBULmYP/LEc4dnOpJoUpJWpWYSaRvf1wYrU0AKVrTKQmZpRR3QnBUgAa2i6kAdpiMowxqTNGJRFQoasYLVAQ=="
+    "guide-reslice-plate-menu-dark": "data:image/webp;base64,UklGRmYEAABXRUJQVlA4TFoEAAAvF4AEEM1VICICHgjQEuQGAID3Z2Z3suuyTXJppInmKkVVoQUkCgAFAAAAAAAAAAAAAAAAAAAAAMB12+YaSCWy2Wva5vZ2Z2bm/2kLAAAeCGwWGwkAwPl//7yXNkl6BUuPBcACAAAAAAAAAAAAAAAAAAAAAAAAAABwAM4Ci90eewfpJc3M74HALsGNAACc//e/mZndbFxoAQUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABFQdtGe3dpMtnM+z2QAiRQEQCA838TdJwAkL8ADgCBAwAAAAAAAWAAAGABBAAAAyAAAEAIgDgAsALs75JiJwl+7YT/7Hn8VdV+KwIVqMxLfIiEQIAB8A8CGQCwAQj8H/CLF/8U3DbSw4J4XFh5fjgv3z/z06+3/Pj7PV9vMxeKPLXyzOQJ5BHKU5Qn5Xy5zXyzjnxbznePR158fOfFx8/j88f+oItboBuVuitqvTdqF7P5srveB+YysCyjjjrmFeM8Y7yqGEepsWtGZUaFxo40VG9Do1G1emnm7TJbtnvb6x2JG9hCYQMRhXGIWL8eg98ixp9L0FBilooPpbgsxfuqceYax9R4oRbH0eOgL7FHjWro4S8HbmrBQyERRMhkU2Vo8nvaPOYfnEWBGcGCWlYDi5SINUqJBSViAFWy3//obUdlBEhCEZyCpDXfN+lfwBHitov77rGsIwQnvd2Z/wNVEgHgr5LoY6JMwAAUMIIKcCvCqXK98q2ItsC0bdPUEx9Dcf+h7n+F5+SRSRgFJ4kCACQAGYKx1IZq4eHlZH3dPI0Njws6d9SEhWmsutvJj9uT7nzQq+rpfrrLGzdiUBkAEG0QCEDKks0JLmRsEgQRki20Yhq7aamGW7edujGP/PPE5YmvVaKQEAACGhib3R+MJyVTQmlTNsESwhJB2AGR0suVXB5sXuj6RTFI7EACyIJ5wQGdSYeUESrEIqVhDGCwJSaJHbIwf4pi3VEfZLxBv5AYRAk2gCykMKSnS+FOEgcLPQ0tbYUgMMhaw/z0qtGH8p7UCu5BGogkIAPJAAqxKcFhLBkTrkQKAgpwgBwilkJqZSx1TrM9NYlnZZVNAZQBAxCQLAkhq7nUmdKtiCboKNpDR9PspWV/aft87v1Sz8t9mNlzu/dNN+XWEgBgAICA3YAGnMzSSfZhOFtzrovzGZ0+Oebg2MpjlIeaD8tHMo8xp4TmaW1pJYAQIPzD6CPaV8FXlrbAJryBd4Q9SHtD7rBed3E/b/v5te3neWf7dd767//NOa8ccfXL+pF6+QFg+B7g7RY/3+PqyVp7Vk/WGldP1p1cN3LdBLXqqnaq1c6t2rlWO7dqp1pfpqircK1a1mqI51+htyS+Bb5GeL0nnzo8ezx7cj6Q8w7PDs9bPK/J+R3Pr+eY7Y9lLq/rzMvrMpfXdbZTm1eR85tyrjpPf+RXhi/AEfwZ4T3hlWDlCCviFWFFvDwsby8Py4XWfy+Wk1YO+D2JT8AB",
+    "guide-reslice-plate-switch-dark": "data:image/webp;base64,UklGRuoDAABXRUJQVlA4TN0DAAAvF4AEEM1VICICHghgE90GAIDv/+9eXt+6NW3SqY21a6sUA8MGhgEFDAAAAAAAAAAAAAAAAAAAAACAJ4NOKslLpUmbvLu7//4/7QAA4IEYrcFSAACc/3f+mald1tKLXhQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAUASRgFgAZNabezwQFAXaCQCA8z/nPm+VtfYrAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADDUJSg/f/u8UAMlPA2AADO/3uBjikAKgdgAAgYAAAAAAAoAB4AAByAAgDAASgAAKAoAGUA4BRwfxaRci8Jvw5Wf477/y/P+ZsdaGJhjRToEuC/5rxDk/aDRibL/1t9BP5jPB3Fy4V5vah5eZE///7Oux9v+ev3e16fV341eV7yinlZ84vJK+b1g/zx71/e/XrPPz/f8vefX/n9/yO/mdeTzMXhCTzx5XM1n1+886zjuX/+1Fa3lxZfn1uzn+10bDdztNvraLcz7bzTPs/RPuVog9u3Rvcfrbrd2uHr1/NoP8/j8aUpz9xOaNLgmZGDsBndp+eYfv8e3ZfXoOOIQSfOZuKsxMeZ+DBGXaPOhLx8iaf7Lebffsbz55eQ46QMFBppYNRww0HZDz7wYA40MAIEBqBGlxBoBgCEAEBAES2FjBSVJYrcQt+VEidu4nrx5wd33tEsADUAEsAbgw94QddAJBmZYpUtbJdqX/T44N/+4rc/0vtDLPpoF4UoRxDAHoGv3hV1gainAFVQZZDkpf7pyezrq3/3m8Xzk+WmxwV7DF6gECoAyBUECfC46HUJQQwC5ESXBGQpfjzlp9PhQp04EIhBEg0ARuDANwfnne+F1nBSAQUKUiloUIDhxBpCAwyAEikgAajEIABPeBt10FBNg8I3ADS5yJRhZWxgQwJKJdAGBcDUSsfavBzCB+UjaV8vW7ZBgtLkQESiAqtqbWQBUFNIGwA1AKb6UjJ2o92FMNKBBg48cOGCyhoUjRx1DcHei5/F7w80C6AgldFYZSyjq2IWlYqx1qxnlrKOhxq1GpUalzq9tmw81bAVHwdEAAMCKqCAbSVuabtgh7KX3Iu2Nxe7utp121y2lJ25Ddw1i9dRGkMjAtJP4TW3Q3WUsBSLtKAlWBGrD2uLFdKSsATrVXBIPIquih9AweMFX1O9z+zo7Fh2R2fH0o7OjofsuE/jPo7JarRptHa0uUa7dry2ucYk1/uTvooeivsOnzP7Nkfv1DvbF7Y/qM/Vp+p/bZ/YbpNsb13dWo/+Nklv6/RZcAe26pbxLZqCaRlznzUjZmwzalrEDHHGMveB05K+BTdgAwA="
   },
   "bundles": [
     {
@@ -8834,25 +8842,25 @@
     },
     {
       "kind": "guide",
-      "fileName": "reslice-plate-menu-dark.rendered.webp",
-      "path": "assets/guides/reslice-plate-menu-dark.rendered.webp",
-      "remotePath": "presets/assets/guides/reslice-plate-menu-dark.rendered.webp",
+      "fileName": "reslice-plate-menu-dark.compressed.webp",
+      "path": "assets/guides/reslice-plate-menu-dark.compressed.webp",
+      "remotePath": "presets/assets/guides/reslice-plate-menu-dark.compressed.webp",
       "remoteRoot": "repo",
       "machineId": "",
       "versionId": "",
-      "sha256": "d74b5b74c4e69687f7cd7abd3d061afad4c3c87cf07be1550684220d7707c5dd",
-      "size": 377670
+      "sha256": "673f095b1c67d886fe581bd9599e213a85a7e08dae2a49f7d94009388e073cdf",
+      "size": 51830
     },
     {
       "kind": "guide",
-      "fileName": "reslice-plate-switch-dark.rendered.webp",
-      "path": "assets/guides/reslice-plate-switch-dark.rendered.webp",
-      "remotePath": "presets/assets/guides/reslice-plate-switch-dark.rendered.webp",
+      "fileName": "reslice-plate-switch-dark.compressed.webp",
+      "path": "assets/guides/reslice-plate-switch-dark.compressed.webp",
+      "remotePath": "presets/assets/guides/reslice-plate-switch-dark.compressed.webp",
       "remoteRoot": "repo",
       "machineId": "",
       "versionId": "",
-      "sha256": "cf1b34b27470c1e8ea2939ff6af1640cb61c9a9236c81c61fb58811802f1ddc4",
-      "size": 287214
+      "sha256": "1c3c143c56e436ebf117033b4f075d074bbe645fa63ebd76a1a403ac202e6320",
+      "size": 43204
     }
   ],
   "generatedAtByFile": {
