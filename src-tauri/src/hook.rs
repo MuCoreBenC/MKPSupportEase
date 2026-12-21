@@ -103,8 +103,14 @@ pub(crate) mod keys {
     pub const CALIB_NOT_MODEL_STOPPED: &str = "hook.calib_not_model_stopped";
     /// 没有界面可答复时的硬错出口
     pub const CALIB_NOT_MODEL: &str = "hook.calib_not_model";
-    /* 挪塔那一问（2026-10-18）：设置页「智能塔位置」开着且真撞了才问 */
+    /* 挪塔那一问（2026-10-18）：设置页「智能塔位置」开着且真撞了才问；
+    按真实碰撞原因分档，避免「压边缘带」也显示成「撞模型」 */
     pub const TOWER_RELOCATION_QUESTION: &str = "hook.tower_relocation_question";
+    pub const TOWER_RELOCATION_QUESTION_FORBIDDEN: &str =
+        "hook.tower_relocation_question_forbidden";
+    pub const TOWER_RELOCATION_QUESTION_PRIME: &str = "hook.tower_relocation_question_prime";
+    pub const TOWER_RELOCATION_QUESTION_BOTH: &str = "hook.tower_relocation_question_both";
+    pub const TOWER_RELOCATION_QUESTION_NEEDED: &str = "hook.tower_relocation_question_needed";
     /// 挪完了、复检通过（成功句）
     pub const TOWER_RELOCATED_OK: &str = "hook.tower_relocated_ok";
     /// 挪完了、复检**仍然撞** ⇒ 停下（第二道闸）
@@ -3234,6 +3240,17 @@ impl Asker for ChannelAsker<'_> {
     }
 }
 
+/// 按碰撞事实挑问句文案键：`facts.kind` 是内核事实，不是文案。
+fn tower_relocation_question_key(facts: &CollisionFacts) -> &'static str {
+    match facts.kind.as_str() {
+        "forbidden" => keys::TOWER_RELOCATION_QUESTION_FORBIDDEN,
+        "prime-tower" => keys::TOWER_RELOCATION_QUESTION_PRIME,
+        "both" => keys::TOWER_RELOCATION_QUESTION_BOTH,
+        "wipe-tower-needed" => keys::TOWER_RELOCATION_QUESTION_NEEDED,
+        _ => keys::TOWER_RELOCATION_QUESTION,
+    }
+}
+
 /// **第 6 步那一问的钩子侧实现**（2026-10-18 方案 B）。
 ///
 /// 内核在 `Step::Collision` 撞了会调 [`TowerAsk::ask`]；这一份负责把问句推给界面、
@@ -3323,8 +3340,8 @@ impl TowerAsk for ChannelTowerAsk<'_> {
             candidate,
             current,
         };
-        /* 问句只说"要不要挪" —— 冲突点数由界面上那一行单独说 */
-        let question = Reason::new(keys::TOWER_RELOCATION_QUESTION).text();
+        /* 问句按真实碰撞原因分档；点数和倒计时由界面上那两行单独说。 */
+        let question = Reason::new(tower_relocation_question_key(facts)).text();
         let answer = self.client.ask_with_geo(
             QKIND_TOWER_RELOCATION,
             &question,
@@ -5013,6 +5030,35 @@ mod tests {
         assert!(
             debug_plan_summary(&d).ends_with("测 2 遍"),
             "repeat > 1 要走带遍数的那条文案"
+        );
+    }
+
+    /// 挪塔问句必须按真实原因分档，不能把「压边缘带」说成「撞模型」。
+    #[test]
+    fn relocation_question_key_follows_the_real_reason() {
+        let facts = |kind: &str| CollisionFacts {
+            kind: kind.to_string(),
+            ..Default::default()
+        };
+        assert_eq!(
+            tower_relocation_question_key(&facts("model")),
+            keys::TOWER_RELOCATION_QUESTION
+        );
+        assert_eq!(
+            tower_relocation_question_key(&facts("forbidden")),
+            keys::TOWER_RELOCATION_QUESTION_FORBIDDEN
+        );
+        assert_eq!(
+            tower_relocation_question_key(&facts("prime-tower")),
+            keys::TOWER_RELOCATION_QUESTION_PRIME
+        );
+        assert_eq!(
+            tower_relocation_question_key(&facts("both")),
+            keys::TOWER_RELOCATION_QUESTION_BOTH
+        );
+        assert_eq!(
+            tower_relocation_question_key(&facts("wipe-tower-needed")),
+            keys::TOWER_RELOCATION_QUESTION_NEEDED
         );
     }
 

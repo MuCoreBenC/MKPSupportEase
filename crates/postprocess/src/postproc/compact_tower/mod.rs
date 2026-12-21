@@ -12,6 +12,8 @@ pub mod clearance;
 pub mod relocate;
 pub mod schedule;
 
+use crate::ir::Ir;
+
 pub use clearance::{
     ClearanceState, CompactClearanceParams, CompactCollisionDetail, CompactLayerSample,
     CompactOffender, CompactRelocationGrid, CompactTowerCollisionFacts, CompactTowerGeometry,
@@ -19,6 +21,83 @@ pub use clearance::{
 };
 pub use relocate::find_safe_position;
 pub use schedule::{CompactGate, CompactLayer, CompactSchedule, plan_compact_schedule};
+
+/// 从原始 G-code 估算无稀疏层的压缩塔顶（mm）；不适用时返回 `None`。
+///
+/// 只用来给旧碰撞检测 / 自动摆塔换塔高：原始文件里还没有 pass1 插的涂胶标记，
+/// 这里按「支撑界面层会换笔」的既有口径补一份临时标记，再走同一个纯规划器；
+/// 不复制 pass1 的路径生成逻辑，也不改 `disk::collision` 的原版判定。
+pub fn estimate_compact_top_z(content: &[String], ir: &Ir) -> Option<f64> {
+    use crate::gcode::match_slicer_comment;
+    use crate::ir::num_strip;
+
+    if !ir.tower.no_sparse_layers
+        || !ir.tower.use_towers
+        || ir.safety.is_calibration_mode
+        || ir.debug.is_some()
+    {
+        return None;
+    }
+    let mut synthetic: Vec<String> = Vec::with_capacity(content.len());
+    let mut layer_z: Option<f64> = None;
+    for line in content {
+        let t = line.trim();
+        if match_slicer_comment(t, "Z_HEIGHT: ") {
+            layer_z = num_strip(t).first().copied();
+        }
+        if layer_z.is_some()
+            && crate::gcode::has_slicer_comment_prefix(t, "FEATURE: Support interface")
+        {
+            synthetic.push(format!(";MKP_BEGIN paint ev=0 z={}", layer_z?));
+            synthetic.push(";MKP_END paint".to_string());
+        }
+        synthetic.push(line.clone());
+    }
+    if !matches!(schedule::compact_gate(&synthetic, ir), CompactGate::Ok) {
+        return None;
+    }
+    let sched = schedule::plan_compact_schedule(&synthetic, ir);
+    if sched.has_glue_event && sched.final_top_z > 0.0 {
+        Some(sched.final_top_z)
+    } else {
+        None
+    }
+}
+
+/// 把头部 `; max_z_height:` 换成压缩塔顶，不改 `disk::collision` 的任何一行。
+/// `max_z_of` 先认这一行，所以塔框外扩会按压缩塔高算；没有这一行就插在实体 G-code 之前。
+fn with_max_z_height(content: &[String], height: f64) -> Vec<String> {
+    let mut out = content.to_vec();
+    let marker = format!("; max_z_height: {height}");
+    if let Some(line) = out
+        .iter_mut()
+        .find(|l| l.trim_start().starts_with("; max_z_height:"))
+    {
+        *line = marker;
+    } else {
+        let at = out
+            .iter()
+            .position(|l| !l.trim().is_empty() && !l.trim_start().starts_with(';'))
+            .unwrap_or(out.len());
+        out.insert(at, marker);
+    }
+    out
+}
+
+/// 旧碰撞检测 / 自动摆塔入口：无稀疏层适用时用压缩塔顶算塔框与候选，
+/// 其它情形逐字走原来的 `disk::detect_tower_collision`。
+pub fn detect_tower_collision_for_compact(
+    content: &[String],
+    ir: &Ir,
+) -> crate::postproc::disk::collision::CollisionResult {
+    match estimate_compact_top_z(content, ir) {
+        Some(height) => {
+            let adjusted = with_max_z_height(content, height);
+            crate::postproc::disk::detect_tower_collision(&adjusted, ir)
+        }
+        None => crate::postproc::disk::detect_tower_collision(content, ir),
+    }
+}
 
 /// 把 pass1 预生成的塔位定位行随挪塔一起平移。
 ///

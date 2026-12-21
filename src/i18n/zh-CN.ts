@@ -1127,7 +1127,7 @@ export const zhCN = {
   'mock.report.stopped': '已停止：这一盘没有做后处理，原文件没有被改动［W_SYS_CANCELLED_001］',
   'mock.ask.done': '处理完成：已覆盖原文件',
   'mock.ask.mismatch': 'G-code 是 A1_MINI，预设是 A1 —— 机型对不上，结果可能出错。还继续吗？',
-  'mock.ask.tower': '擦料塔与模型发生碰撞，是否自动调整擦料塔位置？',
+  'mock.ask.tower': '擦料塔与模型发生碰撞（X/Y 是塔框左下角），是否自动调整擦料塔位置？',
   'mock.ask.calib': '这是校准件：先打印再校准，还是直接校准？',
   'mock.ask.debug': '本次为调试动作：驻点 X20 · 落笔 20 → 267 · 收笔 20 → 276 · 10000 mm/min',
   'mock.choice.print': '先打印，再校准',

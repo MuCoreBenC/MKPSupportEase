@@ -476,11 +476,43 @@ note = "2026-10-17：校准件那一问答「直接校准」的成功结论（�
 
 ["hook.tower_relocation_question"]
 code = "Q_COLLISION_RELOCATE_001"
-text = "擦料塔与模型发生碰撞，是否自动调整擦料塔位置？"
-text_en = "The wipe tower collides with the model. Adjust the wipe tower position automatically?"
-text_zh_tw = "擦料塔與模型發生碰撞，是否自動調整擦料塔位置？"
-text_ja = "パージタワーとモデルが衝突しています。タワーの位置を自動調整しますか？"
+text = "擦料塔与模型发生碰撞（X/Y 是塔框左下角），是否自动调整擦料塔位置？"
+text_en = "The wipe tower collides with the model (X/Y are the tower box's lower-left corner). Adjust the wipe tower position automatically?"
+text_zh_tw = "擦料塔與模型發生碰撞（X/Y 是塔框左下角），是否自動調整擦料塔位置？"
+text_ja = "パージタワーとモデルが衝突しています（X/Y はタワー枠の左下隅）。タワーの位置を自動調整しますか？"
 note = "2026-10-18：挪塔那一问。开关（设置页「智能塔位置」）开着才问；答 relocate ⇒ 只改这一趟的 wiper_x/wiper_y 继续跑完；答 model / 超时 ⇒ 停下（与机型那一问同一条）。画布几何走 QuestionPayload.geo"
+
+["hook.tower_relocation_question_forbidden"]
+code = "Q_COLLISION_RELOCATE_002"
+text = "擦料塔压在边缘禁区（X/Y 是塔框左下角，塔框需整块落在可摆放区），是否自动调整擦料塔位置？"
+text_en = "The wipe tower overlaps the edge exclusion zone (X/Y are the tower box's lower-left corner; the whole box must fit in the allowed area). Adjust the wipe tower position automatically?"
+text_zh_tw = "擦料塔壓在邊緣禁區（X/Y 是塔框左下角，塔框需整塊落在可擺放區），是否自動調整擦料塔位置？"
+text_ja = "パージタワーが端部の禁止領域に重なっています（X/Y はタワー枠の左下隅、枠全体が配置可能領域内に入る必要があります）。タワーの位置を自動調整しますか？"
+note = "压边缘带 / 机型额外禁区那一问：按真实原因显示，不复用撞模型的句子"
+
+["hook.tower_relocation_question_prime"]
+code = "Q_COLLISION_RELOCATE_003"
+text = "擦料塔与切片器自带的 Prime 塔碰撞（X/Y 是塔框左下角），是否自动调整擦料塔位置？"
+text_en = "The wipe tower collides with the slicer's prime tower (X/Y are the tower box's lower-left corner). Adjust the wipe tower position automatically?"
+text_zh_tw = "擦料塔與切片器自帶的 Prime 塔碰撞（X/Y 是塔框左下角），是否自動調整擦料塔位置？"
+text_ja = "パージタワーがスライサー標準のプライムタワーと衝突しています（X/Y はタワー枠の左下隅）。タワーの位置を自動調整しますか？"
+note = "旧碰撞事实里 kind=prime-tower 那一问"
+
+["hook.tower_relocation_question_both"]
+code = "Q_COLLISION_RELOCATE_004"
+text = "擦料塔与模型 / Prime 塔碰撞（X/Y 是塔框左下角），是否自动调整擦料塔位置？"
+text_en = "The wipe tower collides with the model / prime tower (X/Y are the tower box's lower-left corner). Adjust the wipe tower position automatically?"
+text_zh_tw = "擦料塔與模型 / Prime 塔碰撞（X/Y 是塔框左下角），是否自動調整擦料塔位置？"
+text_ja = "パージタワーがモデル／プライムタワーと衝突しています（X/Y はタワー枠の左下隅）。タワーの位置を自動調整しますか？"
+note = "旧碰撞事实里 kind=both 那一问"
+
+["hook.tower_relocation_question_needed"]
+code = "Q_COLLISION_RELOCATE_005"
+text = "模型没有给擦料塔留出足够空间（X/Y 是塔框左下角），是否自动调整擦料塔位置？"
+text_en = "The model does not leave enough room for the wipe tower (X/Y are the tower box's lower-left corner). Adjust the wipe tower position automatically?"
+text_zh_tw = "模型沒有給擦料塔留足夠空間（X/Y 是塔框左下角），是否自動調整擦料塔位置？"
+text_ja = "モデルがパージタワーに十分な空間を残していません（X/Y はタワー枠の左下隅）。タワーの位置を自動調整しますか？"
+note = "旧碰撞事实里 kind=wipe-tower-needed 那一问"
 
 # ---- 挪塔那一问的三种收场 + 一种"挪不动"（2026-10-18）----
 # 码不复用：Q_ 是问句、N_ 是成了、W_ 是"停下了/降级了"（不是故障）。

@@ -33,6 +33,16 @@ fn config_ir() -> Ir {
 
 /// 50 层：只有第 5 / 45 层是支撑界面（换笔/涂胶层），模型一直画在指定位置。
 fn collide_gcode_with_model(mx1: f64, my1: f64, mx2: f64, my2: f64) -> String {
+    collide_gcode_with_model_and_max_z(mx1, my1, mx2, my2, 10.0)
+}
+
+fn collide_gcode_with_model_and_max_z(
+    mx1: f64,
+    my1: f64,
+    mx2: f64,
+    my2: f64,
+    max_z: f64,
+) -> String {
     let mut lines: Vec<String> = vec![
         "; enable_wrapping_detection = 0".into(),
         "; extruder_clearance_dist_to_rod = 56.5".into(),
@@ -42,7 +52,7 @@ fn collide_gcode_with_model(mx1: f64, my1: f64, mx2: f64, my2: f64) -> String {
         "; nozzle_height = 4.76".into(),
         "; z_hop = 0.4".into(),
         "; printable_area = 0x0,256x0,256x256,0x256".into(),
-        "; max_z_height: 10".into(),
+        format!("; max_z_height: {max_z}"),
         "; config_block_end".into(),
     ];
     for i in 1..=50 {
@@ -489,6 +499,43 @@ fn compact_internal_lifts_stay_low_while_leaving_tower_lifts_to_model() {
             "[{outer}] 离开塔回模型仍必须抬到模型层高：leaving={max_leaving} top={top}"
         );
     }
+}
+
+#[test]
+fn compact_rib_expansion_uses_compacted_tower_height() {
+    /* 原始塔高 141mm 时斜肋最小深度 ~25mm，底座外扩明显；压缩塔顶只有 0.6mm，
+    斜肋外扩应退回对角线基准（约 27.7mm），ExtraLen ≈ 0。 */
+    let gcode = collide_gcode_with_model_and_max_z(60.0, 50.0, 62.0, 50.0, 141.0);
+    let mut ir = config_ir();
+    ir.wiping.outer_structure = "rib".to_string();
+    ir.rib.width = 8.0;
+    let res = run_with_ir("compact-rib-height", ir, &gcode, TowerRelocateModeIr::Auto)
+        .expect("自动档应找到安全位置");
+    let text = std::fs::read_to_string(&res.output_path).expect("读输出");
+    let rib_line = text
+        .lines()
+        .find(|l| l.contains("; RibLength: "))
+        .expect("应生成斜肋");
+    let rib_length = rib_line
+        .split("RibLength: ")
+        .nth(1)
+        .and_then(|s| s.split("mm").next())
+        .and_then(|s| s.trim().parse::<f64>().ok())
+        .expect("解析 RibLength");
+    let extra_len = rib_line
+        .split("ExtraLen: ")
+        .nth(1)
+        .and_then(|s| s.split("mm").next())
+        .and_then(|s| s.trim().parse::<f64>().ok())
+        .expect("解析 ExtraLen");
+    assert!(
+        rib_length < 30.0,
+        "压缩塔高下斜肋长度应接近对角线 27.7mm：{rib_line}"
+    );
+    assert!(
+        extra_len < 0.1,
+        "压缩塔高下不应按 141mm 再加长斜肋：{rib_line}"
+    );
 }
 
 #[test]

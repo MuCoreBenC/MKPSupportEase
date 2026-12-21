@@ -1088,7 +1088,7 @@ export const ja: Record<StringKey, string> = {
   'mock.ask.done': '処理完了：元のファイルを上書きしました',
   'mock.ask.mismatch':
     'G-code は A1_MINI、プリセットは A1 です —— 機種が一致しないため、結果が正しくない可能性があります。続行しますか？',
-  'mock.ask.tower': 'ワイプタワーがモデルと衝突しています。タワーの位置を自動調整しますか？',
+  'mock.ask.tower': 'ワイプタワーがモデルと衝突しています（X/Y はタワー枠の左下隅）。タワーの位置を自動調整しますか？',
   'mock.ask.calib': 'キャリブレーション用のモデルです：印刷してから校正しますか、それとも直接校正しますか？',
   'mock.ask.debug': '今回のデバッグ動作：待機位置 X20 · 着座 20 → 267 · 離座 20 → 276 · 10000 mm/min',
   'mock.choice.print': '印刷してから校正',

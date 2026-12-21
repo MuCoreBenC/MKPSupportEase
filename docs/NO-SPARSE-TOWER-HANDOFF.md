@@ -13,7 +13,9 @@
   - 首层底盘固定保留；塔高只按保留层自身的层厚累加（压缩塔顶）。
   - 回塔擦嘴 / 塔片打印 / 离开塔全部按压缩塔顶与安全高度改写：先横移到塔上方，再在塔上下探/抬升，不在模型上方直接写低 Z。
 - 碰撞：独立的**严格碰撞检测**判定“压缩后擦料塔 + 工具头 / X 杆 / 上盖”与**按层实际模型几何**是否干涉；
-  原版 `postproc/disk/collision.rs` 一行未改，继续照常跑。
+  原版 `postproc/disk/collision.rs` 一行未改，继续照常跑。**无稀疏层开启时，旧碰撞检测框 / 自动摆塔
+  与 pass2 斜肋 / 护套底座外扩都按压缩塔顶高度算**（`CompactSchedule.final_top_z`），不按模型原始最大 Z；
+  通过复制头部 `; max_z_height` 改为压缩塔顶调用原版检测，不改原函数语义。
   - 撞了之后按现有「智能塔位置」三档处理：`off` 停下、`auto` 自动挪塔、`ask` 先问；
     挪塔候选必须同时通过新净空规则与原版约束（占用格 / 可摆放区 / 禁区）复检；无安全位置或复检仍撞就停下。
   - 失败 / 询问都走独立通道与新文案码，并带 `noSparseTower` 记录进入 `_meta.json` 与报告页。
@@ -74,6 +76,13 @@
       把塔内斜肋起笔抬到模型层高，如 135.5 → 34.0）；brim/rib/sheath 三种外结构同口径；
     - 离开塔回模型的 `G1 X.. Y.. Z{layer_top_z + safe_z_offset}` 保持不变（跨过模型所必需），
       如 135.5 仍保留；关闭开关时不进入任何 compact 分支，输出逐字节不变。
+- 旧碰撞框塔高口径（`compact_tower::estimate_compact_top_z` / `detect_tower_collision_for_compact`）：
+  从原始 G-code 按“支撑界面层会换笔”补临时涂胶标记，走同一份 `plan_compact_schedule` 估出压缩塔顶；
+  再把头部 `; max_z_height` 临时换成该高度调用原版 `detect_tower_collision`，
+  于是 `tower_height` / `tower_bbox` / 自动摆塔候选都按压缩塔高算。关闭开关 / 门控跳过 / 调试 / 校准时不估算，
+  逐字走原版。`prepare_compact_tower` 的严格净空几何与挪塔复检也改用同一压缩塔顶；
+  pass2 的 `second_pass_with_schedule` 参数在无稀疏层时改为 `compact_schedule.final_top_z`，
+  斜肋 / 护套底座不再按原始 141mm 外扩（141mm 时斜肋长度会多出约 8mm）。
 - `crates/postprocess/src/pipeline/mod.rs`：pass1 之后、pass2 之前 `prepare_compact_tower` 做规划、
   严格碰撞检查与三档处理；新增 `process_with_ir_with_tower_asks` /
   `process_with_ir_deferred_print_time_with_tower_asks`（旧入口保持签名）。
@@ -98,7 +107,10 @@ collision/relocation`；失败时随错误带出并归档。`collision` 事实�
 `collision.tower` 同形，后端 `CompactTowerGeometry.tower_shape` 生成，serde default 兼容旧归档）。
 - `hook_ipc.rs`：新增 `QKIND_NO_SPARSE_TOWER`、`QuestionPayload.compact`（独立几何载荷）、
   `FinishedPayload.noSparseTower`；`ask_with_compact`。
-- `hook.rs`：`ChannelCompactAsk` 实现 `CompactTowerAsk`；失败按记录映射
+- `hook.rs`：`ChannelTowerAsk` 按 `facts.kind` 选挪塔问句文案键（`forbidden` 说明压边缘带 / 禁区，
+  `model` 说明撞模型，`prime-tower` / `both` / `wipe-tower-needed` 各有一句），文案都在 `messages.toml` 四语；
+  问句同时写明 X/Y 是塔框左下角，避免“X=10 怎么还出界”的误解；按钮、倒计时与冲突点数不变。
+  `ChannelCompactAsk` 实现 `CompactTowerAsk`；失败按记录映射
   `W_NO_SPARSE_TOWER_001/002/003`；成功消息使用 `N_NO_SPARSE_TOWER_*`。
 - `archive.rs` / `ipc/report.rs` / `contract.ts`：`noSparseTower` 透传到报告。
 - 图示（三视角、可点击放大）：
@@ -206,6 +218,9 @@ OrcaSlicer 的 Extruder Clearance。
   逐个点击放大、滚轮缩放、Esc 收起均通过。走查发现放大层走 portal 到 body、不在 `.wrap` 里，
   `--ct-*` 配色变量没落到 `.zoomed`，放大图里板/塔/模型退成默认黑色；已把 `.zoomed` 加进
   配色变量的两档作用域（浅色 / 深色）。
+- 新增判据：`compact_tower` 13 passed（新增压缩塔高估算：压缩顶 0.6mm，旧碰撞框按压缩塔高更小，关闭开关逐字走原版）；
+  `pipeline_compact_tower` 9 passed（新增 `max_z_height=141` 时斜肋长度回到对角线基准、ExtraLen≈0，证明不再按原始高度外扩）；
+  `mkp-support-ease` 的 `relocation_question_key_follows_the_real_reason` 通过（五类 `facts.kind` 各选对应文案键）。
 - 前端新增 `src/app/report/compactTower.test.ts`（`partKey` / `shiftOf` / 塔形解析 `towerLookFromShape` /
   `towerLookOf` / `resolveTowerLook` 纯判据 + 三视角与净空文案四语非空与占位符一致）；
   `vitest run src/app/report src/app/postprocess src/api` 12 文件 75 条通过。

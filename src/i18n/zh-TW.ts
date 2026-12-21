@@ -1111,7 +1111,7 @@ export const zhTW: Record<StringKey, string> = {
   'mock.report.stopped': '已停止：這一盤沒有做後處理，原檔案沒有被改動［W_SYS_CANCELLED_001］',
   'mock.ask.done': '處理完成：已覆寫原檔案',
   'mock.ask.mismatch': 'G-code 是 A1_MINI，預設是 A1 —— 機型對不上，結果可能出錯。還要繼續嗎？',
-  'mock.ask.tower': '擦料塔與模型發生碰撞，是否自動調整擦料塔位置？',
+  'mock.ask.tower': '擦料塔與模型發生碰撞（X/Y 是塔框左下角），是否自動調整擦料塔位置？',
   'mock.ask.calib': '這是校準件：先列印再校準，還是直接校準？',
   'mock.ask.debug': '本次為偵錯動作：駐點 X20 · 落筆 20 → 267 · 收筆 20 → 276 · 10000 mm/min',
   'mock.choice.print': '先列印，再校準',

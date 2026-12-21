@@ -726,7 +726,8 @@ fn run(
     /* 调试那一趟整段产物都要被替换掉，碰撞结论没有去处；而且它会在调试之前
      * 就把这一趟判成失败（作者 2026-11-12：调试模式下这些都别管）。 */
     if ir.debug.is_none() && crate::postproc::calibration::need_collision_check(calib_mode) {
-        let collision = crate::postproc::disk::detect_tower_collision(&content, &ir);
+        let collision =
+            crate::postproc::compact_tower::detect_tower_collision_for_compact(&content, &ir);
         if collision.has_collision {
             /* 码仍是 `E_GCODE_COLLISION_001`，句子在 `messages.toml`（旧形态把码拼进正文，
             用户在一句话里读到两遍码 —— 见 `diag/error.rs` 的 `Collision`）。
@@ -809,7 +810,9 @@ fn run(
                      * 同一个 `detect_tower_collision`、改完之后的 IR。仍撞就**不静默继续** ——
                      * 把"挪后的事实"交出去，外层按"挪了还撞"那句收场（并如实归档）。
                      */
-                    let after = crate::postproc::disk::detect_tower_collision(&content, &ir);
+                    let after = crate::postproc::compact_tower::detect_tower_collision_for_compact(
+                        &content, &ir,
+                    );
                     if after.has_collision {
                         let after_facts = after.facts(&ir);
                         if let Some(asker) = ask {
@@ -910,10 +913,15 @@ fn run(
         });
     };
     let mut pass2_stats = crate::postproc::pass1::ProcessStats::default();
+    /* 无稀疏层：斜肋/护套外扩与塔框都按压缩塔顶算；关闭开关 / 门控跳过时仍用原始高度。 */
+    let effective_tower_height = compact_schedule
+        .as_ref()
+        .map(|s| s.final_top_z)
+        .unwrap_or(final_tower_height);
     let p2 = crate::postproc::pass2::second_pass_with_schedule(
         p1,
         &mut ir,
-        final_tower_height,
+        effective_tower_height,
         &toml_machine,
         &mut p2_fwd,
         &mut pass2_stats,
@@ -1288,7 +1296,8 @@ fn prepare_compact_tower(
         .map_err(|missing| PostprocError::NoSparseHeader { missing })?;
     let printable = ct::clearance::printable_of(content, ir);
     let state = ct::clearance::build_clearance_state(pass1_lines.as_slice(), &schedule, printable);
-    let geometry = ct::clearance::tower_geometry(ir, final_tower_height, &params, printable);
+    let compact_tower_height = schedule.final_top_z;
+    let geometry = ct::clearance::tower_geometry(ir, compact_tower_height, &params, printable);
     let collision =
         ct::clearance::evaluate_collision(&state, &geometry, &params, &schedule, printable);
     let Some(facts) = collision else {
@@ -1374,11 +1383,12 @@ fn prepare_compact_tower(
             ir.wiping.wiper_x = nx;
             ir.wiping.wiper_y = ny;
             let geometry2 =
-                ct::clearance::tower_geometry(ir, final_tower_height, &params, printable);
+                ct::clearance::tower_geometry(ir, compact_tower_height, &params, printable);
             let after = ct::clearance::evaluate_collision(
                 &state, &geometry2, &params, &schedule, printable,
             );
-            let original = crate::postproc::disk::detect_tower_collision(content, ir);
+            let original =
+                crate::postproc::compact_tower::detect_tower_collision_for_compact(content, ir);
             if after.is_some() || original.has_collision {
                 let after_detail = match &after {
                     Some(f) => ct::clearance::collision_detail(f),

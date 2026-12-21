@@ -1087,7 +1087,7 @@ export const en: Record<StringKey, string> = {
   'mock.ask.done': 'Done: the original file was overwritten',
   'mock.ask.mismatch':
     'The G-code is for A1_MINI but the preset is A1 — a mismatch may produce bad results. Continue?',
-  'mock.ask.tower': 'The wipe tower collides with the model. Move the tower automatically?',
+  'mock.ask.tower': 'The wipe tower collides with the model (X/Y are the tower box’s lower-left corner). Move the tower automatically?',
   'mock.ask.calib': 'This is a calibration part: print first then calibrate, or calibrate directly?',
   'mock.ask.debug': 'Debug moves: park X20 · pen-down 20 → 267 · pen-up 20 → 276 · 10000 mm/min',
   'mock.choice.print': 'Print, then calibrate',

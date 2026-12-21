@@ -274,6 +274,51 @@ fn relocation_finds_a_safe_spot_and_avoids_model() {
 }
 
 #[test]
+fn compact_height_replaces_original_height_in_old_collision_bbox() {
+    let layers: Vec<(f64, f64)> = (1..=50).map(|i| (i as f64 * 0.2, 0.2)).collect();
+    let mut lines = synthetic_lines(&layers, &[((60.0, 45.0), (62.0, 45.0))], &[5, 40]);
+    let at = lines
+        .iter()
+        .position(|l| l == "; config_block_end")
+        .expect("配置块结尾");
+    lines.insert(at, "; max_z_height: 141".to_string());
+    let mut ir = tower_ir();
+    ir.tower.no_sparse_layers = true;
+    ir.wiping.outer_structure = "rib".to_string();
+    ir.rib.width = 8.0;
+
+    let compact_top = ct::estimate_compact_top_z(&lines, &ir).expect("应估出压缩塔顶");
+    assert!(
+        (compact_top - 0.6).abs() < 1e-6,
+        "compact_top={compact_top}"
+    );
+    let compact = ct::detect_tower_collision_for_compact(&lines, &ir);
+    let original = postprocess::postproc::disk::detect_tower_collision(&lines, &ir);
+    let max_z = postprocess::postproc::disk::collision::max_z_of(&lines);
+    assert!(
+        compact.tower_height < original.tower_height,
+        "压缩塔高 {} 应小于原始塔高 {}（max_z_of={max_z}）",
+        compact.tower_height,
+        original.tower_height
+    );
+    let compact_bbox = compact.tower_bbox.expect("塔框应在");
+    let original_bbox = original.tower_bbox.expect("塔框应在");
+    assert!(
+        compact_bbox.width() < original_bbox.width(),
+        "压缩塔框应更小：{} vs {}",
+        compact_bbox.width(),
+        original_bbox.width()
+    );
+
+    // 关闭开关时完全不估算，检测逐字走原版。
+    ir.tower.no_sparse_layers = false;
+    assert!(ct::estimate_compact_top_z(&lines, &ir).is_none());
+    let off = ct::detect_tower_collision_for_compact(&lines, &ir);
+    assert_eq!(off.tower_height, original.tower_height);
+    assert_eq!(off.tower_bbox, original.tower_bbox);
+}
+
+#[test]
 fn rebase_tower_anchors_translates_only_anchor_lines_and_keeps_format() {
     let mut lines: Vec<String> = vec![
         "G1 X10 Y10 E1.0".into(),
