@@ -64,7 +64,7 @@ import type { HistoryEntry, ParamDef } from './useParams'
 import { EDIT_TEXT } from '../presets/presetTree'
 /* 云端发布时刻是 ISO/UTC —— 与「选择要更新的参数」副标题同一支格式化，两处念同一个时间 */
 import { instantText, longStatText } from '../store/package'
-import { syncBannerAllowed, syncDismissKey } from './syncNotice'
+import { syncBannerAllowed, syncDismissKey, syncMoreRow, syncUndecidedCount } from './syncNotice'
 import s from './PageParams.module.css'
 
 interface Props {
@@ -876,8 +876,8 @@ export default function PageParams({
    * 完整的落点说明在保存确认弹层里，这里挂了 title，悬停看全。
    */
   const savingToLocal = u.editingPreset?.origin === 'local'
-  /** 云端更新里**还没表态**的项数（0 = 都选好了，只差保存） */
-  const syncUndecided = Math.max(0, u.pendingCount - u.syncDirty)
+  /** 云端更新里**还没表态**的项数（0 = 都选好了，只差保存；settle 不占待选名额） */
+  const syncUndecided = syncUndecidedCount(u.pendingCount, u.syncDecided)
   /**
    * 这一版**已经处理过**的项数（保存过的采用 / 保持）。
    *
@@ -1206,33 +1206,46 @@ export default function PageParams({
     /*
      * 两件事共用这一行，**都不许因为待选归零就消失**；两颗按钮都**直接开那一屏**：
      *
-     *   · 被忽略、还有待选   ⇒「显示云端更新」：横幅亮回来（`restoreSync`）+ 开那一屏；
+     *   · 被忽略、还有待选 / 待取回   ⇒「显示云端更新」：横幅亮回来（`restoreSync`）+ 开那一屏；
      *   · 待选已经清零、但这一版处理过几项 ⇒「查看」：开那一屏（「上次已处理」就在里面，
      *     保持那几行还能「改用新值」）。处理完不等于再也看不到 —— 用户点「保持原样」
-     *     多半只是看着那几条不顺眼，不是"以后别让我看见"。
+     *     多半只是看着那几条不顺眼，不是"以后别让我看见"；
+     *   · 0 项待选、只改说明 / 新增字段，正文已取回但还没保存结清 ⇒ 待应用入口：
+     *     入口不能因为取回正文后顶部横幅消失就一起没掉（用户点了「应用本版」没保存也能回来）。
      *
      * 云端真发新版 ⇒ 签名变、`syncDismissed` 自己变 false；`entries` 重算，
      * `decided` 归空 ⇒ `syncHandled` 归零，这一行跟着走。
      */
-    const canRestore = syncDismissed && u.pendingCount > 0
-    const canReview = u.pendingCount === 0 && syncHandled > 0
-    if (categoryId === 'advanced' && (canRestore || canReview)) {
+    const moreRow = syncMoreRow({
+      dismissed: syncDismissed,
+      pendingCount: u.pendingCount,
+      syncNeedsFetch: u.syncNeedsFetch,
+      syncHandled,
+      versionAdvanced: u.sync?.versionAdvanced === true,
+      cloudReady: u.sync?.cloudReady === true,
+    })
+    if (categoryId === 'advanced' && moreRow !== null) {
       list.push(
         <div key="sync-handled" className={s.syncRestoreRow}>
           <span className={s.syncRestoreText}>
-            {canRestore ? tr('params.sync.dismissedHint') : tr('params.sync.handledHint')}
+            {moreRow === 'restore'
+              ? tr('params.sync.dismissedHint')
+              : moreRow === 'review-unsettled'
+                ? tr('params.sync.unsettledHint')
+                : tr('params.sync.handledHint')}
           </span>
           <button
             type="button"
             className={s.textBtn}
             onClick={() => {
               /* 点它两件事一起做：把横幅亮回来 + 直接把那一屏打开（不用再点第二下） */
-              if (canRestore) restoreSync()
+              if (moreRow === 'restore') restoreSync()
               if (ro) setEditMode(true)
-              setSyncOpen(true)
+              if (u.syncNeedsFetch) void u.fetchSync().then(() => setSyncOpen(true))
+              else setSyncOpen(true)
             }}
           >
-            {rebuildOr(canRestore ? 'params.sync.showDismissed' : 'params.sync.view')}
+            {rebuildOr(moreRow === 'restore' ? 'params.sync.showDismissed' : 'params.sync.view')}
           </button>
         </div>,
       )
@@ -1602,7 +1615,7 @@ export default function PageParams({
               ★ 又说清**选了几项**（同日）：表态只进草稿，不点保存一个字节都不写 ——
                 横幅必须让人知道"选完了还要保存"，否则他会以为已经生效了。
             */}
-            {syncBannerAllowedHere && u.pendingCount > 0 && !syncDismissed && (
+            {syncBannerAllowedHere && (u.pendingCount > 0 || u.syncSettle) && !syncDismissed && (
               <SyncBanner onDismiss={dismissSync} tone={u.syncDirty > 0 ? 'ok' : 'warn'}>
                 <span className={s.syncBarText}>
                   {syncUndecided === 0 ? (

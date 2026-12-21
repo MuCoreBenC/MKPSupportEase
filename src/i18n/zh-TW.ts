@@ -2823,6 +2823,7 @@ export const zhTW: Record<StringKey, string> = {
   'params.sync.close': '關閉',
   'params.sync.titleView': '雲端更新',
   'params.sync.handledHint': '這一版已處理完 · 等雲端再發新版',
+  'params.sync.unsettledHint': '雲端有新版還沒套用 · 點開查看改動',
   'notes.more': '{count} 條 · {first} …',
   'report.relocation.before': '現在',
   'report.relocation.after': '挪後',

@@ -2861,6 +2861,7 @@ export const zhCN = {
   'params.sync.close': '关闭',
   'params.sync.titleView': '云端更新',
   'params.sync.handledHint': '这一版已处理完 · 等云端再发新版',
+  'params.sync.unsettledHint': '云端有新版还没应用 · 点开查看改动',
   'notes.more': '{count} 条 · {first} …',
   'report.relocation.before': '现在',
   'report.relocation.after': '挪后',

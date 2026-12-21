@@ -2788,6 +2788,7 @@ export const ja: Record<StringKey, string> = {
   'params.sync.close': '閉じる',
   'params.sync.titleView': 'クラウド更新',
   'params.sync.handledHint': 'この版は処理済み · 新しい版でまた表示',
+  'params.sync.unsettledHint': 'クラウドに未適用の新版があります · 開いて変更を確認',
   'notes.more': '{count} 件 · {first} …',
   'report.relocation.before': '現在',
   'report.relocation.after': '移動後',

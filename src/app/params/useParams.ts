@@ -59,6 +59,7 @@ import { guidesEnabled } from '../guide/guidesPref'
 import { activateCombo, activateFile, activePresetSnapshot, useActivePreset } from '../state/appState'
 import { draftMutated } from '../state/draftState'
 import { fieldInRelease } from './paramCapability'
+import { syncDirtyCount } from './syncNotice'
 import {
   deliveryMutated,
   useDeliveryRevision,
@@ -745,8 +746,12 @@ export interface Params {
    * 决定就跟着没了 —— 否则"撤销了值、账上还写着已采用"这种自相矛盾要另写一套同步。
    */
   syncDraftOf: (key: string) => 'adopt' | 'hold' | null
-  /** 已表态但还没保存的项数（底栏据此让「保存」可点、状态栏据此说"N 项待保存"） */
+  /** 已表态但还没保存的项数（底栏据此让「保存」可点、状态栏据此说"N 项待保存"；含「应用本版」的 settle 表态） */
   syncDirty: number
+  /** 已表态的逐项决定数（不含 settle）—— 待选数计算只用它 */
+  syncDecided: number
+  /** 「应用本版」（0 项待处理）已表态、还没保存 */
+  syncSettle: boolean
   /**
    * **弹窗「应用」**：勾上的采用、未勾的保持 —— 勾上的拼成**一次** `apply`，
    * 于是一次撤销能把整批退回来（作者：「就像批量修改，只算一次撤销一批」）。
@@ -767,6 +772,12 @@ export interface Params {
    * 返回取回来之后的那一份总账；取失败 / 这一份不认云端 ⇒ `null`（问题进 `syncError`）。
    */
   fetchSync: () => Promise<PresetParamSync | null>
+}
+
+/** 「这一版」的身份：版本号优先，缺版本号退发布时刻，再缺退云端文件名 */
+function cloudReleaseKey(sync: PresetParamSync | null): string {
+  if (sync === null) return ''
+  return sync.currentReleaseVersion ?? sync.currentReleaseTime ?? sync.cloudFileName ?? ''
 }
 
 export function useParams(opts: UseParamsOptions = {}): Params {
@@ -1097,8 +1108,10 @@ export function useParams(opts: UseParamsOptions = {}): Params {
   /*
    * 0 项待处理时「应用本版」记的那一笔：保存时交回空决定，水位照样推进。
    * 只活在草稿这一层 —— 没保存就没有写入，关窗自然丢掉。
+   * `syncSettleKeyRef` 记下表态时对应的云端版本：换版 / 不再前进时自动失效。
    */
   const [syncSettle, setSyncSettle] = useState(false)
+  const syncSettleKeyRef = useRef<string | null>(null)
 
   /**
    * **保存**：把草稿提交成"本地预设"（云端线另存 / 用户线写回）。
@@ -1225,6 +1238,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
                 setSync(v)
                 setSyncDecisions({})
                 setSyncSettle(false)
+                syncSettleKeyRef.current = null
                 setFileReload((n) => n + 1)
                 deliveryMutated()
                 reopen()
@@ -2612,6 +2626,8 @@ export function useParams(opts: UseParamsOptions = {}): Params {
     if (dirtyKeys.length === 0) {
       /* 「放弃并退出」= 这一屏的表态一个都不算数（云端更新仍然挂着） */
       setSyncDecisions({})
+      setSyncSettle(false)
+      syncSettleKeyRef.current = null
       /* 只能确认确实有一份可比对的草稿才丢：读失败（state=null）不算 */
       if (!draftShowsUnsaved(draftOnDisk)) return
       void api.discardPresetDraft().then(
@@ -2634,6 +2650,8 @@ export function useParams(opts: UseParamsOptions = {}): Params {
      * （它是从闭包里那份旧表算的），先清会被它当成没清 —— 只剩"保持原样"那几项会漏回来。
      */
     setSyncDecisions({})
+    setSyncSettle(false)
+    syncSettleKeyRef.current = null
     /* 回写干净了 ⇒ 盘上那份草稿也不再算脏（重开这一屏不该再自动进编辑模式） */
     setDraftOnDisk(DRAFT_CLEAN)
     /* 「取消」是"一锤子"：当场广播 —— 全退回已保存值之后那枚橙点该立刻灭 */
@@ -3078,6 +3096,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
     if (syncPathRef.current !== localPath) {
       setSyncDecisions({})
       setSyncSettle(false)
+      syncSettleKeyRef.current = null
     }
     syncPathRef.current = localPath
     if (localPath === null) {
@@ -3089,7 +3108,17 @@ export function useParams(opts: UseParamsOptions = {}): Params {
     setSyncError(null)
     void api.getPresetParamSync(localPath, false, historyContentId).then(
       (v) => {
-        if (alive) setSync(v)
+        if (!alive) return
+        /* settle 表态只认表态时的那一版：云端换版 / 不再前进 ⇒ 自动失效，别让之后的保存悄悄推进水位 */
+        const key = cloudReleaseKey(v)
+        if (
+          !(v.versionAdvanced && v.cloudReady) ||
+          (syncSettleKeyRef.current !== null && syncSettleKeyRef.current !== key)
+        ) {
+          syncSettleKeyRef.current = null
+          setSyncSettle(false)
+        }
+        setSync(v)
       },
       (e: unknown) => {
         if (alive) {
@@ -3228,16 +3257,22 @@ export function useParams(opts: UseParamsOptions = {}): Params {
   )
 
   /** 弹窗「应用本版」：0 项待处理也要结清，保存时交回空决定 */
-  const settleSync = useCallback(() => setSyncSettle(true), [])
+  const settleSync = useCallback(() => {
+    syncSettleKeyRef.current = cloudReleaseKey(sync)
+    setSyncSettle(true)
+  }, [sync])
 
-  /** 已表态、还没保存的项数（底栏 / 横幅那句「N 项待保存」） */
-  const syncDirty = useMemo(() => {
+  /** 已表态、还没保存的逐项决定数（不含 settle） */
+  const syncDecided = useMemo(() => {
     let n = 0
     for (const key of Object.keys(syncDecisions)) {
       if (syncDraftOf(key) !== null) n += 1
     }
     return n
   }, [syncDecisions, syncDraftOf])
+
+  /** 已表态、还没保存的项数（底栏 / 横幅那句「N 项待保存」；含「应用本版」的 settle 表态） */
+  const syncDirty = useMemo(() => syncDirtyCount(syncDecided, syncSettle), [syncDecided, syncSettle])
 
   return {
     loading: error === null && (catalog === null || combo === null),
@@ -3348,6 +3383,8 @@ export function useParams(opts: UseParamsOptions = {}): Params {
     pendingCount: sync?.pendingCount ?? 0,
     syncDraftOf,
     syncDirty,
+    syncDecided,
+    syncSettle,
     applySyncDecisions,
     settleSync,
     adoptSync,

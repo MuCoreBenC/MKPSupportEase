@@ -2791,6 +2791,7 @@ export const en: Record<StringKey, string> = {
   'params.sync.close': 'Close',
   'params.sync.titleView': 'Cloud update',
   'params.sync.handledHint': 'Handled · new release will prompt again',
+  'params.sync.unsettledHint': 'New cloud release not applied yet · open to review changes',
   'notes.more': '{count} notes · {first} …',
   'report.relocation.before': 'Before',
   'report.relocation.after': 'After',

@@ -156,6 +156,11 @@ release version + 该版发布时间；「当前发布」按**来源资产键**�
 | 勾上 | `adopt` | 改成云端新值 | 这一项结清 | — |
 | 不勾 | `hold` | **保持本地值** | 这一项结清 | — |
 | 关掉（暂不修改） | 不交 | 一个字节不动 | 不结清 | 仍是「有新版本」 |
+| 0 项待处理点「应用本版」 | 空决定（保存时交） | 不改值；保存后合入云端注释 / 新增字段 | 未保存：不结清；保存成功：结清 | 未保存仍是「有新版本」 |
+| 0 项应用本版后未保存 | — | 一个字节不动 | 不结清 | 底栏显示待保存、保存按钮可点；横幅提示已选、点「保存」才写进文件；「更多」底行保留入口 |
+| 0 项应用本版后放弃 / 关闭 | 不交，清掉 settle 表态 | 一个字节不动 | 不结清 | 「更多」底行保留「查看」入口（云端版本仍前进且正文在手） |
+| 忽略云端更新横幅 | — | — | 不结清 | 「更多」底行给「显示云端更新」（有待选或待取回时） |
+| 切换文件 / 云端再发新版 | — | — | 旧未保存表态失效 | — |
 
 一次「应用」交回**全部待处理项**：勾的 `adopt`、没勾的 `hold`。
 于是 `remaining == 0`，来源记录追加一条履历（写**云端这一版**的摘要与序号），
@@ -163,6 +168,12 @@ release version + 该版发布时间；「当前发布」按**来源资产键**�
 
 **0 项待处理**时「应用本版」交回空决定，同样 `remaining == 0`、水位推到当前版；
 参数页里点「应用本版」只是表态，仍要按「保存」才落盘。关掉不交 ⇒ 不结清。
+
+- 0 项版本（只改说明 / 新增字段）取回云端正文后没有逐项待选：`pendingCount == 0` 且
+  `syncNeedsFetch == false`，横幅不再显示；只要云端版本仍前进且正文在手（`versionAdvanced && cloudReady`），
+  「更多」分类最下面必须保留入口，未保存前可再次打开「这一版改了什么」。
+- 点「应用本版」后 settle 表态与逐项决定同样计入 `syncDirty`：底栏显示待保存、保存按钮可点；
+  未保存就放弃 / 关闭或换文件 / 云端换版时清掉 settle，不推进水位。
 
 - 值层面：`hold` 的项把**本地值**灌回骨架（`ipc/param_sync.rs` 的 `edits` 那一段），
   云端值不会顶掉它。
@@ -187,7 +198,8 @@ release version + 该版发布时间；「当前发布」按**来源资产键**�
 | 一、来源预设删除后副本独立 / 唯一在用 | `src/app/presets/presetTree.test.ts` → `describe('副本独立')`、`describe('本地行的在用判定')`；`src-tauri/src/runtime/source_ledger.rs` → `remove_marks_direct_copies_detached`、`repath_keeps_detached_history_frozen`；`src-tauri/src/runtime/preset_state.rs` → `detached_lineage_forces_detached_state` |
 | 列表徽章与参数弹窗横幅一致 | `src/app/params/syncNotice.test.ts`（按身份隔离的忽略键、暂停/独立不出横幅、版本缺失兜底）；`src/app/presets/presetTree.test.ts` → `describe('来源隔离')` |
 | 二、改归属（永久脱离） | 同上 → `describe('永久脱离')`；`src-tauri/src/runtime/provenance.rs` → `detached_marker_survives_all_rewrites`；`src-tauri/src/ipc/param_sync.rs` → `adopting_keeps_the_origin_and_the_old_history`（加标记断言） |
-| 三、逐项更新 | `src-tauri/src/ipc/param_sync.rs` → `holding_everything_settles_the_update`、`scenario_c_holding_keeps_my_value`、`scenario_d_adopting_writes_the_new_value_and_retires_the_flag` |
+| 三、逐项更新 | `src-tauri/src/ipc/param_sync.rs` → `holding_everything_settles_the_update`、`scenario_c_holding_keeps_my_value`、`scenario_d_adopting_writes_the_new_value_and_retires_the_flag`、`applying_zero_items_digests_a_comment_only_release` |
+| 三、0 项应用本版与底行入口 | `src/app/params/syncNotice.test.ts` → `describe('syncDirtyCount')`、`describe('syncMoreRow')`（表驱动） |
 | 三、同 SHA 新 Release 推进版本身份 | `src-tauri/src/ipc/param_sync.rs` → `same_sha_new_release_advances_identity_history_and_settles_update`、`same_version_uses_release_identity_when_both_sides_have_tag`、`version_identity_advanced_sees_new_tag_with_same_sha`；`src-tauri/src/runtime/identity.rs` → `same_sha_new_release_tag_replaces_current_version`、`exact_release_prefers_release_identity_over_identical_sha` |
 | 三、分支隔离 | `src-tauri/src/runtime/e2e_identity_tests.rs` → `branch_isolation_blocks_cross_branch_update_and_keeps_instances_separate`；`src/app/presets/presetTree.test.ts` → `describe('来源隔离')`（`elsewhere → none`） |
 
