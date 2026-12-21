@@ -64,6 +64,7 @@ import type { HistoryEntry, ParamDef } from './useParams'
 import { EDIT_TEXT } from '../presets/presetTree'
 /* 云端发布时刻是 ISO/UTC —— 与「选择要更新的参数」副标题同一支格式化，两处念同一个时间 */
 import { instantText, longStatText } from '../store/package'
+import { syncBannerAllowed, syncDismissKey } from './syncNotice'
 import s from './PageParams.module.css'
 
 interface Props {
@@ -91,11 +92,15 @@ interface Props {
     machineId: string
     versionId: string
     contentId?: string | null
+    identityId?: string | null
     releaseVersion?: string | null
     fieldManifestPaths?: string[] | null
     clientKnownFields?: string[] | null
     /** 与预设详情卡同一派生：replaceLegacy 时按钮说「重建来源」并走替换流程 */
     updateDecision?: import('../../api/contract').UpdateDecision | null
+    /** 每实例绑定：暂停 / 独立不显示云端更新横幅 */
+    updateBinding?: import('../../api/contract').PresetUpdateBinding | null
+    originDetached?: boolean | null
   }
   /** replaceLegacy 时点「重建来源」：关掉参数页，交给预设页走替换流程 */
   onRebuild?: () => void
@@ -736,15 +741,26 @@ export default function PageParams({
     return out
   }, [restoreSnap, u, tr])
 
-  const confirmSave = () => {
-    /*
-     * 采用了任意一项并保存 ⇒ 这一版视为已处理：入口收进「更多」的「云端更新已忽略」，
-     * 横幅消失（作者 2026-11-13）。全部采用也一样 —— 入口留着，随时能回看。
-     */
+  /** 表过态的这一版保存后即视为已处理：入口收进「更多」，横幅消失 */
+  const markSyncHandled = () => {
     if (u.syncDirty > 0) {
       localStorage.setItem(syncDismissSig, '1')
       setSyncDismissTick((n) => n + 1)
     }
+  }
+
+  /** 横幅上那颗「保存」：与底栏同一条路 —— 有值改动先过确认弹层 */
+  const saveFromBanner = () => {
+    if (u.dirtyCount === 0) {
+      markSyncHandled()
+      u.save()
+    } else {
+      setAskSave(true)
+    }
+  }
+
+  const confirmSave = () => {
+    markSyncHandled()
     u.save()
     setAskSave(false)
   }
@@ -806,6 +822,11 @@ export default function PageParams({
     u.sync?.currentReleaseTime != null
       ? (longStatText(u.sync.currentReleaseTime) ?? u.sync.currentReleaseTime)
       : ''
+  /**
+   * 横幅上「云端」那一截的标识：优先报预设版本号（`0.0.20.8`），
+   * 来源记录没记版本时才退回发布时刻。
+   */
+  const cloudReleaseText = u.sync?.currentReleaseVersion ?? cloudTimeText
   /** 我这份当初基于的那一版：同样只在这儿翻一次，别把原始 ISO 摆到界面 */
   const basedOnTimeText =
     u.sync?.basedOnReleaseTime != null
@@ -821,20 +842,19 @@ export default function PageParams({
       : null
 
   /*
-   * 「忽略这次的云端更新」—— **只藏横幅，不丢数据**。
-   *
-   * 签名用「待选几项 + 云端发布时刻」：这两个一变（云端真的发了新版），
-   * 忽略就自动失效、横幅自己回来。所以不需要用户手动解除，也不会漏掉新版本。
-   * 存在 localStorage：这是纯界面偏好，不该占 `app-state.json` 的位置，
-   * 更不该跟着预设文件走。
+   * 「忽略这次的云端更新」—— 只藏横幅，不丢数据。
+   * 签名按预设身份 + 云端发布标识生成：不同预设、不同云端版互不串；云端换版时忽略自动失效。
+   * 存在 localStorage：这是纯界面偏好，不占 `app-state.json`，也不跟着预设文件走。
    */
-  /*
-   * 签名只跟**云端当前这一版**走（2026-11-13）：用户点「忽略」或**采用了任意一项并保存**
-   * 之后都算"这一版已经看过"，入口留在「更多」里；云端真发新版时时刻一变，忽略自动失效。
-   * ★ 不再把 `pendingCount` 算进签名 —— 部分采用会把待选数从 3 变 0，
-   *   算进去的话保存完签名就变了，刚记的忽略等于没记（入口又不见了）。
-   */
-  const syncDismissSig = `mkp:sync-dismissed:${cloudTimeText}`
+  const syncNoticeTarget = {
+    identityId: target?.identityId ?? null,
+    contentId: target?.contentId ?? null,
+    path: target?.path ?? null,
+    updateBinding: target?.updateBinding ?? null,
+    originDetached: target?.originDetached ?? null,
+  }
+  const syncBannerAllowedHere = syncBannerAllowed(syncNoticeTarget)
+  const syncDismissSig = syncDismissKey(syncNoticeTarget, cloudReleaseText)
   const [syncDismissTick, setSyncDismissTick] = useState(0)
   const syncDismissed = useMemo(
     () => localStorage.getItem(syncDismissSig) === '1',
@@ -1496,22 +1516,22 @@ export default function PageParams({
               ★ 又说清**选了几项**（同日）：表态只进草稿，不点保存一个字节都不写 ——
                 横幅必须让人知道"选完了还要保存"，否则他会以为已经生效了。
             */}
-            {u.pendingCount > 0 && !syncDismissed && (
-              <SyncBanner onDismiss={dismissSync}>
+            {syncBannerAllowedHere && u.pendingCount > 0 && !syncDismissed && (
+              <SyncBanner onDismiss={dismissSync} tone={u.syncDirty > 0 ? 'ok' : 'warn'}>
                 <span className={s.syncBarText}>
                   {syncUndecided === 0 ? (
                     <>
                       {tr('params.sync.noticeDirty', { count: u.syncDirty })}
-                      {cloudTimeText === ''
+                      {cloudReleaseText === ''
                         ? ''
-                        : tr('params.sync.cloudTime', { time: cloudTimeText })}
+                        : tr('params.sync.cloudRelease', { release: cloudReleaseText })}
                     </>
                   ) : (
                     <>
                       {tr('params.sync.noticePending', { count: syncUndecided })}
-                      {cloudTimeText === ''
+                      {cloudReleaseText === ''
                         ? ''
-                        : tr('params.sync.cloudTime', { time: cloudTimeText })}
+                        : tr('params.sync.cloudRelease', { release: cloudReleaseText })}
                       {u.syncDirty > 0 && (
                         <span className={s.syncBarHint}>
                           {tr('params.sync.noticeChosen', { count: u.syncDirty })}
@@ -1532,6 +1552,7 @@ export default function PageParams({
                    * 只读态点它 = 顺手进编辑模式再开面板 —— "处理更新"本来就是写操作，
                    * 用不着让用户先去找底栏那颗「进入编辑模式」。
                    * replaceLegacy 走预设页那套替换流程，与详情卡那颗按钮同一个动作。
+                   * 表过态只换文案为「已选择」，点击仍开同一屏继续改勾选。
                    */
                   onClick={() => {
                     if (isRebuild) {
@@ -1542,8 +1563,18 @@ export default function PageParams({
                     setSyncOpen(true)
                   }}
                 >
-                  {rebuildOr('params.sync.title')}
+                  {rebuildOr(u.syncDirty > 0 ? 'params.sync.titleChosen' : 'params.sync.title')}
                 </button>
+                {u.syncDirty > 0 && !isRebuild && (
+                  <button
+                    type="button"
+                    className={s.syncBarSave}
+                    disabled={u.draftError !== null || u.failedKeys.length > 0}
+                    onClick={saveFromBanner}
+                  >
+                    {tr('common.save')}
+                  </button>
+                )}
               </SyncBanner>
             )}
             {/*
@@ -1551,7 +1582,7 @@ export default function PageParams({
               两件事分得开：云端有新版本（来源记录说的，本机就知道）与
               逐项改了什么（要拿到云端新版字节才比得出来）—— 后者要用户点了才去取。
             */}
-            {u.pendingCount === 0 && u.syncNeedsFetch && !syncDismissed && (
+            {syncBannerAllowedHere && u.pendingCount === 0 && u.syncNeedsFetch && !syncDismissed && (
               <SyncBanner onDismiss={dismissSync}>
                 <span className={s.syncBarText}>
                   {syncVersionLine !== null ? (

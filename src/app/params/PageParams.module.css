@@ -427,7 +427,7 @@
 .syncBarText {
   flex: 1;
   min-width: 0;
-  color: var(--warn-ink);
+  color: var(--sync-ink, var(--warn-ink));
 }
 
 /* 「忽略」是次要动作：做成下划线文字，不跟主按钮抢位置 */
@@ -486,23 +486,52 @@
   flex-shrink: 0;
   height: 26px;
   padding: 0 12px;
-  border: 1px solid var(--warn-line);
+  border: 1px solid var(--sync-line, var(--warn-line));
   border-radius: var(--r-sm);
   background: var(--surface-solid);
   font: inherit;
   font-size: var(--fs-label);
-  color: var(--warn-ink);
+  color: var(--sync-ink, var(--warn-ink));
   cursor: pointer;
 }
 
 .syncBarBtn:hover {
-  background: var(--warn-surface);
+  background: var(--sync-surface, var(--warn-surface));
 }
 
 .syncBarBtn:focus-visible {
   outline: none;
-  border-color: var(--warn-ink);
-  box-shadow: inset 0 0 0 1px var(--warn-ink);
+  border-color: var(--sync-ink, var(--warn-ink));
+  box-shadow: inset 0 0 0 1px var(--sync-ink, var(--warn-ink));
+}
+
+/* 已表态后紧挨「已选择」那颗保存：与底栏主按钮同一档，只收成横幅的高度 */
+.syncBarSave {
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--btn-primary-bg);
+  font: inherit;
+  font-size: var(--fs-label);
+  color: var(--btn-primary-fg);
+  cursor: pointer;
+}
+
+.syncBarSave:hover {
+  background: var(--btn-primary-hover);
+}
+
+.syncBarSave:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--btn-primary-fg);
+}
+
+.syncBarSave:disabled {
+  background: var(--surface-sunken);
+  color: var(--text-3);
+  cursor: not-allowed;
 }
 
 /* ---------- 卡片区 + 固定抽屉 ---------- */

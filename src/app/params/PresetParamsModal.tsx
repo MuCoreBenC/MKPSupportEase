@@ -36,11 +36,15 @@ interface Props {
     machineId: string
     versionId: string
     contentId?: string | null
+    identityId?: string | null
     releaseVersion?: string | null
     fieldManifestPaths?: string[] | null
     clientKnownFields?: string[] | null
     /** 与预设详情卡同一派生：replaceLegacy 时按钮说「重建来源」并走替换流程 */
     updateDecision?: import('../../api/contract').UpdateDecision | null
+    /** 每实例绑定：暂停 / 独立不显示云端更新横幅 */
+    updateBinding?: import('../../api/contract').PresetUpdateBinding | null
+    originDetached?: boolean | null
   }
   /** replaceLegacy 时点「重建来源」：关掉参数页，交给预设页走替换流程 */
   onRebuild?: () => void
@@ -67,10 +71,14 @@ export default function PresetParamsModal({
   onClose,
 }: Props) {
   const tr = useT()
+  const titleText =
+    target.releaseVersion !== null && target.releaseVersion !== undefined && target.releaseVersion !== ''
+      ? tr('params.modal.titleWithVersion', { version: target.releaseVersion })
+      : tr('params.modal.title')
   return (
     <Modal
       open={open}
-      title={tr('params.modal.title')}
+      title={titleText}
       /*
        * 副标题 = **文件名**（照 a05 那一版：大标题是「修改参数」，文件名摆在它下面）。
        * 原来那句 38 字的长文在窄屏上要占两行。

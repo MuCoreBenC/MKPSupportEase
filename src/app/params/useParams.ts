@@ -2709,8 +2709,9 @@ export function useParams(opts: UseParamsOptions = {}): Params {
    * 后端没有云端字节时 `pendingCount` 天然是 0（`param_sync::diff` 缺新值不报待处理），
    * 所以界面不会编出"待选择 N 项"。
    *
-   * ★ 也跟 `presetPrefsRevision`（2026-10-31）：设置页拨「复制出来的也跟着云端更新」
+   * ★ 也跟 `presetPrefsRevision`：设置页拨「复制出来的也跟着云端更新」
    * 会改后端这一账的出口（复制件认不认云端），而页面槽常驻挂 ⇒ 不重读就停在旧账上。
+   * ★ 跟 `deliveryRevision`：关联 / 独立 / 暂停 / 恢复会改这一份的绑定，弹窗开着时也要重读。
    */
   useEffect(() => {
     /* 换了文件：上一份的云端表态不带过来（它认的是那一份的参数与那一版云端） */
@@ -2740,7 +2741,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
     return () => {
       alive = false
     }
-  }, [localPath, presetPrefsRevision])
+  }, [localPath, presetPrefsRevision, deliveryRevision])
 
   /**
    * **把云端当前版的字节取回来**（2026-10-20）—— 全应用**唯一**会为看差异发网络的那一处。

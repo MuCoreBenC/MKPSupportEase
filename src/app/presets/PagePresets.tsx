@@ -1067,11 +1067,15 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
       machineId: string
       versionId: string
       contentId?: string | null
+      identityId?: string | null
       releaseVersion?: string | null
       fieldManifestPaths?: string[] | null
       clientKnownFields?: string[] | null
       /** 更新决策：与外面详情卡同一派生，决定按钮说「更新」还是「重建来源」 */
       updateDecision?: import('../../api/contract').UpdateDecision | null
+      /** 每实例绑定：暂停 / 独立不显示云端更新横幅 */
+      updateBinding?: import('../../api/contract').PresetUpdateBinding | null
+      originDetached?: boolean | null
     }
     syncFirst: boolean
     /** 从行上「未保存」徽章进来：弹窗打开后自己滚到第一条改动项 */
@@ -2183,7 +2187,10 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     api
       .setPresetUpdateBinding(row.identityId ?? null, row.path ?? null, target)
       .then(
-        () => void data.refreshLocal(),
+        () => {
+          deliveryMutated()
+          void data.refreshLocal()
+        },
         (e: unknown) => setNote({ text: errorText(e), bad: true }),
       )
   }
@@ -2195,7 +2202,10 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     api
       .setPresetUpdateBinding(row.identityId ?? null, row.path ?? null, 'detached')
       .then(
-        () => void data.refreshLocal(),
+        () => {
+          deliveryMutated()
+          void data.refreshLocal()
+        },
         (e: unknown) => setNote({ text: errorText(e), bad: true }),
       )
   }
@@ -2225,6 +2235,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
       .then(
         () => {
           setRebindAsk(null)
+          deliveryMutated()
           void data.refreshLocal()
           setNote({
             text: msg('presets.page.rebind.saved', { name: ask.row.fileName }),
@@ -3882,7 +3893,10 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
         machineId,
         versionId,
         contentId: row.identityId ?? row.contentId ?? null,
+        identityId: row.identityId ?? null,
         releaseVersion: row.releaseVersion ?? null,
+        updateBinding: row.updateBinding ?? null,
+        originDetached: row.originDetached ?? null,
         fieldManifestPaths: row.fieldManifestPaths ?? null,
         clientKnownFields: clientKnownFields ?? null,
         /* 与详情卡同一派生：统一状态机的动作，不另立判据 */
@@ -5609,7 +5623,8 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
 
           <Modal
             open={rebindAsk !== null}
-            size="sm"
+            size="md"
+            autoHeightBody
             host={pageEl}
             title={tr('presets.rebind.title')}
             subtitle={rebindAsk?.row.fileName}
@@ -5639,8 +5654,25 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
             }}
           >
             {rebindAsk !== null && (
-              <div className={s.renameForm}>
-                <p className={s.editNote}>{tr('presets.rebind.desc')}</p>
+              <div className={s.rebindForm}>
+                  <p className={s.editNote}>{tr('presets.rebind.desc')}</p>
+
+                <div className={s.rebindVersions}>
+                  <span className={s.rebindVersionLabel}>
+                    {tr('presets.rebind.versionCurrent')}
+                  </span>
+                  <span className={s.rebindVersionValue}>
+                    {rebindAsk.row.releaseVersion ?? '—'}
+                  </span>
+                  <span className={s.rebindVersionLabel}>
+                    {tr('presets.rebind.versionCloud')}
+                  </span>
+                  <span className={s.rebindVersionValue} data-cloud="true">
+                    {rebindAsk.row.currentReleaseVersion ?? '—'}
+                  </span>
+                </div>
+
+                <p className={s.rebindFieldLabel}>{tr('presets.rebind.label')}</p>
                 <div className={s.rebindField}>
                   <ComboField
                     value={rebindAsk.value}
@@ -5650,7 +5682,6 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
                     options={rebindOptions}
                     placeholder={tr('presets.rebind.placeholder')}
                     ariaLabel={tr('presets.rebind.label')}
-                    autoFocus
                     onEnter={confirmRebind}
                   />
                   <button
@@ -5667,10 +5698,14 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
                     {tr('presets.rebind.auto')}
                   </button>
                 </div>
+
+                <p className={s.rebindHint}>{tr('presets.rebind.keepIndependent')}</p>
+
                 {rebindAsk.error !== null && (
-                  <p className={s.editErr}>
-                    {tr('presets.page.rebind.failed', { detail: rebindAsk.error })}
-                  </p>
+                  <div className={s.rebindError}>
+                    <p className={s.rebindErrorTitle}>{tr('presets.rebind.failedTitle')}</p>
+                    <p className={s.rebindErrorDetail}>{rebindAsk.error}</p>
+                  </div>
                 )}
               </div>
             )}

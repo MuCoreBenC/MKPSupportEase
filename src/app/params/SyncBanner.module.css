@@ -1,9 +1,8 @@
 /*
  * 云端更新的横幅外壳。
  *
- * 用警告色而不是主色：它是「有一件事等你决定」，不是推荐你去做。
- * 左边那条 3px 竖线是这一族的记号（与 RestoreChip 的边框逻辑同源：一眼能认出
- * 「这是提示，不是正文」）。
+ * 两档语气共用一套骨架：等表态走警示色，已表态可保存走绿色。
+ * 面 / 边 / 墨收成自定义属性往下传，正文与按钮从同一支取色。
  */
 .bar {
   /*
@@ -19,9 +18,19 @@
   margin: 10px calc(var(--pad) + 10px);
   padding: 8px 12px;
   /* 四边同粗：左边那条 3px 竖线看着像「标签」，与这套克制的提示语言不搭 */
-  border: 1px solid var(--warn-line);
+  --sync-ink: var(--warn-ink);
+  --sync-line: var(--warn-line);
+  --sync-surface: var(--warn-surface);
+  border: 1px solid var(--sync-line);
   border-radius: var(--r-sm);
-  background: var(--warn-surface);
+  background: var(--sync-surface);
+  color: var(--sync-ink);
+}
+
+.bar[data-tone='ok'] {
+  --sync-ink: var(--ask-ink);
+  --sync-line: var(--ask-line);
+  --sync-surface: var(--ask-surface);
 }
 
 /* 「忽略」是次要动作：下划线文字，不跟正文按钮抢位置 */

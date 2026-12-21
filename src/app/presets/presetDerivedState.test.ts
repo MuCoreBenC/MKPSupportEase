@@ -551,4 +551,14 @@ describe('统一状态视图驱动', () => {
     expect(facts.status.text).toBe('presets.tree.cloudLocal.has')
     expect(facts.needsUpdate).toBe(false)
   })
+
+  it('绑定状态决定列表是否跟随更新：暂停 / 独立不出现更新动作', () => {
+    const base = { scope: 'local', origin: 'local', localState: 'has', basedOn: 'outdated' }
+    const following = derivePresetActionOf(row({ ...base, updateBinding: 'following' }), false)
+    const paused = derivePresetActionOf(row({ ...base, updateBinding: 'paused' }), false)
+    const detached = derivePresetActionOf(row({ ...base, updateBinding: 'detached' }), false)
+    expect(following.needsUpdate).toBe(true)
+    expect(paused.needsUpdate).toBe(false)
+    expect(detached.needsUpdate).toBe(false)
+  })
 })

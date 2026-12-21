@@ -1547,7 +1547,76 @@
   -webkit-user-select: none;
 }
 
-/* 关联云端预设那一行：组合框（可下拉选 / 手输）+ 右侧「自动」钮 */
+.rebindForm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* 版本区：两行「标签 + 值」收在一块浅底里，不与说明文字混在一起 */
+.rebindVersions {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 8px 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface-sunken);
+}
+
+.rebindVersionLabel {
+  font-size: var(--fs-label);
+  color: var(--text-3);
+}
+
+.rebindVersionValue {
+  font-size: var(--fs-label);
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.rebindVersionValue[data-cloud='true'] {
+  color: var(--accent-deep);
+}
+
+.rebindFieldLabel {
+  margin: 0;
+  font-size: var(--fs-label);
+  color: var(--text-2);
+}
+
+/* 流程说明：普通正文，不用色条或底色做成网页提示块 */
+.rebindHint {
+  margin: 0;
+  font-size: var(--fs-label);
+  line-height: 1.6;
+  color: var(--text-3);
+}
+
+/* 失败态：走警示 token，标题 / 原因 / 后端原文三层分开 */
+.rebindError {
+  display: grid;
+  gap: 3px;
+  padding: 8px 12px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--r-sm);
+  background: var(--warn-surface);
+}
+
+.rebindErrorTitle {
+  margin: 0;
+  font-size: var(--fs-label);
+  font-weight: 600;
+  color: var(--warn-ink);
+}
+
+.rebindErrorDetail {
+  margin: 0;
+  font-size: var(--fs-label);
+  color: var(--text-3);
+}
+
+/* 关联预设那一行：组合框（可下拉选 / 手输）+ 右侧「自动」钮 */
 .rebindField {
   display: flex;
   align-items: center;

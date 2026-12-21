@@ -36,6 +36,7 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState }
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from '../Icon'
+import AutoHeight from '../motion/AutoHeight'
 import { useT } from '../../i18n'
 import { track } from '../../app/log/track'
 import {
@@ -95,6 +96,11 @@ export interface ModalProps {
    * 后者有自己的头、可滚的中间、钉住的底栏，套进一个外层的滚动容器里会两头打架。
    */
   bodyFill?: boolean
+  /**
+   * 正文内容变高变矮时走高度过渡，不突然撑开 / 收起框身。
+   * 适合同一扇框里条件块出现 / 消失的场景；自带滚动的工作区（`bodyFill`）不要开。
+   */
+  autoHeightBody?: boolean
   /**
    * 点遮罩关不关。**默认不关**（作者 2026-10-15：「所有页面的模态框都不应该点击背景就关掉，
    * 可以用 esc」）—— 遮罩是背景，不是取消键：手滑点一下就把框收了（有草稿的那种更糟）。
@@ -179,6 +185,7 @@ export default function Modal({
   footer,
   size = 'md',
   bodyFill = false,
+  autoHeightBody = false,
   closeOnScrim = false,
   host = null,
   fullWindow = false,
@@ -524,7 +531,11 @@ export default function Modal({
       </header>
 
       <div className={[s.body, bodyClass, bodyFill ? s.bodyFill : ''].filter(Boolean).join(' ')}>
-        {frozen?.children ?? children}
+        {autoHeightBody ? (
+          <AutoHeight open>{frozen?.children ?? children}</AutoHeight>
+        ) : (
+          frozen?.children ?? children
+        )}
       </div>
 
       {(frozen?.footer ?? footer) !== undefined && (

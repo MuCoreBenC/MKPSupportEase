@@ -50,7 +50,7 @@ import { Modal } from '../../components/modal'
 import AutoHeight from '../../components/motion/AutoHeight'
 /* 底栏两颗按钮用全站那一套（胶囊圆角 + 同款 hover），不再自带一套方角皮 */
 import { Btn } from '../ui/Controls'
-/* 云端发布时刻是 ISO/UTC，副标题上要按本机时区写成「2026-11-10 17:19」—— 与预设页同一支格式化 */
+/* 副标题的「云端」标识优先报预设版本号；拿不到版本才把 ISO 发布时刻按本机时区翻成「2026-11-10 17:19」 */
 import { longStatText } from '../store/package'
 /* 勾选共用件（2026-10-17「统一全站的勾和框」）：行勾 / 全选那只原生绿勾换成墨色，
    半选（`indeterminate`）也由它现设 —— 见它头注释 */
@@ -306,7 +306,25 @@ export default function ParamSyncModal({
   const releaseText =
     sync === null
       ? tr('params.sync.newRelease')
-      : (longStatText(sync.currentReleaseTime ?? undefined) ?? tr('params.sync.newRelease'))
+      : (sync.currentReleaseVersion ??
+        longStatText(sync.currentReleaseTime ?? undefined) ??
+        tr('params.sync.newRelease'))
+  /* 两边版本都在才并排放；来源记录没记本地版就退回只报云端 */
+  const versionPair =
+    sync !== null && sync.currentReleaseVersion !== null && sync.basedOnReleaseVersion !== null
+      ? { cloud: sync.currentReleaseVersion, local: sync.basedOnReleaseVersion }
+      : null
+  const subtitleText = (() => {
+    if (sync === null) return tr('params.sync.reading')
+    const count = all + done.length
+    if (versionPair !== null)
+      return count === 0
+        ? tr('params.sync.summaryNoChangeVersions', versionPair)
+        : tr('params.sync.summaryVersions', { ...versionPair, count })
+    return count === 0
+      ? tr('params.sync.summaryNoChange', { release: releaseText })
+      : tr('params.sync.summary', { release: releaseText, count })
+  })()
   /*
    * 0 项待处理 ≠ 结清：只有云端正文在手、且版本确实前进了，「应用本版」才推得动水位。
    * 拿不到正文（还在取）时不给这颗按钮 —— 那时点它等于空写一次。
@@ -374,13 +392,7 @@ export default function ParamSyncModal({
             ? tr('params.sync.titleView')
             : tr('params.sync.title')
       }
-      subtitle={
-        sync === null
-          ? tr('params.sync.reading')
-          : all + done.length === 0
-            ? tr('params.sync.summaryNoChange', { release: releaseText })
-            : tr('params.sync.summary', { release: releaseText, count: all + done.length })
-      }
+      subtitle={subtitleText}
       /* 与「下载/更新记录」等大框同一档；高度仍交给列表区自己管，底栏贴着框底 */
       size="lg"
       boxClass={expanded !== null ? `${s.syncBox} ${s.syncBoxWide}` : s.syncBox}
@@ -437,11 +449,13 @@ export default function ParamSyncModal({
               {settleable ? tr('params.sync.nothing') : tr('params.sync.changeDetailNone')}
             </p>
           )}
-          <AutoHeight open={expanded === 'notes'}>
-            <div className={s.changeDetail}>
-              {sync?.notes !== undefined &&
-              sync.notes !== null &&
-              (sync.notes.comments.length > 0 || sync.notes.addedFields.length > 0) ? (
+          {/* 两段明细共用一个高度过渡：切换时只做一次高度变化，不会两段同时占高 */}
+          <AutoHeight open={expanded !== null}>
+            {expanded === 'notes' ? (
+              <div className={s.changeDetail}>
+                {sync?.notes !== undefined &&
+                sync.notes !== null &&
+                (sync.notes.comments.length > 0 || sync.notes.addedFields.length > 0) ? (
                 <div className={s.noteList}>
                   {sync.notes.comments.map((c, i) => (
                     <div key={`c-${c.key}-${i}`} className={s.noteRow}>
@@ -466,10 +480,9 @@ export default function ParamSyncModal({
               ) : (
                 <p className={s.changeNote}>{tr('params.sync.changeDetailNotes')}</p>
               )}
-            </div>
-          </AutoHeight>
-          <AutoHeight open={expanded === 'values'}>
-            <>
+              </div>
+            ) : (
+              <>
             {/* 0 项时这一行也点得开，但要给一句回应 —— 别点开空着 */}
             {all === 0 && done.length === 0 && (
               <div className={s.changeDetail}>
@@ -666,7 +679,8 @@ export default function ParamSyncModal({
                 </div>
               )}
             </div>
-            </>
+              </>
+            )}
           </AutoHeight>
         </>
       )}

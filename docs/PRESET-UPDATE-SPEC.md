@@ -35,7 +35,7 @@
 | 历史字节在目录与发布索引都查不到 | `basedOn = unverified`、`unverifiedReason = not_in_catalog` | 无法确认：这一版已不在云端目录 | — | `runtime/local.rs::judge_against`（没有可验证的历史发布身份，不许猜成旧版） |
 | 在用预设当前读不出来 | 被动巡检发现本地文件解析失败（语法坏 / 缺字段 / 类型不符） | 提示"这份预设读不出来，请从云端重新下载" | — | `usePresetData.ts` 的 `localPresetUnreadable`；只有远端目录代次真的超出客户端能力时才用 `needsNewerClient` 指向软件更新 |
 | 用户自己拷出来的独立一份 | `detached` | 本地副本 | — | `presetTree.ts`（开关关着时不跟云端算账） |
-| 母本已删除，副本永久独立 | `originDetached = true`（来路账 `lineage_detached`） | 独立本地预设（按普通本地件走统一派生，不跟云端更新） | — | `source_ledger::remove` / 列表对账落标记；`preset_state` 强制 `detached`；`presetTree.ts` `isDetachedCopy` |
+| 来源预设已删除，副本永久独立 | `originDetached = true`（来路账 `lineage_detached`） | 独立本地预设（按普通本地件走统一派生，不跟云端更新） | — | `source_ledger::remove` / 列表对账落标记；`preset_state` 强制 `detached`；`presetTree.ts` `isDetachedCopy` |
 | 用户改过归属的那份不再认领 | `ownAttribution = true`（原主份已脱离） | 未下载 | **下载** | 主份认领门：`presetTree.ts` `isMainCopy` + `ipc/local.rs` `get_local_preset_index` |
 | 切片器档 · 本机没有 | `presetState = missing`（或没登记） | 不画这一档 | **下载** + 右键「下载不放入」 | `presetTree.ts` `slicerCloudActionOf` |
 | 切片器档 · 有旧版 / 认不出 | `presetState = old / tampered` | 不画这一档 | **更新** + 右键「更新不放入」 | 同上 |
@@ -161,7 +161,8 @@ release version + 该版发布时间；「当前发布」按**来源资产键**�
 | 一、历史版本 / 最后兼容版 | 同上 → `describe('历史版本与最后兼容版')`（含 `fallbackBlockedBy` 与实际下载版本分离）；`src-tauri/src/runtime/local.rs` → `historical_release_is_known_old_version`、`unknown_when_the_source_cannot_be_resolved` |
 | 一、同字节但发布版本不同 | 同上 → `describe('内容一致')`（stable v6 / 当前 v8） |
 | 一、主份与副本 | 同上 → `describe('主份与副本')` |
-| 一、母本删除后副本独立 / 唯一在用 | `src/app/presets/presetTree.test.ts` → `describe('副本独立')`、`describe('本地行的在用判定')`；`src-tauri/src/runtime/source_ledger.rs` → `remove_marks_direct_copies_detached`、`repath_keeps_detached_history_frozen`；`src-tauri/src/runtime/preset_state.rs` → `detached_lineage_forces_detached_state` |
+| 一、来源预设删除后副本独立 / 唯一在用 | `src/app/presets/presetTree.test.ts` → `describe('副本独立')`、`describe('本地行的在用判定')`；`src-tauri/src/runtime/source_ledger.rs` → `remove_marks_direct_copies_detached`、`repath_keeps_detached_history_frozen`；`src-tauri/src/runtime/preset_state.rs` → `detached_lineage_forces_detached_state` |
+| 列表徽章与参数弹窗横幅一致 | `src/app/params/syncNotice.test.ts`（按身份隔离的忽略键、暂停/独立不出横幅、版本缺失兜底）；`src/app/presets/presetTree.test.ts` → `describe('来源隔离')` |
 | 二、改归属（永久脱离） | 同上 → `describe('永久脱离')`；`src-tauri/src/runtime/provenance.rs` → `detached_marker_survives_all_rewrites`；`src-tauri/src/ipc/param_sync.rs` → `adopting_keeps_the_origin_and_the_old_history`（加标记断言） |
 | 三、逐项更新 | `src-tauri/src/ipc/param_sync.rs` → `holding_everything_settles_the_update`、`scenario_c_holding_keeps_my_value`、`scenario_d_adopting_writes_the_new_value_and_retires_the_flag` |
 | 三、同 SHA 新 Release 推进版本身份 | `src-tauri/src/ipc/param_sync.rs` → `same_sha_new_release_advances_identity_history_and_settles_update`、`same_version_uses_release_identity_when_both_sides_have_tag`、`version_identity_advanced_sees_new_tag_with_same_sha`；`src-tauri/src/runtime/identity.rs` → `same_sha_new_release_tag_replaces_current_version`、`exact_release_prefers_release_identity_over_identical_sha` |
@@ -233,3 +234,20 @@ release version + 该版发布时间；「当前发布」按**来源资产键**�
 - **单按钮回退**：界面只有一颗「更新」。替换命令执行时后端重新判定为 `NormalUpdate`，前端在同一趟操作里自动转普通更新，不提示用户去找另一颗不存在的按钮；只有确实无法继续时才显示真实错误。
 - 版本一致但后端判定来源需重建时，状态文案写「需要重建来源」并保留那颗「更新」；不再同时出现「已是最新」与有效更新按钮。
 - 按钮文案与动作只由 `updateDecision` 派生：`replaceLegacy` 在预设详情卡与「修改参数」页都写「重建来源」、都走同一条替换流程；参数页不给这一档另设「去选择 / 应用本版」。
+
+## 列表徽章与参数弹窗横幅的判据对齐（2026-12-21）
+
+列表的「有更新」与「修改参数」里的云端更新横幅是**同一份预设的两种呈现**，不是两套独立状态。列表由 `updateStatusOf`（`basedOn` + 每实例绑定）判定；弹窗横幅由同一 target 的绑定 / `updateDecision` 与 `useParams.sync` 的逐项账共同呈现。任一事实变化（暂停、独立、关联、忽略、云端换版）必须让两处在同一代次里看到。
+
+| 动作 / 情形 | 输入信号 | 列表徽章 | 参数弹窗横幅 | 判据出处 |
+| --- | --- | --- | --- | --- |
+| 绑定跟随且有新版 | `updateStatusOf` 给出更新、`updateBinding = following` | 有新版本 | 显示（待选或待取） | `presetTree.ts::updateStatusCore` + `PageParams.tsx::syncNotice` |
+| 暂停跟随 | `updateBinding = paused` | 已暂停更新 | 不显示 | `presetTree.ts::updateStatusCore`；`PageParams` 读 target facts |
+| 设为独立 / 副本永久独立 | `updateBinding = detached` 或 `originDetached = true` | 本地副本 | 不显示 | 同上；`presetTree.ts::isDetachedCopy` |
+| 关联来源预设成功 | `rebindPresetUpstream` 成功并广播 | 按新绑定重算 | 按新绑定重读 sync | `PagePresets.tsx::confirmRebind`、`usePresetData.ts::deliveryMutated` |
+| 忽略某一份的更新 | 该预设身份 + 云端发布标识的签名 | 徽章不变（忽略只藏横幅） | 仅这一份这一版横幅消失 | `PageParams.tsx::syncNotice` 的按身份忽略键 |
+| 云端换版 | 发布时刻 / 发布号变化 | 按新版本重判 | 忽略键变化，横幅回来 | 同上 |
+
+- **忽略只作用于当前预设的当前云端版**：localStorage 键由身份 ID（缺则 `contentId` / `path` 兜底）+ 云端发布标识组成；不同预设、不同云端版互不串。列表徽章不读这个偏好。
+- **关联 / 独立 / 暂停 / 恢复成功后必须广播**：`deliveryMutated()` + `refreshLocal()`，使列表、详情、参数弹窗的同步账在同一代次重读。弹窗开着时也要按 revision 重读，不靠关窗重开。
+- **不新增第二套判据**：参数弹窗只读列表已派生的 target facts（绑定、`updateDecision`、版本）与后端 `param_sync` 账，不在 `PageParams` 里重算 `basedOn`。
