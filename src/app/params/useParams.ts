@@ -3112,6 +3112,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
         /* settle 表态只认表态时的那一版：云端换版 / 不再前进 ⇒ 自动失效，别让之后的保存悄悄推进水位 */
         const key = cloudReleaseKey(v)
         if (
+          v === null ||
           !(v.versionAdvanced && v.cloudReady) ||
           (syncSettleKeyRef.current !== null && syncSettleKeyRef.current !== key)
         ) {
