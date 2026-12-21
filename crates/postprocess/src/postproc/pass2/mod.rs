@@ -120,6 +120,15 @@ fn point_on_hull(p: [f64; 2], hull: &[[f64; 2]]) -> bool {
         .any(|q| (p[0] - q[0]).abs() < 1e-6 && (p[1] - q[1]).abs() < 1e-6)
 }
 
+/// 离塔落点只认支撑体：Bambu 官方输出写 `Support`，部分别的切片器写 `Support body`；
+/// `Support interface` / `Support transition` / `Support ironing` / `Ironing` 全部排除。
+fn is_support_purge_feature(trimmed: &str) -> bool {
+    let rest = trimmed
+        .strip_prefix("; FEATURE:")
+        .or_else(|| trimmed.strip_prefix(";FEATURE:"));
+    rest.is_some_and(|rest| matches!(rest.trim(), "Support" | "Support body"))
+}
+
 /// 从当前层剩余原行里挑一段支撑体外圈短段；不消费输入，不碰支撑面/熨烫。
 fn select_support_purge_segment(
     remaining: &VecDeque<String>,
@@ -140,9 +149,9 @@ fn select_support_purge_segment(
             break;
         }
         if has_slicer_comment_prefix(t, "FEATURE:") {
-            // 只认严格 Support body；其它 FEATURE（尤其 Support interface / ironing）
-            // 一律关闭采集，绝不把支撑面当落点。
-            in_support_body = has_slicer_comment_prefix(t, "FEATURE: Support body");
+            // 只认严格支撑体（Bambu `Support` / `Support body`）；其它 FEATURE（尤其
+            // Support interface / transition / ironing）一律关闭采集，绝不把支撑面当落点。
+            in_support_body = is_support_purge_feature(t);
             prev = None;
             continue;
         }

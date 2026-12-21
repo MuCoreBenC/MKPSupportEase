@@ -11,8 +11,9 @@
 - 实验开关：`wiping.tower_no_sparse_support_purge`（配置键 `TowerNoSparseSupportPurge`，
   TOML `tower_no_sparse_support_purge`），中文名「擦料塔：无稀疏层优化离塔落点（实验性）」，
   默认 **`false`**，参数页紧跟无稀疏层开关、仅其开启时显示；老预设 / 老 IR 缺键按关。
-  开启后只在无稀疏层塔块写完、离塔回模型前，预读当前层 `Support body` 支撑体（绝不碰支撑面 /
-  过渡 / 熨烫），选一段外圈短边做约 3mm 少量挤出并清掉喷嘴残留，随后把绝对 E 坐标还给切片器；
+  开启后只在无稀疏层塔块写完、离塔回模型前，预读当前层支撑体（Bambu 官方输出特征名是 `Support`，
+  部分别的切片器是 `Support body`；绝不碰 `Support interface` / `Support transition` /
+  `Support ironing` / `Ironing`），选一段外圈短边做约 3mm 少量挤出并清掉喷嘴残留，随后把绝对 E 坐标还给切片器；
   找不到支撑体外圈段时保持原路径，不报错、不强落模型。
 - 开启后：
   - 只在有换笔/涂胶事件的层（含底面涂胶层）保留并打印塔片；没有换笔/涂胶的层（稀疏层）不打印塔片。
@@ -196,13 +197,14 @@ OrcaSlicer 的 Extruder Clearance。
   坐标重定位：双轴/单轴、小数位与注释保留、带 E 不动、缺标记、零位移、底涂块列表；新增
   工具头前侧净空：offset 23/27 只向下多伸 offset、0/负值与对称几何等价、杆带/喷嘴圈不变、
   前侧扩展带内模型判 toolhead 碰撞且挪塔搜索避开）。
-- `cargo test -p mkpse-postprocess --test pipeline_compact_tower` → 10 passed（关档停下、自动挪塔、
+- `cargo test -p mkpse-postprocess --test pipeline_compact_tower` → 11 passed（关档停下、自动挪塔、
   询问挪塔/拒绝；自动挪塔后每条 `;Prepare for next tower` 前锚点落在新塔位附近、全篇带 E 的
   G1 无跨床长段、擦嘴段切塔特征并恢复切片器特征；新增 Y 偏移 23 下前侧扩展区碰撞/自动挪塔
   复检通过、无偏移同布局不撞；新增 rib / brim / sheath 三档塔内 `;Ascend from compacted wipe`、
   斜肋/护套 `;Safe Z` 均不超过压缩塔顶 + 安全余量，而 `;Leaving Wiping Tower` 仍抬到模型层高；
   新增离塔落点实验开关：`Support body` 外圈短段挤出、`;Support purge landing` 标记、G92 E 还原、
-  关开关 / 关无稀疏层 / 无支撑体时均不插入）。
+  关开关 / 关无稀疏层 / 无支撑体时均不插入；Bambu 官方 `Feature: Support` 与 `Support body`
+  两种支撑体命名都命中，且仍排除支撑面 / 过渡 / 熨烫）。
 - `cargo test -p mkpse-postprocess --lib diag::` → 29 passed（新消息码/占位符/全语言）。
 - `cargo clippy -p mkpse-postprocess --all-targets -- -D warnings`、`mkpse-preset`、`mkp-support-ease` 通过。
 - 原版回归：`golden_g2`、`pipeline_tower_ask`、`glue_refill`（默认关逐字节）通过；

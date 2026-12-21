@@ -651,6 +651,24 @@ fn support_purge_lands_on_support_body_and_restores_e() {
 }
 
 #[test]
+fn support_purge_also_accepts_bambu_support_feature() {
+    // Bambu 官方无稀疏层输出把支撑体写成 `FEATURE: Support`（不是 Support body）；
+    // 仍必须排除 `Support interface` / `Support transition` 等。
+    let gcode = support_purge_gcode().replace("; FEATURE: Support body", "; FEATURE: Support");
+    let mut ir = config_ir();
+    ir.tower.no_sparse_support_purge = true;
+    let res = run_with_ir("purge-bambu-support", ir, &gcode, TowerRelocateModeIr::Auto)
+        .expect("自动档应找到安全位置");
+    let text = std::fs::read_to_string(&res.output_path).expect("读输出");
+    let at = text
+        .find(";Support purge landing")
+        .expect("Bambu Support 特征也应触发落点");
+    let block: Vec<&str> = text[at..].lines().take(12).collect();
+    assert!(block.iter().any(|l| l.trim() == "; FEATURE: Support"));
+    assert!(!block.iter().any(|l| l.contains("Support interface")));
+}
+
+#[test]
 fn ask_mode_declined_stops_with_collision() {
     let mut ask = FakeAsk {
         move_to_candidate: false,
