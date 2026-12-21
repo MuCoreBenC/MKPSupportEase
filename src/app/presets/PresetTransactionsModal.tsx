@@ -1,15 +1,31 @@
-/* 下载/更新事务历史：读取 `PresetIdentity.transactions`（最新在前）。 */
+/* 文件记录：事务（下载/更新/来源切换）+ 文件操作事件（复制/绑定/重绑），按本地自然日分组，点开看详情。 */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { api } from '../../api'
-import type { PresetTransaction } from '../../api/contract'
-import { useT } from '../../i18n'
+import type {
+  PresetFileHistory,
+  PresetFileHistoryEntry,
+  PresetFileHistoryPresetRef,
+} from '../../api/contract'
+import { useLocale, useT } from '../../i18n'
 import Modal from '../../components/modal/Modal'
 import AutoHeight from '../../components/motion/AutoHeight'
+import Icon from '../../components/Icon'
 import { startOp } from '../log/op'
-import { clientTextOf, shaTextOf, versionTextOf } from './presetTransactionsModel'
 import { longStatText } from '../store/package'
 import { UNKNOWN } from './presetTree'
+import PresetHistoryDetail from './PresetHistoryDetail'
+import {
+  bindingTextOf,
+  canExpandEntry,
+  entrySummaryOf,
+  groupByLocalDay,
+  historyKindLabelKey,
+  historyKindOf,
+  isLocatableRef,
+  localTimeOf,
+  sourcePartsOfSummary,
+} from './presetTransactionsModel'
 import s from './PresetTransactionsModal.module.css'
 
 interface Props {
@@ -19,7 +35,18 @@ interface Props {
   identityId?: string | null
   path?: string | null
   generatedText?: string | null
+  onLocate?: (ref: PresetFileHistoryPresetRef) => void
   onClose: () => void
+}
+
+function formatTrackOf(track: PresetFileHistory['summary']['track'], fallback: string | null): string | null {
+  if (track != null) {
+    const head = track.catalogId != null && track.catalogId !== '' ? `${track.catalogId} · ` : ''
+    if (track.repo != null || track.gitRef != null) {
+      return `${head}${track.repo ?? '—'} @ ${track.gitRef ?? '—'}`
+    }
+  }
+  return fallback
 }
 
 export default function PresetTransactionsModal({
@@ -29,17 +56,24 @@ export default function PresetTransactionsModal({
   identityId,
   path,
   generatedText,
+  onLocate,
   onClose,
 }: Props) {
   const tr = useT()
-  const [items, setItems] = useState<PresetTransaction[]>([])
+  const locale = useLocale()
+  const [history, setHistory] = useState<PresetFileHistory | null>(null)
   const [loading, setLoading] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [expandedId, setExpandedId] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!open) return
+    if (!open) {
+      setExpandedId(null)
+      return
+    }
+    setExpandedId(null)
     if ((identityId ?? null) === null && (path ?? null) === null) {
-      setItems([])
+      setHistory(null)
       setFailed(false)
       return
     }
@@ -51,20 +85,21 @@ export default function PresetTransactionsModal({
     })
     setLoading(true)
     setFailed(false)
+    setHistory(null)
     void api
-      .getPresetTransactions(identityId ?? null, path ?? null, op.id)
-      .then((list) => {
+      .getPresetFileHistory(identityId ?? null, path ?? null, op.id)
+      .then((data) => {
         if (cancelled) return
-        setItems(list)
-        op.stage('transactions_loaded', { count: list.length })
+        setHistory(data)
+        op.stage('history_loaded', { count: data.entries.length })
         op.end('ok')
       })
       .catch((e: unknown) => {
         if (cancelled) return
-        console.error('[preset transactions] load failed', e)
-        setItems([])
+        console.error('[preset history] load failed', e)
+        setHistory(null)
         setFailed(true)
-        op.end('failed', 'transactions_load_failed')
+        op.end('failed', 'history_load_failed')
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -74,79 +109,155 @@ export default function PresetTransactionsModal({
     }
   }, [open, identityId, path, fileName])
 
+  const entries = useMemo(() => history?.entries ?? [], [history])
+  const groups = useMemo(() => groupByLocalDay(entries), [entries])
+  const summary = history?.summary ?? null
+  const parts = sourcePartsOfSummary(summary)
+  const unrecorded = tr('presets.transactions.detail.unrecorded')
+  const cloneSource = summary?.cloneSource ?? null
+  const cloneName =
+    cloneSource?.fileName ??
+    summary?.basedOn?.upstreamAssetKey ??
+    summary?.basedOn?.logicalKey ??
+    null
+  const upstreamAsset =
+    summary?.upstream?.assetKey ?? summary?.basedOn?.upstreamAssetKey ?? null
+  const trackText = formatTrackOf(summary?.track ?? null, summary?.upstream?.track ?? null)
+
+  const toggle = (entry: PresetFileHistoryEntry) => {
+    if (!canExpandEntry(entry)) return
+    setExpandedId((cur) => (cur === entry.id ? null : entry.id))
+  }
+
+  const summaryCell = (label: string, value: string | null, key?: string) => (
+    <div className={s.sumCell} key={key ?? label}>
+      <span className={s.key}>{label}</span>
+      <span className={s.val}>{value ?? unrecorded}</span>
+    </div>
+  )
+
   return (
     <Modal
       open={open}
       title={tr('presets.transactions.title')}
       subtitle={tr('presets.transactions.count', {
         file: fileName,
-        count: items.length,
+        count: entries.length,
       })}
       size="lg"
       host={host}
       onClose={onClose}
     >
-      {/* loading ↔ 时间线：条数不定，交给 AutoHeight 平滑换高 */}
       <AutoHeight open>
-      <div className={s.body}>
-        {generatedText !== undefined && (
-          <p className={s.generated}>
-            <span className={s.key}>{tr('presets.table.detail.more.generated')}</span>
-            <span className={s.val}>
-              {generatedText === null
-                ? tr(UNKNOWN)
-                : (longStatText(generatedText) ?? tr(UNKNOWN))}
-            </span>
-          </p>
-        )}
-        {loading && <p className={s.loading}>…</p>}
-        {!loading && failed && (
-          <p className={s.empty}>{tr('presets.transactions.empty')}</p>
-        )}
-        {!loading && !failed && items.length === 0 && (
-          <p className={s.empty}>{tr('presets.transactions.empty')}</p>
-        )}
-        {!loading && !failed && items.length > 0 && (
-          <ol className={s.timeline} data-debug-id="preset.history.list">
-            {items.map((tx) => (
-              <li key={tx.id} className={s.item} data-kind={tx.kind}>
-                <div className={s.head}>
-                  <span className={s.kind} data-kind={tx.kind}>
-                    {tx.kind === 'update'
-                      ? tr('presets.transactions.type.update')
-                      : tr('presets.transactions.type.download')}
-                  </span>
-                  <span className={s.time}>
-                    {longStatText(new Date(tx.at * 1000).toISOString()) ??
-                      tr(UNKNOWN)}
-                  </span>
-                  <span className={s.record}>{tx.id}</span>
-                </div>
-                <div className={s.grid}>
-                  <div className={s.cell}>
-                    <span className={s.key}>{tr('presets.transactions.client')}</span>
-                    <span className={s.val}>{clientTextOf(tx, tr)}</span>
-                  </div>
-                  <div className={s.cell}>
-                    <span className={s.key}>{tr('presets.transactions.version')}</span>
-                    <span className={s.val}>{versionTextOf(tx, tr)}</span>
-                  </div>
-                  <div className={s.cell}>
-                    <span className={s.key}>{tr('presets.transactions.source')}</span>
+        <div className={s.body}>
+          {!loading && history !== null && (
+            <div className={s.summaryBox} data-debug-id="preset.history.summary">
+              <div className={s.summaryGrid}>
+                {generatedText !== undefined && (
+                  <div className={s.sumCell}>
+                    <span className={s.key}>{tr('presets.table.detail.more.generated')}</span>
                     <span className={s.val}>
-                      {tx.sourceRef ?? tx.cloudFile ?? tr('presets.transactions.unknown')}
+                      {generatedText === null
+                        ? tr(UNKNOWN)
+                        : (longStatText(generatedText) ?? tr(UNKNOWN))}
                     </span>
                   </div>
-                  <div className={s.cell}>
-                    <span className={s.key}>{tr('presets.transactions.sha')}</span>
-                    <span className={`${s.val} ${s.mono}`}>{shaTextOf(tx, tr)}</span>
-                  </div>
+                )}
+                {summaryCell(
+                  tr('presets.transactions.summary.currentBinding'),
+                  summary?.updateBinding != null
+                    ? bindingTextOf(summary.updateBinding, tr)
+                    : null,
+                )}
+                <div className={s.sumCell}>
+                  <span className={s.key}>{tr('presets.transactions.summary.cloneSource')}</span>
+                  <span className={`${s.val} ${s.inlineCell}`}>
+                    <span>{cloneName ?? unrecorded}</span>
+                    {cloneSource != null && isLocatableRef(cloneSource) && onLocate !== undefined && (
+                      <button
+                        type="button"
+                        className={s.locateBtn}
+                        data-debug-id="preset.history.locate.clone"
+                        onClick={() => onLocate(cloneSource)}
+                      >
+                        <Icon name="target" size={13} />
+                        {tr('presets.transactions.detail.locate')}
+                      </button>
+                    )}
+                  </span>
                 </div>
-              </li>
-            ))}
-          </ol>
-        )}
-      </div>
+                {summaryCell(
+                  tr('presets.transactions.detail.upstream'),
+                  upstreamAsset,
+                )}
+                {summaryCell(tr('presets.transactions.detail.track'), trackText)}
+                {summaryCell(tr('presets.transactions.detail.platform'), parts.platform)}
+                {summaryCell(tr('presets.transactions.detail.repo'), parts.repo)}
+                {summaryCell(tr('presets.transactions.detail.gitRef'), parts.gitRef)}
+              </div>
+            </div>
+          )}
+
+          {loading && <p className={s.loading}>…</p>}
+          {!loading && (failed || entries.length === 0) && (
+            <p className={s.empty}>{tr('presets.transactions.empty')}</p>
+          )}
+          {!loading && !failed && entries.length > 0 && (
+            <div className={s.timeline} data-debug-id="preset.history.list">
+              {groups.map((group) => (
+                <section key={group.day} className={s.dayGroup}>
+                  <h3 className={s.dayHead}>
+                    {tr('presets.transactions.dayCount', {
+                      day: group.day,
+                      count: group.entries.length,
+                    })}
+                  </h3>
+                  <ol className={s.dayList}>
+                    {group.entries.map((entry) => {
+                      const kind = historyKindOf(entry)
+                      const openRow = expandedId === entry.id
+                      return (
+                        <li key={entry.id} className={s.item} data-kind={kind} data-open={openRow}>
+                          <button
+                            type="button"
+                            className={s.entryButton}
+                            aria-expanded={openRow}
+                            data-debug-id="preset.history.row"
+                            data-kind={kind}
+                            onClick={() => toggle(entry)}
+                          >
+                            <span className={s.kind} data-kind={kind}>
+                              {tr(historyKindLabelKey(kind))}
+                            </span>
+                            <span className={s.time}>{localTimeOf(entry.at)}</span>
+                            <span className={s.entrySummary}>{entrySummaryOf(entry, tr)}</span>
+                            <Icon
+                              name="chevron"
+                              size={14}
+                              className={s.chevron}
+                            />
+                          </button>
+                          <AutoHeight open={openRow}>
+                            <div className={s.entryDetail} data-debug-id="preset.history.detail">
+                              {openRow && (
+                                <PresetHistoryDetail
+                                  entry={entry}
+                                  locale={locale}
+                                  tr={tr}
+                                  onLocate={onLocate}
+                                />
+                              )}
+                            </div>
+                          </AutoHeight>
+                        </li>
+                      )
+                    })}
+                  </ol>
+                </section>
+              ))}
+            </div>
+          )}
+        </div>
       </AutoHeight>
     </Modal>
   )

@@ -316,6 +316,43 @@ fn binding_three_states_and_operation_matrix_keep_pid() {
     assert_eq!(rebound.track, track, "重新绑定不丢更新线");
     assert_eq!(fx.text(), original_bytes, "重新绑定不改文件字节");
 
+    /* 每次绑定变化与重绑都落文件操作事件（从/到状态、上游与 Git 来源） */
+    let after = identity::load(&fx.root)
+        .unwrap()
+        .into_iter()
+        .find(|x| x.id == id.id)
+        .unwrap();
+    assert_eq!(after.events.len(), 4, "暂停 / 恢复 / 独立 / 重绑各一条");
+    assert!(after.events.iter().any(|e| e
+        .binding
+        .as_ref()
+        .is_some_and(|b| b.from == UpdateBinding::Following && b.to == UpdateBinding::Paused)));
+    assert!(after.events.iter().any(|e| e
+        .binding
+        .as_ref()
+        .is_some_and(|b| b.from == UpdateBinding::Paused && b.to == UpdateBinding::Following)));
+    assert!(after
+        .events
+        .iter()
+        .any(|e| e.binding.as_ref().is_some_and(
+            |b| b.from == UpdateBinding::Following && b.to == UpdateBinding::Detached
+        )));
+    let rebind = after
+        .events
+        .iter()
+        .find(|e| e.kind == "rebind")
+        .and_then(|e| e.rebind.as_ref())
+        .expect("重绑事件");
+    assert_eq!(rebind.from_binding, UpdateBinding::Detached);
+    assert_eq!(rebind.to_binding, UpdateBinding::Following);
+    assert_eq!(
+        rebind
+            .to_upstream
+            .as_ref()
+            .and_then(|u| u.asset_key.as_deref()),
+        Some(fx.asset_key().as_str())
+    );
+
     /* 矩阵：复制才产生新 PID；其余操作保持同一 PID */
     assert_eq!(
         preset_binding::transition(UpdateBinding::Following, BindingOp::Follow).unwrap(),
@@ -459,6 +496,7 @@ fn mirror_switch_reuses_pid_and_records_fetch_source() {
         &[crate::ipc::param_sync::ParamDecisionDto {
             param_key: KEY.to_owned(),
             kind: "adopt".to_owned(),
+            snapshot: None,
         }],
     )
     .expect("镜像切换后的更新");
@@ -496,6 +534,7 @@ fn mirror_switch_reuses_pid_and_records_fetch_source() {
         &[crate::ipc::param_sync::ParamDecisionDto {
             param_key: KEY.to_owned(),
             kind: "adopt".to_owned(),
+            snapshot: None,
         }],
     )
     .expect("切回 GitHub 后的更新");

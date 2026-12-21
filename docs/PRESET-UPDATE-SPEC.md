@@ -72,6 +72,22 @@ SHA、目录信息与执行更新的当前客户端版本/构建。详情「最�
 （下载或更新）；「最初下载时间」读最早 `download` 事务，更新不改变它。旧 `download-records.json`
 不再追加新记录，仅作旧数据迁移与只读兼容；旧缺字段保持未知、不补造。
 
+**更新事务固定保存当次选择结果**：每次成功应用（正常勾选、全部保持 / 一项没选、零项待处理直接
+应用本版、部分更新）都在 `update` 事务上写入 `updateDetail` 快照：本次待处理与本次表态的参数项
+（key、四语标签、单位、控件/选项等显示元数据、local / cloudOld / cloudNew、conflict、
+decision=`adopt`/`hold`/`unsettled`、finalValue）、说明与字段变化（注释 before→after、新增字段及
+云端值）与 selected/held/unsettled/totalPending/remaining 计数。打开历史只读快照，不重算 diff；
+旧事务没有 `updateDetail` 时如实提示当时未记录逐项明细。
+
+**文件操作事件账**：`PresetIdentity.events` 记录 `copy`（复制来源快照：来源身份/文件/路径、当时
+based_on/upstream/track、Git 平台/仓库/分支）、`binding`（暂停 / 恢复 / 设为独立 / 母本删除导致的
+自动独立，带 from→to 与 reason、当时上游/更新线/来源）与 `rebind`（关联克隆源预设：前后绑定、
+上下游与更新线）；与对应操作同一次身份保存提交，失败不落账。下载/更新/来源切换仍住
+`transactions`，`events` 不参与「最近事务」与「最初下载时间」判定。历史查询
+`get_preset_file_history` 每次读取时合并 transactions 与 events 按 `(at, id)` 倒序返回，并附当前
+来源摘要（更新绑定、克隆源及在现有身份账/文件中的可定位结果、上游、更新线、Git 平台/仓库/分支）；
+旧账缺 `events` 按空数组读，不补造历史时间。前端按本地自然日分组展示，点开记录查看上述详情。
+
 **原因码不许共用一句话**：`no_dev_identity`（缺快照身份）/ `no_catalog_in_record`（缺发布线）/ `no_release_tag`（缺发布编号）三种缺失各自对应真实缺口；开发快照前进**不再算缺失**，直接判 `outdated`（有新版本）。
 
 **主份与副本**：同一份云端可能在本机有多份文件（`… copy 2.toml`）。云端行的

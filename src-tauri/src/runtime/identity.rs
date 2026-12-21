@@ -312,7 +312,7 @@ pub struct VersionAttrs {
 }
 
 /// 一份本地预设的稳定身份。
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PresetIdentity {
     pub id: String,
@@ -345,14 +345,17 @@ pub struct PresetIdentity {
     /// 下载/更新事务历史（正式历史账；旧顺序按 at+id 升序保存，读取时倒序）
     #[serde(default)]
     pub transactions: Vec<PresetTransaction>,
+    /// 文件操作事件（复制 / 绑定切换 / 重新关联上游；按 at+id 升序保存）
+    #[serde(default)]
+    pub events: Vec<PresetFileEvent>,
 }
 
 /// 一次用户可见的下载或更新事务（成功提交后落账，只追加）。
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PresetTransaction {
     pub id: String,
-    /// `download` / `update`
+    /// `download` / `update` / `switch_source`
     #[serde(default)]
     pub kind: String,
     #[serde(default)]
@@ -416,13 +419,240 @@ pub struct PresetTransaction {
     /// 本次真正取字节的数据源（`平台#仓库@ref`）；来源切换 / 更新必须如实记录
     #[serde(default)]
     pub fetch_source: Option<String>,
+    /// 更新时这一版「选择要更新的参数」的持久化快照（旧事务没有 ⇒ None）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update_detail: Option<PresetUpdateDetail>,
+}
+
+/// 一次更新中用户对云端改动的逐项选择结果（固定在更新事务里，打开历史不再重算）。
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresetUpdateDetail {
+    #[serde(default)]
+    pub items: Vec<PresetUpdateItem>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<PresetUpdateNotes>,
+    #[serde(default)]
+    pub selected_count: usize,
+    #[serde(default)]
+    pub held_count: usize,
+    #[serde(default)]
+    pub unsettled_count: usize,
+    #[serde(default)]
+    pub total_pending: usize,
+    #[serde(default)]
+    pub remaining: usize,
+}
+
+/// 更新详情里一个待处理 / 本次处理过的参数项。显示元数据在落账时快照下来。
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresetUpdateItem {
+    pub key: String,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub label_en: String,
+    #[serde(default)]
+    pub label_ja: String,
+    #[serde(default)]
+    pub label_tw: String,
+    #[serde(default)]
+    pub unit: Option<String>,
+    /// 显示控件：`switch` / `choice` / `gcode` / `number` / `text`
+    #[serde(default)]
+    pub control: Option<String>,
+    #[serde(default)]
+    pub step: Option<f64>,
+    #[serde(default)]
+    pub choices: Vec<PresetUpdateChoice>,
+    #[serde(default)]
+    pub local: Option<String>,
+    #[serde(default)]
+    pub cloud_old: Option<String>,
+    #[serde(default)]
+    pub cloud_new: Option<String>,
+    #[serde(default)]
+    pub conflict: bool,
+    /// `adopt` / `hold` / `unsettled`
+    #[serde(default)]
+    pub decision: String,
+    #[serde(default)]
+    pub final_value: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresetUpdateChoice {
+    pub value: String,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub label_en: String,
+    #[serde(default)]
+    pub label_ja: String,
+    #[serde(default)]
+    pub label_tw: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresetUpdateNotes {
+    #[serde(default)]
+    pub comments: Vec<PresetUpdateNoteComment>,
+    #[serde(default)]
+    pub added_fields: Vec<PresetUpdateAddedField>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresetUpdateNoteComment {
+    pub key: String,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub label_en: String,
+    #[serde(default)]
+    pub label_ja: String,
+    #[serde(default)]
+    pub label_tw: String,
+    #[serde(default)]
+    pub before: String,
+    #[serde(default)]
+    pub after: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresetUpdateAddedField {
+    pub key: String,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub label_en: String,
+    #[serde(default)]
+    pub label_ja: String,
+    #[serde(default)]
+    pub label_tw: String,
+    #[serde(default)]
+    pub value: Option<String>,
+}
+
+/// 文件操作事件：复制来源、绑定切换、重新关联上游（与下载/更新事务分开，避免污染
+/// 「最近事务」语义；历史查询时两者合并展示）。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresetFileEvent {
+    pub id: String,
+    /// `copy` / `binding` / `rebind`
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub at: u64,
+    #[serde(default)]
+    pub client_version: Option<String>,
+    #[serde(default)]
+    pub client_build_kind: Option<String>,
+    #[serde(default)]
+    pub build_fingerprint: Option<String>,
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy: Option<PresetCopySnapshot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binding: Option<PresetBindingChange>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rebind: Option<PresetRebindChange>,
+}
+
+/// 复制时的来源快照：母本身份 / 当时谱系 / 上游与 Git 来源。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresetCopySnapshot {
+    #[serde(default)]
+    pub source_identity_id: Option<String>,
+    #[serde(default)]
+    pub source_file_name: Option<String>,
+    #[serde(default)]
+    pub source_path: Option<String>,
+    #[serde(default)]
+    pub source_logical_key: Option<String>,
+    #[serde(default)]
+    pub source_based_on: Option<BasedOn>,
+    #[serde(default)]
+    pub source_upstream: Option<UpstreamRef>,
+    #[serde(default)]
+    pub source_track: Option<TrackKey>,
+    #[serde(default)]
+    pub source_ref: Option<String>,
+    #[serde(default)]
+    pub platform: Option<String>,
+    #[serde(default)]
+    pub repo: Option<String>,
+    #[serde(default)]
+    pub git_ref: Option<String>,
+}
+
+/// 绑定切换事件（暂停 / 恢复 / 独立 / 母本删除自动独立）。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresetBindingChange {
+    pub from: UpdateBinding,
+    pub to: UpdateBinding,
+    /// `mother_removed` = 母本删除后的自动独立；用户操作留 None
+    #[serde(default)]
+    pub reason: Option<String>,
+    #[serde(default)]
+    pub upstream: Option<UpstreamRef>,
+    #[serde(default)]
+    pub track: Option<TrackKey>,
+    #[serde(default)]
+    pub source_ref: Option<String>,
+    #[serde(default)]
+    pub platform: Option<String>,
+    #[serde(default)]
+    pub repo: Option<String>,
+    #[serde(default)]
+    pub git_ref: Option<String>,
+}
+
+/// 重新关联克隆源 / 重绑上游事件。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresetRebindChange {
+    pub from_binding: UpdateBinding,
+    pub to_binding: UpdateBinding,
+    #[serde(default)]
+    pub from_upstream: Option<UpstreamRef>,
+    #[serde(default)]
+    pub to_upstream: Option<UpstreamRef>,
+    #[serde(default)]
+    pub from_track: Option<TrackKey>,
+    #[serde(default)]
+    pub to_track: Option<TrackKey>,
+    #[serde(default)]
+    pub source_ref: Option<String>,
+    #[serde(default)]
+    pub platform: Option<String>,
+    #[serde(default)]
+    pub repo: Option<String>,
+    #[serde(default)]
+    pub git_ref: Option<String>,
 }
 
 pub fn new_transaction_id() -> String {
     format!("tx_{}", uuid::Uuid::now_v7())
 }
 
+pub fn new_event_id() -> String {
+    format!("ev_{}", uuid::Uuid::now_v7())
+}
+
 fn transaction_order(a: &PresetTransaction, b: &PresetTransaction) -> std::cmp::Ordering {
+    a.at.cmp(&b.at).then_with(|| a.id.cmp(&b.id))
+}
+
+fn event_order(a: &PresetFileEvent, b: &PresetFileEvent) -> std::cmp::Ordering {
     a.at.cmp(&b.at).then_with(|| a.id.cmp(&b.id))
 }
 
@@ -504,6 +734,26 @@ impl PresetIdentity {
         let mut out: Vec<&PresetTransaction> = self.transactions.iter().collect();
         out.sort_by(|a, b| transaction_order(b, a));
         out
+    }
+
+    /// 文件操作事件（最新在前）。
+    pub fn events_desc(&self) -> Vec<&PresetFileEvent> {
+        let mut out: Vec<&PresetFileEvent> = self.events.iter().collect();
+        out.sort_by(|a, b| event_order(b, a));
+        out
+    }
+
+    /// 追加一条文件操作事件；按 id 幂等去重。返回是否真的新增。
+    pub fn append_event(&mut self, event: PresetFileEvent) -> bool {
+        if event.id.is_empty() {
+            return false;
+        }
+        if self.events.iter().any(|e| e.id == event.id) {
+            return false;
+        }
+        self.events.push(event);
+        self.events.sort_by(event_order);
+        true
     }
 
     /// 追加一条事务；按 id / 旧流水 id 幂等去重。返回是否真的新增。
@@ -594,6 +844,7 @@ fn legacy_transaction_of(
         track: None,
         origin_source: rec.source_ref.clone(),
         fetch_source: rec.source_ref.clone(),
+        update_detail: None,
     }
 }
 
@@ -1191,9 +1442,12 @@ pub fn converge_identities(
             .get(path.as_str())
             .and_then(|a| idxs.iter().copied().find(|&i| store[i].id == *a))
             .or_else(|| {
-                idxs.iter()
-                    .copied()
-                    .max_by_key(|&i| (store[i].transactions.len(), usize::MAX - i))
+                idxs.iter().copied().max_by_key(|&i| {
+                    (
+                        store[i].transactions.len() + store[i].events.len(),
+                        usize::MAX - i,
+                    )
+                })
             })
             .unwrap_or(idxs[0]);
         for &i in idxs {
@@ -1204,6 +1458,9 @@ pub fn converge_identities(
             let dst = &mut store[keep];
             for tx in other.transactions {
                 dst.append_transaction(tx);
+            }
+            for ev in other.events {
+                dst.append_event(ev);
             }
             for c in other.aliases.content_ids {
                 if !c.starts_with(ID_PREFIX) {
@@ -1904,6 +2161,12 @@ mod tests {
                     at: 10,
                     ..Default::default()
                 }],
+                events: vec![PresetFileEvent {
+                    id: "ev-old".to_owned(),
+                    kind: "copy".to_owned(),
+                    at: 5,
+                    ..Default::default()
+                }],
                 ..Default::default()
             },
             PresetIdentity {
@@ -1934,6 +2197,8 @@ mod tests {
             2,
             "影子的历史事务并进锚点，不丢"
         );
+        assert_eq!(store[0].events.len(), 1, "影子的文件操作事件并进锚点，不丢");
+        assert_eq!(store[0].events[0].id, "ev-old");
         assert!(
             !store[0]
                 .aliases

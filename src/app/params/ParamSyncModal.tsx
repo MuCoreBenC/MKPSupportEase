@@ -45,7 +45,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useT, type StringKey } from '../../i18n'
+import { useT } from '../../i18n'
 import { Modal } from '../../components/modal'
 import AutoHeight from '../../components/motion/AutoHeight'
 /* 底栏两颗按钮用全站那一套（胶囊圆角 + 同款 hover），不再自带一套方角皮 */
@@ -59,28 +59,8 @@ import Icon from '../../components/Icon'
 import type { ParamDecision, ParamSyncEntry, PresetParamSync } from '../../api'
 import { valueText } from './useParams'
 import type { ParamDef } from './useParams'
+import { groupOf, neverPreset } from './paramChangeGroups'
 import s from './ParamSyncModal.module.css'
-
-/**
- * **不替用户勾的那几项**（2026-10-20）：XYZ 轴偏移 + 涂胶速度限制。
- *
- * 这两类是**机器自己的数** —— 笔尖偏移是逐台标定出来的、涂胶速度是自己调出来的手感，
- * 云端换默认值不等于"用户这台也该换"。所以：默认不勾、**全选也跳过**、
- * 单独一组排在末尾（要跟自己勾）。
- */
-const NEVER_PRESET_KEYS: readonly string[] = [
-  'toolhead.offset.x',
-  'toolhead.offset.y',
-  'toolhead.offset.z',
-  'toolhead.speed_limit',
-]
-
-/** 这一组的小标题（单独分组排末尾，让人一眼看出它们为什么要分开） */
-const NEVER_GROUP_LABEL: StringKey = 'params.sync.neverGroup'
-/** 「没冲突」那一组的小标题 —— 排最上，默认勾上 */
-const CLEAN_GROUP_LABEL: StringKey = 'params.sync.cleanGroup'
-/** 「有冲突」那一组的小标题 —— 排中间，必须自己选 */
-const CONFLICT_GROUP_LABEL: StringKey = 'params.sync.conflictGroup'
 
 interface Props {
   open: boolean
@@ -113,35 +93,7 @@ interface Props {
   onClose: () => void
 }
 
-/** 这一项是不是"不替用户勾"的那一类 */
-function neverPreset(key: string): boolean {
-  return NEVER_PRESET_KEYS.includes(key)
-}
 
-/**
- * 一批待处理项分三组（顺序就是界面顺序）：
- *   ① 没冲突（默认勾上）② 有冲突（自己选）③ 机器自己的那几项（不替你勾）
- *
- * "有没有冲突"由后端算好放在 `conflict` 上，这一层不再自己比三方值 ——
- * 判据只有一处（`param_sync::ParamSyncEntry::is_conflict`），两边各算一套必漂。
- */
-function groupOf(pending: ParamSyncEntry[]): {
-  key: string
-  label: StringKey
-  items: ParamSyncEntry[]
-}[] {
-  const machine = pending.filter((e) => neverPreset(e.key))
-  const rest = pending.filter((e) => !neverPreset(e.key))
-  const clean = rest.filter((e) => !e.conflict)
-  const conflict = rest.filter((e) => e.conflict)
-  const groups: { key: string; label: StringKey; items: ParamSyncEntry[] }[] = []
-  if (clean.length > 0) groups.push({ key: 'clean', label: CLEAN_GROUP_LABEL, items: clean })
-  if (conflict.length > 0) {
-    groups.push({ key: 'conflict', label: CONFLICT_GROUP_LABEL, items: conflict })
-  }
-  if (machine.length > 0) groups.push({ key: 'machine', label: NEVER_GROUP_LABEL, items: machine })
-  return groups
-}
 
 /**
  * **这一版的变化**（两段式入口）：一个分组里两行，左边是类目、右边是结论、末尾是展开钮。

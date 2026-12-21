@@ -680,17 +680,154 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
     })
 }
 
-/// 某份本地预设的下载/更新事务历史（最新在前）。
+/// 复制来源 / 克隆源等预设引用当前是否还能定位。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresetHistoryPresetRefDto {
+    pub identity_id: Option<String>,
+    pub file_name: Option<String>,
+    pub path: Option<String>,
+    pub locatable: bool,
+}
+
+/// 弹窗顶部摘要：当前绑定、克隆源（可定位时返回当前路径/文件名）、上游/更新线与 Git 来源。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresetHistorySummaryDto {
+    pub identity_id: Option<String>,
+    pub path: Option<String>,
+    pub file_name: Option<String>,
+    pub update_binding: Option<runtime::preset_scope::UpdateBinding>,
+    pub logical_key: Option<String>,
+    pub based_on: Option<runtime::preset_scope::BasedOn>,
+    pub clone_source: Option<PresetHistoryPresetRefDto>,
+    pub upstream: Option<runtime::preset_scope::UpstreamRef>,
+    pub track: Option<runtime::preset_scope::TrackKey>,
+    pub source_ref: Option<String>,
+    pub platform: Option<String>,
+    pub repo: Option<String>,
+    pub git_ref: Option<String>,
+    pub provenance_kind: Option<String>,
+    pub obtained_unix: Option<u64>,
+}
+
+/// 统一历史条目：下载/更新/来源切换事务与复制/绑定/重绑事件合并后的形状。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresetHistoryEntryDto {
+    /// `transaction` / `event`
+    pub entry_type: String,
+    pub id: String,
+    pub kind: String,
+    pub at: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transaction: Option<runtime::identity::PresetTransaction>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub event: Option<runtime::identity::PresetFileEvent>,
+    /// 仅复制事件：来源当前是否仍存在（附加解析结果，不改写事件快照）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copy_source: Option<PresetHistoryPresetRefDto>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresetHistoryDto {
+    pub summary: PresetHistorySummaryDto,
+    pub entries: Vec<PresetHistoryEntryDto>,
+}
+
+fn base_name(path: &str) -> String {
+    path.rsplit(['/', '\\']).next().unwrap_or(path).to_owned()
+}
+
+/// 在现有身份账与用户根目录里核对一份引用是否仍能定位；找不到就返回记录值并标
+/// `locatable=false`，不按文件名猜测。
+fn resolve_history_ref(
+    identities: &[runtime::identity::PresetIdentity],
+    user_root: &std::path::Path,
+    identity_id: Option<&str>,
+    path: Option<&str>,
+    file_name: Option<&str>,
+) -> PresetHistoryPresetRefDto {
+    let mut found_id: Option<String> = None;
+    let mut found_path: Option<String> = None;
+    let mut found_name: Option<String> = None;
+    if let Some(want) = identity_id {
+        if let Some(resolved) = runtime::identity::lookup_id(identities, want) {
+            if let Some(row) = identities.iter().find(|x| x.id == resolved) {
+                if user_root.join(&row.path).is_file() {
+                    found_id = Some(row.id.clone());
+                    found_path = Some(row.path.clone());
+                    found_name = Some(row.file_name.clone());
+                }
+            }
+        }
+    }
+    if found_path.is_none() {
+        if let Some(p) = path {
+            if let Some(row) = runtime::identity::resolve_path(identities, p, None, None) {
+                if user_root.join(&row.path).is_file() {
+                    found_id = Some(row.id.clone());
+                    found_path = Some(row.path.clone());
+                    found_name = Some(row.file_name.clone());
+                }
+            }
+            if found_path.is_none() && user_root.join(p).is_file() {
+                found_path = Some(p.to_owned());
+                found_name = Some(base_name(p));
+            }
+        }
+    }
+    if let Some(p) = found_path {
+        PresetHistoryPresetRefDto {
+            identity_id: found_id,
+            file_name: Some(found_name.unwrap_or_else(|| base_name(&p))),
+            path: Some(p),
+            locatable: true,
+        }
+    } else {
+        let recorded_name = file_name.map(str::to_owned).or_else(|| path.map(base_name));
+        PresetHistoryPresetRefDto {
+            identity_id: identity_id.map(str::to_owned),
+            file_name: recorded_name,
+            path: path.map(str::to_owned),
+            locatable: false,
+        }
+    }
+}
+
+fn empty_history_summary() -> PresetHistorySummaryDto {
+    PresetHistorySummaryDto {
+        identity_id: None,
+        path: None,
+        file_name: None,
+        update_binding: None,
+        logical_key: None,
+        based_on: None,
+        clone_source: None,
+        upstream: None,
+        track: None,
+        source_ref: None,
+        platform: None,
+        repo: None,
+        git_ref: None,
+        provenance_kind: None,
+        obtained_unix: None,
+    }
+}
+
+/// 某份本地预设的完整文件记录：下载/更新/来源切换事务 + 复制/绑定/重绑事件，
+/// 以及当前来源摘要（绑定、克隆源及定位、上游、更新线与 Git 来源）。
 ///
-/// 唯一正式账是 `PresetIdentity.transactions`；旧 `download-records.json` 在列表对账时
-/// 已迁移进来，这里若发现尚未迁移会顺手迁移一次（只读旧文件）。
+/// 唯一正式账是 `PresetIdentity`；旧 `download-records.json` 在列表对账时已迁移，
+/// 这里发现尚未迁移会顺手迁移一次（只读旧文件）。
 #[tauri::command]
-pub async fn get_preset_transactions(
+pub async fn get_preset_file_history(
     app: AppHandle,
     identity_id: Option<String>,
     path: Option<String>,
     op_id: Option<String>,
-) -> Result<Vec<runtime::identity::PresetTransaction>, AppError> {
+) -> Result<PresetHistoryDto, AppError> {
     let handle = app.clone();
     let target = path
         .clone()
@@ -698,17 +835,22 @@ pub async fn get_preset_transactions(
         .unwrap_or_default();
     tauri::async_runtime::spawn_blocking(move || {
         traced_op(
-            "getPresetTransactions",
+            "getPresetFileHistory",
             op_id,
             "preset.history",
             target,
             |_, op| {
                 let internal = internal_root(&handle)?;
+                let user_root = crate::fsx::paths::user_root(&handle)?;
                 let mut identities = runtime::identity::load(&internal).unwrap_or_default();
                 let find_idx = |identities: &[runtime::identity::PresetIdentity]| {
                     identity_id
                         .as_deref()
-                        .and_then(|id| identities.iter().position(|x| x.id == id))
+                        .and_then(|id| {
+                            runtime::identity::lookup_id(identities, id).and_then(|resolved| {
+                                identities.iter().position(|x| x.id == resolved)
+                            })
+                        })
                         .or_else(|| {
                             path.as_deref().and_then(|p| {
                                 identities.iter().position(|x| {
@@ -724,24 +866,92 @@ pub async fn get_preset_transactions(
                         })
                 };
                 let Some(idx) = find_idx(&identities) else {
-                    op.skip("transactions_read", "identity_not_found");
-                    return Ok(Vec::new());
+                    op.skip("history_read", "identity_not_found");
+                    return Ok(PresetHistoryDto {
+                        summary: empty_history_summary(),
+                        entries: Vec::new(),
+                    });
                 };
                 let legacy = runtime::download_records::load(&internal).unwrap_or_default();
                 if runtime::identity::migrate_download_records(&mut identities, &legacy) {
                     let _ = runtime::identity::save(&internal, &identities);
                 }
                 let ident = &identities[idx];
-                let list: Vec<runtime::identity::PresetTransaction> =
-                    ident.transactions_desc().into_iter().cloned().collect();
+                let (source_ref, platform, repo, git_ref) =
+                    runtime::identity_ops::lineage_fields(ident);
+                let clone_source = ident.based_on.as_ref().and_then(|b| {
+                    if b.mother_identity_id.is_none() && b.mother_path.is_none() {
+                        None
+                    } else {
+                        Some(resolve_history_ref(
+                            &identities,
+                            &user_root,
+                            b.mother_identity_id.as_deref(),
+                            b.mother_path.as_deref(),
+                            None,
+                        ))
+                    }
+                });
+                let prov = runtime::source_ledger::provenance_of(&internal, &ident.path);
+                let summary = PresetHistorySummaryDto {
+                    identity_id: Some(ident.id.clone()),
+                    path: Some(ident.path.clone()),
+                    file_name: Some(ident.file_name.clone()),
+                    update_binding: Some(ident.effective_binding()),
+                    logical_key: ident.logical_key.clone(),
+                    based_on: ident.based_on.clone(),
+                    clone_source,
+                    upstream: ident.upstream.clone(),
+                    track: ident.track.clone(),
+                    source_ref,
+                    platform,
+                    repo,
+                    git_ref,
+                    provenance_kind: prov.as_ref().map(|p| p.kind.as_str().to_owned()),
+                    obtained_unix: prov.map(|p| p.at),
+                };
+                let mut entries: Vec<PresetHistoryEntryDto> = Vec::new();
+                for tx in ident.transactions_desc() {
+                    entries.push(PresetHistoryEntryDto {
+                        entry_type: "transaction".to_owned(),
+                        id: tx.id.clone(),
+                        kind: tx.kind.clone(),
+                        at: tx.at,
+                        transaction: Some(tx.clone()),
+                        event: None,
+                        copy_source: None,
+                    });
+                }
+                for ev in ident.events_desc() {
+                    let copy_source = ev.copy.as_ref().map(|c| {
+                        resolve_history_ref(
+                            &identities,
+                            &user_root,
+                            c.source_identity_id.as_deref(),
+                            c.source_path.as_deref(),
+                            c.source_file_name.as_deref(),
+                        )
+                    });
+                    entries.push(PresetHistoryEntryDto {
+                        entry_type: "event".to_owned(),
+                        id: ev.id.clone(),
+                        kind: ev.kind.clone(),
+                        at: ev.at,
+                        transaction: None,
+                        event: Some(ev.clone()),
+                        copy_source,
+                    });
+                }
+                entries.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| b.id.cmp(&a.id)));
                 op.stage(
-                    "transactions_read",
+                    "history_read",
                     Some(serde_json::json!({
                         "identityId": ident.id.as_str(),
-                        "count": list.len(),
+                        "count": entries.len(),
+                        "events": ident.events.len(),
                     })),
                 );
-                Ok(list)
+                Ok(PresetHistoryDto { summary, entries })
             },
         )
     })
@@ -2119,6 +2329,7 @@ pub async fn copy_local_preset(
             let tail = runtime::provenance::parse(&with_mother);
             let mut store = runtime::identity::load(&internal).unwrap_or_default();
             let mother_id = runtime::identity::lookup_id(&store, &path);
+            let now = runtime::identity::now_unix();
             let merge = runtime::identity::ensure_for_file(
                 &mut store,
                 &catalog,
@@ -2126,12 +2337,20 @@ pub async fn copy_local_preset(
                 &done.file_name,
                 tail.as_ref(),
                 None,
-                runtime::identity::now_unix(),
+                now,
             );
             let mother_row = mother_id
                 .as_ref()
                 .and_then(|mid| store.iter().find(|x| x.id == *mid))
                 .cloned();
+            let copy_snapshot = match mother_row.as_ref() {
+                Some(m) => runtime::identity_ops::copy_snapshot_of(m),
+                None => runtime::identity::PresetCopySnapshot {
+                    source_file_name: path.rsplit('/').next().map(str::to_owned),
+                    source_path: Some(path.clone()),
+                    ..Default::default()
+                },
+            };
             if let Some(id) = store.iter_mut().find(|x| x.id == merge.identity_id) {
                 if id.fixed.mother_identity_id.is_none() {
                     id.fixed.mother_identity_id = mother_id;
@@ -2141,6 +2360,20 @@ pub async fn copy_local_preset(
                 }
                 /* 复制件拥有自己的逻辑身份与独立绑定：上游资产键只留在 based_on / upstream */
                 runtime::identity_ops::apply_copy_scope(id, mother_row.as_ref(), tail.as_ref());
+                id.append_event(runtime::identity::PresetFileEvent {
+                    id: runtime::identity::new_event_id(),
+                    kind: "copy".to_owned(),
+                    at: now,
+                    client_version: Some(runtime::structure::APP_VERSION.to_owned()),
+                    client_build_kind: Some(
+                        runtime::client_identity::current().as_str().to_owned(),
+                    ),
+                    build_fingerprint: Some(crate::build_fingerprint()),
+                    path: Some(done.path.clone()),
+                    copy: Some(copy_snapshot),
+                    binding: None,
+                    rebind: None,
+                });
             }
             let with_id = runtime::provenance::with_identity_id(&with_mother, &merge.identity_id);
             crate::fsx::atomic::atomic_write(&copied, with_id.as_bytes())?;
@@ -2684,4 +2917,67 @@ pub async fn read_local_preset_text(app: AppHandle, path: String) -> Result<Stri
     task.await.map_err(|e| {
         AppError::internal(messages::text("ui.ipc.local.100", &[])).with_detail(e.to_string())
     })?
+}
+
+#[cfg(test)]
+mod history_tests {
+    use super::*;
+    use crate::runtime::identity::{IdentityAliases, PresetIdentity};
+
+    #[test]
+    fn resolve_history_ref_follows_rename_and_marks_missing_sources() {
+        let dir = tempfile::tempdir().unwrap();
+        let user = dir.path();
+        std::fs::create_dir_all(user.join("presets-local")).unwrap();
+        crate::fsx::atomic::atomic_write(&user.join("presets-local/Source renamed.toml"), b"x")
+            .unwrap();
+        let identities = vec![PresetIdentity {
+            id: "pid_src".to_owned(),
+            path: "presets-local/Source renamed.toml".to_owned(),
+            file_name: "Source renamed.toml".to_owned(),
+            aliases: IdentityAliases {
+                paths: vec!["presets-local/Source.toml".to_owned()],
+                ..Default::default()
+            },
+            ..Default::default()
+        }];
+
+        /* 按身份 ID 找到改名后的当前位置 */
+        let by_id = resolve_history_ref(
+            &identities,
+            user,
+            Some("pid_src"),
+            Some("presets-local/Source.toml"),
+            Some("Source.toml"),
+        );
+        assert!(by_id.locatable);
+        assert_eq!(
+            by_id.path.as_deref(),
+            Some("presets-local/Source renamed.toml")
+        );
+        assert_eq!(by_id.file_name.as_deref(), Some("Source renamed.toml"));
+
+        /* 没有身份 ID 时按旧路径仍能通过身份别名找到 */
+        let by_path = resolve_history_ref(
+            &identities,
+            user,
+            None,
+            Some("presets-local/Source.toml"),
+            Some("Source.toml"),
+        );
+        assert!(by_path.locatable);
+        assert_eq!(by_path.identity_id.as_deref(), Some("pid_src"));
+
+        /* 来源已不在本机：只回记录值，不猜文件 */
+        let gone = resolve_history_ref(
+            &identities,
+            user,
+            Some("pid_gone"),
+            Some("presets-local/Gone.toml"),
+            Some("Gone.toml"),
+        );
+        assert!(!gone.locatable);
+        assert_eq!(gone.file_name.as_deref(), Some("Gone.toml"));
+        assert_eq!(gone.path.as_deref(), Some("presets-local/Gone.toml"));
+    }
 }

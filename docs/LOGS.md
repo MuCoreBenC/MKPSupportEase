@@ -45,7 +45,7 @@ page  op_id  action  target  debug_id  stage  result  reason  data  detail
   `src-tauri/src/obs/op.rs`（含 `identityId` / `filled` / `replaced` / `compatSnapshot`）。
 - 本地更新阶段中的稳定身份：`identity_resolved` / `attrs_merged` / `compat_snapshot` /
   `identity_written` / `transaction_recorded` / `result_after`；兼容快照来自身份属性与精确发布声明，不再来自旧下载流水；`transaction_recorded` 标明成功更新追加的 update 事务（`recordId` / `kind`）。
-- 历史记录查询动作 `preset.history`（`getPresetTransactions`）：阶段 `transactions_read`（后端）与 `transactions_loaded`（前端），含 `identityId` / `count`；不记正文。
+- 历史记录查询动作 `preset.history`（`getPresetFileHistory`）：阶段 `history_read`（后端）与 `history_loaded`（前端），含 `identityId` / `count`；不记正文。
 - 新增界面对象标识：`preset.compatibility.blocked`、`preset.detail.history.open`、`preset.history.list`、`preset.list.update.blocked`、`preset.list.download.compatible`、`preset.detail.update.blocked`、`preset.detail.download.compatible`（见 `DEBUG-IDS.md`）。
 - **Rust 阶段行**用 `tracing::info!(target: "ui", …)` 写同一份 `ui.log`（不走应用日志）。
 - 一次操作各阶段的表与跳过原因见 [`BUG-INTAKE.md`](BUG-INTAKE.md) §6；调查流程见其 §2。

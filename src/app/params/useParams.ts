@@ -2118,7 +2118,13 @@ export function useParams(opts: UseParamsOptions = {}): Params {
     const decisions: ParamDecision[] = []
     for (const e of sync?.entries ?? []) {
       const kind = syncDecisions[e.key]
-      if (kind !== undefined) decisions.push({ paramKey: e.key, kind })
+      if (kind !== undefined) {
+        decisions.push({
+          paramKey: e.key,
+          kind,
+          snapshot: { local: e.local, conflict: e.conflict },
+        })
+      }
     }
     /*
      * **先落盘**：把草稿提交成"本地预设"（云端线另存 / 用户线写回，后端 `commit_preset_draft`）。

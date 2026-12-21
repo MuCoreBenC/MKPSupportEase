@@ -1701,7 +1701,7 @@ export interface LocalSituation {
 /** 一次成功的下载或更新事务（`PresetIdentity.transactions`）。 */
 export interface PresetTransaction {
   id: string
-  /** `download` / `update` */
+  /** `download` / `update` / `switch_source` */
   kind: string
   at: number
   clientVersion?: string | null
@@ -1733,6 +1733,161 @@ export interface PresetTransaction {
   originSource?: string | null
   /** 本次实际取字节的数据源 */
   fetchSource?: string | null
+  /** 更新时这一版「选择要更新的参数」的持久化快照 */
+  updateDetail?: PresetUpdateDetail | null
+}
+
+export interface PresetUpdateChoice {
+  value: string
+  label: string
+  labelEn: string
+  labelJa: string
+  labelTw: string
+}
+
+export interface PresetUpdateItem {
+  key: string
+  label: string
+  labelEn: string
+  labelJa: string
+  labelTw: string
+  unit: string | null
+  control: string | null
+  step: number | null
+  choices: PresetUpdateChoice[]
+  local: string | null
+  cloudOld: string | null
+  cloudNew: string | null
+  conflict: boolean
+  decision: 'adopt' | 'hold' | 'unsettled' | string
+  finalValue: string | null
+}
+
+export interface PresetUpdateNoteComment {
+  key: string
+  label: string
+  labelEn: string
+  labelJa: string
+  labelTw: string
+  before: string
+  after: string
+}
+
+export interface PresetUpdateAddedField {
+  key: string
+  label: string
+  labelEn: string
+  labelJa: string
+  labelTw: string
+  value: string | null
+}
+
+export interface PresetUpdateNotes {
+  comments: PresetUpdateNoteComment[]
+  addedFields: PresetUpdateAddedField[]
+}
+
+export interface PresetUpdateDetail {
+  items: PresetUpdateItem[]
+  notes?: PresetUpdateNotes | null
+  selectedCount: number
+  heldCount: number
+  unsettledCount: number
+  totalPending: number
+  remaining: number
+}
+
+export interface PresetCopySnapshot {
+  sourceIdentityId?: string | null
+  sourceFileName?: string | null
+  sourcePath?: string | null
+  sourceLogicalKey?: string | null
+  sourceBasedOn?: PresetBasedOnRef | null
+  sourceUpstream?: PresetUpstreamRef | null
+  sourceTrack?: PresetTrackKey | null
+  sourceRef?: string | null
+  platform?: string | null
+  repo?: string | null
+  gitRef?: string | null
+}
+
+export interface PresetBindingChange {
+  from: PresetUpdateBinding
+  to: PresetUpdateBinding
+  reason?: string | null
+  upstream?: PresetUpstreamRef | null
+  track?: PresetTrackKey | null
+  sourceRef?: string | null
+  platform?: string | null
+  repo?: string | null
+  gitRef?: string | null
+}
+
+export interface PresetRebindChange {
+  fromBinding: PresetUpdateBinding
+  toBinding: PresetUpdateBinding
+  fromUpstream?: PresetUpstreamRef | null
+  toUpstream?: PresetUpstreamRef | null
+  fromTrack?: PresetTrackKey | null
+  toTrack?: PresetTrackKey | null
+  sourceRef?: string | null
+  platform?: string | null
+  repo?: string | null
+  gitRef?: string | null
+}
+
+export interface PresetFileEvent {
+  id: string
+  /** `copy` / `binding` / `rebind` */
+  kind: string
+  at: number
+  clientVersion?: string | null
+  clientBuildKind?: string | null
+  buildFingerprint?: string | null
+  path?: string | null
+  copy?: PresetCopySnapshot | null
+  binding?: PresetBindingChange | null
+  rebind?: PresetRebindChange | null
+}
+
+export interface PresetFileHistoryPresetRef {
+  identityId?: string | null
+  fileName?: string | null
+  path?: string | null
+  locatable: boolean
+}
+
+export interface PresetFileHistorySummary {
+  identityId?: string | null
+  path?: string | null
+  fileName?: string | null
+  updateBinding?: PresetUpdateBinding | null
+  logicalKey?: string | null
+  basedOn?: PresetBasedOnRef | null
+  cloneSource?: PresetFileHistoryPresetRef | null
+  upstream?: PresetUpstreamRef | null
+  track?: PresetTrackKey | null
+  sourceRef?: string | null
+  platform?: string | null
+  repo?: string | null
+  gitRef?: string | null
+  provenanceKind?: string | null
+  obtainedUnix?: number | null
+}
+
+export interface PresetFileHistoryEntry {
+  entryType: 'transaction' | 'event' | string
+  id: string
+  kind: string
+  at: number
+  transaction?: PresetTransaction | null
+  event?: PresetFileEvent | null
+  copySource?: PresetFileHistoryPresetRef | null
+}
+
+export interface PresetFileHistory {
+  summary: PresetFileHistorySummary
+  entries: PresetFileHistoryEntry[]
 }
 
 /** 更新线键：`catalogId + repo + ref`（不含镜像 platform） */
@@ -3825,6 +3980,8 @@ export interface PresetParamSync {
 export interface ParamDecision {
   paramKey: string
   kind: ParamDecisionKind
+  /** 决定作出前的本地值与冲突标记（保存草稿后再应用决定时，历史快照仍能还原用户看到的这一项） */
+  snapshot?: { local: string | null; conflict: boolean } | null
 }
 
 /* ——— 后处理钩子那一趟（切片器导出 G-code 时起的那个进程）———
@@ -4617,12 +4774,15 @@ export interface MkpApi {
    * （[`BasedOn`]）—— 那是"云端换版了、你这份还是基于旧版"这件事的判据。
    */
   getLocalPresetFiles(): Promise<LocalPresetFile[]>
-  /** 某份本地预设的下载/更新事务历史（最新在前）；按 identityId 或 path 查询 */
-  getPresetTransactions(
+  /**
+   * 某份本地预设的完整文件记录（事务 + 文件操作事件，最新在前）与当前来源摘要；
+   * 按 identityId 或 path 查询。
+   */
+  getPresetFileHistory(
     identityId?: string | null,
     path?: string | null,
     opId?: string,
-  ): Promise<PresetTransaction[]>
+  ): Promise<PresetFileHistory>
 
   /**
    * **用户改过的备注**整本（副标题覆盖账）。**只有本地表的副标题读它** ——

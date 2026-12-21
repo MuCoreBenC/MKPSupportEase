@@ -324,6 +324,7 @@ fn replace_impl(
         track: new_identity.track.clone(),
         origin_source: Some(fetch_key.clone()),
         fetch_source: Some(fetch_key.clone()),
+        update_detail: None,
     };
     new_identity.append_transaction(tx);
 

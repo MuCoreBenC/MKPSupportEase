@@ -2710,8 +2710,8 @@ export const mockApi: MkpApi = {
     return mockLocal.map((f) => ({ ...f }))
   },
 
-  async getPresetTransactions() {
-    return []
+  async getPresetFileHistory() {
+    return { summary: {}, entries: [] }
   },
 
   /* 备注覆盖账（副标题）：整本给 / 改一条。空串也是覆盖（不回退）；null = 恢复默认 */

@@ -61,9 +61,14 @@ use crate::ipc::traced_op;
 use crate::obs::op::OpTrace;
 use crate::presetdata::params as param_alg;
 use crate::presetdata::patch::FieldEdit;
+use crate::presetdata::registry::{ParamDef, UiComponent};
 use crate::runtime;
 use crate::runtime::app_state::{ParamDecision, ParamDecisionKind, ParamOrigin};
 use crate::runtime::catalog::{hex, Catalog, CatalogFile};
+use crate::runtime::identity::{
+    PresetUpdateAddedField, PresetUpdateChoice, PresetUpdateDetail, PresetUpdateItem,
+    PresetUpdateNoteComment, PresetUpdateNotes,
+};
 use crate::runtime::param_sync::{self, SyncInput};
 use preset::model::{SourceProvenance, SourceRef};
 
@@ -145,6 +150,17 @@ pub struct PresetParamSyncDto {
     pub notes: Option<PresetParamSyncNotesDto>,
 }
 
+/// 前端在「去选择」时看到的这一项快照：落盘后本地值/冲突可能已随草稿变掉，
+/// 历史详情要展示的是用户做决定那一刻的本地值与冲突分组。
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ParamDecisionSnapshotDto {
+    #[serde(default)]
+    pub local: Option<String>,
+    #[serde(default)]
+    pub conflict: bool,
+}
+
 /// 一条要落下去的决定。
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -152,6 +168,9 @@ pub struct ParamDecisionDto {
     pub param_key: String,
     /// `adopt` = 采用云端新值；`hold` = 保持本地值
     pub kind: String,
+    /// 可选：决定作出前的本地值与冲突标记（旧调用方不传则退回后端当前账）
+    #[serde(default)]
+    pub snapshot: Option<ParamDecisionSnapshotDto>,
 }
 
 /// 某一份用户预设现在是什么情况：逐项三方账 + 待处理条数。
@@ -949,6 +968,174 @@ pub(crate) fn apply_for_e2e(
     apply_at(root, user, path, decisions)
 }
 
+fn apply_control_of(def: Option<&ParamDef>) -> Option<String> {
+    let def = def?;
+    let text = match def.ui_component {
+        UiComponent::Switch => "switch",
+        UiComponent::Segmented | UiComponent::Select => "choice",
+        UiComponent::Gcode => "gcode",
+        UiComponent::Number => "number",
+        UiComponent::Text => "text",
+    };
+    Some(text.to_owned())
+}
+
+fn json_value_text(value: &serde_json::Value) -> String {
+    match value {
+        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Bool(b) => b.to_string(),
+        serde_json::Value::Number(n) => n.to_string(),
+        serde_json::Value::Null => String::new(),
+        other => other.to_string(),
+    }
+}
+
+fn update_labels(def: Option<&ParamDef>, key: &str) -> (String, String, String, String) {
+    match def {
+        Some(d) => {
+            let base = if d.label.trim().is_empty() {
+                key.to_owned()
+            } else {
+                d.label.clone()
+            };
+            (
+                base,
+                d.label_en.clone(),
+                d.label_ja.clone(),
+                d.label_tw.clone(),
+            )
+        }
+        None => (key.to_owned(), String::new(), String::new(), String::new()),
+    }
+}
+
+/// 把当次「选择要更新的参数」的结果固定成更新事务里的快照：
+/// 既包含本次表态（采用 / 保持）的项，也包含仍待处理（未表态）的项。
+fn build_update_detail(
+    before: &PresetParamSyncDto,
+    catalog: &Catalog,
+    kinds: &BTreeMap<&str, ParamDecisionKind>,
+    decisions: &[ParamDecisionDto],
+    remaining: usize,
+    cloud: &BTreeMap<String, String>,
+) -> PresetUpdateDetail {
+    let snapshots: BTreeMap<&str, &ParamDecisionSnapshotDto> = decisions
+        .iter()
+        .filter_map(|d| d.snapshot.as_ref().map(|s| (d.param_key.as_str(), s)))
+        .collect();
+    let mut items = Vec::new();
+    let mut selected_count = 0usize;
+    let mut held_count = 0usize;
+    let mut unsettled_count = 0usize;
+    let mut total_pending = 0usize;
+    for entry in &before.entries {
+        let decided = kinds.get(entry.key.as_str()).copied();
+        if entry.pending {
+            total_pending += 1;
+        }
+        if !entry.pending && decided.is_none() {
+            continue;
+        }
+        let decision = match decided {
+            Some(ParamDecisionKind::Adopt) => "adopt",
+            Some(ParamDecisionKind::Hold) => "hold",
+            None if entry.pending => "unsettled",
+            None => continue,
+        };
+        match decision {
+            "adopt" => selected_count += 1,
+            "hold" => held_count += 1,
+            _ => unsettled_count += 1,
+        }
+        let def = catalog.param(&entry.key);
+        let (label, label_en, label_ja, label_tw) = update_labels(def, &entry.key);
+        let snap = snapshots.get(entry.key.as_str()).copied();
+        let local_for_snapshot = snap
+            .map(|s| s.local.clone())
+            .unwrap_or_else(|| entry.local.clone());
+        let conflict_for_snapshot = snap.map(|s| s.conflict).unwrap_or(entry.conflict);
+        let final_value = match decision {
+            "adopt" => entry.cloud_new.clone(),
+            _ => local_for_snapshot.clone(),
+        };
+        items.push(PresetUpdateItem {
+            key: entry.key.clone(),
+            label,
+            label_en,
+            label_ja,
+            label_tw,
+            unit: def
+                .and_then(|d| d.unit.clone())
+                .filter(|u| !u.trim().is_empty()),
+            control: apply_control_of(def),
+            step: def.and_then(|d| d.step),
+            choices: def
+                .map(|d| {
+                    d.choices
+                        .iter()
+                        .map(|c| PresetUpdateChoice {
+                            value: json_value_text(&c.value),
+                            label: c.label.clone(),
+                            label_en: c.label_en.clone(),
+                            label_ja: c.label_ja.clone(),
+                            label_tw: c.label_tw.clone(),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+            local: local_for_snapshot,
+            cloud_old: entry.origin.clone().or_else(|| entry.baseline_old.clone()),
+            cloud_new: entry.cloud_new.clone(),
+            conflict: conflict_for_snapshot,
+            decision: decision.to_owned(),
+            final_value,
+        });
+    }
+    let notes = before.notes.as_ref().map(|n| PresetUpdateNotes {
+        comments: n
+            .comments
+            .iter()
+            .map(|c| {
+                let (label, label_en, label_ja, label_tw) =
+                    update_labels(catalog.param(&c.key), &c.key);
+                PresetUpdateNoteComment {
+                    key: c.key.clone(),
+                    label,
+                    label_en,
+                    label_ja,
+                    label_tw,
+                    before: c.before.clone(),
+                    after: c.after.clone(),
+                }
+            })
+            .collect(),
+        added_fields: n
+            .added_fields
+            .iter()
+            .map(|key| {
+                let (label, label_en, label_ja, label_tw) = update_labels(catalog.param(key), key);
+                PresetUpdateAddedField {
+                    key: key.clone(),
+                    label,
+                    label_en,
+                    label_ja,
+                    label_tw,
+                    value: cloud.get(key).cloned(),
+                }
+            })
+            .collect(),
+    });
+    PresetUpdateDetail {
+        items,
+        notes,
+        selected_count,
+        held_count,
+        unsettled_count,
+        total_pending,
+        remaining,
+    }
+}
+
 fn apply_at_with_content(
     root: &std::path::Path,
     user: &std::path::Path,
@@ -1285,6 +1472,8 @@ fn apply_at_with_content(
         .and_then(|p| p.latest_version())
         .cloned()
         .unwrap_or_default();
+    let update_detail =
+        build_update_detail(&before, &catalog, &kinds, decisions, remaining, &cloud);
     if let Some(ident) = identities.iter_mut().find(|x| x.id == merge.identity_id) {
         let cur = ident.current_version.as_ref();
         let source_ref = ident
@@ -1344,6 +1533,7 @@ fn apply_at_with_content(
             track: ident.track.clone(),
             origin_source: source_ref.clone(),
             fetch_source: fetch_identity.as_ref().map(|i| i.key()),
+            update_detail: Some(update_detail),
         };
         ident.append_transaction(tx);
     }
@@ -2141,6 +2331,7 @@ mod tests {
                 &[ParamDecisionDto {
                     param_key: key.to_owned(),
                     kind: kind.to_owned(),
+                    snapshot: None,
                 }],
             )
             .unwrap()
@@ -2392,6 +2583,33 @@ mod tests {
             param_alg::read_param_values(&w.local_text(), &defs).unwrap()[KEY],
             "1.5"
         );
+
+        /* 更新事务把本次选择结果固定下来（旧记录没有这一格，新记录必须有） */
+        let store = runtime::identity::load(&w.root).unwrap();
+        let ident = store
+            .iter()
+            .find(|i| {
+                runtime::identity::resolve_path(std::slice::from_ref(i), LOCAL, None, None)
+                    .is_some()
+            })
+            .expect("更新后该有身份记录");
+        let tx = ident.latest_transaction().expect("部分更新也要落事务");
+        assert!(tx.partial);
+        let detail = tx.update_detail.as_ref().expect("事务要带选择快照");
+        assert_eq!(detail.selected_count, 1);
+        assert_eq!(detail.unsettled_count, 2);
+        assert_eq!(detail.total_pending, 3);
+        assert_eq!(detail.remaining, 2);
+        let adopted = detail.items.iter().find(|it| it.key == KEY).unwrap();
+        assert_eq!(adopted.decision, "adopt");
+        assert_eq!(adopted.final_value.as_deref(), Some("1.5"));
+        let untouched = detail
+            .items
+            .iter()
+            .find(|it| it.key == "toolhead.offset.y")
+            .expect("未表态项也要列出来");
+        assert_eq!(untouched.decision, "unsettled");
+        assert_eq!(untouched.final_value, untouched.local);
     }
 
     /// **应用 0 项**（云端只改了注释 / 时间戳）：新注释与新的来源记录进来、
@@ -2444,6 +2662,19 @@ mod tests {
             before_history + 1,
             "接整版 = **追加**一条（旧条目原样保留；2026-11-13 之前被覆盖成 1 条）"
         );
+        let store = runtime::identity::load(&w.root).unwrap();
+        let ident = store
+            .iter()
+            .find(|i| {
+                runtime::identity::resolve_path(std::slice::from_ref(i), LOCAL, None, None)
+                    .is_some()
+            })
+            .expect("应用本版后该有身份记录");
+        let tx = ident.latest_transaction().expect("零项应用也落事务");
+        let detail = tx.update_detail.as_ref().expect("零项应用也要带选择快照");
+        assert_eq!(detail.total_pending, 0);
+        assert_eq!(detail.selected_count, 0);
+        assert!(detail.items.is_empty());
     }
 
     /// **「说明与字段」的变化**：云端改了行尾注释、新增了一个字段 ⇒ 同步账里读得到明细
@@ -2652,6 +2883,7 @@ mod tests {
             &[ParamDecisionDto {
                 param_key: KEY.to_owned(),
                 kind: "adopt".to_owned(),
+                snapshot: None,
             }],
         )
         .unwrap_err();
@@ -2675,6 +2907,7 @@ mod tests {
             &[ParamDecisionDto {
                 param_key: KEY.to_owned(),
                 kind: "随便".to_owned(),
+                snapshot: None,
             }],
         )
         .unwrap_err();
@@ -2687,6 +2920,7 @@ mod tests {
             &[ParamDecisionDto {
                 param_key: "没有.这个参数".to_owned(),
                 kind: "adopt".to_owned(),
+                snapshot: None,
             }],
         )
         .unwrap_err();
@@ -2711,6 +2945,7 @@ mod tests {
             &[ParamDecisionDto {
                 param_key: KEY.to_owned(),
                 kind: "adopt".to_owned(),
+                snapshot: None,
             }],
         )
         .unwrap();
@@ -2745,9 +2980,33 @@ mod tests {
             .map(|e| ParamDecisionDto {
                 param_key: e.key.clone(),
                 kind: "hold".to_owned(),
+                snapshot: None,
             })
             .collect();
         apply_at(&w.root, &w.user, LOCAL, &decisions).unwrap();
+
+        /* 即使一项都没选，选择结果也固定在更新事务里 */
+        let store = runtime::identity::load(&w.root).unwrap();
+        let ident = store
+            .iter()
+            .find(|i| {
+                runtime::identity::resolve_path(std::slice::from_ref(i), LOCAL, None, None)
+                    .is_some()
+            })
+            .expect("更新后该有身份记录");
+        let tx = ident.latest_transaction().expect("更新事务");
+        let detail = tx.update_detail.as_ref().expect("全保持也要带选择快照");
+        assert_eq!(detail.selected_count, 0);
+        assert_eq!(detail.held_count, pending.len());
+        assert_eq!(detail.unsettled_count, 0);
+        assert!(detail.items.iter().all(|it| it.decision == "hold"));
+        let held = detail
+            .items
+            .iter()
+            .find(|it| it.key == KEY)
+            .expect("保持项");
+        assert_eq!(held.final_value.as_deref(), Some("-5"));
+        assert_eq!(held.local.as_deref(), Some("-5"));
 
         /* 处理完就不该再有待处理项（这一版结清） */
         let after = sync_at(&w.root, &w.user, LOCAL, false).unwrap();
@@ -2785,6 +3044,59 @@ mod tests {
             runtime::local::BasedOn::Outdated,
             "处理完这一版就不该再报有新版本"
         );
+    }
+
+    /// **前端快照保住"决定前的本地值"**：真实保存顺序是先把草稿写回盘（采用的值已经
+    /// 进文件），再调应用决定；没有快照时快照里的 local 会变成云端新值、冲突也被抹平。
+    #[test]
+    fn snapshot_keeps_local_before_and_conflict_when_draft_already_committed() {
+        let w = World::new();
+        let before = sync_at(&w.root, &w.user, LOCAL, false).unwrap();
+        let entry = before.entries.iter().find(|e| e.key == KEY).unwrap();
+        let original_local = entry.local.clone().expect("本地值");
+        let cloud_new = entry.cloud_new.clone().expect("云端新值");
+        assert_ne!(original_local, cloud_new, "夹具必须是冲突/改动项");
+
+        /* 模拟前端保存：先把采用的云端新值写进文件，再把决定交给后端 */
+        let drafted = param_alg::apply_param_edits(
+            &w.local_text(),
+            &defs(),
+            &[FieldEdit::new(KEY, &cloud_new)],
+        )
+        .unwrap();
+        runtime::local::write_text(&w.user, LOCAL, &drafted).unwrap();
+
+        apply_at(
+            &w.root,
+            &w.user,
+            LOCAL,
+            &[ParamDecisionDto {
+                param_key: KEY.to_owned(),
+                kind: "adopt".to_owned(),
+                snapshot: Some(ParamDecisionSnapshotDto {
+                    local: Some(original_local.clone()),
+                    conflict: true,
+                }),
+            }],
+        )
+        .unwrap();
+
+        let store = runtime::identity::load(&w.root).unwrap();
+        let ident = store
+            .iter()
+            .find(|i| {
+                runtime::identity::resolve_path(std::slice::from_ref(i), LOCAL, None, None)
+                    .is_some()
+            })
+            .expect("身份记录");
+        let tx = ident.latest_transaction().expect("更新事务");
+        let detail = tx.update_detail.as_ref().expect("选择快照");
+        let item = detail.items.iter().find(|it| it.key == KEY).unwrap();
+        assert_eq!(item.decision, "adopt");
+        assert_eq!(item.local.as_deref(), Some(original_local.as_str()));
+        assert!(item.conflict, "冲突分组按决定前快照保留");
+        assert_eq!(item.final_value.as_deref(), Some(cloud_new.as_str()));
+        assert_eq!(detail.selected_count, 1);
     }
 
     /// **真改过值的草稿不许被踩**：这一趟如实拒绝，文件一个字节不动 ——
@@ -2828,6 +3140,7 @@ mod tests {
             &[ParamDecisionDto {
                 param_key: KEY.to_owned(),
                 kind: "adopt".to_owned(),
+                snapshot: None,
             }],
         )
         .unwrap();

@@ -8,7 +8,10 @@ use postprocess::diag::messages;
 use crate::error::AppError;
 
 use super::catalog::Catalog;
-use super::identity::{self, PresetIdentity, PresetTransaction};
+use super::identity::{
+    self, PresetBindingChange, PresetCopySnapshot, PresetFileEvent, PresetIdentity,
+    PresetRebindChange, PresetTransaction,
+};
 use super::local_layout;
 use super::preset_binding::{self, BindingOp};
 use super::preset_scope::{self, BasedOn, TrackKey, UpdateBinding, UpstreamRef};
@@ -35,6 +38,109 @@ pub fn index_of_identity(
                 })
             })
         })
+}
+
+fn client_event_fields() -> (Option<String>, Option<String>, Option<String>) {
+    (
+        Some(crate::runtime::structure::APP_VERSION.to_owned()),
+        Some(
+            crate::runtime::client_identity::current()
+                .as_str()
+                .to_owned(),
+        ),
+        Some(crate::build_fingerprint()),
+    )
+}
+
+/// 当前实例的 Git 来源三元组：`(source_ref, platform, repo, git_ref)`。
+/// 优先固定来源身份，其次上游引用与更新线；缺项保持 `None`，不拼造。
+pub(crate) fn lineage_fields(
+    id: &PresetIdentity,
+) -> (
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+) {
+    if let Some(src) = id.fixed.source_identity.as_ref() {
+        return (
+            Some(src.key()),
+            Some(src.platform.clone()),
+            Some(src.repo.clone()),
+            Some(src.git_ref.clone()),
+        );
+    }
+    if let Some(up) = id.upstream.as_ref() {
+        let platform = up.platform.clone();
+        let repo = up.repo.clone();
+        let git_ref = up.git_ref.clone();
+        let source_ref = match (platform.as_deref(), repo.as_deref(), git_ref.as_deref()) {
+            (Some(p), Some(r), Some(g)) => Some(format!("{p}#{r}@{g}")),
+            _ => None,
+        };
+        if platform.is_some() || repo.is_some() || git_ref.is_some() {
+            return (source_ref, platform, repo, git_ref);
+        }
+    }
+    if let Some(track) = id.track.as_ref() {
+        return (None, None, track.repo.clone(), track.git_ref.clone());
+    }
+    (None, None, None, None)
+}
+
+fn upstream_fields(
+    up: Option<&UpstreamRef>,
+) -> (
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+) {
+    let Some(up) = up else {
+        return (None, None, None, None);
+    };
+    let platform = up.platform.clone();
+    let repo = up.repo.clone();
+    let git_ref = up.git_ref.clone();
+    let source_ref = match (platform.as_deref(), repo.as_deref(), git_ref.as_deref()) {
+        (Some(p), Some(r), Some(g)) => Some(format!("{p}#{r}@{g}")),
+        _ => None,
+    };
+    (source_ref, platform, repo, git_ref)
+}
+
+fn new_file_event(id: &PresetIdentity, kind: &str, at: u64) -> PresetFileEvent {
+    let (client_version, client_build_kind, build_fingerprint) = client_event_fields();
+    PresetFileEvent {
+        id: identity::new_event_id(),
+        kind: kind.to_owned(),
+        at,
+        client_version,
+        client_build_kind,
+        build_fingerprint,
+        path: Some(id.path.clone()),
+        copy: None,
+        binding: None,
+        rebind: None,
+    }
+}
+
+/// 复制时的来源快照（母本身份、当时谱系、上游与 Git 来源）。
+pub fn copy_snapshot_of(source: &PresetIdentity) -> PresetCopySnapshot {
+    let (source_ref, platform, repo, git_ref) = lineage_fields(source);
+    PresetCopySnapshot {
+        source_identity_id: Some(source.id.clone()),
+        source_file_name: Some(source.file_name.clone()),
+        source_path: Some(source.path.clone()),
+        source_logical_key: source.logical_key.clone(),
+        source_based_on: source.based_on.clone(),
+        source_upstream: source.upstream.clone(),
+        source_track: source.track.clone(),
+        source_ref,
+        platform,
+        repo,
+        git_ref,
+    }
 }
 
 /// 切换绑定三态：只改身份账（`update_binding`），不改 TOML、不丢来源与历史。
@@ -65,7 +171,26 @@ pub fn set_update_binding(
             &[],
         )));
     }
+    let upstream = store[idx].upstream.clone();
+    let track = store[idx].track.clone();
+    let (source_ref, platform, repo, git_ref) = lineage_fields(&store[idx]);
     store[idx].update_binding = Some(next);
+    if current != next {
+        let at = identity::now_unix();
+        let mut event = new_file_event(&store[idx], "binding", at);
+        event.binding = Some(PresetBindingChange {
+            from: current,
+            to: next,
+            reason: None,
+            upstream,
+            track,
+            source_ref,
+            platform,
+            repo,
+            git_ref,
+        });
+        store[idx].append_event(event);
+    }
     identity::save(root, &store)?;
     Ok(store[idx].clone())
 }
@@ -125,9 +250,11 @@ pub fn rebind_upstream(
         cloud.as_ref().map(|c| c.repo.as_str()),
         cloud.as_ref().map(|c| c.git_ref.as_str()),
     );
+    let old_binding = store[idx].effective_binding();
+    let old_upstream = store[idx].upstream.clone();
+    let old_track = store[idx].track.clone();
     let entry = &mut store[idx];
-    let old_upstream = entry.upstream.take();
-    entry.upstream = Some(UpstreamRef {
+    let new_upstream = UpstreamRef {
         asset_key: Some(key.to_owned()),
         track: track.as_ref().map(|t| t.key()),
         platform: cloud
@@ -143,9 +270,10 @@ pub fn rebind_upstream(
             .map(|c| c.git_ref.clone())
             .or_else(|| old_upstream.as_ref().and_then(|u| u.git_ref.clone())),
         remote_path: Some(file.path.clone()),
-        version_key: old_upstream.and_then(|u| u.version_key),
-    });
-    entry.track = track;
+        version_key: old_upstream.as_ref().and_then(|u| u.version_key.clone()),
+    };
+    entry.upstream = Some(new_upstream.clone());
+    entry.track = track.clone();
     if entry.logical_key.is_none() {
         entry.logical_key = Some(if preset_scope::is_derived_origin(&entry.fixed) {
             preset_scope::local_logical_key(&entry.id)
@@ -154,10 +282,25 @@ pub fn rebind_upstream(
         });
     }
     /* 显式重新绑定是唯一允许 Detached → Following 的路径 */
-    entry.update_binding = Some(
-        preset_binding::transition(entry.effective_binding(), BindingOp::Rebind)
-            .unwrap_or(UpdateBinding::Following),
-    );
+    let next_binding = preset_binding::transition(old_binding, BindingOp::Rebind)
+        .unwrap_or(UpdateBinding::Following);
+    entry.update_binding = Some(next_binding);
+    let (source_ref, platform, repo, git_ref) = upstream_fields(entry.upstream.as_ref());
+    let at = identity::now_unix();
+    let mut event = new_file_event(entry, "rebind", at);
+    event.rebind = Some(PresetRebindChange {
+        from_binding: old_binding,
+        to_binding: next_binding,
+        from_upstream: old_upstream,
+        to_upstream: Some(new_upstream),
+        from_track: old_track,
+        to_track: track,
+        source_ref,
+        platform,
+        repo,
+        git_ref,
+    });
+    entry.append_event(event);
     identity::save(root, &store)?;
     Ok(store[idx].clone())
 }
@@ -238,6 +381,7 @@ pub fn record_source_switch(
             track: id.track.clone(),
             origin_source: Some(old.key()),
             fetch_source: Some(new.key()),
+            update_detail: None,
         };
         if id.append_transaction(tx) {
             changed += 1;
@@ -294,8 +438,26 @@ pub fn detach_paths(root: &Path, paths: &[String]) -> Result<usize, AppError> {
             continue;
         };
         if let Some(entry) = store.iter_mut().find(|x| x.id == id) {
-            if entry.update_binding != Some(UpdateBinding::Detached) {
+            let current = entry.effective_binding();
+            if current != UpdateBinding::Detached {
+                let upstream = entry.upstream.clone();
+                let track = entry.track.clone();
+                let (source_ref, platform, repo, git_ref) = lineage_fields(entry);
                 entry.update_binding = Some(UpdateBinding::Detached);
+                let at = identity::now_unix();
+                let mut event = new_file_event(entry, "binding", at);
+                event.binding = Some(PresetBindingChange {
+                    from: current,
+                    to: UpdateBinding::Detached,
+                    reason: Some("mother_removed".to_owned()),
+                    upstream,
+                    track,
+                    source_ref,
+                    platform,
+                    repo,
+                    git_ref,
+                });
+                entry.append_event(event);
                 changed += 1;
             }
         }
@@ -480,6 +642,108 @@ mod tests {
         );
         let after = identity::load(root.path()).unwrap();
         assert_eq!(after[0].update_binding, Some(UpdateBinding::Detached));
+        assert_eq!(after[0].events.len(), 1, "自动独立要记一条绑定事件");
+        let change = after[0].events[0]
+            .binding
+            .as_ref()
+            .expect("绑定事件要带状态变化");
+        assert_eq!(change.from, UpdateBinding::Following);
+        assert_eq!(change.to, UpdateBinding::Detached);
+        assert_eq!(change.reason.as_deref(), Some("mother_removed"));
         assert_eq!(detach_paths(root.path(), &[path]).unwrap(), 0);
+        assert_eq!(identity::load(root.path()).unwrap()[0].events.len(), 1);
+    }
+
+    #[test]
+    fn binding_changes_record_from_and_to_events() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let store = vec![PresetIdentity {
+            id: "pid_follow".to_owned(),
+            path: "presets-local/A.toml".to_owned(),
+            update_binding: Some(UpdateBinding::Following),
+            upstream: Some(UpstreamRef {
+                asset_key: Some("A1/FAST".to_owned()),
+                ..Default::default()
+            }),
+            fixed: identity::FixedAttrs {
+                source_identity: Some(SourceIdentity {
+                    platform: "gitee".to_owned(),
+                    repo: "mu/mkpsupportease".to_owned(),
+                    git_ref: "feat/x".to_owned(),
+                }),
+                ..Default::default()
+            },
+            ..Default::default()
+        }];
+        identity::save(root, &store).unwrap();
+        set_update_binding(root, root, Some("pid_follow"), None, UpdateBinding::Paused).unwrap();
+        set_update_binding(
+            root,
+            root,
+            Some("pid_follow"),
+            None,
+            UpdateBinding::Following,
+        )
+        .unwrap();
+        let after = identity::load(root).unwrap();
+        let events = &after[0].events;
+        assert_eq!(events.len(), 2);
+        let paused = events
+            .iter()
+            .find(|e| {
+                e.binding.as_ref().is_some_and(|b| {
+                    b.from == UpdateBinding::Following && b.to == UpdateBinding::Paused
+                })
+            })
+            .expect("暂停事件");
+        assert_eq!(paused.kind, "binding");
+        assert_eq!(
+            paused.client_version.as_deref(),
+            Some(crate::runtime::structure::APP_VERSION)
+        );
+        let change = paused.binding.as_ref().unwrap();
+        assert_eq!(change.platform.as_deref(), Some("gitee"));
+        assert_eq!(change.repo.as_deref(), Some("mu/mkpsupportease"));
+        assert_eq!(change.git_ref.as_deref(), Some("feat/x"));
+        assert!(events.iter().any(|e| {
+            e.binding.as_ref().is_some_and(|b| {
+                b.from == UpdateBinding::Paused && b.to == UpdateBinding::Following
+            })
+        }));
+    }
+
+    #[test]
+    fn copy_snapshot_carries_source_identity_and_git_lineage() {
+        let source = PresetIdentity {
+            id: "pid_src".to_owned(),
+            path: "presets-local/Source.toml".to_owned(),
+            file_name: "Source.toml".to_owned(),
+            logical_key: Some("A1_MINI/FAST".to_owned()),
+            track: Some(TrackKey {
+                catalog_id: Some("support-ease".to_owned()),
+                repo: Some("mu/mkpsupportease".to_owned()),
+                git_ref: Some("feat/x".to_owned()),
+            }),
+            fixed: identity::FixedAttrs {
+                source_identity: Some(SourceIdentity {
+                    platform: "gitee".to_owned(),
+                    repo: "mu/mkpsupportease".to_owned(),
+                    git_ref: "feat/x".to_owned(),
+                }),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let snap = copy_snapshot_of(&source);
+        assert_eq!(snap.source_identity_id.as_deref(), Some("pid_src"));
+        assert_eq!(snap.source_file_name.as_deref(), Some("Source.toml"));
+        assert_eq!(
+            snap.source_ref.as_deref(),
+            Some("gitee#mu/mkpsupportease@feat/x")
+        );
+        assert_eq!(snap.platform.as_deref(), Some("gitee"));
+        assert_eq!(snap.repo.as_deref(), Some("mu/mkpsupportease"));
+        assert_eq!(snap.git_ref.as_deref(), Some("feat/x"));
     }
 }

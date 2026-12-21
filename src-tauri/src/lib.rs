@@ -609,7 +609,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::presets::get_local_files,
         // 用户线（用户自己的预设，住 <appDataDir>/user/presets-local）
         ipc::local::get_local_preset_files,
-        ipc::local::get_preset_transactions,
+        ipc::local::get_preset_file_history,
         ipc::local::set_preset_update_binding,
         ipc::local::rebind_preset_upstream,
         ipc::local::set_logical_preset_name,
@@ -867,7 +867,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::presets::get_local_files,
         // 用户线（用户自己的预设，住 <appDataDir>/user/presets-local）
         ipc::local::get_local_preset_files,
-        ipc::local::get_preset_transactions,
+        ipc::local::get_preset_file_history,
         ipc::local::set_preset_update_binding,
         ipc::local::rebind_preset_upstream,
         ipc::local::set_logical_preset_name,

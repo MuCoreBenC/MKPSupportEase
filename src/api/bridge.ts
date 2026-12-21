@@ -222,10 +222,10 @@ export const bridgeApi: MkpApi = {
   getLocalFiles: () => call('getLocalFiles', 'get_local_files'),
   /* 用户线：用户自己的预设（住 <appDataDir>/user/presets-local） */
   getLocalPresetFiles: () => call('getLocalPresetFiles', 'get_local_preset_files'),
-  getPresetTransactions: (identityId, path, opId) =>
+  getPresetFileHistory: (identityId, path, opId) =>
     call(
-      'getPresetTransactions',
-      'get_preset_transactions',
+      'getPresetFileHistory',
+      'get_preset_file_history',
       { identityId: identityId ?? null, path: path ?? null, opId: opId ?? null },
       opId,
     ),

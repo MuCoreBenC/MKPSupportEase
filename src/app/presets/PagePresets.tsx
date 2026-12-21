@@ -160,6 +160,7 @@ import type {
   ArchivedFile,
   DeletedPresetRecord,
   LocalPresetFile,
+  PresetFileHistoryPresetRef,
   PresetTextChanged,
   PresetTextMissing,
   RecoveryEntry,
@@ -1833,6 +1834,26 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
       ) as HTMLElement | null
       if (row !== null) flashRow(row)
     }, 60)
+  }
+
+  /**
+   * 文件记录弹窗里点「定位」：按记录里的克隆源/复制源引用在本地表找到那一行，
+   * 关掉记录框后复用来源定位（清筛选、滚动、高亮）。
+   */
+  const locateHistorySource = (ref: PresetFileHistoryPresetRef) => {
+    const file = data.local.find(
+      (f) =>
+        (ref.identityId != null && f.identityId === ref.identityId) ||
+        (ref.path != null && f.path === ref.path),
+    )
+    if (file === undefined) return
+    setHistoryTarget(null)
+    locateRow({
+      scope: 'local',
+      kind: file.kind === null ? null : 'mkp',
+      rowKey: `local::${file.identityId ?? file.contentId ?? file.path}`,
+      fileName: file.fileName,
+    })
   }
 
   /**
@@ -5593,6 +5614,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
             identityId={historyTarget?.identityId ?? null}
             path={historyTarget?.path ?? null}
             generatedText={historyTarget?.generatedText ?? null}
+            onLocate={locateHistorySource}
             onClose={() => setHistoryTarget(null)}
           />
 

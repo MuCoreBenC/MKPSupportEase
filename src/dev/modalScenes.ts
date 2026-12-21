@@ -27,7 +27,7 @@ export const MODAL_SCENES: ModalScene[] = [
   { id: 'replace-legacy', name: '重建来源 · 确认', note: '旧版替换确认态', group: 'simple', renderable: true },
   { id: 'replace-legacy-done', name: '重建来源 · 完成', note: '替换结果 + 对比入口', group: 'simple', renderable: true },
   { id: 'text-diff', name: '参数文本差异', note: '左右逐行对比 + 编辑底栏', group: 'simple', renderable: true },
-  { id: 'preset-transactions', name: '预设事务历史', note: '最近下载 / 更新记录', group: 'mocked', renderable: true },
+  { id: 'preset-transactions', name: '文件记录', note: '按日分组的下载/更新/复制/绑定记录', group: 'mocked', renderable: true },
   { id: 'placements', name: '放入切片器', note: '按切片器归组的落点', group: 'mocked', renderable: true },
   { id: 'history-snapshots', name: '历史版本', note: '可回看的云端快照', group: 'mocked', renderable: true },
   { id: 'debug-prefs', name: '开发者偏好', note: '调试锚点那组', group: 'mocked', renderable: true },

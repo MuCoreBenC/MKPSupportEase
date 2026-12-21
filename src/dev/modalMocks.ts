@@ -485,17 +485,25 @@ const MOCK_SCENES: Record<string, MockSceneSpec> = {
     footer: ['取消', '恢复'],
   },
   'preset-transactions': {
-    title: '下载/更新记录',
-    subtitle: 'A1_MINI-fast.toml · 共 3 条',
+    title: '文件记录',
+    subtitle: 'A1_MINI-fast.toml · 共 5 条',
     blocks: [
       {
+        title: '2026-12-21 · 3 条',
         rows: [
-          { label: '12-16 14:52', value: '下载 FAST261111', badge: '成功', tone: 'accent' },
-          { label: '12-14 09:31', value: '更新到 FAST260326', badge: '成功', tone: 'accent' },
-          { label: '12-11 18:04', value: '首次下载', badge: '成功', tone: 'accent' },
+          { label: '09:40', value: '复制自 A1_MINI-fast261111.toml', badge: '复制', tone: 'accent' },
+          { label: '09:10', value: '已采用 2 · 保持 1 · 0.0.20.4 → 0.0.20.6', badge: '更新', tone: 'accent' },
+          { label: '08:55', value: '跟随更新 → 暂停云端更新', badge: '暂停更新', tone: 'warn' },
         ],
       },
-      { note: '最初下载时间只认最早一条成功事务。' },
+      {
+        title: '2026-12-20 · 2 条',
+        rows: [
+          { label: '18:30', value: '跟随更新 ← 独立预设', badge: '恢复更新', tone: 'accent' },
+          { label: '17:21', value: 'gitee#mu/mkpsupportease@feat/x → github#mu/mkpsupportease@feat/x', badge: '切换来源', tone: 'accent' },
+        ],
+      },
+      { note: '点记录展开详情：更新显示逐项采用/保持，复制与绑定显示来源、上游与 Git 分支。' },
     ],
     footer: ['关闭'],
   },

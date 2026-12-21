@@ -421,6 +421,7 @@ fn commit_fetch_via_tx(
             .clone()
             .or_else(|| identity.map(|i| i.key())),
         fetch_source: identity.map(|i| i.key()),
+        update_detail: None,
     };
     new_identity.append_transaction(tx);
     let ledger = runtime::source_ledger::make_download_entry(
