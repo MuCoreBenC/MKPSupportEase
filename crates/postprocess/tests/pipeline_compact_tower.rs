@@ -594,8 +594,8 @@ fn compact_rib_expansion_uses_compacted_tower_height() {
     );
 }
 
-/// 收集输出里每个 `;Support balcony step` 块：返回 (所在层 z, 该块正向挤出的最小 X)。
-fn support_balcony_steps(text: &str) -> Vec<(f64, f64)> {
+/// 收集每个 `;Support balcony step` 块：返回 (所在层 z, 正向挤出最小 X, 挤出段数)。
+fn support_balcony_steps(text: &str) -> Vec<(f64, f64, usize)> {
     let lines: Vec<&str> = text.lines().collect();
     let mut cur_z: Option<f64> = None;
     let mut out = Vec::new();
@@ -609,8 +609,12 @@ fn support_balcony_steps(text: &str) -> Vec<(f64, f64)> {
         }
         let Some(z) = cur_z else { continue };
         let mut min_x = f64::INFINITY;
-        for l in lines.iter().skip(i).take(12) {
+        let mut ext_moves = 0usize;
+        for l in lines.iter().skip(i + 1) {
             let t = l.trim();
+            if t == ";Support balcony step" || t.starts_with("G92 E") {
+                break;
+            }
             if t.starts_with("G1 X")
                 && t.contains('E')
                 && !t.contains("E-")
@@ -618,9 +622,10 @@ fn support_balcony_steps(text: &str) -> Vec<(f64, f64)> {
                 && let Ok(x) = tok[1..].parse::<f64>()
             {
                 min_x = min_x.min(x);
+                ext_moves += 1;
             }
         }
-        out.push((z, min_x));
+        out.push((z, min_x, ext_moves));
     }
     out
 }
@@ -643,16 +648,17 @@ fn support_balcony_builds_steps_and_wipes_on_top() {
 
     let steps = support_balcony_steps(&text);
     assert_eq!(steps.len(), 10);
-    // 第一组：层 0.2..1.0 的台阶最外 X 逐层外伸 0.6mm（89.4 → 87.0）。
-    let first: Vec<(f64, f64)> = steps
+    // 第一组：层 0.2..1.0 自下而上并排短线 1..5 条，逐层只多伸一条线宽（0.38mm）；
+    // 每条线挤出段数 = 1、3、5、7、9（含线间连接段）。
+    let first: Vec<(f64, f64, usize)> = steps
         .iter()
         .copied()
-        .filter(|(z, _)| *z <= 1.0001)
+        .filter(|(z, _, _)| *z <= 1.0001)
         .collect();
     assert_eq!(first.len(), 5, "第一组台阶 z=0.2..1.0：{steps:?}");
-    for (i, (z, min_x)) in first.iter().enumerate() {
+    for (i, (z, min_x, ext_moves)) in first.iter().enumerate() {
         let want_z = 0.2 * (i + 1) as f64;
-        let want_x = 89.4 - 0.6 * i as f64;
+        let want_x = 89.7 - 0.38 * i as f64;
         assert!(
             (*z - want_z).abs() < 1e-4,
             "第 {} 层台阶 z={z} 期望 {want_z}",
@@ -660,38 +666,38 @@ fn support_balcony_builds_steps_and_wipes_on_top() {
         );
         assert!(
             (min_x - want_x).abs() < 0.01,
-            "z={z} 台阶最外 X={min_x} 期望 {want_x}"
+            "z={z} 台阶最远线中心 X={min_x} 期望 {want_x}"
+        );
+        assert_eq!(
+            *ext_moves,
+            2 * (i + 1) - 1,
+            "z={z} 应有 {} 条并排短线",
+            i + 1
         );
     }
 
-    // 检查最底一层台阶块的前后文与状态恢复。
+    // 检查最底一层台阶块（1 条短线）的前后文与状态恢复。
     let at = text.find(";Support balcony step").expect("应有台阶");
-    let block: Vec<&str> = text[at..].lines().take(17).collect();
+    let block: Vec<&str> = text[at..].lines().take(16).collect();
     assert_eq!(block[0], ";Support balcony step");
     assert_eq!(block[1], "; FEATURE: Support body");
     assert_eq!(block[2], "G1 E-0.02000 F1800");
     assert_eq!(block[3], "G1 Z0.9 F9000.0");
-    assert_eq!(block[4], "G1 X90.35 Y92.19 F9000.0");
+    assert_eq!(block[4], "G1 X89.7 Y91.8 F9000.0");
     assert_eq!(block[5], "G1 Z0.2 F9000.0");
     assert_eq!(block[6], "G1 E0.02000 F1800");
-    assert!(block[7].starts_with("G1 X89.4 Y92.19 E"));
-    assert!(block[8].starts_with("G1 X89.4 Y92.61 E"));
-    assert!(block[9].starts_with("G1 X90.35 Y92.61 E"));
-    assert_eq!(block[10], "G1 E-0.02000 F1800");
-    assert_eq!(block[11], "G1 Z0.9 F9000.0");
-    assert_eq!(block[12], "G1 X62.0 Y50.0 F9000.0");
-    assert_eq!(block[13], "G1 Z0.2 F9000.0");
-    assert_eq!(block[14], "G1 E0.02000 F1800");
-    assert_eq!(block[15], "G92 E.5");
+    assert!(block[7].starts_with("G1 X89.7 Y93.0 E"));
+    assert_eq!(block[8], "G1 E-0.02000 F1800");
+    assert_eq!(block[9], "G1 Z0.9 F9000.0");
+    assert_eq!(block[10], "G1 X62.0 Y50.0 F9000.0");
+    assert_eq!(block[11], "G1 Z0.2 F9000.0");
+    assert_eq!(block[12], "G1 E0.02000 F1800");
+    assert_eq!(block[13], "G92 E.5");
     // 原支撑体特征行与走线不变。
-    assert_eq!(block[16], "; FEATURE: Support body");
-    assert_eq!(
-        text[at..].lines().nth(17),
-        Some("G1 X90 Y90"),
-        "原支撑体走线应紧跟在插入块后"
-    );
+    assert_eq!(block[14], "; FEATURE: Support body");
+    assert_eq!(block[15], "G1 X90 Y90");
 
-    // 顶层回擦：落在阳台顶上，从墙点外伸 3mm，挤出/小回抽/退回/抬 Z/E 还原。
+    // 顶层回擦：落在最顶层台阶（5 条线，外缘 2.03mm）顶上，不再伸 3mm。
     let at = text.find(";Support purge landing").expect("应有回擦");
     let block: Vec<&str> = text[at..].lines().take(11).collect();
     assert_eq!(
@@ -703,17 +709,17 @@ fn support_balcony_builds_steps_and_wipes_on_top() {
             "G1 X90.0 Y92.4 Z1.9",
             "G1 Z1.2",
             "G92 E0",
-            "G1 X87.0 Y92.4 E.04412 F12000.0",
+            "G1 X87.97 Y92.4 E.02985 F12000.0",
             "G1 E-0.02000 F1800",
             "G1 X90.0 Y92.4 F9000.0",
             "G1 Z1.9",
             "G92 E92",
         ],
-        "离塔层应在阳台顶上外伸 3mm 回擦：{block:?}"
+        "离塔层应在阳台顶上做短线回擦：{block:?}"
     );
     assert!(
-        ((90.0_f64 - 87.0).hypot(92.4 - 92.4) - 3.0).abs() < 0.01,
-        "顶层回擦外伸应约 3mm"
+        ((90.0_f64 - 87.97).hypot(92.4 - 92.4) - 2.03).abs() < 0.01,
+        "顶层回擦应贴最顶层台阶外缘（约 2.03mm）"
     );
     assert!(!block.iter().any(|l| l.contains("Support interface")));
 

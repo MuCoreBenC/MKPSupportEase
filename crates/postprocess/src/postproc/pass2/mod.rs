@@ -140,7 +140,8 @@ fn last_xy_from_recent(recent: &VecDeque<String>) -> Option<[f64; 2]> {
     None
 }
 
-/// 在某层 `; FEATURE: Support` 之前插入小阳台台阶：每层一个 U 形双线小平台，
+/// 在某层 `; FEATURE: Support` 之前插入小阳台台阶：每层沿支撑墙方向蛇形打印
+/// 1、2、3… 条并排短线（越上层条数越多、外伸越远，形成倒金字塔短台阶），
 /// 结束后回到原特征起点并恢复回抽/E 坐标，原行随后照原顺序写出。
 fn write_balcony_steps(ctx: &mut Ctx, steps: &[support_wipe::BalconyStep]) {
     if steps.is_empty() {
@@ -166,34 +167,47 @@ fn write_balcony_steps(ctx: &mut Ctx, steps: &[support_wipe::BalconyStep]) {
     ctx.write_line(&support_wipe::retract_line());
     ctx.write_line(&format!("G1 Z{} F{}", format_z(safe_z), travel_s));
     for step in steps {
-        let half = support_wipe::LINE_SPACING_MM * 0.5;
         let p = step.point;
         let n = step.normal;
         let t = step.tangent;
-        let at = |x: f64, y: f64| -> [f64; 2] {
-            [p[0] + n[0] * x + t[0] * y, p[1] + n[1] * x + t[1] * y]
+        let half_len = support_wipe::BALCONY_WIDTH_MM * 0.5;
+        let at = |dist: f64, side: f64| -> [f64; 2] {
+            [
+                p[0] + n[0] * dist + t[0] * side,
+                p[1] + n[1] * dist + t[1] * side,
+            ]
         };
-        let p0 = at(-support_wipe::INNER_OVERLAP_MM, -half);
-        let p1 = at(step.reach, -half);
-        let p2 = at(step.reach, half);
-        let p3 = at(-support_wipe::INNER_OVERLAP_MM, half);
-        let seg_len = |a: [f64; 2], b: [f64; 2]| (b[0] - a[0]).hypot(b[1] - a[1]);
-        let e1 = math_round(step.flow_per_mm * seg_len(p0, p1), 5);
-        let e2 = math_round(step.flow_per_mm * seg_len(p1, p2), 5);
-        let e3 = math_round(step.flow_per_mm * seg_len(p2, p3), 5);
+        let n_lines = step.line_count.max(1);
+        let mut path: Vec<[f64; 2]> = Vec::with_capacity(n_lines * 2);
+        for j in 0..n_lines {
+            let offset = support_wipe::WALL_ATTACH_MM + j as f64 * support_wipe::LINE_SPACING_MM;
+            if j % 2 == 0 {
+                path.push(at(offset, -half_len));
+                path.push(at(offset, half_len));
+            } else {
+                path.push(at(offset, half_len));
+                path.push(at(offset, -half_len));
+            }
+        }
+        let Some(&start) = path.first() else {
+            continue;
+        };
         ctx.write_line(&format!(
             "G1 X{} Y{} F{}",
-            crate::gcode::format_float(p0[0]),
-            crate::gcode::format_float(p0[1]),
+            crate::gcode::format_float(start[0]),
+            crate::gcode::format_float(start[1]),
             travel_s
         ));
         ctx.write_line(&format!("G1 Z{} F{}", format_z(step.layer_z), travel_s));
         ctx.write_line(&support_wipe::unretract_line());
-        for (next, e) in [(p1, e1), (p2, e2), (p3, e3)] {
+        for pair in path.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            let len = (b[0] - a[0]).hypot(b[1] - a[1]);
+            let e = math_round(step.flow_per_mm * len, 5);
             ctx.write_line(&format!(
                 "G1 X{} Y{} E{} F{}",
-                crate::gcode::format_float(next[0]),
-                crate::gcode::format_float(next[1]),
+                crate::gcode::format_float(b[0]),
+                crate::gcode::format_float(b[1]),
                 crate::gcode::format_e_value(e),
                 print_s
             ));
