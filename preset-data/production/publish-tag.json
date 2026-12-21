@@ -1,7 +1,7 @@
 {
   "tagSchema": 2,
   "catalogId": "support-ease",
-  "latestTag": "preset-v0.0.20.7",
+  "latestTag": "preset-v0.0.20.8",
   "entries": [
     {
       "tag": "preset-v0.0.1.0",
@@ -47,8 +47,13 @@
       "tag": "preset-v0.0.20.7",
       "contentDigest": "8a14f633e8944666b266709a6dcc8553e19686e16f7f164bf05eab7ef4b87898",
       "publishedAt": "2026-12-21T10:17:30Z"
+    },
+    {
+      "tag": "preset-v0.0.20.8",
+      "contentDigest": "b7bafc250df79019f3b246296f788666617e3883e17cd4b295820966a0bde805",
+      "publishedAt": "2026-12-21T17:35:16Z"
     }
   ],
-  "catalogHash": "8a14f633e8944666b266709a6dcc8553e19686e16f7f164bf05eab7ef4b87898",
-  "commitSha": "e73cc3fba5127c3061aa21a6202b485672905941"
+  "catalogHash": "b7bafc250df79019f3b246296f788666617e3883e17cd4b295820966a0bde805",
+  "commitSha": "a349b5a88df812cbe66bc051468cee0fe12d4593"
 }

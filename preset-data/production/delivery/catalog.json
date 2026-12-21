@@ -1,7 +1,7 @@
 {
   "catalogSchema": 1,
-  "revision": "fb10859092a32939",
-  "publishedAt": "2026-12-21T10:17:30Z",
+  "revision": "626f24e4f67b7e62",
+  "publishedAt": "2026-12-21T17:35:16Z",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -798,6 +798,20 @@
       "name": "设置菜单",
       "path": "guides/bambu-menu.rendered.frame.webp",
       "delivery": "download"
+    },
+    {
+      "id": "guide-reslice-plate-menu-dark",
+      "type": "guide",
+      "name": "展开打印板下拉菜单",
+      "path": "guides/reslice-plate-menu-dark.rendered.webp",
+      "delivery": "download"
+    },
+    {
+      "id": "guide-reslice-plate-switch-dark",
+      "type": "guide",
+      "name": "切到另一块打印板后按钮亮起",
+      "path": "guides/reslice-plate-switch-dark.rendered.webp",
+      "delivery": "download"
     }
   ],
   "groups": [
@@ -833,6 +847,20 @@
         },
         {
           "asset": "guide-bambu-devmode",
+          "role": "dark-mac"
+        }
+      ]
+    },
+    {
+      "id": "reslice",
+      "name": "重新切片引导",
+      "members": [
+        {
+          "asset": "guide-reslice-plate-menu-dark",
+          "role": "dark-mac"
+        },
+        {
+          "asset": "guide-reslice-plate-switch-dark",
           "role": "dark-mac"
         }
       ]
@@ -929,31 +957,54 @@
       "leadEn": "The parameters are saved, but the slicer does not know yet — re-slice once to apply them.",
       "leadJa": "パラメーターは保存されましたが、スライサーはまだ知りません。もう一度スライスしてください。",
       "leadTw": "參數已經寫進預設檔，但切片軟體不會自己知道 —— 要回它那邊重新切片一次。",
-      "note": "如果「切片」没反应或变灰，先切到另一块打印板，再切回来。",
-      "noteEn": "If “Slice” does nothing or is greyed out, switch to another plate and back.",
-      "noteJa": "「スライス」が反応しない・灰色の場合は、別のプレートに切り替えて戻ってください。",
-      "noteTw": "如果「切片」沒反應或變灰，先切到另一塊列印板，再切回來。",
+      "note": "每次在 MKP 改了参数，都要在 Bambu Studio 里动一下任意参数（比如切换打印板），「切片单盘」才会重新可用。",
+      "noteEn": "Every time you change parameters in MKP, change any setting in Bambu Studio (switching plates works) so “Slice plate” becomes available again.",
+      "noteJa": "MKP でパラメーターを変更するたびに、Bambu Studio でいずれかの設定を一度変更してください（プレートの切り替えで構いません）。「スライス」ボタンが再び有効になります。",
+      "noteTw": "每次在 MKP 改了參數，都要在 Bambu Studio 裡動一下任意參數（例如切換列印板），「切片單盤」才會重新可用。",
       "steps": [
         {
-          "text": "回到 Bambu Studio，打开同一个打印板",
-          "textEn": "Back in Bambu Studio, open the same plate",
-          "textJa": "Bambu Studio に戻り、同じプレートを開く",
-          "textTw": "回到 Bambu Studio，開啟同一個列印板"
+          "text": "点击打印板类型，展开下拉菜单",
+          "textEn": "Click the plate type to open its dropdown menu",
+          "textJa": "プレートタイプをクリックしてドロップダウンを開く",
+          "textTw": "點擊列印板類型，展開下拉選單"
         },
         {
-          "text": "在「工艺」里选你刚改过的那份参数",
-          "textEn": "In “Process”, pick the preset you just changed",
-          "textJa": "「プロセス」で変更したプリセットを選ぶ",
-          "textTw": "在「工藝」裡選你剛改過的那份參數"
+          "text": "点另一块打印板（当前是纹理 PEI 就点增稳低温），右上「切片单盘」会亮起",
+          "textEn": "Pick another plate (for Textured PEI, choose Cool Plate SuperTack) — “Slice plate” at top right lights up",
+          "textJa": "別のプレートを選ぶ（テクスチャ PEI なら低温安定化プレート）。右上の「スライス」ボタンが有効になります",
+          "textTw": "點另一塊列印板（目前是紋理 PEI 就點增穩低溫），右上「切片單盤」會亮起"
         },
         {
-          "text": "点「切片」，用新参数重新生成 G-code",
-          "textEn": "Click “Slice” to generate a new G-code with the new parameters",
-          "textJa": "「スライス」をクリックして新しい G-code を生成",
-          "textTw": "點「切片」，用新參數重新產生 G-code"
+          "text": "再点回原本的打印板（比如纹理 PEI）",
+          "textEn": "Select the original plate again (e.g. Textured PEI)",
+          "textJa": "元のプレート（例：テクスチャ PEI）に戻す",
+          "textTw": "再點回原本的列印板（例如紋理 PEI）"
+        },
+        {
+          "text": "点「切片单盘」重新切片",
+          "textEn": "Click “Slice plate” to slice again",
+          "textJa": "「スライス」をクリックして再スライス",
+          "textTw": "點「切片單盤」重新切片"
         }
       ],
-      "pages": []
+      "pages": [
+        {
+          "asset": "guide-reslice-plate-menu-dark",
+          "step": 1,
+          "caption": "打印板类型下拉菜单：展开后选另一块打印板（例：增稳低温打印板）",
+          "captionEn": "Plate type dropdown: open it and pick another plate (e.g. Cool Plate SuperTack)",
+          "captionJa": "プレートタイプのドロップダウン：開いて別のプレート（例：低温安定化プレート）を選ぶ",
+          "captionTw": "列印板類型下拉選單：展開後選另一塊列印板（例如增穩低溫）"
+        },
+        {
+          "asset": "guide-reslice-plate-switch-dark",
+          "step": 2,
+          "caption": "切到增稳低温打印板后，右上「切片单盘」按钮亮起",
+          "captionEn": "After switching to Cool Plate SuperTack, “Slice plate” at top right lights up",
+          "captionJa": "低温安定化プレートに切り替えると、右上の「スライス」ボタンが有効になります",
+          "captionTw": "切到增穩低溫列印板後，右上「切片單盤」按鈕亮起"
+        }
+      ]
     },
     {
       "id": "material",
@@ -989,7 +1040,9 @@
     "guide-bambu-menu": "data:image/webp;base64,UklGRtoDAABXRUJQVlA4TM4DAAAvFwAEEM1VICICHghgE90GAIDv7t295ulrZQYEA5BsrEuS9o0CAAAAAAAAAAAAAAAAAAAAAABgk2hHN7M22dqsaZr3Xu7u3r1391/TMQAAD8QwiJICAOD8v39m3iaqtrvLBQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGyck6yycEXte78HArtFKQIAcP7fd+5rUiwZ+wAACxNIAQAAAAAAAAAAAAAAAAAAAAAAAIYlkQAWzG7Iksr07vk9EAMeuhEAgPP//iingFlTAAAAgAEAAMAAGBbAkAEAeQoAAAAAFAQUAAAAGIA8AMBwc55xfwLBQhHNHxnODAECRApQAF5AECA0QIBIMVv558tB8p8hBM6DjZfzU799PvX75albvNy6FVu32ZY22WwXyzZd1c6XbbKWNpujjdfSpmtp07G08bx4n4yLt4HxInBmiCjD07tTv5692z6ma34WY/ZipBczfTbTx5N+Numfpv3jpH8Y1Uej+vtRfZTqcThGH47xOUp9DFKvEk8MQSF9OG1Szzf1+vt2fdlcby5P1339e11r+XOt2+ta17/Wuvr9s65u+3r9d1fn/2b9cp91cZ91ft/qYv++XN3Pl8X9fF13PndyIiQKtpPJn4r09kP641ecvN6W/OVQxOW+iMtDyb4/lNPLfem/3JU3r4ci325KU4o6KKYpoSmyKaIJq7XtICQgAkGHnKn69CfWX57j9vwU94/HuH86xsPXYzx8+x1/nh9j/fwS9v3/4AzBSFQkDMkQJfIqI44AxEC22I2p+vju+fxm+/CmfHxVPr3aPfyzO5/sPp/UH/6y2ydGsopQQhX7hpw4ASKBC0xKlyLm4ngtemuRrgFzCEM8TY5NPr9IG96WHI3trWmwSkScAAeCIJIoG+LRPqVSHFHA047m2dv1IR0bkDgi3TcoAIgYAA4UIeoiQy7wQQgoQOGpPQZ9XOpaBJxO9efQi5hAAfiHAYkmCHQcnIAERMGi3XfK/1dchyAc2KHQIGANwAGCQ9bwzDpmPUyDNDHdINuQbUltpDKyYzYhnyU3Te5DhpCAV8RMJI8iD7pQUEENDRGlJCiFLMKQH4phiiIKIAkkIFJzuGaPFruT1TRLcamwdFm2WZDlsXyzvCwtax+WkqWPrFr2rd5L7B4HgJAe349yX8jtxtx+6O2njJUeq2YsZfySMdfj2hzfZFy1x217LNtjKeMuc/ue3r6atzvz3so3IQGEo8WXkofC1JhGZrR6RiNzj6kwtUwl08i0Mo1Mg6ll1vJo8EU4ABFI4Bf4Af7+F/gBfoEEAA==",
     "guide-bambu-script": "data:image/webp;base64,UklGRhQDAABXRUJQVlA4TAcDAAAvF0ADEM1VICICHgiAEtsKAIB3d8kll+233Vptl67dOh0DAAAAAAAAAAAAAAAAAAAAAAAAAABC6WY2VrW2kq6Vr12SXO7eu3YAAOCBFCVACgAAnP/7s3tckiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABA1F7tfA8ENI1SAADg/OfbfZdLFQgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABA3L1/dzyQoiSwEQCA838foAC9AQAoAA4AAOAggAEAAADABgAoAAAAAMABAAAFBgUAgAAAZCej4e/k+v/XvvaPPh/y51MtIAIAAQAFBFQB/HEI/g6xsmfTR732+B82X6MXj9n3q+9/7h7WHiYdt3rS6qe1p2s/1B4vHUvHpS8j6fFtz653v/y++vl19+P6uMaXxcfh7etz9fVXu8+faj3edZNT0aY6TXXT1UuX66VqoGqQrstAVXeuku/fBR+/JZ+fFUx/CvmAwk5HP66Yo1P1I00rhLBUvHT8dIJ0VDqRjporKh01HZWOUgmPK8FckceVIB0vHQ5OENaQpLofKXWqSQgBBGsM4kyIrSGErxFrWBJewxHHkjAAcBx8ADABCg4ACEXiP5xzKEGIEK5WThWqkgUDAA988Hfxiipe8YABgqA+xXRH/4CAgw99mFqtlVx5AQMACwbESlZ+QgBUFDTgMIHggDCBAYGkfnAb8QAqAAiQDBRnq6cg2MoAFbY6JbbVWtmIg4L3ohVC1li07Bq2oAX7X1AAoNBQVmVXFZgAAhm0q06i19WFDoUBUh0cJ/aJfKKYoicIAIzI7eZmC7O/dk92dXehri8byYZlRbIeVmGDqaWpbZJtwl5MWDxrAYCLfCMv4o24DnCRV3cu4hLuGXBZvYBLuLh7Tb263ppvzdvgTViUFyS/Vo3FnEvMgbOLk/ZM2pmU41I7LuVke2Z7n/neM6s9s+zOsjObzm/JV82fn/qd8WR4Zjhubc+bOYvumZuTmJP0Pi7pOS7pfRJz5ofnNXveZ89n5/lhz5f5PvIHAA==",
     "guide-open-with-dark": "data:image/webp;base64,UklGRnoDAABXRUJQVlA4TG4DAAAvE8AFEM1VICICHggMFxsHAIDv30uWXJqkvXXHxtbNAFhv25gNAAAAAAAAAAAAAAAAAAAAAAAA2xgAju06tt7lrtvlJU2Tvv+lSQAA8ECKgiA3AADO//3Zm3SPJK1CAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFACCKoXe5m7/R5IURDkBgDA+b8/e7fphSNQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKBARAsNl52Z74EYcDERAACc//dfc8cAACBg8AQwDQAAAAAAAAAgAAAAD0DQAIwAAAgA4A4iDlEYVURavYQAEETAjAZAgQm8oXjgISTqeGuTbbud+1nmnd2cLqNL6XwanU+1S3WZ0sbaCDUEgCCqaNO8/rlXH1+/8md/8qfbZ/7SmT+keT12vszO79L8XvM6zW/TvE7zq1g9jgYqCC+nn+DsPPnWxo9zEXhP0eVMYaQzTQkpjhRqMpqCSD7SRZK2AXPhB8JrVJzq8//j+83t+RXkd8TXjzjLiEXEkphVNMR9xI6whMZX2HwLtVJBAGEmUiUaz0ooUSfxQNwRO8ISLeEI3xEPsBHaVsIM9GjcJr4NitSN+hu28EWiARAo2tK2NAlwUlhsi8UBLY7ocFQK0GsgSAucXMKVOGGgEEylgEFaBovWRckgABMNYNAECsywRAoBGCPASOFUhQamCMBYWmCQlnlurjTY4V/QFhijwElDuJaXf/96+vFP/vVyfkz5MWX3JT8u+TFlx2V2XJJjSo5Lcp+CR2kCnDRhntvy33+Lr5eLtawey2otq7W9WMvztT1Z22It2XOb36dobdLSADzFjdi/P9jfT93LKUiYxHEedB7MPETzkM0hvQy6Hf6/HJo5aEIK6MO15J/f7PdWjLhp/en2aw5X+03/c7+7vt7d/bgp97v2MqBAT6Kdh+s/T7dvv1QjylCOoRY1rCqDr9AGaRGkgF5abuRT/noU8/6G/W5/PdXXk9sCIKR4gRQETYEP6JV3J5cq49+OcX40xphsY3QyNozjhvNe/zu5KG8ABaYDh9+n/nuz/tpsfpz6K+k3Tb/p6IeNbDay3jb9gQNMUDw8lVPN7l62BUMhQ1lD1QxVDUPVDFWz3ctOOcETiocJ7nBU9sqf8jtR/pQ9HOEOExQABV7wgBtc4TKBK9zgAS8oAA==",
-    "guide-open-with-light": "data:image/webp;base64,UklGRooDAABXRUJQVlA4TH0DAAAvE8AFEM1VICICHgjwG+UEAIDf/3t779y7t8vttCWzYgHrHbKqCgAAAAAALRABSMTWHbQxAQAAAAAAMGeiLJ0t0C4pOVfv9rW77nvf7//u3Q4AgAdSoAQpAABw/u/P3M7ZXUmXAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQCCAgFDN3s413wMxXIJVAQA4/+/M7JtNi54AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIBE6Eq5szO/B2KgBjUAAHD+33tKAAAEJAB+syMAAAAAAAAAAAIALQDoBwAAANgGAIAAMFAc2wYOWNmulyAAIQCTEiEARpEMYA6U5wGQAlSIiNWGbLdqnlN7SHMPrcyQMtxlKFOGLZ432EashACEkJQ3w+bZc/adp5/Tfnz1w+O7v5+7H0jv0N/S9+i79A5d25xesl9nA1IINWHZZP30rN2T3p+2819r1dFSWku1e7Rt2gPaY9ojmj7k6T67JuuApRAESMMq7rXA/SWtt/jRXrNfWn4nf5EjMiKvkXUyJkhOWJAVSAIAgZS5xH8EKmpRUY+KJrFCJEREBIQQhkgQE0KCAAoSU0VKE4rVjLWMNayiiQoAFYSIIARQLiGChtAASwggAGYEUBroOMOB8FCiBK7m+IsBLDwEgGAGqAAoCckALAawIIDFkiFRAsSoZHgQADEDFAlQMor/32RGlNSTZIbMwAzMjRmYW8EZEMAMUfJzGX58uPz8dPHzZ3hMoz5lx1PWn7I+jfrN9sn2m+3Tvz5Nxw0CKN1jGX8/2N9fv8dyPpbzsX17bP3H9nPcBmP7M5ZsLNl9ujwXAlGAQmoxL5fp23++DQ6+EFwaLF2+dOOlu2iNbZ1ph/r1UG0HATKAwo9t+vWQ/E2NUq7jxoxb18OdddjcTpvbcHsd1vfTynaK1yFsHRSgQEbQusb7u+XbpVqa5VC12qoaKg6VSCVULapqmQoDKQUKUAgAKfWovF6V3y5mGyr7qbqfTGkIRYYSyABIkQcgIDw1ZPpc6+O0tuuHSxuPahtPSo29qLHHqF+iRu0xao/rCR9DJk8RpMh/n8u71F9zeMPLK44vOO5wnNvh5TmHNr3PhfyTAkXmCdNXzh95/8SrHvPW5a3s8qpd3s84T5jIDAoAM7mRyfHj+HZ8OT7nHF+Ob8cPmcgNzEABZvJH7uR3AbmTPzADCgA="
+    "guide-open-with-light": "data:image/webp;base64,UklGRooDAABXRUJQVlA4TH0DAAAvE8AFEM1VICICHgjwG+UEAIDf/3t779y7t8vttCWzYgHrHbKqCgAAAAAALRABSMTWHbQxAQAAAAAAMGeiLJ0t0C4pOVfv9rW77nvf7//u3Q4AgAdSoAQpAABw/u/P3M7ZXUmXAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQCCAgFDN3s413wMxXIJVAQA4/+/M7JtNi54AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIBE6Eq5szO/B2KgBjUAAHD+33tKAAAEJAB+syMAAAAAAAAAAAIALQDoBwAAANgGAIAAMFAc2wYOWNmulyAAIQCTEiEARpEMYA6U5wGQAlSIiNWGbLdqnlN7SHMPrcyQMtxlKFOGLZ432EashACEkJQ3w+bZc/adp5/Tfnz1w+O7v5+7H0jv0N/S9+i79A5d25xesl9nA1IINWHZZP30rN2T3p+2819r1dFSWku1e7Rt2gPaY9ojmj7k6T67JuuApRAESMMq7rXA/SWtt/jRXrNfWn4nf5EjMiKvkXUyJkhOWJAVSAIAgZS5xH8EKmpRUY+KJrFCJEREBIQQhkgQE0KCAAoSU0VKE4rVjLWMNayiiQoAFYSIIARQLiGChtAASwggAGYEUBroOMOB8FCiBK7m+IsBLDwEgGAGqAAoCckALAawIIDFkiFRAsSoZHgQADEDFAlQMor/32RGlNSTZIbMwAzMjRmYW8EZEMAMUfJzGX58uPz8dPHzZ3hMoz5lx1PWn7I+jfrN9sn2m+3Tvz5Nxw0CKN1jGX8/2N9fv8dyPpbzsX17bP3H9nPcBmP7M5ZsLNl9ujwXAlGAQmoxL5fp23++DQ6+EFwaLF2+dOOlu2iNbZ1ph/r1UG0HATKAwo9t+vWQ/E2NUq7jxoxb18OdddjcTpvbcHsd1vfTynaK1yFsHRSgQEbQusb7u+XbpVqa5VC12qoaKg6VSCVULapqmQoDKQUKUAgAKfWovF6V3y5mGyr7qbqfTGkIRYYSyABIkQcgIDw1ZPpc6+O0tuuHSxuPahtPSo29qLHHqF+iRu0xao/rCR9DJk8RpMh/n8u71F9zeMPLK44vOO5wnNvh5TmHNr3PhfyTAkXmCdNXzh95/8SrHvPW5a3s8qpd3s84T5jIDAoAM7mRyfHj+HZ8OT7nHF+Ob8cPmcgNzEABZvJH7uR3AbmTPzADCgA=",
+    "guide-reslice-plate-menu-dark": "data:image/webp;base64,UklGRnYDAABXRUJQVlA4TGoDAAAvF0AEEM1VICICHgjQEuQGAID3/8zOzN0md3eXk1UASotSCgCgAAAAAAAAAAAAAAAAAAAAAAAAUhRQTSKxaeqyZmf//PmbUgAAPBD8LrgNAIDz//2/d7ncJWubURW1AoMZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMYKlWYJ1+otd+97fw8Efw1uAwDg/H//9+7uIkka17ZjAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABgNgW7OmvUgv3/f+kd93N53KxanLGv7+PXx+v5X4+fw8fd83qUKwm6KCx4TVCkvra8duttrj5SvVruDmo5UnUeitb89rN93D3DbpLXFlru2E2KVUczVoLmtlLuDOdawelrqtXFLaJJZmLXfT+Pv0+9dLvt+DGGp8q8PXGp8yPzj25I48RvbDjP0BCvRzOS5/Xt4uP16zvQSsetvN9y9P6VjdrgcRYGd9Vn2RPzoG8qw8E2fyRnmjOJE7RBJum/+6O8zGDIvZ4/205HlHwC6CYi2I4D9CJHX/t/7tny+p0hzhln77vrqpuIWtXeZN8vGMn0xRueXh580tD9gAQwCTCEiirE54waAlyjBKlxKqeC303JVsqtUtvb2n1z90/arNAoILCCgYwCYT0RZZPzwcl6fD4e8wlXHicaJ+IGFYNvH8dP71/PzwcBxjGInR+eJcXxmqBYmhgYKZGixFSwmJqBEmEVSQLss4Td92091h2u8n5ilPpZ7nes55rG2E3WNQlM3VZi51VRCcsUDFCmYMAdvhNv/crMfXxqvhADYVpKyMt9bP39iEj0jEHq7RBnmJkAMDAbOwBtG9tsCHK+/cXVBWU4OZ1OcuZBh9EEUIqyy4geIKApXicvPlwZ9T+mNeu261Qm01iihX2rL1Zcy5Yy615lJZXjCAYfVs583vof8Vc3UfRc0WQRjCoIHBZg2XWTLmjHXJsAxYbPcwWANKGnJ7K/UltLhaarfUIX2we9sDDBqZIEQNa5hNzd4QmFSkBVVkGil/cP7cMZ7sIzrBCR3RXkoSQg0ABACghioYKIzoh7jDjw1Oou0B22x91JAIhtjgiLrfBWimYQBhwDtsgQu8irK07vqZ/n3E6zVeru9hWpFF0IY5Py4Cig2ADRgiOMzAtg91ws/3cP6/OV22p8u/eP2ktTHmEFUD",
+    "guide-reslice-plate-switch-dark": "data:image/webp;base64,UklGRggDAABXRUJQVlA4TPwCAAAvF0AEEM1VICICHgjQEuQGAID3/8zcbi69u+zGuZYCoRQAAIACAAAAAAAAAAAAAAAAAAAAAIBCkYIGKWkvaS6b2Z35//9ZCgAAD8QwinYCAOD8v//ce9/2ErZRGAkgMQEAAAAAAAAAAAAAAAAAAAAAAAAAACCgICBqmvd65/weiFEXLAUAwPl/57+zPbbtxYagpQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSQVRPM/dEfnv3R//sMD6kuU8/fg5//77u6+fz6/T07CVJxBFSi+Tq9d/X799pnnYc0/1x/nAvjy82Et5efLuXsZZJL5dddrruftmavTmunDonGc2QGc2H/ckenndjfbpep+s+Tsc6NpcZ6ciSR359+vT95e3H1y/T4wvM7Zwvc93dcndbH5u9tTPb+9u/z58fXr7ef/v2+OVtebrbWMjktqacXfeZ7w67W3KaOLKpuNKPazN234aEgmkY0eOQ09F8GwgqKJdXLIogqVgp5VQbL2SoGlhJAbVgjdvSZEnKGNmXJymkndb27NiGhl3h+j++PcL1RIH/U8SgBHChrGo1yabjSsfFt0f/61f/8wf9/i1rVyksFFQdQNXJVlKCMXlk2hbG9NvExEWTcjqePn58eH59fHj/d+SsZ9qzvogAGEPBqlKjouqtJ4y2ss1yvr2/v+npCGGqiBYWFHCtsGme4XZiXaJCiaw1BMNpnuzjs95wYwdcHFeQs7rLef32wDFxTG8O7KTPpIIwKMGrCmgFAzgqYMo171Pvn+LQxWZU06qG0oTaVpx3fvPCmxhQYKDCdpa7Xs5r3s3bbnnbOS3qKVpvnQaEiwgACZXj3bT21f8Jcy1z5jmtzPE5aIhUAU5CGjeJjj0DbWgPdBouZ/z3yIaEFl+8pdVYDDTzmryJjTkwysBY68itDtUdh5zfGYAAEBPBULmYP/LEc4dnOpJoUpJWpWYSaRvf1wYrU0AKVrTKQmZpRR3QnBUgAa2i6kAdpiMowxqTNGJRFQoasYLVAQ=="
   },
   "bundles": [
     {
@@ -8826,6 +8879,28 @@
       "versionId": "",
       "sha256": "a4431d818e5593d39e11eeef9c90bd61465d4949d36da066631666f69f9f20f9",
       "size": 159052
+    },
+    {
+      "kind": "guide",
+      "fileName": "reslice-plate-menu-dark.rendered.webp",
+      "path": "assets/guides/reslice-plate-menu-dark.rendered.webp",
+      "remotePath": "presets/assets/guides/reslice-plate-menu-dark.rendered.webp",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "d74b5b74c4e69687f7cd7abd3d061afad4c3c87cf07be1550684220d7707c5dd",
+      "size": 377670
+    },
+    {
+      "kind": "guide",
+      "fileName": "reslice-plate-switch-dark.rendered.webp",
+      "path": "assets/guides/reslice-plate-switch-dark.rendered.webp",
+      "remotePath": "presets/assets/guides/reslice-plate-switch-dark.rendered.webp",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "cf1b34b27470c1e8ea2939ff6af1640cb61c9a9236c81c61fb58811802f1ddc4",
+      "size": 287214
     }
   ],
   "generatedAtByFile": {
@@ -9947,6 +10022,134 @@
       "sha256": "7faf1151601f441390e8d52606025a59c64cdc89ad1a278682c22bac2533abfe",
       "status": "active",
       "publishedAt": "2026-12-21T10:17:30Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1/STANDARD",
+      "tag": "preset-v0.0.20.8",
+      "commitSha": "a349b5a88df812cbe66bc051468cee0fe12d4593",
+      "version": "0.0.20.8",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.6"
+      },
+      "sha256": "ffce0494c222c0809e1a8a724ddecc06e34c093887b8ca9f9a1a6895309ae807",
+      "status": "active",
+      "publishedAt": "2026-12-21T17:35:16Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1/FAST260326",
+      "tag": "preset-v0.0.20.8",
+      "commitSha": "a349b5a88df812cbe66bc051468cee0fe12d4593",
+      "version": "0.0.20.8",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.6"
+      },
+      "sha256": "c212d5d5fe54e2066ce433035aa4a6f93551f3c0d195943c24d5b59e96727b33",
+      "status": "active",
+      "publishedAt": "2026-12-21T17:35:16Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1/FAST261111",
+      "tag": "preset-v0.0.20.8",
+      "commitSha": "a349b5a88df812cbe66bc051468cee0fe12d4593",
+      "version": "0.0.20.8",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.6"
+      },
+      "sha256": "c202c418698062b05746d5c9232bc3353a8171e20298c81dbc293ad6dba5a5ec",
+      "status": "active",
+      "publishedAt": "2026-12-21T17:35:16Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/STANDARD",
+      "tag": "preset-v0.0.20.8",
+      "commitSha": "a349b5a88df812cbe66bc051468cee0fe12d4593",
+      "version": "0.0.20.8",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.6"
+      },
+      "sha256": "dcf5e93aa0add73b8d3b8525498033803e14f82eb420a70dee9f9d9435f45992",
+      "status": "active",
+      "publishedAt": "2026-12-21T17:35:16Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/FAST260326",
+      "tag": "preset-v0.0.20.8",
+      "commitSha": "a349b5a88df812cbe66bc051468cee0fe12d4593",
+      "version": "0.0.20.8",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.6"
+      },
+      "sha256": "7664d78903af18f3c77ccba4abfcf0dd6d02d192cc74c9834531119dab77ff1f",
+      "status": "active",
+      "publishedAt": "2026-12-21T17:35:16Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "A1_MINI/FAST261111",
+      "tag": "preset-v0.0.20.8",
+      "commitSha": "a349b5a88df812cbe66bc051468cee0fe12d4593",
+      "version": "0.0.20.8",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.6"
+      },
+      "sha256": "f7e59fe7cbb866a7bbd86edc7e8db3390830afb7419318ae4f846aa626d9f903",
+      "status": "active",
+      "publishedAt": "2026-12-21T17:35:16Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "P1S/LITE",
+      "tag": "preset-v0.0.20.8",
+      "commitSha": "a349b5a88df812cbe66bc051468cee0fe12d4593",
+      "version": "0.0.20.8",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.6"
+      },
+      "sha256": "1371b733f8688e37ede8866dbe4713b8cd536c16c24c8bcfb586d84341851033",
+      "status": "active",
+      "publishedAt": "2026-12-21T17:35:16Z"
+    },
+    {
+      "assetKind": "mkp",
+      "assetKey": "X1C/LITE",
+      "tag": "preset-v0.0.20.8",
+      "commitSha": "a349b5a88df812cbe66bc051468cee0fe12d4593",
+      "version": "0.0.20.8",
+      "baseClientVersion": "0.0.20",
+      "compatibility": {
+        "schemaVersion": 2,
+        "requiredCapabilities": [],
+        "clientVersionHint": "0.0.6"
+      },
+      "sha256": "0adafc4f1fbf2bf727171130105121ea89421922e78a8186b1a13f07b4445566",
+      "status": "active",
+      "publishedAt": "2026-12-21T17:35:16Z"
     }
   ],
   "compatibilityRules": [

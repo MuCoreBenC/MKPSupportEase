@@ -1,7 +1,7 @@
 {
   "manifestVersion": 3,
-  "channel": "production",
-  "updated": null,
+  "channel": "stable",
+  "updated": "2026-12-21T17:35:16Z",
   "minimumClient": "0.0.6",
   "version": "",
   "assets": [
@@ -283,6 +283,24 @@
       "relativePath": "assets/guides/bambu-menu.rendered.frame.webp",
       "sha256": "a4431d818e5593d39e11eeef9c90bd61465d4949d36da066631666f69f9f20f9",
       "size": 159052
+    },
+    {
+      "id": "guide-reslice-plate-menu-dark",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "reslice-plate-menu-dark.rendered.webp",
+      "relativePath": "assets/guides/reslice-plate-menu-dark.rendered.webp",
+      "sha256": "d74b5b74c4e69687f7cd7abd3d061afad4c3c87cf07be1550684220d7707c5dd",
+      "size": 377670
+    },
+    {
+      "id": "guide-reslice-plate-switch-dark",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "reslice-plate-switch-dark.rendered.webp",
+      "relativePath": "assets/guides/reslice-plate-switch-dark.rendered.webp",
+      "sha256": "cf1b34b27470c1e8ea2939ff6af1640cb61c9a9236c81c61fb58811802f1ddc4",
+      "size": 287214
     }
   ]
 }
