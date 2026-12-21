@@ -1,9 +1,9 @@
 /*
- * 无稀疏层碰撞图示 · 俯视图（热床 SVG 底）。
+ * 无稀疏层碰撞图示 · 顶视轮廓图（热床 SVG 底）。
  *
- * 复用项目已有的 `Plate` 轮廓与配色：板绿底、余量环、塔琥珀、模型灰、碰撞红；
- * 无板规格时退回圆角矩形热床。几何全部来自 `CompactTowerCollisionFacts`
- * （机器坐标 → `bedPt()` 这一个出口换到板坐标）。
+ * 只画热床板、塔与模型轮廓、蓝色长方形工具头范围、虚线 X 轴横杆（杆的宽度×长度，
+ * 以及它在 Y 向的移动范围）、碰撞红区，以及喷嘴点和笔尖点（相差偏移值）。
+ * 不再画机身底座/立柱/电机；旧归档缺 `headLayers` 退回旧 `bodyRing` 轮廓。
  */
 import { useId } from 'react'
 import type {
@@ -15,17 +15,40 @@ import type {
 } from '../../api'
 import TowerCoreSvg from '../params/TowerCoreSvg'
 import { useT } from '../../i18n'
-import { resolveTowerLook, shiftOf } from './compactTower'
+import {
+  headLayersOf,
+  primaryToolheadLayer,
+  resolveTowerLook,
+  shiftOf,
+  sweepRectOf,
+  type LayerRect,
+} from './compactTower'
+import { rodGeometryOf, touchPointsOf } from './orthoView'
 import s from './CompactTowerBoards.module.css'
 
 type Pt = [number, number]
-type Box = { xMin: number; xMax: number; yMin: number; yMax: number }
+type Box = LayerRect
 
 function boxOf(b: ReportBox4 | undefined): Box | null {
   if (b === undefined) return null
   const { xMin, xMax, yMin, yMax } = b
   if (xMin === undefined || xMax === undefined || yMin === undefined || yMax === undefined) {
     return null
+  }
+  return { xMin, xMax, yMin, yMax }
+}
+
+function boundsOfPoly(pts: readonly Pt[]): Box | null {
+  if (pts.length === 0) return null
+  let xMin = Infinity
+  let xMax = -Infinity
+  let yMin = Infinity
+  let yMax = -Infinity
+  for (const [x, y] of pts) {
+    if (x < xMin) xMin = x
+    if (x > xMax) xMax = x
+    if (y < yMin) yMin = y
+    if (y > yMax) yMax = y
   }
   return { xMin, xMax, yMin, yMax }
 }
@@ -96,8 +119,7 @@ export default function CompactTowerTopView({
   const clipId = `compact-top-bed-${useId().replace(/:/g, '')}`
   const printable = boxOf(facts.printable)
   const towerBox = boxOf(facts.towerBbox)
-  const rodBand = boxOf(facts.rodBand)
-  if (printable === null || towerBox === null || rodBand === null) return null
+  if (printable === null || towerBox === null) return null
   const bedW = Math.max(1, printable.xMax - printable.xMin)
   const bedH = Math.max(1, printable.yMax - printable.yMin)
   const frame = plate !== null ? plate.frame : { x: 0, y: 0, w: bedW, h: bedH }
@@ -129,7 +151,32 @@ export default function CompactTowerTopView({
   const vbOffset = -expand * vm - vbGuard
   const vbSize = TOWER_CORE_PX + expand * vm * 2 + vbGuard * 2
 
-  /* 挪塔 / 建议塔位：几何事实是「原塔位」算出来的，新位置按位移平移画虚框 */
+  /* 工具头范围：分层表主工具头档（导风罩）；旧归档退回旧 bodyRing。 */
+  const layers = headLayersOf(facts)
+  const primary = primaryToolheadLayer(layers)
+  const primaryRect = primary !== null ? sweepRectOf(primary) : null
+  const legacyBodyRect = boundsOfPoly(facts.bodyRing)
+  const headRect = layers.length > 0 ? primaryRect : legacyBodyRect
+
+  /* X 轴横杆：虚线画杆自身（宽度×长度）与 Y 向移动范围的两个极端位置 */
+  const rod = rodGeometryOf(facts, 'x')
+  const rodX0 = rod.barH[0]
+  const rodX1 = rod.barH[1]
+  const rodBars = [rod.lowH, rod.highH].filter((b): b is [number, number] => b !== null)
+  const rodRangeTop = Math.max(...rodBars.map((b) => b[1]))
+  const rodRangeBottom = Math.min(...rodBars.map((b) => b[0]))
+
+  /* 喷嘴点 / 笔尖点（差一个偏移值） */
+  const touch = touchPointsOf(facts)
+  const nozzlePt = bedPt(touch.nozzle[0], touch.nozzle[1])
+  const penPt = bedPt(touch.pen[0], touch.pen[1])
+
+  const clampLabelX = (x: number) => {
+    const pad = 4
+    return Math.min(Math.max(x, printableRect.x + pad), printableRect.x + printableRect.w - pad)
+  }
+
+  /* 挪塔 / 建议塔位 */
   const relocDelta =
     relocation != null ? shiftOf([relocation.from[0], relocation.from[1]], relocation.to) : null
   const candDelta = shiftOf([towerBox.xMin, towerBox.yMin], candidate)
@@ -150,7 +197,31 @@ export default function CompactTowerTopView({
     newCenterScreen !== null ? arrowOf(oldCenterScreen, newCenterScreen) : null
   const candArrow =
     candCenterScreen !== null ? arrowOf(oldCenterScreen, candCenterScreen) : null
-  const dotR = Math.max(1.2, bedW / 140)
+
+  const renderHeadBox = () => {
+    if (headRect === null) return null
+    const r = boxRect(headRect)
+    if (r.w <= 0 || r.h <= 0) return null
+    const ly = Math.min(
+      Math.max(printableRect.y + 10, r.y + 11),
+      printableRect.y + printableRect.h - 4,
+    )
+    return (
+      <g>
+        <rect className={s.headRange} x={r.x} y={r.y} width={r.w} height={r.h} rx={2} />
+        <text
+          className={s.svgLabel}
+          x={clampLabelX(r.x + r.w - 3)}
+          y={ly}
+          textAnchor="end"
+        >
+          {tr('compact.top.toolheadRange', {
+            h: (primary?.fromZ ?? facts.clearance.nozzleHeight ?? 4).toFixed(1),
+          })}
+        </text>
+      </g>
+    )
+  }
 
   return (
     <svg
@@ -222,39 +293,66 @@ export default function CompactTowerTopView({
         })}
       </g>
 
-      {/* X 杆扫掠带：低饱和青蓝半透明 */}
-      {(() => {
-        const r = boxRect(rodBand)
-        return (
-          <rect className={s.rodBand} x={r.x} y={r.y} width={r.w} height={r.h} />
-        )
-      })()}
+      {/* X 轴横杆：两端的杆位（宽×长）用虚线画，连线表示 Y 向移动范围 */}
+      <g>
+        {rodBars.map((b, i) => {
+          const r = boxRect({ xMin: rodX0, xMax: rodX1, yMin: b[0], yMax: b[1] })
+          return (
+            <rect
+              key={`rod${i}`}
+              className={s.rodBar}
+              x={r.x}
+              y={r.y}
+              width={r.w}
+              height={r.h}
+              rx={1}
+            />
+          )
+        })}
+        {rodRangeTop > rodRangeBottom &&
+          [rodX0, rodX1].map((x, i) => {
+            const [x0, yTop] = bedPt(x, rodRangeTop)
+            const [, yBot] = bedPt(x, rodRangeBottom)
+            return (
+              <line
+                key={`rodspan${i}`}
+                className={s.rodSweep}
+                x1={x0}
+                y1={yTop}
+                x2={x0}
+                y2={yBot}
+              />
+            )
+          })}
+        <text
+          className={s.svgLabelRod}
+          x={clampLabelX(printableRect.x + printableRect.w - 4)}
+          y={Math.max(8, bedPt(rodX0, rodRangeTop)[1] - 3)}
+          textAnchor="end"
+        >
+          {tr('compact.ortho.rodLabel')}
+        </text>
+      </g>
 
       {/* 模型真实轮廓（中性灰） */}
       {facts.modelPolygons.map((poly, i) => (
         <path key={`m${i}`} className={s.model} d={polyPath(poly as Pt[], bedPt)} />
       ))}
 
-      {/* 越界模型区（碰撞红） */}
+      {/* 越界模型区（碰撞红：实线描边 + 淡红填充） */}
       {facts.offenders.map((o, i) => (
         <path key={`o${i}`} className={s.offender} d={polyPath(o.outline as Pt[], bedPt)} />
       ))}
 
-      {/* 净空圈：工具头外圈（虚线）与喷嘴内圈 */}
-      {facts.bodyRing.length > 0 && (
-        <path className={s.bodyRing} d={polyPath(facts.bodyRing, bedPt)} />
-      )}
-      {facts.nozzleRing.length > 0 && (
-        <path className={s.nozzleRing} d={polyPath(facts.nozzleRing, bedPt)} />
-      )}
+      {/* 工具头范围：蓝色长方形 */}
+      {renderHeadBox()}
 
-      {/* 塔足迹（含螺旋包络）与判据框 */}
+      {/* 塔足迹与真实塔形 */}
       {facts.towerHull.length > 0 && (
         <path className={s.hull} d={polyPath(facts.towerHull, bedPt)} />
       )}
       <rect className={s.towerBox} x={tower.x} y={tower.y} width={tower.w} height={tower.h} />
 
-      {/* 真实塔形：有快照塔形参数走 TowerCoreSvg，拿不到就留琥珀矩形 */}
       {look !== null ? (
         <svg
           x={tower.x}
@@ -289,7 +387,50 @@ export default function CompactTowerTopView({
         />
       )}
 
-      {/* 挪塔：新塔位虚框 + 旧→新箭头 */}
+      {/* 喷嘴点 / 笔尖点 + 偏移标注 */}
+      <g>
+        {touch.offset > 0 && (
+          <>
+            <line
+              className={s.offsetDim}
+              x1={nozzlePt[0]}
+              y1={nozzlePt[1]}
+              x2={penPt[0]}
+              y2={penPt[1]}
+            />
+            <line
+              className={s.offsetDim}
+              x1={nozzlePt[0] - 3}
+              y1={nozzlePt[1]}
+              x2={nozzlePt[0] + 3}
+              y2={nozzlePt[1]}
+            />
+            <line
+              className={s.offsetDim}
+              x1={penPt[0] - 3}
+              y1={penPt[1]}
+              x2={penPt[0] + 3}
+              y2={penPt[1]}
+            />
+          </>
+        )}
+        <circle className={s.nozzlePoint} cx={nozzlePt[0]} cy={nozzlePt[1]} r={2.7} />
+        {touch.offset > 0 && (
+          <>
+            <circle className={s.penPoint} cx={penPt[0]} cy={penPt[1]} r={2.7} />
+            <text
+              className={s.svgLabel}
+              x={clampLabelX(tower.x + tower.w + 4)}
+              y={(nozzlePt[1] + penPt[1]) / 2 + 2}
+              textAnchor="start"
+            >
+              {tr('compact.top.offsetValue', { v: touch.offset.toFixed(1) })}
+            </text>
+          </>
+        )}
+      </g>
+
+      {/* 挪塔：旧框弱化、新框实线 + 实线箭头 */}
       {relocDelta !== null && (
         <g>
           <rect
@@ -339,7 +480,7 @@ export default function CompactTowerTopView({
         </g>
       )}
 
-      {/* 询问屏：建议塔位虚框 + 箭头 */}
+      {/* 询问屏：建议塔位实线框 + 实线箭头 */}
       {candDelta !== null && (
         <g>
           {(() => {
@@ -373,12 +514,6 @@ export default function CompactTowerTopView({
           })()}
         </g>
       )}
-
-      {/* 冲突点：碰撞红 */}
-      {facts.conflictPoints.map(([x, y], i) => {
-        const [cx, cy] = bedPt(x, y)
-        return <circle key={`p${i}`} className={s.point} cx={cx} cy={cy} r={dotR} />
-      })}
     </svg>
   )
 }

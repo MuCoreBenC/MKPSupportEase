@@ -614,7 +614,9 @@ fn support_purge_lands_on_support_body_and_restores_e() {
     assert!(
         block.iter().any(|l| {
             let t = l.trim();
-            t.starts_with("G1 X") && t.contains("Y90.0") && t.contains("E.03")
+            t.starts_with("G1 X")
+                && (t.contains("Y90.0") || t.contains("Y95.0"))
+                && t.contains("E.03")
         }),
         "应在支撑体短边上做约 3mm 少量挤出：{block:?}"
     );

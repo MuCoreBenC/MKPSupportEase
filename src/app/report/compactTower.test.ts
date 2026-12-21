@@ -8,12 +8,31 @@ import { zhCN } from '../../i18n/zh-CN'
 import { zhTW } from '../../i18n/zh-TW'
 import {
   TOWER_BODY_MM,
+  beamLayerOf,
+  headLayersOf,
+  layerLabelKey,
   partKey,
+  primaryToolheadLayer,
   resolveTowerLook,
   shiftOf,
+  sweepRectOf,
   towerLookFromShape,
   towerLookOf,
 } from './compactTower'
+import {
+  fallbackModelBlocks,
+  frontFrameOf,
+  leftFrameOf,
+  modelProfileOf,
+  offenderBlocks,
+  printableBoxOf,
+  profileOf,
+  rodGeometryOf,
+  toolheadBlockOf,
+  toolheadBoxesOf,
+  towerBlock,
+  touchPointsOf,
+} from './orthoView'
 
 describe('无稀疏层图示 · 碰撞部件到文案键', () => {
   it('四个部件各有一句，未知/空值不硬套', () => {
@@ -109,6 +128,189 @@ describe('无稀疏层图示 · 塔形解析（复用 TowerCoreSvg）', () => {
   })
 })
 
+describe('无稀疏层图示 · 分层工具头轮廓解析', () => {
+  const layers = [
+    { id: 'hotend', part: 'nozzle', fromZ: 1.9, sweep: { xMin: 13, xMax: 61, yMin: 13, yMax: 66 } },
+    { id: 'shroud', part: 'toolhead', fromZ: 4.0, sweep: { xMin: -11, xMax: 84, yMin: -23, yMax: 128 } },
+    { id: 'body', part: 'toolhead', fromZ: 23.6, sweep: { xMin: -10, xMax: 82, yMin: -21, yMax: 121 } },
+    { id: 'beam', part: 'rod', fromZ: 25, sweep: { xMin: 0, xMax: 256, yMin: 53, yMax: 114 } },
+  ]
+
+  it('旧归档缺 headLayers / sweep 不合法 ⇒ 返回空，交给旧净空圈回退', () => {
+    expect(headLayersOf({})).toEqual([])
+    expect(headLayersOf(null)).toEqual([])
+    expect(headLayersOf({ headLayers: [] })).toEqual([])
+    expect(
+      headLayersOf({
+        headLayers: [
+          { id: 'shroud', part: 'toolhead', fromZ: 4, sweep: { xMin: 10, xMax: 10, yMin: 0, yMax: 5 } },
+          { id: 'beam', part: 'rod', fromZ: 25, sweep: { xMin: 0, xMax: 10, yMin: 0, yMax: 5 } },
+        ],
+      }),
+    ).toHaveLength(1)
+    expect(sweepRectOf(null)).toBeNull()
+    expect(sweepRectOf(layers[0])).toEqual({ xMin: 13, xMax: 61, yMin: 13, yMax: 66 })
+  })
+
+  it('主工具头档取面积最大的 toolhead 档（导风罩），X 横梁按 id 命中', () => {
+    expect(primaryToolheadLayer(layers)?.id).toBe('shroud')
+    expect(primaryToolheadLayer(layers.filter((l) => l.part !== 'toolhead'))).toBeNull()
+    expect(beamLayerOf(layers)?.id).toBe('beam')
+    expect(beamLayerOf(layers.filter((l) => l.id !== 'beam'))).toBeNull()
+  })
+
+  it('分层档位各有一句文案键，未知 id 不硬套', () => {
+    expect(layerLabelKey('hotend')).toBe('compact.tier.hotend')
+    expect(layerLabelKey('shroud')).toBe('compact.tier.shroud')
+    expect(layerLabelKey('body')).toBe('compact.tier.body')
+    expect(layerLabelKey('beam')).toBe('compact.tier.beam')
+    expect(layerLabelKey('lid')).toBeNull()
+  })
+})
+
+describe('无稀疏层图示 · 正交视图与机身轮廓', () => {
+  it('剪影点过滤非法值并排序；空/缺字段返回空', () => {
+    expect(profileOf(undefined)).toEqual([])
+    expect(profileOf([[1, 2]])).toEqual([])
+    expect(
+      profileOf([
+        [10, 5],
+        [2, 3],
+        [NaN, 1],
+        [4, 2],
+      ]),
+    ).toEqual([
+      { h: 2, z: 3 },
+      { h: 4, z: 2 },
+      { h: 10, z: 5 },
+    ])
+  })
+
+  const facts = {
+    printable: { xMin: 0, xMax: 256, yMin: 0, yMax: 256 },
+    towerBbox: { xMin: 20, xMax: 54.08, yMin: 20, yMax: 54.08 },
+    towerHull: [
+      [17.57, 17.57],
+      [56.51, 17.57],
+      [56.51, 56.51],
+      [17.57, 56.51],
+    ],
+    compactedTopZ: 36.1,
+    modelMaxZ: 141,
+    clearance: { nozzleConeRadius: 4, bodyRadius: 73, rodHeight: 25, rodDistance: 56.5, lidHeight: 256, nozzleHeight: 4.76, spiralReach: 2.4, zHop: 0.4, frontExtra: 23 },
+    worst: { part: 'toolhead', layerIndex: 653, layerZ: 139.4, towerZ: 36.1, allowedRise: 4, maxRise: 103.3, excess: 99.3, cellCount: 14 },
+    headLayers: [
+      { id: 'shroud', part: 'toolhead', fromZ: 4, sweep: { xMin: -11.43, xMax: 84.01, yMin: -22.93, yMax: 127.51 } },
+      { id: 'beam', part: 'rod', fromZ: 25, sweep: { xMin: 0, xMax: 256, yMin: 52.77, yMax: 113.61 } },
+    ],
+    modelPolygons: [
+      [
+        [36, 34],
+        [100, 30],
+        [108, 70],
+      ],
+    ],
+    offenders: [
+      {
+        part: 'toolhead',
+        layerIndex: 653,
+        layerZ: 139.4,
+        towerZ: 36.1,
+        allowedRise: 4,
+        maxRise: 103.3,
+        excess: 99.3,
+        cellCount: 14,
+        outline: [
+          [59, 39],
+          [73, 38],
+          [74, 56],
+        ],
+      },
+    ],
+  } as unknown as Parameters<typeof modelProfileOf>[0]
+
+  it('剪影优先事实折线，缺字段退回 modelPolygons + modelMaxZ 等高块', () => {
+    expect(modelProfileOf(facts, 'x')).toBeNull()
+    const blocks = fallbackModelBlocks(facts, 'x')
+    expect(blocks).toHaveLength(1)
+    expect(blocks[0]).toEqual({ h0: 36, h1: 108, z0: 0, z1: 141 })
+    expect(fallbackModelBlocks(facts, 'y')[0]).toEqual({ h0: 30, h1: 70, z0: 0, z1: 141 })
+    const withProfile = { ...facts, frontProfile: [[0, 0], [60, 80], [256, 0]] } as typeof facts
+    expect(modelProfileOf(withProfile, 'x')).toHaveLength(3)
+  })
+
+  it('碰撞红块、塔块与工具头分层偏移', () => {
+    const hit = offenderBlocks(facts, 'x')
+    expect(hit).toHaveLength(1)
+    expect(hit[0]).toEqual({ h0: 59, h1: 74, z0: 40.1, z1: 139.4 })
+    expect(offenderBlocks(facts, 'y')[0]).toEqual({ h0: 38, h1: 56, z0: 40.1, z1: 139.4 })
+    expect(towerBlock(facts, 'x')).toEqual({ h0: 20, h1: 54.08, z0: 0, z1: 36.1 })
+    const boxes = toolheadBoxesOf(facts)
+    // 只留 toolhead 档，减去 hull 外框（17.57..56.51）
+    expect(boxes).toHaveLength(1)
+    expect(boxes[0].id).toBe('shroud')
+    expect(boxes[0].fromZ).toBe(4)
+    expect(boxes[0].rx0).toBeCloseTo(-29.0, 5)
+    expect(boxes[0].rx1).toBeCloseTo(27.5, 5)
+    expect(boxes[0].ry0).toBeCloseTo(-40.5, 5)
+    expect(boxes[0].ry1).toBeCloseTo(71.0, 5)
+  })
+
+  it('打印区缺字段时兜底 0..256', () => {
+    const p = printableBoxOf({ printable: {} } as unknown as typeof facts)
+    expect(p).toEqual({ xMin: 0, xMax: 256, yMin: 0, yMax: 256 })
+  })
+
+  it('正/左视外框包含模型、塔、工具头与 X 横杆，且留出空白', () => {
+    const front = frontFrameOf(facts)
+    const left = leftFrameOf(facts)
+    expect(front.a0).toBeLessThan(0)
+    expect(front.a1).toBeGreaterThan(256)
+    expect(left.a0).toBeLessThan(0)
+    expect(left.a1).toBeGreaterThan(256)
+    expect(front.z0).toBeLessThan(0)
+    // 塔高 36.1 + 工具头 23.6+62 = 121.7 / 实际高出 103.3+36.1=139.4 / 模型 141
+    expect(front.z1).toBeGreaterThan(141)
+    expect(left.z0).toBe(front.z0)
+    expect(left.z1).toBe(front.z1)
+  })
+
+  it('工具头合并成单个长方形块（相对喷嘴），X 横杆用实测厚度与移动范围', () => {
+    const head = toolheadBlockOf(facts)
+    expect(head).not.toBeNull()
+    expect(head?.rx0).toBeCloseTo(-29, 5)
+    expect(head?.rx1).toBeCloseTo(27.5, 5)
+    expect(head?.ry0).toBeCloseTo(-40.5, 5)
+    expect(head?.ry1).toBeCloseTo(71, 5)
+    expect(head?.fromZ).toBe(4)
+    expect(head?.topZ).toBe(4 + 62)
+
+    const rodFront = rodGeometryOf(facts, 'x')
+    expect(rodFront.barH).toEqual([0, 256])
+    expect(rodFront.sweepH).toEqual([0, 256])
+    expect(rodFront.currentZ).toEqual([36.1 + 26, 36.1 + 52])
+    expect(rodFront.sweepZ).toEqual([26, 36.1 + 52])
+    const rodLeft = rodGeometryOf(facts, 'y')
+    expect(rodLeft.barH[0]).toBeCloseTo((20 + 54.08) / 2 + 35.2, 5)
+    expect(rodLeft.barH[1]).toBeCloseTo((20 + 54.08) / 2 + 57.1, 5)
+    expect(rodLeft.lowH?.[0]).toBeCloseTo(17.57 + 35.2, 5)
+    expect(rodLeft.highH?.[1]).toBeCloseTo(56.51 + 57.1, 5)
+    expect(rodLeft.sweepZ).toEqual(rodFront.sweepZ)
+  })
+
+  it('喷嘴点与笔尖点相差 frontExtra 偏移', () => {
+    const pts = touchPointsOf(facts)
+    const cx = (20 + 54.08) / 2
+    const cy = (20 + 54.08) / 2
+    expect(pts.nozzle).toEqual([cx, cy])
+    expect(pts.pen).toEqual([cx, cy - 23])
+    expect(pts.offset).toBe(23)
+    const noExtra = touchPointsOf({ ...facts, clearance: { ...facts.clearance, frontExtra: 0 } } as typeof facts)
+    expect(noExtra.offset).toBe(0)
+    expect(noExtra.pen).toEqual(noExtra.nozzle)
+  })
+})
+
 describe('无稀疏层图示 · 三视角与净空文案四语齐全', () => {
   const keys: StringKey[] = [
     'compact.view.zoomAria',
@@ -124,9 +326,33 @@ describe('无稀疏层图示 · 三视角与净空文案四语齐全', () => {
     'compact.top.legendOld',
     'compact.top.legendNew',
     'compact.top.legendCandidate',
+    'compact.top.xAxis',
+    'compact.top.toolheadRange',
+    'compact.top.hotendRange',
+    'compact.top.legendBeam',
+    'compact.top.legendHead',
+    'compact.top.legendHotend',
+    'compact.front.title',
+    'compact.left.title',
+    'compact.legend.frame',
+    'compact.legend.head',
+    'compact.legend.rod',
+    'compact.legend.tower',
+    'compact.legend.model',
+    'compact.legend.hit',
+    'compact.ortho.frontHit',
+    'compact.ortho.leftHit',
+    'compact.ortho.xAxisHint',
+    'compact.ortho.leftAxisHint',
+    'compact.ortho.headLabel',
+    'compact.ortho.rodLabel',
+    'compact.top.nozzlePoint',
+    'compact.top.penPoint',
+    'compact.top.offsetValue',
     'compact.side.title',
     'compact.side.bed',
     'compact.side.lidLine',
+    'compact.side.lidAbove',
     'compact.side.rodLine',
     'compact.side.towerBlock',
     'compact.side.modelBlock',
@@ -146,6 +372,7 @@ describe('无稀疏层图示 · 三视角与净空文案四语齐全', () => {
     'compact.compare.conclusion',
     'compact.compare.layer',
     'compact.compare.clearanceTitle',
+    'compact.compare.tierTitle',
     'compact.compare.legendAllowed',
     'compact.compare.legendActual',
     'compact.clearance.lid',
@@ -153,6 +380,12 @@ describe('无稀疏层图示 · 三视角与净空文案四语齐全', () => {
     'compact.clearance.bodyRadius',
     'compact.clearance.nozzleHeight',
     'compact.clearance.enclosedNote',
+    'compact.clearance.layerNote',
+    'compact.tier.hotend',
+    'compact.tier.shroud',
+    'compact.tier.body',
+    'compact.tier.beam',
+    'compact.tier.lid',
   ]
 
   it('每句在四种语言里都不为空，且占位符集合一致', () => {

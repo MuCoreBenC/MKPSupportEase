@@ -9,15 +9,17 @@
 //! 开关关闭时本模块的产出一律不参与 pass2 的输出；原版 `disk::collision` 一字不动。
 
 pub mod clearance;
+pub mod head_profile;
 pub mod relocate;
 pub mod schedule;
 
 use crate::ir::Ir;
 
 pub use clearance::{
-    ClearanceState, CompactClearanceParams, CompactCollisionDetail, CompactLayerSample,
-    CompactOffender, CompactRelocationGrid, CompactTowerCollisionFacts, CompactTowerGeometry,
-    build_clearance_state, evaluate_collision, parse_header_clearance, tower_geometry,
+    ClearanceState, CompactClearanceParams, CompactCollisionDetail, CompactHeadLayer,
+    CompactLayerSample, CompactOffender, CompactRelocationGrid, CompactTowerCollisionFacts,
+    CompactTowerGeometry, build_clearance_state, evaluate_collision, parse_header_clearance,
+    tower_geometry,
 };
 pub use relocate::find_safe_position;
 pub use schedule::{CompactGate, CompactLayer, CompactSchedule, plan_compact_schedule};

@@ -6,7 +6,7 @@
  */
 import type { CompactTowerCollisionFacts } from '../../api'
 import { useT } from '../../i18n'
-import { partKey } from './compactTower'
+import { headLayersOf, layerLabelKey, partKey } from './compactTower'
 import s from './CompactTowerBoards.module.css'
 
 export interface CompactTowerCompareViewProps {
@@ -27,6 +27,9 @@ export default function CompactTowerCompareView({ facts, zoomed = false }: Compa
     const k = partKey(w.part)
     return k === null ? w.part : tr(k)
   })()
+  const layers = headLayersOf(facts).filter((l) => l.id !== 'beam')
+  const beam = headLayersOf(facts).find((l) => l.id === 'beam')
+  const layered = layers.length > 0
 
   return (
     <div className={zoomed ? `${s.compareView} ${s.compareZoomed}` : s.compareView}>
@@ -85,26 +88,55 @@ export default function CompactTowerCompareView({ facts, zoomed = false }: Compa
       </p>
 
       <div className={s.compareClearance}>
-        <p className={s.clearanceTitle}>{tr('compact.compare.clearanceTitle')}</p>
-        <dl className={s.clearanceGrid}>
-          <div className={s.clearanceItem}>
-            <dt>{tr('compact.clearance.lid')}</dt>
-            <dd>{c.lidHeight.toFixed(1)} mm</dd>
-          </div>
-          <div className={s.clearanceItem}>
-            <dt>{tr('compact.clearance.rod')}</dt>
-            <dd>{c.rodHeight.toFixed(1)} mm</dd>
-          </div>
-          <div className={s.clearanceItem}>
-            <dt>{tr('compact.clearance.bodyRadius')}</dt>
-            <dd>{c.bodyRadius.toFixed(1)} mm</dd>
-          </div>
-          <div className={s.clearanceItem}>
-            <dt>{tr('compact.clearance.nozzleHeight')}</dt>
-            <dd>{c.nozzleHeight.toFixed(2)} mm</dd>
-          </div>
-        </dl>
-        <p className={s.clearanceNote}>{tr('compact.clearance.enclosedNote')}</p>
+        <p className={s.clearanceTitle}>
+          {tr(layered ? 'compact.compare.tierTitle' : 'compact.compare.clearanceTitle')}
+        </p>
+        {layered ? (
+          <>
+            <dl className={s.clearanceGrid}>
+              {layers.map((l) => {
+                const k = layerLabelKey(l.id)
+                return (
+                  <div key={l.id} className={s.clearanceItem}>
+                    <dt>{k !== null ? tr(k) : l.id}</dt>
+                    <dd>{l.fromZ.toFixed(l.fromZ < 10 ? 1 : 0)} mm</dd>
+                  </div>
+                )
+              })}
+              <div className={s.clearanceItem}>
+                <dt>{tr('compact.tier.beam')}</dt>
+                <dd>{(beam?.fromZ ?? c.rodHeight).toFixed(0)} mm</dd>
+              </div>
+              <div className={s.clearanceItem}>
+                <dt>{tr('compact.clearance.lid')}</dt>
+                <dd>{c.lidHeight.toFixed(0)} mm</dd>
+              </div>
+            </dl>
+            <p className={s.clearanceNote}>{tr('compact.clearance.layerNote')}</p>
+          </>
+        ) : (
+          <>
+            <dl className={s.clearanceGrid}>
+              <div className={s.clearanceItem}>
+                <dt>{tr('compact.clearance.lid')}</dt>
+                <dd>{c.lidHeight.toFixed(1)} mm</dd>
+              </div>
+              <div className={s.clearanceItem}>
+                <dt>{tr('compact.clearance.rod')}</dt>
+                <dd>{c.rodHeight.toFixed(1)} mm</dd>
+              </div>
+              <div className={s.clearanceItem}>
+                <dt>{tr('compact.clearance.bodyRadius')}</dt>
+                <dd>{c.bodyRadius.toFixed(1)} mm</dd>
+              </div>
+              <div className={s.clearanceItem}>
+                <dt>{tr('compact.clearance.nozzleHeight')}</dt>
+                <dd>{c.nozzleHeight.toFixed(2)} mm</dd>
+              </div>
+            </dl>
+            <p className={s.clearanceNote}>{tr('compact.clearance.enclosedNote')}</p>
+          </>
+        )}
       </div>
     </div>
   )

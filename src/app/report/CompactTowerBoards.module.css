@@ -13,10 +13,14 @@
   --ct-tower-fill: #fcd34d;
   --ct-tower-stroke: #d97706;
   --ct-tower-soft: rgb(245 158 11 / 14%);
-  --ct-model-fill: rgb(107 114 128 / 16%);
-  --ct-model-stroke: rgb(107 114 128 / 75%);
-  --ct-rod-fill: rgb(64 130 150 / 16%);
-  --ct-rod-stroke: rgb(64 130 150 / 62%);
+  --ct-model-fill: rgb(107 114 128 / 12%);
+  --ct-model-stroke: rgb(107 114 128 / 66%);
+  --ct-rod-fill: rgb(64 130 150 / 8%);
+  --ct-rod-stroke: rgb(64 130 150 / 88%);
+  --ct-head-fill: rgb(45 112 184 / 16%);
+  --ct-head-stroke: rgb(32 88 150 / 92%);
+  --ct-frame-stroke: rgb(76 98 128 / 62%);
+  --ct-frame-fill: rgb(76 98 128 / 5%);
   --ct-ring-stroke: rgb(139 124 168 / 78%);
   --ct-ring-fill: rgb(139 124 168 / 9%);
   --ct-plate-fill: rgb(32 178 90 / 7%);
@@ -35,10 +39,14 @@
   --ct-tower-fill: #d9b34c;
   --ct-tower-stroke: #e9a23b;
   --ct-tower-soft: rgb(233 162 59 / 16%);
-  --ct-model-fill: rgb(180 184 191 / 16%);
-  --ct-model-stroke: rgb(180 184 191 / 62%);
-  --ct-rod-fill: rgb(101 178 200 / 16%);
-  --ct-rod-stroke: rgb(101 178 200 / 58%);
+  --ct-model-fill: rgb(180 184 191 / 12%);
+  --ct-model-stroke: rgb(180 184 191 / 56%);
+  --ct-rod-fill: rgb(101 178 200 / 8%);
+  --ct-rod-stroke: rgb(101 178 200 / 88%);
+  --ct-head-fill: rgb(104 174 238 / 18%);
+  --ct-head-stroke: rgb(124 192 248 / 92%);
+  --ct-frame-stroke: rgb(168 184 208 / 56%);
+  --ct-frame-fill: rgb(168 184 208 / 5%);
   --ct-ring-stroke: rgb(168 150 205 / 82%);
   --ct-ring-fill: rgb(168 150 205 / 12%);
   --ct-plate-fill: rgb(47 158 91 / 12%);
@@ -53,9 +61,83 @@
 
 .grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.45fr) minmax(0, 1.25fr);
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.05fr) minmax(0, 1fr);
   gap: 10px;
   align-items: stretch;
+}
+
+/* ---- 结论栏 ---- */
+
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--surface-solid) 55%, transparent);
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--text-2);
+}
+
+.summaryItem {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.summaryItem em {
+  font-style: normal;
+  font-size: 9.5px;
+  color: var(--text-3);
+}
+
+.summaryItem b {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+
+.summaryAllowed {
+  color: var(--warn);
+}
+
+.summaryBad {
+  color: var(--danger);
+}
+
+.summaryText {
+  font-size: 10px;
+  color: var(--text-2);
+  line-height: 1.3;
+}
+
+.summarySep {
+  margin: 0 4px;
+  color: var(--text-3);
+}
+
+.compactWrap .summary {
+  gap: 0 6px;
+  padding: 1px 3px;
+  border-radius: 5px;
+  font-size: 7.5px;
+  line-height: 1.25;
+}
+
+.compactWrap .summaryItem em {
+  font-size: 7px;
+}
+
+.compactWrap .summaryItem b {
+  font-size: 8.5px;
+}
+
+.compactWrap .summaryText {
+  display: none;
 }
 
 .slot {
@@ -141,6 +223,185 @@
   height: 100%;
 }
 
+/* ---- 机身外轮廓（三视图共用） ---- */
+
+.frameBaseTop {
+  fill: var(--ct-frame-fill);
+  stroke: var(--ct-frame-stroke);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.frameColumnTop {
+  fill: color-mix(in srgb, var(--ct-frame-stroke) 18%, transparent);
+  stroke: var(--ct-frame-stroke);
+  stroke-width: 1.1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.frameBase,
+.frameColumn,
+.bedSlab,
+.bedPlate,
+.frameBeam,
+.frameMotor {
+  vector-effect: non-scaling-stroke;
+}
+
+.frameBase {
+  fill: var(--ct-frame-fill);
+  stroke: var(--ct-frame-stroke);
+  stroke-width: 1px;
+}
+
+.frameColumn {
+  fill: color-mix(in srgb, var(--ct-frame-stroke) 22%, transparent);
+  stroke: var(--ct-frame-stroke);
+  stroke-width: 1.1px;
+}
+
+.bedSlab {
+  fill: color-mix(in srgb, var(--ct-frame-stroke) 10%, transparent);
+  stroke: var(--ct-frame-stroke);
+  stroke-width: 0.9px;
+}
+
+.bedPlate {
+  fill: var(--ct-plate-fill);
+  stroke: var(--ct-plate-stroke);
+  stroke-width: 1.3px;
+}
+
+.frameBeam {
+  fill: var(--ct-rod-fill);
+  stroke: var(--ct-rod-stroke);
+  stroke-width: 1.1px;
+}
+
+.frameMotor {
+  fill: var(--ct-rod-fill);
+  stroke: var(--ct-rod-stroke);
+  stroke-width: 1px;
+}
+
+/* ---- 正视 / 左侧视图 ---- */
+
+.orthoSvg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.orthoModel {
+  fill: var(--ct-model-fill);
+  stroke: var(--ct-model-stroke);
+  stroke-width: 1.1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.orthoHit {
+  fill: color-mix(in srgb, var(--danger) 26%, transparent);
+  stroke: var(--danger);
+  stroke-width: 1.4px;
+  vector-effect: non-scaling-stroke;
+}
+
+.orthoTower {
+  fill: var(--ct-tower-fill);
+  stroke: var(--ct-tower-stroke);
+  stroke-width: 1.2px;
+  vector-effect: non-scaling-stroke;
+}
+
+.headBlock {
+  fill: var(--ct-head-fill);
+  stroke: var(--ct-head-stroke);
+  stroke-width: 1.1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.svgLabelHit {
+  font-size: 7px;
+  font-weight: 600;
+  fill: var(--danger);
+  paint-order: stroke;
+  stroke: var(--surface-solid);
+  stroke-width: 2px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.compactWrap .svgLabelHit {
+  display: none;
+}
+
+/* ---- X 轴横杆：虚线画杆本身与移动范围 ---- */
+
+.rodBar {
+  fill: none;
+  stroke: var(--ct-rod-stroke);
+  stroke-width: 1.5px;
+  stroke-dasharray: 5 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.rodSweep {
+  fill: none;
+  stroke: var(--ct-rod-stroke);
+  stroke-width: 1px;
+  stroke-dasharray: 2 3;
+  opacity: 0.72;
+  vector-effect: non-scaling-stroke;
+}
+
+.svgLabelRod {
+  font-size: 7px;
+  font-weight: 600;
+  fill: var(--ct-rod-stroke);
+  paint-order: stroke;
+  stroke: var(--surface-solid);
+  stroke-width: 2px;
+  stroke-linejoin: round;
+}
+
+/* ---- 喷嘴点 / 笔尖点与偏移 ---- */
+
+.offsetDim {
+  fill: none;
+  stroke: var(--text-2);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.nozzlePoint {
+  fill: var(--text-1);
+  stroke: var(--surface-solid);
+  stroke-width: 0.8px;
+  vector-effect: non-scaling-stroke;
+}
+
+.penPoint {
+  fill: var(--ct-ring-stroke);
+  stroke: var(--surface-solid);
+  stroke-width: 0.8px;
+  vector-effect: non-scaling-stroke;
+}
+
+.swNozzlePoint {
+  background: var(--text-1);
+  border-radius: 50%;
+}
+
+.swPenPoint {
+  background: var(--ct-ring-stroke);
+  border-radius: 50%;
+}
+
+.swHitBlock {
+  background: color-mix(in srgb, var(--danger) 28%, transparent);
+  border: 1px solid var(--danger);
+}
+
 .platePath {
   fill: var(--ct-plate-fill);
   stroke: var(--ct-plate-stroke);
@@ -175,11 +436,31 @@
   vector-effect: non-scaling-stroke;
 }
 
-.rodBand {
+.beamBox {
   fill: var(--ct-rod-fill);
   stroke: var(--ct-rod-stroke);
-  stroke-width: 1px;
-  stroke-dasharray: 4 3;
+  stroke-width: 1.2px;
+  vector-effect: non-scaling-stroke;
+}
+
+.headRange {
+  fill: var(--ct-head-fill);
+  stroke: var(--ct-head-stroke);
+  stroke-width: 1.6px;
+  vector-effect: non-scaling-stroke;
+}
+
+.headInner {
+  fill: none;
+  stroke: var(--ct-ring-stroke);
+  stroke-width: 1.1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.headInnerPath {
+  fill: none;
+  stroke: var(--ct-ring-stroke);
+  stroke-width: 1.1px;
   vector-effect: non-scaling-stroke;
 }
 
@@ -193,32 +474,14 @@
 .offender {
   fill: color-mix(in srgb, var(--danger) 26%, transparent);
   stroke: var(--danger);
-  stroke-width: 1.4px;
-  vector-effect: non-scaling-stroke;
-}
-
-.bodyRing {
-  fill: var(--ct-ring-fill);
-  stroke: var(--ct-ring-stroke);
-  stroke-width: 1px;
-  stroke-dasharray: 4 3;
-  vector-effect: non-scaling-stroke;
-}
-
-.nozzleRing {
-  fill: color-mix(in srgb, var(--ct-ring-stroke) 16%, transparent);
-  stroke: var(--ct-ring-stroke);
-  stroke-width: 1.2px;
-  stroke-dasharray: 2 2;
+  stroke-width: 1.6px;
   vector-effect: non-scaling-stroke;
 }
 
 .hull {
   fill: var(--ct-tower-soft);
   stroke: var(--ct-tower-stroke);
-  stroke-width: 1px;
-  stroke-dasharray: 3 2;
-  opacity: 0.85;
+  stroke-width: 1.1px;
   vector-effect: non-scaling-stroke;
 }
 
@@ -226,7 +489,7 @@
   fill: none;
   stroke: var(--ct-tower-stroke);
   stroke-width: 1.1px;
-  opacity: 0.55;
+  opacity: 0.6;
   vector-effect: non-scaling-stroke;
 }
 
@@ -243,26 +506,18 @@
   height: 100%;
 }
 
-.point {
-  fill: var(--danger);
-  stroke: var(--surface-solid);
-  stroke-width: 0.5px;
-  vector-effect: non-scaling-stroke;
-}
-
 .oldTowerBox {
   fill: none;
   stroke: var(--text-3);
-  stroke-width: 1.2px;
-  stroke-dasharray: 4 3;
+  stroke-width: 1.1px;
+  opacity: 0.7;
   vector-effect: non-scaling-stroke;
 }
 
 .newTower {
   fill: var(--ct-tower-soft);
   stroke: var(--ct-tower-stroke);
-  stroke-width: 1.5px;
-  stroke-dasharray: 5 3;
+  stroke-width: 1.6px;
   vector-effect: non-scaling-stroke;
 }
 
@@ -276,8 +531,7 @@
 .candidateTower {
   fill: color-mix(in srgb, var(--accent) 14%, transparent);
   stroke: var(--accent-deep);
-  stroke-width: 1.5px;
-  stroke-dasharray: 5 3;
+  stroke-width: 1.6px;
   vector-effect: non-scaling-stroke;
 }
 
@@ -361,24 +615,38 @@
   vector-effect: non-scaling-stroke;
 }
 
-.sideRodLine {
+.sideBeam {
+  fill: var(--ct-rod-fill);
   stroke: var(--ct-rod-stroke);
-  stroke-width: 1.3px;
-  stroke-dasharray: 5 3;
+  stroke-width: 1.2px;
+  vector-effect: non-scaling-stroke;
+}
+
+.sideHead {
+  fill: var(--ct-head-fill);
+  stroke: var(--ct-head-stroke);
+  stroke-width: 1.2px;
   vector-effect: non-scaling-stroke;
 }
 
 .sideLidLine {
   stroke: var(--ct-ring-stroke);
-  stroke-width: 1.3px;
-  stroke-dasharray: 6 3;
+  stroke-width: 1.1px;
   vector-effect: non-scaling-stroke;
+}
+
+.sideLineLabelLid {
+  font-size: 8px;
+  fill: var(--ct-ring-stroke);
+  paint-order: stroke;
+  stroke: var(--surface-solid);
+  stroke-width: 2.2px;
+  stroke-linejoin: round;
 }
 
 .sideAllowedLine {
   stroke: var(--warn);
   stroke-width: 1.2px;
-  stroke-dasharray: 3 2;
   vector-effect: non-scaling-stroke;
 }
 
@@ -388,20 +656,14 @@
   vector-effect: non-scaling-stroke;
 }
 
-.sideNozzle {
-  fill: var(--text-2);
-  stroke: var(--text-2);
-  stroke-width: 0.8px;
-}
-
-.sideArrow {
-  stroke: var(--ct-tower-stroke);
-  stroke-width: 1.3px;
-  vector-effect: non-scaling-stroke;
-}
-
-.sideArrowHead {
-  fill: var(--ct-tower-stroke);
+.sideTierNote {
+  font-size: 7.5px;
+  fill: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  paint-order: stroke;
+  stroke: var(--surface-solid);
+  stroke-width: 2px;
+  stroke-linejoin: round;
 }
 
 .sideMainLabel {
@@ -459,16 +721,6 @@
   paint-order: stroke;
   stroke: var(--surface-solid);
   stroke-width: 2.6px;
-  stroke-linejoin: round;
-}
-
-.sideNozzleLabel {
-  font-size: 8px;
-  font-weight: 600;
-  fill: var(--ct-tower-stroke);
-  paint-order: stroke;
-  stroke: var(--surface-solid);
-  stroke-width: 2.2px;
   stroke-linejoin: round;
 }
 
@@ -746,7 +998,12 @@
 
 .swRod {
   background: var(--ct-rod-fill);
-  border: 1px dashed var(--ct-rod-stroke);
+  border: 1px solid var(--ct-rod-stroke);
+}
+
+.swHead {
+  background: var(--ct-head-fill);
+  border: 1px solid var(--ct-head-stroke);
 }
 
 .swModel {
@@ -760,13 +1017,13 @@
 }
 
 .swNozzleRing {
-  background: var(--ct-ring-fill);
-  border: 1px dashed var(--ct-ring-stroke);
+  background: transparent;
+  border: 1px solid var(--ct-ring-stroke);
 }
 
 .swBodyRing {
-  background: transparent;
-  border: 1px dashed var(--ct-ring-stroke);
+  background: var(--ct-head-fill);
+  border: 1px solid var(--ct-head-stroke);
 }
 
 .swHit {
@@ -776,12 +1033,12 @@
 
 .swNewTower {
   background: var(--ct-tower-soft);
-  border: 1px dashed var(--ct-tower-stroke);
+  border: 1px solid var(--ct-tower-stroke);
 }
 
 .swCandidate {
   background: transparent;
-  border: 1px dashed var(--accent-deep);
+  border: 1px solid var(--accent-deep);
 }
 
 .swNozzle {
@@ -790,14 +1047,14 @@
 
 .swRodLine {
   height: 0;
-  border-top: 2px dashed var(--ct-rod-stroke);
+  border-top: 3px solid var(--ct-rod-stroke);
   border-radius: 0;
   background: transparent;
 }
 
 .swLidLine {
   height: 0;
-  border-top: 2px dashed var(--ct-ring-stroke);
+  border-top: 2px solid var(--ct-ring-stroke);
   border-radius: 0;
   background: transparent;
 }
@@ -838,6 +1095,16 @@
   border-radius: 14px;
   padding: 14px;
   box-shadow: 0 12px 40px rgb(0 0 0 / 28%);
+}
+
+.zoomedPanel .zoomedView {
+  background: var(--bg-1);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.zoomedPanel .sw {
+  vertical-align: -1px;
 }
 
 .zoomed:not(.zoomedPanel) .zoomedMeta {

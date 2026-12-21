@@ -1,11 +1,91 @@
 /*
  * 无稀疏层图示共用的纯判据（俯视 / 侧面 / 高度对比三视图都用得到）。
  */
-import type { CompactTowerShape, ReportSnapshot } from '../../api'
+import type { CompactHeadLayer, CompactTowerCollisionFacts, CompactTowerShape, ReportSnapshot } from '../../api'
 import type { StringKey } from '../../i18n'
 
 /** 塔身边长（mm，与参数页 / `TowerCoreSvg` 同一个数）。 */
 export const TOWER_BODY_MM = 19.58
+
+/** 轴对齐矩形（机器坐标，mm）。 */
+export interface LayerRect {
+  xMin: number
+  xMax: number
+  yMin: number
+  yMax: number
+}
+
+function finite(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v)
+}
+
+/** 校验并取出某档的扫掠矩形；缺字段/字段不全返回 `null`。 */
+export function sweepRectOf(layer: CompactHeadLayer | null | undefined): LayerRect | null {
+  const s = layer?.sweep
+  if (s == null) return null
+  const { xMin, xMax, yMin, yMax } = s
+  if (!finite(xMin) || !finite(xMax) || !finite(yMin) || !finite(yMax)) return null
+  if (xMax <= xMin || yMax <= yMin) return null
+  return { xMin, xMax, yMin, yMax }
+}
+
+/** 事实里的分层扫掠范围（旧归档 / 其它机型缺字段 ⇒ 空数组，图示回退旧净空圈）。 */
+export function headLayersOf(
+  facts: Pick<CompactTowerCollisionFacts, 'headLayers'> | null | undefined,
+): CompactHeadLayer[] {
+  const raw = facts?.headLayers
+  if (!Array.isArray(raw)) return []
+  return raw.filter(
+    (l): l is CompactHeadLayer =>
+      l != null &&
+      typeof l.id === 'string' &&
+      typeof l.part === 'string' &&
+      finite(l.fromZ) &&
+      sweepRectOf(l) !== null,
+  )
+}
+
+function rectArea(r: LayerRect): number {
+  return Math.max(0, r.xMax - r.xMin) * Math.max(0, r.yMax - r.yMin)
+}
+
+/** 主工具头档（面积最大的 `toolhead` 档；实测为导风罩档）。没有返回 `null`。 */
+export function primaryToolheadLayer(layers: readonly CompactHeadLayer[]): CompactHeadLayer | null {
+  let best: CompactHeadLayer | null = null
+  let bestArea = -1
+  for (const l of layers) {
+    if (l.part !== 'toolhead') continue
+    const r = sweepRectOf(l)
+    if (r === null) continue
+    const a = rectArea(r)
+    if (a > bestArea) {
+      bestArea = a
+      best = l
+    }
+  }
+  return best
+}
+
+/** X 轴横梁档（`id === 'beam'`）。没有返回 `null`。 */
+export function beamLayerOf(layers: readonly CompactHeadLayer[]): CompactHeadLayer | null {
+  return layers.find((l) => l.id === 'beam') ?? null
+}
+
+/** 分层档位 → 文案键；未知 id 返回 `null`，由调用方退回部件名。 */
+export function layerLabelKey(id: string): StringKey | null {
+  switch (id) {
+    case 'hotend':
+      return 'compact.tier.hotend'
+    case 'shroud':
+      return 'compact.tier.shroud'
+    case 'body':
+      return 'compact.tier.body'
+    case 'beam':
+      return 'compact.tier.beam'
+    default:
+      return null
+  }
+}
 
 /** 碰撞部件 → 文案键；未知部件返回 `null`，由调用方原样显示。 */
 export function partKey(part: string | null | undefined): StringKey | null {

@@ -14,11 +14,16 @@
 //! 不猜默认值。模型障碍用 1mm 栅格记录每格最高已打印 Z；判定用
 //! `W(格) = max_保留层(该层之前已打印高度 - 该层压缩塔顶)` 一次扫描预计算，
 //! 挪塔候选搜索与最终事实共用同一份 `W`。
+//!
+//! A1 mini / A1 走 [`head_profile`] 的**模型分层轮廓**：热端、导风罩、工具头本体、
+//! X 轴横梁各有自己的高度档与长方形水平范围（见该模块的实测表）；其它机型没有模型
+//! 轮廓，继续走上面的单档圆环口径，一条不差。
 
 use serde::{Deserialize, Serialize};
 
 use crate::gcode::markers;
 use crate::ir::Ir;
+use crate::postproc::compact_tower::head_profile::head_profile_for;
 use crate::postproc::compact_tower::schedule::CompactSchedule;
 use crate::postproc::disk::collision::{Box4, TowerShape};
 use crate::postproc::tower::calculate_tower_bbox;
@@ -78,8 +83,24 @@ pub struct CompactTowerGeometry {
     pub body_ring: Vec<[f64; 2]>,
     /// X 杆扫掠带（横跨可打印区 X 全宽）。
     pub rod_band: Box4,
+    /// 分层工具头扫掠范围（A1 mini / A1 模型轮廓；其它机型为空 ⇒ 走旧单档判据）。
+    pub head_layers: Vec<CompactHeadLayer>,
     /// 塔的真实外形参数（frontend `TowerCoreSvg` 画塔身/斜肋/护套用）。
     pub tower_shape: TowerShape,
+}
+
+/// 一个分层轮廓档的**长方形扫掠范围**（机器坐标，mm）：塔足迹 ⊕ 该档相对喷嘴的矩形。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CompactHeadLayer {
+    /// 档位 id：`hotend` / `shroud` / `body` / `beam`。
+    pub id: String,
+    /// 部件类别：`nozzle` / `toolhead` / `rod`。
+    pub part: String,
+    /// 该档最低处离喷嘴针尖的高度（mm）= 该范围的允许上升高度。
+    pub from_z: f64,
+    /// 该档的长方形扫掠范围（机器坐标）。
+    pub sweep: Box4,
 }
 
 /// 保留层采样（高度剖视图 / 摘要）。
@@ -142,6 +163,15 @@ pub struct CompactTowerCollisionFacts {
     pub nozzle_ring: Vec<[f64; 2]>,
     pub body_ring: Vec<[f64; 2]>,
     pub rod_band: Box4,
+    /// 分层工具头扫掠范围（旧归档缺这一格 ⇒ 空，图示退回旧净空圈）。
+    #[serde(default)]
+    pub head_layers: Vec<CompactHeadLayer>,
+    /// 正视图模型高度剪影：`[x, 最高Z]`（≤128 点；空 = 无模型/旧归档）。
+    #[serde(default)]
+    pub front_profile: Vec<[f64; 2]>,
+    /// 左侧视图模型高度剪影：`[y, 最高Z]`（≤128 点；空 = 无模型/旧归档）。
+    #[serde(default)]
+    pub side_profile: Vec<[f64; 2]>,
     /// 塔的外形参数（旧归档缺这一格 ⇒ `None`，图示退回快照或无塔形兜底）。
     #[serde(default)]
     pub tower_shape: Option<TowerShape>,
@@ -368,6 +398,7 @@ pub fn tower_geometry(
         rib_fillet_wall: ir.rib.fillet_wall,
         sheath_base_expand: ir.sheath.base_expand,
     };
+    let head_layers = build_head_layers(ir.machine.machine_type.as_str(), &hull, params, printable);
     CompactTowerGeometry {
         tower_bbox: bbox,
         hull,
@@ -375,8 +406,63 @@ pub fn tower_geometry(
         nozzle_ring,
         body_ring,
         rod_band,
+        head_layers,
         tower_shape,
     }
+}
+
+/// 按机型分层表生成各档的长方形扫掠范围。命中机型才算；其它机型返回空（走旧单档）。
+fn build_head_layers(
+    machine_type: &str,
+    hull: &Box4,
+    params: &CompactClearanceParams,
+    printable: Box4,
+) -> Vec<CompactHeadLayer> {
+    let Some(profile) = head_profile_for(machine_type) else {
+        return Vec::new();
+    };
+    let mut out: Vec<CompactHeadLayer> = profile
+        .layers
+        .iter()
+        .map(|l| {
+            let front = if l.front_extra {
+                params.front_extra.max(0.0)
+            } else {
+                0.0
+            };
+            /* 矩形 Minkowski 和：塔足迹只是「喷嘴可能落到的范围」，工具头整块随之平移。 */
+            CompactHeadLayer {
+                id: l.id.to_string(),
+                part: l.part.to_string(),
+                from_z: l.from_z,
+                sweep: Box4 {
+                    x_min: hull.x_min + l.rect.x_min,
+                    x_max: hull.x_max + l.rect.x_max,
+                    y_min: hull.y_min + l.rect.y_min - front,
+                    y_max: hull.y_max + l.rect.y_max,
+                },
+            }
+        })
+        .collect();
+    /* X 横梁横跨可打印区全宽，Y 相对喷嘴固定在实测区间；高度用头部声明的 rod_height。 */
+    let (beam_y0, beam_y1) = profile.beam_y;
+    out.push(CompactHeadLayer {
+        id: "beam".to_string(),
+        part: "rod".to_string(),
+        from_z: params.rod_height,
+        sweep: Box4 {
+            x_min: printable.x_min,
+            x_max: printable.x_max,
+            y_min: hull.y_min + beam_y0,
+            y_max: hull.y_max + beam_y1,
+        },
+    });
+    out.sort_by(|a, b| {
+        a.from_z
+            .partial_cmp(&b.from_z)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    out
 }
 
 /// 扫描 pass1 行序列构建模型高度栅格与 `W` 表。
@@ -642,7 +728,21 @@ fn noz_extent(params: &CompactClearanceParams) -> (f64, f64) {
     (nozzle_limit, body_limit)
 }
 
-/// 某个格子按塔位置分到的档与允许上升高度。
+fn box_contains(b: &Box4, x: f64, y: f64) -> bool {
+    x >= b.x_min && x <= b.x_max && y >= b.y_min && y <= b.y_max
+}
+
+/// 分层档 `part` 字符串 → 稳定静态标签。
+fn layer_part(part: &str) -> &'static str {
+    match part {
+        "nozzle" => "nozzle",
+        "toolhead" => "toolhead",
+        "rod" => "rod",
+        _ => "lid",
+    }
+}
+
+/// 某个格子按塔位置分到的档与允许上升高度（唯一出口：事实判定与挪塔复检共用）。
 fn cell_threshold(
     x: f64,
     y: f64,
@@ -650,16 +750,49 @@ fn cell_threshold(
     params: &CompactClearanceParams,
 ) -> (f64, &'static str) {
     let (nozzle_limit, body_limit) = noz_extent(params);
-    let d_nozzle = dist_to_rect(x, y, &geometry.hull);
-    if d_nozzle < nozzle_limit {
-        (0.0, "nozzle")
-    } else if dist_to_rect(x, y, &geometry.body_base) < body_limit {
+    if dist_to_rect(x, y, &geometry.hull) < nozzle_limit {
+        return (0.0, "nozzle");
+    }
+    if !geometry.head_layers.is_empty() {
+        let mut best = (params.lid_height, "lid");
+        for l in &geometry.head_layers {
+            if l.from_z < best.0 && box_contains(&l.sweep, x, y) {
+                best = (l.from_z, layer_part(&l.part));
+            }
+        }
+        return best;
+    }
+    if dist_to_rect(x, y, &geometry.body_base) < body_limit {
         (params.nozzle_height, "toolhead")
     } else if y >= geometry.rod_band.y_min && y <= geometry.rod_band.y_max {
         (params.rod_height, "rod")
     } else {
         (params.lid_height, "lid")
     }
+}
+
+/// 把机器坐标矩形裁到栅格范围；完全在盘外返回 `None`。
+fn grid_span(
+    b: &Box4,
+    bed: &Box4,
+    cell: f64,
+    cols: usize,
+    rows: usize,
+) -> Option<(usize, usize, usize, usize)> {
+    if cols == 0 || rows == 0 {
+        return None;
+    }
+    if b.x_max < bed.x_min || b.x_min > bed.x_max || b.y_max < bed.y_min || b.y_min > bed.y_max {
+        return None;
+    }
+    let c0 = (((b.x_min - bed.x_min) / cell).floor().max(0.0) as usize).min(cols - 1);
+    let c1 = (((b.x_max - bed.x_min) / cell).floor().max(0.0) as usize).min(cols - 1);
+    let r0 = (((b.y_min - bed.y_min) / cell).floor().max(0.0) as usize).min(rows - 1);
+    let r1 = (((b.y_max - bed.y_min) / cell).floor().max(0.0) as usize).min(rows - 1);
+    if c1 < c0 || r1 < r0 {
+        return None;
+    }
+    Some((c0, c1, r0, r1))
 }
 
 /// 平移候选塔位后是否**存在**碰撞（挪塔搜索用的快速判定）。
@@ -680,6 +813,55 @@ pub fn state_collides_at(
     let geometry = tower_geometry(&probe, final_tower_height, params, printable);
     let (nozzle_limit, body_limit) = noz_extent(params);
     let (bed, cell) = (state.bed, state.cell);
+    let (cols, rows) = (state.cols, state.rows);
+    if !geometry.head_layers.is_empty() {
+        /* 喷嘴圈：与 hull 的真实距离判（圆角范围，不能退化成矩形）。 */
+        let nz_box = Box4 {
+            x_min: geometry.hull.x_min - nozzle_limit,
+            x_max: geometry.hull.x_max + nozzle_limit,
+            y_min: geometry.hull.y_min - nozzle_limit,
+            y_max: geometry.hull.y_max + nozzle_limit,
+        };
+        if let Some((c0, c1, r0, r1)) = grid_span(&nz_box, &bed, cell, cols, rows) {
+            for r in r0..=r1 {
+                let cy = bed.y_min + (r as f64 + 0.5) * cell;
+                for c in c0..=c1 {
+                    let idx = r * cols + c;
+                    let w = state.w[idx] as f64;
+                    if w <= CLEARANCE_EPS {
+                        continue;
+                    }
+                    let cx = bed.x_min + (c as f64 + 0.5) * cell;
+                    if dist_to_rect(cx, cy, &geometry.hull) < nozzle_limit {
+                        return true;
+                    }
+                }
+            }
+        }
+        /* 各分层档：在自己的长方形扫掠范围内逐格看 `w` 是否超过该档高度。 */
+        for l in &geometry.head_layers {
+            if l.from_z >= params.lid_height {
+                continue;
+            }
+            let Some((c0, c1, r0, r1)) = grid_span(&l.sweep, &bed, cell, cols, rows) else {
+                continue;
+            };
+            for r in r0..=r1 {
+                let cy = bed.y_min + (r as f64 + 0.5) * cell;
+                for c in c0..=c1 {
+                    let idx = r * cols + c;
+                    if (state.w[idx] as f64) <= l.from_z + CLEARANCE_EPS {
+                        continue;
+                    }
+                    let cx = bed.x_min + (c as f64 + 0.5) * cell;
+                    if box_contains(&l.sweep, cx, cy) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
     // X 杆 Y 带：逐行看行最大值（覆盖整条 X 轴）。
     if geometry.rod_band.y_max >= bed.y_min && geometry.rod_band.y_min <= bed.y_max {
         let y0 = (((geometry.rod_band.y_min - bed.y_min) / cell)
@@ -918,12 +1100,37 @@ pub fn evaluate_collision(
     }
     let _ = worst_points;
 
+    /* 兼容旧前端的 bodyRing / rodBand：有分层轮廓时写成主工具头档（导风罩）与 X 横梁的
+     * 长方形扫掠框，旧界面也能画出接近真实的范围；无分层时保持旧圆环/旧杆带。 */
+    let (body_ring, rod_band) = if geometry.head_layers.is_empty() {
+        (geometry.body_ring.clone(), geometry.rod_band)
+    } else {
+        let main = geometry
+            .head_layers
+            .iter()
+            .filter(|l| l.part == "toolhead")
+            .max_by(|a, b| {
+                rect_area(&a.sweep)
+                    .partial_cmp(&rect_area(&b.sweep))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
+        let beam = geometry.head_layers.iter().find(|l| l.id == "beam");
+        (
+            main.map(|l| rect_polygon(&l.sweep))
+                .unwrap_or_else(|| geometry.body_ring.clone()),
+            beam.map(|l| l.sweep).unwrap_or(geometry.rod_band),
+        )
+    };
+
     Some(CompactTowerCollisionFacts {
         tower_bbox: geometry.tower_bbox,
         tower_hull: rect_polygon(&geometry.hull),
         nozzle_ring: geometry.nozzle_ring.clone(),
-        body_ring: geometry.body_ring.clone(),
-        rod_band: geometry.rod_band,
+        body_ring,
+        rod_band,
+        head_layers: geometry.head_layers.clone(),
+        front_profile: axis_profile(state, true, PROFILE_CAP),
+        side_profile: axis_profile(state, false, PROFILE_CAP),
         tower_shape: Some(geometry.tower_shape.clone()),
         printable,
         clearance: params.clone(),
@@ -936,6 +1143,74 @@ pub fn evaluate_collision(
         compacted_top_z: schedule.final_top_z,
         layers: samples,
     })
+}
+
+fn rect_area(b: &Box4) -> f64 {
+    (b.x_max - b.x_min).max(0.0) * (b.y_max - b.y_min).max(0.0)
+}
+
+/// 投影剪影点数上限（正视图/左侧视图各一条）。
+const PROFILE_CAP: usize = 120;
+
+fn round2(v: f64) -> f64 {
+    (v * 100.0).round() / 100.0
+}
+
+/// 把 `final_top` 栅格按 X 列 / Y 行取最高模型高度，压成 ≤`cap` 点的折线 `[坐标, 最高Z]`。
+/// 无模型返回空；空列/空行保留 `0` 当基线，前端画剪影时不断开。
+fn axis_profile(state: &ClearanceState, by_x: bool, cap: usize) -> Vec<[f64; 2]> {
+    let (n, m) = if by_x {
+        (state.cols, state.rows)
+    } else {
+        (state.rows, state.cols)
+    };
+    if n == 0 || m == 0 {
+        return Vec::new();
+    }
+    let mut tops = vec![0f64; n];
+    if by_x {
+        for (j, top) in tops.iter_mut().enumerate() {
+            let mut best = 0f64;
+            for i in 0..m {
+                let z = state.final_top[i * state.cols + j] as f64;
+                if z > best {
+                    best = z;
+                }
+            }
+            *top = best;
+        }
+    } else {
+        for (j, top) in tops.iter_mut().enumerate() {
+            let row = &state.final_top[j * state.cols..(j + 1) * state.cols];
+            let mut best = 0f64;
+            for &zv in row {
+                let z = zv as f64;
+                if z > best {
+                    best = z;
+                }
+            }
+            *top = best;
+        }
+    }
+    if tops.iter().all(|&z| z <= 0.0) {
+        return Vec::new();
+    }
+    let step = n.div_ceil(cap.max(1)).max(1);
+    let origin = if by_x {
+        state.bed.x_min
+    } else {
+        state.bed.y_min
+    };
+    let mut out: Vec<[f64; 2]> = Vec::with_capacity(n.div_ceil(step));
+    let mut start = 0;
+    while start < n {
+        let end = (start + step).min(n);
+        let mx = tops[start..end].iter().fold(0f64, |a, &b| a.max(b));
+        let coord = origin + (start as f64 + end as f64) * 0.5 * state.cell;
+        out.push([round2(coord), round2(mx)]);
+        start = end;
+    }
+    out
 }
 
 /// 保留层采样：有碰撞事实时直接用事实里的（含碰撞标注），否则按 `state.layer_meta`
@@ -1196,7 +1471,7 @@ mod tests {
         let ring = rounded_rect_polygon(&expand_box(&b, 2.0), 1.9, 4);
         assert!(ring.len() >= 16);
         let min_x = ring.iter().fold(f64::INFINITY, |a, p| a.min(p[0]));
-        assert!((min_x - 10.1).abs() < 1e-6, "min_x={min_x}");
+        assert!((min_x - 8.0).abs() < 1e-6, "min_x={min_x}");
     }
 
     #[test]

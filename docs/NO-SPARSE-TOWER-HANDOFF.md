@@ -26,8 +26,55 @@
   - 撞了之后按现有「智能塔位置」三档处理：`off` 停下、`auto` 自动挪塔、`ask` 先问；
     挪塔候选必须同时通过新净空规则与原版约束（占用格 / 可摆放区 / 禁区）复检；无安全位置或复检仍撞就停下。
   - 失败 / 询问都走独立通道与新文案码，并带 `noSparseTower` 记录进入 `_meta.json` 与报告页。
-- 图示：报告页与失败/询问弹窗各有一组**独立分组**的三视角图（俯视图 / 侧面高度剖视 / 高度对比卡），
+- 图示：报告页与失败/询问弹窗各有一组**独立分组**的三视角图（顶视轮廓图 / 侧面高度剖面 / 高度对比卡），
   沿用现有报告页与 `CollisionMap` 的配色（板绿、塔琥珀、模型灰、碰撞红），可点击放大。
+
+### 3.3 分层工具头轮廓与顶视轮廓图（2026-12-21 第二轮）
+
+- **A1 mini / A1 的净空判定改为「模型分层轮廓」**（`compact_tower/head_profile.rs`）：
+  上游单档圆环（`extruder_clearance_max_radius = 73`，约 72.8mm 对称净空）换成按高度分档的
+  **长方形**水平范围，扫掠范围 = 塔足迹 ⊕ 该档矩形（轴对齐矩形相加仍是长方形）：
+  | 档位 id | 部件类别 | 最低高度 from_z (mm) | 相对喷嘴水平范围 X / Y (mm) |
+  | --- | --- | --- | --- |
+  | `hotend` | `nozzle` | 1.9 | −4.5…4.5 / −4.5…9.5 |
+  | `shroud` | `toolhead` | 4.0 | −29.0…27.5 / −17.5…71.0 |
+  | `body` | `toolhead` | 23.6 | −27.9…25.7 / −15.6…64.7 |
+  | `beam` | `rod` | 头部 `height_to_rod`（25） | 板宽全宽 / +35.2…+57.1（相对喷嘴的横梁 Y） |
+  - 来源：`/Users/wzy/projects/machine-motion` 的 A1 mini / A1 GLB 皮肤（`carriage.glb`、
+    `hotend.glb`、`beam.glb`），以喷嘴针尖为原点、0.5mm 栅格投影取每格最低高度；
+    两台差 1mm 来自 `MINI_SEAT_DZ = -1`，表内取更严一侧；3D 模型是外观级近似，**真机实测后改表校准**。
+  - 与旧口径的差别：导风罩（低处最宽的一档）前后不对称（前 17.5 / 后 71），左右 29/27.5，
+    正面和侧面比旧 72.8mm 圆环省空间；X 横梁在喷嘴后方 35.2…57.1（与 `dist_to_rod = 56.5` 交叉验证），
+    不再对称覆盖塔前后；近塔 1.9mm 起有热端档，比旧喷嘴圈更贴近实物。
+  - `front_extra`（`toolhead.offset_y`）仍只叠加在前侧（`shroud`/`body` 的 −Y 边），后侧/左右不变。
+  - 没有分层表的机型（`head_profile_for` 未命中）逐字走原单档逻辑；G-code 头部 6 项净空字段
+    缺失仍报 `E_NO_SPARSE_TOWER_001`。`state_collides_at` 与 `evaluate_collision` 共用
+    `cell_threshold` 这一个出口。
+  - 事实新增 `headLayers`（`id/part/fromZ/sweep`，serde default 兼容旧归档）；有分层时兼容字段
+    `bodyRing` / `rodBand` 改写为主工具头档（导风罩）与 X 横梁扫掠框，旧界面也能画对大体范围。
+- **图示重做（2026-12-21 第二轮修订：只留热床板与净空相关轮廓，不画机身）**：
+  - 顶视图（`CompactTowerTopView.tsx`）：热床板 + 浅网格；蓝色长方形**工具头范围**（主工具头档，
+    旧归档退回 `bodyRing`）；**X 轴横杆**改用虚线画杆本身（实测 Y 厚 22mm × 板宽长）在 Y 向的两个
+    极端位置 + 两端连线，表示它的移动范围，不再铺大面积半透明带；模型改成更浅的中性灰（与蓝色
+    工具头区分）；碰撞红区、真实塔形、挪塔实线箭头与建议塔位保留；新增**喷嘴点**与**笔尖点**
+    （相差 `front_extra` = `toolhead.offset_y`，−Y 前侧）及偏移标注；去掉机身外轮廓、热端内框。
+  - 正视图（`CompactTowerFrontView.tsx`，X-Z）与左侧视图（`CompactTowerSideView.tsx`，Y-Z）：
+    只画热床板/热床、塔、模型真实高度剪影（`frontProfile` / `sideProfile`）、碰撞红块；
+    单个长方形工具头块（`headLayers` 合并外包，`orthoView.toolheadBlockOf`）；X 轴横杆与它的
+    上下移动范围用虚线框（正视为全宽虚框，左侧视为 Y 向扫掠虚框）；不再画机身底座/立柱/顶梁/
+    电机/喷嘴锥。左侧视按**用户左手侧视角**（热床前沿在右、后沿在左，`sx = a1 - y`），并同样标出
+    喷嘴点 / 笔尖点与偏移值。
+  - 原来的「高度对比卡」不再占一张图：三图上方一条紧凑结论栏（允许上升 / 实际高出 / 结论 +
+    层号与 Z）；三图改为 顶视 / 正视 / 左侧视 三等列（紧凑弹窗仍是三缩略图、框高不变）。
+  - 放大层统一用不透明卡片底（`.zoomedPanel` 走 `--bg-1`、`.zoomedView` 同底包圆角），不再出现
+    透明叠在报告页上的观感；`orthoView.ts` 负责剪影/红块/塔块/工具头块/外框/横杆几何/点偏移，
+    `machineOutline.ts` 已删除（不画机身）。
+  - 事实新增 `frontProfile` / `sideProfile`（`Vec<[f64; 2]>`，serde default）：从 `ClearanceState.final_top`
+    （只含模型）按 X 列 / Y 行取最高 Z，压成 ≤120 点折线（空列保留 0 当基线）；无模型/旧归档为空；
+    仅命中碰撞时计算一次。
+  - 新增四语文案（`compact.front.title` / `compact.left.title` / `compact.legend.*` /
+    `compact.ortho.*` / `compact.top.nozzlePoint/penPoint/offsetValue` 等）；
+  - `CompactTowerCompareView.tsx` 保留文件但不参与渲染；旧 `compact.compare.*` / `compact.clearance.*` 文案键仍保留供结论栏与说明页使用。
 
 ## 2. 上游参考（2026-12-21 浅克隆到 `.scratch/upstream/`，不提交）
 
@@ -58,6 +105,7 @@
     - 喷嘴圈内（距塔壳 `< 3.8mm`）允许上升 0；
     - 工具头圈内（`< bodyRadius - 0.2`）允许上升不超过 `nozzle_height`；
     - 远处在杆 Y 带内允许上升不超过 `height_to_rod`，否则不超过 `height_to_lid`。
+    - 以上单档圆环口径现仅用于**没有模型分层表的机型**；A1 mini / A1 走 §3.3 的分层长方形轮廓。
     - **改装工具头前侧 Y 偏移**：预设 `[toolhead] offset_y`（IR `ir.toolhead.y_offset`）是喷嘴到
       笔尖/挂件的 −Y 前侧（俯视图下方）距离，工具头不是原厂对称包络。`front_extra =
       ir.toolhead.y_offset.max(0.0) + TOOLHEAD_FRONT_EXTRA_MARGIN_MM`，其中
@@ -188,7 +236,7 @@ OrcaSlicer 的 Extruder Clearance。
   - 侧面剖视图与高度对比卡显示本机四项净空（上盖净空 / X 杆净空 / 工具头半径 / 喷嘴高度）；
   - `CompactTowerPanel` 说明页补通俗解释与净空表；
   - 净空表下用一句提示说明「P1P / P1S / X1C 等封闭机型净空更小，更容易被判为碰撞」。
-  - 示例（`?pp=compact-fail` 的 mock 与 A1 档）：允许上升 4.76 mm、实际高出 103.30 mm，
+  - 示例（`?pp=compact-fail` 的 mock 与 A1 档）：允许上升 4.00 mm、实际高出 103.30 mm，
     第 653 层（Z 139.4 mm）撞工具头。
 
 ## 5. 验证记录

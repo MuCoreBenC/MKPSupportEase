@@ -4,6 +4,7 @@
  */
 import type { CompactTowerRecord, PostProcessQuestion } from '../../api/contract'
 import { useT, type StringKey } from '../../i18n'
+import { headLayersOf } from '../report/compactTower'
 import s from './CompactTowerPanel.module.css'
 
 function partKey(part: string | null | undefined): StringKey | null {
@@ -106,7 +107,13 @@ export function CompactTowerNote({
               <dd>{facts.clearance.nozzleHeight.toFixed(2)} mm</dd>
             </div>
           </dl>
-          <p className={s.explain}>{tr('compact.clearance.enclosedNote')}</p>
+          <p className={s.explain}>
+            {tr(
+              headLayersOf(facts).length > 0
+                ? 'compact.clearance.layerNote'
+                : 'compact.clearance.enclosedNote',
+            )}
+          </p>
         </div>
       )}
       {q !== null && q.text !== '' && <p className={s.ask}>{q.text}</p>}

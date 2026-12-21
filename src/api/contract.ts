@@ -403,12 +403,31 @@ export interface CompactCollisionDetail {
   cellCount: number
 }
 
+/**
+ * 分层工具头的一档长方形扫掠范围（A1 mini / A1 模型轮廓）。
+ * `fromZ` = 该档最低处离喷嘴针尖的高度（mm），即落在 `sweep` 内时的允许上升高度。
+ */
+export interface CompactHeadLayer {
+  /** `hotend` / `shroud` / `body` / `beam` */
+  id: string
+  /** `nozzle` / `toolhead` / `rod` */
+  part: string
+  fromZ: number
+  sweep: ReportBox4
+}
+
 export interface CompactTowerCollisionFacts {
   towerBbox: ReportBox4
   towerHull: [number, number][]
   nozzleRing: [number, number][]
   bodyRing: [number, number][]
   rodBand: ReportBox4
+  /** 分层工具头扫掠范围（A1 mini / A1 走模型轮廓；旧归档 / 其它机型缺省为空 ⇒ 退回旧圆环与杆带） */
+  headLayers?: CompactHeadLayer[]
+  /** 正视图模型高度剪影：`[x, 该 X 列模型最高 Z]`（≤128 点；旧归档缺省 ⇒ 正视图退回等高块） */
+  frontProfile?: [number, number][]
+  /** 左侧视图模型高度剪影：`[y, 该 Y 行模型最高 Z]`（≤128 点；旧归档缺省 ⇒ 左视图退回等高块） */
+  sideProfile?: [number, number][]
   /** 擦料塔外形（旧归档缺省 ⇒ 图示退回快照解析/矩形兜底） */
   towerShape?: CompactTowerShape | null
   printable: ReportBox4

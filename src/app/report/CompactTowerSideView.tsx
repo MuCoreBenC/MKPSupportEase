@@ -1,13 +1,25 @@
 /*
- * 无稀疏层碰撞图示 · 侧面高度剖视（面向普通用户的示意图）。
+ * 无稀疏层碰撞图示 · 左侧视图（从用户左手侧看：热床前沿在右、后沿在左）。
  *
- * 横向不按真实坐标，只分「塔 / 模型」两块；纵向是高度，画：
- *   床面基线、压缩后的塔块、模型块、降到塔顶的喷头、X 杆允许线、上盖净空线、
- *   允许上升与实际上升、会碰撞的层。坐标刻度只留 0 / 塔顶 / 模型顶。
+ * 只留热床板与热床、模型 Y 向真实高度剪影（`sideProfile`）、碰撞红块、塔、
+ * 单个长方形工具头块、虚线 X 轴横杆与移动范围框，以及喷嘴点 / 笔尖点（相差偏移值）。
+ * 旧归档缺剪影时退回等高灰块。
  */
 import type { CompactTowerCollisionFacts } from '../../api'
 import { useT } from '../../i18n'
-import { partKey } from './compactTower'
+import {
+  fallbackModelBlocks,
+  leftFrameOf,
+  modelProfileOf,
+  nozzleZOf,
+  offenderBlocks,
+  printableBoxOf,
+  rodGeometryOf,
+  towerBlock,
+  towerCenterOf,
+  toolheadBlockOf,
+  touchPointsOf,
+} from './orthoView'
 import s from './CompactTowerBoards.module.css'
 
 export interface CompactTowerSideViewProps {
@@ -15,228 +27,166 @@ export interface CompactTowerSideViewProps {
   zoomed?: boolean
 }
 
-const W = 400
-const H = 234
-const BASELINE = 194
-const TOP_Y = 24
-const AXIS_X = 48
-const PLOT_L = 56
-const PLOT_R = 390
-const TOWER_L = 84
-const TOWER_W = 52
-const MODEL_L = 208
-const MODEL_W = 88
-
-export default function CompactTowerSideView({ facts }: CompactTowerSideViewProps) {
+export default function CompactTowerSideView({
+  facts,
+  zoomed = false,
+}: CompactTowerSideViewProps) {
   const tr = useT()
-  const c = facts.clearance
-  const worst = facts.worst
-  const towerTop = Math.max(0, facts.compactedTopZ)
-  const modelTop = Math.max(0.1, facts.modelMaxZ)
-  const rodZ = towerTop + c.rodHeight
-  const lidZ = towerTop + c.lidHeight
-  const baseTowerZ = worst.towerZ > 0 ? worst.towerZ : towerTop
-  const actualRise = worst.maxRise ?? worst.allowedRise + worst.excess
-  const allowedZ = baseTowerZ + worst.allowedRise
-  const actualZ = baseTowerZ + actualRise
-  const yMax = Math.max(1, modelTop, actualZ, rodZ, lidZ, allowedZ)
-  const py = (z: number) => BASELINE - (Math.max(0, Math.min(z, yMax)) / yMax) * (BASELINE - TOP_Y)
-  const partLabel = (() => {
-    const k = partKey(worst.part)
-    return k === null ? worst.part : tr(k)
+  const pr = printableBoxOf(facts)
+  const frame = leftFrameOf(facts)
+  const { a0, a1, z0, z1 } = frame
+  const W = Math.max(1, a1 - a0)
+  const H = Math.max(1, z1 - z0)
+  const nozzleZ = nozzleZOf(facts)
+  const [, ty] = towerCenterOf(facts)
+  const pts = touchPointsOf(facts)
+
+  /* 从用户左侧看：物理 Y 越大（越靠后）越靠屏幕左 */
+  const sx = (y: number) => a1 - y
+  const sy = (z: number) => z1 - z
+  const rectFor = (h0: number, h1: number, zb: number, zt: number) => {
+    const x0 = Math.min(sx(h0), sx(h1))
+    const x1 = Math.max(sx(h0), sx(h1))
+    return { x: x0, y: sy(zt), w: Math.max(0.5, x1 - x0), h: Math.max(0.5, zt - zb) }
+  }
+
+  const profile = modelProfileOf(facts, 'y')
+  const modelPath = (() => {
+    if (profile === null) return null
+    const top = Math.max(...profile.map((p) => p.z))
+    if (!(top > 0)) return null
+    const first = profile[0]
+    const last = profile[profile.length - 1]
+    const base = sy(0)
+    return (
+      `M${sx(first.h).toFixed(2)} ${base.toFixed(2)} L` +
+      profile.map((p) => `${sx(p.h).toFixed(2)} ${sy(p.z).toFixed(2)}`).join(' L') +
+      ` L${sx(last.h).toFixed(2)} ${base.toFixed(2)} Z`
+    )
   })()
-
-  const towerY = py(towerTop)
-  const modelY = py(modelTop)
-  const allowedY = py(allowedZ)
-  const actualY = py(actualZ)
-  const rodY = py(rodZ)
-  const lidY = py(lidZ)
-  const nozzleX = TOWER_L + TOWER_W / 2
-
-  const riseText = worst.maxRise !== undefined && worst.maxRise !== null
-  const excessBandTop = Math.min(actualY, allowedY)
-  const excessBandBottom = Math.max(actualY, allowedY)
-  const nozzleTopY = Math.max(TOP_Y + 2, towerY - 12)
-  const nozzleBodyY = Math.max(TOP_Y, nozzleTopY - 12)
-  const nozzleArrowTop = Math.max(TOP_Y, nozzleBodyY - 12)
-  const nozzleArrowTip = Math.max(TOP_Y + 1, nozzleBodyY - 1)
+  const fallbackBlocks = modelPath === null ? fallbackModelBlocks(facts, 'y') : []
+  const offenders = offenderBlocks(facts, 'y')
+  const tower = towerBlock(facts, 'y')
+  const head = toolheadBlockOf(facts)
+  const rod = rodGeometryOf(facts, 'y')
+  const bedRect = rectFor(Math.max(pr.yMin, a0), Math.min(pr.yMax, a1), z0, 0)
+  const plateRect = rectFor(Math.max(pr.yMin, a0), Math.min(pr.yMax, a1), -1, 0)
+  const nozzleX = sx(pts.nozzle[1])
+  const penX = sx(pts.pen[1])
+  const pointY = sy(nozzleZ)
 
   return (
     <svg
-      className={s.sideSvg}
+      className={s.orthoSvg}
       viewBox={`0 0 ${W} ${H}`}
       preserveAspectRatio="xMidYMid meet"
       role="img"
-      aria-label={tr('compact.side.title')}
+      aria-label={tr('compact.left.title')}
     >
-      {/* 床面基线 */}
-      <line className={s.sideBed} x1={32} y1={BASELINE} x2={PLOT_R + 4} y2={BASELINE} />
-      <text className={s.sideAxisLabel} x={32} y={BASELINE + 14}>
-        {tr('compact.side.bed')}
-      </text>
+      {/* 热床与热床板 */}
+      <rect className={s.bedSlab} x={bedRect.x} y={bedRect.y} width={bedRect.w} height={bedRect.h} rx={0.8} />
+      <rect className={s.bedPlate} x={plateRect.x} y={plateRect.y} width={plateRect.w} height={plateRect.h} rx={0.5} />
 
-      {/* 高度轴：只留 0 / 塔顶 / 模型顶三个刻度 */}
-      <line className={s.sideAxis} x1={AXIS_X} y1={BASELINE} x2={AXIS_X} y2={TOP_Y} />
-      {[
-        { z: 0, text: '0' },
-        { z: towerTop, text: towerTop.toFixed(1) },
-        { z: modelTop, text: modelTop.toFixed(0) },
-      ].map((tick, i) => (
-        <g key={`t${i}`}>
-          <line className={s.sideAxis} x1={AXIS_X - 3} y1={py(tick.z)} x2={AXIS_X} y2={py(tick.z)} />
-          <text
-            className={s.sideAxisLabel}
-            x={AXIS_X - 5}
-            y={py(tick.z) + 3}
-            textAnchor="end"
-          >
-            {tick.text}
-          </text>
-        </g>
-      ))}
+      {/* X 轴横杆：虚线画移动范围与杆截面 */}
+      {(() => {
+        const sr = rectFor(rod.sweepH[0], rod.sweepH[1], rod.sweepZ[0], rod.sweepZ[1])
+        return <rect className={s.rodSweep} x={sr.x} y={sr.y} width={sr.w} height={sr.h} />
+      })()}
+      {(() => {
+        const br = rectFor(rod.barH[0], rod.barH[1], rod.currentZ[0], rod.currentZ[1])
+        return <rect className={s.rodBar} x={br.x} y={br.y} width={br.w} height={br.h} />
+      })()}
 
-      {/* 上盖净空线 */}
-      <line className={s.sideLidLine} x1={PLOT_L} y1={lidY} x2={PLOT_R} y2={lidY} />
-      <text className={s.sideLineLabel} x={PLOT_R} y={Math.max(TOP_Y - 2, lidY - 4)} textAnchor="end">
-        {tr('compact.side.lidLine', { h: c.lidHeight.toFixed(0) })}
-      </text>
-
-      {/* X 杆允许高度线 */}
-      <line className={s.sideRodLine} x1={PLOT_L} y1={rodY} x2={PLOT_R} y2={rodY} />
-      <text className={s.sideLineLabelRod} x={PLOT_R} y={rodY - 4} textAnchor="end">
-        {tr('compact.side.rodLine', { h: c.rodHeight.toFixed(0) })}
-      </text>
-
-      {/* 压缩塔块 */}
-      <rect
-        className={s.sideTower}
-        x={TOWER_L}
-        y={towerY}
-        width={TOWER_W}
-        height={Math.max(1, BASELINE - towerY)}
-        rx={1.5}
-      />
-      <text
-        className={s.sideMainLabel}
-        x={TOWER_L + TOWER_W / 2}
-        y={BASELINE + 14}
-        textAnchor="middle"
-      >
-        {tr('compact.side.towerBlock', { h: towerTop.toFixed(1) })}
-      </text>
-
-      {/* 模型块 */}
-      <rect
-        className={s.sideModel}
-        x={MODEL_L}
-        y={modelY}
-        width={MODEL_W}
-        height={Math.max(1, BASELINE - modelY)}
-        rx={1.5}
-      />
-      <text
-        className={s.sideMainLabel}
-        x={MODEL_L + MODEL_W / 2}
-        y={Math.max(TOP_Y - 2, modelY - 6)}
-        textAnchor="middle"
-      >
-        {tr('compact.side.modelBlock', { h: modelTop.toFixed(0) })}
-      </text>
-
-      {/* 模型上超出允许上升的那一段（红色） */}
-      {worst.maxRise !== undefined &&
-        worst.maxRise !== null &&
-        actualRise > worst.allowedRise && (
-          <rect
-            className={s.sideHitBand}
-            x={MODEL_L}
-            y={excessBandTop}
-            width={MODEL_W}
-            height={Math.max(2, excessBandBottom - excessBandTop)}
-          />
-        )}
-
-      {/* 允许上升线：只在塔与模型之间画一截 */}
-      <line
-        className={s.sideAllowedLine}
-        x1={TOWER_L + TOWER_W}
-        y1={allowedY}
-        x2={MODEL_L}
-        y2={allowedY}
-      />
-      <text
-        className={s.sideSmallLabel}
-        x={(TOWER_L + TOWER_W + MODEL_L) / 2}
-        y={allowedY - 4}
-        textAnchor="middle"
-      >
-        {tr('compact.side.allowedRise', { v: worst.allowedRise.toFixed(2) })}
-      </text>
-
-      {/* 实际高出标注（模型左侧竖线 + 右侧文字） */}
-      {riseText && actualRise > worst.allowedRise && (
-        <>
-          <line
-            className={s.sideActualLine}
-            x1={MODEL_L - 6}
-            y1={actualY}
-            x2={MODEL_L - 6}
-            y2={allowedY}
-          />
-          <line
-            className={s.sideActualLine}
-            x1={MODEL_L + MODEL_W}
-            y1={(actualY + allowedY) / 2}
-            x2={PLOT_R - 2}
-            y2={(actualY + allowedY) / 2}
-            strokeDasharray="2 2"
-          />
-          <text
-            className={s.sideActualLabel}
-            x={PLOT_R - 4}
-            y={(actualY + allowedY) / 2 + 3}
-            textAnchor="end"
-          >
-            {tr('compact.side.actualRise', { v: actualRise.toFixed(2) })}
-          </text>
-        </>
+      {/* 模型真实高度剪影 / 旧归档等高块 */}
+      {modelPath !== null ? (
+        <path className={s.orthoModel} d={modelPath} />
+      ) : (
+        fallbackBlocks.map((b, i) => {
+          const r = rectFor(b.h0, b.h1, b.z0, b.z1)
+          return <rect key={`fb${i}`} className={s.orthoModel} x={r.x} y={r.y} width={r.w} height={r.h} />
+        })
       )}
 
-      {/* 碰撞层标注 */}
-      <text className={s.sideHitLabel} x={MODEL_L + MODEL_W / 2} y={modelY + 14} textAnchor="middle">
-        {tr('compact.side.collision', {
-          layer: String(worst.layerIndex),
-          part: partLabel,
-        })}
-      </text>
+      {offenders.map((b, i) => {
+        const r = rectFor(b.h0, b.h1, b.z0, b.z1)
+        return <rect key={`off${i}`} className={s.orthoHit} x={r.x} y={r.y} width={r.w} height={r.h} />
+      })}
 
-      {/* 喷头：降到塔顶高度打塔 */}
+      {tower !== null && (() => {
+        const r = rectFor(tower.h0, tower.h1, tower.z0, tower.z1)
+        return <rect className={s.orthoTower} x={r.x} y={r.y} width={r.w} height={r.h} rx={1} />
+      })()}
+
+      {/* 单个长方形工具头块 */}
+      {head !== null && (() => {
+        const r = rectFor(ty + head.ry0, ty + head.ry1, nozzleZ + head.fromZ, nozzleZ + head.topZ)
+        return <rect className={s.headBlock} x={r.x} y={r.y} width={r.w} height={r.h} rx={1.5} />
+      })()}
+
+      {/* 喷嘴点 / 笔尖点与偏移标注 */}
       <g>
-        <line
-          className={s.sideArrow}
-          x1={nozzleX}
-          y1={nozzleArrowTop}
-          x2={nozzleX}
-          y2={nozzleArrowTip}
-        />
-        <polygon
-          className={s.sideArrowHead}
-          points={`${nozzleX},${nozzleArrowTip + 2} ${nozzleX - 4},${nozzleArrowTip - 5} ${nozzleX + 4},${nozzleArrowTip - 5}`}
-        />
-        <polygon
-          className={s.sideNozzle}
-          points={`${nozzleX},${towerY} ${nozzleX - 9},${nozzleBodyY} ${nozzleX + 9},${nozzleBodyY}`}
-        />
+        <line className={s.offsetDim} x1={nozzleX} y1={pointY} x2={penX} y2={pointY} />
+        <line className={s.offsetDim} x1={nozzleX} y1={pointY - 3} x2={nozzleX} y2={pointY + 3} />
+        <line className={s.offsetDim} x1={penX} y1={pointY - 3} x2={penX} y2={pointY + 3} />
+        <circle className={s.nozzlePoint} cx={nozzleX} cy={pointY} r={2.6} />
+        <circle className={s.penPoint} cx={penX} cy={pointY} r={2.6} />
         <text
-          className={s.sideNozzleLabel}
-          x={TOWER_L - 6}
-          y={Math.max(TOP_Y + 2, nozzleArrowTop - 5)}
-          textAnchor="start"
+          className={s.svgLabel}
+          x={(nozzleX + penX) / 2}
+          y={Math.max(9, pointY - 6)}
+          textAnchor="middle"
         >
-          {tr('compact.side.nozzle')}
+          {tr('compact.top.offsetValue', { v: pts.offset.toFixed(1) })}
         </text>
       </g>
+
+      {/* 标注 */}
+      {tower !== null && (
+        <text
+          className={s.svgLabel}
+          x={Math.max(4, sx(tower.h1))}
+          y={Math.max(8, sy(tower.z1) - 3)}
+          textAnchor="end"
+        >
+          {tr('compact.side.towerBlock', { h: (facts.compactedTopZ ?? tower.z1).toFixed(1) })}
+        </text>
+      )}
+      {head !== null && (
+        <text
+          className={s.svgLabel}
+          x={Math.min(W - 2, sx(ty + head.ry1)) + 2}
+          y={Math.max(8, sy(nozzleZ + head.topZ) + 8)}
+          textAnchor="end"
+        >
+          {tr('compact.ortho.headLabel')}
+        </text>
+      )}
+      <text
+        className={s.svgLabelRod}
+        x={Math.min(W - 2, sx(rod.barH[0])) - 2}
+        y={Math.max(8, sy(rod.currentZ[0]) + 6)}
+        textAnchor="end"
+      >
+        {tr('compact.ortho.rodLabel')}
+      </text>
+      {zoomed && (
+        <text
+          className={s.svgLabelHit}
+          x={W - 4}
+          y={Math.max(10, sy(nozzleZ + (facts.worst?.maxRise ?? 0)) + 8)}
+          textAnchor="end"
+        >
+          {tr('compact.ortho.leftHit', {
+            h: (facts.worst?.maxRise ?? 0).toFixed(2),
+            v: (facts.worst?.allowedRise ?? 0).toFixed(2),
+          })}
+        </text>
+      )}
+      {zoomed && (
+        <text className={s.svgLabel} x={4} y={11} textAnchor="start">
+          {tr('compact.ortho.leftAxisHint')}
+        </text>
+      )}
     </svg>
   )
 }

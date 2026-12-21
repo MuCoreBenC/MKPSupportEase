@@ -223,9 +223,9 @@ fn gate_reads_late_header_flags_until_uppercase_config_end() {
 
 #[test]
 fn model_near_the_tower_is_a_toolhead_collision() {
-    // 50 层 0.2 = 10mm 高的模型紧贴塔右侧（X=60，距塔壳 2.96 左右）。
+    // 50 层 0.2 = 10mm 高的模型在塔右侧 11mm 外：热端档（±4.5mm）之外、导风罩档（+27.5mm）之内。
     let layers: Vec<(f64, f64)> = (1..=50).map(|i| (i as f64 * 0.2, 0.2)).collect();
-    let segment = [((60.0, 45.0), (62.0, 45.0))];
+    let segment = [((66.0, 45.0), (68.0, 45.0))];
     let (ir, sched, params, state, printable) = clearance_state_for(&layers, &[5, 40], &segment);
     let geom = ct::tower_geometry(&ir, 10.0, &params, printable);
     let facts = ct::clearance::evaluate_collision(&state, &geom, &params, &sched, printable)
@@ -235,13 +235,74 @@ fn model_near_the_tower_is_a_toolhead_collision() {
     assert!(facts.offenders.iter().any(|o| o.part == "toolhead"));
     assert!(!facts.conflict_points.is_empty());
     assert!(facts.layers.iter().any(|l| l.collided));
+    // 分层事实：热端 / 导风罩 / 本体 / X 横梁四档都在，扫掠范围是长方形。
+    let ids: Vec<&str> = facts.head_layers.iter().map(|l| l.id.as_str()).collect();
+    assert_eq!(ids, vec!["hotend", "shroud", "body", "beam"]);
+    let shroud = facts.head_layers.iter().find(|l| l.id == "shroud").unwrap();
+    assert!((shroud.from_z - 4.0).abs() < 1e-9);
+    assert!(shroud.sweep.x_min <= 66.0 && shroud.sweep.x_max >= 68.0);
+}
+
+#[test]
+fn profiles_project_model_height_along_x_and_y() {
+    // 50 层 0.2 = 10mm 高的模型在 (66..68, 45)：正视剪影在 X≈67 处到 10mm，左视在 Y≈45 处到 10mm。
+    let layers: Vec<(f64, f64)> = (1..=50).map(|i| (i as f64 * 0.2, 0.2)).collect();
+    let segment = [((66.0, 45.0), (68.0, 45.0))];
+    let (ir, sched, params, state, printable) = clearance_state_for(&layers, &[5, 40], &segment);
+    let geom = ct::tower_geometry(&ir, 10.0, &params, printable);
+    let facts = ct::clearance::evaluate_collision(&state, &geom, &params, &sched, printable)
+        .expect("应当判定为工具头碰撞");
+    assert!(!facts.front_profile.is_empty() && facts.front_profile.len() <= 120);
+    assert!(!facts.side_profile.is_empty() && facts.side_profile.len() <= 120);
+    let near_peak = |profile: &[[f64; 2]], at: f64| -> f64 {
+        profile
+            .iter()
+            .filter(|p| (p[0] - at).abs() <= 4.0)
+            .map(|p| p[1])
+            .fold(0.0, f64::max)
+    };
+    assert!(
+        (near_peak(&facts.front_profile, 67.0) - 10.0).abs() < 0.25,
+        "正面剪影 X≈67 处高度应为 10mm：{:?}",
+        facts.front_profile
+    );
+    assert!(
+        (near_peak(&facts.side_profile, 45.0) - 10.0).abs() < 0.25,
+        "左侧剪影 Y≈45 处高度应为 10mm：{:?}",
+        facts.side_profile
+    );
+    // 远处应为基线 0（同一列/行最大高度只在模型所在处抬高）。
+    let far_front = facts
+        .front_profile
+        .iter()
+        .filter(|p| (p[0] - 140.0).abs() <= 2.0)
+        .map(|p| p[1])
+        .fold(0.0, f64::max);
+    assert!(far_front < 1e-9, "远处无模型应为 0：{far_front}");
+    let json = serde_json::to_string(&facts).expect("事实可序列化");
+    assert!(json.contains("\"frontProfile\""));
+    assert!(json.contains("\"sideProfile\""));
+}
+
+#[test]
+fn hotend_layer_is_tighter_than_shroud_near_the_tower() {
+    // 塔后侧 7.8mm（喷嘴圈 3.8mm 之外、热端扫掠 +9.5mm 之内）：只允许上升 1.9mm，部件归「喷嘴」。
+    let layers: Vec<(f64, f64)> = (1..=50).map(|i| (i as f64 * 0.2, 0.2)).collect();
+    let segment = [((40.0, 62.0), (42.0, 62.0))];
+    let (ir, sched, params, state, printable) = clearance_state_for(&layers, &[5, 40], &segment);
+    let geom = ct::tower_geometry(&ir, 10.0, &params, printable);
+    let facts = ct::clearance::evaluate_collision(&state, &geom, &params, &sched, printable)
+        .expect("热端扫掠范围内应当碰撞");
+    assert_eq!(facts.worst.part, "nozzle");
+    assert!((facts.worst.allowed_rise - 1.9).abs() < 1e-9);
 }
 
 #[test]
 fn far_model_in_rod_band_is_a_rod_collision_but_lid_band_is_safe() {
-    // 150 层 0.2 = 30mm：X 远、Y 与塔的杆带重叠 ⇒ X 杆扫掠撞（杆高 25mm）。
+    // 150 层 0.2 = 30mm：X 远、Y 落在 X 横梁相对喷嘴的实测区间（+35.2…+57.1）内 ⇒
+    // 撞 X 杆（杆高 25mm，来自头部声明值）。
     let layers: Vec<(f64, f64)> = (1..=150).map(|i| (i as f64 * 0.2, 0.2)).collect();
-    let rod_model = [((150.0, 40.0), (152.0, 40.0))];
+    let rod_model = [((150.0, 85.0), (152.0, 85.0))];
     let (ir, sched, params, state, printable) =
         clearance_state_for(&layers, &[10, 140], &rod_model);
     let geom = ct::tower_geometry(&ir, 30.0, &params, printable);
@@ -249,18 +310,55 @@ fn far_model_in_rod_band_is_a_rod_collision_but_lid_band_is_safe() {
         .expect("应当判定为 X 杆碰撞");
     assert_eq!(facts.worst.part, "rod");
 
-    // Y 在杆带之外（Y=180）⇒ 远档是上盖高度 256，安全。
-    let safe_model = [((150.0, 180.0), (152.0, 180.0))];
+    // Y 在横梁区间之外（Y=180、Y=40 在塔的同一 Y 带但不在横梁后方）⇒ 上盖高度 256，安全。
+    for y in [180.0, 40.0] {
+        let safe_model = [((150.0, y), (152.0, y))];
+        let (ir, sched, params, state, printable) =
+            clearance_state_for(&layers, &[10, 140], &safe_model);
+        let geom = ct::tower_geometry(&ir, 30.0, &params, printable);
+        assert!(
+            ct::clearance::evaluate_collision(&state, &geom, &params, &sched, printable).is_none(),
+            "y={y} 不该撞"
+        );
+    }
+}
+
+#[test]
+fn same_y_beside_tower_beyond_shroud_is_safe_with_model_profile() {
+    // 模型与塔同 Y、右侧 45mm：旧对称圆环（72.8mm）会判工具头撞；
+    // A1 分层轮廓的导风罩只到 +27.5mm，且不在横梁 Y 区间 ⇒ 安全。
+    let layers: Vec<(f64, f64)> = (1..=150).map(|i| (i as f64 * 0.2, 0.2)).collect();
+    let side_model = [((100.0, 45.0), (102.0, 45.0))];
     let (ir, sched, params, state, printable) =
-        clearance_state_for(&layers, &[10, 140], &safe_model);
+        clearance_state_for(&layers, &[10, 140], &side_model);
     let geom = ct::tower_geometry(&ir, 30.0, &params, printable);
     assert!(ct::clearance::evaluate_collision(&state, &geom, &params, &sched, printable).is_none());
+
+    // 没有分层表的机型（P1S）走旧单档逻辑：同一位置仍按工具头 72.8mm 圆环判撞。
+    let mut ir_old = tower_ir();
+    ir_old.machine.machine_type = "P1S".to_string();
+    let lines = synthetic_lines(&layers, &side_model, &[10, 140]);
+    let sched_old = ct::plan_compact_schedule(&lines, &ir_old);
+    let params_old = ct::parse_header_clearance(&lines, &ir_old).expect("头部净空字段齐全");
+    let state_old = ct::clearance::build_clearance_state(&lines, &sched_old, printable);
+    let geom_old = ct::tower_geometry(&ir_old, 30.0, &params_old, printable);
+    assert!(geom_old.head_layers.is_empty());
+    let facts_old = ct::clearance::evaluate_collision(
+        &state_old,
+        &geom_old,
+        &params_old,
+        &sched_old,
+        printable,
+    )
+    .expect("旧口径应当判定工具头碰撞");
+    assert_eq!(facts_old.worst.part, "toolhead");
+    assert!((facts_old.worst.allowed_rise - params_old.nozzle_height).abs() < 1e-9);
 }
 
 #[test]
 fn relocation_finds_a_safe_spot_and_avoids_model() {
     let layers: Vec<(f64, f64)> = (1..=50).map(|i| (i as f64 * 0.2, 0.2)).collect();
-    let near = [((60.0, 45.0), (62.0, 45.0))];
+    let near = [((66.0, 45.0), (68.0, 45.0))];
     let (ir, sched, params, state, printable) = clearance_state_for(&layers, &[5, 40], &near);
     let geom = ct::tower_geometry(&ir, 10.0, &params, printable);
     assert!(ct::clearance::evaluate_collision(&state, &geom, &params, &sched, printable).is_some());
@@ -443,9 +541,10 @@ fn toolhead_front_extra_adds_y_offset_only_on_front_side() {
 #[test]
 fn front_extension_catches_model_below_tower_and_relocation_avoids_it() {
     let layers: Vec<(f64, f64)> = (1..=50).map(|i| (i as f64 * 0.2, 0.2)).collect();
-    /* 塔在 (100,100)：塔壳下沿约 97.6；工具头净空距离约 72.8，Y=18 落在
-     * 「旧对称圈外（79.6 > 72.8）、Y 偏移后前侧圈内（56.6 < 72.8）」。 */
-    let segment = [((115.0, 18.0), (117.0, 18.0))];
+    /* 塔在 (100,100)：塔壳（含螺旋包络）y_min≈105.3；导风罩前侧后移 17.5，
+     * front_extra=23 时前侧扫掠下沿≈64.8。模型放在 Y=70：
+     * 无偏移时在前侧扫掠外（>87.8），加偏移后落在里面。 */
+    let segment = [((115.0, 70.0), (117.0, 70.0))];
     let mut ir = tower_ir();
     ir.wiping.wiper_x = 100.0;
     ir.wiping.wiper_y = 100.0;
