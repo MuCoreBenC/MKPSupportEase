@@ -1,10 +1,11 @@
 //! 离塔支撑小阳台与顶层回擦（纯规划，不碰输出流）。
 //!
 //! 口径：在每个离塔层（无稀疏塔保留层）的当前层 `Support`/`Support body` 外轮廓上
-//! 找一段平缓、无尖角/凹陷且朝外开阔的边界点，往下找 2~5 个同位置还有支撑体墙的层，
-//! 逐层叠出倒金字塔短台阶（自下而上每层并排 1、2、3… 条沿墙短线，每层只多一条，
-//! 总外伸约 0.5~2.0mm）；顶层（离塔层）在阳台顶上做短外伸回擦。
-//! 所有台阶与回擦避开整层任何挤出线、模型/支撑面、已规划阳台、塔框与可打印边界。
+//! 找一段平缓、无尖角/凹陷且朝外开阔的边界点，往下找 2~5 个同位置还有支撑体墙的层。
+//! 每层从支撑体内部起笔，沿外法线向外打印 1、2、3… 条并排的径向短臂，外侧两臂在外端
+//! 用沿墙短线封口成 U 形（内层臂补齐为肋），自下而上横向渐宽、外伸很短；顶层（离塔层）
+//! 在阳台顶上做短外伸回擦。所有台阶与回擦避开整层任何挤出线、模型/支撑面（含阳台上下
+//! 竖直邻域内的模型与支撑面）、已规划阳台、塔框与可打印边界。
 
 #![allow(clippy::too_many_arguments)]
 
@@ -16,24 +17,34 @@ use crate::postproc::disk::collision::Box4;
 use crate::postproc::pass1::arc_geom::{ParsedMotion, parse_motion};
 use crate::postproc::tower::{TOWER_FINAL_RETRACT, TOWER_FINAL_RETRACT_SPEED, TowerBBox};
 
-pub(super) const WALL_ATTACH_MM: f64 = 0.30;
+/// 每条径向臂从支撑墙中心线向内的起笔长度（穿进支撑体，保证粘连）。
+pub(super) const INNER_OVERLAP_MM: f64 = 0.50;
 pub(super) const LINE_SPACING_MM: f64 = 0.38;
-pub(super) const BALCONY_WIDTH_MM: f64 = 1.20;
 const LINE_WIDTH_MM: f64 = 0.42;
+const BASE_REACH_MM: f64 = 0.55;
+const STEP_REACH_MM: f64 = 0.32;
 const MAX_STEPS: usize = 5;
 const MIN_STEPS: usize = 2;
 const MAX_SPAN_MM: f64 = 1.8;
 /// 最大台阶（满 5 层）外缘到墙点的距离。
-const MAX_REACH_MM: f64 =
-    WALL_ATTACH_MM + (MAX_STEPS as f64 - 1.0) * LINE_SPACING_MM + LINE_WIDTH_MM * 0.5;
+const MAX_REACH_MM: f64 = BASE_REACH_MM + (MAX_STEPS as f64 - 1.0) * STEP_REACH_MM;
+/// 最大台阶（满 5 层）并排臂的外侧半宽（含线宽）。
+const MAX_HALF_SPAN_MM: f64 =
+    (MAX_STEPS as f64 - 1.0) * 0.5 * LINE_SPACING_MM + LINE_WIDTH_MM * 0.5;
 /// 台阶实际 footprint 外再留的安全空域（侧向/前向）。
 const FOOTPRINT_CLEARANCE_MM: f64 = 0.90;
-const FOOTPRINT_HALF_MM: f64 = BALCONY_WIDTH_MM * 0.5 + FOOTPRINT_CLEARANCE_MM;
-const FOOTPRINT_X_LO_MM: f64 = 0.35;
-const FOOTPRINT_X_HI_MM: f64 = MAX_REACH_MM + FOOTPRINT_CLEARANCE_MM;
-const INNER_LO_MM: f64 = -2.0;
-const INNER_HI_MM: f64 = -0.20;
-const INNER_HALF_MM: f64 = BALCONY_WIDTH_MM * 0.5;
+const FOOTPRINT_HALF_MM: f64 = MAX_HALF_SPAN_MM + FOOTPRINT_CLEARANCE_MM;
+const OUTWARD_X_LO_MM: f64 = 0.35;
+const OUTWARD_X_HI_MM: f64 = MAX_REACH_MM + FOOTPRINT_CLEARANCE_MM;
+/// 非支撑特征（模型/支撑面/过渡/熨烫）从支撑内起笔点到墙外 footprint 都要避开。
+const MODEL_X_LO_MM: f64 = -INNER_OVERLAP_MM - 0.15;
+const INNER_LO_MM: f64 = -1.60;
+const INNER_HI_MM: f64 = -0.15;
+const INNER_HALF_MM: f64 = if MAX_HALF_SPAN_MM > 0.60 {
+    MAX_HALF_SPAN_MM
+} else {
+    0.60
+};
 const SAMPLE_STEP_MM: f64 = 0.4;
 const SMOOTH_WINDOW_MM: f64 = 2.4;
 const MAX_STEP_TURN_DEG: f64 = 15.0;
@@ -42,24 +53,35 @@ const WALL_NEAR_MM: f64 = 0.80;
 const WALL_ANGLE_SIN: f64 = 0.207_911_692_4; // sin(12°)
 /// 外侧开阔度探测：沿外法线前向扇形测到最近障碍的距离上限。
 const OPEN_PROBE_MAX_MM: f64 = 10.0;
-const OPEN_BEAM_HALF_MM: f64 = BALCONY_WIDTH_MM * 0.5 + 0.90;
+const OPEN_BEAM_HALF_MM: f64 = FOOTPRINT_HALF_MM;
 const MIN_OPEN_CLEARANCE_MM: f64 = 4.0;
-/// 目标层上方这一窗口内的层也要检查阳台 footprint 空域，避免贴在模型/支撑面底下。
+/// 阳台竖直邻域：上方和底台阶下方都要避开模型/支撑面。
 const ABOVE_WINDOW_MM: f64 = 0.8;
+const BELOW_WINDOW_MM: f64 = 0.8;
 const DEFAULT_FLOW_PER_MM: f64 = 0.03;
 const FLOW_MIN_PER_MM: f64 = 0.005;
 const FLOW_MAX_PER_MM: f64 = 0.08;
 const PRINTABLE_MARGIN_MM: f64 = 0.5;
 const TOWER_CLEARANCE_MM: f64 = 0.5;
-const PATCH_AVOID_HALF_MM: f64 = BALCONY_WIDTH_MM * 0.5 + 0.30;
 const WIPE_AVOID_HALF_MM: f64 = 0.35;
 const GRID_CELL_MM: f64 = 2.0;
 const GRID_MARGIN_MM: f64 = 0.9;
 
-/// 第 `line_count` 条并排线（自下而上第几层）对应的最外缘离墙距离。
+/// 第 `line_count` 层（并排 `line_count` 条径向短臂）对应的最外端离墙距离。
 pub(super) fn step_reach(line_count: usize) -> f64 {
+    BASE_REACH_MM + (line_count.max(1) as f64 - 1.0) * STEP_REACH_MM
+}
+
+/// 第 `j` 条臂在墙切线方向上的中心偏移（关于中心线对称）。
+pub(super) fn arm_offset(j: usize, line_count: usize) -> f64 {
+    let n = line_count.max(1);
+    (j as f64 - (n - 1) as f64 * 0.5) * LINE_SPACING_MM
+}
+
+/// `line_count` 条臂占用的外侧半宽（含线宽）。
+pub(super) fn line_span_half(line_count: usize) -> f64 {
     let n = line_count.max(1) as f64;
-    WALL_ATTACH_MM + (n - 1.0) * LINE_SPACING_MM + LINE_WIDTH_MM * 0.5
+    (n - 1.0) * 0.5 * LINE_SPACING_MM + LINE_WIDTH_MM * 0.5
 }
 
 fn default_flow() -> f64 {
@@ -547,8 +569,8 @@ fn model_zone_clear(
         p,
         n,
         t,
-        -0.25,
-        FOOTPRINT_X_HI_MM,
+        MODEL_X_LO_MM,
+        OUTWARD_X_HI_MM,
         FOOTPRINT_HALF_MM,
         false,
         true,
@@ -618,8 +640,8 @@ fn footprint_free(
         p,
         n,
         t,
-        FOOTPRINT_X_LO_MM,
-        FOOTPRINT_X_HI_MM,
+        OUTWARD_X_LO_MM,
+        OUTWARD_X_HI_MM,
         FOOTPRINT_HALF_MM,
         scratch,
     )
@@ -646,9 +668,30 @@ fn above_layers_clear(
         if layer.z > lz + ABOVE_WINDOW_MM {
             break;
         }
-        if !footprint_free(layer, &extras[j], p, n, t, scratch)
-            || !model_zone_clear(layer, p, n, t, scratch)
-        {
+        if !footprint_free(layer, &extras[j], p, n, t, scratch) {
+            return false;
+        }
+        j += 1;
+    }
+    true
+}
+
+/// 阳台整个竖直区间（底台阶下 BELOW_WINDOW 到目标层上 ABOVE_WINDOW）逐层检查：
+/// 墙点与 footprint 邻域内不得有模型/支撑面/过渡/熨烫，避免阳台落在模型上方或夹层里。
+fn vertical_model_clear(
+    layers: &[LayerGeo],
+    lz: f64,
+    z_bottom: f64,
+    p: [f64; 2],
+    n: [f64; 2],
+    t: [f64; 2],
+    scratch: &mut Vec<u32>,
+) -> bool {
+    let z_lo = z_bottom - BELOW_WINDOW_MM;
+    let z_hi = lz + ABOVE_WINDOW_MM;
+    let mut j = layers.partition_point(|layer| layer.z < z_lo - 1e-6);
+    while j < layers.len() && layers[j].z <= z_hi + 1e-6 {
+        if !model_zone_clear(&layers[j], p, n, t, scratch) {
             return false;
         }
         j += 1;
@@ -664,7 +707,7 @@ fn forward_clearance(
     t: [f64; 2],
     scratch: &mut Vec<u32>,
 ) -> f64 {
-    let x_start = FOOTPRINT_X_LO_MM;
+    let x_start = OUTWARD_X_LO_MM;
     let corners = zone_corners(p, n, t, x_start, OPEN_PROBE_MAX_MM, OPEN_BEAM_HALF_MM);
     let mut minx = f64::INFINITY;
     let mut miny = f64::INFINITY;
@@ -928,14 +971,7 @@ fn environment_ok(
     tower: &TowerBBox,
     scratch: &mut Vec<u32>,
 ) -> bool {
-    let zone = zone_corners(
-        p,
-        n,
-        t,
-        FOOTPRINT_X_LO_MM,
-        FOOTPRINT_X_HI_MM,
-        FOOTPRINT_HALF_MM,
-    );
+    let zone = zone_corners(p, n, t, OUTWARD_X_LO_MM, OUTWARD_X_HI_MM, FOOTPRINT_HALF_MM);
     for c in &zone {
         if c[0] < printable.x_min + PRINTABLE_MARGIN_MM
             || c[0] > printable.x_max - PRINTABLE_MARGIN_MM
@@ -974,8 +1010,8 @@ fn environment_ok(
         p,
         n,
         t,
-        FOOTPRINT_X_LO_MM,
-        FOOTPRINT_X_HI_MM,
+        OUTWARD_X_LO_MM,
+        OUTWARD_X_HI_MM,
         FOOTPRINT_HALF_MM,
         false,
         scratch,
@@ -1037,6 +1073,10 @@ fn find_balcony_steps(
         return None;
     }
     if !above_layers_clear(layers, extras, ti, lz, p, n, t, scratch) {
+        return None;
+    }
+    let z_bottom = steps.last()?.1;
+    if !vertical_model_clear(layers, lz, z_bottom, p, n, t, scratch) {
         return None;
     }
     let step_indices: Vec<usize> = steps.iter().map(|&(li, _)| li).collect();
@@ -1187,9 +1227,9 @@ pub(super) fn build_balcony_plan(
                 best.p,
                 best.n,
                 best.t,
-                0.0,
+                -INNER_OVERLAP_MM,
                 step_reach(line_count),
-                PATCH_AVOID_HALF_MM,
+                line_span_half(line_count) + 0.30,
             ));
         }
         extras[ti].push(zone_corners(
@@ -1403,6 +1443,50 @@ mod tests {
         assert!(
             wipe.start[0] > 90.0 && wipe.end[0] > 90.0,
             "不能把阳台放在上方紧贴模型的左墙：{:?} -> {:?}",
+            wipe.start,
+            wipe.end
+        );
+    }
+
+    #[test]
+    fn avoids_model_between_step_layers() {
+        let mut lines: Vec<String> = vec![
+            "; enable_wrapping_detection = 0".to_string(),
+            "; printable_area = 0x0,256x0,256x256,0x256".to_string(),
+            "; config_block_end".to_string(),
+        ];
+        for i in 1..=10 {
+            let z = i as f64 * 0.2;
+            lines.extend(layer_lines(z, Extra::None));
+            if i == 5 {
+                lines.extend(
+                    [
+                        "; CHANGE_LAYER",
+                        "; Z_HEIGHT: 1.1",
+                        "; LAYER_HEIGHT: 0.1",
+                        "; FEATURE: Outer wall",
+                        "G1 Z1.100",
+                        "G1 X60 Y50",
+                        "G1 X60 Y50 E0.5",
+                        "G1 X62 Y50 E0.5",
+                        "G1 X87.5 Y91.5",
+                        "G1 X90.5 Y93.5 E0.5",
+                    ]
+                    .iter()
+                    .map(|s| (*s).to_string()),
+                );
+            }
+        }
+        let layers = vec![0.2, 0.4, 0.6, 0.8, 1.0, 1.1, 1.2, 1.4, 1.6, 1.8, 2.0];
+        let schedule = schedule_with_target(&layers, 1.2);
+        let plan = build_balcony_plan(&lines, &schedule, &box4(), &tower());
+        let wipe = plan
+            .wipes_by_layer
+            .get(&z_key(1.2))
+            .expect("左墙夹层被模型挡住时应换到其他边");
+        assert!(
+            wipe.start[0] > 90.0 && wipe.end[0] > 90.0,
+            "不能把阳台放在夹层里有模型的左墙：{:?} -> {:?}",
             wipe.start,
             wipe.end
         );

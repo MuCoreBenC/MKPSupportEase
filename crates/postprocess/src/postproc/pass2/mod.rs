@@ -140,8 +140,8 @@ fn last_xy_from_recent(recent: &VecDeque<String>) -> Option<[f64; 2]> {
     None
 }
 
-/// 在某层 `; FEATURE: Support` 之前插入小阳台台阶：每层沿支撑墙方向蛇形打印
-/// 1、2、3… 条并排短线（越上层条数越多、外伸越远，形成倒金字塔短台阶），
+/// 在某层 `; FEATURE: Support` 之前插入小阳台台阶：每层从支撑体内部起笔，沿外法线
+/// 打印 1、2、3… 条并排径向短臂，外侧两臂在外端用沿墙短线封口成 U 形（内侧臂补齐为肋）；
 /// 结束后回到原特征起点并恢复回抽/E 坐标，原行随后照原顺序写出。
 fn write_balcony_steps(ctx: &mut Ctx, steps: &[support_wipe::BalconyStep]) {
     if steps.is_empty() {
@@ -170,47 +170,73 @@ fn write_balcony_steps(ctx: &mut Ctx, steps: &[support_wipe::BalconyStep]) {
         let p = step.point;
         let n = step.normal;
         let t = step.tangent;
-        let half_len = support_wipe::BALCONY_WIDTH_MM * 0.5;
+        let reach = support_wipe::step_reach(step.line_count);
         let at = |dist: f64, side: f64| -> [f64; 2] {
             [
                 p[0] + n[0] * dist + t[0] * side,
                 p[1] + n[1] * dist + t[1] * side,
             ]
         };
-        let n_lines = step.line_count.max(1);
-        let mut path: Vec<[f64; 2]> = Vec::with_capacity(n_lines * 2);
-        for j in 0..n_lines {
-            let offset = support_wipe::WALL_ATTACH_MM + j as f64 * support_wipe::LINE_SPACING_MM;
-            if j % 2 == 0 {
-                path.push(at(offset, -half_len));
-                path.push(at(offset, half_len));
-            } else {
-                path.push(at(offset, half_len));
-                path.push(at(offset, -half_len));
+        let n_arms = step.line_count.max(1);
+        let mut subpaths: Vec<Vec<[f64; 2]>> = Vec::new();
+        if n_arms == 1 {
+            subpaths.push(vec![
+                at(-support_wipe::INNER_OVERLAP_MM, 0.0),
+                at(reach, 0.0),
+            ]);
+        } else {
+            let left = support_wipe::arm_offset(0, n_arms);
+            let right = support_wipe::arm_offset(n_arms - 1, n_arms);
+            subpaths.push(vec![
+                at(-support_wipe::INNER_OVERLAP_MM, left),
+                at(reach, left),
+                at(reach, right),
+                at(-support_wipe::INNER_OVERLAP_MM, right),
+            ]);
+            for j in 1..n_arms - 1 {
+                let off = support_wipe::arm_offset(j, n_arms);
+                subpaths.push(vec![
+                    at(-support_wipe::INNER_OVERLAP_MM, off),
+                    at(reach, off),
+                ]);
             }
         }
-        let Some(&start) = path.first() else {
+        let Some(first) = subpaths.first().and_then(|sub| sub.first()) else {
             continue;
         };
         ctx.write_line(&format!(
             "G1 X{} Y{} F{}",
-            crate::gcode::format_float(start[0]),
-            crate::gcode::format_float(start[1]),
+            crate::gcode::format_float(first[0]),
+            crate::gcode::format_float(first[1]),
             travel_s
         ));
         ctx.write_line(&format!("G1 Z{} F{}", format_z(step.layer_z), travel_s));
         ctx.write_line(&support_wipe::unretract_line());
-        for pair in path.windows(2) {
-            let (a, b) = (pair[0], pair[1]);
-            let len = (b[0] - a[0]).hypot(b[1] - a[1]);
-            let e = math_round(step.flow_per_mm * len, 5);
-            ctx.write_line(&format!(
-                "G1 X{} Y{} E{} F{}",
-                crate::gcode::format_float(b[0]),
-                crate::gcode::format_float(b[1]),
-                crate::gcode::format_e_value(e),
-                print_s
-            ));
+        for (idx, sub) in subpaths.iter().enumerate() {
+            if idx > 0 {
+                let Some(start) = sub.first() else {
+                    continue;
+                };
+                // 后续内侧臂起点都在支撑体内部；该层支撑尚未打印，同层短空走过去。
+                ctx.write_line(&format!(
+                    "G1 X{} Y{} F{}",
+                    crate::gcode::format_float(start[0]),
+                    crate::gcode::format_float(start[1]),
+                    travel_s
+                ));
+            }
+            for pair in sub.windows(2) {
+                let (a, b) = (pair[0], pair[1]);
+                let len = (b[0] - a[0]).hypot(b[1] - a[1]);
+                let e = math_round(step.flow_per_mm * len, 5);
+                ctx.write_line(&format!(
+                    "G1 X{} Y{} E{} F{}",
+                    crate::gcode::format_float(b[0]),
+                    crate::gcode::format_float(b[1]),
+                    crate::gcode::format_e_value(e),
+                    print_s
+                ));
+            }
         }
         ctx.write_line(&support_wipe::retract_line());
         ctx.write_line(&format!("G1 Z{} F{}", format_z(safe_z), travel_s));
