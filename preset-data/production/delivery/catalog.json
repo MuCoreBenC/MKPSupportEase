@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "7598e18719a23c4b",
+  "revision": "987e1e77979c6658",
   "publishedAt": "2026-12-21T02:50:19Z",
   "brands": [
     {
@@ -1232,15 +1232,15 @@
         "configKey": "MKPExtrudeSpread",
         "tomlKey": "MKP_extrude_spread",
         "jsonKey": "MKP_extrude_spread",
-        "label": "补料分摊到擦料路",
+        "label": "补料随擦料走",
         "labelEn": "Spread refill",
         "labelJa": "押し出し分散",
         "labelTw": "擠出分攤",
-        "desc": "打开后，补回的料会分摊到擦料塔上的擦料移动里，不在笔尖原地堆成一团。",
+        "desc": "打开后，补回的料会跟着擦料塔上的擦料移动一起走，不在笔尖原地堆成一团。",
         "descEn": "Spread the refill over the tower wipe moves instead of piling it up in one spot.",
         "descJa": "押し出し量をタワーの拭き取り移動に分散し、その場に固まりません。",
         "descTw": "回填量分攤到塔上的擦料移動，不在原地擠成一團。",
-        "tomlComment": "挤出分摊到擦料移动(开关)",
+        "tomlComment": "补料随擦料移动走(开关)",
         "valueType": "bool",
         "uiComponent": "switch",
         "defaultValue": false,
@@ -8346,8 +8346,8 @@
       "path": "delivery/mkp/presets/A1-standard.toml",
       "machineId": "A1",
       "versionId": "STANDARD",
-      "sha256": "b68fd3e47f47d5634c86c63aa0cdc6285d448ed39a2554b448c9dd8e3d10a57d",
-      "size": 6766
+      "sha256": "aac0c76462c682c5001a6e70c011ec3c0636a0c24dcd1612ae97080677eef67f",
+      "size": 6763
     },
     {
       "kind": "mkp_preset",
@@ -8355,8 +8355,8 @@
       "path": "delivery/mkp/presets/A1-fast260326.toml",
       "machineId": "A1",
       "versionId": "FAST260326",
-      "sha256": "3fc0c0fe13e8b2caf6c87ddb226c6b5c9a6e317a61ef2ab3437f96bfa414c7a1",
-      "size": 6770
+      "sha256": "6cd1c2141aa6dfb43877f3e8f94ce95639df9c0eed51f3fa751265ead89ae2ba",
+      "size": 6767
     },
     {
       "kind": "mkp_preset",
@@ -8364,8 +8364,8 @@
       "path": "delivery/mkp/presets/A1-fast261111.toml",
       "machineId": "A1",
       "versionId": "FAST261111",
-      "sha256": "e6735e543614516db56c628a99702290081d60f23dfcc8e7b0722dbeb97e6244",
-      "size": 6772
+      "sha256": "376c412de3450aefab5c7e76f4c25ba3f1f6c613811a877b7851dabde1c3d75d",
+      "size": 6769
     },
     {
       "kind": "mkp_preset",
@@ -8373,8 +8373,8 @@
       "path": "delivery/mkp/presets/A1_MINI-standard.toml",
       "machineId": "A1_MINI",
       "versionId": "STANDARD",
-      "sha256": "de97fbb8b8cf667b3e9ec7b755ec527623e6012386b0e2a4525c9f3035f549e1",
-      "size": 6773
+      "sha256": "ed357baf37c17152f51453c97571a325a2c707d2a28ff69ac7a35ab6e616d6db",
+      "size": 6770
     },
     {
       "kind": "mkp_preset",
@@ -8382,8 +8382,8 @@
       "path": "delivery/mkp/presets/A1_MINI-fast260326.toml",
       "machineId": "A1_MINI",
       "versionId": "FAST260326",
-      "sha256": "6e27ea0a74b793623e6b141c17a57becc7e8e91260138d7c9303af99d40963e8",
-      "size": 6773
+      "sha256": "33bbd6d5b67d05dc6a4f98f7f463be1d0c1d45932f4a302e18754204e5818065",
+      "size": 6770
     },
     {
       "kind": "mkp_preset",
@@ -8391,8 +8391,8 @@
       "path": "delivery/mkp/presets/A1_MINI-fast261111.toml",
       "machineId": "A1_MINI",
       "versionId": "FAST261111",
-      "sha256": "2c73f0c8bd19865bd00c8725dcda52fbb6c748739a36fce1dd140cd4e2d9f6a2",
-      "size": 6775
+      "sha256": "6700655c0b4f1180264fe25543085cc3ba2ccb3c5ee2432ee7c447120278e3e4",
+      "size": 6772
     },
     {
       "kind": "mkp_preset",
@@ -8400,8 +8400,8 @@
       "path": "delivery/mkp/presets/P1S-lite.toml",
       "machineId": "P1S",
       "versionId": "LITE",
-      "sha256": "da4efa852210c0b09051951bb911bc6bc7a14a9acb40b1ae21844e5c81bc7d31",
-      "size": 6916
+      "sha256": "fb92c6b13767bd5c71a7c40daa6525e688522851353bdcd234f8f35e7221c787",
+      "size": 6913
     },
     {
       "kind": "mkp_preset",
@@ -8409,8 +8409,8 @@
       "path": "delivery/mkp/presets/X1C-lite.toml",
       "machineId": "X1C",
       "versionId": "LITE",
-      "sha256": "ad6fc08df4caba3fc2be61a0bfbf1b4363e34d4aa4497ccfd091c91091b35a3a",
-      "size": 6916
+      "sha256": "fe8c4fdd8529cf78ec3143a40ca88d9eb661c6348327775d5ff0b41a9a7ceb0a",
+      "size": 6913
     },
     {
       "kind": "icon",
@@ -8667,14 +8667,14 @@
     }
   ],
   "generatedAtByFile": {
-    "A1-fast260326.toml": "2026-12-21T04:43:37+08:00",
-    "A1-fast261111.toml": "2026-12-21T04:43:37+08:00",
-    "A1-standard.toml": "2026-12-21T04:43:37+08:00",
-    "A1_MINI-fast260326.toml": "2026-12-21T04:43:37+08:00",
-    "A1_MINI-fast261111.toml": "2026-12-21T04:43:37+08:00",
-    "A1_MINI-standard.toml": "2026-12-21T04:43:37+08:00",
-    "P1S-lite.toml": "2026-12-21T04:43:37+08:00",
-    "X1C-lite.toml": "2026-12-21T04:43:37+08:00"
+    "A1-fast260326.toml": "2026-12-21T16:30:00+08:00",
+    "A1-fast261111.toml": "2026-12-21T16:30:00+08:00",
+    "A1-standard.toml": "2026-12-21T16:30:00+08:00",
+    "A1_MINI-fast260326.toml": "2026-12-21T16:30:00+08:00",
+    "A1_MINI-fast261111.toml": "2026-12-21T16:30:00+08:00",
+    "A1_MINI-standard.toml": "2026-12-21T16:30:00+08:00",
+    "P1S-lite.toml": "2026-12-21T16:30:00+08:00",
+    "X1C-lite.toml": "2026-12-21T16:30:00+08:00"
   },
   "structureSignature": "2242174c52e8a9b6",
   "minClientVersion": "0.0.6",
