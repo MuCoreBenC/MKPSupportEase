@@ -59,8 +59,8 @@ export const MOCK_GUIDE_ASSETS = [
   { id: 'guide-bambu-script', path: 'guides/bambu-script-box.rendered.webp' },
   { id: 'guide-bambu-menu', path: 'guides/bambu-menu.rendered.frame.webp' },
   { id: 'guide-bambu-devmode', path: 'guides/bambu-devmode.rendered.webp' },
-  { id: 'guide-reslice-plate-menu-dark', path: 'guides/reslice-plate-menu-dark.rendered.webp' },
-  { id: 'guide-reslice-plate-switch-dark', path: 'guides/reslice-plate-switch-dark.rendered.webp' },
+  { id: 'guide-reslice-plate-menu-dark', path: 'guides/reslice-plate-menu-dark.compressed.webp' },
+  { id: 'guide-reslice-plate-switch-dark', path: 'guides/reslice-plate-switch-dark.compressed.webp' },
 ] as const
 
 /** 一张引导图在演示数据里的"版本"（`AssetState.sha256` 与目录条目共用这一个） */

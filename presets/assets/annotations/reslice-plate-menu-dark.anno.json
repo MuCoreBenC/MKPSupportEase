@@ -20,7 +20,7 @@
       },
       "note": "打印板类型",
       "style": {
-        "radius": 4.0,
+        "radius": 1.8,
         "stroke": 1.2,
         "badge": 14.0
       }
@@ -35,11 +35,11 @@
       },
       "note": "增稳低温打印板",
       "style": {
-        "radius": 4.0,
+        "radius": 1.2,
         "stroke": 1.2,
         "badge": 14.0
       }
     }
   ],
-  "updatedAt": "2026-12-21T17:12:18Z"
+  "updatedAt": "2026-12-21T18:15:00Z"
 }
