@@ -217,7 +217,7 @@ describe('文件记录按日分组与事件类型', () => {
 })
 
 describe('来源摘要与文件大小', () => {
-  it('云端下载原版：不显示克隆源，改用云端下载原版/云端资产说明', () => {
+  it('云端下载原版：不显示来源预设，改用云端下载原版/云端资产说明', () => {
     const model = summaryModelOf({
       originKind: 'download',
       provenanceKind: 'download',
@@ -240,7 +240,7 @@ describe('来源摘要与文件大小', () => {
     expect(fileSizeTextOf(model.fileSize)).toBe('2.0 KB')
   })
 
-  it('复制件显示克隆源与上游资产；导入件只说明导入', () => {
+  it('复制件显示来源预设与上游资产；导入件只说明导入', () => {
     const copy = summaryModelOf({
       originKind: 'copy',
       basedOn: {
@@ -272,7 +272,7 @@ describe('来源摘要与文件大小', () => {
     expect(imp.cloudAsset).toBeNull()
   })
 
-  it('旧数据无法判断来源时不强造克隆源/上游，字段为空由界面省略', () => {
+  it('旧数据无法判断来源时不强造来源预设/上游，字段为空由界面省略', () => {
     const model = summaryModelOf({})
     expect(model.sourceKind).toBe('unknown')
     expect(model.sourceModeKey).toBeNull()

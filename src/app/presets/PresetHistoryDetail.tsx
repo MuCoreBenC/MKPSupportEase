@@ -239,15 +239,15 @@ function UpdateDetailBlock({
             if (canParams) toggle('params')
           }}
         >
-          <span className={s.summaryCardHead}>
+          <span className={s.summaryCardText}>
             <span className={s.summaryCardLabel}>{tr('params.sync.changeValue')}</span>
-            {canParams && <Icon name="chevron" size={13} className={s.summaryChevron} />}
+            <span className={s.summaryCardValue}>
+              {count === 0
+                ? tr('params.sync.changeNone')
+                : tr('params.sync.changeCount', { count })}
+            </span>
           </span>
-          <span className={s.summaryCardValue}>
-            {count === 0
-              ? tr('params.sync.changeNone')
-              : tr('params.sync.changeCount', { count })}
-          </span>
+          {canParams && <Icon name="chevron" size={13} className={s.summaryChevron} />}
         </button>
         <button
           type="button"
@@ -259,13 +259,13 @@ function UpdateDetailBlock({
             if (canNotes) toggle('notes')
           }}
         >
-          <span className={s.summaryCardHead}>
+          <span className={s.summaryCardText}>
             <span className={s.summaryCardLabel}>{tr('params.sync.changeNotes')}</span>
-            {canNotes && <Icon name="chevron" size={13} className={s.summaryChevron} />}
+            <span className={s.summaryCardValue}>
+              {hasNotes ? tr('params.sync.changeUpdated') : tr('params.sync.changeNone')}
+            </span>
           </span>
-          <span className={s.summaryCardValue}>
-            {hasNotes ? tr('params.sync.changeUpdated') : tr('params.sync.changeNone')}
-          </span>
+          {canNotes && <Icon name="chevron" size={13} className={s.summaryChevron} />}
         </button>
       </div>
       {detail.totalPending > 0 && (

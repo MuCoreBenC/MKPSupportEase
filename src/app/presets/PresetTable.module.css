@@ -25,6 +25,27 @@
   flex-direction: column;
 }
 
+/* 文件记录定位：原文件行 → 被定位的源预设行的指针箭头（只画在名称列左侧留白里） */
+.locateArrow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.locateArrowLine {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.locateArrowDot {
+  fill: var(--accent);
+}
+
 /*
  * 表头那一张表（2026-11-01）：**它不在滚动容器里**，只是 `.hold` 的第一个孩子。
  * 不收缩、不参与滚动 —— 没有 `position: sticky`，WKWebView 就没有粘性层可留残影
@@ -40,6 +61,14 @@
   min-width: 0;
   overflow-y: auto;
   border-bottom: 0;
+}
+
+/*
+ * 滚动区里的唯一内容层：表格与定位箭头同住这一层。
+ * 箭头坐标以它为准，滚动 / glide 的 transform 一起动，没有浮层延迟。
+ */
+.scrollContent {
+  position: relative;
 }
 
 .table {
@@ -330,7 +359,7 @@
  * 「消失得太快了」「大家都用一样的」。
  *
  * 现在由 `components/scroll/locate` 一件负责：滚完给目标 `tr` 演一层 `--accent-soft`
- * 淡绿底（与上面 `[data-selected]` 同一套绿），**停 10 秒**再淡出。用 WAAPI 是因为
+ * 淡绿底（与上面 `[data-selected]` 同一套绿），**停 15 秒呼吸**再淡出。用 WAAPI 是因为
  * 动画值在级联里压得过 `:hover` / `[data-selected]` / `[data-pinned]` 这几条行底色规则，
  * 演完自动把底色还给 CSS，不会留一层永远盖着悬停态的绿。
  *

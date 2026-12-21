@@ -59,6 +59,8 @@ export const MOCK_GUIDE_ASSETS = [
   { id: 'guide-bambu-script', path: 'guides/bambu-script-box.rendered.webp' },
   { id: 'guide-bambu-menu', path: 'guides/bambu-menu.rendered.frame.webp' },
   { id: 'guide-bambu-devmode', path: 'guides/bambu-devmode.rendered.webp' },
+  { id: 'guide-reslice-plate-menu-dark', path: 'guides/reslice-plate-menu-dark.rendered.webp' },
+  { id: 'guide-reslice-plate-switch-dark', path: 'guides/reslice-plate-switch-dark.rendered.webp' },
 ] as const
 
 /** 一张引导图在演示数据里的"版本"（`AssetState.sha256` 与目录条目共用这一个） */
@@ -76,13 +78,25 @@ export const MOCK_TUTORIALS = [
     name: '重新切片让参数生效',
     title: '重新切片让参数生效',
     lead: '参数已经写进预设文件，但切片器不会自己知道 —— 要回它那边重新切片一次。',
-    note: '如果「切片」没反应或变灰，先切到另一块打印板，再切回来。',
+    note: '每次在 MKP 改了参数，都要在 Bambu Studio 里动一下任意参数（比如切换打印板），「切片单盘」才会重新可用。',
     steps: [
-      { text: '回到 Bambu Studio，打开同一个打印板' },
-      { text: '在「工艺」里选你刚改过的那份参数' },
-      { text: '点「切片」，用新参数重新生成 G-code' },
+      { text: '点击打印板类型，展开下拉菜单' },
+      { text: '点另一块打印板（当前是纹理 PEI 就点增稳低温），右上「切片单盘」会亮起' },
+      { text: '再点回原本的打印板（比如纹理 PEI）' },
+      { text: '点「切片单盘」重新切片' },
     ],
-    pages: [],
+    pages: [
+      {
+        asset: 'guide-reslice-plate-menu-dark',
+        step: 1,
+        caption: '打印板类型下拉菜单：展开后选另一块打印板（例：增稳低温打印板）',
+      },
+      {
+        asset: 'guide-reslice-plate-switch-dark',
+        step: 2,
+        caption: '切到增稳低温打印板后，右上「切片单盘」按钮亮起',
+      },
+    ],
   },
   {
     id: 'postproc',

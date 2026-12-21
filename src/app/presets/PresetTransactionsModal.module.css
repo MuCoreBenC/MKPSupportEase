@@ -277,9 +277,10 @@
 
 .summaryCard {
   display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 2px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   width: 100%;
   padding: 8px 10px;
   border: 1px solid var(--line);
@@ -310,11 +311,11 @@
   border-color: var(--accent);
 }
 
-.summaryCardHead {
+.summaryCardText {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 .summaryCardLabel {
@@ -324,6 +325,7 @@
 
 .summaryChevron {
   flex: none;
+  align-self: center;
   color: var(--text-3);
   transition: transform 140ms ease;
 }

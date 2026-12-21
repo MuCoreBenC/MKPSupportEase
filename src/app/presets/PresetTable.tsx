@@ -178,6 +178,7 @@ import {
 } from './presetTree'
 import type {
   FamilyMeta,
+  LocateLink,
   LocateTarget,
   PresetCloudRow,
   PresetKindAxis,
@@ -469,6 +470,8 @@ interface Props {
    * 全在页面层（与状态条「定位」同一个 overlay 机制），表这边只把点击交出去。
    */
   onLocate: (target: LocateTarget) => void
+  /** 文件记录里点「定位」后的双行关联（原行 → 被定位行），表格上画箭头指向目标行 */
+  locateLink?: LocateLink | null
   /** 表头那一列怎么排（页面层持有；落会话，切页回来不复位） */
   sort: PresetSort
   /** 点表头。同一列升 / 降互换，换列从升序起（时间列除外，见 `usePresetData`） */
@@ -618,6 +621,7 @@ export default function PresetTable({
   onToggleExpand,
   onPin,
   onLocate,
+  locateLink = null,
   sort,
   onSort,
   archiveCountOf,
@@ -705,6 +709,7 @@ export default function PresetTable({
    */
   const tbodyRef = useRef<HTMLTableSectionElement | null>(null)
   const wrapRef = useRef<HTMLDivElement | null>(null)
+  const contentRef = useRef<HTMLDivElement | null>(null)
   const flipTops = useRef<Map<string, number>>(new Map())
   const flipOrder = useRef<string[]>([])
   useLayoutEffect(() => {
@@ -1073,6 +1078,7 @@ export default function PresetTable({
           scrollMemo.current[scope] = e.currentTarget.scrollTop
         }}
       >
+        <div className={s.scrollContent} ref={contentRef}>
         <table className={s.table} data-selecting={select !== null} data-pins={showPins ? 'true' : 'false'}>
         <colgroup>
           {select !== null && <col className={s.thCheck} />}
@@ -2728,8 +2734,109 @@ export default function PresetTable({
         </table>
 
         {rows.length === 0 && <p className={s.empty}>{emptyText()}</p>}
+        {locateLink !== null && (
+          <LocateLinkArrow contentRef={contentRef} link={locateLink} />
+        )}
+        </div>
       </div>
     </div>
+  )
+}
+
+/**
+ * 文件记录「定位」的双行箭头：原行左侧小圆点 → 原行与被定位行之间的连线 →
+ * 指向目标行左侧的箭头。两层行高亮由调用方铺绿底，这里只画指针，不挡点击。
+ *
+ * ★ 它住在 `.scrollContent` 里、坐标以内容层为基准：和表格同一层一起滚动、
+ *   一起被 glide 的 transform 带着走，所以拖动滚动时没有延迟、也不浮在表上。
+ */
+function LocateLinkArrow({
+  contentRef,
+  link,
+}: {
+  contentRef: { current: HTMLDivElement | null }
+  link: LocateLink
+}) {
+  const [geo, setGeo] = useState<{
+    width: number
+    height: number
+    path: string
+    head: string
+    dot: { x: number; y: number } | null
+  } | null>(null)
+
+  useEffect(() => {
+    const measure = () => {
+      const content = contentRef.current
+      if (content === null || !content.isConnected) {
+        setGeo(null)
+        return
+      }
+      const contentRect = content.getBoundingClientRect()
+      const find = (key: string) =>
+        content.querySelector<HTMLElement>(`tr[data-rowkey="${CSS.escape(key)}"]`)
+      const fromRow = find(link.fromKey)
+      const toRow = find(link.toKey)
+      if (fromRow === null || toRow === null || fromRow === toRow) {
+        setGeo(null)
+        return
+      }
+      const fromRect = fromRow.getBoundingClientRect()
+      const toRect = toRow.getBoundingClientRect()
+      const originY = fromRect.top + fromRect.height / 2 - contentRect.top
+      const targetY = toRect.top + toRect.height / 2 - contentRect.top
+      const x = 5
+      const tipX = 15
+      const dir = targetY >= originY ? 1 : -1
+      const span = Math.abs(targetY - originY)
+      const bend = Math.min(10, Math.max(3, span / 2))
+      const elbowY = targetY - dir * bend
+      const path =
+        span < 1
+          ? `M ${x} ${originY} L ${tipX} ${targetY}`
+          : `M ${x} ${originY} L ${x} ${elbowY} Q ${x} ${targetY} ${x + bend} ${targetY} L ${tipX} ${targetY}`
+      const head = `M ${tipX - 5} ${targetY - 4} L ${tipX} ${targetY} L ${tipX - 5} ${targetY + 4}`
+      setGeo({
+        width: contentRect.width,
+        height: contentRect.height,
+        path,
+        head,
+        dot: { x, y: originY },
+      })
+    }
+    measure()
+    const content = contentRef.current
+    let observer: ResizeObserver | null = null
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(measure)
+      if (content !== null) {
+        observer.observe(content)
+        const table = content.querySelector('table')
+        if (table !== null) observer.observe(table)
+      }
+    }
+    window.addEventListener('resize', measure)
+    return () => {
+      window.removeEventListener('resize', measure)
+      observer?.disconnect()
+    }
+  }, [contentRef, link])
+
+  if (geo === null) return null
+  return (
+    <svg
+      className={s.locateArrow}
+      style={{ width: geo.width, height: geo.height }}
+      width={geo.width}
+      height={geo.height}
+      aria-hidden="true"
+    >
+      <path className={s.locateArrowLine} d={geo.path} />
+      <path className={s.locateArrowLine} d={geo.head} />
+      {geo.dot !== null && (
+        <circle className={s.locateArrowDot} cx={geo.dot.x} cy={geo.dot.y} r={2.6} />
+      )}
+    </svg>
   )
 }
 

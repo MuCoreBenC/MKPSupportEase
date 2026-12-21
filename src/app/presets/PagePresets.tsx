@@ -273,6 +273,7 @@ import {
 } from './presetTree'
 import { derivePresetStateOf } from './presetDerivedState'
 import type {
+  LocateLink,
   LocateTarget,
   PresetKindAxis,
   PresetScopeAxis,
@@ -284,7 +285,11 @@ import { usePresetData, usePresetPage } from './usePresetData'
 import { splitHeader, tomlTokens } from './tomlPaint'
 import { diffSummary, lineDiff } from './textDiff'
 /* 「滚到某一行」：全仓那一套（演 transform），见那个文件的头注 */
-import { locateIntoView } from '../../components/scroll/locate'
+import {
+  highlightElement,
+  LOCATE_TOTAL_MS,
+  locateIntoView,
+} from '../../components/scroll/locate'
 import s from './PagePresets.module.css'
 
 
@@ -763,6 +768,22 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
    * 时序与绿底都在 `components/scroll/locate` 里，这里只留一个句柄。
    */
   const stopLocate = useRef<(() => void) | null>(null)
+  /**
+   * 文件记录里点「定位」时，同时记住「原文件行 → 被定位的源预设行」：
+   * 原行铺同款绿底常亮、目标行绿底呼吸，两行之间用箭头指向目标；同寿（15 秒）。
+   */
+  const [locateLink, setLocateLink] = useState<LocateLink | null>(null)
+  const stopOriginHighlight = useRef<(() => void) | null>(null)
+  const locateLinkTimer = useRef<number | null>(null)
+
+  useEffect(
+    () => () => {
+      if (locateLinkTimer.current !== null) window.clearTimeout(locateLinkTimer.current)
+      stopOriginHighlight.current?.()
+      stopLocate.current?.()
+    },
+    [],
+  )
 
   /* 一个列表一个菜单。两张表同时只显示一张，所以一份就够 */
   const menu = useContextMenu<PresetTableRow>()
@@ -820,6 +841,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
       path,
       identityId: row.scope === 'local' ? (row.identityId ?? null) : null,
       generatedText: row.generatedText ?? null,
+      scope: row.scope,
     })
   }
   /*
@@ -990,6 +1012,8 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     path: string
     identityId: string | null
     generatedText: string | null
+    /** 原行来自哪张表：只有本地行才能在本地表里一起高亮 + 连箭头 */
+    scope: PresetScopeAxis
   } | null>(null)
   /** 打开对比台时要预选的来源键（本地 path 或 `recovery:<id>`）；`[]` = 台子按默认规则选 */
   const [comparePreselect, setComparePreselect] = useState<string[]>([])
@@ -1738,11 +1762,25 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
    *
    * 三个入口共用（状态条「定位已应用」、来源格「复制自 X → 定位」、右键定位）。
    */
-  const flashRow = (row: HTMLElement) => {
-    /* 连着定位两行：先叫停上一条（滚动动画 + 绿底一起收） */
-    stopLocate.current?.()
-    stopLocate.current = locateIntoView(row)
-  }
+  const clearLocateLink = useCallback(() => {
+    if (locateLinkTimer.current !== null) {
+      window.clearTimeout(locateLinkTimer.current)
+      locateLinkTimer.current = null
+    }
+    stopOriginHighlight.current?.()
+    stopOriginHighlight.current = null
+    setLocateLink(null)
+  }, [])
+
+  const flashRow = useCallback(
+    (row: HTMLElement, opts?: { onDone?: () => void }) => {
+      /* 连着定位两行：先叫停上一条（滚动动画 + 绿底 + 双行关联一起收） */
+      clearLocateLink()
+      stopLocate.current?.()
+      stopLocate.current = locateIntoView(row, opts)
+    },
+    [clearLocateLink],
+  )
 
   /*
    * 状态条上的「定位」。
@@ -1791,7 +1829,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
       ) as HTMLElement | null
       if (row !== null) flashRow(row)
     }, 60)
-  }, [pendingLocateNonce, pendingLocate, data.local])
+  }, [pendingLocateNonce, pendingLocate, data.local, flashRow])
 
   /*
    * **来源定位**（「复制自 X」那一格点过来）：切到来源所在的表（local / cloud、
@@ -1812,8 +1850,9 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
    * 类型轴只在目标说得出类型时才切（认不出类别的那份两张表里都有，不动当前档）。
    * 60ms 与 `locateApplied` 同一个数：等 React 把换轴 + 清筛选的重画落完盘再找行。
    */
-  const locateRow = (target: LocateTarget) => {
+  const locateRow = (target: LocateTarget, fromKey: string | null = null) => {
     menu.close()
+    clearLocateLink()
     /*
      * 清机型筛选会把本地行的行键换掉（键里带机型）——**先**把手上开着的那张卡
      * 按路径记下来，等本地表再画出来时由上面的 effect 接回去。
@@ -1832,13 +1871,44 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
       const row = rootRef.current?.querySelector(
         `tr[data-rowkey="${CSS.escape(target.rowKey)}"]`,
       ) as HTMLElement | null
-      if (row !== null) flashRow(row)
+      if (row === null) return
+      const linkFrom = fromKey !== null && fromKey !== target.rowKey ? fromKey : null
+      if (linkFrom === null) {
+        flashRow(row)
+        return
+      }
+      /*
+       * 文件记录里的「定位」：等滚动到位、目标行开始亮绿时，再一起亮起原行并把
+       * 两行用箭头连起来（箭头指向目标行）；二者与定位高亮同寿，自动淡出。
+       */
+      flashRow(row, {
+        onDone: () => {
+          const root = rootRef.current
+          if (root === null) return
+          const fromRow = root.querySelector(
+            `tr[data-rowkey="${CSS.escape(linkFrom)}"]`,
+          ) as HTMLElement | null
+          if (fromRow === null) return
+          stopOriginHighlight.current?.()
+          /* 原行常亮当参照，只有箭头指向的目标行呼吸（视觉焦点在落点） */
+          stopOriginHighlight.current = highlightElement(fromRow, { breathe: false })
+          setLocateLink({ fromKey: linkFrom, toKey: target.rowKey, nonce: Date.now() })
+          if (locateLinkTimer.current !== null) window.clearTimeout(locateLinkTimer.current)
+          locateLinkTimer.current = window.setTimeout(() => {
+            locateLinkTimer.current = null
+            stopOriginHighlight.current?.()
+            stopOriginHighlight.current = null
+            setLocateLink(null)
+          }, LOCATE_TOTAL_MS)
+        },
+      })
     }, 60)
   }
 
   /**
-   * 文件记录弹窗里点「定位」：按记录里的克隆源/复制源引用在本地表找到那一行，
-   * 关掉记录框后复用来源定位（清筛选、滚动、高亮）。
+   * 文件记录弹窗里点「定位」：按记录里的来源预设引用在本地表找到那一行，
+   * 关掉记录框后复用来源定位（清筛选、滚动、高亮），并把原来打开记录的那一行
+   * 一起高亮、用箭头指向被定位的来源行。
    */
   const locateHistorySource = (ref: PresetFileHistoryPresetRef) => {
     const file = data.local.find(
@@ -1847,13 +1917,29 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
         (ref.path != null && f.path === ref.path),
     )
     if (file === undefined) return
+    const localKeyOf = (f: LocalPresetFile) =>
+      `local::${f.identityId ?? f.contentId ?? f.path}`
+    const targetKey = localKeyOf(file)
+    const origin =
+      historyTarget?.scope === 'local'
+        ? data.local.find(
+            (f) =>
+              (historyTarget.identityId !== null &&
+                f.identityId === historyTarget.identityId) ||
+              f.path === historyTarget.path,
+          )
+        : undefined
+    const fromKey = origin === undefined ? null : localKeyOf(origin)
     setHistoryTarget(null)
-    locateRow({
-      scope: 'local',
-      kind: file.kind === null ? null : 'mkp',
-      rowKey: `local::${file.identityId ?? file.contentId ?? file.path}`,
-      fileName: file.fileName,
-    })
+    locateRow(
+      {
+        scope: 'local',
+        kind: file.kind === null ? null : 'mkp',
+        rowKey: targetKey,
+        fileName: file.fileName,
+      },
+      fromKey,
+    )
   }
 
   /**
@@ -5293,6 +5379,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
                 }}
                 /* 来源格「云端 · 分支」/「本地 · 母本」的定位落点 */
                 onLocate={locateRow}
+                locateLink={locateLink}
                 /* 备注（副标题覆盖账）与归属（复制出来的那份标机型 / 版本） */
                 machines={data.machines}
                 remarks={data.remarks}

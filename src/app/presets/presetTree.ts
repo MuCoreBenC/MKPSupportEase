@@ -252,6 +252,13 @@ export interface LocateTarget {
   fileName: string
 }
 
+/** 文件记录里点「定位」时的一次双行关联：原行 + 被定位行（箭头指向目标行） */
+export interface LocateLink {
+  fromKey: string
+  toKey: string
+  nonce: number
+}
+
 export interface OriginCell {
   /** 主值：`云端 · main` / `本地 · 母本名` / `导入` / `未知` */
   text: string

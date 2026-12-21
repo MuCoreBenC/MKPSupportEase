@@ -37,7 +37,7 @@ import { FieldLayer } from '../../components/field'
  * 保存回执（「已写回 xxx.toml」）走同一套机制的**回执槽**。
  */
 import { useModalHeadNoteSlot, useModalHeadSlot } from '../../components/modal'
-import { locateIntoView } from '../../components/scroll/locate'
+import { LOCATE_TOTAL_MS, locateIntoView } from '../../components/scroll/locate'
 import CategoryPills from './CategoryPills'
 import SyncBanner from './SyncBanner'
 import GcodeBlock from './GcodeBlock'
@@ -731,6 +731,69 @@ export default function PageParams({
     }
   }, [locateUnsaved, unsavedKey, unsavedTabId, categoryId, query, attachBody])
 
+  /** 历史「还原」后的参数定位请求：切分类、清搜索、强制展开折叠分支并滚动高亮 */
+  const [revertLocate, setRevertLocate] = useState<{
+    key: string
+    tabId: string
+    nonce: number
+  } | null>(null)
+  const revertLocateSeq = useRef(0)
+  const revertLocateLocated = useRef<number | null>(null)
+  const revertLocateTimer = useRef<number | null>(null)
+  useEffect(
+    () => () => {
+      if (revertLocateTimer.current !== null) window.clearTimeout(revertLocateTimer.current)
+    },
+    [],
+  )
+
+  /*
+   * 修改历史里点「还原」之后：切到目标参数所在的分类、清掉可能把目标筛掉的搜索词，
+   * 等行渲染出来后滚到它并高亮；同时由 `forceOpenKey` 把包含它的折叠分支临时展开
+   * （不改父级条件开关的值），与 15 秒呼吸高亮同寿。
+   */
+  useEffect(() => {
+    if (revertLocate === null) return
+    if (revertLocateLocated.current === revertLocate.nonce) return
+    if (categoryId !== revertLocate.tabId || query !== '' || searchTerm !== '') {
+      if (categoryId !== revertLocate.tabId) setCategoryId(revertLocate.tabId)
+      if (query !== '') setQuery('')
+      if (searchTerm !== '') setSearchTerm('')
+      return
+    }
+    let cancelled = false
+    let raf = 0
+    let tries = 0
+    let stop: (() => void) | undefined
+    const seek = () => {
+      if (cancelled) return
+      const root = bodyRef.current
+      const row =
+        root === null
+          ? undefined
+          : Array.from(root.querySelectorAll<HTMLElement>('[data-key]')).find(
+              (el) => el.dataset.key === revertLocate.key,
+            )
+      if (row !== undefined) {
+        revertLocateLocated.current = revertLocate.nonce
+        stop = locateIntoView(row, { align: 'center' })
+        if (revertLocateTimer.current !== null) window.clearTimeout(revertLocateTimer.current)
+        revertLocateTimer.current = window.setTimeout(() => {
+          revertLocateTimer.current = null
+          setRevertLocate(null)
+        }, LOCATE_TOTAL_MS)
+        return
+      }
+      if (tries++ < 60) raf = window.requestAnimationFrame(seek)
+    }
+    raf = window.requestAnimationFrame(seek)
+    return () => {
+      cancelled = true
+      window.cancelAnimationFrame(raf)
+      stop?.()
+    }
+  }, [revertLocate, categoryId, query, searchTerm])
+
   /**
    * 恢复确认框要列的变化：只收「当前草稿值 ≠ 那一版值」的项（旧 → 新）。
    *
@@ -924,6 +987,18 @@ export default function PageParams({
   const onRevertHistory = useCallback(
     (entry: HistoryEntry) => {
       const result = u.revertEntry(entry)
+      /* 还原完滚到对应参数：优先第一个有位置的目标项（整批还原也能找到落点） */
+      const targetItem = entry.items.find((item) => u.placeOf(item.key) !== undefined)
+      if (targetItem !== undefined) {
+        const targetPlace = u.placeOf(targetItem.key)
+        if (targetPlace !== undefined) {
+          setRevertLocate({
+            key: targetItem.key,
+            tabId: targetPlace.tabId,
+            nonce: ++revertLocateSeq.current,
+          })
+        }
+      }
       const first = entry.items[0]
       const many = entry.items.length > 1
       const target = first === undefined ? '' : valueText(u.defOf(first.key), first.from, tr)
@@ -1085,6 +1160,8 @@ export default function PageParams({
         failedKeysOf={(key) => u.failedKeys.includes(key)}
         expandedKey={expandedDetailKey}
         onToggleExpand={(key) => setExpandedDetailKey((prev) => (prev === key ? null : key))}
+        /* 历史「还原」定位到被条件折叠的参数时：强制展开对应分支，父级开关值不动 */
+        forceOpenKey={revertLocate?.key ?? null}
         onEdit={u.edit}
         onRevertToSaved={u.revertToSaved}
         /* 只读态（编辑模式之外）：控件降成纯文本值、分支卡头点不动 */
