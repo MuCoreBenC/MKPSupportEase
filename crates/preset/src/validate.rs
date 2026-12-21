@@ -214,6 +214,9 @@ pub fn config_value(cfg: &TomlConfig, config_key: &str) -> Option<ConfigVal> {
         "TowerSmoothTransition" => ConfigVal::Bool(w.tower_smooth_transition),
         "TowerNoSparseLayers" => ConfigVal::Bool(w.tower_no_sparse_layers),
         "TowerNoSparseSupportPurge" => ConfigVal::Bool(w.tower_no_sparse_support_purge),
+        "TowerNoSparseSupportWipePick" => {
+            ConfigVal::Str(w.tower_no_sparse_support_wipe_pick.clone())
+        }
         "TowerWipeMode" => ConfigVal::Str(w.tower_wipe_mode.clone()),
         "TowerSafeZOffset" => ConfigVal::F64(w.tower_safe_z_offset),
         "TowerLeaveWipeSpeed" => ConfigVal::F64(w.tower_leave_wipe_speed),

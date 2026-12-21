@@ -14,8 +14,9 @@
 )]
 
 mod revitalization;
+mod support_wipe;
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 
 use crate::diag::PostprocError;
 use crate::gcode::{
@@ -53,21 +54,6 @@ pub const TOWER_COLLISION_MAX_KEEP_LAYERS: i64 = 20;
 pub(crate) const TOWER_COLLISION_TARGET_Z_RANGE: f64 = 0.8;
 pub(crate) const TOWER_HEIGHT_COMP_OFFSET: f64 = 2.0;
 
-/// 无稀疏层离塔落点：只取支撑体上一小段，避免把回模型路径拉长。
-const SUPPORT_PURGE_MIN_LEN_MM: f64 = 2.0;
-const SUPPORT_PURGE_MAX_LEN_MM: f64 = 8.0;
-const SUPPORT_PURGE_TARGET_LEN_MM: f64 = 3.0;
-const SUPPORT_PURGE_SCAN_LIMIT: usize = 20_000;
-const SUPPORT_PURGE_MAX_POINTS: usize = 512;
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct SupportPurgeSegment {
-    start: [f64; 2],
-    end: [f64; 2],
-    layer_z: f64,
-    purge_e: f64,
-}
-
 fn line_xy(line: &str) -> Option<[f64; 2]> {
     let mut x = None;
     let mut y = None;
@@ -81,54 +67,6 @@ fn line_xy(line: &str) -> Option<[f64; 2]> {
     x.zip(y).map(|(x, y)| [x, y])
 }
 
-/// 带 XY 终点的移动指令：G0/G1 直线、G2/G3 弧线；坐标解析仍由 `line_xy` 负责。
-fn is_xy_move(trimmed: &str) -> bool {
-    let Some(rest) = trimmed.strip_prefix('G') else {
-        return false;
-    };
-    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-    matches!(digits.parse::<u8>(), Ok(0..=3))
-}
-
-fn cross2(a: [f64; 2], b: [f64; 2], c: [f64; 2]) -> f64 {
-    (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
-}
-
-fn convex_hull(mut pts: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
-    pts.sort_by(|a, b| {
-        a[0].partial_cmp(&b[0])
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a[1].partial_cmp(&b[1]).unwrap_or(std::cmp::Ordering::Equal))
-    });
-    pts.dedup_by(|a, b| (a[0] - b[0]).abs() < 1e-6 && (a[1] - b[1]).abs() < 1e-6);
-    if pts.len() < 3 {
-        return pts;
-    }
-    let mut lower: Vec<[f64; 2]> = Vec::new();
-    for &p in &pts {
-        while lower.len() >= 2 && cross2(lower[lower.len() - 2], lower[lower.len() - 1], p) <= 0.0 {
-            lower.pop();
-        }
-        lower.push(p);
-    }
-    let mut upper: Vec<[f64; 2]> = Vec::new();
-    for &p in pts.iter().rev() {
-        while upper.len() >= 2 && cross2(upper[upper.len() - 2], upper[upper.len() - 1], p) <= 0.0 {
-            upper.pop();
-        }
-        upper.push(p);
-    }
-    lower.pop();
-    upper.pop();
-    lower.extend(upper);
-    lower
-}
-
-fn point_on_hull(p: [f64; 2], hull: &[[f64; 2]]) -> bool {
-    hull.iter()
-        .any(|q| (p[0] - q[0]).abs() < 1e-6 && (p[1] - q[1]).abs() < 1e-6)
-}
-
 /// 离塔落点只认支撑体：Bambu 官方输出写 `Support`，部分别的切片器写 `Support body`；
 /// `Support interface` / `Support transition` / `Support ironing` / `Ironing` 全部排除。
 fn is_support_purge_feature(trimmed: &str) -> bool {
@@ -136,100 +74,6 @@ fn is_support_purge_feature(trimmed: &str) -> bool {
         .strip_prefix("; FEATURE:")
         .or_else(|| trimmed.strip_prefix(";FEATURE:"));
     rest.is_some_and(|rest| matches!(rest.trim(), "Support" | "Support body"))
-}
-
-/// 从当前层剩余原行里挑一段支撑体外圈短段；不消费输入，不碰支撑面/熨烫。
-/// `prev` 是支撑体特征内上一条带 XY 的移动行（G0/G1/G2/G3）终点，弧线终点就是其后
-/// 直线的起点；只有 `G1 X` 且 E>0 的直线行进入候选（落点块只写直线）。
-fn select_support_purge_segment(
-    remaining: &VecDeque<String>,
-    layer_z: f64,
-    near: [f64; 2],
-) -> Option<SupportPurgeSegment> {
-    let mut in_support_body = false;
-    let mut prev: Option<[f64; 2]> = None;
-    let mut candidates: Vec<([f64; 2], [f64; 2], f64)> = Vec::new();
-    let mut scanned = 0usize;
-    for raw in remaining {
-        scanned += 1;
-        if scanned > SUPPORT_PURGE_SCAN_LIMIT || candidates.len() >= SUPPORT_PURGE_MAX_POINTS {
-            break;
-        }
-        let t = raw.trim();
-        if match_slicer_comment(t, "Z_HEIGHT: ") {
-            break;
-        }
-        if has_slicer_comment_prefix(t, "FEATURE:") {
-            // 只认严格支撑体（Bambu `Support` / `Support body`）；其它 FEATURE（尤其
-            // Support interface / transition / ironing）一律关闭采集，绝不把支撑面当落点。
-            in_support_body = is_support_purge_feature(t);
-            prev = None;
-            continue;
-        }
-        if !in_support_body || !is_xy_move(t) {
-            continue;
-        }
-        let Some(xy) = line_xy(t) else {
-            continue;
-        };
-        let linear_extrude = t.starts_with("G1 X");
-        let Some(e) = crate::gcode::get_e_value(t) else {
-            prev = Some(xy);
-            continue;
-        };
-        if !linear_extrude || e <= 0.0 {
-            prev = Some(xy);
-            continue;
-        }
-        if let Some(p) = prev {
-            let len = ((xy[0] - p[0]).powi(2) + (xy[1] - p[1]).powi(2)).sqrt();
-            if (SUPPORT_PURGE_MIN_LEN_MM..=SUPPORT_PURGE_MAX_LEN_MM).contains(&len) {
-                candidates.push((p, xy, e));
-            }
-        }
-        prev = Some(xy);
-    }
-    if candidates.is_empty() {
-        return None;
-    }
-    let mut hull_points: Vec<[f64; 2]> = Vec::new();
-    for (a, b, _) in &candidates {
-        hull_points.push(*a);
-        hull_points.push(*b);
-    }
-    let hull = convex_hull(hull_points);
-    let mut best: Option<(f64, f64, f64, SupportPurgeSegment)> = None;
-    for (a, b, e) in candidates {
-        let len = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
-        if len <= 0.0 {
-            continue;
-        }
-        let outer = if point_on_hull(a, &hull) && point_on_hull(b, &hull) {
-            0.0
-        } else if point_on_hull(a, &hull) || point_on_hull(b, &hull) {
-            0.5
-        } else {
-            1.0
-        };
-        let near_d = ((a[0] - near[0]).powi(2) + (a[1] - near[1]).powi(2)).sqrt();
-        let target = SUPPORT_PURGE_TARGET_LEN_MM.min(len);
-        let ratio = target / len;
-        let end = [a[0] + (b[0] - a[0]) * ratio, a[1] + (b[1] - a[1]) * ratio];
-        let seg = SupportPurgeSegment {
-            start: a,
-            end,
-            layer_z,
-            purge_e: math_round(e * ratio, 5),
-        };
-        let key = (outer, len, near_d);
-        if best
-            .as_ref()
-            .is_none_or(|(bo, bl, bd, _)| key < (*bo, *bl, *bd))
-        {
-            best = Some((outer, len, near_d, seg));
-        }
-    }
-    best.map(|(_, _, _, seg)| seg)
 }
 
 /// 从最近写出的行里恢复切片器的绝对 E 坐标：G92 优先，其次最近的带 E 运动。
@@ -248,8 +92,9 @@ fn saved_absolute_e(recent: &VecDeque<String>) -> f64 {
     0.0
 }
 
-/// 在支撑体外圈写一小段带挤出的落点，随后把绝对 E 坐标还给切片器原值。
-fn write_support_purge(ctx: &mut Ctx, seg: &SupportPurgeSegment, safe_z: f64) {
+/// 在支撑体外缘写一段外伸回擦：去程少量挤出、极小回抽、沿原路退回、抬安全 Z，
+/// 随后把绝对 E 坐标还给切片器原值。
+fn write_support_wipe(ctx: &mut Ctx, seg: &support_wipe::WipeSegment, safe_z: f64) {
     let saved_e = saved_absolute_e(&ctx.recent_lines);
     let travel_f = ctx.ir_data.machine.travel_speed * MM_PER_MINUTE;
     let print_f = if ctx.ir_data.machine.support_interface_speed > 0.0 {
@@ -257,15 +102,12 @@ fn write_support_purge(ctx: &mut Ctx, seg: &SupportPurgeSegment, safe_z: f64) {
     } else {
         ctx.ir_data.wiping.tower_print_speed * MM_PER_MINUTE
     };
+    let fx = crate::gcode::format_float(seg.start[0]);
+    let fy = crate::gcode::format_float(seg.start[1]);
     ctx.write_line(";Support purge landing");
     ctx.write_line("; FEATURE: Support body");
     ctx.write_line(&format!("G1 F{}", format_speed(travel_f)));
-    ctx.write_line(&format!(
-        "G1 X{} Y{} Z{}",
-        crate::gcode::format_float(seg.start[0]),
-        crate::gcode::format_float(seg.start[1]),
-        format_z(safe_z)
-    ));
+    ctx.write_line(&format!("G1 X{fx} Y{fy} Z{}", format_z(safe_z)));
     ctx.write_line(&format!("G1 Z{}", format_z(seg.layer_z)));
     ctx.write_line("G92 E0");
     ctx.write_line(&format!(
@@ -275,6 +117,8 @@ fn write_support_purge(ctx: &mut Ctx, seg: &SupportPurgeSegment, safe_z: f64) {
         crate::gcode::format_e_value(seg.purge_e),
         format_speed(print_f)
     ));
+    ctx.write_line(&support_wipe::retract_line());
+    ctx.write_line(&format!("G1 X{fx} Y{fy} F{}", format_speed(travel_f)));
     ctx.write_line(&format!("G1 Z{}", format_z(safe_z)));
     ctx.write_line(&format!("G92 E{}", crate::gcode::format_e_value(saved_e)));
 }
@@ -661,6 +505,10 @@ struct Ctx<'a> {
     pending_finish_lines: Vec<String>,
     cached_layer_lines: Vec<CachedLine>,
     future_collision_layers: Vec<FutureCollisionLayer>,
+    /// 可打印区（预扫描头部 `printable_area`；缺失时退回机型范围）。
+    printable: crate::postproc::disk::collision::Box4,
+    /// 按层收集的整层挤出线段（离塔回擦避让用；开关关闭时为空表）。
+    layer_obstacles: HashMap<u64, Vec<support_wipe::ObstacleSeg>>,
 
     /// 切片器原文当前生效的 `; FEATURE:` 名（MKP 自己写的塔块 `Inner wall` 不进这里）。
     ///
@@ -1074,6 +922,12 @@ pub fn second_pass_with_schedule(
         layer_index,
         ..
     } = p1;
+    let printable = crate::postproc::compact_tower::clearance::printable_of(&pass1_lines, ir_data);
+    let layer_obstacles = if compact.is_some() && ir_data.tower.no_sparse_support_purge {
+        support_wipe::collect_layer_obstacles(&pass1_lines)
+    } else {
+        HashMap::new()
+    };
     let mut cancel_checker = crate::postproc::cancel::CancelChecker::with_interval(
         std::time::Instant::now(),
         cancel_check_interval,
@@ -1228,6 +1082,8 @@ pub fn second_pass_with_schedule(
         cached_layer_lines,
         slicer_feature: None,
         future_collision_layers,
+        printable,
+        layer_obstacles,
     };
     // 首层底盘（`first_layer_tower_flag` 那一块）打到的 Z 就是塔的起点。
     ctx.nominal_tower_height = ctx.ir_data.machine.first_layer_height;
@@ -2042,17 +1898,34 @@ pub fn second_pass_with_schedule(
                     leaving,
                     format_z(safe_z)
                 ));
-                /* 实验开关：无稀疏层离塔回模型前，在当前层支撑体外圈做一小段落点，
-                 * 清掉长距离横移后喷嘴上的残留；只认 Support body，找不到就保持原路径。
-                 * 用 `remaining` 预读，**不消费**任何输入行。 */
+                /* 实验开关：无稀疏层离塔回模型前，在当前层支撑体外缘做一段外伸回擦；
+                 * 只认 Support / Support body，延伸段避开整层挤出线与塔框，找不到合法点
+                 * 就保持原路径。用 `remaining` 预读，**不消费**任何输入行。 */
                 let mut purge_changed_feature = false;
                 if ctx.compact.is_some() && ctx.ir_data.tower.no_sparse_support_purge {
                     let near = line_xy(&leaving)
                         .unwrap_or([ctx.ir_data.wiping.wiper_x, ctx.ir_data.wiping.wiper_y]);
-                    if let Some(seg) =
-                        select_support_purge_segment(&remaining, ctx.current_layer_height, near)
-                    {
-                        write_support_purge(&mut ctx, &seg, safe_z);
+                    let key = ctx.current_layer_height.to_bits();
+                    let selected = {
+                        let obstacles: &[support_wipe::ObstacleSeg] = ctx
+                            .layer_obstacles
+                            .get(&key)
+                            .map(|v| v.as_slice())
+                            .unwrap_or(&[]);
+                        support_wipe::select_support_wipe(
+                            &remaining,
+                            ctx.current_layer_height,
+                            near,
+                            obstacles,
+                            &ctx.printable,
+                            &ctx.tower_bbox,
+                            support_wipe::WipePick::from_param(
+                                &ctx.ir_data.tower.no_sparse_support_wipe_pick,
+                            ),
+                        )
+                    };
+                    if let Some(seg) = selected {
+                        write_support_wipe(&mut ctx, &seg, safe_z);
                         purge_changed_feature = true;
                     }
                 }

@@ -362,6 +362,9 @@ pub struct WipingConfig {
     /// 无稀疏层离塔落点优化（实验性）。缺这一行（老预设）= 关。
     #[serde(default)]
     pub tower_no_sparse_support_purge: bool,
+    /// 离塔回擦选点方式（实验性）。缺这一行（老预设）= 空串，按默认近塔大块。
+    #[serde(default)]
+    pub tower_no_sparse_support_wipe_pick: String,
     #[serde(default)]
     pub tower_wipe_mode: String,
     #[serde(default)]

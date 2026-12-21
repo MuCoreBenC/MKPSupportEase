@@ -110,6 +110,10 @@
               "paramKey": "wiping.tower_no_sparse_support_purge"
             },
             {
+              "id": "item_1_2_4c3",
+              "paramKey": "wiping.tower_no_sparse_support_wipe_pick"
+            },
+            {
               "id": "item_1_2_5",
               "paramKey": "wiping.tower_wipe_mode"
             },

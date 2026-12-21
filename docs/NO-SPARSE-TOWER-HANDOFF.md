@@ -13,8 +13,16 @@
   默认 **`false`**，参数页紧跟无稀疏层开关、仅其开启时显示；老预设 / 老 IR 缺键按关。
   开启后只在无稀疏层塔块写完、离塔回模型前，预读当前层支撑体（Bambu 官方输出特征名是 `Support`，
   部分别的切片器是 `Support body`；绝不碰 `Support interface` / `Support transition` /
-  `Support ironing` / `Ironing`），选一段外圈短边做约 3mm 少量挤出并清掉喷嘴残留，随后把绝对 E 坐标还给切片器；
-  找不到支撑体外圈段时保持原路径，不报错、不强落模型。
+  `Support ironing` / `Ironing`），把本层支撑体挤出线聚类成块取凸包角点，避开整层所有挤出线、
+  塔框与可打印边界后，沿角点朝外（被挡住时可朝空腔内侧）外伸 3mm 挤出少量，再按离塔收尾同口径做
+  `G1 E-0.02000 F1800` 极小回抽，原路退回起点、抬安全 Z 后把绝对 E 坐标还给切片器；
+  找不到合法点保持原路径，不报错、不强落模型。
+- 回擦选点方式：`wiping.tower_no_sparse_support_wipe_pick`（配置键 `TowerNoSparseSupportWipePick`，
+  TOML `tower_no_sparse_support_wipe_pick`），中文名「擦料塔：离塔回擦选点方式（实验性）」，
+  默认 `near_large`，可选 `largest_outer` / `nearest`；仅 `tower_no_sparse_support_purge` 开启时显示；
+  老预设 / 老 IR 缺键按 `near_large`。`near_large`：面积 ≥ 候选最大簇 25%（且 ≥5mm²）的簇里
+  离离塔点最近的合法角；`largest_outer`：最大簇里离簇心最远的合法角；`nearest`：所有合法角里
+  离离塔点最近的。
 - 开启后：
   - 只在有换笔/涂胶事件的层（含底面涂胶层）保留并打印塔片；没有换笔/涂胶的层（稀疏层）不打印塔片。
   - 首层底盘固定保留；塔高只按保留层自身的层厚累加（压缩塔顶）。
@@ -258,22 +266,25 @@ OrcaSlicer 的 Extruder Clearance。
   坐标重定位：双轴/单轴、小数位与注释保留、带 E 不动、缺标记、零位移、底涂块列表；新增
   工具头前侧净空：offset 23/27 只向下多伸 offset、0/负值与对称几何等价、杆带/喷嘴圈不变、
   前侧扩展带内模型判 toolhead 碰撞且挪塔搜索避开）。
-- `cargo test -p mkpse-postprocess --test pipeline_compact_tower` → 11 passed（关档停下、自动挪塔、
+- `cargo test -p mkpse-postprocess --test pipeline_compact_tower` → 14 passed（关档停下、自动挪塔、
   询问挪塔/拒绝；自动挪塔后每条 `;Prepare for next tower` 前锚点落在新塔位附近、全篇带 E 的
-  G1 无跨床长段、擦嘴段切塔特征并恢复切片器特征；新增 Y 偏移 23 下前侧扩展区碰撞/自动挪塔
-  复检通过、无偏移同布局不撞；新增 rib / brim / sheath 三档塔内 `;Ascend from compacted wipe`、
+  G1 无跨床长段、擦嘴段切塔特征并恢复切片器特征；Y 偏移 23 下前侧扩展区碰撞/自动挪塔
+  复检通过、无偏移同布局不撞；rib / brim / sheath 三档塔内 `;Ascend from compacted wipe`、
   斜肋/护套 `;Safe Z` 均不超过压缩塔顶 + 安全余量，而 `;Leaving Wiping Tower` 仍抬到模型层高；
-  新增离塔落点实验开关：`Support body` 外圈短段挤出、`;Support purge landing` 标记、G92 E 还原、
-  关开关 / 关无稀疏层 / 无支撑体时均不插入；Bambu 官方 `Feature: Support` 与 `Support body`
-  两种支撑体命名都命中，且仍排除支撑面 / 过渡 / 熨烫）。
-- `cargo test -p mkpse-postprocess --lib diag::` → 29 passed（新消息码/占位符/全语言）。
-- `cargo clippy -p mkpse-postprocess --all-targets -- -D warnings`、`mkpse-preset`、`mkp-support-ease` 通过。
+  离塔回擦实验开关：支撑体角点外伸 3mm 挤出、`G1 E-0.02000 F1800` 极小回抽、原路退回、抬安全 Z、
+  G92 E 还原、`;Support purge landing` 标记；避让模型线、外挡时朝空腔内侧、Bambu `Feature: Support`
+  与 `Support body` 都命中且排除支撑面 / 过渡 / 熨烫；关开关 / 关无稀疏层 / 无支撑体均不插入；
+  IR 选点方式参数贯通）。
+- `cargo test -p mkpse-postprocess --lib support_wipe` → 2 passed（三策略选点差异、参数默认值）。
+- `cargo test -p mkpse-postprocess --test compact_tower` → 19 passed。
+- `cargo test -p mkpse-preset` → 4 passed。
+- `cargo clippy -p mkpse-postprocess -p mkpse-preset --all-targets -- -D warnings` 通过。
 - 原版回归：`golden_g2`、`pipeline_tower_ask`、`glue_refill`（默认关逐字节）通过；
   `mkp-support-ease` 的 `hook` / `hook_ipc` / `archive` / `ipc::report` / `presetdata::registry` 通过。
 - 预设产物：`npm run presets -- generate --all` 完成，`npm run presets -- diff` 无差异；
-  `presets check` 仅 `git/clean` 阻断（工作区未提交），`presets verify` 提示“已按当前源重算但未发布”
-  （按约定不执行发布命令）。新参数已随 `generate --all` 写入 9 份预设、`catalog.json`、
-  `src-tauri` 随包目录、workbench 快照与 mock 注册表；`presets diff` 无差异，
+  `presets verify` 提示“已按当前源重算但未发布”（按约定不执行发布命令）。新参数
+  `wiping.tower_no_sparse_support_wipe_pick` 已随 `generate --all` 写入 9 份预设、`catalog.json`、
+  `manifest.json`、`src-tauri` 随包目录、workbench 快照与夹具；mock 注册表/布局同步补条目；
   `check-catalog-compat` 通过。
 - 夹具：`tests/fixtures/config/A1.toml` 用 ignored 派生器按 `build9/A1-standard.json` 刷新，
   写入 `NoSparseLayers = false` 并补齐此前已有的字段漂移；`pipeline` / `pipeline_compact_tower` 通过。

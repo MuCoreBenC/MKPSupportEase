@@ -15,7 +15,7 @@
     clippy::if_same_then_else
 )]
 
-mod arc_geom;
+pub(crate) mod arc_geom;
 mod classifier;
 mod contact_region;
 mod delete_wipe;

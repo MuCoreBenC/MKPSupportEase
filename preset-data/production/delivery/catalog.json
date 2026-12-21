@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "7cfc6fb1fad1e322",
+  "revision": "3f1cf57f9b50aa6c",
   "publishedAt": "2026-12-21T10:17:30Z",
   "brands": [
     {
@@ -6051,10 +6051,10 @@
         "labelEn": "No sparse tower: optimize leave landing (experimental)",
         "labelJa": "スパース層なし：離塔後の落下点を最適化（実験的）",
         "labelTw": "無稀疏層：優化離塔落點（實驗性）",
-        "desc": "开启后，无稀疏层离塔回模型前，会在当前层支撑体外圈做一小段带挤出的落点，清掉喷嘴残留；不会落在支撑面或模型上。找不到支撑体时保持原路径。",
-        "descEn": "When enabled, makes a short extruded landing on the current layer's support-body perimeter before returning from the tower to the model, clearing nozzle residue. It never lands on the support interface or the model; without a support body the original path is kept.",
-        "descJa": "有効にすると、スパース層なしでタワーからモデルへ戻る前に、現在のレイヤーのサポート体の外縁で短い挤出を行い、ノズル付着物を取り除きます。サポート面やモデルには着地しません。サポート体がなければ元の経路を維持します。",
-        "descTw": "啟用後，無稀疏層離塔回模型前，會在當前層支撐體外圈做一小段帶擠出的落點，清掉噴嘴殘留；不會落在支撐面或模型上。找不到支撐體時保持原路徑。",
+        "desc": "开启后，无稀疏层离塔回模型前，会在当前层支撑体外缘选一点，向外伸一小段（少量挤出）再原路退回并小回抽，清掉喷嘴残留；延伸段避开支撑面、模型料区与塔框，找不到合适位置时保持原路径。",
+        "descEn": "When enabled, picks a point on the current layer's support-body edge before returning from the tower to the model, extrudes a short outward wipe, retracts slightly, and returns along the same line. The stub avoids the support interface, model material and tower; without a free spot the original path is kept.",
+        "descJa": "有効にすると、スパース層なしでタワーからモデルへ戻る前に、現在のレイヤーのサポート体の外縁で外へ短く挤出してから同じ線を戻り、小さく引き戻します。サポート面・モデル・タワーを避け、空きがなければ元の経路を維持します。",
+        "descTw": "啟用後，無稀疏層離塔回模型前，會在當前層支撐體外緣選一點，向外伸一小段（少量擠出）再原路退回並小回抽，清掉噴嘴殘留；延伸段避開支撐面、模型料區與塔框，找不到合適位置時保持原路徑。",
         "tomlComment": "无稀疏层离塔落点优化（实验性）",
         "valueType": "bool",
         "uiComponent": "switch",
@@ -6076,6 +6076,77 @@
           "value": true
         },
         "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
+        "serialization": null
+      },
+      {
+        "key": "wiping.tower_no_sparse_support_wipe_pick",
+        "configKey": "TowerNoSparseSupportWipePick",
+        "tomlKey": "tower_no_sparse_support_wipe_pick",
+        "jsonKey": "tower_no_sparse_support_wipe_pick",
+        "label": "擦料塔：离塔回擦选点方式（实验性）",
+        "labelEn": "No sparse tower: support wipe spot (experimental)",
+        "labelJa": "スパース層なし：離塔後の拭き取り位置（実験的）",
+        "labelTw": "無稀疏層：離塔回擦選點方式（實驗性）",
+        "desc": "离塔回擦在支撑体外缘选哪一点：离塔近且块面大（默认）、最大块的最外角、最近可用角。",
+        "descEn": "Where the leave-tower wipe lands on the support-body edge: near with a large island (default), outermost corner of the largest island, or nearest free corner.",
+        "descJa": "離塔後の拭き取り位置：タワーに近く面積の大きい角（既定）、最大島の最も外側の角、最も近い角。",
+        "descTw": "離塔回擦在支撐體外緣選哪一點：離塔近且塊面大（預設）、最大塊的最外角、最近可用角。",
+        "tomlComment": "无稀疏层离塔回擦选点方式（实验性）",
+        "valueType": "string",
+        "uiComponent": "select",
+        "defaultValue": "near_large",
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 34.8,
+          "sectionId": "safety_advanced"
+        },
+        "min": null,
+        "max": null,
+        "step": null,
+        "unit": null,
+        "parentKey": "wiping.have_wiping_components",
+        "showWhen": {
+          "key": "wiping.tower_no_sparse_support_purge",
+          "op": "eq",
+          "value": true
+        },
+        "choices": [
+          {
+            "label": "离塔近且块面大",
+            "labelEn": "Near + large island",
+            "labelJa": "近くて大きい面",
+            "labelTw": "離塔近且塊面大",
+            "value": "near_large",
+            "deprecated": false
+          },
+          {
+            "label": "最大块的最外角",
+            "labelEn": "Largest island outer corner",
+            "labelJa": "最大島の最外角",
+            "labelTw": "最大塊的最外角",
+            "value": "largest_outer",
+            "deprecated": false
+          },
+          {
+            "label": "最近可用角",
+            "labelEn": "Nearest free corner",
+            "labelJa": "最も近い角",
+            "labelTw": "最近可用角",
+            "value": "nearest",
+            "deprecated": false
+          }
+        ],
         "variantMode": null,
         "machineFilter": [],
         "deprecated": false,
@@ -7912,6 +7983,10 @@
                 "paramKey": "wiping.tower_no_sparse_support_purge"
               },
               {
+                "id": "item_wiping_tower_no_sparse_support_wipe_pick",
+                "paramKey": "wiping.tower_no_sparse_support_wipe_pick"
+              },
+              {
                 "id": "item_wiping_tower_wipe_mode",
                 "paramKey": "wiping.tower_wipe_mode"
               },
@@ -8433,8 +8508,8 @@
       "path": "delivery/mkp/presets/A1-standard.toml",
       "machineId": "A1",
       "versionId": "STANDARD",
-      "sha256": "88803137480203a1050ff7bc953049f58ccd8600dafcf6a4bbca19145b09110e",
-      "size": 6849
+      "sha256": "ffce0494c222c0809e1a8a724ddecc06e34c093887b8ca9f9a1a6895309ae807",
+      "size": 6952
     },
     {
       "kind": "mkp_preset",
@@ -8442,8 +8517,8 @@
       "path": "delivery/mkp/presets/A1-fast260326.toml",
       "machineId": "A1",
       "versionId": "FAST260326",
-      "sha256": "6651c505dc940012f2f6f4ec7bf1b0e4609183619d01f4fd15275c3769443047",
-      "size": 6853
+      "sha256": "c212d5d5fe54e2066ce433035aa4a6f93551f3c0d195943c24d5b59e96727b33",
+      "size": 6956
     },
     {
       "kind": "mkp_preset",
@@ -8451,8 +8526,8 @@
       "path": "delivery/mkp/presets/A1-fast261111.toml",
       "machineId": "A1",
       "versionId": "FAST261111",
-      "sha256": "99eccb3b12bcea9a14306dbcdfa651bf0ef3f73951e4a11bdcd8b80777efbc7c",
-      "size": 6855
+      "sha256": "c202c418698062b05746d5c9232bc3353a8171e20298c81dbc293ad6dba5a5ec",
+      "size": 6958
     },
     {
       "kind": "mkp_preset",
@@ -8460,8 +8535,8 @@
       "path": "delivery/mkp/presets/A1_MINI-standard.toml",
       "machineId": "A1_MINI",
       "versionId": "STANDARD",
-      "sha256": "8f2c2b7d49a934bdf5d4e49610cdbbed77f46962f6f28ab00a03973c3169baf8",
-      "size": 6856
+      "sha256": "dcf5e93aa0add73b8d3b8525498033803e14f82eb420a70dee9f9d9435f45992",
+      "size": 6959
     },
     {
       "kind": "mkp_preset",
@@ -8469,8 +8544,8 @@
       "path": "delivery/mkp/presets/A1_MINI-fast260326.toml",
       "machineId": "A1_MINI",
       "versionId": "FAST260326",
-      "sha256": "3456840507fe19d75be16b4b056a2cde3e25197fc8819d7565733c1d716cf852",
-      "size": 6856
+      "sha256": "7664d78903af18f3c77ccba4abfcf0dd6d02d192cc74c9834531119dab77ff1f",
+      "size": 6959
     },
     {
       "kind": "mkp_preset",
@@ -8478,8 +8553,8 @@
       "path": "delivery/mkp/presets/A1_MINI-fast261111.toml",
       "machineId": "A1_MINI",
       "versionId": "FAST261111",
-      "sha256": "3ae7a08d4bb3f758336dff599414c6dfaa4bbaa90cfe99602e847e8e8407e023",
-      "size": 6858
+      "sha256": "f7e59fe7cbb866a7bbd86edc7e8db3390830afb7419318ae4f846aa626d9f903",
+      "size": 6961
     },
     {
       "kind": "mkp_preset",
@@ -8487,8 +8562,8 @@
       "path": "delivery/mkp/presets/P1S-lite.toml",
       "machineId": "P1S",
       "versionId": "LITE",
-      "sha256": "c07ab74ab87a248dc386612da4789331fd9b606fd65afc61c12492a94c66e680",
-      "size": 6999
+      "sha256": "1371b733f8688e37ede8866dbe4713b8cd536c16c24c8bcfb586d84341851033",
+      "size": 7102
     },
     {
       "kind": "mkp_preset",
@@ -8496,8 +8571,8 @@
       "path": "delivery/mkp/presets/X1C-lite.toml",
       "machineId": "X1C",
       "versionId": "LITE",
-      "sha256": "7faf1151601f441390e8d52606025a59c64cdc89ad1a278682c22bac2533abfe",
-      "size": 6999
+      "sha256": "0adafc4f1fbf2bf727171130105121ea89421922e78a8186b1a13f07b4445566",
+      "size": 7102
     },
     {
       "kind": "icon",

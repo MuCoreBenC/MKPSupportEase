@@ -148,10 +148,14 @@ pub struct TowerIr {
     #[serde(default)]
     pub no_sparse_layers: bool,
     /// 无稀疏层离塔落点优化（实验性，`wiping.tower_no_sparse_support_purge`）：
-    /// 离塔回模型前在当前层支撑体外圈做一小段带挤出的落点，清掉喷嘴残留；
+    /// 离塔回模型前在当前层支撑体外缘做一段外伸回擦，清掉喷嘴残留；
     /// 只在 `no_sparse_layers` 开启时生效，旧 IR 缺键 = 关。
     #[serde(default)]
     pub no_sparse_support_purge: bool,
+    /// 离塔回擦选点方式（`wiping.tower_no_sparse_support_wipe_pick`）：
+    /// `near_large`（默认）/ `largest_outer` / `nearest`；旧 IR 缺键 = 默认。
+    #[serde(default)]
+    pub no_sparse_support_wipe_pick: String,
     /// 离塔螺旋的进给（mm/s）。原版切片器是 90（F5400），本程序旧值 700（F42000）。
     #[serde(default = "default_spiral_lift_speed")]
     pub spiral_lift_speed: f64,

@@ -589,7 +589,7 @@ fn compact_rib_expansion_uses_compacted_tower_height() {
 }
 
 #[test]
-fn support_purge_lands_on_support_body_and_restores_e() {
+fn support_purge_wipes_outward_retracts_and_returns() {
     let gcode = support_purge_gcode();
     let mut ir = config_ir();
     ir.tower.no_sparse_support_purge = true;
@@ -599,37 +599,31 @@ fn support_purge_lands_on_support_body_and_restores_e() {
     let at = text
         .find(";Support purge landing")
         .expect("开启开关且当前层有支撑体时应插入落点");
-    let before = &text[..at];
-    let parse_e = |line: &str| -> Option<f64> {
-        let tok = line.split_whitespace().find(|t| t.starts_with('E'))?;
-        tok[1..].parse::<f64>().ok()
-    };
-    let saved_e = before
-        .lines()
-        .rev()
-        .find_map(parse_e)
-        .expect("塔块前应已有绝对 E");
-    let block: Vec<&str> = text[at..].lines().take(12).collect();
+    let block: Vec<&str> = text[at..].lines().take(11).collect();
+    assert_eq!(
+        block,
+        vec![
+            ";Support purge landing",
+            "; FEATURE: Support body",
+            "G1 F9000.0",
+            "G1 X90.0 Y95.0 Z1.9",
+            "G1 Z1.2",
+            "G92 E0",
+            "G1 X87.879 Y97.121 E.03 F12000.0",
+            "G1 E-0.02000 F1800",
+            "G1 X90.0 Y95.0 F9000.0",
+            "G1 Z1.9",
+            "G92 E92",
+        ],
+        "应沿最近外角外伸 3mm 挤出、极小回抽、原路退回并抬 Z：{block:?}"
+    );
     assert!(
-        block.iter().any(|l| l.trim() == "; FEATURE: Support body"),
-        "落点必须声明支撑体特征"
+        ((87.879_f64 - 90.0).hypot(97.121_f64 - 95.0) - 3.0).abs() < 0.01,
+        "外伸段应约 3mm"
     );
     assert!(
         !block.iter().any(|l| l.contains("Support interface")),
         "绝不能落在支撑面"
-    );
-    assert!(
-        block.iter().any(|l| {
-            let t = l.trim();
-            t.starts_with("G1 X")
-                && (t.contains("Y90.0") || t.contains("Y95.0"))
-                && t.contains("E.03")
-        }),
-        "应在支撑体短边上做约 3mm 少量挤出：{block:?}"
-    );
-    assert!(
-        block.iter().any(|l| l.trim() == format!("G92 E{saved_e}")),
-        "必须把绝对 E 还给切片器原值：saved_e={saved_e}, block={block:?}"
     );
 
     // 开关关闭（默认）逐字不插入；无支持体的输入即便开关打开也保持原路径。
@@ -672,76 +666,88 @@ fn support_purge_also_accepts_bambu_support_feature() {
     let at = text
         .find(";Support purge landing")
         .expect("Bambu Support 特征也应触发落点");
-    let block: Vec<&str> = text[at..].lines().take(12).collect();
+    let block: Vec<&str> = text[at..].lines().take(14).collect();
+    assert!(block.iter().any(|l| l.contains("G1 E-0.02000 F1800")));
     assert!(block.iter().any(|l| l.trim() == "; FEATURE: Support"));
     assert!(!block.iter().any(|l| l.contains("Support interface")));
 }
 
 #[test]
-fn support_purge_does_not_pair_across_arc() {
-    // 弧后的 G1 只有 0.2mm 微动；不能拿弧前 G1 终点与它配成 2.2mm 假段。
-    let gcode = support_purge_gcode_with_support(&[
-        "G1 X90 Y90",
-        "G1 X90 Y95 E0.06",
-        "G2 X92 Y95 I1 J0 E0.05",
-        "G1 X92.2 Y95 E0.0005",
-    ]);
+fn support_purge_avoids_model_material() {
+    // 在最近角 (90,95) 外侧放模型横线 y=96（x 85..92），挡住朝外/朝上延伸；
+    // 落点不能穿线，应换成不撞线的方向（朝左）。
+    let gcode = support_purge_gcode().replace(
+        "; FEATURE: Support body",
+        "G1 X85 Y96\nG1 X92 Y96 E0.5\n; FEATURE: Support body",
+    );
     let mut ir = config_ir();
     ir.tower.no_sparse_support_purge = true;
-    let res = run_with_ir("purge-arc-skip", ir, &gcode, TowerRelocateModeIr::Auto)
+    let res = run_with_ir("purge-avoid", ir, &gcode, TowerRelocateModeIr::Auto)
         .expect("自动档应找到安全位置");
     let text = std::fs::read_to_string(&res.output_path).expect("读输出");
     let at = text
         .find(";Support purge landing")
-        .expect("真实支撑直线段仍应触发落点");
-    let block: Vec<&str> = text[at..].lines().take(9).collect();
-    assert!(
-        block
-            .iter()
-            .any(|l| l.contains("G1 X90.0 Y93.0") && l.contains("E.036")),
-        "应选真实 5mm 直线段的前 3mm（(90,90)→(90,93), E.036）：{block:?}"
+        .expect("仍有合法方向可擦");
+    let block: Vec<&str> = text[at..].lines().take(11).collect();
+    assert_eq!(block[3], "G1 X90.0 Y95.0 Z1.9", "起点仍是最近角");
+    assert_eq!(
+        block[6], "G1 X87.0 Y95.0 E.03 F12000.0",
+        "朝外斜线和朝上方向被模型挡住，应选朝左的合法方向：{block:?}"
     );
     assert!(
-        !block
-            .iter()
-            .any(|l| l.contains("X92.2") || l.contains("E.0005")),
-        "弧后 0.2mm 微动行不能与弧前点配成落点：{block:?}"
+        !block.iter().any(|l| l.contains("X87.879 Y97.121")),
+        "不能选穿过模型线的方向：{block:?}"
     );
 }
 
 #[test]
-fn support_purge_uses_arc_end_as_segment_start() {
-    // 弧后接 5mm 真直线：落点起点取弧终点 (92,90)，不能从弧前点 (90,90) 跨弧起算。
-    let gcode = support_purge_gcode_with_support(&[
-        "G1 X90 Y90",
-        "G2 X92 Y90 I1 J0 E0.05",
-        "G1 X97 Y90 E0.10",
-    ]);
+fn support_purge_can_extend_into_hollow_when_outward_blocked() {
+    // 默认支撑方框内部是空腔；在 (90,95) 角外侧用两条模型线挡住朝外、朝上、朝左，
+    // 只剩朝方框内部空腔的方向可走。
+    let gcode = support_purge_gcode().replace(
+        "; FEATURE: Support body",
+        "G1 X85 Y96\nG1 X92 Y96 E0.5\nG1 X88.5 Y90\nG1 X88.5 Y100 E0.5\n; FEATURE: Support body",
+    );
     let mut ir = config_ir();
     ir.tower.no_sparse_support_purge = true;
-    let res = run_with_ir("purge-arc-start", ir, &gcode, TowerRelocateModeIr::Auto)
+    let res = run_with_ir("purge-inward", ir, &gcode, TowerRelocateModeIr::Auto)
         .expect("自动档应找到安全位置");
     let text = std::fs::read_to_string(&res.output_path).expect("读输出");
     let at = text
         .find(";Support purge landing")
-        .expect("弧后的真实直线段应触发落点");
-    let block: Vec<&str> = text[at..].lines().take(9).collect();
-    assert!(
-        block.iter().any(|l| l.starts_with("G1 X92.0 Y90.0 Z")),
-        "落点起点应是弧终点 (92,90)，不是弧前点 (90,90)：{block:?}"
+        .expect("空腔方向合法时应落入空腔");
+    let block: Vec<&str> = text[at..].lines().take(11).collect();
+    assert_eq!(block[3], "G1 X90.0 Y95.0 Z1.9");
+    assert_eq!(
+        block[6], "G1 X92.121 Y92.879 E.03 F12000.0",
+        "外面全被挡住时应朝空腔内部外伸：{block:?}"
     );
-    assert!(
-        block
-            .iter()
-            .any(|l| l.contains("X95.0 Y90.0") && l.contains("E.06")),
-        "落点应取弧后 5mm 直线的前 3mm（(92,90)→(95,90), E.06）：{block:?}"
-    );
-    assert!(
-        !block
-            .iter()
-            .any(|l| l.contains("X93.0 Y90.0") || l.contains("E.04286")),
-        "落点不能从弧前点跨弧起算：{block:?}"
-    );
+}
+
+#[test]
+fn support_purge_reads_pick_mode_from_ir() {
+    // 单簇方形支撑在三种选点方式下都能落点（具体选点差异见 support_wipe 单元测试）。
+    let gcode = support_purge_gcode();
+    for (mode, tag) in [
+        ("near_large", "pick-near-large"),
+        ("largest_outer", "pick-largest"),
+        ("nearest", "pick-nearest"),
+    ] {
+        let mut ir = config_ir();
+        ir.tower.no_sparse_support_purge = true;
+        ir.tower.no_sparse_support_wipe_pick = mode.to_string();
+        let res =
+            run_with_ir(tag, ir, &gcode, TowerRelocateModeIr::Auto).expect("自动档应找到安全位置");
+        let text = std::fs::read_to_string(&res.output_path).expect("读输出");
+        assert!(
+            text.contains(";Support purge landing"),
+            "模式 {mode} 应触发回擦块"
+        );
+        assert!(
+            text.contains("G1 E-0.02000 F1800"),
+            "模式 {mode} 应带极小回抽"
+        );
+    }
 }
 
 #[test]

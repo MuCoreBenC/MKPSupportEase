@@ -123,6 +123,7 @@ tower_leave_transfer_speed = 700 # 离塔中转速度(mm/s)
 tower_leave_wipe_speed = 80 # 离塔回抽速度(mm/s)
 tower_no_sparse_layers = false # 擦料塔无稀疏层（实验性）
 tower_no_sparse_support_purge = false # 无稀疏层离塔落点优化（实验性）
+tower_no_sparse_support_wipe_pick = "near_large" # 无稀疏层离塔回擦选点方式（实验性）
 tower_pen_wipe_interval = 5 # 擦笔间隔层数 范围:1~50
 tower_pen_wipe_mode = "off" # 擦笔模式(off/auto/custom)
 tower_rib_speed = "follow" # 斜肋打印速度模式
