@@ -314,6 +314,13 @@ pub fn run_with(
         } else {
             snap.source_commit().cloned().unwrap_or_else(|| tip.clone())
         };
+        /* 机械闸：**新建冻结**前必须源码 CI 全绿；已冻结的断点续跑不重查
+        （tag 已锁定那笔，此时再查到的可能是后续修复的 CI，反而不对应）。 */
+        let tag = platforms::staging_tag_of(&version);
+        let already_frozen = git.tag_exists(&tag)?;
+        if !already_frozen {
+            wait_source_ci(p, &source, &mut summary)?;
+        }
         let (tag, created) = staging::ensure_staging_tag(&git, &version, &source)?;
         summary.push(if created {
             format!("已冻结源码 {}（{tag}）", short(&source))
@@ -775,6 +782,45 @@ fn open_or_reuse_review(
     })?;
     summary.push(format!("已开清单 PR #{}", r.number));
     Ok(r)
+}
+
+/// **冻结前的机械闸**：源码那一笔的 CI 必须全绿才允许冻结。
+///
+/// 顺序是硬的：先 CI 全绿 → 再冻结源码 → 再构建包。反过来（先冻结、后修 CI）
+/// 会让 CI 期间修的东西进不了包（2026-12-22 真机：发出的 0.8 停在冻结那笔）。
+/// `Pending` 等、`Failed`/`None`/`Unknown` 拒 —— 没 CI 不等于通过。
+fn wait_source_ci(p: &Ports, source: &str, summary: &mut Vec<String>) -> Result<(), AppError> {
+    use crate::workbench::app::platform::ChecksSummary;
+    let deadline = Instant::now() + Duration::from_secs(35 * 60);
+    let mut last = String::new();
+    loop {
+        let got = p
+            .code_hosting
+            .commit_checks(&p.code.owner, &p.code.repo, source)?;
+        match got {
+            ChecksSummary::Passed => {
+                summary.push(format!("源码 {} CI 全绿，允许冻结", short(source)));
+                return Ok(());
+            }
+            ChecksSummary::Failed => {
+                return Err(AppError::io(format!(
+                    "源码 {} 的 CI 红了 —— 先修好、推上去、等 CI 全绿再发版",
+                    short(source)
+                )));
+            }
+            other => {
+                let note = format!("等源码 CI（{}）：{other:?}", short(source));
+                if note != last {
+                    summary.push(note.clone());
+                    last = note;
+                }
+            }
+        }
+        if Instant::now() > deadline {
+            return Err(AppError::io("等源码 CI 超时"));
+        }
+        std::thread::sleep(Duration::from_secs(15));
+    }
 }
 
 /// 等清单 PR 的 CI 全绿。

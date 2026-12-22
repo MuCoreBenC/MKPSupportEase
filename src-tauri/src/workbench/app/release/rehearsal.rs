@@ -209,6 +209,14 @@ impl crate::workbench::app::platform::Hosting for FakeHostingPtr {
     fn kind(&self) -> &'static str {
         self.0.kind()
     }
+    fn commit_checks(
+        &self,
+        owner: &str,
+        repo: &str,
+        sha: &str,
+    ) -> Result<crate::workbench::app::platform::ChecksSummary, AppError> {
+        self.0.commit_checks(owner, repo, sha)
+    }
     fn create_review(
         &self,
         spec: &crate::workbench::app::platform::ReviewSpec,
@@ -355,6 +363,22 @@ fn freezing_creates_only_staging_surfaces() {
     assert!(f.gitee.write_count() > 0, "Gitee 暂存面应建起来");
     let staged = f.gitee.assets("o", "r", &staging_tag()).expect("读暂存");
     assert!(staged.is_empty(), "还没构建，暂存面上不该有资产");
+}
+
+/// **机械闸**：源码 CI 红时不许冻结 —— CI 期间修的东西不能进不了包。
+#[test]
+fn a_red_source_ci_refuses_to_freeze() {
+    let f = Fixture::new();
+    *f.github.ci_passed.borrow_mut() = false;
+    let err = f
+        .run(&f.opts(StopAfter::Freeze, None))
+        .expect_err("CI 红必须拒绝冻结");
+    assert!(err.message.contains("CI 红了"), "{}", err.message);
+    assert!(
+        !f.git.tag_exists(&staging_tag()).unwrap_or(false),
+        "CI 红时不许建暂存 tag"
+    );
+    assert_eq!(f.gitee.write_count(), 0, "CI 红时远端一个字节都不许写");
 }
 
 #[test]

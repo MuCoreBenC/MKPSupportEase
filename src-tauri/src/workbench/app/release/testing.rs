@@ -71,6 +71,8 @@ pub struct FakeHosting {
     pub hide_size: RefCell<bool>,
     /// 下一次上传直接失败（模拟传到一半断了）
     pub fail_next_upload: RefCell<bool>,
+    /// 源码 CI 是否全绿（默认 true；设 false 验证「CI 红不许冻结」的机械闸）
+    pub ci_passed: RefCell<bool>,
     /// 记录每一次写操作（回执、断言的依据）
     pub writes: RefCell<Vec<String>>,
 }
@@ -101,6 +103,7 @@ impl FakeHosting {
             }),
             hide_size: RefCell::new(false),
             fail_next_upload: RefCell::new(false),
+            ci_passed: RefCell::new(true),
             writes: RefCell::new(Vec::new()),
         }
     }
@@ -240,6 +243,19 @@ impl Hosting for FakeHosting {
                 base: r.base.clone(),
             })
             .ok_or_else(|| AppError::not_found("没有这个 PR"))
+    }
+
+    fn commit_checks(
+        &self,
+        _owner: &str,
+        _repo: &str,
+        _sha: &str,
+    ) -> Result<ChecksSummary, AppError> {
+        Ok(if *self.ci_passed.borrow() {
+            ChecksSummary::Passed
+        } else {
+            ChecksSummary::Failed
+        })
     }
 
     fn merge_review(&self, id: &ReviewId, _method: MergeMethod) -> Result<RemoteReview, AppError> {

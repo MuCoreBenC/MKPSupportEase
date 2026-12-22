@@ -81,6 +81,11 @@ npm run ship -- --what stable --confirm --platforms windows                     
 它自己判断下一件事：冻结 → 构建（本机 macOS / CI Windows）→ 暂存 → 清单 PR（等 CI 绿、
 squash 合并）→ 封版。
 
+**冻结前的机械闸**：新建冻结 tag 之前，内核先查**源码那一笔**的 CI（GitHub check-runs /
+Gitee commit status）——只有全绿才冻结；红了当场拒、不许先冻后修（CI 期间修的东西进不了
+包，2026-12-22 的 0.8 就栽在这）；没 CI / Unknown 同样拒（「没跑」不等于「通过」）。已冻结
+的断点续跑不重查（tag 已锁定那笔）。这条是发布顺序的一部分，不是可选项。
+
 **平台声明**：`--platforms macos,windows`（或旧 `--platform` 单值）给出本次要发的平台集合；
 未指定 = 全平台（兼容老调用）。单平台发布只构建 / 等待 / 上传该平台产物，只写该平台清单 +
 `.sig`，另一平台清单与产物原封不动 —— 于是各平台版本各自独立，可以只发 Windows 而不等 macOS。

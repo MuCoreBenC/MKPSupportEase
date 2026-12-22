@@ -354,6 +354,16 @@ pub trait Hosting {
         base: &str,
     ) -> Result<Option<RemoteReview>, AppError>;
 
+    /// 某一笔提交的 CI 结论（GitHub check-runs / Gitee commit status）。
+    ///
+    /// **冻结源码前的机械闸**：只有 `Passed` 才允许建暂存 tag —— CI 期间修的东西
+    /// 不能进不了包（2026-12-22 真机：先冻结、后修 CI，发出的包停在冻结那笔）。
+    /// 默认 `Passed` 给**内存假远端**用（演练里假 CI 视为全绿）；真实现各自覆盖。
+    fn commit_checks(&self, owner: &str, repo: &str, sha: &str) -> Result<ChecksSummary, AppError> {
+        let _ = (owner, repo, sha);
+        Ok(ChecksSummary::Passed)
+    }
+
     /// 基于一个 **已经推上去的 tag** 建 Release（第四刀）。
     ///
     /// ★ 顺序是"先有 tag 再有 Release"：Release 挂在 tag 上，tag 挂在 main 的 tip 上。
