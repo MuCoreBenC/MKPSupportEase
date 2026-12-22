@@ -4399,6 +4399,13 @@ text_en = "The installer version does not match the release information and will
 text_zh_tw = "安裝包版本與發布資訊不符，不裝"
 text_ja = "インストーラーのバージョンがリリース情報と一致しないためインストールしません"
 
+["ui.runtime.updater.498"]
+code = "E_UPDATE_NO_RELEASE_INFO_001"
+text = "正式版和测试版的更新信息都没取到，暂时无法检查更新"
+text_en = "Neither stable nor preview release info could be fetched; update check unavailable"
+text_zh_tw = "正式版與測試版的更新資訊都沒取到，暫時無法檢查更新"
+text_ja = "正式版とプレビュー版の更新情報がどちらも取得できませんでした。更新を確認できません"
+
 # ── 校准页那几张模型卡（`src-tauri/src/ipc/mod.rs` 的 `MODEL_DEFS`）──────────────
 # 名称与说明直接显示在校准页；这三张卡是预设的一部分，不是日志。
 
