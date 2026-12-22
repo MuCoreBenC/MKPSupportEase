@@ -61,6 +61,10 @@ pub struct CompactClearanceParams {
     /// 旧归档缺这一格按 0 处理（对称口径）。
     #[serde(default)]
     pub front_extra: f64,
+    /// 模型四周统一安全余量（mm，`wiping.tower_no_sparse_clearance_margin`）。
+    /// 旧归档缺这一格按 0 处理（无余量视图）；新运行来自 IR，缺键默认 5.0。
+    #[serde(default)]
+    pub collision_margin: f64,
 }
 
 /// 工具头前侧（−Y）额外余量占位（mm）。先硬编码 0：当前前侧只需叠加 `offset_y`，
@@ -182,6 +186,15 @@ pub struct CompactTowerCollisionFacts {
     pub tower_shape: Option<TowerShape>,
     pub printable: Box4,
     pub clearance: CompactClearanceParams,
+    /// 本次判定实际使用的模型四周安全余量（mm）；旧归档缺这一格 = 0（无余量视图）。
+    #[serde(default)]
+    pub collision_margin: f64,
+    /// 真实模型外形（与报告 `modelMap.modelOutlines` 同源；旧归档为空 ⇒ 退回 `modelPolygons`）。
+    #[serde(default)]
+    pub model_outlines: Vec<Vec<[f64; 2]>>,
+    /// 真实模型框（与报告 `modelMap.modelBoxes` 同源；旧归档为空）。
+    #[serde(default)]
+    pub model_boxes: Vec<Box4>,
     pub worst: CompactCollisionDetail,
     pub offenders: Vec<CompactOffender>,
     /// 板上全部模型轮廓（上下文用；连通块凸包，最多 12 块）。
@@ -336,6 +349,7 @@ pub fn parse_header_clearance(lines: &[String], ir: &Ir) -> Result<CompactCleara
         spiral_reach,
         z_hop: zhop,
         front_extra: ir.toolhead.y_offset.max(0.0) + TOOLHEAD_FRONT_EXTRA_MARGIN_MM,
+        collision_margin: collision_margin_of(ir.tower.no_sparse_clearance_margin),
     })
 }
 
@@ -815,6 +829,21 @@ fn noz_extent(params: &CompactClearanceParams) -> (f64, f64) {
     (nozzle_limit, body_limit)
 }
 
+/// IR 里的余量转非负有限值：参数校验在上游拒绝非法值，判定侧只做防卫。
+fn collision_margin_of(raw: f64) -> f64 {
+    if raw.is_finite() { raw.max(0.0) } else { 0.0 }
+}
+
+/// 本次判定实际使用的余量（旧归档缺省为 0 ⇒ 与旧行为等价）。
+fn collision_margin(params: &CompactClearanceParams) -> f64 {
+    collision_margin_of(params.collision_margin)
+}
+
+/// 碰撞体扫掠范围按余量四边外扩；`margin <= 0` 原样返回。
+fn inflate_box(b: &Box4, margin: f64) -> Box4 {
+    expand_box(b, margin)
+}
+
 /// 栅格格子代表的整块方块（`x±cell/2, y±cell/2`）。
 /// 模型高度按整格记录，碰撞判定按**整格方块**与扫掠范围求交/求距，不用中心点：
 /// 中心点会把与扫掠带只差半格的模型边角漏掉（190 文件里高模型边缘 0.27mm 的实例）。
@@ -863,24 +892,26 @@ fn cell_threshold(
     params: &CompactClearanceParams,
 ) -> (f64, &'static str) {
     let (nozzle_limit, body_limit) = noz_extent(params);
+    let margin = collision_margin(params);
     if !geometry.head_layers.is_empty() {
-        if cell_dist_to_rect(x, y, cell, &geometry.hull) < nozzle_limit {
+        if cell_dist_to_rect(x, y, cell, &geometry.hull) < nozzle_limit + margin {
             return (0.0, "nozzle");
         }
         let mut best = (params.lid_height, "lid");
         for l in &geometry.head_layers {
-            if l.from_z < best.0 && cell_touches_box(x, y, cell, &l.sweep) {
+            let sweep = inflate_box(&l.sweep, margin);
+            if l.from_z < best.0 && cell_touches_box(x, y, cell, &sweep) {
                 best = (l.from_z, layer_part(&l.part));
             }
         }
         return best;
     }
-    if dist_to_rect(x, y, &geometry.hull) < nozzle_limit {
+    if dist_to_rect(x, y, &geometry.hull) < nozzle_limit + margin {
         return (0.0, "nozzle");
     }
-    if dist_to_rect(x, y, &geometry.body_base) < body_limit {
+    if dist_to_rect(x, y, &geometry.body_base) < body_limit + margin {
         (params.nozzle_height, "toolhead")
-    } else if y >= geometry.rod_band.y_min && y <= geometry.rod_band.y_max {
+    } else if y >= geometry.rod_band.y_min - margin && y <= geometry.rod_band.y_max + margin {
         (params.rod_height, "rod")
     } else {
         (params.lid_height, "lid")
@@ -963,6 +994,9 @@ pub fn state_collides_at(
     let (bed, cell) = (state.bed, state.cell);
     let (cols, rows) = (state.cols, state.rows);
     let (nozzle_limit, body_limit) = noz_extent(params);
+    let margin = collision_margin(params);
+    let nozzle_reach = nozzle_limit + margin;
+    let body_reach = body_limit + margin;
 
     let scan_nozzle = |b: &Box4| -> bool {
         let Some((c0, c1, r0, r1)) = cell_ranges_touch(b, &bed, cell, cols, rows) else {
@@ -976,7 +1010,7 @@ pub fn state_collides_at(
                     continue;
                 }
                 let cx = bed.x_min + (c as f64 + 0.5) * cell;
-                if cell_dist_to_rect(cx, cy, cell, &geometry.hull) < nozzle_limit {
+                if cell_dist_to_rect(cx, cy, cell, &geometry.hull) < nozzle_reach {
                     return true;
                 }
             }
@@ -985,10 +1019,10 @@ pub fn state_collides_at(
     };
 
     let nozzle_zone = Box4 {
-        x_min: geometry.hull.x_min - nozzle_limit,
-        x_max: geometry.hull.x_max + nozzle_limit,
-        y_min: geometry.hull.y_min - nozzle_limit,
-        y_max: geometry.hull.y_max + nozzle_limit,
+        x_min: geometry.hull.x_min - nozzle_reach,
+        x_max: geometry.hull.x_max + nozzle_reach,
+        y_min: geometry.hull.y_min - nozzle_reach,
+        y_max: geometry.hull.y_max + nozzle_reach,
     };
     if scan_nozzle(&nozzle_zone) {
         return true;
@@ -999,7 +1033,8 @@ pub fn state_collides_at(
             if l.from_z >= params.lid_height {
                 continue;
             }
-            if (rect_touch_max(state, &l.sweep) as f64) > l.from_z + CLEARANCE_EPS {
+            let sweep = inflate_box(&l.sweep, margin);
+            if (rect_touch_max(state, &sweep) as f64) > l.from_z + CLEARANCE_EPS {
                 return true;
             }
         }
@@ -1008,10 +1043,10 @@ pub fn state_collides_at(
 
     // 旧单档：工具头本体圆角矩形区允许 nozzle_height；X 杆 Y 带允许 rod_height；其余上盖。
     let body_zone = Box4 {
-        x_min: geometry.body_base.x_min - body_limit,
-        x_max: geometry.body_base.x_max + body_limit,
-        y_min: geometry.body_base.y_min - body_limit,
-        y_max: geometry.body_base.y_max + body_limit,
+        x_min: geometry.body_base.x_min - body_reach,
+        x_max: geometry.body_base.x_max + body_reach,
+        y_min: geometry.body_base.y_min - body_reach,
+        y_max: geometry.body_base.y_max + body_reach,
     };
     if (rect_touch_max(state, &body_zone) as f64) > params.nozzle_height + CLEARANCE_EPS
         && let Some((c0, c1, r0, r1)) = cell_ranges_touch(&body_zone, &bed, cell, cols, rows)
@@ -1025,20 +1060,17 @@ pub fn state_collides_at(
                     continue;
                 }
                 let cx = bed.x_min + (c as f64 + 0.5) * cell;
-                if dist_to_rect(cx, cy, &geometry.body_base) < body_limit {
+                if dist_to_rect(cx, cy, &geometry.body_base) < body_reach {
                     return true;
                 }
             }
         }
     }
-    if geometry.rod_band.y_max >= bed.y_min && geometry.rod_band.y_min <= bed.y_max {
-        let y0 = (((geometry.rod_band.y_min - bed.y_min) / cell)
-            .floor()
-            .max(0.0) as usize)
+    let rod_band = inflate_box(&geometry.rod_band, margin);
+    if rod_band.y_max >= bed.y_min && rod_band.y_min <= bed.y_max {
+        let y0 = (((rod_band.y_min - bed.y_min) / cell).floor().max(0.0) as usize)
             .min(rows.saturating_sub(1));
-        let y1 = (((geometry.rod_band.y_max - bed.y_min) / cell)
-            .floor()
-            .max(0.0) as usize)
+        let y1 = (((rod_band.y_max - bed.y_min) / cell).floor().max(0.0) as usize)
             .min(rows.saturating_sub(1));
         for r in y0..=y1 {
             if (row_range_max(state, r, 0, cols - 1) as f64) > params.rod_height + CLEARANCE_EPS {
@@ -1266,6 +1298,9 @@ pub fn evaluate_at(
         tower_shape: Some(geometry.tower_shape.clone()),
         printable,
         clearance: params.clone(),
+        collision_margin: collision_margin(params),
+        model_outlines: Vec::new(),
+        model_boxes: Vec::new(),
         worst: worst_detail,
         offenders,
         model_polygons: state.model_polygons.clone(),
@@ -1513,7 +1548,7 @@ fn final_top_polygons(
         .collect()
 }
 
-fn expand_box(b: &Box4, amount: f64) -> Box4 {
+pub(crate) fn expand_box(b: &Box4, amount: f64) -> Box4 {
     if amount <= 0.0 {
         return *b;
     }
@@ -1629,5 +1664,158 @@ mod tests {
         };
         assert_eq!(dist_to_rect(5.0, 5.0, &b), 0.0);
         assert_eq!(dist_to_rect(13.0, 14.0, &b), 5.0);
+    }
+
+    fn margin_params(margin: f64) -> CompactClearanceParams {
+        CompactClearanceParams {
+            nozzle_cone_radius: NOZZLE_CONE_RADIUS,
+            body_radius: 73.0,
+            rod_height: 20.0,
+            rod_distance: 56.5,
+            lid_height: 100.0,
+            nozzle_height: 4.76,
+            spiral_reach: 0.0,
+            z_hop: 0.4,
+            front_extra: 0.0,
+            collision_margin: margin,
+        }
+    }
+
+    fn geometry_with(hull: Box4, sweep: Box4, from_z: f64) -> CompactTowerGeometry {
+        CompactTowerGeometry {
+            tower_bbox: hull,
+            hull,
+            body_base: hull,
+            nozzle_ring: Vec::new(),
+            body_ring: Vec::new(),
+            rod_band: Box4 {
+                x_min: 0.0,
+                x_max: 10.0,
+                y_min: 0.0,
+                y_max: 10.0,
+            },
+            head_layers: vec![CompactHeadLayer {
+                id: "shroud".to_string(),
+                part: "toolhead".to_string(),
+                from_z,
+                sweep,
+            }],
+            profile_family: "a".to_string(),
+            tower_shape: TowerShape {
+                outer_structure: "brim".to_string(),
+                body_mm: 19.58,
+                rib_width: 0.0,
+                rib_extra_length: 0.0,
+                rib_fillet_wall: false,
+                sheath_base_expand: 0.0,
+            },
+        }
+    }
+
+    fn layered_geometry() -> CompactTowerGeometry {
+        // 塔壳收在中心（4.5..5.5），让喷嘴区不干扰工具头扫掠四边余量判据。
+        let hull = Box4 {
+            x_min: 4.5,
+            x_max: 5.5,
+            y_min: 4.5,
+            y_max: 5.5,
+        };
+        let sweep = Box4 {
+            x_min: 0.0,
+            x_max: 10.0,
+            y_min: 0.0,
+            y_max: 10.0,
+        };
+        geometry_with(hull, sweep, 4.0)
+    }
+
+    #[test]
+    fn margin_expands_toolhead_sweep_on_all_sides_and_diagonals() {
+        let g = layered_geometry();
+        let p0 = margin_params(0.0);
+        let p5 = margin_params(5.0);
+        assert_eq!(
+            inflate_box(&g.head_layers[0].sweep, 5.0),
+            Box4 {
+                x_min: -5.0,
+                x_max: 15.0,
+                y_min: -5.0,
+                y_max: 15.0,
+            }
+        );
+        // 4.9 落在余量边界内、5.1 在外面：上 / 下 / 左 / 右都成立。
+        for (x, y, inside) in [
+            (14.9, 5.0, true),
+            (15.1, 5.0, false),
+            (-4.9, 5.0, true),
+            (-5.1, 5.0, false),
+            (5.0, 14.9, true),
+            (5.0, 15.1, false),
+            (5.0, -4.9, true),
+            (5.0, -5.1, false),
+            // 斜向按外扩后的矩形同样覆盖（≥5mm 的保守余量）。
+            (14.9, 14.9, true),
+            (15.1, 15.1, false),
+        ] {
+            let (th5, part5) = cell_threshold(x, y, 0.0, &g, &p5);
+            let (th0, part0) = cell_threshold(x, y, 0.0, &g, &p0);
+            if inside {
+                assert_eq!((th5, part5), (4.0, "toolhead"), "point {x},{y}");
+                if th0 != 4.0 {
+                    assert_eq!(part0, "lid", "margin 0 point {x},{y}");
+                }
+            } else {
+                assert_eq!((th5, part5), (100.0, "lid"), "point {x},{y}");
+            }
+        }
+    }
+
+    #[test]
+    fn margin_also_extends_nozzle_ring_euclidean_distance() {
+        let hull = Box4 {
+            x_min: 0.0,
+            x_max: 10.0,
+            y_min: 0.0,
+            y_max: 10.0,
+        };
+        let g = geometry_with(hull, hull, 4.0);
+        let p0 = margin_params(0.0);
+        let p5 = margin_params(5.0);
+        // 旧归档余量为 0 时 (14.7, 5) 在喷嘴区外；新余量 5 下距 hull=4.7 < 3.8+5 判喷嘴。
+        assert_ne!(cell_threshold(14.7, 5.0, 0.0, &g, &p0).1, "nozzle");
+        assert_eq!(cell_threshold(14.7, 5.0, 0.0, &g, &p5), (0.0, "nozzle"));
+        // 斜向欧氏距离：sqrt(6.2² + 6.2²) ≈ 8.77 < 8.8 仍判喷嘴。
+        assert_ne!(cell_threshold(16.2, 16.2, 0.0, &g, &p0).1, "nozzle");
+        assert_eq!(cell_threshold(16.2, 16.2, 0.0, &g, &p5), (0.0, "nozzle"));
+        // 稍远一点超过 8.8mm 则不判喷嘴：sqrt(6.3² + 6.3²) ≈ 8.91。
+        let d = cell_dist_to_rect(16.3, 16.3, 0.0, &g.hull);
+        assert!(d > 8.8, "d={d}");
+        assert_eq!(cell_threshold(16.3, 16.3, 0.0, &g, &p5), (100.0, "lid"));
+    }
+
+    #[test]
+    fn margin_does_not_weaken_p_series_whole_bed_20mm() {
+        let hull = Box4 {
+            x_min: 0.0,
+            x_max: 10.0,
+            y_min: 0.0,
+            y_max: 10.0,
+        };
+        let g = geometry_with(
+            hull,
+            Box4 {
+                x_min: 0.0,
+                x_max: 256.0,
+                y_min: 0.0,
+                y_max: 256.0,
+            },
+            20.0,
+        );
+        let p = margin_params(10.0);
+        assert_eq!(cell_threshold(50.0, 50.0, 0.0, &g, &p), (20.0, "toolhead"));
+        assert_eq!(
+            cell_threshold(128.0, 128.0, 0.0, &g, &p),
+            (20.0, "toolhead")
+        );
     }
 }

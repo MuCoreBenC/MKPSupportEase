@@ -1,6 +1,6 @@
 # 擦料塔：无稀疏层（MKP 自建擦料塔）— 交接
 
-> 状态：已实现并定向验证（2026-12-21）。本文只记口径与落点；历史见 `git log`。
+> 状态：已实现并定向验证（2026-12-23）。本文只记口径与落点；历史见 `git log`。
 
 ## 1. 需求口径
 
@@ -391,3 +391,13 @@ OrcaSlicer 的 Extruder Clearance。
 - **标签避让**：新增 `src/app/report/labelLayout.ts`（保守估宽包围盒、贪心多偏移避让、夹在图框内），顶/正/左视与放大层统一接入；修复“高出 …（允许 …）”压住“工具头”、压缩塔/偏移/原塔位/新塔位/建议塔位叠压及右括号截断；干净落位不显示红字碰撞标注。
 - **验证**：`compact_tower` 22 passed（新增候选/完整判据一致与贴边后方模型拒绝、搜索候选逐一复检干净）；`pipeline_compact_tower` 19 passed（新增仍撞答案被拒换下一安全候选、P 系列整床无安全位不落位）；`pipeline_tower_ask` 10 passed；前端 `vitest`（report/postprocess/api）全绿；`labelLayout` 三语避让/不越界测试；`?pp=compact-ask` / `compact-fail` 放大层三视图量测无标签重叠/越界（`ALL LABELS OK`）。
 - 报告页修正：新统一记录成功后 `compactRecordOfTxn` 保留 `relocation` 元数据（弹窗/图示由 `collisionFree` 抑制旧位箭头），报告“无稀疏层”分组按 `towerTxn.collision.compact` 显示挪前碰撞、按 `relocation` 显示挪塔结果；缺 `relocation` 时的行标签改用 `report.noSparse.relocationLabel`，不再把带占位符的整句模板放进窄列导致挤压竖排；`.grpSum` 增加可换行/最小宽度约束。
+
+### 6.2 安全余量 / 真实模型轮廓 / 跳过层零塔位运动（2026-12-23）
+
+- 参数：`wiping.tower_no_sparse_clearance_margin`，float，单位 mm，默认 5.0，范围 5–50；配置键 `TowerNoSparseClearanceMargin`，TOML/JSON `tower_no_sparse_clearance_margin`；范围校验由注册表驱动，旧配置缺键走 5.0。
+- 参数同步：`presets/registry/param_registry.toml`、`presets/layout_schema.toml`、`crates/preset/src/{model,build,validate,write}.rs`、`TowerIr`，并用 `npm run presets -- generate --all` 刷新 9 份预设、交付快照、随包 catalog 与测试夹具；mock 注册表 JSON 同步新增条目。
+- 余量判定：`CompactClearanceParams.collision_margin` 进入 `clearance.rs` 的统一 `cell_threshold`；分层工具头 sweep 四边外扩 `margin`，喷嘴环阈值 `nozzle_limit + margin`，旧单档本体距离与 X 杆 Y 带同样外扩；`state_collides_at` 与 `evaluate_at` 共用同一判定；候选搜索的 occupancy 查询也用外扩后的塔框；P 系列整床 20mm 口径不变。
+- 模型轮廓：压缩事务 `tower_txn::execute_compact` 每次只调用一次 `model_footprint`，把 `outlines / boxes / polygons` 写入 `CompactTowerCollisionFacts`（新增 `modelOutlines`、`modelBoxes`、`collisionMargin`）；`TowerTxnOutcome` / `ProcessResult` 携带该 `ModelFootprint`，hook 的报告 `modelMap` 走新增 `model_map_from_footprint` 复用，旧归档缺字段退回 `modelPolygons`。
+- 跳过层零塔位运动：`compact_tower::strip_skipped_tower_anchors` 在构建净空状态前删除短涂胶跳过层紧邻 `;Prepare for next tower` 的纯 `G1 X/Y` 塔位锚点；pass2 主循环在跳过层还抑制 `;Shielding Nozzle` 与 `;Lower pentip` 的塔位动作，保留支撑擦料台与换笔补料；非跳过层、开关关闭时逐字节不变。
+- 前端：`contract.ts` 补可选字段；`compactTower.ts` 新增 `modelPolysOf / marginOf / expandRect`；顶视图优先画 `modelOutlines`，工具头范围外加余量虚线外环和 `安全余量 {v} mm` 标注，图例新增余量边界项；四语文案同步；mock 数据补真实轮廓与 5mm 余量。
+- 定向验证：`cargo test -p mkpse-postprocess --test compact_tower`（23 passed）、`--test pipeline_compact_tower`（20 passed）、`--test pipeline_tower_ask`（10 passed）、`--lib compact_tower::clearance`（5 passed）；`cargo test -p mkpse-preset --lib`（87 passed）；前端 `tsc -b --force`、改动文件 eslint/stylelint、`check:i18n`、`vitest run src/app/report src/app/postprocess src/api`（104 passed）、`presets diff` 0 差异、`check:data` 与目录兼容/文件真源检查通过。未提交、未推送。

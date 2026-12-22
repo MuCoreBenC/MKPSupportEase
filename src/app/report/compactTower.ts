@@ -66,6 +66,37 @@ export function primaryToolheadLayer(layers: readonly CompactHeadLayer[]): Compa
   return best
 }
 
+/** 模型俯视轮廓：优先真实外形 `modelOutlines`，旧归档没有时退回凸包 `modelPolygons`。 */
+export function modelPolysOf(
+  facts: Pick<CompactTowerCollisionFacts, 'modelOutlines' | 'modelPolygons'> | null | undefined,
+): [number, number][][] {
+  const outlines = facts?.modelOutlines
+  if (Array.isArray(outlines) && outlines.length > 0) return outlines
+  return Array.isArray(facts?.modelPolygons) ? facts.modelPolygons : []
+}
+
+/** 本次判定实际使用的模型四周安全余量（mm）；旧归档缺省按 0。 */
+export function marginOf(
+  facts:
+    | Pick<CompactTowerCollisionFacts, 'collisionMargin' | 'clearance'>
+    | null
+    | undefined,
+): number {
+  const raw = facts?.collisionMargin ?? facts?.clearance?.collisionMargin
+  return finite(raw) && raw > 0 ? raw : 0
+}
+
+/** 轴对齐矩形按余量四边外扩。 */
+export function expandRect(rect: LayerRect, margin: number): LayerRect {
+  const m = finite(margin) && margin > 0 ? margin : 0
+  return {
+    xMin: rect.xMin - m,
+    xMax: rect.xMax + m,
+    yMin: rect.yMin - m,
+    yMax: rect.yMax + m,
+  }
+}
+
 /** 净空档位族：A 系列分层 / P 系列整个热床范围 / 旧单档空串。 */
 export function profileFamilyOf(
   facts: Pick<CompactTowerCollisionFacts, 'profileFamily' | 'headLayers'> | null | undefined,

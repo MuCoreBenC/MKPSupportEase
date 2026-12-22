@@ -182,6 +182,7 @@ pub const EDITABLE_KEYS: &[(&str, &str)] = &[
     ("wiping", "tower_custom_layer_height"),
     ("wiping", "tower_smooth_transition"),
     ("wiping", "tower_no_sparse_layers"),
+    ("wiping", "tower_no_sparse_clearance_margin"),
     ("wiping", "tower_no_sparse_support_purge"),
     ("wiping", "tower_no_sparse_support_balcony"),
     ("wiping", "tower_no_sparse_support_balcony_layers"),

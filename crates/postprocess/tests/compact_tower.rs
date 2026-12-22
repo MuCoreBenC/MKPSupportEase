@@ -963,3 +963,80 @@ fn candidate_search_matches_full_judge_and_rejects_back_model_grazing() {
         "贴边撞后方模型的 (15,115) 不能出现在安全候选里"
     );
 }
+
+#[test]
+fn clearance_margin_catches_near_model_and_candidates_stay_clean() {
+    // 模型离导风罩扫掠右缘 x_max=84.01 约 4mm：无余量时安全，默认 5mm 余量下判工具头撞。
+    let layers: Vec<(f64, f64)> = (1..=150).map(|i| (i as f64 * 0.2, 0.2)).collect();
+    let model = [((88.0, 30.0), (88.5, 30.0))];
+    let (ir, sched, mut params, state, printable) = clearance_state_for(&layers, &[5, 120], &model);
+    assert_eq!(params.collision_margin, 0.0);
+    let geom = ct::tower_geometry(&ir, sched.final_top_z, &params, printable);
+    assert!(
+        ct::clearance::evaluate_collision(&state, &geom, &params, &sched, printable).is_none(),
+        "余量 0 时同一位置应安全"
+    );
+    assert!(!ct::clearance::state_collides_at(
+        &state,
+        &ir,
+        sched.final_top_z,
+        &params,
+        printable,
+        [20.0, 20.0]
+    ));
+
+    params.collision_margin = 5.0;
+    let geom5 = ct::tower_geometry(&ir, sched.final_top_z, &params, printable);
+    let facts = ct::clearance::evaluate_collision(&state, &geom5, &params, &sched, printable)
+        .expect("5mm 余量应把 4mm 模型判进碰撞区");
+    assert_eq!(facts.worst.part, "toolhead");
+    assert!((facts.worst.allowed_rise - 4.0).abs() < 1e-9);
+    assert!((facts.collision_margin - 5.0).abs() < 1e-9);
+    assert!((facts.clearance.collision_margin - 5.0).abs() < 1e-9);
+    assert!(ct::clearance::state_collides_at(
+        &state,
+        &ir,
+        sched.final_top_z,
+        &params,
+        printable,
+        [20.0, 20.0]
+    ));
+
+    // 候选搜索与完整复检共用同一带余量判据；返回的每个候选都通过两者。
+    let occ = postprocess::postproc::disk::collision::occupancy_of(&[], &printable);
+    let safe =
+        ct::search_safe_positions(&ir, &state, &occ, sched.final_top_z, &params, printable, 8);
+    assert!(!safe.is_empty(), "板上应有带余量的安全位");
+    for c in &safe {
+        assert!(!ct::clearance::state_collides_at(
+            &state,
+            &ir,
+            sched.final_top_z,
+            &params,
+            printable,
+            c.pos
+        ));
+        let g = ct::tower_geometry_at(&ir, c.pos, sched.final_top_z, &params, printable);
+        assert!(
+            ct::clearance::evaluate_collision(&state, &g, &params, &sched, printable).is_none(),
+            "候选 {:?} 应通过带余量完整复检",
+            c.pos
+        );
+    }
+
+    // P 系列整床 20mm 口径不因余量被削弱。
+    let mut p_ir = tower_ir();
+    p_ir.machine.machine_type = "P1S".to_string();
+    p_ir.tower.no_sparse_clearance_margin = 10.0;
+    let p_model = [((100.0, 100.0), (102.0, 100.0))];
+    let p_lines = synthetic_lines(&layers, &p_model, &[5, 120]);
+    let p_sched = ct::plan_compact_schedule(&p_lines, &p_ir);
+    let p_params = ct::parse_header_clearance(&p_lines, &p_ir).expect("头部净空字段齐全");
+    assert_eq!(p_params.collision_margin, 10.0);
+    let p_state = ct::clearance::build_clearance_state(&p_lines, &p_sched, printable);
+    let p_geom = ct::tower_geometry(&p_ir, p_sched.final_top_z, &p_params, printable);
+    let p_facts =
+        ct::clearance::evaluate_collision(&p_state, &p_geom, &p_params, &p_sched, printable)
+            .expect("P 系列仍应判撞");
+    assert!((p_facts.worst.allowed_rise - 20.0).abs() < 1e-9);
+}

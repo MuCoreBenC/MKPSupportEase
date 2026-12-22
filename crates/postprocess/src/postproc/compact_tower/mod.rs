@@ -136,6 +136,72 @@ pub fn rebase_tower_anchors(lines: &mut [String], dx: f64, dy: f64) -> usize {
     changed
 }
 
+/// 短涂胶跳过塔片的层：删掉 pass1 为该层写出的塔位定位锚点行（紧邻 `;Prepare for next tower` 前）。
+///
+/// 只删纯 `G1 X.. Y..`（无 E/Z/F 业务载荷），其它行、非跳过层、`use_towers=false` 时一字不动。
+/// 返回实际删除的行数。必须在挪塔 `rebase_tower_anchors` 之前调用。
+pub fn strip_skipped_tower_anchors(lines: &mut Vec<String>, schedule: &CompactSchedule) -> usize {
+    let mut layer_seq = 0usize;
+    let mut cur_layer: Option<usize> = None;
+    let mut remove: Vec<usize> = Vec::new();
+    for i in 0..lines.len() {
+        let t = lines[i].trim();
+        if crate::gcode::match_slicer_comment(t, "Z_HEIGHT: ") {
+            cur_layer = Some(layer_seq);
+            layer_seq += 1;
+            continue;
+        }
+        if !t.contains(crate::gcode::MARKER_PREPARE_NEXT_TOWER) {
+            continue;
+        }
+        let Some(idx) = cur_layer else { continue };
+        if !schedule.layer(idx).is_some_and(|l| l.short_glue_skip) {
+            continue;
+        }
+        let mut j = i;
+        while j > 0 {
+            j -= 1;
+            if lines[j].trim().is_empty() {
+                continue;
+            }
+            if is_tower_anchor_line(&lines[j]) {
+                remove.push(j);
+            }
+            break;
+        }
+    }
+    remove.sort_unstable();
+    remove.dedup();
+    let removed = remove.len();
+    for &j in remove.iter().rev() {
+        lines.remove(j);
+    }
+    removed
+}
+
+/// 是否纯 `G1 X/Y` 定位锚点：不带 E / Z / F 等载荷，必须有 X 或 Y 数值。
+fn is_tower_anchor_line(line: &str) -> bool {
+    let code = line.split(';').next().unwrap_or("").trim();
+    let Some(rest) = code.strip_prefix("G1") else {
+        return false;
+    };
+    if rest.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+        return false;
+    }
+    let mut has_xy = false;
+    for tok in rest.split_whitespace() {
+        let (axis, val) = tok.split_at(tok.len().min(1));
+        if !matches!(axis, "X" | "Y") {
+            return false;
+        }
+        if val.parse::<f64>().ok().is_none_or(|v| !v.is_finite()) {
+            return false;
+        }
+        has_xy = true;
+    }
+    has_xy
+}
+
 /// 解析一行 `G1` 定位运动并平移 X/Y；带 E、缺 X/Y、或不是 G1 时返回 `None`。
 fn shift_anchor_line(line: &str, dx: f64, dy: f64) -> Option<String> {
     let (head, tail) = match line.find(';') {

@@ -211,11 +211,20 @@ describe('towerTxn 统一适配', () => {
       offenders: [{ part: 'toolhead', outline: [[1, 2]] }],
       conflictPoints: [[3, 4]],
       modelPolygons: [[[5, 6], [7, 8]]],
+      modelOutlines: [[[5, 6], [8, 6], [8, 9]]],
+      modelBoxes: [{ xMin: 5, xMax: 8, yMin: 6, yMax: 9 }],
+      collisionMargin: 5,
+      clearance: { ...compactFacts.clearance, collisionMargin: 5 },
     } as unknown as Parameters<typeof shiftedCompactFacts>[0]
     const moved = shiftedCompactFacts(src, 20, -10)
     expect(moved.towerBbox).toEqual({ xMin: 30, xMax: 50, yMin: 0, yMax: 20 })
     expect(moved.offenders).toEqual([])
     expect(moved.conflictPoints).toEqual([])
     expect(moved.modelPolygons).toEqual([[[5, 6], [7, 8]]])
+    expect(moved.modelOutlines).toEqual([[[5, 6], [8, 6], [8, 9]]])
+    expect(moved.modelBoxes).toEqual([{ xMin: 5, xMax: 8, yMin: 6, yMax: 9 }])
+    expect(moved.collisionMargin).toBe(5)
+    const rec = txnFromCompactRecord({ ...oldRecord, collision: src as never })
+    expect(compactRecordOfTxn(rec)?.collision?.modelOutlines).toEqual([[[5, 6], [8, 6], [8, 9]]])
   })
 })

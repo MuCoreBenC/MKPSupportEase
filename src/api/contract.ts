@@ -356,6 +356,8 @@ export interface CompactClearanceParams {
   zHop: number
   /** 改装工具头在 −Y 前侧额外伸出的净空（= toolhead.offset_y + 占位余量）；旧归档缺省按 0 */
   frontExtra?: number
+  /** 模型四周统一安全余量（mm）；旧归档缺省按 0（无余量视图） */
+  collisionMargin?: number
 }
 
 /** 塔的真实外形参数（与旧碰撞事实 `collision.tower` 同形） */
@@ -434,6 +436,12 @@ export interface CompactTowerCollisionFacts {
   towerShape?: CompactTowerShape | null
   printable: ReportBox4
   clearance: CompactClearanceParams
+  /** 本次判定实际使用的模型四周安全余量（mm）；旧归档缺省按 0 */
+  collisionMargin?: number
+  /** 真实模型外形（与报告 `modelMap.modelOutlines` 同源；旧归档缺省 ⇒ 退回 `modelPolygons`） */
+  modelOutlines?: [number, number][][]
+  /** 真实模型框（与报告 `modelMap.modelBoxes` 同源；旧归档缺省） */
+  modelBoxes?: ReportBox4[]
   worst: CompactCollisionDetail
   offenders: CompactOffender[]
   modelPolygons: [number, number][][]

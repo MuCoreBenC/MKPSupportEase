@@ -2053,6 +2053,8 @@ pub fn second_pass_with_schedule(
             None
         };
         let h_prepare_next_tower = trimmed.contains(crate::gcode::MARKER_PREPARE_NEXT_TOWER);
+        /* 短涂胶跳过塔片的层：本层所有塔位定位 / 塔上擦嘴 / 降笔尖动作都不输出。 */
+        let skip_short_glue_tower = ctx.ir_data.tower.use_towers && ctx.is_short_glue_skip_layer();
         let h_adjust_cooling = trimmed.contains(crate::gcode::MARKER_ADJUST_COOLING);
         // 回填标志的唯一置位处：pass1 在取笔块里写出这条 marker，主循环逐行遇到它时
         // 记账。marker 到 `;Prepare for next tower` 的行距由切片器决定，不设窗口。
@@ -2116,14 +2118,14 @@ pub fn second_pass_with_schedule(
             ctx.write_line_owned(out_line);
         }
 
-        if h_lower_pentip {
+        if h_lower_pentip && !skip_short_glue_tower {
             ctx.write_line(&format!(
                 "G1 Z{}",
                 format_z(ctx.nominal_tower_height + ctx.ir_data.toolhead.z_offset)
             ));
         }
 
-        if h_shield_nozzle {
+        if h_shield_nozzle && !skip_short_glue_tower {
             let (x_off, y_off) = (ctx.tower_x_off(), ctx.tower_y_off());
             ctx.write_line_offset(
                 &format!(

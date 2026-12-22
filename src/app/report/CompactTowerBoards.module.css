@@ -441,6 +441,15 @@
   vector-effect: non-scaling-stroke;
 }
 
+.headMargin {
+  fill: none;
+  stroke: var(--ct-head-stroke);
+  stroke-width: 1px;
+  stroke-dasharray: 3 2;
+  opacity: 0.65;
+  vector-effect: non-scaling-stroke;
+}
+
 .headInner {
   fill: none;
   stroke: var(--ct-ring-stroke);
@@ -1015,6 +1024,11 @@
 .swBodyRing {
   background: var(--ct-head-fill);
   border: 1px solid var(--ct-head-stroke);
+}
+
+.swMargin {
+  background: transparent;
+  border: 1px dashed var(--ct-head-stroke);
 }
 
 .swHit {

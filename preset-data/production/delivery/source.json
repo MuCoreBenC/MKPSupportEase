@@ -4,6 +4,8 @@
   "manifest": "manifest.json",
   "release": "release.json",
   "releasePreview": "release-preview.json",
+  "releaseWindows": "release-windows.json",
+  "releaseWindowsPreview": "release-windows-preview.json",
   "content": "content/",
   "filesRoot": ".."
 }

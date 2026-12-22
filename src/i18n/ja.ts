@@ -3008,6 +3008,8 @@ export const ja: Record<StringKey, string> = {
   'compact.top.nozzlePoint': 'ノズル点',
   'compact.top.penPoint': 'ペン先',
   'compact.top.offsetValue': 'オフセット {v}mm',
+  'compact.top.marginLabel': '安全余量 {v} mm',
+  'compact.top.legendMargin': '安全余量の境界',
   'compact.legend.rod': 'X ガントリー杆',
   'compact.side.title': '側面高さ：ツールヘッド階層・圧縮タワー・モデル',
   'compact.side.bed': 'ベッド面',

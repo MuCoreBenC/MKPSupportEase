@@ -394,7 +394,30 @@ function devPostProcessRun(raw?: string): PostProcessRun | null {
       spiralReach: 2.434,
       zHop: 0.4,
       frontExtra: 23,
+      collisionMargin: 5,
     },
+    collisionMargin: 5,
+    modelOutlines: [
+      [
+        [36, 34],
+        [70, 34],
+        [70, 50],
+        [100, 30],
+        [108, 70],
+        [84, 100],
+        [40, 96],
+      ],
+      [
+        [59, 39],
+        [73, 38],
+        [74, 56],
+        [60, 57],
+      ],
+    ],
+    modelBoxes: [
+      { xMin: 36, xMax: 108, yMin: 30, yMax: 100 },
+      { xMin: 59, xMax: 74, yMin: 38, yMax: 57 },
+    ],
     worst: {
       part: 'toolhead',
       layerIndex: 653,

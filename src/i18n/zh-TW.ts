@@ -3045,6 +3045,8 @@ export const zhTW: Record<StringKey, string> = {
   'compact.top.nozzlePoint': '噴嘴點',
   'compact.top.penPoint': '筆尖點',
   'compact.top.offsetValue': '偏移 {v}mm',
+  'compact.top.marginLabel': '安全餘量 {v} mm',
+  'compact.top.legendMargin': '安全餘量邊界',
   'compact.legend.rod': 'X 軸橫桿',
   'compact.side.title': '側面高度：工具頭分層、壓縮塔與模型',
   'compact.side.bed': '熱床面',

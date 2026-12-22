@@ -2200,7 +2200,14 @@ fn archive_success(
         /* **模型在板上占哪一块**（2026-10-27 作者：「把它模型的包围盒也显示出来，就是后处理
         的时候碰撞检测的那个显示的一样的，复用的」）：报告页擦料塔那一栏的俯视图用它
         画模型。几何与碰撞检测同一套切法（内核 `model_map_facts`），这里只调用、不新算。 */
-        model_map: model_map_of(content, &done.detail_facts.ir),
+        model_map: match done.model_footprint.as_ref() {
+            Some(foot) => postprocess::postproc::disk::model_map_from_footprint(
+                foot,
+                content,
+                &done.detail_facts.ir,
+            ),
+            None => model_map_of(content, &done.detail_facts.ir),
+        },
         /* 成功那趟没有越界几何（越界了就走不到这里）—— 这一格恒 `null` */
         boundary: None,
         /* 挪过塔就记一笔（成功那趟也可能挪过 —— 那正是"挪完复检通过"） */

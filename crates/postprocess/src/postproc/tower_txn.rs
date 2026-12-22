@@ -22,7 +22,8 @@ use crate::postproc::compact_tower::{
     CompactTowerRelocation,
 };
 use crate::postproc::disk::collision::{
-    Box4, CollisionFacts, auto_tower_position_for_facts, detect_tower_collision, occupancy_of,
+    Box4, CollisionFacts, ModelFootprint, auto_tower_position_for_facts, detect_tower_collision,
+    model_footprint, occupancy_of,
 };
 
 /// 一趟擦料塔事务的统一记录（归档顶层 `towerTxn` / 报告只读这一份）。
@@ -120,6 +121,24 @@ pub enum TowerTxnAskOutcome {
 pub struct TowerTxnOutcome {
     pub schedule: Option<CompactSchedule>,
     pub record: Option<TowerTxnRecord>,
+    /// 压缩事务这一趟算好的模型俯视几何；报告页直接复用，不再二次扫描。
+    pub model_footprint: Option<ModelFootprint>,
+}
+
+/// 把同一份真实模型几何灌进事实（与报告 `modelMap` 同源）。
+fn attach_model_geometry(facts: &mut CompactTowerCollisionFacts, foot: &ModelFootprint) {
+    facts.model_polygons = foot.polygons.clone();
+    facts.model_outlines = foot.outlines.clone();
+    facts.model_boxes = foot
+        .boxes
+        .iter()
+        .map(|b| Box4 {
+            x_min: b.x_min,
+            x_max: b.x_max,
+            y_min: b.y_min,
+            y_max: b.y_max,
+        })
+        .collect();
 }
 
 impl TowerTxnRecord {
@@ -313,6 +332,7 @@ pub fn execute(
                 return Ok(TowerTxnOutcome {
                     schedule: None,
                     record: Some(rec),
+                    model_footprint: None,
                 });
             }
             CompactGate::Ok => {}
@@ -323,6 +343,7 @@ pub fn execute(
             return Ok(TowerTxnOutcome {
                 schedule: None,
                 record: Some(rec),
+                model_footprint: None,
             });
         }
         return execute_compact(content, pass1_lines, ir, schedule, ask, cancel);
@@ -331,6 +352,7 @@ pub fn execute(
     Ok(TowerTxnOutcome {
         schedule: None,
         record: legacy.record,
+        model_footprint: None,
     })
 }
 
@@ -345,11 +367,17 @@ fn execute_compact(
     let params = parse_header_clearance(content, ir)
         .map_err(|missing| PostprocError::NoSparseHeader { missing })?;
     let printable = printable_of(content, ir);
+    /* 短涂胶跳过塔片的层不保留塔位定位移动：先剔掉 pass1 写出的锚点行，
+     * 再构建净空状态（此后的挪塔重定位只作用于保留下来的锚点）。 */
+    crate::postproc::compact_tower::strip_skipped_tower_anchors(pass1_lines, &schedule);
     let state = build_clearance_state(pass1_lines.as_slice(), &schedule, printable);
     let compact_height = schedule.final_top_z;
     let geometry = tower_geometry(ir, compact_height, &params, printable);
-    let (has_collision, initial_facts) =
+    /* 同一趟只算一次真实模型轮廓：压缩事实与报告 `modelMap` 共用这份几何。 */
+    let foot = model_footprint(content, ir);
+    let (has_collision, mut initial_facts) =
         evaluate_at(&state, &geometry, &params, &schedule, printable);
+    attach_model_geometry(&mut initial_facts, &foot);
     let current = [ir.wiping.wiper_x, ir.wiping.wiper_y];
     let layers = layer_samples_for_record(&state, has_collision.then_some(&initial_facts));
     let mut record = record_from_schedule(&schedule, layers);
@@ -359,6 +387,7 @@ fn execute_compact(
         return Ok(TowerTxnOutcome {
             schedule: Some(schedule),
             record: Some(record),
+            model_footprint: Some(foot),
         });
     }
 
@@ -487,8 +516,9 @@ fn execute_compact(
                     crate::postproc::compact_tower::rebase_tower_anchors(&mut trial_lines, dx, dy);
                 }
                 let trial_state = build_clearance_state(&trial_lines, &schedule, printable);
-                let (after_hit, after_facts) =
+                let (after_hit, mut after_facts) =
                     evaluate_at(&trial_state, &trial_geom, &params, &schedule, printable);
+                attach_model_geometry(&mut after_facts, &foot);
                 if after_hit {
                     last_reject = Some((pos, after_facts));
                     continue;
@@ -527,6 +557,7 @@ fn execute_compact(
                 return Ok(TowerTxnOutcome {
                     schedule: Some(schedule),
                     record: Some(record),
+                    model_footprint: Some(foot),
                 });
             }
 

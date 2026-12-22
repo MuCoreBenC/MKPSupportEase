@@ -221,6 +221,7 @@ pub fn build(
         normalize_tower_custom_layer_height(&cfg.wiping.tower_custom_layer_height).to_string();
     ir.tower.smooth_transition = cfg.wiping.tower_smooth_transition;
     ir.tower.no_sparse_layers = cfg.wiping.tower_no_sparse_layers;
+    ir.tower.no_sparse_clearance_margin = cfg.wiping.tower_no_sparse_clearance_margin;
     ir.tower.no_sparse_support_purge = cfg.wiping.tower_no_sparse_support_purge;
     ir.tower.no_sparse_support_balcony = cfg.wiping.tower_no_sparse_support_balcony;
     ir.tower.no_sparse_support_balcony_layers = cfg.wiping.tower_no_sparse_support_balcony_layers;

@@ -16,7 +16,10 @@ import type {
 import TowerCoreSvg from '../params/TowerCoreSvg'
 import { useT } from '../../i18n'
 import {
+  expandRect,
   headLayersOf,
+  marginOf,
+  modelPolysOf,
   primaryToolheadLayer,
   profileFamilyOf,
   resolveTowerLook,
@@ -189,7 +192,12 @@ export default function CompactTowerTopView({
   const headRangeLabel = tr('compact.top.toolheadRange', {
     h: (primary?.fromZ ?? facts.clearance.nozzleHeight ?? 4).toFixed(1),
   })
+  const marginMm = marginOf(facts)
   const headR = headRect !== null ? boxRect(headRect) : null
+  const marginR =
+    headRect !== null && marginMm > 0 ? boxRect(expandRect(headRect, marginMm)) : null
+  const marginLabel =
+    marginMm > 0 ? tr('compact.top.marginLabel', { v: marginMm.toFixed(1) }) : ''
   const rodSweepRect = boxRect({
     xMin: rodX0,
     xMax: rodX1,
@@ -226,6 +234,18 @@ export default function CompactTowerTopView({
       y: ly,
       bounds: labelBounds,
       priority: 4,
+    })
+  }
+  if (marginR !== null && marginLabel !== '') {
+    labelReqs.push({
+      id: 'margin',
+      text: marginLabel,
+      fontSize: 6,
+      anchor: 'start',
+      x: marginR.x + 3,
+      y: marginR.y + 8,
+      bounds: labelBounds,
+      priority: 1,
     })
   }
   if (!isPSeries) {
@@ -292,7 +312,21 @@ export default function CompactTowerTopView({
   )
   const renderHeadBox = () => {
     if (headR === null || headR.w <= 0 || headR.h <= 0) return null
-    return <rect className={s.headRange} x={headR.x} y={headR.y} width={headR.w} height={headR.h} rx={2} />
+    return (
+      <>
+        {marginR !== null && (
+          <rect
+            className={s.headMargin}
+            x={marginR.x}
+            y={marginR.y}
+            width={marginR.w}
+            height={marginR.h}
+            rx={3}
+          />
+        )}
+        <rect className={s.headRange} x={headR.x} y={headR.y} width={headR.w} height={headR.h} rx={2} />
+      </>
+    )
   }
   /* 视口覆盖板面之外的几何（工具头范围 / 横杆 / 挪塔框等），缩略与放大都不裁边；
      并排挪前/挪后两幅共用外部并集视口 ⇒ 等宽、箭头恒定居中 */
@@ -390,8 +424,8 @@ export default function CompactTowerTopView({
         </g>
       )}
 
-      {/* 模型真实轮廓（中性灰） */}
-      {facts.modelPolygons.map((poly, i) => (
+      {/* 模型真实轮廓（中性灰；优先真实外形，旧归档退回凸包） */}
+      {modelPolysOf(facts).map((poly, i) => (
         <path key={`m${i}`} className={s.model} d={polyPath(poly as Pt[], bedPt)} />
       ))}
 
@@ -534,6 +568,7 @@ export default function CompactTowerTopView({
         (
           [
             ['headRange', s.svgLabel],
+            ['margin', s.svgLabel],
             ['rod', s.svgLabelRod],
             ['offset', s.svgLabel],
             ['old', s.svgLabel],

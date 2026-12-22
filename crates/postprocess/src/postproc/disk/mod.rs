@@ -20,7 +20,7 @@ pub use collision::{
     AdjustmentTarget, BoundaryPiece, CollisionFacts, CollisionResult, CollisionType,
     ModelFootprint, ModelMapFacts, MoveAttempt, TowerAsk, TowerAskOutcome,
     auto_tower_position_for_facts, detect_tower_collision, model_footprint, model_map_facts,
-    model_pieces_beyond,
+    model_map_from_footprint, model_pieces_beyond,
 };
 
 /// processor.ComputeBBox（对照 bbox_compute.go / model_z_map.go:59）：

@@ -2,7 +2,7 @@
 # variant: fast261111
 # preset_tag: unpublished
 # schema_version: 2
-# generated_at: 2026-12-22T12:39:01+08:00
+# generated_at: 2026-12-23T02:57:48+08:00
 
 [toolhead]
 # 落笔 G-code
@@ -118,6 +118,7 @@ tower_first_layer_flow = 1.2 # 擦料塔首层流量 范围:0.5~2
 tower_glue_layer_speed = 35 # 涂胶面层速度
 tower_leave_transfer_speed = 700 # 离塔中转速度(mm/s)
 tower_leave_wipe_speed = 80 # 离塔回抽速度(mm/s)
+tower_no_sparse_clearance_margin = 5 # 模型四周统一安全余量 范围:5~50
 tower_no_sparse_layers = false # 擦料塔无稀疏层（实验性）
 tower_no_sparse_support_balcony = true # 无稀疏层离塔叠小阳台
 tower_no_sparse_support_balcony_inside = 0.3 # 小阳台向支撑内起笔长度 范围:0~3

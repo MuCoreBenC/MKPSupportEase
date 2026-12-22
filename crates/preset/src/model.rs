@@ -359,6 +359,9 @@ pub struct WipingConfig {
     /// 擦料塔无稀疏层（实验性）。缺这一行（老预设）= 关。
     #[serde(default)]
     pub tower_no_sparse_layers: bool,
+    /// 无稀疏层挪塔时模型四周的统一安全余量（mm）。缺键默认 5.0。
+    #[serde(default = "default_tower_no_sparse_clearance_margin")]
+    pub tower_no_sparse_clearance_margin: f64,
     /// 无稀疏层离塔落点优化（实验性）。缺这一行（老预设）= 关。
     #[serde(default)]
     pub tower_no_sparse_support_purge: bool,
@@ -733,6 +736,10 @@ fn default_true() -> bool {
     true
 }
 
+fn default_tower_no_sparse_clearance_margin() -> f64 {
+    5.0
+}
+
 fn default_tower_no_sparse_support_balcony_layers() -> i64 {
     5
 }
@@ -878,6 +885,7 @@ mod parse_surface_tests {
     fn tower_no_sparse_support_params_defaults_match_registry() {
         let cfg: TomlConfig = toml::from_str("[wiping]\n").expect("空 wiping 段应使用默认值");
         let w = &cfg.wiping;
+        assert_eq!(w.tower_no_sparse_clearance_margin, 5.0);
         assert!(w.tower_no_sparse_support_balcony);
         assert_eq!(w.tower_no_sparse_support_balcony_layers, 5);
         assert_eq!(w.tower_no_sparse_support_balcony_length, 2.0);
@@ -898,6 +906,7 @@ mod parse_surface_tests {
         assert_eq!(w.tower_no_sparse_support_skip_prime, 1.0);
         let custom: TomlConfig = toml::from_str(
             "[wiping]\ntower_no_sparse_support_balcony = false\n\
+             tower_no_sparse_clearance_margin = 8.5\n\
              tower_no_sparse_support_balcony_layers = 3\n\
              tower_no_sparse_support_balcony_length = 1.5\n\
              tower_no_sparse_support_balcony_inside = 0\n\
@@ -918,6 +927,7 @@ mod parse_surface_tests {
         )
         .expect("显式值可解析");
         assert!(!custom.wiping.tower_no_sparse_support_balcony);
+        assert_eq!(custom.wiping.tower_no_sparse_clearance_margin, 8.5);
         assert_eq!(custom.wiping.tower_no_sparse_support_balcony_layers, 3);
         assert_eq!(custom.wiping.tower_no_sparse_support_balcony_length, 1.5);
         assert_eq!(custom.wiping.tower_no_sparse_support_balcony_inside, 0.0);

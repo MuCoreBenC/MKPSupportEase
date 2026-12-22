@@ -3715,6 +3715,39 @@ pinned = false
 zeroSemantics = "NotApplicable"
 
 [[params]]
+key = "wiping.tower_no_sparse_clearance_margin"
+configKey = "TowerNoSparseClearanceMargin"
+tomlKey = "tower_no_sparse_clearance_margin"
+jsonKey = "tower_no_sparse_clearance_margin"
+label = "擦料塔：模型四周安全余量（mm）"
+labelEn = "No sparse tower: model clearance margin (mm)"
+labelJa = "スパース層なし：モデル周囲の安全余量 (mm)"
+labelTw = "無稀疏層：模型四周安全餘量（mm）"
+desc = "无稀疏层挪塔时，在模型四周统一留出的安全余量（上、下、左、右及斜向都生效）；最小 5mm，可调范围 5–50mm。"
+descEn = "Uniform safety margin kept around the model when relocating the tower with no sparse layers, in every direction; minimum 5 mm, range 5-50 mm."
+descJa = "スパース層なしでタワーを移動する際、モデルの周囲（上下左右・斜め）に一様に確保する安全余量。最小 5mm、範囲 5〜50mm。"
+descTw = "無稀疏層移動擦料塔時，在模型四周統一保留的安全餘量（上下左右與斜向皆生效）；最小 5mm，範圍 5–50mm。"
+tomlComment = "模型四周统一安全余量 范围:5~50"
+valueType = "float"
+uiComponent = "number"
+defaultValue = 5.0
+scope = "universal"
+section = "wiping"
+layout = { "order" = 34.65, "sectionId" = "safety_advanced" }
+min = 5.0
+max = 50.0
+step = 0.5
+unit = "mm"
+parentKey = "wiping.have_wiping_components"
+showWhen = { "key" = "wiping.tower_no_sparse_layers", "op" = "eq", "value" = true }
+choices = []
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+zeroSemantics = "Unknown"
+
+[[params]]
 key = "wiping.tower_no_sparse_support_purge"
 configKey = "TowerNoSparseSupportPurge"
 tomlKey = "tower_no_sparse_support_purge"

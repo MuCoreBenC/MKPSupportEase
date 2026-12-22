@@ -3083,6 +3083,8 @@ export const zhCN = {
   'compact.top.nozzlePoint': '喷嘴点',
   'compact.top.penPoint': '笔尖点',
   'compact.top.offsetValue': '偏移 {v}mm',
+  'compact.top.marginLabel': '安全余量 {v} mm',
+  'compact.top.legendMargin': '安全余量边界',
   'compact.legend.rod': 'X 轴横杆',
   'compact.side.title': '侧面高度：工具头分层、压缩塔与模型',
   'compact.side.bed': '热床面',

@@ -3014,6 +3014,8 @@ export const en: Record<StringKey, string> = {
   'compact.top.nozzlePoint': 'Nozzle point',
   'compact.top.penPoint': 'Pen tip',
   'compact.top.offsetValue': 'Offset {v} mm',
+  'compact.top.marginLabel': 'Safety margin {v} mm',
+  'compact.top.legendMargin': 'Safety margin boundary',
   'compact.legend.rod': 'X gantry rod',
   'compact.side.title': 'Side height: toolhead tiers, compacted tower and model',
   'compact.side.bed': 'Bed surface',

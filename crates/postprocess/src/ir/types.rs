@@ -147,6 +147,10 @@ pub struct TowerIr {
     /// 塔高按保留层累加压缩；旧 IR 缺键 = 关。
     #[serde(default)]
     pub no_sparse_layers: bool,
+    /// 无稀疏层挪塔时模型四周统一安全余量（mm，`wiping.tower_no_sparse_clearance_margin`）。
+    /// 旧 IR 缺键 = 5.0。
+    #[serde(default = "default_no_sparse_clearance_margin")]
+    pub no_sparse_clearance_margin: f64,
     /// 无稀疏层离塔落点优化（实验性，`wiping.tower_no_sparse_support_purge`）：
     /// 离塔回模型前在当前层支撑体外缘做一段外伸回擦，清掉喷嘴残留；
     /// 只在 `no_sparse_layers` 开启时生效，旧 IR 缺键 = 关。
@@ -277,6 +281,9 @@ fn default_leave_transfer_speed() -> f64 {
 }
 fn default_return_prime() -> f64 {
     0.4
+}
+fn default_no_sparse_clearance_margin() -> f64 {
+    5.0
 }
 fn default_no_sparse_support_balcony() -> bool {
     true

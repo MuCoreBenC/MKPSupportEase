@@ -213,6 +213,7 @@ pub fn config_value(cfg: &TomlConfig, config_key: &str) -> Option<ConfigVal> {
         "TowerCustomLayerHeight" => ConfigVal::Str(w.tower_custom_layer_height.clone()),
         "TowerSmoothTransition" => ConfigVal::Bool(w.tower_smooth_transition),
         "TowerNoSparseLayers" => ConfigVal::Bool(w.tower_no_sparse_layers),
+        "TowerNoSparseClearanceMargin" => ConfigVal::F64(w.tower_no_sparse_clearance_margin),
         "TowerNoSparseSupportPurge" => ConfigVal::Bool(w.tower_no_sparse_support_purge),
         "TowerNoSparseSupportBalcony" => ConfigVal::Bool(w.tower_no_sparse_support_balcony),
         "TowerNoSparseSupportBalconyLayers" => {
@@ -470,6 +471,21 @@ mod tests {
              tower_no_sparse_support_min_height = 20.0\n",
         );
         validate_against_registry(&cfg, &reg, "A1", None).expect("边界内参数应通过");
+
+        let mut margin_ok = cfg_from("tower_no_sparse_clearance_margin = 5.0\n");
+        validate_against_registry(&margin_ok, &reg, "A1", None).expect("余量下限 5.0 应通过");
+        margin_ok.wiping.tower_no_sparse_clearance_margin = 50.0;
+        validate_against_registry(&margin_ok, &reg, "A1", None).expect("余量上限 50.0 应通过");
+        let mut bad_margin = cfg_from("tower_no_sparse_clearance_margin = 4.9\n");
+        assert_eq!(
+            msg(validate_against_registry(&bad_margin, &reg, "A1", None).unwrap_err()),
+            "param wiping.tower_no_sparse_clearance_margin value 4.9 is out of range [5, 50]"
+        );
+        bad_margin.wiping.tower_no_sparse_clearance_margin = 50.1;
+        assert_eq!(
+            msg(validate_against_registry(&bad_margin, &reg, "A1", None).unwrap_err()),
+            "param wiping.tower_no_sparse_clearance_margin value 50.1 is out of range [5, 50]"
+        );
 
         let mut bad = cfg_from("");
         bad.wiping.tower_no_sparse_support_balcony_layers = 6;

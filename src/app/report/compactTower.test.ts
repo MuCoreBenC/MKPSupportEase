@@ -9,8 +9,11 @@ import { zhTW } from '../../i18n/zh-TW'
 import {
   TOWER_BODY_MM,
   beamLayerOf,
+  expandRect,
   headLayersOf,
   layerLabelKey,
+  marginOf,
+  modelPolysOf,
   partKey,
   primaryToolheadLayer,
   resolveTowerLook,
@@ -342,6 +345,52 @@ describe('无稀疏层图示 · 正交视图与机身轮廓', () => {
     expect(view.y + view.h).toBeGreaterThanOrEqual(256)
   })
 
+  it('模型轮廓优先真实 modelOutlines，旧归档缺省回退 modelPolygons', () => {
+    const outline = [
+      [40, 40],
+      [60, 40],
+      [60, 55],
+      [80, 55],
+      [80, 70],
+    ]
+    const newer = {
+      ...facts,
+      modelOutlines: [outline],
+      modelPolygons: [[[0, 0], [1, 1], [2, 2]]],
+    } as unknown as typeof facts
+    expect(modelPolysOf(newer)).toEqual([outline])
+    expect(modelPolysOf(facts)).toEqual([
+      [
+        [36, 34],
+        [100, 30],
+        [108, 70],
+      ],
+    ])
+    expect(modelPolysOf({ modelOutlines: [], modelPolygons: [] })).toEqual([])
+    expect(modelPolysOf(null)).toEqual([])
+  })
+
+  it('安全余量读取 collisionMargin / clearance.collisionMargin，缺省为 0', () => {
+    expect(marginOf(facts)).toBe(0)
+    expect(marginOf({ ...facts, collisionMargin: 5 } as typeof facts)).toBe(5)
+    expect(
+      marginOf({
+        ...facts,
+        clearance: { ...facts.clearance, collisionMargin: 8 },
+      } as typeof facts),
+    ).toBe(8)
+    expect(marginOf({ ...facts, collisionMargin: 0 } as typeof facts)).toBe(0)
+    expect(marginOf({ ...facts, collisionMargin: Number.NaN } as typeof facts)).toBe(0)
+    expect(expandRect({ xMin: 10, xMax: 20, yMin: 30, yMax: 40 }, 5)).toEqual({
+      xMin: 5,
+      xMax: 25,
+      yMin: 25,
+      yMax: 45,
+    })
+    const view = topViewFrameOf({ ...facts, collisionMargin: 20 } as typeof facts, null, null, null)
+    expect(view.x).toBeLessThan(-11.43 - 20)
+  })
+
   it('正视/左视外框也把工具头扫掠与横杆纳入（靠边时不裁）', () => {
     const edge = {
       ...facts,
@@ -384,6 +433,8 @@ describe('无稀疏层图示 · 三视角与净空文案四语齐全', () => {
     'compact.top.xAxis',
     'compact.top.toolheadRange',
     'compact.top.hotendRange',
+    'compact.top.marginLabel',
+    'compact.top.legendMargin',
     'compact.top.legendBeam',
     'compact.top.legendHead',
     'compact.top.legendHotend',

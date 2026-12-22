@@ -214,6 +214,8 @@ pub struct ProcessResult {
     pub no_sparse_tower: Option<crate::postproc::compact_tower::CompactTowerRecord>,
     /// 统一擦料塔事务记录（压缩/非压缩碰撞、跳过无塔运动层、挪塔与复检）。
     pub tower_txn: Option<crate::postproc::tower_txn::TowerTxnRecord>,
+    /// 压缩事务这一趟算好的模型俯视几何；报告页 `modelMap` 复用它，不再二次扫描。
+    pub model_footprint: Option<crate::postproc::disk::collision::ModelFootprint>,
 }
 
 /// 出口事实集 —— **只搬运，不新算**。
@@ -862,12 +864,12 @@ fn run(
     timer.begin(Step::Collision, "碰撞检测...");
     executed.push(Step::Collision);
     let txn_ask = tower_txn_ask;
-    let (compact_schedule, tower_txn) = if ir.debug.is_none() {
+    let (compact_schedule, tower_txn, model_footprint) = if ir.debug.is_none() {
         let txn =
             crate::postproc::tower_txn::execute(&content, &mut p1.lines, &mut ir, txn_ask, cancel)?;
-        (txn.schedule, txn.record)
+        (txn.schedule, txn.record, txn.model_footprint)
     } else {
-        (None, None)
+        (None, None, None)
     };
     let no_sparse_tower = tower_txn.as_ref().and_then(|r| r.to_compact_record());
 
@@ -1176,6 +1178,7 @@ fn run(
         glue_diag,
         no_sparse_tower,
         tower_txn,
+        model_footprint,
     })
 }
 

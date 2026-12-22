@@ -861,6 +861,15 @@ impl ModelFootprint {
 /// 报告页就不摆图（与"没给就不摆"同一条，不画编出来的图）。
 pub fn model_map_facts(content: &[String], ir: &Ir) -> Option<ModelMapFacts> {
     let foot = model_footprint(content, ir);
+    model_map_from_footprint(&foot, content, ir)
+}
+
+/// 用已算好的 [`ModelFootprint`] 构造报告事实（同一趟压缩事务与报告页共用同一份轮廓）。
+pub fn model_map_from_footprint(
+    foot: &ModelFootprint,
+    content: &[String],
+    ir: &Ir,
+) -> Option<ModelMapFacts> {
     if foot.is_empty() {
         return None;
     }

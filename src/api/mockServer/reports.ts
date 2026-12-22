@@ -98,8 +98,17 @@ const COMPACT_FACTS: CompactTowerCollisionFacts = {
   printable: { xMin: 0, xMax: 256, yMin: 0, yMax: 256 },
   clearance: {
     nozzleConeRadius: 4, bodyRadius: 73, rodHeight: 20, rodDistance: 56.5, lidHeight: 256,
-    nozzleHeight: 4.76, spiralReach: 2.434, zHop: 0.4, frontExtra: 23,
+    nozzleHeight: 4.76, spiralReach: 2.434, zHop: 0.4, frontExtra: 23, collisionMargin: 5,
   },
+  collisionMargin: 5,
+  modelOutlines: [
+    [[36, 34], [70, 34], [70, 50], [100, 30], [108, 70], [84, 100], [40, 96]],
+    [[59, 39], [73, 38], [74, 56], [60, 57]],
+  ],
+  modelBoxes: [
+    { xMin: 36, xMax: 108, yMin: 30, yMax: 100 },
+    { xMin: 59, xMax: 74, yMin: 38, yMax: 57 },
+  ],
   worst: { part: 'toolhead', layerIndex: 653, layerZ: 139.4, towerZ: 36.1, allowedRise: 4.0, maxRise: 103.3, excess: 99.3, cellCount: 14 },
   offenders: [{ part: 'toolhead', layerIndex: 653, layerZ: 139.4, towerZ: 36.1, allowedRise: 4.0, maxRise: 103.3, excess: 99.3, cellCount: 14, outline: [[59, 39], [73, 38], [74, 56], [60, 57]] }],
   modelPolygons: [[[36, 34], [100, 30], [108, 70], [84, 100], [40, 96]], [[59, 39], [73, 38], [74, 56], [60, 57]]],

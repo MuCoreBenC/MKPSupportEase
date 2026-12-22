@@ -106,7 +106,19 @@ pub fn search_safe_positions(
         {
             return false;
         }
-        if occupancy.overlaps(&b) {
+        /* 占用格查询也按模型四周余量外扩塔框：候选位置给模型留出可见安全间距。 */
+        let margin = if params.collision_margin.is_finite() && params.collision_margin > 0.0 {
+            params.collision_margin
+        } else {
+            0.0
+        };
+        let occupied_probe = geom::BBox {
+            x_min: b.x_min - margin,
+            x_max: b.x_max + margin,
+            y_min: b.y_min - margin,
+            y_max: b.y_max + margin,
+        };
+        if occupancy.overlaps(&occupied_probe) {
             return false;
         }
         let poly = vec![

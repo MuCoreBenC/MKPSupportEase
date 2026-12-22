@@ -5,7 +5,15 @@
  * 旧归档缺 `frontProfile` / `sideProfile` 时退回按 `modelPolygons` + `modelMaxZ` 画等高灰块。
  */
 import type { CompactTowerCollisionFacts, CompactTowerRelocation, Plate, ReportBox4 } from '../../api'
-import { headLayersOf, primaryToolheadLayer, profileFamilyOf, shiftOf, sweepRectOf } from './compactTower'
+import {
+  expandRect,
+  headLayersOf,
+  marginOf,
+  primaryToolheadLayer,
+  profileFamilyOf,
+  shiftOf,
+  sweepRectOf,
+} from './compactTower'
 
 export type Pair = [number, number]
 
@@ -515,14 +523,16 @@ export function topViewFrameOf(
     }
   }
   for (const p of facts.towerHull ?? []) addPt(p[0], p[1])
-  for (const poly of facts.modelPolygons ?? []) for (const p of poly) addPt(p[0], p[1])
+  for (const poly of facts.modelOutlines?.length ? facts.modelOutlines : facts.modelPolygons ?? [])
+    for (const p of poly) addPt(p[0], p[1])
   for (const off of facts.offenders ?? []) for (const p of off.outline ?? []) addPt(p[0], p[1])
 
+  const margin = marginOf(facts)
   const layers = headLayersOf(facts)
   if (layers.length > 0) {
     const primary = primaryToolheadLayer(layers)
     const s = primary !== null ? sweepRectOf(primary) : null
-    if (s !== null) addMmBox(s)
+    if (s !== null) addMmBox(expandRect(s, margin))
   } else {
     for (const p of facts.bodyRing ?? []) addPt(p[0], p[1])
   }

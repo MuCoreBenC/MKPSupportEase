@@ -22,7 +22,7 @@ import ZoomLayer from '../../components/zoom/ZoomLayer'
 import { useInsideModal } from '../../components/modal/modalHeadSlot'
 import { useMachinePlate } from './plateWorld'
 import { frontFrameOf, leftFrameOf, topViewFrameOf } from './orthoView'
-import { partKey, profileFamilyOf, shiftOf } from './compactTower'
+import { marginOf, partKey, profileFamilyOf, shiftOf } from './compactTower'
 import CompactTowerTopView from './CompactTowerTopView'
 import CompactTowerFrontView from './CompactTowerFrontView'
 import CompactTowerSideView from './CompactTowerSideView'
@@ -154,6 +154,7 @@ export default function CompactTowerBoards({
 
   const isPSeries = profileFamilyOf(facts) === 'p'
   const offsetExtra = facts.clearance?.frontExtra ?? 0
+  const marginMm = marginOf(facts)
   const topLegend = (
     <ul className={s.legend}>
       <li>
@@ -170,6 +171,12 @@ export default function CompactTowerBoards({
         <i className={`${s.sw} ${s.swBodyRing}`} aria-hidden="true" />
         {tr('compact.top.legendHead')}
       </li>
+      {marginMm > 0 && (
+        <li>
+          <i className={`${s.sw} ${s.swMargin}`} aria-hidden="true" />
+          {tr('compact.top.legendMargin')}
+        </li>
+      )}
       <li>
         <i className={`${s.sw} ${s.swModel}`} aria-hidden="true" />
         {tr('compact.top.model')}

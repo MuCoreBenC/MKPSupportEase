@@ -437,6 +437,9 @@ fn y_offset_front_clearance_triggers_collision_and_auto_relocation_avoids_it() {
     let mut ir = config_ir();
     ir.wiping.wiper_x = 60.0;
     ir.wiping.wiper_y = 120.0;
+    /* 这一条只隔离验证改装工具头前侧偏移；安全余量单独有覆盖，避免 5mm 默认值
+     * 把塔旁 7.57mm 的支撑体也判进喷嘴区，掩盖前端偏移本身的行为。 */
+    ir.tower.no_sparse_clearance_margin = 0.0;
     ir.toolhead.y_offset = 23.0;
 
     let err = match run_with_ir("yoff-off", ir.clone(), &gcode, TowerRelocateModeIr::Off) {
@@ -904,6 +907,28 @@ fn short_glue_skips_tower_slice_and_prints_serpentine_pad() {
         text.contains("points=6"),
         "U 型擦料台宽度 0.8 / 线距 0.38 应为 3 列 6 点：\n{text}"
     );
+    /* 跳过塔片的层不得在任何塔位坐标上运动：`;Prepare for next tower` 紧邻前
+     * 不能再有纯 XY 定位锚点（原本指向塔位的 G1 X.. Y..）；剥离后其前一行是换笔收尾。 */
+    let out_lines: Vec<&str> = text.lines().collect();
+    for (i, l) in out_lines.iter().enumerate() {
+        if l.trim() != ";Prepare for next tower" {
+            continue;
+        }
+        let mut j = i;
+        while j > 0 {
+            j -= 1;
+            let t = out_lines[j].trim();
+            if t.is_empty() {
+                continue;
+            }
+            assert!(
+                !(t.starts_with("G1 X") && !t.contains('E') && !t.contains('Z')),
+                "跳过塔片的层不应保留塔位锚点移动: {t}"
+            );
+            break;
+        }
+    }
+    assert!(!text.contains("G1 X20 Y10"), "不应保留指向塔位的定位移动");
     // 阈值压到 0.001 秒：时长不短于阈值，仍照常打塔。
     let mut keep = ir;
     keep.tower.no_sparse_support_skip_tower_seconds = 0.001;
@@ -1165,4 +1190,36 @@ fn p_series_whole_bed_clearance_reports_no_safe_position_without_moving() {
     assert_eq!(rel.choice, "unavailable");
     assert_eq!(rel.to, None, "无安全位不得记录挪到某处");
     assert!(rec.final_facts.is_none(), "失败趟不应带成功落位事实");
+}
+
+#[test]
+fn compact_facts_reuse_real_model_outlines_and_carry_collision_margin() {
+    let gcode = support_purge_gcode();
+    let mut ir = config_ir();
+    ir.tower.no_sparse_support_purge = true;
+    let res = run_with_ir("real-outlines", ir, &gcode, TowerRelocateModeIr::Auto)
+        .expect("支撑体远离塔位，应直接成功");
+    let content: Vec<String> = gcode.lines().map(str::to_string).collect();
+    let map = postprocess::postproc::disk::model_map_facts(&content, &res.detail_facts.ir)
+        .expect("应算得出模型地图事实");
+    assert!(
+        res.model_footprint.is_some(),
+        "压缩事务应携带模型几何供报告复用"
+    );
+    let txn = res.tower_txn.expect("应有统一事务记录");
+    let facts = txn
+        .final_facts
+        .or_else(|| txn.collision.and_then(|c| c.compact))
+        .expect("成功趟带图示事实");
+    assert_eq!(
+        facts.model_outlines, map.model_outlines,
+        "压缩事实的真实模型轮廓必须与报告 modelMap 同源"
+    );
+    assert_eq!(facts.model_boxes, map.model_boxes);
+    assert_eq!(facts.model_polygons, map.model_polygons);
+    assert!(
+        (facts.collision_margin - 5.0).abs() < 1e-9,
+        "默认余量 5mm 进入事实"
+    );
+    assert!((facts.clearance.collision_margin - 5.0).abs() < 1e-9);
 }

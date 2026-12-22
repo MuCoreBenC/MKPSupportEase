@@ -2364,6 +2364,43 @@
       "zeroSemantics": "NotApplicable"
     },
     {
+      "configKey": "TowerNoSparseClearanceMargin",
+      "defaultValue": 5.0,
+      "desc": "无稀疏层挪塔时，在模型四周统一留出的安全余量（上、下、左、右及斜向都生效）；最小 5mm，可调范围 5–50mm。",
+      "jsonKey": "tower_no_sparse_clearance_margin",
+      "key": "wiping.tower_no_sparse_clearance_margin",
+      "label": "擦料塔：模型四周安全余量（mm）",
+      "layout": {
+        "order": 34.65,
+        "sectionId": "safety_advanced"
+      },
+      "mergeable": true,
+      "parentKey": "wiping.have_wiping_components",
+      "scope": "universal",
+      "section": "wiping",
+      "selectable": true,
+      "showWhen": {
+        "key": "wiping.tower_no_sparse_layers",
+        "op": "eq",
+        "value": true
+      },
+      "tomlComment": "模型四周统一安全余量 范围:5~50",
+      "tomlKey": "tower_no_sparse_clearance_margin",
+      "uiComponent": "number",
+      "valueType": "float",
+      "labelEn": "No sparse tower: model clearance margin (mm)",
+      "descEn": "Uniform safety margin kept around the model when relocating the tower with no sparse layers, in every direction; minimum 5 mm, range 5-50 mm.",
+      "labelJa": "スパース層なし：モデル周囲の安全余量 (mm)",
+      "labelTw": "無稀疏層：模型四周安全餘量（mm）",
+      "descJa": "スパース層なしでタワーを移動する際、モデルの周囲（上下左右・斜め）に一様に確保する安全余量。最小 5mm、範囲 5〜50mm。",
+      "descTw": "無稀疏層移動擦料塔時，在模型四周統一保留的安全餘量（上下左右與斜向皆生效）；最小 5mm，範圍 5–50mm。",
+      "zeroSemantics": "Unknown",
+      "min": 5.0,
+      "max": 50.0,
+      "step": 0.5,
+      "unit": "mm"
+    },
+    {
       "configKey": "TowerNoSparseSupportPurge",
       "defaultValue": false,
       "desc": "开启后，无稀疏层离塔回模型前，会在当前层支撑体外缘找一段平顺的边界，提前 2~5 层在下方同位置叠出小阳台，并在离塔层于阳台顶做外伸回擦；避开支撑面、模型、塔框，找不到合适位置时保持原路径。",
