@@ -156,13 +156,6 @@
   cursor: default;
 }
 
-.pickText {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* ---- 备份那一页的「连同预设一起备份」 ----
  * 形制照导出框的 `.zipRow`（跨模块不能直接引用，数值照抄）：
  * 左边两行（题 + 一句小字），右边一颗开关；它摆在路径胶囊**上面**。
@@ -226,6 +219,9 @@
 
 .pickText {
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   display: flex;
   flex-direction: column;
   gap: 2px;

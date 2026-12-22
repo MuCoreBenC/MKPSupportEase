@@ -73,7 +73,9 @@ const RELEASE_MANIFESTS = [
   `${DELIVERY}/release-windows.json`,
   `${DELIVERY}/release-windows-preview.json`,
 ]
-const isReleaseManifest = (p) => RELEASE_MANIFESTS.includes(p)
+/** 清单与它的分离签名同批写、同批提交；`.sig` 与清单属于同一类，不是预设交付产物。 */
+const isReleaseManifest = (p) =>
+  RELEASE_MANIFESTS.includes(p) || RELEASE_MANIFESTS.some((m) => p === `${m}.sig`)
 const isDelivery = (p) =>
   (p === DELIVERY || p.startsWith(`${DELIVERY}/`)) && !isReleaseManifest(p)
 const isLedger = (p) => p === LEDGER

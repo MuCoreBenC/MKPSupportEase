@@ -43,6 +43,11 @@ const AREAS = [
     page: '报告',
     feature: '处理结果报告与图示',
   },
+  {
+    prefix: 'src/components/zoom/',
+    page: '通用组件',
+    feature: '缩放图层（比例指示）',
+  },
 ]
 
 /** 命名：小写点段，至少两段；纯数字段（序号）禁止 */
