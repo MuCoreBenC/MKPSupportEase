@@ -601,9 +601,18 @@ mod tests {
     /// 资产名与清单版本绑定（二道防线）：旧包配新版本要被认出
     #[test]
     fn asset_version_matches_guards_against_old_installers() {
-        assert!(asset_version_matches("SupportEase_0.9.4_aarch64.app.zip", "0.9.4"));
-        assert!(asset_version_matches("SupportEase_0.9.4_x64-setup.exe", "0.9.4"));
-        assert!(!asset_version_matches("SupportEase_0.9.3_x64-setup.exe", "0.9.4"));
+        assert!(asset_version_matches(
+            "SupportEase_0.9.4_aarch64.app.zip",
+            "0.9.4"
+        ));
+        assert!(asset_version_matches(
+            "SupportEase_0.9.4_x64-setup.exe",
+            "0.9.4"
+        ));
+        assert!(!asset_version_matches(
+            "SupportEase_0.9.3_x64-setup.exe",
+            "0.9.4"
+        ));
         assert!(!asset_version_matches("anything", ""));
     }
 

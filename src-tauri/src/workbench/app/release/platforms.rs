@@ -143,7 +143,9 @@ pub fn by_id(id: &str) -> Option<&'static Platform> {
 ///
 /// 这是单平台发版的唯一入口：`["windows"]` 就只发 Windows 那两份，不碰 macOS；
 /// 顺序按 [`PLATFORMS`] 归一（不按调用方给的顺序），保证清单与状态派生稳定。
-pub fn declared_platforms(ids: Option<&[String]>) -> Result<Vec<&'static Platform>, crate::error::AppError> {
+pub fn declared_platforms(
+    ids: Option<&[String]>,
+) -> Result<Vec<&'static Platform>, crate::error::AppError> {
     let Some(ids) = ids.filter(|v| !v.is_empty()) else {
         return Ok(all_platforms());
     };
@@ -152,7 +154,11 @@ pub fn declared_platforms(ids: Option<&[String]>) -> Result<Vec<&'static Platfor
         let p = by_id(id.trim()).ok_or_else(|| {
             crate::error::AppError::invalid_argument(format!(
                 "认不出的平台 {id:?}（只认 {}）",
-                PLATFORMS.iter().map(|p| p.id).collect::<Vec<_>>().join(" / ")
+                PLATFORMS
+                    .iter()
+                    .map(|p| p.id)
+                    .collect::<Vec<_>>()
+                    .join(" / ")
             ))
         })?;
         if !out.contains(&p) {
@@ -359,8 +365,13 @@ mod tests {
         assert_eq!(only_win.len(), 1);
         assert_eq!(only_win[0].id, "windows");
         // 顺序归一 + 去重：按表里顺序，不按给的
-        let reordered = declared_platforms(Some(&["windows".into(), "macos".into(), "windows".into()])).unwrap();
-        assert_eq!(reordered.iter().map(|p| p.id).collect::<Vec<_>>(), vec!["macos", "windows"]);
+        let reordered =
+            declared_platforms(Some(&["windows".into(), "macos".into(), "windows".into()]))
+                .unwrap();
+        assert_eq!(
+            reordered.iter().map(|p| p.id).collect::<Vec<_>>(),
+            vec!["macos", "windows"]
+        );
         assert!(declared_platforms(Some(&["linux".into()])).is_err());
         assert_eq!(
             planned_artifacts_for("0.0.16", &only_win)

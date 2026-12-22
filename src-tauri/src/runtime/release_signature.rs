@@ -56,10 +56,10 @@ pub fn verify_with_pubkey(
     pubkey_b64: &str,
 ) -> Result<(), AppError> {
     let b64 = base64::engine::general_purpose::STANDARD;
-    let sig_bytes = b64.decode(signature_b64.trim()).map_err(|_| coded(KEY_MALFORMED))?;
-    let sig_bytes: [u8; 64] = sig_bytes
-        .try_into()
+    let sig_bytes = b64
+        .decode(signature_b64.trim())
         .map_err(|_| coded(KEY_MALFORMED))?;
+    let sig_bytes: [u8; 64] = sig_bytes.try_into().map_err(|_| coded(KEY_MALFORMED))?;
     let sig = Signature::from_bytes(&sig_bytes);
     let pk_bytes = b64
         .decode(pubkey_b64.trim())
@@ -69,7 +69,8 @@ pub fn verify_with_pubkey(
         .map_err(|_| AppError::internal("编译期公钥长度不对"))?;
     let key = VerifyingKey::from_bytes(&pk_bytes)
         .map_err(|e| AppError::internal("编译期公钥不可用").with_detail(e.to_string()))?;
-    key.verify_strict(bytes, &sig).map_err(|_| coded(KEY_INVALID))
+    key.verify_strict(bytes, &sig)
+        .map_err(|_| coded(KEY_INVALID))
 }
 
 #[cfg(test)]
@@ -107,7 +108,10 @@ mod tests {
         let tampered = br#"{"releaseSchema":1,"version":"0.0.20","assets":[]}"#;
         let err = verify(tampered, &sig).expect_err("改过字节就该拒");
         assert!(err.message.contains("签名不匹配"), "{}", err.message);
-        assert_eq!(err.message_code.as_deref(), Some("E_UPDATE_SIG_INVALID_001"));
+        assert_eq!(
+            err.message_code.as_deref(),
+            Some("E_UPDATE_SIG_INVALID_001")
+        );
     }
 
     #[test]
@@ -115,7 +119,10 @@ mod tests {
         let bytes = b"anything";
         for bad in ["", "not-base64!!!", "AAAA", &sign(bytes)[..8]] {
             let err = verify(bytes, bad).expect_err("格式坏的签名该拒");
-            assert_eq!(err.message_code.as_deref(), Some("E_UPDATE_SIG_MALFORMED_001"));
+            assert_eq!(
+                err.message_code.as_deref(),
+                Some("E_UPDATE_SIG_MALFORMED_001")
+            );
         }
     }
 

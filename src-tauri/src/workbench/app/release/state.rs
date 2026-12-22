@@ -522,9 +522,9 @@ pub fn platform_of(id: &str) -> Option<&'static Platform> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::platforms::{all_platforms, by_id};
     use super::*;
     use crate::workbench::app::platform::RemoteAsset;
-    use super::super::platforms::{all_platforms, by_id};
 
     fn asset(name: &str, size: u64) -> RemoteAsset {
         RemoteAsset {
@@ -597,7 +597,12 @@ mod tests {
 
     #[test]
     fn nothing_on_the_remote_is_preparing() {
-        let s = derive("0.0.16", UpdateChannel::Stable, &all_platforms(), &Snapshot::default());
+        let s = derive(
+            "0.0.16",
+            UpdateChannel::Stable,
+            &all_platforms(),
+            &Snapshot::default(),
+        );
         assert_eq!(s.phase, Phase::Preparing);
         assert!(s
             .platforms
@@ -617,7 +622,12 @@ mod tests {
 
     #[test]
     fn both_platforms_on_both_sources_is_staged() {
-        let s = derive("0.0.16", UpdateChannel::Stable, &all_platforms(), &all_staged("0.0.16"));
+        let s = derive(
+            "0.0.16",
+            UpdateChannel::Stable,
+            &all_platforms(),
+            &all_staged("0.0.16"),
+        );
         assert_eq!(s.phase, Phase::Staged);
         assert!(s.platforms.iter().all(|p| p.stage == PlatformStage::Staged));
         assert!(s.platforms.iter().all(|p| p.gitee_done && p.github_done));
@@ -649,7 +659,10 @@ mod tests {
         put_manifests(&mut snap, "0.0.16", &all_platforms());
         // macOS 那份清单被手改得只剩一份资产
         let mac = snap.main_by_platform.get_mut("macos").unwrap();
-        mac.assets.as_mut().unwrap().retain(|a| a.name.contains("dmg"));
+        mac.assets
+            .as_mut()
+            .unwrap()
+            .retain(|a| a.name.contains("dmg"));
         let s = derive("0.0.16", UpdateChannel::Stable, &all_platforms(), &snap);
         assert!(!s.conflicts.is_empty(), "缺平台资产的清单要判冲突");
         assert_eq!(s.manifest.missing.len(), 1);
@@ -703,7 +716,12 @@ mod tests {
 
     #[test]
     fn platform_stage_covers_every_planned_artifact() {
-        let s = derive("0.0.16", UpdateChannel::Stable, &all_platforms(), &Snapshot::default());
+        let s = derive(
+            "0.0.16",
+            UpdateChannel::Stable,
+            &all_platforms(),
+            &Snapshot::default(),
+        );
         let mac = s.platforms.iter().find(|p| p.id == "macos").unwrap();
         assert_eq!(mac.artifacts.len(), 2);
         let win = s.platforms.iter().find(|p| p.id == "windows").unwrap();

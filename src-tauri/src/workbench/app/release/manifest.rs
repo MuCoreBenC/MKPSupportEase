@@ -455,9 +455,15 @@ mod tests {
         for channel in [UpdateChannel::Stable, UpdateChannel::Preview] {
             for id in ["macos", "windows"] {
                 let rel = info_rel(channel, id);
-                assert!(is_allowed_in(rel, &RELEASE_STAGE_ALLOWLIST), "清单 {rel} 不在白名单");
+                assert!(
+                    is_allowed_in(rel, &RELEASE_STAGE_ALLOWLIST),
+                    "清单 {rel} 不在白名单"
+                );
                 let sig = sig_rel(rel);
-                assert!(is_allowed_in(&sig, &RELEASE_STAGE_ALLOWLIST), "签名 {sig} 不在白名单");
+                assert!(
+                    is_allowed_in(&sig, &RELEASE_STAGE_ALLOWLIST),
+                    "签名 {sig} 不在白名单"
+                );
             }
         }
     }

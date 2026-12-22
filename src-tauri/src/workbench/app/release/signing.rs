@@ -89,9 +89,7 @@ fn key_from_seed(raw: &str) -> Result<SigningKey, AppError> {
 /// 与客户端 `release_signature::verify_manifest` 同一份字节 —— 签名后不许再改清单一个字节。
 pub fn sign_manifest(text: &str) -> Result<String, AppError> {
     let key = signing_key()?;
-    Ok(base64::engine::general_purpose::STANDARD.encode(
-        key.sign(text.as_bytes()).to_bytes(),
-    ))
+    Ok(base64::engine::general_purpose::STANDARD.encode(key.sign(text.as_bytes()).to_bytes()))
 }
 
 #[cfg(test)]
@@ -114,7 +112,8 @@ mod tests {
         const TEST_PUB: &str = "HpokyvMr/Zh1eObCFluI5iOcNcy6btfwI8kyatJGVdo=";
         let key = key_from_seed(TEST_SEED).unwrap();
         let text = "清单原文";
-        let sig = base64::engine::general_purpose::STANDARD.encode(key.sign(text.as_bytes()).to_bytes());
+        let sig =
+            base64::engine::general_purpose::STANDARD.encode(key.sign(text.as_bytes()).to_bytes());
         crate::runtime::release_signature::verify_with_pubkey(text.as_bytes(), &sig, TEST_PUB)
             .unwrap();
     }

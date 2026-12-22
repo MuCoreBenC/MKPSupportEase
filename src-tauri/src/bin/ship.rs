@@ -367,7 +367,10 @@ mod tests {
     #[test]
     fn platforms_are_parsed_as_a_declared_set() {
         let p = a(&["--platforms", "windows"]);
-        assert_eq!(p.options.platforms.as_deref(), Some(&["windows".to_owned()][..]));
+        assert_eq!(
+            p.options.platforms.as_deref(),
+            Some(&["windows".to_owned()][..])
+        );
         let p = a(&["--platforms=macos,windows"]);
         assert_eq!(
             p.options.platforms.as_deref(),

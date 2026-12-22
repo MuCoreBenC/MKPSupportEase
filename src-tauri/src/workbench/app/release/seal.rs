@@ -261,7 +261,7 @@ pub fn commit_manifest(
     /* ★ **切完分支再写盘**：先写会让工作区带一份未提交的清单，checkout 直接被拒
     （断点续跑最常见的现场：上一趟写完清单就被打断）。 */
     /* 每声明平台一份清单 + 一份分离签名，全部同笔写盘。另一平台的清单根本不碰 ——
-       于是可以只发 Windows，macOS 那份连字节都不动。 */
+    于是可以只发 Windows，macOS 那份连字节都不动。 */
     let mut rels: Vec<String> = Vec::new();
     for platform in declared {
         let platform_facts: Vec<ArtifactFact> = facts
@@ -289,10 +289,8 @@ pub fn commit_manifest(
         rels.push(rel);
         rels.push(sig_rel);
     }
-    let staged = git.stage_allowed_in(
-        &rels,
-        &crate::workbench::app::git::RELEASE_STAGE_ALLOWLIST,
-    )?;
+    let staged =
+        git.stage_allowed_in(&rels, &crate::workbench::app::git::RELEASE_STAGE_ALLOWLIST)?;
     /* 提交的是**整个索引**：别人事先 stage 的文件会跟着进这一笔，这里拦下来 */
     let outside: Vec<String> = git
         .staged_names()?

@@ -188,8 +188,10 @@ pub fn sha256_file(path: &Path) -> Result<String, AppError> {
 /// 校验和校验（**必需**）：清单经签名背书，缺 SHA-256 或对不上都拒装。
 pub fn verify_sha256(actual: &str, expected: Option<&str>) -> Result<(), AppError> {
     let Some(want) = expected.map(str::trim).filter(|s| !s.is_empty()) else {
-        return Err(AppError::corrupted(messages::text("ui.runtime.updater.496", &[]))
-            .with_message_code(messages::code_of("ui.runtime.updater.496").unwrap_or_default()));
+        return Err(
+            AppError::corrupted(messages::text("ui.runtime.updater.496", &[]))
+                .with_message_code(messages::code_of("ui.runtime.updater.496").unwrap_or_default()),
+        );
     };
     if !actual.eq_ignore_ascii_case(want) {
         return Err(AppError::corrupted(messages::text(
@@ -782,10 +784,12 @@ fn download_into(
         })
         .and_then(|()| {
             if !super::release_info::asset_version_matches(&asset.name, version) {
-                return Err(AppError::corrupted(messages::text("ui.runtime.updater.497", &[]))
-                    .with_message_code(
-                        messages::code_of("ui.runtime.updater.497").unwrap_or_default(),
-                    ));
+                return Err(
+                    AppError::corrupted(messages::text("ui.runtime.updater.497", &[]))
+                        .with_message_code(
+                            messages::code_of("ui.runtime.updater.497").unwrap_or_default(),
+                        ),
+                );
             }
             Ok(())
         });

@@ -174,15 +174,26 @@ impl Fixture {
                 return;
             }
             let text = manifest(version, &picks);
-            write(&self.root.join("preset-data/production/delivery").join(file), &text);
+            write(
+                &self.root.join("preset-data/production/delivery").join(file),
+                &text,
+            );
         };
         write_one(
             "release.json",
-            names.iter().copied().filter(|n| n.contains("aarch64")).collect(),
+            names
+                .iter()
+                .copied()
+                .filter(|n| n.contains("aarch64"))
+                .collect(),
         );
         write_one(
             "release-windows.json",
-            names.iter().copied().filter(|n| n.contains("x64")).collect(),
+            names
+                .iter()
+                .copied()
+                .filter(|n| n.contains("x64"))
+                .collect(),
         );
         sh(&self.root, &["add", "-A"]);
         sh(&self.root, &["commit", "-q", "-m", "manifest"]);
