@@ -344,6 +344,13 @@ test('产物边界：交付+源同批放行；仅交付或仅内核产物仍拦�
   const onlyDelivery = judgeArtifactBoundary(['preset-data/production/delivery/catalog.json'])
   assert.deepEqual(onlyDelivery.problems.map((p) => p.id), ['R1'])
 
+  /* 软件发版写清单 + 分离签名与「预设交付产物」是两条链：清单与 .sig 不该触发 R1 */
+  const releaseManifests = judgeArtifactBoundary([
+    'preset-data/production/delivery/release-preview.json',
+    'preset-data/production/delivery/release-preview.json.sig',
+  ])
+  assert.deepEqual(releaseManifests.problems, [])
+
   const formal = judgeArtifactBoundary([
     'preset-data/production/delivery/catalog.json',
     'preset-data/production/publish-tag.json',
