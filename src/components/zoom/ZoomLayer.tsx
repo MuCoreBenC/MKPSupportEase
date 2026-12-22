@@ -16,6 +16,8 @@
  *   - 渐隐只动**内容与那一层底**（`::before`），不动层自己 —— 动父级 opacity 会在透明
  *     那一帧把背后整块界面透出来（就是"闪"）。
  *   - Esc **捕获阶段**抢先收这一层，不连模态框一起关。
+ *   - 多图组：调用方给 `itemCount/index/onStep` ⇒ 上方常显第几/共几张，鼠标在舞台内悬停时
+ *     左右出现切换箭头；到边的那一侧箭头整个消失，只有一张图时两样都不摆。
  *   - **跟页面走**：外壳切页时由 `zoomPreview` 统一收（立即卸、不播倒放）——
  *     这一层 portal 到 body，页面 `hidden` 不会把它带走。
  *
@@ -46,6 +48,21 @@ const PAN_SLOP = 3
 
 const clampNum = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi)
 
+/** 切换箭头用 SVG 画，不用字体的 `‹` / `›`（字形在圆里永远差半格） */
+function Chevron({ dir }: { dir: 'left' | 'right' }) {
+  return (
+    <svg viewBox="0 0 12 12" width="12" height="12" fill="none" aria-hidden="true">
+      <path
+        d={dir === 'left' ? 'M7.6 2.6 4.4 6l3.2 3.4' : 'M4.4 2.6 7.6 6l-3.2 3.4'}
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
 export default function ZoomLayer({
   children,
   from,
@@ -54,6 +71,11 @@ export default function ZoomLayer({
   label = t('zoom.closeDefault'),
   hint = t('zoom.hintDefault'),
   elevated = false,
+  itemCount = 1,
+  index = 0,
+  onStep,
+  navPrevLabel = t('zoom.prevImage'),
+  navNextLabel = t('zoom.nextImage'),
 }: {
   /** 要看大的那块内容（`<img>` / canvas / SVG …… 任意节点） */
   children: ReactNode
@@ -74,6 +96,15 @@ export default function ZoomLayer({
    * 报告页点开的图压不住进度框。通知与提示气泡（96）两种情况都在上面。
    */
   elevated?: boolean
+  /** 这一组的张数；`> 1` 且有 `onStep` 才摆左右箭头 */
+  itemCount?: number
+  /** 当前第几张（从 0 起），由调用方持有 */
+  index?: number
+  /** 切上一张 / 下一张；边界由这一层挡住，调用方收到的只会是合法的一步 */
+  onStep?: (delta: -1 | 1) => void
+  /** 左右箭头的无障碍名 */
+  navPrevLabel?: string
+  navNextLabel?: string
 }) {
   const layerRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
@@ -91,6 +122,9 @@ export default function ZoomLayer({
   const pointers = useRef(new Map<number, { x: number; y: number }>())
   const pinchRef = useRef<{ dist: number; mid: { x: number; y: number } } | null>(null)
   const panRef = useRef<{ x: number; y: number; tx: number; ty: number } | null>(null)
+  /** 进场那一趟 FLIP；切图时先撤掉，别和新图一起写 transform */
+  const enterFlyRef = useRef<Animation | null>(null)
+  const lastIndexRef = useRef(index)
 
   /** 量"未缩放时的盒子"：进场那一趟跑完、transform 归零之后量一次 */
   const measureBase = useCallback(() => {
@@ -187,7 +221,14 @@ export default function ZoomLayer({
       { duration: 240, easing: 'cubic-bezier(.2, .8, .2, 1)' },
     )
     /* 进场那一趟跑完再"接管"：量基线，之后用户缩放全走内联 transform（两条通道不同时写） */
-    void fly.finished.then(measureBase, () => undefined)
+    enterFlyRef.current = fly
+    void fly.finished.then(
+      () => {
+        enterFlyRef.current = null
+        measureBase()
+      },
+      () => undefined,
+    )
     /* 只有那一层底（`::before`，不是这一层自己）渐显 —— 见模块头注：动层自己的
        opacity 会在它透明的那一帧把背后整块界面透出来，那就是"闪" */
     const veil = layerRef.current?.animate([{ opacity: 0 }, { opacity: 1 }], {
@@ -196,12 +237,33 @@ export default function ZoomLayer({
       pseudoElement: '::before',
     })
     return () => {
+      enterFlyRef.current = null
       fly.cancel()
       veil?.cancel()
       if (rafRef.current !== 0) cancelAnimationFrame(rafRef.current)
       rafRef.current = 0
     }
   }, [from, measureBase])
+
+  /* 切图：撤掉进场动画、复位缩放，按新图重量基线；内容自己淡入一下 */
+  useEffect(() => {
+    if (lastIndexRef.current === index) return
+    lastIndexRef.current = index
+    if (closing.current) return
+    enterFlyRef.current?.cancel()
+    enterFlyRef.current = null
+    const el = contentRef.current
+    if (el === null) return
+    if (rafRef.current !== 0) {
+      cancelAnimationFrame(rafRef.current)
+      rafRef.current = 0
+    }
+    el.style.transform = ''
+    el.style.setProperty('--zoom-k', '1')
+    if (hintRef.current !== null) hintRef.current.style.opacity = ''
+    measureBase()
+    el.animate([{ opacity: 0.55 }, { opacity: 1 }], { duration: 140, easing: 'ease-out' })
+  }, [index, measureBase])
 
   /* 滚轮 / 触控板捏合（原生的非 passive 监听 —— React 的 onWheel 拦不住默认行为） */
   useEffect(() => {
@@ -383,6 +445,8 @@ export default function ZoomLayer({
   /* 切页 = 这一层不该还在新页上：外壳叫收时立即卸（见 `zoomPreview` 那份事务） */
   useCloseOnPageChange(() => closeRef.current(true))
 
+  const canNav = itemCount > 1 && onStep !== undefined
+
   return (
     <div
       ref={layerRef}
@@ -399,6 +463,39 @@ export default function ZoomLayer({
           {children}
         </div>
       </button>
+      {canNav && (
+        <>
+          <span className={s.counter} data-debug-id="zoom.counter" aria-live="polite">
+            {t('zoom.pageIndicator', { n: index + 1, m: itemCount })}
+          </span>
+          <button
+            type="button"
+            className={`${s.nav} ${s.navLeft}`}
+            aria-label={navPrevLabel}
+            disabled={index <= 0}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation()
+              if (index > 0) onStep?.(-1)
+            }}
+          >
+            <Chevron dir="left" />
+          </button>
+          <button
+            type="button"
+            className={`${s.nav} ${s.navRight}`}
+            aria-label={navNextLabel}
+            disabled={index >= itemCount - 1}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation()
+              if (index < itemCount - 1) onStep?.(1)
+            }}
+          >
+            <Chevron dir="right" />
+          </button>
+        </>
+      )}
       {hint !== '' && (
         <span ref={hintRef} className={s.hint}>
           {hint}

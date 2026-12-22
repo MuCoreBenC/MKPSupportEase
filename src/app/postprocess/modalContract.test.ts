@@ -30,6 +30,7 @@ const WB_MODAL_TSX = read('src/workbench/components/modal/Modal.tsx')
 const WB_APP_TSX = read('src/workbench/App.tsx')
 const MORPH_TS = read('src/components/modal/morph.ts')
 const ZOOM_CSS = read('src/components/zoom/ZoomLayer.module.css')
+const ZOOM_TSX = read('src/components/zoom/ZoomLayer.tsx')
 const TOPTABS_CSS = read('src/app/components/TopTabs.module.css')
 
 function ruleBody(css: string, selector: string): string {
@@ -179,5 +180,32 @@ describe('后处理框样式契约', () => {
 
     const frameBox = ruleBody(MODAL_CSS, '.morphFrame > .box')
     expect(frameBox).toContain('pointer-events: auto')
+  })
+})
+
+describe('放大层多图切换', () => {
+  it('单图不摆箭头；多图悬停显现，到边的那一侧整个消失', () => {
+    expect(ZOOM_TSX).toContain('itemCount = 1')
+    expect(ZOOM_TSX).toContain('const canNav = itemCount > 1 && onStep !== undefined')
+    expect(ZOOM_TSX).toContain('disabled={index <= 0}')
+    expect(ZOOM_TSX).toContain('disabled={index >= itemCount - 1}')
+    expect(ZOOM_TSX).toContain('onPointerDown={(e) => e.stopPropagation()}')
+
+    expect(declaration(ZOOM_CSS, '.nav', 'opacity')).toBe('0')
+    expect(declaration(ZOOM_CSS, '.layer:hover .nav', 'opacity')).toBe('1')
+    expect(declaration(ZOOM_CSS, '.nav:disabled', 'opacity')).toBe('0')
+    expect(declaration(ZOOM_CSS, '.nav:disabled', 'visibility')).toBe('hidden')
+  })
+
+  it('多图常显第几/共几张，遮罩比之前更深', () => {
+    expect(ZOOM_TSX).toContain("t('zoom.pageIndicator'")
+    expect(declaration(ZOOM_CSS, '.counter', 'position')).toBe('absolute')
+    expect(ZOOM_CSS).toContain('rgb(0 0 0 / 68%)')
+  })
+
+  it('切图撤掉进场动画、复位缩放并按新图重量基线', () => {
+    expect(ZOOM_TSX).toContain('enterFlyRef.current?.cancel()')
+    expect(ZOOM_TSX).toContain("el.style.setProperty('--zoom-k', '1')")
+    expect(ZOOM_TSX).toContain('measureBase()')
   })
 })

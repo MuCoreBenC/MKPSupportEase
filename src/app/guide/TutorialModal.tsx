@@ -104,6 +104,11 @@ export default function TutorialModal({
             returnTo={() => figBtnRef.current?.getBoundingClientRect() ?? null}
             onGone={() => setZoom(false)}
             label={tr('guide.zoomClose')}
+            itemCount={figures.length}
+            index={at}
+            onStep={(delta) => setPage(at + delta)}
+            navPrevLabel={tr('zoom.prevImage')}
+            navNextLabel={tr('zoom.nextImage')}
           >
             <GuideFigure figure={usable} big />
           </ZoomLayer>

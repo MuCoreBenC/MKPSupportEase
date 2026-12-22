@@ -2037,6 +2037,9 @@ export const ja: Record<StringKey, string> = {
   // ---- 外壳与页签 ----
   'zoom.closeDefault': '閉じる',
   'zoom.hintDefault': 'ドラッグで移動・ホイールで拡大縮小・Esc で閉じる',
+  'zoom.prevImage': '前の画像',
+  'zoom.nextImage': '次の画像',
+  'zoom.pageIndicator': '{n} / {m}',
 
 
   // ---- 通用（续） ----

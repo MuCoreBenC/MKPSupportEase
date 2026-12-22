@@ -55,7 +55,7 @@
   content: '';
   position: absolute;
   inset: 0;
-  background: rgb(0 0 0 / 52%);
+  background: rgb(0 0 0 / 68%);
 }
 
 /* 收起按钮 = "点一下就收"的靶子；皮扒干净，只留"能点"这件事。
@@ -103,4 +103,86 @@
   color: #fff;
   opacity: 0.8;
   pointer-events: none;
+}
+
+/*
+ * 多图页码：常显在舞台上方中央，不跟箭头一起等悬停。
+ */
+.counter {
+  position: absolute;
+  top: clamp(12px, 3vw, 28px);
+  left: 50%;
+  padding: 6px 12px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: rgb(44 44 46 / 72%);
+  color: #fff;
+  font-size: var(--fs-label);
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/*
+ * 多图切换箭头：只有一组多张时才由 ZoomLayer 渲染，悬停舞台才显现。
+ * 它们是 `.layer` 的直接子节点（不进 `.hit`）——点箭头不会走"点任意处收起"。
+ */
+.nav {
+  position: absolute;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  transform: translateY(-50%);
+  border: 0;
+  border-radius: 50%;
+  background: rgb(44 44 46 / 72%);
+  color: #fff;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease-out, background-color 120ms ease-out;
+}
+
+.navLeft {
+  left: clamp(12px, 2.4vw, 28px);
+}
+
+.navRight {
+  right: clamp(12px, 2.4vw, 28px);
+}
+
+.layer:hover .nav {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.nav:hover,
+.nav:focus-visible {
+  background: rgb(58 58 60 / 92%);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.nav:disabled {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  cursor: default;
+}
+
+@media (hover: none) {
+  .nav {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .nav:disabled {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
 }

@@ -2066,6 +2066,9 @@ export const zhTW: Record<StringKey, string> = {
   // ---- 外殼與頁簽 ----
   'zoom.closeDefault': '關閉',
   'zoom.hintDefault': '拖曳移動 · 滾輪縮放 · Esc 收起',
+  'zoom.prevImage': '上一張',
+  'zoom.nextImage': '下一張',
+  'zoom.pageIndicator': '第 {n} 張 / 共 {m} 張',
 
   /* 預設頁詞表（2026-10-26 第二刀：presetTree.ts 整檔案全量遷，中文原文逐字搬） */
 

@@ -2040,6 +2040,9 @@ export const en: Record<StringKey, string> = {
   // ---- 外壳与页签 ----
   'zoom.closeDefault': 'Close',
   'zoom.hintDefault': 'Drag to move · scroll to zoom · Esc to close',
+  'zoom.prevImage': 'Previous image',
+  'zoom.nextImage': 'Next image',
+  'zoom.pageIndicator': '{n} of {m}',
 
 
   // ---- 通用（续） ----

@@ -2103,6 +2103,9 @@ export const zhCN = {
   // ---- 外壳与页签 ----
   'zoom.closeDefault': '关闭',
   'zoom.hintDefault': '拖动移动 · 滚轮缩放 · Esc 收起',
+  'zoom.prevImage': '上一张',
+  'zoom.nextImage': '下一张',
+  'zoom.pageIndicator': '第 {n} 张 / 共 {m} 张',
 
   /* 预设页词表（2026-10-26 第二刀：presetTree.ts 整文件全量迁，中文原文逐字搬） */
 

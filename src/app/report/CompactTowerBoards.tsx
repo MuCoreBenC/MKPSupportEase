@@ -39,70 +39,51 @@ export interface CompactTowerBoardsProps {
   children?: ReactNode
 }
 
-function ZoomFigure({
-  title,
-  legend,
-  zoomWidth,
-  aspect,
-  renderView,
-}: {
+/** 一视图的放大素材：缩略图与放大态共用一个参数化渲染函数 */
+interface ZoomView {
   title: string
   legend: ReactNode
   zoomWidth: CSSProperties
   aspect?: string
   renderView: (zoomed: boolean) => ReactNode
+}
+
+function zoomWidthOf(aspect: string): CSSProperties {
+  return {
+    width: `min(88vw, calc(78vh * ${(() => {
+      const [a, b] = aspect.split(' / ').map(Number)
+      return (a / b).toFixed(4)
+    })()}), 1040px)`,
+  }
+}
+
+function ViewFigure({
+  title,
+  legend,
+  renderView,
+  buttonRef,
+  onRequestZoom,
+}: ZoomView & {
+  buttonRef: (el: HTMLButtonElement | null) => void
+  onRequestZoom: (rect: DOMRect | null) => void
 }) {
   const tr = useT()
-  const insideModal = useInsideModal()
-  const [zoom, setZoom] = useState(false)
-  const fromRef = useRef<DOMRect | null>(null)
-  const btnRef = useRef<HTMLButtonElement>(null)
-  const measure = () => btnRef.current?.firstElementChild?.getBoundingClientRect() ?? null
   return (
     <figure className={s.fig}>
       <button
-        ref={btnRef}
+        ref={buttonRef}
         type="button"
         className={s.viewBtn}
         aria-label={tr('compact.view.zoomAria', { title })}
         title={title}
-        onClick={() => {
-          fromRef.current = measure()
-          setZoom(true)
+        onClick={(e) => {
+          onRequestZoom(e.currentTarget.firstElementChild?.getBoundingClientRect() ?? null)
         }}
       >
         {renderView(false)}
       </button>
       <figcaption className={s.cap}>{title}</figcaption>
       {legend}
-      {zoom &&
-        createPortal(
-          <ZoomLayer
-            from={fromRef.current ?? new DOMRect(0, 0, 0, 0)}
-            returnTo={measure}
-            onGone={() => setZoom(false)}
-            label={tr('compact.zoom.close')}
-            elevated={insideModal}
-          >
-            <div
-              className={`${s.zoomed} ${s.zoomedPanel}`}
-              data-debug-id="report.compact.zoom"
-              style={zoomWidth}
-            >
-              <div
-                className={s.zoomedView}
-                style={aspect !== undefined ? { aspectRatio: aspect } : undefined}
-              >
-                {renderView(true)}
-              </div>
-              <div className={s.zoomedMeta}>
-                <p className={s.zoomedTitle}>{title}</p>
-                {legend}
-              </div>
-            </div>
-          </ZoomLayer>,
-          document.body,
-        )}
     </figure>
   )
 }
@@ -128,6 +109,16 @@ export default function CompactTowerBoards({
 }: CompactTowerBoardsProps) {
   const tr = useT()
   const plate = useMachinePlate(machineType)
+  const insideModal = useInsideModal()
+  const [zoomIndex, setZoomIndex] = useState<number | null>(null)
+  const fromRef = useRef<DOMRect | null>(null)
+  const btnRefs = useRef<(HTMLButtonElement | null)[]>([])
+  const measureAt = (i: number) =>
+    btnRefs.current[i]?.firstElementChild?.getBoundingClientRect() ?? null
+  const openZoom = (i: number, rect: DOMRect | null) => {
+    fromRef.current = rect
+    setZoomIndex(i)
+  }
   const relocation = record?.relocation ?? null
   const boxOf = (b: ReportBox4 | undefined): {
     xMin: number
@@ -239,6 +230,41 @@ export default function CompactTowerBoards({
     return `${Math.max(1, f.a1 - f.a0)} / ${Math.max(1, f.z1 - f.z0)}`
   })()
 
+  const views: ZoomView[] = [
+    {
+      title: tr('compact.top.title'),
+      legend: topLegend,
+      zoomWidth: zoomWidthOf(topAspect),
+      aspect: topAspect,
+      renderView: (zoomed) => (
+        <CompactTowerTopView
+          facts={facts}
+          plate={plate}
+          relocation={relocation}
+          candidate={candidate}
+          snapshot={snapshot}
+          zoomed={zoomed}
+        />
+      ),
+    },
+    {
+      title: tr('compact.front.title'),
+      legend: orthoLegend,
+      zoomWidth: zoomWidthOf(frontAspect),
+      aspect: frontAspect,
+      renderView: (zoomed) => <CompactTowerFrontView facts={facts} zoomed={zoomed} />,
+    },
+    {
+      title: tr('compact.left.title'),
+      legend: orthoLegend,
+      zoomWidth: zoomWidthOf(leftAspect),
+      aspect: leftAspect,
+      renderView: (zoomed) => <CompactTowerSideView facts={facts} zoomed={zoomed} />,
+    },
+  ]
+
+  const zoomView = zoomIndex === null ? undefined : views[zoomIndex]
+
   return (
     <div className={compact ? s.compactWrap : s.wrap} data-debug-id="report.compact.boards">
       <div className={s.summary} data-debug-id="report.compact.summary">
@@ -264,61 +290,68 @@ export default function CompactTowerBoards({
       </div>
       <div className={s.grid}>
         <div className={s.slot} data-debug-id="report.compact.top">
-          <ZoomFigure
-            title={tr('compact.top.title')}
-            legend={topLegend}
-            zoomWidth={{
-              width: `min(88vw, calc(78vh * ${(() => {
-                const [a, b] = topAspect.split(' / ').map(Number)
-                return (a / b).toFixed(4)
-              })()}), 1040px)`,
+          <ViewFigure
+            {...views[0]}
+            buttonRef={(el) => {
+              btnRefs.current[0] = el
             }}
-            aspect={topAspect}
-            renderView={(zoomed) => (
-              <CompactTowerTopView
-                facts={facts}
-                plate={plate}
-                relocation={relocation}
-                candidate={candidate}
-                snapshot={snapshot}
-                zoomed={zoomed}
-              />
-            )}
+            onRequestZoom={(rect) => openZoom(0, rect)}
           />
         </div>
         <div className={s.slot} data-debug-id="report.compact.front">
-          <ZoomFigure
-            title={tr('compact.front.title')}
-            legend={orthoLegend}
-            zoomWidth={{
-              width: `min(88vw, calc(78vh * ${(() => {
-                const [a, b] = frontAspect.split(' / ').map(Number)
-                return (a / b).toFixed(4)
-              })()}), 1040px)`,
+          <ViewFigure
+            {...views[1]}
+            buttonRef={(el) => {
+              btnRefs.current[1] = el
             }}
-            aspect={frontAspect}
-            renderView={(zoomed) => (
-              <CompactTowerFrontView facts={facts} zoomed={zoomed} />
-            )}
+            onRequestZoom={(rect) => openZoom(1, rect)}
           />
         </div>
         <div className={s.slot} data-debug-id="report.compact.side">
-          <ZoomFigure
-            title={tr('compact.left.title')}
-            legend={orthoLegend}
-            zoomWidth={{
-              width: `min(88vw, calc(78vh * ${(() => {
-                const [a, b] = leftAspect.split(' / ').map(Number)
-                return (a / b).toFixed(4)
-              })()}), 1040px)`,
+          <ViewFigure
+            {...views[2]}
+            buttonRef={(el) => {
+              btnRefs.current[2] = el
             }}
-            aspect={leftAspect}
-            renderView={(zoomed) => (
-              <CompactTowerSideView facts={facts} zoomed={zoomed} />
-            )}
+            onRequestZoom={(rect) => openZoom(2, rect)}
           />
         </div>
       </div>
+      {zoomView !== undefined && zoomIndex !== null &&
+        createPortal(
+          <ZoomLayer
+            from={fromRef.current ?? new DOMRect(0, 0, 0, 0)}
+            returnTo={() => measureAt(zoomIndex)}
+            onGone={() => setZoomIndex(null)}
+            label={tr('compact.zoom.close')}
+            elevated={insideModal}
+            itemCount={views.length}
+            index={zoomIndex}
+            onStep={(delta) => setZoomIndex(zoomIndex + delta)}
+            navPrevLabel={tr('zoom.prevImage')}
+            navNextLabel={tr('zoom.nextImage')}
+          >
+            <div
+              className={`${s.zoomed} ${s.zoomedPanel}`}
+              data-debug-id="report.compact.zoom"
+              style={zoomView.zoomWidth}
+            >
+              <div
+                className={s.zoomedView}
+                style={
+                  zoomView.aspect !== undefined ? { aspectRatio: zoomView.aspect } : undefined
+                }
+              >
+                {zoomView.renderView(true)}
+              </div>
+              <div className={s.zoomedMeta}>
+                <p className={s.zoomedTitle}>{zoomView.title}</p>
+                {zoomView.legend}
+              </div>
+            </div>
+          </ZoomLayer>,
+          document.body,
+        )}
       {children}
     </div>
   )
