@@ -19,11 +19,13 @@ use crate::postproc::tower::TowerBBox;
 
 /// 每条径向臂在墙外保留的最小起笔基准外伸（按配置长度从底层线性过渡到顶层）。
 const BASE_REACH_MM: f64 = 0.55;
-pub(super) const LINE_SPACING_MM: f64 = 0.38;
-pub(super) const LINE_WIDTH_MM: f64 = 0.42;
 const MAX_LAYERS: usize = 5;
 const MIN_LAYERS: usize = 2;
 const MAX_SPAN_MM: f64 = 1.8;
+const MIN_LINE_SPACING_MM: f64 = 0.1;
+const MAX_LINE_SPACING_MM: f64 = 2.0;
+const MIN_WIPE_WIDTH_MM: f64 = 0.4;
+const MAX_WIPE_WIDTH_MM: f64 = 10.0;
 /// 台阶实际 footprint 外再留的安全空域（侧向/前向）。
 const FOOTPRINT_CLEARANCE_MM: f64 = 0.90;
 const OUTWARD_X_LO_MM: f64 = 0.35;
@@ -49,6 +51,30 @@ const WIPE_AVOID_HALF_MM: f64 = 0.35;
 const GRID_CELL_MM: f64 = 2.0;
 const GRID_MARGIN_MM: f64 = 0.9;
 
+/// 由喷嘴直径派生的挤出线宽（mm）：0.4 喷嘴约 0.42，随喷嘴缩放，不写死常量。
+pub(super) fn line_width_for_nozzle(nozzle_diameter: f64) -> f64 {
+    let d = if nozzle_diameter > 0.0 {
+        nozzle_diameter
+    } else {
+        0.4
+    };
+    (d * 1.05).clamp(0.1, 1.2)
+}
+
+/// 离塔擦料线形状。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum WipeShape {
+    I,
+    U,
+}
+
+/// 跳过塔片时的回抽/回补口径。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SkipRetractMode {
+    Follow,
+    Custom,
+}
+
 /// 小阳台/回擦线的运行时可调参数（来自 `Ir.tower` 的无稀疏层落点字段）。
 #[derive(Debug, Clone, Copy)]
 pub(super) struct SupportParams {
@@ -59,28 +85,95 @@ pub(super) struct SupportParams {
     pub wipe_length: f64,
     pub wipe_inside: f64,
     pub min_height: f64,
+    pub line_width: f64,
+    pub line_spacing: f64,
+    pub wipe_shape: WipeShape,
+    pub wipe_width: f64,
+    pub extrude_scale: f64,
+    pub skip_retract_mode: SkipRetractMode,
+    pub skip_retract: f64,
+    pub skip_prime: f64,
 }
 
 impl SupportParams {
-    pub fn from_tower(t: &crate::ir::TowerIr) -> Self {
-        let len_or = |v: f64, default: f64| {
-            if v > 0.0 { v.clamp(0.3, 3.0) } else { default }
+    pub fn from_tower(t: &crate::ir::TowerIr, nozzle_diameter: f64) -> Self {
+        let spacing_or = |v: f64| {
+            if v > 0.0 {
+                v.clamp(MIN_LINE_SPACING_MM, MAX_LINE_SPACING_MM)
+            } else {
+                0.38
+            }
+        };
+        let width_or = |v: f64| {
+            if v > 0.0 {
+                v.clamp(MIN_WIPE_WIDTH_MM, MAX_WIPE_WIDTH_MM)
+            } else {
+                1.6
+            }
+        };
+        let scale_or = |v: f64| if v > 0.0 { v.clamp(0.2, 5.0) } else { 1.0 };
+        let wipe_shape = match t
+            .no_sparse_support_wipe_shape
+            .trim()
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "u" => WipeShape::U,
+            _ => WipeShape::I,
+        };
+        let skip_retract_mode = match t
+            .no_sparse_support_skip_retract_mode
+            .trim()
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "custom" => SkipRetractMode::Custom,
+            _ => SkipRetractMode::Follow,
         };
         Self {
             balcony_enabled: t.no_sparse_support_balcony,
             layers: t
                 .no_sparse_support_balcony_layers
                 .clamp(MIN_LAYERS as i64, MAX_LAYERS as i64) as usize,
-            balcony_length: len_or(t.no_sparse_support_balcony_length, 2.0),
+            // 长度 0 是合法值（不向外伸），范围 0~10mm。
+            balcony_length: t.no_sparse_support_balcony_length.clamp(0.0, 10.0),
             balcony_inside: t.no_sparse_support_balcony_inside.clamp(0.0, 3.0),
-            wipe_length: len_or(t.no_sparse_support_wipe_length, 2.0),
+            wipe_length: t.no_sparse_support_wipe_length.clamp(0.0, 10.0),
             wipe_inside: t.no_sparse_support_wipe_inside.clamp(0.0, 3.0),
             min_height: t.no_sparse_support_min_height.max(0.0),
+            line_width: line_width_for_nozzle(nozzle_diameter),
+            line_spacing: spacing_or(t.no_sparse_support_line_spacing),
+            wipe_shape,
+            wipe_width: width_or(t.no_sparse_support_wipe_width),
+            extrude_scale: scale_or(t.no_sparse_support_extrude_scale),
+            skip_retract_mode,
+            skip_retract: t.no_sparse_support_skip_retract.clamp(0.0, 5.0),
+            skip_prime: t.no_sparse_support_skip_prime.clamp(0.0, 10.0),
+        }
+    }
+
+    /// U 型列在宽度方向占用的中心距总数（从首列到末列）。I 型为 0。
+    fn wipe_lane_span(&self) -> f64 {
+        if self.wipe_shape != WipeShape::U {
+            return 0.0;
+        }
+        let width = self.wipe_width.max(self.line_width);
+        let spacing = self.line_spacing.max(MIN_LINE_SPACING_MM);
+        let lanes = ((width / spacing).floor() as usize + 1).max(2);
+        (lanes - 1) as f64 * spacing
+    }
+
+    /// 擦料线占用宽度的外侧半宽（含线宽与安全余量）。
+    fn wipe_avoid_half(&self) -> f64 {
+        if self.wipe_shape == WipeShape::U {
+            self.wipe_lane_span() * 0.5 + self.line_width * 0.5 + 0.30
+        } else {
+            WIPE_AVOID_HALF_MM
         }
     }
 }
 
-/// 由参数派生的候选空域检查范围（footprint 随层数/长度/内嵌深度动态变化）。
+/// 由参数派生的候选空域检查范围（footprint 随层数/长度/内嵌深度/擦料宽度动态变化）。
 #[derive(Debug, Clone, Copy)]
 struct Geometry {
     footprint_half: f64,
@@ -94,11 +187,16 @@ struct Geometry {
 impl Geometry {
     fn new(params: &SupportParams) -> Self {
         let balcony_half = if params.balcony_enabled {
-            line_span_half(params.layers)
+            line_span_half(params.layers, params.line_spacing, params.line_width)
         } else {
             0.0
         };
-        let max_half = balcony_half.max(LINE_WIDTH_MM * 0.5);
+        let wipe_half = if params.wipe_shape == WipeShape::U {
+            params.wipe_lane_span() * 0.5 + params.line_width * 0.5
+        } else {
+            params.line_width * 0.5
+        };
+        let max_half = balcony_half.max(wipe_half);
         let max_reach = if params.balcony_enabled {
             params.balcony_length.max(params.wipe_length)
         } else {
@@ -132,15 +230,16 @@ fn step_reach_for(line_count: usize, total_layers: usize, top_reach: f64) -> f64
 }
 
 /// 第 `j` 条臂在墙切线方向上的中心偏移（关于中心线对称）。
-pub(super) fn arm_offset(j: usize, line_count: usize) -> f64 {
+pub(super) fn arm_offset(j: usize, line_count: usize, line_spacing: f64) -> f64 {
     let n = line_count.max(1);
-    (j as f64 - (n - 1) as f64 * 0.5) * LINE_SPACING_MM
+    (j as f64 - (n - 1) as f64 * 0.5) * line_spacing.max(MIN_LINE_SPACING_MM)
 }
 
 /// `line_count` 条臂占用的外侧半宽（含线宽）。
-pub(super) fn line_span_half(line_count: usize) -> f64 {
+pub(super) fn line_span_half(line_count: usize, line_spacing: f64, line_width: f64) -> f64 {
     let n = line_count.max(1) as f64;
-    (n - 1.0) * 0.5 * LINE_SPACING_MM + LINE_WIDTH_MM * 0.5
+    let s = (n - 1.0) * 0.5 * line_spacing.max(MIN_LINE_SPACING_MM);
+    s + line_width * 0.5
 }
 
 fn default_flow() -> f64 {
@@ -161,12 +260,21 @@ pub(super) struct ObstacleSeg {
     pub support: bool,
 }
 
-#[derive(Debug, Clone, Copy)]
+/// 离塔擦料线：I 型为两点直线，U 型为蛇形折返折线（首尾相连）。
+#[derive(Debug, Clone)]
 pub(super) struct WipeSegment {
-    pub start: [f64; 2],
-    pub end: [f64; 2],
+    pub points: Vec<[f64; 2]>,
     pub layer_z: f64,
     pub purge_e: f64,
+}
+
+/// 小面积跳过塔片时，在模型支撑处插入的擦料台。
+#[derive(Debug, Clone)]
+pub(super) struct PadSegment {
+    pub wipe: WipeSegment,
+    pub retract_mode: SkipRetractMode,
+    pub retract: f64,
+    pub prime: f64,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -188,6 +296,48 @@ pub(super) struct BalconyStep {
 pub(super) struct BalconyPlan {
     pub steps_by_layer: HashMap<i64, Vec<BalconyStep>>,
     pub wipes_by_layer: HashMap<i64, WipeSegment>,
+    pub pads_by_layer: HashMap<i64, PadSegment>,
+}
+
+/// 擦料线折线路径。起点在支撑内、终点在墙外；U 型在给定宽度内蛇形来回。
+fn wipe_points(p: [f64; 2], n: [f64; 2], t: [f64; 2], params: &SupportParams) -> Vec<[f64; 2]> {
+    let at = |dist: f64, side: f64| -> [f64; 2] {
+        [
+            p[0] + n[0] * dist + t[0] * side,
+            p[1] + n[1] * dist + t[1] * side,
+        ]
+    };
+    if params.wipe_shape == WipeShape::I {
+        return vec![at(-params.wipe_inside, 0.0), at(params.wipe_length, 0.0)];
+    }
+    let spacing = params.line_spacing.max(MIN_LINE_SPACING_MM);
+    let width = params.wipe_width.max(params.line_width).max(spacing);
+    let lanes = ((width / spacing).floor() as usize + 1).max(2);
+    let span = (lanes - 1) as f64 * spacing;
+    let first = -span * 0.5;
+    let mut pts = Vec::with_capacity(lanes * 2);
+    for i in 0..lanes {
+        let side = first + i as f64 * spacing;
+        if i % 2 == 0 {
+            pts.push(at(-params.wipe_inside, side));
+            pts.push(at(params.wipe_length, side));
+        } else {
+            pts.push(at(params.wipe_length, side));
+            pts.push(at(-params.wipe_inside, side));
+        }
+    }
+    pts
+}
+
+/// 折线总长（mm）。
+pub(super) fn polyline_length(points: &[[f64; 2]]) -> f64 {
+    points
+        .windows(2)
+        .map(|pair| {
+            let (a, b) = (pair[0], pair[1]);
+            (b[0] - a[0]).hypot(b[1] - a[1])
+        })
+        .sum()
 }
 
 fn z_height_of(line: &str) -> Option<f64> {
@@ -1205,17 +1355,19 @@ pub(super) fn build_balcony_plan(
     let geom = Geometry::new(params);
     let mut extras: Vec<Vec<[[f64; 2]; 4]>> = vec![Vec::new(); layers.len()];
     let mut scratch: Vec<u32> = Vec::new();
-    let targets: Vec<(usize, f64)> = compact
-        .retained_after_base()
-        .filter(|cl| cl.top_z - cl.tower_top_z + 1e-6 >= params.min_height)
+    let targets: Vec<(usize, f64, bool)> = compact
+        .layers
+        .iter()
+        .filter(|cl| cl.index > 0 && ((cl.retained && !cl.slices.is_empty()) || cl.short_glue_skip))
+        .filter(|cl| cl.short_glue_skip || cl.top_z - cl.tower_top_z + 1e-6 >= params.min_height)
         .filter_map(|cl| {
             z_index
                 .get(&z_key(cl.top_z))
-                .map(|&idx| (idx, layers[idx].z))
+                .map(|&idx| (idx, layers[idx].z, cl.short_glue_skip))
         })
         .collect();
 
-    for (ti, lz) in targets {
+    for (ti, lz, short_skip) in targets {
         let Some(target_layer) = layers.get(ti) else {
             continue;
         };
@@ -1279,26 +1431,31 @@ pub(super) fn build_balcony_plan(
         let Some(best) = best else {
             continue;
         };
-        let flow_target = target_layer.support_flow;
-        let wipe_start = [
-            best.p[0] - best.n[0] * params.wipe_inside,
-            best.p[1] - best.n[1] * params.wipe_inside,
-        ];
-        let wipe_end = [
-            best.p[0] + best.n[0] * params.wipe_length,
-            best.p[1] + best.n[1] * params.wipe_length,
-        ];
-        plan.wipes_by_layer.insert(
-            z_key(lz),
-            WipeSegment {
-                start: wipe_start,
-                end: wipe_end,
+        let flow_target = target_layer.support_flow * params.extrude_scale;
+        let points = wipe_points(best.p, best.n, best.t, params);
+        let wipe_len = polyline_length(&points);
+        if wipe_len > 1e-6 {
+            let wipe = WipeSegment {
+                points,
                 layer_z: lz,
-                purge_e: math_round(flow_target * (params.wipe_inside + params.wipe_length), 5),
-            },
-        );
+                purge_e: math_round(flow_target * wipe_len, 5),
+            };
+            if short_skip {
+                plan.pads_by_layer.insert(
+                    z_key(lz),
+                    PadSegment {
+                        wipe,
+                        retract_mode: params.skip_retract_mode,
+                        retract: params.skip_retract,
+                        prime: params.skip_prime,
+                    },
+                );
+            } else {
+                plan.wipes_by_layer.insert(z_key(lz), wipe);
+            }
+        }
         for &(li, sz, line_count, reach) in &best.steps {
-            let flow = layers[li].support_flow;
+            let flow = (layers[li].support_flow * params.extrude_scale).clamp(0.001, 0.2);
             plan.steps_by_layer
                 .entry(z_key(sz))
                 .or_default()
@@ -1318,7 +1475,7 @@ pub(super) fn build_balcony_plan(
                 best.t,
                 -params.balcony_inside,
                 reach,
-                line_span_half(line_count) + 0.30,
+                line_span_half(line_count, params.line_spacing, params.line_width) + 0.30,
             ));
         }
         extras[ti].push(zone_corners(
@@ -1327,7 +1484,7 @@ pub(super) fn build_balcony_plan(
             best.t,
             -params.wipe_inside,
             params.wipe_length,
-            WIPE_AVOID_HALF_MM,
+            params.wipe_avoid_half(),
         ));
     }
     plan
@@ -1427,6 +1584,7 @@ mod tests {
                 tower_start_z: 0.0,
                 tower_top_z: 0.0,
                 slices,
+                short_glue_skip: false,
             });
             if retained {
                 schedule.retained_layers += 1;
@@ -1465,6 +1623,14 @@ mod tests {
             wipe_length: 2.0,
             wipe_inside: 0.3,
             min_height: 0.0,
+            line_width: 0.42,
+            line_spacing: 0.38,
+            wipe_shape: WipeShape::I,
+            wipe_width: 1.6,
+            extrude_scale: 1.0,
+            skip_retract_mode: SkipRetractMode::Follow,
+            skip_retract: 0.5,
+            skip_prime: 1.0,
         }
     }
 
@@ -1479,7 +1645,7 @@ mod tests {
             .wipes_by_layer
             .get(&z_key(1.2))
             .expect("目标层应有回擦线");
-        let len = (wipe.end[0] - wipe.start[0]).hypot(wipe.end[1] - wipe.start[1]);
+        let len = polyline_length(&wipe.points);
         assert!(
             (len - (params.wipe_inside + params.wipe_length)).abs() < 0.01,
             "回擦线总长应=内嵌+外伸：{len}"
@@ -1532,7 +1698,7 @@ mod tests {
             .wipes_by_layer
             .get(&z_key(0.4))
             .expect("关阳台后即使没有下层支撑也应规划单线");
-        let len = (wipe.end[0] - wipe.start[0]).hypot(wipe.end[1] - wipe.start[1]);
+        let len = polyline_length(&wipe.points);
         assert!((len - 1.9).abs() < 0.01, "单线总长=0.4+1.5：{len}");
     }
 
@@ -1558,7 +1724,7 @@ mod tests {
             assert!((step.reach - step_reach_for(i, 3, 2.0)).abs() < 1e-9);
         }
         let wipe = &plan.wipes_by_layer[&z_key(1.2)];
-        let len = (wipe.end[0] - wipe.start[0]).hypot(wipe.end[1] - wipe.start[1]);
+        let len = polyline_length(&wipe.points);
         assert!((len - 1.9).abs() < 0.01);
     }
 
@@ -1593,11 +1759,13 @@ mod tests {
             .wipes_by_layer
             .get(&z_key(1.2))
             .expect("左侧被堵后应换到其他边");
+        let first = wipe.points[0];
+        let last = *wipe.points.last().unwrap();
         assert!(
-            wipe.start[0] > 89.0 && wipe.end[0] > 89.0,
+            first[0] > 89.0 && last[0] > 89.0,
             "回擦不能朝被模型墙堵住的左侧：{:?} -> {:?}",
-            wipe.start,
-            wipe.end
+            first,
+            last
         );
         assert_eq!(plan.steps_by_layer.len(), 5);
         assert!(
@@ -1617,11 +1785,13 @@ mod tests {
             .wipes_by_layer
             .get(&z_key(1.2))
             .expect("左墙上方被模型挡住时应换到其他边");
+        let first = wipe.points[0];
+        let last = *wipe.points.last().unwrap();
         assert!(
-            wipe.start[0] > 90.0 && wipe.end[0] > 90.0,
+            first[0] > 90.0 && last[0] > 90.0,
             "不能把阳台放在上方紧贴模型的左墙：{:?} -> {:?}",
-            wipe.start,
-            wipe.end
+            first,
+            last
         );
     }
 
@@ -1661,12 +1831,168 @@ mod tests {
             .wipes_by_layer
             .get(&z_key(1.2))
             .expect("左墙夹层被模型挡住时应换到其他边");
+        let first = wipe.points[0];
+        let last = *wipe.points.last().unwrap();
         assert!(
-            wipe.start[0] > 90.0 && wipe.end[0] > 90.0,
+            first[0] > 90.0 && last[0] > 90.0,
             "不能把阳台放在夹层里有模型的左墙：{:?} -> {:?}",
-            wipe.start,
-            wipe.end
+            first,
+            last
         );
+    }
+
+    #[test]
+    fn u_shape_plans_serpentine_covering_width() {
+        let lines = fixture_lines(Extra::None);
+        let layers: Vec<f64> = (1..=10).map(|i| i as f64 * 0.2).collect();
+        let schedule = schedule_with_target(&layers, 1.2);
+        let params = SupportParams {
+            wipe_shape: WipeShape::U,
+            wipe_width: 1.6,
+            line_spacing: 0.38,
+            ..default_params()
+        };
+        let plan = build_balcony_plan(&lines, &schedule, &box4(), &tower(), &params);
+        let wipe = &plan.wipes_by_layer[&z_key(1.2)];
+        // W=1.6 / S=0.38 → 5 列，蛇形 10 个点。
+        assert_eq!(wipe.points.len(), 10, "U 型蛇形点数：{:?}", wipe.points);
+        let ys: Vec<f64> = wipe.points.iter().map(|p| p[1]).collect();
+        let min_y = ys.iter().cloned().fold(f64::INFINITY, f64::min);
+        let max_y = ys.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        let span = 4.0 * 0.38;
+        assert!(
+            (max_y - min_y - span).abs() < 1e-6,
+            "横向宽度应按线距铺开：{min_y}..{max_y}"
+        );
+        // 5 条横向长线各 (inside+length)，加上 4 条沿墙短连接各一个 spacing。
+        let want_len = 5.0 * (params.wipe_inside + params.wipe_length) + 4.0 * 0.38;
+        assert!(
+            (polyline_length(&wipe.points) - want_len).abs() < 1e-6,
+            "总长不符：{}",
+            polyline_length(&wipe.points)
+        );
+        // 长线（内嵌+外伸）与短连接（线距）交替，相邻长线方向相反（蛇形来回）。
+        let seg_len = |i: usize| {
+            let (a, b) = (wipe.points[i], wipe.points[i + 1]);
+            (b[0] - a[0]).hypot(b[1] - a[1])
+        };
+        let long = params.wipe_inside + params.wipe_length;
+        for i in 0..9 {
+            let want = if i % 2 == 0 { long } else { 0.38 };
+            assert!(
+                (seg_len(i) - want).abs() < 1e-6,
+                "第 {i} 段长度不符：{}",
+                seg_len(i)
+            );
+        }
+        let v0 = [
+            wipe.points[1][0] - wipe.points[0][0],
+            wipe.points[1][1] - wipe.points[0][1],
+        ];
+        let v2 = [
+            wipe.points[3][0] - wipe.points[2][0],
+            wipe.points[3][1] - wipe.points[2][1],
+        ];
+        assert!(v0[0] * v2[0] + v0[1] * v2[1] < 0.0, "相邻长线应反向折返");
+        assert!(
+            wipe.purge_e > 0.1,
+            "折线总挤出应随总长增加：{}",
+            wipe.purge_e
+        );
+    }
+
+    #[test]
+    fn extrude_scale_scales_flow_and_zero_length_skips() {
+        let lines = fixture_lines(Extra::None);
+        let layers: Vec<f64> = (1..=10).map(|i| i as f64 * 0.2).collect();
+        let schedule = schedule_with_target(&layers, 1.2);
+        let base = build_balcony_plan(&lines, &schedule, &box4(), &tower(), &default_params());
+        let scaled_params = SupportParams {
+            extrude_scale: 2.0,
+            ..default_params()
+        };
+        let scaled = build_balcony_plan(&lines, &schedule, &box4(), &tower(), &scaled_params);
+        let w0 = &base.wipes_by_layer[&z_key(1.2)];
+        let w2 = &scaled.wipes_by_layer[&z_key(1.2)];
+        assert!(
+            (w2.purge_e - 2.0 * w0.purge_e).abs() < 1e-4,
+            "倍率应作用在挤出量上"
+        );
+        let s0 = &base.steps_by_layer[&z_key(1.0)][0];
+        let s2 = &scaled.steps_by_layer[&z_key(1.0)][0];
+        assert!((s2.flow_per_mm - 2.0 * s0.flow_per_mm).abs() < 1e-9);
+
+        // 外伸与内嵌都为 0 ⇒ 没有可打的擦料线，不生成 wipe。
+        let degenerate = SupportParams {
+            wipe_length: 0.0,
+            wipe_inside: 0.0,
+            ..default_params()
+        };
+        let plan = build_balcony_plan(&lines, &schedule, &box4(), &tower(), &degenerate);
+        assert!(!plan.wipes_by_layer.contains_key(&z_key(1.2)));
+        // 仅长度 0、保留内嵌：仍有一条贴墙短擦。
+        let inside_only = SupportParams {
+            wipe_length: 0.0,
+            wipe_inside: 0.3,
+            ..default_params()
+        };
+        let plan = build_balcony_plan(&lines, &schedule, &box4(), &tower(), &inside_only);
+        let wipe = &plan.wipes_by_layer[&z_key(1.2)];
+        assert!((polyline_length(&wipe.points) - 0.3).abs() < 1e-6);
+    }
+
+    #[test]
+    fn short_glue_skip_layer_plans_pad_instead_of_leave_wipe() {
+        let lines = fixture_lines(Extra::None);
+        let layers: Vec<f64> = (1..=10).map(|i| i as f64 * 0.2).collect();
+        let mut schedule = schedule_with_target(&layers, 1.2);
+        let idx = schedule
+            .layers
+            .iter()
+            .position(|l| (l.top_z - 1.2).abs() < 1e-6)
+            .unwrap();
+        schedule.layers[idx].slices.clear();
+        schedule.layers[idx].short_glue_skip = true;
+        let params = SupportParams {
+            skip_retract_mode: SkipRetractMode::Custom,
+            skip_retract: 0.5,
+            skip_prime: 1.5,
+            ..default_params()
+        };
+        let plan = build_balcony_plan(&lines, &schedule, &box4(), &tower(), &params);
+        assert!(
+            !plan.wipes_by_layer.contains_key(&z_key(1.2)),
+            "跳过塔的层没有离塔行，不能挂离塔擦料"
+        );
+        let pad = plan
+            .pads_by_layer
+            .get(&z_key(1.2))
+            .expect("跳过塔的层应规划支撑擦料台");
+        assert_eq!(pad.retract_mode, SkipRetractMode::Custom);
+        assert!((pad.retract - 0.5).abs() < 1e-9);
+        assert!((pad.prime - 1.5).abs() < 1e-9);
+        assert_eq!(pad.wipe.points.len(), 2);
+        assert_eq!(plan.steps_by_layer.len(), 5, "擦料台下方仍应叠小阳台");
+    }
+
+    #[test]
+    fn line_width_is_derived_from_nozzle_diameter_and_length_ranges_to_ten() {
+        assert!((line_width_for_nozzle(0.4) - 0.42).abs() < 1e-9);
+        assert!((line_width_for_nozzle(0.2) - 0.21).abs() < 1e-9);
+        assert!((line_width_for_nozzle(0.6) - 0.63).abs() < 1e-9);
+        let tower = crate::ir::TowerIr {
+            no_sparse_support_balcony: true,
+            no_sparse_support_balcony_length: 10.0,
+            no_sparse_support_wipe_length: 9.5,
+            no_sparse_support_balcony_layers: 5,
+            ..Default::default()
+        };
+        let p = SupportParams::from_tower(&tower, 0.2);
+        assert!((p.line_width - 0.21).abs() < 1e-9);
+        assert!((p.balcony_length - 10.0).abs() < 1e-9);
+        assert!((p.wipe_length - 9.5).abs() < 1e-9);
+        assert!((p.line_spacing - 0.38).abs() < 1e-9);
+        assert_eq!(p.wipe_shape, WipeShape::I);
     }
 
     #[test]

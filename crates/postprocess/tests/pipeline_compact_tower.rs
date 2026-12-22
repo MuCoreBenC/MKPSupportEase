@@ -694,13 +694,13 @@ fn support_balcony_builds_steps_and_wipes_on_top() {
     assert_eq!(block[2], "; FEATURE: Support body");
     assert_eq!(block[3], "G1 X90.3 Y92.4 F9000.0");
     assert_eq!(block[4], "G1 Z0.2 F9000.0");
-    assert_eq!(block[5], "G1 E.02 F1800");
+    assert_eq!(block[5], "G1 E.4 F1800");
     assert!(block[6].starts_with("G1 X89.45 Y92.4 E"));
-    assert_eq!(block[7], "G1 E-.02 F1800");
+    assert_eq!(block[7], "G1 E-.4 F1800");
     assert_eq!(block[8], "G1 Z0.9 F9000.0");
     assert_eq!(block[9], "G1 X62.0 Y50.0 F9000.0");
     assert_eq!(block[10], "G1 Z0.2 F9000.0");
-    assert_eq!(block[11], "G1 E.02 F1800");
+    assert_eq!(block[11], "G1 E.4 F1800");
     assert_eq!(block[12], "; FEATURE: Support body");
     assert_eq!(block[13], "G1 X90 Y90");
     assert!(
@@ -728,7 +728,7 @@ fn support_balcony_builds_steps_and_wipes_on_top() {
     assert!(
         block
             .iter()
-            .any(|l| l.contains("G1 X88.0 Y92.4 E") && l.contains("F12000.0")),
+            .any(|l| l.contains("G1 X88.0 Y92.4 E") && l.contains("F1800.0")),
         "应挤到墙外终点：{block:?}"
     );
     assert!(
@@ -821,8 +821,8 @@ fn support_balcony_off_prints_only_single_wipe_line() {
     assert!(
         block
             .iter()
-            .any(|l| l.contains("G1 X88.5 Y92.4 E") && l.contains("F12000.0")),
-        "应向外挤到配置长度：{block:?}"
+            .any(|l| l.contains("G1 X88.5 Y92.4 E") && l.contains("F1800.0")),
+        "应向外挤到配置长度且用默认 30mm/s 速度：{block:?}"
     );
     assert!(!block.iter().any(|l| l.starts_with("G92 E")));
 }
@@ -858,6 +858,59 @@ fn support_balcony_custom_params_change_layers_length_and_inside() {
         block[2].contains("start=(90.4,92.4) end=(88.5,92.4)"),
         "单线长度/内嵌应使用参数：{block:?}"
     );
+}
+
+#[test]
+fn short_glue_skips_tower_slice_and_prints_serpentine_pad() {
+    let gcode = support_purge_gcode();
+    let mut ir = config_ir();
+    ir.tower.no_sparse_support_purge = true;
+    ir.tower.no_sparse_support_skip_tower = true;
+    ir.tower.no_sparse_support_skip_tower_seconds = 120.0;
+    ir.tower.no_sparse_support_skip_retract_mode = "custom".into();
+    ir.tower.no_sparse_support_skip_retract = 0.5;
+    ir.tower.no_sparse_support_skip_prime = 1.5;
+    ir.tower.no_sparse_support_wipe_shape = "u".into();
+    ir.tower.no_sparse_support_wipe_width = 0.8;
+    ir.tower.no_sparse_support_line_spacing = 0.38;
+    let res = run_with_ir(
+        "skip-short-glue",
+        ir.clone(),
+        &gcode,
+        TowerRelocateModeIr::Auto,
+    )
+    .expect("短涂胶跳过塔不应失败");
+    let text = std::fs::read_to_string(&res.output_path).expect("读输出");
+    assert!(
+        !text.contains(";Tower_Layer_Gcode"),
+        "涂胶时长低于阈值的层不应再打印塔片"
+    );
+    assert_eq!(
+        text.matches(";MKP: skip tower pad").count(),
+        2,
+        "两个短涂胶层都应改在支撑处打擦料台"
+    );
+    assert!(
+        text.contains("G1 E-.5 F1800") && text.contains("G1 E1.5 F1800"),
+        "自定义回抽 0.5 / 回补 1.5 应生效"
+    );
+    assert!(
+        text.contains("points=6"),
+        "U 型擦料台宽度 0.8 / 线距 0.38 应为 3 列 6 点：\n{text}"
+    );
+    // 阈值压到 0.001 秒：时长不短于阈值，仍照常打塔。
+    let mut keep = ir;
+    keep.tower.no_sparse_support_skip_tower_seconds = 0.001;
+    let res = run_with_ir(
+        "skip-short-glue-keep",
+        keep,
+        &gcode,
+        TowerRelocateModeIr::Auto,
+    )
+    .expect("阈值很小时应照常打塔");
+    let text = std::fs::read_to_string(&res.output_path).expect("读输出");
+    assert!(text.contains(";Tower_Layer_Gcode"), "未跳过时应照常有塔片");
+    assert!(!text.contains(";MKP: skip tower pad"));
 }
 
 #[test]

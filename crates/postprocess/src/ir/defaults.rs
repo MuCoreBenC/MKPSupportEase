@@ -66,6 +66,29 @@ pub fn fill_defaults(ir: &mut Ir) {
     if ir.gcode.mkp_retract_at.is_empty() {
         ir.gcode.mkp_retract_at = "model".to_string();
     }
+    /* 无稀疏层小阳台/擦料线新参数：0 的速度/宽度/线距/倍率只可能是「没配」，
+     * 按各自默认值处理；长度与回抽量的 0 是合法取值，不在这里改。 */
+    if ir.tower.no_sparse_support_balcony_speed <= 0.0 {
+        ir.tower.no_sparse_support_balcony_speed = 30.0;
+    }
+    if ir.tower.no_sparse_support_wipe_speed <= 0.0 {
+        ir.tower.no_sparse_support_wipe_speed = 30.0;
+    }
+    if ir.tower.no_sparse_support_wipe_shape.is_empty() {
+        ir.tower.no_sparse_support_wipe_shape = "i".to_string();
+    }
+    if ir.tower.no_sparse_support_wipe_width <= 0.0 {
+        ir.tower.no_sparse_support_wipe_width = 1.6;
+    }
+    if ir.tower.no_sparse_support_line_spacing <= 0.0 {
+        ir.tower.no_sparse_support_line_spacing = 0.38;
+    }
+    if ir.tower.no_sparse_support_extrude_scale <= 0.0 {
+        ir.tower.no_sparse_support_extrude_scale = 1.0;
+    }
+    if ir.tower.no_sparse_support_skip_retract_mode.is_empty() {
+        ir.tower.no_sparse_support_skip_retract_mode = "follow".to_string();
+    }
     ir.filament.slicer = "BambuStudio".to_string();
 }
 

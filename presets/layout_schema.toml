@@ -202,6 +202,10 @@ id = "item_wiping_tower_no_sparse_support_balcony"
 paramKey = "wiping.tower_no_sparse_support_balcony"
 
 [[tabs.sections.items]]
+id = "item_wiping_tower_no_sparse_support_balcony_speed"
+paramKey = "wiping.tower_no_sparse_support_balcony_speed"
+
+[[tabs.sections.items]]
 id = "item_wiping_tower_no_sparse_support_balcony_layers"
 paramKey = "wiping.tower_no_sparse_support_balcony_layers"
 
@@ -218,12 +222,52 @@ id = "item_wiping_tower_no_sparse_support_wipe_length"
 paramKey = "wiping.tower_no_sparse_support_wipe_length"
 
 [[tabs.sections.items]]
+id = "item_wiping_tower_no_sparse_support_wipe_speed"
+paramKey = "wiping.tower_no_sparse_support_wipe_speed"
+
+[[tabs.sections.items]]
+id = "item_wiping_tower_no_sparse_support_wipe_shape"
+paramKey = "wiping.tower_no_sparse_support_wipe_shape"
+
+[[tabs.sections.items]]
+id = "item_wiping_tower_no_sparse_support_wipe_width"
+paramKey = "wiping.tower_no_sparse_support_wipe_width"
+
+[[tabs.sections.items]]
+id = "item_wiping_tower_no_sparse_support_line_spacing"
+paramKey = "wiping.tower_no_sparse_support_line_spacing"
+
+[[tabs.sections.items]]
+id = "item_wiping_tower_no_sparse_support_extrude_scale"
+paramKey = "wiping.tower_no_sparse_support_extrude_scale"
+
+[[tabs.sections.items]]
 id = "item_wiping_tower_no_sparse_support_wipe_inside"
 paramKey = "wiping.tower_no_sparse_support_wipe_inside"
 
 [[tabs.sections.items]]
 id = "item_wiping_tower_no_sparse_support_min_height"
 paramKey = "wiping.tower_no_sparse_support_min_height"
+
+[[tabs.sections.items]]
+id = "item_wiping_tower_no_sparse_support_skip_tower"
+paramKey = "wiping.tower_no_sparse_support_skip_tower"
+
+[[tabs.sections.items]]
+id = "item_wiping_tower_no_sparse_support_skip_tower_seconds"
+paramKey = "wiping.tower_no_sparse_support_skip_tower_seconds"
+
+[[tabs.sections.items]]
+id = "item_wiping_tower_no_sparse_support_skip_retract_mode"
+paramKey = "wiping.tower_no_sparse_support_skip_retract_mode"
+
+[[tabs.sections.items]]
+id = "item_wiping_tower_no_sparse_support_skip_retract"
+paramKey = "wiping.tower_no_sparse_support_skip_retract"
+
+[[tabs.sections.items]]
+id = "item_wiping_tower_no_sparse_support_skip_prime"
+paramKey = "wiping.tower_no_sparse_support_skip_prime"
 
 [[tabs.sections.items]]
 id = "item_wiping_tower_no_sparse_support_wipe_pick"

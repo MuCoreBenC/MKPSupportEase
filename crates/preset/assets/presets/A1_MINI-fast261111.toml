@@ -2,7 +2,7 @@
 # variant: fast261111
 # preset_tag: unpublished
 # schema_version: 2
-# generated_at: 2026-12-22T03:09:18+08:00
+# generated_at: 2026-12-22T12:39:01+08:00
 
 [toolhead]
 # 落笔 G-code
@@ -122,12 +122,23 @@ tower_no_sparse_layers = false # 擦料塔无稀疏层（实验性）
 tower_no_sparse_support_balcony = true # 无稀疏层离塔叠小阳台
 tower_no_sparse_support_balcony_inside = 0.3 # 小阳台向支撑内起笔长度 范围:0~3
 tower_no_sparse_support_balcony_layers = 5 # 小阳台层数 范围:2~5
-tower_no_sparse_support_balcony_length = 2 # 小阳台外伸长度 范围:0.3~3
+tower_no_sparse_support_balcony_length = 2 # 小阳台外伸长度 范围:0~10
+tower_no_sparse_support_balcony_speed = 30 # 小阳台打印速度 范围:5~300
+tower_no_sparse_support_extrude_scale = 1 # 小阳台/擦料线挤出倍率 范围:0.2~5
+tower_no_sparse_support_line_spacing = 0.38 # 小阳台/擦料线线距 范围:0.1~2
 tower_no_sparse_support_min_height = 20 # 离塔落点最小高出塔高 范围:0~100
 tower_no_sparse_support_purge = false # 无稀疏层离塔落点优化（实验性）
+tower_no_sparse_support_skip_prime = 1 # 跳过塔时的回补量 范围:0~10
+tower_no_sparse_support_skip_retract = 0.5 # 跳过塔时的回抽量 范围:0~5
+tower_no_sparse_support_skip_retract_mode = "follow" # 跳过塔时的回抽方式(follow/custom)
+tower_no_sparse_support_skip_tower = false # 小面积涂胶不打塔（实验性）
+tower_no_sparse_support_skip_tower_seconds = 5 # 跳过塔片的涂胶时间阈值 范围:0~120
 tower_no_sparse_support_wipe_inside = 0.3 # 离塔擦料线向支撑内起笔长度 范围:0~3
-tower_no_sparse_support_wipe_length = 2 # 离塔擦料线外伸长度 范围:0.3~3
+tower_no_sparse_support_wipe_length = 2 # 离塔擦料线外伸长度 范围:0~10
 tower_no_sparse_support_wipe_pick = "near_large" # 无稀疏层离塔回擦选点方式（实验性）
+tower_no_sparse_support_wipe_shape = "i" # 离塔擦料线形状(i/u)
+tower_no_sparse_support_wipe_speed = 30 # 离塔擦料线打印速度 范围:5~300
+tower_no_sparse_support_wipe_width = 1.6 # U 型擦料线宽度 范围:0.4~10
 tower_pen_wipe_interval = 5 # 擦笔间隔层数 范围:1~50
 tower_pen_wipe_mode = "off" # 擦笔模式(off/auto/custom)
 tower_rib_speed = "follow" # 斜肋打印速度模式

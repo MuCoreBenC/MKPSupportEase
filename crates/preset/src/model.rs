@@ -386,6 +386,39 @@ pub struct WipingConfig {
     /// 离塔回擦选点方式（实验性）。缺这一行（老预设）= 空串，按默认近塔大块。
     #[serde(default)]
     pub tower_no_sparse_support_wipe_pick: String,
+    /// 小阳台台阶挤出速度（mm/s）。缺键默认 30.0。
+    #[serde(default = "default_tower_no_sparse_support_balcony_speed")]
+    pub tower_no_sparse_support_balcony_speed: f64,
+    /// 离塔擦料线挤出速度（mm/s）。缺键默认 30.0。
+    #[serde(default = "default_tower_no_sparse_support_wipe_speed")]
+    pub tower_no_sparse_support_wipe_speed: f64,
+    /// 离塔擦料线形状：`i` 单线 / `u` 蛇形折返。缺键默认 `i`。
+    #[serde(default = "default_tower_no_sparse_support_wipe_shape")]
+    pub tower_no_sparse_support_wipe_shape: String,
+    /// U 型擦料线横向宽度（mm）。缺键默认 1.6。
+    #[serde(default = "default_tower_no_sparse_support_wipe_width")]
+    pub tower_no_sparse_support_wipe_width: f64,
+    /// 并排臂线距（mm）。缺键默认 0.38。
+    #[serde(default = "default_tower_no_sparse_support_line_spacing")]
+    pub tower_no_sparse_support_line_spacing: f64,
+    /// 小阳台/擦料线挤出倍率。缺键默认 1.0。
+    #[serde(default = "default_tower_no_sparse_support_extrude_scale")]
+    pub tower_no_sparse_support_extrude_scale: f64,
+    /// 小面积涂胶不打塔开关。缺键默认 false。
+    #[serde(default)]
+    pub tower_no_sparse_support_skip_tower: bool,
+    /// 短涂胶跳过塔片的时间阈值（秒）。缺键默认 5.0。
+    #[serde(default = "default_tower_no_sparse_support_skip_tower_seconds")]
+    pub tower_no_sparse_support_skip_tower_seconds: f64,
+    /// 跳过塔时回抽/回补口径：`follow` / `custom`。缺键默认 `follow`。
+    #[serde(default = "default_tower_no_sparse_support_skip_retract_mode")]
+    pub tower_no_sparse_support_skip_retract_mode: String,
+    /// 跳过塔时自定义回抽量（mm）。缺键默认 0.5。
+    #[serde(default = "default_tower_no_sparse_support_skip_retract")]
+    pub tower_no_sparse_support_skip_retract: f64,
+    /// 跳过塔时自定义回补量（mm）。缺键默认 1.0。
+    #[serde(default = "default_tower_no_sparse_support_skip_prime")]
+    pub tower_no_sparse_support_skip_prime: f64,
     #[serde(default)]
     pub tower_wipe_mode: String,
     #[serde(default)]
@@ -724,6 +757,46 @@ fn default_tower_no_sparse_support_min_height() -> f64 {
     20.0
 }
 
+fn default_tower_no_sparse_support_balcony_speed() -> f64 {
+    30.0
+}
+
+fn default_tower_no_sparse_support_wipe_speed() -> f64 {
+    30.0
+}
+
+fn default_tower_no_sparse_support_wipe_shape() -> String {
+    "i".to_string()
+}
+
+fn default_tower_no_sparse_support_wipe_width() -> f64 {
+    1.6
+}
+
+fn default_tower_no_sparse_support_line_spacing() -> f64 {
+    0.38
+}
+
+fn default_tower_no_sparse_support_extrude_scale() -> f64 {
+    1.0
+}
+
+fn default_tower_no_sparse_support_skip_tower_seconds() -> f64 {
+    5.0
+}
+
+fn default_tower_no_sparse_support_skip_retract_mode() -> String {
+    "follow".to_string()
+}
+
+fn default_tower_no_sparse_support_skip_retract() -> f64 {
+    0.5
+}
+
+fn default_tower_no_sparse_support_skip_prime() -> f64 {
+    1.0
+}
+
 /// 客户端**能够解析**的字段路径（`toolhead.MKP_retract` / `wiping.wiper_x`）。
 ///
 /// 来源是解析结构体自身（`Serialize` 反射），不是另写一份清单：
@@ -812,6 +885,17 @@ mod parse_surface_tests {
         assert_eq!(w.tower_no_sparse_support_wipe_length, 2.0);
         assert_eq!(w.tower_no_sparse_support_wipe_inside, 0.3);
         assert_eq!(w.tower_no_sparse_support_min_height, 20.0);
+        assert_eq!(w.tower_no_sparse_support_balcony_speed, 30.0);
+        assert_eq!(w.tower_no_sparse_support_wipe_speed, 30.0);
+        assert_eq!(w.tower_no_sparse_support_wipe_shape, "i");
+        assert_eq!(w.tower_no_sparse_support_wipe_width, 1.6);
+        assert_eq!(w.tower_no_sparse_support_line_spacing, 0.38);
+        assert_eq!(w.tower_no_sparse_support_extrude_scale, 1.0);
+        assert!(!w.tower_no_sparse_support_skip_tower);
+        assert_eq!(w.tower_no_sparse_support_skip_tower_seconds, 5.0);
+        assert_eq!(w.tower_no_sparse_support_skip_retract_mode, "follow");
+        assert_eq!(w.tower_no_sparse_support_skip_retract, 0.5);
+        assert_eq!(w.tower_no_sparse_support_skip_prime, 1.0);
         let custom: TomlConfig = toml::from_str(
             "[wiping]\ntower_no_sparse_support_balcony = false\n\
              tower_no_sparse_support_balcony_layers = 3\n\
@@ -819,7 +903,18 @@ mod parse_surface_tests {
              tower_no_sparse_support_balcony_inside = 0\n\
              tower_no_sparse_support_wipe_length = 1.2\n\
              tower_no_sparse_support_wipe_inside = 0.4\n\
-             tower_no_sparse_support_min_height = 12.5\n",
+             tower_no_sparse_support_min_height = 12.5\n\
+             tower_no_sparse_support_balcony_speed = 20\n\
+             tower_no_sparse_support_wipe_speed = 25\n\
+             tower_no_sparse_support_wipe_shape = \"u\"\n\
+             tower_no_sparse_support_wipe_width = 2.4\n\
+             tower_no_sparse_support_line_spacing = 0.5\n\
+             tower_no_sparse_support_extrude_scale = 1.5\n\
+             tower_no_sparse_support_skip_tower = true\n\
+             tower_no_sparse_support_skip_tower_seconds = 3.5\n\
+             tower_no_sparse_support_skip_retract_mode = \"custom\"\n\
+             tower_no_sparse_support_skip_retract = 0.6\n\
+             tower_no_sparse_support_skip_prime = 1.4\n",
         )
         .expect("显式值可解析");
         assert!(!custom.wiping.tower_no_sparse_support_balcony);
@@ -829,6 +924,23 @@ mod parse_surface_tests {
         assert_eq!(custom.wiping.tower_no_sparse_support_wipe_length, 1.2);
         assert_eq!(custom.wiping.tower_no_sparse_support_wipe_inside, 0.4);
         assert_eq!(custom.wiping.tower_no_sparse_support_min_height, 12.5);
+        assert_eq!(custom.wiping.tower_no_sparse_support_balcony_speed, 20.0);
+        assert_eq!(custom.wiping.tower_no_sparse_support_wipe_speed, 25.0);
+        assert_eq!(custom.wiping.tower_no_sparse_support_wipe_shape, "u");
+        assert_eq!(custom.wiping.tower_no_sparse_support_wipe_width, 2.4);
+        assert_eq!(custom.wiping.tower_no_sparse_support_line_spacing, 0.5);
+        assert_eq!(custom.wiping.tower_no_sparse_support_extrude_scale, 1.5);
+        assert!(custom.wiping.tower_no_sparse_support_skip_tower);
+        assert_eq!(
+            custom.wiping.tower_no_sparse_support_skip_tower_seconds,
+            3.5
+        );
+        assert_eq!(
+            custom.wiping.tower_no_sparse_support_skip_retract_mode,
+            "custom"
+        );
+        assert_eq!(custom.wiping.tower_no_sparse_support_skip_retract, 0.6);
+        assert_eq!(custom.wiping.tower_no_sparse_support_skip_prime, 1.4);
     }
 
     /// 清单里的每个键都能被解析器接受；清单外的键必须被拒。

@@ -230,6 +230,27 @@ pub fn config_value(cfg: &TomlConfig, config_key: &str) -> Option<ConfigVal> {
         "TowerNoSparseSupportWipePick" => {
             ConfigVal::Str(w.tower_no_sparse_support_wipe_pick.clone())
         }
+        "TowerNoSparseSupportBalconySpeed" => {
+            ConfigVal::F64(w.tower_no_sparse_support_balcony_speed)
+        }
+        "TowerNoSparseSupportWipeSpeed" => ConfigVal::F64(w.tower_no_sparse_support_wipe_speed),
+        "TowerNoSparseSupportWipeShape" => {
+            ConfigVal::Str(w.tower_no_sparse_support_wipe_shape.clone())
+        }
+        "TowerNoSparseSupportWipeWidth" => ConfigVal::F64(w.tower_no_sparse_support_wipe_width),
+        "TowerNoSparseSupportLineSpacing" => ConfigVal::F64(w.tower_no_sparse_support_line_spacing),
+        "TowerNoSparseSupportExtrudeScale" => {
+            ConfigVal::F64(w.tower_no_sparse_support_extrude_scale)
+        }
+        "TowerNoSparseSupportSkipTower" => ConfigVal::Bool(w.tower_no_sparse_support_skip_tower),
+        "TowerNoSparseSupportSkipTowerSeconds" => {
+            ConfigVal::F64(w.tower_no_sparse_support_skip_tower_seconds)
+        }
+        "TowerNoSparseSupportSkipRetractMode" => {
+            ConfigVal::Str(w.tower_no_sparse_support_skip_retract_mode.clone())
+        }
+        "TowerNoSparseSupportSkipRetract" => ConfigVal::F64(w.tower_no_sparse_support_skip_retract),
+        "TowerNoSparseSupportSkipPrime" => ConfigVal::F64(w.tower_no_sparse_support_skip_prime),
         "TowerWipeMode" => ConfigVal::Str(w.tower_wipe_mode.clone()),
         "TowerSafeZOffset" => ConfigVal::F64(w.tower_safe_z_offset),
         "TowerLeaveWipeSpeed" => ConfigVal::F64(w.tower_leave_wipe_speed),
@@ -457,11 +478,16 @@ mod tests {
             "param wiping.tower_no_sparse_support_balcony_layers value 6 is out of range [2, 5]"
         );
         let mut bad = cfg_from("");
-        bad.wiping.tower_no_sparse_support_balcony_length = 3.1;
+        bad.wiping.tower_no_sparse_support_balcony_length = 10.1;
         assert_eq!(
             msg(validate_against_registry(&bad, &reg, "A1", None).unwrap_err()),
-            "param wiping.tower_no_sparse_support_balcony_length value 3.1 is out of range [0.3, 3]"
+            "param wiping.tower_no_sparse_support_balcony_length value 10.1 is out of range [0, 10]"
         );
+        // 0~10mm 内合法（含 0 与 10）。
+        let mut ok = cfg_from("");
+        ok.wiping.tower_no_sparse_support_balcony_length = 10.0;
+        ok.wiping.tower_no_sparse_support_wipe_length = 0.0;
+        validate_against_registry(&ok, &reg, "A1", None).expect("0~10mm 应合法");
         let mut bad = cfg_from("");
         bad.wiping.tower_no_sparse_support_balcony_inside = -0.1;
         assert_eq!(
@@ -469,10 +495,10 @@ mod tests {
             "param wiping.tower_no_sparse_support_balcony_inside value -0.1 is out of range [0, 3]"
         );
         let mut bad = cfg_from("");
-        bad.wiping.tower_no_sparse_support_wipe_length = 0.2;
-        assert!(
-            validate_against_registry(&bad, &reg, "A1", None).is_err(),
-            "擦料线长度低于 0.3 应被拒"
+        bad.wiping.tower_no_sparse_support_wipe_length = 10.1;
+        assert_eq!(
+            msg(validate_against_registry(&bad, &reg, "A1", None).unwrap_err()),
+            "param wiping.tower_no_sparse_support_wipe_length value 10.1 is out of range [0, 10]"
         );
         let mut bad = cfg_from("");
         bad.wiping.tower_no_sparse_support_wipe_inside = 3.1;
@@ -486,6 +512,51 @@ mod tests {
             validate_against_registry(&bad, &reg, "A1", None).is_err(),
             "最小高出塔高超过 100 应被拒"
         );
+
+        // 速度 / 形状 / 宽度 / 线距 / 挤出倍率 / 跳过塔 / 回抽参数的范围与枚举。
+        let mut ok = cfg_from(
+            "tower_no_sparse_support_balcony_speed = 30\n\
+             tower_no_sparse_support_wipe_speed = 30\n\
+             tower_no_sparse_support_wipe_shape = \"u\"\n\
+             tower_no_sparse_support_wipe_width = 1.6\n\
+             tower_no_sparse_support_line_spacing = 0.38\n\
+             tower_no_sparse_support_extrude_scale = 1.0\n\
+             tower_no_sparse_support_skip_tower = true\n\
+             tower_no_sparse_support_skip_tower_seconds = 5.0\n\
+             tower_no_sparse_support_skip_retract_mode = \"custom\"\n\
+             tower_no_sparse_support_skip_retract = 0.5\n\
+             tower_no_sparse_support_skip_prime = 1.0\n",
+        );
+        validate_against_registry(&ok, &reg, "A1", None).expect("新参数默认值应通过");
+        ok.wiping.tower_no_sparse_support_balcony_speed = 4.9;
+        assert!(validate_against_registry(&ok, &reg, "A1", None).is_err());
+        let mut bad = cfg_from("");
+        bad.wiping.tower_no_sparse_support_wipe_speed = 301.0;
+        assert!(validate_against_registry(&bad, &reg, "A1", None).is_err());
+        let mut bad = cfg_from("");
+        bad.wiping.tower_no_sparse_support_wipe_shape = "x".to_string();
+        assert!(validate_against_registry(&bad, &reg, "A1", None).is_err());
+        let mut bad = cfg_from("");
+        bad.wiping.tower_no_sparse_support_wipe_width = 10.1;
+        assert!(validate_against_registry(&bad, &reg, "A1", None).is_err());
+        let mut bad = cfg_from("");
+        bad.wiping.tower_no_sparse_support_line_spacing = 2.1;
+        assert!(validate_against_registry(&bad, &reg, "A1", None).is_err());
+        let mut bad = cfg_from("");
+        bad.wiping.tower_no_sparse_support_extrude_scale = 5.1;
+        assert!(validate_against_registry(&bad, &reg, "A1", None).is_err());
+        let mut bad = cfg_from("");
+        bad.wiping.tower_no_sparse_support_skip_tower_seconds = 121.0;
+        assert!(validate_against_registry(&bad, &reg, "A1", None).is_err());
+        let mut bad = cfg_from("");
+        bad.wiping.tower_no_sparse_support_skip_retract_mode = "x".to_string();
+        assert!(validate_against_registry(&bad, &reg, "A1", None).is_err());
+        let mut bad = cfg_from("");
+        bad.wiping.tower_no_sparse_support_skip_retract = 5.1;
+        assert!(validate_against_registry(&bad, &reg, "A1", None).is_err());
+        let mut bad = cfg_from("");
+        bad.wiping.tower_no_sparse_support_skip_prime = 10.1;
+        assert!(validate_against_registry(&bad, &reg, "A1", None).is_err());
     }
 
     /// 原来第一层写死区间的那 5 个键，现在由**注册表**拦 —— 断言的是「拦得住」，换的是「谁拦的」。

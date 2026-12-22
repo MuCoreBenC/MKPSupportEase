@@ -178,6 +178,41 @@ pub struct TowerIr {
     /// `near_large`（默认）/ `largest_outer` / `nearest`；旧 IR 缺键 = 默认。
     #[serde(default)]
     pub no_sparse_support_wipe_pick: String,
+    /// 小阳台台阶的挤出速度（mm/s）。旧 IR 缺键 = 30.0。
+    #[serde(default = "default_no_sparse_support_balcony_speed")]
+    pub no_sparse_support_balcony_speed: f64,
+    /// 离塔擦料线的挤出速度（mm/s）。旧 IR 缺键 = 30.0。
+    #[serde(default = "default_no_sparse_support_wipe_speed")]
+    pub no_sparse_support_wipe_speed: f64,
+    /// 离塔擦料线形状：`i` 单线 / `u` 蛇形折返（W 形来回）。旧 IR 缺键 = `i`。
+    #[serde(default = "default_no_sparse_support_wipe_shape")]
+    pub no_sparse_support_wipe_shape: String,
+    /// U 型擦料线横向宽度（mm）。旧 IR 缺键 = 1.6。
+    #[serde(default = "default_no_sparse_support_wipe_width")]
+    pub no_sparse_support_wipe_width: f64,
+    /// 小阳台/擦料线并排线距（mm）。旧 IR 缺键 = 0.38。
+    #[serde(default = "default_no_sparse_support_line_spacing")]
+    pub no_sparse_support_line_spacing: f64,
+    /// 小阳台/擦料线的挤出量倍率（乘在自动支撑挤出 E/mm 上）。旧 IR 缺键 = 1.0。
+    #[serde(default = "default_no_sparse_support_extrude_scale")]
+    pub no_sparse_support_extrude_scale: f64,
+    /// 小面积涂胶不打塔：涂胶估算时长短于阈值的保留层跳过该层塔片。
+    /// 旧 IR 缺键 = 关。
+    #[serde(default)]
+    pub no_sparse_support_skip_tower: bool,
+    /// 小面积涂胶不打塔的时长阈值（秒）；0 表示不跳过。旧 IR 缺键 = 5.0。
+    #[serde(default = "default_no_sparse_support_skip_tower_seconds")]
+    pub no_sparse_support_skip_tower_seconds: f64,
+    /// 跳过塔时的回抽/回补口径：`follow` 跟随支撑接近段 / `custom` 用下面两项。
+    /// 旧 IR 缺键 = `follow`。
+    #[serde(default = "default_no_sparse_support_skip_retract_mode")]
+    pub no_sparse_support_skip_retract_mode: String,
+    /// 跳过塔时自定义回抽量（mm）。旧 IR 缺键 = 0.5。
+    #[serde(default = "default_no_sparse_support_skip_retract")]
+    pub no_sparse_support_skip_retract: f64,
+    /// 跳过塔时自定义回补量（mm）。旧 IR 缺键 = 1.0。
+    #[serde(default = "default_no_sparse_support_skip_prime")]
+    pub no_sparse_support_skip_prime: f64,
     /// 离塔螺旋的进给（mm/s）。原版切片器是 90（F5400），本程序旧值 700（F42000）。
     #[serde(default = "default_spiral_lift_speed")]
     pub spiral_lift_speed: f64,
@@ -263,6 +298,36 @@ fn default_no_sparse_support_wipe_inside() -> f64 {
 }
 fn default_no_sparse_support_min_height() -> f64 {
     20.0
+}
+fn default_no_sparse_support_balcony_speed() -> f64 {
+    30.0
+}
+fn default_no_sparse_support_wipe_speed() -> f64 {
+    30.0
+}
+fn default_no_sparse_support_wipe_shape() -> String {
+    "i".to_string()
+}
+fn default_no_sparse_support_wipe_width() -> f64 {
+    1.6
+}
+fn default_no_sparse_support_line_spacing() -> f64 {
+    0.38
+}
+fn default_no_sparse_support_extrude_scale() -> f64 {
+    1.0
+}
+fn default_no_sparse_support_skip_tower_seconds() -> f64 {
+    5.0
+}
+fn default_no_sparse_support_skip_retract_mode() -> String {
+    "follow".to_string()
+}
+fn default_no_sparse_support_skip_retract() -> f64 {
+    0.5
+}
+fn default_no_sparse_support_skip_prime() -> f64 {
+    1.0
 }
 fn default_swap_spiral_accel() -> f64 {
     10000.0

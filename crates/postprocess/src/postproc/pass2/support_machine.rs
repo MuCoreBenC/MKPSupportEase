@@ -18,17 +18,27 @@ use std::collections::HashMap;
 
 use crate::gcode::{format_e_value, format_float, format_speed, format_z, math_round};
 
-use super::support_wipe::{BalconyStep, WipeSegment, arm_offset, z_key};
+use super::support_wipe::{
+    BalconyStep, PadSegment, SkipRetractMode, WipeSegment, arm_offset, z_key,
+};
 
-/// 写入新动作时使用的速度 / 安全高度口径。
+/// 写入新动作时使用的速度 / 安全高度 / 回抽口径。
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Style {
     /// 空走进给（mm/min）。
     pub travel_f: f64,
-    /// 小阳台 / 回擦线挤出进给（mm/min）。
-    pub print_f: f64,
+    /// 小阳台台阶挤出进给（mm/min）。
+    pub balcony_f: f64,
+    /// 离塔擦料线挤出进给（mm/min）。
+    pub wipe_f: f64,
     /// 安全 Z 相对当前层高的抬升余量（mm）。
     pub safe_z_offset: f64,
+    /// 小阳台并排臂间距（mm）。
+    pub line_spacing: f64,
+    /// 跟随/缺失时的回抽量（mm）。
+    pub retract_len: f64,
+    /// 跟随/缺失时的回补量（mm）。
+    pub prime_len: f64,
 }
 
 /// E 坐标模式。Bambu Studio 输出是 M83（相对）；状态机同时维护 M82（绝对）的坐标。
@@ -398,7 +408,7 @@ fn emit_extrude(out: &mut Emitter, x: f64, y: f64, delta_e: f64, print_speed: &s
     ));
 }
 
-fn step_subpaths(step: &BalconyStep) -> Vec<Vec<[f64; 2]>> {
+fn step_subpaths(step: &BalconyStep, line_spacing: f64) -> Vec<Vec<[f64; 2]>> {
     let p = step.point;
     let n = step.normal;
     let t = step.tangent;
@@ -413,8 +423,8 @@ fn step_subpaths(step: &BalconyStep) -> Vec<Vec<[f64; 2]>> {
     if arms == 1 {
         subpaths.push(vec![at(-step.inside, 0.0), at(step.reach, 0.0)]);
     } else {
-        let left = arm_offset(0, arms);
-        let right = arm_offset(arms - 1, arms);
+        let left = arm_offset(0, arms, line_spacing);
+        let right = arm_offset(arms - 1, arms, line_spacing);
         subpaths.push(vec![
             at(-step.inside, left),
             at(step.reach, left),
@@ -422,7 +432,7 @@ fn step_subpaths(step: &BalconyStep) -> Vec<Vec<[f64; 2]>> {
             at(-step.inside, right),
         ]);
         for j in 1..arms - 1 {
-            let off = arm_offset(j, arms);
+            let off = arm_offset(j, arms, line_spacing);
             subpaths.push(vec![at(-step.inside, off), at(step.reach, off)]);
         }
     }
@@ -433,16 +443,17 @@ fn emit_step_tour(
     out: &mut Emitter,
     steps: &[BalconyStep],
     safe_z: f64,
-    pair_amt: f64,
+    retract_amt: f64,
+    unretract_amt: f64,
     retract_raw: Option<&str>,
     unretract_raw: Option<&str>,
     retract_speed: &str,
     style: &Style,
 ) {
     let travel_s = format_speed(style.travel_f);
-    let print_s = format_speed(style.print_f);
+    let print_s = format_speed(style.balcony_f);
     for (idx, step) in steps.iter().enumerate() {
-        let subpaths = step_subpaths(step);
+        let subpaths = step_subpaths(step, style.line_spacing);
         let Some(first) = subpaths.first().and_then(|sp| sp.first()) else {
             continue;
         };
@@ -464,7 +475,7 @@ fn emit_step_tour(
             travel_s
         ));
         out.emit(format!("G1 Z{} F{}", format_z(step.layer_z), travel_s));
-        emit_unretract(out, pair_amt, unretract_raw, retract_speed);
+        emit_unretract(out, unretract_amt, unretract_raw, retract_speed);
         for (si, sub) in subpaths.iter().enumerate() {
             if si > 0 {
                 let Some(start) = sub.first() else {
@@ -485,15 +496,86 @@ fn emit_step_tour(
                 emit_extrude(out, b[0], b[1], e, &print_s);
             }
         }
-        emit_retract(out, pair_amt, retract_raw, retract_speed);
+        emit_retract(out, retract_amt, retract_raw, retract_speed);
         out.emit(format!("G1 Z{} F{}", format_z(safe_z), travel_s));
     }
+}
+
+/// 折线各段 E 分配：按长度比例分，最后一段收下余数（1e-5 整数单位，避免浮点尾巴）。
+fn polyline_deltas(points: &[[f64; 2]], total_e: f64) -> Vec<f64> {
+    let lens: Vec<f64> = points
+        .windows(2)
+        .map(|pair| {
+            let (a, b) = (pair[0], pair[1]);
+            (b[0] - a[0]).hypot(b[1] - a[1])
+        })
+        .collect();
+    let total_len: f64 = lens.iter().sum();
+    if lens.is_empty() || total_len <= 1e-9 || total_e <= 0.0 {
+        return vec![0.0; lens.len()];
+    }
+    let total_units = (total_e * 100_000.0).round() as i64;
+    let mut assigned = 0i64;
+    let mut out = Vec::with_capacity(lens.len());
+    for (i, len) in lens.iter().enumerate() {
+        let e_units = if i + 1 == lens.len() {
+            total_units - assigned
+        } else {
+            (total_units as f64 * len / total_len).round() as i64
+        };
+        assigned += e_units;
+        out.push(e_units as f64 / 100_000.0);
+    }
+    out
+}
+
+/// 小面积跳过塔片时，在模型支撑处打印的擦料台。
+fn emit_pad(
+    out: &mut Emitter,
+    pad: &PadSegment,
+    safe_z: f64,
+    retract_amt: f64,
+    unretract_amt: f64,
+    retract_raw: Option<&str>,
+    unretract_raw: Option<&str>,
+    retract_speed: &str,
+    style: &Style,
+) {
+    let seg = &pad.wipe;
+    let Some(first) = seg.points.first() else {
+        return;
+    };
+    let travel_s = format_speed(style.travel_f);
+    let print_s = format_speed(style.wipe_f);
+    out.emit(";Support purge landing");
+    out.emit("; FEATURE: Support body");
+    out.emit(format!(
+        ";MKP: skip tower pad purge_e={} points={}",
+        format_float(seg.purge_e),
+        seg.points.len()
+    ));
+    out.emit(format!(
+        "G1 X{} Y{} F{}",
+        format_float(first[0]),
+        format_float(first[1]),
+        travel_s
+    ));
+    out.emit(format!("G1 Z{} F{}", format_z(seg.layer_z), travel_s));
+    emit_unretract(out, unretract_amt, unretract_raw, retract_speed);
+    let deltas = polyline_deltas(&seg.points, seg.purge_e);
+    for (i, pair) in seg.points.windows(2).enumerate() {
+        let b = pair[1];
+        emit_extrude(out, b[0], b[1], deltas[i], &print_s);
+    }
+    emit_retract(out, retract_amt, retract_raw, retract_speed);
+    out.emit(format!("G1 Z{} F{}", format_z(safe_z), travel_s));
 }
 
 fn rewrite_tour_transition(
     out: &mut Emitter,
     pending: &mut Vec<ApproachToken>,
     steps: &[BalconyStep],
+    pad: Option<PadSegment>,
     layer_z: f64,
     style: &Style,
 ) {
@@ -502,46 +584,65 @@ fn rewrite_tour_transition(
     let e_mode = out.modal.e_mode;
     let sem = parse_semantics(pending, &out.modal, layer_z);
     let target = sem.travel.unwrap_or(original_xy);
-    let pair_amt = if sem.retract_amt > 0.0 {
-        sem.retract_amt
-    } else if sem.unretract_amt > 0.0 {
-        sem.unretract_amt
-    } else {
-        crate::postproc::tower::TOWER_FINAL_RETRACT
+    // 只采用模型支撑接近段自己、进出配平且数值合理（≤2mm）的一对小回抽；
+    // 塔接近段那种大回抽/大回补绝不借用。
+    let balanced = sem.retract_amt > 0.0
+        && (sem.retract_amt - sem.unretract_amt).abs() < 1e-6
+        && sem.retract_amt <= 2.0;
+    let (retract_amt, unretract_amt, reuse_raw) = match pad.as_ref() {
+        Some(p) if p.retract_mode == SkipRetractMode::Custom => (p.retract, p.prime, false),
+        _ if balanced => (sem.retract_amt, sem.retract_amt, true),
+        _ => (style.retract_len, style.prime_len, false),
     };
     // 只有原文档位与本次来回量一致时才沿用原行，避免两边 E 不配平。
     let retract_raw = sem
         .retract_raw
         .as_deref()
-        .filter(|_| (sem.retract_amt - pair_amt).abs() < 1e-6);
+        .filter(|_| reuse_raw && (sem.retract_amt - retract_amt).abs() < 1e-6);
     let unretract_raw = sem
         .unretract_raw
         .as_deref()
-        .filter(|_| (sem.unretract_amt - pair_amt).abs() < 1e-6);
+        .filter(|_| reuse_raw && (sem.unretract_amt - unretract_amt).abs() < 1e-6);
     let retract_speed = retract_raw
         .and_then(|r| f_token(code_of(r)))
         .unwrap_or("F1800");
     let safe_z = (layer_z + style.safe_z_offset).max(sem.lift_z.unwrap_or(layer_z));
     let travel_s = format_speed(style.travel_f);
 
-    // 1) 只回抽一次（沿用原接近段回抽量/原文），再写 M204/G17 前缀并抬到安全 Z。
-    emit_retract(out, pair_amt, retract_raw, retract_speed);
+    // 1) 回抽一次，再写 M204/G17 前缀并抬到安全 Z。
+    emit_retract(out, retract_amt, retract_raw, retract_speed);
     for line in &sem.prefix {
         out.emit(line.clone());
     }
     out.emit(format!("G1 Z{} F{}", format_z(safe_z), travel_s));
 
     // 2) 依次访问本层所有台阶目标。
-    emit_step_tour(
-        out,
-        steps,
-        safe_z,
-        pair_amt,
-        retract_raw,
-        unretract_raw,
-        retract_speed,
-        style,
-    );
+    if !steps.is_empty() {
+        emit_step_tour(
+            out,
+            steps,
+            safe_z,
+            retract_amt,
+            unretract_amt,
+            retract_raw,
+            unretract_raw,
+            retract_speed,
+            style,
+        );
+    }
+    if let Some(p) = pad.as_ref() {
+        emit_pad(
+            out,
+            p,
+            safe_z,
+            retract_amt,
+            unretract_amt,
+            retract_raw,
+            unretract_raw,
+            retract_speed,
+            style,
+        );
+    }
 
     // 3) 直接去原 Support 接近段的落点，不再回上一特征位置。
     out.emit(format!(
@@ -555,7 +656,7 @@ fn rewrite_tour_transition(
     } else {
         out.emit(format!("G1 Z{} F{}", format_z(layer_z), travel_s));
     }
-    emit_unretract(out, pair_amt, unretract_raw, retract_speed);
+    emit_unretract(out, unretract_amt, unretract_raw, retract_speed);
     if e_mode == EMode::Abs {
         // 绝对 E：把逻辑 E 坐标还原成原接近段结束时应有的值，保护后续原行。
         let expected = start_e_abs + sem.original_e_delta;
@@ -567,25 +668,80 @@ fn rewrite_tour_transition(
 fn rewrite_step_tours(
     lines: Vec<String>,
     mut steps: HashMap<i64, Vec<BalconyStep>>,
+    mut pads: HashMap<i64, PadSegment>,
     style: &Style,
 ) -> Vec<String> {
     let mut out = Emitter::new();
     let mut pending: Vec<ApproachToken> = Vec::new();
     let mut current_layer_z: Option<f64> = None;
+    let mut in_tower = false;
+    let mut after_leaving_before_progress = false;
 
     for line in lines {
+        let trimmed = line.trim();
         if let Some(z) = z_height_of(&line) {
             flush_pending(&mut out, &mut pending);
             out.emit(line);
             current_layer_z = Some(z);
+            in_tower = false;
+            after_leaving_before_progress = false;
+            continue;
+        }
+        if trimmed.contains(";Prepare for next tower") {
+            flush_pending(&mut out, &mut pending);
+            out.emit(line);
+            in_tower = true;
+            continue;
+        }
+        if trimmed == ";Tower_Layer_Gcode"
+            || trimmed == ";Tower_Base_Layer_Gcode"
+            || trimmed == ";Tower_Layer_Gcode Finished"
+            || trimmed == ";Tower Base Layer Finished"
+        {
+            flush_pending(&mut out, &mut pending);
+            out.emit(line);
+            in_tower = true;
+            continue;
+        }
+        if trimmed.contains(";Leaving Wiping Tower") {
+            flush_pending(&mut out, &mut pending);
+            out.emit(line);
+            in_tower = false;
+            after_leaving_before_progress = true;
+            continue;
+        }
+        if trimmed.contains("; update layer progress") {
+            flush_pending(&mut out, &mut pending);
+            out.emit(line);
+            in_tower = false;
+            after_leaving_before_progress = false;
             continue;
         }
         if is_support_feature(&line) {
+            // 塔块里的 Support 与刚离塔、尚未进入本层模型打印的那条恢复 FEATURE
+            // 都不是模型支撑接近段：不消耗台阶/擦料台计划，原样放行。
+            if in_tower || after_leaving_before_progress {
+                flush_pending(&mut out, &mut pending);
+                out.emit(line);
+                continue;
+            }
             let take_steps = current_layer_z
                 .and_then(|z| steps.remove(&z_key(z)))
                 .filter(|s| !s.is_empty());
-            if let (Some(z), Some(steps_here)) = (current_layer_z, take_steps) {
-                rewrite_tour_transition(&mut out, &mut pending, &steps_here, z, style);
+            let take_pad = current_layer_z.and_then(|z| pads.remove(&z_key(z)));
+            if let Some(z) = current_layer_z {
+                if take_steps.is_some() || take_pad.is_some() {
+                    rewrite_tour_transition(
+                        &mut out,
+                        &mut pending,
+                        take_steps.as_deref().unwrap_or(&[]),
+                        take_pad,
+                        z,
+                        style,
+                    );
+                } else {
+                    flush_pending(&mut out, &mut pending);
+                }
             } else {
                 flush_pending(&mut out, &mut pending);
             }
@@ -614,16 +770,22 @@ fn emit_wipe(out: &mut Emitter, seg: &WipeSegment, style: &Style) {
     let e_mode = out.modal.e_mode;
     let saved_e = out.modal.e_abs;
     let travel_s = format_speed(style.travel_f);
-    let print_s = format_speed(style.print_f);
+    let print_s = format_speed(style.wipe_f);
+    let Some(first) = seg.points.first() else {
+        return;
+    };
     // 用当前纯 E 回抽余额作为往返配平量：余额>0 表示喷嘴已回抽，直接去起点；
     // 否则先回抽一次再移动，打印前恢复同一数额，打完再回抽同一数额（净 E=0）。
-    let pair_amt = if out.modal.retract_balance > 1e-9 {
+    let balance = if out.modal.retract_balance > 1e-9 && out.modal.retract_balance <= 2.0 {
         out.modal.retract_balance
-    } else if out.modal.last_retract_amt > 1e-9 {
+    } else if out.modal.last_retract_amt > 1e-9 && out.modal.last_retract_amt <= 2.0 {
         out.modal.last_retract_amt
     } else {
-        crate::postproc::tower::TOWER_FINAL_RETRACT
+        style
+            .retract_len
+            .max(crate::postproc::tower::TOWER_FINAL_RETRACT)
     };
+    let pair_amt = balance;
     let retract_speed = out.modal.retract_f.clone();
     let retract_raw = out
         .modal
@@ -642,29 +804,33 @@ fn emit_wipe(out: &mut Emitter, seg: &WipeSegment, style: &Style) {
     out.emit(";Support purge landing");
     out.emit("; FEATURE: Support body");
     out.emit(format!(
-        ";MKP: leave wipe purge_e={} start=({},{}) end=({},{})",
+        ";MKP: leave wipe purge_e={} start=({},{}) end=({},{}) points={}",
         format_float(seg.purge_e),
-        format_float(seg.start[0]),
-        format_float(seg.start[1]),
-        format_float(seg.end[0]),
-        format_float(seg.end[1])
+        format_float(first[0]),
+        format_float(first[1]),
+        format_float(seg.points.last().map_or(first[0], |p| p[0])),
+        format_float(seg.points.last().map_or(first[1], |p| p[1])),
+        seg.points.len()
     ));
     out.emit(format!(
         "G1 X{} Y{} Z{} F{}",
-        format_float(seg.start[0]),
-        format_float(seg.start[1]),
+        format_float(first[0]),
+        format_float(first[1]),
         format_z(safe_z),
         travel_s
     ));
     out.emit(format!("G1 Z{} F{}", format_z(layer_z), travel_s));
     emit_unretract(out, pair_amt, unretract_raw.as_deref(), &retract_speed);
-    // 起点在支撑内、终点在墙外，规划器已把 inside+length 折成 purge_e。
-    emit_extrude(out, seg.end[0], seg.end[1], seg.purge_e, &print_s);
+    let deltas = polyline_deltas(&seg.points, seg.purge_e);
+    for (i, pair) in seg.points.windows(2).enumerate() {
+        let b = pair[1];
+        emit_extrude(out, b[0], b[1], deltas[i], &print_s);
+    }
     emit_retract(out, pair_amt, retract_raw.as_deref(), &retract_speed);
     out.emit(format!(
         "G1 X{} Y{} F{}",
-        format_float(seg.start[0]),
-        format_float(seg.start[1]),
+        format_float(first[0]),
+        format_float(first[1]),
         travel_s
     ));
     out.emit(format!("G1 Z{} F{}", format_z(safe_z), travel_s));
@@ -702,9 +868,10 @@ pub(super) fn rewrite(
     lines: Vec<String>,
     steps: HashMap<i64, Vec<BalconyStep>>,
     wipes: HashMap<i64, WipeSegment>,
+    pads: HashMap<i64, PadSegment>,
     style: &Style,
 ) -> Vec<String> {
-    let lines = rewrite_step_tours(lines, steps, style);
+    let lines = rewrite_step_tours(lines, steps, pads, style);
     inject_leave_wipes(lines, wipes, style)
 }
 
@@ -715,8 +882,12 @@ mod tests {
     fn style() -> Style {
         Style {
             travel_f: 42000.0,
-            print_f: 4800.0,
+            balcony_f: 1800.0,
+            wipe_f: 1800.0,
             safe_z_offset: 0.7,
+            line_spacing: 0.38,
+            retract_len: 0.4,
+            prime_len: 0.4,
         }
     }
 
@@ -757,7 +928,7 @@ mod tests {
         input.extend(support_approach("; FEATURE: Support"));
         let mut steps = HashMap::new();
         steps.insert(z_key(0.4), vec![step([110.0, 110.0], 0.4)]);
-        let out = rewrite(input, steps, HashMap::new(), &style());
+        let out = rewrite(input, steps, HashMap::new(), HashMap::new(), &style());
         let joined = out.join("\n");
         assert!(out.iter().any(|l| l == ";Support balcony step"));
         assert!(
@@ -800,7 +971,13 @@ mod tests {
         input.extend(support_approach("; FEATURE: Inner wall"));
         let mut steps = HashMap::new();
         steps.insert(z_key(0.4), vec![step([110.0, 110.0], 0.4)]);
-        let out = rewrite(input.clone(), steps, HashMap::new(), &style());
+        let out = rewrite(
+            input.clone(),
+            steps,
+            HashMap::new(),
+            HashMap::new(),
+            &style(),
+        );
         assert_eq!(out, input);
     }
 
@@ -816,7 +993,7 @@ mod tests {
         ];
         let mut steps = HashMap::new();
         steps.insert(z_key(0.4), vec![step([110.0, 110.0], 0.4)]);
-        let out = rewrite(input, steps, HashMap::new(), &style());
+        let out = rewrite(input, steps, HashMap::new(), HashMap::new(), &style());
         let step_at = out
             .iter()
             .position(|l| l == ";Support balcony step")
@@ -836,7 +1013,7 @@ mod tests {
             z_key(0.4),
             vec![step([110.0, 110.0], 0.4), step([112.0, 112.0], 0.4)],
         );
-        let out = rewrite(input, steps, HashMap::new(), &style());
+        let out = rewrite(input, steps, HashMap::new(), HashMap::new(), &style());
         assert_eq!(
             out.iter().filter(|l| *l == ";Support balcony step").count(),
             2
@@ -869,13 +1046,203 @@ mod tests {
         ];
         let mut steps = HashMap::new();
         steps.insert(z_key(0.4), vec![step([110.0, 110.0], 0.4)]);
-        let out = rewrite(input, steps, HashMap::new(), &style());
+        let out = rewrite(input, steps, HashMap::new(), HashMap::new(), &style());
         assert!(
             out.iter().any(|l| l.starts_with("G92 E")),
             "绝对 E 必须还原逻辑坐标：{}",
             out.join("\n")
         );
         assert!(!out.iter().any(|l| l == "G92 E0"));
+    }
+
+    #[test]
+    fn tower_support_is_skipped_and_balcony_runs_after_tower_with_small_pair() {
+        let input = vec![
+            "M83".to_string(),
+            "; Z_HEIGHT: 0.4".to_string(),
+            ";Prepare for next tower".to_string(),
+            "G1 X100 Y100 E1.0 F1200".to_string(),
+            "G1 E-6.5 F1800".to_string(),
+            "G1 Z3.3 F42000".to_string(),
+            "G1 X31.547 Y22.547 Z2.6".to_string(),
+            "G1 E6.5 F1500".to_string(),
+            "; FEATURE: Support".to_string(),
+            "G1 X31.6 Y31.6 E.05 F2100".to_string(),
+            ";Tower_Layer_Gcode".to_string(),
+            "G1 X31.6 Y31.7 E.05 F2100".to_string(),
+            ";Tower_Layer_Gcode Finished".to_string(),
+            "G1 X44.547 Y44.547 Z3.3 ;Leaving Wiping Tower ;MKP_STAGE: LeaveTower".to_string(),
+            "; FEATURE: Support".to_string(), // 刚离塔恢复的 FEATURE，不是模型支撑接近段
+            "; update layer progress".to_string(),
+            "G1 E-.4 F1800".to_string(),
+            "G1 X124.714 Y47.572 Z3.0".to_string(),
+            "G1 Z0.4".to_string(),
+            "G1 E.4 F1800".to_string(),
+            "; FEATURE: Support".to_string(),
+            "G1 X125 Y46 E.03 F9000".to_string(),
+        ];
+        let mut steps = HashMap::new();
+        steps.insert(z_key(0.4), vec![step([110.0, 110.0], 0.4)]);
+        let out = rewrite(input, steps, HashMap::new(), HashMap::new(), &style());
+        let step_at = out
+            .iter()
+            .position(|l| l == ";Support balcony step")
+            .expect("模型支撑处应插入小阳台");
+        let finished_at = out
+            .iter()
+            .position(|l| l == ";Tower_Layer_Gcode Finished")
+            .expect("应保留塔块");
+        let leaving_at = out
+            .iter()
+            .position(|l| l.contains(";Leaving Wiping Tower"))
+            .expect("应保留离塔行");
+        let progress_at = out
+            .iter()
+            .position(|l| l.contains("; update layer progress"))
+            .expect("应保留层进度行");
+        assert!(
+            step_at > finished_at && step_at > leaving_at && step_at > progress_at,
+            "小阳台必须在打完塔并进入本层模型打印之后：\n{}",
+            out.join("\n")
+        );
+        // 塔接近段的 6.5mm 回补只留在塔块自己的路径里，绝不在阳台起点复用。
+        let big = out.iter().filter(|l| *l == "G1 E6.5 F1500").count();
+        assert_eq!(
+            big,
+            1,
+            "6.5mm 回补只应出现一次（塔块自己）：\n{}",
+            out.join("\n")
+        );
+        // 模型支撑接近段的 0.4 配平对被沿用（先是原回抽，再抬到安全 Z，再进台阶）。
+        assert_eq!(out[step_at - 2], "G1 E-.4 F1800");
+        assert_eq!(out[step_at - 1], "G1 Z3.0 F42000.0");
+        assert!(
+            out.iter().any(|l| l == "G1 X109.7 Y110.0 F42000.0"),
+            "应走到台阶起点（内嵌 0.3）：\n{}",
+            out.join("\n")
+        );
+    }
+
+    #[test]
+    fn skip_tower_pad_uses_custom_retract_and_prime() {
+        let mut input = vec!["M83".to_string()];
+        input.extend(support_approach("; FEATURE: Support"));
+        let mut pads = HashMap::new();
+        pads.insert(
+            z_key(0.4),
+            PadSegment {
+                wipe: WipeSegment {
+                    points: vec![[110.0, 110.0], [112.0, 110.0], [112.0, 112.0]],
+                    layer_z: 0.4,
+                    purge_e: 0.12,
+                },
+                retract_mode: SkipRetractMode::Custom,
+                retract: 0.5,
+                prime: 1.0,
+            },
+        );
+        let out = rewrite(input, HashMap::new(), HashMap::new(), pads, &style());
+        let pad_at = out
+            .iter()
+            .position(|l| l.starts_with(";MKP: skip tower pad"))
+            .expect("应打印跳过塔的擦料台");
+        assert_eq!(out[pad_at - 2], ";Support purge landing");
+        assert_eq!(out[pad_at - 1], "; FEATURE: Support body");
+        // 起点之前用了自定义回抽 0.5（不是原接近段的 0.4），起点后回补 1.0。
+        assert!(
+            out[..pad_at].iter().any(|l| l == "G1 E-.5 F1800"),
+            "应使用自定义回抽 0.5：\n{}",
+            out.join("\n")
+        );
+        assert!(
+            out[pad_at..]
+                .iter()
+                .any(|l| l == "G1 E1 F1800" || l == "G1 E1.0 F1800"),
+            "应使用自定义回补 1.0：\n{}",
+            out.join("\n")
+        );
+        // 三段折线的 E 总和不大于配置 purge_e（1e-5 分摊）。
+        let total: f64 = out[pad_at..]
+            .iter()
+            .filter(|l| l.starts_with("G1 X") && l.contains(" E"))
+            .take(2)
+            .map(|l| {
+                l.split_whitespace()
+                    .find_map(|t| t.strip_prefix('E').and_then(|v| v.parse::<f64>().ok()))
+                    .unwrap_or(0.0)
+            })
+            .sum();
+        assert!(
+            total <= 0.12 + 1e-6 && total > 0.1,
+            "折线总挤出应分完 purge_e：{total}"
+        );
+    }
+
+    #[test]
+    fn u_shape_wipe_prints_serpentine_polyline() {
+        let input = vec![
+            "M83".to_string(),
+            "; Z_HEIGHT: 0.8".to_string(),
+            "G1 X100 Y100 E1.0 F1200".to_string(),
+            "G1 E-.4 F1800".to_string(),
+            "G1 X44.547 Y44.547 Z1.5 ;Leaving Wiping Tower ;MKP_STAGE: LeaveTower".to_string(),
+            "; LAYER_HEIGHT: 0.2".to_string(),
+        ];
+        // W=1.6 / spacing=0.38 → 5 列，蛇形 10 个点、9 段。
+        let spacing = 0.38;
+        let span = 4.0 * spacing;
+        let first = -span * 0.5;
+        let mut points = Vec::new();
+        for i in 0..5 {
+            let side = first + i as f64 * spacing;
+            if i % 2 == 0 {
+                points.push([90.0 - 0.3, 92.0 + side]);
+                points.push([90.0 + 2.0, 92.0 + side]);
+            } else {
+                points.push([90.0 + 2.0, 92.0 + side]);
+                points.push([90.0 - 0.3, 92.0 + side]);
+            }
+        }
+        let mut wipes = HashMap::new();
+        wipes.insert(
+            z_key(0.8),
+            WipeSegment {
+                points,
+                layer_z: 0.8,
+                purge_e: 0.15,
+            },
+        );
+        let out = rewrite(input, HashMap::new(), wipes, HashMap::new(), &style());
+        let wipe_at = out
+            .iter()
+            .position(|l| l.starts_with(";MKP: leave wipe"))
+            .expect("应有离塔擦料注释");
+        let segs: Vec<&String> = out[wipe_at..]
+            .iter()
+            .filter(|l| l.starts_with("G1 X") && l.contains(" E"))
+            .collect();
+        assert_eq!(
+            segs.len(),
+            9,
+            "U 型 5 列蛇形应有 9 段挤出：{}",
+            out.join("\n")
+        );
+        assert!(
+            out.iter()
+                .any(|l| l.starts_with(";MKP: leave wipe") && l.contains("points=10")),
+            "注释应记录折线点数：\n{}",
+            out.join("\n")
+        );
+        // 相邻两列之间是沿 Y 的短封口，整体是来回折返而不是单线。
+        let ys: Vec<f64> = segs
+            .iter()
+            .filter_map(|l| {
+                l.split_whitespace()
+                    .find_map(|t| t.strip_prefix('Y').and_then(|v| v.parse::<f64>().ok()))
+            })
+            .collect();
+        assert!(ys.iter().any(|y| (*y - 92.0 - span * 0.5).abs() < 1e-6));
+        assert!(ys.iter().any(|y| (*y - 92.0 + span * 0.5).abs() < 1e-6));
     }
 
     #[test]
@@ -893,18 +1260,21 @@ mod tests {
         wipes.insert(
             z_key(0.8),
             WipeSegment {
-                start: [90.3, 92.4],
-                end: [88.0, 92.4],
+                points: vec![[90.3, 92.4], [88.0, 92.4]],
                 layer_z: 0.8,
                 purge_e: 0.0338,
             },
         );
         let style = Style {
             travel_f: 9000.0,
-            print_f: 12000.0,
+            balcony_f: 12000.0,
+            wipe_f: 12000.0,
             safe_z_offset: 0.7,
+            line_spacing: 0.38,
+            retract_len: 0.4,
+            prime_len: 0.4,
         };
-        let out = rewrite(input, HashMap::new(), wipes, &style);
+        let out = rewrite(input, HashMap::new(), wipes, HashMap::new(), &style);
         let join = out.join("\n");
         let at = out
             .iter()

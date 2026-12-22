@@ -230,6 +230,19 @@ pub fn build(
     ir.tower.no_sparse_support_wipe_inside = cfg.wiping.tower_no_sparse_support_wipe_inside;
     ir.tower.no_sparse_support_min_height = cfg.wiping.tower_no_sparse_support_min_height;
     ir.tower.no_sparse_support_wipe_pick = cfg.wiping.tower_no_sparse_support_wipe_pick.clone();
+    ir.tower.no_sparse_support_balcony_speed = cfg.wiping.tower_no_sparse_support_balcony_speed;
+    ir.tower.no_sparse_support_wipe_speed = cfg.wiping.tower_no_sparse_support_wipe_speed;
+    ir.tower.no_sparse_support_wipe_shape = cfg.wiping.tower_no_sparse_support_wipe_shape.clone();
+    ir.tower.no_sparse_support_wipe_width = cfg.wiping.tower_no_sparse_support_wipe_width;
+    ir.tower.no_sparse_support_line_spacing = cfg.wiping.tower_no_sparse_support_line_spacing;
+    ir.tower.no_sparse_support_extrude_scale = cfg.wiping.tower_no_sparse_support_extrude_scale;
+    ir.tower.no_sparse_support_skip_tower = cfg.wiping.tower_no_sparse_support_skip_tower;
+    ir.tower.no_sparse_support_skip_tower_seconds =
+        cfg.wiping.tower_no_sparse_support_skip_tower_seconds;
+    ir.tower.no_sparse_support_skip_retract_mode =
+        cfg.wiping.tower_no_sparse_support_skip_retract_mode.clone();
+    ir.tower.no_sparse_support_skip_retract = cfg.wiping.tower_no_sparse_support_skip_retract;
+    ir.tower.no_sparse_support_skip_prime = cfg.wiping.tower_no_sparse_support_skip_prime;
     let mut tower_wipe_mode = cfg.wiping.tower_wipe_mode.clone();
     if tower_wipe_mode.is_empty() {
         tower_wipe_mode = reg_string(&defaults, "TowerWipeMode", "auto");

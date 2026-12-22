@@ -38,11 +38,26 @@
 - 新参数（默认值/范围与注册表、`WipingConfig`、`TowerIr` 一致，老预设/旧 IR 缺键按默认）：
   - `wiping.tower_no_sparse_support_balcony`：bool，默认 true；关掉只打印离塔单线。
   - `wiping.tower_no_sparse_support_balcony_layers`：int，默认 5，范围 2~5。
-  - `wiping.tower_no_sparse_support_balcony_length`：float，默认 2.0mm，范围 0.3~3.0。
+  - `wiping.tower_no_sparse_support_balcony_length`：float，默认 2.0mm，范围 0~10.0（0 不向外伸）。
   - `wiping.tower_no_sparse_support_balcony_inside`：float，默认 0.3mm，范围 0~3.0。
-  - `wiping.tower_no_sparse_support_wipe_length`：float，默认 2.0mm，范围 0.3~3.0。
+  - `wiping.tower_no_sparse_support_balcony_speed`：float，默认 30mm/s，范围 5~300；小阳台台阶独立速度。
+  - `wiping.tower_no_sparse_support_wipe_length`：float，默认 2.0mm，范围 0~10.0（0 不向外伸）。
   - `wiping.tower_no_sparse_support_wipe_inside`：float，默认 0.3mm，范围 0~3.0。
+  - `wiping.tower_no_sparse_support_wipe_speed`：float，默认 30mm/s，范围 5~300；擦料线独立速度。
+  - `wiping.tower_no_sparse_support_wipe_shape`：`i`（单线，默认）/ `u`（蛇形来回 W 折返，宽度与线距可调）。
+  - `wiping.tower_no_sparse_support_wipe_width`：float，默认 1.6mm，范围 0.4~10；U 型擦料面横向宽度。
+  - `wiping.tower_no_sparse_support_line_spacing`：float，默认 0.38mm，范围 0.1~2；阳台并排臂与 U 型折返线距。
+  - `wiping.tower_no_sparse_support_extrude_scale`：float，默认 1.0，范围 0.2~5；乘在自动支撑挤出 E/mm 上的倍率。
+  - `wiping.tower_no_sparse_support_skip_tower`：bool，默认 false；小面积涂胶不打塔，跳过该层塔片改在支撑擦料台擦。
+  - `wiping.tower_no_sparse_support_skip_tower_seconds`：float，默认 5.0s，范围 0~120；涂胶估算时长低于此值才跳过（0 不跳过）。
+  - `wiping.tower_no_sparse_support_skip_retract_mode`：`follow`（默认，沿用模型支撑接近段配平小回抽）/ `custom`。
+  - `wiping.tower_no_sparse_support_skip_retract`：float，默认 0.5mm，范围 0~5；custom 模式回抽量。
+  - `wiping.tower_no_sparse_support_skip_prime`：float，默认 1.0mm，范围 0~10；custom 模式回补量。
   - `wiping.tower_no_sparse_support_min_height`：float，默认 20.0mm，范围 0~100。
+- 顺序与写入口径（`support_machine.rs`）：塔块区间（`;Prepare for next tower` / `;Tower_Layer_Gcode*` 到 `;Leaving Wiping Tower`）内的 Support 与刚离塔、`; update layer progress` 之前的恢复 FEATURE 都不消耗台阶/擦料台计划；台阶与擦料台只在该层真正的模型 Support 接近段改写，顺序固定为「塔片 → 离塔（离塔擦料）→ 模型支撑处小阳台/擦料台 → 原支撑落点」。
+- 回抽配对：只沿用模型支撑接近段自身、进出相等且 ≤2mm 的小回抽对；否则回退机器回抽/前推量。小阳台/擦料台起点不再借用塔接近段的 6.5mm 回抽/回补。
+- 线宽由喷嘴直径派生（`nozzle*1.05`，0.4 喷嘴约 0.42mm），线距/擦料宽度走参数；自动挤出基线取该层支撑 E/mm 中位数再乘挤出倍率。
+- 小面积涂胶不打塔（只作用于无稀疏压缩塔的保留层）：`plan_compact_schedule` 在 `;MKP_BEGIN paint`→`;MKP_END paint` 之间按每行运动长度 / F 进给 + G4 等待（P 毫秒 / S 秒）估算涂胶秒数；该层有支撑特征且 0 < 估算秒数 < 阈值时跳过该层塔片（`CompactLayer.short_glue_skip`，不出塔片也不回塔擦嘴），`support_wipe` 为它规划支撑擦料台（U/I 形状同擦料线，回抽/回补按 follow/custom），在模型 Support 接近段插入；其它层塔高/碰撞口径不变。
 - 原 `wiping.tower_no_sparse_support_wipe_pick`（「离塔回擦选点方式」）参数暂保留在参数页/预设里
   兼容老预设，当前小阳台规划不读取它（选点改为按边界平缓度与支撑连续性自动挑）。
 - 开启后：
@@ -339,3 +354,17 @@ OrcaSlicer 的 Extruder Clearance。
   226162–226173 等 182 个保留层）：修复后塔内不再出现 `Z135.5` 这类模型层高；
   擦嘴后抬升按压缩塔顶 + 安全余量（约 33.8）、斜肋/护套 Safe Z 按压缩片高 + 安全余量（约 34.0）；
   `;Leaving Wiping Tower` 仍保留模型层高 + 安全余量（135.5，跨回模型所必需）。
+- 顺序/速度/形状/跳过塔改造（2026-12-22，真机 `51968.14_20261222_112819.gcode`）：
+  - 原因核实：旧实现把第 22 层擦料塔自己的 `; FEATURE: Support` 当成模型支撑接近段，
+    在去塔前插入小阳台并复用了塔接近段 6.5mm 回抽/回补（20627–20642）。
+  - 定向验证：`cargo test -p mkpse-postprocess --lib` 570 passed（新增/更新：
+    `support_machine` 9 passed 含塔内 Support 跳过、顺序在离塔之后、0.4 配平对、自定义 0.5/1.0 跳过塔擦料台、
+    U 型 9 段蛇形折线；`support_wipe` 13 passed 含 U 型宽度/线距蛇形、挤出倍率、长度 0 退化、短涂胶层转擦料台、
+    线宽随喷嘴与 0~10 长度范围；`compact_tower::schedule` 2 passed 含按进给与等待估时、开关/支撑门槛）。
+  - `cargo test -p mkpse-postprocess --test compact_tower` 19 passed；
+    `pipeline_compact_tower` 17 passed（新增 `short_glue_skips_tower_slice_and_prints_serpentine_pad`）；
+    `pipeline_tower_ask` 10 passed；`pipeline` / `glue_refill` / `golden_g2` 通过。
+  - `cargo test -p mkpse-preset` 全绿（`--lib` 87 passed，含新参数默认值/范围/枚举）；
+    `npm run presets -- generate --all` 重写 9 份预设与交付快照，`presets diff` 0 差异；
+    `check-catalog-compat`、`check-file-truth`、`check-artifact-boundary`、`check-data-spaces` 通过；
+    `presets verify` 仅提示「已生成未发布」（按约定不执行正式发布）。

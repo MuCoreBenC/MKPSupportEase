@@ -450,6 +450,8 @@ struct Ctx<'a> {
     balcony_steps: HashMap<i64, Vec<support_wipe::BalconyStep>>,
     /// 离塔回擦计划：按离塔层 z（[`support_wipe::z_key`]）查顶层回擦段。
     balcony_wipes: HashMap<i64, support_wipe::WipeSegment>,
+    /// 小面积跳过塔片的擦料台计划：按层 z 查擦料段。
+    balcony_pads: HashMap<i64, support_wipe::PadSegment>,
 
     /// 切片器原文当前生效的 `; FEATURE:` 名（MKP 自己写的塔块 `Inner wall` 不进这里）。
     ///
@@ -556,8 +558,16 @@ impl<'a> Ctx<'a> {
         )
     }
 
+    /// 当前层是否因涂胶时长过短而跳过塔片/塔上擦嘴。
+    fn is_short_glue_skip_layer(&self) -> bool {
+        self.compact
+            .and_then(|s| s.layer(self.layer_seq))
+            .is_some_and(|l| l.short_glue_skip)
+    }
+
     /// `handlePrepareNextTower`（pass2.go:447）。
     fn handle_prepare_next_tower(&mut self) -> Result<(), PostprocError> {
+        let skip_tower = self.is_short_glue_skip_layer();
         self.remove_g3_flag = true;
         self.more_extrude_flag = true;
         self.after_swap = true;
@@ -628,7 +638,20 @@ impl<'a> Ctx<'a> {
             }
         }
 
-        if self.ir_data.tower.use_towers {
+        if self.ir_data.tower.use_towers && skip_tower {
+            // 小面积涂胶不打塔：这一层不出塔片也不回塔上擦嘴；
+            // 换笔后的补料仍要落盘（塔路径默认由下面塔块写），喷嘴不回抽大料。
+            if self.pen_change_flag {
+                if !crate::postproc::pass1::custom_unmount_gcode_has_extrude(self.ir_data) {
+                    self.write_line(&format!(
+                        "G1 E{} F{}",
+                        format_e(self.ir_data.gcode.mkp_extrude),
+                        format_speed(self.ir_data.gcode.mkp_extrude_speed * MM_PER_MINUTE)
+                    ));
+                }
+                self.pen_change_flag = false;
+            }
+        } else if self.ir_data.tower.use_towers {
             self.write_line(&format!(
                 "G1 F{}",
                 format_speed(self.ir_data.tower.travel_speed * MM_PER_MINUTE)
@@ -884,7 +907,7 @@ pub fn second_pass_with_schedule(
         ir_data.machine.nozzle_diameter,
         ir_data.machine.first_layer_height,
     );
-    let (balcony_steps, balcony_wipes) =
+    let (balcony_steps, balcony_wipes, balcony_pads) =
         if let Some(schedule) = compact.filter(|_| ir_data.tower.no_sparse_support_purge) {
             let printable =
                 crate::postproc::compact_tower::clearance::printable_of(&pass1_lines, ir_data);
@@ -893,11 +916,14 @@ pub fn second_pass_with_schedule(
                 schedule,
                 &printable,
                 &tower_bbox,
-                &support_wipe::SupportParams::from_tower(&ir_data.tower),
+                &support_wipe::SupportParams::from_tower(
+                    &ir_data.tower,
+                    ir_data.machine.nozzle_diameter,
+                ),
             );
-            (plan.steps_by_layer, plan.wipes_by_layer)
+            (plan.steps_by_layer, plan.wipes_by_layer, plan.pads_by_layer)
         } else {
-            (HashMap::new(), HashMap::new())
+            (HashMap::new(), HashMap::new(), HashMap::new())
         };
 
     // 预扫描：涂胶事件标记 + 全部涂胶层顶 + 按层收集未来碰撞墙体
@@ -1034,6 +1060,7 @@ pub fn second_pass_with_schedule(
         future_collision_layers,
         balcony_steps,
         balcony_wipes,
+        balcony_pads,
     };
     // 首层底盘（`first_layer_tower_flag` 那一块）打到的 Z 就是塔的起点。
     ctx.nominal_tower_height = ctx.ir_data.machine.first_layer_height;
@@ -2257,21 +2284,36 @@ pub fn second_pass_with_schedule(
 
     let tower_height = ctx.last_tower_z;
     let travel_f = ctx.ir_data.machine.travel_speed * MM_PER_MINUTE;
-    let print_f = if ctx.ir_data.machine.support_interface_speed > 0.0 {
-        ctx.ir_data.machine.support_interface_speed * MM_PER_MINUTE
-    } else {
-        ctx.ir_data.wiping.tower_print_speed * MM_PER_MINUTE
+    let speed_mm_min = |v: f64| {
+        let s = if v > 0.0 { v } else { 30.0 };
+        s * MM_PER_MINUTE
     };
     let style = support_machine::Style {
         travel_f,
-        print_f,
+        balcony_f: speed_mm_min(ctx.ir_data.tower.no_sparse_support_balcony_speed),
+        wipe_f: speed_mm_min(ctx.ir_data.tower.no_sparse_support_wipe_speed),
         safe_z_offset: ctx.ir_data.tower.safe_z_offset,
+        line_spacing: if ctx.ir_data.tower.no_sparse_support_line_spacing > 0.0 {
+            ctx.ir_data
+                .tower
+                .no_sparse_support_line_spacing
+                .clamp(0.1, 2.0)
+        } else {
+            0.38
+        },
+        retract_len: ctx.ir_data.machine.retract_length.max(0.05),
+        prime_len: if ctx.ir_data.tower.return_prime > 0.0 {
+            ctx.ir_data.tower.return_prime
+        } else {
+            0.4
+        },
     };
     let mut lines = std::mem::take(&mut ctx.sink.lines);
     if ctx.compact.is_some() && ctx.ir_data.tower.no_sparse_support_purge {
         let steps = std::mem::take(&mut ctx.balcony_steps);
         let wipes = std::mem::take(&mut ctx.balcony_wipes);
-        lines = support_machine::rewrite(lines, steps, wipes, &style);
+        let pads = std::mem::take(&mut ctx.balcony_pads);
+        lines = support_machine::rewrite(lines, steps, wipes, pads, &style);
     }
     Ok(Pass2Output {
         lines,
