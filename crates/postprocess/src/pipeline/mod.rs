@@ -418,9 +418,9 @@ pub fn process_with_ir(
 }
 
 /// 统一擦料塔事务问句入口（单回调）。
-pub fn process_with_ir_with_tower_txn<'a>(
+pub fn process_with_ir_with_tower_txn(
     request: IrProcessRequest,
-    ask: Option<&'a mut dyn crate::postproc::tower_txn::TowerTxnAsk>,
+    ask: Option<&mut dyn crate::postproc::tower_txn::TowerTxnAsk>,
     sink: &mut dyn ProgressSink,
     cancel: &CancelToken,
 ) -> Result<ProcessResult, PostprocError> {
@@ -468,9 +468,9 @@ pub fn process_with_ir_with_tower_asks<'a>(
 }
 
 /// 同 [`process_with_ir`]，但打印时间估算延后（这一趟不算）。
-pub fn process_with_ir_deferred_print_time_with_tower_txn<'a>(
+pub fn process_with_ir_deferred_print_time_with_tower_txn(
     request: IrProcessRequest,
-    ask: Option<&'a mut dyn crate::postproc::tower_txn::TowerTxnAsk>,
+    ask: Option<&mut dyn crate::postproc::tower_txn::TowerTxnAsk>,
     sink: &mut dyn ProgressSink,
     cancel: &CancelToken,
 ) -> Result<ProcessResult, PostprocError> {

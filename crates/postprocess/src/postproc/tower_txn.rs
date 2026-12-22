@@ -503,7 +503,7 @@ fn execute_compact(
                     Some(&rel),
                 ));
             }
-            if let Some(a) = ask.as_deref_mut() {
+            if let Some(a) = ask {
                 a.verified(None);
             }
             let dx = moved[0] - current[0];
@@ -565,7 +565,7 @@ struct LegacyOutcome {
 
 fn execute_legacy(
     content: &[String],
-    pass1_lines: &mut Vec<String>,
+    pass1_lines: &mut [String],
     ir: &mut Ir,
     mut ask: Option<&mut dyn TowerTxnAsk>,
     cancel: &CancelToken,
@@ -693,7 +693,7 @@ fn execute_legacy(
                     facts: Box::new(after_facts),
                 });
             }
-            if let Some(a) = ask.as_deref_mut() {
+            if let Some(a) = ask {
                 a.verified(None);
             }
             let dx = moved[0] - current[0];
@@ -712,10 +712,7 @@ fn execute_legacy(
                 verified: Some(true),
                 before: Some(collision_meta.clone()),
             };
-            let mut ok_meta = collision_meta;
-            ok_meta.candidate = Some(moved);
             // 成功趟没有当前碰撞；碰前事实留在 relocation.before。
-            let _ = ok_meta;
             record.collision = None;
             record.relocation = Some(rel);
             Ok(LegacyOutcome {
