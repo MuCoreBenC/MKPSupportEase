@@ -597,6 +597,7 @@ fn staging_tag(version: &str) -> String {
     platforms::staging_tag_of(version)
 }
 
+#[allow(clippy::too_many_arguments)] // 刷新状态要的上下文（目标/仓/版本/通道/声明平台/基底/快照/状态）都是不可省的
 fn refresh(
     t: &staging::Targets<'_>,
     git: &Git,

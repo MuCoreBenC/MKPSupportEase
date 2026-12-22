@@ -95,7 +95,6 @@ pub fn sign_manifest(text: &str) -> Result<String, AppError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ed25519_dalek::Signer as _;
 
     /// 空 seed / 格式坏如实报错、不兜底（直连纯函数，不碰进程环境变量）。
     #[test]

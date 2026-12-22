@@ -591,7 +591,7 @@ mod tests {
                     .cloned()
                     .collect(),
             );
-            snap.main_by_platform.insert((*p).id.to_owned(), info);
+            snap.main_by_platform.insert(p.id.to_owned(), info);
         }
     }
 
