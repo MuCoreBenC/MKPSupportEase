@@ -70,7 +70,12 @@ export function judgePresetRelease(tagBookText, catalogText, opts = {}) {
 
   const releases = Array.isArray(catalog.assetReleases) ? catalog.assetReleases : []
   const releaseTags = releases.map((r) => r.tag).filter(Boolean)
-  out.push(['目录 Tag 唯一', new Set(releaseTags).size === releaseTags.length])
+  /* 一个预设批次 tag 下本来就有多份资产（每份一个 assetKey），tag 重复是正常形状；
+   * 真正要防的是「同一 (tag, assetKey) 被写两遍」—— 那才是目录被生成坏了。 */
+  const identities = releases
+    .filter((r) => r.tag)
+    .map((r) => `${r.tag}\u0000${r.assetKey ?? ''}`)
+  out.push(['目录资产身份唯一', new Set(identities).size === identities.length])
   out.push(['目录有正式 Tag', releaseTags.length > 0 || opts.allowEmpty === true])
 
   for (const r of releases) {

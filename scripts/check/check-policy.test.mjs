@@ -393,6 +393,26 @@ test('预设发布闸：普通同步允许目录领先账本；正式发布（st
   const broken = judgePresetRelease(brokenBook, catalog, { catalogDigest: 'aaa', strict: false, allowEmpty: true })
   assert.ok(broken.some(([name, ok]) => name === '账本摘要与最新条目一致' && !ok))
 
+  /* 一个批次 tag 下多份资产是正常形状；同一 (tag, assetKey) 重复才算坏档 */
+  const multiAsset = JSON.stringify({
+    catalogSchema: 1,
+    assetReleases: [
+      { tag: 'preset-v1', sha256: 'x', assetKey: 'A1/STANDARD' },
+      { tag: 'preset-v1', sha256: 'y', assetKey: 'P1S/LITE' },
+    ],
+  })
+  const multi = judgePresetRelease(book, multiAsset, { catalogDigest: 'aaa', strict: false, allowEmpty: true })
+  assert.ok(multi.every(([, ok]) => ok), JSON.stringify(multi.filter(([, ok]) => !ok)))
+  const dupAsset = JSON.stringify({
+    catalogSchema: 1,
+    assetReleases: [
+      { tag: 'preset-v1', sha256: 'x', assetKey: 'A1/STANDARD' },
+      { tag: 'preset-v1', sha256: 'z', assetKey: 'A1/STANDARD' },
+    ],
+  })
+  const dup = judgePresetRelease(book, dupAsset, { catalogDigest: 'aaa', strict: false, allowEmpty: true })
+  assert.ok(dup.some(([name, ok]) => name === '目录资产身份唯一' && !ok))
+
   /* 资源类发布：账本只追加 resourceRevisions（不占 preset Tag），catalogHash 记该修订摘要也判同代 */
   const resourceBook = JSON.stringify({
     tagSchema: 2,

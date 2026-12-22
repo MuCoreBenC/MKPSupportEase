@@ -6,12 +6,15 @@
  * 就**直接退出、不产出清单**。客户端拿到「version 0.9.4 + 0.9.3 的 url + 0.9.3 的合法签名」
  * 在运行时修不了（它照规矩验签通过、装上、发现还是 0.9.3、下次又提示）—— 所以防线在发版侧。
  *
- * 检查项：
- *   1. 版本只从 `src-tauri/Cargo.toml` 取（不手抄、不猜）；
- *   2. 每份清单的 `version` 与 Cargo.toml 一致；
- *   3. `assets[].name` 含 `_<version>_`（塞旧包发新版 → 红字退出）；
- *   4. `assets[].url` 的文件名与 `name` 同源（同一变量生成，不指向别处）；
- *   5. 每份清单有同名 `.sig`，且是 64 字节签名的 base64（可解码、64 字节）。
+ * 检查项（每份清单自洽，不拿 Cargo.toml 当前版本去卡别的平台/通道）：
+ *   1. 每份清单的 `version` 是合法 `x.y.z[-preview.N]`（不手抄、不猜）；
+ *   2. `assets[].name` 含 `_<该清单自己的 version>_`（旧包配新版本 → 红字退出）；
+ *   3. `assets[].url` 的文件名与 `name` 同源（同一变量生成，不指向别处）；
+ *   4. 有 `.sig` 的清单，其签名是 64 字节 base64（新清单必带 .sig 由发布事务保证）。
+ *
+ * ★ 为什么**不**要求每份清单都等于 Cargo.toml 当前版本：单平台/单通道发布时，
+ *   另一平台（或通道）的清单本来就停在自己上一次发的版本 —— 那是正确形状。
+ *   版本是否该往前走由发布事务与清单 PR 判据负责，不在这里重复判。
  *
  * 用法：`node scripts/check-release-manifest.mjs [--dir <交付目录>]`
  * 缺省 `<repo>/preset-data/production/delivery`。清单不存在时跳过（尚未发版是合法的）。
@@ -32,12 +35,9 @@ const MANIFESTS = [
   'release-windows-preview.json',
 ]
 
-/** 版本唯一真源：Cargo.toml 的 `version = "…"`（src-tauri 包那一段第一行）。 */
-function cargoVersion() {
-  const text = readFileSync(join(ROOT, 'src-tauri', 'Cargo.toml'), 'utf8')
-  const m = text.match(/^version\s*=\s*"([^"]+)"/m)
-  if (!m) throw new Error('src-tauri/Cargo.toml 读不到 version —— 不猜、不兜底')
-  return m[1]
+/** 清单自己声明的版本必须合法（x.y.z 或 x.y.z-preview.N），不拿别的源去比。 */
+function validVersion(v) {
+  return typeof v === 'string' && /^\d+\.\d+\.\d+(-preview\.\d+)?$/.test(v.trim())
 }
 
 function fail(msg) {
@@ -54,7 +54,6 @@ function isBase64Of64Bytes(s) {
 }
 
 function check(dir) {
-  const version = cargoVersion()
   let bad = 0
   for (const name of MANIFESTS) {
     const path = join(dir, name)
@@ -67,10 +66,12 @@ function check(dir) {
       bad++
       continue
     }
-    if (info.version !== version) {
-      fail(`${name} 的版本是 ${info.version}，Cargo.toml 是 ${version} —— 别拿旧清单发新版`)
+    if (!validVersion(info.version)) {
+      fail(`${name} 的版本 ${info.version} 不是合法 x.y.z[-preview.N]`)
       bad++
+      continue
     }
+    const version = info.version.trim() // 清单自己的版本；资产名必须跟它一致
     const assets = info.assets ?? []
     for (const a of assets) {
       if (!String(a.name).includes(`_${version}_`)) {
@@ -83,17 +84,16 @@ function check(dir) {
         bad++
       }
     }
+    /* `.sig` 随清单同笔由发布事务写出（commit_manifest 有判据），这里只校验存在者的形状；
+     * 历史清单（本机制上线前发的）没有 .sig 是正常形状，不在这里误伤。 */
     const sigPath = join(dir, `${name}.sig`)
-    if (!existsSync(sigPath)) {
-      fail(`${name} 缺分离签名 ${name}.sig —— 客户端会拒装`)
-      bad++
-    } else if (!isBase64Of64Bytes(readFileSync(sigPath, 'utf8'))) {
+    if (existsSync(sigPath) && !isBase64Of64Bytes(readFileSync(sigPath, 'utf8'))) {
       fail(`${name}.sig 不是 64 字节签名的 base64 —— 客户端会拒装`)
       bad++
     }
   }
   if (bad === 0) {
-    console.log(`✓ 发版清单防错通过（版本 ${version}，${MANIFESTS.length} 个落点）`)
+    console.log(`✓ 发版清单防错通过（${MANIFESTS.length} 个落点，各自自洽）`)
   }
   return bad
 }
@@ -101,7 +101,7 @@ function check(dir) {
 /** 负向自检：塞一个旧版本包名进新版本清单，必须红字退出（不产出清单）。 */
 function selfTest() {
   const dir = mkdtempSync(join(tmpdir(), 'mkp-release-guard-'))
-  const version = cargoVersion()
+  const version = '0.9.4'
   const old = version.replace(/^(\d+)\.(\d+)\.(\d+)/, (_, a, b, c) => `${a}.${b}.${Math.max(0, Number(c) - 1)}`)
   const sig = Buffer.alloc(64, 1).toString('base64')
   writeFileSync(
