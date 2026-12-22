@@ -28,7 +28,13 @@
  *   **逐项退一项、整批退整段**（都走同一个 `onRevert`，见下面 `wholeEntry`）。
  */
 
-import { useEffect, useRef, useState } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type HTMLAttributes,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react'
 import Icon from '../shell/icons'
 import ui from '../ui/ui.module.css'
 import { useText, useT, type StringKey, type Text } from '../../i18n'
@@ -37,7 +43,8 @@ import Drawer from '../shared/Drawer'
 import type { DrawerWidth } from '../shared/useDrawerWidth'
 /* 「进入编辑模式」那颗按钮说的就是外面同一句话（三个模态框 + 这里共用一个源） */
 import { EDIT_TEXT } from '../presets/presetTree'
-import type { HistoryEntry, HistoryGroup } from './useParams'
+import type { HistoryEntry, HistoryGroup, HistoryItem } from './useParams'
+import { firstLocatableItem } from './historyLocate'
 import s from './HistoryDrawer.module.css'
 
 /**
@@ -126,6 +133,10 @@ interface Props {
    * 前端做二次确认：点一下变成「确认清空？」，再点才真清，3 秒不点自动复原。
    */
   onClearHistory?: () => void
+  /** 点击历史条目定位到参数页对应参数行（不传则不响应定位） */
+  onLocate?: (item: HistoryItem) => void
+  /** 该参数 key 在当前机型/版本里是否有落点（找不到的行不可点击定位） */
+  canLocate?: (key: string) => boolean
 }
 
 const STATE_TEXT: Record<HistoryEntry['state'], StringKey> = {
@@ -171,6 +182,8 @@ export default function HistoryDrawer({
   onEnterEdit,
   readonly = false,
   onClearHistory,
+  onLocate,
+  canLocate,
 }: Props) {
   const tr = useT()
   /** 整批那一屏**展开了哪几段**（一段一个键：`draft` / `b<N>`）。只是这一屏的看法定 */
@@ -215,6 +228,35 @@ export default function HistoryDrawer({
     return { ctx, line }
   }
 
+  /** 一条记录当前能不能定位到参数页（按钮 / 折叠箭头除外，整行点击触发） */
+  const locateAttrs = (
+    entry: HistoryEntry,
+  ): { locatable: boolean; props: HTMLAttributes<HTMLElement> } => {
+    const target =
+      onLocate === undefined || canLocate === undefined
+        ? null
+        : firstLocatableItem(entry, canLocate)
+    if (target === null || onLocate === undefined) {
+      return { locatable: false, props: {} }
+    }
+    return {
+      locatable: true,
+      props: {
+        role: 'button',
+        tabIndex: 0,
+        'aria-label': tr('params.history.locateAria', { label: target.label }),
+        onClick: () => onLocate(target),
+        onKeyDown: (ev: ReactKeyboardEvent<HTMLElement>) => {
+          if (ev.target !== ev.currentTarget) return
+          if (ev.key === 'Enter' || ev.key === ' ') {
+            ev.preventDefault()
+            onLocate(target)
+          }
+        },
+      },
+    }
+  }
+
   /** 一行的**内容**（不含外层 `li`）—— 整批那一屏的行要被 `<li>` 包两层（行 + 展开的明细） */
   const rowInner = (
     entry: HistoryEntry,
@@ -236,7 +278,10 @@ export default function HistoryDrawer({
                 ? tr('params.history.collapse', { label: caret.label })
                 : tr('params.history.expand', { label: caret.label })
             }
-            onClick={caret.onToggle}
+            onClick={(ev) => {
+              ev.stopPropagation()
+              caret.onToggle()
+            }}
           >
             <Icon name="chevronDown" size={12} className={ui.disclosureCaret} data-on={caret.open} />
           </button>
@@ -260,7 +305,14 @@ export default function HistoryDrawer({
           {tr(STATE_TEXT[entry.state])}
         </span>
         {entry.state !== 'undone' && !readonly && (
-          <button type="button" className={s.revert} onClick={() => onRevert(entry)}>
+          <button
+            type="button"
+            className={s.revert}
+            onClick={(ev) => {
+              ev.stopPropagation()
+              onRevert(entry)
+            }}
+          >
             {tr('params.history.revert')}
           </button>
         )}
@@ -268,12 +320,19 @@ export default function HistoryDrawer({
     )
   }
 
-  /** 逐项那一屏的行：一项一行，行上「还原」退这一项 */
-  const itemRow = (entry: HistoryEntry) => (
-    <li key={entry.id} className={entry.state === 'undone' ? s.itemOff : s.item}>
-      {rowInner(entry)}
-    </li>
-  )
+  /** 逐项那一屏的行：一项一行，行上「还原」退这一项；整行可点击定位 */
+  const itemRow = (entry: HistoryEntry) => {
+    const loc = locateAttrs(entry)
+    return (
+      <li
+        key={entry.id}
+        className={`${entry.state === 'undone' ? s.itemOff : s.item}${loc.locatable ? ` ${s.locatable}` : ''}`}
+        {...loc.props}
+      >
+        {rowInner(entry)}
+      </li>
+    )
+  }
 
   /*
    * **整批那一屏：一段合成一条 entry**（2026-10-17 作者口径）。
@@ -304,9 +363,13 @@ export default function HistoryDrawer({
     const openBatch = openBatches.has(key)
     const entry = wholeEntry(g)
     const { line } = describe(entry)
+    const loc = locateAttrs(entry)
     return (
       <li key={key} className={s.block}>
-        <div className={s.item}>
+        <div
+          className={`${s.item}${loc.locatable ? ` ${s.locatable}` : ''}`}
+          {...loc.props}
+        >
           {rowInner(
             entry,
             g.title,
@@ -319,20 +382,27 @@ export default function HistoryDrawer({
         </div>
         {openBatch && (
           <ul className={s.subList}>
-            {g.items.map((e, i) => (
-              <li key={e.id} className={`${e.state === 'undone' ? s.itemOff : s.item} ${s.subItem}`}>
-                {rowInner(
-                  e,
-                  undefined,
-                  undefined,
-                  /*
-                   * 段内子项的号 = **段号-段内序号**（2026-10-17 作者：「能不能用 1-1 这种」）——
-                   * 跨段连续的 `#4 #5` 读不出"它在哪一段"，`2-1` 一眼就读出来。
-                   */
-                  `${g.batch === null ? tr('params.history.draftShort') : g.batch}-${i + 1}`,
-                )}
-              </li>
-            ))}
+            {g.items.map((e, i) => {
+              const subLoc = locateAttrs(e)
+              return (
+                <li
+                  key={e.id}
+                  className={`${e.state === 'undone' ? s.itemOff : s.item} ${s.subItem}${subLoc.locatable ? ` ${s.locatable}` : ''}`}
+                  {...subLoc.props}
+                >
+                  {rowInner(
+                    e,
+                    undefined,
+                    undefined,
+                    /*
+                     * 段内子项的号 = **段号-段内序号**（2026-10-17 作者：「能不能用 1-1 这种」）——
+                     * 跨段连续的 `#4 #5` 读不出"它在哪一段"，`2-1` 一眼就读出来。
+                     */
+                    `${g.batch === null ? tr('params.history.draftShort') : g.batch}-${i + 1}`,
+                  )}
+                </li>
+              )
+            })}
           </ul>
         )}
       </li>

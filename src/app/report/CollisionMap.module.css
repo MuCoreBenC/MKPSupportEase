@@ -114,12 +114,21 @@
 }
 
 /* 塔的**目标位置**虚框（挪塔那一屏）：虚线灰、比判据框轻 —— 它是"将会在哪"，不是"现在在哪" */
+/* 预设/原本塔位的虚线方框（此前误用未定义的 `--ink-2` ⇒ 一直不显示，改回有效色） */
 .ghost {
   fill: none;
-  stroke: var(--ink-2);
+  stroke: var(--text-2);
   stroke-width: 1.5;
   stroke-dasharray: 4 3;
-  opacity: 0.6;
+  opacity: 0.75;
+  vector-effect: non-scaling-stroke;
+}
+
+/* 细实线箭头（线 + 三角镞，与无稀疏层俯视图 `.relocArrow` 同口径） */
+.fineArrow {
+  fill: var(--text-1);
+  stroke: var(--text-1);
+  stroke-width: 1.4px;
   vector-effect: non-scaling-stroke;
 }
 

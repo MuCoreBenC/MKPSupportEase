@@ -7,6 +7,7 @@ import {
   syncMoreRow,
   syncUndecidedCount,
   syncZeroPendingWaiting,
+  unlockedAddedKeys,
 } from './syncNotice'
 
 describe('syncDismissKey —— 忽略键按预设身份隔离', () => {
@@ -70,6 +71,31 @@ describe('syncUndecidedCount —— settle 不占待处理名额', () => {
     { pending: 1, decided: 2, want: 0 },
   ])('pending=$pending decided=$decided ⇒ $want', ({ pending, decided, want }) => {
     expect(syncUndecidedCount(pending, decided)).toBe(want)
+  })
+})
+
+describe('unlockedAddedKeys —— 云端更新新增字段的可编辑判据', () => {
+  const added = ['wiping.sparse_layer_off', 'wiping.another_new_field']
+
+  it('更新还没在草稿里生效 ⇒ 锁定（空集）', () => {
+    expect(unlockedAddedKeys(added, 0, false).size).toBe(0)
+  })
+
+  it('已选云端更新（syncDirty > 0）⇒ 解锁本次新增字段', () => {
+    const keys = unlockedAddedKeys(added, 3, false)
+    expect([...keys]).toEqual(added)
+  })
+
+  it('0 项待处理的更新本版（settle）⇒ 解锁本次新增字段', () => {
+    const keys = unlockedAddedKeys(added, 0, true)
+    expect(keys.size).toBe(2)
+    expect(keys.has('wiping.sparse_layer_off')).toBe(true)
+  })
+
+  it('没有新增字段 / 未传 ⇒ 空集', () => {
+    expect(unlockedAddedKeys([], 3, false).size).toBe(0)
+    expect(unlockedAddedKeys(undefined, 3, false).size).toBe(0)
+    expect(unlockedAddedKeys(null, 0, true).size).toBe(0)
   })
 })
 

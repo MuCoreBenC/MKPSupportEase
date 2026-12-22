@@ -309,4 +309,7 @@ pub struct CompactTowerRelocation {
     pub moved_mm: f64,
     pub verified: Option<bool>,
     pub before: Option<CompactTowerCollisionFacts>,
+    /// 当时搜到的安全候选（即使没挪，如超时/用户选自己挪，界面也要显示"建议塔位"）。
+    #[serde(default)]
+    pub candidate: Option<[f64; 2]>,
 }

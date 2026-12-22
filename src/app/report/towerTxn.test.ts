@@ -3,7 +3,9 @@ import type { CompactTowerRecord, TowerTxnRecord } from '../../api'
 import {
   adaptReportDetail,
   compactRecordOfTxn,
+  compactRelocatePairOf,
   profileFamilyOfFacts,
+  shiftedCompactFacts,
   txnFromCompactRecord,
   txnFromLegacy,
   towerTxnViewOf,
@@ -130,5 +132,90 @@ describe('towerTxn 统一适配', () => {
     } as never)
     expect(adapted.collision).toBeNull()
     expect(adapted.noSparseTower).not.toBeNull()
+  })
+
+  it('挪塔双图事实：有 finalFacts 直接用，没有时按位移派生干净挪后图', () => {
+    const before = txnFromCompactRecord(oldRecord)
+    const finalFacts = {
+      ...compactFacts,
+      towerBbox: { xMin: 110, xMax: 130, yMin: 10, yMax: 30 },
+      offenders: [],
+      conflictPoints: [],
+    }
+    const withFinal: TowerTxnRecord = {
+      ...before,
+      compression: true,
+      finalFacts: finalFacts as never,
+      relocation: {
+        choice: 'auto',
+        from: [10, 10],
+        to: [110, 10],
+        movedMm: 100,
+        verified: true,
+        before: null,
+      },
+    }
+    const pairFinal = compactRelocatePairOf(towerTxnViewOf({ towerTxn: withFinal })!)
+    expect(pairFinal?.before).toEqual(compactFacts)
+    expect(pairFinal?.after?.towerBbox).toEqual(finalFacts.towerBbox)
+
+    const withoutFinal: TowerTxnRecord = {
+      ...before,
+      compression: true,
+      finalFacts: null,
+      relocation: {
+        choice: 'auto',
+        from: [10, 10],
+        to: [110, 40],
+        movedMm: 103.1,
+        verified: true,
+        before: null,
+      },
+    }
+    const pairDerived = compactRelocatePairOf(towerTxnViewOf({ towerTxn: withoutFinal })!)
+    expect(pairDerived?.before).toEqual(compactFacts)
+    expect(pairDerived?.after?.towerBbox).toEqual({ xMin: 110, xMax: 130, yMin: 40, yMax: 60 })
+    expect(pairDerived?.after?.headLayers?.[0]?.sweep).toEqual({
+      xMin: 100,
+      xMax: 356,
+      yMin: 30,
+      yMax: 286,
+    })
+    expect(pairDerived?.after?.offenders).toEqual([])
+  })
+
+  it('超时未选的旧压缩记录也保留候选与当前塔位，不退回 [0,0]', () => {
+    const old: CompactTowerRecord = {
+      ...oldRecord,
+      relocation: {
+        choice: 'timeout',
+        from: [68, 27],
+        to: null,
+        movedMm: 0,
+        verified: null,
+        before: compactFacts as never,
+        candidate: [25.5, 48.6],
+      },
+    }
+    const view = towerTxnViewOf({ noSparseTower: old })
+    expect(view?.candidate).toEqual([25.5, 48.6])
+    expect(view?.current).toEqual([68, 27])
+    expect(view?.record.collision?.candidate).toEqual([25.5, 48.6])
+    expect(view?.record.collision?.current).toEqual([68, 27])
+    expect(view?.relocationRecord?.choice).toBe('timeout')
+  })
+
+  it('平移压缩塔事实：塔与净空轮廓跟着走，模型不动，旧碰撞红区清空', () => {
+    const src = {
+      ...compactFacts,
+      offenders: [{ part: 'toolhead', outline: [[1, 2]] }],
+      conflictPoints: [[3, 4]],
+      modelPolygons: [[[5, 6], [7, 8]]],
+    } as unknown as Parameters<typeof shiftedCompactFacts>[0]
+    const moved = shiftedCompactFacts(src, 20, -10)
+    expect(moved.towerBbox).toEqual({ xMin: 30, xMax: 50, yMin: 0, yMax: 20 })
+    expect(moved.offenders).toEqual([])
+    expect(moved.conflictPoints).toEqual([])
+    expect(moved.modelPolygons).toEqual([[[5, 6], [7, 8]]])
   })
 })

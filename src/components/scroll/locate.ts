@@ -51,6 +51,8 @@ const FADE_IN_MS = 160
 const FADE_OUT_MS = 620
 /** 一次高亮从淡入到淡完的总时长（跟随类覆盖层按它同步收场） */
 export const LOCATE_TOTAL_MS = FADE_IN_MS + HOLD_MS + FADE_OUT_MS
+/** 切到另一处定位时，上一条绿底快速渐隐的时长 */
+const QUICK_FADE_MS = 220
 /** 停留期间的呼吸次数（每拍 3 秒：亮 → 收 → 亮，平滑缓动） */
 const BREATH_CYCLES = 5
 /** 呼吸谷底保留的绿底强度（0 = 完全退回原底色，1 = 不呼吸） */
@@ -65,6 +67,18 @@ const FALLBACK_GREEN = 'rgb(32 178 90 / 20%)'
 
 /** 同一元素上一次没演完的高亮（连着定位两下时先叫停） */
 const RUNNING = new WeakMap<HTMLElement, () => void>()
+
+/** 叫停函数：默认立即收场；`fadeOut` 做快速渐隐（切到另一条定位时用） */
+type PaintStop = (() => void) & { fadeOut: () => void }
+
+/** 当前正在铺绿底的定位目标（新定位开始时让上一条快速渐隐） */
+let activeLocate: { el: HTMLElement; fadeOut: () => void } | null = null
+
+function fadeActiveLocate(): void {
+  const cur = activeLocate
+  activeLocate = null
+  cur?.fadeOut()
+}
 
 /** 这一档主题里"淡绿底"的真值（读目标元素自己的计算值，主题挂在哪一层都对） */
 function greenOf(el: HTMLElement): string {
@@ -121,9 +135,9 @@ export function highlightElement(
  * 给目标元素铺一层绿底：淡入 → 停留（默认呼吸起伏） → 淡出 → 还给 CSS。
  *
  * 没有 `element.animate`（极老 WebView）时退回"挂上、到点摘掉"，一样是背景色，
- * 一样不画圈。两条路都返回叫停函数。
+ * 一样不画圈。两条路都返回叫停函数；`fadeOut` 从当前背景色快速渐隐回原底色。
  */
-function paint(el: HTMLElement, holdMs: number, breathe: boolean): () => void {
+function paint(el: HTMLElement, holdMs: number, breathe: boolean): PaintStop {
   RUNNING.get(el)?.()
   const green = greenOf(el)
   /* 起止都用这一行**本来的**背景色：悬停 / 置顶 / 选中那些行底色在第一帧和收场
@@ -132,15 +146,16 @@ function paint(el: HTMLElement, holdMs: number, breathe: boolean): () => void {
 
   if (typeof el.animate !== 'function') {
     el.style.backgroundColor = green
-    const t = window.setTimeout(() => {
-      el.style.backgroundColor = ''
-      RUNNING.delete(el)
-    }, holdMs)
-    const stop = () => {
+    let done = false
+    const clear = () => {
+      if (done) return
+      done = true
       window.clearTimeout(t)
       el.style.backgroundColor = ''
       RUNNING.delete(el)
     }
+    const t = window.setTimeout(clear, holdMs)
+    const stop = Object.assign(clear, { fadeOut: clear })
     RUNNING.set(el, stop)
     return stop
   }
@@ -178,15 +193,55 @@ function paint(el: HTMLElement, holdMs: number, breathe: boolean): () => void {
   }
   frames.push({ backgroundColor: base, offset: 1 })
   const anim = el.animate(frames, { duration: total, easing: 'linear' })
-  const stop = () => {
-    anim.cancel()
-    RUNNING.delete(el)
+  let settled = false
+  const cleanup = () => {
+    if (RUNNING.get(el) === stop) RUNNING.delete(el)
   }
+  const stop = Object.assign(
+    () => {
+      if (settled) return
+      settled = true
+      anim.cancel()
+      cleanup()
+    },
+    {
+      fadeOut: () => {
+        if (settled) return
+        settled = true
+        /* 当前这一帧的绿底（呼吸中的值）渐变回原底色，不硬切 */
+        const now = getComputedStyle(el).backgroundColor
+        anim.cancel()
+        if (typeof el.animate !== 'function' || now === base) {
+          cleanup()
+          return
+        }
+        const out = el.animate(
+          [
+            { backgroundColor: now },
+            { backgroundColor: base },
+          ],
+          { duration: QUICK_FADE_MS, easing: 'ease-out' },
+        )
+        const stopOut = () => {
+          out.cancel()
+          if (RUNNING.get(el) === stopOut) RUNNING.delete(el)
+        }
+        RUNNING.set(el, stopOut)
+        void out.finished.then(
+          () => {
+            if (RUNNING.get(el) === stopOut) RUNNING.delete(el)
+          },
+          () => undefined,
+        )
+      },
+    },
+  )
   RUNNING.set(el, stop)
   /* 演完把登记撤掉；被叫停时 finished 会 reject，这里一并吞掉（不是故障） */
   void anim.finished.then(
     () => {
-      if (RUNNING.get(el) === stop) RUNNING.delete(el)
+      settled = true
+      cleanup()
     },
     () => undefined,
   )
@@ -253,7 +308,10 @@ export function locateIntoView(el: HTMLElement, opts: LocateOptions = {}): () =>
   } = opts
   void _row
   let stopped = false
-  let stopFlash: () => void = () => undefined
+  let stopFlash: PaintStop = Object.assign(() => undefined, { fadeOut: () => undefined })
+
+  /* 新定位开始：上一条定位的绿底快速渐隐（滚动仍立刻开始，不互相等） */
+  fadeActiveLocate()
 
   const cancel = glideIntoView(el, {
     ...rest,
@@ -262,7 +320,10 @@ export function locateIntoView(el: HTMLElement, opts: LocateOptions = {}): () =>
     onDone: () => {
       if (stopped) return
       if (align === 'center') settle(el, SNAP_TRIES, () => !stopped)
-      if (flash) stopFlash = paint(el, holdMs, true)
+      if (flash) {
+        stopFlash = paint(el, holdMs, true)
+        activeLocate = { el, fadeOut: stopFlash.fadeOut }
+      }
       onDone?.()
     },
   })
@@ -271,7 +332,8 @@ export function locateIntoView(el: HTMLElement, opts: LocateOptions = {}): () =>
     if (stopped) return
     stopped = true
     cancel()
-    stopFlash()
+    if (activeLocate?.el === el) activeLocate = null
+    stopFlash.fadeOut()
   }
 }
 

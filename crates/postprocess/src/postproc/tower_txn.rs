@@ -140,8 +140,14 @@ impl TowerTxnRecord {
                 mode: "compact".to_string(),
                 compact: Some(c.clone()),
                 legacy: None,
-                candidate: None,
-                current: [0.0, 0.0],
+                /* 挪塔当时搜到的候选与当前塔位：超时/选自己挪时也要画得出"建议塔位"，
+                且「当前」不许退回 [0,0]（见 `from_compact` 的调用方） */
+                candidate: old.relocation.as_ref().and_then(|r| r.candidate),
+                current: old
+                    .relocation
+                    .as_ref()
+                    .map(|r| r.from)
+                    .unwrap_or([c.tower_bbox.x_min, c.tower_bbox.y_min]),
                 tower_height: old.compacted_top_z,
                 conflict_count: c.worst.cell_count as i64,
             }),
@@ -155,7 +161,7 @@ impl TowerTxnRecord {
                     mode: "compact".to_string(),
                     compact: Some(c.clone()),
                     legacy: None,
-                    candidate: None,
+                    candidate: r.candidate,
                     current: r.from,
                     tower_height: old.compacted_top_z,
                     conflict_count: 0,
@@ -198,6 +204,11 @@ impl TowerTxnRecord {
                 moved_mm: r.moved_mm,
                 verified: r.verified,
                 before: r.before.as_ref().and_then(|b| b.compact.clone()),
+                candidate: self
+                    .collision
+                    .as_ref()
+                    .and_then(|c| c.candidate)
+                    .or_else(|| r.before.as_ref().and_then(|b| b.candidate)),
             }),
             skipped_tower_layers: self.skipped_tower_layers,
             final_facts: self.final_facts.clone(),
@@ -796,4 +807,58 @@ pub fn printable_of_record(record: &TowerTxnRecord) -> Option<Box4> {
         .as_ref()
         .and_then(|c| c.compact.as_ref())
         .map(|c| c.printable)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn compact_facts() -> CompactTowerCollisionFacts {
+        serde_json::from_str(
+            r#"{"towerBbox":{"xMin":68.0,"xMax":102.08,"yMin":27.0,"yMax":61.08},"towerHull":[],"nozzleRing":[],"bodyRing":[],"rodBand":{"xMin":0,"xMax":256,"yMin":52,"yMax":114},"printable":{"xMin":0,"xMax":256,"yMin":0,"yMax":256},"clearance":{"nozzleConeRadius":4,"bodyRadius":73,"rodHeight":20,"rodDistance":56.5,"lidHeight":256,"nozzleHeight":4.76,"spiralReach":2,"zHop":0.4,"frontExtra":0},"worst":{"part":"toolhead","layerIndex":666,"layerZ":139.4,"towerZ":3.7,"allowedRise":20,"maxRise":132.3,"excess":112.3,"cellCount":14},"offenders":[],"modelPolygons":[],"conflictPoints":[[70,30]],"totalLayers":705,"modelMaxZ":141,"compactedTopZ":3.7,"layers":[]}"#,
+        )
+        .expect("facts JSON 合法")
+    }
+
+    #[test]
+    fn timeout_keeps_candidate_and_current_through_compact_roundtrip() {
+        let facts = compact_facts();
+        let old = CompactTowerRecord {
+            enabled: true,
+            applied: true,
+            layers_total: 705,
+            layers_retained: 180,
+            layers_skipped: 524,
+            first_layer_z: 0.2,
+            compacted_top_z: 3.7,
+            layers: vec![],
+            collision: Some(facts.clone()),
+            relocation: Some(CompactTowerRelocation {
+                choice: "timeout".to_string(),
+                from: [68.0, 27.0],
+                to: None,
+                moved_mm: 0.0,
+                verified: None,
+                before: Some(facts.clone()),
+                candidate: Some([25.5, 48.6]),
+            }),
+            ..Default::default()
+        };
+        let txn = TowerTxnRecord::from_compact(&old);
+        let col = txn.collision.as_ref().expect("带碰撞事实");
+        assert_eq!(col.candidate, Some([25.5, 48.6]));
+        assert_eq!(col.current, [68.0, 27.0]);
+        assert_eq!(
+            txn.relocation
+                .as_ref()
+                .and_then(|r| r.before.as_ref())
+                .and_then(|b| b.candidate),
+            Some([25.5, 48.6])
+        );
+        /* 再折回旧记录也不丢候选 */
+        let back = txn.to_compact_record().expect("压缩记录");
+        assert_eq!(
+            back.relocation.and_then(|r| r.candidate),
+            Some([25.5, 48.6])
+        );
+    }
 }

@@ -41,6 +41,7 @@ import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { api, errorText } from '../../api'
 import { t, useT, type StringKey, type Tr } from '../../i18n'
 import type {
+  CompactTowerCollisionFacts,
   DebugPlan,
   MaterialFacts,
   PostProcessFacts,
@@ -52,6 +53,7 @@ import type {
 import BoundaryPlate from '../report/BoundaryPlate'
 import { boundaryNumbering, moveDistanceMm } from '../report/boundaryNumbering'
 import { Btn } from '../ui/Controls'
+import UiIcon from '../../components/Icon'
 import TitlebarChip from '../components/TitlebarChip'
 import { HeadNote, Modal, NoticeHero, PageToggle } from '../../components/modal'
 import { captureMark, runMorph } from '../../components/modal/morph'
@@ -77,10 +79,10 @@ import {
 } from './progressEstimate'
 import type { ProgressEstimate, ProgressPoint } from './progressEstimate'
 import type { PostProcessRunView } from './usePostProcessRun'
-import { RelocateMaps, RelocateNote } from './RelocatePanel'
+import { CompactRelocateMaps, RelocateMaps, RelocateNote } from './RelocatePanel'
 import CompactTowerBoards from '../report/CompactTowerBoards'
-import { towerTxnViewOf } from '../report/towerTxn'
-import CompactTowerNote from './CompactTowerPanel'
+import { compactRelocatePairOf, towerTxnViewOf } from '../report/towerTxn'
+import CompactTowerNote, { CompactClearance, CompactTowerZ } from './CompactTowerPanel'
 import MaterialMismatchNote from './MaterialMismatchNote'
 import s from './PostProcessModal.module.css'
 
@@ -955,9 +957,14 @@ function BoundaryNote({
 function RelocateDoneNote({
   record,
   ok,
+  facts,
+  compactedTopZ,
   onGoSettings,
 }: {
   record: RelocationRecord | null
+  /** 压缩塔事实（已自动挪塔那一趟）：给说明页补上塔顶高度与净空四格，与问句/失败屏一致 */
+  facts?: CompactTowerCollisionFacts | null
+  compactedTopZ?: number | null
   /**
    * 这一趟最后成没成。
    *
@@ -997,31 +1004,57 @@ function RelocateDoneNote({
    * ★ 摊成"原位置 / 新位置 / 移动距离"三行会把槽撑过信息页（这一页不参与定高，
    *   见 `.relocatePage:nth-child(2)`）—— 那两句说明就会被挤进滚动区里看不见。
    */
-  const rows: FactRow[] = [
-    {
-      label: tr('postproc.relocate.posLabel'),
-      value: `(${record.from[0].toFixed(1)}, ${record.from[1].toFixed(1)}) → (${to[0].toFixed(1)}, ${to[1].toFixed(1)})`,
-    },
-    {
-      label: tr('postproc.relocate.movedLabel'),
-      value: `${(record.movedMm ?? 0).toFixed(1)} mm`,
-    },
-  ]
   return (
-    <div className={s.collisionNote}>
-      <FactsGroups
-        groups={[
-          {
-            title: tr(ok ? 'postproc.relocate.doneTitle' : 'postproc.collision.triedTitle'),
-            rows,
-          },
-        ]}
-        single
-      />
-      <p className={ok ? s.collisionNoteBody : `${s.collisionNoteBody} ${s.noteFail}`}>
-        {tr(ok ? 'postproc.relocate.doneBody' : 'postproc.relocate.doneBodyFail')}
-      </p>
-      <p className={s.collisionNoteBody}>
+    <div className={s.relocateDoneNote}>
+      <div className={s.groupHead}>
+        <span className={s.groupDot} aria-hidden="true" />
+        <span className={s.groupTitle}>
+          {tr(ok ? 'postproc.relocate.doneTitle' : 'postproc.collision.triedTitle')}
+        </span>
+        {facts != null && (
+          <CompactTowerZ
+            topZ={compactedTopZ ?? facts.compactedTopZ}
+            originalZ={facts.modelMaxZ}
+          />
+        )}
+      </div>
+      <div className={s.relocateDoneRows}>
+        <p className={`${s.relocateDoneRow} ${s.relocateDonePosRow}`} data-fail={!ok ? 'true' : undefined}>
+          <span className={s.relocateDoneLabel}>{tr('postproc.relocate.posLabel')}</span>
+          <b className={s.relocateDonePos}>
+            ({record.from[0].toFixed(1)}, {record.from[1].toFixed(1)}) → ({to[0].toFixed(1)},{' '}
+            {to[1].toFixed(1)})
+          </b>
+        </p>
+        {/* 移动距离 / 塔高只在普通挪塔那一屏摆；无稀疏层压缩塔屏组头已有「压缩塔顶」，
+            下方又有净空四格，内容够多，不再重复这一行 */}
+        {facts === null && (
+          <p className={s.relocateDoneRow}>
+            <span className={s.relocateDoneLabel}>{tr('postproc.relocate.movedLabel')}</span>
+            <b className={s.relocateDoneMoved}>{(record.movedMm ?? 0).toFixed(1)} mm</b>
+            {record.towerHeightMm > 0 && (
+              <>
+                <span className={s.relocateDoneSep} aria-hidden="true" />
+                <span className={s.relocateDoneLabel}>{tr('postproc.relocate.towerHeightLabel')}</span>
+                <b className={s.relocateDoneMoved}>{record.towerHeightMm.toFixed(1)} mm</b>
+              </>
+            )}
+          </p>
+        )}
+      </div>
+      {record.afterConflictCount !== undefined && record.afterConflictCount !== null && (
+        <p className={ok ? s.relocateDoneRecheck : `${s.relocateDoneRecheck} ${s.noteFail}`}>
+          <UiIcon name={ok ? 'check' : 'close'} size={13} />
+          <span>
+            {tr(ok ? 'postproc.relocate.recheckPass' : 'postproc.relocate.recheckFail', {
+              before: String(record.beforeConflictCount),
+              after: String(record.afterConflictCount),
+            })}
+          </span>
+        </p>
+      )}
+      {facts != null && <CompactClearance facts={facts} />}
+      <p className={s.relocateDoneTip}>
         {tr('postproc.relocate.doneTip')}
         {goSettings}
       </p>
@@ -1317,6 +1350,8 @@ export default function PostProcessModal({
     txnRecord?.compression === true &&
     txnRecord.relocation?.to != null &&
     txnCompactFacts != null
+  const compactRelocatePair =
+    txnCompactMoved && txnView !== null ? compactRelocatePairOf(txnView) : null
   const running = run !== null && finished === null
   const progressPercent =
     run?.progress == null ? 0 : percentOf(run.progress.step, run.progress.fractionInStep)
@@ -1410,7 +1445,7 @@ export default function PostProcessModal({
       setAnswering(null)
       return
     }
-    /* 兜底：那一问的自动终止是 118 秒，走完必然换屏；这里只是防"永远" */
+    /* 兜底：那一问的自动终止是 120 秒，走完必然换屏；这里只是防"永远" */
     const t = window.setTimeout(() => setAnswering(null), 130_000)
     return () => window.clearTimeout(t)
   }, [answering, run?.question])
@@ -2143,17 +2178,17 @@ export default function PostProcessModal({
        *   （它的 `relocation` 同样由结算消息带回），所以两种档位看到的图一模一样。
        */
       lead = txnCompactMoved ? (
-        <div ref={leadBoxRef} className={s.leadSlot} key="compactLead">
-          <div className={s.compactMapsLead}>
-            <CompactTowerBoards
-              facts={txnCompactFacts!}
-              machineType={run.facts?.presetMachine ?? null}
-              candidate={null}
-              record={txnCompactRecord}
-              collisionFree={txnView?.collisionFree === true}
-            />
+        compactRelocatePair !== null ? (
+          <div ref={leadBoxRef} className={s.leadSlot} key="compactLead">
+            <div className={s.compactMapsLead}>
+              <CompactRelocateMaps
+                before={compactRelocatePair.before}
+                after={compactRelocatePair.after}
+                machineType={run.facts?.presetMachine ?? null}
+              />
+            </div>
           </div>
-        </div>
+        ) : null
       ) : showsRelocateMaps ? (
         <div ref={leadBoxRef} className={s.leadSlot} key="relocateLead">
           <RelocateMaps
@@ -2268,7 +2303,15 @@ export default function PostProcessModal({
       countdown={countdownText(run.question.deadlineUnixMs)}
     />
   ) : isCompactFail && finished != null ? (
-    <CompactTowerNote record={txnCompactRecord} txn={txnRecord} />
+    <CompactTowerNote
+      record={txnCompactRecord}
+      txn={txnRecord}
+      failureMessage={
+        finished.code === null
+          ? finished.message
+          : stripTrailingCode(finished.message, finished.code)
+      }
+    />
   ) : isAskingRelocate && run.question !== null ? (
     <RelocateNote
       question={run.question}
@@ -2285,8 +2328,14 @@ export default function PostProcessModal({
     />
   ) : (
     <RelocateDoneNote
-      record={finished?.relocation ?? null}
+      record={
+        txnCompactMoved && txnView?.relocationRecord != null
+          ? txnView.relocationRecord
+          : (finished?.relocation ?? null)
+      }
       ok={finished?.ok === true}
+      facts={txnCompactMoved ? (compactRelocatePair?.before ?? txnCompactFacts) : null}
+      compactedTopZ={txnCompactRecord?.compactedTopZ ?? null}
       onGoSettings={onOpenSettings !== undefined ? goTowerSettings : undefined}
     />
   )

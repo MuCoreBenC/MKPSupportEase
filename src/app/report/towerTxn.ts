@@ -10,6 +10,7 @@ import type {
   CompactTowerRelocation,
   RelocateGeo,
   RelocationRecord,
+  ReportBox4,
   ReportCollision,
   ReportDetail,
   TowerTxnCollision,
@@ -51,7 +52,7 @@ function legacyRelocationToTxn(
             mode: 'compact',
             compact: r.before,
             legacy: null,
-            candidate: null,
+            candidate: r.candidate ?? null,
             current: r.from,
             towerHeight: r.before.compactedTopZ,
             conflictCount: 0,
@@ -62,14 +63,15 @@ function legacyRelocationToTxn(
 
 /** 旧 `noSparseTower` → 统一记录（旧归档没有跳过层统计，按 0 处理）。 */
 export function txnFromCompactRecord(r: CompactTowerRecord): TowerTxnRecord {
+  const rel = legacyRelocationToTxn(r.relocation)
   const collision: TowerTxnCollision | null =
     r.collision != null
       ? {
           mode: 'compact',
           compact: r.collision,
           legacy: null,
-          candidate: null,
-          current: [r.collision.towerBbox?.xMin ?? 0, r.collision.towerBbox?.yMin ?? 0],
+          candidate: rel?.before?.candidate ?? r.relocation?.candidate ?? null,
+          current: rel?.from ?? [r.collision.towerBbox?.xMin ?? 0, r.collision.towerBbox?.yMin ?? 0],
           towerHeight: r.compactedTopZ,
           conflictCount: 0,
         }
@@ -87,7 +89,7 @@ export function txnFromCompactRecord(r: CompactTowerRecord): TowerTxnRecord {
     compactedTopZ: r.compactedTopZ,
     layers: r.layers,
     collision,
-    relocation: legacyRelocationToTxn(r.relocation),
+    relocation: rel,
     finalFacts: r.finalFacts ?? null,
     finalCollision:
       r.finalCollision != null
@@ -197,6 +199,7 @@ export function compactRecordOfTxn(r: TowerTxnRecord): CompactTowerRecord | null
             movedMm: rel.movedMm,
             verified: rel.verified ?? null,
             before: rel.before?.compact ?? null,
+            candidate: r.collision?.candidate ?? rel.before?.candidate ?? null,
           },
     finalFacts: r.finalFacts ?? null,
     finalCollision: r.finalCollision?.compact ?? null,
@@ -266,7 +269,7 @@ export function towerTxnViewOf(src: {
           src.relocation ?? src.geo?.relocation ?? null,
         ))
   if (record == null) return null
-  const beforeFacts = record.collision?.compact ?? null
+  const beforeFacts = record.collision?.compact ?? record.relocation?.before?.compact ?? null
   const afterFacts = record.finalCollision?.compact ?? null
   const compactFacts = record.finalFacts ?? beforeFacts ?? afterFacts
   const clean = record.verified === true && record.finalCollision == null
@@ -286,6 +289,83 @@ export function towerTxnViewOf(src: {
     profileFamily: compactFacts != null ? profileFamilyOfFacts(compactFacts) : '',
     collisionFree: clean && compactFacts != null,
   }
+}
+
+function finiteNum(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v)
+}
+
+function shiftBox4(b: ReportBox4 | null | undefined, dx: number, dy: number): ReportBox4 | null | undefined {
+  if (b == null) return b
+  const { xMin, xMax, yMin, yMax } = b
+  if (!finiteNum(xMin) || !finiteNum(xMax) || !finiteNum(yMin) || !finiteNum(yMax)) return b
+  return { ...b, xMin: xMin + dx, xMax: xMax + dx, yMin: yMin + dy, yMax: yMax + dy }
+}
+
+/**
+ * 把压缩塔事实整体平移到挪后位置（旧归档没有 `finalFacts` 时用来派生「挪后」那幅图）：
+ * 塔框 / 塔足迹 / 净空轮廓跟着塔走，模型留在原地；旧位的碰撞红区清空（挪后复检干净）。
+ */
+export function shiftedCompactFacts(
+  facts: CompactTowerCollisionFacts,
+  dx: number,
+  dy: number,
+): CompactTowerCollisionFacts {
+  const shiftPt = (p: [number, number]): [number, number] => [p[0] + dx, p[1] + dy]
+  const headLayers = Array.isArray(facts.headLayers)
+    ? facts.headLayers.map((l) => {
+        const sw = l.sweep
+        if (
+          sw == null ||
+          !finiteNum(sw.xMin) ||
+          !finiteNum(sw.xMax) ||
+          !finiteNum(sw.yMin) ||
+          !finiteNum(sw.yMax)
+        ) {
+          return l
+        }
+        return {
+          ...l,
+          sweep: {
+            ...sw,
+            xMin: sw.xMin + dx,
+            xMax: sw.xMax + dx,
+            yMin: sw.yMin + dy,
+            yMax: sw.yMax + dy,
+          },
+        }
+      })
+    : facts.headLayers
+  return {
+    ...facts,
+    towerBbox: shiftBox4(facts.towerBbox, dx, dy) ?? facts.towerBbox,
+    towerHull: (facts.towerHull ?? []).map(shiftPt),
+    nozzleRing: (facts.nozzleRing ?? []).map(shiftPt),
+    bodyRing: (facts.bodyRing ?? []).map(shiftPt),
+    rodBand: shiftBox4(facts.rodBand, dx, dy) ?? facts.rodBand,
+    headLayers,
+    offenders: [],
+    conflictPoints: [],
+  }
+}
+
+/** 「已自动挪塔」左右两张图要的挪前 / 挪后事实；拿不到挪前事实时返回 null。 */
+export function compactRelocatePairOf(view: TowerTxnView): {
+  before: CompactTowerCollisionFacts
+  after: CompactTowerCollisionFacts | null
+} | null {
+  const rec = view.record
+  const rel = rec.relocation
+  const before = view.beforeCompactFacts ?? view.compactFacts
+  if (before == null) return null
+  if (rec.finalFacts != null) return { before, after: rec.finalFacts }
+  if (rel != null && rel.to != null) {
+    const dx = rel.to[0] - rel.from[0]
+    const dy = rel.to[1] - rel.from[1]
+    if (dx !== 0 || dy !== 0) return { before, after: shiftedCompactFacts(before, dx, dy) }
+    return { before, after: before }
+  }
+  return { before, after: view.afterCompactFacts }
 }
 
 /** 旧报告分组/渲染只认旧字段：新记录在进入它们前先折叠成旧字段视图。 */

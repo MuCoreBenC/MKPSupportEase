@@ -935,6 +935,11 @@
   margin-bottom: 0;
 }
 
+/* 折叠态：只留组头那一行，正文整块收起（点组头展开，见 `.grpToggle`） */
+.panel[data-collapsed='true'] > :not(.grpBar) {
+  display: none;
+}
+
 /*
  * 组分隔：**横线**（组名 + 摘要坐在一条线上）—— 不是气泡。
  *
@@ -961,6 +966,41 @@
    *   兄弟拿不到 ⇒ `var(--grp-ico)` 落在 `b` 上是未解析的，`line-height` 静默回落。
    */
   --grp-ico: 15px;
+}
+
+/* 组头可点折叠：图标 + 组名 + 摘要 + 箭头坐在一颗按钮里，右端那颗动作另摆 */
+.grpToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.grpToggle:focus {
+  outline: none;
+}
+
+.grpToggle:hover .grpChev,
+.grpToggle:focus-visible .grpChev {
+  color: var(--text-1);
+}
+
+.grpChev {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--text-3);
+  transition: transform 0.18s ease;
+}
+
+.panel[data-collapsed='true'] .grpChev {
+  transform: rotate(-90deg);
 }
 
 .grpBar b {

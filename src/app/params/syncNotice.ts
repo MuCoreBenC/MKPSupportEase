@@ -42,6 +42,24 @@ export function syncUndecidedCount(pendingCount: number, decided: number): numbe
   return Math.max(0, pendingCount - decided)
 }
 
+const EMPTY_KEYS: ReadonlySet<string> = new Set()
+
+/**
+ * 云端更新已在草稿里选好 / 结清（尚未保存）时，本次更新带入的新增字段
+ * （`sync.notes.addedFields`）可以提前编辑；还没选更新或没有新增字段时返回空集。
+ */
+export function unlockedAddedKeys(
+  addedFields: readonly string[] | null | undefined,
+  syncDirty: number,
+  syncSettle: boolean,
+): ReadonlySet<string> {
+  const updateActive = syncSettle || syncDirty > 0
+  if (!updateActive || addedFields === undefined || addedFields === null || addedFields.length === 0) {
+    return EMPTY_KEYS
+  }
+  return new Set(addedFields)
+}
+
 /**
  * 云端正文已取回、版本前进、0 项待选且还没结清 —— 参数页显示琥珀色「待更新」横幅。
  * 只改说明 / 新增字段的版本靠这一条留在界面上：取消或 X 关掉弹窗后横幅仍在。

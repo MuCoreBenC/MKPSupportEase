@@ -13,20 +13,229 @@
  * ★ 报告页那支箭头说的是"建议挪**模型**多少"，**不能**拿到这里用；
  *   这一屏要表达的是"**塔**从这挪到那"—— 由两幅图和中间那支箭头说，画布里不画箭头。
  */
+import { Fragment, useRef, useState, type CSSProperties } from 'react'
+import { createPortal } from 'react-dom'
 import type {
+  CompactTowerCollisionFacts,
+  CompactTowerRelocation,
   PostProcessQuestion,
   RelocationRecord,
   RelocateGeo,
   ReportCollision,
 } from '../../api/contract'
 import { useT } from '../../i18n'
+import ZoomLayer from '../../components/zoom/ZoomLayer'
+import { useInsideModal } from '../../components/modal/modalHeadSlot'
 import CollisionMap from '../report/CollisionMap'
+import CompactTowerTopView from '../report/CompactTowerTopView'
+import { profileFamilyOf } from '../report/compactTower'
+import { topViewFrameOf } from '../report/orthoView'
+import { useMachinePlate } from '../report/plateWorld'
+import ct from '../report/CompactTowerBoards.module.css'
 import { HERO_H, MAP_CHROME } from './metrics'
 import s from './PostProcessModal.module.css'
 
 /** 板子的目标高度 —— 与其它 hero 同一口（见 `metrics.ts`，**不许在这儿写数字**）。
  *  减去画布自带那 2px，整条带子（含描边）才真的是 `HERO_H`。 */
 const MAP_H = HERO_H - MAP_CHROME
+
+/**
+ * **压缩塔「已自动挪塔」的左右两张俯视图**（2026-12-22）：骨架与原版 `RelocateMaps` 相同
+ * （左挪前 → 右挪后，中间虚线箭头），图内换成本次事务的压缩塔事实（工具头范围、X 轴横杆、
+ * 塔与模型都按压缩塔净空轮廓画）；尺寸与 `MAP_H` 钉死，两幅同高。
+ */
+export function CompactRelocateMaps({
+  before,
+  after,
+  machineType,
+}: {
+  before: CompactTowerCollisionFacts
+  after: CompactTowerCollisionFacts | null
+  machineType: string | null
+}) {
+  const tr = useT()
+  const plate = useMachinePlate(machineType)
+  const insideModal = useInsideModal()
+  const [zoomIndex, setZoomIndex] = useState<number | null>(null)
+  const fromRef = useRef<DOMRect | null>(null)
+  const btnRefs = useRef<(HTMLButtonElement | null)[]>([])
+  const views: Array<{
+    kind: 'before' | 'after'
+    title: string
+    facts: CompactTowerCollisionFacts
+  }> = [
+    { kind: 'before', title: tr('compact.relocate.before'), facts: before },
+    ...(after !== null
+      ? [{ kind: 'after' as const, title: tr('compact.relocate.after'), facts: after }]
+      : []),
+  ]
+  /* 挪前/挪后两幅共用**同一个并集视口**：两幅严格等宽等高、箭头恒定居中。
+     各自算视口时因塔位/净空轮廓不同，宽度会差几像素，箭头位置就跟着飘（作者点名的问题）。 */
+  const frames = views.map((v) => topViewFrameOf(v.facts, plate))
+  const shared = frames.reduce((a, b) => ({
+    x: Math.min(a.x, b.x),
+    y: Math.min(a.y, b.y),
+    w: Math.max(a.x + a.w, b.x + b.w) - Math.min(a.x, b.x),
+    h: Math.max(a.y + a.h, b.y + b.h) - Math.min(a.y, b.y),
+  }))
+  /* 画布内那支「旧塔位 → 新塔位」的白色实线箭头（与普通挪塔左图一致）：
+     从挪前事实的塔框推到挪后事实的塔框，只画在「挪前」这一幅上。 */
+  const bBox = before.towerBbox
+  const aBox = after?.towerBbox
+  const moveRelocation: CompactTowerRelocation | null =
+    bBox != null &&
+    aBox != null &&
+    bBox.xMin !== undefined &&
+    bBox.yMin !== undefined &&
+    aBox.xMin !== undefined &&
+    aBox.yMin !== undefined
+      ? {
+          choice: 'auto',
+          from: [bBox.xMin, bBox.yMin],
+          to: [aBox.xMin, aBox.yMin],
+          movedMm:
+            after != null && bBox.yMin !== undefined && aBox.yMin !== undefined
+              ? Math.hypot(aBox.xMin! - bBox.xMin, aBox.yMin - bBox.yMin)
+              : 0,
+        }
+      : null
+  const ratio = Math.max(0.2, shared.w / Math.max(1, shared.h))
+  const boxStyle = (): CSSProperties => ({
+    width: `calc(${MAP_H}px * ${ratio.toFixed(4)})`,
+    height: MAP_H,
+  })
+  const zoomWidthOf = (): CSSProperties => {
+    const r = (Math.max(1, shared.w) / Math.max(1, shared.h)).toFixed(4)
+    return {
+      width: `min(88vw, calc((100vh - var(--titlebar-h, 38px) - 180px) * ${r}), 1040px)`,
+    }
+  }
+  const aspectOf = (): string => `${Math.max(1, shared.w)} / ${Math.max(1, shared.h)}`
+  const measureAt = (i: number): DOMRect | null =>
+    btnRefs.current[i]?.firstElementChild?.getBoundingClientRect() ?? null
+  const openZoom = (i: number, rect: DOMRect | null): void => {
+    fromRef.current = rect
+    setZoomIndex(i)
+  }
+  const zoomView = zoomIndex === null ? undefined : views[zoomIndex]
+  const zoomedLegend =
+    zoomView === undefined ? null : (
+      <ul className={ct.legend}>
+        <li>
+          <i className={`${ct.sw} ${ct.swTower}`} aria-hidden="true" />
+          {tr('compact.top.tower')}
+        </li>
+        {profileFamilyOf(zoomView.facts) !== 'p' && (
+          <li>
+            <i className={`${ct.sw} ${ct.swRod}`} aria-hidden="true" />
+            {tr('compact.top.legendBeam')}
+          </li>
+        )}
+        <li>
+          <i className={`${ct.sw} ${ct.swBodyRing}`} aria-hidden="true" />
+          {tr('compact.top.legendHead')}
+        </li>
+        <li>
+          <i className={`${ct.sw} ${ct.swModel}`} aria-hidden="true" />
+          {tr('compact.top.model')}
+        </li>
+        <li>
+          <i className={`${ct.sw} ${ct.swOffender}`} aria-hidden="true" />
+          {tr('compact.top.offender')}
+        </li>
+      </ul>
+    )
+  return (
+    <>
+      <div className={s.relocateMaps} role="group" aria-label={tr('postproc.relocate.mapsAria')}>
+        {views.map((v, i) => (
+          <Fragment key={v.kind}>
+            {i > 0 && (
+              <span className={s.relocateArrow} aria-hidden="true">
+                <svg viewBox="0 0 44 18" width="44" height="18" fill="none">
+                  <path
+                    d="M2 9h33"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeDasharray="5 4"
+                  />
+                  <path
+                    d="M32.5 3.4 41 9l-8.5 5.6"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </span>
+            )}
+            <div className={s.relocateFig}>
+              <button
+                ref={(el) => {
+                  btnRefs.current[i] = el
+                }}
+                type="button"
+                className={s.compactMapBtn}
+                aria-label={tr('compact.view.zoomAria', { title: v.title })}
+                title={v.title}
+                onClick={(e) =>
+                  openZoom(
+                    i,
+                    e.currentTarget.firstElementChild?.getBoundingClientRect() ?? null,
+                  )
+                }
+              >
+                <div className={s.compactMapBox} style={boxStyle()}>
+                  <CompactTowerTopView
+                    facts={v.facts}
+                    plate={plate}
+                    hideLabels
+                    frame={shared}
+                    relocation={v.kind === 'before' ? moveRelocation : null}
+                  />
+                </div>
+              </button>
+            </div>
+          </Fragment>
+        ))}
+      </div>
+      {zoomView !== undefined &&
+        zoomIndex !== null &&
+        createPortal(
+          <ZoomLayer
+            from={fromRef.current ?? new DOMRect(0, 0, 0, 0)}
+            returnTo={() => measureAt(zoomIndex)}
+            onGone={() => setZoomIndex(null)}
+            label={tr('compact.zoom.close')}
+            elevated={insideModal}
+            itemCount={views.length}
+            index={zoomIndex}
+            onStep={(delta) => setZoomIndex(zoomIndex + delta)}
+            navPrevLabel={tr('zoom.prevImage')}
+            navNextLabel={tr('zoom.nextImage')}
+          >
+            <div className={`${ct.zoomed} ${ct.zoomedPanel}`} style={zoomWidthOf()}>
+              <div className={ct.zoomedView} style={{ aspectRatio: aspectOf() }}>
+                <CompactTowerTopView
+                  facts={zoomView.facts}
+                  plate={plate}
+                  zoomed
+                  frame={shared}
+                  relocation={zoomView.kind === 'before' ? moveRelocation : null}
+                />
+              </div>
+              <div className={ct.zoomedMeta}>
+                <p className={ct.zoomedTitle}>{zoomView.title}</p>
+                {zoomedLegend}
+              </div>
+            </div>
+          </ZoomLayer>,
+          document.body,
+        )}
+    </>
+  )
+}
 
 /** 挪后那一幅：塔框整体平移，别的几何原样；冲突与建议清空（塔已经挪开了） */
 function movedCollision(c: ReportCollision | null, geo: RelocateGeo): ReportCollision | null {

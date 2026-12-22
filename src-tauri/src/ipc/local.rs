@@ -1336,6 +1336,8 @@ pub async fn patch_preset_draft(
     patch_preset_draft_batch(
         app,
         vec![crate::ipc::preset_params::ParamEditDto { param_key, value }],
+        None,
+        None,
     )
     .await
 }
@@ -1353,16 +1355,41 @@ pub async fn patch_preset_draft(
 pub async fn patch_preset_draft_batch(
     app: AppHandle,
     edits: Vec<crate::ipc::preset_params::ParamEditDto>,
+    allow_insert_keys: Option<Vec<String>>,
+    remove_keys: Option<Vec<String>>,
 ) -> Result<(), AppError> {
-    if edits.is_empty() {
+    let remove = remove_keys.unwrap_or_default();
+    if edits.is_empty() && remove.is_empty() {
         return Ok(());
     }
     traced("patchPresetDraftBatch", |_| {
         let root = internal_root(&app)?;
         let catalog = runtime::load_released_catalog(&root)?;
+        /*
+         * 插入白名单只放行云端更新新带入的字段（前端按 `sync.notes.addedFields` 算好传下来）：
+         * 默认仍拒绝补写缺失键，避免把"这份预设不含这个参数"悄悄改成另一份文件。
+         * 撤回（删掉草稿里刚插入的键）也只放行同一份白名单。
+         */
+        let allow_insert: BTreeSet<String> =
+            allow_insert_keys.unwrap_or_default().into_iter().collect();
+        for key in &remove {
+            if !allow_insert.contains(key) {
+                return Err(AppError::invalid_argument(messages::text(
+                    "ui.presetdata.patch.292",
+                    &[],
+                )));
+            }
+        }
         let field_edits: Vec<crate::presetdata::patch::FieldEdit> = edits
             .into_iter()
-            .map(|e| crate::presetdata::patch::FieldEdit::new(e.param_key, e.value))
+            .map(|e| {
+                let key = e.param_key;
+                if allow_insert.contains(&key) {
+                    crate::presetdata::patch::FieldEdit::inserting(key, e.value)
+                } else {
+                    crate::presetdata::patch::FieldEdit::new(key, e.value)
+                }
+            })
             .collect();
 
         /* ★ 读改写在同一把锁里（`update_draft`）—— 见它的注释：两次加锁之间就是丢更新的窗口 */
@@ -1372,6 +1399,15 @@ pub async fn patch_preset_draft_batch(
                 &catalog.registry.params,
                 &field_edits,
             )?;
+            let patched = if remove.is_empty() {
+                patched
+            } else {
+                crate::presetdata::params::remove_param_keys(
+                    &patched,
+                    &catalog.registry.params,
+                    &remove,
+                )?
+            };
             Ok((patched, ()))
         });
         if result.is_err() {

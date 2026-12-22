@@ -35,6 +35,8 @@ export const PP_SCENES: PpScene[] = [
   { id: 'collision', name: '碰撞失败', note: '红卡默认页 + 碰撞说明' },
   { id: 'compact-ask', name: '无稀疏层碰撞·问句', note: '三视角缩略图（俯视/侧面/高度对比，可点开放大）+ 独立说明页' },
   { id: 'compact-fail', name: '无稀疏层碰撞·停下', note: '默认说明页展示三视角与挪塔复检/停下原因' },
+  { id: 'compact-moved', name: '无稀疏层碰撞·已自动挪塔', note: '左右两张压缩塔俯视图（挪前 → 挪后）+ 挪塔信息' },
+  { id: 'compact-unavailable', name: '无稀疏层碰撞·无安全塔位', note: '超时有候选 vs 板上无位置：失败陈述按原因分派' },
   { id: 'boundary-fail', name: '越界失败·说明页', note: '红卡 + 越界俯视图，默认说明页' },
   { id: 'calib-not-model', name: '校准盘不是校准模型', note: '琥珀问句，按普通模型继续' },
   { id: 'fail-warn', name: '失败带内核警告', note: '红卡 + 警告页' },

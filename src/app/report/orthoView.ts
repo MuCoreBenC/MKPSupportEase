@@ -4,8 +4,8 @@
  * 事实字段来自 `CompactTowerCollisionFacts`（`frontProfile` / `sideProfile` / `offenders` / `headLayers` …）。
  * 旧归档缺 `frontProfile` / `sideProfile` 时退回按 `modelPolygons` + `modelMaxZ` 画等高灰块。
  */
-import type { CompactTowerCollisionFacts } from '../../api'
-import { headLayersOf, sweepRectOf } from './compactTower'
+import type { CompactTowerCollisionFacts, CompactTowerRelocation, Plate, ReportBox4 } from '../../api'
+import { headLayersOf, primaryToolheadLayer, profileFamilyOf, shiftOf, sweepRectOf } from './compactTower'
 
 export type Pair = [number, number]
 
@@ -280,9 +280,45 @@ export interface ViewFrame {
 function axisSpanOf(facts: CompactTowerCollisionFacts, axis: OrthoAxis): [number, number] {
   const pr = printableBoxOf(facts)
   const span = axis === 'x' ? pr.xMax - pr.xMin : pr.yMax - pr.yMin
-  /* 留足文字安全边：图框每边多留 ~9% 行程，标签缩小后不再贴边截断。 */
+  /* 留足文字安全边：图框每边多留 ~12% 行程，标签缩小后不再贴边截断。 */
   const pad = Math.max(22, span * 0.12)
-  return axis === 'x' ? [pr.xMin - pad, pr.xMax + pad] : [pr.yMin - pad, pr.yMax + pad]
+  const xs: number[] = axis === 'x' ? [pr.xMin, pr.xMax] : [pr.yMin, pr.yMax]
+  const add = (v: unknown): void => {
+    if (finite(v)) xs.push(v)
+  }
+  const addBox = (b: ReportBox4 | null | undefined): void => {
+    if (b == null) return
+    if (axis === 'x') {
+      add(b.xMin)
+      add(b.xMax)
+    } else {
+      add(b.yMin)
+      add(b.yMax)
+    }
+  }
+  addBox(facts.towerBbox)
+  for (const p of facts.towerHull ?? []) add(p[axis === 'x' ? 0 : 1])
+  for (const poly of facts.modelPolygons ?? []) for (const p of poly) add(p[axis === 'x' ? 0 : 1])
+  for (const off of facts.offenders ?? []) for (const p of off.outline ?? []) add(p[axis === 'x' ? 0 : 1])
+  for (const l of headLayersOf(facts)) {
+    const s = sweepRectOf(l)
+    if (s === null) continue
+    if (axis === 'x') {
+      add(s.xMin)
+      add(s.xMax)
+    } else {
+      add(s.yMin)
+      add(s.yMax)
+    }
+  }
+  const rod = rodGeometryOf(facts, axis)
+  for (const v of [...rod.barH, ...rod.sweepH]) add(v)
+  const touch = touchPointsOf(facts)
+  add(touch.nozzle[axis === 'x' ? 0 : 1])
+  add(touch.pen[axis === 'x' ? 0 : 1])
+  const lo = Math.min(...xs)
+  const hi = Math.max(...xs)
+  return [lo - pad, hi + pad]
 }
 
 /** 按估算文字宽度把标签夹在 [lo, hi] 内（保守估宽：中文 1.02em、ASCII 0.66em，另加余量）。 */
@@ -312,11 +348,17 @@ export function fitLabelX(
 function viewZOf(facts: CompactTowerCollisionFacts): [number, number] {
   const nozzleZ = nozzleZOf(facts)
   const block = toolheadBlockOf(facts)
+  const hitTop = Math.max(
+    0,
+    ...offenderBlocks(facts, 'x').map((b) => b.z1),
+    ...offenderBlocks(facts, 'y').map((b) => b.z1),
+  )
   const top = Math.max(
     sceneTopZ(facts),
     nozzleZ + ROD_REL_Z[1],
     block !== null ? nozzleZ + block.topZ : 0,
     finite(facts.compactedTopZ) ? facts.compactedTopZ : 0,
+    hitTop,
   )
   return [-14, top + 14]
 }
@@ -382,4 +424,141 @@ export function touchPointsOf(facts: CompactTowerCollisionFacts): TouchPoints {
   const [cx, cy] = towerCenterOf(facts)
   const extra = facts.clearance && finite(facts.clearance.frontExtra) ? Math.max(0, facts.clearance.frontExtra) : 0
   return { nozzle: [cx, cy], pen: [cx, cy - extra], offset: extra }
+}
+
+/** 顶视图的 SVG 视口（板件坐标系）：覆盖板面与全部绘制几何（含板外工具头范围、横杆、挪塔框）。 */
+export interface TopViewFrame {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+function boxOf(b: ReportBox4 | null | undefined): {
+  xMin: number
+  xMax: number
+  yMin: number
+  yMax: number
+} | null {
+  if (b == null) return null
+  const { xMin, xMax, yMin, yMax } = b
+  if (!finite(xMin) || !finite(xMax) || !finite(yMin) || !finite(yMax)) return null
+  return { xMin, xMax, yMin, yMax }
+}
+
+/**
+ * 顶视图视口：以热床板画布为底，再把工具头范围、X 轴横杆、塔/模型/红区、建议与挪后塔位、
+ * 喷嘴/笔尖点全部并进来，统一加一圈留白。板外（负坐标）的几何也完整落在视口里，缩略图与
+ * 放大层都不会在 SVG 边界被裁掉。
+ */
+export function topViewFrameOf(
+  facts: CompactTowerCollisionFacts,
+  plate: Plate | null,
+  candidate: [number, number] | null = null,
+  relocation: CompactTowerRelocation | null = null,
+): TopViewFrame {
+  const pr = printableBoxOf(facts)
+  const bedW = Math.max(1, pr.xMax - pr.xMin)
+  const bedH = Math.max(1, pr.yMax - pr.yMin)
+  const canvasW = plate !== null && finite(plate.w) && plate.w > 0 ? plate.w : bedW
+  const canvasH = plate !== null && finite(plate.d) && plate.d > 0 ? plate.d : bedH
+  const frame = plate !== null ? plate.frame : { x: 0, y: 0, w: bedW, h: bedH }
+  const px = (x: number) => frame.x + (x - pr.xMin)
+  const py = (y: number) => frame.y + (frame.h - (y - pr.yMin))
+  let x0 = 0
+  let y0 = 0
+  let x1 = canvasW
+  let y1 = canvasH
+  const addX = (v: number): void => {
+    if (!Number.isFinite(v)) return
+    x0 = Math.min(x0, v)
+    x1 = Math.max(x1, v)
+  }
+  const addY = (v: number): void => {
+    if (!Number.isFinite(v)) return
+    y0 = Math.min(y0, v)
+    y1 = Math.max(y1, v)
+  }
+  const addMmBox = (b: { xMin: number; xMax: number; yMin: number; yMax: number }): void => {
+    addX(px(b.xMin))
+    addX(px(b.xMax))
+    addY(py(b.yMin))
+    addY(py(b.yMax))
+  }
+  const addPt = (x: number, y: number): void => {
+    addX(px(x))
+    addY(py(y))
+  }
+
+  addMmBox(pr)
+  const towerBox = boxOf(facts.towerBbox)
+  if (towerBox !== null) {
+    addMmBox(towerBox)
+    const candShift = shiftOf([towerBox.xMin, towerBox.yMin], candidate)
+    if (candShift !== null) {
+      addMmBox({
+        xMin: towerBox.xMin + candShift[0],
+        xMax: towerBox.xMax + candShift[0],
+        yMin: towerBox.yMin + candShift[1],
+        yMax: towerBox.yMax + candShift[1],
+      })
+    }
+    const relocShift =
+      relocation != null ? shiftOf([relocation.from[0], relocation.from[1]], relocation.to) : null
+    if (relocShift !== null) {
+      addMmBox({
+        xMin: towerBox.xMin + relocShift[0],
+        xMax: towerBox.xMax + relocShift[0],
+        yMin: towerBox.yMin + relocShift[1],
+        yMax: towerBox.yMax + relocShift[1],
+      })
+    }
+  }
+  for (const p of facts.towerHull ?? []) addPt(p[0], p[1])
+  for (const poly of facts.modelPolygons ?? []) for (const p of poly) addPt(p[0], p[1])
+  for (const off of facts.offenders ?? []) for (const p of off.outline ?? []) addPt(p[0], p[1])
+
+  const layers = headLayersOf(facts)
+  if (layers.length > 0) {
+    const primary = primaryToolheadLayer(layers)
+    const s = primary !== null ? sweepRectOf(primary) : null
+    if (s !== null) addMmBox(s)
+  } else {
+    for (const p of facts.bodyRing ?? []) addPt(p[0], p[1])
+  }
+
+  if (profileFamilyOf(facts) !== 'p') {
+    const rod = rodGeometryOf(facts, 'x')
+    addMmBox({
+      xMin: rod.barH[0],
+      xMax: rod.barH[1],
+      yMin: rod.topBarY[0],
+      yMax: rod.topBarY[1],
+    })
+    addMmBox({
+      xMin: rod.barH[0],
+      xMax: rod.barH[1],
+      yMin: rod.topSweepY[0],
+      yMax: rod.topSweepY[1],
+    })
+  }
+
+  const touch = touchPointsOf(facts)
+  addMmBox({
+    xMin: touch.nozzle[0] - 3,
+    xMax: touch.nozzle[0] + 3,
+    yMin: touch.nozzle[1] - 3,
+    yMax: touch.nozzle[1] + 3,
+  })
+  if (touch.offset > 0) {
+    addMmBox({
+      xMin: touch.pen[0] - 3,
+      xMax: touch.pen[0] + 3,
+      yMin: touch.pen[1] - 3,
+      yMax: touch.pen[1] + 3,
+    })
+  }
+
+  const pad = Math.max(6, Math.min(canvasW, canvasH) * 0.03)
+  return { x: x0 - pad, y: y0 - pad, w: x1 - x0 + pad * 2, h: y1 - y0 + pad * 2 }
 }

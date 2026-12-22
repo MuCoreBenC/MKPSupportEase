@@ -7,12 +7,14 @@ import {
 } from '../app/postprocess/events'
 import { resolvePpScene } from '../dev/ppScenes'
 import { t } from '../i18n'
+import { shiftedCompactFacts } from '../app/report/towerTxn'
 import { NotImplementedError } from './errors'
 import type {
   CompactTowerCollisionFacts,
   CompactTowerRecord,
   MaterialFacts,
   ReportBoundary,
+  TowerTxnRecord,
 } from './contract'
 
 /**
@@ -279,7 +281,9 @@ function devPostProcessRun(raw?: string): PostProcessRun | null {
         [76.4, 90.1],
         [74.9, 88.9],
       ],
-      towerBbox: { xMin: 70, xMax: 87.04, yMin: 84, yMax: 101.04 },
+      /* 判据框含外围结构（brim 4mm×2 + 塔身 19.58 = 27.58，与报告页 `TowerPlate` 的
+         `boxAt` 同口径）—— 给小了会令 `expand=0`，塔的 brim / 斜肋外墙被压没 */
+      towerBbox: { xMin: 70, xMax: 97.58, yMin: 84, yMax: 111.58 },
       modelBbox: { xMin: 40, xMax: 96, yMin: 26, yMax: 88 },
       /* 一个模型一个框（真机那趟是内核按占用格切出来的，这里给预览两件） */
       modelBoxes: [
@@ -461,16 +465,67 @@ function devPostProcessRun(raw?: string): PostProcessRun | null {
     collision: compactFacts,
     relocation: null,
   }
+  /** 超时未选（真机常见）：搜到了安全候选，但用户没选 ⇒ 失败屏要显示候选与红色超时原因 */
   const compactFailRecord: CompactTowerRecord = {
     ...compactRecord,
+    relocation: {
+      choice: 'timeout',
+      from: [20, 20],
+      to: null,
+      movedMm: 0,
+      verified: null,
+      before: compactFacts,
+      candidate: [180, 180],
+    },
+  }
+  /** 板上确实没有安全塔位（与超时区分）：candidate 为 null */
+  const compactUnavailableRecord: CompactTowerRecord = {
+    ...compactRecord,
+    relocation: {
+      choice: 'unavailable',
+      from: [20, 20],
+      to: null,
+      movedMm: 0,
+      verified: null,
+      before: compactFacts,
+      candidate: null,
+    },
+  }
+  /** 无稀疏层已自动挪塔（2026-12-22）：统一事务记录 + 挪后干净事实，供双图与说明页预览 */
+  const compactMovedFacts = shiftedCompactFacts(compactFacts, 160, 160)
+  const compactBeforeTxnCollision = {
+    mode: 'compact',
+    compact: compactFacts,
+    legacy: null,
+    candidate: [180, 180] as [number, number],
+    current: [20, 20] as [number, number],
+    towerHeight: 36.1,
+    conflictCount: 14,
+  }
+  const compactMovedTxn: TowerTxnRecord = {
+    enabled: true,
+    applied: true,
+    compression: true,
+    skipReason: null,
+    layersTotal: 705,
+    layersRetained: 180,
+    layersSkipped: 524,
+    skippedTowerLayers: 0,
+    firstLayerZ: 0.2,
+    compactedTopZ: 36.1,
+    layers: compactFacts.layers,
+    collision: compactBeforeTxnCollision,
     relocation: {
       choice: 'auto',
       from: [20, 20],
       to: [180, 180],
       movedMm: Math.hypot(160, 160),
-      verified: false,
-      before: compactFacts,
+      verified: true,
+      before: compactBeforeTxnCollision,
     },
+    finalFacts: compactMovedFacts,
+    finalCollision: null,
+    verified: true,
   }
 
   /** 一份成功的结论（各屏只在 `result` / `warnings` 上不同） */
@@ -955,9 +1010,32 @@ function devPostProcessRun(raw?: string): PostProcessRun | null {
     return {
       ...base,
       question: null,
-      finished: failedFinished(t('mock.pp.compactCollision'), 'W_NO_SPARSE_TOWER_002', {
-        noSparseTower: compactFailRecord,
-      }),
+      finished: failedFinished(
+        '等待选择塔位超时，未调整擦料塔位置：已停止本趟处理（详见报告页图示）',
+        'W_NO_SPARSE_TOWER_004',
+        { noSparseTower: compactFailRecord },
+      ),
+    }
+  }
+  if (which === 'compact-unavailable') {
+    return {
+      ...base,
+      question: null,
+      finished: failedFinished(
+        '无稀疏层压缩后的擦料塔撞了模型，且板上找不到安全的新塔位：已停止（详见报告页图示）',
+        'W_NO_SPARSE_TOWER_002',
+        { noSparseTower: compactUnavailableRecord },
+      ),
+    }
+  }
+  if (which === 'compact-moved') {
+    return {
+      ...base,
+      question: null,
+      finished: okFinished(
+        { penX: -1, penY: 18.6, penZ: 3.8, glueSpeed: 70 },
+        { towerTxn: compactMovedTxn },
+      ),
     }
   }
 
@@ -2249,7 +2327,7 @@ function literalFor(raw: string, valueType: string): string {
  *
  * ★ 单条与批量共用这一份（2026-10-21）：两条路径的语义必须一致，分开写迟早漂。
  */
-function patchMockDraft(paramKey: string, value: string): void {
+function patchMockDraft(paramKey: string, value: string, allowInsert = false): void {
   if (mockDraft === null) throw new Error(t('mock.edit.noneForParams'))
   const def = paramMeta().find((p) => p.key === paramKey)
   if (def === undefined) throw new Error(t('mock.params.unknown', { param: paramKey }))
@@ -2258,11 +2336,15 @@ function patchMockDraft(paramKey: string, value: string): void {
   /* 找 `[section]` 那一段，在段内替换 `<tomlKey> = …` 那一行 */
   const lines = mockDraft.text.split('\n')
   let inSection = false
+  let sawSection = false
+  let sectionEnd = -1
   let done = false
   for (let i = 0; i < lines.length; i++) {
     const t = lines[i].trim()
     if (t.startsWith('[')) {
+      if (inSection && sectionEnd === -1) sectionEnd = i
       inSection = t === `[${section}]`
+      if (inSection) sawSection = true
       continue
     }
     if (inSection && t.startsWith(`${tomlKey} =`)) {
@@ -2273,10 +2355,40 @@ function patchMockDraft(paramKey: string, value: string): void {
       break
     }
   }
+  if (!done && allowInsert && sawSection) {
+    if (sectionEnd === -1) sectionEnd = lines.length
+    /* 插在段尾最后一个非空行之后，保持其它行不动 */
+    let at = sectionEnd
+    while (at > 0 && lines[at - 1].trim() === '') at -= 1
+    lines.splice(at, 0, `${tomlKey} = ${literal}`)
+    done = true
+  }
   if (!done) {
     throw new Error(t('mock.draft.noItem', { section, key: tomlKey }))
   }
   mockDraft = { ...mockDraft, text: lines.join('\n'), updatedUnix: nowSec() }
+}
+
+/** 撤掉草稿里某个字段那一行（假后端版；真机在 `ipc::local::patch_preset_draft_batch`）。 */
+function removeMockDraftKey(paramKey: string): void {
+  if (mockDraft === null) throw new Error(t('mock.edit.noneForParams'))
+  const def = paramMeta().find((p) => p.key === paramKey)
+  if (def === undefined) throw new Error(t('mock.params.unknown', { param: paramKey }))
+  const { section, tomlKey } = def
+  const lines = mockDraft.text.split('\n')
+  let inSection = false
+  for (let i = 0; i < lines.length; i++) {
+    const t = lines[i].trim()
+    if (t.startsWith('[')) {
+      inSection = t === `[${section}]`
+      continue
+    }
+    if (inSection && t.startsWith(`${tomlKey} =`)) {
+      lines.splice(i, 1)
+      mockDraft = { ...mockDraft, text: lines.join('\n'), updatedUnix: nowSec() }
+      return
+    }
+  }
 }
 
 /*
@@ -2841,8 +2953,16 @@ export const mockApi: MkpApi = {
   },
 
   /* 一次手势的多项改动：逐项改同一份草稿（真后端也是"读一次、叠完、写一次"） */
-  async patchPresetDraftBatch(edits) {
-    for (const e of edits) patchMockDraft(e.paramKey, e.value)
+  async patchPresetDraftBatch(edits, allowInsertKeys, removeKeys) {
+    const allow = new Set(allowInsertKeys ?? [])
+    for (const key of removeKeys ?? []) {
+      if (!allow.has(key)) {
+        const section = paramMeta().find((p) => p.key === key)?.section ?? ''
+        throw new Error(t('mock.draft.noItem', { section, key }))
+      }
+    }
+    for (const e of edits) patchMockDraft(e.paramKey, e.value, allow.has(e.paramKey))
+    for (const key of removeKeys ?? []) removeMockDraftKey(key)
   },
 
   async discardPresetDraft() {

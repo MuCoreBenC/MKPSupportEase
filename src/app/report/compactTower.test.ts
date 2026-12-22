@@ -31,6 +31,7 @@ import {
   rodGeometryOf,
   toolheadBlockOf,
   toolheadBoxesOf,
+  topViewFrameOf,
   towerBlock,
   touchPointsOf,
 } from './orthoView'
@@ -325,6 +326,44 @@ describe('无稀疏层图示 · 正交视图与机身轮廓', () => {
     expect(noExtra.offset).toBe(0)
     expect(noExtra.pen).toEqual(noExtra.nozzle)
   })
+
+  it('顶视视口包住板外工具头范围、建议塔位并留出空白', () => {
+    const view = topViewFrameOf(facts, null, [250, 250], null)
+    /* 工具头范围左边伸到 -11.43（板外），视口还要再往左留白 */
+    expect(view.x).toBeLessThan(-11.43)
+    expect(view.y).toBeLessThan(0)
+    /* 建议塔位 [250,250] 平移后塔框右缘 = 54.08 + 230 = 284.08，超出 256 板宽 */
+    expect(view.x + view.w).toBeGreaterThan(284.08)
+    expect(view.h).toBeGreaterThan(256)
+    /* 视口把板面完整包含在内 */
+    expect(view.x).toBeLessThanOrEqual(0)
+    expect(view.y).toBeLessThanOrEqual(0)
+    expect(view.x + view.w).toBeGreaterThanOrEqual(256)
+    expect(view.y + view.h).toBeGreaterThanOrEqual(256)
+  })
+
+  it('正视/左视外框也把工具头扫掠与横杆纳入（靠边时不裁）', () => {
+    const edge = {
+      ...facts,
+      towerBbox: { xMin: 2, xMax: 36.08, yMin: 2, yMax: 36.08 },
+      towerHull: [
+        [-0.43, -0.43],
+        [38.51, -0.43],
+        [38.51, 38.51],
+        [-0.43, 38.51],
+      ],
+      headLayers: [
+        { id: 'shroud', part: 'toolhead', fromZ: 4, sweep: { xMin: -31, xMax: 66, yMin: -48, yMax: 106 } },
+        { id: 'beam', part: 'rod', fromZ: 20, sweep: { xMin: 0, xMax: 256, yMin: 37, yMax: 98 } },
+      ],
+    } as unknown as typeof facts
+    const front = frontFrameOf(edge)
+    const left = leftFrameOf(edge)
+    expect(front.a0).toBeLessThan(-31)
+    expect(front.a1).toBeGreaterThan(256)
+    expect(left.a0).toBeLessThan(-48)
+    expect(left.a1).toBeGreaterThan(256)
+  })
 })
 
 describe('无稀疏层图示 · 三视角与净空文案四语齐全', () => {
@@ -397,6 +436,22 @@ describe('无稀疏层图示 · 三视角与净空文案四语齐全', () => {
     'compact.clearance.nozzleHeight',
     'compact.clearance.enclosedNote',
     'compact.clearance.layerNote',
+    'compact.clearance.shortLid',
+    'compact.clearance.shortRod',
+    'compact.clearance.shortBody',
+    'compact.clearance.shortNozzle',
+    'compact.clearance.tipLid',
+    'compact.clearance.tipRod',
+    'compact.clearance.tipBody',
+    'compact.clearance.tipNozzle',
+    'compact.note.worstShort',
+    'compact.note.failTimeout',
+    'compact.note.failUnavailable',
+    'compact.note.failStill',
+    'compact.note.failModel',
+    'compact.note.failStopped',
+    'compact.relocate.before',
+    'compact.relocate.after',
     'compact.tier.hotend',
     'compact.tier.shroud',
     'compact.tier.body',

@@ -2849,6 +2849,12 @@ text_zh_tw = "`[{section}].{toml_key}` 不是個標量值，改不了"
 text_ja = "`[{section}].{toml_key}` はスカラー値ではないため、変更できません"
 params = ["section", "toml_key"]
 
+["ui.presetdata.patch.292"]
+text = "只有云端更新新增的字段可以从草稿里撤回"
+text_en = "Only fields added by a cloud update can be removed from the draft"
+text_zh_tw = "只有雲端更新新增的欄位可以從草稿裡撤回"
+text_ja = "クラウド更新で追加されたフィールドだけを下書きから取り消せます"
+
 ["ui.presetdata.registry.292"]
 text = "{v1} 的结构对不上字段定义模型"
 text_en = "Cannot map the structure of {v1} onto the field definition model"
@@ -6054,10 +6060,10 @@ note = "下载 / 切换分支 / 替换前目录缺少签约上下文；拒绝写
 # ---------------------------------------------------------------- 无稀疏层（2026-12-21）
 ["hook.no_sparse_question"]
 code = "Q_NO_SPARSE_TOWER_001"
-text = "无稀疏层压缩后的擦料塔会与已打印模型碰撞，是否自动调整擦料塔位置？"
-text_en = "With no sparse layers the wipe tower would collide with the printed model. Move the tower automatically?"
-text_zh_tw = "無稀疏層壓縮後的擦料塔會與已列印模型碰撞，是否自動調整擦料塔位置？"
-text_ja = "スパース層なしのパージタワーが印刷済みモデルと衝突します。パージタワーの位置を自動で調整しますか？"
+text = "压缩后塔位将与模型碰撞，是否自动调整？"
+text_en = "The compacted tower will collide with the model. Move it automatically?"
+text_zh_tw = "壓縮後塔位將與模型碰撞，是否自動調整？"
+text_ja = "圧縮後のタワーがモデルと衝突します。自動で移動しますか？"
 
 ["hook.no_sparse_done"]
 code = "N_NO_SPARSE_TOWER_001"
@@ -6081,6 +6087,13 @@ text = "无稀疏层压缩后的擦料塔与模型碰撞：已停止本趟处理
 text_en = "The compacted wipe tower collides with the model: this run stopped (see the report diagrams)"
 text_zh_tw = "無稀疏層壓縮後的擦料塔與模型碰撞：已停止本趟處理（詳見報告頁圖示）"
 text_ja = "スパース層なしで圧縮したパージタワーがモデルと衝突しました：この処理を停止しました（レポートの図を参照）"
+
+["hook.no_sparse_timeout"]
+code = "W_NO_SPARSE_TOWER_004"
+text = "等待选择塔位超时，未调整擦料塔位置：已停止本趟处理（详见报告页图示）"
+text_en = "Timed out waiting for a tower position choice; the wipe tower was not moved: this run stopped (see the report diagrams)"
+text_zh_tw = "等待選擇塔位逾時，未調整擦料塔位置：已停止本趟處理（詳見報告頁圖示）"
+text_ja = "タワー位置の選択がタイムアウトし、パージタワーは移動していません：この処理を停止しました（レポートの図を参照）"
 
 ["hook.no_sparse_unavailable"]
 code = "W_NO_SPARSE_TOWER_002"

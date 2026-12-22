@@ -9,7 +9,8 @@
 /* `.zoomed` 走 portal 挂到 body，不在 `.wrap` 里面 ⇒ 配色变量要在这块也落一遍 */
 .wrap,
 .compactWrap,
-.zoomed {
+.zoomed,
+.topSvg {
   --ct-tower-fill: #fcd34d;
   --ct-tower-stroke: #d97706;
   --ct-tower-soft: rgb(245 158 11 / 14%);
@@ -35,7 +36,8 @@
 
 :global([data-theme='dark']) .wrap,
 :global([data-theme='dark']) .compactWrap,
-:global([data-theme='dark']) .zoomed {
+:global([data-theme='dark']) .zoomed,
+:global([data-theme='dark']) .topSvg {
   --ct-tower-fill: #d9b34c;
   --ct-tower-stroke: #e9a23b;
   --ct-tower-soft: rgb(233 162 59 / 16%);
@@ -120,26 +122,6 @@
   color: var(--text-3);
 }
 
-.compactWrap .summary {
-  gap: 0 6px;
-  padding: 1px 3px;
-  border-radius: 5px;
-  font-size: 7.5px;
-  line-height: 1.25;
-}
-
-.compactWrap .summaryItem em {
-  font-size: 7px;
-}
-
-.compactWrap .summaryItem b {
-  font-size: 8.5px;
-}
-
-.compactWrap .summaryText {
-  display: none;
-}
-
 .slot {
   display: flex;
   min-width: 0;
@@ -159,25 +141,32 @@
 }
 
 .compactWrap .grid {
-  flex: 1;
-  height: 100%;
+  flex: 1 1 0;
+  height: auto;
   min-height: 0;
   gap: 6px;
 }
 
 .compactWrap .fig {
-  height: 100%;
+  height: auto;
+  min-height: 0;
   padding: 2px;
   gap: 0;
   border-radius: 6px;
 }
 
+/*
+ * 图框高度跟着卡片宽度走（3 / 2），最宽时封顶 `--ct-view-h`：
+ * 窄窗里三张仍并排，不换行，只把图框按比例缩矮。
+ */
 .viewBtn {
   display: flex;
   align-items: center;
   justify-content: center;
   width: 100%;
-  height: var(--ct-view-h);
+  height: auto;
+  aspect-ratio: 3 / 2;
+  max-height: var(--ct-view-h);
   padding: 0;
   border: 0;
   border-radius: 6px;
@@ -196,7 +185,10 @@
 }
 
 .compactWrap .viewBtn {
-  height: 100%;
+  flex: 1 1 0;
+  height: auto;
+  aspect-ratio: auto;
+  max-height: none;
   min-height: 0;
   padding: 1px;
 }
@@ -1125,14 +1117,4 @@
   font-weight: 600;
   color: var(--text-1);
   text-align: center;
-}
-
-@media (width <= 720px) {
-  .grid {
-    grid-template-columns: 1fr;
-  }
-
-  .compactWrap .grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
 }

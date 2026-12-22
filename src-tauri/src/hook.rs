@@ -150,6 +150,7 @@ pub(crate) mod keys {
     pub const NO_SPARSE_DONE: &str = "hook.no_sparse_done";
     pub const NO_SPARSE_RELOCATED_OK: &str = "hook.no_sparse_relocated_ok";
     pub const NO_SPARSE_STOPPED: &str = "hook.no_sparse_stopped";
+    pub const NO_SPARSE_TIMEOUT: &str = "hook.no_sparse_timeout";
     pub const NO_SPARSE_UNAVAILABLE: &str = "hook.no_sparse_unavailable";
     pub const NO_SPARSE_STILL: &str = "hook.no_sparse_still";
     /* 校准件那一趟的两种成功结论（`print` = 打印件保留 / `direct` = 去掉打印件）——
@@ -794,6 +795,9 @@ fn compact_failure_error(
                 .with("moved", format!("{:.1}", rel.moved_mm))
         }
         Some(rel) if rel.choice == "unavailable" => Reason::new(keys::NO_SPARSE_UNAVAILABLE),
+        /* 超时那一问其实搜到了安全塔位（候选在 `relocation.candidate` 里），只是用户没选 ——
+        不能说成"板上没有安全位置" */
+        Some(rel) if rel.choice == "timeout" => Reason::new(keys::NO_SPARSE_TIMEOUT),
         _ => Reason::new(keys::NO_SPARSE_STOPPED),
     };
     HookError::failed(reason).with_no_sparse(record.clone())

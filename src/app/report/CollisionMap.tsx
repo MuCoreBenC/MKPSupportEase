@@ -28,7 +28,7 @@ import type { ReportBoundaryPiece, ReportBox4, ReportCollision } from '../../api
 import { useT } from '../../i18n'
 import ZoomLayer from '../../components/zoom/ZoomLayer'
 import { useInsideModal } from '../../components/modal/modalHeadSlot'
-import { arrowPathOf, minArrowLength } from './arrowGeometry'
+import { arrowPathOf, fineArrowOf, minArrowLength } from './arrowGeometry'
 import { boundaryNumbering } from './boundaryNumbering'
 import { rasterScreenRect } from './rasterRect'
 import { useMachinePlate } from './plateWorld'
@@ -484,6 +484,8 @@ export default function CollisionMap({
   const arrowFrom = arrowOverride?.from ?? collision.arrowFrom
   const arrowVec = arrowOverride?.vec ?? collision.arrowVec
   let arrow: { path: string; transform: string } | null = null
+  /* **如实一支**（挪塔那一屏 / 报告页「预设 → 实际」）：用细实线箭头，与无稀疏层俯视图统一 */
+  let fineArrow: ReturnType<typeof fineArrowOf> = null
   if (
     !hideArrow &&
     arrowFrom != null &&
@@ -499,9 +501,9 @@ export default function CollisionMap({
     let len: number
     let ang: number
     if (arrowOverride != null) {
-      /* **如实一支**（挪塔那一屏）：起点 → 目标中心的真实位移，镞尖正好落在目标上 */
-      len = Math.hypot(gx - ox, gy - oy)
-      ang = Math.atan2(gy - oy, gx - ox)
+      fineArrow = fineArrowOf([ox, oy], [gx, gy])
+      len = 0
+      ang = 0
     } else {
       const du = { x: Math.sign(arrowVec[0]), y: -Math.sign(arrowVec[1]) }
       const n = Math.hypot(du.x, du.y)
@@ -556,7 +558,7 @@ export default function CollisionMap({
 
   /* 箭头单独一层（z-index 压过塔图 —— 上一版被塔压住，作者：「现在箭头被压住了」） */
   const arrowSvg =
-    arrow !== null || boundaryArrows.length > 0 || badges.length > 0 ? (
+    fineArrow !== null || arrow !== null || boundaryArrows.length > 0 || badges.length > 0 ? (
       <svg
         className={s.svg}
         style={{ zIndex: 3, pointerEvents: 'none' }}
@@ -564,6 +566,18 @@ export default function CollisionMap({
         preserveAspectRatio="xMidYMid meet"
         aria-hidden="true"
       >
+        {fineArrow !== null && (
+          <>
+            <line
+              className={s.fineArrow}
+              x1={fineArrow.x1}
+              y1={fineArrow.y1}
+              x2={fineArrow.x2}
+              y2={fineArrow.y2}
+            />
+            <polygon className={s.fineArrow} points={fineArrow.head} />
+          </>
+        )}
         {arrow !== null && (
           <path className={s.arrow} d={arrow.path} transform={arrow.transform} />
         )}

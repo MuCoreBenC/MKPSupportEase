@@ -645,6 +645,12 @@ interface Group {
    * （那一组没有 `sections`）。返回 `undefined` 的行不画按钮。
    */
   rowAction?: (index: number) => { tip: string; run: () => void } | undefined
+  /**
+   * **默认折叠**（2026-12-23 作者：「像这种后处理失败的，它默认可以折叠起来吧」）。
+   * 失败趟里没跑出实质动作的组（如全 `—` 的「本次后处理」、诊断正常且切片器关闭的
+   * 「涂胶与熨烫」）默认收起，点组头展开；换记录时自动恢复默认。
+   */
+  defaultCollapsed?: boolean
 }
 
 /**
@@ -947,7 +953,19 @@ function ironingGroup(
       sumParts.push(tr('report.ironing.sumRemoved', { n: fmtNum(f.removed) }))
     }
   }
-  return { id: 'ironing', title: tr('report.ironing.title'), sum: sumParts.join(' · '), cells }
+  /* 没跑出任何实质动作（诊断正常 0 块 0 条、切片器熨烫关闭）⇒ 默认折叠 */
+  const noRealWork =
+    !hasIroningData &&
+    (!hasDiag ||
+      (diag?.status === 'ok' && (diag.blocks ?? 0) === 0 && (diag.moves ?? 0) === 0)) &&
+    slicerOff
+  return {
+    id: 'ironing',
+    title: tr('report.ironing.title'),
+    sum: sumParts.join(' · '),
+    cells,
+    defaultCollapsed: noRealWork,
+  }
 }
 
 /**
@@ -1287,11 +1305,7 @@ function buildGroups(
     v == null ? '—' : `${v}${unit}`
   const actionText = (v: string | null | undefined): string =>
     v == null || v === '' ? '—' : v
-  groups.push({
-    id: 'actions',
-    title: tr('report.g.actions'),
-    sum: actions == null ? '—' : tr('report.actions.sum'),
-    cells: [
+  const actionCells: [string, string][] = [
       [tr('report.actions.isCalibrationMode'), actionYesNo(actions?.isCalibrationMode)],
       [tr('report.actions.forceCalibrationMode'), actionYesNo(actions?.forceCalibrationMode)],
       [tr('report.actions.suppressAmsUnload'), actionYesNo(actions?.suppressAmsUnload)],
@@ -1331,7 +1345,14 @@ function buildGroups(
             [tr('report.actions.xyDwell'), actionNumber(actions.xyCalibrationDwellSec, ' 秒')],
           ] as [string, string][])
         : []),
-    ],
+  ]
+  groups.push({
+    id: 'actions',
+    title: tr('report.g.actions'),
+    sum: actions == null ? '—' : tr('report.actions.sum'),
+    cells: actionCells,
+    /* 全 `—`（没跑出任何后处理动作）⇒ 默认折叠，点组头展开 */
+    defaultCollapsed: !hasAnyValue(actionCells),
   })
 
   /* 警告紧跟结论：出了事要一眼看见；没有就不摆（空组还要占一条横线，等于喊狼来了） */
@@ -2112,6 +2133,11 @@ export default function PageReport({
   /* 语言一换就重读记录：那句「为什么没成」是后端按当前语言给的（见 `localized_error`） */
   const locale = useLocale()
   const [tab, setTab] = useState<string>(TAB_ALL)
+  /*
+   * 分组折叠（2026-12-23）：失败趟里没实质内容的组默认收起，点组头展开/收起。
+   * 只记用户的手动覆盖（`group id -> 是否展开`），换记录时清空 ⇒ 回到各组默认态。
+   */
+  const [groupOpen, setGroupOpen] = useState<ReadonlyMap<string, boolean>>(new Map())
   const [sideOpen, setSideOpen] = useState(false)
   /*
    * 左栏**手动折叠**（2026-10-27 作者：「左侧这一个可以自己折叠成小窗那种」）：
@@ -2349,6 +2375,8 @@ export default function PageReport({
     if (first) {
       detailFor.current = selId
       setDetailErr(null)
+      /* 换记录 ⇒ 分组折叠回到新记录各组的默认态 */
+      setGroupOpen(new Map())
     }
     /* 首读没有旧内容，不用等；`outStart` 是旧内容开始淡出的时刻（本 effect 紧随那次渲染） */
     const outStart = Date.now()
@@ -2571,6 +2599,10 @@ export default function PageReport({
   /* 内核那一行（标题下）：写记录那一刻定格，缺格就少说一格，全缺不摆 */
   const kernelText = detail === null ? null : kernelTextOf(tr, detail.kernel)
   const activeTab = groups.some((g) => g.id === tab) ? tab : TAB_ALL
+  /** 组是否展开：用户点过就用覆盖值，否则用 `buildGroups` 给的默认态 */
+  const isGroupOpen = (g: Group): boolean => groupOpen.get(g.id) ?? !g.defaultCollapsed
+  const toggleGroup = (g: Group): void =>
+    setGroupOpen((prev) => new Map(prev).set(g.id, !isGroupOpen(g)))
   const sel = (rows ?? []).find((r) => r.id === selId) ?? null
   /** 右栏这一条标了星没有 —— 页头那颗开关与左栏行首那颗读同一份表 */
   const selStarred = selId !== null && starred.has(selId)
@@ -2997,24 +3029,35 @@ export default function PageReport({
                             className={s.panel}
                             data-on={activeTab === TAB_ALL || activeTab === g.id}
                             data-tone={g.id === 'warnings' ? 'warn' : undefined}
+                            data-collapsed={!isGroupOpen(g) ? 'true' : undefined}
                           >
                             <p className={s.grpBar}>
-                              <span className={s.grpIcon} aria-hidden="true">
-                                <svg
-                                  width={15}
-                                  height={15}
-                                  viewBox="0 0 24 24"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  strokeWidth={1.8}
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                >
-                                  {GROUP_SHAPES[g.id]}
-                                </svg>
-                              </span>
-                              <b>{g.title}</b>
-                              {g.sum !== '' && <span className={s.grpSum}>{g.sum}</span>}
+                              <button
+                                type="button"
+                                className={s.grpToggle}
+                                aria-expanded={isGroupOpen(g)}
+                                onClick={() => toggleGroup(g)}
+                              >
+                                <span className={s.grpIcon} aria-hidden="true">
+                                  <svg
+                                    width={15}
+                                    height={15}
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth={1.8}
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                  >
+                                    {GROUP_SHAPES[g.id]}
+                                  </svg>
+                                </span>
+                                <b>{g.title}</b>
+                                {g.sum !== '' && <span className={s.grpSum}>{g.sum}</span>}
+                                <span className={s.grpChev} aria-hidden="true">
+                                  <Icon name="chevronDown" size={12} />
+                                </span>
+                              </button>
                               {g.action !== undefined && (
                                 <span className={s.grpAction}>{g.action}</span>
                               )}

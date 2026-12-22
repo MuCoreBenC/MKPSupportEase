@@ -227,6 +227,19 @@ pub fn apply_param_edits(
     Ok(out)
 }
 
+/// 一批参数键从正文里撤掉（只删对应那一行，其余字节不动）。
+pub fn remove_param_keys(
+    raw: &str,
+    defs: &[ParamDef],
+    keys: &[String],
+) -> Result<String, AppError> {
+    let mut out = raw.to_owned();
+    for key in keys {
+        out = super::patch::remove_preset_field(&out, defs, key)?;
+    }
+    Ok(out)
+}
+
 /// 标量 → 参数控件看得懂的字符串。表 / 数组 / 认不出的形态 ⇒ `None`（这一项跳过）。
 fn value_text(item: &Item, ty: ValueType) -> Option<String> {
     let v = item.as_value()?;

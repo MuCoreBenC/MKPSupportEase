@@ -14,11 +14,16 @@
  */
 import { t } from '../../i18n'
 import type {
+  CompactTowerCollisionFacts,
+  CompactTowerRecord,
+  CompactTowerRelocation,
   ReportDetail,
   ReportExportKind,
   ReportExportPlan,
   ReportPipelineStep,
   ReportSummary,
+  TowerTxnCollision,
+  TowerTxnRecord,
 } from '../contract'
 
 /** 真机上的用户数据根（路径也照真机写，排查时才像真的） */
@@ -65,10 +70,119 @@ interface FixtureRow {
    * 页面那时只显示 G-code 名，不编名字。夹具里两态都留着，预览里能一眼看出区别。
    */
   modelName?: string
+  /**
+   * **无稀疏层碰撞演示**（2026-12-23）：给这几行挂上我们最近做的压缩塔事务记录，
+   * 报告页就能直接翻到「无稀疏层」分组、三视角图与挪塔失败原因，不依赖真机夹具。
+   */
+  compact?: 'timeout' | 'moved' | 'unavailable' | 'still'
+  /** 失败原因（不填就用 `cancelledError()`） */
+  error?: string
+}
+
+/** A1 256² 板上一份压缩塔碰撞事实（与后处理弹窗 `?pp=compact-*` 同一套几何） */
+const COMPACT_FACTS: CompactTowerCollisionFacts = {
+  towerBbox: { xMin: 20, xMax: 54.08, yMin: 20, yMax: 54.08 },
+  towerHull: [[17.57, 17.57], [56.51, 17.57], [56.51, 56.51], [17.57, 56.51]],
+  nozzleRing: [[15.67, 15.67], [58.41, 15.67], [58.41, 58.41], [15.67, 58.41]],
+  bodyRing: [[-11.43, -22.93], [84.01, -22.93], [84.01, 127.51], [-11.43, 127.51]],
+  rodBand: { xMin: 0, xMax: 256, yMin: 52.77, yMax: 113.61 },
+  headLayers: [
+    { id: 'hotend', part: 'nozzle', fromZ: 1.9, sweep: { xMin: 13.07, xMax: 61.01, yMin: 13.07, yMax: 66.01 } },
+    { id: 'shroud', part: 'toolhead', fromZ: 4.0, sweep: { xMin: -11.43, xMax: 84.01, yMin: -22.93, yMax: 127.51 } },
+    { id: 'body', part: 'toolhead', fromZ: 23.6, sweep: { xMin: -10.33, xMax: 82.21, yMin: -21.03, yMax: 121.21 } },
+    { id: 'beam', part: 'rod', fromZ: 20, sweep: { xMin: 0, xMax: 256, yMin: 52.77, yMax: 113.61 } },
+  ],
+  frontProfile: [[0, 0], [34, 0], [40, 74], [52, 104], [64, 141], [80, 141], [92, 122], [104, 100], [110, 0], [256, 0]],
+  sideProfile: [[0, 0], [26, 0], [32, 58], [44, 96], [58, 141], [74, 141], [88, 112], [100, 82], [108, 0], [256, 0]],
+  towerShape: { outerStructure: 'rib', bodyMm: 19.58, ribWidth: 8, ribExtraLength: 0, ribFilletWall: true, sheathBaseExpand: 5 },
+  printable: { xMin: 0, xMax: 256, yMin: 0, yMax: 256 },
+  clearance: {
+    nozzleConeRadius: 4, bodyRadius: 73, rodHeight: 20, rodDistance: 56.5, lidHeight: 256,
+    nozzleHeight: 4.76, spiralReach: 2.434, zHop: 0.4, frontExtra: 23,
+  },
+  worst: { part: 'toolhead', layerIndex: 653, layerZ: 139.4, towerZ: 36.1, allowedRise: 4.0, maxRise: 103.3, excess: 99.3, cellCount: 14 },
+  offenders: [{ part: 'toolhead', layerIndex: 653, layerZ: 139.4, towerZ: 36.1, allowedRise: 4.0, maxRise: 103.3, excess: 99.3, cellCount: 14, outline: [[59, 39], [73, 38], [74, 56], [60, 57]] }],
+  modelPolygons: [[[36, 34], [100, 30], [108, 70], [84, 100], [40, 96]], [[59, 39], [73, 38], [74, 56], [60, 57]]],
+  conflictPoints: [[60.5, 40.5], [62.5, 45.5], [64.5, 50.5], [60.5, 52.5]],
+  totalLayers: 705, modelMaxZ: 141, compactedTopZ: 36.1,
+  layers: [
+    { layerIndex: 300, layerZ: 60, towerZ: 18.2, towerTopZ: 18.4, modelTopZ: 60, collided: false, maxRise: 41.6 },
+    { layerIndex: 653, layerZ: 139.4, towerZ: 36.1, towerTopZ: 36.3, modelTopZ: 139.4, collided: true, part: 'toolhead', allowedRise: 4.0, maxRise: 103.3 },
+  ],
+}
+
+function shiftFacts(f: CompactTowerCollisionFacts, dx: number, dy: number): CompactTowerCollisionFacts {
+  const pt = (p: [number, number]): [number, number] => [p[0] + dx, p[1] + dy]
+  const box = (b: { xMin?: number; xMax?: number; yMin?: number; yMax?: number }) => ({
+    ...b,
+    xMin: (b.xMin ?? 0) + dx,
+    xMax: (b.xMax ?? 0) + dx,
+    yMin: (b.yMin ?? 0) + dy,
+    yMax: (b.yMax ?? 0) + dy,
+  })
+  return {
+    ...f,
+    towerBbox: box(f.towerBbox),
+    towerHull: f.towerHull.map(pt),
+    nozzleRing: f.nozzleRing.map(pt),
+    bodyRing: f.bodyRing.map(pt),
+    rodBand: box(f.rodBand),
+    headLayers: (f.headLayers ?? []).map((l) => ({ ...l, sweep: l.sweep ? box(l.sweep) : l.sweep })),
+    offenders: [],
+    conflictPoints: [],
+  }
+}
+
+/** 按场景给一行拼出 `noSparseTower` + `towerTxn`（与弹窗 `?pp=compact-*` 同一套数据） */
+function compactOf(kind: NonNullable<FixtureRow['compact']>): {
+  noSparseTower: CompactTowerRecord
+  towerTxn: TowerTxnRecord
+} {
+  const before: TowerTxnCollision = {
+    mode: 'compact', compact: COMPACT_FACTS, legacy: null,
+    candidate: [180, 180], current: [20, 20], towerHeight: 36.1, conflictCount: 14,
+  }
+  const choice: Record<NonNullable<FixtureRow['compact']>, CompactTowerRelocation['choice']> = {
+    timeout: 'timeout', moved: 'auto', unavailable: 'unavailable', still: 'auto',
+  }
+  const to: [number, number] | null = kind === 'moved' || kind === 'still' ? [180, 180] : null
+  const verified = kind === 'moved' ? true : kind === 'still' ? false : null
+  const rel: CompactTowerRelocation = {
+    choice: choice[kind], from: [20, 20], to,
+    movedMm: to !== null ? Math.hypot(160, 160) : 0,
+    verified, before: COMPACT_FACTS,
+    candidate: kind === 'unavailable' ? null : [180, 180],
+  }
+  const finalFacts =
+    kind === 'moved' ? shiftFacts(COMPACT_FACTS, 160, 160) : null
+  const noSparseTower: CompactTowerRecord = {
+    enabled: true, applied: true, compression: true, skipReason: null,
+    layersTotal: 705, layersRetained: 180, layersSkipped: 524, firstLayerZ: 0.2, compactedTopZ: 36.1,
+    layers: COMPACT_FACTS.layers,
+    collision: finalFacts ?? COMPACT_FACTS,
+    relocation: rel,
+    finalFacts,
+    verified,
+  }
+  const towerTxn: TowerTxnRecord = {
+    enabled: true, applied: true, compression: true, skipReason: null,
+    layersTotal: 705, layersRetained: 180, layersSkipped: 524, skippedTowerLayers: 0,
+    firstLayerZ: 0.2, compactedTopZ: 36.1, layers: COMPACT_FACTS.layers,
+    collision: before,
+    relocation: { ...rel, before },
+    finalFacts,
+    finalCollision: null,
+    verified,
+  }
+  return { noSparseTower, towerTxn }
 }
 
 const rows: FixtureRow[] = [
   { startedAt: '11:17:11', gcode: '.37392.1.gcode', preset: 'A1_MINI-fastv3.3.toml', machine: 'A1_MINI', elapsedMs: 19000, ok: true, seq: 456, modelName: 'Calibration_Combined' },
+  { startedAt: '12:28:14', gcode: '.51968.14-LVXW.gcode', preset: 'A1-fast.toml', machine: 'A1', elapsedMs: 71000, ok: true, seq: 520, compact: 'moved' },
+  { startedAt: '12:21:03', gcode: '.51967.8-QKML.gcode', preset: 'A1-fast.toml', machine: 'A1', elapsedMs: 118000, ok: false, seq: 519, compact: 'timeout', error: '等待选择塔位超时，未调整擦料塔位置：已停止本趟处理（详见报告页图示）' },
+  { startedAt: '12:14:52', gcode: '.51966.3-RJPD.gcode', preset: 'A1-fast.toml', machine: 'A1', elapsedMs: 42000, ok: false, seq: 518, compact: 'unavailable', error: '无稀疏层压缩后的擦料塔撞了模型，且板上找不到安全的新塔位：已停止（详见报告页图示）' },
+  { startedAt: '12:08:40', gcode: '.51965.2-TYZA.gcode', preset: 'A1-fast.toml', machine: 'A1', elapsedMs: 64000, ok: false, seq: 517, compact: 'still', error: '挪到建议塔位后复检仍有碰撞：已停止本趟处理（详见报告页图示）' },
   { startedAt: '11:04:48', gcode: '.42952.0.gcode', preset: 'A1_MINI-fastv3.3.toml', machine: 'A1_MINI', elapsedMs: 238, ok: true, seq: 448, modelName: '帕姆' },
   { startedAt: '11:02:33', gcode: '.26212.1.gcode', preset: 'A1_MINI-fastv3.3.toml', machine: 'A1_MINI', elapsedMs: 524, ok: true, seq: 441, modelName: 'deepfish' },
   { startedAt: '11:02:12', gcode: '.26212.0.gcode', preset: 'A1_MINI-fastv3.3.toml', machine: 'A1_MINI', elapsedMs: 244, ok: true, seq: 439 },
@@ -117,7 +231,7 @@ function toSummary(r: FixtureRow): ReportSummary {
     gcodeName: r.gcode,
     modelName: r.modelName ?? null,
     ok: r.ok,
-    error: r.ok ? null : cancelledError(),
+    error: r.ok ? null : (r.error ?? cancelledError()),
     warningCount: 0,
   }
 }
@@ -693,6 +807,8 @@ function genericDetail(summary: ReportSummary, r: FixtureRow): ReportDetail {
     modelMap: r.ok ? MOCK_MODEL_MAP : null,
     /* 参数快照：成功那几趟有（失败记录照真机不写这一格） */
     snapshot: r.ok ? mockSnapshot() : null,
+    /* 无稀疏层演示（2026-12-23）：这几行挂上压缩塔记录，报告页能直接翻到新分组与三视角图 */
+    ...(r.compact !== undefined ? compactOf(r.compact) : {}),
     warnings: [],
     invocation: {
       exe: '/Users/wzy/projects/MKPSupportEase/target/debug/mkp-support-ease',

@@ -206,13 +206,18 @@ export default function ZoomLayer({
     el.style.setProperty('--zoom-k', '1')
 
     const to = el.getBoundingClientRect()
-    if (from.width === 0 || to.width === 0) {
+    if (from.width === 0 || from.height === 0 || to.width === 0 || to.height === 0) {
       measureBase()
       return
     }
     const dx = from.left + from.width / 2 - (to.left + to.width / 2)
     const dy = from.top + from.height / 2 - (to.top + to.height / 2)
-    const k = from.width / to.width
+    /*
+     * 缩放比例取两轴里**更小**的那一个：放大后的盒子要能装进小图那个盒子。
+     * 只按宽度算的话，小图盒子比终态还宽（例如单行排布、图在框里上下留白）时
+     * k 会大于 1，起手比终态还大，看起来就是"闪一下"而不是从小图长出来。
+     */
+    const k = Math.min(from.width / to.width, from.height / to.height)
     const fly = el.animate(
       [
         { transform: `translate(${dx}px, ${dy}px) scale(${k})` },
@@ -410,7 +415,8 @@ export default function ZoomLayer({
      */
     const now = getComputedStyle(el).transform
     const from0 = now === 'none' ? 'translate(0, 0) scale(1)' : now
-    const kBack = back.width / base.w
+    /* 与进场同一条口径（两轴取小）：缩回时也装进小图盒子，不越过它的高度 */
+    const kBack = Math.min(back.width / base.w, back.height / base.h)
     const dx = back.left + back.width / 2 - base.cx
     const dy = back.top + back.height / 2 - base.cy
     const fly = el.animate(

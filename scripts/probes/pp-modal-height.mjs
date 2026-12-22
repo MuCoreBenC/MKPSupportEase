@@ -39,6 +39,7 @@ const SCREENS = [
   { name: 'relocate', query: '?pp=relocate', title: '后处理进度' },
   { name: 'compact-ask', query: '?pp=compact-ask', title: '后处理进度' },
   { name: 'compact-fail', query: '?pp=compact-fail', title: '后处理结果' },
+  { name: 'compact-moved', query: '?pp=compact-moved', title: '后处理结果' },
   { name: 'mismatch', query: '?pp=mismatch', title: '后处理进度' },
 ]
 

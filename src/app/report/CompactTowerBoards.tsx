@@ -13,6 +13,7 @@ import { createPortal } from 'react-dom'
 import type {
   CompactTowerCollisionFacts,
   CompactTowerRecord,
+  CompactTowerRelocation,
   ReportBox4,
   ReportSnapshot,
 } from '../../api'
@@ -20,7 +21,7 @@ import { useT } from '../../i18n'
 import ZoomLayer from '../../components/zoom/ZoomLayer'
 import { useInsideModal } from '../../components/modal/modalHeadSlot'
 import { useMachinePlate } from './plateWorld'
-import { frontFrameOf, leftFrameOf } from './orthoView'
+import { frontFrameOf, leftFrameOf, topViewFrameOf } from './orthoView'
 import { partKey, profileFamilyOf, shiftOf } from './compactTower'
 import CompactTowerTopView from './CompactTowerTopView'
 import CompactTowerFrontView from './CompactTowerFrontView'
@@ -51,11 +52,11 @@ interface ZoomView {
 }
 
 function zoomWidthOf(aspect: string): CSSProperties {
+  const [a, b] = aspect.split(' / ').map(Number)
+  const ratio = (a / b).toFixed(4)
+  /* 视口高度单独吃 `78vh` 会连图例一起顶出舞台；这里按「舞台高 − 标题栏 − 面板/图例固定开销」反算。 */
   return {
-    width: `min(88vw, calc(78vh * ${(() => {
-      const [a, b] = aspect.split(' / ').map(Number)
-      return (a / b).toFixed(4)
-    })()}), 1040px)`,
+    width: `min(88vw, calc((100vh - var(--titlebar-h, 38px) - 180px) * ${ratio}), 1040px)`,
   }
 }
 
@@ -90,14 +91,15 @@ function ViewFigure({
   )
 }
 
-/** 顶视放大层的宽高比：与顶视画布一致（板规格或热床）。 */
+/** 顶视放大层的宽高比：与 `CompactTowerTopView` 的视口同一份（覆盖板外几何）。 */
 function topAspectOf(
-  printable: { xMin: number; xMax: number; yMin: number; yMax: number } | null,
+  facts: CompactTowerCollisionFacts,
   plate: ReturnType<typeof useMachinePlate>,
+  candidate: [number, number] | null,
+  relocation: CompactTowerRelocation | null,
 ): string {
-  if (plate !== null) return `${Math.max(1, plate.w)} / ${Math.max(1, plate.d)}`
-  if (printable === null) return '1 / 1'
-  return `${Math.max(1, printable.xMax - printable.xMin)} / ${Math.max(1, printable.yMax - printable.yMin)}`
+  const f = topViewFrameOf(facts, plate, candidate, relocation)
+  return `${Math.max(1, f.w)} / ${Math.max(1, f.h)}`
 }
 
 export default function CompactTowerBoards({
@@ -137,7 +139,6 @@ export default function CompactTowerBoards({
     }
     return { xMin, xMax, yMin, yMax }
   }
-  const printable = boxOf(facts.printable)
   const towerBox = boxOf(facts.towerBbox)
   const hasRelocTo = relocation?.to != null
   const hasCand =
@@ -229,7 +230,7 @@ export default function CompactTowerBoards({
     </ul>
   )
 
-  const topAspect = topAspectOf(printable, plate)
+  const topAspect = topAspectOf(facts, plate, candidate, relocation)
   const frontAspect = (() => {
     const f = frontFrameOf(facts)
     return `${Math.max(1, f.a1 - f.a0)} / ${Math.max(1, f.z1 - f.z0)}`
@@ -280,33 +281,36 @@ export default function CompactTowerBoards({
 
   return (
     <div className={compact ? s.compactWrap : s.wrap} data-debug-id="report.compact.boards">
-      <div className={s.summary} data-debug-id="report.compact.summary">
-        {collisionFree ? (
-          <span className={s.summaryText}>{tr('compact.compare.clean')}</span>
-        ) : (
-          <>
-            <span className={s.summaryItem}>
-              <em>{tr('compact.compare.allowed')}</em>
-              <b className={s.summaryAllowed}>{worst.allowedRise.toFixed(2)} mm</b>
-            </span>
-            <span className={s.summaryItem}>
-              <em>{tr('compact.compare.actual')}</em>
-              <b className={s.summaryBad}>{actualRise.toFixed(2)} mm</b>
-            </span>
-            <span className={s.summaryText}>
-              {tr('compact.compare.conclusion', {
-                excess: worst.excess.toFixed(2),
-                part: partLbl,
-              })}
-              <span className={s.summarySep}>·</span>
-              {tr('compact.compare.layer', {
-                layer: String(worst.layerIndex),
-                z: worst.layerZ.toFixed(1),
-              })}
-            </span>
-          </>
-        )}
-      </div>
+      {/* 弹窗紧凑档不摆结论栏（下方说明页已经有一行「最严重点」）；报告页大图保留 */}
+      {!compact && (
+        <div className={s.summary} data-debug-id="report.compact.summary">
+          {collisionFree ? (
+            <span className={s.summaryText}>{tr('compact.compare.clean')}</span>
+          ) : (
+            <>
+              <span className={s.summaryItem}>
+                <em>{tr('compact.compare.allowed')}</em>
+                <b className={s.summaryAllowed}>{worst.allowedRise.toFixed(2)} mm</b>
+              </span>
+              <span className={s.summaryItem}>
+                <em>{tr('compact.compare.actual')}</em>
+                <b className={s.summaryBad}>{actualRise.toFixed(2)} mm</b>
+              </span>
+              <span className={s.summaryText}>
+                {tr('compact.compare.conclusion', {
+                  excess: worst.excess.toFixed(2),
+                  part: partLbl,
+                })}
+                <span className={s.summarySep}>·</span>
+                {tr('compact.compare.layer', {
+                  layer: String(worst.layerIndex),
+                  z: worst.layerZ.toFixed(1),
+                })}
+              </span>
+            </>
+          )}
+        </div>
+      )}
       <div className={s.grid}>
         <div className={s.slot} data-debug-id="report.compact.top">
           <ViewFigure

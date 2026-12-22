@@ -75,8 +75,8 @@ pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(120);
 /// 起间：钩子第一次连不上就会把界面拉起来（[`SPAWN_WAIT`]），而那扇窗要冷启动 webview
 /// 再去订阅事件 —— 这一段时间里"没人答"是正常的，不该算进取用时限。
 pub const ANSWER_GRACE: Duration = Duration::from_secs(8);
-/// 宽限期过后，等用户真正作答的上限（两段相加仍是原来 120 秒的量级）
-pub const ANSWER_STAKE: Duration = Duration::from_secs(110);
+/// 宽限期过后，等用户真正作答的上限（8 + 112 = 整 120 秒，与界面倒计时的「两分钟」一致）
+pub const ANSWER_STAKE: Duration = Duration::from_secs(112);
 
 /// 每次 connect 的短超时：只是"探一探有没有人在听"，不该卡住。
 const CONNECT_PROBE: Duration = Duration::from_millis(200);
@@ -963,7 +963,7 @@ impl Client {
          * 现在：
          *   · `ANSWER_GRACE`（8 秒）—— **等界面露面**。这段时间没人答是正常的；
          *   · 之后 `ANSWER_STAKE`（110 秒）—— 等用户真正作答。
-         * 两段加起来仍是原来的 118 秒量级。**按停止随时生效**（取消线最优先）。
+         * 两段加起来整 120 秒（两分钟），与界面倒计时同源。**按停止随时生效**（取消线最优先）。
          */
         let appeared = Instant::now() + ANSWER_GRACE;
         let deadline = appeared + ANSWER_STAKE;

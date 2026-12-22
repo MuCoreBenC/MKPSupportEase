@@ -451,6 +451,8 @@ export interface CompactTowerRelocation {
   movedMm: number
   verified?: boolean | null
   before?: CompactTowerCollisionFacts | null
+  /** 当时搜到的安全候选（即使没挪，如超时/选自己挪，说明页也要显示"建议塔位"） */
+  candidate?: [number, number] | null
 }
 
 export interface CompactTowerRecord {
@@ -4926,8 +4928,16 @@ export interface MkpApi {
    *
    * 所以**一次手势 = 一条命令**：读一次正文、叠完所有项、写一次。
    * 后端是"任何一项失败整批不落"，与 `apply` 一次一条撤销同一条语义。
+   *
+   * `allowInsertKeys` 只放行云端更新带入、当前文件还没写的新参数（默认拒绝缺键）：
+   * 允许时后端在字段定义指定的已有 section 表内补写这一行，其它写入语义不变。
+   * `removeKeys` 撤回刚插入草稿的新增字段（只删那一行；必须属于同一份白名单）。
    */
-  patchPresetDraftBatch(edits: ParamEdit[]): Promise<void>
+  patchPresetDraftBatch(
+    edits: ParamEdit[],
+    allowInsertKeys?: string[],
+    removeKeys?: string[],
+  ): Promise<void>
 
   /** 放弃这次编辑：丢掉临时文件（幂等；云端原件与下载区全程没被碰过，所以它天生安全） */
   discardPresetDraft(): Promise<void>

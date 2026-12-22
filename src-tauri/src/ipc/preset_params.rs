@@ -150,7 +150,7 @@ pub async fn save_preset_params(
         None,
     )
     .await?;
-    super::local::patch_preset_draft_batch(app.clone(), edits).await?;
+    super::local::patch_preset_draft_batch(app.clone(), edits, None, None).await?;
     let _ = super::local::commit_preset_draft(app.clone()).await?;
     Ok(())
 }

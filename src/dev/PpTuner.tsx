@@ -40,7 +40,8 @@ const GROUPS: ReadonlyArray<{ title: string; items: readonly Knob[] }> = [
   {
     title: '正文',
     items: [
-      { key: '--pp-body-pad-top', label: '上内衬', unit: 'px', min: 0, max: 40, step: 1, fallback: 0 },
+      { key: '--pp-body-pad-top', label: 'Hero 上边距', unit: 'px', min: 0, max: 40, step: 1, fallback: 18 },
+      { key: '--pp-lead-gap', label: 'Hero 下边距', unit: 'px', min: 0, max: 40, step: 1, fallback: 0 },
       { key: '--pp-body-pad-bottom', label: '下内衬', unit: 'px', min: 0, max: 40, step: 1, fallback: 0 },
       { key: '--pp-body-gap', label: '块间距', unit: 'px', min: 0, max: 60, step: 1, fallback: 26 },
       { key: '--pp-boundary-gap', label: '越界块距', unit: 'px', min: 0, max: 60, step: 1, fallback: 12 },

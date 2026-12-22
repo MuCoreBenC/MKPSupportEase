@@ -737,32 +737,47 @@ export default function PageParams({
     }
   }, [locateUnsaved, unsavedKey, unsavedTabId, categoryId, query, attachBody])
 
-  /** 历史「还原」后的参数定位请求：切分类、清搜索、强制展开折叠分支并滚动高亮 */
-  const [revertLocate, setRevertLocate] = useState<{
+  /** 历史条目点击 / 还原后的参数定位请求：切分类、清搜索、强制展开折叠分支并滚动高亮 */
+  const [locateRequest, setLocateRequest] = useState<{
     key: string
     tabId: string
     nonce: number
   } | null>(null)
-  const revertLocateSeq = useRef(0)
-  const revertLocateLocated = useRef<number | null>(null)
-  const revertLocateTimer = useRef<number | null>(null)
+  const locateSeq = useRef(0)
+  const locateLocated = useRef<number | null>(null)
+  const locateTimer = useRef<number | null>(null)
   useEffect(
     () => () => {
-      if (revertLocateTimer.current !== null) window.clearTimeout(revertLocateTimer.current)
+      if (locateTimer.current !== null) window.clearTimeout(locateTimer.current)
     },
     [],
   )
 
+  /** 请求定位某一个参数行；当前机型/版本里没有落点时什么都不做 */
+  const requestParamLocate = useCallback(
+    (key: string) => {
+      const place = u.placeOf(key)
+      if (place === undefined) return
+      setLocateRequest({ key, tabId: place.tabId, nonce: ++locateSeq.current })
+    },
+    [u],
+  )
+
   /*
-   * 修改历史里点「还原」之后：切到目标参数所在的分类、清掉可能把目标筛掉的搜索词，
+   * 修改历史里点条目 / 点「还原」之后：切到目标参数所在的分类、清掉可能把目标筛掉的搜索词，
    * 等行渲染出来后滚到它并高亮；同时由 `forceOpenKey` 把包含它的折叠分支临时展开
    * （不改父级条件开关的值），与 15 秒呼吸高亮同寿。
    */
   useEffect(() => {
-    if (revertLocate === null) return
-    if (revertLocateLocated.current === revertLocate.nonce) return
-    if (categoryId !== revertLocate.tabId || query !== '' || searchTerm !== '') {
-      if (categoryId !== revertLocate.tabId) setCategoryId(revertLocate.tabId)
+    if (locateRequest === null) return
+    if (locateLocated.current === locateRequest.nonce) return
+    const target = locateRequest
+    if (locateTimer.current !== null) {
+      window.clearTimeout(locateTimer.current)
+      locateTimer.current = null
+    }
+    if (categoryId !== target.tabId || query !== '' || searchTerm !== '') {
+      if (categoryId !== target.tabId) setCategoryId(target.tabId)
       if (query !== '') setQuery('')
       if (searchTerm !== '') setSearchTerm('')
       return
@@ -778,15 +793,14 @@ export default function PageParams({
         root === null
           ? undefined
           : Array.from(root.querySelectorAll<HTMLElement>('[data-key]')).find(
-              (el) => el.dataset.key === revertLocate.key,
+              (el) => el.dataset.key === target.key,
             )
       if (row !== undefined) {
-        revertLocateLocated.current = revertLocate.nonce
+        locateLocated.current = target.nonce
         stop = locateIntoView(row, { align: 'center' })
-        if (revertLocateTimer.current !== null) window.clearTimeout(revertLocateTimer.current)
-        revertLocateTimer.current = window.setTimeout(() => {
-          revertLocateTimer.current = null
-          setRevertLocate(null)
+        locateTimer.current = window.setTimeout(() => {
+          locateTimer.current = null
+          setLocateRequest(null)
         }, LOCATE_TOTAL_MS)
         return
       }
@@ -798,7 +812,7 @@ export default function PageParams({
       window.cancelAnimationFrame(raf)
       stop?.()
     }
-  }, [revertLocate, categoryId, query, searchTerm])
+  }, [locateRequest, categoryId, query, searchTerm])
 
   /**
    * 恢复确认框要列的变化：只收「当前草稿值 ≠ 那一版值」的项（旧 → 新）。
@@ -1017,16 +1031,7 @@ export default function PageParams({
       const result = u.revertEntry(entry)
       /* 还原完滚到对应参数：优先第一个有位置的目标项（整批还原也能找到落点） */
       const targetItem = entry.items.find((item) => u.placeOf(item.key) !== undefined)
-      if (targetItem !== undefined) {
-        const targetPlace = u.placeOf(targetItem.key)
-        if (targetPlace !== undefined) {
-          setRevertLocate({
-            key: targetItem.key,
-            tabId: targetPlace.tabId,
-            nonce: ++revertLocateSeq.current,
-          })
-        }
-      }
+      if (targetItem !== undefined) requestParamLocate(targetItem.key)
       const first = entry.items[0]
       const many = entry.items.length > 1
       const target = first === undefined ? '' : valueText(u.defOf(first.key), first.from, tr)
@@ -1057,7 +1062,7 @@ export default function PageParams({
       if (revertNoteTimer.current !== null) window.clearTimeout(revertNoteTimer.current)
       revertNoteTimer.current = window.setTimeout(() => setRevertNote(null), 3200)
     },
-    [u, tr],
+    [u, tr, requestParamLocate],
   )
 
   /**
@@ -1188,8 +1193,8 @@ export default function PageParams({
         failedKeysOf={(key) => u.failedKeys.includes(key)}
         expandedKey={expandedDetailKey}
         onToggleExpand={(key) => setExpandedDetailKey((prev) => (prev === key ? null : key))}
-        /* 历史「还原」定位到被条件折叠的参数时：强制展开对应分支，父级开关值不动 */
-        forceOpenKey={revertLocate?.key ?? null}
+        /* 历史条目点击 / 还原定位到被条件折叠的参数时：强制展开对应分支，父级开关值不动 */
+        forceOpenKey={locateRequest?.key ?? null}
         onEdit={u.edit}
         onRevertToSaved={u.revertToSaved}
         /* 只读态（编辑模式之外）：控件降成纯文本值、分支卡头点不动 */
@@ -1828,6 +1833,8 @@ export default function PageParams({
               onMode={setHistoryMode}
               onClose={closeHistory}
               onRevert={onRevertHistory}
+              onLocate={(item) => requestParamLocate(item.key)}
+              canLocate={(key) => u.placeOf(key) !== undefined}
               /* 只读态抽屉里那颗「进入编辑模式」= 底栏同一颗（同一个 setEditMode） */
               onEnterEdit={() => setEditMode(true)}
               onClearHistory={u.clearHistory}
@@ -2317,6 +2324,8 @@ export default function PageParams({
           onMode={setHistoryMode}
           onClose={closeHistory}
           onRevert={onRevertHistory}
+          onLocate={(item) => requestParamLocate(item.key)}
+          canLocate={(key) => u.placeOf(key) !== undefined}
           /* 只读态抽屉里那颗「进入编辑模式」= 底栏同一颗（同一个 setEditMode） */
           onEnterEdit={() => setEditMode(true)}
           onClearHistory={u.clearHistory}

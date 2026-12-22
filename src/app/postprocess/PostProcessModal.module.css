@@ -75,6 +75,8 @@
 /* 上面那张 hero / 俯视图的位置先占住；空着也不让下面的事实表往上顶 */
 .leadSlot {
   min-height: var(--pp-lead-h, 104px);
+  /* Hero 下边距独立可调（叠加在 .body 的块间距之上，默认 0） */
+  margin-bottom: var(--pp-lead-gap, 0);
 }
 
 /* 越界失败那一屏：红卡与俯视图之间的间距单独调，不动别的场景 */
@@ -93,6 +95,8 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  /* 顶部内衬交给内层 `.body` 的 `--pp-body-pad-top`（默认 18px），这里清零避免叠成 36px */
+  padding-top: 0;
   /* 正文底部与左右内衬同宽，不再多留一档 */
   padding-bottom: var(--pp-body-pad-bottom, 0);
 }
@@ -410,6 +414,113 @@
   gap: 4px 10px;
   font-size: var(--fs-label);
   line-height: 1.75;
+}
+
+/* ---- 已自动挪塔说明页：组头 + 居中的「位置 / 移动距离」+ 设置那一句 ---- */
+.relocateDoneNote {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  min-width: 0;
+}
+
+.relocateDoneRows {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.relocateDoneRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.relocateDoneLabel {
+  font-size: var(--fs-label);
+  color: var(--text-3);
+}
+
+/* 位置行按成败着色：成功绿、失败红（与复检结论同一口径） */
+.relocateDonePosRow {
+  color: var(--accent-deep);
+}
+
+.relocateDonePosRow[data-fail='true'] {
+  color: var(--danger);
+}
+
+[data-theme='dark'] .relocateDonePosRow {
+  color: var(--accent);
+}
+
+[data-theme='dark'] .relocateDonePosRow[data-fail='true'] {
+  color: var(--danger);
+}
+
+.relocateDonePosRow .relocateDoneLabel,
+.relocateDonePosRow .relocateDonePos {
+  color: inherit;
+}
+
+.relocateDonePos {
+  font-size: calc(var(--fs-body) + 3px);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-1);
+}
+
+.relocateDoneMoved {
+  font-size: var(--fs-body);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-1);
+}
+
+/* 同一行里「移动距离 | 塔高」之间的细分隔线 */
+.relocateDoneSep {
+  align-self: stretch;
+  width: 1px;
+  margin: 0 4px;
+  background: var(--line-strong);
+}
+
+/* 复检结论：绿勾 + 冲突点数前后对比（居中，与位置那一组同轴） */
+.relocateDoneRecheck {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-label);
+  line-height: 1.4;
+  color: var(--accent-deep);
+  text-align: center;
+}
+
+.relocateDoneRecheck svg {
+  flex: none;
+}
+
+[data-theme='dark'] .relocateDoneRecheck:not(.noteFail) {
+  color: var(--accent);
+}
+
+.relocateDoneTip {
+  margin: 0;
+  padding-top: 8px;
+  font-size: var(--fs-label);
+  line-height: 1.5;
+  color: var(--text-2);
+  text-align: center;
 }
 
 /*
@@ -1220,12 +1331,47 @@
    见文件上半段那条"不再有自己的按钮皮肤"。） */
 
 
-/* 无稀疏层碰撞两幅图（2026-12-21）：与 hero 同一口定高 104（见 metrics.ts 的 HERO_H） */
+/*
+ * 无稀疏层碰撞图示带（2026-12-23）：与 hero 同一口 `--pp-lead-h`（默认 104），
+ * 不再自作主张加高 —— 加高会把「已自动挪塔」的结果屏挤出上下滚动条。
+ */
 .compactMapsLead {
-  height: 104px;
+  height: var(--pp-lead-h, 104px);
   overflow: hidden;
   display: flex;
-  align-items: stretch;
+  align-items: center;
+  justify-content: center;
   min-width: 0;
   width: 100%;
+}
+
+/* 「已自动挪塔」左右两张压缩塔俯视图：无外框、整体居中、点击放大 */
+.compactMapBtn {
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  cursor: zoom-in;
+}
+
+.compactMapBtn:focus {
+  outline: none;
+}
+
+.compactMapBtn:focus-visible,
+.compactMapBtn:hover {
+  background: var(--hover-1);
+}
+
+.compactMapBox {
+  position: relative;
+  display: block;
+  overflow: hidden;
+}
+
+.compactMapBox > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }

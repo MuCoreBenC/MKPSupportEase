@@ -24,7 +24,8 @@ import {
   sweepRectOf,
   type LayerRect,
 } from './compactTower'
-import { rodGeometryOf, touchPointsOf } from './orthoView'
+import { rodGeometryOf, topViewFrameOf, touchPointsOf, type TopViewFrame } from './orthoView'
+import { fineArrowOf } from './arrowGeometry'
 import { layoutLabels, type LabelRequest } from './labelLayout'
 import s from './CompactTowerBoards.module.css'
 
@@ -63,6 +64,14 @@ export interface CompactTowerTopViewProps {
   candidate?: [number, number] | null
   snapshot?: ReportSnapshot | null
   zoomed?: boolean
+  /** 小尺寸并排缩略图不画文字标注（字号缩到不可读，形状与配色已足够表达） */
+  hideLabels?: boolean
+  /**
+   * **外部指定的视口**（挪前/挪后并排时两幅共用同一个并集视口）：
+   * 两幅图严格等宽等高、坐标比例一致，板间箭头恒定居中不随几何漂移。
+   * 不给就按本幅几何自己算（单幅 / 放大层）。
+   */
+  frame?: TopViewFrame | null
 }
 
 const BODY_MM = 19.58
@@ -88,27 +97,6 @@ function shiftBox(b: Box, dx: number, dy: number): Box {
   return { xMin: b.xMin + dx, xMax: b.xMax + dx, yMin: b.yMin + dy, yMax: b.yMax + dy }
 }
 
-function arrowOf(a: Pt, b: Pt): { x1: number; y1: number; x2: number; y2: number; head: string } | null {
-  const dx = b[0] - a[0]
-  const dy = b[1] - a[1]
-  const len = Math.hypot(dx, dy)
-  if (len < 1e-6) return null
-  const ux = dx / len
-  const uy = dy / len
-  const h = Math.min(Math.max(4, len * 0.12), 9)
-  const bx = b[0] - ux * h
-  const by = b[1] - uy * h
-  const px = -uy * h * 0.5
-  const py = ux * h * 0.5
-  return {
-    x1: a[0],
-    y1: a[1],
-    x2: bx,
-    y2: by,
-    head: `${b[0].toFixed(2)},${b[1].toFixed(2)} ${(bx + px).toFixed(2)},${(by + py).toFixed(2)} ${(bx - px).toFixed(2)},${(by - py).toFixed(2)}`,
-  }
-}
-
 export default function CompactTowerTopView({
   facts,
   plate,
@@ -116,6 +104,8 @@ export default function CompactTowerTopView({
   candidate = null,
   snapshot = null,
   zoomed = false,
+  hideLabels = false,
+  frame: externalFrame = null,
 }: CompactTowerTopViewProps) {
   const tr = useT()
   const clipId = `compact-top-bed-${useId().replace(/:/g, '')}`
@@ -192,9 +182,9 @@ export default function CompactTowerTopView({
       ? bedPt(towerCenter[0] + candDelta[0], towerCenter[1] + candDelta[1])
       : null
   const relocArrow =
-    newCenterScreen !== null ? arrowOf(oldCenterScreen, newCenterScreen) : null
+    newCenterScreen !== null ? fineArrowOf(oldCenterScreen, newCenterScreen) : null
   const candArrow =
-    candCenterScreen !== null ? arrowOf(oldCenterScreen, candCenterScreen) : null
+    candCenterScreen !== null ? fineArrowOf(oldCenterScreen, candCenterScreen) : null
 
   const headRangeLabel = tr('compact.top.toolheadRange', {
     h: (primary?.fromZ ?? facts.clearance.nozzleHeight ?? 4).toFixed(1),
@@ -304,11 +294,14 @@ export default function CompactTowerTopView({
     if (headR === null || headR.w <= 0 || headR.h <= 0) return null
     return <rect className={s.headRange} x={headR.x} y={headR.y} width={headR.w} height={headR.h} rx={2} />
   }
+  /* 视口覆盖板面之外的几何（工具头范围 / 横杆 / 挪塔框等），缩略与放大都不裁边；
+     并排挪前/挪后两幅共用外部并集视口 ⇒ 等宽、箭头恒定居中 */
+  const view = externalFrame ?? topViewFrameOf(facts, plate, candidate, relocation)
 
   return (
     <svg
       className={s.topSvg}
-      viewBox={`0 0 ${canvasW} ${canvasH}`}
+      viewBox={`${view.x.toFixed(2)} ${view.y.toFixed(2)} ${view.w.toFixed(2)} ${view.h.toFixed(2)}`}
       preserveAspectRatio="xMidYMid meet"
       role="img"
       aria-label={tr('compact.top.title')}
@@ -537,25 +530,26 @@ export default function CompactTowerTopView({
         </g>
       )}
       {/* 顶视图标签：统一避让，不叠压、不越界 */}
-      {(
-        [
-          ['headRange', s.svgLabel],
-          ['rod', s.svgLabelRod],
-          ['offset', s.svgLabel],
-          ['old', s.svgLabel],
-          ['new', `${s.svgLabel} ${s.svgLabelNew}`],
-          ['cand', `${s.svgLabel} ${s.svgLabelCandidate}`],
-        ] as const
-      ).map(([id, cls]) => {
-        const p = labels[id]
-        const text = labelText[id]
-        if (p === undefined || text === undefined) return null
-        return (
-          <text key={id} className={cls} x={p.x} y={p.y} textAnchor={p.anchor}>
-            {text}
-          </text>
-        )
-      })}
+      {!hideLabels &&
+        (
+          [
+            ['headRange', s.svgLabel],
+            ['rod', s.svgLabelRod],
+            ['offset', s.svgLabel],
+            ['old', s.svgLabel],
+            ['new', `${s.svgLabel} ${s.svgLabelNew}`],
+            ['cand', `${s.svgLabel} ${s.svgLabelCandidate}`],
+          ] as const
+        ).map(([id, cls]) => {
+          const p = labels[id]
+          const text = labelText[id]
+          if (p === undefined || text === undefined) return null
+          return (
+            <text key={id} className={cls} x={p.x} y={p.y} textAnchor={p.anchor}>
+              {text}
+            </text>
+          )
+        })}
     </svg>
   )
 }

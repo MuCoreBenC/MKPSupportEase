@@ -43,9 +43,11 @@
    * 顶栏 + 正文 + 底栏 = 固定框高，正文自己吃剩下的。
    */
   --pp-head-h: 46px;
-  --pp-body-pad-top: 0px;
+  --pp-body-pad-top: 18px;
   --pp-body-pad-bottom: 0px;
   --pp-body-gap: 26px;
+  /* Hero 与下面内容之间额外加的间距（叠加在块间距上，默认 0 = 恢复默认外观） */
+  --pp-lead-gap: 0px;
   /* 上面那张 hero / 俯视图的占位高度，没内容时下面的事实表也不往上跑 */
   --pp-lead-h: 104px;
   /* 越界失败页：红卡与俯视图之间的间距 */

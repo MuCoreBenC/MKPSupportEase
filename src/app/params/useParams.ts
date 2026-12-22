@@ -59,7 +59,8 @@ import { guidesEnabled } from '../guide/guidesPref'
 import { activateCombo, activateFile, activePresetSnapshot, useActivePreset } from '../state/appState'
 import { draftMutated } from '../state/draftState'
 import { fieldInRelease } from './paramCapability'
-import { syncDirtyCount } from './syncNotice'
+import { syncDirtyCount, unlockedAddedKeys } from './syncNotice'
+import { planDraftWrites } from './draftWrite'
 import {
   deliveryMutated,
   useDeliveryRevision,
@@ -1113,6 +1114,14 @@ export function useParams(opts: UseParamsOptions = {}): Params {
    */
   const [syncSettle, setSyncSettle] = useState(false)
   const syncSettleKeyRef = useRef<string | null>(null)
+  /**
+   * 这一版云端更新**新增的字段**（`sync.notes.addedFields`）：当前文件里还没写这些键，
+   * 只有保存后才随云端新版骨架进来。草稿写入与撤回按这份表走插入白名单。
+   */
+  const addedFieldKeys = useMemo<ReadonlySet<string>>(
+    () => new Set(sync?.notes?.addedFields ?? []),
+    [sync],
+  )
 
   /**
    * **保存**：把草稿提交成"本地预设"（云端线另存 / 用户线写回）。
@@ -1268,46 +1277,6 @@ export function useParams(opts: UseParamsOptions = {}): Params {
       )
     },
     [broadcastDraftNow, pinnedIdentityId],
-  )
-
-  /*
-   * **一次手势的改动整批发进草稿**（字段级 patch，参数页底座 ③，不重生成整份）。
-   *
-   * ★ 2026-10-21 修的那个 bug：原来这里收单个 key、逐条发 `patch_preset_draft`，
-   *   而一次手势可能带多项（拖一下擦料塔 = X + Y）。后端每条命令都是
-   *   「读草稿 → 只改自己那一项 → 写回」，两条并发时后写的基于旧正文，
-   *   把前一条冲掉 —— 真机上塔拖到 (101, 85)，保存后重进只剩 Y=85、X 还是 20，
-   *   而修改历史里两项都记着（内存里对、盘上丢一半）。
-   *   现在一次手势 = 一条 `patch_preset_draft_batch` = 一次写盘。
-   *
-   * 不做防抖：参数页的控件是步进器 / 下拉 / 开关（一次点击 = 一次确定的值），
-   * 不像文本编辑器要按字节流。
-   * 失败只记进 `draftError`（页面显示一行），**不回滚界面值** —— 用户看到的仍是他刚改的；
-   * "真机上草稿没写进去"这件事要看得见，而不是悄悄弹回去。
-   *
-   * 定义在这里（而不是挨着它用的那几个回调）是为了让 `apply` 能引用到它：
-   * `useCallback` 依赖的是**运行时**的绑定，而下面的 `apply` 在渲染期就建好了。
-   */
-  const patchDraft = useCallback(
-    (patch: Record<string, string>) => {
-      const edits = Object.entries(patch).map(([paramKey, value]) => ({ paramKey, value }))
-      if (edits.length === 0) return
-      void api.patchPresetDraftBatch(edits).then(
-        () => {
-          setDraftError(null)
-          setFailedKeys([])
-          /* 草稿真变过了 ⇒ 广播一声，预设列表行上那枚橙点当场亮（见 `broadcastDraftSoon`） */
-          broadcastDraftSoon()
-        },
-        (e: unknown) => {
-          setDraftError(errorText(e))
-          setFailedKeys(Object.keys(patch))
-          /* 失败也发（`draftState` 头注的规矩：上一次成功写的值还挂着，重读一次没有代价） */
-          broadcastDraftSoon()
-        },
-      )
-    },
-    [broadcastDraftSoon],
   )
 
   /*
@@ -1778,10 +1747,72 @@ export function useParams(opts: UseParamsOptions = {}): Params {
     return keys
   }, [localPath, fileValues, saved, machineId, versionId])
 
-  /** 草稿/当前文件里真含有这个键才可写；默认值兜底不算。 */
+  /**
+   * 云端更新已在草稿里选好 / 结清（尚未保存）时，本次更新新增的字段也可提前改：
+   * 它们是保存时随云端新版骨架写进来的键，草稿里先按白名单插入。
+   */
+  const unlockedAdded = useMemo<ReadonlySet<string>>(() => {
+    let decided = 0
+    for (const e of sync?.entries ?? []) {
+      if (syncDecisions[e.key] !== undefined) decided += 1
+    }
+    return unlockedAddedKeys(
+      sync?.notes?.addedFields,
+      syncDirtyCount(decided, syncSettle),
+      syncSettle,
+    )
+  }, [sync, syncDecisions, syncSettle])
+
+  /** 草稿/当前文件里真含有这个键、或者本次更新已把它带进草稿才可写；默认值兜底不算。 */
   const writableOf = useCallback(
-    (key: string) => fileKeys === null || fileKeys.has(key),
-    [fileKeys],
+    (key: string) =>
+      fileKeys === null ||
+      fileKeys.has(key) ||
+      draft[key] !== undefined ||
+      unlockedAdded.has(key),
+    [draft, fileKeys, unlockedAdded],
+  )
+
+  /*
+   * **一次手势的改动整批发进草稿**（字段级 patch，参数页底座 ③，不重生成整份）。
+   *
+   * ★ 2026-10-21 修的那个 bug：原来这里收单个 key、逐条发 `patch_preset_draft`，
+   *   而一次手势可能带多项（拖一下擦料塔 = X + Y）。后端每条命令都是
+   *   「读草稿 → 只改自己那一项 → 写回」，两条并发时后写的基于旧正文，
+   *   把前一条冲掉 —— 真机上塔拖到 (101, 85)，保存后重进只剩 Y=85、X 还是 20，
+   *   而修改历史里两项都记着（内存里对、盘上丢一半）。
+   *   现在一次手势 = 一条 `patch_preset_draft_batch` = 一次写盘。
+   *
+   * 不做防抖：参数页的控件是步进器 / 下拉 / 开关（一次点击 = 一次确定的值），
+   * 不像文本编辑器要按字节流。
+   * 失败只记进 `draftError`（页面显示一行），**不回滚界面值** —— 用户看到的仍是他刚改的；
+   * "真机上草稿没写进去"这件事要看得见，而不是悄悄弹回去。
+   *
+   * 新增字段（云端更新带来的、当前文件里还没有的键）在草稿里按白名单插入 / 撤回：
+   *   · 有具体值 ⇒ 允许插入（保存时才真正写进文件）；
+   *   · 回退成「没有草稿值」且文件里本来没有这个键 ⇒ 撤回插入，避免把
+   *     `savedValueOf` 的兜底值（机型配方值）当成用户改过的值留进草稿、盖住云端新值。
+   */
+  const patchDraft = useCallback(
+    (patch: Record<string, string | undefined>) => {
+      const plan = planDraftWrites({ patch, addedFields: addedFieldKeys, fileKeys, savedValueOf })
+      if (plan.edits.length === 0 && plan.removeKeys.length === 0) return
+      void api.patchPresetDraftBatch(plan.edits, plan.allowInsertKeys, plan.removeKeys).then(
+        () => {
+          setDraftError(null)
+          setFailedKeys([])
+          /* 草稿真变过了 ⇒ 广播一声，预设列表行上那枚橙点当场亮（见 `broadcastDraftSoon`） */
+          broadcastDraftSoon()
+        },
+        (e: unknown) => {
+          setDraftError(errorText(e))
+          setFailedKeys([...plan.edits.map((x) => x.paramKey), ...plan.removeKeys])
+          /* 失败也发（`draftState` 头注的规矩：上一次成功写的值还挂着，重读一次没有代价） */
+          broadcastDraftSoon()
+        },
+      )
+    },
+    [addedFieldKeys, broadcastDraftSoon, fileKeys, savedValueOf],
   )
 
   const valueOf = useCallback(
@@ -1996,18 +2027,15 @@ export function useParams(opts: UseParamsOptions = {}): Params {
       /*
        * **落进草稿 TOML**（参数页底座 ③）：这一屏的内存改动同步写进 `run/draft-preset.json`
        * 的正文，于是切页 / 关掉软件再回来都还在。`value === undefined`（撤回保存值）
-       * 用「已保存值」回写 —— 草稿里该是这个值，不是"没有这一项"。
+       * 由 `patchDraft` 按「已保存值」回写 —— 草稿里该是这个值，不是"没有这一项"；
+       * 云端新增字段则撤回刚插入的那一行，不把兜底值写进草稿。
        *
        * 一次 `apply` 可能带多项（如"恢复默认值"几十项）→ **一条批量命令一次落地**。
        * 后端只改那几处、不重生成整份；分成 N 条发会互相冲掉（见 `patchDraft` 头注里那个 bug）。
        */
-    const toDraft: Record<string, string> = {}
-    for (const [key, value] of Object.entries(patch)) {
-      toDraft[key] = value ?? savedValueOf(key)
-    }
-    patchDraft(toDraft)
-    return 'applied'
-    },
+      patchDraft(patch)
+      return 'applied'
+      },
     [defOf, draft, log, past, patchDraft, placeOf, savedValueOf, seq, syncDecisions],
   )
 
@@ -2075,12 +2103,8 @@ export function useParams(opts: UseParamsOptions = {}): Params {
     setLog(log.map((e) => (e.id === step.logId ? { ...e, state: 'undone' } : e)))
     setSavedNote(null)
     /* 撤销也要落进草稿 TOML（否则关掉再回来，"撤了的那一步"又回来了）—— 一次批量 */
-    const toDraft: Record<string, string> = {}
-    for (const [key, value] of Object.entries(step.before)) {
-      toDraft[key] = value ?? savedValueOf(key)
-    }
-    patchDraft(toDraft)
-  }, [draft, future, log, past, patchDraft, savedValueOf])
+    patchDraft(step.before)
+    }, [draft, future, log, past, patchDraft])
 
   const redo = useCallback(() => {
     const step = future[future.length - 1]
@@ -2098,12 +2122,8 @@ export function useParams(opts: UseParamsOptions = {}): Params {
     setLog(log.map((e) => (e.id === step.logId ? { ...e, state: 'draft' } : e)))
     setSavedNote(null)
     /* 重做同样要落进草稿 TOML —— 同样一次批量 */
-    const toDraft: Record<string, string> = {}
-    for (const [key, value] of Object.entries(step.patch)) {
-      toDraft[key] = value ?? savedValueOf(key)
-    }
-    patchDraft(toDraft)
-  }, [draft, future, log, past, patchDraft, savedValueOf])
+    patchDraft(step.patch)
+    }, [draft, future, log, past, patchDraft])
 
   const at = `${machineId}:${versionId}`
   const savedBatches = batchesByCombo.get(at) ?? 0
