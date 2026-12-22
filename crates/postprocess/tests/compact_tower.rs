@@ -879,3 +879,87 @@ fn skipped_short_glue_layers_do_not_cause_tower_collision() {
         "跳过塔片层不得进入逐层碰撞采样"
     );
 }
+
+#[test]
+fn candidate_search_matches_full_judge_and_rejects_back_model_grazing() {
+    // 两个高模型：前面一个挡住原塔位，后面一个挡住“往后退一截”的贴边候选。
+    // 候选搜索与完整评估必须给出同一结论，且返回的每个候选都经完整复检干净。
+    let layers: Vec<(f64, f64)> = (1..=300).map(|i| (i as f64 * 0.2, 0.2)).collect();
+    let model = [
+        ((110.0, 50.0), (160.0, 50.0)),
+        ((110.0, 148.0), (160.0, 148.0)),
+    ];
+    let lines = synthetic_lines(&layers, &model, &[5, 250]);
+    let ir = tower_ir();
+    let sched = ct::plan_compact_schedule(&lines, &ir);
+    let params = ct::parse_header_clearance(&lines, &ir).expect("头部净空字段齐全");
+    let printable = ct::clearance::printable_of(&lines, &ir);
+    let state = ct::clearance::build_clearance_state(&lines, &sched, printable);
+    let occ = postprocess::postproc::disk::collision::occupancy_of(&lines, &printable);
+
+    // 原塔位（15,15）撞前面模型。
+    let geom0 = ct::tower_geometry_at(&ir, [15.0, 15.0], sched.final_top_z, &params, printable);
+    assert!(
+        ct::clearance::evaluate_collision(&state, &geom0, &params, &sched, printable).is_some()
+    );
+    // 贴边候选（15,115）在完整判据下撞后面模型，快速判据必须同样为真。
+    let geom1 = ct::tower_geometry_at(&ir, [15.0, 115.0], sched.final_top_z, &params, printable);
+    assert!(
+        ct::clearance::evaluate_collision(&state, &geom1, &params, &sched, printable).is_some()
+    );
+    assert!(ct::clearance::state_collides_at(
+        &state,
+        &ir,
+        sched.final_top_z,
+        &params,
+        printable,
+        [15.0, 115.0]
+    ));
+
+    // 多个候选位置逐一核对两条判据一致。
+    for &pos in &[[15.0, 15.0], [15.0, 115.0], [120.0, 140.0], [180.0, 200.0]] {
+        let g = ct::tower_geometry_at(&ir, pos, sched.final_top_z, &params, printable);
+        let full =
+            ct::clearance::evaluate_collision(&state, &g, &params, &sched, printable).is_some();
+        let fast = ct::clearance::state_collides_at(
+            &state,
+            &ir,
+            sched.final_top_z,
+            &params,
+            printable,
+            pos,
+        );
+        assert_eq!(full, fast, "候选 {pos:?} 两条判据不一致");
+    }
+
+    let safe =
+        ct::search_safe_positions(&ir, &state, &occ, sched.final_top_z, &params, printable, 64);
+    assert!(!safe.is_empty(), "板上应有其它安全位");
+    for (i, c) in safe.iter().enumerate() {
+        let g = ct::tower_geometry_at(&ir, c.pos, sched.final_top_z, &params, printable);
+        assert!(
+            ct::clearance::evaluate_collision(&state, &g, &params, &sched, printable).is_none(),
+            "候选 #{i} {:?} 必须通过完整复检",
+            c.pos
+        );
+        assert!(!ct::clearance::state_collides_at(
+            &state,
+            &ir,
+            sched.final_top_z,
+            &params,
+            printable,
+            c.pos
+        ));
+        if i > 0 {
+            assert!(
+                safe[i - 1].distance_mm <= c.distance_mm + 1e-9,
+                "候选应按距离排序"
+            );
+        }
+    }
+    assert!(
+        safe.iter()
+            .all(|c| !(c.pos[0] == 15.0 && c.pos[1] == 115.0)),
+        "贴边撞后方模型的 (15,115) 不能出现在安全候选里"
+    );
+}

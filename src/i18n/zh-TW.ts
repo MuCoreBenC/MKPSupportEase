@@ -3048,6 +3048,7 @@ export const zhTW: Record<StringKey, string> = {
   'compact.compare.allowed': '允許上升',
   'compact.compare.actual': '實際高出',
   'compact.compare.conclusion': '實際比允許高出 {excess}mm，會撞到{part}',
+  'compact.compare.clean': '挪後複檢：無碰撞',
   'compact.compare.layer': '第 {layer} 層（Z {z}mm）',
   'compact.compare.clearanceTitle': '本機淨空參數',
   'compact.compare.tierTitle': '工具頭分層淨空（離噴嘴）',

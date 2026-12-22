@@ -18,10 +18,10 @@ use crate::ir::Ir;
 pub use clearance::{
     ClearanceState, CompactClearanceParams, CompactCollisionDetail, CompactHeadLayer,
     CompactLayerSample, CompactOffender, CompactRelocationGrid, CompactTowerCollisionFacts,
-    CompactTowerGeometry, build_clearance_state, evaluate_collision, parse_header_clearance,
-    tower_geometry,
+    CompactTowerGeometry, build_clearance_state, evaluate_at, evaluate_collision,
+    parse_header_clearance, tower_geometry, tower_geometry_at,
 };
-pub use relocate::find_safe_position;
+pub use relocate::{PlacementCandidate, find_safe_position, search_safe_positions};
 pub use schedule::{CompactGate, CompactLayer, CompactSchedule, plan_compact_schedule};
 
 /// 从原始 G-code 估算无稀疏层的压缩塔顶（mm）；不适用时返回 `None`。
@@ -284,6 +284,18 @@ pub struct CompactTowerRecord {
     pub collision: Option<CompactTowerCollisionFacts>,
     /// 撞了之后怎么处理的（`None` = 没撞）。
     pub relocation: Option<CompactTowerRelocation>,
+    /// 因短涂胶跳过塔片的层数（不参与碰撞判定）。
+    #[serde(default)]
+    pub skipped_tower_layers: usize,
+    /// 最终落位（原地或挪后）的完整图示事实；成功趟用它画新位置。
+    #[serde(default)]
+    pub final_facts: Option<CompactTowerCollisionFacts>,
+    /// 最终落位复检仍撞的事实（候选均被拒绝时的失败诊断）。
+    #[serde(default)]
+    pub final_collision: Option<CompactTowerCollisionFacts>,
+    /// 最终复检结论：`None` 未复检、`Some(true)` 干净、`Some(false)` 仍撞。
+    #[serde(default)]
+    pub verified: Option<bool>,
 }
 
 /// 无稀疏层碰撞的挪塔记录。

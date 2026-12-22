@@ -3011,6 +3011,7 @@ export const ja: Record<StringKey, string> = {
   'compact.compare.allowed': '許容上昇',
   'compact.compare.actual': '実際の上昇',
   'compact.compare.conclusion': '許容より {excess}mm 高く、{part}に衝突します',
+  'compact.compare.clean': '移動後再チェック：衝突なし',
   'compact.compare.layer': '第 {layer} 層（Z {z}mm）',
   'compact.compare.clearanceTitle': 'この機体のクリアランス',
   'compact.compare.tierTitle': 'ツールヘッド階層（ノズル基準）',

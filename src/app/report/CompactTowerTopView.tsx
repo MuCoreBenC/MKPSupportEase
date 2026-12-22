@@ -24,7 +24,8 @@ import {
   sweepRectOf,
   type LayerRect,
 } from './compactTower'
-import { fitLabelX, rodGeometryOf, touchPointsOf } from './orthoView'
+import { rodGeometryOf, touchPointsOf } from './orthoView'
+import { layoutLabels, type LabelRequest } from './labelLayout'
 import s from './CompactTowerBoards.module.css'
 
 type Pt = [number, number]
@@ -171,18 +172,6 @@ export default function CompactTowerTopView({
   const nozzlePt = bedPt(touch.nozzle[0], touch.nozzle[1])
   const penPt = bedPt(touch.pen[0], touch.pen[1])
 
-  /* 按统一保守估宽把标签夹在热床可打印区内，避免贴边被裁掉。 */
-  const clampLabelX = (
-    x: number,
-    anchor: 'start' | 'middle' | 'end',
-    text: string,
-    fontSize = 7,
-  ) => {
-    const pad = 6
-    const lo = printableRect.x + pad
-    const hi = printableRect.x + printableRect.w - pad
-    return fitLabelX(x, text, fontSize, anchor, lo, hi)
-  }
   const isPSeries = profileFamilyOf(facts) === 'p'
 
   /* 挪塔 / 建议塔位 */
@@ -210,30 +199,110 @@ export default function CompactTowerTopView({
   const headRangeLabel = tr('compact.top.toolheadRange', {
     h: (primary?.fromZ ?? facts.clearance.nozzleHeight ?? 4).toFixed(1),
   })
-  const renderHeadBox = () => {
-    if (headRect === null) return null
-    const r = boxRect(headRect)
-    if (r.w <= 0 || r.h <= 0) return null
+  const headR = headRect !== null ? boxRect(headRect) : null
+  const rodSweepRect = boxRect({
+    xMin: rodX0,
+    xMax: rodX1,
+    yMin: rodSweepY[0],
+    yMax: rodSweepY[1],
+  })
+  const rodBarRect = boxRect({
+    xMin: rodX0,
+    xMax: rodX1,
+    yMin: rodBarY[0],
+    yMax: rodBarY[1],
+  })
+  const relocRect = relocDelta !== null ? plusBox(towerBox, relocDelta[0], relocDelta[1]) : null
+  const candRect = candDelta !== null ? plusBox(towerBox, candDelta[0], candDelta[1]) : null
+
+  const labelReqs: LabelRequest[] = []
+  const labelBounds = {
+    x0: printableRect.x + 4,
+    x1: printableRect.x + printableRect.w - 4,
+    y0: printableRect.y + 4,
+    y1: printableRect.y + printableRect.h - 4,
+  }
+  if (headR !== null && headR.w > 0 && headR.h > 0) {
     const ly = Math.min(
-      Math.max(
-        printableRect.y + 10,
-        r.y + (r.h < 22 ? Math.max(4, r.h - 4) : 11),
-      ),
+      Math.max(printableRect.y + 10, headR.y + (headR.h < 22 ? Math.max(4, headR.h - 4) : 11)),
       printableRect.y + printableRect.h - 4,
     )
-    return (
-      <g>
-        <rect className={s.headRange} x={r.x} y={r.y} width={r.w} height={r.h} rx={2} />
-        <text
-          className={s.svgLabel}
-          x={clampLabelX(r.x + r.w - 3, 'end', headRangeLabel)}
-          y={ly}
-          textAnchor="end"
-        >
-          {headRangeLabel}
-        </text>
-      </g>
-    )
+    labelReqs.push({
+      id: 'headRange',
+      text: headRangeLabel,
+      fontSize: 6,
+      anchor: 'end',
+      x: headR.x + headR.w - 3,
+      y: ly,
+      bounds: labelBounds,
+      priority: 4,
+    })
+  }
+  if (!isPSeries) {
+    labelReqs.push({
+      id: 'rod',
+      text: tr('compact.ortho.rodLabel'),
+      fontSize: 6,
+      anchor: 'end',
+      x: printableRect.x + printableRect.w - 4,
+      y: Math.max(printableRect.y + 10, rodSweepRect.y - 3),
+      bounds: labelBounds,
+      priority: 2,
+    })
+  }
+  if (touch.offset > 0) {
+    labelReqs.push({
+      id: 'offset',
+      text: tr('compact.top.offsetValue', { v: touch.offset.toFixed(1) }),
+      fontSize: 6,
+      anchor: 'start',
+      x: tower.x + tower.w + 4,
+      y: (nozzlePt[1] + penPt[1]) / 2 + 2,
+      bounds: labelBounds,
+      priority: 3,
+    })
+  }
+  if (relocDelta !== null && relocRect !== null) {
+    labelReqs.push({
+      id: 'old',
+      text: tr('compact.top.legendOld'),
+      fontSize: 6,
+      anchor: 'start',
+      x: tower.x,
+      y: tower.y - 2,
+      bounds: labelBounds,
+      priority: 4,
+    })
+    labelReqs.push({
+      id: 'new',
+      text: tr('compact.top.legendNew'),
+      fontSize: 6,
+      anchor: 'start',
+      x: relocRect.x,
+      y: relocRect.y - 2,
+      bounds: labelBounds,
+      priority: 4,
+    })
+  }
+  if (candDelta !== null && candRect !== null) {
+    labelReqs.push({
+      id: 'cand',
+      text: tr('compact.top.legendCandidate'),
+      fontSize: 6,
+      anchor: 'start',
+      x: candRect.x,
+      y: candRect.y - 2,
+      bounds: labelBounds,
+      priority: 5,
+    })
+  }
+  const labels = layoutLabels(labelReqs)
+  const labelText: Record<string, string> = Object.fromEntries(
+    labelReqs.map((r) => [r.id, r.text]),
+  )
+  const renderHeadBox = () => {
+    if (headR === null || headR.w <= 0 || headR.h <= 0) return null
+    return <rect className={s.headRange} x={headR.x} y={headR.y} width={headR.w} height={headR.h} rx={2} />
   }
 
   return (
@@ -307,51 +376,26 @@ export default function CompactTowerTopView({
       </g>
 
       {/* X 轴横杆：A 系列/旧单档画杆与移动范围；P 系列画整个热床范围（20mm 统一净空），不单独画横杆 */}
-      {!isPSeries && <g>
-        {(() => {
-          const sweep = boxRect({
-            xMin: rodX0,
-            xMax: rodX1,
-            yMin: rodSweepY[0],
-            yMax: rodSweepY[1],
-          })
-          const bar = boxRect({
-            xMin: rodX0,
-            xMax: rodX1,
-            yMin: rodBarY[0],
-            yMax: rodBarY[1],
-          })
-          const rodLabel = tr('compact.ortho.rodLabel')
-          return (
-            <>
-              <rect
-                className={s.rodSweep}
-                x={sweep.x}
-                y={sweep.y}
-                width={sweep.w}
-                height={sweep.h}
-                rx={1}
-              />
-              <rect
-                className={s.rodBar}
-                x={bar.x}
-                y={bar.y}
-                width={bar.w}
-                height={bar.h}
-                rx={1}
-              />
-              <text
-                className={s.svgLabelRod}
-                x={clampLabelX(printableRect.x + printableRect.w - 4, 'end', rodLabel, 6)}
-                y={Math.max(printableRect.y + 10, sweep.y - 3)}
-                textAnchor="end"
-              >
-                {rodLabel}
-              </text>
-            </>
-          )
-        })()}
-      </g>}
+      {!isPSeries && (
+        <g>
+          <rect
+            className={s.rodSweep}
+            x={rodSweepRect.x}
+            y={rodSweepRect.y}
+            width={rodSweepRect.w}
+            height={rodSweepRect.h}
+            rx={1}
+          />
+          <rect
+            className={s.rodBar}
+            x={rodBarRect.x}
+            y={rodBarRect.y}
+            width={rodBarRect.w}
+            height={rodBarRect.h}
+            rx={1}
+          />
+        </g>
+      )}
 
       {/* 模型真实轮廓（中性灰） */}
       {facts.modelPolygons.map((poly, i) => (
@@ -437,19 +481,7 @@ export default function CompactTowerTopView({
         {touch.offset > 0 && (
           <>
             <circle className={s.penPoint} cx={penPt[0]} cy={penPt[1]} r={2.7} />
-            {(() => {
-              const offsetLabel = tr('compact.top.offsetValue', { v: touch.offset.toFixed(1) })
-              return (
-                <text
-                  className={s.svgLabel}
-                  x={clampLabelX(tower.x + tower.w + 4, 'start', offsetLabel)}
-                  y={(nozzlePt[1] + penPt[1]) / 2 + 2}
-                  textAnchor="start"
-                >
-                  {offsetLabel}
-                </text>
-              )
-            })()}
+
           </>
         )}
       </g>
@@ -480,33 +512,6 @@ export default function CompactTowerTopView({
               <polygon className={s.relocArrow} points={relocArrow.head} />
             </>
           )}
-          {(() => {
-            const oldLabel = tr('compact.top.legendOld')
-            return (
-              <text
-                className={s.svgLabel}
-                x={clampLabelX(tower.x, 'start', oldLabel)}
-                y={Math.max(printableRect.y + 10, tower.y - 2)}
-                textAnchor="start"
-              >
-                {oldLabel}
-              </text>
-            )
-          })()}
-          {(() => {
-            const r = plusBox(towerBox, relocDelta[0], relocDelta[1])
-            const newLabel = tr('compact.top.legendNew')
-            return (
-              <text
-                className={`${s.svgLabel} ${s.svgLabelNew}`}
-                x={clampLabelX(r.x, 'start', newLabel)}
-                y={Math.max(printableRect.y + 10, r.y - 2)}
-                textAnchor="start"
-              >
-                {newLabel}
-              </text>
-            )
-          })()}
         </g>
       )}
 
@@ -529,22 +534,28 @@ export default function CompactTowerTopView({
               <polygon className={s.candidateArrow} points={candArrow.head} />
             </>
           )}
-          {(() => {
-            const r = plusBox(towerBox, candDelta[0], candDelta[1])
-            const candLabel = tr('compact.top.legendCandidate')
-            return (
-              <text
-                className={`${s.svgLabel} ${s.svgLabelCandidate}`}
-                x={clampLabelX(r.x, 'start', candLabel)}
-                y={Math.max(printableRect.y + 10, r.y - 2)}
-                textAnchor="start"
-              >
-                {candLabel}
-              </text>
-            )
-          })()}
         </g>
       )}
+      {/* 顶视图标签：统一避让，不叠压、不越界 */}
+      {(
+        [
+          ['headRange', s.svgLabel],
+          ['rod', s.svgLabelRod],
+          ['offset', s.svgLabel],
+          ['old', s.svgLabel],
+          ['new', `${s.svgLabel} ${s.svgLabelNew}`],
+          ['cand', `${s.svgLabel} ${s.svgLabelCandidate}`],
+        ] as const
+      ).map(([id, cls]) => {
+        const p = labels[id]
+        const text = labelText[id]
+        if (p === undefined || text === undefined) return null
+        return (
+          <text key={id} className={cls} x={p.x} y={p.y} textAnchor={p.anchor}>
+            {text}
+          </text>
+        )
+      })}
     </svg>
   )
 }

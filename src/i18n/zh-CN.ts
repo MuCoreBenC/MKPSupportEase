@@ -3086,6 +3086,7 @@ export const zhCN = {
   'compact.compare.allowed': '允许上升',
   'compact.compare.actual': '实际高出',
   'compact.compare.conclusion': '实际比允许高出 {excess}mm，会撞到{part}',
+  'compact.compare.clean': '挪后复检：无碰撞',
   'compact.compare.layer': '第 {layer} 层（Z {z}mm）',
   'compact.compare.clearanceTitle': '本机净空参数',
   'compact.compare.tierTitle': '工具头分层净空（离喷嘴）',

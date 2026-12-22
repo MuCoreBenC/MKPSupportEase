@@ -992,9 +992,12 @@
 
 .grpSum {
   /* 摘要是小一号的字，行盒高度也锚到图标盒高：居中时与组名同一条中线 */
+  min-width: 0;
+  max-width: 100%;
   line-height: var(--grp-ico);
   font-size: var(--fs-label);
   color: var(--text-3);
+  overflow-wrap: anywhere;
 }
 
 .grpBar::after {

@@ -456,15 +456,24 @@ export interface CompactTowerRelocation {
 export interface CompactTowerRecord {
   enabled: boolean
   applied: boolean
+  compression?: boolean
   skipReason?: string | null
   layersTotal: number
   layersRetained: number
   layersSkipped: number
+  /** 因短涂胶跳过塔片的层数（不参与碰撞判定） */
+  skippedTowerLayers?: number
   firstLayerZ: number
   compactedTopZ: number
   layers: CompactLayerSample[]
   collision?: CompactTowerCollisionFacts | null
   relocation?: CompactTowerRelocation | null
+  /** 最终落位（挪后/原地）的完整图示事实 */
+  finalFacts?: CompactTowerCollisionFacts | null
+  /** 最终落位复检仍撞的事实（候选均被拒绝时） */
+  finalCollision?: CompactTowerCollisionFacts | null
+  /** 最终复检结论：null 未复检、true 干净、false 仍撞 */
+  verified?: boolean | null
 }
 
 export interface TowerTxnCollision {
@@ -500,6 +509,12 @@ export interface TowerTxnRecord {
   layers: CompactLayerSample[]
   collision?: TowerTxnCollision | null
   relocation?: TowerTxnRelocation | null
+  /** 最终落位（挪后/原地）的完整图示事实 */
+  finalFacts?: CompactTowerCollisionFacts | null
+  /** 最终落位复检仍撞的事实 */
+  finalCollision?: TowerTxnCollision | null
+  /** 最终复检结论：null 未复检、true 干净、false 仍撞 */
+  verified?: boolean | null
 }
 
 export interface CompactTowerQuestionPayload {

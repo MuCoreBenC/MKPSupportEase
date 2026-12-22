@@ -1,6 +1,6 @@
 /*
  * 擦料塔统一事务视图适配（新旧归档共用）：
- * - 新记录读 `towerTxn`；
+ * - 新记录读 `towerTxn`（含最终落位事实 `finalFacts` / 复检仍撞 `finalCollision` / `verified`）；
  * - 旧记录依次回退 `noSparseTower`、`collision` + `relocation`；
  * - 输出统一视图与旧组件可直接消费的记录，不在组件里各判一套。
  */
@@ -19,13 +19,20 @@ import type {
 
 export interface TowerTxnView {
   record: TowerTxnRecord
+  /** 最终落位图示事实：优先 finalFacts（挪后/原地的完整事实），旧归档回退碰撞事实。 */
+  compactFacts: CompactTowerCollisionFacts | null
+  /** 挪前/触发碰撞事实。 */
+  beforeCompactFacts: CompactTowerCollisionFacts | null
+  /** 候选均被拒绝时最后一次复检仍撞的事实。 */
+  afterCompactFacts: CompactTowerCollisionFacts | null
   compactRecord: CompactTowerRecord | null
   relocationRecord: RelocationRecord | null
   geo: RelocateGeo | null
-  compactFacts: CompactTowerCollisionFacts | null
   candidate: [number, number] | null
   current: [number, number] | null
   profileFamily: string
+  /** 最终落位复检干净（显示成功图时不再画旧碰撞红区）。 */
+  collisionFree: boolean
 }
 
 function legacyRelocationToTxn(
@@ -38,17 +45,18 @@ function legacyRelocationToTxn(
     to: r.to ?? null,
     movedMm: r.movedMm,
     verified: r.verified ?? null,
-    before: r.before != null
-      ? {
-          mode: 'compact',
-          compact: r.before,
-          legacy: null,
-          candidate: null,
-          current: r.from,
-          towerHeight: r.before.compactedTopZ,
-          conflictCount: 0,
-        }
-      : null,
+    before:
+      r.before != null
+        ? {
+            mode: 'compact',
+            compact: r.before,
+            legacy: null,
+            candidate: null,
+            current: r.from,
+            towerHeight: r.before.compactedTopZ,
+            conflictCount: 0,
+          }
+        : null,
   }
 }
 
@@ -61,7 +69,7 @@ export function txnFromCompactRecord(r: CompactTowerRecord): TowerTxnRecord {
           compact: r.collision,
           legacy: null,
           candidate: null,
-          current: [r.collision.towerBbox.xMin ?? 0, r.collision.towerBbox.yMin ?? 0],
+          current: [r.collision.towerBbox?.xMin ?? 0, r.collision.towerBbox?.yMin ?? 0],
           towerHeight: r.compactedTopZ,
           conflictCount: 0,
         }
@@ -69,17 +77,31 @@ export function txnFromCompactRecord(r: CompactTowerRecord): TowerTxnRecord {
   return {
     enabled: r.enabled,
     applied: r.applied,
-    compression: r.enabled && r.applied,
+    compression: r.compression ?? (r.enabled && r.applied),
     skipReason: r.skipReason ?? null,
     layersTotal: r.layersTotal,
     layersRetained: r.layersRetained,
     layersSkipped: r.layersSkipped,
-    skippedTowerLayers: 0,
+    skippedTowerLayers: r.skippedTowerLayers ?? 0,
     firstLayerZ: r.firstLayerZ,
     compactedTopZ: r.compactedTopZ,
     layers: r.layers,
     collision,
     relocation: legacyRelocationToTxn(r.relocation),
+    finalFacts: r.finalFacts ?? null,
+    finalCollision:
+      r.finalCollision != null
+        ? {
+            mode: 'compact',
+            compact: r.finalCollision,
+            legacy: null,
+            candidate: null,
+            current: [r.finalCollision.towerBbox?.xMin ?? 0, r.finalCollision.towerBbox?.yMin ?? 0],
+            towerHeight: r.compactedTopZ,
+            conflictCount: r.finalCollision.worst?.cellCount ?? 0,
+          }
+        : null,
+    verified: r.verified ?? null,
   }
 }
 
@@ -119,7 +141,7 @@ export function txnFromLegacy(
                   candidate: relocation.to ?? null,
                   current: relocation.from,
                   towerHeight: 0,
-                  conflictCount: before.conflictCount ?? 0,
+                  conflictCount: (before as ReportCollision | null)?.conflictCount ?? 0,
                 }
               : null,
         }
@@ -138,33 +160,47 @@ export function txnFromLegacy(
     layers: [],
     collision: col,
     relocation: rel,
+    finalFacts: null,
+    finalCollision: null,
+    verified: null,
   }
 }
 
+/** 给旧组件消费的压缩记录：有 `finalFacts` 时表示最终落位干净图（不再叠旧位箭头）。 */
 export function compactRecordOfTxn(r: TowerTxnRecord): CompactTowerRecord | null {
-  if (!r.compression && !r.applied && r.collision?.mode !== 'compact') return null
+  if (!r.compression && !r.applied && r.collision?.mode !== 'compact' && r.finalFacts == null) {
+    return null
+  }
   const rel = r.relocation
+  const displayCollision =
+    r.finalFacts ?? r.collision?.compact ?? r.finalCollision?.compact ?? null
   return {
     enabled: r.enabled,
     applied: r.applied,
+    compression: r.compression,
     skipReason: r.skipReason ?? null,
     layersTotal: r.layersTotal,
     layersRetained: r.layersRetained,
     layersSkipped: r.layersSkipped,
+    skippedTowerLayers: r.skippedTowerLayers ?? 0,
     firstLayerZ: r.firstLayerZ,
     compactedTopZ: r.compactedTopZ,
     layers: r.layers,
-    collision: r.collision?.compact ?? null,
-    relocation: rel
-      ? {
-          choice: rel.choice,
-          from: rel.from,
-          to: rel.to ?? null,
-          movedMm: rel.movedMm,
-          verified: rel.verified ?? null,
-          before: rel.before?.compact ?? null,
-        }
-      : null,
+    collision: displayCollision,
+    relocation:
+      rel == null
+        ? null
+        : {
+            choice: rel.choice,
+            from: rel.from,
+            to: rel.to ?? null,
+            movedMm: rel.movedMm,
+            verified: rel.verified ?? null,
+            before: rel.before?.compact ?? null,
+          },
+    finalFacts: r.finalFacts ?? null,
+    finalCollision: r.finalCollision?.compact ?? null,
+    verified: r.verified ?? null,
   }
 }
 
@@ -225,27 +261,32 @@ export function towerTxnViewOf(src: {
     src.towerTxn ??
     (src.noSparseTower != null
       ? txnFromCompactRecord(src.noSparseTower)
-      : txnFromLegacy(src.collision ?? src.geo?.collision ?? null, src.relocation ?? src.geo?.relocation ?? null))
+      : txnFromLegacy(
+          src.collision ?? src.geo?.collision ?? null,
+          src.relocation ?? src.geo?.relocation ?? null,
+        ))
   if (record == null) return null
-  const compactFacts =
-    record.collision?.compact ??
-    (record.collision?.mode === 'compact' ? null : null)
+  const beforeFacts = record.collision?.compact ?? null
+  const afterFacts = record.finalCollision?.compact ?? null
+  const compactFacts = record.finalFacts ?? beforeFacts ?? afterFacts
+  const clean = record.verified === true && record.finalCollision == null
   const candidate =
     src.geo?.candidate ?? record.collision?.candidate ?? record.relocation?.to ?? null
-  const current =
-    src.geo?.current ?? record.collision?.current ?? record.relocation?.from ?? null
+  const current = src.geo?.current ?? record.collision?.current ?? record.relocation?.from ?? null
   return {
     record,
+    compactFacts,
+    beforeCompactFacts: beforeFacts,
+    afterCompactFacts: afterFacts,
     compactRecord: compactRecordOfTxn(record),
     relocationRecord: relocationRecordOfTxn(record),
     geo: src.geo ?? relocateGeoOfTxn(record, candidate),
-    compactFacts,
     candidate,
     current,
     profileFamily: compactFacts != null ? profileFamilyOfFacts(compactFacts) : '',
+    collisionFree: clean && compactFacts != null,
   }
 }
-
 
 /** 旧报告分组/渲染只认旧字段：新记录在进入它们前先折叠成旧字段视图。 */
 export function adaptReportDetail(detail: ReportDetail): ReportDetail {

@@ -12,10 +12,10 @@ use serde::{Deserialize, Serialize};
 use crate::diag::{CancelToken, PostprocError};
 use crate::ir::{Ir, TowerRelocateModeIr};
 use crate::postproc::compact_tower::clearance::{
-    build_clearance_state, collision_detail, evaluate_collision, layer_samples_for_record,
-    parse_header_clearance, printable_of, tower_geometry,
+    build_clearance_state, collision_detail, evaluate_at, layer_samples_for_record,
+    parse_header_clearance, printable_of, tower_geometry, tower_geometry_at,
 };
-use crate::postproc::compact_tower::relocate::find_safe_position;
+use crate::postproc::compact_tower::relocate::search_safe_positions;
 use crate::postproc::compact_tower::schedule::{CompactGate, compact_gate, plan_compact_schedule};
 use crate::postproc::compact_tower::{
     CompactLayerSample, CompactSchedule, CompactTowerCollisionFacts, CompactTowerRecord,
@@ -48,6 +48,15 @@ pub struct TowerTxnRecord {
     pub collision: Option<TowerTxnCollision>,
     #[serde(default)]
     pub relocation: Option<TowerTxnRelocation>,
+    /// 最终落位（原地或挪后）的完整图示事实；成功趟用它画新位置。
+    #[serde(default)]
+    pub final_facts: Option<CompactTowerCollisionFacts>,
+    /// 最终落位复检仍撞的事实（候选均被拒绝时的失败诊断）。
+    #[serde(default)]
+    pub final_collision: Option<TowerTxnCollision>,
+    /// 最终复检结论：`None` 未复检、`Some(true)` 干净、`Some(false)` 仍撞。
+    #[serde(default)]
+    pub verified: Option<bool>,
 }
 
 /// 统一碰撞事实：压缩档带三视角净空事实，非压缩档带原版俯视碰撞事实。
@@ -123,7 +132,7 @@ impl TowerTxnRecord {
             layers_total: old.layers_total,
             layers_retained: old.layers_retained,
             layers_skipped: old.layers_skipped,
-            skipped_tower_layers: 0,
+            skipped_tower_layers: old.skipped_tower_layers,
             first_layer_z: old.first_layer_z,
             compacted_top_z: old.compacted_top_z,
             layers: old.layers.clone(),
@@ -134,7 +143,7 @@ impl TowerTxnRecord {
                 candidate: None,
                 current: [0.0, 0.0],
                 tower_height: old.compacted_top_z,
-                conflict_count: 0,
+                conflict_count: c.worst.cell_count as i64,
             }),
             relocation: old.relocation.as_ref().map(|r| TowerTxnRelocation {
                 choice: r.choice.clone(),
@@ -152,6 +161,17 @@ impl TowerTxnRecord {
                     conflict_count: 0,
                 }),
             }),
+            final_facts: old.final_facts.clone(),
+            final_collision: old.final_collision.as_ref().map(|c| TowerTxnCollision {
+                mode: "compact".to_string(),
+                compact: Some(c.clone()),
+                legacy: None,
+                candidate: None,
+                current: [0.0, 0.0],
+                tower_height: old.compacted_top_z,
+                conflict_count: c.worst.cell_count as i64,
+            }),
+            verified: old.verified,
         }
     }
 
@@ -179,6 +199,13 @@ impl TowerTxnRecord {
                 verified: r.verified,
                 before: r.before.as_ref().and_then(|b| b.compact.clone()),
             }),
+            skipped_tower_layers: self.skipped_tower_layers,
+            final_facts: self.final_facts.clone(),
+            final_collision: self
+                .final_collision
+                .as_ref()
+                .and_then(|c| c.compact.clone()),
+            verified: self.verified,
         })
     }
 }
@@ -211,6 +238,9 @@ pub fn record_from_error(err: &PostprocError) -> Option<TowerTxnRecord> {
                 conflict_count: facts.conflict_count,
             }),
             relocation: None,
+            final_facts: None,
+            final_collision: None,
+            verified: None,
         });
     }
     None
@@ -235,6 +265,9 @@ fn record_from_schedule(
         layers,
         collision: None,
         relocation: None,
+        final_facts: None,
+        final_collision: None,
+        verified: None,
     }
 }
 
@@ -245,27 +278,6 @@ fn skipped_compact_record(reason: &str) -> TowerTxnRecord {
         compression: false,
         skip_reason: Some(reason.to_string()),
         ..Default::default()
-    }
-}
-
-fn compact_failure_record(
-    schedule: &CompactSchedule,
-    layers: Vec<CompactLayerSample>,
-    facts: &CompactTowerCollisionFacts,
-    relocation: Option<CompactTowerRelocation>,
-) -> CompactTowerRecord {
-    CompactTowerRecord {
-        enabled: true,
-        applied: true,
-        skip_reason: None,
-        layers_total: schedule.layers.len(),
-        layers_retained: schedule.retained_layers.saturating_sub(1),
-        layers_skipped: schedule.skipped_layers,
-        first_layer_z: schedule.first_layer_z,
-        compacted_top_z: schedule.final_top_z,
-        layers,
-        collision: Some(facts.clone()),
-        relocation,
     }
 }
 
@@ -325,237 +337,239 @@ fn execute_compact(
     let state = build_clearance_state(pass1_lines.as_slice(), &schedule, printable);
     let compact_height = schedule.final_top_z;
     let geometry = tower_geometry(ir, compact_height, &params, printable);
-    let collision = evaluate_collision(&state, &geometry, &params, &schedule, printable);
-    let no_collision_record = |state: &crate::postproc::compact_tower::ClearanceState| {
-        let layers = layer_samples_for_record(state, None);
-        record_from_schedule(&schedule, layers)
-    };
-    let Some(facts) = collision else {
-        let rec = no_collision_record(&state);
+    let (has_collision, initial_facts) =
+        evaluate_at(&state, &geometry, &params, &schedule, printable);
+    let current = [ir.wiping.wiper_x, ir.wiping.wiper_y];
+    let layers = layer_samples_for_record(&state, has_collision.then_some(&initial_facts));
+    let mut record = record_from_schedule(&schedule, layers);
+    if !has_collision {
+        record.final_facts = Some(initial_facts);
+        record.verified = Some(true);
         return Ok(TowerTxnOutcome {
             schedule: Some(schedule),
-            record: Some(rec),
+            record: Some(record),
         });
-    };
-    let layers = layer_samples_for_record(&state, Some(&facts));
-    let current = [ir.wiping.wiper_x, ir.wiping.wiper_y];
+    }
+
+    let facts = initial_facts;
     let detail = collision_detail(&facts);
     let occupancy = occupancy_of(content, &printable);
-    let candidate = find_safe_position(ir, &state, &occupancy, compact_height, &params, printable);
+    let candidates: Vec<[f64; 2]> = search_safe_positions(
+        ir,
+        &state,
+        &occupancy,
+        compact_height,
+        &params,
+        printable,
+        64,
+    )
+    .into_iter()
+    .map(|c| c.pos)
+    .collect();
+    let first_candidate = candidates.first().copied();
     let collision_meta = TowerTxnCollision {
         mode: "compact".to_string(),
         compact: Some(facts.clone()),
         legacy: None,
-        candidate,
+        candidate: first_candidate,
         current,
         tower_height: compact_height,
         conflict_count: facts.worst.cell_count as i64,
     };
-    let mut record = record_from_schedule(&schedule, layers.clone());
     record.collision = Some(collision_meta.clone());
 
     let mode = ir.prefs.auto_tower_position;
-    let choice;
     let outcome = match mode {
         TowerRelocateModeIr::Off => {
-            let rel = TowerTxnRelocation {
+            record.relocation = Some(TowerTxnRelocation {
                 choice: "off".to_string(),
                 from: current,
                 to: None,
                 moved_mm: 0.0,
                 verified: None,
-                before: Some(collision_meta.clone()),
-            };
-            record.relocation = Some(rel.clone());
-            return Err(no_sparse_error(
-                "E_NO_SPARSE_TOWER_002",
-                detail,
-                &schedule,
-                &state,
-                &facts,
-                Some(&rel),
-            ));
+                before: Some(collision_meta),
+            });
+            return Err(no_sparse_error("E_NO_SPARSE_TOWER_002", detail, record));
         }
-        TowerRelocateModeIr::Auto => match candidate {
-            Some(pos) => {
-                choice = "auto";
-                TowerTxnAskOutcome::Moved(pos)
-            }
+        TowerRelocateModeIr::Auto => match first_candidate {
+            Some(pos) => TowerTxnAskOutcome::Moved(pos),
             None => {
-                let rel = TowerTxnRelocation {
+                record.relocation = Some(TowerTxnRelocation {
                     choice: "unavailable".to_string(),
                     from: current,
                     to: None,
                     moved_mm: 0.0,
                     verified: None,
-                    before: Some(collision_meta.clone()),
-                };
-                return Err(no_sparse_error(
-                    "E_NO_SPARSE_TOWER_003",
-                    detail,
-                    &schedule,
-                    &state,
-                    &facts,
-                    Some(&rel),
-                ));
+                    before: Some(collision_meta),
+                });
+                return Err(no_sparse_error("E_NO_SPARSE_TOWER_003", detail, record));
             }
         },
         TowerRelocateModeIr::Ask => {
             let Some(asker) = ask.as_deref_mut() else {
-                let rel = TowerTxnRelocation {
+                record.relocation = Some(TowerTxnRelocation {
                     choice: "unavailable".to_string(),
                     from: current,
                     to: None,
                     moved_mm: 0.0,
                     verified: None,
-                    before: Some(collision_meta.clone()),
-                };
-                return Err(no_sparse_error(
-                    "E_NO_SPARSE_TOWER_002",
-                    detail,
-                    &schedule,
-                    &state,
-                    &facts,
-                    Some(&rel),
-                ));
+                    before: Some(collision_meta),
+                });
+                return Err(no_sparse_error("E_NO_SPARSE_TOWER_002", detail, record));
             };
             if cancel.is_cancelled() {
                 return Err(PostprocError::Cancelled {
                     message: "用户已取消后处理".to_string(),
                 });
             }
-            choice = "relocate";
-            asker.ask(&record, candidate, current, compact_height)
+            asker.ask(&record, first_candidate, current, compact_height)
         }
     };
 
     match outcome {
         TowerTxnAskOutcome::Declined => {
-            let rel = TowerTxnRelocation {
+            record.relocation = Some(TowerTxnRelocation {
                 choice: "model".to_string(),
                 from: current,
                 to: None,
                 moved_mm: 0.0,
                 verified: None,
                 before: Some(collision_meta),
-            };
-            Err(no_sparse_error(
-                "E_NO_SPARSE_TOWER_002",
-                detail,
-                &schedule,
-                &state,
-                &facts,
-                Some(&rel),
-            ))
+            });
+            Err(no_sparse_error("E_NO_SPARSE_TOWER_002", detail, record))
         }
         TowerTxnAskOutcome::TimedOut => {
-            let rel = TowerTxnRelocation {
+            record.relocation = Some(TowerTxnRelocation {
                 choice: "timeout".to_string(),
                 from: current,
                 to: None,
                 moved_mm: 0.0,
                 verified: None,
                 before: Some(collision_meta),
-            };
-            Err(no_sparse_error(
-                "E_NO_SPARSE_TOWER_002",
-                detail,
-                &schedule,
-                &state,
-                &facts,
-                Some(&rel),
-            ))
+            });
+            Err(no_sparse_error("E_NO_SPARSE_TOWER_002", detail, record))
         }
         TowerTxnAskOutcome::Cancelled => Err(PostprocError::Cancelled {
             message: "用户已取消后处理".to_string(),
         }),
         TowerTxnAskOutcome::Failed { message } => Err(PostprocError::Processing { message }),
         TowerTxnAskOutcome::Moved(moved) => {
-            let moved_mm =
-                ((moved[0] - current[0]).powi(2) + (moved[1] - current[1]).powi(2)).sqrt();
-            ir.wiping.wiper_x = moved[0];
-            ir.wiping.wiper_y = moved[1];
-            let geometry2 = tower_geometry(ir, compact_height, &params, printable);
-            let after = evaluate_collision(&state, &geometry2, &params, &schedule, printable);
-            if let Some(after_facts) = after {
-                let rel = TowerTxnRelocation {
-                    choice: choice.to_string(),
+            let mut order: Vec<[f64; 2]> = vec![moved];
+            for pos in &candidates {
+                if (pos[0] - moved[0]).abs() > 1e-9 || (pos[1] - moved[1]).abs() > 1e-9 {
+                    order.push(*pos);
+                }
+            }
+            let mut last_reject: Option<([f64; 2], CompactTowerCollisionFacts)> = None;
+            for pos in order {
+                // 先用当前场景与目标位置的同一判据快速预判；再在真实工作副本上
+                // 改位/rebase/重建净空状态完整复检，通过才提交。
+                let trial_geom = tower_geometry_at(ir, pos, compact_height, &params, printable);
+                let (pre_hit, _) = evaluate_at(&state, &trial_geom, &params, &schedule, printable);
+                if pre_hit {
+                    continue;
+                }
+                let dx = pos[0] - current[0];
+                let dy = pos[1] - current[1];
+                let mut trial_lines = pass1_lines.clone();
+                if dx != 0.0 || dy != 0.0 {
+                    crate::postproc::compact_tower::rebase_tower_anchors(&mut trial_lines, dx, dy);
+                }
+                let trial_state = build_clearance_state(&trial_lines, &schedule, printable);
+                let (after_hit, after_facts) =
+                    evaluate_at(&trial_state, &trial_geom, &params, &schedule, printable);
+                if after_hit {
+                    last_reject = Some((pos, after_facts));
+                    continue;
+                }
+                // 提交：写回工作副本（IR 塔位、pass1 行与底面涂胶锚点）。
+                ir.wiping.wiper_x = pos[0];
+                ir.wiping.wiper_y = pos[1];
+                if dx != 0.0 || dy != 0.0 {
+                    *pass1_lines = trial_lines;
+                    for entry in &mut ir.state.bottom_glue_entries {
+                        crate::postproc::compact_tower::rebase_tower_anchors(
+                            &mut entry.lines,
+                            dx,
+                            dy,
+                        );
+                    }
+                }
+                let moved_mm = (dx * dx + dy * dy).sqrt();
+                record.relocation = Some(TowerTxnRelocation {
+                    choice: match mode {
+                        TowerRelocateModeIr::Auto => "auto".to_string(),
+                        _ => "relocate".to_string(),
+                    },
                     from: current,
-                    to: Some(moved),
+                    to: Some(pos),
                     moved_mm,
-                    verified: Some(false),
-                    before: Some(collision_meta.clone()),
-                };
-                let mut after_meta = collision_meta.clone();
-                after_meta.compact = Some(after_facts.clone());
+                    verified: Some(true),
+                    before: Some(collision_meta),
+                });
+                record.final_facts = Some(after_facts);
+                record.final_collision = None;
+                record.verified = Some(true);
+                if let Some(a) = ask {
+                    a.verified(None);
+                }
+                return Ok(TowerTxnOutcome {
+                    schedule: Some(schedule),
+                    record: Some(record),
+                });
+            }
+
+            // 全部候选复检仍撞：不落位、不改工作副本，按无可用位置收场。
+            if let Some(meta) = record.collision.as_mut() {
+                meta.candidate = None;
+            }
+            record.relocation = Some(TowerTxnRelocation {
+                choice: "unavailable".to_string(),
+                from: current,
+                to: None,
+                moved_mm: 0.0,
+                verified: Some(false),
+                before: Some(collision_meta.clone()),
+            });
+            record.verified = Some(false);
+            if let Some((pos, after_facts)) = last_reject {
+                record.layers = layer_samples_for_record(&state, Some(&after_facts));
+                record.final_collision = Some(TowerTxnCollision {
+                    mode: "compact".to_string(),
+                    compact: Some(after_facts.clone()),
+                    legacy: None,
+                    candidate: None,
+                    current: pos,
+                    tower_height: compact_height,
+                    conflict_count: after_facts.worst.cell_count as i64,
+                });
                 let after_detail = collision_detail(&after_facts);
-                if let Some(a) = ask.as_deref_mut() {
+                if let Some(a) = ask {
                     let mut after_rec = record.clone();
-                    after_rec.collision = Some(after_meta.clone());
+                    let mut meta = collision_meta;
+                    meta.compact = Some(after_facts);
+                    meta.candidate = Some(pos);
+                    after_rec.collision = Some(meta);
                     a.verified(Some(&after_rec));
                 }
-                return Err(no_sparse_error(
+                Err(no_sparse_error(
                     "E_NO_SPARSE_TOWER_003",
                     after_detail,
-                    &schedule,
-                    &state,
-                    &after_facts,
-                    Some(&rel),
-                ));
+                    record,
+                ))
+            } else {
+                Err(no_sparse_error("E_NO_SPARSE_TOWER_003", detail, record))
             }
-            if let Some(a) = ask {
-                a.verified(None);
-            }
-            let dx = moved[0] - current[0];
-            let dy = moved[1] - current[1];
-            if dx != 0.0 || dy != 0.0 {
-                crate::postproc::compact_tower::rebase_tower_anchors(pass1_lines, dx, dy);
-                for entry in &mut ir.state.bottom_glue_entries {
-                    crate::postproc::compact_tower::rebase_tower_anchors(&mut entry.lines, dx, dy);
-                }
-            }
-            let rel = TowerTxnRelocation {
-                choice: choice.to_string(),
-                from: current,
-                to: Some(moved),
-                moved_mm,
-                verified: Some(true),
-                before: Some(collision_meta.clone()),
-            };
-            let mut ok_meta = collision_meta;
-            ok_meta.candidate = Some(moved);
-            record.collision = Some(ok_meta);
-            record.relocation = Some(rel);
-            Ok(TowerTxnOutcome {
-                schedule: Some(schedule),
-                record: Some(record),
-            })
         }
     }
 }
 
-fn no_sparse_error(
-    code: &'static str,
-    message: String,
-    schedule: &CompactSchedule,
-    state: &crate::postproc::compact_tower::ClearanceState,
-    facts: &CompactTowerCollisionFacts,
-    relocation: Option<&TowerTxnRelocation>,
-) -> PostprocError {
-    let rel = relocation.map(|r| CompactTowerRelocation {
-        choice: r.choice.clone(),
-        from: r.from,
-        to: r.to,
-        moved_mm: r.moved_mm,
-        verified: r.verified,
-        before: r.before.as_ref().and_then(|b| b.compact.clone()),
-    });
-    let layers = layer_samples_for_record(state, Some(facts));
-    let record = compact_failure_record(schedule, layers, facts, rel);
+fn no_sparse_error(code: &'static str, message: String, record: TowerTxnRecord) -> PostprocError {
+    let compact = record.to_compact_record().unwrap_or_default();
     PostprocError::NoSparseCollision {
         code,
         message,
-        record: Box::new(record),
+        record: Box::new(compact),
     }
 }
 
@@ -604,6 +618,9 @@ fn execute_legacy(
         layers: Vec::new(),
         collision: Some(collision_meta.clone()),
         relocation: None,
+        final_facts: None,
+        final_collision: None,
+        verified: None,
     };
     let mode = ir.prefs.auto_tower_position;
     let choice;
@@ -672,6 +689,9 @@ fn execute_legacy(
             let after = detect_tower_collision(content, ir);
             if after.has_collision {
                 let after_facts = after.facts(ir);
+                // 复检失败：撤销临时落位，不把工作副本留在仍撞位置。
+                ir.wiping.wiper_x = current[0];
+                ir.wiping.wiper_y = current[1];
                 let rel = TowerTxnRelocation {
                     choice: choice.to_string(),
                     from: current,
@@ -684,8 +704,19 @@ fn execute_legacy(
                 let mut after_meta = collision_meta;
                 after_meta.legacy = Some(after_facts.clone());
                 after_meta.conflict_count = after_facts.conflict_count;
+                after_meta.candidate = Some(moved);
                 after_rec.collision = Some(after_meta);
                 after_rec.relocation = Some(rel);
+                after_rec.verified = Some(false);
+                record.final_collision = Some(TowerTxnCollision {
+                    mode: "legacy".to_string(),
+                    compact: None,
+                    legacy: Some(after_facts.clone()),
+                    candidate: None,
+                    current: moved,
+                    tower_height: collision.tower_height,
+                    conflict_count: after_facts.conflict_count,
+                });
                 if let Some(a) = ask.as_deref_mut() {
                     a.verified(Some(&after_rec));
                 }
@@ -715,6 +746,7 @@ fn execute_legacy(
             // 成功趟没有当前碰撞；碰前事实留在 relocation.before。
             record.collision = None;
             record.relocation = Some(rel);
+            record.verified = Some(true);
             Ok(LegacyOutcome {
                 record: Some(record),
             })
@@ -751,6 +783,9 @@ pub fn record_for_legacy_facts(
             conflict_count: facts.conflict_count,
         }),
         relocation: None,
+        final_facts: None,
+        final_collision: None,
+        verified: None,
     }
 }
 

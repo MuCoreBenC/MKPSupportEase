@@ -36,6 +36,8 @@ export interface CompactTowerBoardsProps {
   candidate?: [number, number] | null
   /** 模态框里的紧凑用法（固定高度、三张缩略图并排、点击放大） */
   compact?: boolean
+  /** 最终落位复检干净：结论栏显示“无碰撞”，不再展示旧位碰撞数字 */
+  collisionFree?: boolean
   children?: ReactNode
 }
 
@@ -105,6 +107,7 @@ export default function CompactTowerBoards({
   snapshot = null,
   candidate = null,
   compact = false,
+  collisionFree = false,
   children,
 }: CompactTowerBoardsProps) {
   const tr = useT()
@@ -119,7 +122,8 @@ export default function CompactTowerBoards({
     fromRef.current = rect
     setZoomIndex(i)
   }
-  const relocation = record?.relocation ?? null
+  /* 最终落位图的事实已经在目标位置；`collisionFree` 时不再叠加旧位→新位箭头。 */
+  const relocation = collisionFree ? null : (record?.relocation ?? null)
   const boxOf = (b: ReportBox4 | undefined): {
     xMin: number
     xMax: number
@@ -257,14 +261,18 @@ export default function CompactTowerBoards({
       legend: orthoLegend,
       zoomWidth: zoomWidthOf(frontAspect),
       aspect: frontAspect,
-      renderView: (zoomed) => <CompactTowerFrontView facts={facts} zoomed={zoomed} />,
+      renderView: (zoomed) => (
+        <CompactTowerFrontView facts={facts} zoomed={zoomed} collisionFree={collisionFree} />
+      ),
     },
     {
       title: tr('compact.left.title'),
       legend: orthoLegend,
       zoomWidth: zoomWidthOf(leftAspect),
       aspect: leftAspect,
-      renderView: (zoomed) => <CompactTowerSideView facts={facts} zoomed={zoomed} />,
+      renderView: (zoomed) => (
+        <CompactTowerSideView facts={facts} zoomed={zoomed} collisionFree={collisionFree} />
+      ),
     },
   ]
 
@@ -273,25 +281,31 @@ export default function CompactTowerBoards({
   return (
     <div className={compact ? s.compactWrap : s.wrap} data-debug-id="report.compact.boards">
       <div className={s.summary} data-debug-id="report.compact.summary">
-        <span className={s.summaryItem}>
-          <em>{tr('compact.compare.allowed')}</em>
-          <b className={s.summaryAllowed}>{worst.allowedRise.toFixed(2)} mm</b>
-        </span>
-        <span className={s.summaryItem}>
-          <em>{tr('compact.compare.actual')}</em>
-          <b className={s.summaryBad}>{actualRise.toFixed(2)} mm</b>
-        </span>
-        <span className={s.summaryText}>
-          {tr('compact.compare.conclusion', {
-            excess: worst.excess.toFixed(2),
-            part: partLbl,
-          })}
-          <span className={s.summarySep}>·</span>
-          {tr('compact.compare.layer', {
-            layer: String(worst.layerIndex),
-            z: worst.layerZ.toFixed(1),
-          })}
-        </span>
+        {collisionFree ? (
+          <span className={s.summaryText}>{tr('compact.compare.clean')}</span>
+        ) : (
+          <>
+            <span className={s.summaryItem}>
+              <em>{tr('compact.compare.allowed')}</em>
+              <b className={s.summaryAllowed}>{worst.allowedRise.toFixed(2)} mm</b>
+            </span>
+            <span className={s.summaryItem}>
+              <em>{tr('compact.compare.actual')}</em>
+              <b className={s.summaryBad}>{actualRise.toFixed(2)} mm</b>
+            </span>
+            <span className={s.summaryText}>
+              {tr('compact.compare.conclusion', {
+                excess: worst.excess.toFixed(2),
+                part: partLbl,
+              })}
+              <span className={s.summarySep}>·</span>
+              {tr('compact.compare.layer', {
+                layer: String(worst.layerIndex),
+                z: worst.layerZ.toFixed(1),
+              })}
+            </span>
+          </>
+        )}
       </div>
       <div className={s.grid}>
         <div className={s.slot} data-debug-id="report.compact.top">

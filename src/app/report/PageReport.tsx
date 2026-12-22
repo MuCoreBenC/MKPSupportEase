@@ -1587,6 +1587,11 @@ function buildGroups(
   /* 无稀疏层（2026-12-21）：独立分组，不与旧「碰撞位置」「塔位变化」混在一起 */
   if (detail.noSparseTower != null) {
     const rec = detail.noSparseTower
+    const txn = detail.towerTxn
+    /* 新统一记录的 `rec.collision` 是最终落位图示事实（成功趟为干净图）；
+     * 这里的“碰撞”行必须说挪前触发事实，故从 `towerTxn.collision.compact` 取。 */
+    const triggerCollision =
+      txn != null ? (txn.collision?.compact ?? null) : rec.collision
     const noSparseCells: [string, string][] = []
     const partKey = (part: string | undefined | null): StringKey | null => {
       switch (part) {
@@ -1646,8 +1651,8 @@ function buildGroups(
         tr('report.noSparse.topZ'),
         `${rec.compactedTopZ.toFixed(2)} mm`,
       ])
-      if (rec.collision != null) {
-        const worst = rec.collision.worst
+      if (triggerCollision != null) {
+        const worst = triggerCollision.worst
         noSparseCells.push([
           tr('report.noSparse.collision'),
           tr('report.noSparse.worst', {
@@ -1657,8 +1662,9 @@ function buildGroups(
             rise: worst.maxRise.toFixed(2),
           }),
         ])
-        if (rec.relocation != null) {
-          const r = rec.relocation
+        const rel = rec.relocation ?? txn?.relocation ?? null
+        if (rel != null) {
+          const r = rel
           const to = r.to ?? r.from
           const verified =
             r.verified === true
@@ -1680,7 +1686,10 @@ function buildGroups(
             }),
           ])
         } else {
-          noSparseCells.push([tr('report.noSparse.relocation'), tr('report.noSparse.relocationNone')])
+          noSparseCells.push([
+            tr('report.noSparse.relocationLabel'),
+            tr('report.noSparse.relocationNone'),
+          ])
         }
       } else {
         noSparseCells.push([tr('report.noSparse.collision'), tr('report.noSparse.noCollision')])
@@ -3184,6 +3193,9 @@ export default function PageReport({
                                       machineType={detail.summary.machineType}
                                       record={reportDetail!.noSparseTower}
                                       snapshot={detail.snapshot}
+                                      collisionFree={reportDetail?.towerTxn?.verified === true &&
+                                        reportDetail.towerTxn.finalFacts != null &&
+                                        reportDetail.towerTxn.finalCollision == null}
                                     />
                                   </div>
                                 )}

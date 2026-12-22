@@ -3017,6 +3017,7 @@ export const en: Record<StringKey, string> = {
   'compact.compare.allowed': 'Allowed rise',
   'compact.compare.actual': 'Actual rise',
   'compact.compare.conclusion': '{excess}mm above the limit; hits {part}',
+  'compact.compare.clean': 'Post-move recheck: no collision',
   'compact.compare.layer': 'Layer {layer} (Z {z}mm)',
   'compact.compare.clearanceTitle': 'Clearances on this machine',
   'compact.compare.tierTitle': 'Toolhead tiers (above nozzle)',

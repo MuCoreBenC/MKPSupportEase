@@ -381,3 +381,13 @@ OrcaSlicer 的 Extruder Clearance。
 - 图示：A 系列保留分层工具头 + X 轴横杆；P 系列隐藏横杆带、按整个热床范围画并标 20mm，说明页补 `compact.clearance.pSeriesNote` 四语。标签按保守字宽（CJK 1.02em / ASCII 0.66em + 余量）与加大图框留白定位，保证括号等尾部完整显示。
 - 前端：`src/app/report/towerTxn.ts` 统一适配 `towerTxn` 与旧 `noSparseTower`/`collision`/`relocation`；报告与后处理弹窗走同一视图，旧归档兼容。
 - 验证：`compact_tower` 21 passed（新增 P 系列整范围固定 20mm、跳过塔片无碰撞）；`pipeline_compact_tower` 17 passed；`pipeline_tower_ask` 10 passed；`pipeline` 8 passed；`hook::tests` 31 passed；`vitest run src/app/report src/app/postprocess src/api` 92 passed；`tsc -b --force`、改动文件 eslint、`check:i18n` 通过。
+
+### 6.1 挪塔事务复检与标签避让（2026-12-22 第二轮）
+
+- **单一判据**：`compact_tower::clearance` 新增 `evaluate_at`（干净位置也返回可画图的完整事实）、`tower_geometry_at(ir, pos, ...)`；`state_collides_at` 改为与 `evaluate_collision` 共用 `cell_threshold`，并用行向稀疏表（`row_sparse`）做层扫掠矩形的 `w` 最大值查询，候选搜索与复检不再各判一套。
+- **候选枚举**：`compact_tower::relocate::search_safe_positions` 返回按到原位距离排序的已验证候选（粗网格 + 最近若干候选 1mm 细搜）；`find_safe_position` 兼容入口取第一个。后续“不设默认位置、自动见缝插针找塔位”复用该入口。
+- **事务化应用/回滚**：`tower_txn::execute_compact` 对每个候选先用同一判据预判，再在 `pass1_lines` 工作副本上改位/rebase/重建净空状态完成完整复检；通过才提交 IR 塔位与锚点行并写入 `final_facts`（干净）与 `verified=true`；失败候选回滚并尝试下一候选，全部失败报 `E_NO_SPARSE_TOWER_003`、`relocation.choice="unavailable"` / `to=null`，不留仍撞落位。旧非压缩路径复检失败也恢复原塔位。
+- **统一记录**：`TowerTxnRecord` / `CompactTowerRecord` 新增可选 `finalFacts`（最终落位图示事实）、`finalCollision`（候选全拒时最后一次复检仍撞事实）、`verified`（最终复检结论）与 `skippedTowerLayers`；旧归档缺字段仍可读。成功挪塔后弹窗/报告用 `finalFacts` 画最终位置并在摘要栏显示“挪后复检：无碰撞”（`compact.compare.clean` 四语），不再把挪前红区当新位置；`towerTxn.ts` 的 `collisionFree` 负责切换。
+- **标签避让**：新增 `src/app/report/labelLayout.ts`（保守估宽包围盒、贪心多偏移避让、夹在图框内），顶/正/左视与放大层统一接入；修复“高出 …（允许 …）”压住“工具头”、压缩塔/偏移/原塔位/新塔位/建议塔位叠压及右括号截断；干净落位不显示红字碰撞标注。
+- **验证**：`compact_tower` 22 passed（新增候选/完整判据一致与贴边后方模型拒绝、搜索候选逐一复检干净）；`pipeline_compact_tower` 19 passed（新增仍撞答案被拒换下一安全候选、P 系列整床无安全位不落位）；`pipeline_tower_ask` 10 passed；前端 `vitest`（report/postprocess/api）全绿；`labelLayout` 三语避让/不越界测试；`?pp=compact-ask` / `compact-fail` 放大层三视图量测无标签重叠/越界（`ALL LABELS OK`）。
+- 报告页修正：新统一记录成功后 `compactRecordOfTxn` 保留 `relocation` 元数据（弹窗/图示由 `collisionFree` 抑制旧位箭头），报告“无稀疏层”分组按 `towerTxn.collision.compact` 显示挪前碰撞、按 `relocation` 显示挪塔结果；缺 `relocation` 时的行标签改用 `report.noSparse.relocationLabel`，不再把带占位符的整句模板放进窄列导致挤压竖排；`.grpSum` 增加可换行/最小宽度约束。

@@ -85,6 +85,34 @@ describe('towerTxn 统一适配', () => {
     expect(txn?.relocation?.to).toEqual([20, 20])
   })
 
+  it('成功挪塔用 finalFacts 干净图且不再当旧位碰撞', () => {
+    const before = txnFromCompactRecord(oldRecord)
+    const finalFacts = { ...compactFacts, offenders: [], conflictPoints: [], worst: { ...compactFacts.worst, excess: 0 } }
+    const txn: TowerTxnRecord = {
+      ...before,
+      applied: true,
+      compression: true,
+      finalFacts: finalFacts as never,
+      finalCollision: null,
+      verified: true,
+      relocation: {
+        choice: 'auto',
+        from: [15, 15],
+        to: [15, 115],
+        movedMm: 100,
+        verified: true,
+        before: null,
+      },
+    }
+    const view = towerTxnViewOf({ towerTxn: txn })
+    expect(view?.collisionFree).toBe(true)
+    expect(view?.compactFacts?.offenders).toEqual([])
+    expect(view?.compactRecord?.collision).toEqual(finalFacts)
+    expect(view?.compactRecord?.relocation?.to).toEqual([15, 115])
+    expect(view?.relocationRecord?.to).toEqual([15, 115])
+    expect(view?.record.relocation?.to).toEqual([15, 115])
+  })
+
   it('新记录优先于旧字段，报告适配只暴露一套', () => {
     const txn: TowerTxnRecord = {
       ...txnFromCompactRecord(oldRecord),

@@ -208,7 +208,13 @@ pub struct ClearanceState {
     /// 整份 G-code 打完后每格的最高已打印 Z（画模型轮廓）。
     pub final_top: Vec<f32>,
     pub row_max_w: Vec<f32>,
+    /// 行向稀疏表（`levels * rows * cols`）：O(1) 查询行区间最大值，
+    /// 供候选判定按层矩形快速查“该层覆盖格里 w 的最大值”，避免逐格扫整床。
+    pub row_sparse: Vec<f32>,
+    pub row_levels: usize,
     pub global_max_w: f32,
+    /// `w > 0` 的格子索引（行优先）；候选判定只扫这些格，避免每候选扫满整床。
+    pub active_cells: Vec<usize>,
     pub model_polygons: Vec<Vec<[f64; 2]>>,
     pub model_max_z: f64,
     pub layer_meta: Vec<LayerMeta>,
@@ -364,9 +370,10 @@ fn header_f64_list_max(line: &str, key: &str) -> Option<f64> {
     best
 }
 
-/// 按当前 `wiper_x/y` 与塔高算出塔框、净空圈与杆带。
-pub fn tower_geometry(
+/// 按给定塔位（左下角 `pos`）与塔高算出塔框、净空圈与杆带。
+pub fn tower_geometry_at(
     ir: &Ir,
+    pos: [f64; 2],
     final_tower_height: f64,
     params: &CompactClearanceParams,
     printable: Box4,
@@ -381,10 +388,10 @@ pub fn tower_geometry(
         ir.machine.first_layer_height,
     );
     let bbox = Box4 {
-        x_min: ir.wiping.wiper_x,
-        x_max: ir.wiping.wiper_x + local.width(),
-        y_min: ir.wiping.wiper_y,
-        y_max: ir.wiping.wiper_y + local.height(),
+        x_min: pos[0],
+        x_max: pos[0] + local.width(),
+        y_min: pos[1],
+        y_max: pos[1] + local.height(),
     };
     let hull = expand_box(&bbox, params.spiral_reach);
     let half_nozzle = 0.5 * (params.nozzle_cone_radius - CLEARANCE_SLACK).max(0.0);
@@ -427,6 +434,22 @@ pub fn tower_geometry(
         profile_family,
         tower_shape,
     }
+}
+
+/// 按当前 `wiper_x/y` 与塔高算出塔框、净空圈与杆带。
+pub fn tower_geometry(
+    ir: &Ir,
+    final_tower_height: f64,
+    params: &CompactClearanceParams,
+    printable: Box4,
+) -> CompactTowerGeometry {
+    tower_geometry_at(
+        ir,
+        [ir.wiping.wiper_x, ir.wiping.wiper_y],
+        final_tower_height,
+        params,
+        printable,
+    )
 }
 
 /// 按机型分层表生成各档的长方形扫掠范围。命中机型才算；其它机型返回空（走旧单档）。
@@ -678,6 +701,32 @@ pub fn build_clearance_state(
     let model_max_z = final_top
         .iter()
         .fold(0.0f32, |a, &b| if b > a { b } else { a }) as f64;
+    let row_levels = cols.max(1).ilog2() as usize + 1;
+    let mut row_sparse = vec![0f32; row_levels * rows * cols];
+    row_sparse[..rows * cols].copy_from_slice(&w);
+    for level in 1..row_levels {
+        let half = 1usize << (level - 1);
+        let prev = (level - 1) * rows * cols;
+        let cur = level * rows * cols;
+        for r in 0..rows {
+            let row = r * cols;
+            for c in 0..cols {
+                let a = row_sparse[prev + row + c];
+                let b = if c + half < cols {
+                    row_sparse[prev + row + c + half]
+                } else {
+                    0.0
+                };
+                row_sparse[cur + row + c] = if a > b { a } else { b };
+            }
+        }
+    }
+    let active_cells = w
+        .iter()
+        .enumerate()
+        .filter(|(_, v)| **v > 0.0)
+        .map(|(i, _)| i)
+        .collect();
     ClearanceState {
         bed,
         cell,
@@ -687,7 +736,10 @@ pub fn build_clearance_state(
         w_layer,
         final_top,
         row_max_w,
+        row_sparse,
+        row_levels,
         global_max_w,
+        active_cells,
         model_polygons: poly_cell,
         model_max_z,
         layer_meta,
@@ -835,31 +887,67 @@ fn cell_threshold(
     }
 }
 
-/// 把机器坐标矩形裁到栅格范围；完全在盘外返回 `None`。
-fn grid_span(
+/// 行区间 `[c0, c1]` 的 `w` 最大值（行向稀疏表 O(1)）。
+fn row_range_max(state: &ClearanceState, row: usize, c0: usize, c1: usize) -> f32 {
+    if c0 > c1 || row >= state.rows {
+        return 0.0;
+    }
+    let len = c1 - c0 + 1;
+    let level = (usize::BITS - 1 - len.leading_zeros()) as usize;
+    let span = 1usize << level;
+    let base = level * state.rows * state.cols + row * state.cols;
+    let a = state.row_sparse[base + c0];
+    let b = state.row_sparse[base + (c1 + 1 - span)];
+    if a > b { a } else { b }
+}
+
+/// 与 `cell_touches_box` 等价的格子索引范围：格方块与 `b` 相交的格子。
+fn cell_ranges_touch(
     b: &Box4,
     bed: &Box4,
     cell: f64,
     cols: usize,
     rows: usize,
 ) -> Option<(usize, usize, usize, usize)> {
-    if cols == 0 || rows == 0 {
+    let half = cell * 0.5;
+    let lo_x = ((b.x_min - half - bed.x_min) / cell - 0.5 - 1e-9).ceil();
+    let hi_x = ((b.x_max + half - bed.x_min) / cell - 0.5 + 1e-9).floor();
+    let lo_y = ((b.y_min - half - bed.y_min) / cell - 0.5 - 1e-9).ceil();
+    let hi_y = ((b.y_max + half - bed.y_min) / cell - 0.5 + 1e-9).floor();
+    if hi_x < lo_x || hi_y < lo_y {
         return None;
     }
-    if b.x_max < bed.x_min || b.x_min > bed.x_max || b.y_max < bed.y_min || b.y_min > bed.y_max {
-        return None;
-    }
-    let c0 = (((b.x_min - bed.x_min) / cell).floor().max(0.0) as usize).min(cols - 1);
-    let c1 = (((b.x_max - bed.x_min) / cell).floor().max(0.0) as usize).min(cols - 1);
-    let r0 = (((b.y_min - bed.y_min) / cell).floor().max(0.0) as usize).min(rows - 1);
-    let r1 = (((b.y_max - bed.y_min) / cell).floor().max(0.0) as usize).min(rows - 1);
-    if c1 < c0 || r1 < r0 {
+    let c0 = lo_x.max(0.0) as usize;
+    let c1 = hi_x.min((cols as f64) - 1.0) as usize;
+    let r0 = lo_y.max(0.0) as usize;
+    let r1 = hi_y.min((rows as f64) - 1.0) as usize;
+    if c0 > c1 || r0 > r1 {
         return None;
     }
     Some((c0, c1, r0, r1))
 }
 
-/// 平移候选塔位后是否**存在**碰撞（挪塔搜索用的快速判定）。
+/// 矩形 `b` 触及的格子里的最大 `w`（整格相交口径，与 `cell_touches_box` 一致）。
+fn rect_touch_max(state: &ClearanceState, b: &Box4) -> f32 {
+    let Some((c0, c1, r0, r1)) =
+        cell_ranges_touch(b, &state.bed, state.cell, state.cols, state.rows)
+    else {
+        return 0.0;
+    };
+    let mut out = 0.0f32;
+    for r in r0..=r1 {
+        let m = row_range_max(state, r, c0, c1);
+        if m > out {
+            out = m;
+        }
+    }
+    out
+}
+
+/// 平移候选塔位后是否**存在**碰撞（挪塔搜索、问句候选与复检共用同一阈值出口）。
+///
+/// 与 [`evaluate_collision`] 共用 [`cell_threshold`] 的阈值口径：分层档用扫掠矩形与
+/// `w` 的区间最大值比较，喷嘴/机身圆角区做整格距离判定；喷嘴环与旧单档保持同一数学条件。
 pub fn state_collides_at(
     state: &ClearanceState,
     ir: &Ir,
@@ -871,116 +959,89 @@ pub fn state_collides_at(
     if (state.global_max_w as f64) > params.lid_height + CLEARANCE_EPS {
         return true;
     }
-    let mut probe = ir.clone();
-    probe.wiping.wiper_x = candidate[0];
-    probe.wiping.wiper_y = candidate[1];
-    let geometry = tower_geometry(&probe, final_tower_height, params, printable);
-    let (nozzle_limit, body_limit) = noz_extent(params);
+    let geometry = tower_geometry_at(ir, candidate, final_tower_height, params, printable);
     let (bed, cell) = (state.bed, state.cell);
     let (cols, rows) = (state.cols, state.rows);
-    if !geometry.head_layers.is_empty() {
-        let half = cell * 0.5;
-        let half_diag = half * std::f64::consts::SQRT_2;
-        /* 喷嘴圈：格方块到 hull 的最小距离（整格保守，不会漏边）。 */
-        let nz_box = Box4 {
-            x_min: geometry.hull.x_min - nozzle_limit - half_diag,
-            x_max: geometry.hull.x_max + nozzle_limit + half_diag,
-            y_min: geometry.hull.y_min - nozzle_limit - half_diag,
-            y_max: geometry.hull.y_max + nozzle_limit + half_diag,
+    let (nozzle_limit, body_limit) = noz_extent(params);
+
+    let scan_nozzle = |b: &Box4| -> bool {
+        let Some((c0, c1, r0, r1)) = cell_ranges_touch(b, &bed, cell, cols, rows) else {
+            return false;
         };
-        if let Some((c0, c1, r0, r1)) = grid_span(&nz_box, &bed, cell, cols, rows) {
-            for r in r0..=r1 {
-                let cy = bed.y_min + (r as f64 + 0.5) * cell;
-                for c in c0..=c1 {
-                    let idx = r * cols + c;
-                    let w = state.w[idx] as f64;
-                    if w <= CLEARANCE_EPS {
-                        continue;
-                    }
-                    let cx = bed.x_min + (c as f64 + 0.5) * cell;
-                    if cell_dist_to_rect(cx, cy, cell, &geometry.hull) < nozzle_limit {
-                        return true;
-                    }
+        for r in r0..=r1 {
+            let cy = bed.y_min + (r as f64 + 0.5) * cell;
+            for c in c0..=c1 {
+                let idx = r * cols + c;
+                if state.w[idx] <= CLEARANCE_EPS as f32 {
+                    continue;
+                }
+                let cx = bed.x_min + (c as f64 + 0.5) * cell;
+                if cell_dist_to_rect(cx, cy, cell, &geometry.hull) < nozzle_limit {
+                    return true;
                 }
             }
         }
-        /* 各分层档：扫掠范围外扩半格，再按整格方块与矩形求交看 `w` 是否超过该档高度。 */
+        false
+    };
+
+    let nozzle_zone = Box4 {
+        x_min: geometry.hull.x_min - nozzle_limit,
+        x_max: geometry.hull.x_max + nozzle_limit,
+        y_min: geometry.hull.y_min - nozzle_limit,
+        y_max: geometry.hull.y_max + nozzle_limit,
+    };
+    if scan_nozzle(&nozzle_zone) {
+        return true;
+    }
+
+    if !geometry.head_layers.is_empty() {
         for l in &geometry.head_layers {
             if l.from_z >= params.lid_height {
                 continue;
             }
-            let expanded = Box4 {
-                x_min: l.sweep.x_min - half,
-                x_max: l.sweep.x_max + half,
-                y_min: l.sweep.y_min - half,
-                y_max: l.sweep.y_max + half,
-            };
-            let Some((c0, c1, r0, r1)) = grid_span(&expanded, &bed, cell, cols, rows) else {
-                continue;
-            };
-            for r in r0..=r1 {
-                let cy = bed.y_min + (r as f64 + 0.5) * cell;
-                for c in c0..=c1 {
-                    let idx = r * cols + c;
-                    if (state.w[idx] as f64) <= l.from_z + CLEARANCE_EPS {
-                        continue;
-                    }
-                    let cx = bed.x_min + (c as f64 + 0.5) * cell;
-                    if cell_touches_box(cx, cy, cell, &l.sweep) {
-                        return true;
-                    }
-                }
+            if (rect_touch_max(state, &l.sweep) as f64) > l.from_z + CLEARANCE_EPS {
+                return true;
             }
         }
         return false;
     }
-    // X 杆 Y 带：逐行看行最大值（覆盖整条 X 轴）。
+
+    // 旧单档：工具头本体圆角矩形区允许 nozzle_height；X 杆 Y 带允许 rod_height；其余上盖。
+    let body_zone = Box4 {
+        x_min: geometry.body_base.x_min - body_limit,
+        x_max: geometry.body_base.x_max + body_limit,
+        y_min: geometry.body_base.y_min - body_limit,
+        y_max: geometry.body_base.y_max + body_limit,
+    };
+    if (rect_touch_max(state, &body_zone) as f64) > params.nozzle_height + CLEARANCE_EPS
+        && let Some((c0, c1, r0, r1)) = cell_ranges_touch(&body_zone, &bed, cell, cols, rows)
+    {
+        for r in r0..=r1 {
+            let cy = bed.y_min + (r as f64 + 0.5) * cell;
+            for c in c0..=c1 {
+                let idx = r * cols + c;
+                let w = state.w[idx] as f64;
+                if w <= params.nozzle_height + CLEARANCE_EPS {
+                    continue;
+                }
+                let cx = bed.x_min + (c as f64 + 0.5) * cell;
+                if dist_to_rect(cx, cy, &geometry.body_base) < body_limit {
+                    return true;
+                }
+            }
+        }
+    }
     if geometry.rod_band.y_max >= bed.y_min && geometry.rod_band.y_min <= bed.y_max {
         let y0 = (((geometry.rod_band.y_min - bed.y_min) / cell)
             .floor()
             .max(0.0) as usize)
-            .min(state.rows.saturating_sub(1));
+            .min(rows.saturating_sub(1));
         let y1 = (((geometry.rod_band.y_max - bed.y_min) / cell)
             .floor()
             .max(0.0) as usize)
-            .min(state.rows.saturating_sub(1));
+            .min(rows.saturating_sub(1));
         for r in y0..=y1 {
-            if (state.row_max_w[r] as f64) > params.rod_height + CLEARANCE_EPS {
-                return true;
-            }
-        }
-    }
-    let x0 = (((geometry.body_base.x_min - body_limit - bed.x_min) / cell)
-        .floor()
-        .max(0.0) as usize)
-        .min(state.cols.saturating_sub(1));
-    let x1 = (((geometry.body_base.x_max + body_limit - bed.x_min) / cell)
-        .floor()
-        .max(0.0) as usize)
-        .min(state.cols.saturating_sub(1));
-    let by0 = (((geometry.body_base.y_min - body_limit - bed.y_min) / cell)
-        .floor()
-        .max(0.0) as usize)
-        .min(state.rows.saturating_sub(1));
-    let by1 = (((geometry.body_base.y_max + body_limit - bed.y_min) / cell)
-        .floor()
-        .max(0.0) as usize)
-        .min(state.rows.saturating_sub(1));
-    for r in by0..=by1 {
-        let cy = bed.y_min + (r as f64 + 0.5) * cell;
-        for c in x0..=x1 {
-            let idx = r * state.cols + c;
-            let w = state.w[idx] as f64;
-            if w <= CLEARANCE_EPS {
-                continue;
-            }
-            let cx = bed.x_min + (c as f64 + 0.5) * cell;
-            if dist_to_rect(cx, cy, &geometry.hull) < nozzle_limit {
-                return true;
-            }
-            if dist_to_rect(cx, cy, &geometry.body_base) < body_limit
-                && w > params.nozzle_height + CLEARANCE_EPS
-            {
+            if (row_range_max(state, r, 0, cols - 1) as f64) > params.rod_height + CLEARANCE_EPS {
                 return true;
             }
         }
@@ -988,14 +1049,14 @@ pub fn state_collides_at(
     false
 }
 
-/// 对给定塔位生成完整碰撞事实；没撞返回 `None`。
-pub fn evaluate_collision(
+/// 对给定塔位生成完整碰撞事实与是否碰撞标志；干净位置也返回可画图的完整事实。
+pub fn evaluate_at(
     state: &ClearanceState,
     geometry: &CompactTowerGeometry,
     params: &CompactClearanceParams,
     schedule: &CompactSchedule,
     printable: Box4,
-) -> Option<CompactTowerCollisionFacts> {
+) -> (bool, CompactTowerCollisionFacts) {
     let n = state.cols * state.rows;
     let mut offender_mask = vec![false; n];
     let mut offender_w = vec![0f32; n];
@@ -1007,19 +1068,20 @@ pub fn evaluate_collision(
     let mut worst: Option<(CompactCollisionDetail, Vec<[f64; 2]>)> = None;
     let mut any = false;
 
-    for r in 0..state.rows {
+    for &idx in &state.active_cells {
+        let w = state.w[idx] as f64;
+        if w <= CLEARANCE_EPS {
+            continue;
+        }
+        let c = idx % state.cols;
+        let r = idx / state.cols;
         let cy = state.bed.y_min + (r as f64 + 0.5) * state.cell;
-        for c in 0..state.cols {
-            let idx = r * state.cols + c;
-            let w = state.w[idx] as f64;
-            if w <= CLEARANCE_EPS {
-                continue;
-            }
-            let cx = state.bed.x_min + (c as f64 + 0.5) * state.cell;
-            let (threshold, part) = cell_threshold(cx, cy, state.cell, geometry, params);
-            if w <= threshold + CLEARANCE_EPS {
-                continue;
-            }
+        let cx = state.bed.x_min + (c as f64 + 0.5) * state.cell;
+        let (threshold, part) = cell_threshold(cx, cy, state.cell, geometry, params);
+        if w <= threshold + CLEARANCE_EPS {
+            continue;
+        }
+        {
             any = true;
             offender_mask[idx] = true;
             offender_w[idx] = w as f32;
@@ -1066,9 +1128,6 @@ pub fn evaluate_collision(
                 }
             }
         }
-    }
-    if !any {
-        return None;
     }
 
     // 连通块 → 越界障碍轮廓（最多 8 块，按最大超限排序）。
@@ -1194,7 +1253,7 @@ pub fn evaluate_collision(
         )
     };
 
-    Some(CompactTowerCollisionFacts {
+    let facts = CompactTowerCollisionFacts {
         tower_bbox: geometry.tower_bbox,
         tower_hull: rect_polygon(&geometry.hull),
         nozzle_ring: geometry.nozzle_ring.clone(),
@@ -1215,7 +1274,20 @@ pub fn evaluate_collision(
         model_max_z: state.model_max_z,
         compacted_top_z: schedule.final_top_z,
         layers: samples,
-    })
+    };
+    (any, facts)
+}
+
+/// 对给定塔位生成完整碰撞事实；没撞返回 `None`。
+pub fn evaluate_collision(
+    state: &ClearanceState,
+    geometry: &CompactTowerGeometry,
+    params: &CompactClearanceParams,
+    schedule: &CompactSchedule,
+    printable: Box4,
+) -> Option<CompactTowerCollisionFacts> {
+    let (has_collision, facts) = evaluate_at(state, geometry, params, schedule, printable);
+    has_collision.then_some(facts)
 }
 
 fn rect_area(b: &Box4) -> f64 {

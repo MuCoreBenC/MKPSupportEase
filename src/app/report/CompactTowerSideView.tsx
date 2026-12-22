@@ -8,9 +8,9 @@
 import type { CompactTowerCollisionFacts } from '../../api'
 import { useT } from '../../i18n'
 import { profileFamilyOf } from './compactTower'
+import { layoutLabels, type LabelRequest } from './labelLayout'
 import {
   fallbackModelBlocks,
-  fitLabelX,
   leftFrameOf,
   modelProfileOf,
   nozzleZOf,
@@ -27,11 +27,13 @@ import s from './CompactTowerBoards.module.css'
 export interface CompactTowerSideViewProps {
   facts: CompactTowerCollisionFacts
   zoomed?: boolean
+  collisionFree?: boolean
 }
 
 export default function CompactTowerSideView({
   facts,
   zoomed = false,
+  collisionFree = false,
 }: CompactTowerSideViewProps) {
   const tr = useT()
   const pr = printableBoxOf(facts)
@@ -77,6 +79,87 @@ export default function CompactTowerSideView({
   const nozzleX = sx(pts.nozzle[1])
   const penX = sx(pts.pen[1])
   const pointY = sy(nozzleZ)
+  const labelReqs: LabelRequest[] = []
+  const labelBounds = { x0: 0, x1: W, y0: 0, y1: H }
+  if (tower !== null) {
+    labelReqs.push({
+      id: 'tower',
+      text: tr('compact.side.towerBlock', {
+        h: (facts.compactedTopZ ?? tower.z1).toFixed(1),
+      }),
+      fontSize: 6,
+      anchor: 'end',
+      x: sx(tower.h1),
+      y: Math.max(11, sy(tower.z1) - 3),
+      bounds: labelBounds,
+      priority: 4,
+    })
+  }
+  if (head !== null) {
+    labelReqs.push({
+      id: 'head',
+      text: tr('compact.ortho.headLabel'),
+      fontSize: 6,
+      anchor: 'middle',
+      x: sx(ty + (head.ry0 + head.ry1) / 2),
+      y: Math.max(11, sy(nozzleZ + head.topZ) - 3),
+      bounds: labelBounds,
+      priority: 3,
+    })
+  }
+  if (!isPSeries) {
+    labelReqs.push({
+      id: 'rod',
+      text: tr('compact.ortho.rodLabel'),
+      fontSize: 6,
+      anchor: 'start',
+      x: 8,
+      y: Math.max(11, sy(rod.currentZ[1]) - 3),
+      bounds: labelBounds,
+      priority: 2,
+    })
+  }
+  if (pts.offset > 0) {
+    labelReqs.push({
+      id: 'offset',
+      text: tr('compact.top.offsetValue', { v: pts.offset.toFixed(1) }),
+      fontSize: 6,
+      anchor: 'middle',
+      x: (nozzleX + penX) / 2,
+      y: Math.max(10, pointY - 6),
+      bounds: labelBounds,
+      priority: 3,
+    })
+  }
+  if (zoomed && !collisionFree) {
+    labelReqs.push({
+      id: 'hit',
+      text: tr('compact.ortho.leftHit', {
+        h: (facts.worst?.maxRise ?? 0).toFixed(2),
+        v: (facts.worst?.allowedRise ?? 0).toFixed(2),
+      }),
+      fontSize: 6,
+      anchor: 'end',
+      x: W - 8,
+      y: Math.max(11, sy(nozzleZ + (facts.worst?.maxRise ?? 0)) + 8),
+      bounds: labelBounds,
+      priority: 5,
+    })
+    labelReqs.push({
+      id: 'axisHint',
+      text: tr('compact.ortho.leftAxisHint'),
+      fontSize: 6,
+      anchor: 'start',
+      x: 6,
+      y: 10,
+      bounds: labelBounds,
+      priority: 1,
+    })
+  }
+  const labels = layoutLabels(labelReqs)
+  const labelText: Record<string, string> = Object.fromEntries(
+    labelReqs.map((r) => [r.id, r.text]),
+  )
 
   return (
     <svg
@@ -133,93 +216,21 @@ export default function CompactTowerSideView({
         <line className={s.offsetDim} x1={penX} y1={pointY - 3} x2={penX} y2={pointY + 3} />
         <circle className={s.nozzlePoint} cx={nozzleX} cy={pointY} r={2.6} />
         <circle className={s.penPoint} cx={penX} cy={pointY} r={2.6} />
-        {(() => {
-          const label = tr('compact.top.offsetValue', { v: pts.offset.toFixed(1) })
-          return (
-            <text
-              className={s.svgLabel}
-              x={fitLabelX((nozzleX + penX) / 2, label, 6, 'middle', 6, W - 8)}
-              y={Math.max(10, pointY - 6)}
-              textAnchor="middle"
-            >
-              {label}
-            </text>
-          )
-        })()}
+
       </g>
 
-      {/* 标注（字号 6px，夹在留白内防截断） */}
-      {tower !== null && (() => {
-        const label = tr('compact.side.towerBlock', {
-          h: (facts.compactedTopZ ?? tower.z1).toFixed(1),
-        })
+      {/* 标注：统一经 labelLayout 避让，不互相叠压、不越出图框 */}
+      {(['tower', 'head', 'rod', 'offset', 'hit', 'axisHint'] as const).map((id) => {
+        const p = labels[id]
+        const text = labelText[id]
+        if (p === undefined || text === undefined) return null
+        const cls = id === 'rod' ? s.svgLabelRod : id === 'hit' ? s.svgLabelHit : s.svgLabel
         return (
-          <text
-            className={s.svgLabel}
-            x={fitLabelX(sx(tower.h1), label, 6, 'end', 6, W - 8)}
-            y={Math.max(11, sy(tower.z1) - 3)}
-            textAnchor="end"
-          >
-            {label}
+          <text key={id} className={cls} x={p.x} y={p.y} textAnchor={p.anchor}>
+            {text}
           </text>
         )
-      })()}
-      {head !== null && (() => {
-        const label = tr('compact.ortho.headLabel')
-        const midX = sx(ty + (head.ry0 + head.ry1) / 2)
-        return (
-          <text
-            className={s.svgLabel}
-            x={fitLabelX(midX, label, 6, 'middle', 6, W - 8)}
-            y={Math.max(11, sy(nozzleZ + head.topZ) - 3)}
-            textAnchor="middle"
-          >
-            {label}
-          </text>
-        )
-      })()}
-      {!isPSeries && (() => {
-        const label = tr('compact.ortho.rodLabel')
-        return (
-          <text
-            className={s.svgLabelRod}
-            x={fitLabelX(8, label, 6, 'start', 6, W - 8)}
-            y={Math.max(11, sy(rod.currentZ[1]) - 3)}
-            textAnchor="start"
-          >
-            {label}
-          </text>
-        )
-      })()}
-      {zoomed && (() => {
-        const label = tr('compact.ortho.leftHit', {
-          h: (facts.worst?.maxRise ?? 0).toFixed(2),
-          v: (facts.worst?.allowedRise ?? 0).toFixed(2),
-        })
-        return (
-          <text
-            className={s.svgLabelHit}
-            x={fitLabelX(W - 8, label, 6, 'end', 6, W - 8)}
-            y={Math.max(11, sy(nozzleZ + (facts.worst?.maxRise ?? 0)) + 8)}
-            textAnchor="end"
-          >
-            {label}
-          </text>
-        )
-      })()}
-      {zoomed && (() => {
-        const label = tr('compact.ortho.leftAxisHint')
-        return (
-          <text
-            className={s.svgLabel}
-            x={fitLabelX(6, label, 6, 'start', 6, W - 8)}
-            y={10}
-            textAnchor="start"
-          >
-            {label}
-          </text>
-        )
-      })()}
+      })}
     </svg>
   )
 }

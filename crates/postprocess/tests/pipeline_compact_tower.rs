@@ -1060,3 +1060,109 @@ fn ask_mode_declined_stops_with_collision() {
     );
     assert!(rec.collision.is_some());
 }
+
+struct UnsafeAsk {
+    asked: usize,
+    verified: Vec<bool>,
+}
+
+impl CompactTowerAsk for UnsafeAsk {
+    fn ask(
+        &mut self,
+        _facts: &CompactTowerCollisionFacts,
+        _candidate: Option<[f64; 2]>,
+        current: [f64; 2],
+    ) -> CompactTowerAskOutcome {
+        self.asked += 1;
+        // 故意给一个仍撞的“原位”答案（20,20）：事务必须拒绝它并换用下一个已验证候选。
+        CompactTowerAskOutcome::Moved(current)
+    }
+    fn verified(&mut self, after: Option<&CompactTowerCollisionFacts>) {
+        self.verified.push(after.is_none());
+    }
+}
+
+#[test]
+fn unsafe_asked_position_is_rejected_and_next_verified_candidate_commits() {
+    let mut ask = UnsafeAsk {
+        asked: 0,
+        verified: Vec::new(),
+    };
+    let res = run(
+        "unsafe-ask-fallback",
+        TowerRelocateModeIr::Ask,
+        Some(&mut ask),
+    )
+    .expect("应拒绝仍撞的答案并换到下一个安全候选");
+    assert_eq!(ask.asked, 1);
+    assert_eq!(ask.verified, vec![true]);
+    let rec = res.tower_txn.expect("统一事务记录");
+    assert_eq!(rec.verified, Some(true));
+    assert!(rec.final_facts.is_some(), "成功趟应带挪后干净图示事实");
+    assert!(rec.final_collision.is_none());
+    assert!(rec.collision.is_some(), "挪前碰撞事实仍留在触发记录里");
+    let rel = rec.relocation.expect("应有挪塔记录");
+    assert_eq!(rel.choice, "relocate");
+    assert_eq!(rel.verified, Some(true));
+    assert_ne!(rel.to, Some([20.0, 20.0]), "不能把仍撞的原位当落位");
+    assert!(rel.to.is_some());
+    assert!(
+        rec.final_facts
+            .as_ref()
+            .is_some_and(|f| f.offenders.is_empty())
+    );
+}
+
+fn tall_far_model_gcode() -> String {
+    let mut lines: Vec<String> = vec![
+        "; enable_wrapping_detection = 0".into(),
+        "; extruder_clearance_dist_to_rod = 36.5".into(),
+        "; extruder_clearance_height_to_lid = 141.5".into(),
+        "; extruder_clearance_height_to_rod = 32.5".into(),
+        "; extruder_clearance_max_radius = 72".into(),
+        "; nozzle_height = 4.2".into(),
+        "; z_hop = 0.4".into(),
+        "; printable_area = 0x0,256x0,256x256,0x256".into(),
+        "; max_z_height: 30".into(),
+        "; config_block_end".into(),
+    ];
+    for i in 1..=150 {
+        let z = i as f64 * 0.2;
+        lines.push("; CHANGE_LAYER".into());
+        lines.push(format!("; Z_HEIGHT: {z}"));
+        lines.push("; LAYER_HEIGHT: 0.2".into());
+        lines.push(format!("; layer num/total_layer_count: {i}/150"));
+        lines.push("; update layer progress".into());
+        if i == 5 || i == 145 {
+            lines.push("; FEATURE: Support interface".into());
+            lines.push(format!("G1 Z{z:.3}"));
+            lines.push("G1 X240 Y240".into());
+            lines.push("G1 X240 Y240 E0.5".into());
+            lines.push("G1 X250 Y240 E0.5".into());
+        } else {
+            lines.push("; FEATURE: Outer wall".into());
+            lines.push(format!("G1 Z{z:.3}"));
+            lines.push("G1 X240 Y240".into());
+            lines.push("G1 X240 Y240 E0.5".into());
+            lines.push("G1 X250 Y240 E0.5".into());
+        }
+    }
+    lines.join("\n") + "\n"
+}
+
+#[test]
+fn p_series_whole_bed_clearance_reports_no_safe_position_without_moving() {
+    let gcode = tall_far_model_gcode();
+    let mut ir = config_ir();
+    ir.machine.machine_type = "P1S".to_string();
+    let err = match run_with_ir("p-no-safe", ir, &gcode, TowerRelocateModeIr::Auto) {
+        Ok(_) => panic!("P 系列整床 20mm 下有高模型时必须报无可用位置"),
+        Err(e) => e,
+    };
+    assert_eq!(err.code(), "E_NO_SPARSE_TOWER_003");
+    let rec = err.no_sparse_record().expect("失败要带归档记录");
+    let rel = rec.relocation.as_ref().expect("失败记录带挪塔结论");
+    assert_eq!(rel.choice, "unavailable");
+    assert_eq!(rel.to, None, "无安全位不得记录挪到某处");
+    assert!(rec.final_facts.is_none(), "失败趟不应带成功落位事实");
+}

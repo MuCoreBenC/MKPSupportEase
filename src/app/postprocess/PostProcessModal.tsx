@@ -2148,8 +2148,9 @@ export default function PostProcessModal({
             <CompactTowerBoards
               facts={txnCompactFacts!}
               machineType={run.facts?.presetMachine ?? null}
-              candidate={txnCandidate}
+              candidate={null}
               record={txnCompactRecord}
+              collisionFree={txnView?.collisionFree === true}
             />
           </div>
         </div>
