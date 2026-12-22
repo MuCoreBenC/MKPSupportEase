@@ -826,20 +826,6 @@ pub struct ResolvedPostprocPrefs {
     pub auto_tower_position: TowerRelocateMode,
 }
 
-/// **上一次由我们拉起来的切片器窗口**（2026-11-12）。
-///
-/// 为什么要记 PID 而不是按名字找：用户可能同时开着几个切片器，按名字激活会拉到
-/// 别人的那一个。只在"我们启的那个还活着"时才有意义 —— 它关掉之后这一格清掉，
-/// 下次照常启动。
-///
-/// ★ 只记**我们启的**：用户自己从程序坞开的那个不进这一格（那正是作者要求的
-///   「如果是用户自己手动从其他地方打开的，我们就不要拿其他那个新的」）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SlicerWindow {
-    pub pid: u32,
-}
-
 /// 一次窗口几何（**逻辑点**，左上角 + 宽高）：`run/app-state.json` 的 `lastWindowBox` 格。
 ///
 /// 它回答的是"用户上一次自己把窗口摆成什么样"，唯一用途 = 退出窄窗时还原。
@@ -988,11 +974,6 @@ pub struct AppStateFile {
     /// 读它的只有"退出窄窗"那一下。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_window_box: Option<WindowBox>,
-    /// 上一次由**我们**拉起来的切片器窗口（见 [`SlicerWindow`]）。
-    ///
-    /// 只用来回答一件事："点打开模型时，要不要把那个窗口拉到前台（而不是重新打开文件）"。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub slicer_window: Option<SlicerWindow>,
     /// **进窄窗之前用户自己选的那一档置顶**（2026-10-17）。
     ///
     /// 窄窗会替用户打开置顶（作者：「点击窄窗的时候自动置顶」），退出时要把置顶
@@ -1035,7 +1016,6 @@ impl Default for AppStateFile {
             pin: None,
             compact: None,
             last_window_box: None,
-            slicer_window: None,
             pin_before_compact: None,
             postproc: None,
             presets: None,
@@ -1318,8 +1298,6 @@ fn legacy_snapshot(root: &Path) -> Result<AppStateFile, AppError> {
         pin: None,
         compact: None,
         last_window_box: None,
-        /* 切片器窗口这一格是 2026-11-12 才有的：旧档里本来就没有它（没记过 = None） */
-        slicer_window: None,
         pin_before_compact: None,
         /* 后处理偏好这一格是 2026-10-17 才有的：旧档里本来就没有它（没动过 = 出厂档） */
         postproc: None,
@@ -1902,21 +1880,6 @@ pub fn set_postproc_prefs(root: &Path, prefs: PostprocPrefs) -> Result<PostprocP
     })
 }
 
-/* ---------- 切片器窗口：我们启的那一个（2026-11-12） ---------- */
-
-/// 上一次由我们拉起来的切片器 PID（`None` = 没记过）。
-pub fn slicer_window_pid(root: &Path) -> Result<Option<u32>, AppError> {
-    Ok(load(root)?.slicer_window.map(|w| w.pid))
-}
-
-/// 记下 / 清掉那个 PID（整份状态原子替换，别的格一个不动）。
-pub fn set_slicer_window_pid(root: &Path, pid: Option<u32>) -> Result<(), AppError> {
-    with_state(root, |state| {
-        state.slicer_window = pid.map(|pid| SlicerWindow { pid });
-        Ok(())
-    })
-}
-
 /* ---------- presets：预设这一页的偏好（2026-10-20） ---------- */
 
 /// 读预设页偏好。整格 `None` = 一项都没动过 ⇒ [`PresetPrefs::default`]（全出厂档）。
@@ -2193,7 +2156,6 @@ mod tests {
             "paramOrigins",
             "pendingUpdate",
             "lastWindowBox",
-            "slicerWindow",
             "pinBeforeCompact",
             "postproc",
             "presets",

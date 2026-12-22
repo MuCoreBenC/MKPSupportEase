@@ -507,6 +507,8 @@ pub fn get_calib_models(app: AppHandle) -> Result<Vec<CalibModel>, AppError> {
 ///   一起给（壳读不到 webview 的 localStorage）。没给路径 / 路径不在盘上 = `NOT_FOUND`
 ///   照实报（让人回设置页重挑），**不静默回落**成系统关联；
 /// - 本机还没有这份文件 → `NOT_FOUND`，原话告诉用户先「取回」—— **不静默、不假装打开**；
+/// - 每次打开都把**本次这份文件**交给切片器；切片器已经开着也不再"只把那个窗口拉到前台"
+///   （那会让人对着一份别的文件看，而不是刚点的这份）；
 /// - 系统打不开（没有关联程序那种）→ `IO` 原样冒上来，界面照实显示。
 ///
 /// （下载是另一件事：「取回」走 `download_catalog_file`，一个动作一个命令。）
@@ -534,31 +536,6 @@ pub fn open_model(
             )));
         };
         let kind = slicer::SlicerKind::parse(slicer.as_deref())?;
-        /*
-         * 我们之前拉起过那个窗口、而且它还活着 ⇒ **只把它拉到前台**，不重新打开文件
-         * （作者 2026-11-12：「不用动文件啊，就是把窗口拉起来」）。
-         *
-         * 记 PID 而不是按名字找：用户可能同时开着几个切片器，按名字那个接口只会拉起
-         * "主"实例；而用户自己从程序坞开的那个也不会被我们认领 —— 这一格只写我们启的。
-         */
-        let trackable = matches!(kind, slicer::SlicerKind::Bambu | slicer::SlicerKind::Orca);
-        if trackable {
-            if let Some(root) = crate::fsx::paths::internal_root_headless() {
-                if let Ok(Some(pid)) = crate::runtime::app_state::slicer_window_pid(&root) {
-                    if slicer::activate_pid(pid) {
-                        tracing::info!(model_id = id, pid, "已有的切片器窗口已拉到前台");
-                        return Ok(());
-                    }
-                    /* 那个窗口已经关了 ⇒ 清掉记录，往下走正常启动 */
-                    let _ = crate::runtime::app_state::set_slicer_window_pid(&root, None);
-                }
-            }
-        }
-        let running_before = if trackable {
-            slicer::running_pids(kind)
-        } else {
-            Vec::new()
-        };
         if kind == slicer::SlicerKind::System {
             /* ★ 2026-10-20：这一档原来**只**走 opener（Windows 上就是 ShellExecute），
             起出来的进程挂在我们的控制台上 —— 终端一关就把别人的窗口带走了。
@@ -594,15 +571,6 @@ pub fn open_model(
             slicer::launch_with(target, &kind.label(), &path)?;
         } else {
             slicer::launch(kind, &path)?;
-        }
-        /* 记下**我们刚启的那个** PID（下次打开就只拉它，不重开文件）。
-         * 等不到就不记 —— 下次照常打开文件，不会拿错窗口。 */
-        if trackable {
-            if let Some(pid) = slicer::wait_new_pid(&running_before, kind) {
-                if let Some(root) = crate::fsx::paths::internal_root_headless() {
-                    let _ = crate::runtime::app_state::set_slicer_window_pid(&root, Some(pid));
-                }
-            }
         }
         tracing::info!(
             model_id = id,
