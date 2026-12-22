@@ -232,12 +232,19 @@ impl Hosting for Gitee {
                 "Gitee 没有草稿 Release —— 暂存用 staging tag，封版才建正式 Release".to_owned(),
             ));
         }
+        /* ★ `target_commitish` 只接受分支名，裸 40 位 SHA 会被 Gitee 以
+         *   「创建标签失败」400 拒掉（2026-12-22 真机：冻结 SHA 传进去必挂）。
+         *   发布内核传的正是冻结 SHA —— 这里退回分支名；tag 已由内核推上去，
+         *   这一格只在 tag 不存在时才参与建 tag，退分支名不影响「冻结哪一笔」。 */
+        let target = spec
+            .target_commitish
+            .as_deref()
+            .filter(|s| !is_commit_sha(s))
+            .unwrap_or("main")
+            .to_owned();
         let body = serde_json::json!({
             "tag_name": spec.tag_name,
-            "target_commitish": spec
-                .target_commitish
-                .clone()
-                .unwrap_or_else(|| "main".to_owned()),
+            "target_commitish": target,
             "name": spec.name,
             "body": spec.body,
             // ★ 预览版必须标成 prerelease（2026-11-05）：正式版用户不该在
@@ -252,13 +259,14 @@ impl Hosting for Gitee {
             Err(e) => {
                 // ★ **幂等回读**（真机兜底）：Release 可能已经建过（上一趟死在传附件、
                 //   这次重跑）—— 按 tag 找回那一份接着走，别让"已存在"挡住发版；
-                //   找不回才把原错误交出去。
+                //   回读是 null（Gitee 对「没这个 Release」回 200+null）说明没建过，
+                //   把**原错误**交出去，别把 null 当成功解析成「响应里没有 id」。
                 match self.get(&format!(
                     "/repos/{}/{}/releases/tags/{}",
                     spec.owner, spec.repo, spec.tag_name
                 )) {
-                    Ok(v) => with_page_url(&v, spec),
-                    Err(_) => Err(e),
+                    Ok(v) if !v.is_null() => with_page_url(&v, spec),
+                    _ => Err(e),
                 }
             }
         }
@@ -559,6 +567,11 @@ fn read_json_lenient(resp: ureq::http::Response<ureq::Body>) -> Result<Value, Ap
 /// **页面字段可能整个不给**（2026-10-06 真机：`html_url` / `url` 全空）——
 /// 而页面地址是确定的：`https://gitee.com/{o}/{r}/releases/tag/{tag}`。
 /// 空着写进 release.json，客户端的「打开下载页」就没地方去了。
+/// 40 位十六进制 = 裸 commit SHA，不能当 Gitee 的 `target_commitish`（只认分支名）。
+fn is_commit_sha(s: &str) -> bool {
+    s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 fn with_page_url(v: &Value, spec: &ReleaseSpec) -> Result<RemoteRelease, AppError> {
     let mut r = release_from_json(v)?;
     if r.url.is_empty() {
@@ -752,5 +765,14 @@ mod tests {
             crate::error::ErrorCode::NotImplemented,
             "Gitee 这一支不该再是「暂不支持」"
         );
+    }
+
+    #[test]
+    fn a_bare_commit_sha_is_not_a_gitee_target_branch() {
+        assert!(super::is_commit_sha(
+            "9790150c6795eeea2110c69acb129414062fa3ed"
+        ));
+        assert!(!super::is_commit_sha("main"));
+        assert!(!super::is_commit_sha("staging-0.0.20-preview.8"));
     }
 }
