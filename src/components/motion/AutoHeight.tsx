@@ -60,14 +60,18 @@ export default function AutoHeight({ open, children, className, innerRef }: Prop
       return
     }
     if (open !== prevOpen.current) {
+      const prev = lastHeight.current
       prevOpen.current = open
       animating.current = true
       lastHeight.current = next
       if (open) {
         setHeight(next)
       } else {
-        /* 收起：先把当前高度钉成像素值，否则 `auto → 0` 没有过渡起点 */
-        setHeight(clipRef.current?.offsetHeight ?? next)
+        /*
+         * 收起时 children 已经换成收起态，此刻量 DOM 只能拿到收起后的小高度；
+         * 起点必须用上一次记下的展开高度，否则 `小高度 → 0` 看不出过渡。
+         */
+        setHeight(prev)
         requestAnimationFrame(() => {
           requestAnimationFrame(() => setHeight(0))
         })

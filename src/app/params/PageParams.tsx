@@ -64,7 +64,13 @@ import type { HistoryEntry, ParamDef } from './useParams'
 import { EDIT_TEXT } from '../presets/presetTree'
 /* 云端发布时刻是 ISO/UTC —— 与「选择要更新的参数」副标题同一支格式化，两处念同一个时间 */
 import { instantText, longStatText } from '../store/package'
-import { syncBannerAllowed, syncDismissKey, syncMoreRow, syncUndecidedCount } from './syncNotice'
+import {
+  syncBannerAllowed,
+  syncDismissKey,
+  syncMoreRow,
+  syncUndecidedCount,
+  syncZeroPendingWaiting,
+} from './syncNotice'
 import s from './PageParams.module.css'
 
 interface Props {
@@ -814,8 +820,8 @@ export default function PageParams({
   }, [restoreSnap, u, tr])
 
   /** 表过态的这一版保存后即视为已处理：入口收进「更多」，横幅消失 */
-  const markSyncHandled = () => {
-    if (u.syncDirty > 0) {
+  const markSyncHandled = (force = false) => {
+    if (force || u.syncDirty > 0) {
       localStorage.setItem(syncDismissSig, '1')
       setSyncDismissTick((n) => n + 1)
     }
@@ -829,6 +835,20 @@ export default function PageParams({
     } else {
       setAskSave(true)
     }
+  }
+
+  /**
+   * 0 项待处理的「更新本版」：直接结清并落盘。
+   * 另有未保存参数值改动时先过既有保存确认，确认后一起写回；没有则当场直接保存。
+   */
+  const updateCurrentSync = () => {
+    u.settleSync()
+    if (u.dirtyCount > 0) {
+      setAskSave(true)
+      return
+    }
+    markSyncHandled(true)
+    u.save({ settle: true })
   }
 
   const confirmSave = () => {
@@ -940,6 +960,14 @@ export default function PageParams({
     localStorage.removeItem(syncDismissSig)
     setSyncDismissTick((n) => n + 1)
   }
+  /** 云端正文已取回、0 项待选、版本前进且未结清：琥珀色待更新横幅（取消 / X 后仍在） */
+  const zeroPendingWaiting = syncZeroPendingWaiting({
+    pendingCount: u.pendingCount,
+    versionAdvanced: u.sync?.versionAdvanced === true,
+    cloudReady: u.sync?.cloudReady === true,
+    ownAttribution: u.sync?.ownAttribution === true,
+    settle: u.syncSettle,
+  })
   /*
    * 底栏那句状态：值改动与**云端更新的表态**分开数（2026-10-20）。
    * 只点了「用新值 / 保持原样」而没手改任何值时，`dirtyCount` 是 0 —— 但那一笔
@@ -1210,8 +1238,8 @@ export default function PageParams({
      *   · 待选已经清零、但这一版处理过几项 ⇒「查看」：开那一屏（「上次已处理」就在里面，
      *     保持那几行还能「改用新值」）。处理完不等于再也看不到 —— 用户点「保持原样」
      *     多半只是看着那几条不顺眼，不是"以后别让我看见"；
-     *   · 0 项待选、只改说明 / 新增字段，正文已取回但还没保存结清 ⇒ 待应用入口：
-     *     入口不能因为取回正文后顶部横幅消失就一起没掉（用户点了「应用本版」没保存也能回来）。
+     *   · 0 项待选、只改说明 / 新增字段，正文已取回但还没更新结清 ⇒ 待更新入口：
+     *     顶部横幅被忽略时这里仍能重新打开那一屏。
      *
      * 云端真发新版 ⇒ 签名变、`syncDismissed` 自己变 false；`entries` 重算，
      * `decided` 归空 ⇒ `syncHandled` 归零，这一行跟着走。
@@ -1606,24 +1634,46 @@ export default function PageParams({
               云端更新（2026-10-09）：云端改过的项**不直接顶掉本地值**，
               它们先在这里等着 —— 一条，动作只有一个去处（那一个弹层）。
 
-              ★ **两档**（2026-10-20）：
-                · 取回了云端字节 ⇒ 「待选择 N 项」+ 逐项差异（点它直接进那一屏）；
+              ★ **三档**：
+                · 有参数待选 / 已表态待保存 ⇒ 「待选择 N 项」或「已选 N 项」；
+                · 正文已取回、0 项待选、版本前进且未结清 ⇒ 琥珀「有新版本待更新」，
+                  取消 / X 关掉弹窗后横幅仍留着，点它再开那一屏；
                 · 还没取回 ⇒ 只说"云端发了新版"这个**事实**，差异要用户点了才去取。
                   不自动取的理由：自动取会让"没点更新，本地怎么知道参数变了"成立，
                   而取回之后的「更新」会把我没改过的项悄悄改成云端新值。
 
-              ★ 又说清**选了几项**（同日）：表态只进草稿，不点保存一个字节都不写 ——
+              ★ 又说清**选了几项**：表态只进草稿，不点保存一个字节都不写 ——
                 横幅必须让人知道"选完了还要保存"，否则他会以为已经生效了。
             */}
-            {syncBannerAllowedHere && (u.pendingCount > 0 || u.syncSettle) && !syncDismissed && (
+            {syncBannerAllowedHere && (u.pendingCount > 0 || u.syncSettle || zeroPendingWaiting) && !syncDismissed && (
               <SyncBanner onDismiss={dismissSync} tone={u.syncDirty > 0 ? 'ok' : 'warn'}>
                 <span className={s.syncBarText}>
-                  {syncUndecided === 0 ? (
+                  {u.syncDirty > 0 ? (
+                    syncUndecided === 0 ? (
+                      <>
+                        {tr('params.sync.noticeDirty', { count: u.syncDirty })}
+                        {cloudReleaseText === ''
+                          ? ''
+                          : tr('params.sync.cloudRelease', { release: cloudReleaseText })}
+                      </>
+                    ) : (
+                      <>
+                        {tr('params.sync.noticePending', { count: syncUndecided })}
+                        {cloudReleaseText === ''
+                          ? ''
+                          : tr('params.sync.cloudRelease', { release: cloudReleaseText })}
+                        <span className={s.syncBarHint}>
+                          {tr('params.sync.noticeChosen', { count: u.syncDirty })}
+                        </span>
+                      </>
+                    )
+                  ) : zeroPendingWaiting ? (
                     <>
-                      {tr('params.sync.noticeDirty', { count: u.syncDirty })}
+                      {tr('params.sync.noticeZeroPending')}
                       {cloudReleaseText === ''
                         ? ''
                         : tr('params.sync.cloudRelease', { release: cloudReleaseText })}
+                      <span className={s.syncBarHint}>{tr('params.sync.noticeZeroPendingHint')}</span>
                     </>
                   ) : (
                     <>
@@ -1631,11 +1681,6 @@ export default function PageParams({
                       {cloudReleaseText === ''
                         ? ''
                         : tr('params.sync.cloudRelease', { release: cloudReleaseText })}
-                      {u.syncDirty > 0 && (
-                        <span className={s.syncBarHint}>
-                          {tr('params.sync.noticeChosen', { count: u.syncDirty })}
-                        </span>
-                      )}
                     </>
                   )}
                   {syncUndecided > 0 && (
@@ -1651,7 +1696,7 @@ export default function PageParams({
                    * 只读态点它 = 顺手进编辑模式再开面板 —— "处理更新"本来就是写操作，
                    * 用不着让用户先去找底栏那颗「进入编辑模式」。
                    * replaceLegacy 走预设页那套替换流程，与详情卡那颗按钮同一个动作。
-                   * 表过态只换文案为「已选择」，点击仍开同一屏继续改勾选。
+                   * 表过态只换文案为「已选择」，零项待更新写「去更新」，点击开同一屏。
                    */
                   onClick={() => {
                     if (isRebuild) {
@@ -1662,7 +1707,13 @@ export default function PageParams({
                     setSyncOpen(true)
                   }}
                 >
-                  {rebuildOr(u.syncDirty > 0 ? 'params.sync.titleChosen' : 'params.sync.title')}
+                  {rebuildOr(
+                    u.syncDirty > 0
+                      ? 'params.sync.titleChosen'
+                      : zeroPendingWaiting
+                        ? 'params.sync.goUpdate'
+                        : 'params.sync.title',
+                  )}
                 </button>
                 {u.syncDirty > 0 && !isRebuild && (
                   <button
@@ -2199,7 +2250,8 @@ export default function PageParams({
               defOf={u.defOf}
               draftOf={u.syncDraftOf}
               onDecide={u.applySyncDecisions}
-              onSettle={u.settleSync}
+              onUpdateCurrent={updateCurrentSync}
+              onIgnore={dismissSync}
               onClose={() => setSyncOpen(false)}
             />,
             syncLayer,

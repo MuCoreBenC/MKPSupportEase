@@ -86,10 +86,12 @@ interface Props {
    */
   onDecide: (decisions: ParamDecision[]) => void
   /**
-   * **0 项待处理时点「应用本版」**：交回空决定，保存后水位照样推到云端当前版。
+   * **0 项待处理时点「更新本版」**：直接完成更新并落盘（父层负责 settle 与保存）。
    * 缺它编译不过 —— 不允许这一屏只给「关闭」却让用户以为已经处理完。
    */
-  onSettle: () => void
+  onUpdateCurrent: () => void
+  /** **0 项待处理时点「忽略更新」**：登记本预设当前云端版的忽略键，横幅收起。 */
+  onIgnore: () => void
   onClose: () => void
 }
 
@@ -161,7 +163,8 @@ export default function ParamSyncModal({
   hint = null,
   draftOf,
   onDecide,
-  onSettle,
+  onUpdateCurrent,
+  onIgnore,
   onClose,
 }: Props) {
   const tr = useT()
@@ -278,7 +281,7 @@ export default function ParamSyncModal({
       : tr('params.sync.summary', { release: releaseText, count })
   })()
   /*
-   * 0 项待处理 ≠ 结清：只有云端正文在手、且版本确实前进了，「应用本版」才推得动水位。
+   * 0 项待处理 ≠ 结清：只有云端正文在手、且版本确实前进了，「更新本版」才推得动水位。
    * 拿不到正文（还在取）时不给这颗按钮 —— 那时点它等于空写一次。
    */
   const settleable = sync !== null && sync.cloudReady && sync.versionAdvanced
@@ -296,8 +299,12 @@ export default function ParamSyncModal({
   const compactCards =
     (expanded === 'values' && (all > 0 || done.length > 0)) ||
     (expanded === 'notes' && notesHasDetail)
-  const settleCurrent = () => {
-    onSettle()
+  const updateCurrent = () => {
+    onUpdateCurrent()
+    onClose()
+  }
+  const ignoreCurrent = () => {
+    onIgnore()
     onClose()
   }
 
@@ -369,10 +376,19 @@ export default function ParamSyncModal({
               </Btn>
             </>
           ) : settleable ? (
-            /* 0 项时只留这一颗：右上角的 X 就是统一的关闭，底栏不再摆第二颗同义按钮 */
-            <Btn variant="primary" onClick={settleCurrent}>
-              {tr('params.sync.applyCurrent')}
-            </Btn>
+            /*
+             * 0 项待处理（只改说明 / 新增字段）：更新本版直接落盘，不必再找「保存」。
+             * 忽略更新收起本版横幅；取消与右上角 X 只关弹窗，背后琥珀横幅仍在。
+             */
+            <>
+              <Btn variant="ghost" onClick={ignoreCurrent}>
+                {tr('params.sync.ignoreUpdate')}
+              </Btn>
+              <Btn onClick={onClose}>{tr('common.cancel')}</Btn>
+              <Btn variant="primary" onClick={updateCurrent}>
+                {tr('params.sync.updateCurrent')}
+              </Btn>
+            </>
           ) : (
             <Btn variant="ghost" onClick={onClose}>
               {tr('params.sync.close')}

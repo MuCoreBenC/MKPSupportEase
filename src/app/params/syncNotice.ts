@@ -30,7 +30,7 @@ export function syncBannerAllowed(target: SyncNoticeTarget): boolean {
 }
 
 /**
- * 云端更新待保存数：逐项表态 + 「应用本版」（0 项待处理）的 settle 表态。
+ * 云端更新待保存数：逐项表态 + 0 项待处理的 settle 表态。
  * 保存按钮可用、底栏待保存文案都读这一份。
  */
 export function syncDirtyCount(decided: number, settle: boolean): number {
@@ -40,6 +40,26 @@ export function syncDirtyCount(decided: number, settle: boolean): number {
 /** 还没表态的待处理项数；settle 不占待处理名额 */
 export function syncUndecidedCount(pendingCount: number, decided: number): number {
   return Math.max(0, pendingCount - decided)
+}
+
+/**
+ * 云端正文已取回、版本前进、0 项待选且还没结清 —— 参数页显示琥珀色「待更新」横幅。
+ * 只改说明 / 新增字段的版本靠这一条留在界面上：取消或 X 关掉弹窗后横幅仍在。
+ */
+export function syncZeroPendingWaiting(input: {
+  pendingCount: number
+  versionAdvanced: boolean
+  cloudReady: boolean
+  ownAttribution: boolean
+  settle: boolean
+}): boolean {
+  return (
+    input.pendingCount === 0 &&
+    input.versionAdvanced &&
+    input.cloudReady &&
+    !input.ownAttribution &&
+    !input.settle
+  )
 }
 
 /** 「更多」最下面那一行该给哪一种入口（null = 不显示） */

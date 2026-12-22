@@ -1,8 +1,8 @@
 /*
  * 模态框开发预览用的最小假数据（只给 `/?modal=` 用）。
  *
- * `param-sync` 那些场景要看的是**版面**：三组怎么分、参数很多时怎么滚、0 项时那颗
- * 「应用本版」长什么样。数据从真实注册表快照摊出来（字段名 / 单位是真的），
+ * `param-sync` 那些场景要看的是**版面**：三组怎么分、参数很多时怎么滚、0 项时
+ * 「忽略更新 / 取消 / 更新本版」三颗按钮长什么样。数据从真实注册表快照摊出来（字段名 / 单位是真的），
  * 值是为了看清左右两栏造的，不落盘、不接后端。
  */
 import type { ParamSyncEntry, PresetParamSync } from '../api/contract'
@@ -71,7 +71,7 @@ export const paramSyncMany: PresetParamSync = (() => {
   return { ...base, entries, pendingCount: entries.filter((e) => e.pending).length }
 })()
 
-/** 0 项待处理：看新文案 + 可点开的变化概览 + 只留一颗「应用本版」 */
+/** 0 项待处理：看新文案 + 可点开的变化概览 + 「忽略更新 / 取消 / 更新本版」三颗按钮 */
 export const paramSyncZero: PresetParamSync = {
   ...base,
   currentReleaseTime: '2026-11-30T21:36:00Z',

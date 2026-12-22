@@ -247,7 +247,8 @@ function Live({ id, scene, host }: { id: string; scene: ModalScene; host: HTMLEl
           defOf={paramSyncDefOf}
           host={host}
           onDecide={noOp}
-          onSettle={noOp}
+          onUpdateCurrent={noOp}
+          onIgnore={noOp}
           onClose={noOp}
         />
       )
@@ -259,7 +260,8 @@ function Live({ id, scene, host }: { id: string; scene: ModalScene; host: HTMLEl
           defOf={paramSyncDefOf}
           host={host}
           onDecide={noOp}
-          onSettle={noOp}
+          onUpdateCurrent={noOp}
+          onIgnore={noOp}
           onClose={noOp}
         />
       )

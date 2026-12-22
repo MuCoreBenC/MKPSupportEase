@@ -648,7 +648,8 @@ export interface Params {
    * 不是清栈——作废也是一次改动，按撤销能整个回来。
    */
   discardAll: () => void
-  save: () => void
+  /** `settle` 供 0 项待处理「更新本版」同帧结清落盘；普通保存不传 */
+  save: (opts?: { settle?: boolean }) => void
   /** 保存之后那一行回执（成功绿 / 部分失败琥珀 / 失败红）；null = 不显示。存键（`msg`） */
   savedNote: Text | null
   /** 上面那句的语气。**由产出方定** —— 页面不许从文案里猜（一翻语言就猜错） */
@@ -746,18 +747,18 @@ export interface Params {
    * 决定就跟着没了 —— 否则"撤销了值、账上还写着已采用"这种自相矛盾要另写一套同步。
    */
   syncDraftOf: (key: string) => 'adopt' | 'hold' | null
-  /** 已表态但还没保存的项数（底栏据此让「保存」可点、状态栏据此说"N 项待保存"；含「应用本版」的 settle 表态） */
+  /** 已表态但还没保存的项数（底栏据此让「保存」可点、状态栏据此说"N 项待保存"；含 0 项待处理的 settle 表态） */
   syncDirty: number
   /** 已表态的逐项决定数（不含 settle）—— 待选数计算只用它 */
   syncDecided: number
-  /** 「应用本版」（0 项待处理）已表态、还没保存 */
+  /** 0 项待处理已表态结清、还没保存 */
   syncSettle: boolean
   /**
    * **弹窗「应用」**：勾上的采用、未勾的保持 —— 勾上的拼成**一次** `apply`，
    * 于是一次撤销能把整批退回来（作者：「就像批量修改，只算一次撤销一批」）。
    */
   applySyncDecisions: (decisions: ParamDecision[]) => void
-  /** 弹窗 0 项待处理时的「应用本版」：保存时交回空决定，水位照样推进 */
+  /** 弹窗 0 项待处理的「更新本版」：同帧记下结清表态，保存时交回空决定推进水位 */
   settleSync: () => void
   /** 行上「用新值」：采用这一项（只改草稿值，进撤销栈；保存才落盘） */
   adoptSync: (key: string) => void
@@ -1106,7 +1107,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
   /** 上一次那次读认的是哪一份文件 —— 换文件才丢云端表态，改偏好不该丢 */
   const syncPathRef = useRef<string | null>(null)
   /*
-   * 0 项待处理时「应用本版」记的那一笔：保存时交回空决定，水位照样推进。
+   * 0 项待处理时「更新本版」记的那一笔：保存时交回空决定，水位照样推进。
    * 只活在草稿这一层 —— 没保存就没有写入，关窗自然丢掉。
    * `syncSettleKeyRef` 记下表态时对应的云端版本：换版 / 不再前进时自动失效。
    */
@@ -2399,8 +2400,12 @@ export function useParams(opts: UseParamsOptions = {}): Params {
    *
    * 清撤销栈是因为保存是提交点 —— 「保存完再撤销」会撤出一个已保存状态的假草稿。
    * 日志不清：它回答的是「这次打开之后我改过什么」，清掉就成了骗人的表现。
+   *
+   * `settle` 选项给「0 项待处理的更新本版」同帧直接落盘用：那一刻 `setSyncSettle`
+   * 还没重渲染，不显式传就会把 settle=false 交给后端，更新白做。
    */
-  const save = useCallback(() => {
+  const save = useCallback((opts?: { settle?: boolean }) => {
+    const settle = opts?.settle === true || syncSettle
     if (combo === null) return
     /* 草稿写失败是硬闸：未写入的字段不能跟着这一次保存进入 saved 状态。 */
     if (draftError !== null || failedKeys.length > 0) {
@@ -2503,7 +2508,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
      * 本地这一层只是"这一屏看得到的已保存值"，真值在用户根 —— 两句状态由 `commitDraft` 写。
      * 云端表态跟着这一趟走（`commitDraft` 里先提交正文、再落决定）。
      */
-    commitDraft(decisions, localPath, syncSettle)
+    commitDraft(decisions, localPath, settle)
   }, [
     at,
     batchesByCombo,
@@ -3257,7 +3262,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
     [apply, syncByKey, tr],
   )
 
-  /** 弹窗「应用本版」：0 项待处理也要结清，保存时交回空决定 */
+  /** 弹窗「更新本版」：同帧记下结清表态（0 项待处理），保存时交回空决定 */
   const settleSync = useCallback(() => {
     syncSettleKeyRef.current = cloudReleaseKey(sync)
     setSyncSettle(true)
@@ -3272,7 +3277,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
     return n
   }, [syncDecisions, syncDraftOf])
 
-  /** 已表态、还没保存的项数（底栏 / 横幅那句「N 项待保存」；含「应用本版」的 settle 表态） */
+  /** 已表态、还没保存的项数（底栏 / 横幅那句「N 项待保存」；含 0 项待处理的 settle 表态） */
   const syncDirty = useMemo(() => syncDirtyCount(syncDecided, syncSettle), [syncDecided, syncSettle])
 
   return {

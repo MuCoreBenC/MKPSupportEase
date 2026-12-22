@@ -6,6 +6,7 @@ import {
   syncDirtyCount,
   syncMoreRow,
   syncUndecidedCount,
+  syncZeroPendingWaiting,
 } from './syncNotice'
 
 describe('syncDismissKey —— 忽略键按预设身份隔离', () => {
@@ -72,6 +73,27 @@ describe('syncUndecidedCount —— settle 不占待处理名额', () => {
   })
 })
 
+describe('syncZeroPendingWaiting —— 零项待更新的琥珀横幅', () => {
+  const base = {
+    pendingCount: 0,
+    versionAdvanced: true,
+    cloudReady: true,
+    ownAttribution: false,
+    settle: false,
+  }
+
+  it.each([
+    { name: '0 项待选、云端换版且正文在手、未结清 ⇒ 显示', input: base, want: true },
+    { name: '仍有参数待选 ⇒ 不归这一条', input: { ...base, pendingCount: 2 }, want: false },
+    { name: '云端没换版 ⇒ 不显示', input: { ...base, versionAdvanced: false }, want: false },
+    { name: '云端正文未取回 ⇒ 不显示', input: { ...base, cloudReady: false }, want: false },
+    { name: '改过归属的永久脱离件 ⇒ 不显示', input: { ...base, ownAttribution: true }, want: false },
+    { name: '已表态结清（settle）⇒ 不显示', input: { ...base, settle: true }, want: false },
+  ])('$name', ({ input, want }) => {
+    expect(syncZeroPendingWaiting(input)).toBe(want)
+  })
+})
+
 describe('syncMoreRow —— 「更多」底行入口', () => {
   const base = {
     dismissed: false,
@@ -89,7 +111,7 @@ describe('syncMoreRow —— 「更多」底行入口', () => {
       want: 'review-unsettled',
     },
     {
-      name: '0 项、已点应用本版但未保存 ⇒ 仍保留待应用入口',
+      name: '0 项、云端版本前进且正文在手但未结清 ⇒ 保留待应用入口',
       input: { ...base, versionAdvanced: true, cloudReady: true, syncHandled: 0 },
       want: 'review-unsettled',
     },

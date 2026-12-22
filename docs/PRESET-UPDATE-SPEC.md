@@ -73,7 +73,7 @@ SHA、目录信息与执行更新的当前客户端版本/构建。详情「最�
 不再追加新记录，仅作旧数据迁移与只读兼容；旧缺字段保持未知、不补造。
 
 **更新事务固定保存当次选择结果**：每次成功应用（正常勾选、全部保持 / 一项没选、零项待处理直接
-应用本版、部分更新）都在 `update` 事务上写入 `updateDetail` 快照：本次待处理与本次表态的参数项
+更新本版、部分更新）都在 `update` 事务上写入 `updateDetail` 快照：本次待处理与本次表态的参数项
 （key、四语标签、单位、控件/选项等显示元数据、local / cloudOld / cloudNew、conflict、
 decision=`adopt`/`hold`/`unsettled`、finalValue）、说明与字段变化（注释 before→after、新增字段及
 云端值）与 selected/held/unsettled/totalPending/remaining 计数。打开历史只读快照，不重算 diff；
@@ -156,9 +156,10 @@ release version + 该版发布时间；「当前发布」按**来源资产键**�
 | 勾上 | `adopt` | 改成云端新值 | 这一项结清 | — |
 | 不勾 | `hold` | **保持本地值** | 这一项结清 | — |
 | 关掉（暂不修改） | 不交 | 一个字节不动 | 不结清 | 仍是「有新版本」 |
-| 0 项待处理点「应用本版」 | 空决定（保存时交） | 不改值；保存后合入云端注释 / 新增字段 | 未保存：不结清；保存成功：结清 | 未保存仍是「有新版本」 |
-| 0 项应用本版后未保存 | — | 一个字节不动 | 不结清 | 底栏显示待保存、保存按钮可点；横幅提示已选、点「保存」才写进文件；「更多」底行保留入口 |
-| 0 项应用本版后放弃 / 关闭 | 不交，清掉 settle 表态 | 一个字节不动 | 不结清 | 「更多」底行保留「查看」入口（云端版本仍前进且正文在手） |
+| 0 项待处理点「更新本版」（无其他未保存值改动） | 空决定（直接保存时交） | 不改参数值；云端注释 / 新增字段写入文件 | 结清 | — |
+| 0 项待处理点「更新本版」，另有未保存参数值改动 | 空决定（保存确认后交） | 先弹既有「确认保存？」，确认后与其他改动一起保存 | 确认并保存成功：结清；确认前仍是未保存 | 取消保存确认：settle 留下，底栏待保存、绿色横幅等保存 |
+| 0 项待处理点「取消」/ 右上角 X | 不交 | 一个字节不动 | 不结清 | 琥珀色「待更新」横幅保持，可再打开弹窗 |
+| 0 项待处理点「忽略更新」 | 不交；登记本预设身份 + 本云端版的忽略键 | 一个字节不动 | 不结清 | 横幅隐藏；「更多」底行保留入口 |
 | 忽略云端更新横幅 | — | — | 不结清 | 「更多」底行给「显示云端更新」（有待选或待取回时） |
 | 切换文件 / 云端再发新版 | — | — | 旧未保存表态失效 | — |
 
@@ -166,14 +167,19 @@ release version + 该版发布时间；「当前发布」按**来源资产键**�
 于是 `remaining == 0`，来源记录追加一条履历（写**云端这一版**的摘要与序号），
 `based_on` 回到 `current` —— 行上不再挂「有新版本」。
 
-**0 项待处理**时「应用本版」交回空决定，同样 `remaining == 0`、水位推到当前版；
-参数页里点「应用本版」只是表态，仍要按「保存」才落盘。关掉不交 ⇒ 不结清。
+**0 项待处理**时「更新本版」直接完成更新：交回空决定，同样 `remaining == 0`、水位推到当前版；
+参数值一个不动，云端注释 / 新增字段写进文件。没有其他未保存参数值改动时直接保存；有则先走既有
+「确认保存？」弹层，确认后一起保存。点「取消」或右上角 X 不交决定、不结清，横幅保持。
 
 - 0 项版本（只改说明 / 新增字段）取回云端正文后没有逐项待选：`pendingCount == 0` 且
-  `syncNeedsFetch == false`，横幅不再显示；只要云端版本仍前进且正文在手（`versionAdvanced && cloudReady`），
-  「更多」分类最下面必须保留入口，未保存前可再次打开「这一版改了什么」。
-- 点「应用本版」后 settle 表态与逐项决定同样计入 `syncDirty`：底栏显示待保存、保存按钮可点；
-  未保存就放弃 / 关闭或换文件 / 云端换版时清掉 settle，不推进水位。
+  `syncNeedsFetch == false`；只要云端版本仍前进、正文在手且未结清（`versionAdvanced && cloudReady`），
+  参数页显示琥珀色「待更新」横幅（按钮「去更新」重新打开「这一版改了什么」）。点「取消」或右上角 X
+  只关弹窗，横幅仍在；点「忽略更新」登记忽略键后横幅隐藏，「更多」分类最下面保留入口。
+- 有参数待处理时「应用本版」仍只把表态写进草稿，点「保存」才落盘；应用后 settle 表态与逐项决定同样
+  计入 `syncDirty`：底栏显示待保存、保存按钮可点。
+- 0 项待处理点「更新本版」后直接保存（含确认保存后保存）；异步保存期间用忽略键收住绿色横幅，
+  成功后结清、琥珀横幅随版本关系消失。取消保存确认时 settle 留在草稿，界面转为绿色待保存横幅，
+  可稍后按「保存」完成。
 
 - 值层面：`hold` 的项把**本地值**灌回骨架（`ipc/param_sync.rs` 的 `edits` 那一段），
   云端值不会顶掉它。
@@ -199,7 +205,7 @@ release version + 该版发布时间；「当前发布」按**来源资产键**�
 | 列表徽章与参数弹窗横幅一致 | `src/app/params/syncNotice.test.ts`（按身份隔离的忽略键、暂停/独立不出横幅、版本缺失兜底）；`src/app/presets/presetTree.test.ts` → `describe('来源隔离')` |
 | 二、改归属（永久脱离） | 同上 → `describe('永久脱离')`；`src-tauri/src/runtime/provenance.rs` → `detached_marker_survives_all_rewrites`；`src-tauri/src/ipc/param_sync.rs` → `adopting_keeps_the_origin_and_the_old_history`（加标记断言） |
 | 三、逐项更新 | `src-tauri/src/ipc/param_sync.rs` → `holding_everything_settles_the_update`、`scenario_c_holding_keeps_my_value`、`scenario_d_adopting_writes_the_new_value_and_retires_the_flag`、`applying_zero_items_digests_a_comment_only_release` |
-| 三、0 项应用本版与底行入口 | `src/app/params/syncNotice.test.ts` → `describe('syncDirtyCount')`、`describe('syncMoreRow')`（表驱动） |
+| 三、0 项零待更新横幅与底行入口 | `src/app/params/syncNotice.test.ts` → `describe('syncZeroPendingWaiting')`、`describe('syncDirtyCount')`、`describe('syncMoreRow')`（表驱动） |
 | 三、同 SHA 新 Release 推进版本身份 | `src-tauri/src/ipc/param_sync.rs` → `same_sha_new_release_advances_identity_history_and_settles_update`、`same_version_uses_release_identity_when_both_sides_have_tag`、`version_identity_advanced_sees_new_tag_with_same_sha`；`src-tauri/src/runtime/identity.rs` → `same_sha_new_release_tag_replaces_current_version`、`exact_release_prefers_release_identity_over_identical_sha` |
 | 三、分支隔离 | `src-tauri/src/runtime/e2e_identity_tests.rs` → `branch_isolation_blocks_cross_branch_update_and_keeps_instances_separate`；`src/app/presets/presetTree.test.ts` → `describe('来源隔离')`（`elsewhere → none`） |
 
@@ -268,7 +274,7 @@ release version + 该版发布时间；「当前发布」按**来源资产键**�
 - **同一份事实、同一个结论**：列表 DTO（`ipc/local.rs`）与「移入回收站并更新」命令（`ipc/catalog.rs`）都必须走 `runtime::preset_update_policy::assess_local_update`，不再各自拼身份解析、旧布局识别与可信云端映射的输入；身份一律按文件尾 `[mkp_source].identity_id` 锚点解析，不受同路径重复身份的顺序影响。
 - **单按钮回退**：界面只有一颗「更新」。替换命令执行时后端重新判定为 `NormalUpdate`，前端在同一趟操作里自动转普通更新，不提示用户去找另一颗不存在的按钮；只有确实无法继续时才显示真实错误。
 - 版本一致但后端判定来源需重建时，状态文案写「需要重建来源」并保留那颗「更新」；不再同时出现「已是最新」与有效更新按钮。
-- 按钮文案与动作只由 `updateDecision` 派生：`replaceLegacy` 在预设详情卡与「修改参数」页都写「重建来源」、都走同一条替换流程；参数页不给这一档另设「去选择 / 应用本版」。
+- 按钮文案与动作只由 `updateDecision` 派生：`replaceLegacy` 在预设详情卡与「修改参数」页都写「重建来源」、都走同一条替换流程；参数页不给这一档另设「去选择 / 更新本版」。
 
 ## 列表徽章与参数弹窗横幅的判据对齐（2026-12-21）
 
@@ -282,6 +288,7 @@ release version + 该版发布时间；「当前发布」按**来源资产键**�
 | 关联来源预设成功 | `rebindPresetUpstream` 成功并广播 | 按新绑定重算 | 按新绑定重读 sync | `PagePresets.tsx::confirmRebind`、`usePresetData.ts::deliveryMutated` |
 | 忽略某一份的更新 | 该预设身份 + 云端发布标识的签名 | 徽章不变（忽略只藏横幅） | 仅这一份这一版横幅消失 | `PageParams.tsx::syncNotice` 的按身份忽略键 |
 | 云端换版 | 发布时刻 / 发布号变化 | 按新版本重判 | 忽略键变化，横幅回来 | 同上 |
+| 云端正文已取回、0 项待选、版本前进且未结清 | `versionAdvanced && cloudReady && pendingCount == 0 && !settle` | 有新版本 | 显示（琥珀「待更新」；取消 / X 后仍在，忽略后藏） | `syncNotice.ts::syncZeroPendingWaiting`（`PageParams.tsx` 消费） |
 
 - **忽略只作用于当前预设的当前云端版**：localStorage 键由身份 ID（缺则 `contentId` / `path` 兜底）+ 云端发布标识组成；不同预设、不同云端版互不串。列表徽章不读这个偏好。
 - **关联 / 独立 / 暂停 / 恢复成功后必须广播**：`deliveryMutated()` + `refreshLocal()`，使列表、详情、参数弹窗的同步账在同一代次重读。弹窗开着时也要按 revision 重读，不靠关窗重开。
