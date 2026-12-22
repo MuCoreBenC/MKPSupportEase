@@ -368,9 +368,9 @@ fn same_y_beside_tower_beyond_shroud_is_safe_with_model_profile() {
     let geom = ct::tower_geometry(&ir, 30.0, &params, printable);
     assert!(ct::clearance::evaluate_collision(&state, &geom, &params, &sched, printable).is_none());
 
-    // 没有分层表的机型（P1S）走旧单档逻辑：同一位置仍按工具头 72.8mm 圆环判撞。
+    // 没有分层表的机型（X1C）走旧单档逻辑：同一位置仍按工具头 72.8mm 圆环判撞。
     let mut ir_old = tower_ir();
-    ir_old.machine.machine_type = "P1S".to_string();
+    ir_old.machine.machine_type = "X1C".to_string();
     let lines = synthetic_lines(&layers, &side_model, &[10, 140]);
     let sched_old = ct::plan_compact_schedule(&lines, &ir_old);
     let params_old = ct::parse_header_clearance(&lines, &ir_old).expect("头部净空字段齐全");
@@ -761,4 +761,121 @@ fn rebase_tower_anchors_also_covers_bottom_glue_entries() {
     assert_eq!(entries[0].lines[0], "G1 X12 Y8", "底涂块里的非锚点行不动");
     assert_eq!(entries[0].lines[1], "G1 X151.99 Y101.93");
     assert_eq!(entries[1].lines[0], "G1 X151.99 Y101.93");
+}
+
+#[test]
+fn p_series_uses_whole_xy_range_with_fixed_20mm_clearance() {
+    // P 系列（P1S）：模型在工具头整块 XY 范围内（远离 X 轴横杆 Y 带）且高出压缩塔顶 >20mm
+    // ⇒ 仍按整范围判 toolhead 碰撞，允许上升固定 20mm（不看头部 height_to_rod=25）。
+    let layers: Vec<(f64, f64)> = (1..=150).map(|i| (i as f64 * 0.2, 0.2)).collect();
+    let model = [((100.0, 100.0), (102.0, 100.0))];
+    let mut ir = tower_ir();
+    ir.machine.machine_type = "P1S".to_string();
+    let lines = synthetic_lines(&layers, &model, &[5, 120]);
+    let sched = ct::plan_compact_schedule(&lines, &ir);
+    let params = ct::parse_header_clearance(&lines, &ir).expect("头部净空字段齐全");
+    let printable = ct::clearance::printable_of(&lines, &ir);
+    let state = ct::clearance::build_clearance_state(&lines, &sched, printable);
+    let geom = ct::tower_geometry(&ir, sched.final_top_z, &params, printable);
+    assert_eq!(geom.profile_family, "p");
+    assert_eq!(
+        geom.head_layers.len(),
+        1,
+        "P 系列只有整块范围一档，不单独建杆带"
+    );
+    assert!((geom.head_layers[0].from_z - 20.0).abs() < 1e-9);
+    let facts = ct::clearance::evaluate_collision(&state, &geom, &params, &sched, printable)
+        .expect("高出 20mm 应判撞");
+    assert_eq!(facts.worst.part, "toolhead");
+    assert!(
+        (facts.worst.allowed_rise - 20.0).abs() < 1e-9,
+        "固定 20mm 口径"
+    );
+    assert_eq!(facts.profile_family, "p");
+
+    // 整个热床远处角落同样按 20mm 判（不只是 X 轴横杆带 / 塔近旁工具头范围）。
+    let far_layers: Vec<(f64, f64)> = (1..=150).map(|i| (i as f64 * 0.2, 0.2)).collect();
+    let far_model = [((240.0, 240.0), (242.0, 240.0))];
+    let far_lines = synthetic_lines(&far_layers, &far_model, &[5, 120]);
+    let far_sched = ct::plan_compact_schedule(&far_lines, &ir);
+    let far_params = ct::parse_header_clearance(&far_lines, &ir).expect("头部净空字段齐全");
+    let far_state = ct::clearance::build_clearance_state(&far_lines, &far_sched, printable);
+    let far_geom = ct::tower_geometry(&ir, far_sched.final_top_z, &far_params, printable);
+    let far_facts = ct::clearance::evaluate_collision(
+        &far_state,
+        &far_geom,
+        &far_params,
+        &far_sched,
+        printable,
+    )
+    .expect("整个热床远角高出 20mm 也应判撞");
+    assert!((far_facts.worst.allowed_rise - 20.0).abs() < 1e-9);
+
+    // 模型高出不超过 20mm ⇒ 整范围安全。
+    let low_layers: Vec<(f64, f64)> = (1..=100).map(|i| (i as f64 * 0.2, 0.2)).collect();
+    let lines_low = synthetic_lines(&low_layers, &model, &[5, 95]);
+    let sched_low = ct::plan_compact_schedule(&lines_low, &ir);
+    let params_low = ct::parse_header_clearance(&lines_low, &ir).expect("头部净空字段齐全");
+    let state_low = ct::clearance::build_clearance_state(&lines_low, &sched_low, printable);
+    let geom_low = ct::tower_geometry(&ir, sched_low.final_top_z, &params_low, printable);
+    assert!(
+        ct::clearance::evaluate_collision(
+            &state_low,
+            &geom_low,
+            &params_low,
+            &sched_low,
+            printable
+        )
+        .is_none()
+    );
+}
+
+#[test]
+fn skipped_short_glue_layers_do_not_cause_tower_collision() {
+    let layers: Vec<(f64, f64)> = (1..=120).map(|i| (i as f64 * 0.2, 0.2)).collect();
+    let model = [((60.0, 50.0), (62.0, 50.0))];
+    let mut lines = synthetic_lines(&layers, &model, &[5, 110]);
+    // 给两个涂胶层加上可估算时长的短涂胶运动 + Support 特征（1s < 120s ⇒ 跳过塔片）。
+    let mut i = 0;
+    while i < lines.len() {
+        if lines[i].starts_with(";MKP_BEGIN paint") {
+            lines.insert(i, "; FEATURE: Support body".into());
+            i += 1;
+            lines[i + 1] = "G1 F600".into();
+            lines.insert(i + 2, "G1 X10 Y0 E0.5".into());
+            lines.insert(i + 3, ";MKP_END paint".into());
+            i += 5;
+        } else {
+            i += 1;
+        }
+    }
+    let mut ir = tower_ir();
+    ir.tower.no_sparse_support_purge = true;
+    ir.tower.no_sparse_support_skip_tower = true;
+    ir.tower.no_sparse_support_skip_tower_seconds = 120.0;
+    let sched = ct::plan_compact_schedule(&lines, &ir);
+    assert!(
+        sched.layers.iter().any(|l| l.short_glue_skip),
+        "短涂胶层应被派生为跳过塔片"
+    );
+    assert!(
+        sched
+            .layers
+            .iter()
+            .filter(|l| l.retained)
+            .all(|l| l.index == 0 || l.slices.is_empty()),
+        "跳过塔片层不得生成塔片"
+    );
+    let params = ct::parse_header_clearance(&lines, &ir).expect("头部净空字段齐全");
+    let printable = ct::clearance::printable_of(&lines, &ir);
+    let state = ct::clearance::build_clearance_state(&lines, &sched, printable);
+    let geom = ct::tower_geometry(&ir, sched.final_top_z, &params, printable);
+    assert!(
+        ct::clearance::evaluate_collision(&state, &geom, &params, &sched, printable).is_none(),
+        "所有涂胶层都跳过塔片时没有回塔运动，不应判碰撞"
+    );
+    assert!(
+        state.layer_meta.is_empty(),
+        "跳过塔片层不得进入逐层碰撞采样"
+    );
 }

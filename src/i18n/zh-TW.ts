@@ -3059,6 +3059,7 @@ export const zhTW: Record<StringKey, string> = {
   'compact.clearance.nozzleHeight': '噴嘴高度',
   'compact.clearance.enclosedNote': 'P1P / P1S / X1C 等封閉機型的蓋板與工具頭淨空更小，更容易被判為碰撞；是否碰撞讀的是 G-code 頭部裡本機實際的淨空參數。',
   'compact.clearance.layerNote': '工具頭按高度分檔：越靠近噴嘴的部分越低、越窄；X 軸橫樑頭部宣告 25mm，實際按 20mm 判（留 5mm 容錯）。數值來自 A1 系列模型實測，真機量測後校準。',
+  'compact.clearance.pSeriesNote': 'P 系列按整個熱床（可列印區）統一判 20 mm 淨空：任何位置模型高出壓縮塔頂 20 mm 即視為會撞到上蓋／工具頭，保守取值。',
   'compact.tier.hotend': '熱端',
   'compact.tier.shroud': '導風罩',
   'compact.tier.body': '工具頭本體',

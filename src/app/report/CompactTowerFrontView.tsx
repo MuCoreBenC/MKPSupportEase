@@ -7,6 +7,7 @@
  */
 import type { CompactTowerCollisionFacts } from '../../api'
 import { useT } from '../../i18n'
+import { profileFamilyOf } from './compactTower'
 import {
   fallbackModelBlocks,
   fitLabelX,
@@ -60,6 +61,7 @@ export default function CompactTowerFrontView({
   const offenders = offenderBlocks(facts, 'x')
   const tower = towerBlock(facts, 'x')
   const head = toolheadBlockOf(facts)
+  const isPSeries = profileFamilyOf(facts) === 'p'
   const rod = rodGeometryOf(facts, 'x')
   const plateLeft = sx(Math.max(pr.xMin, a0))
   const plateW = Math.max(0, Math.min(pr.xMax, a1) - Math.max(pr.xMin, a0))
@@ -90,21 +92,25 @@ export default function CompactTowerFrontView({
         rx={0.5}
       />
 
-      {/* X 轴横杆：虚线画杆与上下移动范围 */}
-      <rect
-        className={s.rodSweep}
-        x={sx(rod.sweepH[0])}
-        y={sy(rod.sweepZ[1])}
-        width={Math.max(1, rod.sweepH[1] - rod.sweepH[0])}
-        height={Math.max(1, rod.sweepZ[1] - rod.sweepZ[0])}
-      />
-      <rect
-        className={s.rodBar}
-        x={sx(rod.barH[0])}
-        y={sy(rod.currentZ[1])}
-        width={Math.max(1, rod.barH[1] - rod.barH[0])}
-        height={Math.max(1, rod.currentZ[1] - rod.currentZ[0])}
-      />
+      {/* X 轴横杆：A 系列/旧单档画杆与移动范围；P 系列按整块 XY 工具头范围判 */}
+      {!isPSeries && (
+        <>
+          <rect
+            className={s.rodSweep}
+            x={sx(rod.sweepH[0])}
+            y={sy(rod.sweepZ[1])}
+            width={Math.max(1, rod.sweepH[1] - rod.sweepH[0])}
+            height={Math.max(1, rod.sweepZ[1] - rod.sweepZ[0])}
+          />
+          <rect
+            className={s.rodBar}
+            x={sx(rod.barH[0])}
+            y={sy(rod.currentZ[1])}
+            width={Math.max(1, rod.barH[1] - rod.barH[0])}
+            height={Math.max(1, rod.currentZ[1] - rod.currentZ[0])}
+          />
+        </>
+      )}
 
       {/* 模型真实高度剪影 / 旧归档等高块 */}
       {modelPath !== null ? (
@@ -166,8 +172,8 @@ export default function CompactTowerFrontView({
         return (
           <text
             className={s.svgLabel}
-            x={fitLabelX(sx(tower.h0), label, 6, 'start', 2, W - 2)}
-            y={Math.max(9, sy(tower.z1) - 3)}
+            x={fitLabelX(sx(tower.h0), label, 6, 'start', 6, W - 8)}
+            y={Math.max(11, sy(tower.z1) - 3)}
             textAnchor="start"
           >
             {label}
@@ -180,21 +186,21 @@ export default function CompactTowerFrontView({
         return (
           <text
             className={s.svgLabel}
-            x={fitLabelX(midX, label, 6, 'middle', 2, W - 2)}
-            y={Math.max(9, sy(nozzleZ + head.topZ) - 3)}
+            x={fitLabelX(midX, label, 6, 'middle', 6, W - 8)}
+            y={Math.max(11, sy(nozzleZ + head.topZ) - 3)}
             textAnchor="middle"
           >
             {label}
           </text>
         )
       })()}
-      {(() => {
+      {!isPSeries && (() => {
         const label = tr('compact.ortho.rodLabel')
         return (
           <text
             className={s.svgLabelRod}
-            x={fitLabelX(4, label, 6, 'start', 2, W - 2)}
-            y={Math.max(9, sy(rod.currentZ[1]) - 3)}
+            x={fitLabelX(8, label, 6, 'start', 6, W - 8)}
+            y={Math.max(10, sy(rod.currentZ[1]) - 3)}
             textAnchor="start"
           >
             {label}
@@ -209,8 +215,8 @@ export default function CompactTowerFrontView({
         return (
           <text
             className={s.svgLabelHit}
-            x={fitLabelX(W - 2, label, 6, 'end', 2, W - 2)}
-            y={Math.max(9, sy(nozzleZ + (facts.worst?.maxRise ?? 0)) + 8)}
+            x={fitLabelX(W - 8, label, 6, 'end', 6, W - 8)}
+            y={Math.max(11, sy(nozzleZ + (facts.worst?.maxRise ?? 0)) + 8)}
             textAnchor="end"
           >
             {label}

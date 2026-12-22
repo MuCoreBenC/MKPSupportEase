@@ -422,8 +422,10 @@ export interface CompactTowerCollisionFacts {
   nozzleRing: [number, number][]
   bodyRing: [number, number][]
   rodBand: ReportBox4
-  /** 分层工具头扫掠范围（A1 mini / A1 走模型轮廓；旧归档 / 其它机型缺省为空 ⇒ 退回旧圆环与杆带） */
+  /** 分层工具头扫掠范围（A1 mini / A1 走模型轮廓；P 系列为整块 XY 范围；旧归档缺省为空 ⇒ 退回旧圆环与杆带） */
   headLayers?: CompactHeadLayer[]
+  /** 净空档位族：`a`（A 系列分层）/ `p`（P 系列整块 XY 范围）/ 空（旧单档） */
+  profileFamily?: string | null
   /** 正视图模型高度剪影：`[x, 该 X 列模型最高 Z]`（≤128 点；旧归档缺省 ⇒ 正视图退回等高块） */
   frontProfile?: [number, number][]
   /** 左侧视图模型高度剪影：`[y, 该 Y 行模型最高 Z]`（≤128 点；旧归档缺省 ⇒ 左视图退回等高块） */
@@ -463,6 +465,41 @@ export interface CompactTowerRecord {
   layers: CompactLayerSample[]
   collision?: CompactTowerCollisionFacts | null
   relocation?: CompactTowerRelocation | null
+}
+
+export interface TowerTxnCollision {
+  mode: 'compact' | 'legacy' | string
+  compact?: CompactTowerCollisionFacts | null
+  legacy?: ReportCollision | null
+  candidate?: [number, number] | null
+  current: [number, number]
+  towerHeight: number
+  conflictCount: number
+}
+
+export interface TowerTxnRelocation {
+  choice: string
+  from: [number, number]
+  to?: [number, number] | null
+  movedMm: number
+  verified?: boolean | null
+  before?: TowerTxnCollision | null
+}
+
+export interface TowerTxnRecord {
+  enabled: boolean
+  applied: boolean
+  compression: boolean
+  skipReason?: string | null
+  layersTotal: number
+  layersRetained: number
+  layersSkipped: number
+  skippedTowerLayers?: number
+  firstLayerZ: number
+  compactedTopZ: number
+  layers: CompactLayerSample[]
+  collision?: TowerTxnCollision | null
+  relocation?: TowerTxnRelocation | null
 }
 
 export interface CompactTowerQuestionPayload {
@@ -924,6 +961,8 @@ export interface ReportDetail {
   relocation?: RelocationRecord | null
   /** **无稀疏层擦料塔记录**（`_meta.json` 顶层 `noSparseTower`）；关着 / 旧记录 = `null` */
   noSparseTower?: CompactTowerRecord | null
+  /** **统一擦料塔事务记录**（`_meta.json` 顶层 `towerTxn`） */
+  towerTxn?: TowerTxnRecord | null
   /**
    * 这一趟的警告，**已经按现在这套语言说好**（2026-11-09）。
    *
@@ -4133,6 +4172,8 @@ export interface RelocateGeo {
   candidate?: [number, number] | null
   /** 现在塔的左下角（`wiper_x` / `wiper_y`） */
   current: [number, number]
+  /** 统一擦料塔事务记录（压缩/非压缩） */
+  txn?: TowerTxnRecord | null
 }
 
 /**
@@ -4218,6 +4259,8 @@ export interface PostProcessFinished {
   boundary?: ReportBoundary | null
   /** **无稀疏层这一趟的记录**（成功 / 失败都带）；开关关着 = 缺省 */
   noSparseTower?: CompactTowerRecord | null
+  /** **统一擦料塔事务记录**（成功 / 失败都带） */
+  towerTxn?: TowerTxnRecord | null
   /**
    * **结果读数**（那一屏「结果」几扇要摆的读数：指标条 + 擦料与胶水消耗那几格）。
    *

@@ -143,6 +143,7 @@ import CalibrationPlate from './CalibrationPlate'
 import { boundaryNumbering, moveDistanceMm } from './boundaryNumbering'
 import { showsTowerGroup } from './towerVisibility'
 import RelocationBoards from './RelocationBoards'
+import { adaptReportDetail } from './towerTxn'
 import CompactTowerBoards from './CompactTowerBoards'
 import { SETTINGS_TARGET_TOWER } from '../settings/targets'
 import type { SettingsTargetId } from '../settings/targets'
@@ -1211,6 +1212,7 @@ function buildGroups(
   onWriteDebug?: (d: ReportDebugFacts) => void,
   onRevealPath?: (role: ReportFilePathRole) => void,
 ): Group[] {
+  detail = adaptReportDetail(detail)
   const st = detail.summary
   const stats = detail.stats ?? {}
   const groups: Group[] = []
@@ -2547,6 +2549,7 @@ export default function PageReport({
     [selId],
   )
 
+  const reportDetail = detail === null ? null : adaptReportDetail(detail)
   const groups = detail === null
     ? []
     : buildGroups(
@@ -3065,11 +3068,11 @@ export default function PageReport({
                               )}
                               </>
                             ) : g.id === 'relocation-map' ? (
-                              detail.relocation?.before != null ? (
+                              reportDetail?.relocation?.before != null ? (
                                 <RelocationBoards
-                                  before={detail.relocation.before}
-                                  from={detail.relocation.from}
-                                  to={detail.relocation.to ?? null}
+                                  before={reportDetail!.relocation!.before}
+                                  from={reportDetail!.relocation!.from}
+                                  to={reportDetail!.relocation!.to ?? null}
                                   machineType={detail.summary.machineType}
                                 />
                               ) : null
@@ -3089,10 +3092,10 @@ export default function PageReport({
                                * 图缺了就只摆右半边（组件自己判有没有几何）。
                                */
                               <div className={s.collisionRow}>
-                                {detail.collision !== null && (
+                                {reportDetail?.collision != null && (
                                   <div className={s.collisionMapCell}>
                                     <CollisionMap
-                                      collision={detail.collision}
+                                      collision={reportDetail!.collision}
                                       machineType={detail.summary.machineType}
                                     />
                                   </div>
@@ -3174,12 +3177,12 @@ export default function PageReport({
                                   />
                                 )}
                                 {/* 无稀疏层碰撞：三视角图示（俯视 / 侧面高度 / 高度对比），与旧碰撞分开 */}
-                                {g.id === 'no-sparse' && detail.noSparseTower?.collision != null && (
+                                {g.id === 'no-sparse' && reportDetail?.noSparseTower?.collision != null && (
                                   <div className={s.noSparseBoards}>
                                     <CompactTowerBoards
-                                      facts={detail.noSparseTower.collision}
+                                      facts={reportDetail!.noSparseTower!.collision}
                                       machineType={detail.summary.machineType}
-                                      record={detail.noSparseTower}
+                                      record={reportDetail!.noSparseTower}
                                       snapshot={detail.snapshot}
                                     />
                                   </div>

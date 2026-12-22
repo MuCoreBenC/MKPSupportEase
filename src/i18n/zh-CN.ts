@@ -3097,6 +3097,7 @@ export const zhCN = {
   'compact.clearance.nozzleHeight': '喷嘴高度',
   'compact.clearance.enclosedNote': 'P1P / P1S / X1C 等封闭机型的盖板和工具头净空更小，更容易被判为碰撞；是否碰撞读的是 G-code 头部里本机实际的净空参数。',
   'compact.clearance.layerNote': '工具头按高度分档：越靠近喷嘴的部分越低、越窄；X 轴横梁头部声明 25mm，实际按 20mm 判（留 5mm 容错）。数值来自 A1 系列模型实测，真机量测后校准。',
+  'compact.clearance.pSeriesNote': 'P 系列按整个热床（可打印区）统一判 20 mm 净空：任何位置模型高出压缩塔顶 20 mm 即视为会撞到顶盖/工具头，保守取值。',
   'compact.tier.hotend': '热端',
   'compact.tier.shroud': '导风罩',
   'compact.tier.body': '工具头本体',

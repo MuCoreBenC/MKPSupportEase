@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::gcode::markers;
 use crate::ir::Ir;
-use crate::postproc::compact_tower::head_profile::head_profile_for;
+use crate::postproc::compact_tower::head_profile::{P_SERIES_CLEARANCE_MM, head_profile_for};
 use crate::postproc::compact_tower::schedule::CompactSchedule;
 use crate::postproc::disk::collision::{Box4, TowerShape};
 use crate::postproc::tower::calculate_tower_bbox;
@@ -83,8 +83,10 @@ pub struct CompactTowerGeometry {
     pub body_ring: Vec<[f64; 2]>,
     /// X 杆扫掠带（横跨可打印区 X 全宽）。
     pub rod_band: Box4,
-    /// 分层工具头扫掠范围（A1 mini / A1 模型轮廓；其它机型为空 ⇒ 走旧单档判据）。
+    /// 分层工具头扫掠范围（A1 mini / A1 模型轮廓；P 系列为整块 XY 范围；其它机型为空 ⇒ 走旧单档判据）。
     pub head_layers: Vec<CompactHeadLayer>,
+    /// 净空档位族：`"a"`（A 系列分层）/ `"p"`（P 系列整块 XY 范围）/ `""`（旧单档）。
+    pub profile_family: String,
     /// 塔的真实外形参数（frontend `TowerCoreSvg` 画塔身/斜肋/护套用）。
     pub tower_shape: TowerShape,
 }
@@ -166,6 +168,9 @@ pub struct CompactTowerCollisionFacts {
     /// 分层工具头扫掠范围（旧归档缺这一格 ⇒ 空，图示退回旧净空圈）。
     #[serde(default)]
     pub head_layers: Vec<CompactHeadLayer>,
+    /// 净空档位族：`"a"` / `"p"` / `""`（旧归档缺省为空）。
+    #[serde(default)]
+    pub profile_family: String,
     /// 正视图模型高度剪影：`[x, 最高Z]`（≤128 点；空 = 无模型/旧归档）。
     #[serde(default)]
     pub front_profile: Vec<[f64; 2]>,
@@ -408,6 +413,9 @@ pub fn tower_geometry(
         sheath_base_expand: ir.sheath.base_expand,
     };
     let head_layers = build_head_layers(ir.machine.machine_type.as_str(), &hull, params, printable);
+    let profile_family = head_profile_for(ir.machine.machine_type.as_str())
+        .map(|p| p.family.to_string())
+        .unwrap_or_default();
     CompactTowerGeometry {
         tower_bbox: bbox,
         hull,
@@ -416,6 +424,7 @@ pub fn tower_geometry(
         body_ring,
         rod_band,
         head_layers,
+        profile_family,
         tower_shape,
     }
 }
@@ -430,6 +439,23 @@ fn build_head_layers(
     let Some(profile) = head_profile_for(machine_type) else {
         return Vec::new();
     };
+    if profile.family == "p" {
+        /* P 系列：没有真机实测净空，保守地按整个热床（可打印区）统一 20mm 净空，
+         * 不单独按 X 轴横杆 Y 带或局部工具头范围；范围内任何模型高出压缩塔顶 20mm
+         * 即视为会撞上盖/工具头。 */
+        let _ = hull;
+        return vec![CompactHeadLayer {
+            id: "range".to_string(),
+            part: "toolhead".to_string(),
+            from_z: P_SERIES_CLEARANCE_MM,
+            sweep: Box4 {
+                x_min: printable.x_min,
+                x_max: printable.x_max,
+                y_min: printable.y_min,
+                y_max: printable.y_max,
+            },
+        }];
+    }
     let mut out: Vec<CompactHeadLayer> = profile
         .layers
         .iter()
@@ -1175,6 +1201,7 @@ pub fn evaluate_collision(
         body_ring,
         rod_band,
         head_layers: geometry.head_layers.clone(),
+        profile_family: geometry.profile_family.clone(),
         front_profile: axis_profile(state, true, PROFILE_CAP),
         side_profile: axis_profile(state, false, PROFILE_CAP),
         tower_shape: Some(geometry.tower_shape.clone()),

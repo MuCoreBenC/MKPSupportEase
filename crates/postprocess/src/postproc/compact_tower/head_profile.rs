@@ -70,7 +70,13 @@ pub struct HeadProfile {
     pub layers: &'static [HeadLayer],
     /// X 轴横梁相对喷嘴的 Y 范围（mm）：[y_min, y_max]，整条横梁横跨板宽。
     pub beam_y: (f64, f64),
+    /// 机型族：`"a"`（A1 / A1 mini 分层轮廓）或 `"p"`（P 系列整个热床 20mm 净空）。
+    pub family: &'static str,
 }
+
+/// P 系列（P1P/P1S/P1SC/P1C/P2S）整个热床（可打印区）统一按 20mm 净空判。
+/// 不读头部 `height_to_rod` 推算：没有真机实测，取保守固定值。
+pub const P_SERIES_CLEARANCE_MM: f64 = 20.0;
 
 /// A1 mini 与 A1 共用同一套工具头几何（实测仅差 CAD 落座修正 1mm，取更严一侧）。
 const SHARED_HEAD_LAYERS: &[HeadLayer] = &[
@@ -119,21 +125,49 @@ const A1_MINI_PROFILE: HeadProfile = HeadProfile {
     machine: "A1_MINI",
     layers: SHARED_HEAD_LAYERS,
     beam_y: SHARED_BEAM_Y,
+    family: "a",
 };
 
 const A1_PROFILE: HeadProfile = HeadProfile {
     machine: "A1",
     layers: SHARED_HEAD_LAYERS,
     beam_y: SHARED_BEAM_Y,
+    family: "a",
 };
 
-/// 按规范机型取分层轮廓；表里没有的机型返回 `None`（走上游单档逻辑，不猜）。
+/// P 系列：没有分层表；`build_head_layers` 按 `max_radius` 派生一整块 XY 范围。
+const P_SERIES_PROFILE: HeadProfile = HeadProfile {
+    machine: "P_SERIES",
+    layers: &[],
+    beam_y: (0.0, 0.0),
+    family: "p",
+};
+
+/// 按规范机型取净空档；表里没有的机型返回 `None`（不猜）。
 pub fn head_profile_for(machine_type: &str) -> Option<HeadProfile> {
-    match parse_machine_type(machine_type) {
-        "A1_MINI" => Some(A1_MINI_PROFILE),
-        "A1" => Some(A1_PROFILE),
-        _ => None,
+    let raw = machine_type.trim();
+    if raw.is_empty() {
+        return None;
     }
+    match parse_machine_type(raw) {
+        "A1_MINI" => return Some(A1_MINI_PROFILE),
+        "A1" => return Some(A1_PROFILE),
+        _ => {}
+    }
+    let compact: String = raw
+        .to_ascii_lowercase()
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '_' && *c != '-')
+        .collect();
+    if matches!(
+        compact.as_str(),
+        "p1" | "p1p" | "p1s" | "p1sc" | "p1c" | "p2" | "p2s"
+    ) || compact.starts_with("p1")
+        || compact.starts_with("p2")
+    {
+        return Some(P_SERIES_PROFILE);
+    }
+    None
 }
 
 #[cfg(test)]
@@ -145,9 +179,16 @@ mod tests {
         assert_eq!(head_profile_for("A1 mini").unwrap().machine, "A1_MINI");
         assert_eq!(head_profile_for("A1_MINI").unwrap().machine, "A1_MINI");
         assert_eq!(head_profile_for("A1").unwrap().machine, "A1");
-        for name in ["P1S", "P2S", "X1C", ""] {
-            assert!(head_profile_for(name).is_none(), "{name} 不该命中 A1 表");
+        for name in ["P1S", "P1P", "P2S"] {
+            assert_eq!(
+                head_profile_for(name).unwrap().family,
+                "p",
+                "{name} 属 P 系列"
+            );
         }
+        assert!(head_profile_for("X1C").is_none(), "X1C 暂沿用原单档规则");
+        assert!(head_profile_for("").is_none());
+        assert!(head_profile_for("NOPE").is_none());
     }
 
     #[test]

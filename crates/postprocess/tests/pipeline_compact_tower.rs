@@ -880,6 +880,12 @@ fn short_glue_skips_tower_slice_and_prints_serpentine_pad() {
         TowerRelocateModeIr::Auto,
     )
     .expect("短涂胶跳过塔不应失败");
+    let txn = res.tower_txn.as_ref().expect("统一事务记录");
+    assert!(txn.compression && txn.applied);
+    assert_eq!(
+        txn.skipped_tower_layers, 2,
+        "两个短涂胶层应计入跳过塔片（不参与碰撞判定）"
+    );
     let text = std::fs::read_to_string(&res.output_path).expect("读输出");
     assert!(
         !text.contains(";Tower_Layer_Gcode"),

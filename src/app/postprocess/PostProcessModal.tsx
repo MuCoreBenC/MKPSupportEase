@@ -79,6 +79,7 @@ import type { ProgressEstimate, ProgressPoint } from './progressEstimate'
 import type { PostProcessRunView } from './usePostProcessRun'
 import { RelocateMaps, RelocateNote } from './RelocatePanel'
 import CompactTowerBoards from '../report/CompactTowerBoards'
+import { towerTxnViewOf } from '../report/towerTxn'
 import CompactTowerNote from './CompactTowerPanel'
 import MaterialMismatchNote from './MaterialMismatchNote'
 import s from './PostProcessModal.module.css'
@@ -1296,6 +1297,26 @@ export default function PostProcessModal({
    */
 
   const finished = run?.finished ?? null
+  const txnView = towerTxnViewOf({
+    geo: run?.question?.geo ?? finished?.geo ?? null,
+    towerTxn: finished?.towerTxn ?? null,
+    noSparseTower: finished?.noSparseTower ?? null,
+    relocation: finished?.relocation ?? null,
+    collision: null,
+  })
+  const txnRecord = txnView?.record ?? null
+  const txnCompactFacts =
+    txnView?.compactFacts ?? run?.question?.compact?.collision ?? null
+  const txnCompactRecord = txnView?.compactRecord ?? null
+  const txnCandidate =
+    txnView?.candidate ??
+    run?.question?.compact?.candidate ??
+    run?.question?.geo?.candidate ??
+    null
+  const txnCompactMoved =
+    txnRecord?.compression === true &&
+    txnRecord.relocation?.to != null &&
+    txnCompactFacts != null
   const running = run !== null && finished === null
   const progressPercent =
     run?.progress == null ? 0 : percentOf(run.progress.step, run.progress.fractionInStep)
@@ -1725,21 +1746,16 @@ export default function PostProcessModal({
     showAsk &&
     run.question !== null &&
     run.question.questionKind === 'tower-relocation' &&
-    run.question.geo?.collision != null
+    (run.question.geo?.collision != null ||
+      txnView?.record.collision?.legacy != null ||
+      txnView?.record.collision?.compact != null)
 
-  /** **无稀疏层碰撞那一问**：独立问句类型 + 独立图示载荷（不混旧 `geo`） */
-  const isAskingCompact =
-    showAsk &&
-    run.question !== null &&
-    run.question.questionKind === 'no-sparse-tower' &&
-    run.question.compact?.collision != null
+  /** **无稀疏层 / 统一事务碰撞那一问**：压缩档图示与问句共用同一份记录 */
+  const isAskingCompact = showAsk && run.question !== null && txnCompactFacts != null
 
   /** **无稀疏层碰撞失败**：记录里带着碰撞事实（与旧 `E_GCODE_COLLISION_001` 分开） */
   const isCompactFail =
-    finished !== null &&
-    !finished.ok &&
-    !finished.cancelled &&
-    finished.noSparseTower?.collision != null
+    finished !== null && !finished.ok && !finished.cancelled && txnCompactFacts != null
 
   /**
    * **这一趟挪塔的账**（2026-11-04）：问句带着的那份，或者结算消息带回来的那份。
@@ -1748,11 +1764,15 @@ export default function PostProcessModal({
    *   板上摆不下时，塔没动，摆一幅"现在 / 挪后"只会让人以为它挪了。
    */
   const movedRelocation: RelocationRecord | null =
-    run.question?.geo?.relocation?.to != null
-      ? run.question.geo.relocation
-      : finished?.relocation?.to != null
-        ? finished.relocation
-        : null
+    run.question?.geo?.txn?.compression === true
+      ? null
+      : txnView?.relocationRecord?.to != null && txnRecord?.compression !== true
+        ? txnView.relocationRecord
+        : run.question?.geo?.relocation?.to != null
+          ? run.question.geo.relocation
+          : finished?.relocation?.to != null
+            ? finished.relocation
+            : null
 
   /**
    * **要摆"现在 / 挪后"两幅图**：问句那一档，或者**已经挪过塔**（`auto` 档走这条）。
@@ -1760,7 +1780,7 @@ export default function PostProcessModal({
    * ★ 上一版判据是 `isRelocate`（必须"有问句"）—— 于是「自动挪塔」档永远走不到这条
    *   版式，作者看到的只有一句"已挪到 …"，看不到塔到底挪到哪（2026-11-04）。
    */
-  const showsRelocateMaps = isAskingRelocate || movedRelocation !== null
+  const showsRelocateMaps = isAskingRelocate || movedRelocation !== null || txnCompactMoved
 
   /**
    * **碰撞失败**这一屏（2026-11-04）：`E_GCODE_COLLISION_001` 那一条。
@@ -2005,9 +2025,10 @@ export default function PostProcessModal({
     lead = isAskingCompact ? (
       <div className={s.compactMapsLead} key="compactAskMaps">
         <CompactTowerBoards
-          facts={run.question.compact!.collision}
+          facts={txnCompactFacts!}
           machineType={run.facts?.presetMachine ?? null}
-          candidate={run.question.compact!.candidate ?? null}
+          candidate={txnCandidate}
+          record={txnCompactRecord}
           compact
         />
       </div>
@@ -2121,7 +2142,18 @@ export default function PostProcessModal({
        * ★ 与「每次提问」那一屏**同一套高地、同一套画法**：那一屏答完也走这里
        *   （它的 `relocation` 同样由结算消息带回），所以两种档位看到的图一模一样。
        */
-      lead = showsRelocateMaps ? (
+      lead = txnCompactMoved ? (
+        <div ref={leadBoxRef} className={s.leadSlot} key="compactLead">
+          <div className={s.compactMapsLead}>
+            <CompactTowerBoards
+              facts={txnCompactFacts!}
+              machineType={run.facts?.presetMachine ?? null}
+              candidate={txnCandidate}
+              record={txnCompactRecord}
+            />
+          </div>
+        </div>
+      ) : showsRelocateMaps ? (
         <div ref={leadBoxRef} className={s.leadSlot} key="relocateLead">
           <RelocateMaps
             record={movedRelocation}
@@ -2168,18 +2200,18 @@ export default function PostProcessModal({
        * ★ 没有几何（不是撞塔 / 老回执）⇒ 说明页仍是红卡，不许摆两张空板。
        */
       lead =
-        activeTab === 'note' && finished.noSparseTower?.collision != null ? (
+        activeTab === 'note' && txnCompactFacts != null ? (
           <div ref={leadBoxRef} className={s.leadSlot} key="leadCompactMaps">
             <div className={s.compactMapsLead}>
               <CompactTowerBoards
-                facts={finished.noSparseTower.collision}
+                facts={txnCompactFacts}
                 machineType={run.facts?.presetMachine ?? null}
-                record={finished.noSparseTower}
+                record={txnCompactRecord}
                 compact
               />
             </div>
           </div>
-        ) : activeTab === 'note' && finished.geo != null ? (
+        ) : activeTab === 'note' && (finished.geo != null || txnView?.geo != null) ? (
           <div ref={leadBoxRef} className={s.leadSlot} key="leadFailMaps">
             <RelocateMaps
               question={null}
@@ -2230,10 +2262,12 @@ export default function PostProcessModal({
   const failureNote: ReactNode = isAskingCompact && run.question !== null ? (
     <CompactTowerNote
       question={run.question}
+      txn={txnRecord}
+      record={txnCompactRecord}
       countdown={countdownText(run.question.deadlineUnixMs)}
     />
-  ) : isCompactFail && finished != null && finished.noSparseTower != null ? (
-    <CompactTowerNote record={finished.noSparseTower} />
+  ) : isCompactFail && finished != null ? (
+    <CompactTowerNote record={txnCompactRecord} txn={txnRecord} />
   ) : isAskingRelocate && run.question !== null ? (
     <RelocateNote
       question={run.question}

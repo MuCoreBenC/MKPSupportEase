@@ -1014,6 +1014,7 @@ impl HookView {
                 /* 重置收场：没有挪塔这回事，也没有越界几何 */
                 relocation: None,
                 no_sparse_tower: None,
+                tower_txn: None,
                 geo: None,
                 boundary: None,
             },
@@ -1447,6 +1448,7 @@ mod tests {
             calib_choice: None,
             relocation: None,
             no_sparse_tower: None,
+            tower_txn: None,
             geo: None,
             /* 这一条只验结论存进快照；越界几何另有一条过线判据 */
             boundary: None,

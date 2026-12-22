@@ -281,15 +281,18 @@ function axisSpanOf(facts: CompactTowerCollisionFacts, axis: OrthoAxis): [number
   const pr = printableBoxOf(facts)
   const span = axis === 'x' ? pr.xMax - pr.xMin : pr.yMax - pr.yMin
   /* 留足文字安全边：图框每边多留 ~9% 行程，标签缩小后不再贴边截断。 */
-  const pad = Math.max(14, span * 0.09)
+  const pad = Math.max(22, span * 0.12)
   return axis === 'x' ? [pr.xMin - pad, pr.xMax + pad] : [pr.yMin - pad, pr.yMax + pad]
 }
 
-/** 按估算文字宽度把标签夹在 [lo, hi] 内（中文 1em、ASCII 0.56em；fontSize 与 CSS 一致）。 */
+/** 按估算文字宽度把标签夹在 [lo, hi] 内（保守估宽：中文 1.02em、ASCII 0.66em，另加余量）。 */
 export function estimateTextWidth(text: string, fontSize: number): number {
   let w = 0
-  for (const ch of [...text]) w += ch.charCodeAt(0) > 0xff ? fontSize : fontSize * 0.56
-  return w
+  for (const ch of [...text]) {
+    if (ch === ' ') w += fontSize * 0.36
+    else w += ch.charCodeAt(0) > 0xff ? fontSize * 1.02 : fontSize * 0.66
+  }
+  return w * 1.12 + fontSize * 0.6
 }
 
 export function fitLabelX(

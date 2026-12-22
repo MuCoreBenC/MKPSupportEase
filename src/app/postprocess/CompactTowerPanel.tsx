@@ -2,7 +2,7 @@
  * **无稀疏层碰撞的说明页**（2026-12-21）—— 问句那一屏与失败那屏共用同一段文字表。
  * 两幅图在 `CompactTowerBoards`，这里只摆事实小表与倒计时（与旧 `RelocateNote` 同构）。
  */
-import type { CompactTowerRecord, PostProcessQuestion } from '../../api/contract'
+import type { CompactTowerRecord, PostProcessQuestion, TowerTxnRecord } from '../../api/contract'
 import { useT, type StringKey } from '../../i18n'
 import { headLayersOf } from '../report/compactTower'
 import s from './CompactTowerPanel.module.css'
@@ -25,16 +25,18 @@ function partKey(part: string | null | undefined): StringKey | null {
 export function CompactTowerNote({
   question,
   record,
+  txn,
   countdown,
 }: {
   question?: PostProcessQuestion | null
   record?: CompactTowerRecord | null
+  txn?: TowerTxnRecord | null
   countdown?: string | null
 }) {
   const tr = useT()
   const q = question ?? null
   const compact = q?.compact ?? null
-  const facts = compact?.collision ?? record?.collision ?? null
+  const facts = compact?.collision ?? record?.collision ?? txn?.collision?.compact ?? null
   const worst = facts?.worst ?? null
   const part = (() => {
     if (worst === null) return '—'
@@ -66,6 +68,20 @@ export function CompactTowerNote({
             <dd>
               {compact.candidate != null
                 ? `(${compact.candidate[0].toFixed(1)}, ${compact.candidate[1].toFixed(1)})`
+                : tr('compact.note.noCandidate')}
+            </dd>
+          </>
+        )}
+        {compact === null && txn?.collision != null && (
+          <>
+            <dt>{tr('compact.note.current')}</dt>
+            <dd>
+              ({txn.collision.current[0].toFixed(1)}, {txn.collision.current[1].toFixed(1)})
+            </dd>
+            <dt>{tr('compact.note.candidate')}</dt>
+            <dd>
+              {txn.collision.candidate != null
+                ? `(${txn.collision.candidate[0].toFixed(1)}, ${txn.collision.candidate[1].toFixed(1)})`
                 : tr('compact.note.noCandidate')}
             </dd>
           </>
@@ -114,6 +130,9 @@ export function CompactTowerNote({
                 : 'compact.clearance.enclosedNote',
             )}
           </p>
+          {facts.profileFamily === 'p' && (
+            <p className={s.explain}>{tr('compact.clearance.pSeriesNote')}</p>
+          )}
         </div>
       )}
       {q !== null && q.text !== '' && <p className={s.ask}>{q.text}</p>}

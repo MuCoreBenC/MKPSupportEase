@@ -368,3 +368,16 @@ OrcaSlicer 的 Extruder Clearance。
     `npm run presets -- generate --all` 重写 9 份预设与交付快照，`presets diff` 0 差异；
     `check-catalog-compat`、`check-file-truth`、`check-artifact-boundary`、`check-data-spaces` 通过；
     `presets verify` 仅提示「已生成未发布」（按约定不执行正式发布）。
+
+## 6. 统一擦料塔事务（2026-12-22）
+
+方向：擦料塔的调度、碰撞判定、挪塔候选、复检与应用收进 `postproc::tower_txn` 一条事务链；管线在 pass1 之后（`Step::Collision` 已排在 `Step::Pass1` 之后）一次完成，不再先跑旧检测再跑无稀疏层检测。
+
+- `TowerTxnRecord`（归档顶层 `towerTxn`，报告/弹窗/钩子统一读这一份）：`enabled/applied/compression/skipReason/layersTotal/layersRetained/layersSkipped/skippedTowerLayers/firstLayerZ/compactedTopZ/layers/collision/relocation`。
+- `collision`：`mode=compact`（压缩分层净空事实 `compact`）或 `mode=legacy`（原版俯视碰撞事实 `legacy`）+ `candidate/current/towerHeight/conflictCount`；`relocation` 记 `choice/from/to/movedMm/verified/before`。
+- 决策：`off` 停下；`ask` 一次询问（单回调 `TowerTxnAsk` / 问句仍用 `tower-relocation`，`geo.txn` 带统一记录）；`auto` 直接挪；候选由 `find_safe_position`（压缩）/`auto_tower_position`（非压缩）算出，挪后只用同一判据复检；通过后统一 `rebase_tower_anchors`。
+- 跳过塔片：`short_glue_skip` 层不生成塔片、不回塔擦嘴，不进入净空栅格逐层采样 / 碰撞事实，也不增加塔高；`TowerTxnRecord.skippedTowerLayers` 记录层数。
+- P 系列（P1S/P1P/P1SC/P1C/P2S）：`head_profile.rs` 归为 `family = "p"`，不依赖 3D 模型分层；`build_head_layers` 按 `max_radius` 生成**整块工具头 XY 范围**一档（前侧叠加 `front_extra`），`from_z` 固定 **20.0 mm**（`P_SERIES_CLEARANCE_MM`）；作用范围是整个热床（可打印区），任何位置模型高出压缩塔顶 20mm 即判撞（保守，避免撞顶盖）；不单独按 X 轴横杆 Y 带，X1C 仍走旧单档规则。事实新增 `profileFamily`（`"a"/"p"/""`）。
+- 图示：A 系列保留分层工具头 + X 轴横杆；P 系列隐藏横杆带、按整个热床范围画并标 20mm，说明页补 `compact.clearance.pSeriesNote` 四语。标签按保守字宽（CJK 1.02em / ASCII 0.66em + 余量）与加大图框留白定位，保证括号等尾部完整显示。
+- 前端：`src/app/report/towerTxn.ts` 统一适配 `towerTxn` 与旧 `noSparseTower`/`collision`/`relocation`；报告与后处理弹窗走同一视图，旧归档兼容。
+- 验证：`compact_tower` 21 passed（新增 P 系列整范围固定 20mm、跳过塔片无碰撞）；`pipeline_compact_tower` 17 passed；`pipeline_tower_ask` 10 passed；`pipeline` 8 passed；`hook::tests` 31 passed；`vitest run src/app/report src/app/postprocess src/api` 92 passed；`tsc -b --force`、改动文件 eslint、`check:i18n` 通过。

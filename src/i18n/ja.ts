@@ -3022,6 +3022,7 @@ export const ja: Record<StringKey, string> = {
   'compact.clearance.nozzleHeight': 'ノズル高さ',
   'compact.clearance.enclosedNote': 'P1P / P1S / X1C などの密閉機種は上蓋とツールヘッドのクリアランスが小さく、衝突と判定されやすいです。判定には G-code ヘッダーの機体実際のクリアランス値を使います。',
   'compact.clearance.layerNote': 'ツールヘッドは高さで階層化されています。ノズルに近いほど低く狭い形状です。X ガントリーはヘッダー宣言 25mm ですが、5mm の余裕を見て 20mm で判定します。数値は A1 シリーズのモデル計測値で、実機計測後にキャリブレーションします。',
+  'compact.clearance.pSeriesNote': 'P シリーズはビルドプレート全体に 20 mm のクリアランスを一律適用し、圧縮タワー頂部から 20 mm を超えるモデルは上蓋・ツールヘッドに衝突すると保守的に判定します。',
   'compact.tier.hotend': 'ホットエンド',
   'compact.tier.shroud': 'ファンシュラウド',
   'compact.tier.body': 'ツールヘッド本体',

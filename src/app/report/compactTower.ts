@@ -66,6 +66,17 @@ export function primaryToolheadLayer(layers: readonly CompactHeadLayer[]): Compa
   return best
 }
 
+/** 净空档位族：A 系列分层 / P 系列整个热床范围 / 旧单档空串。 */
+export function profileFamilyOf(
+  facts: Pick<CompactTowerCollisionFacts, 'profileFamily' | 'headLayers'> | null | undefined,
+): 'a' | 'p' | '' {
+  const raw = (facts?.profileFamily ?? '').toLowerCase()
+  if (raw === 'p' || raw === 'a') return raw
+  const layers = headLayersOf(facts)
+  if (layers.some((l) => l.id === 'range')) return 'p'
+  return layers.length > 0 ? 'a' : ''
+}
+
 /** X 轴横梁档（`id === 'beam'`）。没有返回 `null`。 */
 export function beamLayerOf(layers: readonly CompactHeadLayer[]): CompactHeadLayer | null {
   return layers.find((l) => l.id === 'beam') ?? null

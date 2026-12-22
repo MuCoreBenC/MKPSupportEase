@@ -916,6 +916,9 @@ pub struct Meta {
     /// **无稀疏层擦料塔记录**（顶层 `noSparseTower`）：开关关着 / 没走这条路 ⇒ 不写这个键。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub no_sparse_tower: Option<postprocess::postproc::compact_tower::CompactTowerRecord>,
+    /// **统一擦料塔事务记录**（压缩/非压缩碰撞、跳过无塔运动层、挪塔与复检）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tower_txn: Option<postprocess::postproc::tower_txn::TowerTxnRecord>,
     /// **模型俯视几何**（2026-10-27）：报告页擦料塔那一栏的俯视图拿它画"模型在板上
     /// 占哪一块"—— 与碰撞那一屏同一套画法、同一个来源（内核 `model_map_facts`）。
     ///
@@ -2214,6 +2217,7 @@ mod tests {
             }),
             relocation: None,
             no_sparse_tower: None,
+            tower_txn: None,
             /* 成功记录没有越界几何 */
             boundary: None,
             kernel_snapshot: None,
@@ -2472,6 +2476,7 @@ mod tests {
             boundary: None,
             relocation: None,
             no_sparse_tower: None,
+            tower_txn: None,
             kernel_snapshot: None,
             diagnostics: None,
             progress_timing: None,

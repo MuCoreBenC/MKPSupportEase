@@ -18,12 +18,13 @@ import { useT } from '../../i18n'
 import {
   headLayersOf,
   primaryToolheadLayer,
+  profileFamilyOf,
   resolveTowerLook,
   shiftOf,
   sweepRectOf,
   type LayerRect,
 } from './compactTower'
-import { rodGeometryOf, touchPointsOf } from './orthoView'
+import { fitLabelX, rodGeometryOf, touchPointsOf } from './orthoView'
 import s from './CompactTowerBoards.module.css'
 
 type Pt = [number, number]
@@ -170,22 +171,19 @@ export default function CompactTowerTopView({
   const nozzlePt = bedPt(touch.nozzle[0], touch.nozzle[1])
   const penPt = bedPt(touch.pen[0], touch.pen[1])
 
-  /* 按文字估算宽度把标签夹在热床可打印区内，避免贴边被裁掉（中文按 1em，ASCII 按 0.56em）。 */
+  /* 按统一保守估宽把标签夹在热床可打印区内，避免贴边被裁掉。 */
   const clampLabelX = (
     x: number,
     anchor: 'start' | 'middle' | 'end',
     text: string,
     fontSize = 7,
   ) => {
-    const pad = 3
+    const pad = 6
     const lo = printableRect.x + pad
     const hi = printableRect.x + printableRect.w - pad
-    let tw = 0
-    for (const ch of [...text]) tw += ch.charCodeAt(0) > 0xff ? fontSize : fontSize * 0.56
-    if (anchor === 'start') return Math.min(Math.max(x, lo), Math.max(lo, hi - tw))
-    if (anchor === 'end') return Math.max(Math.min(x, hi), Math.min(hi, lo + tw))
-    return Math.min(Math.max(x, lo + tw / 2), Math.max(lo + tw / 2, hi - tw / 2))
+    return fitLabelX(x, text, fontSize, anchor, lo, hi)
   }
+  const isPSeries = profileFamilyOf(facts) === 'p'
 
   /* 挪塔 / 建议塔位 */
   const relocDelta =
@@ -308,8 +306,8 @@ export default function CompactTowerTopView({
         })}
       </g>
 
-      {/* X 轴横杆：一根实线横杆 + 上下虚线框标出移动范围 */}
-      <g>
+      {/* X 轴横杆：A 系列/旧单档画杆与移动范围；P 系列画整个热床范围（20mm 统一净空），不单独画横杆 */}
+      {!isPSeries && <g>
         {(() => {
           const sweep = boxRect({
             xMin: rodX0,
@@ -353,7 +351,7 @@ export default function CompactTowerTopView({
             </>
           )
         })()}
-      </g>
+      </g>}
 
       {/* 模型真实轮廓（中性灰） */}
       {facts.modelPolygons.map((poly, i) => (

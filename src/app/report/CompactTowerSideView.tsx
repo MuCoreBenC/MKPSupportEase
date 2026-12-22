@@ -7,6 +7,7 @@
  */
 import type { CompactTowerCollisionFacts } from '../../api'
 import { useT } from '../../i18n'
+import { profileFamilyOf } from './compactTower'
 import {
   fallbackModelBlocks,
   fitLabelX,
@@ -69,6 +70,7 @@ export default function CompactTowerSideView({
   const offenders = offenderBlocks(facts, 'y')
   const tower = towerBlock(facts, 'y')
   const head = toolheadBlockOf(facts)
+  const isPSeries = profileFamilyOf(facts) === 'p'
   const rod = rodGeometryOf(facts, 'y')
   const bedRect = rectFor(Math.max(pr.yMin, a0), Math.min(pr.yMax, a1), z0, 0)
   const plateRect = rectFor(Math.max(pr.yMin, a0), Math.min(pr.yMax, a1), -1, 0)
@@ -88,12 +90,12 @@ export default function CompactTowerSideView({
       <rect className={s.bedSlab} x={bedRect.x} y={bedRect.y} width={bedRect.w} height={bedRect.h} rx={0.8} />
       <rect className={s.bedPlate} x={plateRect.x} y={plateRect.y} width={plateRect.w} height={plateRect.h} rx={0.5} />
 
-      {/* X 轴横杆：虚线画移动范围与杆截面 */}
-      {(() => {
+      {/* X 轴横杆：A 系列/旧单档画杆与移动范围；P 系列按整块 XY 工具头范围判 */}
+      {!isPSeries && (() => {
         const sr = rectFor(rod.sweepH[0], rod.sweepH[1], rod.sweepZ[0], rod.sweepZ[1])
         return <rect className={s.rodSweep} x={sr.x} y={sr.y} width={sr.w} height={sr.h} />
       })()}
-      {(() => {
+      {!isPSeries && (() => {
         const br = rectFor(rod.barH[0], rod.barH[1], rod.currentZ[0], rod.currentZ[1])
         return <rect className={s.rodBar} x={br.x} y={br.y} width={br.w} height={br.h} />
       })()}
@@ -136,7 +138,7 @@ export default function CompactTowerSideView({
           return (
             <text
               className={s.svgLabel}
-              x={fitLabelX((nozzleX + penX) / 2, label, 6, 'middle', 2, W - 2)}
+              x={fitLabelX((nozzleX + penX) / 2, label, 6, 'middle', 6, W - 8)}
               y={Math.max(10, pointY - 6)}
               textAnchor="middle"
             >
@@ -154,8 +156,8 @@ export default function CompactTowerSideView({
         return (
           <text
             className={s.svgLabel}
-            x={fitLabelX(sx(tower.h1), label, 6, 'end', 2, W - 2)}
-            y={Math.max(9, sy(tower.z1) - 3)}
+            x={fitLabelX(sx(tower.h1), label, 6, 'end', 6, W - 8)}
+            y={Math.max(11, sy(tower.z1) - 3)}
             textAnchor="end"
           >
             {label}
@@ -168,21 +170,21 @@ export default function CompactTowerSideView({
         return (
           <text
             className={s.svgLabel}
-            x={fitLabelX(midX, label, 6, 'middle', 2, W - 2)}
-            y={Math.max(9, sy(nozzleZ + head.topZ) - 3)}
+            x={fitLabelX(midX, label, 6, 'middle', 6, W - 8)}
+            y={Math.max(11, sy(nozzleZ + head.topZ) - 3)}
             textAnchor="middle"
           >
             {label}
           </text>
         )
       })()}
-      {(() => {
+      {!isPSeries && (() => {
         const label = tr('compact.ortho.rodLabel')
         return (
           <text
             className={s.svgLabelRod}
-            x={fitLabelX(4, label, 6, 'start', 2, W - 2)}
-            y={Math.max(9, sy(rod.currentZ[1]) - 3)}
+            x={fitLabelX(8, label, 6, 'start', 6, W - 8)}
+            y={Math.max(11, sy(rod.currentZ[1]) - 3)}
             textAnchor="start"
           >
             {label}
@@ -197,8 +199,8 @@ export default function CompactTowerSideView({
         return (
           <text
             className={s.svgLabelHit}
-            x={fitLabelX(W - 2, label, 6, 'end', 2, W - 2)}
-            y={Math.max(10, sy(nozzleZ + (facts.worst?.maxRise ?? 0)) + 8)}
+            x={fitLabelX(W - 8, label, 6, 'end', 6, W - 8)}
+            y={Math.max(11, sy(nozzleZ + (facts.worst?.maxRise ?? 0)) + 8)}
             textAnchor="end"
           >
             {label}
@@ -210,7 +212,7 @@ export default function CompactTowerSideView({
         return (
           <text
             className={s.svgLabel}
-            x={fitLabelX(2, label, 6, 'start', 2, W - 2)}
+            x={fitLabelX(6, label, 6, 'start', 6, W - 8)}
             y={10}
             textAnchor="start"
           >

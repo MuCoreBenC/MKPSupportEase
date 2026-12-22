@@ -3028,6 +3028,7 @@ export const en: Record<StringKey, string> = {
   'compact.clearance.nozzleHeight': 'Nozzle height',
   'compact.clearance.enclosedNote': 'Enclosed machines such as P1P / P1S / X1C have smaller top-cover and toolhead clearance and trigger collision checks more easily; the check reads the actual clearances from the G-code header.',
   'compact.clearance.layerNote': 'The toolhead is tiered by height: the closer to the nozzle, the lower and narrower the part. The X gantry is declared 25 mm but judged at 20 mm for a 5 mm tolerance margin. Values are measured from the A1 series model and will be calibrated by real-machine measurements.',
+  'compact.clearance.pSeriesNote': 'P series judges a uniform 20 mm clearance over the whole build plate: any model more than 20 mm above the compacted tower top is treated as hitting the top cover/toolhead, as a conservative rule.',
   'compact.tier.hotend': 'Hotend',
   'compact.tier.shroud': 'Fan shroud',
   'compact.tier.body': 'Toolhead body',

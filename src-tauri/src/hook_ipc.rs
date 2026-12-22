@@ -197,6 +197,9 @@ pub struct RelocateGeoPayload {
     pub candidate: Option<[f64; 2]>,
     /// 现在塔的左下角（`wiper_x` / `wiper_y`）
     pub current: [f64; 2],
+    /// 统一擦料塔事务记录（压缩/非压缩单一记录，界面按它画图与说明）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub txn: Option<postprocess::postproc::tower_txn::TowerTxnRecord>,
 }
 
 /* ---------- 问句的稳定串（钩子与界面两边都认这几个字面量） ---------- */
@@ -367,6 +370,9 @@ pub struct FinishedPayload {
     /// **无稀疏层这一趟的记录**（成功 / 失败都带；开关关着 / 没走到 = `None`）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub no_sparse_tower: Option<postprocess::postproc::compact_tower::CompactTowerRecord>,
+    /// **统一擦料塔事务记录**（压缩/非压缩碰撞、挪塔、复检）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tower_txn: Option<postprocess::postproc::tower_txn::TowerTxnRecord>,
 }
 
 /// **结果读数** —— 成功那一趟的几格读数（界面「结果 · 成功」要摆的）。
@@ -1336,6 +1342,7 @@ mod tests {
                 calib_choice: None,
                 relocation: None,
                 no_sparse_tower: None,
+                tower_txn: None,
                 geo: None,
                 boundary: None,
             })),
@@ -1354,6 +1361,7 @@ mod tests {
                 calib_choice: None,
                 relocation: None,
                 no_sparse_tower: None,
+                tower_txn: None,
                 geo: None,
                 boundary: Some(crate::archive::BoundaryRecord {
                     limit: postprocess::postproc::disk::collision::Box4 {
@@ -1457,6 +1465,7 @@ mod tests {
             calib_choice: None,
             relocation: None,
             no_sparse_tower: None,
+            tower_txn: None,
             geo: None,
             boundary: None,
         })));

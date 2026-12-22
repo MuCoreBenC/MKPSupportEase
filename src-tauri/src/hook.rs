@@ -65,7 +65,10 @@ use postprocess::diag::{messages, CancelToken, PostprocError};
 use postprocess::ir::TowerRelocateModeIr;
 use postprocess::pipeline::{self, IrProcessRequest, NoProgress, ProgressEvent, ProgressSink};
 use postprocess::postproc::calibration;
-use postprocess::postproc::disk::{CollisionFacts, TowerAsk, TowerAskOutcome};
+use postprocess::postproc::disk::CollisionFacts;
+use postprocess::postproc::tower_txn::{
+    record_for_legacy_facts, TowerTxnAsk, TowerTxnAskOutcome, TowerTxnRecord, TowerTxnRelocation,
+};
 
 use crate::runtime::app_state::TowerRelocateMode;
 
@@ -656,6 +659,8 @@ pub struct Outcome {
     pub relocation: Option<crate::archive::RelocationRecord>,
     /// 无稀疏层这一趟的记录（开关关着 / 没走这条路 = `None`）。
     pub no_sparse_tower: Option<postprocess::postproc::compact_tower::CompactTowerRecord>,
+    /// 统一擦料塔事务记录。
+    pub tower_txn: Option<TowerTxnRecord>,
 }
 
 /// 一条"待补全的打印时间"。
@@ -699,6 +704,36 @@ pub trait Asker {
     fn ask_debug_plan(&mut self, _question: &str) -> Option<String> {
         None
     }
+}
+
+/// 失败出口的统一事务记录（压缩记录直接转换；非压缩由碰撞事实 + 挪塔记录合成）。
+fn failure_tower_txn(
+    err: &HookError,
+    collision: Option<&CollisionFacts>,
+    relocation: Option<&crate::archive::RelocationRecord>,
+) -> Option<TowerTxnRecord> {
+    if let Some(rec) = err.no_sparse() {
+        return Some(TowerTxnRecord::from_compact(rec));
+    }
+    let facts = collision?;
+    let mut rec = record_for_legacy_facts(
+        facts.clone(),
+        relocation.and_then(|r| r.to),
+        relocation.map(|r| r.from).unwrap_or([0.0, 0.0]),
+        0.0,
+    );
+    if let Some(r) = relocation {
+        let before = rec.collision.clone();
+        rec.relocation = Some(TowerTxnRelocation {
+            choice: r.choice.clone(),
+            from: r.from,
+            to: r.to,
+            moved_mm: r.moved_mm.unwrap_or(0.0),
+            verified: r.verified,
+            before,
+        });
+    }
+    Some(rec)
 }
 
 /// 内核那三档 → 交互侧那三档（2026-11-04）。
@@ -762,67 +797,6 @@ fn compact_failure_error(
         _ => Reason::new(keys::NO_SPARSE_STOPPED),
     };
     HookError::failed(reason).with_no_sparse(record.clone())
-}
-
-/// 无稀疏层碰撞的问句通道（独立于旧 [`ChannelTowerAsk`]；记录由管线生成并随错误/结果带出）。
-struct ChannelCompactAsk<'a> {
-    client: &'a crate::hook_ipc::Client,
-    cancel: &'a CancelToken,
-}
-
-impl postprocess::postproc::compact_tower::CompactTowerAsk for ChannelCompactAsk<'_> {
-    fn ask(
-        &mut self,
-        facts: &postprocess::postproc::compact_tower::CompactTowerCollisionFacts,
-        candidate: Option<[f64; 2]>,
-        current: [f64; 2],
-    ) -> postprocess::postproc::compact_tower::CompactTowerAskOutcome {
-        use crate::hook_ipc::{
-            QuestionChoice, CHOICE_MODEL, CHOICE_RELOCATE, CHOICE_STOP, QKIND_NO_SPARSE_TOWER,
-        };
-        use postprocess::postproc::compact_tower::CompactTowerAskOutcome;
-        let mut choices = Vec::new();
-        if candidate.is_some() {
-            choices.push(QuestionChoice {
-                id: CHOICE_RELOCATE.to_owned(),
-                label: Reason::new(keys::CHOICE_TOWER_RELOCATE).text(),
-                hint: Some(Reason::new(keys::CHOICE_TOWER_RELOCATE_HINT).text()),
-                accent: true,
-            });
-        }
-        choices.push(QuestionChoice {
-            id: CHOICE_MODEL.to_owned(),
-            label: Reason::new(keys::CHOICE_TOWER_MODEL).text(),
-            hint: Some(Reason::new(keys::CHOICE_TOWER_MODEL_HINT).text()),
-            accent: false,
-        });
-        let payload = crate::hook_ipc::CompactTowerQuestionPayload {
-            collision: facts.clone(),
-            candidate,
-            current,
-        };
-        let question = Reason::new(keys::NO_SPARSE_QUESTION).text();
-        let answer = self.client.ask_with_compact(
-            QKIND_NO_SPARSE_TOWER,
-            &question,
-            choices,
-            CHOICE_STOP,
-            Some(payload),
-        );
-        if self.cancel.is_cancelled() {
-            return CompactTowerAskOutcome::Cancelled;
-        }
-        let relocated = answer.as_deref() == Some(CHOICE_RELOCATE) && candidate.is_some();
-        if relocated {
-            if let Some(pos) = candidate {
-                return CompactTowerAskOutcome::Moved(pos);
-            }
-        }
-        match answer {
-            None => CompactTowerAskOutcome::TimedOut,
-            Some(_) => CompactTowerAskOutcome::Declined,
-        }
-    }
 }
 
 /// 机型不匹配时怎么处置。
@@ -1633,21 +1607,7 @@ pub fn run(
         }
     }
 
-    /*
-     * **无稀疏层的问句通道**（与旧撞塔并列，互不替代）：开关开着且 `ask` 档会在
-     * pass1 之后、pass2 之前问；`auto`/`off` 档管线不调 `ask`。
-     */
-    let mut compact_ask = if ir.tower.no_sparse_layers {
-        ui.client()
-            .map(|client| ChannelCompactAsk { client, cancel })
-    } else {
-        None
-    };
-    let ask: Option<&mut dyn TowerAsk> = tower_ask.as_mut().map(|a| a as &mut dyn TowerAsk);
-    let compact_ask_dyn: Option<&mut dyn postprocess::postproc::compact_tower::CompactTowerAsk> =
-        compact_ask
-            .as_mut()
-            .map(|a| a as &mut dyn postprocess::postproc::compact_tower::CompactTowerAsk);
+    let ask: Option<&mut dyn TowerTxnAsk> = tower_ask.as_mut().map(|a| a as &mut dyn TowerTxnAsk);
     /*
      * 模型俯视几何**在 IR 被搬进管线之前**算好（2026-10-27）：管线按值收 IR，
      * 搬走之后就再也借不到了。成功那趟另有一份（取自 IR 终态），这里这份只给
@@ -1695,7 +1655,7 @@ pub fn run(
         }
     });
     let outcome = if defer_print_time {
-        pipeline::process_with_ir_deferred_print_time_with_tower_asks(
+        pipeline::process_with_ir_deferred_print_time_with_tower_txn(
             IrProcessRequest {
                 gcode_path: job.gcode.clone(),
                 ir,
@@ -1709,12 +1669,11 @@ pub fn run(
                 trace: trace_config.clone(),
             },
             ask,
-            compact_ask_dyn,
             &mut steps,
             cancel,
         )
     } else {
-        pipeline::process_with_ir_with_tower_asks(
+        pipeline::process_with_ir_with_tower_txn(
             IrProcessRequest {
                 gcode_path: job.gcode.clone(),
                 ir,
@@ -1728,7 +1687,6 @@ pub fn run(
                 trace: trace_config.clone(),
             },
             ask,
-            compact_ask_dyn,
             &mut tracked_steps,
             cancel,
         )
@@ -1839,6 +1797,7 @@ pub fn run(
      * 它就是界面「结果 · 成功」那几格，值全取自内核产物，见 `result_facts` */
     let result = result_facts(&done);
     let no_sparse_tower = done.no_sparse_tower.clone();
+    let tower_txn = done.tower_txn.clone();
 
     let mut warnings = done.warnings;
     warnings.extend(archive_warnings);
@@ -1888,6 +1847,7 @@ pub fn run(
         calib_choice,
         relocation,
         no_sparse_tower,
+        tower_txn,
     })
 }
 
@@ -2242,6 +2202,7 @@ fn archive_success(
         /* 挪过塔就记一笔（成功那趟也可能挪过 —— 那正是"挪完复检通过"） */
         relocation: relocation.cloned(),
         no_sparse_tower: done.no_sparse_tower.clone(),
+        tower_txn: done.tower_txn.clone(),
         kernel_snapshot: Some(kernel_snapshot),
         diagnostics: Some(diagnostics),
         progress_timing,
@@ -2478,6 +2439,7 @@ fn archive_failure(
             }
         }
     }
+    let tower_txn = failure_tower_txn(err, collision.as_ref(), relocation);
     let meta = Meta {
         schema_version: Meta::SCHEMA_VERSION,
         started_at: crate::archive::display_stamp(started_at),
@@ -2539,6 +2501,7 @@ fn archive_failure(
         boundary: err.boundary().cloned(),
         relocation: relocation.cloned(),
         no_sparse_tower: err.no_sparse().cloned(),
+        tower_txn,
         kernel_snapshot: Some(kernel_snapshot),
         diagnostics: Some(diagnostics),
         progress_timing,
@@ -3275,25 +3238,23 @@ impl ChannelTowerAsk<'_> {
     }
 }
 
-impl TowerAsk for ChannelTowerAsk<'_> {
+impl TowerTxnAsk for ChannelTowerAsk<'_> {
     fn ask(
         &mut self,
-        facts: &CollisionFacts,
+        record: &TowerTxnRecord,
         candidate: Option<[f64; 2]>,
         current: [f64; 2],
         tower_height_mm: f64,
-    ) -> TowerAskOutcome {
+    ) -> TowerTxnAskOutcome {
         use crate::hook_ipc::{
             QuestionChoice, CHOICE_MODEL, CHOICE_RELOCATE, CHOICE_STOP, QKIND_TOWER_RELOCATION,
         };
-        /*
-         * **开（auto）档不问话**（2026-11-04 作者：「真正的开是直接替用户确认了直接移动塔
-         * 的位置」）—— 候选位置就是答案，连问句都不往界面上推。板上一处都摆不下时
-         * 才落到 `Declined`（"挪不动"，外层按 `W_COLLISION_RELOCATE_003` 收场）。
-         *
-         * ★ 记账照旧：`choice = "relocate"` ⇒ 归档里那笔"塔被挪过"与点按钮那一趟同构，
-         *   成功句也走 `N_COLLISION_RELOCATE_001`（用户下次打开记录能看见挪了多少）。
-         */
+        use TowerTxnAskOutcome as Out;
+        let legacy_facts = record.collision.as_ref().and_then(|c| c.legacy.clone());
+        let conflict_count = legacy_facts
+            .as_ref()
+            .map(|f| f.conflict_count)
+            .unwrap_or(record.collision.as_ref().map_or(0, |c| c.conflict_count));
         if self.mode == TowerRelocateMode::Auto {
             let relocated = candidate;
             self.record = Some(crate::archive::RelocationRecord {
@@ -3307,19 +3268,22 @@ impl TowerAsk for ChannelTowerAsk<'_> {
                 to: relocated,
                 moved_mm: relocated
                     .map(|p| ((p[0] - current[0]).powi(2) + (p[1] - current[1]).powi(2)).sqrt()),
-                before_conflict_count: facts.conflict_count,
+                before_conflict_count: conflict_count,
                 after_conflict_count: None,
                 verified: None,
                 tower_height_mm,
-                before: Some(facts.clone()),
+                before: legacy_facts.clone(),
             });
             return match relocated {
-                Some(pos) => TowerAskOutcome::Moved(pos),
-                None => TowerAskOutcome::Declined,
+                Some(pos) => Out::Moved(pos),
+                None => Out::Declined,
             };
         }
-
-        /* 摆得下才给"自动挪塔"这颗按钮；摆不下 ⇒ 只给"自己去挪模型" */
+        let compression = record.compression
+            || record
+                .collision
+                .as_ref()
+                .is_some_and(|c| c.mode == "compact");
         let mut choices = Vec::new();
         if candidate.is_some() {
             choices.push(QuestionChoice {
@@ -3335,13 +3299,23 @@ impl TowerAsk for ChannelTowerAsk<'_> {
             hint: Some(Reason::new(keys::CHOICE_TOWER_MODEL_HINT).text()),
             accent: false,
         });
+        let question = if compression {
+            Reason::new(keys::NO_SPARSE_QUESTION).text()
+        } else {
+            Reason::new(
+                legacy_facts
+                    .as_ref()
+                    .map(tower_relocation_question_key)
+                    .unwrap_or(keys::TOWER_RELOCATION_QUESTION),
+            )
+            .text()
+        };
         let geo = crate::hook_ipc::RelocateGeoPayload {
-            collision: Some(facts.clone()),
+            collision: legacy_facts.clone(),
             candidate,
             current,
+            txn: Some(record.clone()),
         };
-        /* 问句按真实碰撞原因分档；点数和倒计时由界面上那两行单独说。 */
-        let question = Reason::new(tower_relocation_question_key(facts)).text();
         let answer = self.client.ask_with_geo(
             QKIND_TOWER_RELOCATION,
             &question,
@@ -3349,15 +3323,9 @@ impl TowerAsk for ChannelTowerAsk<'_> {
             CHOICE_STOP,
             Some(geo),
         );
-        /*
-         * ★ **取消与超时必须分开**（作者 2026-10-18）：`ask_with_geo` 两种情形都返回
-         * `None`，但按了停止是"这一趟被用户掐掉"，超时是"没人答"——后者照样按碰撞收场，
-         * 前者要变成 `Cancelled`（归档不得记成成功）。
-         */
         if self.cancel.is_cancelled() {
-            return TowerAskOutcome::Cancelled;
+            return Out::Cancelled;
         }
-
         let unavailable = candidate.is_none();
         let relocated = answer.as_deref() == Some(CHOICE_RELOCATE) && candidate.is_some();
         let choice = if unavailable {
@@ -3376,23 +3344,27 @@ impl TowerAsk for ChannelTowerAsk<'_> {
             to,
             moved_mm: to
                 .map(|p| ((p[0] - current[0]).powi(2) + (p[1] - current[1]).powi(2)).sqrt()),
-            before_conflict_count: facts.conflict_count,
+            before_conflict_count: conflict_count,
             after_conflict_count: None,
             verified: None,
             tower_height_mm,
-            before: Some(facts.clone()),
+            before: legacy_facts,
         });
-        match to {
-            Some(pos) => TowerAskOutcome::Moved(pos),
-            None => TowerAskOutcome::Declined,
+        match (answer, to) {
+            (None, _) => Out::TimedOut,
+            (Some(_), Some(pos)) => Out::Moved(pos),
+            (Some(_), None) => Out::Declined,
         }
     }
 
-    /// 复检回告：内核拿改完之后的 IR 又跑了一遍检测。判据在内核，这里只记账。
-    fn verified(&mut self, after: Option<&CollisionFacts>) {
+    fn verified(&mut self, after: Option<&TowerTxnRecord>) {
         if let Some(record) = self.record.as_mut() {
             record.verified = Some(after.is_none());
-            record.after_conflict_count = Some(after.map_or(0, |f| f.conflict_count));
+            record.after_conflict_count = Some(
+                after
+                    .and_then(|r| r.collision.as_ref())
+                    .map_or(0, |c| c.conflict_count),
+            );
         }
     }
 }
@@ -3631,6 +3603,7 @@ fn finished_payload(
             /* 越界几何只有失败那两条边界码才有 —— 这一格恒 `null` */
             boundary: None,
             no_sparse_tower: out.no_sparse_tower.clone(),
+            tower_txn: out.tower_txn.clone(),
         },
         Err(err) => {
             /* 原因与码分家：界面把原因摆正中、码摆小字。
@@ -3684,8 +3657,10 @@ fn finished_payload(
                                 .map(|r| r.from[1])
                                 .unwrap_or(facts.tower_bbox.y_min),
                         ],
+                        txn: failure_tower_txn(err, err.collision(), stop_relocation),
                     }),
                 no_sparse_tower: err.no_sparse().cloned(),
+                tower_txn: failure_tower_txn(err, err.collision(), stop_relocation),
             }
         }
     }

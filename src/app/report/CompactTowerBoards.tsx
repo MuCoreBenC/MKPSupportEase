@@ -21,7 +21,7 @@ import ZoomLayer from '../../components/zoom/ZoomLayer'
 import { useInsideModal } from '../../components/modal/modalHeadSlot'
 import { useMachinePlate } from './plateWorld'
 import { frontFrameOf, leftFrameOf } from './orthoView'
-import { partKey, shiftOf } from './compactTower'
+import { partKey, profileFamilyOf, shiftOf } from './compactTower'
 import CompactTowerTopView from './CompactTowerTopView'
 import CompactTowerFrontView from './CompactTowerFrontView'
 import CompactTowerSideView from './CompactTowerSideView'
@@ -147,6 +147,7 @@ export default function CompactTowerBoards({
     return k === null ? worst.part : tr(k)
   })()
 
+  const isPSeries = profileFamilyOf(facts) === 'p'
   const offsetExtra = facts.clearance?.frontExtra ?? 0
   const topLegend = (
     <ul className={s.legend}>
@@ -154,10 +155,12 @@ export default function CompactTowerBoards({
         <i className={`${s.sw} ${s.swTower}`} aria-hidden="true" />
         {tr('compact.top.tower')}
       </li>
-      <li>
-        <i className={`${s.sw} ${s.swRod}`} aria-hidden="true" />
-        {tr('compact.top.legendBeam')}
-      </li>
+      {!isPSeries && (
+        <li>
+          <i className={`${s.sw} ${s.swRod}`} aria-hidden="true" />
+          {tr('compact.top.legendBeam')}
+        </li>
+      )}
       <li>
         <i className={`${s.sw} ${s.swBodyRing}`} aria-hidden="true" />
         {tr('compact.top.legendHead')}
@@ -201,10 +204,12 @@ export default function CompactTowerBoards({
         <i className={`${s.sw} ${s.swHead}`} aria-hidden="true" />
         {tr('compact.legend.head')}
       </li>
-      <li>
-        <i className={`${s.sw} ${s.swRod}`} aria-hidden="true" />
-        {tr('compact.legend.rod')}
-      </li>
+      {!isPSeries && (
+        <li>
+          <i className={`${s.sw} ${s.swRod}`} aria-hidden="true" />
+          {tr('compact.legend.rod')}
+        </li>
+      )}
       <li>
         <i className={`${s.sw} ${s.swTower}`} aria-hidden="true" />
         {tr('compact.legend.tower')}
