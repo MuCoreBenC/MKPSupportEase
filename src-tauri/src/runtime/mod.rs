@@ -124,6 +124,8 @@ pub mod release_context;
 /// **软件发布信息**（`release.json`）：「有没有新版本的 SupportEase」这条链的信息源。
 /// 与预设数据（catalog）**两条链**——不进 catalog / manifest，不参与发布闸（作者定死）。
 pub mod release_info;
+/// **发布清单验签**：编译期公钥验每平台清单的原始字节签名。
+pub mod release_signature;
 /// **备注覆盖账**（客户端副标题）：用户改过的备注记在这一本 —— 「更新不覆盖、
 /// 删了重下才回到工作台那句」靠它兑现
 pub mod remarks;

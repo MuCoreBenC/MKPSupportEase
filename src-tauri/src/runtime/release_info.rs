@@ -256,6 +256,25 @@ pub fn parse(bytes: &[u8]) -> Result<ReleaseInfo, AppError> {
     Ok(info)
 }
 
+/// **先验签、再解析**的唯一入口（客户端所有取清单路径都走它）。
+///
+/// 验签针对**原始字节**：先验过再由 [`parse`] 解析同一份字节，绝不重序列化。
+/// 签名缺失 / 格式坏 / 不匹配一律如实报错，不静默当「已是最新」，也不重试运输层。
+pub fn parse_verified(bytes: &[u8], signature_b64: &str) -> Result<ReleaseInfo, AppError> {
+    super::release_signature::verify_manifest(bytes, signature_b64)?;
+    parse(bytes)
+}
+
+/// 资产文件名是否带清单里的版本号（二道防线）。
+///
+/// 与发版侧防错脚本同一口径：清单说 0.9.4，资产名里含 `0.9.4` 才允许装；
+/// 堵住「version 升了但 url 仍指旧包」的反复重装循环（客户端运行时本来无
+/// 「你给我的其实是旧版」判断依据，这里借文件名把两者绑在一起）。
+pub fn asset_version_matches(name: &str, version: &str) -> bool {
+    let v = version.trim();
+    !v.is_empty() && name.contains(v)
+}
+
 /// 「当前这一台机器该不该提示更新」的**纯判定** —— 给界面用的结果形状。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SoftwareUpdate {
@@ -578,6 +597,15 @@ mod tests {
     }
 
     use super::*;
+
+    /// 资产名与清单版本绑定（二道防线）：旧包配新版本要被认出
+    #[test]
+    fn asset_version_matches_guards_against_old_installers() {
+        assert!(asset_version_matches("SupportEase_0.9.4_aarch64.app.zip", "0.9.4"));
+        assert!(asset_version_matches("SupportEase_0.9.4_x64-setup.exe", "0.9.4"));
+        assert!(!asset_version_matches("SupportEase_0.9.3_x64-setup.exe", "0.9.4"));
+        assert!(!asset_version_matches("anything", ""));
+    }
 
     #[test]
     fn parses_a_well_formed_release() {

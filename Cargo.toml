@@ -74,6 +74,11 @@ serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 toml = "0.8"
 
 sha2 = "0.10"
+# 软件发布清单的非对称签名校验（编译期公钥验签 + 发布侧私钥签发）。
+# 纯 Rust、无系统依赖，macOS / Windows CI 行为一致；2.1 的 rust-version 1.60 低于
+# 本仓下限，base64 0.22 已在依赖树里（不新增第二档版本）。
+ed25519-dalek = "2"
+base64 = "0.22"
 # 3MF 模型名的次选来源要从 `.gcode.3mf`（zip）里读一个条目的文本
 # （`Metadata/slice_info.config`，见 `crates/postprocess/src/gcode/model_name.rs`）。
 #

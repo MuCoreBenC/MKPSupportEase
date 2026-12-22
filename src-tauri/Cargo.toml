@@ -173,6 +173,9 @@ sysinfo = { version = "0.33", default-features = false, features = ["system"], o
 # 指纹（`presetdata::resolve::Layers::fingerprint`）与预设体摘要都要它。
 # 它本来就在依赖图里（tauri-codegen 在编译期用它），所以这里的成本是零。
 sha2.workspace = true
+# 软件发布清单的 Ed25519 验签（客户端）与签发（工作台发布链）共用的密码学依赖。
+ed25519-dalek.workspace = true
+base64.workspace = true
 # 内核源码快照解包（`kernel_snapshot::decode`，只读诊断/测试）与 build.rs 压缩同一条依赖；
 # 本来就在依赖树里（`crates/postprocess` 已直连），不新增包。
 flate2.workspace = true

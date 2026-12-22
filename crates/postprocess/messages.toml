@@ -4357,6 +4357,48 @@ text_en = "The download finished but renaming it failed"
 text_zh_tw = "下載完成但改名失敗"
 text_ja = "ダウンロード完了後に改名できませんでした"
 
+["ui.runtime.updater.492"]
+code = "E_UPDATE_NO_PLATFORM_RELEASE_001"
+text = "当前平台暂无发布信息"
+text_en = "No release information is available for this platform"
+text_zh_tw = "目前平台暫無發布資訊"
+text_ja = "このプラットフォームのリリース情報はまだありません"
+
+["ui.runtime.updater.493"]
+code = "E_UPDATE_SIG_MISSING_001"
+text = "更新信息缺少签名，未采用"
+text_en = "The update information has no signature and was not used"
+text_zh_tw = "更新資訊缺少簽章，未採用"
+text_ja = "更新情報に署名がないため採用しませんでした"
+
+["ui.runtime.updater.494"]
+code = "E_UPDATE_SIG_INVALID_001"
+text = "更新信息校验失败：签名不匹配，未采用"
+text_en = "Update information verification failed: the signature does not match and was not used"
+text_zh_tw = "更新資訊校驗失敗：簽章不符，未採用"
+text_ja = "更新情報の検証に失敗しました：署名が一致しないため採用しませんでした"
+
+["ui.runtime.updater.495"]
+code = "E_UPDATE_SIG_MALFORMED_001"
+text = "更新信息的签名格式不对，未采用"
+text_en = "The update information signature is malformed and was not used"
+text_zh_tw = "更新資訊的簽章格式不對，未採用"
+text_ja = "更新情報の署名形式が正しくないため採用しませんでした"
+
+["ui.runtime.updater.496"]
+code = "E_UPDATE_SHA_MISSING_001"
+text = "这一版没有校验和，不装"
+text_en = "This release has no checksum and will not be installed"
+text_zh_tw = "這一版沒有校驗和，不裝"
+text_ja = "このリリースにはチェックサムがないためインストールしません"
+
+["ui.runtime.updater.497"]
+code = "E_UPDATE_ASSET_VERSION_MISMATCH_001"
+text = "安装包版本与发布信息不符，不装"
+text_en = "The installer version does not match the release information and will not be installed"
+text_zh_tw = "安裝包版本與發布資訊不符，不裝"
+text_ja = "インストーラーのバージョンがリリース情報と一致しないためインストールしません"
+
 # ── 校准页那几张模型卡（`src-tauri/src/ipc/mod.rs` 的 `MODEL_DEFS`）──────────────
 # 名称与说明直接显示在校准页；这三张卡是预设的一部分，不是日志。
 

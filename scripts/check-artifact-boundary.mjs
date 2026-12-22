@@ -67,7 +67,12 @@ const isForbidden = (p) =>
     ? { prefix: p, why: '编辑器 / 系统的残留文件' }
     : null)
 
-const RELEASE_MANIFESTS = [`${DELIVERY}/release.json`, `${DELIVERY}/release-preview.json`]
+const RELEASE_MANIFESTS = [
+  `${DELIVERY}/release.json`,
+  `${DELIVERY}/release-preview.json`,
+  `${DELIVERY}/release-windows.json`,
+  `${DELIVERY}/release-windows-preview.json`,
+]
 const isReleaseManifest = (p) => RELEASE_MANIFESTS.includes(p)
 const isDelivery = (p) =>
   (p === DELIVERY || p.startsWith(`${DELIVERY}/`)) && !isReleaseManifest(p)

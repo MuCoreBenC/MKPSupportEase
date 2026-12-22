@@ -320,7 +320,14 @@ pub fn fill_snapshot(
         snap.github_staging_draft = true;
     }
 
-    snap.main = super::manifest::published_info(git.repo(), channel, base_ref)?;
+    snap.main_by_platform.clear();
+    for p in super::platforms::PLATFORMS {
+        if let Some(info) =
+            super::manifest::published_info(git.repo(), channel, p.id, base_ref)?
+        {
+            snap.main_by_platform.insert((*p).id.to_owned(), info);
+        }
+    }
     Ok(())
 }
 

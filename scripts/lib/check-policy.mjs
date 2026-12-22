@@ -159,6 +159,8 @@ const DATA_CHECKS = [
   { id: 'data-spaces', label: '交付空间结构', cmd: 'node', args: ['scripts/check-data-spaces.mjs'] },
   { id: 'catalog-compat', label: '交付 catalog 兼容', cmd: 'node', args: ['scripts/check-catalog-compat.mjs'] },
   { id: 'release-source', label: '发布来源地址', cmd: 'node', args: ['scripts/check-release-source.mjs'] },
+  // 发版清单防错：版本单一真源 / 产物名含版本 / 资产名与 URL 同源 / .sig 形状
+  { id: 'release-manifest', label: '发版清单防错', cmd: 'node', args: ['scripts/check-release-manifest.mjs'] },
 ]
 
 function cloneStep(s, patch = {}) {

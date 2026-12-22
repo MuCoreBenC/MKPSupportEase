@@ -21,6 +21,8 @@ const FIRST_GITEE_RELEASE = [0, 0, 6];
 const FILES = [
   ['release.json', new URL('../preset-data/production/delivery/release.json', import.meta.url)],
   ['release-preview.json', new URL('../preset-data/production/delivery/release-preview.json', import.meta.url)],
+  ['release-windows.json', new URL('../preset-data/production/delivery/release-windows.json', import.meta.url)],
+  ['release-windows-preview.json', new URL('../preset-data/production/delivery/release-windows-preview.json', import.meta.url)],
 ];
 
 const versionAtLeastFirstGitee = (v) => {

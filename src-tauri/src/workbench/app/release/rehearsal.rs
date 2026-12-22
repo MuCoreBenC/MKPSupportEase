@@ -33,6 +33,14 @@ use crate::workbench::app::platform::Hosting as _;
 
 const VERSION: &str = "0.0.16";
 
+/// 演练用的**测试专用**私钥 seed（绝不是真发布密钥 —— 真私钥只在发布机/CI 环境变量）。
+/// 这里只为让假远端跑完整条签发链；所有演练都用同一个值，无并行竞态。
+const TEST_SIGNING_KEY: &str = "WIdcrGAml8yirLDOmtvuEWhsekZCKgruSfnsE+2RMSY=";
+
+fn enable_test_signing() {
+    std::env::set_var(super::signing::KEY_ENV, TEST_SIGNING_KEY);
+}
+
 /* ---------- 夹具 ---------- */
 
 struct Fixture {
@@ -74,6 +82,7 @@ fn target(platform: &str, url: &str) -> PublishTarget {
 impl Fixture {
     /// 建一个真 git 仓库 + 本地裸仓当 origin（`push` 不出本机）。
     fn new() -> Self {
+        enable_test_signing();
         let dir = tempfile::tempdir().expect("建临时目录");
         let root = dir.path().join("repo");
         let remote = dir.path().join("remote.git");
@@ -145,6 +154,7 @@ impl Fixture {
             dry_run: false,
             confirmed: true,
             stop_after: Some(stop),
+            platforms: None,
             only_platform: only.map(str::to_owned),
         }
     }
@@ -157,18 +167,22 @@ impl Fixture {
         sh(&self.root, &["rev-parse", "origin/main"])
     }
 
-    /// 把 main 上的清单写成这一版（模拟"清单 PR 已合并"）。
+    /// 把 main 上的清单写成这一版（模拟"清单 PR 已合并"）—— 每平台一份。
     fn put_manifest(&self, version: &str, names: &[&str]) {
-        let assets: Vec<(String, &str)> = names.iter().map(|n| (n.to_string(), *n)).collect();
-        let text = manifest(
-            version,
-            &assets.iter().map(|(a, _)| a.as_str()).collect::<Vec<_>>(),
+        let write_one = |file: &str, picks: Vec<&str>| {
+            if picks.is_empty() {
+                return;
+            }
+            let text = manifest(version, &picks);
+            write(&self.root.join("preset-data/production/delivery").join(file), &text);
+        };
+        write_one(
+            "release.json",
+            names.iter().copied().filter(|n| n.contains("aarch64")).collect(),
         );
-        write(
-            &self
-                .root
-                .join("preset-data/production/delivery/release.json"),
-            &text,
+        write_one(
+            "release-windows.json",
+            names.iter().copied().filter(|n| n.contains("x64")).collect(),
         );
         sh(&self.root, &["add", "-A"]);
         sh(&self.root, &["commit", "-q", "-m", "manifest"]);

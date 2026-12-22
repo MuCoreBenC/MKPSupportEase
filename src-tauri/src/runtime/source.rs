@@ -94,6 +94,14 @@ pub const RELEASE_FILE: &str = "release.json";
 /// 客户端不拿它去拼地址。
 pub const RELEASE_PREVIEW_FILE: &str = "release-preview.json";
 
+/// **Windows 正式版**软件发布信息的文件名（每平台独立清单）。
+/// 具体位置由 Source Manifest 的 `releaseWindows` 声明，这里只是进度名。
+pub const RELEASE_WINDOWS_FILE: &str = "release-windows.json";
+
+/// **Windows 预览版**软件发布信息的文件名。
+/// 具体位置由 Source Manifest 的 `releaseWindowsPreview` 声明，这里只是进度名。
+pub const RELEASE_WINDOWS_PREVIEW_FILE: &str = "release-windows-preview.json";
+
 /// 构建方可注入的默认地址（`MKPSE_PRESET_SOURCE`）—— **第十七刀起语义是 Bootstrap
 /// 地址**（指向 `source.json` 的文件地址）。**变量没设就再看工作台
 /// 配置**（那是 build.rs 的事，到这里时已经被合并成一个值）。
@@ -311,6 +319,47 @@ impl ResolvedSource {
             Err(_) => Ok(None),
         }
     }
+
+    /// 按**当前构建平台**选正式版软件发布清单地址（每平台独立清单）。
+    ///
+    /// - macOS 走 `release`，Windows 走 `releaseWindows`，仍由 Resolver 解析，绝不自己拼文件名。
+    /// - 声明缺失时**不回退**到别的平台（防止跨平台错配），而是报「当前平台暂无发布信息」
+    ///   （带稳定错误码），不是「已是最新」。
+    pub fn stable_release_url_for_host(&self) -> Result<String, AppError> {
+        use super::release_info::host_platform;
+        let r = match host_platform() {
+            "macos" => ResourceRef::Release,
+            "windows" => ResourceRef::ReleaseWindows,
+            _ => return Err(no_platform_release()),
+        };
+        self.resolver
+            .resolve(r)
+            .ok()
+            .and_then(|a| a.remote().map(str::to_owned))
+            .ok_or_else(no_platform_release)
+    }
+
+    /// 按**当前构建平台**选预览版软件发布清单地址。
+    /// 缺声明 = `Ok(None)`（预览通道是可选能力，不是错误）。
+    pub fn preview_release_url_for_host(&self) -> Result<Option<String>, AppError> {
+        use super::release_info::host_platform;
+        let r = match host_platform() {
+            "macos" => ResourceRef::ReleasePreview,
+            "windows" => ResourceRef::ReleaseWindowsPreview,
+            _ => return Ok(None),
+        };
+        Ok(self
+            .resolver
+            .resolve(r)
+            .ok()
+            .and_then(|a| a.remote().map(str::to_owned)))
+    }
+}
+
+/// 「当前平台暂无发布信息」—— 声明缺失时如实报错，带稳定错误码，不冒充「已是最新」。
+fn no_platform_release() -> AppError {
+    AppError::not_found(messages::text("ui.runtime.updater.492", &[]))
+        .with_message_code(messages::code_of("ui.runtime.updater.492").unwrap_or_default())
 }
 
 /// 设置文件的落点：迁移前是 `<appDataDir>/run/preset-source.json`（旧档读取器用）。

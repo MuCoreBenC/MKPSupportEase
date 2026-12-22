@@ -75,6 +75,13 @@ pub struct SourceManifest {
     /// 老客户端的二进制里也根本没有解析分支 —— 它们永远不会发起这次请求，
     /// 结构上就不会被预览版打扰。未声明 = 这个交付面不提供预览通道。
     pub release_preview: Option<String>,
+    /// **Windows 正式版发布信息**相对引用（每平台独立清单，可选格，加字段不升号）。
+    ///
+    /// macOS 端沿用 `release`；Windows 端只读这一格，缺它 = 当前平台暂无发布信息，
+    /// 绝不回退到 `release`（防止跨平台错配）。`sourceSchema` 仍为 2。
+    pub release_windows: Option<String>,
+    /// **Windows 预览版发布信息**相对引用（可选格，缺 = 该平台无预览通道）。
+    pub release_windows_preview: Option<String>,
     /// 目录类 JSON 的目录相对引用；未声明 = 客户端暂不读
     pub content: Option<String>,
     /// **全局锚点规则**：`catalog.files[].path` 的锚。只认 `"."`（交付根自己）
@@ -97,6 +104,10 @@ impl SourceManifest {
             release: Option<String>,
             #[serde(default)]
             release_preview: Option<String>,
+            #[serde(default)]
+            release_windows: Option<String>,
+            #[serde(default)]
+            release_windows_preview: Option<String>,
             #[serde(default)]
             content: Option<String>,
             files_root: String,
@@ -125,6 +136,8 @@ impl SourceManifest {
             ("manifest", &raw.manifest),
             ("release", &raw.release),
             ("releasePreview", &raw.release_preview),
+            ("releaseWindows", &raw.release_windows),
+            ("releaseWindowsPreview", &raw.release_windows_preview),
             ("content", &raw.content),
         ] {
             if let Some(rel) = opt {
@@ -143,6 +156,8 @@ impl SourceManifest {
             manifest: raw.manifest,
             release: raw.release,
             release_preview: raw.release_preview,
+            release_windows: raw.release_windows,
+            release_windows_preview: raw.release_windows_preview,
             content: raw.content,
             files_root: raw.files_root,
         })
@@ -175,10 +190,14 @@ pub enum ResourceRef<'a> {
     Catalog,
     /// 发布账本（manifest.json）
     Manifest,
-    /// 正式版软件发布信息（release.json）—— 自动通知只读这一份
+    /// 正式版软件发布信息（macOS 的 release.json）—— 自动通知只读这一份
     Release,
     /// 预览版软件发布信息（release-preview.json）—— **只在用户主动检查时**读
     ReleasePreview,
+    /// Windows 正式版软件发布信息（release-windows.json）
+    ReleaseWindows,
+    /// Windows 预览版软件发布信息（release-windows-preview.json）
+    ReleaseWindowsPreview,
     /// 目录类 JSON（content/ 下，如 `machine_catalog.json`）
     Content(&'a str),
     /// 一份交付文件（预设 / BBS / 图标 / 模型……全走这一支）
@@ -292,6 +311,22 @@ impl SourceResolver {
                     .release_preview
                     .as_deref()
                     .ok_or_else(undeclared("releasePreview"))?;
+                Ok(self.answer(join(&self.delivery, rel), None))
+            }
+            ResourceRef::ReleaseWindows => {
+                let rel = self
+                    .manifest
+                    .release_windows
+                    .as_deref()
+                    .ok_or_else(undeclared("releaseWindows"))?;
+                Ok(self.answer(join(&self.delivery, rel), None))
+            }
+            ResourceRef::ReleaseWindowsPreview => {
+                let rel = self
+                    .manifest
+                    .release_windows_preview
+                    .as_deref()
+                    .ok_or_else(undeclared("releaseWindowsPreview"))?;
                 Ok(self.answer(join(&self.delivery, rel), None))
             }
             ResourceRef::Content(rel) => {
@@ -765,6 +800,46 @@ mod tests {
             SourceResolver::from_bootstrap(GITHUB_DELIVERY, bad).is_err(),
             "预览声明也走同一套相对引用校验，不许跳目录"
         );
+    }
+
+    /// **每平台独立清单**：Windows 声明格按 Resolver 同一套规则解析；老档没有这两格
+    /// 时不猜默认文件名，路径穿越的坏声明照旧当场拒。
+    #[test]
+    fn windows_platform_manifests_follow_the_same_declaration_rules() {
+        let with = br#"{
+            "sourceSchema":2,"catalog":"catalog.json","release":"release.json",
+            "releaseWindows":"release-windows.json",
+            "releaseWindowsPreview":"release-windows-preview.json",
+            "filesRoot":".."
+        }"#;
+        let r = SourceResolver::from_bootstrap(GITHUB_DELIVERY, with).expect("声明了该解析得动");
+        assert_eq!(
+            r.resolve(ResourceRef::ReleaseWindows)
+                .expect("该解析得出")
+                .remote(),
+            Some("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/preset-data/production/delivery/release-windows.json")
+        );
+        assert_eq!(
+            r.resolve(ResourceRef::ReleaseWindowsPreview)
+                .expect("该解析得出")
+                .remote(),
+            Some("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/preset-data/production/delivery/release-windows-preview.json")
+        );
+
+        let old = br#"{"sourceSchema":2,"catalog":"catalog.json","release":"release.json","filesRoot":".."}"#;
+        let r = SourceResolver::from_bootstrap(GITHUB_DELIVERY, old).expect("老档照样解析得动");
+        assert!(r.manifest().release_windows.is_none());
+        assert!(r.resolve(ResourceRef::ReleaseWindows).is_err());
+
+        for bad in [
+            r#"{"sourceSchema":2,"catalog":"catalog.json","releaseWindows":"../secrets.json","filesRoot":".."}"#,
+            r#"{"sourceSchema":2,"catalog":"catalog.json","releaseWindowsPreview":"https://evil/x.json","filesRoot":".."}"#,
+        ] {
+            assert!(
+                SourceResolver::from_bootstrap(GITHUB_DELIVERY, bad.as_bytes()).is_err(),
+                "平台声明也走同一套相对引用校验：{bad}"
+            );
+        }
     }
 
     /// 交付根没有上一层可退时（host 根）如实拒

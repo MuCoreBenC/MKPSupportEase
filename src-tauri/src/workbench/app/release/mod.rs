@@ -28,6 +28,8 @@ pub mod probe;
 #[cfg(test)]
 mod rehearsal;
 pub mod seal;
+/// **软件发布清单签发**：私钥只在发布机 / CI，缺它拒绝发布。
+pub mod signing;
 pub mod staging;
 pub mod state;
 #[cfg(test)]
@@ -45,7 +47,7 @@ use crate::workbench::app::platform::{Hosting, RemoteRelease, RemoteReview, Revi
 use crate::workbench::app::publish_tx::{resolve_target, PublishTarget};
 use crate::workbench::app::version;
 
-use platforms::{host_platform_id, tag_of, ArtifactFact, Platform, PLATFORMS};
+use platforms::{host_platform_id, tag_of, ArtifactFact, Platform};
 use state::{Phase, PlatformStage, ReleaseState, Snapshot};
 
 /// 一轮发布能停在哪（验收时模拟中断用；正常跑就一直做完）。
@@ -78,7 +80,11 @@ pub struct ReleaseOptions {
     pub confirmed: bool,
     #[serde(default)]
     pub stop_after: Option<StopAfter>,
-    /// 只处理这一个平台（验收时"先做 Windows 再换机器做 Mac"用它）
+    /// **本次声明要发的平台**（`["windows"]` 就只发 Windows，macOS 那份清单与产物不动）。
+    /// 空/未指定 = 全平台（兼容老调用与演练夹具）。
+    #[serde(default)]
+    pub platforms: Option<Vec<String>>,
+    /// 旧字段（验收时只处理一个平台）：兼容保留，实际语义并入 `platforms`。
     #[serde(default)]
     pub only_platform: Option<String>,
 }
@@ -171,12 +177,28 @@ pub fn inspect(
     p: &Ports,
     version: &str,
     channel: UpdateChannel,
+    declared: &[&'static Platform],
 ) -> Result<ReleaseState, AppError> {
     let t = targets(p);
     let base = manifest::release_base(channel, &git.branch().unwrap_or_default());
     let mut snap = Snapshot::default();
     staging::fill_snapshot(&t, version, channel, git, &base.ref_name, &mut snap)?;
-    Ok(state::derive(version, channel, &snap))
+    Ok(state::derive(version, channel, declared, &snap))
+}
+
+/// `ReleaseOptions` 里的平台声明（新字段优先；老 `only_platform` 兼容）。
+fn declared_of(opts: &ReleaseOptions) -> Result<Vec<&'static Platform>, AppError> {
+    if let Some(ids) = opts.platforms.as_deref().filter(|v| !v.is_empty()) {
+        return platforms::declared_platforms(Some(ids));
+    }
+    if let Some(only) = opts
+        .only_platform
+        .as_deref()
+        .filter(|v| !v.trim().is_empty())
+    {
+        return platforms::declared_platforms(Some(&[only.to_owned()]));
+    }
+    platforms::declared_platforms(None)
 }
 
 /* ---------- 主流程 ---------- */
@@ -217,6 +239,7 @@ pub fn run_with(
         .to_owned();
     let channel = opts.channel.unwrap_or(UpdateChannel::Stable);
     check_channel_shape(&version, channel)?;
+    let declared = declared_of(opts)?;
     let base = manifest::release_base(channel, &git.branch().unwrap_or_default());
 
     let mut summary: Vec<String> = Vec::new();
@@ -250,7 +273,7 @@ pub fn run_with(
     let t = targets(p);
     let mut snap = Snapshot::default();
     staging::fill_snapshot(&t, &version, channel, &git, &base.ref_name, &mut snap)?;
-    let mut st = state::derive(&version, channel, &snap);
+    let mut st = state::derive(&version, channel, &declared, &snap);
 
     if opts.dry_run {
         summary.push("演练：一个字节都没动".to_owned());
@@ -305,6 +328,7 @@ pub fn run_with(
             &git,
             &version,
             channel,
+            &declared,
             &base.ref_name,
             &mut snap,
             &mut st,
@@ -331,12 +355,7 @@ pub fn run_with(
         .ok_or_else(|| AppError::internal("状态里没有冻结源码（暂存 tag 丢了）"))?;
     let mut built: Vec<ArtifactFact> = Vec::new();
     let worktree = build::worktree_dir(repo_root, &source);
-    for pf in PLATFORMS {
-        if let Some(only) = opts.only_platform.as_deref() {
-            if pf.id != only {
-                continue;
-            }
-        }
+    for pf in &declared {
         let ps = st.platforms.iter().find(|x| x.id == pf.id);
         if matches!(
             ps.map(|x| x.stage),
@@ -383,6 +402,7 @@ pub fn run_with(
             &git,
             &version,
             channel,
+            &declared,
             &base.ref_name,
             &mut snap,
             &mut st,
@@ -405,7 +425,7 @@ pub fn run_with(
     /* ③ 清单：基底取 origin/main，按平台整组写全 */
     let mut seal_facts: Vec<ArtifactFact> = Vec::new();
     if st.phase == Phase::Staged {
-        let mut facts = facts_for_manifest(&snap, &built, &version)?;
+        let mut facts = facts_for_manifest(&snap, &built, &version, &declared)?;
         /* 封版要把同一批字节再传一遍：每一份都得在本机有文件（换机器续跑时从暂存面补） */
         for f in facts.iter_mut() {
             *f = staging::ensure_local(&t, &version, f, repo_root)?;
@@ -422,6 +442,7 @@ pub fn run_with(
             repo_root,
             &version,
             channel,
+            &declared,
             &opts.notes,
             &url,
             &facts,
@@ -472,6 +493,7 @@ pub fn run_with(
             &git,
             &version,
             channel,
+            &declared,
             &base.ref_name,
             &mut snap,
             &mut st,
@@ -502,7 +524,7 @@ pub fn run_with(
             seal_facts.clone()
         } else {
             /* 走到这里说明③没跑（清单早已合并）：facts 也要带本地文件才能重传 */
-            let mut f = facts_for_manifest(&snap, &built, &version)?;
+            let mut f = facts_for_manifest(&snap, &built, &version, &declared)?;
             for one in f.iter_mut() {
                 *one = staging::ensure_local(&t, &version, one, repo_root)?;
             }
@@ -534,6 +556,7 @@ pub fn run_with(
             &git,
             &version,
             channel,
+            &declared,
             &base.ref_name,
             &mut snap,
             &mut st,
@@ -579,13 +602,14 @@ fn refresh(
     git: &Git,
     version: &str,
     channel: UpdateChannel,
+    declared: &[&'static Platform],
     base_ref: &str,
     snap: &mut Snapshot,
     st: &mut ReleaseState,
 ) -> Result<(), AppError> {
     *snap = Snapshot::default();
     staging::fill_snapshot(t, version, channel, git, base_ref, snap)?;
-    *st = state::derive(version, channel, snap);
+    *st = state::derive(version, channel, declared, snap);
     Ok(())
 }
 
@@ -667,9 +691,10 @@ fn facts_for_manifest(
     snap: &Snapshot,
     built: &[ArtifactFact],
     version: &str,
+    declared: &[&'static Platform],
 ) -> Result<Vec<ArtifactFact>, AppError> {
     let mut out: Vec<ArtifactFact> = Vec::new();
-    for (pf, kind, name) in platforms::planned_artifacts(version) {
+    for (pf, kind, name) in platforms::planned_artifacts_for(version, declared) {
         if let Some(f) = built.iter().find(|f| f.name == name) {
             out.push(f.clone());
             continue;
@@ -919,6 +944,7 @@ pub struct ReleasePreflight {
 pub async fn wb_release_state(
     app: tauri::AppHandle,
     version: Option<String>,
+    platforms: Option<Vec<String>>,
 ) -> Result<ReleaseState, AppError> {
     let root = crate::fsx::paths::internal_root(&app)?;
     let repo = crate::workbench::paths::repo_root();
@@ -930,7 +956,8 @@ pub async fn wb_release_state(
         crate::ipc::traced("wb_release_state", |_| {
             let git = Git::open(&repo);
             let p = ports(&root)?;
-            inspect(&git, &p, &want, UpdateChannel::Stable)
+            let declared = platforms::declared_platforms(platforms.as_deref())?;
+            inspect(&git, &p, &want, UpdateChannel::Stable, &declared)
         })
     })
     .await
@@ -942,6 +969,7 @@ pub async fn wb_release_state(
 pub async fn wb_release_preflight(
     app: tauri::AppHandle,
     version: Option<String>,
+    platforms: Option<Vec<String>>,
 ) -> Result<ReleasePreflight, AppError> {
     let root = crate::fsx::paths::internal_root(&app)?;
     let repo = crate::workbench::paths::repo_root();
@@ -955,8 +983,12 @@ pub async fn wb_release_preflight(
             let git = Git::open(&repo);
             let p = ports(&root);
             let mut items: Vec<PreflightItem> = Vec::new();
+            let declared = platforms::declared_platforms(platforms.as_deref()).unwrap_or_default();
             let (state, has_account) = match &p {
-                Ok(p) => (inspect(&git, p, &want, UpdateChannel::Stable).ok(), true),
+                Ok(p) => (
+                    inspect(&git, p, &want, UpdateChannel::Stable, &declared).ok(),
+                    true,
+                ),
                 Err(e) => {
                     items.push(PreflightItem {
                         id: "account".to_owned(),

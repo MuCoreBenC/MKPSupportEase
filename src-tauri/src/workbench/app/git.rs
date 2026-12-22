@@ -59,14 +59,20 @@ pub const STAGE_ALLOWLIST: [&str; 8] = [
 /// 其余三个是它的派生结果（见 [`super::version`]），`preset-data/production/delivery/release.json` 是
 /// 上传成功后才写的发布信息（2026-10-05 起住交付根，总纲 §1②）。
 /// 源码（`src/**` / `src-tauri/src/**`）一个都不在里头。
-pub const RELEASE_STAGE_ALLOWLIST: [&str; 6] = [
+pub const RELEASE_STAGE_ALLOWLIST: [&str; 12] = [
     "src-tauri/Cargo.toml",
     "src-tauri/tauri.conf.json",
     "package.json",
     "Cargo.lock",
+    // 每平台 × 每通道一份清单 + 一份分离签名（8 条；靠文件名互不覆盖）。
     "preset-data/production/delivery/release.json",
-    // 两条通道各一份清单（靠文件名互不覆盖）；`release::tests` 盯着"每个通道的落点都在表里"。
+    "preset-data/production/delivery/release.json.sig",
     "preset-data/production/delivery/release-preview.json",
+    "preset-data/production/delivery/release-preview.json.sig",
+    "preset-data/production/delivery/release-windows.json",
+    "preset-data/production/delivery/release-windows.json.sig",
+    "preset-data/production/delivery/release-windows-preview.json",
+    "preset-data/production/delivery/release-windows-preview.json.sig",
 ];
 
 /// 一次 ref 推送的结果（**从 git 自己的推送摘要里读出来**，不另加网络往返）。

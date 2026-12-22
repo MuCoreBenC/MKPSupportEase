@@ -171,6 +171,10 @@ pub fn bootstrap_json() -> serde_json::Value {
          * 老客户端的二进制里没有解析分支，永远不会读这份 —— 结构上就不会被预览版打扰。
          * 只由用户主动点「重新检查」时读。 */
         "releasePreview": crate::runtime::source::RELEASE_PREVIEW_FILE,
+        /* 每平台一份独立清单（各自版本 + 分离 .sig）：Windows 端只读这两格，
+         * 不回退到 macOS 的 release.json；老客户端不认识这两格，行为不变。 */
+        "releaseWindows": crate::runtime::source::RELEASE_WINDOWS_FILE,
+        "releaseWindowsPreview": crate::runtime::source::RELEASE_WINDOWS_PREVIEW_FILE,
         "content": format!("{CONTENT_DIR}/"),
         "filesRoot": "..",
     })
@@ -685,13 +689,18 @@ pub fn delivery_expected_set(book: &Book<'_>) -> BTreeSet<String> {
     //   （客户端按 Source Manifest 的 `release` 声明取它），与预设产物同目录、不同链。
     //   不把它算进应有集合，发布闸的残留审计会永远拦着预设发布 —— 而且点「清理残留」
     //   会把客户端检查软件更新要用的那份扔进回收站（真机踩过，2026-10-06）。
-    set.insert(crate::runtime::source::RELEASE_FILE.to_owned());
-    /* ★ 预览清单也住交付根（2026-11-05 双通道）。同样必须算进应有集合：
-     * 不然发布闸的残留审计会把它当多余文件、点「清理残留」会把它扔进回收站，
-     * 客户端主动检查预览版就会扑空。它是软件发布链，与预设产物不同链。 */
-    set.insert(crate::runtime::source::RELEASE_PREVIEW_FILE.to_owned());
+    set.extend(SOFTWARE_RELEASE_FILES.iter().map(|s| (*s).to_owned()));
     set
 }
+
+/// 软件发布链的全部清单（每平台 × 每通道一份）—— 都住交付根，不进预设生成事务。
+/// 前缀一致的 `.sig` 也随清单同批，见 `is_frozen` / `stage_of`。
+pub const SOFTWARE_RELEASE_FILES: &[&str] = &[
+    crate::runtime::source::RELEASE_FILE,
+    crate::runtime::source::RELEASE_PREVIEW_FILE,
+    crate::runtime::source::RELEASE_WINDOWS_FILE,
+    crate::runtime::source::RELEASE_WINDOWS_PREVIEW_FILE,
+];
 
 /// 交付目录里**该有产物**的那些版本 —— 「谁该有产物」的唯一出处。
 ///
@@ -778,8 +787,10 @@ pub fn is_managed(rel: &str) -> bool {
 fn is_frozen(rel: &str) -> bool {
     rel == MANIFEST_FILE
         || rel == SOURCE_FILE
-        || rel == crate::runtime::source::RELEASE_FILE
-        || rel == crate::runtime::source::RELEASE_PREVIEW_FILE
+        || SOFTWARE_RELEASE_FILES.contains(&rel)
+        || SOFTWARE_RELEASE_FILES
+            .iter()
+            .any(|f| rel.strip_prefix(f).is_some_and(|rest| rest == ".sig"))
 }
 
 fn group_of(rel: &str) -> &'static str {
@@ -1065,6 +1076,8 @@ pub fn delivery_diffs(
         SOURCE_FILE,
         crate::runtime::source::RELEASE_FILE,
         crate::runtime::source::RELEASE_PREVIEW_FILE,
+        crate::runtime::source::RELEASE_WINDOWS_FILE,
+        crate::runtime::source::RELEASE_WINDOWS_PREVIEW_FILE,
     ] {
         let path = delivery_root.join(rel);
         let size = std::fs::metadata(&path).ok().map(|m| m.len());
@@ -1264,8 +1277,10 @@ pub struct DeliveryStatus {
 fn stage_of(rel: &str) -> DeliveryStage {
     if rel == MANIFEST_FILE || rel == SOURCE_FILE {
         DeliveryStage::Publish
-    } else if rel == crate::runtime::source::RELEASE_FILE
-        || rel == crate::runtime::source::RELEASE_PREVIEW_FILE
+    } else if SOFTWARE_RELEASE_FILES.contains(&rel)
+        || SOFTWARE_RELEASE_FILES
+            .iter()
+            .any(|f| rel.strip_prefix(f).is_some_and(|rest| rest == ".sig"))
     {
         DeliveryStage::Software
     } else {
@@ -3398,9 +3413,9 @@ mod tests {
         let expected = delivery_expected_set(&book);
         assert_eq!(
             expected.len(),
-            11,
-            "content 3 + manifest 1 + catalog.json 1 + source.json 1 + **release.json 1** + \
-             **release-preview.json 1** + mkp 产物 3 = 11（发布账本已移到 production 根，A 类资产原地交付不进 delivery）"
+            13,
+            "content 3 + manifest 1 + catalog.json 1 + source.json 1 + **4 份平台清单** \
+             + mkp 产物 3 = 13（发布账本已移到 production 根，A 类资产原地交付不进 delivery）"
         );
         assert!(expected.contains("mkp/presets/A1-standard.toml"));
         assert!(
@@ -4024,6 +4039,15 @@ mod tests {
             v["releasePreview"],
             crate::runtime::source::RELEASE_PREVIEW_FILE,
             "双通道：预览清单也在寻址声明里（相对引用，不写绝对 URL）"
+        );
+        assert_eq!(
+            v["releaseWindows"],
+            crate::runtime::source::RELEASE_WINDOWS_FILE,
+            "每平台一份清单：Windows 正式版有自己的声明格"
+        );
+        assert_eq!(
+            v["releaseWindowsPreview"],
+            crate::runtime::source::RELEASE_WINDOWS_PREVIEW_FILE
         );
         assert_eq!(v["filesRoot"], "..");
         let text = v.to_string();

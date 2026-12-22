@@ -17,23 +17,36 @@ use crate::error::AppError;
 use crate::fsx::atomic::atomic_write;
 use crate::runtime::release_info::{ReleaseAsset, ReleaseInfo, UpdateChannel};
 
-use super::platforms::{planned_artifacts, ArtifactFact, PRODUCT, TAG_PREFIX};
+use super::platforms::{planned_artifacts_for, ArtifactFact, Platform, PRODUCT, TAG_PREFIX};
 
-/// 正式版清单落点。
+/// **macOS 正式版**清单落点（老 `release` 声明所指，老客户端读它）。
 pub const RELEASE_INFO_REL: &str = "preset-data/production/delivery/release.json";
-/// 预览版清单落点（与正式版同在 production 交付目录，靠文件名互不覆盖）。
+/// **macOS 预览版**清单落点。
 pub const RELEASE_PREVIEW_REL: &str = "preset-data/production/delivery/release-preview.json";
+/// **Windows 正式版**清单落点（`releaseWindows` 声明所指）。
+pub const RELEASE_WINDOWS_REL: &str = "preset-data/production/delivery/release-windows.json";
+/// **Windows 预览版**清单落点（`releaseWindowsPreview` 声明所指）。
+pub const RELEASE_WINDOWS_PREVIEW_REL: &str =
+    "preset-data/production/delivery/release-windows-preview.json";
 
 /// **断代线**（M6）：从这一版起 `release.json` 的 URL 一律来自 Gitee Release。
 /// 与 `scripts/check-release-source.mjs` 里的那份副本必须同值。
 pub const FIRST_GITEE_RELEASE: &str = "0.0.6";
 
-/// 这一趟该写哪一份清单（**只此一处映射**）。
-pub fn info_rel(channel: UpdateChannel) -> &'static str {
-    match channel {
-        UpdateChannel::Stable => RELEASE_INFO_REL,
-        UpdateChannel::Preview => RELEASE_PREVIEW_REL,
+/// 这一趟该写哪一份清单（**只此一处映射**：通道 × 平台 → 文件名）。
+pub fn info_rel(channel: UpdateChannel, platform_id: &str) -> &'static str {
+    match (channel, platform_id) {
+        (UpdateChannel::Stable, "macos") => RELEASE_INFO_REL,
+        (UpdateChannel::Preview, "macos") => RELEASE_PREVIEW_REL,
+        (UpdateChannel::Stable, "windows") => RELEASE_WINDOWS_REL,
+        (UpdateChannel::Preview, "windows") => RELEASE_WINDOWS_PREVIEW_REL,
+        _ => RELEASE_INFO_REL, // 调用方已按平台表声明，unknown 不会到这里
     }
+}
+
+/// 一份清单的分离签名落点（`<清单名>.sig`）。
+pub fn sig_rel(rel: &str) -> String {
+    format!("{rel}.sig")
 }
 
 /// 发布的基底与落地配置。stable 钉 `origin/main`；preview 用当前工作分支。
@@ -88,14 +101,16 @@ fn urls(
     (gitee, sources)
 }
 
-/// **纯函数**：这一代该写什么清单。
+/// **纯函数**：这一代、**这一个平台**该写什么清单。
 ///
-/// `facts` 是这一代**全部计划产物**的身份（顺序按平台表）。少一份就是错 ——
-/// 客户端会以为某个平台"这一版不提供"，而实际是发布没做完。
-#[allow(clippy::too_many_arguments)] // 清单的输入就是这些事实（版本/通道/说明/URL/产物/基底/仓库/镜像）
+/// `facts` 必须包含这一平台**全部计划产物**（macOS 2 份 / Windows 2 份）；少一份就是错 ——
+/// 客户端会以为这个平台"这一版不提供"，而实际是发布没做完。另一平台的产物不进这一份清单，
+/// 于是各平台版本可以各自独立往前走。
+#[allow(clippy::too_many_arguments)] // 清单的输入就是这些事实（版本/通道/平台/说明/URL/产物/基底/仓库/镜像）
 pub fn render(
     version: &str,
     channel: UpdateChannel,
+    platform: &'static Platform,
     notes: &str,
     url: &str,
     facts: &[ArtifactFact],
@@ -112,7 +127,7 @@ pub fn render(
         )));
     }
 
-    let planned = planned_artifacts(version);
+    let planned = planned_artifacts_for(version, &[platform]);
     let missing: Vec<String> = planned
         .iter()
         .filter(|(_, _, name)| !facts.iter().any(|f| &f.name == name))
@@ -120,7 +135,8 @@ pub fn render(
         .collect();
     if !missing.is_empty() {
         return Err(AppError::invalid_argument(format!(
-            "清单要写全这一代的每一份产物，但缺 {} 份：{}",
+            "{} 的清单要写全这一平台这一代的每一份产物，但缺 {} 份：{}",
+            platform.label,
             missing.len(),
             missing.join("、")
         )));
@@ -145,10 +161,10 @@ pub fn render(
         });
     }
 
-    /* 老客户端的单资产入口（`asset` 格）—— 只认 macOS 的应用内更新包 */
+    /* 老客户端的单资产入口（`asset` 格）—— 这一平台的应用内更新包 */
     let asset = assets
         .iter()
-        .find(|a| a.kind.as_deref() == Some("appZip"))
+        .find(|a| a.kind.as_deref() == Some("appZip") || a.kind.as_deref() == Some("nsis"))
         .cloned();
 
     /* 说明与下载页：**同一版本**重跑时沿用 main 上那一份（补平台不该把发布说明换掉） */
@@ -238,9 +254,10 @@ pub fn assert_epoch_legal(text: &str) -> Result<(), AppError> {
 pub fn published_info(
     repo_root: &Path,
     channel: UpdateChannel,
+    platform_id: &str,
     base_ref: &str,
 ) -> Result<Option<ReleaseInfo>, AppError> {
-    let rel = info_rel(channel);
+    let rel = info_rel(channel, platform_id);
     let out = std::process::Command::new("git")
         .args(["show", &format!("{base_ref}:{rel}")])
         .current_dir(repo_root)
@@ -259,10 +276,26 @@ pub fn published_info(
 }
 
 /// 落盘（原子写）。返回相对仓库根的路径。
-pub fn write(repo_root: &Path, channel: UpdateChannel, text: &str) -> Result<String, AppError> {
-    let rel = info_rel(channel);
+pub fn write(
+    repo_root: &Path,
+    channel: UpdateChannel,
+    platform_id: &str,
+    text: &str,
+) -> Result<String, AppError> {
+    let rel = info_rel(channel, platform_id);
     atomic_write(&repo_root.join(rel), text.as_bytes())?;
     Ok(rel.to_owned())
+}
+
+/// 把一份清单的签名写到 `<清单名>.sig`（与清单同批 stage/commit）。
+pub fn write_signature(
+    repo_root: &Path,
+    manifest_rel: &str,
+    signature_b64: &str,
+) -> Result<String, AppError> {
+    let rel = sig_rel(manifest_rel);
+    atomic_write(&repo_root.join(&rel), signature_b64.as_bytes())?;
+    Ok(rel)
 }
 
 /// 清单 PR 的分支名。
@@ -326,11 +359,16 @@ mod tests {
             .collect()
     }
 
+    fn macos() -> &'static Platform {
+        super::super::platforms::by_id("macos").unwrap()
+    }
+
     #[test]
-    fn the_manifest_lists_every_platform_and_both_sources() {
+    fn the_manifest_lists_only_its_platform_and_both_sources() {
         let text = render(
             "0.0.16",
             UpdateChannel::Stable,
+            macos(),
             "一句话",
             "https://gitee.com/o/r/releases/tag/v0.0.16",
             &facts("0.0.16"),
@@ -342,13 +380,10 @@ mod tests {
         .unwrap();
         let info = crate::runtime::release_info::parse(text.as_bytes()).unwrap();
         let assets = info.assets.unwrap();
-        assert_eq!(assets.len(), 4);
+        assert_eq!(assets.len(), 2, "一份清单只含本平台两份产物");
         assert!(assets
             .iter()
-            .any(|a| a.platform.as_deref() == Some("macos")));
-        assert!(assets
-            .iter()
-            .any(|a| a.platform.as_deref() == Some("windows")));
+            .all(|a| a.platform.as_deref() == Some("macos")));
         assert!(assets
             .iter()
             .all(|a| a.sources.as_ref().unwrap().contains_key("github")));
@@ -360,12 +395,13 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_platform_refuses_to_write_a_manifest() {
+    fn a_missing_platform_artifact_refuses_to_write_that_manifest() {
         let mut f = facts("0.0.16");
-        f.retain(|a| a.platform == "macos");
+        f.retain(|a| a.kind != "appZip");
         let err = render(
             "0.0.16",
             UpdateChannel::Stable,
+            macos(),
             "",
             "",
             &f,
@@ -383,6 +419,7 @@ mod tests {
         let base = render(
             "0.0.16",
             UpdateChannel::Stable,
+            macos(),
             "原来的说明",
             "https://gitee.com/o/r/releases/tag/v0.0.16",
             &facts("0.0.16"),
@@ -396,6 +433,7 @@ mod tests {
         let again = render(
             "0.0.16",
             UpdateChannel::Stable,
+            macos(),
             "这一趟填的别的说明",
             "https://gitee.com/other/other/releases/tag/v0.0.16",
             &facts("0.0.16"),
@@ -408,6 +446,20 @@ mod tests {
         let info = crate::runtime::release_info::parse(again.as_bytes()).unwrap();
         assert_eq!(info.notes, "原来的说明");
         assert_eq!(info.url, "https://gitee.com/o/r/releases/tag/v0.0.16");
+    }
+
+    /// 每平台 × 每通道的清单与 `.sig` 都必须在发布 stage 白名单里，否则清单 PR 提交不了。
+    #[test]
+    fn every_platform_manifest_and_signature_is_stageable() {
+        use crate::workbench::app::git::{is_allowed_in, RELEASE_STAGE_ALLOWLIST};
+        for channel in [UpdateChannel::Stable, UpdateChannel::Preview] {
+            for id in ["macos", "windows"] {
+                let rel = info_rel(channel, id);
+                assert!(is_allowed_in(rel, &RELEASE_STAGE_ALLOWLIST), "清单 {rel} 不在白名单");
+                let sig = sig_rel(rel);
+                assert!(is_allowed_in(&sig, &RELEASE_STAGE_ALLOWLIST), "签名 {sig} 不在白名单");
+            }
+        }
     }
 
     #[test]

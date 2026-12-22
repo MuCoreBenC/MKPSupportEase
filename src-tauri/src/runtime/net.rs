@@ -596,6 +596,27 @@ pub fn get_release(release_url: &str) -> Result<Vec<u8>, AppError> {
     get_bytes(release_url, &GetPlan::new(RELEASE_FILE), &noop_tick)
 }
 
+/// 取一份**已验签**的软件发布清单（客户端唯一取清单入口）。
+///
+/// 同取 `<url>` 与 `<url>.sig`，先验签清单原始字节、再解析；`.sig` 缺失报「更新信息
+/// 缺少签名」（带稳定错误码），签名不匹配报「更新信息校验失败」。内容类错误不重试。
+/// 任何旁路都不许绕过这一口 —— 验签是信任根，不是可选装饰。
+pub fn get_release_verified(
+    release_url: &str,
+) -> Result<super::release_info::ReleaseInfo, AppError> {
+    let bytes = get_release(release_url)?;
+    let sig_url = format!("{release_url}.sig");
+    let sig_bytes = match get_bytes(&sig_url, &GetPlan::new(RELEASE_FILE), &noop_tick) {
+        Ok(bytes) => bytes,
+        Err(e) if e.code == crate::error::ErrorCode::NotFound => {
+            return Err(super::release_signature::missing_signature());
+        }
+        Err(e) => return Err(e),
+    };
+    let sig = String::from_utf8_lossy(&sig_bytes);
+    super::release_info::parse_verified(&bytes, &sig)
+}
+
 /// 匿名使用统计的一次心跳。**发一次 GET 就走，响应体只读掉不解析**。
 ///
 /// 计数在服务端按 `Referer` 分组 —— 这里 Referer 不是"来源页"，而是这条请求的身份：

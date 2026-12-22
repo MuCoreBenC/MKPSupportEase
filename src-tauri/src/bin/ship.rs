@@ -55,6 +55,7 @@ fn run_cli() -> Result<Option<ReleaseReport>, AppError> {
                 "version": parsed.options.version,
                 "channel": parsed.options.channel.map(|c| c.wire()),
                 "stopAfter": parsed.options.stop_after.map(|s| format!("{s:?}").to_lowercase()),
+                "platforms": parsed.options.platforms,
                 "platform": parsed.options.only_platform,
                 "dryRun": parsed.options.dry_run,
                 "confirmed": parsed.options.confirmed,
@@ -117,6 +118,7 @@ fn parse(args: &[String]) -> Result<Parsed, AppError> {
     let mut probe = false;
     let mut confirmed = false;
     let mut stop_after: Option<StopAfter> = None;
+    let mut platforms: Option<Vec<String>> = None;
     let mut only_platform: Option<String> = None;
     let mut args_only = false;
 
@@ -163,6 +165,13 @@ fn parse(args: &[String]) -> Result<Parsed, AppError> {
                 i += 1;
                 only_platform = Some(v);
             }
+            "--platforms" => {
+                let v = args.get(i).cloned().ok_or_else(|| {
+                    AppError::invalid_argument("--platforms 后面要跟 macos,windows 这样的列表")
+                })?;
+                i += 1;
+                platforms = Some(parse_platforms(&v)?);
+            }
             _ => {
                 if let Some(v) = a.strip_prefix("--version=") {
                     version = Some(v.to_owned());
@@ -172,6 +181,8 @@ fn parse(args: &[String]) -> Result<Parsed, AppError> {
                     stop_after = Some(parse_stop(v)?);
                 } else if let Some(v) = a.strip_prefix("--platform=") {
                     only_platform = Some(v.to_owned());
+                } else if let Some(v) = a.strip_prefix("--platforms=") {
+                    platforms = Some(parse_platforms(v)?);
                 } else if let Some(v) = a.strip_prefix("--notes=") {
                     notes = v.to_owned();
                 } else if !a.starts_with('-') {
@@ -201,9 +212,25 @@ fn parse(args: &[String]) -> Result<Parsed, AppError> {
             dry_run,
             confirmed,
             stop_after,
+            platforms,
             only_platform,
         },
     })
+}
+
+/// `--platforms macos,windows` → 去空白、去空项；认不出的 id 留给内核校验（这里只拆词）。
+fn parse_platforms(raw: &str) -> Result<Vec<String>, AppError> {
+    let out: Vec<String> = raw
+        .split(',')
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if out.is_empty() {
+        return Err(AppError::invalid_argument(
+            "--platforms 至少要给一个平台（macos / windows）",
+        ));
+    }
+    Ok(out)
 }
 
 fn parse_channel(raw: &str) -> Result<UpdateChannel, AppError> {
@@ -335,5 +362,24 @@ mod tests {
     fn unknown_flags_are_refused() {
         let err = parse(&["--force".to_owned()]).unwrap_err();
         assert!(err.message.contains("认不出"));
+    }
+
+    #[test]
+    fn platforms_are_parsed_as_a_declared_set() {
+        let p = a(&["--platforms", "windows"]);
+        assert_eq!(p.options.platforms.as_deref(), Some(&["windows".to_owned()][..]));
+        let p = a(&["--platforms=macos,windows"]);
+        assert_eq!(
+            p.options.platforms.as_deref(),
+            Some(&["macos".to_owned(), "windows".to_owned()][..])
+        );
+        let p = a(&["--platforms", " macos , windows "]);
+        assert_eq!(
+            p.options.platforms.as_deref(),
+            Some(&["macos".to_owned(), "windows".to_owned()][..]),
+            "逗号两侧空白要去掉"
+        );
+        let err = parse(&["--platforms".to_owned(), " , ".to_owned()]).unwrap_err();
+        assert!(err.message.contains("一个平台"), "{}", err.message);
     }
 }

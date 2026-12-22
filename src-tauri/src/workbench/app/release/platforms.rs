@@ -107,14 +107,59 @@ pub fn artifact_name(version: &str, kind: &ArtifactKind) -> String {
 }
 
 /// 这一代**全部**计划产物（平台 × 种类），顺序与 [`PLATFORMS`] 一致。
+///
+/// 兼容入口（等于 [`planned_artifacts_for`] 传全平台表）；发布主链用带平台集合的那一个。
 pub fn planned_artifacts(version: &str) -> Vec<(&'static Platform, &'static ArtifactKind, String)> {
+    planned_artifacts_for(version, &all_platforms())
+}
+
+/// 全平台表的**引用**视图（与 `declared_platforms` 同类型，便于统一传参）。
+pub fn all_platforms() -> Vec<&'static Platform> {
+    PLATFORMS.iter().collect()
+}
+
+/// **本次声明平台集合**的计划产物（平台 × 种类），顺序与传入集合一致。
+///
+/// 空集合视为「一个平台都没声明」—— 谁也不许靠它悄悄放行一次空发布。
+pub fn planned_artifacts_for(
+    version: &str,
+    platforms: &[&'static Platform],
+) -> Vec<(&'static Platform, &'static ArtifactKind, String)> {
     let mut out = Vec::new();
-    for p in PLATFORMS {
+    for p in platforms {
         for k in p.artifacts {
-            out.push((p, k, artifact_name(version, k)));
+            out.push((*p, k, artifact_name(version, k)));
         }
     }
     out
+}
+
+/// 按平台 id 在表里找那一行。
+pub fn by_id(id: &str) -> Option<&'static Platform> {
+    PLATFORMS.iter().find(|p| p.id == id)
+}
+
+/// 解析「本次声明要发的平台」—— 空/未指定 = 全平台表；认不出的 id 直接报错。
+///
+/// 这是单平台发版的唯一入口：`["windows"]` 就只发 Windows 那两份，不碰 macOS；
+/// 顺序按 [`PLATFORMS`] 归一（不按调用方给的顺序），保证清单与状态派生稳定。
+pub fn declared_platforms(ids: Option<&[String]>) -> Result<Vec<&'static Platform>, crate::error::AppError> {
+    let Some(ids) = ids.filter(|v| !v.is_empty()) else {
+        return Ok(all_platforms());
+    };
+    let mut out = Vec::new();
+    for id in ids {
+        let p = by_id(id.trim()).ok_or_else(|| {
+            crate::error::AppError::invalid_argument(format!(
+                "认不出的平台 {id:?}（只认 {}）",
+                PLATFORMS.iter().map(|p| p.id).collect::<Vec<_>>().join(" / ")
+            ))
+        })?;
+        if !out.contains(&p) {
+            out.push(p);
+        }
+    }
+    Ok(PLATFORMS.iter().filter(|p| out.contains(p)).collect())
 }
 
 /// 某个平台是不是本机（发布机）构建的。
@@ -304,6 +349,29 @@ mod tests {
             "Gitee 的 /releases/tags/<tag> 不认斜杠"
         );
         assert_eq!(tag_of("0.0.16"), "v0.0.16");
+    }
+
+    #[test]
+    fn declared_platforms_normalizes_rejects_unknown_and_defaults_to_all() {
+        assert_eq!(declared_platforms(None).unwrap(), all_platforms());
+        assert_eq!(declared_platforms(Some(&[])).unwrap(), all_platforms());
+        let only_win = declared_platforms(Some(&["windows".into()])).unwrap();
+        assert_eq!(only_win.len(), 1);
+        assert_eq!(only_win[0].id, "windows");
+        // 顺序归一 + 去重：按表里顺序，不按给的
+        let reordered = declared_platforms(Some(&["windows".into(), "macos".into(), "windows".into()])).unwrap();
+        assert_eq!(reordered.iter().map(|p| p.id).collect::<Vec<_>>(), vec!["macos", "windows"]);
+        assert!(declared_platforms(Some(&["linux".into()])).is_err());
+        assert_eq!(
+            planned_artifacts_for("0.0.16", &only_win)
+                .into_iter()
+                .map(|(_, _, n)| n)
+                .collect::<Vec<_>>(),
+            vec![
+                "SupportEase_0.0.16_x64-setup.exe",
+                "SupportEase_0.0.16_x64-portable.zip",
+            ]
+        );
     }
 
     #[test]

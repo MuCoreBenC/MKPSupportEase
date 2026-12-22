@@ -51,9 +51,8 @@ pub fn reset_session_check() {
 ///   的自动通知都只能是正式版，结构上就不可能把预览版推给人。
 pub fn fetch_stable_info(root: &Path) -> Result<release_info::ReleaseInfo, AppError> {
     let resolved = source::resolve_source(root)?;
-    let release_url = resolved.release_url()?;
-    let bytes = net::get_release(&release_url)?;
-    release_info::parse(&bytes)
+    let release_url = resolved.stable_release_url_for_host()?;
+    net::get_release_verified(&release_url)
 }
 
 /// 取一份「有没有新版本」的结论（正式版，自动通知与标题栏共用这一处）。
@@ -63,8 +62,8 @@ pub fn fetch_stable_info(root: &Path) -> Result<release_info::ReleaseInfo, AppEr
 pub fn fetch_update(root: &Path) -> Result<release_info::SoftwareUpdate, AppError> {
     let resolved = source::resolve_source(root)?;
     let source_name = resolved.mode().wire();
-    let release_url = resolved.release_url()?;
-    let info = release_info::parse(&net::get_release(&release_url)?)?;
+    let release_url = resolved.stable_release_url_for_host()?;
+    let info = net::get_release_verified(&release_url)?;
     Ok(release_info::to_update_for_source(
         &info,
         super::structure::APP_VERSION,
@@ -137,13 +136,13 @@ pub fn fetch_update_bundle(
 > {
     let resolved = source::resolve_source(root)?;
     let source_name = resolved.mode().wire();
-    let stable_url = resolved.release_url()?;
-    let stable = release_info::parse(&net::get_release(&stable_url)?)?;
+    let stable_url = resolved.stable_release_url_for_host()?;
+    let stable = net::get_release_verified(&stable_url)?;
 
-    let preview = match resolved.release_preview_url()? {
+    let preview = match resolved.preview_release_url_for_host()? {
         None => None,
-        Some(url) => match net::get_release(&url) {
-            Ok(bytes) => release_info::parse(&bytes).ok(),
+        Some(url) => match net::get_release_verified(&url) {
+            Ok(info) => Some(info),
             Err(e) => {
                 tracing::debug!("预览清单这次没取到（不算故障）：{}", e.message);
                 None
@@ -185,7 +184,8 @@ pub fn run_check(root: &Path, trigger: CheckTrigger) -> Result<UpdateSnapshot, A
             Ok(snap)
         }
         Err(e) => {
-            apply_check(&mut snap, Err(e.message.clone()), trigger, channel, &at);
+            // 软状态给「人话 + 错误码」（`AppError::text`），不冒充「已是最新」、不甩英文原文
+            apply_check(&mut snap, Err(e.text()), trigger, channel, &at);
             /* 写盘失败不该把"这次没查成"也吞掉：记日志，原错误照旧往上抛 */
             if let Err(w) = update_state::save(root, &snap) {
                 tracing::warn!("检查失败的记录没写进快照：{}", w.message);
