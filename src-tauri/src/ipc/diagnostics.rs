@@ -17,6 +17,8 @@
 //! 3. **没有日志就如实报错**：`E_LOG_EXPORT_002`，不产一个空包糊弄人。
 //! 4. **包越小越好、时间不造假**：Deflate 最高级别；每条目的时间取源文件 mtime。
 //!
+//! 另有一条 [`open_log_folder`]：只打开 `logs/` 目录本身（不打包、不读日志内容）。
+//!
 //! # 交互记录走 `ui` 目标
 //!
 //! `tracing::info!(target: "ui", …)` 只被 `ui.log` 那一层收（见 `obs::tracing`），
@@ -33,10 +35,11 @@ use tauri::{AppHandle, Manager};
 use crate::error::AppError;
 use crate::obs::{redact, rotation};
 
-/// 打包失败 / 目标写不进 / 没有可导出日志的稳定码。
+/// 打包失败 / 目标写不进 / 没有可导出日志 / 日志目录建不出来的稳定码。
 const CODE_PACK: &str = "E_LOG_EXPORT_001";
 const CODE_EMPTY: &str = "E_LOG_EXPORT_002";
 const CODE_DEST: &str = "E_LOG_EXPORT_003";
+const CODE_DIR: &str = "E_LOG_EXPORT_004";
 
 /// 一条界面动作（前端 `track()` 攒够一批发过来）。
 #[derive(Debug, Clone, Deserialize)]
@@ -515,6 +518,31 @@ pub async fn reveal_log_export(app: AppHandle, path: String) -> Result<(), AppEr
     })
 }
 
+/// **打开本机日志目录**（设置页「帮助与诊断」的「打开日志目录」）。
+///
+/// 目录不在就先建一个空的（与 `open_preset_folder` 同一条先例：打开空目录
+/// 比报「找不到」更有用）；只开窗、不读不写日志内容。
+#[tauri::command]
+pub async fn open_log_folder(app: AppHandle) -> Result<String, AppError> {
+    crate::ipc::traced("openLogFolder", |_| {
+        let dir = ensure_log_dir(log_dir(&app)?)?;
+        super::reveal::open_dir(&app, &dir)?;
+        Ok(dir.display().to_string())
+    })
+}
+
+/// 日志目录不在就建出来：建一个空目录是无害的，它本来就该在。
+fn ensure_log_dir(dir: PathBuf) -> Result<PathBuf, AppError> {
+    if !dir.is_dir() {
+        std::fs::create_dir_all(&dir).map_err(|e| {
+            AppError::io(messages::text("ui.ipc.log.006", &[]))
+                .with_detail(e.to_string())
+                .with_message_code(CODE_DIR)
+        })?;
+    }
+    Ok(dir)
+}
+
 /// 判据用：清单只列认得出的三种名字，且按日期升序。
 #[cfg(test)]
 mod tests {
@@ -548,6 +576,26 @@ mod tests {
     fn long_fields_are_cut_not_rejected() {
         assert_eq!(cut("abcdef", 3), "abc…");
         assert_eq!(cut("abc", 3), "abc");
+    }
+
+    #[test]
+    fn the_log_folder_is_created_when_missing() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("logs");
+        assert!(!dir.is_dir());
+        assert_eq!(ensure_log_dir(dir.clone()).unwrap(), dir);
+        assert!(dir.is_dir());
+        /* 已经在的那一份原样返回，不重复建 */
+        assert_eq!(ensure_log_dir(dir.clone()).unwrap(), dir);
+    }
+
+    #[test]
+    fn a_blocked_log_folder_reports_the_dir_code() {
+        let d = tempfile::tempdir().unwrap();
+        let blocker = d.path().join("logs");
+        std::fs::write(&blocker, "not a dir").unwrap();
+        let err = ensure_log_dir(blocker).unwrap_err();
+        assert!(err.text().contains(CODE_DIR), "{}", err.text());
     }
 
     /// 包里就两份：`summary.txt` + `logs/<原名>`；日志逐行脱敏，摘要原样带过去。

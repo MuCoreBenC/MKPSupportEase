@@ -3070,7 +3070,7 @@ export const mockApi: MkpApi = {
     throw new Error(t('mock.reveal.finder', { path }))
   },
 
-  /* ——— 交互记录 + 导出日志（2026-11-12）———
+  /* ——— 交互记录 + 导出诊断包 + 打开日志目录 ———
      浏览器里没有 `ui.log`，也没有盘上的日志目录：清单给一份**看得出是演示**的
      假数据（最近三天、三条流各一份），导出照常走完流程，落点还是那个假桌面。 */
   async logUiEvents() {},
@@ -3099,6 +3099,11 @@ export const mockApi: MkpApi = {
 
   async defaultLogDir() {
     return '/Users/wzy/Desktop'
+  },
+
+  /* 浏览器里没有文件管理器：给一个像样的假日志目录，流程照常走完 */
+  async openLogFolder() {
+    return '/Users/you/Library/Application Support/MKPSupportEase/logs'
   },
 
   async exportLogs(dir) {

@@ -31,7 +31,7 @@ export const MODAL_SCENES: ModalScene[] = [
   { id: 'placements', name: '放入切片器', note: '按切片器归组的落点', group: 'mocked', renderable: true },
   { id: 'history-snapshots', name: '历史版本', note: '可回看的云端快照', group: 'mocked', renderable: true },
   { id: 'debug-prefs', name: '开发者偏好', note: '调试锚点那组', group: 'mocked', renderable: true },
-  { id: 'log-export', name: '导出日志', note: '时间窗与条数', group: 'mocked', renderable: true },
+  { id: 'log-export', name: '导出诊断包', note: '时间窗与条数', group: 'mocked', renderable: true },
   { id: 'reset-postproc', name: '恢复后处理默认', note: '带清单的确认框', group: 'mocked', renderable: true },
 
   { id: 'param-sync', name: '逐参数采用（多参数）', note: '三组 + 滚动，参数很多时的版面', group: 'mocked', renderable: true },

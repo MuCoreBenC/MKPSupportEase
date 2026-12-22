@@ -6153,7 +6153,7 @@ export interface MkpApi {
     opId?: string,
   ): Promise<PresetParamSync>
 
-  /* ---------- 交互记录 + 导出日志（2026-11-12） ---------- */
+  /* ---------- 交互记录 + 导出诊断包 + 打开日志目录 ---------- */
 
   /**
    * **记一批界面动作**（进 `ui.log`）。
@@ -6171,6 +6171,12 @@ export interface MkpApi {
 
   /** 导出框的默认落点（桌面；问不到桌面时退数据根 `exports/`） */
   defaultLogDir(): Promise<string>
+
+  /**
+   * **打开本机日志目录**（设置页「帮助与诊断」的「打开日志目录」）：
+   * 在文件管理器里打开 `logs/`，返回该目录的绝对路径。目录不在时后端先建一个空的。
+   */
+  openLogFolder(): Promise<string>
 
   /**
    * **打一份日志包**：三条日志流逐行脱敏后进 zip，外加一份 `summary.txt`。

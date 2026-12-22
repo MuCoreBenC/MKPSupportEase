@@ -128,6 +128,7 @@ import UnderSupportSection from './UnderSupportSection'
 import BedGlueSection from './BedGlueSection'
 import ResetPostprocDefaults from './ResetPostprocDefaults'
 import DataSection from './DataSection'
+import HelpSection from './HelpSection'
 /* 预设那一块（2026-10-20）：与上面同一条规矩（自己一个文件、只管自己那一行） */
 import PresetsSection from './PresetsSection'
 /* 「最近删除」那一行（2026-11-09 并进「备份与恢复」） */
@@ -161,22 +162,18 @@ import type { SettingsTarget } from './targets'
 import s from './PageSettings.module.css'
 
 /*
- * 左目录：**8 个大类**，一项 = 这一页的一个 section，**顺序必须与 DOM 一致** ——
+ * 左目录：**9 个大类**，一项 = 这一页的一个 section，**顺序必须与 DOM 一致** ——
  * 滚到哪亮到哪（scrollspy）与点击跳转都按这个顺序对 id。
  *
- * ★ 2026-11-09 收成 8 项（作者：「分 8 大类就够了」）：原来 13 项里有 5 项各自只有
- *   一两行（引导 / 执行记录 / 校准与补偿 / 热床预涂胶 / 最近删除），目录比正文还长。
- *   现在它们降成大类里的小标题（`.subTitle`）或直接并进相邻的那一行，目录只剩
- *   "一眼扫得完"的八格。合并口径：
+ * 合并口径：
  *     外观与语言 ← 主题 + 界面语言
  *     切片与引导 ← 默认切片软件 + 保存后的重切提示
  *     后处理     ← 通知/显示/涂胶/塔 + 校准与补偿 + 热床预涂胶 + 重置
  *     备份与恢复 ← 备份/恢复 + 最近删除
  *     数据与维护 ← 预设位置 + 自动清理执行记录 + 清理与卸载
+ *     帮助与诊断 ← 导出诊断包 + 打开日志目录（设置页最底部）
  *
- * ★ 这是设置页第一次有"目录"：原来一屏十几个灰卡片一路滚下来，找「备份」只能从头滚。
- *   窄窗（≤900）时它整块不显示（作者：「窄的时候直接不显示就算了」），
- *   定位改由章节标题接管。
+ * 窄窗（≤900）时目录整块不显示，定位改由章节标题接管。
  */
 const NAV: { id: string; key: StringKey; icon: IconName }[] = [
   { id: 'upd', key: 'settings.update.title', icon: 'refresh' },
@@ -187,6 +184,7 @@ const NAV: { id: string; key: StringKey; icon: IconName }[] = [
   { id: 'backup', key: 'settings.backup.title', icon: 'download' },
   { id: 'data', key: 'settings.data.title', icon: 'folder' },
   { id: 'advanced', key: 'settings.advanced.title', icon: 'params' },
+  { id: 'help', key: 'settings.help.title', icon: 'doc' },
 ]
 
 /* ---------------------------------------------------------------------------
@@ -2397,8 +2395,13 @@ export default function PageSettings({
         )}
       </section>
 
-      {/* 恢复默认：正文最后一块 —— 一次改 11 项，不属于任何一组 */}
+      {/* 恢复默认：一次改 11 项，不属于任何一组 */}
       <ResetPostprocDefaults host={pageEl} />
+
+      {/* 帮助与诊断：设置页最底部一张卡（导出诊断包 + 打开日志目录），左目录最后一项 */}
+      <div id="help" data-sec className={s.group}>
+        <HelpSection host={pageEl} />
+      </div>
           </div>
         </main>
       </div>

@@ -825,6 +825,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::diagnostics::default_log_dir,
         ipc::diagnostics::export_logs,
         ipc::diagnostics::reveal_log_export,
+        ipc::diagnostics::open_log_folder,
     ])
 }
 
@@ -1263,6 +1264,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::diagnostics::default_log_dir,
         ipc::diagnostics::export_logs,
         ipc::diagnostics::reveal_log_export,
+        ipc::diagnostics::open_log_folder,
         // ★ **发布软件版本**（发布内核 2.0）：工作台只读状态，真发布走 `npm run ship`
         app::release::wb_release_state,
         app::release::wb_release_preflight,

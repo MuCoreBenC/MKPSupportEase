@@ -642,10 +642,11 @@ export const bridgeApi: MkpApi = {
     return typeof picked === 'string' ? picked : null
   },
 
-  /* ——— 交互记录 + 导出日志（2026-11-12）——— */
+  /* ——— 交互记录 + 导出诊断包 + 打开日志目录 ——— */
   logUiEvents: (events) => call('logUiEvents', 'log_ui_events', { events }),
   logExportPlan: () => call('logExportPlan', 'log_export_plan'),
   defaultLogDir: () => call('defaultLogDir', 'default_log_dir'),
+  openLogFolder: () => call<string>('openLogFolder', 'open_log_folder'),
   exportLogs: (destDir) => call('exportLogs', 'export_logs', { destDir }),
   revealLogExport: (path) => call<void>('revealLogExport', 'reveal_log_export', { path }),
 }

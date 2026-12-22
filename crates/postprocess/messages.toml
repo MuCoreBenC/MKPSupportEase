@@ -1041,6 +1041,12 @@ text_zh_tw = "日誌包不在了（{v1}）"
 text_ja = "そのログのまとめは存在しません（{v1}）"
 params = ["v1"]
 
+["ui.ipc.log.006"]
+text = "日志目录建不出来"
+text_en = "Couldn't create the log folder"
+text_zh_tw = "日誌目錄建不出來"
+text_ja = "ログフォルダーを作成できませんでした"
+
 ["ui.ipc.bbs.041"]
 text = "{v1} —— 先在 Bambu Studio 里另存一份工艺预设，再回来重扫"
 text_en = "{v1} — save a process preset in Bambu Studio first, then come back and rescan"

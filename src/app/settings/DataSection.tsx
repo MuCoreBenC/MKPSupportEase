@@ -1,7 +1,7 @@
 /*
  * 设置页「数据与维护 / 清理与卸载」那两块。
  *
- * 这一份做三件（外加一行打开目录）：
+ * 这一份做这几件：
  *   1. 「预设位置」= 打开 `presets-local/` 那个目录（**只是打开文件夹**，不读不写内容）
  *   2. 「清理数据」= 默认清理**执行记录**（报告页那棵 `gcode_history` 树）：
  *      框里显示占用大小、按日期从新到旧列出每天记录、开关「保留最近 3 天」；
@@ -35,7 +35,6 @@ import AutoHeight from '../../components/motion/AutoHeight'
 import { Tip } from '../../components/tooltip'
 import { Switch } from '../../components/switch'
 import { SectionHead } from './SectionHead'
-import LogExportModal from './LogExportModal'
 import { sizeText } from './sizeText'
 import { REPORT_HISTORY_CLEARED } from '../report/historyEvents'
 import s from './PageSettings.module.css'
@@ -59,8 +58,6 @@ export default function DataSection({
   const tr = useT()
   const say = useText()
   const [folderBusy, setFolderBusy] = useState(false)
-  /* 导出日志那一扇（2026-11-12）：框自己读清单、自己打包，这一页只负责开关它 */
-  const [logOpen, setLogOpen] = useState(false)
   /** 成功时是**落点路径原样**（不翻），失败时是存键的那句话 —— 两种都住 [`Text`] */
   const [folderNote, setFolderNote] = useState<Text | null>(null)
 
@@ -266,25 +263,7 @@ export default function DataSection({
         </div>
 
         {children}
-
-        {/*
-         * 导出日志（2026-11-12）：与上面两行同一类 —— 这块盘怎么维护。
-         * 说明只写后果（打包给谁、干什么用），机制（三条流、轮转）不进版面。
-        */}
-        <div className={`${s.field} ${s.fieldRow}`}>
-          <div className={s.fieldText}>
-            <div className={s.fieldTitle}>
-              {tr('settings.data.logs')}
-              <Tip text={tr('settings.data.logsNote')} />
-            </div>
-          </div>
-          <Btn onClick={() => setLogOpen(true)}>{tr('settings.data.logsAction')}</Btn>
-        </div>
-
-        <p className={s.noteHint}>{tr('settings.data.privacy')}</p>
       </section>
-
-      <LogExportModal open={logOpen} host={host} onClose={() => setLogOpen(false)} />
 
       {/*
        * 「清理与卸载」是**类目里的一段**（2026-11-09）：它挂在「数据与维护」底下，
