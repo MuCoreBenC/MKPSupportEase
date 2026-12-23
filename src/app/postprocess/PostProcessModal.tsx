@@ -1230,6 +1230,13 @@ export default function PostProcessModal({
       return
     }
     const from = frame.getBoundingClientRect()
+    const settleNow = () => {
+      if (!collapsingRef.current) return
+      collapsingRef.current = false
+      forgetChip()
+      if (view.settleCollapse !== undefined) view.settleCollapse()
+      else fallback()
+    }
     runMorph({
       frame,
       box,
@@ -1247,6 +1254,8 @@ export default function PostProcessModal({
         else fallback()
       },
     })
+    /* 收起兜底：过场回调被节流 / 丢掉时也要落位成标题栏胶囊，不许卡在半路 */
+    window.setTimeout(settleNow, 900)
   }
 
   /** 页脚「关闭」= 真收场：播完过场再撤胶囊 */

@@ -388,9 +388,50 @@ export default function Modal({
       },
     })
     morphRef.current = handle
+    /*
+     * 展开过场兜底：窗口被遮挡 / 未激活 / 抖动时 rAF 与定时器可能被节流，
+     * morph 会停在起点的「胶囊位置」（右上角）且 box 透明 —— 看起来就是框没弹出来、
+     * 只剩一枚胶囊。到点还没落位就直接摆成自然卡片终态，框必须能出现。
+     */
+    const watchdog = window.setTimeout(() => {
+      if (!morphRef.current?.isActive()) return
+      handle.cancel()
+      frame.style.left = `${natural.x}px`
+      frame.style.top = `${natural.y}px`
+      frame.style.width = `${natural.w}px`
+      frame.style.height = `${natural.h}px`
+      frame.style.visibility = 'visible'
+      frame.style.overflow = 'visible'
+      frame.style.pointerEvents = 'none'
+      frame.style.boxShadow = 'none'
+      frame.dataset.morphPhase = 'settled'
+      box.style.position = ''
+      box.style.left = ''
+      box.style.top = ''
+      box.style.margin = ''
+      box.style.maxWidth = ''
+      box.style.maxHeight = ''
+      box.style.width = ''
+      box.style.height = ''
+      box.style.pointerEvents = ''
+      box.style.opacity = ''
+      box.style.transform = ''
+      box.style.background = ''
+      box.style.borderRadius = ''
+      box.style.boxShadow = ''
+      if (cardBgRef.current !== null) cardBgRef.current.style.opacity = '0'
+      if (capRef.current !== null) capRef.current.style.opacity = '0'
+      if (scrimBgRef.current !== null) {
+        scrimBgRef.current.style.opacity = '1'
+        scrimBgRef.current.style.background = ''
+      }
+      setFrozen(null)
+      requestAnimationFrame(relayoutMorphFrame)
+    }, 900)
 
     /* cleanup 必须和起手绑在同一支 effect 上：StrictMode 第二遍才不会被挡住 */
     return () => {
+      window.clearTimeout(watchdog)
       handle.cancel()
       if (morphRef.current === handle) morphRef.current = null
       morphedRef.current = false
@@ -608,8 +649,13 @@ export default function Modal({
       data-nested={nested ? 'true' : undefined}
       data-full-window={fullWindow ? 'true' : undefined}
       onMouseDown={(e) => {
-        /* 只认落在遮罩自己身上的那一下 —— 从框里开始拖到外面松手不算 */
-        if (closeOnScrim && ownsScrim && e.target === e.currentTarget) requestCloseRef.current()
+        /* 只认落在遮罩自己（或它的背景层）身上的那一下 —— 从框里开始拖到外面松手不算。
+         * 背景层平常不吃事件；万一某平台把它当成了 target（例如 pointer-events 继承），
+         * 也按点空白处理，否则用户点遮罩会完全没反应。 */
+        if (!closeOnScrim || !ownsScrim) return
+        if (e.target === e.currentTarget || e.target === scrimBgRef.current) {
+          requestCloseRef.current()
+        }
       }}
     >
       {/* 背景单独一层：控制器只淡它；scrim 本身永远撑着命中区。

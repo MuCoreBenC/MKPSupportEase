@@ -36,7 +36,7 @@ export type PostProcessDisplayAction =
   | { type: 'settle' }
   | { type: 'reopen' }
   | { type: 'close' }
-  | { type: 'finish'; now: number; silent: boolean }
+  | { type: 'finish'; now: number; silent: boolean; failure?: boolean }
   | { type: 'question' }
   | { type: 'silentChanged'; silent: boolean; finished: boolean; now: number }
 
@@ -79,6 +79,14 @@ export function displayReducer(
 
     case 'finish': {
       if (state.phase === 'closed' || state.returnTo === 'closed') return state
+      /*
+       * 失败（非取消）是「现场」：无论之前是后台、停驻还是收起中，结论一到就回到
+       * 前台把结果框弹出来 —— 只剩右上角一枚失败胶囊等于把现场藏了。
+       * 用户主动点过「关闭」（closed）才不再把框叫回来。
+       */
+      if (action.failure === true) {
+        return { ...state, phase: 'foreground', quietUntil: null }
+      }
       if (state.returnTo === 'parked') return { ...state, quietUntil: null }
       /*
        * 收起中 / 已在后台 / 静默档 ⇒ 结论只留胶囊，绝不把框顶回来。

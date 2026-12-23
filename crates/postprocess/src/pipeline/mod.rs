@@ -36,6 +36,7 @@
 pub mod bed_glue;
 pub mod debug;
 pub mod hooks;
+pub(crate) mod origin;
 pub mod progress;
 
 pub use progress::{
@@ -53,6 +54,7 @@ use crate::gcode::postprocess::{is_motion_command, parse_g_code};
 use crate::ir::Ir;
 use crate::postproc::calibration::Mode;
 use crate::postproc::disk::{TowerAsk, TowerAskOutcome};
+use origin::{LineMeta, OutLines};
 
 /// write hooks 的偏好默认值（Go preferences/service.go:165-180；CLI 无偏好通道）。
 pub const DEFAULT_SKIP_VIBRATION: bool = true;
@@ -902,7 +904,7 @@ fn run(
         compact_schedule.as_ref(),
     )?;
     let tower_height = p2.tower_height;
-    let mut out_lines = p2.lines;
+    let mut out_lines = OutLines::from_slicer(p2.lines);
 
     /* 塔片比喷嘴允许的层高还厚：塔片按本层 Z 增量打，正常切片不会出现
     （模型层本身就比上限厚才会），所以这条是**兜底闸**，报的是一件事：
@@ -956,7 +958,7 @@ fn run(
             ir.prefs.z_calibration_dwell_sec,
             ir.prefs.xy_calibration_dwell_sec,
         );
-        let (lines, receipts) = crate::postproc::calibration::insert_calibration_blocks(
+        let (lines, receipts) = crate::postproc::calibration::insert_calibration_blocks_tracked(
             out_lines, &targets, &mut ir, z_dwell, xy_dwell,
         )?;
         out_lines = lines;
@@ -986,7 +988,7 @@ fn run(
             test_unmount = dbg.test_unmount,
             "调试模式：生成动作测试产物"
         );
-        out_lines = debug::build_debug_gcode(&content, &dbg);
+        out_lines = OutLines::from_slicer(debug::build_debug_gcode(&content, &dbg));
     }
 
     /* 本次是不是「直接校准」—— 报告事实与退料段的固定例外都读它。 */
@@ -1004,27 +1006,32 @@ fn run(
     /* 调试产物自带归零与动作，这三个钩子一律不跑：
      * 再插一次收笔块 / 涂胶 / 跳过震动，都会往调试产物里塞它不需要的东西。 */
     if ir.debug.is_none() {
-        out_lines = hooks::apply_begin_stage_retract(
+        out_lines = hooks::apply_begin_stage_retract_tracked(
             out_lines,
             &ir,
             ir.prefs.begin_stage_retract_enabled,
             ir.prefs.begin_stage_retract_z_lift_mm,
         );
-        out_lines =
-            hooks::apply_skip_vibration_calibration(out_lines, ir.prefs.skip_vibration_calibration);
+        out_lines = hooks::apply_skip_vibration_calibration_tracked(
+            out_lines,
+            ir.prefs.skip_vibration_calibration,
+        );
         /* 热床预涂胶：钩子那个空壳换成真实现（`bed_glue.rs`，2026-10-17 从原口径移植） */
-        out_lines = bed_glue::apply_bed_glue(out_lines, &ir, calib_mode);
+        out_lines = bed_glue::apply_bed_glue_tracked(out_lines, &ir, calib_mode);
         /* 收尾再收一次笔：复用开头那张机型表，只横向走到笔架，不归零也不碰 Z。
          * 抬 Z 在收尾第一条横移之前；收笔块在最后一条 `M18` 之前。 */
-        out_lines =
-            hooks::apply_end_stage_retract(out_lines, &ir, ir.prefs.end_stage_retract_enabled);
+        out_lines = hooks::apply_end_stage_retract_tracked(
+            out_lines,
+            &ir,
+            ir.prefs.end_stage_retract_enabled,
+        );
         /* 屏蔽 AMS 收尾退料：放在最后 —— 校准块（step 10 已插）与涂胶块都可能落在它前面，
          * 这一步只按标记删收尾那一段，与前面几位互不影响。
          *
          * ★ 直接校准是固定例外：那一趟不打模型，校准块挪到退料段之后，退料段就落到了
          *   开头，里面的 `X181` 切料位还会碰笔。所以无论开关怎么设都整段不写；
          *   正常打印完全按 `SuppressAmsUnload` 走，一个字节都不多动。 */
-        out_lines = hooks::apply_ams_end_unload(
+        out_lines = hooks::apply_ams_end_unload_tracked(
             out_lines,
             ir.prefs.suppress_ams_unload || is_direct_calibrate,
             hooks::retract_machine_type(&ir),
@@ -1034,7 +1041,8 @@ fn run(
     // MKP 标记协议 v1 收尾：ev 按落盘行序重编号 + 文件头 ;MKP_INFO + 文件尾 ;MKP_STATS，
     // 同时把层数声明改成与成品内容一致。
     // 必须是最后一道行变换 —— STATS 数的就是落盘的那份，STATS_MATCH 靠这个成立。
-    let finalized = crate::postproc::marks::finalize(out_lines, &machine_type)?;
+    let (finalized_out, finalized) =
+        crate::postproc::marks::finalize_tracked(out_lines, &machine_type)?;
     if finalized.header_added {
         ir.warnings.push(MessageRef::new(
             "postproc.header_layer_declared",
@@ -1058,7 +1066,7 @@ fn run(
     }
     // 报告与文件必须说同一个层数：采集侧改过声明，统计也跟着实测值走。
     pass1_stats.total_layer_number = finalized.layers;
-    out_lines = finalized.lines;
+    out_lines = finalized_out;
 
     // 写盘前硬闸：成品一旦在收尾下潜就整批失败，原文件与 .part 都不碰。
     check_final_tail_no_dive(&out_lines)?;
@@ -1079,11 +1087,11 @@ fn run(
                 ";SupportEase kernel={} commit={} snapshot={}",
                 opts.kernel_version, opts.kernel_commit, opts.kernel_snapshot_id
             );
-            out_lines.insert(0, header2);
-            out_lines.insert(0, header1);
+            out_lines.insert_generated(0, header2);
+            out_lines.insert_generated(0, header1);
         }
         if let Some(mut doc) = crate::postproc::pass1::glue_trace::finish_capture(&input_sha256) {
-            crate::postproc::pass1::glue_trace::map_output_lines(&mut doc, &out_lines);
+            crate::postproc::pass1::glue_trace::map_output_lines(&mut doc, out_lines.lines());
             glue_diag = Some(doc);
         }
     }
@@ -1095,7 +1103,7 @@ fn run(
     // **一次 join，两处共用**（写盘 + printtime）：旧实现写盘 join 一次、
     // printtime 又 `out_lines.join("\n")` 一次 —— 26MB 的拼接做了两遍。
     // 先 join 再放掉行序列，峰值内存也低一档。
-    let mut out_text = out_lines.join("\n");
+    let mut out_text = out_lines.lines().join("\n");
     out_text.push('\n');
     drop(out_lines);
 
@@ -1296,30 +1304,85 @@ impl ProgressSink for StepTimer<'_> {
     }
 }
 
-/// 写盘前硬闸：收尾锚点之后任何 Z 低于锚点就拒绝整批提交。
+/// 写盘前硬闸：两道检测，命中都在写 `.part` 之前拒绝整批。
 ///
-/// 与钩子共用同一处锚点（[`hooks::end_stage_lift_anchor`]），不另判一套。锚点认不出来
-/// 就放行 —— 那种文件没有可判的“收尾抬 Z”，不是这一闸的管辖面。
-/// 相对模式（G91）按当前 Z 累加后再比：`G1 Z-1` 在 Z180 之后仍是 179，不算下潜。
-fn check_final_tail_no_dive(lines: &[String]) -> Result<(), PostprocError> {
-    let Some(anchor) = hooks::end_stage_lift_anchor(lines) else {
-        return Ok(());
-    };
-    let Some(anchor_z) = hooks::pure_z_lift_z(&lines[anchor]) else {
+/// 闸 A（`E_GCODE_FINAL_DIVE_001`）：只在**切片器原始行**里找收尾锚点（收尾段
+/// 第一条纯 Z 抬升），锚点之后任何切片器原始行低于锚点即失败；后处理插入的
+/// 校准块 / 收笔块 / 抬 Z 行不参与锚点与 Z 比较（校准块内部本来就有低位动作）。
+///
+/// 闸 B（`E_GCODE_FINAL_DIVE_002`）：以成品里**最后一条** `TailRaise`（校准块
+/// 收尾抬到 Z100、低模型收尾补的抬 Z）为锚，其后到文件末尾（不限来源）任何一行
+/// 低于该高度即失败。校准块内部低位动作位于锚点之前，不参与判定。
+///
+/// 两道都报成品里的 1-based 行号。
+fn check_final_tail_no_dive(out: &OutLines) -> Result<(), PostprocError> {
+    check_slicer_tail_no_dive(out.lines(), out.meta())?;
+    check_owned_tail_no_dive(out.lines(), out.meta())
+}
+
+/// 闸 A：切片器原始收尾里不许抬 Z 之后再下潜。
+///
+/// 锚点查找与 Z 推进都只看 `LineMeta::Slicer` 行；命中行号仍是成品里那一行的
+/// 1-based 下标（成品里夹着的生成行把行号顶开也照实报）。
+fn check_slicer_tail_no_dive(lines: &[String], meta: &[LineMeta]) -> Result<(), PostprocError> {
+    let mut start_idx: Option<usize> = None;
+    for (idx, line) in lines.iter().enumerate() {
+        if !meta[idx].is_slicer() {
+            continue;
+        }
+        if line.contains("MACHINE_END_GCODE_START") {
+            start_idx = Some(idx);
+            break;
+        }
+        if start_idx.is_none()
+            && line.contains(crate::gcode::MARKER_FILAMENT_END)
+            && !line.contains('=')
+        {
+            start_idx = Some(idx);
+        }
+    }
+    let Some(start_idx) = start_idx else {
         return Ok(());
     };
 
-    let mut absolute = lines[..anchor].iter().fold(true, |mut abs, line| {
-        match parse_g_code(line).0.as_str() {
-            "G90" => abs = true,
-            "G91" => abs = false,
-            _ => {}
+    let mut anchor_idx: Option<usize> = None;
+    let mut anchor_z: Option<f64> = None;
+    for idx in start_idx..lines.len() {
+        if !meta[idx].is_slicer() {
+            continue;
         }
-        abs
-    });
+        if hooks::is_pure_z_lift(&lines[idx])
+            && let Some(z) = hooks::pure_z_lift_z(&lines[idx])
+        {
+            anchor_idx = Some(idx);
+            anchor_z = Some(z);
+            break;
+        }
+    }
+    let (Some(anchor_idx), Some(anchor_z)) = (anchor_idx, anchor_z) else {
+        return Ok(());
+    };
+
+    let mut absolute = lines[..anchor_idx]
+        .iter()
+        .zip(meta[..anchor_idx].iter())
+        .fold(true, |mut abs, (line, tag)| {
+            if !tag.is_slicer() {
+                return abs;
+            }
+            match parse_g_code(line).0.as_str() {
+                "G90" => abs = true,
+                "G91" => abs = false,
+                _ => {}
+            }
+            abs
+        });
     let mut current_z = anchor_z;
-    for (offset, line) in lines[anchor + 1..].iter().enumerate() {
-        let (code, params) = parse_g_code(line);
+    for idx in anchor_idx + 1..lines.len() {
+        if !meta[idx].is_slicer() {
+            continue;
+        }
+        let (code, params) = parse_g_code(&lines[idx]);
         match code.as_str() {
             "G90" => {
                 absolute = true;
@@ -1342,7 +1405,64 @@ fn check_final_tail_no_dive(lines: &[String]) -> Result<(), PostprocError> {
             return Err(PostprocError::FinalDive {
                 anchor_z,
                 actual_z: current_z,
-                line_no: anchor + 2 + offset,
+                line_no: idx + 1,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// 闸 B：我们自己的收尾安全抬高之后到文件末尾不许再下潜。
+///
+/// 锚点 = 最后一条 `TailRaise`；之后扫描全部行（含切片器行与生成行），相对模式
+/// 按 `G91` 累加。没有 `TailRaise` 时闸 B 不生效（高模型切片器抬升已够高、收尾
+/// hook 不补抬，走各自的原始收尾）。
+fn check_owned_tail_no_dive(lines: &[String], meta: &[LineMeta]) -> Result<(), PostprocError> {
+    let Some((anchor_idx, anchor_z)) =
+        meta.iter()
+            .enumerate()
+            .rev()
+            .find_map(|(idx, tag)| match tag {
+                LineMeta::TailRaise { z } => Some((idx, *z)),
+                _ => None,
+            })
+    else {
+        return Ok(());
+    };
+    let mut absolute = lines[..anchor_idx].iter().fold(true, |mut abs, line| {
+        match parse_g_code(line).0.as_str() {
+            "G90" => abs = true,
+            "G91" => abs = false,
+            _ => {}
+        }
+        abs
+    });
+    let mut current_z = anchor_z;
+    for (offset, line) in lines[anchor_idx + 1..].iter().enumerate() {
+        let (code, params) = parse_g_code(line);
+        match code.as_str() {
+            "G90" => {
+                absolute = true;
+                continue;
+            }
+            "G91" => {
+                absolute = false;
+                continue;
+            }
+            _ => {}
+        }
+        if !is_motion_command(&code) {
+            continue;
+        }
+        let Some(z) = params.get("Z") else {
+            continue;
+        };
+        current_z = if absolute { *z } else { current_z + *z };
+        if current_z < anchor_z - 1e-6 {
+            return Err(PostprocError::FinalDiveAfterOwnTail {
+                anchor_z,
+                actual_z: current_z,
+                line_no: anchor_idx + 2 + offset,
             });
         }
     }
@@ -1495,7 +1615,8 @@ mod tests {
             "G1 Z14.2 F1200",
             "G1 X0 Y86 F18000",
         ]);
-        let err = check_final_tail_no_dive(&lines).expect_err("下潜必须被拦住");
+        let out = OutLines::from_slicer(lines);
+        let err = check_final_tail_no_dive(&out).expect_err("下潜必须被拦住");
         assert_eq!(err.code(), "E_GCODE_FINAL_DIVE_001");
         match err {
             PostprocError::FinalDive {
@@ -1524,6 +1645,193 @@ mod tests {
             "G1 Z-1 F600",
             "G90",
         ]);
-        check_final_tail_no_dive(&lines).expect("低模型抬升与 Z180 之后的 -1 都应放行");
+        let out = OutLines::from_slicer(lines);
+        check_final_tail_no_dive(&out).expect("低模型抬升与 Z180 之后的 -1 都应放行");
+    }
+
+    /// 校准块（生成行）里的低位动作不参与闸 A，哪怕它落在收尾段里。
+    #[test]
+    fn generated_calibration_low_z_is_not_a_tail_dive() {
+        let mut out = OutLines::from_slicer(tail_lines(&[
+            "; MACHINE_END_GCODE_START",
+            "; filament end gcode",
+            "G1 X0 Y86 F18000",
+        ]));
+        // 校准块插在收尾段前面：抬到 14.3 后降到 3.4（浮动 Z）
+        let inserted = out.splice_generated(
+            3,
+            tail_lines(&[
+                "G1 Z14.3 F1200",
+                "G1 X100.1 Y100 Z14.3 E0.001",
+                "G1 Z3.4",
+                "G1 Z5",
+                "G1 X100 Y100 Z100",
+            ]),
+        );
+        out.register_tail_raise(inserted.start + 4, 100.0);
+        check_final_tail_no_dive(&out).expect("校准块内部低位动作不算收尾下潜");
+    }
+
+    /// 闸 B：自有收尾抬高（TailRaise）之后又降到锚点以下 ⇒ 002。
+    #[test]
+    fn own_tail_raise_dive_is_rejected_with_002() {
+        let mut out = OutLines::from_slicer(tail_lines(&[
+            "; MACHINE_END_GCODE_START",
+            "; filament end gcode",
+            "G1 Z0.8 F900 ; lower z a little",
+        ]));
+        let inserted = out.splice_generated(3, tail_lines(&["G1 Z100", "G1 Z5"]));
+        out.register_tail_raise(inserted.start, 100.0);
+        let err = check_final_tail_no_dive(&out).expect_err("自有收尾之后下潜必须被拦住");
+        assert_eq!(err.code(), "E_GCODE_FINAL_DIVE_002");
+        match err {
+            PostprocError::FinalDiveAfterOwnTail {
+                anchor_z,
+                actual_z,
+                line_no,
+            } => {
+                assert_eq!(anchor_z, 100.0);
+                assert_eq!(actual_z, 5.0);
+                assert_eq!(line_no, 5);
+            }
+            other => panic!("不该走到别的错误支：{other:?}"),
+        }
+    }
+
+    /// 闸 B：切片器高抬（Z{max+100} 一类的相对下降）高于自有抬高锚点时不误报。
+    #[test]
+    fn own_tail_raise_allows_higher_tail_moves() {
+        let mut out = OutLines::from_slicer(tail_lines(&[
+            "; MACHINE_END_GCODE_START",
+            "; filament end gcode",
+            "G1 Z0.8 F900 ; lower z a little",
+            "G1 Z100.4 F600",
+            "G91",
+            "G1 Z1 F600",
+            "G90",
+        ]));
+        let inserted = out.splice_generated(3, tail_lines(&["G1 X100 Y100 Z100"]));
+        out.register_tail_raise(inserted.start, 100.0);
+        check_final_tail_no_dive(&out).expect("高于锚点的尾部动作应放行");
+    }
+    /// 默认屏蔽 AMS 退料时，Z 偏移校准块插在收尾段前面；块内浮动 Z 降到 3.4
+    /// 不能再被两道硬闸误判（旧版 E_GCODE_FINAL_DIVE_001 就是栽在这）。
+    #[test]
+    fn zoffset_calibration_tail_passes_both_gates() {
+        crate::postproc::machine_dims::install_repo_tables_for_tests();
+        let raw = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/ir/golden_42274_2.json"),
+        )
+        .expect("读不到 IR 夹具");
+        let mut ir: Ir = serde_json::from_str(&raw).expect("IR 反序列化失败");
+        ir.safety.calibration_execution_mode = "print_then_calibrate".to_string();
+        let content = tail_lines(&[
+            "; FEATURE: Outer wall",
+            "G1 X80.0 Y80.0 E0.5",
+            "; MACHINE_END_GCODE_START",
+            "; filament end gcode",
+            "G1 Z0.8 F900 ; lower z a little",
+            "G1 X0 Y86 F18000",
+            "M104 S0",
+        ]);
+        let bbox = Some(crate::postproc::disk::BBox {
+            x_min: 50.0,
+            x_max: 150.0,
+            y_min: 50.0,
+            y_max: 150.0,
+        });
+        let centroid = crate::postproc::disk::CentroidResult {
+            centroid_x: 100.0,
+            centroid_y: 100.0,
+            valid: true,
+        };
+        let out = crate::postproc::calibration::insert_calibration_gcode_with_receipt_tracked(
+            OutLines::from_slicer(content),
+            crate::postproc::calibration::Mode::ZOffset,
+            &mut ir,
+            bbox,
+            centroid,
+            2,
+            3,
+            None,
+        )
+        .expect("校准插入失败");
+        assert!(
+            out.lines().iter().any(|l| l.trim() == "G1 Z3.4"),
+            "A1_MINI 的浮动 Z 段应在成品里"
+        );
+        assert!(
+            out.meta()
+                .iter()
+                .any(|m| matches!(m, LineMeta::TailRaise { .. })),
+            "校准块收尾抬高应登记 TailRaise"
+        );
+        check_final_tail_no_dive(&out).expect("Z 偏移校准成品不该被判收尾下潜");
+    }
+
+    /// 保留 AMS 退料时，校准块挪到 M621 之后，两道闸同样都要放行。
+    #[test]
+    fn zoffset_calibration_with_ams_unload_passes_both_gates() {
+        crate::postproc::machine_dims::install_repo_tables_for_tests();
+        let raw = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/ir/golden_42274_2.json"),
+        )
+        .expect("读不到 IR 夹具");
+        let mut ir: Ir = serde_json::from_str(&raw).expect("IR 反序列化失败");
+        ir.safety.calibration_execution_mode = "print_then_calibrate".to_string();
+        ir.prefs.suppress_ams_unload = false;
+        let content = tail_lines(&[
+            "; MACHINE_END_GCODE_START",
+            "; filament end gcode",
+            "G1 Z0.8 F900 ; lower z a little",
+            "G1 X0 Y86 F18000",
+            "; pull back filament to AMS",
+            "M620 S255",
+            "T255",
+            "M621 S255",
+            "M104 S0",
+            "G1 Z100.4 F600",
+            "G1 Z98.4",
+        ]);
+        let bbox = Some(crate::postproc::disk::BBox {
+            x_min: 50.0,
+            x_max: 150.0,
+            y_min: 50.0,
+            y_max: 150.0,
+        });
+        let centroid = crate::postproc::disk::CentroidResult {
+            centroid_x: 100.0,
+            centroid_y: 100.0,
+            valid: true,
+        };
+        let out = crate::postproc::calibration::insert_calibration_gcode_with_receipt_tracked(
+            OutLines::from_slicer(content),
+            crate::postproc::calibration::Mode::ZOffset,
+            &mut ir,
+            bbox,
+            centroid,
+            2,
+            3,
+            None,
+        )
+        .expect("校准插入失败");
+        let m621 = out
+            .lines()
+            .iter()
+            .position(|l| l.contains("M621 S255"))
+            .expect("退料段应保留");
+        let runtime = out
+            .lines()
+            .iter()
+            .position(|l| l == "; Calibration Runtime: retract and cool down")
+            .expect("应插校准块");
+        assert!(runtime > m621, "校准块必须在退料段之后");
+        assert!(
+            out.lines().iter().any(|l| l == "G28 X Y"),
+            "退料后先归 XY 再挂笔"
+        );
+        check_final_tail_no_dive(&out).expect("保留退料时校准成品同样不该被判下潜");
     }
 }

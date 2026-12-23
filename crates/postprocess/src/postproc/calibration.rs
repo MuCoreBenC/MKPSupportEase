@@ -30,10 +30,10 @@
 use crate::diag::PostprocError;
 use crate::gcode::{
     MARKER_FILAMENT_END, MARKER_GLUE_FINISHED, MARKER_PREPARE_NEXT_TOWER, MARKER_WIPE_END,
-    MARKER_WIPE_START, command_has_s, filter_e_moves, format_z, has_slicer_comment_prefix,
-    remove_final_lower_z,
+    MARKER_WIPE_START, command_has_s, format_z, has_slicer_comment_prefix,
 };
 use crate::ir::{CALIBRATION_EXEC_DIRECT_CALIBRATE, Ir};
+use crate::pipeline::origin::OutLines;
 
 use crate::postproc::disk::calibration::calibration_safe_z;
 use crate::postproc::disk::{BBox, CentroidResult, generate_calibration_gcode_with_centroid_rec};
@@ -242,6 +242,35 @@ pub fn insert_calibration_gcode_with_receipt(
     xy_dwell_sec: i64,
     receipt: Option<&mut CalibrationReceipt>,
 ) -> Result<Vec<String>, PostprocError> {
+    insert_calibration_gcode_with_receipt_tracked(
+        OutLines::from_slicer(content),
+        mode,
+        ir_data,
+        original_bbox,
+        centroid,
+        z_dwell_sec,
+        xy_dwell_sec,
+        receipt,
+    )
+    .map(OutLines::into_lines)
+}
+
+/// 带来源的 [`insert_calibration_gcode_with_receipt`]：校准块标 `Generated`，
+/// 块尾的收尾抬高行登记 `TailRaise`（闸 B 的锚点）。
+///
+/// 预处理（直接校准删模型路径 / 跳过震动检测）只动切片器原始行，所以预处理
+/// 之后重新从 `Slicer` 起算来源 —— 此时还没有任何后处理生成行。
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn insert_calibration_gcode_with_receipt_tracked(
+    input: OutLines,
+    mode: Mode,
+    ir_data: &mut Ir,
+    original_bbox: Option<BBox>,
+    centroid: CentroidResult,
+    z_dwell_sec: i64,
+    xy_dwell_sec: i64,
+    receipt: Option<&mut CalibrationReceipt>,
+) -> Result<OutLines, PostprocError> {
     crate::ir::fill_defaults(ir_data);
     let machine_type_str = ir_data.machine.machine_type.clone();
 
@@ -261,12 +290,7 @@ pub fn insert_calibration_gcode_with_receipt(
     );
     let calibration_lines = generated
         .map_err(|e| match e {
-            // 形变检测（`E_CAL_MISMATCH_001/002`）的码是对外契约，不许被
-            // `E_CAL_FAILED_001` 吃掉 —— 前者告诉用户「把校准模型转回来」，
-            // 后者只能让人去翻日志。
             PostprocError::CalibrationMismatch { .. } => e,
-            // 这里只留**诊断细节**：「校准代码没有生成出来」那句与码都在表里
-            // （`messages.toml` 的 E_CAL_FAILED_001），正文里再写一遍码就是自我引用。
             other => PostprocError::Calibration {
                 message: format!("mode={mode_str}：{other}"),
             },
@@ -279,11 +303,11 @@ pub fn insert_calibration_gcode_with_receipt(
         ir_data.safety.calibration_execution_mode == CALIBRATION_EXEC_DIRECT_CALIBRATE;
     let is_new_mode = is_new_calibration_mode(mode_str, model_bbox.as_ref());
 
-    let mut output = if is_direct_calibrate {
+    let content = input.into_lines();
+    let output = if is_direct_calibrate {
         let preserve =
             machine_type_str == "P1S" || machine_type_str == "A1" || machine_type_str == "A1_MINI";
         let filtered = filter_model_motion_paths(&content, preserve);
-        /* 两项都按用户开关来：关掉就按切片器原样保留那一段。 */
         let loaded = if ir_data.prefs.direct_skip_load {
             drop_load_filament(&filtered)
         } else {
@@ -295,77 +319,157 @@ pub fn insert_calibration_gcode_with_receipt(
             ir_data.prefs.direct_skip_bed_leveling,
         )
     } else if ir_data.prefs.skip_vibration_calibration {
-        /* ★ 2026-10-17：这一支原来是**无条件**跑的 —— 也就是说"跳过震动检测"从来没听过
-        用户的设置，一直被当成开着。现在按设置页那一档来（出厂关 ⇒ 保留 M970/M974）。 */
         remove_vibration_detection_from_mech_mode(&content)
     } else {
         content
     };
+    let mut out = OutLines::from_slicer(output);
 
     /* 插入点：收尾还会退料（没被屏蔽）时，整块挪到退料段**之后**。
-     *
      * 退料那一段是「切料 → 挤出 → 回抽」，要热态喷嘴才走得完；而这套校准为了让
      * 喷嘴不滴料会把目标温度压到 30 °C。趁模型刚打完把退料走完，就不用它自己在
-     * 收尾里等加热。认不出 `M621 S255` 时退回原位，行为与没有这条分支时一致。 */
+     * 收尾里等加热。认不出 `M621 S255` 时退回原位。 */
     let unload_idx = if is_new_mode && !ir_data.prefs.suppress_ams_unload {
-        output.iter().position(|l| command_has_s(l, "M621", "255"))
+        out.lines()
+            .iter()
+            .position(|l| command_has_s(l, "M621", "255"))
     } else {
         None
     };
     let resume_after_unload = unload_idx.is_some();
     let insert_idx = unload_idx.or_else(|| {
-        output
+        out.lines()
             .iter()
             .position(|l| l.contains(MARKER_FILAMENT_END) && !l.contains('='))
     });
 
-    match insert_idx {
-        None => {
-            if is_new_mode {
-                output.push("; Calibration Runtime: retract and cool down".to_string());
-                output.push("G92 E0".to_string());
-                output.push(format!("G1 E-{CALIBRATION_RETRACT_MM:.1} F1800"));
-                output.push("G92 E0".to_string());
-                output.push("M104 S30".to_string());
-            }
-            output.extend(calibration_lines);
+    let mut block: Vec<String> = Vec::new();
+    if is_new_mode {
+        if insert_idx.is_some() && resume_after_unload {
+            /* 退料段收尾时工具头停在右侧切料位、Z 也还是最后一层的高度：
+             * 先抬到校准安全高度，再只归 XY（归 Z 会重新触板），挂笔才够得着。 */
+            block.push(format!(
+                "G1 Z{} F1200",
+                format_z(calibration_safe_z(ir_data))
+            ));
+            block.push("G28 X Y".to_string());
         }
-        Some(idx) => {
-            let mut new_lines: Vec<String> = Vec::new();
-            if is_new_mode {
-                if resume_after_unload {
-                    /* 退料段收尾时工具头停在右侧切料位、Z 也还是最后一层的高度：
-                     * 先抬到校准安全高度，再只归 XY（归 Z 会重新触板），挂笔才够得着。 */
-                    new_lines.push(format!(
-                        "G1 Z{} F1200",
-                        format_z(calibration_safe_z(ir_data))
-                    ));
-                    new_lines.push("G28 X Y".to_string());
-                }
-                new_lines.push("; Calibration Runtime: retract and cool down".to_string());
-                new_lines.push("G92 E0".to_string());
-                new_lines.push(format!("G1 E-{CALIBRATION_RETRACT_MM:.1} F1800"));
-                new_lines.push("G92 E0".to_string());
-                new_lines.push("M104 S30".to_string());
-            }
-            new_lines.extend(calibration_lines);
-            let mut result = Vec::with_capacity(output.len() + new_lines.len());
-            result.extend_from_slice(&output[..idx + 1]);
-            result.extend(new_lines);
-            result.extend_from_slice(&output[idx + 1..]);
-            output = result;
-        }
+        block.push("; Calibration Runtime: retract and cool down".to_string());
+        block.push("G92 E0".to_string());
+        block.push(format!("G1 E-{CALIBRATION_RETRACT_MM:.1} F1800"));
+        block.push("G92 E0".to_string());
+        block.push("M104 S30".to_string());
     }
+    block.extend(calibration_lines);
+
+    let at = match insert_idx {
+        Some(idx) => idx + 1,
+        None => out.len(),
+    };
+    let inserted = out.splice_generated(at, block.clone());
+    register_block_tail_raise(&mut out, inserted.start, &block);
 
     if is_new_mode {
-        output = remove_final_lower_z(&output);
+        out = remove_final_lower_z_tracked(out);
     }
 
     if is_direct_calibrate {
-        output = filter_e_moves(&output);
+        out.retain(|line, _| {
+            !(crate::gcode::has_e_param(line) && !crate::gcode::virtual_extrude::is_tagged(line))
+        });
     }
 
-    Ok(output)
+    Ok(out)
+}
+
+/// 校准块里认 `TailRaise`：块尾（卸笔 + 音乐之后）那条 `G1 X100 Y100 Z100`。
+pub(crate) fn register_block_tail_raise(out: &mut OutLines, block_start: usize, block: &[String]) {
+    if let Some(rel) = block
+        .iter()
+        .rposition(|l| l.trim() == crate::postproc::disk::calibration::TAIL_RAISE_LINE)
+    {
+        out.register_tail_raise(
+            block_start + rel,
+            crate::postproc::disk::calibration::TAIL_RAISE_Z,
+        );
+    }
+}
+
+/// 尾部低 Z 清理（保留来源）：以**最后一条 `TailRaise`** 为锚，只处理它之后的行；
+/// 阈值取锚点高度，规则与旧 `filter_lower_z_tail` 一致（`; lower z a little` 危险区、
+/// 带 XY 的降 Z 剥 Z、纯 Z 降丢弃）。单块/多块、屏蔽/保留退料共用这一套作用域，
+/// 不再把第一块校准的收尾抬高当锚误删后面块入口的 Z。
+pub(crate) fn remove_final_lower_z_tracked(out: OutLines) -> OutLines {
+    use crate::gcode::postprocess::{extract_code_part, parse_g_code, remove_param_from_line};
+    use crate::pipeline::origin::LineMeta;
+
+    let (lines, meta) = out.into_parts();
+    let Some(anchor_idx) = meta
+        .iter()
+        .rposition(|m| matches!(m, LineMeta::TailRaise { .. }))
+    else {
+        return OutLines::from_parts(lines, meta);
+    };
+    let threshold = match meta[anchor_idx] {
+        LineMeta::TailRaise { z } => z,
+        _ => return OutLines::from_parts(lines, meta),
+    };
+    let mut kept_lines: Vec<String> = Vec::with_capacity(lines.len());
+    let mut kept_meta = Vec::with_capacity(meta.len());
+    kept_lines.extend_from_slice(&lines[..=anchor_idx]);
+    kept_meta.extend_from_slice(&meta[..=anchor_idx]);
+    let mut in_danger_zone = false;
+    for idx in anchor_idx + 1..lines.len() {
+        let line = &lines[idx];
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            kept_lines.push(line.clone());
+            kept_meta.push(meta[idx]);
+            continue;
+        }
+        if trimmed.starts_with(';') {
+            if trimmed.contains("; lower z a little") {
+                in_danger_zone = true;
+            }
+            kept_lines.push(line.clone());
+            kept_meta.push(meta[idx]);
+            continue;
+        }
+        let (code, params) = parse_g_code(line);
+        if !crate::gcode::postprocess::is_motion_command(&code) {
+            kept_lines.push(line.clone());
+            kept_meta.push(meta[idx]);
+            continue;
+        }
+        let z_val = params.get("Z").copied();
+        let has_z = z_val.is_some();
+        let has_xy = params.contains_key("X")
+            || params.contains_key("Y")
+            || params.contains_key("I")
+            || params.contains_key("J");
+        let should_filter = in_danger_zone || (has_z && z_val.is_some_and(|z| z < threshold));
+        if should_filter && has_z {
+            let z = z_val.unwrap();
+            if z >= threshold {
+                kept_lines.push(line.clone());
+                kept_meta.push(meta[idx]);
+                continue;
+            }
+            if has_xy {
+                let stripped = remove_param_from_line(line, "Z");
+                if extract_code_part(&stripped).trim().is_empty() {
+                    continue;
+                }
+                kept_lines.push(stripped);
+                kept_meta.push(meta[idx]);
+                continue;
+            }
+            continue;
+        }
+        kept_lines.push(line.clone());
+        kept_meta.push(meta[idx]);
+    }
+    OutLines::from_parts(kept_lines, kept_meta)
 }
 
 /// 一盘里要跑的一块校准。
@@ -394,13 +498,32 @@ pub fn insert_calibration_blocks(
     z_dwell_sec: i64,
     xy_dwell_sec: i64,
 ) -> Result<(Vec<String>, Vec<CalibrationReceipt>), PostprocError> {
+    insert_calibration_blocks_tracked(
+        OutLines::from_slicer(content),
+        targets,
+        ir_data,
+        z_dwell_sec,
+        xy_dwell_sec,
+    )
+    .map(|(out, receipts)| (out.into_lines(), receipts))
+}
+
+/// 带来源的 [`insert_calibration_blocks`]：每块标 `Generated`，末块收尾抬高登记
+/// `TailRaise`，并统一按「末块抬高之后」的作用域清尾部低 Z（多块不再跳过清理）。
+pub(crate) fn insert_calibration_blocks_tracked(
+    input: OutLines,
+    targets: &[CalibrationTarget],
+    ir_data: &mut Ir,
+    z_dwell_sec: i64,
+    xy_dwell_sec: i64,
+) -> Result<(OutLines, Vec<CalibrationReceipt>), PostprocError> {
     if targets.is_empty() {
-        return Ok((content, Vec::new()));
+        return Ok((input, Vec::new()));
     }
     if targets.len() == 1 {
         let mut receipt = CalibrationReceipt::default();
-        let out = insert_calibration_gcode_with_receipt(
-            content,
+        let out = insert_calibration_gcode_with_receipt_tracked(
+            input,
             targets[0].mode,
             ir_data,
             targets[0].bbox,
@@ -418,13 +541,11 @@ pub fn insert_calibration_blocks(
     let is_direct_calibrate =
         ir_data.safety.calibration_execution_mode == CALIBRATION_EXEC_DIRECT_CALIBRATE;
 
-    /* 「直接校准」要把打印件整段拿掉，多块与单块同一口径：先删模型运动路径与起始段，
-     * 插完校准块再 `filter_e_moves` 收尾。漏掉这一步，多块那条路径会连模型一起打出来。 */
-    let mut output = if is_direct_calibrate {
+    let content = input.into_lines();
+    let output = if is_direct_calibrate {
         let preserve =
             machine_type_str == "P1S" || machine_type_str == "A1" || machine_type_str == "A1_MINI";
         let filtered = filter_model_motion_paths(&content, preserve);
-        /* 两项都按用户开关来：关掉就按切片器原样保留那一段。 */
         let loaded = if ir_data.prefs.direct_skip_load {
             drop_load_filament(&filtered)
         } else {
@@ -440,19 +561,23 @@ pub fn insert_calibration_blocks(
     } else {
         content
     };
+    let mut out = OutLines::from_slicer(output);
 
     /* 锚点只算一次：第一块插在退料段之后（或 `; filament end gcode` 之后），
      * 后面的块接着上一块的尾巴插 —— 不能都用同一个锚点，那样顺序会反过来。 */
-    let unload_idx = output.iter().position(|l| command_has_s(l, "M621", "255"));
+    let unload_idx = out
+        .lines()
+        .iter()
+        .position(|l| command_has_s(l, "M621", "255"));
     let resume_after_unload = unload_idx.is_some();
     let mut cursor = unload_idx
         .or_else(|| {
-            output
+            out.lines()
                 .iter()
                 .position(|l| l.contains(MARKER_FILAMENT_END) && !l.contains('='))
         })
         .map(|i| i + 1)
-        .unwrap_or(output.len());
+        .unwrap_or(out.len());
 
     let last = targets.len() - 1;
     let mut receipts = Vec::with_capacity(targets.len());
@@ -508,24 +633,23 @@ pub fn insert_calibration_blocks(
         }
         block.extend(generated);
 
-        let at = cursor.min(output.len());
-        let mut result = Vec::with_capacity(output.len() + block.len());
-        result.extend(output[..at].iter().cloned());
-        result.extend(block.iter().cloned());
-        result.extend(output[at..].iter().cloned());
-        output = result;
-        cursor = at + block.len();
+        let at = cursor.min(out.len());
+        let inserted = out.splice_generated(at, block.clone());
+        register_block_tail_raise(&mut out, inserted.start, &block);
+        cursor = inserted.end;
         receipts.push(receipt);
     }
 
-    /* 多块路径**不做** `remove_final_lower_z`：它按「第一处校准锚点 + 之后的安全抬升」
-     * 划危险区，两块时第一块收尾的 `G1 X100 Y100 Z100` 会被当成那处抬升，于是
-     * **第二块入口的 `G1 Z<safe>` 被当「最终降 Z」删掉** —— XY 块就留在 Z100 上空跑。
-     * 每块结尾自己会抬到 Z100，不存在需要清掉的收尾降 Z。 */
+    /* 作用域清理：只从**最后一块的收尾抬高（Z100）**往后清，第一块收尾的抬高
+     * 不会再把第二块入口的 `G1 Z<safe>` 当“最终降 Z”删掉。 */
+    out = remove_final_lower_z_tracked(out);
+
     if is_direct_calibrate {
-        output = filter_e_moves(&output);
+        out.retain(|line, _| {
+            !(crate::gcode::has_e_param(line) && !crate::gcode::virtual_extrude::is_tagged(line))
+        });
     }
-    Ok((output, receipts))
+    Ok((out, receipts))
 }
 
 /// 删掉「从 AMS 装料」那一段（`M620 S<n>A` 起、`M621 S<n>A` 止）。

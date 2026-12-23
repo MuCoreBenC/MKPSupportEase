@@ -228,7 +228,16 @@ text_zh_tw = "收尾第 {line_no} 行會從 Z{anchor_z} 降到 Z{actual_z}，已
 text_ja = "末尾の {line_no} 行目で Z{anchor_z} から Z{actual_z} へ下降するため、書き込みを停止しました。元ファイルは変更されていません"
 slicer = "收尾出现危险下潜 —— 已停止写入，原文件未改"
 params = ["line_no", "anchor_z", "actual_z"]
-note = "写盘前硬闸：锚点之后任何低于切片器抬 Z 的 Z 都拒绝提交；行号是成品里的 1-based 行号"
+note = "写盘前硬闸：只判切片器原始收尾行，锚点之后任何低于切片器抬 Z 的 Z 都拒绝提交；行号是成品里的 1-based 行号"
+
+["E_GCODE_FINAL_DIVE_002"]
+text = "自有收尾第 {line_no} 行会从 Z{anchor_z} 降到 Z{actual_z}，已停止写入，原文件未改"
+text_en = "Line {line_no} after our tail lift drops from Z{anchor_z} to Z{actual_z}; writing was stopped and the original file is unchanged"
+text_zh_tw = "自有收尾第 {line_no} 行會從 Z{anchor_z} 降到 Z{actual_z}，已停止寫入，原檔未改"
+text_ja = "自前処理の収尾 {line_no} 行目で Z{anchor_z} から Z{actual_z} へ下降するため、書き込みを停止しました。元ファイルは変更されていません"
+slicer = "自有收尾出现危险下潜 —— 已停止写入，原文件未改"
+params = ["line_no", "anchor_z", "actual_z"]
+note = "写盘前硬闸第二道：以后处理自己的安全抬高行（校准块收尾 Z100 / 低模型收尾补的抬 Z）为锚，其后到文件末尾不许低于该高度；校准块内部低位动作在锚点之前，不参与判定"
 
 # ---------------------------------------------------------------- 内核警告（W_*：跑完了，但有件事用户必须知道）
 #

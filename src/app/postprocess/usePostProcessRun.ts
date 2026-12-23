@@ -120,8 +120,22 @@ export function usePostProcessRun(silent = false): PostProcessRunView {
       .getPostProcessRun()
       .then((snap) => {
         if (!alive) return
+        const first = !sawRun.current
         if (snap !== null) sawRun.current = true
         setRun((prev) => prev ?? snap)
+        /*
+         * 窗口被钩子拉起时事件可能掉进「前端还没订阅」的缝：快照里已经是一场失败
+         * 时也要把它拉回前台（`finish` 的失败分支），不能只留一枚胶囊。
+         */
+        if (
+          first &&
+          snap !== null &&
+          snap.finished !== null &&
+          !snap.finished.ok &&
+          !snap.finished.cancelled
+        ) {
+          dispatch({ type: 'finish', now: Date.now(), silent: silentRef.current, failure: true })
+        }
         if (snap !== null && snap.question !== null && !snap.questionEmitted) {
           void api.replayPostProcessQuestion().catch(() => {
             /* 补推失败不致命：钩子那侧超时照样会把结论送来 */
@@ -186,9 +200,14 @@ export function usePostProcessRun(silent = false): PostProcessRunView {
       finished,
       question: null,
     }))
-    void listen<PostProcessFinished>(FINISHED_EVENT, () => {
+    void listen<PostProcessFinished>(FINISHED_EVENT, (finished) => {
       if (!alive) return
-      dispatch({ type: 'finish', now: Date.now(), silent: silentRef.current })
+      dispatch({
+        type: 'finish',
+        now: Date.now(),
+        silent: silentRef.current,
+        failure: !finished.ok && !finished.cancelled,
+      })
     }).then((off) => {
       if (alive) offs.push(off)
       else off()

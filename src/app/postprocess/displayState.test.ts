@@ -63,6 +63,44 @@ describe('后处理显示状态机', () => {
     expect(chipVisible(collapsedAgain, false)).toBe(true)
   })
 
+  it('失败结论把收起/停驻的框拉回前台，用户主动关闭除外', () => {
+    const parked = apply(
+      initialDisplayState,
+      { type: 'finish', now: 1000, silent: false },
+      { type: 'collapse', target: 'parked' },
+      { type: 'settle' },
+    )
+    const failed = displayReducer(parked, {
+      type: 'finish',
+      now: 2000,
+      silent: false,
+      failure: true,
+    })
+    expect(failed.phase).toBe('foreground')
+    expect(screenHidden(failed, false)).toBe(false)
+
+    const background = apply(
+      initialDisplayState,
+      { type: 'collapse', target: 'background' },
+      { type: 'settle' },
+    )
+    const failedBg = displayReducer(background, {
+      type: 'finish',
+      now: 2000,
+      silent: false,
+      failure: true,
+    })
+    expect(failedBg.phase).toBe('foreground')
+
+    const closed = apply(
+      initialDisplayState,
+      { type: 'collapse', target: 'closed' },
+      { type: 'settle' },
+      { type: 'finish', now: 2000, silent: false, failure: true },
+    )
+    expect(closed.phase).toBe('closed')
+  })
+
   it('真关闭后不再显示胶囊；问句期间胶囊让位', () => {
     const closing = displayReducer(initialDisplayState, { type: 'collapse', target: 'closed' })
     expect(chipVisible(closing, false)).toBe(false)

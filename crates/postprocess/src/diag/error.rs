@@ -176,6 +176,16 @@ pub enum PostprocError {
         actual_z: f64,
         line_no: usize,
     },
+
+    /// 我们自己的收尾抬高之后又下潜，`E_GCODE_FINAL_DIVE_002`。
+    ///
+    /// 闸 B：成品里最后一条 `TailRaise`（校准块抬到 Z100 / 低模型收尾补的抬 Z）
+    /// 之后出现低于该高度的 Z。校准块内部的低位动作在锚点之前，不算。
+    FinalDiveAfterOwnTail {
+        anchor_z: f64,
+        actual_z: f64,
+        line_no: usize,
+    },
 }
 
 impl PostprocError {
@@ -207,6 +217,7 @@ impl PostprocError {
             Self::Boundary { code, .. } => code,
             Self::DebugAnchor { .. } => "E_CFG_DEBUG_ANCHOR_001",
             Self::FinalDive { .. } => "E_GCODE_FINAL_DIVE_001",
+            Self::FinalDiveAfterOwnTail { .. } => "E_GCODE_FINAL_DIVE_002",
         }
     }
 
@@ -245,6 +256,11 @@ impl PostprocError {
                 ("max", format!("{max:.1}")),
             ],
             Self::FinalDive {
+                anchor_z,
+                actual_z,
+                line_no,
+            }
+            | Self::FinalDiveAfterOwnTail {
                 anchor_z,
                 actual_z,
                 line_no,
@@ -384,6 +400,11 @@ mod tests {
                 anchor_z: 141.4,
                 actual_z: 14.2,
                 line_no: 430660,
+            },
+            PostprocError::FinalDiveAfterOwnTail {
+                anchor_z: 100.0,
+                actual_z: 14.2,
+                line_no: 3690,
             },
         ]
     }

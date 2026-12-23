@@ -19,6 +19,7 @@ use std::collections::HashMap;
 
 use crate::diag::PostprocError;
 use crate::gcode::format_z;
+use crate::pipeline::origin::{LineMeta, OutLines};
 
 /// 协议版本。加 kind / 加 key 都不动它，只有语法本身变了才 +1。
 pub const VERSION: i64 = 1;
@@ -143,26 +144,60 @@ pub fn group_end(id: usize, occ: usize) -> String {
 /// `STATS_MATCH` 靠这个保证。
 ///
 /// `preset` 写进 `;MKP_INFO preset=`（一般是机型串）；为空则该键省略。
-pub fn finalize(mut lines: Vec<String>, preset: &str) -> Result<Finalized, PostprocError> {
+pub fn finalize(lines: Vec<String>, preset: &str) -> Result<Finalized, PostprocError> {
+    let (out, summary) = finalize_tracked(OutLines::from_slicer(lines), preset)?;
+    Ok(Finalized {
+        lines: out.into_lines(),
+        layers: summary.layers,
+        header_added: summary.header_added,
+        scarf_flattened: summary.scarf_flattened,
+    })
+}
+
+/// `finalize` 的摘要（不带走成品行，由调用方自己留着带来源的序列）。
+#[derive(Debug)]
+pub(crate) struct FinalizedSummary {
+    pub layers: i64,
+    pub header_added: bool,
+    pub scarf_flattened: bool,
+}
+
+/// 带来源的 [`finalize`]：`;MKP_INFO` / `;MKP_STATS` / 补写的层数声明标 `Generated`，
+/// 其余行原位改写并保留原来源。
+pub(crate) fn finalize_tracked(
+    out: OutLines,
+    preset: &str,
+) -> Result<(OutLines, FinalizedSummary), PostprocError> {
+    let (mut lines, mut meta) = out.into_parts();
     let counts = scan_and_renumber(&mut lines);
     let declared = reconcile_layer_declarations(&mut lines)?;
 
+    if let Some(idx) = declared.header_index {
+        meta.insert(idx, LineMeta::Generated);
+    }
+
     let info = info_line(preset);
-    match lines
+    let info_idx = match lines
         .iter()
         .position(|l| l.trim_start().starts_with(';') && l.contains(CONFIG_BLOCK_END))
     {
-        Some(idx) => lines.insert(idx + 1, info),
-        None => lines.insert(0, info),
-    }
+        Some(idx) => idx + 1,
+        None => 0,
+    };
+    lines.insert(info_idx, info);
+    meta.insert(info_idx, LineMeta::Generated);
 
     lines.push(counts.stats_line());
-    Ok(Finalized {
-        lines,
-        layers: declared.layers as i64,
-        header_added: declared.header_added,
-        scarf_flattened: declared.scarf_flattened,
-    })
+    meta.push(LineMeta::Generated);
+
+    Ok((
+        OutLines::from_parts(lines, meta),
+        FinalizedSummary {
+            layers: declared.layers as i64,
+            header_added: declared.header_added,
+            scarf_flattened: declared.scarf_flattened,
+        },
+    ))
 }
 
 /// `finalize` 的产物：要落盘的行 + 实测层数的对账结果。
@@ -244,6 +279,8 @@ struct Declared {
     layers: usize,
     header_added: bool,
     scarf_flattened: bool,
+    /// 补写层数声明时插在第几行（没补写为 `None`）；来源列跟着插一行。
+    header_index: Option<usize>,
 }
 
 /// 把层数声明改成与文件内容一致。
@@ -279,6 +316,7 @@ fn reconcile_layer_declarations(lines: &mut Vec<String>) -> Result<Declared, Pos
             layers: 0,
             header_added: false,
             scarf_flattened,
+            header_index: None,
         });
     }
 
@@ -308,21 +346,22 @@ fn reconcile_layer_declarations(lines: &mut Vec<String>) -> Result<Declared, Pos
     let header_added = !lines
         .iter()
         .any(|l| l.trim_start().starts_with(TOTAL_LAYER_PREFIX));
+    let mut header_index = None;
     if header_added {
         let header = format!("{TOTAL_LAYER_PREFIX} {layers}");
-        match lines
+        let idx = lines
             .iter()
             .position(|l| l.trim_start().starts_with(';') && l.contains(HEADER_BLOCK_END))
-        {
-            Some(idx) => lines.insert(idx, header),
-            None => lines.insert(0, header),
-        }
+            .unwrap_or(0);
+        lines.insert(idx, header);
+        header_index = Some(idx);
     }
 
     Ok(Declared {
         layers,
         header_added,
         scarf_flattened,
+        header_index,
     })
 }
 

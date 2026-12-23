@@ -34,6 +34,7 @@ use crate::gcode::OffsetMode;
 use crate::gcode::format::{format_speed, format_z};
 use crate::gcode::postprocess::{get_e_value, has_e_param};
 use crate::ir::Ir;
+use crate::pipeline::origin::OutLines;
 use crate::postproc::calibration;
 use crate::postproc::offset::process_gcode_offset;
 use crate::postproc::path_role::{PathHint, PathOrigin, classify_path};
@@ -138,21 +139,30 @@ pub fn apply_bed_glue(
     ir: &Ir,
     calibration: crate::postproc::calibration::Mode,
 ) -> Vec<String> {
+    apply_bed_glue_tracked(OutLines::from_slicer(lines), ir, calibration).into_lines()
+}
+
+/// 带来源的 [`apply_bed_glue`]：插进来的涂胶块标生成行，原位改的降温行仍算切片器行。
+pub(crate) fn apply_bed_glue_tracked(
+    mut out: OutLines,
+    ir: &Ir,
+    calibration: crate::postproc::calibration::Mode,
+) -> OutLines {
     if !ir.prefs.bed_glue_enabled {
-        return lines;
+        return out;
     }
 
     /* 校准件这一趟不涂：没有擦料塔，路径会跑出校准区域。
     身份由调用方定案传进来（`IrProcessRequest::calibration`）—— 不在这里扫 G-code。 */
     if calibration::is_any(calibration) {
-        return lines;
+        return out;
     }
 
-    let Some(insert_idx) = find_insertion_point(&lines) else {
-        return lines;
+    let Some(insert_idx) = find_insertion_point(out.lines()) else {
+        return out;
     };
 
-    let target_bed_temp = extract_original_bed_temp(&lines);
+    let target_bed_temp = extract_original_bed_temp(out.lines());
     /* 只有真的更高才降；降过之后结尾得升回去 */
     /* 涂胶前热床温度：始终取设置页的预热温度（夹在 1–70）。 */
     let pre_heat_temp = ir
@@ -161,30 +171,26 @@ pub fn apply_bed_glue(
         .clamp(BED_GLUE_PREHEAT_TEMP_MIN_C, BED_GLUE_PREHEAT_TEMP_MAX_C)
         .round() as i64;
     let lowered = target_bed_temp > pre_heat_temp;
-    let working = if lowered {
-        lower_bed_temp_for_glue(&lines, pre_heat_temp)
-    } else {
-        lines
-    };
+    if lowered {
+        let working = lower_bed_temp_for_glue(out.lines(), pre_heat_temp);
+        out.replace_texts(working);
+    }
 
     /* 进块前喷嘴停在哪 —— 卸完笔要送回这里。见 `build_block` 里那段回位注释。 */
-    let resume_xy = last_xy_before(&working, insert_idx);
+    let resume_xy = last_xy_before(out.lines(), insert_idx);
     let block = compact_feeds(build_block(
         ir,
-        &working,
+        out.lines(),
         ir.prefs.bed_glue_all_models,
         target_bed_temp,
         lowered,
         resume_xy,
     ));
     if block.is_empty() {
-        return working;
+        return out;
     }
 
-    let mut out = Vec::with_capacity(working.len() + block.len());
-    out.extend_from_slice(&working[..insert_idx]);
-    out.extend(block);
-    out.extend_from_slice(&working[insert_idx..]);
+    out.splice_generated(insert_idx, block);
     out
 }
 

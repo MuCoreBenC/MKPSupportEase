@@ -47,6 +47,12 @@ fn push_safe_z(output: &mut Vec<String>, ir_data: &Ir) {
     output.push(format!("G1 Z{}", format_z(calibration_safe_z(ir_data))));
 }
 
+/// 校准块收尾的抬高行（卸笔 + 音乐之后）与它抬到的高度。
+///
+/// 插入层认这一行做 `TailRaise`：闸 B 从它之后检查不许再低于这个高度。
+pub(crate) const TAIL_RAISE_LINE: &str = "G1 X100 Y100 Z100";
+pub(crate) const TAIL_RAISE_Z: f64 = 100.0;
+
 /// 校准块的入口三步：抬 Z → 空走到锚点 → 走 0.1mm 的虚拟挤出。**顺序不可合并、不可颠倒**。
 ///
 /// 为什么必须先抬 Z：`G1 Z…` 与平移分成两句，打印机才不会按线性插值把「从当前 Z 平移
@@ -564,7 +570,7 @@ fn generate_xy_calibration(
         output.extend(unmount);
         output.push(";Toolhead Unmounted".to_string());
         output = append_calibe_sing(output, mt);
-        output.push("G1 X100 Y100 Z100".to_string());
+        output.push(TAIL_RAISE_LINE.to_string());
     }
 
     Ok(Some(output))
@@ -680,7 +686,7 @@ fn generate_z_offset_calibration(
         output.extend(unmount);
         output.push(";Toolhead Unmounted".to_string());
         output = append_calibe_sing(output, mt);
-        output.push("G1 X100 Y100 Z100".to_string());
+        output.push(TAIL_RAISE_LINE.to_string());
     }
 
     Ok(Some(output))
@@ -806,7 +812,7 @@ fn generate_repetition_calibration(
     output.extend(unmount);
     output.push(";Toolhead Unmounted".to_string());
     output = append_calibe_sing(output, mt);
-    output.push("G1 X100 Y100 Z100".to_string());
+    output.push(TAIL_RAISE_LINE.to_string());
 
     Ok(Some(output))
 }
@@ -1137,7 +1143,7 @@ fn generate_xy_calibration_new(
         output.extend(unmount);
         output.push(";Toolhead Unmounted".to_string());
         output = append_calibe_sing(output, mt);
-        output.push("G1 X100 Y100 Z100".to_string());
+        output.push(TAIL_RAISE_LINE.to_string());
     }
 
     Ok(Some(output))
@@ -1279,7 +1285,7 @@ fn generate_z_offset_calibration_new(
         output.extend(unmount);
         output.push(";Toolhead Unmounted".to_string());
         output = append_calibe_sing(output, mt);
-        output.push("G1 X100 Y100 Z100".to_string());
+        output.push(TAIL_RAISE_LINE.to_string());
     }
 
     Ok(Some(output))

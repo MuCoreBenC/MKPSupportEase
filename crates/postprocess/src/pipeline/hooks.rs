@@ -15,6 +15,7 @@ use crate::gcode::{
     has_e_param,
 };
 use crate::ir::Ir;
+use crate::pipeline::origin::OutLines;
 use crate::postproc::disk::calibration::calibration_safe_z;
 
 /// `applySkipVibrationCalibration`（startup_common.go:218）：删除 M970*/M974 行。
@@ -24,26 +25,27 @@ use crate::postproc::disk::calibration::calibration_safe_z;
 /// （P1/X1 系列）用的命令集不一样，还没逐台核对：开关勾了之后该删什么、有没有
 /// 对应的检测序列，以后适配一轮（逐机型实测产物，别只按命令名猜）。
 pub fn apply_skip_vibration_calibration(lines: Vec<String>, skip: bool) -> Vec<String> {
+    apply_skip_vibration_calibration_tracked(OutLines::from_slicer(lines), skip).into_lines()
+}
+
+/// 带来源的 [`apply_skip_vibration_calibration`]：只删行，来源随保留行一起留下。
+pub(crate) fn apply_skip_vibration_calibration_tracked(mut out: OutLines, skip: bool) -> OutLines {
     if !skip {
-        return lines;
+        return out;
     }
-    lines
-        .into_iter()
-        .filter(|line| {
-            let trimmed = line.trim();
-            let code_part = code_before_comment(trimmed);
-            if code_part.is_empty() {
-                return true;
-            }
-            match code_part.split_whitespace().next() {
-                // 大小写不敏感比较（原实现每行一次 `to_uppercase` 堆分配）
-                Some(cmd) => {
-                    !(starts_with_ascii_ci(cmd, "m970") || cmd.eq_ignore_ascii_case("M974"))
-                }
-                None => true,
-            }
-        })
-        .collect()
+    out.retain(|line, _| {
+        let trimmed = line.trim();
+        let code_part = code_before_comment(trimmed);
+        if code_part.is_empty() {
+            return true;
+        }
+        match code_part.split_whitespace().next() {
+            // 大小写不敏感比较（原实现每行一次 `to_uppercase` 堆分配）
+            Some(cmd) => !(starts_with_ascii_ci(cmd, "m970") || cmd.eq_ignore_ascii_case("M974")),
+            None => true,
+        }
+    });
+    out
 }
 
 /// 删掉收尾段里的「把料退回 AMS」（`; pull back filament to AMS` 起、`M621 S255` 止）。
@@ -57,30 +59,31 @@ pub fn apply_skip_vibration_calibration(lines: Vec<String>, skip: bool) -> Vec<S
 ///
 /// 起点与终点任一处认不出来就原样返回：只删掉 `M620 S255` 或 `T255` 会把收尾改坏。
 pub fn apply_ams_end_unload(lines: Vec<String>, suppress: bool, machine_type: &str) -> Vec<String> {
-    let Some(start) = lines.iter().position(|l| is_ams_unload_start(l)) else {
-        return lines;
+    apply_ams_end_unload_tracked(OutLines::from_slicer(lines), suppress, machine_type).into_lines()
+}
+
+/// 带来源的 [`apply_ams_end_unload`]：删段连同来源一起删；保留时补的 `G1 Y0` 标生成行。
+pub(crate) fn apply_ams_end_unload_tracked(
+    mut out: OutLines,
+    suppress: bool,
+    machine_type: &str,
+) -> OutLines {
+    let Some(start) = out.lines().iter().position(|l| is_ams_unload_start(l)) else {
+        return out;
     };
-    let Some(end) = lines[start..]
+    let Some(end) = out.lines()[start..]
         .iter()
         .position(|l| command_has_s(l, "M621", "255"))
         .map(|i| start + i)
     else {
-        return lines;
+        return out;
     };
     if suppress {
-        let mut out = Vec::with_capacity(lines.len() - (end - start + 1));
-        out.extend(lines[..start].iter().cloned());
-        out.extend(lines[end + 1..].iter().cloned());
-        out
+        out.delete_range(start..end + 1);
     } else if is_front_edge_retract(machine_type) {
-        let mut out = Vec::with_capacity(lines.len() + 1);
-        out.extend(lines[..start].iter().cloned());
-        out.push("G1 Y0 F10000".to_string());
-        out.extend(lines[start..].iter().cloned());
-        out
-    } else {
-        lines
+        out.insert_generated(start, "G1 Y0 F10000".to_string());
     }
+    out
 }
 
 /// 收尾兜底：**先把 Z 抬起来**，最后再把笔送回笔架。
@@ -99,50 +102,47 @@ pub fn apply_ams_end_unload(lines: Vec<String>, suppress: bool, machine_type: &s
 ///
 /// 两处锚点各自认不出来就各自跳过；都不认就原样返回。
 pub fn apply_end_stage_retract(lines: Vec<String>, ir_data: &Ir, enabled: bool) -> Vec<String> {
+    apply_end_stage_retract_tracked(OutLines::from_slicer(lines), ir_data, enabled).into_lines()
+}
+
+/// 带来源的 [`apply_end_stage_retract`]：收笔块标生成行；低模型补的那句抬 Z 登记
+/// `TailRaise`（闸 B 的锚点）。
+pub(crate) fn apply_end_stage_retract_tracked(
+    mut out: OutLines,
+    ir_data: &Ir,
+    enabled: bool,
+) -> OutLines {
     if !enabled {
-        return lines;
+        return out;
     }
     let machine = retract_machine_type(ir_data);
     let Some(mut block) = build_end_stage_retract_block(machine) else {
         tracing::warn!(machine, "机型没有收笔位数据，跳过收尾收笔块");
-        return lines;
+        return out;
     };
     /* A1 的收笔块在 Y0 结束，原版下一句是斜着回 X-13 Y180 —— 会横穿模型。
      * 复用那句的 X，先在 Y0 上走到同一 X，原版就只剩 Y 移动。 */
     if is_front_edge_retract(machine)
-        && let Some((_, safe_x)) = end_stage_safe_pos(&lines)
+        && let Some((_, safe_x)) = end_stage_safe_pos(out.lines())
     {
         let end_marker = block.len() - 1;
         block.insert(end_marker, format!("G1 X{safe_x} F10000"));
     }
 
     /* ② 先插收笔（靠后），再插抬 Z（靠前）—— 这样抬 Z 的行号不会被收笔顶走。 */
-    let mut out = match end_stage_retract_anchor(&lines) {
-        Some(idx) => insert_lines(lines, idx, block),
-        None => {
-            tracing::warn!("收尾找不到插入锚点，跳过收笔块");
-            lines
-        }
-    };
-    if let Some(idx) = end_stage_lift_anchor(&out) {
+    if let Some(idx) = end_stage_retract_anchor(out.lines()) {
+        out.splice_generated(idx, block);
+    } else {
+        tracing::warn!("收尾找不到插入锚点，跳过收笔块");
+    }
+    if let Some(idx) = end_stage_lift_anchor(out.lines()) {
         let safe_z = calibration_safe_z(ir_data);
-        if pure_z_lift_z(&out[idx]).is_some_and(|current_z| current_z < safe_z) {
+        if pure_z_lift_z(&out.lines()[idx]).is_some_and(|current_z| current_z < safe_z) {
             let lift = format!("G1 Z{} F1200", format_z(safe_z));
-            out = insert_lines(out, idx + 1, vec![lift]);
+            out.insert_tail_raise(idx + 1, lift, safe_z);
         }
     }
     out
-}
-
-/// 在一行的**位置**上插入（`at` 是插入点，插在它前面）。
-fn insert_lines(lines: Vec<String>, at: usize, mut block: Vec<String>) -> Vec<String> {
-    let at = at.min(lines.len());
-    let mut result = Vec::with_capacity(lines.len() + block.len());
-    let mut tail = lines.into_iter();
-    result.extend(tail.by_ref().take(at));
-    result.append(&mut block);
-    result.extend(tail);
-    result
 }
 
 /// 收笔认机型：G-code 自报的优先（配置写 A1、切出来的是 A1 mini，
@@ -249,7 +249,7 @@ pub(crate) fn end_stage_lift_anchor(lines: &[String]) -> Option<usize> {
         .map(|i| start + i)
 }
 
-fn is_pure_z_lift(line: &str) -> bool {
+pub(crate) fn is_pure_z_lift(line: &str) -> bool {
     let code = code_before_comment(line.trim());
     let upper = code.to_ascii_uppercase();
     if !upper.starts_with("G1 ") {
@@ -431,8 +431,19 @@ pub fn apply_begin_stage_retract(
     enabled: bool,
     z_lift_mm: i64,
 ) -> Vec<String> {
+    apply_begin_stage_retract_tracked(OutLines::from_slicer(lines), ir_data, enabled, z_lift_mm)
+        .into_lines()
+}
+
+/// 带来源的 [`apply_begin_stage_retract`]：插入的收笔块标生成行。
+pub(crate) fn apply_begin_stage_retract_tracked(
+    mut out: OutLines,
+    ir_data: &Ir,
+    enabled: bool,
+    z_lift_mm: i64,
+) -> OutLines {
     if !enabled {
-        return lines;
+        return out;
     }
     /* 机型优先认 **G-code 自报的那一个**（`GcodeMachineType`）：两份可以不一样
      * （A1 配置切 A1 mini 出来的件），而收笔位是按物理行程定的 —— A1 mini 在
@@ -451,7 +462,7 @@ pub fn apply_begin_stage_retract(
                     machine = gcode_machine,
                     "G-code 机型没有收笔位数据，跳过收笔块"
                 );
-                return lines;
+                return out;
             }
         }
     } else {
@@ -462,12 +473,12 @@ pub fn apply_begin_stage_retract(
                     machine = preset_machine,
                     "预设机型没有收笔位数据，跳过收笔块"
                 );
-                return lines;
+                return out;
             }
         }
     };
-    let insert_idx = z_lift_end_anchor(&lines).unwrap_or_else(|| {
-        lines
+    let insert_idx = z_lift_end_anchor(out.lines()).unwrap_or_else(|| {
+        out.lines()
             .iter()
             .position(|l| l.contains("; FEATURE: Custom"))
             .unwrap_or(0)
@@ -478,16 +489,10 @@ pub fn apply_begin_stage_retract(
         clamp_lift(z_lift_mm),
     );
     if block.is_empty() {
-        return lines;
+        return out;
     }
-    // **移动**而不是 `extend_from_slice`：后者对 `String` 是深拷贝整份行序列
-    // （一份百万行级的输出就是一百万次分配）。
-    let mut result = Vec::with_capacity(lines.len() + block.len());
-    let mut tail = lines.into_iter();
-    result.extend(tail.by_ref().take(insert_idx));
-    result.extend(block);
-    result.extend(tail);
-    result
+    out.splice_generated(insert_idx, block);
+    out
 }
 
 /* `apply_pre_print_bed_glue` 那个**空壳已删**（2026-10-17）：它一直"钩子点保留、
