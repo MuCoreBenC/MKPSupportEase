@@ -9,7 +9,7 @@
 
 #![allow(clippy::too_many_arguments)]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::gcode::math_round;
 use crate::postproc::compact_tower::CompactSchedule;
@@ -90,9 +90,6 @@ pub(super) struct SupportParams {
     pub wipe_shape: WipeShape,
     pub wipe_width: f64,
     pub extrude_scale: f64,
-    pub skip_retract_mode: SkipRetractMode,
-    pub skip_retract: f64,
-    pub skip_prime: f64,
 }
 
 impl SupportParams {
@@ -121,15 +118,6 @@ impl SupportParams {
             "u" => WipeShape::U,
             _ => WipeShape::I,
         };
-        let skip_retract_mode = match t
-            .no_sparse_support_skip_retract_mode
-            .trim()
-            .to_ascii_lowercase()
-            .as_str()
-        {
-            "custom" => SkipRetractMode::Custom,
-            _ => SkipRetractMode::Follow,
-        };
         Self {
             balcony_enabled: t.no_sparse_support_balcony,
             layers: t
@@ -146,9 +134,6 @@ impl SupportParams {
             wipe_shape,
             wipe_width: width_or(t.no_sparse_support_wipe_width),
             extrude_scale: scale_or(t.no_sparse_support_extrude_scale),
-            skip_retract_mode,
-            skip_retract: t.no_sparse_support_skip_retract.clamp(0.0, 5.0),
-            skip_prime: t.no_sparse_support_skip_prime.clamp(0.0, 10.0),
         }
     }
 
@@ -272,9 +257,6 @@ pub(super) struct WipeSegment {
 #[derive(Debug, Clone)]
 pub(super) struct PadSegment {
     pub wipe: WipeSegment,
-    pub retract_mode: SkipRetractMode,
-    pub retract: f64,
-    pub prime: f64,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1340,6 +1322,11 @@ fn feasible_better(a: &Feasible, b: &Feasible) -> bool {
 }
 
 /// 预规划所有离塔层的阳台台阶与回擦线。
+///
+/// 按 Z 层占用：每个层最多落一处擦料台 / 回擦线 / 阳台台阶。第一遍为每个目标层
+/// 选点并保留该层的擦料台或回擦线；第二遍才把下方台阶分配到尚未占用的层，
+/// 落空后按剩余存活层自下而上重算臂数与外伸，避免多个目标层的倒金字塔在同一低层
+/// 叠加出多处不同位置的阳台或擦料小段。
 pub(super) fn build_balcony_plan(
     lines: &[String],
     compact: &CompactSchedule,
@@ -1367,6 +1354,10 @@ pub(super) fn build_balcony_plan(
         })
         .collect();
 
+    let mut occupied: HashSet<i64> = HashSet::new();
+    let mut chosen: Vec<Feasible> = Vec::new();
+
+    // 第一遍：逐目标层选定唯一位置，并占用本层打印擦料台 / 回擦线。
     for (ti, lz, short_skip) in targets {
         let Some(target_layer) = layers.get(ti) else {
             continue;
@@ -1441,20 +1432,57 @@ pub(super) fn build_balcony_plan(
                 purge_e: math_round(flow_target * wipe_len, 5),
             };
             if short_skip {
-                plan.pads_by_layer.insert(
-                    z_key(lz),
-                    PadSegment {
-                        wipe,
-                        retract_mode: params.skip_retract_mode,
-                        retract: params.skip_retract,
-                        prime: params.skip_prime,
-                    },
-                );
+                plan.pads_by_layer.insert(z_key(lz), PadSegment { wipe });
             } else {
                 plan.wipes_by_layer.insert(z_key(lz), wipe);
             }
+            occupied.insert(z_key(lz));
+            extras[ti].push(zone_corners(
+                best.p,
+                best.n,
+                best.t,
+                -params.wipe_inside,
+                params.wipe_length,
+                params.wipe_avoid_half(),
+            ));
         }
-        for &(li, sz, line_count, reach) in &best.steps {
+        chosen.push(best);
+    }
+
+    // 第二遍：下方台阶只能占用尚未落计划的层；每层最多一处。
+    for best in chosen {
+        let mut survivors: Vec<(usize, f64)> = Vec::new();
+        for &(li, sz, _, _) in &best.steps {
+            if occupied.contains(&z_key(sz)) {
+                continue;
+            }
+            if !footprint_free(
+                &layers[li],
+                &extras[li],
+                best.p,
+                best.n,
+                best.t,
+                &geom,
+                &mut scratch,
+            ) || !model_zone_clear(&layers[li], best.p, best.n, best.t, &geom, &mut scratch)
+                || !inner_support_ok(
+                    &layers[li],
+                    &extras[li],
+                    best.p,
+                    best.n,
+                    best.t,
+                    &geom,
+                    &mut scratch,
+                )
+            {
+                continue;
+            }
+            survivors.push((li, sz));
+        }
+        let k = survivors.len();
+        for (idx, &(li, sz)) in survivors.iter().enumerate() {
+            let line_count = k - idx;
+            let reach = step_reach_for(line_count, k, params.balcony_length);
             let flow = (layers[li].support_flow * params.extrude_scale).clamp(0.001, 0.2);
             plan.steps_by_layer
                 .entry(z_key(sz))
@@ -1469,6 +1497,7 @@ pub(super) fn build_balcony_plan(
                     inside: params.balcony_inside,
                     flow_per_mm: flow,
                 });
+            occupied.insert(z_key(sz));
             extras[li].push(zone_corners(
                 best.p,
                 best.n,
@@ -1478,14 +1507,6 @@ pub(super) fn build_balcony_plan(
                 line_span_half(line_count, params.line_spacing, params.line_width) + 0.30,
             ));
         }
-        extras[ti].push(zone_corners(
-            best.p,
-            best.n,
-            best.t,
-            -params.wipe_inside,
-            params.wipe_length,
-            params.wipe_avoid_half(),
-        ));
     }
     plan
 }
@@ -1628,9 +1649,6 @@ mod tests {
             wipe_shape: WipeShape::I,
             wipe_width: 1.6,
             extrude_scale: 1.0,
-            skip_retract_mode: SkipRetractMode::Follow,
-            skip_retract: 0.5,
-            skip_prime: 1.0,
         }
     }
 
@@ -1953,12 +1971,7 @@ mod tests {
             .unwrap();
         schedule.layers[idx].slices.clear();
         schedule.layers[idx].short_glue_skip = true;
-        let params = SupportParams {
-            skip_retract_mode: SkipRetractMode::Custom,
-            skip_retract: 0.5,
-            skip_prime: 1.5,
-            ..default_params()
-        };
+        let params = default_params();
         let plan = build_balcony_plan(&lines, &schedule, &box4(), &tower(), &params);
         assert!(
             !plan.wipes_by_layer.contains_key(&z_key(1.2)),
@@ -1968,11 +1981,103 @@ mod tests {
             .pads_by_layer
             .get(&z_key(1.2))
             .expect("跳过塔的层应规划支撑擦料台");
-        assert_eq!(pad.retract_mode, SkipRetractMode::Custom);
-        assert!((pad.retract - 0.5).abs() < 1e-9);
-        assert!((pad.prime - 1.5).abs() < 1e-9);
         assert_eq!(pad.wipe.points.len(), 2);
         assert_eq!(plan.steps_by_layer.len(), 5, "擦料台下方仍应叠小阳台");
+    }
+
+    fn mark_target(schedule: &mut CompactSchedule, z: f64, skip: bool) {
+        let idx = schedule
+            .layers
+            .iter()
+            .position(|l| (l.top_z - z).abs() < 1e-6)
+            .unwrap_or_else(|| panic!("缺目标层 z={z}"));
+        let layer = &mut schedule.layers[idx];
+        layer.retained = true;
+        layer.short_glue_skip = skip;
+        layer.slices = if skip {
+            Vec::new()
+        } else {
+            vec![TowerSlice {
+                z: 0.0,
+                height: 1.0,
+            }]
+        };
+    }
+
+    #[test]
+    fn glued_layers_share_one_balcony_per_layer() {
+        let lines = fixture_lines(Extra::None);
+        let layers: Vec<f64> = (1..=10).map(|i| i as f64 * 0.2).collect();
+        let mut schedule = schedule_with_target(&layers, 0.6);
+        for z in [0.6, 0.8, 1.0, 1.2] {
+            mark_target(&mut schedule, z, true);
+        }
+        let plan = build_balcony_plan(&lines, &schedule, &box4(), &tower(), &default_params());
+        for z in [0.6, 0.8, 1.0, 1.2] {
+            assert!(
+                plan.pads_by_layer.contains_key(&z_key(z)),
+                "跳过塔层 z={z} 应有擦料台"
+            );
+            assert!(
+                !plan.steps_by_layer.contains_key(&z_key(z)),
+                "已落擦料台的层不能再叠台阶 z={z}"
+            );
+        }
+        let mut counts: HashMap<i64, usize> = HashMap::new();
+        for key in plan
+            .steps_by_layer
+            .keys()
+            .chain(plan.wipes_by_layer.keys())
+            .chain(plan.pads_by_layer.keys())
+        {
+            *counts.entry(*key).or_default() += 1;
+        }
+        assert!(
+            counts.values().all(|&n| n == 1),
+            "同一 Z 层只允许一处阳台/擦料台：{counts:?}"
+        );
+        assert!(
+            plan.steps_by_layer.values().all(|steps| steps.len() <= 1),
+            "同层也不能并行两个台阶"
+        );
+    }
+
+    #[test]
+    fn steps_recomputed_after_layer_claimed_by_pad() {
+        let lines = fixture_lines(Extra::None);
+        let layers: Vec<f64> = (1..=10).map(|i| i as f64 * 0.2).collect();
+        let mut schedule = schedule_with_target(&layers, 1.0);
+        mark_target(&mut schedule, 1.0, true);
+        mark_target(&mut schedule, 1.4, false);
+        let params = SupportParams {
+            layers: 3,
+            ..default_params()
+        };
+        let plan = build_balcony_plan(&lines, &schedule, &box4(), &tower(), &params);
+        assert!(plan.pads_by_layer.contains_key(&z_key(1.0)));
+        assert!(plan.wipes_by_layer.contains_key(&z_key(1.4)));
+        assert!(
+            !plan.steps_by_layer.contains_key(&z_key(1.0)),
+            "1.0 已被本层擦料台占用，1.4 目标的下方台阶必须跳过该层"
+        );
+        assert!(
+            plan.steps_by_layer.contains_key(&z_key(0.8)),
+            "1.0 目标自己的下方台阶 0.8 应保留"
+        );
+        let step = &plan.steps_by_layer[&z_key(1.2)][0];
+        assert_eq!(
+            step.line_count, 1,
+            "去掉被占用层后只剩 1 层存活，应按 1 条臂重算"
+        );
+        assert!(
+            (step.reach - 2.0).abs() < 1e-9,
+            "去掉被占用层后唯一存活层外伸应重算到配置长度：{}",
+            step.reach
+        );
+        assert!(
+            plan.steps_by_layer.values().all(|steps| steps.len() <= 1),
+            "同一层只允许一个台阶"
+        );
     }
 
     #[test]

@@ -103,6 +103,11 @@ fn support_purge_gcode() -> String {
 
 /// 同 [`support_purge_gcode`]，支撑体段走线换成给定的行。
 fn support_purge_gcode_with_support(support_lines: &[&str]) -> String {
+    support_purge_gcode_with_glue_layers(&[5, 45], support_lines)
+}
+
+/// 50 层，给定层号是支撑界面（换笔/涂胶层）。
+fn support_purge_gcode_with_glue_layers(glue_layers: &[usize], support_lines: &[&str]) -> String {
     let mut lines: Vec<String> = vec![
         "; enable_wrapping_detection = 0".into(),
         "; extruder_clearance_dist_to_rod = 56.5".into(),
@@ -122,7 +127,7 @@ fn support_purge_gcode_with_support(support_lines: &[&str]) -> String {
         lines.push("; LAYER_HEIGHT: 0.2".into());
         lines.push(format!("; layer num/total_layer_count: {i}/50"));
         lines.push("; update layer progress".into());
-        if i == 5 || i == 45 {
+        if glue_layers.contains(&i) {
             lines.push("; FEATURE: Support interface".into());
             lines.push(format!("G1 Z{z:.3}"));
             lines.push("G1 X90 Y90".into());
@@ -720,14 +725,11 @@ fn support_balcony_builds_steps_and_wipes_on_top() {
         block[2].contains("start=(90.3,92.4) end=(88.0,92.4)"),
         "擦料线应从支撑内到墙外：{block:?}"
     );
-    assert!(
-        block.iter().any(|l| l.starts_with("G1 X90.3 Y92.4 Z")),
-        "应先到支撑内起点：{block:?}"
+    assert_eq!(
+        block[3], "G1 X90.3 Y92.4 F9000.0",
+        "应先水平快速到支撑内起点：{block:?}"
     );
-    assert!(
-        block.contains(&"G1 Z1.2 F9000.0"),
-        "应降到目标层：{block:?}"
-    );
+    assert_eq!(block[4], "G1 Z1.2 F9000.0", "再竖直降到目标层：{block:?}");
     assert!(
         block
             .iter()
@@ -817,10 +819,11 @@ fn support_balcony_off_prints_only_single_wipe_line() {
         block[2].contains("start=(90.4,92.4) end=(88.5,92.4)"),
         "单线也应按参数从支撑内起笔：{block:?}"
     );
-    assert!(
-        block.iter().any(|l| l.starts_with("G1 X90.4 Y92.4 Z")),
-        "应到支撑内起点：{block:?}"
+    assert_eq!(
+        block[3], "G1 X90.4 Y92.4 F9000.0",
+        "应先水平快速到支撑内起点：{block:?}"
     );
+    assert_eq!(block[4], "G1 Z1.2 F9000.0", "再竖直降到目标层：{block:?}");
     assert!(
         block
             .iter()
@@ -865,7 +868,11 @@ fn support_balcony_custom_params_change_layers_length_and_inside() {
 
 #[test]
 fn short_glue_skips_tower_slice_and_prints_serpentine_pad() {
-    let gcode = support_purge_gcode();
+    // 在第 6 层（z=1.2）放一条合并 X/Y/Z 的空走，模拟跳过塔层涂胶后回模型。
+    let gcode = support_purge_gcode().replace(
+        "; FEATURE: Outer wall\nG1 Z1.200\nG1 X60 Y50\n",
+        "; FEATURE: Outer wall\nG1 X60 Y50 Z1.200\n",
+    );
     let mut ir = config_ir();
     ir.tower.no_sparse_support_purge = true;
     ir.tower.no_sparse_support_skip_tower = true;
@@ -899,9 +906,31 @@ fn short_glue_skips_tower_slice_and_prints_serpentine_pad() {
         2,
         "两个短涂胶层都应改在支撑处打擦料台"
     );
+    // custom 回抽 0.5 / 回补 1.5 替换原换笔 E-5 与 E5.5，而不是叠在多处台阶上。
     assert!(
-        text.contains("G1 E-.5 F1800") && text.contains("G1 E1.5 F1800"),
-        "自定义回抽 0.5 / 回补 1.5 应生效"
+        text.contains("G1 E-.5 F1800") && text.contains("G1 E1.5 F1000"),
+        "自定义回抽 0.5 / 回补 1.5 应替换原换笔回抽/回补：\n{text}"
+    );
+    assert!(
+        !text.contains("G1 E-5 F1800") && !text.contains("G1 E5.5 F1000"),
+        "原换笔大回抽/大回补不应保留：\n{text}"
+    );
+    // 跳过塔层回模型：先水平快走、再竖直下降，且水平线带空走速度。
+    let lines: Vec<&str> = text.lines().collect();
+    let horizontal = lines
+        .iter()
+        .position(|l| *l == "G1 X60.0 Y50.0 F9000.0")
+        .unwrap_or_else(|| panic!("回模型应先水平快走：\n{text}"));
+    let vertical = lines
+        .iter()
+        .skip(horizontal)
+        .position(|l| *l == "G1 Z1.2")
+        .map(|i| i + horizontal)
+        .unwrap_or_else(|| panic!("再竖直下降到 Z1.2：\n{text}"));
+    assert!(horizontal < vertical, "必须先水平后竖直：\n{text}");
+    assert!(
+        !text.contains("G1 X60 Y50 Z1.200"),
+        "不得保留慢斜合并移动：\n{text}"
     );
     assert!(
         text.contains("points=6"),
@@ -942,6 +971,71 @@ fn short_glue_skips_tower_slice_and_prints_serpentine_pad() {
     let text = std::fs::read_to_string(&res.output_path).expect("读输出");
     assert!(text.contains(";Tower_Layer_Gcode"), "未跳过时应照常有塔片");
     assert!(!text.contains(";MKP: skip tower pad"));
+}
+
+#[test]
+fn consecutive_glued_layers_keep_one_balcony_per_layer() {
+    let gcode = support_purge_gcode_with_glue_layers(
+        &[5, 6, 7, 8],
+        &[
+            "G1 X90 Y90",
+            "G1 X90 Y95 E0.06",
+            "G1 X95 Y95 E0.05",
+            "G1 X95 Y90 E0.05",
+            "G1 X90 Y90 E0.05",
+            "G1 X90.8 Y90.8",
+            "G1 X90.8 Y94.2 E0.05",
+            "G1 X94.2 Y94.2 E0.05",
+            "G1 X94.2 Y90.8 E0.05",
+            "G1 X90.8 Y90.8 E0.05",
+        ],
+    );
+    let mut ir = config_ir();
+    ir.tower.no_sparse_support_purge = true;
+    ir.tower.no_sparse_support_skip_tower = true;
+    ir.tower.no_sparse_support_skip_tower_seconds = 120.0;
+    ir.tower.no_sparse_support_skip_retract_mode = "custom".into();
+    ir.tower.no_sparse_support_skip_retract = 0.5;
+    ir.tower.no_sparse_support_skip_prime = 0.0;
+    let res = run_with_ir(
+        "single-balcony-per-layer",
+        ir,
+        &gcode,
+        TowerRelocateModeIr::Auto,
+    )
+    .expect("连续跳过塔层不应失败");
+    let text = std::fs::read_to_string(&res.output_path).expect("读输出");
+    let mut cur_z = 0.0f64;
+    let mut per_layer: std::collections::HashMap<i64, usize> = std::collections::HashMap::new();
+    let mut pads = 0usize;
+    for line in text.lines() {
+        let t = line.trim();
+        if let Some(rest) = t.strip_prefix("; Z_HEIGHT:")
+            && let Ok(z) = rest.trim().parse::<f64>()
+        {
+            cur_z = z;
+        }
+        let key = (cur_z * 10_000.0).round() as i64;
+        if t == ";Support balcony step" {
+            *per_layer.entry(key).or_default() += 1;
+        } else if t.starts_with(";MKP: skip tower pad") {
+            *per_layer.entry(key).or_default() += 1;
+            pads += 1;
+        }
+    }
+    assert_eq!(pads, 4, "四个连续涂胶层各应有一个擦料台：\n{text}");
+    assert!(
+        per_layer.values().all(|&n| n == 1),
+        "同一层只允许一处阳台/擦料台，实际分布：{per_layer:?}\n{text}"
+    );
+    assert!(
+        text.contains("G1 E-.5 F1800"),
+        "custom 回抽 0.5 应替换原换笔回抽：\n{text}"
+    );
+    assert!(
+        !text.contains("G1 E-5 F1800") && !text.contains("G1 E5.5 F1000"),
+        "原换笔大回抽/大回补不应保留：\n{text}"
+    );
 }
 
 #[test]
@@ -1231,5 +1325,5 @@ fn compact_facts_reuse_real_model_outlines_and_carry_collision_margin() {
     assert!(front.width > 0 && front.height > 0 && front.cell_mm > 0.0);
     assert!(side.width > 0 && side.height > 0 && side.cell_mm > 0.0);
     assert!(front.x_min >= 0.0 && side.x_min >= 0.0);
-    assert!(front.png_base64 != "" && side.png_base64 != "");
+    assert!(!front.png_base64.is_empty() && !side.png_base64.is_empty());
 }

@@ -17,7 +17,7 @@ mod revitalization;
 mod support_machine;
 mod support_wipe;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::diag::PostprocError;
 use crate::gcode::{
@@ -641,16 +641,37 @@ impl<'a> Ctx<'a> {
         if self.ir_data.tower.use_towers && skip_tower {
             // 小面积涂胶不打塔：这一层不出塔片也不回塔上擦嘴；
             // 换笔后的补料仍要落盘（塔路径默认由下面塔块写），喷嘴不回抽大料。
+            let custom_skip = self
+                .ir_data
+                .tower
+                .no_sparse_support_skip_retract_mode
+                .trim()
+                .eq_ignore_ascii_case("custom");
             if self.pen_change_flag {
                 if !crate::postproc::pass1::custom_unmount_gcode_has_extrude(self.ir_data) {
-                    self.write_line(&format!(
-                        "G1 E{} F{}",
-                        format_e(self.ir_data.gcode.mkp_extrude),
-                        format_speed(self.ir_data.gcode.mkp_extrude_speed * MM_PER_MINUTE)
-                    ));
+                    let amt = if custom_skip {
+                        self.ir_data
+                            .tower
+                            .no_sparse_support_skip_prime
+                            .clamp(0.0, 10.0)
+                    } else {
+                        self.ir_data.gcode.mkp_extrude
+                    };
+                    if amt > 1e-9 {
+                        self.write_line(&format!(
+                            "G1 E{} F{}",
+                            format_e(amt),
+                            format_speed(self.ir_data.gcode.mkp_extrude_speed * MM_PER_MINUTE)
+                        ));
+                    }
                 }
                 self.pen_change_flag = false;
             }
+            // 回补行会把 F 留在 E 轴慢速；恢复空走速度，后续回模型空走才快。
+            self.write_line(&format!(
+                "G1 F{}",
+                format_speed(self.ir_data.machine.travel_speed * MM_PER_MINUTE)
+            ));
         } else if self.ir_data.tower.use_towers {
             self.write_line(&format!(
                 "G1 F{}",
@@ -2312,10 +2333,45 @@ pub fn second_pass_with_schedule(
     };
     let mut lines = std::mem::take(&mut ctx.sink.lines);
     if ctx.compact.is_some() && ctx.ir_data.tower.no_sparse_support_purge {
+        let skip_layers: HashSet<i64> = ctx
+            .compact
+            .map(|s| {
+                s.layers
+                    .iter()
+                    .filter(|l| l.short_glue_skip)
+                    .map(|l| support_wipe::z_key(l.top_z))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mode = if ctx
+            .ir_data
+            .tower
+            .no_sparse_support_skip_retract_mode
+            .trim()
+            .eq_ignore_ascii_case("custom")
+        {
+            support_wipe::SkipRetractMode::Custom
+        } else {
+            support_wipe::SkipRetractMode::Follow
+        };
+        let skip_swap = support_machine::SkipSwap {
+            layers: skip_layers,
+            mode,
+            retract: ctx
+                .ir_data
+                .tower
+                .no_sparse_support_skip_retract
+                .clamp(0.0, 5.0),
+            prime: ctx
+                .ir_data
+                .tower
+                .no_sparse_support_skip_prime
+                .clamp(0.0, 10.0),
+        };
         let steps = std::mem::take(&mut ctx.balcony_steps);
         let wipes = std::mem::take(&mut ctx.balcony_wipes);
         let pads = std::mem::take(&mut ctx.balcony_pads);
-        lines = support_machine::rewrite(lines, steps, wipes, pads, &style);
+        lines = support_machine::rewrite(lines, steps, wipes, pads, &style, Some(&skip_swap))?;
     }
     Ok(Pass2Output {
         lines,
