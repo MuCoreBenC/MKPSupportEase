@@ -121,6 +121,41 @@ export function useSourceRevision(): number {
 export function sourceChanged(): void {
   sourceMutated()
   deliveryMutated()
+  catalogMutated()
+}
+
+/* ---------- 预设目录代次（2026-12-24） ---------- */
+
+let catalogRevision = 0
+const catalogListeners = new Set<() => void>()
+
+/**
+ * 预设目录换了一代 —— 刷新按钮 / 自动巡检 / 换源 / 换分支 / 下载前自动补齐之后广播。
+ *
+ * 读目录的 `useCatalog()`（教程 / 资产 / 机型）与「打开模型」的缓存对照都接这条，
+ * 目录一换代它们自己重读（此前只有预设页自己变，别的页还停在旧目录上）。
+ */
+export function catalogMutated(): void {
+  catalogRevision += 1
+  for (const listener of catalogListeners) listener()
+}
+
+/** 目录代次（同步读） */
+export function catalogRevisionNow(): number {
+  return catalogRevision
+}
+
+/** 目录代次。放进 effect 依赖里：变了就重读你自己那一路 */
+export function useCatalogRevision(): number {
+  return useSyncExternalStore(
+    (listener) => {
+      catalogListeners.add(listener)
+      return () => {
+        catalogListeners.delete(listener)
+      }
+    },
+    () => catalogRevision,
+  )
 }
 
 /* ---------- 客户端偏好整体重置代次（「恢复默认」） ---------- */

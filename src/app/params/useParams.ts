@@ -63,6 +63,7 @@ import { syncDirtyCount, unlockedAddedKeys } from './syncNotice'
 import { planDraftWrites } from './draftWrite'
 import {
   deliveryMutated,
+  useCatalogRevision,
   useDeliveryRevision,
   useSourceRevision,
 } from '../state/deliveryState'
@@ -821,6 +822,8 @@ export function useParams(opts: UseParamsOptions = {}): Params {
    * 机型与字段留在屏幕上。
    */
   const sourceRevision = useSourceRevision()
+  /* 目录换代（刷新按钮 / 自动巡检）→ 字段定义 / 页签 / 机型也按新目录重读 */
+  const catalogRevision = useCatalogRevision()
   const [combo, setCombo] = useState<ComboData | null>(null)
   const [error, setError] = useState<Text | null>(null)
   /** 当前选的组合。catalog 到了才知道选谁，所以初值是 null */
@@ -1315,8 +1318,9 @@ export function useParams(opts: UseParamsOptions = {}): Params {
 
   useEffect(() => {
     let alive = true
-    /* 换源代次只当"该重读"的开关 —— 值本身不参与这一趟计算 */
+    /* 换源 / 目录换代代次只当"该重读"的开关 —— 值本身不参与这一趟计算 */
     void sourceRevision
+    void catalogRevision
     void (async () => {
       const [list, meta, world] = await Promise.all([
         api.getMachines(),
@@ -1420,7 +1424,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
     return () => {
       alive = false
     }
-  }, [pinnedAtMount, tr, sourceRevision])
+  }, [pinnedAtMount, tr, sourceRevision, catalogRevision])
 
   /*
    * 换组合就**重拉**布局、参数、文件清单 —— 不吃缓存。

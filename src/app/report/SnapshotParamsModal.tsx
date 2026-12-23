@@ -29,7 +29,7 @@ import CategoryPills from '../params/CategoryPills'
 import ParamCard from '../params/ParamCard'
 import SearchField from '../params/SearchField'
 import { DUAL_MIN_WIDTH, splitDualColumns, useWidth } from '../params/cardLayout'
-import { useSourceRevision } from '../state/deliveryState'
+import { useCatalogRevision, useSourceRevision } from '../state/deliveryState'
 import Skeleton from '../shared/Skeleton'
 import { Btn } from '../ui/Controls'
 import { buildSnapshotModel } from './snapshotParams'
@@ -74,10 +74,12 @@ export default function SnapshotParamsModal({
 
   /* 换源代次 ⇒ 字段定义按新目录重读（与参数页、旧快照面板同一条） */
   const sourceRevision = useSourceRevision()
+  const catalogRevision = useCatalogRevision()
   useEffect(() => {
     if (!open) return
     let alive = true
     void sourceRevision
+    void catalogRevision
     setErr(null)
     void Promise.all([api.getRuntimeCatalog(), api.getParamMeta()]).then(
       ([world, meta]) => {
@@ -96,7 +98,7 @@ export default function SnapshotParamsModal({
     return () => {
       alive = false
     }
-  }, [open, sourceRevision])
+  }, [open, sourceRevision, catalogRevision])
 
   /* 每次打开都从「第一个分类、无搜索」开始 —— 不留上一条记录的筛选 */
   useEffect(() => {

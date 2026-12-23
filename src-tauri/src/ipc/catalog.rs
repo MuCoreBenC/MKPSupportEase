@@ -301,7 +301,7 @@ fn release_for_history(
 ///
 /// - 盘上目录已签好且就是当前源释放的 ⇒ 直接复用（不联网）；
 /// - 换了分支 / 换了源 / 盘上还是随包空身份目录 ⇒ 先从当前源取一次目录并原子释放。
-fn ensure_catalog_ready(root: &Path) -> Result<runtime::Catalog, AppError> {
+fn ensure_catalog_ready(root: &Path, app: &AppHandle) -> Result<runtime::Catalog, AppError> {
     let catalog = runtime::load_released_catalog(root)?;
     let signed = runtime::release::catalog_is_signed(&catalog);
     let current_key = runtime::source::current_identity(root)?.map(|i| i.key());
@@ -324,6 +324,7 @@ fn ensure_catalog_ready(root: &Path) -> Result<runtime::Catalog, AppError> {
     };
     let bytes = runtime::net::get_catalog(&catalog_url)?;
     runtime::release::release_catalog_bytes(root, &bytes, &key)?;
+    crate::ipc::notify_preset_catalog(app);
     runtime::load_released_catalog(root)
 }
 
@@ -518,7 +519,7 @@ pub async fn replace_legacy_preset(
             let root = internal_root(&handle)?;
             let user = crate::fsx::paths::user_root(&handle)?;
             runtime::online::require(&root)?;
-            let catalog = ensure_catalog_ready(&root)?;
+            let catalog = ensure_catalog_ready(&root, &handle)?;
             let old_text = runtime::local::read_text(&user, &path)?;
             let tail = runtime::provenance::parse(&old_text);
             let provenance = runtime::source_ledger::provenance_of(&root, &path);
@@ -884,6 +885,7 @@ pub async fn set_preset_source(
             AppError::internal(messages::text("ui.ipc.catalog.054", &[])).with_detail(e.to_string())
         })?;
         super::notify_app_state(&app);
+        super::notify_preset_catalog(&app);
         return dto;
     }
     traced_op(
@@ -910,6 +912,7 @@ pub async fn set_preset_source(
                 Some(serde_json::json!({ "modeAfter": mode_wire(mode) })),
             );
             super::notify_app_state(&app);
+            super::notify_preset_catalog(&app);
             let dto = source_dto(&root)?
                 .ok_or_else(|| AppError::internal(messages::text("ui.ipc.catalog.055", &[])))?;
             op.stage(
@@ -984,6 +987,7 @@ pub async fn set_preset_branch(
         runtime::release::release_catalog_bytes(&root, &bytes, &key)?;
         runtime::app_state::set_preset_source(&root, source)?;
         super::notify_app_state(&app);
+        super::notify_preset_catalog(&app);
         source_dto(&root)?
             .ok_or_else(|| AppError::internal(messages::text("ui.ipc.catalog.053", &[])))
     })
@@ -1138,7 +1142,7 @@ pub async fn download_runtime_file(
                 let root = internal_root(&app)?;
                 /* 联网功能关着 ⇒ 一个字节都不出网（见 runtime::online） */
                 runtime::online::require(&root)?;
-                let catalog = ensure_catalog_ready(&root)?;
+                let catalog = ensure_catalog_ready(&root, &app)?;
                 /* 事务开始时固定身份：取字节与发回执用同一份快照 */
                 let context = runtime::download::context_of(&root, &catalog)?;
                 let file = catalog
@@ -1377,7 +1381,7 @@ pub async fn download_runtime_files(
             let root = internal_root(&app)?;
             /* 联网功能关着 ⇒ 一个字节都不出网（见 runtime::online） */
             runtime::online::require(&root)?;
-            let catalog = ensure_catalog_ready(&root)?;
+            let catalog = ensure_catalog_ready(&root, &app)?;
             /* 一批共用同一份身份快照：中途换源不影响这一批 */
             let context = runtime::download::context_of(&root, &catalog)?;
 
@@ -1633,7 +1637,7 @@ pub async fn fetch_cloud_preset(
             |_, op| {
                 let root = internal_root(&app_handle)?;
                 let user = crate::fsx::paths::user_root(&app_handle)?;
-                let catalog = ensure_catalog_ready(&root)?;
+                let catalog = ensure_catalog_ready(&root, &app_handle)?;
                 /* 索引与当前目录对一次：共享 SHA 直接认、目录里已经没有的 path 退出索引 */
                 if let Err(e) = runtime::delivery_index::sync(&root, &catalog) {
                     tracing::warn!("目录索引没对上当前目录（不影响下载）：{e}");
@@ -2807,6 +2811,8 @@ pub async fn apply_remote_update(app: AppHandle) -> Result<String, AppError> {
                 Err(e) => tracing::warn!("清理内容仓库失败：{e}"),
             }
 
+            /* 目录换代广播：首页 / 校准页的 runtime catalog 与「打开模型」缓存对照实时重读 */
+            crate::ipc::notify_preset_catalog(&app);
             Ok(report.summary())
         })
     });

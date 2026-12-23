@@ -47,7 +47,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../../api'
 import { useLocale } from '../../i18n'
-import { useSourceRevision } from '../state/deliveryState'
+import { useCatalogRevision, useSourceRevision } from '../state/deliveryState'
 import { localizeMachines } from '../shared/dataLabel'
 import type {
   CatalogAsset,
@@ -152,6 +152,8 @@ export function useCatalog(): Catalog {
    * 不跟着换源重读，首页 / 校准页的机型与预设清单会一直停在上一条发布线上。
    */
   const sourceRevision = useSourceRevision()
+  /* 预设目录换代（刷新按钮 / 自动巡检 / 换源）→ 这里也重读一遍（教程、资产、机型跟上） */
+  const catalogRevision = useCatalogRevision()
 
   const reload = useCallback(() => {
     /*
@@ -227,7 +229,7 @@ export function useCatalog(): Catalog {
       alive = false
       window.clearTimeout(timer)
     }
-  }, [nonce, sourceRevision])
+  }, [nonce, sourceRevision, catalogRevision])
 
   /*
    * 版本显示名按语言摊开（缓存里存原样：缓存在语言切换前就建好了，不能把某一册写死进去）。

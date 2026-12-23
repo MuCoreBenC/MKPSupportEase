@@ -24,6 +24,7 @@ import type { PresetPickerRow } from '../params/PresetPickerDrawer'
 import { useLocalPickerRows, useLocalPresetFiles } from '../presets/localPickerRows'
 import { useDrawerWidth } from '../shared/useDrawerWidth'
 import { StaleCatalogHelp } from '../shared/StaleCatalogHelp'
+import { useCatalogRevision } from '../state/deliveryState'
 import { isStaleCatalogError } from '../shared/staleCatalog'
 import { STORAGE } from '../../api/storageKeys'
 import { Btn } from '../ui/Controls'
@@ -169,6 +170,8 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
 
   const catalog = useCatalog()
   const locale = useLocale()
+  /* 预设目录换代 → 打开模型框里的缓存对照重读（不关框也实时变） */
+  const catalogRevision = useCatalogRevision()
   const [tutorialOpen, setTutorialOpen] = useState(false)
   const testTutorial = tutorialById(catalog.tutorials, TEST_MODEL_TUTORIAL_ID)
   const testTutorialView = testTutorial === null ? null : localizeTutorial(testTutorial, locale)
@@ -308,7 +311,7 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
     return () => {
       alive = false
     }
-  }, [opening])
+  }, [opening, catalogRevision])
 
   /* 模态框的副标题：这一扇框开的是哪一份模型（跟着下拉里选中的那一份走） */
   const openingSubtitle = opening === null ? undefined : tr(modelVersionTitle(opening.id))

@@ -28,7 +28,7 @@ import type {
 import type { Density } from '../../hooks/useDensity'
 import { FieldControl, FieldLayer } from '../../components/field'
 import { Tip } from '../../components/tooltip'
-import { useSourceRevision } from '../state/deliveryState'
+import { useCatalogRevision, useSourceRevision } from '../state/deliveryState'
 import { draftShowsUnsaved, draftViewOf } from '../state/draftSummary'
 import CategoryPills from '../params/CategoryPills'
 import SearchField from '../params/SearchField'
@@ -223,6 +223,7 @@ export default function CompareModal({
 
   /* 换过数据源 ⇒ 注册表（字段中文名 / 分组名）按新目录重读，见下面那条 effect */
   const sourceRevision = useSourceRevision()
+  const catalogRevision = useCatalogRevision()
 
   /* 打开时读一次注册表与字段元信息（与参数页同一份来源） */
   useEffect(() => {
@@ -230,6 +231,7 @@ export default function CompareModal({
     let alive = true
     /* 换源代次只当"该重读"的开关 —— 值本身不参与这一趟计算 */
     void sourceRevision
+    void catalogRevision
     void Promise.all([api.getRuntimeCatalog(), api.getParamMeta()]).then(
       ([c, metas]) => {
         if (!alive) return
@@ -243,7 +245,7 @@ export default function CompareModal({
     return () => {
       alive = false
     }
-  }, [open, sourceRevision])
+  }, [open, sourceRevision, catalogRevision])
 
   /*
    * 关掉就收回编辑态与小开关。**草稿的清理在下面「打开那一下」**（`justOpened` 的 first

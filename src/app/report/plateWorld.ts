@@ -7,13 +7,13 @@
 import { useEffect, useState } from 'react'
 import { api } from '../../api'
 import type { Machine, Plate } from '../../api'
-import { useSourceRevision } from '../state/deliveryState'
+import { useCatalogRevision, useSourceRevision } from '../state/deliveryState'
 
 export type PlateWorld = { machines: Machine[]; plates: Plate[] } | null
 
-let plateWorld: { rev: number; promise: Promise<PlateWorld> } | null = null
+let plateWorld: { rev: string; promise: Promise<PlateWorld> } | null = null
 
-export function plateWorldOnce(rev: number) {
+export function plateWorldOnce(rev: string) {
   if (plateWorld !== null && plateWorld.rev === rev) return plateWorld.promise
   plateWorld = {
     rev,
@@ -36,13 +36,14 @@ export function plateWorldOnce(rev: number) {
 export function useMachinePlate(machineType: string | null): Plate | null {
   const [plate, setPlate] = useState<Plate | null>(null)
   const sourceRevision = useSourceRevision()
+  const catalogRevision = useCatalogRevision()
   useEffect(() => {
     let alive = true
     if (machineType === null) {
       setPlate(null)
       return undefined
     }
-    void plateWorldOnce(sourceRevision).then((w) => {
+    void plateWorldOnce(`${sourceRevision}:${catalogRevision}`).then((w) => {
       if (!alive || w === null) return
       const m = w.machines.find((x) => x.id === machineType)
       const p =
@@ -53,6 +54,6 @@ export function useMachinePlate(machineType: string | null): Plate | null {
     return () => {
       alive = false
     }
-  }, [machineType, sourceRevision])
+  }, [machineType, sourceRevision, catalogRevision])
   return plate
 }

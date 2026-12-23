@@ -51,7 +51,7 @@ import {
   useActivePreset,
   useActivePresetReady,
 } from '../state/appState'
-import { deliveryMutated, useDeliveryRevision } from '../state/deliveryState'
+import { deliveryMutated, useCatalogRevision, useDeliveryRevision } from '../state/deliveryState'
 import { usePresetUsage } from '../state/usePresetUsage'
 import { useCatalog } from './useCatalog'
 import BootFailure from './BootFailure'
@@ -346,6 +346,9 @@ export default function PageHome({ density, pendingGuide, onOpenPreset }: PageHo
     commitAll,
   } = calib
 
+  /* 预设目录换代 → 打开模型框里的缓存对照重读（不关框也实时变） */
+  const catalogRevision = useCatalogRevision()
+
   /* 「打开测试模型」弹窗：盘上有没有缓存查一次（下载区 + 旧缓存），失败照实说 */
   useEffect(() => {
     if (openModel === null) {
@@ -369,7 +372,7 @@ export default function PageHome({ density, pendingGuide, onOpenPreset }: PageHo
     return () => {
       alive = false
     }
-  }, [openModel])
+  }, [openModel, catalogRevision])
 
   /** 重查一次"本机有没有这份"（取回 / 清理之后那行状态要跟着变） */
   const reloadModelInfo = async (id: string) => {

@@ -98,6 +98,18 @@ pub fn notify_app_state(app: &AppHandle) {
     let _ = app.emit(APP_STATE_EVENT, ());
 }
 
+/// 预设目录换了一代（`apply_remote_update` / 换源 / 换分支 / 下载前自动补齐）之后广播。
+///
+/// 与 `APP_STATE_EVENT` 分开：目录换代要让 `useCatalog()`（教程 / 资产 / 机型）与
+/// 「打开模型」弹窗里的缓存对照都实时重读，不必让用户关掉弹窗或重启。
+pub const PRESET_CATALOG_EVENT: &str = "preset-catalog-changed";
+
+/// 广播一次「预设目录已换」（尽力而为）。
+pub fn notify_preset_catalog(app: &AppHandle) {
+    use tauri::Emitter as _;
+    let _ = app.emit(PRESET_CATALOG_EVENT, ());
+}
+
 /// 三轴偏移，单位 mm
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct Axes {

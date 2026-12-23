@@ -58,8 +58,10 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import { api, errorText } from '../../api'
 import { activePresetSnapshot, appStateMutated, useActivePreset } from '../state/appState'
 import {
+  catalogMutated,
   deliveryMutated,
   deliveryRevisionNow,
+  useCatalogRevision,
   useDeliveryRevision,
   useSourceRevision,
 } from '../state/deliveryState'
@@ -642,6 +644,8 @@ async function checkBootstrapOnce(): Promise<BootstrapResult> {
       return { changed: false, needsNewerClient: true, localUnreadable: false }
     }
     await api.applyRemoteUpdate()
+    /* 目录换代：广播给别的页（runtime catalog / 打开模型缓存对照实时重读） */
+    catalogMutated()
     return { changed: true, needsNewerClient: false, localUnreadable: false }
   } catch (e: unknown) {
     /*
@@ -1280,6 +1284,30 @@ export function usePresetData(importRevision = 0): PresetData {
   }, [sourceRevision, readPresetFeedInto, readLocalPresets, readTree, applyTree])
 
   /*
+   * 目录换代（手动刷新 / 后台巡检 / 换源 / 下载前自动补齐）→ 预设页的交付表与机型树也重读。
+   * 本页自己按刷新按钮时 `refreshCatalog` 已经读过一遍，这里多跑一趟是幂等的；
+   * 关键是**别的路径**把目录换掉时也不能让预设页停在旧目录上。
+   */
+  const catalogRevision = useCatalogRevision()
+  const catalogRevRef = useRef(catalogRevision)
+  useEffect(() => {
+    if (catalogRevision === catalogRevRef.current) return
+    catalogRevRef.current = catalogRevision
+    let alive = true
+    void (async () => {
+      await readPresetFeedInto().catch(() => {})
+      await readLocalPresets().catch(() => {})
+      if (!alive) return
+      await readTree()
+        .then(applyTree)
+        .catch(() => {})
+    })()
+    return () => {
+      alive = false
+    }
+  }, [catalogRevision, readPresetFeedInto, readLocalPresets, readTree, applyTree])
+
+  /*
    * **对外只说"重读本地那一侧"**（2026-10-20）：切进「云端」那一页时要它刷新那三态，
    * 但那一侧不需要文件列表（它自己会进快照），所以这里把返回值收掉。
    */
@@ -1318,6 +1346,8 @@ export function usePresetData(importRevision = 0): PresetData {
       throw e
     }
     setNeedsNewerClient(false)
+    /* 目录换代：先广播给别的页，再让本页两张表按新目录重读 */
+    catalogMutated()
     /* 目录换了：两张表都以新目录为准重读（同一条出口，代次守卫管着先后） */
     await readPresetFeedInto().catch(() => {})
     await readLocalPresets().catch(() => {})
