@@ -198,7 +198,11 @@ export default function SelectField({
                     <span className={s.optLabel} data-dep={o.deprecated ? '' : undefined}>
                       {o.label}
                     </span>
-                    {o.note !== undefined && <span className={s.note}>{o.note}</span>}
+                    {o.note !== undefined && (
+                      <span className={s.note} data-dep={o.deprecated ? '' : undefined}>
+                        {o.note}
+                      </span>
+                    )}
                   </button>
                 </li>
               )

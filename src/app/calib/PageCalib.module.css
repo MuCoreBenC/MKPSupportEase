@@ -290,9 +290,10 @@
 
 .caption {
   margin: 0;
-  font-size: var(--fs-label);
+  /* 2026-12-24 作者：测试模型这一句文字要大一点（原来是 --fs-label，比读数栏小一档） */
+  font-size: calc(var(--fs-body) + 2px);
   line-height: 1.5;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 /* ---------- 下缘 ---------- */

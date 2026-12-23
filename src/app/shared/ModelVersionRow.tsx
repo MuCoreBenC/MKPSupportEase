@@ -51,6 +51,7 @@ export default function ModelVersionRow({
             label: tr(v.label),
             group: tr(MODEL_GROUPS[v.group]),
             ...(v.note === undefined ? {} : { note: tr(v.note) }),
+            ...(v.deprecated ? { deprecated: true } : {}),
           }))}
           onChange={onChange}
         />

@@ -35,7 +35,7 @@ import {
   DEFAULT_VERSION_ID,
   MODEL_VERSIONS,
   TEST_MODEL_ID,
-  modelVersionLabel,
+  modelVersionTitle,
 } from '../shared/calibVersions'
 import {
   activeForSelection,
@@ -1521,7 +1521,7 @@ export default function PageHome({ density, pendingGuide, onOpenPreset }: PageHo
               onClick: () =>
                 setOpenModel({
                   id: DEFAULT_VERSION_ID,
-                  name: msg(modelVersionLabel(DEFAULT_VERSION_ID)),
+                  name: msg(modelVersionTitle(DEFAULT_VERSION_ID)),
                 }),
             }}
             corner={
@@ -1622,7 +1622,7 @@ export default function PageHome({ density, pendingGuide, onOpenPreset }: PageHo
               onClick: () =>
                 setOpenModel({
                   id: DEFAULT_VERSION_ID,
-                  name: msg(modelVersionLabel(DEFAULT_VERSION_ID)),
+                  name: msg(modelVersionTitle(DEFAULT_VERSION_ID)),
                 }),
             }}
             corner={
@@ -1713,7 +1713,7 @@ export default function PageHome({ density, pendingGuide, onOpenPreset }: PageHo
               onClick: () =>
                 setOpenModel({
                   id: TEST_MODEL_ID,
-                  name: msg(modelVersionLabel(TEST_MODEL_ID)),
+                  name: msg(modelVersionTitle(TEST_MODEL_ID)),
                 }),
             }}
             navs={[
@@ -1926,7 +1926,7 @@ export default function PageHome({ density, pendingGuide, onOpenPreset }: PageHo
             versions={MODEL_VERSIONS}
             value={openModel.id}
             onChange={(next) =>
-              setOpenModel({ ...openModel, id: next, name: msg(modelVersionLabel(next)) })
+              setOpenModel({ ...openModel, id: next, name: msg(modelVersionTitle(next)) })
             }
           />
           {/* 用哪个打开：与设置页同一份下拉，这里选了立即生效（也能当场从磁盘挑一个） */}

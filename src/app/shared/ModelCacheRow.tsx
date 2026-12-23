@@ -15,12 +15,15 @@
  * 只在有缓存时摆，删的是这份模型在本机的那一份（下载区 / 旧缓存），删了回到
  * 「没有缓存」，随时能重新取回 —— 与「从缓存打开」同一个判据，所以三件事永远一致。
  *
- * # 缓存 ↔ 云端对照（2026-12-23 作者：「能对比我的缓存和云端的…如果这个有新的话，
- *   就提示云端有新的建议从云端获取」）
+ * # 缓存 ↔ 云端对照（2026-12-23 作者；2026-12-24 改紧凑左右栏 + 占位防闪）
  *
  * `model` 带回来后端算好的两侧字节数与 sha256 —— **主判据是 sha256**（逐字节一致才算
  * 同一版；大小相同不代表内容相同）；目录没登记 sha 时后端已退回按大小比并把结论放进
- * `cacheState`。这里只负责把两侧大小 + 完整哈希摆出来，并在 `stale` 时亮一句提示。
+ * `cacheState`。左右两列并排（大小一行 + 短摘要一行，完整 64 位挂 title），下面一条状态条。
+ *
+ * ★ 对照区**常驻占位**（2026-12-24）：`model === null`（刚打开 / 切换模型正在查）也照样
+ *   画出同样两列三行，只在状态条里说「正在检查缓存…」—— 内容在等待位 ↔ 数据之间切换时
+ *   高度一分不变，打开/换模型不会再闪一下。
  */
 
 import Icon from '../../components/Icon'
@@ -62,7 +65,7 @@ export default function ModelCacheRow({
   ready: boolean
   /** 正在下载 / 正在清理：两颗按钮都先按住 */
   busy?: boolean
-  /** 后端带回的缓存 ↔ 云端对照（`null` = 还没查回来） */
+  /** 后端带回的缓存 ↔ 云端对照（`null` = 还没查回来；对照区仍占位） */
   model?: CalibModel | null
   /** 有缓存时：打开它所在的文件夹并选中 */
   onReveal: () => void
@@ -74,7 +77,7 @@ export default function ModelCacheRow({
   const tr = useT()
   const stateText =
     model === null
-      ? ''
+      ? tr('openModel.cache.checking')
       : model.cacheState === 'stale'
         ? tr('openModel.compare.stale')
         : model.cacheState === 'same'
@@ -82,12 +85,18 @@ export default function ModelCacheRow({
           : model.cacheState === 'missing'
             ? tr('openModel.compare.missing')
             : tr('openModel.compare.unknown')
-  const hasCloud = model !== null && (model.cloudSize !== null || model.cloudSha256 !== null)
+  const hasCloud =
+    model !== null && (model.cloudSize !== null || model.cloudSha256 !== null)
   const bySizeOnly =
     model !== null &&
     model.cacheState !== 'missing' &&
     model.cloudSha256 === null &&
     (model.cloudSize !== null || model.cachedSize !== null)
+  /* 说明并进同一条状态条（不再另起一行）—— 有没有这行字，高度都不变 */
+  const statusText =
+    model !== null && bySizeOnly ? `${stateText} · ${tr('openModel.compare.bySize')}` : stateText
+  const hasCachedSha = model !== null && model.ready && model.cachedSha256 !== null
+  const hasCloudSha = model !== null && hasCloud && model.cloudSha256 !== null
   return (
     <>
       <div className={s.cacheRow}>
@@ -111,44 +120,50 @@ export default function ModelCacheRow({
           </>
         )}
       </div>
-      {model !== null && (
-        <div className={s.compare}>
-          {/* 左右并排对照（2026-12-24）：本机缓存 | 云端目录，各一行大小 + 短摘要，
-              完整 sha256 在悬停提示里 —— 不再上下两整行把框撑高 */}
-          <div className={s.cmpPair}>
-            <div className={s.cmpCol}>
-              <div className={s.cmpHead}>
-                <span className={s.cmpLabel}>{tr('openModel.compare.cached')}</span>
-                <span className={s.cmpSize}>
-                  {model.ready ? bytesText(model.cachedSize) : tr('openModel.compare.none')}
-                </span>
-              </div>
-              {model.ready && model.cachedSha256 !== null && (
-                <span className={s.cmpSha} title={`sha256 ${model.cachedSha256}`}>
-                  sha256 {shortSha(model.cachedSha256)}
-                </span>
-              )}
+      {/* 对照区常驻占位：model 为 null 时也画同样两列三行，高度不随加载状态跳变 */}
+      <div className={s.compare}>
+        <div className={s.cmpPair}>
+          <div className={s.cmpCol}>
+            <div className={s.cmpHead}>
+              <span className={s.cmpLabel}>{tr('openModel.compare.cached')}</span>
+              <span className={s.cmpSize}>
+                {model === null
+                  ? '—'
+                  : ready
+                    ? bytesText(model.cachedSize)
+                    : tr('openModel.compare.none')}
+              </span>
             </div>
-            <div className={s.cmpCol}>
-              <div className={s.cmpHead}>
-                <span className={s.cmpLabel}>{tr('openModel.compare.cloud')}</span>
-                <span className={s.cmpSize}>
-                  {hasCloud ? bytesText(model.cloudSize) : tr('openModel.compare.cloudNone')}
-                </span>
-              </div>
-              {hasCloud && model.cloudSha256 !== null && (
-                <span className={s.cmpSha} title={`sha256 ${model.cloudSha256}`}>
-                  sha256 {shortSha(model.cloudSha256)}
-                </span>
-              )}
+            <span
+              className={s.cmpSha}
+              title={hasCachedSha ? `sha256 ${model.cachedSha256}` : undefined}
+            >
+              sha256 {hasCachedSha ? shortSha(model.cachedSha256 as string) : '—'}
+            </span>
+          </div>
+          <div className={s.cmpCol}>
+            <div className={s.cmpHead}>
+              <span className={s.cmpLabel}>{tr('openModel.compare.cloud')}</span>
+              <span className={s.cmpSize}>
+                {model === null
+                  ? '—'
+                  : hasCloud
+                    ? bytesText(model.cloudSize)
+                    : tr('openModel.compare.cloudNone')}
+              </span>
             </div>
+            <span
+              className={s.cmpSha}
+              title={hasCloudSha ? `sha256 ${model.cloudSha256}` : undefined}
+            >
+              sha256 {hasCloudSha ? shortSha(model.cloudSha256 as string) : '—'}
+            </span>
           </div>
-          <div className={s.cmpStatus} data-state={model.cacheState}>
-            {stateText}
-          </div>
-          {bySizeOnly && <div className={s.cmpHint}>{tr('openModel.compare.bySize')}</div>}
         </div>
-      )}
+        <div className={s.cmpStatus} data-state={model?.cacheState ?? 'loading'}>
+          {statusText}
+        </div>
+      </div>
     </>
   )
 }

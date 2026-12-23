@@ -169,3 +169,33 @@ text = '把这一项改成该模型主体用的那一槽。'
 textEn = 'Set it to the slot used by that model.'
 textJa = 'そのモデル本体が使うスロットに変更してください。'
 textTw = '把這一項改成該模型主體用的那一槽。'
+
+[[tutorials]]
+id = 'test-model'
+name = '测试模型怎么打、怎么看'
+title = '测试模型怎么打、怎么看'
+titleEn = 'How to print and read the test models'
+titleJa = 'テストモデルの印刷と見方'
+titleTw = '測試模型怎麼打、怎麼看'
+lead = '经典 MKP 测试模型：方块、半圆、鱼尾一次打出来，看支撑、涂胶与隔离效果。'
+leadEn = 'The classic MKP test models: cube, half-circle and fish tail in one run — check support, glue and release.'
+leadJa = '定番の MKP テストモデル：立方体・半円・魚尾を一度に印刷し、サポート・接着剤・剥離を確認します。'
+leadTw = '經典 MKP 測試模型：方塊、半圓、魚尾一次打出來，看支撐、塗膠與隔離效果。'
+
+[[tutorials.steps]]
+text = '点「打开模型」把测试模型交给切片软件，切片后直接打印。'
+textEn = 'Click “Open model” to send the test models to the slicer, then slice and print.'
+textJa = '「モデルを開く」を押してテストモデルをスライサーに渡し、スライスして印刷します。'
+textTw = '點「開啟模型」把測試模型交給切片軟體，切片後直接列印。'
+
+[[tutorials.steps]]
+text = '打完检查方块、半圆、鱼尾三个件的支撑面与胶面。'
+textEn = 'After printing, check the support side and glued side of the cube, half circle and fish tail.'
+textJa = '印刷後、立方体・半円・魚尾のサポート面と接着面を確認します。'
+textTw = '打完檢查方塊、半圓、魚尾三個件的支撐面與膠面。'
+
+[[tutorials.steps]]
+text = '按结果回到校准页调整，再打一遍确认。'
+textEn = 'Adjust on the calibration page and print again to confirm.'
+textJa = '結果に合わせてキャリブレーションページで調整し、もう一度印刷して確認します。'
+textTw = '依結果回到校準頁調整，再打一遍確認。'

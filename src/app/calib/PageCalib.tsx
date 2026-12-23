@@ -29,13 +29,15 @@ import { STORAGE } from '../../api/storageKeys'
 import { Btn } from '../ui/Controls'
 import ModelVersionRow from '../shared/ModelVersionRow'
 import ModelCacheRow from '../shared/ModelCacheRow'
-import { MODEL_VERSIONS, TEST_MODEL_ID, modelVersionLabel } from '../shared/calibVersions'
+import { MODEL_VERSIONS, TEST_MODEL_ID, modelVersionTitle } from '../shared/calibVersions'
+import TutorialModal from '../guide/TutorialModal'
+import { localizeTutorial, tutorialById, tutorialFigures, type TutorialViewDef } from '../guide/tutorials'
 /* 模态框**只有一套**（2026-10-10 作者：两套"不行……强制去统一只能用一种"）——
    稿内那套 `ui/Modal` 退场，一律用通用居中框 */
 import { HeadNote, Modal } from '../../components/modal'
 import { api, uiErrorOf } from '../../api'
 import type { CalibModel, UiError } from '../../api'
-import { useT, type StringKey } from '../../i18n'
+import { useLocale, useT, type StringKey } from '../../i18n'
 import {
   activeForSelection,
   localActiveForSelection,
@@ -134,6 +136,9 @@ type OpeningModel = {
   id: string
 }
 
+/** 测试模型那一份图片教程（`presets/tutorials.toml` 的 id） */
+const TEST_MODEL_TUTORIAL_ID = 'test-model'
+
 /** 点击不让它拿焦点：拿了焦点浏览器会把它滚进可视区，整页就跟着挪。键盘 Tab 不受影响 */
 const noFocus = (e: { preventDefault: () => void }) => e.preventDefault()
 
@@ -163,6 +168,20 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
   const [step, setStep] = useState<Step>(initialStep ?? 'z')
 
   const catalog = useCatalog()
+  const locale = useLocale()
+  const [tutorialOpen, setTutorialOpen] = useState(false)
+  const testTutorial = tutorialById(catalog.tutorials, TEST_MODEL_TUTORIAL_ID)
+  const testTutorialView = testTutorial === null ? null : localizeTutorial(testTutorial, locale)
+  /* 旧目录 / 还没同步时也照常出按钮：退回一段同内容的文字版教程（目录里有就按目录的来） */
+  const tutorialForModal: TutorialViewDef =
+    testTutorial !== null && testTutorialView !== null
+      ? testTutorialView
+      : {
+        title: tr('calib.tutorialTitle'),
+        lead: tr('calib.testCaption'),
+        steps: [{ text: tr('calib.tutorialPending') }],
+        pages: [],
+      }
 
   /*
    * 对准「正在使用的那一条」（AppState 的 activePreset 格）—— 与首页共用
@@ -292,7 +311,7 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
   }, [opening])
 
   /* 模态框的副标题：这一扇框开的是哪一份模型（跟着下拉里选中的那一份走） */
-  const openingSubtitle = opening === null ? undefined : tr(modelVersionLabel(opening.id))
+  const openingSubtitle = opening === null ? undefined : tr(modelVersionTitle(opening.id))
 
   /*
    * 本机缓存的现状（一行）：正在查 / 已有缓存（大小） / 没有缓存。
@@ -800,6 +819,7 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
           <div className={s.hudBottom}>
             <p className={s.caption}>{tr('calib.testCaption')}</p>
             <span className={s.actions}>
+              <Btn onClick={() => setTutorialOpen(true)}>{tr('calib.tutorial')}</Btn>
               <Btn variant="accent" onClick={() => setOpening({ id: TEST_MODEL_ID })}>
                 {tr('calib.openModel')}
               </Btn>
@@ -891,6 +911,24 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
           {isStaleCatalogError(modelErr) && <StaleCatalogHelp />}
         </Modal>
       )}
+
+      <TutorialModal
+        open={tutorialOpen}
+        tutorial={tutorialForModal}
+        figures={
+          testTutorial !== null && testTutorialView !== null
+            ? tutorialFigures(
+              testTutorial,
+              testTutorialView,
+              catalog.assets,
+              catalog.catalogFiles,
+              catalog.assetLqip,
+            )
+            : []
+        }
+        host={typeof document === 'undefined' ? null : document.body}
+        onClose={() => setTutorialOpen(false)}
+      />
 
       {pending !== null && (
         <Modal
