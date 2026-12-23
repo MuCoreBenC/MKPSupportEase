@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import type { CompactTowerShape, ReportSnapshot } from '../../api'
+import type { CompactTowerCollisionFacts, CompactTowerShape, ReportSnapshot } from '../../api'
 import type { StringKey } from '../../i18n'
 import { en } from '../../i18n/en'
 import { ja } from '../../i18n/ja'
@@ -28,8 +28,12 @@ import {
   frontFrameOf,
   leftFrameOf,
   modelProfileOf,
+  nozzleConeOf,
   offenderBlocks,
+  penOffsetsOf,
+  penShapeOf,
   printableBoxOf,
+  projectionRectOf,
   profileOf,
   rodGeometryOf,
   toolheadBlockOf,
@@ -435,6 +439,8 @@ describe('无稀疏层图示 · 三视角与净空文案四语齐全', () => {
     'compact.top.hotendRange',
     'compact.top.marginLabel',
     'compact.top.legendMargin',
+    'compact.legend.nozzle',
+    'compact.legend.pen',
     'compact.top.legendBeam',
     'compact.top.legendHead',
     'compact.top.legendHotend',
@@ -524,5 +530,100 @@ describe('无稀疏层图示 · 三视角与净空文案四语齐全', () => {
         expect(placeholders(text), `${name} ${key} 占位符不一致`).toEqual(placeholders(base))
       }
     }
+  })
+})
+
+describe('无稀疏层图示 · 喷嘴锥、笔轮廓与模型纹理辅助', () => {
+  const makeFacts = (clearance: Record<string, unknown> = {}) =>
+    ({
+      printable: { xMin: 0, xMax: 256, yMin: 0, yMax: 256 },
+      towerBbox: { xMin: 20, xMax: 54.08, yMin: 20, yMax: 54.08 },
+      towerHull: [
+        [17.57, 17.57],
+        [56.51, 17.57],
+        [56.51, 56.51],
+        [17.57, 56.51],
+      ],
+      nozzleRing: [],
+      bodyRing: [],
+      rodBand: { xMin: 0, xMax: 256, yMin: 52.77, yMax: 113.61 },
+      compactedTopZ: 36.1,
+      modelMaxZ: 141,
+      clearance: {
+        nozzleConeRadius: 4,
+        bodyRadius: 73,
+        rodHeight: 20,
+        rodDistance: 56.5,
+        lidHeight: 256,
+        nozzleHeight: 4.76,
+        spiralReach: 2.4,
+        zHop: 0.4,
+        frontExtra: 18.6,
+        ...clearance,
+      },
+      headLayers: [
+        { id: 'shroud', part: 'toolhead', fromZ: 4, sweep: { xMin: -11.43, xMax: 84.01, yMin: -22.93, yMax: 127.51 } },
+      ],
+      worst: { part: 'toolhead', layerIndex: 653, layerZ: 139.4, towerZ: 36.1, allowedRise: 4, maxRise: 103.3, excess: 99.3, cellCount: 14 },
+      offenders: [],
+      modelPolygons: [],
+      conflictPoints: [],
+      layers: [],
+    }) as unknown as CompactTowerCollisionFacts
+
+  it('笔偏移优先取事实，旧记录从快照 IR / 参数回退，缺 Z 不画', () => {
+    const newer = makeFacts({ penOffsetX: -1, penOffsetY: 18.6, penOffsetZ: 4 })
+    expect(penOffsetsOf(newer)).toEqual({ x: -1, y: 18.6, z: 4 })
+    const legacy = makeFacts()
+    expect(penOffsetsOf(legacy)).toBeNull()
+    const snapshot = {
+      params: { 'toolhead.offset.x': '-0.5', 'toolhead.offset.y': '2', 'toolhead.offset.z': '3.5' },
+      ir: { Toolhead: { XOffset: -1, YOffset: 18.6, ZOffset: 4 } },
+    } as unknown as ReportSnapshot
+    expect(penOffsetsOf(legacy, snapshot)).toEqual({ x: -1, y: 18.6, z: 4 })
+    const paramsOnly = {
+      params: { 'toolhead.offset.x': '-0.5', 'toolhead.offset.y': '2', 'toolhead.offset.z': '3.5' },
+      ir: {},
+    } as unknown as ReportSnapshot
+    expect(penOffsetsOf(legacy, paramsOnly)).toEqual({ x: -0.5, y: 2, z: 3.5 })
+  })
+
+  it('尖喷嘴从工具头底面收向喷嘴尖，宽度受工具头限制', () => {
+    const cone = nozzleConeOf(makeFacts(), 'x')
+    expect(cone).not.toBeNull()
+    if (cone === null) return
+    expect(cone.tipH).toBeCloseTo((20 + 54.08) / 2, 5)
+    expect(cone.baseH1 - cone.baseH0).toBeCloseTo(8, 5)
+    expect(cone.tipZ).toBeCloseTo(36.1, 5)
+    expect(cone.baseZ).toBeCloseTo(40.1, 5)
+    expect(nozzleConeOf(makeFacts(), 'y')?.tipZ).toBeCloseTo(36.1, 5)
+  })
+
+  it('笔轮廓落到喷嘴下 offsetZ、下段约 10mm 行程、上端到工具头顶', () => {
+    const pen = penShapeOf(makeFacts({ penOffsetX: -1, penOffsetY: 18.6, penOffsetZ: 4 }))
+    expect(pen).not.toBeNull()
+    if (pen === null) return
+    expect(pen.lowTipZ).toBeCloseTo(36.1 - 4, 5)
+    expect(pen.travelTopZ).toBeCloseTo(36.1 - 4 + 10, 5)
+    expect(pen.highTipZ).toBeCloseTo(36.1 + 66, 5)
+    expect(pen.tipX).toBeCloseTo((20 + 54.08) / 2 + 1, 5)
+    expect(pen.tipY).toBeCloseTo((20 + 54.08) / 2 - 18.6, 5)
+    expect(penShapeOf(makeFacts())).toBeNull()
+  })
+
+  it('正/侧投影矩形按横轴与高度换算，侧视标记镜像', () => {
+    const raster = { xMin: 34, yMin: 0, cellMm: 0.5, width: 153, height: 283, pngBase64: '' }
+    const front = projectionRectOf(raster, 'x')
+    expect(front).not.toBeNull()
+    if (front === null) return
+    expect(front.hMin).toBeCloseTo(34, 5)
+    expect(front.hMax).toBeCloseTo(110.5, 5)
+    expect(front.zMin).toBeCloseTo(0, 5)
+    expect(front.zMax).toBeCloseTo(141.5, 5)
+    expect(front.mirrorX).toBe(false)
+    const side = projectionRectOf(raster, 'y')
+    expect(side?.mirrorX).toBe(true)
+    expect(projectionRectOf(null, 'x')).toBeNull()
+    expect(projectionRectOf({ ...raster, cellMm: 0 }, 'x')).toBeNull()
   })
 })

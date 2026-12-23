@@ -29,6 +29,7 @@ import {
 } from './compactTower'
 import { rodGeometryOf, topViewFrameOf, touchPointsOf, type TopViewFrame } from './orthoView'
 import { fineArrowOf } from './arrowGeometry'
+import { rasterScreenRect } from './rasterRect'
 import { layoutLabels, type LabelRequest } from './labelLayout'
 import s from './CompactTowerBoards.module.css'
 
@@ -133,6 +134,11 @@ export default function CompactTowerTopView({
       h: Math.max(0, b.yMax - b.yMin),
     }
   }
+  const modelRaster = facts.modelRaster ?? null
+  const modelRasterRect =
+    modelRaster !== null && modelRaster.pngBase64 !== ''
+      ? rasterScreenRect(modelRaster, bedPt)
+      : null
   const plusBox = (b: Box, dx: number, dy: number) => boxRect(shiftBox(b, dx, dy))
   const printableRect = boxRect(printable)
   const look = resolveTowerLook(facts.towerShape, snapshot)
@@ -220,32 +226,40 @@ export default function CompactTowerTopView({
     y0: printableRect.y + 4,
     y1: printableRect.y + printableRect.h - 4,
   }
+  let headLabelPos: { x: number; y: number } | null = null
   if (headR !== null && headR.w > 0 && headR.h > 0) {
     const ly = Math.min(
       Math.max(printableRect.y + 10, headR.y + (headR.h < 22 ? Math.max(4, headR.h - 4) : 11)),
       printableRect.y + printableRect.h - 4,
     )
+    headLabelPos = { x: headR.x + headR.w - 3, y: ly }
     labelReqs.push({
       id: 'headRange',
       text: headRangeLabel,
       fontSize: 6,
       anchor: 'end',
-      x: headR.x + headR.w - 3,
-      y: ly,
+      x: headLabelPos.x,
+      y: headLabelPos.y,
       bounds: labelBounds,
       priority: 4,
     })
   }
   if (marginR !== null && marginLabel !== '') {
+    /* 安全余量固定贴在“工具头范围”下方（工具头框内空白处），不再参与自动避让被挤到横杆旁。 */
+    const belowY = headLabelPos !== null ? headLabelPos.y + 11 : null
+    const useBelow = belowY !== null && belowY <= printableRect.y + printableRect.h - 6
     labelReqs.push({
       id: 'margin',
       text: marginLabel,
       fontSize: 6,
-      anchor: 'start',
-      x: marginR.x + 3,
-      y: marginR.y + 8,
+      anchor: headLabelPos !== null ? 'end' : 'start',
+      x: headLabelPos !== null ? headLabelPos.x : marginR.x + 3,
+      y:
+        headLabelPos === null
+          ? marginR.y + 8
+          : (useBelow ? belowY : Math.max(printableRect.y + 10, headLabelPos.y - 11)),
       bounds: labelBounds,
-      priority: 1,
+      priority: 3.5,
     })
   }
   if (!isPSeries) {
@@ -422,6 +436,19 @@ export default function CompactTowerTopView({
             rx={1}
           />
         </g>
+      )}
+
+      {/* 模型走线投影（与报告页同一张 PNG；旧归档缺省不画） */}
+      {modelRaster !== null && modelRasterRect !== null && (
+        <image
+          className={s.modelRaster}
+          href={`data:image/png;base64,${modelRaster.pngBase64}`}
+          x={modelRasterRect.x}
+          y={modelRasterRect.y}
+          width={modelRasterRect.w}
+          height={modelRasterRect.h}
+          preserveAspectRatio="none"
+        />
       )}
 
       {/* 模型真实轮廓（中性灰；优先真实外形，旧归档退回凸包） */}

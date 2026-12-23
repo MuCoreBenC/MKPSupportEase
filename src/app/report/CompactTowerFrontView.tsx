@@ -1,11 +1,12 @@
 /*
  * 无稀疏层碰撞图示 · 正视图（X-Z 正交线稿）。
  *
- * 只留热床板与热床、塔、模型真实高度剪影（`frontProfile`）、碰撞红块，
- * 以及一个长方形工具头块和虚线 X 轴横杆 / 移动范围框；不再画机身底座立柱电机。
- * 旧归档缺剪影时退回等高灰块。
+ * 只留热床板与热床、塔、模型真实高度剪影（`frontProfile`，可叠真实走线投影）、
+ * 碰撞红块、长方形工具头块、尖锥喷嘴、笔轮廓与上下行程（上实线下虚线）、
+ * 虚线 X 轴横杆 / 移动范围框；旧归档缺剪影时退回等高灰块。
  */
-import type { CompactTowerCollisionFacts } from '../../api'
+import { useId } from 'react'
+import type { CompactTowerCollisionFacts, ReportSnapshot } from '../../api'
 import { useT } from '../../i18n'
 import { profileFamilyOf } from './compactTower'
 import { layoutLabels, type LabelRequest } from './labelLayout'
@@ -13,9 +14,12 @@ import {
   fallbackModelBlocks,
   frontFrameOf,
   modelProfileOf,
+  nozzleConeOf,
   nozzleZOf,
   offenderBlocks,
+  penShapeOf,
   printableBoxOf,
+  projectionRectOf,
   rodGeometryOf,
   towerBlock,
   towerCenterOf,
@@ -27,14 +31,18 @@ export interface CompactTowerFrontViewProps {
   facts: CompactTowerCollisionFacts
   zoomed?: boolean
   collisionFree?: boolean
+  snapshot?: ReportSnapshot | null
 }
 
 export default function CompactTowerFrontView({
   facts,
   zoomed = false,
   collisionFree = false,
+  snapshot = null,
 }: CompactTowerFrontViewProps) {
   const tr = useT()
+  const rawId = useId()
+  const textureClipId = `ct-front-tex-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`
   const pr = printableBoxOf(facts)
   const frame = frontFrameOf(facts)
   const { a0, a1, z0, z1 } = frame
@@ -63,6 +71,19 @@ export default function CompactTowerFrontView({
   const offenders = offenderBlocks(facts, 'x')
   const tower = towerBlock(facts, 'x')
   const head = toolheadBlockOf(facts)
+  const cone = nozzleConeOf(facts, 'x')
+  const pen = penShapeOf(facts, snapshot)
+  const penW = 2.6
+  const penTipH = 1.8
+  const proj = projectionRectOf(facts.frontRaster, 'x')
+  const projImage = proj !== null && facts.frontRaster?.pngBase64
+    ? {
+        x: sx(proj.hMin),
+        y: sy(proj.zMax),
+        w: Math.max(0.1, proj.hMax - proj.hMin),
+        h: Math.max(0.1, proj.zMax - proj.zMin),
+      }
+    : null
   const isPSeries = profileFamilyOf(facts) === 'p'
   const rod = rodGeometryOf(facts, 'x')
   const plateLeft = sx(Math.max(pr.xMin, a0))
@@ -76,8 +97,8 @@ export default function CompactTowerFrontView({
         h: (facts.compactedTopZ ?? tower.z1).toFixed(1),
       }),
       fontSize: 6,
-      anchor: 'start',
-      x: sx(tower.h0),
+      anchor: 'end',
+      x: sx(tower.h0) - 4,
       y: Math.max(11, sy(tower.z1) - 3),
       bounds: labelBounds,
       priority: 4,
@@ -135,6 +156,13 @@ export default function CompactTowerFrontView({
       role="img"
       aria-label={tr('compact.front.title')}
     >
+      {modelPath !== null && projImage !== null && (
+        <defs>
+          <clipPath id={textureClipId}>
+            <path d={modelPath} />
+          </clipPath>
+        </defs>
+      )}
       {/* 热床与热床板（只保留板子） */}
       <rect
         className={s.bedSlab}
@@ -173,9 +201,23 @@ export default function CompactTowerFrontView({
         </>
       )}
 
-      {/* 模型真实高度剪影 / 旧归档等高块 */}
+      {/* 模型真实高度剪影 / 旧归档等高块；有真实走线投影时裁剪在剪影内 */}
       {modelPath !== null ? (
-        <path className={s.orthoModel} d={modelPath} />
+        <>
+          {projImage !== null && (
+            <g clipPath={`url(#${textureClipId})`} className={s.orthoProjection}>
+              <image
+                href={`data:image/png;base64,${facts.frontRaster?.pngBase64 ?? ''}`}
+                x={projImage.x}
+                y={projImage.y}
+                width={projImage.w}
+                height={projImage.h}
+                preserveAspectRatio="none"
+              />
+            </g>
+          )}
+          <path className={s.orthoModel} d={modelPath} />
+        </>
       ) : (
         fallbackBlocks.map((b, i) => (
           <rect
@@ -224,6 +266,40 @@ export default function CompactTowerFrontView({
           rx={1.5}
         />
       )}
+
+      {/* 尖锥形喷嘴（尖端 = 喷嘴高度，底边贴工具头底面） */}
+      {cone !== null && (
+        <polygon
+          className={s.nozzleCone}
+          points={`${sx(cone.tipH)},${sy(cone.tipZ)} ${sx(cone.baseH0)},${sy(cone.baseZ)} ${sx(cone.baseH1)},${sy(cone.baseZ)}`}
+        />
+      )}
+
+      {/* 笔的轮廓与上下行程（纯展示，不参与碰撞判定）：上段实线、下段虚线尖头 */}
+      {pen !== null && (() => {
+        const px = sx(pen.tipX)
+        const yTop = sy(pen.highTipZ)
+        const yTravel = sy(pen.travelTopZ)
+        const yLow = sy(pen.lowTipZ)
+        const yNib = sy(pen.lowTipZ + penTipH)
+        const half = penW / 2
+        return (
+          <g>
+            <rect
+              className={s.penBody}
+              x={px - half}
+              y={yTop}
+              width={penW}
+              height={Math.max(0.5, yTravel - yTop)}
+              rx={penW * 0.28}
+            />
+            <path
+              className={s.penTravel}
+              d={`M${px - half} ${yTravel.toFixed(2)} L${px - half} ${yNib.toFixed(2)} L${px} ${yLow.toFixed(2)} L${px + half} ${yNib.toFixed(2)} L${px + half} ${yTravel.toFixed(2)} Z`}
+            />
+          </g>
+        )
+      })()}
 
       {/* 标注：统一经 labelLayout 避让，不互相叠压、不越出图框 */}
       {(['tower', 'head', 'rod', 'hit'] as const).map((id) => {

@@ -1222,4 +1222,14 @@ fn compact_facts_reuse_real_model_outlines_and_carry_collision_margin() {
         "默认余量 5mm 进入事实"
     );
     assert!((facts.clearance.collision_margin - 5.0).abs() < 1e-9);
+    assert!((facts.clearance.pen_offset_x + 1.0).abs() < 1e-9);
+    assert!((facts.clearance.pen_offset_y - 18.6).abs() < 1e-9);
+    assert!((facts.clearance.pen_offset_z - 4.0).abs() < 1e-9);
+    assert!(facts.model_raster.is_some(), "展示用模型走线图随事实带出");
+    let front = facts.front_raster.as_ref().expect("展示用正视走线投影");
+    let side = facts.side_raster.as_ref().expect("展示用左侧走线投影");
+    assert!(front.width > 0 && front.height > 0 && front.cell_mm > 0.0);
+    assert!(side.width > 0 && side.height > 0 && side.cell_mm > 0.0);
+    assert!(front.x_min >= 0.0 && side.x_min >= 0.0);
+    assert!(front.png_base64 != "" && side.png_base64 != "");
 }

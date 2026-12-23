@@ -401,3 +401,20 @@ OrcaSlicer 的 Extruder Clearance。
 - 跳过层零塔位运动：`compact_tower::strip_skipped_tower_anchors` 在构建净空状态前删除短涂胶跳过层紧邻 `;Prepare for next tower` 的纯 `G1 X/Y` 塔位锚点；pass2 主循环在跳过层还抑制 `;Shielding Nozzle` 与 `;Lower pentip` 的塔位动作，保留支撑擦料台与换笔补料；非跳过层、开关关闭时逐字节不变。
 - 前端：`contract.ts` 补可选字段；`compactTower.ts` 新增 `modelPolysOf / marginOf / expandRect`；顶视图优先画 `modelOutlines`，工具头范围外加余量虚线外环和 `安全余量 {v} mm` 标注，图例新增余量边界项；四语文案同步；mock 数据补真实轮廓与 5mm 余量。
 - 定向验证：`cargo test -p mkpse-postprocess --test compact_tower`（23 passed）、`--test pipeline_compact_tower`（20 passed）、`--test pipeline_tower_ask`（10 passed）、`--lib compact_tower::clearance`（5 passed）；`cargo test -p mkpse-preset --lib`（87 passed）；前端 `tsc -b --force`、改动文件 eslint/stylelint、`check:i18n`、`vitest run src/app/report src/app/postprocess src/api`（104 passed）、`presets diff` 0 差异、`check:data` 与目录兼容/文件真源检查通过。未提交、未推送。
+
+### 6.3 展示字段与图示视觉调整（2026-12-23 第二轮）
+
+- 干净状态不再显示复检结论：`CompactTowerBoards` 在 `collisionFree` 时不渲染结论栏（`compact.compare.clean` 已删除）；报告页无稀疏层分组优先从 `towerTxn.collision.compact` / `relocation.before` 取真实挪前碰撞事实，没有触发碰撞时不渲染“碰撞 / 没有检测到碰撞”行；挪塔行去掉“复检 通过”，只有 `verified === false` 时追加复检未通过行。
+- 展示字段（不参与碰撞判定）：`CompactClearanceParams` 新增 `pen_offset_x / pen_offset_y / pen_offset_z`（`parse_header_clearance` 从 `ir.toolhead` 灌入，旧归档 serde 默认 0）；`CompactTowerCollisionFacts` 新增 `model_raster`（`attach_model_geometry` 复用已在手上的 `ModelFootprint.raster`，不重新扫描）。
+- 正/侧视图：保留矩形工具头，新增尖锥形喷嘴轮廓（尖端 = 喷嘴高度，底边贴工具头底面）；新增笔的轮廓与上下行程（下端落到喷嘴下方 `penOffsetZ`，上端到工具头顶）；`orthoView` 新增 `penOffsetsOf / nozzleConeOf / penShapeOf / modelLayerLines`，旧记录从快照 IR / 参数回退，缺 Z 偏移不画；图例新增“喷嘴”“笔”四语项。
+- 模型走线纹理试验：顶视图有 `modelRaster` 时复用 `rasterScreenRect` 叠报告同款走线图；正/侧视图按当前剪影 `clipPath` 叠低对比度分层线纹理；旧归档无数据保持原轮廓/等高块。若后续视觉反馈认为正/侧纹理不合适，可只移除 `modelLayerLines` 绘制，保留顶视图走线图。
+- 定向验证：`cargo test -p mkpse-postprocess --test compact_tower --test pipeline_compact_tower`；前端 `tsc -b --force`、改动文件 eslint/stylelint、`check:i18n`、`vitest run src/app/report`；浏览器预览检查报告页干净行已消失、正/侧视图喷嘴/笔/纹理及文本无叠压。
+
+### 6.4 笔尖虚线行程与正/侧真实走线投影（2026-12-23 第三轮）
+
+- 笔轮廓：`PenShape` 增加 `travelTopZ = min(highTipZ, lowTipZ + PEN_TRAVEL_MM)`（`PEN_TRAVEL_MM = 10` 仅示意行程）。正/侧视图笔改为两段：上段（`travelTopZ..highTipZ`）实线笔身，下段（`lowTipZ..travelTopZ`）虚线行程并在底端收尖；`layout` 不变，仅前端绘制，不参与碰撞判定。
+- 左侧视图移除压在喷嘴/塔顶处的 `circle.nozzlePoint`，保留偏移尺寸线与“偏移 XXmm”标注；顶视点标记不动。
+- 真实正/侧投影：`ModelFootprint` 新增 `front_raster`（X-Z）与 `side_raster`（Y-Z）；新增 `model_footprint_with_projections` 仅在 `tower_txn::execute_compact` 调用，沿用同一遍 G-code 扫描与过滤/配色/抽层规则，`finish` 裁空白后编码 PNG；普通 `model_footprint` 保持只出顶视图，不增加报告地图等路径开销。
+- 事实/契约：`CompactTowerCollisionFacts` 新增 `front_raster`、`side_raster`（`#[serde(default)]` 旧归档 `None`），`attach_model_geometry` 一并灌入；`contract.ts` 增加 `frontRaster`、`sideRaster`；mock 数据补样例。
+- 前端：删除 `modelLayerLines` 假横线与 `.orthoModelLines`；`orthoView.ts` 新增 `projectionRectOf` 输出机器坐标矩形与侧视镜像标记；正/侧视图在剪影 `clipPath` 内绘制真实走线投影 `<image>`（侧视按镜像水平翻转），外轮廓描边保留；无投影的旧归档只画原剪影/等高块。CSS 新增 `.orthoProjection`、`.penTravel`，移除旧 `.penRange`。
+- 验证：Rust 定向 `cargo test -p mkpse-postprocess --test compact_tower --test pipeline_compact_tower`；前端 `tsc -b --force`、改动 eslint/stylelint、`vitest run src/app/report`、`check:i18n`；浏览器预览核对正/侧投影呈现层叠走线、笔上实线下虚线尖头、侧视白色圆点消失、SVG 文字无重叠。

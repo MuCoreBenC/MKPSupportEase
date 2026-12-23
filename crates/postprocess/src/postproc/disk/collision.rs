@@ -822,6 +822,10 @@ pub struct ModelFootprint {
     pub outlines: Vec<Vec<[f64; 2]>>,
     /// 走线投影（报告页贴的那张图）；一个像素都没画到 ⇒ `None`
     pub raster: Option<ModelRaster>,
+    /// 正视走线投影（X-Z；仅按需生成，旧调用方不含该层时为空）
+    pub front_raster: Option<ModelRaster>,
+    /// 左侧走线投影（Y-Z；仅按需生成，旧调用方不含该层时为空）
+    pub side_raster: Option<ModelRaster>,
 }
 
 impl ModelFootprint {
@@ -939,7 +943,14 @@ impl ModelMapFacts {
 pub fn model_footprint(content: &[String], ir_data: &Ir) -> ModelFootprint {
     let printable = printable_area_of(content);
     let bed = bed_of(ir_data, printable);
-    model_footprint_in(content, &bed)
+    model_footprint_in(content, &bed, false)
+}
+
+/// 同 [`model_footprint`]，并额外生成正/侧向走线投影（无稀疏层图示用）。
+pub fn model_footprint_with_projections(content: &[String], ir_data: &Ir) -> ModelFootprint {
+    let printable = printable_area_of(content);
+    let bed = bed_of(ir_data, printable);
+    model_footprint_in(content, &bed, true)
 }
 
 /// 走线投影的栅格化器（见 [`ModelRaster`]）。
@@ -1178,6 +1189,188 @@ impl RasterBuilder {
     }
 }
 
+/// 正/侧向走线投影：横轴是 X 或 Y，纵轴是 Z；与顶视 `RasterBuilder` 同色系同抽层规则。
+struct ProjectionRasterBuilder {
+    cell: f64,
+    h_min: f64,
+    z_min: f64,
+    width: u32,
+    height: u32,
+    wall: Vec<u16>,
+    fill: Vec<u16>,
+    support: Vec<u16>,
+    layer_index: i64,
+    use_z_layers: bool,
+    last_z: f64,
+}
+
+impl ProjectionRasterBuilder {
+    fn new(h_min: f64, h_max: f64, z_max: f64, use_z_layers: bool) -> Self {
+        let h_span = (h_max - h_min).max(1.0);
+        let z_span = z_max.max(1.0);
+        let cell = (h_span.max(z_span) / RASTER_MAX_PX as f64).max(RASTER_CELL_MM);
+        let width = ((h_span / cell).ceil() as u32).clamp(1, RASTER_MAX_PX);
+        let height = ((z_span / cell).ceil() as u32).clamp(1, RASTER_MAX_PX);
+        let n = (width * height) as usize;
+        Self {
+            cell,
+            h_min,
+            z_min: 0.0,
+            width,
+            height,
+            wall: vec![0; n],
+            fill: vec![0; n],
+            support: vec![0; n],
+            layer_index: if use_z_layers { -1 } else { 0 },
+            use_z_layers,
+            last_z: f64::NAN,
+        }
+    }
+
+    fn next_layer(&mut self) {
+        self.layer_index += 1;
+    }
+
+    fn line(&mut self, h1: f64, h2: f64, z: f64, kind: RasterKind) {
+        if self.use_z_layers
+            && z.is_finite()
+            && (self.last_z.is_nan() || (z - self.last_z).abs() > 0.01)
+        {
+            self.layer_index += 1;
+            self.last_z = z;
+        }
+        let draw_fill = self.layer_index % RASTER_FILL_LAYER_STEP == 0;
+        let ax = ((h1 - self.h_min) / self.cell).floor() as i32;
+        let az = ((z - self.z_min) / self.cell).floor() as i32;
+        let bx = ((h2 - self.h_min) / self.cell).floor() as i32;
+        let bz = az;
+        let dx = (bx - ax).abs();
+        let sx = if ax < bx { 1 } else { -1 };
+        let dy = -(bz - az).abs();
+        let sy = if az < bz { 1 } else { -1 };
+        let mut err = dx + dy;
+        let (mut x, mut y) = (ax, az);
+        loop {
+            if x >= 0 && y >= 0 && x < self.width as i32 && y < self.height as i32 {
+                let i = (y as u32 * self.width + x as u32) as usize;
+                match kind {
+                    RasterKind::Wall => self.wall[i] = self.wall[i].saturating_add(1),
+                    RasterKind::Fill => {
+                        if draw_fill {
+                            self.fill[i] = self.fill[i].saturating_add(1);
+                        }
+                    }
+                    RasterKind::Support => self.support[i] = self.support[i].saturating_add(1),
+                }
+            }
+            if x == bx && y == bz {
+                break;
+            }
+            let e2 = 2 * err;
+            if e2 >= dy {
+                err += dy;
+                x += sx;
+            }
+            if e2 <= dx {
+                err += dx;
+                y += sy;
+            }
+        }
+    }
+
+    fn finish(self) -> Option<ModelRaster> {
+        let (mut x0, mut x1, mut y0, mut y1) = (u32::MAX, 0u32, u32::MAX, 0u32);
+        for y in 0..self.height {
+            for x in 0..self.width {
+                let i = (y * self.width + x) as usize;
+                if self.wall[i] != 0 || self.fill[i] != 0 || self.support[i] != 0 {
+                    x0 = x0.min(x);
+                    x1 = x1.max(x);
+                    y0 = y0.min(y);
+                    y1 = y1.max(y);
+                }
+            }
+        }
+        if x0 > x1 || y0 > y1 {
+            return None;
+        }
+        let width = x1 - x0 + 1;
+        let height = y1 - y0 + 1;
+        let wall_max = self.wall.iter().copied().max().unwrap_or(0) as f32;
+        let fill_max = self.fill.iter().copied().max().unwrap_or(0) as f32;
+        let sup_max = self.support.iter().copied().max().unwrap_or(0) as f32;
+        let mut img = image::RgbaImage::new(width, height);
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                let i = (y * self.width + x) as usize;
+                if self.wall[i] == 0 && self.fill[i] == 0 && self.support[i] == 0 {
+                    continue;
+                }
+                let mut pm = [0.0f32; 3];
+                let mut a = 0.0f32;
+                if self.support[i] > 0 {
+                    let t = (self.support[i] as f32 / sup_max.max(1.0)).sqrt();
+                    over(
+                        &mut pm,
+                        &mut a,
+                        RASTER_SUPPORT_RGBA,
+                        quantize_alpha(0.24 + 0.30 * t),
+                    );
+                }
+                if self.fill[i] > 0 {
+                    let t = (self.fill[i] as f32 / fill_max.max(1.0)).sqrt();
+                    over(
+                        &mut pm,
+                        &mut a,
+                        RASTER_FILL_RGBA,
+                        quantize_alpha(0.12 + 0.16 * t),
+                    );
+                }
+                if self.wall[i] > 0 {
+                    let t = (self.wall[i] as f32 / wall_max.max(1.0)).sqrt();
+                    over(
+                        &mut pm,
+                        &mut a,
+                        RASTER_WALL_RGBA,
+                        quantize_alpha(0.34 + 0.44 * t),
+                    );
+                }
+                if a <= 0.0 {
+                    continue;
+                }
+                let rgb = [
+                    (pm[0] / a).clamp(0.0, 255.0) as u8,
+                    (pm[1] / a).clamp(0.0, 255.0) as u8,
+                    (pm[2] / a).clamp(0.0, 255.0) as u8,
+                ];
+                img.put_pixel(
+                    x - x0,
+                    height - 1 - (y - y0),
+                    image::Rgba([rgb[0], rgb[1], rgb[2], (a * 255.0).round() as u8]),
+                );
+            }
+        }
+        let mut png = Vec::new();
+        use base64::Engine as _;
+        use image::ImageEncoder as _;
+        image::codecs::png::PngEncoder::new_with_quality(
+            &mut png,
+            image::codecs::png::CompressionType::Best,
+            image::codecs::png::FilterType::Adaptive,
+        )
+        .write_image(img.as_raw(), width, height, image::ExtendedColorType::Rgba8)
+        .ok()?;
+        Some(ModelRaster {
+            x_min: self.h_min + x0 as f64 * self.cell,
+            y_min: self.z_min + y0 as f64 * self.cell,
+            cell_mm: self.cell,
+            width,
+            height,
+            png_base64: base64::engine::general_purpose::STANDARD.encode(&png),
+        })
+    }
+}
+
 /// 8 档量化：alpha 连续变化会让 PNG 几乎压不动，分档后体积能小一半
 fn quantize_alpha(a: f32) -> f32 {
     (a.clamp(0.0, 1.0) * 8.0).round() / 8.0
@@ -1203,7 +1396,7 @@ fn is_layer_mark(line: &str) -> bool {
 
 /// 同 [`model_footprint`]，但床由调用方给（碰撞检测那一趟手里已经有一份可打印区，
 /// 不必再解析一遍 `; printable_area`）。
-fn model_footprint_in(content: &[String], bed: &Box4) -> ModelFootprint {
+fn model_footprint_in(content: &[String], bed: &Box4, projections: bool) -> ModelFootprint {
     /* 判据那一份（框 / 凸包 / 碰撞）仍吃 2mm 格、只标终点 —— 一格都没动 */
     let mut occ = Occupancy::new(bed, 2.0);
     /* 报告页轮廓那一份：0.5mm 格 + 按线段采样，出来的才是 G-code 的真实投影 */
@@ -1212,6 +1405,15 @@ fn model_footprint_in(content: &[String], bed: &Box4) -> ModelFootprint {
     没有层标记的文件（少见）才退回按 Z 变化分层 */
     let has_layer_marks = content.iter().any(|l| is_layer_mark(l));
     let mut raster = RasterBuilder::new(bed, !has_layer_marks);
+    let z_max = if projections {
+        max_z_of(content).max(1.0)
+    } else {
+        0.0
+    };
+    let mut front = projections
+        .then(|| ProjectionRasterBuilder::new(bed.x_min, bed.x_max, z_max, !has_layer_marks));
+    let mut side = projections
+        .then(|| ProjectionRasterBuilder::new(bed.y_min, bed.y_max, z_max, !has_layer_marks));
     let mut bbox: Option<GBBox> = None;
     let mut in_prime_tower = false;
     /* 上一段挤出的终点（细格按线段采样用）；被跳过的点也要更新，下一段不能从更早的位置连过来 */
@@ -1224,6 +1426,12 @@ fn model_footprint_in(content: &[String], bed: &Box4) -> ModelFootprint {
         let trimmed = line.trim();
         if has_layer_marks && is_layer_mark(trimmed) {
             raster.next_layer();
+            if let Some(f) = front.as_mut() {
+                f.next_layer();
+            }
+            if let Some(sd) = side.as_mut() {
+                sd.next_layer();
+            }
             continue;
         }
         if crate::gcode::has_slicer_comment_prefix(trimmed, "FEATURE") {
@@ -1278,6 +1486,12 @@ fn model_footprint_in(content: &[String], bed: &Box4) -> ModelFootprint {
             RasterKind::Wall
         };
         raster.line(from, (x, y), cur_z, kind);
+        if let Some(f) = front.as_mut() {
+            f.line(from.0, x, cur_z, kind);
+        }
+        if let Some(sd) = side.as_mut() {
+            sd.line(from.1, y, cur_z, kind);
+        }
         prev = Some((x, y));
         occ.mark(x, y);
         bbox = Some(match bbox {
@@ -1301,6 +1515,8 @@ fn model_footprint_in(content: &[String], bed: &Box4) -> ModelFootprint {
         polygons: occ.polygons(),
         outlines: outline_occ.outlines(),
         raster: raster.finish(),
+        front_raster: front.and_then(|f| f.finish()),
+        side_raster: side.and_then(|s| s.finish()),
     }
 }
 
@@ -2351,7 +2567,7 @@ fn detect_tower_collision_all_layers(
     ★ 2026-10-27：**图上那块模型只由 [`model_footprint_in`] 一个出口给**（报告页那张
       "只有塔"的图也走它 ⇒ 两处画的必须是同一块模型、同一种切法）。上面那段逐层扫描
       仍留着自己的 `model_occ` / 整体框 —— 它们喂的是"撞了多少、往哪挪"，不是画图。 */
-    model_footprint_in(content, &bed).apply_to_result(&mut result);
+    model_footprint_in(content, &bed, false).apply_to_result(&mut result);
     result
 }
 

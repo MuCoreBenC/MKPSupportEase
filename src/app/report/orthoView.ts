@@ -4,7 +4,14 @@
  * 事实字段来自 `CompactTowerCollisionFacts`（`frontProfile` / `sideProfile` / `offenders` / `headLayers` …）。
  * 旧归档缺 `frontProfile` / `sideProfile` 时退回按 `modelPolygons` + `modelMaxZ` 画等高灰块。
  */
-import type { CompactTowerCollisionFacts, CompactTowerRelocation, Plate, ReportBox4 } from '../../api'
+import type {
+  CompactTowerCollisionFacts,
+  CompactTowerRelocation,
+  Plate,
+  ReportBox4,
+  ReportRaster,
+  ReportSnapshot,
+} from '../../api'
 import {
   expandRect,
   headLayersOf,
@@ -69,6 +76,33 @@ export function profileOf(raw: unknown): ProfilePoint[] {
 export function modelProfileOf(facts: CompactTowerCollisionFacts, axis: OrthoAxis): ProfilePoint[] | null {
   const pts = profileOf(axis === 'x' ? facts.frontProfile : facts.sideProfile)
   return pts.length >= 2 ? pts : null
+}
+
+/** 正/侧投影在机器坐标里的范围；侧视的屏幕横轴反向，需水平镜像绘制。 */
+export interface ProjectionRect {
+  hMin: number
+  hMax: number
+  zMin: number
+  zMax: number
+  mirrorX: boolean
+}
+
+export function projectionRectOf(
+  raster: ReportRaster | null | undefined,
+  axis: OrthoAxis,
+): ProjectionRect | null {
+  if (raster == null || !finite(raster.cellMm) || raster.cellMm <= 0) return null
+  if (!finite(raster.xMin) || !finite(raster.yMin)) return null
+  if (!(raster.width > 0) || !(raster.height > 0)) return null
+  const hSpan = raster.width * raster.cellMm
+  const zSpan = raster.height * raster.cellMm
+  return {
+    hMin: raster.xMin,
+    hMax: raster.xMin + hSpan,
+    zMin: raster.yMin,
+    zMax: raster.yMin + zSpan,
+    mirrorX: axis === 'y',
+  }
 }
 
 function boundsOfPoly(poly: readonly Pair[]): { h0: number; h1: number } | null {
@@ -432,6 +466,130 @@ export function touchPointsOf(facts: CompactTowerCollisionFacts): TouchPoints {
   const [cx, cy] = towerCenterOf(facts)
   const extra = facts.clearance && finite(facts.clearance.frontExtra) ? Math.max(0, facts.clearance.frontExtra) : 0
   return { nozzle: [cx, cy], pen: [cx, cy - extra], offset: extra }
+}
+
+/** 笔尖相对喷嘴的偏移（mm，机器坐标；笔尖 = 喷嘴 − offset）；只用于图示，不参与碰撞判定。 */
+export interface PenOffsets {
+  x: number
+  y: number
+  z: number
+}
+
+function snapshotPenOffsets(snapshot: ReportSnapshot | null | undefined): Partial<PenOffsets> | null {
+  const ir = snapshot?.ir as Record<string, unknown> | undefined
+  const th = ir?.Toolhead
+  const head = th != null && typeof th === 'object' ? (th as Record<string, unknown>) : null
+  const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+  const param = (key: string): number | null => {
+    const raw = snapshot?.params?.[key]
+    if (typeof raw !== 'string' || raw.trim() === '') return null
+    const n = Number.parseFloat(raw)
+    return Number.isFinite(n) ? n : null
+  }
+  const x = num(head?.XOffset) ?? param('toolhead.offset.x')
+  const y = num(head?.YOffset) ?? param('toolhead.offset.y')
+  const z = num(head?.ZOffset) ?? param('toolhead.offset.z')
+  if (x === null && y === null && z === null) return null
+  return {
+    ...(x !== null ? { x } : {}),
+    ...(y !== null ? { y } : {}),
+    ...(z !== null ? { z } : {}),
+  }
+}
+
+/** 读笔偏移：新事实优先；旧归档从快照 IR / 参数兜底；拿不到 Z 偏移就不画笔（旧记录兼容）。 */
+export function penOffsetsOf(
+  facts: CompactTowerCollisionFacts,
+  snapshot?: ReportSnapshot | null,
+): PenOffsets | null {
+  const c = facts.clearance
+  const snap = snapshotPenOffsets(snapshot)
+  const x = finite(c?.penOffsetX) ? c.penOffsetX : (snap?.x ?? null)
+  const y = finite(c?.penOffsetY)
+    ? c.penOffsetY
+    : (snap?.y ?? (finite(c?.frontExtra) ? c.frontExtra : null))
+  const z = finite(c?.penOffsetZ) ? c.penOffsetZ : (snap?.z ?? null)
+  if (z === null) return null
+  return { x: x ?? 0, y: y ?? 0, z }
+}
+
+/** 尖锥形喷嘴：尖端在喷嘴高度，底边贴着工具头底面。 */
+export interface NozzleCone {
+  tipH: number
+  tipZ: number
+  baseH0: number
+  baseH1: number
+  baseZ: number
+}
+
+export function nozzleConeOf(
+  facts: CompactTowerCollisionFacts,
+  axis: OrthoAxis,
+): NozzleCone | null {
+  const head = toolheadBlockOf(facts)
+  if (head === null) return null
+  const [cx, cy] = towerCenterOf(facts)
+  const center = axis === 'x' ? cx : cy
+  const span = axis === 'x' ? head.rx1 - head.rx0 : head.ry1 - head.ry0
+  const rawRadius = finite(facts.clearance?.nozzleConeRadius)
+    ? facts.clearance.nozzleConeRadius
+    : 4
+  const half = Math.max(0.8, Math.min(Math.max(0.8, rawRadius), Math.max(0.8, span / 2)))
+  const z = nozzleZOf(facts)
+  const fallbackH = finite(facts.clearance?.nozzleHeight) && facts.clearance.nozzleHeight > 0
+    ? facts.clearance.nozzleHeight
+    : 4.76
+  const coneH = head.fromZ > 0 ? head.fromZ : fallbackH
+  return {
+    tipH: center,
+    tipZ: z,
+    baseH0: center - half,
+    baseH1: center + half,
+    baseZ: z + coneH,
+  }
+}
+
+/** 笔的示意上下行程（mm，仅绘图；无碰撞判据含义）。 */
+export const PEN_TRAVEL_MM = 10
+
+/** 笔的轮廓与上下行程（示意）：下端落笔到喷嘴下方 `offsetZ`，上端收到工具头顶。 */
+export interface PenShape {
+  /** 笔尖机器坐标（X / Y，已减偏移；Y 保持机器坐标） */
+  tipX: number
+  tipY: number
+  lowTipZ: number
+  /** 下段虚线行程的上端（低端 + 约 10mm） */
+  travelTopZ: number
+  highTipZ: number
+  offsetX: number
+  offsetY: number
+  offsetZ: number
+}
+
+export function penShapeOf(
+  facts: CompactTowerCollisionFacts,
+  snapshot?: ReportSnapshot | null,
+): PenShape | null {
+  const off = penOffsetsOf(facts, snapshot)
+  if (off === null) return null
+  const head = toolheadBlockOf(facts)
+  if (head === null) return null
+  const [cx, cy] = towerCenterOf(facts)
+  const z = nozzleZOf(facts)
+  const lowTipZ = z - Math.max(0, off.z)
+  const highTipZ = z + Math.max(0, head.topZ)
+  if (!(highTipZ > lowTipZ)) return null
+  const travelTopZ = Math.min(highTipZ, lowTipZ + PEN_TRAVEL_MM)
+  return {
+    tipX: cx - off.x,
+    tipY: cy - off.y,
+    lowTipZ,
+    travelTopZ,
+    highTipZ,
+    offsetX: off.x,
+    offsetY: off.y,
+    offsetZ: off.z,
+  }
 }
 
 /** 顶视图的 SVG 视口（板件坐标系）：覆盖板面与全部绘制几何（含板外工具头范围、横杆、挪塔框）。 */

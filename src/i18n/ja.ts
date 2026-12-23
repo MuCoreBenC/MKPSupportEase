@@ -2928,11 +2928,11 @@ export const ja: Record<StringKey, string> = {
   'report.noSparse.skippedLayers': 'スキップ層',
   'report.noSparse.topZ': '圧縮後の塔頂',
   'report.noSparse.collision': '衝突',
-  'report.noSparse.noCollision': '衝突は検出されませんでした',
+
   'report.noSparse.worst': '最も厳しい点：{part} · 第 {layer} 層 · 許容 {allowed}mm / 実際 {rise}mm',
-  'report.noSparse.relocation': 'タワー移動：{choice} · ({fromX}, {fromY}) から ({toX}, {toY}) へ · 移動 {moved}mm · 再検査 {verified}',
+  'report.noSparse.relocation': 'タワー移動：{choice} · ({fromX}, {fromY}) から ({toX}, {toY}) へ · 移動 {moved}mm',
   'report.noSparse.relocationNone': 'タワーは移動していません',
-  'report.noSparse.verifiedOk': '合格',
+
   'report.noSparse.verifiedFail': '不合格',
   'report.noSparse.skip.no-tower': 'パージタワーが無効',
   'report.noSparse.skip.no-glue': 'ペン交換・塗布動作なし',
@@ -2996,6 +2996,8 @@ export const ja: Record<StringKey, string> = {
   'compact.left.title': '左側面図：ベッド奥行き × 高さ',
   'compact.legend.frame': '機体外郭',
   'compact.legend.head': 'ツールヘッド',
+  'compact.legend.nozzle': 'ノズル',
+  'compact.legend.pen': 'ペン',
   'compact.legend.tower': 'パージタワー',
   'compact.legend.model': 'モデル',
   'compact.legend.hit': '衝突領域',
@@ -3032,7 +3034,7 @@ export const ja: Record<StringKey, string> = {
   'compact.compare.allowed': '許容上昇',
   'compact.compare.actual': '実際の上昇',
   'compact.compare.conclusion': '許容より {excess}mm 高く、{part}に衝突します',
-  'compact.compare.clean': '移動後再チェック：衝突なし',
+
   'compact.compare.layer': '第 {layer} 層（Z {z}mm）',
   'compact.compare.clearanceTitle': 'この機体のクリアランス',
   'compact.compare.tierTitle': 'ツールヘッド階層（ノズル基準）',

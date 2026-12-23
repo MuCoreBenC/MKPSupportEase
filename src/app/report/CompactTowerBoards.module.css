@@ -291,6 +291,16 @@
   vector-effect: non-scaling-stroke;
 }
 
+.orthoProjection {
+  opacity: 0.72;
+  pointer-events: none;
+}
+
+.modelRaster {
+  opacity: 0.68;
+  pointer-events: none;
+}
+
 .orthoHit {
   fill: color-mix(in srgb, var(--danger) 26%, transparent);
   stroke: var(--danger);
@@ -375,6 +385,28 @@
   fill: var(--ct-ring-stroke);
   stroke: var(--surface-solid);
   stroke-width: 0.8px;
+  vector-effect: non-scaling-stroke;
+}
+
+.nozzleCone {
+  fill: var(--ct-head-fill);
+  stroke: var(--ct-head-stroke);
+  stroke-width: 1.05px;
+  vector-effect: non-scaling-stroke;
+}
+
+.penBody {
+  fill: color-mix(in srgb, var(--ct-ring-stroke) 12%, transparent);
+  stroke: var(--ct-ring-stroke);
+  stroke-width: 1.05px;
+  vector-effect: non-scaling-stroke;
+}
+
+.penTravel {
+  fill: color-mix(in srgb, var(--ct-ring-stroke) 6%, transparent);
+  stroke: var(--ct-ring-stroke);
+  stroke-width: 1.05px;
+  stroke-dasharray: 1.8 1.5;
   vector-effect: non-scaling-stroke;
 }
 
@@ -1004,6 +1036,21 @@
 .swHead {
   background: var(--ct-head-fill);
   border: 1px solid var(--ct-head-stroke);
+}
+
+.swNozzleCone {
+  width: 9px;
+  background: var(--ct-head-fill);
+  border: 1px solid var(--ct-head-stroke);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.swPen {
+  width: 4px;
+  margin: 0 3px;
+  background: color-mix(in srgb, var(--ct-ring-stroke) 18%, transparent);
+  border: 1px solid var(--ct-ring-stroke);
+  border-radius: 1px;
 }
 
 .swModel {

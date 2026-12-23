@@ -23,7 +23,7 @@ use crate::postproc::compact_tower::{
 };
 use crate::postproc::disk::collision::{
     Box4, CollisionFacts, ModelFootprint, auto_tower_position_for_facts, detect_tower_collision,
-    model_footprint, occupancy_of,
+    model_footprint_with_projections, occupancy_of,
 };
 
 /// 一趟擦料塔事务的统一记录（归档顶层 `towerTxn` / 报告只读这一份）。
@@ -139,6 +139,9 @@ fn attach_model_geometry(facts: &mut CompactTowerCollisionFacts, foot: &ModelFoo
             y_max: b.y_max,
         })
         .collect();
+    facts.model_raster = foot.raster.clone();
+    facts.front_raster = foot.front_raster.clone();
+    facts.side_raster = foot.side_raster.clone();
 }
 
 impl TowerTxnRecord {
@@ -373,8 +376,8 @@ fn execute_compact(
     let state = build_clearance_state(pass1_lines.as_slice(), &schedule, printable);
     let compact_height = schedule.final_top_z;
     let geometry = tower_geometry(ir, compact_height, &params, printable);
-    /* 同一趟只算一次真实模型轮廓：压缩事实与报告 `modelMap` 共用这份几何。 */
-    let foot = model_footprint(content, ir);
+    /* 同一趟只算一次真实模型几何：压缩事实与报告 `modelMap` 共用这份几何。 */
+    let foot = model_footprint_with_projections(content, ir);
     let (has_collision, mut initial_facts) =
         evaluate_at(&state, &geometry, &params, &schedule, printable);
     attach_model_geometry(&mut initial_facts, &foot);

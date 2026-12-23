@@ -1610,9 +1610,19 @@ function buildGroups(
     const rec = detail.noSparseTower
     const txn = detail.towerTxn
     /* 新统一记录的 `rec.collision` 是最终落位图示事实（成功趟为干净图）；
-     * 这里的“碰撞”行必须说挪前触发事实，故从 `towerTxn.collision.compact` 取。 */
+     * 这里的“碰撞”行必须说挪前触发事实，故优先取 `towerTxn.collision.compact`
+     * 与挪塔前事实；确实没有触发碰撞时整行不显示。 */
     const triggerCollision =
-      txn != null ? (txn.collision?.compact ?? null) : rec.collision
+      txn?.collision?.compact ??
+      txn?.relocation?.before?.compact ??
+      rec.relocation?.before ??
+      rec.collision ??
+      null
+    const hasTriggerCollision =
+      triggerCollision != null &&
+      (triggerCollision.worst.cellCount > 0 ||
+        triggerCollision.offenders.length > 0 ||
+        (triggerCollision.worst.maxRise ?? 0) > triggerCollision.worst.allowedRise)
     const noSparseCells: [string, string][] = []
     const partKey = (part: string | undefined | null): StringKey | null => {
       switch (part) {
@@ -1672,7 +1682,7 @@ function buildGroups(
         tr('report.noSparse.topZ'),
         `${rec.compactedTopZ.toFixed(2)} mm`,
       ])
-      if (triggerCollision != null) {
+      if (hasTriggerCollision && triggerCollision != null) {
         const worst = triggerCollision.worst
         noSparseCells.push([
           tr('report.noSparse.collision'),
@@ -1687,12 +1697,6 @@ function buildGroups(
         if (rel != null) {
           const r = rel
           const to = r.to ?? r.from
-          const verified =
-            r.verified === true
-              ? tr('report.noSparse.verifiedOk')
-              : r.verified === false
-                ? tr('report.noSparse.verifiedFail')
-                : '—'
           const choiceKey = `compact.choice.${r.choice}` as StringKey
           noSparseCells.push([
             tr('report.noSparse.relocationLabel'),
@@ -1703,17 +1707,20 @@ function buildGroups(
               toX: to[0].toFixed(1),
               toY: to[1].toFixed(1),
               moved: r.movedMm.toFixed(1),
-              verified,
             }),
           ])
+          if (r.verified === false) {
+            noSparseCells.push([
+              tr('report.cell.recheck'),
+              tr('report.noSparse.verifiedFail'),
+            ])
+          }
         } else {
           noSparseCells.push([
             tr('report.noSparse.relocationLabel'),
             tr('report.noSparse.relocationNone'),
           ])
         }
-      } else {
-        noSparseCells.push([tr('report.noSparse.collision'), tr('report.noSparse.noCollision')])
       }
     }
     groups.push({

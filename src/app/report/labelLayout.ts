@@ -130,16 +130,17 @@ export function layoutLabels(requests: readonly LabelRequest[]): Record<string, 
         Math.max(bounds.y0 + r.fontSize, bounds.y1 - padY),
       )
       const box = labelBoxOf(r.text, r.fontSize, x, y, r.anchor)
+      const gap = Math.max(0.1, r.fontSize * 0.5)
       let overlap = 0
       let overlaps = false
       for (const other of placed) {
-        if (intersects(box, other)) {
+        if (intersects(box, other, gap)) {
           overlaps = true
           overlap += overlapArea(box, other)
         }
       }
       for (const other of obstacles) {
-        if (intersects(box, other)) {
+        if (intersects(box, other, gap)) {
           overlaps = true
           overlap += overlapArea(box, other) + 0.5
         }

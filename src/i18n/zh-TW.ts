@@ -2965,11 +2965,11 @@ export const zhTW: Record<StringKey, string> = {
   'report.noSparse.skippedLayers': '跳過層',
   'report.noSparse.topZ': '壓縮後塔頂',
   'report.noSparse.collision': '碰撞',
-  'report.noSparse.noCollision': '沒有偵測到碰撞',
+
   'report.noSparse.worst': '最嚴重點：{part} · 第 {layer} 層 · 允許 {allowed}mm / 實際 {rise}mm',
-  'report.noSparse.relocation': '挪塔選擇：{choice} · 從 ({fromX}, {fromY}) 到 ({toX}, {toY}) · 移動 {moved}mm · 複檢 {verified}',
+  'report.noSparse.relocation': '挪塔選擇：{choice} · 從 ({fromX}, {fromY}) 到 ({toX}, {toY}) · 移動 {moved}mm',
   'report.noSparse.relocationNone': '沒有挪塔',
-  'report.noSparse.verifiedOk': '通過',
+
   'report.noSparse.verifiedFail': '未通過',
   'report.noSparse.skip.no-tower': '未啟用擦拭塔',
   'report.noSparse.skip.no-glue': '沒有換筆或塗膠動作',
@@ -3033,6 +3033,8 @@ export const zhTW: Record<StringKey, string> = {
   'compact.left.title': '左側視圖：熱床前後 × 高度',
   'compact.legend.frame': '機身輪廓',
   'compact.legend.head': '工具頭',
+  'compact.legend.nozzle': '噴嘴',
+  'compact.legend.pen': '筆',
   'compact.legend.tower': '擦料塔',
   'compact.legend.model': '模型',
   'compact.legend.hit': '碰撞區',
@@ -3069,7 +3071,7 @@ export const zhTW: Record<StringKey, string> = {
   'compact.compare.allowed': '允許上升',
   'compact.compare.actual': '實際高出',
   'compact.compare.conclusion': '實際比允許高出 {excess}mm，會撞到{part}',
-  'compact.compare.clean': '挪後複檢：無碰撞',
+
   'compact.compare.layer': '第 {layer} 層（Z {z}mm）',
   'compact.compare.clearanceTitle': '本機淨空參數',
   'compact.compare.tierTitle': '工具頭分層淨空（離噴嘴）',

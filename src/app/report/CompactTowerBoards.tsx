@@ -21,7 +21,7 @@ import { useT } from '../../i18n'
 import ZoomLayer from '../../components/zoom/ZoomLayer'
 import { useInsideModal } from '../../components/modal/modalHeadSlot'
 import { useMachinePlate } from './plateWorld'
-import { frontFrameOf, leftFrameOf, topViewFrameOf } from './orthoView'
+import { frontFrameOf, leftFrameOf, nozzleConeOf, penShapeOf, topViewFrameOf } from './orthoView'
 import { marginOf, partKey, profileFamilyOf, shiftOf } from './compactTower'
 import CompactTowerTopView from './CompactTowerTopView'
 import CompactTowerFrontView from './CompactTowerFrontView'
@@ -155,6 +155,8 @@ export default function CompactTowerBoards({
   const isPSeries = profileFamilyOf(facts) === 'p'
   const offsetExtra = facts.clearance?.frontExtra ?? 0
   const marginMm = marginOf(facts)
+  const hasNozzleCone = nozzleConeOf(facts, 'x') !== null
+  const hasPenShape = penShapeOf(facts, snapshot) !== null
   const topLegend = (
     <ul className={s.legend}>
       <li>
@@ -216,6 +218,18 @@ export default function CompactTowerBoards({
         <i className={`${s.sw} ${s.swHead}`} aria-hidden="true" />
         {tr('compact.legend.head')}
       </li>
+      {hasNozzleCone && (
+        <li>
+          <i className={`${s.sw} ${s.swNozzleCone}`} aria-hidden="true" />
+          {tr('compact.legend.nozzle')}
+        </li>
+      )}
+      {hasPenShape && (
+        <li>
+          <i className={`${s.sw} ${s.swPen}`} aria-hidden="true" />
+          {tr('compact.legend.pen')}
+        </li>
+      )}
       {!isPSeries && (
         <li>
           <i className={`${s.sw} ${s.swRod}`} aria-hidden="true" />
@@ -270,7 +284,12 @@ export default function CompactTowerBoards({
       zoomWidth: zoomWidthOf(frontAspect),
       aspect: frontAspect,
       renderView: (zoomed) => (
-        <CompactTowerFrontView facts={facts} zoomed={zoomed} collisionFree={collisionFree} />
+        <CompactTowerFrontView
+          facts={facts}
+          zoomed={zoomed}
+          collisionFree={collisionFree}
+          snapshot={snapshot}
+        />
       ),
     },
     {
@@ -279,7 +298,12 @@ export default function CompactTowerBoards({
       zoomWidth: zoomWidthOf(leftAspect),
       aspect: leftAspect,
       renderView: (zoomed) => (
-        <CompactTowerSideView facts={facts} zoomed={zoomed} collisionFree={collisionFree} />
+        <CompactTowerSideView
+          facts={facts}
+          zoomed={zoomed}
+          collisionFree={collisionFree}
+          snapshot={snapshot}
+        />
       ),
     },
   ]
@@ -289,33 +313,27 @@ export default function CompactTowerBoards({
   return (
     <div className={compact ? s.compactWrap : s.wrap} data-debug-id="report.compact.boards">
       {/* 弹窗紧凑档不摆结论栏（下方说明页已经有一行「最严重点」）；报告页大图保留 */}
-      {!compact && (
+      {!compact && !collisionFree && (
         <div className={s.summary} data-debug-id="report.compact.summary">
-          {collisionFree ? (
-            <span className={s.summaryText}>{tr('compact.compare.clean')}</span>
-          ) : (
-            <>
-              <span className={s.summaryItem}>
-                <em>{tr('compact.compare.allowed')}</em>
-                <b className={s.summaryAllowed}>{worst.allowedRise.toFixed(2)} mm</b>
-              </span>
-              <span className={s.summaryItem}>
-                <em>{tr('compact.compare.actual')}</em>
-                <b className={s.summaryBad}>{actualRise.toFixed(2)} mm</b>
-              </span>
-              <span className={s.summaryText}>
-                {tr('compact.compare.conclusion', {
-                  excess: worst.excess.toFixed(2),
-                  part: partLbl,
-                })}
-                <span className={s.summarySep}>·</span>
-                {tr('compact.compare.layer', {
-                  layer: String(worst.layerIndex),
-                  z: worst.layerZ.toFixed(1),
-                })}
-              </span>
-            </>
-          )}
+          <span className={s.summaryItem}>
+            <em>{tr('compact.compare.allowed')}</em>
+            <b className={s.summaryAllowed}>{worst.allowedRise.toFixed(2)} mm</b>
+          </span>
+          <span className={s.summaryItem}>
+            <em>{tr('compact.compare.actual')}</em>
+            <b className={s.summaryBad}>{actualRise.toFixed(2)} mm</b>
+          </span>
+          <span className={s.summaryText}>
+            {tr('compact.compare.conclusion', {
+              excess: worst.excess.toFixed(2),
+              part: partLbl,
+            })}
+            <span className={s.summarySep}>·</span>
+            {tr('compact.compare.layer', {
+              layer: String(worst.layerIndex),
+              z: worst.layerZ.toFixed(1),
+            })}
+          </span>
         </div>
       )}
       <div className={s.grid}>

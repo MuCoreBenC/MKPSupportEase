@@ -2934,11 +2934,11 @@ export const en: Record<StringKey, string> = {
   'report.noSparse.skippedLayers': 'Skipped layers',
   'report.noSparse.topZ': 'Compacted tower top',
   'report.noSparse.collision': 'Collision',
-  'report.noSparse.noCollision': 'No collision detected',
+
   'report.noSparse.worst': 'Worst point: {part} · layer {layer} · allowed {allowed}mm / rise {rise}mm',
-  'report.noSparse.relocation': 'Relocation: {choice} · from ({fromX}, {fromY}) to ({toX}, {toY}) · moved {moved}mm · recheck {verified}',
+  'report.noSparse.relocation': 'Relocation: {choice} · from ({fromX}, {fromY}) to ({toX}, {toY}) · moved {moved}mm',
   'report.noSparse.relocationNone': 'Tower not moved',
-  'report.noSparse.verifiedOk': 'passed',
+
   'report.noSparse.verifiedFail': 'failed',
   'report.noSparse.skip.no-tower': 'Wipe tower is off',
   'report.noSparse.skip.no-glue': 'No pen swap or glue action',
@@ -3002,6 +3002,8 @@ export const en: Record<StringKey, string> = {
   'compact.left.title': 'Left view: bed depth × height',
   'compact.legend.frame': 'Printer frame',
   'compact.legend.head': 'Toolhead',
+  'compact.legend.nozzle': 'Nozzle',
+  'compact.legend.pen': 'Pen',
   'compact.legend.tower': 'Wipe tower',
   'compact.legend.model': 'Model',
   'compact.legend.hit': 'Collision area',
@@ -3038,7 +3040,7 @@ export const en: Record<StringKey, string> = {
   'compact.compare.allowed': 'Allowed rise',
   'compact.compare.actual': 'Actual rise',
   'compact.compare.conclusion': '{excess}mm above the limit; hits {part}',
-  'compact.compare.clean': 'Post-move recheck: no collision',
+
   'compact.compare.layer': 'Layer {layer} (Z {z}mm)',
   'compact.compare.clearanceTitle': 'Clearances on this machine',
   'compact.compare.tierTitle': 'Toolhead tiers (above nozzle)',

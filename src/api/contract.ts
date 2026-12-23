@@ -358,6 +358,10 @@ export interface CompactClearanceParams {
   frontExtra?: number
   /** 模型四周统一安全余量（mm）；旧归档缺省按 0（无余量视图） */
   collisionMargin?: number
+  /** 笔尖 X / Y / Z 偏移（mm，`toolhead.offset_*`）；只供图示绘制，旧归档缺省按 0 */
+  penOffsetX?: number
+  penOffsetY?: number
+  penOffsetZ?: number
 }
 
 /** 塔的真实外形参数（与旧碰撞事实 `collision.tower` 同形） */
@@ -442,6 +446,12 @@ export interface CompactTowerCollisionFacts {
   modelOutlines?: [number, number][][]
   /** 真实模型框（与报告 `modelMap.modelBoxes` 同源；旧归档缺省） */
   modelBoxes?: ReportBox4[]
+  /** 模型走线投影（与报告 `modelMap.modelRaster` 同源；旧归档缺省 ⇒ 不画走线） */
+  modelRaster?: ReportRaster | null
+  /** 正视模型走线投影（X-Z；旧归档缺省 ⇒ 只画剪影） */
+  frontRaster?: ReportRaster | null
+  /** 左侧模型走线投影（Y-Z；旧归档缺省 ⇒ 只画剪影） */
+  sideRaster?: ReportRaster | null
   worst: CompactCollisionDetail
   offenders: CompactOffender[]
   modelPolygons: [number, number][][]

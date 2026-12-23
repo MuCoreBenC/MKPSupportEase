@@ -25,7 +25,7 @@ use crate::gcode::markers;
 use crate::ir::Ir;
 use crate::postproc::compact_tower::head_profile::{P_SERIES_CLEARANCE_MM, head_profile_for};
 use crate::postproc::compact_tower::schedule::CompactSchedule;
-use crate::postproc::disk::collision::{Box4, TowerShape};
+use crate::postproc::disk::collision::{Box4, ModelRaster, TowerShape};
 use crate::postproc::tower::calculate_tower_bbox;
 use crate::postproc::tower::constants::{TOWER_INNER_BOUND, TOWER_OUTER_BOUND};
 
@@ -65,6 +65,15 @@ pub struct CompactClearanceParams {
     /// 旧归档缺这一格按 0 处理（无余量视图）；新运行来自 IR，缺键默认 5.0。
     #[serde(default)]
     pub collision_margin: f64,
+    /// 笔尖 X 偏移（mm，`toolhead.offset_x`）；只供图示绘制，不参与碰撞判定。
+    #[serde(default)]
+    pub pen_offset_x: f64,
+    /// 笔尖 Y 偏移（mm，`toolhead.offset_y`）；只供图示绘制。
+    #[serde(default)]
+    pub pen_offset_y: f64,
+    /// 笔尖 Z 偏移（mm，`toolhead.offset_z`；落笔时笔尖比喷嘴低这么多）；只供图示绘制。
+    #[serde(default)]
+    pub pen_offset_z: f64,
 }
 
 /// 工具头前侧（−Y）额外余量占位（mm）。先硬编码 0：当前前侧只需叠加 `offset_y`，
@@ -195,6 +204,15 @@ pub struct CompactTowerCollisionFacts {
     /// 真实模型框（与报告 `modelMap.modelBoxes` 同源；旧归档为空）。
     #[serde(default)]
     pub model_boxes: Vec<Box4>,
+    /// 模型走线投影（与报告 `modelMap.modelRaster` 同源；旧档案缺省不画）。
+    #[serde(default)]
+    pub model_raster: Option<ModelRaster>,
+    /// 正视走线投影（X-Z；旧档案缺省不画）。
+    #[serde(default)]
+    pub front_raster: Option<ModelRaster>,
+    /// 左侧走线投影（Y-Z；旧档案缺省不画）。
+    #[serde(default)]
+    pub side_raster: Option<ModelRaster>,
     pub worst: CompactCollisionDetail,
     pub offenders: Vec<CompactOffender>,
     /// 板上全部模型轮廓（上下文用；连通块凸包，最多 12 块）。
@@ -350,6 +368,9 @@ pub fn parse_header_clearance(lines: &[String], ir: &Ir) -> Result<CompactCleara
         z_hop: zhop,
         front_extra: ir.toolhead.y_offset.max(0.0) + TOOLHEAD_FRONT_EXTRA_MARGIN_MM,
         collision_margin: collision_margin_of(ir.tower.no_sparse_clearance_margin),
+        pen_offset_x: ir.toolhead.x_offset,
+        pen_offset_y: ir.toolhead.y_offset,
+        pen_offset_z: ir.toolhead.z_offset,
     })
 }
 
@@ -1301,6 +1322,9 @@ pub fn evaluate_at(
         collision_margin: collision_margin(params),
         model_outlines: Vec::new(),
         model_boxes: Vec::new(),
+        model_raster: None,
+        front_raster: None,
+        side_raster: None,
         worst: worst_detail,
         offenders,
         model_polygons: state.model_polygons.clone(),
@@ -1678,6 +1702,9 @@ mod tests {
             z_hop: 0.4,
             front_extra: 0.0,
             collision_margin: margin,
+            pen_offset_x: 0.0,
+            pen_offset_y: 0.0,
+            pen_offset_z: 0.0,
         }
     }
 

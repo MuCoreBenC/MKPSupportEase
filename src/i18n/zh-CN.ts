@@ -3003,11 +3003,11 @@ export const zhCN = {
   'report.noSparse.skippedLayers': '跳过层',
   'report.noSparse.topZ': '压缩后塔顶',
   'report.noSparse.collision': '碰撞',
-  'report.noSparse.noCollision': '没有检测到碰撞',
+
   'report.noSparse.worst': '最严重点：{part} · 第 {layer} 层 · 允许 {allowed}mm / 实际 {rise}mm',
-  'report.noSparse.relocation': '挪塔选择：{choice} · 从 ({fromX}, {fromY}) 到 ({toX}, {toY}) · 移动 {moved}mm · 复检 {verified}',
+  'report.noSparse.relocation': '挪塔选择：{choice} · 从 ({fromX}, {fromY}) 到 ({toX}, {toY}) · 移动 {moved}mm',
   'report.noSparse.relocationNone': '没有挪塔',
-  'report.noSparse.verifiedOk': '通过',
+
   'report.noSparse.verifiedFail': '未通过',
   'report.noSparse.skip.no-tower': '未启用擦料塔',
   'report.noSparse.skip.no-glue': '没有换笔或涂胶动作',
@@ -3071,6 +3071,8 @@ export const zhCN = {
   'compact.left.title': '左侧视图：热床前后 × 高度',
   'compact.legend.frame': '机身轮廓',
   'compact.legend.head': '工具头',
+  'compact.legend.nozzle': '喷嘴',
+  'compact.legend.pen': '笔',
   'compact.legend.tower': '擦料塔',
   'compact.legend.model': '模型',
   'compact.legend.hit': '碰撞区',
@@ -3107,7 +3109,7 @@ export const zhCN = {
   'compact.compare.allowed': '允许上升',
   'compact.compare.actual': '实际高出',
   'compact.compare.conclusion': '实际比允许高出 {excess}mm，会撞到{part}',
-  'compact.compare.clean': '挪后复检：无碰撞',
+
   'compact.compare.layer': '第 {layer} 层（Z {z}mm）',
   'compact.compare.clearanceTitle': '本机净空参数',
   'compact.compare.tierTitle': '工具头分层净空（离喷嘴）',
