@@ -2424,16 +2424,16 @@ mod tests {
         assert_eq!(err.code(), "E_CAL_MISMATCH_001");
     }
 
-    /// 真表里的 EASE 档：模型包围盒 126.53×14.07 命中 `zoffset-ease`（旧两档仍各认各的），
-    /// 并带「0.4 层之后途中插」开关；旧两档没有该开关。
+    /// 真表里的 EASE 档（v2 模型）：模型包围盒 126.6×16.0 命中 `zoffset-ease`
+    /// （旧两档仍各认各的），并带「0.4 层之后途中插」开关；旧两档没有该开关。
     #[test]
     fn ease_profile_selects_on_model_footprint_and_requests_midprint_insert() {
         crate::postproc::machine_dims::install_repo_tables_for_tests();
         let ease = BBox {
             x_min: 30.42,
-            x_max: 30.42 + 126.53,
+            x_max: 30.42 + 126.6,
             y_min: 90.96,
-            y_max: 90.96 + 14.07,
+            y_max: 90.96 + 16.0,
         };
         let profiles = model_profiles().expect("读不到档表");
         let hit = |w, h| match calib_models::find_profile(profiles, "ZOffset", w, h) {
@@ -2442,7 +2442,7 @@ mod tests {
         };
         assert_eq!(hit(119.511, 13.055), "zoffset");
         assert_eq!(hit(119.511, 15.272), "zoffset-ext");
-        assert_eq!(hit(126.53, 14.07), "zoffset-ease");
+        assert_eq!(hit(126.6, 16.0), "zoffset-ease");
         assert_eq!(insert_before_z_of("ZOffset", Some(&ease)), Some(0.4));
         let ext = BBox {
             x_min: 30.0,
@@ -2459,9 +2459,9 @@ mod tests {
         let ir = test_ir();
         let ease = BBox {
             x_min: 30.42,
-            x_max: 30.42 + 126.53,
+            x_max: 30.42 + 126.6,
             y_min: 90.96,
-            y_max: 90.96 + 14.07,
+            y_max: 90.96 + 16.0,
         };
         let out = z_new("P1S", &ir, &ease);
         assert!(

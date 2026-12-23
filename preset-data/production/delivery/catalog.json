@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "cad7cb9395043e17",
+  "revision": "ee13b9b355f8accb",
   "publishedAt": "2026-12-23T06:34:12Z",
   "brands": [
     {
@@ -9707,8 +9707,8 @@
       "remoteRoot": "repo",
       "machineId": "",
       "versionId": "",
-      "sha256": "659e64c7984e03c81a8463085c95caf77ba2954b6b23500d6046288acf31fef6",
-      "size": 499560
+      "sha256": "8267d0c45eb430485e1c289df4d9ebfdbc76afb4a9866b75ebfbba40614851be",
+      "size": 502640
     },
     {
       "kind": "bbs_config",
