@@ -89,6 +89,10 @@ pub fn fill_defaults(ir: &mut Ir) {
     if ir.tower.no_sparse_support_skip_retract_mode.is_empty() {
         ir.tower.no_sparse_support_skip_retract_mode = "follow".to_string();
     }
+    // 旧 IR 可能存了正数回抽量；统一成负值语义（0 仍为不回抽）。
+    if ir.tower.no_sparse_support_skip_retract > 0.0 {
+        ir.tower.no_sparse_support_skip_retract = -ir.tower.no_sparse_support_skip_retract;
+    }
     ir.filament.slicer = "BambuStudio".to_string();
 }
 

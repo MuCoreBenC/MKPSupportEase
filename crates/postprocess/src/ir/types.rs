@@ -211,7 +211,7 @@ pub struct TowerIr {
     /// 旧 IR 缺键 = `follow`。
     #[serde(default = "default_no_sparse_support_skip_retract_mode")]
     pub no_sparse_support_skip_retract_mode: String,
-    /// 跳过塔时自定义回抽量（mm）。旧 IR 缺键 = 0.5。
+    /// 跳过塔时自定义回抽量（mm，负值回抽、越负抽得越多）。旧 IR 缺键 = -0.5。
     #[serde(default = "default_no_sparse_support_skip_retract")]
     pub no_sparse_support_skip_retract: f64,
     /// 跳过塔时自定义回补量（mm）。旧 IR 缺键 = 1.0。
@@ -331,7 +331,7 @@ fn default_no_sparse_support_skip_retract_mode() -> String {
     "follow".to_string()
 }
 fn default_no_sparse_support_skip_retract() -> f64 {
-    0.5
+    -0.5
 }
 fn default_no_sparse_support_skip_prime() -> f64 {
     1.0

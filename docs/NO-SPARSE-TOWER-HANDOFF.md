@@ -59,14 +59,14 @@
   - `wiping.tower_no_sparse_support_skip_tower`：bool，默认 false；小面积涂胶不打塔，跳过该层塔片改在支撑擦料台擦。
   - `wiping.tower_no_sparse_support_skip_tower_seconds`：float，默认 5.0s，范围 0~120；涂胶估算时长低于此值才跳过（0 不跳过）。
   - `wiping.tower_no_sparse_support_skip_retract_mode`：`follow`（默认，保持原换笔大回抽/大回补）/ `custom`（跳过塔层用下面两项替换换笔前回抽与换笔后回补）。
-  - `wiping.tower_no_sparse_support_skip_retract`：float，默认 0.5mm，范围 0~5；custom 模式替换换笔前回抽量（0 = 不回抽）。
+  - `wiping.tower_no_sparse_support_skip_retract`：float，默认 -0.5mm，范围 -5~0（填负数回抽、越负抽得越多；0 = 不回抽）；custom 模式替换换笔前回抽量。
   - `wiping.tower_no_sparse_support_skip_prime`：float，默认 1.0mm，范围 0~10；custom 模式替换换笔后回补量（0 = 不回补）。
   - `wiping.tower_no_sparse_support_min_height`：float，默认 20.0mm，范围 0~100。
 - 顺序与写入口径（`support_machine.rs`）：塔块区间（`;Prepare for next tower` / `;Tower_Layer_Gcode*` 到 `;Leaving Wiping Tower`）内的 Support 与刚离塔、`; update layer progress` 之前的恢复 FEATURE 都不消耗台阶/擦料台计划；台阶与擦料台只在该层真正的模型 Support 接近段改写，顺序固定为「塔片 → 离塔（离塔擦料）→ 模型支撑处小阳台/擦料台 → 原支撑落点」。
 - 回抽配对：台阶/擦料台过渡只沿用模型支撑接近段自身、进出相等且 ≤2mm 的小回抽对；否则回退机器回抽/前推量；不把 custom 跳过塔回抽/回补重复套在每个台阶/擦料台上。小阳台/擦料台起点不再借用塔接近段的 6.5mm 回抽/回补。
 - 线宽由喷嘴直径派生（`nozzle*1.05`，0.4 喷嘴约 0.42mm），线距/擦料宽度走参数；自动挤出基线取该层支撑 E/mm 中位数再乘挤出倍率。
 - 小面积涂胶不打塔（只作用于无稀疏压缩塔的保留层）：`plan_compact_schedule` 在 `;MKP_BEGIN paint`→`;MKP_END paint` 之间按每行运动长度 / F 进给 + G4 等待（P 毫秒 / S 秒）估算涂胶秒数；该层有支撑特征且 0 < 估算秒数 < 阈值时跳过该层塔片（`CompactLayer.short_glue_skip`，不出塔片也不回塔擦嘴），`support_wipe` 为它规划支撑擦料台（U/I 形状同擦料线），在模型 Support 接近段插入；其它层塔高/碰撞口径不变。
-- 跳过塔层的换笔回抽/回补：`short_glue_skip` 层在 `custom` 模式下，用 `skip_retract` / `skip_prime` 替换换笔前 `G1 E-{mkp_retract}` 与 `;Prepare for next tower` 后的回补（`mkp_extrude` / `refill_extrude_command`）；`0` 表示删除该笔；`follow`、非跳过层、开关关闭时保持原值。台阶/擦料台过渡仍以模型支撑接近段的小回抽对为准，不叠加 custom 值。
+- 跳过塔层的换笔回抽/回补：`short_glue_skip` 层在 `custom` 模式下，用 `skip_retract`（负值，如 -0.5；0 不回抽）/ `skip_prime`（正值）替换换笔前 `G1 E-{mkp_retract}` 与 `;Prepare for next tower` 后的回补（`mkp_extrude` / `refill_extrude_command`）；`0` 表示删除该笔；旧预设里的正数 `skip_retract` 读入时按幅值归一为负值。`follow`、非跳过层、开关关闭时保持原值。台阶/擦料台过渡仍以模型支撑接近段的小回抽对为准，不叠加 custom 值。
 - 原 `wiping.tower_no_sparse_support_wipe_pick`（「离塔回擦选点方式」）参数暂保留在参数页/预设里
   兼容老预设，当前小阳台规划不读取它（选点改为按边界平缓度与支撑连续性自动挑）。
 - 开启后：
@@ -430,7 +430,7 @@ OrcaSlicer 的 Extruder Clearance。
 
 ### 6.5 跳过塔回抽替换、按层单阳台与先水平后下降（2026-12-23 第四轮）
 
-- 跳过塔层的自定义回抽/回补改为**替换原换笔大回抽/回补**：`short_glue_skip` 层在 `custom` 模式下，换笔区（`;MKP_BEGIN swap`..`;MKP_END swap`）内唯一纯 E 负回抽改为 `-skip_retract`，回补行程改为 `skip_prime`；`0` 删除该笔；保留原速度/格式。`follow`、非跳过层、开关关闭时原样不动。原台阶/擦料台过渡不再套用 custom 值，恢复只沿用模型支撑接近段配平小回抽对（或 `Style` 回退量）。
+- 跳过塔层的自定义回抽/回补改为**替换原换笔大回抽/回补**：`short_glue_skip` 层在 `custom` 模式下，换笔区（`;MKP_BEGIN swap`..`;MKP_END swap`）内唯一纯 E 负回抽改为 `skip_retract`（负值，与 `MKP_retract` 同号；越负抽得越多），回补行程改为 `skip_prime`（正值）；`0` 删除该笔；保留原速度/格式。读入旧预设时正数 `skip_retract` 归一为负值，旧 IR 缺键默认 -0.5。`follow`、非跳过层、开关关闭时原样不动。原台阶/擦料台过渡不再套用 custom 值，恢复只沿用模型支撑接近段配平小回抽对（或 `Style` 回退量）。
 - 阳台/擦料台按 Z 层占用：`build_balcony_plan` 保持候选搜索与安全检查，但同一 Z 层最多保留一处（擦料台 / 回擦线 / 台阶合计）；先为短涂胶目标层保留擦料台，再向未占用层分配下方台阶；落空时按实际保留层重算 `line_count` / `reach`，避让 `extras` 只记实际轮廓。
 - 移动顺序统一：改写接近段/台阶/擦料台时不在旧 XY 先降安全 Z；当前 Z 低于安全 Z 才抬升，随后先 `G1 X Y F{travel}` 水平快走，再竖直下降打印。跳过塔层涂胶后回模型的首条合并 X/Y/Z 空走拆成水平快走（显式带空走 F，必要时先抬到安全 Z）与竖直下降 Z；回补行后恢复空走速度。
-- 定向验证：`cargo test -p mkpse-postprocess --lib support_wipe`（15 passed）、`--lib support_machine`（15 passed）、`--test pipeline_compact_tower`（21 passed）、`--test compact_tower`（23 passed）；`cargo clippy -p mkpse-postprocess --all-targets -- -D warnings` 通过；`npm run check:data` 5/5、`npm run check:artifacts` 通过；改 `presets/registry/param_registry.toml` 文案后走 `presets generate` + `presets credentials`，`presets diff` 0 差异、`presets verify --allow-unpublished` 一致（严格 `verify` 仅提示「已按当前源重算、尚未发布」，本分支不推进发布）。
+- 定向验证：`cargo test -p mkpse-postprocess --lib support_wipe`（15 passed）、`--lib support_machine`（16 passed）、`--test pipeline_compact_tower`（21 passed）、`--test compact_tower`（23 passed）；`cargo test -p mkpse-preset --lib`（88 passed）、`--test load_ir --test ranges` 通过；`cargo clippy -p mkpse-postprocess --all-targets -- -D warnings` 与 `cargo clippy -p mkpse-preset --all-targets -- -D warnings` 通过；`npm run check:data` 5/5、`npm run check:artifacts` 通过；改 `presets/registry/param_registry.toml`（含 `skip_retract` 改为负值默认 -0.5 / 范围 -5~0）后走 `presets generate --all` + `presets credentials`，`presets diff` 0 差异、`presets verify --allow-unpublished` 一致（严格 `verify` 仅提示「已按当前源重算、尚未发布」，本分支不推进发布）。

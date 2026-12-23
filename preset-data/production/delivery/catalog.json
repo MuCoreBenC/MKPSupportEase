@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "70032164dd6f9ad2",
+  "revision": "6ad88607301d27a2",
   "publishedAt": "2026-12-23T03:56:38Z",
   "brands": [
     {
@@ -6903,10 +6903,10 @@
         "labelEn": "Skip-tower retraction mode",
         "labelJa": "タワー省略時のリトラクト方式",
         "labelTw": "跳過塔時的回抽方式",
-        "desc": "跳过塔片的层在换笔前后的回抽/回补量：跟随 = 保持原本换笔回抽与回补；自定义 = 用下面两项替换原值（不是额外叠加）。",
-        "descEn": "Retract/prime amounts around the toolhead swap on skip-tower layers: Follow keeps the original swap retract/prime; Custom replaces them with the two fields below (not added on top).",
-        "descJa": "タワー省略層の換筆前後に行うリトラクト／復元量。追従は元の換筆時の値をそのまま維持、カスタムは下の 2 項目で置き換えます（追加ではありません）。",
-        "descTw": "跳過塔片層在換筆前後的回抽／回補量：跟隨＝保持原本換筆回抽與回補；自訂＝用下面兩項取代原值（不是額外疊加）。",
+        "desc": "跳过塔片的层在换笔前后的回抽/回补量：跟随 = 保持原本换笔回抽与回补；自定义 = 用下面两项替换原值（回抽填负数、回补填正数，不是额外叠加）。",
+        "descEn": "Retract/prime amounts around the toolhead swap on skip-tower layers: Follow keeps the original swap retract/prime; Custom replaces them with the two fields below (negative retract, positive prime; not added on top).",
+        "descJa": "タワー省略層の換筆前後に行うリトラクト／復元量。追従は元の換筆時の値をそのまま維持、カスタムは下の 2 項目で置き換えます（リトラクトは負値、復元は正値、追加ではありません）。",
+        "descTw": "跳過塔片層在換筆前後的回抽／回補量：跟隨＝保持原本換筆回抽與回補；自訂＝用下面兩項取代原值（回抽填負值、回補填正值，不是額外疊加）。",
         "tomlComment": "跳过塔时的回抽方式(follow/custom)",
         "valueType": "string",
         "uiComponent": "segmented",
@@ -6966,22 +6966,22 @@
         "labelEn": "Skip-tower retract (mm)",
         "labelJa": "タワー省略時のリトラクト量 (mm)",
         "labelTw": "跳過塔時的回抽量（mm）",
-        "desc": "自定义时，替换跳过塔层换笔前的回抽量，默认 0.5 mm；0 表示不回抽。",
-        "descEn": "In Custom mode, replaces the retract amount before the toolhead swap on skip-tower layers, default 0.5 mm; 0 disables the retract.",
-        "descJa": "カスタム時、タワー省略層の換筆前に元のリトラクト量を置き換えます。既定 0.5 mm、0 でリトラクトなし。",
-        "descTw": "自訂時，取代跳過塔層換筆前的回抽量，預設 0.5 mm；0 表示不回抽。",
-        "tomlComment": "跳过塔时的回抽量 范围:0~5",
+        "desc": "自定义时，替换跳过塔层换笔前的回抽量（填负数，例如 -0.5；越负抽得越多），默认 -0.5 mm；0 表示不回抽。",
+        "descEn": "In Custom mode, replaces the retract amount before the toolhead swap on skip-tower layers. Fill a negative value (e.g. -0.5; more negative retracts further), default -0.5 mm; 0 disables the retract.",
+        "descJa": "カスタム時、タワー省略層の換筆前に元のリトラクト量を置き換えます。負値で指定（例：-0.5、負のほど多く引く）、既定 -0.5 mm、0 でリトラクトなし。",
+        "descTw": "自訂時，取代跳過塔層換筆前的回抽量（填負值，例如 -0.5；越負抽得越多），預設 -0.5 mm；0 表示不回抽。",
+        "tomlComment": "跳过塔时的回抽量 范围:-5~0",
         "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 0.5,
+        "defaultValue": -0.5,
         "scope": "universal",
         "section": "wiping",
         "layout": {
           "order": 34.774,
           "sectionId": "safety_advanced"
         },
-        "min": 0.0,
-        "max": 5.0,
+        "min": -5.0,
+        "max": 0.0,
         "step": 0.05,
         "unit": "mm",
         "parentKey": "wiping.have_wiping_components",
@@ -9545,8 +9545,8 @@
       "path": "delivery/mkp/presets/A1-standard.toml",
       "machineId": "A1",
       "versionId": "STANDARD",
-      "sha256": "c51f77949e7e346bfcab9c0553b6645b76bd840c11aff3a610918beec08e0ba4",
-      "size": 8535
+      "sha256": "2ef99232f2887958bbf734f1c9185c15a2efca7dc30728d807e47551b75d404c",
+      "size": 8537
     },
     {
       "kind": "mkp_preset",
@@ -9554,8 +9554,8 @@
       "path": "delivery/mkp/presets/A1-fast260326.toml",
       "machineId": "A1",
       "versionId": "FAST260326",
-      "sha256": "02bc902c7dd589940e16f4db9e8319267c6978ef895b431025c8aa5421276741",
-      "size": 8539
+      "sha256": "461d323995b02f4938d3fb96217e032d6c2dc573e4d5aacbeeeadd9382dec406",
+      "size": 8541
     },
     {
       "kind": "mkp_preset",
@@ -9563,8 +9563,8 @@
       "path": "delivery/mkp/presets/A1-fast261111.toml",
       "machineId": "A1",
       "versionId": "FAST261111",
-      "sha256": "a47b85324ff1e76f46e0e3cfbc9ede3512b01790ab496e8d1a4f9bfb00c5ece1",
-      "size": 8541
+      "sha256": "ed2e04d9c8fd06a2dc42205461c9a064b5a77f27b072a374c775f8f3c6a18e0d",
+      "size": 8543
     },
     {
       "kind": "mkp_preset",
@@ -9572,8 +9572,8 @@
       "path": "delivery/mkp/presets/A1_MINI-standard.toml",
       "machineId": "A1_MINI",
       "versionId": "STANDARD",
-      "sha256": "66782f79d30fe129538ae206492298aac4c2aa91808980c22d03872e1e180156",
-      "size": 8542
+      "sha256": "4f0b8076f4e7bdf6c98cdb17fda3054c4320cb1ec5bb1f66a0c92e50a2d8de6a",
+      "size": 8544
     },
     {
       "kind": "mkp_preset",
@@ -9581,8 +9581,8 @@
       "path": "delivery/mkp/presets/A1_MINI-fast260326.toml",
       "machineId": "A1_MINI",
       "versionId": "FAST260326",
-      "sha256": "7c760ba445f624bd4f892f2709a87dcfee57c292142f9ea26e743aac38d4af39",
-      "size": 8542
+      "sha256": "7e20d1295f07f16b00b959c49695297f4df12722b412e8524d55b7a00c2c1240",
+      "size": 8544
     },
     {
       "kind": "mkp_preset",
@@ -9590,8 +9590,8 @@
       "path": "delivery/mkp/presets/A1_MINI-fast261111.toml",
       "machineId": "A1_MINI",
       "versionId": "FAST261111",
-      "sha256": "d7de3fd848aae9060323584d7ccfe1c0c6b1d764cb3252076c86f9170664703c",
-      "size": 8544
+      "sha256": "15d1f1513d1fd6e742b0d31b0f72985b6fc71dadcad3f482ae7f2e7e74cacd9c",
+      "size": 8546
     },
     {
       "kind": "mkp_preset",
@@ -9599,8 +9599,8 @@
       "path": "delivery/mkp/presets/P1S-lite.toml",
       "machineId": "P1S",
       "versionId": "LITE",
-      "sha256": "c58faf37211434ed649b39569ca1323c03b71efef18b1198c9d03a3fc1876f3f",
-      "size": 8685
+      "sha256": "3abd86318483728e3394ffadcab260a3f1b782bfbb95dbfd77c3f06f1c8ef2c9",
+      "size": 8687
     },
     {
       "kind": "mkp_preset",
@@ -9608,8 +9608,8 @@
       "path": "delivery/mkp/presets/X1C-lite.toml",
       "machineId": "X1C",
       "versionId": "LITE",
-      "sha256": "c501669e0e752c653b1fb0f95ea1c6262f2ca23d436d4e90e1abe6b923a0e7a9",
-      "size": 8685
+      "sha256": "9bf29c8685deff064310b1a568b6de92072116841cc6da9e290ec0c093ffc723",
+      "size": 8687
     },
     {
       "kind": "icon",
@@ -9888,14 +9888,14 @@
     }
   ],
   "generatedAtByFile": {
-    "A1-fast260326.toml": "2026-12-23T02:57:48+08:00",
-    "A1-fast261111.toml": "2026-12-23T02:57:48+08:00",
-    "A1-standard.toml": "2026-12-23T02:57:48+08:00",
-    "A1_MINI-fast260326.toml": "2026-12-23T02:57:48+08:00",
-    "A1_MINI-fast261111.toml": "2026-12-23T02:57:48+08:00",
-    "A1_MINI-standard.toml": "2026-12-23T02:57:48+08:00",
-    "P1S-lite.toml": "2026-12-23T02:57:48+08:00",
-    "X1C-lite.toml": "2026-12-23T02:57:48+08:00"
+    "A1-fast260326.toml": "2026-12-23T14:13:18+08:00",
+    "A1-fast261111.toml": "2026-12-23T14:13:18+08:00",
+    "A1-standard.toml": "2026-12-23T14:13:18+08:00",
+    "A1_MINI-fast260326.toml": "2026-12-23T14:13:18+08:00",
+    "A1_MINI-fast261111.toml": "2026-12-23T14:13:18+08:00",
+    "A1_MINI-standard.toml": "2026-12-23T14:13:18+08:00",
+    "P1S-lite.toml": "2026-12-23T14:13:18+08:00",
+    "X1C-lite.toml": "2026-12-23T14:13:18+08:00"
   },
   "structureSignature": "2242174c52e8a9b6",
   "minClientVersion": "0.0.6",

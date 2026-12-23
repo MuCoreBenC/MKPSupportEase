@@ -28,7 +28,7 @@ pub fn read_preset_from_bytes(raw: String) -> Result<PresetFile, PostprocError> 
     let body = crate::provenance::strip(&raw);
 
     let parsed: Result<TomlConfig, _> = toml::from_str(&body);
-    let config = match parsed {
+    let mut config = match parsed {
         Ok(cfg) => cfg,
         Err(first_err) => {
             let normalized = body.replace("\r\n", "\n").replace('\r', "\n");
@@ -43,6 +43,11 @@ pub fn read_preset_from_bytes(raw: String) -> Result<PresetFile, PostprocError> 
             }
         }
     };
+    // 旧预设把跳过塔回抽量存成正数；语义统一为负值回抽后按幅值归一到负值。
+    if config.wiping.tower_no_sparse_support_skip_retract > 0.0 {
+        config.wiping.tower_no_sparse_support_skip_retract =
+            -config.wiping.tower_no_sparse_support_skip_retract;
+    }
 
     let machine =
         parse_machine_from_content(&raw).ok_or_else(|| PostprocError::MissingMachine {
@@ -244,6 +249,20 @@ glue_z_compensation_enabled = false
         let f = read_preset_from_bytes(both).unwrap();
         assert_eq!(f.release_time.as_deref(), Some("2026-08-19 01:38:13"));
         assert_eq!(f.generated_at.as_deref(), Some("2026-11-01T12:30:00+08:00"));
+    }
+
+    #[test]
+    fn legacy_positive_skip_retract_normalizes_to_negative() {
+        let raw = MINIMAL.replacen(
+            "glue_z_compensation_enabled = false\n",
+            "glue_z_compensation_enabled = false\ntower_no_sparse_support_skip_retract = 0.5\n",
+            1,
+        );
+        let f = read_preset_from_bytes(raw).unwrap();
+        assert_eq!(
+            f.config.wiping.tower_no_sparse_support_skip_retract, -0.5,
+            "旧预设里的正数回抽量读入时应按幅值归一成负值"
+        );
     }
 
     #[test]

@@ -2,7 +2,7 @@
 # variant: fast260326
 # preset_tag: unpublished
 # schema_version: 2
-# generated_at: 2026-12-23T02:57:48+08:00
+# generated_at: 2026-12-23T14:13:18+08:00
 
 [toolhead]
 # 落笔 G-code
@@ -130,7 +130,7 @@ tower_no_sparse_support_line_spacing = 0.38 # 小阳台/擦料线线距 范围:0
 tower_no_sparse_support_min_height = 20 # 离塔落点最小高出塔高 范围:0~100
 tower_no_sparse_support_purge = false # 无稀疏层离塔落点优化（实验性）
 tower_no_sparse_support_skip_prime = 1 # 跳过塔时的回补量 范围:0~10
-tower_no_sparse_support_skip_retract = 0.5 # 跳过塔时的回抽量 范围:0~5
+tower_no_sparse_support_skip_retract = -0.5 # 跳过塔时的回抽量 范围:-5~0
 tower_no_sparse_support_skip_retract_mode = "follow" # 跳过塔时的回抽方式(follow/custom)
 tower_no_sparse_support_skip_tower = false # 小面积涂胶不打塔（实验性）
 tower_no_sparse_support_skip_tower_seconds = 5 # 跳过塔片的涂胶时间阈值 范围:0~120

@@ -540,7 +540,7 @@ mod tests {
              tower_no_sparse_support_skip_tower = true\n\
              tower_no_sparse_support_skip_tower_seconds = 5.0\n\
              tower_no_sparse_support_skip_retract_mode = \"custom\"\n\
-             tower_no_sparse_support_skip_retract = 0.5\n\
+             tower_no_sparse_support_skip_retract = -0.5\n\
              tower_no_sparse_support_skip_prime = 1.0\n",
         );
         validate_against_registry(&ok, &reg, "A1", None).expect("新参数默认值应通过");
@@ -568,7 +568,14 @@ mod tests {
         bad.wiping.tower_no_sparse_support_skip_retract_mode = "x".to_string();
         assert!(validate_against_registry(&bad, &reg, "A1", None).is_err());
         let mut bad = cfg_from("");
-        bad.wiping.tower_no_sparse_support_skip_retract = 5.1;
+        bad.wiping.tower_no_sparse_support_skip_retract = 0.5;
+        let err = msg(validate_against_registry(&bad, &reg, "A1", None).unwrap_err());
+        assert!(
+            err.contains("[-5, 0]"),
+            "回抽量应为负值且范围 [-5, 0]：{err}"
+        );
+        let mut bad = cfg_from("");
+        bad.wiping.tower_no_sparse_support_skip_retract = -5.1;
         assert!(validate_against_registry(&bad, &reg, "A1", None).is_err());
         let mut bad = cfg_from("");
         bad.wiping.tower_no_sparse_support_skip_prime = 10.1;

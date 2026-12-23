@@ -416,7 +416,7 @@ pub struct WipingConfig {
     /// 跳过塔时回抽/回补口径：`follow` / `custom`。缺键默认 `follow`。
     #[serde(default = "default_tower_no_sparse_support_skip_retract_mode")]
     pub tower_no_sparse_support_skip_retract_mode: String,
-    /// 跳过塔时自定义回抽量（mm）。缺键默认 0.5。
+    /// 跳过塔时自定义回抽量（mm，负值回抽、越负抽得越多）。缺键默认 -0.5。
     #[serde(default = "default_tower_no_sparse_support_skip_retract")]
     pub tower_no_sparse_support_skip_retract: f64,
     /// 跳过塔时自定义回补量（mm）。缺键默认 1.0。
@@ -797,7 +797,7 @@ fn default_tower_no_sparse_support_skip_retract_mode() -> String {
 }
 
 fn default_tower_no_sparse_support_skip_retract() -> f64 {
-    0.5
+    -0.5
 }
 
 fn default_tower_no_sparse_support_skip_prime() -> f64 {
@@ -902,7 +902,7 @@ mod parse_surface_tests {
         assert!(!w.tower_no_sparse_support_skip_tower);
         assert_eq!(w.tower_no_sparse_support_skip_tower_seconds, 5.0);
         assert_eq!(w.tower_no_sparse_support_skip_retract_mode, "follow");
-        assert_eq!(w.tower_no_sparse_support_skip_retract, 0.5);
+        assert_eq!(w.tower_no_sparse_support_skip_retract, -0.5);
         assert_eq!(w.tower_no_sparse_support_skip_prime, 1.0);
         let custom: TomlConfig = toml::from_str(
             "[wiping]\ntower_no_sparse_support_balcony = false\n\
@@ -922,7 +922,7 @@ mod parse_surface_tests {
              tower_no_sparse_support_skip_tower = true\n\
              tower_no_sparse_support_skip_tower_seconds = 3.5\n\
              tower_no_sparse_support_skip_retract_mode = \"custom\"\n\
-             tower_no_sparse_support_skip_retract = 0.6\n\
+             tower_no_sparse_support_skip_retract = -0.6\n\
              tower_no_sparse_support_skip_prime = 1.4\n",
         )
         .expect("显式值可解析");
@@ -949,7 +949,7 @@ mod parse_surface_tests {
             custom.wiping.tower_no_sparse_support_skip_retract_mode,
             "custom"
         );
-        assert_eq!(custom.wiping.tower_no_sparse_support_skip_retract, 0.6);
+        assert_eq!(custom.wiping.tower_no_sparse_support_skip_retract, -0.6);
         assert_eq!(custom.wiping.tower_no_sparse_support_skip_prime, 1.4);
     }
 

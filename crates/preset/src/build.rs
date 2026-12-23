@@ -242,7 +242,12 @@ pub fn build(
         cfg.wiping.tower_no_sparse_support_skip_tower_seconds;
     ir.tower.no_sparse_support_skip_retract_mode =
         cfg.wiping.tower_no_sparse_support_skip_retract_mode.clone();
-    ir.tower.no_sparse_support_skip_retract = cfg.wiping.tower_no_sparse_support_skip_retract;
+    let raw_skip_retract = cfg.wiping.tower_no_sparse_support_skip_retract;
+    ir.tower.no_sparse_support_skip_retract = if raw_skip_retract > 0.0 {
+        -raw_skip_retract
+    } else {
+        raw_skip_retract
+    };
     ir.tower.no_sparse_support_skip_prime = cfg.wiping.tower_no_sparse_support_skip_prime;
     let mut tower_wipe_mode = cfg.wiping.tower_wipe_mode.clone();
     if tower_wipe_mode.is_empty() {

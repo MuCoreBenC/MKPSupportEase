@@ -29,7 +29,7 @@ pub(super) struct SkipSwap {
     /// 短涂胶跳过塔片的层 Z 键（[`z_key`]）。
     pub layers: HashSet<i64>,
     pub mode: SkipRetractMode,
-    /// custom 模式替换换笔前的回抽量（mm，正数；0 = 不回抽）。
+    /// custom 模式替换换笔前的回抽量（mm，负值回抽、越负抽得越多；0 = 不回抽）。
     pub retract: f64,
     /// custom 模式替换换笔后的回补量（mm，正数；0 = 不回补）。
     pub prime: f64,
@@ -933,6 +933,11 @@ fn rewrite_skip_controls(
     if skip.layers.is_empty() {
         return Ok(lines);
     }
+    let retract_delta = if skip.retract > 0.0 {
+        -skip.retract
+    } else {
+        skip.retract
+    };
     let mut out = Emitter::new();
     let mut current_layer_z: Option<f64> = None;
     let mut in_swap: Option<bool> = None; // Some(true)=to pen; Some(false)=to print
@@ -1014,10 +1019,10 @@ fn rewrite_skip_controls(
                 if in_pen && delta < -1e-9 {
                     pen_retract_count += 1;
                     if pen_retract_count == 1 {
-                        if skip.retract > 1e-9 {
+                        if retract_delta < -1e-9 {
                             let line = rewrite_pure_e(
                                 &raw,
-                                -skip.retract,
+                                retract_delta,
                                 out.modal.e_mode,
                                 out.modal.e_abs,
                             );
@@ -1466,7 +1471,7 @@ mod tests {
             HashMap::new(),
             HashMap::new(),
             &style(),
-            Some(&skip_cfg(SkipRetractMode::Custom, 0.5, 1.0)),
+            Some(&skip_cfg(SkipRetractMode::Custom, -0.5, 1.0)),
         )
         .unwrap();
         let joined = out.join("\n");
@@ -1502,6 +1507,22 @@ mod tests {
     }
 
     #[test]
+    fn legacy_positive_skip_retract_is_treated_as_magnitude() {
+        // 旧预设/旧 IR 里的正数回抽量仍按幅值处理，统一输出负值 E。
+        let out = rewrite(
+            skip_sample_input(),
+            HashMap::new(),
+            HashMap::new(),
+            HashMap::new(),
+            &style(),
+            Some(&skip_cfg(SkipRetractMode::Custom, 0.5, 1.0)),
+        )
+        .unwrap();
+        assert!(out.iter().any(|l| l == "G1 E-.5 F1500.0"));
+        assert!(!out.iter().any(|l| l == "G1 E-6.0 F1500.0"));
+    }
+
+    #[test]
     fn custom_skip_zero_removes_pair_and_still_splits() {
         let out = rewrite(
             skip_sample_input(),
@@ -1527,7 +1548,7 @@ mod tests {
             HashMap::new(),
             HashMap::new(),
             &style(),
-            Some(&skip_cfg(SkipRetractMode::Follow, 0.5, 1.0)),
+            Some(&skip_cfg(SkipRetractMode::Follow, -0.5, 1.0)),
         )
         .unwrap();
         assert!(out.iter().any(|l| l == "G1 E-6.0 F1500.0"));
@@ -1542,7 +1563,7 @@ mod tests {
         let skip = SkipSwap {
             layers: HashSet::new(),
             mode: SkipRetractMode::Custom,
-            retract: 0.5,
+            retract: -0.5,
             prime: 1.0,
         };
         let out = rewrite(
@@ -1575,7 +1596,7 @@ mod tests {
             HashMap::new(),
             HashMap::new(),
             &style(),
-            Some(&skip_cfg(SkipRetractMode::Custom, 0.5, 1.0)),
+            Some(&skip_cfg(SkipRetractMode::Custom, -0.5, 1.0)),
         )
         .unwrap_err();
         let text = err.to_string();
@@ -1605,7 +1626,7 @@ mod tests {
             HashMap::new(),
             HashMap::new(),
             &style(),
-            Some(&skip_cfg(SkipRetractMode::Custom, 0.5, 1.0)),
+            Some(&skip_cfg(SkipRetractMode::Custom, -0.5, 1.0)),
         )
         .unwrap();
         assert!(

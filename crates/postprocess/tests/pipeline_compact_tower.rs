@@ -878,7 +878,7 @@ fn short_glue_skips_tower_slice_and_prints_serpentine_pad() {
     ir.tower.no_sparse_support_skip_tower = true;
     ir.tower.no_sparse_support_skip_tower_seconds = 120.0;
     ir.tower.no_sparse_support_skip_retract_mode = "custom".into();
-    ir.tower.no_sparse_support_skip_retract = 0.5;
+    ir.tower.no_sparse_support_skip_retract = -0.5;
     ir.tower.no_sparse_support_skip_prime = 1.5;
     ir.tower.no_sparse_support_wipe_shape = "u".into();
     ir.tower.no_sparse_support_wipe_width = 0.8;
@@ -995,7 +995,7 @@ fn consecutive_glued_layers_keep_one_balcony_per_layer() {
     ir.tower.no_sparse_support_skip_tower = true;
     ir.tower.no_sparse_support_skip_tower_seconds = 120.0;
     ir.tower.no_sparse_support_skip_retract_mode = "custom".into();
-    ir.tower.no_sparse_support_skip_retract = 0.5;
+    ir.tower.no_sparse_support_skip_retract = -0.5;
     ir.tower.no_sparse_support_skip_prime = 0.0;
     let res = run_with_ir(
         "single-balcony-per-layer",

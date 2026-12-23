@@ -2354,14 +2354,17 @@ pub fn second_pass_with_schedule(
         } else {
             support_wipe::SkipRetractMode::Follow
         };
+        let raw_skip_retract = ctx.ir_data.tower.no_sparse_support_skip_retract;
+        let skip_retract = (if raw_skip_retract > 0.0 {
+            -raw_skip_retract
+        } else {
+            raw_skip_retract
+        })
+        .clamp(-5.0, 0.0);
         let skip_swap = support_machine::SkipSwap {
             layers: skip_layers,
             mode,
-            retract: ctx
-                .ir_data
-                .tower
-                .no_sparse_support_skip_retract
-                .clamp(0.0, 5.0),
+            retract: skip_retract,
             prime: ctx
                 .ir_data
                 .tower
