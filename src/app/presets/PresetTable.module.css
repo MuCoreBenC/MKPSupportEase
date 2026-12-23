@@ -1114,12 +1114,15 @@ button.unsavedTag:focus-visible {
  *
  * 下 16px 内边距：收着的裁剪边要离卡片有一点余地 —— 卡片影子（`0 8px 24px`）
  * 会越过卡片本身，贴着裁剪边就被切掉半截。
- * `will-change` 让 WebKit 把这一层提成合成层，否则 transform 会退化成
- * 每帧重新栅格化整块文字。同一时刻只有一行是热的。
+ *
+ * ★ `will-change: opacity, transform` **不许常驻**（2026-12-23）：WebKit 会把它提成
+ *   合成层，而 Chromium/WebView2（Windows）会把层里的字改成整像素灰阶抗锯齿 ——
+ *   1× 屏（Windows 常见的 100%/125%/150% 缩放）上展开后整张卡的字发虚；
+ *   macOS Retina 2× 看不出差别，所以只在 Windows 报。改为**动画期间由
+ *   PresetTable 临时挂、演完/被打断立刻撤**（见 `armDetailLayer`）。
  */
 .dFoldIn {
   padding: 6px var(--page-x) 16px;
-  will-change: opacity, transform;
 }
 
 /*

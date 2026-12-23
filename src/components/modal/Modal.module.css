@@ -117,6 +117,15 @@
 /* 展开落位后降回后处理层，框内点开的图片放大层（95）才盖得住它 */
 .morphFrame[data-morph-phase='settled'] {
   z-index: var(--z-postprocess);
+  /*
+   * 落位后撤掉合成层提示：常驻会把框里的字一直画在独立合成层里（Chromium/WebView2
+   * 失去次像素抗锯齿 → Windows 1× 屏发虚；macOS Retina 2× 看不出，与 PresetTable
+   * `.dFoldIn` 同一条口径）。收起起手 `runMorph` 会把 phase 改回 `flying`，提示自动回来。
+   */
+  will-change: auto;
+}
+.morphFrame[data-morph-phase='settled'] > .box {
+  will-change: auto;
 }
 .morphFrame > .box {
   pointer-events: auto;

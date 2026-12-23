@@ -605,6 +605,21 @@ interface Props {
   copiesFollow: boolean
 }
 
+/**
+ * 展开 / 收起详情卡时，临时给 `.dFoldIn` 挂合成层提示（`will-change: opacity, transform`）。
+ *
+ * ★ 只在动画期间挂，演完（含被打断 / 动画被取消）立刻撤：常驻会让 Chromium/WebView2
+ *   把整张卡一直画在独立合成层里（文字失去次像素抗锯齿，复用旧栅格化），Windows 1×
+ *   屏上就是「展开之后糊了」；macOS Retina 2× 看不出差别，所以只有 Windows 报。
+ */
+function armDetailLayer(el: HTMLElement | null): () => void {
+  if (el === null) return () => {}
+  el.style.willChange = 'opacity, transform'
+  return () => {
+    if (el.style.willChange === 'opacity, transform') el.style.willChange = ''
+  }
+}
+
 export default function PresetTable({
   scope,
   kind,
@@ -780,6 +795,8 @@ export default function PresetTable({
     const natural = inner?.getBoundingClientRect().height ?? fold.getBoundingClientRect().height
     fold.getAnimations().forEach((a) => a.cancel())
     inner?.getAnimations().forEach((a) => a.cancel())
+    /* 取消上一轮动画后顺手撤掉合成层提示（演到一半被打断时它不会自己走「演完」） */
+    if (inner != null) inner.style.willChange = ''
 
     /*
      * 卡片底边越过滚动容器时补上刚够看全的一段。换行时旧卡还占着位置，
@@ -804,11 +821,12 @@ export default function PresetTable({
         if (scrollTimer.current !== null) window.clearTimeout(scrollTimer.current)
       }
     }
+    const disarm = armDetailLayer(inner ?? null)
     const anim = fold.animate([{ height: '0px' }, { height: `${natural}px` }], {
       duration: 240,
       easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
     })
-    inner?.animate(
+    const innerAnim = inner?.animate(
       [
         { opacity: 0, transform: 'translateY(-10px)', offset: 0 },
         /* 内容先显出来，末行没有下方行可推时也看得见在展开 */
@@ -817,8 +835,10 @@ export default function PresetTable({
       ],
       { duration: 240, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' },
     )
-    void anim.finished.catch(() => {})
+    void anim.finished.then(disarm, disarm)
+    if (innerAnim !== undefined) void innerAnim.finished.then(disarm, disarm)
     return () => {
+      disarm()
       if (scrollTimer.current !== null) window.clearTimeout(scrollTimer.current)
     }
   }, [expandedKey])
@@ -846,10 +866,12 @@ export default function PresetTable({
     const natural = inner?.getBoundingClientRect().height ?? fold.getBoundingClientRect().height
     fold.getAnimations().forEach((a) => a.cancel())
     inner?.getAnimations().forEach((a) => a.cancel())
+    if (inner != null) inner.style.willChange = ''
     if (natural <= 0) {
       setClosingKey(null)
       return
     }
+    const disarm = armDetailLayer(inner)
     const anim = fold.animate([{ height: `${natural}px` }, { height: '0px' }], {
       duration: 200,
       easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
@@ -864,10 +886,14 @@ export default function PresetTable({
     )
     void anim.finished.then(
       () => {
+        disarm()
         if (foldSeq.current === seq) setClosingKey(null)
       },
-      () => {},
+      () => {
+        disarm()
+      },
     )
+    return disarm
   }, [closingKey])
 
   /*
