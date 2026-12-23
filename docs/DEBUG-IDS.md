@@ -6,16 +6,16 @@
 
 | debug ID | 所属功能 | 所属页面 | 组件 | 文件 | 行号（辅助） |
 |---|---|---|---|---|---|
-| `preset.compatibility.blocked` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 2423 |
-| `preset.compatibility.compatible` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 2396 |
-| `preset.compatibility.contract` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 1192 |
-| `preset.compatibility.requirement` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 2412 |
-| `preset.detail.card` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 1911 |
-| `preset.detail.download.compatible` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 2355 |
-| `preset.detail.history.open` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 2239 |
-| `preset.detail.source` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 2038, 2259 |
-| `preset.detail.update` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 2324 |
-| `preset.detail.update.blocked` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 2343 |
+| `preset.compatibility.blocked` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 2449 |
+| `preset.compatibility.compatible` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 2422 |
+| `preset.compatibility.contract` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 1218 |
+| `preset.compatibility.requirement` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 2438 |
+| `preset.detail.card` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 1937 |
+| `preset.detail.download.compatible` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 2381 |
+| `preset.detail.history.open` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 2265 |
+| `preset.detail.source` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 2064, 2285 |
+| `preset.detail.update` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 2350 |
+| `preset.detail.update.blocked` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 2369 |
 | `preset.history.detail` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTransactionsModal | `src/app/presets/PresetTransactionsModal.tsx` | 239 |
 | `preset.history.list` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTransactionsModal | `src/app/presets/PresetTransactionsModal.tsx` | 204 |
 | `preset.history.locate` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | LocateControl | `src/app/presets/PresetHistoryDetail.tsx` | 78 |
@@ -25,13 +25,13 @@
 | `preset.history.summary` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTransactionsModal | `src/app/presets/PresetTransactionsModal.tsx` | 136 |
 | `preset.history.update` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | UpdateDetailBlock | `src/app/presets/PresetHistoryDetail.tsx` | 229 |
 | `preset.list.download` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | CloudLocalAction | `src/app/presets/PresetTable.tsx` | 289 |
-| `preset.list.download` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 1868 |
-| `preset.list.edit` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 1709 |
-| `preset.list.item` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 1347 |
+| `preset.list.download` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 1894 |
+| `preset.list.edit` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 1735 |
+| `preset.list.item` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 1373 |
 | `preset.list.update` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | CloudLocalAction | `src/app/presets/PresetTable.tsx` | 289 |
-| `preset.list.update` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 1772, 1868 |
+| `preset.list.update` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 1798, 1894 |
 | `preset.list.update.blocked` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | CloudLocalAction | `src/app/presets/PresetTable.tsx` | 242 |
-| `preset.list.use` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 1744 |
+| `preset.list.use` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 1770 |
 | `preset.source.branch` | 预设数据来源 | 设置 | PageSettings | `src/app/settings/PageSettings.tsx` | 2285 |
 | `preset.source.selector` | 预设数据来源 | 设置 | PageSettings | `src/app/settings/PageSettings.tsx` | 2264 |
 | `presets.compare.add` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | CompareModal | `src/app/presets/CompareModal.tsx` | 735 |

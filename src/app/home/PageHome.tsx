@@ -1902,7 +1902,7 @@ export default function PageHome({ density, pendingGuide, onOpenPreset }: PageHo
       {openModel && (
         <Modal
           open
-          size="sm"
+          size="md"
           title={tr('home.calib.openModel')}
           subtitle={say(openModel.name)}
           onClose={() => setOpenModel(null)}
@@ -1945,6 +1945,7 @@ export default function PageHome({ density, pendingGuide, onOpenPreset }: PageHo
             known={modelInfo !== null}
             ready={modelInfo?.ready === true}
             busy={modelBusy}
+            model={modelInfo}
             onReveal={revealModel}
             onDownloadReveal={downloadAndRevealModel}
             onClear={clearModelCache}

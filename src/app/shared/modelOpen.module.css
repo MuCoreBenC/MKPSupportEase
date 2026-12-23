@@ -121,3 +121,80 @@
   cursor: default;
   text-decoration: none;
 }
+
+/*
+ * 缓存 ↔ 云端对照（2026-12-23）：两行（本机 / 云端，各带大小 + 完整 sha256）
+ * 加一行结论。完整 64 位摘要允许折行（`word-break: break-all`）——
+ * 这里要的是「信息显示完整」，不是把它截成省略号。
+ */
+.compare {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.cmpRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.cmpLabel {
+  flex: 0 0 72px;
+  color: var(--text-3);
+  font-size: calc(var(--fs-label) + 1px);
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.cmpVal {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: var(--fs-label);
+  line-height: 1.5;
+}
+
+.cmpSize {
+  color: var(--text-2);
+}
+
+.cmpSha {
+  color: var(--text-3);
+  font-family: var(--font-code);
+  font-size: 11px;
+  line-height: 1.45;
+  word-break: break-all;
+}
+
+.cmpStatus {
+  margin-top: 2px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--surface-sunken);
+  color: var(--text-2);
+  font-size: var(--fs-label);
+  line-height: 1.5;
+}
+
+.cmpStatus[data-state='stale'] {
+  background: var(--warn-surface);
+  color: var(--warn-ink);
+}
+
+.cmpStatus[data-state='same'] {
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+}
+
+.cmpHint {
+  color: var(--text-3);
+  font-size: var(--fs-label);
+  line-height: 1.45;
+}

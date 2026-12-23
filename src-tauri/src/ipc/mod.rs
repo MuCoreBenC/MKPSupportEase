@@ -119,6 +119,17 @@ pub struct CalibModel {
     pub size: Option<String>,
     /// 本机有没有这份文件（下载区或旧缓存里找得到就算有），以磁盘为唯一权威
     pub ready: bool,
+    /// 本机缓存的字节数（没有缓存 = `None`）
+    pub cached_size: Option<u64>,
+    /// 本机缓存的 sha256 十六进制（没有缓存 / 读不到 = `None`）
+    pub cached_sha256: Option<String>,
+    /// 云端目录登记的字节数（目录没登记 = `None`）
+    pub cloud_size: Option<u64>,
+    /// 云端目录登记的 sha256（目录没登记 = `None`）
+    pub cloud_sha256: Option<String>,
+    /// 缓存 ↔ 云端对比结论：`missing` 无缓存 / `same` 一致 / `stale` 云端有新的 / `unknown` 无法比较。
+    /// 主判据是 **sha256**（逐字节一致才算同一版）；目录没登记 sha 时退回按大小比，都拿不到就是 `unknown`。
+    pub cache_state: String,
 }
 
 /// 命令包装：trace id 贯穿 span 与错误。
@@ -475,13 +486,43 @@ fn size_text(bytes: u64) -> String {
 #[tauri::command]
 pub fn get_calib_models(app: AppHandle) -> Result<Vec<CalibModel>, AppError> {
     traced("getCalibModels", |_| {
+        use sha2::Digest as _;
+        let internal = crate::fsx::paths::internal_root(&app)?;
+        let catalog = crate::runtime::load_released_catalog(&internal).ok();
         let mut out = Vec::with_capacity(MODEL_DEFS.len());
         for (id, name, desc, file_name) in MODEL_DEFS {
             let path = locate_model_file(&app, file_name)?;
-            let size = match &path {
-                Some(p) => std::fs::metadata(p).ok().map(|m| size_text(m.len())),
+            /* 云端口径 = 目录登记的那一份（sha256 主判据 + 大小） */
+            let cloud_entry = catalog.as_ref().and_then(|c| {
+                c.files
+                    .iter()
+                    .find(|f| f.kind == "model" && f.file_name == file_name)
+            });
+            let cloud_sha256 = cloud_entry.and_then(|f| f.expected_sha()).map(str::to_owned);
+            let cloud_size = cloud_entry.and_then(|f| f.expected_size());
+            let cached_size = match &path {
+                Some(p) => std::fs::metadata(p).ok().map(|m| m.len()),
                 None => None,
             };
+            let cached_sha256 = match &path {
+                Some(p) => std::fs::read(p)
+                    .ok()
+                    .map(|b| crate::runtime::catalog::hex(&sha2::Sha256::digest(&b))),
+                None => None,
+            };
+            let cache_state = match (&path, &cached_sha256, &cloud_sha256) {
+                (None, _, _) => "missing",
+                (Some(_), Some(have), Some(want)) if have.eq_ignore_ascii_case(want) => "same",
+                (Some(_), Some(_), Some(_)) => "stale",
+                /* 目录没登记 sha：退回按大小比（都拿不到/对不上但缺一边 ⇒ unknown） */
+                (Some(_), _, _) => match (cached_size, cloud_size) {
+                    (Some(a), Some(b)) if a == b => "same",
+                    (Some(a), Some(b)) if a != b => "stale",
+                    _ => "unknown",
+                },
+            }
+            .to_owned();
+            let size = cached_size.map(size_text);
             out.push(CalibModel {
                 id: id.to_owned(),
                 name: ::postprocess::diag::messages::text(name, &[]),
@@ -489,6 +530,11 @@ pub fn get_calib_models(app: AppHandle) -> Result<Vec<CalibModel>, AppError> {
                 file_name: file_name.to_owned(),
                 size,
                 ready: path.is_some(),
+                cached_size,
+                cached_sha256,
+                cloud_size,
+                cloud_sha256,
+                cache_state,
             });
         }
         Ok(out)

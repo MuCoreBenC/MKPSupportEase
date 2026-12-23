@@ -97,6 +97,19 @@ export interface CalibModel {
   size: string | null
   /** 本机有没有这份文件（下载区或旧缓存里找得到），以磁盘为唯一权威 */
   ready: boolean
+  /** 本机缓存的字节数（没有缓存 = null） */
+  cachedSize: number | null
+  /** 本机缓存的 sha256（没有缓存 / 读不到 = null） */
+  cachedSha256: string | null
+  /** 云端目录登记的字节数（目录没登记 = null） */
+  cloudSize: number | null
+  /** 云端目录登记的 sha256（目录没登记 = null） */
+  cloudSha256: string | null
+  /**
+   * 缓存 ↔ 云端对比结论：`missing` 无缓存 / `same` 一致 / `stale` 云端有新的 / `unknown` 无法比较。
+   * 主判据是 **sha256**（逐字节一致才算同一版）；目录没登记 sha 时退回按大小比，都拿不到就是 `unknown`。
+   */
+  cacheState: 'missing' | 'same' | 'stale' | 'unknown'
 }
 
 /* ---------- 后处理执行报告（报告页） ---------- */

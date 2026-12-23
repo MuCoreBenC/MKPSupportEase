@@ -864,7 +864,7 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
       {opening !== null && (
         <Modal
           open
-          size="sm"
+          size="md"
           title={tr('calib.openModel')}
           subtitle={openingSubtitle}
           onClose={() => setOpening(null)}
@@ -902,6 +902,7 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
             known={modelInfo !== null}
             ready={modelInfo?.ready === true}
             busy={modelBusy}
+            model={modelInfo}
             onReveal={revealModel}
             onDownloadReveal={downloadAndRevealModel}
             onClear={clearModelCache}
