@@ -211,6 +211,13 @@ fn is_any_feature(line: &str) -> bool {
     t.starts_with("; FEATURE:") || t.starts_with(";FEATURE:")
 }
 
+fn feature_name(line: &str) -> Option<&str> {
+    let t = line.trim();
+    t.strip_prefix("; FEATURE:")
+        .or_else(|| t.strip_prefix(";FEATURE:"))
+        .map(str::trim)
+}
+
 /// 支撑特征前过渡段里的语义行。
 #[derive(Debug, Clone)]
 enum ApproachToken {
@@ -944,12 +951,16 @@ fn emit_skip_pad(out: &mut Emitter, pad: &PadSegment, style: &Style) {
 }
 
 /// 换笔/回补后消费本层擦料台并立即输出；`pending` 保证每层只输出一次。
+/// `restore_feature` 是擦料台插入前原行流的模态 FEATURE：Bambu 的 `; FEATURE:` 是模态的，
+/// 擦料台的 `Support body`（归「未定义」）写完后必须把它补回去，否则紧随其后的原生走线
+/// 会一直继承 `Support body` 被误算进「未定义」。
 fn flush_skip_pad(
     out: &mut Emitter,
     pads: &mut HashMap<i64, PadSegment>,
     current_layer_z: Option<f64>,
     style: &Style,
     pending: &mut bool,
+    restore_feature: Option<&str>,
 ) {
     if !*pending {
         return;
@@ -959,6 +970,11 @@ fn flush_skip_pad(
         && let Some(pad) = pads.remove(&z_key(z))
     {
         emit_skip_pad(out, &pad, style);
+        if let Some(feat) = restore_feature
+            && feat != "Support body"
+        {
+            out.emit(format!("; FEATURE: {feat}"));
+        }
     }
 }
 
@@ -987,9 +1003,13 @@ fn rewrite_skip_controls(
     let mut pending_return = false;
     let mut awaiting_refill = false;
     let mut pending_pad = false;
+    let mut current_feature: Option<String> = None;
 
     for raw in lines {
         let trimmed = raw.trim();
+        if let Some(feat) = feature_name(&raw) {
+            current_feature = Some(feat.to_string());
+        }
         if let Some(z) = z_height_of(&raw) {
             current_layer_z = Some(z);
             in_swap = None;
@@ -1040,7 +1060,14 @@ fn rewrite_skip_controls(
             awaiting_refill = false;
             out.emit(raw);
             // 回补行缺失（follow 模式 / 无回补）时的兜底：仍在任何 Support 之前。
-            flush_skip_pad(&mut out, pads, current_layer_z, style, &mut pending_pad);
+            flush_skip_pad(
+                &mut out,
+                pads,
+                current_layer_z,
+                style,
+                &mut pending_pad,
+                current_feature.as_deref(),
+            );
             continue;
         }
         let code = code_of(&raw);
@@ -1088,14 +1115,28 @@ fn rewrite_skip_controls(
                     }
                     awaiting_refill = false;
                     // 回补写完立即输出擦料台，作为回模型第一段动作。
-                    flush_skip_pad(&mut out, pads, current_layer_z, style, &mut pending_pad);
+                    flush_skip_pad(
+                        &mut out,
+                        pads,
+                        current_layer_z,
+                        style,
+                        &mut pending_pad,
+                        current_feature.as_deref(),
+                    );
                     continue;
                 }
                 // follow 模式：原回补行照常写出，随后立即输出擦料台。
                 if awaiting_refill && layer_is_skip && delta > 1e-9 {
                     out.emit(raw);
                     awaiting_refill = false;
-                    flush_skip_pad(&mut out, pads, current_layer_z, style, &mut pending_pad);
+                    flush_skip_pad(
+                        &mut out,
+                        pads,
+                        current_layer_z,
+                        style,
+                        &mut pending_pad,
+                        current_feature.as_deref(),
+                    );
                     continue;
                 }
             }
@@ -1625,6 +1666,63 @@ mod tests {
         assert!(
             pad_here.iter().any(|l| l == "G1 Z10.9 F42000.0"),
             "擦料台结束应抬回安全 Z：\n{joined}"
+        );
+    }
+
+    #[test]
+    fn skip_pad_restores_modal_feature_for_native_moves() {
+        // 擦料台前原生走线处于 `; FEATURE: Support`（Bambu 归「支撑」）。
+        // 擦料台自己写 `Support body`（归「未定义」）后必须把 Support 补回，
+        // 否则紧随其后的原生支撑走线会继承 Support body 被误算进「未定义」。
+        let mut input = vec!["M83".to_string(), "; FEATURE: Support".to_string()];
+        input.extend(skip_sample_input());
+        let mut pads = HashMap::new();
+        pads.insert(
+            z_key(0.8),
+            PadSegment {
+                wipe: WipeSegment {
+                    points: vec![[90.0, 92.0], [88.0, 92.0]],
+                    layer_z: 0.8,
+                    purge_e: 0.1,
+                },
+            },
+        );
+        let out = rewrite(
+            input,
+            HashMap::new(),
+            HashMap::new(),
+            pads,
+            &style(),
+            Some(&skip_cfg(SkipRetractMode::Custom, -0.5, 1.0)),
+        )
+        .unwrap();
+        let joined = out.join("\n");
+        let pad = out
+            .iter()
+            .position(|l| l.starts_with(";MKP: skip tower pad"))
+            .expect("应输出擦料台");
+        let restore = out
+            .iter()
+            .skip(pad)
+            .position(|l| l == "; FEATURE: Support")
+            .map(|i| i + pad)
+            .unwrap_or_else(|| panic!("擦料台后应还原原模态 FEATURE: Support：\n{joined}"));
+        // 擦料台的 Support body 与还原的 Support 之间只有擦料折线与抬升，无原生走线。
+        assert!(
+            !out[pad..restore]
+                .iter()
+                .any(|l| l.starts_with("G1 X106.953 Y51.927")),
+            "原生走线不得夹在擦料台与 FEATURE 还原之间：\n{joined}"
+        );
+        assert_eq!(
+            out[restore - 1],
+            "G1 E.4 F1800",
+            "还原行应紧接擦料台配平回补：\n{joined}"
+        );
+        assert_eq!(
+            out[restore + 1],
+            "; layer num/total_layer_count: 4/1023",
+            "还原后应继续输出原生层进度与走线：\n{joined}"
         );
     }
 
