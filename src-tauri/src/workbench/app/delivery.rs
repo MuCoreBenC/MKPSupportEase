@@ -690,6 +690,9 @@ pub fn delivery_expected_set(book: &Book<'_>) -> BTreeSet<String> {
     //   不把它算进应有集合，发布闸的残留审计会永远拦着预设发布 —— 而且点「清理残留」
     //   会把客户端检查软件更新要用的那份扔进回收站（真机踩过，2026-10-06）。
     set.extend(SOFTWARE_RELEASE_FILES.iter().map(|s| (*s).to_owned()));
+    //   分离签名与清单同批落交付根，属于软件发布链；与 `is_frozen` / `stage_of` 同一口径，
+    //   不进预设生成事务，也不算残留。
+    set.extend(SOFTWARE_RELEASE_FILES.iter().map(|s| format!("{s}.sig")));
     set
 }
 
@@ -3413,9 +3416,9 @@ mod tests {
         let expected = delivery_expected_set(&book);
         assert_eq!(
             expected.len(),
-            13,
+            17,
             "content 3 + manifest 1 + catalog.json 1 + source.json 1 + **4 份平台清单** \
-             + mkp 产物 3 = 13（发布账本已移到 production 根，A 类资产原地交付不进 delivery）"
+             + **4 份清单分离签名** + mkp 产物 3 = 17（发布账本已移到 production 根，A 类资产原地交付不进 delivery）"
         );
         assert!(expected.contains("mkp/presets/A1-standard.toml"));
         assert!(
@@ -3754,6 +3757,12 @@ mod tests {
             "release.json 是交付根的合法住客（M6 软件发布链），不算残留 —— \
              少了它发布闸永远拦着预设发布，「清理残留」还会把客户端更新要用的文件扔进回收站"
         );
+        for manifest in SOFTWARE_RELEASE_FILES {
+            assert!(
+                expected.contains(&format!("{manifest}.sig")),
+                "{manifest}.sig 是软件清单的分离签名，与清单同链同批 —— 不算预设残留"
+            );
+        }
         // **9 份 MKP 产物名单独立锚定**：命名函数逐版算出（wb_generate 将写的名单），
         // 与交付集合必须一致 —— 这是发布集合在真数据下的目标形状
         let mkp_names: std::collections::BTreeSet<String> = real
