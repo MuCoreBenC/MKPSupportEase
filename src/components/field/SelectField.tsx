@@ -170,8 +170,18 @@ export default function SelectField({
           <ul ref={listRef} className={s.list} role="listbox" aria-label={label}>
             {options.map((o, i) => {
               const on = o.value === value
+              /* 分组标题：同组连续选项只在组首画一次（无 group 的清单不画） */
+              const showGroup =
+                o.group !== undefined &&
+                o.group !== '' &&
+                (i === 0 || options[i - 1].group !== o.group)
               return (
                 <li key={o.value} role="presentation">
+                  {showGroup && (
+                    <div className={s.groupLabel} role="presentation">
+                      {o.group}
+                    </div>
+                  )}
                   <button
                     type="button"
                     id={`${id}-${i}`}

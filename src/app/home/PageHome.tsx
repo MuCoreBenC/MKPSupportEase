@@ -33,9 +33,9 @@ import { bi } from '../shared/dataLabel'
 import ModelVersionRow from '../shared/ModelVersionRow'
 import {
   DEFAULT_VERSION_ID,
-  XY_VERSIONS,
-  Z_VERSIONS,
-  type CalibVersion,
+  MODEL_VERSIONS,
+  TEST_MODEL_ID,
+  modelVersionLabel,
 } from '../shared/calibVersions'
 import {
   activeForSelection,
@@ -109,9 +109,6 @@ import p from './PageHome.module.css'
  * 同校准页：那块 SVG 的配色是生成器里写死的两套，读不到 CSS 变量，要真值。
  */
 const PLATE_THEME_OF = { dark: '深色', light: '浅色' } as { dark: string; light: string }
-
-/** 第五步要打开的那份测试模型（后端 `getCalibModels` 认的 id） */
-const TEST_MODEL_ID = 'test-models'
 
 /** 两张校准卡在 sheets 里的位置：按页拦截换页要认它们 */
 const CALIB_Z_INDEX = 2
@@ -200,12 +197,10 @@ export default function PageHome({ density, pendingGuide, onOpenPreset }: PageHo
   const { fadeMs } = useDevDefaults()
 
   /** `name` 存键（`msg`）：这个弹窗会一直开着，换语言时框里那几句话得跟着翻 */
-  /* 版本清单随状态走：三档（二合一 / 改版 / 原版）在两页是同一份
-     （`shared/calibVersions`），首页原来没有这一格 ⇒ 永远只开原版。 */
+  /* 模型清单统一走 `MODEL_VERSIONS`（校准模型 + 测试模型分组，两页同一份） */
   const [openModel, setOpenModel] = useState<{
     id: string
     name: Text
-    versions: readonly CalibVersion[]
   } | null>(null)
   /* 「打开测试模型」弹窗的**真实状态**（2026-10-09）：本机有没有缓存由盘说了算 */
   const [modelInfo, setModelInfo] = useState<CalibModel | null>(null)
@@ -359,6 +354,9 @@ export default function PageHome({ density, pendingGuide, onOpenPreset }: PageHo
       setModelBusy(false)
       return
     }
+    /* 换模型：先把上一份的缓存现状清掉，避免新模型还挂着旧模型的「已有缓存」 */
+    setModelInfo(null)
+    setModelErr(null)
     let alive = true
     api.getCalibModels().then(
       (list) => {
@@ -1523,8 +1521,7 @@ export default function PageHome({ density, pendingGuide, onOpenPreset }: PageHo
               onClick: () =>
                 setOpenModel({
                   id: DEFAULT_VERSION_ID,
-                  name: msg('home.calib.zPlate'),
-                  versions: Z_VERSIONS,
+                  name: msg(modelVersionLabel(DEFAULT_VERSION_ID)),
                 }),
             }}
             corner={
@@ -1625,8 +1622,7 @@ export default function PageHome({ density, pendingGuide, onOpenPreset }: PageHo
               onClick: () =>
                 setOpenModel({
                   id: DEFAULT_VERSION_ID,
-                  name: msg('home.calib.xyPlate'),
-                  versions: XY_VERSIONS,
+                  name: msg(modelVersionLabel(DEFAULT_VERSION_ID)),
                 }),
             }}
             corner={
@@ -1715,12 +1711,9 @@ export default function PageHome({ density, pendingGuide, onOpenPreset }: PageHo
               label: tr('home.calib.openTest'),
               accent: true,
               onClick: () =>
-                /* 测试模型只有一份 —— `versions` 传空（`ModelVersionRow` 据此不出那一行）。
-                   漏了它就会 `undefined.length`：2026-11-12 作者点这颗按钮的崩溃。 */
                 setOpenModel({
                   id: TEST_MODEL_ID,
-                  name: msg('home.calib.testModel'),
-                  versions: [],
+                  name: msg(modelVersionLabel(TEST_MODEL_ID)),
                 }),
             }}
             navs={[
@@ -1930,9 +1923,11 @@ export default function PageHome({ density, pendingGuide, onOpenPreset }: PageHo
         >
           {/* 模型版本：换要打开的那份 3mf（与校准页同一个共用件，两页清单同源） */}
           <ModelVersionRow
-            versions={openModel.versions}
+            versions={MODEL_VERSIONS}
             value={openModel.id}
-            onChange={(next) => setOpenModel({ ...openModel, id: next })}
+            onChange={(next) =>
+              setOpenModel({ ...openModel, id: next, name: msg(modelVersionLabel(next)) })
+            }
           />
           {/* 用哪个打开：与设置页同一份下拉，这里选了立即生效（也能当场从磁盘挑一个） */}
           <SlicerPickView tourAnchor="open-model-slicer" />

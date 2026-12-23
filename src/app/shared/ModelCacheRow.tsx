@@ -39,6 +39,11 @@ function bytesText(bytes: number | null): string {
   return `${bytes} B`
 }
 
+/** 摘要短写（前 8 + 后 6）：完整 64 位挂在 title 上，别用两整行把框撑高 */
+function shortSha(sha: string): string {
+  return sha.length <= 16 ? sha : `${sha.slice(0, 8)}…${sha.slice(-6)}`
+}
+
 export default function ModelCacheRow({
   text,
   known,
@@ -108,35 +113,35 @@ export default function ModelCacheRow({
       </div>
       {model !== null && (
         <div className={s.compare}>
-          <div className={s.cmpRow}>
-            <span className={s.cmpLabel}>{tr('openModel.compare.cached')}</span>
-            <span className={s.cmpVal}>
-              {model.ready ? (
-                <>
-                  <span className={s.cmpSize}>{bytesText(model.cachedSize)}</span>
-                  {model.cachedSha256 !== null && (
-                    <span className={s.cmpSha}>sha256 {model.cachedSha256}</span>
-                  )}
-                </>
-              ) : (
-                <span>{tr('openModel.compare.none')}</span>
+          {/* 左右并排对照（2026-12-24）：本机缓存 | 云端目录，各一行大小 + 短摘要，
+              完整 sha256 在悬停提示里 —— 不再上下两整行把框撑高 */}
+          <div className={s.cmpPair}>
+            <div className={s.cmpCol}>
+              <div className={s.cmpHead}>
+                <span className={s.cmpLabel}>{tr('openModel.compare.cached')}</span>
+                <span className={s.cmpSize}>
+                  {model.ready ? bytesText(model.cachedSize) : tr('openModel.compare.none')}
+                </span>
+              </div>
+              {model.ready && model.cachedSha256 !== null && (
+                <span className={s.cmpSha} title={`sha256 ${model.cachedSha256}`}>
+                  sha256 {shortSha(model.cachedSha256)}
+                </span>
               )}
-            </span>
-          </div>
-          <div className={s.cmpRow}>
-            <span className={s.cmpLabel}>{tr('openModel.compare.cloud')}</span>
-            <span className={s.cmpVal}>
-              {hasCloud ? (
-                <>
-                  <span className={s.cmpSize}>{bytesText(model.cloudSize)}</span>
-                  {model.cloudSha256 !== null && (
-                    <span className={s.cmpSha}>sha256 {model.cloudSha256}</span>
-                  )}
-                </>
-              ) : (
-                <span>{tr('openModel.compare.cloudNone')}</span>
+            </div>
+            <div className={s.cmpCol}>
+              <div className={s.cmpHead}>
+                <span className={s.cmpLabel}>{tr('openModel.compare.cloud')}</span>
+                <span className={s.cmpSize}>
+                  {hasCloud ? bytesText(model.cloudSize) : tr('openModel.compare.cloudNone')}
+                </span>
+              </div>
+              {hasCloud && model.cloudSha256 !== null && (
+                <span className={s.cmpSha} title={`sha256 ${model.cloudSha256}`}>
+                  sha256 {shortSha(model.cloudSha256)}
+                </span>
               )}
-            </span>
+            </div>
           </div>
           <div className={s.cmpStatus} data-state={model.cacheState}>
             {stateText}

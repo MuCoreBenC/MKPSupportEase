@@ -152,6 +152,23 @@
   color: var(--text-3);
 }
 
+/*
+ * 分组标题（「校准模型」/「测试模型」）：同一个 <li> 里压在选项按钮上面，
+ * 不额外占 list 的 li 序号 —— 键盘上下键与滚动定位仍按选项算。
+ */
+.groupLabel {
+  padding: 6px 8px 4px;
+  font-size: calc(var(--fs-label) - 1px);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-3);
+  user-select: none;
+}
+
+li:first-child .groupLabel {
+  padding-top: 2px;
+}
+
 [data-density='compact'] .trigger,
 [data-density='compact'] .triggerOff {
   height: var(--sel-h, 30px);

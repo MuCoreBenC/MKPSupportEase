@@ -136,46 +136,55 @@
   border-top: 1px solid var(--line);
 }
 
-.cmpRow {
-  display: flex;
-  align-items: flex-start;
+/* 左右并排：本机缓存 | 云端目录（窄屏也各占一半，短摘要放得下） */
+.cmpPair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 10px;
 }
 
+.cmpCol {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cmpHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .cmpLabel {
-  flex: 0 0 72px;
   color: var(--text-3);
-  font-size: calc(var(--fs-label) + 1px);
+  font-size: var(--fs-label);
   line-height: 1.5;
   white-space: nowrap;
 }
 
-.cmpVal {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-  color: var(--text-2);
-  font-size: var(--fs-label);
-  line-height: 1.5;
-}
-
 .cmpSize {
   color: var(--text-2);
+  font-size: var(--fs-label);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  white-space: nowrap;
 }
 
 .cmpSha {
+  overflow: hidden;
   color: var(--text-3);
   font-family: var(--font-code);
   font-size: 11px;
   line-height: 1.45;
-  word-break: break-all;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: help;
 }
 
 .cmpStatus {
-  margin-top: 2px;
-  padding: 5px 8px;
+  padding: 4px 8px;
   border-radius: 8px;
   background: var(--surface-sunken);
   color: var(--text-2);

@@ -29,7 +29,7 @@ import { STORAGE } from '../../api/storageKeys'
 import { Btn } from '../ui/Controls'
 import ModelVersionRow from '../shared/ModelVersionRow'
 import ModelCacheRow from '../shared/ModelCacheRow'
-import { XY_VERSIONS, Z_VERSIONS } from '../shared/calibVersions'
+import { MODEL_VERSIONS, TEST_MODEL_ID, modelVersionLabel } from '../shared/calibVersions'
 /* 模态框**只有一套**（2026-10-10 作者：两套"不行……强制去统一只能用一种"）——
    稿内那套 `ui/Modal` 退场，一律用通用居中框 */
 import { HeadNote, Modal } from '../../components/modal'
@@ -105,7 +105,6 @@ const PLATE = {
      * 校准流程与读数完全不变。后处理侧认这几版靠 `presets/calibration_models.toml`；
      * 整体版那一份的身份是 `Combined`，每盘按实测外形定到具体档。
      */
-    versions: Z_VERSIONS,
     hitLabel: zHitLabel,
     mm: { w: Z_VIEW_BOX[2], h: Z_VIEW_BOX[3] },
   },
@@ -122,27 +121,18 @@ const PLATE = {
      * （`src/calib/precise-calibration.generated.ts`），选哪版只换要打开的那份 3mf。
      * 后处理侧认它靠 `presets/calibration_models.toml` 的 `xy-square-50` / `xy-square-55`。
      */
-    versions: XY_VERSIONS,
     hitLabel: xyHitLabel,
     mm: { w: XY_VIEW_BOX[2], h: XY_VIEW_BOX[3] },
   },
 } as const
 
-/** 「打开模型」要开的那一份：`versions` 至少一条 —— 多于一条时模态框里给版本选择。 */
+/**
+ * 「打开模型」要开的那一份：只存 id —— 模型清单统一走 `MODEL_VERSIONS`
+ * （Z / XY / 测试模型三个入口共用一张表，打开后也能在框里跨组切换）。
+ */
 type OpeningModel = {
   id: string
-  /**
-   * 这一份的**字典键**（不是翻译好的句子）。
-   *
-   * ★ 存 `tr()` 的结果就是一张快照：日语时打开的那扇弹窗，切回中文还挂着日语
-   *   （2026-11-12 作者截图：「我换了语言之后还残留着之前的」）。渲染时才翻。
-   */
-  name: StringKey
-  /** `note` = 版本说明（下拉选项右侧那一列小字，`SelectField` 的 `FieldOption.note`） */
-  versions: readonly { id: string; label: StringKey; note?: StringKey }[]
 }
-
-const TEST_MODEL_ID = 'test-models'
 
 /** 点击不让它拿焦点：拿了焦点浏览器会把它滚进可视区，整页就跟着挪。键盘 Tab 不受影响 */
 const noFocus = (e: { preventDefault: () => void }) => e.preventDefault()
@@ -284,6 +274,9 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
       setModelBusy(false)
       return
     }
+    /* 换模型：先把上一份的缓存现状清掉，避免新模型还挂着旧模型的「已有缓存」 */
+    setModelInfo(null)
+    setModelErr(null)
     let alive = true
     api.getCalibModels().then(
       (list) => {
@@ -298,8 +291,8 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
     }
   }, [opening])
 
-  /* 模态框的副标题：这一扇框开的是哪一份模型。版本在框里那一格下拉显示，标题这边不重复 */
-  const openingSubtitle = opening === null ? undefined : tr(opening.name)
+  /* 模态框的副标题：这一扇框开的是哪一份模型（跟着下拉里选中的那一份走） */
+  const openingSubtitle = opening === null ? undefined : tr(modelVersionLabel(opening.id))
 
   /*
    * 本机缓存的现状（一行）：正在查 / 已有缓存（大小） / 没有缓存。
@@ -467,16 +460,7 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
   const actions = plate ? (
     <span className={s.actions}>
       {/* 打开模型是这一步的主入口（作者 10-03：绿底给打开模型，预设 pill 退暗） */}
-      <Btn
-        variant="accent"
-        onClick={() =>
-          setOpening({
-            id: plate.calibId,
-            name: plate.title,
-            versions: plate.versions,
-          })
-        }
-      >
+      <Btn variant="accent" onClick={() => setOpening({ id: plate.calibId })}>
         {tr('calib.openModel')}
       </Btn>
     </span>
@@ -816,12 +800,7 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
           <div className={s.hudBottom}>
             <p className={s.caption}>{tr('calib.testCaption')}</p>
             <span className={s.actions}>
-              <Btn
-                variant="accent"
-                onClick={() =>
-                  setOpening({ id: TEST_MODEL_ID, name: 'calib.tab.models', versions: [] })
-                }
-              >
+              <Btn variant="accent" onClick={() => setOpening({ id: TEST_MODEL_ID })}>
                 {tr('calib.openModel')}
               </Btn>
             </span>
@@ -881,9 +860,9 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
         >
           {/* 模型版本：选它 = 换要打开的那份 3mf（共用件，首页那颗也是它） */}
           <ModelVersionRow
-            versions={opening.versions}
+            versions={MODEL_VERSIONS}
             value={opening.id}
-            onChange={(next) => setOpening({ ...opening, id: next })}
+            onChange={(next) => setOpening({ id: next })}
           />
           {/* 用哪个打开：与设置页同一份下拉，这里选了立即生效（也能当场从磁盘挑一个） */}
           <SlicerPickView />
