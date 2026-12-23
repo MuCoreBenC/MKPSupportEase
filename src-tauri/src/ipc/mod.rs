@@ -498,7 +498,9 @@ pub fn get_calib_models(app: AppHandle) -> Result<Vec<CalibModel>, AppError> {
                     .iter()
                     .find(|f| f.kind == "model" && f.file_name == file_name)
             });
-            let cloud_sha256 = cloud_entry.and_then(|f| f.expected_sha()).map(str::to_owned);
+            let cloud_sha256 = cloud_entry
+                .and_then(|f| f.expected_sha())
+                .map(str::to_owned);
             let cloud_size = cloud_entry.and_then(|f| f.expected_size());
             let cached_size = match &path {
                 Some(p) => std::fs::metadata(p).ok().map(|m| m.len()),
