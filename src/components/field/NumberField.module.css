@@ -96,7 +96,6 @@
  * （2026-10-20 作者改：没在编辑的框头顶不该常年挂着一串红字）。
  */
 .withHint {
-  position: relative;
   display: inline-flex;
 }
 
@@ -110,11 +109,15 @@
   min-width: 0;
 }
 
+/*
+ * 校验气泡 portal 到 body（见 NumberField.tsx 的 useLayoutEffect）：fixed 相对视口，
+ * 不再被参数条件卡的 overflow: hidden 裁掉；层级压过模态框 / 字段浮层，仅低于标题栏。
+ * left/top 由 JS 按锚点写（right/top 边即输入框右上角上方 4px）。
+ */
 .hint {
-  position: absolute;
-  bottom: calc(100% + 4px);
-  right: 0;
-  z-index: 3;
+  position: fixed;
+  transform: translate(-100%, -100%);
+  z-index: var(--z-notification);
   padding: 3px 9px;
   border: 1px solid rgb(229 72 77 / 45%);
   border-radius: var(--r-sm);
@@ -124,16 +127,6 @@
   font-size: var(--fs-label);
   white-space: nowrap;
   pointer-events: none;
-  opacity: 0;
-  visibility: hidden;
-  transition:
-    opacity 0.12s ease,
-    visibility 0.12s ease;
-}
-
-.withHint[data-show='true'] .hint {
-  opacity: 1;
-  visibility: visible;
 }
 
 .unit {
