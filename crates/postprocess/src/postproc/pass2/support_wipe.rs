@@ -1357,12 +1357,17 @@ pub(super) fn build_balcony_plan(
     let mut occupied: HashSet<i64> = HashSet::new();
     let mut chosen: Vec<Feasible> = Vec::new();
 
-    // 第一遍：逐目标层选定唯一位置，并占用本层打印擦料台 / 回擦线。
+    // 第一遍：逐目标层选点。擦料台与阳台台阶解耦：
+    //   - `feasible` 是同时满足阳台台阶净空的候选（含下方台阶），
+    //   - `pad_only` 只要求本层支撑外缘能擦（environment_ok + 上方窗口不被压住），不依赖阳台台阶。
+    // 短涂胶跳过层只要有擦料台候选就落 pad；阳台台阶仍只从 `feasible` 分配。
+    // 同层最多一处：pad/wipe 优先占用本层 z，第二遍台阶跳过已占用层。
     for (ti, lz, short_skip) in targets {
         let Some(target_layer) = layers.get(ti) else {
             continue;
         };
         let mut feasible: Vec<Feasible> = Vec::new();
+        let mut pad_only: Vec<Feasible> = Vec::new();
         for poly in &target_layer.support_polys {
             if poly.len() < 2 {
                 continue;
@@ -1406,47 +1411,88 @@ pub(super) fn build_balcony_plan(
                             &mut scratch,
                         ) {
                             feasible.push(f);
+                        } else if short_skip
+                            && above_layers_clear(
+                                &layers,
+                                &extras,
+                                ti,
+                                lz,
+                                p,
+                                n,
+                                t,
+                                &geom,
+                                &mut scratch,
+                            )
+                        {
+                            // 阳台叠不出，但本层支撑外缘可擦：独立候选，不要求下方台阶。
+                            pad_only.push(Feasible {
+                                openness: outward_openness(
+                                    &layers,
+                                    ti,
+                                    lz,
+                                    &[],
+                                    p,
+                                    n,
+                                    t,
+                                    &geom,
+                                    &mut scratch,
+                                ),
+                                turn,
+                                p,
+                                n,
+                                t,
+                                k: 0,
+                                steps: Vec::new(),
+                            });
                         }
                     }
                 }
                 s += SAMPLE_STEP_MM;
             }
         }
-        let best = feasible.into_iter().reduce(|best, cand| {
-            if feasible_better(&cand, &best) {
-                cand
-            } else {
-                best
-            }
-        });
-        let Some(best) = best else {
-            continue;
+        let reduce_best = |cands: Vec<Feasible>| {
+            cands.into_iter().reduce(|best, cand| {
+                if feasible_better(&cand, &best) {
+                    cand
+                } else {
+                    best
+                }
+            })
         };
+        let best_balcony = reduce_best(feasible);
+        let best_pad_only = reduce_best(pad_only);
+        // 擦料台落点优先与阳台同点（两者可同层并存），否则退回纯擦料候选。
+        let pad_point = best_balcony.as_ref().or(best_pad_only.as_ref());
         let flow_target = target_layer.support_flow * params.extrude_scale;
-        let points = wipe_points(best.p, best.n, best.t, params);
-        let wipe_len = polyline_length(&points);
-        if wipe_len > 1e-6 {
-            let wipe = WipeSegment {
-                points,
-                layer_z: lz,
-                purge_e: math_round(flow_target * wipe_len, 5),
-            };
-            if short_skip {
-                plan.pads_by_layer.insert(z_key(lz), PadSegment { wipe });
-            } else {
-                plan.wipes_by_layer.insert(z_key(lz), wipe);
+        if let Some(loc) = pad_point {
+            let points = wipe_points(loc.p, loc.n, loc.t, params);
+            let wipe_len = polyline_length(&points);
+            if wipe_len > 1e-6 {
+                let wipe = WipeSegment {
+                    points,
+                    layer_z: lz,
+                    purge_e: math_round(flow_target * wipe_len, 5),
+                };
+                if short_skip {
+                    plan.pads_by_layer.insert(z_key(lz), PadSegment { wipe });
+                } else if best_balcony.is_some() {
+                    // 离塔擦料线仍以阳台可行性为前提（打塔片的层不用短涂胶擦料台）。
+                    plan.wipes_by_layer.insert(z_key(lz), wipe);
+                }
+                occupied.insert(z_key(lz));
+                extras[ti].push(zone_corners(
+                    loc.p,
+                    loc.n,
+                    loc.t,
+                    -params.wipe_inside,
+                    params.wipe_length,
+                    params.wipe_avoid_half(),
+                ));
             }
-            occupied.insert(z_key(lz));
-            extras[ti].push(zone_corners(
-                best.p,
-                best.n,
-                best.t,
-                -params.wipe_inside,
-                params.wipe_length,
-                params.wipe_avoid_half(),
-            ));
         }
-        chosen.push(best);
+        if let Some(best) = best_balcony {
+            chosen.push(best);
+        }
     }
 
     // 第二遍：下方台阶只能占用尚未落计划的层；每层最多一处。
@@ -1696,6 +1742,22 @@ mod tests {
         let plan = build_balcony_plan(&lines, &schedule, &box4(), &tower(), &default_params());
         assert!(plan.wipes_by_layer.is_empty());
         assert!(plan.steps_by_layer.is_empty());
+    }
+
+    #[test]
+    fn short_glue_skip_plans_pad_even_without_balcony_steps() {
+        let lines = fixture_lines(Extra::None);
+        let layers: Vec<f64> = (1..=10).map(|i| i as f64 * 0.2).collect();
+        // 目标层 0.4 下面只有一层 0.2，阳台叠不出（steps 仍需 ≥2 层），
+        // 但短涂胶跳过层的擦料台与阳台解耦，只要有支撑外缘就应独立规划。
+        let mut schedule = schedule_with_target(&layers, 0.4);
+        mark_target(&mut schedule, 0.4, true);
+        let plan = build_balcony_plan(&lines, &schedule, &box4(), &tower(), &default_params());
+        assert!(
+            plan.pads_by_layer.contains_key(&z_key(0.4)),
+            "短涂胶跳过层即使叠不出阳台也应规划擦料台"
+        );
+        assert!(plan.steps_by_layer.is_empty(), "阳台仍按 ≥2 层判据不叠");
     }
 
     #[test]

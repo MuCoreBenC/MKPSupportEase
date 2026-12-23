@@ -907,6 +907,21 @@ fn short_glue_skips_tower_slice_and_prints_serpentine_pad() {
         2,
         "两个短涂胶层都应改在支撑处打擦料台"
     );
+    // 每个跳过塔层的擦料台必须紧跟 ;Prepare for next tower / 回补之后、
+    // 先于该层任何 Support 特征打印，不能先打支撑面再回头擦。
+    let lines: Vec<&str> = text.lines().collect();
+    for (i, l) in lines.iter().enumerate() {
+        if l.trim() != ";Prepare for next tower" {
+            continue;
+        }
+        let landing_at = (i + 1..lines.len())
+            .find(|&j| lines[j].trim() == ";Support purge landing")
+            .unwrap_or_else(|| panic!("跳过塔层应打擦料台：\n{text}"));
+        assert!(
+            !(i + 1..landing_at).any(|j| lines[j].trim().starts_with("; FEATURE: Support")),
+            "擦料台应紧跟回补、先于任何 Support interface/transition/body：\n{text}"
+        );
+    }
     // custom 回抽 0.5 / 回补 1.5 替换原换笔 E-5 与 E5.5，而不是叠在多处台阶上。
     assert!(
         text.contains("G1 E-.5 F1800") && text.contains("G1 E1.5 F1000"),

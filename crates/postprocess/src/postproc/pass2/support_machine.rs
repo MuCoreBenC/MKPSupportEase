@@ -927,8 +927,44 @@ fn rewrite_pure_e(raw: &str, new_delta: f64, e_mode: EMode, e_abs_before: f64) -
 
 /// 跳过塔层：custom 回抽/回补替换换笔大回抽/大回补；涂胶后回模型的首条合并 X/Y/Z
 /// 空走拆成「水平快走（显式空走 F）→ 竖直下降」。非跳过层、follow 模式原样放行。
+/// 在跳过塔层换笔/回补后立即输出擦料台，作为回模型第一段动作。
+/// 用一对配平的回抽/回补把自己包成独立动作（净 E 仅擦料折线本身），
+/// 不改变后续原接近段的 E 配平；先抬到安全 Z，再水平快走、竖直下降擦料、抬回安全 Z。
+fn emit_skip_pad(out: &mut Emitter, pad: &PadSegment, style: &Style) {
+    let r = style.retract_len.clamp(0.05, 2.0);
+    let retract_speed = "F1800";
+    let travel_s = format_speed(style.travel_f);
+    let safe_z = (pad.wipe.layer_z + style.safe_z_offset).max(out.modal.z);
+    emit_retract(out, r, None, retract_speed);
+    if out.modal.z < safe_z - 1e-6 {
+        out.emit(format!("G1 Z{} F{}", format_z(safe_z), travel_s));
+    }
+    emit_pad(out, pad, safe_z, r, r, None, None, retract_speed, style);
+    emit_unretract(out, r, None, retract_speed);
+}
+
+/// 换笔/回补后消费本层擦料台并立即输出；`pending` 保证每层只输出一次。
+fn flush_skip_pad(
+    out: &mut Emitter,
+    pads: &mut HashMap<i64, PadSegment>,
+    current_layer_z: Option<f64>,
+    style: &Style,
+    pending: &mut bool,
+) {
+    if !*pending {
+        return;
+    }
+    *pending = false;
+    if let Some(z) = current_layer_z
+        && let Some(pad) = pads.remove(&z_key(z))
+    {
+        emit_skip_pad(out, &pad, style);
+    }
+}
+
 fn rewrite_skip_controls(
     lines: Vec<String>,
+    pads: &mut HashMap<i64, PadSegment>,
     style: &Style,
     skip: Option<&SkipSwap>,
 ) -> Result<Vec<String>, PostprocError> {
@@ -950,6 +986,7 @@ fn rewrite_skip_controls(
     let mut refill_rewritten = false;
     let mut pending_return = false;
     let mut awaiting_refill = false;
+    let mut pending_pad = false;
 
     for raw in lines {
         let trimmed = raw.trim();
@@ -959,6 +996,7 @@ fn rewrite_skip_controls(
             refill_rewritten = false;
             pending_return = false;
             awaiting_refill = false;
+            pending_pad = false;
             out.emit(raw);
             continue;
         }
@@ -994,12 +1032,15 @@ fn rewrite_skip_controls(
             if layer_is_skip {
                 pending_return = true;
                 awaiting_refill = true;
+                pending_pad = true;
             }
             continue;
         }
         if trimmed.starts_with("; layer num/total_layer_count") {
             awaiting_refill = false;
             out.emit(raw);
+            // 回补行缺失（follow 模式 / 无回补）时的兜底：仍在任何 Support 之前。
+            flush_skip_pad(&mut out, pads, current_layer_z, style, &mut pending_pad);
             continue;
         }
         let code = code_of(&raw);
@@ -1046,6 +1087,15 @@ fn rewrite_skip_controls(
                         out.emit(line);
                     }
                     awaiting_refill = false;
+                    // 回补写完立即输出擦料台，作为回模型第一段动作。
+                    flush_skip_pad(&mut out, pads, current_layer_z, style, &mut pending_pad);
+                    continue;
+                }
+                // follow 模式：原回补行照常写出，随后立即输出擦料台。
+                if awaiting_refill && layer_is_skip && delta > 1e-9 {
+                    out.emit(raw);
+                    awaiting_refill = false;
+                    flush_skip_pad(&mut out, pads, current_layer_z, style, &mut pending_pad);
                     continue;
                 }
             }
@@ -1106,11 +1156,11 @@ pub(super) fn rewrite(
     lines: Vec<String>,
     steps: HashMap<i64, Vec<BalconyStep>>,
     wipes: HashMap<i64, WipeSegment>,
-    pads: HashMap<i64, PadSegment>,
+    mut pads: HashMap<i64, PadSegment>,
     style: &Style,
     skip: Option<&SkipSwap>,
 ) -> Result<Vec<String>, PostprocError> {
-    let lines = rewrite_skip_controls(lines, style, skip)?;
+    let lines = rewrite_skip_controls(lines, &mut pads, style, skip)?;
     let lines = rewrite_step_tours(lines, steps, pads, style);
     Ok(inject_leave_wipes(lines, wipes, style))
 }
@@ -1505,6 +1555,76 @@ mod tests {
         assert!(
             !out.iter().any(|l| l == "G1 X106.953 Y51.927 Z1"),
             "不得保留慢斜合并移动：\n{joined}"
+        );
+    }
+
+    #[test]
+    fn skip_pad_emitted_right_after_refill_before_any_support() {
+        // 构造与真实样本同构的跳过塔层：换笔回补后先打擦料台，再进入 Support interface。
+        let mut input = skip_sample_input();
+        let at = input.iter().position(|l| l == "M624 AgAAAAAAAAA=").unwrap();
+        input.splice(
+            at + 1..at + 1,
+            [
+                "; FEATURE: Support interface".to_string(),
+                "; LINE_WIDTH: 0.42".to_string(),
+                "G1 X106.953 Y51.927 E.1 F1200".to_string(),
+            ],
+        );
+        let mut pads = HashMap::new();
+        pads.insert(
+            z_key(0.8),
+            PadSegment {
+                wipe: WipeSegment {
+                    points: vec![[90.0, 92.0], [88.0, 92.0], [88.0, 92.4]],
+                    layer_z: 0.8,
+                    purge_e: 0.1,
+                },
+            },
+        );
+        let out = rewrite(
+            input,
+            HashMap::new(),
+            HashMap::new(),
+            pads,
+            &style(),
+            Some(&skip_cfg(SkipRetractMode::Custom, -0.5, 1.0)),
+        )
+        .unwrap();
+        let joined = out.join("\n");
+        let refill = out
+            .iter()
+            .position(|l| l == "G1 E1 F1500.0")
+            .expect("换笔回补");
+        let pad = out
+            .iter()
+            .position(|l| l.starts_with(";MKP: skip tower pad"))
+            .unwrap_or_else(|| panic!("跳过塔层应输出擦料台：\n{joined}"));
+        let support = out
+            .iter()
+            .position(|l| l == "; FEATURE: Support interface")
+            .expect("支撑面特征");
+        assert!(
+            refill < pad && pad < support,
+            "擦料台必须紧跟回补、先于任何支撑打印：\n{joined}"
+        );
+        assert_eq!(out[pad - 3], ";Support purge landing");
+        assert_eq!(out[pad - 2], "; FEATURE: Support body");
+        assert_eq!(out[pad - 1], "; LINE_WIDTH: 0.42");
+        // 先水平快走到擦料台起点，再竖直下降到打印 Z；结束抬回安全 Z 并配平回抽。
+        let pad_here = &out[pad..];
+        let hx = pad_here
+            .iter()
+            .position(|l| l == "G1 X90.0 Y92.0 F42000.0")
+            .expect("先水平快走");
+        let hz = pad_here
+            .iter()
+            .position(|l| l == "G1 Z0.8 F42000.0")
+            .expect("再竖直下降");
+        assert!(hx < hz, "擦料台也必须先水平后竖直：\n{joined}");
+        assert!(
+            pad_here.iter().any(|l| l == "G1 Z10.9 F42000.0"),
+            "擦料台结束应抬回安全 Z：\n{joined}"
         );
     }
 

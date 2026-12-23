@@ -30,6 +30,10 @@
   不再让多个目标层的倒金字塔在低层叠加出多处不同位置的台阶或擦料小段。短涂胶跳过层的擦料台
   优先保留在该层；其它目标的下方台阶只能占用尚未落计划的层，落空后按实际保留层自下而上重算
   台阶臂数与外伸，避让区域只记录实际采用的轮廓。
+  擦料台与阳台台阶**解耦**：所有 `short_glue_skip` 层只要有满足擦料净空的支撑外缘就规划擦料台，
+  不再以「能否叠出 ≥2 层下方小阳台」为前提（阳台与擦料台可同层并存，但台在目标层、台阶在下方层，
+  同层仍只落一处）；擦料台在换笔/回补后立即输出，作为该层回模型后的第一段动作，先于任何
+  `Support interface` / `Support transition` / `Support` 支撑打印。
 - **写入改为行流模态状态机**（`pass2/support_machine.rs`）：单遍扫描 pass2 最终行序列，维护
   XY/Z、M82/M83 与 E、回抽状态和当前 feature；把支撑接近段（回抽 / M204 / G17 / G3 Z / 空走 /
   降 Z / 恢复挤出）缓冲成语义 token。命中带台阶的 Support 特征时改写成一次连续行程：回抽一次 →
@@ -447,3 +451,11 @@ OrcaSlicer 的 Extruder Clearance。
 - 台阶注释由 `;Support balcony step` / `;MKP: balcony step ...` 改为 `;Support wipe pad` / `;MKP: wipe pad ...`，不再出现 balcony 字样；`;Support purge landing` 与 `;MKP: skip tower pad` / `;MKP: leave wipe` 保持。
 - `is_support_purge_feature` / `is_support_feature` 仍认 `Support` 与 `Support body`，本程序写出的插入段与切片器输入兼容同一口径。
 - 定向验证：`cargo test -p mkpse-postprocess --lib support_machine`（16 passed）、`--test pipeline_compact_tower`（21 passed）、`cargo clippy -p mkpse-postprocess --all-targets -- -D warnings`。
+
+### 6.7 擦料台与阳台解耦、换笔回补后立即输出（2026-12-23 第六轮）
+
+- 问题（样本 `51968.14_20261223_161441.gcode` layer 224 / z=25.6）：涂胶结束 `;MKP_END swap` → `;Prepare for next tower` → `G1 E1`（custom 回补）→ 回模型 `G1 X113.749 Y114.393` → `; FEATURE: Support interface` 直接打支撑面；该层擦料台被推到 `Support interface` / `Support transition` 之后的 `Support body` 接近段才打，且全文件 236 个跳过塔层仅 97 处 `;MKP: skip tower pad`（约 139 层漏打）。
+- 根因：`build_balcony_plan` 把 `pads_by_layer` 的规划绑死在 `find_balcony_steps`（要求 ≥2 层下方阳台台阶 + 净空），规划不出阳台就连擦料台一起丢；`rewrite_step_tours` 只在 `is_support_feature`（`Support` / `Support body`）处消费 pad，晚于涂胶后首个 `Support interface` / `Support transition`。
+- 改动：`build_balcony_plan` 逐目标层独立按擦料净空（`environment_ok` + 擦料线自身净空）选擦料台点，写 `pads_by_layer` 并占用本层，与阳台台阶可行性解耦；阳台仍走 `find_balcony_steps`，第二遍台阶跳过 `occupied` 层；`rewrite_skip_controls` 接收 `pads`，在跳过层换笔/回补后立即 `emit_retract` + `emit_pad` + `emit_unretract` 输出擦料台（净 E 为 0、先水平快走再竖直下降、结束抬安全 Z），使擦料台成为回模型第一段动作；`rewrite_step_tours` 保留对未消费 pad 的兜底消费，兼容合成输入与既有单测。
+- 覆盖边界：仅 `short_glue_skip` 层生成 `pads_by_layer`；打塔片的层仍沿用离塔擦料线逻辑，不需要这个小擦料台。同层最多一处约束保留，擦料台优先。
+- 定向验证：`cargo test -p mkpse-postprocess --lib support_wipe`（16 passed）、`--lib support_machine`（17 passed）、`--test pipeline_compact_tower`（21 passed）、`--test compact_tower`（23 passed）；`cargo fmt --all -- --check`、`cargo clippy -p mkpse-postprocess --all-targets -- -D warnings` 通过。新增用例：`short_glue_skip_plans_pad_even_without_balcony_steps`（阳台叠不出仍规划擦料台）、`skip_pad_emitted_right_after_refill_before_any_support`（回补后立即输出、先于 Support、先水平后竖直、抬安全 Z）、集成层对 `;Prepare for next tower` 到擦料台之间不得出现 Support 特征的断言。真实样本 `51968.14_20261223_161441_original.gcode` 用 IR 快照跑新内核：`;MKP: skip tower pad` 由 97 增至 221，221/221 全部先于 `; FEATURE: Support interface`，layer 224（z=25.6）紧跟 `G1 E1 F1500.0` 回补输出擦料台；未落 pad 的 Prepare 段为打塔层或无可用支撑外缘者。
