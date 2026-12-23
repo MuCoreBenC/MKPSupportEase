@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "6ad88607301d27a2",
+  "revision": "cad7cb9395043e17",
   "publishedAt": "2026-12-23T06:34:12Z",
   "brands": [
     {
@@ -672,7 +672,7 @@
     {
       "id": "calibration-combined",
       "type": "model",
-      "name": "校准模型（二合一 · Z + XY）",
+      "name": "校准模型（多合一 · Z + XY + EASE）",
       "path": "models/Calibration_Combined.3mf",
       "delivery": "download",
       "calibration": "Combined"
@@ -9707,8 +9707,8 @@
       "remoteRoot": "repo",
       "machineId": "",
       "versionId": "",
-      "sha256": "7b4a38c9c72d7b775d0bf1c6d7f5d8603c124ba4046e61021087b2c4a20e7551",
-      "size": 335732
+      "sha256": "659e64c7984e03c81a8463085c95caf77ba2954b6b23500d6046288acf31fef6",
+      "size": 499560
     },
     {
       "kind": "bbs_config",

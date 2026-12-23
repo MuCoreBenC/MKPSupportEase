@@ -285,10 +285,11 @@ calibration = 'ZOffset'
 # 身份写 `Combined`：它只说"这一盘是校准件"，具体按哪种跑由后处理**按实测外形**定
 # （`calib_models::decide_calibration`）。所以两块板的 footprint 必须与
 # `presets/calibration_models.toml` 里的档位对得上 —— 改模型要两边一起改。
+# 2026-12-23：加入 EASE 校准板，成为**多合一**（XY + Z + EASE 三盘各一块）。
 [[assets]]
 id = 'calibration-combined'
 type = 'model'
-name = '校准模型（二合一 · Z + XY）'
+name = '校准模型（多合一 · Z + XY + EASE）'
 path = 'models/Calibration_Combined.3mf'
 calibration = 'Combined'
 

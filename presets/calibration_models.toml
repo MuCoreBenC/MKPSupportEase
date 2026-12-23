@@ -92,6 +92,31 @@ dySign = 0
 minRatio = 0.01
 square = false
 
+[[models]]
+id = 'zoffset-ease'
+mode = ['ZOffset']
+asset = 'calibration-combined'
+# 2026-12-23 EASE 校准板：0.4mm 支撑/底板 + 0.4mm 上层板 + 右侧识别方块（共 0.8mm）。
+# 外形量的是**模型包围盒**（排除 `Support*` 特征挤出；支撑随切片生成会变，模型不变）：
+# 上层板 + 右侧方块 ⇒ 126.53 × 14.07，与旧档（119.58×13.063 / 119.58×15.272）容差内不会串档。
+# 流程：先打支撑（两层到 0.4）→ `insertBeforeZ = 0.4` 处原地插入 ZOffset 涂胶校准
+# （`noDwell = true`：各轮之间不写 G4 停留）→ 收笔续打上层。
+footprintW = 126.53
+footprintH = 14.07
+tolerance = 0.5
+datumX = -0.271 # 沿用 zoffset（模型 bbox 左下角起算，图案落在上层板范围内）
+datumY = 3.255
+squareSpacing = 11.0
+squareCount = 11
+insertBeforeZ = 0.4
+noDwell = true
+
+[models.centroid]
+dxSign = 1
+dySign = 0
+minRatio = 0.01
+square = false
+
 # ---------------- XY 偏移校准（Precise 与 Rough 两种身份共用这一张板） ----------------
 
 [[models]]

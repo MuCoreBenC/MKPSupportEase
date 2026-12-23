@@ -79,6 +79,16 @@ pub struct ModelProfile {
     /// 质心旋转判据的期望。**必填**：缺了它这一档就没法判旋转，
     /// 而"悄悄不判"比"报一条看不太懂的错"更坏。
     pub centroid: CentroidExpect,
+    /// 打印中途插校准块的层高阈值：首个 `; Z_HEIGHT: > 该值` 的层之前插。
+    ///
+    /// `None`（默认）= 现行口径：校准块插在文件尾（退料段之后 / `; filament end` 处）。
+    /// 有值 = 这一档的模型要先打完前半截（比如支撑/底板到该高度），
+    /// 原地执行一次涂胶校准，再继续打剩下的层。
+    #[serde(default)]
+    pub insert_before_z: Option<f64>,
+    /// 涂胶校准各轮之间不写 `G4` 停留（连续涂）。默认 `false` = 按停留秒数设置。
+    #[serde(default)]
+    pub no_dwell: bool,
 }
 
 impl ModelProfile {
@@ -101,6 +111,11 @@ impl ModelProfile {
     /// 判断依据仍然是"没有外形"，不靠身份名 —— 免得将来某个身份既没有外形又要校验。
     pub fn skips_size_check(&self) -> bool {
         !self.has_footprint()
+    }
+
+    /// 这一档是不是「打印中途插校准」：`insertBeforeZ` 有值。
+    pub fn inserts_midprint(&self) -> bool {
+        self.insert_before_z.is_some()
     }
 }
 
@@ -525,6 +540,14 @@ fn validate(p: &ModelProfile) -> Result<(), String> {
             p.id
         ));
     }
+    if let Some(z) = p.insert_before_z
+        && !(z.is_finite() && z > 0.0)
+    {
+        return Err(format!(
+            "档 '{}' 的 insertBeforeZ 必须是正数（拿到 {z}）",
+            p.id
+        ));
+    }
     // 逐身份点名要用的数：一块板服务两个身份时，两个身份要的键都得在。
     for m in &p.mode {
         let id = crate::postproc::calibration::parse_mode_id(m);
@@ -580,6 +603,8 @@ mod tests {
                 min_ratio: 0.01,
                 square: false,
             },
+            insert_before_z: None,
+            no_dwell: false,
         }
     }
 
@@ -904,5 +929,48 @@ mod tests {
             decide_calibrations(false, Mode::Combined, &[], Some((80.0, 80.0)), &ps),
             CalibVerdicts::NotCalibrationModel
         );
+    }
+
+    /// 新增可选项 `insertBeforeZ` / `noDwell`：缺省是「文件尾插 + 按设置停留」；
+    /// 写了就解析出来；`insertBeforeZ <= 0` 在装载期硬错（不静默当没写）。
+    #[test]
+    fn optional_midprint_fields_parse_and_validate() {
+        let raw = r#"
+[[models]]
+id = 'ease'
+mode = ['ZOffset']
+footprintW = 126.53
+footprintH = 14.07
+datumX = -0.271
+datumY = 3.255
+squareSpacing = 11.0
+squareCount = 11
+insertBeforeZ = 0.4
+noDwell = true
+
+[models.centroid]
+dxSign = 1
+dySign = 0
+minRatio = 0.01
+square = false
+"#;
+        let ps = parse(raw, "test").expect("解析失败");
+        assert_eq!(ps[0].insert_before_z, Some(0.4));
+        assert!(ps[0].no_dwell);
+        assert!(ps[0].inserts_midprint());
+
+        /* 缺省：两格都不填 ⇒ None / false（旧档一个字段都不用改） */
+        let old_raw = raw
+            .replace("insertBeforeZ = 0.4\n", "")
+            .replace("noDwell = true\n", "");
+        let old = parse(&old_raw, "test").expect("旧档解析失败");
+        assert_eq!(old[0].insert_before_z, None);
+        assert!(!old[0].no_dwell);
+        assert!(!old[0].inserts_midprint());
+
+        /* insertBeforeZ <= 0 装载期就报 */
+        let bad = raw.replace("insertBeforeZ = 0.4", "insertBeforeZ = 0");
+        let err = parse(&bad, "test").expect_err("insertBeforeZ=0 应当报错");
+        assert!(err.contains("insertBeforeZ"), "{err}");
     }
 }

@@ -881,6 +881,21 @@ fn resolve_profile<'a>(
     }
 }
 
+/// 命中档的「打印中途插入」层高阈值（`insertBeforeZ`）；没命中档 / 该档不是中途插入 → `None`。
+///
+/// 认档失败返回 `None` 而不是报错：调用方（校准块插入那一步）的生成器自己就会在认档
+/// 失败时报 `E_CAL_MISMATCH_002`，这里只看档上有没有那个开关。
+pub fn insert_before_z_of(mode: &str, bbox: Option<&BBox>) -> Option<f64> {
+    let bbox = bbox?;
+    let profiles = model_profiles().ok()?;
+    let width = bbox.x_max - bbox.x_min;
+    let height = bbox.y_max - bbox.y_min;
+    match calib_models::find_profile(profiles, mode, width, height) {
+        Some(ProfileMatch::Direct(p)) => p.insert_before_z,
+        _ => None,
+    }
+}
+
 /// 认档失败的正文 = **机器判据**（「检测到…请勿缩放校准模型」那两句在 `messages.toml`
 /// 里，切片器那一面还会把数值再精简掉）。
 ///
@@ -1276,7 +1291,9 @@ fn generate_z_offset_calibration_new(
             "G1 Z{}",
             format_z(round3(ir_data.toolhead.z_offset + 6.0))
         ));
-        output.push(format!("G4 P{z_dwell_ms}"));
+        if !profile.no_dwell {
+            output.push(format!("G4 P{z_dwell_ms}"));
+        }
     }
 
     if ornaments.tail {
@@ -2405,5 +2422,56 @@ mod tests {
         };
         let err = z_check(&z, z_mirrored).unwrap_err();
         assert_eq!(err.code(), "E_CAL_MISMATCH_001");
+    }
+
+    /// 真表里的 EASE 档：模型包围盒 126.53×14.07 命中 `zoffset-ease`（旧两档仍各认各的），
+    /// 并带「0.4 层之后途中插」开关；旧两档没有该开关。
+    #[test]
+    fn ease_profile_selects_on_model_footprint_and_requests_midprint_insert() {
+        crate::postproc::machine_dims::install_repo_tables_for_tests();
+        let ease = BBox {
+            x_min: 30.42,
+            x_max: 30.42 + 126.53,
+            y_min: 90.96,
+            y_max: 90.96 + 14.07,
+        };
+        let profiles = model_profiles().expect("读不到档表");
+        let hit = |w, h| match calib_models::find_profile(profiles, "ZOffset", w, h) {
+            Some(ProfileMatch::Direct(p)) => p.id.clone(),
+            other => panic!("认档失败: {other:?}"),
+        };
+        assert_eq!(hit(119.511, 13.055), "zoffset");
+        assert_eq!(hit(119.511, 15.272), "zoffset-ext");
+        assert_eq!(hit(126.53, 14.07), "zoffset-ease");
+        assert_eq!(insert_before_z_of("ZOffset", Some(&ease)), Some(0.4));
+        let ext = BBox {
+            x_min: 30.0,
+            x_max: 30.0 + 119.511,
+            y_min: 84.0,
+            y_max: 84.0 + 15.272,
+        };
+        assert_eq!(insert_before_z_of("ZOffset", Some(&ext)), None);
+    }
+
+    /// EASE 档 `noDwell = true`：各轮之间不写 `G4` 停留（旧档照样按设置停留）。
+    #[test]
+    fn ease_profile_skips_the_dwell_g4_between_squares() {
+        let ir = test_ir();
+        let ease = BBox {
+            x_min: 30.42,
+            x_max: 30.42 + 126.53,
+            y_min: 90.96,
+            y_max: 90.96 + 14.07,
+        };
+        let out = z_new("P1S", &ir, &ease);
+        assert!(
+            !out.iter().any(|l| l.starts_with("G4 P")),
+            "EASE 档不该有 G4 停留"
+        );
+        let old = z_new("P1S", &ir, &z_sample_bbox());
+        assert!(
+            old.iter().any(|l| l.starts_with("G4 P")),
+            "旧档仍按设置停留"
+        );
     }
 }

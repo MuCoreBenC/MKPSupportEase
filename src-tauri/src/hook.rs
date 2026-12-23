@@ -1385,24 +1385,29 @@ pub fn run(
      *   · 其余按 3MF 身份跑，并用外形纠正合并文件里读错的那一盘（见 `decide_calibration`）。
      */
     let mut preflight_err: Option<HookError> = None;
+    /* 这一趟命中的档是不是「打印中途插校准」（`insertBeforeZ` 有值）：是就跳过
+     * 先打印/直接校准那一问 —— `direct` 会把要校准的模型路径删光，这一档不适用。 */
+    let mut midprint_calibration = false;
     let calib_modes: Vec<calibration::Mode> = if ir.debug.is_some() {
         Vec::new()
     } else {
         let force = postproc_prefs
             .as_ref()
             .is_some_and(|p| p.force_calibration_mode);
-        let verdict = match postprocess::postproc::machine_dims::tables().calibration_models() {
-            Some(profiles) => {
-                /* 按对象分段认板：一盘里两块校准板时，整盘合并盒子对不上任何一档。 */
-                let plates = postprocess::postproc::calib_models::detect_plates(&content, profiles);
-                postprocess::postproc::calib_models::decide_calibrations(
-                    force,
-                    mode_of(&identity_probe),
-                    &plates,
-                    calibration_size(&content),
-                    profiles,
-                )
-            }
+        let profiles = postprocess::postproc::machine_dims::tables().calibration_models();
+        /* 按对象分段认板：一盘里两块校准板时，整盘合并盒子对不上任何一档。 */
+        let plates: Vec<postprocess::postproc::calib_models::PlateMatch> = profiles
+            .map(|ps| postprocess::postproc::calib_models::detect_plates(&content, ps))
+            .unwrap_or_default();
+        let size = calibration_size(&content);
+        let verdict = match profiles {
+            Some(profiles) => postprocess::postproc::calib_models::decide_calibrations(
+                force,
+                mode_of(&identity_probe),
+                &plates,
+                size,
+                profiles,
+            ),
             /* 档表没装载（预设目录缺）：强制模式下无从判断 ⇒ 与「对不上」同一条路；
              * 否则保持 3MF 那条原判。 */
             None if force => postprocess::postproc::calib_models::CalibVerdicts::Unrecognized,
@@ -1414,7 +1419,7 @@ pub fn run(
                 &[],
             ),
         };
-        match verdict {
+        let list = match verdict {
             postprocess::postproc::calib_models::CalibVerdicts::Calibrations(list) => list,
             postprocess::postproc::calib_models::CalibVerdicts::NotCalibration => Vec::new(),
             /* 强制模式下认不出 ⇒ 停下：静默降级成普通模型会把校准板当模型打出来。 */
@@ -1447,7 +1452,21 @@ pub fn run(
                     }
                 }
             }
+        };
+        if let Some(profiles) = profiles {
+            midprint_calibration = list.iter().any(|m| {
+                let matched = plates
+                    .iter()
+                    .find(|p| p.mode == *m)
+                    .and_then(|p| profiles.iter().find(|q| q.id == p.profile_id))
+                    .or_else(|| {
+                        let (w, h) = size?;
+                        postprocess::postproc::calib_models::find_profile_by_size(profiles, w, h)
+                    });
+                matched.is_some_and(|p| p.inserts_midprint())
+            });
         }
+        list
     };
     if let Some(err) = preflight_err {
         let ff = FailureFacts::capture(
@@ -1480,7 +1499,13 @@ pub fn run(
         );
         return Err(err);
     }
-    if let (false, Some(client)) = (calib_modes.is_empty(), ui.client()) {
+    if !calib_modes.is_empty() && midprint_calibration {
+        /* 途中插校准的档（`insertBeforeZ`）：不问 print/direct，固定按「先打印再校准」走
+         * （实际是打印中途原地插入）；`calib_choice` 与先打印那一档一致。 */
+        ir.safety.calibration_execution_mode =
+            postprocess::ir::CALIBRATION_EXEC_PRINT_THEN_CALIBRATE.to_owned();
+        calib_choice = Some("print".to_owned());
+    } else if let (false, Some(client)) = (calib_modes.is_empty(), ui.client()) {
         let mut calib_asker = ChannelAsker { client };
         let kind = calib_modes
             .iter()
@@ -2561,11 +2586,14 @@ fn mode_of(identity: &postprocess::gcode::IdentityProbe) -> calibration::Mode {
         .unwrap_or(calibration::Mode::None)
 }
 
-/// 实测外形（宽, 高）：`compute_bbox` 的挤出包围盒；算不出来 = `None`。
+/// 实测外形（宽, 高）：**模型包围盒**（排除 `FEATURE: Support*` 特征挤出）的宽高；
+/// 算不出来 = `None`。
 ///
+/// 认档与图案基准都用这一口径：校准件可能带支撑（支撑随切片生成会变，模型不变），
+/// 量整盘挤出会把支撑外扩算进去、认档就串了；旧校准板没有支撑特征 ⇒ 与整盘同值。
 /// 强制校准模式下 `None` 与「对不上任何一块板」同一条路 —— 没有外形就没有依据，不猜。
 fn calibration_size(content: &[String]) -> Option<(f64, f64)> {
-    postprocess::postproc::disk::compute_bbox(content)
+    postprocess::postproc::disk::compute_model_bbox(content)
         .ok()
         .map(|b| (b.x_max - b.x_min, b.y_max - b.y_min))
 }

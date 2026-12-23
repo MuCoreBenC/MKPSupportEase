@@ -4431,16 +4431,16 @@ text_ja = "正式版とプレビュー版の更新情報がどちらも取得で
 # 名称与说明直接显示在校准页；这三张卡是预设的一部分，不是日志。
 
 ["ui.ipc.calib_models.combined.name"]
-text = "校准模型（二合一）"
-text_en = "Calibration models (two-in-one)"
-text_zh_tw = "校準模型（二合一）"
-text_ja = "キャリブレーションモデル（2-in-1）"
+text = "校准模型（多合一）"
+text_en = "Calibration models (all-in-one)"
+text_zh_tw = "校準模型（多合一）"
+text_ja = "キャリブレーションモデル（オールインワン）"
 
 ["ui.ipc.calib_models.combined.desc"]
-text = "一个文件装下 Z 与 XY 两块校准板；切哪一盘就按那一盘校准"
-text_en = "One file holds both the Z and the XY calibration plate — each plate runs its own calibration"
-text_zh_tw = "一個檔案裝下 Z 與 XY 兩塊校準板；切哪一盤就按那一盤校準"
-text_ja = "Z と XY のキャリブレーション板を 1 ファイルに収録。切ったプレートごとにその校正を実行します"
+text = "一个文件装下 Z、XY 与 EASE 校准板；切哪一盘就按那一盘校准"
+text_en = "One file holds the Z, XY and EASE calibration plates — each plate runs its own calibration"
+text_zh_tw = "一個檔案裝下 Z、XY 與 EASE 校準板；切哪一盤就按那一盤校準"
+text_ja = "Z・XY・EASE のキャリブレーション板を 1 ファイルに収録。切ったプレートごとにその校正を実行します"
 
 ["ui.ipc.calib_models.z.name"]
 text = "Z 轴校准"

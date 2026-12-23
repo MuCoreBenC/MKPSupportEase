@@ -604,3 +604,151 @@ fn other_calibration_failures_still_get_the_generic_code() {
         .expect_err("未知机型应当报错");
     assert_eq!(err.code(), "E_CAL_FAILED_001", "{err}");
 }
+
+/// EASE 档（`zoffset-ease`）的模型包围盒：126.53 × 14.07（排除支撑挤出的模型盒）。
+fn ease_bbox() -> Option<BBox> {
+    Some(BBox {
+        x_min: 30.42,
+        x_max: 30.42 + 126.53,
+        y_min: 90.96,
+        y_max: 90.96 + 14.07,
+    })
+}
+
+/// EASE 校准件：打完 0.4 支撑层之后**原地**插校准块（不是文件尾），不停留、收笔后续打。
+#[test]
+fn ease_inserts_calibration_before_the_first_layer_above_insert_before_z() {
+    let mut ir = fixture_ir();
+    ir.safety.z_calibration = "new".to_string();
+    ir.safety.calibration_execution_mode = "print_then_calibrate".to_string();
+    ir.toolhead.nozzle_switch_temperature = 245.0;
+    let content = lines(&[
+        "; CHANGE_LAYER",
+        "; Z_HEIGHT: 0.2",
+        "; FEATURE: Support interface",
+        "G1 X31.0 Y92.0 E0.5",
+        "; CHANGE_LAYER",
+        "; Z_HEIGHT: 0.4",
+        "; FEATURE: Support interface",
+        "G1 X152.222 Y91.742 E0.5",
+        "; CHANGE_LAYER",
+        "; Z_HEIGHT: 0.6",
+        "; LAYER_HEIGHT: 0.2",
+        "; WIPE_START",
+        "G1 X153.222 Y91.743 E-.38",
+        "; WIPE_END",
+        "; FEATURE: Outer wall",
+        "G1 X140.0 Y100.0 E0.3",
+        "; filament end gcode",
+        "M104 S0",
+    ]);
+    let out = insert_calibration_gcode(
+        content,
+        Mode::ZOffset,
+        &mut ir,
+        ease_bbox(),
+        centroid(),
+        2,
+        3,
+    )
+    .expect("插入失败");
+
+    let pos = |needle: &str| {
+        out.iter()
+            .position(|l| l == needle)
+            .unwrap_or_else(|| panic!("找不到 {needle}: {out:?}"))
+    };
+    let runtime = pos("; Calibration Runtime: retract and cool down");
+    let cal = pos("; ZOffset Calibration");
+    let z04 = pos("; Z_HEIGHT: 0.4");
+    let z06 = pos("; Z_HEIGHT: 0.6");
+    assert!(
+        runtime < cal && cal < z06 && z04 < cal,
+        "校准块要插在 0.4 层之后、0.6 层之前: {out:?}"
+    );
+    // 不再放到文件尾
+    let end = pos("; filament end gcode");
+    assert!(cal < end, "EASE 校准块不应插到文件尾: {out:?}");
+
+    // noDwell：各轮之间不写 G4 停留
+    assert!(
+        !out.iter().any(|l| l.starts_with("G4 P")),
+        "EASE 档不该有 G4 停留: {out:?}"
+    );
+
+    // 续打：收笔后复温 → 补回进给（块头回抽 2mm）→ 降回上一层 Z(0.4)；不再收到 Z100
+    let resume = pos("; Calibration Runtime: resume printing");
+    assert!(resume > cal, "续打恢复行要在收尾之后: {out:?}");
+    assert!(
+        out.iter().any(|l| l == "M109 S245"),
+        "缺复温（M109 S<喷嘴温度>）: {out:?}"
+    );
+    assert!(
+        out.iter().any(|l| l == "G1 E2.0 F1800"),
+        "缺补回进给: {out:?}"
+    );
+    assert!(
+        out.iter().any(|l| l == "G1 Z0.4 F1200"),
+        "缺降回上一层 Z: {out:?}"
+    );
+    assert!(
+        !out.iter().any(|l| l == "G1 X100 Y100 Z100"),
+        "途中插不应收场到 Z100: {out:?}"
+    );
+    // 原层起点与模型路径保留
+    assert!(out.iter().any(|l| l == "G1 X153.222 Y91.743 E-.38"));
+    assert!(out.iter().any(|l| l == "G1 X140.0 Y100.0 E0.3"));
+}
+
+/// 旧 ZOffset 档（`zoffset-ext`，没有 `insertBeforeZ`）：插入点仍在文件尾，照常按设置停留。
+#[test]
+fn ordinary_zoffset_profile_still_inserts_at_the_file_tail() {
+    let mut ir = fixture_ir();
+    ir.safety.z_calibration = "new".to_string();
+    ir.safety.calibration_execution_mode = "print_then_calibrate".to_string();
+    ir.toolhead.nozzle_switch_temperature = 245.0;
+    let out_bbox = Some(BBox {
+        x_min: 30.0,
+        x_max: 30.0 + 119.5110,
+        y_min: 84.0,
+        y_max: 84.0 + 15.2720,
+    });
+    let content = lines(&[
+        "; CHANGE_LAYER",
+        "; Z_HEIGHT: 0.4",
+        "; FEATURE: Inner wall",
+        "G1 X31.0 Y92.0 E0.5",
+        "; CHANGE_LAYER",
+        "; Z_HEIGHT: 0.6",
+        "G1 X140.0 Y100.0 E0.3",
+        "; filament end gcode",
+        "M104 S0",
+    ]);
+    let out = insert_calibration_gcode(
+        content,
+        Mode::ZOffset,
+        &mut ir,
+        out_bbox,
+        CentroidResult::default(),
+        2,
+        3,
+    )
+    .expect("插入失败");
+    let cal = out
+        .iter()
+        .position(|l| l == "; ZOffset Calibration")
+        .expect("应插入校准块");
+    let end = out
+        .iter()
+        .position(|l| l.contains("; filament end gcode"))
+        .expect("找不到 filament end");
+    assert!(cal > end, "旧档仍应插在文件尾（不触发途中插）: {out:?}");
+    assert!(
+        out.iter().any(|l| l == "G4 P2000"),
+        "旧档仍应按设置停留: {out:?}"
+    );
+    assert!(
+        out.iter().any(|l| l == "G1 X100 Y100 Z100"),
+        "旧档收场仍走 Z100: {out:?}"
+    );
+}

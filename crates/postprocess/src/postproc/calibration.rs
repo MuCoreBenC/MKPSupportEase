@@ -30,7 +30,8 @@
 use crate::diag::PostprocError;
 use crate::gcode::{
     MARKER_FILAMENT_END, MARKER_GLUE_FINISHED, MARKER_PREPARE_NEXT_TOWER, MARKER_WIPE_END,
-    MARKER_WIPE_START, command_has_s, format_z, has_slicer_comment_prefix,
+    MARKER_WIPE_START, command_has_s, extract_coord, format_float, format_speed, format_z,
+    has_slicer_comment_prefix, is_z_height_line, match_slicer_comment,
 };
 use crate::ir::{CALIBRATION_EXEC_DIRECT_CALIBRATE, Ir};
 use crate::pipeline::origin::OutLines;
@@ -299,8 +300,13 @@ pub(crate) fn insert_calibration_gcode_with_receipt_tracked(
             message: format!("无输出，mode={mode_str}"),
         })?;
 
-    let is_direct_calibrate =
-        ir_data.safety.calibration_execution_mode == CALIBRATION_EXEC_DIRECT_CALIBRATE;
+    /* 这一档要不要「打印中途插」：`insertBeforeZ` 有值 ⇒ 不是收尾插，而是打到该高度时
+     * 原地插一次校准（EASE 这类：先打支撑、插校准、再续打上层）。 */
+    let insert_before_z =
+        crate::postproc::disk::calibration::insert_before_z_of(mode_str, model_bbox.as_ref());
+    /* 途中插校准的档不走「直接校准」：那一趟要把模型路径删光，而这一档恰恰要打完前半截再插。 */
+    let is_direct_calibrate = insert_before_z.is_none()
+        && ir_data.safety.calibration_execution_mode == CALIBRATION_EXEC_DIRECT_CALIBRATE;
     let is_new_mode = is_new_calibration_mode(mode_str, model_bbox.as_ref());
 
     let content = input.into_lines();
@@ -324,6 +330,45 @@ pub(crate) fn insert_calibration_gcode_with_receipt_tracked(
         content
     };
     let mut out = OutLines::from_slicer(output);
+
+    /* 打印中途插入：插到首个 `Z_HEIGHT > insertBeforeZ` 的层之前，收笔后续打。 */
+    if let Some(limit) = insert_before_z {
+        let Some(anchor) = find_midprint_anchor(out.lines(), limit) else {
+            return Err(PostprocError::Calibration {
+                message: format!(
+                    "mode={mode_str}：找不到 Z_HEIGHT > {limit} 的层边界，无法在打印中途插入校准块"
+                ),
+            });
+        };
+        let mut mid_lines = calibration_lines;
+        /* 收尾那句 `G1 X100 Y100 Z100` 是给「文件尾插」收场用的：途中插要换成续打恢复行，
+         * 否则工具头被抬到 Z100 再接着走下一条层起点的 `G3 Z…` 会变成从 100mm 高空猛降。 */
+        if mid_lines
+            .last()
+            .is_some_and(|l| l.trim() == crate::postproc::disk::calibration::TAIL_RAISE_LINE)
+        {
+            mid_lines.pop();
+        }
+        mid_lines.extend(midprint_resume_lines(
+            ir_data,
+            anchor.prev_z,
+            anchor.last_xy,
+        ));
+
+        let mut new_lines: Vec<String> = Vec::new();
+        if is_new_mode {
+            new_lines.push("; Calibration Runtime: retract and cool down".to_string());
+            new_lines.push("G92 E0".to_string());
+            new_lines.push(format!("G1 E-{CALIBRATION_RETRACT_MM:.1} F1800"));
+            new_lines.push("G92 E0".to_string());
+            new_lines.push("M104 S30".to_string());
+        }
+        new_lines.extend(mid_lines);
+        /* 全部标 `Generated`；没有 `TailRaise`（收尾抬高行已换成续打行），
+         * 也不做文件尾低 Z 清理与 direct 过滤。 */
+        out.splice_generated(anchor.index, new_lines);
+        return Ok(out);
+    }
 
     /* 插入点：收尾还会退料（没被屏蔽）时，整块挪到退料段**之后**。
      * 退料那一段是「切料 → 挤出 → 回抽」，要热态喷嘴才走得完；而这套校准为了让
@@ -470,6 +515,76 @@ pub(crate) fn remove_final_lower_z_tracked(out: OutLines) -> OutLines {
         kept_meta.push(meta[idx]);
     }
     OutLines::from_parts(kept_lines, kept_meta)
+}
+
+/// 打印中途插校准块的锚点（`insertBeforeZ` 档用）。
+struct MidprintAnchor {
+    /// 插入下标：指向首个 `Z_HEIGHT > limit` 的层那一行 `; CHANGE_LAYER`。
+    index: usize,
+    /// 上一个已完成层的层高（喷头停在的 Z，恢复时降回这里）。
+    prev_z: f64,
+    /// 插入点前最后一次 G1 X/Y 的坐标（续打时回到这里，原层的 wipe 从它附近起步）。
+    last_xy: Option<(f64, f64)>,
+}
+
+/// 在 `lines` 里找首个 `; Z_HEIGHT: z`（z > `limit + 1e-9`）的层边界（`; CHANGE_LAYER` 那行）。
+///
+/// 同时带上「上一层 Z」（之前最近的 `; Z_HEIGHT:`）与「插入点前最后 X/Y」：续打恢复行要用。
+fn find_midprint_anchor(lines: &[String], limit: f64) -> Option<MidprintAnchor> {
+    let mut prev_z: Option<f64> = None;
+    let mut last_xy: Option<(f64, f64)> = None;
+    for (i, line) in lines.iter().enumerate() {
+        let trimmed = line.trim();
+        if let Some(z) = is_z_height_line(trimmed) {
+            prev_z = Some(z);
+            continue;
+        }
+        if match_slicer_comment(trimmed, "CHANGE_LAYER") {
+            /* 层高紧跟在 CHANGE_LAYER 后面（`; Z_HEIGHT: …`）；隔得远就不算这一层的。 */
+            let next = (i + 1).min(lines.len());
+            let end = (i + 8).min(lines.len());
+            if let Some(z) = lines[next..end]
+                .iter()
+                .find_map(|l| is_z_height_line(l.trim()))
+                && z > limit + 1e-9
+            {
+                return Some(MidprintAnchor {
+                    index: i,
+                    prev_z: prev_z.unwrap_or(0.0),
+                    last_xy,
+                });
+            }
+        }
+        if line.starts_with("G1 ") {
+            let x = extract_coord(line.as_bytes(), b'X');
+            let y = extract_coord(line.as_bytes(), b'Y');
+            if let (Some(x), Some(y)) = (x, y) {
+                last_xy = Some((x, y));
+            }
+        }
+    }
+    None
+}
+
+/// 打印中途插完校准、收笔之后的续打恢复行：
+/// 回插入点前的 X/Y（仍在安全 Z 上）→ 复温等喷嘴回到打印温度 → 补回进给（块头回抽过 2mm）
+/// → 降到上一个已完成层的 Z；随后原层的 `; CHANGE_LAYER` 起照原样继续。
+fn midprint_resume_lines(ir_data: &Ir, prev_z: f64, last_xy: Option<(f64, f64)>) -> Vec<String> {
+    let mut out: Vec<String> = vec!["; Calibration Runtime: resume printing".to_string()];
+    if let Some((x, y)) = last_xy {
+        out.push(format!(
+            "G1 F{}",
+            format_speed(ir_data.machine.travel_speed * crate::postproc::offset::MM_PER_MINUTE)
+        ));
+        out.push(format!("G1 X{} Y{}", format_float(x), format_float(y)));
+    }
+    out.push(format!(
+        "M109 S{:.0}",
+        ir_data.toolhead.nozzle_switch_temperature
+    ));
+    out.push(format!("G1 E{CALIBRATION_RETRACT_MM:.1} F1800"));
+    out.push(format!("G1 Z{} F1200", format_z(prev_z)));
+    out
 }
 
 /// 一盘里要跑的一块校准。

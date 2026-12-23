@@ -299,6 +299,11 @@ pub fn first_pass(
     let mut copy_flag_ironing = false;
     let mut has_fallback_data = false;
     let mut act_flag = false;
+    /* 校准件不发射普通支撑面涂胶块：校准模式自带校准动作，模型里的 `Support interface`
+     * / `Support ironing` 只是被校准的几何（例如 EASE 板的下半截支撑），
+     * 走普通涂胶会在这里插 `;MKP_BEGIN paint` 块（外加擦料塔）；把 `act_flag`
+     * 锁成不置位即可 —— 现有校准板没有支撑特征，行为与改前逐字节一致。 */
+    let glue_enabled = !ir_data.safety.is_calibration_mode;
     let mut current_layer_height = 0.0f64;
     let mut last_layer_height = 0.0f64;
     let mut layer_thickness = 0.0f64;
@@ -908,7 +913,7 @@ pub fn first_pass(
                     iface.extend(dw_result);
                     iface_source.extend(dw_sources);
                 }
-                if check_validity_interface_set(&iface) {
+                if glue_enabled && check_validity_interface_set(&iface) {
                     act_flag = true;
                     valid_count += 1;
                 } else {
@@ -970,7 +975,7 @@ pub fn first_pass(
                     iface.extend(dw_result);
                     iface_source.extend(dw_sources);
                 }
-                if check_validity_interface_set(&iface) {
+                if glue_enabled && check_validity_interface_set(&iface) {
                     act_flag = true;
                     valid_count += 1;
                 } else {
@@ -1067,7 +1072,7 @@ pub fn first_pass(
                     iface.extend(dw_result);
                     iface_source.extend(dw_sources);
                 }
-                if check_validity_interface_set(&iface) {
+                if glue_enabled && check_validity_interface_set(&iface) {
                     act_flag = true;
                     valid_count += 1;
                 } else {
@@ -1166,7 +1171,7 @@ pub fn first_pass(
                 iface.extend(dw_result);
                 iface_source.extend(dw_sources);
             }
-            if check_validity_interface_set(&iface) {
+            if glue_enabled && check_validity_interface_set(&iface) {
                 act_flag = true;
                 valid_count += 1;
             } else {

@@ -1194,6 +1194,9 @@ fn run(
 ///
 /// 整盘合并盒子喂给两块中的任何一块都会让形变检测（`E_CAL_MISMATCH_002`）误报 ——
 /// 两块板叠在一起的外形对不上任何一档。
+///
+/// 退回口径量的是**模型包围盒/质心**（排除 `FEATURE: Support*` 的挤出）：校准图案
+/// 要跟着模型走，不能随切片器生成的支撑漂移（旧校准板没有支撑特征，结果与整盘同值）。
 fn target_geometry(
     mode: Mode,
     plates: &[crate::postproc::calib_models::PlateMatch],
@@ -1209,13 +1212,13 @@ fn target_geometry(
         return Ok((Some(p.bbox), p.centroid));
     }
     Ok((
-        Some(crate::postproc::disk::compute_bbox(content)?),
+        Some(crate::postproc::disk::compute_model_bbox(content)?),
         centroid_of(content),
     ))
 }
 
 fn centroid_of(content: &[String]) -> crate::postproc::disk::CentroidResult {
-    match crate::postproc::disk::compute_extrusion_centroid(content) {
+    match crate::postproc::disk::compute_model_extrusion_centroid(content) {
         Ok((cx, cy)) => crate::postproc::disk::CentroidResult {
             centroid_x: cx,
             centroid_y: cy,

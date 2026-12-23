@@ -34,14 +34,52 @@ pub fn compute_bbox_range(
     lines: &[String],
     range: std::ops::Range<usize>,
 ) -> Result<BBox, crate::diag::PostprocError> {
+    bbox_impl(lines, range, false)
+}
+
+/// 模型包围盒：与 [`compute_bbox`] 同口径，但**排除 `FEATURE: Support*`（支撑材料）的挤出**。
+///
+/// 校准件量外形、定图案基准用它而不是整盘挤出盒：支撑是切片器按参数生成的（换参数、换版本
+/// 都可能改变它的外扩），模型本身不变；校准图案要跟着模型走，就不能被支撑的漂移带偏。
+/// 没有支撑特征的 G-code（旧校准板）结果与 [`compute_bbox`] 逐值相同。
+pub fn compute_model_bbox(lines: &[String]) -> Result<BBox, crate::diag::PostprocError> {
+    compute_model_bbox_range(lines, 0..lines.len())
+}
+
+/// 区间版 [`compute_model_bbox`]；口径与它完全一致。
+pub fn compute_model_bbox_range(
+    lines: &[String],
+    range: std::ops::Range<usize>,
+) -> Result<BBox, crate::diag::PostprocError> {
+    bbox_impl(lines, range, true)
+}
+
+fn bbox_impl(
+    lines: &[String],
+    range: std::ops::Range<usize>,
+    exclude_support: bool,
+) -> Result<BBox, crate::diag::PostprocError> {
     let mut min_x = f64::MAX;
     let mut min_y = f64::MAX;
     let mut max_x = f64::MIN;
     let mut max_y = f64::MIN;
     let mut found = false;
     let mut relative_mode = false;
+    let mut in_support = false;
     for line in &lines[range] {
         let trimmed = line.trim();
+        if exclude_support {
+            if crate::gcode::is_support_material_feature(trimmed) {
+                in_support = true;
+                continue;
+            }
+            if crate::gcode::has_slicer_comment_prefix(trimmed, "FEATURE:") {
+                in_support = false;
+            }
+            if in_support {
+                continue;
+            }
+        }
         if trimmed == "G90" {
             relative_mode = false;
             continue;
@@ -103,6 +141,24 @@ pub fn compute_extrusion_centroid_range(
     lines: &[String],
     range: std::ops::Range<usize>,
 ) -> Result<(f64, f64), crate::diag::PostprocError> {
+    centroid_impl(lines, range, false)
+}
+
+/// 模型质心：与 [`compute_extrusion_centroid`] 同口径，但排除 `FEATURE: Support*` 的挤出。
+///
+/// 与 [`compute_model_bbox`] 配套：形变/旋转判据拿的是"模型相对模型盒中心"的偏置，
+/// 混进支撑（支撑偏左/偏大）会把方向判反，误报「模型被转了 180°」。
+pub fn compute_model_extrusion_centroid(
+    lines: &[String],
+) -> Result<(f64, f64), crate::diag::PostprocError> {
+    centroid_impl(lines, 0..lines.len(), true)
+}
+
+fn centroid_impl(
+    lines: &[String],
+    range: std::ops::Range<usize>,
+    exclude_support: bool,
+) -> Result<(f64, f64), crate::diag::PostprocError> {
     let mut sum_x = 0.0;
     let mut sum_y = 0.0;
     let mut sum_e = 0.0;
@@ -113,9 +169,22 @@ pub fn compute_extrusion_centroid_range(
     let mut has_x = false;
     let mut has_y = false;
     let mut relative_mode = false;
+    let mut in_support = false;
 
     for line in &lines[range] {
         let trimmed = line.trim();
+        if exclude_support {
+            if crate::gcode::is_support_material_feature(trimmed) {
+                in_support = true;
+                continue;
+            }
+            if crate::gcode::has_slicer_comment_prefix(trimmed, "FEATURE:") {
+                in_support = false;
+            }
+            if in_support {
+                continue;
+            }
+        }
         if trimmed == "G90" {
             relative_mode = false;
             continue;
@@ -305,4 +374,56 @@ pub fn segment_objects(lines: &[String]) -> Vec<PlateSegment> {
             },
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn l(s: &str) -> String {
+        s.to_string()
+    }
+
+    /// 模型盒/模型质心排除 `FEATURE: Support*` 的挤出；没有支撑特征时与整盘口径同值。
+    #[test]
+    fn model_bbox_and_centroid_exclude_support_features() {
+        let lines: Vec<String> = vec![
+            l("G90"),
+            l("; FEATURE: Support interface"),
+            l("G1 X10.0 Y10.0 E0.5"),
+            l("G1 X20.0 Y10.0 E0.8"),
+            l("; FEATURE: Outer wall"),
+            l("G1 X100.0 Y50.0 E1.2"),
+            l("G1 X120.0 Y60.0 E1.6"),
+        ];
+        let all = compute_bbox(&lines).unwrap();
+        assert_eq!(
+            (all.x_min, all.x_max, all.y_min, all.y_max),
+            (10.0, 120.0, 10.0, 60.0)
+        );
+        let model = compute_model_bbox(&lines).unwrap();
+        assert_eq!(
+            (model.x_min, model.x_max, model.y_min, model.y_max),
+            (100.0, 120.0, 50.0, 60.0)
+        );
+        let c_all = compute_extrusion_centroid(&lines).unwrap();
+        let c_model = compute_model_extrusion_centroid(&lines).unwrap();
+        assert!((c_model.0 - c_all.0).abs() > 1e-6, "模型质心应排除支撑");
+
+        /* 没有支撑特征 ⇒ 同值（旧校准板不受影响） */
+        let plain: Vec<String> = vec![
+            l("G90"),
+            l("; FEATURE: Outer wall"),
+            l("G1 X100.0 Y50.0 E0.5"),
+            l("G1 X120.0 Y60.0 E0.8"),
+        ];
+        assert_eq!(
+            compute_model_bbox(&plain).unwrap(),
+            compute_bbox(&plain).unwrap()
+        );
+        assert_eq!(
+            compute_model_extrusion_centroid(&plain).unwrap(),
+            compute_extrusion_centroid(&plain).unwrap()
+        );
+    }
 }
