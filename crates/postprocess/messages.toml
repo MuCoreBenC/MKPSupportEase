@@ -4437,10 +4437,10 @@ text_zh_tw = "校準模型（多合一）"
 text_ja = "キャリブレーションモデル（オールインワン）"
 
 ["ui.ipc.calib_models.combined.desc"]
-text = "一个文件装下 Z、XY 与 EASE 校准板；切哪一盘就按那一盘校准"
-text_en = "One file holds the Z, XY and EASE calibration plates — each plate runs its own calibration"
-text_zh_tw = "一個檔案裝下 Z、XY 與 EASE 校準板；切哪一盤就按那一盤校準"
-text_ja = "Z・XY・EASE のキャリブレーション板を 1 ファイルに収録。切ったプレートごとにその校正を実行します"
+text = "一个文件装下 Z、XY、EASE 与大范围 Z 校准板；切哪一盘就按那一盘校准"
+text_en = "One file holds the Z, XY, EASE and wide-range Z calibration plates — each plate runs its own calibration"
+text_zh_tw = "一個檔案裝下 Z、XY、EASE 與大範圍 Z 校準板；切哪一盤就按那一盤校準"
+text_ja = "Z・XY・EASE・広範囲 Z のキャリブレーション板を 1 ファイルに収録。切ったプレートごとにその校正を実行します"
 
 ["ui.ipc.calib_models.z.name"]
 text = "Z 轴校准"

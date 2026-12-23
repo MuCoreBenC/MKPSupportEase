@@ -725,6 +725,25 @@ export interface ReportDebugFacts {
   testUnmount: boolean
 }
 
+/** 一组笔偏移 X/Y/Z（mm）：报告页“涂胶”组与上一次同预设记录对比用 */
+export interface ReportOffsets {
+  x: number
+  y: number
+  z: number
+}
+
+/**
+ * 涂胶 Z 下限保护事实（`_meta.json` 的 `detail.zClamp`，2026-12-24）。
+ * 只统计涂胶/校准块里目标 Z < 0.1mm 被钳制到 0.1mm 的行；正常模型打印行不受影响。
+ */
+export interface ReportZClampFacts {
+  floorMm: number
+  clampedLines: number
+  lowestBeforeMm?: number | null
+  lowestAfterMm?: number | null
+  valuesBeforeMm?: number[] | null
+}
+
 export interface ReportCalibrationFacts {
   /** `origin.txt` 的原值（可能是 `.stl`，也可能为空） */
   originPath: string | null
@@ -963,6 +982,13 @@ export interface ReportDetail {
    * 普通那一趟不写这一格、旧记录也没有 ⇒ `null` ⇒ 整组不摆。
    */
   debug?: ReportDebugFacts | null
+  /** 涂胶 Z 下限钳制事实（`detail.zClamp`，2026-12-24）；旧记录缺键 ⇒ `null` 不摆 */
+  zClamp?: ReportZClampFacts | null
+  /**
+   * 上一次后处理（同一份预设）的笔偏移 X/Y/Z（2026-12-24）。
+   * 仅当紧邻的上一次记录用同一预设时后端才给；换了预设或没有上一条 ⇒ `null`。
+   */
+  previousOffsets?: ReportOffsets | null
   /**
    * **参数快照**（2026-10-21，`_meta.json` 的 `detail.snapshot`）。
    *

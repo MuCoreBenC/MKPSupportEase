@@ -663,6 +663,16 @@ function firstDetail(summary: ReportSummary, r: FixtureRow): ReportDetail {
       primeTriggerLayers: 30,
       primeTotalLength: 102.4131416821871,
     },
+    /* 2026-12-24 涂胶 Z 下限保护演示：Z 被钳到 0.1mm 的几格 */
+    zClamp: {
+      floorMm: 0.1,
+      clampedLines: 6,
+      lowestBeforeMm: -0.5,
+      lowestAfterMm: 0.1,
+      valuesBeforeMm: [-0.5, -0.4, -0.3, -0.2, -0.1, 0.0],
+    },
+    /* 上一次同预设后处理的笔偏移：这次 Z 从 3.6 → 4，页面标绿 +（上一次 3.6 mm） */
+    previousOffsets: { x: -0.9, y: 23, z: 3.6 },
     tower: {
       towerLayers: 38,
       towerHeight: 6.46,
@@ -832,6 +842,18 @@ function genericDetail(summary: ReportSummary, r: FixtureRow): ReportDetail {
     modelMap: r.ok ? MOCK_MODEL_MAP : null,
     /* 参数快照：成功那几趟有（失败记录照真机不写这一格） */
     snapshot: r.ok ? mockSnapshot() : null,
+    /* 涂胶 Z 下限保护：新记录才有（未触发也给未触发提示），旧记录缺键不摆 */
+    zClamp: r.ok
+      ? {
+          floorMm: 0.1,
+          clampedLines: 0,
+          lowestBeforeMm: null,
+          lowestAfterMm: null,
+          valuesBeforeMm: [],
+        }
+      : null,
+    /* 上一次同预设后处理的笔偏移：同值 ⇒ 不高亮、不给括号 */
+    previousOffsets: r.ok ? { x: -0.9, y: 23, z: 4 } : null,
     /* 无稀疏层演示（2026-12-23）：这几行挂上压缩塔记录，报告页能直接翻到新分组与三视角图 */
     ...(r.compact !== undefined ? compactOf(r.compact) : {}),
     warnings: [],

@@ -564,6 +564,10 @@ pub struct Detail {
     /// 写明「本次是调试模式」以及用了哪几个位置与速度。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub debug: Option<DebugFacts>,
+    /// **涂胶 Z 下限钳制事实**（`detail.zClamp`，2026-12-24）：只统计涂胶/校准块里
+    /// 低于 0.1mm 被钳到 0.1mm 的行，不影响模型正常打印。旧记录没有这个键 ⇒ 不摆。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub z_clamp: Option<postprocess::pipeline::zclamp::ZClampFacts>,
 }
 
 /// 调试那一趟的参数（见 [`Detail::debug`]）。
@@ -2243,6 +2247,7 @@ mod tests {
                 slicer: Some(facts.slicer()),
                 calibration: None,
                 snapshot: None,
+                z_clamp: None,
             },
         };
         let v = serde_json::to_value(&meta).unwrap();
@@ -2500,6 +2505,7 @@ mod tests {
                 slicer: None,
                 calibration: None,
                 snapshot: None,
+                z_clamp: None,
             },
         };
         write_meta(&paths, &meta).expect("写记录");

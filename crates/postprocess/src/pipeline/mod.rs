@@ -38,6 +38,7 @@ pub mod debug;
 pub mod hooks;
 pub(crate) mod origin;
 pub mod progress;
+pub mod zclamp;
 
 pub use progress::{
     NoProgress, ProgressEvent, ProgressSink, STEPS, Step, StepPhaseTiming, StepTiming,
@@ -210,6 +211,8 @@ pub struct ProcessResult {
     /// 非校准件那一趟恒为空。管线自己不消费它 —— 它是给执行记录的证据：
     /// 原来这些值在 `resolve_profile` 之后就被消费掉了，成功那趟一个字都不出门。
     pub calibration_receipt: Vec<crate::postproc::calibration::CalibrationReceipt>,
+    /// 涂胶 Z 下限（0.1mm）钳制统计（2026-12-24）。
+    pub z_clamp: zclamp::ZClampFacts,
     /// 涂胶高度判定诊断（请求带 `trace` 时才有；`None` = 本次未采集）。
     pub glue_diag: Option<crate::postproc::pass1::glue_trace::GlueDiagDoc>,
     /// 无稀疏层这一趟的记录（开关关着为 `None`；旧字段兼容保留）。
@@ -1038,6 +1041,11 @@ fn run(
         );
     }
 
+    // 涂胶 Z 下限保护（2026-12-24）：只处理 Generated（校准块/预涂胶等）与
+    // `;MKP_BEGIN paint` 普通涂胶块里的 Z；切片器模型打印行一律不碰。
+    // 放在 finalize 之前：收尾统计与落盘行一致，钳制日志/事实随结果出门。
+    let (mut out_lines, z_clamp) = crate::pipeline::zclamp::apply_z_floor(out_lines);
+
     // MKP 标记协议 v1 收尾：ev 按落盘行序重编号 + 文件头 ;MKP_INFO + 文件尾 ;MKP_STATS，
     // 同时把层数声明改成与成品内容一致。
     // 必须是最后一道行变换 —— STATS 数的就是落盘的那份，STATS_MATCH 靠这个成立。
@@ -1183,6 +1191,7 @@ fn run(
         actions,
         header_facts: header,
         calibration_receipt: calib_receipts,
+        z_clamp,
         glue_diag,
         no_sparse_tower,
         tower_txn,

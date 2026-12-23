@@ -286,10 +286,11 @@ calibration = 'ZOffset'
 # （`calib_models::decide_calibration`）。所以两块板的 footprint 必须与
 # `presets/calibration_models.toml` 里的档位对得上 —— 改模型要两边一起改。
 # 2026-12-23：加入 EASE 校准板，成为**多合一**（XY + Z + EASE 三盘各一块）。
+# 2026-12-24：再加入 EASE2 大范围 Z 偏移校准板（四盘各一块）。
 [[assets]]
 id = 'calibration-combined'
 type = 'model'
-name = '校准模型（多合一 · Z + XY + EASE）'
+name = '校准模型（多合一 · Z + XY + EASE + 大范围 Z）'
 path = 'models/Calibration_Combined.3mf'
 calibration = 'Combined'
 

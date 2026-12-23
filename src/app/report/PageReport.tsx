@@ -115,6 +115,8 @@ import type {
   ReportIroningFacts,
   ReportCalibrationFacts,
   ReportDebugFacts,
+  ReportOffsets,
+  ReportZClampFacts,
   ReportSlicerFacts,
   ReportTowerFacts,
   ReportSlicerTowerFacts,
@@ -138,6 +140,7 @@ import { REVEAL_LABEL_KEY } from '../../hooks/usePlatform'
 import ExportModal from './ExportModal'
 import PostProcessModal from '../postprocess/PostProcessModal'
 import CollisionMap from './CollisionMap'
+import { offsetChanged } from './offsetCompare'
 import BoundaryPlate from './BoundaryPlate'
 import CalibrationPlate from './CalibrationPlate'
 import { boundaryNumbering, moveDistanceMm } from './boundaryNumbering'
@@ -604,13 +607,19 @@ function stepName(tr: Tr, id: string | undefined, i: number): string {
   return key === undefined ? id : tr(key)
 }
 
+/**
+ * 格子值：普通字符串，或“相较上一次变了”里带括号旧值的那一档（2026-12-24）。
+ * 例如笔偏移 Z 4.5 mm（上一次 4.1 mm）：前段绿色、括号白色。
+ */
+type CellValue = string | { text: string; previous: string }
+
 /** 详情里的一组（页签的一项） */
 interface Group {
   id: string
   title: string
   /** 组名后面那句摘要（横线上跟在标题后） */
   sum: string
-  cells: [string, string][]
+  cells: [string, CellValue][]
   /** 组标题行右端那颗动作（目前只有「调试」用它带「写回预设」） */
   action?: ReactNode
   /**
@@ -620,7 +629,7 @@ interface Group {
    * 「切片软件擦料塔」，标题仍然只有一个。给了这一格就按小节渲染，
    * `cells` 留作兜底（旧渲染路径 / 摘要仍读它）。
    */
-  sections?: { title: string; cells: [string, string][] }[]
+  sections?: { title: string; cells: [string, CellValue][] }[]
   /**
    * **一段一段的正文**（2026-11-09）。只给「警告」用。
    *
@@ -788,9 +797,32 @@ function slicerEstimateSeconds(original: string | undefined): number | null {
   return Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0)
 }
 
+/**
+ * 笔偏移对比格（2026-12-24）：相较紧邻的上一次后处理（同预设）变了 ⇒ 绿色新值
+ * + 白色括号旧值；没变 / 没有上一条（换过预设）⇒ 就现在这样纯文本。
+ */
+function offsetCell(
+  tr: Tr,
+  current: number | undefined,
+  previous: number | undefined,
+): CellValue {
+  const curText = mmText(current) ?? '—'
+  if (!offsetChanged(current, previous)) {
+    return curText
+  }
+  return {
+    text: curText,
+    previous: tr('report.glue.prevValue', { value: mmText(previous) ?? '—' }),
+  }
+}
+
 /** 涂胶组（键与 `detail.glue` 同名；全格都空就整组不摆） */
-function glueGroup(tr: Tr, glue: ReportGlueFacts): Group | null {
-  const cells: [string, string][] = [
+function glueGroup(
+  tr: Tr,
+  glue: ReportGlueFacts,
+  previousOffsets?: ReportOffsets | null,
+): Group | null {
+  const cells: [string, CellValue][] = [
     [tr('report.glue.total'), mmText(glue.glueTotalLength) ?? '—'],
     [
       tr('report.glue.switches'),
@@ -805,10 +837,11 @@ function glueGroup(tr: Tr, glue: ReportGlueFacts): Group | null {
         : tr('report.glue.unit.passes', { n: fmtNum(glue.gluePassCount) }),
     ],
     [tr('report.glue.speed'), numCell(glue.glueSpeed, ' mm/s')],
-    /* 笔偏移拆 X / Y / Z 三行：逗号串在一格里，三个数谁是谁看不出来 */
-    [tr('report.glue.offsetX'), mmText(glue.penOffsetX) ?? '—'],
-    [tr('report.glue.offsetY'), mmText(glue.penOffsetY) ?? '—'],
-    [tr('report.glue.offsetZ'), mmText(glue.penOffsetZ) ?? '—'],
+    /* 笔偏移拆 X / Y / Z 三行：逗号串在一格里，三个数谁是谁看不出来。
+       2026-12-24：与上一次同预设后处理比较，变了绿字 +（上一次 x mm） */
+    [tr('report.glue.offsetX'), offsetCell(tr, glue.penOffsetX, previousOffsets?.x)],
+    [tr('report.glue.offsetY'), offsetCell(tr, glue.penOffsetY, previousOffsets?.y)],
+    [tr('report.glue.offsetZ'), offsetCell(tr, glue.penOffsetZ, previousOffsets?.z)],
     [
       tr('report.glue.liftHeight'),
       glue.glueZLiftHeight === undefined
@@ -1212,9 +1245,55 @@ function debugGroup(tr: Tr, d: ReportDebugFacts, onWrite: () => void): Group | n
   }
 }
 
+/**
+ * 涂胶 Z 下限保护组（2026-12-24）：只统计涂胶/校准块里被钳到 0.1mm 的行，
+ * 模型正常打印不受影响。旧记录没有 `zClamp` ⇒ 整组不摆。
+ */
+function zClampGroup(tr: Tr, z: ReportZClampFacts): Group | null {
+  const floor = `${fmtNum(z.floorMm)} mm`
+  const clamped = z.clampedLines ?? 0
+  const cells: [string, CellValue][] = [
+    [tr('report.zClamp.floor'), floor],
+    [
+      tr('report.zClamp.count'),
+      clamped > 0
+        ? tr('report.zClamp.lines', { n: fmtNum(clamped) })
+        : tr('report.zClamp.none'),
+    ],
+  ]
+  if (clamped > 0) {
+    const before = z.lowestBeforeMm
+    const after = z.lowestAfterMm ?? z.floorMm
+    if (typeof before === 'number' && Number.isFinite(before)) {
+      cells.push([
+        tr('report.zClamp.lowest'),
+        `${fmtNum(before)} mm → ${fmtNum(after)} mm`,
+      ])
+    }
+    const vals = (z.valuesBeforeMm ?? []).filter((v) => Number.isFinite(v))
+    if (vals.length > 0) {
+      cells.push([
+        tr('report.zClamp.values'),
+        tr('report.zClamp.valuesText', {
+          list: vals.map((v) => `${fmtNum(v)} mm`).join(' / '),
+        }),
+      ])
+    }
+  }
+  return {
+    id: 'zClamp',
+    title: tr('report.zClamp.title'),
+    sum:
+      clamped > 0
+        ? tr('report.zClamp.sumHit', { n: fmtNum(clamped) })
+        : tr('report.zClamp.sumNone'),
+    cells,
+  }
+}
+
 /** 一组里所有格子的值都是「—」就别摆这一组（成功/失败两种情况字段不一样多） */
-function hasAnyValue(cells: [string, string][]): boolean {
-  return cells.some(([, v]) => v !== '—')
+function hasAnyValue(cells: [string, CellValue][]): boolean {
+  return cells.some(([, v]) => (typeof v === 'string' ? v !== '—' : true))
 }
 
 /**
@@ -1403,7 +1482,7 @@ function buildGroups(
 
   /* 涂胶 / 擦料塔 / 切片工艺：旧记录没有这些分包 ⇒ 整组不摆（不编占位值） */
   if (detail.glue !== undefined && detail.glue !== null) {
-    const g = glueGroup(tr, detail.glue)
+    const g = glueGroup(tr, detail.glue, detail.previousOffsets ?? null)
     if (g !== null) groups.push(g)
   }
   /* 支撑面熨烫：判据的事后事实（块 / 剔除 / 最大一块 / 路径层数）；涂胶诊断摘要也并在这组里。
@@ -1438,6 +1517,12 @@ function buildGroups(
   /* 校准件身份证据链：普通模型那一趟后端不写这一格 ⇒ 整组不摆（旧记录同理） */
   if (detail.calibration != null) {
     const g = calibrationGroup(tr, detail.calibration)
+    if (g !== null) groups.push(g)
+  }
+
+  /* 涂胶 Z 下限保护：新记录才有 `zClamp`，旧记录缺键 ⇒ 整组不摆 */
+  if (detail.zClamp != null) {
+    const g = zClampGroup(tr, detail.zClamp)
     if (g !== null) groups.push(g)
   }
 
@@ -3203,7 +3288,14 @@ export default function PageReport({
                                                     : undefined
                                               }
                                             >
-                                              {v}
+                                              {typeof v === 'string' ? (
+                                                v
+                                              ) : (
+                                                <>
+                                                  <span className={s.offsetChanged}>{v.text}</span>
+                                                  <span className={s.offsetPrev}>{v.previous}</span>
+                                                </>
+                                              )}
                                               {act !== undefined && (
                                                 <button
                                                   type="button"
@@ -3269,12 +3361,23 @@ export default function PageReport({
                                         : fallback != null
                                           ? [fallback]
                                           : []
-                                    if (all.length === 0) return null
+                                    /* 强制普通打印的校准件（2026-12-24）：没有 measured 但
+                                       modelMap 有模型几何 ⇒ 仍画热床与轮廓兜底 */
+                                    const mm = detail.modelMap
+                                    const hasGeometry =
+                                      mm != null &&
+                                      ((mm.modelOutlines?.length ?? 0) > 0 ||
+                                        (mm.modelPolygons?.length ?? 0) > 0 ||
+                                        (mm.modelBoxes?.length ?? 0) > 0)
+                                    const showPlate =
+                                      all.length > 0 ||
+                                      (detail.calibration != null && hasGeometry)
+                                    if (!showPlate) return null
                                     return (
                                       <div className={s.plate}>
                                         <CalibrationPlate
                                           measured={all}
-                                          modelMap={detail.modelMap ?? null}
+                                          modelMap={mm ?? null}
                                           machineType={detail.summary.machineType}
                                         />
                                       </div>

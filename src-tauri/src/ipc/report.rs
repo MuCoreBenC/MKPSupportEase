@@ -101,6 +101,15 @@ pub struct ReportSummary {
     pub warning_count: usize,
 }
 
+/// 一组笔偏移（X/Y/Z，mm）；报告页拿本次与上一次对比是否改过。
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportOffsets {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+}
+
 /// 一条执行记录的详情（展开那一屏）。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -170,6 +179,13 @@ pub struct ReportDetail {
     pub snapshot: Option<serde_json::Value>,
     /// **调试那一趟**（`detail.debug`，2026-11-11）。普通记录 `null` ⇒ 页面整组不摆。
     pub debug: Option<serde_json::Value>,
+    /// **涂胶 Z 下限钳制事实**（`detail.zClamp`，2026-12-24）：只统计涂胶/校准块里
+    /// 低于 0.1mm 被钳到 0.1mm 的行，不影响模型正常打印。旧记录缺键 ⇒ `None`。
+    pub z_clamp: Option<serde_json::Value>,
+    /// **上一次后处理（同一预设）的笔偏移 X/Y/Z**（2026-12-24）：只和紧邻的上一次
+    /// 后处理记录比较；如果中间换了预设（上一次记录不是这份预设），视为新预设的
+    /// 第一次记录 —— 这里就是 `None`，页面不标绿色也不给括号。
+    pub previous_offsets: Option<ReportOffsets>,
     /// **挪塔记录**（`_meta.json` 顶层 `relocation`，2026-10-18）——
     /// 用户选了什么 / 从哪挪到哪 / 挪了多少 / 复检过没过。别的记录一律 `null`。
     pub relocation: Option<serde_json::Value>,
@@ -368,7 +384,8 @@ pub fn get_report_detail(app: AppHandle, id: String) -> Result<ReportDetail, App
             AppError::corrupted(messages::text("ui.ipc.report.133", &[])).with_detail(e.to_string())
         })?;
         let summary = summarize(&path, &id, &day);
-        Ok(detail_of(summary, &meta))
+        let previous = previous_offsets_for(&dir, &id, &meta);
+        Ok(detail_of(summary, &meta, previous))
     })
 }
 
@@ -528,7 +545,117 @@ fn kernel_fact_in(meta: &serde_json::Value) -> Option<serde_json::Value> {
     Some(serde_json::json!({ "commit": commit, "builtAt": built_at }))
 }
 
-fn detail_of(summary: ReportSummary, meta: &serde_json::Value) -> ReportDetail {
+/// 一条记录里“这一次的笔偏移 X/Y/Z”（从 `detail.glue.penOffsetX/Y/Z` 取）。
+fn glue_offsets_of(meta: &serde_json::Value) -> Option<ReportOffsets> {
+    let g = meta.get("detail")?.get("glue")?;
+    let x = g.get("penOffsetX")?.as_f64()?;
+    let y = g.get("penOffsetY")?.as_f64()?;
+    let z = g.get("penOffsetZ")?.as_f64()?;
+    if x.is_finite() && y.is_finite() && z.is_finite() {
+        Some(ReportOffsets { x, y, z })
+    } else {
+        None
+    }
+}
+
+/// 记录所用预设的身份键：优先 `presetPath`（同一份预设文件改了偏移路径不变），
+/// 路径为空时退回 `presetName`。Windows 路径统一小写/斜杠再比。
+fn preset_key_of(meta: &serde_json::Value) -> Option<String> {
+    let path = meta
+        .get("presetPath")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(p) = path {
+        return Some(p.replace('\\', "/").to_lowercase());
+    }
+    meta.get("presetName")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_lowercase())
+}
+
+fn started_at_of(meta: &serde_json::Value) -> String {
+    meta.get("startedAt")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string()
+}
+
+/// 找“紧邻的上一次后处理”的笔偏移：
+///
+/// - 在整棵历史树里找 `startedAt`（同秒按 id）早于当前、且带偏移事实的最近一条；
+/// - 只有那一条与当前记录用的是**同一份预设**才返回；换了预设 ⇒ 当前视为该预设的
+///   第一次记录，返回 `None`（页面不高亮、不给括号）。
+fn previous_offsets_for(
+    dir: &std::path::Path,
+    current_id: &str,
+    current_meta: &serde_json::Value,
+) -> Option<ReportOffsets> {
+    let current_key = preset_key_of(current_meta)?;
+    glue_offsets_of(current_meta)?;
+    let current_started = started_at_of(current_meta);
+
+    let mut best: Option<(String, String, ReportOffsets, String)> = None;
+    let days = std::fs::read_dir(dir).ok()?;
+    for day in days.flatten() {
+        if !day.path().is_dir() {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(day.path()) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            let Some(id) = name.strip_suffix("_meta.json") else {
+                continue;
+            };
+            if id == current_id {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            let Ok(meta) = serde_json::from_str::<serde_json::Value>(&text) else {
+                continue;
+            };
+            let Some(offsets) = glue_offsets_of(&meta) else {
+                continue;
+            };
+            let Some(key) = preset_key_of(&meta) else {
+                continue;
+            };
+            let started = started_at_of(&meta);
+            let earlier =
+                started < current_started || (started == current_started && id < current_id);
+            if !earlier {
+                continue;
+            }
+            let is_newer = match &best {
+                None => true,
+                Some((bs, bid, _, _)) => (&started, id) > (bs, bid),
+            };
+            if is_newer {
+                best = Some((started, id.to_string(), offsets, key));
+            }
+        }
+    }
+    let (_, _, offsets, key) = best?;
+    if key != current_key {
+        return None;
+    }
+    Some(offsets)
+}
+
+fn detail_of(
+    summary: ReportSummary,
+    meta: &serde_json::Value,
+    previous_offsets: Option<ReportOffsets>,
+) -> ReportDetail {
     let detail = meta.get("detail");
     let str_at = |key: &str| {
         meta.get(key)
@@ -559,6 +686,8 @@ fn detail_of(summary: ReportSummary, meta: &serde_json::Value) -> ReportDetail {
         slicer: detail.and_then(|d| d.get("slicer")).cloned(),
         snapshot: detail.and_then(|d| d.get("snapshot")).cloned(),
         debug: detail.and_then(|d| d.get("debug")).cloned(),
+        z_clamp: detail.and_then(|d| d.get("zClamp")).cloned(),
+        previous_offsets,
         pipeline: meta
             .get("pipeline")
             .and_then(|v| v.as_array())
@@ -1552,7 +1681,7 @@ mod tests {
                 "slicer": {"machinePresetName": "Bambu Lab A1 mini 0.4 nozzle"}
             }
         });
-        let d = detail_of(summary.clone(), &meta);
+        let d = detail_of(summary.clone(), &meta, None);
         assert_eq!(d.estimated_print_seconds, Some(2952.9109519850203));
         assert_eq!(d.glue.unwrap()["glueTotalLength"], 9350.845588078173);
         assert_eq!(d.tower.unwrap()["towerLayers"], 536);
@@ -1575,7 +1704,7 @@ mod tests {
 
         // 旧记录（没有这些键）：全是 None，不 panic —— 报告页整组不摆
         let old = serde_json::json!({"detail": {"stats": {}}});
-        let d = detail_of(summary, &old);
+        let d = detail_of(summary, &old, None);
         assert!(d.glue.is_none() && d.tower.is_none() && d.slicer.is_none());
         assert!(d.diagnostics.is_none(), "旧记录没有 diagnostics 摘要");
         assert!(d.calibration.is_none(), "普通模型 / 旧记录没有这一格");
@@ -1610,14 +1739,14 @@ mod tests {
                 }]
             }
         });
-        let d = detail_of(summary.clone(), &meta);
+        let d = detail_of(summary.clone(), &meta, None);
         let b = d.boundary.expect("越界几何要带出来");
         assert_eq!(b["limit"]["yMax"], 180.0);
         assert_eq!(b["pieces"][0]["bbox"]["yMax"], 189.0);
         assert_eq!(b["pieces"][0]["shift"][1], -9.0);
 
         /* 旧记录 / 别的失败：这一格是 `null` ⇒ 报告页不摆图 */
-        let d = detail_of(summary, &serde_json::json!({"error": "x"}));
+        let d = detail_of(summary, &serde_json::json!({"error": "x"}), None);
         assert!(d.boundary.is_none());
     }
 
@@ -2165,5 +2294,83 @@ mod tests {
 
         let err = reveal_path_in(&meta, &day, id, "shell").unwrap_err();
         assert_eq!(err.code, crate::error::ErrorCode::InvalidArgument);
+    }
+
+    /// 偏移对比（2026-12-24）：只跟紧邻的上一次后处理比，且只在同一份预设内。
+    /// 换了预设后的第一次记录不标变化；同预设改过偏移才给上一次值。
+    #[test]
+    fn previous_offsets_compare_only_the_immediate_previous_run_of_the_same_preset() {
+        let root = tempfile::tempdir().unwrap();
+        let day = root.path().join("2026-12-24");
+        std::fs::create_dir_all(&day).unwrap();
+        let write = |id: &str, started: &str, preset: &str, z: f64| {
+            let meta = serde_json::json!({
+                "schemaVersion": 2,
+                "startedAt": started,
+                "presetPath": preset,
+                "presetName": preset.rsplit('/').next().unwrap(),
+                "error": null,
+                "detail": { "glue": { "penOffsetX": 0.0, "penOffsetY": 0.0, "penOffsetZ": z } }
+            });
+            std::fs::write(day.join(format!("{id}_meta.json")), meta.to_string()).unwrap();
+        };
+        write(
+            "r1_20261224_010000",
+            "2026-12-24 01:00:00",
+            "C:/p/A.toml",
+            4.1,
+        );
+        write(
+            "r2_20261224_010500",
+            "2026-12-24 01:05:00",
+            "C:/p/A.toml",
+            4.5,
+        );
+        write(
+            "r3_20261224_011000",
+            "2026-12-24 01:10:00",
+            "C:/p/B.toml",
+            4.0,
+        );
+        write(
+            "r4_20261224_011500",
+            "2026-12-24 01:15:00",
+            "C:/p/A.toml",
+            4.5,
+        );
+
+        let read = |id: &str| -> serde_json::Value {
+            serde_json::from_str(
+                &std::fs::read_to_string(day.join(format!("{id}_meta.json"))).unwrap(),
+            )
+            .unwrap()
+        };
+        let r1 = read("r1_20261224_010000");
+        assert_eq!(
+            previous_offsets_for(root.path(), "r1_20261224_010000", &r1),
+            None,
+            "第一条没有上一次"
+        );
+        let r2 = read("r2_20261224_010500");
+        assert_eq!(
+            previous_offsets_for(root.path(), "r2_20261224_010500", &r2),
+            Some(ReportOffsets {
+                x: 0.0,
+                y: 0.0,
+                z: 4.1
+            })
+        );
+        let r3 = read("r3_20261224_011000");
+        assert_eq!(
+            previous_offsets_for(root.path(), "r3_20261224_011000", &r3),
+            None,
+            "换了预设 ⇒ 新的第一次，不给括号"
+        );
+        let r4 = read("r4_20261224_011500");
+        assert_eq!(
+            previous_offsets_for(root.path(), "r4_20261224_011500", &r4),
+            None,
+            "紧邻上一次是别的预设 ⇒ 当前视为这份预设的第一次"
+        );
     }
 }

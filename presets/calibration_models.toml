@@ -108,11 +108,59 @@ footprintW = 126.6
 footprintH = 16.0
 tolerance = 0.5
 datumX = -0.271 # 沿用 zoffset（模型 bbox 左下角起算，图案落在上层板范围内）
+# ★ 作者要自己改旧模型涂胶上下位置：改这一格 —— 数值增大 = 涂胶整体上移，减小 = 下移（mm）。
+#   涂胶笔画自身在 10×10 格内有 0.417 的内缩（`Z_OFFSET_SING_LINES`），这里填的是格原点。
 datumY = 3.255
 squareSpacing = 11.0
 squareCount = 11
 insertBeforeZ = 0.4
 noDwell = true
+
+[models.centroid]
+dxSign = 1
+dySign = 0
+minRatio = 0.01
+square = false
+
+[[models]]
+id = 'zoffset-ease2'
+mode = ['ZOffset']
+asset = 'calibration-combined'
+# 2026-12-24 新增第 4 盘「大范围 Z 偏移校准」（EASE2，20 格）：
+# 模型 10 列 × 2 排 = 20 个方块；上排左→右标签 +1.1,+1.0,...,+0.2，
+# 下排左→右 +0.1,0.0,-0.1,...,-0.8（逐格 -0.1，共 20 格）。
+# 外形：底板+右侧块几何 116.24×24.0，按 EASE1 同一内缩口径（W-0.64 / H-0.48）
+# 估算切片实测约 115.6×23.52；与 EASE1（126.6×16.0）高度差大不会串档。
+# 首次真机切片后如实际包围盒有零点几毫米偏差，调 footprintW/footprintH 即可。
+# 流程同 EASE1：先打底板/支撑到 0.4 → 原地插入涂胶校准（每格高度由 offsets 决定）
+# → 收笔续打上层。
+footprintW = 115.6
+footprintH = 23.5
+tolerance = 0.5
+insertBeforeZ = 0.4
+noDwell = true
+
+# 涂胶参数（全部可调；坐标单位 mm，原点 = 模型包围盒左下角，+X 向右、+Y 向上）：
+#   squareW/squareH = 单个涂胶方块的宽/高（内部按旧 9.166 模板等比缩放成斜向蛇形填充）
+#   shiftX/shiftY   = 所有排整体平移；shiftY 正值 = 整体上移（默认 0.5，让上边缘露出一点）
+#   rows[].x/y      = 该排第一个涂胶方块的左下角（未加 shift 前）
+#   rows[].spacing  = 同排相邻方块的 X 间距；count = 这一排方块数（= offsets 个数）
+#   rows[].offsets  = 逐格高度偏移值（直接对应模型标签；每格高度 =
+#                     insertBeforeZ + toolhead.z_offset + glue.z_offset + offset）
+# 想调方块大小改 squareW/squareH，想整体上下挪改 shiftY（或直接改某排 y），
+# 想调左右位置改 rows[].x / shiftX。
+[models.glue]
+squareW = 9.166
+squareH = 9.166
+shiftX = 0.0
+shiftY = 0.5
+
+rows = [
+    # 上排 10 格：+1.1 → +0.2（逐格 -0.1）
+    { x = 0.32, y = 12.63, spacing = 11.0, count = 10, offsets = [1.1, 1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2] },
+    # 下排 10 格：+0.1 → -0.8（逐格 -0.1）
+    { x = 0.32, y = 1.80, spacing = 11.0, count = 10, offsets = [0.1, 0.0, -0.1, -0.2, -0.3, -0.4, -0.5, -0.6, -0.7, -0.8] },
+]
 
 [models.centroid]
 dxSign = 1

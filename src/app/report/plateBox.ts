@@ -37,6 +37,50 @@ export function outlineBounds(outlines: [number, number][][]): OutlineBounds | n
 }
 
 /**
+ * 没有实测包围盒时（校准件强制普通打印 / 失败 / 旧记录，2026-12-24），
+ * 从模型几何（`modelBoxes` → `modelOutlines` → `modelPolygons`）兜底求外框，
+ * 让报告页仍能画出热床与模型轮廓；都没有才返回 `null`。
+ */
+export function fallbackModelBox(
+  modelMap:
+    | {
+        modelBoxes?: readonly {
+          xMin?: number
+          xMax?: number
+          yMin?: number
+          yMax?: number
+        }[]
+        modelOutlines?: [number, number][][]
+        modelPolygons?: [number, number][][]
+      }
+    | null
+    | undefined,
+): OutlineBounds | null {
+  const boxes = modelMap?.modelBoxes ?? []
+  for (const b of boxes) {
+    if (
+      typeof b.xMin === 'number' &&
+      typeof b.xMax === 'number' &&
+      typeof b.yMin === 'number' &&
+      typeof b.yMax === 'number' &&
+      b.xMax > b.xMin &&
+      b.yMax > b.yMin
+    ) {
+      return { xMin: b.xMin, xMax: b.xMax, yMin: b.yMin, yMax: b.yMax }
+    }
+  }
+  const polys =
+    (modelMap?.modelOutlines?.length ?? 0) > 0
+      ? modelMap!.modelOutlines!
+      : (modelMap?.modelPolygons ?? [])
+  const bounds = outlineBounds(polys)
+  if (bounds === null || bounds.xMax <= bounds.xMin || bounds.yMax <= bounds.yMin) {
+    return null
+  }
+  return bounds
+}
+
+/**
  * 这一圈实测包围盒还要不要画。
  *
  * - 没有轮廓（旧记录 / 空）⇒ 要画：那时框是图上唯一的几何；

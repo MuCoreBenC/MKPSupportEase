@@ -2174,6 +2174,7 @@ fn archive_success(
         snapshot: facts
             .snapshot()
             .map(|s| s.with_preset_sha256(preset_text.as_deref())),
+        z_clamp: Some(done.z_clamp.clone()),
         /* 调试那一趟的参数 —— 普通那趟是 `None`，这一格就缺键 */
         debug: done.debug.as_ref().map(|d| crate::archive::DebugFacts {
             wait_x: d.wait_x,
@@ -2566,6 +2567,7 @@ fn archive_failure(
             calibration: calibration_facts_failed(identity),
             /* 失败 / 取消没有 IR 终态 ⇒ 快照整组不摆（不编） */
             snapshot: None,
+            z_clamp: None,
         },
     };
     if let Err(e) = crate::archive::write_meta(paths, &meta) {

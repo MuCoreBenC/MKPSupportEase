@@ -9,7 +9,9 @@
 //! [`crate::postproc::calib_models`]。同一台机器换一块校准板 = 往那份表加一条。
 
 use crate::diag::PostprocError;
-use crate::gcode::{OffsetMode, filter_e_moves, format_float, format_speed, format_z};
+use crate::gcode::{
+    OffsetMode, filter_e_moves, format_e_value, format_float, format_speed, format_z,
+};
 use crate::ir::Ir;
 use crate::postproc::calib_models::{self, ModelProfile, ProfileMatch};
 use crate::postproc::calibration::CalibrationReceipt;
@@ -1189,7 +1191,14 @@ fn generate_z_offset_calibration_new(
         *r = CalibrationReceipt::with_profile(model_bbox, profile);
     }
     let expect = profile.centroid;
-    let (datum_x, datum_y, spacing, count) = z_pattern(profile)?;
+    /* 新式可参数化涂胶（EASE2）：多排、逐格高度由 offsets 决定；
+    旧档（无 glue）仍走 datumX/datumY + 单排 count 的老逻辑，输出逐字节不变。 */
+    let glue_cfg = profile.glue.as_ref();
+    let legacy_pattern = match glue_cfg {
+        None => Some(z_pattern(profile)?),
+        Some(_) => None,
+    };
+    let (datum_x, datum_y, spacing, count) = legacy_pattern.unwrap_or((0.0, 0.0, 0.0, 0));
 
     if centroid.valid {
         check_rotation_by_centroid(
@@ -1206,8 +1215,13 @@ fn generate_z_offset_calibration_new(
     }
 
     let sing_lines: Vec<&str> = Z_OFFSET_SING_LINES.to_vec();
-    let fr_calibe_x_start = model_bbox.x_min + datum_x;
-    let fr_calibe_y_start = model_bbox.y_min + datum_y;
+    let (fr_calibe_x_start, fr_calibe_y_start) = match glue_cfg {
+        Some(g) => (
+            model_bbox.x_min + g.shift_x + g.rows[0].x,
+            model_bbox.y_min + g.shift_y + g.rows[0].y,
+        ),
+        None => (model_bbox.x_min + datum_x, model_bbox.y_min + datum_y),
+    };
 
     let mut output: Vec<String> = Vec::new();
     output.push("; ZOffset Calibration".to_string());
@@ -1248,51 +1262,75 @@ fn generate_z_offset_calibration_new(
         }
     }
 
-    let mut z_accumulate = 0.5f64;
-    let mut offset_accumulate = 0.0f64;
+    if let Some(g) = glue_cfg {
+        let base_z = profile.insert_before_z.unwrap_or(0.4);
+        let path = scale_glue_template(g.square_w, g.square_h);
+        for row in &g.rows {
+            for ci in 0..row.count {
+                let cell_x = model_bbox.x_min + g.shift_x + row.x + ci as f64 * row.spacing;
+                let cell_y = model_bbox.y_min + g.shift_y + row.y;
+                let offset = row.offsets[ci];
+                let z_nozzle =
+                    round3(base_z + ir_data.toolhead.z_offset + ir_data.glue.z_offset + offset);
+                emit_parametric_glue_round(
+                    &mut output,
+                    ir_data,
+                    &path,
+                    cell_x,
+                    cell_y,
+                    z_nozzle,
+                    profile.no_dwell,
+                    z_dwell_ms,
+                )?;
+            }
+        }
+    } else {
+        let mut z_accumulate = 0.5f64;
+        let mut offset_accumulate = 0.0f64;
 
-    for _ in 0..count {
-        output.push(format!(
-            "G1 F{}",
-            format_speed(ir_data.machine.travel_speed * MM_PER_MINUTE)
-        ));
-        if sing_lines.len() > 1 {
-            output.push(process_gcode_offset(
-                sing_lines[1],
-                PathFact::glue_travel(PathOrigin::Calibration),
-                ir_data.toolhead.x_offset + offset_accumulate + fr_calibe_x_start,
-                ir_data.toolhead.y_offset + fr_calibe_y_start,
-                0.0,
-                OffsetMode::Calibration,
-                ir_data,
-            )?);
-        }
-        output.push(format!("G1 F{}", format_speed(ir_data.toolhead.max_speed)));
-        output.push(format!(
-            "G1 Z{}",
-            format_z(round3(
-                0.4 + ir_data.toolhead.z_offset + ir_data.glue.z_offset + z_accumulate
-            ))
-        ));
-        for sing_line in &sing_lines {
-            output.push(process_gcode_offset(
-                sing_line,
-                PathFact::glue_stroke(PathOrigin::Calibration),
-                ir_data.toolhead.x_offset + offset_accumulate + fr_calibe_x_start,
-                ir_data.toolhead.y_offset + fr_calibe_y_start,
-                0.0,
-                OffsetMode::Calibration,
-                ir_data,
-            )?);
-        }
-        z_accumulate -= 0.1;
-        offset_accumulate += spacing;
-        output.push(format!(
-            "G1 Z{}",
-            format_z(round3(ir_data.toolhead.z_offset + 6.0))
-        ));
-        if !profile.no_dwell {
-            output.push(format!("G4 P{z_dwell_ms}"));
+        for _ in 0..count {
+            output.push(format!(
+                "G1 F{}",
+                format_speed(ir_data.machine.travel_speed * MM_PER_MINUTE)
+            ));
+            if sing_lines.len() > 1 {
+                output.push(process_gcode_offset(
+                    sing_lines[1],
+                    PathFact::glue_travel(PathOrigin::Calibration),
+                    ir_data.toolhead.x_offset + offset_accumulate + fr_calibe_x_start,
+                    ir_data.toolhead.y_offset + fr_calibe_y_start,
+                    0.0,
+                    OffsetMode::Calibration,
+                    ir_data,
+                )?);
+            }
+            output.push(format!("G1 F{}", format_speed(ir_data.toolhead.max_speed)));
+            output.push(format!(
+                "G1 Z{}",
+                format_z(round3(
+                    0.4 + ir_data.toolhead.z_offset + ir_data.glue.z_offset + z_accumulate
+                ))
+            ));
+            for sing_line in &sing_lines {
+                output.push(process_gcode_offset(
+                    sing_line,
+                    PathFact::glue_stroke(PathOrigin::Calibration),
+                    ir_data.toolhead.x_offset + offset_accumulate + fr_calibe_x_start,
+                    ir_data.toolhead.y_offset + fr_calibe_y_start,
+                    0.0,
+                    OffsetMode::Calibration,
+                    ir_data,
+                )?);
+            }
+            z_accumulate -= 0.1;
+            offset_accumulate += spacing;
+            output.push(format!(
+                "G1 Z{}",
+                format_z(round3(ir_data.toolhead.z_offset + 6.0))
+            ));
+            if !profile.no_dwell {
+                output.push(format!("G4 P{z_dwell_ms}"));
+            }
         }
     }
 
@@ -1306,6 +1344,104 @@ fn generate_z_offset_calibration_new(
     }
 
     Ok(Some(output))
+}
+
+/// 旧 `Z_OFFSET_SING_LINES` 模板的坐标范围：x/y 都在 `[0.417, 9.583]`（边长 9.166）。
+const GLUE_TEMPLATE_ORIGIN: f64 = 0.417;
+const GLUE_TEMPLATE_SIZE: f64 = 9.166;
+
+/// 按目标方块尺寸等比缩放旧斜向蛇形模板：宽 `w`、高 `h` 的方块内铺满同风格涂胶路径。
+/// 坐标改成相对方块左下角（0..w / 0..h），E 值同步按比例缩放（默认尺寸时与原值一致）。
+fn scale_glue_template(w: f64, h: f64) -> Vec<String> {
+    let sx = w / GLUE_TEMPLATE_SIZE;
+    let sy = h / GLUE_TEMPLATE_SIZE;
+    let se = (sx + sy) / 2.0;
+    Z_OFFSET_SING_LINES
+        .iter()
+        .map(|line| {
+            let mut x = GLUE_TEMPLATE_ORIGIN;
+            let mut y = GLUE_TEMPLATE_ORIGIN;
+            let mut e: Option<f64> = None;
+            if let Some(rest) = line.strip_prefix("G1 ") {
+                for tok in rest.split_whitespace() {
+                    if let Some(v) = tok.strip_prefix('X').and_then(|s| s.parse::<f64>().ok()) {
+                        x = v;
+                    } else if let Some(v) =
+                        tok.strip_prefix('Y').and_then(|s| s.parse::<f64>().ok())
+                    {
+                        y = v;
+                    } else if let Some(v) =
+                        tok.strip_prefix('E').and_then(|s| s.parse::<f64>().ok())
+                    {
+                        e = Some(v);
+                    }
+                }
+            }
+            let nx = round3((x - GLUE_TEMPLATE_ORIGIN) * sx);
+            let ny = round3((y - GLUE_TEMPLATE_ORIGIN) * sy);
+            match e {
+                Some(ev) => format!(
+                    "G1 X{} Y{} E{}",
+                    format_float(nx),
+                    format_float(ny),
+                    format_e_value(round3(ev * se))
+                ),
+                None => format!("G1 X{} Y{}", format_float(nx), format_float(ny)),
+            }
+        })
+        .collect()
+}
+
+/// 发射一轮参数化涂胶（一个方块）：抬笔横移到起笔点 → 降 Z → 蛇形笔画 → 抬回安全 Z。
+#[allow(clippy::too_many_arguments)]
+fn emit_parametric_glue_round(
+    output: &mut Vec<String>,
+    ir_data: &Ir,
+    path: &[String],
+    cell_x: f64,
+    cell_y: f64,
+    z_nozzle: f64,
+    no_dwell: bool,
+    z_dwell_ms: i64,
+) -> Result<(), PostprocError> {
+    let x_off = ir_data.toolhead.x_offset + cell_x;
+    let y_off = ir_data.toolhead.y_offset + cell_y;
+    output.push(format!(
+        "G1 F{}",
+        format_speed(ir_data.machine.travel_speed * MM_PER_MINUTE)
+    ));
+    if path.len() > 1 {
+        output.push(process_gcode_offset(
+            &path[1],
+            PathFact::glue_travel(PathOrigin::Calibration),
+            x_off,
+            y_off,
+            0.0,
+            OffsetMode::Calibration,
+            ir_data,
+        )?);
+    }
+    output.push(format!("G1 F{}", format_speed(ir_data.toolhead.max_speed)));
+    output.push(format!("G1 Z{}", format_z(round3(z_nozzle))));
+    for line in path {
+        output.push(process_gcode_offset(
+            line,
+            PathFact::glue_stroke(PathOrigin::Calibration),
+            x_off,
+            y_off,
+            0.0,
+            OffsetMode::Calibration,
+            ir_data,
+        )?);
+    }
+    output.push(format!(
+        "G1 Z{}",
+        format_z(round3(ir_data.toolhead.z_offset + 6.0))
+    ));
+    if !no_dwell {
+        output.push(format!("G4 P{z_dwell_ms}"));
+    }
+    Ok(())
 }
 
 /// `checkRotationByCentroid`（generator_new.go:374-529）：拿挤出质心相对 BBox 中心的
@@ -2443,6 +2579,7 @@ mod tests {
         assert_eq!(hit(119.511, 13.055), "zoffset");
         assert_eq!(hit(119.511, 15.272), "zoffset-ext");
         assert_eq!(hit(126.6, 16.0), "zoffset-ease");
+        assert_eq!(hit(115.6, 23.5), "zoffset-ease2");
         assert_eq!(insert_before_z_of("ZOffset", Some(&ease)), Some(0.4));
         let ext = BBox {
             x_min: 30.0,
@@ -2451,6 +2588,74 @@ mod tests {
             y_max: 84.0 + 15.272,
         };
         assert_eq!(insert_before_z_of("ZOffset", Some(&ext)), None);
+    }
+
+    /// EASE2（大范围 Z 偏移校准，2026-12-24）：10 列 × 2 排 = 20 格，
+    /// 上排 +1.1→+0.2、下排 +0.1→-0.8；每格 Z = 0.4 + offsets（test_ir 偏移为 0）。
+    #[test]
+    fn ease2_glue_emits_20_cells_with_label_offsets() {
+        let ir = test_ir();
+        let bbox = BBox {
+            x_min: 30.0,
+            x_max: 30.0 + 115.6,
+            y_min: 80.0,
+            y_max: 80.0 + 23.5,
+        };
+        let out = z_new("P1S", &ir, &bbox);
+        let mut heights: Vec<f64> = Vec::new();
+        let mut takeoff: Vec<(f64, f64)> = Vec::new();
+        let mut prev_xy: Option<(f64, f64)> = None;
+        for l in &out {
+            if let Some(rest) = l.strip_prefix("G1 X")
+                && let Some((x, y)) = rest.split_once(" Y")
+            {
+                let x = x.parse::<f64>().ok();
+                let y = y
+                    .split_whitespace()
+                    .next()
+                    .and_then(|v| v.parse::<f64>().ok());
+                if let (Some(x), Some(y)) = (x, y) {
+                    prev_xy = Some((x, y));
+                }
+            } else if let Some(z) = l.strip_prefix("G1 Z").and_then(|z| z.parse::<f64>().ok())
+                && z < 5.0
+            {
+                heights.push(z);
+                if let Some(xy) = prev_xy.take() {
+                    takeoff.push(xy);
+                }
+            }
+        }
+        let expected: Vec<f64> = (0..20)
+            .map(|i| {
+                let off = if i < 10 {
+                    1.1 - 0.1 * i as f64
+                } else {
+                    0.1 - 0.1 * (i - 10) as f64
+                };
+                round3(0.4 + off)
+            })
+            .collect();
+        assert_eq!(heights, expected, "20 格高度必须按标签 +1.1…-0.8 递减");
+        assert!(!out.iter().any(|l| l.starts_with("G4 P")), "EASE2 无停留");
+        assert_eq!(takeoff.len(), 20, "应有 20 个落笔点: {takeoff:?}");
+        assert!(
+            takeoff
+                .windows(2)
+                .take(9)
+                .all(|w| ((w[1].0 - w[0].0) - 11.0).abs() < 0.01),
+            "上排 10 格 x 间距应为 11: {takeoff:?}"
+        );
+        assert!(
+            takeoff[10..]
+                .windows(2)
+                .all(|w| ((w[1].0 - w[0].0) - 11.0).abs() < 0.01),
+            "下排 10 格 x 间距应为 11: {takeoff:?}"
+        );
+        assert!(
+            takeoff[10].1 < takeoff[0].1,
+            "下排 y 应低于上排: {takeoff:?}"
+        );
     }
 
     /// EASE 档 `noDwell = true`：各轮之间不写 `G4` 停留（旧档照样按设置停留）。

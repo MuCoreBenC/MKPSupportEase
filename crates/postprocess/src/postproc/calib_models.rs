@@ -76,6 +76,10 @@ pub struct ModelProfile {
     /// XY 图案的七个模板偏移（只有 `XY` 档要写）。
     #[serde(default)]
     pub pattern: Option<XyPattern>,
+    /// 可参数化涂胶布局（2026-12-24，EASE2 用）。缺省 = 沿用旧固定
+    /// `Z_OFFSET_SING_LINES` 单排逻辑（旧 ZOffset / EASE1 逐字节不变）。
+    #[serde(default)]
+    pub glue: Option<GlueConfig>,
     /// 质心旋转判据的期望。**必填**：缺了它这一档就没法判旋转，
     /// 而"悄悄不判"比"报一条看不太懂的错"更坏。
     pub centroid: CentroidExpect,
@@ -130,6 +134,38 @@ pub struct XyPattern {
     pub v_line_offset_x: f64,
     pub v_line_start_y: f64,
     pub v_line_end_y: f64,
+}
+
+/// 可参数化涂胶布局（2026-12-24）。
+///
+/// 坐标全部相对**模型包围盒左下角**（mm）；Y 向上为正。
+/// 每个方块内部按旧 `Z_OFFSET_SING_LINES` 的斜向蛇形模板等比填充到 `squareW × squareH`。
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GlueConfig {
+    /// 单个涂胶方块宽 / 高（正数，mm）。
+    pub square_w: f64,
+    pub square_h: f64,
+    /// 全部排整体平移（mm）；`shift_y > 0` = 上移。
+    #[serde(default)]
+    pub shift_x: f64,
+    #[serde(default)]
+    pub shift_y: f64,
+    /// 多排布局（EASE2：上排 +1.1..+0.2，下排 +0.1..-0.8）。
+    pub rows: Vec<GlueRow>,
+}
+
+/// 一排涂胶方块：`count` 个方块沿 X 等距 `spacing`，每格高度偏移由 `offsets` 给出。
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GlueRow {
+    /// 第一个方块左下角（未加 `shiftX/shiftY`）。
+    pub x: f64,
+    pub y: f64,
+    pub spacing: f64,
+    pub count: usize,
+    /// 逐格高度偏移值（长度必须 == `count`）。
+    pub offsets: Vec<f64>,
 }
 
 /// 质心旋转判据的期望（原 `check_rotation_by_centroid` 的那四个入参）。
@@ -553,11 +589,13 @@ fn validate(p: &ModelProfile) -> Result<(), String> {
         let id = crate::postproc::calibration::parse_mode_id(m);
         match id {
             Some(crate::postproc::calibration::Mode::ZOffset) => {
-                if p.datum_x == 0.0 || p.datum_y == 0.0 {
-                    return Err(format!("档 '{}' 缺 datumX/datumY", p.id));
-                }
-                if p.square_count == 0 || p.square_spacing <= 0.0 {
-                    return Err(format!("档 '{}' 缺 squareSpacing/squareCount", p.id));
+                if p.glue.is_none() {
+                    if p.datum_x == 0.0 || p.datum_y == 0.0 {
+                        return Err(format!("档 '{}' 缺 datumX/datumY", p.id));
+                    }
+                    if p.square_count == 0 || p.square_spacing <= 0.0 {
+                        return Err(format!("档 '{}' 缺 squareSpacing/squareCount", p.id));
+                    }
                 }
             }
             Some(crate::postproc::calibration::Mode::XyPrecise)
@@ -575,6 +613,72 @@ fn validate(p: &ModelProfile) -> Result<(), String> {
                 return Err(format!("档 '{}' 缺 datumX/datumY", p.id));
             }
             _ => {}
+        }
+    }
+    if let Some(g) = &p.glue {
+        validate_glue(p, g)?;
+    }
+    Ok(())
+}
+
+/// 校验可参数化涂胶配置：字段坏必须硬错并点出档 id + 字段名。
+fn validate_glue(p: &ModelProfile, g: &GlueConfig) -> Result<(), String> {
+    if !(g.square_w.is_finite() && g.square_w > 0.0) {
+        return Err(format!(
+            "档 '{}' 的 glue.squareW 必须是正数（拿到 {}）",
+            p.id, g.square_w
+        ));
+    }
+    if !(g.square_h.is_finite() && g.square_h > 0.0) {
+        return Err(format!(
+            "档 '{}' 的 glue.squareH 必须是正数（拿到 {}）",
+            p.id, g.square_h
+        ));
+    }
+    if !(g.shift_x.is_finite() && g.shift_y.is_finite()) {
+        return Err(format!(
+            "档 '{}' 的 glue.shiftX/shiftY 必须是有限数（拿到 {}, {}）",
+            p.id, g.shift_x, g.shift_y
+        ));
+    }
+    if g.rows.is_empty() {
+        return Err(format!(
+            "档 '{}' 的 glue.rows 为空 —— 至少写一排涂胶方块",
+            p.id
+        ));
+    }
+    for (ri, row) in g.rows.iter().enumerate() {
+        if !(row.x.is_finite() && row.y.is_finite()) {
+            return Err(format!(
+                "档 '{}' 的 glue.rows[{ri}].x/y 必须是有限数（拿到 {}, {}）",
+                p.id, row.x, row.y
+            ));
+        }
+        if !(row.spacing.is_finite() && row.spacing > 0.0) {
+            return Err(format!(
+                "档 '{}' 的 glue.rows[{ri}].spacing 必须是正数（拿到 {}）",
+                p.id, row.spacing
+            ));
+        }
+        if row.count == 0 {
+            return Err(format!(
+                "档 '{}' 的 glue.rows[{ri}].count 必须是正整数",
+                p.id
+            ));
+        }
+        if row.offsets.len() != row.count {
+            return Err(format!(
+                "档 '{}' 的 glue.rows[{ri}] count={} 与 offsets 个数 {} 不一致",
+                p.id,
+                row.count,
+                row.offsets.len()
+            ));
+        }
+        if let Some((ci, v)) = row.offsets.iter().enumerate().find(|(_, v)| !v.is_finite()) {
+            return Err(format!(
+                "档 '{}' 的 glue.rows[{ri}].offsets[{ci}] 必须是有限数（拿到 {v}）",
+                p.id
+            ));
         }
     }
     Ok(())
@@ -597,6 +701,7 @@ mod tests {
             square_spacing: 11.0,
             square_count: 11,
             pattern: None,
+            glue: None,
             centroid: CentroidExpect {
                 dx_sign: 1,
                 dy_sign: 0,
@@ -972,5 +1077,68 @@ square = false
         let bad = raw.replace("insertBeforeZ = 0.4", "insertBeforeZ = 0");
         let err = parse(&bad, "test").expect_err("insertBeforeZ=0 应当报错");
         assert!(err.contains("insertBeforeZ"), "{err}");
+    }
+
+    /// 可参数化涂胶配置（2026-12-24）：种子里两个排、20 格；缺省/非法值装载期硬错。
+    #[test]
+    fn glue_config_parses_and_validates() {
+        let raw = r#"
+[[models]]
+id = 'ease2'
+mode = ['ZOffset']
+footprintW = 115.6
+footprintH = 23.5
+insertBeforeZ = 0.4
+noDwell = true
+
+[models.glue]
+squareW = 9.166
+squareH = 9.166
+shiftX = 0.0
+shiftY = 0.5
+
+rows = [
+    { x = 0.32, y = 12.63, spacing = 11.0, count = 2, offsets = [1.1, 1.0] },
+    { x = 0.32, y = 1.80, spacing = 11.0, count = 2, offsets = [0.1, 0.0] },
+]
+
+[models.centroid]
+dxSign = 1
+dySign = 0
+minRatio = 0.01
+square = false
+"#;
+        let ps = parse(raw, "test").expect("glue 档解析失败");
+        let g = ps[0].glue.as_ref().expect("应有 glue 配置");
+        assert_eq!(g.square_w, 9.166);
+        assert_eq!(g.rows.len(), 2);
+        assert_eq!(g.rows[0].offsets, vec![1.1, 1.0]);
+        assert_eq!(g.shift_y, 0.5);
+
+        /* 删掉 glue 又没有 datum ⇒ 旧 ZOffset 校验继续拦截（glue 不能空着兜底） */
+        let old_raw = raw.replace(
+            "[models.glue]\nsquareW = 9.166\nsquareH = 9.166\nshiftX = 0.0\nshiftY = 0.5\n\nrows = [\n    { x = 0.32, y = 12.63, spacing = 11.0, count = 2, offsets = [1.1, 1.0] },\n    { x = 0.32, y = 1.80, spacing = 11.0, count = 2, offsets = [0.1, 0.0] },\n]\n",
+            "",
+        );
+        let err = parse(&old_raw, "test").expect_err("缺 glue 又缺 datum 应报错");
+        assert!(err.contains("datumX/datumY"), "{err}");
+
+        let bad_count = raw.replace(
+            "count = 2, offsets = [1.1, 1.0]",
+            "count = 3, offsets = [1.1, 1.0]",
+        );
+        let err = parse(&bad_count, "test").expect_err("count/offsets 不一致应报错");
+        assert!(err.contains("offsets"), "{err}");
+
+        let bad_w = raw.replace("squareW = 9.166", "squareW = 0");
+        let err = parse(&bad_w, "test").expect_err("squareW=0 应报错");
+        assert!(err.contains("squareW"), "{err}");
+
+        let bad_rows = raw.replace(
+            "rows = [\n    { x = 0.32, y = 12.63, spacing = 11.0, count = 2, offsets = [1.1, 1.0] },\n    { x = 0.32, y = 1.80, spacing = 11.0, count = 2, offsets = [0.1, 0.0] },\n]",
+            "rows = []",
+        );
+        let err = parse(&bad_rows, "test").expect_err("glue.rows 为空应报错");
+        assert!(err.contains("glue.rows"), "{err}");
     }
 }

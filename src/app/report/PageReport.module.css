@@ -1178,6 +1178,16 @@
 }
 
 /* 耗材一行一个槽，保留内核给的那份换行 */
+/* 笔偏移相较上一次后处理变了：新值绿色、括号里的旧值保持白色（2026-12-24） */
+.offsetChanged {
+  color: var(--ask-ink);
+}
+
+.offsetPrev {
+  margin-left: 6px;
+  color: var(--text-1);
+}
+
 .materialCell {
   white-space: pre-line;
 }
