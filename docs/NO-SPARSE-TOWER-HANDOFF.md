@@ -35,10 +35,11 @@
   降 Z / 恢复挤出）缓冲成语义 token。命中带台阶的 Support 特征时改写成一次连续行程：回抽一次 →
   当前 Z 低于安全 Z 时先抬到安全 Z → 先水平快走到首个台阶/擦料台目标 XY → 再竖直下降到打印 Z →
   逐个访问本层所有台阶目标（起笔内嵌、参数化外伸、U 形封口；所有插入段统一写
-  `; FEATURE: Support` + `; LINE_WIDTH: <按喷嘴派生的线宽>`，台阶注释叫
+  `; FEATURE: Support body` + `; LINE_WIDTH: <按喷嘴派生的线宽>`，台阶注释叫
   `;Support wipe pad` / `;MKP: wipe pad i/n ...`，不再出现 balcony 字样 ——
-  Bambu 只认自己的 `Support` 等原生特征名，写 `Support body` 会被归进「未定义」，
-  缺 `; LINE_WIDTH:` 则预览会沿用上一段线宽导致忽粗忽细；实际挤出量由 E 决定不受影响）→
+  `Support body` 是 Orca 系写法、Bambu 不认，因此这些擦料台被归进「未定义」而不混入
+  「支撑」/「自定义」；缺 `; LINE_WIDTH:` 则预览会沿用上一段线宽导致忽粗忽细，
+  实际挤出量由 E 决定不受影响）→
   直接从最后一步安全 Z 水平走到
   原接近段落点 → 竖直下降并复用原降 Z/恢复挤出 → 原 Support 打印；不在旧 XY 先降安全 Z、
   不写 XY 与大幅 Z 下降合并的斜线、不回上一特征位置、不写多余降 Z/恢复挤出/G92。
@@ -441,7 +442,8 @@ OrcaSlicer 的 Extruder Clearance。
 
 ### 6.6 插入段注释改名擦料台、统一 FEATURE 与线宽（2026-12-23 第五轮）
 
-- `support_machine.rs` 插入的三类段（台阶、跳过塔擦料台、离塔擦料线）统一：`; FEATURE: Support`（Bambu 原生特征名，归到「支撑」而非「未定义」；原 `Support body` 只被 Orca 系识别）+ 紧跟 `; LINE_WIDTH: <line_width>`（`Style.line_width` 由 `support_wipe::line_width_for_nozzle` 按喷嘴口径派生，0.4 → 0.42），使 Bambu 预览粗细一致；实际挤出量由 E/mm 决定，不受该注释影响。
+- `support_machine.rs` 插入的三类段（台阶、跳过塔擦料台、离塔擦料线）统一：`; FEATURE: Support body` + 紧跟 `; LINE_WIDTH: <line_width>`（`Style.line_width` 由 `support_wipe::line_width_for_nozzle` 按喷嘴口径派生，0.4 → 0.42），使 Bambu 预览粗细一致；实际挤出量由 E/mm 决定，不受该注释影响。
+  - 分类取舍：`Support body` 是 Orca 系写法、Bambu 不认，因此这些擦料台被归进「未定义」而不是混进「支撑」或「自定义」（作者裁决：宁可进「未定义」，也不要算进支撑/自定义）；曾试 `Support`（归支撑）与 `Custom`（归自定义）均被否。
 - 台阶注释由 `;Support balcony step` / `;MKP: balcony step ...` 改为 `;Support wipe pad` / `;MKP: wipe pad ...`，不再出现 balcony 字样；`;Support purge landing` 与 `;MKP: skip tower pad` / `;MKP: leave wipe` 保持。
-- 原切片器输入里的 `; FEATURE: Support body` 识别口径不变（`is_support_purge_feature` / `is_support_feature` 仍认 `Support` 与 `Support body`），只改本程序写出的注释。
+- `is_support_purge_feature` / `is_support_feature` 仍认 `Support` 与 `Support body`，本程序写出的插入段与切片器输入兼容同一口径。
 - 定向验证：`cargo test -p mkpse-postprocess --lib support_machine`（16 passed）、`--test pipeline_compact_tower`（21 passed）、`cargo clippy -p mkpse-postprocess --all-targets -- -D warnings`。

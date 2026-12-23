@@ -699,7 +699,7 @@ fn support_balcony_builds_steps_and_wipes_on_top() {
     let block: Vec<&str> = text[at..].lines().take(14).collect();
     assert_eq!(block[0], ";Support wipe pad");
     assert!(block[1].starts_with(";MKP: wipe pad 1/1 z=0.2 arms=1 inside=0.3 reach=0.55"));
-    assert_eq!(block[2], "; FEATURE: Support");
+    assert_eq!(block[2], "; FEATURE: Support body");
     assert_eq!(block[3], "; LINE_WIDTH: 0.42");
     assert_eq!(block[4], "G1 X90.3 Y92.4 F9000.0");
     assert_eq!(block[5], "G1 Z0.2 F9000.0");
@@ -720,7 +720,7 @@ fn support_balcony_builds_steps_and_wipes_on_top() {
     let at = text.find(";Support purge landing").expect("应有回擦");
     let block: Vec<&str> = text[at..].lines().take(12).collect();
     assert_eq!(block[0], ";Support purge landing");
-    assert_eq!(block[1], "; FEATURE: Support");
+    assert_eq!(block[1], "; FEATURE: Support body");
     assert_eq!(block[2], "; LINE_WIDTH: 0.42");
     assert!(
         block[3].contains("start=(90.3,92.4) end=(88.0,92.4)"),
@@ -1077,7 +1077,7 @@ fn support_balcony_inserts_before_support_lead_in() {
     assert_eq!(lines[block_start - 2], "G17");
     assert_eq!(lines[block_start - 1], "G1 Z0.9 F9000.0");
     assert!(lines[block_start + 1].starts_with(";MKP: wipe pad 1/1"));
-    assert_eq!(lines[block_start + 2], "; FEATURE: Support");
+    assert_eq!(lines[block_start + 2], "; FEATURE: Support body");
     assert_eq!(lines[block_start + 3], "; LINE_WIDTH: 0.42");
     assert_eq!(lines[block_start + 4], "G1 X90.3 Y92.4 F9000.0");
     assert_eq!(lines[block_start + 5], "G1 Z0.2 F9000.0");

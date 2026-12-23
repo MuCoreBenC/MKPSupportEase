@@ -482,7 +482,7 @@ fn emit_step_tour(
             format_float(step.inside),
             format_float(step.reach)
         ));
-        out.emit("; FEATURE: Support");
+        out.emit("; FEATURE: Support body");
         out.emit(format!("; LINE_WIDTH: {}", format_float(style.line_width)));
         out.emit(format!(
             "G1 X{} Y{} F{}",
@@ -564,7 +564,7 @@ fn emit_pad(
     let travel_s = format_speed(style.travel_f);
     let print_s = format_speed(style.wipe_f);
     out.emit(";Support purge landing");
-    out.emit("; FEATURE: Support");
+    out.emit("; FEATURE: Support body");
     out.emit(format!("; LINE_WIDTH: {}", format_float(style.line_width)));
     out.emit(format!(
         ";MKP: skip tower pad purge_e={} points={}",
@@ -823,7 +823,7 @@ fn emit_wipe(out: &mut Emitter, seg: &WipeSegment, style: &Style) {
     }
 
     out.emit(";Support purge landing");
-    out.emit("; FEATURE: Support");
+    out.emit("; FEATURE: Support body");
     out.emit(format!("; LINE_WIDTH: {}", format_float(style.line_width)));
     out.emit(format!(
         ";MKP: leave wipe purge_e={} start=({},{}) end=({},{}) points={}",
@@ -1191,7 +1191,7 @@ mod tests {
         assert_eq!(out[step_at - 3], "M204 S10000");
         assert_eq!(out[step_at - 2], "G17");
         assert_eq!(out[step_at - 1], "G1 Z1.1 F42000.0");
-        assert_eq!(out[step_at + 2], "; FEATURE: Support");
+        assert_eq!(out[step_at + 2], "; FEATURE: Support body");
         assert_eq!(out[step_at + 3], "; LINE_WIDTH: 0.42");
         let arrival_at = out
             .iter()
@@ -1352,7 +1352,7 @@ mod tests {
         // 模型支撑接近段的 0.4 配平对被沿用；当前 Z 已经高于安全 Z 时先在原高度
         // 水平快走到台阶起点，再竖直下降（不在旧 XY 先降到安全 Z）。
         assert_eq!(out[step_at - 1], "G1 E-.4 F1800");
-        assert_eq!(out[step_at + 2], "; FEATURE: Support");
+        assert_eq!(out[step_at + 2], "; FEATURE: Support body");
         assert_eq!(out[step_at + 3], "; LINE_WIDTH: 0.42");
         assert_eq!(out[step_at + 4], "G1 X109.7 Y110.0 F42000.0");
         assert_eq!(out[step_at + 5], "G1 Z0.4 F42000.0");
@@ -1379,7 +1379,7 @@ mod tests {
             .position(|l| l.starts_with(";MKP: skip tower pad"))
             .expect("应打印跳过塔的擦料台");
         assert_eq!(out[pad_at - 3], ";Support purge landing");
-        assert_eq!(out[pad_at - 2], "; FEATURE: Support");
+        assert_eq!(out[pad_at - 2], "; FEATURE: Support body");
         assert_eq!(out[pad_at - 1], "; LINE_WIDTH: 0.42");
         // 擦料台过渡沿用模型支撑接近段的 0.4 配平对，不再把 custom 值套在每个步骤上。
         assert!(
@@ -1741,7 +1741,7 @@ mod tests {
             .iter()
             .position(|l| l == ";Support purge landing")
             .expect("应插入离塔擦料线");
-        assert_eq!(out[at + 1], "; FEATURE: Support");
+        assert_eq!(out[at + 1], "; FEATURE: Support body");
         assert_eq!(out[at + 2], "; LINE_WIDTH: 0.42");
         assert!(out[at + 3].starts_with(";MKP: leave wipe"));
         assert_eq!(out[at + 4], "G1 X90.3 Y92.4 F9000.0");
