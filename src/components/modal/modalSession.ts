@@ -73,6 +73,28 @@ export function hasPageModalOpen(): boolean {
   return records.some((record) => record.owner !== null && isModalVisible(record))
 }
 
+/** 只按可变字段判断一条记录有没有变（没变就不必通知订阅者） */
+export function modalFieldsEqual(
+  a: Pick<ModalRecord, 'owner' | 'active' | 'scrimActive' | 'priority'>,
+  b: Pick<ModalRecord, 'owner' | 'active' | 'scrimActive' | 'priority'>,
+): boolean {
+  return (
+    a.owner === b.owner &&
+    a.active === b.active &&
+    a.scrimActive === b.scrimActive &&
+    a.priority === b.priority
+  )
+}
+
+/** 按 id 原地更新可变字段，不碰数组顺序（切页隐藏 / 回归走这一条） */
+export function patchModalFields(
+  list: readonly ModalRecord[],
+  id: symbol,
+  fields: Partial<Pick<ModalRecord, 'owner' | 'active' | 'scrimActive' | 'priority'>>,
+): ModalRecord[] {
+  return list.map((item) => (item.id === id ? { ...item, ...fields } : item))
+}
+
 export interface ModalSessionOptions {
   open: boolean
   owner: string | null
@@ -103,6 +125,11 @@ export function useModalSession({
 
   useSyncExternalStore(subscribeModalSession, getModalSessionVersion, getModalSessionVersion)
 
+  /*
+   * 注册只认开合：切页时 `active` 变 false→true 不重新入栈，同级框的打开顺序
+   *（= 数组顺序）就不会被 React 子树 effect「子先父后」翻过来。
+   * 可变字段交给下面那个 effect 原地更新，不参与这里的依赖。
+   */
   useEffect(() => {
     if (!open) return
     const record: ModalRecord = {
@@ -119,6 +146,18 @@ export function useModalSession({
       records = records.filter((item) => item.id !== id)
       emit()
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, open])
+
+  /* 按 id 原地更新可变字段，不碰 records 顺序（切页隐藏 / 回归走这一条） */
+  useEffect(() => {
+    if (!open) return
+    const prev = records.find((item) => item.id === id)
+    if (prev === undefined) return
+    const fields = { owner, active, scrimActive, priority }
+    if (modalFieldsEqual(prev, fields)) return
+    records = patchModalFields(records, id, fields)
+    emit()
   }, [id, open, owner, active, scrimActive, priority])
 
   return open && active && scrimActive && topScrimRecord()?.id === id

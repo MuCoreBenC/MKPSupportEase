@@ -68,6 +68,17 @@ import s from './Modal.module.css'
  * 栈顶关掉之后自己出栈，下一次 Esc 才轮到下面那一层 —— 正是"先退这一个、再退外面"。
  */
 const openLayers: symbol[] = []
+/** 每层的可见性（owner 是否在前台）：切页只改这张表，不动 openLayers 的打开顺序 */
+const layerActive = new Map<symbol, boolean>()
+
+/** 从栈顶往下找第一层可见的；切走的页面框不接 Esc，也不挡当前页 */
+function topVisibleLayer(): symbol | undefined {
+  for (let i = openLayers.length - 1; i >= 0; i -= 1) {
+    const id = openLayers[i]
+    if (id !== undefined && layerActive.get(id) === true) return id
+  }
+  return undefined
+}
 
 export interface ModalProps {
   open: boolean
@@ -389,6 +400,9 @@ export default function Modal({
 
   /* 这一层在 Esc 栈里的身份（见文件头 `openLayers`）：一个实例一个，重渲染不换 */
   const layerId = useRef(Symbol('modal-layer'))
+  /* `closeOnEsc` 会随抽屉开合变，用 ref 读，免得 Esc 订阅反复重建 */
+  const closeOnEscRef = useRef(closeOnEsc)
+  closeOnEscRef.current = closeOnEsc
 
   /*
    * 弹框开关进交互日志（2026-11-12）：全站几扇框都过这一处，收口比每处埋点可靠。
@@ -402,6 +416,35 @@ export default function Modal({
     return () => track('modal.close', titleRef.current)
   }, [open])
 
+  /* 可见性原地记在表上（不重排 Esc 栈）；切走的页面框不接 Esc、不抢焦点 */
+  useEffect(() => {
+    const id = layerId.current
+    layerActive.set(id, open && ownerActive)
+    return () => {
+      layerActive.delete(id)
+    }
+  }, [open, ownerActive])
+
+  useEffect(() => {
+    /* 出入栈只认 `open`：切页不重新入栈，打开顺序不会被 React「子先父后」翻过来 */
+    if (!open) return
+    const id = layerId.current
+    openLayers.push(id)
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      /* 让给最上面那一层可见框（它关掉之后自己出栈，下一次才轮到这里） */
+      if (topVisibleLayer() !== id) return
+      if (!closeOnEscRef.current) return
+      requestCloseRef.current()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      const at = openLayers.indexOf(id)
+      if (at >= 0) openLayers.splice(at, 1)
+    }
+  }, [open])
+
   useEffect(() => {
     if (!open) {
       const back = returnTo.current
@@ -412,31 +455,13 @@ export default function Modal({
     }
     /* 切走的页面框仍开着，但只是藏起来 —— 不许抢走当前页的焦点 */
     if (!ownerActive) return
+    /* 只让最上面那一层可见框聚焦：切回页时别让外层页面框把内层提示框的焦点抢走 */
+    if (topVisibleLayer() !== layerId.current) return
     const active = document.activeElement
     returnTo.current = active instanceof HTMLElement ? active : null
     /* 焦点进框里 —— 打开了却还停在外面，Esc 之外的键都打到背后去了 */
     boxRef.current?.focus()
   }, [open, ownerActive])
-
-  useEffect(() => {
-    /* 开着且 owner 页在前台才入栈；藏起来的框不该挡当前页的 Esc */
-    if (!open || !ownerActive) return
-    const id = layerId.current
-    openLayers.push(id)
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      /* 不是最上面那一层：让给上面那层（它关掉之后自己出栈，下一次才轮到这里） */
-      if (openLayers[openLayers.length - 1] !== id) return
-      if (!closeOnEsc) return
-      requestCloseRef.current()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('keydown', onKey)
-      const at = openLayers.indexOf(id)
-      if (at >= 0) openLayers.splice(at, 1)
-    }
-  }, [open, ownerActive, closeOnEsc])
 
   if (!open) return null
 
