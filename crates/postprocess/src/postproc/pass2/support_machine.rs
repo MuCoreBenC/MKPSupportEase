@@ -48,6 +48,8 @@ pub(super) struct Style {
     pub safe_z_offset: f64,
     /// 小阳台并排臂间距（mm）。
     pub line_spacing: f64,
+    /// 擦料台线宽（mm，来自喷嘴口径）：写进 `; LINE_WIDTH:`，让 Bambu 预览粗细一致。
+    pub line_width: f64,
     /// 跟随/缺失时的回抽量（mm）。
     pub retract_len: f64,
     /// 跟随/缺失时的回补量（mm）。
@@ -470,9 +472,9 @@ fn emit_step_tour(
         let Some(first) = subpaths.first().and_then(|sp| sp.first()) else {
             continue;
         };
-        out.emit(";Support balcony step");
+        out.emit(";Support wipe pad");
         out.emit(format!(
-            ";MKP: balcony step {}/{} z={} arms={} inside={} reach={}",
+            ";MKP: wipe pad {}/{} z={} arms={} inside={} reach={}",
             idx + 1,
             steps.len(),
             format_z(step.layer_z),
@@ -480,7 +482,8 @@ fn emit_step_tour(
             format_float(step.inside),
             format_float(step.reach)
         ));
-        out.emit("; FEATURE: Support body");
+        out.emit("; FEATURE: Support");
+        out.emit(format!("; LINE_WIDTH: {}", format_float(style.line_width)));
         out.emit(format!(
             "G1 X{} Y{} F{}",
             format_float(first[0]),
@@ -561,7 +564,8 @@ fn emit_pad(
     let travel_s = format_speed(style.travel_f);
     let print_s = format_speed(style.wipe_f);
     out.emit(";Support purge landing");
-    out.emit("; FEATURE: Support body");
+    out.emit("; FEATURE: Support");
+    out.emit(format!("; LINE_WIDTH: {}", format_float(style.line_width)));
     out.emit(format!(
         ";MKP: skip tower pad purge_e={} points={}",
         format_float(seg.purge_e),
@@ -819,7 +823,8 @@ fn emit_wipe(out: &mut Emitter, seg: &WipeSegment, style: &Style) {
     }
 
     out.emit(";Support purge landing");
-    out.emit("; FEATURE: Support body");
+    out.emit("; FEATURE: Support");
+    out.emit(format!("; LINE_WIDTH: {}", format_float(style.line_width)));
     out.emit(format!(
         ";MKP: leave wipe purge_e={} start=({},{}) end=({},{}) points={}",
         format_float(seg.purge_e),
@@ -1121,6 +1126,7 @@ mod tests {
             wipe_f: 1800.0,
             safe_z_offset: 0.7,
             line_spacing: 0.38,
+            line_width: 0.42,
             retract_len: 0.4,
             prime_len: 0.4,
         }
@@ -1165,9 +1171,9 @@ mod tests {
         steps.insert(z_key(0.4), vec![step([110.0, 110.0], 0.4)]);
         let out = rewrite(input, steps, HashMap::new(), HashMap::new(), &style(), None).unwrap();
         let joined = out.join("\n");
-        assert!(out.iter().any(|l| l == ";Support balcony step"));
+        assert!(out.iter().any(|l| l == ";Support wipe pad"));
         assert!(
-            out.iter().any(|l| l.starts_with(";MKP: balcony step 1/1")),
+            out.iter().any(|l| l.starts_with(";MKP: wipe pad 1/1")),
             "应有清晰阶段注释：{joined}"
         );
         assert!(
@@ -1178,16 +1184,15 @@ mod tests {
             !out.iter().any(|l| l.starts_with("G92 E")),
             "相对 E 不应写多余 G92：{joined}"
         );
-        let step_at = out
-            .iter()
-            .position(|l| l == ";Support balcony step")
-            .unwrap();
+        let step_at = out.iter().position(|l| l == ";Support wipe pad").unwrap();
         let feature_at = out.iter().position(|l| l == "; FEATURE: Support").unwrap();
         assert!(step_at < feature_at);
         assert_eq!(out[step_at - 4], "G1 E-.4 F1800");
         assert_eq!(out[step_at - 3], "M204 S10000");
         assert_eq!(out[step_at - 2], "G17");
         assert_eq!(out[step_at - 1], "G1 Z1.1 F42000.0");
+        assert_eq!(out[step_at + 2], "; FEATURE: Support");
+        assert_eq!(out[step_at + 3], "; LINE_WIDTH: 0.42");
         let arrival_at = out
             .iter()
             .position(|l| l == "G1 X120.0 Y120.0 F42000.0")
@@ -1231,10 +1236,7 @@ mod tests {
         let mut steps = HashMap::new();
         steps.insert(z_key(0.4), vec![step([110.0, 110.0], 0.4)]);
         let out = rewrite(input, steps, HashMap::new(), HashMap::new(), &style(), None).unwrap();
-        let step_at = out
-            .iter()
-            .position(|l| l == ";Support balcony step")
-            .unwrap();
+        let step_at = out.iter().position(|l| l == ";Support wipe pad").unwrap();
         let feature_at = out.iter().position(|l| l == "; FEATURE: Support").unwrap();
         assert!(step_at < feature_at);
         assert!(out.iter().any(|l| l == "G1 X100.0 Y100.0 F42000.0"));
@@ -1251,10 +1253,7 @@ mod tests {
             vec![step([110.0, 110.0], 0.4), step([112.0, 112.0], 0.4)],
         );
         let out = rewrite(input, steps, HashMap::new(), HashMap::new(), &style(), None).unwrap();
-        assert_eq!(
-            out.iter().filter(|l| *l == ";Support balcony step").count(),
-            2
-        );
+        assert_eq!(out.iter().filter(|l| *l == ";Support wipe pad").count(), 2);
         assert_eq!(
             out.iter()
                 .filter(|l| *l == "G1 X120.0 Y120.0 F42000.0")
@@ -1262,7 +1261,7 @@ mod tests {
             1,
             "同层多个台阶共用一个到达点"
         );
-        assert!(out.iter().any(|l| l.starts_with(";MKP: balcony step 2/2")));
+        assert!(out.iter().any(|l| l.starts_with(";MKP: wipe pad 2/2")));
     }
 
     #[test]
@@ -1323,7 +1322,7 @@ mod tests {
         let out = rewrite(input, steps, HashMap::new(), HashMap::new(), &style(), None).unwrap();
         let step_at = out
             .iter()
-            .position(|l| l == ";Support balcony step")
+            .position(|l| l == ";Support wipe pad")
             .expect("模型支撑处应插入小阳台");
         let finished_at = out
             .iter()
@@ -1353,8 +1352,10 @@ mod tests {
         // 模型支撑接近段的 0.4 配平对被沿用；当前 Z 已经高于安全 Z 时先在原高度
         // 水平快走到台阶起点，再竖直下降（不在旧 XY 先降到安全 Z）。
         assert_eq!(out[step_at - 1], "G1 E-.4 F1800");
-        assert_eq!(out[step_at + 3], "G1 X109.7 Y110.0 F42000.0");
-        assert_eq!(out[step_at + 4], "G1 Z0.4 F42000.0");
+        assert_eq!(out[step_at + 2], "; FEATURE: Support");
+        assert_eq!(out[step_at + 3], "; LINE_WIDTH: 0.42");
+        assert_eq!(out[step_at + 4], "G1 X109.7 Y110.0 F42000.0");
+        assert_eq!(out[step_at + 5], "G1 Z0.4 F42000.0");
     }
 
     #[test]
@@ -1377,8 +1378,9 @@ mod tests {
             .iter()
             .position(|l| l.starts_with(";MKP: skip tower pad"))
             .expect("应打印跳过塔的擦料台");
-        assert_eq!(out[pad_at - 2], ";Support purge landing");
-        assert_eq!(out[pad_at - 1], "; FEATURE: Support body");
+        assert_eq!(out[pad_at - 3], ";Support purge landing");
+        assert_eq!(out[pad_at - 2], "; FEATURE: Support");
+        assert_eq!(out[pad_at - 1], "; LINE_WIDTH: 0.42");
         // 擦料台过渡沿用模型支撑接近段的 0.4 配平对，不再把 custom 值套在每个步骤上。
         assert!(
             out.iter().any(|l| l == "G1 E-.4 F1800"),
@@ -1729,6 +1731,7 @@ mod tests {
             wipe_f: 12000.0,
             safe_z_offset: 0.7,
             line_spacing: 0.38,
+            line_width: 0.42,
             retract_len: 0.4,
             prime_len: 0.4,
         };
@@ -1738,15 +1741,16 @@ mod tests {
             .iter()
             .position(|l| l == ";Support purge landing")
             .expect("应插入离塔擦料线");
-        assert_eq!(out[at + 1], "; FEATURE: Support body");
-        assert!(out[at + 2].starts_with(";MKP: leave wipe"));
-        assert_eq!(out[at + 3], "G1 X90.3 Y92.4 F9000.0");
-        assert_eq!(out[at + 4], "G1 Z0.8 F9000.0");
-        assert_eq!(out[at + 5], "G1 E.02 F1800");
-        assert_eq!(out[at + 6], "G1 X88.0 Y92.4 E.0338 F12000.0");
-        assert_eq!(out[at + 7], "G1 E-.02 F1800");
-        assert_eq!(out[at + 8], "G1 X90.3 Y92.4 F9000.0");
-        assert_eq!(out[at + 9], "G1 Z1.5 F9000.0");
+        assert_eq!(out[at + 1], "; FEATURE: Support");
+        assert_eq!(out[at + 2], "; LINE_WIDTH: 0.42");
+        assert!(out[at + 3].starts_with(";MKP: leave wipe"));
+        assert_eq!(out[at + 4], "G1 X90.3 Y92.4 F9000.0");
+        assert_eq!(out[at + 5], "G1 Z0.8 F9000.0");
+        assert_eq!(out[at + 6], "G1 E.02 F1800");
+        assert_eq!(out[at + 7], "G1 X88.0 Y92.4 E.0338 F12000.0");
+        assert_eq!(out[at + 8], "G1 E-.02 F1800");
+        assert_eq!(out[at + 9], "G1 X90.3 Y92.4 F9000.0");
+        assert_eq!(out[at + 10], "G1 Z1.5 F9000.0");
         assert!(
             !out.iter().any(|l| l.starts_with("G92 E")),
             "相对 E 不应写 G92：{join}"

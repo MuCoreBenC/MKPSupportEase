@@ -34,8 +34,12 @@
   XY/Z、M82/M83 与 E、回抽状态和当前 feature；把支撑接近段（回抽 / M204 / G17 / G3 Z / 空走 /
   降 Z / 恢复挤出）缓冲成语义 token。命中带台阶的 Support 特征时改写成一次连续行程：回抽一次 →
   当前 Z 低于安全 Z 时先抬到安全 Z → 先水平快走到首个台阶/擦料台目标 XY → 再竖直下降到打印 Z →
-  逐个访问本层所有台阶目标（起笔内嵌、参数化外伸、U 形封口；保留
-  `;Support balcony step` 与 `;MKP: balcony step i/n ...` 注释）→ 直接从最后一步安全 Z 水平走到
+  逐个访问本层所有台阶目标（起笔内嵌、参数化外伸、U 形封口；所有插入段统一写
+  `; FEATURE: Support` + `; LINE_WIDTH: <按喷嘴派生的线宽>`，台阶注释叫
+  `;Support wipe pad` / `;MKP: wipe pad i/n ...`，不再出现 balcony 字样 ——
+  Bambu 只认自己的 `Support` 等原生特征名，写 `Support body` 会被归进「未定义」，
+  缺 `; LINE_WIDTH:` 则预览会沿用上一段线宽导致忽粗忽细；实际挤出量由 E 决定不受影响）→
+  直接从最后一步安全 Z 水平走到
   原接近段落点 → 竖直下降并复用原降 Z/恢复挤出 → 原 Support 打印；不在旧 XY 先降安全 Z、
   不写 XY 与大幅 Z 下降合并的斜线、不回上一特征位置、不写多余降 Z/恢复挤出/G92。
   M83 相对 E 下回抽/恢复挤出配对平衡；M82 绝对 E 维护坐标并在段尾用 G92 还原逻辑 E。
@@ -434,3 +438,10 @@ OrcaSlicer 的 Extruder Clearance。
 - 阳台/擦料台按 Z 层占用：`build_balcony_plan` 保持候选搜索与安全检查，但同一 Z 层最多保留一处（擦料台 / 回擦线 / 台阶合计）；先为短涂胶目标层保留擦料台，再向未占用层分配下方台阶；落空时按实际保留层重算 `line_count` / `reach`，避让 `extras` 只记实际轮廓。
 - 移动顺序统一：改写接近段/台阶/擦料台时不在旧 XY 先降安全 Z；当前 Z 低于安全 Z 才抬升，随后先 `G1 X Y F{travel}` 水平快走，再竖直下降打印。跳过塔层涂胶后回模型的首条合并 X/Y/Z 空走拆成水平快走（显式带空走 F，必要时先抬到安全 Z）与竖直下降 Z；回补行后恢复空走速度。
 - 定向验证：`cargo test -p mkpse-postprocess --lib support_wipe`（15 passed）、`--lib support_machine`（16 passed）、`--test pipeline_compact_tower`（21 passed）、`--test compact_tower`（23 passed）；`cargo test -p mkpse-preset --lib`（88 passed）、`--test load_ir --test ranges` 通过；`cargo clippy -p mkpse-postprocess --all-targets -- -D warnings` 与 `cargo clippy -p mkpse-preset --all-targets -- -D warnings` 通过；`npm run check:data` 5/5、`npm run check:artifacts` 通过；改 `presets/registry/param_registry.toml`（含 `skip_retract` 改为负值默认 -0.5 / 范围 -5~0）后走 `presets generate --all` + `presets credentials`，`presets diff` 0 差异、`presets verify --allow-unpublished` 一致（严格 `verify` 仅提示「已按当前源重算、尚未发布」，本分支不推进发布）。
+
+### 6.6 插入段注释改名擦料台、统一 FEATURE 与线宽（2026-12-23 第五轮）
+
+- `support_machine.rs` 插入的三类段（台阶、跳过塔擦料台、离塔擦料线）统一：`; FEATURE: Support`（Bambu 原生特征名，归到「支撑」而非「未定义」；原 `Support body` 只被 Orca 系识别）+ 紧跟 `; LINE_WIDTH: <line_width>`（`Style.line_width` 由 `support_wipe::line_width_for_nozzle` 按喷嘴口径派生，0.4 → 0.42），使 Bambu 预览粗细一致；实际挤出量由 E/mm 决定，不受该注释影响。
+- 台阶注释由 `;Support balcony step` / `;MKP: balcony step ...` 改为 `;Support wipe pad` / `;MKP: wipe pad ...`，不再出现 balcony 字样；`;Support purge landing` 与 `;MKP: skip tower pad` / `;MKP: leave wipe` 保持。
+- 原切片器输入里的 `; FEATURE: Support body` 识别口径不变（`is_support_purge_feature` / `is_support_feature` 仍认 `Support` 与 `Support body`），只改本程序写出的注释。
+- 定向验证：`cargo test -p mkpse-postprocess --lib support_machine`（16 passed）、`--test pipeline_compact_tower`（21 passed）、`cargo clippy -p mkpse-postprocess --all-targets -- -D warnings`。
