@@ -135,7 +135,7 @@ asset = 'calibration-combined'
 # 首次真机切片后如实际包围盒有零点几毫米偏差，调 footprintW/footprintH 即可。
 # 流程同 EASE1：先打底板/支撑到 0.4 → 原地插入涂胶校准（每格高度由 offsets 决定）
 # → 收笔续打上层。
-footprintW = 117.779
+footprintW = 133.779
 footprintH = 25.5
 tolerance = 0.5
 insertBeforeZ = 0.4
