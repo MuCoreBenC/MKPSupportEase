@@ -3301,9 +3301,6 @@ export const mockApi: MkpApi = {
     return null
   },
 
-  /** 关窗确认完放行退出（浏览器里没有窗口，空实现） */
-  async closeNow() {},
-
   /** 参数草稿的**摘要** —— 预设列表行上的「未保存」标记用。没有草稿就是 `null` */
   async getPresetDraftSummary() {
     if (mockDraft === null) return null

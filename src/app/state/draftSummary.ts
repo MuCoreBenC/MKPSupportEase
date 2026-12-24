@@ -6,8 +6,7 @@
  *   dirty    存在未保存改动（`changed`）
  *   unknown  无法确认（`unverifiable` 有草稿但比不了；或摘要还没读到 / 读失败）
  *
- * 读失败 / 状态未知**不是** `clean`：关窗前该拦还要拦（`draftNeedsGuard`），
- * 参数页也不会拿它当成「可以安全丢弃草稿」。
+ * 读失败 / 状态未知**不是** `clean`：参数页不会拿它当成「可以安全丢弃草稿」。
  */
 import type { DraftEditState, PresetDraftSummary } from '../../api/contract'
 
@@ -63,7 +62,7 @@ export function draftShowsUnsaved(view: DraftView): boolean {
   return view.state === 'changed' || view.state === 'unverifiable'
 }
 
-/** 关窗 / 覆盖前要不要防一手：只能确认 `clean` 才放行 */
+/** 覆盖前要不要防一手：只能确认 `clean` 才放行 */
 export function draftNeedsGuard(view: DraftView): boolean {
   return view.kind !== 'clean'
 }

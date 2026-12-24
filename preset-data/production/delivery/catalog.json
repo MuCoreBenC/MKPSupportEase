@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "90a5f8f52e06f615",
+  "revision": "d33437b742cb92c8",
   "publishedAt": "2026-12-23T06:34:12Z",
   "brands": [
     {
@@ -680,7 +680,7 @@
     {
       "id": "calibration-table",
       "type": "calibrationTable",
-      "name": "校准档表（OTA）",
+      "name": "云端校准档表",
       "path": "calibration/calibration_models.toml",
       "delivery": "download"
     },
@@ -9747,8 +9747,8 @@
       "remoteRoot": "repo",
       "machineId": "",
       "versionId": "",
-      "sha256": "0d916c84a2e3ca6347b15836a025084be10908ba97508e55e034a8f520c0b5cc",
-      "size": 827026
+      "sha256": "4ee7c33e248e59f452c91a37746937ee21632989d6c807f729890dccb60f23f6",
+      "size": 1264368
     },
     {
       "kind": "calibration_table",
@@ -9758,7 +9758,7 @@
       "remoteRoot": "repo",
       "machineId": "",
       "versionId": "",
-      "sha256": "9e1532177909295e7bf9b1e4760bd3dd9d23c4c009418800e429833060bdc21c",
+      "sha256": "ed3f43eb144244355c3e5cff37cb6281398929f201a5f8ee03a5d59e16229409",
       "size": 12221
     },
     {

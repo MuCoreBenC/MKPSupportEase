@@ -373,6 +373,23 @@ pub struct FinishedPayload {
     /// **统一擦料塔事务记录**（压缩/非压缩碰撞、挪塔、复检）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tower_txn: Option<postprocess::postproc::tower_txn::TowerTxnRecord>,
+    /// **校准档表命中提示**（2026-12-24）：本次认档命中的是哪一份档表、是不是最新。
+    /// 命中历史档表（旧 3MF）时前端在后处理模态框提示「校准件较旧、建议重新从云端获取」；
+    /// 普通模型 / 命中最新档表 = `None`（旧行为一字不差）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calib_table_notice: Option<CalibTableNotice>,
+}
+
+/// 校准档表命中提示（与前端 `contract.ts` 的 `CalibTableNotice` 逐键对齐）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalibTableNotice {
+    /// 命中那份档表的取回日期时间标签；出厂份为 `None`。
+    pub matched_date_label: Option<String>,
+    /// 命中那份档表的 sha256。
+    pub matched_sha256: String,
+    /// 命中的是不是最新 OTA 档表（`false` ⇒ 提示校准件较旧）。
+    pub is_latest: bool,
 }
 
 /// **结果读数** —— 成功那一趟的几格读数（界面「结果 · 成功」要摆的）。
@@ -1343,6 +1360,7 @@ mod tests {
                 relocation: None,
                 no_sparse_tower: None,
                 tower_txn: None,
+                calib_table_notice: None,
                 geo: None,
                 boundary: None,
             })),
@@ -1362,6 +1380,7 @@ mod tests {
                 relocation: None,
                 no_sparse_tower: None,
                 tower_txn: None,
+                calib_table_notice: None,
                 geo: None,
                 boundary: Some(crate::archive::BoundaryRecord {
                     limit: postprocess::postproc::disk::collision::Box4 {
@@ -1466,6 +1485,7 @@ mod tests {
             relocation: None,
             no_sparse_tower: None,
             tower_txn: None,
+            calib_table_notice: None,
             geo: None,
             boundary: None,
         })));

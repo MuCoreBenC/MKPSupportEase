@@ -1123,6 +1123,35 @@ export default function AssetsPage({
                         </span>
                       </>
                     )}
+                    {/* 校准档表 ↔ 3MF 只读关联（2026-12-24）：3MF 列配套档表，档表列配套 3MF */}
+                    {insp.calibrationTableLinks.length > 0 && (
+                      <>
+                        <span className={s.kvKey}>
+                          {cur.kind === 'calibrationTable' ? '关联 3MF' : '关联校准档表'}
+                        </span>
+                        <span className={s.kvVal}>
+                          {insp.calibrationTableLinks.map((link, i) => (
+                            <span key={`${link.assetId}-${link.sha256 ?? i}`} className={s.kvBlock}>
+                              <strong>{link.name}</strong>
+                              <span className={s.kvDim}>
+                                {' '}
+                                · {link.via}
+                                {link.isCurrent ? '' : '（历史）'}
+                              </span>
+                              {link.dateLabel != null && (
+                                <span className={s.kvDim}> · {link.dateLabel}</span>
+                              )}
+                              {link.sha256 != null && (
+                                <span className={`${s.mono} ${s.kvDim}`}>
+                                  {' '}
+                                  · {link.sha256.slice(0, 10)}
+                                </span>
+                              )}
+                            </span>
+                          ))}
+                        </span>
+                      </>
+                    )}
                   </div>
                 )}
                 <p className={s.note}>

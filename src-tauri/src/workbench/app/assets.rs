@@ -283,6 +283,27 @@ pub struct AssetInspectView {
     /// 生成时的 Git 来源快照（仓库 / 平台 / ref / 完整提交 / 仓库内路径 / 字节摘要）。
     /// 工作区有未提交修改或不在 git 仓库时如实留空 / 标脏，不拿旧提交冒充。
     pub source_snapshot: Option<crate::runtime::source_snapshot::AssetSourceSnapshot>,
+    /// **校准档表 ↔ 3MF 只读关联**（2026-12-24）：3MF 详情卡列出配套档表（sha / 日期），
+    /// 档表详情卡反向列出配套 3MF。由档表里 `[[models]].asset` 与外形特征自动算出，不可手动改。
+    pub calibration_table_links: Vec<CalibTableLink>,
+}
+
+/// 一条「3MF ↔ 校准档表」关联（只读展示，详情卡用）。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalibTableLink {
+    /// 对面那条资产 id。
+    pub asset_id: String,
+    /// 对面那条资产的名字。
+    pub name: String,
+    /// 对面这份的 sha256（源档表 / 3MF 盘上字节；历史 OTA 份用内容库 sha）。
+    pub sha256: Option<String>,
+    /// 日期时间标签（档表取回时间 / 3MF 修改时间；无则 `None`）。
+    pub date_label: Option<String>,
+    /// 关联依据（`asset 字段` / `OTA 历史池` / `外形匹配`），给人看的一句话。
+    pub via: String,
+    /// 是不是「当前源档表」（区别于历史 OTA 份）。
+    pub is_current: bool,
 }
 
 /// 切片器三根轴之二三（C14 `derive.slicerMetaOf` 同一条判据，搬进后端）：
@@ -2370,6 +2391,7 @@ fn inspect_of(
             logical_key,
         )
     });
+    let calibration_table_links = calib_table_links_of(presets, asset);
     Ok(AssetInspectView {
         id: asset.id.clone(),
         file_name,
@@ -2388,7 +2410,114 @@ fn inspect_of(
         registered_size,
         hash_check,
         source_snapshot,
+        calibration_table_links,
     })
+}
+
+/// 算一条资产与「校准档表 / 3MF」的只读关联（2026-12-24）。
+///
+/// 关联依据：**档表 `[[models]].asset` 字段**（指向它配套的 3MF 资产 id）+
+/// **OTA 历史池**（本机历次取回的档表 sha 与取回日期）。
+/// - 3MF 详情卡 ⇒ 列出配套档表（当前源档表 + 历史 OTA 份，带 sha / 日期）；
+/// - 档表详情卡 ⇒ 反向列出它 `asset` 指向的 3MF。
+///
+/// 全程只读、自动算出，不提供手动绑定。
+fn calib_table_links_of(
+    presets: &Presets,
+    asset: &crate::workbench::presets::Asset,
+) -> Vec<CalibTableLink> {
+    let Some(asset_root) = presets.assets.asset_root() else {
+        return Vec::new();
+    };
+
+    match asset.kind {
+        AssetKind::CalibrationTable => {
+            /* 档表 → 反向列出它 [[models]].asset 指向的 3MF */
+            let path = asset_root.join(&asset.path);
+            let Ok(bytes) = std::fs::read(&path) else {
+                return Vec::new();
+            };
+            let Ok(text) = std::str::from_utf8(&bytes) else {
+                return Vec::new();
+            };
+            let Ok(profiles) = postprocess::postproc::calib_models::parse(text, &asset.id) else {
+                return Vec::new();
+            };
+            let refs: std::collections::BTreeSet<String> = profiles
+                .iter()
+                .filter_map(|p| p.asset.as_deref())
+                .map(str::to_owned)
+                .collect();
+            refs.into_iter()
+                .filter_map(|id| {
+                    let target = presets.assets.get(&id)?;
+                    let target_path = asset_root.join(&target.path);
+                    let sha = std::fs::read(target_path).ok().map(|b| sha256_hex(&b));
+                    Some(CalibTableLink {
+                        asset_id: target.id.clone(),
+                        name: target.name.clone(),
+                        sha256: sha,
+                        date_label: None,
+                        via: "档表配套".to_string(),
+                        is_current: true,
+                    })
+                })
+                .collect()
+        }
+        AssetKind::Model => {
+            /* 3MF → 列出所有 asset 指向它的档表（当前源档表 + OTA 历史池） */
+            let mut out = Vec::new();
+            for a in presets.assets.items() {
+                if a.kind != AssetKind::CalibrationTable {
+                    continue;
+                }
+                let path = asset_root.join(&a.path);
+                let Ok(bytes) = std::fs::read(&path) else {
+                    continue;
+                };
+                let Ok(text) = std::str::from_utf8(&bytes) else {
+                    continue;
+                };
+                let Ok(profiles) = postprocess::postproc::calib_models::parse(text, &a.id) else {
+                    continue;
+                };
+                let references_me = profiles.iter().any(|p| {
+                    p.asset
+                        .as_deref()
+                        .is_some_and(|r| r.eq_ignore_ascii_case(&asset.id))
+                });
+                if !references_me {
+                    continue;
+                }
+                let date = std::fs::metadata(&path)
+                    .ok()
+                    .and_then(|m| m.modified().ok())
+                    .map(crate::workbench::clock::iso8601_of);
+                out.push(CalibTableLink {
+                    asset_id: a.id.clone(),
+                    name: a.name.clone(),
+                    sha256: Some(sha256_hex(&bytes)),
+                    date_label: date,
+                    via: "当前档表".to_string(),
+                    is_current: true,
+                });
+            }
+            if let Some(root) = crate::fsx::paths::internal_root_headless() {
+                for e in crate::runtime::calib_table::load_history(&root) {
+                    out.push(CalibTableLink {
+                        asset_id: "calibration-table-ota".to_string(),
+                        name: "云端校准档表".to_string(),
+                        sha256: Some(e.sha256),
+                        date_label: Some(e.date_label),
+                        via: "本地留存".to_string(),
+                        is_current: false,
+                    });
+                }
+            }
+            out
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// 一条资产在**交付目录**（`catalog.json` 的 `files[]`）里登记的那一份哈希，以及

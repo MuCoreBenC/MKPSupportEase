@@ -126,6 +126,12 @@ export interface PostProcessModalProps {
    *   除了跳过去，这一下还要把本屏**停驻**成右上角胶囊（见 `view.park`）。
    */
   onOpenSettings?: (target: SettingsTargetId) => void
+  /**
+   * 「去校准页」的出口（2026-12-24）：命中历史/出厂旧档表时，后处理模态框 hero 下面
+   * 提示「校准件较旧，建议关切片器从云端重新获取新 3MF」，并给一颗跳转校准页的按钮。
+   * 同样由外壳给 —— 这一屏不伸手改页签；不给就不摆那颗钮（只剩句子）。
+   */
+  onOpenCalib?: () => void
 }
 
 /* ---- 小工具 ---- */
@@ -1177,6 +1183,7 @@ export default function PostProcessModal({
   view,
   onOpenReport,
   onOpenSettings,
+  onOpenCalib,
   onRegisterCollapse,
   onCollapseStart,
 }: PostProcessModalProps) {
@@ -1296,6 +1303,12 @@ export default function PostProcessModal({
     if (onOpenSettings === undefined) return
     backgroundRun()
     onOpenSettings(SETTINGS_TARGET_TOWER)
+  }
+  /* 「去校准页」= 跳到校准页重新从云端取最新 3MF + 把本屏停驻成后台胶囊 */
+  const goCalib = () => {
+    if (onOpenCalib === undefined) return
+    backgroundRun()
+    onOpenCalib()
   }
   const [busy, setBusy] = useState(false)
   /*
@@ -2558,6 +2571,31 @@ export default function PostProcessModal({
         data-boundary={isBoundaryFail && activeTab === 'note' ? 'true' : undefined}
       >
         {lead}
+        {/*
+         * 校准件较旧提示（2026-12-24）：命中历史 / 出厂旧档表时，紧跟在 hero 下面写明
+         * 「这份 3MF / 这次校准件可能较旧，建议关闭切片软件重新从云端获取新的 3MF」，
+         * 并给一颗跳转校准页的按钮。命中最新档表 / 普通模型 = `null`（旧行为一字不差）。
+         */}
+        {finished?.calibTableNotice != null && !finished.calibTableNotice.isLatest && (
+          <div className={s.calibOldNotice} role="status">
+            <div className={s.calibOldCopy}>
+              <strong>{tr('postproc.calibOld.title')}</strong>
+              <span>{tr('postproc.calibOld.body')}</span>
+              {finished.calibTableNotice.matchedDateLabel != null && (
+                <span className={s.calibOldDate}>
+                  {tr('postproc.calibOld.matched', {
+                    date: finished.calibTableNotice.matchedDateLabel,
+                  })}
+                </span>
+              )}
+            </div>
+            {onOpenCalib !== undefined && (
+              <Btn variant="accent" onClick={goCalib}>
+                {tr('postproc.calibOld.goCalib')}
+              </Btn>
+            )}
+          </div>
+        )}
         {/*
          * 事实表**从开场就在**（2026-10-14 作者截图：「下面的内容那些字段它可以显示出来呀，
          * 只是参数你留空或者用 -」）。

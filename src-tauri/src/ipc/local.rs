@@ -1085,7 +1085,8 @@ pub async fn begin_preset_edit(
         let user_root = crate::fsx::paths::user_root(&app)?;
         let subject = draft_subject(&file_name, origin, path.as_deref(), content_id.as_deref())?;
 
-        if let Some(draft) = runtime::app_state::draft(&root)? {
+        /* 来源被外部换过的草稿已经作废，不能当成「接着改」接回来 */
+        if let Some(draft) = live_draft(&app)? {
             if draft.subject().matches(&subject) {
                 return Ok(draft_dto(draft, true));
             }
@@ -1308,7 +1309,7 @@ fn draft_dto(draft: runtime::state::PresetDraft, reused: bool) -> PresetDraftDto
 pub async fn put_preset_draft(app: AppHandle, text: String) -> Result<(), AppError> {
     traced("putPresetDraft", |_| {
         let root = internal_root(&app)?;
-        let draft = runtime::app_state::draft(&root)?
+        let draft = live_draft(&app)?
             .ok_or_else(|| AppError::invalid_argument(messages::text("ui.ipc.local.088", &[])))?;
         runtime::app_state::set_draft(&root, &draft.subject(), &draft.source_sha256, &text)?;
         super::notify_app_state(&app);
@@ -1392,6 +1393,8 @@ pub async fn patch_preset_draft_batch(
             })
             .collect();
 
+        /* 来源被外面换过的草稿先作废，不把改动继续往失效草稿上叠 */
+        let _ = live_draft(&app)?;
         /* ★ 读改写在同一把锁里（`update_draft`）—— 见它的注释：两次加锁之间就是丢更新的窗口 */
         let result = runtime::app_state::update_draft(&root, |draft| {
             let patched = crate::presetdata::params::apply_param_edits(
@@ -1817,12 +1820,11 @@ pub async fn get_preset_draft_summary(
     traced("getPresetDraftSummary", |_| draft_summary_of(&app))
 }
 
-/// 草稿摘要的**唯一口径**（命令与客户端关窗守卫共用，见 `crate::client_close`）。
-/// 关窗那一刻前端可能正在被关，不能再问它要状态，所以守卫直接调这一份。
+/// 草稿摘要的**唯一口径**（`get_preset_draft_summary` 命令与前端「未保存」标记共用）。
 pub(crate) fn draft_summary_of(app: &AppHandle) -> Result<Option<PresetDraftSummaryDto>, AppError> {
     let root = internal_root(app)?;
     let user_root = crate::fsx::paths::user_root(app)?;
-    let Some(draft) = runtime::app_state::draft(&root)? else {
+    let Some(draft) = live_draft(app)? else {
         return Ok(None);
     };
     let catalog = runtime::load_released_catalog(&root)?;
@@ -2024,7 +2026,7 @@ pub async fn read_preset_draft_changes(
     traced("readPresetDraftChanges", |_| {
         let root = internal_root(&app)?;
         let user_root = crate::fsx::paths::user_root(&app)?;
-        let Some(draft) = runtime::app_state::draft(&root)? else {
+        let Some(draft) = live_draft(&app)? else {
             return Ok(std::collections::BTreeMap::new());
         };
         let catalog = runtime::load_released_catalog(&root)?;
@@ -2087,6 +2089,54 @@ pub(crate) fn draft_edit_state(
     }
 }
 
+/// 草稿的来源文件在编辑期间有没有被外面换过。
+///
+/// 「未保存」这套事务的失效判据：全文 SHA 与打开那一刻记下的 `source_sha256` 不符，
+/// 或来源已经读不出来 ⇒ 草稿不再认账（未保存的就没了）。来源还是原件 ⇒ 草稿继续有效，
+/// 关窗 / 重开都接着有。客户端自己的手动更新走 [`crate::ipc::param_sync`]，不算外部改。
+///
+/// 算 SHA 的口径与 `begin_preset_edit` 逐字一致：云端线是下载区正文，用户线是文件全文
+/// （含来源记录），不是 `strip_for_compare` 之后那副样子。
+pub(crate) fn draft_source_externally_changed(
+    root: &std::path::Path,
+    user_root: &std::path::Path,
+    catalog: &runtime::catalog::Catalog,
+    draft: &runtime::state::PresetDraft,
+) -> bool {
+    let current_sha = match draft.origin {
+        runtime::state::ActiveOrigin::Preset => catalog
+            .files
+            .iter()
+            .find(|f| f.file_name == draft.source_file_name)
+            .and_then(|f| runtime::delivery::cloud_text(root, f).ok())
+            .map(|raw| runtime::provenance::sha256_hex(&raw)),
+        runtime::state::ActiveOrigin::Local => draft
+            .path
+            .as_deref()
+            .and_then(|rel| runtime::local::read_preset_text(user_root, rel).ok())
+            .map(|raw| runtime::provenance::sha256_hex(&raw)),
+    };
+    current_sha.as_deref() != Some(draft.source_sha256.as_str())
+}
+
+/// 取「还认账」的草稿：来源被外面换过就清掉、当作没有草稿，不留任何提示。
+///
+/// 所有把草稿当真相来展示 / 接续 / 保存的入口都走这一处，保证「未保存」只有一套失效口径。
+pub(crate) fn live_draft(app: &AppHandle) -> Result<Option<runtime::state::PresetDraft>, AppError> {
+    let root = internal_root(app)?;
+    let user_root = crate::fsx::paths::user_root(app)?;
+    let Some(draft) = runtime::app_state::draft(&root)? else {
+        return Ok(None);
+    };
+    let catalog = runtime::load_released_catalog(&root)?;
+    if draft_source_externally_changed(&root, &user_root, &catalog, &draft) {
+        runtime::app_state::clear_draft(&root)?;
+        super::notify_app_state(app);
+        return Ok(None);
+    }
+    Ok(Some(draft))
+}
+
 /// **把这一份存进用户根**，然后丢掉草稿。存到哪由**这份草稿改的是哪一份**决定：
 ///
 /// ```text
@@ -2102,7 +2152,7 @@ pub async fn commit_preset_draft(app: AppHandle) -> Result<CommittedDraftDto, Ap
     traced("commitPresetDraft", |_| {
         let root = internal_root(&app)?;
         let user_root = crate::fsx::paths::user_root(&app)?;
-        let draft = runtime::app_state::draft(&root)?
+        let draft = live_draft(&app)?
             .ok_or_else(|| AppError::invalid_argument(messages::text("ui.ipc.local.094", &[])))?;
 
         /* 同一道语法闸（见 `commit_text_draft`）：草稿坏了就别往盘上落 */
@@ -3054,5 +3104,94 @@ mod history_tests {
         assert!(!gone.locatable);
         assert_eq!(gone.file_name.as_deref(), Some("Gone.toml"));
         assert_eq!(gone.path.as_deref(), Some("presets-local/Gone.toml"));
+    }
+}
+
+#[cfg(test)]
+mod draft_source_tests {
+    use super::*;
+
+    fn local_draft(path: &str, sha: &str) -> runtime::state::PresetDraft {
+        runtime::state::PresetDraft {
+            draft_schema: runtime::state::DRAFT_SCHEMA,
+            origin: runtime::state::ActiveOrigin::Local,
+            source_file_name: "A1.toml".to_owned(),
+            path: Some(path.to_owned()),
+            content_id: None,
+            source_sha256: sha.to_owned(),
+            text: String::new(),
+            updated_unix: 1,
+        }
+    }
+
+    fn empty_catalog() -> runtime::catalog::Catalog {
+        runtime::catalog::Catalog::default()
+    }
+
+    #[test]
+    fn a_local_draft_stays_valid_while_its_source_is_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        let user = dir.path();
+        std::fs::create_dir_all(user.join("presets-local")).unwrap();
+        let raw = "speed = 1\n";
+        crate::fsx::atomic::atomic_write(&user.join("presets-local/A1.toml"), raw.as_bytes())
+            .unwrap();
+        let draft = local_draft(
+            "presets-local/A1.toml",
+            &runtime::provenance::sha256_hex(raw),
+        );
+        assert!(!draft_source_externally_changed(
+            dir.path(),
+            user,
+            &empty_catalog(),
+            &draft
+        ));
+    }
+
+    #[test]
+    fn an_externally_edited_or_removed_source_invalidates_the_draft() {
+        let dir = tempfile::tempdir().unwrap();
+        let user = dir.path();
+        std::fs::create_dir_all(user.join("presets-local")).unwrap();
+        let rel = "presets-local/A1.toml";
+        let raw = "speed = 1\n";
+        crate::fsx::atomic::atomic_write(&user.join(rel), raw.as_bytes()).unwrap();
+        let draft = local_draft(rel, &runtime::provenance::sha256_hex(raw));
+
+        /* 外部改了一个字节 ⇒ 认账失败 */
+        crate::fsx::atomic::atomic_write(&user.join(rel), "speed = 2\n".as_bytes()).unwrap();
+        assert!(draft_source_externally_changed(
+            dir.path(),
+            user,
+            &empty_catalog(),
+            &draft
+        ));
+
+        /* 外部把文件删了 ⇒ 同样认账失败 */
+        std::fs::remove_file(user.join(rel)).unwrap();
+        assert!(draft_source_externally_changed(
+            dir.path(),
+            user,
+            &empty_catalog(),
+            &draft
+        ));
+    }
+
+    #[test]
+    fn a_cloud_draft_invalidates_when_its_catalog_entry_is_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let draft = runtime::state::PresetDraft {
+            origin: runtime::state::ActiveOrigin::Preset,
+            source_file_name: "A1-fast.toml".to_owned(),
+            path: None,
+            ..local_draft("", "abc")
+        };
+        /* 目录里没有这一份 ⇒ 算不出当前指纹 ⇒ 认账失败 */
+        assert!(draft_source_externally_changed(
+            dir.path(),
+            dir.path(),
+            &empty_catalog(),
+            &draft
+        ));
     }
 }

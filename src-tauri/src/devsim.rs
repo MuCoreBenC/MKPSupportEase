@@ -579,6 +579,7 @@ fn finish(
             relocation: None,
             no_sparse_tower: None,
             tower_txn: None,
+            calib_table_notice: None,
             geo: None,
             /* 越界几何只在失败那两档有（见下面的 `finished_payload`） */
             boundary: None,
@@ -597,6 +598,7 @@ fn finished_payload(err: &HookError, stage: &str, elapsed_ms: u64) -> FinishedPa
         relocation: err.relocation().cloned(),
         no_sparse_tower: err.no_sparse().cloned(),
         tower_txn: None,
+        calib_table_notice: None,
         /* 演出档不摆画布几何（真钩子那边由 `err.collision()` 给） */
         geo: None,
         /* 越界几何照真钩子的取法（演出那条 Fail 档带着它） */

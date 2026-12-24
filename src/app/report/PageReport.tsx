@@ -1351,18 +1351,32 @@ function buildGroups(
           : tr('report.calib.verdictAbsent')
     resultCells.push([tr('report.calib.modeLabel'), what])
   }
-  /* 校准档表来源（2026-12-24）：一眼看出这次走的是 OTA 份还是出厂份；
-     回落时把原因一并说清，旧记录没有这一格 ⇒ 不多这一行。 */
+  /* 校准档表来源（2026-12-24）：用日期+时间写清这次用的是哪一份校准参数文件；
+     命中历史/出厂旧件时点明，回落时把原因一并说清；旧记录没有这一格 ⇒ 不多这一行。 */
   if (detail.calibrationTable != null) {
     const t = detail.calibrationTable
+    const m = t.matched
     const sourceText =
-      t.source === 'ota'
-        ? tr('report.calibTable.ota')
-        : tr('report.calibTable.bundled')
-    const sha = t.sha256 ? t.sha256.slice(0, 8) : '—'
-    const line = t.fallbackReason
-      ? `${sourceText}（${tr('report.calibTable.fallback', { reason: t.fallbackReason })}） · ${sha}`
-      : `${sourceText} · ${sha}`
+      m != null
+        ? m.source === 'ota-latest'
+          ? tr('report.calibTable.ota')
+          : m.source === 'ota-history'
+            ? tr('report.calibTable.history')
+            : tr('report.calibTable.bundled')
+        : t.source === 'ota'
+          ? tr('report.calibTable.ota')
+          : tr('report.calibTable.bundled')
+    const sha = (m?.sha256 ?? t.sha256) ? (m?.sha256 ?? t.sha256).slice(0, 8) : '—'
+    const date = m?.dateLabel ?? null
+    const parts = [sourceText]
+    if (m != null && m.isLatest) parts.push(tr('report.calibTable.latest'))
+    if (date != null) parts.push(date)
+    parts.push(sha)
+    if (m != null && !m.isLatest) parts.push(tr('report.calibTable.oldMatched'))
+    let line = parts.join(' · ')
+    if (t.fallbackReason) {
+      line += `（${tr('report.calibTable.fallback', { reason: t.fallbackReason })}）`
+    }
     resultCells.push([tr('report.calibTable.label'), line])
   }
   /* 耗材：报告里也列出这一盘用到的槽，接口槽单独标注，避免只看一个材料名猜错 */

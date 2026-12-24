@@ -252,6 +252,8 @@ fn archived_version(internal_root: &Path, path: &str, sha256: &str) -> Option<Ve
 /// 被引用的旧版本再老也不删 —— 那是三方更新的依据。
 pub fn gc(internal_root: &Path) -> Result<usize, AppError> {
     let mut referenced = super::delivery_index::referenced_shas(internal_root);
+    /* 校准档表历史池里的字节受保护，不被回收（旧 3MF 仍要按外形匹配它们） */
+    referenced.extend(super::calib_table::history_shas(internal_root));
     referenced.extend(super::recovery::referenced_shas(internal_root));
     referenced.extend(local_provenance_shas(internal_root));
     referenced.extend(pending_update_shas(internal_root)?);

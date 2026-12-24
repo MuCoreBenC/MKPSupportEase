@@ -33,7 +33,7 @@ pub fn validate_downloaded(file: &CatalogFile, bytes: &[u8]) -> Result<(), AppEr
                 AppError::corrupted(format!("校准档表不是 UTF-8：{e}"))
                     .with_message_code("E_FORMAT_CALIB_001")
             })?;
-            postprocess::postproc::calib_models::parse(text, "OTA 校准档表")
+            postprocess::postproc::calib_models::parse(text, "云端校准档表")
                 .map(|_| ())
                 .map_err(|e| {
                     AppError::corrupted(format!("校准档表校验没过：{e}"))

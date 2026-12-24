@@ -68,7 +68,9 @@ fn tx_item_for_file(
 ///
 /// 钩子进程不联网（切片器一调就跑完就退），所以 OTA 档表只能在界面进程目录换代时
 /// 预先拉进内容库并记进索引；之后钩子启动走 [`crate::runtime::calib_table::resolve`]
-/// 原子二选一即可。失败只记警告、不阻断换代 —— 那时整份回落出厂份。
+/// 从历史匹配池按实测外形挑档。取回成功后把这一份登记进历史索引（最近 3 份），
+/// 被顶替的旧份字节留在内容库受历史索引引用保护，旧 3MF 仍能匹配到。
+/// 失败只记警告、不阻断换代 —— 那时回落历史 / 出厂份。
 fn fetch_calibration_table_ota(root: &Path, catalog: &runtime::Catalog) {
     let Some(file) = catalog
         .files
@@ -80,30 +82,45 @@ fn fetch_calibration_table_ota(root: &Path, catalog: &runtime::Catalog) {
     let resolver = match runtime::source::resolve_source(root) {
         Ok(r) => r.resolver,
         Err(e) => {
-            tracing::warn!(error = %e, "OTA 档表取回失败：解析不到数据源，回落出厂份");
+            tracing::warn!(error = %e, "云端校准档表取回失败：解析不到数据源，用本地历史/内置档表");
             return;
         }
     };
     let bytes = match runtime::net::RemoteSource::no_progress(resolver).fetch(file) {
         Ok(b) => b,
         Err(e) => {
-            tracing::warn!(error = %e, "OTA 档表取回失败：拉取字节失败，回落出厂份");
+            tracing::warn!(error = %e, "云端校准档表取回失败：拉取字节失败，用本地历史/内置档表");
             return;
         }
     };
     if let Err(e) = runtime::delivery::validate_bytes(root, file, &bytes)
         .and_then(|_| runtime::format_check::validate_downloaded(file, &bytes))
-        .and_then(|_| {
-            runtime::download_tx::execute_transaction(
-                root,
-                root,
-                "single",
-                vec![tx_item_for_file(file, bytes)],
-            )
-            .map(|_| ())
-        })
     {
-        tracing::warn!(error = %e, "OTA 档表取回失败：校验或落盘失败，回落出厂份");
+        tracing::warn!(error = %e, "云端校准档表取回失败：校验没过，用本地历史/内置档表");
+        return;
+    }
+    let sha = runtime::download_tx::hex_sha256(&bytes);
+    if let Err(e) = runtime::download_tx::execute_transaction(
+        root,
+        root,
+        "single",
+        vec![tx_item_for_file(file, bytes)],
+    ) {
+        tracing::warn!(error = %e, "云端校准档表取回失败：落盘失败，用本地历史/内置档表");
+        return;
+    }
+    /* 落盘成功 ⇒ 登记历史索引（去重、保留最近 3 份）；坏索引不影响本次生效 */
+    if let Err(e) = runtime::calib_table::record_history(
+        root,
+        runtime::calib_table::HistoryEntry {
+            sha256: sha.clone(),
+            date_label: runtime::calib_table::now_date_label(),
+            schema_version: None,
+        },
+    ) {
+        tracing::warn!(error = %e, sha256 = %sha, "云端校准档表已落盘，但本地历史登记失败");
+    } else {
+        tracing::info!(sha256 = %sha, "云端校准档表已取回并记入本地历史");
     }
 }
 

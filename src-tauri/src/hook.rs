@@ -1399,6 +1399,19 @@ pub fn run(
         let plates: Vec<postprocess::postproc::calib_models::PlateMatch> = profiles
             .map(|ps| postprocess::postproc::calib_models::detect_plates(&content, ps))
             .unwrap_or_default();
+        /* 认档命中带的档表来源（2026-12-24）：记下本次用的是哪一版档表，
+        命中历史/出厂旧件时后处理模态框提示「校准件较旧」并给跳转校准页按钮。 */
+        if let Some(tag) = plates.iter().find_map(|p| p.table_tag.as_ref()) {
+            let m = crate::runtime::calib_table::matched_of(tag);
+            tracing::info!(
+                source = m.source,
+                sha256 = %m.sha256,
+                date_label = ?m.date_label,
+                is_latest = m.is_latest,
+                "校准件命中的档表来源"
+            );
+            crate::runtime::calib_table::record_matched(m);
+        }
         let size = calibration_size(&content);
         let verdict = match profiles {
             Some(profiles) => postprocess::postproc::calib_models::decide_calibrations(
@@ -2175,7 +2188,7 @@ fn archive_success(
             .snapshot()
             .map(|s| s.with_preset_sha256(preset_text.as_deref())),
         z_clamp: Some(done.z_clamp.clone()),
-        calibration_table: crate::runtime::calib_table::facts().cloned(),
+        calibration_table: crate::runtime::calib_table::calibration_table_facts(),
         /* 调试那一趟的参数 —— 普通那趟是 `None`，这一格就缺键 */
         debug: done.debug.as_ref().map(|d| crate::archive::DebugFacts {
             wait_x: d.wait_x,
@@ -2569,7 +2582,7 @@ fn archive_failure(
             /* 失败 / 取消没有 IR 终态 ⇒ 快照整组不摆（不编） */
             snapshot: None,
             z_clamp: None,
-            calibration_table: crate::runtime::calib_table::facts().cloned(),
+            calibration_table: crate::runtime::calib_table::calibration_table_facts(),
         },
     };
     if let Err(e) = crate::archive::write_meta(paths, &meta) {
@@ -2853,18 +2866,18 @@ pub fn run_with_channel(_boot: &crate::boot::Runtime, job: &HookJob) -> ExitCode
     );
     /* 校准档表来源（裁决发生在 Runtime::initialize，早于日志初始化）——
     这里补一条落进 hook.log，OTA 生效 / 回落出厂份及原因都看得见。 */
-    if let Some(f) = crate::runtime::calib_table::facts() {
+    if let Some(f) = crate::runtime::calib_table::calibration_table_facts() {
         match &f.fallback_reason {
             None => tracing::info!(
                 source = f.source,
                 sha256 = %f.sha256,
-                "校准档表：OTA 份生效"
+                "校准档表：用云端档表"
             ),
             Some(reason) => tracing::warn!(
                 source = f.source,
                 sha256 = %f.sha256,
                 reason = %reason,
-                "校准档表：回落出厂份（整份，不与 OTA 混用）"
+                "校准档表：用本地内置档表"
             ),
         }
     }
@@ -3664,6 +3677,13 @@ fn finished_payload(
             boundary: None,
             no_sparse_tower: out.no_sparse_tower.clone(),
             tower_txn: out.tower_txn.clone(),
+            calib_table_notice: crate::runtime::calib_table::matched().map(|m| {
+                crate::hook_ipc::CalibTableNotice {
+                    matched_date_label: m.date_label.clone(),
+                    matched_sha256: m.sha256.clone(),
+                    is_latest: m.is_latest,
+                }
+            }),
         },
         Err(err) => {
             /* 原因与码分家：界面把原因摆正中、码摆小字。
@@ -3721,6 +3741,7 @@ fn finished_payload(
                     }),
                 no_sparse_tower: err.no_sparse().cloned(),
                 tower_txn: failure_tower_txn(err, err.collision(), stop_relocation),
+                calib_table_notice: None,
             }
         }
     }

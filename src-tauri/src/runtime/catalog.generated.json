@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "60392bf8a59af03b",
+  "revision": "57a09706ec450536",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -679,7 +679,7 @@
     {
       "id": "calibration-table",
       "type": "calibrationTable",
-      "name": "校准档表（OTA）",
+      "name": "云端校准档表",
       "path": "calibration/calibration_models.toml",
       "delivery": "download"
     },

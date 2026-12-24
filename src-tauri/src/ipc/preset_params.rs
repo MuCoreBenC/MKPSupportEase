@@ -126,7 +126,7 @@ pub async fn save_preset_params(
      * 只是打开过、值一个没动的干净草稿没有可丢的，允许这次保存接手（begin 会覆盖它）。
      * 改没改只认 `draft_edit_state` 那一处口径，不比字节 —— 字节陈旧不算用户改过。
      */
-    if let Some(existing) = runtime::app_state::draft(&root)? {
+    if let Some(existing) = super::local::live_draft(&app)? {
         let same = existing.origin == crate::runtime::state::ActiveOrigin::Local
             && existing.path.as_deref() == Some(path.as_str());
         if !same {

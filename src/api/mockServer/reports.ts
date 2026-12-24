@@ -673,11 +673,18 @@ function firstDetail(summary: ReportSummary, r: FixtureRow): ReportDetail {
     },
     /* 上一次同预设后处理的笔偏移：这次 Z 从 3.6 → 4，页面标绿 +（上一次 3.6 mm） */
     previousOffsets: { x: -0.9, y: 23, z: 3.6 },
-    /* 校准档表来源演示：OTA 生效 */
+    /* 校准档表来源演示：OTA 最新份生效 */
     calibrationTable: {
       source: 'ota',
       sha256: '9e1532177909295e7bf9b1e4760bd3dd9d23c4c009418800e429833060bdc21c',
       fallbackReason: null,
+      poolCount: 3,
+      matched: {
+        source: 'ota-latest',
+        sha256: '9e1532177909295e7bf9b1e4760bd3dd9d23c4c009418800e429833060bdc21c',
+        dateLabel: '2026-12-24 08:30:00',
+        isLatest: true,
+      },
     },
     tower: {
       towerLayers: 38,
@@ -865,6 +872,13 @@ function genericDetail(summary: ReportSummary, r: FixtureRow): ReportDetail {
           source: 'bundled',
           sha256: '9e1532177909295e7bf9b1e4760bd3dd9d23c4c009418800e429833060bdc21c',
           fallbackReason: 'OTA 校准档表还没下载或内容库缺失',
+          poolCount: 1,
+          matched: {
+            source: 'bundled',
+            sha256: '9e1532177909295e7bf9b1e4760bd3dd9d23c4c009418800e429833060bdc21c',
+            dateLabel: null,
+            isLatest: false,
+          },
         }
       : null,
     /* 无稀疏层演示（2026-12-23）：这几行挂上压缩塔记录，报告页能直接翻到新分组与三视角图 */

@@ -2413,7 +2413,7 @@ export interface VersionAssetRef {
  * 与 AssetsPage 都加了，**漏了这里** —— `tsc -b` 撞在 `cur.kind === 'guide'` 上
  * （TS2367 零交集），顺手补齐。
  */
-export type AssetKind = 'image' | 'icon' | 'model' | 'slicerProfile' | 'mkPreset' | 'guide'
+export type AssetKind = 'image' | 'icon' | 'model' | 'slicerProfile' | 'mkPreset' | 'guide' | 'calibrationTable'
 
 /**
  * **加投影的旋钮**（`frame.rs` 的 `FrameParams`）。
@@ -3015,6 +3015,18 @@ export interface AssetInspectView {
   calibration: CalibrationStatus | null
   /** 生成时的 Git 来源快照；不在 git 仓库或算不出路径时为 null */
   sourceSnapshot: AssetSourceSnapshot | null
+  /** 校准档表 ↔ 3MF 只读关联（2026-12-24）：3MF 列配套档表，档表列配套 3MF */
+  calibrationTableLinks: CalibTableLink[]
+}
+
+/** 一条「3MF ↔ 校准档表」只读关联 */
+export interface CalibTableLink {
+  assetId: string
+  name: string
+  sha256: string | null
+  dateLabel: string | null
+  via: string
+  isCurrent: boolean
 }
 
 /** 一份资产的 Git 来源快照（与后端 `runtime::source_snapshot::AssetSourceSnapshot` 同形） */

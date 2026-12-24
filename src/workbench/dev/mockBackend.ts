@@ -1067,6 +1067,8 @@ function assetInspectOf(a: FixtureRef) {
     registeredSha256: hashCheck === 'mismatch' ? mockSha(`${a.id}-old`) : hashCheck === 'notInDelivery' ? null : sha,
     registeredSize: hashCheck === 'mismatch' ? size - 319 : hashCheck === 'notInDelivery' ? null : size,
     hashCheck,
+    sourceSnapshot: null,
+    calibrationTableLinks: [],
   }
 }
 

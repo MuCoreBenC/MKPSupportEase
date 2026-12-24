@@ -897,6 +897,8 @@ fn remaining_after(
 /// 草稿跟随提交的载荷：档位在写盘前判定完，这里只带"提交时写哪份草稿"。
 struct DraftFollow {
     subject: runtime::state::DraftSubject,
+    /// 写盘后来源文件的新指纹 —— 与 `begin_preset_edit` 同一口径（用户线全文 SHA），
+    /// 这样下次对账认得出这次是客户端自己更新的，不算外部改。
     source_sha256: String,
 }
 
@@ -907,6 +909,7 @@ fn draft_follow_for(
     user: &std::path::Path,
     catalog: &runtime::catalog::Catalog,
     path: &str,
+    next_text: &str,
     draft: Option<&runtime::state::PresetDraft>,
 ) -> Result<Option<DraftFollow>, AppError> {
     let Some(d) = draft else { return Ok(None) };
@@ -922,7 +925,7 @@ fn draft_follow_for(
     }
     Ok(Some(DraftFollow {
         subject: d.subject(),
-        source_sha256: d.source_sha256.clone(),
+        source_sha256: runtime::provenance::sha256_hex(next_text),
     }))
 }
 
@@ -1593,6 +1596,7 @@ fn apply_at_with_content(
         user,
         &catalog,
         path,
+        &next,
         runtime::app_state::draft(root)?.as_ref(),
     )?;
     op.stage(

@@ -748,10 +748,19 @@ export interface ReportZClampFacts {
 export interface ReportCalibrationTableFacts {
   /** `bundled` = 出厂份，`ota` = OTA 份 */
   source: 'bundled' | 'ota' | string
-  /** 生效那份档表的 sha256 */
+  /** 最新那份档表的 sha256 */
   sha256: string
   /** 回落出厂份的原因；OTA 生效为 null */
   fallbackReason?: string | null
+  /** 候选池份数（含出厂份） */
+  poolCount?: number
+  /** 本次真正命中的那份档表（旧记录缺键 ⇒ 不摆） */
+  matched?: {
+    source: string
+    sha256: string
+    dateLabel?: string | null
+    isLatest: boolean
+  } | null
 }
 
 export interface ReportCalibrationFacts {
@@ -4293,6 +4302,16 @@ export interface RelocationRecord {
 }
 
 /** 那一趟的结论 */
+/** 校准档表命中提示（2026-12-24，`PostProcessFinished.calibTableNotice`） */
+export interface CalibTableNotice {
+  /** 命中那份档表的取回日期时间标签；出厂份为 `null` */
+  matchedDateLabel: string | null
+  /** 命中那份档表的 sha256 */
+  matchedSha256: string
+  /** 命中的是不是最新 OTA 档表（`false` ⇒ 提示校准件较旧） */
+  isLatest: boolean
+}
+
 export interface PostProcessFinished {
   ok: boolean
   /** 用户按了停止（或 Ctrl-C）—— 不是"失败"，说法不一样 */
@@ -4360,6 +4379,8 @@ export interface PostProcessFinished {
    *   线上真的会传 `null` 进来，然后在 `res.penX` 上当场抛。
    */
   result?: PostProcessResult | null
+  /** 校准档表命中提示（2026-12-24）：命中历史/出厂旧件时前端提示并给跳转校准页按钮 */
+  calibTableNotice?: CalibTableNotice | null
 }
 
 /**
@@ -5153,12 +5174,6 @@ export interface MkpApi {
    * [`discardPresetDraft`] 四条 —— 这条只是给"列表上要不要标一下"用的。
    */
   getPresetDraftSummary(): Promise<PresetDraftSummary | null>
-
-  /**
-   * **关窗确认完放行退出**（客户端原生关窗守卫 `client_close::close_now`）。
-   * 后端先拦下 `CloseRequested` 发事件让前端弹自绘确认框，用户点「仍要关闭」才调这条。
-   */
-  closeNow(): Promise<void>
 
   /**
    * **开始改一份用户预设的正文**（预设页「编辑文件」）。与上面参数页那条链（`beginPresetEdit`）

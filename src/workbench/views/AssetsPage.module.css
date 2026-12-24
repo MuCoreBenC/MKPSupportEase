@@ -252,3 +252,10 @@
   gap: 10px;
   align-content: start;
 }
+
+/* 校准档表 ↔ 3MF 关联的一条（只读展示，2026-12-24） */
+.kvBlock {
+  display: block;
+  width: 100%;
+  line-height: 1.6;
+}

@@ -304,7 +304,6 @@ export const bridgeApi: MkpApi = {
   /* 「编辑文件」那条链（2026-10-10：与参数草稿分开存，两侧互相作废） */
   getPresetDraftSummary: () =>
     call('getPresetDraftSummary', 'get_preset_draft_summary'),
-  closeNow: () => call('closeNow', 'close_now'),
   beginTextEdit: (fileName, path) =>
     call('beginTextEdit', 'begin_text_edit', { fileName, path }),
   /* 「恢复默认值」（编辑文件那颗）读的原文镜像 —— `baseline-local/`，见 Rust `runtime::baseline` */

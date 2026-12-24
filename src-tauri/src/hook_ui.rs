@@ -1026,6 +1026,7 @@ impl HookView {
                 relocation: None,
                 no_sparse_tower: None,
                 tower_txn: None,
+                calib_table_notice: None,
                 geo: None,
                 boundary: None,
             },
@@ -1460,6 +1461,7 @@ mod tests {
             relocation: None,
             no_sparse_tower: None,
             tower_txn: None,
+            calib_table_notice: None,
             geo: None,
             /* 这一条只验结论存进快照；越界几何另有一条过线判据 */
             boundary: None,

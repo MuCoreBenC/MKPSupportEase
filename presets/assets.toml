@@ -301,7 +301,7 @@ calibration = 'Combined'
 [[assets]]
 id = 'calibration-table'
 type = 'calibrationTable'
-name = '校准档表（OTA）'
+name = '云端校准档表'
 path = 'calibration/calibration_models.toml'
 
 # ---------------- 切片器预设（BBS） ----------------

@@ -93,6 +93,28 @@ pub struct ModelProfile {
     /// 涂胶校准各轮之间不写 `G4` 停留（连续涂）。默认 `false` = 按停留秒数设置。
     #[serde(default)]
     pub no_dwell: bool,
+    /// **运行时来源标签**（2026-12-24，档表历史池）：这一档来自哪一份档表。
+    ///
+    /// `#[serde(skip)]` —— 不进 TOML、不参与解析，不影响 `deny_unknown_fields`；
+    /// 由宿主在把多份档表装进候选池时注入，`find_profile` 命中的档自带此标签，
+    /// 于是「这一趟认的是哪一版档表」随命中结果一路带出。出厂解析恒为 `None`。
+    #[serde(skip, default)]
+    pub table_tag: Option<TableTag>,
+}
+
+/// 档表里某一档的**运行时来源**（不写进 TOML）。
+///
+/// `source` 取值：`bundled` = 出厂份、`ota-latest` = 当前 OTA 最新份、
+/// `ota-history` = 历史 OTA 份。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TableTag {
+    pub source: &'static str,
+    /// 这份档表的 sha256（用于报告与日志核对）。
+    pub sha256: String,
+    /// 取回日期时间标签（本地时间，出厂份为 `None`）。
+    pub date_label: Option<String>,
+    /// 候选池排序：0 = 最新，越大越旧；同分命中时小的优先。
+    pub order: usize,
 }
 
 impl ModelProfile {
@@ -354,6 +376,8 @@ pub struct PlateMatch {
     pub tolerance: f64,
     /// 实测外形（宽, 高），写回执用。
     pub measured: (f64, f64),
+    /// 命中档所属那份档表的运行时来源（档表历史池，2026-12-24）；出厂解析为 `None`。
+    pub table_tag: Option<TableTag>,
 }
 
 /// 逐段认板：命中档的留下，按 **Z → XY → 其他** 排序；同一模式只留第一块。
@@ -393,6 +417,7 @@ pub fn detect_plates(lines: &[String], profiles: &[ModelProfile]) -> Vec<PlateMa
             profile_id: profile.id.clone(),
             tolerance: profile.tolerance,
             measured: (w, h),
+            table_tag: profile.table_tag.clone(),
         });
     }
     out.sort_by_key(|m| match m.mode {
@@ -725,6 +750,7 @@ mod tests {
             },
             insert_before_z: None,
             no_dwell: false,
+            table_tag: None,
         }
     }
 
