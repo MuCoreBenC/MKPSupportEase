@@ -79,6 +79,12 @@
       "publishedAt": "2026-12-23T06:34:12Z"
     }
   ],
-  "catalogHash": "24d65b69afb84d496f7db754ac913748c022cf33d0baf808b8390c401389d1d4",
-  "commitSha": "fa2fc7e3ec6cbc39650f01a8ac33b7f8a9ed0883"
+  "resourceRevisions": [
+    {
+      "contentDigest": "b6119209f91a8ea640f69651bd6a08037c43b840eea25edce320296142ccd1ba",
+      "publishedAt": "2026-12-24T09:26:22Z"
+    }
+  ],
+  "catalogHash": "b6119209f91a8ea640f69651bd6a08037c43b840eea25edce320296142ccd1ba",
+  "commitSha": "95f8d699779dfa276d5d7b6dfc095869cf08d9c1"
 }

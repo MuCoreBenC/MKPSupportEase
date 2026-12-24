@@ -1,7 +1,7 @@
 {
   "manifestVersion": 3,
-  "channel": "production",
-  "updated": "2026-12-24T09:21:35Z",
+  "channel": "stable",
+  "updated": "2026-12-24T09:26:22Z",
   "minimumClient": "0.0.6",
   "version": "",
   "assets": [
