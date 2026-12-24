@@ -10,6 +10,8 @@ import {
 
 import { api, listen } from '../api'
 import { FieldLayer } from '../components/field'
+import { Modal } from '../components/modal'
+import { Btn } from './ui/Controls'
 import { msg, useT } from '../i18n'
 import NotifyHost from './notify/NotifyHost'
 import { dismiss, notify } from './notify/notify'
@@ -21,7 +23,6 @@ import { detectPlatform } from '../hooks/usePlatform'
 import ResizeEdges from './components/ResizeEdges'
 import AboutModal, { ABOUT_EVENT } from './about/AboutModal'
 import BreezeBackdrop from './components/BreezeBackdrop'
-import { useUnsavedDraft } from './state/useUnsavedDraft'
 import { installUiTracking, setUiPage, track } from './log/track'
 /* 提示气泡（2026-10-30）：全站唯一一份，挂在根上认 `data-tip` */
 import { TipLayer } from '../components/tooltip'
@@ -460,22 +461,27 @@ export default function App() {
   }, [])
 
   /*
-   * **关窗 / 刷新前拦一下**（2026-10-31）：只有**参数草稿**会拦。
-   *
-   * 改名 / 删除 / 复制 / 备注 / 归属是立即执行的，它们不会留下"未保存"状态，
-   * 所以这里不该因为它们拦人 —— 拦的判据只有一条：后端说草稿是脏的。
+   * **关窗前拦一下**（原生守卫，不再用浏览器 `beforeunload` —— 那会弹网页式的
+   * 「重新加载站点？」原生对话框）。改名 / 删除 / 复制 / 备注 / 归属是立即执行的，
+   * 不留未保存状态；拦的判据在后端 `client_close::guard_close`（草稿状态 `changed` /
+   * `unverifiable`），拦下时发这一条事件，前端弹自绘确认框。
    */
-  const unsaved = useUnsavedDraft()
+  const CLOSE_EVENT = 'mkp://close-requested'
+  const [closeAsk, setCloseAsk] = useState(false)
   useEffect(() => {
-    /* 只能确认 `clean` 才放行：`dirty` 与 `unknown`（无法比对 / 读失败）都拦 */
-    if (unsaved.kind === 'clean') return
-    const guard = (e: BeforeUnloadEvent) => {
-      e.preventDefault()
-      e.returnValue = ''
+    let alive = true
+    let off: (() => void) | undefined
+    void listen(CLOSE_EVENT, () => {
+      if (alive) setCloseAsk(true)
+    }).then((fn) => {
+      if (alive) off = fn
+      else fn()
+    })
+    return () => {
+      alive = false
+      off?.()
     }
-    window.addEventListener('beforeunload', guard)
-    return () => window.removeEventListener('beforeunload', guard)
-  }, [unsaved.kind])
+  }, [])
 
   /*
    * 预设页右键「在 BBS 预设查看器中打开」要跨页带一个目标过去。
@@ -767,6 +773,33 @@ export default function App() {
                 有结果才出现；遮罩跟着 `.stage` 走 —— 与其它模态框同一条中线 */}
             <ImportBanner />
             <AboutModal open={aboutOpen} onClose={() => setAboutOpen(false)} />
+            {/*
+              关窗 / Cmd+Q 被后端 `client_close::guard_close` 拦下时问这一句
+              （自绘确认框，不弹浏览器原生的「重新加载站点？」）。
+              留着 = 取消关闭；仍要关闭 = 立牌放行退出。
+            */}
+            <Modal
+              open={closeAsk}
+              size="sm"
+              title="还有未保存的改动"
+              onClose={() => setCloseAsk(false)}
+              footer={
+                <>
+                  <Btn onClick={() => setCloseAsk(false)}>留着</Btn>
+                  <Btn
+                    variant="danger"
+                    onClick={() => {
+                      setCloseAsk(false)
+                      void api.closeNow()
+                    }}
+                  >
+                    仍要关闭
+                  </Btn>
+                </>
+              }
+            >
+              <p style={{ margin: 0 }}>关掉软件，这些改动就没了。</p>
+            </Modal>
 
             <main className={s.body}>
               <PageSlot hidden={tab !== 'machine'} owner="machine">

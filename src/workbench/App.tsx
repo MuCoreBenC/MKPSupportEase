@@ -1145,16 +1145,6 @@ export function WorkbenchApp() {
     pageSlot !== null
       ? '没有要保存的改动。'
       : (words?.disabled.nothingToSave ?? '没有未保存的改动')
-  useEffect(() => {
-    if (!dirty) return
-    const guard = (e: BeforeUnloadEvent) => {
-      e.preventDefault()
-      e.returnValue = ''
-    }
-    window.addEventListener('beforeunload', guard)
-    return () => window.removeEventListener('beforeunload', guard)
-  }, [dirty])
-
   /*
    * 关窗 / Cmd+Q 被后端拦下时会发这一条（`workbench::guard_close`）——
    * 弹一次「还有 N 处没保存」。**N 现取一次**：拦下的那一刻草稿可能刚变过，

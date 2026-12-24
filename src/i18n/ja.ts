@@ -2843,7 +2843,7 @@ export const ja: Record<StringKey, string> = {
   'report.relocation.before': '現在',
   'report.relocation.after': '移動後',
   'catalog.stale.title': '解決方法',
-  'catalog.stale.body': 'クラウドで新版が公開されましたが、このマシンは古いままです。ソフトウェアを終了してもう一度起動し、戻って「クラウドから取得」を押してください。',
+  'catalog.stale.body': 'クラウド側で新しいファイルだけが公開され、ハッシュ値が更新されていないため、ファイルとチェックサムが一致しない可能性があります。ソフトウェアを終了してもう一度開き、チェックサムを読み直してください。',
   'drawer.widthAria': '{label}幅 {width} ピクセル、方向キーで調整、Home でリセット',
   'api.error.notWired': 'この機能はまだ接続されていません（{method}）',
   'api.error.generic': '問題が発生しました。再試行してください',

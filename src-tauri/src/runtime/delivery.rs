@@ -213,11 +213,10 @@ fn sha_mismatch_message(file: &CatalogFile, stale: Option<&(String, String)>) ->
 /// 抄第二份文案的话，改一处就漂一处，演示出来的反而是错的那句。
 pub(crate) fn sha_mismatch_sentence(name: &str, stale: Option<&(String, String)>) -> String {
     match stale {
-        // 已定位到目录过期：说清是哪一步，给一个动作
-        Some((remote, local)) => ::postprocess::diag::messages::text(
-            "ui.runtime.delivery.sha_stale",
-            &[("name", name), ("local", local), ("remote", remote)],
-        ),
+        // 已定位到目录版本不同：说清是文件与校验码对不上，不把责任推给本机
+        Some(_) => {
+            ::postprocess::diag::messages::text("ui.runtime.delivery.sha_stale", &[("name", name)])
+        }
         // 取不到远端（没配源 / 离线）时照保守说：**不拿本机目录当"远端"**，
         // 那会把"没联网"误报成"文件坏了"
         None => ::postprocess::diag::messages::text(
@@ -1505,16 +1504,19 @@ mod tests {
     fn stale_catalog_gets_a_different_message_than_a_bad_file() {
         let file = entry("A1-standard.toml", "真内容".as_bytes());
 
-        // ① 两个 revision 不同 → 说"目录过期"，并给出行动建议
+        // ① 两个 revision 不同 → 说"文件与校验码对不上"，不把责任推给本机
         let stale = sha_mismatch_message(&file, Some(&("remote-rev".into(), "local-rev".into())));
         assert!(
-            stale.contains("local-rev") && stale.contains("remote-rev"),
-            "两个 revision 都要摆出来：{stale}"
+            stale.contains("校验码对不上"),
+            "要说清校验码对不上：{stale}"
         );
-        assert!(stale.contains("检查更新"), "要给行动建议：{stale}");
+        assert!(
+            !stale.contains("检查更新") && !stale.contains("本机目录停在"),
+            "别让用户去更新本机或认旧：{stale}"
+        );
         assert!(
             !stale.contains("传坏了"),
-            "已定位到目录过期，就别说文件坏了：{stale}"
+            "已定位到目录版本不同，就别说文件坏了：{stale}"
         );
         assert_eq!(sha_mismatch_code(true), "E_DELIVERY_STALE_001");
 

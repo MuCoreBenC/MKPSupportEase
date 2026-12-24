@@ -24,6 +24,7 @@ import type { PresetPickerRow } from '../params/PresetPickerDrawer'
 import { useLocalPickerRows, useLocalPresetFiles } from '../presets/localPickerRows'
 import { useDrawerWidth } from '../shared/useDrawerWidth'
 import { StaleCatalogHelp } from '../shared/StaleCatalogHelp'
+import { useDevPreview } from '../dev/useDevPreview'
 import { useCatalogRevision } from '../state/deliveryState'
 import { isStaleCatalogError } from '../shared/staleCatalog'
 import { STORAGE } from '../../api/storageKeys'
@@ -139,6 +140,24 @@ type OpeningModel = {
 
 /** 测试模型那一份图片教程（`presets/tutorials.toml` 的 id） */
 const TEST_MODEL_TUTORIAL_ID = 'test-model'
+
+/**
+ * 开发台「打开模型 · 校验码对不上」那一格的对照样例（只摆出来给看，不动真缓存）。
+ * 两侧 sha 一致、大小一致 —— 与真机撞上"云端只换了文件、哈希没同步"那一屏同形。
+ */
+const DEV_SHA_MODEL: CalibModel = {
+  id: TEST_MODEL_ID,
+  name: 'Calibration_Combined.3mf',
+  desc: '',
+  fileName: 'Calibration_Combined.3mf',
+  size: '826 KB',
+  ready: true,
+  cachedSize: 845824,
+  cachedSha256: '1a0c6956' + '0'.repeat(50) + '428777',
+  cloudSize: 845824,
+  cloudSha256: '1a0c6956' + '0'.repeat(50) + '428777',
+  cacheState: 'same',
+}
 
 /** 点击不让它拿焦点：拿了焦点浏览器会把它滚进可视区，整页就跟着挪。键盘 Tab 不受影响 */
 const noFocus = (e: { preventDefault: () => void }) => e.preventDefault()
@@ -285,8 +304,8 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
    */
   const [modelInfo, setModelInfo] = useState<CalibModel | null>(null)
   const [modelBusy, setModelBusy] = useState(false)
-  /* 打开模型那一步的错：留**整条**（人话 + 稳定码）—— 内容区那块"怎么办"按码出现
-     （见 StaleCatalogHelp 抬头：目录过期要人重启，文件真坏要人重下，只有码分得清） */
+  /* 打开模型那一步的错：留**整条**（人话 + 稳定码）—— 内容区那块说明按码出现
+     （见 StaleCatalogHelp 抬头：目录版本不同才给说明，文件真坏不给，只有码分得清） */
   const [modelErr, setModelErr] = useState<UiError | null>(null)
 
   useEffect(() => {
@@ -330,6 +349,28 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
           size: modelInfo.size ?? tr('openModel.cache.sizeUnknown'),
         })
         : tr('openModel.cache.none')
+
+  /*
+   * 开发台「打开模型 · 校验码对不上」那一格：只顶替**展示值**，不动真 `opening` /
+   * `modelInfo` / `modelErr`，也不点真业务 —— 全是真组件、真标题、真琥珀块，
+   * 那条错还是客户端进程按真值代码造的（`hook_ui::run_preview` 带过来）。
+   */
+  const devSha = useDevPreview('open-model-sha-mismatch')
+  const shownOpening = devSha.on ? { id: DEV_SHA_MODEL.id } : opening
+  const shownModel = devSha.on ? DEV_SHA_MODEL : modelInfo
+  const shownErr = devSha.on
+    ? (devSha.error === null ? null : uiErrorOf(devSha.error))
+    : modelErr
+  const shownSubtitle = devSha.on
+    ? tr(modelVersionTitle(DEV_SHA_MODEL.id))
+    : openingSubtitle
+  const shownCacheText = devSha.on
+    ? tr('openModel.cache.ready', { size: DEV_SHA_MODEL.size ?? '' })
+    : cacheText
+  const closeOpenModel = () => {
+    setOpening(null)
+    devSha.close()
+  }
 
   /** 重查一次"本机有没有这份"（取回 / 清理之后那行状态要跟着变） */
   const reloadModelInfo = async (id: string) => {
@@ -863,13 +904,13 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
         drag={pickerDrag}
       />
 
-      {opening !== null && (
+      {shownOpening !== null && (
         <Modal
           open
           size="md"
           title={tr('calib.openModel')}
-          subtitle={openingSubtitle}
-          onClose={() => setOpening(null)}
+          subtitle={shownSubtitle}
+          onClose={closeOpenModel}
           footer={
             <>
               <Btn disabled={modelBusy || !modelInfo?.ready} onClick={openCachedModel}>
@@ -884,34 +925,31 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
           {/* 模型版本：选它 = 换要打开的那份 3mf（共用件，首页那颗也是它） */}
           <ModelVersionRow
             versions={MODEL_VERSIONS}
-            value={opening.id}
+            value={shownOpening.id}
             onChange={(next) => setOpening({ id: next })}
           />
           {/* 用哪个打开：与设置页同一份下拉，这里选了立即生效（也能当场从磁盘挑一个） */}
           <SlicerPickView />
           {/*
-           * ★ 2026-10-19：错误搬进**标题右边那一格**（`HeadNote`，与后处理 / 导出 /
-           *   重切提示同一个件）。原来它和"本机有没有缓存"共用这行 `.note` 挤在框身里：
-           *   一条 SHA 对不上的错带着两串 64 位摘要 + 两个 revision，十几行字把框撑高、
-           *   还和正常状态一个颜色 —— 作者截图里那一团就是这么来的。
-           *   现在：回执永远一行（超出省略号、全文在 title 上），框身只留**中性状态**，
-           *   字数不影响框的任何尺寸。
+           * 错误搬进**标题右边那一格**（`HeadNote`，与后处理 / 导出 / 重切提示同一个件）：
+           * 回执永远一行（超出省略号、全文在 title 上），框身只留中性状态，
+           * 字数不影响框的任何尺寸。
            */}
-          {modelErr !== null && <HeadNote text={modelErr.text} tone="error" />}
+          {shownErr !== null && <HeadNote text={shownErr.text} tone="error" />}
           {/* 本机有没有这份 + 清理 / 去文件夹里看一眼（那颗按钮的说法跟着缓存走） */}
           <ModelCacheRow
-            text={cacheText}
-            known={modelInfo !== null}
-            ready={modelInfo?.ready === true}
+            text={shownCacheText}
+            known={shownModel !== null}
+            ready={shownModel?.ready === true}
             busy={modelBusy}
-            model={modelInfo}
+            model={shownModel}
             onReveal={revealModel}
             onDownloadReveal={downloadAndRevealModel}
             onClear={clearModelCache}
           />
-          {/* ★ 2026-10-19（作者）：**内容区要给"怎么办"** —— 标题格只说"出了什么事"，
-              下一步做什么住在这里。只在真能靠重启解决时才出现（判据是那个码，不是文案） */}
-          {isStaleCatalogError(modelErr) && <StaleCatalogHelp />}
+          {/* 标题格只说"出了什么事"，内容区这一块说明实际成因。
+              按码出现，不按文案猜（见 staleCatalog.ts） */}
+          {isStaleCatalogError(shownErr) && <StaleCatalogHelp />}
         </Modal>
       )}
 

@@ -205,8 +205,8 @@ export default function PageHome({ density, pendingGuide, onOpenPreset }: PageHo
   /* 「打开测试模型」弹窗的**真实状态**（2026-10-09）：本机有没有缓存由盘说了算 */
   const [modelInfo, setModelInfo] = useState<CalibModel | null>(null)
   const [modelBusy, setModelBusy] = useState(false)
-  /* 打开模型那一步的错：留**整条**（人话 + 稳定码）—— 内容区那块"怎么办"按码出现
-     （见 StaleCatalogHelp 抬头：目录过期要人重启，文件真坏要人重下，只有码分得清） */
+  /* 打开模型那一步的错：留**整条**（人话 + 稳定码）—— 内容区那块说明按码出现
+     （见 StaleCatalogHelp 抬头：目录版本不同才给说明，文件真坏不给，只有码分得清） */
   const [modelErr, setModelErr] = useState<UiError | null>(null)
   const [pending, setPending] = useState<{ from: number; to: number } | null>(null)
   /* 预设抽屉要换一份、但本页有未保存草稿时，先把要换的那**一行**记下来等确认。
@@ -1948,8 +1948,8 @@ export default function PageHome({ density, pendingGuide, onOpenPreset }: PageHo
             onDownloadReveal={downloadAndRevealModel}
             onClear={clearModelCache}
           />
-          {/* ★ 2026-10-19（作者）：**内容区要给"怎么办"** —— 标题格只说"出了什么事"，
-              下一步做什么住在这里。只在真能靠重启解决时才出现（判据是那个码，不是文案） */}
+          {/* 标题格只说"出了什么事"，内容区这一块说明实际成因。
+              按码出现，不按文案猜（见 staleCatalog.ts） */}
           {isStaleCatalogError(modelErr) && <StaleCatalogHelp />}
         </Modal>
       )}

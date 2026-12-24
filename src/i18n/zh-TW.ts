@@ -2879,7 +2879,7 @@ export const zhTW: Record<StringKey, string> = {
   'report.relocation.after': '挪後',
   'catalog.stale.title': '怎麼解决',
   'catalog.stale.body':
-    '雲端出了新版，這台機器上還是舊的。關掉軟體再開啟一次，回來再點「從雲端獲取」就行。',
+    '雲端那邊可能只發布了新檔案，雜湊值還沒跟著更新，檔案和它的校驗碼因此對不上。關掉軟體再開啟一次，讓它重新讀一次校驗值就行。',
   'drawer.widthAria': '{label}寬度 {width} 像素，方向鍵調整，Home 複位',
   'api.error.notWired': '這個功能還沒接好（{method}）',
   'api.error.generic': '出了點問題，請重試',

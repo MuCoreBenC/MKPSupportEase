@@ -1814,54 +1814,58 @@ fn baseline_snapshot_at(
 pub async fn get_preset_draft_summary(
     app: AppHandle,
 ) -> Result<Option<PresetDraftSummaryDto>, AppError> {
-    traced("getPresetDraftSummary", |_| {
-        let root = internal_root(&app)?;
-        let user_root = crate::fsx::paths::user_root(&app)?;
-        let Some(draft) = runtime::app_state::draft(&root)? else {
-            return Ok(None);
-        };
-        let catalog = runtime::load_released_catalog(&root)?;
-        /*
-         * ★ 改没改只认参数值（统一状态机 `DraftEditState`）：文件被别处换过、草稿正文
-         * 陈旧时 `dirty` 也会真，但用户一个字没改 —— 那一档是 `Clean`，更新时跟随重写。
-         */
-        let (state, changed) = draft_edit_state(&root, &user_root, &catalog, &draft);
+    traced("getPresetDraftSummary", |_| draft_summary_of(&app))
+}
 
-        let dirty = match draft.origin {
-            runtime::state::ActiveOrigin::Preset => {
-                match catalog
-                    .files
-                    .iter()
-                    .find(|f| f.file_name == draft.source_file_name)
-                {
-                    /* 比不出来 == 目录里已经没有它了：有草稿在就保守说"未保存" */
-                    None => true,
-                    Some(file) => match runtime::delivery::cloud_text(&root, file) {
-                        Ok(base) => draft.text != base,
-                        Err(_) => true,
-                    },
-                }
-            }
-            runtime::state::ActiveOrigin::Local => {
-                let rel = draft.path.clone().unwrap_or_default();
-                match runtime::local::read_preset_text(&user_root, &rel) {
-                    /* 打开那一刻给的是**去了来源记录**的正文（两侧同一副样子） */
-                    Ok(raw) => draft.text != runtime::provenance::strip_for_compare(&raw),
+/// 草稿摘要的**唯一口径**（命令与客户端关窗守卫共用，见 `crate::client_close`）。
+/// 关窗那一刻前端可能正在被关，不能再问它要状态，所以守卫直接调这一份。
+pub(crate) fn draft_summary_of(app: &AppHandle) -> Result<Option<PresetDraftSummaryDto>, AppError> {
+    let root = internal_root(app)?;
+    let user_root = crate::fsx::paths::user_root(app)?;
+    let Some(draft) = runtime::app_state::draft(&root)? else {
+        return Ok(None);
+    };
+    let catalog = runtime::load_released_catalog(&root)?;
+    /*
+     * ★ 改没改只认参数值（统一状态机 `DraftEditState`）：文件被别处换过、草稿正文
+     * 陈旧时 `dirty` 也会真，但用户一个字没改 —— 那一档是 `Clean`，更新时跟随重写。
+     */
+    let (state, changed) = draft_edit_state(&root, &user_root, &catalog, &draft);
+
+    let dirty = match draft.origin {
+        runtime::state::ActiveOrigin::Preset => {
+            match catalog
+                .files
+                .iter()
+                .find(|f| f.file_name == draft.source_file_name)
+            {
+                /* 比不出来 == 目录里已经没有它了：有草稿在就保守说"未保存" */
+                None => true,
+                Some(file) => match runtime::delivery::cloud_text(&root, file) {
+                    Ok(base) => draft.text != base,
                     Err(_) => true,
-                }
+                },
             }
-        };
+        }
+        runtime::state::ActiveOrigin::Local => {
+            let rel = draft.path.clone().unwrap_or_default();
+            match runtime::local::read_preset_text(&user_root, &rel) {
+                /* 打开那一刻给的是**去了来源记录**的正文（两侧同一副样子） */
+                Ok(raw) => draft.text != runtime::provenance::strip_for_compare(&raw),
+                Err(_) => true,
+            }
+        }
+    };
 
-        Ok(Some(PresetDraftSummaryDto {
-            origin: draft.origin,
-            source_file_name: draft.source_file_name,
-            path: draft.path,
-            dirty,
-            changed,
-            state,
-            updated_unix: draft.updated_unix,
-        }))
-    })
+    Ok(Some(PresetDraftSummaryDto {
+        origin: draft.origin,
+        source_file_name: draft.source_file_name,
+        path: draft.path,
+        dirty,
+        changed,
+        state,
+        updated_unix: draft.updated_unix,
+    }))
 }
 
 /// **身份账本**：「我这边这一份」↔「云端那一版」的对应关系 —— 预设页判"下载区里这

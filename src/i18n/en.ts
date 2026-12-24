@@ -2847,7 +2847,7 @@ export const en: Record<StringKey, string> = {
   'report.relocation.after': 'After',
   'catalog.stale.title': 'How to fix',
   'catalog.stale.body':
-    'The cloud has a newer version, but this machine still has the old one. Quit and reopen the app, then click “Get from cloud” again.',
+    'The cloud may have published a new file without updating its hash, so the file and its checksum no longer match. Quit and reopen the app to read the checksum again.',
   'drawer.widthAria': '{label} width {width} pixels; arrow keys adjust, Home resets',
   'api.error.notWired': 'This feature isn’t wired up yet ({method})',
   'api.error.generic': 'Something went wrong. Try again.',

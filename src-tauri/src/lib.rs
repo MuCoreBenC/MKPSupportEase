@@ -20,6 +20,8 @@ pub mod args;
 /// **进程启动的运行时数据初始化**：界面与钩子共用一份，凭据由 [`boot::Runtime`] 表达。
 pub mod boot;
 pub mod chrome;
+/// **客户端关窗守卫**（原生 `CloseRequested` / `ExitRequested` 替代网页 `beforeunload`）。
+pub mod client_close;
 /// **开发台的故障档位表**（2026-10-19）：给某一个 API 方法装一条错，客户端里所有走
 /// 这个方法的界面从此真的报错。**无条件编译** —— 造错发生在客户端进程里（工作台那条
 /// loopback 只过一个 id），而客户端是普通构建；正式包里没有命令发得进来，这张表恒不被问到。
@@ -444,6 +446,10 @@ pub fn run(_boot: boot::Runtime) {
                 重建，按钮换新对象时要在它们身上重新钉约束（平时这些调用都是空转） */
                 let watcher = win.clone();
                 win.on_window_event(move |event| match event {
+                    /* 有未保存草稿 ⇒ 拦住关窗，让前端弹自绘确认框（不用网页 beforeunload） */
+                    tauri::WindowEvent::CloseRequested { .. } => {
+                        client_close::on_window_event(watcher.app_handle(), event);
+                    }
                     tauri::WindowEvent::ThemeChanged(_) => {
                         let pref = ipc::prefs::theme_pref(watcher.app_handle());
                         chrome::repaint_corner_fill(
@@ -558,6 +564,8 @@ pub fn run(_boot: boot::Runtime) {
         .run(|_app, _event| {
             #[cfg(feature = "workbench")]
             workbench::on_run_event(_app, &_event);
+            #[cfg(not(feature = "workbench"))]
+            client_close::on_run_event(_app, &_event);
         });
 }
 
@@ -826,6 +834,8 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::diagnostics::export_logs,
         ipc::diagnostics::reveal_log_export,
         ipc::diagnostics::open_log_folder,
+        // 客户端关窗守卫：前端确认后放行退出
+        client_close::close_now,
     ])
 }
 
@@ -1265,6 +1275,8 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::diagnostics::export_logs,
         ipc::diagnostics::reveal_log_export,
         ipc::diagnostics::open_log_folder,
+        // 客户端关窗守卫（两份清单 parity）：工作台不装客户端窗口，但命令要齐
+        client_close::close_now,
         // ★ **发布软件版本**（发布内核 2.0）：工作台只读状态，真发布走 `npm run ship`
         app::release::wb_release_state,
         app::release::wb_release_preflight,

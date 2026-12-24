@@ -5143,6 +5143,12 @@ export interface MkpApi {
   getPresetDraftSummary(): Promise<PresetDraftSummary | null>
 
   /**
+   * **关窗确认完放行退出**（客户端原生关窗守卫 `client_close::close_now`）。
+   * 后端先拦下 `CloseRequested` 发事件让前端弹自绘确认框，用户点「仍要关闭」才调这条。
+   */
+  closeNow(): Promise<void>
+
+  /**
    * **开始改一份用户预设的正文**（预设页「编辑文件」）。与上面参数页那条链（`beginPresetEdit`）
    * 不是一回事 —— 这里返回的正文**带着这一份的来源记录**（只在这份文件上有效），
    * 且要带着 **这份文件的 sha256**（保存时比一下有没有被别人抢先改）。

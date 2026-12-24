@@ -106,6 +106,11 @@ function previewEmit(event: string, payload: unknown): void {
   previewListeners.get(event)?.forEach((cb) => cb(payload))
 }
 
+/** dev-only：让 `?devscene=` 预览入口把一格界面事件推进内存总线（正式构建里没人调） */
+export function emitMockEvent(event: string, payload: unknown): void {
+  previewEmit(event, payload)
+}
+
 /** 这一屏现在的样子（`getPostProcessRun` 的答案；答复 / 停止之后换的也是它） */
 let previewRun: PostProcessRun | null = null
 let previewTimer = 0
@@ -3295,6 +3300,9 @@ export const mockApi: MkpApi = {
     void path
     return null
   },
+
+  /** 关窗确认完放行退出（浏览器里没有窗口，空实现） */
+  async closeNow() {},
 
   /** 参数草稿的**摘要** —— 预设列表行上的「未保存」标记用。没有草稿就是 `null` */
   async getPresetDraftSummary() {

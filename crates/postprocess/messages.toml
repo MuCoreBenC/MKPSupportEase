@@ -5776,11 +5776,11 @@ text_zh_tw = "不是 UTF-8 文字，讀不出來"
 text_ja = "UTF-8 のテキストではないため読み取れません"
 
 ["ui.runtime.delivery.sha_stale"]
-text = "{name} 的内容对不上 —— 本机目录停在 {local}，云端已是 {remote}，先点「检查更新」再重试"
-text_en = "{name} does not match — this machine is on {local} while the cloud is already at {remote}; click “Check for updates” and try again"
-text_zh_tw = "{name} 的內容對不上 —— 本機目錄停在 {local}，雲端已是 {remote}，先點「檢查更新」再重試"
-text_ja = "{name} の内容が一致しません —— この端末は {local}、クラウドは既に {remote} です。「アップデートを確認」を押してから再試行してください"
-params = ["name", "local", "remote"]
+text = "{name} 与目录登记的校验码对不上"
+text_en = "{name} does not match its recorded checksum"
+text_zh_tw = "{name} 與目錄登記的校驗碼對不上"
+text_ja = "{name} が目録のチェックサムと一致しません"
+params = ["name"]
 
 ["ui.runtime.delivery.sha_mismatch"]
 text = "{name} 的内容对不上（和本机目录登记的那份不是同一版）—— 文件可能在源头被改过或传坏了，先重下一遍；还不行就找我们要一份"

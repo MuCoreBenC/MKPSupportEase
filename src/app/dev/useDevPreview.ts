@@ -24,6 +24,7 @@ import { useContext } from 'react'
 
 import { DevPreviewContext } from './context'
 import { slotOf } from './scene'
+import type { AppError } from '../../api/contract'
 import type { DevSlot } from './scene'
 
 /**
@@ -33,10 +34,15 @@ import type { DevSlot } from './scene'
  * ★ `on` 的判据是"**这一格所在的层类**里摆着的是不是这一格"—— 于是**同类互斥**自动成立
  * （点了「参数对比台」再点「重命名」，两类都留一个；若两者同类，后来者顶掉先来者）。
  */
-export function useDevPreview(slug: string): { on: boolean; close: () => void } {
+export function useDevPreview(slug: string): {
+  on: boolean
+  close: () => void
+  error: AppError | null
+} {
   const slot = useContext(DevPreviewContext)
-  const on = slot.bySlot.get(slotOf(slug))?.scene === slug
-  return { on, close: () => slot.close(slug) }
+  const held = slot.bySlot.get(slotOf(slug))
+  const on = held?.scene === slug
+  return { on, close: () => slot.close(slug), error: on ? (held?.error ?? null) : null }
 }
 
 /** 这一格被打开的次数（认领方拿它当 effect 依赖，就能"再点一次也重开"） */

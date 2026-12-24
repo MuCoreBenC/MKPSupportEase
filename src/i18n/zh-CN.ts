@@ -2917,7 +2917,7 @@ export const zhCN = {
   'report.relocation.after': '挪后',
   'catalog.stale.title': '怎么解决',
   'catalog.stale.body':
-    '云端出了新版，这台机器上还是旧的。关掉软件再打开一次，回来再点「从云端获取」就行。',
+    '云端那边可能只发布了新文件，哈希值还没跟着更新，文件和它的校验码因此对不上。关掉软件再打开一次，让它重新读一次校验值就行。',
   'drawer.widthAria': '{label}宽度 {width} 像素，方向键调整，Home 复位',
   'api.error.notWired': '这个功能还没接好（{method}）',
   'api.error.generic': '出了点问题，请重试',

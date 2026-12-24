@@ -159,4 +159,31 @@ void (async () => {
       <App />
     </StrictMode>,
   )
+
+  /*
+   * dev-only：浏览器里用 `?devscene=open-model-sha-mismatch` 触发一格开发台界面
+   * （真机上由工作台开发台发 `dev-preview`）。样例错与 `devfault::fault_error` 同形，
+   * 码一致 ⇒ 琥珀色「怎么解决」块按码出现；只服务本机预览，正式构建里没人调。
+   */
+  if (import.meta.env.DEV) {
+    const devscene = query.get('devscene')
+    if (devscene !== null) {
+      void import('./api/mock').then(({ emitMockEvent }) => {
+        window.setTimeout(() => {
+          emitMockEvent('dev-preview', {
+            scene: devscene,
+            error:
+              devscene === 'open-model-sha-mismatch'
+                ? {
+                  code: 'SHA_MISMATCH',
+                  message: 'Calibration_Combined.3mf 与目录登记的校验码对不上（E_DELIVERY_STALE_001）',
+                  messageCode: 'E_DELIVERY_STALE_001',
+                  traceId: '-',
+                }
+                : null,
+          })
+        }, 400)
+      })
+    }
+  }
 })()
