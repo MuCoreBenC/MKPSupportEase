@@ -1,0 +1,1228 @@
+/**
+ * 校准路径编辑器（工作台页）。
+ *
+ * 数据：直接读工作台资产库里的模型 3MF（`useCalibModelAsset`），解析出的盘网格
+ * 既作顶视底图也作 3D 模型；资产变化（`assetsBus` / 外壳 `tick`）会自动重读。
+ *
+ * 能力：顶视拖线身 / 拖端点 / 框选 / 多选 / 加删复制镜像 / 0.1·0.5 微调 / 吸附槽 /
+ * 选中线坐标与长度编辑 / 撤销重做 / 走法切换与动画 / 速度与高度参数 /
+ * 3D 视图（three）/ 导出 G-code·TOML·JSON / 粘贴或选文件导入。
+ * 走法与导出的纯逻辑在 `./calibPath/*`，UI 规范走工作台 c14.module.css 与 token。
+ */
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { ChangeEvent, FocusEvent, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
+import c from '../c14.module.css'
+import p from './CalibPathPage.module.css'
+import { useResolvedDark } from '../theme'
+import { useCalibModelAsset } from './calibPath/useCalibModelAsset'
+import { buildBoardLayers } from './calibPath/boardGeo'
+import { defaultLinesFor, matchBoardKey, round1, slotsFor, type BoardKey } from './calibPath/modelSpec'
+import {
+  DEFAULT_OPT,
+  activeKinds,
+  allSteps,
+  cloneStrokes,
+  genGcode,
+  genJson,
+  genToml,
+  isHLine,
+  lineLen,
+  nearestSlot,
+  parseImportText,
+  snapStrokeToSlot,
+  type OrderMode,
+  type Stroke,
+  type WalkMode,
+  type WalkOpt,
+} from './calibPath/strokes'
+import CalibTopSvg from './calibPath/CalibTopSvg'
+import CalibPath3D from './calibPath/CalibPath3D'
+
+type View = 'top' | 'iso'
+type RightTab = 'walk' | 'export'
+type CodeKind = 'gcode' | 'toml' | 'json'
+type FieldId = 'sx1' | 'sy1' | 'sx2' | 'sy2' | 'slen'
+type OptNumKey = 'strokeSpeed' | 'travelSpeed' | 'firstLayer' | 'strokeZ' | 'liftZ' | 'dwell'
+
+type DragState =
+  | { type: 'end'; i: number; end: 'a' | 'b'; before: Stroke[] }
+  | { type: 'move'; ids: number[]; start: { x: number; y: number }; orig: Stroke[]; before: Stroke[] }
+  | { type: 'box'; start: { x: number; y: number }; cur: { x: number; y: number } }
+
+interface BoxRect {
+  x0: number
+  y0: number
+  x1: number
+  y1: number
+}
+
+const MODE_DESC: Record<WalkMode, string> = {
+  ease: '新路径：高位空驶 → 竖直落到胶面 → 水平画 → 画回（一个来回）→ 抬笔；不写 G4 等待。',
+  legacy: '原 XY：高位空驶 → X/Y 与 Z 同时插值斜降到胶面 → G4 等待 → 抬笔；单程。',
+  both: '两套叠加对比：紫色 = 原 XY 斜降 + 等待，蓝色 = 新路径直落 + 来回。',
+}
+
+const OPT_FIELDS: { key: OptNumKey; label: string; unit: string; step: number; min?: number }[] = [
+  { key: 'strokeSpeed', label: '涂胶速度', unit: 'mm/s', step: 0.5, min: 0 },
+  { key: 'travelSpeed', label: '空驶速度', unit: 'mm/s', step: 10, min: 1 },
+  { key: 'firstLayer', label: '首层高', unit: 'mm', step: 0.05 },
+  { key: 'strokeZ', label: '胶面 Z 偏移', unit: 'mm', step: 0.05 },
+  { key: 'liftZ', label: '抬笔高度', unit: 'mm', step: 0.5 },
+  { key: 'dwell', label: '原 XY 停留', unit: 's', step: 0.5 },
+]
+
+const shortPlateName = (name: string): string => name.replace(/^校准模型-/, '').replace(/\.stl$/i, '')
+
+export default function CalibPathPage({ tick }: { tick?: number }) {
+  const themeDark = useResolvedDark()
+  const m = useCalibModelAsset(tick)
+  const { assets, assetId, selectAsset, plates, plateIndex, selectPlate, loading, error, reload, info } = m
+  const plate = plates[plateIndex] ?? null
+  const asset = assets.find((a) => a.id === assetId)
+  const assetKey = `${asset?.id ?? ''} ${asset?.path ?? ''}`
+  const boardKey: BoardKey | null = plate
+    ? matchBoardKey(plate.name, { W: plate.W, H: plate.H, zMax: plate.zMax, assetKey })
+    : null
+  const slots = useMemo(() => slotsFor(boardKey), [boardKey])
+
+  /* ---------- 线条 / 选择 / 撤销重做 ---------- */
+  const [lines, setLinesState] = useState<Stroke[]>([])
+  const linesRef = useRef<Stroke[]>([])
+  const commit = (next: Stroke[]): void => {
+    linesRef.current = next
+    setLinesState(next)
+  }
+
+  const [sel, setSelState] = useState<Set<number>>(() => new Set())
+  const selRef = useRef<Set<number>>(new Set())
+  const setSel = (s: Set<number>): void => {
+    selRef.current = s
+    setSelState(s)
+  }
+
+  const undoRef = useRef<Stroke[][]>([])
+  const redoRef = useRef<Stroke[][]>([])
+  /* 版本号只负责驱动重渲染（撤销 / 重做是否可点的判断直接读 undoRef/redoRef） */
+  const [, setHistVer] = useState(0)
+  const bumpHist = (): void => setHistVer((v) => v + 1)
+
+  const pruneSel = (): void => {
+    const n = linesRef.current.length
+    const cur = selRef.current
+    const next = new Set([...cur].filter((i) => i < n))
+    if (next.size !== cur.size) setSel(next)
+  }
+  const pushHist = (snap?: Stroke[]): void => {
+    undoRef.current.push(snap ?? cloneStrokes(linesRef.current))
+    if (undoRef.current.length > 200) undoRef.current.shift()
+    redoRef.current = []
+    bumpHist()
+  }
+  const doUndo = (): void => {
+    const u = undoRef.current
+    if (!u.length) return
+    redoRef.current.push(cloneStrokes(linesRef.current))
+    commit(cloneStrokes(u.pop() as Stroke[]))
+    pruneSel()
+    bumpHist()
+  }
+  const doRedo = (): void => {
+    const r = redoRef.current
+    if (!r.length) return
+    undoRef.current.push(cloneStrokes(linesRef.current))
+    commit(cloneStrokes(r.pop() as Stroke[]))
+    pruneSel()
+    bumpHist()
+  }
+
+  /* 盘变了：重置默认线并清历史（同一盘名重新解析 → 保留用户线条，只换网格） */
+  const boardNameRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!plate) return
+    if (boardNameRef.current === plate.name) return
+    boardNameRef.current = plate.name
+    commit(defaultLinesFor(boardKey))
+    setSel(new Set())
+    undoRef.current = []
+    redoRef.current = []
+    bumpHist()
+  }, [plate, boardKey])
+
+  /* ---------- 视图 / 模式 / 参数 / 面板 ---------- */
+  const [view, setView] = useState<View>('top')
+  const [mode, setMode] = useState<WalkMode>('ease')
+  const [opt, setOptState] = useState<WalkOpt>(DEFAULT_OPT)
+  const setOpt = (patch: Partial<WalkOpt>): void => setOptState((o) => ({ ...o, ...patch }))
+  const [zScale, setZScale] = useState(6)
+  const [resetKey, setResetKey] = useState(0)
+  const [rightTab, setRightTab] = useState<RightTab>('walk')
+  const [code, setCode] = useState<CodeKind>('gcode')
+  const [copyMsg, setCopyMsg] = useState('')
+  const [box, setBox] = useState<BoxRect | null>(null)
+
+  /* 显示开关 */
+  const [showGrid, setShowGrid] = useState(true)
+  const [showSlot, setShowSlot] = useState(true)
+  const [showBase, setShowBase] = useState(true)
+  const [showTeeth, setShowTeeth] = useState(true)
+  const [snapDrag, setSnapDrag] = useState(false)
+
+  /* 导入 */
+  const [importText, setImportText] = useState('')
+  const [importMsg, setImportMsg] = useState<{ text: string; err?: boolean } | null>(null)
+  const fileRef = useRef<HTMLInputElement | null>(null)
+  const outRef = useRef<HTMLTextAreaElement | null>(null)
+
+  /* 播放动画 */
+  const [playing, setPlaying] = useState(false)
+  const [playIdx, setPlayIdx] = useState(0)
+
+  /* ---------- 派生数据 ---------- */
+  const size = useMemo(() => ({ W: plate?.W ?? 0, H: plate?.H ?? 0 }), [plate])
+  const layers = useMemo(() => (plate ? buildBoardLayers(plate) : null), [plate])
+  const runs = useMemo(
+    () =>
+      plate
+        ? activeKinds(mode).map((kind) => ({ kind, steps: allSteps(lines, opt, kind, size) }))
+        : [],
+    [plate, mode, lines, opt, size],
+  )
+  const playSteps = useMemo(
+    () => (plate ? allSteps(lines, opt, mode === 'legacy' ? 'legacy' : 'ease', size) : []),
+    [plate, lines, opt, mode, size],
+  )
+  useEffect(() => {
+    if (!playing) return
+    if (playIdx >= playSteps.length) {
+      setPlaying(false)
+      setPlayIdx(0)
+      return
+    }
+    const t = window.setTimeout(() => setPlayIdx((i) => i + 1), 110)
+    return () => window.clearTimeout(t)
+  }, [playing, playIdx, playSteps])
+  const playHead = playing && playIdx < playSteps.length ? playSteps[playIdx] : null
+
+  const exportText = useMemo(() => {
+    if (!plate) return ''
+    const label = boardKey ?? 'plate'
+    if (code === 'gcode') return genGcode(lines, opt, mode === 'legacy' ? 'legacy' : 'ease', label, size)
+    if (code === 'toml') return genToml(lines, opt, label)
+    return genJson(lines, opt, label, size)
+  }, [code, lines, opt, mode, boardKey, plate, size])
+
+  /* ---------- 编辑动作 ---------- */
+  const editSel = (fn: (l: Stroke) => void): void => {
+    const s = selRef.current
+    if (s.size !== 1) return
+    const i = [...s][0]
+    if (!linesRef.current[i]) return
+    pushHist()
+    const next = cloneStrokes(linesRef.current)
+    fn(next[i])
+    commit(next)
+  }
+
+  const nudgeSel = (fn: (l: Stroke) => Stroke): void => {
+    if (!selRef.current.size) return
+    pushHist()
+    const next = cloneStrokes(linesRef.current)
+    for (const i of selRef.current) {
+      const l = next[i]
+      if (l) next[i] = fn(l)
+    }
+    commit(next)
+  }
+
+  const nudgeXY = (dx: number, dy: number): void => {
+    nudgeSel((l) => ({
+      ...l,
+      x1: round1(l.x1 + dx),
+      y1: round1(l.y1 + dy),
+      x2: round1(l.x2 + dx),
+      y2: round1(l.y2 + dy),
+    }))
+  }
+
+  const flipH = (): void => {
+    const W = plate?.W ?? 0
+    nudgeSel((l) => ({ ...l, x1: round1(W - l.x1), x2: round1(W - l.x2) }))
+  }
+  const flipV = (): void => {
+    const H = plate?.H ?? 0
+    nudgeSel((l) => ({ ...l, y1: round1(H - l.y1), y2: round1(H - l.y2) }))
+  }
+
+  const snapSelected = (): void => {
+    if (!selRef.current.size) return
+    pushHist()
+    const next = cloneStrokes(linesRef.current)
+    for (const i of selRef.current) {
+      const l = next[i]
+      if (l) next[i] = snapStrokeToSlot(l, slots)
+    }
+    commit(next)
+  }
+
+  const addLine = (x1: number, y1: number, x2: number, y2: number): void => {
+    pushHist()
+    const next = [...linesRef.current, { x1, y1, x2, y2 }]
+    commit(next)
+    setSel(new Set([next.length - 1]))
+  }
+  const addH = (): void => {
+    const ref = linesRef.current[linesRef.current.length - 1]
+    const y = ref ? round1(ref.y1 + 4) : 16
+    const x = ref ? ref.x1 : 10
+    const len = ref ? Math.abs(ref.x2 - ref.x1) : 10
+    addLine(round1(x), round1(y), round1(x + len), round1(y))
+  }
+  const addV = (): void => {
+    const ref = linesRef.current[linesRef.current.length - 1]
+    const x = ref ? ref.x1 + 4 : 22
+    const y = ref ? ref.y1 : 10
+    const len = ref ? Math.abs(ref.y2 - ref.y1) : 10
+    addLine(round1(x), round1(y), round1(x), round1(y + len))
+  }
+  const addAny = (): void => addLine(20, 20, 30, 30)
+
+  const delSelected = (): void => {
+    if (!selRef.current.size) return
+    pushHist()
+    commit(linesRef.current.filter((_, i) => !selRef.current.has(i)))
+    setSel(new Set())
+  }
+  const dupSelected = (): void => {
+    if (!selRef.current.size) return
+    pushHist()
+    const next = cloneStrokes(linesRef.current)
+    const ns = new Set<number>()
+    for (const i of selRef.current) {
+      const l = next[i]
+      if (!l) continue
+      next.push({ ...l, y1: round1(l.y1 + 4), y2: round1(l.y2 + 4) })
+      ns.add(next.length - 1)
+    }
+    commit(next)
+    setSel(ns)
+  }
+
+  const selectAll = (): void => setSel(new Set(linesRef.current.map((_, i) => i)))
+  const selectNone = (): void => setSel(new Set())
+  const selectH = (): void =>
+    setSel(new Set(linesRef.current.map((l, i) => (isHLine(l) ? i : -1)).filter((i) => i >= 0)))
+  const selectV = (): void =>
+    setSel(new Set(linesRef.current.map((l, i) => (isHLine(l) ? -1 : i)).filter((i) => i >= 0)))
+  const selectInvert = (): void => {
+    const cur = selRef.current
+    setSel(new Set(linesRef.current.map((_, i) => i).filter((i) => !cur.has(i))))
+  }
+
+  const resetDefaults = (): void => {
+    pushHist()
+    commit(defaultLinesFor(boardKey))
+    setSel(new Set())
+  }
+
+  const commitField = (id: FieldId, raw: string): boolean => {
+    if (selRef.current.size !== 1) return false
+    const v = parseFloat(raw)
+    if (!Number.isFinite(v)) return false
+    const cur = linesRef.current[[...selRef.current][0]]
+    if (!cur) return false
+    const same =
+      id === 'sx1'
+        ? Math.abs(cur.x1 - v) < 0.005
+        : id === 'sy1'
+          ? Math.abs(cur.y1 - v) < 0.005
+          : id === 'sx2'
+            ? Math.abs(cur.x2 - v) < 0.005
+            : id === 'sy2'
+              ? Math.abs(cur.y2 - v) < 0.005
+              : Math.abs(lineLen(cur) - v) < 0.005
+    if (same) return false
+    editSel((l) => {
+      if (id === 'sx1') l.x1 = round1(v)
+      else if (id === 'sy1') l.y1 = round1(v)
+      else if (id === 'sx2') l.x2 = round1(v)
+      else if (id === 'sy2') l.y2 = round1(v)
+      else {
+        const len = lineLen(l)
+        const L = Math.max(0.1, v)
+        if (len < 1e-9) {
+          l.x2 = round1(l.x1 + L)
+          return
+        }
+        const ux = (l.x2 - l.x1) / len
+        const uy = (l.y2 - l.y1) / len
+        l.x2 = round1(l.x1 + ux * L)
+        l.y2 = round1(l.y1 + uy * L)
+      }
+    })
+    return true
+  }
+
+  const commitOpt = (key: OptNumKey, raw: string): void => {
+    const v = parseFloat(raw)
+    if (!Number.isFinite(v)) return
+    setOpt({ [key]: v } as Partial<WalkOpt>)
+  }
+
+  const blurOnEnter = (e: ReactKeyboardEvent<HTMLInputElement>): void => {
+    if (e.key === 'Enter') e.currentTarget.blur()
+  }
+
+  /* ---------- 导入 / 导出动作 ---------- */
+  const applyImportText = (text: string): void => {
+    try {
+      const r = parseImportText(text)
+      if (r.model && r.model !== boardKey) {
+        const idx = plates.findIndex(
+          (pl) => matchBoardKey(pl.name, { W: pl.W, H: pl.H, zMax: pl.zMax, assetKey }) === r.model,
+        )
+        if (idx >= 0 && idx !== plateIndex) {
+          // 先切盘：把名字记为「该盘」，避免换盘 effect 把刚导入的线重置回默认
+          boardNameRef.current = plates[idx].name
+          selectPlate(idx)
+          undoRef.current = []
+          redoRef.current = []
+        }
+      }
+      pushHist()
+      commit(r.lines.map((l) => ({ ...l })))
+      setSel(new Set())
+      setImportMsg({
+        text: `已导入 ${r.lines.length} 条线${r.model ? `（板 ${r.model}）` : ''}，可 Ctrl+Z 撤销`,
+      })
+    } catch (e) {
+      setImportMsg({ text: '导入失败：' + (e instanceof Error ? e.message : String(e)), err: true })
+    }
+  }
+
+  const onFilePick = (e: ChangeEvent<HTMLInputElement>): void => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    const fr = new FileReader()
+    fr.onload = () => applyImportText(String(fr.result || ''))
+    fr.onerror = () => setImportMsg({ text: '读取文件失败', err: true })
+    fr.readAsText(file)
+    e.target.value = ''
+  }
+
+  const doCopy = (): void => {
+    const ta = outRef.current
+    if (ta) {
+      ta.focus()
+      ta.select()
+    }
+    let ok = false
+    try {
+      ok = document.execCommand('copy')
+    } catch {
+      ok = false
+    }
+    if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(exportText).catch(() => undefined)
+    setCopyMsg(ok ? '✓ 已复制' : '已选中，按 Ctrl+C / ⌘C')
+    window.setTimeout(() => setCopyMsg(''), 1500)
+  }
+
+  const doDownload = (): void => {
+    const ext = code === 'gcode' ? 'gcode' : code === 'toml' ? 'toml' : 'json'
+    const blob = new Blob([exportText], { type: 'text/plain;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `calib-path-${boardKey ?? 'plate'}-${lines.length}.${ext}`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const togglePlay = (): void => {
+    if (playing) {
+      setPlaying(false)
+      setPlayIdx(0)
+      return
+    }
+    if (!playSteps.length) return
+    setPlayIdx(0)
+    setPlaying(true)
+  }
+
+  /* ---------- 顶视交互（指针） ---------- */
+  const svgRef = useRef<SVGSVGElement | null>(null)
+  const dragRef = useRef<DragState | null>(null)
+
+  const clientToBoard = (clientX: number, clientY: number): { x: number; y: number } | null => {
+    const el = svgRef.current
+    if (!el || !plate) return null
+    const pt = el.createSVGPoint()
+    pt.x = clientX
+    pt.y = clientY
+    const mat = el.getScreenCTM()
+    if (!mat) return null
+    const loc = pt.matrixTransform(mat.inverse())
+    return { x: loc.x, y: plate.H - loc.y }
+  }
+
+  const distSeg = (q: { x: number; y: number }, l: Stroke): number => {
+    const dx = l.x2 - l.x1
+    const dy = l.y2 - l.y1
+    const len = dx * dx + dy * dy
+    let t = len ? ((q.x - l.x1) * dx + (q.y - l.y1) * dy) / len : 0
+    t = Math.max(0, Math.min(1, t))
+    return Math.hypot(q.x - (l.x1 + t * dx), q.y - (l.y1 + t * dy))
+  }
+
+  const onSvgPointerDown = (e: ReactPointerEvent<SVGSVGElement>): void => {
+    if (view !== 'top' || !plate) return
+    const target = e.target as Element
+    const endAttr = target.getAttribute('data-end')
+    const iAttr = target.getAttribute('data-i')
+    const q = clientToBoard(e.clientX, e.clientY)
+    if (!q) return
+    if (endAttr === 'a' || endAttr === 'b') {
+      const i = Number(iAttr)
+      const ns = new Set(selRef.current)
+      ns.add(i)
+      setSel(ns)
+      dragRef.current = { type: 'end', i, end: endAttr, before: cloneStrokes(linesRef.current) }
+    } else {
+      let hit = -1
+      let best = 0.9
+      linesRef.current.forEach((l, idx) => {
+        const d = distSeg(q, l)
+        if (d < best) {
+          best = d
+          hit = idx
+        }
+      })
+      if (hit >= 0) {
+        const ns = !e.ctrlKey && !e.shiftKey && !selRef.current.has(hit) ? new Set<number>() : new Set(selRef.current)
+        ns.add(hit)
+        setSel(ns)
+        dragRef.current = {
+          type: 'move',
+          ids: [...ns],
+          start: q,
+          orig: cloneStrokes(linesRef.current),
+          before: cloneStrokes(linesRef.current),
+        }
+      } else {
+        setSel(new Set())
+        dragRef.current = { type: 'box', start: q, cur: q }
+        setBox({ x0: q.x, y0: q.y, x1: q.x, y1: q.y })
+      }
+    }
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }
+
+  const onSvgPointerMove = (e: ReactPointerEvent<SVGSVGElement>): void => {
+    const d = dragRef.current
+    if (!d || view !== 'top' || !plate) return
+    const q = clientToBoard(e.clientX, e.clientY)
+    if (!q) return
+    if (d.type === 'end') {
+      const cur = linesRef.current[d.i]
+      if (!cur) return
+      let nx = round1(q.x)
+      let ny = round1(q.y)
+      if (snapDrag) {
+        const s = nearestSlot(slots, nx, ny, isHLine(cur))
+        nx = s.x
+        ny = s.y
+      }
+      const next = cloneStrokes(linesRef.current)
+      const l = next[d.i]
+      if (d.end === 'a') {
+        l.x1 = nx
+        l.y1 = ny
+      } else {
+        l.x2 = nx
+        l.y2 = ny
+      }
+      commit(next)
+    } else if (d.type === 'move') {
+      const dx = q.x - d.start.x
+      const dy = q.y - d.start.y
+      const next = cloneStrokes(linesRef.current)
+      for (const i of d.ids) {
+        const o = d.orig[i]
+        const l = next[i]
+        if (!o || !l) continue
+        let x1 = round1(o.x1 + dx)
+        let y1 = round1(o.y1 + dy)
+        let x2 = round1(o.x2 + dx)
+        let y2 = round1(o.y2 + dy)
+        if (snapDrag) {
+          const mx = (x1 + x2) / 2
+          const my = (y1 + y2) / 2
+          const s = nearestSlot(slots, mx, my, isHLine({ x1, y1, x2, y2 }))
+          const ox = s.x - mx
+          const oy = s.y - my
+          x1 = round1(x1 + ox)
+          y1 = round1(y1 + oy)
+          x2 = round1(x2 + ox)
+          y2 = round1(y2 + oy)
+        }
+        next[i] = { ...l, x1, y1, x2, y2 }
+      }
+      commit(next)
+    } else if (d.type === 'box') {
+      d.cur = q
+      setBox({
+        x0: Math.min(d.start.x, q.x),
+        y0: Math.min(d.start.y, q.y),
+        x1: Math.max(d.start.x, q.x),
+        y1: Math.max(d.start.y, q.y),
+      })
+    }
+  }
+
+  const onSvgPointerUp = (e: ReactPointerEvent<SVGSVGElement>): void => {
+    const d = dragRef.current
+    if (!d) return
+    if (d.type === 'box') {
+      const q = clientToBoard(e.clientX, e.clientY) ?? d.cur
+      const x0 = Math.min(d.start.x, q.x)
+      const x1 = Math.max(d.start.x, q.x)
+      const y0 = Math.min(d.start.y, q.y)
+      const y1 = Math.max(d.start.y, q.y)
+      const ns = new Set(selRef.current)
+      linesRef.current.forEach((l, i) => {
+        const mx = (l.x1 + l.x2) / 2
+        const my = (l.y1 + l.y2) / 2
+        if (mx >= x0 && mx <= x1 && my >= y0 && my <= y1) ns.add(i)
+      })
+      setSel(ns)
+      setBox(null)
+    } else if (JSON.stringify(d.before) !== JSON.stringify(linesRef.current)) {
+      pushHist(d.before)
+    }
+    dragRef.current = null
+  }
+
+  /* ---------- 全局快捷键 ---------- */
+  const actionsRef = useRef({
+    undo: doUndo,
+    redo: doRedo,
+    del: delSelected,
+    nudge: nudgeXY,
+    selAll: selectAll,
+  })
+  actionsRef.current = { undo: doUndo, redo: doRedo, del: delSelected, nudge: nudgeXY, selAll: selectAll }
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      const t = e.target as HTMLElement | null
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return
+      const mod = e.ctrlKey || e.metaKey
+      const k = e.key.toLowerCase()
+      const step = e.shiftKey ? 0.5 : 0.1
+      if (mod && k === 'z') {
+        e.preventDefault()
+        if (e.shiftKey) actionsRef.current.redo()
+        else actionsRef.current.undo()
+      } else if (mod && k === 'y') {
+        e.preventDefault()
+        actionsRef.current.redo()
+      } else if (k === 'delete' || k === 'backspace') {
+        actionsRef.current.del()
+      } else if (k === 'arrowleft') {
+        e.preventDefault()
+        actionsRef.current.nudge(-step, 0)
+      } else if (k === 'arrowright') {
+        e.preventDefault()
+        actionsRef.current.nudge(step, 0)
+      } else if (k === 'arrowup') {
+        e.preventDefault()
+        actionsRef.current.nudge(0, step)
+      } else if (k === 'arrowdown') {
+        e.preventDefault()
+        actionsRef.current.nudge(0, -step)
+      } else if (mod && k === 'a') {
+        e.preventDefault()
+        actionsRef.current.selAll()
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
+
+  /* ---------- 渲染辅助 ---------- */
+  const selOne = (() => {
+    if (sel.size !== 1) return null
+    const i = [...sel][0]
+    const l = lines[i]
+    return l ? { i, l } : null
+  })()
+  const selKey = selOne
+    ? `${selOne.i}:${selOne.l.x1},${selOne.l.y1},${selOne.l.x2},${selOne.l.y2}`
+    : 'none'
+  const selSummary = selOne
+    ? `#${selOne.i + 1} · 长 ${lineLen(selOne.l).toFixed(2)} mm`
+    : sel.size > 1
+      ? `选中 ${sel.size} 条 · 总长 ${[...sel]
+          .reduce((acc, i) => acc + (lines[i] ? lineLen(lines[i]) : 0), 0)
+          .toFixed(2)} mm`
+      : '未选中线条'
+
+  const statusLeft = !plate
+    ? loading
+      ? '正在读取模型网格…'
+      : '还没有模型网格'
+    : box
+      ? `框选 ${(box.x1 - box.x0).toFixed(1)} × ${(box.y1 - box.y0).toFixed(1)} mm`
+      : `${asset?.path ?? ''} · 盘 ${plate.plateId ?? '—'} · ${plate.W.toFixed(2)} × ${plate.H.toFixed(2)} mm · 顶层 ${plate.zMax.toFixed(2)} mm${loading ? ' · 刷新中…' : ''}`
+  const playStep = playHead
+  const statusRight = playStep
+    ? `步 ${playIdx + 1}/${playSteps.length} · ${playStep.k} Z=${(playStep.z ?? 0).toFixed(2)} (${playStep.x.toFixed(2)}, ${playStep.y.toFixed(2)})`
+    : ''
+
+  const canEdit = !!plate && !loading
+
+  const fieldInput = (
+    id: FieldId,
+    label: string,
+    value: number,
+    wide = false,
+  ) => (
+    <label key={id} className={wide ? `${p.field} ${p.fieldWide}` : p.field}>
+      <span className={p.fieldLabel}>{label}</span>
+      <input
+        key={`${id}:${selKey}`}
+        className={p.inp}
+        type="number"
+        step={0.1}
+        defaultValue={value}
+        onBlur={(e: FocusEvent<HTMLInputElement>) => {
+          if (!commitField(id, e.target.value)) e.target.value = String(value)
+        }}
+        onKeyDown={blurOnEnter}
+      />
+    </label>
+  )
+
+  return (
+    <div className={p.root}>
+      <div className={p.topbar}>
+        <div className={p.topGroup}>
+          <span className={p.topLabel}>模型资产</span>
+          <select
+            className={p.sel}
+            value={assetId}
+            onChange={(e) => selectAsset(e.target.value)}
+            title="工作台资产库里的校准模型（3MF，自动随资产更新刷新）"
+          >
+            {!assets.length && <option value="">（暂无模型资产）</option>}
+            {assets.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.display || a.name} · {a.path.split('/').pop()}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className={p.topGroup}>
+          <span className={p.topLabel}>盘</span>
+          <select
+            className={`${p.sel} ${p.selNarrow}`}
+            value={plateIndex}
+            onChange={(e) => selectPlate(Number(e.target.value))}
+            disabled={!plates.length}
+            title="3MF 内的盘（按盘名认板；认不出的板可手动加线）"
+          >
+            {plates.map((pl, i) => (
+              <option key={`${pl.objectId}-${i}`} value={i}>
+                {pl.plateId != null ? `盘 ${pl.plateId} · ` : ''}
+                {shortPlateName(pl.name)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <button className={`${c.btn} ${c.btnSm}`} onClick={reload} title="重新读取资产清单与网格">
+          刷新
+        </button>
+        {loading && <span className={p.chip}>正在读取网格…</span>}
+
+        <div className={p.topGroup}>
+          <span className={p.topLabel}>走法</span>
+          <button className={`${c.btn} ${c.btnSm} ${mode === 'ease' ? c.btnOn : ''}`} onClick={() => setMode('ease')}>
+            新路径
+          </button>
+          <button className={`${c.btn} ${c.btnSm} ${mode === 'legacy' ? c.btnOn : ''}`} onClick={() => setMode('legacy')}>
+            原 XY
+          </button>
+          <button className={`${c.btn} ${c.btnSm} ${mode === 'both' ? c.btnOn : ''}`} onClick={() => setMode('both')}>
+            对比
+          </button>
+        </div>
+
+        <div className={p.topRight}>
+          <button className={`${c.btn} ${c.btnSm} ${view === 'top' ? c.btnOn : ''}`} onClick={() => setView('top')}>
+            顶视编辑
+          </button>
+          <button className={`${c.btn} ${c.btnSm} ${view === 'iso' ? c.btnOn : ''}`} onClick={() => setView('iso')}>
+            3D 视图
+          </button>
+          <button
+            className={`${c.btn} ${c.btnSm}`}
+            onClick={doUndo}
+            disabled={!undoRef.current.length}
+            title="撤销 (Ctrl+Z)"
+          >
+            ↶ 撤销
+          </button>
+          <button
+            className={`${c.btn} ${c.btnSm}`}
+            onClick={doRedo}
+            disabled={!redoRef.current.length}
+            title="重做 (Ctrl+Y / Ctrl+Shift+Z)"
+          >
+            ↷ 重做
+          </button>
+          <span className={p.chip} title={info ? `${info.path}（${info.bytes} 字节）` : undefined}>
+            线 <b>{lines.length}</b>
+          </span>
+          <span className={p.chip}>
+            选中 <b>{sel.size}</b>
+          </span>
+          <span className={p.chip}>{plate ? `${plate.W.toFixed(1)}×${plate.H.toFixed(1)} mm` : '—'}</span>
+        </div>
+      </div>
+
+      {error && (
+        <div className={p.errorBox}>
+          <strong>读取模型失败：</strong>
+          <span>{error}</span>
+          <span className={p.spacer} />
+          <button className={`${c.btn} ${c.btnSm}`} onClick={reload}>
+            重试
+          </button>
+        </div>
+      )}
+
+      <div className={p.cols}>
+        <aside className={p.side}>
+          <div className={p.block}>
+            <div className={p.blockTitle}>
+              <span>选中线</span>
+              <small>{selSummary}</small>
+            </div>
+            {selOne ? (
+              <div className={p.fields}>
+                {fieldInput('sx1', '起点 X', selOne.l.x1)}
+                {fieldInput('sy1', '起点 Y', selOne.l.y1)}
+                {fieldInput('sx2', '终点 X', selOne.l.x2)}
+                {fieldInput('sy2', '终点 Y', selOne.l.y2)}
+                {fieldInput('slen', '长度（mm，以起点伸缩终点）', Number(lineLen(selOne.l).toFixed(2)), true)}
+              </div>
+            ) : (
+              <p className={p.muted}>
+                {sel.size > 1 ? `已选 ${sel.size} 条；用下方方向键微调或吸附槽` : '点一条线可看 / 改起点、终点与长度'}
+              </p>
+            )}
+          </div>
+
+          <div className={p.block}>
+            <div className={p.blockTitle}>
+              <span>线条</span>
+            </div>
+            <div className={p.grid3}>
+              <button className={`${c.btn} ${c.btnSm}`} onClick={addH}>
+                ＋ 横线
+              </button>
+              <button className={`${c.btn} ${c.btnSm}`} onClick={addV}>
+                ＋ 竖线
+              </button>
+              <button className={`${c.btn} ${c.btnSm}`} onClick={addAny}>
+                ＋ 任意
+              </button>
+            </div>
+            <div className={p.grid2}>
+              <button className={`${c.btn} ${c.btnSm}`} onClick={delSelected} disabled={!sel.size}>
+                删除选中
+              </button>
+              <button className={`${c.btn} ${c.btnSm}`} onClick={dupSelected} disabled={!sel.size}>
+                复制选中
+              </button>
+            </div>
+          </div>
+
+          <div className={p.block}>
+            <div className={p.blockTitle}>
+              <span>选择与镜像</span>
+            </div>
+            <div className={p.grid3}>
+              <button className={`${c.btn} ${c.btnSm}`} onClick={selectAll}>
+                全选
+              </button>
+              <button className={`${c.btn} ${c.btnSm}`} onClick={selectNone}>
+                取消
+              </button>
+              <button className={`${c.btn} ${c.btnSm}`} onClick={selectInvert}>
+                反选
+              </button>
+              <button className={`${c.btn} ${c.btnSm}`} onClick={selectH}>
+                只选横线
+              </button>
+              <button className={`${c.btn} ${c.btnSm}`} onClick={selectV}>
+                只选竖线
+              </button>
+            </div>
+            <div className={p.grid2}>
+              <button className={`${c.btn} ${c.btnSm}`} onClick={flipH} disabled={!sel.size}>
+                左右镜像
+              </button>
+              <button className={`${c.btn} ${c.btnSm}`} onClick={flipV} disabled={!sel.size}>
+                上下镜像
+              </button>
+            </div>
+          </div>
+
+          <div className={p.block}>
+            <div className={p.blockTitle}>
+              <span>微调选中</span>
+              <small>mm</small>
+            </div>
+            <div className={p.grid4}>
+              <button className={`${c.btn} ${c.btnSm}`} onClick={() => nudgeXY(0, 0.1)} disabled={!sel.size}>
+                ↑0.1
+              </button>
+              <button className={`${c.btn} ${c.btnSm}`} onClick={() => nudgeXY(0, -0.1)} disabled={!sel.size}>
+                ↓0.1
+              </button>
+              <button className={`${c.btn} ${c.btnSm}`} onClick={() => nudgeXY(-0.1, 0)} disabled={!sel.size}>
+                ←0.1
+              </button>
+              <button className={`${c.btn} ${c.btnSm}`} onClick={() => nudgeXY(0.1, 0)} disabled={!sel.size}>
+                →0.1
+              </button>
+              <button className={`${c.btn} ${c.btnSm}`} onClick={() => nudgeXY(0, 0.5)} disabled={!sel.size}>
+                ↑0.5
+              </button>
+              <button className={`${c.btn} ${c.btnSm}`} onClick={() => nudgeXY(0, -0.5)} disabled={!sel.size}>
+                ↓0.5
+              </button>
+              <button className={`${c.btn} ${c.btnSm}`} onClick={() => nudgeXY(-0.5, 0)} disabled={!sel.size}>
+                ←0.5
+              </button>
+              <button className={`${c.btn} ${c.btnSm}`} onClick={() => nudgeXY(0.5, 0)} disabled={!sel.size}>
+                →0.5
+              </button>
+            </div>
+            <button
+              className={`${c.btn} ${c.btnSm} ${p.fullBtn}`}
+              onClick={snapSelected}
+              disabled={!sel.size || !slots.slotY.length}
+              title="把选中线的中线吸到最近的刻度槽"
+            >
+              吸附槽
+            </button>
+          </div>
+
+          <div className={p.block}>
+            <div className={p.blockTitle}>
+              <span>显示</span>
+            </div>
+            <div className={p.switchList}>
+              {(
+                [
+                  { key: 'snap', label: '拖动时自动吸附', on: snapDrag, set: setSnapDrag },
+                  { key: 'slot', label: '槽中心参考', on: showSlot, set: setShowSlot },
+                  { key: 'grid', label: '1 mm 网格', on: showGrid, set: setShowGrid },
+                  { key: 'base', label: '底板 / 实体', on: showBase, set: setShowBase },
+                  { key: 'teeth', label: '刻度齿（最高层）', on: showTeeth, set: setShowTeeth },
+                ] as const
+              ).map((it) => (
+                <label key={it.key} className={p.switch}>
+                  <input
+                    className={p.switchInput}
+                    type="checkbox"
+                    checked={it.on}
+                    onChange={(e) => it.set(e.target.checked)}
+                  />
+                  <span className={p.switchTrack} />
+                  <span>{it.label}</span>
+                  <span className={p.switchState}>{it.on ? '开' : '关'}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+
+          <p className={p.hint}>
+            拖线身整体移动，拖两端圆点改起止；框选或 Ctrl / Shift 点击多选；方向键微调（Shift = 0.5
+            mm）；Ctrl+Z 撤销 / Ctrl+Y 重做。
+          </p>
+        </aside>
+
+        <section className={p.stage}>
+          <div className={p.stageTop}>
+            <div className={p.legend}>
+              <span className={p.legendItem}>
+                <i className={`${p.legendLine} ${p.legendEase}`} />
+                新·涂胶
+              </span>
+              <span className={p.legendItem}>
+                <i className={`${p.legendLine} ${p.legendLegacy}`} />
+                原·斜降
+              </span>
+              <span className={p.legendItem}>
+                <i className={`${p.legendLine} ${p.legendTravel}`} />
+                空驶
+              </span>
+              <span className={p.legendItem}>
+                <i className={`${p.legendLine} ${p.legendSel}`} />
+                选中
+              </span>
+              <span className={p.legendItem}>
+                <i className={p.legendLineDash} />
+                槽中心
+              </span>
+              <span className={p.legendItem}>
+                <i className={`${p.legendLine} ${p.legendBoard}`} />
+                刻度齿
+              </span>
+            </div>
+            {view === 'iso' && (
+              <span className={p.isoControls}>
+                Z 放大 ×
+                <input
+                  className={p.inp}
+                  type="number"
+                  min={1}
+                  max={20}
+                  step={1}
+                  value={zScale}
+                  onChange={(e) => {
+                    const v = parseFloat(e.target.value)
+                    if (Number.isFinite(v)) setZScale(Math.max(1, Math.min(20, v)))
+                  }}
+                />
+                <button className={`${c.btn} ${c.btnSm}`} onClick={() => setResetKey((k) => k + 1)}>
+                  复位
+                </button>
+                <span>左键旋转 · 滚轮缩放 · 右键平移</span>
+              </span>
+            )}
+          </div>
+
+          <div className={p.canvasWrap}>
+            {plate && layers && view === 'top' && (
+              <CalibTopSvg
+                plate={plate}
+                layers={layers}
+                lines={lines}
+                sel={sel}
+                slots={slots}
+                showGrid={showGrid}
+                showSlot={showSlot}
+                showBase={showBase}
+                showTeeth={showTeeth}
+                showPath={opt.showPath}
+                both={mode === 'both'}
+                runs={runs}
+                playHead={playHead}
+                box={box}
+                svgRef={svgRef}
+                onPointerDown={onSvgPointerDown}
+                onPointerMove={onSvgPointerMove}
+                onPointerUp={onSvgPointerUp}
+              />
+            )}
+            {plate && view === 'iso' && (
+              <CalibPath3D
+                plate={plate}
+                runs={runs}
+                zScale={zScale}
+                resetKey={resetKey}
+                playHead={playHead}
+                themeDark={themeDark}
+              />
+            )}
+            {!plate && (
+              <p className={p.muted} style={{ padding: 18 }}>
+                {loading ? '正在读取资产库里的校准模型…' : '没有可用的模型盘，检查资产库里的校准模型 3MF。'}
+              </p>
+            )}
+          </div>
+
+          <div className={p.statusBar}>
+            <span title={statusLeft}>{statusLeft}</span>
+            <span className={p.statusR}>{statusRight}</span>
+          </div>
+        </section>
+
+        <aside className={`${p.side} ${p.sideRight}`}>
+          <div className={p.topGroup}>
+            <button
+              className={`${c.btn} ${c.btnSm} ${rightTab === 'walk' ? c.btnOn : ''}`}
+              onClick={() => setRightTab('walk')}
+            >
+              走法
+            </button>
+            <button
+              className={`${c.btn} ${c.btnSm} ${rightTab === 'export' ? c.btnOn : ''}`}
+              onClick={() => setRightTab('export')}
+            >
+              导出 / 导入
+            </button>
+          </div>
+
+          {rightTab === 'walk' ? (
+            <>
+              <p className={p.hint}>{MODE_DESC[mode]}</p>
+              <div className={p.block}>
+                <div className={p.blockTitle}>
+                  <span>走法开关</span>
+                </div>
+                <div className={p.switchList}>
+                  {(
+                    [
+                      { key: 'roundTrip', label: '新路径：一个来回（去 + 回）' },
+                      { key: 'rightAngle', label: '新路径：直角落笔' },
+                      { key: 'noDwell', label: '新路径：无等待（不写 G4）' },
+                      { key: 'showPath', label: '显示完整走法与空驶' },
+                    ] as const
+                  ).map((it) => {
+                    const on = opt[it.key]
+                    return (
+                      <label key={it.key} className={p.switch}>
+                        <input
+                          className={p.switchInput}
+                          type="checkbox"
+                          checked={on}
+                          onChange={(e) => setOpt({ [it.key]: e.target.checked } as Partial<WalkOpt>)}
+                        />
+                        <span className={p.switchTrack} />
+                        <span>{it.label}</span>
+                        <span className={p.switchState}>{on ? '开' : '关'}</span>
+                      </label>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <div className={p.block}>
+                <div className={p.blockTitle}>
+                  <span>速度与高度</span>
+                </div>
+                <div className={p.optList}>
+                  {OPT_FIELDS.map((f) => (
+                    <div key={f.key} className={p.optRow}>
+                      <span className={p.optLabel}>{f.label}</span>
+                      <input
+                        key={`${f.key}:${opt[f.key]}`}
+                        className={p.inp}
+                        type="number"
+                        step={f.step}
+                        min={f.min}
+                        defaultValue={opt[f.key]}
+                        onBlur={(e) => commitOpt(f.key, e.target.value)}
+                        onKeyDown={blurOnEnter}
+                      />
+                      <span className={p.optUnit}>{f.unit}</span>
+                    </div>
+                  ))}
+                  <div className={p.optRow}>
+                    <span className={p.optLabel}>线序</span>
+                    <select
+                      className={p.sel}
+                      value={opt.order}
+                      onChange={(e) => setOpt({ order: e.target.value as OrderMode })}
+                    >
+                      <option value="seq">按列表顺序</option>
+                      <option value="hfirst">先横后竖</option>
+                      <option value="vfirst">先竖后横</option>
+                    </select>
+                    <span />
+                  </div>
+                </div>
+              </div>
+
+              <div className={p.block}>
+                <div className={p.blockTitle}>
+                  <span>操作</span>
+                </div>
+                <button className={`${c.btn} ${c.btnPrimary} ${p.fullBtn}`} onClick={togglePlay}>
+                  {playing ? '■ 停止播放' : '▶ 播放当前走法动画'}
+                </button>
+                <button className={`${c.btn} ${c.btnSm} ${p.fullBtn}`} onClick={resetDefaults} disabled={!canEdit}>
+                  恢复默认 11 横 + 11 竖
+                </button>
+                <p className={p.hint}>
+                  默认线按当前板测得的刻度基准铺放（L 阶梯每格 (i−5)×0.2 mm）；认不出的板（如 Z
+                  偏移板）不给默认线，可手动加线。
+                </p>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className={p.block}>
+                <div className={p.blockTitle}>
+                  <span>导出</span>
+                </div>
+                <div className={p.topGroup}>
+                  {(['gcode', 'toml', 'json'] as const).map((k) => (
+                    <button
+                      key={k}
+                      className={`${c.btn} ${c.btnSm} ${code === k ? c.btnOn : ''}`}
+                      onClick={() => setCode(k)}
+                    >
+                      {k === 'gcode' ? 'G-code' : k === 'toml' ? 'TOML' : 'JSON'}
+                    </button>
+                  ))}
+                </div>
+                <textarea ref={outRef} className={p.codeBox} readOnly spellCheck={false} value={exportText} />
+                <div className={p.grid2}>
+                  <button className={`${c.btn} ${c.btnSm} ${c.btnPrimary}`} onClick={doCopy}>
+                    复制
+                  </button>
+                  <button className={`${c.btn} ${c.btnSm}`} onClick={doDownload}>
+                    下载文件
+                  </button>
+                </div>
+                {copyMsg && <p className={p.msgOk}>{copyMsg}</p>}
+                <p className={p.hint}>
+                  {code === 'toml'
+                    ? 'TOML strokes 草稿：可粘回「导入」或发给后处理侧对照。'
+                    : code === 'gcode'
+                      ? 'G-code 片段用于核对走法与坐标；实际生效需写回档表 / 后处理。'
+                      : '留档 / 分享：含板号、尺寸、参数与线条。'}
+                </p>
+              </div>
+
+              <div className={p.block}>
+                <div className={p.blockTitle}>
+                  <span>导入</span>
+                </div>
+                <textarea
+                  className={`${p.codeBox} ${p.importBox}`}
+                  spellCheck={false}
+                  value={importText}
+                  onChange={(e) => setImportText(e.target.value)}
+                  placeholder="粘贴 JSON / TOML strokes / 本工具导出的 G-code，再点「解析并导入」"
+                />
+                <div className={p.grid2}>
+                  <button className={`${c.btn} ${c.btnSm} ${c.btnPrimary}`} onClick={() => applyImportText(importText)}>
+                    解析并导入
+                  </button>
+                  <button className={`${c.btn} ${c.btnSm}`} onClick={() => fileRef.current?.click()}>
+                    选择文件…
+                  </button>
+                </div>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept=".json,.toml,.txt,.gcode,.nc,.gco"
+                  style={{ display: 'none' }}
+                  onChange={onFilePick}
+                />
+                {importMsg && <p className={importMsg.err ? p.msgErr : p.msgOk}>{importMsg.text}</p>}
+                <p className={p.hint}>导入会替换当前线条（可 Ctrl+Z 撤销）。支持 .json / .toml / .txt / .gcode。</p>
+              </div>
+            </>
+          )}
+        </aside>
+      </div>
+    </div>
+  )
+}

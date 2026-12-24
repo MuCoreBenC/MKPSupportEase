@@ -40,6 +40,7 @@ export type PageId =
   | 'build'
   | 'assets'
   | 'annotate'
+  | 'calibPath'
   | 'tutorials'
   | 'defaults'
   | 'settings'

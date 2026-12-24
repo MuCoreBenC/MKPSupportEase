@@ -43,7 +43,7 @@
 | `presets.compare.removecolumn` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | CompareModal | `src/app/presets/CompareModal.tsx` | 849 |
 | `presets.compare.save` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | CompareModal | `src/app/presets/CompareModal.tsx` | 1121 |
 | `presets.compare.undo` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | CompareModal | `src/app/presets/CompareModal.tsx` | 1092 |
-| `presets.page.select.compare` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PagePresets | `src/app/presets/PagePresets.tsx` | 5104 |
+| `presets.page.select.compare` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PagePresets | `src/app/presets/PagePresets.tsx` | 4968 |
 | `report.compact.boards` | 处理结果报告与图示 | 报告 | CompactTowerBoards | `src/app/report/CompactTowerBoards.tsx` | 314 |
 | `report.compact.front` | 处理结果报告与图示 | 报告 | CompactTowerBoards | `src/app/report/CompactTowerBoards.tsx` | 349 |
 | `report.compact.side` | 处理结果报告与图示 | 报告 | CompactTowerBoards | `src/app/report/CompactTowerBoards.tsx` | 358 |

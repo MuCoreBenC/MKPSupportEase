@@ -679,6 +679,8 @@ const ASSETS: FixtureRef[] = [
   /* 演示校准素材（2026-10-19）：一份已被识别、一份故意没打标记 —— 好让工作台那一段两种形态都看得见 */
   { id: 'zoffset-calibration', kind: 'model', slicer: null, profile: null, name: 'Z 轴偏移校准模型', path: 'models/ZOffset_Calibration.3mf', calibration: 'ZOffset' },
   { id: 'precise-calibration', kind: 'model', slicer: null, profile: null, name: '精密校准模型', path: 'models/Precise_Calibration.3mf', calibration: 'Precise' },
+  { id: 'precise-calibration-ext', kind: 'model', slicer: null, profile: null, name: '精密校准模型（加长版）', path: 'models/Precise_Calibration_ext.3mf' },
+  { id: 'calibration-combined', kind: 'model', slicer: null, profile: null, name: '校准模型（多合一）', path: 'models/Calibration_Combined.3mf' },
   { id: 'a1-bbs-02-010', kind: 'slicerProfile', slicer: 'bbs', profile: 'process', name: 'A1：0.2 喷头 0.10 层高', path: 'bbs/Process/0.2mm/MKPProcess A1 0.2 0.10.json' },
   { id: 'a1-bbs-04-020', kind: 'slicerProfile', slicer: 'bbs', profile: 'process', name: 'A1：0.4 喷头 0.20 层高', path: 'bbs/Process/0.4mm/MKPProcess A1 0.4 0.20.json' },
   { id: 'a1-mini-bbs-02-010', kind: 'slicerProfile', slicer: 'bbs', profile: 'process', name: 'A1 mini：0.2 喷头 0.10 层高', path: 'bbs/Process/0.2mm/MKPProcess A1 mini 0.2 0.10.json' },

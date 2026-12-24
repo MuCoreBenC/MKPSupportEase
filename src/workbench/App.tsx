@@ -70,6 +70,7 @@ import { sheetWrites } from './sheet/writeQueue'
 import BundlesPage from './views/BundlesPage'
 import AssetsPage from './views/AssetsPage'
 import AnnotatePage from './views/AnnotatePage'
+import CalibPathPage from './views/CalibPathPage'
 import TutorialsPage from './views/TutorialsPage'
 import BuildPage from './views/BuildPage'
 import DefaultsPage from './views/DefaultsPage'
@@ -155,6 +156,18 @@ const NAV: NavItem[] = [
       <>
         <path d="M4 8.5V6.5A2.5 2.5 0 0 1 6.5 4h2M15.5 4h2A2.5 2.5 0 0 1 20 6.5v2M20 15.5v2a2.5 2.5 0 0 1-2.5 2.5h-2M8.5 20h-2A2.5 2.5 0 0 1 4 17.5v-2" />
         <rect x="9" y="9" width="6" height="6" rx="1" />
+      </>
+    ),
+  },
+  /* 折线 + 端点圆 = 校准路径编辑器（直接读资产库 3MF 网格，拖线/导出） */
+  {
+    id: 'calibPath',
+    label: '校准路径',
+    icon: (
+      <>
+        <path d="M4 17l5-10 5 6 6-9" />
+        <circle cx="4" cy="17" r="1.7" />
+        <circle cx="20" cy="4" r="1.7" />
       </>
     ),
   },
@@ -1224,6 +1237,8 @@ export function WorkbenchApp() {
         return '文件登记、被谁引用；改动先进草稿。'
       case 'annotate':
         return '在图上拖框，每张图各存一份标注。'
+      case 'calibPath':
+        return '直接读资产库 3MF 网格：拖线、改长度、看 3D 走法并导出。'
       case 'tutorials':
         return '客户端弹窗教程：标题、步骤、每页图与四语文案。'
       case 'defaults':
@@ -1261,6 +1276,9 @@ export function WorkbenchApp() {
       case 'annotate':
         /* 这一页不读整本 / 词表，骨架基本见不到；给一具形状对得上的占位（见 renderPage 的门） */
         return <PageSkeleton layout="cols" cards={2} rows={6} label="标注台正在加载" />
+      case 'calibPath':
+        /* 与标注台同理：不读整本 / 词表，骨架基本见不到 */
+        return <PageSkeleton layout="cols" cards={3} rows={6} label="校准路径正在加载" />
       case 'tutorials':
         return <PageSkeleton layout="cols" cards={2} rows={6} label="图片教程正在加载" />
       case 'defaults':
@@ -1280,6 +1298,9 @@ export function WorkbenchApp() {
        ★ 它自己往页头登记那一槽（`usePageActions('annotate', …)`）—— 外壳按"页对不对得上"筛，
          非激活页即使被冻结复用也不会污染页头。 */
     if (id === 'annotate') return <AnnotatePage />
+    /* 校准路径同理：读资产清单 + `/assets/...` 里的 3MF 网格，不读整本 / 词表。
+       `tick` 由外壳在窗口回焦 / 资产刷新时递增，页面据此自动重拉资源（联动 3MF）。 */
+    if (id === 'calibPath') return <CalibPathPage tick={tick} />
     /* 图片教程同理：读 `presets/tutorials.toml` 与资产清单（两条独立命令），
        切图 / 保存由页面自己登记页头那一槽（`usePageActions('tutorials', …)`） */
     if (id === 'tutorials') return <TutorialsPage onGoto={goto} />
