@@ -1967,9 +1967,9 @@ export const zhTW: Record<StringKey, string> = {
   'postproc.dbl.toResult': '雙击：回到結果',
   'postproc.dbl.toProgress': '雙击：回到剛才的進度',
   'postproc.settling': '正在收尾…',
-  'postproc.calibOld.title': '本次已處理成功，但這份校準件較舊',
-  'postproc.calibOld.body': '它配對到的是本機歷史校準參數，不是雲端最新的那份 3MF。建議關閉切片軟體，重新從雲端取得最新的校準檔案再測。',
-  'postproc.calibOld.matched': '配對檔表：{date}',
+  'postproc.calibOld.title': '本次已處理成功，但這份校準件可能較舊',
+  'postproc.calibOld.body': '這可能是本機快取的舊檔案，不是最新的校準檔案。建議關閉切片軟體，重新從雲端取得後再測。',
+  'postproc.calibOld.matched': '校準檔案日期：{date}',
   'postproc.calibOld.goCalib': '去校準頁',
   'postproc.calibOld.toNote': '切到校準件較舊說明',
 

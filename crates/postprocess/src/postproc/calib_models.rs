@@ -146,6 +146,8 @@ impl ModelProfile {
 }
 
 /// XY 图案模板（原 `XY_PATTERN_*` 七个常量）。全部是相对包围盒左下角的偏移。
+///
+/// 下面四个可选走法字段全部带默认值：不写就是旧口径，旧档逐字节不变。
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct XyPattern {
@@ -156,6 +158,18 @@ pub struct XyPattern {
     pub v_line_offset_x: f64,
     pub v_line_start_y: f64,
     pub v_line_end_y: f64,
+    /// 落笔先竖直下到涂胶高度、再水平画，取代「X/Y 与 Z 同时插值」的斜降落笔。
+    #[serde(default)]
+    pub plunge_right_angle: bool,
+    /// 每笔水平画到终点后再沿原线画回起点（一个来回），抬笔高度仍保在胶面上方。
+    #[serde(default)]
+    pub round_trip: bool,
+    /// 落笔/涂胶进给速度（mm/s）。`0.0` = 沿用旧口径（`maxSpeed > 10` 时 `F300`）。
+    #[serde(default)]
+    pub stroke_speed_mm_s: f64,
+    /// 涂胶 Z 的额外偏移（mm，正值抬笔、负值压低），叠加在首层 + toolhead + glue 之上。
+    #[serde(default)]
+    pub stroke_z_offset: f64,
 }
 
 /// 可参数化涂胶布局（2026-12-24）。
@@ -653,6 +667,20 @@ fn validate(p: &ModelProfile) -> Result<(), String> {
                 return Err(format!("档 '{}' 缺 datumX/datumY", p.id));
             }
             _ => {}
+        }
+    }
+    if let Some(pat) = &p.pattern {
+        if !(pat.stroke_speed_mm_s.is_finite() && pat.stroke_speed_mm_s >= 0.0) {
+            return Err(format!(
+                "档 '{}' 的 pattern.strokeSpeedMmS 必须是非负有限数（拿到 {}）",
+                p.id, pat.stroke_speed_mm_s
+            ));
+        }
+        if !pat.stroke_z_offset.is_finite() {
+            return Err(format!(
+                "档 '{}' 的 pattern.strokeZOffset 必须是有限数（拿到 {}）",
+                p.id, pat.stroke_z_offset
+            ));
         }
     }
     if let Some(g) = &p.glue {
@@ -1181,5 +1209,65 @@ square = false
         );
         let err = parse(&bad_rows, "test").expect_err("glue.rows 为空应报错");
         assert!(err.contains("glue.rows"), "{err}");
+    }
+
+    /// XY 走法可选字段：缺省全关（旧档逐字节不变），写全了能解析，非法值装载期硬错。
+    #[test]
+    fn xy_pattern_walk_fields_parse_and_validate() {
+        let raw = r#"
+[[models]]
+id = 'xy-ease'
+mode = ['Precise', 'Rough']
+footprintW = 53.5
+footprintH = 53.5
+noDwell = true
+
+[models.pattern]
+lineSpacing = 4.0
+hLineOffsetY = 10.54
+hLineStartX = 0.55
+hLineEndX = 10.55
+vLineOffsetX = 10.55
+vLineStartY = 0.54
+vLineEndY = 10.54
+plungeRightAngle = true
+roundTrip = true
+strokeSpeedMmS = 5.0
+strokeZOffset = -0.1
+
+[models.centroid]
+dxSign = -1
+dySign = -1
+minRatio = 0.02
+square = true
+"#;
+        let ps = parse(raw, "test").expect("xy-ease 档解析失败");
+        let pat = ps[0].pattern.as_ref().expect("应有 pattern");
+        assert!(ps[0].no_dwell);
+        assert!(pat.plunge_right_angle);
+        assert!(pat.round_trip);
+        assert_eq!(pat.stroke_speed_mm_s, 5.0);
+        assert_eq!(pat.stroke_z_offset, -0.1);
+
+        /* 不写这四个字段 ⇒ 全默认（旧档逐字节不变） */
+        let old_raw = raw
+            .replace("plungeRightAngle = true\n", "")
+            .replace("roundTrip = true\n", "")
+            .replace("strokeSpeedMmS = 5.0\n", "")
+            .replace("strokeZOffset = -0.1\n", "");
+        let old = parse(&old_raw, "test").expect("旧 XY 档解析失败");
+        let old_pat = old[0].pattern.as_ref().expect("应有 pattern");
+        assert!(!old_pat.plunge_right_angle);
+        assert!(!old_pat.round_trip);
+        assert_eq!(old_pat.stroke_speed_mm_s, 0.0);
+        assert_eq!(old_pat.stroke_z_offset, 0.0);
+
+        let bad_speed = raw.replace("strokeSpeedMmS = 5.0", "strokeSpeedMmS = -1.0");
+        let err = parse(&bad_speed, "test").expect_err("负速度应报错");
+        assert!(err.contains("strokeSpeedMmS"), "{err}");
+
+        let bad_z = raw.replace("strokeZOffset = -0.1", "strokeZOffset = nan");
+        let err = parse(&bad_z, "test").expect_err("非有限 Z 偏移应报错");
+        assert!(err.contains("strokeZOffset"), "{err}");
     }
 }
