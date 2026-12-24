@@ -65,6 +65,9 @@ import { heroPileSource } from '../assets/hero/heroPile'
 import { useIsDark } from '../state/appState'
 import { currentSlicerArgs } from '../shared/slicer'
 import { SlicerPickView } from '../shared/SlicerPickView'
+/* 手动刷新云端目录：与预设页共用同一内核与状态机（只刷目录与对照，不下载模型） */
+import { refreshRemoteCatalog, useCatalogRefresh } from '../shared/catalogRefresh'
+import RefreshSpin from '../shared/RefreshSpin'
 /* 药丸宽度那套"弹簧 + 果冻"（2026-11-11 搬到共用，预设页刷新按钮也用同一套） */
 import { islandWidth, MIN_DELTA } from '../shared/springWidth'
 import s from './PageCalib.module.css'
@@ -377,6 +380,19 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
     const list = await api.getCalibModels()
     setModelInfo(list.find((m) => m.id === id) ?? null)
   }
+
+  /*
+   * 模态框左下那颗圆钮的手动刷新——与预设页共用 `useCatalogRefresh` 内核与状态机：
+   * 只向云端要一次目录（换代才换本地 catalog + 广播），并重读本机缓存对照，
+   * **绝不自动下载任何模型**；失败原因进标题右边那一格（与别处同一落点）。
+   * 目录换代后 `catalogRevision` 变化会触发上面的 effect 自动重读对照，同一代时靠
+   * `local` 那半重读一次本机缓存（比如用户在别处清过缓存）。
+   */
+  const { phase: refreshPhase, run: refreshCatalog } = useCatalogRefresh({
+    local: () => (opening === null ? Promise.resolve() : reloadModelInfo(opening.id)),
+    cloud: () => refreshRemoteCatalog(),
+    onFailure: (e) => setModelErr(uiErrorOf(e)),
+  })
 
   /** 打开盘上那份（下载区或旧缓存）。没有缓存时按钮是灰的 —— 不给点了必报错的按钮 */
   const openCachedModel = () => {
@@ -913,6 +929,21 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
           onClose={closeOpenModel}
           footer={
             <>
+              {/*
+               * 左下角那颗固定宽度的圆钮：手动刷新目录与本机缓存对照（与预设页同一内核），
+               * 不展开、只转图标；不自动下载模型。靠 `margin-right: auto` 顶到页脚左缘。
+               */}
+              <button
+                type="button"
+                className={s.openModelRefresh}
+                onClick={refreshCatalog}
+                aria-disabled={refreshPhase === 'busy'}
+                aria-busy={refreshPhase === 'busy'}
+                title={tr('openModel.refresh.tip')}
+                aria-label={tr('openModel.refresh.action')}
+              >
+                <RefreshSpin busy={refreshPhase === 'busy'} className={s.openModelRefreshSpin} />
+              </button>
               <Btn disabled={modelBusy || !modelInfo?.ready} onClick={openCachedModel}>
                 {tr('calib.openCached')}
               </Btn>

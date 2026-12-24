@@ -2640,6 +2640,8 @@ export const zhCN = {
   'openModel.cache.none': '没有缓存',
   'openModel.cache.sizeUnknown': '大小未知',
   'openModel.clearCache': '清理缓存',
+  'openModel.refresh.action': '刷新目录与对照',
+  'openModel.refresh.tip': '刷新云端目录与本机缓存对照，不会下载模型',
   'openModel.compare.cached': '本机缓存',
   'openModel.compare.cloud': '云端目录',
   'openModel.compare.none': '没有缓存',

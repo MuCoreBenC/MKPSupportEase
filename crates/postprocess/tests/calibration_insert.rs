@@ -605,13 +605,13 @@ fn other_calibration_failures_still_get_the_generic_code() {
     assert_eq!(err.code(), "E_CAL_FAILED_001", "{err}");
 }
 
-/// EASE 档（`zoffset-ease`）的模型包围盒：126.6 × 16.0（v2 模型，排除支撑挤出的模型盒）。
+/// EASE 档（`zoffset-ease`）的模型包围盒：129.244 × 16.983（v2 模型，真机切片实测）。
 fn ease_bbox() -> Option<BBox> {
     Some(BBox {
         x_min: 30.42,
-        x_max: 30.42 + 126.6,
+        x_max: 30.42 + 129.244,
         y_min: 90.96,
-        y_max: 90.96 + 16.0,
+        y_max: 90.96 + 16.983,
     })
 }
 

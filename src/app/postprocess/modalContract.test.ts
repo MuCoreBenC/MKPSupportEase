@@ -149,7 +149,13 @@ describe('后处理框样式契约', () => {
     expect(MODAL_TSX).toContain('data-modal-active')
     expect(MODAL_CSS).toContain(".scrim[data-modal-active='false']")
 
-    expect(PP_TSX).toContain('if (hasPageModalOpen()) setScrimActive(false)')
+    expect(PP_TSX).toContain('const pageBehind = hasPageModalOpen()')
+    expect(PP_TSX).toContain('if (pageBehind) setScrimActive(false)')
+    expect(PP_TSX).toContain('morphScrimSeamless={hasPageModalOpen()}')
+    expect(MODAL_TSX).toContain('morphScrimSeamless = false')
+    expect(MODAL_TSX).toContain("morphScrimSeamlessRef.current ? 'var(--scrim)' : undefined")
+    expect(MORPH_TS).toContain('Math.max(sample.scrimP, o.scrimFloor ?? 0)')
+    expect(MORPH_TS).toContain("o.scrimColor ?? 'rgba(0,0,0,0.42)'")
     expect(PP_TSX).toContain('modalPriority={MODAL_PRIORITY_POSTPROCESS}')
     /* scrim 按实例取；morph 节点在 body portal，必须从 frame 里取 */
     expect(PP_TSX).toContain('data-testid="postprocess-layer"')

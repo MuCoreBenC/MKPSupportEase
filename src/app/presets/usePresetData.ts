@@ -58,7 +58,6 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import { api, errorText } from '../../api'
 import { activePresetSnapshot, appStateMutated, useActivePreset } from '../state/appState'
 import {
-  catalogMutated,
   deliveryMutated,
   deliveryRevisionNow,
   useCatalogRevision,
@@ -95,7 +94,9 @@ import type {
 } from '../../api/contract'
 import { CLIENT_ASSET_CAPABILITIES } from '../../api/assetCapabilities'
 import { clientPreviewRangeTextOf, clientRangeTextOf } from './versionRangeText'
-import { isAppError } from '../../api/contract'
+import { refreshRemoteCatalog, type CatalogRefreshResult } from '../shared/catalogRefresh'
+
+export type { CatalogRefreshResult }
 import { useLocale, useT } from '../../i18n'
 import { localizeMachines } from '../shared/dataLabel'
 import { STORAGE } from '../../api/storageKeys'
@@ -600,8 +601,6 @@ interface BootstrapResult {
  *
  * 失败（没网 / 没配源 / 坏档）照抛给调用方 —— 那一句由页面用提示条说，这里不吞。
  */
-export type CatalogRefreshResult = 'same' | 'synced' | 'unreadable'
-
 /**
  * 进入「预设」后的**后台检查**一次远端目录（第十七刀；第三刀下半补 readable / 读不懂那一路）。
  *
@@ -634,27 +633,14 @@ async function checkBootstrapOnce(): Promise<BootstrapResult> {
       return { changed: false, needsNewerClient: false, localUnreadable: true }
     }
 
-    const check = await api.checkRemoteUpdate()
-    if (check.upToDate) return idle
-    /*
-     * 先看能力再落盘：`readable === false` 时**根本不去 apply**（落盘前拦，
-     * 后端那层也会再拦一道并回 NOT_SUPPORTED —— 两道闸说同一件事）。
-     */
-    if (!check.readable) {
-      return { changed: false, needsNewerClient: true, localUnreadable: false }
+    /* 与手动刷新**同一条内核**：只比目录这一代、读不懂不落盘、换代才广播 */
+    const outcome = await refreshRemoteCatalog()
+    return {
+      changed: outcome === 'synced',
+      needsNewerClient: outcome === 'unreadable',
+      localUnreadable: false,
     }
-    await api.applyRemoteUpdate()
-    /* 目录换代：广播给别的页（runtime catalog / 打开模型缓存对照实时重读） */
-    catalogMutated()
-    return { changed: true, needsNewerClient: false, localUnreadable: false }
-  } catch (e: unknown) {
-    /*
-     * `NOT_SUPPORTED` = 远端这一代读不懂（**不是失败**，是"我太旧了"）：
-     * 不当页级错误、不改目录，只立起那句提示。
-     */
-    if (isAppError(e) && e.code === 'NOT_SUPPORTED') {
-      return { changed: false, needsNewerClient: true, localUnreadable: false }
-    }
+  } catch {
     /* 没配源 / 离线 / 远端没部署 / 坏档：都不该让预设页出问题 —— 静默略过 */
     return idle
   }
@@ -1323,31 +1309,20 @@ export function usePresetData(importRevision = 0): PresetData {
    * 由页面说话（`same` / `synced` / `unreadable`）；失败照抛，不在这里吞。
    */
   const refreshCatalog = useCallback(async (): Promise<CatalogRefreshResult> => {
-    const check = await api.checkRemoteUpdate()
-    if (check.upToDate) {
+    /* 与打开模型框**同一条内核**：只比目录这一代、读不懂不落盘、换代才广播 */
+    const outcome = await refreshRemoteCatalog()
+    if (outcome === 'same') {
       /* 同一代：只把本机那一侧对一眼（扫盘 + 账本，不再发第二条网络） */
       await readLocalPresets()
       setNeedsNewerClient(false)
       return 'same'
     }
-    if (!check.readable) {
-      /* 读不懂就不换目录（与自动那条同一道闸）—— 页面去开「需升级」那句 */
+    if (outcome === 'unreadable') {
+      /* 读不懂就不换目录 —— 页面去开「需升级」那句 */
       setNeedsNewerClient(true)
       return 'unreadable'
     }
-    try {
-      await api.applyRemoteUpdate()
-    } catch (e: unknown) {
-      /* 远端目录不兼容不是失败：不换目录、不报错，只开「需升级」那句，列表照常。 */
-      if (isAppError(e) && e.code === 'NOT_SUPPORTED') {
-        setNeedsNewerClient(true)
-        return 'unreadable'
-      }
-      throw e
-    }
     setNeedsNewerClient(false)
-    /* 目录换代：先广播给别的页，再让本页两张表按新目录重读 */
-    catalogMutated()
     /* 目录换了：两张表都以新目录为准重读（同一条出口，代次守卫管着先后） */
     await readPresetFeedInto().catch(() => {})
     await readLocalPresets().catch(() => {})

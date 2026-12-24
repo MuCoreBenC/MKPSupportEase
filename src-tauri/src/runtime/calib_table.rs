@@ -32,6 +32,18 @@ use postprocess::postproc::calib_models::{self, ModelProfile, TableTag};
 
 use super::catalog::{self, kind};
 
+/// 调试开关（仅 debug 构建生效）：`npm run tauri dev:noneota` 由 `tauri-dev.mjs` 注入。
+/// 钩子是切片器拉起的子进程，不继承那个 shell 的环境变量，所以界面启动时把开关落进
+/// 数据根的标记文件，钩子读同一份标记（数据与界面/钩子共享根）。发布构建里这段不存在。
+#[cfg(debug_assertions)]
+pub const NO_OTA_ENV: &str = "MKPSE_NO_OTA_CALIB";
+
+/// 标记文件路径：`<internal_root>/run/no-ota-calib`。仅 debug 构建存在。
+#[cfg(debug_assertions)]
+pub fn no_ota_marker(root: &Path) -> PathBuf {
+    root.join("run").join("no-ota-calib")
+}
+
 /// 历史池最多保留几份 OTA 档表（不含出厂份）。
 pub const MAX_HISTORY: usize = 3;
 /// 历史索引在内部根下的相对路径（`run/` 下，与运行状态同处）。

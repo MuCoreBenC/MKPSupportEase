@@ -40,6 +40,10 @@ export interface MorphOptions {
   dir: MorphDir
   /** 由调用方在结束时更新业务状态；收起时这个函数必须先被调 */
   onDone: () => void
+  /** 幕的最低不透明度：底下已有页面框时给 1，避免交接瞬间出现「旧幕已隐、新幕未起」的空窗 */
+  scrimFloor?: number
+  /** 幕色：底下已有页面框时沿用 --scrim，浓度与页面框幕一致，交接不跳 */
+  scrimColor?: string
   /** 诊断开关；验收前保持 true */
   debug?: boolean
 }
@@ -514,7 +518,9 @@ function apply(sample: MorphSample, o: MorphOptions, shadow: MorphShadow): void 
    * 遮罩和 HTML 试验台同一口径：中性黑 rgba(0,0,0,.42)，透明度直接用 scrimP。
    * 背景色在 runMorph 起手时设一次，这里只写 opacity，避免每帧重复写同一个颜色。
    */
-  if (scrimBg !== null) scrimBg.style.opacity = sample.scrimP.toFixed(3)
+  if (scrimBg !== null) {
+    scrimBg.style.opacity = Math.max(sample.scrimP, o.scrimFloor ?? 0).toFixed(3)
+  }
 }
 
 /**
@@ -534,8 +540,9 @@ export function runMorph(o: MorphOptions): MorphHandle {
   const morphPerf = perf
   perfClickAt = 0
 
-  /* morph 专用遮罩色：和 HTML 试验台一致的中性黑 .42，不跟着主题 token 漂 */
-  if (scrimBg !== null) scrimBg.style.background = 'rgba(0,0,0,0.42)'
+  /* morph 专用遮罩色：和 HTML 试验台一致的中性黑 .42，不跟着主题 token 漂；
+     底下已有页面框时由调用方给 --scrim + 满档，让两屏幕浓度一致、交接不闪 */
+  if (scrimBg !== null) scrimBg.style.background = o.scrimColor ?? 'rgba(0,0,0,0.42)'
 
   const shadow = readShadowPalette()
   const radiusCap = readModalRadiusPx()

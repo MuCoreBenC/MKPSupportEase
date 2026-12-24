@@ -243,6 +243,32 @@ pub const EMBEDDED_CALIBRATION_MODELS: &str =
 /// 只装一次；重复调用（`OnceLock` 已装）返回 `Err`：那是入口接线的错误，不能吞。
 pub fn install_machine_tables_from_catalog() -> Result<(), String> {
     let root = crate::fsx::paths::internal_root_headless();
+    /* 调试开关（仅 debug 构建）：钩子由切片器拉起，不继承 `dev:noneota` 那个 shell 的
+     * 环境变量，所以界面启动时把开关落进共享数据根的标记文件，钩子读同一份标记。
+     * 环境变量三态：'1' 写标记 + 本次只用出厂份；'0' 删标记恢复正常；缺失（钩子进程）
+     * 只看标记在不在。写/删标记失败如实报错，不许静默变成"可能没生效"。 */
+    #[cfg(debug_assertions)]
+    let root = match (
+        root.as_deref(),
+        std::env::var(calib_table::NO_OTA_ENV).ok().as_deref(),
+    ) {
+        (Some(r), Some("1")) => {
+            let marker = calib_table::no_ota_marker(r);
+            crate::fsx::atomic::atomic_write(&marker, b"1")
+                .map_err(|e| format!("写禁用 OTA 档表标记 {} 失败：{e}", marker.display()))?;
+            None
+        }
+        (Some(r), Some("0")) => {
+            let marker = calib_table::no_ota_marker(r);
+            if marker.exists() {
+                std::fs::remove_file(&marker)
+                    .map_err(|e| format!("删禁用 OTA 档表标记 {} 失败：{e}", marker.display()))?;
+            }
+            root
+        }
+        (Some(r), _) if calib_table::no_ota_marker(r).exists() => None,
+        _ => root,
+    };
     let (profiles, facts) = calib_table::resolve(root.as_deref(), EMBEDDED_CALIBRATION_MODELS);
     calib_table::record(facts);
     let mut tables = machine_tables_from_catalog()?;

@@ -1211,7 +1211,8 @@ export default function PostProcessModal({
     if (collapsingRef.current) return
     collapsingRef.current = true
     /* 底下有页面框才让幕；单独收起仍由 morph 渐出，保持原来的自然感 */
-    if (hasPageModalOpen()) setScrimActive(false)
+    const pageBehind = hasPageModalOpen()
+    if (pageBehind) setScrimActive(false)
     onCollapseStart?.()
     /*
      * ★ 起手就把业务状态推进 collapsing：胶囊立刻出现，morph 只负责画面。
@@ -1254,6 +1255,9 @@ export default function PostProcessModal({
       from: { x: from.left, y: from.top, w: from.width, h: from.height },
       to: chip,
       dir: 'close',
+      /* 底下有页面框时，让位前这一屏的幕也保持 --scrim 满档，避免 0.42→0.6 的浓度跳变 */
+      scrimFloor: pageBehind ? 1 : 0,
+      scrimColor: pageBehind ? 'var(--scrim)' : undefined,
       onDone: () => {
         collapsingRef.current = false
         forgetChip()
@@ -2393,6 +2397,7 @@ export default function PostProcessModal({
       hideClose
       /* 这一屏从标题栏胶囊长出来 / 缩回去；量不到胶囊时 morph 自己会退化为直落 */
       morph={hasChipRect()}
+      morphScrimSeamless={hasPageModalOpen()}
       morphFrom={getChipRect()}
       /* 替身直接复用真胶囊的组件与样式，避免另写一套像素漂移 */
       morphCap={morphCapNode}

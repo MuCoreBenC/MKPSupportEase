@@ -213,9 +213,9 @@ import {
   REVEAL_LABEL_KEY,
 } from '../../hooks/usePlatform'
 import Icon from '../shell/icons'
-/* 工具栏那颗刷新走**全站字形表**（`components/Icon` 的 `refresh`）——
-   外壳那套 `shell/icons` 只有导航与窗口那几枚，没有它 */
-import Glyph from '../../components/Icon'
+/* 手动刷新云端目录的内核与状态机：与「打开模型」框共用同一份 */
+import { useCatalogRefresh, type RefreshPhase } from '../shared/catalogRefresh'
+import RefreshSpin from '../shared/RefreshSpin'
 /* 「按下沉、松开回位」—— 全站一套手感（见那个文件的头注） */
 import { pressDown, pressUp } from '../shared/press'
 import { useClientKnownFields, useClientVersion } from '../shared/clientVersion'
@@ -294,39 +294,7 @@ import s from './PagePresets.module.css'
 
 
 /**
- * 「云端」那颗刷新在走时**转起来的那一圈**（作者 2026-11-11：「加一下旋转的动画呀」）。
- *
- * ★ 动效走 **WAAPI**（`element.animate()`），不走 CSS animation —— WKWebView 上
- *   CSS 动画不播，全站都这么绕（同 `PresetTable` 的 `BusySpin`、`postprocess/HANDOVER.md` §4）。
- * ★ 先 `cancel()` 上一轮：同一个元素上叠两轮，停下时可能停在半路。
- * ★ `prefers-reduced-motion` 时干脆不转 —— 不转的双箭头照样读得出"这是刷新"。
- * ★ **只转里面那一层**（图标自己），按钮的圆在这一圈之外，不跟着甩。
- */
-function RefreshSpin({ busy }: { busy: boolean }) {
-  const ref = useRef<HTMLSpanElement | null>(null)
-
-  useEffect(() => {
-    const el = ref.current
-    if (el === null || !busy) return
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    el.getAnimations().forEach((a) => a.cancel())
-    const anim = el.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }], {
-      duration: 900,
-      iterations: Infinity,
-      easing: 'linear',
-    })
-    return () => anim.cancel()
-  }, [busy])
-
-  return (
-    <span ref={ref} className={s.tbRefreshSpin} aria-hidden>
-      <Glyph name="refresh" size={14} />
-    </span>
-  )
-}
-
-/**
- * 刷新那一颗的四种回执（**长在按钮自己身上**，见 `refreshAll`）。
+ * 刷新那一颗的四种回执（**长在按钮自己身上**，见 `useCatalogRefresh`）。
  *
  *   `busy`   正在取 —— 图标转着，胶囊上写「刷新中…」
  *   `same`   本地与云端都没变化 —— 「已刷新」
@@ -334,8 +302,8 @@ function RefreshSpin({ busy }: { busy: boolean }) {
  *   `failed` 读失败 —— 「刷新失败」，原因在页脚那条
  *
  * 同一颗按钮同时刷新本地盘与云端目录，本地 / 云端两页签共用这一套状态。
+ * 状态机与内核在 `shared/catalogRefresh.tsx`，与「打开模型」框共用。
  */
-type RefreshPhase = 'idle' | 'busy' | 'same' | 'synced' | 'failed'
 
 /** 每档在胶囊上写哪一句：都是短句 —— 它紧挨着「本地 │ 云端」，不抢第二排的位 */
 const REFRESH_LABEL_KEY: Record<Exclude<RefreshPhase, 'idle'>, StringKey> = {
@@ -359,39 +327,11 @@ const REFRESH_LABEL_INDEX = new Map<StringKey, number>(
   REFRESH_LABEL_KEYS.map((key, i) => [key, i]),
 )
 
-/**
- * 回执在胶囊上留多久，然后收回图标。
- *
- * 作者 2026-11-11：「缩回去的好快呀，我很难去再次点击」→ 1.8s 太急；
- * 又「有时候很快、有时候要等很久」→ 去掉"指针停着就不收"那套（它的时长取决于
- * 鼠标在不在上面，看着就是随机）。现在**从回执出现算起固定 4 秒**，
- * 这段时间内点空白 / 点别处也会立刻收回（见那条 document 监听）。
- */
-const REFRESH_HOLD_MS = 4000
-
 /** 展开 / 收回的时长（**单调缓动，不带过冲** —— 果冻那套已经撤掉） */
 const REFRESH_WIDTH_MS = 260
 
 /** 宽度变化小于这个像素就不值得播动画（字体渲染的亚像素抖动） */
 const MIN_WIDTH_DELTA = 0.5
-
-/**
- * 去重窗口：**10 秒内再点只重演云端这边的结果，不再问云端**；本地盘仍重新扫。
- *
- * 作者 2026-11-11：「有的人就是喜欢点一下这个刷新动画看一看」—— 看动画可以，
- * 不能每点一下都真发一趟网络。只有成功的结局（已刷新 / 已更新）进这个窗口；
- * 失败不缓存，再点就是真重试。
- */
-const REFRESH_DEDUPE_MS = 10_000
-
-/**
- * 「检查中…」至少留这么久，才许换成结果。
- *
- * 本地那一趟 `checkRemoteUpdate` 常常几十毫秒就回来了 —— 弹簧还没弹完就换字，
- * 看着就是"字在抖 / 卡一下"（作者 2026-11-11 报的手感就是它）。留够一段，
- * 让"弹开 → 落定 → 换字"三拍分得开；本地真快也只是多等这一会儿，不碍事。
- */
-const REFRESH_MIN_BUSY_MS = 420
 
 interface Props {
   density: Density
@@ -859,24 +799,29 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
    * 「云端」那一颗刷新现在**自己说话**（作者 2026-11-11）：图标 →（变宽）检查中… →
    * 已是最新 / 已更新 → 收回图标。回执不再借页脚横幅 —— 那一格太不显眼。
    */
-  const [refreshPhase, setRefreshPhase] = useState<RefreshPhase>('idle')
+  /*
+   * 刷新内核与状态机在 `shared/catalogRefresh.tsx`，与「打开模型」框共用同一份。
+   * 这里只接预设页自己的三件事：本地扫盘 + 已放入、云端表重读、失败进页脚 note。
+   */
+  const {
+    phase: refreshPhase,
+    run: refreshAll,
+    reset: resetRefresh,
+  } = useCatalogRefresh({
+    local: () => Promise.all([data.refreshLocal(), data.refreshSlicerCopied()]),
+    cloud: () => data.refreshCatalog(),
+    onFailure: (e) =>
+      setNote({ text: msg('presets.page.refresh.failed', { detail: errorText(e) }), bad: true }),
+  })
   const refreshBtnRef = useRef<HTMLButtonElement | null>(null)
   /** 上一帧按钮的宽度（px）：变宽 / 收窄都从它出发（FLIP，见下面的 layout effect） */
   const refreshWidthRef = useRef<number | null>(null)
-  /** 回执留多久再收回图标（回到 `idle` 只走这个定时器） */
-  const refreshHoldRef = useRef(0)
-  /** 这一下点下去的时刻（算"检查中…"已经过了多久，见 `REFRESH_MIN_BUSY_MS`） */
-  const refreshStartRef = useRef(0)
   /** 「按下沉」那一层缩放演在槽上（按钮的 `transform` 归宽度动画，见 refreshNode 的注释） */
   const refreshSlotRef = useRef<HTMLSpanElement | null>(null)
   /** 胶囊上那行字（展开那几百毫秒里它是**淡进来**的，不跟着宽度抖，见 layout effect） */
   const refreshLabelRef = useRef<HTMLSpanElement | null>(null)
   /** 上一档那句文案：换档时拿它找"淡出的是哪一句"（交叉淡化，见 layout effect） */
   const refreshLabelPrevRef = useRef<StringKey | null>(null)
-  /** 上一次真跑成功的那一趟（时刻 + 结局）：10 秒内的重复点击直接复用云端结局，不再问云端 */
-  const refreshLastRef = useRef<{ at: number; outcome: 'same' | 'synced' } | null>(null)
-  /** 点了几次：只认**最新那一次**的结局（「检查中」再点一下会重新问，旧那趟作废） */
-  const refreshGenRef = useRef(0)
   /** 正在播的那段宽度动画 —— 下一次开工前先把它收掉 */
   const refreshAnimRef = useRef<Animation | null>(null)
 
@@ -985,16 +930,15 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     const onDown = (e: PointerEvent): void => {
       const slot = refreshSlotRef.current
       if (slot !== null && e.target instanceof Node && slot.contains(e.target)) return
-      setRefreshPhase('idle')
+      resetRefresh()
     }
     document.addEventListener('pointerdown', onDown, true)
     return () => document.removeEventListener('pointerdown', onDown, true)
-  }, [refreshPhase])
+  }, [refreshPhase, resetRefresh])
 
-  /* 卸载时把定时器与那段动画带走 */
+  /* 卸载时把那段宽度动画带走（回执定时器已由共用状态机带走） */
   useEffect(
     () => () => {
-      window.clearTimeout(refreshHoldRef.current)
       refreshAnimRef.current?.cancel()
     },
     [],
@@ -4801,9 +4745,6 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     (p) => p.kind === 'mkp_preset',
   ).length
 
-  /** 撤掉"到期收回"那颗定时器（指针进胶囊、或要重新问一遍时调） */
-  const stopRefreshHold = (): void => window.clearTimeout(refreshHoldRef.current)
-
   /*
    * 历史预设版本不占工具栏：只在右键菜单最末一项出现（页脚那句「右键看更多」是唯一线索）。
    * 它不属于某一行，三档行菜单共用这一项；但**本地表不露**（2026-12-21 作者：
@@ -4822,83 +4763,6 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
         onSelect: () => setHistoryOpen(true),
       },
     ]
-  }
-
-  /** 到期把胶囊收回图标；**只有指针不在胶囊上时**才该调它 */
-  const holdRefresh = (ms: number = REFRESH_HOLD_MS): void => {
-    stopRefreshHold()
-    refreshHoldRef.current = window.setTimeout(() => setRefreshPhase('idle'), ms)
-  }
-
-  /*
-   * 预设页那一颗**手动刷新**：本地盘与云端目录一起刷新，两个页签共用这一颗。
-   *
-   * 自动检查一整个运行期只走一次（进入预设页那一刻），用户在工作台发了新版之后
-   * 不重启就看不到 —— 这一颗把本地扫盘与云端检查都再走一遍。
-   * **只换目录，不下载任何预设文件**；本地那半只扫盘。
-   *
-   * ★ 回执**长在按钮自己身上**（作者 2026-11-11：页脚那条太不显眼，「按钮变宽显示最新」）：
-   *   点下去圆钮变宽成胶囊、说「刷新中…」，回来换成「已刷新 / 已更新」，留一会儿再收回
-   *   图标。失败**照旧进页脚**：那一格才是放原因的地方，胶囊上只写「刷新失败」四个字。
-   *   「远端读不懂」不归这颗按钮 —— 它由页脚那条「需升级」说。
-   */
-  const refreshAll = (): void => {
-    /*
-     * ★ **检查中不许再点**（作者 2026-11-11：「刷新中的时候不应该我点击」）：
-     * 点了没反应，也没有按压动画。
-     *
-     * 回执那一档（已刷新 / 已更新 / 刷新失败）**可以点** —— 再问一遍，
-     * `refreshGenRef` 记代次，旧那趟回来对不上就作废，不会把新结果盖回去。
-     */
-    if (refreshPhase === 'busy') return
-    stopRefreshHold()
-    const now = performance.now()
-    refreshStartRef.current = now
-    /*
-     * 结果**等展开动画走完再换字**（见 `REFRESH_MIN_BUSY_MS`）—— 本地那趟常常几十毫秒
-     * 就回来了，抢在动画中间换字就是作者说的"卡一下"。
-     */
-    const afterExpand = (run: () => void): void => {
-      const elapsed = performance.now() - refreshStartRef.current
-      window.clearTimeout(refreshHoldRef.current)
-      refreshHoldRef.current = window.setTimeout(run, Math.max(0, REFRESH_MIN_BUSY_MS - elapsed))
-    }
-
-    /* 云端那半在去重窗口内复用上次成功结局，不再发网络；本地那半每次都重新扫盘 */
-    const cached = refreshLastRef.current
-    const reuseCloud = cached !== null && now - cached.at < REFRESH_DEDUPE_MS
-    const cloud = reuseCloud ? Promise.resolve(cached.outcome) : data.refreshCatalog()
-
-    const gen = ++refreshGenRef.current
-    setRefreshPhase('busy')
-    void Promise.all([data.refreshLocal(), data.refreshSlicerCopied(), cloud]).then(
-      ([, , outcome]) => {
-        if (gen !== refreshGenRef.current) return
-        if (outcome === 'unreadable') {
-          refreshLastRef.current = null
-          afterExpand(() => setRefreshPhase('idle'))
-          return
-        }
-        /* 成功那一趟记下时刻：10 秒内再点直接复用云端结局，动画照演、网络不再发 */
-        if (!reuseCloud) refreshLastRef.current = { at: performance.now(), outcome }
-        afterExpand(() => {
-          setRefreshPhase(outcome)
-          /* 固定从回执出现算起 4 秒（点空白会提前收，见那条 document 监听） */
-          holdRefresh()
-        })
-      },
-      (e: unknown) => {
-        if (gen !== refreshGenRef.current) return
-        /* 失败不进去重窗口：再点就是要真重试 */
-        refreshLastRef.current = null
-        /* 原因（后端原话）只有页脚说得下 —— 胶囊只答"这一下成了没有" */
-        setNote({ text: msg('presets.page.refresh.failed', { detail: errorText(e) }), bad: true })
-        afterExpand(() => {
-          setRefreshPhase('failed')
-          holdRefresh(REFRESH_HOLD_MS + 800)
-        })
-      },
-    )
   }
 
   const refreshNode = (
@@ -4959,7 +4823,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
               })}
             </span>
           )}
-          <RefreshSpin busy={refreshPhase === 'busy'} />
+          <RefreshSpin busy={refreshPhase === 'busy'} className={s.tbRefreshSpin} />
         </button>
       </span>
   )

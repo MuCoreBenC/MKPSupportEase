@@ -47,9 +47,18 @@ const TARGET_DIR = CLIENT_TARGET
 
 const args = process.argv.slice(2)
 if (args.length === 0) {
-  console.error('用法：node scripts/tauri-dev.mjs <dev|build|info|…>')
+  console.error('用法：node scripts/tauri-dev.mjs <dev|dev:noneota|build|info|…>')
   process.exit(2)
 }
+
+/* `dev:noneota` = 开发运行 + 只用随包出厂校准档表（不看 OTA / 历史池）。
+ * 给客户端与它拉起的钩子进程注入开关；tauri CLI 本身只认 `dev`，这里归一。 */
+/* `dev:noneota` = 开发运行 + 只用随包出厂校准档表（不看 OTA / 历史池）。
+ * '1' 让界面在共享数据根落标记供切片器拉起的钩子读；普通 dev 注 '0' 清标记恢复 OTA。
+ * tauri CLI 本身只认 `dev`，这里归一。 */
+const NO_OTA = args[0] === 'dev:noneota'
+if (NO_OTA) args[0] = 'dev'
+const NO_OTA_ENV = args[0] === 'dev' ? (NO_OTA ? '1' : '0') : null
 
 /*
  * 构建类型只在**入口**声明一次：`dev` 是开发运行，其余 build 都是可交付的安装形态。
@@ -163,7 +172,12 @@ const child = spawn(`tauri ${args.join(' ')}`, {
   // Windows 上 `tauri` 是 node_modules/.bin 里的 .cmd 垫片，只有走 shell 才找得到
   shell: true,
   // 与 cargo 的 target_directory 对齐（见上面那段）；tauri 会把 exe 也去这里找
-  env: { ...process.env, CARGO_TARGET_DIR: TARGET_DIR, MKPSE_BUILD_KIND: BUILD_KIND },
+  env: {
+    ...process.env,
+    CARGO_TARGET_DIR: TARGET_DIR,
+    MKPSE_BUILD_KIND: BUILD_KIND,
+    ...(NO_OTA_ENV === null ? {} : { MKPSE_NO_OTA_CALIB: NO_OTA_ENV }),
+  },
 })
 announce()
 

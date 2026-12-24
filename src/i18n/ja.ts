@@ -2567,6 +2567,8 @@ export const ja: Record<StringKey, string> = {
   'openModel.cache.none': 'キャッシュなし',
   'openModel.cache.sizeUnknown': 'サイズ不明',
   'openModel.clearCache': 'キャッシュを削除',
+  'openModel.refresh.action': 'カタログと比較を更新',
+  'openModel.refresh.tip': 'クラウドカタログとローカルキャッシュの比較を更新します。モデルはダウンロードしません',
   'openModel.compare.cached': 'ローカルキャッシュ',
   'openModel.compare.cloud': 'クラウド目録',
   'openModel.compare.none': 'キャッシュなし',

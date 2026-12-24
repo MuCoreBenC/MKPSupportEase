@@ -769,3 +769,49 @@
 [data-density='compact'] [class*='presetPill'] {
   font-size: 11.5px;
 }
+
+/*
+ * 「打开模型」框左下那颗手动刷新圆钮：与预设页那颗共用同一内核，但外观固定宽度、
+ * 不展开回执文案，只转图标。靠 `margin-right: auto` 顶到页脚左缘（`.foot` 是 flex-end）。
+ * 平时淡着，悬停浮一层灰底并提亮，与模态框里其它次级动作同一套手感。
+ */
+.openModelRefresh {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin-right: auto;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.openModelRefresh:hover {
+  border-color: var(--line);
+  background: var(--surface-solid);
+  color: var(--text-1);
+}
+
+.openModelRefresh[aria-disabled='true'] {
+  cursor: default;
+}
+
+.openModelRefresh[aria-disabled='true']:hover {
+  border-color: transparent;
+  background: transparent;
+}
+
+.openModelRefresh:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px currentcolor;
+}
+
+.openModelRefreshSpin {
+  display: inline-flex;
+  flex: none;
+}

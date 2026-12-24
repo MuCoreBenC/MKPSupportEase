@@ -163,6 +163,8 @@ export interface ModalProps {
    * 这一层里怎么摆由调用方定（背景、留白、点击收起）。
    */
   overlay?: ReactNode
+  /** 底下已有可见页面框时，morph 幕从第一帧就满档 --scrim，与页面框幕无缝交接、不闪 */
+  morphScrimSeamless?: boolean
   /**
    * 从标题栏那枚胶囊 morph 出来 / 收回去（只有后处理那一屏用）。
    * 只加几何过场：内容、焦点、Esc、Tab 锁全照旧；量不到胶囊就直接落位，不挡打开。
@@ -210,6 +212,7 @@ export default function Modal({
   closeOnEsc = true,
   overlay,
   morph = false,
+  morphScrimSeamless = false,
   morphFrom = null,
   morphCap,
   boxTestId,
@@ -336,6 +339,8 @@ export default function Modal({
   const fromH = morphFrom?.h ?? null
   const morphFromRef = useRef(morphFrom)
   morphFromRef.current = morphFrom
+  const morphScrimSeamlessRef = useRef(morphScrimSeamless)
+  morphScrimSeamlessRef.current = morphScrimSeamless
   useLayoutEffect(() => {
     const from = morphFromRef.current
     if (!open || !morph || from === null || morphedRef.current) return
@@ -382,6 +387,8 @@ export default function Modal({
       from,
       to: natural,
       dir: 'open',
+      scrimFloor: morphScrimSeamlessRef.current ? 1 : 0,
+      scrimColor: morphScrimSeamlessRef.current ? 'var(--scrim)' : undefined,
       onDone: () => {
         setFrozen(null)
         requestAnimationFrame(relayoutMorphFrame)

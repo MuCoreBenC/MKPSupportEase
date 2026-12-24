@@ -2602,6 +2602,8 @@ export const zhTW: Record<StringKey, string> = {
   'openModel.cache.none': '沒有快取',
   'openModel.cache.sizeUnknown': '大小未知',
   'openModel.clearCache': '清理快取',
+  'openModel.refresh.action': '重新整理目錄與對照',
+  'openModel.refresh.tip': '重新整理雲端目錄與本機快取對照，不會下載模型',
   'openModel.compare.cached': '本機快取',
   'openModel.compare.cloud': '雲端目錄',
   'openModel.compare.none': '沒有快取',

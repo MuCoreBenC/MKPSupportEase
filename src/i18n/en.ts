@@ -2570,6 +2570,8 @@ export const en: Record<StringKey, string> = {
   'openModel.cache.none': 'Not cached',
   'openModel.cache.sizeUnknown': 'size unknown',
   'openModel.clearCache': 'Clear cache',
+  'openModel.refresh.action': 'Refresh catalog and comparison',
+  'openModel.refresh.tip': 'Refresh the cloud catalog and local cache comparison without downloading the model',
   'openModel.compare.cached': 'Local cache',
   'openModel.compare.cloud': 'Cloud catalog',
   'openModel.compare.none': 'No cache',

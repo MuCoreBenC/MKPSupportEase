@@ -104,8 +104,8 @@ asset = 'calibration-combined'
 # 与旧档（119.58×13.063 / 119.58×15.272）仍因 W 差约 7 不会串档。
 # 流程：先打底板/支撑（到 0.4）→ `insertBeforeZ = 0.4` 处原地插入 ZOffset 涂胶校准
 # （`noDwell = true`：各轮之间不写 G4 停留）→ 收笔续打上层。
-footprintW = 126.6
-footprintH = 16.0
+footprintW = 129.244
+footprintH = 16.983
 tolerance = 0.5
 datumX = -0.271 # 沿用 zoffset（模型 bbox 左下角起算，图案落在上层板范围内）
 # ★ 作者要自己改旧模型涂胶上下位置：改这一格 —— 数值增大 = 涂胶整体上移，减小 = 下移（mm）。
@@ -135,7 +135,7 @@ asset = 'calibration-combined'
 # 首次真机切片后如实际包围盒有零点几毫米偏差，调 footprintW/footprintH 即可。
 # 流程同 EASE1：先打底板/支撑到 0.4 → 原地插入涂胶校准（每格高度由 offsets 决定）
 # → 收笔续打上层。
-footprintW = 115.6
+footprintW = 117.779
 footprintH = 25.5
 tolerance = 0.5
 insertBeforeZ = 0.4
@@ -158,9 +158,9 @@ shiftY = 0.5
 
 rows = [
     # 上排 10 格：+1.1 → +0.2（逐格 -0.1）
-    { x = 0.32, y = 16.13, spacing = 11.0, count = 10, offsets = [1.1, 1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2] },
+    { x = 0.32, y = 14, spacing = 11.0, count = 10, offsets = [1.1, 1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2] },
     # 下排 10 格：+0.1 → -0.8（逐格 -0.1）
-    { x = 0.32, y = 2.10, spacing = 11.0, count = 10, offsets = [0.1, 0.0, -0.1, -0.2, -0.3, -0.4, -0.5, -0.6, -0.7, -0.8] },
+    { x = 0.32, y = 0.60, spacing = 11.0, count = 10, offsets = [0.1, 0.0, -0.1, -0.2, -0.3, -0.4, -0.5, -0.6, -0.7, -0.8] },
 ]
 
 [models.centroid]
