@@ -549,7 +549,13 @@ test('运行锁：SIGINT 终止后释放锁并以 130 退出', async () => {
   try {
     const lockPath = join(dir, 'lock.json')
     const runnerUrl = pathToFileURL(join(ROOT, 'scripts', 'lib', 'runner.mjs')).href
-    const script = `import { withLock } from ${JSON.stringify(runnerUrl)}; await withLock(${JSON.stringify(lockPath)}, { title: 'sigint' }, async () => { console.log('READY'); setInterval(() => {}, 1000); await new Promise(() => {}) })`
+    /* Windows 上 child.kill('SIGINT') 直接强杀子进程（退出码 null、signal=SIGINT），
+     * 不投递可捕获的 SIGINT，runner 的 onSignal 释放链根本不会执行。
+     * 改为在 Windows 上由子进程 READY 后自发 process.emit('SIGINT')，两端都真正
+     * 走到 onSignal('SIGINT') → release() + process.exit(130)，断言不放宽。 */
+    const win = process.platform === 'win32'
+    const selfSigint = win ? 'setTimeout(() => process.emit("SIGINT"), 30); ' : ''
+    const script = `import { withLock } from ${JSON.stringify(runnerUrl)}; await withLock(${JSON.stringify(lockPath)}, { title: 'sigint' }, async () => { console.log('READY'); ${selfSigint}setInterval(() => {}, 1000); await new Promise(() => {}) })`
     const child = spawn(process.execPath, ['--input-type=module', '-e', script], {
       cwd: ROOT,
       stdio: ['ignore', 'pipe', 'ignore'],
@@ -566,7 +572,7 @@ test('运行锁：SIGINT 终止后释放锁并以 130 退出', async () => {
       })
     })
     assert.equal(existsSync(lockPath), true, '子进程应先拿到锁')
-    child.kill('SIGINT')
+    if (!win) child.kill('SIGINT')
     const code = await new Promise((done) => child.on('exit', (c) => done(c)))
     assert.equal(code, 130)
     assert.equal(existsSync(lockPath), false, 'SIGINT 退出后锁文件应已释放')
