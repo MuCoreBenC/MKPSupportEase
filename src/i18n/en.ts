@@ -1941,10 +1941,11 @@ export const en: Record<StringKey, string> = {
   'postproc.dbl.toResult': 'Double-click: back to result',
   'postproc.dbl.toProgress': 'Double-click: back to the progress',
   'postproc.settling': 'Wrapping up…',
-  'postproc.calibOld.title': 'This calibration plate may be outdated',
+  'postproc.calibOld.title': 'Processed successfully, but this calibration plate is outdated',
   'postproc.calibOld.body': 'It matched a locally cached calibration table, not the latest 3MF from the cloud. Close the slicer and fetch the latest calibration file from the cloud before testing.',
   'postproc.calibOld.matched': 'Matched table: {date}',
   'postproc.calibOld.goCalib': 'Open calibration',
+  'postproc.calibOld.toNote': 'Switch to the outdated calibration plate note',
 
   'postproc.step.preparing': 'Preparing',
   'postproc.autoStop.now': 'Terminating automatically…',

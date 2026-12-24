@@ -1,0 +1,63 @@
+/* 校准件较旧说明页：局部竖线 + 分层排版（不套整块琥珀警示卡，语气是"成功，但较旧"）。 */
+
+.note {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  min-width: 0;
+  text-align: left;
+  color: var(--text-1);
+}
+
+/* 首句：一处浅底 + 左侧竖线点出"成功但较旧"，字号高一档、加粗 */
+.head {
+  margin: 0;
+  padding: 9px 12px;
+  border-left: 3px solid var(--warn-ink);
+  border-radius: 0 6px 6px 0;
+  background: var(--warn-surface);
+  color: var(--warn-ink);
+  font-size: var(--fs-body);
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.body {
+  margin: 0;
+  font-size: var(--fs-body);
+  line-height: 1.7;
+  color: var(--text-1);
+}
+
+/* 匹配档表：细分隔线下的小字一行 */
+.meta {
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-label);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+
+.goCalib {
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--accent);
+  font-family: inherit;
+  font-size: var(--fs-label);
+  cursor: pointer;
+}
+
+.goCalib:hover {
+  border-color: var(--accent);
+}
+
+.goCalib:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}

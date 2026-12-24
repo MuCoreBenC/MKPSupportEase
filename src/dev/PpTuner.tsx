@@ -8,7 +8,7 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { switchPpScene } from '../api/mock'
-import { PP_SCENES } from './ppScenes'
+import { PP_GROUPS, PP_SCENES } from './ppScenes'
 import s from './PpTuner.module.css'
 
 interface Knob {
@@ -172,24 +172,25 @@ export default function PpTuner({ standalone = false }: { standalone?: boolean }
       </div>
       {open && (
         <div className={s.scroll}>
-          {!standalone && (
-            <section className={s.group}>
-              <h4 className={s.groupTitle}>场景</h4>
-              <div className={s.scenes}>
-                {PP_SCENES.map((item) => (
-                  <button
-                    type="button"
-                    key={item.id}
-                    title={item.note}
-                    className={`${s.scene} ${scene === item.id ? s.sceneOn : ''}`}
-                    onClick={() => go(item.id)}
-                  >
-                    {item.name}
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
+          {!standalone &&
+            PP_GROUPS.map((g) => (
+              <section className={s.group} key={g.id}>
+                <h4 className={s.groupTitle}>{g.name}</h4>
+                <div className={s.scenes}>
+                  {PP_SCENES.filter((item) => item.group === g.id).map((item) => (
+                    <button
+                      type="button"
+                      key={item.id}
+                      title={item.note}
+                      className={`${s.scene} ${scene === item.id ? s.sceneOn : ''}`}
+                      onClick={() => go(item.id)}
+                    >
+                      {item.name}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ))}
           <section className={s.group}>
             <h4 className={s.groupTitle}>查看</h4>
             <div className={s.scenes}>

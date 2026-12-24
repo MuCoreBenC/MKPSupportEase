@@ -1941,10 +1941,11 @@ export const ja: Record<StringKey, string> = {
   'postproc.dbl.toResult': 'ダブルクリック：結果に戻る',
   'postproc.dbl.toProgress': 'ダブルクリック：直前の進捗に戻る',
   'postproc.settling': '仕上げ処理中…',
-  'postproc.calibOld.title': 'この校正プレートは古い可能性があります',
+  'postproc.calibOld.title': '処理は成功しましたが、この校正プレートは古いです',
   'postproc.calibOld.body': 'ローカルに保存された過去の校正テーブルに一致しました。クラウドの最新 3MF ではありません。スライサーを閉じ、クラウドから最新の校正ファイルを再取得してから測定してください。',
   'postproc.calibOld.matched': '一致したテーブル：{date}',
   'postproc.calibOld.goCalib': '校正ページへ',
+  'postproc.calibOld.toNote': '古い校正プレートの説明に切り替える',
 
   'postproc.step.preparing': '準備中',
   'postproc.autoStop.now': '自動停止中…',

@@ -1399,9 +1399,24 @@ pub fn run(
         let plates: Vec<postprocess::postproc::calib_models::PlateMatch> = profiles
             .map(|ps| postprocess::postproc::calib_models::detect_plates(&content, ps))
             .unwrap_or_default();
+        let size = calibration_size(&content);
         /* 认档命中带的档表来源（2026-12-24）：记下本次用的是哪一版档表，
-        命中历史/出厂旧件时后处理模态框提示「校准件较旧」并给跳转校准页按钮。 */
-        if let Some(tag) = plates.iter().find_map(|p| p.table_tag.as_ref()) {
+        命中历史/出厂旧件时后处理模态框提示「校准件较旧」并给跳转校准页按钮。
+        优先从对象分段命中的 plate 取；单块盘没有 `start printing object` 分段时，
+        认档走整盘外形（与 decide_calibrations 的 by_overall 同一判据），
+        这时也要从命中档取 table_tag，否则报告里 matched 恒为 null、只显示最新那份 OTA。 */
+        let tag = plates
+            .iter()
+            .find_map(|p| p.table_tag.as_ref())
+            .or_else(|| {
+                profiles.and_then(|ps| {
+                    size.and_then(|(w, h)| {
+                        postprocess::postproc::calib_models::find_profile_by_size(ps, w, h)
+                            .and_then(|p| p.table_tag.as_ref())
+                    })
+                })
+            });
+        if let Some(tag) = tag {
             let m = crate::runtime::calib_table::matched_of(tag);
             tracing::info!(
                 source = m.source,
@@ -1412,7 +1427,6 @@ pub fn run(
             );
             crate::runtime::calib_table::record_matched(m);
         }
-        let size = calibration_size(&content);
         let verdict = match profiles {
             Some(profiles) => postprocess::postproc::calib_models::decide_calibrations(
                 force,

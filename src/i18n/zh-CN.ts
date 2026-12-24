@@ -2003,10 +2003,11 @@ export const zhCN = {
   'postproc.dbl.toResult': '双击：回到结果',
   'postproc.dbl.toProgress': '双击：回到刚才的进度',
   'postproc.settling': '正在收尾…',
-  'postproc.calibOld.title': '这份校准件可能较旧',
+  'postproc.calibOld.title': '本次已处理成功，但这份校准件较旧',
   'postproc.calibOld.body': '它匹配到的是本机历史校准参数，不是云端最新的那份 3MF。建议关闭切片软件，重新从云端获取最新的校准文件再测。',
   'postproc.calibOld.matched': '匹配档表：{date}',
   'postproc.calibOld.goCalib': '去校准页',
+  'postproc.calibOld.toNote': '切到校准件较旧说明',
 
   'postproc.step.preparing': '准备中',
   'postproc.autoStop.now': '正在自动终止…',

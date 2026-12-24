@@ -50,6 +50,7 @@ import type {
   RelocationRecord,
   ReportBoundary,
 } from '../../api/contract'
+import CalibOldNote from './CalibOldNote'
 import BoundaryPlate from '../report/BoundaryPlate'
 import { boundaryNumbering, moveDistanceMm } from '../report/boundaryNumbering'
 import { Btn } from '../ui/Controls'
@@ -746,7 +747,7 @@ function SquareMark() {
  *   下面仍是那两栏事实 —— 作者 2026-11-08：「出错的就显示在 HERO 里面……
  *   下面的那些内容不用变，变的是上面的 hero 那一个卡片」
  */
-type PageTab = 'note' | 'materialNote' | 'fail' | 'facts' | 'warn'
+type PageTab = 'note' | 'materialNote' | 'calibOld' | 'fail' | 'facts' | 'warn'
 
 /**
  * 每一页在**左下角那颗钮**上怎么写（钮上写的是**点它会去哪一页**）。
@@ -773,6 +774,12 @@ const TAB_META: Record<
     label: 'postproc.material.tab1',
     toAria: 'postproc.material.tab1Aria',
     toTip: 'postproc.material.tab1Aria',
+  },
+  /* 校准件较旧那一屏：默认信息，点这颗钮翻到「说明」看纯文字 */
+  calibOld: {
+    label: 'postproc.relocate.note',
+    toAria: 'postproc.calibOld.toNote',
+    toTip: 'postproc.calibOld.toNote',
   },
   /* 失败那屏的默认页 = 那两栏事实（红卡不参与翻页）⇒ 词与 `facts` 同一套 */
   fail: {
@@ -1736,9 +1743,17 @@ export default function PostProcessModal({
     finished?.ok === true
       ? [...(glueCaution ? ['glue'] : []), ...warnings].join('\u0000')
       : ''
+  /* 校准件较旧：成功、命中历史/出厂旧档表、又没别的警告时，默认直接落在「说明」页 ——
+   * 作者 2026-12-24：「默认显示这个说明」。依赖取 sha 字符串本身，理由同 noticeKey。 */
+  const calibOldKey =
+    finished?.ok === true &&
+    finished.calibTableNotice != null &&
+    !finished.calibTableNotice.isLatest
+      ? finished.calibTableNotice.matchedSha256
+      : ''
   useEffect(() => {
-    setPageTab(noticeKey === '' ? 'facts' : 'warn')
-  }, [noticeKey])
+    setPageTab(noticeKey !== '' ? 'warn' : calibOldKey !== '' ? 'calibOld' : 'facts')
+  }, [noticeKey, calibOldKey])
 
   /* 耗材那一问已答完、却因别的原因失败 ⇒ 默认回到失败说明（说明 2） */
   const tabFinished = run?.finished ?? null
@@ -1918,21 +1933,31 @@ export default function PostProcessModal({
   /* 耗材说明插在原有说明**前面**：说明 1 = 耗材，说明 2 = 这一趟原本的失败说明 */
   const materialPages: PageTab[] = hasMaterialNotice ? ['materialNote'] : []
   const warnPages: PageTab[] = hasNotice ? ['warn'] : []
+  /* 成功但命中历史 / 出厂旧档表：默认信息页，多挂一页「说明」放纯文字提示，
+   * 由左下角那颗钮切换（不再用琥珀色卡片，免得误以为这一趟失败了）。 */
+  const hasCalibOldNotice =
+    finished !== null &&
+    finished.ok &&
+    finished.calibTableNotice != null &&
+    !finished.calibTableNotice.isLatest
+  const calibOldPages: PageTab[] = hasCalibOldNotice ? ['calibOld'] : []
   const pages: PageTab[] = isBoundaryFail
     ? [...materialPages, 'note', 'fail', ...warnPages]
     : isCompactFail
       ? [...materialPages, 'note', 'fail', ...warnPages]
       : isCollisionFail
         ? [...materialPages, 'fail', 'note', ...warnPages]
-      : isDebugResult
-        ? [...materialPages, 'note', 'facts', ...warnPages]
-        : showsRelocateMaps || isAskingCompact
-          ? [...materialPages, 'facts', 'note', ...warnPages]
-          : hasMaterialNotice
-            ? ['facts', 'materialNote', ...warnPages]
-            : finished !== null && !finished.ok
-              ? warnPages.length > 0 ? ['facts', ...warnPages] : []
-              : warnPages.length > 0 ? ['warn', 'facts'] : []
+        : isDebugResult
+          ? [...materialPages, 'note', 'facts', ...warnPages]
+          : showsRelocateMaps || isAskingCompact
+            ? [...materialPages, 'facts', 'note', ...warnPages]
+            : hasMaterialNotice
+              ? ['facts', 'materialNote', ...warnPages]
+              : finished !== null && !finished.ok
+                ? warnPages.length > 0 ? ['facts', ...warnPages] : []
+                : warnPages.length > 0
+                  ? ['warn', 'facts', ...calibOldPages]
+                  : ['facts', ...calibOldPages]
 
   /** 当前这一页不在这一屏的页表里（换了屏）⇒ 落回第一页，别停在空白页上 */
   /*
@@ -2372,6 +2397,13 @@ export default function PostProcessModal({
     warn: factsBody,
     note: failureNote,
     materialNote: materialFacts !== null ? <MaterialMismatchNote facts={materialFacts} /> : null,
+    calibOld:
+      hasCalibOldNotice && finished?.calibTableNotice != null ? (
+        <CalibOldNote
+          notice={finished.calibTableNotice}
+          onGoCalib={onOpenCalib !== undefined ? goCalib : undefined}
+        />
+      ) : null,
   }
   const shownPage: PageTab = activeTab === 'fail' || activeTab === 'warn' ? 'facts' : activeTab
 
@@ -2576,31 +2608,6 @@ export default function PostProcessModal({
         data-boundary={isBoundaryFail && activeTab === 'note' ? 'true' : undefined}
       >
         {lead}
-        {/*
-         * 校准件较旧提示（2026-12-24）：命中历史 / 出厂旧档表时，紧跟在 hero 下面写明
-         * 「这份 3MF / 这次校准件可能较旧，建议关闭切片软件重新从云端获取新的 3MF」，
-         * 并给一颗跳转校准页的按钮。命中最新档表 / 普通模型 = `null`（旧行为一字不差）。
-         */}
-        {finished?.calibTableNotice != null && !finished.calibTableNotice.isLatest && (
-          <div className={s.calibOldNotice} role="status">
-            <div className={s.calibOldCopy}>
-              <strong>{tr('postproc.calibOld.title')}</strong>
-              <span>{tr('postproc.calibOld.body')}</span>
-              {finished.calibTableNotice.matchedDateLabel != null && (
-                <span className={s.calibOldDate}>
-                  {tr('postproc.calibOld.matched', {
-                    date: finished.calibTableNotice.matchedDateLabel,
-                  })}
-                </span>
-              )}
-            </div>
-            {onOpenCalib !== undefined && (
-              <Btn variant="accent" onClick={goCalib}>
-                {tr('postproc.calibOld.goCalib')}
-              </Btn>
-            )}
-          </div>
-        )}
         {/*
          * 事实表**从开场就在**（2026-10-14 作者截图：「下面的内容那些字段它可以显示出来呀，
          * 只是参数你留空或者用 -」）。

@@ -1376,39 +1376,3 @@
   height: 100%;
 }
 
-/* 校准件较旧提示（2026-12-24）：紧跟 hero 下面，琥珀底 + 跳转校准页按钮 */
-.calibOldNotice {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  margin: 0 18px 12px;
-  padding: 12px 14px;
-  border-radius: 8px;
-  border: 1px solid var(--warn-border, rgba(196, 138, 28, 0.35));
-  background: var(--warn-soft, rgba(196, 138, 28, 0.08));
-}
-
-.calibOldCopy {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-  font-size: 12.5px;
-  line-height: 1.5;
-}
-
-.calibOldCopy strong {
-  color: var(--warn-ink, #b7791f);
-  font-weight: 600;
-}
-
-.calibOldCopy span {
-  color: var(--text-1);
-}
-
-.calibOldDate {
-  font-size: 11.5px;
-  opacity: 0.8;
-  font-variant-numeric: tabular-nums;
-}

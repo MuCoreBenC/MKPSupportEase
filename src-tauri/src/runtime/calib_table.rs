@@ -44,6 +44,59 @@ pub fn no_ota_marker(root: &Path) -> PathBuf {
     root.join("run").join("no-ota-calib")
 }
 
+/// 写入标记：内容是 `pid=<写它的界面进程 PID>`，供钩子判断这个 noneota 会话是否还活着。
+#[cfg(debug_assertions)]
+pub fn write_no_ota_marker(root: &Path) -> Result<(), String> {
+    let marker = no_ota_marker(root);
+    let body = format!("pid={}", std::process::id());
+    crate::fsx::atomic::atomic_write(&marker, body.as_bytes())
+        .map_err(|e| format!("写禁用 OTA 档表标记 {} 失败：{e}", marker.display()))
+}
+
+/// 标记是否仍有效：内容是 `pid=<n>` 且该进程还活着才算数。
+/// noneota 进程退出（含崩溃 / 被杀）后 PID 不在 ⇒ 标记自动失效，钩子回落 OTA，
+/// 不再需要手动删残留文件。旧格式（如裸 `1`）读不出 PID ⇒ 一律按失效处理。
+#[cfg(debug_assertions)]
+pub fn no_ota_marker_live(root: &Path) -> bool {
+    let Ok(text) = std::fs::read_to_string(no_ota_marker(root)) else {
+        return false;
+    };
+    let Some(pid) = text
+        .trim()
+        .strip_prefix("pid=")
+        .and_then(|s| s.parse::<u32>().ok())
+    else {
+        return false;
+    };
+    pid_alive(pid)
+}
+
+/// 进程还活着吗。只用于 debug 的 noneota 标记自愈，两个平台都用已在依赖树里的系统 crate。
+#[cfg(all(debug_assertions, windows))]
+fn pid_alive(pid: u32) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
+    use windows_sys::Win32::System::Threading::{
+        GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    // SAFETY: OpenProcess 以查询权限打开，拿到句柄后读退出码并关闭；失败即视为不在。
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return false;
+        }
+        let mut code = 0u32;
+        let ok = GetExitCodeProcess(handle, &mut code) != 0 && code as i32 == STILL_ACTIVE;
+        CloseHandle(handle);
+        ok
+    }
+}
+
+#[cfg(all(debug_assertions, unix))]
+fn pid_alive(pid: u32) -> bool {
+    // SAFETY: kill(pid, 0) 只探测进程是否存在，不发送任何信号。
+    unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
+}
+
 /// 历史池最多保留几份 OTA 档表（不含出厂份）。
 pub const MAX_HISTORY: usize = 3;
 /// 历史索引在内部根下的相对路径（`run/` 下，与运行状态同处）。

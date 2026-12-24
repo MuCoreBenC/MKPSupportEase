@@ -1019,6 +1019,25 @@ function devPostProcessRun(raw?: string): PostProcessRun | null {
     }
   }
 
+  /* 校准件较旧：这一趟处理成功，但命中的是本机历史 / 出厂旧档表，
+   * 信息页默认，点左下角「说明」看纯文字提示（与真钩子 calibTableNotice 同形）。 */
+  if (which === 'calib-old') {
+    return {
+      ...base,
+      question: null,
+      finished: okFinished(
+        { penX: -0.9, penY: 23.0, penZ: 3.6, glueSpeed: 50 },
+        {
+          calibTableNotice: {
+            isLatest: false,
+            matchedSha256: 'da8b14e72f2377c58e404e1de623d87c13f2bcb93dc4e26862201bb00da7156c',
+            matchedDateLabel: '2026-12-24 18:21:47',
+          },
+        },
+      ),
+    }
+  }
+
   if (which === 'stop') {
     return {
       ...base,
