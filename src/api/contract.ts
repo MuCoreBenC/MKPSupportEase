@@ -744,6 +744,16 @@ export interface ReportZClampFacts {
   valuesBeforeMm?: number[] | null
 }
 
+/** 校准档表来源事实（`_meta.json` 的 `detail.calibrationTable`，2026-12-24） */
+export interface ReportCalibrationTableFacts {
+  /** `bundled` = 出厂份，`ota` = OTA 份 */
+  source: 'bundled' | 'ota' | string
+  /** 生效那份档表的 sha256 */
+  sha256: string
+  /** 回落出厂份的原因；OTA 生效为 null */
+  fallbackReason?: string | null
+}
+
 export interface ReportCalibrationFacts {
   /** `origin.txt` 的原值（可能是 `.stl`，也可能为空） */
   originPath: string | null
@@ -984,6 +994,8 @@ export interface ReportDetail {
   debug?: ReportDebugFacts | null
   /** 涂胶 Z 下限钳制事实（`detail.zClamp`，2026-12-24）；旧记录缺键 ⇒ `null` 不摆 */
   zClamp?: ReportZClampFacts | null
+  /** 校准档表来源事实（`detail.calibrationTable`，2026-12-24）；旧记录缺键 ⇒ `null` 不摆 */
+  calibrationTable?: ReportCalibrationTableFacts | null
   /**
    * 上一次后处理（同一份预设）的笔偏移 X/Y/Z（2026-12-24）。
    * 仅当紧邻的上一次记录用同一预设时后端才给；换了预设或没有上一条 ⇒ `null`。

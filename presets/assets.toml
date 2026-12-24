@@ -294,6 +294,16 @@ name = '校准模型（多合一 · Z + XY + EASE + 大范围 Z）'
 path = 'models/Calibration_Combined.3mf'
 calibration = 'Combined'
 
+# 2026-12-24：**校准档表 OTA 份**（`presets/calibration_models.toml` 的在线副本）。
+# 出厂份编译期钉进二进制作基线；这一份走 catalog 下载 + sha256 校验，钩子启动时
+# 原子二选一（OTA 有效整份走新版，否则整份回落出厂份），绝不把两份混用。
+# 改档表参数只需更新这一份并重算 catalog，不用重编客户端。
+[[assets]]
+id = 'calibration-table'
+type = 'calibrationTable'
+name = '校准档表（OTA）'
+path = 'calibration/calibration_models.toml'
+
 # ---------------- 切片器预设（BBS） ----------------
 #
 # 路径沿用旧仓那套目录与文件名（`Process/0.2mm/…`）—— **文件名没改**：

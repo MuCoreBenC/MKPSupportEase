@@ -1279,6 +1279,11 @@ export const ja: Record<StringKey, string> = {
   'report.glue.offsetX': 'ペンオフセット X',
   'report.glue.prevValue': '（前回 {value}）',
   'report.zClamp.title': '塗布 Z 下限保護',
+  'report.calibTable.label': 'キャリブレーション表',
+  'report.calibTable.ota': 'OTA オンライン表',
+  'report.calibTable.bundled': '同梱表',
+  'report.calibTable.fallback': '同梱へフォールバック：{reason}',
+
   'report.zClamp.floor': 'Z 下限',
   'report.zClamp.count': 'クランプ行数',
   'report.zClamp.lines': '{n} 行',

@@ -401,6 +401,8 @@ pub mod kind {
     pub const ICON: &str = "icon";
     /// 引导图成品图（按资产 id + SHA 缓存，不进预设下载列表）
     pub const GUIDE: &str = "guide";
+    /// 校准档表 OTA 份（`calibration_models.toml` 的在线副本，走 sha256 校验）
+    pub const CALIBRATION_TABLE: &str = "calibration_table";
 }
 
 /// 资产在**本机**的存储策略。
@@ -420,7 +422,7 @@ pub enum StoragePolicy {
 /** 资产种类 → 本机存储策略。 */
 pub fn storage_policy(kind: &str) -> StoragePolicy {
     match kind {
-        kind::PRESET | kind::BBS_CONFIG => StoragePolicy::Content,
+        kind::PRESET | kind::BBS_CONFIG | kind::CALIBRATION_TABLE => StoragePolicy::Content,
         _ => StoragePolicy::Delivery,
     }
 }
@@ -455,6 +457,7 @@ fn kind_of_asset(asset_kind: crate::presetdata::AssetKind) -> Option<&'static st
         crate::presetdata::AssetKind::Icon => Some(kind::ICON),
         crate::presetdata::AssetKind::Image => None,
         crate::presetdata::AssetKind::Guide => Some(kind::GUIDE),
+        crate::presetdata::AssetKind::CalibrationTable => Some(kind::CALIBRATION_TABLE),
         crate::presetdata::AssetKind::MkPreset => None,
     }
 }
@@ -1925,9 +1928,9 @@ mod tests {
         assert_eq!(catalog.brands.len(), 1, "实测 1 个品牌");
         assert_eq!(
             catalog.assets.len(),
-            37,
-            "实测 37 条资产定义（8 MKP 预设 + 5 整机图 + 1 品牌字标 + 8 BBS + 3 图标 + 6 模型
-             + 6 引导图）——
+            40,
+            "实测 40 条交付资产定义（已排除停用机型 P2S 的 3 条；含 2026-12-24 新增的
+             1 条校准档表 OTA 份）——
              2026-11-30：Bambu Studio 后处理教程的四页截图进台账（guide 类、bundled）；
              2026-11-07：P2S 停用 ⇒ 归它的三条（外观图 / BBS / MKP 预设）一起退出目录；
              2026-10-03：整机图回到台账（bundled 档）、MKP 预设也进了台账（mkPreset 类、

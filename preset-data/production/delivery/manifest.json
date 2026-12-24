@@ -159,6 +159,15 @@
       "size": 827026
     },
     {
+      "id": "calibration-table",
+      "resourceType": "calibration_table",
+      "machineId": "",
+      "fileName": "calibration_models.toml",
+      "relativePath": "assets/calibration/calibration_models.toml",
+      "sha256": "9e1532177909295e7bf9b1e4760bd3dd9d23c4c009418800e429833060bdc21c",
+      "size": 12221
+    },
+    {
       "id": "a1-bbs-02-010",
       "resourceType": "bbs_config",
       "machineId": "A1",

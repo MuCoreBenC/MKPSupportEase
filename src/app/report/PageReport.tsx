@@ -1351,6 +1351,20 @@ function buildGroups(
           : tr('report.calib.verdictAbsent')
     resultCells.push([tr('report.calib.modeLabel'), what])
   }
+  /* 校准档表来源（2026-12-24）：一眼看出这次走的是 OTA 份还是出厂份；
+     回落时把原因一并说清，旧记录没有这一格 ⇒ 不多这一行。 */
+  if (detail.calibrationTable != null) {
+    const t = detail.calibrationTable
+    const sourceText =
+      t.source === 'ota'
+        ? tr('report.calibTable.ota')
+        : tr('report.calibTable.bundled')
+    const sha = t.sha256 ? t.sha256.slice(0, 8) : '—'
+    const line = t.fallbackReason
+      ? `${sourceText}（${tr('report.calibTable.fallback', { reason: t.fallbackReason })}） · ${sha}`
+      : `${sourceText} · ${sha}`
+    resultCells.push([tr('report.calibTable.label'), line])
+  }
   /* 耗材：报告里也列出这一盘用到的槽，接口槽单独标注，避免只看一个材料名猜错 */
   const materialSlots = detail.slicer?.materialFacts?.slots ?? []
   if (materialSlots.length > 0) {

@@ -1297,6 +1297,11 @@ export const zhTW: Record<StringKey, string> = {
   'report.glue.offsetX': '筆偏移 X',
   'report.glue.prevValue': '（上一次 {value}）',
   'report.zClamp.title': '塗膠 Z 下限保護',
+  'report.calibTable.label': '校準檔表',
+  'report.calibTable.ota': 'OTA 線上檔表',
+  'report.calibTable.bundled': '出廠檔表',
+  'report.calibTable.fallback': '回流出廠：{reason}',
+
   'report.zClamp.floor': 'Z 下限',
   'report.zClamp.count': '鉗制行數',
   'report.zClamp.lines': '{n} 行',

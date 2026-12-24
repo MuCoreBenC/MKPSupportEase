@@ -182,10 +182,18 @@ pub struct CentroidExpect {
     pub square: bool,
 }
 
-/// 表根：一个 `[[models]]` 数组。
+/// 档表格式版本（OTA 用）：**本客户端能读到的最高版本**。
+///
+/// OTA 档表可以声明 `schemaVersion = N`；高于这个值就解析失败、整份回落出厂份，
+/// 让旧客户端遇到新格式时不会静默按旧口径算错几何。出厂份不写这一格（= 1）。
+pub const SCHEMA_VERSION: u32 = 1;
+
+/// 表根：一个 `[[models]]` 数组，外加可选的 `schemaVersion`。
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ModelsFile {
+    #[serde(default)]
+    schema_version: Option<u32>,
     #[serde(default)]
     models: Vec<ModelProfile>,
 }
@@ -530,6 +538,13 @@ pub fn load(path: &Path) -> Result<Vec<ModelProfile>, String> {
 /// 发布物把 `presets/calibration_models.toml` 编进二进制后走这一条——磁盘上没有 presets/。
 pub fn parse(raw: &str, where_: &str) -> Result<Vec<ModelProfile>, String> {
     let file: ModelsFile = toml::from_str(raw).map_err(|e| format!("{where_} 解析失败：{e}"))?;
+    if let Some(v) = file.schema_version
+        && v > SCHEMA_VERSION
+    {
+        return Err(format!(
+            "{where_} 的 schemaVersion={v} 高于本客户端支持的 {SCHEMA_VERSION} —— 整份不采用"
+        ));
+    }
     if file.models.is_empty() {
         return Err(format!(
             "{where_} 里一条 [[models]] 都没有 —— 这张表就是校准图案的来源，空表等于没有校准能力"

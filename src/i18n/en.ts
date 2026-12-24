@@ -1278,6 +1278,11 @@ export const en: Record<StringKey, string> = {
   'report.glue.offsetX': 'Pen offset X',
   'report.glue.prevValue': ' (prev {value})',
   'report.zClamp.title': 'Glue Z floor guard',
+  'report.calibTable.label': 'Calibration table',
+  'report.calibTable.ota': 'OTA online table',
+  'report.calibTable.bundled': 'Bundled table',
+  'report.calibTable.fallback': 'Fell back to bundled: {reason}',
+
   'report.zClamp.floor': 'Z floor',
   'report.zClamp.count': 'Clamped lines',
   'report.zClamp.lines': '{n} lines',

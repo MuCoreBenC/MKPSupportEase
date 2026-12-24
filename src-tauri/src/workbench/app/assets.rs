@@ -2638,6 +2638,8 @@ fn parse_kind(s: &str) -> Option<AssetKind> {
         AssetKind::MkPreset,
         // 同一条道理（2026-10-16）：引导图那一档也要在这儿认领，不然筛它就等于不筛
         AssetKind::Guide,
+        // 2026-12-24：校准档表 OTA 份，漏了它筛这一档就等于不过滤
+        AssetKind::CalibrationTable,
     ]
     .into_iter()
     .find(|k| k.key() == s)
@@ -2767,6 +2769,7 @@ mod tests {
             AssetKind::SlicerProfile,
             AssetKind::MkPreset,
             AssetKind::Guide,
+            AssetKind::CalibrationTable,
         ];
         let mut sum = 0usize;
         for kind in kinds {

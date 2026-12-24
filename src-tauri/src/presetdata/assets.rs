@@ -86,6 +86,10 @@ pub enum AssetKind {
     Guide,
     /// 切片器预设。今天只有 BBS，`slicer` 字段留着别的切片器的位置
     SlicerProfile,
+    /// **校准档表 OTA 份**（2026-12-24）：`calibration_models.toml` 的在线副本。
+    /// 出厂份编译期钉进二进制作基线，这一份走 catalog 下载 + sha256 校验；
+    /// 钩子启动时原子地二选一，绝不把两份混用。与 `Guide` 一样是公共资产（无机型）。
+    CalibrationTable,
     /// **MKP 预设**（作者 2026-10-03：「为什么资产库里面不放 mkp 预设」——
     /// 一切配发内容都在资产库里有登记，套餐从这儿统一选）。
     ///
@@ -108,6 +112,7 @@ impl AssetKind {
             Self::SlicerProfile => "slicerProfile",
             Self::MkPreset => "mkPreset",
             Self::Guide => "guide",
+            Self::CalibrationTable => "calibrationTable",
         }
     }
 }

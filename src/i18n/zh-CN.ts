@@ -1314,6 +1314,11 @@ export const zhCN = {
   'report.glue.offsetX': '笔偏移 X',
   'report.glue.prevValue': '（上一次 {value}）',
   'report.zClamp.title': '涂胶 Z 下限保护',
+  'report.calibTable.label': '校准档表',
+  'report.calibTable.ota': 'OTA 在线档表',
+  'report.calibTable.bundled': '出厂档表',
+  'report.calibTable.fallback': '回落出厂：{reason}',
+
   'report.zClamp.floor': 'Z 下限',
   'report.zClamp.count': '钳制行数',
   'report.zClamp.lines': '{n} 行',

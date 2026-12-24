@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "eb95dc31cc87ed65",
+  "revision": "60392bf8a59af03b",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -675,6 +675,13 @@
       "path": "models/Calibration_Combined.3mf",
       "delivery": "download",
       "calibration": "Combined"
+    },
+    {
+      "id": "calibration-table",
+      "type": "calibrationTable",
+      "name": "校准档表（OTA）",
+      "path": "calibration/calibration_models.toml",
+      "delivery": "download"
     },
     {
       "id": "a1-bbs-02-010",
@@ -9715,6 +9722,15 @@
       "fileName": "Calibration_Combined.3mf",
       "path": "assets/models/Calibration_Combined.3mf",
       "remotePath": "presets/assets/models/Calibration_Combined.3mf",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": ""
+    },
+    {
+      "kind": "calibration_table",
+      "fileName": "calibration_models.toml",
+      "path": "assets/calibration/calibration_models.toml",
+      "remotePath": "presets/assets/calibration/calibration_models.toml",
       "remoteRoot": "repo",
       "machineId": "",
       "versionId": ""

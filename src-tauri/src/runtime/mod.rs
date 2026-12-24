@@ -47,6 +47,7 @@ pub mod branch_dir;
 /// **客户端壳的偏好初值**（主题 / 语言 / 切片器 / 引导 / 预设那两步）：读
 /// `presets/client-defaults.toml` 的 `[Client]` 段 —— 与 `[Prefs]` 同一份文件、同一份纪律
 /// （出厂值只有一个地方可改）。盘上那些格仍是 `Option`，`None` 才落到这里。
+pub mod calib_table;
 pub mod capability;
 pub mod catalog;
 pub mod client_defaults;
@@ -231,18 +232,28 @@ pub const EMBEDDED_CATALOG: &[u8] = include_bytes!("catalog.generated.json");
 pub const EMBEDDED_CALIBRATION_MODELS: &str =
     include_str!("../../../presets/calibration_models.toml");
 
-/// 把随包 catalog 的机型数据装进 postprocess 的进程级表。
+/// 把运行时机型表装进 postprocess 的进程级表。
 ///
 /// 这是**唯一一条**装表路径：发布物与界面都由 [`crate::boot::Runtime::initialize`] 走到这里。
 /// 随包数据读不出来就返回 `Err` —— 调用方停下，库那边也不会去别处找第二份数据。
 ///
+/// **校准档表走原子二选一**（[`calib_table::resolve`]）：OTA 份逐关通过就整份用它，
+/// 否则整份回落随包份；两份绝不混用。生效来源写入 [`calib_table::facts`] 供归档与日志读。
+///
 /// 只装一次；重复调用（`OnceLock` 已装）返回 `Err`：那是入口接线的错误，不能吞。
 pub fn install_machine_tables_from_catalog() -> Result<(), String> {
-    let tables = machine_tables_from_catalog()?;
+    let root = crate::fsx::paths::internal_root_headless();
+    let (profiles, facts) = calib_table::resolve(root.as_deref(), EMBEDDED_CALIBRATION_MODELS);
+    calib_table::record(facts);
+    let mut tables = machine_tables_from_catalog()?;
+    tables.set_calibration_models(profiles);
     postprocess::postproc::machine_dims::install(tables)
 }
 
 /// 从随包 catalog 构出机型表。纯函数，便于判据直接验数据。
+///
+/// 校准档表这一步直接用出厂份 —— 判据验的是「随包这份自洽」，
+/// 运行时的 OTA 裁决在 [`install_machine_tables_from_catalog`] 那一层做。
 fn machine_tables_from_catalog(
 ) -> Result<postprocess::postproc::machine_dims::MachineTables, String> {
     use postprocess::postproc::machine_dims::{

@@ -568,6 +568,10 @@ pub struct Detail {
     /// 低于 0.1mm 被钳到 0.1mm 的行，不影响模型正常打印。旧记录没有这个键 ⇒ 不摆。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub z_clamp: Option<postprocess::pipeline::zclamp::ZClampFacts>,
+    /// **校准档表来源事实**（`detail.calibrationTable`，2026-12-24）：本次用的是
+    /// 出厂份还是 OTA 份、实际 sha256、是否回落及原因。旧记录没有这个键 ⇒ 不摆。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub calibration_table: Option<crate::runtime::calib_table::CalibrationTableFacts>,
 }
 
 /// 调试那一趟的参数（见 [`Detail::debug`]）。
@@ -2248,6 +2252,7 @@ mod tests {
                 calibration: None,
                 snapshot: None,
                 z_clamp: None,
+                calibration_table: None,
             },
         };
         let v = serde_json::to_value(&meta).unwrap();
@@ -2506,6 +2511,7 @@ mod tests {
                 calibration: None,
                 snapshot: None,
                 z_clamp: None,
+                calibration_table: None,
             },
         };
         write_meta(&paths, &meta).expect("写记录");

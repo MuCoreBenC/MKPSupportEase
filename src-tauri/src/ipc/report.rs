@@ -182,6 +182,9 @@ pub struct ReportDetail {
     /// **涂胶 Z 下限钳制事实**（`detail.zClamp`，2026-12-24）：只统计涂胶/校准块里
     /// 低于 0.1mm 被钳到 0.1mm 的行，不影响模型正常打印。旧记录缺键 ⇒ `None`。
     pub z_clamp: Option<serde_json::Value>,
+    /// **校准档表来源事实**（`detail.calibrationTable`，2026-12-24）：本次生效的
+    /// 是出厂份还是 OTA 份、实际 sha256、是否回落及原因。旧记录缺键 ⇒ `None`。
+    pub calibration_table: Option<serde_json::Value>,
     /// **上一次后处理（同一预设）的笔偏移 X/Y/Z**（2026-12-24）：只和紧邻的上一次
     /// 后处理记录比较；如果中间换了预设（上一次记录不是这份预设），视为新预设的
     /// 第一次记录 —— 这里就是 `None`，页面不标绿色也不给括号。
@@ -687,6 +690,7 @@ fn detail_of(
         snapshot: detail.and_then(|d| d.get("snapshot")).cloned(),
         debug: detail.and_then(|d| d.get("debug")).cloned(),
         z_clamp: detail.and_then(|d| d.get("zClamp")).cloned(),
+        calibration_table: detail.and_then(|d| d.get("calibrationTable")).cloned(),
         previous_offsets,
         pipeline: meta
             .get("pipeline")

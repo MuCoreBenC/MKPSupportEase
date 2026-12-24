@@ -64,6 +64,49 @@ fn tx_item_for_file(
     }
 }
 
+/// 目录换代后顺带把 OTA 档表那一份取回来（`calibration_table` kind）。
+///
+/// 钩子进程不联网（切片器一调就跑完就退），所以 OTA 档表只能在界面进程目录换代时
+/// 预先拉进内容库并记进索引；之后钩子启动走 [`crate::runtime::calib_table::resolve`]
+/// 原子二选一即可。失败只记警告、不阻断换代 —— 那时整份回落出厂份。
+fn fetch_calibration_table_ota(root: &Path, catalog: &runtime::Catalog) {
+    let Some(file) = catalog
+        .files
+        .iter()
+        .find(|f| f.kind == runtime::catalog::kind::CALIBRATION_TABLE)
+    else {
+        return;
+    };
+    let resolver = match runtime::source::resolve_source(root) {
+        Ok(r) => r.resolver,
+        Err(e) => {
+            tracing::warn!(error = %e, "OTA 档表取回失败：解析不到数据源，回落出厂份");
+            return;
+        }
+    };
+    let bytes = match runtime::net::RemoteSource::no_progress(resolver).fetch(file) {
+        Ok(b) => b,
+        Err(e) => {
+            tracing::warn!(error = %e, "OTA 档表取回失败：拉取字节失败，回落出厂份");
+            return;
+        }
+    };
+    if let Err(e) = runtime::delivery::validate_bytes(root, file, &bytes)
+        .and_then(|_| runtime::format_check::validate_downloaded(file, &bytes))
+        .and_then(|_| {
+            runtime::download_tx::execute_transaction(
+                root,
+                root,
+                "single",
+                vec![tx_item_for_file(file, bytes)],
+            )
+            .map(|_| ())
+        })
+    {
+        tracing::warn!(error = %e, "OTA 档表取回失败：校验或落盘失败，回落出厂份");
+    }
+}
+
 /// 在途占位。同一键已有任务在跑 ⇒ `None`，调用方据此拒绝这一下。
 /// guard 生命周期结束即注销（成功 / 失败 / panic 都释放）。
 pub(super) struct DownloadGuard {
@@ -324,8 +367,10 @@ fn ensure_catalog_ready(root: &Path, app: &AppHandle) -> Result<runtime::Catalog
     };
     let bytes = runtime::net::get_catalog(&catalog_url)?;
     runtime::release::release_catalog_bytes(root, &bytes, &key)?;
+    let catalog = runtime::load_released_catalog(root)?;
+    fetch_calibration_table_ota(root, &catalog);
     crate::ipc::notify_preset_catalog(app);
-    runtime::load_released_catalog(root)
+    Ok(catalog)
 }
 
 /// 事务方式的云端取回提交：构造 TxItem 并走统一事务引擎（单资产）。
@@ -2803,6 +2848,11 @@ pub async fn apply_remote_update(app: AppHandle) -> Result<String, AppError> {
                 })
                 .unwrap_or_else(|| catalog_url.clone());
             let report = runtime::release::release_catalog_bytes(&root, &bytes, &source_key)?;
+
+            /* 换代后顺带把 OTA 校准档表取回内容库；失败只警告、回落出厂份，不阻断换代。 */
+            if let Ok(catalog) = runtime::load_released_catalog(&root) {
+                fetch_calibration_table_ota(&root, &catalog);
+            }
 
             /* 索引按新目录收口 / 来源记录已在 release_catalog_bytes 完成，随后按引用清理内容仓库。 */
             match runtime::content::gc(&root) {

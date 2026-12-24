@@ -2175,6 +2175,7 @@ fn archive_success(
             .snapshot()
             .map(|s| s.with_preset_sha256(preset_text.as_deref())),
         z_clamp: Some(done.z_clamp.clone()),
+        calibration_table: crate::runtime::calib_table::facts().cloned(),
         /* 调试那一趟的参数 —— 普通那趟是 `None`，这一格就缺键 */
         debug: done.debug.as_ref().map(|d| crate::archive::DebugFacts {
             wait_x: d.wait_x,
@@ -2568,6 +2569,7 @@ fn archive_failure(
             /* 失败 / 取消没有 IR 终态 ⇒ 快照整组不摆（不编） */
             snapshot: None,
             z_clamp: None,
+            calibration_table: crate::runtime::calib_table::facts().cloned(),
         },
     };
     if let Err(e) = crate::archive::write_meta(paths, &meta) {
@@ -2849,6 +2851,23 @@ pub fn run_with_channel(_boot: &crate::boot::Runtime, job: &HookJob) -> ExitCode
         preset = %job.toml.display(),
         "后处理开始"
     );
+    /* 校准档表来源（裁决发生在 Runtime::initialize，早于日志初始化）——
+    这里补一条落进 hook.log，OTA 生效 / 回落出厂份及原因都看得见。 */
+    if let Some(f) = crate::runtime::calib_table::facts() {
+        match &f.fallback_reason {
+            None => tracing::info!(
+                source = f.source,
+                sha256 = %f.sha256,
+                "校准档表：OTA 份生效"
+            ),
+            Some(reason) => tracing::warn!(
+                source = f.source,
+                sha256 = %f.sha256,
+                reason = %reason,
+                "校准档表：回落出厂份（整份，不与 OTA 混用）"
+            ),
+        }
+    }
 
     let client = match &root {
         Some(root) => crate::hook_ipc::Client::connect_or_spawn(root, &cancel),
