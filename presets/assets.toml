@@ -438,14 +438,20 @@ path = 'guides/open-with-dark.rendered.webp'
 [[assets]]
 id = 'guide-bambu-advanced'
 type = 'guide'
-name = '打开高级模式'
-path = 'guides/bambu-advanced.compressed.webp'
+name = '打开高级并切到其他'
+path = 'guides/bambu-advanced.rendered.webp'
 
 [[assets]]
 id = 'guide-bambu-script'
 type = 'guide'
-name = '后处理脚本框'
+name = '粘贴脚本、改机器耗材并切片'
 path = 'guides/bambu-script-box.rendered.webp'
+
+[[assets]]
+id = 'guide-bambu-calib-mode'
+type = 'guide'
+name = '后处理进度选先打印再校准'
+path = 'guides/bambu-calib-mode.rendered.webp'
 
 [[assets]]
 id = 'guide-bambu-devmode'
@@ -510,6 +516,10 @@ role = 'dark-mac'
 
 [[groups.members]]
 asset = 'guide-bambu-script'
+role = 'dark-mac'
+
+[[groups.members]]
+asset = 'guide-bambu-calib-mode'
 role = 'dark-mac'
 
 [[groups.members]]

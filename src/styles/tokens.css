@@ -21,8 +21,10 @@
   --z-tour: 89;
   --z-field-layer: 90;
   --z-zoom-page: 91;
-  --z-postprocess: 92;
-  --z-modal-nested: 93;
+  /* 后处理那一屏 = 内容区最高层：压过教程 / 放大层 / 通知；只低于标题栏（含红绿灯）。 */
+  --z-postprocess: 97;
+  /* 从后处理框里再打开的那一层（嵌套教程）：它属于后处理内部，所以要压过后处理。 */
+  --z-modal-nested: 98;
   --z-resize-edges: 93;
   --z-window-controls: 94;
   --z-zoom-elevated: 95;

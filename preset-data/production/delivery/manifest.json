@@ -261,10 +261,10 @@
       "id": "guide-bambu-advanced",
       "resourceType": "guide",
       "machineId": "",
-      "fileName": "bambu-advanced.compressed.webp",
-      "relativePath": "assets/guides/bambu-advanced.compressed.webp",
-      "sha256": "fb8a36bc3e1682769d322824dbf427441e04cc512159a21e5c1e42378b1a45de",
-      "size": 188382
+      "fileName": "bambu-advanced.rendered.webp",
+      "relativePath": "assets/guides/bambu-advanced.rendered.webp",
+      "sha256": "89c1b8a1b63191c53f074c468d06ceaca94363a7a345f87210269db58688efc9",
+      "size": 2077758
     },
     {
       "id": "guide-bambu-script",
@@ -272,8 +272,17 @@
       "machineId": "",
       "fileName": "bambu-script-box.rendered.webp",
       "relativePath": "assets/guides/bambu-script-box.rendered.webp",
-      "sha256": "84e8d3d84e82cb84c56ca09af97a3cb00d6e8be7b0b163474cc0bd6d0b04b2fd",
-      "size": 33986
+      "sha256": "4630e8a7af5ab0b64a474562bc507b4b4c7410e0e38545a8a9bebecbf4edd0ac",
+      "size": 1909448
+    },
+    {
+      "id": "guide-bambu-calib-mode",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "bambu-calib-mode.rendered.webp",
+      "relativePath": "assets/guides/bambu-calib-mode.rendered.webp",
+      "sha256": "e5207d2a4639e3f08fb895bd4f1c0f6b0a3626ec256cbb71fab88ed2bef169bd",
+      "size": 488480
     },
     {
       "id": "guide-bambu-devmode",

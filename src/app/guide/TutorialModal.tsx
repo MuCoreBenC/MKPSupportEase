@@ -51,6 +51,7 @@ export default function TutorialModal({
   tutorial,
   figures,
   host,
+  nested = false,
   onClose,
 }: {
   open: boolean
@@ -59,6 +60,11 @@ export default function TutorialModal({
   figures: readonly GuideFigureSpec[]
   /** 遮罩宿主；嵌在别的模态框里时交给外层 DOM，避免缩成内层小框 */
   host?: HTMLElement | null
+  /**
+   * 从后处理框内部再打开时置 true：这一层属于后处理内部，才需要压过后处理；
+   * 页面上直接打开的教程默认是普通模态框（低于后处理那一屏）。
+   */
+  nested?: boolean
   onClose: () => void
 }) {
   const tr = useT()
@@ -94,8 +100,8 @@ export default function TutorialModal({
       title={tutorial.title}
       size="lg"
       host={host}
-      modalPriority={MODAL_PRIORITY_NESTED}
-      nested
+      modalPriority={nested ? MODAL_PRIORITY_NESTED : 0}
+      nested={nested}
       onClose={onClose}
       overlay={
         zoom && usable !== null ? (

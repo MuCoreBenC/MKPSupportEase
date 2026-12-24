@@ -62,6 +62,12 @@ const PCT_MAX: f64 = 100.0;
 const PCT_SLOP: f64 = 0.5;
 /// 样式值的上限（px）。给个"一眼就知道填错了"的天花板，不是精确判据
 const STYLE_MAX: f64 = 400.0;
+/// 文字标注的字号范围（屏幕 px；按参考显示比例换算到图上像素）
+const TEXT_SIZE_MIN: f64 = 8.0;
+const TEXT_SIZE_MAX: f64 = 200.0;
+/// 单条文字 / 框标签的长度上限（防止整屏糊成一片）
+const LABEL_MAX_CHARS: usize = 120;
+const TEXT_MAX_CHARS: usize = 300;
 
 /// 一个框的位置与大小（**百分比**，相对整张图 —— 与客户端 `GuideMark.at` 同形）
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -71,6 +77,14 @@ pub struct AnnoBox {
     pub top: f64,
     pub width: f64,
     pub height: f64,
+}
+
+/// 独立文字在图上左上角的位置（百分比，相对整张图）
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AnnoPoint {
+    pub left: f64,
+    pub top: f64,
 }
 
 /// 一条标注画出来什么样（全可选；一个都不写 = 站点缺省：圆角 8 / 线宽 2 / 编号 18）。
@@ -84,6 +98,12 @@ pub struct AnnoStyle {
     pub stroke: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub badge: Option<f64>,
+    /// 框旁标签的字号（屏幕 px）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_size: Option<f64>,
+    /// 框旁标签放在框的哪一侧：top / right / bottom / left（缺省 top）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_pos: Option<String>,
 }
 
 /// 图上的一块标注
@@ -96,8 +116,22 @@ pub struct AnnoMark {
     /// 给自己看的名字（只进导出那行注释，不进客户端契约）
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub note: String,
+    /// 烧进成品图的框文字（贴在编号右边；空 = 只有编号）
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<AnnoStyle>,
+}
+
+/// 图上独立的一段文字（不绑框；左上角定位，可换行）
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AnnoText {
+    pub text: String,
+    pub at: AnnoPoint,
+    /// 字号（屏幕 px）；缺省 16
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -130,6 +164,9 @@ pub struct AnnoDoc {
     /// 量这份标注时图的原生尺寸 —— 换图 / 重裁之后对一下就知道"框会飘"
     pub size: AnnoSize,
     pub marks: Vec<AnnoMark>,
+    /// 独立文字（旧源稿没有这一格 ⇒ 空数组）
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub texts: Vec<AnnoText>,
     /// 后端盖的时间（UTC、秒级、带 `Z`）
     pub updated_at: String,
 }
@@ -373,16 +410,60 @@ fn check(doc: &AnnoDoc) -> Result<(), AppError> {
         }
 
         if let Some(style) = &m.style {
+            if let Some(pos) = &style.label_pos {
+                if !matches!(pos.as_str(), "top" | "right" | "bottom" | "left") {
+                    return Err(bad("的标签位置只能是 top / right / bottom / left"));
+                }
+            }
             for (what, v) in [
                 ("圆角", style.radius),
                 ("线宽", style.stroke),
                 ("编号直径", style.badge),
+                ("标签字号", style.label_size),
             ] {
                 if let Some(v) = v {
                     if !v.is_finite() || v <= 0.0 || v > STYLE_MAX {
                         return Err(bad(&format!("的{what}不在 0~{STYLE_MAX} 之间")));
                     }
                 }
+            }
+        }
+
+        let label_chars = m.label.chars().count();
+        if label_chars > LABEL_MAX_CHARS {
+            return Err(bad(&format!(
+                "的文字标签太长（{label_chars} 字，最多 {LABEL_MAX_CHARS}）"
+            )));
+        }
+        if m.label.chars().any(|c| c.is_control() && c != '\n') {
+            return Err(bad("的文字标签里有控制字符"));
+        }
+    }
+
+    for (i, t) in doc.texts.iter().enumerate() {
+        let n = i + 1;
+        let bad = |why: &str| AppError::invalid_argument(format!("第 {n} 条文字{why}"));
+        if t.text.trim().is_empty() {
+            return Err(bad("是空的"));
+        }
+        let chars = t.text.chars().count();
+        if chars > TEXT_MAX_CHARS {
+            return Err(bad(&format!("太长（{chars} 字，最多 {TEXT_MAX_CHARS}）")));
+        }
+        if t.text.chars().any(|c| c.is_control() && c != '\n') {
+            return Err(bad("里有控制字符"));
+        }
+        if !t.at.left.is_finite() || !t.at.top.is_finite() {
+            return Err(bad("的坐标不是数"));
+        }
+        if t.at.left < 0.0 || t.at.top < 0.0 || t.at.left > PCT_MAX || t.at.top > PCT_MAX {
+            return Err(bad("跑到图外面去了（坐标要在 0~100%）"));
+        }
+        if let Some(size) = t.size {
+            if !size.is_finite() || !(TEXT_SIZE_MIN..=TEXT_SIZE_MAX).contains(&size) {
+                return Err(bad(&format!(
+                    "的字号不在 {TEXT_SIZE_MIN}~{TEXT_SIZE_MAX} 之间"
+                )));
             }
         }
     }
@@ -457,6 +538,49 @@ fn render_one(
             Ok(Vec::new())
         }
     }
+}
+
+/// **离线把池子里的标注全量重渲成成品图**（给 `presets render-annotations` 用）：
+/// 只读 `presets/` 真源、按每份标注的 `assetIds` 找资产原图与成品落点，写回同层成品 webp。
+/// 与工作台「保存」走同一个 [`render_one`]，不会出现第二套渲染口径。
+pub fn render_pool_from_disk(presets_root: &Path) -> Result<Vec<String>, AppError> {
+    let mut assets = crate::presetdata::Assets::load_from(presets_root)?;
+    let root = presets_root.join("assets");
+    assets.set_asset_root(&root);
+    let docs = read_pool(&root)?;
+    let mut changed: Vec<String> = Vec::new();
+    for doc in &docs {
+        check(doc)?;
+        for asset_id in &doc.asset_ids {
+            let asset = assets
+                .get(asset_id)
+                .ok_or_else(|| AppError::not_found(format!("台账里没有这条资产：{asset_id}")))?;
+            /* 只重渲「台账 path 本身就是 rendered 落点」的图；`.compressed.webp` 那类
+             * 成品是另一道压缩产物，硬写 `.compressed.rendered.webp` 只会多出没人引用的文件 */
+            if super::render::rendered_rel_of(&asset.path) != asset.path {
+                continue;
+            }
+            /* 与标注台同一个参考显示比例：314 / 图宽（框线 / 标签 / 文字按屏幕尺寸烧） */
+            let scale = if doc.size.w > 0 {
+                314.0 / doc.size.w as f64
+            } else {
+                1.0
+            };
+            let shots = render_one(&root, doc, &asset.path, scale)?;
+            for (_, out_rel, webp) in shots {
+                let out = root.join(&out_rel);
+                if let Some(dir) = out.parent() {
+                    std::fs::create_dir_all(dir)
+                        .map_err(|e| AppError::io(format!("建不了目录 {}：{e}", dir.display())))?;
+                }
+                crate::fsx::atomic::atomic_write(&out, &webp)?;
+                changed.push(out_rel);
+            }
+        }
+    }
+    changed.sort();
+    changed.dedup();
+    Ok(changed)
 }
 
 /// **生成预览**（2026-10-16 作者：「就是我觉得它生成一个预览的，然后我在客户视角下去看没问题了。
@@ -841,6 +965,7 @@ mod tests {
             asset_ids: vec!["guide-open-with-light".into()],
             size: AnnoSize { w: 754, h: 904 },
             marks,
+            texts: Vec::new(),
             updated_at: "2026-10-16T00:00:00Z".into(),
         }
     }
@@ -855,6 +980,7 @@ mod tests {
                 height: h,
             },
             note: String::new(),
+            label: String::new(),
             style: None,
         }
     }
@@ -941,6 +1067,25 @@ mod tests {
         ]);
         dup.marks[1].step = 1;
         assert!(check(&dup).is_err(), "编号不许重");
+
+        let mut bad_pos = doc_of(vec![mark(1, 10.0, 10.0, 5.0, 5.0)]);
+        bad_pos.marks[0].label = "说明".into();
+        bad_pos.marks[0].style = Some(AnnoStyle {
+            label_pos: Some("diagonal".into()),
+            ..Default::default()
+        });
+        assert!(check(&bad_pos).is_err(), "标签位置只认四个方向");
+
+        let mut bad_text = doc_of(vec![]);
+        bad_text.texts = vec![AnnoText {
+            text: "   ".into(),
+            at: AnnoPoint {
+                left: 10.0,
+                top: 10.0,
+            },
+            size: Some(12.0),
+        }];
+        assert!(check(&bad_text).is_err(), "空文字要拒");
     }
 
     /// ★★★ **渲成品图不许自己再借一次 ctx**（2026-10-16 作者实测「一点生成预览就卡住转圈」）。
@@ -968,6 +1113,7 @@ mod tests {
                     asset_ids: vec!["guide-open-with-light".into()],
                     size: AnnoSize { w: 10, h: 10 },
                     marks: vec![],
+                    texts: Vec::new(),
                     updated_at: "2026-10-16T00:00:00Z".into(),
                 };
                 let _ = super::render_one(&root, &d, "guides/x.rendered.webp", 1.0);

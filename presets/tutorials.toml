@@ -23,10 +23,10 @@ title = '后处理脚本怎么填'
 titleEn = 'How to fill in the post-processing script'
 titleJa = '後処理スクリプトの記入方法'
 titleTw = '後處理腳本怎麼填'
-lead = '切片软件不会自己跑后处理，要在这个框里填一次命令。'
-leadEn = 'The slicer won’t run post-processing by itself. This box needs the command once.'
-leadJa = 'スライサーは後処理を自動では実行しません。この欄にコマンドを一度入れます。'
-leadTw = '切片軟體不會自己跑後處理，要在這個框裡填一次指令。'
+lead = '切片软件不会自己跑后处理，要在这个框里填一次命令；第一次校准按下面顺序走。'
+leadEn = 'The slicer won’t run post-processing by itself — fill in this box once. Follow these steps for the first calibration.'
+leadJa = 'スライサーは後処理を自動では実行しません。この欄にコマンドを一度入れて、最初のキャリブレーションは次の順で進めます。'
+leadTw = '切片軟體不會自己跑後處理，要在這個框裡填一次指令；第一次校準按下面順序走。'
 note = '也可以在首选项里打开「开发者模式」'
 noteEn = 'Developer mode in Preferences also shows it'
 noteJa = '環境設定の「開発者モード」でも表示されます'
@@ -60,21 +60,47 @@ textEn = 'Find “Post-processing scripts” and paste the command'
 textJa = '「後処理スクリプト」を見つけてコマンドを貼り付け'
 textTw = '找到「後處理腳本」，把指令貼進去'
 
+[[tutorials.steps]]
+text = '左上把机器和耗材改成自己的'
+textEn = 'Set the machine and filament at top left to your own'
+textJa = '左上のプリンターとフィラメントを自分のものに変更'
+textTw = '左上把機器與耗材改成自己的'
+
+[[tutorials.steps]]
+text = '点右上角「切片单盘」'
+textEn = 'Click “Slice plate” at the top right'
+textJa = '右上の「スライス」をクリック'
+textTw = '點右上角「切片單盤」'
+
+[[tutorials.steps]]
+text = '回到 MKP，在后处理进度弹窗点「先打印，再校准」'
+textEn = 'Back in MKP, click “Print first, then calibrate” in the post-processing progress dialog'
+textJa = 'MKP に戻り、後処理の進行ダイアログで「先に印刷してからキャリブレーション」をクリック'
+textTw = '回到 MKP，在後處理進度彈窗點「先列印，再校準」'
+
 [[tutorials.pages]]
 asset = 'guide-bambu-advanced'
 step = 2
-caption = 'Bambu Studio 准备页：「工艺」那一行的「高级」开关'
-captionEn = 'Bambu Studio Prepare page: the “Advanced” switch on the “Process” row'
-captionJa = 'Bambu Studio の準備ページ：「プロセス」行の「詳細」スイッチ'
-captionTw = 'Bambu Studio 準備頁：「工藝」那一行的「高級」開關'
+caption = '准备页：点「高级」，参数列表切到「其他」'
+captionEn = 'Prepare page: turn on “Advanced”, then switch the parameter list to “Others”'
+captionJa = '準備ページ：「詳細」をオンにして、パラメータ一覧を「その他」に切り替え'
+captionTw = '準備頁：點「高級」，參數列表切到「其他」'
 
 [[tutorials.pages]]
 asset = 'guide-bambu-script'
 step = 4
-caption = '「其他」页签拉到最底：「后处理脚本」空框'
-captionEn = 'Bottom of the “Others” tab: the empty “Post-processing scripts” box'
-captionJa = '「その他」タブの一番下：空の「後処理スクリプト」欄'
-captionTw = '「其他」頁籤拉到最底：「後處理腳本」空框'
+caption = '「其他」页最底：粘贴脚本；左上改成自己的机器和耗材，右上点切片单盘'
+captionEn = 'Bottom of “Others”: paste the script; set your machine and filament at top left, then click “Slice plate” at top right'
+captionJa = '「その他」の一番下：スクリプトを貼り付け、左上のプリンターとフィラメントを変更して右上の「スライス」をクリック'
+captionTw = '「其他」頁最底：貼上腳本；左上改成自己的機器與耗材，右上點切片單盤'
+
+[[tutorials.pages]]
+asset = 'guide-bambu-calib-mode'
+step = 7
+caption = '后处理进度弹窗：点「先打印，再校准」'
+captionEn = 'Post-processing progress dialog: click “Print first, then calibrate”'
+captionJa = '後処理の進行ダイアログ：「先に印刷してからキャリブレーション」をクリック'
+captionTw = '後處理進度彈窗：點「先列印，再校準」'
 
 [[tutorials.pages]]
 asset = 'guide-bambu-menu'

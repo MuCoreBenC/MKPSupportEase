@@ -2786,10 +2786,30 @@ export interface AnnoBox {
 }
 
 /** 一条标注画出来什么样（全可选；一个都不写 = 站点缺省：圆角 8 / 线宽 2 / 编号 18） */
+export type AnnoLabelPos = 'top' | 'right' | 'bottom' | 'left'
+
 export interface AnnoStyle {
   radius?: number
   stroke?: number
   badge?: number
+  /** 框旁标签的字号（屏幕 px） */
+  labelSize?: number
+  /** 框旁标签贴在框的哪一侧（缺省 top） */
+  labelPos?: AnnoLabelPos
+}
+
+/** 独立文字在图上左上角的位置（百分比） */
+export interface AnnoPoint {
+  left: number
+  top: number
+}
+
+/** 图上独立的一段文字（不绑框；左上角定位，可换行） */
+export interface AnnoText {
+  text: string
+  at: AnnoPoint
+  /** 字号（屏幕 px）；缺省 16 */
+  size?: number
 }
 
 /** 图上的一块标注（`step` = 框角上那颗编号，一份里不许重号） */
@@ -2798,6 +2818,8 @@ export interface AnnoMark {
   at: AnnoBox
   /** 给自己看的名字（只进导出那行注释，不进客户端契约） */
   note?: string
+  /** 烧进成品图的框文字（贴在编号右边；空 = 只有编号） */
+  label?: string
   style?: AnnoStyle
 }
 
@@ -2821,6 +2843,8 @@ export interface AnnoDoc {
   /** 量这份标注时图的原生尺寸 —— 换图 / 重裁之后对一下就知道"框会飘" */
   size: { w: number; h: number }
   marks: AnnoMark[]
+  /** 图上独立文字（旧源稿没有这一格 ⇒ 空） */
+  texts?: AnnoText[]
   /** 后端盖的时间（前端不造时间） */
   updatedAt: string
 }

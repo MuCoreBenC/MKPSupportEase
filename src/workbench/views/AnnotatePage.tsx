@@ -53,6 +53,7 @@ import {
   isAppError,
   wb,
   type AnnoDoc,
+  type AnnoLabelPos,
   type AnnoStyle,
   type AnnoPoolEntry,
   type AssetView,
@@ -121,10 +122,28 @@ interface Mark {
   at: { left: number; top: number; width: number; height: number }
   /** 给自己看的名字：**只进导出的注释**，不进契约 */
   note: string
+  /** 烧进成品图的框文字（贴在编号右边；空 = 只有编号） */
+  label: string
   /** 图层里关掉的那一格：不画在图上，但留着 */
   off: boolean
   /** 画出来什么样（缺省 = 站点缺省：圆角 8 / 线宽 2 / 编号圆点 18）；**随源稿一起存** */
   style?: AnnoStyle
+}
+
+/** 图上独立的一段文字（不绑框；左上角百分比定位，可换行） */
+interface TextMark {
+  /** 界面用的一次性 id（不进源稿） */
+  id: string
+  text: string
+  at: { left: number; top: number }
+  /** 字号（屏幕 px）；缺省 16 */
+  size?: number
+}
+
+/** 撤销栈 / commit 用的一张快照（框 + 独立文字） */
+interface Snap {
+  marks: Mark[]
+  texts: TextMark[]
 }
 
 interface Source {
@@ -161,6 +180,8 @@ interface Source {
 
 interface Saved {
   marks: Mark[]
+  /** 独立文字（旧草稿没有这一格 ⇒ 空） */
+  texts?: TextMark[]
   zoom: Zoom
   grid: boolean
   snap: boolean
@@ -184,7 +205,7 @@ interface Drag {
   cx: number
   cy: number
   /** 按下前那一份（第一次真动时进撤销栈） */
-  before: Mark[]
+  before: Snap
   /** 那一框按下时的样子 */
   orig: Mark
   pushed: boolean
@@ -194,6 +215,16 @@ interface Drag {
    * 没动就抬手 = 一次点击（点空白收编辑区），**不留下 1×1 的小框**。
    */
   created?: boolean
+}
+
+/** 拖一条独立文字（只改它的左上角百分比位置） */
+interface TextDrag {
+  id: string
+  cx: number
+  cy: number
+  before: Snap
+  orig: TextMark
+  pushed: boolean
 }
 
 /**
@@ -291,8 +322,17 @@ const markOf = (m: AnnoDoc['marks'][number]): Mark => ({
   step: m.step,
   at: { ...m.at },
   note: m.note ?? '',
+  label: m.label ?? '',
   off: false,
   ...(m.style === undefined ? {} : { style: { ...m.style } }),
+})
+
+/** 源稿里的一条独立文字 → 界面态 */
+const textOf = (t: NonNullable<AnnoDoc['texts']>[number]): TextMark => ({
+  id: uid(),
+  text: t.text,
+  at: { ...t.at },
+  ...(t.size === undefined ? {} : { size: t.size }),
 })
 
 /** 1..99 里第一个没被占的序号（用满了就顶在 99 —— 后端也会拒） */
@@ -323,7 +363,11 @@ const annoMarkOf = (m: Mark): AnnoDoc['marks'][number] => {
   const style = m.style
   const hasStyle =
     style !== undefined &&
-    (style.radius !== undefined || style.stroke !== undefined || style.badge !== undefined)
+    (style.radius !== undefined ||
+      style.stroke !== undefined ||
+      style.badge !== undefined ||
+      style.labelSize !== undefined ||
+      style.labelPos !== undefined)
   return {
     step: m.step,
     at: {
@@ -333,9 +377,17 @@ const annoMarkOf = (m: Mark): AnnoDoc['marks'][number] => {
       height: round1(m.at.height),
     },
     ...(m.note.trim() === '' ? {} : { note: m.note.trim() }),
+    ...(m.label.trim() === '' ? {} : { label: m.label.trim() }),
     ...(hasStyle ? { style } : {}),
   }
 }
+
+/** 界面上的独立文字 → 源稿的一条 */
+const annoTextOf = (t: TextMark): NonNullable<AnnoDoc['texts']>[number] => ({
+  text: t.text,
+  at: { left: round1(t.at.left), top: round1(t.at.top) },
+  ...(t.size === undefined ? {} : { size: t.size }),
+})
 
 /** 台账的一条图 → 这一页认的那份 `Source`（换图的两条入口共用：首屏 / 选择框） */
 const sourceOf = (a: AssetView): Source => ({
@@ -357,22 +409,34 @@ const sourceOf = (a: AssetView): Source => ({
  * **另存一份新的**（改动即新份），原来那份不动。`id` / `name` 交给后端裁决
  * （有当前那份就跟它、没有就开一份新的）。
  */
-const docOf = (marks: Mark[], src: Source, cur: AnnoDoc | null): AnnoDoc => ({
+const docOf = (
+  marks: Mark[],
+  texts: TextMark[],
+  src: Source,
+  cur: AnnoDoc | null,
+): AnnoDoc => ({
   annoSchema: 2,
   id: cur?.id ?? '',
   name: cur?.name ?? '',
   assetIds: [src.key],
   size: { w: src.w, h: src.h },
   marks: marks.map(annoMarkOf),
+  ...(texts.length === 0 ? {} : { texts: texts.map(annoTextOf) }),
   updatedAt: '',
 })
 
-/** 只在"框变了没"这个意义上做比较（尺寸/路径随换图变，那些不算改动） */
-const marksSig = (marks: Mark[]) => JSON.stringify(marks.map(annoMarkOf))
+/** 只在"框/文字变了没"这个意义上做比较（尺寸/路径随换图变，那些不算改动） */
+const contentSig = (marks: Mark[], texts: TextMark[]) =>
+  JSON.stringify([marks.map(annoMarkOf), texts.map(annoTextOf)])
 
 /* ---------- 导出 / 导入 ---------- */
 
-const jsonOf = (marks: Mark[]) => JSON.stringify(marks.map(annoMarkOf), null, 2)
+const jsonOf = (marks: Mark[], texts: TextMark[]) =>
+  JSON.stringify(
+    { marks: marks.map(annoMarkOf), texts: texts.map(annoTextOf) },
+    null,
+    2,
+  )
 
 /** 贴回 `openWithGuide.ts` 的那一段（`style` 只在真的设过时才写出来） */
 const tsOf = (marks: Mark[]) =>
@@ -396,24 +460,45 @@ const tsOf = (marks: Mark[]) =>
     '],',
   ].join('\n')
 
-/** 解析导出的 JSON（也认"只有 at 四个数"那种写法：`[{left,top,width,height}]`） */
-function parseMarks(text: string): Mark[] {
+/**
+ * 解析导出的 JSON。
+ * - 新形状：`{ marks: [...], texts: [...] }`
+ * - 老形状（仍认）：只给框数组 `[...]`，也认"只有 at 四个数"的写法 `[{left,top,width,height}]`
+ */
+function parseContent(text: string): { marks: Mark[]; texts: TextMark[] } {
   const raw: unknown = JSON.parse(text)
-  if (!Array.isArray(raw)) throw new Error('要一个数组（导出的那份 JSON 就行）')
-  const out = raw.map((row, i) => {
+  const obj =
+    raw !== null && typeof raw === 'object' && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : null
+  const rawMarks = obj !== null ? (obj.marks ?? []) : raw
+  if (!Array.isArray(rawMarks)) throw new Error('要一个数组或 { marks, texts }（导出的那份 JSON 就行）')
+  const numOf = (what: string, i: number) => (v: unknown): number => {
+    const n = typeof v === 'string' ? Number(v) : v
+    if (typeof n !== 'number' || !Number.isFinite(n)) throw new Error(`第 ${i + 1} ${what}的坐标读不出来`)
+    return n
+  }
+  const masks = rawMarks.map((row, i) => {
     const o = (row ?? {}) as Record<string, unknown>
     const at = (typeof o.at === 'object' && o.at !== null ? o.at : o) as Record<string, unknown>
-    const num = (v: unknown): number => {
-      const n = typeof v === 'string' ? Number(v) : v
-      if (typeof n !== 'number' || !Number.isFinite(n)) throw new Error(`第 ${i + 1} 个框的坐标读不出来`)
-      return n
-    }
-    /* 备注与样式认多少算多少（导出的那一份带着它们，贴回来要能接着编） */
+    const num = numOf('个框', i)
+    /* 备注 / 标签与样式认多少算多少（导出的那一份带着它们，贴回来要能接着编） */
     const style: AnnoStyle = {}
-    const raw = (typeof o.style === 'object' && o.style !== null ? o.style : {}) as Record<string, unknown>
-    for (const k of ['radius', 'stroke', 'badge'] as const) {
-      const v = raw[k]
+    const rawStyle = (typeof o.style === 'object' && o.style !== null ? o.style : {}) as Record<
+      string,
+      unknown
+    >
+    for (const k of ['radius', 'stroke', 'badge', 'labelSize'] as const) {
+      const v = rawStyle[k]
       if (typeof v === 'number' && Number.isFinite(v)) style[k] = v
+    }
+    if (
+      rawStyle.labelPos === 'top' ||
+      rawStyle.labelPos === 'right' ||
+      rawStyle.labelPos === 'bottom' ||
+      rawStyle.labelPos === 'left'
+    ) {
+      style.labelPos = rawStyle.labelPos
     }
     /* 序号照贴进来的那份；没有这一格（老 JSON / 手写数组）就按次序补 */
     const step =
@@ -423,11 +508,26 @@ function parseMarks(text: string): Mark[] {
       step,
       at: { left: num(at.left), top: num(at.top), width: num(at.width), height: num(at.height) },
       note: typeof o.note === 'string' ? o.note : '',
+      label: typeof o.label === 'string' ? o.label : '',
       off: false,
       ...(Object.keys(style).length === 0 ? {} : { style }),
     }
   })
-  return withSteps(out)
+  const rawTexts = obj !== null ? obj.texts ?? [] : []
+  if (!Array.isArray(rawTexts)) throw new Error('texts 要是一个数组')
+  const texts = rawTexts.map((row, i) => {
+    const o = (row ?? {}) as Record<string, unknown>
+    const atObj = (typeof o.at === 'object' && o.at !== null ? o.at : {}) as Record<string, unknown>
+    const num = numOf('条文字', i)
+    const size = typeof o.size === 'number' && Number.isFinite(o.size) ? o.size : undefined
+    return {
+      id: uid(),
+      text: typeof o.text === 'string' ? o.text : '',
+      at: { left: num(atObj.left), top: num(atObj.top) },
+      ...(size === undefined ? {} : { size }),
+    }
+  })
+  return { marks: withSteps(masks), texts }
 }
 
 /** 写剪贴板走 Rust（`wb.copyText` → `ipc::copy_text`）：webview 那套要看用户手势 */
@@ -455,15 +555,17 @@ const STYLE_KEYS = [
   { key: 'radius', label: '圆角', def: 8 },
   { key: 'stroke', label: '线宽', def: 2 },
   { key: 'badge', label: '编号大小', def: 18 },
+  { key: 'labelSize', label: '框文字大小', def: 8.5 },
 ] as const
 
-/** 一个框的样式 → 三个 CSS 变量（缺省的就不写，交给 CSS 里的 `var(…, 默认)`） */
+/** 一个框的样式 → CSS 变量（缺省的就不写，交给 CSS 里的 `var(…, 默认)`） */
 function styleVars(style: AnnoStyle | undefined): CSSProperties {
   if (style === undefined) return {}
   const v: Record<string, string> = {}
   if (style.radius !== undefined) v['--mark-radius'] = `${style.radius}px`
   if (style.stroke !== undefined) v['--mark-stroke'] = `${style.stroke}px`
   if (style.badge !== undefined) v['--badge-size'] = `${style.badge}px`
+  if (style.labelSize !== undefined) v['--label-size'] = `${style.labelSize}px`
   return v as CSSProperties
 }
 
@@ -505,7 +607,9 @@ export default function AnnotatePage() {
   const [groupList, setGroupList] = useState<GroupView[]>([])
   const [src, setSrc] = useState<Source | null>(null)
   const [marks, setMarks] = useState<Mark[]>([])
+  const [texts, setTexts] = useState<TextMark[]>([])
   const [sel, setSel] = useState<string | null>(null)
+  const [selText, setSelText] = useState<string | null>(null)
   /** 序号填重了 / 越界时把它 +1 —— 输入框的 key 跟着变，打回去显示真值（见 `setStep`） */
   const [stepBump, setStepBump] = useState(0)
   const [zoom, setZoom] = useState<Zoom>('fit')
@@ -576,8 +680,8 @@ export default function AnnotatePage() {
   const [viewPan, setViewPan] = useState(false)
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null)
   const [stageSize, setStageSize] = useState({ w: 0, h: 0 })
-  const [past, setPast] = useState<Mark[][]>([])
-  const [future, setFuture] = useState<Mark[][]>([])
+  const [past, setPast] = useState<Snap[]>([])
+  const [future, setFuture] = useState<Snap[]>([])
   const [importOpen, setImportOpen] = useState(false)
   const [importText, setImportText] = useState('')
   /** 选图那一扇（带缩略图，按组摆） */
@@ -602,11 +706,15 @@ export default function AnnotatePage() {
   const fileRef = useRef<HTMLInputElement | null>(null)
   const objectUrlRef = useRef<string | null>(null)
   const dragRef = useRef<Drag | null>(null)
+  const textDragRef = useRef<TextDrag | null>(null)
   const scaleRef = useRef(1)
   const snapRef = useRef(false)
   const sizeRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 })
   /* 备注框：聚焦那一刻的框数组 —— 第一次真改前后各压一格，别让一个字一格（与拖动同一条"第一次真动才入栈"） */
-  const noteBaseRef = useRef<Mark[] | null>(null)
+  const noteBaseRef = useRef<Snap | null>(null)
+  /* 框文字 / 独立文字输入框：与备注同一条"第一次真改才进撤销栈" */
+  const labelBaseRef = useRef<Snap | null>(null)
+  const textBaseRef = useRef<Snap | null>(null)
   /* "有改动没写进仓库"的最新快照 —— `pick`（换图）里要读它，但不想把它塞进 `pick` 的依赖里 */
   const dirtyRef = useRef(false)
   /* 当前这张图的最新快照 —— 同上（`pick` 要拿"上一张"跟"下一张"比是不是同一组） */
@@ -904,7 +1012,9 @@ export default function AnnotatePage() {
       .then((v) => {
         setRepo({ path: v.path, doc: v.doc })
         setMarks(withSteps(v.doc?.marks.map(markOf) ?? []))
+        setTexts(v.doc?.texts?.map(textOf) ?? [])
         setSel(null)
+        setSelText(null)
         setPast([])
         setFuture([])
         setConflict(null)
@@ -995,6 +1105,7 @@ export default function AnnotatePage() {
   const applySaved = useCallback((saved: Saved | null) => {
     /* 老草稿没有 `step`：补一遍序号再铺进来（见 `withSteps`） */
     setMarks(withSteps(saved?.marks ?? []))
+    setTexts(saved?.texts?.map((t) => ({ ...t, at: { ...t.at } })) ?? [])
     setZoom(saved?.zoom ?? 'fit')
     setGrid(saved?.grid ?? true)
     setSnap(saved?.snap ?? false)
@@ -1031,6 +1142,7 @@ export default function AnnotatePage() {
       srcRef.current = next
       setSrc(next)
       setSel(null)
+      setSelText(null)
       setPast([])
       setFuture([])
       setRepo({ path: '', doc: null })
@@ -1044,6 +1156,7 @@ export default function AnnotatePage() {
 
       if (next.key.startsWith('file:')) {
         setMarks(local?.marks ?? [])
+        setTexts(local?.texts?.map((t) => ({ ...t, at: { ...t.at } })) ?? [])
         return
       }
 
@@ -1072,7 +1185,9 @@ export default function AnnotatePage() {
           )
           if (v.doc !== null) {
             const fromRepo = v.doc.marks.map(markOf)
+            const fromTexts = v.doc.texts?.map(textOf) ?? []
             setMarks(fromRepo)
+            setTexts(fromTexts)
             /*
              * 本机那份**比仓库那份新、而且内容真的不一样**才问作者。
              * ★ 只比时间会误报：编辑时随手存的那份总比仓库那份新（哪怕内容一模一样，
@@ -1081,7 +1196,7 @@ export default function AnnotatePage() {
             if (
               local !== null &&
               local.savedAt > Date.parse(v.doc.updatedAt) &&
-              marksSig(local.marks) !== marksSig(fromRepo)
+              contentSig(local.marks, local.texts ?? []) !== contentSig(fromRepo, fromTexts)
             ) {
               setConflict(local)
             }
@@ -1089,7 +1204,11 @@ export default function AnnotatePage() {
           }
           /* 仓库还没有这份源稿：本机有暂存就先摆上来（并挑明"它还没进仓库"） */
           applySaved(local)
-          setConflict(local !== null && local.marks.length > 0 ? local : null)
+          setConflict(
+            local !== null && (local.marks.length > 0 || (local.texts?.length ?? 0) > 0)
+              ? local
+              : null,
+          )
         })
         .catch((e: unknown) => {
           toasts.push(`读不到源稿：${errText(e)}`)
@@ -1137,18 +1256,23 @@ export default function AnnotatePage() {
     if (src === null) return
     writeStore(src.key, {
       marks,
+      texts,
       zoom,
       grid,
       snap,
       savedAt: Date.now(),
       ...(src.w > 0 ? { size: { w: src.w, h: src.h } } : {}),
     })
-  }, [src, marks, zoom, grid, snap])
+  }, [src, marks, texts, zoom, grid, snap])
 
-  /** 与仓库那份比"框变了没"（订阅它来标"有改动没写进仓库"） */
-  const sig = marksSig(marks)
+  /** 与仓库那份比"框/文字变了没"（订阅它来标"有改动没写进仓库"） */
+  const sig = contentSig(marks, texts)
   const repoMarks = useMemo(() => (repo.doc === null ? null : repo.doc.marks.map(markOf)), [repo.doc])
-  const dirty = repoMarks === null || sig !== marksSig(repoMarks)
+  const repoTexts = useMemo(
+    () => (repo.doc === null ? null : repo.doc.texts?.map(textOf) ?? []),
+    [repo.doc],
+  )
+  const dirty = repoMarks === null || repoTexts === null || sig !== contentSig(repoMarks, repoTexts)
   /* 换图时那道"还有改动没保存"的提醒要读它（见 `pick`）—— 每次渲染后刷新，抓得到最新一份 */
   useEffect(() => {
     dirtyRef.current = dirty && src !== null && !src.key.startsWith('file:')
@@ -1176,7 +1300,7 @@ export default function AnnotatePage() {
        * ★★★ **按参考显示比例烧，不按当前缩放**（见 `refScale` 的头注）：成品图从此**固定** ——
        * 换视角、换窗口大小都不再影响它。想改框的粗细就改「框的样子」里那三格。
        */
-      .annoWrite(src.key, docOf(marks, src, repo.doc), refScale(src.w))
+      .annoWrite(src.key, docOf(marks, texts, src, repo.doc), refScale(src.w))
       .then((v) => {
         const wasId = repo.doc?.id ?? null
         setRepo({ path: v.path, doc: v.doc })
@@ -1215,7 +1339,7 @@ export default function AnnotatePage() {
       })
       .catch((e: unknown) => toasts.push(`写不进仓库：${errText(e)}`))
       .finally(() => setSaving(false))
-  }, [marks, repo.doc, src])
+  }, [marks, texts, repo.doc, src])
 
   /**
    * **生成预览**（"拍一张照、不存相册"）：按**参考显示比例**（[`refScale`]，与当前缩放无关）
@@ -1226,7 +1350,7 @@ export default function AnnotatePage() {
     if (src === null || src.key.startsWith('file:') || src.w === 0) return
     setRendering(true)
     void wb
-      .annoRender(src.key, docOf(marks, src, repo.doc), refScale(src.w))
+      .annoRender(src.key, docOf(marks, texts, src, repo.doc), refScale(src.w))
       .then((shots) => {
         const mine = shots.find((s) => s.out.endsWith(renderedNameOf(src.path))) ?? shots[0]
         if (mine === undefined) {
@@ -1243,7 +1367,7 @@ export default function AnnotatePage() {
       })
       .catch((e: unknown) => toasts.push(`预览没生成：${errText(e)}`))
       .finally(() => setRendering(false))
-  }, [marks, repo.doc, src])
+  }, [marks, texts, repo.doc, src])
 
   /* 离开这一页时把 blob URL 撤掉（不然这一趟攒的图一直占着内存） */
   useEffect(
@@ -1302,31 +1426,36 @@ export default function AnnotatePage() {
    * 拉边、加框、删框、挪次序、显隐、方向键微调、改数、改样式、改备注、导入、"放弃"。
    */
 
-  const commit = useCallback((before: Mark[]) => {
+  const commit = useCallback((before: Snap) => {
     setPast((p) => [...p, before].slice(-HIST_MAX))
     setFuture([])
   }, [])
 
-  /* 撤销 / 重做之后把选中**收拾干净**：那个框还在就接着选它，被撤没了就落回"点一个框" */
-  const keepSel = (list: Mark[]) => setSel((s) => (s !== null && list.some((m) => m.id === s) ? s : null))
+  /* 撤销 / 重做之后把选中**收拾干净**：那个框/文字还在就接着选它，被撤没了就落回"点一个框" */
+  const keepSel = (list: Snap) => {
+    setSel((s) => (s !== null && list.marks.some((m) => m.id === s) ? s : null))
+    setSelText((s) => (s !== null && list.texts.some((t) => t.id === s) ? s : null))
+  }
 
   const undo = useCallback(() => {
     if (past.length === 0) return
     const prev = past[past.length - 1]
     setPast(past.slice(0, -1))
-    setFuture([...future, marks])
-    setMarks(prev)
+    setFuture([...future, { marks, texts }])
+    setMarks(prev.marks)
+    setTexts(prev.texts)
     keepSel(prev)
-  }, [past, future, marks])
+  }, [past, future, marks, texts])
 
   const redo = useCallback(() => {
     if (future.length === 0) return
     const next = future[future.length - 1]
     setFuture(future.slice(0, -1))
-    setPast([...past, marks])
-    setMarks(next)
+    setPast([...past, { marks, texts }])
+    setMarks(next.marks)
+    setTexts(next.texts)
     keepSel(next)
-  }, [past, future, marks])
+  }, [past, future, marks, texts])
 
   /* 撤销 / 重做**不摆按钮**（作者 2026-10-16：「撤销重做也不用显示出来，用快捷键就可以了」）
      —— 能力还在，走 ⌘Z / ⇧⌘Z（见 `onKey`）。 */
@@ -1344,12 +1473,15 @@ export default function AnnotatePage() {
     /* 页头那颗点完同样把焦点收回本页（不然"放弃之后再 ⌘Z 撤回"就按不出来） */
     wrapRef.current?.focus()
     const base = repo.doc === null ? [] : repo.doc.marks.map(markOf)
-    commit(marks)
+    const baseTexts = repo.doc === null ? [] : repo.doc.texts?.map(textOf) ?? []
+    commit({ marks, texts })
     setMarks(base)
+    setTexts(baseTexts)
     setSel(null)
+    setSelText(null)
     clearStore(src.key)
     toasts.push('已放弃，⌘Z 可撤回。')
-  }, [commit, dirty, marks, repo.doc, src])
+  }, [commit, dirty, marks, texts, repo.doc, src])
 
   /** 「放弃」这颗按钮的可用性：有改动、且这一份归仓库管（本地文件没有"退回基线"这回事） */
   const canDiscard = src !== null && !src.key.startsWith('file:') && dirty
@@ -1428,14 +1560,34 @@ export default function AnnotatePage() {
        否则方向键 / Delete / ⌘Z 全落在 body 上、一个都不响应（实测） */
     wrapRef.current?.focus()
     setSel(m.id)
+    setSelText(null)
     dragRef.current = {
       mode,
       id: m.id,
       edge,
       cx: e.clientX,
       cy: e.clientY,
-      before: marks,
+      before: { marks, texts },
       orig: m,
+      pushed: false,
+    }
+  }
+
+  /** 拖一条独立文字：按百分比挪左上角；点它就选中它、取消框的选中 */
+  const startTextDrag = (e: React.PointerEvent, t: TextMark) => {
+    if (view !== 'edit') return
+    e.preventDefault()
+    e.stopPropagation()
+    e.currentTarget.setPointerCapture(e.pointerId)
+    wrapRef.current?.focus()
+    setSelText(t.id)
+    setSel(null)
+    textDragRef.current = {
+      id: t.id,
+      cx: e.clientX,
+      cy: e.clientY,
+      before: { marks, texts },
+      orig: t,
       pushed: false,
     }
   }
@@ -1451,8 +1603,9 @@ export default function AnnotatePage() {
     if (p === null) return
     e.currentTarget.setPointerCapture(e.pointerId)
     wrapRef.current?.focus()
-    /* 点空白 = 不选中任何框 ⇒ 右下面那块编辑区收起 */
+    /* 点空白 = 不选中任何框/文字 ⇒ 右下面那块编辑区收起 */
     setSel(null)
+    setSelText(null)
     const x = clamp(snapPx(p.x), 0, src.w - MIN_SIDE)
     const y = clamp(snapPx(p.y), 0, src.h - MIN_SIDE)
     const fresh: Mark = {
@@ -1460,6 +1613,7 @@ export default function AnnotatePage() {
       step: nextStep(marks),
       at: atOf(x, y, 1, 1, src.w, src.h),
       note: '',
+      label: '',
       off: false,
     }
     /* ★ `created: false` ⇒ 这会儿还**没进 `marks`**；拖过阈值才落笔 */
@@ -1469,7 +1623,7 @@ export default function AnnotatePage() {
       edge: 'se',
       cx: e.clientX,
       cy: e.clientY,
-      before: marks,
+      before: { marks, texts },
       orig: fresh,
       pushed: false,
       created: false,
@@ -1479,8 +1633,25 @@ export default function AnnotatePage() {
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
       const d = dragRef.current
+      const td = textDragRef.current
       const size = sizeRef.current
-      if (d === null || size.w === 0) return
+      if ((d === null && td === null) || size.w === 0) return
+      if (td !== null) {
+        const dxImg = (e.clientX - td.cx) / scaleRef.current
+        const dyImg = (e.clientY - td.cy) / scaleRef.current
+        if (dxImg === 0 && dyImg === 0) return
+        if (!td.pushed) {
+          td.pushed = true
+          commit(td.before)
+        }
+        const x = clamp(td.orig.at.left + (dxImg / size.w) * 100, 0, 100)
+        const y = clamp(td.orig.at.top + (dyImg / size.h) * 100, 0, 100)
+        setTexts((ts) =>
+          ts.map((t) => (t.id === td.id ? { ...t, at: { left: round1(x), top: round1(y) } } : t)),
+        )
+        return
+      }
+      if (d === null) return
       const dx = (e.clientX - d.cx) / scaleRef.current
       const dy = (e.clientY - d.cy) / scaleRef.current
       if (dx === 0 && dy === 0) return
@@ -1524,6 +1695,7 @@ export default function AnnotatePage() {
     }
     const onUp = () => {
       dragRef.current = null
+      textDragRef.current = null
     }
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
@@ -1546,15 +1718,68 @@ export default function AnnotatePage() {
       step: nextStep(marks),
       at: { left: 30 + (n % 5) * 4, top: 45 + (n % 5) * 6, width: 40, height: 8 },
       note: '',
+      label: '',
       off: false,
     }
-    commit(marks)
+    commit({ marks, texts })
     setMarks([...marks, fresh])
     setSel(fresh.id)
+    setSelText(null)
+  }
+
+  /** 加一条独立文字（默认放在画布中上部，立刻可改字/拖位置） */
+  const addText = () => {
+    if (src === null) return
+    const n = texts.length
+    const fresh: TextMark = {
+      id: uid(),
+      text: '文字说明',
+      at: { left: 20 + (n % 5) * 6, top: 18 + (n % 5) * 7 },
+      size: 10,
+    }
+    commit({ marks, texts })
+    setTexts([...texts, fresh])
+    setSelText(fresh.id)
+    setSel(null)
+  }
+
+  const removeText = (id: string) => {
+    commit({ marks, texts })
+    setTexts(texts.filter((t) => t.id !== id))
+    if (selText === id) setSelText(null)
+  }
+
+  const moveText = (i: number, d: number) => {
+    const j = i + d
+    if (j < 0 || j >= texts.length) return
+    commit({ marks, texts })
+    const next = [...texts]
+    const [row] = next.splice(i, 1)
+    next.splice(j, 0, row)
+    setTexts(next)
+  }
+
+  const nudgeText = (dx: number, dy: number) => {
+    const t = texts.find((x) => x.id === selText)
+    if (t === undefined || src === null) return
+    commit({ marks, texts })
+    setTexts(
+      texts.map((x) =>
+        x.id === t.id
+          ? {
+              ...x,
+              at: {
+                left: round1(clamp(x.at.left + (dx / src.w) * 100, 0, 100)),
+                top: round1(clamp(x.at.top + (dy / src.h) * 100, 0, 100)),
+              },
+            }
+          : x,
+      ),
+    )
   }
 
   const removeBox = (id: string) => {
-    commit(marks)
+    commit({ marks, texts })
     setMarks(marks.filter((m) => m.id !== id))
     if (sel === id) setSel(null)
   }
@@ -1562,7 +1787,7 @@ export default function AnnotatePage() {
   const moveRow = (i: number, d: number) => {
     const j = i + d
     if (j < 0 || j >= marks.length) return
-    commit(marks)
+    commit({ marks, texts })
     const next = [...marks]
     const [row] = next.splice(i, 1)
     next.splice(j, 0, row)
@@ -1570,7 +1795,7 @@ export default function AnnotatePage() {
   }
 
   const toggleOff = (id: string) => {
-    commit(marks)
+    commit({ marks, texts })
     setMarks(marks.map((m) => (m.id === id ? { ...m, off: !m.off } : m)))
   }
 
@@ -1580,7 +1805,7 @@ export default function AnnotatePage() {
     const o = pxOf(m, src.w, src.h)
     const x = clamp(o.x + dx, 0, src.w - o.w)
     const y = clamp(o.y + dy, 0, src.h - o.h)
-    commit(marks)
+    commit({ marks, texts })
     setMarks(marks.map((b) => (b.id === m.id ? { ...b, at: atOf(x, y, o.w, o.h, src.w, src.h) } : b)))
   }
 
@@ -1593,7 +1818,7 @@ export default function AnnotatePage() {
     const h = k === 'height' ? Math.max(MIN_SIDE, v) : o.h
     const x = k === 'left' ? v : o.x
     const y = k === 'top' ? v : o.y
-    commit(marks)
+    commit({ marks, texts })
     setMarks(
       marks.map((b) =>
         b.id === m.id
@@ -1604,10 +1829,14 @@ export default function AnnotatePage() {
   }
 
   /** 改选中框的"样子"（留空 = 撤掉这一项，回到站点缺省；空着就不写进源稿） */
-  const setStyle = (id: string, key: 'radius' | 'stroke' | 'badge', raw: string) => {
+  const setStyle = (
+    id: string,
+    key: 'radius' | 'stroke' | 'badge' | 'labelSize',
+    raw: string,
+  ) => {
     const v = raw.trim() === '' ? undefined : Number(raw)
     if (v !== undefined && (!Number.isFinite(v) || v <= 0)) return
-    commit(marks)
+    commit({ marks, texts })
     setMarks(
       marks.map((m) => {
         if (m.id !== id) return m
@@ -1615,11 +1844,61 @@ export default function AnnotatePage() {
         if (v === undefined) delete style[key]
         else style[key] = v
         const next: Mark = { ...m }
-        if (style.radius === undefined && style.stroke === undefined && style.badge === undefined) {
+        if (
+          style.radius === undefined &&
+          style.stroke === undefined &&
+          style.badge === undefined &&
+          style.labelSize === undefined &&
+          style.labelPos === undefined
+        ) {
           delete next.style
         } else {
           next.style = style
         }
+        return next
+      }),
+    )
+  }
+
+  /** 改选中框的框旁文字位置（上 / 右 / 下 / 左） */
+  const setLabelPos = (id: string, pos: AnnoLabelPos) => {
+    commit({ marks, texts })
+    setMarks(
+      marks.map((m) => {
+        if (m.id !== id) return m
+        return { ...m, style: { ...(m.style ?? {}), labelPos: pos } }
+      }),
+    )
+  }
+
+  /** 改选中独立文字的位置（百分比 0..100） */
+  const setTextAt = (id: string, key: 'left' | 'top', raw: string) => {
+    const text = raw.trim()
+    const v = Number(text)
+    if (text === '' || !Number.isFinite(v) || v < 0 || v > 100) {
+      toasts.push('位置要填 0 到 100。')
+      return
+    }
+    commit({ marks, texts })
+    setTexts(
+      texts.map((t) => (t.id === id ? { ...t, at: { ...t.at, [key]: round1(v) } } : t)),
+    )
+  }
+
+  /** 改选中独立文字的字号（8..200，与后端校验同一条边界） */
+  const setTextSize = (id: string, raw: string) => {
+    const v = raw.trim() === '' ? undefined : Number(raw)
+    if (v !== undefined && (!Number.isFinite(v) || v < 8 || v > 200)) {
+      toasts.push('字号要填 8 到 200。')
+      return
+    }
+    commit({ marks, texts })
+    setTexts(
+      texts.map((t) => {
+        if (t.id !== id) return t
+        const next: TextMark = { ...t }
+        if (v === undefined) delete next.size
+        else next.size = v
         return next
       }),
     )
@@ -1643,7 +1922,7 @@ export default function AnnotatePage() {
       return
     }
     if (marks.find((m) => m.id === id)?.step === step) return
-    commit(marks)
+    commit({ marks, texts })
     setMarks(marks.map((m) => (m.id === id ? { ...m, step } : m)))
   }
 
@@ -1673,14 +1952,16 @@ export default function AnnotatePage() {
       else undo()
       return
     }
-    if ((e.key === 'Delete' || e.key === 'Backspace') && sel !== null) {
+    if ((e.key === 'Delete' || e.key === 'Backspace') && (sel !== null || selText !== null)) {
       e.preventDefault()
       e.stopPropagation()
-      removeBox(sel)
+      if (selText !== null) removeText(selText)
+      else if (sel !== null) removeBox(sel)
       return
     }
     if (e.key === 'Escape') {
       setSel(null)
+      setSelText(null)
       return
     }
     const step = e.shiftKey ? 10 : 1
@@ -1691,10 +1972,11 @@ export default function AnnotatePage() {
       ArrowDown: [0, step],
     }
     const d = arrows[e.key]
-    if (d !== undefined && sel !== null) {
+    if (d !== undefined && (sel !== null || selText !== null)) {
       e.preventDefault()
       e.stopPropagation()
-      nudge(d[0], d[1])
+      if (selText !== null) nudgeText(d[0], d[1])
+      else nudge(d[0], d[1])
     }
   }
 
@@ -1727,13 +2009,15 @@ export default function AnnotatePage() {
 
   const doImport = () => {
     try {
-      const list = parseMarks(importText)
-      commit(marks)
-      setMarks(list)
+      const parsed = parseContent(importText)
+      commit({ marks, texts })
+      setMarks(parsed.marks)
+      setTexts(parsed.texts)
       setSel(null)
+      setSelText(null)
       setImportOpen(false)
       setImportText('')
-      toasts.push(`读进来 ${list.length} 个框`)
+      toasts.push(`读进来 ${parsed.marks.length} 个框、${parsed.texts.length} 条文字`)
     } catch (err) {
       toasts.push(`不是导出的 JSON：${String(err instanceof Error ? err.message : err)}`)
     }
@@ -1742,6 +2026,7 @@ export default function AnnotatePage() {
   /* ---------- 渲染 ---------- */
 
   const selMark = marks.find((m) => m.id === sel) ?? null
+  const selTextMark = texts.find((t) => t.id === selText) ?? null
   const selPx = selMark !== null && src !== null ? pxOf(selMark, src.w, src.h) : null
   /* 面板那四个格按 left/top/width/height 排，`pxOf` 给的是 x/y/w/h —— 这里对一次名 */
   const selVal = selPx === null ? null : { left: selPx.x, top: selPx.y, width: selPx.w, height: selPx.h }
@@ -2030,6 +2315,14 @@ export default function AnnotatePage() {
                         onPointerDown={(e) => startDrag(e, m, 'move')}
                       >
                         <span className={s.badge}>{m.step}</span>
+                        {m.label.trim() !== '' && (
+                          <span
+                            className={s.markLabel}
+                            data-pos={m.style?.labelPos ?? 'top'}
+                          >
+                            {m.label}
+                          </span>
+                        )}
                         {/* 手柄只在「编辑」档露出来（看效果/客户视角/全不叠都是"只看"） */}
                         {view === 'edit' &&
                           (['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const).map((edge) => (
@@ -2043,8 +2336,27 @@ export default function AnnotatePage() {
                       </div>
                     )
                   })}
+                {showMarks &&
+                  src.w > 0 &&
+                  texts.map((t) => (
+                    <div
+                      key={t.id}
+                      className={s.textMark}
+                      data-on={t.id === selText ? 'yes' : 'no'}
+                      style={
+                      {
+                      left: `${t.at.left}%`,
+                      top: `${t.at.top}%`,
+                      '--text-size': `${t.size ?? 10}px`,
+                      } as CSSProperties
+                      }
+                      onPointerDown={(e) => startTextDrag(e, t)}
+                    >
+                      {t.text}
+                    </div>
+                  ))}
                 {/*
-                  * 冲突对比层（作者：「我能不能预览一下这两个呢……看看到底是新不新」）——
+                 * 冲突对比层（作者：「我能不能预览一下这两个呢……看看到底是新不新」）——
                   * 图上再叠两层只读框：**仓库那份**（灰蓝、虚线）与**本机那份**（琥珀、虚线），
                   * 与正在编辑的实框并排看，一眼看出差在哪。不改任何数据，纯展示。
                 */}
@@ -2107,7 +2419,10 @@ export default function AnnotatePage() {
           className={s.panel}
           /* 点面板**空白** = 收起编辑区（与点画布空白、点列表空白同一条手感） */
           onClick={(e) => {
-            if (e.target === e.currentTarget) setSel(null)
+            if (e.target === e.currentTarget) {
+              setSel(null)
+              setSelText(null)
+            }
           }}
         >
           {/*
@@ -2206,8 +2521,13 @@ export default function AnnotatePage() {
 
           <div className={s.pHead}>
             <span>图层</span>
-            <span className={s.dim}>{marks.length} 个框</span>
+            <span className={s.dim}>
+              {marks.length} 个框{texts.length > 0 ? ` · ${texts.length} 条文字` : ''}
+            </span>
             <span className={c.grow} />
+            <button type="button" className={`${c.btn} ${c.btnSm}`} onClick={addText} disabled={src === null}>
+              ＋ 文字
+            </button>
             <button type="button" className={`${c.btn} ${c.btnSm}`} onClick={addBox} disabled={src === null}>
               ＋ 新框
             </button>
@@ -2217,39 +2537,128 @@ export default function AnnotatePage() {
             className={s.list}
             /* 点列表**空白**（没落在某一行上）= 收起下面那块编辑区（作者点名的那个手感） */
             onClick={(e) => {
-              if (e.target === e.currentTarget) setSel(null)
+              if (e.target === e.currentTarget) {
+                setSel(null)
+                setSelText(null)
+              }
             }}
           >
-            {marks.length === 0 ? (
+            {marks.length === 0 && texts.length === 0 ? (
               <p className={s.empty}>
-                还没有框 —— <b>在图上拖一个框</b>就画出来了（框里拖 = 挪，边上的方点 = 拉，
-                方向键 = 微调，⌘Z = 撤销）
+                还没有内容 —— <b>在图上拖一个框</b>就画出来了（框里拖 = 挪，边上的方点 = 拉，
+                方向键 = 微调，⌘Z = 撤销）；也可以点「＋ 文字」加一条说明。
               </p>
             ) : (
-              marks.map((m, i) => {
-                const p = src === null ? null : pxOf(m, src.w, src.h)
-                return (
+              <>
+                {marks.map((m, i) => {
+                  const p = src === null ? null : pxOf(m, src.w, src.h)
+                  return (
+                    <div
+                      key={m.id}
+                      className={s.row}
+                      data-on={m.id === sel ? 'yes' : 'no'}
+                      onClick={() => {
+                        setSel(m.id)
+                        setSelText(null)
+                      }}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          setSel(m.id)
+                          setSelText(null)
+                        }
+                      }}
+                    >
+                      <span className={s.rowBadge}>{m.step}</span>
+                      <span className={s.rowName} data-tip={m.note || m.label}>
+                        {m.note.trim() === '' ? (
+                          m.label.trim() === '' ? (
+                            <em className={s.dim}>未命名</em>
+                          ) : (
+                            m.label
+                          )
+                        ) : (
+                          m.note
+                        )}
+                      </span>
+                      <span className={`${s.rowSize} ${c.tnum}`}>
+                        {p === null ? '—' : `${Math.round(p.w)}×${Math.round(p.h)}`}
+                      </span>
+                      <button
+                        type="button"
+                        className={s.iconBtn}
+                        title="上移一位。"
+                        disabled={i === 0}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          moveRow(i, -1)
+                        }}
+                      >
+                        <Icon name="chevronDown" size={12} className={ui.caretUp} />
+                      </button>
+                      <button
+                        type="button"
+                        className={s.iconBtn}
+                        title="下移一位。"
+                        disabled={i === marks.length - 1}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          moveRow(i, 1)
+                        }}
+                      >
+                        <Icon name="chevronDown" size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        className={s.iconBtn}
+                        data-tip={m.off ? '显示这个框' : '先藏起来（还留着）'}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          toggleOff(m.id)
+                        }}
+                      >
+                        {m.off ? '◌' : '◉'}
+                      </button>
+                      <button
+                        type="button"
+                        className={s.iconBtn}
+                        title="删掉这个框"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          removeBox(m.id)
+                        }}
+                      >
+                        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>
+                      </button>
+                    </div>
+                  )
+                })}
+                {texts.map((t, i) => (
                   <div
-                    key={m.id}
+                    key={t.id}
                     className={s.row}
-                    data-on={m.id === sel ? 'yes' : 'no'}
-                    onClick={() => setSel(m.id)}
+                    data-on={t.id === selText ? 'yes' : 'no'}
+                    onClick={() => {
+                      setSelText(t.id)
+                      setSel(null)
+                    }}
                     role="button"
                     tabIndex={0}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault()
-                        setSel(m.id)
+                        setSelText(t.id)
+                        setSel(null)
                       }
                     }}
                   >
-                    <span className={s.rowBadge}>{m.step}</span>
-                    <span className={s.rowName} data-tip={m.note}>
-                      {m.note.trim() === '' ? <em className={s.dim}>未命名</em> : m.note}
+                    <span className={`${s.rowBadge} ${s.rowTextBadge}`}>T</span>
+                    <span className={s.rowName} data-tip={t.text}>
+                      {t.text.trim() === '' ? <em className={s.dim}>空文字</em> : t.text}
                     </span>
-                    <span className={`${s.rowSize} ${c.tnum}`}>
-                      {p === null ? '—' : `${Math.round(p.w)}×${Math.round(p.h)}`}
-                    </span>
+                    <span className={`${s.rowSize} ${c.tnum}`}>{t.size ?? 16}px</span>
                     <button
                       type="button"
                       className={s.iconBtn}
@@ -2257,7 +2666,7 @@ export default function AnnotatePage() {
                       disabled={i === 0}
                       onClick={(e) => {
                         e.stopPropagation()
-                        moveRow(i, -1)
+                        moveText(i, -1)
                       }}
                     >
                       <Icon name="chevronDown" size={12} className={ui.caretUp} />
@@ -2266,10 +2675,10 @@ export default function AnnotatePage() {
                       type="button"
                       className={s.iconBtn}
                       title="下移一位。"
-                      disabled={i === marks.length - 1}
+                      disabled={i === texts.length - 1}
                       onClick={(e) => {
                         e.stopPropagation()
-                        moveRow(i, 1)
+                        moveText(i, 1)
                       }}
                     >
                       <Icon name="chevronDown" size={12} />
@@ -2277,34 +2686,108 @@ export default function AnnotatePage() {
                     <button
                       type="button"
                       className={s.iconBtn}
-                      data-tip={m.off ? '显示这个框' : '先藏起来（还留着）'}
+                      title="删掉这条文字"
                       onClick={(e) => {
                         e.stopPropagation()
-                        toggleOff(m.id)
-                      }}
-                    >
-                      {m.off ? '◌' : '◉'}
-                    </button>
-                    <button
-                      type="button"
-                      className={s.iconBtn}
-                      title="删掉这个框"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        removeBox(m.id)
+                        removeText(t.id)
                       }}
                     >
                       <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>
                     </button>
                   </div>
-                )
-              })
+                ))}
+              </>
             )}
           </div>
 
           <div className={s.edit}>
-            {selMark === null || selVal === null || src === null ? (
-              <p className={s.empty}>点一个框看坐标</p>
+            {selTextMark !== null ? (
+              <>
+                <div className={s.editHead}>
+                  <span>文字</span>
+                  <span className={s.dim}>
+                    {round1(selTextMark.at.left)}, {round1(selTextMark.at.top)} %
+                  </span>
+                </div>
+                <label className={s.noteRow}>
+                  <span className={s.numLbl}>内容</span>
+                  <textarea
+                    className={s.ta}
+                    rows={2}
+                    value={selTextMark.text}
+                    placeholder="写进图里的文字，可换行。"
+                    onKeyDown={(e) => e.stopPropagation()}
+                    onFocus={() => {
+                      textBaseRef.current = { marks, texts }
+                    }}
+                    onChange={(e) => {
+                      if (textBaseRef.current !== null) {
+                        commit(textBaseRef.current)
+                        textBaseRef.current = null
+                      }
+                      setTexts(
+                        texts.map((t) =>
+                          t.id === selTextMark.id ? { ...t, text: e.target.value } : t,
+                        ),
+                      )
+                    }}
+                    onBlur={() => {
+                      textBaseRef.current = null
+                    }}
+                  />
+                </label>
+                <label className={s.noteRow}>
+                  <span className={s.numLbl}>字号</span>
+                  <input
+                    key={`${selTextMark.id}-size-${selTextMark.size ?? 10}`}
+                    className={`${c.inp} ${c.tnum} ${s.numInp}`}
+                    type="number"
+                    min={8}
+                    max={200}
+                    defaultValue={selTextMark.size ?? 10}
+                    data-tip="单位 px，留空用 10。"
+                    onKeyDown={onNumKeyDown}
+                    onFocus={onNumFocus}
+                    onBlur={(e) => setTextSize(selTextMark.id, e.target.value)}
+                  />
+                </label>
+                <div className={s.nums}>
+                  <label className={s.num}>
+                    <span className={s.numLbl}>X %</span>
+                    <input
+                      key={`${selTextMark.id}-x-${round1(selTextMark.at.left)}`}
+                      className={`${c.inp} ${c.tnum} ${s.numInp}`}
+                      type="number"
+                      min={0}
+                      max={100}
+                      step={0.1}
+                      defaultValue={round1(selTextMark.at.left)}
+                      title="文字左上角的横向百分比位置。"
+                      onKeyDown={onNumKeyDown}
+                      onFocus={onNumFocus}
+                      onBlur={(e) => setTextAt(selTextMark.id, 'left', e.target.value)}
+                    />
+                  </label>
+                  <label className={s.num}>
+                    <span className={s.numLbl}>Y %</span>
+                    <input
+                      key={`${selTextMark.id}-y-${round1(selTextMark.at.top)}`}
+                      className={`${c.inp} ${c.tnum} ${s.numInp}`}
+                      type="number"
+                      min={0}
+                      max={100}
+                      step={0.1}
+                      defaultValue={round1(selTextMark.at.top)}
+                      title="文字左上角的纵向百分比位置。"
+                      onKeyDown={onNumKeyDown}
+                      onFocus={onNumFocus}
+                      onBlur={(e) => setTextAt(selTextMark.id, 'top', e.target.value)}
+                    />
+                  </label>
+                </div>
+              </>
+            ) : selMark === null || selVal === null || src === null ? (
+              <p className={s.empty}>点一个框或一条文字查看/编辑</p>
             ) : (
               <>
                 <div className={s.editHead}>
@@ -2360,7 +2843,9 @@ export default function AnnotatePage() {
                     placeholder="给这一步起名，只写进导出注释。"
                     /* 备注也是可编辑区：止住按键、别冒到页根；改动同样进撤销栈（第一次改前先压一格） */
                     onKeyDown={(e) => e.stopPropagation()}
-                    onFocus={() => noteBaseRef.current = marks}
+                    onFocus={() => {
+                      noteBaseRef.current = { marks, texts }
+                    }}
                     onChange={(e) => {
                       if (noteBaseRef.current !== null) {
                         commit(noteBaseRef.current)
@@ -2372,6 +2857,46 @@ export default function AnnotatePage() {
                       noteBaseRef.current = null
                     }}
                   />
+                </label>
+                <label className={s.noteRow}>
+                  <span className={s.numLbl}>框文字</span>
+                  <input
+                    className={c.inp}
+                    value={selMark.label}
+                    placeholder="贴在编号旁，直接烧进图里；留空只显示编号。"
+                    onKeyDown={(e) => e.stopPropagation()}
+                    onFocus={() => {
+                      labelBaseRef.current = { marks, texts }
+                    }}
+                    onChange={(e) => {
+                      if (labelBaseRef.current !== null) {
+                        commit(labelBaseRef.current)
+                        labelBaseRef.current = null
+                      }
+                      setMarks(
+                        marks.map((m) =>
+                          m.id === selMark.id ? { ...m, label: e.target.value } : m,
+                        ),
+                      )
+                    }}
+                    onBlur={() => {
+                      labelBaseRef.current = null
+                    }}
+                  />
+                </label>
+                <label className={s.noteRow}>
+                  <span className={s.numLbl}>文字位置</span>
+                  <select
+                    className={c.inp}
+                    value={selMark.style?.labelPos ?? 'top'}
+                    title="框文字贴在框的哪一侧；放不下会被夹回图内。"
+                    onChange={(e) => setLabelPos(selMark.id, e.target.value as AnnoLabelPos)}
+                  >
+                    <option value="top">上方</option>
+                    <option value="right">右侧</option>
+                    <option value="bottom">下方</option>
+                    <option value="left">左侧</option>
+                  </select>
                 </label>
                 {/*
                   * 「框的样子」（作者：「有没有图层啊？我可以编辑之类的，比如说改这个框框的圆角这一些」）
@@ -2429,8 +2954,8 @@ export default function AnnotatePage() {
                   <button
                     type="button"
                     className={`${c.btn} ${c.btnSm}`}
-                    disabled={marks.length === 0}
-                    onClick={() => doCopy(jsonOf(marks), ' JSON')}
+                    disabled={marks.length === 0 && texts.length === 0}
+                    onClick={() => doCopy(jsonOf(marks, texts), ' JSON')}
                   >
                     复制 JSON
                   </button>

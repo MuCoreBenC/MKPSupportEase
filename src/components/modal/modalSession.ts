@@ -22,9 +22,10 @@ export const ModalOwnerContext = createContext<ModalOwnerState>({ owner: null, a
 
 /** 与层级表对应：数字越大，越有资格独自画遮罩 */
 export const MODAL_PRIORITY_PAGE = 0
-export const MODAL_PRIORITY_POSTPROCESS = 92
-/** 从别的模态框里再打开的那一层（教程 / 说明），压过后处理那一屏 */
-export const MODAL_PRIORITY_NESTED = 93
+/** 后处理是内容区最高层：压过页面上打开的教程 / 放大层 / 通知 */
+export const MODAL_PRIORITY_POSTPROCESS = 97
+/** 从后处理内部再打开的那一层（嵌套教程），压过后处理那一屏 */
+export const MODAL_PRIORITY_NESTED = 98
 
 export interface ModalRecord {
   id: symbol

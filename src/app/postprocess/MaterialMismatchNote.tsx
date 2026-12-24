@@ -62,6 +62,7 @@ export default function MaterialMismatchNote({ facts }: { facts: MaterialFacts }
               catalog.assetLqip,
             )}
             host={typeof document === 'undefined' ? null : document.body}
+            nested
             onClose={() => setGuideOpen(false)}
           />
         </>

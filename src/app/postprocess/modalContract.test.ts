@@ -115,16 +115,18 @@ describe('后处理框样式契约', () => {
     const pageZoom = tokenNumber('--z-zoom-page')
     const postprocess = tokenNumber('--z-postprocess')
     const elevatedZoom = tokenNumber('--z-zoom-elevated')
+    const nested = tokenNumber('--z-modal-nested')
     const titlebar = tokenNumber('--z-titlebar')
     const morphFrame = tokenNumber('--z-morph-frame')
 
-    expect([pageZoom, postprocess, elevatedZoom, titlebar, morphFrame]).toEqual([
-      91, 92, 95, 99999, 100000,
+    expect([pageZoom, postprocess, elevatedZoom, nested, titlebar, morphFrame]).toEqual([
+      91, 97, 95, 98, 99999, 100000,
     ])
     expect(pageZoom).toBeLessThan(postprocess)
-    expect(postprocess).toBeLessThan(elevatedZoom)
-    expect(elevatedZoom).toBeLessThan(titlebar)
-    expect(morphFrame).toBeGreaterThan(postprocess)
+    expect(elevatedZoom).toBeLessThan(postprocess)
+    expect(postprocess).toBeLessThan(nested)
+    expect(nested).toBeLessThan(titlebar)
+    expect(morphFrame).toBeGreaterThan(titlebar)
   })
 
   it('模态框圆角由 CSS token 统一控制，morph 也读同一个值', () => {

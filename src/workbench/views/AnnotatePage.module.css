@@ -475,6 +475,73 @@
   border-radius: 999px;
 }
 
+/* 框旁文字标签：框外上方的强调色药丸 + 白字（与 `render.rs` 的 draw_label_pill 对齐） */
+.markLabel {
+  position: absolute;
+  --label: calc(var(--label-size, 8.5px) / var(--zoom-k, 1));
+  --label-gap: calc(var(--label) / 5.7);
+  left: 0;
+  bottom: calc(100% + var(--label-gap));
+  color: var(--acc);
+  font-family: 'MKP Annotation', 'MKP Badge', system-ui, sans-serif;
+  font-size: var(--label);
+  line-height: 1.4;
+  white-space: pre;
+  pointer-events: none;
+  text-shadow:
+    0 calc(var(--label) * 0.06) 0 rgb(0 0 0 / 60%),
+    0 calc(var(--label) * -0.06) 0 rgb(0 0 0 / 60%),
+    calc(var(--label) * 0.06) 0 rgb(0 0 0 / 60%),
+    calc(var(--label) * -0.06) 0 rgb(0 0 0 / 60%);
+}
+
+.markLabel[data-pos='bottom'] {
+  top: calc(100% + var(--label-gap));
+  bottom: auto;
+}
+
+.markLabel[data-pos='right'] {
+  left: calc(100% + var(--label-gap));
+  top: 50%;
+  bottom: auto;
+  transform: translateY(-50%);
+}
+
+.markLabel[data-pos='left'] {
+  right: calc(100% + var(--label-gap));
+  left: auto;
+  top: 50%;
+  bottom: auto;
+  transform: translateY(-50%);
+}
+
+/* 独立文字：左上角定位，强调色字 + 深色描边；与 `render.rs` 的 draw_free_text 对齐 */
+.textMark {
+  --acc: #20b25a;
+  --text: calc(var(--text-size, 16px) / var(--zoom-k, 1));
+  position: absolute;
+  font-family: 'MKP Annotation', 'MKP Badge', system-ui, sans-serif;
+  font-size: var(--text);
+  line-height: 1.4;
+  color: var(--acc);
+  white-space: pre;
+  cursor: move;
+  text-shadow:
+    0 calc(var(--text) * 0.05) 0 rgb(0 0 0 / 60%),
+    0 calc(var(--text) * -0.05) 0 rgb(0 0 0 / 60%),
+    calc(var(--text) * 0.05) 0 rgb(0 0 0 / 60%),
+    calc(var(--text) * -0.05) 0 rgb(0 0 0 / 60%);
+}
+
+[data-theme='dark'] .textMark {
+  --acc: #2f9e5b;
+}
+
+.textMark[data-on='yes'] {
+  outline: calc(1.5px / var(--zoom-k, 1)) dashed var(--accent);
+  outline-offset: calc(2px / var(--zoom-k, 1));
+}
+
 /*
  * 手柄 = **工具自己的东西**（不进成品图）⇒ 看图缩放那一层要除回去（`--view-k`），
  * 视觉大小才恒定（与 `.mark` / `.badge` 吃 `--zoom-k` 是同一条道理，两条各管一层）。
@@ -708,6 +775,14 @@
 
 .row[data-on='yes'] {
   background: var(--accent-soft);
+}
+
+/* 列表里的独立文字行：T 徽标（与框的编号圆点区分） */
+.rowTextBadge {
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  border-radius: 4px;
+  font-family: var(--w-mono);
 }
 
 .rowBadge {

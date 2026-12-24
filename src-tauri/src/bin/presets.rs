@@ -104,6 +104,7 @@ fn run_cli() -> Result<i32, AppError> {
         "publish" => cmd_publish(dry_run, republish, confirmed, no_review),
         "normalize" => cmd_normalize(dry_run),
         "follows-migrate" => cmd_follows_migrate(dry_run),
+        "render-annotations" => cmd_render_annotations(),
         "-h" | "--help" | "help" => {
             usage();
             Ok(0)
@@ -130,6 +131,7 @@ fn usage() {
   presets normalize             把 presets/registry/param_registry.toml 重排成机械序
   presets follows-migrate --dry-run  预演「跟随状态」迁移：说会有几条，不写任何文件
   presets follows-migrate       把存量版本键补成显式的「不跟随」+ 写迁移台账
+  presets render-annotations    按 presets/assets/annotations 全量重渲引导图成品 webp（只写成品图）
   presets publish --dry-run     预演发布：说会写成第几号，一个字节都不写（不需要确认）
   presets publish --confirm     执行正式发布事务（唯一能让序号 +1 的动作）
                                 ★ 真发布必须人当次明确许可；缺 --confirm 直接拒绝
@@ -155,6 +157,30 @@ fn emit(value: serde_json::Value, code: i32) -> Result<i32, AppError> {
 
 fn open_ctx() -> Result<Ctx, AppError> {
     Ctx::open()
+}
+
+/// **把工作台的影子树对齐到真仓库**（= 工作台那颗「重新加载」）。
+///
+/// 为什么需要它：影子与 `presets/` 分叉时生成会被拒（`ui.workbench.txn.diverged`）——
+/// 那条闸故意**不自动对齐**，因为影子可能含着用户还没保存的编辑。CLI 这边要往下走，
+/// 就得显式说一句"放弃影子里的编辑态，回到磁盘那一版"。
+/// 与 `wb_reload` 是同一件事（`txn::mirror(real → shadow)`），不是第二套逻辑。
+fn cmd_render_annotations() -> Result<i32, AppError> {
+    let root = mkp_support_ease_lib::workbench::paths::presets_root()
+        .ok_or_else(|| AppError::not_found("找不到 <repo>/presets"))?;
+    let files = app_pkg::annotation::render_pool_from_disk(&root)?;
+    let summary = format!("{} 张成品图已重渲", files.len());
+    eprintln!("✓ {summary}");
+    emit(
+        json!({
+            "command": "render-annotations",
+            "ok": true,
+            "changed": !files.is_empty(),
+            "files": files,
+            "summary": summary,
+        }),
+        0,
+    )
 }
 
 /// **把工作台的影子树对齐到真仓库**（= 工作台那颗「重新加载」）。
