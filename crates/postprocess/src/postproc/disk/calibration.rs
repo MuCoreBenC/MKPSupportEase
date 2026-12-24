@@ -2579,7 +2579,7 @@ mod tests {
         assert_eq!(hit(119.511, 13.055), "zoffset");
         assert_eq!(hit(119.511, 15.272), "zoffset-ext");
         assert_eq!(hit(126.6, 16.0), "zoffset-ease");
-        assert_eq!(hit(115.6, 23.5), "zoffset-ease2");
+        assert_eq!(hit(115.6, 25.5), "zoffset-ease2");
         assert_eq!(insert_before_z_of("ZOffset", Some(&ease)), Some(0.4));
         let ext = BBox {
             x_min: 30.0,
@@ -2599,7 +2599,7 @@ mod tests {
             x_min: 30.0,
             x_max: 30.0 + 115.6,
             y_min: 80.0,
-            y_max: 80.0 + 23.5,
+            y_max: 80.0 + 25.5,
         };
         let out = z_new("P1S", &ir, &bbox);
         let mut heights: Vec<f64> = Vec::new();
