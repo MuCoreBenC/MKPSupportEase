@@ -272,6 +272,25 @@ npm run pr -- --list        # 看还有哪些 PR 开着（收旧 PR 用）
 
 ---
 
+## 4d. 多设备并行与生成物合并 SOP
+
+**起因（事故复盘）**：`catalog.json` 同时装着内容生成物和发布索引（`assetReleases`）。两台设备动同一分支、解 rebase 冲突时把整块 `assetReleases` 取了另一侧，112 条被清成 `[]`；`publish-tag.json` 账本还完好（15 条 entries），但客户端 `catalog_is_signed()` 只看索引是否为空，整个目录换代被拦成 `E_CATALOG_NOT_READY_001`；本机缓存目录因此停在旧版，用旧目录的 3MF 尺寸去下载新文件被判 `Corrupted`（文件本身没坏）。恢复方式：`presets rebuild-index --confirm` 从账本摘要 `7ab84afb…` 定位到已发布快照 `b1151cff`，找回 112 条。
+
+规则：
+
+1. **开工先 `git fetch --all`；工作区有未提交改动不许 `pull` / `rebase`**（先提交到临时分支或 stash）。
+2. **同一分支不两台设备并行 `preset:publish`**：固定一台「发布机」跑正式发布，其余设备只改源码与 `preset:sync` 快照；换设备前先 fetch + rebase 再接手。
+3. **生成物冲突不许取边了事**（`preset-data/production/delivery/**`、`catalog.generated.json`、交付产物）：
+   - 先看索引现状：`npm run presets -- rebuild-index --check`（只读，报来源摘要/提交、缺多少条、历史残影）；
+   - 索引被清/变少 ⇒ `npm run presets -- rebuild-index --confirm`（只写回 `assetReleases`，不改账本、不盖 `publishedAt`）；
+   - 跑 `npm run presets -- generate`，由单一生成器从源重建目录与交付产物；
+   - 三条自检：`npm run presets -- verify --allow-unpublished`、`npm run presets -- diff`（0 份会变）、`node scripts/check-preset-release.mjs --base <merge-base>`；
+   - 只有确属本次源改动才 `publish`；不许在坏索引上直接发布（会永久丢历史）。
+4. **推送前交叉核对远端发布字段**（`assetReleases` 条数、`publishSerial`、`catalogId`、`latestTag`），推完 `npm run check:remotes`；只推了 `origin` 时按快进补推 `gitee`。
+5. **钩子与 CI 已经兜底**：改到预设数据路径时，pre-commit（暂存区 + 基线 HEAD）、pre-push（被推提交 + 本次推送基线）、`preset:sync`、`data` 与 CI 都会跑发布索引闸；功能分支直推也拦。
+
+---
+
 ## 5. 发版
 
 **发布只有 `npm run ship` 一条路**（`npm run release` 已删除）。

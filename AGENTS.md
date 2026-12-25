@@ -262,6 +262,18 @@ presets/…（唯一权威源）→ 单一生成器一次产出：
 
 `scripts/pr.mjs` 已按本节实现；判据自检在 `node scripts/check-pr.mjs`。
 
+## 5.7 发布索引与多设备合并（铁律）
+
+- `preset-data/production/delivery/catalog.json` 的 `assetReleases` 是**发布索引**（`publish-tag.json` 是发布账本）。账本记过发布历史（entries / resourceRevisions / catalogHash 任一非空）时，索引**不得为空**。
+- **索引只增不减**：已有 `(tag, assetKey)` 身份不得消失、其 `sha256` 不得改、状态只允许 `Active → Withdrawn`；账本 `entries` 不减、`latestTag` 与 `publishSerial` 不回退。
+- **写权限只归正式发布事务**：`assetReleases` / `publishedAt` / `catalogId` 只能由 `presets publish`（`npm run preset:publish -- --confirm`）或合法恢复（结果恰好等于账本摘要定位到的已发布快照）改动；`generate` / `preset:sync` / 合并一律只沿用并校验，不得写入或凭空补条目。
+- **坏状态必须当场红**：生成（`catalog_from_artifacts`）沿用前校验，发布事务拒绝从空/坏索引起步、发布后不得比发布前少；`presets verify` / `presets check`、pre-commit / pre-push / `preset:sync` / CI 发布闸都跑同一张判据表（Rust `release_index.rs` 与 `scripts/check-preset-release.mjs` 镜像）。
+- **只走工具恢复**：修复发布索引只允许 `presets rebuild-index --check` → `presets rebuild-index --confirm` → `presets generate`；禁止手贴/手改 JSON、禁止把冲突取一边当结果。重建首选账本摘要定位到的最新已发布快照；历史并集多出的旧残影只列在 `historyOnly`，不自动并入。
+- **生成物冲突不许手工取边**：`catalog.json` / `manifest.json` / `catalog.generated.json` / 交付产物冲突按 `docs/GIT-WORKFLOW.md` §4d 走「校验 → 重建 → 重新生成 → 三条自检」。
+- **同一分支不并行发布**：固定一台发布机跑 `preset:publish`；另一台设备只改源码，接手前先 `git fetch` + `rebase`。有未提交改动不许 `pull`/`rebase`。
+- 诊断口径：`presets rebuild-index --check` 报出来源摘要/提交、缺失摘要（历史缺失属正常，仅提示）、`historyOnly`；`node scripts/check-preset-release.mjs` 报具体判据与差异，全绿才算可提交。
+- 已知限制（后续单独立项）：发布索引仍与内容同住 `catalog.json`，尚未拆成独立 append-only 文件；在此之前靠上述硬闸与重建工具防护。
+
 ## 6. 判定口径
 
 ```text

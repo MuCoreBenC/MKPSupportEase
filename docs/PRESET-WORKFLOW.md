@@ -54,6 +54,8 @@
 | `presets check` | 跑发布闸（结构 / 引用 / 交付约束） | 否 | 否 | 0 / 2 |
 | `presets generate [--all]` | 跑生成器、重算 catalog | 是 | **否** | 0 / 2 |
 | `presets diff` | 盘上 vs "真生成会写成什么" | 否 | 否 | 0（有差异也 0） |
+| `presets rebuild-index --check` | 预演从账本摘要 + git 历史重建发布索引（零写入） | **否** | 否 | 0 |
+| `presets rebuild-index --confirm` | 把重建候选写回 `catalog.json` 的 `assetReleases`（随后必须跑 `generate`） | 是 | 否 | 0 / 1 / 2 |
 | `presets credentials` | 按盘上真字节重写 manifest（与工作台按钮同一内核） | 是 | 否 | 0 / 1 |
 | `presets verify` | catalog / manifest / 账本 / SHA 一致性 | 否 | 否 | 0 / 1 |
 | `presets publish --dry-run` | 预演说会写成第几号 | **否** | 否 | 0 / 2 |
@@ -177,6 +179,32 @@ Gitee 凭证已登记在工作区，可以直接推；两边分叉时先 `git fe
 | ⑪ PR 失败 | 已推送 | 回读那一份开着的 PR，不重复建 |
 
 `presets verify` 会报"账本与目录不是同一代" —— 那就是半截发布的信号。
+
+### 发布索引被清空 / 丢失（或被合并改坏）
+
+`catalog.json` 的 `assetReleases` 是发布索引；`publish-tag.json` 是账本（每条记录的 `contentDigest` 是当时目录全文的 SHA-256）。账本记过发布历史而索引为空/变少时：
+
+- 生成会直接报 `E_RELEASE_INDEX_LOST_001`（不再沿用坏值并生成看似正常的快照）；
+- 发布事务拒绝从空/坏索引起步（`E_PUBLISH_INDEX_LOST_002`），定稿后发现比发布前少也拒绝（`E_PUBLISH_INDEX_LOST_003`）；
+- `presets verify` / `presets check` 与 Hook / CI 发布闸都会报同一批判据（索引非空 / 覆盖已发布快照 / 与历史无 SHA 冲突 / 相对基线不收缩 / 账本不自减 / 索引改动须经发布或合法恢复 / latestTag 有索引条目）。
+
+恢复步骤（唯一合法路径，禁手贴 JSON）：
+
+```bash
+npm run presets -- rebuild-index --check     # 只读预演：报来源摘要/提交、当前→候选差异、historyOnly、缺失摘要
+npm run presets -- rebuild-index --confirm   # 只写回 assetReleases，不改账本/不盖 publishedAt
+npm run presets -- generate                  # 重算 revision 与随包 catalog（diff 应为 0 份）
+npm run presets -- verify --allow-unpublished
+node scripts/check-preset-release.mjs --base HEAD
+```
+
+说明：
+
+- 首选源是账本摘要定位到的最新已发布快照；只有全部摘要都定位不到才回退历史并集（输出 `source: "history-union"`，须人工确认）。历史并集里比最新已发布快照多出的旧残影列在 `historyOnly`，不自动并入。
+- 历史中同一身份出现不同 SHA 直接报 `E_RELEASE_INDEX_CONFLICT_001`，不猜不覆盖。
+- 浅克隆历史不完整会直接报错（先 `git fetch --unshallow`）。
+- `generate --reconcile-index` 与 `reconcile_asset_releases` 只做只读校验，不再写入索引条目。
+- 已知限制：发布索引仍与内容同住在 `catalog.json`、按普通 JSON 参与冲突合并；拆成独立 append-only 文件并改客户端协议另开一期处理。在此之前依赖上面的硬闸与重建工具。
 
 ## 5. 判定口径（客户端侧）
 
