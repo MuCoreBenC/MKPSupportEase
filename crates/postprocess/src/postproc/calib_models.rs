@@ -182,8 +182,16 @@ pub struct XyPattern {
     #[serde(default)]
     pub plunge_right_angle: bool,
     /// 每笔水平画到终点后再沿原线画回起点（一个来回），抬笔高度仍保在胶面上方。
+    /// `stroke_offsets` 非空时忽略本字段，改由偏移列表展开多趟。
     #[serde(default)]
     pub round_trip: bool,
+    /// 相对每条标准线的垂直偏移列表（mm），有序；元素个数即趟数。
+    ///
+    /// 垂直方向取行进方向的右手法线 `n = ((y2−y1)/L, −(x2−x1)/L)`：偶数下标沿原线
+    /// 方向（过去）、奇数下标反向（回来），每趟端点 = 原端点 + `offset × n`，各趟之间
+    /// 保持落笔衔接。空列表 ⇒ 回退到既有 `round_trip` 单线来回口径（旧档逐字节不变）。
+    #[serde(default)]
+    pub stroke_offsets: Vec<f64>,
     /// 落笔/涂胶进给速度（mm/s）。`0.0` = 沿用旧口径（`maxSpeed > 10` 时 `F300`）。
     ///
     /// `strokes` 分支不看这个：涂胶速度直接用用户「涂胶移动速度」（`toolhead.max_speed`）。
@@ -219,6 +227,9 @@ pub struct XyStroke {
 fn default_xy_lift_z() -> f64 {
     3.0
 }
+
+/// `strokeOffsets` 允许的趟数上限，防止异常输入把 G-code 放大到失控。
+pub const MAX_STROKE_OFFSETS: usize = 16;
 
 /// 可参数化涂胶布局（2026-12-24）。
 ///
@@ -753,6 +764,22 @@ fn validate_xy_pattern(p: &ModelProfile, pat: &XyPattern) -> Result<(), String> 
             "档 '{}' 的 pattern.datumX/datumY 必须是有限数（拿到 {}, {}）",
             p.id, pat.datum_x, pat.datum_y
         ));
+    }
+    if pat.stroke_offsets.len() > MAX_STROKE_OFFSETS {
+        return Err(format!(
+            "档 '{}' 的 pattern.strokeOffsets 最多 {} 趟（拿到 {}）",
+            p.id,
+            MAX_STROKE_OFFSETS,
+            pat.stroke_offsets.len()
+        ));
+    }
+    for (i, o) in pat.stroke_offsets.iter().enumerate() {
+        if !o.is_finite() {
+            return Err(format!(
+                "档 '{}' 的 pattern.strokeOffsets[{i}] 必须是有限数（拿到 {o}）",
+                p.id
+            ));
+        }
     }
     if pat.strokes.is_empty() {
         let old = [
@@ -1462,5 +1489,61 @@ square = true
         );
         let err = parse(&no_old, "test").expect_err("缺旧七偏移应报错");
         assert!(err.contains("lineSpacing"), "{err}");
+    }
+
+    #[test]
+    fn xy_pattern_stroke_offsets_parse_and_validate() {
+        let raw = r#"
+[[models]]
+id = 'xy-ease'
+mode = ['Precise', 'Rough']
+footprintW = 53.5
+footprintH = 53.5
+noDwell = true
+
+[models.pattern]
+plungeRightAngle = true
+roundTrip = true
+strokeOffsets = [-0.075, -0.025, 0.025, 0.075]
+strokes = [
+    { x1 = 10.0, y1 = 12.9, x2 = 19.0, y2 = 12.9 },
+]
+
+[models.centroid]
+dxSign = -1
+dySign = -1
+minRatio = 0.02
+square = true
+"#;
+        let ps = parse(raw, "test").expect("偏移档解析失败");
+        assert_eq!(
+            ps[0].pattern.as_ref().unwrap().stroke_offsets,
+            vec![-0.075, -0.025, 0.025, 0.075]
+        );
+
+        /* 不写 strokeOffsets ⇒ 空列表，回退 roundTrip 单线来回 */
+        let old = parse(
+            &raw.replace("strokeOffsets = [-0.075, -0.025, 0.025, 0.075]\n", ""),
+            "test",
+        )
+        .expect("旧档应能解析");
+        assert!(old[0].pattern.as_ref().unwrap().stroke_offsets.is_empty());
+
+        /* 非有限偏移 ⇒ 硬错 */
+        let bad = raw.replace(
+            "strokeOffsets = [-0.075, -0.025, 0.025, 0.075]",
+            "strokeOffsets = [0.0, nan]",
+        );
+        let err = parse(&bad, "test").expect_err("nan 偏移应报错");
+        assert!(err.contains("strokeOffsets"), "{err}");
+
+        /* 超出趟数上限 ⇒ 硬错 */
+        let many = format!("strokeOffsets = [{}]", vec!["0.0"; 17].join(", "));
+        let err = parse(
+            &raw.replace("strokeOffsets = [-0.075, -0.025, 0.025, 0.075]", &many),
+            "test",
+        )
+        .expect_err("超上限应报错");
+        assert!(err.contains("strokeOffsets"), "{err}");
     }
 }

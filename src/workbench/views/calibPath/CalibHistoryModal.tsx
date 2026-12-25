@@ -42,6 +42,7 @@ function VersionPreview({ version }: { version: CalibHistoryVersion }) {
           rightAngle: w.rightAngle,
           noDwell: w.noDwell,
           liftZ: w.liftZ,
+          strokeOffsets: [...(w.strokeOffsets ?? [])],
         }
       : DEFAULT_OPT
     return allSteps(strokes, opt, 'ease', { W: PREVIEW_W, H: PREVIEW_H })

@@ -43,6 +43,16 @@ const fallbackDisplay = (id: string): string => id.trim()
 const MOCK_SHOT_B64 =
   'UklGRiIAAABXRUJQVlA4TBYAAAAvAAAAAAfQ//73gIiJ7n8AAAA='
 
+type MockCalibWalk = {
+  roundTrip: boolean
+  rightAngle: boolean
+  noDwell: boolean
+  liftZ: number
+  strokeOffsets: number[]
+}
+
+const MOCK_CALIB_DEFAULT_OFFSETS = [-0.075, -0.025, 0.025, 0.075]
+
 /* 「校准路径」草稿桩：内存里一份同形 `CalibStrokesDoc`（空盘表 + 默认参数） */
 let MOCK_CALIB_STROKES_STATE: Json = {
   opt: {
@@ -57,6 +67,7 @@ let MOCK_CALIB_STROKES_STATE: Json = {
     liftZ: 3,
     dwell: 3,
     order: 'seq',
+    strokeOffsets: [...MOCK_CALIB_DEFAULT_OFFSETS],
   },
   boards: [],
 }
@@ -67,11 +78,17 @@ const mockCalibSha = (label: string): string => `${label}${'0'.repeat(64)}`.slic
 const MOCK_CALIB_FORMAL: {
   sha256: string
   strokes: Json[]
-  walk: { roundTrip: boolean; rightAngle: boolean; noDwell: boolean; liftZ: number }
+  walk: MockCalibWalk
 } = {
   sha256: mockCalibSha('a1'),
   strokes: [],
-  walk: { roundTrip: true, rightAngle: true, noDwell: true, liftZ: 3 },
+  walk: {
+    roundTrip: true,
+    rightAngle: true,
+    noDwell: true,
+    liftZ: 3,
+    strokeOffsets: [...MOCK_CALIB_DEFAULT_OFFSETS],
+  },
 }
 let MOCK_CALIB_OTA_SHA = MOCK_CALIB_FORMAL.sha256
 let MOCK_CALIB_DRAFT_SHA = mockCalibSha('d1')
@@ -88,18 +105,16 @@ const mockCalibDraftStrokes = (): Json[] => {
   return ((board?.strokes as Json[] | undefined) ?? []).map((s) => ({ ...s }))
 }
 
-const mockCalibDraftWalk = (): {
-  roundTrip: boolean
-  rightAngle: boolean
-  noDwell: boolean
-  liftZ: number
-} => {
+const mockCalibDraftWalk = (): MockCalibWalk => {
   const opt = (MOCK_CALIB_STROKES_STATE.opt as Json | undefined) ?? {}
   return {
     roundTrip: opt.roundTrip !== false,
     rightAngle: opt.rightAngle !== false,
     noDwell: opt.noDwell !== false,
     liftZ: typeof opt.liftZ === 'number' ? opt.liftZ : 3,
+    strokeOffsets: Array.isArray(opt.strokeOffsets)
+      ? (opt.strokeOffsets as number[])
+      : [...MOCK_CALIB_DEFAULT_OFFSETS],
   }
 }
 
@@ -124,19 +139,27 @@ const mockCalibChanges = (before: Json[], after: Json[]): Json[] => {
   return out
 }
 
-const mockCalibWalkChanges = (
-  before: { roundTrip: boolean; rightAngle: boolean; noDwell: boolean; liftZ: number },
-  after: { roundTrip: boolean; rightAngle: boolean; noDwell: boolean; liftZ: number },
-): Json[] => {
+const mockCalibWalkChanges = (before: MockCalibWalk, after: MockCalibWalk): Json[] => {
   const rows: [string, unknown, unknown][] = [
+    ['strokeOffsets', before.strokeOffsets, after.strokeOffsets],
     ['roundTrip', before.roundTrip, after.roundTrip],
     ['plungeRightAngle', before.rightAngle, after.rightAngle],
     ['liftZ', before.liftZ, after.liftZ],
     ['noDwell', before.noDwell, after.noDwell],
   ]
   return rows
-    .filter(([, b, a]) => (typeof b === 'number' ? Math.abs(b - (a as number)) >= 1e-9 : b !== a))
-    .map(([key, b, a]) => ({ key, before: String(b), after: String(a) }))
+    .filter(([, b, a]) =>
+      Array.isArray(b) && Array.isArray(a)
+        ? JSON.stringify(b) !== JSON.stringify(a)
+        : typeof b === 'number'
+          ? Math.abs(b - (a as number)) >= 1e-9
+          : b !== a,
+    )
+    .map(([key, b, a]) => ({
+      key,
+      before: Array.isArray(b) ? `[${b.join(', ')}]` : String(b),
+      after: Array.isArray(a) ? `[${a.join(', ')}]` : String(a),
+    }))
 }
 
 const mockCalibState = (): Json => {
@@ -2836,12 +2859,7 @@ export function installMockBackend() {
         }
         const candidate = String(preview.candidateFormalSha256)
         const nextStrokes = (preview.nextStrokes as Json[]).map((s) => ({ ...s }))
-        const nextWalk = preview.nextWalk as {
-          roundTrip: boolean
-          rightAngle: boolean
-          noDwell: boolean
-          liftZ: number
-        }
+        const nextWalk = preview.nextWalk as MockCalibWalk
         const previous = MOCK_CALIB_FORMAL.sha256
         const appliedAt = new Date().toISOString().slice(0, 19).replace('T', ' ')
         const record: Json = {

@@ -2959,6 +2959,7 @@ export interface CalibWalkOptDoc {
   liftZ: number
   dwell: number
   order: 'seq' | 'hfirst' | 'vfirst'
+  strokeOffsets?: number[]
 }
 
 /** `workbench::app::calib_strokes::CalibBoardDoc` —— 按盘存的一份线条 */
@@ -2985,6 +2986,7 @@ export interface CalibWalkFields {
   rightAngle: boolean
   noDwell: boolean
   liftZ: number
+  strokeOffsets: number[]
 }
 
 /** 一条线的差异（`Option` 缺省不序列化） */

@@ -13,6 +13,12 @@ strokeZ = 0.0
 liftZ = 3.0
 dwell = 3.0
 order = "seq"
+strokeOffsets = [
+    -0.75,
+    -0.25,
+    0.25,
+    0.75,
+]
 
 [[boards]]
 key = "calibration-combined::校准模型-Precise EASE1.stl"

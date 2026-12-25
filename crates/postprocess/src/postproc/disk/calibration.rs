@@ -1033,11 +1033,104 @@ fn generate_xy_calibration_new(
                 format_float(round3(y))
             )
         };
+        let travel_to = |x: f64, y: f64, out: &mut Vec<String>| -> Result<(), PostprocError> {
+            out.push(travel_f.clone());
+            out.push(process_gcode_offset(
+                &xy(x, y),
+                PathFact::glue_travel(PathOrigin::Calibration),
+                ir_data.toolhead.x_offset,
+                ir_data.toolhead.y_offset,
+                ir_data.toolhead.z_offset,
+                OffsetMode::Calibration,
+                ir_data,
+            )?);
+            Ok(())
+        };
+        let glue_to = |x: f64, y: f64, out: &mut Vec<String>| -> Result<(), PostprocError> {
+            out.push(process_gcode_offset(
+                &xy(x, y),
+                PathFact::glue_stroke(PathOrigin::Calibration),
+                ir_data.toolhead.x_offset,
+                ir_data.toolhead.y_offset,
+                0.0,
+                OffsetMode::Calibration,
+                ir_data,
+            )?);
+            Ok(())
+        };
+        let plunge = |out: &mut Vec<String>| -> Result<(), PostprocError> {
+            out.push(process_gcode_offset(
+                &format!("G1 Z{}", format_z(glue_z)),
+                PathFact::glue_stroke(PathOrigin::Calibration),
+                ir_data.toolhead.x_offset,
+                ir_data.toolhead.y_offset,
+                0.0,
+                OffsetMode::Calibration,
+                ir_data,
+            )?);
+            Ok(())
+        };
         for s in &pattern.strokes {
             let sx = model_bbox.x_min + pattern.datum_x + s.x1;
             let sy = model_bbox.y_min + pattern.datum_y + s.y1;
             let ex = model_bbox.x_min + pattern.datum_x + s.x2;
             let ey = model_bbox.y_min + pattern.datum_y + s.y2;
+            if !pattern.stroke_offsets.is_empty() {
+                /* 多趟偏移：原线留空，按 stroke_offsets 逐趟画平行线，偶数沿原线方向、
+                 * 奇数反向，趟与趟之间落笔衔接（0.05mm 横向短接），整条线结束抬笔一次。 */
+                let len = ((ex - sx).powi(2) + (ey - sy).powi(2)).sqrt();
+                let nx = if len > 1e-9 { (ey - sy) / len } else { 0.0 };
+                let ny = if len > 1e-9 { -(ex - sx) / len } else { 0.0 };
+                let segs: Vec<(f64, f64, f64, f64)> = pattern
+                    .stroke_offsets
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &o)| {
+                        let ax = round3(sx + o * nx);
+                        let ay = round3(sy + o * ny);
+                        let bx = round3(ex + o * nx);
+                        let by = round3(ey + o * ny);
+                        if i % 2 == 0 {
+                            (ax, ay, bx, by)
+                        } else {
+                            (bx, by, ax, ay)
+                        }
+                    })
+                    .collect();
+                let first = segs[0];
+                travel_to(first.0, first.1, &mut output)?;
+                output.push(format!("G1 Z{}", format_z(lift_z)));
+                output.push(stroke_f.clone());
+                if pattern.plunge_right_angle {
+                    plunge(&mut output)?;
+                    glue_to(first.2, first.3, &mut output)?;
+                } else {
+                    let draw = format!(
+                        "G1 X{} Y{} Z{}",
+                        format_float(first.2),
+                        format_float(first.3),
+                        format_z(glue_z)
+                    );
+                    output.push(process_gcode_offset(
+                        &draw,
+                        PathFact::glue_stroke(PathOrigin::Calibration),
+                        ir_data.toolhead.x_offset,
+                        ir_data.toolhead.y_offset,
+                        0.0,
+                        OffsetMode::Calibration,
+                        ir_data,
+                    )?);
+                }
+                for &seg in segs.iter().skip(1) {
+                    glue_to(seg.0, seg.1, &mut output)?;
+                    glue_to(seg.2, seg.3, &mut output)?;
+                }
+                if !profile.no_dwell {
+                    output.push(format!("G4 P{xy_dwell_ms}"));
+                }
+                output.push(format!("G1 Z{}", format_z(lift_z)));
+                continue;
+            }
             output.push(travel_f.clone());
             output.push(process_gcode_offset(
                 &xy(sx, sy),
@@ -1885,7 +1978,8 @@ mod tests {
 
     /// 第四盘 `xy-ease`（一次性 XY 偏移校准，2026-12-25 起照第三盘中途插）：
     /// - 命中档 `insertBeforeZ = 0.4`（中途插入，先打底板到 0.4、画完续打上层）
-    /// - 20 条线条清单（11 横 + 9 竖）逐条画：直落 + 去程 + 回程 + 抬笔
+    /// - 20 条线条清单（11 横 + 9 竖）按 `strokeOffsets` 四条偏移逐条画：
+    ///   直落 + 4 趟偏移（3 段横向衔接，落笔不断）+ 抬笔
     /// - 胶面 Z = 0.4 + 用户偏移(0) − 0.1 = 0.3（所有线同高）；抬笔 = 0.4 + 0 + 3.0 = 3.4
     /// - 涂胶 F = `toolhead.max_speed`（12000）；空驶 F = 9000；noDwell ⇒ 无 G4
     /// - Precise 与 Rough 同输出（线条清单里就是绝对坐标，不走 cali 阶梯）
@@ -1916,23 +2010,44 @@ mod tests {
             "落笔不该在同一行同时插值 X 与 Z（斜降楔形）"
         );
 
+        // 从当前档表读偏移趟次：调参后测试跟着算期望坐标，仍严格校验 4 趟走法
+        let offsets = &profile_of("xy-ease")
+            .pattern
+            .as_ref()
+            .unwrap()
+            .stroke_offsets;
+        assert_eq!(offsets.len(), 4, "当前档表应为 4 趟偏移");
+        let pt = |x: f64, y: f64| format!("G1 X{} Y{}", format_float(x), format_float(y));
+
         // 第一条横线：(10, 12.9) → (19, 12.9)（相对 3MF 网格归零坐标左下角）
         // xy-ease 的 datumX/datumY = -4.795 / -5.43：网格原点相对切片实测挤出 bbox 左下角
+        // 横线自左向右，右手法线 n=(0,-1)：y = 73.81 − offset
+        let hy = |o: f64| round3(73.81 - o);
         assert_eq!(out[10], "G1 F9000.0"); // 空驶 = machine.travel_speed × 60
-        assert_eq!(out[11], "G1 X71.228 Y73.81"); // 66.023 − 4.795 + 10 / 66.34 − 5.43 + 12.9
+        assert_eq!(out[11], pt(71.228, hy(offsets[0]))); // 第 1 趟起点
         assert_eq!(out[12], "G1 Z3.4"); // 0.4 + 0 + 3.0（抬笔）
         assert_eq!(out[13], "G1 F12000.0"); // 涂胶 = toolhead.max_speed（用户的涂胶移动速度）
         assert_eq!(out[14], "G1 Z0.3"); // 0.4 + 0 − 0.1（直角落笔）
-        assert_eq!(out[15], "G1 X80.228 Y73.81"); // 去程（66.023 − 4.795 + 19）
-        assert_eq!(out[16], "G1 X71.228 Y73.81"); // 回程
-        assert_eq!(out[17], "G1 Z3.4"); // 抬笔
+        assert_eq!(out[15], pt(80.228, hy(offsets[0]))); // 第 1 趟过去
+        assert_eq!(out[16], pt(80.228, hy(offsets[1]))); // 横向衔接
+        assert_eq!(out[17], pt(71.228, hy(offsets[1]))); // 第 2 趟回来
+        assert_eq!(out[18], pt(71.228, hy(offsets[2]))); // 衔接
+        assert_eq!(out[19], pt(80.228, hy(offsets[2]))); // 第 3 趟过去
+        assert_eq!(out[20], pt(80.228, hy(offsets[3]))); // 衔接
+        assert_eq!(out[21], pt(71.228, hy(offsets[3]))); // 第 4 趟回来
+        assert_eq!(out[22], "G1 Z3.4"); // 抬笔
 
-        // 每线 8 行 × 20 条线（11 横 + 9 竖）；20 条线同高 Z0.3，涂胶 F 都是 max_speed
-        assert_eq!(out.len(), 10 + 20 * 8 + 4, "每条线 8 行，共 20 条");
+        // 每线 13 行 × 20 条线（11 横 + 9 竖）；20 条线同高 Z0.3，涂胶 F 都是 max_speed
+        let per_line = 2 * offsets.len() + 5;
+        assert_eq!(
+            out.len(),
+            10 + 20 * per_line + 4,
+            "每条线 {per_line} 行，共 20 条"
+        );
         assert_eq!(
             out.iter().filter(|l| l.as_str() == "G1 Z0.3").count(),
             20,
-            "20 条线同高（0.4 + offset_z − 0.1）"
+            "20 条线同高（0.4 + offset_z − 0.1），每线只落笔一次"
         );
         assert_eq!(
             out.iter().filter(|l| l.as_str() == "G1 F12000.0").count(),
@@ -1941,15 +2056,19 @@ mod tests {
         );
 
         // 第 12 条（第一条竖线）：(20.7, 10) → (20.7, 20.5)
-        let i = 10 + 11 * 8;
-        assert_eq!(out[i + 1], "G1 X81.928 Y70.91");
-        assert_eq!(out[i + 5], "G1 X81.928 Y81.41");
-        assert_eq!(out[i + 6], "G1 X81.928 Y70.91");
+        // 竖线自下而上，右手法线 n=(1,0)：x = 81.928 + offset（−0.75 即最左侧）
+        let vx = |o: f64| round3(81.928 + o);
+        let i = 10 + 11 * per_line;
+        assert_eq!(out[i + 1], pt(vx(offsets[0]), 70.91));
+        assert_eq!(out[i + 5], pt(vx(offsets[0]), 81.41)); // 第 1 趟过去到顶
+        assert_eq!(out[i + 6], pt(vx(offsets[1]), 81.41)); // 衔接
+        assert_eq!(out[i + 7], pt(vx(offsets[1]), 70.91)); // 第 2 趟回来到底
+        assert_eq!(out[i + 11], pt(vx(offsets[3]), 70.91)); // 第 4 趟回来
 
         // 第 20 条（最后一条竖线）：(54.3, 10) → (54.3, 19.5)
-        let j = 10 + 19 * 8;
-        assert_eq!(out[j + 1], "G1 X115.528 Y70.91");
-        assert_eq!(out[j + 5], "G1 X115.528 Y80.41");
+        let j = 10 + 19 * per_line;
+        assert_eq!(out[j + 1], pt(round3(115.528 + offsets[0]), 70.91));
+        assert_eq!(out[j + 5], pt(round3(115.528 + offsets[0]), 80.41));
 
         // 收尾：抬安全高度 + 卸笔 + TAIL 抬高
         assert_eq!(out[out.len() - 4], "G1 Z10.2");

@@ -517,6 +517,34 @@
   color: var(--w-t3);
 }
 
+.offsetRow {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 8px;
+}
+
+.offsetDel {
+  height: var(--w-h-sm);
+  padding: 0;
+  border: 1px solid var(--w-line-strong);
+  border-radius: var(--w-r-input);
+  background: transparent;
+  color: var(--w-t3);
+  cursor: pointer;
+  font-size: var(--w-fs-sm);
+}
+
+.offsetDel:hover:not(:disabled) {
+  border-color: var(--w-danger);
+  color: var(--w-danger);
+}
+
+.offsetDel:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .codeBox {
   width: 100%;
   height: 150px;

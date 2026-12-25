@@ -59,9 +59,10 @@ describe('modelSpec', () => {
 
 describe('走法展开与导出', () => {
   const line: Stroke = { x1: 0, y1: 0, x2: 10, y2: 0 }
+  const singleOpt: WalkOpt = { ...DEFAULT_OPT, strokeOffsets: [] }
 
   it('新路径：空驶 → 直落 → 画过去 → 画回 → 抬笔（无等待）', () => {
-    const steps = allSteps([line], DEFAULT_OPT, 'ease', SIZE)
+    const steps = allSteps([line], singleOpt, 'ease', SIZE)
     expect(steps.map((s) => s.k)).toEqual(['travel', 'down', 'glue', 'glue', 'up'])
     expect(steps[1].z).toBeCloseTo(0.2, 6)
     expect(steps[4].z).toBeCloseTo(3.2, 6)
@@ -77,14 +78,14 @@ describe('走法展开与导出', () => {
   })
 
   it('无来回时只画去程', () => {
-    const opt: WalkOpt = { ...DEFAULT_OPT, roundTrip: false }
+    const opt: WalkOpt = { ...singleOpt, roundTrip: false }
     const steps = allSteps([line], opt, 'ease', SIZE)
     expect(steps.map((s) => s.k)).toEqual(['travel', 'down', 'glue', 'up'])
     expect(steps[3].x).toBe(10)
   })
 
   it('G-code：同一进给只在变化时写一次，落笔单独一行 Z', () => {
-    const g = genGcode([line], DEFAULT_OPT, 'ease', 'ease1', SIZE)
+    const g = genGcode([line], singleOpt, 'ease', 'ease1', SIZE)
     const lines = g.split('\n')
     expect(lines[0]).toContain('XY 偏移校准')
     expect(lines[1]).toContain('板=ease1')
@@ -102,7 +103,7 @@ describe('走法展开与导出', () => {
   })
 
   it('G-code（原 XY）：斜降同一行带 X Y Z，并带 G4 停留', () => {
-    const g = genGcode([line], DEFAULT_OPT, 'legacy', 'oldA', SIZE)
+    const g = genGcode([line], singleOpt, 'legacy', 'oldA', SIZE)
     expect(g).toContain('G1 X10 Y0 Z0.2')
     expect(g).toContain('G4 P3000')
     expect(g).toContain('G1 F9000')
@@ -112,22 +113,76 @@ describe('走法展开与导出', () => {
 
   it('多条线时每条线都重新写一次 G1 F300', () => {
     const lines: Stroke[] = [line, { ...line, y1: 4, y2: 4 }]
-    const g = genGcode(lines, DEFAULT_OPT, 'ease', 'ease1', SIZE)
+    const g = genGcode(lines, singleOpt, 'ease', 'ease1', SIZE)
     expect(g.split('G1 F300').length - 1).toBe(2)
     expect(g.split('G1 F9000').length - 1).toBe(2)
   })
 
   it('导出再导入（G-code / TOML / JSON）都能还原线条', () => {
     const lines = defaultLinesFor('ease1').slice(0, 3)
-    const fromG = parseImportText(genGcode(lines, DEFAULT_OPT, 'ease', 'ease1', SIZE))
+    const fromG = parseImportText(genGcode(lines, singleOpt, 'ease', 'ease1', SIZE))
     expect(fromG.model).toBe('ease1')
     expect(fromG.lines).toEqual(lines)
-    const fromT = parseImportText(genToml(lines, DEFAULT_OPT, 'ease1'))
+    const fromT = parseImportText(genToml(lines, singleOpt, 'ease1'))
     expect(fromT.model).toBe('ease1')
     expect(fromT.lines).toEqual(lines)
-    const fromJ = parseImportText(genJson(lines, DEFAULT_OPT, 'ease1', SIZE))
+    const fromJ = parseImportText(genJson(lines, singleOpt, 'ease1', SIZE))
     expect(fromJ.model).toBe('ease1')
     expect(fromJ.lines).toEqual(lines)
+  })
+
+  it('默认 4 趟偏移：竖线左远去 → 左近回 → 右近去 → 右远回，原线留空', () => {
+    const v: Stroke = { x1: 20.7, y1: 10.0, x2: 20.7, y2: 20.5 }
+    const steps = allSteps([v], DEFAULT_OPT, 'ease', SIZE)
+    // travel + down + 4 趟主段 + 3 段横向衔接 + up = 10 步
+    expect(steps.map((s) => s.k)).toEqual([
+      'travel', 'down', 'glue', 'glue', 'glue', 'glue', 'glue', 'glue', 'glue', 'up',
+    ])
+    const glues = steps.filter((s) => s.k === 'glue')
+    // 第 1 趟过去：x = 20.7 - 0.075（左远），自下而上
+    expect(glues[0].from?.x).toBeCloseTo(20.625, 6)
+    expect(glues[0].from?.y).toBeCloseTo(10.0, 6)
+    expect(glues[0].x).toBeCloseTo(20.625, 6)
+    expect(glues[0].y).toBeCloseTo(20.5, 6)
+    // 衔接 + 第 2 趟回来：x = 20.7 - 0.025（左近），自上而下
+    expect(glues[1].x).toBeCloseTo(20.675, 6)
+    expect(glues[1].y).toBeCloseTo(20.5, 6)
+    expect(glues[2].x).toBeCloseTo(20.675, 6)
+    expect(glues[2].y).toBeCloseTo(10.0, 6)
+    // 衔接 + 第 3 趟过去：x = 20.7 + 0.025（右近）
+    expect(glues[4].x).toBeCloseTo(20.725, 6)
+    expect(glues[4].y).toBeCloseTo(20.5, 6)
+    // 衔接 + 第 4 趟回来：x = 20.7 + 0.075（右远）
+    expect(glues[6].x).toBeCloseTo(20.775, 6)
+    expect(glues[6].y).toBeCloseTo(10.0, 6)
+    // 全部在原线同一胶面高度，最后抬笔一次
+    expect(steps[9].z).toBeCloseTo(3.2, 6)
+    expect(glues.every((s) => Math.abs((s.z ?? 0) - 0.2) < 1e-9)).toBe(true)
+  })
+
+  it('横线偏移落在上下两侧，且 6 趟扩展按奇偶交替', () => {
+    const h: Stroke = { x1: 10.0, y1: 12.9, x2: 19.0, y2: 12.9 }
+    const opt: WalkOpt = { ...DEFAULT_OPT, strokeOffsets: [-0.075, -0.025, 0.025, 0.075, 0.125, 0.175] }
+    const steps = allSteps([h], opt, 'ease', SIZE)
+    const glues = steps.filter((s) => s.k === 'glue')
+    // 横线自左向右，右手法线 n = (0, -1)：-0.075 → y + 0.075
+    expect(glues[0].from?.y).toBeCloseTo(12.975, 6)
+    expect(glues[0].y).toBeCloseTo(12.975, 6)
+    // 6 趟 = 6 主段 + 5 衔接
+    expect(glues).toHaveLength(11)
+  })
+
+  it('strokeOffsets 为空时回退 roundTrip 单线来回', () => {
+    const steps = allSteps([line], singleOpt, 'ease', SIZE)
+    expect(steps.filter((s) => s.k === 'glue')).toHaveLength(2)
+  })
+
+  it('JSON / TOML 导出带上 strokeOffsets', () => {
+    const j = JSON.parse(genJson([line], DEFAULT_OPT, 'ease1', SIZE))
+    expect(j.opt.strokeOffsets).toEqual(DEFAULT_OPT.strokeOffsets)
+    expect(genToml([line], DEFAULT_OPT, 'ease1')).toContain(
+      'strokeOffsets = [-0.075, -0.025, 0.025, 0.075]',
+    )
   })
 
   it('导入解析支持纯 strokes G-code 段（没有抬笔指令的片段）', () => {

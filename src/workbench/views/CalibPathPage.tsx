@@ -30,6 +30,8 @@ import { buildBoardLayers } from './calibPath/boardGeo'
 import { defaultLinesFor, matchBoardKey, round1, slotsFor, type BoardKey } from './calibPath/modelSpec'
 import {
   DEFAULT_OPT,
+  DEFAULT_STROKE_OFFSETS,
+  MAX_STROKE_OFFSETS,
   activeKinds,
   allSteps,
   cloneStrokes,
@@ -71,9 +73,9 @@ interface BoxRect {
 }
 
 const MODE_DESC: Record<WalkMode, string> = {
-  ease: '新路径：高位空驶 → 竖直落到胶面 → 水平画 → 画回（一个来回）→ 抬笔；不写 G4 等待。',
+  ease: '新路径：高位空驶 → 竖直落到胶面 → 按偏移趟次逐条画 → 抬笔；偏移为空时回退原线一个来回。',
   legacy: '原 XY：高位空驶 → X/Y 与 Z 同时插值斜降到胶面 → G4 等待 → 抬笔；单程。',
-  both: '两套叠加对比：紫色 = 原 XY 斜降 + 等待，蓝色 = 新路径直落 + 来回。',
+  both: '两套叠加对比：紫色 = 原 XY 斜降 + 等待，蓝色 = 新路径直落 + 偏移趟次。',
 }
 
 const OPT_FIELDS: { key: OptNumKey; label: string; unit: string; min?: number }[] = [
@@ -101,9 +103,13 @@ const optToDoc = (o: WalkOpt): CalibWalkOptDoc => ({
   liftZ: o.liftZ,
   dwell: o.dwell,
   order: o.order,
+  strokeOffsets: [...o.strokeOffsets],
 })
 
-const docToOpt = (o: CalibWalkOptDoc): WalkOpt => ({ ...o })
+const docToOpt = (o: CalibWalkOptDoc): WalkOpt => ({
+  ...o,
+  strokeOffsets: [...(o.strokeOffsets ?? [])],
+})
 
 const cloneDoc = (d: CalibStrokesDoc): CalibStrokesDoc => ({
   opt: optToDoc(docToOpt(d.opt)),
@@ -614,6 +620,33 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
     setOpt({ [key]: v } as Partial<WalkOpt>)
     return true
   }
+
+  const commitOffset = (i: number, raw: string): boolean => {
+    const v = Math.round(parseFloat(raw) * 1000) / 1000
+    if (!Number.isFinite(v)) return false
+    const cur = optRef.current.strokeOffsets
+    if (Math.abs((cur[i] ?? NaN) - v) < 1e-6) return false
+    const next = cur.slice()
+    next[i] = v
+    setOpt({ strokeOffsets: next })
+    return true
+  }
+
+  const addOffset = (): void => {
+    const cur = optRef.current.strokeOffsets
+    if (cur.length >= MAX_STROKE_OFFSETS) return
+    const step = cur.length >= 2 ? cur[cur.length - 1] - cur[cur.length - 2] : 0.05
+    const last = cur.length ? cur[cur.length - 1] : -0.025
+    setOpt({ strokeOffsets: [...cur, Math.round((last + step) * 1000) / 1000] })
+  }
+
+  const delOffset = (i: number): void => {
+    const cur = optRef.current.strokeOffsets
+    if (i < 0 || i >= cur.length) return
+    setOpt({ strokeOffsets: cur.filter((_, k) => k !== i) })
+  }
+
+  const resetOffsets = (): void => setOpt({ strokeOffsets: [...DEFAULT_STROKE_OFFSETS] })
 
   const blurOnEnter = (e: ReactKeyboardEvent<HTMLInputElement>): void => {
     if (e.key === 'Enter') e.currentTarget.blur()
@@ -1403,7 +1436,7 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
                 <div className={p.switchList}>
                   {(
                     [
-                      { key: 'roundTrip', label: '新路径：一个来回（去 + 回）' },
+                      { key: 'roundTrip', label: '新路径：一个来回（偏移为空时生效）' },
                       { key: 'rightAngle', label: '新路径：直角落笔' },
                       { key: 'noDwell', label: '新路径：无等待（不写 G4）' },
                       { key: 'showPath', label: '显示完整走法与空驶' },
@@ -1425,6 +1458,61 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
                     )
                   })}
                 </div>
+              </div>
+
+              <div className={p.block}>
+                <div className={p.blockTitle}>
+                  <span>偏移趟次</span>
+                  <small>相对标准线垂直偏移 mm</small>
+                </div>
+                <div className={p.optList}>
+                  {opt.strokeOffsets.map((o, i) => (
+                    <div key={i} className={p.offsetRow}>
+                      <span className={p.optLabel}>
+                        第 {i + 1} 趟 {i % 2 === 0 ? '去' : '回'}
+                      </span>
+                      <input
+                        key={`off:${i}:${o}`}
+                        className={p.inp}
+                        type="text"
+                        inputMode="decimal"
+                        defaultValue={String(o)}
+                        onBlur={(e: FocusEvent<HTMLInputElement>) => {
+                          if (!commitOffset(i, e.target.value)) e.target.value = String(o)
+                        }}
+                        onKeyDown={blurOnEnter}
+                      />
+                      <button
+                        className={p.offsetDel}
+                        title="删除这一趟"
+                        onClick={() => delOffset(i)}
+                        disabled={!canEdit}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <div className={p.topGroup} style={{ marginTop: 8 }}>
+                  <button
+                    className={`${c.btn} ${c.btnSm}`}
+                    onClick={addOffset}
+                    disabled={!canEdit || opt.strokeOffsets.length >= MAX_STROKE_OFFSETS}
+                  >
+                    + 加一趟
+                  </button>
+                  <button
+                    className={`${c.btn} ${c.btnSm}`}
+                    onClick={resetOffsets}
+                    disabled={!canEdit}
+                  >
+                    恢复默认 4 趟
+                  </button>
+                </div>
+                <p className={p.hint}>
+                  每条标准线按上面的偏移逐趟画，原线本身留空；偶数趟沿原线方向、奇数趟反向，趟与趟之间落笔衔接。
+                  清空全部趟则回退到「一个来回」单线走法。
+                </p>
               </div>
 
               <div className={p.block}>
@@ -1465,7 +1553,7 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
                 </div>
                 <p className={p.hint}>
                   涂胶速度 / 空驶速度 / 首层高 / 胶面 Z 偏移 / 等待秒数 / 线序只影响本页预览与导出；
-                  「应用为正式配置」只写入 线条清单 + 来回 / 直落 / 抬笔高度 / 无等待 四项走法。
+                  「应用为正式配置」写入 线条清单 + 偏移趟次 / 来回 / 直落 / 抬笔高度 / 无等待 五项走法。
                 </p>
               </div>
 

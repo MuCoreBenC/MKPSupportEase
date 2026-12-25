@@ -69,6 +69,7 @@ pub struct WalkFields {
     pub right_angle: bool,
     pub no_dwell: bool,
     pub lift_z: f64,
+    pub stroke_offsets: Vec<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -414,6 +415,7 @@ fn parse_xy_ease_text(text: &str) -> Result<XyEaseSnapshot, String> {
             right_angle: pattern.plunge_right_angle,
             no_dwell: profile.no_dwell,
             lift_z: pattern.lift_z,
+            stroke_offsets: pattern.stroke_offsets.clone(),
         },
         datum_x: pattern.datum_x,
         datum_y: pattern.datum_y,
@@ -435,6 +437,7 @@ fn draft_walk(doc: &CalibStrokesDoc) -> WalkFields {
         right_angle: doc.opt.right_angle,
         no_dwell: doc.opt.no_dwell,
         lift_z: doc.opt.lift_z,
+        stroke_offsets: doc.opt.stroke_offsets.clone(),
     }
 }
 
@@ -495,9 +498,25 @@ fn build_candidate_text(
             AppError::corrupted(format!("档 '{PROFILE_ID}' 缺 [models.pattern]"))
                 .with_message_code(E_CALIB_APPLY_FORMAL_001)
         })?;
+    super::calib_strokes::check_stroke_offsets(&walk.stroke_offsets)?;
     pattern["roundTrip"] = toml_value(walk.round_trip);
     pattern["plungeRightAngle"] = toml_value(walk.right_angle);
     pattern["liftZ"] = toml_value(walk.lift_z);
+    let offset_body = walk
+        .stroke_offsets
+        .iter()
+        .map(|v| fmt_toml_f64(*v))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let off_snippet = format!("strokeOffsets = [{offset_body}]\n");
+    let off_mini: DocumentMut = off_snippet
+        .parse()
+        .map_err(|e| AppError::invalid_argument(format!("偏移趟次写法不合法：{e}")))?;
+    let off_arr = off_mini
+        .get("strokeOffsets")
+        .cloned()
+        .ok_or_else(|| AppError::internal("构造偏移趟次失败：缺 strokeOffsets 键"))?;
+    pattern["strokeOffsets"] = off_arr;
 
     let mut body = String::new();
     for s in strokes {
@@ -551,8 +570,24 @@ fn stroke_changes(before: &[CalibStroke], after: &[CalibStroke]) -> Vec<StrokeCh
     out
 }
 
+fn fmt_offsets(v: &[f64]) -> String {
+    let inner = v
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("[{inner}]")
+}
+
 fn walk_changes(before: &WalkFields, after: &WalkFields) -> Vec<WalkChange> {
     let mut out = Vec::new();
+    if before.stroke_offsets != after.stroke_offsets {
+        out.push(WalkChange {
+            key: "strokeOffsets".to_owned(),
+            before: fmt_offsets(&before.stroke_offsets),
+            after: fmt_offsets(&after.stroke_offsets),
+        });
+    }
     if before.round_trip != after.round_trip {
         out.push(WalkChange {
             key: "roundTrip".to_owned(),
@@ -1349,6 +1384,7 @@ square = true
             right_angle: true,
             no_dwell: true,
             lift_z: 3.5,
+            stroke_offsets: vec![],
         }
     }
 
@@ -1361,6 +1397,7 @@ square = true
         assert_eq!(snap.strokes[0].y1, 13.1);
         assert!(!snap.walk.round_trip);
         assert_eq!(snap.walk.lift_z, 3.5);
+        assert!(snap.walk.stroke_offsets.is_empty());
         assert_eq!(snap.datum_x, -4.795, "不动的字段保持原值");
         assert!(candidate.contains("# 测试档表"), "注释保留");
         assert!(candidate.contains("id = 'zoffset'"), "其它档位保留");
@@ -1438,6 +1475,7 @@ square = true
                 right_angle: true,
                 no_dwell: true,
                 lift_z: 3.0,
+                stroke_offsets: vec![],
             },
             &sample_walk(),
         );
@@ -1445,6 +1483,25 @@ square = true
             wc.iter().map(|w| w.key.as_str()).collect::<Vec<_>>(),
             vec!["roundTrip", "liftZ"]
         );
+    }
+
+    #[test]
+    fn stroke_offsets_flow_through_candidate_and_diff() {
+        let offsets = vec![-0.075, -0.025, 0.025, 0.075];
+        let walk = WalkFields {
+            stroke_offsets: offsets.clone(),
+            ..sample_walk()
+        };
+        let candidate = build_candidate_text(&sample_formal(), &sample_strokes(), &walk).unwrap();
+        let snap = parse_xy_ease_text(&candidate).expect("候选应通过内核校验");
+        assert_eq!(snap.walk.stroke_offsets, offsets);
+        assert!(candidate.contains("strokeOffsets = [-0.075, -0.025, 0.025, 0.075]"));
+
+        let wc = walk_changes(&sample_walk(), &walk);
+        assert_eq!(wc.len(), 1);
+        assert_eq!(wc[0].key, "strokeOffsets");
+        assert_eq!(wc[0].before, "[]");
+        assert_eq!(wc[0].after, "[-0.075, -0.025, 0.025, 0.075]");
     }
 
     #[test]

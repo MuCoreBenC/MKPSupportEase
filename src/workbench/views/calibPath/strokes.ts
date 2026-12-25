@@ -32,7 +32,13 @@ export interface WalkOpt {
   liftZ: number
   dwell: number
   order: OrderMode
+  /** 相对每条标准线的垂直偏移列表（mm），有序；空 = 回退 roundTrip 单线来回。 */
+  strokeOffsets: number[]
 }
+
+/** 默认 4 条平行胶线：间距 0.05mm，关于原线对称，原线本身留空。 */
+export const DEFAULT_STROKE_OFFSETS = [-0.075, -0.025, 0.025, 0.075]
+export const MAX_STROKE_OFFSETS = 16
 
 export const DEFAULT_OPT: WalkOpt = {
   roundTrip: true,
@@ -46,6 +52,7 @@ export const DEFAULT_OPT: WalkOpt = {
   liftZ: 3,
   dwell: 3,
   order: 'seq',
+  strokeOffsets: [...DEFAULT_STROKE_OFFSETS],
 }
 
 export type StepKind = 'travel' | 'up' | 'down' | 'glue' | 'slant' | 'dwell'
@@ -80,6 +87,31 @@ export function orderedLines(lines: Stroke[], order: OrderMode): Stroke[] {
   return L
 }
 
+const round3 = (v: number): number => Math.round(v * 1000) / 1000
+
+interface PassSeg {
+  sx: number
+  sy: number
+  ex: number
+  ey: number
+}
+
+/** 把一条标准线按偏移列表展开成有序趟次：偶数下标沿原线方向，奇数反向。 */
+function offsetPasses(l: Stroke, offsets: number[]): PassSeg[] {
+  const len = lineLen(l)
+  const nx = len > 1e-9 ? (l.y2 - l.y1) / len : 0
+  const ny = len > 1e-9 ? -(l.x2 - l.x1) / len : 0
+  return offsets.map((o, i) => {
+    const ax = round3(l.x1 + o * nx)
+    const ay = round3(l.y1 + o * ny)
+    const bx = round3(l.x2 + o * nx)
+    const by = round3(l.y2 + o * ny)
+    return i % 2 === 0
+      ? { sx: ax, sy: ay, ex: bx, ey: by }
+      : { sx: bx, sy: by, ex: ax, ey: ay }
+  })
+}
+
 export function expandLine(
   l: Stroke,
   prevEnd: { x: number; y: number } | null,
@@ -92,14 +124,65 @@ export function expandLine(
   const startFrom = prevEnd
     ? { x: prevEnd.x, y: prevEnd.y, z: lz }
     : { x: size.W + 2, y: size.H + 2, z: lz }
-  const steps: Step[] = [{ k: 'travel', x: l.x1, y: l.y1, z: lz, from: startFrom }]
   if (kind === 'legacy') {
+    const steps: Step[] = [{ k: 'travel', x: l.x1, y: l.y1, z: lz, from: startFrom }]
     steps.push({ k: 'up', x: l.x1, y: l.y1, z: lz, from: { x: l.x1, y: l.y1, z: startFrom.z } })
     steps.push({ k: 'slant', x: l.x2, y: l.y2, z: gz, from: { x: l.x1, y: l.y1, z: lz } })
     steps.push({ k: 'dwell', x: l.x2, y: l.y2, z: gz })
     steps.push({ k: 'up', x: l.x2, y: l.y2, z: lz, from: { x: l.x2, y: l.y2, z: gz } })
     return steps
   }
+  const segs = opt.strokeOffsets.length ? offsetPasses(l, opt.strokeOffsets) : null
+  if (segs) {
+    const first = segs[0]
+    const steps: Step[] = [{ k: 'travel', x: first.sx, y: first.sy, z: lz, from: startFrom }]
+    if (opt.rightAngle) {
+      steps.push({
+        k: 'down',
+        x: first.sx,
+        y: first.sy,
+        z: gz,
+        from: { x: first.sx, y: first.sy, z: lz },
+      })
+      steps.push({
+        k: 'glue',
+        x: first.ex,
+        y: first.ey,
+        z: gz,
+        from: { x: first.sx, y: first.sy, z: gz },
+      })
+    } else {
+      steps.push({
+        k: 'slant',
+        x: first.ex,
+        y: first.ey,
+        z: gz,
+        from: { x: first.sx, y: first.sy, z: lz },
+      })
+    }
+    for (let i = 1; i < segs.length; i++) {
+      const prev = segs[i - 1]
+      const seg = segs[i]
+      steps.push({
+        k: 'glue',
+        x: seg.sx,
+        y: seg.sy,
+        z: gz,
+        from: { x: prev.ex, y: prev.ey, z: gz },
+      })
+      steps.push({
+        k: 'glue',
+        x: seg.ex,
+        y: seg.ey,
+        z: gz,
+        from: { x: seg.sx, y: seg.sy, z: gz },
+      })
+    }
+    const last = segs[segs.length - 1]
+    steps.push({ k: 'up', x: last.ex, y: last.ey, z: lz, from: { x: last.ex, y: last.ey, z: gz } })
+    return steps
+  }
+  const steps: Step[] = [{ k: 'travel', x: l.x1, y: l.y1, z: lz, from: startFrom }]
   if (opt.rightAngle) {
     steps.push({ k: 'down', x: l.x1, y: l.y1, z: gz, from: { x: l.x1, y: l.y1, z: lz } })
   }
@@ -114,6 +197,11 @@ export function expandLine(
 }
 
 function endOfLine(l: Stroke, opt: WalkOpt, kind: WalkKind): { x: number; y: number } {
+  if (kind !== 'legacy' && opt.strokeOffsets.length) {
+    const segs = offsetPasses(l, opt.strokeOffsets)
+    const last = segs[segs.length - 1]
+    return { x: last.ex, y: last.ey }
+  }
   return kind !== 'legacy' && opt.roundTrip ? { x: l.x1, y: l.y1 } : { x: l.x2, y: l.y2 }
 }
 
@@ -190,7 +278,7 @@ export function genGcode(
   const out: string[] = [
     '; XY 偏移校准 · 可视化编辑器导出',
     `; 板=${board} · 坐标相对 STL 左下角 (mm)`,
-    `; 走法=${kind === 'legacy' ? '原 XY（斜降·单程·等待）' : '新路径（直落·来回·无等待）'} · ${lines.length} 条线`,
+    `; 走法=${kind === 'legacy' ? '原 XY（斜降·单程·等待）' : opt.strokeOffsets.length ? `新路径（直落·${opt.strokeOffsets.length} 趟偏移·无等待）` : '新路径（直落·来回·无等待）'} · ${lines.length} 条线`,
   ]
   let lastF: string | null = null
   const putF = (want: string): void => {
@@ -231,6 +319,7 @@ plungeRightAngle = ${opt.rightAngle}
 strokeSpeedMmS = ${opt.strokeSpeed}
 strokeZOffset = ${opt.strokeZ}
 noDwell = ${opt.noDwell}
+strokeOffsets = [${opt.strokeOffsets.map(num3).join(', ')}]
 strokes = [
 ${L}
 ]`

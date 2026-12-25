@@ -257,7 +257,9 @@ square = true
 #                            = −4.795 / −5.43。落点 = model_bbox.min + datum + stroke。
 #   胶面 Z = insertBeforeZ(0.4) + toolhead.z_offset − 0.1（所有线同高；笔尖离板面 0.3、压板面 0.1）
 #   涂胶速度 = 用户「涂胶移动速度」toolhead.max_speed（speed_limit × 60）；空驶 = machine.travel_speed
-#   走法：直落（plungeRightAngle）+ 画去再画回（roundTrip）；noDwell 不写 G4 停留
+#   走法：直落（plungeRightAngle）+ 按 strokeOffsets 逐趟偏移画（原线留空、左右对称）；
+#         strokeOffsets 每条标准线派生一趟，偶数下标沿原线方向、奇数反向，各趟落笔衔接；
+#         为空则回退 roundTrip 原线来回；noDwell 不写 G4 停留
 # 想改线条就把下面的 strokes 逐条改掉（x1/y1 → x2/y2）；认档尺寸与 datum 别乱动。
 [[models]]
 id = 'xy-ease'
@@ -275,6 +277,7 @@ roundTrip = true
 liftZ = 3.0
 datumX = -4.795
 datumY = -5.43
+strokeOffsets = [-0.75, -0.25, 0.25, 0.75]
 strokes = [
     { x1 = 10.0, y1 = 12.9, x2 = 19.0, y2 = 12.9 },
     { x1 = 10.0, y1 = 17.1, x2 = 19.5, y2 = 17.1 },

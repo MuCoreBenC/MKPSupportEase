@@ -19,6 +19,7 @@ export const changeKindLabel = (kind: ChangeKind): string =>
   kind === 'add' ? '新增' : kind === 'del' ? '删除' : '修改'
 
 const WALK_LABELS: Record<string, string> = {
+  strokeOffsets: '偏移趟次（mm）',
   roundTrip: '来回（画去再画回）',
   plungeRightAngle: '直角落笔',
   liftZ: '抬笔高度（mm）',
@@ -27,8 +28,15 @@ const WALK_LABELS: Record<string, string> = {
 
 export const walkLabel = (key: string): string => WALK_LABELS[key] ?? key
 
-export const walkValue = (value: string): string =>
-  value === 'true' ? '开' : value === 'false' ? '关' : value
+export const walkValue = (value: string): string => {
+  if (value === 'true') return '开'
+  if (value === 'false') return '关'
+  if (value.startsWith('[') && value.endsWith(']')) {
+    const inner = value.slice(1, -1).trim()
+    return inner ? `${inner} mm` : '空（回退单线来回）'
+  }
+  return value
+}
 
 export const shortSha = (sha: string | null | undefined, n = 8): string => {
   if (!sha) return '—'

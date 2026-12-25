@@ -1,7 +1,7 @@
 {
   "manifestVersion": 3,
-  "channel": "stable",
-  "updated": "2026-12-25T07:22:54Z",
+  "channel": "production",
+  "updated": null,
   "minimumClient": "0.0.6",
   "version": "",
   "assets": [
@@ -164,8 +164,8 @@
       "machineId": "",
       "fileName": "calibration_models.toml",
       "relativePath": "assets/calibration/calibration_models.toml",
-      "sha256": "5ef6115d8d8ae62207769e96d7ebda872dd6ce73b3ef30a8bdf4d3c248f4c864",
-      "size": 15612
+      "sha256": "1eaf243e64dcf9c7f1bd59d1f0ce9fba5245115be94733b914a17ae5c0974498",
+      "size": 15864
     },
     {
       "id": "a1-bbs-02-010",

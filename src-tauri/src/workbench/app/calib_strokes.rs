@@ -23,6 +23,10 @@ use super::{with_ctx, with_ctx_mut, Ctx};
 
 pub const CALIB_STROKES_FILE: &str = "calib-strokes.toml";
 
+/// 每条标准线默认派生的 4 条平行胶线垂直偏移（mm，间距 0.05，关于原线对称）。
+/// 与后处理 `postproc/calib_models.rs` 的 `MAX_STROKE_OFFSETS` 校验口径配套。
+pub const DEFAULT_STROKE_OFFSETS: [f64; 4] = [-0.075, -0.025, 0.025, 0.075];
+
 const HEADER: &str = "# 校准路径草稿（工作台「校准路径」页保存；按盘存线条与走法参数，不进交付链）\n# 坐标 STL 原始 mm（相对模型左下角）\n\n";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -56,6 +60,9 @@ pub struct CalibWalkOptDoc {
     pub lift_z: f64,
     pub dwell: f64,
     pub order: String,
+    /// 相对每条标准线的垂直偏移列表（mm），有序；空 = 回退 `roundTrip` 单线来回。
+    #[serde(default)]
+    pub stroke_offsets: Vec<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -85,6 +92,7 @@ fn default_opt() -> CalibWalkOptDoc {
         lift_z: 3.0,
         dwell: 3.0,
         order: "seq".to_owned(),
+        stroke_offsets: DEFAULT_STROKE_OFFSETS.to_vec(),
     }
 }
 
@@ -113,6 +121,25 @@ fn read_doc(root: &Path) -> Result<CalibStrokesDoc, AppError> {
         .map_err(|e| AppError::corrupted(format!("{} 形状不对：{e}", path.display())))
 }
 
+/// 与后处理 `validate_xy_pattern` 同一口径：有限数、趟数上限。
+pub(crate) fn check_stroke_offsets(v: &[f64]) -> Result<(), AppError> {
+    const MAX: usize = 16;
+    if v.len() > MAX {
+        return Err(AppError::invalid_argument(format!(
+            "strokeOffsets 最多 {MAX} 趟，收到 {}",
+            v.len()
+        )));
+    }
+    for (i, o) in v.iter().enumerate() {
+        if !o.is_finite() {
+            return Err(AppError::invalid_argument(format!(
+                "strokeOffsets[{i}] 必须是有限数，收到 {o}"
+            )));
+        }
+    }
+    Ok(())
+}
+
 fn check_doc(doc: &CalibStrokesDoc) -> Result<(), AppError> {
     if !matches!(doc.opt.order.as_str(), "seq" | "hfirst" | "vfirst") {
         return Err(AppError::invalid_argument(format!(
@@ -120,6 +147,7 @@ fn check_doc(doc: &CalibStrokesDoc) -> Result<(), AppError> {
             doc.opt.order
         )));
     }
+    check_stroke_offsets(&doc.opt.stroke_offsets)?;
     let mut seen = std::collections::HashSet::new();
     for b in &doc.boards {
         if b.key.trim().is_empty() {
@@ -210,7 +238,39 @@ mod tests {
     }
 
     fn stamp(d: &CalibStrokesDoc) -> String {
-        format!("{:?}", (d.opt.order.as_str(), &d.boards))
+        format!(
+            "{:?}",
+            (d.opt.order.as_str(), &d.boards, &d.opt.stroke_offsets)
+        )
+    }
+
+    #[test]
+    fn stroke_offsets_roundtrip_and_check() {
+        let mut doc = sample();
+        doc.opt.stroke_offsets = DEFAULT_STROKE_OFFSETS.to_vec();
+        let body = toml_edit::ser::to_string_pretty(&doc).expect("序列化");
+        let text = format!("{HEADER}{body}");
+        let back: CalibStrokesDoc = toml_edit::de::from_str(&text).expect("反序列化");
+        assert_eq!(stamp(&doc), stamp(&back));
+        check_doc(&back).expect("校验");
+
+        /* 旧草稿不写 strokeOffsets ⇒ 空列表（回退 roundTrip） */
+        let old = text.replace(
+            "strokeOffsets = [\n    -0.075,\n    -0.025,\n    0.025,\n    0.075,\n]\n",
+            "",
+        );
+        assert_ne!(old, text, "应从序列化文本中移除 strokeOffsets");
+        let old_doc: CalibStrokesDoc = toml_edit::de::from_str(&old).expect("旧草稿应能读");
+        assert!(old_doc.opt.stroke_offsets.is_empty());
+        check_doc(&old_doc).expect("校验");
+
+        /* 非有限 / 超过上限 ⇒ 硬错 */
+        let mut bad = sample();
+        bad.opt.stroke_offsets = vec![f64::NAN];
+        assert!(check_doc(&bad).is_err());
+        let mut too_many = sample();
+        too_many.opt.stroke_offsets = vec![0.0; 17];
+        assert!(check_doc(&too_many).is_err());
     }
 
     /// **草稿保存永远不碰正式配置与 OTA 副本**：草稿层允许随便试错，
