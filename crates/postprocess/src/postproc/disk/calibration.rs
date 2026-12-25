@@ -1013,7 +1013,8 @@ fn generate_xy_calibration_new(
      *  - 中途插入层 `insertBeforeZ`（0.4）就是画线板面
      *  - 胶面 Z（喷嘴）= insertBeforeZ + 用户笔偏移 Z − 0.1（所有线同高；笔尖离板面 0.3、压板面 0.1）
      *  - 涂胶速度 = 用户「涂胶移动速度」toolhead.max_speed；空驶 = machine.travel_speed
-     *  - 不走 cali 阶梯：清单里就是绝对坐标（相对模型包围盒左下角）
+     *  - 不走 cali 阶梯：清单里就是绝对坐标（相对 3MF 网格归零坐标左下角，需叠加 datumX/datumY
+     *    才是切片实测挤出包围盒口径；datum 缺省 0 = 旧口径）
      *  - 抬笔高度 = insertBeforeZ + toolhead.z_offset + pattern.liftZ（默认 3.0）
      */
     if !pattern.strokes.is_empty() {
@@ -1033,10 +1034,10 @@ fn generate_xy_calibration_new(
             )
         };
         for s in &pattern.strokes {
-            let sx = model_bbox.x_min + s.x1;
-            let sy = model_bbox.y_min + s.y1;
-            let ex = model_bbox.x_min + s.x2;
-            let ey = model_bbox.y_min + s.y2;
+            let sx = model_bbox.x_min + pattern.datum_x + s.x1;
+            let sy = model_bbox.y_min + pattern.datum_y + s.y1;
+            let ex = model_bbox.x_min + pattern.datum_x + s.x2;
+            let ey = model_bbox.y_min + pattern.datum_y + s.y2;
             output.push(travel_f.clone());
             output.push(process_gcode_offset(
                 &xy(sx, sy),
@@ -1915,14 +1916,15 @@ mod tests {
             "落笔不该在同一行同时插值 X 与 Z（斜降楔形）"
         );
 
-        // 第一条横线：(10, 12.9) → (19, 12.9)（相对模型左下角）
+        // 第一条横线：(10, 12.9) → (19, 12.9)（相对 3MF 网格归零坐标左下角）
+        // xy-ease 的 datumX/datumY = -4.795 / -5.43：网格原点相对切片实测挤出 bbox 左下角
         assert_eq!(out[10], "G1 F9000.0"); // 空驶 = machine.travel_speed × 60
-        assert_eq!(out[11], "G1 X76.023 Y79.24"); // 66.023 + 10 / 66.340 + 12.9
+        assert_eq!(out[11], "G1 X71.228 Y73.81"); // 66.023 − 4.795 + 10 / 66.34 − 5.43 + 12.9
         assert_eq!(out[12], "G1 Z3.4"); // 0.4 + 0 + 3.0（抬笔）
         assert_eq!(out[13], "G1 F12000.0"); // 涂胶 = toolhead.max_speed（用户的涂胶移动速度）
         assert_eq!(out[14], "G1 Z0.3"); // 0.4 + 0 − 0.1（直角落笔）
-        assert_eq!(out[15], "G1 X85.023 Y79.24"); // 去程（66.023 + 19）
-        assert_eq!(out[16], "G1 X76.023 Y79.24"); // 回程
+        assert_eq!(out[15], "G1 X80.228 Y73.81"); // 去程（66.023 − 4.795 + 19）
+        assert_eq!(out[16], "G1 X71.228 Y73.81"); // 回程
         assert_eq!(out[17], "G1 Z3.4"); // 抬笔
 
         // 每线 8 行 × 20 条线（11 横 + 9 竖）；20 条线同高 Z0.3，涂胶 F 都是 max_speed
@@ -1940,14 +1942,14 @@ mod tests {
 
         // 第 12 条（第一条竖线）：(20.7, 10) → (20.7, 20.5)
         let i = 10 + 11 * 8;
-        assert_eq!(out[i + 1], "G1 X86.723 Y76.34");
-        assert_eq!(out[i + 5], "G1 X86.723 Y86.84");
-        assert_eq!(out[i + 6], "G1 X86.723 Y76.34");
+        assert_eq!(out[i + 1], "G1 X81.928 Y70.91");
+        assert_eq!(out[i + 5], "G1 X81.928 Y81.41");
+        assert_eq!(out[i + 6], "G1 X81.928 Y70.91");
 
         // 第 20 条（最后一条竖线）：(54.3, 10) → (54.3, 19.5)
         let j = 10 + 19 * 8;
-        assert_eq!(out[j + 1], "G1 X120.323 Y76.34");
-        assert_eq!(out[j + 5], "G1 X120.323 Y85.84");
+        assert_eq!(out[j + 1], "G1 X115.528 Y70.91");
+        assert_eq!(out[j + 5], "G1 X115.528 Y80.41");
 
         // 收尾：抬安全高度 + 卸笔 + TAIL 抬高
         assert_eq!(out[out.len() - 4], "G1 Z10.2");

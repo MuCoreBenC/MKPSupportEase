@@ -194,6 +194,16 @@ pub struct XyPattern {
     /// 仅旧模板分支使用；`strokes` 分支的胶面 Z 固定是 `insertBeforeZ + toolhead.z_offset − 0.1`。
     #[serde(default)]
     pub stroke_z_offset: f64,
+    /// 线条清单坐标原点的基准偏移 X/Y（mm），相对 kernel 的 `model_bbox` 左下角。
+    ///
+    /// `strokes` 清单由工作台按 3MF 网格归零坐标编辑（原点=网格包围盒左下角），
+    /// 而 `model_bbox` 是切片实测**挤出**包围盒左下角（几何再内缩半个线宽），
+    /// 两者原点可能整体错开（EASE1 盘就是 -4.795 / -5.43）。落点公式：
+    /// `model_bbox.min + datum + stroke`。缺省 0 = 旧口径，不影响旧档。
+    #[serde(default)]
+    pub datum_x: f64,
+    #[serde(default)]
+    pub datum_y: f64,
 }
 
 /// XY 线条清单里的一条线（相对模型包围盒左下角，mm；`x` 向右、`y` 向上）。
@@ -736,6 +746,12 @@ fn validate_xy_pattern(p: &ModelProfile, pat: &XyPattern) -> Result<(), String> 
         return Err(format!(
             "档 '{}' 的 pattern.liftZ 必须是正有限数（拿到 {}）",
             p.id, pat.lift_z
+        ));
+    }
+    if !(pat.datum_x.is_finite() && pat.datum_y.is_finite()) {
+        return Err(format!(
+            "档 '{}' 的 pattern.datumX/datumY 必须是有限数（拿到 {}, {}）",
+            p.id, pat.datum_x, pat.datum_y
         ));
     }
     if pat.strokes.is_empty() {
@@ -1407,10 +1423,24 @@ square = true
         assert!(pat.line_spacing.is_none(), "没写旧七偏移应是 None");
         assert!(pat.plunge_right_angle && pat.round_trip);
 
-        /* liftZ 不写 ⇒ 默认 3.0；strokes 仍有效 */
+        /* liftZ 不写 ⇒ 默认 3.0；strokes 仍有效；datum 缺省 0（旧口径） */
         let no_lift = raw.replace("liftZ = 3.0\n", "");
         let old = parse(&no_lift, "test").expect("缺 liftZ 应取默认");
         assert_eq!(old[0].pattern.as_ref().unwrap().lift_z, 3.0);
+        assert_eq!(old[0].pattern.as_ref().unwrap().datum_x, 0.0);
+        assert_eq!(old[0].pattern.as_ref().unwrap().datum_y, 0.0);
+
+        /* datum 写了就解析出来；非有限 ⇒ 硬错 */
+        let with_datum = raw.replace(
+            "liftZ = 3.0\n",
+            "liftZ = 3.0\ndatumX = -4.795\ndatumY = -5.43\n",
+        );
+        let shifted = parse(&with_datum, "test").expect("带 datum 的档应能解析");
+        assert_eq!(shifted[0].pattern.as_ref().unwrap().datum_x, -4.795);
+        assert_eq!(shifted[0].pattern.as_ref().unwrap().datum_y, -5.43);
+        let bad_datum = raw.replace("liftZ = 3.0\n", "liftZ = 3.0\ndatumX = nan\n");
+        let err = parse(&bad_datum, "test").expect_err("nan datum 应报错");
+        assert!(err.contains("datum"), "{err}");
 
         /* 非有限坐标 ⇒ 硬错 */
         let bad_coord = raw.replace("x1 = 10.0", "x1 = nan");

@@ -16,8 +16,8 @@ export interface WalkRunView {
 export interface SlotView {
   slotY: number[]
   slotX: number[]
-  hx: [number, number]
-  vy: [number, number]
+  h: { y: number; x1: number; x2: number }[]
+  v: { x: number; y1: number; y2: number }[]
 }
 
 export interface CalibTopSvgProps {
@@ -133,21 +133,21 @@ export default function CalibTopSvg({
             opacity={0.85}
             pointerEvents="none"
           >
-            {slots.slotY.map((y, i) => (
-              <line key={'sy' + i} x1={slots.hx[0]} y1={H - y} x2={slots.hx[1]} y2={H - y} />
+            {slots.h.map((l, i) => (
+              <line key={'sy' + i} x1={l.x1} y1={H - l.y} x2={l.x2} y2={H - l.y} />
             ))}
-            {slots.slotX.map((x, i) => (
-              <line key={'sx' + i} x1={x} y1={H - slots.vy[0]} x2={x} y2={H - slots.vy[1]} />
+            {slots.v.map((l, i) => (
+              <line key={'sx' + i} x1={l.x} y1={H - l.y1} x2={l.x} y2={H - l.y2} />
             ))}
           </g>
           <g fill="var(--cp-slot)" fontSize={0.9} pointerEvents="none">
-            {slots.slotY.map((y, i) => (
-              <text key={'st' + i} x={slots.hx[0] - 0.4} y={H - y + 0.3} textAnchor="end">
+            {slots.h.map((l, i) => (
+              <text key={'st' + i} x={l.x1 - 0.4} y={H - l.y + 0.3} textAnchor="end">
                 S{i + 1}
               </text>
             ))}
-            {slots.slotX.map((x, i) => (
-              <text key={'tt' + i} x={x} y={H - slots.vy[0] - 0.4} textAnchor="middle">
+            {slots.v.map((l, i) => (
+              <text key={'tt' + i} x={l.x} y={H - l.y1 - 0.4} textAnchor="middle">
                 T{i + 1}
               </text>
             ))}

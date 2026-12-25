@@ -584,6 +584,68 @@
   flex: 1;
 }
 
+/* ---------------- 正式配置状态条（草稿 / 正式 / OTA / 运行时 / 交付） ---------------- */
+
+.publishBar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--w-line);
+  border-radius: var(--w-r-card);
+  background: var(--w-card-inner);
+  font-size: var(--w-fs-base);
+}
+
+.publishInfo {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+  color: var(--w-t2);
+}
+
+.publishItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.publishItem b {
+  color: var(--w-t1);
+  font-weight: 600;
+}
+
+.publishItem code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--w-fs-sm);
+  color: var(--w-t1);
+}
+
+.publishActs {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.publishWarn {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 10px;
+  border: 1px solid var(--w-warn-soft);
+  border-radius: var(--w-r-card);
+  background: var(--w-warn-soft);
+  color: var(--w-t1);
+  font-size: var(--w-fs-base);
+}
+
 @media (width <= 1280px) {
   .cols {
     grid-template-columns: 218px minmax(0, 1fr) 304px;

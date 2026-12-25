@@ -51,6 +51,8 @@ pub mod audit;
 pub mod build;
 /// 「套餐管理」（b05 Task 10）。同一套纪律：只读，写入口在数据层（Task 14 接界面）
 pub mod bundles;
+/// 「校准路径」正式应用与历史：草稿 → 正式档表 `calibration_models.toml` → OTA 副本；台账与 git 回看
+pub mod calib_apply;
 /// 「校准路径」草稿（`presets/calib-strokes.toml`）：按盘存线条与走法参数，随仓库走、不进交付链
 pub mod calib_strokes;
 /// 发布账户凭据（第三刀下半）：每平台一份 Token，住**本机凭据文件**（`credentials.json`，
@@ -1070,6 +1072,7 @@ const COMMAND_LABELS: &[(&str, &str)] = &[
     ("wb_set_asset_variant", "切换资产变体"),
     ("wb_set_calibration_identity", "改校准身份"),
     ("wb_tutorials_write", "改图片教程"),
+    ("wb_calib_apply_confirm", "应用校准路径为正式配置"),
     ("wb_set_group", "改资产分组"),
     ("wb_remove_group", "删除资产分组"),
     ("wb_set_param_meta", "改参数定义"),
@@ -7433,6 +7436,7 @@ mod tests {
             "wb_anno_rename",
             "wb_anno_remove",
             "wb_tutorials_write",
+            "wb_calib_apply_confirm",
         ];
 
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/workbench/app");

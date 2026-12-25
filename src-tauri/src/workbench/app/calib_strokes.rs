@@ -7,6 +7,10 @@
 //!
 //! 这一页不参与参数草稿 / 结构事务栈：页头「保存改动」由 `CalibPathPage` 自己登记
 //! （`usePageActions`），一次保存 = 整份文档替换；文件不存在不是错误（返回空盘表 + 默认参数）。
+//!
+//! ★ 2026-12-25：这里**只管草稿层**。草稿要变成后处理真正读取的正式配置，必须另走
+//! [`super::calib_apply`] 的「应用为正式配置」事务（校验 → 差异 → 确认），本模块任何写都
+//! 不碰 `presets/calibration_models.toml` 与 OTA 副本。
 
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -21,7 +25,7 @@ pub const CALIB_STROKES_FILE: &str = "calib-strokes.toml";
 
 const HEADER: &str = "# 校准路径草稿（工作台「校准路径」页保存；按盘存线条与走法参数，不进交付链）\n# 坐标 STL 原始 mm（相对模型左下角）\n\n";
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct CalibStroke {
     pub x1: f64,
@@ -207,5 +211,54 @@ mod tests {
 
     fn stamp(d: &CalibStrokesDoc) -> String {
         format!("{:?}", (d.opt.order.as_str(), &d.boards))
+    }
+
+    /// **草稿保存永远不碰正式配置与 OTA 副本**：草稿层允许随便试错，
+    /// 正式档表只能经 `calib_apply` 的「应用为正式配置」事务改写。
+    #[test]
+    fn draft_write_never_touches_formal_or_ota() {
+        use crate::workbench::domain::testkit::Fixture;
+        use crate::workbench::store::Store;
+
+        let store_dir = tempfile::tempdir().unwrap();
+        let store = Store::at(store_dir.path());
+        store.bootstrap().unwrap();
+        let (_fx_dir, presets) = Fixture::load().into_parts();
+        let root = presets.root().to_path_buf();
+        let formal_before = b"# formal must not move\n".to_vec();
+        let ota_before = b"# ota must not move\n".to_vec();
+        crate::fsx::atomic::atomic_write(&root.join("calibration_models.toml"), &formal_before)
+            .unwrap();
+        crate::fsx::atomic::atomic_write(
+            &root.join("assets/calibration/calibration_models.toml"),
+            &ota_before,
+        )
+        .unwrap();
+
+        let mut ctx = Ctx::with(presets, store).unwrap();
+        let doc = CalibStrokesDoc {
+            opt: default_opt(),
+            boards: vec![CalibBoardDoc {
+                key: "calibration-combined::校准模型-Precise EASE1.stl".to_owned(),
+                strokes: vec![CalibStroke {
+                    x1: 10.0,
+                    y1: 12.9,
+                    x2: 19.0,
+                    y2: 12.9,
+                }],
+            }],
+        };
+        write_in(&mut ctx, doc).unwrap();
+        assert!(root.join(CALIB_STROKES_FILE).is_file(), "草稿文件应写出来");
+        assert_eq!(
+            std::fs::read(root.join("calibration_models.toml")).unwrap(),
+            formal_before,
+            "保存草稿不许改正式配置"
+        );
+        assert_eq!(
+            std::fs::read(root.join("assets/calibration/calibration_models.toml")).unwrap(),
+            ota_before,
+            "保存草稿不许改 OTA 副本"
+        );
     }
 }

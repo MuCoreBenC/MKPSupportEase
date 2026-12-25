@@ -61,6 +61,174 @@ let MOCK_CALIB_STROKES_STATE: Json = {
   boards: [],
 }
 
+/* 「校准路径」正式应用桩：只记内存里的轻量状态（不是真文件系统） */
+const MOCK_CALIB_EASE1_BOARD = 'calibration-combined::校准模型-Precise EASE1.stl'
+const mockCalibSha = (label: string): string => `${label}${'0'.repeat(64)}`.slice(0, 64)
+const MOCK_CALIB_FORMAL: {
+  sha256: string
+  strokes: Json[]
+  walk: { roundTrip: boolean; rightAngle: boolean; noDwell: boolean; liftZ: number }
+} = {
+  sha256: mockCalibSha('a1'),
+  strokes: [],
+  walk: { roundTrip: true, rightAngle: true, noDwell: true, liftZ: 3 },
+}
+let MOCK_CALIB_OTA_SHA = MOCK_CALIB_FORMAL.sha256
+let MOCK_CALIB_DRAFT_SHA = mockCalibSha('d1')
+const MOCK_CALIB_LEDGER: Json[] = []
+const MOCK_CALIB_VERSIONS = new Map<string, { strokes: Json[]; walk: Json }>()
+MOCK_CALIB_VERSIONS.set(MOCK_CALIB_FORMAL.sha256, {
+  strokes: [],
+  walk: MOCK_CALIB_FORMAL.walk as unknown as Json,
+})
+
+const mockCalibDraftStrokes = (): Json[] => {
+  const boards = (MOCK_CALIB_STROKES_STATE.boards as Json[] | undefined) ?? []
+  const board = boards.find((b) => b.key === MOCK_CALIB_EASE1_BOARD)
+  return ((board?.strokes as Json[] | undefined) ?? []).map((s) => ({ ...s }))
+}
+
+const mockCalibDraftWalk = (): {
+  roundTrip: boolean
+  rightAngle: boolean
+  noDwell: boolean
+  liftZ: number
+} => {
+  const opt = (MOCK_CALIB_STROKES_STATE.opt as Json | undefined) ?? {}
+  return {
+    roundTrip: opt.roundTrip !== false,
+    rightAngle: opt.rightAngle !== false,
+    noDwell: opt.noDwell !== false,
+    liftZ: typeof opt.liftZ === 'number' ? opt.liftZ : 3,
+  }
+}
+
+const mockCalibChanges = (before: Json[], after: Json[]): Json[] => {
+  const out: Json[] = []
+  const n = Math.max(before.length, after.length)
+  for (let i = 0; i < n; i++) {
+    const b = before[i]
+    const a = after[i]
+    const same =
+      b && a
+        ? ['x1', 'y1', 'x2', 'y2'].every((k) => Math.abs(Number(b[k]) - Number(a[k])) < 1e-9)
+        : b === a
+    if (!same) {
+      out.push({
+        index: i,
+        ...(b ? { before: b } : {}),
+        ...(a ? { after: a } : {}),
+      })
+    }
+  }
+  return out
+}
+
+const mockCalibWalkChanges = (
+  before: { roundTrip: boolean; rightAngle: boolean; noDwell: boolean; liftZ: number },
+  after: { roundTrip: boolean; rightAngle: boolean; noDwell: boolean; liftZ: number },
+): Json[] => {
+  const rows: [string, unknown, unknown][] = [
+    ['roundTrip', before.roundTrip, after.roundTrip],
+    ['plungeRightAngle', before.rightAngle, after.rightAngle],
+    ['liftZ', before.liftZ, after.liftZ],
+    ['noDwell', before.noDwell, after.noDwell],
+  ]
+  return rows
+    .filter(([, b, a]) => (typeof b === 'number' ? Math.abs(b - (a as number)) >= 1e-9 : b !== a))
+    .map(([key, b, a]) => ({ key, before: String(b), after: String(a) }))
+}
+
+const mockCalibState = (): Json => {
+  const strokes = mockCalibDraftStrokes()
+  const walk = mockCalibDraftWalk()
+  const changes = mockCalibChanges(MOCK_CALIB_FORMAL.strokes, strokes)
+  const walkChanges = mockCalibWalkChanges(MOCK_CALIB_FORMAL.walk, walk)
+  return {
+    formalPath: 'presets/calibration_models.toml',
+    formalExists: true,
+    formalSha256: MOCK_CALIB_FORMAL.sha256,
+    formalValid: true,
+    formalError: null,
+    formalStrokeCount: MOCK_CALIB_FORMAL.strokes.length,
+    formalMatchesOta: MOCK_CALIB_FORMAL.sha256 === MOCK_CALIB_OTA_SHA,
+    otaPath: 'presets/assets/calibration/calibration_models.toml',
+    otaExists: true,
+    otaSha256: MOCK_CALIB_OTA_SHA,
+    draftPath: 'presets/calib-strokes.toml',
+    draftExists: true,
+    draftSha256: MOCK_CALIB_DRAFT_SHA,
+    draftError: null,
+    draftEase1Exists: true,
+    draftStrokeCount: strokes.length,
+    draftDiffersFromFormal: changes.length > 0 || walkChanges.length > 0,
+    draftChangedStrokeCount: changes.length,
+    draftWalkDiffers: walkChanges.length > 0,
+    mappedBoardKey: MOCK_CALIB_EASE1_BOARD,
+    profileId: 'xy-ease',
+    runtime: {
+      source: 'ota',
+      sha256: MOCK_CALIB_FORMAL.sha256,
+      matchesFormal: true,
+      fallbackReason: null,
+    },
+    delivered: {
+      catalogPath: 'preset-data/production/delivery/catalog.json',
+      expectedSha256: MOCK_CALIB_FORMAL.sha256,
+      matchesFormal: true,
+    },
+    historyCount: MOCK_CALIB_LEDGER.length,
+    canApply: strokes.length > 0,
+    warnings: [],
+  }
+}
+
+const mockCalibPreview = (boardKey: string): Json => {
+  if (boardKey !== MOCK_CALIB_EASE1_BOARD) {
+    throw { code: 'INVALID_ARGUMENT', message: '这块盘不参与后处理，不能应用为正式配置', traceId: 'mock' }
+  }
+  const strokes = mockCalibDraftStrokes()
+  const walk = mockCalibDraftWalk()
+  const changes = mockCalibChanges(MOCK_CALIB_FORMAL.strokes, strokes)
+  const walkChanges = mockCalibWalkChanges(MOCK_CALIB_FORMAL.walk, walk)
+  const candidateSha = mockCalibSha('c' + MOCK_CALIB_DRAFT_SHA.slice(0, 6))
+  const valid = strokes.length > 0 && walk.liftZ > 0
+  return {
+    boardKey,
+    profileId: 'xy-ease',
+    draftPath: 'presets/calib-strokes.toml',
+    draftSha256: MOCK_CALIB_DRAFT_SHA,
+    formalPath: 'presets/calibration_models.toml',
+    formalSha256: MOCK_CALIB_FORMAL.sha256,
+    otaPath: 'presets/assets/calibration/calibration_models.toml',
+    otaSha256: MOCK_CALIB_OTA_SHA,
+    candidateFormalSha256: valid ? candidateSha : null,
+    candidateOtaSha256: valid ? candidateSha : null,
+    strokeCountBefore: MOCK_CALIB_FORMAL.strokes.length,
+    strokeCountAfter: strokes.length,
+    currentStrokes: MOCK_CALIB_FORMAL.strokes,
+    nextStrokes: strokes,
+    currentWalk: MOCK_CALIB_FORMAL.walk,
+    nextWalk: walk,
+    changes,
+    walkChanges,
+    changedStrokeCount: changes.length,
+    valid,
+    validationError: valid ? null : '候选正式档表校验不过（mock：线条为空或抬笔高度不为正）',
+    unchanged: changes.length === 0 && walkChanges.length === 0 && MOCK_CALIB_FORMAL.sha256 === MOCK_CALIB_OTA_SHA,
+    formalMatchesOta: MOCK_CALIB_FORMAL.sha256 === MOCK_CALIB_OTA_SHA,
+    runtime: { source: 'ota', sha256: MOCK_CALIB_FORMAL.sha256, matchesFormal: true, fallbackReason: null },
+    runtimeMatchesCandidate: candidateSha === MOCK_CALIB_FORMAL.sha256,
+    delivered: {
+      catalogPath: 'preset-data/production/delivery/catalog.json',
+      expectedSha256: MOCK_CALIB_FORMAL.sha256,
+      matchesFormal: true,
+    },
+    deliveredMatchesCandidate: candidateSha === MOCK_CALIB_FORMAL.sha256,
+    warnings: [],
+  }
+}
+
 /* 「图片教程」桩：内存里一份同形夹具（形状 = `TutorialsView`，文字只带中文底稿） */
 let MOCK_TUTORIALS_STATE: Json[] = [
   {
@@ -2628,7 +2796,127 @@ export function installMockBackend() {
       case 'wb_calib_strokes_write': {
         const next = args?.doc
         if (next && typeof next === 'object') MOCK_CALIB_STROKES_STATE = next as Json
+        MOCK_CALIB_DRAFT_SHA = mockCalibSha(`d${Date.now().toString(16)}`)
         return Promise.resolve({ path: 'presets/calib-strokes.toml', doc: MOCK_CALIB_STROKES_STATE })
+      }
+      case 'wb_calib_state':
+        return Promise.resolve(mockCalibState())
+      case 'wb_calib_apply_preview': {
+        try {
+          return Promise.resolve(mockCalibPreview(String(args?.boardKey ?? '')))
+        } catch (e) {
+          return Promise.reject(e)
+        }
+      }
+      case 'wb_calib_apply_confirm': {
+        if (
+          args?.draftSha256 !== MOCK_CALIB_DRAFT_SHA ||
+          args?.formalSha256 !== MOCK_CALIB_FORMAL.sha256
+        ) {
+          return Promise.reject({
+            code: 'SHA_MISMATCH',
+            message: '草稿或正式配置在预演之后变了：请重新预演并确认',
+            traceId: 'mock',
+          })
+        }
+        const preview = mockCalibPreview(String(args?.boardKey ?? '')) as Json
+        if (!preview.valid) {
+          return Promise.reject({
+            code: 'INVALID_ARGUMENT',
+            message: String(preview.validationError ?? '候选正式档表校验不过'),
+            traceId: 'mock',
+          })
+        }
+        if (preview.unchanged) {
+          return Promise.reject({
+            code: 'INVALID_ARGUMENT',
+            message: '草稿与当前正式配置一致，没有需要应用的改动',
+            traceId: 'mock',
+          })
+        }
+        const candidate = String(preview.candidateFormalSha256)
+        const nextStrokes = (preview.nextStrokes as Json[]).map((s) => ({ ...s }))
+        const nextWalk = preview.nextWalk as {
+          roundTrip: boolean
+          rightAngle: boolean
+          noDwell: boolean
+          liftZ: number
+        }
+        const previous = MOCK_CALIB_FORMAL.sha256
+        const appliedAt = new Date().toISOString().slice(0, 19).replace('T', ' ')
+        const record: Json = {
+          appliedAt,
+          source: {
+            draftPath: 'presets/calib-strokes.toml',
+            draftSha256: MOCK_CALIB_DRAFT_SHA,
+            assetId: 'calibration-combined',
+            plate: '校准模型-Precise EASE1.stl',
+            profileId: 'xy-ease',
+          },
+          target: {
+            formalPath: 'presets/calibration_models.toml',
+            previousSha256: previous,
+            sha256: candidate,
+            otaPath: 'presets/assets/calibration/calibration_models.toml',
+            otaSha256: candidate,
+          },
+          strokeCount: nextStrokes.length,
+          changedStrokeCount: (preview.changes as Json[]).length,
+          changes: preview.changes,
+          walkChanges: preview.walkChanges,
+        }
+        MOCK_CALIB_FORMAL.sha256 = candidate
+        MOCK_CALIB_FORMAL.strokes = nextStrokes
+        MOCK_CALIB_FORMAL.walk = nextWalk
+        MOCK_CALIB_OTA_SHA = candidate
+        MOCK_CALIB_LEDGER.push(record)
+        MOCK_CALIB_VERSIONS.set(candidate, { strokes: nextStrokes, walk: nextWalk as unknown as Json })
+        return Promise.resolve({
+          recordIndex: MOCK_CALIB_LEDGER.length - 1,
+          appliedAt,
+          draftSha256: MOCK_CALIB_DRAFT_SHA,
+          previousFormalSha256: previous,
+          formalSha256: candidate,
+          otaSha256: candidate,
+          changes: preview.changes,
+          walkChanges: preview.walkChanges,
+          warnings: [],
+          state: mockCalibState(),
+        })
+      }
+      case 'wb_calib_apply_history': {
+        const entries = MOCK_CALIB_LEDGER.map((record, index) => ({
+          index,
+          isCurrent: (record.target as Json).sha256 === MOCK_CALIB_FORMAL.sha256,
+          inGit: true,
+          gitCommit: 'mock001',
+          record,
+        })).reverse()
+        return Promise.resolve({
+          formalPath: 'presets/calibration_models.toml',
+          currentFormalSha256: MOCK_CALIB_FORMAL.sha256,
+          entries,
+        })
+      }
+      case 'wb_calib_history_version': {
+        const index = Number(args?.index ?? -1)
+        const record = MOCK_CALIB_LEDGER[index] as Json | undefined
+        if (!record) {
+          return Promise.reject({ code: 'NOT_FOUND', message: `应用台账里没有第 ${index} 条记录`, traceId: 'mock' })
+        }
+        const sha = String((record.target as Json).sha256)
+        const ver = MOCK_CALIB_VERSIONS.get(sha)
+        return Promise.resolve({
+          index,
+          formalSha256: sha,
+          found: Boolean(ver),
+          inGit: Boolean(ver),
+          fromWorkingTree: sha === MOCK_CALIB_FORMAL.sha256,
+          gitCommit: ver ? 'mock001' : null,
+          strokes: ver?.strokes ?? [],
+          walk: ver?.walk ?? null,
+          note: ver ? null : '这一版在 git 历史里找不到（mock）',
+        })
       }
       /* 「标注台」的源稿（2026-10-16）。演示后端没有文件系统 ⇒ 存在这一份内存表里，
          行为与后端对齐：读不到就是 `null`（合法）、坏值整次拒绝、落点从资产路径派生 */

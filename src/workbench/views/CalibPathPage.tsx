@@ -17,6 +17,9 @@ import { useResolvedDark } from '../theme'
 import {
   isAppError,
   wb,
+  type CalibApplyResult,
+  type CalibState,
+  type CalibStroke,
   type CalibStrokesDoc,
   type CalibWalkOptDoc,
 } from '../api'
@@ -45,6 +48,9 @@ import {
 } from './calibPath/strokes'
 import CalibTopSvg from './calibPath/CalibTopSvg'
 import CalibPath3D from './calibPath/CalibPath3D'
+import CalibApplyModal from './calibPath/CalibApplyModal'
+import CalibHistoryModal from './calibPath/CalibHistoryModal'
+import { shortSha } from './calibPath/applyDiff'
 
 type View = 'top' | 'iso'
 type RightTab = 'walk' | 'export'
@@ -151,6 +157,31 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
   const optRef = useRef<WalkOpt>(DEFAULT_OPT)
   const [opt, setOptState] = useState<WalkOpt>(DEFAULT_OPT)
   const draftKey = plate ? boardDocKey(assetId, plate.name) : ''
+
+  /* ---------- 正式配置状态 / 应用与历史（只读状态 + 模态框） ---------- */
+  const [calib, setCalib] = useState<CalibState | null>(null)
+  const [calibErr, setCalibErr] = useState<string | null>(null)
+  const [calibNonce, setCalibNonce] = useState(0)
+  const [applyOpen, setApplyOpen] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const refreshCalib = (): void => setCalibNonce((n) => n + 1)
+  useEffect(() => {
+    let alive = true
+    void wb
+      .calibState()
+      .then((s) => {
+        if (!alive) return
+        setCalib(s)
+        setCalibErr(null)
+      })
+      .catch((e: unknown) => {
+        if (!alive) return
+        setCalibErr(isAppError(e) ? e.message : String(e))
+      })
+    return () => {
+      alive = false
+    }
+  }, [tick, calibNonce])
 
   /** 把当前盘的线条并进草稿（用户编辑才走这条，盘切换 / 读盘不走） */
   const syncBoardLines = (next: Stroke[]): void => {
@@ -296,12 +327,13 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
         const doc = cloneDoc(v.doc)
         setBaseline(doc)
         setDraftDoc(cloneDoc(doc))
-        toasts.push(`已写进仓库：${v.path}`)
+        toasts.push(`已保存草稿：${v.path}（还不是正式配置）`)
+        refreshCalib()
       })
       .catch((e: unknown) => {
         const msg = isAppError(e) ? e.message : String(e)
         setDraftErr(msg)
-        toasts.push(`写不进仓库：${msg}`)
+        toasts.push(`草稿保存失败：${msg}`)
       })
       .finally(() => setSaving(false))
   }
@@ -322,15 +354,17 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
   }
 
   usePageActions('calibPath', {
-    dirtyLabel: '有改动没写进仓库',
-    savedLabel: '已写进仓库',
+    dirtyLabel: '草稿有改动没保存',
+    savedLabel: '草稿已保存',
     dirty,
     busy: saving,
-    savingLabel: '写入中…',
+    savingLabel: '保存草稿中…',
     canSave: dirty && !saving,
     canDiscard: dirty && !saving,
-    dirtyTitle: dirty ? `校准路径还有改动没写进仓库（${draftPath}）` : `与仓库里那份一致（${draftPath}）`,
-    saveTitle: `整份写回 ${draftPath}。`,
+    dirtyTitle: dirty
+      ? `校准路径草稿还有改动没保存（${draftPath}）；保存草稿不会改正式配置`
+      : `草稿与仓库里那份一致（${draftPath}）`,
+    saveTitle: `只保存草稿到 ${draftPath}（正式配置要再点「应用为正式配置…」）。`,
     discardTitle: '退回打开时的样子，可撤销。',
     save,
     discard,
@@ -384,6 +418,33 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
     return () => window.clearTimeout(t)
   }, [playing, playIdx, playSteps])
   const playHead = playing && playIdx < playSteps.length ? playSteps[playIdx] : null
+
+  /* 正式配置状态与「应用为正式配置 / 应用历史」的入口条件 */
+  const mappedBoardKey = calib?.mappedBoardKey ?? 'calibration-combined::校准模型-Precise EASE1.stl'
+  const canApplyBoard =
+    draftKey === mappedBoardKey ||
+    (draftKey.startsWith('calibration-combined::') && draftKey.includes('Precise EASE1'))
+  const applyDisabledReason = !calib
+    ? calibErr
+      ? '读不到校准档表状态'
+      : '正在读取校准档表状态…'
+    : !calib.canApply
+      ? (calib.formalError ?? calib.draftError ?? '正式档表或草稿还没准备好')
+      : !canApplyBoard
+        ? '这块盘不参与后处理：只有多合一盘的 Precise EASE1 对应 xy-ease 档'
+        : dirty
+          ? '当前草稿有改动没保存：先点页头「保存改动」保存草稿，再应用为正式配置'
+          : !calib.draftDiffersFromFormal && calib.formalMatchesOta
+            ? '草稿与正式配置一致，没有需要应用的改动'
+            : null
+  const applyable = applyDisabledReason === null
+  const loadDraftFromHistory = (strokes: CalibStroke[]): void => {
+    if (!canApplyBoard) return
+    pushHist()
+    commit(cloneStrokes(strokes))
+    setSel(new Set())
+    toasts.push('已把历史版本载入草稿（还没应用为正式配置）')
+  }
 
   const exportText = useMemo(() => {
     if (!plate) return ''
@@ -987,6 +1048,79 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
         </div>
       )}
 
+      <div className={p.publishBar}>
+        <div className={p.publishInfo}>
+          <span className={p.publishItem} title={draftPath}>
+            <b>草稿</b>
+            {dirty
+              ? '有编辑没保存'
+              : calib?.draftDiffersFromFormal
+                ? `与正式配置不同（改动 ${calib.draftChangedStrokeCount} 条）`
+                : '与正式配置一致'}
+          </span>
+          <span className={p.publishItem} title={calib?.formalPath ?? 'presets/calibration_models.toml'}>
+            <b>正式</b>
+            <code>{shortSha(calib?.formalSha256, 8)}</code>
+          </span>
+          <span
+            className={p.publishItem}
+            title={calib?.otaPath ?? 'presets/assets/calibration/calibration_models.toml'}
+          >
+            <b>OTA</b>
+            {!calib ? '—' : calib.formalMatchesOta ? '一致' : '不一致'}
+          </span>
+          <span className={p.publishItem} title={calib?.runtime.fallbackReason ?? undefined}>
+            <b>运行时</b>
+            {!calib
+              ? '—'
+              : calib.runtime.matchesFormal
+                ? `一致（${calib.runtime.source}）`
+                : `还是旧档表（${calib.runtime.source}）`}
+          </span>
+          <span
+            className={p.publishItem}
+            title={`交付目录：${calib?.delivered.catalogPath ?? 'preset-data/production/delivery/catalog.json'}`}
+          >
+            <b>交付目录</b>
+            {!calib ? '—' : calib.delivered.matchesFormal ? '已刷新' : '待重新生成'}
+          </span>
+        </div>
+        <div className={p.publishActs}>
+          <button
+            className={`${c.btn} ${c.btnSm} ${c.btnPrimary}`}
+            onClick={() => setApplyOpen(true)}
+            disabled={!applyable}
+            title={applyDisabledReason ?? '先看校验与差异，确认后才写正式配置与 OTA 副本'}
+          >
+            应用为正式配置…
+          </button>
+          <button
+            className={`${c.btn} ${c.btnSm}`}
+            onClick={() => setHistoryOpen(true)}
+            title="查看历次正式应用记录与历史运动路径（完整版本在 git）"
+          >
+            应用历史…
+          </button>
+        </div>
+      </div>
+      {calibErr && (
+        <div className={p.errorBox}>
+          <strong>校准档表状态：</strong>
+          <span>{calibErr}</span>
+          <span className={p.spacer} />
+          <button className={`${c.btn} ${c.btnSm}`} onClick={refreshCalib}>
+            重试
+          </button>
+        </div>
+      )}
+      {calib && calib.warnings.length > 0 && (
+        <div className={p.publishWarn}>
+          {calib.warnings.map((w, i) => (
+            <div key={i}>· {w}</div>
+          ))}
+        </div>
+      )}
+
       <div className={p.cols}>
         <aside className={p.side}>
           <div className={p.block}>
@@ -1138,6 +1272,10 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
           <p className={p.hint}>
             点线选中、框选或 Ctrl / Shift 点击多选；改位置用上面的坐标框、微调按钮或方向键（Shift = 0.5
             mm）。要拖线身 / 端点，先点右上角「拖动移动 · 开」。Ctrl+Z 撤销 / Ctrl+Y 重做。
+          </p>
+          <p className={p.hint}>
+            这里改的是草稿（{draftPath}）：页头「保存改动」只保存草稿，后处理不读它。
+            正式生效要走上方「应用为正式配置…」（校验 → 看差异 → 确认）。
           </p>
         </aside>
 
@@ -1325,6 +1463,10 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
                     <span />
                   </div>
                 </div>
+                <p className={p.hint}>
+                  涂胶速度 / 空驶速度 / 首层高 / 胶面 Z 偏移 / 等待秒数 / 线序只影响本页预览与导出；
+                  「应用为正式配置」只写入 线条清单 + 来回 / 直落 / 抬笔高度 / 无等待 四项走法。
+                </p>
               </div>
 
               <div className={p.block}>
@@ -1412,6 +1554,24 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
           )}
         </aside>
       </div>
+
+      {applyOpen && draftKey !== '' && (
+        <CalibApplyModal
+          boardKey={draftKey}
+          onClose={() => setApplyOpen(false)}
+          onApplied={(res: CalibApplyResult) => {
+            setCalib(res.state)
+            setCalibErr(null)
+          }}
+        />
+      )}
+      {historyOpen && (
+        <CalibHistoryModal
+          canLoad={canApplyBoard}
+          onLoadDraft={loadDraftFromHistory}
+          onClose={() => setHistoryOpen(false)}
+        />
+      )}
     </div>
   )
 }

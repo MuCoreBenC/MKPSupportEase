@@ -431,6 +431,74 @@ pub fn resolve(root: Option<&Path>, embedded: &str) -> (Vec<ModelProfile>, Calib
     (pool, facts)
 }
 
+/// **这一趟后处理会实际读取哪一份校准档表**（只读查询，给工作台状态/应用确认提示用）。
+///
+/// 与 [`resolve`] 同一套判据（OTA 最新份逐关校验通过就整份用它，否则随包份），
+/// 但**只读、不写盘**：不触发 `ensure_released`，也不重新装表。工作台据此回答
+/// 「正式配置改了之后，运行时是否已经用上新档表」。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EffectiveTable {
+    /// `bundled` / `ota`
+    pub source: &'static str,
+    pub sha256: String,
+    /// 没能用上 OTA 时的原因（纯出厂态也有，便于提示）
+    pub fallback_reason: Option<String>,
+}
+
+/// 只读读当前已发布目录里的 OTA 档表期望 sha（不补写盘上空位）。
+fn latest_ota_expect_readonly(root: &Path) -> Result<(String, String), String> {
+    let path = super::paths::catalog_file(root);
+    let bytes = std::fs::read(&path).map_err(|e| format!("读不到已发布目录：{e}"))?;
+    let cat =
+        super::Catalog::parse(&bytes).map_err(|e| format!("读不到已发布目录：{}", e.message))?;
+    let file = cat
+        .files
+        .iter()
+        .find(|f| f.kind == kind::CALIBRATION_TABLE)
+        .ok_or_else(|| "目录里没有云端校准档表条目".to_string())?;
+    let sha = file
+        .expected_sha()
+        .ok_or_else(|| "云端校准档表条目没有 sha256 期望值".to_string())?
+        .to_owned();
+    Ok((sha, file.path.clone()))
+}
+
+/// 只读查询「下一次后处理会读取的档表来源与 SHA」。
+///
+/// `root` 与 `resolve` 同口径（本机内部根，`<appDataDir>`）。与 `resolve` 的差别只在于
+/// 失败不写盘（不补目录、不写内容库），因此可以在工作台的读命令里反复调用。
+pub fn effective_table(root: Option<&Path>) -> EffectiveTable {
+    let bundled_sha = sha256_hex(super::EMBEDDED_CALIBRATION_MODELS.as_bytes());
+    let bundled = |reason: Option<String>| EffectiveTable {
+        source: source::BUNDLED,
+        sha256: bundled_sha.clone(),
+        fallback_reason: reason,
+    };
+    /* 调试开关与钩子同源：`dev:noneota` 标记活着时钩子读随包份。 */
+    #[cfg(debug_assertions)]
+    let root = root.filter(|r| {
+        std::env::var(NO_OTA_ENV).ok().as_deref() != Some("1") && !no_ota_marker_live(r)
+    });
+    let Some(root) = root else {
+        return bundled(Some("拿不到本机数据目录".to_string()));
+    };
+    let latest = (|| -> Result<String, String> {
+        let (want, _path) = latest_ota_expect_readonly(root)?;
+        let bytes = super::content::read_bytes(root, &want)
+            .ok_or_else(|| "云端校准档表还没下载或本地缓存缺失".to_string())?;
+        let (_profiles, sha) = parse_ota_bytes(&bytes, &want, "云端校准档表")?;
+        Ok(sha)
+    })();
+    match latest {
+        Ok(sha) => EffectiveTable {
+            source: source::OTA,
+            sha256: sha,
+            fallback_reason: None,
+        },
+        Err(reason) => bundled(Some(reason)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -498,6 +566,33 @@ mod tests {
         assert_eq!(
             bundled.table_tag.as_ref().unwrap().source,
             source::TAG_BUNDLED
+        );
+    }
+
+    /// 只读查询「下一次后处理会用的档表」：与 `resolve` 同一判据，不补盘、不写盘。
+    #[test]
+    fn effective_table_matches_resolve_without_writing() {
+        let root = tempfile::tempdir().unwrap();
+        put_ota(root.path(), ota_raw(25.5).as_bytes());
+        let (_, facts) = resolve(Some(root.path()), embedded_raw());
+        let eff = effective_table(Some(root.path()));
+        assert_eq!(eff.source, facts.source);
+        assert_eq!(eff.sha256, facts.sha256);
+        assert_eq!(eff.fallback_reason, None);
+
+        /* 目录都没有 ⇒ 回退出厂份，且不能顺手补出 catalog.json */
+        let empty = tempfile::tempdir().unwrap();
+        let fallback = effective_table(Some(empty.path()));
+        assert_eq!(fallback.source, source::BUNDLED);
+        assert_eq!(
+            fallback.sha256,
+            sha256_hex(super::super::EMBEDDED_CALIBRATION_MODELS.as_bytes()),
+            "回退份就是随包那份"
+        );
+        assert!(fallback.fallback_reason.is_some());
+        assert!(
+            !crate::runtime::paths::catalog_file(empty.path()).exists(),
+            "只读查询不该写盘补目录"
         );
     }
 

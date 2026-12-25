@@ -2979,6 +2979,166 @@ export interface CalibStrokesView {
   doc: CalibStrokesDoc
 }
 
+/** 正式档表里被后处理消费的走法字段（`workbench::app::calib_apply::WalkFields`） */
+export interface CalibWalkFields {
+  roundTrip: boolean
+  rightAngle: boolean
+  noDwell: boolean
+  liftZ: number
+}
+
+/** 一条线的差异（`Option` 缺省不序列化） */
+export interface CalibStrokeChange {
+  index: number
+  before?: CalibStroke
+  after?: CalibStroke
+}
+
+export interface CalibWalkChange {
+  key: string
+  before: string
+  after: string
+}
+
+export interface CalibApplySource {
+  draftPath: string
+  draftSha256: string
+  assetId: string
+  plate: string
+  profileId: string
+}
+
+export interface CalibApplyTarget {
+  formalPath: string
+  previousSha256?: string
+  sha256: string
+  otaPath: string
+  otaSha256: string
+}
+
+/** 台账里的一次正式应用（只含元数据与变更摘要；完整版本在 git） */
+export interface CalibApplyRecord {
+  appliedAt: string
+  source: CalibApplySource
+  target: CalibApplyTarget
+  strokeCount: number
+  changedStrokeCount: number
+  changes: CalibStrokeChange[]
+  walkChanges: CalibWalkChange[]
+}
+
+export interface CalibRuntimeInfo {
+  source: string
+  sha256: string
+  matchesFormal: boolean
+  fallbackReason: string | null
+}
+
+export interface CalibDeliveredInfo {
+  catalogPath: string
+  expectedSha256: string | null
+  matchesFormal: boolean
+}
+
+export interface CalibState {
+  formalPath: string
+  formalExists: boolean
+  formalSha256: string | null
+  formalValid: boolean
+  formalError: string | null
+  formalStrokeCount: number
+  formalMatchesOta: boolean
+  otaPath: string
+  otaExists: boolean
+  otaSha256: string | null
+  draftPath: string
+  draftExists: boolean
+  draftSha256: string | null
+  draftError: string | null
+  draftEase1Exists: boolean
+  draftStrokeCount: number
+  draftDiffersFromFormal: boolean
+  draftChangedStrokeCount: number
+  draftWalkDiffers: boolean
+  mappedBoardKey: string
+  profileId: string
+  runtime: CalibRuntimeInfo
+  delivered: CalibDeliveredInfo
+  historyCount: number
+  canApply: boolean
+  warnings: string[]
+}
+
+export interface CalibApplyPreview {
+  boardKey: string
+  profileId: string
+  draftPath: string
+  draftSha256: string
+  formalPath: string
+  formalSha256: string
+  otaPath: string
+  otaSha256: string | null
+  candidateFormalSha256: string | null
+  candidateOtaSha256: string | null
+  strokeCountBefore: number
+  strokeCountAfter: number
+  currentStrokes: CalibStroke[]
+  nextStrokes: CalibStroke[]
+  currentWalk: CalibWalkFields
+  nextWalk: CalibWalkFields
+  changes: CalibStrokeChange[]
+  walkChanges: CalibWalkChange[]
+  changedStrokeCount: number
+  valid: boolean
+  validationError: string | null
+  unchanged: boolean
+  formalMatchesOta: boolean
+  runtime: CalibRuntimeInfo
+  runtimeMatchesCandidate: boolean
+  delivered: CalibDeliveredInfo
+  deliveredMatchesCandidate: boolean
+  warnings: string[]
+}
+
+export interface CalibApplyResult {
+  recordIndex: number
+  appliedAt: string
+  draftSha256: string
+  previousFormalSha256: string | null
+  formalSha256: string
+  otaSha256: string
+  changes: CalibStrokeChange[]
+  walkChanges: CalibWalkChange[]
+  warnings: string[]
+  state: CalibState
+}
+
+export interface CalibHistoryEntry {
+  index: number
+  isCurrent: boolean
+  inGit: boolean
+  gitCommit: string | null
+  record: CalibApplyRecord
+}
+
+export interface CalibHistoryView {
+  formalPath: string
+  currentFormalSha256: string | null
+  entries: CalibHistoryEntry[]
+}
+
+export interface CalibHistoryVersion {
+  index: number
+  formalSha256: string
+  found: boolean
+  inGit: boolean
+  fromWorkingTree: boolean
+  gitCommit: string | null
+  strokes: CalibStroke[]
+  walk: CalibWalkFields | null
+  note: string | null
+}
+
 /** `annotation::RenderedShot` —— 「生成预览」烘出来的一张（**没落盘**，只回字节） */
 export interface RenderedShot {
   /** 输入用哪张原图（相对资产根） */
@@ -3715,6 +3875,27 @@ export const wb = {
   /** 「校准路径」草稿：整份替换写回源文件 */
   calibStrokesWrite: (doc: CalibStrokesDoc) =>
     invoke<CalibStrokesView>('wb_calib_strokes_write', { doc }),
+
+  /** 校准档表状态（只读）：草稿 / 正式配置 / OTA 副本 / 运行时 / 交付目录 */
+  calibState: () => invoke<CalibState>('wb_calib_state'),
+
+  /** 「应用为正式配置」预演（只读、零写入）：校验 + 差异 + 一致性提示 */
+  calibApplyPreview: (boardKey: string) =>
+    invoke<CalibApplyPreview>('wb_calib_apply_preview', { boardKey }),
+
+  /**
+   * 确认应用：乐观锁 = 预演时看到的草稿 SHA 与正式 SHA；
+   * 通过后写正式配置 + 同字节 OTA 副本 + 追加台账。
+   */
+  calibApplyConfirm: (boardKey: string, draftSha256: string, formalSha256: string) =>
+    invoke<CalibApplyResult>('wb_calib_apply_confirm', { boardKey, draftSha256, formalSha256 }),
+
+  /** 应用台账列表（只读）：标明是否当前正式配置、是否已进 git */
+  calibApplyHistory: () => invoke<CalibHistoryView>('wb_calib_apply_history'),
+
+  /** 取某条应用记录的正式配置内容（按记录的正式 SHA 先查工作区、再查 git 历史） */
+  calibHistoryVersion: (index: number) =>
+    invoke<CalibHistoryVersion>('wb_calib_history_version', { index }),
 
   /**
    * 「生成预览」—— 按 `displayScale`（**参考显示比例**，同上）烘一张成品图，

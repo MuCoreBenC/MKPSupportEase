@@ -107,7 +107,7 @@ asset = 'calibration-combined'
 footprintW = 129.244
 footprintH = 16.983
 tolerance = 0.5
-datumX = -0.271 # 沿用 zoffset（模型 bbox 左下角起算，图案落在上层板范围内）
+datumX = 0.271 # 沿用 zoffset（模型 bbox 左下角起算，图案落在上层板范围内）
 # ★ 作者要自己改旧模型涂胶上下位置：改这一格 —— 数值增大 = 涂胶整体上移，减小 = 下移（mm）。
 #   涂胶笔画自身在 10×10 格内有 0.417 的内缩（`Z_OFFSET_SING_LINES`），这里填的是格原点。
 datumY = 5
@@ -248,11 +248,17 @@ square = true
 # （与 xy-square-50 的 50.5、xy-square-55 的 55.5 都差 2.5~3，容差 0.5 内不串档）。
 # ★ 2026-12-25 起照第三盘（一次性 Z 偏移校准）在中途插涂胶：
 #   insertBeforeZ = 0.4       先打底板到 0.4，原地插入校准块，画完接着打上层（到 0.8）
-#   strokes                  逐条线条清单（11 横 + 9 竖；坐标相对模型左下角，mm）
+#   strokes                  逐条线条清单（11 横 + 9 竖；坐标相对 **3MF 网格包围盒左下角**，mm，
+#                            与工作台「校准路径」画布同一口径）
+#   datumX/datumY            线条坐标原点到切片实测**挤出**包围盒左下角的基准偏移（mm）：
+#                            模型网格 58.545 × 59.18，打印区 54 × 54 贴网格右上角（左/下多出
+#                            4.545 / 5.18 不打印），切片挤出再内缩半个线宽 0.25 ⇒
+#                            网格原点相对挤出 bbox 左下角 = (−(4.545+0.25), −(5.18+0.25))
+#                            = −4.795 / −5.43。落点 = model_bbox.min + datum + stroke。
 #   胶面 Z = insertBeforeZ(0.4) + toolhead.z_offset − 0.1（所有线同高；笔尖离板面 0.3、压板面 0.1）
 #   涂胶速度 = 用户「涂胶移动速度」toolhead.max_speed（speed_limit × 60）；空驶 = machine.travel_speed
 #   走法：直落（plungeRightAngle）+ 画去再画回（roundTrip）；noDwell 不写 G4 停留
-# 想改线条就把下面的 strokes 逐条改掉（x1/y1 → x2/y2）；认档尺寸别动。
+# 想改线条就把下面的 strokes 逐条改掉（x1/y1 → x2/y2）；认档尺寸与 datum 别乱动。
 [[models]]
 id = 'xy-ease'
 mode = ['Precise', 'Rough']
@@ -267,6 +273,8 @@ noDwell = true
 plungeRightAngle = true
 roundTrip = true
 liftZ = 3.0
+datumX = -4.795
+datumY = -5.43
 strokes = [
     { x1 = 10.0, y1 = 12.9, x2 = 19.0, y2 = 12.9 },
     { x1 = 10.0, y1 = 17.1, x2 = 19.5, y2 = 17.1 },

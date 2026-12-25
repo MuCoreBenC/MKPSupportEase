@@ -170,11 +170,9 @@ pub fn is_portable_install() -> bool {
 /// **外加绿色版那一档**（见 [`portable_root_near`]）：exe 旁边有 `app-data` 就用它。
 ///
 /// 算不出来 / 建不出来 ⇒ `None`：钩子那侧**没有界面也不影响干活**，只是这次没人看进度。
-pub fn internal_root_headless() -> Option<PathBuf> {
+fn internal_root_headless_path() -> Option<PathBuf> {
     if let Some(over) = std::env::var_os(DATA_ROOT_ENV) {
-        let root = PathBuf::from(over);
-        ensure_dirs(&root, &INTERNAL_DIRS).ok()?;
-        return Some(root);
+        return Some(PathBuf::from(over));
     }
     /* 绿色版：与界面的 `appDirectoriesOverride` 走同一个根（端点 / 日志 / 归档都在这里） */
     if let Some(root) = std::env::current_exe()
@@ -182,7 +180,6 @@ pub fn internal_root_headless() -> Option<PathBuf> {
         .as_deref()
         .and_then(portable_root_near)
     {
-        ensure_dirs(&root, &INTERNAL_DIRS).ok()?;
         return Some(root);
     }
     let base = if cfg!(windows) {
@@ -198,9 +195,21 @@ pub fn internal_root_headless() -> Option<PathBuf> {
             None => PathBuf::from(std::env::var_os("HOME")?).join(".local/share"),
         }
     };
-    let root = base.join(APP_IDENTIFIER);
+    Some(base.join(APP_IDENTIFIER))
+}
+
+pub fn internal_root_headless() -> Option<PathBuf> {
+    let root = internal_root_headless_path()?;
     ensure_dirs(&root, &INTERNAL_DIRS).ok()?;
     Some(root)
+}
+
+/// **只读探测**内部根：与 [`internal_root_headless`] 同一套解析，但**不建目录、不落盘**。
+///
+/// 给工作台的状态查询 / 预演用 —— 它们口头上保证「一个字节都不写」，不该顺手建目录。
+/// 目录还不存在时返回 `None`（调用方按「拿不到本机数据目录」降级）。
+pub fn internal_root_existing() -> Option<PathBuf> {
+    internal_root_headless_path().filter(|root| root.is_dir())
 }
 
 pub fn internal_root(app: &AppHandle) -> Result<PathBuf, AppError> {

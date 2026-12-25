@@ -1,0 +1,1701 @@
+//! 「校准路径」正式应用与历史：草稿 → 正式内置配置 → OTA 资产副本。
+//!
+//! # 三层边界（2026-12-25 定）
+//!
+//! | 层 | 文件 | 谁写 | 约束 |
+//! |---|---|---|---|
+//! | ① 草稿 | `presets/calib-strokes.toml` | 工作台「校准路径」页（[`super::calib_strokes`]） | 随便改、可保存/放弃；后处理不读它 |
+//! | ② 正式配置 | `presets/calibration_models.toml` | **只有本模块的「应用为正式配置」事务** | 候选必须过内核档表解析校验；确认前零写入 |
+//! | ③ OTA 资产 | `presets/assets/calibration/calibration_models.toml` | 随正式配置**同字节同步** | 不允许独立编辑；两份必须逐字节一致 |
+//!
+//! 应用台账 `presets/calibration_models.history.toml` 是 append-only 的**轻量元数据**
+//! （时间 / 来源草稿哈希 / 正式前后哈希 / OTA 哈希 / 变更摘要），不囤积每一版的完整坐标；
+//! 旧版本的完整内容由 **git** 保存，历史回看按记录的正式 SHA 去 git 里找对应提交/工作区内容。
+//!
+//! # 为什么预演与确认分开
+//!
+//! 沿用工作台「先生成预览 → 看差异 → 确认才写」的同一套口径（见 `GenerateDiffModal`）：
+//! - `wb_calib_apply_preview` **只读、零写入**；
+//! - `wb_calib_apply_confirm` 重新读盘、重新校验候选，核对预演时的草稿 SHA 与正式 SHA
+//!   （乐观锁：这中间任何一边变了就拒绝并要求重新预演），通过后才把正式配置、OTA 副本、
+//!   台账三份一起写进 real / shadow / base 三处根，任一文件写失败整批回滚。
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use toml_edit::{value as toml_value, DocumentMut};
+
+use crate::error::AppError;
+use crate::fsx::atomic::atomic_write;
+use crate::ipc::traced;
+
+use super::calib_strokes::{CalibStroke, CalibStrokesDoc};
+use super::{with_ctx, with_ctx_mut, Ctx};
+
+pub const FORMAL_FILE: &str = "calibration_models.toml";
+pub const OTA_FILE: &str = "assets/calibration/calibration_models.toml";
+pub const HISTORY_FILE: &str = "calibration_models.history.toml";
+const DRAFT_FILE: &str = super::calib_strokes::CALIB_STROKES_FILE;
+
+/// 与后处理档表 `[[models]] id` 对应的档位。
+pub const PROFILE_ID: &str = "xy-ease";
+/// 唯一能映射到 `xy-ease` 的盘（多合一资产第 4 盘）。
+pub const EASE1_BOARD_KEY: &str = "calibration-combined::校准模型-Precise EASE1.stl";
+
+const FORMAL_DISPLAY: &str = "presets/calibration_models.toml";
+const OTA_DISPLAY: &str = "presets/assets/calibration/calibration_models.toml";
+const HISTORY_DISPLAY: &str = "presets/calibration_models.history.toml";
+const DRAFT_DISPLAY: &str = "presets/calib-strokes.toml";
+const LEDGER_HEADER: &str =
+    "# 校准档表正式应用台账（append-only；只记元数据与变更摘要，完整版本见 git）\n\n";
+
+pub const E_CALIB_APPLY_MAP_001: &str = "E_CALIB_APPLY_MAP_001";
+pub const E_CALIB_APPLY_FORMAL_001: &str = "E_CALIB_APPLY_FORMAL_001";
+pub const E_CALIB_APPLY_DRAFT_001: &str = "E_CALIB_APPLY_DRAFT_001";
+pub const E_CALIB_APPLY_INVALID_001: &str = "E_CALIB_APPLY_INVALID_001";
+pub const E_CALIB_APPLY_STALE_001: &str = "E_CALIB_APPLY_STALE_001";
+pub const E_CALIB_APPLY_NO_CHANGE_001: &str = "E_CALIB_APPLY_NO_CHANGE_001";
+pub const E_CALIB_HISTORY_001: &str = "E_CALIB_HISTORY_001";
+
+/* ---------------- DTO ---------------- */
+
+/// 正式档表里被后处理消费的走法字段（与草稿 `opt` 的映射子集）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WalkFields {
+    pub round_trip: bool,
+    pub right_angle: bool,
+    pub no_dwell: bool,
+    pub lift_z: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct StrokeChange {
+    pub index: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<CalibStroke>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<CalibStroke>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WalkChange {
+    pub key: String,
+    pub before: String,
+    pub after: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ApplySource {
+    pub draft_path: String,
+    pub draft_sha256: String,
+    pub asset_id: String,
+    pub plate: String,
+    pub profile_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ApplyTarget {
+    pub formal_path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_sha256: Option<String>,
+    pub sha256: String,
+    pub ota_path: String,
+    pub ota_sha256: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ApplyRecord {
+    pub applied_at: String,
+    pub source: ApplySource,
+    pub target: ApplyTarget,
+    pub stroke_count: usize,
+    pub changed_stroke_count: usize,
+    #[serde(default)]
+    pub changes: Vec<StrokeChange>,
+    #[serde(default)]
+    pub walk_changes: Vec<WalkChange>,
+}
+
+fn ledger_version() -> u32 {
+    1
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LedgerDoc {
+    #[serde(default = "ledger_version")]
+    schema_version: u32,
+    #[serde(default)]
+    applies: Vec<ApplyRecord>,
+}
+
+impl Default for LedgerDoc {
+    fn default() -> Self {
+        Self {
+            schema_version: ledger_version(),
+            applies: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalibRuntimeInfo {
+    /// `bundled` = 随包内置快照；`ota` = 已下载的云端档表
+    pub source: String,
+    pub sha256: String,
+    /// 当前后处理会读取的档表是否等于当前正式配置
+    pub matches_formal: bool,
+    pub fallback_reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalibDeliveredInfo {
+    pub catalog_path: String,
+    pub expected_sha256: Option<String>,
+    pub matches_formal: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalibState {
+    pub formal_path: String,
+    pub formal_exists: bool,
+    pub formal_sha256: Option<String>,
+    pub formal_valid: bool,
+    pub formal_error: Option<String>,
+    pub formal_stroke_count: usize,
+    pub formal_matches_ota: bool,
+    pub ota_path: String,
+    pub ota_exists: bool,
+    pub ota_sha256: Option<String>,
+    pub draft_path: String,
+    pub draft_exists: bool,
+    pub draft_sha256: Option<String>,
+    pub draft_error: Option<String>,
+    pub draft_ease1_exists: bool,
+    pub draft_stroke_count: usize,
+    /// 草稿里的 ease1 线条/走法是否与当前正式配置不同（允许不同 = 有未应用改动）
+    pub draft_differs_from_formal: bool,
+    pub draft_changed_stroke_count: usize,
+    pub draft_walk_differs: bool,
+    pub mapped_board_key: String,
+    pub profile_id: String,
+    pub runtime: CalibRuntimeInfo,
+    pub delivered: CalibDeliveredInfo,
+    pub history_count: usize,
+    pub can_apply: bool,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalibApplyPreview {
+    pub board_key: String,
+    pub profile_id: String,
+    pub draft_path: String,
+    pub draft_sha256: String,
+    pub formal_path: String,
+    pub formal_sha256: String,
+    pub ota_path: String,
+    pub ota_sha256: Option<String>,
+    pub candidate_formal_sha256: Option<String>,
+    pub candidate_ota_sha256: Option<String>,
+    pub stroke_count_before: usize,
+    pub stroke_count_after: usize,
+    pub current_strokes: Vec<CalibStroke>,
+    pub next_strokes: Vec<CalibStroke>,
+    pub current_walk: WalkFields,
+    pub next_walk: WalkFields,
+    pub changes: Vec<StrokeChange>,
+    pub walk_changes: Vec<WalkChange>,
+    pub changed_stroke_count: usize,
+    pub valid: bool,
+    pub validation_error: Option<String>,
+    pub unchanged: bool,
+    pub formal_matches_ota: bool,
+    pub runtime: CalibRuntimeInfo,
+    pub runtime_matches_candidate: bool,
+    pub delivered: CalibDeliveredInfo,
+    pub delivered_matches_candidate: bool,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalibApplyResult {
+    pub record_index: usize,
+    pub applied_at: String,
+    pub draft_sha256: String,
+    pub previous_formal_sha256: Option<String>,
+    pub formal_sha256: String,
+    pub ota_sha256: String,
+    pub changes: Vec<StrokeChange>,
+    pub walk_changes: Vec<WalkChange>,
+    pub warnings: Vec<String>,
+    pub state: CalibState,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalibHistoryEntry {
+    /// 在台账 `applies` 里的原始下标（载入版本 / 取内容用）
+    pub index: usize,
+    pub is_current: bool,
+    pub in_git: bool,
+    pub git_commit: Option<String>,
+    pub record: ApplyRecord,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalibHistoryView {
+    pub formal_path: String,
+    pub current_formal_sha256: Option<String>,
+    pub entries: Vec<CalibHistoryEntry>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalibHistoryVersion {
+    pub index: usize,
+    pub formal_sha256: String,
+    /// 在 git 或当前工作区里找到了这一版的正式档表内容
+    pub found: bool,
+    /// git 提交历史里存在这份字节
+    pub in_git: bool,
+    /// 内容来自当前工作区的正式档表
+    pub from_working_tree: bool,
+    pub git_commit: Option<String>,
+    pub strokes: Vec<CalibStroke>,
+    pub walk: Option<WalkFields>,
+    pub note: Option<String>,
+}
+
+/* ---------------- 基础工具 ---------------- */
+
+/// 一次应用事务涉及的三处根（真仓库 / 影子树 / 基准快照）。
+struct ApplyEnv<'a> {
+    real: &'a Path,
+    shadow: &'a Path,
+    base: Option<&'a Path>,
+}
+
+fn with_env<T>(
+    ctx: &Ctx,
+    f: impl FnOnce(&ApplyEnv<'_>) -> Result<T, AppError>,
+) -> Result<T, AppError> {
+    let base = crate::workbench::domain::txn::base_root(&ctx.store.root);
+    let env = ApplyEnv {
+        real: &ctx.real_root,
+        shadow: &ctx.shadow_root,
+        base: Some(&base),
+    };
+    f(&env)
+}
+
+fn sha_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn short_sha(s: &str) -> String {
+    s.chars().take(7).collect()
+}
+
+fn read_opt(path: &Path) -> Result<Option<Vec<u8>>, AppError> {
+    match std::fs::read(path) {
+        Ok(b) => Ok(Some(b)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(AppError::io(format!("读不到 {}：{e}", path.display()))),
+    }
+}
+
+#[derive(Debug, Clone)]
+struct RawFile {
+    exists: bool,
+    bytes: Option<Vec<u8>>,
+    sha256: Option<String>,
+    text: Option<String>,
+}
+
+fn read_raw(path: &Path) -> Result<RawFile, AppError> {
+    let bytes = read_opt(path)?;
+    let sha256 = bytes.as_deref().map(sha_hex);
+    let text = match &bytes {
+        Some(b) => Some(String::from_utf8(b.clone()).map_err(|e| {
+            AppError::corrupted(format!("{} 不是 UTF-8 文本：{e}", path.display()))
+        })?),
+        None => None,
+    };
+    Ok(RawFile {
+        exists: bytes.is_some(),
+        bytes,
+        sha256,
+        text,
+    })
+}
+
+fn write_bytes(path: &Path, bytes: &[u8]) -> Result<(), AppError> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| AppError::io(format!("建不了 {}：{e}", parent.display())))?;
+    }
+    atomic_write(path, bytes)
+        .map_err(|e| AppError::io(format!("写不进 {}：{}", path.display(), e.message)))
+}
+
+fn is_mapped_board_key(key: &str) -> bool {
+    key == EASE1_BOARD_KEY
+        || (key.starts_with("calibration-combined::") && key.contains("Precise EASE1"))
+}
+
+fn mapped_board_key_err(key: &str) -> AppError {
+    AppError::invalid_argument(format!(
+        "这块盘（{key}）不参与后处理，不能应用为正式配置：只有多合一资产里的 Precise EASE1 盘对应后处理档位 {PROFILE_ID}"
+    ))
+    .with_message_code(E_CALIB_APPLY_MAP_001)
+}
+
+fn split_board_key(key: &str) -> (String, String) {
+    match key.split_once("::") {
+        Some((a, b)) => (a.to_owned(), b.to_owned()),
+        None => (key.to_owned(), String::new()),
+    }
+}
+
+/* ---------------- 档表解析 / 候选构造 ---------------- */
+
+#[derive(Debug, Clone)]
+struct XyEaseSnapshot {
+    strokes: Vec<CalibStroke>,
+    walk: WalkFields,
+    #[allow(dead_code)]
+    datum_x: f64,
+    #[allow(dead_code)]
+    datum_y: f64,
+}
+
+fn parse_xy_ease_text(text: &str) -> Result<XyEaseSnapshot, String> {
+    let profiles =
+        postprocess::postproc::calib_models::parse(text, "presets/calibration_models.toml")?;
+    let profile = profiles
+        .iter()
+        .find(|p| p.id == PROFILE_ID)
+        .ok_or_else(|| format!("档表里没有 id = '{PROFILE_ID}' 这一档"))?;
+    let pattern = profile
+        .pattern
+        .as_ref()
+        .ok_or_else(|| format!("档 '{PROFILE_ID}' 缺 [models.pattern]"))?;
+    Ok(XyEaseSnapshot {
+        strokes: pattern
+            .strokes
+            .iter()
+            .map(|s| CalibStroke {
+                x1: s.x1,
+                y1: s.y1,
+                x2: s.x2,
+                y2: s.y2,
+            })
+            .collect(),
+        walk: WalkFields {
+            round_trip: pattern.round_trip,
+            right_angle: pattern.plunge_right_angle,
+            no_dwell: profile.no_dwell,
+            lift_z: pattern.lift_z,
+        },
+        datum_x: pattern.datum_x,
+        datum_y: pattern.datum_y,
+    })
+}
+
+fn parse_draft(raw: &RawFile) -> Result<Option<CalibStrokesDoc>, String> {
+    let Some(text) = &raw.text else {
+        return Ok(None);
+    };
+    toml_edit::de::from_str::<CalibStrokesDoc>(text)
+        .map(Some)
+        .map_err(|e| format!("草稿解析失败：{e}"))
+}
+
+fn draft_walk(doc: &CalibStrokesDoc) -> WalkFields {
+    WalkFields {
+        round_trip: doc.opt.round_trip,
+        right_angle: doc.opt.right_angle,
+        no_dwell: doc.opt.no_dwell,
+        lift_z: doc.opt.lift_z,
+    }
+}
+
+fn fmt_toml_f64(v: f64) -> String {
+    if v.is_nan() {
+        return "nan".to_owned();
+    }
+    if v.is_infinite() {
+        return if v.is_sign_positive() {
+            "inf".to_owned()
+        } else {
+            "-inf".to_owned()
+        };
+    }
+    let s = format!("{v}");
+    if s.contains('.') || s.contains('e') || s.contains('E') {
+        s
+    } else {
+        format!("{s}.0")
+    }
+}
+
+/// 在正式档表原文上只改 `xy-ease` 的走法字段与 `strokes`，其它档位、注释与排版保持不变。
+fn build_candidate_text(
+    formal_text: &str,
+    strokes: &[CalibStroke],
+    walk: &WalkFields,
+) -> Result<String, AppError> {
+    let mut doc: DocumentMut = formal_text.parse().map_err(|e| {
+        AppError::corrupted(format!("正式档表解析失败：{e}"))
+            .with_message_code(E_CALIB_APPLY_FORMAL_001)
+    })?;
+    let models = doc
+        .get_mut("models")
+        .and_then(|i| i.as_array_of_tables_mut())
+        .ok_or_else(|| {
+            AppError::corrupted("正式档表里没有 [[models]] 列表")
+                .with_message_code(E_CALIB_APPLY_FORMAL_001)
+        })?;
+    let table = models
+        .iter_mut()
+        .find(|t| {
+            t.get("id")
+                .and_then(|i| i.as_value())
+                .and_then(|v| v.as_str())
+                == Some(PROFILE_ID)
+        })
+        .ok_or_else(|| {
+            AppError::not_found(format!("正式档表里找不到档 '{PROFILE_ID}'"))
+                .with_message_code(E_CALIB_APPLY_FORMAL_001)
+        })?;
+
+    table["noDwell"] = toml_value(walk.no_dwell);
+    let pattern = table
+        .get_mut("pattern")
+        .and_then(|i| i.as_table_mut())
+        .ok_or_else(|| {
+            AppError::corrupted(format!("档 '{PROFILE_ID}' 缺 [models.pattern]"))
+                .with_message_code(E_CALIB_APPLY_FORMAL_001)
+        })?;
+    pattern["roundTrip"] = toml_value(walk.round_trip);
+    pattern["plungeRightAngle"] = toml_value(walk.right_angle);
+    pattern["liftZ"] = toml_value(walk.lift_z);
+
+    let mut body = String::new();
+    for s in strokes {
+        body.push_str(&format!(
+            "    {{ x1 = {}, y1 = {}, x2 = {}, y2 = {} }},\n",
+            fmt_toml_f64(s.x1),
+            fmt_toml_f64(s.y1),
+            fmt_toml_f64(s.x2),
+            fmt_toml_f64(s.y2),
+        ));
+    }
+    /* 解析一段独立的数组声明再取值：保留 toml_edit 的原始排版（每条一行） */
+    let snippet = format!("strokes = [\n{body}]\n");
+    let mini: DocumentMut = snippet
+        .parse()
+        .map_err(|e| AppError::invalid_argument(format!("线条清单写法不合法：{e}")))?;
+    let arr = mini
+        .get("strokes")
+        .cloned()
+        .ok_or_else(|| AppError::internal("构造线条清单失败：缺 strokes 键"))?;
+    pattern["strokes"] = arr;
+    Ok(doc.to_string())
+}
+
+fn same_stroke(a: &CalibStroke, b: &CalibStroke) -> bool {
+    (a.x1 - b.x1).abs() < 1e-9
+        && (a.y1 - b.y1).abs() < 1e-9
+        && (a.x2 - b.x2).abs() < 1e-9
+        && (a.y2 - b.y2).abs() < 1e-9
+}
+
+fn stroke_changes(before: &[CalibStroke], after: &[CalibStroke]) -> Vec<StrokeChange> {
+    let n = before.len().max(after.len());
+    let mut out = Vec::new();
+    for i in 0..n {
+        let b = before.get(i);
+        let a = after.get(i);
+        let same = match (b, a) {
+            (Some(x), Some(y)) => same_stroke(x, y),
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
+            out.push(StrokeChange {
+                index: i,
+                before: b.cloned(),
+                after: a.cloned(),
+            });
+        }
+    }
+    out
+}
+
+fn walk_changes(before: &WalkFields, after: &WalkFields) -> Vec<WalkChange> {
+    let mut out = Vec::new();
+    if before.round_trip != after.round_trip {
+        out.push(WalkChange {
+            key: "roundTrip".to_owned(),
+            before: before.round_trip.to_string(),
+            after: after.round_trip.to_string(),
+        });
+    }
+    if before.right_angle != after.right_angle {
+        out.push(WalkChange {
+            key: "plungeRightAngle".to_owned(),
+            before: before.right_angle.to_string(),
+            after: after.right_angle.to_string(),
+        });
+    }
+    if (before.lift_z - after.lift_z).abs() >= 1e-9 {
+        out.push(WalkChange {
+            key: "liftZ".to_owned(),
+            before: before.lift_z.to_string(),
+            after: after.lift_z.to_string(),
+        });
+    }
+    if before.no_dwell != after.no_dwell {
+        out.push(WalkChange {
+            key: "noDwell".to_owned(),
+            before: before.no_dwell.to_string(),
+            after: after.no_dwell.to_string(),
+        });
+    }
+    out
+}
+
+/* ---------------- 台账 ---------------- */
+
+fn ledger_path(real: &Path) -> PathBuf {
+    real.join(HISTORY_FILE)
+}
+
+fn read_ledger_at(real: &Path) -> Result<LedgerDoc, AppError> {
+    let Some(bytes) = read_opt(&ledger_path(real))? else {
+        return Ok(LedgerDoc::default());
+    };
+    let text = String::from_utf8(bytes).map_err(|e| {
+        AppError::corrupted(format!("{HISTORY_DISPLAY} 不是 UTF-8 文本：{e}"))
+            .with_message_code(E_CALIB_HISTORY_001)
+    })?;
+    let doc = toml_edit::de::from_str::<LedgerDoc>(&text).map_err(|e| {
+        AppError::corrupted(format!("{HISTORY_DISPLAY} 解析失败：{e}"))
+            .with_message_code(E_CALIB_HISTORY_001)
+    })?;
+    if doc.schema_version > ledger_version() {
+        return Err(AppError::not_supported(format!(
+            "{HISTORY_DISPLAY} 的 versions 更新，这个版本读不了"
+        ))
+        .with_message_code(E_CALIB_HISTORY_001));
+    }
+    Ok(doc)
+}
+
+fn render_ledger(ledger: &LedgerDoc) -> Result<String, AppError> {
+    let body = toml_edit::ser::to_string_pretty(ledger)
+        .map_err(|e| AppError::internal(format!("应用台账序列化失败：{e}")))?;
+    Ok(format!("{LEDGER_HEADER}{body}"))
+}
+
+/* ---------------- 运行时 / 交付一致性信息 ---------------- */
+
+fn runtime_info(formal_sha: Option<&str>) -> CalibRuntimeInfo {
+    let root = crate::fsx::paths::internal_root_existing();
+    let eff = crate::runtime::calib_table::effective_table(root.as_deref());
+    CalibRuntimeInfo {
+        source: eff.source.to_owned(),
+        sha256: eff.sha256.clone(),
+        matches_formal: formal_sha.is_some_and(|s| s.eq_ignore_ascii_case(&eff.sha256)),
+        fallback_reason: eff.fallback_reason,
+    }
+}
+
+fn delivered_info(real: &Path, formal_sha: Option<&str>) -> CalibDeliveredInfo {
+    let repo = real.parent().unwrap_or(real);
+    let rel = format!("{}/catalog.json", crate::workbench::paths::DELIVERY_DIR_REL);
+    let expected = std::fs::read(repo.join(&rel))
+        .ok()
+        .and_then(|bytes| crate::runtime::Catalog::parse(&bytes).ok())
+        .and_then(|cat| {
+            cat.files
+                .into_iter()
+                .find(|f| f.kind == crate::runtime::catalog::kind::CALIBRATION_TABLE)
+        })
+        .and_then(|f| f.expected_sha().map(str::to_owned));
+    let matches_formal = match (&expected, formal_sha) {
+        (Some(e), Some(f)) => e.eq_ignore_ascii_case(f),
+        _ => false,
+    };
+    CalibDeliveredInfo {
+        catalog_path: rel,
+        expected_sha256: expected,
+        matches_formal,
+    }
+}
+
+fn build_warnings(
+    formal_sha: Option<&str>,
+    target_sha: Option<&str>,
+    formal_matches_ota: bool,
+    ota_exists: bool,
+    runtime: &CalibRuntimeInfo,
+    delivered: &CalibDeliveredInfo,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    let Some(fs) = formal_sha else {
+        return out;
+    };
+    if !formal_matches_ota {
+        out.push(if ota_exists {
+            "正式档表与 OTA 资产副本当前不一致（两份必须逐字节一致）；应用为正式配置后会把两份一起改写成同一份。"
+                .to_owned()
+        } else {
+            "OTA 资产副本还没同步到正式档表；应用为正式配置后会一起写出同字节的副本。".to_owned()
+        });
+    }
+    let Some(target) = target_sha else {
+        return out;
+    };
+    let target_is_formal = target.eq_ignore_ascii_case(fs);
+    if !runtime.sha256.eq_ignore_ascii_case(target) {
+        out.push(format!(
+            "后处理当前会读取的校准档表（{} · {}…）还不是{}：需要重新生成交付并让客户端取到新 OTA（开发时可用 dev:noneota 或重编），否则后处理仍按旧线条落点。",
+            runtime.source,
+            short_sha(&runtime.sha256),
+            if target_is_formal {
+                "这份正式配置"
+            } else {
+                "刚应用的版本"
+            }
+        ));
+    }
+    if !delivered
+        .expected_sha256
+        .as_deref()
+        .is_some_and(|e| e.eq_ignore_ascii_case(target))
+    {
+        out.push(
+            "交付目录里的校准档表条目还没刷新到这份内容：重新生成交付后客户端才能取到新档表。"
+                .to_owned(),
+        );
+    }
+    out
+}
+
+/* ---------------- 状态 ---------------- */
+
+fn state_at(env: &ApplyEnv<'_>) -> Result<CalibState, AppError> {
+    let formal = read_raw(&env.real.join(FORMAL_FILE))?;
+    let ota = read_raw(&env.real.join(OTA_FILE))?;
+    let draft = read_raw(&env.real.join(DRAFT_FILE))?;
+
+    let parsed = formal.text.as_deref().map(parse_xy_ease_text);
+    let (formal_valid, formal_error, formal_strokes, formal_walk) = match parsed {
+        Some(Ok(x)) => (true, None, Some(x.strokes), Some(x.walk)),
+        Some(Err(e)) => (false, Some(e), None, None),
+        None => (false, Some("正式档表不存在".to_owned()), None, None),
+    };
+
+    let (draft_error, draft_doc) = match parse_draft(&draft) {
+        Ok(d) => (None, d),
+        Err(e) => (Some(e), None),
+    };
+    let draft_board = draft_doc
+        .as_ref()
+        .and_then(|d| d.boards.iter().find(|b| is_mapped_board_key(&b.key)));
+    let draft_strokes = draft_board.map(|b| b.strokes.clone());
+    let draft_walk_fields = draft_doc.as_ref().map(draft_walk);
+
+    let (draft_differs, changed_count, walk_differs) = match (
+        &draft_strokes,
+        &draft_walk_fields,
+        &formal_strokes,
+        &formal_walk,
+    ) {
+        (Some(ds), Some(dw), Some(fs), Some(fw)) => {
+            let ch = stroke_changes(fs, ds);
+            let wc = walk_changes(fw, dw);
+            (!ch.is_empty() || !wc.is_empty(), ch.len(), !wc.is_empty())
+        }
+        (Some(_), _, _, _) => (true, 0, true),
+        _ => (false, 0, false),
+    };
+
+    let formal_matches_ota =
+        formal.bytes.is_some() && ota.bytes.is_some() && formal.bytes == ota.bytes;
+    let formal_sha = formal.sha256.clone();
+    let runtime = runtime_info(formal_sha.as_deref());
+    let delivered = delivered_info(env.real, formal_sha.as_deref());
+    let warnings = build_warnings(
+        formal_sha.as_deref(),
+        formal_sha.as_deref(),
+        formal_matches_ota,
+        ota.exists,
+        &runtime,
+        &delivered,
+    );
+    let history_count = read_ledger_at(env.real)
+        .map(|l| l.applies.len())
+        .unwrap_or(0);
+    let draft_ease1_exists = draft_board.is_some();
+
+    Ok(CalibState {
+        formal_path: FORMAL_DISPLAY.to_owned(),
+        formal_exists: formal.exists,
+        formal_sha256: formal_sha,
+        formal_valid,
+        formal_error,
+        formal_stroke_count: formal_strokes.as_ref().map(|s| s.len()).unwrap_or(0),
+        formal_matches_ota,
+        ota_path: OTA_DISPLAY.to_owned(),
+        ota_exists: ota.exists,
+        ota_sha256: ota.sha256.clone(),
+        draft_path: DRAFT_DISPLAY.to_owned(),
+        draft_exists: draft.exists,
+        draft_sha256: draft.sha256.clone(),
+        draft_error,
+        draft_ease1_exists,
+        draft_stroke_count: draft_strokes.as_ref().map(|s| s.len()).unwrap_or(0),
+        draft_differs_from_formal: draft_differs,
+        draft_changed_stroke_count: changed_count,
+        draft_walk_differs: walk_differs,
+        mapped_board_key: EASE1_BOARD_KEY.to_owned(),
+        profile_id: PROFILE_ID.to_owned(),
+        runtime,
+        delivered,
+        history_count,
+        can_apply: draft.exists && draft_ease1_exists && formal.exists && formal_valid,
+        warnings,
+    })
+}
+
+/* ---------------- 预演 ---------------- */
+
+#[derive(Debug, Clone)]
+struct Prepared {
+    formal_sha256: String,
+    formal_matches_ota: bool,
+    ota_exists: bool,
+    ota_sha256: Option<String>,
+    draft_sha256: String,
+    current_strokes: Vec<CalibStroke>,
+    current_walk: WalkFields,
+    next_strokes: Vec<CalibStroke>,
+    next_walk: WalkFields,
+    candidate_text: Option<String>,
+    candidate_sha256: Option<String>,
+    valid: bool,
+    validation_error: Option<String>,
+    changes: Vec<StrokeChange>,
+    walk_changes: Vec<WalkChange>,
+    unchanged: bool,
+}
+
+fn prepare_at(env: &ApplyEnv<'_>, board_key: &str) -> Result<Prepared, AppError> {
+    if !is_mapped_board_key(board_key) {
+        return Err(mapped_board_key_err(board_key));
+    }
+    let formal = read_raw(&env.real.join(FORMAL_FILE))?;
+    let Some(formal_text) = formal.text.clone() else {
+        return Err(
+            AppError::not_found(format!("读不到正式档表 {FORMAL_DISPLAY}"))
+                .with_message_code(E_CALIB_APPLY_FORMAL_001),
+        );
+    };
+    let formal_sha256 = formal.sha256.clone().unwrap_or_default();
+    let current = parse_xy_ease_text(&formal_text).map_err(|e| {
+        AppError::corrupted(format!("正式档表校验不过：{e}"))
+            .with_message_code(E_CALIB_APPLY_FORMAL_001)
+    })?;
+
+    let draft = read_raw(&env.real.join(DRAFT_FILE))?;
+    let Some(draft_sha256) = draft.sha256.clone() else {
+        return Err(AppError::not_found(
+            "草稿 presets/calib-strokes.toml 不存在，先在「校准路径」页保存草稿",
+        )
+        .with_message_code(E_CALIB_APPLY_DRAFT_001));
+    };
+    let doc = parse_draft(&draft)
+        .map_err(|e| AppError::corrupted(e).with_message_code(E_CALIB_APPLY_DRAFT_001))?
+        .ok_or_else(|| {
+            AppError::not_found("草稿不存在").with_message_code(E_CALIB_APPLY_DRAFT_001)
+        })?;
+    let board = doc
+        .boards
+        .iter()
+        .find(|b| b.key == board_key)
+        .ok_or_else(|| {
+            AppError::invalid_argument(format!(
+                "草稿里没有这块盘（{board_key}）的线条：先在工作台保存草稿"
+            ))
+            .with_message_code(E_CALIB_APPLY_DRAFT_001)
+        })?;
+    let next_strokes = board.strokes.clone();
+    let next_walk = draft_walk(&doc);
+    let changes = stroke_changes(&current.strokes, &next_strokes);
+    let walk_changes = walk_changes(&current.walk, &next_walk);
+
+    let (candidate_text, candidate_sha256, valid, validation_error) =
+        match build_candidate_text(&formal_text, &next_strokes, &next_walk) {
+            Ok(text) => {
+                let sha = sha_hex(text.as_bytes());
+                match parse_xy_ease_text(&text) {
+                    Ok(_) => (Some(text), Some(sha), true, None),
+                    Err(e) => (
+                        Some(text),
+                        Some(sha),
+                        false,
+                        Some(format!("候选正式档表校验不过：{e}")),
+                    ),
+                }
+            }
+            Err(e) => (None, None, false, Some(e.message)),
+        };
+
+    let ota = read_raw(&env.real.join(OTA_FILE))?;
+    let formal_matches_ota =
+        formal.bytes.is_some() && ota.bytes.is_some() && formal.bytes == ota.bytes;
+    let unchanged = match (&candidate_text, &formal.text, &ota.text) {
+        (Some(c), Some(f), Some(o)) => c == f && c == o,
+        _ => false,
+    };
+    Ok(Prepared {
+        formal_sha256,
+        formal_matches_ota,
+        ota_exists: ota.exists,
+        ota_sha256: ota.sha256,
+        draft_sha256,
+        current_strokes: current.strokes,
+        current_walk: current.walk,
+        next_strokes,
+        next_walk,
+        candidate_text,
+        candidate_sha256,
+        valid,
+        validation_error,
+        changes,
+        walk_changes,
+        unchanged,
+    })
+}
+
+fn preview_at(env: &ApplyEnv<'_>, board_key: &str) -> Result<CalibApplyPreview, AppError> {
+    let p = prepare_at(env, board_key)?;
+    let runtime = runtime_info(Some(&p.formal_sha256));
+    let delivered = delivered_info(env.real, Some(&p.formal_sha256));
+    let runtime_matches_candidate = p
+        .candidate_sha256
+        .as_deref()
+        .is_some_and(|c| runtime.sha256.eq_ignore_ascii_case(c));
+    let delivered_matches_candidate = p.candidate_sha256.as_deref().is_some_and(|c| {
+        delivered
+            .expected_sha256
+            .as_deref()
+            .is_some_and(|e| e.eq_ignore_ascii_case(c))
+    });
+    let warnings = build_warnings(
+        Some(&p.formal_sha256),
+        p.candidate_sha256.as_deref(),
+        p.formal_matches_ota,
+        p.ota_exists,
+        &runtime,
+        &delivered,
+    );
+    let stroke_count_before = p.current_strokes.len();
+    let stroke_count_after = p.next_strokes.len();
+    let changed_stroke_count = p.changes.len();
+    Ok(CalibApplyPreview {
+        board_key: board_key.to_owned(),
+        profile_id: PROFILE_ID.to_owned(),
+        draft_path: DRAFT_DISPLAY.to_owned(),
+        draft_sha256: p.draft_sha256,
+        formal_path: FORMAL_DISPLAY.to_owned(),
+        formal_sha256: p.formal_sha256,
+        ota_path: OTA_DISPLAY.to_owned(),
+        ota_sha256: p.ota_sha256,
+        candidate_formal_sha256: p.candidate_sha256.clone(),
+        candidate_ota_sha256: p.candidate_sha256,
+        stroke_count_before,
+        stroke_count_after,
+        current_strokes: p.current_strokes,
+        next_strokes: p.next_strokes,
+        current_walk: p.current_walk,
+        next_walk: p.next_walk,
+        changes: p.changes,
+        walk_changes: p.walk_changes,
+        changed_stroke_count,
+        valid: p.valid,
+        validation_error: p.validation_error,
+        unchanged: p.unchanged,
+        formal_matches_ota: p.formal_matches_ota,
+        runtime,
+        runtime_matches_candidate,
+        delivered,
+        delivered_matches_candidate,
+        warnings,
+    })
+}
+
+/* ---------------- 确认写入 ---------------- */
+
+fn write_transaction(env: &ApplyEnv<'_>, writes: &[(&str, &[u8])]) -> Result<(), AppError> {
+    let mut plan: Vec<(PathBuf, &[u8])> = Vec::new();
+    for (rel, bytes) in writes {
+        plan.push((env.real.join(rel), *bytes));
+        plan.push((env.shadow.join(rel), *bytes));
+        if let Some(base) = env.base {
+            let target = base.join(rel);
+            if target.parent().is_some_and(Path::exists) {
+                plan.push((target, *bytes));
+            }
+        }
+    }
+    let before: Vec<(PathBuf, Option<Vec<u8>>)> = plan
+        .iter()
+        .map(|(p, _)| (p.clone(), std::fs::read(p).ok()))
+        .collect();
+    for (path, bytes) in &plan {
+        if let Err(e) = write_bytes(path, bytes) {
+            let mut rollback_failed = Vec::new();
+            for (p, old) in before.iter().rev() {
+                let res = match old {
+                    Some(b) => atomic_write(p, b).map_err(|err| err.message),
+                    None => match std::fs::remove_file(p) {
+                        Ok(()) => Ok(()),
+                        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                        Err(err) => Err(err.to_string()),
+                    },
+                };
+                if let Err(msg) = res {
+                    rollback_failed.push(format!("{}: {msg}", p.display()));
+                }
+            }
+            if !rollback_failed.is_empty() {
+                return Err(e.with_detail(format!("回滚也失败：{}", rollback_failed.join("；"))));
+            }
+            return Err(e);
+        }
+    }
+    Ok(())
+}
+
+fn confirm_at(
+    env: &ApplyEnv<'_>,
+    board_key: &str,
+    expected_draft: &str,
+    expected_formal: &str,
+) -> Result<CalibApplyResult, AppError> {
+    let p = prepare_at(env, board_key)?;
+    if !p.draft_sha256.eq_ignore_ascii_case(expected_draft) {
+        return Err(
+            AppError::sha_mismatch("草稿在预演之后变了：请重新预演并确认")
+                .with_message_code(E_CALIB_APPLY_STALE_001),
+        );
+    }
+    if !p.formal_sha256.eq_ignore_ascii_case(expected_formal) {
+        return Err(
+            AppError::sha_mismatch("正式配置在预演之后变了：请重新预演并确认")
+                .with_message_code(E_CALIB_APPLY_STALE_001),
+        );
+    }
+    if !p.valid {
+        let msg = p
+            .validation_error
+            .clone()
+            .unwrap_or_else(|| "候选正式档表校验不过".to_owned());
+        return Err(AppError::invalid_argument(msg).with_message_code(E_CALIB_APPLY_INVALID_001));
+    }
+    if p.unchanged {
+        return Err(
+            AppError::invalid_argument("草稿与当前正式配置一致，没有需要应用的改动")
+                .with_message_code(E_CALIB_APPLY_NO_CHANGE_001),
+        );
+    }
+    let candidate = p.candidate_text.clone().ok_or_else(|| {
+        AppError::internal("候选正式档表没有生成").with_message_code(E_CALIB_APPLY_INVALID_001)
+    })?;
+    let candidate_sha = p.candidate_sha256.clone().ok_or_else(|| {
+        AppError::internal("候选正式档表没有哈希").with_message_code(E_CALIB_APPLY_INVALID_001)
+    })?;
+
+    let mut ledger = read_ledger_at(env.real)?;
+    let (asset_id, plate) = split_board_key(board_key);
+    let applied_at = crate::runtime::calib_table::now_date_label();
+    let record = ApplyRecord {
+        applied_at: applied_at.clone(),
+        source: ApplySource {
+            draft_path: DRAFT_DISPLAY.to_owned(),
+            draft_sha256: p.draft_sha256.clone(),
+            asset_id,
+            plate,
+            profile_id: PROFILE_ID.to_owned(),
+        },
+        target: ApplyTarget {
+            formal_path: FORMAL_DISPLAY.to_owned(),
+            previous_sha256: Some(p.formal_sha256.clone()),
+            sha256: candidate_sha.clone(),
+            ota_path: OTA_DISPLAY.to_owned(),
+            ota_sha256: candidate_sha.clone(),
+        },
+        stroke_count: p.next_strokes.len(),
+        changed_stroke_count: p.changes.len(),
+        changes: p.changes.clone(),
+        walk_changes: p.walk_changes.clone(),
+    };
+    ledger.applies.push(record);
+    let ledger_bytes = render_ledger(&ledger)?;
+
+    write_transaction(
+        env,
+        &[
+            (FORMAL_FILE, candidate.as_bytes()),
+            (OTA_FILE, candidate.as_bytes()),
+            (HISTORY_FILE, ledger_bytes.as_bytes()),
+        ],
+    )?;
+
+    let record_index = ledger.applies.len() - 1;
+    let state = state_at(env)?;
+    Ok(CalibApplyResult {
+        record_index,
+        applied_at,
+        draft_sha256: p.draft_sha256,
+        previous_formal_sha256: Some(p.formal_sha256),
+        formal_sha256: candidate_sha.clone(),
+        ota_sha256: candidate_sha,
+        changes: p.changes,
+        walk_changes: p.walk_changes,
+        warnings: state.warnings.clone(),
+        state,
+    })
+}
+
+/* ---------------- git 历史 ---------------- */
+
+fn git_context(real: &Path) -> Option<(super::git::Git, String)> {
+    let repo = real.parent()?;
+    let dir = real.file_name()?.to_string_lossy();
+    Some((super::git::Git::open(repo), format!("{dir}/{FORMAL_FILE}")))
+}
+
+/// 正式档表在 git 提交历史里出现过的「内容 SHA → 命中提交（短 SHA）」。
+fn git_sha_map(real: &Path) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    let Some((git, rel)) = git_context(real) else {
+        return map;
+    };
+    let Ok(commits) = git.commits_touching(&rel, 500) else {
+        return map;
+    };
+    for commit in commits {
+        if let Ok(Some(text)) = git.file_at(&commit, &rel) {
+            let sha = sha_hex(text.as_bytes());
+            map.entry(sha).or_insert_with(|| short_sha(&commit));
+        }
+    }
+    map
+}
+
+fn history_at(env: &ApplyEnv<'_>) -> Result<CalibHistoryView, AppError> {
+    let formal = read_raw(&env.real.join(FORMAL_FILE))?;
+    let current_formal_sha256 = formal.sha256.clone();
+    let ledger = read_ledger_at(env.real)?;
+    let git_map = git_sha_map(env.real);
+    let mut entries: Vec<CalibHistoryEntry> = ledger
+        .applies
+        .iter()
+        .enumerate()
+        .map(|(index, record)| {
+            let sha = record.target.sha256.as_str();
+            CalibHistoryEntry {
+                index,
+                is_current: current_formal_sha256
+                    .as_deref()
+                    .is_some_and(|c| c.eq_ignore_ascii_case(sha)),
+                in_git: git_map.contains_key(sha),
+                git_commit: git_map.get(sha).cloned(),
+                record: record.clone(),
+            }
+        })
+        .collect();
+    entries.reverse(); // 最新在前
+    Ok(CalibHistoryView {
+        formal_path: FORMAL_DISPLAY.to_owned(),
+        current_formal_sha256,
+        entries,
+    })
+}
+
+fn history_version_at(env: &ApplyEnv<'_>, index: usize) -> Result<CalibHistoryVersion, AppError> {
+    let ledger = read_ledger_at(env.real)?;
+    let record = ledger.applies.get(index).ok_or_else(|| {
+        AppError::not_found(format!("应用台账里没有第 {index} 条记录"))
+            .with_message_code(E_CALIB_HISTORY_001)
+    })?;
+    let sha = record.target.sha256.clone();
+    let formal = read_raw(&env.real.join(FORMAL_FILE))?;
+
+    let mut from_working_tree = false;
+    let mut text_res: Option<String> = None;
+    if formal
+        .sha256
+        .as_deref()
+        .is_some_and(|s| s.eq_ignore_ascii_case(&sha))
+    {
+        text_res = formal.text.clone();
+        from_working_tree = text_res.is_some();
+    }
+
+    let mut in_git = false;
+    let mut git_commit = None;
+    if let Some((git, rel)) = git_context(env.real) {
+        if let Ok(commits) = git.commits_touching(&rel, 500) {
+            for commit in commits {
+                if let Ok(Some(text)) = git.file_at(&commit, &rel) {
+                    if sha_hex(text.as_bytes()).eq_ignore_ascii_case(&sha) {
+                        in_git = true;
+                        git_commit = Some(short_sha(&commit));
+                        if text_res.is_none() {
+                            text_res = Some(text);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    match text_res {
+        Some(text) => {
+            let snap = parse_xy_ease_text(&text).map_err(|e| {
+                AppError::corrupted(format!("这一版的正式档表解析失败：{e}"))
+                    .with_message_code(E_CALIB_HISTORY_001)
+            })?;
+            let note = if !in_git {
+                Some("这一版还没进 git（当前工作区里能读到）；提交后会进入版本历史。".to_owned())
+            } else if from_working_tree {
+                Some("这一版就是当前正式配置。".to_owned())
+            } else {
+                None
+            };
+            Ok(CalibHistoryVersion {
+                index,
+                formal_sha256: sha,
+                found: true,
+                in_git,
+                from_working_tree,
+                git_commit,
+                strokes: snap.strokes,
+                walk: Some(snap.walk),
+                note,
+            })
+        }
+        None => Ok(CalibHistoryVersion {
+            index,
+            formal_sha256: sha,
+            found: false,
+            in_git: false,
+            from_working_tree: false,
+            git_commit: None,
+            strokes: Vec::new(),
+            walk: None,
+            note: Some("这一版在 git 历史里找不到（可能尚未提交过），无法回看或载入".to_owned()),
+        }),
+    }
+}
+
+/* ---------------- IPC 命令 ---------------- */
+
+/// 当前校准档表状态（只读、零写入）：草稿 / 正式配置 / OTA 副本 / 运行时 / 交付目录。
+#[tauri::command(async)]
+pub fn wb_calib_state() -> Result<CalibState, AppError> {
+    traced("wb_calib_state", |_| {
+        with_ctx(|ctx| with_env(ctx, state_at))
+    })
+}
+
+/// 「应用为正式配置」预演（只读、零写入）：校验候选 + 结构化差异 + 前后哈希 + 一致性提醒。
+#[tauri::command(async)]
+pub fn wb_calib_apply_preview(board_key: String) -> Result<CalibApplyPreview, AppError> {
+    traced("wb_calib_apply_preview", move |_| {
+        with_ctx(|ctx| with_env(ctx, |env| preview_at(env, &board_key)))
+    })
+}
+
+/// 确认应用到正式配置：乐观锁（草稿 SHA + 正式 SHA）→ 写入正式配置 / OTA 副本 / 台账。
+///
+/// 只允许能映射到 `xy-ease` 的盘；校验不通过、无变化或预演后源变了都拒绝且零写入。
+#[tauri::command]
+pub fn wb_calib_apply_confirm(
+    board_key: String,
+    draft_sha256: String,
+    formal_sha256: String,
+) -> Result<CalibApplyResult, AppError> {
+    traced("wb_calib_apply_confirm", move |_| {
+        with_ctx_mut(|ctx| {
+            with_env(ctx, |env| {
+                confirm_at(env, &board_key, &draft_sha256, &formal_sha256)
+            })
+        })
+    })
+}
+
+/// 应用台账列表（只读）：标明是否当前正式配置、是否已进 git。
+#[tauri::command(async)]
+pub fn wb_calib_apply_history() -> Result<CalibHistoryView, AppError> {
+    traced("wb_calib_apply_history", |_| {
+        with_ctx(|ctx| with_env(ctx, history_at))
+    })
+}
+
+/// 取某一条应用记录的正式配置内容（按记录的 SHA 先看工作区、再查 git 历史）。
+#[tauri::command(async)]
+pub fn wb_calib_history_version(index: usize) -> Result<CalibHistoryVersion, AppError> {
+    traced("wb_calib_history_version", move |_| {
+        with_ctx(|ctx| with_env(ctx, |env| history_version_at(env, index)))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_formal() -> String {
+        r#"# 测试档表
+[[models]]
+id = 'zoffset'
+mode = ['ZOffset']
+footprintW = 119.58
+footprintH = 13.063
+datumX = -0.271
+datumY = 3.255
+squareSpacing = 11.0
+squareCount = 11
+
+[models.centroid]
+dxSign = 1
+dySign = 0
+minRatio = 0.01
+square = false
+
+[[models]]
+id = 'xy-ease'
+mode = ['Precise', 'Rough']
+footprintW = 53.5
+footprintH = 53.5
+insertBeforeZ = 0.4
+noDwell = true
+
+[models.pattern]
+plungeRightAngle = true
+roundTrip = true
+liftZ = 3.0
+datumX = -4.795
+datumY = -5.43
+strokes = [
+    { x1 = 10.0, y1 = 12.9, x2 = 19.0, y2 = 12.9 },
+    { x1 = 20.7, y1 = 10.0, x2 = 20.7, y2 = 20.5 },
+]
+
+[models.centroid]
+dxSign = -1
+dySign = -1
+minRatio = 0.02
+square = true
+"#
+        .to_owned()
+    }
+
+    fn sample_strokes() -> Vec<CalibStroke> {
+        vec![
+            CalibStroke {
+                x1: 10.0,
+                y1: 13.1,
+                x2: 19.0,
+                y2: 13.1,
+            },
+            CalibStroke {
+                x1: 20.7,
+                y1: 10.0,
+                x2: 20.7,
+                y2: 20.5,
+            },
+        ]
+    }
+
+    fn sample_walk() -> WalkFields {
+        WalkFields {
+            round_trip: false,
+            right_angle: true,
+            no_dwell: true,
+            lift_z: 3.5,
+        }
+    }
+
+    #[test]
+    fn candidate_text_rewrites_only_xy_ease_and_keeps_comments() {
+        let candidate =
+            build_candidate_text(&sample_formal(), &sample_strokes(), &sample_walk()).unwrap();
+        let snap = parse_xy_ease_text(&candidate).expect("候选档表应通过内核校验");
+        assert_eq!(snap.strokes.len(), 2);
+        assert_eq!(snap.strokes[0].y1, 13.1);
+        assert!(!snap.walk.round_trip);
+        assert_eq!(snap.walk.lift_z, 3.5);
+        assert_eq!(snap.datum_x, -4.795, "不动的字段保持原值");
+        assert!(candidate.contains("# 测试档表"), "注释保留");
+        assert!(candidate.contains("id = 'zoffset'"), "其它档位保留");
+        assert!(candidate.contains("{ x1 = 10.0, y1 = 13.1, x2 = 19.0, y2 = 13.1 },"));
+    }
+
+    #[test]
+    fn candidate_text_rejects_invalid_walk_or_zero_length_strokes() {
+        let bad_walk = WalkFields {
+            lift_z: 0.0,
+            ..sample_walk()
+        };
+        let text = build_candidate_text(&sample_formal(), &sample_strokes(), &bad_walk).unwrap();
+        let err = parse_xy_ease_text(&text).expect_err("liftZ=0 应校验失败");
+        assert!(err.contains("liftZ"), "{err}");
+
+        let zero = vec![CalibStroke {
+            x1: 10.0,
+            y1: 12.9,
+            x2: 10.0,
+            y2: 12.9,
+        }];
+        let text = build_candidate_text(&sample_formal(), &zero, &sample_walk()).unwrap();
+        let err = parse_xy_ease_text(&text).expect_err("起终点重合应校验失败");
+        assert!(err.contains("起终点重合"), "{err}");
+    }
+
+    #[test]
+    fn diff_lists_changed_added_and_removed_strokes() {
+        let before = vec![
+            CalibStroke {
+                x1: 10.0,
+                y1: 12.9,
+                x2: 19.0,
+                y2: 12.9,
+            },
+            CalibStroke {
+                x1: 20.7,
+                y1: 10.0,
+                x2: 20.7,
+                y2: 20.5,
+            },
+        ];
+        let after = vec![
+            CalibStroke {
+                x1: 10.0,
+                y1: 12.9,
+                x2: 19.0,
+                y2: 12.9,
+            },
+            CalibStroke {
+                x1: 20.7,
+                y1: 10.0,
+                x2: 20.7,
+                y2: 21.0,
+            },
+            CalibStroke {
+                x1: 24.9,
+                y1: 10.0,
+                x2: 24.9,
+                y2: 21.0,
+            },
+        ];
+        let ch = stroke_changes(&before, &after);
+        assert_eq!(ch.len(), 2, "{ch:?}");
+        assert_eq!(ch[0].index, 1);
+        assert_eq!(ch[0].after.as_ref().unwrap().y2, 21.0);
+        assert_eq!(ch[1].index, 2);
+        assert!(ch[1].before.is_none());
+        assert!(ch[1].after.is_some());
+
+        let wc = walk_changes(
+            &WalkFields {
+                round_trip: true,
+                right_angle: true,
+                no_dwell: true,
+                lift_z: 3.0,
+            },
+            &sample_walk(),
+        );
+        assert_eq!(
+            wc.iter().map(|w| w.key.as_str()).collect::<Vec<_>>(),
+            vec!["roundTrip", "liftZ"]
+        );
+    }
+
+    #[test]
+    fn ledger_roundtrip_keeps_metadata_and_diff() {
+        let mut ledger = LedgerDoc::default();
+        ledger.applies.push(ApplyRecord {
+            applied_at: "2026-12-25 14:00:00".to_owned(),
+            source: ApplySource {
+                draft_path: DRAFT_DISPLAY.to_owned(),
+                draft_sha256: "a".repeat(64),
+                asset_id: "calibration-combined".to_owned(),
+                plate: "校准模型-Precise EASE1.stl".to_owned(),
+                profile_id: PROFILE_ID.to_owned(),
+            },
+            target: ApplyTarget {
+                formal_path: FORMAL_DISPLAY.to_owned(),
+                previous_sha256: Some("b".repeat(64)),
+                sha256: "c".repeat(64),
+                ota_path: OTA_DISPLAY.to_owned(),
+                ota_sha256: "c".repeat(64),
+            },
+            stroke_count: 2,
+            changed_stroke_count: 1,
+            changes: vec![StrokeChange {
+                index: 0,
+                before: Some(CalibStroke {
+                    x1: 10.0,
+                    y1: 12.9,
+                    x2: 19.0,
+                    y2: 12.9,
+                }),
+                after: Some(CalibStroke {
+                    x1: 10.0,
+                    y1: 13.1,
+                    x2: 19.0,
+                    y2: 13.1,
+                }),
+            }],
+            walk_changes: vec![WalkChange {
+                key: "liftZ".to_owned(),
+                before: "3.0".to_owned(),
+                after: "3.5".to_owned(),
+            }],
+        });
+        ledger.applies.push(ApplyRecord {
+            applied_at: "2026-12-25 14:05:00".to_owned(),
+            source: ApplySource {
+                draft_path: DRAFT_DISPLAY.to_owned(),
+                draft_sha256: "d".repeat(64),
+                asset_id: "calibration-combined".to_owned(),
+                plate: "校准模型-Precise EASE1.stl".to_owned(),
+                profile_id: PROFILE_ID.to_owned(),
+            },
+            target: ApplyTarget {
+                formal_path: FORMAL_DISPLAY.to_owned(),
+                previous_sha256: Some("c".repeat(64)),
+                sha256: "e".repeat(64),
+                ota_path: OTA_DISPLAY.to_owned(),
+                ota_sha256: "e".repeat(64),
+            },
+            stroke_count: 2,
+            changed_stroke_count: 0,
+            changes: Vec::new(),
+            walk_changes: Vec::new(),
+        });
+        let text = render_ledger(&ledger).expect("台账序列化");
+        let back: LedgerDoc = toml_edit::de::from_str(&text).expect("台账反序列化");
+        assert_eq!(back.schema_version, 1);
+        assert_eq!(back.applies.len(), 2);
+        assert_eq!(back.applies[0].source.draft_sha256, "a".repeat(64));
+        assert_eq!(back.applies[0].changes.len(), 1);
+        assert_eq!(back.applies[1].target.sha256, "e".repeat(64));
+        assert_eq!(
+            back.applies[1].target.previous_sha256.as_deref(),
+            Some("c".repeat(64).as_str())
+        );
+    }
+
+    #[test]
+    fn unmapped_board_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = ApplyEnv {
+            real: dir.path(),
+            shadow: dir.path(),
+            base: None,
+        };
+        let err = prepare_at(&env, "precise-calibration::Precise.stl").expect_err("非映射盘应拒绝");
+        assert_eq!(err.code, crate::error::ErrorCode::InvalidArgument);
+        assert!(err.message.contains("不参与后处理"));
+    }
+
+    fn write_fixture(dir: &Path) -> ApplyEnv<'static> {
+        let _ = write_bytes(&dir.join(FORMAL_FILE), sample_formal().as_bytes());
+        // draft：另一份文件夹结构，使用同一份正式配置的 strokes 但移动一条
+        let mut doc: CalibStrokesDoc =
+            toml_edit::de::from_str(include_str!("../../../../presets/calib-strokes.toml"))
+                .unwrap();
+        let board = doc
+            .boards
+            .iter_mut()
+            .find(|b| b.key == EASE1_BOARD_KEY)
+            .unwrap();
+        board.strokes = vec![
+            CalibStroke {
+                x1: 10.0,
+                y1: 13.1,
+                x2: 19.0,
+                y2: 13.1,
+            },
+            CalibStroke {
+                x1: 20.7,
+                y1: 10.0,
+                x2: 20.7,
+                y2: 20.5,
+            },
+        ];
+        let body = toml_edit::ser::to_string_pretty(&doc).unwrap();
+        let _ = write_bytes(&dir.join(DRAFT_FILE), body.as_bytes());
+        let _ = write_bytes(&dir.join(OTA_FILE), sample_formal().as_bytes());
+        let leaked: &'static Path = Box::leak(dir.to_path_buf().into_boxed_path());
+        ApplyEnv {
+            real: leaked,
+            shadow: leaked,
+            base: None,
+        }
+    }
+
+    #[test]
+    fn preview_is_read_only_and_confirm_writes_formal_ota_and_ledger() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = write_fixture(dir.path());
+        let formal_before = std::fs::read(dir.path().join(FORMAL_FILE)).unwrap();
+        let ota_before = std::fs::read(dir.path().join(OTA_FILE)).unwrap();
+
+        let preview = preview_at(&env, EASE1_BOARD_KEY).expect("预演");
+        assert!(preview.valid, "{:?}", preview.validation_error);
+        assert!(!preview.unchanged);
+        assert_eq!(preview.changes.len(), 1);
+        assert_eq!(
+            std::fs::read(dir.path().join(FORMAL_FILE)).unwrap(),
+            formal_before,
+            "预演一个字节都不写"
+        );
+        assert_eq!(
+            std::fs::read(dir.path().join(OTA_FILE)).unwrap(),
+            ota_before,
+            "预演不碰 OTA 副本"
+        );
+        assert!(!dir.path().join(HISTORY_FILE).exists(), "预演不建台账");
+
+        // 乐观锁：草稿 SHA 不对 → 拒绝且零写入
+        let stale = confirm_at(&env, EASE1_BOARD_KEY, "0000", &preview.formal_sha256)
+            .expect_err("草稿变了应拒绝");
+        assert_eq!(stale.code, crate::error::ErrorCode::ShaMismatch);
+        assert_eq!(
+            std::fs::read(dir.path().join(FORMAL_FILE)).unwrap(),
+            formal_before
+        );
+
+        let result = confirm_at(
+            &env,
+            EASE1_BOARD_KEY,
+            &preview.draft_sha256,
+            &preview.formal_sha256,
+        )
+        .expect("确认应用");
+        let formal_after = std::fs::read(dir.path().join(FORMAL_FILE)).unwrap();
+        let ota_after = std::fs::read(dir.path().join(OTA_FILE)).unwrap();
+        assert_eq!(formal_after, ota_after, "正式配置与 OTA 副本必须逐字节一致");
+        assert_eq!(sha_hex(&formal_after), result.formal_sha256);
+        assert!(dir.path().join(HISTORY_FILE).exists(), "台账落盘");
+        let ledger = read_ledger_at(dir.path()).unwrap();
+        assert_eq!(ledger.applies.len(), 1);
+        assert_eq!(ledger.applies[0].source.draft_sha256, preview.draft_sha256);
+        assert_eq!(
+            ledger.applies[0].target.previous_sha256.as_deref(),
+            Some(preview.formal_sha256.as_str())
+        );
+        assert_eq!(ledger.applies[0].changes.len(), 1);
+
+        // 同内容再应用 → 无变化拒绝
+        let err = confirm_at(
+            &env,
+            EASE1_BOARD_KEY,
+            &preview.draft_sha256,
+            &result.formal_sha256,
+        )
+        .expect_err("无变化应拒绝");
+        assert_eq!(err.code, crate::error::ErrorCode::InvalidArgument);
+        assert!(err.message.contains("没有需要应用的改动"));
+    }
+
+    #[test]
+    fn invalid_draft_never_reaches_formal_or_ota() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = write_fixture(dir.path());
+        // 把草稿里的 liftZ 改成 0（候选档表校验不过）
+        let draft_path = dir.path().join(DRAFT_FILE);
+        let text = std::fs::read_to_string(&draft_path).unwrap();
+        let mut doc: CalibStrokesDoc = toml_edit::de::from_str(&text).unwrap();
+        doc.opt.lift_z = 0.0;
+        let body = toml_edit::ser::to_string_pretty(&doc).unwrap();
+        crate::fsx::atomic::atomic_write(&draft_path, body.as_bytes()).unwrap();
+        let formal_before = std::fs::read(dir.path().join(FORMAL_FILE)).unwrap();
+        let ota_before = std::fs::read(dir.path().join(OTA_FILE)).unwrap();
+
+        let preview = preview_at(&env, EASE1_BOARD_KEY).expect("预演仍返回校验结果");
+        assert!(!preview.valid);
+        assert!(preview
+            .validation_error
+            .as_deref()
+            .unwrap()
+            .contains("liftZ"));
+        let err = confirm_at(
+            &env,
+            EASE1_BOARD_KEY,
+            &preview.draft_sha256,
+            &preview.formal_sha256,
+        )
+        .expect_err("候选校验不过必须拒绝");
+        assert_eq!(err.code, crate::error::ErrorCode::InvalidArgument);
+        assert_eq!(
+            std::fs::read(dir.path().join(FORMAL_FILE)).unwrap(),
+            formal_before
+        );
+        assert_eq!(
+            std::fs::read(dir.path().join(OTA_FILE)).unwrap(),
+            ota_before
+        );
+        assert!(!dir.path().join(HISTORY_FILE).exists());
+    }
+
+    #[test]
+    fn state_reports_draft_vs_formal_and_ota_consistency() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = write_fixture(dir.path());
+        let state = state_at(&env).expect("状态");
+        assert!(state.formal_valid, "{:?}", state.formal_error);
+        assert!(state.formal_matches_ota);
+        assert!(state.draft_ease1_exists);
+        assert_eq!(state.draft_changed_stroke_count, 1);
+        assert!(state.draft_differs_from_formal);
+        assert!(state.can_apply);
+
+        // 正式配置改了 OTA 没跟上 → 状态如实报不一致
+        crate::fsx::atomic::atomic_write(&dir.path().join(OTA_FILE), b"dummy").unwrap();
+        let state = state_at(&env).expect("状态");
+        assert!(!state.formal_matches_ota);
+        assert!(state
+            .warnings
+            .iter()
+            .any(|w| w.contains("OTA 资产副本当前不一致")));
+    }
+}

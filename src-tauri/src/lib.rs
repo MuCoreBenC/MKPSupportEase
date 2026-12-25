@@ -1136,6 +1136,12 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         // 「校准路径」草稿（`presets/calib-strokes.toml`，按盘存线条与走法参数，不进交付链）
         app::calib_strokes::wb_calib_strokes_read,
         app::calib_strokes::wb_calib_strokes_write,
+        // 「校准路径」正式应用与历史（草稿 → 正式档表 → OTA 副本；台账只记元数据，旧版本在 git）
+        app::calib_apply::wb_calib_state,
+        app::calib_apply::wb_calib_apply_preview,
+        app::calib_apply::wb_calib_apply_confirm,
+        app::calib_apply::wb_calib_apply_history,
+        app::calib_apply::wb_calib_history_version,
         // 「标注台」（2026-10-16）：图上那些框的**源稿** —— 与图同层、随仓库走、不进交付目录。
         // 前端只给资产 id，落点由后端从台账派生（读不到 = 还没拖过，合法，不是错误）
         app::annotation::wb_anno_read,

@@ -78,6 +78,19 @@ const assets = Array.isArray(manifest.assets) ? manifest.assets : []
 
 check('manifest 是交付清单', manifest.manifestVersion === 3 && Array.isArray(manifest.assets))
 
+/* 校准档表三层一致性：正式内置配置 ↔ OTA 资产副本必须逐字节一致。
+   工作台草稿 `presets/calib-strokes.toml` 不参与这条检查（允许存在未应用改动）。 */
+const formalCalibPath = join(ROOT, 'presets', 'calibration_models.toml')
+const otaCalibPath = join(ROOT, 'presets', 'assets', 'calibration', 'calibration_models.toml')
+const formalCalib = existsSync(formalCalibPath) ? readFileSync(formalCalibPath) : null
+const otaCalib = existsSync(otaCalibPath) ? readFileSync(otaCalibPath) : null
+check('校准正式配置存在', formalCalib !== null, 'presets/calibration_models.toml')
+check(
+  '校准正式配置与 OTA 资产逐字节一致',
+  formalCalib !== null && otaCalib !== null && formalCalib.equals(otaCalib),
+  'presets/calibration_models.toml ↔ presets/assets/calibration/calibration_models.toml（走工作台「应用为正式配置」同步，不手改副本）',
+)
+
 /* catalog -> manifest 一一对应；每条文件记录与真实字节一致。 */
 check(
   'manifest.assets 与 catalog.files 数量一致',

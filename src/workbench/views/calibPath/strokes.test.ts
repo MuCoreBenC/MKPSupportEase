@@ -19,20 +19,25 @@ import { BOARD_SPECS, defaultLinesFor, matchBoardKey, slotsFor } from './modelSp
 const SIZE = { W: 58.545, H: 59.18 }
 
 describe('modelSpec', () => {
-  it('ease1 默认 11 横 + 11 竖，中间第 6 条零偏移对齐中间齿', () => {
+  it('ease1 默认 11 横 + 9 竖，槽中心与当前 3MF 一致（扇形端点）', () => {
     const lines = defaultLinesFor('ease1')
-    expect(lines).toHaveLength(22)
-    // 横线：x 从 7.55 到 18.25，y 从 12.93 起按 (i-5)*0.2 阶梯递增
+    expect(lines).toHaveLength(20)
+    // 横线：11 根，中心 y=13.93+4i，左端 7.55、右端扇形变化，中间第 6 条零偏移
     expect(lines[0]).toEqual({ x1: 7.55, y1: 12.93, x2: 18.25, y2: 12.93 })
-    expect(lines[5].y1).toBe(33.93) // 中心横齿 33.93（零偏移）
-    expect(lines[10].y1).toBe(54.93)
-    // 竖线：x 从 16.3 起，中间 37.3
-    expect(lines[11]).toEqual({ x1: 16.3, y1: 8.2, x2: 16.3, y2: 19.4 })
-    expect(lines[16].x1).toBe(37.3)
-    expect(lines[21].x1).toBe(58.3)
+    expect(lines[5]).toEqual({ x1: 7.55, y1: 33.93, x2: 20.33, y2: 33.93 })
+    expect(lines[10]).toEqual({ x1: 7.55, y1: 54.93, x2: 18.25, y2: 54.93 })
+    // 竖线：9 根，中心 x=21.3+4i，下端 8.18、上端扇形变化，中间 37.3 零偏移
+    expect(lines[11]).toEqual({ x1: 20.5, y1: 8.18, x2: 20.5, y2: 19.41 })
+    expect(lines[15]).toEqual({ x1: 37.3, y1: 8.18, x2: 37.3, y2: 20.24 })
+    expect(lines[19]).toEqual({ x1: 54.1, y1: 8.18, x2: 54.1, y2: 18.58 })
     // 与槽位基准对照
-    expect(slotsFor('ease1').slotY[0]).toBe(13.93)
-    expect(slotsFor('ease1').slotX[5]).toBe(37.3)
+    const slots = slotsFor('ease1')
+    expect(slots.slotY).toHaveLength(11)
+    expect(slots.slotY[0]).toBe(13.93)
+    expect(slots.slotX).toHaveLength(9)
+    expect(slots.slotX[4]).toBe(37.3)
+    expect(slots.h[5]).toEqual({ y: 33.93, x1: 7.55, x2: 20.33 })
+    expect(slots.v[8]).toEqual({ x: 53.3, y1: 8.18, y2: 18.58 })
   })
 
   it('按盘名认板', () => {
@@ -42,12 +47,13 @@ describe('modelSpec', () => {
     expect(matchBoardKey('校准模型-ZOffset EASE2.stl')).toBeNull()
   })
 
-  it('旧版 oldA 默认线中心 33.31 / 33.93', () => {
+  it('旧版 oldA 默认线仍是 11 横 + 11 竖，中心 33.31 / 33.93', () => {
     const lines = defaultLinesFor('oldA')
     expect(lines).toHaveLength(22)
     expect(lines[5].y1).toBe(33.93)
     expect(lines[16].x1).toBe(33.31)
-    expect(BOARD_SPECS.oldA.hx).toEqual([3.31, 13.31])
+    expect(BOARD_SPECS.oldA.h[0]).toEqual({ y: 13.93, x1: 3.31, x2: 13.31 })
+    expect(BOARD_SPECS.oldA.v[0]).toEqual({ x: 13.31, y1: 3.93, y2: 13.93 })
   })
 })
 
@@ -152,7 +158,7 @@ describe('线序、长度、吸附', () => {
     const slots = slotsFor('ease1')
     const snapped = snapStrokeToSlot({ x1: 7.55, y1: 13.9, x2: 18.25, y2: 13.9 }, slots)
     expect(snapped.y1).toBe(13.93)
-    expect(snapStrokeToSlot({ x1: 0, y1: 0, x2: 0, y2: 5 }, slots).x1).toBe(17.3)
+    expect(snapStrokeToSlot({ x1: 0, y1: 0, x2: 0, y2: 5 }, slots).x1).toBe(21.3)
   })
 
   it('activeKinds：both 两套都画，其它各一种', () => {
