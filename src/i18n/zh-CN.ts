@@ -1550,6 +1550,7 @@ export const zhCN = {
   'report.map.legendTower': '擦料塔',
   'report.map.legendSlicerTower': '切片器擦料塔',
   'report.map.legendBox': '实测包围盒',
+  'report.map.legendCalibStroke': '校准线条',
   'report.map.legendModel': '模型轮廓',
   'report.map.legendOverflow': '超出范围',
   'report.map.legendPen': '笔尖轮廓',

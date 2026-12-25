@@ -310,6 +310,16 @@
   opacity: 0.8;
 }
 
+/* 当时真实跑过的校准空驶描线：亮天蓝、与绿床和灰轮廓分开；
+   non-scaling-stroke 让缩略图与放大层都是清晰 1px（不随 mm 缩放变糊） */
+.calibStrokes line {
+  stroke: #38bdf8;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+  stroke-linecap: round;
+  opacity: 0.9;
+}
+
 /* 判据框：碰撞按这一块算（与塔的真实形状同一个外沿，所以画成虚线压在上面） */
 .towerBox {
   fill: none;
@@ -387,6 +397,12 @@
 .swGuide {
   background: transparent;
   border: 1px dashed var(--text-3);
+}
+
+/* 校准空驶描线（与图上的亮天蓝线同色） */
+.swCalibStroke {
+  background: transparent;
+  border: 1px solid #38bdf8;
 }
 
 .swHit {

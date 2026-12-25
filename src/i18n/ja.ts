@@ -1511,6 +1511,7 @@ export const ja: Record<StringKey, string> = {
   'report.map.legendTower': 'パージタワー',
   'report.map.legendSlicerTower': 'スライサーのパージタワー',
   'report.map.legendBox': '実測の外形寸法',
+  'report.map.legendCalibStroke': 'キャリブレーション線',
   'report.map.legendModel': 'モデルの輪郭',
   'report.map.legendOverflow': '範囲外',
   'report.map.legendPen': 'ペン先の輪郭',

@@ -1369,10 +1369,11 @@ function buildGroups(
     const sha = (m?.sha256 ?? t.sha256) ? (m?.sha256 ?? t.sha256).slice(0, 8) : '—'
     const date = m?.dateLabel ?? null
     const parts = [sourceText]
-    if (m != null && m.isLatest) parts.push(tr('report.calibTable.latest'))
+    /* 最新 / 旧件占同一格：后端读取时已按当前生效的最新档表重判 isLatest
+       （下载了云端新档表后，旧报告命中的那份就写「旧件」而不是「最新」）。 */
+    if (m != null) parts.push(tr(m.isLatest ? 'report.calibTable.latest' : 'report.calibTable.oldMatched'))
     if (date != null) parts.push(date)
     parts.push(sha)
-    if (m != null && !m.isLatest) parts.push(tr('report.calibTable.oldMatched'))
     let line = parts.join(' · ')
     if (t.fallbackReason) {
       line += `（${tr('report.calibTable.fallback', { reason: t.fallbackReason })}）`
@@ -3399,13 +3400,15 @@ export default function PageReport({
                                         (mm.modelBoxes?.length ?? 0) > 0)
                                     const showPlate =
                                       all.length > 0 ||
-                                      (detail.calibration != null && hasGeometry)
+                                      (detail.calibration != null && hasGeometry) ||
+                                      (detail.calibrationStrokes?.length ?? 0) > 0
                                     if (!showPlate) return null
                                     return (
                                       <div className={s.plate}>
                                         <CalibrationPlate
                                           measured={all}
                                           modelMap={mm ?? null}
+                                          strokes={detail.calibrationStrokes ?? null}
                                           machineType={detail.summary.machineType}
                                         />
                                       </div>

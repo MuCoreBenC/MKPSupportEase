@@ -22,6 +22,7 @@ import { fallbackModelBox, shouldShowMeasuredBox } from './plateBox'
 export default function CalibrationPlate({
   measured = [],
   modelMap,
+  strokes = null,
   machineType,
   height = 132,
 }: {
@@ -34,6 +35,8 @@ export default function CalibrationPlate({
   measured?: [number, number, number, number][]
   /** 板上那块可打印区与模型几何（映射基准）；旧记录可能没有 */
   modelMap?: ReportModelMap | null
+  /** 当时真实跑过的校准空驶描线（机器坐标 `[x1,y1,x2,y2]`）；旧记录 / 非校准件为 null */
+  strokes?: [number, number, number, number][] | null
   machineType: string | null
   /** 行内缩略图的高度（px）；放大层不认它 */
   height?: number
@@ -70,6 +73,7 @@ export default function CalibrationPlate({
       noTower
       height={height}
       label={tr('report.calibMap.label')}
+      calibStrokes={strokes}
       /* 轮廓与实测框贴在一起时只留轮廓（见 plateBox.ts）；多块逐块判 */
       boxes={valid
         .filter((m) => shouldShowMeasuredBox(m, outlines))

@@ -185,6 +185,10 @@ pub struct ReportDetail {
     /// **校准档表来源事实**（`detail.calibrationTable`，2026-12-24）：本次生效的
     /// 是出厂份还是 OTA 份、实际 sha256、是否回落及原因。旧记录缺键 ⇒ `None`。
     pub calibration_table: Option<serde_json::Value>,
+    /// **当时真实跑过的校准空驶描线**（2026-12-25，`[x1,y1,x2,y2]` 机器坐标 mm）：
+    /// 从归档的处理后 `<基名>.gcode` 现读现提（校准块是无 E 的 G1 空驶，不进 `modelMap`），
+    /// 报告页叠到同一块热床俯视图上。只有校准件那一趟有 ⇒ 别的记录 `None`。
+    pub calibration_strokes: Option<Vec<[f32; 4]>>,
     /// **上一次后处理（同一预设）的笔偏移 X/Y/Z**（2026-12-24）：只和紧邻的上一次
     /// 后处理记录比较；如果中间换了预设（上一次记录不是这份预设），视为新预设的
     /// 第一次记录 —— 这里就是 `None`，页面不标绿色也不给括号。
@@ -388,8 +392,52 @@ pub fn get_report_detail(app: AppHandle, id: String) -> Result<ReportDetail, App
         })?;
         let summary = summarize(&path, &id, &day);
         let previous = previous_offsets_for(&dir, &id, &meta);
-        Ok(detail_of(summary, &meta, previous))
+        let mut detail = detail_of(summary, &meta, previous);
+        /* 校准件那一趟：从归档的处理后 `<id>.gcode` 现提当时真实跑过的空驶描线（2026-12-25） */
+        if meta
+            .get("detail")
+            .and_then(|d| d.get("calibration"))
+            .is_some()
+        {
+            let gcode = path.with_file_name(format!("{id}.gcode"));
+            detail.calibration_strokes = super::report_calib_strokes::from_gcode_file(&gcode);
+        }
+        /* 「最新」不定格在归档那一刻：云端出了新档表、用户下载后，这份旧报告
+         * 命中的那份就已经不是最新（2026-12-25）。 */
+        let root = crate::fsx::paths::internal_root(&app).ok();
+        let eff = crate::runtime::calib_table::effective_table(root.as_deref());
+        let current_sha = eff.fallback_reason.is_none().then_some(eff.sha256.as_str());
+        if let Some(table) = detail.calibration_table.as_mut() {
+            refresh_calib_table_latest(table, current_sha);
+        }
+        Ok(detail)
     })
+}
+
+/// 报告里「校准档表 · 最新 / 旧件」按**现在**生效的最新档表重判。
+///
+/// 归档存的是当时的命中 sha 与取回时间，不改盘；读取时拿命中 sha 与当前生效的
+/// 最新档表 sha 比。用户下载了云端的新档表 ⇒ 旧报告命中的 sha 对不上 ⇒ 旧件。
+/// 当前最新档表确定不了（`current_sha = None`）时保留归档原值，不误报旧件。
+fn refresh_calib_table_latest(table: &mut serde_json::Value, current_sha: Option<&str>) {
+    let Some(matched) = table.get_mut("matched").and_then(|m| m.as_object_mut()) else {
+        return;
+    };
+    let Some(sha) = matched
+        .get("sha256")
+        .and_then(|s| s.as_str())
+        .map(str::to_owned)
+    else {
+        return;
+    };
+    let Some(archived) = matched.get("isLatest").and_then(|v| v.as_bool()) else {
+        return;
+    };
+    let is_latest = match current_sha {
+        Some(cur) => sha.eq_ignore_ascii_case(cur),
+        None => archived,
+    };
+    matched.insert("isLatest".to_owned(), serde_json::Value::Bool(is_latest));
 }
 
 /**
@@ -691,6 +739,7 @@ fn detail_of(
         debug: detail.and_then(|d| d.get("debug")).cloned(),
         z_clamp: detail.and_then(|d| d.get("zClamp")).cloned(),
         calibration_table: detail.and_then(|d| d.get("calibrationTable")).cloned(),
+        calibration_strokes: None,
         previous_offsets,
         pipeline: meta
             .get("pipeline")
@@ -1437,7 +1486,7 @@ fn reveal_path_in(
             return Err(AppError::invalid_argument(messages::text(
                 "ui.ipc.report.path_role",
                 &[("role", other)],
-            )))
+            )));
         }
     };
     found.ok_or_else(|| {
@@ -1752,6 +1801,38 @@ mod tests {
         /* 旧记录 / 别的失败：这一格是 `null` ⇒ 报告页不摆图 */
         let d = detail_of(summary, &serde_json::json!({"error": "x"}), None);
         assert!(d.boundary.is_none());
+    }
+
+    /// 归档写「最新」的那份，在用户下载了更新的云端档表后要改判「旧件」。
+    #[test]
+    fn calib_table_latest_is_rejudged_against_current_table() {
+        let mut table = serde_json::json!({
+            "source": "ota",
+            "sha256": "aaaaaaaa",
+            "matched": {
+                "source": "ota-latest",
+                "sha256": "3ab0995e",
+                "dateLabel": "2026-12-25 15:08:48",
+                "isLatest": true
+            }
+        });
+        /* 当前最新换成了另一份 ⇒ 旧报告虽是当时处理的，也不再是最新 */
+        refresh_calib_table_latest(&mut table, Some("bbbbbbbb"));
+        assert_eq!(table["matched"]["isLatest"], false);
+        assert_eq!(table["matched"]["sha256"], "3ab0995e", "归档事实不改盘");
+
+        /* 当前最新仍是命中那份 ⇒ 仍是最新（大小写不敏感） */
+        refresh_calib_table_latest(&mut table, Some("3AB0995E"));
+        assert_eq!(table["matched"]["isLatest"], true);
+
+        /* 当前最新档表确定不了 ⇒ 沿用归档原值，不误报旧件 */
+        refresh_calib_table_latest(&mut table, None);
+        assert_eq!(table["matched"]["isLatest"], true);
+
+        /* 老记录没有 matched ⇒ 不动 */
+        let mut old = serde_json::json!({"source": "bundled", "sha256": "cccccccc"});
+        refresh_calib_table_latest(&mut old, Some("bbbbbbbb"));
+        assert!(old.get("matched").is_none());
     }
 
     /* ---------- 导出（2026-10-11） ---------- */

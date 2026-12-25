@@ -1529,6 +1529,7 @@ export const zhTW: Record<StringKey, string> = {
   'report.map.legendTower': '擦料塔',
   'report.map.legendSlicerTower': '切片器擦料塔',
   'report.map.legendBox': '實測包圍盒',
+  'report.map.legendCalibStroke': '校準線條',
   'report.map.legendModel': '模型輪廓',
   'report.map.legendOverflow': '超出範圍',
   'report.map.legendPen': '筆尖輪廓',

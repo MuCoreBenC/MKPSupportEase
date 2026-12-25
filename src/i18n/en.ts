@@ -1510,6 +1510,7 @@ export const en: Record<StringKey, string> = {
   'report.map.legendTower': 'Wipe tower',
   'report.map.legendSlicerTower': 'Slicer wipe tower',
   'report.map.legendBox': 'Measured bounds',
+  'report.map.legendCalibStroke': 'Calibration strokes',
   'report.map.legendModel': 'Model outline',
   'report.map.legendOverflow': 'Out of range',
   'report.map.legendPen': 'Pen outline',

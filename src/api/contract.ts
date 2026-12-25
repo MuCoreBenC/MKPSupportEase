@@ -1006,6 +1006,12 @@ export interface ReportDetail {
   /** 校准档表来源事实（`detail.calibrationTable`，2026-12-24）；旧记录缺键 ⇒ `null` 不摆 */
   calibrationTable?: ReportCalibrationTableFacts | null
   /**
+   * **当时真实跑过的校准空驶描线**（2026-12-25）：每条 `[x1, y1, x2, y2]`（机器坐标 mm），
+   * 后端从归档的处理后 `<基名>.gcode` 现提（校准块是无 E 的 G1 空驶，不进 `modelMap`）。
+   * 只有校准件那一趟有 ⇒ 别的记录 `null`，图上不摆这一层。
+   */
+  calibrationStrokes?: [number, number, number, number][] | null
+  /**
    * 上一次后处理（同一份预设）的笔偏移 X/Y/Z（2026-12-24）。
    * 仅当紧邻的上一次记录用同一预设时后端才给；换了预设或没有上一条 ⇒ `null`。
    */

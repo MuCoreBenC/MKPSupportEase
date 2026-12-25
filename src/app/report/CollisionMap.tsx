@@ -103,6 +103,11 @@ interface Props {
    */
   boxes?: ReportBox4[] | null
   /**
+   * **当时真实跑过的校准空驶描线**（2026-12-25）：每条 `[x1, y1, x2, y2]`（机器坐标 mm），
+   * 后端从归档的处理后 G-code 现提。给了就叠在同一块热床俯视图上，图例补一条。
+   */
+  calibStrokes?: [number, number, number, number][] | null
+  /**
    * **越界那一屏的每块模型**（2026-11-19）：轮廓 + 建议位移。
    *
    * 给了就按它画（每块一条凸包，**不按板裁** —— 板外那截正是要标红的东西），
@@ -167,6 +172,7 @@ export default function CollisionMap({
   allowed = null,
   box = null,
   boxes = null,
+  calibStrokes = null,
   pieces = null,
   pen = null,
   numbered = false,
@@ -700,6 +706,18 @@ export default function CollisionMap({
             算进去。内核给的是凸包（≤24 边）；旧记录没有这一格 ⇒ 退回矩形。 */}
       {modelShapes(s.model)}
 
+      {/* **当时真实跑过的校准空驶描线**（2026-12-25）：后端从归档 G-code 现提，
+          压在模型轮廓之上 —— 20 格 / 11 格 / XY 到底画成什么样，一眼看得见。 */}
+      {calibStrokes != null && calibStrokes.length > 0 && (
+        <g className={s.calibStrokes}>
+          {calibStrokes.map(([x1, y1, x2, y2], i) => {
+            const [sx, sy] = bedPt(x1, y1)
+            const [ex, ey] = bedPt(x2, y2)
+            return <line key={`cs${i}`} x1={sx} y1={sy} x2={ex} y2={ey} />
+          })}
+        </g>
+      )}
+
       {/* **笔尖那一层**（2026-11-19 作者：「用不同的虚线去显示模型的和我的那个喷嘴的」）：
           同一批多边形整体平移一个笔偏移；与模型重叠的那一段裁掉不画 —— 两套虚线交错
           就分不清哪条是哪条了。只有越界那一屏给 `pen`，别的屏这一层不存在。 */}
@@ -997,10 +1015,16 @@ export default function CollisionMap({
             {tr('report.map.legendOverflow')}
           </li>
         )}
-        {box !== null && (
+        {(box !== null || (boxes?.length ?? 0) > 0) && (
           <li>
             <span className={s.swGuide} aria-hidden="true" />
             {tr('report.map.legendBox')}
+          </li>
+        )}
+        {calibStrokes != null && calibStrokes.length > 0 && (
+          <li>
+            <span className={s.swCalibStroke} aria-hidden="true" />
+            {tr('report.map.legendCalibStroke')}
           </li>
         )}
         <li>
