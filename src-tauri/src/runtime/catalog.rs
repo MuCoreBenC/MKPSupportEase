@@ -1928,9 +1928,9 @@ mod tests {
         assert_eq!(catalog.brands.len(), 1, "实测 1 个品牌");
         assert_eq!(
             catalog.assets.len(),
-            40,
-            "实测 40 条交付资产定义（已排除停用机型 P2S 的 3 条；含 2026-12-24 新增的
-             1 条校准档表 OTA 份）——
+            41,
+            "实测 41 条交付资产定义（已排除停用机型 P2S 的 3 条；含 2026-12-24 新增的
+             1 条校准档表 OTA 份与 2026-12-25 新增的 1 条引导图 guide-bambu-calib-mode）——
              2026-11-30：Bambu Studio 后处理教程的四页截图进台账（guide 类、bundled）；
              2026-11-07：P2S 停用 ⇒ 归它的三条（外观图 / BBS / MKP 预设）一起退出目录；
              2026-10-03：整机图回到台账（bundled 档）、MKP 预设也进了台账（mkPreset 类、
