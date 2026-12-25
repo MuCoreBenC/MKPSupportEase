@@ -385,7 +385,7 @@ fn cmd_rebuild_index(
     let mut catalog = mkp_support_ease_lib::runtime::Catalog::parse(&bytes)?;
     let current = catalog.asset_releases.clone();
     let book = publish_book::load(&root)?;
-    let Some(book) = book.filter(|b| app_pkg::release_index::has_history(b)) else {
+    let Some(book) = book.filter(app_pkg::release_index::has_history) else {
         eprintln!("✓ 账本没有发布历史，无需重建发布索引");
         return emit(
             json!({

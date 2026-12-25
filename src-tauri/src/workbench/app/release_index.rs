@@ -158,7 +158,6 @@ pub fn merge_history_index(snapshots: &[IndexSnapshot]) -> MergeOutcome {
             releases.push(r);
         }
     }
-    let mut conflicts = conflicts;
     conflicts.sort();
     conflicts.dedup();
     MergeOutcome {
