@@ -159,6 +159,8 @@ const DATA_CHECKS = [
   { id: 'data-spaces', label: '交付空间结构', cmd: 'node', args: ['scripts/check-data-spaces.mjs'] },
   { id: 'catalog-compat', label: '交付 catalog 兼容', cmd: 'node', args: ['scripts/check-catalog-compat.mjs'] },
   { id: 'release-source', label: '发布来源地址', cmd: 'node', args: ['scripts/check-release-source.mjs'] },
+  // 发布索引完整性（账本 ↔ assetReleases ↔ 已发布快照 ↔ 基线）：免编译镜像，判据与 Rust release_index 对齐
+  { id: 'preset-release', label: '预设发布闸（账本+索引）', cmd: 'node', args: ['scripts/check-preset-release.mjs'] },
   // 发版清单防错：版本单一真源 / 产物名含版本 / 资产名与 URL 同源 / .sig 形状
   { id: 'release-manifest', label: '发版清单防错', cmd: 'node', args: ['scripts/check-release-manifest.mjs'] },
 ]
@@ -187,6 +189,7 @@ const STEP_DEFS = {
   'data-spaces': { ...DATA_CHECKS[1], kind: 'fast' },
   'catalog-compat': { ...DATA_CHECKS[2], kind: 'fast' },
   'release-source': { ...DATA_CHECKS[3], kind: 'fast' },
+  'preset-release': { ...DATA_CHECKS[4], kind: 'fast' },
   'artifact-boundary': {
     id: 'artifact-boundary',
     label: '产物边界',
@@ -241,12 +244,18 @@ export function readonlyCheckSteps(kind = 'fast') {
   return DATA_CHECKS.map((s) => cloneStep(s, { kind }))
 }
 
-function fastDataSteps() {
+function fastDataSteps(opts = {}) {
+  const releaseArgs = ['scripts/check-preset-release.mjs']
+  if (opts.releaseRev) releaseArgs.push('--rev', opts.releaseRev)
+  if (opts.releaseFromIndex) releaseArgs.push('--from-index')
+  if (opts.releaseBase) releaseArgs.push('--base', opts.releaseBase)
+  else if (opts.baseMissing) releaseArgs.push('--base-missing')
   return [
     cloneStep(STEP_DEFS['file-truth']),
     cloneStep(STEP_DEFS['data-spaces']),
     cloneStep(STEP_DEFS['catalog-compat']),
     cloneStep(STEP_DEFS['release-source']),
+    cloneStep(STEP_DEFS['preset-release'], { args: releaseArgs }),
     cloneStep(STEP_DEFS['artifact-boundary'], { args: ['scripts/check-artifact-boundary.mjs', '--stdin-files'] }),
   ]
 }
@@ -332,7 +341,14 @@ const PRESET_DATA_KEYS = ['presetSource', 'presetDelivery', 'presetGenerated', '
 
 export const FAST_MODES = new Set(['pre-commit', 'pre-push', 'preset-sync'])
 
-export function planChecks({ mode, changedFiles = [], baseMissing = false, deletedFiles = [] } = {}) {
+export function planChecks({
+  mode,
+  changedFiles = [],
+  baseMissing = false,
+  deletedFiles = [],
+  releaseBase = null,
+  releaseRev = null,
+} = {}) {
   const c = classifyChanges(changedFiles)
   // 删除的文件仍算「本次变更」（产物边界要知道），但不能喂给 eslint/stylelint：
   // 它们已不在工作区，传给检查器只会报 "No files matching the pattern"。
@@ -349,6 +365,9 @@ export function planChecks({ mode, changedFiles = [], baseMissing = false, delet
       steps = [
         cloneStep(STEP_DEFS['file-truth']),
         cloneStep(STEP_DEFS['data-spaces']),
+        cloneStep(STEP_DEFS['preset-release'], {
+          args: ['scripts/check-preset-release.mjs', '--from-index', '--base', 'HEAD'],
+        }),
         cloneStep(STEP_DEFS['artifact-boundary'], { args: ['scripts/check-artifact-boundary.mjs', '--staged', '--allow-snapshot'] }),
       ]
     }
@@ -359,7 +378,18 @@ export function planChecks({ mode, changedFiles = [], baseMissing = false, delet
       cloneStep(STEP_DEFS['hook-policy']),
     )
     if (tooling) steps.push(cloneStep(STEP_DEFS['policy-tests']))
-    if (data) steps.push(...fastDataSteps().map((s) => (s.id === 'artifact-boundary' ? { ...s, bypassEnv: 'ALLOW_PRESET_ARTIFACTS' } : s)))
+    if (data) {
+      const fast = fastDataSteps({
+        releaseBase,
+        releaseRev,
+        baseMissing: baseMissing || !releaseBase,
+      })
+      steps.push(
+        ...fast.map((s) =>
+          s.id === 'artifact-boundary' ? { ...s, bypassEnv: 'ALLOW_PRESET_ARTIFACTS' } : s,
+        ),
+      )
+    }
     if (rust) steps.push(...fastRustSteps(c.rust))
     if (web) steps.push(...fastWebSteps(lintableWeb))
   } else if (mode === 'preset-sync') {
@@ -451,6 +481,7 @@ export function assertAllowed(mode, steps) {
     if (/\bpreset-publish\b/.test(text)) bad.push(`${s.id}: 调用预设正式发布入口`)
   }
   if (bad.length) throw new Error(`检查策略违规（${mode} 只允许快速白名单）：${bad.join('；')}`)
+
   return true
 }
 
@@ -494,6 +525,7 @@ export function pushRangeFiles(refs, opts = {}) {
   const git = opts.git ?? defaultGit(repo)
   const files = new Set()
   const deletedFiles = new Set()
+  const ranges = []
   const contexts = []
   const notes = []
   const gitOut = (args) => {
@@ -548,6 +580,11 @@ export function pushRangeFiles(refs, opts = {}) {
       deleted = gitOut(['diff', '--name-only', '--diff-filter=D', EMPTY_TREE, ref.localSha])
     }
     if (diff === null) throw new Error(`算不出推送范围：${ref.localRef} ${ref.localSha}`)
+    ranges.push({
+      localSha: ref.localSha,
+      base: base && base !== EMPTY_TREE ? base : null,
+      context,
+    })
     if (!contexts.includes(context)) contexts.push(context)
     for (const line of diff.split(/\r?\n/)) {
       const p = norm(line)
@@ -562,6 +599,7 @@ export function pushRangeFiles(refs, opts = {}) {
   return {
     files: [...files].sort(),
     deletedFiles: [...deletedFiles].sort(),
+    ranges,
     contexts,
     context: contexts.length === 1 ? contexts[0] : contexts.length ? 'mixed' : 'none',
     notes,

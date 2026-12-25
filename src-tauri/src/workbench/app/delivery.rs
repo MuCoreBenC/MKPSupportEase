@@ -897,12 +897,24 @@ fn catalog_from_artifacts(
     catalog.project_for_delivery();
     /* 发布索引由发布事务定稿写入；重算只**沿用盘上已有索引**，不重新生成 ——
     索引含 commitSha/publishedAt 这类发布事件字段，重算算不出来，重算该如实沿用它。
-    （AGENTS.md §6：不知道就照实说，不拿"现在"顶。） */
-    if let Ok(on_disk) = std::fs::read(delivery_root.join(super::delivery::NEW_CATALOG_FILE)) {
-        if let Ok(old) = serde_json::from_slice::<crate::runtime::catalog::Catalog>(&on_disk) {
-            catalog.asset_releases = old.asset_releases;
-        }
-    }
+    但沿用前必须先过基础校验：账本记过历史时，盘上索引为空/不完整（例如被冲突解决清空）
+    就直接失败，不生成"看似正常"的快照；修复走 `presets rebuild-index`。 */
+    let ledger = super::publish_book::load(delivery_root)?;
+    let old_releases = std::fs::read(delivery_root.join(super::delivery::NEW_CATALOG_FILE))
+        .ok()
+        .and_then(|bytes| {
+            serde_json::from_slice::<crate::runtime::catalog::Catalog>(&bytes)
+                .ok()
+                .map(|c| c.asset_releases)
+        })
+        .unwrap_or_default();
+    super::release_index::guard_index(
+        ledger.as_ref(),
+        &old_releases,
+        super::release_index::E_RELEASE_INDEX_LOST_001,
+        "生成失败：发布索引缺失或不完整（拒绝沿用坏值）；先运行 presets rebuild-index --check",
+    )?;
+    catalog.asset_releases = old_releases;
     /* ★ `project_for_delivery()` 会清掉 assets[].variants 等指纹输入；必须在这里重算，
      * 否则生成候选的 revision 停留在投影前，而发布定稿的 `set_asset_releases()` 算的是
      * 投影后 —— 两边同一份源却永远差一个 revision，工作台一直报 catalog.json 待更新。 */
@@ -2195,12 +2207,24 @@ pub fn plan_publish(
     /*
      * **发布索引只追加、不丢历史**：盘上已有的 assetReleases（旧 0.0.6.x、旧日期切片器
      * 版本以及之前新系列的批次）必须原样带入，再由 build_releases_for_publish 追加本代批次。
+     * 起步前先校验：账本有历史而盘上索引空/不完整 ⇒ 拒绝发布（否则从空起步会永久丢历史）。
      */
-    if let Ok(old_bytes) = std::fs::read(delivery_root.join(NEW_CATALOG_FILE)) {
-        if let Ok(old) = crate::runtime::Catalog::parse(&old_bytes) {
-            new_catalog.asset_releases = old.asset_releases;
-        }
-    }
+    let ledger = super::publish_book::load(delivery_root)?;
+    let old_releases = std::fs::read(delivery_root.join(NEW_CATALOG_FILE))
+        .ok()
+        .and_then(|bytes| {
+            crate::runtime::Catalog::parse(&bytes)
+                .ok()
+                .map(|c| c.asset_releases)
+        })
+        .unwrap_or_default();
+    super::release_index::guard_index(
+        ledger.as_ref(),
+        &old_releases,
+        super::release_index::E_PUBLISH_INDEX_LOST_002,
+        "发布失败：发布索引缺失或不完整，拒绝从空索引出发（会永久丢失发布历史）；先运行 presets rebuild-index --check",
+    )?;
+    new_catalog.asset_releases = old_releases;
 
     /*
      * **最低客户端版本只有一个来源**：结构规则表（`presets/structure-signatures.toml`）
@@ -2265,6 +2289,33 @@ pub fn plan_publish(
                 r.asset_key, r.tag
             )));
         }
+    }
+    /* 发布定稿收尾：新索引必须完整保留发布前的索引（同身份同 SHA），不得变短。 */
+    let mut shrink: Vec<String> = Vec::new();
+    for old in old_releases
+        .iter()
+        .filter(|r| super::release_index::is_kept_release(r))
+    {
+        match releases
+            .iter()
+            .find(|r| r.tag == old.tag && r.asset_key == old.asset_key)
+        {
+            None => shrink.push(format!("丢失 {}", super::release_index::identity_label(old))),
+            Some(new) if new.sha256 != old.sha256 => {
+                shrink.push(format!("{} 的 SHA 被改", super::release_index::identity_label(old)))
+            }
+            Some(_) => {}
+        }
+        if shrink.len() >= 10 {
+            break;
+        }
+    }
+    if !shrink.is_empty() {
+        return Err(AppError::invalid_argument(
+            "发布定稿后的索引比发布前少了条目或改了 SHA，拒绝写入",
+        )
+        .with_message_code(super::release_index::E_PUBLISH_INDEX_LOST_003)
+        .with_detail(shrink.join("；")));
     }
     new_catalog.set_asset_releases(releases);
     let minimum_client = new_catalog.min_client_version.clone().unwrap_or_default();
@@ -2457,23 +2508,24 @@ pub fn write_generated_meta(delivery_root: &Path, book: &Book<'_>) -> Result<(),
     Ok(())
 }
 
-/// **普通同步快照的发布索引补齐**：目录已有正式索引（已发布过）时，按当前交付文件
-/// 补齐缺失/内容变化版本的 assetReleases，避免功能分支快照因索引缺项/旧 SHA 被下载闸拒绝。
-///
-/// 只更新目录内元数据：不读写发布账本、不改正式 Tag 账本、不创建真实 Git Tag；
-/// 未发布过的目录（没有 publishedAt 或索引为空）保持空索引，客户端走 IndexNotReady 回退。
+/// **普通同步快照的发布索引校验**：生成 / 普通同步不写发布索引 ——
+/// 正式版本只由 publish 事务封版并同批写账本（2026-12-20 统一状态机）。
+/// 这里只做只读校验：账本记过历史时，盘上索引为空/不完整就失败（`E_RELEASE_INDEX_LOST_001`）；
+/// 修复走 `presets rebuild-index`。返回 0（从不写入条目）。
 pub fn reconcile_asset_releases(delivery_root: &Path) -> Result<usize, AppError> {
     let path = delivery_root.join(NEW_CATALOG_FILE);
     if !path.exists() {
         return Ok(0);
     }
     let bytes = std::fs::read(&path)?;
-    let _catalog = crate::runtime::Catalog::parse(&bytes)?;
-    /*
-     * 2026-12-20 统一状态机：生成/普通同步不允许凭空追加正式发布条目 ——
-     * 正式版本只由 publish 事务封版并同批写账本；这里只保留只读校验，
-     * 避免“还没发布就先占号”导致账本与目录各算一代。
-     */
+    let catalog = crate::runtime::Catalog::parse(&bytes)?;
+    let ledger = super::publish_book::load(delivery_root)?;
+    super::release_index::guard_index(
+        ledger.as_ref(),
+        &catalog.asset_releases,
+        super::release_index::E_RELEASE_INDEX_LOST_001,
+        "发布索引缺失或不完整；先运行 presets rebuild-index --check",
+    )?;
     Ok(0)
 }
 

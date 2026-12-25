@@ -204,11 +204,21 @@ jobs:
 
       - name: 预设发布闸（正式发布：账本与目录同代）
         if: steps.scope.outputs.preset_ledger == '1'
-        run: node scripts/check-preset-release.mjs --strict
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          base="${PR_BASE:-$PUSH_BEFORE}"
+          node scripts/check-preset-release.mjs --strict --base "$base"
 
       - name: 预设数据闸（生成未发布快照允许）
         if: steps.scope.outputs.preset_data == '1' && steps.scope.outputs.preset_ledger != '1'
-        run: node scripts/check-preset-release.mjs
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          base="${PR_BASE:-$PUSH_BEFORE}"
+          node scripts/check-preset-release.mjs --base "$base"
 
       - name: 非预设发布（跳过）
         if: steps.scope.outputs.preset_data != '1'

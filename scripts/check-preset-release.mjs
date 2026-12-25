@@ -1,19 +1,26 @@
 #!/usr/bin/env node
 /**
- * 预设发布闸（Tag + 账本一致性，只读本地文件）。
+ * 预设发布闸（Tag 账本 + 发布索引完整性，只读）。
  *
- * 口径（2026-12-18 普通同步 / 正式发布分离后）：
- * - 账本自身的结构、Tag 唯一性、条目身份始终检查；
- * - `--strict`（正式发布：`publish-tag.json` 同批变更时由 CI / 发布链路传入）：
- *   账本摘要 `catalogHash` 必须等于当前 `catalog.json` 的摘要；
- * - 不带 `--strict`（普通同步提交的「已生成、未发布」快照）：
- *   允许目录摘要领先账本，只校验账本内部一致（catalogHash 与最新条目摘要一致），
- *   并在输出里标注「目录为未发布生成快照」。不得要求修改 publish-tag / 建正式 Tag。
+ * 口径（2026-12-25 发布索引硬闸）：
+ * - 账本自身的结构 / Tag 唯一性 / 条目身份始终检查；
+ * - 账本记过发布历史时，目录 `assetReleases` **不得为空**、不得比已发布快照/基线少、
+ *   同身份 SHA 不得变；索引相对基线变化时必须同笔改账本（发布事务）或恰好恢复为
+ *   已发布快照（合法恢复）；
+ * - `--strict`（正式发布：`publish-tag.json` 同批变更）：账本摘要 `catalogHash`
+ *   必须等于当前 `catalog.json` 的摘要；非 strict 允许目录领先账本（已生成未发布快照）。
+ * - 判据表与 Rust 内核 `src-tauri/src/workbench/app/release_index.rs` 一一对应，
+ *   这是免编译镜像，供 Hook / CI 使用。
  *
- * 用法：node scripts/check-preset-release.mjs [--strict]
- *   --all 保留为兼容写法（与不带参数等价：总是执行检查）
+ * 用法：node scripts/check-preset-release.mjs [--strict] [--base <ref>] [--base-missing]
+ *        [--from-index | --rev <sha>]
+ *   --from-index 读暂存区字节（pre-commit 用）；--rev <sha> 读被推提交字节（pre-push 用）；
+ *   默认读工作树字节。
+ *   --base <ref> 取基线提交里的 catalog.json / publish-tag.json 做"不收缩 / 写权限"比较。
+ *   --base-missing 基线不可用（新分支等），跳过相对基线比较并明示。
  */
 
+import { execFileSync } from 'node:child_process'
 import { readFileSync, existsSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
@@ -21,11 +28,9 @@ import { fileURLToPath } from 'node:url'
 
 const HERE = fileURLToPath(new URL('.', import.meta.url))
 const ROOT = join(HERE, '..')
-const DELIVERY = join(ROOT, 'preset-data', 'production', 'delivery')
-const PRODUCTION_ROOT = join(ROOT, 'preset-data', 'production')
-const TAG_BOOK = join(PRODUCTION_ROOT, 'publish-tag.json')
-const CATALOG = join(DELIVERY, 'catalog.json')
-const LEGACY_BOOK = join(PRODUCTION_ROOT, 'publish-serial.json')
+const CATALOG_REL = 'preset-data/production/delivery/catalog.json'
+const BOOK_REL = 'preset-data/production/publish-tag.json'
+const LEGACY_BOOK_REL = 'preset-data/production/publish-serial.json'
 
 /** 变更里是否命中预设发布相关路径（供测试 / 其他脚本使用；CLI 不靠它决定跑不跑）。 */
 export function isPresetRelease(changedFiles) {
@@ -40,48 +45,300 @@ export function isPresetRelease(changedFiles) {
   )
 }
 
+/* ---------------- 判据辅助（与 Rust release_index.rs 同口径） ---------------- */
+
+function canonical(releases) {
+  return (Array.isArray(releases) ? releases : []).filter(
+    (r) => !(r && r.assetKind === 'slicer' && String(r.tag ?? '').startsWith('slicer-v')),
+  )
+}
+
+function keyOf(r) {
+  return `${r.tag ?? ''}\u0000${r.assetKey ?? ''}`
+}
+
+function labelOf(r) {
+  return `${r.tag ?? ''} @ ${r.assetKey ?? ''}`
+}
+
+function mapOf(releases) {
+  const m = new Map()
+  for (const r of releases) m.set(keyOf(r), r)
+  return m
+}
+
+function statusOf(r) {
+  return r?.status ?? 'active'
+}
+
+function statusTransitionOk(from, to) {
+  if (from === 'active') return to === 'active' || to === 'withdrawn'
+  if (from === 'withdrawn') return to === 'withdrawn'
+  if (from === 'invalid') return to === 'invalid'
+  return true
+}
+
+function shortSha(s) {
+  return String(s ?? '').slice(0, 12)
+}
+
+function historyKind(book) {
+  return (
+    (Array.isArray(book.entries) && book.entries.length > 0) ||
+    (Array.isArray(book.resourceRevisions) && book.resourceRevisions.length > 0) ||
+    String(book.catalogHash ?? '').trim().length > 0
+  )
+}
+
+function relevantBookEqual(a, b) {
+  return JSON.stringify({
+    catalogHash: a?.catalogHash ?? '',
+    latestTag: a?.latestTag ?? null,
+    entries: a?.entries ?? [],
+    resourceRevisions: a?.resourceRevisions ?? [],
+  }) ===
+    JSON.stringify({
+      catalogHash: b?.catalogHash ?? '',
+      latestTag: b?.latestTag ?? null,
+      entries: b?.entries ?? [],
+      resourceRevisions: b?.resourceRevisions ?? [],
+    })
+}
+
 /**
  * 纯函数：给定账本与目录文本，返回 [判据名, 是否通过, 说明] 列表。
- * opts: { catalogDigest, strict, allowEmpty }
+ * opts:
+ *   catalogDigest, strict, allowEmpty（兼容保留，已不生效）,
+ *   publishedSnapshotReleases: 已发布快照的资产数组；账本有历史时必须提供（null = 定位失败）
+ *   historyUnionReleases: 历史各路索引并集；historyConflicts: 历史同身份异 SHA 文本数组
+ *   baseCatalogText, baseBookText: 基线提交的文件文本；baseMissing: 跳过基线比较
  */
 export function judgePresetRelease(tagBookText, catalogText, opts = {}) {
   const out = []
+  const push = (name, ok, detail) => {
+    out.push([name, Boolean(ok), ok ? undefined : detail ?? ''])
+  }
   let book, catalog
   try {
     book = JSON.parse(tagBookText)
-    out.push(['Tag 账本可解析', true])
+    push('Tag 账本可解析', true)
   } catch (e) {
-    out.push(['Tag 账本可解析', false, e.message])
+    push('Tag 账本可解析', false, e.message)
     return out
   }
   try {
     catalog = JSON.parse(catalogText)
-    out.push(['目录可解析', true])
+    push('目录可解析', true)
   } catch (e) {
-    out.push(['目录可解析', false, e.message])
+    push('目录可解析', false, e.message)
     return out
   }
-  out.push(['账本代次为 2', book.tagSchema === 2, `实际 ${book.tagSchema}`])
-  out.push(['无旧序号账本参与', opts.legacyAbsent !== false, 'publish-serial.json 不得被读取'])
+  push('账本代次为 2', book.tagSchema === 2, `实际 ${book.tagSchema}`)
+  push('无旧序号账本参与', opts.legacyAbsent !== false, 'publish-serial.json 不得被读取')
 
   const entries = Array.isArray(book.entries) ? book.entries : []
   const tags = entries.map((e) => e.tag)
-  out.push(['账本 Tag 唯一', new Set(tags).size === tags.length])
+  push('账本 Tag 唯一', new Set(tags).size === tags.length)
 
   const releases = Array.isArray(catalog.assetReleases) ? catalog.assetReleases : []
   const releaseTags = releases.map((r) => r.tag).filter(Boolean)
+  const history = historyKind(book)
+  push(
+    '索引非空',
+    releaseTags.length > 0 || !history,
+    `账本已有发布历史（${entries.length} 条 Tag），但目录 assetReleases 为空 —— 发布索引被清掉；运行 presets rebuild-index --check 查看可恢复内容`,
+  )
+
   /* 一个预设批次 tag 下本来就有多份资产（每份一个 assetKey），tag 重复是正常形状；
    * 真正要防的是「同一 (tag, assetKey) 被写两遍」—— 那才是目录被生成坏了。 */
   const identities = releases
     .filter((r) => r.tag)
     .map((r) => `${r.tag}\u0000${r.assetKey ?? ''}`)
-  out.push(['目录资产身份唯一', new Set(identities).size === identities.length])
-  out.push(['目录有正式 Tag', releaseTags.length > 0 || opts.allowEmpty === true])
+  push(
+    '目录资产身份唯一',
+    new Set(identities).size === identities.length,
+    '同一 (tag, assetKey) 写了多次',
+  )
 
-  for (const r of releases) {
-    if (!r.tag || !r.sha256) {
-      out.push([`资产 ${r.assetKey ?? '?'} 身份完整`, false, 'tag / sha256 缺一不可'])
+  const incomplete = releases
+    .filter((r) => !r.tag || !r.sha256)
+    .map((r) => `${r.assetKey ?? '?'} ${!r.tag ? '缺 tag' : '缺 sha256'}`)
+  push('索引条目完整', incomplete.length === 0, incomplete.join('、'))
+
+  const latestTagOk =
+    !history ||
+    !book.latestTag ||
+    releases.some((r) => r.tag === book.latestTag)
+  push(
+    'latestTag 有索引条目',
+    latestTagOk,
+    `账本 latestTag = ${book.latestTag ?? ''}，但资产索引里没有这个 Tag 的条目`,
+  )
+
+  const curCanon = canonical(releases)
+  const curMap = mapOf(curCanon)
+
+  /* 覆盖已发布快照：账本摘要（catalogHash / 条目倒序 / 资源修订倒序）在 git 历史定位到的快照。 */
+  if (history) {
+    if (!Array.isArray(opts.publishedSnapshotReleases)) {
+      push(
+        '索引覆盖已发布快照',
+        false,
+        '账本摘要无法在 git 历史中定位到已发布目录快照（浅克隆请先 fetch 完整历史）',
+      )
+    } else {
+      const snapCanon = canonical(opts.publishedSnapshotReleases)
+      const missing = []
+      const changed = []
+      for (const r of snapCanon) {
+        const c = curMap.get(keyOf(r))
+        if (!c) missing.push(labelOf(r))
+        else if (c.sha256 !== r.sha256)
+          changed.push(`${labelOf(r)}：已发布 ${shortSha(r.sha256)} / 当前 ${shortSha(c.sha256)}`)
+      }
+      const detail = []
+      if (missing.length)
+        detail.push(`缺少 ${missing.length} 条：${missing.slice(0, 5).join('、')}`)
+      if (changed.length)
+        detail.push(`${changed.length} 条 SHA 与已发布快照不同：${changed.slice(0, 5).join('、')}`)
+      push(
+        '索引覆盖已发布快照',
+        missing.length === 0 && changed.length === 0,
+        detail.join('；'),
+      )
     }
+  }
+
+  /* 与历史并集无 SHA 冲突（历史同身份异 SHA / 当前改了历史 SHA）。 */
+  if (Array.isArray(opts.historyConflicts) && opts.historyConflicts.length > 0) {
+    push(
+      '索引与历史无 SHA 冲突',
+      false,
+      `历史各代目录存在同身份不同 SHA：${opts.historyConflicts.slice(0, 3).join('；')}`,
+    )
+  } else if (Array.isArray(opts.historyUnionReleases)) {
+    const unionMap = mapOf(canonical(opts.historyUnionReleases))
+    const bad = []
+    for (const r of curCanon) {
+      const u = unionMap.get(keyOf(r))
+      if (u && u.sha256 !== r.sha256)
+        bad.push(`${labelOf(r)}：历史 ${shortSha(u.sha256)} / 当前 ${shortSha(r.sha256)}`)
+    }
+    push(
+      '索引与历史无 SHA 冲突',
+      bad.length === 0,
+      bad.slice(0, 5).join('、'),
+    )
+  }
+
+  /* 相对基线：不收缩 / 账本不自减 / 写权限。 */
+  if (opts.baseMissing === true) {
+    push('基线可读', true, undefined)
+  } else if (typeof opts.baseCatalogText === 'string') {
+    let baseCatalog = null
+    try {
+      baseCatalog = JSON.parse(opts.baseCatalogText)
+    } catch (e) {
+      push('基线可读', false, `基线 catalog.json 不可解析：${e.message}`)
+    }
+    if (baseCatalog) {
+      const baseReleases = canonical(baseCatalog.assetReleases)
+      const baseMap = mapOf(baseReleases)
+      const missing = []
+      const shaChanged = []
+      const statusBad = []
+      for (const r of baseReleases) {
+        const c = curMap.get(keyOf(r))
+        if (!c) missing.push(labelOf(r))
+        else if (c.sha256 !== r.sha256)
+          shaChanged.push(`${labelOf(r)}：${shortSha(r.sha256)} → ${shortSha(c.sha256)}`)
+        else if (!statusTransitionOk(statusOf(r), statusOf(c)))
+          statusBad.push(`${labelOf(r)}：${statusOf(r)} → ${statusOf(c)}`)
+      }
+      const detail = []
+      if (missing.length) detail.push(`比基线少 ${missing.length} 条：${missing.slice(0, 5).join('、')}`)
+      if (shaChanged.length)
+        detail.push(`${shaChanged.length} 条 SHA 被改：${shaChanged.slice(0, 5).join('、')}`)
+      if (statusBad.length)
+        detail.push(`${statusBad.length} 条状态被改：${statusBad.slice(0, 5).join('、')}`)
+      push(
+        '索引相对基线不收缩',
+        missing.length === 0 && shaChanged.length === 0 && statusBad.length === 0,
+        detail.join('；'),
+      )
+
+      /* 账本相对基线不自减 + publishSerial 不回退 */
+      if (typeof opts.baseBookText === 'string') {
+        let baseBook = null
+        try {
+          baseBook = JSON.parse(opts.baseBookText)
+        } catch (e) {
+          push('账本相对基线不自减', false, `基线 publish-tag.json 不可解析：${e.message}`)
+        }
+        if (baseBook) {
+          const problems = []
+          const curEntries = Array.isArray(book.entries) ? book.entries : []
+          for (const e of baseBook.entries || []) {
+            const hit = curEntries.find((x) => x.tag === e.tag)
+            if (!hit) problems.push(`Tag ${e.tag} 从账本消失`)
+            else if (hit.contentDigest !== e.contentDigest) problems.push(`Tag ${e.tag} 的摘要被改`)
+          }
+          for (const r of baseBook.resourceRevisions || []) {
+            if (!(book.resourceRevisions || []).some((x) => x.contentDigest === r.contentDigest))
+              problems.push(`资源修订 ${shortSha(r.contentDigest)} 从账本消失`)
+          }
+          if (baseBook.latestTag && !curEntries.some((e) => e.tag === baseBook.latestTag))
+            problems.push(`latestTag ${baseBook.latestTag} 回退/消失`)
+          const bs = baseCatalog.publishSerial
+          const cs = catalog.publishSerial
+          if (typeof bs === 'number' && typeof cs === 'number' && cs < bs)
+            problems.push(`publishSerial 从 ${bs} 回退到 ${cs}`)
+          push('账本相对基线不自减', problems.length === 0, problems.join('；'))
+        }
+      }
+
+      /* 写权限：索引相对基线变了，必须同笔改账本，或恰好等于已发布快照（合法恢复）。 */
+      const curStatusMap = curMap
+      const changed =
+        baseMap.size !== curStatusMap.size ||
+        [...curMap.keys()].some((k) => {
+          const b = baseMap.get(k)
+          const c = curStatusMap.get(k)
+          return !b || b.sha256 !== c.sha256 || statusOf(b) !== statusOf(c)
+        }) ||
+        [...baseMap.keys()].some((k) => !curMap.has(k))
+      if (changed) {
+        let baseBook = null
+        try {
+          baseBook = typeof opts.baseBookText === 'string' ? JSON.parse(opts.baseBookText) : null
+        } catch {
+          baseBook = null
+        }
+        const bookChanged = !baseBook || !relevantBookEqual(baseBook, book)
+        const equalsSnapshot = Array.isArray(opts.publishedSnapshotReleases)
+          ? (() => {
+              const sMap = mapOf(canonical(opts.publishedSnapshotReleases))
+              return (
+                sMap.size === curStatusMap.size &&
+                [...sMap.entries()].every(([k, s]) => {
+                  const c = curStatusMap.get(k)
+                  return c && c.sha256 === s.sha256 && statusOf(c) === statusOf(s)
+                })
+              )
+            })()
+          : false
+        push(
+          '索引改动须经发布或合法恢复',
+          bookChanged || equalsSnapshot,
+          bookChanged
+            ? ''
+            : '索引相对基线变化，但同笔未改 publish-tag.json、也不等于已发布快照（疑似手改发布索引）',
+        )
+      }
+    }
+  } else if (opts.baseMissing !== false) {
+    /* 未提供基线：明示跳过（不是通过也不是失败，由调用方保证 hook/CI 会传 --base）。 */
+    push('基线可读', true, undefined)
   }
 
   /*
@@ -94,55 +351,217 @@ export function judgePresetRelease(tagBookText, catalogText, opts = {}) {
   const digests = [latest?.contentDigest, latestResource?.contentDigest].filter(Boolean)
   if (digests.length > 0 && book.catalogHash) {
     const ok = digests.includes(book.catalogHash)
-    out.push([
+    push(
       '账本摘要与最新条目一致',
       ok,
-      ok
-        ? ''
-        : `账本 ${String(book.catalogHash).slice(0, 12)} ≠ 最新发布摘要 ${digests
-            .map((d) => String(d).slice(0, 12))
-            .join(' / ')}`,
-    ])
+      `账本 ${shortSha(book.catalogHash)} ≠ 最新发布摘要 ${digests.map(shortSha).join(' / ')}`,
+    )
   }
 
   /* 账本与当前目录：正式发布必须同代；普通同步允许目录领先账本（已生成未发布）。 */
   if (tags.length > 0 && book.catalogHash && opts.catalogDigest) {
     const same = book.catalogHash === opts.catalogDigest
     if (opts.strict) {
-      out.push(['账本摘要与目录一致', same, same ? '' : '正式发布必须账本与目录同代'])
+      push('账本摘要与目录一致', same, same ? '' : '正式发布必须账本与目录同代')
     } else if (same) {
-      out.push(['账本摘要与目录一致', true])
+      push('账本摘要与目录一致', true)
     } else {
-      out.push([
+      push(
         '目录为未发布生成快照',
         true,
-        `账本 ${String(book.catalogHash).slice(0, 12)} · 目录 ${String(opts.catalogDigest).slice(0, 12)}`,
-      ])
+        `账本 ${shortSha(book.catalogHash)} · 目录 ${shortSha(opts.catalogDigest)}`,
+      )
     }
   }
   return out
 }
 
+/* ---------------- CLI：读目标字节 + 收集 git 历史证据 ---------------- */
+
+function git(args, opts = {}) {
+  try {
+    return execFileSync('git', args, {
+      cwd: ROOT,
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      ...opts,
+    })
+  } catch {
+    return null
+  }
+}
+
+function sha256(text) {
+  return createHash('sha256').update(text).digest('hex')
+}
+
+function readTarget(rel, { fromIndex, rev }) {
+  if (fromIndex) {
+    const out = git(['show', `:${rel}`])
+    return out === null ? null : out
+  }
+  if (rev) {
+    const out = git(['show', `${rev}:${rel}`])
+    return out === null ? null : out
+  }
+  const file = join(ROOT, rel)
+  return existsSync(file) ? readFileSync(file, 'utf8') : null
+}
+
+function isShallow() {
+  return (git(['rev-parse', '--is-shallow-repository']) ?? 'false').trim() === 'true'
+}
+
+/** 历史各代 catalog.json 快照 → [{ commit, digest, releases }]，按（时间, SHA）升序。 */
+function historySnapshots() {
+  const log = git(['log', '--all', '--format=%H%x09%ct', '--', CATALOG_REL])
+  if (!log) return []
+  const commits = []
+  for (const line of log.split(/\r?\n/)) {
+    const t = line.trim()
+    if (!t) continue
+    const [sha, ct] = t.split('\t')
+    if (sha && sha.length === 40) commits.push({ sha, ct: Number(ct) || 0 })
+  }
+  commits.sort((a, b) => a.ct - b.ct || a.sha.localeCompare(b.sha))
+  const snaps = []
+  const seen = new Set()
+  for (const { sha } of commits) {
+    if (seen.has(sha)) continue
+    seen.add(sha)
+    const text = git(['show', `${sha}:${CATALOG_REL}`])
+    if (text === null) continue
+    let catalog
+    try {
+      catalog = JSON.parse(text)
+    } catch {
+      continue
+    }
+    snaps.push({
+      commit: sha,
+      digest: sha256(text),
+      releases: Array.isArray(catalog.assetReleases) ? catalog.assetReleases : [],
+    })
+  }
+  return snaps
+}
+
+function mergeHistory(snaps) {
+  const order = []
+  const map = new Map()
+  const conflicts = []
+  for (const s of snaps) {
+    for (const r of canonical(s.releases)) {
+      const k = keyOf(r)
+      const old = map.get(k)
+      if (!old) {
+        order.push(k)
+        map.set(k, r)
+      } else if (old.sha256 !== r.sha256) {
+        conflicts.push(
+          `${labelOf(r)}：${shortSha(old.sha256)}（${old.commit_sha ?? ''}） ↔ ${shortSha(r.sha256)}（${s.commit.slice(0, 8)}）`,
+        )
+      } else {
+        map.set(k, r)
+      }
+    }
+  }
+  return { releases: order.map((k) => map.get(k)), conflicts }
+}
+
+function locatePublished(book, snaps) {
+  const byDigest = new Map()
+  for (const s of snaps) if (!byDigest.has(s.digest)) byDigest.set(s.digest, s)
+  const digests = []
+  const add = (d) => {
+    const t = String(d ?? '').trim()
+    if (t && !digests.includes(t)) digests.push(t)
+  }
+  add(book.catalogHash)
+  for (const e of [...(book.entries || [])].reverse()) add(e.contentDigest)
+  for (const r of [...(book.resourceRevisions || [])].reverse()) add(r.contentDigest)
+  for (const d of digests) {
+    const s = byDigest.get(d)
+    if (!s) continue
+    if (canonical(s.releases).length === 0) continue
+    return { releases: s.releases, digest: d, commit: s.commit }
+  }
+  return { releases: null, digests, missing: digests.filter((d) => !byDigest.has(d)) }
+}
+
+function parseArgs(argv) {
+  const out = {
+    strict: argv.includes('--strict'),
+    fromIndex: argv.includes('--from-index'),
+    baseMissing: argv.includes('--base-missing'),
+    base: null,
+    rev: null,
+  }
+  const bi = argv.indexOf('--base')
+  if (bi >= 0 && argv[bi + 1]) out.base = argv[bi + 1]
+  const ri = argv.indexOf('--rev')
+  if (ri >= 0 && argv[ri + 1]) out.rev = argv[ri + 1]
+  return out
+}
+
 function main() {
-  const strict = process.argv.includes('--strict')
+  const args = parseArgs(process.argv.slice(2))
+  const strict = args.strict
   const bad = []
   const check = (name, ok, detail) => {
     console.log(`  ${ok ? '✓' : '✗'} ${name}${detail ? ` —— ${detail}` : ''}`)
     if (!ok) bad.push(name)
   }
-  console.log('\n预设发布闸（Tag + 账本一致性）\n')
-  check('旧序号账本不存在', !existsSync(LEGACY_BOOK))
-  check('Tag 账本存在', existsSync(TAG_BOOK))
-  check('目录存在', existsSync(CATALOG))
-  if (existsSync(TAG_BOOK) && existsSync(CATALOG)) {
-    const bookText = readFileSync(TAG_BOOK, 'utf8')
-    const catalogText = readFileSync(CATALOG, 'utf8')
-    const digest = createHash('sha256').update(catalogText).digest('hex')
-    const results = judgePresetRelease(bookText, catalogText, {
+  console.log('\n预设发布闸（Tag 账本 + 发布索引完整性）\n')
+
+  const legacyExists = readTarget(LEGACY_BOOK_REL, args) !== null
+  check('旧序号账本不存在', !legacyExists)
+  const bookText = readTarget(BOOK_REL, args)
+  const catalogText = readTarget(CATALOG_REL, args)
+  check('Tag 账本存在', bookText !== null)
+  check('目录存在', catalogText !== null)
+
+  if (bookText !== null && catalogText !== null) {
+    const digest = sha256(catalogText)
+    let book = null
+    try {
+      book = JSON.parse(bookText)
+    } catch {
+      /* 判据里会报 */
+    }
+
+    const opts = {
       catalogDigest: digest,
       strict,
-      allowEmpty: true,
-    })
+      baseMissing: args.baseMissing || !args.base,
+    }
+    if (args.base && !args.baseMissing) {
+      const baseCatalogText = git(['show', `${args.base}:${CATALOG_REL}`])
+      const baseBookText = git(['show', `${args.base}:${BOOK_REL}`])
+      if (baseCatalogText === null) {
+        opts.baseMissing = true
+      } else {
+        opts.baseCatalogText = baseCatalogText
+        if (baseBookText !== null) opts.baseBookText = baseBookText
+      }
+    }
+
+    if (book && historyKind(book)) {
+      if (isShallow()) {
+        opts.publishedSnapshotReleases = null
+        opts.historyUnionReleases = undefined
+      } else {
+        const snaps = historySnapshots()
+        const merged = mergeHistory(snaps)
+        const found = locatePublished(book, snaps)
+        opts.publishedSnapshotReleases = found.releases
+        opts.historyUnionReleases = merged.releases
+        opts.historyConflicts = merged.conflicts
+      }
+    }
+
+    const results = judgePresetRelease(bookText, catalogText, opts)
     for (const [name, ok, detail] of results) check(name, ok, detail)
   }
   console.log(

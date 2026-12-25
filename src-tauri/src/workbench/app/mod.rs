@@ -59,6 +59,10 @@ pub mod credentials;
 /// 交付层（b05 Task 12）：目录类 JSON 与资产复制，`wb_publish` 落盘
 pub mod defaults;
 pub mod delivery;
+/// **发布索引完整性**：`catalog.assetReleases` 的判据表与重建内核（不读写盘、不调 git）
+pub mod release_index;
+/// **发布索引历史读取**：从 git 历史取各代 `catalog.json` 快照（给 rebuild-index / verify 用）
+pub mod release_index_git;
 /// 「本地测试源（开发）」：一颗按钮＝把 `npm run dev:test-update` 替你敲了
 /// （起本地假云端 + 以 `MKPSE_PRESET_SOURCE_URL` 起客户端 dev）。
 /// **它不碰任何配置** —— 源地址是环境变量注入的，只在 debug 构建里认
@@ -308,6 +312,87 @@ pub fn verify_delivery(
         }
     }
     Ok(report)
+}
+
+/// **发布索引交叉核对**（只读）：账本 ↔ 盘上 `assetReleases` ↔ 已发布快照 ↔ 历史并集。
+/// 返回问题清单（空 = 通过）。`verify` / `check` 用它，坏索引不再被当成「未发布快照」放过。
+pub fn verify_release_index(delivery_root: &std::path::Path) -> Result<Vec<String>, AppError> {
+    let mut problems: Vec<String> = Vec::new();
+    let catalog_path = delivery_root.join(self::delivery::NEW_CATALOG_FILE);
+    let Ok(bytes) = std::fs::read(&catalog_path) else {
+        return Ok(problems);
+    };
+    let Ok(catalog) = crate::runtime::Catalog::parse(&bytes) else {
+        problems.push("catalog.json 读不出来，无法核对发布索引".to_owned());
+        return Ok(problems);
+    };
+    let book = publish_book::load(delivery_root)?;
+    let current = &catalog.asset_releases;
+    let push_failures = |problems: &mut Vec<String>, checks: &[self::release_index::IndexCheck]| {
+        for c in checks.iter().filter(|c| !c.ok) {
+            problems.push(match &c.detail {
+                Some(d) => format!("发布索引 · {}：{}", c.name, d),
+                None => format!("发布索引 · {}", c.name),
+            });
+        }
+    };
+    let Some(book) = book.as_ref().filter(|b| self::release_index::has_history(b)) else {
+        let ev = self::release_index::IndexEvidence {
+            book: book.as_ref(),
+            current,
+            published_snapshot: None,
+            history_union: None,
+            history_only: Vec::new(),
+            current_publish_serial: catalog.publish_serial,
+            base: None,
+        };
+        let checks = self::release_index::check_release_index(&ev);
+        push_failures(&mut problems, &checks);
+        return Ok(problems);
+    };
+    match self::release_index_git::repo_root_of_delivery(delivery_root) {
+        None => problems.push(
+            "发布索引 · 无法定位仓库根：跳过与 git 历史的交叉校验（verify 需在仓库内运行）"
+                .to_owned(),
+        ),
+        Some(repo) => match self::release_index_git::history_snapshots(&repo) {
+            Err(e) => problems.push(format!(
+                "发布索引 · 无法读取 git 历史核对已发布快照：{}（{}）",
+                e.message,
+                e.detail.unwrap_or_default()
+            )),
+            Ok(snaps) => {
+                let merged = self::release_index::merge_history_index(&snaps);
+                if !merged.conflicts.is_empty() {
+                    problems.push(format!(
+                        "发布索引 · 历史各代目录里同一身份存在不同 SHA（不可信）：{}",
+                        merged.conflicts.join("；")
+                    ));
+                }
+                let lookup = self::release_index::locate_published_snapshot(book, &snaps);
+                let ev = self::release_index::IndexEvidence {
+                    book: Some(book),
+                    current,
+                    published_snapshot: lookup.chosen.map(|s| s.releases.as_slice()),
+                    history_union: Some(&merged.releases),
+                    history_only: Vec::new(),
+                    current_publish_serial: catalog.publish_serial,
+                    base: None,
+                };
+                let checks = self::release_index::check_release_index(&ev);
+                push_failures(&mut problems, &checks);
+                if lookup.chosen.is_none() && !lookup.tried.is_empty() {
+                    problems.push(format!(
+                        "发布索引 · 账本摘要（{} 个）在 git 历史中找不到可用快照：缺失 {} / 空索引 {}",
+                        lookup.tried.len(),
+                        lookup.missing.len(),
+                        lookup.empty.len()
+                    ));
+                }
+            }
+        },
+    }
+    Ok(problems)
 }
 pub mod storage;
 /// **版本号：唯一真值 + 单向派生**（第四刀）：`src-tauri/Cargo.toml` 真身，

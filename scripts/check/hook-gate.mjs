@@ -65,6 +65,8 @@ async function main() {
   let deletedFiles = []
   let title = 'pre-commit · 提交前数据检查'
   let extraNotes = []
+  let releaseBase = null
+  let releaseRev = null
   if (mode === 'pre-commit') {
     changedFiles = stagedFiles()
   } else {
@@ -74,6 +76,12 @@ async function main() {
     const scope = pushRangeFiles(refs, { repo: REPO })
     changedFiles = scope.files
     deletedFiles = scope.deletedFiles
+    /* 发布索引闸按本次推送范围取基线（remote_sha / 新分支 merge-base）与被推提交 */
+    const range = (scope.ranges || [])[0]
+    if (range) {
+      releaseBase = range.base
+      releaseRev = range.localSha
+    }
     title = `pre-push · 本次推送范围（${scope.context}）`
     extraNotes = scope.notes
     const c = classifyChanges(changedFiles)
@@ -88,7 +96,13 @@ async function main() {
     process.stderr.write(`  推送范围：${summary}\n`)
   }
 
-  const steps = planChecks({ mode, changedFiles, deletedFiles }).map((step) => {
+  const steps = planChecks({
+    mode,
+    changedFiles,
+    deletedFiles,
+    releaseBase,
+    releaseRev,
+  }).map((step) => {
     if (mode === 'pre-push' && step.id === 'artifact-boundary') {
       return { ...step, input: `${changedFiles.join('\n')}\n` }
     }

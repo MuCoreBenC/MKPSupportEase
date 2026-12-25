@@ -155,10 +155,29 @@ test('pre-commit 只做数据只读检查；没有数据变更时计划为空', 
   const dataSteps = planChecks({ mode: 'pre-commit', changedFiles: ['preset-data/production/delivery/catalog.json'] })
   assert.deepEqual(
     dataSteps.map((s) => s.id),
-    ['file-truth', 'data-spaces', 'artifact-boundary'],
+    ['file-truth', 'data-spaces', 'preset-release', 'artifact-boundary'],
   )
+  const gate = dataSteps.find((s) => s.id === 'preset-release')
+  assert.deepEqual(gate.args, ['scripts/check-preset-release.mjs', '--from-index', '--base', 'HEAD'])
   assert.ok(dataSteps.every((s) => s.kind === 'fast'))
   assert.deepEqual(planChecks({ mode: 'pre-commit', changedFiles: ['src/app/App.tsx'] }), [])
+
+  /* pre-push 的发布索引闸按本次推送范围取基线与被推提交 */
+  const pushSteps = planChecks({
+    mode: 'pre-push',
+    changedFiles: ['preset-data/production/publish-tag.json'],
+    releaseBase: 'base-sha',
+    releaseRev: 'head-sha',
+  })
+  const pushGate = pushSteps.find((s) => s.id === 'preset-release')
+  assert.deepEqual(pushGate.args, [
+    'scripts/check-preset-release.mjs',
+    '--rev',
+    'head-sha',
+    '--base',
+    'base-sha',
+  ])
+  assert.ok(pushSteps.every((s) => s.kind === 'fast'))
 })
 
 test('正式发布模式才包含发布事务；显式全量模式才包含 cargo test', () => {
@@ -382,22 +401,25 @@ test('预设发布闸：普通同步允许目录领先账本；正式发布（st
     catalogSchema: 1,
     assetReleases: [{ tag: 'preset-v1', sha256: 'x', assetKey: 'k' }],
   })
-  const snapshot = judgePresetRelease(book, catalog, { catalogDigest: 'bbb', strict: false, allowEmpty: true })
-  assert.ok(snapshot.every(([, ok]) => ok))
+  const snapReleases = [{ tag: 'preset-v1', sha256: 'x', assetKey: 'k' }]
+  const baseOpts = { publishedSnapshotReleases: snapReleases, historyUnionReleases: snapReleases, baseMissing: true }
+
+  const snapshot = judgePresetRelease(book, catalog, { ...baseOpts, catalogDigest: 'bbb', strict: false })
+  assert.ok(snapshot.every(([, ok]) => ok), JSON.stringify(snapshot.filter(([, ok]) => !ok)))
   assert.ok(snapshot.some(([name]) => name === '目录为未发布生成快照'))
 
-  const strict = judgePresetRelease(book, catalog, { catalogDigest: 'bbb', strict: true, allowEmpty: true })
+  const strict = judgePresetRelease(book, catalog, { ...baseOpts, catalogDigest: 'bbb', strict: true })
   assert.ok(strict.some(([name, ok]) => name === '账本摘要与目录一致' && !ok))
 
-  const same = judgePresetRelease(book, catalog, { catalogDigest: 'aaa', strict: true, allowEmpty: true })
-  assert.ok(same.every(([, ok]) => ok))
+  const same = judgePresetRelease(book, catalog, { ...baseOpts, catalogDigest: 'aaa', strict: true })
+  assert.ok(same.every(([, ok]) => ok), JSON.stringify(same.filter(([, ok]) => !ok)))
 
   const brokenBook = JSON.stringify({
     tagSchema: 2,
     entries: [{ tag: 'preset-v1', contentDigest: 'zzz' }],
     catalogHash: 'aaa',
   })
-  const broken = judgePresetRelease(brokenBook, catalog, { catalogDigest: 'aaa', strict: false, allowEmpty: true })
+  const broken = judgePresetRelease(brokenBook, catalog, { ...baseOpts, catalogDigest: 'aaa', strict: false })
   assert.ok(broken.some(([name, ok]) => name === '账本摘要与最新条目一致' && !ok))
 
   /* 一个批次 tag 下多份资产是正常形状；同一 (tag, assetKey) 重复才算坏档 */
@@ -408,7 +430,17 @@ test('预设发布闸：普通同步允许目录领先账本；正式发布（st
       { tag: 'preset-v1', sha256: 'y', assetKey: 'P1S/LITE' },
     ],
   })
-  const multi = judgePresetRelease(book, multiAsset, { catalogDigest: 'aaa', strict: false, allowEmpty: true })
+  const multiReleases = [
+    { tag: 'preset-v1', sha256: 'x', assetKey: 'A1/STANDARD' },
+    { tag: 'preset-v1', sha256: 'y', assetKey: 'P1S/LITE' },
+  ]
+  const multi = judgePresetRelease(book, multiAsset, {
+    ...baseOpts,
+    publishedSnapshotReleases: multiReleases,
+    historyUnionReleases: multiReleases,
+    catalogDigest: 'aaa',
+    strict: false,
+  })
   assert.ok(multi.every(([, ok]) => ok), JSON.stringify(multi.filter(([, ok]) => !ok)))
   const dupAsset = JSON.stringify({
     catalogSchema: 1,
@@ -417,7 +449,7 @@ test('预设发布闸：普通同步允许目录领先账本；正式发布（st
       { tag: 'preset-v1', sha256: 'z', assetKey: 'A1/STANDARD' },
     ],
   })
-  const dup = judgePresetRelease(book, dupAsset, { catalogDigest: 'aaa', strict: false, allowEmpty: true })
+  const dup = judgePresetRelease(book, dupAsset, { ...baseOpts, catalogDigest: 'aaa', strict: false })
   assert.ok(dup.some(([name, ok]) => name === '目录资产身份唯一' && !ok))
 
   /* 资源类发布：账本只追加 resourceRevisions（不占 preset Tag），catalogHash 记该修订摘要也判同代 */
@@ -430,11 +462,124 @@ test('预设发布闸：普通同步允许目录领先账本；正式发布（st
     catalogHash: 'bbb',
   })
   const resource = judgePresetRelease(resourceBook, catalog, {
+    ...baseOpts,
     catalogDigest: 'bbb',
     strict: true,
-    allowEmpty: true,
   })
   assert.ok(resource.every(([, ok]) => ok), JSON.stringify(resource.filter(([, ok]) => !ok)))
+})
+
+test('发布索引硬闸：账本非空时索引不得为空 / 不得收缩 / 改动须经发布或合法恢复', () => {
+  const mkBook = (entries, hash, extra = {}) =>
+    JSON.stringify({
+      tagSchema: 2,
+      catalogId: 'support-ease',
+      latestTag: entries.length ? entries[entries.length - 1].tag : undefined,
+      entries,
+      catalogHash: hash,
+      ...extra,
+    })
+  const e13 = { tag: 'preset-v0.0.20.13', contentDigest: 'd13', publishedAt: '2026-12-23T00:00:00Z' }
+  const e12 = { tag: 'preset-v0.0.20.12', contentDigest: 'd12', publishedAt: '2026-12-22T00:00:00Z' }
+  const r12 = { tag: 'preset-v0.0.20.12', sha256: 's12', assetKey: 'A1/STANDARD' }
+  const r13 = { tag: 'preset-v0.0.20.13', sha256: 's13', assetKey: 'A1/STANDARD' }
+  const book = mkBook([e12, e13], 'd13')
+  const empty = JSON.stringify({ catalogSchema: 1, publishSerial: 2, assetReleases: [] })
+
+  /* 账本有历史 + 空索引（本次事故）→ 立刻红 */
+  const wiped = judgePresetRelease(book, empty, {
+    catalogDigest: 'dx',
+    publishedSnapshotReleases: [r12, r13],
+    historyUnionReleases: [r12, r13],
+    baseMissing: true,
+  })
+  assert.ok(wiped.some(([name, ok]) => name === '索引非空' && !ok))
+  assert.ok(wiped.some(([name, ok]) => name === 'latestTag 有索引条目' && !ok))
+  assert.ok(wiped.some(([name, ok]) => name === '索引覆盖已发布快照' && !ok))
+
+  /* 从未发布过的仓库：空索引合法 */
+  const freshBook = JSON.stringify({ tagSchema: 2, catalogId: 'support-ease', entries: [] })
+  const fresh = judgePresetRelease(freshBook, empty, { catalogDigest: 'dx', baseMissing: true })
+  assert.ok(fresh.every(([, ok]) => ok), JSON.stringify(fresh.filter(([, ok]) => !ok)))
+
+  /* 手改：比已发布快照少一条，账本未变，基线为空 → 收窄 + 不等于快照 */
+  const partial = JSON.stringify({ catalogSchema: 1, publishSerial: 2, assetReleases: [r13] })
+  const manual = judgePresetRelease(book, partial, {
+    catalogDigest: 'dx',
+    publishedSnapshotReleases: [r12, r13],
+    historyUnionReleases: [r12, r13],
+    baseCatalogText: JSON.stringify({ catalogSchema: 1, publishSerial: 2, assetReleases: [r12, r13] }),
+    baseBookText: book,
+  })
+  assert.ok(manual.some(([name, ok]) => name === '索引覆盖已发布快照' && !ok))
+  assert.ok(manual.some(([name, ok]) => name === '索引相对基线不收缩' && !ok))
+  assert.ok(manual.some(([name, ok]) => name === '索引改动须经发布或合法恢复' && !ok))
+
+  /* 合法恢复：基线空、账本未变、当前 = 已发布快照 → 绿 */
+  const recovered = judgePresetRelease(
+    book,
+    JSON.stringify({ catalogSchema: 1, publishSerial: 2, assetReleases: [r12, r13] }),
+    {
+      catalogDigest: 'dx',
+      publishedSnapshotReleases: [r12, r13],
+      historyUnionReleases: [r12, r13],
+      baseCatalogText: JSON.stringify({ catalogSchema: 1, publishSerial: 2, assetReleases: [] }),
+      baseBookText: book,
+    },
+  )
+  assert.ok(recovered.every(([, ok]) => ok), JSON.stringify(recovered.filter(([, ok]) => !ok)))
+
+  /* 正式发布：索引增加一条、账本同笔追加条目 → 写权限放行 */
+  const newRelease = { tag: 'preset-v0.0.20.14', sha256: 's14', assetKey: 'A1/STANDARD' }
+  const e14 = { tag: 'preset-v0.0.20.14', contentDigest: 'd14', publishedAt: '2026-12-25T00:00:00Z' }
+  const published = judgePresetRelease(
+    mkBook([e12, e13, e14], 'd14'),
+    JSON.stringify({ catalogSchema: 1, publishSerial: 2, assetReleases: [r12, r13, newRelease] }),
+    {
+      catalogDigest: 'd14',
+      strict: true,
+      publishedSnapshotReleases: [r12, r13],
+      historyUnionReleases: [r12, r13],
+      baseCatalogText: JSON.stringify({ catalogSchema: 1, publishSerial: 2, assetReleases: [r12, r13] }),
+      baseBookText: book,
+    },
+  )
+  assert.ok(published.every(([, ok]) => ok), JSON.stringify(published.filter(([, ok]) => !ok)))
+
+  /* 历史里同身份 SHA 冲突 / 当前改了历史 SHA → 红 */
+  const conflict = judgePresetRelease(
+    book,
+    JSON.stringify({ catalogSchema: 1, assetReleases: [r12, { ...r13, sha256: 'OTHER' }] }),
+    {
+      catalogDigest: 'dx',
+      publishedSnapshotReleases: [r12, r13],
+      historyUnionReleases: [r12, r13],
+      baseMissing: true,
+    },
+  )
+  assert.ok(conflict.some(([name, ok]) => name === '索引与历史无 SHA 冲突' && !ok))
+
+  /* 基线账本条目减少 / publishSerial 回退 → 红 */
+  const rollback = judgePresetRelease(
+    mkBook([e13], 'd13'),
+    JSON.stringify({ catalogSchema: 1, publishSerial: 1, assetReleases: [r12, r13] }),
+    {
+      catalogDigest: 'dx',
+      publishedSnapshotReleases: [r12, r13],
+      historyUnionReleases: [r12, r13],
+      baseCatalogText: JSON.stringify({ catalogSchema: 1, publishSerial: 2, assetReleases: [r12, r13] }),
+      baseBookText: book,
+    },
+  )
+  assert.ok(rollback.some(([name, ok]) => name === '账本相对基线不自减' && !ok))
+
+  /* 浅克隆 / 定位不到已发布快照 → 红（不可静默通过） */
+  const unlocatable = judgePresetRelease(book, empty, {
+    catalogDigest: 'dx',
+    publishedSnapshotReleases: null,
+    baseMissing: true,
+  })
+  assert.ok(unlocatable.some(([name, ok]) => name === '索引覆盖已发布快照' && !ok))
 })
 
 /* ---------------- 静态越权扫描与防回归 ---------------- */

@@ -7,6 +7,7 @@
 //! presets verify                核对 catalog / manifest / 账本 / SHA 一致性（只读）
 //! presets publish --dry-run     预演正式发布：说出会写成第几号，**一个字节都不写**
 //! presets publish               执行正式发布事务（**唯一能让序号 +1 的动作**）
+//! presets rebuild-index         从账本摘要 + git 历史重建发布索引（默认预演，`--confirm` 写回）
 //! ```
 //!
 //! # 为什么要有它（2026-10-28 作者裁定）
@@ -86,6 +87,13 @@ fn run_cli() -> Result<i32, AppError> {
     let reconcile_index = rest.iter().any(|a| a == "--reconcile-index");
     /* `reload --force`：确认丢弃影子树里未保存的编辑（2026-11-01） */
     let force = rest.iter().any(|a| a == "--force");
+    /* `rebuild-index --check`：只预演不写；`--base <ref>`：与指定提交的索引做不收缩比较 */
+    let check_only = rest.iter().any(|a| a == "--check");
+    let base_ref = rest
+        .iter()
+        .position(|a| a == "--base")
+        .and_then(|i| rest.get(i + 1))
+        .cloned();
 
     match cmd.as_str() {
         /* 这一条**不读任何文件、不建任何目录**：它只回答「我这个二进制是哪次编的」。
@@ -102,6 +110,7 @@ fn run_cli() -> Result<i32, AppError> {
         "verify" => cmd_verify(allow_unpublished),
         "reload" => cmd_reload(force),
         "publish" => cmd_publish(dry_run, republish, confirmed, no_review),
+        "rebuild-index" => cmd_rebuild_index(check_only, confirmed, base_ref),
         "normalize" => cmd_normalize(dry_run),
         "follows-migrate" => cmd_follows_migrate(dry_run),
         "render-annotations" => cmd_render_annotations(),
@@ -134,7 +143,10 @@ fn usage() {
   presets render-annotations    按 presets/assets/annotations 全量重渲引导图成品 webp（只写成品图）
   presets publish --dry-run     预演发布：说会写成第几号，一个字节都不写（不需要确认）
   presets publish --confirm     执行正式发布事务（唯一能让序号 +1 的动作）
-                                ★ 真发布必须人当次明确许可；缺 --confirm 直接拒绝
+                               ★ 真发布必须人当次明确许可；缺 --confirm 直接拒绝
+  presets rebuild-index --check 从账本摘要 + git 历史重建发布索引的预演（只读，零写入）
+  presets rebuild-index --confirm  把重建候选写回 catalog.json 的 assetReleases（随后必须跑 generate）
+                               ★ 只恢复索引，不改账本、不盖 publishedAt；--base <ref> 可做基线比较
 
 退出码：0 成功 · 1 执行失败 / 校验未通过 · 2 闸门拦下（要人处理）"
     );
@@ -278,7 +290,12 @@ fn cmd_check() -> Result<i32, AppError> {
         .iter()
         .filter(|i| i.status == app_pkg::AuditStatus::Pass)
         .count();
-    let ok = audit.can_publish;
+    let index_problems = app_pkg::verify_release_index(&delivery_root(&ctx))?;
+    let mut failed = failed;
+    for p in &index_problems {
+        failed.push(json!({ "id": "release-index", "name": "发布索引完整性", "detail": p, "files": ["preset-data/production/delivery/catalog.json"] }));
+    }
+    let ok = audit.can_publish && index_problems.is_empty();
     eprintln!(
         "{}：{} 项通过 / {} 项红",
         if ok {
@@ -350,6 +367,144 @@ fn cmd_generate(all: bool, reconcile_index: bool) -> Result<i32, AppError> {
     )
 }
 
+/// **重建发布索引**：从账本摘要 + git 历史定位最新已发布快照，把 `assetReleases`
+/// 恢复回来。默认预演、零写入；`--confirm` 只写回 `catalog.json` 的 `assetReleases`
+/// 字段（不改账本、不盖 `publishedAt`），随后必须运行 `presets generate` 重算
+/// `revision` 与随包 catalog。`--base <ref>` 额外核对候选相对基线不收缩。
+fn cmd_rebuild_index(
+    check_only: bool,
+    confirmed: bool,
+    base_ref: Option<String>,
+) -> Result<i32, AppError> {
+    let ctx = open_ctx()?;
+    let root = delivery_root(&ctx);
+    let catalog_path = root.join("catalog.json");
+    let bytes = std::fs::read(&catalog_path).map_err(|e| {
+        AppError::not_found(format!("读不到 {}", catalog_path.display())).with_detail(e.to_string())
+    })?;
+    let mut catalog = mkp_support_ease_lib::runtime::Catalog::parse(&bytes)?;
+    let current = catalog.asset_releases.clone();
+    let book = publish_book::load(&root)?;
+    let Some(book) = book.filter(|b| app_pkg::release_index::has_history(b)) else {
+        eprintln!("✓ 账本没有发布历史，无需重建发布索引");
+        return emit(
+            json!({
+                "command": "rebuild-index",
+                "ok": true,
+                "changed": false,
+                "written": false,
+                "summary": "账本没有发布历史，无需重建发布索引",
+            }),
+            0,
+        );
+    };
+    let repo = app_pkg::release_index_git::repo_root_of_delivery(&root).ok_or_else(|| {
+        AppError::not_found("找不到仓库根（preset-data/production/delivery 的上层）")
+            .with_detail(root.display().to_string())
+    })?;
+    let snaps = app_pkg::release_index_git::history_snapshots(&repo)?;
+    let cand = app_pkg::release_index::reconstruct_release_index(&book, &snaps)?;
+    let diff = app_pkg::release_index::diff_index(&current, &cand.releases);
+
+    /* 可选基线比较：恢复候选不能比基线少任何条目。 */
+    let mut base_report: Option<serde_json::Value> = None;
+    if let Some(base) = base_ref.as_deref() {
+        let base_text = app_pkg::release_index_git::read_text_at(
+            &repo,
+            base,
+            app_pkg::release_index_git::DELIVERY_CATALOG_REL,
+        )?;
+        match base_text {
+            Some(t) => {
+                let base_cat = mkp_support_ease_lib::runtime::Catalog::parse(t.as_bytes())
+                    .map_err(|e| {
+                        AppError::invalid_argument(format!("基线 {base} 的 catalog.json 无法解析"))
+                            .with_detail(e.message)
+                    })?;
+                let bd = app_pkg::release_index::diff_index(&base_cat.asset_releases, &cand.releases);
+                if !bd.removed.is_empty() {
+                    return Err(AppError::invalid_argument(format!(
+                        "重建候选比基线 {base} 少了 {} 条，拒绝写入",
+                        bd.removed.len()
+                    ))
+                    .with_detail(bd.removed.join("、")));
+                }
+                base_report = Some(json!({
+                    "base": base,
+                    "baseCount": base_cat.asset_releases.len(),
+                    "addedVsBase": bd.added.len(),
+                    "removedVsBase": bd.removed,
+                }));
+            }
+            None => {
+                base_report = Some(json!({ "base": base, "readable": false }));
+            }
+        }
+    }
+
+    let changed = !diff.identical;
+    let do_write = confirmed && !check_only && changed;
+    let written = if do_write {
+        catalog.set_asset_releases(cand.releases.clone());
+        let text = catalog.to_pretty_json()?;
+        mkp_support_ease_lib::fsx::atomic::atomic_write(&catalog_path, text.as_bytes())?;
+        true
+    } else {
+        false
+    };
+    let summary = if written {
+        format!(
+            "已把发布索引写回为 {} 条（来源 {}，{}），请接着运行 presets generate 重算 revision 与随包 catalog",
+            cand.releases.len(),
+            cand.source,
+            cand.source_commit.as_deref().unwrap_or("-")
+        )
+    } else if !changed {
+        format!(
+            "发布索引已是可重建结果（{} 条，来源 {}），无需写入",
+            cand.releases.len(),
+            cand.source
+        )
+    } else {
+        format!(
+            "预演：当前 {} 条 → 候选 {} 条（来源 {}，摘要 {}），缺 {} / 多 {} / SHA 不同 {}；加 --confirm 写回",
+            diff.current_count,
+            diff.candidate_count,
+            cand.source,
+            cand.source_digest.as_deref().map(|d| &d[..d.len().min(12)]).unwrap_or("-"),
+            diff.added.len(),
+            diff.removed.len(),
+            diff.sha_changed.len()
+        )
+    };
+    eprintln!("{}", summary);
+    emit(
+        json!({
+            "command": "rebuild-index",
+            "ok": true,
+            "changed": changed,
+            "written": written,
+            "summary": summary,
+            "detail": {
+                "source": cand.source,
+                "sourceDigest": cand.source_digest,
+                "sourceCommit": cand.source_commit,
+                "missingDigests": cand.missing_digests,
+                "emptyDigests": cand.empty_digests,
+                "currentCount": diff.current_count,
+                "candidateCount": diff.candidate_count,
+                "identical": diff.identical,
+                "added": diff.added,
+                "removed": diff.removed,
+                "shaChanged": diff.sha_changed,
+                "historyOnly": cand.history_only,
+                "base": base_report,
+            },
+        }),
+        0,
+    )
+}
+
 /// **更新发布凭据**：与工作台那颗按钮走同一段内核，只重写 `manifest.json`。
 fn cmd_credentials() -> Result<i32, AppError> {
     let mut ctx = open_ctx()?;
@@ -416,7 +571,8 @@ fn cmd_verify(allow_unpublished: bool) -> Result<i32, AppError> {
     let ctx = open_ctx()?;
     let root = delivery_root(&ctx);
     let report = app_pkg::verify_delivery(&root, ctx.presets.root(), allow_unpublished)?;
-    let problems: Vec<String> = report.problems.clone();
+    let mut problems: Vec<String> = report.problems.clone();
+    problems.extend(app_pkg::verify_release_index(&root)?);
     eprintln!(
         "{}：核对 {} 份文件",
         if problems.is_empty() {
