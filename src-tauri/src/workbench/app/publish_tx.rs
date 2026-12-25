@@ -307,10 +307,10 @@ fn plan_only(
     // 装渲染器：发布要判"产物是否跟上源"，走的是 `build_state`（2026-11-01）
     let probe = super::build::renderer_for(ctx);
     let book = super::build::book_with_probe(ctx, &ctx.presets, &c, &d, &probe);
-    let asset_root = root
-        .parent()
-        .map(|p| p.join("assets"))
-        .unwrap_or_else(|| root.to_path_buf());
+    /* 与真发同一条派生：A 类资产原地交付在 `presets/assets`（`paths::assets_root_at`），
+     * 不是交付根旁边的另一棵树。预演与真发必须看同一份载荷，否则预演报缺、真发不报。 */
+    let asset_root =
+        super::super::paths::assets_root_at(ctx.real_root());
 
     /* 预演与真发同一处口径：统一发布派生给出「参数类 / 资源类 / 无变化」与预设批次号。 */
     use super::release_state::ReleaseChange;
