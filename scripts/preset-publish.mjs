@@ -78,6 +78,7 @@ function dirtyOutsideAllowed() {
   const allowed = [
     'preset-data/production/delivery/',
     'preset-data/production/publish-tag.json',
+    'preset-data/production/release-index.jsonl',
     'presets/structure-signatures.toml',
     'presets/assets.toml',
     'presets/tutorials.toml',

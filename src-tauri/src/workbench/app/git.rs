@@ -34,9 +34,10 @@ use crate::error::AppError;
 /// ★ 这就是"这次发布提交什么"的**唯一答案**。想提交新东西？加到这份清单里来，
 /// 别在这里写 `-A`。交付产物 `preset-data/production/delivery/` 是主体；结构规则表与资产台账跟着
 /// 结构 / 资产变化走，一起提交。
-pub const STAGE_ALLOWLIST: [&str; 8] = [
+pub const STAGE_ALLOWLIST: [&str; 9] = [
     "preset-data/production/delivery/",
     "preset-data/production/publish-tag.json",
+    "preset-data/production/release-index.jsonl",
     "presets/structure-signatures.toml",
     "presets/assets.toml",
     "presets/tutorials.toml",
@@ -272,6 +273,21 @@ impl Git {
     /// 都回 `None`：调用方据此退回本机账本，不猜一个号。
     pub fn file_at(&self, rev: &str, path: &str) -> Result<Option<String>, AppError> {
         self.try_run(&["show", &format!("{rev}:{path}")])
+    }
+
+    /// **历史上动过某个路径的提交**（`git log --all --format=%H -- <path>`），新→旧。
+    ///
+    /// 只读、不联网。校准档表的「应用历史」按内容 SHA 找回旧版时用它枚举候选提交；
+    /// `limit` 夹到 1..=500（历史查看是交互动作，不一次拖走整本 log）。
+    pub fn commits_touching(&self, path: &str, limit: usize) -> Result<Vec<String>, AppError> {
+        let n = limit.clamp(1, 500).to_string();
+        let out = self.run(&["log", "--all", "--format=%H", "-n", n.as_str(), "--", path])?;
+        Ok(out
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(str::to_owned)
+            .collect())
     }
 
     /// **最近一次动过这个路径的提交**（`git log -1 --format=%H -- <path>`），没有就 `None`。

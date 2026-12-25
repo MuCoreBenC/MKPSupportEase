@@ -54,8 +54,8 @@
 | `presets check` | 跑发布闸（结构 / 引用 / 交付约束） | 否 | 否 | 0 / 2 |
 | `presets generate [--all]` | 跑生成器、重算 catalog | 是 | **否** | 0 / 2 |
 | `presets diff` | 盘上 vs "真生成会写成什么" | 否 | 否 | 0（有差异也 0） |
-| `presets rebuild-index --check` | 预演从账本摘要 + git 历史重建发布索引（零写入） | **否** | 否 | 0 |
-| `presets rebuild-index --confirm` | 把重建候选写回 `catalog.json` 的 `assetReleases`（随后必须跑 `generate`） | 是 | 否 | 0 / 1 / 2 |
+| `presets rebuild-index --check` | 预演从账本摘要 + git 历史重建发布索引真源 `release-index.jsonl`（零写入） | **否** | 否 | 0 |
+| `presets rebuild-index --confirm` | 把重建候选写回 `preset-data/production/release-index.jsonl`（随后必须跑 `generate` 派生 catalog） | 是 | 否 | 0 / 1 / 2 |
 | `presets credentials` | 按盘上真字节重写 manifest（与工作台按钮同一内核） | 是 | 否 | 0 / 1 |
 | `presets verify` | catalog / manifest / 账本 / SHA 一致性 | 否 | 否 | 0 / 1 |
 | `presets publish --dry-run` | 预演说会写成第几号 | **否** | 否 | 0 / 2 |
@@ -180,31 +180,37 @@ Gitee 凭证已登记在工作区，可以直接推；两边分叉时先 `git fe
 
 `presets verify` 会报"账本与目录不是同一代" —— 那就是半截发布的信号。
 
-### 发布索引被清空 / 丢失（或被合并改坏）
+### 发布索引真源（`release-index.jsonl`）缺失 / 冲突 / 派生不一致
 
-`catalog.json` 的 `assetReleases` 是发布索引；`publish-tag.json` 是账本（每条记录的 `contentDigest` 是当时目录全文的 SHA-256）。账本记过发布历史而索引为空/变少时：
+发布索引的唯一真源是 `preset-data/production/release-index.jsonl`（与 `publish-tag.json` 同层，管理台账，不进 `delivery/`）；`delivery/catalog.json` 的 `assetReleases` 是由单一派生函数生成的交付投影（客户端协议不变）。每批发布追加一行：
 
-- 生成会直接报 `E_RELEASE_INDEX_LOST_001`（不再沿用坏值并生成看似正常的快照）；
-- 发布事务拒绝从空/坏索引起步（`E_PUBLISH_INDEX_LOST_002`），定稿后发现比发布前少也拒绝（`E_PUBLISH_INDEX_LOST_003`）；
-- `presets verify` / `presets check` 与 Hook / CI 发布闸都会报同一批判据（索引非空 / 覆盖已发布快照 / 与历史无 SHA 冲突 / 相对基线不收缩 / 账本不自减 / 索引改动须经发布或合法恢复 / latestTag 有索引条目）。
+```json
+{"schema":1,"kind":"params","tag":"preset-v0.0.20.14","publishedAt":"...","commitSha":"...","releases":[ /* AssetRelease 对象 */ ]}
+```
 
-恢复步骤（唯一合法路径，禁手贴 JSON）：
+- 只追加：已有行不删不改；git 冲突保留两侧全部行；同一组行无论物理顺序都派生出逐字节相同的 `assetReleases`（按 `publishedAt/tag/kind/commitSha/整行` canonical 排序后合并；同身份同 SHA 取最新行，同身份异 SHA 报 `E_RELEASE_INDEX_CONFLICT_001`）。
+- 只有正式发布追加新行（`presets publish` / `npm run preset:publish -- --confirm`），且与 catalog/manifest/source/账本同笔提交；`generate` / `preset:sync` 只读派生，绝不写 jsonl。
+- 生成 / 发布 / 校验在真源缺失/为空/解析失败/冲突/派生不一致时立即报错（`E_RELEASE_INDEX_LOST_001` / `E_PUBLISH_INDEX_LOST_002` / `E_PUBLISH_INDEX_LOST_003` / `E_RELEASE_INDEX_CONFLICT_001`），不再沿用旧 catalog 的 `assetReleases`，也不兜底。
+- `presets verify` / `presets check` 与 Hook / CI 发布闸跑同一张判据表：索引文件可解析 / 索引文件无冲突 / 索引派生一致 / 索引批次 Tag 已入账 / 索引文件相对基线不收缩 / 索引覆盖已发布快照 / 索引与历史无 SHA 冲突 / 索引相对基线不收缩 / 账本相对基线不自减 / 索引改动须经发布或合法恢复。
+
+恢复步骤（唯一合法路径，禁手贴 JSON / 禁删行）：
 
 ```bash
-npm run presets -- rebuild-index --check     # 只读预演：报来源摘要/提交、当前→候选差异、historyOnly、缺失摘要
-npm run presets -- rebuild-index --confirm   # 只写回 assetReleases，不改账本/不盖 publishedAt
-npm run presets -- generate                  # 重算 revision 与随包 catalog（diff 应为 0 份）
+npm run presets -- rebuild-index --check     # 只读预演：报来源摘要/提交、jsonl 行数与派生条数、missingDigests、historyOnly
+npm run presets -- rebuild-index --confirm   # 只写回 release-index.jsonl（不改 catalog/账本、不盖 publishedAt）
+npm run presets -- generate                  # 从 jsonl 派生 catalog 并重算 revision/随包 catalog（diff 应为 0 份）
 npm run presets -- verify --allow-unpublished
 node scripts/check-preset-release.mjs --base HEAD
 ```
 
 说明：
 
-- 首选源是账本摘要定位到的最新已发布快照；只有全部摘要都定位不到才回退历史并集（输出 `source: "history-union"`，须人工确认）。历史并集里比最新已发布快照多出的旧残影列在 `historyOnly`，不自动并入。
+- 重建首选源是账本摘要定位到的已发布目录快照（从 git 历史的 `catalog.json` 取 `assetReleases`）；历史 catalog 快照不可用时回退 `release-index.jsonl` 的 git 历史行并集（输出 `source: "jsonl-history"`）。历史并集里比最新已发布快照多出的旧残影列在 `historyOnly`，不自动并入。
 - 历史中同一身份出现不同 SHA 直接报 `E_RELEASE_INDEX_CONFLICT_001`，不猜不覆盖。
 - 浅克隆历史不完整会直接报错（先 `git fetch --unshallow`）。
-- `generate --reconcile-index` 与 `reconcile_asset_releases` 只做只读校验，不再写入索引条目。
-- 已知限制：发布索引仍与内容同住在 `catalog.json`、按普通 JSON 参与冲突合并；拆成独立 append-only 文件并改客户端协议另开一期处理。在此之前依赖上面的硬闸与重建工具。
+- `generate --reconcile-index` 与 `reconcile_asset_releases` 只做只读校验（真源存在且与 catalog 派生一致），不再写入索引条目。
+- 客户端协议不变：客户端仍读取 `catalog.json` 的派生 `assetReleases`，无需发版/升级窗口。
+
 
 ## 5. 判定口径（客户端侧）
 

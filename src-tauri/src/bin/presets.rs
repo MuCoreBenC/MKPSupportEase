@@ -7,7 +7,7 @@
 //! presets verify                核对 catalog / manifest / 账本 / SHA 一致性（只读）
 //! presets publish --dry-run     预演正式发布：说出会写成第几号，**一个字节都不写**
 //! presets publish               执行正式发布事务（**唯一能让序号 +1 的动作**）
-//! presets rebuild-index         从账本摘要 + git 历史重建发布索引（默认预演，`--confirm` 写回）
+//! presets rebuild-index         从账本摘要 + git 历史重建发布索引真源 release-index.jsonl（默认预演，`--confirm` 写回）
 //! ```
 //!
 //! # 为什么要有它（2026-10-28 作者裁定）
@@ -144,9 +144,9 @@ fn usage() {
   presets publish --dry-run     预演发布：说会写成第几号，一个字节都不写（不需要确认）
   presets publish --confirm     执行正式发布事务（唯一能让序号 +1 的动作）
                                ★ 真发布必须人当次明确许可；缺 --confirm 直接拒绝
-  presets rebuild-index --check 从账本摘要 + git 历史重建发布索引的预演（只读，零写入）
-  presets rebuild-index --confirm  把重建候选写回 catalog.json 的 assetReleases（随后必须跑 generate）
-                               ★ 只恢复索引，不改账本、不盖 publishedAt；--base <ref> 可做基线比较
+  presets rebuild-index --check 从账本摘要 + git 历史重建 release-index.jsonl 的预演（只读，零写入）
+  presets rebuild-index --confirm  把重建候选写回 release-index.jsonl（随后必须跑 generate 派生 catalog）
+                               ★ 只恢复索引真源，不改 catalog/账本、不盖 publishedAt；--base <ref> 可做基线比较
 
 退出码：0 成功 · 1 执行失败 / 校验未通过 · 2 闸门拦下（要人处理）"
     );
@@ -367,10 +367,11 @@ fn cmd_generate(all: bool, reconcile_index: bool) -> Result<i32, AppError> {
     )
 }
 
-/// **重建发布索引**：从账本摘要 + git 历史定位最新已发布快照，把 `assetReleases`
-/// 恢复回来。默认预演、零写入；`--confirm` 只写回 `catalog.json` 的 `assetReleases`
-/// 字段（不改账本、不盖 `publishedAt`），随后必须运行 `presets generate` 重算
-/// `revision` 与随包 catalog。`--base <ref>` 额外核对候选相对基线不收缩。
+/// **重建发布索引真源**（`preset-data/production/release-index.jsonl`）：从账本摘要 +
+/// git 历史定位最新已发布快照（selection 来源依次：catalog 历史快照 → jsonl 历史行并集），
+/// 生成规范化 JSONL 行。默认预演、零写入；`--confirm` 只写 jsonl（不改 catalog、不改账本、
+/// 不盖 `publishedAt`），随后必须运行 `presets generate` 派生 catalog。`--base <ref>`
+/// 额外核对候选相对基线不收缩。
 fn cmd_rebuild_index(
     check_only: bool,
     confirmed: bool,
@@ -382,8 +383,7 @@ fn cmd_rebuild_index(
     let bytes = std::fs::read(&catalog_path).map_err(|e| {
         AppError::not_found(format!("读不到 {}", catalog_path.display())).with_detail(e.to_string())
     })?;
-    let mut catalog = mkp_support_ease_lib::runtime::Catalog::parse(&bytes)?;
-    let current = catalog.asset_releases.clone();
+    let catalog = mkp_support_ease_lib::runtime::Catalog::parse(&bytes)?;
     let book = publish_book::load(&root)?;
     let Some(book) = book.filter(app_pkg::release_index::has_history) else {
         eprintln!("✓ 账本没有发布历史，无需重建发布索引");
@@ -402,27 +402,112 @@ fn cmd_rebuild_index(
         AppError::not_found("找不到仓库根（preset-data/production/delivery 的上层）")
             .with_detail(root.display().to_string())
     })?;
-    let snaps = app_pkg::release_index_git::history_snapshots(&repo)?;
-    let cand = app_pkg::release_index::reconstruct_release_index(&book, &snaps)?;
-    let diff = app_pkg::release_index::diff_index(&current, &cand.releases);
 
-    /* 可选基线比较：恢复候选不能比基线少任何条目。 */
+    /* 当前 jsonl 状态（文件缺失 / 解析失败时照实报告，当前派生以目录登记值为参照）。 */
+    let (current_lines, current_parse_err) = app_pkg::release_index_file::inspect(&root)?;
+    let current_text = app_pkg::release_index_file::read_text(&root)?;
+    let current_releases: Vec<mkp_support_ease_lib::runtime::catalog::AssetRelease> =
+        match &current_lines {
+            Some(ls) if current_parse_err.is_none() => {
+                app_pkg::release_index::derive_release_index(ls).unwrap_or_default()
+            }
+            _ => app_pkg::release_index::canonical_releases(&catalog.asset_releases),
+        };
+
+    let snaps = app_pkg::release_index_git::history_snapshots(&repo)?;
+    let mut source = "published-snapshot".to_owned();
+    let mut source_digest: Option<String> = None;
+    let mut source_commit: Option<String> = None;
+    let mut missing_digests: Vec<String> = Vec::new();
+    let mut empty_digests: Vec<String> = Vec::new();
+    let mut history_only: Vec<String> = Vec::new();
+
+    let mut cand_lines: Vec<mkp_support_ease_lib::workbench::app::release_index::IndexLine> =
+        Vec::new();
+    if !snaps.is_empty() {
+        match app_pkg::release_index::reconstruct_release_index(&book, &snaps) {
+            Ok(cand) => {
+                source = cand.source.to_owned();
+                source_digest = cand.source_digest;
+                source_commit = cand.source_commit;
+                missing_digests = cand.missing_digests;
+                empty_digests = cand.empty_digests;
+                history_only = cand.history_only;
+                cand_lines = app_pkg::release_index::seed_index_lines_from_releases(&cand.releases);
+            }
+            Err(e)
+                if e.message_code.as_deref()
+                    == Some(app_pkg::release_index::E_RELEASE_INDEX_CONFLICT_001) =>
+            {
+                return Err(e);
+            }
+            Err(_) => {
+                cand_lines.clear();
+            }
+        }
+    }
+    if cand_lines.is_empty() {
+        let hist_lines = app_pkg::release_index_git::history_jsonl_lines(&repo)?;
+        if hist_lines.is_empty() {
+            return Err(AppError::invalid_argument(
+                "账本有发布历史，但 git 历史里找不到可用的已发布快照或 release-index.jsonl 行 —— 无法重建",
+            )
+            .with_message_code(app_pkg::release_index::E_RELEASE_INDEX_LOST_001)
+            .with_detail("请确认已执行 git fetch 且不是浅克隆"));
+        }
+        let _ = app_pkg::release_index::derive_release_index(&hist_lines)?;
+        source = "jsonl-history".to_owned();
+        cand_lines = hist_lines;
+    }
+    let cand_releases = app_pkg::release_index::derive_release_index(&cand_lines)?;
+    let diff = app_pkg::release_index::diff_index(&current_releases, &cand_releases);
+    let desired_text = app_pkg::release_index::render_index_lines(&cand_lines)?;
+    let file_changed = current_text.as_deref() != Some(desired_text.as_str());
+
+    /* 可选基线比较：恢复候选不能比基线少任何条目（基线优先看 jsonl，旧基线没有 jsonl 时回退目录）。 */
     let mut base_report: Option<serde_json::Value> = None;
     if let Some(base) = base_ref.as_deref() {
-        let base_text = app_pkg::release_index_git::read_text_at(
+        let base_jsonl = app_pkg::release_index_git::read_text_at(
             &repo,
             base,
-            app_pkg::release_index_git::DELIVERY_CATALOG_REL,
+            app_pkg::release_index_file::RELEASE_INDEX_REL,
         )?;
-        match base_text {
-            Some(t) => {
-                let base_cat = mkp_support_ease_lib::runtime::Catalog::parse(t.as_bytes())
-                    .map_err(|e| {
-                        AppError::invalid_argument(format!("基线 {base} 的 catalog.json 无法解析"))
-                            .with_detail(e.message)
-                    })?;
-                let bd =
-                    app_pkg::release_index::diff_index(&base_cat.asset_releases, &cand.releases);
+        let base_releases: Option<Vec<mkp_support_ease_lib::runtime::catalog::AssetRelease>> =
+            match base_jsonl {
+                Some(t) => match app_pkg::release_index::parse_index_lines(&t) {
+                    Ok(ls) => Some(app_pkg::release_index::derive_release_index(&ls)?),
+                    Err(e) => {
+                        return Err(AppError::invalid_argument(format!(
+                            "基线 {base} 的 release-index.jsonl 无法解析"
+                        ))
+                        .with_detail(e.message));
+                    }
+                },
+                None => {
+                    let base_cat_text = app_pkg::release_index_git::read_text_at(
+                        &repo,
+                        base,
+                        app_pkg::release_index_git::DELIVERY_CATALOG_REL,
+                    )?;
+                    match base_cat_text {
+                        Some(t) => {
+                            let base_cat =
+                                mkp_support_ease_lib::runtime::Catalog::parse(t.as_bytes())
+                                    .map_err(|e| {
+                                        AppError::invalid_argument(format!(
+                                            "基线 {base} 的 catalog.json 无法解析"
+                                        ))
+                                        .with_detail(e.message)
+                                    })?;
+                            Some(base_cat.asset_releases)
+                        }
+                        None => None,
+                    }
+                }
+            };
+        match base_releases {
+            Some(base_rel) => {
+                let bd = app_pkg::release_index::diff_index(&base_rel, &cand_releases);
                 if !bd.removed.is_empty() {
                     return Err(AppError::invalid_argument(format!(
                         "重建候选比基线 {base} 少了 {} 条，拒绝写入",
@@ -432,7 +517,7 @@ fn cmd_rebuild_index(
                 }
                 base_report = Some(json!({
                     "base": base,
-                    "baseCount": base_cat.asset_releases.len(),
+                    "baseCount": base_rel.len(),
                     "addedVsBase": bd.added.len(),
                     "removedVsBase": bd.removed,
                 }));
@@ -443,36 +528,41 @@ fn cmd_rebuild_index(
         }
     }
 
-    let changed = !diff.identical;
+    let changed = file_changed || !diff.identical;
     let do_write = confirmed && !check_only && changed;
     let written = if do_write {
-        catalog.set_asset_releases(cand.releases.clone());
-        let text = catalog.to_pretty_json()?;
-        mkp_support_ease_lib::fsx::atomic::atomic_write(&catalog_path, text.as_bytes())?;
+        app_pkg::release_index_file::write_lines(&root, &cand_lines)?;
         true
     } else {
         false
     };
     let summary = if written {
         format!(
-            "已把发布索引写回为 {} 条（来源 {}，{}），请接着运行 presets generate 重算 revision 与随包 catalog",
-            cand.releases.len(),
-            cand.source,
-            cand.source_commit.as_deref().unwrap_or("-")
+            "已把发布索引真源写为 {} 行 / {} 条（来源 {}，{}），请接着运行 presets generate 派生 catalog",
+            cand_lines.len(),
+            cand_releases.len(),
+            source,
+            source_commit.as_deref().unwrap_or("-")
         )
     } else if !changed {
         format!(
-            "发布索引已是可重建结果（{} 条，来源 {}），无需写入",
-            cand.releases.len(),
-            cand.source
+            "发布索引真源已是规范结果（{} 行 / {} 条，来源 {}），无需写入",
+            cand_lines.len(),
+            cand_releases.len(),
+            source
         )
     } else {
         format!(
-            "预演：当前 {} 条 → 候选 {} 条（来源 {}，摘要 {}），缺 {} / 多 {} / SHA 不同 {}；加 --confirm 写回",
+            "预演：jsonl {} 行 / 目录 {} 条 → 候选 {} 行 / {} 条（来源 {}，摘要 {}），缺 {} / 多 {} / SHA 不同 {}；加 --confirm 写回真源",
+            current_lines.as_ref().map_or(0, |l| l.len()),
             diff.current_count,
+            cand_lines.len(),
             diff.candidate_count,
-            cand.source,
-            cand.source_digest.as_deref().map(|d| &d[..d.len().min(12)]).unwrap_or("-"),
+            source,
+            source_digest
+                .as_deref()
+                .map(|d| &d[..d.len().min(12)])
+                .unwrap_or("-"),
             diff.added.len(),
             diff.removed.len(),
             diff.sha_changed.len()
@@ -487,18 +577,23 @@ fn cmd_rebuild_index(
             "written": written,
             "summary": summary,
             "detail": {
-                "source": cand.source,
-                "sourceDigest": cand.source_digest,
-                "sourceCommit": cand.source_commit,
-                "missingDigests": cand.missing_digests,
-                "emptyDigests": cand.empty_digests,
+                "file": app_pkg::release_index_file::RELEASE_INDEX_REL,
+                "source": source,
+                "sourceDigest": source_digest,
+                "sourceCommit": source_commit,
+                "missingDigests": missing_digests,
+                "emptyDigests": empty_digests,
+                "currentFileLines": current_lines.as_ref().map_or(0, |l| l.len()),
+                "currentFileError": current_parse_err,
+                "candidateLines": cand_lines.len(),
                 "currentCount": diff.current_count,
                 "candidateCount": diff.candidate_count,
-                "identical": diff.identical,
+                "identical": !changed,
+                "fileChanged": file_changed,
                 "added": diff.added,
                 "removed": diff.removed,
                 "shaChanged": diff.sha_changed,
-                "historyOnly": cand.history_only,
+                "historyOnly": history_only,
                 "base": base_report,
             },
         }),

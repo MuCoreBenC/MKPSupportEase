@@ -264,15 +264,15 @@ presets/…（唯一权威源）→ 单一生成器一次产出：
 
 ## 5.7 发布索引与多设备合并（铁律）
 
-- `preset-data/production/delivery/catalog.json` 的 `assetReleases` 是**发布索引**（`publish-tag.json` 是发布账本）。账本记过发布历史（entries / resourceRevisions / catalogHash 任一非空）时，索引**不得为空**。
-- **索引只增不减**：已有 `(tag, assetKey)` 身份不得消失、其 `sha256` 不得改、状态只允许 `Active → Withdrawn`；账本 `entries` 不减、`latestTag` 与 `publishSerial` 不回退。
-- **写权限只归正式发布事务**：`assetReleases` / `publishedAt` / `catalogId` 只能由 `presets publish`（`npm run preset:publish -- --confirm`）或合法恢复（结果恰好等于账本摘要定位到的已发布快照）改动；`generate` / `preset:sync` / 合并一律只沿用并校验，不得写入或凭空补条目。
-- **坏状态必须当场红**：生成（`catalog_from_artifacts`）沿用前校验，发布事务拒绝从空/坏索引起步、发布后不得比发布前少；`presets verify` / `presets check`、pre-commit / pre-push / `preset:sync` / CI 发布闸都跑同一张判据表（Rust `release_index.rs` 与 `scripts/check-preset-release.mjs` 镜像）。
-- **只走工具恢复**：修复发布索引只允许 `presets rebuild-index --check` → `presets rebuild-index --confirm` → `presets generate`；禁止手贴/手改 JSON、禁止把冲突取一边当结果。重建首选账本摘要定位到的最新已发布快照；历史并集多出的旧残影只列在 `historyOnly`，不自动并入。
-- **生成物冲突不许手工取边**：`catalog.json` / `manifest.json` / `catalog.generated.json` / 交付产物冲突按 `docs/GIT-WORKFLOW.md` §4d 走「校验 → 重建 → 重新生成 → 三条自检」。
-- **同一分支不并行发布**：固定一台发布机跑 `preset:publish`；另一台设备只改源码，接手前先 `git fetch` + `rebase`。有未提交改动不许 `pull`/`rebase`。
-- 诊断口径：`presets rebuild-index --check` 报出来源摘要/提交、缺失摘要（历史缺失属正常，仅提示）、`historyOnly`；`node scripts/check-preset-release.mjs` 报具体判据与差异，全绿才算可提交。
-- 已知限制（后续单独立项）：发布索引仍与内容同住 `catalog.json`，尚未拆成独立 append-only 文件；在此之前靠上述硬闸与重建工具防护。
+- 发布索引的**唯一真源**是 `preset-data/production/release-index.jsonl`（管理台账，与 `publish-tag.json` 同层，不进 `delivery/`、客户端不直接读取）；`preset-data/production/delivery/catalog.json` 里的 `assetReleases` 是由单一派生函数从 jsonl 生成的**交付投影**（客户端协议不变）。
+- **jsonl 只追加**：每批发布一行（`schema/kind/tag?/publishedAt/commitSha/releases`）；已有行不删不改；git 冲突时两侧新增行**全部保留**（不得取边、不得删行）。同一组行无论物理行顺序如何，派生出的 `assetReleases` 必须逐字节相同；同身份不同 SHA 直接报 `E_RELEASE_INDEX_CONFLICT_001`。
+- **写权限只归正式发布事务与恢复工具**：追加 jsonl 行 + 写 `catalog.json` + 写账本必须同笔提交（`presets publish` / `npm run preset:publish -- --confirm`）；`generate` / `preset:sync` 只读 jsonl 并派生 catalog，绝不写 jsonl；恢复只允许 `presets rebuild-index --confirm` 写 jsonl，随后必须 `presets generate`。
+- **只增不减**：已有 `(tag, assetKey)` 身份不得消失、其 `sha256` 不得改、状态只允许 `Active → Withdrawn`；账本 `entries` 不减、`latestTag` 与 `publishSerial` 不回退；jsonl 中带批次 Tag 的参数行必须已记入账本 `entries`。
+- **坏状态必须当场红**：账本记过历史而 jsonl 缺失/为空/解析失败/冲突 ⇒ 生成 `E_RELEASE_INDEX_LOST_001`、发布 `E_PUBLISH_INDEX_LOST_002`；发布定稿后比发布前少/改 SHA ⇒ `E_PUBLISH_INDEX_LOST_003`；`catalog.assetReleases` 与 jsonl 派生不一致 ⇒ `E_RELEASE_INDEX_LOST_001`。`presets verify` / `presets check`、pre-commit / pre-push / `preset:sync` / CI 发布闸跑同一张判据表（Rust `release_index*.rs` 与 `scripts/check-preset-release.mjs` 镜像）：索引文件可解析 / 索引文件无冲突 / 索引派生一致 / 索引批次 Tag 已入账 / 索引文件相对基线不收缩 / 索引覆盖已发布快照 / 索引与历史无 SHA 冲突 / 账本不自减 / 改动须经发布或合法恢复。
+- **只走工具恢复**：`presets rebuild-index --check` → `--confirm`（写 jsonl，不改 catalog/账本/时间戳）→ `presets generate`（派生 catalog 并重算 revision）。首选账本摘要定位的最新已发布目录快照，找不到再回退 jsonl/catalog 历史并集；`historyOnly` 只报告不自动并入。禁止手贴/手改 catalog 的 `assetReleases` 或 jsonl。
+- **生成物冲突**按 `docs/GIT-WORKFLOW.md` §4d 处理：保留两侧 jsonl 行 → `rebuild-index --check` → `generate` → 三条自检。
+- **同一分支不并行发布**：固定一台发布机跑 `preset:publish` 或一台设备独占工作区；另一台设备接手前先 `git fetch` + `rebase`；有未提交改动不许 `pull`/`rebase`。
+- 诊断口径：`presets rebuild-index --check` 报来源摘要/提交、`jsonl` 行数与派生条数、缺失摘要、`historyOnly`；`node scripts/check-preset-release.mjs` 报具体判据与差异，全绿才算可提交。
 
 ## 6. 判定口径
 

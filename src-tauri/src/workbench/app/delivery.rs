@@ -895,26 +895,17 @@ fn catalog_from_artifacts(
     catalog.catalog_id = identity.catalog_id.clone();
     /* 交付面按旧端字段表投影；源台账的 variants 仍留在 presets/assets.toml 里。 */
     catalog.project_for_delivery();
-    /* 发布索引由发布事务定稿写入；重算只**沿用盘上已有索引**，不重新生成 ——
-    索引含 commitSha/publishedAt 这类发布事件字段，重算算不出来，重算该如实沿用它。
-    但沿用前必须先过基础校验：账本记过历史时，盘上索引为空/不完整（例如被冲突解决清空）
-    就直接失败，不生成"看似正常"的快照；修复走 `presets rebuild-index`。 */
+    /* 发布索引唯一真源是 `preset-data/production/release-index.jsonl`（管理台账）：
+    生成只读 jsonl 并派生 `assetReleases`，不再从盘上旧 catalog 沿用。
+    账本记过历史而真源缺失/为空/损坏 ⇒ 直接失败（不生成"看似正常"的快照）；
+    修复走 `presets rebuild-index`，随后重新 generate。 */
     let ledger = super::publish_book::load(delivery_root)?;
-    let old_releases = std::fs::read(delivery_root.join(super::delivery::NEW_CATALOG_FILE))
-        .ok()
-        .and_then(|bytes| {
-            serde_json::from_slice::<crate::runtime::catalog::Catalog>(&bytes)
-                .ok()
-                .map(|c| c.asset_releases)
-        })
-        .unwrap_or_default();
-    super::release_index::guard_index(
+    catalog.asset_releases = super::release_index_file::load_derived(
+        delivery_root,
         ledger.as_ref(),
-        &old_releases,
         super::release_index::E_RELEASE_INDEX_LOST_001,
-        "生成失败：发布索引缺失或不完整（拒绝沿用坏值）；先运行 presets rebuild-index --check",
+        "生成失败：发布索引真源缺失或不完整；先运行 presets rebuild-index --check",
     )?;
-    catalog.asset_releases = old_releases;
     /* ★ `project_for_delivery()` 会清掉 assets[].variants 等指纹输入；必须在这里重算，
      * 否则生成候选的 revision 停留在投影前，而发布定稿的 `set_asset_releases()` 算的是
      * 投影后 —— 两边同一份源却永远差一个 revision，工作台一直报 catalog.json 待更新。 */
@@ -2033,14 +2024,17 @@ pub struct PublishPlan {
     /// **sourceCommit**：本次发布所基于的源码提交 —— 见
     /// [`PublishMeta::commit_sha`] 与 `publish_book::Book::commit_sha`。
     pub commit_sha: Option<String>,
+    /// 本批待追加到 `release-index.jsonl` 的一行（真源按批追加）。
+    pub index_batch: super::release_index::IndexLine,
 }
 
 impl PublishPlan {
-    /// **落地**：manifest → catalog → source → 账本，四份都是原子写。
+    /// **落地**：`release-index.jsonl` 追加 → manifest → catalog → source → 账本，全部原子写。
     ///
-    /// 顺序有讲究（[`crate::workbench::app::publish_book`] 文件头有完整恢复规则）：
+    /// 顺序有讲究：
     ///
-    /// - catalog 在账本**之前**：catalog 是权威，账本只做"我发到几号了"的记忆；
+    /// - jsonl 真源先追加（只保留旧字节 + 补新行）：失败即停，后续一份都不写；
+    /// - catalog 由含新批次的真源派生结果构造，重算 revision 后写；
     /// - 账本**最后**：它写成功 = 这一代整代落地。
     ///
     /// 但**四份不构成一次原子提交** —— 中途断掉时盘上是"新 catalog + 旧账本"，
@@ -2048,6 +2042,8 @@ impl PublishPlan {
     /// 继续往上编号，不会重号。真正的"同一次提交"由 git 那一层保证：这四份都在
     /// `preset-data/production/delivery/` 下，`STAGE_ALLOWLIST` 会把它们一起加进**同一笔** commit。
     pub fn write(self, delivery_root: &Path) -> Result<PublishOutcome, AppError> {
+        /* 真源先追加：旧文件字节保持不变，只在其后补这一行；失败即停（后续一份都不写）。 */
+        super::release_index_file::append_batch(delivery_root, &self.index_batch)?;
         crate::fsx::atomic::atomic_write_json(&delivery_root.join(MANIFEST_FILE), &self.manifest)?;
         let text = self.catalog.to_pretty_json()?;
         crate::fsx::atomic::atomic_write(&delivery_root.join(NEW_CATALOG_FILE), text.as_bytes())?;
@@ -2205,24 +2201,16 @@ pub fn plan_publish(
     /* 正式交付面的空间身份由生成/发布规则统一写出（与 catalog_from_artifacts 同口径）。 */
     new_catalog.source_channel = Some("official".to_owned());
     /*
-     * **发布索引只追加、不丢历史**：盘上已有的 assetReleases（旧 0.0.6.x、旧日期切片器
-     * 版本以及之前新系列的批次）必须原样带入，再由 build_releases_for_publish 追加本代批次。
-     * 起步前先校验：账本有历史而盘上索引空/不完整 ⇒ 拒绝发布（否则从空起步会永久丢历史）。
+     * **发布索引只追加、不丢历史**：旧条目由真源 `release-index.jsonl` 派生带入，
+     * 再由 build_releases_for_publish 追加本代批次。起步前先校验：账本有历史而真源
+     * 缺失/为空/损坏 ⇒ 拒绝发布（否则从空起步会永久丢历史）。
      */
     let ledger = super::publish_book::load(delivery_root)?;
-    let old_releases = std::fs::read(delivery_root.join(NEW_CATALOG_FILE))
-        .ok()
-        .and_then(|bytes| {
-            crate::runtime::Catalog::parse(&bytes)
-                .ok()
-                .map(|c| c.asset_releases)
-        })
-        .unwrap_or_default();
-    super::release_index::guard_index(
+    let old_releases = super::release_index_file::load_derived(
+        delivery_root,
         ledger.as_ref(),
-        &old_releases,
         super::release_index::E_PUBLISH_INDEX_LOST_002,
-        "发布失败：发布索引缺失或不完整，拒绝从空索引出发（会永久丢失发布历史）；先运行 presets rebuild-index --check",
+        "发布失败：发布索引真源缺失或不完整，拒绝从空索引出发（会永久丢失发布历史）；先运行 presets rebuild-index --check",
     )?;
     new_catalog.asset_releases = old_releases;
 
@@ -2321,6 +2309,26 @@ pub fn plan_publish(
         .with_message_code(super::release_index::E_PUBLISH_INDEX_LOST_003)
         .with_detail(shrink.join("；")));
     }
+    /* 真源追加行只含本批新增条目；既有条目必须是派生结果的前缀（纯追加，不改写旧条目）。 */
+    if releases.len() < old_releases.len() || releases[..old_releases.len()] != old_releases[..] {
+        return Err(AppError::internal(
+            "发布索引生成结果改写了既有条目（真源只允许追加）",
+        ));
+    }
+    let added: Vec<_> = releases[old_releases.len()..].to_vec();
+    let index_batch = super::release_index::IndexLine {
+        schema: super::release_index::INDEX_LINE_SCHEMA,
+        kind: if identity.tag.is_some() {
+            "params"
+        } else {
+            "resources"
+        }
+        .to_owned(),
+        tag: identity.tag.clone(),
+        published_at: meta.stamp.clone(),
+        commit_sha: meta.commit_sha.clone().unwrap_or_default(),
+        releases: added,
+    };
     new_catalog.set_asset_releases(releases);
     let minimum_client = new_catalog.min_client_version.clone().unwrap_or_default();
     /* manifest 与 catalog 必须逐条对应（单一生成器同一口径）：不再只登记「可达子集」。 */
@@ -2456,6 +2464,7 @@ pub fn plan_publish(
         presets: presets_count,
         files: manifest_assets.len(),
         commit_sha: meta.commit_sha.clone(),
+        index_batch,
     })
 }
 
@@ -2513,9 +2522,9 @@ pub fn write_generated_meta(delivery_root: &Path, book: &Book<'_>) -> Result<(),
 }
 
 /// **普通同步快照的发布索引校验**：生成 / 普通同步不写发布索引 ——
-/// 正式版本只由 publish 事务封版并同批写账本（2026-12-20 统一状态机）。
-/// 这里只做只读校验：账本记过历史时，盘上索引为空/不完整就失败（`E_RELEASE_INDEX_LOST_001`）；
-/// 修复走 `presets rebuild-index`。返回 0（从不写入条目）。
+/// 正式版本只由 publish 事务封版、把新批次行追加进 `release-index.jsonl` 并同批写账本。
+/// 这里只做只读校验：真源缺失/坏/冲突按 `E_RELEASE_INDEX_LOST_001` 失败；目录
+/// `assetReleases` 必须等于由 jsonl 派生的结果。返回 0（从不写入条目）。
 pub fn reconcile_asset_releases(delivery_root: &Path) -> Result<usize, AppError> {
     let path = delivery_root.join(NEW_CATALOG_FILE);
     if !path.exists() {
@@ -2524,12 +2533,20 @@ pub fn reconcile_asset_releases(delivery_root: &Path) -> Result<usize, AppError>
     let bytes = std::fs::read(&path)?;
     let catalog = crate::runtime::Catalog::parse(&bytes)?;
     let ledger = super::publish_book::load(delivery_root)?;
-    super::release_index::guard_index(
+    let derived = super::release_index_file::load_derived(
+        delivery_root,
         ledger.as_ref(),
-        &catalog.asset_releases,
         super::release_index::E_RELEASE_INDEX_LOST_001,
-        "发布索引缺失或不完整；先运行 presets rebuild-index --check",
+        "发布索引真源缺失或不完整；先运行 presets rebuild-index --check",
     )?;
+    let current = super::release_index::canonical_releases(&catalog.asset_releases);
+    if let Some(diff) = super::release_index::derived_diff_detail(&derived, &current) {
+        return Err(AppError::invalid_argument(
+            "目录的 assetReleases 与 release-index.jsonl 派生结果不一致",
+        )
+        .with_message_code(super::release_index::E_RELEASE_INDEX_LOST_001)
+        .with_detail(format!("{diff}；运行 presets generate 重算")));
+    }
     Ok(0)
 }
 
@@ -4855,6 +4872,11 @@ mod tests {
         };
         let before = catalog.to_pretty_json().unwrap();
         crate::fsx::atomic::atomic_write(&root.join("catalog.json"), before.as_bytes()).unwrap();
+        /* 新真源语义：catalog 的 assetReleases 必须由 release-index.jsonl 派生。 */
+        let lines = crate::workbench::app::release_index::seed_index_lines_from_releases(
+            std::slice::from_ref(&old),
+        );
+        crate::workbench::app::release_index_file::write_lines(root, &lines).unwrap();
         assert_eq!(
             super::reconcile_asset_releases(root).unwrap(),
             0,

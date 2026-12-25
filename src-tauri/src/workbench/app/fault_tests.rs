@@ -271,6 +271,14 @@ fn f11_resource_publish_records_revision_without_bumping_preset_tag() {
         files: 0,
         revision: "rev-new".to_owned(),
         commit_sha: Some("abc".to_owned()),
+        index_batch: super::release_index::IndexLine {
+            schema: super::release_index::INDEX_LINE_SCHEMA,
+            kind: "resources".to_owned(),
+            tag: None,
+            published_at: "2026-10-28T00:00:00Z".to_owned(),
+            commit_sha: "abc".to_owned(),
+            releases: Vec::new(),
+        },
     };
     plan.write(&delivery).unwrap();
     let book = publish_book::load(&delivery).unwrap().unwrap();

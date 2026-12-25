@@ -793,3 +793,172 @@ test('可观察执行器：阶段进度 / 命令 / 耗时 / 心跳 / 退出码�
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('发布索引真源 release-index.jsonl：分类归账本、CI 触发 strict、派生与写权限判据', () => {
+  const c = classifyChanges(['preset-data/production/release-index.jsonl'])
+  assert.deepEqual(c.presetLedger, ['preset-data/production/release-index.jsonl'])
+  assert.equal(c.presetDelivery.length, 0)
+  const plan = ciPlanFromChanges('ci-pr', ['preset-data/production/release-index.jsonl'])
+  assert.equal(plan.preset_data, true)
+  assert.equal(plan.preset_ledger, true)
+
+  const mkBook = (entries, hash) =>
+    JSON.stringify({
+      tagSchema: 2,
+      catalogId: 'support-ease',
+      latestTag: entries.length ? entries[entries.length - 1].tag : undefined,
+      entries,
+      catalogHash: hash,
+    })
+  const e13 = { tag: 'preset-v0.0.20.13', contentDigest: 'd13', publishedAt: '2026-12-23T00:00:00Z' }
+  const book = mkBook([e13], 'd13')
+  const r13 = { assetKind: 'mkp', assetKey: 'A1/STANDARD', tag: 'preset-v0.0.20.13', sha256: 's13' }
+  const line = (releases, extra = {}) =>
+    JSON.stringify({
+      schema: 1,
+      kind: 'params',
+      tag: 'preset-v0.0.20.13',
+      publishedAt: '2026-12-23T00:00:00Z',
+      commitSha: 'c13',
+      releases,
+      ...extra,
+    })
+  const catalog = JSON.stringify({ catalogSchema: 1, publishSerial: 2, assetReleases: [r13] })
+  const base = {
+    publishedSnapshotReleases: [r13],
+    historyUnionReleases: [r13],
+    baseMissing: true,
+  }
+
+  /* 派生一致 + 批次 Tag 已入账 → 全绿 */
+  const ok = judgePresetRelease(book, catalog, {
+    ...base,
+    catalogDigest: 'd13',
+    releaseIndexText: `${line([r13])}\n`,
+  })
+  assert.ok(ok.every(([, pass]) => pass), JSON.stringify(ok.filter(([, pass]) => !pass)))
+
+  /* 目录与派生不一致 → 红 */
+  const mismatch = judgePresetRelease(book, catalog, {
+    ...base,
+    catalogDigest: 'd13',
+    releaseIndexText: `${line([])}\n`,
+  })
+  assert.ok(mismatch.some(([name, pass]) => name === '索引派生一致' && !pass))
+
+  /* 真源缺失（账本有历史）→ 红 */
+  const missing = judgePresetRelease(book, catalog, {
+    ...base,
+    catalogDigest: 'd13',
+    releaseIndexText: null,
+  })
+  assert.ok(missing.some(([name, pass]) => name === '索引文件可解析' && !pass))
+  assert.ok(missing.some(([name, pass]) => name === '索引派生一致' && !pass))
+
+  /* 行内冲突（同身份异 SHA）→ 红 */
+  const r13b = { ...r13, sha256: 'OTHER' }
+  const conflictText = `${line([r13])}\n${line([r13b], {
+    publishedAt: '2026-12-24T00:00:00Z',
+    commitSha: 'c14',
+  })}\n`
+  const conflict = judgePresetRelease(book, catalog, {
+    ...base,
+    catalogDigest: 'd13',
+    releaseIndexText: conflictText,
+  })
+  assert.ok(conflict.some(([name, pass]) => name === '索引文件无冲突' && !pass))
+
+  /* 批次 Tag 未入账 → 红 */
+  const lineU = JSON.stringify({
+    schema: 1,
+    kind: 'params',
+    tag: 'preset-v0.0.20.99',
+    publishedAt: '2026-12-26T00:00:00Z',
+    commitSha: 'c99',
+    releases: [],
+  })
+  const unbooked = judgePresetRelease(book, catalog, {
+    ...base,
+    catalogDigest: 'd13',
+    releaseIndexText: `${line([r13])}\n${lineU}\n`,
+  })
+  assert.ok(unbooked.some(([name, pass]) => name === '索引批次 Tag 已入账' && !pass))
+
+  /* 相对基线：jsonl 丢条目且账本未变、不等于快照 → 收窄 + 写权限红 */
+  const r12 = { assetKind: 'mkp', assetKey: 'A1/STANDARD', tag: 'preset-v0.0.20.12', sha256: 's12' }
+  const baseLine = JSON.stringify({
+    schema: 1,
+    kind: 'params',
+    tag: 'preset-v0.0.20.12',
+    publishedAt: '2026-12-22T00:00:00Z',
+    commitSha: 'c12',
+    releases: [r12EC(r12)],
+  })
+  function r12EC(x) {
+    return x
+  }
+  const baseBook = mkBook(
+    [
+      { tag: 'preset-v0.0.20.12', contentDigest: 'd12', publishedAt: '2026-12-22T00:00:00Z' },
+      e13,
+    ],
+    'd13',
+  )
+  const shrunk = judgePresetRelease(baseBook, catalog, {
+    publishedSnapshotReleases: [r12, r13],
+    historyUnionReleases: [r12, r13],
+    baseCatalogText: JSON.stringify({ catalogSchema: 1, assetReleases: [r12, r13] }),
+    baseBookText: baseBook,
+    baseReleaseIndexText: `${baseLine}\n${line([r13])}\n`,
+    catalogDigest: 'd13',
+    releaseIndexText: `${line([r13])}\n`,
+  })
+  assert.ok(shrunk.some(([name, pass]) => name === '索引文件相对基线不收缩' && !pass))
+  assert.ok(shrunk.some(([name, pass]) => name === '索引改动须经发布或合法恢复' && !pass))
+
+  /* 合法恢复：基线为空、账本未变、目录与 jsonl 都等于已发布快照 → 绿 */
+  const recovered = judgePresetRelease(book, catalog, {
+    publishedSnapshotReleases: [r13],
+    historyUnionReleases: [r13],
+    baseCatalogText: JSON.stringify({ catalogSchema: 1, assetReleases: [] }),
+    baseBookText: book,
+    baseReleaseIndexText: '',
+    catalogDigest: 'd13',
+    releaseIndexText: `${line([r13])}\n`,
+  })
+  assert.ok(recovered.every(([, pass]) => pass), JSON.stringify(recovered.filter(([, pass]) => !pass)))
+
+  /* 正式发布：账本追加条目 + jsonl 追加行 → 写权限放行 */
+  const e14 = { tag: 'preset-v0.0.20.14', contentDigest: 'd14', publishedAt: '2026-12-25T00:00:00Z' }
+  const r14 = { assetKind: 'mkp', assetKey: 'A1/STANDARD', tag: 'preset-v0.0.20.14', sha256: 's14' }
+  const line14 = JSON.stringify({
+    schema: 1,
+    kind: 'params',
+    tag: 'preset-v0.0.20.14',
+    publishedAt: '2026-12-25T00:00:00Z',
+    commitSha: 'c14',
+    releases: [r14],
+  })
+  const published = judgePresetRelease(
+    mkBook([e13, e14], 'd14'),
+    JSON.stringify({ catalogSchema: 1, publishSerial: 2, assetReleases: [r13, r14] }),
+    {
+      catalogDigest: 'd14',
+      strict: true,
+      publishedSnapshotReleases: [r13],
+      historyUnionReleases: [r13],
+      baseCatalogText: catalog,
+      baseBookText: book,
+      baseReleaseIndexText: `${line([r13])}\n`,
+      releaseIndexText: `${line([r13])}\n${line14}\n`,
+    },
+  )
+  assert.ok(published.every(([, pass]) => pass), JSON.stringify(published.filter(([, pass]) => !pass)))
+
+  /* 产物边界：release-index.jsonl 与交付同批视作发布台账 */
+  const boundary = judgeArtifactBoundary([
+    'preset-data/production/delivery/catalog.json',
+    'preset-data/production/release-index.jsonl',
+  ])
+  assert.deepEqual(boundary.problems, [])
+})

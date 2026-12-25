@@ -118,6 +118,8 @@ pub mod release;
 pub mod release_history;
 /// **发布索引完整性**：`catalog.assetReleases` 的判据表与重建内核（不读写盘、不调 git）
 pub mod release_index;
+/// **发布索引真源读写**：`preset-data/production/release-index.jsonl` 的读盘、派生与原子追加
+pub mod release_index_file;
 /// **发布索引历史读取**：从 git 历史取各代 `catalog.json` 快照（给 rebuild-index / verify 用）
 pub mod release_index_git;
 /// **软件版本发布历史**（第四刀）：`<appDataDir>/release-history.json`。
@@ -328,6 +330,7 @@ pub fn verify_release_index(delivery_root: &std::path::Path) -> Result<Vec<Strin
     };
     let book = publish_book::load(delivery_root)?;
     let current = &catalog.asset_releases;
+    let (jsonl_lines, jsonl_parse_error) = self::release_index_file::inspect(delivery_root)?;
     let push_failures = |problems: &mut Vec<String>, checks: &[self::release_index::IndexCheck]| {
         for c in checks.iter().filter(|c| !c.ok) {
             problems.push(match &c.detail {
@@ -348,6 +351,13 @@ pub fn verify_release_index(delivery_root: &std::path::Path) -> Result<Vec<Strin
             history_only: Vec::new(),
             current_publish_serial: catalog.publish_serial,
             base: None,
+            jsonl: Some(self::release_index::JsonlEvidence {
+                lines: jsonl_lines.as_deref(),
+                parse_error: jsonl_parse_error.as_deref(),
+                base_lines: None,
+                base_parse_error: None,
+                base_missing: true,
+            }),
         };
         let checks = self::release_index::check_release_index(&ev);
         push_failures(&mut problems, &checks);
@@ -381,6 +391,13 @@ pub fn verify_release_index(delivery_root: &std::path::Path) -> Result<Vec<Strin
                     history_only: Vec::new(),
                     current_publish_serial: catalog.publish_serial,
                     base: None,
+                    jsonl: Some(self::release_index::JsonlEvidence {
+                        lines: jsonl_lines.as_deref(),
+                        parse_error: jsonl_parse_error.as_deref(),
+                        base_lines: None,
+                        base_parse_error: None,
+                        base_missing: true,
+                    }),
                 };
                 let checks = self::release_index::check_release_index(&ev);
                 push_failures(&mut problems, &checks);

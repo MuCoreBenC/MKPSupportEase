@@ -281,13 +281,17 @@ npm run pr -- --list        # 看还有哪些 PR 开着（收旧 PR 用）
 1. **开工先 `git fetch --all`；工作区有未提交改动不许 `pull` / `rebase`**（先提交到临时分支或 stash）。
 2. **同一分支不两台设备并行 `preset:publish`**：固定一台「发布机」跑正式发布，其余设备只改源码与 `preset:sync` 快照；换设备前先 fetch + rebase 再接手。
 3. **生成物冲突不许取边了事**（`preset-data/production/delivery/**`、`catalog.generated.json`、交付产物）：
-   - 先看索引现状：`npm run presets -- rebuild-index --check`（只读，报来源摘要/提交、缺多少条、历史残影）；
-   - 索引被清/变少 ⇒ `npm run presets -- rebuild-index --confirm`（只写回 `assetReleases`，不改账本、不盖 `publishedAt`）；
-   - 跑 `npm run presets -- generate`，由单一生成器从源重建目录与交付产物；
+   - 发布索引真源是 `preset-data/production/release-index.jsonl`（append-only，每批发布一行）；解冲突时**两侧新增行全部保留**，不许取一边、不许删行（派生函数按 canonical 键排序合并，行顺序不影响结果；同身份异 SHA 会直接报 `E_RELEASE_INDEX_CONFLICT_001`）；
+   - 先看真源现状：`npm run presets -- rebuild-index --check`（只读，报来源摘要/提交、`jsonl` 行数与派生条数、缺多少条、历史残影）；
+   - 真源缺失/损坏/变少 ⇒ `npm run presets -- rebuild-index --confirm`（只写回 `release-index.jsonl`，不改 catalog/账本/时间戳）；
+   - 跑 `npm run presets -- generate`，由单一生成器从源与 jsonl 派生目录与交付产物；
    - 三条自检：`npm run presets -- verify --allow-unpublished`、`npm run presets -- diff`（0 份会变）、`node scripts/check-preset-release.mjs --base <merge-base>`；
-   - 只有确属本次源改动才 `publish`；不许在坏索引上直接发布（会永久丢历史）。
+   - `catalog.json` 的 `assetReleases` 冲突不必手工合：它由 jsonl 派生，跑 `generate` 覆盖即可；
+   - 只有确属本次源改动才 `publish`；不许在坏真源上直接发布（会永久丢历史）。
 4. **推送前交叉核对远端发布字段**（`assetReleases` 条数、`publishSerial`、`catalogId`、`latestTag`），推完 `npm run check:remotes`；只推了 `origin` 时按快进补推 `gitee`。
 5. **钩子与 CI 已经兜底**：改到预设数据路径时，pre-commit（暂存区 + 基线 HEAD）、pre-push（被推提交 + 本次推送基线）、`preset:sync`、`data` 与 CI 都会跑发布索引闸；功能分支直推也拦。
+
+**索引真源迁移说明**：首次切换把既有 112 条已发布条目按 `(publishedAt, commitSha)` 分成 13 行写成 `release-index.jsonl`（由 `rebuild-index --confirm` 生成，派生结果与当时的 `catalog.assetReleases` 逐条一致、顺序不变）；`catalog.assetReleases` 仍交付给客户端，客户端连接同一代目录的行为不变。
 
 ---
 

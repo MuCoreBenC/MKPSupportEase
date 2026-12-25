@@ -31,6 +31,9 @@ const ROOT = join(HERE, '..')
 const CATALOG_REL = 'preset-data/production/delivery/catalog.json'
 const BOOK_REL = 'preset-data/production/publish-tag.json'
 const LEGACY_BOOK_REL = 'preset-data/production/publish-serial.json'
+const RELEASE_INDEX_REL = 'preset-data/production/release-index.jsonl'
+export const E_RELEASE_INDEX_FILE_001 = 'E_RELEASE_INDEX_FILE_001'
+export const E_RELEASE_INDEX_CONFLICT_001 = 'E_RELEASE_INDEX_CONFLICT_001'
 
 /** 变更里是否命中预设发布相关路径（供测试 / 其他脚本使用；CLI 不靠它决定跑不跑）。 */
 export function isPresetRelease(changedFiles) {
@@ -80,6 +83,131 @@ function statusTransitionOk(from, to) {
 
 function shortSha(s) {
   return String(s ?? '').slice(0, 12)
+}
+
+
+/* ---------------- release-index.jsonl 真源（与 Rust release_index.rs 同口径） ---------------- */
+
+function stableStringify(value) {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value)
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`
+  const keys = Object.keys(value).sort()
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${stableStringify(value[k])}`).join(',')}}`
+}
+
+function indexLineError(msg, raw) {
+  const err = new Error(msg)
+  err.code = E_RELEASE_INDEX_FILE_001
+  err.raw = raw
+  return err
+}
+
+function validateIndexLine(line) {
+  if (!line || typeof line !== 'object') return '不是 JSON 对象'
+  if (line.schema !== 1) return `不认识的 schema ${line.schema}（只支持 1）`
+  if (line.kind !== 'params' && line.kind !== 'resources')
+    return `kind 必须是 params / resources，实际 ${line.kind}`
+  if (typeof line.publishedAt !== 'string' || !line.publishedAt.trim()) return '缺 publishedAt'
+  if (typeof line.commitSha !== 'string') return '缺 commitSha'
+  if (line.tag !== undefined && line.tag !== null) {
+    if (typeof line.tag !== 'string' || !line.tag.trim()) return 'tag 为空字符串'
+  }
+  if (!Array.isArray(line.releases)) return 'releases 必须是数组'
+  const seen = new Set()
+  for (const r of line.releases) {
+    if (!r || typeof r !== 'object') return 'releases 里有非对象条目'
+    if (typeof r.tag !== 'string' || !r.tag.trim()) return `${r.assetKey ?? '?'} 缺 tag`
+    if (typeof r.sha256 !== 'string' || !r.sha256.trim()) return `${labelOf(r)} 缺 sha256`
+    const k = keyOf(r)
+    if (seen.has(k)) return `行内同一身份重复：${labelOf(r)}`
+    seen.add(k)
+  }
+  return null
+}
+
+/** 解析整份 jsonl 文本；空行忽略，坏行带行号与原行抛错。 */
+export function parseReleaseIndexLines(text) {
+  const out = []
+  const rows = String(text ?? '').split(/\r?\n/)
+  for (let i = 0; i < rows.length; i += 1) {
+    const raw = rows[i]
+    if (!raw.trim()) continue
+    let line
+    try {
+      line = JSON.parse(raw.trim())
+    } catch (e) {
+      throw indexLineError(`release-index.jsonl 第 ${i + 1} 行解析失败：${e.message}`, raw)
+    }
+    const bad = validateIndexLine(line)
+    if (bad) throw indexLineError(`release-index.jsonl 第 ${i + 1} 行解析失败：${bad}`, raw)
+    out.push(line)
+  }
+  return out
+}
+
+function indexLineKey(line) {
+  return `${line.publishedAt}\u0000${line.tag ?? ''}\u0000${line.kind}\u0000${line.commitSha}\u0000${stableStringify(line)}`
+}
+
+function canonicalIndexLines(lines) {
+  return [...lines].sort((a, b) => (indexLineKey(a) < indexLineKey(b) ? -1 : indexLineKey(a) > indexLineKey(b) ? 1 : 0))
+}
+
+/** 单一派生函数：解析 → canonical 排序 → 同身份合并（同 SHA 取最新行）→ 冲突报错 → 过滤 slicer-v*。 */
+export function deriveReleaseIndex(text) {
+  const lines = parseReleaseIndexLines(text)
+  const sorted = canonicalIndexLines(lines)
+  const order = []
+  const map = new Map()
+  const conflicts = []
+  for (const line of sorted) {
+    for (const r of canonical(line.releases)) {
+      const k = keyOf(r)
+      const old = map.get(k)
+      if (!old) {
+        order.push(k)
+        map.set(k, r)
+      } else if (old.sha256 !== r.sha256) {
+        conflicts.push(
+          `${labelOf(r)}：${shortSha(old.sha256)} ↔ ${shortSha(r.sha256)}（${line.commitSha}，publishedAt ${line.publishedAt}）`,
+        )
+      } else {
+        map.set(k, r)
+      }
+    }
+  }
+  if (conflicts.length) {
+    conflicts.sort()
+    const err = new Error(`发布索引文件里同一身份出现不同 SHA（${conflicts.length} 处）`)
+    err.code = E_RELEASE_INDEX_CONFLICT_001
+    err.detail = [...new Set(conflicts)].join('；')
+    throw err
+  }
+  return order.map((k) => map.get(k))
+}
+
+function derivedDiffDetail(derived, current) {
+  if (
+    derived.length === current.length &&
+    derived.every((r, i) => stableStringify(r) === stableStringify(current[i]))
+  ) {
+    return null
+  }
+  if (derived.length !== current.length) {
+    return `派生 ${derived.length} 条 / 目录现记 ${current.length} 条`
+  }
+  for (let i = 0; i < derived.length; i += 1) {
+    const a = derived[i]
+    const b = current[i]
+    if (stableStringify(a) === stableStringify(b)) continue
+    if (keyOf(a) !== keyOf(b)) return `第 ${i + 1} 条身份不同：派生 ${labelOf(a)} / 目录 ${labelOf(b)}`
+    if (a.sha256 !== b.sha256)
+      return `${labelOf(a)} 的 SHA 不同：派生 ${shortSha(a.sha256)} / 目录 ${shortSha(b.sha256)}`
+    if (statusOf(a) !== statusOf(b))
+      return `${labelOf(a)} 的状态不同：派生 ${statusOf(a)} / 目录 ${statusOf(b)}`
+    return `第 ${i + 1} 条 ${labelOf(a)} 的其他字段与派生结果不同`
+  }
+  return '派生结果与目录不同（顺序）'
 }
 
 function historyKind(book) {
@@ -177,6 +305,68 @@ export function judgePresetRelease(tagBookText, catalogText, opts = {}) {
 
   const curCanon = canonical(releases)
   const curMap = mapOf(curCanon)
+
+  /* JSONL 真源判据（opts 带 releaseIndexText 时启用；CLI 总是传，纯函数测试可显式传）：
+     可解析 / 无冲突 / 派生一致 / 批次 Tag 已入账。 */
+  const jsonlProvided = Object.prototype.hasOwnProperty.call(opts, 'releaseIndexText')
+  let jsonlLines = null
+  let jsonlParseError = null
+  let jsonlDerived = null
+  let jsonlChanged = false
+  if (jsonlProvided) {
+    const missingHint =
+      '账本已有发布历史，但 release-index.jsonl 缺失或为空 —— 运行 presets rebuild-index --check 查看可恢复内容'
+    if (typeof opts.releaseIndexText === 'string') {
+      try {
+        const parsed = parseReleaseIndexLines(opts.releaseIndexText)
+        jsonlLines = parsed
+      } catch (e) {
+        jsonlParseError = e.raw ? `${e.message}（原行：${e.raw}）` : e.message
+      }
+    }
+    if (jsonlParseError) {
+      push('索引文件可解析', false, jsonlParseError)
+      push('索引文件无冲突', false, '索引文件解析失败，无法合并')
+      push('索引派生一致', false, '索引文件解析失败，无法派生')
+    } else if (!jsonlLines) {
+      push('索引文件可解析', !history, missingHint)
+      push('索引文件无冲突', !history, '缺少 release-index.jsonl')
+      push(
+        '索引派生一致',
+        !history && curCanon.length === 0,
+        history ? missingHint : '目录 assetReleases 非空但缺少 release-index.jsonl 真源',
+      )
+    } else {
+      push('索引文件可解析', !(history && jsonlLines.length === 0), missingHint)
+      try {
+        jsonlDerived = deriveReleaseIndex(opts.releaseIndexText)
+        push('索引文件无冲突', true)
+        const diff = derivedDiffDetail(jsonlDerived, curCanon)
+        push(
+          '索引派生一致',
+          diff === null,
+          diff === null
+            ? ''
+            : `${diff}；目录必须等于由 release-index.jsonl 派生的结果，运行 presets generate 重算`,
+        )
+      } catch (e) {
+        const detail = e.detail ? `${e.message}（${e.detail}）` : e.message
+        push('索引文件无冲突', false, detail)
+        push('索引派生一致', false, '索引文件无法派生（先解决冲突/解析失败）')
+      }
+      const entryTags = new Set((book.entries || []).map((e) => e.tag))
+      const missingTags = []
+      for (const line of jsonlLines) {
+        if (line.kind !== 'params' || !line.tag) continue
+        if (!entryTags.has(line.tag)) missingTags.push(line.tag)
+      }
+      push(
+        '索引批次 Tag 已入账',
+        missingTags.length === 0,
+        `release-index.jsonl 里有账本未记录的批次 Tag：${missingTags.join('、')}（上次发布可能中断，先核对/恢复再发布）`,
+      )
+    }
+  }
 
   /* 覆盖已发布快照：账本摘要（catalogHash / 条目倒序 / 资源修订倒序）在 git 历史定位到的快照。 */
   if (history) {
@@ -297,6 +487,51 @@ export function judgePresetRelease(tagBookText, catalogText, opts = {}) {
         }
       }
 
+      /* jsonl 真源相对基线不收缩（基线没有 jsonl 文件则跳过，旧基线回退靠目录判据）。 */
+      if (jsonlProvided && typeof opts.baseReleaseIndexText === 'string') {
+        try {
+          const baseDerived = deriveReleaseIndex(opts.baseReleaseIndexText)
+          const curForJsonl = jsonlDerived || curCanon
+          const curJsonlMap = mapOf(curForJsonl)
+          const baseJsonlCanon = canonical(baseDerived)
+          const baseJsonlMap = mapOf(baseJsonlCanon)
+          const missingJ = []
+          const shaBadJ = []
+          const statusBadJ = []
+          for (const r of baseJsonlCanon) {
+            const c = curJsonlMap.get(keyOf(r))
+            if (!c) missingJ.push(labelOf(r))
+            else if (c.sha256 !== r.sha256)
+              shaBadJ.push(`${labelOf(r)}：${shortSha(r.sha256)} → ${shortSha(c.sha256)}`)
+            else if (!statusTransitionOk(statusOf(r), statusOf(c)))
+              statusBadJ.push(`${labelOf(r)}：${statusOf(r)} → ${statusOf(c)}`)
+          }
+          const detailJ = []
+          if (missingJ.length) detailJ.push(`比基线少 ${missingJ.length} 条：${missingJ.slice(0, 5).join('、')}`)
+          if (shaBadJ.length) detailJ.push(`${shaBadJ.length} 条 SHA 被改：${shaBadJ.slice(0, 5).join('、')}`)
+          if (statusBadJ.length)
+            detailJ.push(`${statusBadJ.length} 条状态被改：${statusBadJ.slice(0, 5).join('、')}`)
+          push(
+            '索引文件相对基线不收缩',
+            missingJ.length === 0 && shaBadJ.length === 0 && statusBadJ.length === 0,
+            detailJ.join('；'),
+          )
+          jsonlChanged =
+            baseJsonlMap.size !== curJsonlMap.size ||
+            [...baseJsonlMap.entries()].some(([k, b]) => {
+              const c = curJsonlMap.get(k)
+              return !c || c.sha256 !== b.sha256 || statusOf(c) !== statusOf(b)
+            })
+        } catch (e) {
+          push(
+            '索引文件相对基线不收缩',
+            false,
+            `基线 jsonl 无法派生：${e.detail ? `${e.message}（${e.detail}）` : e.message}`,
+          )
+          jsonlChanged = true
+        }
+      }
+
       /* 写权限：索引相对基线变了，必须同笔改账本，或恰好等于已发布快照（合法恢复）。 */
       const curStatusMap = curMap
       const changed =
@@ -306,7 +541,8 @@ export function judgePresetRelease(tagBookText, catalogText, opts = {}) {
           const c = curStatusMap.get(k)
           return !b || b.sha256 !== c.sha256 || statusOf(b) !== statusOf(c)
         }) ||
-        [...baseMap.keys()].some((k) => !curMap.has(k))
+        [...baseMap.keys()].some((k) => !curMap.has(k)) ||
+        jsonlChanged
       if (changed) {
         let baseBook = null
         try {
@@ -315,7 +551,7 @@ export function judgePresetRelease(tagBookText, catalogText, opts = {}) {
           baseBook = null
         }
         const bookChanged = !baseBook || !relevantBookEqual(baseBook, book)
-        const equalsSnapshot = Array.isArray(opts.publishedSnapshotReleases)
+        const catalogEqualsSnapshot = Array.isArray(opts.publishedSnapshotReleases)
           ? (() => {
               const sMap = mapOf(canonical(opts.publishedSnapshotReleases))
               return (
@@ -327,6 +563,22 @@ export function judgePresetRelease(tagBookText, catalogText, opts = {}) {
               )
             })()
           : false
+        const jsonlEqualsSnapshot = !jsonlProvided
+          ? true
+          : jsonlDerived && Array.isArray(opts.publishedSnapshotReleases)
+            ? (() => {
+                const sMap = mapOf(canonical(opts.publishedSnapshotReleases))
+                const dMap = mapOf(canonical(jsonlDerived))
+                return (
+                  dMap.size === sMap.size &&
+                  [...sMap.entries()].every(([k, s]) => {
+                    const d = dMap.get(k)
+                    return d && d.sha256 === s.sha256 && statusOf(d) === statusOf(s)
+                  })
+                )
+              })()
+            : false
+        const equalsSnapshot = catalogEqualsSnapshot && jsonlEqualsSnapshot
         push(
           '索引改动须经发布或合法恢复',
           bookChanged || equalsSnapshot,
@@ -530,20 +782,24 @@ function main() {
     } catch {
       /* 判据里会报 */
     }
+    const releaseIndexText = readTarget(RELEASE_INDEX_REL, args)
 
     const opts = {
       catalogDigest: digest,
       strict,
       baseMissing: args.baseMissing || !args.base,
+      releaseIndexText,
     }
     if (args.base && !args.baseMissing) {
       const baseCatalogText = git(['show', `${args.base}:${CATALOG_REL}`])
       const baseBookText = git(['show', `${args.base}:${BOOK_REL}`])
+      const baseReleaseIndexText = git(['show', `${args.base}:${RELEASE_INDEX_REL}`])
       if (baseCatalogText === null) {
         opts.baseMissing = true
       } else {
         opts.baseCatalogText = baseCatalogText
         if (baseBookText !== null) opts.baseBookText = baseBookText
+        if (baseReleaseIndexText !== null) opts.baseReleaseIndexText = baseReleaseIndexText
       }
     }
 

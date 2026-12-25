@@ -43,7 +43,10 @@ import { classifyChanges } from './lib/check-policy.mjs'
 /* ---------- 路径分类（唯一一批定义，改这里就够） ---------- */
 
 const DELIVERY = 'preset-data/production/delivery'
-const LEDGER = 'preset-data/production/publish-tag.json'
+const LEDGER = [
+  'preset-data/production/publish-tag.json',
+  'preset-data/production/release-index.jsonl',
+]
 const KERNEL_ARTIFACTS = ['crates/preset/assets/presets/', 'src-tauri/src/runtime/catalog.generated.json']
 
 /** 本该被 `.gitignore` 挡住、绝不能出现在提交里的路径 */
@@ -78,7 +81,7 @@ const isReleaseManifest = (p) =>
   RELEASE_MANIFESTS.includes(p) || RELEASE_MANIFESTS.some((m) => p === `${m}.sig`)
 const isDelivery = (p) =>
   (p === DELIVERY || p.startsWith(`${DELIVERY}/`)) && !isReleaseManifest(p)
-const isLedger = (p) => p === LEDGER
+const isLedger = (p) => LEDGER.includes(p)
 const isKernelArtifact = (p) => KERNEL_ARTIFACTS.some((k) => p === k || p.startsWith(k))
 /** 权威源 = `presets/` 下除交付目录（与发布清单）之外的一切 */
 const isSource = (p) => p.startsWith('presets/') && !isDelivery(p) && !isReleaseManifest(p)

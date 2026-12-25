@@ -54,7 +54,9 @@ export function classifyChanges(files) {
     out.files.push(p)
 
     const isPresetSource = p.startsWith('presets/')
-    const isLedger = p === 'preset-data/production/publish-tag.json'
+    const isLedger =
+      p === 'preset-data/production/publish-tag.json' ||
+      p === 'preset-data/production/release-index.jsonl'
     const isDelivery = !isLedger && p.startsWith('preset-data/production/')
     const isGenerated =
       p.startsWith('crates/preset/assets/presets/') ||

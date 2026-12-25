@@ -30,7 +30,8 @@ import { defaultLockPath, runPlan, runStep, withLock } from './lib/runner.mjs'
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const LEDGER_PATH = 'preset-data/production/publish-tag.json'
 
-/* 普通同步允许触摸的路径：预设源 + 生成器产出。发布账本 / 软件发布清单必须在外面。 */
+/* 普通同步允许触摸的路径：预设源 + 生成器产出。发布账本 / 发布索引真源
+   （publish-tag.json / release-index.jsonl）/ 软件发布清单必须在外面 —— 生成只读真源。 */
 const ALLOWED_ROOTS = [
   'presets/',
   'preset-data/production/delivery/',
