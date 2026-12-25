@@ -148,16 +148,36 @@ impl ModelProfile {
 /// XY 图案模板（原 `XY_PATTERN_*` 七个常量）。全部是相对包围盒左下角的偏移。
 ///
 /// 下面四个可选走法字段全部带默认值：不写就是旧口径，旧档逐字节不变。
+///
+/// ★ 2026-12-25：`strokes` 非空时按逐条线清单画（xy-ease 的 20 条线）；此时旧的
+/// 七个偏移模板（`lineSpacing` 等）可不写，也不再参与生成。旧档（`xy-square-50/55`）
+/// 仍写那七个偏移、不写 `strokes`，走原模板分支（输出逐字节不变）。
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct XyPattern {
-    pub line_spacing: f64,
-    pub h_line_offset_y: f64,
-    pub h_line_start_x: f64,
-    pub h_line_end_x: f64,
-    pub v_line_offset_x: f64,
-    pub v_line_start_y: f64,
-    pub v_line_end_y: f64,
+    /// 旧模板：线间距（`strokes` 非空时不写）。
+    #[serde(default)]
+    pub line_spacing: Option<f64>,
+    #[serde(default)]
+    pub h_line_offset_y: Option<f64>,
+    #[serde(default)]
+    pub h_line_start_x: Option<f64>,
+    #[serde(default)]
+    pub h_line_end_x: Option<f64>,
+    #[serde(default)]
+    pub v_line_offset_x: Option<f64>,
+    #[serde(default)]
+    pub v_line_start_y: Option<f64>,
+    #[serde(default)]
+    pub v_line_end_y: Option<f64>,
+    /// 线条清单（相对模型包围盒左下角，mm）。非空 ⇒ 按它逐条画，不走旧七偏移模板。
+    #[serde(default)]
+    pub strokes: Vec<XyStroke>,
+    /// 抬笔高度（mm，叠加在 `insertBeforeZ + toolhead.z_offset` 之上）。默认 3.0。
+    ///
+    /// 只看 `strokes` 分支；旧模板分支仍用写死的 `first_layer_height + 3.0`（逐字节不变）。
+    #[serde(default = "default_xy_lift_z")]
+    pub lift_z: f64,
     /// 落笔先竖直下到涂胶高度、再水平画，取代「X/Y 与 Z 同时插值」的斜降落笔。
     #[serde(default)]
     pub plunge_right_angle: bool,
@@ -165,11 +185,29 @@ pub struct XyPattern {
     #[serde(default)]
     pub round_trip: bool,
     /// 落笔/涂胶进给速度（mm/s）。`0.0` = 沿用旧口径（`maxSpeed > 10` 时 `F300`）。
+    ///
+    /// `strokes` 分支不看这个：涂胶速度直接用用户「涂胶移动速度」（`toolhead.max_speed`）。
     #[serde(default)]
     pub stroke_speed_mm_s: f64,
     /// 涂胶 Z 的额外偏移（mm，正值抬笔、负值压低），叠加在首层 + toolhead + glue 之上。
+    ///
+    /// 仅旧模板分支使用；`strokes` 分支的胶面 Z 固定是 `insertBeforeZ + toolhead.z_offset − 0.1`。
     #[serde(default)]
     pub stroke_z_offset: f64,
+}
+
+/// XY 线条清单里的一条线（相对模型包围盒左下角，mm；`x` 向右、`y` 向上）。
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct XyStroke {
+    pub x1: f64,
+    pub y1: f64,
+    pub x2: f64,
+    pub y2: f64,
+}
+
+fn default_xy_lift_z() -> f64 {
+    3.0
 }
 
 /// 可参数化涂胶布局（2026-12-24）。
@@ -670,21 +708,84 @@ fn validate(p: &ModelProfile) -> Result<(), String> {
         }
     }
     if let Some(pat) = &p.pattern {
-        if !(pat.stroke_speed_mm_s.is_finite() && pat.stroke_speed_mm_s >= 0.0) {
-            return Err(format!(
-                "档 '{}' 的 pattern.strokeSpeedMmS 必须是非负有限数（拿到 {}）",
-                p.id, pat.stroke_speed_mm_s
-            ));
-        }
-        if !pat.stroke_z_offset.is_finite() {
-            return Err(format!(
-                "档 '{}' 的 pattern.strokeZOffset 必须是有限数（拿到 {}）",
-                p.id, pat.stroke_z_offset
-            ));
-        }
+        validate_xy_pattern(p, pat)?;
     }
     if let Some(g) = &p.glue {
         validate_glue(p, g)?;
+    }
+    Ok(())
+}
+
+/// 校验 XY 图案：
+/// - `strokes` 非空 ⇒ 逐条查有限数 / 起终点不重合；
+/// - `strokes` 为空 ⇒ 旧模板的七个偏移一个都不能少，且都要有限数。
+fn validate_xy_pattern(p: &ModelProfile, pat: &XyPattern) -> Result<(), String> {
+    if !(pat.stroke_speed_mm_s.is_finite() && pat.stroke_speed_mm_s >= 0.0) {
+        return Err(format!(
+            "档 '{}' 的 pattern.strokeSpeedMmS 必须是非负有限数（拿到 {}）",
+            p.id, pat.stroke_speed_mm_s
+        ));
+    }
+    if !pat.stroke_z_offset.is_finite() {
+        return Err(format!(
+            "档 '{}' 的 pattern.strokeZOffset 必须是有限数（拿到 {}）",
+            p.id, pat.stroke_z_offset
+        ));
+    }
+    if !(pat.lift_z.is_finite() && pat.lift_z > 0.0) {
+        return Err(format!(
+            "档 '{}' 的 pattern.liftZ 必须是正有限数（拿到 {}）",
+            p.id, pat.lift_z
+        ));
+    }
+    if pat.strokes.is_empty() {
+        let old = [
+            ("lineSpacing", pat.line_spacing),
+            ("hLineOffsetY", pat.h_line_offset_y),
+            ("hLineStartX", pat.h_line_start_x),
+            ("hLineEndX", pat.h_line_end_x),
+            ("vLineOffsetX", pat.v_line_offset_x),
+            ("vLineStartY", pat.v_line_start_y),
+            ("vLineEndY", pat.v_line_end_y),
+        ];
+        let missing: Vec<&str> = old
+            .iter()
+            .filter(|(_, v)| v.is_none())
+            .map(|(k, _)| *k)
+            .collect();
+        if !missing.is_empty() {
+            return Err(format!(
+                "档 '{}' 缺 [models.pattern] 的 {} —— 不写 strokes 时旧七偏移一个都不能少",
+                p.id,
+                missing.join("/")
+            ));
+        }
+        for (k, v) in old {
+            let Some(v) = v else {
+                unreachable!("上面已查过 None")
+            };
+            if !v.is_finite() {
+                return Err(format!(
+                    "档 '{}' 的 pattern.{k} 必须是有限数（拿到 {v}）",
+                    p.id
+                ));
+            }
+        }
+    } else {
+        for (i, s) in pat.strokes.iter().enumerate() {
+            if !(s.x1.is_finite() && s.y1.is_finite() && s.x2.is_finite() && s.y2.is_finite()) {
+                return Err(format!(
+                    "档 '{}' 的 pattern.strokes[{i}] 坐标必须是有限数（拿到 {}, {}, {}, {}）",
+                    p.id, s.x1, s.y1, s.x2, s.y2
+                ));
+            }
+            if (s.x1 - s.x2).abs() < 1e-9 && (s.y1 - s.y2).abs() < 1e-9 {
+                return Err(format!(
+                    "档 '{}' 的 pattern.strokes[{i}] 起终点重合（({}, {})）—— 长度不能为 0",
+                    p.id, s.x1, s.y1
+                ));
+            }
+        }
     }
     Ok(())
 }
@@ -1269,5 +1370,67 @@ square = true
         let bad_z = raw.replace("strokeZOffset = -0.1", "strokeZOffset = nan");
         let err = parse(&bad_z, "test").expect_err("非有限 Z 偏移应报错");
         assert!(err.contains("strokeZOffset"), "{err}");
+    }
+
+    /// `strokes` 线清单（xy-ease 的 20 条线）：不写旧七偏移也能解析；`liftZ` 默认 3.0；
+    /// 非法（非有限 / 起点=终点 / 缺旧七偏移又没 strokes）装载期硬错。
+    #[test]
+    fn xy_pattern_strokes_parse_and_validate() {
+        let raw = r#"
+[[models]]
+id = 'xy-ease'
+mode = ['Precise', 'Rough']
+footprintW = 53.5
+footprintH = 53.5
+noDwell = true
+
+[models.pattern]
+plungeRightAngle = true
+roundTrip = true
+liftZ = 3.0
+strokes = [
+    { x1 = 10.0, y1 = 12.9, x2 = 19.0, y2 = 12.9 },
+    { x1 = 20.7, y1 = 10.0, x2 = 20.7, y2 = 20.5 },
+]
+
+[models.centroid]
+dxSign = -1
+dySign = -1
+minRatio = 0.02
+square = true
+"#;
+        let ps = parse(raw, "test").expect("strokes 档解析失败");
+        let pat = ps[0].pattern.as_ref().expect("应有 pattern");
+        assert_eq!(pat.strokes.len(), 2);
+        assert_eq!(pat.strokes[0].x2, 19.0);
+        assert_eq!(pat.lift_z, 3.0);
+        assert!(pat.line_spacing.is_none(), "没写旧七偏移应是 None");
+        assert!(pat.plunge_right_angle && pat.round_trip);
+
+        /* liftZ 不写 ⇒ 默认 3.0；strokes 仍有效 */
+        let no_lift = raw.replace("liftZ = 3.0\n", "");
+        let old = parse(&no_lift, "test").expect("缺 liftZ 应取默认");
+        assert_eq!(old[0].pattern.as_ref().unwrap().lift_z, 3.0);
+
+        /* 非有限坐标 ⇒ 硬错 */
+        let bad_coord = raw.replace("x1 = 10.0", "x1 = nan");
+        let err = parse(&bad_coord, "test").expect_err("nan 坐标应报错");
+        assert!(err.contains("strokes"), "{err}");
+
+        /* 起终点重合（长度 0）⇒ 硬错 */
+        let zero_len = raw.replace(
+            "{ x1 = 10.0, y1 = 12.9, x2 = 19.0, y2 = 12.9 }",
+            "{ x1 = 10.0, y1 = 12.9, x2 = 10.0, y2 = 12.9 }",
+        );
+        let err = parse(&zero_len, "test").expect_err("长度 0 应报错");
+        assert!(err.contains("起终点重合"), "{err}");
+
+        /* 既不写 strokes 又缺旧七偏移 ⇒ 硬错（旧档缺键不再静默 0） */
+        let no_old = raw.replace(
+            "strokes = [\n    { x1 = 10.0, y1 = 12.9, x2 = 19.0, y2 = 12.9 },\n    { x1 = 20.7, y1 = 10.0, x2 = 20.7, y2 = 20.5 },\n]\n",
+            "",
+        );
+        let err = parse(&no_old, "test").expect_err("缺旧七偏移应报错");
+        assert!(err.contains("lineSpacing"), "{err}");
     }
 }

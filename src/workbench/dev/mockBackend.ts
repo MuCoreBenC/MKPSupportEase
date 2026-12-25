@@ -43,6 +43,24 @@ const fallbackDisplay = (id: string): string => id.trim()
 const MOCK_SHOT_B64 =
   'UklGRiIAAABXRUJQVlA4TBYAAAAvAAAAAAfQ//73gIiJ7n8AAAA='
 
+/* 「校准路径」草稿桩：内存里一份同形 `CalibStrokesDoc`（空盘表 + 默认参数） */
+let MOCK_CALIB_STROKES_STATE: Json = {
+  opt: {
+    roundTrip: true,
+    rightAngle: true,
+    noDwell: true,
+    showPath: true,
+    strokeSpeed: 0,
+    travelSpeed: 150,
+    firstLayer: 0.2,
+    strokeZ: 0,
+    liftZ: 3,
+    dwell: 3,
+    order: 'seq',
+  },
+  boards: [],
+}
+
 /* 「图片教程」桩：内存里一份同形夹具（形状 = `TutorialsView`，文字只带中文底稿） */
 let MOCK_TUTORIALS_STATE: Json[] = [
   {
@@ -2603,6 +2621,14 @@ export function installMockBackend() {
         const next = args?.tutorials
         if (Array.isArray(next)) MOCK_TUTORIALS_STATE = next as Json[]
         return Promise.resolve({ path: 'presets/tutorials.toml', tutorials: MOCK_TUTORIALS_STATE })
+      }
+      /* 「校准路径」草稿：桩只记内存里的整份文档，不校验、不落盘 */
+      case 'wb_calib_strokes_read':
+        return Promise.resolve({ path: 'presets/calib-strokes.toml', doc: MOCK_CALIB_STROKES_STATE })
+      case 'wb_calib_strokes_write': {
+        const next = args?.doc
+        if (next && typeof next === 'object') MOCK_CALIB_STROKES_STATE = next as Json
+        return Promise.resolve({ path: 'presets/calib-strokes.toml', doc: MOCK_CALIB_STROKES_STATE })
       }
       /* 「标注台」的源稿（2026-10-16）。演示后端没有文件系统 ⇒ 存在这一份内存表里，
          行为与后端对齐：读不到就是 `null`（合法）、坏值整次拒绝、落点从资产路径派生 */

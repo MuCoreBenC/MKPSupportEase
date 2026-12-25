@@ -14,6 +14,14 @@ import type { ChangeEvent, FocusEvent, KeyboardEvent as ReactKeyboardEvent, Poin
 import c from '../c14.module.css'
 import p from './CalibPathPage.module.css'
 import { useResolvedDark } from '../theme'
+import {
+  isAppError,
+  wb,
+  type CalibStrokesDoc,
+  type CalibWalkOptDoc,
+} from '../api'
+import { usePageActions } from '../pageActions'
+import { toasts } from '../c14/toast'
 import { useCalibModelAsset } from './calibPath/useCalibModelAsset'
 import { buildBoardLayers } from './calibPath/boardGeo'
 import { defaultLinesFor, matchBoardKey, round1, slotsFor, type BoardKey } from './calibPath/modelSpec'
@@ -62,16 +70,54 @@ const MODE_DESC: Record<WalkMode, string> = {
   both: '两套叠加对比：紫色 = 原 XY 斜降 + 等待，蓝色 = 新路径直落 + 来回。',
 }
 
-const OPT_FIELDS: { key: OptNumKey; label: string; unit: string; step: number; min?: number }[] = [
-  { key: 'strokeSpeed', label: '涂胶速度', unit: 'mm/s', step: 0.5, min: 0 },
-  { key: 'travelSpeed', label: '空驶速度', unit: 'mm/s', step: 10, min: 1 },
-  { key: 'firstLayer', label: '首层高', unit: 'mm', step: 0.05 },
-  { key: 'strokeZ', label: '胶面 Z 偏移', unit: 'mm', step: 0.05 },
-  { key: 'liftZ', label: '抬笔高度', unit: 'mm', step: 0.5 },
-  { key: 'dwell', label: '原 XY 停留', unit: 's', step: 0.5 },
+const OPT_FIELDS: { key: OptNumKey; label: string; unit: string; min?: number }[] = [
+  { key: 'strokeSpeed', label: '涂胶速度', unit: 'mm/s', min: 0 },
+  { key: 'travelSpeed', label: '空驶速度', unit: 'mm/s', min: 1 },
+  { key: 'firstLayer', label: '首层高', unit: 'mm' },
+  { key: 'strokeZ', label: '胶面 Z 偏移', unit: 'mm' },
+  { key: 'liftZ', label: '抬笔高度', unit: 'mm' },
+  { key: 'dwell', label: '原 XY 停留', unit: 's' },
 ]
 
 const shortPlateName = (name: string): string => name.replace(/^校准模型-/, '').replace(/\.stl$/i, '')
+
+/* ---------- 仓库草稿（`presets/calib-strokes.toml`）的形状换算与脏判据 ---------- */
+
+const optToDoc = (o: WalkOpt): CalibWalkOptDoc => ({
+  roundTrip: o.roundTrip,
+  rightAngle: o.rightAngle,
+  noDwell: o.noDwell,
+  showPath: o.showPath,
+  strokeSpeed: o.strokeSpeed,
+  travelSpeed: o.travelSpeed,
+  firstLayer: o.firstLayer,
+  strokeZ: o.strokeZ,
+  liftZ: o.liftZ,
+  dwell: o.dwell,
+  order: o.order,
+})
+
+const docToOpt = (o: CalibWalkOptDoc): WalkOpt => ({ ...o })
+
+const cloneDoc = (d: CalibStrokesDoc): CalibStrokesDoc => ({
+  opt: optToDoc(docToOpt(d.opt)),
+  boards: d.boards.map((b) => ({ key: b.key, strokes: cloneStrokes(b.strokes) })),
+})
+
+/** 稳定序列化：盘按 key 排序，逐条坐标 round1，避免编辑顺序/浮点抖动误报脏 */
+const docStamp = (d: CalibStrokesDoc | null): string => {
+  if (d === null) return ''
+  const boards = [...d.boards]
+    .sort((a, b) => a.key.localeCompare(b.key))
+    .map((b) => ({
+      key: b.key,
+      strokes: b.strokes.map((s) => [round1(s.x1), round1(s.y1), round1(s.x2), round1(s.y2)]),
+    }))
+  return JSON.stringify({ opt: d.opt, boards })
+}
+
+/** 按盘存草稿时的稳定键：资产 + 盘名（与具体网格解析批次无关） */
+const boardDocKey = (assetId: string, plateName: string): string => `${assetId}::${plateName}`
 
 export default function CalibPathPage({ tick }: { tick?: number }) {
   const themeDark = useResolvedDark()
@@ -85,10 +131,74 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
     : null
   const slots = useMemo(() => slotsFor(boardKey), [boardKey])
 
+  /* ---------- 仓库草稿（`presets/calib-strokes.toml`） ---------- */
+  const [baseline, setBaselineState] = useState<CalibStrokesDoc | null>(null)
+  const [draft, setDraft] = useState<CalibStrokesDoc | null>(null)
+  const draftRef = useRef<CalibStrokesDoc | null>(null)
+  const baselineRef = useRef<CalibStrokesDoc | null>(null)
+  const setDraftDoc = (d: CalibStrokesDoc | null): void => {
+    draftRef.current = d
+    setDraft(d)
+  }
+  const setBaseline = (d: CalibStrokesDoc | null): void => {
+    baselineRef.current = d
+    setBaselineState(d)
+  }
+  const [docReady, setDocReady] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [draftPath, setDraftPath] = useState('presets/calib-strokes.toml')
+  const [draftErr, setDraftErr] = useState<string | null>(null)
+  const optRef = useRef<WalkOpt>(DEFAULT_OPT)
+  const [opt, setOptState] = useState<WalkOpt>(DEFAULT_OPT)
+  const draftKey = plate ? boardDocKey(assetId, plate.name) : ''
+
+  /** 把当前盘的线条并进草稿（用户编辑才走这条，盘切换 / 读盘不走） */
+  const syncBoardLines = (next: Stroke[]): void => {
+    const d = draftRef.current
+    if (!d || !draftKey) return
+    const boards = d.boards.filter((b) => b.key !== draftKey)
+    boards.push({ key: draftKey, strokes: cloneStrokes(next) })
+    setDraftDoc({ ...d, boards })
+  }
+
+  useEffect(() => {
+    let alive = true
+    void wb
+      .calibStrokesRead()
+      .then((v) => {
+        if (!alive) return
+        const doc = cloneDoc(v.doc)
+        setDraftPath(v.path)
+        setBaseline(doc)
+        setDraftDoc(cloneDoc(doc))
+        const opt0 = docToOpt(doc.opt)
+        optRef.current = opt0
+        setOptState(opt0)
+        setDocReady(true)
+      })
+      .catch((e: unknown) => {
+        if (!alive) return
+        setDraftErr(isAppError(e) ? e.message : String(e))
+        setDocReady(true)
+      })
+    return () => {
+      alive = false
+    }
+  }, [])
+
   /* ---------- 线条 / 选择 / 撤销重做 ---------- */
   const [lines, setLinesState] = useState<Stroke[]>([])
   const linesRef = useRef<Stroke[]>([])
+  /** 用户编辑：更新线条并同步进草稿 */
   const commit = (next: Stroke[]): void => {
+    linesRef.current = next
+    setLinesState(next)
+    syncBoardLines(next)
+  }
+  const commitRef = useRef(commit)
+  commitRef.current = commit
+  /** 盘切换 / 放弃：只铺线条，不把默认线误记成改动 */
+  const loadLines = (next: Stroke[]): void => {
     linesRef.current = next
     setLinesState(next)
   }
@@ -135,24 +245,96 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
     bumpHist()
   }
 
-  /* 盘变了：重置默认线并清历史（同一盘名重新解析 → 保留用户线条，只换网格） */
+  /* 盘变了：先取草稿里这一盘的线条，没有再铺默认线；清历史（同一盘重新解析 → 保留用户线条） */
   const boardNameRef = useRef<string | null>(null)
+  const pendingImportRef = useRef<{ key: string; strokes: Stroke[] } | null>(null)
   useEffect(() => {
-    if (!plate) return
-    if (boardNameRef.current === plate.name) return
-    boardNameRef.current = plate.name
-    commit(defaultLinesFor(boardKey))
+    if (!plate || !docReady) return
+    const key = boardDocKey(assetId, plate.name)
+    if (boardNameRef.current === key) return
+    boardNameRef.current = key
+    const pending = pendingImportRef.current
+    pendingImportRef.current = null
+    if (pending && pending.key === key) {
+      commitRef.current(pending.strokes)
+      undoRef.current = [defaultLinesFor(boardKey)]
+      redoRef.current = []
+    } else {
+      const saved = draftRef.current?.boards.find((b) => b.key === key)
+      loadLines(saved ? cloneStrokes(saved.strokes) : defaultLinesFor(boardKey))
+      undoRef.current = []
+      redoRef.current = []
+    }
     setSel(new Set())
-    undoRef.current = []
-    redoRef.current = []
     bumpHist()
-  }, [plate, boardKey])
+  }, [plate, boardKey, docReady, assetId])
 
   /* ---------- 视图 / 模式 / 参数 / 面板 ---------- */
   const [view, setView] = useState<View>('top')
+  /* 拖动移动默认关：点线只选中，避免误拖；要拖再显式开这一档，或直接用坐标 / 微调按钮 */
+  const [moveMode, setMoveMode] = useState(false)
   const [mode, setMode] = useState<WalkMode>('ease')
-  const [opt, setOptState] = useState<WalkOpt>(DEFAULT_OPT)
-  const setOpt = (patch: Partial<WalkOpt>): void => setOptState((o) => ({ ...o, ...patch }))
+  const setOpt = (patch: Partial<WalkOpt>): void => {
+    const next = { ...optRef.current, ...patch }
+    optRef.current = next
+    setOptState(next)
+    const d = draftRef.current
+    if (d) setDraftDoc({ ...d, opt: optToDoc(next) })
+  }
+
+  /* ---------- 保存 / 放弃（页头那一槽，与标注台 / 教程页同口径） ---------- */
+  const dirty = draft !== null && docStamp(draft) !== docStamp(baseline)
+
+  const save = (): void => {
+    const d = draftRef.current
+    if (!d || saving || !dirty) return
+    setSaving(true)
+    setDraftErr(null)
+    void wb
+      .calibStrokesWrite(d)
+      .then((v) => {
+        const doc = cloneDoc(v.doc)
+        setBaseline(doc)
+        setDraftDoc(cloneDoc(doc))
+        toasts.push(`已写进仓库：${v.path}`)
+      })
+      .catch((e: unknown) => {
+        const msg = isAppError(e) ? e.message : String(e)
+        setDraftErr(msg)
+        toasts.push(`写不进仓库：${msg}`)
+      })
+      .finally(() => setSaving(false))
+  }
+
+  const discard = (): void => {
+    const b = baselineRef.current
+    if (!b || saving || !dirty) return
+    pushHist()
+    const doc = cloneDoc(b)
+    setDraftDoc(doc)
+    const opt0 = docToOpt(doc.opt)
+    optRef.current = opt0
+    setOptState(opt0)
+    const saved = doc.boards.find((x) => x.key === draftKey)
+    loadLines(saved ? cloneStrokes(saved.strokes) : defaultLinesFor(boardKey))
+    setSel(new Set())
+    toasts.push('已放弃改动。')
+  }
+
+  usePageActions('calibPath', {
+    dirtyLabel: '有改动没写进仓库',
+    savedLabel: '已写进仓库',
+    dirty,
+    busy: saving,
+    savingLabel: '写入中…',
+    canSave: dirty && !saving,
+    canDiscard: dirty && !saving,
+    dirtyTitle: dirty ? `校准路径还有改动没写进仓库（${draftPath}）` : `与仓库里那份一致（${draftPath}）`,
+    saveTitle: `整份写回 ${draftPath}。`,
+    discardTitle: '退回打开时的样子，可撤销。',
+    save,
+    discard,
+  })
   const [zScale, setZScale] = useState(6)
   const [resetKey, setResetKey] = useState(0)
   const [rightTab, setRightTab] = useState<RightTab>('walk')
@@ -326,26 +508,26 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
 
   const commitField = (id: FieldId, raw: string): boolean => {
     if (selRef.current.size !== 1) return false
-    const v = parseFloat(raw)
+    const v = round1(parseFloat(raw))
     if (!Number.isFinite(v)) return false
     const cur = linesRef.current[[...selRef.current][0]]
     if (!cur) return false
     const same =
       id === 'sx1'
-        ? Math.abs(cur.x1 - v) < 0.005
+        ? Math.abs(cur.x1 - v) < 1e-6
         : id === 'sy1'
-          ? Math.abs(cur.y1 - v) < 0.005
+          ? Math.abs(cur.y1 - v) < 1e-6
           : id === 'sx2'
-            ? Math.abs(cur.x2 - v) < 0.005
+            ? Math.abs(cur.x2 - v) < 1e-6
             : id === 'sy2'
-              ? Math.abs(cur.y2 - v) < 0.005
-              : Math.abs(lineLen(cur) - v) < 0.005
+              ? Math.abs(cur.y2 - v) < 1e-6
+              : Math.abs(lineLen(cur) - v) < 1e-6
     if (same) return false
     editSel((l) => {
-      if (id === 'sx1') l.x1 = round1(v)
-      else if (id === 'sy1') l.y1 = round1(v)
-      else if (id === 'sx2') l.x2 = round1(v)
-      else if (id === 'sy2') l.y2 = round1(v)
+      if (id === 'sx1') l.x1 = v
+      else if (id === 'sy1') l.y1 = v
+      else if (id === 'sx2') l.x2 = v
+      else if (id === 'sy2') l.y2 = v
       else {
         const len = lineLen(l)
         const L = Math.max(0.1, v)
@@ -362,10 +544,14 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
     return true
   }
 
-  const commitOpt = (key: OptNumKey, raw: string): void => {
-    const v = parseFloat(raw)
-    if (!Number.isFinite(v)) return
+  const commitOpt = (key: OptNumKey, raw: string): boolean => {
+    const v = round1(parseFloat(raw))
+    if (!Number.isFinite(v)) return false
+    if (Math.abs(optRef.current[key] - v) < 1e-6) return false
+    const min = OPT_FIELDS.find((f) => f.key === key)?.min
+    if (min !== undefined && v < min) return false
     setOpt({ [key]: v } as Partial<WalkOpt>)
+    return true
   }
 
   const blurOnEnter = (e: ReactKeyboardEvent<HTMLInputElement>): void => {
@@ -376,21 +562,23 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
   const applyImportText = (text: string): void => {
     try {
       const r = parseImportText(text)
+      const strokes = r.lines.map((l) => ({ ...l }))
+      let targetIdx = plateIndex
       if (r.model && r.model !== boardKey) {
         const idx = plates.findIndex(
           (pl) => matchBoardKey(pl.name, { W: pl.W, H: pl.H, zMax: pl.zMax, assetKey }) === r.model,
         )
-        if (idx >= 0 && idx !== plateIndex) {
-          // 先切盘：把名字记为「该盘」，避免换盘 effect 把刚导入的线重置回默认
-          boardNameRef.current = plates[idx].name
-          selectPlate(idx)
-          undoRef.current = []
-          redoRef.current = []
-        }
+        if (idx >= 0 && idx !== plateIndex) targetIdx = idx
       }
-      pushHist()
-      commit(r.lines.map((l) => ({ ...l })))
-      setSel(new Set())
+      if (targetIdx !== plateIndex) {
+        /* 先记下导入内容再切盘：换盘 effect 会按目标盘键落线，避免被默认线覆盖 */
+        pendingImportRef.current = { key: boardDocKey(assetId, plates[targetIdx].name), strokes }
+        selectPlate(targetIdx)
+      } else {
+        pushHist()
+        commit(strokes)
+        setSel(new Set())
+      }
       setImportMsg({
         text: `已导入 ${r.lines.length} 条线${r.model ? `（板 ${r.model}）` : ''}，可 Ctrl+Z 撤销`,
       })
@@ -485,7 +673,7 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
       const ns = new Set(selRef.current)
       ns.add(i)
       setSel(ns)
-      dragRef.current = { type: 'end', i, end: endAttr, before: cloneStrokes(linesRef.current) }
+      if (moveMode) dragRef.current = { type: 'end', i, end: endAttr, before: cloneStrokes(linesRef.current) }
     } else {
       let hit = -1
       let best = 0.9
@@ -500,12 +688,14 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
         const ns = !e.ctrlKey && !e.shiftKey && !selRef.current.has(hit) ? new Set<number>() : new Set(selRef.current)
         ns.add(hit)
         setSel(ns)
-        dragRef.current = {
-          type: 'move',
-          ids: [...ns],
-          start: q,
-          orig: cloneStrokes(linesRef.current),
-          before: cloneStrokes(linesRef.current),
+        if (moveMode) {
+          dragRef.current = {
+            type: 'move',
+            ids: [...ns],
+            start: q,
+            orig: cloneStrokes(linesRef.current),
+            before: cloneStrokes(linesRef.current),
+          }
         }
       } else {
         setSel(new Set())
@@ -691,9 +881,9 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
       <input
         key={`${id}:${selKey}`}
         className={p.inp}
-        type="number"
-        step={0.1}
-        defaultValue={value}
+        type="text"
+        inputMode="decimal"
+        defaultValue={String(value)}
         onBlur={(e: FocusEvent<HTMLInputElement>) => {
           if (!commitField(id, e.target.value)) e.target.value = String(value)
         }}
@@ -764,20 +954,11 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
             3D 视图
           </button>
           <button
-            className={`${c.btn} ${c.btnSm}`}
-            onClick={doUndo}
-            disabled={!undoRef.current.length}
-            title="撤销 (Ctrl+Z)"
+            className={`${c.btn} ${c.btnSm} ${moveMode ? c.btnOn : ''}`}
+            onClick={() => setMoveMode((v) => !v)}
+            title={moveMode ? '当前可拖线身 / 端点改坐标；点此关掉拖动' : '点线只选中；点此开启拖动移动'}
           >
-            ↶ 撤销
-          </button>
-          <button
-            className={`${c.btn} ${c.btnSm}`}
-            onClick={doRedo}
-            disabled={!redoRef.current.length}
-            title="重做 (Ctrl+Y / Ctrl+Shift+Z)"
-          >
-            ↷ 重做
+            {moveMode ? '拖动移动 · 开' : '拖动移动 · 关'}
           </button>
           <span className={p.chip} title={info ? `${info.path}（${info.bytes} 字节）` : undefined}>
             线 <b>{lines.length}</b>
@@ -797,6 +978,12 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
           <button className={`${c.btn} ${c.btnSm}`} onClick={reload}>
             重试
           </button>
+        </div>
+      )}
+      {draftErr && (
+        <div className={p.errorBox}>
+          <strong>校准路径草稿：</strong>
+          <span>{draftErr}</span>
         </div>
       )}
 
@@ -949,8 +1136,8 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
           </div>
 
           <p className={p.hint}>
-            拖线身整体移动，拖两端圆点改起止；框选或 Ctrl / Shift 点击多选；方向键微调（Shift = 0.5
-            mm）；Ctrl+Z 撤销 / Ctrl+Y 重做。
+            点线选中、框选或 Ctrl / Shift 点击多选；改位置用上面的坐标框、微调按钮或方向键（Shift = 0.5
+            mm）。要拖线身 / 端点，先点右上角「拖动移动 · 开」。Ctrl+Z 撤销 / Ctrl+Y 重做。
           </p>
         </aside>
 
@@ -1019,6 +1206,7 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
                 showTeeth={showTeeth}
                 showPath={opt.showPath}
                 both={mode === 'both'}
+                moveMode={moveMode}
                 runs={runs}
                 playHead={playHead}
                 box={box}
@@ -1112,11 +1300,12 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
                       <input
                         key={`${f.key}:${opt[f.key]}`}
                         className={p.inp}
-                        type="number"
-                        step={f.step}
-                        min={f.min}
-                        defaultValue={opt[f.key]}
-                        onBlur={(e) => commitOpt(f.key, e.target.value)}
+                        type="text"
+                        inputMode="decimal"
+                        defaultValue={String(opt[f.key])}
+                        onBlur={(e: FocusEvent<HTMLInputElement>) => {
+                          if (!commitOpt(f.key, e.target.value)) e.target.value = String(opt[f.key])
+                        }}
                         onKeyDown={blurOnEnter}
                       />
                       <span className={p.optUnit}>{f.unit}</span>

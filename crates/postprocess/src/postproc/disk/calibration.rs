@@ -1009,95 +1009,231 @@ fn generate_xy_calibration_new(
         output = append_calibe_sing(output, mt);
     }
 
-    let cali_start = match mode {
-        "Precise" => -1.0,
-        "Rough" => -2.5,
-        _ => 0.0,
-    };
-    let cali_step = match mode {
-        "Precise" => 0.2,
-        "Rough" => 0.5,
-        _ => 0.0,
-    };
-    let glue_z = round3(
-        ir_data.machine.first_layer_height
-            + ir_data.toolhead.z_offset
-            + ir_data.glue.z_offset
-            + pattern.stroke_z_offset,
-    );
-    let lift_z = round3(ir_data.machine.first_layer_height + ir_data.toolhead.z_offset + 3.0);
-    let stroke_f = if pattern.stroke_speed_mm_s > 0.0 {
-        format!(
-            "G1 F{}",
-            format_speed(pattern.stroke_speed_mm_s * MM_PER_MINUTE)
-        )
-    } else if ir_data.toolhead.max_speed > 10.0 {
-        "G1 F300".to_string()
-    } else {
-        format!("G1 F{}", format_speed(ir_data.toolhead.max_speed))
-    };
-
-    // 第一段：11 条横线，Y 逐轮上移，Y 方向叠加待校准偏移。
-    let mut cali_accumulate = cali_start;
-    let mut offset_accumulate = 0.0f64;
-    for _ in 0..11 {
-        let line_y = model_bbox.y_min + pattern.h_line_offset_y + offset_accumulate;
-        let start_x = model_bbox.x_min + pattern.h_line_start_x;
-        let end_x = model_bbox.x_min + pattern.h_line_end_x;
-
-        output.push(format!(
+    /* ★ 2026-12-25：`strokes` 非空（xy-ease 的 20 条线）⇒ 走新分支：
+     *  - 中途插入层 `insertBeforeZ`（0.4）就是画线板面
+     *  - 胶面 Z（喷嘴）= insertBeforeZ + 用户笔偏移 Z − 0.1（所有线同高；笔尖离板面 0.3、压板面 0.1）
+     *  - 涂胶速度 = 用户「涂胶移动速度」toolhead.max_speed；空驶 = machine.travel_speed
+     *  - 不走 cali 阶梯：清单里就是绝对坐标（相对模型包围盒左下角）
+     *  - 抬笔高度 = insertBeforeZ + toolhead.z_offset + pattern.liftZ（默认 3.0）
+     */
+    if !pattern.strokes.is_empty() {
+        let base_z = profile.insert_before_z.unwrap_or(0.4);
+        let glue_z = round3(base_z + ir_data.toolhead.z_offset - 0.1);
+        let lift_z = round3(base_z + ir_data.toolhead.z_offset + pattern.lift_z);
+        let travel_f = format!(
             "G1 F{}",
             format_speed(ir_data.machine.travel_speed * MM_PER_MINUTE)
-        ));
-        let origin_cali_line = format!(
-            "G1 X{} Y{}",
-            format_float(round3(start_x)),
-            format_float(round3(line_y))
         );
-        output.push(process_gcode_offset(
-            &origin_cali_line,
-            PathFact::glue_travel(PathOrigin::Calibration),
-            ir_data.toolhead.x_offset,
-            ir_data.toolhead.y_offset + cali_accumulate,
-            ir_data.toolhead.z_offset + ir_data.glue.z_offset,
-            OffsetMode::Calibration,
-            ir_data,
-        )?);
-        output.push(format!("G1 Z{}", format_z(lift_z)));
-        output.push(stroke_f.clone());
-        if pattern.plunge_right_angle {
-            let plunge = format!("G1 Z{}", format_z(glue_z));
+        let stroke_f = format!("G1 F{}", format_speed(ir_data.toolhead.max_speed));
+        let xy = |x: f64, y: f64| -> String {
+            format!(
+                "G1 X{} Y{}",
+                format_float(round3(x)),
+                format_float(round3(y))
+            )
+        };
+        for s in &pattern.strokes {
+            let sx = model_bbox.x_min + s.x1;
+            let sy = model_bbox.y_min + s.y1;
+            let ex = model_bbox.x_min + s.x2;
+            let ey = model_bbox.y_min + s.y2;
+            output.push(travel_f.clone());
             output.push(process_gcode_offset(
-                &plunge,
-                PathFact::glue_stroke(PathOrigin::Calibration),
+                &xy(sx, sy),
+                PathFact::glue_travel(PathOrigin::Calibration),
                 ir_data.toolhead.x_offset,
-                ir_data.toolhead.y_offset + cali_accumulate,
-                0.0,
+                ir_data.toolhead.y_offset,
+                ir_data.toolhead.z_offset,
                 OffsetMode::Calibration,
                 ir_data,
             )?);
-            let draw_line = format!(
+            output.push(format!("G1 Z{}", format_z(lift_z)));
+            output.push(stroke_f.clone());
+            if pattern.plunge_right_angle {
+                output.push(process_gcode_offset(
+                    &format!("G1 Z{}", format_z(glue_z)),
+                    PathFact::glue_stroke(PathOrigin::Calibration),
+                    ir_data.toolhead.x_offset,
+                    ir_data.toolhead.y_offset,
+                    0.0,
+                    OffsetMode::Calibration,
+                    ir_data,
+                )?);
+                output.push(process_gcode_offset(
+                    &xy(ex, ey),
+                    PathFact::glue_stroke(PathOrigin::Calibration),
+                    ir_data.toolhead.x_offset,
+                    ir_data.toolhead.y_offset,
+                    0.0,
+                    OffsetMode::Calibration,
+                    ir_data,
+                )?);
+                if pattern.round_trip {
+                    output.push(process_gcode_offset(
+                        &xy(sx, sy),
+                        PathFact::glue_stroke(PathOrigin::Calibration),
+                        ir_data.toolhead.x_offset,
+                        ir_data.toolhead.y_offset,
+                        0.0,
+                        OffsetMode::Calibration,
+                        ir_data,
+                    )?);
+                }
+            } else {
+                /* 斜降：X/Y 与 Z 同句（与旧模板的 `!plunge_right_angle` 同口径） */
+                let draw = format!(
+                    "G1 X{} Y{} Z{}",
+                    format_float(round3(ex)),
+                    format_float(round3(ey)),
+                    format_z(glue_z)
+                );
+                output.push(process_gcode_offset(
+                    &draw,
+                    PathFact::glue_stroke(PathOrigin::Calibration),
+                    ir_data.toolhead.x_offset,
+                    ir_data.toolhead.y_offset,
+                    0.0,
+                    OffsetMode::Calibration,
+                    ir_data,
+                )?);
+            }
+            if !profile.no_dwell {
+                output.push(format!("G4 P{xy_dwell_ms}"));
+            }
+            output.push(format!("G1 Z{}", format_z(lift_z)));
+        }
+    } else {
+        let line_spacing = pattern
+            .line_spacing
+            .expect("validate 已保证旧模板七偏移齐全（lineSpacing）");
+        let h_line_offset_y = pattern
+            .h_line_offset_y
+            .expect("validate 已保证旧模板七偏移齐全（hLineOffsetY）");
+        let h_line_start_x = pattern
+            .h_line_start_x
+            .expect("validate 已保证旧模板七偏移齐全（hLineStartX）");
+        let h_line_end_x = pattern
+            .h_line_end_x
+            .expect("validate 已保证旧模板七偏移齐全（hLineEndX）");
+        let v_line_offset_x = pattern
+            .v_line_offset_x
+            .expect("validate 已保证旧模板七偏移齐全（vLineOffsetX）");
+        let v_line_start_y = pattern
+            .v_line_start_y
+            .expect("validate 已保证旧模板七偏移齐全（vLineStartY）");
+        let v_line_end_y = pattern
+            .v_line_end_y
+            .expect("validate 已保证旧模板七偏移齐全（vLineEndY）");
+        let cali_start = match mode {
+            "Precise" => -1.0,
+            "Rough" => -2.5,
+            _ => 0.0,
+        };
+        let cali_step = match mode {
+            "Precise" => 0.2,
+            "Rough" => 0.5,
+            _ => 0.0,
+        };
+        let glue_z = round3(
+            ir_data.machine.first_layer_height
+                + ir_data.toolhead.z_offset
+                + ir_data.glue.z_offset
+                + pattern.stroke_z_offset,
+        );
+        let lift_z = round3(ir_data.machine.first_layer_height + ir_data.toolhead.z_offset + 3.0);
+        let stroke_f = if pattern.stroke_speed_mm_s > 0.0 {
+            format!(
+                "G1 F{}",
+                format_speed(pattern.stroke_speed_mm_s * MM_PER_MINUTE)
+            )
+        } else if ir_data.toolhead.max_speed > 10.0 {
+            "G1 F300".to_string()
+        } else {
+            format!("G1 F{}", format_speed(ir_data.toolhead.max_speed))
+        };
+
+        // 第一段：11 条横线，Y 逐轮上移，Y 方向叠加待校准偏移。
+        let mut cali_accumulate = cali_start;
+        let mut offset_accumulate = 0.0f64;
+        for _ in 0..11 {
+            let line_y = model_bbox.y_min + h_line_offset_y + offset_accumulate;
+            let start_x = model_bbox.x_min + h_line_start_x;
+            let end_x = model_bbox.x_min + h_line_end_x;
+
+            output.push(format!(
+                "G1 F{}",
+                format_speed(ir_data.machine.travel_speed * MM_PER_MINUTE)
+            ));
+            let origin_cali_line = format!(
                 "G1 X{} Y{}",
-                format_float(round3(end_x)),
+                format_float(round3(start_x)),
                 format_float(round3(line_y))
             );
             output.push(process_gcode_offset(
-                &draw_line,
-                PathFact::glue_stroke(PathOrigin::Calibration),
+                &origin_cali_line,
+                PathFact::glue_travel(PathOrigin::Calibration),
                 ir_data.toolhead.x_offset,
                 ir_data.toolhead.y_offset + cali_accumulate,
-                0.0,
+                ir_data.toolhead.z_offset + ir_data.glue.z_offset,
                 OffsetMode::Calibration,
                 ir_data,
             )?);
-            if pattern.round_trip {
-                let back_line = format!(
+            output.push(format!("G1 Z{}", format_z(lift_z)));
+            output.push(stroke_f.clone());
+            if pattern.plunge_right_angle {
+                let plunge = format!("G1 Z{}", format_z(glue_z));
+                output.push(process_gcode_offset(
+                    &plunge,
+                    PathFact::glue_stroke(PathOrigin::Calibration),
+                    ir_data.toolhead.x_offset,
+                    ir_data.toolhead.y_offset + cali_accumulate,
+                    0.0,
+                    OffsetMode::Calibration,
+                    ir_data,
+                )?);
+                let draw_line = format!(
                     "G1 X{} Y{}",
-                    format_float(round3(start_x)),
+                    format_float(round3(end_x)),
                     format_float(round3(line_y))
                 );
                 output.push(process_gcode_offset(
-                    &back_line,
+                    &draw_line,
+                    PathFact::glue_stroke(PathOrigin::Calibration),
+                    ir_data.toolhead.x_offset,
+                    ir_data.toolhead.y_offset + cali_accumulate,
+                    0.0,
+                    OffsetMode::Calibration,
+                    ir_data,
+                )?);
+                if pattern.round_trip {
+                    let back_line = format!(
+                        "G1 X{} Y{}",
+                        format_float(round3(start_x)),
+                        format_float(round3(line_y))
+                    );
+                    output.push(process_gcode_offset(
+                        &back_line,
+                        PathFact::glue_stroke(PathOrigin::Calibration),
+                        ir_data.toolhead.x_offset,
+                        ir_data.toolhead.y_offset + cali_accumulate,
+                        0.0,
+                        OffsetMode::Calibration,
+                        ir_data,
+                    )?);
+                }
+            } else {
+                let draw_line = format!(
+                    "G1 X{} Y{} Z{}",
+                    format_float(round3(end_x)),
+                    format_float(round3(line_y)),
+                    format_z(round3(
+                        ir_data.machine.first_layer_height
+                            + ir_data.toolhead.z_offset
+                            + ir_data.glue.z_offset
+                    ))
+                );
+                output.push(process_gcode_offset(
+                    &draw_line,
                     PathFact::glue_stroke(PathOrigin::Calibration),
                     ir_data.toolhead.x_offset,
                     ir_data.toolhead.y_offset + cali_accumulate,
@@ -1106,96 +1242,96 @@ fn generate_xy_calibration_new(
                     ir_data,
                 )?);
             }
-        } else {
-            let draw_line = format!(
-                "G1 X{} Y{} Z{}",
-                format_float(round3(end_x)),
-                format_float(round3(line_y)),
-                format_z(round3(
-                    ir_data.machine.first_layer_height
-                        + ir_data.toolhead.z_offset
-                        + ir_data.glue.z_offset
-                ))
-            );
-            output.push(process_gcode_offset(
-                &draw_line,
-                PathFact::glue_stroke(PathOrigin::Calibration),
-                ir_data.toolhead.x_offset,
-                ir_data.toolhead.y_offset + cali_accumulate,
-                0.0,
-                OffsetMode::Calibration,
-                ir_data,
-            )?);
+            if !profile.no_dwell {
+                output.push(format!("G4 P{xy_dwell_ms}"));
+            }
+            offset_accumulate += line_spacing;
+            cali_accumulate += cali_step;
+            output.push(format!("G1 Z{}", format_z(lift_z)));
         }
-        if !profile.no_dwell {
-            output.push(format!("G4 P{xy_dwell_ms}"));
-        }
-        offset_accumulate += pattern.line_spacing;
-        cali_accumulate += cali_step;
-        output.push(format!("G1 Z{}", format_z(lift_z)));
-    }
 
-    // 第二段：11 条竖线，X 逐轮右移，X 方向叠加待校准偏移。
-    let mut cali_accumulate = cali_start;
-    let mut offset_accumulate = 0.0f64;
-    for _ in 0..11 {
-        let line_x = model_bbox.x_min + pattern.v_line_offset_x + offset_accumulate;
-        let start_y = model_bbox.y_min + pattern.v_line_start_y;
-        let end_y = model_bbox.y_min + pattern.v_line_end_y;
+        // 第二段：11 条竖线，X 逐轮右移，X 方向叠加待校准偏移。
+        let mut cali_accumulate = cali_start;
+        let mut offset_accumulate = 0.0f64;
+        for _ in 0..11 {
+            let line_x = model_bbox.x_min + v_line_offset_x + offset_accumulate;
+            let start_y = model_bbox.y_min + v_line_start_y;
+            let end_y = model_bbox.y_min + v_line_end_y;
 
-        output.push(format!(
-            "G1 F{}",
-            format_speed(ir_data.machine.travel_speed * MM_PER_MINUTE)
-        ));
-        let origin_cali_line = format!(
-            "G1 X{} Y{}",
-            format_float(round3(line_x)),
-            format_float(round3(start_y))
-        );
-        output.push(process_gcode_offset(
-            &origin_cali_line,
-            PathFact::glue_travel(PathOrigin::Calibration),
-            ir_data.toolhead.x_offset + cali_accumulate,
-            ir_data.toolhead.y_offset,
-            ir_data.toolhead.z_offset + ir_data.glue.z_offset,
-            OffsetMode::Calibration,
-            ir_data,
-        )?);
-        output.push(format!("G1 Z{}", format_z(lift_z)));
-        output.push(stroke_f.clone());
-        if pattern.plunge_right_angle {
-            let plunge = format!("G1 Z{}", format_z(glue_z));
-            output.push(process_gcode_offset(
-                &plunge,
-                PathFact::glue_stroke(PathOrigin::Calibration),
-                ir_data.toolhead.x_offset + cali_accumulate,
-                ir_data.toolhead.y_offset,
-                0.0,
-                OffsetMode::Calibration,
-                ir_data,
-            )?);
-            let draw_line = format!(
+            output.push(format!(
+                "G1 F{}",
+                format_speed(ir_data.machine.travel_speed * MM_PER_MINUTE)
+            ));
+            let origin_cali_line = format!(
                 "G1 X{} Y{}",
                 format_float(round3(line_x)),
-                format_float(round3(end_y))
+                format_float(round3(start_y))
             );
             output.push(process_gcode_offset(
-                &draw_line,
-                PathFact::glue_stroke(PathOrigin::Calibration),
+                &origin_cali_line,
+                PathFact::glue_travel(PathOrigin::Calibration),
                 ir_data.toolhead.x_offset + cali_accumulate,
                 ir_data.toolhead.y_offset,
-                0.0,
+                ir_data.toolhead.z_offset + ir_data.glue.z_offset,
                 OffsetMode::Calibration,
                 ir_data,
             )?);
-            if pattern.round_trip {
-                let back_line = format!(
+            output.push(format!("G1 Z{}", format_z(lift_z)));
+            output.push(stroke_f.clone());
+            if pattern.plunge_right_angle {
+                let plunge = format!("G1 Z{}", format_z(glue_z));
+                output.push(process_gcode_offset(
+                    &plunge,
+                    PathFact::glue_stroke(PathOrigin::Calibration),
+                    ir_data.toolhead.x_offset + cali_accumulate,
+                    ir_data.toolhead.y_offset,
+                    0.0,
+                    OffsetMode::Calibration,
+                    ir_data,
+                )?);
+                let draw_line = format!(
                     "G1 X{} Y{}",
                     format_float(round3(line_x)),
-                    format_float(round3(start_y))
+                    format_float(round3(end_y))
                 );
                 output.push(process_gcode_offset(
-                    &back_line,
+                    &draw_line,
+                    PathFact::glue_stroke(PathOrigin::Calibration),
+                    ir_data.toolhead.x_offset + cali_accumulate,
+                    ir_data.toolhead.y_offset,
+                    0.0,
+                    OffsetMode::Calibration,
+                    ir_data,
+                )?);
+                if pattern.round_trip {
+                    let back_line = format!(
+                        "G1 X{} Y{}",
+                        format_float(round3(line_x)),
+                        format_float(round3(start_y))
+                    );
+                    output.push(process_gcode_offset(
+                        &back_line,
+                        PathFact::glue_stroke(PathOrigin::Calibration),
+                        ir_data.toolhead.x_offset + cali_accumulate,
+                        ir_data.toolhead.y_offset,
+                        0.0,
+                        OffsetMode::Calibration,
+                        ir_data,
+                    )?);
+                }
+            } else {
+                let draw_line = format!(
+                    "G1 X{} Y{} Z{}",
+                    format_float(round3(line_x)),
+                    format_float(round3(end_y)),
+                    format_z(round3(
+                        ir_data.machine.first_layer_height
+                            + ir_data.toolhead.z_offset
+                            + ir_data.glue.z_offset
+                    ))
+                );
+                output.push(process_gcode_offset(
+                    &draw_line,
                     PathFact::glue_stroke(PathOrigin::Calibration),
                     ir_data.toolhead.x_offset + cali_accumulate,
                     ir_data.toolhead.y_offset,
@@ -1204,33 +1340,13 @@ fn generate_xy_calibration_new(
                     ir_data,
                 )?);
             }
-        } else {
-            let draw_line = format!(
-                "G1 X{} Y{} Z{}",
-                format_float(round3(line_x)),
-                format_float(round3(end_y)),
-                format_z(round3(
-                    ir_data.machine.first_layer_height
-                        + ir_data.toolhead.z_offset
-                        + ir_data.glue.z_offset
-                ))
-            );
-            output.push(process_gcode_offset(
-                &draw_line,
-                PathFact::glue_stroke(PathOrigin::Calibration),
-                ir_data.toolhead.x_offset + cali_accumulate,
-                ir_data.toolhead.y_offset,
-                0.0,
-                OffsetMode::Calibration,
-                ir_data,
-            )?);
+            if !profile.no_dwell {
+                output.push(format!("G4 P{xy_dwell_ms}"));
+            }
+            offset_accumulate += line_spacing;
+            cali_accumulate += cali_step;
+            output.push(format!("G1 Z{}", format_z(lift_z)));
         }
-        if !profile.no_dwell {
-            output.push(format!("G4 P{xy_dwell_ms}"));
-        }
-        offset_accumulate += pattern.line_spacing;
-        cali_accumulate += cali_step;
-        output.push(format!("G1 Z{}", format_z(lift_z)));
     }
 
     if ornaments.tail {
@@ -1766,16 +1882,21 @@ mod tests {
         assert_eq!(out[18], "G1 X66.523 Y78.83"); // +4.0 −0.5 ⇒ +3.5
     }
 
-    /// 第四盘 `xy-ease`（一次性 XY 偏移校准）的走法：无停留、直角落笔、一个来回。
-    ///
-    /// 与旧档只差走法参数：刻度槽七个偏移、11 横 + 11 竖、cali 梯子全不变。
-    /// 判据钉住「输出里没有 G4」「落笔不再同一行同时带 X 与 Z」「每笔去后画回」。
+    /// 第四盘 `xy-ease`（一次性 XY 偏移校准，2026-12-25 起照第三盘中途插）：
+    /// - 命中档 `insertBeforeZ = 0.4`（中途插入，先打底板到 0.4、画完续打上层）
+    /// - 20 条线条清单（11 横 + 9 竖）逐条画：直落 + 去程 + 回程 + 抬笔
+    /// - 胶面 Z = 0.4 + 用户偏移(0) − 0.1 = 0.3（所有线同高）；抬笔 = 0.4 + 0 + 3.0 = 3.4
+    /// - 涂胶 F = `toolhead.max_speed`（12000）；空驶 F = 9000；noDwell ⇒ 无 G4
+    /// - Precise 与 Rough 同输出（线条清单里就是绝对坐标，不走 cali 阶梯）
     #[test]
-    fn xy_ease_is_dwell_free_right_angle_and_round_trip() {
+    fn xy_ease_strokes_midprint_glue_z_and_speed() {
         let ir = test_ir();
         let mut b = xy_sample_bbox();
         b.x_max = b.x_min + 53.5; // 命中 xy-ease（53.5×53.5），与 50.5 / 55.5 都不串
         b.y_max = b.y_min + 53.5;
+        assert_eq!(insert_before_z_of("Precise", Some(&b)), Some(0.4));
+        assert_eq!(insert_before_z_of("Rough", Some(&b)), Some(0.4));
+
         let out = xy_new("Precise", "P1S", &ir, &b);
 
         assert!(
@@ -1794,16 +1915,47 @@ mod tests {
             "落笔不该在同一行同时插值 X 与 Z（斜降楔形）"
         );
 
-        // 第一轮横线：先竖直落到胶面 Z0.2，再水平画到终点，再沿同线画回起点。
-        assert_eq!(out[10], "G1 F9000.0");
-        assert_eq!(out[11], "G1 X66.573 Y75.88");
-        assert_eq!(out[12], "G1 Z3.2");
-        assert_eq!(out[13], "G1 F300");
-        assert_eq!(out[14], "G1 Z0.2"); // 直角落笔
-        assert_eq!(out[15], "G1 X76.573 Y75.88"); // 去程
-        assert_eq!(out[16], "G1 X66.573 Y75.88"); // 回程
-        assert_eq!(out[17], "G1 Z3.2"); // 抬笔
-        assert_eq!(out.len(), 10 + 22 * 8 + 4, "每轮 8 行，22 轮");
+        // 第一条横线：(10, 12.9) → (19, 12.9)（相对模型左下角）
+        assert_eq!(out[10], "G1 F9000.0"); // 空驶 = machine.travel_speed × 60
+        assert_eq!(out[11], "G1 X76.023 Y79.24"); // 66.023 + 10 / 66.340 + 12.9
+        assert_eq!(out[12], "G1 Z3.4"); // 0.4 + 0 + 3.0（抬笔）
+        assert_eq!(out[13], "G1 F12000.0"); // 涂胶 = toolhead.max_speed（用户的涂胶移动速度）
+        assert_eq!(out[14], "G1 Z0.3"); // 0.4 + 0 − 0.1（直角落笔）
+        assert_eq!(out[15], "G1 X85.023 Y79.24"); // 去程（66.023 + 19）
+        assert_eq!(out[16], "G1 X76.023 Y79.24"); // 回程
+        assert_eq!(out[17], "G1 Z3.4"); // 抬笔
+
+        // 每线 8 行 × 20 条线（11 横 + 9 竖）；20 条线同高 Z0.3，涂胶 F 都是 max_speed
+        assert_eq!(out.len(), 10 + 20 * 8 + 4, "每条线 8 行，共 20 条");
+        assert_eq!(
+            out.iter().filter(|l| l.as_str() == "G1 Z0.3").count(),
+            20,
+            "20 条线同高（0.4 + offset_z − 0.1）"
+        );
+        assert_eq!(
+            out.iter().filter(|l| l.as_str() == "G1 F12000.0").count(),
+            20,
+            "每条线的涂胶 F 都取 user max_speed"
+        );
+
+        // 第 12 条（第一条竖线）：(20.7, 10) → (20.7, 20.5)
+        let i = 10 + 11 * 8;
+        assert_eq!(out[i + 1], "G1 X86.723 Y76.34");
+        assert_eq!(out[i + 5], "G1 X86.723 Y86.84");
+        assert_eq!(out[i + 6], "G1 X86.723 Y76.34");
+
+        // 第 20 条（最后一条竖线）：(54.3, 10) → (54.3, 19.5)
+        let j = 10 + 19 * 8;
+        assert_eq!(out[j + 1], "G1 X120.323 Y76.34");
+        assert_eq!(out[j + 5], "G1 X120.323 Y85.84");
+
+        // 收尾：抬安全高度 + 卸笔 + TAIL 抬高
+        assert_eq!(out[out.len() - 4], "G1 Z10.2");
+        assert_eq!(out[out.len() - 3], ";Unmounting Toolhead");
+        assert_eq!(out[out.len() - 1], "G1 X100 Y100 Z100");
+
+        // Rough 与 Precise 输出一致（线条清单里已经是绝对坐标，不叠 cali 阶梯）
+        assert_eq!(xy_new("Rough", "P1S", &ir, &b), out);
     }
 
     /// **XY 板有两档了**（2026-10-19：加长版把打印区右侧 / 上侧各加 5mm，50.5 → 55.5）。
@@ -1834,12 +1986,13 @@ mod tests {
                 "补偿额应是 {want}，实测差额 {got}"
             );
         };
-        near(w.h_line_offset_y - n.h_line_offset_y, TRIM);
-        near(w.h_line_start_x - n.h_line_start_x, TRIM);
-        near(w.h_line_end_x - n.h_line_end_x, TRIM);
-        near(w.v_line_offset_x - n.v_line_offset_x, TRIM);
-        near(w.v_line_start_y - n.v_line_start_y, TRIM);
-        near(w.v_line_end_y - n.v_line_end_y, TRIM);
+        let val = |v: Option<f64>| v.expect("旧 XY 档的七个偏移必须齐全");
+        near(val(w.h_line_offset_y) - val(n.h_line_offset_y), TRIM);
+        near(val(w.h_line_start_x) - val(n.h_line_start_x), TRIM);
+        near(val(w.h_line_end_x) - val(n.h_line_end_x), TRIM);
+        near(val(w.v_line_offset_x) - val(n.v_line_offset_x), TRIM);
+        near(val(w.v_line_start_y) - val(n.v_line_start_y), TRIM);
+        near(val(w.v_line_end_y) - val(n.v_line_end_y), TRIM);
 
         // 同一个左下角：50 档按老数走，55 档整体右/上 0.05
         let ir = test_ir();

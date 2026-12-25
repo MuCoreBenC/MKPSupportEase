@@ -1133,6 +1133,9 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         // 「图片教程」：模态框教程的标题 / 步骤 / 有序图片页（`presets/tutorials.toml`，四语）
         app::tutorials::wb_tutorials_read,
         app::tutorials::wb_tutorials_write,
+        // 「校准路径」草稿（`presets/calib-strokes.toml`，按盘存线条与走法参数，不进交付链）
+        app::calib_strokes::wb_calib_strokes_read,
+        app::calib_strokes::wb_calib_strokes_write,
         // 「标注台」（2026-10-16）：图上那些框的**源稿** —— 与图同层、随仓库走、不进交付目录。
         // 前端只给资产 id，落点由后端从台账派生（读不到 = 还没拖过，合法，不是错误）
         app::annotation::wb_anno_read,

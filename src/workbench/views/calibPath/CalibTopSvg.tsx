@@ -32,6 +32,7 @@ export interface CalibTopSvgProps {
   showTeeth: boolean
   showPath: boolean
   both: boolean
+  moveMode: boolean
   runs: WalkRunView[]
   playHead: { x: number; y: number; z?: number } | null
   box: { x0: number; y0: number; x1: number; y1: number } | null
@@ -55,6 +56,7 @@ export default function CalibTopSvg({
   showTeeth,
   showPath,
   both,
+  moveMode,
   runs,
   playHead,
   box,
@@ -228,7 +230,7 @@ export default function CalibTopSvg({
               return (
                 <circle
                   key={k}
-                  className={p.node}
+                  className={moveMode ? `${p.node} ${p.nodeMove}` : p.node}
                   cx={x}
                   cy={H - y}
                   r={isSel ? 0.55 : 0.36}

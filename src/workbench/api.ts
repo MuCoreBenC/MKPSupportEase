@@ -2938,6 +2938,47 @@ export interface TutorialsView {
   tutorials: Tutorial[]
 }
 
+/** `workbench::app::calib_strokes::CalibStroke` */
+export interface CalibStroke {
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+}
+
+/** `workbench::app::calib_strokes::CalibWalkOptDoc` */
+export interface CalibWalkOptDoc {
+  roundTrip: boolean
+  rightAngle: boolean
+  noDwell: boolean
+  showPath: boolean
+  strokeSpeed: number
+  travelSpeed: number
+  firstLayer: number
+  strokeZ: number
+  liftZ: number
+  dwell: number
+  order: 'seq' | 'hfirst' | 'vfirst'
+}
+
+/** `workbench::app::calib_strokes::CalibBoardDoc` —— 按盘存的一份线条 */
+export interface CalibBoardDoc {
+  key: string
+  strokes: CalibStroke[]
+}
+
+/** `workbench::app::calib_strokes::CalibStrokesDoc` */
+export interface CalibStrokesDoc {
+  opt: CalibWalkOptDoc
+  boards: CalibBoardDoc[]
+}
+
+/** `workbench::app::calib_strokes::CalibStrokesView` */
+export interface CalibStrokesView {
+  path: string
+  doc: CalibStrokesDoc
+}
+
 /** `annotation::RenderedShot` —— 「生成预览」烘出来的一张（**没落盘**，只回字节） */
 export interface RenderedShot {
   /** 输入用哪张原图（相对资产根） */
@@ -3667,6 +3708,13 @@ export const wb = {
   /** 「图片教程」：整份替换写回源文件（校验失败一个字节都不写） */
   tutorialsWrite: (tutorials: Tutorial[]) =>
     invoke<TutorialsView>('wb_tutorials_write', { tutorials }),
+
+  /** 「校准路径」草稿：读 `presets/calib-strokes.toml`（不存在是合法空态） */
+  calibStrokesRead: () => invoke<CalibStrokesView>('wb_calib_strokes_read'),
+
+  /** 「校准路径」草稿：整份替换写回源文件 */
+  calibStrokesWrite: (doc: CalibStrokesDoc) =>
+    invoke<CalibStrokesView>('wb_calib_strokes_write', { doc }),
 
   /**
    * 「生成预览」—— 按 `displayScale`（**参考显示比例**，同上）烘一张成品图，

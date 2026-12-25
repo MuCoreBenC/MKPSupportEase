@@ -246,13 +246,13 @@ square = true
 # 新版多合一第 4 盘「一次性XY偏移校准」（Precise EASE1，独立 STL 也是它）：
 # 外形 58.545 × 59.18，打印区网格 54 × 54 ⇒ 切片实测挤出包围盒约 53.5 × 53.5
 # （与 xy-square-50 的 50.5、xy-square-55 的 55.5 都差 2.5~3，容差 0.5 内不串档）。
-# 走法与形状沿用 xy-square-55 的刻度槽七个偏移，只把落笔/等待参数化：
-#   noDwell = true           各笔之间不写 G4 停留，一口气打完
-#   plungeRightAngle = true  先在当前点竖直落到涂胶高度，再水平画过去（去掉斜降楔形）
-#   roundTrip = true         画到终点后沿同一条线画回起点（一个来回）
-#   strokeSpeedMmS           涂胶进给速度 mm/s；0 = 沿用旧口径（F300）
-#   strokeZOffset            涂胶 Z 额外偏移 mm；正值抬笔、负值压低
-# 想微调只需动下面这四行；刻度槽七个偏移与认档尺寸别动。
+# ★ 2026-12-25 起照第三盘（一次性 Z 偏移校准）在中途插涂胶：
+#   insertBeforeZ = 0.4       先打底板到 0.4，原地插入校准块，画完接着打上层（到 0.8）
+#   strokes                  逐条线条清单（11 横 + 9 竖；坐标相对模型左下角，mm）
+#   胶面 Z = insertBeforeZ(0.4) + toolhead.z_offset − 0.1（所有线同高；笔尖离板面 0.3、压板面 0.1）
+#   涂胶速度 = 用户「涂胶移动速度」toolhead.max_speed（speed_limit × 60）；空驶 = machine.travel_speed
+#   走法：直落（plungeRightAngle）+ 画去再画回（roundTrip）；noDwell 不写 G4 停留
+# 想改线条就把下面的 strokes 逐条改掉（x1/y1 → x2/y2）；认档尺寸别动。
 [[models]]
 id = 'xy-ease'
 mode = ['Precise', 'Rough']
@@ -260,20 +260,35 @@ asset = 'calibration-combined'
 footprintW = 53.5
 footprintH = 53.5
 tolerance = 0.5
+insertBeforeZ = 0.4
 noDwell = true
 
 [models.pattern]
-lineSpacing = 4.0
-hLineOffsetY = 10.54
-hLineStartX = 0.55
-hLineEndX = 10.55
-vLineOffsetX = 10.55
-vLineStartY = 0.54
-vLineEndY = 10.54
 plungeRightAngle = true
 roundTrip = true
-strokeSpeedMmS = 0.0
-strokeZOffset = 0.0
+liftZ = 3.0
+strokes = [
+    { x1 = 10.0, y1 = 12.9, x2 = 19.0, y2 = 12.9 },
+    { x1 = 10.0, y1 = 17.1, x2 = 19.5, y2 = 17.1 },
+    { x1 = 10.0, y1 = 21.3, x2 = 20.0, y2 = 21.3 },
+    { x1 = 10.0, y1 = 25.5, x2 = 20.5, y2 = 25.5 },
+    { x1 = 10.0, y1 = 29.7, x2 = 21.0, y2 = 29.7 },
+    { x1 = 10.0, y1 = 33.9, x2 = 21.5, y2 = 33.9 },
+    { x1 = 10.0, y1 = 38.1, x2 = 21.0, y2 = 38.1 },
+    { x1 = 10.0, y1 = 42.3, x2 = 20.5, y2 = 42.3 },
+    { x1 = 10.0, y1 = 46.5, x2 = 20.0, y2 = 46.5 },
+    { x1 = 10.0, y1 = 50.7, x2 = 19.5, y2 = 50.7 },
+    { x1 = 10.0, y1 = 54.9, x2 = 19.0, y2 = 54.9 },
+    { x1 = 20.7, y1 = 10.0, x2 = 20.7, y2 = 20.5 },
+    { x1 = 24.9, y1 = 10.0, x2 = 24.9, y2 = 21.0 },
+    { x1 = 29.1, y1 = 10.0, x2 = 29.1, y2 = 21.5 },
+    { x1 = 33.3, y1 = 10.0, x2 = 33.3, y2 = 22.0 },
+    { x1 = 37.5, y1 = 10.0, x2 = 37.5, y2 = 21.5 },
+    { x1 = 41.7, y1 = 10.0, x2 = 41.7, y2 = 21.0 },
+    { x1 = 45.9, y1 = 10.0, x2 = 45.9, y2 = 20.5 },
+    { x1 = 50.1, y1 = 10.0, x2 = 50.1, y2 = 20.0 },
+    { x1 = 54.3, y1 = 10.0, x2 = 54.3, y2 = 19.5 },
+]
 
 [models.centroid]
 dxSign = -1

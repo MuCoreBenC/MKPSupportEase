@@ -51,6 +51,8 @@ pub mod audit;
 pub mod build;
 /// 「套餐管理」（b05 Task 10）。同一套纪律：只读，写入口在数据层（Task 14 接界面）
 pub mod bundles;
+/// 「校准路径」草稿（`presets/calib-strokes.toml`）：按盘存线条与走法参数，随仓库走、不进交付链
+pub mod calib_strokes;
 /// 发布账户凭据（第三刀下半）：每平台一份 Token，住**本机凭据文件**（`credentials.json`，
 /// 0600），前端拿不到原值
 pub mod credentials;
