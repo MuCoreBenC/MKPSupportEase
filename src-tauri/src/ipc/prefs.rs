@@ -756,6 +756,8 @@ pub async fn get_postproc_prefs(app: AppHandle) -> Result<serde_json::Value, App
                 "forceCalibrationMode": r.force_calibration_mode,
                 /* 智能塔位置三档（2026-11-04）：`off` / `auto` / `ask` */
                 "autoTowerPosition": r.auto_tower_position.wire(),
+                /* 校准打擦料塔（2026-12-25）：中途插入的一次性校准照普通模型生成擦料塔 */
+                "calibrationTowerWipeEnabled": r.calibration_tower_wipe_enabled,
                 /* 调试模式（2026-11-11）：开关 + 四个动作坐标。
                  * 这一格是**手写列字段**的，结构里加了不写在这里，界面就拿到 undefined。 */
                 "debugModeEnabled": r.debug_mode_enabled,
@@ -809,6 +811,7 @@ pub async fn get_postproc_prefs(app: AppHandle) -> Result<serde_json::Value, App
                 "bedGluePreheatTempC": f.bed_glue_preheat_temp_c,
                 "bedGlueWaitSeconds": f.bed_glue_wait_seconds,
                 "autoTowerPosition": f.auto_tower_position.wire(),
+                "calibrationTowerWipeEnabled": f.calibration_tower_wipe_enabled,
             },
             /* 量程（界面画数字框要用，**不另写一份**在 TS 里） */
             "limits": {

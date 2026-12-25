@@ -207,6 +207,8 @@ export function usePostprocPrefs(): PostprocPrefsApi {
           forceCalibrationMode:
             wire.forceCalibrationMode ?? before.resolved.forceCalibrationMode,
           autoTowerPosition: wire.autoTowerPosition ?? before.resolved.autoTowerPosition,
+          calibrationTowerWipeEnabled:
+            wire.calibrationTowerWipeEnabled ?? before.resolved.calibrationTowerWipeEnabled,
         },
       }
       publish(optimistic)

@@ -4571,6 +4571,7 @@ export const mockApi: MkpApi = {
       bedGlueWaitSeconds: mockPostproc.bedGlueWaitSeconds ?? 0,
       forceCalibrationMode: mockPostproc.forceCalibrationMode ?? false,
       autoTowerPosition: mockPostproc.autoTowerPosition ?? 'ask',
+      calibrationTowerWipeEnabled: mockPostproc.calibrationTowerWipeEnabled ?? true,
     }
     return {
       raw: mockPostproc,
@@ -4605,6 +4606,7 @@ export const mockApi: MkpApi = {
         bedGluePreheatTempC: 30,
         bedGlueWaitSeconds: 0,
         autoTowerPosition: 'ask',
+        calibrationTowerWipeEnabled: true,
       },
       limits: {
         zDwell: { min: 1, max: 20 },

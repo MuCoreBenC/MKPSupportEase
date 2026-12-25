@@ -3824,6 +3824,8 @@ export interface ResolvedPostprocPrefs {
   forceCalibrationMode: boolean
   /** **智能塔位置**（2026-11-04 三档）：撞了是停下、直接挪、还是问一句 */
   autoTowerPosition: TowerRelocateMode
+  /** **校准打擦料塔**：中途插入式一次性校准照普通模型从第一层起生成擦料塔（出厂开） */
+  calibrationTowerWipeEnabled: boolean
 }
 
 /**
@@ -3887,6 +3889,8 @@ export interface PostprocPrefsWire {
   forceCalibrationMode?: boolean | null
   /** **智能塔位置**（2026-11-04 三档）：`null` = 回到出厂档（`off`） */
   autoTowerPosition?: TowerRelocateMode | null
+  /** **校准打擦料塔**：`null` = 回到出厂档（开） */
+  calibrationTowerWipeEnabled?: boolean | null
 }
 
 /**
@@ -3973,6 +3977,8 @@ export interface PostprocPrefsView {
     bedGluePreheatTempC: number
     bedGlueWaitSeconds: number
     autoTowerPosition: string
+    /** 校准打擦料塔：出厂开 */
+    calibrationTowerWipeEnabled: boolean
   }
   /** 量程来自后端，界面**不另写一份** */
   limits: {

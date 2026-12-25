@@ -128,6 +128,7 @@ import type {
 } from '../../api'
 import { POSTPROCESS_FINISHED, POSTPROCESS_PRINT_TIME } from '../postprocess/events'
 import { REPORT_HISTORY_CLEARED } from './historyEvents'
+import { useCatalogRevision } from '../state/deliveryState'
 import NoteBar from '../shared/NoteBar'
 import type { Note } from '../shared/note'
 import { Btn } from '../ui/Controls'
@@ -2253,6 +2254,12 @@ export default function PageReport({
   const detailFor = useRef<string | null>(null)
   /* 语言一换就重读记录：那句「为什么没成」是后端按当前语言给的（见 `localized_error`） */
   const locale = useLocale()
+  /*
+   * 目录换代（预设页刷新 / 自动巡检 / 换源换分支）后，当前生效的最新 OTA 校准档表可能变了。
+   * 详情里的「最新 / 旧件」是后端读详情时按当前生效档表重判的，所以目录一换代就重读当前
+   * 选中的那条：selId 没变 ⇒ 静默换值，不闪，也不用等用户再点一次刷新或切记录。
+   */
+  const catalogRevision = useCatalogRevision()
   const [tab, setTab] = useState<string>(TAB_ALL)
   /*
    * 分组折叠（2026-12-23）：失败趟里没实质内容的组默认收起，点组头展开/收起。
@@ -2536,7 +2543,7 @@ export default function PageReport({
       alive = false
       if (timer !== null) window.clearTimeout(timer)
     }
-  }, [selId, detailNonce, locale])
+  }, [selId, detailNonce, locale, catalogRevision])
 
   /*
    * 打印时间还在补算（`printTimeStatus === 'computing'`）时的兜底：隔一会儿再看一眼。

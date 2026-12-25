@@ -810,6 +810,9 @@ fn run(
     // 容差多少。原来这些全在内核里被消费掉，执行记录只能记"校准模式: ZOffset"，
     // 于是"为什么这次用了加长版的基准"永远无法解释（2026-10-18 补的证据链）。
     checkpoint(cancel)?;
+    /* 这一趟命中的校准档里有没有「中途插入」档（`insertBeforeZ` 非空：zoffset-ease /
+     * zoffset-ease2 / xy-ease）—— 校准件擦料塔只对这一类生效。 */
+    let mut mid_insert_calibration = false;
     if calib_modes
         .iter()
         .any(|m| crate::postproc::calibration::is_dynamic(*m, &ir))
@@ -823,6 +826,11 @@ fn run(
         {
             let (bbox, centroid) = target_geometry(mode, &plate_matches, &content)?;
             let mode_str = crate::postproc::calibration::mode_to_calibration_string(mode);
+            if crate::postproc::disk::calibration::insert_before_z_of(mode_str, bbox.as_ref())
+                .is_some()
+            {
+                mid_insert_calibration = true;
+            }
             let mut receipt = crate::postproc::calibration::CalibrationReceipt::default();
             crate::postproc::disk::generate_calibration_gcode_with_centroid_rec(
                 mode_str,
@@ -838,6 +846,14 @@ fn run(
             )?;
             calib_receipts.push(receipt);
         }
+    }
+    /* 校准件擦料塔：中途插入的一次性校准档且开关开着时，这一趟按普通模型生成擦料塔
+     * —— 置 `safety.calibration_tower`（pass2 据此走正常塔生成链路），并确保
+     * `use_towers` 为真（统一擦料塔事务只在 `use_towers` 为真时跑碰撞判定 / 询问挪塔 /
+     * 复检 / 应用；关着开关时不强行开塔）。 */
+    if mid_insert_calibration && ir.prefs.calibration_tower_wipe_enabled {
+        ir.tower.use_towers = true;
+        ir.safety.calibration_tower = true;
     }
 
     // ---- step 8: pass1 ----

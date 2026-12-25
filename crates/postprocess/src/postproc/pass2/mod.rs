@@ -948,7 +948,9 @@ pub fn second_pass_with_schedule(
         };
 
     // 预扫描：涂胶事件标记 + 全部涂胶层顶 + 按层收集未来碰撞墙体
-    let mut has_glue_event = false;
+    // 校准件擦料塔（`calibration_tower`）这一趟没有普通涂胶块，但按普通模型口径当作有
+    // 涂胶事件：首层塔底与后续各层塔片照常生成（见 `pipeline` 里同名字段的置位处）。
+    let mut has_glue_event = ir_data.safety.calibration_tower;
     // 最后一次涂胶所在层的层顶：塔只长到这一片（见 `tower::plan::prints_at_layer`）。
     let mut last_glue_z: Option<f64> = None;
     /* 全部涂胶层的层顶（升序、去重）：合片要看「离下一次涂胶还有多远」，
@@ -1465,7 +1467,10 @@ pub fn second_pass_with_schedule(
             && ctx.ir_data.tower.use_towers
             && !ctx.first_layer_tower_flag
             && ctx.current_layer_height != ctx.ir_data.machine.first_layer_height
-            && tower::plan::prints_at_layer(last_glue_z, ctx.layer_z());
+            && tower::plan::prints_at_layer(last_glue_z, ctx.layer_z())
+            /* 校准件擦料塔：打到件顶之前一层就够了，最上面一层不再出片。 */
+            && !(ctx.ir_data.safety.calibration_tower
+                && ctx.layer_seq + 1 >= ctx.layer_z_literals.len());
         if old_tower_fire || compact_tower_slices.is_some() {
             let layer_top_z = ctx.layer_z();
             let bounds = tower_slice_bounds(ctx.ir_data.machine.nozzle_diameter);
@@ -1473,8 +1478,11 @@ pub fn second_pass_with_schedule(
                 Some(s) => s,
                 None => {
                     // 最后一层差得再少也要打（塔跟到件顶）；塔停的那一层同样要补满到层顶。
+                    // 校准件擦料塔没有涂胶事件：每层层顶都算出片（与普通模型「涂胶层必出片」同义；
+                    // 最顶层由 `old_tower_fire` 那一闸跳过，这里不必再判）。
                     let must_reach = ctx.layer_seq + 1 >= ctx.layer_z_literals.len()
-                        || tower::plan::must_reach_at(last_glue_z, layer_top_z);
+                        || tower::plan::must_reach_at(last_glue_z, layer_top_z)
+                        || ctx.ir_data.safety.calibration_tower;
                     // 本层就是某个涂胶层的层顶：这一层必定出塔片。平滑档片高不薄于下限、
                     // 相邻片高逐档过渡，压不下时塔顶略高于层顶。
                     let is_glue_layer = glue_tops

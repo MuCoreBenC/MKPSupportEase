@@ -8,6 +8,7 @@
     "prepare": "node scripts/setup-hooks.mjs",
     "dev": "vite",
     "lab": "vite --port 5324 --open /tools/gcode-lab/index.html",
+    "stl:svg": "vite --config tools/stl-svg/vite.config.ts",
     "build": "tsc -b && vite build",
     "dev:workbench": "vite --mode workbench",
     "build:workbench": "tsc -b && vite build --mode workbench",

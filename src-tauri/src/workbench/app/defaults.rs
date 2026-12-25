@@ -197,6 +197,12 @@ const EDITABLE: &[Spec] = &[
         label: "XY 轴校准停留时间",
         kind: Kind::Number,
     },
+    Spec {
+        section: Section::Prefs,
+        key: "CalibrationTowerWipeEnabled",
+        label: "校准打擦料塔",
+        kind: Kind::Bool,
+    },
     /* ---- 下方支撑余量 ---- */
     Spec {
         section: Section::Prefs,
@@ -369,6 +375,7 @@ fn value_of_prefs(prefs: &postprocess::ir::PrefsIr, key: &str) -> Option<Value> 
             }
             .to_owned(),
         ),
+        "CalibrationTowerWipeEnabled" => Value::Bool(prefs.calibration_tower_wipe_enabled),
         _ => return None,
     })
 }

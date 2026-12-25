@@ -35,6 +35,8 @@ BedGluePreheatTempC = 30
 # 预涂胶完成后等待多久再开始第一层（秒）；0 = 不等待
 BedGlueWaitSeconds = 0
 AutoTowerPosition = "ask"
+# 校准后擦料塔擦嘴：中途插入的一次性校准（insertBeforeZ 档）涂胶画完后，是否去擦料塔擦一次嘴再续打上层
+CalibrationTowerWipeEnabled = true
 
 # 客户端壳自己的偏好 —— **不进 G-code**，读者是客户端（`runtime::client_defaults`）。
 #

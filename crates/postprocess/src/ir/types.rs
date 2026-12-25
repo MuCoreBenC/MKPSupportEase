@@ -712,6 +712,12 @@ pub struct SafetyIr {
     pub z_calibration: String,
     pub calibration_execution_mode: String,
     pub is_calibration_mode: bool,
+    /// **校准件按普通模型生成擦料塔**（2026-12-25）：这一趟是「中途插入」的一次性校准
+    /// （`insertBeforeZ` 非空：`zoffset-ease` / `zoffset-ease2` / `xy-ease`）且开关
+    /// `PrefsIr::calibration_tower_wipe_enabled` 开着时由 pipeline 置位 —— pass2 据此把
+    /// 校准件当成普通模型走塔的生成链路（首层塔底 + 每层塔片）；常规校准恒为 `false`。
+    #[serde(default)]
+    pub calibration_tower: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
@@ -964,6 +970,23 @@ pub struct PrefsIr {
     ///   不在这里另写一份字面量）。
     #[serde(default)]
     pub auto_tower_position: TowerRelocateModeIr,
+    /// **校准打擦料塔**：中途插入式一次性校准（`insertBeforeZ` 档：`zoffset-ease` /
+    /// `zoffset-ease2` / `xy-ease`）是否照普通模型从第一层起生成擦料塔（塔底 + 各层塔片）。
+    /// 出厂 `true`（`presets/client-defaults.toml` 的 `CalibrationTowerWipeEnabled`）；
+    /// 常规独立校准档（无 `insertBeforeZ`）不受这一格影响。
+    ///
+    /// ★ `#[serde(default = "default_calibration_tower_wipe_enabled")]`：这一格是
+    ///   客户端偏好，不是预设 `.toml` 结构的一部分 —— 旧 IR 夹具 / 手写配置不带这一格时
+    ///   按出厂（开）解析，缺键不许当关。
+    #[serde(default = "default_calibration_tower_wipe_enabled")]
+    pub calibration_tower_wipe_enabled: bool,
+}
+
+/// `PrefsIr::calibration_tower_wipe_enabled` 的缺键缺省：出厂**开**
+/// （与 `presets/client-defaults.toml` 的 `CalibrationTowerWipeEnabled = true` 同值，
+/// 判据 `postproc_prefs::tests::the_two_default_sets_agree` 咬着两边）。
+fn default_calibration_tower_wipe_enabled() -> bool {
+    true
 }
 
 impl Default for PrefsIr {

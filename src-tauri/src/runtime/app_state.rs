@@ -452,6 +452,10 @@ pub struct PostprocPrefs {
         deserialize_with = "de_tower_mode"
     )]
     pub auto_tower_position: Option<TowerRelocateMode>,
+    /// **校准打擦料塔**：中途插入式一次性校准（`insertBeforeZ` 档）是否照普通模型
+    /// 从第一层起生成擦料塔（塔底 + 各层塔片）。`None` = 出厂（开）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calibration_tower_wipe_enabled: Option<bool>,
 }
 
 /// 「模型与擦料塔相撞时怎么办」三档（2026-11-04 把原来的 `bool` 换成它）。
@@ -644,6 +648,9 @@ impl PostprocPrefs {
                     postprocess::ir::TowerRelocateModeIr::Auto => TowerRelocateMode::Auto,
                     postprocess::ir::TowerRelocateModeIr::Ask => TowerRelocateMode::Ask,
                 }),
+            calibration_tower_wipe_enabled: self
+                .calibration_tower_wipe_enabled
+                .unwrap_or(d.calibration_tower_wipe_enabled),
         }
     }
 }
@@ -824,6 +831,8 @@ pub struct ResolvedPostprocPrefs {
     pub force_calibration_mode: bool,
     /// 撞塔三档（见 [`TowerRelocateMode`]）：`Off` / `Auto` / `Ask`
     pub auto_tower_position: TowerRelocateMode,
+    /// **校准打擦料塔**：中途插入式一次性校准照普通模型从第一层起生成擦料塔
+    pub calibration_tower_wipe_enabled: bool,
 }
 
 /// 一次窗口几何（**逻辑点**，左上角 + 宽高）：`run/app-state.json` 的 `lastWindowBox` 格。

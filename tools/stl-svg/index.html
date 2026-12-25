@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>模型（STL / OBJ）→ 可点击 SVG 工作台</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./workbench.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <b class="brand">模型 → 可点击 SVG</b>
+      <span id="openLive" class="dd-slot"></span>
+      <span id="openSample" class="dd-slot"></span>
+      <label class="file">
+        选择模型
+        <input id="file" type="file" accept=".stl,.obj" hidden />
+      </label>
+      <span id="stat" class="stat">把 .stl 或 .obj 拖到页面任意位置</span>
+      <span id="warn" class="warn" hidden></span>
+      <span class="grow"></span>
+      <button id="saveState" type="button" class="btn">保存</button>
+      <button id="writeBack" type="button" class="btn primary">写回项目</button>
+      <button id="exportZip" type="button" class="btn">导出 ZIP</button>
+      <button id="exportSvg" type="button" class="btn ghost">SVG</button>
+      <button id="exportJson" type="button" class="btn ghost">热区 JSON</button>
+      <button id="exportTs" type="button" class="btn ghost">.ts</button>
+      <button id="exportCfg" type="button" class="btn ghost">配置</button>
+      <label class="btn ghost">
+        导入配置
+        <input id="importCfg" type="file" accept=".json" hidden />
+      </label>
+    </header>
+
+    <main class="shell">
+      <aside class="list" id="listPane">
+        <div class="listHead">
+          <b>图形</b>
+          <span id="listStat" class="hint">—</span>
+        </div>
+        <div class="listTools">
+          <span id="bulkRole" class="dd-slot"></span>
+          <button id="renumber" type="button" class="btn tiny">按 X 重新编号</button>
+        </div>
+        <div id="rows" class="rows"></div>
+      </aside>
+
+      <section class="stage" id="stage">
+        <div id="canvas" class="canvas"></div>
+        <p id="readout" class="readout">—</p>
+        <div class="stageTools">
+          <button id="zoomFit" type="button" class="btn tiny">适配</button>
+          <button id="clearSel" type="button" class="btn tiny">清空选中</button>
+          <span id="perf" class="hint"></span>
+        </div>
+      </section>
+
+      <aside class="panel" id="panel"></aside>
+    </main>
+
+    <div id="drop" class="drop" hidden>松手即转换</div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

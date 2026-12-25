@@ -13,10 +13,8 @@
  * （PresetPickerDrawer，与参数页同颗）。壳最小窗 600×500（App.tsx），
  * 下缘在任何宽度一行（容器查询两档收紧）。其余（弹窗 / 状态机）沿用 v029 那套。
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import CalibPlate from './CalibPlate'
-import { VIEW_BOX as Z_VIEW_BOX } from '../../calib/zoffset-calibration.generated'
-import { VIEW_BOX as XY_VIEW_BOX } from '../../calib/precise-calibration.generated'
 import PlateZoom from './PlateZoom'
 import ResliceNotice from '../guide/ResliceNotice'
 import PresetPickerDrawer from '../params/PresetPickerDrawer'
@@ -53,10 +51,15 @@ import {
   NEED_PRESET_TITLE_KEY,
   Z_LEGEND_KEY,
   Z_TIP_KEY,
-  xyHitLabel,
-  zHitLabel,
 } from './calibAxes'
 import { presetForCalibration, useCalibration } from './useCalibration'
+import {
+  defaultPatternId,
+  patternById,
+  patternsFor,
+  type CalibPattern,
+  type CalibStep,
+} from './calibPatterns'
 import { usePreset } from './usePreset'
 import CalibReadings from './CalibReadings'
 /* 测试模型那一屏的合影：**界面自带素材**（不进 Catalog / Delivery）。
@@ -96,40 +99,17 @@ const STEPS: { id: Step; label: StringKey }[] = [
   { id: 'models', label: 'calib.tab.models' },
 ]
 
+/* 板面图案（新型 / 一次性）走 calibPatterns.ts；这里只留与步骤和「打开模型」有关的口径 */
 const PLATE = {
   z: {
     axis: 'z',
-    model: 'zoffset',
     title: 'calib.board.z',
-    /* 2026-10-20 作者口径：现在只有「原版」与「加长版」两块，加长版是默认那块，
-     * 所以它排第一、也是打开时预选的那一版。 */
     calibId: 'combined',
-    /*
-     * Z 板有三版：**整体版**（2026-11-12，Z 与 XY 合在一个 3mf 里，默认）、
-     * 加长版（v2，实测 15.272）与原版（打印区深 13.063）。
-     * 板面预览共用现有那张（`src/calib/zoffset-calibration.generated.ts`），
-     * 选哪版只换**要打开的那份 3mf**（id → 交付文件名在 Rust 的 `MODEL_DEFS` 里），
-     * 校准流程与读数完全不变。后处理侧认这几版靠 `presets/calibration_models.toml`；
-     * 整体版那一份的身份是 `Combined`，每盘按实测外形定到具体档。
-     */
-    hitLabel: zHitLabel,
-    mm: { w: Z_VIEW_BOX[2], h: Z_VIEW_BOX[3] },
   },
   xy: {
     axis: 'xy',
-    model: 'precise',
     title: 'calib.board.xy',
-    /* 与 Z 板同一口径（作者 2026-10-20）：加长版排第一、打开时预选它。 */
     calibId: 'combined',
-    /*
-     * XY 板同样三版（默认整体版）：原版（打印区 50.5）、加长版（右侧 / 上侧各多 5mm ⇒ 55.5）
-     * 与 2026-11-12 的整体版（与 Z 板合在同一个 3mf）。
-     * 刻度槽相对板子左下角的位置没动，所以板面预览仍共用这一张
-     * （`src/calib/precise-calibration.generated.ts`），选哪版只换要打开的那份 3mf。
-     * 后处理侧认它靠 `presets/calibration_models.toml` 的 `xy-square-50` / `xy-square-55`。
-     */
-    hitLabel: xyHitLabel,
-    mm: { w: XY_VIEW_BOX[2], h: XY_VIEW_BOX[3] },
   },
 } as const
 
@@ -189,6 +169,14 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
   /* 测试模型那张合影：白件在深底上要暗一档，所以深浅各一张位图（见 heroPile.ts） */
   const pile = heroPileSource(isDark)
   const [step, setStep] = useState<Step>(initialStep ?? 'z')
+  /* 每步各记一份图案选择：默认「新型」，切 step 时互不串台 */
+  const [patternByStep, setPatternByStep] = useState<Record<CalibStep, string>>({
+    z: defaultPatternId('z'),
+    xy: defaultPatternId('xy'),
+  })
+  const pattern = step === 'models'
+    ? null
+    : patternById(patternByStep[step], step)
 
   const catalog = useCatalog()
   const locale = useLocale()
@@ -250,8 +238,10 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
     canSave,
     zSelected,
     xySelected,
+    multiSelected,
     pickZ,
     pickXY,
+    pickMulti,
     typeAxis,
     revertAxis,
     resetAxis,
@@ -259,7 +249,7 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
     commitAll,
     resliceAsk,
     dismissReslice,
-  } = useCalibration(presetForCalibration(preset, calibActive))
+  } = useCalibration(presetForCalibration(preset, calibActive), pattern ?? undefined)
 
   /* 预设抽屉（与 G06-8 同一颗） */
   const [pickerOpen, setPickerOpen] = useState(false)
@@ -731,15 +721,24 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
     )
   })
 
-  const plateView = plate && (
-    <PlateZoom resetKey={step} fill mm={plate.mm}>
+  const patternDef: CalibPattern | null = plate ? pattern : null
+  const plateView = plate && patternDef && (
+    <PlateZoom resetKey={`${step}:${patternDef.id}`} fill mm={patternDef.mm}>
       <CalibPlate
-        model={plate.model}
+        model={patternDef.model}
         theme={plateTheme}
         label={tr(plate.title)}
-        onPick={step === 'z' ? pickZ : pickXY}
-        picked={step === 'z' ? zSelected : xySelected}
-        hitLabel={plate.hitLabel}
+        onPick={
+          patternDef.pickMode === 'multi'
+            ? pickMulti
+            : step === 'z' ? pickZ : pickXY
+        }
+        picked={
+          patternDef.pickMode === 'multi'
+            ? multiSelected
+            : step === 'z' ? zSelected : xySelected
+        }
+        hitLabel={patternDef.hitLabel}
       />
     </PlateZoom>
   )
@@ -800,7 +799,34 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
          * XY 方板吃满剩余高居中（板内自带整段说明，不给字）。
          */}
         {plate ? (
-          <div className={s.hudBoard} data-step={step}>
+          <div
+            className={s.hudBoard}
+            data-step={step}
+            style={{ '--plate-aspect': `${patternDef?.mm.w ?? 1} / ${patternDef?.mm.h ?? 1}` } as CSSProperties}
+          >
+            {/* 板面图案选择器：与步骤条同一套胶囊语言，默认「新型」，可切「一次性」及以后更多 SVG */}
+            <div className={s.patternBar}>
+              <span className={s.patternLabel}>{tr('calib.pattern.label')}</span>
+              <div className={s.patternSeg} role="group" aria-label={tr('calib.pattern.label')}>
+                {patternsFor(plate.axis === 'z' ? 'z' : 'xy').map((it) => (
+                  <button
+                    key={it.id}
+                    type="button"
+                    className={s.patternBtn}
+                    data-on={it.id === patternDef?.id}
+                    onMouseDown={noFocus}
+                    onClick={() =>
+                      setPatternByStep((prev) => ({ ...prev, [step]: it.id }))
+                    }
+                  >
+                    {tr(it.label)}
+                  </button>
+                ))}
+              </div>
+              {patternDef?.pickMode === 'multi' && (
+                <span className={s.patternTip}>{tr('calib.pattern.tip.once')}</span>
+              )}
+            </div>
             {/*
              * 悬浮药丸（2026-10-11 第四轮，作者：「圈起来的要贴着下对齐……
              * svg 可以上移，缩小一点的，提前预留下面位置给悬浮药丸」）——
@@ -818,7 +844,7 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
              */}
             {changeBar}
             {plateView}
-            {step === 'z' && (
+            {step === 'z' && patternDef?.pickMode === 'single' && (
               <>
                 <p className={s.legend}>{tr(Z_LEGEND_KEY)}</p>
                 <p className={s.tip}>{tr(Z_TIP_KEY)}</p>

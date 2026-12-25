@@ -71,6 +71,7 @@ const RESET_PATCH = {
   bedGlueAllModels: null,
   bedGlueWaitSeconds: null,
   autoTowerPosition: null,
+  calibrationTowerWipeEnabled: null,
 } as const
 
 /** 对比表里的 16 行（顺序与设置页出现顺序一致；标签走文案表，与设置页同一句） */
@@ -85,6 +86,7 @@ const ITEMS: { key: keyof PostprocPrefsView['factory']; label: StringKey }[] = [
   { key: 'calibrationSafeLiftMm', label: 'settings.calib.calibLift' },
   { key: 'zCalibrationDwellSec', label: 'settings.calib.zDwell' },
   { key: 'xyCalibrationDwellSec', label: 'settings.calib.xyDwell' },
+  { key: 'calibrationTowerWipeEnabled', label: 'settings.calib.towerWipe' },
   { key: 'underSupportEnabled', label: 'settings.under.enable' },
   { key: 'underSupportMm', label: 'settings.under.margin' },
   { key: 'glueBottomEnabled', label: 'settings.postproc.glueBottom' },

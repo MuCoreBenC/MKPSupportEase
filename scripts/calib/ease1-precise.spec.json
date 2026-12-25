@@ -1,0 +1,77 @@
+{
+  "name": "ease1-precise",
+  "plateLayerZ": 0.0045,
+  "plateMinArea": 100,
+  "glyphMaxArea": 8,
+  "hitGrow": 1.5,
+  "simplifyTol": 0.02,
+  "activeTheme": "浅色",
+  "themes": {
+    "浅色": {
+      "--calib-bg": "#fbfcfd",
+      "--calib-plate-fill": "#e9e9ec",
+      "--calib-plate-stroke": "#c6c6c8",
+      "--calib-plate-width": "0",
+      "--calib-pad-fill": "#f7f7f7",
+      "--calib-pad-stroke": "#c6c6c6",
+      "--calib-pad-width": "0.18",
+      "--calib-mark-fill": "#c7c7cc",
+      "--calib-mark-stroke": "#00000000",
+      "--calib-mark-width": "0",
+      "--calib-glyph-fill": "#3a3a3c",
+      "--calib-glyph-stroke": "#00000000",
+      "--calib-glyph-width": "0",
+      "--calib-sel-fill": "#1c1c1e",
+      "--calib-sel-stroke": "#00000000",
+      "--calib-sel-width": "0"
+    },
+    "深色": {
+      "--calib-bg": "#1c1c1e",
+      "--calib-plate-fill": "#2c2c2e",
+      "--calib-plate-stroke": "#48484a",
+      "--calib-plate-width": "0",
+      "--calib-pad-fill": "#333333",
+      "--calib-pad-stroke": "#4c4c4c",
+      "--calib-pad-width": "0.18",
+      "--calib-mark-fill": "#4a4a4c",
+      "--calib-mark-stroke": "#00000000",
+      "--calib-mark-width": "0",
+      "--calib-glyph-fill": "#c7c7cc",
+      "--calib-glyph-stroke": "#00000000",
+      "--calib-glyph-width": "0",
+      "--calib-sel-fill": "#f2f2f7",
+      "--calib-sel-stroke": "#00000000",
+      "--calib-sel-width": "0"
+    }
+  },
+  "hotspotGroups": [
+    {
+      "kind": "lines",
+      "prefix": "hy",
+      "role": "mark",
+      "axis": "y",
+      "horizontal": true,
+      "start": 13.93,
+      "step": 4.0,
+      "count": 11,
+      "fixed": [7.55, 10.55, 10.55, 10.55, 10.55, 10.55, 10.55, 10.55, 10.55, 10.55, 7.55],
+      "thickness": 2.0,
+      "ends": [18.25, 18.67, 19.06, 19.48, 19.9, 20.33, 19.9, 19.49, 19.08, 18.67, 18.25],
+      "deltas": [-1.0, -0.8, -0.6, -0.4, -0.2, 0.0, 0.2, 0.4, 0.6, 0.8, 1.0]
+    },
+    {
+      "kind": "lines",
+      "prefix": "vx",
+      "role": "mark",
+      "axis": "x",
+      "horizontal": false,
+      "start": 21.3,
+      "step": 4.0,
+      "count": 9,
+      "fixed": [8.18, 11.18, 11.18, 11.18, 11.18, 11.18, 11.18, 11.18, 8.18],
+      "thickness": 2.0,
+      "ends": [19.41, 19.82, 20.24, 20.66, 20.24, 19.82, 19.41, 19.0, 18.58],
+      "deltas": [-0.8, -0.6, -0.4, -0.2, 0.0, 0.2, 0.4, 0.6, 0.8]
+    }
+  ]
+}

@@ -211,11 +211,74 @@
 
 .hudBoard[data-step='z'] [class*='viewport'] {
   flex: 0 1 auto;
-  /* 保留：Z 板是宽扁条，锁了比例说明两行才贴得住板下（同 G06-8） */
-  aspect-ratio: 136.219 / 34.019;
+  /* 比例跟所选图案的 mm 走（新型 Z / 一次性 Z 高宽不同，见 TSX 注入的 --plate-aspect） */
+  aspect-ratio: var(--plate-aspect, 136.219 / 34.019);
   /* 兜底：父级高度确定时（见上面 `.box`）这条会生效，双重保险 */
   max-height: 100%;
   min-height: 0;
+}
+
+/* ---------- 板面图案选择器（胶囊分段，与步骤条同语言） ---------- */
+
+.patternBar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 0 0 6px;
+}
+
+.patternLabel {
+  font-size: var(--fs-label);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.patternSeg {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--surface-sunken);
+}
+
+.patternBtn {
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  padding: 5px clamp(10px, 1.2vw, 16px);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-label);
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 0.16s ease,
+    color 0.16s ease;
+}
+
+.patternBtn:hover {
+  color: var(--text-1);
+}
+
+.patternBtn[data-on='true'] {
+  background: var(--surface-solid);
+  color: var(--text-1);
+  box-shadow: 0 1px 3px rgb(20 32 45 / 10%);
+}
+
+[data-theme='dark'] .patternBtn[data-on='true'] {
+  box-shadow: 0 1px 3px rgb(0 0 0 / 40%);
+}
+
+.patternTip {
+  font-size: var(--fs-label);
+  color: var(--text-2);
 }
 
 /*

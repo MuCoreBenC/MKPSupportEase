@@ -129,6 +129,22 @@ export default function CalibSection({ nested = false }: { nested?: boolean }) {
         />
       </div>
 
+      {/* 校准打擦料塔：中途插入的一次性校准（EASE 档）照普通模型一样，从第一层起生成
+          擦料塔（塔底 + 各层塔片）；常规校准档不受这一格影响。 */}
+      <div className={`${s.field} ${s.fieldRow}`}>
+        <div className={s.fieldText}>
+          <div className={s.fieldTitle}>
+            {tr('settings.calib.towerWipe')}
+            <Tip text={tr('settings.calib.towerWipeNote')} />
+          </div>
+        </div>
+        <Switch
+          checked={r.calibrationTowerWipeEnabled}
+          ariaLabel={tr('settings.calib.towerWipe')}
+          onChange={(next) => void set({ calibrationTowerWipeEnabled: next }, on)}
+        />
+      </div>
+
       <div className={`${s.field} ${s.fieldRow}`}>
         <div className={s.fieldText}>
           <div className={s.fieldTitle}>

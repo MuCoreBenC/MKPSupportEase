@@ -68,6 +68,7 @@ pub fn apply_to_ir(ir: &mut Ir, prefs: &ResolvedPostprocPrefs) {
     ir.prefs.bed_glue_preheat_temp_c = prefs.bed_glue_preheat_temp_c;
     ir.prefs.bed_glue_wait_seconds = prefs.bed_glue_wait_seconds;
     ir.prefs.auto_tower_position = tower_mode_to_ir(prefs.auto_tower_position);
+    ir.prefs.calibration_tower_wipe_enabled = prefs.calibration_tower_wipe_enabled;
 
     /* 底面涂胶实际生效的那一格在 `state`（见模块头那条"特例"） */
     ir.state.glue_bottom_enabled = prefs.glue_bottom_enabled;
@@ -174,6 +175,10 @@ mod tests {
         assert_eq!(
             kernel.auto_tower_position,
             tower_mode_to_ir(client.auto_tower_position)
+        );
+        assert_eq!(
+            kernel.calibration_tower_wipe_enabled, client.calibration_tower_wipe_enabled,
+            "校准打擦料塔开关出厂值两端不一致"
         );
 
         /* 顺带把常量也咬住：镜像常量与 `client-defaults.toml` 漂了同样是红的 */
@@ -344,6 +349,7 @@ mod tests {
              * （`decide_calibration`），管线里没有对应的格 —— 写进来是给人看的。 */
             force_calibration_mode: false,
             auto_tower_position: TowerRelocateMode::Auto,
+            calibration_tower_wipe_enabled: true,
         };
         let mut ir = Ir::default();
         apply_to_ir(&mut ir, &prefs);
@@ -385,6 +391,10 @@ mod tests {
             ir.prefs.auto_tower_position,
             TowerRelocateModeIr::Auto,
             "智能塔位置那一档必须真的落到 IR —— 管线读的就是它"
+        );
+        assert!(
+            ir.prefs.calibration_tower_wipe_enabled,
+            "校准打擦料塔开关必须真的落到 IR —— 管线读的就是它"
         );
     }
 
