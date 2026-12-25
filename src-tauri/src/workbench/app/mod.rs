@@ -59,10 +59,6 @@ pub mod credentials;
 /// 交付层（b05 Task 12）：目录类 JSON 与资产复制，`wb_publish` 落盘
 pub mod defaults;
 pub mod delivery;
-/// **发布索引完整性**：`catalog.assetReleases` 的判据表与重建内核（不读写盘、不调 git）
-pub mod release_index;
-/// **发布索引历史读取**：从 git 历史取各代 `catalog.json` 快照（给 rebuild-index / verify 用）
-pub mod release_index_git;
 /// 「本地测试源（开发）」：一颗按钮＝把 `npm run dev:test-update` 替你敲了
 /// （起本地假云端 + 以 `MKPSE_PRESET_SOURCE_URL` 起客户端 dev）。
 /// **它不碰任何配置** —— 源地址是环境变量注入的，只在 debug 构建里认
@@ -120,6 +116,10 @@ pub mod receipt;
 /// 工作台与 CLI 两个入口共用它
 pub mod release;
 pub mod release_history;
+/// **发布索引完整性**：`catalog.assetReleases` 的判据表与重建内核（不读写盘、不调 git）
+pub mod release_index;
+/// **发布索引历史读取**：从 git 历史取各代 `catalog.json` 快照（给 rebuild-index / verify 用）
+pub mod release_index_git;
 /// **软件版本发布历史**（第四刀）：`<appDataDir>/release-history.json`。
 /// ★ **与交付预设那本分开** —— 两条链不混
 /// **发布对账**（git tag × 回执 × 开发号）—— 只读
@@ -336,7 +336,10 @@ pub fn verify_release_index(delivery_root: &std::path::Path) -> Result<Vec<Strin
             });
         }
     };
-    let Some(book) = book.as_ref().filter(|b| self::release_index::has_history(b)) else {
+    let Some(book) = book
+        .as_ref()
+        .filter(|b| self::release_index::has_history(b))
+    else {
         let ev = self::release_index::IndexEvidence {
             book: book.as_ref(),
             current,

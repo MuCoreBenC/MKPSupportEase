@@ -2300,10 +2300,14 @@ pub fn plan_publish(
             .iter()
             .find(|r| r.tag == old.tag && r.asset_key == old.asset_key)
         {
-            None => shrink.push(format!("丢失 {}", super::release_index::identity_label(old))),
-            Some(new) if new.sha256 != old.sha256 => {
-                shrink.push(format!("{} 的 SHA 被改", super::release_index::identity_label(old)))
-            }
+            None => shrink.push(format!(
+                "丢失 {}",
+                super::release_index::identity_label(old)
+            )),
+            Some(new) if new.sha256 != old.sha256 => shrink.push(format!(
+                "{} 的 SHA 被改",
+                super::release_index::identity_label(old)
+            )),
             Some(_) => {}
         }
         if shrink.len() >= 10 {

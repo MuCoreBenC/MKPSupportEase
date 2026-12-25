@@ -42,11 +42,7 @@ fn push(out: &mut Vec<IndexCheck>, name: &str, ok: bool, detail: impl Into<Strin
     out.push(IndexCheck {
         name: name.to_owned(),
         ok,
-        detail: if ok {
-            None
-        } else {
-            Some(detail.into())
-        },
+        detail: if ok { None } else { Some(detail.into()) },
     });
 }
 
@@ -259,12 +255,7 @@ pub fn reconstruct_release_index(
             Some(snap.commit.clone()),
             canonical_releases(&snap.releases),
         ),
-        None => (
-            "history-union",
-            None,
-            None,
-            merged.releases.clone(),
-        ),
+        None => ("history-union", None, None, merged.releases.clone()),
     };
     if releases.is_empty() {
         return Err(AppError::invalid_argument(
@@ -298,7 +289,9 @@ pub fn reconstruct_release_index(
         }
     }
     if !bad.is_empty() {
-        return Err(AppError::invalid_argument("重建候选与历史并集不一致").with_detail(bad.join("；")));
+        return Err(
+            AppError::invalid_argument("重建候选与历史并集不一致").with_detail(bad.join("；"))
+        );
     }
     let history_only = merged
         .releases
@@ -335,10 +328,8 @@ pub fn diff_index(current: &[AssetRelease], candidate: &[AssetRelease]) -> Index
     let cand = canonical_releases(candidate);
     let cur_map: BTreeMap<(String, String), &AssetRelease> =
         cur.iter().map(|r| (identity_key(r), r)).collect();
-    let cand_map: BTreeMap<(String, String), &AssetRelease> = cand
-        .iter()
-        .map(|r| (identity_key(r), r))
-        .collect();
+    let cand_map: BTreeMap<(String, String), &AssetRelease> =
+        cand.iter().map(|r| (identity_key(r), r)).collect();
     let mut added: Vec<String> = Vec::new();
     let mut sha_changed: Vec<String> = Vec::new();
     for (k, c) in &cand_map {
@@ -356,8 +347,8 @@ pub fn diff_index(current: &[AssetRelease], candidate: &[AssetRelease]) -> Index
     added.sort();
     removed.sort();
     sha_changed.sort();
-    let identical = added.is_empty() && removed.is_empty() && sha_changed.is_empty()
-        && cur.len() == cand.len();
+    let identical =
+        added.is_empty() && removed.is_empty() && sha_changed.is_empty() && cur.len() == cand.len();
     IndexDiff {
         current_count: current.len(),
         candidate_count: candidate.len(),
@@ -537,14 +528,24 @@ pub fn check_release_index(ev: &IndexEvidence<'_>) -> Vec<IndexCheck> {
                     detail.push(format!(
                         "缺少 {} 条：{}",
                         missing.len(),
-                        missing.iter().take(5).cloned().collect::<Vec<_>>().join("、")
+                        missing
+                            .iter()
+                            .take(5)
+                            .cloned()
+                            .collect::<Vec<_>>()
+                            .join("、")
                     ));
                 }
                 if !changed.is_empty() {
                     detail.push(format!(
                         "{} 条 SHA 与已发布快照不同：{}",
                         changed.len(),
-                        changed.iter().take(5).cloned().collect::<Vec<_>>().join("、")
+                        changed
+                            .iter()
+                            .take(5)
+                            .cloned()
+                            .collect::<Vec<_>>()
+                            .join("、")
                     ));
                 }
                 push(&mut out, "索引覆盖已发布快照", ok, detail.join("；"));
@@ -624,21 +625,36 @@ pub fn check_release_index(ev: &IndexEvidence<'_>) -> Vec<IndexCheck> {
                     detail.push(format!(
                         "比基线少 {} 条：{}",
                         missing.len(),
-                        missing.iter().take(5).cloned().collect::<Vec<_>>().join("、")
+                        missing
+                            .iter()
+                            .take(5)
+                            .cloned()
+                            .collect::<Vec<_>>()
+                            .join("、")
                     ));
                 }
                 if !sha_changed.is_empty() {
                     detail.push(format!(
                         "{} 条 SHA 被改：{}",
                         sha_changed.len(),
-                        sha_changed.iter().take(5).cloned().collect::<Vec<_>>().join("、")
+                        sha_changed
+                            .iter()
+                            .take(5)
+                            .cloned()
+                            .collect::<Vec<_>>()
+                            .join("、")
                     ));
                 }
                 if !status_bad.is_empty() {
                     detail.push(format!(
                         "{} 条状态被改：{}",
                         status_bad.len(),
-                        status_bad.iter().take(5).cloned().collect::<Vec<_>>().join("、")
+                        status_bad
+                            .iter()
+                            .take(5)
+                            .cloned()
+                            .collect::<Vec<_>>()
+                            .join("、")
                     ));
                 }
                 push(&mut out, "索引相对基线不收缩", ok, detail.join("；"));
@@ -678,9 +694,7 @@ pub fn check_release_index(ev: &IndexEvidence<'_>) -> Vec<IndexCheck> {
                         }
                     }
                 }
-                if let (Some(b), Some(c)) =
-                    (base.base_publish_serial, ev.current_publish_serial)
-                {
+                if let (Some(b), Some(c)) = (base.base_publish_serial, ev.current_publish_serial) {
                     if c < b {
                         problems.push(format!("publishSerial 从 {b} 回退到 {c}"));
                     }
@@ -715,9 +729,7 @@ pub fn check_release_index(ev: &IndexEvidence<'_>) -> Vec<IndexCheck> {
                             s_map.len() == cur_status_map.len()
                                 && s_map.iter().all(|(k, s)| match cur_status_map.get(k) {
                                     None => false,
-                                    Some(c) => {
-                                        c.sha256 == s.sha256 && c.status == s.status
-                                    }
+                                    Some(c) => c.sha256 == s.sha256 && c.status == s.status,
                                 })
                         }
                         None => false,
@@ -856,8 +868,16 @@ mod tests {
         assert_eq!(m.releases[1].tag, "preset-v0.0.20.2");
 
         let conflict = merge_history_index(&[
-            snapshot("c1", "d1", vec![mkp("preset-v0.0.20.1", "A1/STANDARD", "s1")]),
-            snapshot("c2", "d2", vec![mkp("preset-v0.0.20.1", "A1/STANDARD", "sX")]),
+            snapshot(
+                "c1",
+                "d1",
+                vec![mkp("preset-v0.0.20.1", "A1/STANDARD", "s1")],
+            ),
+            snapshot(
+                "c2",
+                "d2",
+                vec![mkp("preset-v0.0.20.1", "A1/STANDARD", "sX")],
+            ),
         ]);
         assert_eq!(conflict.conflicts.len(), 1);
     }
@@ -877,7 +897,11 @@ mod tests {
             "digest-old",
             vec![mkp("preset-v0.0.20.0", "A1/STANDARD", "s0")],
         );
-        let stale = snapshot("c-stale", "digest-stale", vec![mkp("preset-v0.0.20.2", "A1/STANDARD", "s2")]);
+        let stale = snapshot(
+            "c-stale",
+            "digest-stale",
+            vec![mkp("preset-v0.0.20.2", "A1/STANDARD", "s2")],
+        );
         let snaps = vec![older, good, stale];
 
         /* 最新摘要定位到 good；stale 的 20.2 只报告不并入 */
@@ -892,7 +916,10 @@ mod tests {
 
         /* 最新摘要缺失 → 回退到较早的 good；报告缺失摘要 */
         let book2 = book_with(
-            &[("preset-v0.0.20.1", "digest-good"), ("preset-v0.0.20.2", "digest-gone")],
+            &[
+                ("preset-v0.0.20.1", "digest-good"),
+                ("preset-v0.0.20.2", "digest-gone"),
+            ],
             &[],
             "digest-gone",
         );
@@ -910,11 +937,22 @@ mod tests {
 
         /* 历史里有同身份异 SHA → 硬错误 */
         let bad = vec![
-            snapshot("c1", "d1", vec![mkp("preset-v0.0.20.0", "A1/STANDARD", "s0")]),
-            snapshot("c2", "d2", vec![mkp("preset-v0.0.20.0", "A1/STANDARD", "sX")]),
+            snapshot(
+                "c1",
+                "d1",
+                vec![mkp("preset-v0.0.20.0", "A1/STANDARD", "s0")],
+            ),
+            snapshot(
+                "c2",
+                "d2",
+                vec![mkp("preset-v0.0.20.0", "A1/STANDARD", "sX")],
+            ),
         ];
         let err = reconstruct_release_index(&book, &bad).unwrap_err();
-        assert_eq!(err.message_code.as_deref(), Some(E_RELEASE_INDEX_CONFLICT_001));
+        assert_eq!(
+            err.message_code.as_deref(),
+            Some(E_RELEASE_INDEX_CONFLICT_001)
+        );
     }
 
     #[test]
@@ -923,17 +961,16 @@ mod tests {
         let checks = fs_check_release_index(&book, &[]);
         assert!(!all_ok(&checks));
         assert!(checks.iter().any(|c| c.name == "索引非空" && !c.ok));
-        assert!(checks.iter().any(|c| c.name == "latestTag 有索引条目" && !c.ok));
+        assert!(checks
+            .iter()
+            .any(|c| c.name == "latestTag 有索引条目" && !c.ok));
 
         /* 从未发布过的仓库：空索引合法 */
         let fresh = Book::new_line("support-ease");
         assert!(all_ok(&fs_check_release_index(&fresh, &[])));
 
         /* 正常索引 */
-        let ok = fs_check_release_index(
-            &book,
-            &[mkp("preset-v0.0.20.13", "A1/STANDARD", "s13")],
-        );
+        let ok = fs_check_release_index(&book, &[mkp("preset-v0.0.20.13", "A1/STANDARD", "s13")]);
         assert!(all_ok(&ok), "{}", failures_text(&ok));
 
         /* 重复身份 */
@@ -992,8 +1029,12 @@ mod tests {
             }),
         };
         let checks2 = check_release_index(&ev2);
-        assert!(checks2.iter().any(|c| c.name == "索引覆盖已发布快照" && !c.ok));
-        assert!(checks2.iter().any(|c| c.name == "索引相对基线不收缩" && !c.ok));
+        assert!(checks2
+            .iter()
+            .any(|c| c.name == "索引覆盖已发布快照" && !c.ok));
+        assert!(checks2
+            .iter()
+            .any(|c| c.name == "索引相对基线不收缩" && !c.ok));
         assert!(checks2
             .iter()
             .any(|c| c.name == "索引改动须经发布或合法恢复" && !c.ok));
@@ -1079,7 +1120,10 @@ mod tests {
         assert!(!d.identical);
         assert_eq!(d.added, vec!["preset-v0.0.20.12 @ A1/STANDARD".to_owned()]);
         assert!(d.removed.is_empty());
-        assert_eq!(d.sha_changed, vec!["preset-v0.0.20.13 @ A1/STANDARD".to_owned()]);
+        assert_eq!(
+            d.sha_changed,
+            vec!["preset-v0.0.20.13 @ A1/STANDARD".to_owned()]
+        );
         assert!(diff_index(&cur, &cur).identical);
 
         let removed = diff_index(&cur, &[]);

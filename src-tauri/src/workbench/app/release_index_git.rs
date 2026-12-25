@@ -23,11 +23,10 @@ fn run_git(repo_root: &Path, args: &[&str]) -> Result<Vec<u8>, AppError> {
         .output()
         .map_err(|e| AppError::io("调用 git 失败").with_detail(format!("{e}")))?;
     if !out.status.success() {
-        return Err(AppError::invalid_argument(format!(
-            "git {} 失败",
-            args.join(" ")
-        ))
-        .with_detail(String::from_utf8_lossy(&out.stderr).trim().to_owned()));
+        return Err(
+            AppError::invalid_argument(format!("git {} 失败", args.join(" ")))
+                .with_detail(String::from_utf8_lossy(&out.stderr).trim().to_owned()),
+        );
     }
     Ok(out.stdout)
 }
@@ -45,7 +44,11 @@ pub fn ensure_full_history(repo_root: &Path) -> Result<(), AppError> {
 }
 
 /// 读某个 git ref 下的文件文本（不存在返回 `Ok(None)`，其他 git 错误报错）。
-pub fn read_text_at(repo_root: &Path, git_ref: &str, rel_path: &str) -> Result<Option<String>, AppError> {
+pub fn read_text_at(
+    repo_root: &Path,
+    git_ref: &str,
+    rel_path: &str,
+) -> Result<Option<String>, AppError> {
     let spec = format!("{git_ref}:{rel_path}");
     let out = Command::new("git")
         .arg("-C")
@@ -141,6 +144,9 @@ mod tests {
         let repo = crate::workbench::paths::repo_root();
         let delivery = repo.join("preset-data/production/delivery");
         assert_eq!(repo_root_of_delivery(&delivery), Some(repo.clone()));
-        assert_eq!(repo_root_of_delivery(std::path::Path::new("/nonexistent")), None);
+        assert_eq!(
+            repo_root_of_delivery(std::path::Path::new("/nonexistent")),
+            None
+        );
     }
 }

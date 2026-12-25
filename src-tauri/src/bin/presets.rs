@@ -421,7 +421,8 @@ fn cmd_rebuild_index(
                         AppError::invalid_argument(format!("基线 {base} 的 catalog.json 无法解析"))
                             .with_detail(e.message)
                     })?;
-                let bd = app_pkg::release_index::diff_index(&base_cat.asset_releases, &cand.releases);
+                let bd =
+                    app_pkg::release_index::diff_index(&base_cat.asset_releases, &cand.releases);
                 if !bd.removed.is_empty() {
                     return Err(AppError::invalid_argument(format!(
                         "重建候选比基线 {base} 少了 {} 条，拒绝写入",
