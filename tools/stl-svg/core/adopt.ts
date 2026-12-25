@@ -10,11 +10,9 @@ import { applyShapePatches } from './classify.ts'
 import { VAR_MAP, mergeConfig } from './emit.ts'
 import { shoelace } from './outline.ts'
 import { DEFAULTS } from './types.ts'
-import type { Config, Doc, Palettes, Pt, Role, Shape, TextRun, ThemeOptions } from './types.ts'
+import type { Config, Doc, Pt, Role, Shape, TextRun, ThemeOptions } from './types.ts'
 
 const PATH_ROLES = new Set<Role>(['plate', 'pad', 'mark', 'glyph'])
-/** 只活在 SVG 根属性上的三个开关：generated.ts 里没有，靠 config.json 补 */
-const THEME_FLAGS = ['hoverKeepFill', 'dualHover', 'onHoverKeepFill'] as const
 const round = (v: number, d = 3) => Number(v.toFixed(d))
 
 export interface ArtifactPath {
@@ -288,17 +286,6 @@ export function adopt(ts: string, configText: string | null): Adopted {
   }
   cfg.text = { ...cfg.text, fontFamily: art.fontFamily, fontWeight: art.fontWeight }
   if (art.activeTheme) cfg.palette = art.activeTheme
-
-  // 三个 hover 开关不在 generated.ts 里（只在 SVG 根属性上），从 config.json 的
-  // theme / palettes 补回来 —— 少了它们，写回时「悬停只改描边」会被悄悄关掉
-  const loadedTheme = cfg.theme
-  const loadedPal = (cfg.palettes ?? {}) as Palettes
-  for (const [name, t] of Object.entries(art.themes)) {
-    for (const k of THEME_FLAGS) {
-      const v = loadedPal[name]?.[k] ?? (name === art.activeTheme ? loadedTheme[k] : undefined)
-      if (v !== undefined) t[k] = v
-    }
-  }
 
   const active = art.themes[art.activeTheme]
   if (active) cfg.theme = active

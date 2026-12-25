@@ -38,15 +38,10 @@
   --calib-glyph-fill: #3a3a3c;
   --calib-glyph-stroke: transparent;
   --calib-glyph-width: 0;
-  --calib-hover-fill: transparent;
-  --calib-hover-stroke: #8e8e93;
-  --calib-hover-width: 0.2;
   --calib-sel-fill: #1c1c1e;
   --calib-sel-stroke: #1c1c1e;
   --calib-sel-width: 0;
-  --calib-onhover-fill: transparent;
-  --calib-onhover-stroke: #8e8e93;
-  --calib-onhover-width: 0.2;
+  color-scheme: light;
 }
 
 * {
@@ -226,6 +221,47 @@ body {
 .dd-slot {
   display: inline-flex;
   align-items: center;
+}
+
+/* 配色选择：主软件同款分段胶囊（下沉轨道 + 激活白胶囊） */
+.seg {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--surface-sunken);
+}
+
+.segBtn {
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  padding: 4px 10px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 0.16s ease,
+    color 0.16s ease;
+}
+
+.segBtn:hover {
+  color: var(--text-1);
+}
+
+.segBtn[aria-pressed='true'] {
+  background: var(--surface-solid);
+  color: var(--text-1);
+  box-shadow: 0 1px 3px rgb(20 32 45 / 10%);
+}
+
+body[data-dark='true'] .segBtn[aria-pressed='true'] {
+  box-shadow: 0 1px 3px rgb(0 0 0 / 40%);
 }
 
 .dd-btn::after {
@@ -442,53 +478,11 @@ body {
   stroke-dasharray: 0.5 0.4;
 }
 
-/* hover / 选中一律画在图形本身上（由 JS 打 data-peek / data-on），不画在热区上 */
+/* 只有静止 / 选中两态 —— 与主软件一致，悬停没有视觉变化（只有 cursor:pointer） */
 .canvas path[data-on='true'] {
   fill: var(--calib-sel-fill);
   stroke: var(--calib-sel-stroke);
   stroke-width: var(--calib-sel-width);
-}
-
-/* 悬停按「选中 / 是否另设一套」分成互斥的三支，每种状态只命中一支，不靠特异度打架。
-   每支里 fill 单列一条：勾了「保留填充」就不写 fill，交回角色规则 = 图形本来的颜色。
-   把 hover 填充调成半透明是透不出原色的 —— 一个元素只有一份 fill，改了就是顶掉 */
-.canvas path[data-peek='true']:not([data-on='true']) {
-  stroke: var(--calib-hover-stroke);
-  stroke-width: var(--calib-hover-width);
-}
-
-.canvas svg:not([data-hoverkeepfill='true']) path[data-peek='true']:not([data-on='true']) {
-  fill: var(--calib-hover-fill);
-}
-
-/* 选中态但没开第二套：与上面完全同一套，这是「悬停只有一种样子」的保证 */
-.canvas svg:not([data-dualhover='true']) path[data-peek='true'][data-on='true'] {
-  stroke: var(--calib-hover-stroke);
-  stroke-width: var(--calib-hover-width);
-}
-
-.canvas
-  svg:not([data-dualhover='true'], [data-hoverkeepfill='true'])
-  path[data-peek='true'][data-on='true'] {
-  fill: var(--calib-hover-fill);
-}
-
-/* 选中态且开了第二套 */
-.canvas svg[data-dualhover='true'] path[data-peek='true'][data-on='true'] {
-  stroke: var(--calib-onhover-stroke);
-  stroke-width: var(--calib-onhover-width);
-}
-
-.canvas
-  svg[data-dualhover='true']:not([data-onhoverkeepfill='true'])
-  path[data-peek='true'][data-on='true'] {
-  fill: var(--calib-onhover-fill);
-}
-
-/* 文字没有描边的概念，只能靠 fill 看出高亮，不受上面的开关影响 */
-.canvas text[data-peek='true'] {
-  fill: var(--calib-hover-fill);
-  stroke: var(--calib-hover-stroke);
 }
 
 .canvas text[data-on='true'] {
@@ -583,6 +577,11 @@ body {
   background: none;
 }
 
+/* alpha = 0 的描边/填充：不要显示成一块吓人的纯黑，淡化成透明感 */
+.field input[type='color'].is-clear {
+  opacity: 0.28;
+}
+
 /* 配色行多一个透明度滑杆，所以是四列：标签 / 色块 / 透明度 / 十六进制（要放得下 #rrggbbaa） */
 .field.color {
   grid-template-columns: 92px 34px 1fr 78px;
@@ -646,6 +645,7 @@ body[data-dark='true'] {
   --warn-text: #d9a04a;
   --shadow: 0 8px 28px rgba(0, 0, 0, 0.4);
   --shadow-lift: 0 18px 50px rgba(0, 0, 0, 0.55);
+  color-scheme: dark;
 }
 
 .row .mini {

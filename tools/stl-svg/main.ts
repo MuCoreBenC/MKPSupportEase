@@ -19,6 +19,7 @@ import { zip } from './core/zip.ts'
 import type { Config, Doc, Palettes, Role, Shape, TextRun } from './core/types.ts'
 import type { Req, Res } from './worker.ts'
 import { createDropdown } from './dropdown.ts'
+import { appPaletteOf } from './appPalette.ts'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const el = {
@@ -56,20 +57,20 @@ const DEF_PAL = '浅色'
 
 /**
  * 配色四套：
- * - 浅色 / 深色 = 工作台原本那两套默认，原样留着不动；
- * - 软件浅色 / 软件深色 = 主软件 CalibPlate 现在正在用的那套
- *   （generated THEME + CalibPlate.tsx 的 VAR_PATCHES 合出来的生效值），
- *   在工作台里选它，预览就是客户端里看到的样子。
- * 这里是「默认」，改过的差异存在 K_PAL 里，所以「在浅色上改了，浅色从此就是我改的样子」。
+ * - 浅色 / 深色 = 工作台原本那两套默认，颜色原样不动（悬停已与主软件一致整条去掉）；
+ * - 软件浅色 / 软件深色 = 主软件校准板当前生效的配色（见 appPalette.ts，按模型族 Z/XY 解析），
+ *   在工作台里选它，预览与客户端里看到的是同一副样子。
+ * 这里是「默认」，改过的差异存在 K_PAL 里。
  */
+const SOFT_LIGHT = '软件浅色'
+const SOFT_DARK = '软件深色'
+const PALETTE_NAMES = ['浅色', '深色', SOFT_LIGHT, SOFT_DARK] as const
+
 const BUILTIN: Record<string, Partial<Config['theme']>> = {
   浅色: {
     bg: '#ffffff',
     plateFill: '#999999',
     plateWidth: 0,
-    hoverStroke: '#545454',
-    hoverWidth: 0.2,
-    hoverKeepFill: true,
     selFill: '#fe2b20',
     selStroke: '#545454',
     selWidth: 0.2,
@@ -88,79 +89,44 @@ const BUILTIN: Record<string, Partial<Config['theme']>> = {
     glyphFill: '#f5f5f7',
     glyphStroke: '#00000000',
     glyphWidth: 0,
-    hoverFill: '#ff453a',
-    hoverStroke: '#e3e3e3',
-    hoverWidth: 0.2,
-    hoverKeepFill: true,
     selFill: '#ff3b30',
     selStroke: '#828282',
     selWidth: 0.2,
   },
-  /* 主软件现在的浅色校准板：XY/Z 两套生效值的合集（选中中性灰用 XY 的实心深灰） */
-  软件浅色: {
-    bg: '#fbfcfd',
-    plateFill: '#e9e9ec',
-    plateStroke: '#c6c6c8',
-    plateWidth: 0,
-    padFill: '#f7f7f7',
-    padStroke: '#c6c6c6',
-    padWidth: 0.18,
-    markFill: '#c7c7cc',
-    markStroke: '#00000000',
-    markWidth: 0,
-    glyphFill: '#3a3a3c',
-    glyphStroke: '#00000000',
-    glyphWidth: 0,
-    hoverFill: '#00000000',
-    hoverStroke: '#8e8e93',
-    hoverWidth: 0.2,
-    hoverKeepFill: true,
-    selFill: '#1c1c1e',
-    selStroke: '#1c1c1e',
-    selWidth: 0,
-    dualHover: false,
-    onHoverFill: '#00000000',
-    onHoverStroke: '#8e8e93',
-    onHoverWidth: 0.2,
-    onHoverKeepFill: true,
-  },
-  /* 主软件现在的深色校准板：XY/Z 两套生效值的合集（选中近白填充） */
-  软件深色: {
-    bg: '#1c1c1e',
-    plateFill: '#2c2c2e',
-    plateStroke: '#48484a',
-    plateWidth: 0,
-    padFill: '#333333',
-    padStroke: '#4c4c4c',
-    padWidth: 0.18,
-    markFill: '#4a4a4c',
-    markStroke: '#00000000',
-    markWidth: 0,
-    glyphFill: '#c7c7cc',
-    glyphStroke: '#00000000',
-    glyphWidth: 0,
-    hoverFill: '#00000000',
-    hoverStroke: '#98989d',
-    hoverWidth: 0.2,
-    hoverKeepFill: true,
-    selFill: '#f2f2f7',
-    selStroke: '#f2f2f7',
-    selWidth: 0,
-    dualHover: false,
-    onHoverFill: '#00000000',
-    onHoverStroke: '#98989d',
-    onHoverWidth: 0.2,
-    onHoverKeepFill: true,
-  },
 }
 
-/** 只认这两个套名：早先存下 / 导入进来的其他套名一律丢掉，按钮才不会又变回五个 */
+const isKnownPalette = (name: string) => (PALETTE_NAMES as readonly string[]).includes(name)
+
+/** 某一套的内置默认值：软件两套按当前模型族（Z / XY）现算 */
+const builtinOf = (name: string, model = ''): Partial<Config['theme']> => {
+  if (name === SOFT_LIGHT) return appPaletteOf(model, false)
+  if (name === SOFT_DARK) return appPaletteOf(model, true)
+  return BUILTIN[name] ?? {}
+}
+
+/** 主题字段白名单：旧 localStorage / config.json 里残留的 hover 等废弃键一律丢掉 */
+const THEME_KEYS = new Set(Object.keys(DEFAULTS.theme))
+const cleanTheme = <T extends Partial<Config['theme']>>(theme: T): T => {
+  const rec = theme as Record<string, unknown>
+  for (const k of Object.keys(rec)) if (!THEME_KEYS.has(k)) delete rec[k]
+  return theme
+}
+
+/** 只认固定四套名 + 合法主题键：旧版残留的 hover 键 / 野套名一律丢掉 */
 const keepKnown = (pal: Palettes): Palettes => {
   const out: Palettes = {}
-  for (const name of Object.keys(BUILTIN)) if (pal[name]) out[name] = pal[name]
+  for (const name of PALETTE_NAMES) {
+    const diff = pal[name]
+    if (!diff) continue
+    const clean: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(diff)) if (THEME_KEYS.has(k)) clean[k] = v
+    if (Object.keys(clean).length > 0) out[name] = clean as Palettes[string]
+  }
   return out
 }
 
+/** 旧版软件套（混着 Z/XY 抄 + 带红 hover）的本地差异缓存作废：换 rev 清一次 */
+const PAL_REV = '2'
 
 /**
  * 参数分两层存：
@@ -180,10 +146,16 @@ const load = (model: string): Config => {
         if (p.text?.[k] !== undefined) Object.assign(cfg.text, { [k]: p.text[k] })
       }
     }
+    cleanTheme(cfg.theme)
     const m = localStorage.getItem(`${K_CFG}.${model}`)
     const out = m ? mergeConfig(cfg, JSON.parse(m)) : cfg
+    cleanTheme(out.theme)
     // 存过的套名可能已经不在了（配色削到两套），回落默认那套，免得一个按钮都不亮
-    if (!out.palette || !BUILTIN[out.palette]) out.palette = DEF_PAL
+    if (!out.palette || !isKnownPalette(out.palette)) out.palette = DEF_PAL
+    // 软件配色跟模型族走：换模型后按新族重新解析，不吃上一个模型存下来的旧解析值
+    if (out.palette === SOFT_LIGHT || out.palette === SOFT_DARK) {
+      out.theme = palTheme(out.palette, model)
+    }
     return out
   } catch {
     return cfg
@@ -193,7 +165,13 @@ const load = (model: string): Config => {
 const loadPal = (): Palettes => {
   try {
     const raw = localStorage.getItem(K_PAL)
-    return keepKnown(raw ? (JSON.parse(raw) as Palettes) : {})
+    const pal = keepKnown(raw ? (JSON.parse(raw) as Palettes) : {})
+    if (localStorage.getItem(`${K_PAL}.rev`) !== PAL_REV) {
+      delete pal[SOFT_LIGHT]
+      delete pal[SOFT_DARK]
+      localStorage.setItem(`${K_PAL}.rev`, PAL_REV)
+    }
+    return pal
   } catch {
     return {}
   }
@@ -202,36 +180,31 @@ const loadPal = (): Palettes => {
 const savePal = () => {
   try {
     localStorage.setItem(K_PAL, JSON.stringify(st.pal))
+    localStorage.setItem(`${K_PAL}.rev`, PAL_REV)
   } catch {
     /* 无痕模式：忽略 */
   }
 }
 
-/** 某一套此刻的完整值：全局默认 → 内置那一套 → 他改过的差异 */
-const palTheme = (name: string): Config['theme'] => ({
+/** 某一套此刻的完整值：全局默认 → 内置那一套（软件套按模型族）→ 他改过的差异 */
+const palTheme = (name: string, model = st.model): Config['theme'] => ({
   ...DEFAULTS.theme,
-  ...(BUILTIN[name] ?? {}),
+  ...builtinOf(name, model),
   ...(st.pal[name] ?? {}),
 })
 
-/** 所有套的完整值，导出时一起写进产物，下游自己挑 */
-const allThemes = (): Record<string, Config['theme']> => {
-  const out: Record<string, Config['theme']> = {}
-  for (const name of [...Object.keys(BUILTIN), ...Object.keys(st.pal)]) {
-    if (!out[name]) out[name] = name === st.cfg.palette ? st.cfg.theme : palTheme(name)
-  }
-  return out
-}
+/** 写回给主软件的配色名固定是 浅色 / 深色（内容取当前模型族的软件配色，见 exportThemes） */
 
 /** 改了什么就记进「当前这一套」：只存与该套内置默认不同的键 */
 function writeThrough() {
   const name = st.cfg.palette ?? DEF_PAL
-  const base = { ...DEFAULTS.theme, ...(BUILTIN[name] ?? {}) } as unknown as Record<string, unknown>
+  const base = { ...DEFAULTS.theme, ...builtinOf(name, st.model) } as unknown as Record<string, unknown>
   const diff: Record<string, unknown> = {}
   for (const [k, v] of Object.entries(st.cfg.theme)) {
-    if (JSON.stringify(v) !== JSON.stringify(base[k])) diff[k] = v
+    if (THEME_KEYS.has(k) && JSON.stringify(v) !== JSON.stringify(base[k])) diff[k] = v
   }
-  st.pal[name] = diff as Palettes[string]
+  if (Object.keys(diff).length > 0) st.pal[name] = diff as Palettes[string]
+  else delete st.pal[name]
   savePal()
 }
 
@@ -291,7 +264,6 @@ const st = {
    */
   source: 'model' as 'model' | 'artifact',
   sel: new Set<string>(),
-  peek: null as string | null,
   zoom: 1,
   pan: { x: 0, y: 0 },
   /** 套预设 / 恢复默认前的整份配置与各套改动，只留一档 —— 够回退「刚才那一下」 */
@@ -439,7 +411,7 @@ window.addEventListener('drop', (e) => {
 /**
  * 直接从 src/calib 的产物进入可编辑状态：不用找 STL、几何不重跑。
  * 几何 / 角色 / 刻度值 / 文案 / 热区 / 配色全部以产物为真相，
- * 同目录的 config.json 只补产物里没有的参数（hover 三个开关那些）。
+ * 同目录的 config.json 只补产物里没有的参数（排版细节那些）。
  */
 async function openLive(model: string) {
   try {
@@ -453,16 +425,19 @@ async function openLive(model: string) {
     st.buf = null
     st.doc = got.doc
     st.cfg = got.cfg
+    cleanTheme(st.cfg.theme)
+    if (!st.cfg.palette || !isKnownPalette(st.cfg.palette)) st.cfg.palette = DEF_PAL
     // 产物里内嵌的配色套就是「这块板现在的样子」：按各套与内置默认的差异存回去，
     // 于是面板上看到的浅色 = 应用里看到的浅色
     for (const [name, theme] of Object.entries(got.themes)) {
-      if (!BUILTIN[name]) continue
-      const base = { ...DEFAULTS.theme, ...BUILTIN[name] } as unknown as Record<string, unknown>
+      if (!isKnownPalette(name)) continue
+      const base = { ...DEFAULTS.theme, ...builtinOf(name, model) } as unknown as Record<string, unknown>
       const diff: Record<string, unknown> = {}
       for (const [k, v] of Object.entries(theme)) {
-        if (JSON.stringify(v) !== JSON.stringify(base[k])) diff[k] = v
+        if (THEME_KEYS.has(k) && JSON.stringify(v) !== JSON.stringify(base[k])) diff[k] = v
       }
-      st.pal[name] = diff as Palettes[string]
+      if (Object.keys(diff).length > 0) st.pal[name] = diff as Palettes[string]
+      else delete st.pal[name]
     }
     savePal()
     st.sel.clear()
@@ -509,7 +484,10 @@ function applyTheme() {
           0.0722 * parseInt(hex.slice(4, 6), 16)) /
         255
       : 1
-  document.body.dataset.dark = String(lum < 0.35)
+  const dark = lum < 0.35
+  document.body.dataset.dark = String(dark)
+  // 让原生控件（滑杆/复选框/取色器/滚动条）也跟着深浅走，别在深色里闪白
+  document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
   set('--calib-bg', t.bg)
   set('--calib-plate-fill', t.plateFill)
   set('--calib-plate-stroke', t.plateStroke)
@@ -523,22 +501,9 @@ function applyTheme() {
   set('--calib-glyph-fill', t.glyphFill)
   set('--calib-glyph-stroke', t.glyphStroke)
   set('--calib-glyph-width', t.glyphWidth)
-  set('--calib-hover-fill', t.hoverFill)
-  set('--calib-hover-stroke', t.hoverStroke)
-  set('--calib-hover-width', t.hoverWidth)
   set('--calib-sel-fill', t.selFill)
   set('--calib-sel-stroke', t.selStroke)
   set('--calib-sel-width', t.selWidth)
-  set('--calib-onhover-fill', t.onHoverFill)
-  set('--calib-onhover-stroke', t.onHoverStroke)
-  set('--calib-onhover-width', t.onHoverWidth)
-  // 三个开关靠根元素上的属性生效，跟「显示热区框」同一套做法
-  const svg = el.canvas.querySelector('svg')
-  if (svg) {
-    svg.dataset.dualhover = String(t.dualHover)
-    svg.dataset.hoverkeepfill = String(t.hoverKeepFill)
-    svg.dataset.onhoverkeepfill = String(t.onHoverKeepFill)
-  }
 }
 
 const shapeOf = (id: string) => st.doc?.shapes.find((s) => s.id === id)
@@ -554,9 +519,6 @@ function paintSvg() {
   svg.setAttribute('viewBox', doc.viewBox.join(' '))
   svg.setAttribute('width', `${doc.viewBox[2] * 8 * st.zoom}`)
   svg.dataset.showhit = String(st.cfg.hit.showHit)
-  svg.dataset.dualhover = String(st.cfg.theme.dualHover)
-  svg.dataset.hoverkeepfill = String(st.cfg.theme.hoverKeepFill)
-  svg.dataset.onhoverkeepfill = String(st.cfg.theme.onHoverKeepFill)
   svg.style.transform = `translate(${st.pan.x}px, ${st.pan.y}px)`
 
   for (const s of visible(doc)) {
@@ -568,7 +530,6 @@ function paintSvg() {
     node.dataset.id = s.id
     node.dataset.hit = String(hit)
     if (st.sel.has(s.id)) node.dataset.on = 'true'
-    if (st.peek === s.id) node.dataset.peek = 'true'
     if (s.value !== undefined) node.dataset.value = String(s.value)
     svg.append(node)
 
@@ -622,7 +583,6 @@ function paintSvg() {
     node.dataset.id = run.id
     node.dataset.hit = String(run.hit)
     if (st.sel.has(run.id)) node.dataset.on = 'true'
-    if (st.peek === run.id) node.dataset.peek = 'true'
     svg.append(node)
   }
 
@@ -803,7 +763,7 @@ function paint() {
 }
 
 function paintReadout() {
-  const id = st.peek ?? [...st.sel][st.sel.size - 1]
+  const id = [...st.sel][st.sel.size - 1]
   const run = id ? st.doc?.texts.find((r) => r.id === id) : undefined
   if (run) {
     const w = (run.bbox[2] - run.bbox[0]).toFixed(2)
@@ -975,7 +935,7 @@ el.renumber.addEventListener('click', () => {
   paint()
 })
 
-/* ---------- 点击、hover、键盘 ---------- */
+/* ---------- 点击、键盘（主软件已去掉悬停：指针划过只有 cursor:pointer，不改样式） ---------- */
 
 function toggle(id: string, additive: boolean) {
   const multi = st.cfg.hit.selectMode === 'multi' || additive
@@ -994,39 +954,9 @@ el.canvas.addEventListener('click', (e) => {
   toggle(id, e.shiftKey || e.ctrlKey)
 })
 
-el.canvas.addEventListener('pointerover', (e) => {
-  const id = (e.target as HTMLElement).dataset?.id ?? null
-  if (id === st.peek) return
-  st.peek = id
-  syncPeek()
-})
-
-el.canvas.addEventListener('pointerleave', () => {
-  st.peek = null
-  syncPeek()
-})
-
-function syncPeek() {
-  for (const node of el.canvas.querySelectorAll<SVGElement>('[data-id]')) {
-    const on = node.dataset.id === st.peek
-    if (on) node.dataset.peek = 'true'
-    else delete node.dataset.peek
-  }
-  for (const row of el.rows.querySelectorAll<HTMLElement>('.row')) {
-    row.style.outline = row.dataset.id === st.peek ? '1px solid var(--calib-hover-stroke)' : ''
-  }
-  paintReadout()
-}
-
 el.rows.addEventListener('click', (e) => {
   const row = (e.target as HTMLElement).closest<HTMLElement>('.row')
   if (row?.dataset.id) toggle(row.dataset.id, e.shiftKey || e.ctrlKey)
-})
-
-el.rows.addEventListener('pointerover', (e) => {
-  const row = (e.target as HTMLElement).closest<HTMLElement>('.row')
-  st.peek = row?.dataset.id ?? null
-  syncPeek()
 })
 
 el.clearSel.addEventListener('click', () => {
@@ -1190,6 +1120,11 @@ function colorField(parent: HTMLElement, label: string, key: string, off?: () =>
   const color = document.createElement('input')
   color.type = 'color'
   color.value = parts ? parts.rgb : '#000000'
+  const markClear = (p: { a: number } | null) => {
+    color.classList.toggle('is-clear', Boolean(p && p.a === 0))
+    color.title = p && p.a === 0 ? '完全透明（不画）' : ''
+  }
+  markClear(parts)
 
   const alpha = document.createElement('input')
   alpha.type = 'range'
@@ -1216,12 +1151,13 @@ function colorField(parent: HTMLElement, label: string, key: string, off?: () =>
     theme[key] = v
     text.value = v
     const p = splitHex(v)
+    markClear(p)
     if (p) {
       color.value = p.rgb
       alpha.value = String(Math.round(p.a * 100))
     }
     // 手写的 rgba()/transparent 不去猜它的 alpha，滑杆停用比给个假读数好
-    alpha.disabled = p === null
+    alpha.disabled = dead || p === null
     writeThrough()
     save()
     applyTheme()
@@ -1507,20 +1443,30 @@ function buildPanel() {
   }
 
   const active = st.cfg.palette ?? DEF_PAL
-  // 只有浅色 / 深色两套；点一下只是「切到这一套」，各套的改动各存各的，所以无损
-  for (const name of Object.keys(BUILTIN)) {
-    const b = mkBtn(name, () => useP(name))
+  // 主软件同款分段胶囊：四套里点一下切到那一套，各套改动各存各的
+  const palSeg = document.createElement('div')
+  palSeg.className = 'seg'
+  palSeg.setAttribute('role', 'group')
+  palSeg.setAttribute('aria-label', '配色')
+  for (const name of PALETTE_NAMES) {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.className = 'segBtn'
+    b.textContent = name
     b.setAttribute('aria-pressed', String(name === active))
     const touched = st.pal[name] && Object.keys(st.pal[name]).length > 0
     b.title = touched ? `${name}（已按你的改动保存）` : name
+    b.addEventListener('click', () => useP(name))
+    palSeg.append(b)
   }
+  presets.append(palSeg)
 
   mkBtn('恢复这一套', () => {
     snapshot(`已把「${active}」恢复成默认`)
     delete st.pal[active]
     savePal()
-    useP(BUILTIN[active] ? active : DEF_PAL)
-  }).title = '只清掉当前这一套的手工改动，另一套不受影响'
+    useP(isKnownPalette(active) ? active : DEF_PAL)
+  }).title = '只清掉当前这一套的手工改动，其它套不受影响'
 
   const undoBtn = document.createElement('button')
   undoBtn.type = 'button'
@@ -1532,22 +1478,6 @@ function buildPanel() {
   presets.append(undoBtn)
   theme.append(presets)
 
-
-  checkField(
-    theme,
-    '选中时用另一套悬停（关掉 = 悬停只有一种样子）',
-    () => st.cfg.theme.dualHover,
-    (v) => {
-      st.cfg.theme.dualHover = v
-      writeThrough()
-      buildPanel()
-      applyTheme()
-    },
-  )
-
-  // 谁被谁管：为真表示这一行此刻不起作用，控件置灰
-  const noDual = () => !st.cfg.theme.dualHover
-
   const COLORS: [string, string][] = [
     ['背景', 'bg'],
     ['底板填充', 'plateFill'],
@@ -1556,76 +1486,32 @@ function buildPanel() {
     ['刻度块描边', 'padStroke'],
     ['细线填充', 'markFill'],
     ['刻字填充', 'glyphFill'],
-    ['hover 填充', 'hoverFill'],
-    ['hover 描边', 'hoverStroke'],
     ['选中填充', 'selFill'],
     ['选中描边', 'selStroke'],
-    ['选中时悬停·填充', 'onHoverFill'],
-    ['选中时悬停·描边', 'onHoverStroke'],
   ]
-  // 开关插在它管的那几行之前，免得「勾了不知道影响谁」
-  const BEFORE: Record<string, () => void> = {
-    hoverFill: () =>
-      checkField(
-        theme,
-        '悬停只改描边，填充保持原样',
-        () => st.cfg.theme.hoverKeepFill,
-        (v) => {
-          st.cfg.theme.hoverKeepFill = v
-          writeThrough()
-          buildPanel()
-          applyTheme()
-        },
-      ),
-    onHoverFill: () =>
-      checkField(
-        theme,
-        '选中时悬停也保持原填充（要先勾上面「选中时用另一套悬停」）',
-        () => st.cfg.theme.onHoverKeepFill,
-        (v) => {
-          st.cfg.theme.onHoverKeepFill = v
-          writeThrough()
-          buildPanel()
-          applyTheme()
-        },
-        noDual,
-      ),
-  }
-  // 此刻不起作用的行：勾了「悬停只改描边」后 hover 填充没人看；
-  // 没开第二套悬停时，「选中时悬停」那几项压根不参与匹配；
-  // 描边宽度为 0 就是不画描边，那一行描边颜色同样无效
-  const noStroke =
-    (k: 'plateWidth' | 'padWidth' | 'hoverWidth' | 'selWidth' | 'onHoverWidth') => () =>
-      st.cfg.theme[k] <= 0
+  // 描边宽度为 0 就是不画描边，那一行描边颜色同样无效 → 置灰
+  const noStroke = (k: 'plateWidth' | 'padWidth' | 'selWidth') => () => st.cfg.theme[k] <= 0
   const DEAD: Record<string, () => boolean> = {
     plateStroke: noStroke('plateWidth'),
     padStroke: noStroke('padWidth'),
-    hoverFill: () => st.cfg.theme.hoverKeepFill,
-    hoverStroke: noStroke('hoverWidth'),
     selStroke: noStroke('selWidth'),
-    onHoverFill: () => noDual() || st.cfg.theme.onHoverKeepFill,
-    onHoverStroke: () => noDual() || st.cfg.theme.onHoverWidth <= 0,
   }
   for (const [label, key] of COLORS) {
-    BEFORE[key]?.()
     colorField(theme, label, key, DEAD[key])
   }
 
   const widths = section('描边宽度')
-  for (const [label, key, off] of [
+  for (const [label, key] of [
     ['底板', 'plateWidth'],
     ['刻度块', 'padWidth'],
     ['细线', 'markWidth'],
     ['刻字', 'glyphWidth'],
-    ['hover', 'hoverWidth'],
     ['选中', 'selWidth'],
-    ['选中时悬停', 'onHoverWidth', noDual],
-  ] as [string, string, (() => boolean)?][]) {
+  ] as [string, string][]) {
     const wrap = document.createElement('label')
     wrap.className = 'field'
     wrap.innerHTML = `<span>${label}</span>`
     const t = st.cfg.theme as unknown as Record<string, number>
-    const dead = off?.() ?? false
     const r = document.createElement('input')
     r.type = 'range'
     r.min = String(LIMITS.width[0])
@@ -1636,11 +1522,6 @@ function buildPanel() {
     n.type = 'number'
     n.step = '0.02'
     n.value = String(t[key])
-    if (dead) {
-      r.disabled = true
-      n.disabled = true
-      wrap.title = '此刻不起作用：没开「选中时用另一套悬停」'
-    }
     const push = (v: number) => {
       const was = t[key] > 0
       t[key] = clamp(v, LIMITS.width[0], LIMITS.width[1])
@@ -1705,12 +1586,30 @@ el.saveState.addEventListener('click', () => {
     ' · 刷新后自动恢复；要拿文件点上面「配置」'
 })
 
+/**
+ * 写回/导出给主软件用的配色：主软件 PageCalib 固定按「浅色 / 深色」取 THEMES，
+ * 所以产物里这两个名字永远放软件色（按这块模型的 Z / XY 族），不能把工作台自用的
+ * 浅色 / 深色（白底红选）写进去。
+ */
+function appExportTheme(model: string, dark: boolean): Config['theme'] {
+  return palTheme(dark ? SOFT_DARK : SOFT_LIGHT, model)
+}
+function exportCfg(cfg: Config, model: string): Config {
+  const dark = cfg.palette === SOFT_DARK || cfg.palette === '深色'
+  const mapped = dark ? '深色' : '浅色'
+  return { ...cfg, palette: mapped, theme: appExportTheme(model, dark) }
+}
+function exportThemes(model: string): Record<string, Config['theme']> {
+  return { 浅色: appExportTheme(model, false), 深色: appExportTheme(model, true) }
+}
+
 /** 四份产物的文本：ZIP 与「写回项目」共用这一层，两条路吐出来的字节必须一样 */
-function filesOf(doc: Doc, cfg: Config) {
+function filesOf(doc: Doc, cfg: Config, model = st.model) {
+  const ecfg = exportCfg(cfg, model)
   return {
-    svg: emitSvg(doc, cfg, allThemes()),
+    svg: emitSvg(doc, ecfg, exportThemes(model)),
     'hotspots.json': emitHotspots(doc, cfg),
-    'generated.ts': emitTs(doc, cfg, allThemes()),
+    'generated.ts': emitTs(doc, ecfg, exportThemes(model)),
     'config.json': emitConfig({ ...cfg, palettes: st.pal }, doc),
   }
 }
@@ -1725,7 +1624,7 @@ function bundleOf(name: string, buf: ArrayBuffer | null, cfg: Config, ready?: Do
   }
   const roles = new Map<Role, number>()
   for (const s of doc.shapes) roles.set(s.role, (roles.get(s.role) ?? 0) + 1)
-  const texts = filesOf(doc, cfg)
+  const texts = filesOf(doc, cfg, name)
   return {
     files: [
       { name: `${name}/${name}.svg`, text: texts.svg },
@@ -1765,7 +1664,7 @@ el.exportZip.addEventListener(
     }
 
 
-    const themes = Object.keys(allThemes())
+    const themes = ['浅色', '深色']
     const readme = [
       `模型 ${st.models.size} 个 · 每个占一个子目录`,
       '',
@@ -1835,7 +1734,12 @@ el.writeBack.addEventListener('click', () => void writeBack())
 
 el.exportSvg.addEventListener(
   'click',
-  guard((doc) => download(`${doc.model}.svg`, emitSvg(doc, st.cfg, allThemes()))),
+  guard((doc) =>
+    download(
+      `${doc.model}.svg`,
+      emitSvg(doc, exportCfg(st.cfg, doc.model), exportThemes(doc.model)),
+    ),
+  ),
 )
 el.exportJson.addEventListener(
   'click',
@@ -1843,7 +1747,12 @@ el.exportJson.addEventListener(
 )
 el.exportTs.addEventListener(
   'click',
-  guard((doc) => download(`${doc.model}.generated.ts`, emitTs(doc, st.cfg, allThemes()))),
+  guard((doc) =>
+    download(
+      `${doc.model}.generated.ts`,
+      emitTs(doc, exportCfg(st.cfg, doc.model), exportThemes(doc.model)),
+    ),
+  ),
 )
 el.exportCfg.addEventListener('click', () =>
   download(
@@ -1858,12 +1767,16 @@ el.importCfg.addEventListener('change', async () => {
   try {
     snapshot('已导入配置')
     st.cfg = mergeConfig(DEFAULTS, JSON.parse(await f.text()))
-    // 配置里带着各套配色就一起收下，但只认现在这两个套名
+    cleanTheme(st.cfg.theme)
+    // 配置里带着各套配色就一起收下，但只认现在这四套名
     if (st.cfg.palettes) {
       st.pal = keepKnown(st.cfg.palettes)
       savePal()
     }
-    if (!st.cfg.palette || !BUILTIN[st.cfg.palette]) st.cfg.palette = DEF_PAL
+    if (!st.cfg.palette || !isKnownPalette(st.cfg.palette)) st.cfg.palette = DEF_PAL
+    if (st.cfg.palette === SOFT_LIGHT || st.cfg.palette === SOFT_DARK) {
+      st.cfg.theme = palTheme(st.cfg.palette, st.model)
+    }
     save()
     buildPanel()
     applyTheme()

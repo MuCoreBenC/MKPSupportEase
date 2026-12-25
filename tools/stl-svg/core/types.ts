@@ -81,25 +81,9 @@ export interface ThemeOptions {
   glyphFill: string
   glyphStroke: string
   glyphWidth: number
-  hoverFill: string
-  hoverStroke: string
-  /** hover 的描边宽度。不写这一项，hover 就会漏用角色宽度或选中宽度，两种悬停永远不一致 */
-  hoverWidth: number
-  /**
-   * 悬停只改描边，填充留角色自己的色。
-   * CSS 没法「取消上一条声明」，所以实现是：勾上后就不生成 fill 那一行。
-   * 把 hover 填充调成半透明并不能透出原色 —— 一个元素只有一份 fill，改了就是顶掉。
-   */
-  hoverKeepFill: boolean
   selFill: string
   selStroke: string
   selWidth: number
-  /** 选中态单独用一套悬停样式；关掉时「选中 + 悬停」与「悬停」完全一致 */
-  dualHover: boolean
-  onHoverFill: string
-  onHoverStroke: string
-  onHoverWidth: number
-  onHoverKeepFill: boolean
 }
 
 export interface HitOptions {
@@ -299,18 +283,9 @@ export const DEFAULT_THEME: ThemeOptions = {
   glyphFill: '#1c1c1e',
   glyphStroke: '#00000000',
   glyphWidth: 0,
-  hoverFill: '#ff3b3014',
-  hoverStroke: '#ff3b30',
-  hoverWidth: 0.3,
-  hoverKeepFill: false,
   selFill: '#ff3b3026',
   selStroke: '#ff3b30',
   selWidth: 0.45,
-  dualHover: false,
-  onHoverFill: '#ff3b3033',
-  onHoverStroke: '#ff3b30',
-  onHoverWidth: 0.55,
-  onHoverKeepFill: false,
 }
 
 export const DEFAULT_HIT: HitOptions = {

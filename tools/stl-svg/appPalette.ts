@@ -1,0 +1,100 @@
+/*
+ * 主软件「当前正在用」的校准板最终配色（照抄，不要凭印象改）。
+ *
+ * 来源：主软件 `src/app/calib/PageCalib.tsx` 用 `{dark:'深色',light:'浅色'}` 取主题名，
+ * `CalibPlate.tsx` 再叠一层 `VAR_PATCHES['{model}/{theme}']`（并删掉 hover 变量）。
+ * 印刷 Z（zoffset / 一次性 Z ease2）与 XY（precise / 一次性 XY ease1）两块板的生效值不同，
+ * 所以工作台的「软件浅色 / 软件深色」按当前模型族解析 —— 预览就是客户端里看到的那副样子。
+ */
+import type { ThemeOptions } from './core/types.ts'
+
+export type AppFamily = 'zoffset' | 'precise'
+
+const Z_LIGHT: ThemeOptions = {
+  bg: '#fbfcfd',
+  plateFill: '#e6e6e6',
+  plateStroke: '#c6c6c8',
+  plateWidth: 0,
+  padFill: '#f7f7f7',
+  padStroke: '#c6c6c6',
+  padWidth: 0.18,
+  markFill: '#8e8e93',
+  markStroke: '#00000000',
+  markWidth: 0,
+  glyphFill: '#1c1c1e',
+  glyphStroke: '#00000000',
+  glyphWidth: 0,
+  selFill: '#3a3a3a',
+  selStroke: '#3a3a3a',
+  selWidth: 0.18,
+}
+
+const Z_DARK: ThemeOptions = {
+  bg: '#1c1c1e',
+  plateFill: '#3b3b3b',
+  plateStroke: '#48484a',
+  plateWidth: 0,
+  padFill: '#333333',
+  padStroke: '#4c4c4c',
+  padWidth: 0.18,
+  markFill: '#98989d',
+  markStroke: '#00000000',
+  markWidth: 0,
+  glyphFill: '#c7c7cc',
+  glyphStroke: '#00000000',
+  glyphWidth: 0,
+  selFill: '#5e5e5e',
+  selStroke: '#9c9c9c',
+  selWidth: 0.18,
+}
+
+const XY_LIGHT: ThemeOptions = {
+  bg: '#fbfcfd',
+  plateFill: '#e9e9ec',
+  plateStroke: '#c6c6c8',
+  plateWidth: 0,
+  padFill: '#ffffff',
+  padStroke: '#aeaeb2',
+  padWidth: 0.18,
+  markFill: '#c7c7cc',
+  markStroke: '#00000000',
+  markWidth: 0,
+  glyphFill: '#3a3a3c',
+  glyphStroke: '#00000000',
+  glyphWidth: 0,
+  selFill: '#1c1c1e',
+  selStroke: '#545454',
+  selWidth: 0,
+}
+
+const XY_DARK: ThemeOptions = {
+  bg: '#1c1c1e',
+  plateFill: '#2c2c2e',
+  plateStroke: '#48484a',
+  plateWidth: 0,
+  padFill: '#3a3a3c',
+  padStroke: '#636366',
+  padWidth: 0.18,
+  markFill: '#4a4a4c',
+  markStroke: '#00000000',
+  markWidth: 0,
+  glyphFill: '#c7c7cc',
+  glyphStroke: '#00000000',
+  glyphWidth: 0,
+  selFill: '#f2f2f7',
+  selStroke: '#828282',
+  selWidth: 0,
+}
+
+/** 板名（STL 名 / 产物名）→ 主软件里它属于哪一族配色 */
+export function appFamilyOf(model: string): AppFamily {
+  const m = model.toLowerCase()
+  if (/ease1|precise|xy/.test(m)) return 'precise'
+  return 'zoffset'
+}
+
+export function appPaletteOf(model: string, dark: boolean): ThemeOptions {
+  const fam = appFamilyOf(model)
+  if (fam === 'precise') return { ...(dark ? XY_DARK : XY_LIGHT) }
+  return { ...(dark ? Z_DARK : Z_LIGHT) }
+}

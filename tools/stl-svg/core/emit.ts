@@ -18,15 +18,9 @@ export const VAR_MAP: [keyof ThemeOptions, string][] = [
   ['glyphFill', '--calib-glyph-fill'],
   ['glyphStroke', '--calib-glyph-stroke'],
   ['glyphWidth', '--calib-glyph-width'],
-  ['hoverFill', '--calib-hover-fill'],
-  ['hoverStroke', '--calib-hover-stroke'],
-  ['hoverWidth', '--calib-hover-width'],
   ['selFill', '--calib-sel-fill'],
   ['selStroke', '--calib-sel-stroke'],
   ['selWidth', '--calib-sel-width'],
-  ['onHoverFill', '--calib-onhover-fill'],
-  ['onHoverStroke', '--calib-onhover-stroke'],
-  ['onHoverWidth', '--calib-onhover-width'],
 ]
 
 export function themeVars(theme: ThemeOptions, indent = '    '): string {
@@ -42,15 +36,7 @@ const ROLE_STYLE = `  .plate { fill: var(--calib-plate-fill); stroke: var(--cali
   .hit   { fill: transparent; stroke: none }
   [data-hit="true"] { cursor: pointer }
   [data-hit="false"] { pointer-events: none }
-  path[data-on="true"] { fill: var(--calib-sel-fill); stroke: var(--calib-sel-stroke); stroke-width: var(--calib-sel-width) }
-  /* 悬停按「选中 / 是否另设一套」分成互斥的三支，每种状态只命中一支，不靠特异度打架。
-     每支里 fill 都单列一条：勾了「保留填充」就不写 fill，交回角色规则 = 图形本来的颜色 */
-  path[data-hit="true"]:not([data-on="true"]):hover { stroke: var(--calib-hover-stroke); stroke-width: var(--calib-hover-width) }
-  svg:not([data-hoverkeepfill="true"]) path[data-hit="true"]:not([data-on="true"]):hover { fill: var(--calib-hover-fill) }
-  svg:not([data-dualhover="true"]) path[data-hit="true"][data-on="true"]:hover { stroke: var(--calib-hover-stroke); stroke-width: var(--calib-hover-width) }
-  svg:not([data-dualhover="true"]):not([data-hoverkeepfill="true"]) path[data-hit="true"][data-on="true"]:hover { fill: var(--calib-hover-fill) }
-  svg[data-dualhover="true"] path[data-hit="true"][data-on="true"]:hover { stroke: var(--calib-onhover-stroke); stroke-width: var(--calib-onhover-width) }
-  svg[data-dualhover="true"]:not([data-onhoverkeepfill="true"]) path[data-hit="true"][data-on="true"]:hover { fill: var(--calib-onhover-fill) }`
+  path[data-on="true"] { fill: var(--calib-sel-fill); stroke: var(--calib-sel-stroke); stroke-width: var(--calib-sel-width) }`
 
 const ORDER = { plate: 0, mark: 1, glyph: 2, pad: 3, text: 8, ignore: 9 }
 
@@ -120,12 +106,6 @@ export function emitSvg(doc: Doc, cfg: Config, all?: Record<string, ThemeOptions
     .map((r) => textNode(r, cfg))
     .join('\n')
 
-  // 三个开关做成根元素属性：导出的 SVG 是静态文件，应用端想切换只改属性，不用重新生成
-  const flags =
-    (cfg.theme.dualHover ? ' data-dualhover="true"' : '') +
-    (cfg.theme.hoverKeepFill ? ' data-hoverkeepfill="true"' : '') +
-    (cfg.theme.onHoverKeepFill ? ' data-onhoverkeepfill="true"' : '')
-
   // 全部配色套都内嵌进来：改根元素的 data-theme 就整套换色，不用重新导出。
   // 每套只有 20 多行 CSS 变量，相对上百 KB 的路径数据可以忽略
   const active = cfg.palette ?? ''
@@ -133,7 +113,7 @@ export function emitSvg(doc: Doc, cfg: Config, all?: Record<string, ThemeOptions
     .map(([name, t]) => `  svg[data-theme="${esc(name).replace(/"/g, '&quot;')}"] {\n${themeVars(t)}\n  }`)
     .join('\n')
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" data-model="${doc.model}" data-unit="mm"${active ? ` data-theme="${esc(active).replace(/"/g, '&quot;')}"` : ''}${flags}>
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" data-model="${doc.model}" data-unit="mm"${active ? ` data-theme="${esc(active).replace(/"/g, '&quot;')}"` : ''}>
 <style>
   svg {
 ${themeVars(cfg.theme)}
