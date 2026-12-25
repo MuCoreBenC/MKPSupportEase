@@ -3738,7 +3738,7 @@ min = 5.0
 max = 50.0
 step = 0.5
 unit = "mm"
-parentKey = "wiping.have_wiping_components"
+parentKey = "wiping.tower_no_sparse_layers"
 showWhen = { "key" = "wiping.tower_no_sparse_layers", "op" = "eq", "value" = true }
 choices = []
 deprecated = false
@@ -3767,7 +3767,7 @@ defaultValue = false
 scope = "universal"
 section = "wiping"
 layout = { "order" = 34.7, "sectionId" = "safety_advanced" }
-parentKey = "wiping.have_wiping_components"
+parentKey = "wiping.tower_no_sparse_layers"
 showWhen = { "key" = "wiping.tower_no_sparse_layers", "op" = "eq", "value" = true }
 choices = []
 deprecated = false
@@ -3796,7 +3796,7 @@ defaultValue = true
 scope = "universal"
 section = "wiping"
 layout = { "order" = 34.71, "sectionId" = "safety_advanced" }
-parentKey = "wiping.have_wiping_components"
+parentKey = "wiping.tower_no_sparse_support_purge"
 showWhen = { "key" = "wiping.tower_no_sparse_support_purge", "op" = "eq", "value" = true }
 choices = []
 deprecated = false
@@ -3829,7 +3829,7 @@ min = 5.0
 max = 300.0
 step = 1.0
 unit = "mm/s"
-parentKey = "wiping.have_wiping_components"
+parentKey = "wiping.tower_no_sparse_support_balcony"
 showWhen = { "key" = "wiping.tower_no_sparse_support_balcony", "op" = "eq", "value" = true }
 choices = []
 deprecated = false
@@ -3862,7 +3862,7 @@ min = 2.0
 max = 5.0
 step = 1.0
 unit = "层"
-parentKey = "wiping.have_wiping_components"
+parentKey = "wiping.tower_no_sparse_support_balcony"
 showWhen = { "key" = "wiping.tower_no_sparse_support_balcony", "op" = "eq", "value" = true }
 choices = []
 deprecated = false
@@ -3895,7 +3895,7 @@ min = 0.0
 max = 10.0
 step = 0.1
 unit = "mm"
-parentKey = "wiping.have_wiping_components"
+parentKey = "wiping.tower_no_sparse_support_balcony"
 showWhen = { "key" = "wiping.tower_no_sparse_support_balcony", "op" = "eq", "value" = true }
 choices = []
 deprecated = false
@@ -3928,7 +3928,7 @@ min = 0.0
 max = 3.0
 step = 0.05
 unit = "mm"
-parentKey = "wiping.have_wiping_components"
+parentKey = "wiping.tower_no_sparse_support_balcony"
 showWhen = { "key" = "wiping.tower_no_sparse_support_balcony", "op" = "eq", "value" = true }
 choices = []
 deprecated = false
@@ -3961,7 +3961,7 @@ min = 0.0
 max = 10.0
 step = 0.1
 unit = "mm"
-parentKey = "wiping.have_wiping_components"
+parentKey = "wiping.tower_no_sparse_support_purge"
 showWhen = { "key" = "wiping.tower_no_sparse_support_purge", "op" = "eq", "value" = true }
 choices = []
 deprecated = false
@@ -3994,7 +3994,7 @@ min = 0.0
 max = 3.0
 step = 0.05
 unit = "mm"
-parentKey = "wiping.have_wiping_components"
+parentKey = "wiping.tower_no_sparse_support_purge"
 showWhen = { "key" = "wiping.tower_no_sparse_support_purge", "op" = "eq", "value" = true }
 choices = []
 deprecated = false
@@ -4027,7 +4027,7 @@ min = 5.0
 max = 300.0
 step = 1.0
 unit = "mm/s"
-parentKey = "wiping.have_wiping_components"
+parentKey = "wiping.tower_no_sparse_support_purge"
 showWhen = { "key" = "wiping.tower_no_sparse_support_purge", "op" = "eq", "value" = true }
 choices = []
 deprecated = false
@@ -4056,7 +4056,7 @@ defaultValue = "i"
 scope = "universal"
 section = "wiping"
 layout = { "order" = 34.752, "sectionId" = "safety_advanced" }
-parentKey = "wiping.have_wiping_components"
+parentKey = "wiping.tower_no_sparse_support_purge"
 showWhen = { "key" = "wiping.tower_no_sparse_support_purge", "op" = "eq", "value" = true }
 choices = [{ "label" = "I 型单线", "labelEn" = "I single line", "labelJa" = "I 型 1 本", "labelTw" = "I 型單線", "value" = "i", "deprecated" = false }, { "label" = "U 型蛇形折返", "labelEn" = "U serpentine", "labelJa" = "U 型蛇行", "labelTw" = "U 型蛇形折返", "value" = "u", "deprecated" = false }]
 deprecated = false
@@ -4089,7 +4089,7 @@ min = 0.4
 max = 10.0
 step = 0.1
 unit = "mm"
-parentKey = "wiping.have_wiping_components"
+parentKey = "wiping.tower_no_sparse_support_wipe_shape"
 showWhen = { "key" = "wiping.tower_no_sparse_support_wipe_shape", "op" = "eq", "value" = "u" }
 choices = []
 deprecated = false
@@ -4122,7 +4122,7 @@ min = 0.1
 max = 2.0
 step = 0.01
 unit = "mm"
-parentKey = "wiping.have_wiping_components"
+parentKey = "wiping.tower_no_sparse_support_purge"
 showWhen = { "key" = "wiping.tower_no_sparse_support_purge", "op" = "eq", "value" = true }
 choices = []
 deprecated = false
@@ -4154,7 +4154,7 @@ layout = { "order" = 34.755, "sectionId" = "safety_advanced" }
 min = 0.2
 max = 5.0
 step = 0.05
-parentKey = "wiping.have_wiping_components"
+parentKey = "wiping.tower_no_sparse_support_purge"
 showWhen = { "key" = "wiping.tower_no_sparse_support_purge", "op" = "eq", "value" = true }
 choices = []
 deprecated = false
@@ -4187,7 +4187,7 @@ min = 0.0
 max = 100.0
 step = 0.5
 unit = "mm"
-parentKey = "wiping.have_wiping_components"
+parentKey = "wiping.tower_no_sparse_support_purge"
 showWhen = { "key" = "wiping.tower_no_sparse_support_purge", "op" = "eq", "value" = true }
 choices = []
 deprecated = false
@@ -4216,7 +4216,7 @@ defaultValue = false
 scope = "universal"
 section = "wiping"
 layout = { "order" = 34.771, "sectionId" = "safety_advanced" }
-parentKey = "wiping.have_wiping_components"
+parentKey = "wiping.tower_no_sparse_support_purge"
 showWhen = { "key" = "wiping.tower_no_sparse_support_purge", "op" = "eq", "value" = true }
 choices = []
 deprecated = false
@@ -4249,7 +4249,7 @@ min = 0.0
 max = 120.0
 step = 0.5
 unit = "s"
-parentKey = "wiping.have_wiping_components"
+parentKey = "wiping.tower_no_sparse_support_skip_tower"
 showWhen = { "key" = "wiping.tower_no_sparse_support_skip_tower", "op" = "eq", "value" = true }
 choices = []
 deprecated = false
@@ -4278,7 +4278,7 @@ defaultValue = "follow"
 scope = "universal"
 section = "wiping"
 layout = { "order" = 34.773, "sectionId" = "safety_advanced" }
-parentKey = "wiping.have_wiping_components"
+parentKey = "wiping.tower_no_sparse_support_skip_tower"
 showWhen = { "key" = "wiping.tower_no_sparse_support_skip_tower", "op" = "eq", "value" = true }
 choices = [{ "label" = "跟随", "labelEn" = "Follow", "labelJa" = "追従", "labelTw" = "跟隨", "value" = "follow", "deprecated" = false }, { "label" = "自定义", "labelEn" = "Custom", "labelJa" = "カスタム", "labelTw" = "自訂", "value" = "custom", "deprecated" = false }]
 deprecated = false
@@ -4311,7 +4311,7 @@ min = -5.0
 max = 0.0
 step = 0.05
 unit = "mm"
-parentKey = "wiping.have_wiping_components"
+parentKey = "wiping.tower_no_sparse_support_skip_retract_mode"
 showWhen = { "key" = "wiping.tower_no_sparse_support_skip_retract_mode", "op" = "eq", "value" = "custom" }
 choices = []
 deprecated = false
@@ -4344,7 +4344,7 @@ min = 0.0
 max = 10.0
 step = 0.1
 unit = "mm"
-parentKey = "wiping.have_wiping_components"
+parentKey = "wiping.tower_no_sparse_support_skip_retract_mode"
 showWhen = { "key" = "wiping.tower_no_sparse_support_skip_retract_mode", "op" = "eq", "value" = "custom" }
 choices = []
 deprecated = false
@@ -4373,7 +4373,7 @@ defaultValue = "near_large"
 scope = "universal"
 section = "wiping"
 layout = { "order" = 34.8, "sectionId" = "safety_advanced" }
-parentKey = "wiping.have_wiping_components"
+parentKey = "wiping.tower_no_sparse_support_purge"
 showWhen = { "key" = "wiping.tower_no_sparse_support_purge", "op" = "eq", "value" = true }
 choices = [{ "label" = "离塔近且块面大", "labelEn" = "Near + large island", "labelJa" = "近くて大きい面", "labelTw" = "離塔近且塊面大", "value" = "near_large", "deprecated" = false }, { "label" = "最大块的最外角", "labelEn" = "Largest island outer corner", "labelJa" = "最大島の最外角", "labelTw" = "最大塊的最外角", "value" = "largest_outer", "deprecated" = false }, { "label" = "最近可用角", "labelEn" = "Nearest free corner", "labelJa" = "最も近い角", "labelTw" = "最近可用角", "value" = "nearest", "deprecated" = false }]
 deprecated = false

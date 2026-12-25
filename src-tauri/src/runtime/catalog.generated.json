@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "f5fceca8dc757fa1",
+  "revision": "8e8077ba7f965c7a",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -6210,7 +6210,7 @@
         "max": 50.0,
         "step": 0.5,
         "unit": "mm",
-        "parentKey": "wiping.have_wiping_components",
+        "parentKey": "wiping.tower_no_sparse_layers",
         "showWhen": {
           "key": "wiping.tower_no_sparse_layers",
           "op": "eq",
@@ -6256,7 +6256,7 @@
         "max": null,
         "step": null,
         "unit": null,
-        "parentKey": "wiping.have_wiping_components",
+        "parentKey": "wiping.tower_no_sparse_layers",
         "showWhen": {
           "key": "wiping.tower_no_sparse_layers",
           "op": "eq",
@@ -6302,7 +6302,7 @@
         "max": null,
         "step": null,
         "unit": null,
-        "parentKey": "wiping.have_wiping_components",
+        "parentKey": "wiping.tower_no_sparse_support_purge",
         "showWhen": {
           "key": "wiping.tower_no_sparse_support_purge",
           "op": "eq",
@@ -6348,7 +6348,7 @@
         "max": 300.0,
         "step": 1.0,
         "unit": "mm/s",
-        "parentKey": "wiping.have_wiping_components",
+        "parentKey": "wiping.tower_no_sparse_support_balcony",
         "showWhen": {
           "key": "wiping.tower_no_sparse_support_balcony",
           "op": "eq",
@@ -6394,7 +6394,7 @@
         "max": 5.0,
         "step": 1.0,
         "unit": "层",
-        "parentKey": "wiping.have_wiping_components",
+        "parentKey": "wiping.tower_no_sparse_support_balcony",
         "showWhen": {
           "key": "wiping.tower_no_sparse_support_balcony",
           "op": "eq",
@@ -6440,7 +6440,7 @@
         "max": 10.0,
         "step": 0.1,
         "unit": "mm",
-        "parentKey": "wiping.have_wiping_components",
+        "parentKey": "wiping.tower_no_sparse_support_balcony",
         "showWhen": {
           "key": "wiping.tower_no_sparse_support_balcony",
           "op": "eq",
@@ -6486,7 +6486,7 @@
         "max": 3.0,
         "step": 0.05,
         "unit": "mm",
-        "parentKey": "wiping.have_wiping_components",
+        "parentKey": "wiping.tower_no_sparse_support_balcony",
         "showWhen": {
           "key": "wiping.tower_no_sparse_support_balcony",
           "op": "eq",
@@ -6532,7 +6532,7 @@
         "max": 10.0,
         "step": 0.1,
         "unit": "mm",
-        "parentKey": "wiping.have_wiping_components",
+        "parentKey": "wiping.tower_no_sparse_support_purge",
         "showWhen": {
           "key": "wiping.tower_no_sparse_support_purge",
           "op": "eq",
@@ -6578,7 +6578,7 @@
         "max": 3.0,
         "step": 0.05,
         "unit": "mm",
-        "parentKey": "wiping.have_wiping_components",
+        "parentKey": "wiping.tower_no_sparse_support_purge",
         "showWhen": {
           "key": "wiping.tower_no_sparse_support_purge",
           "op": "eq",
@@ -6624,7 +6624,7 @@
         "max": 300.0,
         "step": 1.0,
         "unit": "mm/s",
-        "parentKey": "wiping.have_wiping_components",
+        "parentKey": "wiping.tower_no_sparse_support_purge",
         "showWhen": {
           "key": "wiping.tower_no_sparse_support_purge",
           "op": "eq",
@@ -6670,7 +6670,7 @@
         "max": null,
         "step": null,
         "unit": null,
-        "parentKey": "wiping.have_wiping_components",
+        "parentKey": "wiping.tower_no_sparse_support_purge",
         "showWhen": {
           "key": "wiping.tower_no_sparse_support_purge",
           "op": "eq",
@@ -6733,7 +6733,7 @@
         "max": 10.0,
         "step": 0.1,
         "unit": "mm",
-        "parentKey": "wiping.have_wiping_components",
+        "parentKey": "wiping.tower_no_sparse_support_wipe_shape",
         "showWhen": {
           "key": "wiping.tower_no_sparse_support_wipe_shape",
           "op": "eq",
@@ -6779,7 +6779,7 @@
         "max": 2.0,
         "step": 0.01,
         "unit": "mm",
-        "parentKey": "wiping.have_wiping_components",
+        "parentKey": "wiping.tower_no_sparse_support_purge",
         "showWhen": {
           "key": "wiping.tower_no_sparse_support_purge",
           "op": "eq",
@@ -6825,7 +6825,7 @@
         "max": 5.0,
         "step": 0.05,
         "unit": null,
-        "parentKey": "wiping.have_wiping_components",
+        "parentKey": "wiping.tower_no_sparse_support_purge",
         "showWhen": {
           "key": "wiping.tower_no_sparse_support_purge",
           "op": "eq",
@@ -6871,7 +6871,7 @@
         "max": 100.0,
         "step": 0.5,
         "unit": "mm",
-        "parentKey": "wiping.have_wiping_components",
+        "parentKey": "wiping.tower_no_sparse_support_purge",
         "showWhen": {
           "key": "wiping.tower_no_sparse_support_purge",
           "op": "eq",
@@ -6917,7 +6917,7 @@
         "max": null,
         "step": null,
         "unit": null,
-        "parentKey": "wiping.have_wiping_components",
+        "parentKey": "wiping.tower_no_sparse_support_purge",
         "showWhen": {
           "key": "wiping.tower_no_sparse_support_purge",
           "op": "eq",
@@ -6963,7 +6963,7 @@
         "max": 120.0,
         "step": 0.5,
         "unit": "s",
-        "parentKey": "wiping.have_wiping_components",
+        "parentKey": "wiping.tower_no_sparse_support_skip_tower",
         "showWhen": {
           "key": "wiping.tower_no_sparse_support_skip_tower",
           "op": "eq",
@@ -7009,7 +7009,7 @@
         "max": null,
         "step": null,
         "unit": null,
-        "parentKey": "wiping.have_wiping_components",
+        "parentKey": "wiping.tower_no_sparse_support_skip_tower",
         "showWhen": {
           "key": "wiping.tower_no_sparse_support_skip_tower",
           "op": "eq",
@@ -7072,7 +7072,7 @@
         "max": 0.0,
         "step": 0.05,
         "unit": "mm",
-        "parentKey": "wiping.have_wiping_components",
+        "parentKey": "wiping.tower_no_sparse_support_skip_retract_mode",
         "showWhen": {
           "key": "wiping.tower_no_sparse_support_skip_retract_mode",
           "op": "eq",
@@ -7118,7 +7118,7 @@
         "max": 10.0,
         "step": 0.1,
         "unit": "mm",
-        "parentKey": "wiping.have_wiping_components",
+        "parentKey": "wiping.tower_no_sparse_support_skip_retract_mode",
         "showWhen": {
           "key": "wiping.tower_no_sparse_support_skip_retract_mode",
           "op": "eq",
@@ -7164,7 +7164,7 @@
         "max": null,
         "step": null,
         "unit": null,
-        "parentKey": "wiping.have_wiping_components",
+        "parentKey": "wiping.tower_no_sparse_support_purge",
         "showWhen": {
           "key": "wiping.tower_no_sparse_support_purge",
           "op": "eq",
