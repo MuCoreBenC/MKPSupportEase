@@ -1,7 +1,7 @@
 {
   "manifestVersion": 3,
-  "channel": "stable",
-  "updated": "2026-12-25T07:16:42Z",
+  "channel": "production",
+  "updated": null,
   "minimumClient": "0.0.6",
   "version": "",
   "assets": [
@@ -155,8 +155,8 @@
       "machineId": "",
       "fileName": "Calibration_Combined.3mf",
       "relativePath": "assets/models/Calibration_Combined.3mf",
-      "sha256": "b88bcaf961ebcc704557102e50967dd4f04440a2102ae09929c93ce9aea12ef8",
-      "size": 1099991
+      "sha256": "ca812db1ec4920c6c47d65e91bd89fc2a4a3e0706666ad75793b845d0445ea78",
+      "size": 1091265
     },
     {
       "id": "calibration-table",
