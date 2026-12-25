@@ -944,16 +944,12 @@ fn run_inner(
     // stage 的候选 = 交付产物根 + 台账 + 结构签名 + 资产定义（与生成 / 定稿写的同一批）。
     // ★ 台账（built.json）必须进 commit：生成事务直接落盘的那份记录与交付产物同代，
     //   缺了它，main 上就是「产物新、台账旧」，干净检出（CI）的已生成判据必红。
-    let candidates = vec![
-        "preset-data/production/delivery/".to_owned(),
-        "preset-data/production/publish-tag.json".to_owned(),
-        "workbench/built.json".to_owned(),
-        "presets/structure-signatures.toml".to_owned(),
-        "presets/assets.toml".to_owned(),
-        "presets/tutorials.toml".to_owned(),
-        "crates/preset/assets/presets/".to_owned(),
-        "src-tauri/src/runtime/catalog.generated.json".to_owned(),
-    ];
+    /* 候选清单直接取 `STAGE_ALLOWLIST` 的唯一一份（含 `release-index.jsonl` 真源），
+    不再在本处手抄第二份 —— 否则新增产物路径时会出现"白名单放行但候选没收"的漏提交。 */
+    let candidates: Vec<String> = super::git::STAGE_ALLOWLIST
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
     let staged = git.stage_allowed(&candidates)?;
     report.committed_paths = staged.clone();
 
