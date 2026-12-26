@@ -1,6 +1,6 @@
 /** 把一份 STL 变成一份可渲染 / 可导出的 Doc */
 import { parseStl, reorient, splitComponents } from './stl.ts'
-import { faceOutline, outlineOf, shoelace, triangleFill, upSpan } from './outline.ts'
+import { faceOutline, outlineOf, shoelace, triangleFill, unionOutline, upSpan } from './outline.ts'
 import { applyShapePatches, classify, renumber } from './classify.ts'
 import { applyPatches, buildRuns } from './textruns.ts'
 import { PREFILL } from './prefill.ts'
@@ -41,33 +41,41 @@ export function buildDoc(buf: ArrayBuffer, model: string, cfg: Config, now = 0):
   let maxY = -Infinity
 
   for (const comp of groups) {
-    // 面模式：面本身就是轮廓；否则按「有斜面就三角面填充」的老路走
+    // 面模式：面本身就是轮廓；斜面带：三角面填充；普通平面：优先求重叠三角面的干净并集轮廓
     let tri = !geom.faceMode && geom.triFallback && upSpan(comp, geom.nzMin, geom.absNormals) > geom.flatTol
     let o = geom.faceMode
       ? faceOutline(comp, geom)
       : tri
         ? triangleFill(comp, geom)
-        : outlineOf(comp, geom)
-    /*
-     * 有些 STL 的字形/图形是「重叠的多块三角面」拼出来的（SVG 拉伸常见）：
-     * 按边界边抵消走出来的环会漏掉被压住的部分、面积明显小于三角面之和；
-     * 这时退回三角面填充 + nonzero —— 投影并集几何精确，不会缺笔画。
-     */
-    if (!geom.faceMode && !tri && geom.triFallback) {
-      const loopArea = o.loops.reduce((s, l) => s + shoelace(l), 0)
-      let triArea = 0
-      for (const t of comp) {
-        if ((geom.absNormals ? Math.abs(t.nz) : t.nz) <= geom.nzMin) continue
-        for (let k = 1; k + 1 < t.v.length; k += 1) {
-          const [ax, ay] = t.v[0]
-          const [bx, by] = t.v[k]
-          const [cx, cy] = t.v[k + 1]
-          triArea += Math.abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)) / 2
+        : { loops: [], open: false, rawPoints: 0 }
+    if (!geom.faceMode && !tri) {
+      /*
+       * 新 STL 的字形/图形常由互相重叠的小三角面拼成（SVG 拉伸常见）：
+       * 老「只留一次性边」的轮廓会漏掉重叠区，退回原始三角面虽然面积完整但全是三角锯齿边。
+       * 能求出「三角面并集边界」就用它（干净可简化、evenodd 可填）；求不出再退回老路。
+       */
+      const u = geom.byZ ? null : unionOutline(comp, geom)
+      if (u && u.loops.length > 0 && !u.open) {
+        o = u
+      } else {
+        o = outlineOf(comp, geom)
+        if (geom.triFallback) {
+          const loopArea = o.loops.reduce((s, l) => s + shoelace(l), 0)
+          let triArea = 0
+          for (const t of comp) {
+            if ((geom.absNormals ? Math.abs(t.nz) : t.nz) <= geom.nzMin) continue
+            for (let k = 1; k + 1 < t.v.length; k += 1) {
+              const [ax, ay] = t.v[0]
+              const [bx, by] = t.v[k]
+              const [cx, cy] = t.v[k + 1]
+              triArea += Math.abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)) / 2
+            }
+          }
+          if (triArea > loopArea * 1.02 + 1e-6) {
+            o = triangleFill(comp, geom)
+            tri = true
+          }
         }
-      }
-      if (triArea > loopArea * 1.02 + 1e-6) {
-        o = triangleFill(comp, geom)
-        tri = true
       }
     }
     if (o.loops.length === 0) continue

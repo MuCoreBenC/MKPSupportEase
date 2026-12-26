@@ -238,4 +238,287 @@ export function outlineOf(tris: Tri[], geom: GeomOptions): Outline {
   return merged
 }
 
+/* ---------- 重叠三角面并集的干净轮廓 ---------- */
+
+/** 闭环 Douglas-Peucker：去掉三角化留下的细碎折点，同时保住字的尖角与弧线 */
+function rdpOpen(pts: Pt[], tol: number): Pt[] {
+  const n = pts.length
+  if (n < 3) return pts.slice()
+  const keep = new Array<boolean>(n).fill(false)
+  keep[0] = true
+  keep[n - 1] = true
+  const stack: [number, number][] = [[0, n - 1]]
+  while (stack.length > 0) {
+    const [a, b] = stack.pop() as [number, number]
+    if (b <= a + 1) continue
+    const [ax, ay] = pts[a]
+    const [bx, by] = pts[b]
+    const vx = bx - ax
+    const vy = by - ay
+    const len = Math.hypot(vx, vy)
+    let best = -1
+    let bestD = tol
+    for (let i = a + 1; i < b; i += 1) {
+      const [x, y] = pts[i]
+      const d =
+        len < 1e-12
+          ? Math.hypot(x - ax, y - ay)
+          : Math.abs((x - ax) * vy - (y - ay) * vx) / len
+      if (d > bestD) {
+        bestD = d
+        best = i
+      }
+    }
+    if (best >= 0) {
+      keep[best] = true
+      stack.push([a, best], [best, b])
+    }
+  }
+  return pts.filter((_, i) => keep[i])
+}
+
+function simplifyLoop(loop: Pt[], tol: number): Pt[] {
+  if (tol <= 0 || loop.length < 5) return loop
+  const n = loop.length
+  let far = 1
+  let best = -1
+  for (let i = 1; i < n; i += 1) {
+    const dx = loop[i][0] - loop[0][0]
+    const dy = loop[i][1] - loop[0][1]
+    const d = dx * dx + dy * dy
+    if (d > best) {
+      best = d
+      far = i
+    }
+  }
+  const a = rdpOpen(loop.slice(0, far + 1), tol)
+  const b = rdpOpen([...loop.slice(far), loop[0]], tol)
+  const out = [...a.slice(0, -1), ...b.slice(0, -1)]
+  return out.length >= 3 ? out : loop
+}
+
+/**
+ * 重叠三角面并集的**干净外轮廓**（不导出原始三角面）。
+ *
+ * 有些 STL 的字形/图形由互相重叠的小三角面拼成（SVG 拉伸常见）：它们之间
+ * 不共享顶点，甚至边与边交叉，靠 `loopsOf` 的「只留一次性边」会丢面积、
+ * 而直接把每个三角面用 nonzero 画出来虽然准，但输出的是上千条三角边，
+ * 放大/描边看会有锯齿与杂乱折线。
+ *
+ * 做法：把所有朝上三角面的边按交点拆成子段 → 取左右两侧「一侧被盖住、
+ * 一侧没盖住」的子段作为并集边界（统一朝内左侧）→ 串成闭环 → RDP 简化。
+ * 返回的环互不重叠，走普通 evenodd 填充即可（孔洞是反向环）。
+ */
+export function unionOutline(tris: Tri[], geom: GeomOptions): Outline {
+  interface Tri2 {
+    a: Pt
+    b: Pt
+    c: Pt
+  }
+  const T: Tri2[] = []
+  for (const t of tris) {
+    if (up(t, geom) <= geom.nzMin) continue
+    for (let k = 1; k + 1 < t.v.length; k += 1) {
+      const a: Pt = [t.v[0][0], t.v[0][1]]
+      const b: Pt = [t.v[k][0], t.v[k][1]]
+      const c: Pt = [t.v[k + 1][0], t.v[k + 1][1]]
+      const cr = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+      if (Math.abs(cr) < 1e-12) continue
+      if (cr > 0) T.push({ a, b, c })
+      else T.push({ a, b: c, c: b })
+    }
+  }
+  if (T.length === 0) return { loops: [], open: false, rawPoints: 0 }
+
+  const QK = 1e5
+  const vkey = (x: number, y: number) => `${Math.round(x * QK)},${Math.round(y * QK)}`
+  const cross = (ax: number, ay: number, bx: number, by: number) => ax * by - ay * bx
+
+  // 1) 全部三角边，两两求交点/共线端点，记录每条边的拆分参数
+  const edges: [Pt, Pt][] = []
+  for (const t of T) edges.push([t.a, t.b], [t.b, t.c], [t.c, t.a])
+  const nE = edges.length
+  const ts: number[][] = Array.from({ length: nE }, () => [0, 1])
+  const bbox = edges.map(([a, b]) => [
+    Math.min(a[0], b[0]),
+    Math.min(a[1], b[1]),
+    Math.max(a[0], b[0]),
+    Math.max(a[1], b[1]),
+  ])
+  const addT = (i: number, t: number) => {
+    if (t > 1e-9 && t < 1 - 1e-9) ts[i].push(t)
+  }
+  for (let i = 0; i < nE; i += 1) {
+    const [p, p2] = edges[i]
+    const rx = p2[0] - p[0]
+    const ry = p2[1] - p[1]
+    const rl = Math.hypot(rx, ry)
+    if (rl < 1e-12) continue
+    for (let j = i + 1; j < nE; j += 1) {
+      if (
+        bbox[i][2] < bbox[j][0] - 1e-6 ||
+        bbox[j][2] < bbox[i][0] - 1e-6 ||
+        bbox[i][3] < bbox[j][1] - 1e-6 ||
+        bbox[j][3] < bbox[i][1] - 1e-6
+      ) {
+        continue
+      }
+      const [q, q2] = edges[j]
+      const sx = q2[0] - q[0]
+      const sy = q2[1] - q[1]
+      const sl = Math.hypot(sx, sy)
+      if (sl < 1e-12) continue
+      const den = cross(rx, ry, sx, sy)
+      const qpx = q[0] - p[0]
+      const qpy = q[1] - p[1]
+      // 近共线：按投影拆端点（避免近似平行时交点公式病态）
+      if (Math.abs(den) <= 1e-4 * rl * sl) {
+        if (
+          Math.abs(cross(qpx, qpy, rx, ry)) <= 2e-4 * rl &&
+          Math.abs(cross(p[0] - q[0], p[1] - q[1], sx, sy)) <= 2e-4 * sl
+        ) {
+          const r2 = rx * rx + ry * ry
+          const s2 = sx * sx + sy * sy
+          for (const pt of [q, q2]) addT(i, ((pt[0] - p[0]) * rx + (pt[1] - p[1]) * ry) / r2)
+          for (const pt of [p, p2]) addT(j, ((pt[0] - q[0]) * sx + (pt[1] - q[1]) * sy) / s2)
+        }
+        continue
+      }
+      const t = cross(qpx, qpy, sx, sy) / den
+      const u = cross(qpx, qpy, rx, ry) / den
+      if (t >= -1e-7 && t <= 1 + 1e-7 && u >= -1e-7 && u <= 1 + 1e-7) {
+        addT(i, t)
+        addT(j, u)
+      }
+    }
+  }
+
+  // 2) 拆出的唯一子段（两个方向只留一份）
+  const seen = new Set<string>()
+  const segs: [number, number, number, number][] = []
+  for (let i = 0; i < nE; i += 1) {
+    const [p, p2] = edges[i]
+    const list = [...new Set(ts[i].map((t) => Math.round(t * 1e9) / 1e9))].sort((a, b) => a - b)
+    for (let k = 0; k + 1 < list.length; k += 1) {
+      const t0 = list[k]
+      const t1 = list[k + 1]
+      if (t1 - t0 < 1e-9) continue
+      const ax = p[0] + (p2[0] - p[0]) * t0
+      const ay = p[1] + (p2[1] - p[1]) * t0
+      const bx = p[0] + (p2[0] - p[0]) * t1
+      const by = p[1] + (p2[1] - p[1]) * t1
+      const ka = vkey(ax, ay)
+      const kb = vkey(bx, by)
+      if (ka === kb) continue
+      const key = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      segs.push([ax, ay, bx, by])
+    }
+  }
+
+  const inTri = (x: number, y: number, t: Tri2) => {
+    const d1 = cross(t.b[0] - t.a[0], t.b[1] - t.a[1], x - t.a[0], y - t.a[1])
+    const d2 = cross(t.c[0] - t.b[0], t.c[1] - t.b[1], x - t.b[0], y - t.b[1])
+    const d3 = cross(t.a[0] - t.c[0], t.a[1] - t.c[1], x - t.c[0], y - t.c[1])
+    return d1 >= 0 && d2 >= 0 && d3 >= 0
+  }
+  const inside = (x: number, y: number) => {
+    for (const t of T) {
+      if (
+        x < Math.min(t.a[0], t.b[0], t.c[0]) ||
+        x > Math.max(t.a[0], t.b[0], t.c[0]) ||
+        y < Math.min(t.a[1], t.b[1], t.c[1]) ||
+        y > Math.max(t.a[1], t.b[1], t.c[1])
+      ) {
+        continue
+      }
+      if (inTri(x, y, t)) return true
+    }
+    return false
+  }
+
+  // 3) 只留并集边界，并统一成「内部在左侧」
+  const oriented: [number, number, number, number][] = []
+  for (const [ax, ay, bx, by] of segs) {
+    const dx = bx - ax
+    const dy = by - ay
+    const len = Math.hypot(dx, dy)
+    if (len < 1e-9) continue
+    const nx = -dy / len
+    const ny = dx / len
+    const mx = (ax + bx) / 2
+    const my = (ay + by) / 2
+    const eps = Math.min(len * 0.1, 1e-6)
+    const L = inside(mx + nx * eps, my + ny * eps)
+    const R = inside(mx - nx * eps, my - ny * eps)
+    if (L && !R) oriented.push([ax, ay, bx, by])
+    else if (!L && R) oriented.push([bx, by, ax, ay])
+  }
+  if (oriented.length === 0) return { loops: [], open: false, rawPoints: 0 }
+
+  // 4) 串环：每点配出边表；岔口取从入射方向逆时针转得最少的一条（面始终在左）
+  const out = new Map<string, number[]>()
+  const nodes: { ax: number; ay: number; bx: number; by: number; used: boolean }[] = []
+  oriented.forEach(([ax, ay, bx, by], i) => {
+    const ka = vkey(ax, ay)
+    const kb = vkey(bx, by)
+    nodes.push({ ax, ay, bx, by, used: false })
+    const list = out.get(ka)
+    if (list) list.push(i)
+    else out.set(ka, [i])
+  })
+  const loops: Pt[][] = []
+  let open = false
+  let rawPoints = 0
+  for (let i = 0; i < nodes.length; i += 1) {
+    if (nodes[i].used) continue
+    const loop: Pt[] = []
+    const startKey = vkey(nodes[i].ax, nodes[i].ay)
+    let cur = i
+    let last: (typeof nodes)[number] | null = null
+    while (cur !== undefined && !nodes[cur].used) {
+      const s = nodes[cur]
+      s.used = true
+      loop.push([s.ax, s.ay])
+      last = s
+      const cands = (out.get(vkey(s.bx, s.by)) ?? []).filter((k) => !nodes[k].used)
+      if (cands.length === 0) {
+        cur = undefined
+        break
+      }
+      if (cands.length === 1) {
+        cur = cands[0]
+        continue
+      }
+      const inx = s.bx - s.ax
+      const iny = s.by - s.ay
+      let best = cands[0]
+      let bestA = Infinity
+      for (const k of cands) {
+        const t = nodes[k]
+        const ox = t.bx - t.ax
+        const oy = t.by - t.ay
+        let a = Math.atan2(cross(inx, iny, ox, oy), inx * ox + iny * oy)
+        if (a <= 0) a += Math.PI * 2
+        if (a < bestA) {
+          bestA = a
+          best = k
+        }
+      }
+      cur = best
+    }
+    if (!last || vkey(last.bx, last.by) !== startKey || loop.length < 3) {
+      open = true
+      continue
+    }
+    rawPoints += loop.length
+    const simple = simplifyLoop(loop, geom.tol)
+    if (simple.length < 3) continue
+    if (geom.minLoopArea > 0 && shoelace(simple) < geom.minLoopArea) continue
+    loops.push(simple)
+  }
+  return { loops, open, rawPoints }
+}
+
 export { shoelace }
