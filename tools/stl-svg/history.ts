@@ -285,7 +285,8 @@ export class History {
   }
 
   /**
-   * 记一步改动。coalesceKey 相同且间隔 < 700ms 时合并到上一步
+   * 记一步改动：past 存「改动前」的状态，current 始终是当前状态。
+   * coalesceKey 相同且间隔 < 700ms 时只更新 current、不另起一步
    * （连续拖同一个滑杆只算一步；单次点选/改值各自独立）。
    */
   push(state: State, coalesceKey = '') {
@@ -304,12 +305,11 @@ export class History {
       now - last.time < 700 &&
       this.future.length === 0
     ) {
-      last.state = snap
       last.time = now
       this.current = snap
       return
     }
-    this.past.push({ state: snap, key: coalesceKey, time: now })
+    this.past.push({ state: clone(this.current), key: coalesceKey, time: now })
     if (this.past.length > this.limit) this.past.shift()
     this.future = []
     this.current = snap
@@ -334,7 +334,7 @@ export class History {
   undo(): State | null {
     const entry = this.past.pop()
     if (!entry) return null
-    if (this.current) this.future.push(this.current)
+    if (this.current) this.future.push(clone(this.current))
     this.current = entry.state
     return clone(entry.state)
   }
@@ -342,7 +342,7 @@ export class History {
   redo(): State | null {
     const next = this.future.pop()
     if (!next) return null
-    this.past.push({ state: next, key: '', time: Date.now() })
+    this.past.push({ state: clone(this.current), key: '', time: Date.now() })
     this.current = next
     return clone(next)
   }
