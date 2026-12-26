@@ -101,6 +101,8 @@ export interface Calibration {
   pickXY: (id: string) => void
   /** 一次性板多选：点同一个再取消；单选模式下不生效 */
   pickMulti: (id: string) => void
+  /** 一次性板拖选涂选：把拖过的热区统一设成指定状态（与 pickMulti 共用同一份多选） */
+  paintMulti: (id: string, shouldSelect: boolean) => void
   typeAxis: (axis: Axis, raw: string) => void
   revertAxis: (axis: Axis) => void
   /** 点「原 x.xx」：这一轴整个退回已保存值 —— 手输的与板上点出来的一起清 */
@@ -321,6 +323,20 @@ export function useCalibration(preset: PresetState, pattern?: CalibPattern): Cal
     [canPick, isMulti, pattern, dropTyped],
   )
 
+  /** 拖选涂选：按下第一格决定「勾 / 取消」，拖过的格统一设成同一状态，不逐个翻转 */
+  const paintMulti = useCallback(
+    (id: string, shouldSelect: boolean) => {
+      if (!canPick || !isMulti || pattern === undefined) return
+      setMultiPick((prev) => {
+        const has = prev.includes(id)
+        if (has === shouldSelect) return prev
+        return shouldSelect ? [...prev, id] : prev.filter((x) => x !== id)
+      })
+      dropTyped(pattern.axisOf(id))
+    },
+    [canPick, isMulti, pattern, dropTyped],
+  )
+
   /**
    * 手输一轴。解析不出数（空串、只有一个负号、只有小数点）就什么都不做 ——
    * 输入框里的原文由读数条自己留着，不弹提示、不回跳。
@@ -424,6 +440,7 @@ export function useCalibration(preset: PresetState, pattern?: CalibPattern): Cal
     pickZ,
     pickXY,
     pickMulti,
+    paintMulti,
     typeAxis,
     revertAxis,
     resetAxis,

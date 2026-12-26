@@ -99,7 +99,7 @@ const STEPS: { id: Step; label: StringKey }[] = [
   { id: 'models', label: 'calib.tab.models' },
 ]
 
-/* 板面图案（新型 / 一次性）走 calibPatterns.ts；这里只留与步骤和「打开模型」有关的口径 */
+/* 板面图案（新型 / EASE）走 calibPatterns.ts；这里只留与步骤和「打开模型」有关的口径 */
 const PLATE = {
   z: {
     axis: 'z',
@@ -242,6 +242,7 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
     pickZ,
     pickXY,
     pickMulti,
+    paintMulti,
     typeAxis,
     revertAxis,
     resetAxis,
@@ -733,6 +734,7 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
             ? pickMulti
             : step === 'z' ? pickZ : pickXY
         }
+        onPaint={patternDef.pickMode === 'multi' ? paintMulti : undefined}
         picked={
           patternDef.pickMode === 'multi'
             ? multiSelected
@@ -804,7 +806,7 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
             data-step={step}
             style={{ '--plate-aspect': `${patternDef?.mm.w ?? 1} / ${patternDef?.mm.h ?? 1}` } as CSSProperties}
           >
-            {/* 板面图案选择器：与步骤条同一套胶囊语言，默认「新型」，可切「一次性」及以后更多 SVG */}
+            {/* 板面图案选择器：与步骤条同一套胶囊语言，默认「新型」，可切「EASE」及以后更多 SVG */}
             <div className={s.patternBar}>
               <span className={s.patternLabel}>{tr('calib.pattern.label')}</span>
               <div className={s.patternSeg} role="group" aria-label={tr('calib.pattern.label')}>

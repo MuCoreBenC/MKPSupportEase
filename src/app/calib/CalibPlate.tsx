@@ -3,7 +3,7 @@
  * `src/calib/*.generated` 那两份坐标数据**不复制**：它是共享资产（263 KB），照旧直接 import。
  */
 
-import type { CSSProperties } from 'react'
+import { useEffect, useRef, type CSSProperties } from 'react'
 import * as precise from '../../calib/precise-calibration.generated'
 import * as zoffset from '../../calib/zoffset-calibration-v2.generated'
 import * as ease2Zoffset from '../../calib/ease2-zoffset.generated'
@@ -267,6 +267,11 @@ interface CalibPlateProps {
   label: string
   /** 热区被点（含键盘 Enter / Space）；不传就是只读 */
   onPick?: (id: string) => void
+  /**
+   * 拖选涂选（多选板）：按下第一格决定「勾 / 取消」，拖过的格统一设成同一状态。
+   * 给了它，指针按下 / 拖过走涂选，键盘 Enter / Space 仍走 onPick 逐个翻转。
+   */
+  onPaint?: (id: string, shouldSelect: boolean) => void
   /** 当前选中的热区，多选就传多个 id */
   picked?: readonly string[]
   /** 给热区的可读名字，用于 aria-label */
@@ -278,6 +283,7 @@ export default function CalibPlate({
   theme,
   label,
   onPick,
+  onPaint,
   picked,
   hitLabel,
 }: CalibPlateProps) {
@@ -291,6 +297,30 @@ export default function CalibPlate({
   for (const k of Object.keys(vars)) if (k.startsWith('--calib-hover-')) delete vars[k]
   const [x, y, w, h] = plate.VIEW_BOX
   const on = (id: string) => Boolean(picked?.includes(id))
+
+  /*
+   * 拖选涂选（与预设列表同一套手感）：按下 hit 层时把「勾 / 取消」记进 ref，
+   * pointerenter 拖过的热区统一应用同一状态。用 ref 而非 state，pointermove 每格
+   * 都重渲染没必要；不用 setPointerCapture，那会把事件钉在起点热区，别的收不到 enter。
+   */
+  const paintRef = useRef<{ shouldSelect: boolean; seen: Set<string> } | null>(null)
+  const canPaint = Boolean(onPaint)
+  useEffect(() => {
+    if (!canPaint) {
+      paintRef.current = null
+      return
+    }
+    const stop = () => {
+      paintRef.current = null
+    }
+    window.addEventListener('pointerup', stop)
+    window.addEventListener('pointercancel', stop)
+    return () => {
+      window.removeEventListener('pointerup', stop)
+      window.removeEventListener('pointercancel', stop)
+      paintRef.current = null
+    }
+  }, [canPaint])
 
   // 命中层：产物里的热区 bbox 四边各外扩 HIT_GROW —— 那些梯子只有 0.5mm 宽，
   // 靠轮廓本身根本点不中，导出的 SVG 也是另铺一层 .hit 矩形来解决的。
@@ -382,7 +412,20 @@ export default function CalibPlate({
               tabIndex={0}
               aria-pressed={on(spot.id)}
               aria-label={hitLabel?.(spot.id) ?? spot.id}
-              onClick={() => onPick?.(spot.id)}
+              /* 涂选模式下第一格已在 pointerdown 设好，不能再让 click 翻回去；键盘仍走 onKeyDown */
+              onClick={onPaint ? undefined : () => onPick?.(spot.id)}
+              onPointerDown={(e) => {
+                if (!onPaint || e.button !== 0) return
+                const shouldSelect = !on(spot.id)
+                paintRef.current = { shouldSelect, seen: new Set([spot.id]) }
+                onPaint(spot.id, shouldSelect)
+              }}
+              onPointerEnter={() => {
+                const paint = paintRef.current
+                if (!onPaint || paint === null || paint.seen.has(spot.id)) return
+                paint.seen.add(spot.id)
+                onPaint(spot.id, paint.shouldSelect)
+              }}
               // 点击不让它拿焦点：拿了焦点浏览器会把它滚进可视区，整页跟着挪
               onMouseDown={(e) => e.preventDefault()}
               onKeyDown={(e) => {
