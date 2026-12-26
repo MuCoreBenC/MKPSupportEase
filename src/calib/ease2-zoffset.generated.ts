@@ -251,7 +251,7 @@ export const TEXTS: CalibText[] = [
 
 ]
 
-export const HOTSPOTS = [{"id":"zu0","role":"pad","value":1.1,"label":"+1.1","index":0,"axis":"z","bbox":[5.066,8.473,11.539,15.618],"center":[8.303,12.046]},{"id":"zu1","role":"pad","value":1,"label":"+1.0","index":1,"axis":"z","bbox":[15.557,8.473,22.539,15.618],"center":[19.048,12.046]},{"id":"zu2","role":"pad","value":0.9,"label":"+0.9","index":2,"axis":"z","bbox":[26.557,8.473,33.539,15.618],"center":[30.048,12.046]},{"id":"zu3","role":"pad","value":0.8,"label":"+0.8","index":3,"axis":"z","bbox":[37.557,8.473,44.539,15.618],"center":[41.048,12.046]},{"id":"zu4","role":"pad","value":0.7,"label":"+0.7","index":4,"axis":"z","bbox":[48.557,8.473,55.539,15.618],"center":[52.048,12.046]},{"id":"zu5","role":"pad","value":0.6,"label":"+0.6","index":5,"axis":"z","bbox":[59.557,8.473,66.539,15.618],"center":[63.048,12.046]},{"id":"zu6","role":"pad","value":0.5,"label":"+0.5","index":6,"axis":"z","bbox":[70.557,8.473,77.539,15.618],"center":[74.048,12.046]},{"id":"zu7","role":"pad","value":0.4,"label":"+0.4","index":7,"axis":"z","bbox":[81.557,8.473,88.539,15.618],"center":[85.048,12.046]},{"id":"zu8","role":"pad","value":0.3,"label":"+0.3","index":8,"axis":"z","bbox":[92.557,8.473,99.539,15.618],"center":[96.048,12.046]},{"id":"zu9","role":"pad","value":0.2,"label":"+0.2","index":9,"axis":"z","bbox":[103.557,8.473,110.03,15.618],"center":[106.793,12.046]},{"id":"zd0","role":"pad","value":0.1,"label":"+0.1","index":10,"axis":"z","bbox":[5.073,21.314,11.55,28.459],"center":[8.312,24.886]},{"id":"zd1","role":"pad","value":0,"label":"0.0","index":11,"axis":"z","bbox":[15.567,21.314,22.55,28.459],"center":[19.059,24.886]},{"id":"zd2","role":"pad","value":-0.1,"label":"-0.1","index":12,"axis":"z","bbox":[26.567,21.314,33.55,28.459],"center":[30.058,24.886]},{"id":"zd3","role":"pad","value":-0.2,"label":"-0.2","index":13,"axis":"z","bbox":[37.567,21.314,44.55,28.459],"center":[41.058,24.886]},{"id":"zd4","role":"pad","value":-0.3,"label":"-0.3","index":14,"axis":"z","bbox":[48.567,21.314,55.55,28.459],"center":[52.058,24.886]},{"id":"zd5","role":"pad","value":-0.4,"label":"-0.4","index":15,"axis":"z","bbox":[59.567,21.314,66.55,28.459],"center":[63.058,24.886]},{"id":"zd6","role":"pad","value":-0.5,"label":"-0.5","index":16,"axis":"z","bbox":[70.567,21.314,77.55,28.459],"center":[74.058,24.886]},{"id":"zd7","role":"pad","value":-0.6,"label":"-0.6","index":17,"axis":"z","bbox":[81.567,21.314,88.55,28.459],"center":[85.058,24.886]},{"id":"zd8","role":"pad","value":-0.7,"label":"-0.7","index":18,"axis":"z","bbox":[92.567,21.314,99.55,28.459],"center":[96.058,24.886]},{"id":"zd9","role":"pad","value":-0.8,"label":"-0.8","index":19,"axis":"z","bbox":[103.567,21.314,110.03,28.459],"center":[106.798,24.886]}] as const
+export const HOTSPOTS = [{"id":"zu0","role":"pad","value":1.1,"label":"+1.1","index":0,"axis":"z","bbox":[5.066,8.473,11.539243956996705,15.618],"center":[8.303,12.046]},{"id":"zu1","role":"pad","value":1,"label":"+1.0","index":1,"axis":"z","bbox":[15.556756043003293,8.473,22.539243956996707,15.618],"center":[19.048,12.046]},{"id":"zu2","role":"pad","value":0.9,"label":"+0.9","index":2,"axis":"z","bbox":[26.556756043003293,8.473,33.53924395699671,15.618],"center":[30.048,12.046]},{"id":"zu3","role":"pad","value":0.8,"label":"+0.8","index":3,"axis":"z","bbox":[37.5567560430033,8.473,44.53924395699671,15.618],"center":[41.048,12.046]},{"id":"zu4","role":"pad","value":0.7,"label":"+0.7","index":4,"axis":"z","bbox":[48.5567560430033,8.473,55.53924395699671,15.618],"center":[52.048,12.046]},{"id":"zu5","role":"pad","value":0.6,"label":"+0.6","index":5,"axis":"z","bbox":[59.5567560430033,8.473,66.5392439569967,15.618],"center":[63.048,12.046]},{"id":"zu6","role":"pad","value":0.5,"label":"+0.5","index":6,"axis":"z","bbox":[70.5567560430033,8.473,77.5392439569967,15.618],"center":[74.048,12.046]},{"id":"zu7","role":"pad","value":0.4,"label":"+0.4","index":7,"axis":"z","bbox":[81.5567560430033,8.473,88.5392439569967,15.618],"center":[85.048,12.046]},{"id":"zu8","role":"pad","value":0.3,"label":"+0.3","index":8,"axis":"z","bbox":[92.5567560430033,8.473,99.5392439569967,15.618],"center":[96.048,12.046]},{"id":"zu9","role":"pad","value":0.2,"label":"+0.2","index":9,"axis":"z","bbox":[103.5567560430033,8.473,110.03,15.618],"center":[106.793,12.046]},{"id":"zd0","role":"pad","value":0.1,"label":"+0.1","index":10,"axis":"z","bbox":[5.072530173571927,21.314,11.550244781553397,28.459],"center":[8.311,24.886]},{"id":"zd1","role":"pad","value":0,"label":"0.0","index":11,"axis":"z","bbox":[15.56741555998613,21.314,22.5502447815534,28.459],"center":[19.059,24.886]},{"id":"zd2","role":"pad","value":-0.1,"label":"-0.1","index":12,"axis":"z","bbox":[26.56741555998613,21.314,33.550244781553396,28.459],"center":[30.059,24.886]},{"id":"zd3","role":"pad","value":-0.2,"label":"-0.2","index":13,"axis":"z","bbox":[37.56741555998613,21.314,44.550244781553396,28.459],"center":[41.059,24.886]},{"id":"zd4","role":"pad","value":-0.3,"label":"-0.3","index":14,"axis":"z","bbox":[48.56741555998613,21.314,55.550244781553396,28.459],"center":[52.059,24.886]},{"id":"zd5","role":"pad","value":-0.4,"label":"-0.4","index":15,"axis":"z","bbox":[59.56741555998613,21.314,66.5502447815534,28.459],"center":[63.059,24.886]},{"id":"zd6","role":"pad","value":-0.5,"label":"-0.5","index":16,"axis":"z","bbox":[70.56741555998613,21.314,77.5502447815534,28.459],"center":[74.059,24.886]},{"id":"zd7","role":"pad","value":-0.6,"label":"-0.6","index":17,"axis":"z","bbox":[81.56741555998613,21.314,88.5502447815534,28.459],"center":[85.059,24.886]},{"id":"zd8","role":"pad","value":-0.7,"label":"-0.7","index":18,"axis":"z","bbox":[92.56741555998613,21.314,99.5502447815534,28.459],"center":[96.059,24.886]},{"id":"zd9","role":"pad","value":-0.8,"label":"-0.8","index":19,"axis":"z","bbox":[103.56741555998613,21.314,110.03,28.459],"center":[106.799,24.886]}] as const
 
 /** 命中层：矩形 = 热区 bbox 四边各外扩 HIT_GROW（与导出的 SVG 里那层 .hit 同一口径） */
 export const HIT_GROW = 0.5
@@ -265,11 +265,11 @@ export const THEMES: Record<string, Record<string, string>> = {
     '--calib-bg': '#fbfcfd',
     '--calib-plate-fill': '#e6e6e6',
     '--calib-plate-stroke': '#c6c6c8',
-    '--calib-plate-width': '0',
+    '--calib-plate-width': '0.18',
     '--calib-pad-fill': '#f7f7f7',
     '--calib-pad-stroke': '#c6c6c6',
     '--calib-pad-width': '0.18',
-    '--calib-mark-fill': '#e6e6e6',
+    '--calib-mark-fill': '#f0f0f0',
     '--calib-mark-stroke': '#00000000',
     '--calib-mark-width': '0',
     '--calib-x-fill': '#8e8e93',
@@ -278,9 +278,9 @@ export const THEMES: Record<string, Record<string, string>> = {
     '--calib-y-fill': '#8e8e93',
     '--calib-y-stroke': '#00000000',
     '--calib-y-sel': '#3a3a3a',
-    '--calib-bar-fill': '#f0f0f0',
-    '--calib-bar-stroke': '#00000000',
-    '--calib-bar-width': '0',
+    '--calib-bar-fill': '#e6e6e6',
+    '--calib-bar-stroke': '#c6c6c6',
+    '--calib-bar-width': '0.18',
     '--calib-glyph-fill': '#1c1c1e',
     '--calib-glyph-stroke': '#00000000',
     '--calib-glyph-width': '0',
@@ -306,7 +306,7 @@ export const THEMES: Record<string, Record<string, string>> = {
     '--calib-y-stroke': '#00000000',
     '--calib-y-sel': '#5e5e5e',
     '--calib-bar-fill': '#3b3b3b',
-    '--calib-bar-stroke': '#00000000',
+    '--calib-bar-stroke': '#3b3b3b',
     '--calib-bar-width': '0',
     '--calib-glyph-fill': '#c7c7cc',
     '--calib-glyph-stroke': '#00000000',
@@ -321,29 +321,29 @@ export const ACTIVE_THEME = "浅色"
 
 /** 当前那一套，等于 THEMES[ACTIVE_THEME]；保留这个导出，老代码不用改 */
 export const THEME: Record<string, string> = {
-  '--calib-bg': '#f2f2f7',
-  '--calib-plate-fill': '#ffffff',
+  '--calib-bg': '#fbfcfd',
+  '--calib-plate-fill': '#e6e6e6',
   '--calib-plate-stroke': '#c6c6c8',
   '--calib-plate-width': '0.18',
-  '--calib-pad-fill': '#f7f7f9',
-  '--calib-pad-stroke': '#aeaeb2',
+  '--calib-pad-fill': '#f7f7f7',
+  '--calib-pad-stroke': '#c6c6c6',
   '--calib-pad-width': '0.18',
-  '--calib-mark-fill': '#8e8e93',
+  '--calib-mark-fill': '#f0f0f0',
   '--calib-mark-stroke': '#00000000',
   '--calib-mark-width': '0',
   '--calib-x-fill': '#8e8e93',
   '--calib-x-stroke': '#00000000',
-  '--calib-x-sel': '#ff3b3026',
+  '--calib-x-sel': '#3a3a3a',
   '--calib-y-fill': '#8e8e93',
   '--calib-y-stroke': '#00000000',
-  '--calib-y-sel': '#ff3b3026',
-  '--calib-bar-fill': '#b9b1a9',
-  '--calib-bar-stroke': '#00000000',
-  '--calib-bar-width': '0',
+  '--calib-y-sel': '#3a3a3a',
+  '--calib-bar-fill': '#e6e6e6',
+  '--calib-bar-stroke': '#c6c6c6',
+  '--calib-bar-width': '0.18',
   '--calib-glyph-fill': '#1c1c1e',
   '--calib-glyph-stroke': '#00000000',
   '--calib-glyph-width': '0',
-  '--calib-sel-fill': '#ff3b3026',
-  '--calib-sel-stroke': '#ff3b30',
-  '--calib-sel-width': '0.45',
+  '--calib-sel-fill': '#3a3a3a',
+  '--calib-sel-stroke': '#3a3a3a',
+  '--calib-sel-width': '0.18',
 }

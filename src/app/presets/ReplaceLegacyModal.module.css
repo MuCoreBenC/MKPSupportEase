@@ -6,7 +6,7 @@
 .body {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 14px;
   font-size: 13px;
   color: var(--text-1);
 }
@@ -43,7 +43,10 @@
 }
 
 .copyLayer {
+  display: flex;
   grid-area: 1 / 1;
+  flex-direction: column;
+  gap: 6px;
   min-width: 0;
   opacity: 0;
   transition: opacity 160ms ease;
@@ -55,7 +58,7 @@
 }
 
 .ask {
-  margin: 2px 0 -3px;
+  margin: 0;
   font-size: 14px;
   font-weight: 600;
 }
@@ -63,10 +66,11 @@
 .reason {
   color: var(--text-2);
   font-size: 12px;
-  line-height: 1.55;
+  line-height: 1.6;
 }
 
 .error {
+  margin-top: 2px;
   color: var(--danger);
   font-size: 12px;
   line-height: 1.5;
@@ -111,11 +115,11 @@
   left: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   box-sizing: border-box;
   width: calc(50% - var(--step-gap) / 2);
   height: var(--step-h);
-  padding: 10px 12px;
+  padding: 10px 14px;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -186,7 +190,7 @@
   display: flex;
   grid-area: 1 / 1;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
   opacity: 0;
   transition: opacity 160ms ease;

@@ -1184,6 +1184,25 @@ describe('稳定身份键不随内容哈希变化', () => {
     expect(after.rowKey).toBe(before.rowKey)
   })
 
+  it('同名旧副本共用同一 identityId 时，物理路径不同的行键仍各自唯一', () => {
+    const flat = {
+      ...fileOf('mkp/A1/FAST/v1/oldsha'),
+      path: 'presets-local/A1-fast.toml',
+    } as LocalPresetFile
+    const nested = {
+      ...fileOf('mkp/A1/FAST/v1/oldsha'),
+      path: 'presets-local/main/A1-fast.toml',
+    } as LocalPresetFile
+    const rows = localRows(((k: string) => k) as Tr, {
+      ...inputOf(flat),
+      local: [flat, nested],
+    }).rows
+    expect(rows).toHaveLength(2)
+    expect(new Set(rows.map((r) => r.rowKey)).size).toBe(2)
+    expect(rows.every((r) => r.duplicateName === true)).toBe(true)
+    expect(rows[0]?.pinKey).toBe(rows[1]?.pinKey)
+  })
+
   it('指针 identityId 落到同路径别名条目时，仍按文件尾锚点认出在用', () => {
     const input = inputOf(fileOf('mkp/A1/FAST/v1/oldsha'))
     const active = input.active as NonNullable<typeof input.active>

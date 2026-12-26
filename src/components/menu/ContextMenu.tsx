@@ -401,6 +401,17 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
            */
           side={place.side}
           align={place.align}
+          /*
+           * 菜单项刚打开了模态框（重命名 / 编辑 / 删除确认……）时，不要把焦点拉回背后的行：
+           * Radix 关菜单会在 `setTimeout(0)` 里恢复「打开前的焦点」，晚于新框自己的聚焦，
+           * 等于把输入框里刚拿到的光标抢走。焦点已经落进某个对话框就不回收。
+           */
+          onCloseAutoFocus={(event) => {
+            const active = document.activeElement
+            if (active instanceof HTMLElement && active.closest('[role="dialog"]') !== null) {
+              event.preventDefault()
+            }
+          }}
           /* 与鼠标上下留 `MENU_GAP`、左右也留同样的空隙。
              Radix/Floating UI 的 alignmentAxis 偏移对 start 往右加、对 end 自动反向（往左让），
              所以两种对齐都给同一个正值即可。 */

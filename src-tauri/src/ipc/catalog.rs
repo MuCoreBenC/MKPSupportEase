@@ -580,7 +580,6 @@ pub async fn replace_legacy_preset(
         traced("replaceLegacyPreset", |_| {
             let root = internal_root(&handle)?;
             let user = crate::fsx::paths::user_root(&handle)?;
-            runtime::online::require(&root)?;
             let catalog = ensure_catalog_ready(&root, &handle)?;
             let old_text = runtime::local::read_text(&user, &path)?;
             let tail = runtime::provenance::parse(&old_text);
@@ -633,7 +632,15 @@ pub async fn replace_legacy_preset(
                 .ok_or_else(|| {
                     AppError::not_found(messages::text("ui.runtime.replace.601", &[]))
                 })?;
+            /* 目标新路径已有同资产同更新线的有效新版：只清理旧副本，不联网取字节。 */
+            if let Some(result) = runtime::preset_replace::try_reuse_existing_new(
+                &root, &user, &path, &catalog, &file,
+            )? {
+                super::notify_app_state(&handle);
+                return Ok(result);
+            }
             let _release = gate_catalog_file(&catalog, &file)?;
+            runtime::online::require(&root)?;
             deliver_cloud_bytes(&root, &file)?;
             let cloud_text = runtime::delivery::cloud_text(&root, &file)?;
             let result = runtime::preset_replace::replace_with_cloud_text(

@@ -1728,6 +1728,24 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
     error: Text | null
   } | null>(null)
 
+  const renameInputRef = useRef<HTMLInputElement | null>(null)
+  const renameOpenPath = renaming?.row.path ?? null
+  /*
+   * 打开重命名框即进入可输入状态：焦点直接落在文件名输入框，光标停在末尾闪。
+   * 延迟到下一拍再聚焦：Modal 打开时先把焦点放到对话框容器，右键菜单关闭也会在这一拍
+   * 收尾；排在它们后面接管，焦点就不会又被拉回背后的行。
+   */
+  useEffect(() => {
+    if (renameOpenPath === null) return
+    const timer = window.setTimeout(() => {
+      const el = renameInputRef.current
+      if (el === null) return
+      el.focus()
+      el.setSelectionRange(el.value.length, el.value.length)
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [renameOpenPath])
+
 
 
   /*
@@ -6274,7 +6292,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
            */}
           <Modal
             open={renaming !== null}
-            size="sm"
+            size="md"
             host={pageEl}
             title={tr(LOCAL_RENAME.title)}
             /* 副标题只写文件名（原来是完整路径，2026-10-10 统一） */
@@ -6307,7 +6325,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
                 </button>
                 <button
                   type="button"
-                  className={s.editGhost}
+                  className={`${s.editGhost} ${s.renameAction}`}
                   onClick={() => {
                     if (devRename.on)                     devRename.close()
                     setRenaming(null)
@@ -6317,7 +6335,7 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
                 </button>
                 <button
                   type="button"
-                  className={s.editPrimary}
+                  className={`${s.editPrimary} ${s.renameAction}`}
                   disabled={renaming?.busy === true}
                   onClick={submitRename}
                 >
@@ -6335,11 +6353,11 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
                 {/* 一个壳 + 主名输入 + 行尾灰色后缀（聚焦态由壳的 focus-within 画） */}
                 <div className={s.renameField}>
                   <input
+                    ref={renameInputRef}
                     className={s.renameInput}
                     value={renaming.name}
                     spellCheck={false}
                     aria-label={tr('presets.page.rename.aria')}
-                    autoFocus
                     onChange={(e) =>
                       setRenaming((cur) =>
                         cur === null ? cur : { ...cur, name: e.target.value, error: null },

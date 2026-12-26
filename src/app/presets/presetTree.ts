@@ -3522,8 +3522,8 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
       const resolutionMeta = resolutionMetaOf(input.assetResolutions, 'mkp', assetKey)
       return {
         ...resolutionMeta,
-        /* rowKey 带上当前那一档机型：换机型时这一行要当成新的一行重画（焦点与菜单都跟着行走） */
-        rowKey: `local:${machineId}:${stableKey}`,
+        /* rowKey 带上当前那一档机型与物理路径：换机型要重画，同名旧副本共用同一身份时行键也不能撞 */
+        rowKey: `local:${machineId}:${stableKey}:${f.path}`,
         contentId: f.contentId ?? null,
         identityId,
         logicalKey: f.logicalKey ?? null,

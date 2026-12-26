@@ -949,6 +949,223 @@ fn lifecycle_download_modify_replace_compare_purge_keeps_tombstone() {
 }
 
 #[test]
+fn legacy_replace_reuses_existing_new_instance_and_trashes_old_duplicate() {
+    let fx = Fx::new();
+    let source = fx.set_source(gh_url());
+    let _old = fx.install_download(&source, &fx.based_text);
+    let old_text = fx.text();
+    let main = "presets-local/main/A1.toml";
+    crate::fsx::atomic::atomic_write(&fx.user.join(main), old_text.as_bytes()).unwrap();
+    let main_tail = super::provenance::parse(&old_text);
+    let main_id = {
+        let mut store = fx.reload();
+        let merge = identity::ensure_for_file(
+            &mut store,
+            &fx.catalog,
+            main,
+            "A1.toml",
+            main_tail.as_ref(),
+            None,
+            identity::now_unix(),
+        );
+        identity::save(&fx.root, &store).unwrap();
+        merge.identity_id
+    };
+    let main_sha = super::provenance::sha256_hex(&old_text);
+    super::app_state::set_active_local_with_identity(
+        &fx.root,
+        main,
+        &main_sha,
+        None,
+        Some(&main_id),
+    )
+    .unwrap();
+    super::remarks::set(&fx.user, main, Some("旧副本备注")).unwrap();
+
+    let first = super::preset_replace::replace_with_cloud_text(
+        &fx.root,
+        &fx.user,
+        LOCAL,
+        &fx.catalog,
+        &fx.file,
+        &fx.current_text,
+    )
+    .unwrap();
+    let new_abs = fx.user.join(&first.new_path);
+    let new_bytes = std::fs::read(&new_abs).unwrap();
+    let new_tx_count = fx
+        .reload()
+        .into_iter()
+        .find(|i| i.id == first.new_identity_id)
+        .expect("首轮新版身份")
+        .transactions
+        .len();
+
+    let result = super::preset_replace::try_reuse_existing_new(
+        &fx.root,
+        &fx.user,
+        main,
+        &fx.catalog,
+        &fx.file,
+    )
+    .unwrap()
+    .expect("目标已有同资产同更新线新版，应复用而不是报同名冲突");
+
+    assert_eq!(result.new_identity_id, first.new_identity_id);
+    assert_eq!(result.new_path, first.new_path);
+    assert!(result.old_was_active);
+    assert!(!fx.user.join(main).exists(), "旧副本已移入回收站");
+    assert_eq!(
+        std::fs::read(&new_abs).unwrap(),
+        new_bytes,
+        "既有新版字节不变"
+    );
+    assert!(super::app_state::active_preset(&fx.root).unwrap().is_none());
+    assert!(super::remarks::get(&fx.user, main).is_none());
+
+    let entries = super::recovery::list(&fx.root);
+    let entry = entries
+        .iter()
+        .find(|e| e.id == result.old_recovery_id)
+        .expect("旧副本回收记录");
+    assert_eq!(entry.path, main);
+    let kept = super::recovery::recovery_dir(&fx.root)
+        .join(&entry.id)
+        .join(&entry.file_name);
+    assert_eq!(std::fs::read_to_string(kept).unwrap(), old_text);
+    assert_eq!(
+        entry.snapshot.remarks.get(main).map(String::as_str),
+        Some("旧副本备注")
+    );
+
+    let store = fx.reload();
+    assert!(store.iter().all(|i| i.id != main_id), "旧副本身份已清理");
+    assert!(store.iter().all(|i| i.id != _old.id), "首轮旧身份已清理");
+    let kept_new = store
+        .iter()
+        .find(|i| i.id == first.new_identity_id)
+        .expect("既有新版身份保留");
+    assert_eq!(kept_new.path, first.new_path);
+    assert_eq!(
+        kept_new.transactions.len(),
+        new_tx_count,
+        "复用不写新版事务"
+    );
+}
+
+#[test]
+fn legacy_replace_keeps_same_name_error_when_destination_is_unrelated_file() {
+    let fx = Fx::new();
+    let source = fx.set_source(gh_url());
+    let old = fx.install_download(&source, &fx.based_text);
+    let old_text = fx.text();
+    let dir = super::branch_dir::track_layout_dir(
+        &fx.file.machine_id,
+        &fx.file.version_id,
+        &source.git_ref,
+    )
+    .unwrap();
+    let new_path = format!("presets-local/{dir}/{}", fx.file.file_name);
+    crate::fsx::atomic::atomic_write(&fx.user.join(&new_path), b"not a preset").unwrap();
+
+    let err = super::preset_replace::replace_with_cloud_text(
+        &fx.root,
+        &fx.user,
+        LOCAL,
+        &fx.catalog,
+        &fx.file,
+        &fx.current_text,
+    )
+    .unwrap_err();
+    assert_eq!(err.code, crate::error::ErrorCode::InvalidArgument);
+    assert!(err.message.contains("新目录里已经有同名新版预设"));
+    assert_eq!(fx.text(), old_text);
+    assert!(super::recovery::list(&fx.root).is_empty());
+    assert!(fx.reload().iter().any(|i| i.id == old.id));
+}
+
+#[test]
+fn legacy_replace_does_not_reuse_different_asset_or_version_destination() {
+    let mut fx = Fx::new();
+    let source = fx.set_source(gh_url());
+    let _old = fx.install_download(&source, &fx.based_text);
+    let old_text = fx.text();
+    let main = "presets-local/main/A1.toml";
+    crate::fsx::atomic::atomic_write(&fx.user.join(main), old_text.as_bytes()).unwrap();
+
+    let first = super::preset_replace::replace_with_cloud_text(
+        &fx.root,
+        &fx.user,
+        LOCAL,
+        &fx.catalog,
+        &fx.file,
+        &fx.current_text,
+    )
+    .unwrap();
+    let new_abs = fx.user.join(&first.new_path);
+    let new_bytes = std::fs::read(&new_abs).unwrap();
+
+    /* 目标新版身份的逻辑键不是同一资产 ⇒ 不复用 */
+    let mut store = fx.reload();
+    let slot = store
+        .iter_mut()
+        .find(|i| i.id == first.new_identity_id)
+        .unwrap();
+    let saved_logical = slot.logical_key.clone();
+    slot.logical_key = Some("OTHER/ASSET".to_owned());
+    identity::save(&fx.root, &store).unwrap();
+    assert!(super::preset_replace::try_reuse_existing_new(
+        &fx.root,
+        &fx.user,
+        main,
+        &fx.catalog,
+        &fx.file,
+    )
+    .unwrap()
+    .is_none());
+    assert!(fx.user.join(main).exists(), "不匹配时旧副本不动");
+    let mut store = fx.reload();
+    store
+        .iter_mut()
+        .find(|i| i.id == first.new_identity_id)
+        .unwrap()
+        .logical_key = saved_logical;
+    identity::save(&fx.root, &store).unwrap();
+
+    /* 目标新版还是旧版本摘要 ⇒ 不复用，正常替换仍报同名冲突 */
+    fx.publish("-7");
+    let updated_file = fx
+        .catalog
+        .files
+        .iter()
+        .find(|f| f.file_name == fx.file.file_name)
+        .cloned()
+        .unwrap();
+    assert!(super::preset_replace::try_reuse_existing_new(
+        &fx.root,
+        &fx.user,
+        main,
+        &fx.catalog,
+        &updated_file,
+    )
+    .unwrap()
+    .is_none());
+    let err = super::preset_replace::replace_with_cloud_text(
+        &fx.root,
+        &fx.user,
+        main,
+        &fx.catalog,
+        &updated_file,
+        &fx.current_text,
+    )
+    .unwrap_err();
+    assert_eq!(err.code, crate::error::ErrorCode::InvalidArgument);
+    assert!(err.message.contains("新目录里已经有同名新版预设"));
+    assert!(fx.user.join(main).exists(), "冲突时旧副本保留");
+    assert_eq!(std::fs::read(&new_abs).unwrap(), new_bytes);
+}
+
+#[test]
 fn legacy_replace_failure_never_loses_the_old_file() {
     for fail_after in [1usize, 2, 3] {
         let fx = Fx::new();

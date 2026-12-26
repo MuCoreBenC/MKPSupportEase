@@ -71,6 +71,303 @@ fn rollback_old(root: &Path, user_root: &Path, recovery_id: &str) -> Result<(), 
     super::recovery::restore(root, user_root, recovery_id).map(|_| ())
 }
 
+struct LegacyContext {
+    old_text: String,
+    old_identity: Option<PresetIdentity>,
+    source: super::source_identity::SourceIdentity,
+    new_path: String,
+}
+
+/// 旧版文件路径、来源与目标新目录的共同解析（替换与复用已有新版共用同一套口径）。
+fn legacy_context(
+    root: &Path,
+    user_root: &Path,
+    old_path: &str,
+    file: &CatalogFile,
+) -> Result<LegacyContext, AppError> {
+    super::local::check_local_prefix(old_path)?;
+    let old_text = super::local::read_text(user_root, old_path)?;
+    let old_tail = super::provenance::parse(&old_text);
+    let old_identity = identity::identity_of_path(root, old_path, old_tail.as_ref())
+        .ok()
+        .flatten();
+    let source = super::source::current_identity(root)
+        .ok()
+        .flatten()
+        .or_else(|| {
+            old_identity
+                .as_ref()
+                .and_then(|i| i.fixed.source_identity.clone())
+        });
+    let Some(source) = source else {
+        return Err(AppError::invalid_argument(messages::text(
+            "ui.runtime.replace.601",
+            &[],
+        )));
+    };
+    let Some(track_dir) =
+        super::branch_dir::track_layout_dir(&file.machine_id, &file.version_id, &source.git_ref)
+    else {
+        return Err(AppError::invalid_argument(messages::text(
+            "ui.runtime.replace.601",
+            &[],
+        )));
+    };
+    let new_path = format!(
+        "{}/{track_dir}/{}",
+        crate::fsx::paths::LOCAL_DIR,
+        file.file_name
+    );
+    Ok(LegacyContext {
+        old_text,
+        old_identity,
+        source,
+        new_path,
+    })
+}
+
+fn old_is_modified(root: &Path, old_path: &str, old_text: &str) -> Result<bool, AppError> {
+    match super::baseline::read_origin_bytes(root, old_path)? {
+        Some(base) => match String::from_utf8(base) {
+            Ok(base_text) => Ok(super::provenance::strip_for_compare(&base_text)
+                != super::provenance::strip_for_compare(old_text)),
+            Err(_) => Ok(true),
+        },
+        None => Ok(true),
+    }
+}
+
+fn old_is_active(root: &Path, old_path: &str) -> Result<bool, AppError> {
+    let active = super::app_state::active_preset(root)?;
+    Ok(active.as_ref().is_some_and(|a| {
+        a.origin == super::state::ActiveOrigin::Local && a.path.as_deref() == Some(old_path)
+    }))
+}
+
+/// 目标新路径上已经存在的有效新版实例：必须落在新分层布局、同资产、同更新线、
+/// 版本摘要与目录声明一致，且是下载原件（不是复制 / 导入 / 派生件）。
+fn existing_new_identity(
+    root: &Path,
+    user_root: &Path,
+    new_path: &str,
+    catalog: &Catalog,
+    file: &CatalogFile,
+    source: &super::source_identity::SourceIdentity,
+) -> Option<PresetIdentity> {
+    let abs = crate::fsx::paths::resolve_in(user_root, new_path).ok()?;
+    if !abs.is_file() {
+        return None;
+    }
+    let text = std::fs::read_to_string(&abs).ok()?;
+    let tail = super::provenance::parse(&text);
+    if let Some(kind) = tail
+        .as_ref()
+        .and_then(|t| t.origin.as_ref())
+        .and_then(|o| o.kind.as_deref())
+    {
+        if !matches!(kind, "download" | "builtin") {
+            return None;
+        }
+    }
+    let identities = identity::load(root).ok()?;
+    let ident = identity::resolve_path(&identities, new_path, tail.as_ref(), None)?;
+    if ident.path != new_path {
+        return None;
+    }
+    if let Some(anchor) = tail.as_ref().and_then(|t| t.identity_id.as_deref()) {
+        if anchor != ident.id {
+            return None;
+        }
+    }
+    if ident.fixed.mother_identity_id.is_some() {
+        return None;
+    }
+    if !matches!(
+        ident.fixed.origin_kind.as_deref(),
+        None | Some("download") | Some("builtin")
+    ) {
+        return None;
+    }
+    let asset_key = file.asset_key();
+    if ident.logical_key.as_deref() != Some(asset_key.as_str()) {
+        return None;
+    }
+    let expected_track =
+        super::local_layout::current_track(catalog.catalog_id.as_deref(), Some(source))?;
+    let expected_key = expected_track.key();
+    let track_ok = ident
+        .track
+        .as_ref()
+        .map(super::preset_scope::TrackKey::key)
+        .is_some_and(|k| k == expected_key)
+        || ident
+            .upstream
+            .as_ref()
+            .and_then(|u| u.track.as_deref())
+            .is_some_and(|k| k == expected_key)
+        || tail
+            .as_ref()
+            .and_then(|t| t.latest_version().or(t.origin.as_ref()))
+            .and_then(super::preset_scope::TrackKey::of_source)
+            .map(|t| t.key())
+            .is_some_and(|k| k == expected_key);
+    if !track_ok {
+        return None;
+    }
+    if let Some(expected_sha) = file.expected_sha() {
+        let version_sha = ident
+            .current_version
+            .as_ref()
+            .and_then(|v| v.source_sha256.as_deref())
+            .or_else(|| {
+                tail.as_ref()
+                    .and_then(|t| t.latest_version())
+                    .and_then(|v| v.sha256.as_deref())
+            });
+        if !version_sha.is_some_and(|s| s.eq_ignore_ascii_case(expected_sha)) {
+            return None;
+        }
+    }
+    Some(ident.clone())
+}
+
+struct OldCleanup<'a> {
+    old_path: &'a str,
+    old_id: Option<&'a str>,
+    old_was_active: bool,
+    new_path: &'a str,
+    new_id: &'a str,
+    snapshot: &'a super::recovery::RecoverySnapshot,
+}
+
+/// 旧版已经完整进回收站之后，清理旧工作区账目（尽力而为，不动新版）。
+fn cleanup_old_records(root: &Path, user_root: &Path, c: &OldCleanup<'_>) {
+    let _ = identity::remove_identity(root, c.old_path, c.old_id, Some(c.new_id));
+    if c.old_path != c.new_path {
+        let _ = super::source_ledger::remove(root, c.old_path).map(|detached| {
+            if !detached.is_empty() {
+                let _ = super::identity_ops::detach_paths(root, &detached);
+            }
+        });
+    }
+    let mut decision_keys: BTreeSet<&String> = BTreeSet::new();
+    decision_keys.extend(c.snapshot.param_decisions.keys());
+    decision_keys.extend(c.snapshot.param_origins.keys());
+    for key in decision_keys {
+        let _ = super::app_state::forget_param_decisions(root, key);
+    }
+    for key in c.snapshot.remarks.keys() {
+        let _ = super::remarks::remove(user_root, key);
+    }
+    for key in c.snapshot.history.keys() {
+        let _ = super::history::clear(root, key);
+    }
+    if let Some(draft) = &c.snapshot.preset_draft {
+        if draft.path.as_deref() == Some(c.old_path) {
+            let _ = super::app_state::clear_draft(root);
+        }
+    }
+    if c.snapshot.text_draft.is_some() {
+        let _ = super::app_state::clear_text_draft(root);
+    }
+    if c.old_was_active {
+        /* 旧版原本在用：只清掉指向旧版的 active 指针，不擅自把新版设为使用中 */
+        let _ = super::app_state::clear_active_preset(root);
+    }
+}
+
+/// 目标新路径上已有同资产同更新线的有效新版时：只把被点击的旧副本移入回收站并清理旧账目，
+/// 复用既有新版（不动它的目录、身份、基线与事务）。
+fn finish_reuse(
+    root: &Path,
+    user_root: &Path,
+    old_path: &str,
+    ctx: &LegacyContext,
+    existing: &PresetIdentity,
+    new_file_name: &str,
+) -> Result<ReplaceLegacyResult, AppError> {
+    let old_modified = old_is_modified(root, old_path, &ctx.old_text)?;
+    let old_was_active = old_is_active(root, old_path)?;
+    let old_provenance = super::source_ledger::provenance_of(root, old_path);
+    let old_content_id = content_id_of(old_provenance.as_ref(), old_path);
+    let snapshot = super::recovery::snapshot_of(
+        root,
+        user_root,
+        old_path,
+        old_content_id.as_deref(),
+        ctx.old_identity.as_ref(),
+    );
+    let entry = super::recovery::create_with_snapshot(
+        root,
+        user_root,
+        old_path,
+        old_provenance,
+        snapshot.clone(),
+    )?;
+    if let Some(ident) = &ctx.old_identity {
+        let _ = super::recovery::attach_identity(root, &entry.id, ident);
+    }
+    let old_id = ctx.old_identity.as_ref().map(|i| i.id.as_str());
+    cleanup_old_records(
+        root,
+        user_root,
+        &OldCleanup {
+            old_path,
+            old_id,
+            old_was_active,
+            new_path: &ctx.new_path,
+            new_id: &existing.id,
+            snapshot: &snapshot,
+        },
+    );
+    tracing::info!(
+        old_path = %old_path,
+        new_path = %ctx.new_path,
+        "重建来源：新版已在目标目录，旧副本移入回收站并复用现有新版"
+    );
+    Ok(ReplaceLegacyResult {
+        old_recovery_id: entry.id,
+        old_modified,
+        old_was_active,
+        new_identity_id: existing.id.clone(),
+        new_path: ctx.new_path.clone(),
+        new_file_name: new_file_name.to_owned(),
+        new_layout: true,
+    })
+}
+
+fn reuse_if_available(
+    root: &Path,
+    user_root: &Path,
+    old_path: &str,
+    catalog: &Catalog,
+    file: &CatalogFile,
+    ctx: &LegacyContext,
+) -> Result<Option<ReplaceLegacyResult>, AppError> {
+    if ctx.new_path == old_path {
+        return Ok(None);
+    }
+    let Some(existing) =
+        existing_new_identity(root, user_root, &ctx.new_path, catalog, file, &ctx.source)
+    else {
+        return Ok(None);
+    };
+    finish_reuse(root, user_root, old_path, ctx, &existing, &file.file_name).map(Some)
+}
+
+/// 先尝试「目标新路径已有同资产同更新线的有效新版」的复用路径（不做联网取字节）；
+/// 未命中返回 `None`，由调用方沿用正常替换流程。
+pub fn try_reuse_existing_new(
+    root: &Path,
+    user_root: &Path,
+    old_path: &str,
+    catalog: &Catalog,
+    file: &CatalogFile,
+) -> Result<Option<ReplaceLegacyResult>, AppError> {
+    let ctx = legacy_context(root, user_root, old_path, file)?;
+    reuse_if_available(root, user_root, old_path, catalog, file, &ctx)
+}
+
 fn remove_installed_new(root: &Path, user_root: &Path, rel: &str, new_id: &str) {
     let _ = identity::remove_by_id(root, new_id);
     let _ = super::source_ledger::remove(root, rel).map(|detached| {
@@ -126,40 +423,17 @@ fn replace_impl(
     cloud_text: &str,
     fail_after: Option<usize>,
 ) -> Result<ReplaceLegacyResult, AppError> {
-    super::local::check_local_prefix(old_path)?;
-    let old_text = super::local::read_text(user_root, old_path)?;
-    let old_tail = super::provenance::parse(&old_text);
-    let old_identity = identity::identity_of_path(root, old_path, old_tail.as_ref())
-        .ok()
-        .flatten();
+    let ctx = legacy_context(root, user_root, old_path, file)?;
+    if let Some(result) = reuse_if_available(root, user_root, old_path, catalog, file, &ctx)? {
+        return Ok(result);
+    }
+    let LegacyContext {
+        old_text,
+        old_identity,
+        source,
+        new_path,
+    } = ctx;
     let old_id = old_identity.as_ref().map(|i| i.id.clone());
-    let source = super::source::current_identity(root)
-        .ok()
-        .flatten()
-        .or_else(|| {
-            old_identity
-                .as_ref()
-                .and_then(|i| i.fixed.source_identity.clone())
-        });
-    let Some(source) = source else {
-        return Err(AppError::invalid_argument(messages::text(
-            "ui.runtime.replace.601",
-            &[],
-        )));
-    };
-    let Some(track_dir) =
-        super::branch_dir::track_layout_dir(&file.machine_id, &file.version_id, &source.git_ref)
-    else {
-        return Err(AppError::invalid_argument(messages::text(
-            "ui.runtime.replace.601",
-            &[],
-        )));
-    };
-    let new_path = format!(
-        "{}/{track_dir}/{}",
-        crate::fsx::paths::LOCAL_DIR,
-        file.file_name
-    );
     if new_path != old_path && user_root.join(&new_path).exists() {
         return Err(AppError::invalid_argument(messages::text(
             "ui.runtime.replace.602",
@@ -194,20 +468,8 @@ fn replace_impl(
         }
     }
 
-    let old_modified = match super::baseline::read_origin_bytes(root, old_path)? {
-        Some(base) => match String::from_utf8(base) {
-            Ok(base_text) => {
-                super::provenance::strip_for_compare(&base_text)
-                    != super::provenance::strip_for_compare(&old_text)
-            }
-            Err(_) => true,
-        },
-        None => true,
-    };
-    let active = super::app_state::active_preset(root)?;
-    let old_was_active = active.as_ref().is_some_and(|a| {
-        a.origin == super::state::ActiveOrigin::Local && a.path.as_deref() == Some(old_path)
-    });
+    let old_modified = old_is_modified(root, old_path, &old_text)?;
+    let old_was_active = old_is_active(root, old_path)?;
 
     let now = identity::now_unix();
     let stamp = now_secs();
@@ -432,38 +694,18 @@ fn replace_impl(
     }
 
     /* ④ 清理旧工作区账目（旧版已完整在回收站；此步尽力而为，不丢失任何一方）。 */
-    let _ = identity::remove_identity(root, old_path, old_id.as_deref(), Some(&new_id));
-    if old_path != new_path {
-        let _ = super::source_ledger::remove(root, old_path).map(|detached| {
-            if !detached.is_empty() {
-                let _ = super::identity_ops::detach_paths(root, &detached);
-            }
-        });
-    }
-    let mut decision_keys: BTreeSet<&String> = BTreeSet::new();
-    decision_keys.extend(snapshot.param_decisions.keys());
-    decision_keys.extend(snapshot.param_origins.keys());
-    for key in decision_keys {
-        let _ = super::app_state::forget_param_decisions(root, key);
-    }
-    for key in snapshot.remarks.keys() {
-        let _ = super::remarks::remove(user_root, key);
-    }
-    for key in snapshot.history.keys() {
-        let _ = super::history::clear(root, key);
-    }
-    if let Some(draft) = &snapshot.preset_draft {
-        if draft.path.as_deref() == Some(old_path) {
-            let _ = super::app_state::clear_draft(root);
-        }
-    }
-    if snapshot.text_draft.is_some() {
-        let _ = super::app_state::clear_text_draft(root);
-    }
-    if old_was_active {
-        /* 旧版原本在用：只清掉指向旧版的 active 指针，不擅自把新版设为使用中 */
-        let _ = super::app_state::clear_active_preset(root);
-    }
+    cleanup_old_records(
+        root,
+        user_root,
+        &OldCleanup {
+            old_path,
+            old_id: old_id.as_deref(),
+            old_was_active,
+            new_path: &new_path,
+            new_id: &new_id,
+            snapshot: &snapshot,
+        },
+    );
     cleanup_staging(&staging);
     Ok(ReplaceLegacyResult {
         old_recovery_id: entry.id,

@@ -373,28 +373,20 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
                 Some((f.path.clone(), legacy_content_id_of(entry, &f.file_name)))
             })
             .collect();
-        let mut identities = runtime::identity::load(&internal).unwrap_or_default();
-        let mut changed = runtime::identity::reconcile_local_files(
-            &mut identities,
-            &catalog,
-            &files,
-            &hints,
-            runtime::identity::now_unix(),
-        );
-        for ident in identities.iter_mut() {
-            if runtime::identity::import_legacy_compat(&internal, ident) {
-                changed = true;
-            }
-        }
-        let legacy_records = runtime::download_records::load(&internal).unwrap_or_default();
-        if runtime::identity::migrate_download_records(&mut identities, &legacy_records) {
-            changed = true;
-        }
-        if changed {
-            if let Err(e) = runtime::identity::save(&internal, &identities) {
+        let identities = match runtime::identity::reconcile_local_and_save(
+            &internal, &catalog, &files, &hints,
+        ) {
+            Ok((identities, Some(e))) => {
                 tracing::warn!(error = %e.message, "身份账没写进去（不影响读取）");
+                identities
             }
-        }
+            Ok((identities, None)) => identities,
+            Err(e) => {
+                tracing::warn!(error = %e.message, "身份账没读出来（不影响读取）");
+                Vec::new()
+            }
+        };
+        let legacy_records = runtime::download_records::load(&internal).unwrap_or_default();
         let records_by_path = latest_records_by_path(&legacy_records);
         Ok(files
             .into_iter()

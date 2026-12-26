@@ -1536,6 +1536,35 @@ pub fn reconcile_local_files(
     store.len() != before || serde_json::to_string(store).unwrap_or_default() != before_json
 }
 
+/// 本地列表的对账落盘（持统一写锁）：加载 → 对账 / 兼容快照导入 / 旧流水迁移 → 按需保存。
+///
+/// 保存失败不丢内存结果：返回 `(对账后的身份, Some(保存错误))`，由调用方照旧警告、不挡列表读取。
+pub fn reconcile_local_and_save(
+    root: &Path,
+    catalog: &Catalog,
+    files: &[crate::runtime::local::LocalFile],
+    hints: &std::collections::HashMap<String, String>,
+) -> Result<(Vec<PresetIdentity>, Option<AppError>), AppError> {
+    let _guard = write_lock();
+    let mut identities = load(root)?;
+    let mut changed = reconcile_local_files(&mut identities, catalog, files, hints, now_unix());
+    for ident in identities.iter_mut() {
+        if import_legacy_compat(root, ident) {
+            changed = true;
+        }
+    }
+    let legacy_records = crate::runtime::download_records::load(root).unwrap_or_default();
+    if migrate_download_records(&mut identities, &legacy_records) {
+        changed = true;
+    }
+    let save_error = if changed {
+        save(root, &identities).err()
+    } else {
+        None
+    };
+    Ok((identities, save_error))
+}
+
 /// 批量对账并落盘（给列表外调用点用；列表接口自己拿已加载的 store 批处理）。
 pub fn reconcile_and_save(
     root: &Path,

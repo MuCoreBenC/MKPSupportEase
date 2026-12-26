@@ -1496,20 +1496,20 @@
  *   .renameInput   只装**主名**：无边框透明底，吃掉剩下的宽度
  *   .renameExt     后缀（含点，如 `.toml`）—— 灰色、点不动、贴行尾
  *
- * 外壳高 34px 与原输入一致；等宽是为了让空格一眼看清（后缀那枚跟主名同一副字体，
- * 拼起来与真实文件名逐字对齐）。
+ * 字号与框高一起放大（输入 15px / 壳高 44px）：只放字、不抬框会显得局促。
+ * 等宽是为了让空格一眼看清（后缀那枚跟主名同一副字体，拼起来与真实文件名逐字对齐）。
  */
 .renameForm {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .renameField {
   display: flex;
   align-items: center;
-  height: 34px;
-  padding: 0 14px;
+  height: 44px;
+  padding: 0 18px;
   border: 1px solid transparent;
   border-radius: 999px;
   background: var(--surface-sunken);
@@ -1526,8 +1526,8 @@
   padding: 0;
   border: 0;
   background: transparent;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: var(--fs-label);
+  font-family: var(--font-code);
+  font-size: 15px;
   /* 改名框里敲的就是新文件名（主文字）—— 同 .archName，原 `var(--text)` 是不存在的变量 */
   color: var(--text-1);
 }
@@ -1539,12 +1539,16 @@
 /* 行尾那枚后缀：不是输入的一部分，只是把"它还在、且不能改"摆出来 */
 .renameExt {
   flex-shrink: 0;
-  padding-left: 4px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: var(--fs-label);
-  color: var(--text-3);
+  padding-left: 6px;
+  font-family: var(--font-code);
+  font-size: 15px;
+  color: var(--text-2);
   user-select: none;
   -webkit-user-select: none;
+}
+
+.renameForm .editErr {
+  font-size: 12px;
 }
 
 .rebindForm {
@@ -1653,14 +1657,14 @@
  */
 .renameReset {
   margin-right: auto;
-  height: 32px;
-  padding: 0 14px;
+  height: 36px;
+  padding: 0 16px;
   border: 1px solid transparent;
   border-radius: 999px;
   background: transparent;
   color: var(--text-2);
   font: inherit;
-  font-size: var(--fs-label);
+  font-size: 13px;
   cursor: pointer;
 }
 
@@ -1716,6 +1720,13 @@
 
 .editPrimary:hover {
   filter: brightness(1.05);
+}
+
+/* 重命名框底栏那两颗：跟放大后的输入框同一档体量 */
+.renameAction {
+  height: 36px;
+  padding: 0 20px;
+  font-size: 13px;
 }
 
 /*
