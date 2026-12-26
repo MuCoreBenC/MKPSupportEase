@@ -17,7 +17,7 @@ import { xyHitLabel, zHitLabel, Z_SPOT } from './calibAxes'
 import { LADDER } from './plateLadder'
 import { HOTSPOTS as Z_ONCE_SPOTS, VIEW_BOX as Z_ONCE_VIEW_BOX } from '../../calib/ease2-zoffset.generated'
 import { HOTSPOTS as XY_ONCE_SPOTS, VIEW_BOX as XY_ONCE_VIEW_BOX } from '../../calib/ease1-precise.generated'
-import { VIEW_BOX as Z_NEW_VIEW_BOX } from '../../calib/zoffset-calibration.generated'
+import { VIEW_BOX as Z_NEW_VIEW_BOX } from '../../calib/zoffset-calibration-v2.generated'
 import { VIEW_BOX as XY_NEW_VIEW_BOX } from '../../calib/precise-calibration.generated'
 import type { PlateModel } from './CalibPlate'
 

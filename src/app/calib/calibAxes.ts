@@ -6,7 +6,7 @@
 
 import { LADDER } from './plateLadder'
 import { t, type StringKey } from '../../i18n'
-import { HOTSPOTS as Z_HOTSPOTS } from '../../calib/zoffset-calibration.generated'
+import { HOTSPOTS as Z_HOTSPOTS } from '../../calib/zoffset-calibration-v2.generated'
 
 /**
  * 三轴校准里那些与「长什么样」无关的东西：轴的类型、板上刻度的查表、文案。

@@ -133,7 +133,8 @@ export function appFamilyOf(model: string): AppFamily {
 }
 
 export function appPaletteOf(model: string, dark: boolean): ThemeOptions {
-  if (model.toLowerCase().includes('ease2')) {
+  const m = model.toLowerCase()
+  if (m.includes('ease2') || m.includes('zoffset-calibration-v2')) {
     return { ...(dark ? EASE2_Z_DARK : EASE2_Z_LIGHT) }
   }
   const fam = appFamilyOf(model)

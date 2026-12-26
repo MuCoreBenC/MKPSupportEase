@@ -5,7 +5,7 @@
 
 import type { CSSProperties } from 'react'
 import * as precise from '../../calib/precise-calibration.generated'
-import * as zoffset from '../../calib/zoffset-calibration.generated'
+import * as zoffset from '../../calib/zoffset-calibration-v2.generated'
 import * as ease2Zoffset from '../../calib/ease2-zoffset.generated'
 import * as ease1Precise from '../../calib/ease1-precise.generated'
 import s from './CalibPlate.module.css'
