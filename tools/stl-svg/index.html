@@ -19,6 +19,8 @@
       <span id="stat" class="stat">把 .stl 或 .obj 拖到页面任意位置</span>
       <span id="warn" class="warn" hidden></span>
       <span class="grow"></span>
+      <button id="undoBtn" type="button" class="btn ghost" title="撤销一步（Ctrl+Z）" disabled>撤销</button>
+      <button id="redoBtn" type="button" class="btn ghost" title="重做一步（Ctrl+Shift+Z / Ctrl+Y）" disabled>重做</button>
       <button id="saveState" type="button" class="btn">保存</button>
       <button id="writeBack" type="button" class="btn primary">写回项目</button>
       <button id="exportZip" type="button" class="btn">导出 ZIP</button>
@@ -59,6 +61,23 @@
     </main>
 
     <div id="drop" class="drop" hidden>松手即转换</div>
+
+    <!-- 保存改动清单模态框 -->
+    <div id="saveModal" class="modal" hidden>
+      <div class="modalCard" role="dialog" aria-modal="true" aria-labelledby="saveModalTitle">
+        <div class="modalHead">
+          <b id="saveModalTitle">已保存 · 本次改动</b>
+          <button id="saveModalClose" type="button" class="btn tiny ghost" aria-label="关闭">✕</button>
+        </div>
+        <p id="saveModalSummary" class="modalSummary"></p>
+        <div id="saveModalList" class="modalList"></div>
+        <div class="modalFoot">
+          <button id="saveModalCopy" type="button" class="btn tiny">复制到剪贴板</button>
+          <button id="saveModalJson" type="button" class="btn tiny">导出 JSON</button>
+          <button id="saveModalOk" type="button" class="btn tiny primary">完成</button>
+        </div>
+      </div>
+    </div>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>

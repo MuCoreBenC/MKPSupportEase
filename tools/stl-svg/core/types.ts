@@ -188,6 +188,8 @@ export interface ShapePatch {
   hidden?: boolean
   value?: number
   label?: string
+  axis?: string
+  calibrated?: boolean
 }
 
 /** 一个连通体转出来的图形 */
@@ -210,6 +212,10 @@ export interface Shape {
   value?: number
   label?: string
   index?: number
+  /** 热区归属轴（'x' / 'y' / 'z'），一次性 XY 板按轴分组归约时用 */
+  axis?: string
+  /** 来自规格的定标热区：刻度值/标签是算好的，renumber 不得覆盖 */
+  calibrated?: boolean
   hidden?: boolean
   locked?: boolean
 }

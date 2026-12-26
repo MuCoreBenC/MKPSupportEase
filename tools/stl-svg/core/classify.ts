@@ -37,8 +37,9 @@ const fmt = (v: number, decimals: number) => {
 /** pad 按 x（或 y）排序，依次给 value / label / index */
 export function renumber(shapes: Shape[], group: GroupOptions): void {
   const axis = group.order === 'x' ? 0 : 1
+  // 规格定标的板（一次性 Z/XY 等）自带 value/label/index/axis，不能被公式重编号覆盖
   const pads = shapes
-    .filter((s) => s.role === 'pad')
+    .filter((s) => s.role === 'pad' && !s.calibrated)
     .sort((a, b) => a.bbox[axis] - b.bbox[axis] || a.bbox[1 - axis] - b.bbox[1 - axis])
   pads.forEach((s, i) => {
     const value = Number((group.valueFrom + group.valueStep * i).toFixed(6))
@@ -46,9 +47,9 @@ export function renumber(shapes: Shape[], group: GroupOptions): void {
     s.value = value
     s.label = fmt(value, group.valueDecimals)
   })
-  // 非 pad 不带刻度值，避免导出物里出现过期的旧值
+  // 非 pad 不带刻度值，避免导出物里出现过期的旧值（定标热区除外）
   for (const s of shapes) {
-    if (s.role !== 'pad') {
+    if (s.role !== 'pad' && !s.calibrated) {
       delete s.value
       delete s.label
       delete s.index
@@ -92,6 +93,8 @@ export function applyShapePatches(shapes: Shape[], patches: ShapePatch[] | undef
     if (p.hidden !== undefined) s.hidden = p.hidden
     if (p.value !== undefined) s.value = p.value
     if (p.label !== undefined) s.label = p.label
+    if (p.axis !== undefined) s.axis = p.axis
+    if (p.calibrated) s.calibrated = true
   }
   return shapes
 }

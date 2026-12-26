@@ -45,8 +45,8 @@ export interface Artifact {
   fontWeight: number
   paths: ArtifactPath[]
   texts: ArtifactText[]
-  /** 只用来回填 index，其余字段导出时会重算 */
-  hotspots: { id: string; index?: number }[]
+  /** 回填 index / axis / 定标标记，其余字段导出时会重算 */
+  hotspots: { id: string; index?: number; axis?: string; value?: number; label?: string }[]
   hitGrow: number
   hitShape: 'path' | 'rect'
   selectMode: 'single' | 'multi'
@@ -294,10 +294,17 @@ export function adopt(ts: string, configText: string | null): Adopted {
   }
   // 角色与刻度值以产物为真相；config.json 里的补丁只用来补一件产物里没有的事：
   // 「这个图形的角色是手工定的」（locked），不然写回 config.json 会把它悄悄丢掉
-  const idx = new Map(
-    art.hotspots.filter((h) => h.index !== undefined).map((h) => [h.id, h.index as number]),
-  )
-  const shapes = art.paths.map((p) => shapeOf(p, idx.get(p.id)))
+  const spotBy = new Map(art.hotspots.map((h) => [h.id, h]))
+  const shapes = art.paths.map((p) => {
+    const s = shapeOf(p, spotBy.get(p.id)?.index)
+    const spot = spotBy.get(p.id)
+    if (spot) {
+      // 定标热区带 value/label/index：标为 calibrated，防止后续 renumber 把定值冲掉
+      if (spot.value !== undefined || spot.label !== undefined) s.calibrated = true
+      if (spot.axis) s.axis = spot.axis
+    }
+    return s
+  })
   applyShapePatches(shapes, cfg.shapes)
   const texts = art.texts.map((t) => runOf(t, cfg.text))
   if (texts.length > 0) {

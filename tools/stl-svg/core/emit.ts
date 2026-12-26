@@ -138,6 +138,7 @@ export interface Hotspot {
   value?: number
   label?: string
   index?: number
+  axis?: string
   bbox: [number, number, number, number]
   center: [number, number]
 }
@@ -152,6 +153,7 @@ export const hotspotsOf = (doc: Doc, cfg: Config): Hotspot[] => [
       ...(s.value === undefined ? {} : { value: s.value }),
       ...(s.label ? { label: s.label } : {}),
       ...(s.index === undefined ? {} : { index: s.index }),
+      ...(s.axis === undefined ? {} : { axis: s.axis }),
       bbox: s.bbox,
       center: [
         Number(((s.bbox[0] + s.bbox[2]) / 2).toFixed(3)),
@@ -329,6 +331,8 @@ export const shapePatches = (doc: Doc): ShapePatch[] =>
       ...(s.hidden ? { hidden: true } : {}),
       ...(s.value === undefined ? {} : { value: s.value }),
       ...(s.label === undefined ? {} : { label: s.label }),
+      ...(s.axis === undefined ? {} : { axis: s.axis }),
+      ...(s.calibrated ? { calibrated: true } : {}),
     }))
 
 export const emitConfig = (cfg: Config, doc?: Doc) =>

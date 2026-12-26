@@ -20,6 +20,7 @@ import type { Config, Doc, Palettes, Role, Shape, TextRun } from './core/types.t
 import type { Req, Res } from './worker.ts'
 import { createDropdown } from './dropdown.ts'
 import { appPaletteOf } from './appPalette.ts'
+import { History, applyState, capture } from './history.ts'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const el = {
@@ -38,6 +39,16 @@ const el = {
   drop: $('drop'),
   zoomFit: $('zoomFit'),
   clearSel: $('clearSel'),
+  undoBtn: $<HTMLButtonElement>('undoBtn'),
+  redoBtn: $<HTMLButtonElement>('redoBtn'),
+  saveModal: $('saveModal'),
+  saveModalTitle: $('saveModalTitle'),
+  saveModalSummary: $('saveModalSummary'),
+  saveModalList: $('saveModalList'),
+  saveModalClose: $('saveModalClose'),
+  saveModalCopy: $('saveModalCopy'),
+  saveModalJson: $('saveModalJson'),
+  saveModalOk: $('saveModalOk'),
   exportSvg: $('exportSvg'),
   saveState: $('saveState'),
   exportZip: $('exportZip'),
@@ -237,12 +248,27 @@ function thin(cfg: Config) {
   if (cfg.shapes?.length) out.shapes = cfg.shapes
   return out
 }
+const history = new History()
+let historyMuted = false
+let pendingHistoryReset = false
+
+/** 撤销/重做按钮的可用态 */
+function syncHistoryButtons() {
+  el.undoBtn.disabled = !history.canUndo()
+  el.redoBtn.disabled = !history.canRedo()
+}
+
 /** 存的是「参数 + 手工改动」：角色、隐藏、刻度值、文案都一起进去，刷新即回到现在这个样子 */
-const save = () => {
+const save = (coalesceKey = '') => {
   try {
     const full: Config = st.doc
       ? { ...st.cfg, texts: textPatches(st.doc), shapes: shapePatches(st.doc) }
       : st.cfg
+    // 让后续重算能按当前手工改动复原（撤销/重做切几何参数时不能丢角色/文案）
+    if (st.doc) {
+      st.cfg.texts = full.texts
+      st.cfg.shapes = full.shapes
+    }
     if (st.model) {
       localStorage.setItem(`${K_CFG}.${st.model}`, JSON.stringify(thin(full)))
       // 打包时用的是缓存里的 cfg，这里同步一下，免得导出的是载入那一刻的旧参数
@@ -259,6 +285,10 @@ const save = () => {
     localStorage.setItem(K_CFG, JSON.stringify(thin(pref)))
   } catch {
     /* 无痕模式：忽略 */
+  }
+  if (!historyMuted) {
+    history.push(capture(st.cfg, st.pal, st.doc), coalesceKey)
+    syncHistoryButtons()
   }
 }
 
@@ -278,14 +308,18 @@ const st = {
   hover: null as string | null,
   zoom: 1,
   pan: { x: 0, y: 0 },
-  /** 套预设 / 恢复默认前的整份配置与各套改动，只留一档 —— 够回退「刚才那一下」 */
-  undo: null as { cfg: Config; pal: Palettes } | null,
   /** 各套配色的手工改动 */
   pal: loadPal(),
   /** 本次会话载入过的模型：一键导出 ZIP 会把它们一起打包，每个占一个子目录 */
   models: new Map<string, { buf: ArrayBuffer; cfg: Config }>(),
   /** 待显示的一句话：转换完成后接在耗时读数后面，免得被瞬间盖掉 */
   hint: '',
+}
+
+/** 载入新板后把当前状态定为历史基线（之前的操作不参与撤销） */
+function resetHistory() {
+  history.reset(capture(st.cfg, st.pal, st.doc))
+  syncHistoryButtons()
 }
 
 /* ---------- 顶部/列表里的下拉（自定义，替代原生 <select>） ---------- */
@@ -369,6 +403,10 @@ worker.onmessage = (e: MessageEvent<Res>) => {
   applyShapePatches(st.doc.shapes, st.cfg.shapes)
   renumber(st.doc.shapes, st.cfg.group)
   restoreSelection(st.doc)
+  if (pendingHistoryReset) {
+    pendingHistoryReset = false
+    resetHistory()
+  }
   paint()
 }
 
@@ -383,6 +421,7 @@ async function loadFile(file: File) {
   const had = localStorage.getItem(`${K_CFG}.${st.model}`) !== null
   st.cfg = load(st.model)
   st.cfg.palette ??= DEF_PAL
+  pendingHistoryReset = true
   st.sel.clear() // 换模型重新按主软件默认选中中间
   st.models.set(st.model, { buf: st.buf, cfg: st.cfg })
   const packed = st.models.size > 1 ? ` · 本次已载入 ${st.models.size} 个模型，一键导出会一起打包` : ''
@@ -452,7 +491,8 @@ async function openLive(model: string) {
     st.cfg.palette = softActive
     st.cfg.theme = palTheme(softActive, model)
     restoreSelection(got.doc)
-    st.undo = null
+    pendingHistoryReset = false
+    resetHistory()
     st.hint = `从产物打开${got.notes.length ? ` · ${got.notes.join(' · ')}` : ''}`
     el.warn.hidden = true
     buildPanel()
@@ -837,6 +877,7 @@ function paint() {
   paintRows()
   paintStat()
   paintReadout()
+  syncColorContext()
 }
 
 function paintReadout() {
@@ -1064,6 +1105,29 @@ el.clearSel.addEventListener('click', () => {
 })
 
 window.addEventListener('keydown', (e) => {
+  // 撤销/重做：输入框里也照常生效（编辑文案后 Ctrl+Z 回退这一步）
+  if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+    const k = e.key.toLowerCase()
+    if (k === 'z' || k === 'y') {
+      if (k === 'y' || (k === 'z' && e.shiftKey)) {
+        if (history.canRedo()) {
+          e.preventDefault()
+          doRedo()
+        }
+      } else if (history.canUndo()) {
+        e.preventDefault()
+        doUndo()
+      }
+      return
+    }
+  }
+  if (!el.saveModal.hidden) {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      closeSaveModal()
+    }
+    return
+  }
   const typing = e.target instanceof HTMLElement && /^(input|select|textarea)$/i.test(e.target.tagName)
   if (typing || !st.doc) return
   if (e.key === 'Escape') {
@@ -1161,7 +1225,7 @@ function numField(
     range.value = String(next)
     syncRange(range)
     num.value = String(next)
-    save()
+    save(`num:${group}.${key}`)
     after()
   }
   range.addEventListener('input', () => push(Number(range.value)))
@@ -1212,6 +1276,49 @@ function joinHex(rgb: string, a: number): string {
   )
 }
 
+/** 每个色槽对应板上的哪一块 —— 悬停/选中时高亮相关色槽，消除「背景到底是什么」的困惑 */
+const COLOR_HINT: Record<string, string> = {
+  bg: '背景 = 整块板之外的画布底色（不是板子本身）',
+  plateFill: '底板填充 = 板子主体那一大块面的颜色',
+  plateStroke: '底板描边 = 板子外轮廓的边线（描边宽为 0 时不显示）',
+  padFill: '刻度块填充 = Z 板上一个个可点小格 / 格子的颜色',
+  padStroke: '刻度块描边 = 小格子的边线',
+  markFill: '细线填充 = XY 板上一条条校准线的颜色',
+  markStroke: '细线描边 = 校准线的边线',
+  glyphFill: '刻字填充 = 板上数字与说明文字的颜色',
+  glyphStroke: '刻字描边 = 文字的边线',
+  selFill: '选中填充 = 点中某个小格/线之后它变成的颜色',
+  selStroke: '选中描边 = 选中项的边线',
+}
+
+/** 按角色挑出这个图形受哪些色槽影响 */
+const colorKeysOf = (role: Role): string[] => {
+  if (role === 'pad') return ['padFill', 'padStroke', 'selFill', 'selStroke']
+  if (role === 'mark') return ['markFill', 'markStroke', 'selFill', 'selStroke']
+  if (role === 'glyph') return ['glyphFill', 'glyphStroke']
+  return ['plateFill', 'plateStroke', 'selFill', 'selStroke']
+}
+
+/** 让配色区高亮当前选中图形所用的色槽，并显示一句可读说明 */
+function syncColorContext() {
+  const selected = [...st.sel].map((id) => shapeOf(id)).filter(Boolean) as Shape[]
+  const roles = new Set(selected.map((s) => s.role))
+  const keys = new Set<string>()
+  for (const r of roles) for (const k of colorKeysOf(r)) keys.add(k)
+  for (const row of el.panel.querySelectorAll<HTMLElement>('.field.color')) {
+    row.dataset.context = keys.has(row.dataset.colorKey ?? '') ? 'on' : ''
+  }
+  const ctx = el.panel.querySelector<HTMLElement>('#paletteContext')
+  if (ctx) {
+    if (selected.length === 0) {
+      ctx.textContent = '先在左侧列表或画布选中一个图形，这里会标出它对应的颜色项。'
+    } else {
+      const names = [...roles].map((r) => ROLE_CN[r] ?? r).join(' / ')
+      ctx.textContent = `当前选中 ${selected.length} 项（${names}）· 已高亮它对应的颜色项；「背景」是板外底色，改板面请调「底板填充」。`
+    }
+  }
+}
+
 /**
  * 一行 = 取色器 + 透明度滑杆 + 文本框。
  * 必须自己拼 alpha：<input type=color> 规范上只吃 #RRGGBB，之前直接把第 8、9 位截掉，
@@ -1220,6 +1327,8 @@ function joinHex(rgb: string, a: number): string {
 function colorField(parent: HTMLElement, label: string, key: string, off?: () => boolean) {
   const wrap = document.createElement('label')
   wrap.className = 'field color'
+  wrap.dataset.colorKey = key
+  wrap.title = COLOR_HINT[key] ?? label
   wrap.innerHTML = `<span>${label}</span>`
   const theme = st.cfg.theme as unknown as Record<string, string | number>
   const raw = String(theme[key])
@@ -1271,7 +1380,7 @@ function colorField(parent: HTMLElement, label: string, key: string, off?: () =>
     // 手写的 rgba()/transparent 不去猜它的 alpha，滑杆停用比给个假读数好
     alpha.disabled = dead || p === null
     writeThrough()
-    save()
+    save(`color:${st.cfg.palette ?? DEF_PAL}.${key}`)
     applyTheme()
   }
 
@@ -1301,27 +1410,44 @@ const debounce = (fn: () => void, ms: number) => {
 }
 const recomputeSoon = debounce(recompute, 120)
 
-/**
- * 覆盖式操作（套预设 / 恢复默认）之前留一份。
- * 这两个按钮会连同手调的每个颜色一起重建配置并立刻落盘，没有快照就是一击清空。
- */
+/** 覆盖式操作（恢复默认 / 导入配置）给一句说明，真正的回退交给撤销栈 */
 function snapshot(what: string) {
-  st.undo = { cfg: structuredClone(st.cfg), pal: structuredClone(st.pal) }
-  el.perf.textContent = `${what} · 手调的配色已被覆盖，点「撤销」可退回`
+  el.perf.textContent = `${what} · 点「撤销」可退回`
 }
 
-function undoLast() {
-  if (!st.undo) return
-  st.cfg = st.undo.cfg
-  st.pal = st.undo.pal
-  st.undo = null
-  save() // 撤销也要落盘，否则刷新后又回到被覆盖的那份
+/** 还原一份历史快照：几何参数变了要重算，否则直接重绘 */
+function restoreFromHistory(state: ReturnType<typeof capture>) {
+  const geomChanged =
+    JSON.stringify(st.cfg.geom) !== JSON.stringify(state.cfg.geom) ||
+    JSON.stringify(st.cfg.group) !== JSON.stringify(state.cfg.group)
+  historyMuted = true
+  applyState(state, st)
   savePal()
+  save() // 还原也要落盘，免得刷新后回到撤销前的状态
+  historyMuted = false
   buildPanel()
   applyTheme()
-  recompute() // 「恢复默认参数」可能改过几何，撤销得跟着重算
-  el.perf.textContent = '已撤销，回到上一份配置'
+  if (geomChanged && st.source === 'model') recompute()
+  else paint()
+  syncHistoryButtons()
 }
+
+function doUndo() {
+  const state = history.undo()
+  if (!state) return
+  restoreFromHistory(state)
+  el.perf.textContent = `已撤销 · 还可撤销 ${history.pastCount()} 步`
+}
+
+function doRedo() {
+  const state = history.redo()
+  if (!state) return
+  restoreFromHistory(state)
+  el.perf.textContent = `已重做 · 还可重做 ${history.futureCount()} 步`
+}
+
+el.undoBtn.addEventListener('click', doUndo)
+el.redoBtn.addEventListener('click', doRedo)
 
 /** 切到某一套：各套的改动各存各的，所以切换是无损的，不用快照 */
 function useP(name: string) {
@@ -1535,7 +1661,7 @@ function buildPanel() {
     grow.value = String(st.cfg.hit.hitGrow)
     syncRange(grow)
     growNum.value = String(st.cfg.hit.hitGrow)
-    save()
+    save('hit:hitGrow')
     paint()
   }
   grow.addEventListener('input', () => pushGrow(Number(grow.value)))
@@ -1582,15 +1708,12 @@ function buildPanel() {
     useP(isKnownPalette(active) ? active : DEF_PAL)
   }).title = '只清掉当前这一套的手工改动，其它套不受影响'
 
-  const undoBtn = document.createElement('button')
-  undoBtn.type = 'button'
-  undoBtn.className = 'btn tiny'
-  undoBtn.textContent = '撤销'
-  undoBtn.title = '退回「恢复这一套 / 恢复默认参数 / 导入配置」之前的那份'
-  undoBtn.disabled = st.undo === null
-  undoBtn.addEventListener('click', undoLast)
-  presets.append(undoBtn)
   theme.append(presets)
+
+  const ctx = document.createElement('p')
+  ctx.id = 'paletteContext'
+  ctx.className = 'paletteContext'
+  theme.append(ctx)
 
   const COLORS: [string, string][] = [
     ['背景', 'bg'],
@@ -1693,13 +1816,76 @@ const guard = (fn: (doc: Doc) => void) => () => {
   fn(st.doc)
 }
 
+/* ---------- 保存改动清单模态框 ---------- */
+
+/** 供导出 JSON / 剪贴板使用的结构化改动报告 */
+function changeReport() {
+  const changes = history.changes()
+  return {
+    model: st.model || '(未命名)',
+    source: st.source,
+    palette: st.cfg.palette ?? DEF_PAL,
+    savedAt: new Date().toISOString(),
+    changeCount: changes.length,
+    changes,
+  }
+}
+
+function closeSaveModal() {
+  el.saveModal.hidden = true
+}
+
 el.saveState.addEventListener('click', () => {
   save()
-  const n = st.doc ? shapePatches(st.doc).length : 0
-  const t = st.doc ? textPatches(st.doc).length : 0
-  el.perf.textContent =
-    `已存进浏览器本机（不是文件）· 参数 + ${n} 处图形改动${t ? ` + ${t} 段文案` : ''}` +
-    ' · 刷新后自动恢复；要拿文件点上面「配置」'
+  const report = changeReport()
+  el.saveModalTitle.textContent = `已保存 · 本次改动 ${report.changeCount} 项`
+  el.saveModalSummary.textContent = report.changeCount
+    ? `板「${report.model}」相对打开时的净改动如下，可导出 JSON 或复制发给我核对；已存进浏览器本机，刷新自动恢复。`
+    : `板「${report.model}」相对打开时没有改动，当前状态已存进浏览器本机。`
+  el.saveModalList.textContent = ''
+  if (report.changeCount === 0) {
+    const empty = document.createElement('p')
+    empty.className = 'modalEmpty'
+    empty.textContent = '还没有改动任何角色、刻度值、文案、配色或参数。'
+    el.saveModalList.append(empty)
+  } else {
+    for (const c of report.changes) {
+      const row = document.createElement('div')
+      row.className = 'modalRow'
+      row.innerHTML =
+        `<span class="mScope">${escHtml(c.scope)}</span>` +
+        `<span class="mText">${escHtml(c.text)}</span>`
+      el.saveModalList.append(row)
+    }
+  }
+  el.saveModal.hidden = false
+  el.perf.textContent = `已保存 · 改动 ${report.changeCount} 项（详见改动清单）`
+})
+
+const escHtml = (s: string) =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+el.saveModalClose.addEventListener('click', closeSaveModal)
+el.saveModalOk.addEventListener('click', closeSaveModal)
+el.saveModal.addEventListener('click', (e) => {
+  if (e.target === el.saveModal) closeSaveModal()
+})
+
+el.saveModalCopy.addEventListener('click', () => {
+  const text = JSON.stringify(changeReport(), null, 2)
+  const done = () => {
+    el.saveModalCopy.textContent = '已复制 ✓'
+    window.setTimeout(() => {
+      el.saveModalCopy.textContent = '复制到剪贴板'
+    }, 1500)
+  }
+  navigator.clipboard?.writeText(text).then(done).catch(() => {
+    download(`${st.model || 'stl-svg'}.changes.json`, text)
+  })
+})
+
+el.saveModalJson.addEventListener('click', () => {
+  download(`${st.model || 'stl-svg'}.changes.json`, JSON.stringify(changeReport(), null, 2))
 })
 
 /**
@@ -1907,6 +2093,7 @@ el.importCfg.addEventListener('change', async () => {
 
 st.cfg.palette ??= DEF_PAL
 st.cfg.theme = palTheme(st.cfg.palette, '')
+resetHistory()
 void fillLive()
 buildPanel()
 applyTheme()
