@@ -38,7 +38,7 @@ const jobs = [
     spec: join(ROOT, 'scripts/calib/ease1-precise.spec.json'),
     out: join(ROOT, 'src/calib/ease1-precise.generated.ts'),
     hitRole: 'mark',
-    cellMode: 'lines',
+    cellMode: 'xy-comb',
   },
 ]
 
@@ -158,21 +158,94 @@ function teethFromComb(comb, spec) {
   return out
 }
 
-/** 展开 spec 的 lines 热区阵列（XY 板，坐标还是 STL 原始 mm） */
-function lineHotspots(spec) {
+/**
+ * 从 XY 板 s36 / s37 的真实 E 形梳齿轮廓切出 11 横 + 9 竖共 20 条可点线：
+ * 竖梁 / 底梁（连接线）与 s38 底板仍为不可点的 plate，只把齿裁成 mark。
+ * 每条齿的 delta 按中心坐标匹配 spec 的 lines 标定值。
+ */
+function linesFromXYComb(doc, spec, minX, maxY) {
+  const s36 = doc.shapes.find((s) => s.id === 's36')
+  const s37 = doc.shapes.find((s) => s.id === 's37')
+  const specs = (spec.hotspotGroups ?? []).filter((g) => g.kind === 'lines')
   const out = []
-  for (const g of spec.hotspotGroups ?? []) {
+  const fmt = (v) => (v > 0 ? `+${v.toFixed(1)}` : v.toFixed(1))
+
+  const matchSpec = (g, center, axis) => {
+    let best = null
+    let bestD = Infinity
     for (let i = 0; i < g.count; i += 1) {
-      const pos = g.start + g.step * i
-      const end = g.ends[i]
-      const fixed = Array.isArray(g.fixed) ? g.fixed[i] : g.fixed
-      const value = g.deltas[i]
-      const hw = g.thickness / 2
-      const label = `${g.axis.toUpperCase()} ${value > 0 ? '+' : ''}${value.toFixed(1)}`
-      const bbox = g.horizontal
-        ? [fixed, pos - hw, end, pos + hw]
-        : [pos - hw, fixed, pos + hw, end]
-      out.push({ id: `${g.prefix}${i}`, role: g.role ?? 'mark', axis: g.axis, value, label, bbox })
+      const stlPos = g.start + g.step * i
+      const svgPos = axis === 'y' ? maxY - stlPos : stlPos - minX
+      const d = Math.abs(svgPos - center)
+      if (d < bestD) {
+        bestD = d
+        best = { id: `${g.prefix}${i}`, value: g.deltas[i], label: `${g.axis.toUpperCase()} ${fmt(g.deltas[i])}`, axis: g.axis }
+      }
+    }
+    return bestD < 0.6 ? best : null
+  }
+
+  // s36：竖梁右侧 x=10.54，横齿从 10.54 伸到各自末端；在 x=12 扫出 11 条齿的 y 区间
+  if (s36) {
+    const loop = s36.loops[0]
+    const barRight = 10.54
+    const yIv = intervalsAt(loop, 12, 'y').filter(([a, b]) => b - a > 1)
+    const g = specs.find((x) => x.horizontal)
+    if (g) {
+      yIv.forEach(([ya, yb], i) => {
+        const pts = clipRect(loop, barRight, ya, s36.bbox[2] + 0.5, yb)
+        if (pts.length < 3) return
+        const xs = pts.map((p) => p[0])
+        const ys = pts.map((p) => p[1])
+        const bbox = [round(Math.min(...xs)), round(Math.min(...ys)), round(Math.max(...xs)), round(Math.max(...ys))]
+        const m = matchSpec(g, (bbox[1] + bbox[3]) / 2, 'y')
+        if (!m) return
+        out.push({
+          ...m,
+          role: 'mark',
+          loops: [pts],
+          bbox,
+          w: round(bbox[2] - bbox[0]),
+          h: round(bbox[3] - bbox[1]),
+          area: round(shoelace(pts)),
+          z: s36.z,
+          points: pts.length,
+          locked: true,
+          calibrated: true,
+        })
+      })
+    }
+  }
+
+  // s37：底梁上沿 y=48，竖齿从各自顶端伸到 48；在 y=44 扫出 9 条齿的 x 区间
+  if (s37) {
+    const loop = s37.loops[0]
+    const barTop = 48
+    const xIv = intervalsAt(loop, 44, 'x').filter(([a, b]) => b - a > 1)
+    const g = specs.find((x) => !x.horizontal)
+    if (g) {
+      xIv.forEach(([xa, xb], i) => {
+        const pts = clipRect(loop, xa, s37.bbox[1] - 0.5, xb, barTop)
+        if (pts.length < 3) return
+        const xs = pts.map((p) => p[0])
+        const ys = pts.map((p) => p[1])
+        const bbox = [round(Math.min(...xs)), round(Math.min(...ys)), round(Math.max(...xs)), round(Math.max(...ys))]
+        const m = matchSpec(g, (bbox[0] + bbox[2]) / 2, 'x')
+        if (!m) return
+        out.push({
+          ...m,
+          role: 'mark',
+          loops: [pts],
+          bbox,
+          w: round(bbox[2] - bbox[0]),
+          h: round(bbox[3] - bbox[1]),
+          area: round(shoelace(pts)),
+          z: s37.z,
+          points: pts.length,
+          locked: true,
+          calibrated: true,
+        })
+      })
     }
   }
   return out
@@ -216,37 +289,13 @@ for (const j of jobs) {
     const firstGlyph = doc.shapes.findIndex((s) => s.role === 'glyph')
     doc.shapes.splice(firstGlyph < 0 ? doc.shapes.length : firstGlyph, 0, ...cells)
   } else {
-    hotspots = lineHotspots(spec)
-      .map((h) => {
-        const x0 = round(h.bbox[0] - minX)
-        const x1 = round(h.bbox[2] - minX)
-        const y0 = round(maxY - h.bbox[3])
-        const y1 = round(maxY - h.bbox[1])
-        return { ...h, svgBbox: [x0, y0, x1, y1] }
-      })
-      .sort((a, b) => a.svgBbox[1] - b.svgBbox[1] || a.svgBbox[0] - b.svgBbox[0])
-      .map((h, i) => ({ ...h, index: i }))
-    for (const h of hotspots) {
-      const [x0, y0, x1, y1] = h.svgBbox
-      doc.shapes.push({
-        id: h.id,
-        role: h.role,
-        loops: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]],
-        open: false,
-        bbox: [x0, y0, x1, y1],
-        w: round(x1 - x0),
-        h: round(y1 - y0),
-        area: round((x1 - x0) * (y1 - y0)),
-        z: 0,
-        points: 4,
-        value: h.value,
-        label: h.label,
-        index: h.index,
-        axis: h.axis,
-        locked: true,
-        calibrated: true,
-      })
-    }
+    // 从 s36 / s37 真实梳齿轮廓裁出 20 条可点线，竖梁/底梁与底板保持不可点
+    const cells = linesFromXYComb(doc, spec, minX, maxY)
+    cells.sort((a, b) => a.bbox[1] - b.bbox[1] || a.bbox[0] - b.bbox[0])
+    cells.forEach((c, i) => { c.index = i })
+    hotspots = cells
+    const firstGlyph = doc.shapes.findIndex((s) => s.role === 'glyph')
+    doc.shapes.splice(firstGlyph < 0 ? doc.shapes.length : firstGlyph, 0, ...cells)
   }
 
   const themes = {

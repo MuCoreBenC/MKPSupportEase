@@ -1073,6 +1073,9 @@ el.canvas.addEventListener('click', (e) => {
   const t = e.target as HTMLElement
   const id = t.dataset?.id
   if (!id) return
+  // 画布模拟实际使用：只有可点角色（热区）响应，连接线/底板/横杠点不了
+  const s = shapeOf(id)
+  if (!s || !st.cfg.hit.clickableRoles.includes(s.role)) return
   toggle(id)
 })
 
