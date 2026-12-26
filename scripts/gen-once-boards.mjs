@@ -100,27 +100,51 @@ function intervalsAt(loop, fixed, axis) {
   return out
 }
 
+/** 用裁出的顶点组一个 shape */
+function shapeOfPts(id, role, pts, z, extra = {}) {
+  const xs = pts.map((p) => p[0])
+  const ys = pts.map((p) => p[1])
+  const bbox = [
+    round(Math.min(...xs)),
+    round(Math.min(...ys)),
+    round(Math.max(...xs)),
+    round(Math.max(...ys)),
+  ]
+  return {
+    id,
+    role,
+    loops: [pts],
+    open: false,
+    bbox,
+    w: round(bbox[2] - bbox[0]),
+    h: round(bbox[3] - bbox[1]),
+    area: round(shoelace(pts)),
+    z,
+    points: pts.length,
+    locked: true,
+    calibrated: true,
+    ...extra,
+  }
+}
+
 /**
- * 从 s111 梳齿的真实轮廓裁出上下各 10 个齿（pad）：
- * 扫描线量出每个齿的真实 x 区间与横杠的真实 y 上下沿，
- * 窗口只包住齿本身、不碰横杠，于是位置、宽窄、圆角 100% 来自 STL，
- * 值按从左到右配 spec 的 values。
+ * 把梳齿（横杠 + 上下各 10 个齿）拆成：
+ * - 20 个 pad 齿（可点，位置/宽窄/圆角 100% 来自 STL，值按左右配 spec）
+ * - 1 条中横杠（role 'bar'，不可点、与底板不同色，纯一条横线不含任何齿）
  */
-function teethFromComb(comb, spec) {
+function splitComb(comb, spec) {
   const loop = comb.loops[0]
   const [bx0, by0, bx1, by1] = comb.bbox
   const barY = (by0 + by1) / 2
-  // 上排与下排各找一条穿过齿的扫描线
   const yTop = by0 + (barY - by0) * 0.45
   const yBot = barY + (by1 - barY) * 0.55
   const topIntervals = intervalsAt(loop, yTop, 'x').filter(([a, b]) => b - a > 2)
   const gapX = (topIntervals[0][1] + topIntervals[1][0]) / 2
   const [barTop, barBottom] = intervalsAt(loop, gapX, 'y').find(([a, b]) => b - a > 1) ?? [barY - 3, barY + 3]
-  const groups = (spec.hotspotGroups ?? []).filter((g) => g.kind === 'grid')
-  const out = []
-  for (const g of groups) {
-    // spec 的 y0 是 STL 坐标（翻转后上排 y0 更大），决定这一组对应上排还是下排
-    const top = g.y0 > 15
+
+  const cells = []
+  for (const g of (spec.hotspotGroups ?? []).filter((x) => x.kind === 'grid')) {
+    const top = g.y0 > 15 // spec 的 y0 是 STL 坐标（翻转后上排 y0 更大）
     const ySample = top ? yTop : yBot
     const ymin = top ? by0 - 0.5 : barBottom
     const ymax = top ? barTop : by1 + 0.5
@@ -129,33 +153,18 @@ function teethFromComb(comb, spec) {
       const value = g.values[i]
       if (value === undefined) return
       const pts = clipRect(loop, xa - 0.5, ymin, xb + 0.5, ymax)
-      const xs = pts.map((p) => p[0])
-      const ys = pts.map((p) => p[1])
-      const bbox = [
-        round(Math.min(...xs)),
-        round(Math.min(...ys)),
-        round(Math.max(...xs)),
-        round(Math.max(...ys)),
-      ]
-      out.push({
-        id: `${g.prefix}${i}`,
-        role: 'pad',
+      if (pts.length < 3) return
+      cells.push(shapeOfPts(`${g.prefix}${i}`, 'pad', pts, comb.z, {
         axis: g.axis,
         value,
         label: g.labels?.[i] ?? (value > 0 ? `+${value.toFixed(1)}` : value.toFixed(1)),
-        loops: [pts],
-        bbox,
-        w: round(bbox[2] - bbox[0]),
-        h: round(bbox[3] - bbox[1]),
-        area: round(shoelace(pts)),
-        z: comb.z,
-        points: pts.length,
-        locked: true,
-        calibrated: true,
-      })
+      }))
     })
   }
-  return out
+  // 中横杠：扫描线量出的真实上下沿，x 覆盖整个梳齿（不含任何齿）
+  const barPts = clipRect(loop, bx0 - 0.5, barTop, bx1 + 0.5, barBottom)
+  const bar = barPts.length >= 3 ? shapeOfPts('bar_mid', 'bar', barPts, comb.z) : null
+  return { cells, bar }
 }
 
 /**
@@ -168,6 +177,7 @@ function linesFromXYComb(doc, spec, minX, maxY) {
   const s37 = doc.shapes.find((s) => s.id === 's37')
   const specs = (spec.hotspotGroups ?? []).filter((g) => g.kind === 'lines')
   const out = []
+  let bar = null
   const fmt = (v) => (v > 0 ? `+${v.toFixed(1)}` : v.toFixed(1))
 
   const matchSpec = (g, center, axis) => {
@@ -247,8 +257,11 @@ function linesFromXYComb(doc, spec, minX, maxY) {
         })
       })
     }
+    // 底梁：y=48..51 的纯横梁，role 'bar'（不可点、与底板不同色）
+    const beamPts = clipRect(loop, s37.bbox[0] - 0.5, barTop, s37.bbox[2] + 0.5, s37.bbox[3] + 0.5)
+    if (beamPts.length >= 3) bar = shapeOfPts('bar_bottom', 'bar', beamPts, s37.z)
   }
-  return out
+  return { cells: out, bar }
 }
 
 for (const j of jobs) {
