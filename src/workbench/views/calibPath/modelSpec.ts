@@ -32,9 +32,9 @@ export interface BoardSpec {
   v: SlotLineV[]
 }
 
-export type BoardKey = 'ease1' | 'oldA' | 'oldB'
+export type BoardKey = 'ease1' | 'oldA' | 'oldB' | 'ring'
 
-export const BOARD_KEYS: BoardKey[] = ['ease1', 'oldA', 'oldB']
+export const BOARD_KEYS: BoardKey[] = ['ease1', 'oldA', 'oldB', 'ring']
 
 const range11 = (f: (i: number) => number): number[] =>
   Array.from({ length: LINE_N }, (_, i) => round2(f(i)))
@@ -63,7 +63,7 @@ const uniformSpec = (
   v: gridX.map((x) => ({ x, y1: vy[0], y2: vy[1] })),
 })
 
-export const BOARD_SPECS: Record<BoardKey, BoardSpec> = {
+export const BOARD_SPECS: Record<Exclude<BoardKey, 'ring'>, BoardSpec> = {
   ease1: { h: ease1H, v: ease1V },
   /* 校准模型-Precise Calibration（旧版 XY 板；资产里 Precise_Calibration.3mf / 多合一盘 2） */
   oldA: uniformSpec(
@@ -99,16 +99,21 @@ const normName = (s: string): string => s.replace(/[\s_-]+/g, ' ').toLowerCase()
  */
 export function matchBoardKey(plateName: string, hint: BoardIdentifyHint = {}): BoardKey | null {
   const n = normName(plateName)
-  if (n.includes('ease1') || n.includes('ease 1')) return 'ease1'
+  if (n.includes('wplane') || n.includes('wring')) return 'ring'
+  if (n.includes('ease1') || n.includes('ease 1') || n.includes('precise ease')) return 'ease1'
   if (n.includes('calibration.001') || n.includes('calibration 001')) return 'oldB'
   if (n.includes('precise calibration')) return 'oldA'
 
   const a = normName(hint.assetKey ?? '')
-  if (a.includes('precise ease1')) return 'ease1'
+  if (a.includes('wplane') || a.includes('wring')) return 'ring'
+  if (a.includes('precise ease1') || a.includes('precise ease')) return 'ease1'
   if (a.includes('precise calibration ext')) return 'oldA'
   if (a.includes('precise calibration')) return 'oldB'
 
   const { W = 0, H = 0, zMax = 0 } = hint
+  /* wPlane.005 盘（55×55 底板 + 9×9 圆片，zMax≈0.8）与 wRing 盘（44×44 圆片，zMax≈0.4） */
+  if (Math.abs(W - 55) < 0.5 && Math.abs(H - 55) < 0.5 && zMax > 0.5) return 'ring'
+  if (Math.abs(W - 44) < 0.5 && Math.abs(H - 44) < 0.5 && zMax > 0.3 && zMax < 0.5) return 'ring'
   if (Math.abs(W - 58.545) < 0.3 && Math.abs(H - 59.18) < 0.3) return zMax > 0.55 ? 'ease1' : 'oldA'
   if (Math.abs(W - 53.545) < 0.3 && Math.abs(H - 54.18) < 0.3) return 'oldB'
   return null
@@ -124,7 +129,7 @@ export interface SlotSet {
 
 /** 当前板可用的槽参考；认不出的板给空槽（用户可手动加线）。 */
 export function slotsFor(key: BoardKey | null): SlotSet {
-  if (!key) return { slotY: [], slotX: [], h: [], v: [] }
+  if (!key || key === 'ring') return { slotY: [], slotX: [], h: [], v: [] }
   const s = BOARD_SPECS[key]
   return {
     slotY: s.h.map((l) => l.y),
@@ -139,7 +144,7 @@ export function slotsFor(key: BoardKey | null): SlotSet {
  * EASE1 为 11 横 + 9 竖（扇形端点）；旧板仍是 11 + 11；认不出则空。
  */
 export function defaultLinesFor(key: BoardKey | null): Stroke[] {
-  if (!key) return []
+  if (!key || key === 'ring') return []
   const s = BOARD_SPECS[key]
   const out: Stroke[] = []
   const hMid = (s.h.length - 1) / 2
@@ -155,4 +160,47 @@ export function defaultLinesFor(key: BoardKey | null): Stroke[] {
     out.push({ x1: x, y1: seg.y1, x2: x, y2: seg.y2 })
   }
   return out
+}
+
+/** 圆环阵列默认参数（wPlane.005：9×9、间距 5、中心在板中心）。 */
+export interface RingGridSpec {
+  centerX: number
+  centerY: number
+  columns: number
+  rows: number
+  spacing: number
+  radius: number
+  /** 内部填充间距（mm）：0 = 只画外圈；>0 = 外圈闭合后向内螺线填到圆心 */
+  fillGap: number
+  offsetStepX: number
+  offsetStepY: number
+  segments: number
+  order: 'shortest' | 'row' | 'col'
+  start: 'center' | 'first'
+}
+
+export const DEFAULT_RING_GRID: Omit<RingGridSpec, 'centerX' | 'centerY'> = {
+  columns: 9,
+  rows: 9,
+  spacing: 5,
+  radius: 1.5,
+  fillGap: 0.4,
+  offsetStepX: 0.2,
+  offsetStepY: 0.2,
+  segments: 24,
+  order: 'shortest',
+  start: 'center',
+}
+
+/** 认得出的圆环板给一份默认圆环阵列；线条板 / 认不出的板返回 null。 */
+export function defaultRingGridFor(
+  key: BoardKey | null,
+  size: { W: number; H: number },
+): RingGridSpec | null {
+  if (key !== 'ring') return null
+  return {
+    ...DEFAULT_RING_GRID,
+    centerX: round2(size.W / 2),
+    centerY: round2(size.H / 2),
+  }
 }

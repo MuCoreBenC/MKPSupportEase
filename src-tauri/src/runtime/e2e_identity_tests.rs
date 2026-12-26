@@ -1202,3 +1202,132 @@ fn legacy_replace_failure_never_loses_the_old_file() {
         assert!(leftover.is_empty(), "失败后清理临时文件");
     }
 }
+
+#[test]
+fn split_duplicate_anchors_keeps_active_identity_and_separates_copies() {
+    let fx = Fx::new();
+    let source = fx.set_source(gh_url());
+    let main = fx.install_download(&source, &fx.based_text);
+    let text = fx.text();
+
+    /* 程序内复制：copy_a 拿新身份并把锚点写回文件尾 */
+    let copy_a = "presets-local/A1 copy.toml";
+    let copy_b = "presets-local/A1朱雀.toml";
+    let with_mother = super::provenance::duplicate_from_local(&text, LOCAL);
+    crate::fsx::atomic::atomic_write(&fx.user.join(copy_a), with_mother.as_bytes()).unwrap();
+    let mut store = fx.reload();
+    let merge = identity::ensure_for_file(
+        &mut store,
+        &fx.catalog,
+        copy_a,
+        "A1 copy.toml",
+        super::provenance::parse(&with_mother).as_ref(),
+        None,
+        identity::now_unix(),
+    );
+    identity::save(&fx.root, &store).unwrap();
+    let copy_id = merge.identity_id;
+    let stamped = super::provenance::with_identity_id(&with_mother, &copy_id);
+    crate::fsx::atomic::atomic_write(&fx.user.join(copy_a), stamped.as_bytes()).unwrap();
+    /* 外部复制：copy_b 把 copy_a 的文件尾锚点一并带走 */
+    crate::fsx::atomic::atomic_write(&fx.user.join(copy_b), stamped.as_bytes()).unwrap();
+
+    /* 在用指向 copy_b，仍记原身份 copy_id */
+    let sha = crate::runtime::provenance::sha256_hex(&stamped);
+    super::app_state::set_active_local_with_identity(&fx.root, copy_b, &sha, None, Some(&copy_id))
+        .unwrap();
+
+    let mut files = super::local::local_files(&fx.user);
+    let (identities, save_err) = identity::reconcile_local_and_save(
+        &fx.root,
+        &fx.user,
+        &fx.catalog,
+        &mut files,
+        &std::collections::HashMap::new(),
+    )
+    .unwrap();
+    assert!(save_err.is_none(), "身份账应写入");
+
+    fn by_path<'a>(store: &'a [PresetIdentity], p: &str) -> &'a PresetIdentity {
+        store
+            .iter()
+            .find(|x| x.path == p)
+            .unwrap_or_else(|| panic!("缺少路径 {p} 的身份"))
+    }
+    let active = super::app_state::active_preset(&fx.root).unwrap().unwrap();
+    assert_eq!(active.path.as_deref(), Some(copy_b));
+    assert_eq!(
+        active.identity_id.as_deref(),
+        Some(copy_id.as_str()),
+        "在用身份不失效"
+    );
+    assert_eq!(
+        by_path(&identities, copy_b).id,
+        copy_id,
+        "在用那份保留原身份"
+    );
+    assert_eq!(by_path(&identities, LOCAL).id, main.id, "母本身份不受影响");
+    let detached = by_path(&identities, copy_a);
+    assert_ne!(detached.id, copy_id, "共享锚点的另一份获得独立身份");
+    assert_ne!(detached.id, main.id);
+    assert!(
+        by_path(&identities, copy_b)
+            .aliases
+            .paths
+            .iter()
+            .all(|p| p != copy_a),
+        "已独立路径不再留在权威身份别名里"
+    );
+    for (p, expected) in [(copy_a, detached.id.as_str()), (copy_b, copy_id.as_str())] {
+        let tail =
+            super::provenance::parse(&std::fs::read_to_string(fx.user.join(p)).unwrap()).unwrap();
+        assert_eq!(
+            tail.identity_id.as_deref(),
+            Some(expected),
+            "文件尾锚点写回 {p}"
+        );
+    }
+
+    /* 幂等：再对账一次身份数与 ID 都不变 */
+    let mut files = super::local::local_files(&fx.user);
+    let (again, err2) = identity::reconcile_local_and_save(
+        &fx.root,
+        &fx.user,
+        &fx.catalog,
+        &mut files,
+        &std::collections::HashMap::new(),
+    )
+    .unwrap();
+    assert!(err2.is_none());
+    assert_eq!(again.len(), identities.len());
+    assert_eq!(by_path(&again, copy_a).id, detached.id);
+    assert_eq!(by_path(&again, copy_b).id, copy_id);
+}
+
+#[test]
+fn split_duplicate_anchors_degrades_when_files_cannot_be_read() {
+    let fx = Fx::new();
+    let source = fx.set_source(gh_url());
+    let main = fx.install_download(&source, &fx.based_text);
+    let text = fx.text();
+    let copy = "presets-local/A1 copy.toml";
+    let stamped = super::provenance::with_identity_id(&text, &main.id);
+    crate::fsx::atomic::atomic_write(&fx.user.join(copy), stamped.as_bytes()).unwrap();
+
+    let mut files = super::local::local_files(&fx.user);
+    let mut store = fx.reload();
+    let before_ids: Vec<String> = store.iter().map(|x| x.id.clone()).collect();
+    let changed = identity::split_duplicate_anchors(
+        &fx.root,
+        &fx.root.join("not-the-user-root"),
+        &mut store,
+        &mut files,
+        &fx.catalog,
+        identity::now_unix(),
+    );
+    assert!(!changed, "读不出文件时不改动身份账，也不阻断列表");
+    assert_eq!(
+        store.iter().map(|x| x.id.clone()).collect::<Vec<_>>(),
+        before_ids
+    );
+}

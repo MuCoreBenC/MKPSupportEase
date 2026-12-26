@@ -811,7 +811,7 @@ fn run(
     // 于是"为什么这次用了加长版的基准"永远无法解释（2026-10-18 补的证据链）。
     checkpoint(cancel)?;
     /* 这一趟命中的校准档里有没有「中途插入」档（`insertBeforeZ` 非空：zoffset-ease /
-     * zoffset-ease2 / xy-ease）—— 校准件擦料塔只对这一类生效。 */
+     * zoffset-ease2 / xy-ease / xy-ring）—— 校准件擦料塔只对这一类生效。 */
     let mut mid_insert_calibration = false;
     if calib_modes
         .iter()

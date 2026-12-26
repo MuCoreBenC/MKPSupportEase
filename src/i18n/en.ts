@@ -865,6 +865,7 @@ export const en: Record<StringKey, string> = {
   'calib.pattern.label': 'Calibration pattern',
   'calib.pattern.standard': 'Standard',
   'calib.pattern.once': 'EASE',
+  'calib.pattern.ring': 'Ring',
   'calib.pattern.tip.once': 'Select multiple: click or drag across every cell or strip that lifts',
   'calib.needPreset.title': 'Can’t pick yet',
   'calib.needPreset.how': 'Choose a preset first',
@@ -872,6 +873,7 @@ export const en: Record<StringKey, string> = {
   'calib.hit.z': 'Tick {label}',
   'calib.hit.xyX': 'Horizontal {delta} mm',
   'calib.hit.xyY': 'Vertical {delta} mm',
+  'calib.hit.ring': 'X {x} mm, Y {y} mm',
   'calib.original': 'was {value}',
   /* 横排读数条那一档专用：不带 "was"，窄窗那一列放不下（2026-10-30），原话进 title / aria */
   'calib.originalShort': '{value}',

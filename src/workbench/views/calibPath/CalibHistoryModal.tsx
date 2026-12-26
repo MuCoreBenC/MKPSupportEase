@@ -12,17 +12,29 @@ import {
   type CalibHistoryVersion,
   type CalibHistoryView,
   type CalibStroke,
+  type RingGridDoc,
 } from '../../api'
 import c from '../../c14.module.css'
 import s from './CalibPathModals.module.css'
-import { DEFAULT_OPT, allSteps, type Stroke, type WalkOpt } from './strokes'
+import {
+  DEFAULT_OPT,
+  allSteps,
+  expandRingSteps,
+  planRingGrid,
+  ringTravelDistance,
+  type RingGrid,
+  type Stroke,
+  type WalkOpt,
+} from './strokes'
 import { slotsFor } from './modelSpec'
 import { changeKind, changeKindLabel, shortSha, strokeCoords, walkLabel, walkValue } from './applyDiff'
 
 interface Props {
-  /** 当前盘是否映射到 xy-ease（只有它能载入为草稿） */
+  /** 当前盘是否映射到后处理档位（只有映射盘能载入为草稿） */
   canLoad: boolean
-  onLoadDraft: (strokes: CalibStroke[]) => void
+  /** 当前选中的是不是圆环盘（历史版本要按同一类型载入） */
+  ringBoard: boolean
+  onLoadDraft: (strokes: CalibStroke[], ringGrid?: RingGridDoc | null) => void
   onClose: () => void
 }
 
@@ -31,9 +43,18 @@ const errText = (e: unknown): string => (isAppError(e) ? e.message : String(e))
 const PREVIEW_W = 58.545
 const PREVIEW_H = 59.18
 
+function ringGridOf(version: CalibHistoryVersion): RingGrid | null {
+  const rg = version.ringGrid
+  if (!rg) return null
+  return {
+    ...rg,
+    order: rg.order === 'row' || rg.order === 'col' ? rg.order : 'shortest',
+    start: rg.start === 'first' ? 'first' : 'center',
+  }
+}
+
 function VersionPreview({ version }: { version: CalibHistoryVersion }) {
-  const strokes: Stroke[] = version.strokes
-  const steps = useMemo(() => {
+  const preview = useMemo(() => {
     const w = version.walk
     const opt: WalkOpt = w
       ? {
@@ -45,9 +66,34 @@ function VersionPreview({ version }: { version: CalibHistoryVersion }) {
           strokeOffsets: [...(w.strokeOffsets ?? [])],
         }
       : DEFAULT_OPT
-    return allSteps(strokes, opt, 'ease', { W: PREVIEW_W, H: PREVIEW_H })
-  }, [strokes, version.walk])
+    const grid = ringGridOf(version)
+    if (version.kind === 'ringGrid' && grid) {
+      const rings = planRingGrid(grid)
+      const W = Math.max(grid.centerX * 2, (grid.columns - 1) * grid.spacing + grid.radius * 2 + 4)
+      const H = Math.max(grid.centerY * 2, (grid.rows - 1) * grid.spacing + grid.radius * 2 + 4)
+      return {
+        kind: 'ring' as const,
+        W,
+        H,
+        grid,
+        rings,
+        steps: expandRingSteps(rings, grid, opt, { W, H }),
+        travel: ringTravelDistance(rings),
+      }
+    }
+    const strokes: Stroke[] = version.strokes
+    return {
+      kind: 'strokes' as const,
+      W: PREVIEW_W,
+      H: PREVIEW_H,
+      grid: null,
+      rings: [],
+      steps: allSteps(strokes, opt, 'ease', { W: PREVIEW_W, H: PREVIEW_H }),
+      travel: 0,
+    }
+  }, [version])
   const slots = slotsFor('ease1')
+  const { W, H, steps, rings, grid, kind, travel } = preview
 
   if (!version.found) {
     return (
@@ -61,31 +107,46 @@ function VersionPreview({ version }: { version: CalibHistoryVersion }) {
     <div className={s.previewWrap}>
       <svg
         className={s.previewSvg}
-        viewBox={`-2 -2 ${PREVIEW_W + 4} ${PREVIEW_H + 4}`}
+        viewBox={`-2 -2 ${W + 4} ${H + 4}`}
         role="img"
-        aria-label="这一版正式配置的线条路径预览"
+        aria-label="这一版正式配置的路径预览"
       >
-        <rect x={0} y={0} width={PREVIEW_W} height={PREVIEW_H} className={s.previewBoard} />
-        {slots.h.map((l, i) => (
-          <line
-            key={`sh${i}`}
-            x1={l.x1}
-            y1={PREVIEW_H - l.y}
-            x2={l.x2}
-            y2={PREVIEW_H - l.y}
-            className={s.previewSlot}
-          />
-        ))}
-        {slots.v.map((l, i) => (
-          <line
-            key={`sv${i}`}
-            x1={l.x}
-            y1={PREVIEW_H - l.y1}
-            x2={l.x}
-            y2={PREVIEW_H - l.y2}
-            className={s.previewSlot}
-          />
-        ))}
+        <rect x={0} y={0} width={W} height={H} className={s.previewBoard} />
+        {kind === 'strokes' &&
+          slots.h.map((l, i) => (
+            <line
+              key={`sh${i}`}
+              x1={l.x1}
+              y1={H - l.y}
+              x2={l.x2}
+              y2={H - l.y}
+              className={s.previewSlot}
+            />
+          ))}
+        {kind === 'strokes' &&
+          slots.v.map((l, i) => (
+            <line
+              key={`sv${i}`}
+              x1={l.x}
+              y1={H - l.y1}
+              x2={l.x}
+              y2={H - l.y2}
+              className={s.previewSlot}
+            />
+          ))}
+        {kind === 'ring' &&
+          grid &&
+          rings.map((r, i) => (
+            <circle
+              key={`rg${i}`}
+              cx={r.cx}
+              cy={H - r.cy}
+              r={grid.radius}
+              fill="none"
+              stroke="var(--cp-ease, #3b82f6)"
+              strokeWidth={0.3}
+            />
+          ))}
         {steps.map((st, i) => {
           if (!st.from) return null
           if (Math.abs(st.x - st.from.x) < 1e-6 && Math.abs(st.y - st.from.y) < 1e-6) return null
@@ -93,18 +154,25 @@ function VersionPreview({ version }: { version: CalibHistoryVersion }) {
             <line
               key={`st${i}`}
               x1={st.from.x}
-              y1={PREVIEW_H - st.from.y}
+              y1={H - st.from.y}
               x2={st.x}
-              y2={PREVIEW_H - st.y}
+              y2={H - st.y}
               className={st.k === 'travel' ? s.previewTravel : s.previewGlue}
             />
           )
         })}
       </svg>
       <div className={s.previewLegend}>
-        <span>
-          线条 <b>{version.strokes.length}</b> 条
-        </span>
+        {kind === 'ring' ? (
+          <span>
+            圆环 <b>{rings.length}</b> 环 · 半径 {grid ? grid.radius : '—'} mm · 最短空驶{' '}
+            {travel.toFixed(2)} mm
+          </span>
+        ) : (
+          <span>
+            线条 <b>{version.strokes.length}</b> 条
+          </span>
+        )}
         <span className={s.legendRow}>
           <i className={s.legendSwatch} />
           涂胶路径
@@ -122,7 +190,7 @@ function VersionPreview({ version }: { version: CalibHistoryVersion }) {
   )
 }
 
-export default function CalibHistoryModal({ canLoad, onLoadDraft, onClose }: Props) {
+export default function CalibHistoryModal({ canLoad, ringBoard, onLoadDraft, onClose }: Props) {
   const [view, setView] = useState<CalibHistoryView | null>(null)
   const [loadErr, setLoadErr] = useState<string | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
@@ -171,7 +239,10 @@ export default function CalibHistoryModal({ canLoad, onLoadDraft, onClose }: Pro
 
   const entry: CalibHistoryEntry | null =
     view?.entries.find((e) => e.index === selected) ?? null
-  const canUse = version !== null && version.found && canLoad
+  const versionKindOk =
+    version !== null &&
+    (ringBoard ? version.kind === 'ringGrid' && version.ringGrid !== null : version.kind !== 'ringGrid')
+  const canUse = version !== null && version.found && canLoad && versionKindOk
 
   return (
     <ModalC14
@@ -184,7 +255,7 @@ export default function CalibHistoryModal({ canLoad, onLoadDraft, onClose }: Pro
       footLead={
         canLoad
           ? '载入只写草稿，不直接改正式配置；之后仍走「保存改动」→「应用为正式配置」。'
-          : '当前盘不参与后处理：先把模型切到多合一盘的 Precise EASE1 盘再载入。'
+          : '当前盘不参与后处理：先把模型切到多合一盘的 Precise EASE 或 wPlane.005 盘再载入。'
       }
       footer={
         <>
@@ -197,7 +268,7 @@ export default function CalibHistoryModal({ canLoad, onLoadDraft, onClose }: Pro
             disabled={!canUse}
             onClick={() => {
               if (!version || !canUse) return
-              onLoadDraft(version.strokes)
+              onLoadDraft(version.strokes, version.ringGrid)
               onClose()
             }}
           >
@@ -239,7 +310,9 @@ export default function CalibHistoryModal({ canLoad, onLoadDraft, onClose }: Pro
                     )}
                   </span>
                   <span className={s.histMeta}>
-                    改动 {e.record.changedStrokeCount} 条线 · {e.record.walkChanges.length} 项走法
+                    {e.record.kind === 'ringGrid'
+                      ? `改动 ${(e.record.ringChanges ?? []).length} 项圆环参数 · ${e.record.walkChanges.length} 项走法`
+                      : `改动 ${e.record.changedStrokeCount} 条线 · ${e.record.walkChanges.length} 项走法`}
                   </span>
                   <span className={`${s.histMeta} ${s.mono}`}>
                     {shortSha(e.record.target.sha256, 12)}
@@ -285,11 +358,32 @@ export default function CalibHistoryModal({ canLoad, onLoadDraft, onClose }: Pro
                     <div className={s.resultRow}>
                       <span className={s.resultLabel}>条目</span>
                       <span>
-                        {entry.record.source.plate} · {entry.record.strokeCount} 条线 · 改动{' '}
-                        {entry.record.changedStrokeCount} 条
+                        {entry.record.source.plate} ·{' '}
+                        {entry.record.kind === 'ringGrid'
+                          ? `圆环阵列 · 改动 ${(entry.record.ringChanges ?? []).length} 项`
+                          : `${entry.record.strokeCount} 条线 · 改动 ${entry.record.changedStrokeCount} 条`}
                       </span>
                     </div>
                   </div>
+
+                  {(entry.record.ringChanges ?? []).length > 0 && (
+                    <div className={s.section}>
+                      <div className={s.sectionHead}>
+                        <span>当次圆环参数变更</span>
+                        <span className={s.sectionMeta}>{(entry.record.ringChanges ?? []).length} 项</span>
+                      </div>
+                      <div className={s.list}>
+                        {(entry.record.ringChanges ?? []).map((rc, i) => (
+                          <div key={`${rc.key}-${i}`} className={`${s.row} ${s.rowEdit}`}>
+                            <span className={s.rowTag}>{rc.key}</span>
+                            <span className={`${s.mono} ${s.rowOld}`}>{rc.before}</span>
+                            <span className={s.rowArrow}>→</span>
+                            <span className={s.mono}>{rc.after}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {entry.record.changes.length > 0 && (
                     <div className={s.section}>

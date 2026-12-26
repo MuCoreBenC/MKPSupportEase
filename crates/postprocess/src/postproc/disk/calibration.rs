@@ -13,7 +13,9 @@ use crate::gcode::{
     OffsetMode, filter_e_moves, format_e_value, format_float, format_speed, format_z,
 };
 use crate::ir::Ir;
-use crate::postproc::calib_models::{self, ModelProfile, ProfileMatch};
+use crate::postproc::calib_models::{
+    self, ModelProfile, ProfileMatch, RingGrid, RingOrder, RingStart, XyPattern,
+};
 use crate::postproc::calibration::CalibrationReceipt;
 use crate::postproc::machine_dims::{self, get_machine_dimensions};
 use crate::postproc::offset::{MM_PER_MINUTE, process_gcode_offset};
@@ -954,6 +956,329 @@ fn pattern_missing(profile: &ModelProfile, keys: &str) -> PostprocError {
     }
 }
 
+/// 圆环阵列规划出的一环（坐标已是切片物理坐标，相对 model_bbox 左下角 + datum）。
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct PlannedRing {
+    pub col: usize,
+    pub row: usize,
+    /// 圆片基中心（未加校准偏移）。
+    pub base_x: f64,
+    pub base_y: f64,
+    /// 该环的偏移量（最中间环为 0）。
+    pub offset_x: f64,
+    pub offset_y: f64,
+    /// 胶圈圆心 = 基中心 + 偏移。
+    pub cx: f64,
+    pub cy: f64,
+    /// 圆上起点（朝向前后相邻环中心中点；最后一环朝上一环）。
+    pub sx: f64,
+    pub sy: f64,
+}
+
+fn dist2_xy(a: &PlannedRing, b: &PlannedRing) -> f64 {
+    let dx = a.cx - b.cx;
+    let dy = a.cy - b.cy;
+    dx * dx + dy * dy
+}
+
+fn dist_xy(a: &PlannedRing, b: &PlannedRing) -> f64 {
+    dist2_xy(a, b).sqrt()
+}
+
+/// 圆环访问顺序：`row`/`col` 为固定顺序，`shortest` 为起点固定后最近邻 + 2-opt。
+fn ring_order_indices(rings: &[PlannedRing], rg: &RingGrid) -> Vec<usize> {
+    let cols = rg.columns;
+    let rows = rg.rows;
+    let n = rings.len();
+    match rg.order {
+        RingOrder::Row => (0..n).collect(),
+        RingOrder::Col => {
+            let mut out = Vec::with_capacity(n);
+            for col in 0..cols {
+                for row in 0..rows {
+                    out.push(row * cols + col);
+                }
+            }
+            out
+        }
+        RingOrder::Shortest => {
+            let start_idx = match rg.start {
+                RingStart::Center => (rows / 2) * cols + (cols / 2),
+                RingStart::First => 0,
+            };
+            let mut visited = vec![false; n];
+            let mut order = Vec::with_capacity(n);
+            let mut cur = start_idx.min(n.saturating_sub(1));
+            visited[cur] = true;
+            order.push(cur);
+            while order.len() < n {
+                let mut best: Option<usize> = None;
+                let mut best_d = f64::INFINITY;
+                for (i, r) in rings.iter().enumerate() {
+                    if visited[i] {
+                        continue;
+                    }
+                    let d = dist2_xy(&rings[cur], r);
+                    if d < best_d {
+                        best_d = d;
+                        best = Some(i);
+                    }
+                }
+                let Some(next) = best else { break };
+                visited[next] = true;
+                order.push(next);
+                cur = next;
+            }
+            /* 2-opt：固定起点，反复反转 [i..=j] 直到无改进。 */
+            let mut improved = true;
+            let mut guard = 0usize;
+            while improved && guard < 200 {
+                improved = false;
+                guard += 1;
+                for i in 1..n.saturating_sub(1) {
+                    for j in (i + 1)..n {
+                        let a = order[i - 1];
+                        let b = order[i];
+                        let c = order[j];
+                        let next = order.get(j + 1).copied();
+                        let old = dist_xy(&rings[a], &rings[b])
+                            + next.map_or(0.0, |d| dist_xy(&rings[c], &rings[d]));
+                        let new = dist_xy(&rings[a], &rings[c])
+                            + next.map_or(0.0, |d| dist_xy(&rings[b], &rings[d]));
+                        if new + 1e-9 < old {
+                            order[i..=j].reverse();
+                            improved = true;
+                        }
+                    }
+                }
+            }
+            order
+        }
+    }
+}
+
+/// 按档里的 `ringGrid` 规划 81（或任意列×行）个胶圈：基中心、偏移、最短顺序与圆上起点。
+pub(crate) fn plan_ring_grid(
+    rg: &RingGrid,
+    model_bbox: &BBox,
+    datum_x: f64,
+    datum_y: f64,
+) -> Vec<PlannedRing> {
+    /* 顺序与起点方向先在「板局部坐标」算，最后再平移到物理坐标：
+     * 这样排布顺序不随板在热床上的位置/浮点舍入改变，且与工作台 TS 逐位一致。 */
+    let origin_x = model_bbox.x_min + datum_x;
+    let origin_y = model_bbox.y_min + datum_y;
+    let cols = rg.columns;
+    let rows = rg.rows;
+    let mid_c = (cols as f64 - 1.0) / 2.0;
+    let mid_r = (rows as f64 - 1.0) / 2.0;
+    let mut rings = Vec::with_capacity(cols.saturating_mul(rows));
+    for row in 0..rows {
+        for col in 0..cols {
+            let base_x = rg.center_x + (col as f64 - mid_c) * rg.spacing;
+            let base_y = rg.center_y + (row as f64 - mid_r) * rg.spacing;
+            let offset_x = (col as f64 - mid_c) * rg.offset_step_x;
+            let offset_y = (row as f64 - mid_r) * rg.offset_step_y;
+            rings.push(PlannedRing {
+                col,
+                row,
+                base_x,
+                base_y,
+                offset_x,
+                offset_y,
+                cx: base_x + offset_x,
+                cy: base_y + offset_y,
+                sx: 0.0,
+                sy: 0.0,
+            });
+        }
+    }
+    let order = ring_order_indices(&rings, rg);
+    let n = order.len();
+    let mut planned: Vec<PlannedRing> = Vec::with_capacity(n);
+    for (pos, &idx) in order.iter().enumerate() {
+        let mut ring = rings[idx].clone();
+        let prev = pos.checked_sub(1).map(|p| order[p]);
+        let next = order.get(pos + 1).copied();
+        /* 目标方向：前后相邻环中心的中点；首/尾用唯一相邻环；无邻居用 +X。 */
+        let target = match (prev, next) {
+            (Some(p), Some(nx)) => Some((
+                (rings[p].cx + rings[nx].cx) / 2.0,
+                (rings[p].cy + rings[nx].cy) / 2.0,
+            )),
+            (None, Some(nx)) => Some((rings[nx].cx, rings[nx].cy)),
+            (Some(p), None) => Some((rings[p].cx, rings[p].cy)),
+            (None, None) => None,
+        };
+        let mut dx = target.map_or(1.0, |(tx, _)| tx - ring.cx);
+        let mut dy = target.map_or(0.0, |(_, ty)| ty - ring.cy);
+        let mut len = (dx * dx + dy * dy).sqrt();
+        if len < 1e-9 {
+            /* 共线时中点与圆心重合：退化为朝下一环（末环朝上一环）。 */
+            let fallback = next.or(prev);
+            if let Some(fb) = fallback {
+                dx = rings[fb].cx - ring.cx;
+                dy = rings[fb].cy - ring.cy;
+                len = (dx * dx + dy * dy).sqrt();
+            }
+        }
+        if len < 1e-9 {
+            dx = 1.0;
+            dy = 0.0;
+            len = 1.0;
+        }
+        ring.sx = ring.cx + rg.radius * dx / len;
+        ring.sy = ring.cy + rg.radius * dy / len;
+        planned.push(ring);
+    }
+    for ring in &mut planned {
+        ring.base_x += origin_x;
+        ring.base_y += origin_y;
+        ring.cx += origin_x;
+        ring.cy += origin_y;
+        ring.sx += origin_x;
+        ring.sy += origin_y;
+    }
+    planned
+}
+
+/// 单环涂胶轨迹点（与工作台 TS `ringGluePoints` 同一算法）：
+/// - `fill_gap <= 0`：只画闭合外圈（起点 + `segments` 段回到起点）；
+/// - `fill_gap > 0`：先画一圈精确半径 `radius` 的闭合外圈，再从 `radius - fill_gap` 连续向内
+///   螺线收进圆心（相邻圈径向间距 = `fill_gap`），像实心胶点，最后一点为圆心 `(cx, cy)`。
+///
+/// 若 `fill_gap >= radius`（内圈放不下），只画外圈。
+pub(crate) fn ring_glue_points(
+    ring: &PlannedRing,
+    radius: f64,
+    segments: usize,
+    fill_gap: f64,
+) -> Vec<(f64, f64)> {
+    let start_angle = (ring.sy - ring.cy).atan2(ring.sx - ring.cx);
+    let mut pts = Vec::with_capacity(segments + 1);
+    pts.push((ring.sx, ring.sy));
+    for k in 1..segments {
+        let a = start_angle + std::f64::consts::TAU * (k as f64) / (segments as f64);
+        pts.push((ring.cx + radius * a.cos(), ring.cy + radius * a.sin()));
+    }
+    pts.push((ring.sx, ring.sy));
+
+    let r_inner = radius - fill_gap;
+    if fill_gap > 0.0 && r_inner > 1e-9 {
+        let turns_inner = r_inner / fill_gap;
+        let n_steps = ((turns_inner * (segments as f64)).ceil() as usize).max(1);
+        for k in 1..n_steps {
+            let t = (k as f64) / (n_steps as f64);
+            let r_k = r_inner * (1.0 - t);
+            let a = start_angle + std::f64::consts::TAU * turns_inner * t;
+            pts.push((ring.cx + r_k * a.cos(), ring.cy + r_k * a.sin()));
+        }
+        pts.push((ring.cx, ring.cy));
+    }
+    pts
+}
+
+/// 按圆环阵列输出胶圈 G-code（与 `strokes` 分支同口径：直落、同胶面 Z、同速度、抬笔空驶）。
+#[allow(clippy::too_many_arguments)]
+fn emit_ring_grid_glue(
+    output: &mut Vec<String>,
+    ir_data: &Ir,
+    profile: &ModelProfile,
+    pattern: &XyPattern,
+    rg: &RingGrid,
+    rings: &[PlannedRing],
+    xy_dwell_ms: i64,
+) -> Result<(), PostprocError> {
+    let base_z = profile.insert_before_z.unwrap_or(0.4);
+    let glue_z = round3(base_z + ir_data.toolhead.z_offset - 0.1);
+    let lift_z = round3(base_z + ir_data.toolhead.z_offset + pattern.lift_z);
+    let travel_f = format!(
+        "G1 F{}",
+        format_speed(ir_data.machine.travel_speed * MM_PER_MINUTE)
+    );
+    let stroke_f = format!("G1 F{}", format_speed(ir_data.toolhead.max_speed));
+    let xy = |x: f64, y: f64| -> String {
+        format!(
+            "G1 X{} Y{}",
+            format_float(round3(x)),
+            format_float(round3(y))
+        )
+    };
+    let travel_to = |x: f64, y: f64, out: &mut Vec<String>| -> Result<(), PostprocError> {
+        out.push(travel_f.clone());
+        out.push(process_gcode_offset(
+            &xy(x, y),
+            PathFact::glue_travel(PathOrigin::Calibration),
+            ir_data.toolhead.x_offset,
+            ir_data.toolhead.y_offset,
+            ir_data.toolhead.z_offset,
+            OffsetMode::Calibration,
+            ir_data,
+        )?);
+        Ok(())
+    };
+    let glue_to = |x: f64, y: f64, out: &mut Vec<String>| -> Result<(), PostprocError> {
+        out.push(process_gcode_offset(
+            &xy(x, y),
+            PathFact::glue_stroke(PathOrigin::Calibration),
+            ir_data.toolhead.x_offset,
+            ir_data.toolhead.y_offset,
+            0.0,
+            OffsetMode::Calibration,
+            ir_data,
+        )?);
+        Ok(())
+    };
+    let plunge = |out: &mut Vec<String>| -> Result<(), PostprocError> {
+        out.push(process_gcode_offset(
+            &format!("G1 Z{}", format_z(glue_z)),
+            PathFact::glue_stroke(PathOrigin::Calibration),
+            ir_data.toolhead.x_offset,
+            ir_data.toolhead.y_offset,
+            0.0,
+            OffsetMode::Calibration,
+            ir_data,
+        )?);
+        Ok(())
+    };
+    for ring in rings {
+        let pts = ring_glue_points(ring, rg.radius, rg.segments, rg.fill_gap);
+        travel_to(ring.sx, ring.sy, output)?;
+        output.push(format!("G1 Z{}", format_z(lift_z)));
+        output.push(stroke_f.clone());
+        if pattern.plunge_right_angle || pts.len() < 2 {
+            plunge(output)?;
+            for &(px, py) in pts.iter().skip(1) {
+                glue_to(px, py, output)?;
+            }
+        } else {
+            let draw = format!(
+                "G1 X{} Y{} Z{}",
+                format_float(round3(pts[1].0)),
+                format_float(round3(pts[1].1)),
+                format_z(glue_z)
+            );
+            output.push(process_gcode_offset(
+                &draw,
+                PathFact::glue_stroke(PathOrigin::Calibration),
+                ir_data.toolhead.x_offset,
+                ir_data.toolhead.y_offset,
+                0.0,
+                OffsetMode::Calibration,
+                ir_data,
+            )?);
+            for &(px, py) in pts.iter().skip(2) {
+                glue_to(px, py, output)?;
+            }
+        }
+        if !profile.no_dwell {
+            output.push(format!("G4 P{xy_dwell_ms}"));
+        }
+        output.push(format!("G1 Z{}", format_z(lift_z)));
+    }
+    Ok(())
+}
+
 /// `generateXYCalibrationNew`（generator_new.go:47-220）：BBox 感知的 XY 校准。
 ///
 /// 与经典 `generate_xy_calibration` 的差异（四处，都容易漏）：
@@ -1017,7 +1342,23 @@ fn generate_xy_calibration_new(
      *    才是切片实测挤出包围盒口径；datum 缺省 0 = 旧口径）
      *  - 抬笔高度 = insertBeforeZ + toolhead.z_offset + pattern.liftZ（默认 3.0）
      */
-    if !pattern.strokes.is_empty() {
+    if let Some(rg) = &pattern.ring_grid {
+        /* ★ 2026-12-26：圆环阵列（xy-ring，9×9 圆环一次性 XY 校准）：
+         *  - 胶圈中心 = 基中心 + 偏移（中心环 0，其余按 offsetStep 每格偏移）；
+         *  - 顺序按 ringGrid.order（默认 shortest：中心环起步，最近邻 + 2-opt）；
+         *  - 每环圆上起点朝向前后相邻环中心中点，环间抬笔空驶；
+         *  - 其余走法（直落、胶面 Z、抬笔高度、速度、noDwell）与 strokes 分支同口径。 */
+        let rings = plan_ring_grid(rg, model_bbox, pattern.datum_x, pattern.datum_y);
+        emit_ring_grid_glue(
+            &mut output,
+            ir_data,
+            profile,
+            pattern,
+            rg,
+            &rings,
+            xy_dwell_ms,
+        )?;
+    } else if !pattern.strokes.is_empty() {
         let base_z = profile.insert_before_z.unwrap_or(0.4);
         let glue_z = round3(base_z + ir_data.toolhead.z_offset - 0.1);
         let lift_z = round3(base_z + ir_data.toolhead.z_offset + pattern.lift_z);
@@ -2077,6 +2418,183 @@ mod tests {
 
         // Rough 与 Precise 输出一致（线条清单里已经是绝对坐标，不叠 cali 阶梯）
         assert_eq!(xy_new("Rough", "P1S", &ir, &b), out);
+    }
+
+    /// 圆环阵列 `xy-ring`（wPlane.005，9×9 圆片，2026-12-26）：
+    /// - 命中 54.5×54.5 档（不串 xy-ease 53.5），insertBeforeZ = 0.4；
+    /// - 81 个圆环，中心环偏移 0，X/Y 极值 ±0.8；
+    /// - 默认 shortest：中心环起步、最近邻 + 2-opt，总行程小于按行顺序；
+    /// - 每环直落 → 闭合外圈 + 向内螺旋填到圆心（实心胶点）→ 抬笔；无 G4；胶面 Z 0.3 / 抬笔 3.4；
+    /// - Rough 与 Precise 输出一致。
+    #[test]
+    fn xy_ring_grid_offsets_order_and_midprint() {
+        let ir = test_ir();
+        let mut b = xy_sample_bbox();
+        b.x_max = b.x_min + 54.5;
+        b.y_max = b.y_min + 54.5;
+        assert_eq!(insert_before_z_of("Precise", Some(&b)), Some(0.4));
+        assert_eq!(insert_before_z_of("Rough", Some(&b)), Some(0.4));
+
+        let profile = profile_of("xy-ring");
+        let pat = profile.pattern.as_ref().expect("xy-ring 应有 pattern");
+        let rg = pat.ring_grid.as_ref().expect("xy-ring 应有 ringGrid");
+        assert_eq!((rg.columns, rg.rows), (9, 9));
+        assert_eq!(rg.segments, 24);
+        assert!(rg.fill_gap > 0.0, "默认应开内部填充");
+        assert_eq!((rg.offset_step_x, rg.offset_step_y), (0.2, 0.2));
+
+        let rings = plan_ring_grid(rg, &b, pat.datum_x, pat.datum_y);
+        assert_eq!(rings.len(), 81);
+        // 中心环 (4,4) 偏移 0；极值 ±0.8
+        let center = rings
+            .iter()
+            .find(|r| r.col == 4 && r.row == 4)
+            .expect("应有中心环");
+        assert!(center.offset_x.abs() < 1e-12 && center.offset_y.abs() < 1e-12);
+        let max_off = rings
+            .iter()
+            .map(|r| r.offset_x.max(r.offset_y))
+            .fold(f64::MIN, f64::max);
+        let min_off = rings
+            .iter()
+            .map(|r| r.offset_x.min(r.offset_y))
+            .fold(f64::MAX, f64::min);
+        assert!((max_off - 0.8).abs() < 1e-12);
+        assert!((min_off + 0.8).abs() < 1e-12);
+        // 每个环的胶圈圆心 = 基中心 + 偏移；起点在圆上（距圆心 = radius）
+        for r in &rings {
+            assert!((r.cx - (r.base_x + r.offset_x)).abs() < 1e-12);
+            assert!((r.cy - (r.base_y + r.offset_y)).abs() < 1e-12);
+            let d = ((r.sx - r.cx).powi(2) + (r.sy - r.cy).powi(2)).sqrt();
+            assert!((d - rg.radius).abs() < 1e-9, "起点不在圆上: {d}");
+        }
+        // 默认起点是中心环
+        assert_eq!((rings[0].col, rings[0].row), (4, 4));
+        // 总行程比按行顺序短（2-opt 有效）
+        let total = |rs: &[PlannedRing]| -> f64 {
+            rs.windows(2)
+                .map(|w| ((w[1].sx - w[0].sx).powi(2) + (w[1].sy - w[0].sy).powi(2)).sqrt())
+                .sum()
+        };
+        let mut row_order = rings.clone();
+        row_order.sort_by_key(|r| (r.row, r.col));
+        assert!(
+            total(&rings) < total(&row_order),
+            "shortest 顺序应比按行顺序短: {} vs {}",
+            total(&rings),
+            total(&row_order)
+        );
+        // 所有 81 个环都恰好访问一次
+        let mut seen = std::collections::HashSet::new();
+        for r in &rings {
+            assert!(seen.insert((r.col, r.row)), "重复访问 {:?}", (r.col, r.row));
+        }
+        assert_eq!(seen.len(), 81);
+
+        let out = xy_new("Precise", "P1S", &ir, &b);
+        assert!(
+            !out.iter().any(|l| l.starts_with("G4 P")),
+            "noDwell ⇒ 无 G4"
+        );
+        assert_eq!(
+            out.iter().filter(|l| l.as_str() == "G1 Z0.3").count(),
+            81,
+            "每环直落一次"
+        );
+        assert_eq!(
+            out.iter().filter(|l| l.as_str() == "G1 F12000.0").count(),
+            81,
+            "每环涂胶 F"
+        );
+        // 轨迹点：外圈闭合 + 向内螺线收到圆心；fillGap=0 退化为单圈闭合圆
+        let first = &rings[0];
+        let pts = ring_glue_points(first, rg.radius, rg.segments, rg.fill_gap);
+        let single = ring_glue_points(first, rg.radius, rg.segments, 0.0);
+        assert_eq!(single.len(), rg.segments + 1);
+        assert_eq!(single[single.len() - 1], (first.sx, first.sy));
+        assert!(pts.len() > single.len(), "开启填充后点数应多于单圈");
+        let last_pt = pts[pts.len() - 1];
+        assert!(
+            (last_pt.0 - first.cx).abs() < 1e-12 && (last_pt.1 - first.cy).abs() < 1e-12,
+            "填充最后一点应落在圆心"
+        );
+        // 外圈 segments 段点距圆心都是 radius
+        for &(px, py) in &pts[..=rg.segments] {
+            let d = ((px - first.cx).powi(2) + (py - first.cy).powi(2)).sqrt();
+            assert!((d - rg.radius).abs() < 1e-9, "外圈半径不对: {d}");
+        }
+
+        // 结构：10 行头 + 每环 (travel F + XY + lift Z + stroke F + plunge Z + (pts.len()-1) 段胶 + lift Z) + 收尾
+        let glue_n = pts.len() - 1;
+        let per_ring = 6 + glue_n;
+        assert_eq!(out.len(), 10 + 81 * per_ring + 4, "行数不对: {}", out.len());
+        // 第一环是中心环
+        let pt = |x: f64, y: f64| {
+            format!(
+                "G1 X{} Y{}",
+                format_float(round3(x)),
+                format_float(round3(y))
+            )
+        };
+        assert_eq!(out[10], "G1 F9000.0");
+        assert_eq!(out[11], pt(first.sx, first.sy));
+        assert_eq!(out[12], "G1 Z3.4");
+        assert_eq!(out[13], "G1 F12000.0");
+        assert_eq!(out[14], "G1 Z0.3");
+        assert_eq!(out[15], pt(pts[1].0, pts[1].1));
+        let last_glue = 15 + glue_n - 1;
+        assert_eq!(
+            out[last_glue],
+            pt(first.cx, first.cy),
+            "每环最后一笔胶落在圆心"
+        );
+        assert_eq!(out[last_glue + 1], "G1 Z3.4");
+        // 收尾
+        assert_eq!(out[out.len() - 4], "G1 Z10.2");
+        assert_eq!(out[out.len() - 3], ";Unmounting Toolhead");
+        assert_eq!(out[out.len() - 1], "G1 X100 Y100 Z100");
+        // Rough 同输出
+        assert_eq!(xy_new("Rough", "P1S", &ir, &b), out);
+    }
+
+    #[test]
+    fn ring_grid_plan_snapshot() {
+        let profile = profile_of("xy-ring");
+        let pat = profile.pattern.as_ref().unwrap();
+        let rg = pat.ring_grid.as_ref().unwrap();
+        let mut b = xy_sample_bbox();
+        b.x_max = b.x_min + 54.5;
+        b.y_max = b.y_min + 54.5;
+        let rings = plan_ring_grid(rg, &b, pat.datum_x, pat.datum_y);
+        let seq: Vec<(usize, usize)> = rings.iter().take(12).map(|r| (r.col, r.row)).collect();
+        assert_eq!(
+            seq,
+            vec![
+                (4, 4),
+                (5, 4),
+                (6, 4),
+                (6, 3),
+                (5, 3),
+                (5, 2),
+                (5, 1),
+                (6, 1),
+                (6, 2),
+                (7, 3),
+                (7, 4),
+                (8, 4)
+            ],
+            "与工作台 TS 算法共用同一最短路径快照"
+        );
+        let travel: f64 = rings
+            .windows(2)
+            .map(|w| ((w[1].sx - w[0].sx).powi(2) + (w[1].sy - w[0].sy).powi(2)).sqrt())
+            .sum();
+        assert!((travel - 313.950153).abs() < 1e-5, "travel={travel:.6}");
+        let first = &rings[0];
+        assert!((first.cx - 93.273).abs() < 1e-9);
+        assert!((first.cy - 93.590).abs() < 1e-9);
+        assert!((first.sx - 94.773).abs() < 1e-9);
+        assert!((first.sy - 93.590).abs() < 1e-9);
     }
 
     /// **XY 板有两档了**（2026-10-19：加长版把打印区右侧 / 上侧各加 5mm，50.5 → 55.5）。

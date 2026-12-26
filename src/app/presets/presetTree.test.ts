@@ -653,6 +653,56 @@ describe('本地行的在用判定', () => {
       ),
     ]).toEqual(['presets-local/A1 copy.toml'])
   })
+
+  it('同一身份被多份外部复制件共享时：只点亮底账 path 指向的那一份', () => {
+    const shared = [
+      {
+        path: 'presets-local/A1 copy.toml',
+        canApply: true,
+        identityId: 'pid_shared',
+        contentId: 'sha_same',
+        legacyKeys: ['sha_same', 'presets-local/A1 copy.toml'],
+      },
+      {
+        path: 'presets-local/A1朱雀.toml',
+        canApply: true,
+        identityId: 'pid_shared',
+        contentId: 'sha_same',
+        legacyKeys: ['sha_same', 'presets-local/A1朱雀.toml'],
+      },
+    ]
+    expect([
+      ...localInUsePathsOf(
+        shared,
+        active({ identityId: 'pid_shared', path: 'presets-local/A1朱雀.toml' }),
+      ),
+    ]).toEqual(['presets-local/A1朱雀.toml'])
+  })
+
+  it('同一身份歧义且底账 path 未命中：不点亮（宁可不标，也不错亮）', () => {
+    const shared = [
+      {
+        path: 'presets-local/A1 copy.toml',
+        canApply: true,
+        identityId: 'pid_shared',
+        contentId: 'sha_same',
+        legacyKeys: ['sha_same'],
+      },
+      {
+        path: 'presets-local/A1朱雀.toml',
+        canApply: true,
+        identityId: 'pid_shared',
+        contentId: 'sha_same',
+        legacyKeys: ['sha_same'],
+      },
+    ]
+    expect(
+      localInUsePathsOf(
+        shared,
+        active({ identityId: 'pid_shared', path: 'presets-local/A1.toml' }),
+      ),
+    ).toEqual(new Set())
+  })
 })
 
 describe('副本独立', () => {

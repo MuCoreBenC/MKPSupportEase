@@ -38,12 +38,62 @@ pub struct CalibStroke {
     pub y2: f64,
 }
 
+fn default_ring_offset_step() -> f64 {
+    0.2
+}
+
+fn default_ring_segments() -> usize {
+    24
+}
+
+fn default_ring_fill_gap() -> f64 {
+    0.4
+}
+
+fn default_ring_order() -> String {
+    "shortest".to_owned()
+}
+
+fn default_ring_start() -> String {
+    "center".to_owned()
+}
+
+/// 圆环阵列草稿/正式配置参数（与后处理 `calib_models::RingGrid` 同名字段）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RingGridDoc {
+    pub center_x: f64,
+    pub center_y: f64,
+    pub columns: usize,
+    pub rows: usize,
+    pub spacing: f64,
+    pub radius: f64,
+    /// 内部填充间距（mm）：0 = 只画外圈；>0 = 从外圈向内连续螺线填到圆心。
+    #[serde(default = "default_ring_fill_gap")]
+    pub fill_gap: f64,
+    #[serde(default = "default_ring_offset_step")]
+    pub offset_step_x: f64,
+    #[serde(default = "default_ring_offset_step")]
+    pub offset_step_y: f64,
+    #[serde(default = "default_ring_segments")]
+    pub segments: usize,
+    #[serde(default = "default_ring_order")]
+    pub order: String,
+    #[serde(default = "default_ring_start")]
+    pub start: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CalibBoardDoc {
     /// 盘的稳定标识（`assetId::plate.name`）
     pub key: String,
+    /// 直线清单（EASE1 等线条盘用；圆环盘为空）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub strokes: Vec<CalibStroke>,
+    /// 圆环阵列（wPlane.005 圆环盘用；线条盘为 None）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ring_grid: Option<RingGridDoc>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -140,6 +190,64 @@ pub(crate) fn check_stroke_offsets(v: &[f64]) -> Result<(), AppError> {
     Ok(())
 }
 
+pub(crate) fn check_ring_grid(key: &str, rg: &RingGridDoc) -> Result<(), AppError> {
+    if !(rg.center_x.is_finite() && rg.center_y.is_finite()) {
+        return Err(AppError::invalid_argument(format!(
+            "盘 {key} 的 ringGrid.centerX/centerY 必须是有限数，收到 {}, {}",
+            rg.center_x, rg.center_y
+        )));
+    }
+    if rg.columns == 0 || rg.rows == 0 || rg.columns > 64 || rg.rows > 64 {
+        return Err(AppError::invalid_argument(format!(
+            "盘 {key} 的 ringGrid.columns/rows 必须在 1..=64，收到 {}, {}",
+            rg.columns, rg.rows
+        )));
+    }
+    if !(rg.spacing.is_finite() && rg.spacing > 0.0) {
+        return Err(AppError::invalid_argument(format!(
+            "盘 {key} 的 ringGrid.spacing 必须是正数，收到 {}",
+            rg.spacing
+        )));
+    }
+    if !(rg.radius.is_finite() && rg.radius > 0.0) {
+        return Err(AppError::invalid_argument(format!(
+            "盘 {key} 的 ringGrid.radius 必须是正数，收到 {}",
+            rg.radius
+        )));
+    }
+    if !(rg.offset_step_x.is_finite() && rg.offset_step_y.is_finite()) {
+        return Err(AppError::invalid_argument(format!(
+            "盘 {key} 的 ringGrid.offsetStepX/offsetStepY 必须是有限数，收到 {}, {}",
+            rg.offset_step_x, rg.offset_step_y
+        )));
+    }
+    if !(3..=256).contains(&rg.segments) {
+        return Err(AppError::invalid_argument(format!(
+            "盘 {key} 的 ringGrid.segments 必须在 3..=256，收到 {}",
+            rg.segments
+        )));
+    }
+    if !matches!(rg.order.as_str(), "shortest" | "row" | "col") {
+        return Err(AppError::invalid_argument(format!(
+            "盘 {key} 的 ringGrid.order 只能是 shortest / row / col，收到 {}",
+            rg.order
+        )));
+    }
+    if !matches!(rg.start.as_str(), "center" | "first") {
+        return Err(AppError::invalid_argument(format!(
+            "盘 {key} 的 ringGrid.start 只能是 center / first，收到 {}",
+            rg.start
+        )));
+    }
+    if !(rg.fill_gap.is_finite() && rg.fill_gap >= 0.0 && rg.fill_gap <= 50.0) {
+        return Err(AppError::invalid_argument(format!(
+            "盘 {key} 的 ringGrid.fillGap 必须在 0..=50（0 = 只画外圈），收到 {}",
+            rg.fill_gap
+        )));
+    }
+    Ok(())
+}
+
 fn check_doc(doc: &CalibStrokesDoc) -> Result<(), AppError> {
     if !matches!(doc.opt.order.as_str(), "seq" | "hfirst" | "vfirst") {
         return Err(AppError::invalid_argument(format!(
@@ -163,6 +271,9 @@ fn check_doc(doc: &CalibStrokesDoc) -> Result<(), AppError> {
                     b.key
                 )));
             }
+        }
+        if let Some(rg) = &b.ring_grid {
+            check_ring_grid(&b.key, rg)?;
         }
     }
     Ok(())
@@ -216,13 +327,14 @@ mod tests {
         CalibStrokesDoc {
             opt: default_opt(),
             boards: vec![CalibBoardDoc {
-                key: "calibration-combined::校准模型-Precise EASE1".to_owned(),
+                key: "calibration-combined::校准模型-Precise EASE".to_owned(),
                 strokes: vec![CalibStroke {
                     x1: 7.55,
                     y1: 13.93,
                     x2: 18.25,
                     y2: 13.93,
                 }],
+                ring_grid: None,
             }],
         }
     }
@@ -299,13 +411,14 @@ mod tests {
         let doc = CalibStrokesDoc {
             opt: default_opt(),
             boards: vec![CalibBoardDoc {
-                key: "calibration-combined::校准模型-Precise EASE1.stl".to_owned(),
+                key: "calibration-combined::校准模型-Precise EASE.stl".to_owned(),
                 strokes: vec![CalibStroke {
                     x1: 10.0,
                     y1: 12.9,
                     x2: 19.0,
                     y2: 12.9,
                 }],
+                ring_grid: None,
             }],
         };
         write_in(&mut ctx, doc).unwrap();
@@ -320,5 +433,101 @@ mod tests {
             ota_before,
             "保存草稿不许改 OTA 副本"
         );
+    }
+
+    #[test]
+    fn ring_grid_roundtrip_and_check() {
+        let rg = RingGridDoc {
+            center_x: 27.5,
+            center_y: 27.5,
+            columns: 9,
+            rows: 9,
+            spacing: 5.0,
+            radius: 1.5,
+            fill_gap: 0.4,
+            offset_step_x: 0.2,
+            offset_step_y: 0.2,
+            segments: 24,
+            order: "shortest".to_owned(),
+            start: "center".to_owned(),
+        };
+        let doc = CalibStrokesDoc {
+            opt: default_opt(),
+            boards: vec![
+                sample().boards.remove(0),
+                CalibBoardDoc {
+                    key: "calibration-combined::校准模型-wPlane.005.stl".to_owned(),
+                    strokes: Vec::new(),
+                    ring_grid: Some(rg.clone()),
+                },
+            ],
+        };
+        check_doc(&doc).expect("合法草稿");
+        let body = toml_edit::ser::to_string_pretty(&doc).expect("序列化");
+        let text = format!("{HEADER}{body}");
+        assert!(
+            text.contains("[boards.ringGrid]"),
+            "TOML 应写出 ringGrid 子表:\n{text}"
+        );
+        let back: CalibStrokesDoc = toml_edit::de::from_str(&text).expect("反序列化");
+        assert_eq!(back.boards.len(), 2);
+        assert!(back.boards[0].ring_grid.is_none());
+        assert_eq!(back.boards[1].ring_grid.as_ref(), Some(&rg));
+
+        /* 非法值硬错并带字段名 */
+        for (bad, key) in [
+            (
+                RingGridDoc {
+                    columns: 0,
+                    ..rg.clone()
+                },
+                "columns",
+            ),
+            (
+                RingGridDoc {
+                    radius: 0.0,
+                    ..rg.clone()
+                },
+                "radius",
+            ),
+            (
+                RingGridDoc {
+                    spacing: -1.0,
+                    ..rg.clone()
+                },
+                "spacing",
+            ),
+            (
+                RingGridDoc {
+                    segments: 2,
+                    ..rg.clone()
+                },
+                "segments",
+            ),
+            (
+                RingGridDoc {
+                    order: "nope".to_owned(),
+                    ..rg.clone()
+                },
+                "order",
+            ),
+            (
+                RingGridDoc {
+                    start: "nope".to_owned(),
+                    ..rg.clone()
+                },
+                "start",
+            ),
+            (
+                RingGridDoc {
+                    fill_gap: -0.1,
+                    ..rg.clone()
+                },
+                "fillGap",
+            ),
+        ] {
+            let err = check_ring_grid("k", &bad).expect_err(&format!("{key} 非法应报错"));
+            assert!(err.message.contains(key), "{err:?}");
+        }
     }
 }

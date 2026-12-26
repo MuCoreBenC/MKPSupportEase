@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "1646235d9ea06493",
+  "revision": "ee36c97189aa1de9",
   "publishedAt": "2026-12-26T07:07:47Z",
   "brands": [
     {
@@ -9839,8 +9839,8 @@
       "remoteRoot": "repo",
       "machineId": "",
       "versionId": "",
-      "sha256": "ca812db1ec4920c6c47d65e91bd89fc2a4a3e0706666ad75793b845d0445ea78",
-      "size": 1091265
+      "sha256": "cd428f51fb8128fb24c4433a96f2669020383beba4d9bf40803f83427207f6ec",
+      "size": 1469068
     },
     {
       "kind": "calibration_table",
@@ -9850,8 +9850,8 @@
       "remoteRoot": "repo",
       "machineId": "",
       "versionId": "",
-      "sha256": "1eaf243e64dcf9c7f1bd59d1f0ce9fba5245115be94733b914a17ae5c0974498",
-      "size": 15864
+      "sha256": "299e3918ab1dad6030f9a97e3ee785b50de3b135908cf3b46c879e27dcead8e1",
+      "size": 17800
     },
     {
       "kind": "bbs_config",

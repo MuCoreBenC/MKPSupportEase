@@ -168,6 +168,13 @@ fn emit(value: serde_json::Value, code: i32) -> Result<i32, AppError> {
 }
 
 fn open_ctx() -> Result<Ctx, AppError> {
+    /* CLI 与正在运行的工作台 / 文件监听器并存时，仓库里旧的 `.draft/presets` 可能被外部句柄
+     * 占住导致目录 rename 失败；可用 `MKPSE_WORKSPACE_DIR` 指定独立影子/基准目录（不碰真源）。 */
+    if let Some(dir) = std::env::var_os("MKPSE_WORKSPACE_DIR") {
+        if !dir.is_empty() {
+            mkp_support_ease_lib::fsx::paths::set_workspace_root(PathBuf::from(dir));
+        }
+    }
     Ctx::open()
 }
 

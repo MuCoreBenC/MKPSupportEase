@@ -31,7 +31,9 @@ use crate::error::AppError;
 use crate::fsx::atomic::atomic_write;
 use crate::ipc::traced;
 
-use super::calib_strokes::{CalibStroke, CalibStrokesDoc};
+use postprocess::postproc::calib_models::{RingGrid, RingOrder, RingStart};
+
+use super::calib_strokes::{CalibBoardDoc, CalibStroke, CalibStrokesDoc, RingGridDoc};
 use super::{with_ctx, with_ctx_mut, Ctx};
 
 pub const FORMAL_FILE: &str = "calibration_models.toml";
@@ -39,10 +41,62 @@ pub const OTA_FILE: &str = "assets/calibration/calibration_models.toml";
 pub const HISTORY_FILE: &str = "calibration_models.history.toml";
 const DRAFT_FILE: &str = super::calib_strokes::CALIB_STROKES_FILE;
 
-/// 与后处理档表 `[[models]] id` 对应的档位。
+/// 线条盘（EASE）对应的后处理档位。
 pub const PROFILE_ID: &str = "xy-ease";
-/// 唯一能映射到 `xy-ease` 的盘（多合一资产第 4 盘）。
-pub const EASE1_BOARD_KEY: &str = "calibration-combined::校准模型-Precise EASE1.stl";
+/// 圆环盘（wPlane.005）对应的后处理档位。
+/// 涂胶形态由 `ringGrid` 决定：`radius` 外圈半径 + `fillGap` 内部填充间距
+/// （`fillGap > 0` 先画外圈再向内螺线填到圆心成实心胶点；`0` 只画外圈），后处理与工作台共用同一轨迹算法。
+pub const RING_PROFILE_ID: &str = "xy-ring";
+/// 多合一资产第 4 盘（新 3MF 盘名已改为 `校准模型-Precise EASE.stl`）。
+pub const EASE_BOARD_KEY: &str = "calibration-combined::校准模型-Precise EASE.stl";
+/// 多合一资产第 5 盘（新 9×9 圆环 XY 校准板）。
+pub const RING_BOARD_KEY: &str = "calibration-combined::校准模型-wPlane.005.stl";
+
+/// 盘参与后处理的两种配置形态。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BoardKind {
+    /// 逐条线清单 + 多趟偏移（`xy-ease`）。
+    Strokes,
+    /// 圆环阵列（`xy-ring`）。
+    RingGrid,
+}
+
+impl BoardKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            BoardKind::Strokes => "strokes",
+            BoardKind::RingGrid => "ringGrid",
+        }
+    }
+}
+
+/// 盘 → 后处理档位的映射（唯一一份）。
+#[derive(Debug, Clone, Copy)]
+pub struct BoardMapping {
+    pub board_key: &'static str,
+    pub profile_id: &'static str,
+    pub kind: BoardKind,
+}
+
+pub const BOARD_MAPPINGS: [BoardMapping; 2] = [
+    BoardMapping {
+        board_key: EASE_BOARD_KEY,
+        profile_id: PROFILE_ID,
+        kind: BoardKind::Strokes,
+    },
+    BoardMapping {
+        board_key: RING_BOARD_KEY,
+        profile_id: RING_PROFILE_ID,
+        kind: BoardKind::RingGrid,
+    },
+];
+
+pub fn mapping_for(board_key: &str) -> Option<BoardMapping> {
+    BOARD_MAPPINGS
+        .iter()
+        .copied()
+        .find(|m| m.board_key == board_key)
+}
 
 const FORMAL_DISPLAY: &str = "presets/calibration_models.toml";
 const OTA_DISPLAY: &str = "presets/assets/calibration/calibration_models.toml";
@@ -90,6 +144,15 @@ pub struct WalkChange {
     pub after: String,
 }
 
+/// 圆环阵列参数差异（key 用 TOML/camelCase 字段名）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RingGridChange {
+    pub key: String,
+    pub before: String,
+    pub after: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ApplySource {
@@ -123,6 +186,10 @@ pub struct ApplyRecord {
     pub changes: Vec<StrokeChange>,
     #[serde(default)]
     pub walk_changes: Vec<WalkChange>,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub ring_changes: Vec<RingGridChange>,
 }
 
 fn ledger_version() -> u32 {
@@ -166,6 +233,25 @@ pub struct CalibDeliveredInfo {
     pub matches_formal: bool,
 }
 
+/// 单个映射盘的草稿/正式状态（EASE 线条盘与圆环盘各一条）。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalibBoardState {
+    pub board_key: String,
+    pub profile_id: String,
+    pub kind: String,
+    pub draft_exists: bool,
+    pub draft_stroke_count: usize,
+    pub draft_ring_exists: bool,
+    pub draft_differs_from_formal: bool,
+    pub draft_changed_stroke_count: usize,
+    pub draft_walk_differs: bool,
+    pub draft_changed_ring_count: usize,
+    pub can_apply: bool,
+    pub formal_valid: bool,
+    pub formal_error: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CalibState {
@@ -191,6 +277,8 @@ pub struct CalibState {
     pub draft_walk_differs: bool,
     pub mapped_board_key: String,
     pub profile_id: String,
+    /// 全部可应用盘（EASE 线条盘 + 圆环盘）的状态
+    pub boards: Vec<CalibBoardState>,
     pub runtime: CalibRuntimeInfo,
     pub delivered: CalibDeliveredInfo,
     pub history_count: usize,
@@ -203,6 +291,7 @@ pub struct CalibState {
 pub struct CalibApplyPreview {
     pub board_key: String,
     pub profile_id: String,
+    pub kind: String,
     pub draft_path: String,
     pub draft_sha256: String,
     pub formal_path: String,
@@ -215,10 +304,13 @@ pub struct CalibApplyPreview {
     pub stroke_count_after: usize,
     pub current_strokes: Vec<CalibStroke>,
     pub next_strokes: Vec<CalibStroke>,
+    pub current_ring_grid: Option<RingGridDoc>,
+    pub next_ring_grid: Option<RingGridDoc>,
     pub current_walk: WalkFields,
     pub next_walk: WalkFields,
     pub changes: Vec<StrokeChange>,
     pub walk_changes: Vec<WalkChange>,
+    pub ring_changes: Vec<RingGridChange>,
     pub changed_stroke_count: usize,
     pub valid: bool,
     pub validation_error: Option<String>,
@@ -240,8 +332,10 @@ pub struct CalibApplyResult {
     pub previous_formal_sha256: Option<String>,
     pub formal_sha256: String,
     pub ota_sha256: String,
+    pub kind: String,
     pub changes: Vec<StrokeChange>,
     pub walk_changes: Vec<WalkChange>,
+    pub ring_changes: Vec<RingGridChange>,
     pub warnings: Vec<String>,
     pub state: CalibState,
 }
@@ -277,7 +371,10 @@ pub struct CalibHistoryVersion {
     /// 内容来自当前工作区的正式档表
     pub from_working_tree: bool,
     pub git_commit: Option<String>,
+    pub profile_id: String,
+    pub kind: String,
     pub strokes: Vec<CalibStroke>,
+    pub ring_grid: Option<RingGridDoc>,
     pub walk: Option<WalkFields>,
     pub note: Option<String>,
 }
@@ -357,14 +454,14 @@ fn write_bytes(path: &Path, bytes: &[u8]) -> Result<(), AppError> {
         .map_err(|e| AppError::io(format!("写不进 {}：{}", path.display(), e.message)))
 }
 
-fn is_mapped_board_key(key: &str) -> bool {
-    key == EASE1_BOARD_KEY
-        || (key.starts_with("calibration-combined::") && key.contains("Precise EASE1"))
-}
-
 fn mapped_board_key_err(key: &str) -> AppError {
+    let supported = BOARD_MAPPINGS
+        .iter()
+        .map(|m| format!("{} → {}", m.board_key, m.profile_id))
+        .collect::<Vec<_>>()
+        .join("；");
     AppError::invalid_argument(format!(
-        "这块盘（{key}）不参与后处理，不能应用为正式配置：只有多合一资产里的 Precise EASE1 盘对应后处理档位 {PROFILE_ID}"
+        "这块盘（{key}）不参与后处理，不能应用为正式配置：可应用的是 {supported}"
     ))
     .with_message_code(E_CALIB_APPLY_MAP_001)
 }
@@ -379,8 +476,9 @@ fn split_board_key(key: &str) -> (String, String) {
 /* ---------------- 档表解析 / 候选构造 ---------------- */
 
 #[derive(Debug, Clone)]
-struct XyEaseSnapshot {
+struct ProfileSnapshot {
     strokes: Vec<CalibStroke>,
+    ring_grid: Option<RingGridDoc>,
     walk: WalkFields,
     #[allow(dead_code)]
     datum_x: f64,
@@ -388,18 +486,44 @@ struct XyEaseSnapshot {
     datum_y: f64,
 }
 
-fn parse_xy_ease_text(text: &str) -> Result<XyEaseSnapshot, String> {
+fn ring_grid_doc_from_model(rg: &RingGrid) -> RingGridDoc {
+    RingGridDoc {
+        center_x: rg.center_x,
+        center_y: rg.center_y,
+        columns: rg.columns,
+        rows: rg.rows,
+        spacing: rg.spacing,
+        radius: rg.radius,
+        fill_gap: rg.fill_gap,
+        offset_step_x: rg.offset_step_x,
+        offset_step_y: rg.offset_step_y,
+        segments: rg.segments,
+        order: match rg.order {
+            RingOrder::Shortest => "shortest",
+            RingOrder::Row => "row",
+            RingOrder::Col => "col",
+        }
+        .to_owned(),
+        start: match rg.start {
+            RingStart::Center => "center",
+            RingStart::First => "first",
+        }
+        .to_owned(),
+    }
+}
+
+fn parse_profile_text(text: &str, profile_id: &str) -> Result<ProfileSnapshot, String> {
     let profiles =
         postprocess::postproc::calib_models::parse(text, "presets/calibration_models.toml")?;
     let profile = profiles
         .iter()
-        .find(|p| p.id == PROFILE_ID)
-        .ok_or_else(|| format!("档表里没有 id = '{PROFILE_ID}' 这一档"))?;
+        .find(|p| p.id == profile_id)
+        .ok_or_else(|| format!("档表里没有 id = '{profile_id}' 这一档"))?;
     let pattern = profile
         .pattern
         .as_ref()
-        .ok_or_else(|| format!("档 '{PROFILE_ID}' 缺 [models.pattern]"))?;
-    Ok(XyEaseSnapshot {
+        .ok_or_else(|| format!("档 '{profile_id}' 缺 [models.pattern]"))?;
+    Ok(ProfileSnapshot {
         strokes: pattern
             .strokes
             .iter()
@@ -410,6 +534,7 @@ fn parse_xy_ease_text(text: &str) -> Result<XyEaseSnapshot, String> {
                 y2: s.y2,
             })
             .collect(),
+        ring_grid: pattern.ring_grid.as_ref().map(ring_grid_doc_from_model),
         walk: WalkFields {
             round_trip: pattern.round_trip,
             right_angle: pattern.plunge_right_angle,
@@ -441,6 +566,10 @@ fn draft_walk(doc: &CalibStrokesDoc) -> WalkFields {
     }
 }
 
+fn draft_board<'a>(doc: &'a CalibStrokesDoc, board_key: &str) -> Option<&'a CalibBoardDoc> {
+    doc.boards.iter().find(|b| b.key == board_key)
+}
+
 fn fmt_toml_f64(v: f64) -> String {
     if v.is_nan() {
         return "nan".to_owned();
@@ -460,12 +589,16 @@ fn fmt_toml_f64(v: f64) -> String {
     }
 }
 
-/// 在正式档表原文上只改 `xy-ease` 的走法字段与 `strokes`，其它档位、注释与排版保持不变。
+/// 在正式档表原文上只改目标档的走法字段与图案配置（线条盘改 `strokes` / 圆环盘改 `ringGrid`），
+/// 其它档位、注释与排版保持不变。
 fn build_candidate_text(
     formal_text: &str,
+    mapping: BoardMapping,
     strokes: &[CalibStroke],
+    ring_grid: Option<&RingGridDoc>,
     walk: &WalkFields,
 ) -> Result<String, AppError> {
+    let profile_id = mapping.profile_id;
     let mut doc: DocumentMut = formal_text.parse().map_err(|e| {
         AppError::corrupted(format!("正式档表解析失败：{e}"))
             .with_message_code(E_CALIB_APPLY_FORMAL_001)
@@ -483,10 +616,10 @@ fn build_candidate_text(
             t.get("id")
                 .and_then(|i| i.as_value())
                 .and_then(|v| v.as_str())
-                == Some(PROFILE_ID)
+                == Some(profile_id)
         })
         .ok_or_else(|| {
-            AppError::not_found(format!("正式档表里找不到档 '{PROFILE_ID}'"))
+            AppError::not_found(format!("正式档表里找不到档 '{profile_id}'"))
                 .with_message_code(E_CALIB_APPLY_FORMAL_001)
         })?;
 
@@ -495,49 +628,79 @@ fn build_candidate_text(
         .get_mut("pattern")
         .and_then(|i| i.as_table_mut())
         .ok_or_else(|| {
-            AppError::corrupted(format!("档 '{PROFILE_ID}' 缺 [models.pattern]"))
+            AppError::corrupted(format!("档 '{profile_id}' 缺 [models.pattern]"))
                 .with_message_code(E_CALIB_APPLY_FORMAL_001)
         })?;
-    super::calib_strokes::check_stroke_offsets(&walk.stroke_offsets)?;
-    pattern["roundTrip"] = toml_value(walk.round_trip);
     pattern["plungeRightAngle"] = toml_value(walk.right_angle);
     pattern["liftZ"] = toml_value(walk.lift_z);
-    let offset_body = walk
-        .stroke_offsets
-        .iter()
-        .map(|v| fmt_toml_f64(*v))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let off_snippet = format!("strokeOffsets = [{offset_body}]\n");
-    let off_mini: DocumentMut = off_snippet
-        .parse()
-        .map_err(|e| AppError::invalid_argument(format!("偏移趟次写法不合法：{e}")))?;
-    let off_arr = off_mini
-        .get("strokeOffsets")
-        .cloned()
-        .ok_or_else(|| AppError::internal("构造偏移趟次失败：缺 strokeOffsets 键"))?;
-    pattern["strokeOffsets"] = off_arr;
+    match mapping.kind {
+        BoardKind::Strokes => {
+            super::calib_strokes::check_stroke_offsets(&walk.stroke_offsets)?;
+            pattern["roundTrip"] = toml_value(walk.round_trip);
+            let offset_body = walk
+                .stroke_offsets
+                .iter()
+                .map(|v| fmt_toml_f64(*v))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let off_snippet = format!("strokeOffsets = [{offset_body}]\n");
+            let off_mini: DocumentMut = off_snippet
+                .parse()
+                .map_err(|e| AppError::invalid_argument(format!("偏移趟次写法不合法：{e}")))?;
+            let off_arr = off_mini
+                .get("strokeOffsets")
+                .cloned()
+                .ok_or_else(|| AppError::internal("构造偏移趟次失败：缺 strokeOffsets 键"))?;
+            pattern["strokeOffsets"] = off_arr;
 
-    let mut body = String::new();
-    for s in strokes {
-        body.push_str(&format!(
-            "    {{ x1 = {}, y1 = {}, x2 = {}, y2 = {} }},\n",
-            fmt_toml_f64(s.x1),
-            fmt_toml_f64(s.y1),
-            fmt_toml_f64(s.x2),
-            fmt_toml_f64(s.y2),
-        ));
+            let mut body = String::new();
+            for s in strokes {
+                body.push_str(&format!(
+                    "    {{ x1 = {}, y1 = {}, x2 = {}, y2 = {} }},\n",
+                    fmt_toml_f64(s.x1),
+                    fmt_toml_f64(s.y1),
+                    fmt_toml_f64(s.x2),
+                    fmt_toml_f64(s.y2),
+                ));
+            }
+            /* 解析一段独立的数组声明再取值：保留 toml_edit 的原始排版（每条一行） */
+            let snippet = format!("strokes = [\n{body}]\n");
+            let mini: DocumentMut = snippet
+                .parse()
+                .map_err(|e| AppError::invalid_argument(format!("线条清单写法不合法：{e}")))?;
+            let arr = mini
+                .get("strokes")
+                .cloned()
+                .ok_or_else(|| AppError::internal("构造线条清单失败：缺 strokes 键"))?;
+            pattern["strokes"] = arr;
+        }
+        BoardKind::RingGrid => {
+            let rg = ring_grid.ok_or_else(|| {
+                AppError::invalid_argument("圆环盘缺少 ringGrid 参数")
+                    .with_message_code(E_CALIB_APPLY_INVALID_001)
+            })?;
+            super::calib_strokes::check_ring_grid(profile_id, rg)?;
+            let rg_table = pattern
+                .get_mut("ringGrid")
+                .and_then(|i| i.as_table_mut())
+                .ok_or_else(|| {
+                    AppError::corrupted(format!("档 '{profile_id}' 缺 [models.pattern.ringGrid]"))
+                        .with_message_code(E_CALIB_APPLY_FORMAL_001)
+                })?;
+            rg_table["centerX"] = toml_value(rg.center_x);
+            rg_table["centerY"] = toml_value(rg.center_y);
+            rg_table["columns"] = toml_value(rg.columns as i64);
+            rg_table["rows"] = toml_value(rg.rows as i64);
+            rg_table["spacing"] = toml_value(rg.spacing);
+            rg_table["radius"] = toml_value(rg.radius);
+            rg_table["fillGap"] = toml_value(rg.fill_gap);
+            rg_table["offsetStepX"] = toml_value(rg.offset_step_x);
+            rg_table["offsetStepY"] = toml_value(rg.offset_step_y);
+            rg_table["segments"] = toml_value(rg.segments as i64);
+            rg_table["order"] = toml_value(rg.order.as_str());
+            rg_table["start"] = toml_value(rg.start.as_str());
+        }
     }
-    /* 解析一段独立的数组声明再取值：保留 toml_edit 的原始排版（每条一行） */
-    let snippet = format!("strokes = [\n{body}]\n");
-    let mini: DocumentMut = snippet
-        .parse()
-        .map_err(|e| AppError::invalid_argument(format!("线条清单写法不合法：{e}")))?;
-    let arr = mini
-        .get("strokes")
-        .cloned()
-        .ok_or_else(|| AppError::internal("构造线条清单失败：缺 strokes 键"))?;
-    pattern["strokes"] = arr;
     Ok(doc.to_string())
 }
 
@@ -617,6 +780,101 @@ fn walk_changes(before: &WalkFields, after: &WalkFields) -> Vec<WalkChange> {
         });
     }
     out
+}
+
+/// 按盘类型比较走法：圆环盘不比较 `strokeOffsets` / `roundTrip`（与圆环无关）。
+fn walk_changes_for(kind: BoardKind, before: &WalkFields, after: &WalkFields) -> Vec<WalkChange> {
+    match kind {
+        BoardKind::Strokes => walk_changes(before, after),
+        BoardKind::RingGrid => {
+            let mut b = before.clone();
+            let mut a = after.clone();
+            b.stroke_offsets.clear();
+            a.stroke_offsets.clear();
+            b.round_trip = false;
+            a.round_trip = false;
+            walk_changes(&b, &a)
+        }
+    }
+}
+
+fn ring_summary(rg: &RingGridDoc) -> String {
+    format!(
+        "{}x{} spacing={} radius={} fillGap={} step=({}, {}) segments={} order={} start={}",
+        rg.columns,
+        rg.rows,
+        fmt_toml_f64(rg.spacing),
+        fmt_toml_f64(rg.radius),
+        fmt_toml_f64(rg.fill_gap),
+        fmt_toml_f64(rg.offset_step_x),
+        fmt_toml_f64(rg.offset_step_y),
+        rg.segments,
+        rg.order,
+        rg.start
+    )
+}
+
+fn ring_grid_changes(
+    before: Option<&RingGridDoc>,
+    after: Option<&RingGridDoc>,
+) -> Vec<RingGridChange> {
+    match (before, after) {
+        (None, None) => Vec::new(),
+        (Some(b), Some(a)) => {
+            let mut out = Vec::new();
+            let mut push = |key: &str, bv: String, av: String| {
+                if bv != av {
+                    out.push(RingGridChange {
+                        key: key.to_owned(),
+                        before: bv,
+                        after: av,
+                    });
+                }
+            };
+            push(
+                "centerX",
+                fmt_toml_f64(b.center_x),
+                fmt_toml_f64(a.center_x),
+            );
+            push(
+                "centerY",
+                fmt_toml_f64(b.center_y),
+                fmt_toml_f64(a.center_y),
+            );
+            push("columns", b.columns.to_string(), a.columns.to_string());
+            push("rows", b.rows.to_string(), a.rows.to_string());
+            push("spacing", fmt_toml_f64(b.spacing), fmt_toml_f64(a.spacing));
+            push("radius", fmt_toml_f64(b.radius), fmt_toml_f64(a.radius));
+            push(
+                "fillGap",
+                fmt_toml_f64(b.fill_gap),
+                fmt_toml_f64(a.fill_gap),
+            );
+            push(
+                "offsetStepX",
+                fmt_toml_f64(b.offset_step_x),
+                fmt_toml_f64(a.offset_step_x),
+            );
+            push(
+                "offsetStepY",
+                fmt_toml_f64(b.offset_step_y),
+                fmt_toml_f64(a.offset_step_y),
+            );
+            push("segments", b.segments.to_string(), a.segments.to_string());
+            push("order", b.order.clone(), a.order.clone());
+            push("start", b.start.clone(), a.start.clone());
+            out
+        }
+        _ => vec![RingGridChange {
+            key: "ringGrid".to_owned(),
+            before: before
+                .map(ring_summary)
+                .unwrap_or_else(|| "（无）".to_owned()),
+            after: after
+                .map(ring_summary)
+                .unwrap_or_else(|| "（无）".to_owned()),
+        }],
+    }
 }
 
 /* ---------------- 台账 ---------------- */
@@ -739,42 +997,113 @@ fn build_warnings(
 
 /* ---------------- 状态 ---------------- */
 
+fn board_state_for(
+    mapping: BoardMapping,
+    formal: &Result<ProfileSnapshot, String>,
+    draft_doc: Option<&CalibStrokesDoc>,
+    draft_walk_fields: Option<&WalkFields>,
+    draft_exists: bool,
+) -> CalibBoardState {
+    let board = draft_doc.and_then(|d| draft_board(d, mapping.board_key));
+    let (formal_valid, formal_error) = match formal {
+        Ok(_) => (true, None),
+        Err(e) => (false, Some(e.clone())),
+    };
+    let draft_stroke_count = board.map(|b| b.strokes.len()).unwrap_or(0);
+    let draft_ring_exists = board.and_then(|b| b.ring_grid.as_ref()).is_some();
+    let mut differs = false;
+    let mut changed_strokes = 0usize;
+    let mut walk_differs = false;
+    let mut changed_ring = 0usize;
+    if let (Some(b), Some(dw), Ok(fs)) = (board, draft_walk_fields, formal) {
+        match mapping.kind {
+            BoardKind::Strokes => {
+                let ch = stroke_changes(&fs.strokes, &b.strokes);
+                let wc = walk_changes_for(mapping.kind, &fs.walk, dw);
+                changed_strokes = ch.len();
+                walk_differs = !wc.is_empty();
+                differs = !ch.is_empty() || walk_differs;
+            }
+            BoardKind::RingGrid => {
+                let ch = ring_grid_changes(fs.ring_grid.as_ref(), b.ring_grid.as_ref());
+                let wc = walk_changes_for(mapping.kind, &fs.walk, dw);
+                changed_ring = ch.len();
+                walk_differs = !wc.is_empty();
+                differs = !ch.is_empty() || walk_differs;
+            }
+        }
+    } else if board.is_some() {
+        differs = true;
+    }
+    let board_ready = match mapping.kind {
+        BoardKind::Strokes => board.is_some(),
+        BoardKind::RingGrid => draft_ring_exists,
+    };
+    CalibBoardState {
+        board_key: mapping.board_key.to_owned(),
+        profile_id: mapping.profile_id.to_owned(),
+        kind: mapping.kind.as_str().to_owned(),
+        draft_exists: draft_exists && board.is_some(),
+        draft_stroke_count,
+        draft_ring_exists,
+        draft_differs_from_formal: differs,
+        draft_changed_stroke_count: changed_strokes,
+        draft_walk_differs: walk_differs,
+        draft_changed_ring_count: changed_ring,
+        can_apply: draft_exists && board_ready && formal_valid,
+        formal_valid,
+        formal_error,
+    }
+}
+
 fn state_at(env: &ApplyEnv<'_>) -> Result<CalibState, AppError> {
     let formal = read_raw(&env.real.join(FORMAL_FILE))?;
     let ota = read_raw(&env.real.join(OTA_FILE))?;
     let draft = read_raw(&env.real.join(DRAFT_FILE))?;
 
-    let parsed = formal.text.as_deref().map(parse_xy_ease_text);
-    let (formal_valid, formal_error, formal_strokes, formal_walk) = match parsed {
-        Some(Ok(x)) => (true, None, Some(x.strokes), Some(x.walk)),
-        Some(Err(e)) => (false, Some(e), None, None),
-        None => (false, Some("正式档表不存在".to_owned()), None, None),
+    let formal_ease = match &formal.text {
+        Some(text) => parse_profile_text(text, PROFILE_ID),
+        None => Err("正式档表不存在".to_owned()),
+    };
+    let formal_ring = match &formal.text {
+        Some(text) => parse_profile_text(text, RING_PROFILE_ID),
+        None => Err("正式档表不存在".to_owned()),
+    };
+    let (formal_valid, formal_error, formal_strokes) = match &formal_ease {
+        Ok(x) => (true, None, Some(x.strokes.clone())),
+        Err(e) => (false, Some(e.clone()), None),
     };
 
     let (draft_error, draft_doc) = match parse_draft(&draft) {
         Ok(d) => (None, d),
         Err(e) => (Some(e), None),
     };
+    let draft_walk_fields = draft_doc.as_ref().map(draft_walk);
+    let boards = vec![
+        board_state_for(
+            BOARD_MAPPINGS[0],
+            &formal_ease,
+            draft_doc.as_ref(),
+            draft_walk_fields.as_ref(),
+            draft.exists,
+        ),
+        board_state_for(
+            BOARD_MAPPINGS[1],
+            &formal_ring,
+            draft_doc.as_ref(),
+            draft_walk_fields.as_ref(),
+            draft.exists,
+        ),
+    ];
+    let ease_can_apply = boards[0].can_apply;
+    let ease_differs = boards[0].draft_differs_from_formal;
+    let ease_changed_strokes = boards[0].draft_changed_stroke_count;
+    let ease_walk_differs = boards[0].draft_walk_differs;
     let draft_board = draft_doc
         .as_ref()
-        .and_then(|d| d.boards.iter().find(|b| is_mapped_board_key(&b.key)));
+        .and_then(|d| draft_board(d, EASE_BOARD_KEY));
     let draft_strokes = draft_board.map(|b| b.strokes.clone());
-    let draft_walk_fields = draft_doc.as_ref().map(draft_walk);
-
-    let (draft_differs, changed_count, walk_differs) = match (
-        &draft_strokes,
-        &draft_walk_fields,
-        &formal_strokes,
-        &formal_walk,
-    ) {
-        (Some(ds), Some(dw), Some(fs), Some(fw)) => {
-            let ch = stroke_changes(fs, ds);
-            let wc = walk_changes(fw, dw);
-            (!ch.is_empty() || !wc.is_empty(), ch.len(), !wc.is_empty())
-        }
-        (Some(_), _, _, _) => (true, 0, true),
-        _ => (false, 0, false),
-    };
+    let draft_ease1_exists = draft_board.is_some();
 
     let formal_matches_ota =
         formal.bytes.is_some() && ota.bytes.is_some() && formal.bytes == ota.bytes;
@@ -792,7 +1121,6 @@ fn state_at(env: &ApplyEnv<'_>) -> Result<CalibState, AppError> {
     let history_count = read_ledger_at(env.real)
         .map(|l| l.applies.len())
         .unwrap_or(0);
-    let draft_ease1_exists = draft_board.is_some();
 
     Ok(CalibState {
         formal_path: FORMAL_DISPLAY.to_owned(),
@@ -811,15 +1139,16 @@ fn state_at(env: &ApplyEnv<'_>) -> Result<CalibState, AppError> {
         draft_error,
         draft_ease1_exists,
         draft_stroke_count: draft_strokes.as_ref().map(|s| s.len()).unwrap_or(0),
-        draft_differs_from_formal: draft_differs,
-        draft_changed_stroke_count: changed_count,
-        draft_walk_differs: walk_differs,
-        mapped_board_key: EASE1_BOARD_KEY.to_owned(),
+        draft_differs_from_formal: ease_differs,
+        draft_changed_stroke_count: ease_changed_strokes,
+        draft_walk_differs: ease_walk_differs,
+        mapped_board_key: EASE_BOARD_KEY.to_owned(),
         profile_id: PROFILE_ID.to_owned(),
+        boards,
         runtime,
         delivered,
         history_count,
-        can_apply: draft.exists && draft_ease1_exists && formal.exists && formal_valid,
+        can_apply: ease_can_apply,
         warnings,
     })
 }
@@ -828,14 +1157,17 @@ fn state_at(env: &ApplyEnv<'_>) -> Result<CalibState, AppError> {
 
 #[derive(Debug, Clone)]
 struct Prepared {
+    mapping: BoardMapping,
     formal_sha256: String,
     formal_matches_ota: bool,
     ota_exists: bool,
     ota_sha256: Option<String>,
     draft_sha256: String,
     current_strokes: Vec<CalibStroke>,
+    current_ring_grid: Option<RingGridDoc>,
     current_walk: WalkFields,
     next_strokes: Vec<CalibStroke>,
+    next_ring_grid: Option<RingGridDoc>,
     next_walk: WalkFields,
     candidate_text: Option<String>,
     candidate_sha256: Option<String>,
@@ -843,13 +1175,12 @@ struct Prepared {
     validation_error: Option<String>,
     changes: Vec<StrokeChange>,
     walk_changes: Vec<WalkChange>,
+    ring_changes: Vec<RingGridChange>,
     unchanged: bool,
 }
 
 fn prepare_at(env: &ApplyEnv<'_>, board_key: &str) -> Result<Prepared, AppError> {
-    if !is_mapped_board_key(board_key) {
-        return Err(mapped_board_key_err(board_key));
-    }
+    let mapping = mapping_for(board_key).ok_or_else(|| mapped_board_key_err(board_key))?;
     let formal = read_raw(&env.real.join(FORMAL_FILE))?;
     let Some(formal_text) = formal.text.clone() else {
         return Err(
@@ -858,7 +1189,7 @@ fn prepare_at(env: &ApplyEnv<'_>, board_key: &str) -> Result<Prepared, AppError>
         );
     };
     let formal_sha256 = formal.sha256.clone().unwrap_or_default();
-    let current = parse_xy_ease_text(&formal_text).map_err(|e| {
+    let current = parse_profile_text(&formal_text, mapping.profile_id).map_err(|e| {
         AppError::corrupted(format!("正式档表校验不过：{e}"))
             .with_message_code(E_CALIB_APPLY_FORMAL_001)
     })?;
@@ -875,37 +1206,58 @@ fn prepare_at(env: &ApplyEnv<'_>, board_key: &str) -> Result<Prepared, AppError>
         .ok_or_else(|| {
             AppError::not_found("草稿不存在").with_message_code(E_CALIB_APPLY_DRAFT_001)
         })?;
-    let board = doc
-        .boards
-        .iter()
-        .find(|b| b.key == board_key)
-        .ok_or_else(|| {
-            AppError::invalid_argument(format!(
-                "草稿里没有这块盘（{board_key}）的线条：先在工作台保存草稿"
-            ))
-            .with_message_code(E_CALIB_APPLY_DRAFT_001)
-        })?;
-    let next_strokes = board.strokes.clone();
+    let board = draft_board(&doc, board_key).ok_or_else(|| {
+        AppError::invalid_argument(format!(
+            "草稿里没有这块盘（{board_key}）：先在工作台保存草稿"
+        ))
+        .with_message_code(E_CALIB_APPLY_DRAFT_001)
+    })?;
+    let (next_strokes, next_ring_grid) = match mapping.kind {
+        BoardKind::Strokes => (board.strokes.clone(), None),
+        BoardKind::RingGrid => {
+            let rg = board.ring_grid.clone().ok_or_else(|| {
+                AppError::invalid_argument(format!(
+                    "草稿里没有这块盘（{board_key}）的 ringGrid：先在工作台保存草稿"
+                ))
+                .with_message_code(E_CALIB_APPLY_DRAFT_001)
+            })?;
+            (Vec::new(), Some(rg))
+        }
+    };
     let next_walk = draft_walk(&doc);
-    let changes = stroke_changes(&current.strokes, &next_strokes);
-    let walk_changes = walk_changes(&current.walk, &next_walk);
+    let changes = match mapping.kind {
+        BoardKind::Strokes => stroke_changes(&current.strokes, &next_strokes),
+        BoardKind::RingGrid => Vec::new(),
+    };
+    let ring_changes = match mapping.kind {
+        BoardKind::RingGrid => {
+            ring_grid_changes(current.ring_grid.as_ref(), next_ring_grid.as_ref())
+        }
+        BoardKind::Strokes => Vec::new(),
+    };
+    let walk_changes = walk_changes_for(mapping.kind, &current.walk, &next_walk);
 
-    let (candidate_text, candidate_sha256, valid, validation_error) =
-        match build_candidate_text(&formal_text, &next_strokes, &next_walk) {
-            Ok(text) => {
-                let sha = sha_hex(text.as_bytes());
-                match parse_xy_ease_text(&text) {
-                    Ok(_) => (Some(text), Some(sha), true, None),
-                    Err(e) => (
-                        Some(text),
-                        Some(sha),
-                        false,
-                        Some(format!("候选正式档表校验不过：{e}")),
-                    ),
-                }
+    let (candidate_text, candidate_sha256, valid, validation_error) = match build_candidate_text(
+        &formal_text,
+        mapping,
+        &next_strokes,
+        next_ring_grid.as_ref(),
+        &next_walk,
+    ) {
+        Ok(text) => {
+            let sha = sha_hex(text.as_bytes());
+            match parse_profile_text(&text, mapping.profile_id) {
+                Ok(_) => (Some(text), Some(sha), true, None),
+                Err(e) => (
+                    Some(text),
+                    Some(sha),
+                    false,
+                    Some(format!("候选正式档表校验不过：{e}")),
+                ),
             }
-            Err(e) => (None, None, false, Some(e.message)),
-        };
+        }
+        Err(e) => (None, None, false, Some(e.message)),
+    };
 
     let ota = read_raw(&env.real.join(OTA_FILE))?;
     let formal_matches_ota =
@@ -915,14 +1267,17 @@ fn prepare_at(env: &ApplyEnv<'_>, board_key: &str) -> Result<Prepared, AppError>
         _ => false,
     };
     Ok(Prepared {
+        mapping,
         formal_sha256,
         formal_matches_ota,
         ota_exists: ota.exists,
         ota_sha256: ota.sha256,
         draft_sha256,
         current_strokes: current.strokes,
+        current_ring_grid: current.ring_grid,
         current_walk: current.walk,
         next_strokes,
+        next_ring_grid,
         next_walk,
         candidate_text,
         candidate_sha256,
@@ -930,6 +1285,7 @@ fn prepare_at(env: &ApplyEnv<'_>, board_key: &str) -> Result<Prepared, AppError>
         validation_error,
         changes,
         walk_changes,
+        ring_changes,
         unchanged,
     })
 }
@@ -961,7 +1317,8 @@ fn preview_at(env: &ApplyEnv<'_>, board_key: &str) -> Result<CalibApplyPreview, 
     let changed_stroke_count = p.changes.len();
     Ok(CalibApplyPreview {
         board_key: board_key.to_owned(),
-        profile_id: PROFILE_ID.to_owned(),
+        profile_id: p.mapping.profile_id.to_owned(),
+        kind: p.mapping.kind.as_str().to_owned(),
         draft_path: DRAFT_DISPLAY.to_owned(),
         draft_sha256: p.draft_sha256,
         formal_path: FORMAL_DISPLAY.to_owned(),
@@ -974,10 +1331,13 @@ fn preview_at(env: &ApplyEnv<'_>, board_key: &str) -> Result<CalibApplyPreview, 
         stroke_count_after,
         current_strokes: p.current_strokes,
         next_strokes: p.next_strokes,
+        current_ring_grid: p.current_ring_grid,
+        next_ring_grid: p.next_ring_grid,
         current_walk: p.current_walk,
         next_walk: p.next_walk,
         changes: p.changes,
         walk_changes: p.walk_changes,
+        ring_changes: p.ring_changes,
         changed_stroke_count,
         valid: p.valid,
         validation_error: p.validation_error,
@@ -1083,7 +1443,7 @@ fn confirm_at(
             draft_sha256: p.draft_sha256.clone(),
             asset_id,
             plate,
-            profile_id: PROFILE_ID.to_owned(),
+            profile_id: p.mapping.profile_id.to_owned(),
         },
         target: ApplyTarget {
             formal_path: FORMAL_DISPLAY.to_owned(),
@@ -1096,6 +1456,8 @@ fn confirm_at(
         changed_stroke_count: p.changes.len(),
         changes: p.changes.clone(),
         walk_changes: p.walk_changes.clone(),
+        kind: p.mapping.kind.as_str().to_owned(),
+        ring_changes: p.ring_changes.clone(),
     };
     ledger.applies.push(record);
     let ledger_bytes = render_ledger(&ledger)?;
@@ -1118,8 +1480,10 @@ fn confirm_at(
         previous_formal_sha256: Some(p.formal_sha256),
         formal_sha256: candidate_sha.clone(),
         ota_sha256: candidate_sha,
+        kind: p.mapping.kind.as_str().to_owned(),
         changes: p.changes,
         walk_changes: p.walk_changes,
+        ring_changes: p.ring_changes,
         warnings: state.warnings.clone(),
         state,
     })
@@ -1220,9 +1584,26 @@ fn history_version_at(env: &ApplyEnv<'_>, index: usize) -> Result<CalibHistoryVe
         }
     }
 
+    let profile_id = if record.source.profile_id.trim().is_empty() {
+        PROFILE_ID.to_owned()
+    } else {
+        record.source.profile_id.clone()
+    };
+    let kind = BOARD_MAPPINGS
+        .iter()
+        .find(|m| m.profile_id == profile_id)
+        .map(|m| m.kind.as_str().to_owned())
+        .unwrap_or_else(|| {
+            if record.kind.is_empty() {
+                BoardKind::Strokes.as_str().to_owned()
+            } else {
+                record.kind.clone()
+            }
+        });
+
     match text_res {
         Some(text) => {
-            let snap = parse_xy_ease_text(&text).map_err(|e| {
+            let snap = parse_profile_text(&text, &profile_id).map_err(|e| {
                 AppError::corrupted(format!("这一版的正式档表解析失败：{e}"))
                     .with_message_code(E_CALIB_HISTORY_001)
             })?;
@@ -1240,7 +1621,10 @@ fn history_version_at(env: &ApplyEnv<'_>, index: usize) -> Result<CalibHistoryVe
                 in_git,
                 from_working_tree,
                 git_commit,
+                profile_id,
+                kind,
                 strokes: snap.strokes,
+                ring_grid: snap.ring_grid,
                 walk: Some(snap.walk),
                 note,
             })
@@ -1252,7 +1636,10 @@ fn history_version_at(env: &ApplyEnv<'_>, index: usize) -> Result<CalibHistoryVe
             in_git: false,
             from_working_tree: false,
             git_commit: None,
+            profile_id,
+            kind,
             strokes: Vec::new(),
+            ring_grid: None,
             walk: None,
             note: Some("这一版在 git 历史里找不到（可能尚未提交过），无法回看或载入".to_owned()),
         }),
@@ -1279,7 +1666,7 @@ pub fn wb_calib_apply_preview(board_key: String) -> Result<CalibApplyPreview, Ap
 
 /// 确认应用到正式配置：乐观锁（草稿 SHA + 正式 SHA）→ 写入正式配置 / OTA 副本 / 台账。
 ///
-/// 只允许能映射到 `xy-ease` 的盘；校验不通过、无变化或预演后源变了都拒绝且零写入。
+/// 只允许映射表里的盘（`xy-ease` / `xy-ring`）；校验不通过、无变化或预演后源变了都拒绝且零写入。
 #[tauri::command]
 pub fn wb_calib_apply_confirm(
     board_key: String,
@@ -1357,6 +1744,40 @@ dxSign = -1
 dySign = -1
 minRatio = 0.02
 square = true
+
+[[models]]
+id = 'xy-ring'
+mode = ['Precise', 'Rough']
+footprintW = 54.5
+footprintH = 54.5
+insertBeforeZ = 0.4
+noDwell = true
+
+[models.pattern]
+plungeRightAngle = true
+liftZ = 3.0
+datumX = -0.25
+datumY = -0.25
+
+[models.pattern.ringGrid]
+centerX = 27.5
+centerY = 27.5
+columns = 9
+rows = 9
+spacing = 5.0
+radius = 1.5
+fillGap = 0.4
+offsetStepX = 0.2
+offsetStepY = 0.2
+segments = 24
+order = 'shortest'
+start = 'center'
+
+[models.centroid]
+dxSign = 0
+dySign = 0
+minRatio = 0.0
+square = true
 "#
         .to_owned()
     }
@@ -1390,9 +1811,15 @@ square = true
 
     #[test]
     fn candidate_text_rewrites_only_xy_ease_and_keeps_comments() {
-        let candidate =
-            build_candidate_text(&sample_formal(), &sample_strokes(), &sample_walk()).unwrap();
-        let snap = parse_xy_ease_text(&candidate).expect("候选档表应通过内核校验");
+        let candidate = build_candidate_text(
+            &sample_formal(),
+            BOARD_MAPPINGS[0],
+            &sample_strokes(),
+            None,
+            &sample_walk(),
+        )
+        .unwrap();
+        let snap = parse_profile_text(&candidate, PROFILE_ID).expect("候选档表应通过内核校验");
         assert_eq!(snap.strokes.len(), 2);
         assert_eq!(snap.strokes[0].y1, 13.1);
         assert!(!snap.walk.round_trip);
@@ -1410,8 +1837,15 @@ square = true
             lift_z: 0.0,
             ..sample_walk()
         };
-        let text = build_candidate_text(&sample_formal(), &sample_strokes(), &bad_walk).unwrap();
-        let err = parse_xy_ease_text(&text).expect_err("liftZ=0 应校验失败");
+        let text = build_candidate_text(
+            &sample_formal(),
+            BOARD_MAPPINGS[0],
+            &sample_strokes(),
+            None,
+            &bad_walk,
+        )
+        .unwrap();
+        let err = parse_profile_text(&text, PROFILE_ID).expect_err("liftZ=0 应校验失败");
         assert!(err.contains("liftZ"), "{err}");
 
         let zero = vec![CalibStroke {
@@ -1420,8 +1854,15 @@ square = true
             x2: 10.0,
             y2: 12.9,
         }];
-        let text = build_candidate_text(&sample_formal(), &zero, &sample_walk()).unwrap();
-        let err = parse_xy_ease_text(&text).expect_err("起终点重合应校验失败");
+        let text = build_candidate_text(
+            &sample_formal(),
+            BOARD_MAPPINGS[0],
+            &zero,
+            None,
+            &sample_walk(),
+        )
+        .unwrap();
+        let err = parse_profile_text(&text, PROFILE_ID).expect_err("起终点重合应校验失败");
         assert!(err.contains("起终点重合"), "{err}");
     }
 
@@ -1492,8 +1933,15 @@ square = true
             stroke_offsets: offsets.clone(),
             ..sample_walk()
         };
-        let candidate = build_candidate_text(&sample_formal(), &sample_strokes(), &walk).unwrap();
-        let snap = parse_xy_ease_text(&candidate).expect("候选应通过内核校验");
+        let candidate = build_candidate_text(
+            &sample_formal(),
+            BOARD_MAPPINGS[0],
+            &sample_strokes(),
+            None,
+            &walk,
+        )
+        .unwrap();
+        let snap = parse_profile_text(&candidate, PROFILE_ID).expect("候选应通过内核校验");
         assert_eq!(snap.walk.stroke_offsets, offsets);
         assert!(candidate.contains("strokeOffsets = [-0.075, -0.025, 0.025, 0.075]"));
 
@@ -1513,7 +1961,7 @@ square = true
                 draft_path: DRAFT_DISPLAY.to_owned(),
                 draft_sha256: "a".repeat(64),
                 asset_id: "calibration-combined".to_owned(),
-                plate: "校准模型-Precise EASE1.stl".to_owned(),
+                plate: "校准模型-Precise EASE.stl".to_owned(),
                 profile_id: PROFILE_ID.to_owned(),
             },
             target: ApplyTarget {
@@ -1545,6 +1993,8 @@ square = true
                 before: "3.0".to_owned(),
                 after: "3.5".to_owned(),
             }],
+            kind: "strokes".to_owned(),
+            ring_changes: Vec::new(),
         });
         ledger.applies.push(ApplyRecord {
             applied_at: "2026-12-25 14:05:00".to_owned(),
@@ -1552,7 +2002,7 @@ square = true
                 draft_path: DRAFT_DISPLAY.to_owned(),
                 draft_sha256: "d".repeat(64),
                 asset_id: "calibration-combined".to_owned(),
-                plate: "校准模型-Precise EASE1.stl".to_owned(),
+                plate: "校准模型-Precise EASE.stl".to_owned(),
                 profile_id: PROFILE_ID.to_owned(),
             },
             target: ApplyTarget {
@@ -1566,6 +2016,8 @@ square = true
             changed_stroke_count: 0,
             changes: Vec::new(),
             walk_changes: Vec::new(),
+            kind: "strokes".to_owned(),
+            ring_changes: Vec::new(),
         });
         let text = render_ledger(&ledger).expect("台账序列化");
         let back: LedgerDoc = toml_edit::de::from_str(&text).expect("台账反序列化");
@@ -1602,7 +2054,7 @@ square = true
         let board = doc
             .boards
             .iter_mut()
-            .find(|b| b.key == EASE1_BOARD_KEY)
+            .find(|b| b.key == EASE_BOARD_KEY)
             .unwrap();
         board.strokes = vec![
             CalibStroke {
@@ -1618,6 +2070,12 @@ square = true
                 y2: 20.5,
             },
         ];
+        let ring_board = doc
+            .boards
+            .iter_mut()
+            .find(|b| b.key == RING_BOARD_KEY)
+            .unwrap();
+        ring_board.ring_grid.as_mut().unwrap().radius = 2.5;
         let body = toml_edit::ser::to_string_pretty(&doc).unwrap();
         let _ = write_bytes(&dir.join(DRAFT_FILE), body.as_bytes());
         let _ = write_bytes(&dir.join(OTA_FILE), sample_formal().as_bytes());
@@ -1636,7 +2094,7 @@ square = true
         let formal_before = std::fs::read(dir.path().join(FORMAL_FILE)).unwrap();
         let ota_before = std::fs::read(dir.path().join(OTA_FILE)).unwrap();
 
-        let preview = preview_at(&env, EASE1_BOARD_KEY).expect("预演");
+        let preview = preview_at(&env, EASE_BOARD_KEY).expect("预演");
         assert!(preview.valid, "{:?}", preview.validation_error);
         assert!(!preview.unchanged);
         assert_eq!(preview.changes.len(), 1);
@@ -1653,7 +2111,7 @@ square = true
         assert!(!dir.path().join(HISTORY_FILE).exists(), "预演不建台账");
 
         // 乐观锁：草稿 SHA 不对 → 拒绝且零写入
-        let stale = confirm_at(&env, EASE1_BOARD_KEY, "0000", &preview.formal_sha256)
+        let stale = confirm_at(&env, EASE_BOARD_KEY, "0000", &preview.formal_sha256)
             .expect_err("草稿变了应拒绝");
         assert_eq!(stale.code, crate::error::ErrorCode::ShaMismatch);
         assert_eq!(
@@ -1663,7 +2121,7 @@ square = true
 
         let result = confirm_at(
             &env,
-            EASE1_BOARD_KEY,
+            EASE_BOARD_KEY,
             &preview.draft_sha256,
             &preview.formal_sha256,
         )
@@ -1685,7 +2143,7 @@ square = true
         // 同内容再应用 → 无变化拒绝
         let err = confirm_at(
             &env,
-            EASE1_BOARD_KEY,
+            EASE_BOARD_KEY,
             &preview.draft_sha256,
             &result.formal_sha256,
         )
@@ -1708,7 +2166,7 @@ square = true
         let formal_before = std::fs::read(dir.path().join(FORMAL_FILE)).unwrap();
         let ota_before = std::fs::read(dir.path().join(OTA_FILE)).unwrap();
 
-        let preview = preview_at(&env, EASE1_BOARD_KEY).expect("预演仍返回校验结果");
+        let preview = preview_at(&env, EASE_BOARD_KEY).expect("预演仍返回校验结果");
         assert!(!preview.valid);
         assert!(preview
             .validation_error
@@ -1717,7 +2175,7 @@ square = true
             .contains("liftZ"));
         let err = confirm_at(
             &env,
-            EASE1_BOARD_KEY,
+            EASE_BOARD_KEY,
             &preview.draft_sha256,
             &preview.formal_sha256,
         )
@@ -1754,5 +2212,71 @@ square = true
             .warnings
             .iter()
             .any(|w| w.contains("OTA 资产副本当前不一致")));
+    }
+
+    #[test]
+    fn ring_board_preview_and_confirm_rewrites_ring_grid_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = write_fixture(dir.path());
+        let formal_before = std::fs::read(dir.path().join(FORMAL_FILE)).unwrap();
+
+        let preview = preview_at(&env, RING_BOARD_KEY).expect("圆环盘预演");
+        assert_eq!(preview.profile_id, RING_PROFILE_ID);
+        assert_eq!(preview.kind, "ringGrid");
+        assert!(preview.valid, "{:?}", preview.validation_error);
+        assert!(!preview.unchanged);
+        assert_eq!(preview.changes.len(), 0);
+        assert_eq!(preview.ring_changes.len(), 1, "{:?}", preview.ring_changes);
+        assert_eq!(preview.ring_changes[0].key, "radius");
+        assert_eq!(preview.ring_changes[0].before, "1.5");
+        assert_eq!(preview.ring_changes[0].after, "2.5");
+        assert_eq!(preview.current_ring_grid.as_ref().unwrap().radius, 1.5);
+        assert_eq!(preview.next_ring_grid.as_ref().unwrap().radius, 2.5);
+        assert_eq!(
+            std::fs::read(dir.path().join(FORMAL_FILE)).unwrap(),
+            formal_before,
+            "预演一个字节都不写"
+        );
+        assert!(!dir.path().join(HISTORY_FILE).exists(), "预演不建台账");
+
+        let result = confirm_at(
+            &env,
+            RING_BOARD_KEY,
+            &preview.draft_sha256,
+            &preview.formal_sha256,
+        )
+        .expect("确认应用圆环盘");
+        assert_eq!(result.kind, "ringGrid");
+        assert_eq!(result.ring_changes.len(), 1);
+        let formal_after = std::fs::read_to_string(dir.path().join(FORMAL_FILE)).unwrap();
+        assert!(formal_after.contains("radius = 2.5"), "{formal_after}");
+        assert!(formal_after.contains("id = 'xy-ease'"), "其它档位保留");
+        assert_eq!(
+            std::fs::read(dir.path().join(FORMAL_FILE)).unwrap(),
+            std::fs::read(dir.path().join(OTA_FILE)).unwrap(),
+            "正式配置与 OTA 副本必须逐字节一致"
+        );
+        let ledger = read_ledger_at(dir.path()).unwrap();
+        assert_eq!(ledger.applies.len(), 1);
+        assert_eq!(ledger.applies[0].kind, "ringGrid");
+        assert_eq!(ledger.applies[0].source.profile_id, RING_PROFILE_ID);
+        assert_eq!(ledger.applies[0].ring_changes.len(), 1);
+
+        // 历史版本能解析圆环档
+        let ver = history_version_at(&env, 0).expect("历史版本");
+        assert!(ver.found);
+        assert_eq!(ver.profile_id, RING_PROFILE_ID);
+        assert_eq!(ver.kind, "ringGrid");
+        assert_eq!(ver.ring_grid.as_ref().unwrap().radius, 2.5);
+
+        // 同内容再应用 → 无变化拒绝
+        let err = confirm_at(
+            &env,
+            RING_BOARD_KEY,
+            &preview.draft_sha256,
+            &result.formal_sha256,
+        )
+        .expect_err("无变化应拒绝");
+        assert!(err.message.contains("没有需要应用的改动"), "{err:?}");
     }
 }

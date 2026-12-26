@@ -905,6 +905,7 @@ export const zhCN = {
   'calib.pattern.label': '校准图案',
   'calib.pattern.standard': '新型',
   'calib.pattern.once': 'EASE',
+  'calib.pattern.ring': '圆环',
   'calib.pattern.tip.once': '可多选，按住拖过或逐个点上能揭开的格或条',
   'calib.needPreset.title': '还不能点选',
   'calib.needPreset.how': '先选一份预设',
@@ -912,6 +913,7 @@ export const zhCN = {
   'calib.hit.z': '刻度 {label}',
   'calib.hit.xyX': '横向 {delta} mm',
   'calib.hit.xyY': '纵向 {delta} mm',
+  'calib.hit.ring': '横向 {x} mm，纵向 {y} mm',
   'calib.original': '原 {value}',
   /* 横排读数条那一档用的短版（中文本来就只有一个「原」，所以与上一条相同） */
   'calib.originalShort': '原 {value}',

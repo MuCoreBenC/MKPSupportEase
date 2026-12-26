@@ -22,12 +22,21 @@ import {
   type CalibStroke,
   type CalibStrokesDoc,
   type CalibWalkOptDoc,
+  type RingGridDoc,
 } from '../api'
 import { usePageActions } from '../pageActions'
 import { toasts } from '../c14/toast'
 import { useCalibModelAsset } from './calibPath/useCalibModelAsset'
-import { buildBoardLayers } from './calibPath/boardGeo'
-import { defaultLinesFor, matchBoardKey, round1, slotsFor, type BoardKey } from './calibPath/modelSpec'
+import { buildBoardLayers, stlDiscOutlines } from './calibPath/boardGeo'
+import {
+  defaultLinesFor,
+  defaultRingGridFor,
+  matchBoardKey,
+  round1,
+  slotsFor,
+  type BoardKey,
+  type RingGridSpec,
+} from './calibPath/modelSpec'
 import {
   DEFAULT_OPT,
   DEFAULT_STROKE_OFFSETS,
@@ -35,13 +44,19 @@ import {
   activeKinds,
   allSteps,
   cloneStrokes,
+  expandRingSteps,
   genGcode,
   genJson,
+  genRingGcode,
+  genRingJson,
+  genRingToml,
   genToml,
   isHLine,
   lineLen,
   nearestSlot,
   parseImportText,
+  planRingGrid,
+  ringTravelDistance,
   snapStrokeToSlot,
   type OrderMode,
   type Stroke,
@@ -59,6 +74,17 @@ type RightTab = 'walk' | 'export'
 type CodeKind = 'gcode' | 'toml' | 'json'
 type FieldId = 'sx1' | 'sy1' | 'sx2' | 'sy2' | 'slen'
 type OptNumKey = 'strokeSpeed' | 'travelSpeed' | 'firstLayer' | 'strokeZ' | 'liftZ' | 'dwell'
+type RingNumKey =
+  | 'centerX'
+  | 'centerY'
+  | 'columns'
+  | 'rows'
+  | 'spacing'
+  | 'radius'
+  | 'fillGap'
+  | 'offsetStepX'
+  | 'offsetStepY'
+  | 'segments'
 
 type DragState =
   | { type: 'end'; i: number; end: 'a' | 'b'; before: Stroke[] }
@@ -111,9 +137,43 @@ const docToOpt = (o: CalibWalkOptDoc): WalkOpt => ({
   strokeOffsets: [...(o.strokeOffsets ?? [])],
 })
 
+const ringGridDocToSpec = (d: RingGridDoc): RingGridSpec => ({
+  centerX: d.centerX,
+  centerY: d.centerY,
+  columns: d.columns,
+  rows: d.rows,
+  spacing: d.spacing,
+  radius: d.radius,
+  fillGap: typeof d.fillGap === 'number' ? d.fillGap : 0.4,
+  offsetStepX: d.offsetStepX,
+  offsetStepY: d.offsetStepY,
+  segments: d.segments,
+  order: d.order === 'row' || d.order === 'col' ? d.order : 'shortest',
+  start: d.start === 'first' ? 'first' : 'center',
+})
+
+const specToRingGridDoc = (s: RingGridSpec): RingGridDoc => ({
+  centerX: s.centerX,
+  centerY: s.centerY,
+  columns: s.columns,
+  rows: s.rows,
+  spacing: s.spacing,
+  radius: s.radius,
+  fillGap: s.fillGap,
+  offsetStepX: s.offsetStepX,
+  offsetStepY: s.offsetStepY,
+  segments: s.segments,
+  order: s.order,
+  start: s.start,
+})
+
 const cloneDoc = (d: CalibStrokesDoc): CalibStrokesDoc => ({
   opt: optToDoc(docToOpt(d.opt)),
-  boards: d.boards.map((b) => ({ key: b.key, strokes: cloneStrokes(b.strokes) })),
+  boards: d.boards.map((b) => ({
+    key: b.key,
+    ...(b.strokes ? { strokes: cloneStrokes(b.strokes) } : {}),
+    ...(b.ringGrid ? { ringGrid: { ...b.ringGrid } } : {}),
+  })),
 })
 
 /** 稳定序列化：盘按 key 排序，逐条坐标 round1，避免编辑顺序/浮点抖动误报脏 */
@@ -123,7 +183,8 @@ const docStamp = (d: CalibStrokesDoc | null): string => {
     .sort((a, b) => a.key.localeCompare(b.key))
     .map((b) => ({
       key: b.key,
-      strokes: b.strokes.map((s) => [round1(s.x1), round1(s.y1), round1(s.x2), round1(s.y2)]),
+      strokes: (b.strokes ?? []).map((s) => [round1(s.x1), round1(s.y1), round1(s.x2), round1(s.y2)]),
+      ...(b.ringGrid ? { ringGrid: specToRingGridDoc(ringGridDocToSpec(b.ringGrid)) } : {}),
     }))
   return JSON.stringify({ opt: d.opt, boards })
 }
@@ -163,6 +224,7 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
   const optRef = useRef<WalkOpt>(DEFAULT_OPT)
   const [opt, setOptState] = useState<WalkOpt>(DEFAULT_OPT)
   const draftKey = plate ? boardDocKey(assetId, plate.name) : ''
+  const ringBoard = boardKey === 'ring'
 
   /* ---------- 正式配置状态 / 应用与历史（只读状态 + 模态框） ---------- */
   const [calib, setCalib] = useState<CalibState | null>(null)
@@ -198,6 +260,15 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
     setDraftDoc({ ...d, boards })
   }
 
+  /** 把当前圆环盘的阵列参数并进草稿（用户编辑才走这条） */
+  const syncBoardRingGrid = (next: RingGridSpec): void => {
+    const d = draftRef.current
+    if (!d || !draftKey) return
+    const boards = d.boards.filter((b) => b.key !== draftKey)
+    boards.push({ key: draftKey, ringGrid: specToRingGridDoc(next) })
+    setDraftDoc({ ...d, boards })
+  }
+
   useEffect(() => {
     let alive = true
     void wb
@@ -222,6 +293,18 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
       alive = false
     }
   }, [])
+
+  /* ---------- 圆环阵列（wPlane.005 圆环盘） ---------- */
+  const [ringGrid, setRingGridState] = useState<RingGridSpec | null>(null)
+  const ringGridRef = useRef<RingGridSpec | null>(null)
+  const setRingGrid = (next: RingGridSpec | null): void => {
+    ringGridRef.current = next
+    setRingGridState(next)
+  }
+  const commitRingGrid = (next: RingGridSpec): void => {
+    setRingGrid(next)
+    syncBoardRingGrid(next)
+  }
 
   /* ---------- 线条 / 选择 / 撤销重做 ---------- */
   const [lines, setLinesState] = useState<Stroke[]>([])
@@ -292,15 +375,26 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
     boardNameRef.current = key
     const pending = pendingImportRef.current
     pendingImportRef.current = null
-    if (pending && pending.key === key) {
-      commitRef.current(pending.strokes)
-      undoRef.current = [defaultLinesFor(boardKey)]
-      redoRef.current = []
-    } else {
+    if (boardKey === 'ring') {
       const saved = draftRef.current?.boards.find((b) => b.key === key)
-      loadLines(saved ? cloneStrokes(saved.strokes) : defaultLinesFor(boardKey))
+      const def = defaultRingGridFor('ring', { W: plate.W, H: plate.H })
+      const next = saved?.ringGrid ? ringGridDocToSpec(saved.ringGrid) : def
+      setRingGrid(next)
+      loadLines([])
       undoRef.current = []
       redoRef.current = []
+    } else {
+      setRingGrid(null)
+      if (pending && pending.key === key) {
+        commitRef.current(pending.strokes)
+        undoRef.current = [defaultLinesFor(boardKey)]
+        redoRef.current = []
+      } else {
+        const saved = draftRef.current?.boards.find((b) => b.key === key)
+        loadLines(saved?.strokes ? cloneStrokes(saved.strokes) : defaultLinesFor(boardKey))
+        undoRef.current = []
+        redoRef.current = []
+      }
     }
     setSel(new Set())
     bumpHist()
@@ -354,7 +448,13 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
     optRef.current = opt0
     setOptState(opt0)
     const saved = doc.boards.find((x) => x.key === draftKey)
-    loadLines(saved ? cloneStrokes(saved.strokes) : defaultLinesFor(boardKey))
+    if (boardKey === 'ring') {
+      const def = defaultRingGridFor('ring', size)
+      setRingGrid(saved?.ringGrid ? ringGridDocToSpec(saved.ringGrid) : def)
+      loadLines([])
+    } else {
+      loadLines(saved?.strokes ? cloneStrokes(saved.strokes) : defaultLinesFor(boardKey))
+    }
     setSel(new Set())
     toasts.push('已放弃改动。')
   }
@@ -387,6 +487,7 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
   const [showSlot, setShowSlot] = useState(true)
   const [showBase, setShowBase] = useState(true)
   const [showTeeth, setShowTeeth] = useState(true)
+  const [showStlDiscs, setShowStlDiscs] = useState(true)
   const [snapDrag, setSnapDrag] = useState(false)
 
   /* 导入 */
@@ -402,16 +503,36 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
   /* ---------- 派生数据 ---------- */
   const size = useMemo(() => ({ W: plate?.W ?? 0, H: plate?.H ?? 0 }), [plate])
   const layers = useMemo(() => (plate ? buildBoardLayers(plate) : null), [plate])
+  const stlDiscs = useMemo(
+    () => (ringBoard && layers && plate ? stlDiscOutlines(layers, plate.H) : []),
+    [ringBoard, layers, plate],
+  )
+  const rings = useMemo(
+    () => (ringBoard && ringGrid ? planRingGrid(ringGrid) : []),
+    [ringBoard, ringGrid],
+  )
+  const ringTravel = useMemo(() => (rings.length ? ringTravelDistance(rings) : 0), [rings])
+  const ringSteps = useMemo(
+    () => (ringBoard && ringGrid ? expandRingSteps(rings, ringGrid, opt, size) : []),
+    [ringBoard, ringGrid, rings, opt, size],
+  )
   const runs = useMemo(
     () =>
-      plate
-        ? activeKinds(mode).map((kind) => ({ kind, steps: allSteps(lines, opt, kind, size) }))
-        : [],
-    [plate, mode, lines, opt, size],
+      !plate
+        ? []
+        : ringBoard
+          ? [{ kind: 'ease' as const, steps: ringSteps }]
+          : activeKinds(mode).map((kind) => ({ kind, steps: allSteps(lines, opt, kind, size) })),
+    [plate, ringBoard, ringSteps, mode, lines, opt, size],
   )
   const playSteps = useMemo(
-    () => (plate ? allSteps(lines, opt, mode === 'legacy' ? 'legacy' : 'ease', size) : []),
-    [plate, lines, opt, mode, size],
+    () =>
+      !plate
+        ? []
+        : ringBoard
+          ? ringSteps
+          : allSteps(lines, opt, mode === 'legacy' ? 'legacy' : 'ease', size),
+    [plate, ringBoard, ringSteps, lines, opt, mode, size],
   )
   useEffect(() => {
     if (!playing) return
@@ -426,26 +547,34 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
   const playHead = playing && playIdx < playSteps.length ? playSteps[playIdx] : null
 
   /* 正式配置状态与「应用为正式配置 / 应用历史」的入口条件 */
-  const mappedBoardKey = calib?.mappedBoardKey ?? 'calibration-combined::校准模型-Precise EASE1.stl'
-  const canApplyBoard =
-    draftKey === mappedBoardKey ||
-    (draftKey.startsWith('calibration-combined::') && draftKey.includes('Precise EASE1'))
+  const calibBoard = calib?.boards?.find((b) => b.boardKey === draftKey) ?? null
+  const canApplyBoard = calibBoard !== null
   const applyDisabledReason = !calib
     ? calibErr
       ? '读不到校准档表状态'
       : '正在读取校准档表状态…'
-    : !calib.canApply
-      ? (calib.formalError ?? calib.draftError ?? '正式档表或草稿还没准备好')
-      : !canApplyBoard
-        ? '这块盘不参与后处理：只有多合一盘的 Precise EASE1 对应 xy-ease 档'
-        : dirty
-          ? '当前草稿有改动没保存：先点页头「保存改动」保存草稿，再应用为正式配置'
-          : !calib.draftDiffersFromFormal && calib.formalMatchesOta
-            ? '草稿与正式配置一致，没有需要应用的改动'
-            : null
+    : !calibBoard
+      ? '这块盘不参与后处理：只有多合一盘的 Precise EASE（xy-ease）与 wPlane.005（xy-ring）可应用'
+      : !calibBoard.formalValid
+        ? (calibBoard.formalError ?? calib.formalError ?? '正式档表校验不过')
+        : !calibBoard.canApply
+          ? (calib.draftError ?? '正式档表或草稿还没准备好')
+          : dirty
+            ? '当前草稿有改动没保存：先点页头「保存改动」保存草稿，再应用为正式配置'
+            : !calibBoard.draftDiffersFromFormal && calib.formalMatchesOta
+              ? '草稿与正式配置一致，没有需要应用的改动'
+              : null
   const applyable = applyDisabledReason === null
-  const loadDraftFromHistory = (strokes: CalibStroke[]): void => {
+  const loadDraftFromHistory = (strokes: CalibStroke[], historyRing?: RingGridDoc | null): void => {
     if (!canApplyBoard) return
+    if (ringBoard) {
+      if (!historyRing) return
+      pushHist()
+      commitRingGrid(ringGridDocToSpec(historyRing))
+      toasts.push('已把历史版本载入草稿（还没应用为正式配置）')
+      return
+    }
+    if (historyRing) return
     pushHist()
     commit(cloneStrokes(strokes))
     setSel(new Set())
@@ -455,10 +584,15 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
   const exportText = useMemo(() => {
     if (!plate) return ''
     const label = boardKey ?? 'plate'
+    if (ringBoard && ringGrid) {
+      if (code === 'gcode') return genRingGcode(rings, ringGrid, opt, label, size)
+      if (code === 'toml') return genRingToml(ringGrid, label)
+      return genRingJson(rings, ringGrid, opt, label, size)
+    }
     if (code === 'gcode') return genGcode(lines, opt, mode === 'legacy' ? 'legacy' : 'ease', label, size)
     if (code === 'toml') return genToml(lines, opt, label)
     return genJson(lines, opt, label, size)
-  }, [code, lines, opt, mode, boardKey, plate, size])
+  }, [code, lines, opt, mode, boardKey, plate, size, ringBoard, ringGrid, rings])
 
   /* ---------- 编辑动作 ---------- */
   const editSel = (fn: (l: Stroke) => void): void => {
@@ -568,9 +702,42 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
   }
 
   const resetDefaults = (): void => {
+    if (ringBoard) {
+      const def = defaultRingGridFor('ring', size)
+      if (def) commitRingGrid(def)
+      return
+    }
     pushHist()
     commit(defaultLinesFor(boardKey))
     setSel(new Set())
+  }
+
+  const commitRingField = (key: RingNumKey, raw: string): boolean => {
+    const cur = ringGridRef.current
+    if (!cur) return false
+    const v = parseFloat(raw)
+    if (!Number.isFinite(v)) return false
+    if (key === 'columns' || key === 'rows' || key === 'segments') {
+      const iv = Math.round(v)
+      if (iv !== v) return false
+      if (key === 'segments' ? iv < 3 || iv > 256 : iv < 1 || iv > 64) return false
+      if (cur[key] === iv) return false
+      commitRingGrid({ ...cur, [key]: iv })
+      return true
+    }
+    const r = key === 'offsetStepX' || key === 'offsetStepY' || key === 'centerX' || key === 'centerY' || key === 'fillGap' || key === 'radius' ? Math.round(v * 1000) / 1000 : Math.round(v * 100) / 100
+    if (!Number.isFinite(r)) return false
+    if ((key === 'spacing' || key === 'radius') && r <= 0) return false
+    if (key === 'fillGap' && (r < 0 || r > 50)) return false
+    if (Math.abs(cur[key] - r) < 1e-9) return false
+    commitRingGrid({ ...cur, [key]: r })
+    return true
+  }
+
+  const commitRingEnum = <K extends 'order' | 'start'>(key: K, value: RingGridSpec[K]): void => {
+    const cur = ringGridRef.current
+    if (!cur || cur[key] === value) return
+    commitRingGrid({ ...cur, [key]: value })
   }
 
   const commitField = (id: FieldId, raw: string): boolean => {
@@ -654,6 +821,10 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
 
   /* ---------- 导入 / 导出动作 ---------- */
   const applyImportText = (text: string): void => {
+    if (ringBoard) {
+      setImportMsg({ text: '圆环盘请在右侧「圆环阵列」参数里编辑，不支持线条导入', err: true })
+      return
+    }
     try {
       const r = parseImportText(text)
       const strokes = r.lines.map((l) => ({ ...l }))
@@ -956,7 +1127,7 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
       : '还没有模型网格'
     : box
       ? `框选 ${(box.x1 - box.x0).toFixed(1)} × ${(box.y1 - box.y0).toFixed(1)} mm`
-      : `${asset?.path ?? ''} · 盘 ${plate.plateId ?? '—'} · ${plate.W.toFixed(2)} × ${plate.H.toFixed(2)} mm · 顶层 ${plate.zMax.toFixed(2)} mm${loading ? ' · 刷新中…' : ''}`
+      : `${asset?.path ?? ''} · 盘 ${plate.plateId ?? '—'} · ${plate.W.toFixed(2)} × ${plate.H.toFixed(2)} mm · 顶层 ${plate.zMax.toFixed(2)} mm${ringBoard && ringGrid ? ` · ${ringGrid.columns}×${ringGrid.rows} 圆环 · 半径 ${ringGrid.radius} mm · 最短空驶 ${ringTravel.toFixed(2)} mm` : ''}${loading ? ' · 刷新中…' : ''}`
   const playStep = playHead
   const statusRight = playStep
     ? `步 ${playIdx + 1}/${playSteps.length} · ${playStep.k} Z=${(playStep.z ?? 0).toFixed(2)} (${playStep.x.toFixed(2)}, ${playStep.y.toFixed(2)})`
@@ -984,6 +1155,24 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
         onKeyDown={blurOnEnter}
       />
     </label>
+  )
+
+  const ringFieldInput = (key: RingNumKey, label: string, value: number, unit = '') => (
+    <div key={key} className={p.optRow}>
+      <span className={p.optLabel}>{label}</span>
+      <input
+        key={`${key}:${value}`}
+        className={p.inp}
+        type="text"
+        inputMode="decimal"
+        defaultValue={String(value)}
+        onBlur={(e: FocusEvent<HTMLInputElement>) => {
+          if (!commitRingField(key, e.target.value)) e.target.value = String(value)
+        }}
+        onKeyDown={blurOnEnter}
+      />
+      <span className={p.optUnit}>{unit}</span>
+    </div>
   )
 
   return (
@@ -1027,18 +1216,20 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
         </button>
         {loading && <span className={p.chip}>正在读取网格…</span>}
 
-        <div className={p.topGroup}>
-          <span className={p.topLabel}>走法</span>
-          <button className={`${c.btn} ${c.btnSm} ${mode === 'ease' ? c.btnOn : ''}`} onClick={() => setMode('ease')}>
-            新路径
-          </button>
-          <button className={`${c.btn} ${c.btnSm} ${mode === 'legacy' ? c.btnOn : ''}`} onClick={() => setMode('legacy')}>
-            原 XY
-          </button>
-          <button className={`${c.btn} ${c.btnSm} ${mode === 'both' ? c.btnOn : ''}`} onClick={() => setMode('both')}>
-            对比
-          </button>
-        </div>
+        {!ringBoard && (
+          <div className={p.topGroup}>
+            <span className={p.topLabel}>走法</span>
+            <button className={`${c.btn} ${c.btnSm} ${mode === 'ease' ? c.btnOn : ''}`} onClick={() => setMode('ease')}>
+              新路径
+            </button>
+            <button className={`${c.btn} ${c.btnSm} ${mode === 'legacy' ? c.btnOn : ''}`} onClick={() => setMode('legacy')}>
+              原 XY
+            </button>
+            <button className={`${c.btn} ${c.btnSm} ${mode === 'both' ? c.btnOn : ''}`} onClick={() => setMode('both')}>
+              对比
+            </button>
+          </div>
+        )}
 
         <div className={p.topRight}>
           <button className={`${c.btn} ${c.btnSm} ${view === 'top' ? c.btnOn : ''}`} onClick={() => setView('top')}>
@@ -1047,19 +1238,29 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
           <button className={`${c.btn} ${c.btnSm} ${view === 'iso' ? c.btnOn : ''}`} onClick={() => setView('iso')}>
             3D 视图
           </button>
-          <button
-            className={`${c.btn} ${c.btnSm} ${moveMode ? c.btnOn : ''}`}
-            onClick={() => setMoveMode((v) => !v)}
-            title={moveMode ? '当前可拖线身 / 端点改坐标；点此关掉拖动' : '点线只选中；点此开启拖动移动'}
-          >
-            {moveMode ? '拖动移动 · 开' : '拖动移动 · 关'}
-          </button>
-          <span className={p.chip} title={info ? `${info.path}（${info.bytes} 字节）` : undefined}>
-            线 <b>{lines.length}</b>
-          </span>
-          <span className={p.chip}>
-            选中 <b>{sel.size}</b>
-          </span>
+          {!ringBoard && (
+            <button
+              className={`${c.btn} ${c.btnSm} ${moveMode ? c.btnOn : ''}`}
+              onClick={() => setMoveMode((v) => !v)}
+              title={moveMode ? '当前可拖线身 / 端点改坐标；点此关掉拖动' : '点线只选中；点此开启拖动移动'}
+            >
+              {moveMode ? '拖动移动 · 开' : '拖动移动 · 关'}
+            </button>
+          )}
+          {ringBoard ? (
+            <span className={p.chip}>
+              圆环 <b>{rings.length}</b> · 半径 {ringGrid ? ringGrid.radius : '—'} mm
+            </span>
+          ) : (
+            <>
+              <span className={p.chip} title={info ? `${info.path}（${info.bytes} 字节）` : undefined}>
+                线 <b>{lines.length}</b>
+              </span>
+              <span className={p.chip}>
+                选中 <b>{sel.size}</b>
+              </span>
+            </>
+          )}
           <span className={p.chip}>{plate ? `${plate.W.toFixed(1)}×${plate.H.toFixed(1)} mm` : '—'}</span>
         </div>
       </div>
@@ -1087,8 +1288,10 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
             <b>草稿</b>
             {dirty
               ? '有编辑没保存'
-              : calib?.draftDiffersFromFormal
-                ? `与正式配置不同（改动 ${calib.draftChangedStrokeCount} 条）`
+              : calibBoard?.draftDiffersFromFormal
+                ? ringBoard
+                  ? `与正式配置不同（圆环参数改动 ${calibBoard.draftChangedRingCount} 项）`
+                  : `与正式配置不同（改动 ${calibBoard.draftChangedStrokeCount} 条）`
                 : '与正式配置一致'}
           </span>
           <span className={p.publishItem} title={calib?.formalPath ?? 'presets/calibration_models.toml'}>
@@ -1156,122 +1359,152 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
 
       <div className={p.cols}>
         <aside className={p.side}>
-          <div className={p.block}>
-            <div className={p.blockTitle}>
-              <span>选中线</span>
-              <small>{selSummary}</small>
-            </div>
-            {selOne ? (
-              <div className={p.fields}>
-                {fieldInput('sx1', '起点 X', selOne.l.x1)}
-                {fieldInput('sy1', '起点 Y', selOne.l.y1)}
-                {fieldInput('sx2', '终点 X', selOne.l.x2)}
-                {fieldInput('sy2', '终点 Y', selOne.l.y2)}
-                {fieldInput('slen', '长度（mm，以起点伸缩终点）', Number(lineLen(selOne.l).toFixed(2)), true)}
+          {ringBoard ? (
+            <div className={p.block}>
+              <div className={p.blockTitle}>
+                <span>圆环阵列</span>
+                <small>{ringGrid ? `${ringGrid.columns}×${ringGrid.rows} · ${rings.length} 环` : '—'}</small>
               </div>
-            ) : (
-              <p className={p.muted}>
-                {sel.size > 1 ? `已选 ${sel.size} 条；用下方方向键微调或吸附槽` : '点一条线可看 / 改起点、终点与长度'}
-              </p>
-            )}
-          </div>
+              {ringGrid ? (
+                <>
+                  <p className={p.muted}>
+                    <b>青绿色圆 + 圆心点</b>＝从 3MF 网格提取的真实 STL 圆片位置与圆心（{stlDiscs.length} 个）；
+                    <b>蓝紫色螺旋线</b>＝涂胶路径（外圈 + 内部螺线填充）。两层直接叠在一起，能看每个胶点相对 STL 圆片的位置、偏移与大小。
+                  </p>
+                  <p className={p.muted}>
+                    最中间环偏移 0（与中心 STL 圆片同心），其余相对各自 STL 圆片按每格 ({ringGrid.offsetStepX}, {ringGrid.offsetStepY}) mm 偏移（X
+                    右为正、Y 上为正，当前范围 ±
+                    {(((ringGrid.columns - 1) / 2) * Math.abs(ringGrid.offsetStepX)).toFixed(2)} mm）—— 非中心环相对各自圆片错开是刻意的候选偏移，打印后选与圆片最重合的一环。
+                  </p>
+                  <p className={p.muted}>
+                    半径 {ringGrid.radius} mm · 填充间距 {ringGrid.fillGap} mm
+                    {ringGrid.fillGap > 0 ? '（内部已填充）' : '（只画外圈）'} · 顺序「{ringGrid.order === 'shortest' ? '最短路径' : ringGrid.order === 'row' ? '按行' : '按列'}」 · 相邻空驶总长 {ringTravel.toFixed(2)} mm。
+                  </p>
+                </>
+              ) : (
+                <p className={p.muted}>正在读取圆环参数…</p>
+              )}
+            </div>
+          ) : (
+            <>
+              <div className={p.block}>
+                <div className={p.blockTitle}>
+                  <span>选中线</span>
+                  <small>{selSummary}</small>
+                </div>
+                {selOne ? (
+                  <div className={p.fields}>
+                    {fieldInput('sx1', '起点 X', selOne.l.x1)}
+                    {fieldInput('sy1', '起点 Y', selOne.l.y1)}
+                    {fieldInput('sx2', '终点 X', selOne.l.x2)}
+                    {fieldInput('sy2', '终点 Y', selOne.l.y2)}
+                    {fieldInput('slen', '长度（mm，以起点伸缩终点）', Number(lineLen(selOne.l).toFixed(2)), true)}
+                  </div>
+                ) : (
+                  <p className={p.muted}>
+                    {sel.size > 1 ? `已选 ${sel.size} 条；用下方方向键微调或吸附槽` : '点一条线可看 / 改起点、终点与长度'}
+                  </p>
+                )}
+              </div>
 
-          <div className={p.block}>
-            <div className={p.blockTitle}>
-              <span>线条</span>
-            </div>
-            <div className={p.grid3}>
-              <button className={`${c.btn} ${c.btnSm}`} onClick={addH}>
-                ＋ 横线
-              </button>
-              <button className={`${c.btn} ${c.btnSm}`} onClick={addV}>
-                ＋ 竖线
-              </button>
-              <button className={`${c.btn} ${c.btnSm}`} onClick={addAny}>
-                ＋ 任意
-              </button>
-            </div>
-            <div className={p.grid2}>
-              <button className={`${c.btn} ${c.btnSm}`} onClick={delSelected} disabled={!sel.size}>
-                删除选中
-              </button>
-              <button className={`${c.btn} ${c.btnSm}`} onClick={dupSelected} disabled={!sel.size}>
-                复制选中
-              </button>
-            </div>
-          </div>
+              <div className={p.block}>
+                <div className={p.blockTitle}>
+                  <span>线条</span>
+                </div>
+                <div className={p.grid3}>
+                  <button className={`${c.btn} ${c.btnSm}`} onClick={addH}>
+                    ＋ 横线
+                  </button>
+                  <button className={`${c.btn} ${c.btnSm}`} onClick={addV}>
+                    ＋ 竖线
+                  </button>
+                  <button className={`${c.btn} ${c.btnSm}`} onClick={addAny}>
+                    ＋ 任意
+                  </button>
+                </div>
+                <div className={p.grid2}>
+                  <button className={`${c.btn} ${c.btnSm}`} onClick={delSelected} disabled={!sel.size}>
+                    删除选中
+                  </button>
+                  <button className={`${c.btn} ${c.btnSm}`} onClick={dupSelected} disabled={!sel.size}>
+                    复制选中
+                  </button>
+                </div>
+              </div>
 
-          <div className={p.block}>
-            <div className={p.blockTitle}>
-              <span>选择与镜像</span>
-            </div>
-            <div className={p.grid3}>
-              <button className={`${c.btn} ${c.btnSm}`} onClick={selectAll}>
-                全选
-              </button>
-              <button className={`${c.btn} ${c.btnSm}`} onClick={selectNone}>
-                取消
-              </button>
-              <button className={`${c.btn} ${c.btnSm}`} onClick={selectInvert}>
-                反选
-              </button>
-              <button className={`${c.btn} ${c.btnSm}`} onClick={selectH}>
-                只选横线
-              </button>
-              <button className={`${c.btn} ${c.btnSm}`} onClick={selectV}>
-                只选竖线
-              </button>
-            </div>
-            <div className={p.grid2}>
-              <button className={`${c.btn} ${c.btnSm}`} onClick={flipH} disabled={!sel.size}>
-                左右镜像
-              </button>
-              <button className={`${c.btn} ${c.btnSm}`} onClick={flipV} disabled={!sel.size}>
-                上下镜像
-              </button>
-            </div>
-          </div>
+              <div className={p.block}>
+                <div className={p.blockTitle}>
+                  <span>选择与镜像</span>
+                </div>
+                <div className={p.grid3}>
+                  <button className={`${c.btn} ${c.btnSm}`} onClick={selectAll}>
+                    全选
+                  </button>
+                  <button className={`${c.btn} ${c.btnSm}`} onClick={selectNone}>
+                    取消
+                  </button>
+                  <button className={`${c.btn} ${c.btnSm}`} onClick={selectInvert}>
+                    反选
+                  </button>
+                  <button className={`${c.btn} ${c.btnSm}`} onClick={selectH}>
+                    只选横线
+                  </button>
+                  <button className={`${c.btn} ${c.btnSm}`} onClick={selectV}>
+                    只选竖线
+                  </button>
+                </div>
+                <div className={p.grid2}>
+                  <button className={`${c.btn} ${c.btnSm}`} onClick={flipH} disabled={!sel.size}>
+                    左右镜像
+                  </button>
+                  <button className={`${c.btn} ${c.btnSm}`} onClick={flipV} disabled={!sel.size}>
+                    上下镜像
+                  </button>
+                </div>
+              </div>
 
-          <div className={p.block}>
-            <div className={p.blockTitle}>
-              <span>微调选中</span>
-              <small>mm</small>
-            </div>
-            <div className={p.grid4}>
-              <button className={`${c.btn} ${c.btnSm}`} onClick={() => nudgeXY(0, 0.1)} disabled={!sel.size}>
-                ↑0.1
-              </button>
-              <button className={`${c.btn} ${c.btnSm}`} onClick={() => nudgeXY(0, -0.1)} disabled={!sel.size}>
-                ↓0.1
-              </button>
-              <button className={`${c.btn} ${c.btnSm}`} onClick={() => nudgeXY(-0.1, 0)} disabled={!sel.size}>
-                ←0.1
-              </button>
-              <button className={`${c.btn} ${c.btnSm}`} onClick={() => nudgeXY(0.1, 0)} disabled={!sel.size}>
-                →0.1
-              </button>
-              <button className={`${c.btn} ${c.btnSm}`} onClick={() => nudgeXY(0, 0.5)} disabled={!sel.size}>
-                ↑0.5
-              </button>
-              <button className={`${c.btn} ${c.btnSm}`} onClick={() => nudgeXY(0, -0.5)} disabled={!sel.size}>
-                ↓0.5
-              </button>
-              <button className={`${c.btn} ${c.btnSm}`} onClick={() => nudgeXY(-0.5, 0)} disabled={!sel.size}>
-                ←0.5
-              </button>
-              <button className={`${c.btn} ${c.btnSm}`} onClick={() => nudgeXY(0.5, 0)} disabled={!sel.size}>
-                →0.5
-              </button>
-            </div>
-            <button
-              className={`${c.btn} ${c.btnSm} ${p.fullBtn}`}
-              onClick={snapSelected}
-              disabled={!sel.size || !slots.slotY.length}
-              title="把选中线的中线吸到最近的刻度槽"
-            >
-              吸附槽
-            </button>
-          </div>
+              <div className={p.block}>
+                <div className={p.blockTitle}>
+                  <span>微调选中</span>
+                  <small>mm</small>
+                </div>
+                <div className={p.grid4}>
+                  <button className={`${c.btn} ${c.btnSm}`} onClick={() => nudgeXY(0, 0.1)} disabled={!sel.size}>
+                    ↑0.1
+                  </button>
+                  <button className={`${c.btn} ${c.btnSm}`} onClick={() => nudgeXY(0, -0.1)} disabled={!sel.size}>
+                    ↓0.1
+                  </button>
+                  <button className={`${c.btn} ${c.btnSm}`} onClick={() => nudgeXY(-0.1, 0)} disabled={!sel.size}>
+                    ←0.1
+                  </button>
+                  <button className={`${c.btn} ${c.btnSm}`} onClick={() => nudgeXY(0.1, 0)} disabled={!sel.size}>
+                    →0.1
+                  </button>
+                  <button className={`${c.btn} ${c.btnSm}`} onClick={() => nudgeXY(0, 0.5)} disabled={!sel.size}>
+                    ↑0.5
+                  </button>
+                  <button className={`${c.btn} ${c.btnSm}`} onClick={() => nudgeXY(0, -0.5)} disabled={!sel.size}>
+                    ↓0.5
+                  </button>
+                  <button className={`${c.btn} ${c.btnSm}`} onClick={() => nudgeXY(-0.5, 0)} disabled={!sel.size}>
+                    ←0.5
+                  </button>
+                  <button className={`${c.btn} ${c.btnSm}`} onClick={() => nudgeXY(0.5, 0)} disabled={!sel.size}>
+                    →0.5
+                  </button>
+                </div>
+                <button
+                  className={`${c.btn} ${c.btnSm} ${p.fullBtn}`}
+                  onClick={snapSelected}
+                  disabled={!sel.size || !slots.slotY.length}
+                  title="把选中线的中线吸到最近的刻度槽"
+                >
+                  吸附槽
+                </button>
+              </div>
+            </>
+          )}
 
           <div className={p.block}>
             <div className={p.blockTitle}>
@@ -1280,11 +1513,17 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
             <div className={p.switchList}>
               {(
                 [
-                  { key: 'snap', label: '拖动时自动吸附', on: snapDrag, set: setSnapDrag },
-                  { key: 'slot', label: '槽中心参考', on: showSlot, set: setShowSlot },
+                  ...(ringBoard
+                    ? [{ key: 'stlDiscs', label: 'STL 圆片轮廓（3MF）', on: showStlDiscs, set: setShowStlDiscs }]
+                    : [
+                        { key: 'snap', label: '拖动时自动吸附', on: snapDrag, set: setSnapDrag },
+                        { key: 'slot', label: '槽中心参考', on: showSlot, set: setShowSlot },
+                      ]),
                   { key: 'grid', label: '1 mm 网格', on: showGrid, set: setShowGrid },
                   { key: 'base', label: '底板 / 实体', on: showBase, set: setShowBase },
-                  { key: 'teeth', label: '刻度齿（最高层）', on: showTeeth, set: setShowTeeth },
+                  ...(ringBoard
+                    ? []
+                    : [{ key: 'teeth', label: '刻度齿（最高层）', on: showTeeth, set: setShowTeeth }]),
                 ] as const
               ).map((it) => (
                 <label key={it.key} className={p.switch}>
@@ -1303,8 +1542,9 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
           </div>
 
           <p className={p.hint}>
-            点线选中、框选或 Ctrl / Shift 点击多选；改位置用上面的坐标框、微调按钮或方向键（Shift = 0.5
-            mm）。要拖线身 / 端点，先点右上角「拖动移动 · 开」。Ctrl+Z 撤销 / Ctrl+Y 重做。
+            {ringBoard
+              ? '切到盘 5（校准模型-wPlane.005.stl）就是圆环盘。右侧「走法 → 圆环阵列」可改胶圈半径、内部填充间距、偏移步距、中心、行列、间距、分段数、顺序与起点；画布上青绿轮廓是 STL 圆片，蓝紫线是胶。'
+              : '点线选中、框选或 Ctrl / Shift 点击多选；改位置用上面的坐标框、微调按钮或方向键（Shift = 0.5 mm）。要拖线身 / 端点，先点右上角「拖动移动 · 开」。Ctrl+Z 撤销 / Ctrl+Y 重做。'}
           </p>
           <p className={p.hint}>
             这里改的是草稿（{draftPath}）：页头「保存改动」只保存草稿，后处理不读它。
@@ -1315,30 +1555,53 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
         <section className={p.stage}>
           <div className={p.stageTop}>
             <div className={p.legend}>
-              <span className={p.legendItem}>
-                <i className={`${p.legendLine} ${p.legendEase}`} />
-                新·涂胶
-              </span>
-              <span className={p.legendItem}>
-                <i className={`${p.legendLine} ${p.legendLegacy}`} />
-                原·斜降
-              </span>
-              <span className={p.legendItem}>
-                <i className={`${p.legendLine} ${p.legendTravel}`} />
-                空驶
-              </span>
-              <span className={p.legendItem}>
-                <i className={`${p.legendLine} ${p.legendSel}`} />
-                选中
-              </span>
-              <span className={p.legendItem}>
-                <i className={p.legendLineDash} />
-                槽中心
-              </span>
-              <span className={p.legendItem}>
-                <i className={`${p.legendLine} ${p.legendBoard}`} />
-                刻度齿
-              </span>
+              {ringBoard ? (
+                <>
+                  <span className={p.legendItem}>
+                    <i className={`${p.legendLine} ${p.legendEase}`} />
+                    涂胶轨迹（含内部填充）
+                  </span>
+                  <span className={p.legendItem}>
+                    <i
+                      className={p.legendLine}
+                      style={{ background: 'var(--cp-stl-disc)', height: 3 }}
+                    />
+                    STL 圆片轮廓 / 圆心
+                  </span>
+                  <span className={p.legendItem}>
+                    <i className={`${p.legendLine} ${p.legendTravel}`} />
+                    空驶（虚线）
+                  </span>
+                  <span className={p.legendItem}>上方数字 = 涂胶顺序</span>
+                </>
+              ) : (
+                <>
+                  <span className={p.legendItem}>
+                    <i className={`${p.legendLine} ${p.legendEase}`} />
+                    新·涂胶
+                  </span>
+                  <span className={p.legendItem}>
+                    <i className={`${p.legendLine} ${p.legendLegacy}`} />
+                    原·斜降
+                  </span>
+                  <span className={p.legendItem}>
+                    <i className={`${p.legendLine} ${p.legendTravel}`} />
+                    空驶
+                  </span>
+                  <span className={p.legendItem}>
+                    <i className={`${p.legendLine} ${p.legendSel}`} />
+                    选中
+                  </span>
+                  <span className={p.legendItem}>
+                    <i className={p.legendLineDash} />
+                    槽中心
+                  </span>
+                  <span className={p.legendItem}>
+                    <i className={`${p.legendLine} ${p.legendBoard}`} />
+                    刻度齿
+                  </span>
+                </>
+              )}
             </div>
             {view === 'iso' && (
               <span className={p.isoControls}>
@@ -1369,12 +1632,16 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
                 plate={plate}
                 layers={layers}
                 lines={lines}
+                rings={ringBoard ? rings : undefined}
+                ringGrid={ringBoard ? ringGrid : null}
+                stlDiscs={ringBoard ? stlDiscs : undefined}
+                showStlDiscs={showStlDiscs}
                 sel={sel}
                 slots={slots}
                 showGrid={showGrid}
                 showSlot={showSlot}
                 showBase={showBase}
-                showTeeth={showTeeth}
+                showTeeth={ringBoard ? false : showTeeth}
                 showPath={opt.showPath}
                 both={mode === 'both'}
                 moveMode={moveMode}
@@ -1428,7 +1695,11 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
 
           {rightTab === 'walk' ? (
             <>
-              <p className={p.hint}>{MODE_DESC[mode]}</p>
+              <p className={p.hint}>
+                {ringBoard
+                  ? '圆环阵列：最中间圆环偏移 0，其余按每格偏移步距在 X/Y 方向偏移；按最短路径排序，环与环之间抬笔空驶。'
+                  : MODE_DESC[mode]}
+              </p>
               <div className={p.block}>
                 <div className={p.blockTitle}>
                   <span>走法开关</span>
@@ -1436,13 +1707,18 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
                 <div className={p.switchList}>
                   {(
                     [
-                      { key: 'roundTrip', label: '新路径：一个来回（偏移为空时生效）' },
+                      ...(ringBoard
+                        ? []
+                        : [{ key: 'roundTrip', label: '新路径：一个来回（偏移为空时生效）' }]),
                       { key: 'rightAngle', label: '新路径：直角落笔' },
                       { key: 'noDwell', label: '新路径：无等待（不写 G4）' },
-                      { key: 'showPath', label: '显示完整走法与空驶' },
+                      {
+                        key: 'showPath',
+                        label: ringBoard ? '显示空驶虚线连线（胶路常显）' : '显示完整走法与空驶',
+                      },
                     ] as const
                   ).map((it) => {
-                    const on = opt[it.key]
+                    const on = Boolean(opt[it.key as keyof WalkOpt])
                     return (
                       <label key={it.key} className={p.switch}>
                         <input
@@ -1460,60 +1736,111 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
                 </div>
               </div>
 
-              <div className={p.block}>
-                <div className={p.blockTitle}>
-                  <span>偏移趟次</span>
-                  <small>相对标准线垂直偏移 mm</small>
-                </div>
-                <div className={p.optList}>
-                  {opt.strokeOffsets.map((o, i) => (
-                    <div key={i} className={p.offsetRow}>
-                      <span className={p.optLabel}>
-                        第 {i + 1} 趟 {i % 2 === 0 ? '去' : '回'}
-                      </span>
-                      <input
-                        key={`off:${i}:${o}`}
-                        className={p.inp}
-                        type="text"
-                        inputMode="decimal"
-                        defaultValue={String(o)}
-                        onBlur={(e: FocusEvent<HTMLInputElement>) => {
-                          if (!commitOffset(i, e.target.value)) e.target.value = String(o)
-                        }}
-                        onKeyDown={blurOnEnter}
-                      />
-                      <button
-                        className={p.offsetDel}
-                        title="删除这一趟"
-                        onClick={() => delOffset(i)}
-                        disabled={!canEdit}
+              {ringBoard && ringGrid && (
+                <div className={p.block}>
+                  <div className={p.blockTitle}>
+                    <span>圆环阵列</span>
+                    <small>参数可调</small>
+                  </div>
+                  <div className={p.optList}>
+                    {ringFieldInput('radius', '胶圈半径', ringGrid.radius, 'mm')}
+                    {ringFieldInput('fillGap', '内部填充间距', ringGrid.fillGap, 'mm')}
+                    {ringFieldInput('spacing', '圆环间距', ringGrid.spacing, 'mm')}
+                    {ringFieldInput('offsetStepX', 'X 偏移步距', ringGrid.offsetStepX, 'mm')}
+                    {ringFieldInput('offsetStepY', 'Y 偏移步距', ringGrid.offsetStepY, 'mm')}
+                    {ringFieldInput('centerX', '阵列中心 X', ringGrid.centerX, 'mm')}
+                    {ringFieldInput('centerY', '阵列中心 Y', ringGrid.centerY, 'mm')}
+                    {ringFieldInput('columns', '列数', ringGrid.columns)}
+                    {ringFieldInput('rows', '行数', ringGrid.rows)}
+                    {ringFieldInput('segments', '每圆分段数', ringGrid.segments)}
+                    <div className={p.optRow}>
+                      <span className={p.optLabel}>顺序</span>
+                      <select
+                        className={p.sel}
+                        value={ringGrid.order}
+                        onChange={(e) => commitRingEnum('order', e.target.value as RingGridSpec['order'])}
                       >
-                        ×
-                      </button>
+                        <option value="shortest">最短路径（最近邻 + 2-opt）</option>
+                        <option value="row">按行</option>
+                        <option value="col">按列</option>
+                      </select>
+                      <span />
                     </div>
-                  ))}
+                    <div className={p.optRow}>
+                      <span className={p.optLabel}>起点</span>
+                      <select
+                        className={p.sel}
+                        value={ringGrid.start}
+                        onChange={(e) => commitRingEnum('start', e.target.value as RingGridSpec['start'])}
+                      >
+                        <option value="center">中心圆环</option>
+                        <option value="first">第一环（左下）</option>
+                      </select>
+                      <span />
+                    </div>
+                  </div>
+                  <p className={p.hint}>
+                    半径改小就直接改「胶圈半径」（当前默认 1.5 mm，小于圆片外壁约 1.74 mm）。「内部填充间距」= 相邻内圈的径向间距：默认 0.4 mm 先画一圈外圈、再一圈圈往里螺线填到圆心（实心胶点）；填 0（或不小于半径）就只画外圈一圈。改完点画布外任意处生效，再点页头「保存改动」写草稿，「应用为正式配置」后后处理按此生成。
+                  </p>
                 </div>
-                <div className={p.topGroup} style={{ marginTop: 8 }}>
-                  <button
-                    className={`${c.btn} ${c.btnSm}`}
-                    onClick={addOffset}
-                    disabled={!canEdit || opt.strokeOffsets.length >= MAX_STROKE_OFFSETS}
-                  >
-                    + 加一趟
-                  </button>
-                  <button
-                    className={`${c.btn} ${c.btnSm}`}
-                    onClick={resetOffsets}
-                    disabled={!canEdit}
-                  >
-                    恢复默认 4 趟
-                  </button>
+              )}
+
+              {!ringBoard && (
+                <div className={p.block}>
+                  <div className={p.blockTitle}>
+                    <span>偏移趟次</span>
+                    <small>相对标准线垂直偏移 mm</small>
+                  </div>
+                  <div className={p.optList}>
+                    {opt.strokeOffsets.map((o, i) => (
+                      <div key={i} className={p.offsetRow}>
+                        <span className={p.optLabel}>
+                          第 {i + 1} 趟 {i % 2 === 0 ? '去' : '回'}
+                        </span>
+                        <input
+                          key={`off:${i}:${o}`}
+                          className={p.inp}
+                          type="text"
+                          inputMode="decimal"
+                          defaultValue={String(o)}
+                          onBlur={(e: FocusEvent<HTMLInputElement>) => {
+                            if (!commitOffset(i, e.target.value)) e.target.value = String(o)
+                          }}
+                          onKeyDown={blurOnEnter}
+                        />
+                        <button
+                          className={p.offsetDel}
+                          title="删除这一趟"
+                          onClick={() => delOffset(i)}
+                          disabled={!canEdit}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  <div className={p.topGroup} style={{ marginTop: 8 }}>
+                    <button
+                      className={`${c.btn} ${c.btnSm}`}
+                      onClick={addOffset}
+                      disabled={!canEdit || opt.strokeOffsets.length >= MAX_STROKE_OFFSETS}
+                    >
+                      + 加一趟
+                    </button>
+                    <button
+                      className={`${c.btn} ${c.btnSm}`}
+                      onClick={resetOffsets}
+                      disabled={!canEdit}
+                    >
+                      恢复默认 4 趟
+                    </button>
+                  </div>
+                  <p className={p.hint}>
+                    每条标准线按上面的偏移逐趟画，原线本身留空；偶数趟沿原线方向、奇数趟反向，趟与趟之间落笔衔接。
+                    清空全部趟则回退到「一个来回」单线走法。
+                  </p>
                 </div>
-                <p className={p.hint}>
-                  每条标准线按上面的偏移逐趟画，原线本身留空；偶数趟沿原线方向、奇数趟反向，趟与趟之间落笔衔接。
-                  清空全部趟则回退到「一个来回」单线走法。
-                </p>
-              </div>
+              )}
 
               <div className={p.block}>
                 <div className={p.blockTitle}>
@@ -1537,23 +1864,26 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
                       <span className={p.optUnit}>{f.unit}</span>
                     </div>
                   ))}
-                  <div className={p.optRow}>
-                    <span className={p.optLabel}>线序</span>
-                    <select
-                      className={p.sel}
-                      value={opt.order}
-                      onChange={(e) => setOpt({ order: e.target.value as OrderMode })}
-                    >
-                      <option value="seq">按列表顺序</option>
-                      <option value="hfirst">先横后竖</option>
-                      <option value="vfirst">先竖后横</option>
-                    </select>
-                    <span />
-                  </div>
+                  {!ringBoard && (
+                    <div className={p.optRow}>
+                      <span className={p.optLabel}>线序</span>
+                      <select
+                        className={p.sel}
+                        value={opt.order}
+                        onChange={(e) => setOpt({ order: e.target.value as OrderMode })}
+                      >
+                        <option value="seq">按列表顺序</option>
+                        <option value="hfirst">先横后竖</option>
+                        <option value="vfirst">先竖后横</option>
+                      </select>
+                      <span />
+                    </div>
+                  )}
                 </div>
                 <p className={p.hint}>
-                  涂胶速度 / 空驶速度 / 首层高 / 胶面 Z 偏移 / 等待秒数 / 线序只影响本页预览与导出；
-                  「应用为正式配置」写入 线条清单 + 偏移趟次 / 来回 / 直落 / 抬笔高度 / 无等待 五项走法。
+                  {ringBoard
+                    ? '涂胶速度 / 空驶速度 / 首层高 / 胶面 Z 偏移 / 等待秒数只影响本页预览与导出；「应用为正式配置」写入 圆环阵列参数 + 直落 / 抬笔高度 / 无等待 三项走法。'
+                    : '涂胶速度 / 空驶速度 / 首层高 / 胶面 Z 偏移 / 等待秒数 / 线序只影响本页预览与导出；「应用为正式配置」写入 线条清单 + 偏移趟次 / 来回 / 直落 / 抬笔高度 / 无等待 五项走法。'}
                 </p>
               </div>
 
@@ -1565,11 +1895,12 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
                   {playing ? '■ 停止播放' : '▶ 播放当前走法动画'}
                 </button>
                 <button className={`${c.btn} ${c.btnSm} ${p.fullBtn}`} onClick={resetDefaults} disabled={!canEdit}>
-                  恢复默认 11 横 + 11 竖
+                  {ringBoard ? '恢复默认 9×9 圆环' : '恢复默认 11 横 + 11 竖'}
                 </button>
                 <p className={p.hint}>
-                  默认线按当前板测得的刻度基准铺放（L 阶梯每格 (i−5)×0.2 mm）；认不出的板（如 Z
-                  偏移板）不给默认线，可手动加线。
+                  {ringBoard
+                    ? '恢复默认会把阵列中心放回板中心（W/2, H/2）、9×9、间距 5 mm、半径 1.5 mm、填充间距 0.4 mm、偏移步距 0.2 mm。'
+                    : '默认线按当前板测得的刻度基准铺放（L 阶梯每格 (i−5)×0.2 mm）；认不出的板（如 Z 偏移板）不给默认线，可手动加线。'}
                 </p>
               </div>
             </>
@@ -1601,43 +1932,51 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
                 </div>
                 {copyMsg && <p className={p.msgOk}>{copyMsg}</p>}
                 <p className={p.hint}>
-                  {code === 'toml'
-                    ? 'TOML strokes 草稿：可粘回「导入」或发给后处理侧对照。'
-                    : code === 'gcode'
-                      ? 'G-code 片段用于核对走法与坐标；实际生效需写回档表 / 后处理。'
-                      : '留档 / 分享：含板号、尺寸、参数与线条。'}
+                  {ringBoard
+                    ? code === 'toml'
+                      ? 'TOML 圆环阵列参数：可对照正式档表或发给后处理侧。'
+                      : code === 'gcode'
+                        ? 'G-code 片段（圆环阵列预览）用于核对走法与坐标；实际生效需「应用为正式配置」。'
+                        : '留档 / 分享：含板号、尺寸、圆环参数与规划结果。'
+                    : code === 'toml'
+                      ? 'TOML strokes 草稿：可粘回「导入」或发给后处理侧对照。'
+                      : code === 'gcode'
+                        ? 'G-code 片段用于核对走法与坐标；实际生效需写回档表 / 后处理。'
+                        : '留档 / 分享：含板号、尺寸、参数与线条。'}
                 </p>
               </div>
 
-              <div className={p.block}>
-                <div className={p.blockTitle}>
-                  <span>导入</span>
+              {!ringBoard && (
+                <div className={p.block}>
+                  <div className={p.blockTitle}>
+                    <span>导入</span>
+                  </div>
+                  <textarea
+                    className={`${p.codeBox} ${p.importBox}`}
+                    spellCheck={false}
+                    value={importText}
+                    onChange={(e) => setImportText(e.target.value)}
+                    placeholder="粘贴 JSON / TOML strokes / 本工具导出的 G-code，再点「解析并导入」"
+                  />
+                  <div className={p.grid2}>
+                    <button className={`${c.btn} ${c.btnSm} ${c.btnPrimary}`} onClick={() => applyImportText(importText)}>
+                      解析并导入
+                    </button>
+                    <button className={`${c.btn} ${c.btnSm}`} onClick={() => fileRef.current?.click()}>
+                      选择文件…
+                    </button>
+                  </div>
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    accept=".json,.toml,.txt,.gcode,.nc,.gco"
+                    style={{ display: 'none' }}
+                    onChange={onFilePick}
+                  />
+                  {importMsg && <p className={importMsg.err ? p.msgErr : p.msgOk}>{importMsg.text}</p>}
+                  <p className={p.hint}>导入会替换当前线条（可 Ctrl+Z 撤销）。支持 .json / .toml / .txt / .gcode。</p>
                 </div>
-                <textarea
-                  className={`${p.codeBox} ${p.importBox}`}
-                  spellCheck={false}
-                  value={importText}
-                  onChange={(e) => setImportText(e.target.value)}
-                  placeholder="粘贴 JSON / TOML strokes / 本工具导出的 G-code，再点「解析并导入」"
-                />
-                <div className={p.grid2}>
-                  <button className={`${c.btn} ${c.btnSm} ${c.btnPrimary}`} onClick={() => applyImportText(importText)}>
-                    解析并导入
-                  </button>
-                  <button className={`${c.btn} ${c.btnSm}`} onClick={() => fileRef.current?.click()}>
-                    选择文件…
-                  </button>
-                </div>
-                <input
-                  ref={fileRef}
-                  type="file"
-                  accept=".json,.toml,.txt,.gcode,.nc,.gco"
-                  style={{ display: 'none' }}
-                  onChange={onFilePick}
-                />
-                {importMsg && <p className={importMsg.err ? p.msgErr : p.msgOk}>{importMsg.text}</p>}
-                <p className={p.hint}>导入会替换当前线条（可 Ctrl+Z 撤销）。支持 .json / .toml / .txt / .gcode。</p>
-              </div>
+              )}
             </>
           )}
         </aside>
@@ -1656,6 +1995,7 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
       {historyOpen && (
         <CalibHistoryModal
           canLoad={canApplyBoard}
+          ringBoard={ringBoard}
           onLoadDraft={loadDraftFromHistory}
           onClose={() => setHistoryOpen(false)}
         />

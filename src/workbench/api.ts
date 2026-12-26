@@ -2962,10 +2962,27 @@ export interface CalibWalkOptDoc {
   strokeOffsets?: number[]
 }
 
-/** `workbench::app::calib_strokes::CalibBoardDoc` —— 按盘存的一份线条 */
+/** `workbench::app::calib_strokes::RingGridDoc` —— 圆环阵列参数 */
+export interface RingGridDoc {
+  centerX: number
+  centerY: number
+  columns: number
+  rows: number
+  spacing: number
+  radius: number
+  fillGap: number
+  offsetStepX: number
+  offsetStepY: number
+  segments: number
+  order: string
+  start: string
+}
+
+/** `workbench::app::calib_strokes::CalibBoardDoc` —— 按盘存的一份线条 / 圆环阵列 */
 export interface CalibBoardDoc {
   key: string
-  strokes: CalibStroke[]
+  strokes?: CalibStroke[]
+  ringGrid?: RingGridDoc
 }
 
 /** `workbench::app::calib_strokes::CalibStrokesDoc` */
@@ -3027,6 +3044,25 @@ export interface CalibApplyRecord {
   changedStrokeCount: number
   changes: CalibStrokeChange[]
   walkChanges: CalibWalkChange[]
+  kind?: string
+  ringChanges?: CalibWalkChange[]
+}
+
+/** 单个映射盘（EASE 线条盘 / 圆环盘）的草稿与正式状态 */
+export interface CalibBoardState {
+  boardKey: string
+  profileId: string
+  kind: string
+  draftExists: boolean
+  draftStrokeCount: number
+  draftRingExists: boolean
+  draftDiffersFromFormal: boolean
+  draftChangedStrokeCount: number
+  draftWalkDiffers: boolean
+  draftChangedRingCount: number
+  canApply: boolean
+  formalValid: boolean
+  formalError: string | null
 }
 
 export interface CalibRuntimeInfo {
@@ -3064,6 +3100,7 @@ export interface CalibState {
   draftWalkDiffers: boolean
   mappedBoardKey: string
   profileId: string
+  boards: CalibBoardState[]
   runtime: CalibRuntimeInfo
   delivered: CalibDeliveredInfo
   historyCount: number
@@ -3074,6 +3111,7 @@ export interface CalibState {
 export interface CalibApplyPreview {
   boardKey: string
   profileId: string
+  kind: string
   draftPath: string
   draftSha256: string
   formalPath: string
@@ -3086,10 +3124,13 @@ export interface CalibApplyPreview {
   strokeCountAfter: number
   currentStrokes: CalibStroke[]
   nextStrokes: CalibStroke[]
+  currentRingGrid: RingGridDoc | null
+  nextRingGrid: RingGridDoc | null
   currentWalk: CalibWalkFields
   nextWalk: CalibWalkFields
   changes: CalibStrokeChange[]
   walkChanges: CalibWalkChange[]
+  ringChanges: CalibWalkChange[]
   changedStrokeCount: number
   valid: boolean
   validationError: string | null
@@ -3109,8 +3150,10 @@ export interface CalibApplyResult {
   previousFormalSha256: string | null
   formalSha256: string
   otaSha256: string
+  kind: string
   changes: CalibStrokeChange[]
   walkChanges: CalibWalkChange[]
+  ringChanges: CalibWalkChange[]
   warnings: string[]
   state: CalibState
 }
@@ -3136,7 +3179,10 @@ export interface CalibHistoryVersion {
   inGit: boolean
   fromWorkingTree: boolean
   gitCommit: string | null
+  profileId: string
+  kind: string
   strokes: CalibStroke[]
+  ringGrid: RingGridDoc | null
   walk: CalibWalkFields | null
   note: string | null
 }

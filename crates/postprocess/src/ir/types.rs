@@ -715,7 +715,7 @@ pub struct SafetyIr {
     pub calibration_execution_mode: String,
     pub is_calibration_mode: bool,
     /// **校准件按普通模型生成擦料塔**（2026-12-25）：这一趟是「中途插入」的一次性校准
-    /// （`insertBeforeZ` 非空：`zoffset-ease` / `zoffset-ease2` / `xy-ease`）且开关
+    /// （`insertBeforeZ` 非空：`zoffset-ease` / `zoffset-ease2` / `xy-ease` / `xy-ring`）且开关
     /// `PrefsIr::calibration_tower_wipe_enabled` 开着时由 pipeline 置位 —— pass2 据此把
     /// 校准件当成普通模型走塔的生成链路（首层塔底 + 每层塔片）；常规校准恒为 `false`。
     #[serde(default)]
@@ -973,7 +973,7 @@ pub struct PrefsIr {
     #[serde(default)]
     pub auto_tower_position: TowerRelocateModeIr,
     /// **校准打擦料塔**：中途插入式一次性校准（`insertBeforeZ` 档：`zoffset-ease` /
-    /// `zoffset-ease2` / `xy-ease`）是否照普通模型从第一层起生成擦料塔（塔底 + 各层塔片）。
+    /// `zoffset-ease2` / `xy-ease` / `xy-ring`）是否照普通模型从第一层起生成擦料塔（塔底 + 各层塔片）。
     /// 出厂 `true`（`presets/client-defaults.toml` 的 `CalibrationTowerWipeEnabled`）；
     /// 常规独立校准档（无 `insertBeforeZ`）不受这一格影响。
     ///

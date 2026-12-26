@@ -13,12 +13,13 @@
 
 import type { StringKey } from '../../i18n'
 import type { Axis } from './calibAxes'
-import { xyHitLabel, zHitLabel, Z_SPOT } from './calibAxes'
-import { LADDER } from './plateLadder'
+import { ringHitLabel, xyHitLabel, zHitLabel, Z_SPOT } from './calibAxes'
+import { LADDER, RING_DELTA } from './plateLadder'
 import { HOTSPOTS as Z_ONCE_SPOTS, VIEW_BOX as Z_ONCE_VIEW_BOX } from '../../calib/ease2-zoffset.generated'
 import { HOTSPOTS as XY_ONCE_SPOTS, VIEW_BOX as XY_ONCE_VIEW_BOX } from '../../calib/ease1-precise.generated'
 import { VIEW_BOX as Z_NEW_VIEW_BOX } from '../../calib/zoffset-calibration-v2.generated'
 import { VIEW_BOX as XY_NEW_VIEW_BOX } from '../../calib/precise-calibration.generated'
+import { VIEW_BOX as XY_RING_VIEW_BOX } from '../../calib/xy-ring.generated'
 import type { PlateModel } from './CalibPlate'
 
 export type CalibStep = 'z' | 'xy'
@@ -50,6 +51,8 @@ export interface CalibPattern {
   axisOf: (id: string) => Axis
   /** 热区 id → 从左上往右下的序号（一次性 Z 板取"第一个/第二个"用） */
   orderOf?: (id: string) => number
+  /** 2D 点选（圆环阵列）：点一格同时给出 X 与 Y 增量；有它时 pickXY 走 2D 路径 */
+  delta2DOf?: (id: string) => { x: number; y: number } | undefined
 }
 
 const zHitLabelOf = (id: string) => zHitLabel(id)
@@ -100,6 +103,19 @@ export const PATTERNS: readonly CalibPattern[] = [
     hitLabel: (id) => XY_ONCE.get(id)?.label ?? id,
     deltaOf: (id) => XY_ONCE.get(id)?.value,
     axisOf: (id) => (XY_ONCE.get(id)?.axis === 'y' ? 'y' : 'x'),
+  },
+  {
+    /* 2026-12-26：第三项 —— 9×9 圆环阵列（wPlane.005），点一环同时得 X/Y 偏移 */
+    id: 'xy-ring',
+    step: 'xy',
+    label: 'calib.pattern.ring',
+    pickMode: 'single',
+    model: 'xy-ring',
+    mm: { w: XY_RING_VIEW_BOX[2], h: XY_RING_VIEW_BOX[3] },
+    hitLabel: ringHitLabel,
+    deltaOf: () => undefined,
+    axisOf: () => 'x',
+    delta2DOf: (id) => RING_DELTA[id],
   },
 ]
 

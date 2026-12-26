@@ -173,6 +173,9 @@ pub struct XyPattern {
     /// 线条清单（相对模型包围盒左下角，mm）。非空 ⇒ 按它逐条画，不走旧七偏移模板。
     #[serde(default)]
     pub strokes: Vec<XyStroke>,
+    /// 圆环阵列（9×9 一次性 XY 校准）。有值 ⇒ 按圆环阵列画，`strokes` 必须为空。
+    #[serde(default)]
+    pub ring_grid: Option<RingGrid>,
     /// 抬笔高度（mm，叠加在 `insertBeforeZ + toolhead.z_offset` 之上）。默认 3.0。
     ///
     /// 只看 `strokes` 分支；旧模板分支仍用写死的 `first_layer_height + 3.0`（逐字节不变）。
@@ -226,6 +229,73 @@ pub struct XyStroke {
 
 fn default_xy_lift_z() -> f64 {
     3.0
+}
+
+fn default_ring_offset_step() -> f64 {
+    0.2
+}
+
+fn default_ring_segments() -> usize {
+    24
+}
+
+fn default_ring_fill_gap() -> f64 {
+    0.4
+}
+
+/// 圆环阵列（XY 一次性圆环校准）的排列顺序。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RingOrder {
+    /// 最短路径：从起点最近邻 + 2-opt。
+    #[default]
+    Shortest,
+    /// 逐行（row 0 → rows-1，每行 col 0 → columns-1）。
+    Row,
+    /// 逐列（col 0 → columns-1，每列 row 0 → rows-1）。
+    Col,
+}
+
+/// 圆环阵列的起点。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RingStart {
+    /// 最中间圆环（零偏移环）。
+    #[default]
+    Center,
+    /// 第一个圆环（col 0, row 0）。
+    First,
+}
+
+/// 圆环阵列参数（2026-12-26，wPlane.005 9×9 圆环 XY 校准）。
+///
+/// 坐标相对**模型包围盒左下角**（mm）；`centerX/centerY` 是阵列中心，
+/// 圆环基中心 = 中心 + `(col - mid) * spacing` / `(row - mid) * spacing`；
+/// 每个圆环的胶圈中心再叠加 `(col - mid) * offsetStepX` / `(row - mid) * offsetStepY`
+/// （最中间圆环偏移为 0，其余按步距偏移）。`radius` 是胶圈半径（可调）。
+/// `fillGap` 是内部填充间距（相邻螺旋圈之间的径向间距 mm）：`> 0` 时从外圈向内连续螺线填到圆心
+/// （像实心胶点，而不是空圆环）；`fillGap = 0` 表示只画外圈一圈。
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RingGrid {
+    pub center_x: f64,
+    pub center_y: f64,
+    pub columns: usize,
+    pub rows: usize,
+    pub spacing: f64,
+    pub radius: f64,
+    #[serde(default = "default_ring_fill_gap")]
+    pub fill_gap: f64,
+    #[serde(default = "default_ring_offset_step")]
+    pub offset_step_x: f64,
+    #[serde(default = "default_ring_offset_step")]
+    pub offset_step_y: f64,
+    #[serde(default = "default_ring_segments")]
+    pub segments: usize,
+    #[serde(default)]
+    pub order: RingOrder,
+    #[serde(default)]
+    pub start: RingStart,
 }
 
 /// `strokeOffsets` 允许的趟数上限，防止异常输入把 G-code 放大到失控。
@@ -781,7 +851,19 @@ fn validate_xy_pattern(p: &ModelProfile, pat: &XyPattern) -> Result<(), String> 
             ));
         }
     }
+    if let Some(rg) = &pat.ring_grid {
+        validate_ring_grid(p, rg)?;
+        if !pat.strokes.is_empty() {
+            return Err(format!(
+                "档 '{}' 同时写了 pattern.strokes 与 pattern.ringGrid —— 只能二选一",
+                p.id
+            ));
+        }
+    }
     if pat.strokes.is_empty() {
+        if pat.ring_grid.is_some() {
+            return Ok(());
+        }
         let old = [
             ("lineSpacing", pat.line_spacing),
             ("hLineOffsetY", pat.h_line_offset_y),
@@ -829,6 +911,59 @@ fn validate_xy_pattern(p: &ModelProfile, pat: &XyPattern) -> Result<(), String> 
                 ));
             }
         }
+    }
+    Ok(())
+}
+
+/// 校验圆环阵列参数：字段坏必须硬错并点出档 id + 字段名。
+fn validate_ring_grid(p: &ModelProfile, rg: &RingGrid) -> Result<(), String> {
+    if !(rg.center_x.is_finite() && rg.center_y.is_finite()) {
+        return Err(format!(
+            "档 '{}' 的 pattern.ringGrid.centerX/centerY 必须是有限数（拿到 {}, {}）",
+            p.id, rg.center_x, rg.center_y
+        ));
+    }
+    if rg.columns == 0 || rg.rows == 0 {
+        return Err(format!(
+            "档 '{}' 的 pattern.ringGrid.columns/rows 必须是正整数（拿到 {}, {}）",
+            p.id, rg.columns, rg.rows
+        ));
+    }
+    if rg.columns > 64 || rg.rows > 64 {
+        return Err(format!(
+            "档 '{}' 的 pattern.ringGrid.columns/rows 最多 64（拿到 {}, {}）",
+            p.id, rg.columns, rg.rows
+        ));
+    }
+    if !(rg.spacing.is_finite() && rg.spacing > 0.0) {
+        return Err(format!(
+            "档 '{}' 的 pattern.ringGrid.spacing 必须是正数（拿到 {}）",
+            p.id, rg.spacing
+        ));
+    }
+    if !(rg.radius.is_finite() && rg.radius > 0.0) {
+        return Err(format!(
+            "档 '{}' 的 pattern.ringGrid.radius 必须是正数（拿到 {}）",
+            p.id, rg.radius
+        ));
+    }
+    if !(rg.offset_step_x.is_finite() && rg.offset_step_y.is_finite()) {
+        return Err(format!(
+            "档 '{}' 的 pattern.ringGrid.offsetStepX/offsetStepY 必须是有限数（拿到 {}, {}）",
+            p.id, rg.offset_step_x, rg.offset_step_y
+        ));
+    }
+    if !(3..=256).contains(&rg.segments) {
+        return Err(format!(
+            "档 '{}' 的 pattern.ringGrid.segments 必须在 3..=256 之间（拿到 {}）",
+            p.id, rg.segments
+        ));
+    }
+    if !(rg.fill_gap.is_finite() && rg.fill_gap >= 0.0 && rg.fill_gap <= 50.0) {
+        return Err(format!(
+            "档 '{}' 的 pattern.ringGrid.fillGap 必须在 0..=50 之间（0 = 只画外圈；拿到 {}）",
+            p.id, rg.fill_gap
+        ));
     }
     Ok(())
 }
@@ -1545,5 +1680,98 @@ square = true
         )
         .expect_err("超上限应报错");
         assert!(err.contains("strokeOffsets"), "{err}");
+    }
+
+    #[test]
+    fn xy_pattern_ring_grid_parse_and_validate() {
+        let raw = r#"
+[[models]]
+id = 'xy-ring'
+mode = ['Precise', 'Rough']
+footprintW = 54.5
+footprintH = 54.5
+insertBeforeZ = 0.4
+noDwell = true
+
+[models.pattern]
+plungeRightAngle = true
+liftZ = 3.0
+datumX = -0.25
+datumY = -0.25
+
+[models.pattern.ringGrid]
+centerX = 27.5
+centerY = 27.5
+columns = 9
+rows = 9
+spacing = 5.0
+radius = 1.5
+fillGap = 0.4
+offsetStepX = 0.2
+offsetStepY = 0.2
+segments = 24
+order = 'shortest'
+start = 'center'
+
+[models.centroid]
+dxSign = 0
+dySign = 0
+minRatio = 0.0
+square = true
+"#;
+        let ps = parse(raw, "test").expect("圆环档解析失败");
+        let pat = ps[0].pattern.as_ref().expect("应有 pattern");
+        let rg = pat.ring_grid.as_ref().expect("应有 ringGrid");
+        assert_eq!(rg.columns, 9);
+        assert_eq!(rg.rows, 9);
+        assert_eq!(rg.spacing, 5.0);
+        assert_eq!(rg.radius, 1.5);
+        assert_eq!(rg.fill_gap, 0.4);
+        assert_eq!(rg.offset_step_x, 0.2);
+        assert_eq!(rg.offset_step_y, 0.2);
+        assert_eq!(rg.segments, 24);
+        assert_eq!(rg.order, RingOrder::Shortest);
+        assert_eq!(rg.start, RingStart::Center);
+
+        /* 缺省偏移步距/分段数/顺序/起点/填充间距 ⇒ 取默认 */
+        let defaults = raw
+            .replace("offsetStepX = 0.2\n", "")
+            .replace("offsetStepY = 0.2\n", "")
+            .replace("segments = 24\n", "")
+            .replace("order = 'shortest'\n", "")
+            .replace("start = 'center'\n", "")
+            .replace("fillGap = 0.4\n", "");
+        let d = parse(&defaults, "test").expect("缺省 ringGrid 字段应取默认");
+        let rg = d[0].pattern.as_ref().unwrap().ring_grid.as_ref().unwrap();
+        assert_eq!(rg.offset_step_x, 0.2);
+        assert_eq!(rg.offset_step_y, 0.2);
+        assert_eq!(rg.segments, 24);
+        assert_eq!(rg.order, RingOrder::Shortest);
+        assert_eq!(rg.start, RingStart::Center);
+        assert_eq!(rg.fill_gap, 0.4);
+
+        /* 与 strokes 同时写 ⇒ 硬错 */
+        let both = raw.replace(
+            "[models.pattern.ringGrid]",
+            "strokes = [\n    { x1 = 10.0, y1 = 12.9, x2 = 19.0, y2 = 12.9 },\n]\n\n[models.pattern.ringGrid]",
+        );
+        let err = parse(&both, "test").expect_err("ringGrid 与 strokes 并存应报错");
+        assert!(err.contains("二选一"), "{err}");
+
+        /* 非法值硬错并带字段名 */
+        for (from, to, key) in [
+            ("radius = 1.5", "radius = 0", "radius"),
+            ("spacing = 5.0", "spacing = -1.0", "spacing"),
+            ("columns = 9", "columns = 0", "columns"),
+            ("segments = 24", "segments = 2", "segments"),
+            ("offsetStepX = 0.2", "offsetStepX = nan", "offsetStepX"),
+            ("centerX = 27.5", "centerX = nan", "centerX"),
+            ("fillGap = 0.4", "fillGap = -0.1", "fillGap"),
+            ("fillGap = 0.4", "fillGap = nan", "fillGap"),
+        ] {
+            let bad = raw.replace(from, to);
+            let err = parse(&bad, "test").expect_err(&format!("{key} 非法应报错"));
+            assert!(err.contains(key), "{err}");
+        }
     }
 }

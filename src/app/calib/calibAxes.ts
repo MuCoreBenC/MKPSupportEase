@@ -4,7 +4,7 @@
  * 里面的类型与常量名照原样 —— 它们是这一套的词汇表。
  */
 
-import { LADDER } from './plateLadder'
+import { LADDER, RING_DELTA, RING_SPOTS } from './plateLadder'
 import { t, type StringKey } from '../../i18n'
 import { HOTSPOTS as Z_HOTSPOTS } from '../../calib/zoffset-calibration-v2.generated'
 
@@ -68,6 +68,24 @@ export const xyHitLabel = (id: string) => {
   if (!it) return id
   const delta = signed(it.delta)
   return it.axis === 'x' ? t('calib.hit.xyX', { delta }) : t('calib.hit.xyY', { delta })
+}
+
+/**
+ * 圆环板：按「当前 X 增量、Y 增量」反查唯一圆环（每格 (dx, dy) 互不重复）。
+ * 与 matchXY 一样只比对不改吸附，容差 0.001。
+ */
+export const matchRing = (dx: number, dy: number): string | null => {
+  for (const s of RING_SPOTS) {
+    if (Math.abs(s.dx - dx) < 0.001 && Math.abs(s.dy - dy) < 0.001) return s.id
+  }
+  return null
+}
+
+/** 圆环板一格的悬浮说明 */
+export const ringHitLabel = (id: string) => {
+  const it = RING_DELTA[id]
+  if (!it) return id
+  return t('calib.hit.ring', { x: signed(it.x), y: signed(it.y) })
 }
 
 /*

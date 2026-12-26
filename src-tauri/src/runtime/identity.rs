@@ -1410,6 +1410,150 @@ pub fn ensure_for_file(
     }
 }
 
+/// 拆分被多份物理文件共享的文件尾身份锚点（列表读时的身份对账自愈）。
+///
+/// 外部复制 / 改名会把 `[mkp_source].identity_id` 一并拷走，令两份物理文件带着同一个
+/// `pid_…`。若放任不管，`resolve_path` 把它们归成同一身份，列表「在用」按 `identityId`
+/// 命中多条后就可能与唯一底账 `activePreset` 打架。这里守住「一份物理文件一个身份」：
+/// 权威路径保留原身份（优先在用那一份，保证 `activePreset.identityId` 不失效），
+/// 其余路径各发新 `pid_` 并写回文件尾锚点。
+///
+/// 写盘失败只警告并跳过该文件（不阻断列表，下次读重试）；成功写回后不再重复拆。
+/// 这不是目录迁移：不搬动文件、不合并用户目录，只改被复制带走的那一行锚点。
+pub fn split_duplicate_anchors(
+    root: &Path,
+    user_root: &Path,
+    store: &mut Vec<PresetIdentity>,
+    files: &mut [crate::runtime::local::LocalFile],
+    catalog: &Catalog,
+    now: u64,
+) -> bool {
+    use std::collections::HashMap;
+
+    let mut groups: HashMap<String, Vec<usize>> = HashMap::new();
+    for (i, f) in files.iter().enumerate() {
+        if f.kind != Some(super::catalog::kind::PRESET) {
+            continue;
+        }
+        if let Some(id) = f.source.as_ref().and_then(|s| s.identity_id.as_deref()) {
+            if !id.is_empty() {
+                groups.entry(id.to_owned()).or_default().push(i);
+            }
+        }
+    }
+    let active_path = super::app_state::active_preset(root)
+        .ok()
+        .flatten()
+        .and_then(|a| a.path);
+    let mut changed = false;
+
+    for (anchor, idxs) in groups {
+        if idxs.len() < 2 {
+            continue;
+        }
+        let in_group = |path: &str| idxs.iter().copied().find(|&i| files[i].path == path);
+        /* 在用那份优先，保住 activePreset.identityId；否则用账上当前路径，再否则字典序最小 */
+        let keep = active_path
+            .as_deref()
+            .and_then(in_group)
+            .or_else(|| {
+                store
+                    .iter()
+                    .find(|x| x.id == anchor)
+                    .and_then(|x| in_group(&x.path))
+            })
+            .unwrap_or_else(|| {
+                idxs.iter()
+                    .copied()
+                    .min_by(|&a, &b| files[a].path.cmp(&files[b].path))
+                    .unwrap_or(idxs[0])
+            });
+        let split_paths: Vec<String> = idxs
+            .iter()
+            .copied()
+            .filter(|&i| i != keep)
+            .map(|i| files[i].path.clone())
+            .collect();
+
+        /* 权威身份的 path 对齐到权威文件，旧路径若已独立则不收进别名 */
+        if let Some(pos) = store.iter().position(|x| x.id == anchor) {
+            let old_path = store[pos].path.clone();
+            if old_path != files[keep].path {
+                if !split_paths.contains(&old_path) {
+                    push_unique(&mut store[pos].aliases.paths, &old_path, MAX_PATH_ALIASES);
+                }
+                store[pos].path = files[keep].path.clone();
+                store[pos].file_name = files[keep].file_name.clone();
+                changed = true;
+            }
+        }
+
+        for &i in &idxs {
+            if i == keep {
+                continue;
+            }
+            let path = files[i].path.clone();
+            let file_name = files[i].file_name.clone();
+            let abs = user_root.join(&path);
+            let Ok(text) = std::fs::read_to_string(&abs) else {
+                tracing::warn!(path = %path, "拆分重复身份锚点：文件读不出，跳过");
+                continue;
+            };
+            /* 账上若已有这份路径的身份（上次拆分后锚点被覆盖），复用其 ID，不造第二条 */
+            let pos = store.iter().position(|x| x.path == path);
+            let id = pos.map(|p| store[p].id.clone()).unwrap_or_else(new_id);
+            let stamped = super::provenance::with_identity_id(&text, &id);
+            if let Err(e) = crate::fsx::atomic::atomic_write(&abs, stamped.as_bytes()) {
+                tracing::warn!(
+                    path = %path,
+                    error = %e.message,
+                    "拆分重复身份锚点：写回文件尾没成功，跳过"
+                );
+                continue;
+            }
+            let tail = super::provenance::parse(&stamped);
+            files[i].source = tail.clone();
+            match pos {
+                Some(p) => {
+                    let _ = merge_identity_from_tail(
+                        &mut store[p],
+                        catalog,
+                        &path,
+                        &file_name,
+                        tail.as_ref(),
+                        None,
+                        now,
+                    );
+                }
+                None => {
+                    let mut fresh = PresetIdentity {
+                        id,
+                        path: path.clone(),
+                        file_name: file_name.clone(),
+                        ..Default::default()
+                    };
+                    let _ = merge_identity_from_tail(
+                        &mut fresh,
+                        catalog,
+                        &path,
+                        &file_name,
+                        tail.as_ref(),
+                        None,
+                        now,
+                    );
+                    store.push(fresh);
+                }
+            }
+            /* 这份已独立，权威身份不再认它的路径别名 */
+            if let Some(authority) = store.iter_mut().find(|x| x.id == anchor) {
+                authority.aliases.paths.retain(|p| p != &path);
+            }
+            changed = true;
+        }
+    }
+    changed
+}
+
 /// 收敛 live 身份账（读本地列表时自愈，守住不变量）：
 /// 1. 同一路径只留**一条** live 身份 —— 文件尾 `identity_id` 锚点那条；没有锚点就留事务最多的
 ///    那条。其余同路径影子把它的事务并进保留者后删除；
@@ -1536,18 +1680,23 @@ pub fn reconcile_local_files(
     store.len() != before || serde_json::to_string(store).unwrap_or_default() != before_json
 }
 
-/// 本地列表的对账落盘（持统一写锁）：加载 → 对账 / 兼容快照导入 / 旧流水迁移 → 按需保存。
+/// 本地列表的对账落盘（持统一写锁）：加载 → 拆分共享锚点 → 对账 / 兼容快照导入 / 旧流水迁移 → 按需保存。
 ///
 /// 保存失败不丢内存结果：返回 `(对账后的身份, Some(保存错误))`，由调用方照旧警告、不挡列表读取。
 pub fn reconcile_local_and_save(
     root: &Path,
+    user_root: &Path,
     catalog: &Catalog,
-    files: &[crate::runtime::local::LocalFile],
+    files: &mut [crate::runtime::local::LocalFile],
     hints: &std::collections::HashMap<String, String>,
 ) -> Result<(Vec<PresetIdentity>, Option<AppError>), AppError> {
     let _guard = write_lock();
     let mut identities = load(root)?;
-    let mut changed = reconcile_local_files(&mut identities, catalog, files, hints, now_unix());
+    let now = now_unix();
+    /* 拆分会写回文件尾锚点，顺带同步内存里的 files，供调用方按新锚点构造 DTO */
+    let mut changed =
+        split_duplicate_anchors(root, user_root, &mut identities, files, catalog, now);
+    changed |= reconcile_local_files(&mut identities, catalog, files, hints, now);
     for ident in identities.iter_mut() {
         if import_legacy_compat(root, ident) {
             changed = true;
@@ -1572,9 +1721,12 @@ pub fn reconcile_and_save(
     catalog: &Catalog,
     hints: &std::collections::HashMap<String, String>,
 ) -> Result<Vec<PresetIdentity>, AppError> {
-    let files = crate::runtime::local::local_files(user_root);
+    let mut files = crate::runtime::local::local_files(user_root);
     with_store(root, |mut store| {
-        let changed = reconcile_local_files(&mut store, catalog, &files, hints, now_unix());
+        let now = now_unix();
+        let mut changed =
+            split_duplicate_anchors(root, user_root, &mut store, &mut files, catalog, now);
+        changed |= reconcile_local_files(&mut store, catalog, &files, hints, now);
         Ok((store.clone(), (store, changed)))
     })
     .map(|(store, _changed)| store)

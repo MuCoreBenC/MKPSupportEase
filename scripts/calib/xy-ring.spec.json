@@ -1,0 +1,11 @@
+{
+  "model": "xy-ring",
+  "plateObjectName": "校准模型-wPlane.005.stl",
+  "asset": "presets/assets/models/Calibration_Combined.3mf",
+  "columns": 9,
+  "rows": 9,
+  "spacing": 5.0,
+  "offsetStepX": 0.2,
+  "offsetStepY": 0.2,
+  "hitGrow": 0.4
+}

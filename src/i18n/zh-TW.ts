@@ -889,6 +889,7 @@ export const zhTW: Record<StringKey, string> = {
   'calib.pattern.label': '校準圖案',
   'calib.pattern.standard': '新型',
   'calib.pattern.once': 'EASE',
+  'calib.pattern.ring': '圓環',
   'calib.pattern.tip.once': '可多選，按住拖過或逐個點上能揭開的格或條',
   'calib.needPreset.title': '還不能點選',
   'calib.needPreset.how': '先選一份預設',
@@ -896,6 +897,7 @@ export const zhTW: Record<StringKey, string> = {
   'calib.hit.z': '刻度 {label}',
   'calib.hit.xyX': '橫向 {delta} mm',
   'calib.hit.xyY': '縱向 {delta} mm',
+  'calib.hit.ring': '橫向 {x} mm，縱向 {y} mm',
   'calib.original': '原 {value}',
   /* 橫排讀數條那一檔用的短版（中文本來就只有一個「原」，所以與上一條相同） */
   'calib.originalShort': '原 {value}',

@@ -243,7 +243,7 @@ dySign = -1
 minRatio = 0.02
 square = true
 
-# 新版多合一第 4 盘「一次性XY偏移校准」（Precise EASE1，独立 STL 也是它）：
+# 新版多合一第 4 盘「XY偏移校准EASE」（新 3MF 盘名为「校准模型-Precise EASE.stl」；旧版叫 EASE1）：
 # 外形 58.545 × 59.18，打印区网格 54 × 54 ⇒ 切片实测挤出包围盒约 53.5 × 53.5
 # （与 xy-square-50 的 50.5、xy-square-55 的 55.5 都差 2.5~3，容差 0.5 内不串档）。
 # ★ 2026-12-25 起照第三盘（一次性 Z 偏移校准）在中途插涂胶：
@@ -305,6 +305,54 @@ strokes = [
 dxSign = -1
 dySign = -1
 minRatio = 0.02
+square = true
+
+# 2026-12-26 新增：新版多合一第 5 盘「wPlane.005」9×9 圆环一次性 XY 校准。
+# 外形：55 × 55 底板（模型网格 55×55，切片挤出内缩 0.5 ⇒ 实测约 54.5 × 54.5；
+# 与 xy-ease 的 53.5 相距 1.0，容差 0.4 避免 54.0 处重叠）。
+# 几何：9×9 圆片、间距 5.0、阵列中心 (27.5, 27.5)（模型归零坐标 = 板中心）；
+# 底板厚 0.2 + 空隙 0.2 + 圆片 0.4~0.8；打完第 2 层 0.4 插入胶圈（insertBeforeZ = 0.4）。
+# 胶圈：最中间圆环偏移 0，其余按 offsetStepX/Y = 0.2 每格偏移（9×9 ⇒ ±0.8mm；偏移是相对各自 STL 圆片算的）；
+# radius = 1.5（胶点半径，默认小于圆片外壁约 1.74，落在圆片轮廓内做重叠对齐；工作台/档表可调）；
+# fillGap = 0.4（内部填充间距 mm：先画一圈半径 radius 的闭合外圈，再从 radius - fillGap 向内螺线填到圆心，像实心胶点；
+#               0 = 只画外圈一圈；fillGap >= radius 时也只画外圈）；segments = 24（与切片圆片 24 边形一致）；
+# 顺序默认 shortest（中心环起步，最近邻 + 2-opt），相邻环之间抬笔空驶。
+# 对称板（55×55 + 9×9 圆片）无法靠质心判旋转 ⇒ centroid 期望设 0 跳过。
+# 落点 = model_bbox.min + datum + 阵列坐标；datum = -0.25（网格归零到挤出包围盒的 0.25 内缩）。
+[[models]]
+id = 'xy-ring'
+mode = ['Precise', 'Rough']
+asset = 'calibration-combined'
+footprintW = 54.5
+footprintH = 54.5
+tolerance = 0.4
+insertBeforeZ = 0.4
+noDwell = true
+
+[models.pattern]
+plungeRightAngle = true
+liftZ = 3.0
+datumX = -0.25
+datumY = -0.25
+
+[models.pattern.ringGrid]
+centerX = 27.5
+centerY = 27.5
+columns = 9
+rows = 9
+spacing = 5.0
+radius = 1.5
+fillGap = 0.4
+offsetStepX = 0.2
+offsetStepY = 0.2
+segments = 24
+order = 'shortest'
+start = 'center'
+
+[models.centroid]
+dxSign = 0
+dySign = 0
+minRatio = 0.0
 square = true
 
 # ---------------- 重复性校准（Repetition） ----------------

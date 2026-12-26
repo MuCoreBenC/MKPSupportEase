@@ -14,6 +14,8 @@ import s from './CalibPathModals.module.css'
 import {
   changeKind,
   changeKindLabel,
+  ringLabel,
+  ringValue,
   shortSha,
   strokeCoords,
   walkLabel,
@@ -102,7 +104,9 @@ export default function CalibApplyModal({ boardKey, onClose, onApplied }: Props)
             <div className={s.resultRow}>
               <span className={s.resultLabel}>本次改动</span>
               <span>
-                {result.changes.length} 条线 · {result.walkChanges.length} 项走法
+                {result.kind === 'ringGrid'
+                  ? `${result.ringChanges.length} 项圆环参数 · ${result.walkChanges.length} 项走法`
+                  : `${result.changes.length} 条线 · ${result.walkChanges.length} 项走法`}
               </span>
             </div>
             <div className={s.resultRow}>
@@ -129,6 +133,12 @@ export default function CalibApplyModal({ boardKey, onClose, onApplied }: Props)
   }
 
   const canConfirm = preview !== null && preview.valid && !preview.unchanged && !busy
+  const changeSummary =
+    preview === null
+      ? ''
+      : preview.kind === 'ringGrid'
+        ? `${preview.ringChanges.length} 项圆环参数 / ${preview.walkChanges.length} 项走法变化`
+        : `${preview.changedStrokeCount} 条线 / ${preview.walkChanges.length} 项走法变化`
   const subtitle =
     loadErr !== null
       ? '预演失败（没有写入任何文件）'
@@ -138,7 +148,7 @@ export default function CalibApplyModal({ boardKey, onClose, onApplied }: Props)
           ? '候选正式档表校验不过，不能应用'
           : preview.unchanged
             ? '草稿与正式配置一致，无需应用'
-            : `将改写正式配置与 OTA 副本 · ${preview.changedStrokeCount} 条线 / ${preview.walkChanges.length} 项走法变化`
+            : `将改写正式配置与 OTA 副本 · ${changeSummary}`
 
   return (
     <ModalC14
@@ -192,7 +202,15 @@ export default function CalibApplyModal({ boardKey, onClose, onApplied }: Props)
               <span>
                 档位 <code>{preview.profileId}</code>
               </span>
-              <span className={s.badge}>{preview.strokeCountBefore} → {preview.strokeCountAfter} 条线</span>
+              {preview.kind === 'ringGrid' ? (
+                <span className={s.badge}>
+                  {preview.nextRingGrid
+                    ? `${preview.nextRingGrid.columns}×${preview.nextRingGrid.rows} 圆环 · 半径 ${preview.nextRingGrid.radius}`
+                    : '圆环阵列'}
+                </span>
+              ) : (
+                <span className={s.badge}>{preview.strokeCountBefore} → {preview.strokeCountAfter} 条线</span>
+              )}
               {preview.valid ? (
                 <span className={`${s.badge} ${s.badgeOk}`}>候选校验通过</span>
               ) : (
@@ -264,6 +282,29 @@ export default function CalibApplyModal({ boardKey, onClose, onApplied }: Props)
               )}
             </div>
 
+            {preview.kind === 'ringGrid' && (
+              <div className={s.section}>
+                <div className={s.sectionHead}>
+                  <span>圆环阵列差异</span>
+                  <span className={s.sectionMeta}>{preview.ringChanges.length} 项变化</span>
+                </div>
+                {preview.ringChanges.length === 0 ? (
+                  <p className={s.muted}>圆环阵列参数没有变化。</p>
+                ) : (
+                  <div className={s.list}>
+                    {preview.ringChanges.map((rc) => (
+                      <div key={rc.key} className={`${s.row} ${s.rowEdit}`}>
+                        <span className={s.rowTag}>{ringLabel(rc.key)}</span>
+                        <span className={`${s.mono} ${s.rowOld}`}>{ringValue(rc.before)}</span>
+                        <span className={s.rowArrow}>→</span>
+                        <span className={s.mono}>{ringValue(rc.after)}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className={s.section}>
               <div className={s.sectionHead}>
                 <span>目标文件</span>
@@ -334,7 +375,9 @@ export default function CalibApplyModal({ boardKey, onClose, onApplied }: Props)
             )}
 
             <p className={s.muted}>
-              只写入 线条清单 与 来回 / 直落 / 抬笔高度 / 无等待 四项走法；页面上涂胶速度、空驶速度、首层高、胶面 Z 偏移、等待秒数、线序只影响预览与导出。
+              {preview.kind === 'ringGrid'
+                ? '只写入 圆环阵列参数 与 直落 / 抬笔高度 / 无等待 三项走法；页面上涂胶速度、空驶速度、首层高、胶面 Z 偏移、等待秒数只影响预览与导出。'
+                : '只写入 线条清单 与 来回 / 直落 / 抬笔高度 / 无等待 四项走法；页面上涂胶速度、空驶速度、首层高、胶面 Z 偏移、等待秒数、线序只影响预览与导出。'}
             </p>
           </>
         )}

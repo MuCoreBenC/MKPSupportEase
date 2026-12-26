@@ -28,6 +28,33 @@ const WALK_LABELS: Record<string, string> = {
 
 export const walkLabel = (key: string): string => WALK_LABELS[key] ?? key
 
+const RING_LABELS: Record<string, string> = {
+  ringGrid: '圆环阵列',
+  centerX: '阵列中心 X（mm）',
+  centerY: '阵列中心 Y（mm）',
+  columns: '列数',
+  rows: '行数',
+  spacing: '间距（mm）',
+  radius: '胶圈半径（mm）',
+  fillGap: '内部填充间距（mm，0=只画外圈）',
+  offsetStepX: 'X 偏移步距（mm）',
+  offsetStepY: 'Y 偏移步距（mm）',
+  segments: '圆分段数',
+  order: '顺序',
+  start: '起点',
+}
+
+export const ringLabel = (key: string): string => RING_LABELS[key] ?? key
+
+export const ringValue = (value: string): string => {
+  if (value === 'shortest') return '最短路径'
+  if (value === 'row') return '按行'
+  if (value === 'col') return '按列'
+  if (value === 'center') return '中心环'
+  if (value === 'first') return '第一环'
+  return value
+}
+
 export const walkValue = (value: string): string => {
   if (value === 'true') return '开'
   if (value === 'false') return '关'

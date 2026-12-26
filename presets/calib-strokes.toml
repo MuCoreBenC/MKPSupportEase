@@ -21,7 +21,7 @@ strokeOffsets = [
 ]
 
 [[boards]]
-key = "calibration-combined::校准模型-Precise EASE1.stl"
+key = "calibration-combined::校准模型-Precise EASE.stl"
 
 [[boards.strokes]]
 x1 = 10.0
@@ -142,3 +142,20 @@ x1 = 54.3
 y1 = 10.0
 x2 = 54.3
 y2 = 19.5
+
+[[boards]]
+key = "calibration-combined::校准模型-wPlane.005.stl"
+
+[boards.ringGrid]
+centerX = 27.5
+centerY = 27.5
+columns = 9
+rows = 9
+spacing = 5.0
+radius = 1.5
+fillGap = 0.4
+offsetStepX = 0.2
+offsetStepY = 0.2
+segments = 24
+order = "shortest"
+start = "center"

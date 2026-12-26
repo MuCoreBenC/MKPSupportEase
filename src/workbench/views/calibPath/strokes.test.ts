@@ -3,18 +3,33 @@ import {
   DEFAULT_OPT,
   activeKinds,
   allSteps,
+  expandRingSteps,
   genGcode,
   genJson,
+  genRingGcode,
+  genRingJson,
+  genRingToml,
   genToml,
   lineLen,
   orderedLines,
   parseGcodeStrokes,
   parseImportText,
+  planRingGrid,
+  ringCirclePoints,
+  ringGluePoints,
+  ringTravelDistance,
   snapStrokeToSlot,
+  type RingGrid,
   type Stroke,
   type WalkOpt,
 } from './strokes'
-import { BOARD_SPECS, defaultLinesFor, matchBoardKey, slotsFor } from './modelSpec'
+import {
+  BOARD_SPECS,
+  defaultLinesFor,
+  defaultRingGridFor,
+  matchBoardKey,
+  slotsFor,
+} from './modelSpec'
 
 const SIZE = { W: 58.545, H: 59.18 }
 
@@ -42,9 +57,33 @@ describe('modelSpec', () => {
 
   it('按盘名认板', () => {
     expect(matchBoardKey('校准模型-Precise EASE1.stl')).toBe('ease1')
+    expect(matchBoardKey('校准模型-Precise EASE.stl')).toBe('ease1')
+    expect(matchBoardKey('校准模型-wPlane.005.stl')).toBe('ring')
+    expect(matchBoardKey('校准模型-wRing.stl')).toBe('ring')
     expect(matchBoardKey('校准模型-Precise Calibration.stl')).toBe('oldA')
     expect(matchBoardKey('校准模型-Precise Calibration.001.stl')).toBe('oldB')
     expect(matchBoardKey('校准模型-ZOffset EASE2.stl')).toBeNull()
+  })
+
+  it('ring 板默认阵列：中心在板中心 (27.5, 27.5)，线条默认线为空', () => {
+    const rg = defaultRingGridFor('ring', { W: 55, H: 55 })
+    expect(rg).toEqual({
+      centerX: 27.5,
+      centerY: 27.5,
+      columns: 9,
+      rows: 9,
+      spacing: 5,
+      radius: 1.5,
+      fillGap: 0.4,
+      offsetStepX: 0.2,
+      offsetStepY: 0.2,
+      segments: 24,
+      order: 'shortest',
+      start: 'center',
+    })
+    expect(defaultLinesFor('ring')).toEqual([])
+    expect(slotsFor('ring').slotX).toEqual([])
+    expect(defaultRingGridFor('ease1', { W: 55, H: 55 })).toBeNull()
   })
 
   it('旧版 oldA 默认线仍是 11 横 + 11 竖，中心 33.31 / 33.93', () => {
@@ -220,5 +259,125 @@ describe('线序、长度、吸附', () => {
     expect(activeKinds('both')).toEqual(['legacy', 'ease'])
     expect(activeKinds('ease')).toEqual(['ease'])
     expect(activeKinds('legacy')).toEqual(['legacy'])
+  })
+})
+
+describe('圆环阵列（wPlane.005 9×9）', () => {
+  const grid: RingGrid = {
+    centerX: 27.5,
+    centerY: 27.5,
+    columns: 9,
+    rows: 9,
+    spacing: 5,
+    radius: 1.5,
+    fillGap: 0.4,
+    offsetStepX: 0.2,
+    offsetStepY: 0.2,
+    segments: 24,
+    order: 'shortest',
+    start: 'center',
+  }
+  const size = { W: 55, H: 55 }
+
+  it('81 环：中心环偏移 0，极值 ±0.8，起点在圆上且访问顺序与 Rust 快照一致', () => {
+    const rings = planRingGrid(grid)
+    expect(rings).toHaveLength(81)
+    const center = rings.find((r) => r.col === 4 && r.row === 4)!
+    expect(center.offsetX).toBeCloseTo(0, 12)
+    expect(center.offsetY).toBeCloseTo(0, 12)
+    expect(Math.max(...rings.map((r) => r.offsetX))).toBeCloseTo(0.8, 12)
+    expect(Math.min(...rings.map((r) => r.offsetX))).toBeCloseTo(-0.8, 12)
+    expect(Math.max(...rings.map((r) => r.offsetY))).toBeCloseTo(0.8, 12)
+    expect(Math.min(...rings.map((r) => r.offsetY))).toBeCloseTo(-0.8, 12)
+    for (const r of rings) {
+      expect(Math.hypot(r.sx - r.cx, r.sy - r.cy)).toBeCloseTo(grid.radius, 9)
+      expect(r.cx).toBeCloseTo(r.baseX + r.offsetX, 12)
+      expect(r.cy).toBeCloseTo(r.baseY + r.offsetY, 12)
+    }
+    // 与后处理 Rust `ring_grid_plan_snapshot` 同一快照（col, row）
+    expect(rings.slice(0, 12).map((r) => [r.col, r.row])).toEqual([
+      [4, 4], [5, 4], [6, 4], [6, 3], [5, 3], [5, 2],
+      [5, 1], [6, 1], [6, 2], [7, 3], [7, 4], [8, 4],
+    ])
+    expect(ringTravelDistance(rings)).toBeCloseTo(313.950153, 5)
+    expect(rings[0].cx).toBeCloseTo(27.5, 9)
+    expect(rings[0].cy).toBeCloseTo(27.5, 9)
+    expect(rings[0].sx).toBeCloseTo(27.5 + 1.5, 9)
+    expect(rings[0].sy).toBeCloseTo(27.5, 9)
+    // 81 个位置恰好访问一次
+    expect(new Set(rings.map((r) => `${r.col},${r.row}`)).size).toBe(81)
+  })
+
+  it('顺序可切换为按行 / 按列 / 起点第一环；最短路径比按行空驶更短', () => {
+    const row = planRingGrid({ ...grid, order: 'row' })
+    expect(row[0].col).toBe(0)
+    expect(row[0].row).toBe(0)
+    expect(row[1].col).toBe(1)
+    const col = planRingGrid({ ...grid, order: 'col' })
+    expect(col[1].col).toBe(0)
+    expect(col[1].row).toBe(1)
+    const first = planRingGrid({ ...grid, start: 'first' })
+    expect(first[0].col).toBe(0)
+    expect(first[0].row).toBe(0)
+    const shortest = planRingGrid(grid)
+    expect(ringTravelDistance(shortest)).toBeLessThan(ringTravelDistance(row))
+  })
+
+  it('外圈闭合 + 内部螺线填到圆心（实心）；fillGap=0 退化为单圈；步骤无等待', () => {
+    const rings = planRingGrid(grid)
+    const circle = ringCirclePoints(rings[0], grid.radius, grid.segments)
+    expect(circle).toHaveLength(grid.segments + 1)
+
+    // 填充开启：前 segments+1 个点是半径精确的外圈，之后半径单调不增地收到圆心
+    const pts = ringGluePoints(rings[0], grid.radius, grid.segments, grid.fillGap)
+    expect(pts.length).toBeGreaterThan(circle.length)
+    for (const [x, y] of pts.slice(0, grid.segments + 1)) {
+      expect(Math.hypot(x - rings[0].cx, y - rings[0].cy)).toBeCloseTo(grid.radius, 9)
+    }
+    let prevR = Infinity
+    for (const [x, y] of pts) {
+      const r = Math.hypot(x - rings[0].cx, y - rings[0].cy)
+      expect(r).toBeLessThanOrEqual(prevR + 1e-9)
+      prevR = r
+    }
+    const last = pts[pts.length - 1]
+    expect(last[0]).toBeCloseTo(rings[0].cx, 12)
+    expect(last[1]).toBeCloseTo(rings[0].cy, 12)
+
+    // fillGap = 0 或 >= radius ⇒ 只画外圈
+    expect(ringGluePoints(rings[0], grid.radius, grid.segments, 0)).toHaveLength(grid.segments + 1)
+    expect(ringGluePoints(rings[0], grid.radius, grid.segments, grid.radius + 0.5)).toHaveLength(
+      grid.segments + 1,
+    )
+
+    const opt: WalkOpt = { ...DEFAULT_OPT }
+    const steps = expandRingSteps(rings, grid, opt, size)
+    // 每环：travel + down + (pts.length - 1) 段 glue + up
+    const perRing = 3 + (pts.length - 1)
+    expect(steps).toHaveLength(81 * perRing)
+    expect(steps[0].k).toBe('travel')
+    expect(steps[1].k).toBe('down')
+    expect(steps[steps.length - 1].k).toBe('up')
+    expect(steps.every((s) => s.k !== 'dwell')).toBe(true)
+    expect(steps.filter((s) => s.k === 'glue').length).toBe(81 * (pts.length - 1))
+  })
+
+  it('圆环 G-code / TOML / JSON 导出包含半径、填充间距与阵列参数', () => {
+    const rings = planRingGrid(grid)
+    const g = genRingGcode(rings, grid, DEFAULT_OPT, 'ring', size)
+    expect(g).toContain('板=ring')
+    expect(g).toContain('半径 1.5')
+    expect(g).toContain('填充间距 0.4')
+    expect(g).not.toContain('G4')
+    expect(g).toContain('G1 F9000')
+    expect(g).toContain('G1 F300')
+    const t = genRingToml(grid, 'ring')
+    expect(t).toContain('radius = 1.5')
+    expect(t).toContain('fillGap = 0.4')
+    expect(t).toContain('offsetStepX = 0.2')
+    const j = JSON.parse(genRingJson(rings, grid, DEFAULT_OPT, 'ring', size))
+    expect(j.ringGrid.radius).toBe(1.5)
+    expect(j.ringGrid.fillGap).toBe(0.4)
+    expect(j.rings).toHaveLength(81)
   })
 })

@@ -287,6 +287,9 @@ calibration = 'ZOffset'
 # `presets/calibration_models.toml` 里的档位对得上 —— 改模型要两边一起改。
 # 2026-12-23：加入 EASE 校准板，成为**多合一**（XY + Z + EASE 三盘各一块）。
 # 2026-12-24：再加入 EASE2 大范围 Z 偏移校准板（四盘各一块）。
+# 2026-12-26：换成作者新多合一（6 盘）：新型 Z / 新型 XY / Z EASE / XY EASE（盘名改为
+#   「校准模型-Precise EASE.stl」）/ wPlane.005（新 9×9 圆环 XY 校准板，55×55）/
+#   wRing（圆片层，43.97×43.97；不单独登记档位）。3MF 几何原样使用，不改动。
 [[assets]]
 id = 'calibration-combined'
 type = 'model'

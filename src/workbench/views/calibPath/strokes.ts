@@ -7,7 +7,7 @@
  *   · JSON：`{ origin, model, size, opt, lines }`
  * 坐标一律是 3MF 网格归零后的 STL 原始 mm（x 向右、y 向上）。
  */
-import { round1, type SlotSet } from './modelSpec'
+import { round1, type RingGridSpec, type SlotSet } from './modelSpec'
 
 export interface Stroke {
   x1: number
@@ -444,4 +444,321 @@ export function parseImportText(text: string): ImportResult {
   const G = parseGcodeStrokes(t)
   if (G.length) return { model: boardKey, lines: G }
   throw new Error('识别不出：支持 JSON、TOML strokes 或本工具导出的 G-code')
+}
+
+/* ---------------- 圆环阵列（wPlane.005 9×9） ---------------- */
+
+export type RingGrid = RingGridSpec
+
+export interface PlannedRing {
+  col: number
+  row: number
+  baseX: number
+  baseY: number
+  offsetX: number
+  offsetY: number
+  /** 胶圈圆心 = 基中心 + 偏移 */
+  cx: number
+  cy: number
+  /** 圆上起点（朝向前后相邻环中心中点） */
+  sx: number
+  sy: number
+}
+
+const dist2 = (a: PlannedRing, b: PlannedRing): number => {
+  const dx = a.cx - b.cx
+  const dy = a.cy - b.cy
+  return dx * dx + dy * dy
+}
+
+const distRing = (a: PlannedRing, b: PlannedRing): number => Math.sqrt(dist2(a, b))
+
+function ringOrderIndices(rings: PlannedRing[], grid: RingGrid): number[] {
+  const cols = grid.columns
+  const rows = grid.rows
+  const n = rings.length
+  if (grid.order === 'row') return Array.from({ length: n }, (_, i) => i)
+  if (grid.order === 'col') {
+    const out: number[] = []
+    for (let col = 0; col < cols; col++) {
+      for (let row = 0; row < rows; row++) out.push(row * cols + col)
+    }
+    return out
+  }
+  const startIdx = grid.start === 'center' ? Math.floor(rows / 2) * cols + Math.floor(cols / 2) : 0
+  const visited = new Array<boolean>(n).fill(false)
+  const order: number[] = []
+  let cur = Math.min(startIdx, Math.max(0, n - 1))
+  visited[cur] = true
+  order.push(cur)
+  while (order.length < n) {
+    let best: number | null = null
+    let bestD = Infinity
+    for (let i = 0; i < n; i++) {
+      if (visited[i]) continue
+      const d = dist2(rings[cur], rings[i])
+      if (d < bestD) {
+        bestD = d
+        best = i
+      }
+    }
+    if (best === null) break
+    visited[best] = true
+    order.push(best)
+    cur = best
+  }
+  let improved = true
+  let guard = 0
+  while (improved && guard < 200) {
+    improved = false
+    guard++
+    for (let i = 1; i < Math.max(1, n - 1); i++) {
+      for (let j = i + 1; j < n; j++) {
+        const a = order[i - 1]
+        const b = order[i]
+        const c = order[j]
+        const next = j + 1 < n ? order[j + 1] : null
+        const old = distRing(rings[a], rings[b]) + (next === null ? 0 : distRing(rings[c], rings[next]))
+        const nw = distRing(rings[a], rings[c]) + (next === null ? 0 : distRing(rings[b], rings[next]))
+        if (nw + 1e-9 < old) {
+          const seg = order.slice(i, j + 1).reverse()
+          order.splice(i, seg.length, ...seg)
+          improved = true
+        }
+      }
+    }
+  }
+  return order
+}
+
+/** 与后处理 `plan_ring_grid` 同一套算法：基中心、偏移、顺序、圆上起点。 */
+export function planRingGrid(grid: RingGrid): PlannedRing[] {
+  const cols = grid.columns
+  const rows = grid.rows
+  const midC = (cols - 1) / 2
+  const midR = (rows - 1) / 2
+  const rings: PlannedRing[] = []
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const baseX = grid.centerX + (col - midC) * grid.spacing
+      const baseY = grid.centerY + (row - midR) * grid.spacing
+      const offsetX = (col - midC) * grid.offsetStepX
+      const offsetY = (row - midR) * grid.offsetStepY
+      rings.push({
+        col,
+        row,
+        baseX,
+        baseY,
+        offsetX,
+        offsetY,
+        cx: baseX + offsetX,
+        cy: baseY + offsetY,
+        sx: 0,
+        sy: 0,
+      })
+    }
+  }
+  const order = ringOrderIndices(rings, grid)
+  const n = order.length
+  const planned: PlannedRing[] = []
+  for (let pos = 0; pos < n; pos++) {
+    const idx = order[pos]
+    const ring = { ...rings[idx] }
+    const prev = pos > 0 ? order[pos - 1] : null
+    const next = pos + 1 < n ? order[pos + 1] : null
+    let tx = 0
+    let ty = 0
+    let hasTarget = false
+    if (prev !== null && next !== null) {
+      tx = (rings[prev].cx + rings[next].cx) / 2
+      ty = (rings[prev].cy + rings[next].cy) / 2
+      hasTarget = true
+    } else if (next !== null) {
+      tx = rings[next].cx
+      ty = rings[next].cy
+      hasTarget = true
+    } else if (prev !== null) {
+      tx = rings[prev].cx
+      ty = rings[prev].cy
+      hasTarget = true
+    }
+    let dx = hasTarget ? tx - ring.cx : 1
+    let dy = hasTarget ? ty - ring.cy : 0
+    let len = Math.sqrt(dx * dx + dy * dy)
+    if (len < 1e-9) {
+      const fb = next ?? prev
+      if (fb !== null) {
+        dx = rings[fb].cx - ring.cx
+        dy = rings[fb].cy - ring.cy
+        len = Math.sqrt(dx * dx + dy * dy)
+      }
+    }
+    if (len < 1e-9) {
+      dx = 1
+      dy = 0
+      len = 1
+    }
+    ring.sx = ring.cx + (grid.radius * dx) / len
+    ring.sy = ring.cy + (grid.radius * dy) / len
+    planned.push(ring)
+  }
+  return planned
+}
+
+/** 圆环外圈闭合折线点：起点 + `segments` 段（最后一点回到起点）。 */
+export function ringCirclePoints(ring: PlannedRing, radius: number, segments: number): Array<[number, number]> {
+  const startAngle = Math.atan2(ring.sy - ring.cy, ring.sx - ring.cx)
+  const pts: Array<[number, number]> = [[ring.sx, ring.sy]]
+  for (let k = 1; k < segments; k++) {
+    const a = startAngle + (Math.PI * 2 * k) / segments
+    pts.push([ring.cx + radius * Math.cos(a), ring.cy + radius * Math.sin(a)])
+  }
+  pts.push([ring.sx, ring.sy])
+  return pts
+}
+
+/**
+ * 单环涂胶轨迹点（与 Rust `ring_glue_points` 逐位同算法）：
+ * - `fillGap <= 0` 或 `fillGap >= radius`：只画闭合外圈（回到起点）；
+ * - 其余：先画一圈精确 `radius` 的闭合外圈，再从 `radius - fillGap` 向内连续螺线收进圆心，
+ *   相邻圈径向间距 = `fillGap`，最后一点为圆心 `(cx, cy)`。
+ */
+export function ringGluePoints(
+  ring: PlannedRing,
+  radius: number,
+  segments: number,
+  fillGap: number,
+): Array<[number, number]> {
+  const startAngle = Math.atan2(ring.sy - ring.cy, ring.sx - ring.cx)
+  const pts = ringCirclePoints(ring, radius, segments)
+  const rInner = radius - fillGap
+  if (fillGap > 0 && rInner > 1e-9) {
+    const turnsInner = rInner / fillGap
+    const nSteps = Math.max(1, Math.ceil(turnsInner * segments))
+    for (let k = 1; k < nSteps; k++) {
+      const t = k / nSteps
+      const rK = rInner * (1 - t)
+      const a = startAngle + Math.PI * 2 * turnsInner * t
+      pts.push([ring.cx + rK * Math.cos(a), ring.cy + rK * Math.sin(a)])
+    }
+    pts.push([ring.cx, ring.cy])
+  }
+  return pts
+}
+
+/** 最短顺序下相邻环之间的空驶总长（mm，预览/测试用）。 */
+export function ringTravelDistance(rings: PlannedRing[]): number {
+  let total = 0
+  for (let i = 1; i < rings.length; i++) {
+    total += Math.hypot(rings[i].sx - rings[i - 1].sx, rings[i].sy - rings[i - 1].sy)
+  }
+  return total
+}
+
+/** 把圆环阵列展开成与线条同一套 Step（travel/down/glue/up），供 SVG / 3D / 播放使用。 */
+export function expandRingSteps(rings: PlannedRing[], grid: RingGrid, opt: WalkOpt, size: WalkSize): Step[] {
+  const gz = opt.firstLayer + opt.strokeZ
+  const lz = opt.firstLayer + opt.liftZ
+  const out: Step[] = []
+  let prev: { x: number; y: number } | null = null
+  for (const ring of rings) {
+    const startFrom = prev
+      ? { x: prev.x, y: prev.y, z: lz }
+      : { x: size.W + 2, y: size.H + 2, z: lz }
+    out.push({ k: 'travel', x: ring.sx, y: ring.sy, z: lz, from: startFrom })
+    const pts = ringGluePoints(ring, grid.radius, grid.segments, grid.fillGap)
+    if (opt.rightAngle) {
+      out.push({ k: 'down', x: ring.sx, y: ring.sy, z: gz, from: { x: ring.sx, y: ring.sy, z: lz } })
+      let from: WalkPoint = { x: ring.sx, y: ring.sy, z: gz }
+      for (const [px, py] of pts.slice(1)) {
+        out.push({ k: 'glue', x: px, y: py, z: gz, from })
+        from = { x: px, y: py, z: gz }
+      }
+    } else {
+      let from: WalkPoint = { x: ring.sx, y: ring.sy, z: lz }
+      pts.slice(1).forEach(([px, py], i) => {
+        out.push({ k: i === 0 ? 'slant' : 'glue', x: px, y: py, z: gz, from })
+        from = { x: px, y: py, z: gz }
+      })
+    }
+    const lastPt = pts[pts.length - 1]
+    if (!opt.noDwell) out.push({ k: 'dwell', x: lastPt[0], y: lastPt[1], z: gz })
+    out.push({
+      k: 'up',
+      x: lastPt[0],
+      y: lastPt[1],
+      z: lz,
+      from: { x: lastPt[0], y: lastPt[1], z: gz },
+    })
+    prev = { x: lastPt[0], y: lastPt[1] }
+  }
+  return out
+}
+
+export function genRingGcode(
+  rings: PlannedRing[],
+  grid: RingGrid,
+  opt: WalkOpt,
+  board: string,
+  size: WalkSize,
+): string {
+  const fs = opt.strokeSpeed > 0 ? `G1 F${num3(opt.strokeSpeed * 60)}` : 'G1 F300'
+  const ft = `G1 F${num3(opt.travelSpeed * 60)}`
+  const out: string[] = [
+    '; XY 偏移校准 · 圆环阵列导出',
+    `; 板=${board} · 坐标相对 STL 左下角 (mm)`,
+    `; 圆环 ${grid.columns}×${grid.rows} · 间距 ${num3(grid.spacing)} · 半径 ${num3(grid.radius)} · 填充间距 ${num3(grid.fillGap)} · 偏移步距 (${num3(grid.offsetStepX)}, ${num3(grid.offsetStepY)}) · ${rings.length} 环`,
+  ]
+  let lastF: string | null = null
+  const putF = (want: string): void => {
+    if (want !== lastF) {
+      out.push(want)
+      lastF = want
+    }
+  }
+  for (const s of expandRingSteps(rings, grid, opt, size)) {
+    if (s.k === 'travel') {
+      putF(ft)
+      out.push(`G1 X${num3(s.x)} Y${num3(s.y)}`)
+    } else if (s.k === 'up') out.push(`G1 Z${num3(s.z ?? 0)}`)
+    else if (s.k === 'down') {
+      putF(fs)
+      out.push(`G1 Z${num3(s.z ?? 0)}`)
+    } else if (s.k === 'slant') {
+      putF(fs)
+      out.push(`G1 X${num3(s.x)} Y${num3(s.y)} Z${num3(s.z ?? 0)}`)
+    } else if (s.k === 'glue') {
+      putF(fs)
+      out.push(`G1 X${num3(s.x)} Y${num3(s.y)}`)
+    } else if (s.k === 'dwell') out.push(`G4 P${num3(opt.dwell * 1000)}`)
+  }
+  return out.join('\n')
+}
+
+export function genRingToml(grid: RingGrid, board: string): string {
+  return `# 圆环阵列草稿 · 板=${board} · 坐标 STL 原始 mm（相对模型左下角）
+roundTrip = true
+plungeRightAngle = true
+noDwell = true
+[boards.ringGrid]
+centerX = ${grid.centerX}
+centerY = ${grid.centerY}
+columns = ${grid.columns}
+rows = ${grid.rows}
+spacing = ${grid.spacing}
+radius = ${grid.radius}
+fillGap = ${grid.fillGap}
+offsetStepX = ${grid.offsetStepX}
+offsetStepY = ${grid.offsetStepY}
+segments = ${grid.segments}
+order = "${grid.order}"
+start = "${grid.start}"`
+}
+
+export function genRingJson(rings: PlannedRing[], grid: RingGrid, opt: WalkOpt, board: string, size: WalkSize): string {
+  return JSON.stringify(
+    { origin: 'STL 左下角', model: board, size: [size.W, size.H], opt, ringGrid: grid, rings },
+    null,
+    2,
+  )
 }

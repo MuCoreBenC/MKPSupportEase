@@ -14,6 +14,7 @@ import { guidesEnabled } from '../guide/guidesPref'
 import { deliveryMutated } from '../state/deliveryState'
 import { LADDER } from './plateLadder'
 import {
+  matchRing,
   matchXY,
   matchZ,
   Z_SPOT,
@@ -219,8 +220,14 @@ export function useCalibration(preset: PresetState, pattern?: CalibPattern): Cal
 
   // 草稿有两条来源：板上点出来的增量、输入框里手输的绝对值（手输优先）
   const zDelta = zPick ? (Z_SPOT.get(zPick)?.value ?? 0) : 0
-  const xDelta = xyPick.x ? (LADDER[xyPick.x]?.delta ?? 0) : 0
-  const yDelta = xyPick.y ? (LADDER[xyPick.y]?.delta ?? 0) : 0
+  const pickDelta = (id: string | null, axis: 'x' | 'y'): number => {
+    if (!id) return 0
+    const d2 = pattern?.delta2DOf?.(id)
+    if (d2) return d2[axis]
+    return LADDER[id]?.delta ?? 0
+  }
+  const xDelta = pickDelta(xyPick.x, 'x')
+  const yDelta = pickDelta(xyPick.y, 'y')
   const draft: Axes | null = useMemo(
     () =>
       saved
@@ -255,6 +262,14 @@ export function useCalibration(preset: PresetState, pattern?: CalibPattern): Cal
   }, [draft, saved, zPick])
 
   const xySelected = useMemo(() => {
+    if (pattern?.delta2DOf) {
+      if (!saved || !draft) return []
+      const id = matchRing(
+        Number((draft.x - saved.x).toFixed(2)),
+        Number((draft.y - saved.y).toFixed(2)),
+      )
+      return id ? [id] : []
+    }
     const out: string[] = []
     for (const axis of ['x', 'y'] as const) {
       const pickedId = xyPick[axis]
@@ -267,7 +282,7 @@ export function useCalibration(preset: PresetState, pattern?: CalibPattern): Cal
       if (id) out.push(id)
     }
     return out
-  }, [draft, saved, xyPick])
+  }, [draft, saved, xyPick, pattern])
 
   /** 清掉某几轴的手输值 */
   const dropTyped = useCallback((...axes: Axis[]) => {
@@ -305,12 +320,20 @@ export function useCalibration(preset: PresetState, pattern?: CalibPattern): Cal
   const pickXY = useCallback(
     (id: string) => {
       if (!canPick) return
+      /* 2D 圆环：一环同时是 X 与 Y 的增量；再点取消，手输 X/Y 一并作废 */
+      if (pattern?.delta2DOf?.(id)) {
+        setXyPick((prev) =>
+          prev.x === id && prev.y === id ? { x: null, y: null } : { x: id, y: id },
+        )
+        dropTyped('x', 'y')
+        return
+      }
       const it = LADDER[id]
       if (!it) return
       setXyPick((prev) => ({ ...prev, [it.axis]: prev[it.axis] === id ? null : id }))
       dropTyped(it.axis as Axis)
     },
-    [canPick, dropTyped],
+    [canPick, dropTyped, pattern],
   )
 
   /** 一次性板多选：点同一个取消；手输对应的轴清掉（归约结果来自多选，不叠手输） */

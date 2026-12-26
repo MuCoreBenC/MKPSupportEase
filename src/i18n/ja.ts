@@ -868,6 +868,7 @@ export const ja: Record<StringKey, string> = {
   'calib.pattern.label': 'キャリブレーション図案',
   'calib.pattern.standard': '標準',
   'calib.pattern.once': 'EASE',
+  'calib.pattern.ring': 'リング',
   'calib.pattern.tip.once': '複数選択可：剥がれるマスや線をクリック、またはドラッグ',
   'calib.needPreset.title': 'まだ選択できません',
   'calib.needPreset.how': '先にプリセットを選んでください',
@@ -875,6 +876,7 @@ export const ja: Record<StringKey, string> = {
   'calib.hit.z': '目盛り {label}',
   'calib.hit.xyX': '横方向 {delta} mm',
   'calib.hit.xyY': '縦方向 {delta} mm',
+  'calib.hit.ring': 'X {x} mm、Y {y} mm',
   'calib.original': '元の値 {value}',
   /* 横排读数条那一档专用：不带 "was"，窄窗那一列放不下（2026-10-30），原话进 title / aria */
   'calib.originalShort': '元 {value}',

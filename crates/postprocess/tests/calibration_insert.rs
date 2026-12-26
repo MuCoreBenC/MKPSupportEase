@@ -700,6 +700,85 @@ fn ease_inserts_calibration_before_the_first_layer_above_insert_before_z() {
     assert!(out.iter().any(|l| l == "G1 X140.0 Y100.0 E0.3"));
 }
 
+/// 圆环 `xy-ring` 档（54.5×54.5）：打完 0.4 层插 81 个胶圈（中心环偏移 0），中途插无 G4、续打回原层。
+#[test]
+fn xy_ring_inserts_81_rings_midprint_at_0_4() {
+    let mut ir = fixture_ir();
+    ir.safety.xy_calibration = "new".to_string();
+    ir.safety.calibration_execution_mode = "print_then_calibrate".to_string();
+    ir.safety.calibration_tower = false;
+    ir.wiping.nozzle_cooling = false;
+    ir.toolhead.nozzle_switch_temperature = 245.0;
+    let glue_z = ((0.4 + ir.toolhead.z_offset - 0.1) * 1000.0).round() / 1000.0;
+    let glue_z_line = format!("G1 Z{}", postprocess::gcode::format_z(glue_z));
+
+    let content = lines(&[
+        "; CHANGE_LAYER",
+        "; Z_HEIGHT: 0.2",
+        "; FEATURE: Outer wall",
+        "G1 X67.0 Y67.0 E0.5",
+        "; CHANGE_LAYER",
+        "; Z_HEIGHT: 0.4",
+        "; FEATURE: Outer wall",
+        "G1 X119.0 Y119.0 E0.5",
+        "; CHANGE_LAYER",
+        "; Z_HEIGHT: 0.6",
+        "; FEATURE: Outer wall",
+        "G1 X70.0 Y70.0 E0.3",
+        "; filament end gcode",
+        "M104 S0",
+    ]);
+    let bbox = Some(BBox {
+        x_min: 66.023,
+        x_max: 66.023 + 54.5,
+        y_min: 66.340,
+        y_max: 66.340 + 54.5,
+    });
+    let out = insert_calibration_gcode(
+        content,
+        Mode::XyPrecise,
+        &mut ir,
+        bbox,
+        CentroidResult::default(),
+        2,
+        3,
+    )
+    .expect("圆环校准插入失败");
+
+    let pos = |needle: &str| {
+        out.iter()
+            .position(|l| l == needle)
+            .unwrap_or_else(|| panic!("找不到 {needle}"))
+    };
+    let runtime = pos("; Calibration Runtime: retract and cool down");
+    let cal = pos("; XY Offset Calibration");
+    let z04 = pos("; Z_HEIGHT: 0.4");
+    let z06 = pos("; Z_HEIGHT: 0.6");
+    assert!(
+        z04 < runtime && runtime < cal && cal < z06,
+        "圆环校准块应在 0.4 层之后、0.6 层之前"
+    );
+    assert_eq!(
+        out.iter().filter(|l| l.as_str() == glue_z_line).count(),
+        81,
+        "应有 81 次落笔到胶面 Z（{glue_z_line}）"
+    );
+    assert!(
+        !out.iter().any(|l| l.starts_with("G4 P")),
+        "noDwell 不应有 G4"
+    );
+    let resume = pos("; Calibration Runtime: resume printing");
+    assert!(resume > cal, "收笔后续打恢复行要在校准块之后");
+    assert!(
+        !out.iter().any(|l| l == "G1 X100 Y100 Z100"),
+        "中途插不收场到 Z100"
+    );
+    assert!(
+        out.iter().any(|l| l == "G1 X70.0 Y70.0 E0.3"),
+        "原 0.6 层模型路径保留"
+    );
+}
+
 /// 旧 ZOffset 档（`zoffset-ext`，没有 `insertBeforeZ`）：插入点仍在文件尾，照常按设置停留。
 #[test]
 fn ordinary_zoffset_profile_still_inserts_at_the_file_tail() {

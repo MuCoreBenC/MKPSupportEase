@@ -335,7 +335,7 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
          * 旧来路账只剩给 DTO 的展示字段用（provenanceKind / originPath / contentId…），
          * **不参与 `based_on` 判定** —— 判定只认文件尾 `[mkp_source]`。
          */
-        let files = runtime::local::local_files(&root);
+        let mut files = runtime::local::local_files(&root);
         /*
          * 母本已不在盘上的副本落永久脱离标记（外删 / 旧数据兜底）：先对账再读来路账，
          * 同一趟把对应身份绑定落到 `Detached`。写失败不挡列表读取。
@@ -374,7 +374,7 @@ pub async fn get_local_preset_files(app: AppHandle) -> Result<Vec<LocalPresetFil
             })
             .collect();
         let identities = match runtime::identity::reconcile_local_and_save(
-            &internal, &catalog, &files, &hints,
+            &internal, &root, &catalog, &mut files, &hints,
         ) {
             Ok((identities, Some(e))) => {
                 tracing::warn!(error = %e.message, "身份账没写进去（不影响读取）");

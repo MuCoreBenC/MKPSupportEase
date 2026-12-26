@@ -2,10 +2,18 @@
  * 顶视 SVG 画布：分层实体底图、刻度槽参考、走法叠加、可编辑线条与端点手柄。
  * 坐标 = 网格归零后的 mm（x 向右、y 向上），SVG 的 y 轴翻转为 `H - y`。
  */
-import type { PointerEvent as ReactPointerEvent, RefObject } from 'react'
+import { useMemo, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import type { PlateModel } from './mesh3mf'
-import type { BoardLayers } from './boardGeo'
-import { lineLen, type Step, type Stroke, type WalkKind } from './strokes'
+import type { BoardLayers, StlDiscOutline } from './boardGeo'
+import {
+  lineLen,
+  ringGluePoints,
+  type PlannedRing,
+  type RingGrid,
+  type Step,
+  type Stroke,
+  type WalkKind,
+} from './strokes'
 import p from '../CalibPathPage.module.css'
 
 export interface WalkRunView {
@@ -24,6 +32,12 @@ export interface CalibTopSvgProps {
   plate: PlateModel
   layers: BoardLayers
   lines: Stroke[]
+  /** 圆环板：规划后的圆环（顺序即访问顺序）与圆环参数 */
+  rings?: PlannedRing[]
+  ringGrid?: RingGrid | null
+  /** 圆环板：从 3MF 网格提取的真实 STL 圆片轮廓与圆心（对照用） */
+  stlDiscs?: StlDiscOutline[]
+  showStlDiscs?: boolean
   sel: Set<number>
   slots: SlotView
   showGrid: boolean
@@ -48,6 +62,10 @@ export default function CalibTopSvg({
   plate,
   layers,
   lines,
+  rings,
+  ringGrid,
+  stlDiscs,
+  showStlDiscs = true,
   sel,
   slots,
   showGrid,
@@ -69,6 +87,16 @@ export default function CalibTopSvg({
   const H = plate.H
   const gridN = Math.ceil(W)
   const gridM = Math.ceil(H)
+  const ringPathDs = useMemo(() => {
+    if (!rings || !ringGrid) return []
+    return rings.map((r) => {
+      const pts = ringGluePoints(r, ringGrid.radius, ringGrid.segments, ringGrid.fillGap)
+      return (
+        pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p[0].toFixed(3)} ${(H - p[1]).toFixed(3)}`).join('') +
+        'Z'
+      )
+    })
+  }, [rings, ringGrid, H])
 
   return (
     <svg
@@ -155,6 +183,25 @@ export default function CalibTopSvg({
         </>
       )}
 
+      {/* STL 圆片真实位置（从 3MF 网格提的外轮廓 + 圆心点），叠在涂胶路径下面做对照 */}
+      {stlDiscs && stlDiscs.length > 0 && showStlDiscs && (
+        <g pointerEvents="none">
+          {stlDiscs.map((d) => (
+            <path
+              key={d.id}
+              d={d.d}
+              fill="var(--cp-stl-fill)"
+              stroke="var(--cp-stl-disc)"
+              strokeWidth={0.22}
+              strokeLinejoin="round"
+            />
+          ))}
+          {stlDiscs.map((d) => (
+            <circle key={`c-${d.id}`} cx={d.cx} cy={H - d.cy} r={0.2} fill="var(--cp-stl-disc)" />
+          ))}
+        </g>
+      )}
+
       {/* 走法叠加（空驶虚线 + 涂胶/斜降实线） */}
       {showPath &&
         runs.map((run) => (
@@ -177,7 +224,7 @@ export default function CalibTopSvg({
                   />
                 )
               }
-              if (s.k === 'glue' || s.k === 'slant') {
+              if (!rings && (s.k === 'glue' || s.k === 'slant')) {
                 return (
                   <line
                     key={'p' + i}
@@ -258,6 +305,36 @@ export default function CalibTopSvg({
           </g>
         )
       })}
+
+      {rings && ringGrid && (
+        <g pointerEvents="none">
+          {rings.map((r, i) => (
+            <g key={`ring-${r.col}-${r.row}`}>
+              {/* 完整涂胶轨迹（外圈 + 内部螺线填充）画成一条 path，不画 down/up 的垂直段 */}
+              <path
+                d={ringPathDs[i]}
+                fill="none"
+                stroke="var(--cp-ease)"
+                strokeWidth={0.2}
+                strokeLinejoin="round"
+                strokeLinecap="round"
+                opacity={0.95}
+              />
+              {rings.length <= 100 && (
+                <text
+                  x={r.cx}
+                  y={H - r.cy - ringGrid.radius - 0.75}
+                  fill="var(--cp-sel)"
+                  fontSize={0.65}
+                  textAnchor="middle"
+                >
+                  {i + 1}
+                </text>
+              )}
+            </g>
+          ))}
+        </g>
+      )}
 
       {playHead && (
         <circle

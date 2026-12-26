@@ -3403,6 +3403,9 @@ export interface LocalInUseCandidate {
  *
  * 规则：
  *   · 行与指针都有稳定身份时只认 `identityId` 相等，不再拿 `contentId` / 路径兜底；
+ *   · 唯一身份命中一条时直接点亮（兼容改名后仅锚点匹配）；命中多条说明同一文件尾锚点
+ *     被多份物理文件共享（例如外部复制把锚点一并带走），此时只认唯一底账的 `path`
+ *     精确决断，绝不按数组顺序猜第一条；路径也没命中就不点亮（宁可不标，也不错亮）；
  *   · 旧数据缺身份时先按 `path` 精确匹配（同一张本地表里路径唯一）；
  *   · 指针既无身份也无路径时才用旧 `contentId` 匹配，候选不唯一就不点亮（宁可不标，也不双亮）。
  */
@@ -3412,29 +3415,37 @@ export function localInUsePathsOf(
 ): Set<string> {
   if (active === null) return new Set()
   const eligible = rows.filter((r) => r.canApply)
-  const pickOne = (hits: readonly LocalInUseCandidate[]): Set<string> =>
-    hits.length > 0 ? new Set([hits[0].path]) : new Set()
+  const activePath = active.path ?? null
+  const exactByPath = (): LocalInUseCandidate | undefined =>
+    activePath !== null && activePath !== ''
+      ? eligible.find((r) => r.path === activePath)
+      : undefined
   const activeIdentity = active.identityId ?? null
   if (activeIdentity !== null && activeIdentity !== '') {
     const byIdentity = eligible.filter(
       (r) => r.identityId !== null && r.identityId === activeIdentity,
     )
-    if (byIdentity.length > 0) return pickOne(byIdentity)
-    /* 旧指针 / 别名回退：同路径精确匹配一次（路径唯一，不会双亮） */
-    if (active.path !== null && active.path !== '') {
-      const byPath = eligible.filter((r) => r.path === active.path)
-      if (byPath.length > 0) return pickOne(byPath)
+    /* 同一身份落到多份文件：只认底账精确路径，不信数组顺序 */
+    if (byIdentity.length > 1) {
+      const exact = exactByPath()
+      return exact !== undefined && exact.identityId === activeIdentity
+        ? new Set([exact.path])
+        : new Set()
     }
+    if (byIdentity.length === 1) return new Set([byIdentity[0].path])
+    /* 旧指针 / 别名回退：同路径精确匹配一次（路径唯一，不会双亮） */
+    const exact = exactByPath()
+    if (exact !== undefined) return new Set([exact.path])
     /* 旧指针把文件尾锚点身份存在 contentId 槽里：只认 identityId 精确相等，不拿内容哈希比对 */
     const anchor = active.contentId ?? null
     if (anchor !== null && anchor !== '') {
-      return pickOne(eligible.filter((r) => r.identityId === anchor))
+      const hits = eligible.filter((r) => r.identityId === anchor)
+      return hits.length === 1 ? new Set([hits[0].path]) : new Set()
     }
     return new Set()
   }
-  if (active.path !== null && active.path !== '') {
-    return pickOne(eligible.filter((r) => r.path === active.path))
-  }
+  const exact = exactByPath()
+  if (exact !== undefined) return new Set([exact.path])
   const contentId = active.contentId ?? null
   if (contentId !== null && contentId !== '') {
     const byContent = eligible.filter(
