@@ -24,6 +24,14 @@
   --shadow: 0 8px 28px rgba(20, 32, 45, 0.06);
   --shadow-lift: 0 18px 50px rgba(20, 32, 45, 0.12);
 
+  /* 表单控件 tokens（浅色 = Apple 浅色灰阶；深色见 body[data-dark]） */
+  --track: rgba(16, 24, 32, 0.12);
+  --thumb: #fff;
+  --thumb-border: rgba(16, 24, 32, 0.16);
+  --thumb-shadow: 0 1px 3px rgba(20, 32, 45, 0.25);
+  --check-border: rgba(16, 24, 32, 0.22);
+  --scroll-thumb: rgba(16, 24, 32, 0.22);
+
   /* 预览配色：由 applyTheme 写回，先给“软件浅色”的默认值免得首屏闪 */
   --calib-bg: #fbfcfd;
   --calib-plate-fill: #e9e9ec;
@@ -46,10 +54,116 @@
 
 * {
   box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scroll-thumb) transparent;
 }
 
+/* Apple 风格复选框：自绘，避免 accent-color 在亮绿上自动配黑勾 */
 input[type='checkbox'] {
-  accent-color: var(--accent);
+  appearance: none;
+  -webkit-appearance: none;
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  display: inline-grid;
+  place-content: center;
+  border: 1px solid var(--check-border);
+  border-radius: 5px;
+  background: var(--surface-solid);
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+
+input[type='checkbox']:hover {
+  border-color: var(--line-strong);
+}
+
+input[type='checkbox']::after {
+  content: '';
+  width: 9px;
+  height: 5px;
+  border-left: 2px solid #fff;
+  border-bottom: 2px solid #fff;
+  transform: translateY(-1px) rotate(-45deg) scale(0);
+  transition: transform 0.12s ease;
+}
+
+input[type='checkbox']:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+input[type='checkbox']:checked::after {
+  transform: translateY(-1px) rotate(-45deg) scale(1);
+}
+
+input[type='checkbox']:focus-visible {
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+input[type='checkbox']:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Apple 风格滑杆：浅/深灰轨道 + 左侧绿色进度 + 白色圆滑块（不用 UA 外观） */
+input[type='range'] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: 18px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type='range']::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--accent) 0 var(--p, 50%),
+    var(--track) var(--p, 50%) 100%
+  );
+}
+
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border: 1px solid var(--thumb-border);
+  border-radius: 50%;
+  background: var(--thumb);
+  box-shadow: var(--thumb-shadow);
+  transition: transform 0.12s ease;
+}
+
+input[type='range']:hover::-webkit-slider-thumb {
+  transform: scale(1.06);
+}
+
+input[type='range']:active::-webkit-slider-thumb {
+  transform: scale(1.12);
+}
+
+input[type='range']:focus-visible {
+  outline: none;
+}
+
+input[type='range']:focus-visible::-webkit-slider-thumb {
+  box-shadow:
+    0 0 0 3px var(--accent-soft),
+    var(--thumb-shadow);
+}
+
+input[type='range']:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 button:focus-visible,
@@ -543,7 +657,6 @@ body[data-dark='true'] .segBtn[aria-pressed='true'] {
 
 .field input[type='range'] {
   width: 100%;
-  accent-color: var(--accent);
 }
 
 .field input[type='number'],
@@ -569,12 +682,24 @@ body[data-dark='true'] .segBtn[aria-pressed='true'] {
 }
 
 .field input[type='color'] {
+  -webkit-appearance: none;
+  appearance: none;
   width: 100%;
   height: 22px;
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 6px;
-  background: none;
+  border-radius: 7px;
+  background: var(--surface-solid);
+  cursor: pointer;
+}
+
+.field input[type='color']::-webkit-color-swatch-wrapper {
+  padding: 2px;
+}
+
+.field input[type='color']::-webkit-color-swatch {
+  border: 0;
+  border-radius: 5px;
 }
 
 /* alpha = 0 的描边/填充：不要显示成一块吓人的纯黑，淡化成透明感 */
@@ -645,6 +770,12 @@ body[data-dark='true'] {
   --warn-text: #d9a04a;
   --shadow: 0 8px 28px rgba(0, 0, 0, 0.4);
   --shadow-lift: 0 18px 50px rgba(0, 0, 0, 0.55);
+  --track: rgba(255, 255, 255, 0.16);
+  --thumb: #f5f5f7;
+  --thumb-border: rgba(0, 0, 0, 0.35);
+  --thumb-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  --check-border: rgba(255, 255, 255, 0.24);
+  --scroll-thumb: rgba(255, 255, 255, 0.26);
   color-scheme: dark;
 }
 

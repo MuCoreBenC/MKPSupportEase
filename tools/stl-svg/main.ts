@@ -53,7 +53,6 @@ const K_CFG = 'mkp.stlsvg.v2.cfg'
  * 于是「在浅色上改了，浅色从此就是我改的样子」，切来切回无损；换模型也不影响配色。
  */
 const K_PAL = `${K_CFG}.pal`
-const DEF_PAL = '浅色'
 
 /**
  * 配色四套：
@@ -65,6 +64,16 @@ const DEF_PAL = '浅色'
 const SOFT_LIGHT = '软件浅色'
 const SOFT_DARK = '软件深色'
 const PALETTE_NAMES = ['浅色', '深色', SOFT_LIGHT, SOFT_DARK] as const
+
+/** 首次打开（没有本地记录）默认跟系统外观走：亮色 → 软件浅色，暗色 → 软件深色 */
+const SYSTEM_DARK = (() => {
+  try {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches
+  } catch {
+    return false
+  }
+})()
+const DEF_PAL = SYSTEM_DARK ? SOFT_DARK : SOFT_LIGHT
 
 const BUILTIN: Record<string, Partial<Config['theme']>> = {
   浅色: {
@@ -356,7 +365,7 @@ worker.onmessage = (e: MessageEvent<Res>) => {
   // 把上次保存的手工改动（角色 / 隐藏 / 刻度值）认回来
   applyShapePatches(st.doc.shapes, st.cfg.shapes)
   renumber(st.doc.shapes, st.cfg.group)
-  st.sel.clear()
+  restoreSelection(st.doc)
   paint()
 }
 
@@ -371,6 +380,7 @@ async function loadFile(file: File) {
   const had = localStorage.getItem(`${K_CFG}.${st.model}`) !== null
   st.cfg = load(st.model)
   st.cfg.palette ??= DEF_PAL
+  st.sel.clear() // 换模型重新按主软件默认选中中间
   st.models.set(st.model, { buf: st.buf, cfg: st.cfg })
   const packed = st.models.size > 1 ? ` · 本次已载入 ${st.models.size} 个模型，一键导出会一起打包` : ''
   st.hint =
@@ -410,7 +420,7 @@ window.addEventListener('drop', (e) => {
 
 /**
  * 直接从 src/calib 的产物进入可编辑状态：不用找 STL、几何不重跑。
- * 几何 / 角色 / 刻度值 / 文案 / 热区 / 配色全部以产物为真相，
+ * 几何 / 角色 / 刻度值 / 文案 / 热区以产物为真相，配色用软件浅色/深色（按模型族实际生效值），
  * 同目录的 config.json 只补产物里没有的参数（排版细节那些）。
  */
 async function openLive(model: string) {
@@ -420,27 +430,25 @@ async function openLive(model: string) {
     if (!res.ok || !data.ts) throw new Error(data.error ?? '读不到产物')
 
     const got = adopt(data.ts, data.config ?? null)
+    const prevPalette = st.cfg.palette
     st.model = model
     st.source = 'artifact'
     st.buf = null
     st.doc = got.doc
     st.cfg = got.cfg
     cleanTheme(st.cfg.theme)
-    if (!st.cfg.palette || !isKnownPalette(st.cfg.palette)) st.cfg.palette = DEF_PAL
-    // 产物里内嵌的配色套就是「这块板现在的样子」：按各套与内置默认的差异存回去，
-    // 于是面板上看到的浅色 = 应用里看到的浅色
-    for (const [name, theme] of Object.entries(got.themes)) {
-      if (!isKnownPalette(name)) continue
-      const base = { ...DEFAULTS.theme, ...builtinOf(name, model) } as unknown as Record<string, unknown>
-      const diff: Record<string, unknown> = {}
-      for (const [k, v] of Object.entries(theme)) {
-        if (THEME_KEYS.has(k) && JSON.stringify(v) !== JSON.stringify(base[k])) diff[k] = v
-      }
-      if (Object.keys(diff).length > 0) st.pal[name] = diff as Palettes[string]
-      else delete st.pal[name]
-    }
-    savePal()
-    st.sel.clear()
+    // 预览配色永远走客户端实际用的那两套（软件浅色 / 软件深色，按模型族解析）；
+    // 当前已经在软件套上就保持当前这套（跟随系统/用户选择），否则按产物自带明暗映射过去。
+    // 不再把产物里嵌的旧配色写进「浅色 / 深色」—— 那会改掉工作台自己的旧配色。
+    const softActive =
+      prevPalette === SOFT_LIGHT || prevPalette === SOFT_DARK
+        ? prevPalette
+        : st.cfg.palette === '深色'
+          ? SOFT_DARK
+          : SOFT_LIGHT
+    st.cfg.palette = softActive
+    st.cfg.theme = palTheme(softActive, model)
+    restoreSelection(got.doc)
     st.undo = null
     st.hint = `从产物打开${got.notes.length ? ` · ${got.notes.join(' · ')}` : ''}`
     el.warn.hidden = true
@@ -507,6 +515,60 @@ function applyTheme() {
 }
 
 const shapeOf = (id: string) => st.doc?.shapes.find((s) => s.id === id)
+
+/*
+ * 选中逻辑对齐主软件：
+ * - 刻度块 pad：一次一块（单选）；
+ * - 细线 mark 按方向分轴：竖线 = X 轴、横线 = Y 轴，每轴各保持一条，X/Y 互不影响；
+ * - 其余（底板 / 刻字 / 整块 mark）各自单组。
+ */
+const isThinLine = (s: Shape) =>
+  s.role === 'mark' && Math.min(s.w, s.h) <= 2.5 && Math.max(s.w, s.h) >= 3
+
+const lineAxis = (s: Shape) => (s.h > s.w ? 'line-x' : 'line-y')
+
+const selectGroup = (id: string): string => {
+  const s = shapeOf(id)
+  if (!s) return 'other'
+  if (s.role === 'pad') return 'pad'
+  if (isThinLine(s)) return lineAxis(s)
+  return `one:${s.role}`
+}
+
+/** 主软件默认按当前偏移高亮中间那格 / 中间两条线；工作台打开时照同一口径先选好 */
+function defaultPick(shapes: Shape[]): string[] {
+  const pads = shapes.filter((s) => s.role === 'pad')
+  if (pads.length > 0) {
+    const zero = pads.find((s) => s.value === 0)
+    if (zero) return [zero.id]
+    const sorted = [...pads].sort((a, b) => a.bbox[0] + a.bbox[2] - (b.bbox[0] + b.bbox[2]))
+    const mid = sorted[Math.floor((sorted.length - 1) / 2)]
+    return mid ? [mid.id] : []
+  }
+  const lines = shapes.filter(isThinLine)
+  const picks: string[] = []
+  for (const axis of ['line-x', 'line-y'] as const) {
+    const group = lines.filter((s) => lineAxis(s) === axis)
+    if (group.length === 0) continue
+    const vertical = axis === 'line-x'
+    group.sort((a, b) => {
+      const ca = vertical ? a.bbox[0] + a.bbox[2] : a.bbox[1] + a.bbox[3]
+      const cb = vertical ? b.bbox[0] + b.bbox[2] : b.bbox[1] + b.bbox[3]
+      return ca - cb
+    })
+    picks.push(group[Math.floor((group.length - 1) / 2)].id)
+  }
+  return picks
+}
+
+/** 重算/载入后：保留仍然存在的选中；没有选中就落回默认的中间格 / 中间线 */
+function restoreSelection(doc: Doc) {
+  const existing = new Set(doc.shapes.map((s) => s.id))
+  const kept = [...st.sel].filter((id) => existing.has(id))
+  st.sel.clear()
+  if (kept.length > 0) for (const id of kept) st.sel.add(id)
+  else for (const id of defaultPick(doc.shapes)) st.sel.add(id)
+}
 
 const who = (s: Shape) =>
   `${ROLE_CN[s.role]}${s.label ? ` ${s.label}` : ''} · ${s.w}×${s.h}mm`
@@ -937,13 +999,17 @@ el.renumber.addEventListener('click', () => {
 
 /* ---------- 点击、键盘（主软件已去掉悬停：指针划过只有 cursor:pointer，不改样式） ---------- */
 
-function toggle(id: string, additive: boolean) {
-  const multi = st.cfg.hit.selectMode === 'multi' || additive
-  if (st.sel.has(id)) st.sel.delete(id)
-  else {
-    if (!multi) st.sel.clear()
-    st.sel.add(id)
+function toggle(id: string) {
+  if (!shapeOf(id)) return
+  if (st.sel.has(id)) {
+    st.sel.delete(id)
+    paint()
+    return
   }
+  // 同组互斥（X 轴 / Y 轴各一条、刻度块一块）；跨组保留 —— 与主软件选法一致
+  const group = selectGroup(id)
+  for (const cur of [...st.sel]) if (selectGroup(cur) === group) st.sel.delete(cur)
+  st.sel.add(id)
   paint()
 }
 
@@ -951,12 +1017,12 @@ el.canvas.addEventListener('click', (e) => {
   const t = e.target as HTMLElement
   const id = t.dataset?.id
   if (!id) return
-  toggle(id, e.shiftKey || e.ctrlKey)
+  toggle(id)
 })
 
 el.rows.addEventListener('click', (e) => {
   const row = (e.target as HTMLElement).closest<HTMLElement>('.row')
-  if (row?.dataset.id) toggle(row.dataset.id, e.shiftKey || e.ctrlKey)
+  if (row?.dataset.id) toggle(row.dataset.id)
 })
 
 el.clearSel.addEventListener('click', () => {
@@ -1023,6 +1089,15 @@ el.zoomFit.addEventListener('click', () => {
 
 type Group = 'geom' | 'group' | 'text'
 
+/** 自绘滑杆：把当前值换算成 0~100% 写进 --p，CSS 据此画「左绿右灰」的轨道 */
+function syncRange(input: HTMLInputElement) {
+  const min = Number(input.min)
+  const max = Number(input.max)
+  const v = Number(input.value)
+  const p = max > min ? ((v - min) / (max - min)) * 100 : 0
+  input.style.setProperty('--p', `${clamp(p, 0, 100)}%`)
+}
+
 function numField(
   parent: HTMLElement,
   label: string,
@@ -1042,6 +1117,7 @@ function numField(
   range.max = String(limit[1])
   range.step = String(step)
   range.value = String(obj[key])
+  syncRange(range)
   const num = document.createElement('input')
   num.type = 'number'
   num.step = String(step)
@@ -1050,6 +1126,7 @@ function numField(
     const next = clamp(v, limit[0], limit[1])
     obj[key] = next
     range.value = String(next)
+    syncRange(range)
     num.value = String(next)
     save()
     after()
@@ -1133,6 +1210,7 @@ function colorField(parent: HTMLElement, label: string, key: string, off?: () =>
   alpha.max = '100'
   alpha.step = '1'
   alpha.value = String(Math.round((parts?.a ?? 1) * 100))
+  syncRange(alpha)
   alpha.title = '透明度 %（0 = 完全透明，等于不画）'
   alpha.disabled = dead || parts === null
 
@@ -1155,6 +1233,7 @@ function colorField(parent: HTMLElement, label: string, key: string, off?: () =>
     if (p) {
       color.value = p.rgb
       alpha.value = String(Math.round(p.a * 100))
+      syncRange(alpha)
     }
     // 手写的 rgba()/transparent 不去猜它的 alpha，滑杆停用比给个假读数好
     alpha.disabled = dead || p === null
@@ -1413,6 +1492,7 @@ function buildPanel() {
   grow.max = String(LIMITS.hitGrow[1])
   grow.step = '0.1'
   grow.value = String(st.cfg.hit.hitGrow)
+  syncRange(grow)
   const growNum = document.createElement('input')
   growNum.type = 'number'
   growNum.step = '0.1'
@@ -1420,6 +1500,7 @@ function buildPanel() {
   const pushGrow = (v: number) => {
     st.cfg.hit.hitGrow = clamp(v, LIMITS.hitGrow[0], LIMITS.hitGrow[1])
     grow.value = String(st.cfg.hit.hitGrow)
+    syncRange(grow)
     growNum.value = String(st.cfg.hit.hitGrow)
     save()
     paint()
@@ -1518,6 +1599,7 @@ function buildPanel() {
     r.max = String(LIMITS.width[1])
     r.step = '0.02'
     r.value = String(t[key])
+    syncRange(r)
     const n = document.createElement('input')
     n.type = 'number'
     n.step = '0.02'
@@ -1526,6 +1608,7 @@ function buildPanel() {
       const was = t[key] > 0
       t[key] = clamp(v, LIMITS.width[0], LIMITS.width[1])
       r.value = String(t[key])
+      syncRange(r)
       n.value = String(t[key])
       writeThrough()
       save()
@@ -1790,6 +1873,7 @@ el.importCfg.addEventListener('change', async () => {
 /* ---------- 启动 ---------- */
 
 st.cfg.palette ??= DEF_PAL
+st.cfg.theme = palTheme(st.cfg.palette, '')
 void fillLive()
 buildPanel()
 applyTheme()
