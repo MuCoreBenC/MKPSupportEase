@@ -145,21 +145,28 @@ if (teethIv.length !== SLOTS.length) throw new Error(`齿数对不上：${teethI
 const gapX = (teethIv[0][1] + teethIv[1][0]) / 2
 const [barTop] = intervalsAt(loop, gapX, 'y').find(([a, b]) => b - a > 1) ?? [by1 - 5]
 
-// 11 个齿 → pad
+// 11 个齿 → pad：x 严格用扫描线量出的真实齿宽，不向两侧外扩
+// （外扩会让底边多出两小段搭在横杠上，选中描边时就露出红框里那种突出）
 const pads = teethIv.map(([xa, xb], i) => {
-  const pts = clipRect(loop, xa - 0.5, by0 - 0.5, xb + 0.5, barTop)
+  const pts = clipRect(loop, xa, by0 - 0.5, xb, barTop)
   if (pts.length < 3) throw new Error(`齿 ${i} 裁切失败`)
   const [id, value] = SLOTS[i]
   return shapeOfPts(id, 'pad', pts, comb.z, { axis: 'z', value, label: fmt(value) })
 })
 // 横杠 → bar（不可点，与底板不同色）
-const barPts = clipRect(loop, bx0 - 0.5, barTop, bx1 + 0.5, by1 + 0.5)
+const barPts = clipRect(loop, bx0, barTop, bx1, by1 + 0.5)
 const bar = barPts.length >= 3 ? shapeOfPts('bar_mid', 'bar', barPts, comb.z) : null
 
 // 用 pad + bar 替换原整块 mark
 const at = doc.shapes.indexOf(comb)
 doc.shapes.splice(at, 1, ...(bar ? [bar, ...pads] : pads))
 for (const c of pads) c.index = pads.indexOf(c)
+
+// 刻字 glyph 的原始 id（s0..s257）会与 11 个 pad 沿用的旧板 id（s113/s35/…）撞车，
+// React 按 id 当 key 会丢节点 → 点不了对应格子。给刻字统一加前缀避开。
+for (const s of doc.shapes) {
+  if (s.role === 'glyph') s.id = `g_${s.id}`
+}
 
 const themes = {
   浅色: appPaletteOf('zoffset-calibration-v2', false),
