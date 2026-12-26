@@ -41,7 +41,7 @@ const ROLE_STYLE = `  .plate { fill: var(--calib-plate-fill); stroke: var(--cali
   [data-hit="false"] { pointer-events: none }
   path[data-on="true"] { fill: var(--calib-sel-fill); stroke: var(--calib-sel-stroke); stroke-width: var(--calib-sel-width) }`
 
-const ORDER = { plate: 0, mark: 1, glyph: 2, pad: 3, text: 8, ignore: 9 }
+const ORDER = { plate: 0, mark: 1, bar: 2, glyph: 3, pad: 4, text: 8, ignore: 9 }
 
 export const visible = (doc: Doc) =>
   doc.shapes
